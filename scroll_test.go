@@ -10,18 +10,18 @@ import (
 // scrollSpec describes a random box tree that tests build twice: once into a
 // page that is then edited, once into a fresh page for the final state.
 type scrollSpec struct {
-	w, h             float64 // 0 means auto
-	overflowX        Overflow
-	overflowY        Overflow
-	position         Position
-	float            Float
-	left, top        float64 // inset px, NaN for auto
-	pad, margin      float64
-	gutter           ScrollbarGutter
-	thin             bool
-	rtl              bool
-	kids             []*scrollSpec
-	id               NodeID
+	w, h        float64 // 0 means auto
+	overflowX   Overflow
+	overflowY   Overflow
+	position    Position
+	float       Float
+	left, top   float64 // inset px, NaN for auto
+	pad, margin float64
+	gutter      ScrollbarGutter
+	thin        bool
+	rtl         bool
+	kids        []*scrollSpec
+	id          NodeID
 }
 
 func (s *scrollSpec) style() *Style {
