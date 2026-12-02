@@ -34,12 +34,14 @@ func (m *tblModel) spacing() (h, v float64) {
 // border overrides the cells carry when the table separates its borders.
 func (c *layoutCtx) tablePrepare(b *Box) *tblModel {
 	m := c.buildTableModel(b)
+	b.collapsedTable = false
 	if m.collapse && !c.resolveCollapsedBorders(m) {
 		m.collapse = false
 	}
 	if !m.collapse {
 		for i := range m.cells {
 			cb := m.cells[i].box
+			cb.collB = nil
 			if cb.bordOv != nil {
 				cb.bordOv = nil
 				cb.cache.valid = false

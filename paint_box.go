@@ -9,6 +9,25 @@ type boxGeom struct {
 	rb, rp, rc Radii
 	bw         [4]float64
 	pad        [4]float64
+	// collapsed is set for a box whose borders a collapsing table paints
+	// through its cells: the table, its rows, groups and columns.
+	collapsed bool
+}
+
+// collapsedBorders reports whether a table, row group, row or column box
+// belongs to a table that collapses borders.
+func collapsedBorders(b *Box) bool {
+	switch b.Style.Display {
+	case DisplayTable:
+		return b.collapsedTable
+	case DisplayTableRowGroup, DisplayTableHeaderGroup, DisplayTableFooterGroup, DisplayTableRow, DisplayTableColumn, DisplayTableColumnGroup:
+		for p, n := b.Parent, 0; p != nil && n < 4; p, n = p.Parent, n+1 {
+			if p.Style != nil && p.Style.Display == DisplayTable {
+				return p.collapsedTable
+			}
+		}
+	}
+	return false
 }
 
 // shrinkRadii returns the radii of the inner edge of a ring whose sides are
@@ -43,6 +62,20 @@ func (q *painter) geomOf(f *Fragment, x, y float64) boxGeom {
 	g.bb = q.snapRect(x, y, f.W, f.H)
 	for i := 0; i < 4; i++ {
 		g.bw[i] = borderUsed(st, i)
+	}
+	g.collapsed = collapsedBorders(f.Box)
+	switch {
+	case f.Box.collB != nil:
+		// A cell of a collapsing table paints the inner half of the border
+		// that won along each side (CSS 2.2 section 17.6.2).
+		for i := 0; i < 4; i++ {
+			g.bw[i] = 0
+			if cb := f.Box.collB; cb.style[i] != BorderNone && cb.style[i] != BorderHidden {
+				g.bw[i] = math.Max(math.Floor(float64(cb.half[i]*q.dpr)+0.5), 0) / q.dpr
+			}
+		}
+	case g.collapsed:
+		g.bw = [4]float64{}
 	}
 	g.pb = Rect{g.bb.X + g.bw[Left], g.bb.Y + g.bw[Top], g.bb.W - g.bw[Left] - g.bw[Right], g.bb.H - g.bw[Top] - g.bw[Bottom]}
 	g.cb = q.snapRect(x+f.padL, y+f.padT, f.contW, f.contH)
@@ -84,7 +117,19 @@ func (q *painter) paintBoxOp(op *paintOp) {
 		return
 	}
 	g := q.geomOf(f, op.x, op.y)
-	q.paintDecor(f.Node, st, &g, f.Node == q.canvasFrom)
+	if cells, ok := q.tablePartCells(f, op.x, op.y); ok {
+		// Rows, row groups and columns paint their background through the
+		// cells they hold, so the spacing between cells shows what is behind
+		// the table (CSS 2.2 section 17.5.1).
+		for _, c := range cells {
+			if pushed := q.l.PushClipRect(q.uid(f.Node, partClip, 160), c) == nil; pushed {
+				q.paintBackground(f.Node, st, &g, false)
+				q.l.PopClip()
+			}
+		}
+		return
+	}
+	q.paintDecor(f.Node, st, &g, f.Node == q.canvasFrom, f.Box.collB)
 	if len(f.Children) > 0 && f.Children[0].Kind == FragColumn {
 		q.paintColumnRules(f, op.x, op.y)
 	}
@@ -114,12 +159,12 @@ func (q *painter) paintInlineBox(op *paintOp) {
 	g.cb = g.pb
 	g.rp = shrinkRadii(g.rb, g.bw[Top], g.bw[Right], g.bw[Bottom], g.bw[Left])
 	g.rc = g.rp
-	q.paintDecor(f.Node, st, &g, false)
+	q.paintDecor(f.Node, st, &g, false, nil)
 }
 
 // paintDecor paints backdrop filter, outer shadows, background, inset shadows
 // and border, in that order (CSS Backgrounds 3 sections 3, 4 and 7).
-func (q *painter) paintDecor(node NodeID, st *Style, g *boxGeom, skipBG bool) {
+func (q *painter) paintDecor(node NodeID, st *Style, g *boxGeom, skipBG bool, cb *collBorders) {
 	ps := &st.Paint
 	l := q.l
 	l.SetNode(node)
@@ -139,10 +184,17 @@ func (q *painter) paintDecor(node NodeID, st *Style, g *boxGeom, skipBG bool) {
 			l.DrawShadow(q.uid(node, partInset, i), g.pb, g.rp, ShadowData{Color: s.Color, Offset: [2]float64{s.X, s.Y}, Blur: s.Blur, Spread: s.Spread, Inset: true})
 		}
 	}
-	q.paintBorder(node, st, g)
+	q.paintBorder(node, st, g, cb)
 }
 
-func (q *painter) paintBorder(node NodeID, st *Style, g *boxGeom) {
+func (q *painter) paintBorder(node NodeID, st *Style, g *boxGeom, cb *collBorders) {
+	if cb != nil {
+		q.paintCollapsedBorder(node, g, cb)
+		return
+	}
+	if g.collapsed {
+		return
+	}
 	any := false
 	var sides [4]BorderSide
 	for i := 0; i < 4; i++ {
@@ -462,4 +514,104 @@ func (q *painter) paintReplaced(op *paintOp) {
 	}
 	q.l.SetNode(f.Node)
 	q.l.DrawImage(q.uid(f.Node, partImage, 0), ImageData{Image: h, Src: srcR, Sampling: smooth}, vis)
+}
+
+// paintCollapsedBorder draws the borders of a cell in a collapsing table: the
+// half of each winning border inside the cell, and on the table's outer edge
+// the half outside it, which the cell owns too.
+func (q *painter) paintCollapsedBorder(node NodeID, g *boxGeom, cb *collBorders) {
+	var in, out [4]BorderSide
+	var anyIn, anyOut bool
+	var grow [4]float64
+	for i := 0; i < 4; i++ {
+		if cb.style[i] == BorderNone || cb.style[i] == BorderHidden || cb.half[i] <= 0 {
+			continue
+		}
+		if w := g.bw[i]; w > 0 {
+			in[i] = BorderSide{Style: cb.style[i], Width: w, Color: cb.color[i]}
+			anyIn = true
+		}
+		if cb.outer[i] {
+			w := math.Max(math.Floor(float64(cb.half[i]*q.dpr)+0.5), 0) / q.dpr
+			if w > 0 {
+				out[i] = BorderSide{Style: cb.style[i], Width: w, Color: cb.color[i]}
+				grow[i] = w
+				anyOut = true
+			}
+		}
+	}
+	q.l.SetNode(node)
+	if anyIn {
+		q.l.DrawBorder(q.uid(node, partBorder, 0), g.bb, Radii{}, in)
+	}
+	if anyOut {
+		r := Rect{g.bb.X - grow[Left], g.bb.Y - grow[Top], g.bb.W + grow[Left] + grow[Right], g.bb.H + grow[Top] + grow[Bottom]}
+		q.l.DrawBorder(q.uid(node, partBorder, 1), r, Radii{}, out)
+	}
+}
+
+// tablePartCells returns the border boxes of the cells a row, row group,
+// column or column group paints its background through, in the table's
+// separated-borders model; ok is false for any other box.
+func (q *painter) tablePartCells(f *Fragment, x, y float64) (cells []Rect, ok bool) {
+	var table *Fragment
+	switch f.Box.Style.Display {
+	case DisplayTableRow, DisplayTableRowGroup, DisplayTableHeaderGroup, DisplayTableFooterGroup:
+		for p := f.parent; p != nil; p = p.parent {
+			if p.Box != nil && p.Box.Style.Display == DisplayTable {
+				table = p
+				break
+			}
+		}
+	case DisplayTableColumn, DisplayTableColumnGroup:
+		table = f.parent
+	default:
+		return nil, false
+	}
+	if table == nil || table.Box == nil || table.Box.Style.Display != DisplayTable || table.Box.collapsedTable || !hasBackground(f.Box.Style) {
+		return nil, false
+	}
+	byColumn := f.Box.Style.Display == DisplayTableColumn || f.Box.Style.Display == DisplayTableColumnGroup
+	// Walk the cells of the table (or of the part) in order, with a bound.
+	type frame struct {
+		f    *Fragment
+		x, y float64
+	}
+	root, rx, ry := f, x, y
+	if byColumn {
+		// columns sit beside the row groups, so the cells are the table's
+		root, rx, ry = table, x-f.X, y-f.Y
+	}
+	stack := []frame{{root, rx, ry}}
+	visited := 0
+	for len(stack) > 0 && visited < 1<<16 {
+		fr := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		visited++
+		for i := len(fr.f.Children) - 1; i >= 0; i-- {
+			c := fr.f.Children[i]
+			if c.Kind != FragBox || c.Box == nil {
+				continue
+			}
+			cx, cy := fr.x+c.X, fr.y+c.Y
+			switch c.Box.Style.Display {
+			case DisplayTableCell:
+				r := q.snapRect(cx, cy, c.W, c.H)
+				if byColumn {
+					mid := r.X + r.W/2
+					if mid < x || mid > x+f.W {
+						continue
+					}
+				}
+				cells = append(cells, r)
+			case DisplayTableRow, DisplayTableRowGroup, DisplayTableHeaderGroup, DisplayTableFooterGroup:
+				stack = append(stack, frame{c, cx, cy})
+			}
+		}
+	}
+	// the stack yields cells in reverse; restore document order
+	for i, j := 0, len(cells)-1; i < j; i, j = i+1, j-1 {
+		cells[i], cells[j] = cells[j], cells[i]
+	}
+	return cells, true
 }

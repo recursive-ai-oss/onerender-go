@@ -570,6 +570,34 @@ func (q *painter) clipScope(parent *scopeNode, f *Fragment, x, y float64) *scope
 		r.Y, r.H = -MaxCoordinate/2, MaxCoordinate
 	}
 	rad := q.paddingRadii(f)
+	if ps := &st.Paint; (ps.ClipMargin > 0 || ps.ClipMarginBox != AreaPadding) && (st.OverflowX == OverflowClip || st.OverflowY == OverflowClip) {
+		// overflow-clip-margin moves the clip edge out from the chosen box,
+		// on the axes that clip (CSS Overflow 4 section 3.2).
+		pb := r
+		var box Rect
+		switch ps.ClipMarginBox {
+		case AreaBorder:
+			box = Rect{x, y, f.W, f.H}
+		case AreaContent:
+			box = Rect{x + f.padL, y + f.padT, f.contW, f.contH}
+		default:
+			box = pb
+		}
+		m := ps.ClipMargin
+		if st.OverflowX == OverflowClip && f.clipX {
+			r.X, r.W = box.X-m, box.W+2*m
+		}
+		if st.OverflowY == OverflowClip && f.clipY {
+			r.Y, r.H = box.Y-m, box.H+2*m
+		}
+		if m > 0 {
+			for i := range rad {
+				if rad[i] > 0 {
+					rad[i] += m
+				}
+			}
+		}
+	}
 	if !(r.W > 0 && r.H > 0) {
 		r = Rect{}
 	}

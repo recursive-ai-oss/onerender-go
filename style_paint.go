@@ -192,6 +192,11 @@ type PaintStyle struct {
 	// clipping block container (CSS Overflow 4 section 3.3 text-overflow):
 	// "" for clip, "\u2026" for ellipsis, or the author's string.
 	TextOverflow string
+	// ClipMargin is how far overflow: clip reaches past ClipMarginBox
+	// (CSS Overflow 4 section 3.2, overflow-clip-margin); ClipMarginBox is
+	// AreaPadding (the default), AreaContent or AreaBorder.
+	ClipMargin    float64
+	ClipMarginBox uint8
 }
 
 // ---- small lexing helpers ----
@@ -1292,6 +1297,21 @@ func parsePaintStyle(st *Style, get func(string) string, getPx func(string) stri
 		ps.Outline.Offset = pxOr(getPx("outline-offset"), 0)
 	}
 	ps.TextOverflow = parseTextOverflow(get("text-overflow"))
+	ps.ClipMargin, ps.ClipMarginBox = 0, AreaPadding
+	for _, w := range fieldsTop(getPx("overflow-clip-margin")) {
+		switch w {
+		case "content-box":
+			ps.ClipMarginBox = AreaContent
+		case "padding-box":
+			ps.ClipMarginBox = AreaPadding
+		case "border-box":
+			ps.ClipMarginBox = AreaBorder
+		default:
+			if l, ok := ParseLength(w); ok && l.Kind == LengthPx && l.Px > 0 {
+				ps.ClipMargin = l.Px
+			}
+		}
+	}
 	d := &ps.Deco
 	for _, w := range fieldsTop(get("text-decoration-line")) {
 		switch w {
