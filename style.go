@@ -349,6 +349,9 @@ type Style struct {
 	ClipPath          string
 	Contain           uint8
 
+	// Table holds the table properties.
+	Table TableStyle
+
 	fontKw int8 // font-size keyword index + 1 when the size came from a keyword
 }
 
@@ -404,6 +407,7 @@ func (s *Style) InheritFrom(p *Style) {
 	s.Collapse, s.NoWrap, s.OverflowWrap, s.WordBreak, s.LineBreakAnywhere = p.Collapse, p.NoWrap, p.OverflowWrap, p.WordBreak, p.LineBreakAnywhere
 	s.Hyphens, s.TextTransform, s.TabSize, s.TabSizeIsLength = p.Hyphens, p.TextTransform, p.TabSize, p.TabSizeIsLength
 	s.ListStylePosition, s.ListStyleType = p.ListStylePosition, p.ListStyleType
+	s.Table.inheritFrom(&p.Table)
 }
 
 // IsBlockLevel reports whether the display makes a block-level box.
