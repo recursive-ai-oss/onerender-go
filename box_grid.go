@@ -80,7 +80,7 @@ func (p *Page) buildGridChildren(a *Box) {
 		}
 		flush()
 		kind, _, oof := gridItemKind(st)
-		if isReplacedTag(cn.tag) {
+		if p.isReplacedNode(cid) {
 			kind = BoxReplaced
 		}
 		b := p.boxOf[cid]

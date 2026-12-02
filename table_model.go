@@ -334,6 +334,7 @@ type bEdge struct {
 	style BorderStyle
 	kind  uint8 // 1 table, 2 column group, 3 column, 4 row group, 5 row, 6 cell
 	set   bool
+	color Color
 }
 
 func borderStyleRank(s BorderStyle) int {
@@ -388,7 +389,7 @@ func edgeOf(st *Style, side int, kind uint8) bEdge {
 	if s == BorderHidden {
 		return bEdge{style: BorderHidden, kind: kind, set: true}
 	}
-	return bEdge{w: st.BorderWidth[side], style: s, kind: kind, set: true}
+	return bEdge{w: st.BorderWidth[side], style: s, kind: kind, set: true, color: st.BorderColor[side]}
 }
 
 func (e *bEdge) offer(o bEdge) {
@@ -505,6 +506,17 @@ func (c *layoutCtx) resolveCollapsedBorders(m *tblModel) bool {
 			r = math.Max(r, width(v(k, cl.col+cl.cs)))
 		}
 		ov := [4]float64{t / 2, r / 2, b / 2, l / 2}
+		// What the painter needs of the winning edges along the cell's sides
+		// (the first segment of a spanning side stands for it).
+		es := [4]*bEdge{h(cl.row, cl.col), v(cl.row, cl.col+cl.cs), h(cl.row+cl.rs, cl.col), v(cl.row, cl.col)}
+		cb := &collBorders{outer: [4]bool{cl.row == 0, cl.col+cl.cs == nc, cl.row+cl.rs == nr, cl.col == 0}}
+		for k, e := range es {
+			if e.style != BorderHidden && e.set {
+				cb.style[k], cb.color[k] = e.style, e.color
+			}
+		}
+		cb.half = ov
+		cl.box.collB = cb
 		if cl.box.bordOv == nil || *cl.box.bordOv != ov {
 			o := ov
 			cl.box.bordOv = &o
@@ -512,6 +524,7 @@ func (c *layoutCtx) resolveCollapsedBorders(m *tblModel) bool {
 			cl.box.intr.valid = false
 		}
 	}
+	m.tb.collapsedTable = true
 	m.edgeHalf = [4]float64{}
 	for j := 0; j < nc; j++ {
 		m.edgeHalf[top] = math.Max(m.edgeHalf[top], width(h(0, j))/2)
@@ -542,4 +555,16 @@ func (m *tblModel) sortedSpanning() []int {
 		return ca.col < cb.col
 	})
 	return idx
+}
+
+// collBorders is what painting a cell of a collapsing table needs of the
+// borders that won along its sides (CSS 2.2 section 17.6.2): the style and
+// colour of each, half its width (the part inside the cell), and whether the
+// side lies on the table's outer edge, where the other half belongs to the
+// cell too.
+type collBorders struct {
+	style [4]BorderStyle
+	color [4]Color
+	half  [4]float64
+	outer [4]bool
 }

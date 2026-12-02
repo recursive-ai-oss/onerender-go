@@ -38,6 +38,9 @@ func leadingAD(m fontMetrics, lh float64) (a, d float64) {
 
 func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop, l, r, indent, lineW float64, first bool, openStack *[]int, in inlineIn, out *inlineOut, strutM fontMetrics) lineResult {
 	st := b.Style
+	if pa.blockSt != nil {
+		st = pa.blockSt
+	}
 	A := pa.atoms[i:end]
 	res := lineResult{}
 	rtl := st.Direction == DirectionRTL
@@ -512,6 +515,11 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		}
 		f.absY = baseY + p.off - ba - pt - bt
 		f.H = ba + bd + pt + pb + bt + bb
+		if !hasContent && f.W == 0 && pt+pb+bt+bb == 0 {
+			// An empty inline box on a line that makes no line box sits at the
+			// top of its container with no extent (observed in browsers).
+			f.absY, f.H = lineTop, 0
+		}
 		frags[idx] = f
 		boxOrder = append(boxOrder, idx)
 		if bstEnd := it.box; bstEnd != nil {
@@ -560,15 +568,22 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 					textFrag.Text += string(pa.ps[aS:aE])
 					textEnd = aE
 				} else {
+					// The new atom comes first in the text, so the clusters
+					// already recorded move up by its length.
+					for _, r := range textFrag.Runs {
+						for i := range r.Clusters {
+							r.Clusters[i] += aE - aS
+						}
+					}
 					textFrag.Text = string(pa.ps[aS:aE]) + textFrag.Text
 					textStart = aS
-					textFrag.psOff = aS - it.s
+					textFrag.psOff = aS - it.s + it.skip
 				}
 				textFrag.W += ww
-				c.addRun(textFrag, a, aS, aE)
+				c.addRun(textFrag, a, aS, aE, a.level&1 != 0)
 				continue
 			}
-			f := &Fragment{Kind: FragText, Node: it.box.Node, Box: it.box, Text: string(pa.ps[aS:aE]), psOff: aS - it.s, psFlags: textFlags(it.prevLetter, it.prevSpace)}
+			f := &Fragment{Kind: FragText, Node: it.box.Node, Box: it.box, Text: string(pa.ps[aS:aE]), psOff: aS - it.s + it.skip, psFlags: textFlags(it.prevLetter, it.prevSpace)}
 			f.absX = xs[k]
 			f.W = ww
 			tm := c.metricsFor(it.st)
@@ -582,7 +597,7 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 			}
 			f.absY = baseY + pOff - tm.ascent
 			f.H = tm.ascent + tm.descent
-			c.addRun(f, a, aS, aE)
+			c.addRun(f, a, aS, aE, false)
 			attach(it.parent, f)
 			textFrag, textItem, textLevel, textEnd, textStart = f, a.item, a.level, aE, aS
 		case aAtomic:
@@ -713,20 +728,33 @@ func floatMarginW(b *Box, e edgeSet, c *layoutCtx, in inlineIn) float64 {
 }
 
 // addRun appends the glyphs of atom a, clipped to [s,e), to a text fragment.
-func (c *layoutCtx) addRun(f *Fragment, a *atom, s, e int) {
+func (c *layoutCtx) addRun(f *Fragment, a *atom, s, e int, prepended bool) {
 	p := a.p
 	if p == nil {
 		return
 	}
 	run := &GlyphRun{Face: p.face, Size: p.size, RTL: p.rtl}
 	base := len(f.Text) - (e - s)
+	if prepended {
+		base = 0
+	}
 	for gi := range p.glyphs {
 		cl := int(p.cl[gi])
 		if cl >= s && cl < e {
 			run.Glyphs = append(run.Glyphs, p.glyphs[gi])
 			run.Advances = append(run.Advances, p.adv[gi])
 			run.Clusters = append(run.Clusters, base+(cl-s))
+			if p.offX != nil {
+				run.OffsetX = append(run.OffsetX, p.offX[gi])
+				run.OffsetY = append(run.OffsetY, p.offY[gi])
+			} else if run.OffsetX != nil {
+				run.OffsetX = append(run.OffsetX, 0)
+				run.OffsetY = append(run.OffsetY, 0)
+			}
 		}
+	}
+	if p.offX != nil && run.OffsetX == nil {
+		run.OffsetX, run.OffsetY = make([]float64, len(run.Glyphs)), make([]float64, len(run.Glyphs))
 	}
 	if len(f.Runs) > 0 {
 		last := f.Runs[len(f.Runs)-1]
@@ -734,6 +762,17 @@ func (c *layoutCtx) addRun(f *Fragment, a *atom, s, e int) {
 			last.Glyphs = append(last.Glyphs, run.Glyphs...)
 			last.Advances = append(last.Advances, run.Advances...)
 			last.Clusters = append(last.Clusters, run.Clusters...)
+			if last.OffsetX != nil || run.OffsetX != nil {
+				// pad the side that has none, then join
+				if last.OffsetX == nil {
+					last.OffsetX, last.OffsetY = make([]float64, len(last.Glyphs)-len(run.Glyphs)), make([]float64, len(last.Glyphs)-len(run.Glyphs))
+				}
+				if run.OffsetX == nil {
+					run.OffsetX, run.OffsetY = make([]float64, len(run.Glyphs)), make([]float64, len(run.Glyphs))
+				}
+				last.OffsetX = append(last.OffsetX, run.OffsetX...)
+				last.OffsetY = append(last.OffsetY, run.OffsetY...)
+			}
 			return
 		}
 	}

@@ -29,7 +29,11 @@ type item struct {
 	// text: the white-space and capitalisation state before the text, to
 	// map positions in the paragraph back to the node's data
 	prevLetter, prevSpace bool
-	pieces                []*piece
+	// skip counts the characters of the text node's collapsed string that
+	// come before s in the node but not in the paragraph (a first letter
+	// split off before it).
+	skip   int
+	pieces []*piece
 	// atomic
 	afrag    *Fragment
 	aw, ah   float64 // margin box
@@ -76,6 +80,9 @@ type para struct {
 	levels  []onefont.BidiLevel
 	runeIdx []int32 // byte offset -> rune index
 	dir     Direction
+	// blockSt is the block's style as the first line sees it, nil when
+	// the block's own style applies.
+	blockSt *Style
 }
 
 type inlineIn struct {
@@ -89,6 +96,8 @@ type inlineIn struct {
 	originY float64
 	pendIdx int
 	measure bool // intrinsic measurement: no floats placed
+	// first holds the ::first-line and ::first-letter styles of the block.
+	first firstStyles
 }
 
 type absRec struct {
@@ -135,7 +144,35 @@ type inlineOut struct {
 // the paragraph string (CSS Text 3 section 4: white space processing before
 // line breaking).
 func (c *layoutCtx) buildPara(b *Box, in inlineIn, measureOnly bool) *para {
+	return c.buildParaWith(b, in, measureOnly, nil, nil)
+}
+
+// buildParaWith builds the paragraph of buildPara. With overlay set it
+// builds the variant the first line is broken with: the same items, with
+// the ::first-line properties laid over the styles that inherit them. ref is
+// the plain paragraph, whose atomic inline boxes the variant reuses.
+func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay *Style, ref *para) *para {
 	pa := &para{dir: in.dir}
+	styled := map[*Style]*Style(nil)
+	styleOf := func(s *Style) *Style {
+		if overlay == nil {
+			return s
+		}
+		if o, ok := styled[s]; ok {
+			return o
+		}
+		if styled == nil {
+			styled = map[*Style]*Style{}
+		}
+		o := overlayFirstLine(s, b.Style, overlay)
+		styled[s] = o
+		return o
+	}
+	if overlay != nil {
+		pa.blockSt = styleOf(b.Style)
+	}
+	letter := in.first.letter
+	letterPending := letter != nil && !measureOnly
 	prevSpace := true
 	prevLetter := false
 	type frame struct {
@@ -230,7 +267,7 @@ func (c *layoutCtx) buildPara(b *Box, in inlineIn, measureOnly bool) *para {
 				if !ob.splitAfterFlag() {
 					endW = edgeEnd(st)
 				}
-				pa.items = append(pa.items, item{kind: itClose, box: ob, st: st, endW: endW, parent: parentItem()})
+				pa.items = append(pa.items, item{kind: itClose, box: ob, st: styleOf(st), endW: endW, parent: parentItem()})
 				openItems = openItems[:len(openItems)-1]
 			}
 			stack = stack[:len(stack)-1]
@@ -253,21 +290,30 @@ func (c *layoutCtx) buildPara(b *Box, in inlineIn, measureOnly bool) *para {
 			}
 			pa.items = append(pa.items, item{kind: kind, box: ch, st: ch.Style, parent: parentItem()})
 		case ch.Kind == BoxText:
-			st := ch.Style
+			st := styleOf(ch.Style)
 			pl0, ps0 := prevLetter, prevSpace
 			txt := applyTransform(ch.Text, st.TextTransform, &prevLetter)
 			start := len(pa.ps)
 			pa.ps = collapseText(pa.ps, txt, st.Collapse, &prevSpace)
 			if len(pa.ps) > start {
-				pa.items = append(pa.items, item{kind: itText, box: ch, st: st, s: start, e: len(pa.ps), collapsible: st.Collapse == CollapseCollapse || st.Collapse == CollapsePreserveBreaks, prevLetter: pl0, prevSpace: ps0, parent: parentItem()})
+				coll := st.Collapse == CollapseCollapse || st.Collapse == CollapsePreserveBreaks
+				if letterPending {
+					letterPending = false
+					if n := firstLetterLen(pa.ps[start:]); n > 0 {
+						c.addFirstLetter(pa, ch, st, styleOf, letter, start, n, coll, pl0, ps0, parentItem())
+						break
+					}
+				}
+				pa.items = append(pa.items, item{kind: itText, box: ch, st: st, s: start, e: len(pa.ps), collapsible: coll, prevLetter: pl0, prevSpace: ps0, parent: parentItem()})
 			}
 		case ch.Kind == BoxBreak:
 			start := len(pa.ps)
 			pa.ps = append(pa.ps, '\n')
 			prevSpace = true
-			pa.items = append(pa.items, item{kind: itBreak, box: ch, st: ch.Style, s: start, e: len(pa.ps), parent: parentItem()})
+			letterPending = false
+			pa.items = append(pa.items, item{kind: itBreak, box: ch, st: styleOf(ch.Style), s: start, e: len(pa.ps), parent: parentItem()})
 		case ch.Kind == BoxInline:
-			st := ch.Style
+			st := styleOf(ch.Style)
 			startW := 0.0
 			if !ch.Continuation {
 				startW = edgeStart(st)
@@ -284,8 +330,12 @@ func (c *layoutCtx) buildPara(b *Box, in inlineIn, measureOnly bool) *para {
 			start := len(pa.ps)
 			pa.ps = append(pa.ps, 0xEF, 0xBF, 0xBC) // U+FFFC
 			prevSpace = false
+			letterPending = false
 			it := item{kind: itAtomic, box: ch, st: ch.Style, s: start, e: len(pa.ps), parent: parentItem()}
-			if !measureOnly {
+			if ref != nil && len(pa.items) < len(ref.items) {
+				r := &ref.items[len(pa.items)]
+				it.afrag, it.aw, it.ah, it.aml, it.amt, it.abase = r.afrag, r.aw, r.ah, r.aml, r.amt, r.abase
+			} else if !measureOnly {
 				c.layoutAtomic(ch, &it, in)
 			}
 			pa.items = append(pa.items, it)
@@ -633,16 +683,58 @@ func (c *layoutCtx) trailInfo(pa *para, it *item, a *atom) {
 func (c *layoutCtx) layoutInline(b *Box, in inlineIn) inlineOut {
 	pa := c.buildPara(b, in, false)
 	c.buildAtoms(pa)
-	return c.breakLines(b, pa, in)
+	var pf *para
+	if in.first.line != nil && len(pa.atoms) > 0 {
+		pf = c.buildParaWith(b, in, false, in.first.line, pa)
+		c.buildAtoms(pf)
+	}
+	return c.breakLines(b, pa, in, pf)
+}
+
+// firstLineResume returns the index in the plain paragraph real of the atom
+// that follows the first line, which was broken in the first-line variant
+// pf with end atoms. It splits a plain atom the line ended inside.
+func (c *layoutCtx) firstLineResume(real, pf *para, end int) int {
+	if end <= 0 {
+		return 0
+	}
+	last := pf.atoms[end-1]
+	for k := range real.atoms {
+		a := &real.atoms[k]
+		if a.item != last.item {
+			continue
+		}
+		if last.kind == aText {
+			if a.kind != aText || last.e <= a.s || last.e > a.e {
+				continue
+			}
+			if last.e < a.e {
+				c.splitAtom(real, k, last.e)
+			}
+			return k + 1
+		}
+		if a.kind == last.kind {
+			return k + 1
+		}
+	}
+	return min(end, len(real.atoms))
 }
 
 type lineState struct {
 	box *Box
 }
 
-func (c *layoutCtx) breakLines(b *Box, pa *para, in inlineIn) inlineOut {
+func (c *layoutCtx) breakLines(b *Box, pa *para, in inlineIn, pf *para) inlineOut {
 	var out inlineOut
+	real := pa
+	if pf != nil {
+		// The first line is broken with the ::first-line styles.
+		pa = pf
+	}
 	st := b.Style
+	if pa.blockSt != nil {
+		st = pa.blockSt
+	}
 	strutM := c.metricsFor(st)
 	y := in.y
 	i := 0
@@ -732,6 +824,24 @@ func (c *layoutCtx) breakLines(b *Box, pa *para, in inlineIn) inlineOut {
 		i = end
 		first = false
 		linesCount++
+		if pf != nil && pa == pf {
+			// Later lines use the plain styles: carry on from where the first
+			// line ended.
+			j := c.firstLineResume(real, pf, end)
+			for k := range pf.placed {
+				for jj := range real.atoms {
+					if real.atoms[jj].kind == aFloat && real.atoms[jj].item == pf.atoms[k].item {
+						if real.placed == nil {
+							real.placed = map[int]bool{}
+						}
+						real.placed[jj] = true
+					}
+				}
+			}
+			pa, i = real, j
+			st = b.Style
+			strutM = c.metricsFor(st)
+		}
 	}
 	out.height = y - in.y
 	return out

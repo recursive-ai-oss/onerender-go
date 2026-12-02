@@ -70,6 +70,7 @@ type Page struct {
 	scrolls          [][2]float64
 	scrollGen        uint64
 	vpBars           barSet
+	imgs             imageTable
 	docW             float64
 	docH             float64
 }
@@ -210,8 +211,14 @@ func (p *Page) syncNodes(root onehtml.Node, fresh bool) {
 				fixDeclared(st, cs, p.parentStyle(f.parent), p.styles, n, p.fonts, p.exch, p.opts.DevicePixelRatio, p.opts.Width, p.opts.Height)
 				fixFlexBasis(st, cs, p.opts.Width, p.opts.Height)
 				applyHints(st, n, p.styles, p.opts.DevicePixelRatio)
+				p.attachFirstStyles(st, n)
 			} else {
 				st = NewStyle()
+			}
+			if p.opts.NoUserAgentStyles && n.Is("head") {
+				// The document head makes no box even without the user-agent
+				// sheet (HTML Standard section 15.3.1, hidden elements).
+				st.Display = DisplayNone
 			}
 			if isNew {
 				id = t.NewElement(asciiLower(n.Name()), st)
@@ -220,8 +227,15 @@ func (p *Page) syncNodes(root onehtml.Node, fresh bool) {
 				}
 				p.bind(id, n)
 			} else {
+				if old := t.nodes[id].style; old != nil && old.Display != DisplayNone && st.Display == DisplayNone {
+					// What a subtree generated while it showed does not
+					// exist once it has no boxes, as in a first layout.
+					p.clearGenerated(id)
+				}
 				t.SetStyle(id, st)
+				p.syncAttrs(id, n)
 			}
+			p.syncPseudos(id, n)
 		case onehtml.TextNode:
 			if isNew {
 				id = t.NewText(n.Data())
@@ -311,6 +325,7 @@ func (p *Page) reconcileChildren(id NodeID, kids []onehtml.Node) {
 		}
 		want = append(want, cid)
 	}
+	want = t.wantWithPseudos(id, want)
 	// compare with the current child list
 	same := true
 	i := 0
@@ -386,6 +401,7 @@ func (p *Page) Layout() {
 	if p.laidOut && !p.tree.dirty && p.rootBox != nil && !p.rootBox.dirty && !p.rootBox.sub {
 		return
 	}
+	p.resolveGenerated()
 	p.ensureBoxes()
 	if p.rootBox == nil {
 		p.root = nil
@@ -508,8 +524,10 @@ func (p *Page) indexFragments() {
 		f      *Fragment
 		ox, oy float64
 		mat    affine
+		cx, cw float64 // the parent's content box left and width
+		cdx    float64 // how far right of the first column the fragment's column lies
 	}
-	stack := []fr{{p.root, 0, 0, identityAffine}}
+	stack := []fr{{p.root, 0, 0, identityAffine, 0, 0, 0}}
 	maxX, maxY := 0.0, 0.0
 	for len(stack) > 0 {
 		cur := stack[len(stack)-1]
@@ -522,14 +540,34 @@ func (p *Page) indexFragments() {
 		}
 		if f.Node != NoNode && int(f.Node) < n {
 			r := Rect{x, y, f.W, f.H}
+			if f.Box != nil && f.Box.Kind == BoxBreak {
+				// A line break in a later column is reported at the place it
+				// would have in the first column (observed in browsers).
+				r.X -= cur.cdx
+			}
 			p.nodeFrags[f.Node] = append(p.nodeFrags[f.Node], fragRect{f: f, r: r, b: mat.bounds(r), text: f.Kind == FragText})
+		}
+		if f.Box != nil && len(f.Box.around) > 0 && f.Kind == FragBox {
+			// An inline box that contains a block reports the anonymous
+			// block around it as one of its rectangles.
+			r := Rect{cur.cx, y, cur.cw, f.H}
+			for _, a := range f.Box.around {
+				if int(a) < n {
+					p.nodeFrags[a] = append(p.nodeFrags[a], fragRect{f: f, r: r, b: mat.bounds(r)})
+				}
+			}
 		}
 		if f.Kind == FragBox || f.Kind == FragInline {
 			maxX = math.Max(maxX, x+f.W)
 			maxY = math.Max(maxY, y+f.H)
 		}
 		for i := len(f.Children) - 1; i >= 0; i-- {
-			stack = append(stack, fr{f.Children[i], x, y, mat})
+			ch := f.Children[i]
+			cdx := cur.cdx
+			if ch.Kind == FragColumn {
+				cdx += ch.X - f.Children[0].X
+			}
+			stack = append(stack, fr{ch, x, y, mat, x + f.padL, f.contW, cdx})
 		}
 	}
 	p.docW, p.docH = maxX, maxY
@@ -622,4 +660,68 @@ func docUsesExCh(doc *onehtml.Document) bool {
 		}
 	}
 	return false
+}
+
+// syncPseudos brings the generated pseudo-elements of an element in line
+// with the cascade: ::before and ::after exist while their content makes a
+// box, ::marker while the element is a list item (the generated-content
+// pass makes the marker of items the cascade gives none).
+func (p *Page) syncPseudos(id NodeID, n onehtml.Node) {
+	t := p.tree
+	ost := t.nodes[id].style
+	for _, k := range [...]struct {
+		which Pseudo
+		name  string
+	}{{PseudoMarker, "marker"}, {PseudoBefore, "before"}, {PseudoAfter, "after"}} {
+		var ps *Style
+		if cs := p.styles.PseudoStyle(n, k.name); cs != nil {
+			ps = ComputedFrom(cs, p.opts.DevicePixelRatio)
+			switch k.which {
+			case PseudoMarker:
+				ps.Collapse, ps.NoWrap = CollapsePreserve, true
+				if ost == nil || (ost.Display != DisplayListItem && ost.Display != DisplayInlineListItem) {
+					ps = nil
+				}
+			default:
+				if c := trimSpace(ps.Content); c == "none" || c == "normal" || c == "" {
+					ps = nil
+				}
+			}
+		}
+		if ps == nil && k.which == PseudoMarker {
+			// Without a cascaded marker style the generated-content pass
+			// supplies one; here only the item/non-item change is applied,
+			// so a box that stopped being a list item loses its marker
+			// even inside a subtree the pass never enters.
+			p.syncMarker(id)
+			continue
+		}
+		t.SetPseudo(id, k.which, ps)
+	}
+}
+
+// syncAttrs brings the attributes of a styled element in line with its
+// document node, so generated content that reads them (attr()) follows an
+// edit.
+func (p *Page) syncAttrs(id NodeID, n onehtml.Node) {
+	t := p.tree
+	cur := t.nodes[id].attrs
+	i := 0
+	same := true
+	for a := range n.Attrs() {
+		if i >= len(cur) || cur[i].Name != a.Name() || cur[i].Value != a.Value() {
+			same = false
+			break
+		}
+		i++
+	}
+	if same && i == len(cur) {
+		return
+	}
+	attrs := make([]Attr, 0, len(cur))
+	for a := range n.Attrs() {
+		attrs = append(attrs, Attr{Name: a.Name(), Value: a.Value()})
+	}
+	t.nodes[id].attrs = attrs
+	t.mark(id, dirtyAttrs)
 }

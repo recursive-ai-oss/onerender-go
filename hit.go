@@ -191,6 +191,9 @@ func establishesStackingContext(st *Style, isRoot bool) bool {
 	if st.Opacity < 1 || st.Transform != "" || st.Isolation || st.ClipPath != "" {
 		return true
 	}
+	if p := &st.Paint; len(p.Filter) > 0 || len(p.Backdrop) > 0 || len(p.Masks) > 0 || p.Blend != BlendNormal || p.HasHostScope {
+		return true
+	}
 	return false
 }
 
@@ -301,7 +304,7 @@ func (w *hitWalk) buildContext(f *Fragment, ox, oy float64, mat affine, clips []
 		cx, cy := fr.x+c.X, fr.y+c.Y
 		w.order++
 		switch c.Kind {
-		case FragLine:
+		case FragLine, FragColumn:
 			push(c, cx, cy, fr.clips)
 			continue
 		case FragText:
@@ -435,12 +438,22 @@ func (w *hitWalk) transformFor(f *Fragment, x, y float64) affine { return boxTra
 // for a border box at (x, y), in the space the box is in.
 func boxTransform(f *Fragment, x, y float64) affine {
 	st := f.Box.Style
-	m, ok := parseTransform(st.Transform, f.W, f.H)
+	// transform-box picks the box the origin and percentages refer to
+	// (CSS Transforms 1 section 6); HTML elements default to the border box.
+	rx, ry, rw, rh := 0.0, 0.0, f.W, f.H
+	switch st.Paint.TransformBox {
+	case AreaContent:
+		rx, ry, rw, rh = f.padL, f.padT, f.contW, f.contH
+	case AreaPadding:
+		l, t := borderUsed(st, Left), borderUsed(st, Top)
+		rx, ry, rw, rh = l, t, f.W-l-borderUsed(st, Right), f.H-t-borderUsed(st, Bottom)
+	}
+	m, ok := parseTransform(st.Transform, rw, rh)
 	if !ok {
 		return identityAffine
 	}
-	ox := st.TransformOrigin[0].Resolve(f.W)
-	oy := st.TransformOrigin[1].Resolve(f.H)
+	ox := rx + st.TransformOrigin[0].Resolve(rw)
+	oy := ry + st.TransformOrigin[1].Resolve(rh)
 	t1 := affine{1, 0, 0, 1, x + ox, y + oy}
 	t2 := affine{1, 0, 0, 1, -(x + ox), -(y + oy)}
 	return t1.mul(m).mul(t2)
