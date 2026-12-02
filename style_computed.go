@@ -199,6 +199,7 @@ func parseComputed(st *Style, cs *onehtml.ComputedStyle, dpr float64) {
 	if cp := get("clip-path"); cp != "none" {
 		st.ClipPath = cp
 	}
+	parseComputedPosition(st, get)
 }
 
 func originLength(s string, axis int) Length {

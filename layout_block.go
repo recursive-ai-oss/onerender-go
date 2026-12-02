@@ -50,7 +50,53 @@ func (c *layoutCtx) heightLimits(b *Box, e *edgeSet, in *flowIn) (min, max float
 
 // layoutBlock lays out one block-level or atomic box (CSS 2.2 chapters 8
 // to 10). It is the entry for every box that takes part in a block flow.
+//
+// With classic scrollbars a scroll container shows the bars its content
+// needs, and the bars narrow the content that decides whether they are
+// needed; the layout is repeated until the bars agree with the content.
 func (c *layoutCtx) layoutBlock(b *Box, in flowIn) blockOut {
+	if c.p.opts.Scrollbars != ScrollbarsClassic || b.Kind == BoxReplaced || b.ovProp {
+		return c.layoutBlockBox(b, in)
+	}
+	ox, oy := b.Style.OverflowX, b.Style.OverflowY
+	forced, auto := forcedBars(ox, oy)
+	if (forced == barSet{}) && (auto == barSet{}) {
+		b.bars = barSet{}
+		return c.layoutBlockBox(b, in)
+	}
+	bars := barSet{v: forced.v || auto.v && b.bars.v, h: forced.h || auto.h && b.bars.h}
+	var out blockOut
+	for iter := 0; ; iter++ {
+		c.barBox, c.barSt = b, bars
+		out = c.layoutBlockBox(b, in)
+		c.barBox = nil
+		sd := out.frag.scr
+		if sd == nil {
+			break
+		}
+		want := barSet{v: forced.v || auto.v && sd.needV, h: forced.h || auto.h && sd.needH}
+		if want == bars || iter >= 3 {
+			break
+		}
+		bars = want
+	}
+	if bars != b.bars {
+		b.bars = bars
+		// A box with a bar is wider in intrinsic sizes too.
+		for a := b; a != nil; a = a.Parent {
+			a.intr.valid = false
+		}
+	}
+	return out
+}
+
+// layoutBlockBox lays out a block with the scrollbars the caller chose.
+func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
+	var bars barSet
+	if c.barBox == b {
+		bars = c.barSt
+		c.barBox = nil
+	}
 	if b.Kind == BoxReplaced {
 		return c.layoutReplacedBlock(b, in)
 	}
@@ -59,7 +105,7 @@ func (c *layoutCtx) layoutBlock(b *Box, in flowIn) blockOut {
 	bfcRoot := isBFCRoot(b, isRoot) || in.forceNewBFC
 	e := resolveEdges(st, in.pct())
 
-	key := cacheKey{cbW: in.cbW, cbH: in.cbH, cbHDef: in.cbHDef, fixedW: in.fixedW, fixedH: in.fixedH, hasFixedW: in.hasFixedW, hasFixedH: in.hasFixedH, shrink: in.shrink, indef: in.cbWIndef, strut: in.strut, dir: in.dir, pctW: in.pct()}
+	key := cacheKey{cbW: in.cbW, cbH: in.cbH, cbHDef: in.cbHDef, fixedW: in.fixedW, fixedH: in.fixedH, hasFixedW: in.hasFixedW, hasFixedH: in.hasFixedH, shrink: in.shrink, indef: in.cbWIndef, strut: in.strut, dir: in.dir, pctW: in.pct(), bars: bars}
 	if b.cache.valid && b.clean() && b.cache.key == key && (bfcRoot || len(in.bfc.floats) == 0) && st.Clear == ClearNone && len(c.fq) == 0 {
 		return c.fromCache(b, in)
 	}
@@ -77,13 +123,14 @@ func (c *layoutCtx) layoutBlock(b *Box, in flowIn) blockOut {
 	cbForAbs := isRoot || isAbsContainingBlock(st)
 	if cbForAbs {
 		c.pend = append(c.pend, nil)
+		c.pendFix = append(c.pendFix, isRoot || isFixedContainingBlock(st))
 	}
 
 	// Inline size.
 	bw, ml, _ := c.resolveInlineSize(b, &e, &in, in.shrink)
 	bx := in.cbX + ml
 	if isRoot {
-		bx = ml
+		bx = c.vl + ml
 	}
 
 	// Margins and position of the top border edge.
@@ -123,7 +170,12 @@ func (c *layoutCtx) layoutBlock(b *Box, in flowIn) blockOut {
 	var cbfc *bfcState
 	var originX, originY float64 // bfc coordinates of this box's border-box origin as children see them
 	var cx0, cy float64
-	contentW := math.Max(0, bw-e.bpH())
+	ovx, ovy := st.OverflowX, st.OverflowY
+	if b.ovProp {
+		ovx, ovy = OverflowVisible, OverflowVisible
+	}
+	room := barRoomFor(st, ovy, bars, c.p.opts.Scrollbars)
+	contentW := math.Max(0, bw-e.bpH()-room.l-room.r)
 	// The rendered legend of a fieldset sits in the block-start border and
 	// pushes the content down when it is taller than the border (HTML
 	// Standard section 15.5.12, the fieldset and legend elements).
@@ -153,7 +205,7 @@ func (c *layoutCtx) layoutBlock(b *Box, in flowIn) blockOut {
 	if bfcRoot {
 		cbfc = &bfcState{}
 		originX, originY = -(e.bl + e.pl), -(e.bt + e.pt)
-		cx0, cy = 0, 0
+		cx0, cy = room.l, 0
 	} else {
 		cbfc = in.bfc
 		originX = bx
@@ -185,7 +237,7 @@ func (c *layoutCtx) layoutBlock(b *Box, in flowIn) blockOut {
 	// Containing block of the children for percentage heights.
 	childCBH, childCBHDef := 0.0, false
 	if hDef {
-		childCBH, childCBHDef = clampSize(hSpec, minH, maxH), true
+		childCBH, childCBHDef = math.Max(0, clampSize(hSpec, minH, maxH)-room.bottom), true
 	} else if isRoot {
 		childCBH, childCBHDef = c.vh-e.bpV(), false
 	}
@@ -203,10 +255,7 @@ func (c *layoutCtx) layoutBlock(b *Box, in flowIn) blockOut {
 	boxFrag := &Fragment{Kind: FragBox, Node: b.Node, Box: b}
 	holderPend := func(pb *Box, x, y float64, fixed bool) {
 		list := c.pend
-		idx := len(list) - 1
-		if fixed {
-			idx = 0
-		}
+		idx := c.pendIndex(fixed)
 		if idx < 0 {
 			return
 		}
@@ -219,6 +268,8 @@ func (c *layoutCtx) layoutBlock(b *Box, in flowIn) blockOut {
 		fixed bool
 		yRel  bool // y relative to by (unresolved at record time)
 		yOff  float64
+		rtl   bool
+		cb    *Box
 	}
 	var deferred []deferredPos
 
@@ -254,7 +305,7 @@ func (c *layoutCtx) layoutBlock(b *Box, in flowIn) blockOut {
 			}
 		}
 		for _, p := range res.abs {
-			deferred = append(deferred, deferredPos{box: p.box, x: p.x, y: p.y, fixed: p.fixed})
+			deferred = append(deferred, deferredPos{box: p.box, x: p.x, y: p.y, fixed: p.fixed, rtl: p.rtl, cb: p.cb})
 		}
 	} else {
 		placeFloat := func(fb *Box, fy float64) {
@@ -277,7 +328,20 @@ func (c *layoutCtx) layoutBlock(b *Box, in flowIn) blockOut {
 						placeFloat(ch, cursor+strut.sum())
 					}
 				} else {
-					deferred = append(deferred, deferredPos{box: ch, x: cx0, y: cursor + strut.sum(), fixed: ch.Style.Position == PositionFixed})
+					// The static position starts at the containing block's
+					// inline-start edge (CSS 2.2 section 10.3.7).
+					sx := cx0
+					if childDir == DirectionRTL {
+						sx = cx0 + contentW
+					}
+					{
+						if ch.Style.OriginalInline || ch.Style.Display.IsInlineLevel() {
+							// Written as an inline box, its static position is
+							// where an empty line puts it.
+							sx = emptyLineAlignX(st, childDir == DirectionRTL, cx0, contentW)
+						}
+					}
+					deferred = append(deferred, deferredPos{box: ch, x: sx, y: cursor + strut.sum(), fixed: ch.Style.Position == PositionFixed, rtl: childDir == DirectionRTL})
 				}
 				continue
 			}
@@ -351,6 +415,8 @@ func (c *layoutCtx) layoutBlock(b *Box, in flowIn) blockOut {
 		if bottomAdjoin && topAdjoin && !hasContent {
 			through = true
 			by = in.y + s0.sum()
+			// Floats queued inside land at the collapsed margin position.
+			c.flushFloats(by)
 		} else {
 			by = cursor + strut.sum()
 			c.flushFloats(by)
@@ -394,7 +460,7 @@ func (c *layoutCtx) layoutBlock(b *Box, in flowIn) blockOut {
 				}
 			}
 		}
-		h := clampSize(contentBottom-contentTop, minH, maxH)
+		h := clampSize(contentBottom-contentTop+room.bottom, minH, maxH)
 		contentBottom = contentTop + h
 		if h > contentBottom-contentTop {
 			endStrut = marginStrut{}.add(e.mb)
@@ -417,8 +483,10 @@ func (c *layoutCtx) layoutBlock(b *Box, in flowIn) blockOut {
 
 	// Convert child offsets and finish the fragment.
 	boxFrag.W, boxFrag.H = bw, bh
-	boxFrag.padL, boxFrag.padT = e.bl+e.pl, e.bt+e.pt
-	boxFrag.contW, boxFrag.contH = contentW, math.Max(0, bh-e.bpV())
+	boxFrag.padL, boxFrag.padT = e.bl+e.pl+room.l, e.bt+e.pt
+	boxFrag.contW, boxFrag.contH = contentW, math.Max(0, bh-e.bpV()-room.bottom)
+	boxFrag.clipX, boxFrag.clipY = ovx != OverflowVisible, ovy != OverflowVisible
+	boxFrag.contHDef = hDef
 	boxFrag.Children = kids
 	for _, k := range kids {
 		k.parent = boxFrag
@@ -433,22 +501,41 @@ func (c *layoutCtx) layoutBlock(b *Box, in flowIn) blockOut {
 	// Deferred absolutely positioned boxes: remember them relative to this
 	// box; they resolve when their containing block completes.
 	if len(deferred) > 0 && len(c.pend) > 0 {
+		inlineCBs := map[*Box]Rect{}
 		for _, d := range deferred {
-			idx := len(c.pend) - 1
-			if d.fixed {
-				idx = 0
+			pd := pendingPos{box: d.box, holder: boxFrag, relX: d.x - originX, relY: d.y - originY, fixed: d.fixed, rtl: d.rtl}
+			if d.cb != nil {
+				// The containing block is a positioned inline box: its
+				// fragments are all in this block's lines, so the box can
+				// be placed now.
+				r, ok := inlineCBs[d.cb]
+				if !ok {
+					r, ok = inlineCBRect(boxFrag, d.cb)
+					if ok {
+						inlineCBs[d.cb] = r
+					}
+				}
+				if ok {
+					c.placeAbs(pd, boxFrag, r, d.cb.Style.Direction)
+					continue
+				}
 			}
-			c.pend[idx] = append(c.pend[idx], pendingPos{box: d.box, holder: boxFrag, relX: d.x - originX, relY: d.y - originY, fixed: d.fixed})
+			idx := c.pendIndex(d.fixed)
+			c.pend[idx] = append(c.pend[idx], pd)
 		}
 	}
 	if cbForAbs {
 		list := c.pend[len(c.pend)-1]
 		c.pend = c.pend[:len(c.pend)-1]
-		cb := Rect{e.bl, e.bt, math.Max(0, bw-e.bl-e.br), math.Max(0, bh-e.bt-e.bb)}
+		c.pendFix = c.pendFix[:len(c.pendFix)-1]
+		cb := Rect{e.bl + room.l, e.bt, math.Max(0, bw-e.bl-e.br-room.l-room.r), math.Max(0, bh-e.bt-e.bb-room.bottom)}
 		if isRoot {
-			cb = Rect{-bx, -by, c.vw, c.vh}
+			cb = Rect{c.vl - bx, -by, c.vw, c.vh}
 		}
 		c.resolveAbs(list, b, boxFrag, cb)
+	}
+	if scrollsAxis(ovx) || scrollsAxis(ovy) {
+		boxFrag.scr = makeScrollData(boxFrag, &e, room, bars, ovx, ovy)
 	}
 
 	boxFrag.absX, boxFrag.absY = bx, by
@@ -462,7 +549,7 @@ func (c *layoutCtx) layoutBlock(b *Box, in flowIn) blockOut {
 		out.endStrut = marginStrut{}.add(e.mt).add(e.mb)
 	}
 	if isRoot {
-		out.x = ml
+		out.x = c.vl + ml
 	}
 	_ = startOfFlow
 	_ = pendBefore
@@ -488,8 +575,24 @@ func (c *layoutCtx) layoutBlock(b *Box, in flowIn) blockOut {
 
 func originYOrNaN(oy float64, known bool) float64 { return oy }
 
+// isAbsContainingBlock reports whether a box is the containing block of its
+// absolutely positioned descendants (CSS 2.2 section 10.1; CSS Transforms 1
+// section 2).
 func isAbsContainingBlock(st *Style) bool {
-	return st.Position != PositionStatic || st.Transform != ""
+	return st.Position != PositionStatic || isFixedContainingBlock(st)
+}
+
+// pendIndex returns the pending list a deferred box joins: the innermost
+// containing block for an absolutely positioned box, the innermost box that
+// contains fixed boxes (the root at least) for a fixed one.
+func (c *layoutCtx) pendIndex(fixed bool) int {
+	i := len(c.pend) - 1
+	if fixed {
+		for i > 0 && !c.pendFix[i] {
+			i--
+		}
+	}
+	return i
 }
 
 func contentFromAspect(st *Style, contentW float64, e *edgeSet) float64 {
@@ -526,38 +629,67 @@ func (c *layoutCtx) emptyBlock(b *Box, in flowIn, e *edgeSet) blockOut {
 // applyRelative shifts a fragment for position: relative (CSS 2.2 section
 // 9.4.3); the shift never changes the flow.
 func (c *layoutCtx) applyRelative(f *Fragment, cbW float64) {
+	cbH := c.relCBH(f)
+	c.applyRelativeH(f, cbW, cbH)
+}
+
+// applyRelativeH is applyRelative with the percentage basis for the vertical
+// offsets given (0 when the containing block's height is not specified).
+func (c *layoutCtx) applyRelativeH(f *Fragment, cbW, cbH float64) {
 	if f.Box == nil || f.Box.Style.Position != PositionRelative || (f.Kind != FragBox && f.Kind != FragInline) {
 		return
 	}
 	st := f.Box.Style
 	dx, dy := 0.0, 0.0
 	l, r, t, bt := st.Inset[Left], st.Inset[Right], st.Inset[Top], st.Inset[Bottom]
-	if !l.IsAuto() {
+	// When both offsets are given, the start side wins: left in a
+	// left-to-right containing block, right in a right-to-left one (CSS 2.2
+	// section 9.4.3). The containing block's direction is the parent's.
+	rtl := false
+	for a := f.parent; a != nil; a = a.parent {
+		if a.Kind == FragBox && a.Box != nil {
+			rtl = a.Box.Style.Direction == DirectionRTL
+			break
+		}
+	}
+	switch {
+	case !l.IsAuto() && !r.IsAuto():
+		if rtl {
+			dx = -r.Resolve(cbW)
+		} else {
+			dx = l.Resolve(cbW)
+		}
+	case !l.IsAuto():
 		dx = l.Resolve(cbW)
-	} else if !r.IsAuto() {
+	case !r.IsAuto():
 		dx = -r.Resolve(cbW)
 	}
 	if !t.IsAuto() {
 		dy = t.Resolve(0)
 		if t.HasPercent() {
-			dy = t.Resolve(c.relCBH(f))
+			dy = t.Resolve(cbH)
 		}
 	} else if !bt.IsAuto() {
 		dy = -bt.Resolve(0)
 		if bt.HasPercent() {
-			dy = -bt.Resolve(c.relCBH(f))
+			dy = -bt.Resolve(cbH)
 		}
-	}
-	if st.Direction == DirectionRTL && l.IsAuto() && !r.IsAuto() {
-		dx = -r.Resolve(cbW)
 	}
 	f.X += dx
 	f.Y += dy
 }
 
+// relCBH is the height percentage offsets of a relatively positioned
+// fragment resolve against: the content height of the nearest block
+// container, when that height is specified (CSS 2.2 section 9.3.2).
 func (c *layoutCtx) relCBH(f *Fragment) float64 {
-	if f.parent != nil && f.parent.contH > 0 {
-		return f.parent.contH
+	for p := f.parent; p != nil; p = p.parent {
+		if p.Kind == FragBox {
+			if p.contHDef {
+				return p.contH
+			}
+			return 0
+		}
 	}
 	return 0
 }
@@ -665,4 +797,59 @@ func (c *layoutCtx) layoutReplacedBlock(b *Box, in flowIn) blockOut {
 	f.absX, f.absY = bx, by
 	b.dirty, b.sub = false, false
 	return blockOut{frag: f, x: bx, topY: by, botY: by + f.H, endStrut: marginStrut{}.add(e.mb)}
+}
+
+// inlineCBRect returns the containing block an inline box makes for
+// absolutely positioned descendants, in the coordinates of the block
+// fragment holding its lines: from the padding-box top-left corner of its
+// first fragment to the bottom-right corner of its last (CSS 2.2 section
+// 10.1, item 4, for a left-to-right inline box; mirrored for right-to-left).
+func inlineCBRect(holder *Fragment, box *Box) (Rect, bool) {
+	type fr struct {
+		f      *Fragment
+		ox, oy float64
+	}
+	var first, last *Rect
+	var firstF, lastF *Fragment
+	stack := []fr{{holder, 0, 0}}
+	for len(stack) > 0 {
+		cur := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		for _, ch := range cur.f.Children {
+			x, y := cur.ox+ch.X, cur.oy+ch.Y
+			if ch.Kind == FragInline && ch.Box != nil && ch.Box.Node == box.Node && ch.Box.Node != NoNode {
+				r := Rect{x, y, ch.W, ch.H}
+				if first == nil || y < first.Y || y == first.Y && x < first.X {
+					rr := r
+					first, firstF = &rr, ch
+				}
+				if last == nil || y > last.Y || y == last.Y && x > last.X {
+					rr := r
+					last, lastF = &rr, ch
+				}
+			}
+			if ch.Kind == FragLine || ch.Kind == FragInline {
+				stack = append(stack, fr{ch, x, y})
+			}
+		}
+	}
+	if first == nil {
+		return Rect{}, false
+	}
+	st := box.Style
+	_ = firstF
+	_ = lastF
+	bl, bt := borderUsed(st, Left), borderUsed(st, Top)
+	br, bb := borderUsed(st, Right), borderUsed(st, Bottom)
+	x0, y0 := first.X+bl, first.Y+bt
+	x1, y1 := last.X+last.W-br, last.Y+last.H-bb
+	if st.Direction == DirectionRTL {
+		x0, x1 = first.X+first.W-br, last.X+bl
+	}
+	// When the last fragment ends before the first starts, the corners swap
+	// (observed in browsers).
+	if x1 < x0 {
+		x0, x1 = x1, x0
+	}
+	return Rect{x0, y0, x1 - x0, y1 - y0}, true
 }
