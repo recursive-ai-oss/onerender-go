@@ -55,6 +55,14 @@ type gridRun struct {
 	rtl   bool
 	in    gridIn
 	colW  float64
+	// A run is imposed in an axis when a parent grid gives it the tracks:
+	// link while it is only measuring (a subgrid inside the grid being
+	// sized), fixed when the subgrid itself is laid out. nest counts the
+	// subgrids above it.
+	link  [2]*subLink
+	fixed [2]*subAxis
+	ready [2]bool
+	nest  int
 }
 
 func (c *layoutCtx) newGridRun(b *Box) *gridRun {
@@ -80,14 +88,28 @@ func (g *gridRun) setup(cols, rows availInfo) {
 	gs := &g.st.Grid
 	g.ax[gCol].auto, g.ax[gRow].auto = gs.AutoColumns, gs.AutoRows
 	g.ax[gCol].gapL, g.ax[gRow].gapL = gs.ColumnGap, gs.RowGap
-	g.ax[gCol].expandTemplate(&gs.Columns, gs.Areas.Cols, cols)
-	g.ax[gRow].expandTemplate(&gs.Rows, gs.Areas.Rows, rows)
+	if g.imposed(gCol) {
+		g.ax[gCol].expandSub(&gs.Columns, g.spanOf(gCol))
+	} else {
+		g.ax[gCol].expandTemplate(&gs.Columns, gs.Areas.Cols, cols)
+	}
+	if g.imposed(gRow) {
+		g.ax[gRow].expandSub(&gs.Rows, g.spanOf(gRow))
+	} else {
+		g.ax[gRow].expandTemplate(&gs.Rows, gs.Areas.Rows, rows)
+	}
 	for _, a := range gs.Areas.Areas {
-		addAreaName(&g.ax[gRow], a.Name, a.Row0+1, a.Row1+1)
-		addAreaName(&g.ax[gCol], a.Name, a.Col0+1, a.Col1+1)
+		if !g.imposed(gRow) {
+			addAreaName(&g.ax[gRow], a.Name, a.Row0+1, a.Row1+1)
+		}
+		if !g.imposed(gCol) {
+			addAreaName(&g.ax[gCol], a.Name, a.Col0+1, a.Col1+1)
+		}
 	}
 	g.placeItems(g.items)
 	g.buildTracks(g.items)
+	g.applyFixed()
+	g.setupSubs()
 }
 
 func addAreaName(ax *gridAxis, name string, start, end int) {
@@ -132,6 +154,10 @@ func (g *gridRun) itemAlignOf(st *Style, a int) Alignment {
 func (g *gridRun) stretches(it *gItem, a int, e *edgeSet) bool {
 	st := it.st
 	al := g.itemAlign(it, a)
+	if it.subAx[a] {
+		// A subgrid fills its area in the axis it shares.
+		al = Alignment{Kind: AlignStretch}
+	}
 	size := st.Width
 	autoM := e.mlAuto || e.mrAuto
 	if a == gRow {
@@ -195,6 +221,11 @@ func (g *gridRun) colContribs(it *gItem) {
 // sizes the tracks have now.
 func (g *gridRun) areaSize(it *gItem, a int) float64 {
 	tr := g.ax[a].tracks
+	if g.imposed(a) && it.pos[a]+it.span[a] <= len(tr) && it.span[a] > 0 {
+		// Imposed tracks carry their own positions, gaps included.
+		last := &tr[it.pos[a]+it.span[a]-1]
+		return last.pos + last.size - tr[it.pos[a]].pos
+	}
 	n := 0
 	sum := 0.0
 	for i := it.pos[a]; i < it.pos[a]+it.span[a] && i < len(tr); i++ {
@@ -216,8 +247,21 @@ func (g *gridRun) areaSize(it *gItem, a int) float64 {
 func (g *gridRun) layoutItem(it *gItem, aw, ah float64, ahDef, final bool) blockOut {
 	st := it.st
 	e := resolveEdges(st, aw)
+	if d := g.subData(it); d != nil {
+		if g.c.sub == nil {
+			g.c.sub = map[*Box]*[2]subAxis{}
+		}
+		g.c.sub[it.box] = d
+		defer delete(g.c.sub, it.box)
+	}
 	in := flowIn{bfc: &bfcState{}, cbX: 0, cbW: aw, cbH: ah, cbHDef: ahDef, forceNewBFC: true, dir: DirectionLTR}
-	if !g.stretches(it, gCol, &e) {
+	if g.stretches(it, gCol, &e) {
+		if isTableBox(it.box) {
+			// A table never fills its container by itself; stretching gives
+			// it the area's width.
+			in.hasFixedW, in.fixedW = true, math.Max(0, aw-e.ml-e.mr)
+		}
+	} else {
 		// A replaced box sizes itself; shrink would also stop its auto
 		// margins from taking the free space.
 		in.shrink = it.box.Kind != BoxReplaced
@@ -247,9 +291,25 @@ func (g *gridRun) layoutItem(it *gItem, aw, ah float64, ahDef, final bool) block
 	return g.c.layoutBlock(it.box, in)
 }
 
+// measureAllowed counts one measuring layout of a grid item and reports
+// whether the pass still has budget for it. Every nesting level of grids
+// lays its items out once to measure and once for good, so a deep chain of
+// grids would otherwise take time exponential in its depth; past the budget
+// (half of Limits.MaxBoxes) measuring is skipped and the items count as
+// empty.
+func (g *gridRun) measureAllowed() bool {
+	g.c.gridWork++
+	return g.c.gridWork <= g.c.lim.MaxBoxes/2
+}
+
 // rowContribs computes the block-axis contributions of an item given the
 // column sizes.
 func (g *gridRun) rowContribs(it *gItem) {
+	if !g.measureAllowed() {
+		it.minC[gRow], it.minContent[gRow], it.maxContent[gRow] = 0, 0, 0
+		it.frag = nil
+		return
+	}
 	aw := g.areaSize(it, gCol)
 	e := resolveEdges(it.st, aw)
 	out := g.layoutItem(it, aw, 0, false, false)
@@ -264,9 +324,7 @@ func (g *gridRun) rowContribs(it *gItem) {
 
 func (g *gridRun) sizeItems(a int) []sizeItem {
 	out := make([]sizeItem, 0, len(g.items))
-	for _, it := range g.items {
-		out = append(out, sizeItem{s: it.pos[a], e: it.pos[a] + it.span[a], minC: it.minC[a], minContent: it.minContent[a], maxContent: it.maxContent[a]})
-	}
+	g.collectSizes(a, &out)
 	return out
 }
 
@@ -281,9 +339,8 @@ func contentStretches(a Alignment) bool {
 func (g *gridRun) sizeColumns(w float64, def bool, mode int) float64 {
 	ax := &g.ax[gCol]
 	ax.gap = gridGapPx(ax.gapL, w, def)
-	for _, it := range g.items {
-		g.colContribs(it)
-	}
+	g.resolveLinks(gCol, 0, 0, ax.gap, ax.gap, w, def)
+	g.colContribsAll()
 	ts := trackSolver{tracks: ax.tracks, gap: ax.gap}
 	ts.resolveKinds(w, def)
 	ts.solve(g.sizeItems(gCol), w, def, mode, 0, math.Inf(1))
@@ -297,6 +354,7 @@ func (g *gridRun) sizeColumns(w float64, def bool, mode int) float64 {
 func (g *gridRun) sizeRows(in gridIn) float64 {
 	ax := &g.ax[gRow]
 	ax.gap = gridGapPx(ax.gapL, in.h, in.hDef)
+	g.resolveLinks(gRow, 0, 0, ax.gap, ax.gap, in.h, in.hDef)
 	g.rowContribsAll()
 	ts := trackSolver{tracks: ax.tracks, gap: ax.gap}
 	ts.resolveKinds(in.h, in.hDef)
@@ -331,7 +389,13 @@ func (g *gridRun) sizeRows(in gridIn) float64 {
 
 func (g *gridRun) rowContribsAll() {
 	for _, it := range g.items {
-		g.rowContribs(it)
+		switch {
+		case it.sub != nil && it.subAx[gRow]:
+			// The subgrid's items size the parent's rows themselves.
+			it.sub.rowContribsAll()
+		default:
+			g.rowContribs(it)
+		}
 	}
 	g.applyShims()
 }
@@ -633,11 +697,33 @@ func (c *layoutCtx) layoutGrid(b *Box, in gridIn) gridOut {
 	g := c.newGridRun(b)
 	g.in = in
 	g.colW = in.contentW
+	if d := c.sub[b]; d != nil {
+		for a := range d {
+			if d[a].on {
+				g.fixed[a] = &d[a]
+			}
+		}
+	}
 	g.setup(availFor(true, in.contentW, 0, math.Inf(1)), availFor(in.hDef, in.h, in.minH, in.maxH))
-	g.sizeColumns(in.contentW, true, sizeDefinite)
-	height := g.sizeRows(in)
-	g.positionAxis(gCol, in.contentW, true)
-	g.positionAxis(gRow, height, true)
+	if g.fixed[gCol] != nil {
+		g.resolveLinks(gCol, 0, 0, g.ax[gCol].gap, g.ax[gCol].gap, in.contentW, true)
+	} else {
+		g.sizeColumns(in.contentW, true, sizeDefinite)
+		g.positionAxis(gCol, in.contentW, true)
+	}
+	g.afterCols()
+	var height float64
+	if g.fixed[gRow] != nil {
+		g.resolveLinks(gRow, 0, 0, g.ax[gRow].gap, g.ax[gRow].gap, in.h, in.hDef)
+		height = g.fixedExtent(gRow)
+		if in.hDef {
+			height = in.h
+		}
+	} else {
+		height = g.sizeRows(in)
+		g.positionAxis(gRow, height, true)
+	}
+	g.imposeSubs(gRow)
 	var out gridOut
 	for _, it := range g.items {
 		g.placeItem(it)

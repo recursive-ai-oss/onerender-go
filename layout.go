@@ -109,6 +109,8 @@ type cacheKey struct {
 	pctW                                        float64
 	autoH                                       bool
 	bars                                        barSet
+	// sub hashes the tracks a parent grid imposes on a subgrid.
+	sub uint64
 }
 
 // pendingPos is an absolutely positioned box waiting for its containing
@@ -163,6 +165,9 @@ type layoutCtx struct {
 	vl float64
 	// sub hands the tracks of a parent grid to the subgrid laid out next.
 	sub map[*Box]*[2]subAxis
+	// gridWork counts the measuring layouts of grid items in one pass; see
+	// gridMeasureBudget.
+	gridWork int
 }
 
 // flushFloats places the floats waiting for a settled top edge at y.

@@ -17,16 +17,15 @@ type gTrack struct {
 	min, max GridBreadth
 	// kinds and fixed values after resolving percentages against the
 	// container size of the pass.
-	minK, maxK       gKind
-	minPx, maxPx     float64
-	fitPx            float64 // fit-content argument, +Inf when none or unresolved
-	fr               float64
-	base, limit      float64
-	infGrowable      bool
-	planned          float64
-	collapsed        bool
-	size, pos        float64 // final size, and offset from the content edge
-	autoRepeatMember bool
+	minK, maxK   gKind
+	minPx, maxPx float64
+	fitPx        float64 // fit-content argument, +Inf when none or unresolved
+	fr           float64
+	base, limit  float64
+	infGrowable  bool
+	planned      float64
+	collapsed    bool
+	size, pos    float64 // final size, and offset from the content edge
 }
 
 // gKind classifies a sizing function once percentages are resolved.
@@ -55,7 +54,6 @@ type gridAxis struct {
 	// auto-fit collapse: the tracks produced by the auto repeat.
 	autoFit            bool
 	autoStart, autoLen int
-	hasPct             bool
 }
 
 // gItem is a grid item.
@@ -72,15 +70,15 @@ type gItem struct {
 	minC, minContent, maxContent [2]float64
 	order                        int
 	idx                          int
-	// run is the container the item belongs to; sub is the item's own run
-	// when it is a subgrid in an axis.
-	run *gridRun
+	// sub is the item's own run when it is a subgrid in an axis.
 	sub *gridRun
+	// subAx marks the axes in which the item is a subgrid, and late that its
+	// run waits for the column sizes before it can be set up.
+	subAx [2]bool
+	late  bool
 	// results
-	frag   *Fragment
-	x, y   float64
-	shim   float64 // baseline shim (start side, or end side for last baseline)
-	baseOf [2]float64
+	frag *Fragment
+	shim float64 // baseline shim (start side, or end side for last baseline)
 }
 
 // availInfo describes the space an axis has when auto repeats are counted.
@@ -159,7 +157,8 @@ func (ax *gridAxis) expandTemplate(tpl *GridTemplate, areaCount int, av availInf
 		}
 	}
 	if tpl.Subgrid {
-		// Handled by the subgrid code: the explicit count comes from the span.
+		// A subgrid without a parent track list behaves as none; the
+		// imposed case goes through expandSub.
 		return
 	}
 	// Repetitions of the auto repeat.
@@ -404,8 +403,7 @@ func (ax *gridAxis) resolvePlacement(s, e GridLine) (line, span int, def bool) {
 
 // gOcc records which cells of the grid items occupy, by major-axis row.
 type gOcc struct {
-	rows  [][]uint64
-	cells int
+	rows [][]uint64
 }
 
 func (o *gOcc) taken(g, f, gs, fs int) bool {
@@ -580,7 +578,8 @@ func (g *gridRun) placeItems(items []*gItem) {
 	for a := 0; a < 2; a++ {
 		n := g.ax[a].offset + g.ax[a].explicit
 		for _, it := range items {
-			if e := it.pos[a] + it.span[a]; e > n {
+			// A subgrid never grows beyond the tracks it spans.
+			if e := it.pos[a] + it.span[a]; e > n && !g.imposed(a) {
 				n = e
 			}
 		}
@@ -656,15 +655,4 @@ func sortItemsByOrder(items []*gItem) {
 		return
 	}
 	sort.SliceStable(items, func(i, j int) bool { return items[i].order < items[j].order })
-}
-
-// subAxis is what a parent grid imposes on a subgrid along one axis: the
-// tracks it spans and the edges between the subgrid and them. It is unused
-// until subgrid layout lands.
-type subAxis struct {
-	on                 bool
-	span               int
-	sizes, pos         []float64
-	gap                float64
-	startEdge, endEdge float64
 }

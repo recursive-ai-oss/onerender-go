@@ -449,7 +449,7 @@ func (c *layoutCtx) layoutAtomic(b *Box, it *item, in inlineIn) {
 	// With no line box to take a baseline from, the baseline is the bottom
 	// margin edge (CSS 2.2 section 10.8.1).
 	base := f.H + e.mb
-	if f.hasBase && (st.OverflowX == OverflowVisible && st.OverflowY == OverflowVisible || st.IsFlexContainer()) && b.Kind != BoxReplaced {
+	if f.hasBase && (st.OverflowX == OverflowVisible && st.OverflowY == OverflowVisible || st.IsFlexContainer() || st.IsGridContainer()) && b.Kind != BoxReplaced {
 		base = f.lastBase
 		if st.IsFlexContainer() {
 			// A flex container takes its first baseline (CSS Flexible Box
