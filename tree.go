@@ -268,6 +268,11 @@ func (t *Tree) InsertBefore(parent, child, ref NodeID) {
 	if ref != NoNode && (!t.valid(ref) || t.nodes[ref].parent != parent) {
 		return
 	}
+	if ref == child {
+		// DOM Standard section 4.2.3: inserting a node before itself uses its
+		// next sibling as the reference, so the node stays where it is.
+		ref = t.nodes[child].next
+	}
 	t.detach(child)
 	c := &t.nodes[child]
 	c.parent = parent
