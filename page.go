@@ -58,11 +58,14 @@ type Page struct {
 	root     *Fragment
 	diag     []string
 
-	doc     *onehtml.Document
-	exch    bool // the document writes lengths in ex or ch somewhere
-	styles  *onehtml.Styles
-	domNode []NodeID // onehtml node index -> NodeID
-	nodeDOM []int32  // NodeID -> onehtml node index
+	doc *onehtml.Document
+	// vpDep says the document can depend on the viewport size; vpStale that
+	// the cascade was made for an older size, which no style reads.
+	vpDep, vpStale bool
+	exch           bool // the document writes lengths in ex or ch somewhere
+	styles         *onehtml.Styles
+	domNode        []NodeID // onehtml node index -> NodeID
+	nodeDOM        []int32  // NodeID -> onehtml node index
 	// csOf is the computed style last applied to each element, by onehtml
 	// node index; styleOpts are the options the cascade was built with.
 	csOf      []*onehtml.ComputedStyle

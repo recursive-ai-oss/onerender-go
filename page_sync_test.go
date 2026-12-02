@@ -123,3 +123,29 @@ func TestStyleSheetEditEqualsFull(t *testing.T) {
 		t.Fatal(diff)
 	}
 }
+
+func TestViewportChangeThenEditIntroducingViewportUnits(t *testing.T) {
+	// A resize with nothing viewport-dependent skips the cascade; a later edit
+	// that adds a vh unit must see the current viewport, not the old one.
+	doc := parseHTML(t, `<body style="margin:0"><div id=a style="height:10px"></div></body>`)
+	p := NewPage(Options{Width: 300, Height: 200, Fonts: loadTestFonts(t)})
+	_ = p.LoadDocument(doc)
+	p.Layout()
+	p.SetViewport(500, 400)
+	ed := doc.Edit()
+	_ = ed.SetAttribute(doc.DocumentElement().LastChild().FirstChild(), "style", "height:50vh")
+	cs := ed.Commit()
+	if err := p.Update(cs.New, cs); err != nil {
+		t.Fatal(err)
+	}
+	p.Layout()
+	wantRect(t, p, "a", 0, 0, 500, 200)
+}
+
+func TestHasViewportUnit(t *testing.T) {
+	for s, want := range map[string]bool{"50vh": true, "calc(100% - 2vw)": true, "3.5svh": true, "10VMIN": true, "10px": false, "visible": false, "1 vh": false, "": false} {
+		if got := hasViewportUnit(s); got != want {
+			t.Errorf("hasViewportUnit(%q) = %v", s, got)
+		}
+	}
+}

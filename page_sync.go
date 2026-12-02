@@ -2,6 +2,7 @@ package onerender
 
 import (
 	"slices"
+	"strings"
 
 	"recursiveai.org/go/onehtml"
 )
@@ -24,6 +25,7 @@ func (p *Page) LoadDocument(doc *onehtml.Document, opts ...onehtml.StyleOption) 
 	p.rootBox, p.boxOf, p.rebuilds = nil, nil, nil
 	p.doc = doc
 	p.exch = docUsesExCh(doc)
+	p.vpDep, p.vpStale = docViewportDependent(doc), false
 	p.styleOpts = p.styleOpts[:0]
 	if p.opts.NoUserAgentStyles {
 		p.styleOpts = append(p.styleOpts, onehtml.WithUserAgentStylesheet(false))
@@ -55,10 +57,14 @@ func (p *Page) SetViewport(w, h float64) {
 	}
 	p.opts.Width, p.opts.Height = w, h
 	if p.styles != nil && p.doc != nil {
-		p.refreshFontFaces()
-		p.styles = p.styles.WithContext(p.styleContext(), p.styleOpts...)
-		// fixFlexBasis reads the viewport, so every element is converted again.
-		p.restyleChanged(true, nil)
+		if p.vpDep {
+			p.applyViewport()
+		} else {
+			// Nothing in the document reads the viewport size, so the cascade
+			// would give the same styles; it is brought up to date only if an
+			// edit makes the document depend on the viewport.
+			p.vpStale = true
+		}
 	}
 	if p.rootBox != nil {
 		p.rootBox.markDirty()
@@ -264,6 +270,9 @@ func (p *Page) Update(newDoc *onehtml.Document, cs *onehtml.ChangeSet) error {
 		p.refreshFontFaces()
 	}
 	force := p.noteExCh(cs)
+	if p.noteViewportDep(cs) && p.vpStale {
+		p.applyViewport()
+	}
 	// Existing elements first, so that elements the edit adds find their
 	// parents already carrying the new style.
 	p.restyleChanged(force, p.hintTargets(cs))
@@ -538,4 +547,130 @@ func (p *Page) refreshFontFaces() {
 		stack = append(stack, b.Children...)
 	}
 	p.tree.dirty = true
+}
+
+// viewportTargets lists the elements whose typed style reads the viewport
+// outside the cascade: a flex-basis in viewport units is converted to px here.
+func (p *Page) viewportTargets() map[int]bool {
+	var out map[int]bool
+	for idx := 1; idx < len(p.csOf); idx++ {
+		if cs := p.csOf[idx]; cs != nil && strings.ContainsRune(cs.Get("flex-basis"), 'v') {
+			if out == nil {
+				out = map[int]bool{}
+			}
+			out[idx] = true
+		}
+	}
+	return out
+}
+
+// applyViewport cascades the document again under the page's viewport.
+func (p *Page) applyViewport() {
+	p.vpStale = false
+	p.refreshFontFaces()
+	p.styles = p.styles.WithContext(p.styleContext(), p.styleOpts...)
+	p.restyleChanged(false, p.viewportTargets())
+}
+
+// noteViewportDep records whether the edit makes the document depend on the
+// viewport size, and reports whether the document does now.
+func (p *Page) noteViewportDep(cs *onehtml.ChangeSet) bool {
+	if p.vpDep {
+		return true
+	}
+	if cs.Impact()&onehtml.ImpactStyleSheets != 0 {
+		p.vpDep = docViewportDependent(p.doc)
+		return p.vpDep
+	}
+	for _, ch := range cs.Changes {
+		if ch.Kind&onehtml.ChangeAttributes != 0 {
+			for _, a := range ch.Attrs {
+				if a.HasNew && (a.Name == "style" && hasViewportUnit(a.New) || a.Name == "media") {
+					p.vpDep = true
+				}
+			}
+		}
+		if ch.Kind&onehtml.ChangeAdded != 0 && ch.Node.Kind() == onehtml.ElementNode && subtreeViewportDependent(ch.Node) {
+			p.vpDep = true
+		}
+	}
+	return p.vpDep
+}
+
+// docViewportDependent reports whether anything in the document can make a
+// computed style depend on the size of the viewport: a media or container
+// query, a viewport unit, or a linked sheet whose rules are not seen here.
+func docViewportDependent(doc *onehtml.Document) bool {
+	for _, sh := range doc.Stylesheets() {
+		for r := range sh.Rules() {
+			if len(r.AtRules()) > 0 || strings.HasPrefix(r.Selector(), "@") && r.Selector() != "@font-face" {
+				return true
+			}
+			for d := range r.Declarations() {
+				if hasViewportUnit(d.Value) {
+					return true
+				}
+			}
+		}
+	}
+	root := doc.DocumentElement()
+	if !root.Valid() {
+		return false
+	}
+	return subtreeViewportDependent(root)
+}
+
+func subtreeViewportDependent(root onehtml.Node) bool {
+	check := func(n onehtml.Node) bool {
+		if n.Kind() != onehtml.ElementNode {
+			return false
+		}
+		if a, ok := n.Attribute("style"); ok && hasViewportUnit(a.Value()) {
+			return true
+		}
+		if n.Is("link") || (n.Is("style") && hasAttr(n, "media")) {
+			return true
+		}
+		return false
+	}
+	if check(root) {
+		return true
+	}
+	for n := range root.Descendants() {
+		if check(n) {
+			return true
+		}
+	}
+	return false
+}
+
+// hasViewportUnit reports whether a declaration value writes a length in
+// viewport units (vw, vh, vi, vb, vmin, vmax and their s, l and d variants).
+func hasViewportUnit(s string) bool {
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c < '0' || c > '9' {
+			continue
+		}
+		j := i
+		for j < len(s) && (s[j] >= '0' && s[j] <= '9' || s[j] == '.') {
+			j++
+		}
+		if j < len(s) && (s[j] == 's' || s[j] == 'l' || s[j] == 'd' || s[j] == 'S' || s[j] == 'L' || s[j] == 'D') {
+			j++
+		}
+		if j+1 < len(s) && (s[j] == 'v' || s[j] == 'V') {
+			switch s[j+1] | 0x20 {
+			case 'w', 'h', 'i', 'b', 'm':
+				return true
+			}
+		}
+		i = j
+	}
+	return false
+}
+
+func hasAttr(n onehtml.Node, name string) bool {
+	_, ok := n.Attribute(name)
+	return ok
 }
