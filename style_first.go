@@ -1,0 +1,88 @@
+package onerender
+
+import "recursiveai.org/go/onehtml"
+
+// firstStyles holds the ::first-line and ::first-letter styles that apply
+// to the first formatted line of a block container. A block hands the pair
+// it received, or its own, to its first in-flow block child, because both
+// pseudo-elements reach into the first block of a container (CSS Pseudo-
+// Elements 4 sections 3.1 and 3.2).
+type firstStyles struct {
+	line, letter *Style
+}
+
+// attachFirstStyles gives a block container its ::first-line and
+// ::first-letter styles. Elements that make no block container have none.
+func (p *Page) attachFirstStyles(st *Style, n onehtml.Node) {
+	switch st.Display {
+	case DisplayBlock, DisplayListItem, DisplayInlineBlock, DisplayFlowRoot, DisplayTableCell, DisplayTableCaption:
+	default:
+		return
+	}
+	if cs := p.styles.PseudoStyle(n, "first-line"); cs != nil {
+		st.firstLine = ComputedFrom(cs, p.opts.DevicePixelRatio)
+		st.firstLine.firstLine, st.firstLine.firstLetter = nil, nil
+	}
+	if cs := p.styles.PseudoStyle(n, "first-letter"); cs != nil {
+		st.firstLetter = ComputedFrom(cs, p.opts.DevicePixelRatio)
+		st.firstLetter.firstLine, st.firstLetter.firstLetter = nil, nil
+	}
+}
+
+// firstOf returns the first-line and first-letter styles in force for a
+// block: its own, else those handed down by its parent.
+func firstOf(st *Style, inherited firstStyles) firstStyles {
+	if st.firstLine != nil {
+		inherited.line = st.firstLine
+	}
+	if st.firstLetter != nil {
+		inherited.letter = st.firstLetter
+	}
+	return inherited
+}
+
+// overlayFirstLine returns the style an inline box has on the first line:
+// the properties the ::first-line style may set are taken from it where the
+// box inherits them from the block, that is where the box holds the block's
+// own value (CSS Pseudo-Elements 4 section 3.1).
+func overlayFirstLine(st, block, fl *Style) *Style {
+	c := *st
+	own := st == block
+	if own || fontGroupEqual(st, block) {
+		c.FontFamily, c.FontSize, c.FontWeight, c.FontStyle, c.FontStretch = fl.FontFamily, fl.FontSize, fl.FontWeight, fl.FontStyle, fl.FontStretch
+		c.FontNoSynthWeight, c.FontNoSynthStyle, c.FontNoKerning, c.FontNoLigatures = fl.FontNoSynthWeight, fl.FontNoSynthStyle, fl.FontNoKerning, fl.FontNoLigatures
+		c.fontKw = fl.fontKw
+	}
+	if own || lineHeightEqual(st, block) {
+		c.LineHeightNormal, c.LineHeight, c.LineHeightNumber = fl.LineHeightNormal, fl.LineHeight, fl.LineHeightNumber
+	}
+	if own || st.LetterSpacing == block.LetterSpacing {
+		c.LetterSpacing = fl.LetterSpacing
+	}
+	if own || st.WordSpacing == block.WordSpacing {
+		c.WordSpacing = fl.WordSpacing
+	}
+	if own || st.Color == block.Color {
+		c.Color = fl.Color
+	}
+	if own {
+		c.TextTransform = fl.TextTransform
+	}
+	return &c
+}
+
+func fontGroupEqual(a, b *Style) bool {
+	if a.FontSize != b.FontSize || a.FontWeight != b.FontWeight || a.FontStyle != b.FontStyle || a.FontStretch != b.FontStretch || len(a.FontFamily) != len(b.FontFamily) {
+		return false
+	}
+	for i := range a.FontFamily {
+		if a.FontFamily[i] != b.FontFamily[i] {
+			return false
+		}
+	}
+	return true
+}
+
+func lineHeightEqual(a, b *Style) bool {
+	return a.LineHeightNormal == b.LineHeightNormal && a.LineHeight == b.LineHeight && a.LineHeightNumber == b.LineHeightNumber
+}

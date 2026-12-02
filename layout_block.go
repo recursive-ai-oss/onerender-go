@@ -39,6 +39,9 @@ func (c *layoutCtx) heightSpec(b *Box, e *edgeSet, in *flowIn) (h float64, ok bo
 	if v, ok := c.specifiedSize(b.Style.Height, in.cbH, in.cbHDef); ok {
 		return contentFromSpecified(v, b.Style, e.bpV()), true
 	}
+	if h := c.p.ctlAutoH(b); h > 0 && b.Style.Height.Kind == LengthAuto {
+		return h, true // a control's own content height (HTML Standard section 15.5)
+	}
 	return 0, false
 }
 
@@ -118,7 +121,7 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 	e := resolveEdges(st, in.pct())
 	c.tableCellEdges(b, &e)
 
-	key := cacheKey{cbW: in.cbW, cbH: in.cbH, cbHDef: in.cbHDef, fixedW: in.fixedW, fixedH: in.fixedH, hasFixedW: in.hasFixedW, hasFixedH: in.hasFixedH, shrink: in.shrink, indef: in.cbWIndef, strut: in.strut, dir: in.dir, pctW: in.pct(), bars: bars, autoH: in.autoH}
+	key := cacheKey{cbW: in.cbW, cbH: in.cbH, cbHDef: in.cbHDef, fixedW: in.fixedW, fixedH: in.fixedH, hasFixedW: in.hasFixedW, hasFixedH: in.hasFixedH, shrink: in.shrink, indef: in.cbWIndef, strut: in.strut, dir: in.dir, pctW: in.pct(), bars: bars, autoH: in.autoH, first: in.first}
 	if b.cache.valid && b.clean() && b.cache.key == key && (bfcRoot || len(in.bfc.floats) == 0) && st.Clear == ClearNone && len(c.fq) == 0 {
 		return c.fromCache(b, in)
 	}
@@ -243,10 +246,12 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 	}
 
 	hSpec, hDef := c.heightSpec(b, &e, &in)
+	aspectH := false
 	if !hDef && st.AspectRatio > 0 && st.Height.Kind == LengthAuto && !in.hasFixedH && !in.autoH {
 		// aspect-ratio supplies the height when the width is definite (CSS
 		// Sizing 4 section 5.1).
 		hSpec, hDef = contentFromAspect(st, contentW, &e), true
+		aspectH = st.MinHeight.Kind == LengthAuto && ovx == OverflowVisible && ovy == OverflowVisible
 	}
 	minH, maxH := c.heightLimits(b, &e, &in)
 
@@ -293,10 +298,22 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 	childDir := st.Direction
 	inlineMode := hasInlineContent(b)
 
-	if inlineMode {
+	if multicolApplies(b) {
+		avail := math.Inf(1)
+		if hDef {
+			avail = clampSize(hSpec, minH, maxH)
+		} else if !math.IsInf(maxH, 1) {
+			avail = maxH
+		}
+		res := c.layoutMulticol(b, boxFrag, &e, contentW, avail, hDef, childDir)
+		kids = append(kids, res.kids...)
+		cursor = cy + res.height
+		hasContent = res.any
+	} else if inlineMode {
 		// Lines resolve the strut: the first line starts at the collapsed
 		// margin position.
 		top := cursor + strut.sum()
+		wasUnknown, cursor0, strut0 := !byKnown, cursor, strut
 		if !byKnown {
 			// nothing before the first line: the box's top edge is here
 			by = top
@@ -312,10 +329,12 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 			top = cursor + strut.sum()
 		}
 		strut = marginStrut{}
-		res := c.layoutInline(b, inlineIn{bfc: cbfc, x: cx0, w: contentW, y: top, dir: childDir, cbH: childCBH, cbHDef: childCBHDef, holder: boxFrag, originX: originX, originY: originY, pendIdx: len(c.pend) - 1})
+		res := c.layoutInline(b, inlineIn{bfc: cbfc, x: cx0, w: contentW, y: top, dir: childDir, cbH: childCBH, cbHDef: childCBHDef, holder: boxFrag, originX: originX, originY: originY, pendIdx: len(c.pend) - 1, first: firstOf(st, in.first)})
 		kids = append(kids, res.lines...)
 		cursor = top + res.height
-		if len(res.lines) > 0 {
+		// Lines of no height (an empty inline box alone) leave the block empty
+		// for margin collapsing (CSS 2.2 section 8.3.1).
+		if len(res.lines) > 0 && (res.height > 0 || len(res.abs) > 0 || len(res.lines) > 1) {
 			hasContent = true
 			if res.hasBase {
 				firstBase, lastBase, haveBase = res.firstBase+(top-originY), res.lastBase+(top-originY), true
@@ -323,6 +342,12 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 		}
 		for _, p := range res.abs {
 			deferred = append(deferred, deferredPos{box: p.box, x: p.x, y: p.y, fixed: p.fixed, rtl: p.rtl, cb: p.cb})
+		}
+		if wasUnknown && !hasContent && topAdjoin && !bfcRoot {
+			// An empty line leaves the block empty: its margins stay open
+			// to collapse through it, as for a block without inline content.
+			byKnown, strut, cursor = false, strut0, cursor0
+			cy = in.y
 		}
 	} else if st.IsFlexContainer() {
 		fo := c.layoutFlex(b, flexIn{contentW: contentW, hDef: hDef, h: clampSize(hSpec, minH, maxH), minH: minH, maxH: maxH,
@@ -337,6 +362,8 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 			deferred = append(deferred, deferredPos{box: a.box, x: cx0 + a.x, y: cy + a.y, fixed: a.box.Style.Position == PositionFixed, sx: a.sx, sy: a.sy})
 		}
 	} else {
+		blockFirst := firstOf(st, in.first)
+		firstGiven := blockFirst == (firstStyles{})
 		placeFloat := func(fb *Box, fy float64) {
 			fo := c.layoutFloat(fb, floatIn{bfc: cbfc, cbL: cx0, cbR: cx0 + contentW, y: fy, cbW: contentW, dir: childDir, cbH: childCBH, cbHDef: childCBHDef})
 			kids = append(kids, fo)
@@ -378,6 +405,9 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 			// A block that makes a formatting context beside floats must
 			// not overlap them (CSS 2.2 section 9.5).
 			cin := flowIn{bfc: cbfc, cbX: cx0, cbW: contentW, cbH: childCBH, cbHDef: childCBHDef, y: sa, strut: strut, dir: childDir}
+			if !firstGiven {
+				cin.first, firstGiven = blockFirst, true
+			}
 			if isBFCRoot(ch, false) && ch.Kind != BoxReplaced && !ch.OutOfFlow {
 				if len(c.fq) > 0 {
 					ce := resolveEdges(ch.Style, contentW)
@@ -431,6 +461,11 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 		legendFrag.absX, legendFrag.absY = cx0+legendX, originY+legendY
 		kids = append(kids, legendFrag)
 	}
+	if b.marker != nil {
+		if mf := c.layoutOutsideMarker(b, cx0, contentW, cy, originY+firstBase, haveBase); mf != nil {
+			kids = append([]*Fragment{mf}, kids...)
+		}
+	}
 
 	// Height.
 	heightAuto := !hDef
@@ -464,6 +499,11 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 		contentTop = 0
 	}
 	if hDef && !(through && hSpec == 0) {
+		if aspectH && hasContent {
+			// The automatic minimum height of a box with a preferred aspect
+			// ratio is its content height (CSS Sizing 4 section 5.1).
+			hSpec = math.Max(hSpec, cursor+strut.sum()-contentTop)
+		}
 		contentBottom = contentTop + clampSize(hSpec, minH, maxH)
 		endStrut = marginStrut{}.add(e.mb)
 	} else if through {
@@ -517,10 +557,23 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 	boxFrag.clipX, boxFrag.clipY = ovx != OverflowVisible, ovy != OverflowVisible
 	boxFrag.contHDef = hDef
 	boxFrag.Children = kids
+	centerDY := 0.0
+	if c.p.ctlCenter(b) && len(kids) > 0 {
+		// A control's content sits in the middle of a box taller (or
+		// shorter) than it (observed in browsers).
+		used := cursor + strut.sum() - contentTop
+		if inlineMode {
+			used = cursor - contentTop
+		}
+		centerDY = ((contentBottom - contentTop) - room.bottom - used) / 2
+		if b.Kind == BoxBlock && centerDY != 0 && c.p.ctlKeepTop(b) {
+			centerDY = math.Max(centerDY, 0)
+		}
+	}
 	for _, k := range kids {
 		k.parent = boxFrag
 		k.X = k.absX - originX
-		k.Y = k.absY - originY
+		k.Y = k.absY - originY + centerDY
 		c.applyRelative(k, contentW)
 	}
 	if haveBase {
@@ -622,6 +675,28 @@ func (c *layoutCtx) pendIndex(fixed bool) int {
 		}
 	}
 	return i
+}
+
+// ratioDefiniteHeight returns the content height of a box with a preferred
+// aspect ratio whose height is specified, which then fixes its automatic
+// width.
+func (c *layoutCtx) ratioDefiniteHeight(b *Box, e *edgeSet, in *flowIn) (float64, bool) {
+	if b.Style.AspectRatio <= 0 || in.hasFixedH {
+		return 0, false
+	}
+	if b.Style.Height.Kind == LengthAuto {
+		return 0, false
+	}
+	return c.heightSpec(b, e, in)
+}
+
+// aspectWidth converts a content height to the content width the
+// preferred aspect ratio gives.
+func aspectWidth(st *Style, contentH float64, e *edgeSet) float64 {
+	if st.BoxSizing == BoxSizingBorder {
+		return math.Max(0, (contentH+e.bpV())*st.AspectRatio-e.bpH())
+	}
+	return contentH * st.AspectRatio
 }
 
 func contentFromAspect(st *Style, contentW float64, e *edgeSet) float64 {
@@ -829,6 +904,9 @@ func (c *layoutCtx) layoutReplacedBlock(b *Box, in flowIn) blockOut {
 	f.padL, f.padT = e.bl+e.pl, e.bt+e.pt
 	f.contW, f.contH = cw, ch
 	f.hasBase, f.baseline, f.lastBase = true, f.H, f.H
+	if t := c.p.tree; b.Node != NoNode && t.nodes[b.Node].tag == "svg" {
+		c.svgShapes(b, f)
+	}
 	bx := in.cbX + ml
 	f.absX, f.absY = bx, by
 	b.dirty, b.sub = false, false

@@ -40,6 +40,22 @@ type node struct {
 	domIndex                        int32 // index of the onehtml node, -1 for none
 	removed                         bool
 	synth                           bool // made by the page for a control's inner content, not by the document
+
+	// pseudo is set on the node of a generated pseudo-element; owner links
+	// back to the element it belongs to. pb, pa and pm are the generated
+	// children of an element: ::before, ::after and ::marker.
+	pseudo     Pseudo
+	owner      NodeID
+	pb, pa, pm NodeID
+	// gen holds what the generated-content pass last made for a pseudo node.
+	gen genState
+
+	// img caches the natural size of an image element for the src it was
+	// read from; altMode marks a broken image that shows as inline content.
+	img      *replacedInfo
+	imgSrc   string
+	altMode  bool
+	emptyImg bool
 }
 
 // Tree is the styled-node tree: the input of box generation. Two front ends

@@ -3,6 +3,8 @@ package onerender
 import (
 	"math"
 	"strings"
+
+	"recursiveai.org/go/onehtml"
 )
 
 // formsState is what a page keeps for its form controls and the user's
@@ -473,4 +475,83 @@ func (p *Page) setOptgroupLabel(id NodeID, c *ctl) {
 	}
 	t.SetStyle(c.kidPH, st)
 	t.SetText(c.kidPHT, label)
+}
+
+// ctlAutoW is the content width of a box whose element is a control with a
+// width of its own, 0 for any other box.
+func (p *Page) ctlAutoW(b *Box) float64 {
+	if p.forms == nil || b.Node == NoNode || b.Kind == BoxReplaced {
+		return 0
+	}
+	if c := p.forms.ctls[b.Node]; c != nil {
+		return c.autoW
+	}
+	return 0
+}
+
+// ctlAutoH is the content height a control takes when its height is auto.
+func (p *Page) ctlAutoH(b *Box) float64 {
+	if p.forms == nil || b.Node == NoNode || b.Kind == BoxReplaced {
+		return 0
+	}
+	if c := p.forms.ctls[b.Node]; c != nil {
+		return c.autoH
+	}
+	return 0
+}
+
+func (p *Page) ctlCenter(b *Box) bool {
+	if p.forms == nil || b.Node == NoNode {
+		return false
+	}
+	c := p.forms.ctls[b.Node]
+	return c != nil && c.center
+}
+
+func (p *Page) ctlKeepTop(b *Box) bool { return false }
+
+// isLeafControl reports whether an input makes a replaced box: the types
+// that draw no text.
+func (p *Page) isLeafControl(id NodeID) bool {
+	switch inputType(p.tree, id) {
+	case "range", "checkbox", "radio", "image":
+		return true
+	}
+	return false
+}
+
+// withSynth puts the page-made children of a control in front of the
+// children the document gave it, and drops the document's own for the
+// controls that draw their value instead.
+func (p *Page) withSynth(id NodeID, want []NodeID) []NodeID {
+	t := p.tree
+	switch t.nodes[id].tag {
+	case "input", "textarea", "progress", "meter":
+		want = want[:0]
+	}
+	var synth []NodeID
+	for c := t.nodes[id].first; c != NoNode; c = t.nodes[c].next {
+		if t.nodes[c].synth {
+			synth = append(synth, c)
+		}
+	}
+	if len(synth) == 0 {
+		return want
+	}
+	return append(synth, want...)
+}
+
+// domAttrs lists a document element's attributes for the styled tree. A
+// textarea also carries its text as the hidden attribute "\x00default": that
+// text is its default value, and the control draws its value instead of
+// children.
+func domAttrs(n onehtml.Node) []Attr {
+	var out []Attr
+	for a := range n.Attrs() {
+		out = append(out, Attr{Name: a.Name(), Value: a.Value()})
+	}
+	if n.Is("textarea") {
+		out = append(out, Attr{Name: "\x00default", Value: n.TextContent()})
+	}
+	return out
 }

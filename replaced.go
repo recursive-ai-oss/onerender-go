@@ -14,30 +14,8 @@ func (c *layoutCtx) replacedInfo(b *Box) *replacedInfo {
 	if b.replaced != nil {
 		return b.replaced
 	}
-	info := &replacedInfo{}
-	b.replaced = info
-	t := c.p.tree
-	src, _ := t.Attr(b.Node, "src")
-	if src == "" {
-		info.broken = true
-		return info
-	}
-	data, mime, ok := c.p.resource(src)
-	if !ok {
-		info.broken = true
-		return info
-	}
-	w, h, ok := imageSize(data, mime)
-	if !ok {
-		info.broken = true
-		return info
-	}
-	info.w, info.h = w, h
-	info.hasW, info.hasH = w > 0, h > 0
-	if w > 0 && h > 0 {
-		info.ratio = w / h
-	}
-	return info
+	b.replaced = c.p.replacedInfoOf(b.Node)
+	return b.replaced
 }
 
 // resource returns the bytes a url names: data: URLs are decoded in place,
@@ -244,13 +222,17 @@ func (c *layoutCtx) replacedWidth(b *Box, e *edgeSet, in *flowIn) float64 {
 func (c *layoutCtx) replacedSize(b *Box, e *edgeSet, cbW, cbH float64, cbHDef bool) (w, h float64) {
 	st := b.Style
 	info := c.replacedInfo(b)
+	if b.Node != NoNode && c.p.tree.nodes[b.Node].emptyImg {
+		return 0, 0
+	}
 	bpH, bpV := e.bpH(), e.bpV()
 	var sw, sh float64
 	hasW, hasH := false, false
-	if v, ok := c.specifiedSize(st.Width, cbW, cbW >= 0); ok {
+	swl, shl := c.p.replacedSpecified(b)
+	if v, ok := c.specifiedSize(swl, cbW, cbW >= 0); ok {
 		sw, hasW = contentFromSpecified(v, st, bpH), true
 	}
-	if v, ok := c.specifiedSize(st.Height, cbH, cbHDef); ok {
+	if v, ok := c.specifiedSize(shl, cbH, cbHDef); ok {
 		sh, hasH = contentFromSpecified(v, st, bpV), true
 	}
 	ratio := info.ratio
@@ -265,18 +247,26 @@ func (c *layoutCtx) replacedSize(b *Box, e *edgeSet, cbW, cbH float64, cbHDef bo
 		w = sw
 		if ratio > 0 {
 			h = w / ratio
-		} else {
+		} else if info.hasH {
 			h = nh
+		} else {
+			h = 150
 		}
 	case hasH:
 		h = sh
 		if ratio > 0 {
 			w = h * ratio
-		} else {
+		} else if info.hasW {
 			w = nw
+		} else {
+			w = 300
 		}
 	default:
 		switch {
+		case info.hasW && info.hasH && ratio > 0 && info.ratio > 0 && ratio != info.ratio:
+			// A declared ratio replaces the natural one; the natural width
+			// stays (CSS Sizing 4 section 5.1).
+			w, h = nw, nw/ratio
 		case info.hasW && info.hasH:
 			w, h = nw, nh
 		case info.hasW && ratio > 0:
@@ -289,7 +279,12 @@ func (c *layoutCtx) replacedSize(b *Box, e *edgeSet, cbW, cbH float64, cbHDef bo
 			w, h = 300, nh
 		default:
 			w, h = 0, 0
-			if !info.broken {
+			if ratio > 0 && !info.broken {
+				// No natural size but a ratio: as wide as the containing block
+				// (CSS 2.2 section 10.3.2).
+				w = math.Max(cbW-bpH, 0)
+				h = w / ratio
+			} else if !info.broken {
 				w, h = 300, 150
 			}
 		}

@@ -51,12 +51,19 @@ type Box struct {
 	cache      layoutCache
 	replaced   *replacedInfo
 	queued     bool
-	splitAfter bool        // an inline box continued after a block it contains
-	fieldset   bool        // the box of a fieldset element, which makes its own formatting context
-	bars       barSet      // the scrollbars the box showed in its last layout
-	ovProp     bool        // its overflow moved to the viewport
-	bordOv     *[4]float64 // used border widths of a table cell in a collapsing table (top, right, bottom, left)
-	tblBP      float64     // border and padding of a table box across, from its last intrinsic measure
+	splitAfter bool   // an inline box continued after a block it contains
+	fieldset   bool   // the box of a fieldset element, which makes its own formatting context
+	bars       barSet // the scrollbars the box showed in its last layout
+	ovProp     bool   // its overflow moved to the viewport
+	// marker is the outside ::marker box of a list item; it sits outside the
+	// content box and takes no part in the flow.
+	marker *Box
+	// around lists the inline elements this block sits inside of: each
+	// reports a rectangle for the anonymous block that holds it (CSS 2.2
+	// section 9.2.1.1).
+	around []NodeID
+	bordOv *[4]float64 // used border widths of a table cell in a collapsing table (top, right, bottom, left)
+	tblBP  float64     // border and padding of a table box across, from its last intrinsic measure
 }
 
 func (b *Box) markDirty() {
@@ -177,6 +184,12 @@ func (p *Page) noteDirty(id NodeID, f uint8) {
 		p.rebuildOwner(id)
 		return
 	}
+	if n.pseudo == PseudoMarker {
+		// The marker box is derived from the list item's style, so any change
+		// rebuilds the item's children.
+		p.rebuildOwner(id)
+		return
+	}
 	box := p.boxOf[id]
 	if f&dirtyChildren != 0 || f&dirtyNew != 0 && box == nil {
 		if box != nil && box.Kind == BoxBlock {
@@ -207,6 +220,9 @@ func (p *Page) noteDirty(id NodeID, f uint8) {
 			box.markDirty()
 		}
 		if f&dirtyAttrs != 0 {
+			if n.tag == "img" || n.tag == "svg" || n.tag == "audio" {
+				p.rebuildOwner(id)
+			}
 			box.replaced = nil
 			box.markDirty()
 		}
@@ -312,6 +328,7 @@ func isBlankText(s string) bool {
 // inline boxes; section 9.2.1.1 also splits inline boxes around blocks).
 func (p *Page) buildChildren(a *Box) {
 	t := p.tree
+	a.marker = nil
 	var out []*Box
 	var run []*Box
 	var open []*Box
@@ -389,6 +406,9 @@ func (p *Page) buildChildren(a *Box) {
 		cid := f.cur
 		cn := &t.nodes[cid]
 		f.cur = cn.next
+		if p.hiddenByDetails(f.id, cid) {
+			continue
+		}
 		count++
 		if maxBoxes > 0 && count > maxBoxes {
 			p.limitHit("boxes")
@@ -406,6 +426,24 @@ func (p *Page) buildChildren(a *Box) {
 		st := cn.style
 		if st == nil {
 			continue
+		}
+		if cn.altMode && st.Display == DisplayInline {
+			// A broken image showing its alternative text is an atomic box
+			// of its own size, whatever width and height say.
+			c := *st
+			c.Display, c.Width, c.Height = DisplayInlineBlock, Length{}, Length{}
+			st = &c
+		}
+		if cn.pseudo == PseudoMarker {
+			if ms, outside, ok := p.markerStyle(a, cn); ok {
+				if outside {
+					a.marker = &Box{Kind: BoxBlock, Node: cid, Style: ms, Parent: a}
+					p.boxOf[cid] = a.marker
+					p.queueRebuild(a.marker)
+					continue
+				}
+				st = ms
+			}
 		}
 		switch st.Display {
 		case DisplayNone:
@@ -427,7 +465,11 @@ func (p *Page) buildChildren(a *Box) {
 		} else if cn.tag == "br" && st.Display == DisplayInline {
 			kind = BoxBreak
 		}
-		if kind == BoxInline && !isReplacedTag(cn.tag) {
+		if cn.tag == "embed" || cn.tag == "audio" && !p.hasAttr(cid, "controls") {
+			p.dropBoxes(cid)
+			continue
+		}
+		if kind == BoxInline && !p.isReplacedNode(cid) {
 			b := &Box{Kind: BoxInline, Node: cid, Style: st}
 			p.boxOf[cid] = nil
 			appendLeaf(b)
@@ -451,7 +493,7 @@ func (p *Page) buildChildren(a *Box) {
 			b.markDirty()
 		}
 		b.fieldset = cn.tag == "fieldset"
-		if isReplacedTag(cn.tag) && st.Display != DisplayNone {
+		if p.isReplacedNode(cid) && st.Display != DisplayNone {
 			b.Kind = BoxReplaced
 			b.built = true
 			b.Children = nil
@@ -460,10 +502,12 @@ func (p *Page) buildChildren(a *Box) {
 		b.Parent = nil
 		blockLevel := !atomic && kind != BoxInline && kind != BoxBreak && !oof && b.Kind != BoxReplaced ||
 			!atomic && !oof && b.Kind == BoxReplaced && st.IsBlockLevel() || flexParent
+		b.around = nil
 		if blockLevel {
 			// Close open inline boxes, flush the run, emit the block, reopen.
 			if len(open) > 0 {
 				saved := append([]NodeID(nil), openNodes...)
+				b.around = saved
 				for _, ob := range open {
 					ob.splitAfter = true
 				}
@@ -538,10 +582,22 @@ func (p *Page) dropBoxes(id NodeID) {
 	}
 }
 
-func isReplacedTag(tag string) bool {
-	switch tag {
-	case "img":
-		return true
+// hiddenByDetails reports whether a child of a closed details element is
+// not rendered: only the first summary child shows (HTML Standard section
+// 15.5.4, the details and summary elements).
+func (p *Page) hiddenByDetails(parent, child NodeID) bool {
+	t := p.tree
+	pn := &t.nodes[parent]
+	if pn.tag != "details" || pn.pseudo != PseudoNone || p.hasAttr(parent, "open") {
+		return false
 	}
-	return false
+	if t.nodes[child].pseudo != PseudoNone {
+		return false
+	}
+	for k := pn.first; k != NoNode; k = t.nodes[k].next {
+		if t.nodes[k].kind == NodeElement && t.nodes[k].tag == "summary" {
+			return k != child
+		}
+	}
+	return true
 }
