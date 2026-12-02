@@ -17,12 +17,16 @@ func (c *layoutCtx) intrinsicBox(b *Box) (min, max float64) {
 	c.depth++
 	defer func() { c.depth-- }()
 	switch {
+	case isTableBox(b):
+		min, max = c.tableIntrinsic(b)
 	case b.Kind == BoxReplaced:
 		w := c.replacedIntrinsicWidth(b)
 		min, max = w, w
 		if b.Style.Width.HasPercent() {
 			min = 0
 		}
+	case b.Style.IsFlexContainer():
+		min, max = c.flexIntrinsic(b)
 	case hasInlineContent(b):
 		min, max = c.inlineIntrinsic(b)
 	default:
@@ -58,6 +62,9 @@ func (c *layoutCtx) intrinsicBox(b *Box) (min, max float64) {
 // intrinsic size: its margin box width, using a specified width when it has
 // one (CSS Sizing 3 section 5).
 func (c *layoutCtx) contribution(b *Box) (min, max float64) {
+	if isTableBox(b) {
+		return c.tableContribution(b)
+	}
 	st := b.Style
 	e := edgeSetNoPercent(st)
 	bp := e.bpH()

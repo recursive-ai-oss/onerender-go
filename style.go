@@ -295,7 +295,9 @@ type Style struct {
 	ZIndexSet bool // false for z-index: auto
 	Opacity   float64
 	Visible   Visibility
-	Pointer   PointerEvents
+	// Flex holds the flexbox properties (see style_flex.go).
+	Flex    FlexStyle
+	Pointer PointerEvents
 
 	Color           Color
 	BackgroundColor Color
@@ -360,6 +362,9 @@ type Style struct {
 	// inline-level before it was blockified.
 	OriginalInline bool
 
+	// Table holds the table properties.
+	Table TableStyle
+
 	fontKw int8 // font-size keyword index + 1 when the size came from a keyword
 }
 
@@ -382,6 +387,7 @@ func (s *Style) setInitial() {
 		TextAlignLast:   TextAlignAuto,
 		TransformOrigin: [2]Length{PercentLength(50), PercentLength(50)},
 	}
+	s.setFlexInitial()
 	for i := range s.Margin {
 		s.Margin[i] = PxLength(0)
 		s.Padding[i] = PxLength(0)
@@ -415,6 +421,7 @@ func (s *Style) InheritFrom(p *Style) {
 	s.Collapse, s.NoWrap, s.OverflowWrap, s.WordBreak, s.LineBreakAnywhere = p.Collapse, p.NoWrap, p.OverflowWrap, p.WordBreak, p.LineBreakAnywhere
 	s.Hyphens, s.TextTransform, s.TabSize, s.TabSizeIsLength = p.Hyphens, p.TextTransform, p.TabSize, p.TabSizeIsLength
 	s.ListStylePosition, s.ListStyleType = p.ListStylePosition, p.ListStyleType
+	s.Table.inheritFrom(&p.Table)
 }
 
 // IsBlockLevel reports whether the display makes a block-level box.
