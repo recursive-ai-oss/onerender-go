@@ -18,6 +18,17 @@ func (p *Page) markerStyle(item *Box, mn *node) (ms *Style, outside, ok bool) {
 		ms.Display = DisplayNone
 		return ms, false, true
 	}
+	if items, ok := parseContent(ist.ListStyleImage); ok && (content == "normal" || content == "") && len(items) == 1 && items[0].kind == contentURL {
+		// As observed in browsers, an image marker keeps 7 px between the
+		// image and the item's content.
+		ms.Padding[Right] = PxLength(7)
+		if outside {
+			ms.Display = DisplayBlock
+			ms.Position, ms.Float = PositionStatic, FloatNone
+			return ms, true, true
+		}
+		return ms, false, true
+	}
 	symbol := (content == "normal" || content == "") && isSymbolStyle(typ)
 	if symbol {
 		// As observed in browsers, a symbol marker is a box one ascent plus

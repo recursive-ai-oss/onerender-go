@@ -1,0 +1,728 @@
+package onerender
+
+import (
+	"math"
+	"sort"
+)
+
+// boxGeom is the geometry of a painted box: the border, padding and content
+// boxes snapped to device pixels, and the radii of each edge.
+type boxGeom struct {
+	bb, pb, cb Rect
+	rb, rp, rc Radii
+	bw         [4]float64
+	pad        [4]float64
+	// collapsed is set for a box whose borders a collapsing table paints
+	// through its cells: the table, its rows, groups and columns.
+	collapsed bool
+	// frag and fx, fy are the box's fragment and border-box origin, for
+	// background-clip: text.
+	frag   *Fragment
+	fx, fy float64
+	// loc is the area background-attachment: local positions against: the
+	// padding box grown to the scrollable overflow and moved with the scroll
+	// offset; valid when hasLoc.
+	loc    Rect
+	hasLoc bool
+}
+
+// collapsedBorders reports whether a table, row group, row or column box
+// belongs to a table that collapses borders.
+func collapsedBorders(b *Box) bool {
+	switch b.Style.Display {
+	case DisplayTable:
+		return b.collapsedTable
+	case DisplayTableRowGroup, DisplayTableHeaderGroup, DisplayTableFooterGroup, DisplayTableRow, DisplayTableColumn, DisplayTableColumnGroup:
+		for p, n := b.Parent, 0; p != nil && n < 4; p, n = p.Parent, n+1 {
+			if p.Style != nil && p.Style.Display == DisplayTable {
+				return p.collapsedTable
+			}
+		}
+	}
+	return false
+}
+
+// shrinkRadii returns the radii of the inner edge of a ring whose sides are
+// t, rt, b and l wide (CSS Backgrounds 3 section 5.2).
+func shrinkRadii(r Radii, t, rt, b, l float64) Radii {
+	var o Radii
+	hx := [4]float64{l, rt, rt, l}
+	vy := [4]float64{t, t, b, b}
+	for i := 0; i < 4; i++ {
+		rx, ry := r[2*i]-hx[i], r[2*i+1]-vy[i]
+		if rx > 0 && ry > 0 {
+			o[2*i], o[2*i+1] = rx, ry
+		}
+	}
+	return o
+}
+
+// outerRadii resolves the border radii of a style against the border box and
+// limits them (CSS Backgrounds 3 section 5.5).
+func outerRadii(st *Style, w, h float64) Radii {
+	var r Radii
+	for i := 0; i < 4; i++ {
+		r[2*i] = st.BorderRadius[i][0].Resolve(w)
+		r[2*i+1] = st.BorderRadius[i][1].Resolve(h)
+	}
+	return r.Limit(w, h)
+}
+
+func (q *painter) geomOf(f *Fragment, x, y float64) boxGeom {
+	st := f.Box.Style
+	var g boxGeom
+	g.bb = q.snapRect(x, y, f.W, f.H)
+	for i := 0; i < 4; i++ {
+		g.bw[i] = borderUsed(st, i)
+	}
+	g.collapsed = collapsedBorders(f.Box)
+	g.frag, g.fx, g.fy = f, x, y
+	if f.scr != nil {
+		sx, sy := q.p.scrollShift(f)
+		g.loc = Rect{x + f.scr.cx + sx, y + f.scr.cy + sy, math.Max(f.scr.cw, f.scr.sw), math.Max(f.scr.ch, f.scr.sh)}
+		g.hasLoc = true
+	}
+	switch {
+	case f.Box.collB != nil:
+		// A cell of a collapsing table paints the inner half of the border
+		// that won along each side (CSS 2.2 section 17.6.2).
+		for i := 0; i < 4; i++ {
+			g.bw[i] = 0
+			if cb := f.Box.collB; cb.style[i] != BorderNone && cb.style[i] != BorderHidden {
+				g.bw[i] = math.Max(math.Floor(float64(cb.half[i]*q.dpr)+0.5), 0) / q.dpr
+			}
+		}
+	case g.collapsed:
+		g.bw = [4]float64{}
+	}
+	g.pb = Rect{g.bb.X + g.bw[Left], g.bb.Y + g.bw[Top], g.bb.W - g.bw[Left] - g.bw[Right], g.bb.H - g.bw[Top] - g.bw[Bottom]}
+	g.cb = q.snapRect(x+f.padL, y+f.padT, f.contW, f.contH)
+	g.pad = [4]float64{g.cb.Y - g.pb.Y, g.pb.X + g.pb.W - g.cb.X - g.cb.W, g.pb.Y + g.pb.H - g.cb.Y - g.cb.H, g.cb.X - g.pb.X}
+	g.rb = outerRadii(st, f.W, f.H)
+	g.rp = shrinkRadii(g.rb, g.bw[Top], g.bw[Right], g.bw[Bottom], g.bw[Left])
+	g.rc = shrinkRadii(g.rp, g.pad[Top], g.pad[Right], g.pad[Bottom], g.pad[Left])
+	return g
+}
+
+// paddingRadii returns the radii of the padding box of a clipping box.
+func (q *painter) paddingRadii(f *Fragment) Radii {
+	st := f.Box.Style
+	rb := outerRadii(st, f.W, f.H)
+	if rb.IsZero() {
+		return rb
+	}
+	return shrinkRadii(rb, borderUsed(st, Top), borderUsed(st, Right), borderUsed(st, Bottom), borderUsed(st, Left))
+}
+
+func (q *painter) fillBox(owner NodeID, part, sub int, r Rect, rad Radii, p Paint) {
+	if !(r.W > 0 && r.H > 0) {
+		return
+	}
+	q.l.SetNode(owner)
+	id := q.uid(owner, part, sub)
+	if rad.IsZero() {
+		q.l.FillRect(id, r, p)
+	} else {
+		q.l.FillRoundedRect(id, r, rad, p)
+	}
+}
+
+// paintBoxOp paints the decoration of a block-level box.
+func (q *painter) paintBoxOp(op *paintOp) {
+	f := op.f
+	st := f.Box.Style
+	if skipVisible(st) || f.Kind != FragBox {
+		return
+	}
+	g := q.geomOf(f, op.x, op.y)
+	if cells, ok := q.tablePartCells(f, op.x, op.y); ok {
+		// Rows, row groups and columns paint their background through the
+		// cells they hold, so the spacing between cells shows what is behind
+		// the table (CSS 2.2 section 17.5.1).
+		for _, c := range cells {
+			q.l.SetNode(f.Node)
+			if pushed := q.l.PushClipRect(q.uid(f.Node, partClip, 160), c) == nil; pushed {
+				q.paintBackground(f.Node, st, &g, false)
+				q.l.PopClip()
+			}
+		}
+		return
+	}
+	q.paintDecor(f.Node, st, &g, f.Node == q.canvasFrom, f.Box.collB)
+	if len(f.Children) > 0 && f.Children[0].Kind == FragColumn {
+		q.paintColumnRules(f, op.x, op.y)
+	}
+	if f.Node != NoNode && q.p.tree.nodes[f.Node].pseudo == PseudoMarker {
+		q.paintMarkerShape(f, op.x, op.y)
+	}
+}
+
+func (q *painter) paintInlineBox(op *paintOp) {
+	f := op.f
+	st := f.Box.Style
+	if skipVisible(st) {
+		return
+	}
+	g := q.geomOf(f, op.x, op.y)
+	// Only the first piece of a split inline box has the start edge and only
+	// the last the end edge (box-decoration-break: slice).
+	if !op.first {
+		g.bw[Left] = 0
+		g.rb[0], g.rb[1], g.rb[6], g.rb[7] = 0, 0, 0, 0
+	}
+	if !op.last {
+		g.bw[Right] = 0
+		g.rb[2], g.rb[3], g.rb[4], g.rb[5] = 0, 0, 0, 0
+	}
+	g.pb = Rect{g.bb.X + g.bw[Left], g.bb.Y + g.bw[Top], g.bb.W - g.bw[Left] - g.bw[Right], g.bb.H - g.bw[Top] - g.bw[Bottom]}
+	g.cb = g.pb
+	g.rp = shrinkRadii(g.rb, g.bw[Top], g.bw[Right], g.bw[Bottom], g.bw[Left])
+	g.rc = g.rp
+	q.paintDecor(f.Node, st, &g, false, nil)
+}
+
+// paintDecor paints backdrop filter, outer shadows, background, inset shadows
+// and border, in that order (CSS Backgrounds 3 sections 3, 4 and 7).
+func (q *painter) paintDecor(node NodeID, st *Style, g *boxGeom, skipBG bool, cb *collBorders) {
+	ps := &st.Paint
+	l := q.l
+	l.SetNode(node)
+	if len(ps.Backdrop) > 0 {
+		l.DrawBackdropFilter(q.uid(node, partBackdrop, 0), g.bb, g.rb, ps.Backdrop)
+	}
+	for i := len(ps.BoxShadow) - 1; i >= 0; i-- {
+		if s := ps.BoxShadow[i]; !s.Inset {
+			l.DrawShadow(q.uid(node, partShadow, i), g.bb, g.rb, ShadowData{Color: s.Color, Offset: [2]float64{s.X, s.Y}, Blur: s.Blur, Spread: s.Spread})
+		}
+	}
+	if !skipBG {
+		q.paintBackground(node, st, g, false)
+	}
+	for i := len(ps.BoxShadow) - 1; i >= 0; i-- {
+		if s := ps.BoxShadow[i]; s.Inset {
+			l.DrawShadow(q.uid(node, partInset, i), g.pb, g.rp, ShadowData{Color: s.Color, Offset: [2]float64{s.X, s.Y}, Blur: s.Blur, Spread: s.Spread, Inset: true})
+		}
+	}
+	q.paintBorder(node, st, g, cb)
+}
+
+func (q *painter) paintBorder(node NodeID, st *Style, g *boxGeom, cb *collBorders) {
+	if cb != nil {
+		q.paintCollapsedBorder(node, g, cb)
+		return
+	}
+	if g.collapsed {
+		return
+	}
+	any := false
+	var sides [4]BorderSide
+	for i := 0; i < 4; i++ {
+		if w := g.bw[i]; w > 0 && st.BorderStyle[i] != BorderNone && st.BorderStyle[i] != BorderHidden {
+			sides[i] = BorderSide{Style: st.BorderStyle[i], Width: w, Color: st.BorderColor[i]}
+			any = true
+		}
+	}
+	if bi := st.Paint.BorderImage; bi != nil && q.paintBorderImage(node, st, g, bi) {
+		return
+	}
+	if any {
+		q.l.SetNode(node)
+		q.l.DrawBorder(q.uid(node, partBorder, 0), g.bb, g.rb, sides)
+	}
+}
+
+// paintOutline paints an outline as a ring around the border box (CSS UI 4
+// section 3.1); it follows the border radii.
+func (q *painter) paintOutline(op *paintOp) {
+	f := op.f
+	st := f.Box.Style
+	o := &st.Paint.Outline
+	if skipVisible(st) || o.Style == BorderNone || o.Width <= 0 || o.Color.A <= 0 {
+		return
+	}
+	g := q.geomOf(f, op.x, op.y)
+	w := math.Max(math.Floor(float64(o.Width*q.dpr))/q.dpr, 1/q.dpr)
+	grow := o.Offset + w
+	if o.Auto {
+		// As observed in browsers, an auto outline is a two px ring that
+		// reaches one px beyond the border edge.
+		w, grow = math.Max(2/q.dpr, 1/q.dpr), o.Offset+1
+	}
+	r := Rect{g.bb.X - grow, g.bb.Y - grow, g.bb.W + 2*grow, g.bb.H + 2*grow}
+	if !(r.W > 0 && r.H > 0) {
+		return
+	}
+	var rad Radii
+	for i := 0; i < 8; i += 2 {
+		if g.rb[i] > 0 && g.rb[i+1] > 0 {
+			rad[i], rad[i+1] = math.Max(g.rb[i]+grow, 0), math.Max(g.rb[i+1]+grow, 0)
+		}
+	}
+	s := BorderSide{Style: o.Style, Width: w, Color: o.Color}
+	q.l.SetNode(f.Node)
+	q.l.DrawBorder(q.uid(f.Node, partOutline, 0), r, rad, [4]BorderSide{s, s, s, s})
+}
+
+// ---- backgrounds ----
+
+func (q *painter) areaRect(g *boxGeom, a uint8) (Rect, Radii) {
+	switch a {
+	case AreaPadding:
+		return g.pb, g.rp
+	case AreaContent:
+		return g.cb, g.rc
+	}
+	return g.bb, g.rb
+}
+
+// paintBackground paints the colour and image layers of a box (CSS
+// Backgrounds 3 section 3), bottom layer first.
+func (q *painter) paintBackground(node NodeID, st *Style, g *boxGeom, canvas bool) {
+	ps := &st.Paint
+	l := q.l
+	l.SetNode(node)
+	blend := false
+	for i := range ps.Layers {
+		if ps.Layers[i].Blend != BlendNormal {
+			blend = true
+		}
+	}
+	grouped := blend && l.PushGroup(q.uid(node, partBackground, 1), 1, BlendNormal) == nil
+	if st.BackgroundColor.A > 0 {
+		clip := AreaBorder
+		if n := len(ps.Layers); n > 0 && ps.Layers[n-1].Clip != AreaText {
+			clip = ps.Layers[n-1].Clip
+		}
+		r, rr := q.areaRect(g, clip)
+		if canvas {
+			r, rr = g.bb, Radii{}
+		}
+		if n := len(ps.Layers); n > 0 && ps.Layers[n-1].Clip == AreaText {
+			q.withTextClip(node, g, 90, func() { q.fillBox(node, partBackground, 0, r, rr, SolidPaint(st.BackgroundColor)) })
+		} else {
+			q.fillBox(node, partBackground, 0, r, rr, SolidPaint(st.BackgroundColor))
+		}
+	}
+	for i := len(ps.Layers) - 1; i >= 0; i-- {
+		ly := &ps.Layers[i]
+		switch {
+		case ly.Image.IsNone():
+		case ly.Clip == AreaText:
+			q.withTextClip(node, g, i, func() { q.paintLayer(node, st, g, ly, i, canvas) })
+		default:
+			q.paintLayer(node, st, g, ly, i, canvas)
+		}
+	}
+	if grouped {
+		l.PopGroup()
+	}
+}
+
+// layerSize resolves the tile size of a layer (CSS Backgrounds 3 section
+// 3.9).
+func layerSize(ly *BgLayer, area Rect, nw, nh float64, hasNat bool) (w, h float64) {
+	ratio := 0.0
+	if hasNat && nw > 0 && nh > 0 {
+		ratio = nw / nh
+	}
+	if ly.SizeKw == 1 || ly.SizeKw == 2 {
+		if ratio == 0 {
+			return area.W, area.H
+		}
+		sw, sh := area.W, area.W/ratio
+		if (ly.SizeKw == 2) == (sh > area.H) {
+			sw, sh = area.H*ratio, area.H
+		}
+		return sw, sh
+	}
+	wAuto, hAuto := ly.SizeW.IsAuto(), ly.SizeH.IsAuto()
+	if !wAuto {
+		w = ly.SizeW.Resolve(area.W)
+	}
+	if !hAuto {
+		h = ly.SizeH.Resolve(area.H)
+	}
+	switch {
+	case wAuto && hAuto:
+		if hasNat {
+			return nw, nh
+		}
+		return area.W, area.H
+	case wAuto:
+		if ratio > 0 {
+			return h * ratio, h
+		}
+		if hasNat {
+			return nw, h
+		}
+		return area.W, h
+	case hAuto:
+		if ratio > 0 {
+			return w, w / ratio
+		}
+		if hasNat {
+			return w, nh
+		}
+		return w, area.H
+	}
+	return w, h
+}
+
+// tileAxis places the tiles of one axis: the position of the first tile, the
+// tile size and the gap between tiles (CSS Backgrounds 3 sections 3.4 to 3.6).
+func tileAxis(origin, avail, size float64, pos BgPos, rep uint8) (start, sz, gap float64) {
+	sz = size
+	switch rep {
+	case RepeatRound:
+		if size > 0 {
+			sz = avail / math.Max(1, math.Round(avail/size))
+		}
+	case RepeatSpace:
+		if size > 0 {
+			if n := math.Floor(avail / size); n >= 2 {
+				return origin, size, (avail - n*size) / (n - 1)
+			}
+		}
+	}
+	return origin + float64(avail-sz)*pos.Pct/100 + pos.Px, sz, 0
+}
+
+func (q *painter) paintLayer(node NodeID, st *Style, g *boxGeom, ly *BgLayer, idx int, canvas bool) {
+	clipR, clipRad := q.areaRect(g, ly.Clip)
+	orgR, _ := q.areaRect(g, ly.Origin)
+	if canvas {
+		clipR, orgR, clipRad = g.bb, g.bb, Radii{}
+	}
+	if ly.AttachFixed {
+		orgR = Rect{0, 0, q.vpW, q.vpH}
+	} else if ly.AttachLocal && g.hasLoc && !canvas {
+		orgR = g.loc
+	}
+	if !(clipR.W > 0 && clipR.H > 0) {
+		return
+	}
+	l := q.l
+	if idx > 100 {
+		idx = 100
+	}
+	var nw, nh float64
+	hasNat := false
+	var handle ImageHandle
+	if ly.Image.URL != "" {
+		h, w, hh, ok := q.p.imageNamed(ly.Image.URL)
+		if !ok {
+			return
+		}
+		handle, nw, nh, hasNat = h, w, hh, true
+	}
+	tw, th := layerSize(ly, orgR, nw, nh, hasNat)
+	if !(tw > 0 && th > 0) {
+		return
+	}
+	x0, tw, gx := tileAxis(orgR.X, orgR.W, tw, ly.PosX, ly.RepeatX)
+	y0, th, gy := tileAxis(orgR.Y, orgR.H, th, ly.PosY, ly.RepeatY)
+	pushed := !clipRad.IsZero() && l.PushClipRoundedRect(q.uid(node, partClip, 100+idx), clipR, clipRad) == nil
+	blendG := ly.Blend != BlendNormal && l.PushGroup(q.uid(node, partLayer, 120+idx), 1, ly.Blend) == nil
+	repX, repY := ly.RepeatX != RepeatNone, ly.RepeatY != RepeatNone
+	part := partLayer
+	if ly.Image.URL != "" {
+		smooth := SampleSmooth
+		if st.Paint.Pixelated {
+			smooth = SamplePixelated
+		}
+		if !repX && !repY {
+			dst := Rect{x0, y0, tw, th}
+			if vis := intersectRect(dst, clipR); vis.W > 0 && vis.H > 0 {
+				src := Rect{(vis.X - dst.X) * nw / dst.W, (vis.Y - dst.Y) * nh / dst.H, vis.W * nw / dst.W, vis.H * nh / dst.H}
+				l.DrawImage(q.uid(node, part, idx), ImageData{Image: handle, Src: src, Sampling: smooth}, vis)
+			}
+		} else {
+			area := clipR
+			if !repX {
+				area = intersectRect(area, Rect{x0, area.Y, tw, area.H})
+			}
+			if !repY {
+				area = intersectRect(area, Rect{area.X, y0, area.W, th})
+			}
+			if area.W > 0 && area.H > 0 {
+				l.DrawImage(q.uid(node, part, idx), ImageData{Image: handle, Src: Rect{0, 0, nw, nh}, Sampling: smooth, Tiled: true, TileArea: area, Gap: [2]float64{gx, gy}}, Rect{x0, y0, tw, th})
+			}
+		}
+	} else if gr := ly.Image.Gradient; gr != nil {
+		count := 0
+		stepX, stepY := tw+gx, th+gy
+		i0, i1, j0, j1 := 0, 0, 0, 0
+		if repX {
+			i0 = int(math.Floor((clipR.X - x0) / stepX))
+			i1 = int(math.Ceil((clipR.X+clipR.W-x0)/stepX)) - 1
+		}
+		if repY {
+			j0 = int(math.Floor((clipR.Y - y0) / stepY))
+			j1 = int(math.Ceil((clipR.Y+clipR.H-y0)/stepY)) - 1
+		}
+	tiles:
+		for j := j0; j <= j1; j++ {
+			for i := i0; i <= i1; i++ {
+				// Tile edges snap like box edges so neighbours share an edge.
+				tile := q.snapRect(x0+float64(i)*stepX, y0+float64(j)*stepY, tw, th)
+				vis := intersectRect(tile, clipR)
+				if !(vis.W > 0 && vis.H > 0) {
+					continue
+				}
+				if count++; count > 4096 {
+					q.p.diag = append(q.p.diag, "background gradient tiles limited to 4096")
+					break tiles
+				}
+				if paint, ok := q.gradientPaint(gr, tile, st); ok {
+					l.FillRect(q.uid(node, part, idx), vis, paint)
+				}
+			}
+		}
+	}
+	if blendG {
+		l.PopGroup()
+	}
+	if pushed {
+		l.PopClip()
+	}
+}
+
+// gradientPaint resolves a gradient for the box it paints into a paint of
+// the list.
+func (q *painter) gradientPaint(g *GradientSpec, box Rect, st *Style) (Paint, bool) {
+	gd, stops, ok := resolveGradient(g, box)
+	if !ok {
+		return Paint{}, false
+	}
+	p, err := q.l.AddGradient(gd, stops)
+	return p, err == nil
+}
+
+// ---- replaced content ----
+
+// paintReplaced draws the image of an img element into its content box with
+// object-fit and object-position (CSS Images 3 section 5).
+func (q *painter) paintReplaced(op *paintOp) {
+	f := op.f
+	st := f.Box.Style
+	t := q.p.tree
+	if skipVisible(st) || f.Node == NoNode || t.Kind(f.Node) != NodeElement {
+		return
+	}
+	if t.nodes[f.Node].tag == "svg" {
+		q.paintSVG(f, op)
+		return
+	}
+	src, _ := t.Attr(f.Node, "src")
+	if src == "" {
+		return
+	}
+	h, nw, nh, ok := q.p.imageNamed(src)
+	if !ok || !(nw > 0 && nh > 0) {
+		return
+	}
+	g := q.geomOf(f, op.x, op.y)
+	box := g.cb
+	if !(box.W > 0 && box.H > 0) {
+		return
+	}
+	ps := &st.Paint
+	dw, dh := box.W, box.H
+	switch ps.ObjectFit {
+	case 1, 2:
+		s := math.Min(box.W/nw, box.H/nh)
+		if ps.ObjectFit == 2 {
+			s = math.Max(box.W/nw, box.H/nh)
+		}
+		dw, dh = nw*s, nh*s
+	case 3:
+		dw, dh = nw, nh
+	case 4:
+		s := math.Min(1, math.Min(box.W/nw, box.H/nh))
+		dw, dh = nw*s, nh*s
+	}
+	dst := Rect{box.X + float64(box.W-dw)*ps.ObjectPos[0].Pct/100 + ps.ObjectPos[0].Px, box.Y + float64(box.H-dh)*ps.ObjectPos[1].Pct/100 + ps.ObjectPos[1].Px, dw, dh}
+	vis := intersectRect(dst, box)
+	if !(vis.W > 0 && vis.H > 0) {
+		return
+	}
+	srcR := Rect{(vis.X - dst.X) * nw / dst.W, (vis.Y - dst.Y) * nh / dst.H, vis.W * nw / dst.W, vis.H * nh / dst.H}
+	smooth := SampleSmooth
+	if ps.Pixelated {
+		smooth = SamplePixelated
+	}
+	q.l.SetNode(f.Node)
+	q.l.DrawImage(q.uid(f.Node, partImage, 0), ImageData{Image: h, Src: srcR, Sampling: smooth}, vis)
+}
+
+// paintCollapsedBorder draws the borders of a cell in a collapsing table: the
+// half of each winning border inside the cell, and on the table's outer edge
+// the half outside it, which the cell owns too.
+func (q *painter) paintCollapsedBorder(node NodeID, g *boxGeom, cb *collBorders) {
+	var in, out [4]BorderSide
+	var anyIn, anyOut bool
+	var grow [4]float64
+	for i := 0; i < 4; i++ {
+		if cb.style[i] == BorderNone || cb.style[i] == BorderHidden || cb.half[i] <= 0 {
+			continue
+		}
+		if w := g.bw[i]; w > 0 {
+			in[i] = BorderSide{Style: cb.style[i], Width: w, Color: cb.color[i]}
+			anyIn = true
+		}
+		if cb.outer[i] {
+			w := math.Max(math.Floor(float64(cb.half[i]*q.dpr)+0.5), 0) / q.dpr
+			if w > 0 {
+				out[i] = BorderSide{Style: cb.style[i], Width: w, Color: cb.color[i]}
+				grow[i] = w
+				anyOut = true
+			}
+		}
+	}
+	q.l.SetNode(node)
+	if anyIn {
+		q.l.DrawBorder(q.uid(node, partBorder, 0), g.bb, Radii{}, in)
+	}
+	if anyOut {
+		r := Rect{g.bb.X - grow[Left], g.bb.Y - grow[Top], g.bb.W + grow[Left] + grow[Right], g.bb.H + grow[Top] + grow[Bottom]}
+		q.l.DrawBorder(q.uid(node, partBorder, 1), r, Radii{}, out)
+	}
+}
+
+// tablePartCells returns the border boxes of the cells a row, row group,
+// column or column group paints its background through, in the table's
+// separated-borders model; ok is false for any other box.
+func (q *painter) tablePartCells(f *Fragment, x, y float64) (cells []Rect, ok bool) {
+	var table *Fragment
+	switch f.Box.Style.Display {
+	case DisplayTableRow, DisplayTableRowGroup, DisplayTableHeaderGroup, DisplayTableFooterGroup:
+		for p := f.parent; p != nil; p = p.parent {
+			if p.Box != nil && p.Box.Style.Display == DisplayTable {
+				table = p
+				break
+			}
+		}
+	case DisplayTableColumn, DisplayTableColumnGroup:
+		table = f.parent
+	default:
+		return nil, false
+	}
+	if table == nil || table.Box == nil || table.Box.Style.Display != DisplayTable || table.Box.collapsedTable || !hasBackground(f.Box.Style) {
+		return nil, false
+	}
+	byColumn := f.Box.Style.Display == DisplayTableColumn || f.Box.Style.Display == DisplayTableColumnGroup
+	// Walk the cells of the table (or of the part) in order, with a bound.
+	type frame struct {
+		f    *Fragment
+		x, y float64
+	}
+	root, rx, ry := f, x, y
+	if byColumn {
+		// columns sit beside the row groups, so the cells are the table's
+		root, rx, ry = table, x-f.X, y-f.Y
+	}
+	stack := []frame{{root, rx, ry}}
+	visited := 0
+	for len(stack) > 0 && visited < 1<<16 {
+		fr := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		visited++
+		for i := len(fr.f.Children) - 1; i >= 0; i-- {
+			c := fr.f.Children[i]
+			if c.Kind != FragBox || c.Box == nil {
+				continue
+			}
+			cx, cy := fr.x+c.X, fr.y+c.Y
+			switch c.Box.Style.Display {
+			case DisplayTableCell:
+				r := q.snapRect(cx, cy, c.W, c.H)
+				if byColumn {
+					mid := r.X + r.W/2
+					if mid < x || mid > x+f.W {
+						continue
+					}
+				}
+				cells = append(cells, r)
+			case DisplayTableRow, DisplayTableRowGroup, DisplayTableHeaderGroup, DisplayTableFooterGroup:
+				stack = append(stack, frame{c, cx, cy})
+			}
+		}
+	}
+	// Cells come out in row-major order: by top edge, then left edge.
+	sort.SliceStable(cells, func(i, j int) bool {
+		if cells[i].Y != cells[j].Y {
+			return cells[i].Y < cells[j].Y
+		}
+		return cells[i].X < cells[j].X
+	})
+	return cells, true
+}
+
+// withTextClip runs paint with everything cut to the glyph outlines of the
+// box's text, for background-clip: text (CSS Backgrounds 4 section 3.5). A box
+// with no text paints nothing.
+func (q *painter) withTextClip(node NodeID, g *boxGeom, idx int, paint func()) {
+	if g.frag == nil {
+		return
+	}
+	p, ok := q.textOutline(g.frag, g.fx, g.fy)
+	if !ok || len(p.Verbs) == 0 {
+		return
+	}
+	if q.l.PushClipPath(q.uid(node, partClip, 300+idx), p, FillNonZero) != nil {
+		return
+	}
+	paint()
+	q.l.PopClip()
+}
+
+// textOutline collects the outlines of all glyphs of the text fragments under
+// f, in the space the fragment is painted in. ok is false when the outline
+// would be larger than the bound.
+func (q *painter) textOutline(f *Fragment, x, y float64) (Path, bool) {
+	const maxCoords = 1 << 20
+	var pb PathBuilder
+	type frame struct {
+		f    *Fragment
+		x, y float64
+	}
+	stack := []frame{{f, x, y}}
+	for len(stack) > 0 {
+		fr := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		c := fr.f
+		if c.Kind == FragText && c.Box != nil {
+			met := q.p.fonts.resolve(c.Box.Style).metrics(c.Box.Style.FontSize)
+			base := fr.y + met.ascent
+			pen := fr.x
+			for _, r := range c.Runs {
+				if r.Face == nil {
+					continue
+				}
+				k := r.Face.scale(r.Size)
+				for i, gid := range r.Glyphs {
+					gp, err := r.Face.Face.GlyphPath(onefontGlyph(gid))
+					if err != nil {
+						pen += r.Advances[i]
+						continue
+					}
+					gx, gy := pen, base
+					if r.OffsetX != nil {
+						gx += r.OffsetX[i]
+						gy += r.OffsetY[i]
+					}
+					appendGlyphPath(&pb, gp, gx, gy, k)
+					pen += r.Advances[i]
+					if len(pb.P.Coords) > maxCoords {
+						return Path{}, false
+					}
+				}
+			}
+		}
+		for i := len(c.Children) - 1; i >= 0; i-- {
+			ch := c.Children[i]
+			stack = append(stack, frame{ch, fr.x + ch.X, fr.y + ch.Y})
+		}
+	}
+	return pb.P, true
+}

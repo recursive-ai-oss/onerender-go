@@ -407,6 +407,9 @@ type Style struct {
 	// Table holds the table properties.
 	Table TableStyle
 
+	// Paint holds the properties only painting reads (see style_paint.go).
+	Paint PaintStyle
+
 	// firstLine and firstLetter are the styles of the ::first-line and
 	// ::first-letter pseudo-elements of a block container, nil when no rule
 	// styles them.

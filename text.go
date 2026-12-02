@@ -29,8 +29,10 @@ type piece struct {
 	size   float64
 	glyphs []uint16
 	adv    []float64 // per glyph, visual order
-	cl     []int32   // per glyph cluster, paragraph byte offsets
-	cuts   []cut     // logical cumulative advances, ascending offsets
+	offX   []float64 // per glyph position offsets in px (nil when all zero)
+	offY   []float64
+	cl     []int32 // per glyph cluster, paragraph byte offsets
+	cuts   []cut   // logical cumulative advances, ascending offsets
 	width  float64
 	rtl    bool
 }
@@ -281,6 +283,15 @@ func (c *layoutCtx) shapePieces(ps []byte, s, e int, st *Style, levels []onefont
 				p.glyphs[i] = uint16(g.Glyph)
 				p.adv[i] = float64(g.AdvanceX) * k
 				p.cl[i] = int32(a + g.Cluster)
+				// Pair kerning and mark placement move a glyph without
+				// changing the pen (GPOS), so they travel beside the advances.
+				if g.OffsetX != 0 || g.OffsetY != 0 {
+					if p.offX == nil {
+						p.offX, p.offY = make([]float64, n), make([]float64, n)
+					}
+					p.offX[i] = float64(g.OffsetX) * k
+					p.offY[i] = -float64(g.OffsetY) * k
+				}
 			}
 			c.spacePiece(p, ps, st)
 			buildCuts(p)
