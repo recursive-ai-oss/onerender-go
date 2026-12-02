@@ -320,6 +320,17 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 				fr.points = append(fr.points, p)
 			}
 		}
+		if kind == FragmentPages && f != root && f.Box != nil && f.Box.Style.BoxDecorationClone && f.H > 0 {
+			// box-decoration-break: clone draws a box's top border and
+			// padding again on a page that resumes it, and its bottom ones
+			// where it is cut (CSS Fragmentation 3 section 5.3), so those
+			// take room on each page.
+			top := f.padT
+			bottom := math.Max(0, f.H-f.padT-f.contH)
+			if top > 0 || bottom > 0 {
+				fr.repeats = append(fr.repeats, tableRepeat{t0: y0, t1: y0 + f.H, hh: top, hf: bottom})
+			}
+		}
 		if kind == FragmentPages && f.Box != nil && (f.Box.Style.Display == DisplayTable || f.Box.Style.Display == DisplayInlineTable) {
 			var hd, ft *Fragment
 			for _, c := range blocks {
@@ -925,6 +936,16 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 		p.Children, g = sliceChildrenGrow(c, ct, lo, hi, fill, maxDepth, depth+1, kind)
 		if kind == FragmentPages && (c.Box.Style.Display == DisplayTable || c.Box.Style.Display == DisplayInlineTable) {
 			g += repeatTableParts(p, c)
+		}
+		if kind == FragmentPages && c.Box.Style.BoxDecorationClone {
+			if p.Resumed {
+				// The top border and padding are drawn again.
+				for _, k := range p.Children {
+					k.Y += c.padT
+				}
+				g += c.padT
+				p.padT = c.padT
+			}
 		}
 		if g > 0 && !p.Continued {
 			p.H += g
