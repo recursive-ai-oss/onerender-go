@@ -30,6 +30,9 @@ func (c *layoutCtx) heightSpec(b *Box, e *edgeSet, in *flowIn) (h float64, ok bo
 	if in.autoH && !in.hasFixedH {
 		return 0, false
 	}
+	if b.Style.Display == DisplayTableCell {
+		return 0, false // a cell's height is a minimum for its row
+	}
 	if in.hasFixedH {
 		return math.Max(0, in.fixedH-e.bpV()), true
 	}
@@ -42,6 +45,9 @@ func (c *layoutCtx) heightSpec(b *Box, e *edgeSet, in *flowIn) (h float64, ok bo
 func (c *layoutCtx) heightLimits(b *Box, e *edgeSet, in *flowIn) (min, max float64) {
 	st := b.Style
 	min, max = 0, math.Inf(1)
+	if st.Display == DisplayTableCell {
+		return
+	}
 	if v, ok := c.specifiedSize(st.MaxHeight, in.cbH, in.cbHDef); ok {
 		max = contentFromSpecified(v, st, e.bpV())
 	}
@@ -103,10 +109,14 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 	if b.Kind == BoxReplaced {
 		return c.layoutReplacedBlock(b, in)
 	}
+	if isTableBox(b) {
+		return c.layoutTable(b, in)
+	}
 	st := b.Style
 	isRoot := b == c.p.rootBox
 	bfcRoot := isBFCRoot(b, isRoot) || in.forceNewBFC
 	e := resolveEdges(st, in.pct())
+	c.tableCellEdges(b, &e)
 
 	key := cacheKey{cbW: in.cbW, cbH: in.cbH, cbHDef: in.cbHDef, fixedW: in.fixedW, fixedH: in.fixedH, hasFixedW: in.hasFixedW, hasFixedH: in.hasFixedH, shrink: in.shrink, indef: in.cbWIndef, strut: in.strut, dir: in.dir, pctW: in.pct(), bars: bars, autoH: in.autoH}
 	if b.cache.valid && b.clean() && b.cache.key == key && (bfcRoot || len(in.bfc.floats) == 0) && st.Clear == ClearNone && len(c.fq) == 0 {

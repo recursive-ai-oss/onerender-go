@@ -200,6 +200,7 @@ func parseComputed(st *Style, cs *onehtml.ComputedStyle, dpr float64) {
 		st.ClipPath = cp
 	}
 	parseFlexComputed(st, get)
+	parseTableStyle(st, get, getPx)
 	parseComputedPosition(st, get)
 }
 

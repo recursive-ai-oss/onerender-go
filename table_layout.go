@@ -1,0 +1,859 @@
+package onerender
+
+import "math"
+
+// tableGeom is what the table-level width and border resolution produces
+// before columns are laid out.
+type tableEdges struct {
+	bt, br, bb, bl float64
+	pt, pr, pb, pl float64
+}
+
+func (t tableEdges) bpH() float64 { return t.bl + t.br + t.pl + t.pr }
+func (t tableEdges) bpV() float64 { return t.bt + t.bb + t.pt + t.pb }
+
+// tableEdgesOf returns the border and padding of the table box: the style's
+// in the separated model, half the winning collapsed borders and no padding
+// in the collapsing model (CSS 2.2 section 17.6.2).
+func tableEdgesOf(e edgeSet, m *tblModel) tableEdges {
+	if m.collapse {
+		return tableEdges{bt: m.edgeHalf[0], br: m.edgeHalf[1], bb: m.edgeHalf[2], bl: m.edgeHalf[3]}
+	}
+	return tableEdges{e.bt, e.br, e.bb, e.bl, e.pt, e.pr, e.pb, e.pl}
+}
+
+func (m *tblModel) spacing() (h, v float64) {
+	if m.collapse {
+		return 0, 0
+	}
+	s := m.tb.Style.Table
+	return s.SpacingH, s.SpacingV
+}
+
+// prepare builds the model and resolves collapsed borders; it clears the
+// border overrides the cells carry when the table separates its borders.
+func (c *layoutCtx) tablePrepare(b *Box) *tblModel {
+	m := c.buildTableModel(b)
+	if m.collapse && !c.resolveCollapsedBorders(m) {
+		m.collapse = false
+	}
+	if !m.collapse {
+		for i := range m.cells {
+			cb := m.cells[i].box
+			if cb.bordOv != nil {
+				cb.bordOv = nil
+				cb.cache.valid = false
+				cb.intr.valid = false
+			}
+		}
+	}
+	return m
+}
+
+// liveCols counts the columns that take space.
+func (m *tblModel) liveCols() int {
+	n := 0
+	for j := range m.cols {
+		if !m.cols[j].collapsed {
+			n++
+		}
+	}
+	return n
+}
+
+func (m *tblModel) liveRows() int {
+	n := 0
+	for i := range m.rows {
+		if !m.rows[i].collapsed {
+			n++
+		}
+	}
+	return n
+}
+
+// tableWidthIsDefinite reports whether table-layout: fixed applies: a table
+// whose width is not auto (CSS 2.2 section 17.5.2.1).
+func tableWidthIsDefinite(st *Style, in *flowIn) bool {
+	if in != nil && in.hasFixedW {
+		return true
+	}
+	switch st.Width.Kind {
+	case LengthPx, LengthCalc:
+		return true
+	case LengthPercent:
+		return in == nil || !in.cbWIndef
+	}
+	return false
+}
+
+// tableIntrinsic returns the min-content and max-content border-box widths of
+// a table, captions included.
+func (c *layoutCtx) tableIntrinsic(b *Box) (min, max float64) {
+	m := c.tablePrepare(b)
+	e := resolveEdges(b.Style, 0)
+	te := tableEdgesOf(e, m)
+	c.tableCellMeasure(m, 0)
+	sH, _ := m.spacing()
+	live := m.liveCols()
+	space := 0.0
+	if live > 0 {
+		space = sH * float64(live+1)
+	}
+	var amin, amax float64
+	if b.Style.Table.Fixed && tableWidthIsDefinite(b.Style, nil) {
+		_, need := c.fixedLayoutColumns(m, 0)
+		amin, amax = need, need
+	} else {
+		cons := c.tableColumns(m, sH)
+		amin, amax = tableAutoBounds(cons)
+	}
+	min = amin + space + te.bpH()
+	max = amax + space + te.bpH()
+	b.tblBP = te.bpH()
+	for _, cp := range m.caps {
+		cmn, cmx := c.contribution(cp)
+		_ = cmx // a caption wraps to the table; only its min-content widens it
+		min = math.Max(min, cmn)
+	}
+	max = math.Max(max, min)
+	c.tableClearFlags(m)
+	return
+}
+
+// tableContribution is a table's contribution to the intrinsic size of its
+// container: its margin box (CSS Sizing 3 section 5).
+func (c *layoutCtx) tableContribution(b *Box) (min, max float64) {
+	st := b.Style
+	tmin, tmax := c.intrinsicBox(b)
+	e := edgeSetNoPercent(st)
+	mm := e.ml + e.mr
+	bp := b.tblBP
+	min, max = tmin, tmax
+	if st.Width.Kind == LengthPx || st.Width.Kind == LengthCalc && !st.Width.HasPercent() {
+		w := st.Width.Resolve(0)
+		if st.BoxSizing != BoxSizingBorder {
+			w += bp
+		}
+		w = math.Max(w, tmin)
+		min, max = w, w
+	}
+	if l := st.MaxWidth; l.Kind == LengthPx {
+		v := l.Px
+		if st.BoxSizing != BoxSizingBorder {
+			v += bp
+		}
+		min, max = math.Min(min, v), math.Min(max, v)
+	}
+	if l := st.MinWidth; l.Kind == LengthPx {
+		v := l.Px
+		if st.BoxSizing != BoxSizingBorder {
+			v += bp
+		}
+		min, max = math.Max(min, v), math.Max(max, v)
+	}
+	return min + mm, max + mm
+}
+
+// tableClearFlags marks the boxes laid out here as clean; rows, row groups
+// and columns never go through the block layout that does it.
+func (c *layoutCtx) tableClearFlags(m *tblModel) {
+	for i := range m.rows {
+		r := m.rows[i].box
+		r.dirty, r.sub = false, false
+		if r.Parent != nil && r.Parent != m.tb {
+			r.Parent.dirty, r.Parent.sub = false, false
+		}
+	}
+	for i := range m.groups {
+		g := m.groups[i].box
+		g.dirty, g.sub = false, false
+	}
+	for i := range m.cols {
+		if cb := m.cols[i].box; cb != nil {
+			cb.dirty, cb.sub = false, false
+		}
+		if g := m.cols[i].grp; g != nil {
+			g.dirty, g.sub = false, false
+		}
+	}
+	for _, g := range m.colGrps {
+		g.box.dirty, g.box.sub = false, false
+	}
+	for i := range m.cells {
+		cb := m.cells[i].box
+		if cb.Parent != nil && cb.Parent.Anonymous {
+			cb.Parent.dirty, cb.Parent.sub = false, false
+		}
+	}
+}
+
+// spreadPositions returns the start of each track given sizes, spacing before
+// every live track and the starting offset; and the end of the last track.
+func trackStarts(start, space float64, size []float64, dead func(i int) bool) (pos []float64, end float64) {
+	pos = make([]float64, len(size))
+	x := start
+	live := false
+	for i, s := range size {
+		if dead(i) {
+			// A collapsed track sits where the next one would start, after
+			// the leading spacing when nothing precedes it.
+			pos[i] = x
+			if !live {
+				pos[i] = x + space
+			}
+			continue
+		}
+		x += space
+		live = true
+		pos[i] = x
+		x += s
+	}
+	return pos, x
+}
+
+// layoutTable lays out a table box and its captions (CSS 2.2 chapter 17,
+// CSS Tables 3). The table makes its own block formatting context; auto
+// margins centre it and a width of auto shrinks to fit.
+func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
+	st := b.Style
+	e := resolveEdges(st, in.pct())
+	if c.depth >= c.lim.MaxDepth {
+		return c.emptyBlock(b, in, &e)
+	}
+	c.depth++
+	defer func() { c.depth-- }()
+
+	cbForAbs := isAbsContainingBlock(st)
+	if cbForAbs {
+		c.pend = append(c.pend, nil)
+	}
+
+	m := c.tablePrepare(b)
+	te := tableEdgesOf(e, m)
+	bpH, bpV := te.bpH(), te.bpV()
+	sH, sV := m.spacing()
+	// Percentage paddings of cells count as zero while columns are sized.
+	c.tableCellMeasure(m, 0)
+	live := m.liveCols()
+	spaceH := 0.0
+	if live > 0 {
+		spaceH = sH * float64(live+1)
+	}
+	fixedLayout := st.Table.Fixed && tableWidthIsDefinite(st, &in)
+
+	// Width of the table wrapper (CSS 2.2 section 17.5.2: fixed and auto
+	// algorithms; the used width is at least the min-content width).
+	var cons []colCons
+	var amin, amax float64
+	var fixedNeed float64
+	if fixedLayout {
+		_, fixedNeed = c.fixedLayoutColumns(m, 0)
+		amin, amax = fixedNeed, fixedNeed
+	} else {
+		cons = c.tableColumns(m, sH)
+		amin, amax = tableAutoBounds(cons)
+	}
+	tmin, tmax := amin+spaceH+bpH, amax+spaceH+bpH
+	for _, cp := range m.caps {
+		cmn, cmx := c.contribution(cp)
+		_ = cmx // a caption wraps to the table; only its min-content widens it
+		tmin = math.Max(tmin, cmn)
+	}
+	tmax = math.Max(tmax, tmin)
+	cbDef := !in.cbWIndef
+	avail := in.cbW - e.ml - e.mr
+	if !cbDef {
+		avail = tmax
+	}
+	var W float64
+	specified := false
+	switch {
+	case in.hasFixedW:
+		W, specified = in.fixedW, true
+	case st.Width.Kind == LengthPx || st.Width.Kind == LengthCalc && !st.Width.HasPercent():
+		W, specified = st.Width.Resolve(0), true
+		if st.BoxSizing != BoxSizingBorder {
+			W += bpH
+		}
+	case st.Width.HasPercent() && cbDef:
+		W, specified = st.Width.Resolve(in.pct()), true
+		if st.BoxSizing != BoxSizingBorder {
+			W += bpH
+		}
+	}
+	if !specified {
+		W = math.Max(tmin, math.Min(tmax, avail))
+		if !in.shrink && st.Width.Kind == LengthStretch {
+			W = math.Max(tmin, avail)
+		}
+	}
+	if !in.hasFixedW {
+		if v, ok := c.specifiedSize(st.MaxWidth, in.pct(), cbDef); ok {
+			if st.BoxSizing != BoxSizingBorder {
+				v += bpH
+			}
+			W = math.Min(W, v)
+		}
+		if v, ok := c.specifiedSize(st.MinWidth, in.pct(), cbDef); ok {
+			if st.BoxSizing != BoxSizingBorder {
+				v += bpH
+			}
+			W = math.Max(W, v)
+		}
+	}
+	W = math.Max(W, tmin)
+
+	ml := e.ml
+	if cbDef && !in.shrink {
+		free := in.cbW - W - ml - e.mr
+		switch {
+		case e.mlAuto && e.mrAuto:
+			if free > 0 {
+				ml = free / 2
+			}
+		case e.mlAuto:
+			ml = math.Max(free, 0)
+		default:
+			if in.dir == DirectionRTL {
+				ml += free
+			}
+		}
+	}
+	bx := in.cbX + ml
+
+	// Vertical position of the top margin edge: the table makes a block
+	// formatting context, so its margins collapse with its siblings' only.
+	by := in.y + in.strut.add(e.mt).sum()
+	cleared := false
+	if st.Clear != ClearNone {
+		c.flushFloats(by)
+		if fy := in.bfc.clearY(st.Clear); !math.IsInf(fy, -1) && fy > by {
+			by = fy
+			cleared = true
+		}
+	}
+	c.flushFloats(by)
+
+	// Column widths.
+	assign := math.Max(0, W-bpH-spaceH)
+	var colW []float64
+	if fixedLayout {
+		colW, _ = c.fixedLayoutColumns(m, assign)
+	} else {
+		colW = distributeAutoWidth(cons, assign)
+	}
+	for j := range m.cols {
+		if m.cols[j].collapsed {
+			colW[j] = 0
+		}
+		m.cols[j].w = colW[j]
+	}
+	colX, _ := trackStarts(te.bl+te.pl, sH, colW, func(i int) bool { return m.cols[i].collapsed })
+	// A right-to-left table lays its columns out from the right edge.
+	rtl := st.Direction == DirectionRTL
+	if rtl {
+		lo, hi := te.bl+te.pl, W-te.br-te.pr
+		for j := range colX {
+			colX[j] = lo + hi - (colX[j] + colW[j])
+		}
+	}
+	// cellSpan returns the left edge and width of the columns a cell covers.
+	cellSpan := func(cl *tblCell) (x, w float64) {
+		last := cl.col + cl.cs - 1
+		if rtl {
+			return colX[last], colX[cl.col] + colW[cl.col] - colX[last]
+		}
+		return colX[cl.col], colX[last] + colW[last] - colX[cl.col]
+	}
+	cellW := func(cl *tblCell) float64 {
+		_, w := cellSpan(cl)
+		return w
+	}
+
+	// Top captions.
+	frag := &Fragment{Kind: FragBox, Node: b.Node, Box: b}
+	var kids []*Fragment
+	cursor := 0.0
+	capFrag := func(cp *Box) *Fragment {
+		out := c.layoutBlock(cp, flowIn{bfc: &bfcState{}, cbX: 0, cbW: W, cbH: 0, y: cursor, dir: st.Direction})
+		f := out.frag
+		f.X, f.Y = out.x, out.topY
+		cursor = out.botY + out.endStrut.sum()
+		return f
+	}
+	var bottomCaps []*Box
+	for _, cp := range m.caps {
+		if cp.Style.Table.CaptionBottom {
+			bottomCaps = append(bottomCaps, cp)
+			continue
+		}
+		kids = append(kids, capFrag(cp))
+	}
+	gridY := cursor
+
+	// Cells: natural heights at their column widths.
+	rowH := make([]float64, len(m.rows))
+	rowBase := make([]float64, len(m.rows))
+	hasBase := make([]bool, len(m.rows))
+	for i := range m.cells {
+		cl := &m.cells[i]
+		w := cellW(cl)
+		cb := cl.box
+		out := c.layoutBlock(cb, flowIn{bfc: &bfcState{}, cbX: 0, cbW: w, y: 0, hasFixedW: true, fixedW: w, dir: st.Direction, pctW: W, hasPct: true})
+		f := out.frag
+		cl.frag = f
+		cl.h = f.H
+		if w == 0 && cellInCollapsedCols(m, cl) || cl.rs == 1 && m.rows[cl.row].zero {
+			// Content in a collapsed column is not shown and takes no part in
+			// sizing the row (observed in browsers).
+			cb.cache.valid = false
+			cl.h, cl.base, cl.hidden = 0, 0, true
+			continue
+		}
+		cl.base = f.H - cellBottomBP(cb)
+		if f.hasBase {
+			cl.base = f.baseline
+		}
+		cb.cache.valid = false // the fragment is stretched and shifted below
+		switch cb.Style.VerticalAlign.Kind {
+		case VAlignTop:
+			cl.valign = 1
+		case VAlignMiddle:
+			cl.valign = 2
+		case VAlignBottom:
+			cl.valign = 3
+		}
+		// A specified height is a minimum (CSS 2.2 section 17.5.3).
+		if h := cb.Style.Height; h.Kind == LengthPx {
+			v := h.Px
+			if cb.Style.BoxSizing != BoxSizingBorder {
+				v += f.H - f.contH
+			}
+			cl.h = math.Max(cl.h, v)
+		}
+		if cl.rs == 1 {
+			r := cl.row
+			if m.rows[r].collapsed {
+				continue
+			}
+			if cl.valign == 0 {
+				rowBase[r] = math.Max(rowBase[r], cl.base)
+				hasBase[r] = true
+			}
+		}
+	}
+	for r := range m.rows {
+		if m.rows[r].collapsed {
+			continue
+		}
+		var below float64
+		var other float64
+		for _, ci := range m.rows[r].cells {
+			cl := &m.cells[ci]
+			if cl.rs != 1 {
+				continue
+			}
+			if cl.valign == 0 {
+				below = math.Max(below, cl.h-cl.base)
+			} else {
+				other = math.Max(other, cl.h)
+			}
+		}
+		h := math.Max(rowBase[r]+below, other)
+		if m.rows[r].zero {
+			h = 0
+		}
+		if v := m.rows[r].specH; v >= 0 {
+			h = math.Max(h, v)
+		}
+		rowH[r] = h
+	}
+	// Cells spanning rows grow the rows they cover when they need more.
+	for _, ri := range spanningRowCells(m) {
+		cl := &m.cells[ri]
+		var rows []int
+		var sum float64
+		for r := cl.row; r < cl.row+cl.rs; r++ {
+			if !m.rows[r].collapsed {
+				rows = append(rows, r)
+				sum += rowH[r]
+			}
+		}
+		if len(rows) == 0 {
+			continue
+		}
+		need := cl.h - sV*float64(len(rows)-1)
+		if need > sum {
+			spreadRows(rowH, rows, need-sum)
+		}
+	}
+	// Table height.
+	liveRows := m.liveRows()
+	spaceV := 0.0
+	if liveRows > 0 {
+		spaceV = sV * float64(liveRows+1)
+	}
+	var rowsSum float64
+	for _, h := range rowH {
+		rowsSum += h
+	}
+	gridH := bpV + spaceV + rowsSum
+	var hSpec float64
+	hDef := false
+	switch {
+	case in.hasFixedH:
+		hSpec, hDef = in.fixedH, true
+	case st.Height.Kind == LengthPx || st.Height.Kind == LengthCalc && !st.Height.HasPercent():
+		hSpec, hDef = st.Height.Resolve(0), true
+		if st.BoxSizing != BoxSizingBorder {
+			hSpec += bpV
+		}
+	case st.Height.HasPercent() && in.cbHDef:
+		hSpec, hDef = st.Height.Resolve(in.cbH), true
+		if st.BoxSizing != BoxSizingBorder {
+			hSpec += bpV
+		}
+	}
+	if hDef {
+		// The specified height is the grid's; captions come on top
+		// (observed in browsers).
+		target := hSpec
+		for r := range m.rows {
+			if p := m.rows[r].pctH; p >= 0 && !m.rows[r].collapsed {
+				rowH[r] = math.Max(rowH[r], float64(p*math.Max(target-bpV-spaceV, 0))/100)
+			}
+		}
+		rowsSum = 0
+		for _, h := range rowH {
+			rowsSum += h
+		}
+		gridH = bpV + spaceV + rowsSum
+		if target > gridH && liveRows > 0 {
+			// Row groups that are not the header or footer take the extra
+			// height (observed in browsers).
+			var rows []int
+			for r := range m.rows {
+				if !m.rows[r].collapsed && m.rows[r].specH < 0 && m.rows[r].pctH < 0 && !m.inHeaderFooter(r) {
+					rows = append(rows, r)
+				}
+			}
+			if len(rows) == 0 {
+				for r := range m.rows {
+					if !m.rows[r].collapsed {
+						rows = append(rows, r)
+					}
+				}
+			}
+			spreadRows(rowH, rows, target-gridH)
+			gridH = target
+		}
+	}
+	if min, ok := c.specifiedSize(st.MinHeight, in.cbH, in.cbHDef); ok {
+		if st.BoxSizing != BoxSizingBorder {
+			min += bpV
+		}
+		if gridH < min {
+			var rows []int
+			for r := range m.rows {
+				if !m.rows[r].collapsed {
+					rows = append(rows, r)
+				}
+			}
+			if len(rows) > 0 {
+				spreadRows(rowH, rows, min-gridH)
+			}
+			gridH = min
+		}
+	}
+
+	// Positions of rows.
+	rowY, rowsEnd := trackStarts(gridY+te.bt+te.pt, sV, rowH, func(i int) bool { return m.rows[i].collapsed })
+	_ = rowsEnd
+	gridBottom := gridY + gridH
+	cursor = gridBottom
+
+	// Columns first, so cells paint over them.
+	rowsX0 := te.bl + te.pl
+	rowsW := 0.0
+	if live > 0 {
+		first, lastJ := -1, -1
+		for j := range m.cols {
+			if !m.cols[j].collapsed {
+				if first < 0 {
+					first = j
+				}
+				lastJ = j
+			}
+		}
+		x0, x1 := math.Min(colX[first], colX[lastJ]), math.Max(colX[first]+colW[first], colX[lastJ]+colW[lastJ])
+		rowsX0, rowsW = x0, x1-x0
+	}
+	firstRowY, lastRowEnd := gridY+te.bt+te.pt, gridY+te.bt+te.pt
+	haveRow := false
+	for r := range m.rows {
+		if m.rows[r].collapsed {
+			continue
+		}
+		if !haveRow {
+			firstRowY = rowY[r]
+			haveRow = true
+		}
+		lastRowEnd = rowY[r] + rowH[r]
+	}
+	colTop, colH := firstRowY, lastRowEnd-firstRowY
+	for _, g := range m.colGrps {
+		x0, x1 := math.Inf(1), math.Inf(-1)
+		for j := g.c0; j < g.c1; j++ {
+			if m.cols[j].collapsed {
+				continue
+			}
+			x0 = math.Min(x0, colX[j])
+			x1 = math.Max(x1, colX[j]+colW[j])
+		}
+		if g.box.Style.Display == DisplayNone || math.IsInf(x0, 1) {
+			continue
+		}
+		kids = append(kids, &Fragment{Kind: FragBox, Node: g.box.Node, Box: g.box, X: x0, Y: colTop, W: x1 - x0, H: colH})
+	}
+	for j := range m.cols {
+		cb := m.cols[j].box
+		if cb == nil {
+			continue
+		}
+		if m.cols[j].collapsed {
+			kids = append(kids, &Fragment{Kind: FragBox, Node: cb.Node, Box: cb, X: colX[j], Y: colTop})
+			continue
+		}
+		kids = append(kids, &Fragment{Kind: FragBox, Node: cb.Node, Box: cb, X: colX[j], Y: colTop, W: colW[j], H: colH})
+	}
+
+	// Rows, groups and cells.
+	fbase, fbaseOK := 0.0, false
+	firstLive := -1
+	for r := range m.rows {
+		if !m.rows[r].collapsed {
+			firstLive = r
+			break
+		}
+	}
+	rowFrags := make([]*Fragment, len(m.rows))
+	for r := range m.rows {
+		row := &m.rows[r]
+		rf := &Fragment{Kind: FragBox, Node: row.box.Node, Box: row.box, X: rowsX0, Y: rowY[r], W: rowsW, H: rowH[r]}
+		if row.collapsed {
+			rf.W, rf.H = rowsW, 0
+		}
+		rowFrags[r] = rf
+		row.frag = rf
+	}
+	for i := range m.cells {
+		cl := &m.cells[i]
+		r := cl.row
+		if m.rows[r].collapsed {
+			// The cells of a collapsed row take no room and show nothing.
+			cx, _ := cellSpan(cl)
+			cl.frag.X, cl.frag.Y, cl.frag.H = cx-rowsX0, 0, 0
+			cl.frag.W = cellW(cl)
+			cl.frag.Children = nil
+			cl.frag.parent = rowFrags[r]
+			rowFrags[r].Children = append(rowFrags[r].Children, cl.frag)
+			continue
+		}
+		last := cl.row + cl.rs - 1
+		for last > cl.row && m.rows[last].collapsed {
+			last--
+		}
+		H := rowY[last] + rowH[last] - rowY[cl.row]
+		cf := cl.frag
+		cb0 := cl.box
+		var dy float64
+		switch cl.valign {
+		case 0:
+			if hasBase[cl.row] || true {
+				dy = rowBase[cl.row] - cl.base
+			}
+		case 2:
+			dy = (H - cl.h) / 2
+		case 3:
+			dy = H - cl.h
+		}
+		if cl.h > cf.H && cl.valign == 0 {
+			dy = math.Max(dy, 0)
+		}
+		if dy < 0 {
+			dy = 0
+		}
+		if !fbaseOK && cl.row == firstLive {
+			// The table's baseline is its first row's: the shared cell
+			// baseline, or the bottom of the content when no cell aligns to a
+			// baseline (observed in browsers).
+			if hasBase[cl.row] {
+				fbase = rowY[cl.row] + rowBase[cl.row]
+			} else {
+				fbase = rowY[cl.row] + rowH[cl.row] - cellBottomBP(cb0)
+			}
+			fbaseOK = true
+		}
+		if dy != 0 {
+			for _, k := range cf.Children {
+				k.Y += dy
+			}
+		}
+		cx, cw := cellSpan(cl)
+		cf.X, cf.Y, cf.W, cf.H = cx-rowsX0, 0, cw, H
+		cf.contH = math.Max(0, H-(cf.H-cf.contH))
+		rf := rowFrags[cl.row]
+		cf.parent = rf
+		rf.Children = append(rf.Children, cf)
+	}
+	// Assemble: groups hold their rows; rows of no group sit in the table.
+	gf := make([]*Fragment, len(m.groups))
+	for gi := range m.groups {
+		g := &m.groups[gi]
+		y0, y1 := math.Inf(1), math.Inf(-1)
+		for r := g.r0; r < g.r1; r++ {
+			if m.rows[r].collapsed {
+				continue
+			}
+			y0 = math.Min(y0, rowY[r])
+			y1 = math.Max(y1, rowY[r]+rowH[r])
+		}
+		var f *Fragment
+		if math.IsInf(y0, 1) {
+			f = &Fragment{Kind: FragBox, Node: g.box.Node, Box: g.box, X: rowsX0, Y: firstRowY, W: rowsW, H: 0}
+		} else {
+			f = &Fragment{Kind: FragBox, Node: g.box.Node, Box: g.box, X: rowsX0, Y: y0, W: rowsW, H: y1 - y0}
+		}
+		gf[gi] = f
+		g.y, g.h = f.Y, f.H
+	}
+	for r := range m.rows {
+		row := &m.rows[r]
+		rf := rowFrags[r]
+		if row.group >= 0 {
+			g := gf[row.group]
+			rf.X -= g.X
+			rf.Y -= g.Y
+			rf.parent = g
+			g.Children = append(g.Children, rf)
+		}
+	}
+	// Document order of the table's own children: groups and loose rows by
+	// position.
+	for gi := range m.groups {
+		kids = append(kids, gf[gi])
+	}
+	for r := range m.rows {
+		if m.rows[r].group < 0 {
+			kids = append(kids, rowFrags[r])
+		}
+	}
+
+	// Bottom captions.
+	for _, cp := range bottomCaps {
+		kids = append(kids, capFrag(cp))
+	}
+	H := cursor
+	frag.W, frag.H = W, H
+	frag.padL, frag.padT = te.bl+te.pl, gridY+te.bt+te.pt
+	frag.contW, frag.contH = math.Max(0, W-bpH), math.Max(0, gridH-bpV)
+	frag.Children = kids
+	for _, k := range kids {
+		k.parent = frag
+		c.applyRelative(k, W)
+	}
+	if fbaseOK && b.Atomic {
+		// Only an inline table has a baseline; a block-level table gives its
+		// container none (observed in browsers).
+		frag.hasBase, frag.baseline, frag.lastBase = true, fbase, fbase
+	}
+	if cbForAbs {
+		list := c.pend[len(c.pend)-1]
+		c.pend = c.pend[:len(c.pend)-1]
+		cb := Rect{te.bl, gridY + te.bt, math.Max(0, W-te.bl-te.br), math.Max(0, gridH-te.bt-te.bb)}
+		c.resolveAbs(list, b, frag, cb)
+	}
+	frag.absX, frag.absY = bx, by
+	c.tableClearFlags(m)
+	b.dirty, b.sub = false, false
+	b.cache.valid = false
+	return blockOut{frag: frag, x: bx, topY: by, botY: by + H, endStrut: marginStrut{}.add(e.mb), cleared: cleared}
+}
+
+// cellBottomBP is the border and padding below a cell's content.
+func cellBottomBP(b *Box) float64 {
+	e := resolveEdges(b.Style, 0)
+	if b.bordOv != nil {
+		return b.bordOv[2] + e.pb
+	}
+	return e.bb + e.pb
+}
+
+// spanningRowCells returns the cells that span several rows, narrow spans
+// first.
+func spanningRowCells(m *tblModel) []int {
+	var idx []int
+	for i := range m.cells {
+		if m.cells[i].rs > 1 {
+			idx = append(idx, i)
+		}
+	}
+	for i := 1; i < len(idx); i++ {
+		for j := i; j > 0 && m.cells[idx[j]].rs < m.cells[idx[j-1]].rs; j-- {
+			idx[j], idx[j-1] = idx[j-1], idx[j]
+		}
+	}
+	return idx
+}
+
+// spreadRows adds extra height to rows in proportion to their heights, or
+// equally when they are all empty.
+func spreadRows(h []float64, rows []int, extra float64) {
+	if extra <= 0 || len(rows) == 0 {
+		return
+	}
+	var tot float64
+	for _, r := range rows {
+		tot += h[r]
+	}
+	for _, r := range rows {
+		if tot > 0 {
+			h[r] += extra * h[r] / tot
+		} else {
+			h[r] += extra / float64(len(rows))
+		}
+	}
+}
+
+// tableCellEdges applies what a table cell lays out with instead of its
+// style: no margins, and in a collapsing table the used border widths.
+func (c *layoutCtx) tableCellEdges(b *Box, e *edgeSet) {
+	if b.Style.Display != DisplayTableCell {
+		return
+	}
+	e.mt, e.mr, e.mb, e.ml = 0, 0, 0, 0
+	e.mtAuto, e.mrAuto, e.mbAuto, e.mlAuto = false, false, false, false
+	if o := b.bordOv; o != nil {
+		e.bt, e.br, e.bb, e.bl = o[0], o[1], o[2], o[3]
+	}
+}
+
+// cellInCollapsedCols reports whether every column a cell spans is collapsed.
+func cellInCollapsedCols(m *tblModel, cl *tblCell) bool {
+	for j := cl.col; j < cl.col+cl.cs && j < len(m.cols); j++ {
+		if !m.cols[j].collapsed {
+			return false
+		}
+	}
+	return true
+}
+
+// inHeaderFooter reports whether row r belongs to a header or footer group.
+func (m *tblModel) inHeaderFooter(r int) bool {
+	g := m.rows[r].group
+	if g < 0 {
+		return false
+	}
+	d := m.groups[g].box.Style.Display
+	return d == DisplayTableHeaderGroup || d == DisplayTableFooterGroup
+}
