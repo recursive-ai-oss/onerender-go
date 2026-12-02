@@ -115,14 +115,11 @@ func (q *painter) paintDecoLines(owner NodeID, d decoRef, op *paintOp, base floa
 	}
 	if !over {
 		if s.Lines&DecoUnderline != 0 {
-			off := -met.underlinePos
-			if off <= 0 {
-				off = op.f.Box.Style.FontSize / 10
-			}
 			if !math.IsNaN(s.Offset) {
-				line(1, base+s.Offset)
+				line(1, math.Floor(base)+s.Offset)
 			} else {
-				line(1, base+off-thick/2)
+				// observed in browsers: the underline sits about size/14 below the baseline
+				line(1, math.Floor(base)+math.Round(op.f.Box.Style.FontSize/14))
 			}
 		}
 		if s.Lines&DecoOverline != 0 {
@@ -131,7 +128,7 @@ func (q *painter) paintDecoLines(owner NodeID, d decoRef, op *paintOp, base floa
 		return
 	}
 	if s.Lines&DecoLineThrough != 0 {
-		line(3, base-op.f.Box.Style.FontSize*0.34-thick/2)
+		line(3, math.Floor(base)-op.f.Box.Style.FontSize*0.34-thick/2)
 	}
 }
 

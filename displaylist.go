@@ -46,7 +46,7 @@ const (
 	MaxText         = 8 << 20
 	MaxGradientStop = 1024
 	MaxGradients    = 1 << 18
-	MaxFaces        = 4096
+	MaxListFaces    = 4096
 	MaxCoordinate   = 1e9
 	MaxFilterOps    = 32
 	MaxMaskLayers   = 16
