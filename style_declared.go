@@ -214,6 +214,7 @@ func fixDeclared(st *Style, cs *onehtml.ComputedStyle, parent *Style, styles *on
 		u.ex, u.ch = m.xHeight, m.zeroAdvance
 		reResolveLengths(st, cs, styles, n, u, hasExChUnit)
 	}
+	parseGridStyle(st, cs, styles, n, u)
 	for _, f := range [...]struct {
 		name string
 		dst  *Length

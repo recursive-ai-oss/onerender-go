@@ -296,6 +296,9 @@ type Style struct {
 	Opacity   float64
 	Visible   Visibility
 	Pointer   PointerEvents
+	// Grid holds the grid container and grid item properties (see
+	// style_grid.go).
+	Grid GridStyle
 
 	Color           Color
 	BackgroundColor Color
