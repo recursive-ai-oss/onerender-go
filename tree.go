@@ -51,9 +51,10 @@ type node struct {
 
 	// img caches the natural size of an image element for the src it was
 	// read from; altMode marks a broken image that shows as inline content.
-	img     *replacedInfo
-	imgSrc  string
-	altMode bool
+	img      *replacedInfo
+	imgSrc   string
+	altMode  bool
+	emptyImg bool
 }
 
 // Tree is the styled-node tree: the input of box generation. Two front ends

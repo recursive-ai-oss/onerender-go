@@ -309,7 +309,9 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 		res := c.layoutInline(b, inlineIn{bfc: cbfc, x: cx0, w: contentW, y: top, dir: childDir, cbH: childCBH, cbHDef: childCBHDef, holder: boxFrag, originX: originX, originY: originY, pendIdx: len(c.pend) - 1})
 		kids = append(kids, res.lines...)
 		cursor = top + res.height
-		if len(res.lines) > 0 {
+		// Lines of no height (an empty inline box alone) leave the block empty
+		// for margin collapsing (CSS 2.2 section 8.3.1).
+		if len(res.lines) > 0 && (res.height > 0 || len(res.abs) > 0 || len(res.lines) > 1) {
 			hasContent = true
 			if res.hasBase {
 				firstBase, lastBase, haveBase = res.firstBase+(top-originY), res.lastBase+(top-originY), true

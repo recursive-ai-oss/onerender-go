@@ -403,6 +403,13 @@ func (p *Page) buildChildren(a *Box) {
 		if st == nil {
 			continue
 		}
+		if cn.altMode && st.Display == DisplayInline {
+			// A broken image showing its alternative text is an atomic box
+			// of its own size, whatever width and height say.
+			c := *st
+			c.Display, c.Width, c.Height = DisplayInlineBlock, Length{}, Length{}
+			st = &c
+		}
 		if cn.pseudo == PseudoMarker {
 			if ms, outside, ok := p.markerStyle(a, cn); ok {
 				if outside {

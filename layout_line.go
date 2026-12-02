@@ -466,6 +466,11 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		f.W = math.Max(0, p.x1-p.x0)
 		f.absY = baseY + p.off - p.m.ascent - pt - bt
 		f.H = p.m.ascent + p.m.descent + pt + pb + bt + bb
+		if !hasContent && f.W == 0 && pt+pb+bt+bb == 0 {
+			// An empty inline box on a line that makes no line box sits at the
+			// top of its container with no extent (observed in browsers).
+			f.absY, f.H = lineTop, 0
+		}
 		frags[idx] = f
 		boxOrder = append(boxOrder, idx)
 		if bstEnd := it.box; bstEnd != nil {

@@ -181,13 +181,14 @@ func (p *Page) syncImageFallback(id NodeID) {
 	n := &t.nodes[id]
 	info := p.imageInfo(id)
 	alt, _ := t.Attr(id, "alt")
-	mode := false
+	mode, empty := false, false
 	if info.broken {
 		st := n.style
-		mode = alt != "" || !(st.Width.Kind != LengthAuto && st.Height.Kind != LengthAuto)
+		mode = alt != ""
+		empty = !mode && !(st.Width.Kind != LengthAuto && st.Height.Kind != LengthAuto)
 	}
-	if mode != n.altMode {
-		n.altMode = mode
+	if mode != n.altMode || empty != n.emptyImg {
+		n.altMode, n.emptyImg = mode, empty
 		t.mark(id, dirtyAttrs)
 	}
 	var want []genPart
@@ -222,6 +223,7 @@ func (p *Page) syncImageFallback(id NodeID) {
 	ist.InheritFrom(n.style)
 	ist.Display = DisplayInlineBlock
 	ist.Width, ist.Height = PxLength(16), PxLength(16)
+	ist.VerticalAlign = VerticalAlign{Kind: VAlignMiddle}
 	icon := t.NewElement("::icon", ist)
 	t.AppendChild(id, icon)
 	t.AppendChild(id, t.NewText(alt))

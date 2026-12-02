@@ -222,6 +222,9 @@ func (c *layoutCtx) replacedWidth(b *Box, e *edgeSet, in *flowIn) float64 {
 func (c *layoutCtx) replacedSize(b *Box, e *edgeSet, cbW, cbH float64, cbHDef bool) (w, h float64) {
 	st := b.Style
 	info := c.replacedInfo(b)
+	if b.Node != NoNode && c.p.tree.nodes[b.Node].emptyImg {
+		return 0, 0
+	}
 	bpH, bpV := e.bpH(), e.bpV()
 	var sw, sh float64
 	hasW, hasH := false, false
@@ -244,15 +247,19 @@ func (c *layoutCtx) replacedSize(b *Box, e *edgeSet, cbW, cbH float64, cbHDef bo
 		w = sw
 		if ratio > 0 {
 			h = w / ratio
-		} else {
+		} else if info.hasH {
 			h = nh
+		} else {
+			h = 150
 		}
 	case hasH:
 		h = sh
 		if ratio > 0 {
 			w = h * ratio
-		} else {
+		} else if info.hasW {
 			w = nw
+		} else {
+			w = 300
 		}
 	default:
 		switch {
