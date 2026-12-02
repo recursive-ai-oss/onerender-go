@@ -30,6 +30,26 @@ func fragOffsetWithin(f, anchor *Fragment) (x, y float64) {
 func (c *layoutCtx) placeAbs(pd pendingPos, cbFrag *Fragment, cb Rect, cbDir Direction) {
 	b := pd.box
 	st := b.Style
+	if g := pd.grid; g != nil && g.area.set && pd.holder == cbFrag {
+		// The grid container is the containing block: the grid area bounds
+		// the box, and an edge without a line is the padding edge (CSS Grid
+		// 2 section 9.4).
+		a := g.area
+		x0, x1, y0, y1 := cb.X, cb.X+cb.W, cb.Y, cb.Y+cb.H
+		if a.hasX0 {
+			x0 = cbFrag.padL + a.x0
+		}
+		if a.hasX1 {
+			x1 = cbFrag.padL + a.x1
+		}
+		if a.hasY0 {
+			y0 = cbFrag.padT + a.y0
+		}
+		if a.hasY1 {
+			y1 = cbFrag.padT + a.y1
+		}
+		cb = Rect{x0, y0, math.Max(0, x1-x0), math.Max(0, y1-y0)}
+	}
 	hx, hy := fragOffsetWithin(pd.holder, cbFrag)
 	staticX, staticY := hx+pd.relX, hy+pd.relY
 	cbW, cbH := cb.W, cb.H

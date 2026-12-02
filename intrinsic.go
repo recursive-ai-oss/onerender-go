@@ -17,6 +17,8 @@ func (c *layoutCtx) intrinsicBox(b *Box) (min, max float64) {
 	c.depth++
 	defer func() { c.depth-- }()
 	switch {
+	case b.Style.IsGridContainer() && b.Kind == BoxBlock:
+		min, max = c.gridIntrinsic(b)
 	case isTableBox(b):
 		min, max = c.tableIntrinsic(b)
 	case b.Kind == BoxReplaced:

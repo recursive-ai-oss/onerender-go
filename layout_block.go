@@ -280,11 +280,12 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 		yOff  float64
 		rtl   bool
 		cb    *Box
+		ga    *gridAbs
 	}
 	var deferred []deferredPos
 
 	childDir := st.Direction
-	inlineMode := hasInlineContent(b)
+	inlineMode := hasInlineContent(b) && !st.IsGridContainer()
 
 	if inlineMode {
 		// Lines resolve the strut: the first line starts at the collapsed
@@ -316,6 +317,31 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 		}
 		for _, p := range res.abs {
 			deferred = append(deferred, deferredPos{box: p.box, x: p.x, y: p.y, fixed: p.fixed, rtl: p.rtl, cb: p.cb})
+		}
+	} else if st.IsGridContainer() {
+		if !byKnown {
+			by = cursor + strut.sum()
+			byKnown = true
+			c.flushFloats(by)
+			originY = by
+			cy = by + e.bt + e.pt
+			cursor = cy
+		}
+		strut = marginStrut{}
+		gh, ghDef := 0.0, hDef
+		if hDef {
+			gh = clampSize(hSpec, minH, maxH)
+		}
+		go_ := c.layoutGrid(b, gridIn{contentW: contentW, hDef: ghDef, h: gh, minH: minH, maxH: maxH, dir: childDir})
+		kids = append(kids, go_.kids...)
+		cursor = cy + go_.height
+		hasContent = true
+		if go_.hasBase {
+			firstBase, lastBase, haveBase = go_.first+(cy-originY), go_.last+(cy-originY), true
+		}
+		for i := range go_.abs {
+			a := &go_.abs[i]
+			deferred = append(deferred, deferredPos{box: a.box, x: cx0, y: cy, fixed: a.box.Style.Position == PositionFixed, rtl: childDir == DirectionRTL, ga: a})
 		}
 	} else {
 		placeFloat := func(fb *Box, fy float64) {
@@ -513,7 +539,7 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 	if len(deferred) > 0 && len(c.pend) > 0 {
 		inlineCBs := map[*Box]Rect{}
 		for _, d := range deferred {
-			pd := pendingPos{box: d.box, holder: boxFrag, relX: d.x - originX, relY: d.y - originY, fixed: d.fixed, rtl: d.rtl}
+			pd := pendingPos{box: d.box, holder: boxFrag, relX: d.x - originX, relY: d.y - originY, fixed: d.fixed, rtl: d.rtl, grid: d.ga}
 			if d.cb != nil {
 				// The containing block is a positioned inline box: its
 				// fragments are all in this block's lines, so the box can

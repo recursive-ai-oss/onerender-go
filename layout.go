@@ -116,6 +116,8 @@ type pendingPos struct {
 	fixed      bool
 	// rtl marks a static position measured from the right edge.
 	rtl bool
+	// grid carries the grid area of a child of a grid container.
+	grid *gridAbs
 }
 
 type layoutCtx struct {
