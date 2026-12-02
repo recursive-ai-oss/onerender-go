@@ -1,0 +1,273 @@
+package onerender
+
+import "math"
+
+// paintText paints one text fragment: text shadows, underlines and
+// overlines, the glyph runs, then line-through (CSS Text Decoration 3
+// section 2: underlines and overlines paint below the text, line-through
+// above it).
+func (q *painter) paintText(op *paintOp) {
+	f := op.f
+	if f.Box == nil || len(f.Runs) == 0 {
+		return
+	}
+	st := f.Box.Style
+	if skipVisible(st) {
+		return
+	}
+	met := q.p.fonts.resolve(st).metrics(st.FontSize)
+	base := op.y + met.ascent
+	l := q.l
+	node := f.Node
+	if node == NoNode {
+		return
+	}
+	l.SetNode(node)
+	decos := q.decorationsOf(f.Box)
+	for _, d := range decos {
+		q.paintDecoLines(node, d, op, base, met, false)
+	}
+	seq := int(q.seq[node])
+	q.seq[node]++
+	cut, hasCut := q.ellipsisCut(f)
+	if hasCut && cut.hide {
+		return
+	}
+	emit := func(shadow int, col Color, dx, dy, blur float64) {
+		pen := op.x + dx
+		room := math.Inf(1)
+		if hasCut {
+			room = cut.room
+		}
+		for ri, r := range f.Runs {
+			if len(r.Glyphs) == 0 {
+				continue
+			}
+			used := 0.0
+			n := len(r.Glyphs)
+			if hasCut {
+				n = 0
+				for n < len(r.Glyphs) && used+r.Advances[n] <= room+1e-6 {
+					used += r.Advances[n]
+					n++
+				}
+				room -= used
+				if n == 0 {
+					continue
+				}
+			}
+			r := r
+			if n < len(r.Glyphs) {
+				// the line ends inside this run: the ellipsis follows the glyphs kept
+				t := *r
+				t.Glyphs, t.Advances, t.Clusters = r.Glyphs[:n], r.Advances[:n], r.Clusters[:n]
+				if r.OffsetX != nil {
+					t.OffsetX, t.OffsetY = r.OffsetX[:n], r.OffsetY[:n]
+				}
+				r = &t
+			}
+			xs := make([]float64, len(r.Glyphs))
+			var ys []float64
+			if r.OffsetY != nil {
+				ys = r.OffsetY
+			}
+			cl := make([]int32, len(r.Glyphs))
+			x := 0.0
+			for i := range r.Glyphs {
+				xs[i] = x
+				if r.OffsetX != nil {
+					xs[i] += r.OffsetX[i]
+				}
+				x += r.Advances[i]
+				cl[i] = int32(r.Clusters[i])
+			}
+			part := partText
+			if shadow > 0 {
+				part = partTextShadow
+			}
+			l.DrawGlyphRun(q.uid(node, part, seq*8+ri+shadow*2048), GlyphRunSpec{
+				Face: r.Face, Size: r.Size, Origin: [2]float64{pen, base + dy}, Color: col,
+				Glyphs: r.Glyphs, X: xs, Y: ys, Clusters: cl, Text: f.Text, RTL: r.RTL, Blur: blur,
+				Bounds: Rect{pen, base + dy - met.ascent, x, met.ascent + met.descent},
+			})
+			pen += x
+		}
+		if hasCut && cut.ell != nil {
+			er := cut.ell
+			xs := make([]float64, len(er.Glyphs))
+			cl := make([]int32, len(er.Glyphs))
+			w := 0.0
+			for i := range er.Glyphs {
+				xs[i] = w
+				w += er.Advances[i]
+				cl[i] = int32(er.Clusters[i])
+			}
+			part := partText
+			if shadow > 0 {
+				part = partTextShadow
+			}
+			l.DrawGlyphRun(q.uid(node, part, seq*8+7+shadow*2048), GlyphRunSpec{
+				Face: er.Face, Size: er.Size, Origin: [2]float64{pen, base + dy}, Color: col,
+				Glyphs: er.Glyphs, X: xs, Clusters: cl, Text: cut.ellText, Blur: blur,
+				Bounds: Rect{pen, base + dy - met.ascent, w, met.ascent + met.descent},
+			})
+		}
+	}
+	sh := st.Paint.TextShadow
+	for i := len(sh) - 1; i >= 0; i-- {
+		emit(i+1, sh[i].Color, sh[i].X, sh[i].Y, sh[i].Blur)
+	}
+	emit(0, st.Color, 0, 0, 0)
+	for _, d := range decos {
+		q.paintDecoLines(node, d, op, base, met, true)
+	}
+}
+
+type decoRef struct {
+	node NodeID
+	spec *DecorationSpec
+}
+
+// decorationsOf collects the decorations that apply to text in a box: those
+// of the box and of every ancestor up to the block container that sets them
+// (text-decoration propagates to in-flow inline descendants).
+func (q *painter) decorationsOf(b *Box) []decoRef {
+	var out []decoRef
+	for a := b; a != nil; a = a.Parent {
+		if a.Style != nil && a.Style.Paint.Deco.Lines != 0 {
+			out = append(out, decoRef{a.Node, &a.Style.Paint.Deco})
+		}
+		if a.Kind == BoxBlock && !a.Anonymous && a != b && !a.Style.Display.IsInlineLevel() {
+			break
+		}
+		if a.Atomic || a.OutOfFlow {
+			break
+		}
+	}
+	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
+		out[i], out[j] = out[j], out[i]
+	}
+	return out
+}
+
+func (q *painter) paintDecoLines(owner NodeID, d decoRef, op *paintOp, base float64, met fontMetrics, over bool) {
+	s := d.spec
+	if owner == NoNode {
+		return
+	}
+	thick := s.Thickness
+	if thick <= 0 {
+		thick = met.underlineThick
+	}
+	if thick <= 0 {
+		thick = op.f.Box.Style.FontSize / 14
+	}
+	thick = math.Max(math.Round(thick*q.dpr)/q.dpr, 1/q.dpr)
+	col := s.Color
+	if col.A <= 0 {
+		return
+	}
+	x0, w := op.x, op.f.W
+	line := func(kind uint8, top float64) {
+		q.decoLine(owner, s, kind, x0, top, w, thick, col)
+	}
+	if !over {
+		if s.Lines&DecoUnderline != 0 {
+			if !math.IsNaN(s.Offset) {
+				line(1, math.Floor(base)+s.Offset)
+			} else if s.Under {
+				// under: below the font's descent, observed in browsers to
+				// leave half the line's thickness beyond it
+				line(1, math.Floor(base)+met.descent+thick/2)
+			} else {
+				// observed in browsers: the underline sits about size/14 below the baseline
+				line(1, math.Floor(base)+math.Round(op.f.Box.Style.FontSize/14))
+			}
+		}
+		if s.Lines&DecoOverline != 0 {
+			line(2, op.y-math.Max((lineHeightOf(op.f.Box.Style, met)-met.ascent-met.descent)/2, 0))
+		}
+		return
+	}
+	if s.Lines&DecoLineThrough != 0 {
+		line(3, math.Floor(base)-op.f.Box.Style.FontSize*0.34-thick/2)
+	}
+}
+
+func (q *painter) decoLine(owner NodeID, s *DecorationSpec, kind uint8, x, top, w, thick float64, col Color) {
+	l := q.l
+	part := partDeco + int(kind)
+	n := 0
+	fill := func(r Rect) {
+		r = q.snapRect(r.X, r.Y, r.W, r.H)
+		if r.W > 0 && r.H > 0 {
+			l.FillRect(q.uid(owner, part, n), r, SolidPaint(col))
+			n++
+		}
+	}
+	switch {
+	case s.Wavy:
+		var pb PathBuilder
+		step := math.Max(thick*2, 2)
+		amp := thick * 1.75 // observed in browsers: a wavy line is about 4.5 thicknesses tall
+		pb.MoveTo(x, top+amp)
+		up := true
+		cnt := 0
+		for px := x; px < x+w && cnt < 4096; px += step {
+			y := top
+			if !up {
+				y = top + 2*amp
+			}
+			pb.QuadTo(px+step/2, y, math.Min(px+step, x+w), top+amp)
+			up = !up
+			cnt++
+		}
+		// stroke the wave as a thin closed band
+		b := pb.P
+		var band PathBuilder
+		band.MoveTo(b.Coords[0], b.Coords[1])
+		for i := 0; i < len(b.Verbs)-1; i++ {
+			c := b.Coords[2+4*i : 6+4*i]
+			band.QuadTo(c[0], c[1], c[2], c[3])
+		}
+		for i := len(b.Verbs) - 2; i >= 0; i-- {
+			c := b.Coords[2+4*i : 6+4*i]
+			var sx, sy float64
+			if i == 0 {
+				sx, sy = b.Coords[0], b.Coords[1]
+			} else {
+				sx, sy = b.Coords[2+4*(i-1)+2], b.Coords[2+4*(i-1)+3]
+			}
+			band.QuadTo(c[0], c[1]+thick, sx, sy+thick)
+		}
+		band.Close()
+		l.FillPath(q.uid(owner, part, n), band.P, FillNonZero, SolidPaint(col))
+	case s.Style == BorderDouble:
+		fill(Rect{x, top, w, thick})
+		fill(Rect{x, top + 2*thick, w, thick})
+	case s.Style == BorderDotted || s.Style == BorderDashed:
+		on, off := thick, thick
+		if s.Style == BorderDashed {
+			on, off = 3*thick, thick
+		}
+		cnt := 0
+		if s.Style == BorderDotted {
+			// Dots are spread so the first starts at the line's start and the
+			// last ends at its end (observed in browsers).
+			n := math.Floor((w + off) / (on + off))
+			if n >= 2 && n < 4096 {
+				gap := (w - n*on) / (n - 1)
+				for k := 0.0; k < n; k++ {
+					fill(Rect{x + k*(on+gap), top, on, thick})
+				}
+				break
+			}
+		}
+		for px := x; px < x+w && cnt < 4096; px += on + off {
+			fill(Rect{px, top, math.Min(on, x+w-px), thick})
+			cnt++
+		}
+	default:
+		fill(Rect{x, top, w, thick})
+	}
+}

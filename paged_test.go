@@ -1,0 +1,222 @@
+package onerender
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	"recursiveai.org/go/onehtml"
+)
+
+// paginate loads html as a print document and paginates it at 300 by 200
+// with the page's own @page rules deciding the rest.
+func paginate(tb testing.TB, html string, opts PagedOptions) (*Page, *PagedDocument) {
+	tb.Helper()
+	doc, err := onehtml.ParseBytes([]byte(html))
+	if err != nil {
+		tb.Fatal(err)
+	}
+	p := NewPage(Options{Width: 260, Height: 160, Print: true, Fonts: loadTestFonts(tb)})
+	if err := p.LoadDocument(doc); err != nil {
+		tb.Fatal(err)
+	}
+	p.Layout()
+	if opts.Width == 0 {
+		opts.Width, opts.Height = 300, 200
+	}
+	return p, p.Paginate(opts)
+}
+
+const pagedHead = `<style>html,body{margin:0}@page{size:300px 200px;margin:20px`
+
+func TestPaginateSplitsBetweenBlocks(t *testing.T) {
+	_, d := paginate(t, pagedHead+`}</style><div style="height:100px;break-inside:avoid">a</div><div style="height:100px;break-inside:avoid">b</div><div style="height:100px;break-inside:avoid">c</div>`, PagedOptions{})
+	if len(d.Pages) != 3 {
+		t.Fatalf("%d pages, want 3", len(d.Pages))
+	}
+	if a := d.Pages[0].Area; a != (Rect{20, 20, 260, 160}) {
+		t.Errorf("page area %v", a)
+	}
+}
+
+func TestPageMarginBoxesCounters(t *testing.T) {
+	_, d := paginate(t, pagedHead+`;@bottom-center{content:counter(page) " of " counter(pages)}}</style><div style="height:150px;break-inside:avoid"></div><div style="height:150px;break-inside:avoid"></div>`, PagedOptions{})
+	var got []string
+	for _, pb := range d.Pages {
+		for _, mb := range pb.MarginBoxes {
+			got = append(got, mb.Name+"="+mb.Text)
+		}
+	}
+	want := "bottom-center=1 of 2 bottom-center=2 of 2"
+	if strings.Join(got, " ") != want {
+		t.Errorf("margin boxes %q, want %q", got, want)
+	}
+}
+
+func TestBreakToRightInsertsBlankPage(t *testing.T) {
+	_, d := paginate(t, pagedHead+`}</style><div style="height:30px">a</div><div style="height:30px;break-before:right">b</div>`, PagedOptions{})
+	if len(d.Pages) != 3 || !d.Pages[1].Blank || d.Pages[0].Blank || d.Pages[2].Blank {
+		t.Fatalf("pages %d, blank flags %v %v %v", len(d.Pages), d.Pages[0].Blank, d.Pages[1].Blank, d.Pages[len(d.Pages)-1].Blank)
+	}
+}
+
+func TestNamedPageChangesWidth(t *testing.T) {
+	_, d := paginate(t, `<style>html,body{margin:0}@page{size:300px 200px;margin:0}@page wide{size:500px 200px;margin:0}</style><div style="height:40px">a</div><div style="page:wide;height:40px">b</div>`, PagedOptions{})
+	if len(d.Pages) != 2 || d.Pages[0].Size[0] != 300 || d.Pages[1].Size[0] != 500 || d.Pages[1].Name != "wide" {
+		t.Fatalf("pages %+v", d.Pages)
+	}
+}
+
+func TestTableHeaderRepeatsOnEveryPage(t *testing.T) {
+	var rows strings.Builder
+	for i := 0; i < 12; i++ {
+		rows.WriteString(`<tr style="height:30px"><td style="padding:0">r</td></tr>`)
+	}
+	p, d := paginate(t, pagedHead+`}</style><table style="border-collapse:collapse;width:100%"><thead><tr style="height:30px"><th style="padding:0">h</th></tr></thead><tbody>`+rows.String()+`</tbody></table>`, PagedOptions{})
+	if len(d.Pages) != 3 {
+		t.Fatalf("%d pages, want 3", len(d.Pages))
+	}
+	var head NodeID = NoNode
+	for id := range p.tree.nodes {
+		if p.tree.nodes[id].tag == "thead" {
+			head = NodeID(id)
+		}
+	}
+	if fr := d.Fragments(head); len(fr) != 3 {
+		t.Errorf("header on %d pages, want 3", len(fr))
+	}
+}
+
+func TestTargetCounterAndLeader(t *testing.T) {
+	html := pagedHead + `}ul{margin:0;padding:0;list-style:none}li{line-height:10px;font-size:10px}.n{display:inline-block}li::before{content:leader('.')}.n::after{content:target-counter(attr(href url),page)}</style>
+<ul><li><a class=n href="#t"></a></li></ul><div style="height:200px"></div><div id=t style="height:20px"></div>`
+	p, d := paginate(t, html, PagedOptions{})
+	var link NodeID = NoNode
+	for id := range p.tree.nodes {
+		if p.tree.nodes[id].tag == "a" {
+			link = NodeID(id)
+		}
+	}
+	fr := d.Fragments(link)
+	if len(d.Pages) != 2 || len(fr) != 1 {
+		t.Fatalf("pages %d, link fragments %v", len(d.Pages), fr)
+	}
+	// The leader pushes the page number to the right end of the line.
+	if r := fr[0].Box; r.X+r.W < 279.9 || r.X+r.W > 280.1 {
+		t.Errorf("link ends at %v, want the area's right edge 280", r.X+r.W)
+	}
+}
+
+func TestPaginateBounds(t *testing.T) {
+	var b strings.Builder
+	b.WriteString(pagedHead + `}</style>`)
+	for i := 0; i < 50; i++ {
+		b.WriteString(`<div style="height:150px;break-after:page"></div>`)
+	}
+	_, d := paginate(t, b.String(), PagedOptions{MaxPages: 7})
+	if len(d.Pages) > 7 {
+		t.Errorf("%d pages with MaxPages 7", len(d.Pages))
+	}
+	// Deep nesting must not recurse without a bound.
+	deep := pagedHead + `}</style>` + strings.Repeat("<div>", 3000) + "x" + strings.Repeat("</div>", 3000)
+	_, d = paginate(t, deep, PagedOptions{})
+	if len(d.Pages) == 0 {
+		t.Error("no pages for a deeply nested document")
+	}
+}
+
+func TestParsePageSize(t *testing.T) {
+	def := [2]float64{100, 50}
+	for _, c := range []struct {
+		in   string
+		want [2]float64
+		ok   bool
+	}{
+		{"auto", def, true},
+		{"200px 100px", [2]float64{200, 100}, true},
+		{"landscape", [2]float64{100, 50}, true},
+		{"portrait", [2]float64{50, 100}, true},
+		{"a4 landscape", [2]float64{297 * mmPx, 210 * mmPx}, true},
+		{"10px landscape", def, false},
+		{"bogus", def, false},
+		{"1px 2px 3px", def, false},
+	} {
+		got, ok := parsePageSize(c.in, def)
+		if ok != c.ok || (ok && (got[0]-c.want[0] > 1e-9 || c.want[0]-got[0] > 1e-9 || got[1]-c.want[1] > 1e-9 || c.want[1]-got[1] > 1e-9)) {
+			t.Errorf("size %q = %v %v, want %v %v", c.in, got, ok, c.want, c.ok)
+		}
+	}
+}
+
+func TestDistributeMarginBoxes(t *testing.T) {
+	// Three automatic boxes keep the centre box centred: the outer two get
+	// equal room.
+	w := distribute(220, [3]boxSpec{{gen: true, maxC: 10}, {gen: true, maxC: 20}, {gen: true, maxC: 10}})
+	if w[0] != w[2] || w[0]+w[1]+w[2] < 219.99 || w[1] < 109 || w[1] > 111 {
+		t.Errorf("widths %v", w)
+	}
+	// A lone box fills the side.
+	if w := distribute(220, [3]boxSpec{{gen: true, maxC: 10}}); w[0] != 220 {
+		t.Errorf("lone box %v", w)
+	}
+}
+
+func FuzzPaginate(f *testing.F) {
+	f.Add(`@page{size:300px 200px;margin:20px;@top-center{content:counter(page)}}`, `<div style="height:300px">x</div>`)
+	f.Add(`@page :first{margin:1px 2%}@page wide:left{size:a4 landscape;@bottom-left{content:string(s) "x";width:3px}}h1{string-set:s content(text);page:wide}`, `<h1>t</h1><h1>u</h1>`)
+	f.Add(`@page{size:-1px;margin:calc(1px + 2%);@left-top{content:leader(".") target-counter(attr(id url),page)}}`, `<div id=a style="break-after:right">y</div>`)
+	f.Fuzz(func(t *testing.T, css, body string) {
+		if len(css)+len(body) > 4000 {
+			return
+		}
+		doc, err := onehtml.ParseBytes([]byte("<style>" + strings.ReplaceAll(css, "</", "<\\/") + "</style>" + body))
+		if err != nil {
+			return
+		}
+		p := NewPage(Options{Width: 260, Height: 160, Print: true, Fonts: loadTestFonts(t), Limits: Limits{MaxBoxes: 5000}})
+		if p.LoadDocument(doc) != nil {
+			return
+		}
+		p.Layout()
+		d := p.Paginate(PagedOptions{Width: 300, Height: 200, MaxPages: 50})
+		if len(d.Pages) > 50 {
+			t.Fatalf("%d pages", len(d.Pages))
+		}
+		d2 := (func() *PagedDocument {
+			p.Layout()
+			return p.Paginate(PagedOptions{Width: 300, Height: 200, MaxPages: 50})
+		})()
+		if len(d2.Pages) != len(d.Pages) {
+			t.Fatalf("pagination is not deterministic: %d then %d pages", len(d.Pages), len(d2.Pages))
+		}
+	})
+}
+
+func BenchmarkPaginateReport(b *testing.B) {
+	var sb strings.Builder
+	sb.WriteString(`<style>html,body{margin:0}@page{size:794px 1123px;margin:72px;@bottom-center{content:"Page " counter(page) " of " counter(pages)}@top-left{content:string(ch)}}h1{string-set:ch content(text);margin:0 0 12px;font-size:20px}p{margin:0 0 10px;line-height:1.4}</style>`)
+	for c := 0; c < 50; c++ {
+		sb.WriteString(fmt.Sprintf("<h1>Chapter %d</h1>", c))
+		for i := 0; i < 12; i++ {
+			sb.WriteString(`<p>The quick brown fox jumps over the lazy dog and keeps running through the long report text so that paragraphs wrap over several lines in the page area. Another sentence follows to make each paragraph longer than a few lines of body text.</p>`)
+		}
+	}
+	doc, err := onehtml.ParseBytes([]byte(sb.String()))
+	if err != nil {
+		b.Fatal(err)
+	}
+	p := NewPage(Options{Width: 650, Height: 979, Print: true, Fonts: loadTestFonts(b)})
+	if err := p.LoadDocument(doc); err != nil {
+		b.Fatal(err)
+	}
+	p.Layout()
+	d := p.Paginate(PagedOptions{Width: 794, Height: 1123})
+	if len(d.Pages) < 45 {
+		b.Fatalf("%d pages, want a report of about 50", len(d.Pages))
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		p.Layout()
+		p.Paginate(PagedOptions{Width: 794, Height: 1123})
+	}
+}

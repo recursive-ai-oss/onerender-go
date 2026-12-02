@@ -67,7 +67,8 @@ type Page struct {
 	// flipped lists the scroll containers whose scrollbars changed in the
 	// layout pass under way.
 	flipped []*Box
-	exch    bool // the document writes lengths in ex or ch somewhere
+	exch    bool        // the document writes lengths in ex or ch somewhere
+	paged   *pagedState // set while the document is paginated
 	styles  *onehtml.Styles
 	domNode []NodeID // onehtml node index -> NodeID
 	nodeDOM []int32  // NodeID -> onehtml node index
@@ -83,6 +84,7 @@ type Page struct {
 	scrolls          [][2]float64
 	scrollGen        uint64
 	vpBars           barSet
+	imgs             imageTable
 	docW             float64
 	docH             float64
 }
