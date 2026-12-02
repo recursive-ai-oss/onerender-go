@@ -456,7 +456,6 @@ func TestPageErrorsAndLimits(t *testing.T) {
 }
 
 func TestDepthLimitDiagnostic(t *testing.T) {
-	knownBug(t, "Diagnostics does not mention content dropped at MaxDepth during layout")
 	q := NewPage(Options{Fonts: loadTestFonts(t), Limits: Limits{MaxDepth: 50}})
 	if err := q.LoadDocument(parseHTML(t, strings.Repeat("<div>", 200)+"x")); err != nil {
 		t.Fatal(err)

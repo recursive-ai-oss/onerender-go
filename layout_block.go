@@ -66,7 +66,23 @@ func (c *layoutCtx) layoutBlock(b *Box, in flowIn) blockOut {
 	}
 	bars := barSet{v: forced.v || auto.v && b.bars.v, h: forced.h || auto.h && b.bars.h}
 	var out blockOut
+	// A repeat starts from the state the first pass started from: the boxes
+	// the earlier pass left pending for outer containing blocks, and the
+	// floats it queued, are made again by the new pass.
+	pendLens := make([]int, len(c.pend))
+	for i := range c.pend {
+		pendLens[i] = len(c.pend[i])
+	}
+	fqLen := len(c.fq)
 	for iter := 0; ; iter++ {
+		if iter > 0 {
+			for i, n := range pendLens {
+				c.pend[i] = c.pend[i][:n]
+			}
+			if len(c.fq) > fqLen {
+				c.fq = c.fq[:fqLen]
+			}
+		}
 		c.barBox, c.barSt = b, bars
 		out = c.layoutBlockBox(b, in)
 		c.barBox = nil
@@ -110,6 +126,7 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 		return c.fromCache(b, in)
 	}
 	if c.depth >= c.lim.MaxDepth {
+		c.p.limitHit("depth")
 		return c.emptyBlock(b, in, &e)
 	}
 	c.depth++

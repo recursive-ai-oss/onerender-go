@@ -256,8 +256,10 @@ func (p *Page) Update(newDoc *onehtml.Document, cs *onehtml.ChangeSet) error {
 	}
 	p.doc, p.styles = newDoc, ns
 	force := p.noteExCh(cs)
-	p.applyChanges(cs)
+	// Existing elements first, so that elements the edit adds find their
+	// parents already carrying the new style.
 	p.restyleChanged(force)
+	p.applyChanges(cs)
 	if rid := p.domNode[root.Index()]; p.tree.root != rid {
 		p.tree.SetRoot(rid)
 	}

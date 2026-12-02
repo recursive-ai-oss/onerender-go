@@ -411,22 +411,18 @@ type incMode struct {
 // with ONERENDER_KNOWN_BUGS=1 to see the failure).
 
 func TestIncrementalInheritedStyle(t *testing.T) {
-	knownBug(t, "restyling a block in place leaves the font and text properties of its direct text boxes stale (TestRestyleReachesText)")
 	incrementalMode(t, 2000, false, incMode{extra: incInherited, sheet: incSheetInherited})
 }
 
 func TestIncrementalAbsolute(t *testing.T) {
-	knownBug(t, "a relayout drops an absolutely positioned box whose containing block lies outside the reused subtree (TestAbsoluteSurvivesSiblingEdit)")
 	incrementalMode(t, 3000, true, incMode{extra: incAbsolute})
 }
 
 func TestIncrementalFloats(t *testing.T) {
-	knownBug(t, "a relayout leaves the root height of a document with floats stale (TestFloatCleanupHeight)")
 	incrementalMode(t, 4000, true, incMode{extra: incFloats, sheet: incSheetFloats})
 }
 
 func TestIncrementalNestedOutOfInline(t *testing.T) {
-	knownBug(t, "a text change inside a float or inline-block that sits in an inline box is not laid out again (TestNestedInInlineEdit)")
 	incrementalMode(t, 5000, false, incMode{extra: []string{"float:left", "display:inline-block", "position:absolute;top:2px;left:3px"}, nested: true})
 }
 
@@ -445,7 +441,6 @@ func replaceText(n int, s string) func(*onehtml.Editor, *onehtml.Document) {
 }
 
 func TestRestyleReachesText(t *testing.T) {
-	knownBug(t, "restyling a block in place leaves the font of its direct text stale")
 	// CSS 2.2 section 15.7: font-size is inherited, so the text follows its parent.
 	src := `<body><div id=x style="font-size:20px">hello</div></body>`
 	setStyle := func(ed *onehtml.Editor, d *onehtml.Document) {
@@ -457,7 +452,6 @@ func TestRestyleReachesText(t *testing.T) {
 }
 
 func TestAbsoluteSurvivesSiblingEdit(t *testing.T) {
-	knownBug(t, "an absolutely positioned box is dropped when a later sibling is laid out again")
 	// CSS 2.2 section 10.1: the containing block is the initial one here, so
 	// editing text elsewhere must not change where the box is.
 	src := `<body><div><p style="position:absolute;right:0;bottom:0;width:30px;height:30px"></p></div><div>a</div></body>`
@@ -467,7 +461,6 @@ func TestAbsoluteSurvivesSiblingEdit(t *testing.T) {
 }
 
 func TestFloatCleanupHeight(t *testing.T) {
-	knownBug(t, "removing a child leaves the root height stale in a document with a float")
 	src := `<body><ul><div style="float:left;width:60px"></div></ul><div><p>x</p></div></body>`
 	remove := func(ed *onehtml.Editor, d *onehtml.Document) { _ = ed.Remove(nodeAt(d, []int{1, 1, 0})) }
 	if diff := editDiff(t, src, remove); diff != "" {
@@ -476,7 +469,6 @@ func TestFloatCleanupHeight(t *testing.T) {
 }
 
 func TestNestedInInlineEdit(t *testing.T) {
-	knownBug(t, "a text change inside a float or inline-block that sits in an inline box is not laid out again")
 	for _, src := range []string{
 		`<body><b><span style="float:left">x</span></b></body>`,
 		`<body><b><span style="display:inline-block">x</span></b></body>`,
@@ -488,7 +480,6 @@ func TestNestedInInlineEdit(t *testing.T) {
 }
 
 func TestResizeReevaluatesViewportStyles(t *testing.T) {
-	knownBug(t, "SetViewport does not restyle, so vh, vw and media queries keep the old viewport until the document is loaded again")
 	for _, src := range []string{
 		`<body style="margin:0"><div id=a style="height:50vh;width:25vw"></div></body>`,
 		`<style>#a{height:20px}@media (min-width:400px){#a{height:80px}}</style><body style="margin:0"><div id=a></div></body>`,
