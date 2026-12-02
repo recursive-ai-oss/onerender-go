@@ -298,80 +298,137 @@ func (pg *paginator) run() {
 	name0 := edgeName(strip, true, pg.nameFn)
 
 	type pageCut struct {
-		pb  *PageBox
-		cut Cut
-		idx int // index into cuts, or -1 for a blank page
+		pb    *PageBox
+		strip *Fragment
+		cut   Cut
+		blank bool
 	}
 	var pages []pageCut
-	var cuts []Cut
 	start := 0.0
 	pb := pg.context(0, name0, false)
+	if math.Abs(pb.Area.W-stripW) > 0.01 || math.Abs(pb.Area.H-first.Area.H) > 0.01 {
+		strip = pg.layoutStrip(pb.Area.W, pb.Area.H)
+		stripW = pb.Area.W
+		fr = collectBreaks(strip, FragmentPages, p.limits.MaxDepth, pg.nameFn)
+	}
 	for {
 		h := pb.Area.H
 		if len(pages) == 0 {
 			h -= strip.Y
 		}
 		cut, next, done := fr.Next(start, h, len(pages) >= pg.opts.MaxPages-1)
-		pages = append(pages, pageCut{pb, cut, len(cuts)})
-		cuts = append(cuts, cut)
+		pages = append(pages, pageCut{pb, strip, cut, false})
 		if done || len(pages) >= pg.opts.MaxPages {
 			break
 		}
 		idx := len(pages)
 		name := pg.nameAt(fr, next, pb.Name)
 		if cut.Side != BreakAuto && cut.Forced {
-			want := cut.Side
-			if !pg.sideOK(idx+1, want) {
+			if !pg.sideOK(idx+1, cut.Side) {
 				blank := pg.context(idx, name, true)
-				pages = append(pages, pageCut{blank, Cut{Start: next, End: next}, -1})
+				pages = append(pages, pageCut{blank, strip, Cut{Start: next, End: next}, true})
 				idx++
 				if len(pages) >= pg.opts.MaxPages {
 					break
 				}
 			}
 		}
-		start = next
 		pb = pg.context(idx, name, false)
-	}
-	_ = stripW
-	// Cut the strip into the pages' content.
-	size := func(i int) float64 {
-		if i < len(pages) {
-			return pages[i].pb.Area.H
+		if math.Abs(pb.Area.W-stripW) > 0.01 {
+			// The next page is a different width, so the rest of the
+			// content is laid out again at that width and resumes where the
+			// break fell (CSS Paged Media 3 section 7.1: each page's size
+			// comes from its own @page rules).
+			anchors := pg.anchorsAt(strip, next)
+			strip = pg.layoutStrip(pb.Area.W, pb.Area.H)
+			stripW = pb.Area.W
+			fr = collectBreaks(strip, FragmentPages, p.limits.MaxDepth, pg.nameFn)
+			next = pg.resolveAnchors(strip, anchors, next)
 		}
-		return 1
+		start = next
 	}
-	_ = size
 	for i := range pages {
 		pc := pages[i]
 		sh := new(Fragment)
-		*sh = *strip
+		*sh = *pc.strip
 		sh.parent = nil
 		sh.Children = nil
-		if pc.idx >= 0 {
-			hi := math.Inf(1)
-			if pc.idx+1 < len(cuts) {
-				hi = cuts[pc.idx+1].Start
-			}
-			fill := pc.cut.Start + pc.pb.Area.H
-			sh.Children = sliceChildren(strip, 0, pc.cut.Start, hi, fill, p.limits.MaxDepth, 0)
-			sh.H = math.Min(pc.cut.End, strip.H) - pc.cut.Start
-			sh.Continued = pc.cut.End < strip.H-fragEps
+		if !pc.blank {
+			sh.Children = sliceChildren(pc.strip, 0, pc.cut.Start, pc.cut.End, pc.cut.Start+pc.pb.Area.H, p.limits.MaxDepth, 0, FragmentPages)
+			sh.H = math.Min(pc.cut.End, pc.strip.H) - pc.cut.Start
+			sh.Continued = pc.cut.End < pc.strip.H-fragEps
 			sh.Resumed = pc.cut.Start > fragEps
 			for _, k := range sh.Children {
 				k.parent = sh
 			}
 		}
-		if i > 0 {
+		if sh.Resumed {
 			sh.Y = 0
-		}
-		if !sh.Resumed {
-			sh.Y = strip.Y
 		}
 		pc.pb.Content = sh
 		pg.doc.Pages = append(pg.doc.Pages, pc.pb)
 	}
 	pg.decorate()
+}
+
+// anchor names a position inside a strip by the box that holds it and the
+// distance from that box's top, so it can be found again after the strip is
+// laid out at another width.
+type anchor struct {
+	box *Box
+	off float64
+}
+
+// anchorsAt lists, from the innermost box outwards, the boxes whose
+// fragments span strip offset y.
+func (pg *paginator) anchorsAt(strip *Fragment, y float64) []anchor {
+	var out []anchor
+	f, top := strip, 0.0
+	for depth := 0; depth < 256; depth++ {
+		var next *Fragment
+		for _, c := range f.Children {
+			if isInFlowBlock(c) && top+c.Y <= y+fragEps && y < top+c.Y+c.H-fragEps {
+				next = c
+				break
+			}
+		}
+		if next == nil {
+			break
+		}
+		top += next.Y
+		out = append(out, anchor{next.Box, y - top})
+		f = next
+	}
+	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
+		out[i], out[j] = out[j], out[i]
+	}
+	return out
+}
+
+// resolveAnchors finds the strip offset of the innermost anchor that still
+// has a fragment; def is used when none has.
+func (pg *paginator) resolveAnchors(strip *Fragment, anchors []anchor, def float64) float64 {
+	for _, a := range anchors {
+		type item struct {
+			f   *Fragment
+			top float64
+		}
+		stack := []item{{strip, 0}}
+		for len(stack) > 0 {
+			it := stack[len(stack)-1]
+			stack = stack[:len(stack)-1]
+			if it.f.Box == a.box && it.f.Kind == FragBox && it.f != strip {
+				return it.top + math.Min(a.off, it.f.H)
+			}
+			for i := len(it.f.Children) - 1; i >= 0; i-- {
+				c := it.f.Children[i]
+				if c.Kind == FragBox {
+					stack = append(stack, item{c, it.top + c.Y})
+				}
+			}
+		}
+	}
+	return def
 }
 
 // sideOK reports whether page number n lies on the side a forced break asked
