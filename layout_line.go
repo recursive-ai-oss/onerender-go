@@ -41,8 +41,11 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 	A := pa.atoms[i:end]
 	res := lineResult{}
 	rtl := st.Direction == DirectionRTL
-	if st.Bidi == BidiPlaintext && pa.dirLevel() == 1 {
-		rtl = true
+	if st.Bidi == BidiPlaintext {
+		// The paragraph takes its direction from its first strong
+		// character, and start alignment follows it (CSS Writing Modes 4
+		// section 2.2).
+		rtl = pa.dirLevel() == 1
 	}
 
 	// Content and trailing trim.
