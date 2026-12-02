@@ -58,6 +58,8 @@ type Box struct {
 	// marker is the outside ::marker box of a list item; it sits outside the
 	// content box and takes no part in the flow.
 	marker *Box
+	bordOv *[4]float64 // used border widths of a table cell in a collapsing table (top, right, bottom, left)
+	tblBP  float64     // border and padding of a table box across, from its last intrinsic measure
 }
 
 func (b *Box) markDirty() {
@@ -225,7 +227,8 @@ func boxStyleOK(b *Box, st *Style) bool {
 		return false
 	}
 	k, atomic, oof := kindFor(st)
-	return k != BoxInline && b.Kind == k && b.Atomic == atomic && b.OutOfFlow == oof && st.Display != DisplayNone && st.Display != DisplayContents
+	return k != BoxInline && b.Kind == k && b.Atomic == atomic && b.OutOfFlow == oof && st.Display != DisplayNone && st.Display != DisplayContents &&
+		tableClass(b.Style.Display) == tableClass(st.Display)
 }
 
 func kindFor(st *Style) (BoxKind, bool, bool) {
@@ -510,7 +513,8 @@ func (p *Page) buildChildren(a *Box) {
 		}
 	}
 	// Whatever inline boxes remain open simply end here.
-	if len(out) == 0 {
+	tableParent := tableParentKind(a.Style.Display) != DisplayBlock
+	if len(out) == 0 && !tableParent {
 		a.Children = run
 		for _, r := range run {
 			r.Parent = a
@@ -518,6 +522,9 @@ func (p *Page) buildChildren(a *Box) {
 	} else {
 		flush()
 		a.Children = out
+	}
+	if needsTableFix(a, a.Children) {
+		a.Children = p.fixTableChildren(a, a.Children)
 	}
 	a.built = true
 	a.markDirty()

@@ -388,6 +388,9 @@ type Style struct {
 	ObjectFit      ObjectFit
 	ObjectPosition [2]Length
 
+	// Table holds the table properties.
+	Table TableStyle
+
 	fontKw int8 // font-size keyword index + 1 when the size came from a keyword
 }
 
@@ -448,6 +451,8 @@ func (s *Style) InheritFrom(p *Style) {
 	s.ListStylePosition, s.ListStyleType = p.ListStylePosition, p.ListStyleType
 	s.ListStyleImage, s.Quotes = p.ListStyleImage, p.Quotes
 	s.Orphans, s.Widows = p.Orphans, p.Widows
+
+	s.Table.inheritFrom(&p.Table)
 }
 
 // IsBlockLevel reports whether the display makes a block-level box.

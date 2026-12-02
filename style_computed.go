@@ -201,6 +201,7 @@ func parseComputed(st *Style, cs *onehtml.ComputedStyle, dpr float64) {
 	}
 	parseFragmentStyle(st, cs)
 	parseGeneratedStyle(st, cs)
+	parseTableStyle(st, get, getPx)
 	parseComputedPosition(st, get)
 }
 
