@@ -210,6 +210,11 @@ func (p *Page) syncNodes(root onehtml.Node, fresh bool) {
 			} else {
 				st = NewStyle()
 			}
+			if p.opts.NoUserAgentStyles && n.Is("head") {
+				// The document head makes no box even without the user-agent
+				// sheet (HTML Standard section 15.3.1, hidden elements).
+				st.Display = DisplayNone
+			}
 			if isNew {
 				id = t.NewElement(asciiLower(n.Name()), st)
 				for a := range n.Attrs() {
@@ -507,8 +512,9 @@ func (p *Page) indexFragments() {
 		f      *Fragment
 		ox, oy float64
 		mat    affine
+		cx, cw float64 // the parent's content box left and width
 	}
-	stack := []fr{{p.root, 0, 0, identityAffine}}
+	stack := []fr{{p.root, 0, 0, identityAffine, 0, 0}}
 	maxX, maxY := 0.0, 0.0
 	for len(stack) > 0 {
 		cur := stack[len(stack)-1]
@@ -523,12 +529,22 @@ func (p *Page) indexFragments() {
 			r := Rect{x, y, f.W, f.H}
 			p.nodeFrags[f.Node] = append(p.nodeFrags[f.Node], fragRect{f: f, r: r, b: mat.bounds(r), text: f.Kind == FragText})
 		}
+		if f.Box != nil && len(f.Box.around) > 0 && f.Kind == FragBox {
+			// An inline box that contains a block reports the anonymous
+			// block around it as one of its rectangles.
+			r := Rect{cur.cx, y, cur.cw, f.H}
+			for _, a := range f.Box.around {
+				if int(a) < n {
+					p.nodeFrags[a] = append(p.nodeFrags[a], fragRect{f: f, r: r, b: mat.bounds(r)})
+				}
+			}
+		}
 		if f.Kind == FragBox || f.Kind == FragInline {
 			maxX = math.Max(maxX, x+f.W)
 			maxY = math.Max(maxY, y+f.H)
 		}
 		for i := len(f.Children) - 1; i >= 0; i-- {
-			stack = append(stack, fr{f.Children[i], x, y, mat})
+			stack = append(stack, fr{f.Children[i], x, y, mat, x + f.padL, f.contW})
 		}
 	}
 	p.docW, p.docH = maxX, maxY

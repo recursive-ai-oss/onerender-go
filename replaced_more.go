@@ -27,6 +27,8 @@ func (p *Page) isReplacedNode(id NodeID) bool {
 		return true
 	case "audio":
 		return p.hasAttr(id, "controls")
+	case "input":
+		return p.isRangeInput(id)
 	}
 	return false
 }
@@ -77,6 +79,10 @@ func (p *Page) replacedInfoOf(id NodeID) *replacedInfo {
 		return p.svgInfo(id)
 	case "audio":
 		return &replacedInfo{w: 300, h: 54, hasW: true, hasH: true}
+	case "input":
+		// A range slider's default size (HTML Standard section 15.5.8, the
+		// input element as a range control; observed in browsers).
+		return &replacedInfo{w: 129, h: 16, hasW: true, hasH: true}
 	}
 	// video, iframe and object without content: 300 by 150. Only video
 	// keeps that shape when one side is set; frames and objects have no
@@ -316,4 +322,11 @@ func (c *layoutCtx) svgShapes(b *Box, f *Fragment) {
 			visit(ch, 1)
 		}
 	}
+}
+
+// isRangeInput reports whether an element is an input of type range, which
+// draws as a slider of its own size.
+func (p *Page) isRangeInput(id NodeID) bool {
+	v, _ := p.tree.Attr(id, "type")
+	return asciiLower(trimSpace(v)) == "range"
 }

@@ -58,6 +58,10 @@ type Box struct {
 	// marker is the outside ::marker box of a list item; it sits outside the
 	// content box and takes no part in the flow.
 	marker *Box
+	// around lists the inline elements this block sits inside of: each
+	// reports a rectangle for the anonymous block that holds it (CSS 2.2
+	// section 9.2.1.1).
+	around []NodeID
 	bordOv *[4]float64 // used border widths of a table cell in a collapsing table (top, right, bottom, left)
 	tblBP  float64     // border and padding of a table box across, from its last intrinsic measure
 }
@@ -374,7 +378,6 @@ func (p *Page) buildChildren(a *Box) {
 	stack[0].cur = t.nodes[a.Node].first
 	depthLimit := p.limits.MaxDepth
 	count := 0
-
 	for len(stack) > 0 {
 		f := &stack[len(stack)-1]
 		if f.cur == NoNode {
@@ -388,6 +391,9 @@ func (p *Page) buildChildren(a *Box) {
 		cid := f.cur
 		cn := &t.nodes[cid]
 		f.cur = cn.next
+		if p.hiddenByDetails(f.id, cid) {
+			continue
+		}
 		count++
 		if maxBoxes > 0 && count > maxBoxes {
 			p.limitHit("boxes")
@@ -476,10 +482,12 @@ func (p *Page) buildChildren(a *Box) {
 		b.Parent = nil
 		blockLevel := !atomic && kind != BoxInline && kind != BoxBreak && !oof && b.Kind != BoxReplaced ||
 			!atomic && !oof && b.Kind == BoxReplaced && st.IsBlockLevel()
+		b.around = nil
 		if blockLevel {
 			// Close open inline boxes, flush the run, emit the block, reopen.
 			if len(open) > 0 {
 				saved := append([]NodeID(nil), openNodes...)
+				b.around = saved
 				for _, ob := range open {
 					ob.splitAfter = true
 				}
@@ -552,4 +560,24 @@ func (p *Page) dropBoxes(id NodeID) {
 	if int(id) < len(p.boxOf) {
 		p.boxOf[id] = nil
 	}
+}
+
+// hiddenByDetails reports whether a child of a closed details element is
+// not rendered: only the first summary child shows (HTML Standard section
+// 15.5.4, the details and summary elements).
+func (p *Page) hiddenByDetails(parent, child NodeID) bool {
+	t := p.tree
+	pn := &t.nodes[parent]
+	if pn.tag != "details" || pn.pseudo != PseudoNone || p.hasAttr(parent, "open") {
+		return false
+	}
+	if t.nodes[child].pseudo != PseudoNone {
+		return false
+	}
+	for k := pn.first; k != NoNode; k = t.nodes[k].next {
+		if t.nodes[k].kind == NodeElement && t.nodes[k].tag == "summary" {
+			return k != child
+		}
+	}
+	return true
 }
