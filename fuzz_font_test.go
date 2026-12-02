@@ -1,0 +1,97 @@
+package onerender
+
+import (
+	"errors"
+	"testing"
+)
+
+// FuzzLoadFont feeds damaged font files to the loader: it must answer with a
+// face or a FontLoadError, never panic, and a face it returns must be usable.
+func FuzzLoadFont(f *testing.F) {
+	sans := readTestFont(f, "LiberationSans-Regular.ttf")
+	f.Add(sans)
+	f.Add(sans[:3000])
+	f.Add(makeWOFF(sans))
+	f.Add(makeWOFF(sans)[:500])
+	f.Add([]byte("wOF2\x00\x01\x00\x00\x00\x00\x00\x30"))
+	f.Add([]byte("ttcf\x00\x01\x00\x00\x00\x00\x00\x01\x00\x00\x00\x0c"))
+	f.Fuzz(func(t *testing.T, data []byte) {
+		if len(data) > 1<<20 {
+			return
+		}
+		lim := FontLimits{MaxInputBytes: 1 << 20, MaxDecodedBytes: 8 << 20, MaxTables: 64}
+		face, err := LoadFont(data, lim)
+		if err != nil {
+			var fe *FontLoadError
+			if !errors.As(err, &fe) || fe.Status == FontLoaded {
+				t.Fatalf("not a FontLoadError: %v", err)
+			}
+			return
+		}
+		g := face.GlyphIndex('A')
+		face.Advance(g)
+		var fonts Fonts
+		fonts.Add(data)
+	})
+}
+
+// FuzzFontFaceDescriptors drives the @font-face descriptor parsers.
+func FuzzFontFaceDescriptors(f *testing.F) {
+	f.Add(`url("a.woff2") format(woff2) tech(variations), local(x)`)
+	f.Add(`U+0-7F, U+4??`)
+	f.Add(`oblique 10deg 20deg`)
+	f.Add(`"wght" 700, "opsz" 9`)
+	f.Add(`200 900`)
+	f.Fuzz(func(t *testing.T, s string) {
+		parseFaceSrc(s)
+		parseUnicodeRange(s)
+		parseWeightRange(s)
+		parseStretchRange(s)
+		parseFaceStyle(s)
+		parseVariationSettings(s)
+		parseFaceFamily(s)
+		parseFamilyList(s)
+		if rs, ok := parseUnicodeRange(s); ok {
+			for _, r := range rs {
+				if r.lo > r.hi || r.hi > 0x10FFFF {
+					t.Fatalf("bad range %v", r)
+				}
+			}
+		}
+	})
+}
+
+// FuzzAnalyzeText checks the bidi and line break entry points on arbitrary
+// code points: no panic, a permutation of the shown characters, increasing
+// break positions ending at the text length.
+func FuzzAnalyzeText(f *testing.F) {
+	f.Add("ab \u05d0\u05d1 cd\n", uint8(0))
+	f.Add("\u202a\u2066x\u2069", uint8(2))
+	f.Fuzz(func(t *testing.T, s string, d uint8) {
+		rs := []rune(s)
+		if len(rs) > 4096 {
+			return
+		}
+		r := AnalyzeBidi(rs, BaseDirection(d%3))
+		if len(r.Levels) != len(rs) {
+			t.Fatalf("levels %d for %d characters", len(r.Levels), len(rs))
+		}
+		seen := map[int]bool{}
+		for _, i := range r.Order {
+			if i < 0 || i >= len(rs) || seen[i] {
+				t.Fatalf("order %v is not a selection", r.Order)
+			}
+			seen[i] = true
+		}
+		prev := 0
+		for _, b := range LineBreakOpportunities(rs) {
+			if b <= prev || b > len(rs) {
+				t.Fatalf("break %d after %d", b, prev)
+			}
+			prev = b
+		}
+		if len(rs) > 0 && prev != len(rs) {
+			t.Fatalf("last break %d of %d", prev, len(rs))
+		}
+	})
+}
