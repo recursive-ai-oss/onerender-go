@@ -269,13 +269,13 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 	}
 	_ = holderPend
 	type deferredPos struct {
-		box   *Box
-		x, y  float64
-		fixed bool
-		yRel  bool // y relative to by (unresolved at record time)
-		yOff  float64
-		rtl   bool
-		cb    *Box
+		box    *Box
+		x, y   float64
+		fixed  bool
+		yRel   bool // y relative to by (unresolved at record time)
+		yOff   float64
+		rtl    bool
+		cb     *Box
 		sx, sy staticAlign
 	}
 	var deferred []deferredPos
