@@ -221,3 +221,69 @@ func transformFunc(name string, a []string, w, h float64) (affine, bool) {
 	}
 	return identityAffine, false
 }
+
+// composeTransform joins the individual transform properties and transform
+// into one list in the order the spec applies them: translate, rotate, scale,
+// then transform (CSS Transforms 2 section 3). "none" when nothing is set.
+func composeTransform(translate, rotate, scale, transform string) string {
+	var out []string
+	fields := func(v string) []string {
+		v = trimSpace(v)
+		if v == "" || v == "none" {
+			return nil
+		}
+		return splitSpaces(v)
+	}
+	if f := fields(translate); len(f) > 0 {
+		switch len(f) {
+		case 1:
+			out = append(out, "translate("+f[0]+")")
+		case 2:
+			out = append(out, "translate("+f[0]+","+f[1]+")")
+		case 3:
+			out = append(out, "translate3d("+f[0]+","+f[1]+","+f[2]+")")
+		}
+	}
+	if f := fields(rotate); len(f) > 0 {
+		switch {
+		case len(f) == 1:
+			out = append(out, "rotate("+f[0]+")")
+		case len(f) == 2 && (f[0] == "x" || f[0] == "y" || f[0] == "z"):
+			out = append(out, "rotate"+string(f[0][0]-'a'+'A')+"("+f[1]+")")
+		case len(f) == 4:
+			out = append(out, "rotate3d("+f[0]+","+f[1]+","+f[2]+","+f[3]+")")
+		}
+	}
+	if f := fields(scale); len(f) > 0 {
+		switch len(f) {
+		case 1:
+			out = append(out, "scale("+f[0]+")")
+		case 2:
+			out = append(out, "scale("+f[0]+","+f[1]+")")
+		case 3:
+			out = append(out, "scale3d("+f[0]+","+f[1]+","+f[2]+")")
+		}
+	}
+	if t := trimSpace(transform); t != "" && t != "none" {
+		out = append(out, t)
+	}
+	if len(out) == 0 {
+		return ""
+	}
+	return joinSpace(out)
+}
+
+func joinSpace(a []string) string {
+	n := len(a) - 1
+	for _, s := range a {
+		n += len(s)
+	}
+	b := make([]byte, 0, n)
+	for i, s := range a {
+		if i > 0 {
+			b = append(b, ' ')
+		}
+		b = append(b, s...)
+	}
+	return string(b)
+}

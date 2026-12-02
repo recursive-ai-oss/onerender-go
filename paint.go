@@ -1,0 +1,811 @@
+package onerender
+
+import (
+	"math"
+	"sort"
+)
+
+// Painting turns the fragment tree into a display list in the paint order of
+// CSS 2.2 Appendix E: for each stacking context, its own background and
+// borders, descendant contexts with negative z-index, in-flow block
+// backgrounds, floats, in-flow inline content, then z-index auto and zero
+// positioned descendants and positive z-index contexts, with outlines last.
+// A box that paints as if it made a context without making one (positioned
+// with z-index auto, a float, an inline-block) paints atomically and hands its
+// positioned and context-making descendants to the context around it.
+//
+// Coordinates in the list are viewport coordinates: scrolling is baked into
+// the positions, so a scroll needs a repaint but no layout.
+
+// PaintOptions configure [Page.Paint].
+type PaintOptions struct {
+	// Tags makes the list carry semantic tag scopes (roles from the HTML
+	// element names). They never change what is drawn.
+	Tags bool
+}
+
+// Item id parts: what an owner paints.
+const (
+	partBackdrop   = 1
+	partShadow     = 2 // + index
+	partBackground = 16
+	partLayer      = 17 // + index (up to 200)
+	partInset      = 220
+	partBorder     = 230
+	partBorderImg  = 231
+	partOutline    = 232
+	partText       = 240
+	partTextShadow = 241
+	partDeco       = 250
+	partImage      = 260
+	partScroll     = 270
+	partClip       = 280
+	partEffect     = 290
+	partTag        = 300
+	partMask       = 310
+	partMarker     = 320
+	partColumnRule = 330
+)
+
+type scopeKind uint8
+
+const (
+	scopeClip scopeKind = iota
+	scopeTag
+)
+
+// scopeNode is one clip or tag scope of the chain an op is painted inside;
+// the chain is a linked list from the innermost scope outward.
+type scopeNode struct {
+	parent *scopeNode
+	depth  int
+	kind   scopeKind
+	node   NodeID
+	// clip
+	r   Rect
+	rad Radii
+	// tag
+	role TagRole
+	alt  string
+	link string
+	lang string
+	cs   [2]int
+}
+
+type opKind uint8
+
+const (
+	opBox opKind = iota
+	opInlineBox
+	opText
+	opReplaced
+	opOutline
+	opScrollbars
+	opMarker
+)
+
+// paintOp is one deferred piece of painting at a position in the context's
+// space.
+type paintOp struct {
+	kind  opKind
+	f     *Fragment
+	x, y  float64 // border-box origin of f in the context's space
+	sc    *scopeNode
+	first bool // the first piece of an inline box
+	last  bool
+}
+
+type scEnt struct {
+	pseudo bool
+	ops    []paintOp
+	f      *Fragment
+	ox, oy float64
+	z      int
+	order  int
+	sc     *scopeNode
+}
+
+type scLists2 struct {
+	neg, zero, pos []scEnt
+	out            []paintOp
+}
+
+type painter struct {
+	p     *Page
+	l     *DisplayList
+	dpr   float64
+	tags  bool
+	seen  []bool
+	seq   []uint16
+	order int
+	depth int
+	open  []openScope
+	floor int
+	vpW   float64
+	vpH   float64
+	sx    float64
+	sy    float64
+	used  map[ItemID]struct{}
+	// bgNode is the element whose background paints on the canvas.
+	canvasFrom NodeID
+	tagSeq     map[NodeID]uint16
+	ell        map[*Fragment]map[*Fragment]ellCut
+}
+
+type openScope struct {
+	n  *scopeNode
+	ok bool
+}
+
+// Paint lays the page out if needed and paints it into l, which it clears
+// first. The list is in viewport coordinates at the current scroll offsets.
+// It returns an error only when a list limit stops the painting (the list then
+// holds what fit and is valid).
+func (p *Page) Paint(l *DisplayList, opts PaintOptions) error {
+	p.Layout()
+	l.Clear()
+	q := &painter{p: p, l: l, dpr: p.opts.DevicePixelRatio, tags: opts.Tags}
+	if q.dpr <= 0 {
+		q.dpr = 1
+	}
+	if p.root == nil || p.root.Box == nil {
+		return nil
+	}
+	n := p.tree.Len() + 1
+	q.seen = make([]bool, n)
+	q.seq = make([]uint16, n)
+	q.used = map[ItemID]struct{}{}
+	q.vpW, q.vpH = p.opts.Width, p.opts.Height
+	q.sx, q.sy = p.scrollX, p.scrollY
+	q.paintCanvas()
+	q.paintContext(p.root, 0, 0, nil)
+	for len(q.open) > 0 {
+		q.popOpen()
+	}
+	return l.Validate()
+}
+
+// uid makes an item id for an owner and part, bumping the sub-index when the
+// id is taken so an id is never used twice in a list.
+func (q *painter) uid(owner NodeID, part int, sub int) ItemID {
+	id := MakeItemID(uint32(owner), uint16(part), uint16(sub))
+	for {
+		if _, dup := q.used[id]; !dup {
+			q.used[id] = struct{}{}
+			return id
+		}
+		sub++
+		id = MakeItemID(uint32(owner), uint16(part), uint16(sub))
+	}
+}
+
+func (q *painter) snap(v float64) float64 { return math.Floor(float64(v*q.dpr)+0.5) / q.dpr }
+
+func (q *painter) snapRect(x, y, w, h float64) Rect {
+	x0, y0 := q.snap(x), q.snap(y)
+	x1, y1 := q.snap(x+w), q.snap(y+h)
+	return Rect{x0, y0, x1 - x0, y1 - y0}
+}
+
+// ---- scope chain ----
+
+func (q *painter) setChain(target *scopeNode) {
+	var buf [MaxScopeDepth + 2]*scopeNode
+	n := 0
+	for t := target; t != nil && n < len(buf); t = t.parent {
+		buf[n] = t
+		n++
+	}
+	// buf[n-1] is the outermost
+	k := 0
+	for k < n && q.floor+k < len(q.open) && q.open[q.floor+k].n == buf[n-1-k] {
+		k++
+	}
+	for len(q.open) > q.floor+k {
+		q.popOpen()
+	}
+	for i := k; i < n; i++ {
+		q.pushScope(buf[n-1-i])
+	}
+}
+
+func (q *painter) pushScope(s *scopeNode) {
+	l := q.l
+	ok := false
+	if len(l.stack) < MaxScopeDepth-12 {
+		l.SetNode(s.node)
+		switch s.kind {
+		case scopeClip:
+			id := q.uid(s.node, partClip, 0)
+			if s.rad.IsZero() {
+				ok = l.PushClipRect(id, s.r) == nil
+			} else {
+				ok = l.PushClipRoundedRect(id, s.r, s.rad) == nil
+			}
+		case scopeTag:
+			if q.tags {
+				ok = l.BeginTag(q.uid(s.node, partTag, 0), TagData{Role: s.role, Alt: s.alt, Link: s.link, Lang: s.lang, ColSpan: s.cs[0], RowSpan: s.cs[1]}) == nil
+			}
+		}
+	}
+	q.open = append(q.open, openScope{s, ok})
+}
+
+func (q *painter) popOpen() {
+	o := q.open[len(q.open)-1]
+	q.open = q.open[:len(q.open)-1]
+	if !o.ok {
+		return
+	}
+	switch o.n.kind {
+	case scopeClip:
+		q.l.PopClip()
+	case scopeTag:
+		q.l.EndTag()
+	}
+}
+
+// ---- canvas ----
+
+func (q *painter) paintCanvas() {
+	p := q.p
+	root := p.root
+	rn := root.Node
+	src := rn
+	st := root.Box.Style
+	if !hasBackground(st) {
+		// The body's background paints on the canvas when the root has none
+		// (CSS Backgrounds 3 section 2.11.2).
+		for c := p.tree.FirstChild(rn); c != NoNode; c = p.tree.NextSibling(c) {
+			if p.tree.Kind(c) == NodeElement && p.tree.Tag(c) == "body" {
+				if bs := p.tree.Style(c); bs != nil && hasBackground(bs) {
+					src = c
+				}
+				break
+			}
+		}
+	}
+	q.canvasFrom = NoNode
+	if src == NoNode {
+		return
+	}
+	cst := p.tree.Style(src)
+	if cst == nil || !hasBackground(cst) {
+		return
+	}
+	q.canvasFrom = src
+	w := math.Max(q.vpW, p.docW)
+	h := math.Max(q.vpH, p.docH)
+	area := Rect{-q.sx, -q.sy, w, h}
+	q.l.SetNode(src)
+	g := boxGeom{bb: area, pb: area, cb: area}
+	q.paintBackground(src, cst, &g, true)
+}
+
+func hasBackground(st *Style) bool {
+	return st.BackgroundColor.A > 0 || len(st.Paint.Layers) > 0
+}
+
+// ---- stacking contexts ----
+
+// paintContext paints the stacking context rooted at f whose parent's
+// border-box origin is (ox, oy) in the current space.
+func (q *painter) paintContext(f *Fragment, ox, oy float64, sc *scopeNode) {
+	if q.depth > 60 || len(q.l.stack) > MaxScopeDepth-24 {
+		return
+	}
+	q.depth++
+	defer func() { q.depth-- }()
+	x, y := ox+f.X, oy+f.Y
+	st := f.Box.Style
+	isRoot := f == q.p.root
+	saveFloor := q.floor
+	// Scopes of the element's own effects, outermost first (CSS Transforms
+	// 1, Compositing 1, Masking 1, Filter Effects 1).
+	type eff struct {
+		kind ItemKind
+		ok   bool
+	}
+	var effs [8]eff
+	ne := 0
+	push := func(kind ItemKind, ok bool) {
+		if ok && ne < len(effs) {
+			effs[ne] = eff{kind, ok}
+			ne++
+		}
+	}
+	// Close the clip chain of the parent context stays open: it was pushed in
+	// the parent's space and encloses this context.
+	q.floor = len(q.open)
+	l := q.l
+	l.SetNode(f.Node)
+	if !isRoot && st.Transform != "" {
+		if q.paintHiddenBack(f, x, y) {
+			q.floor = saveFloor
+			return
+		}
+		if m4, ok := q.matrix3D(f, x, y); ok {
+			if aff, flat := m4.flat(); flat {
+				push(ItemPushTransform, l.PushTransform(q.uid(f.Node, partEffect, 0), Matrix(aff)) == nil)
+			} else {
+				push(ItemPushTransform3D, l.PushTransform3D(q.uid(f.Node, partEffect, 0), Matrix3D(m4)) == nil)
+			}
+		} else {
+			m := boxTransform(f, x, y)
+			push(ItemPushTransform, l.PushTransform(q.uid(f.Node, partEffect, 0), Matrix(m)) == nil)
+		}
+	}
+	ps := &st.Paint
+	needGroup := st.Opacity < 1 || ps.Blend != BlendNormal || (st.Isolation && !isRoot) || hostScopeIsNew(f)
+	if needGroup {
+		op := math.Min(math.Max(st.Opacity, 0), 1)
+		push(ItemPushGroup, l.PushGroup(q.uid(f.Node, partEffect, 1), op, ps.Blend) == nil)
+	}
+	border := q.snapRect(x, y, f.W, f.H)
+	maskOpen := false
+	if len(ps.Masks) > 0 {
+		maskOpen = q.openMask(f, st, x, y)
+		push(ItemPushMask, maskOpen)
+	}
+	if ps.Clip != nil {
+		if ok := q.pushClipShape(f, st, x, y); ok {
+			push(ItemPushClipPath, true)
+		}
+	}
+	if len(ps.Filter) > 0 {
+		push(ItemPushFilter, l.PushFilter(q.uid(f.Node, partEffect, 2), ps.Filter) == nil)
+	}
+	if hostScopeIsNew(f) {
+		push(ItemPushHost, l.PushHost(q.uid(f.Node, partEffect, 3), ps.HostScope) == nil)
+	}
+	_ = border
+
+	own := &scLists2{}
+	var ops []paintOp
+	q.buildContext(f, ox, oy, sc, &ops, nil, own, true)
+	q.emitContext(ops, own)
+	q.setChain(nil)
+	q.floor = saveFloor
+	for i := ne - 1; i >= 0; i-- {
+		switch effs[i].kind {
+		case ItemPushTransform:
+			l.PopTransform()
+		case ItemPushTransform3D:
+			l.PopTransform()
+		case ItemPushGroup:
+			l.PopGroup()
+		case ItemPushMask:
+			l.PopMask()
+		case ItemPushClipPath:
+			l.PopClip()
+		case ItemPushFilter:
+			l.PopFilter()
+		case ItemPushHost:
+			l.PopHost()
+		}
+	}
+}
+
+func sortEnts(a []scEnt) {
+	sort.SliceStable(a, func(i, j int) bool {
+		if a[i].z != a[j].z {
+			return a[i].z < a[j].z
+		}
+		return a[i].order < a[j].order
+	})
+}
+
+// emitContext paints the lists of a real context in Appendix E order.
+func (q *painter) emitContext(ops []paintOp, ls *scLists2) {
+	sortEnts(ls.neg)
+	sortEnts(ls.zero)
+	sortEnts(ls.pos)
+	// The first op is the context root's own decoration; negative contexts
+	// follow it, then the rest.
+	first := 0
+	if len(ops) > 0 && ops[0].kind == opBox {
+		first = 1
+		q.emitOps(ops[:1])
+	}
+	for i := range ls.neg {
+		q.emitEnt(&ls.neg[i])
+	}
+	q.emitOps(ops[first:])
+	for i := range ls.zero {
+		q.emitEnt(&ls.zero[i])
+	}
+	for i := range ls.pos {
+		q.emitEnt(&ls.pos[i])
+	}
+	q.emitOps(ls.out)
+}
+
+func (q *painter) emitEnt(e *scEnt) {
+	if e.pseudo {
+		q.emitOps(e.ops)
+		return
+	}
+	q.setChain(e.sc)
+	q.paintContext(e.f, e.ox, e.oy, e.sc)
+}
+
+func (q *painter) emitOps(ops []paintOp) {
+	for i := range ops {
+		op := &ops[i]
+		q.setChain(op.sc)
+		switch op.kind {
+		case opBox:
+			q.paintBoxOp(op)
+		case opInlineBox:
+			q.paintInlineBox(op)
+		case opText:
+			q.paintText(op)
+		case opReplaced:
+			q.paintReplaced(op)
+		case opOutline:
+			q.paintOutline(op)
+		case opScrollbars:
+			q.paintScrollbars(op)
+		}
+	}
+}
+
+func skipVisible(st *Style) bool { return st.Visible != VisibilityVisible }
+
+// roleOf maps an HTML element name to a structure role; "" means no tag.
+func roleOf(tag string) TagRole {
+	switch tag {
+	case "html":
+		return TagDocument
+	case "body":
+		return TagDocument
+	case "section", "article", "main", "aside", "nav":
+		return TagSect
+	case "div", "header", "footer":
+		return TagDiv
+	case "p":
+		return TagP
+	case "span", "b", "i", "em", "strong", "small", "u", "s", "mark", "sub", "sup", "abbr", "cite", "q", "time", "label":
+		return TagSpan
+	case "h1":
+		return "H1"
+	case "h2":
+		return "H2"
+	case "h3":
+		return "H3"
+	case "h4":
+		return "H4"
+	case "h5":
+		return "H5"
+	case "h6":
+		return "H6"
+	case "ul", "ol", "dl", "menu":
+		return TagL
+	case "li", "dt", "dd":
+		return TagLI
+	case "table":
+		return TagTable
+	case "thead":
+		return TagTHead
+	case "tbody":
+		return TagTBody
+	case "tfoot":
+		return TagTFoot
+	case "tr":
+		return TagTR
+	case "th":
+		return TagTH
+	case "td":
+		return TagTD
+	case "img", "svg", "figure", "picture":
+		return TagFigure
+	case "figcaption", "caption":
+		return TagCaption
+	case "a":
+		return TagLink
+	case "blockquote":
+		return TagBlockQuote
+	case "code", "pre", "kbd", "samp":
+		return TagCode
+	case "form", "fieldset":
+		return TagForm
+	}
+	return ""
+}
+
+// tagScope makes the tag scope of an element box, chained after parent, or
+// returns parent when the element has no role.
+func (q *painter) tagScope(f *Fragment, parent *scopeNode) *scopeNode {
+	if !q.tags || f.Node == NoNode || f.Box == nil {
+		return parent
+	}
+	t := q.p.tree
+	if t.Kind(f.Node) != NodeElement {
+		return parent
+	}
+	tag := t.Tag(f.Node)
+	role := roleOf(tag)
+	if role == "" {
+		return parent
+	}
+	n := &scopeNode{parent: parent, kind: scopeTag, node: f.Node, role: role}
+	n.depth = 1
+	if parent != nil {
+		n.depth = parent.depth + 1
+	}
+	switch tag {
+	case "img":
+		n.alt, _ = t.Attr(f.Node, "alt")
+	case "a":
+		n.link, _ = t.Attr(f.Node, "href")
+	}
+	if l, ok := t.Attr(f.Node, "lang"); ok {
+		n.lang = l
+	}
+	if role == TagTH || role == TagTD {
+		n.cs = [2]int{attrInt(t, f.Node, "colspan"), attrInt(t, f.Node, "rowspan")}
+	}
+	return n
+}
+
+func attrInt(t *Tree, id NodeID, name string) int {
+	v, ok := t.Attr(id, name)
+	if !ok {
+		return 1
+	}
+	n := 0
+	for i := 0; i < len(v) && i < 6; i++ {
+		if v[i] < '0' || v[i] > '9' {
+			break
+		}
+		n = n*10 + int(v[i]-'0')
+	}
+	if n < 1 {
+		return 1
+	}
+	return n
+}
+
+func (q *painter) clipScope(parent *scopeNode, f *Fragment, x, y float64) *scopeNode {
+	st := f.Box.Style
+	r := Rect{x + borderUsed(st, Left), y + borderUsed(st, Top), f.W - borderUsed(st, Left) - borderUsed(st, Right), f.H - borderUsed(st, Top) - borderUsed(st, Bottom)}
+	if f.scr != nil {
+		if f.clipX {
+			r.X, r.W = x+f.scr.cx, f.scr.cw
+		}
+		if f.clipY {
+			r.Y, r.H = y+f.scr.cy, f.scr.ch
+		}
+	}
+	if !f.clipX {
+		r.X, r.W = -MaxCoordinate/2, MaxCoordinate
+	}
+	if !f.clipY {
+		r.Y, r.H = -MaxCoordinate/2, MaxCoordinate
+	}
+	rad := q.paddingRadii(f)
+	if ps := &st.Paint; (ps.ClipMargin > 0 || ps.ClipMarginBox != AreaPadding) && (st.OverflowX == OverflowClip || st.OverflowY == OverflowClip) {
+		// overflow-clip-margin moves the clip edge out from the chosen box,
+		// on the axes that clip (CSS Overflow 4 section 3.2).
+		pb := r
+		var box Rect
+		switch ps.ClipMarginBox {
+		case AreaBorder:
+			box = Rect{x, y, f.W, f.H}
+		case AreaContent:
+			box = Rect{x + f.padL, y + f.padT, f.contW, f.contH}
+		default:
+			box = pb
+		}
+		m := ps.ClipMargin
+		if st.OverflowX == OverflowClip && f.clipX {
+			r.X, r.W = box.X-m, box.W+2*m
+		}
+		if st.OverflowY == OverflowClip && f.clipY {
+			r.Y, r.H = box.Y-m, box.H+2*m
+		}
+		if m > 0 {
+			for i := range rad {
+				if rad[i] > 0 {
+					rad[i] += m
+				}
+			}
+		}
+	}
+	if !(r.W > 0 && r.H > 0) {
+		r = Rect{}
+	}
+	if f.clipX && f.clipY {
+		r = q.snapRect(r.X, r.Y, r.W, r.H)
+	}
+	n := &scopeNode{parent: parent, kind: scopeClip, node: f.Node, r: r, rad: rad}
+	n.depth = 1
+	if parent != nil {
+		n.depth = parent.depth + 1
+	}
+	return n
+}
+
+// buildContext collects the ops of the context rooted at f into dst in the
+// order of Appendix E steps 4 to 7 (steps 3, 8 and 9 go to the lists), the
+// first being the root's own decoration.
+func (q *painter) buildContext(f *Fragment, ox, oy float64, sc *scopeNode, dst *[]paintOp, _ any, own *scLists2, real bool) {
+	x, y := ox+f.X, oy+f.Y
+	var blocks, floats, inlines []paintOp
+	ls := own
+	frameTag := q.tagScope(f, sc)
+	if f.Box != nil && f.Kind == FragBox {
+		*dst = append(*dst, paintOp{kind: opBox, f: f, x: x, y: y, sc: frameTag})
+	}
+	if f.Box != nil && f.Box.Kind == BoxReplaced && f.Kind == FragBox {
+		inlines = append(inlines, paintOp{kind: opReplaced, f: f, x: x, y: y, sc: frameTag})
+	}
+	ownScope := frameTag
+	if f.Box != nil && clipsContent(f) && f != q.p.root {
+		ownScope = q.clipScope(frameTag, f, x, y)
+	}
+	type frame struct {
+		f     *Fragment
+		x, y  float64 // origin of f's parent
+		sc    *scopeNode
+		post  uint8 // 1 scrollbars, 2 outline of f at its own origin
+		px    float64
+		py    float64
+		first bool
+	}
+	var stack []frame
+	pushKids := func(p *Fragment, px, py float64, cl *scopeNode) {
+		sx, sy := q.p.scrollShift(p)
+		for i := len(p.Children) - 1; i >= 0; i-- {
+			ch := p.Children[i]
+			dx, dy := sx, sy
+			if p.parent == nil && ch.Kind == FragBox && ch.Box != nil && ch.Box.Style.Position == PositionFixed {
+				dx, dy = 0, 0
+			}
+			if ch.Kind == FragBox && ch.Box != nil && ch.Box.Style.Position == PositionSticky {
+				ssx, ssy := q.p.stickyShift(ch)
+				dx += ssx
+				dy += ssy
+			}
+			stack = append(stack, frame{f: ch, x: px + dx, y: py + dy, sc: cl})
+		}
+	}
+	// the context root's scrollbars and outline come after its content
+	if f.Box != nil {
+		if f.scr != nil && f.scr.bars != (barSet{}) {
+			stack = append(stack, frame{f: f, x: ox, y: oy, sc: sc, post: 1})
+		}
+	}
+	pushKids(f, x, y, ownScope)
+	if f.Box != nil && f.Box.Style.Paint.Outline.Style != BorderNone && f.Box.Style.Paint.Outline.Width > 0 {
+		ls.out = append(ls.out, paintOp{kind: opOutline, f: f, x: x, y: y, sc: sc})
+	}
+	for len(stack) > 0 {
+		fr := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		c := fr.f
+		if fr.post == 1 {
+			inlines = append(inlines, paintOp{kind: opScrollbars, f: c, x: fr.x + c.X, y: fr.y + c.Y, sc: fr.sc})
+			continue
+		}
+		cx, cy := fr.x+c.X, fr.y+c.Y
+		q.order++
+		switch c.Kind {
+		case FragLine:
+			pushKids(c, cx, cy, fr.sc)
+			continue
+		case FragText:
+			inlines = append(inlines, paintOp{kind: opText, f: c, x: cx, y: cy, sc: fr.sc})
+			continue
+		}
+		cb := c.Box
+		if cb == nil {
+			continue
+		}
+		st := cb.Style
+		isSC := establishesStackingContext(st, false)
+		if isSC || st.Position != PositionStatic {
+			e := scEnt{f: c, ox: fr.x, oy: fr.y, z: st.ZIndex, order: q.order, sc: fr.sc, pseudo: !isSC}
+			if !st.ZIndexSet || !isSC {
+				e.z = 0
+			}
+			if !isSC {
+				q.pseudoOps(c, fr.x, fr.y, fr.sc, &e.ops, ls)
+			}
+			switch {
+			case e.z < 0:
+				ls.neg = append(ls.neg, e)
+			case e.z > 0:
+				ls.pos = append(ls.pos, e)
+			default:
+				ls.zero = append(ls.zero, e)
+			}
+			continue
+		}
+		if c.Kind == FragBox && (st.Float != FloatNone || cb.Atomic) {
+			var sub []paintOp
+			q.pseudoOps(c, fr.x, fr.y, fr.sc, &sub, ls)
+			if cb.Atomic {
+				inlines = append(inlines, sub...)
+			} else {
+				floats = append(floats, sub...)
+			}
+			continue
+		}
+		tg := q.tagScope(c, fr.sc)
+		if c.Kind == FragInline {
+			first := !q.seen[c.Node]
+			q.seen[c.Node] = true
+			inlines = append(inlines, paintOp{kind: opInlineBox, f: c, x: cx, y: cy, sc: tg, first: first, last: !c.Continued})
+			pushKids(c, cx, cy, tg)
+			continue
+		}
+		blocks = append(blocks, paintOp{kind: opBox, f: c, x: cx, y: cy, sc: tg})
+		if cb.Kind == BoxReplaced {
+			inlines = append(inlines, paintOp{kind: opReplaced, f: c, x: cx, y: cy, sc: tg})
+		}
+		cc := tg
+		if clipsContent(c) {
+			cc = q.clipScope(tg, c, cx, cy)
+		}
+		if c.scr != nil && c.scr.bars != (barSet{}) {
+			stack = append(stack, frame{f: c, x: fr.x, y: fr.y, sc: tg, post: 1})
+		}
+		if st.Paint.Outline.Style != BorderNone && st.Paint.Outline.Width > 0 {
+			ls.out = append(ls.out, paintOp{kind: opOutline, f: c, x: cx, y: cy, sc: tg})
+		}
+		pushKids(c, cx, cy, cc)
+	}
+	*dst = append(*dst, blocks...)
+	*dst = append(*dst, floats...)
+	*dst = append(*dst, inlines...)
+	_ = real
+}
+
+// pseudoOps builds the ops of a box that paints atomically as if it made a
+// context: its own decoration, then its blocks, floats and inline content.
+func (q *painter) pseudoOps(c *Fragment, ox, oy float64, sc *scopeNode, dst *[]paintOp, outer *scLists2) {
+	save := &scLists2{}
+	_ = save
+	var sub []paintOp
+	q.buildContext(c, ox, oy, sc, &sub, nil, outer, false)
+	*dst = append(*dst, sub...)
+}
+
+// hostScopeIsNew reports whether the element sets a host scope of its own: the
+// custom property inherits, so a scope opens only where the value differs
+// from the nearest ancestor's.
+func hostScopeIsNew(f *Fragment) bool {
+	ps := &f.Box.Style.Paint
+	if !ps.HasHostScope {
+		return false
+	}
+	for b := f.Box.Parent; b != nil; b = b.Parent {
+		if b.Style != nil && b.Style.Paint.HasHostScope {
+			return b.Style.Paint.HostScope != ps.HostScope
+		}
+	}
+	return true
+}
+
+// matrix3D returns the full matrix of a box that uses 3D functions or sits
+// under a perspective; ok is false for plain 2D transforms, which take the
+// flat path.
+func (q *painter) matrix3D(f *Fragment, x, y float64) (mat4, bool) {
+	st := f.Box.Style
+	persp := f.parent != nil && f.parent.Box != nil && f.parent.Kind == FragBox && f.parent.Box.Style.Paint.Perspective > 0
+	if !uses3D(st.Transform) && !persp {
+		return identity4, false
+	}
+	return boxMatrix(f, x, y)
+}
+
+// paintHiddenBack reports whether a box with backface-visibility: hidden
+// shows its back, in which case it and its descendants are not painted.
+func (q *painter) paintHiddenBack(f *Fragment, x, y float64) bool {
+	if !f.Box.Style.Paint.BackfaceHidden {
+		return false
+	}
+	m, ok := boxMatrix(f, x, y)
+	return ok && backFacing(m, x, y, f.W, f.H)
+}

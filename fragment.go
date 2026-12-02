@@ -84,7 +84,10 @@ type GlyphRun struct {
 	Glyphs   []uint16
 	Advances []float64 // px, per glyph, in visual order
 	Clusters []int     // byte offset into the fragment's Text per glyph
-	RTL      bool
+	// OffsetX and OffsetY move each glyph from its pen position, in px, y
+	// down (pair kerning and mark placement); nil when no glyph moves.
+	OffsetX, OffsetY []float64
+	RTL              bool
 }
 
 type marginStrut struct{ pos, neg float64 }

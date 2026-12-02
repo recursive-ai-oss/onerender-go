@@ -388,6 +388,11 @@ func (p *Page) markerParts(id, owner NodeID, st *Style, insts []counterInst, par
 		return nil, insts
 	}
 	typ := p.tree.nodes[owner].style.ListStyleType
+	// list-style-image replaces the counter or symbol (CSS Lists 3 section
+	// 3.1); an image that is not a url() falls back to the type.
+	if items, ok := parseContent(p.tree.nodes[owner].style.ListStyleImage); ok && len(items) == 1 && items[0].kind == contentURL {
+		return []genPart{{image: items[0].s}}, insts
+	}
 	if typ == "none" {
 		return nil, insts
 	}

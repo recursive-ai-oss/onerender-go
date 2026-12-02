@@ -63,7 +63,11 @@ type Box struct {
 	// section 9.2.1.1).
 	around []NodeID
 	bordOv *[4]float64 // used border widths of a table cell in a collapsing table (top, right, bottom, left)
-	tblBP  float64     // border and padding of a table box across, from its last intrinsic measure
+	// collB holds the winning borders of a cell in a collapsing table;
+	// collapsedTable marks the table box itself. Painting reads them.
+	collB          *collBorders
+	collapsedTable bool
+	tblBP          float64 // border and padding of a table box across, from its last intrinsic measure
 }
 
 func (b *Box) markDirty() {

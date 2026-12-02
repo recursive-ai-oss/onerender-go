@@ -186,7 +186,7 @@ func parseComputed(st *Style, cs *onehtml.ComputedStyle, dpr float64) {
 	st.VerticalAlign = parseVerticalAlign(getPx("vertical-align"))
 	st.TextOverflowEllipsis = hasPrefix(get("text-overflow"), "ellipsis")
 
-	if t := get("transform"); t != "none" {
+	if t := composeTransform(get("translate"), get("rotate"), get("scale"), get("transform")); t != "" {
 		st.Transform = t
 	}
 	to := splitSpaces(get("transform-origin"))
@@ -207,6 +207,7 @@ func parseComputed(st *Style, cs *onehtml.ComputedStyle, dpr float64) {
 	parseFlexComputed(st, get)
 	parseTableStyle(st, get, getPx)
 	parseComputedPosition(st, get)
+	parsePaintStyle(st, get, getPx)
 }
 
 func originLength(s string, axis int) Length {

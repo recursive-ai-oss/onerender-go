@@ -1,0 +1,1250 @@
+package onerender
+
+import (
+	"errors"
+	"fmt"
+	"math"
+)
+
+// The display list is what the painter produces and every backend consumes:
+// a flat, ordered, retained list of paint items for one frame or page, back to
+// front. A backend (the CPU rasterizer, a PDF writer, a GPU renderer) can be
+// written from this file and displaylist_damage.go alone; it never needs the
+// layout trees or the style system.
+//
+// Space and units. Coordinates are CSS px in the root space of the page: x to
+// the right, y downward, origin at the top-left of the viewport or page. A
+// transform item changes the space of its content until its pop. The list
+// knows nothing of device pixels; a backend multiplies by its device pixel
+// ratio. Colours are sRGB with straight alpha. Rectangles with a zero,
+// negative or NaN size are empty and paint nothing.
+//
+// Structure. Leaf items paint. Scope items come in a push and a pop and nest
+// strictly like brackets, at most [MaxScopeDepth] deep; any clip push closes
+// with [ItemPopClip], a 3D transform with [ItemPopTransform]. Nothing in the
+// list recurses on nesting depth.
+//
+// Versions. Major is [DisplayListMajor]; a reader of another major must refuse
+// the list. A minor release only adds kinds, properties and enum members.
+// [DisplayList.RequiredMinor] is the lowest minor a reader needs for one
+// particular list; a reader of a lower minor must refuse it, because masks,
+// filters and host scopes change what everything inside them looks like.
+
+// Format version of the display list.
+const (
+	DisplayListMajor = 1
+	DisplayListMinor = 3
+)
+
+// Limits of one list; a refused add leaves the list as it was.
+const (
+	MaxScopeDepth   = 256
+	MaxItems        = 1 << 20
+	MaxPathVerbs    = 1 << 20
+	MaxListVerbs    = 8 << 20
+	MaxGlyphs       = 4 << 20
+	MaxText         = 8 << 20
+	MaxGradientStop = 1024
+	MaxGradients    = 1 << 18
+	MaxListFaces    = 4096
+	MaxCoordinate   = 1e9
+	MaxFilterOps    = 32
+	MaxMaskLayers   = 16
+	maxSVGMarkup    = 1 << 20
+)
+
+// ItemKind says what an [Item] is. The numbers are part of the format.
+type ItemKind uint8
+
+// The item kinds. 1 to 15 are leaves, 16 to 31 the original scopes, 32 to 63
+// the effects added after 1.0.
+const (
+	ItemFillRect        ItemKind = 1
+	ItemFillRoundedRect ItemKind = 2
+	ItemFillPath        ItemKind = 3
+	ItemBorder          ItemKind = 4
+	ItemBoxShadow       ItemKind = 5
+	ItemImage           ItemKind = 6
+	ItemGlyphRun        ItemKind = 7
+	ItemSVG             ItemKind = 8
+	ItemPushClipRect    ItemKind = 16
+	ItemPushClipRRect   ItemKind = 17
+	ItemPushClipPath    ItemKind = 18
+	ItemPopClip         ItemKind = 19
+	ItemPushTransform   ItemKind = 20
+	ItemPopTransform    ItemKind = 21
+	ItemPushGroup       ItemKind = 22
+	ItemPopGroup        ItemKind = 23
+	ItemBeginTag        ItemKind = 24
+	ItemEndTag          ItemKind = 25
+	ItemPushFilter      ItemKind = 32
+	ItemPopFilter       ItemKind = 33
+	ItemPushMask        ItemKind = 34
+	ItemPopMask         ItemKind = 35
+	ItemPushMaskLayer   ItemKind = 36
+	ItemPopMaskLayer    ItemKind = 37
+	ItemBackdropFilter  ItemKind = 38
+	ItemPushTransform3D ItemKind = 40
+	ItemPushHost        ItemKind = 41
+	ItemPopHost         ItemKind = 42
+)
+
+// IsPush reports whether the kind opens a scope.
+func (k ItemKind) IsPush() bool {
+	switch k {
+	case ItemPushClipRect, ItemPushClipRRect, ItemPushClipPath, ItemPushTransform, ItemPushGroup, ItemBeginTag,
+		ItemPushFilter, ItemPushMask, ItemPushMaskLayer, ItemPushTransform3D, ItemPushHost:
+		return true
+	}
+	return false
+}
+
+// IsPop reports whether the kind closes a scope.
+func (k ItemKind) IsPop() bool {
+	switch k {
+	case ItemPopClip, ItemPopTransform, ItemPopGroup, ItemEndTag, ItemPopFilter, ItemPopMask, ItemPopMaskLayer, ItemPopHost:
+		return true
+	}
+	return false
+}
+
+// PopOf returns the pop kind that closes a push kind (0 for other kinds).
+func PopOf(k ItemKind) ItemKind {
+	switch k {
+	case ItemPushClipRect, ItemPushClipRRect, ItemPushClipPath:
+		return ItemPopClip
+	case ItemPushTransform, ItemPushTransform3D:
+		return ItemPopTransform
+	case ItemPushGroup:
+		return ItemPopGroup
+	case ItemBeginTag:
+		return ItemEndTag
+	case ItemPushFilter:
+		return ItemPopFilter
+	case ItemPushMask:
+		return ItemPopMask
+	case ItemPushMaskLayer:
+		return ItemPopMaskLayer
+	case ItemPushHost:
+		return ItemPopHost
+	}
+	return 0
+}
+
+// minor returns the format minor an item kind needs.
+func (k ItemKind) minor() int {
+	switch k {
+	case ItemSVG, ItemPushFilter, ItemPopFilter, ItemPushMask, ItemPopMask, ItemPushMaskLayer, ItemPopMaskLayer, ItemBackdropFilter, ItemPushTransform3D:
+		return 2
+	case ItemPushHost, ItemPopHost:
+		return 3
+	}
+	return 0
+}
+
+// ItemID identifies an item. Zero is reserved and means none. The painter
+// chooses ids so that repainting an unchanged box emits the same id; by
+// convention an id packs owner<<32 | part<<16 | sub (see [MakeItemID]).
+type ItemID uint64
+
+// MakeItemID packs an owner (one per box or text run), a part (one per thing
+// the owner paints) and a sub-index (one per repeat).
+func MakeItemID(owner uint32, part, sub uint16) ItemID {
+	return ItemID(owner)<<32 | ItemID(part)<<16 | ItemID(sub)
+}
+
+// Owner, Part and Sub unpack an id made by [MakeItemID].
+func (id ItemID) Owner() uint32 { return uint32(id >> 32) }
+
+// Part is the part number of a packed id.
+func (id ItemID) Part() uint16 { return uint16(id >> 16) }
+
+// Sub is the sub-index of a packed id.
+func (id ItemID) Sub() uint16 { return uint16(id) }
+
+// Radii are the eight corner radii of a rounded rectangle: a horizontal and a
+// vertical radius for the top-left, top-right, bottom-right and bottom-left
+// corners, in that order. The list stores them already limited as CSS
+// Backgrounds 3 section 5.5 says, so a backend draws them as they are. A corner
+// whose horizontal or vertical radius is zero is square.
+type Radii [8]float64
+
+// IsZero reports whether every corner is square.
+func (r Radii) IsZero() bool {
+	for i := 0; i < 8; i += 2 {
+		if r[i] > 0 && r[i+1] > 0 {
+			return false
+		}
+	}
+	return true
+}
+
+// Limit returns the radii after CSS Backgrounds 3 section 5.5: negative radii
+// become zero, and when the radii on any side add up to more than the side,
+// all are multiplied by the one factor that makes the worst side fit. w and h
+// are the rectangle's size.
+func (r Radii) Limit(w, h float64) Radii {
+	for i := range r {
+		if !(r[i] > 0) {
+			r[i] = 0
+		}
+	}
+	f := 1.0
+	side := func(a, b, l float64) {
+		if s := a + b; s > l && s > 0 {
+			if v := l / s; v < f {
+				f = v
+			}
+		}
+	}
+	side(r[0], r[2], w)
+	side(r[6], r[4], w)
+	side(r[1], r[7], h)
+	side(r[3], r[5], h)
+	if f < 1 {
+		if f < 0 {
+			f = 0
+		}
+		for i := range r {
+			r[i] = float64(r[i] * f)
+		}
+	}
+	return r
+}
+
+// Matrix is a 2D affine transform: x' = a*x + c*y + e, y' = b*x + d*y + f,
+// stored as [a b c d e f]. A transform item's matrix maps the content's space
+// to its parent's; transform-origin is already folded in.
+type Matrix [6]float64
+
+// IdentityMatrix is the matrix that changes nothing.
+var IdentityMatrix = Matrix{1, 0, 0, 1, 0, 0}
+
+// Mul returns the matrix that applies n first and then m.
+func (m Matrix) Mul(n Matrix) Matrix { return Matrix(affine(m).mul(affine(n))) }
+
+// Apply maps a point.
+func (m Matrix) Apply(x, y float64) (float64, float64) { return affine(m).apply(x, y) }
+
+// Matrix3D is a 4x4 matrix in row-vector form (the point is a row vector
+// multiplied from the left), as CSS matrix3d() lists it: element [4*r+c].
+type Matrix3D [16]float64
+
+// PaintKind says how a fill is coloured.
+type PaintKind uint8
+
+// The paint kinds.
+const (
+	PaintSolid PaintKind = iota
+	PaintLinear
+	PaintRadial
+	PaintConic
+)
+
+// Paint is a solid colour or a gradient created on the same list with
+// [DisplayList.AddGradient]. A gradient paint is valid only for its list and
+// until the list is cleared.
+type Paint struct {
+	Kind PaintKind
+	// Color is the colour of a solid paint.
+	Color Color
+	// Gradient indexes the list's gradients when Kind is not PaintSolid.
+	Gradient int32
+}
+
+// SolidPaint returns a solid paint.
+func SolidPaint(c Color) Paint { return Paint{Color: c} }
+
+// Gradient describes a gradient in the coordinates of the item that uses it:
+// the painter has already resolved the gradient box, the ending shape, angles
+// and calc() lengths.
+//
+// Linear: From to To is the gradient line; t is the projection of the point on
+// it, 0 at From and 1 at To (CSS Images 3 section 3.1). Radial: From is the
+// centre and To holds the radii (rx, ry); t is the elliptical distance
+// (section 3.2). Conic: From is the centre and Angle the start angle in
+// radians, clockwise from up; t is the angle in turns (CSS Images 4 section
+// 3.3).
+//
+// Stops hold (offset, colour) after the colour-stop fix-up of CSS Images 3
+// section 3.4.3 with transition hints expanded; the list only raises an offset
+// that is below its predecessor. Colours interpolate linearly in premultiplied
+// sRGB between stops; before the first and after the last stop the end colours
+// hold unless Repeating. A zero-length linear line or a zero radius paints the
+// last stop everywhere; a repeating gradient whose first and last offsets
+// coincide paints the average colour.
+type Gradient struct {
+	Kind      PaintKind
+	From, To  [2]float64
+	Angle     float64
+	Repeating bool
+	stops     [2]int32 // start, count in the list's stop pool
+}
+
+// GradientStop is one stop of a gradient.
+type GradientStop struct {
+	Offset float64
+	Color  Color
+}
+
+// BlendMode is a CSS mix-blend-mode.
+type BlendMode uint8
+
+// The blend modes, in the order of CSS Compositing 1 section 10 plus the
+// non-separable ones and plus-lighter.
+const (
+	BlendNormal BlendMode = iota
+	BlendMultiply
+	BlendScreen
+	BlendOverlay
+	BlendDarken
+	BlendLighten
+	BlendColorDodge
+	BlendColorBurn
+	BlendHardLight
+	BlendSoftLight
+	BlendDifference
+	BlendExclusion
+	BlendHue
+	BlendSaturation
+	BlendColor
+	BlendLuminosity
+	BlendPlusLighter
+	blendCount
+)
+
+var blendNames = [...]string{"normal", "multiply", "screen", "overlay", "darken", "lighten", "color-dodge", "color-burn",
+	"hard-light", "soft-light", "difference", "exclusion", "hue", "saturation", "color", "luminosity", "plus-lighter"}
+
+// String returns the CSS keyword.
+func (b BlendMode) String() string {
+	if int(b) < len(blendNames) {
+		return blendNames[b]
+	}
+	return "normal"
+}
+
+// ParseBlendMode maps a mix-blend-mode keyword to a mode.
+func ParseBlendMode(s string) (BlendMode, bool) {
+	for i, n := range blendNames {
+		if n == s {
+			return BlendMode(i), true
+		}
+	}
+	return BlendNormal, false
+}
+
+// Sampling is how an image is resampled.
+type Sampling uint8
+
+// The sampling modes.
+const (
+	// SampleSmooth is bilinear or better.
+	SampleSmooth Sampling = iota
+	// SamplePixelated is nearest neighbour (image-rendering: pixelated and
+	// crisp-edges).
+	SamplePixelated
+)
+
+// FillRule is a path fill rule.
+type FillRule uint8
+
+// The fill rules.
+const (
+	FillNonZero FillRule = iota
+	FillEvenOdd
+)
+
+// PathVerb is a path verb.
+type PathVerb uint8
+
+// The path verbs and the number of coordinates each takes: Move 2, Line 2,
+// Quad 4 (control, end), Cubic 6 (control 1, control 2, end), Close 0.
+const (
+	VerbMove PathVerb = iota
+	VerbLine
+	VerbQuad
+	VerbCubic
+	VerbClose
+)
+
+// Coords returns how many numbers the verb takes.
+func (v PathVerb) Coords() int {
+	switch v {
+	case VerbMove, VerbLine:
+		return 2
+	case VerbQuad:
+		return 4
+	case VerbCubic:
+		return 6
+	}
+	return 0
+}
+
+// Path is a sequence of figures: each starts with a Move and may end with a
+// Close; after a Close the next figure starts with a new Move. The slices
+// returned by a list belong to the list and stay valid until it is cleared.
+type Path struct {
+	Verbs  []PathVerb
+	Coords []float64
+}
+
+// PathBuilder builds a [Path]; reuse one with Reset to avoid allocation.
+type PathBuilder struct{ P Path }
+
+// Reset empties the builder and keeps its storage.
+func (b *PathBuilder) Reset() { b.P.Verbs, b.P.Coords = b.P.Verbs[:0], b.P.Coords[:0] }
+
+// MoveTo starts a figure.
+func (b *PathBuilder) MoveTo(x, y float64) {
+	b.P.Verbs = append(b.P.Verbs, VerbMove)
+	b.P.Coords = append(b.P.Coords, x, y)
+}
+
+// LineTo adds a line.
+func (b *PathBuilder) LineTo(x, y float64) {
+	b.P.Verbs = append(b.P.Verbs, VerbLine)
+	b.P.Coords = append(b.P.Coords, x, y)
+}
+
+// QuadTo adds a quadratic curve.
+func (b *PathBuilder) QuadTo(cx, cy, x, y float64) {
+	b.P.Verbs = append(b.P.Verbs, VerbQuad)
+	b.P.Coords = append(b.P.Coords, cx, cy, x, y)
+}
+
+// CubicTo adds a cubic curve.
+func (b *PathBuilder) CubicTo(c1x, c1y, c2x, c2y, x, y float64) {
+	b.P.Verbs = append(b.P.Verbs, VerbCubic)
+	b.P.Coords = append(b.P.Coords, c1x, c1y, c2x, c2y, x, y)
+}
+
+// Close closes the figure.
+func (b *PathBuilder) Close() { b.P.Verbs = append(b.P.Verbs, VerbClose) }
+
+// Bounds returns the bounding box of every control point.
+func (p Path) Bounds() Rect {
+	if len(p.Coords) < 2 {
+		return Rect{}
+	}
+	x0, y0, x1, y1 := math.Inf(1), math.Inf(1), math.Inf(-1), math.Inf(-1)
+	for i := 0; i+1 < len(p.Coords); i += 2 {
+		x, y := p.Coords[i], p.Coords[i+1]
+		x0, x1 = math.Min(x0, x), math.Max(x1, x)
+		y0, y1 = math.Min(y0, y), math.Max(y1, y)
+	}
+	return Rect{x0, y0, x1 - x0, y1 - y0}
+}
+
+func (p Path) check() error {
+	n := 0
+	started := false
+	for _, v := range p.Verbs {
+		switch v {
+		case VerbMove:
+			started = true
+		case VerbLine, VerbQuad, VerbCubic:
+			if !started {
+				return fmt.Errorf("%w: a figure must start with a move", ErrStructure)
+			}
+		case VerbClose:
+			if !started {
+				return fmt.Errorf("%w: close without a figure", ErrStructure)
+			}
+			started = false
+		default:
+			return fmt.Errorf("%w: unknown path verb %d", ErrStructure, v)
+		}
+		n += v.Coords()
+	}
+	if n != len(p.Coords) {
+		return fmt.Errorf("%w: %d coordinates for the verbs, want %d", ErrStructure, len(p.Coords), n)
+	}
+	if len(p.Verbs) > MaxPathVerbs {
+		return fmt.Errorf("%w: path has %d verbs", ErrLimit, len(p.Verbs))
+	}
+	for _, c := range p.Coords {
+		if !okCoord(c) {
+			return fmt.Errorf("%w: path coordinate %v", ErrRange, c)
+		}
+	}
+	return nil
+}
+
+// BorderSide is one side of a border: a CSS border-style, a width in px and
+// a colour. A side that paints nothing has style [BorderNone] and width 0.
+type BorderSide struct {
+	Style BorderStyle
+	Width float64
+	Color Color
+}
+
+// BorderData is the payload of a [ItemBorder]: the ring between the border
+// edge (the item's Rect and Radii) and the padding edge (the rect pulled in by
+// the side widths, with each radius reduced by the adjacent width), after CSS
+// Backgrounds 3 sections 4 and 5. Sides are top, right, bottom, left. Each
+// side owns the part of the ring on its side of the corner diagonals. A side
+// is not drawn when its width is zero, its style is none or hidden, or its
+// colour is transparent. When all four sides are solid with one colour the
+// ring is one shape with no seams.
+type BorderData struct{ Sides [4]BorderSide }
+
+// ShadowData is the payload of an [ItemBoxShadow] (CSS Backgrounds 3 section
+// 7). Outer: Rect and Radii are the border box; the shadow shape is the rect
+// moved by Offset and grown by Spread, each non-zero radius grown by Spread
+// and floored at zero, blurred and painted in Color, but not inside the border
+// box. Inset: Rect and Radii are the padding box; the shadow is the part of the
+// padding box outside the hole (the rect moved by Offset and shrunk by Spread),
+// blurred and clipped to the padding box. The blur is a Gaussian of standard
+// deviation Blur/2; zero is a hard edge.
+type ShadowData struct {
+	Color  Color
+	Offset [2]float64
+	Blur   float64
+	Spread float64
+	Inset  bool
+}
+
+// ImageHandle names an image the host resolved; the list never holds pixels.
+// The host maps handles to pixels or textures when it draws, and says when the
+// pixels behind a handle changed ([DisplayList.InvalidateImage]).
+type ImageHandle int32
+
+// ImageData is the payload of an [ItemImage]: the part Src (in the image's own
+// pixels; empty means the whole image) is scaled to fill the item's Rect
+// exactly. A backend never samples outside Src: the edge texels repeat. When
+// Tiled, Rect is the tile and it repeats across TileArea: tile (i, j) is Rect
+// moved by (i*(w+Gap[0]), j*(h+Gap[1])) for every integer i and j, and only the
+// part inside TileArea is drawn.
+type ImageData struct {
+	Image    ImageHandle
+	Src      Rect
+	Sampling Sampling
+	Tiled    bool
+	TileArea Rect
+	Gap      [2]float64
+}
+
+// SVGData is the payload of an [ItemSVG]: serialized inline <svg> markup drawn
+// as an image exactly the size of the item's Rect (the backend replaces the
+// root's width and height and keeps viewBox and preserveAspectRatio);
+// currentColor is Color. Key is a 64-bit content key over the markup and the
+// colour, the same in every list and process, for host-side caching.
+type SVGData struct {
+	Markup string
+	Color  Color
+	Key    uint64
+}
+
+// RunData is the payload of an [ItemGlyphRun]: glyphs of one face, size and
+// colour. Glyph i has id Glyph(i) and its pen position is
+// (Origin[0]+X[i], Origin[1]+Y[i]) with Y positive downward; glyphs are in
+// visual order, left to right on screen. The face's outline for the glyph id,
+// in font units with y up, scales by Size/unitsPerEm and flips to y down; fill
+// with the non-zero rule in Color. Text is the source text in logical order and
+// Clusters[i] the byte index into Text of the cluster that produced glyph i;
+// glyphs of one cluster share a value, values do not decrease along the glyphs
+// of a left-to-right run and do not increase along those of a right-to-left
+// one (RTL). Blur, when above zero, makes the run a text-shadow: drawn
+// blurred by a Gaussian of standard deviation Blur/2.
+type RunData struct {
+	Face      *FontFace
+	FaceIndex int32
+	Size      float64
+	Origin    [2]float64
+	Color     Color
+	Text      string
+	RTL       bool
+	Blur      float64
+	first, n  int32
+}
+
+// TagRole is a PDF structure type (ISO 32000-2 section 14.8.4) or Artifact.
+type TagRole string
+
+// Tag roles the painter emits.
+const (
+	TagDocument   TagRole = "Document"
+	TagPart       TagRole = "Part"
+	TagSect       TagRole = "Sect"
+	TagDiv        TagRole = "Div"
+	TagP          TagRole = "P"
+	TagSpan       TagRole = "Span"
+	TagL          TagRole = "L"
+	TagLI         TagRole = "LI"
+	TagLbl        TagRole = "Lbl"
+	TagLBody      TagRole = "LBody"
+	TagTable      TagRole = "Table"
+	TagTR         TagRole = "TR"
+	TagTH         TagRole = "TH"
+	TagTD         TagRole = "TD"
+	TagTHead      TagRole = "THead"
+	TagTBody      TagRole = "TBody"
+	TagTFoot      TagRole = "TFoot"
+	TagFigure     TagRole = "Figure"
+	TagCaption    TagRole = "Caption"
+	TagLink       TagRole = "Link"
+	TagBlockQuote TagRole = "BlockQuote"
+	TagCode       TagRole = "Code"
+	TagForm       TagRole = "Form"
+	TagNote       TagRole = "Note"
+	TagReference  TagRole = "Reference"
+	TagTOC        TagRole = "TOC"
+	TagTOCI       TagRole = "TOCI"
+	TagFormula    TagRole = "Formula"
+	TagArtifact   TagRole = "Artifact"
+)
+
+// TagData is the payload of an [ItemBeginTag]: structure, no pixels. Alt is
+// the alternative text, Link the destination of a Link, Lang a BCP 47 tag when
+// it differs from the parent's. ColSpan and RowSpan (1 when zero) are the spans
+// of a TH or TD. Tags never change what is drawn and are not part of the
+// context hash, so changing one causes no damage.
+type TagData struct {
+	Role             TagRole
+	Alt, Link, Lang  string
+	ColSpan, RowSpan int
+}
+
+// FilterKind is a filter function.
+type FilterKind uint8
+
+// The filter functions of Filter Effects 1 section 5.
+const (
+	FilterBlur FilterKind = iota
+	FilterBrightness
+	FilterContrast
+	FilterGrayscale
+	FilterInvert
+	FilterOpacity
+	FilterSaturate
+	FilterSepia
+	FilterHueRotate
+	FilterDropShadow
+)
+
+// FilterOp is one operation of a filter chain. A is the standard deviation in
+// CSS px for blur (at most 4096), the amount for the colour functions, the
+// angle in radians for hue-rotate and the x offset for drop-shadow; B is the y
+// offset and C the standard deviation of a drop-shadow, whose colour is Color.
+type FilterOp struct {
+	Kind    FilterKind
+	A, B, C float64
+	Color   Color
+}
+
+// outset returns how far the operation reaches beyond its input, in px.
+func (o FilterOp) outset() float64 {
+	switch o.Kind {
+	case FilterBlur:
+		return 3 * o.A
+	case FilterDropShadow:
+		return 3*o.C + math.Max(math.Abs(o.A), math.Abs(o.B))
+	}
+	return 0
+}
+
+// MaskMode says how a mask layer's image gives coverage.
+type MaskMode uint8
+
+// The mask modes: coverage is the alpha, or the luminance times the alpha.
+const (
+	MaskAlpha MaskMode = iota
+	MaskLuminance
+)
+
+// MaskComposite says how a mask layer combines with the layers before it
+// (CSS Masking 1 section 6.2): source over, source out, source in, xor.
+type MaskComposite uint8
+
+// The mask composite operators.
+const (
+	CompositeAdd MaskComposite = iota
+	CompositeSubtract
+	CompositeIntersect
+	CompositeExclude
+)
+
+// Item is one entry of a display list. Which fields mean something depends on
+// Kind:
+//
+//	FillRect, FillRoundedRect, FillPath: Rect (the path's bounds for a path),
+//	  Radii (rounded rect), Paint, Rule (path)
+//	Border: Rect (border box), Radii (outer)
+//	BoxShadow, Image, SVG, GlyphRun, BackdropFilter: Rect, Radii (shadow,
+//	  backdrop)
+//	PushClipRect/RRect/Path: Rect, Radii, Rule
+//	PushTransform: Matrix; PushTransform3D: see [DisplayList.Matrix3D]
+//	PushGroup: Opacity (0..1), Blend
+//	PushMaskLayer: Mode, Composite
+//	PushHost: Host
+//
+// The rest of each payload sits in a side table read through the list's
+// accessors with the item's index. Derived fields are filled in as items are
+// added and by patching; read them, never write them.
+type Item struct {
+	Kind ItemKind
+	ID   ItemID
+	// Node is the element the item was painted for, NoNode when none.
+	Node      NodeID
+	Rect      Rect
+	Radii     Radii
+	Paint     Paint
+	Opacity   float64
+	Blend     BlendMode
+	Matrix    Matrix
+	Host      int32
+	Mode      MaskMode
+	Composite MaskComposite
+	Rule      FillRule
+
+	// Local is the area the item can touch in the space it is painted in
+	// (for a clip push, its shape), conservative: never smaller than the ink.
+	// Root is Local through the enclosing transforms intersected with the
+	// enclosing clips, empty when nothing can show; only items that paint have
+	// one. Layer is Local through the enclosing transforms, widened by the
+	// enclosing filters' reach and not clipped, for sizing layers.
+	Local, Root, Layer Rect
+	// Parent is the index of the innermost enclosing push, or -1. Match is
+	// the index of the pop of a push, or of the push of a pop, or -1 while open.
+	Parent, Match int32
+	// Content hashes the item's own payload; Context hashes the kinds and
+	// parameters of every enclosing clip, transform, group, filter, mask and
+	// host scope (not tags). Equal hashes mean unchanged.
+	Content, Context uint64
+
+	aux int32
+}
+
+// Errors of the list. Every error from this package's list operations wraps
+// one of them; test with errors.Is.
+var (
+	ErrUnclosed    = errors.New("onerender: display list has an open scope")
+	ErrMismatch    = errors.New("onerender: display list pop does not close the innermost scope")
+	ErrID          = errors.New("onerender: display list id is zero or duplicate")
+	ErrRange       = errors.New("onerender: display list coordinate is not finite or beyond 1e9")
+	ErrLimit       = errors.New("onerender: display list limit exceeded")
+	ErrStructure   = errors.New("onerender: display list structure is invalid")
+	ErrPatchTarget = errors.New("onerender: display list patch target is missing, of another kind, or open")
+)
+
+func okCoord(v float64) bool { return !math.IsNaN(v) && v >= -MaxCoordinate && v <= MaxCoordinate }
+
+func okRect(r Rect) bool { return okCoord(r.X) && okCoord(r.Y) && okCoord(r.W) && okCoord(r.H) }
+
+// scope is one open push on the build stack, with the state derived for the
+// items inside it.
+type scope struct {
+	idx     int32
+	kind    ItemKind
+	m       affine
+	proj    int32 // index into the 3D pool of the projection in force, or -1
+	clip    Rect
+	hasClip bool
+	ctx     uint64
+	outset  float64
+	layerM  affine // transform up to the nearest projection
+}
+
+// DisplayList is an ordered list of items with pooled storage. Clear resets
+// the counts and keeps the arrays, so refilling a list of the same shape
+// allocates nothing. A DisplayList is not safe for concurrent use.
+type DisplayList struct {
+	items []Item
+	stack []scope
+	tmp   []scope
+	ids   map[ItemID]int32
+	node  NodeID
+
+	gradients []Gradient
+	stops     []GradientStop
+	verbs     []PathVerb
+	coords    []float64
+	borders   []BorderData
+	shadows   []ShadowData
+	images    []ImageData
+	svgs      []SVGData
+	runs      []RunData
+	glyphs    []uint16
+	gx, gy    []float64
+	clusters  []int32
+	tags      []TagData
+	filters   []FilterOp
+	ranges    [][2]int32 // filter ranges and path ranges by aux
+	mats3     []Matrix3D
+	faces     []*FontFace
+
+	textUnits int
+	minor     int
+	pathVerbs int
+}
+
+// NewDisplayList returns an empty list.
+func NewDisplayList() *DisplayList {
+	return &DisplayList{ids: map[ItemID]int32{}}
+}
+
+// Clear empties the list and keeps its storage.
+func (l *DisplayList) Clear() {
+	l.items = l.items[:0]
+	l.stack = l.stack[:0]
+	clear(l.ids)
+	l.gradients, l.stops = l.gradients[:0], l.stops[:0]
+	l.verbs, l.coords = l.verbs[:0], l.coords[:0]
+	l.borders, l.shadows, l.images, l.svgs = l.borders[:0], l.shadows[:0], l.images[:0], l.svgs[:0]
+	l.glyphs, l.gx, l.gy, l.clusters = l.glyphs[:0], l.gx[:0], l.gy[:0], l.clusters[:0]
+	for i := range l.runs {
+		l.runs[i] = RunData{}
+	}
+	l.runs = l.runs[:0]
+	for i := range l.tags {
+		l.tags[i] = TagData{}
+	}
+	l.tags = l.tags[:0]
+	for i := range l.svgs[:cap(l.svgs)] {
+		l.svgs[:cap(l.svgs)][i] = SVGData{}
+	}
+	l.filters, l.ranges, l.mats3 = l.filters[:0], l.ranges[:0], l.mats3[:0]
+	for i := range l.faces {
+		l.faces[i] = nil
+	}
+	l.faces = l.faces[:0]
+	l.textUnits, l.minor, l.pathVerbs = 0, 0, 0
+	l.node = NoNode
+}
+
+// Len returns the number of items.
+func (l *DisplayList) Len() int { return len(l.items) }
+
+// Item returns the item at index i. The pointer is valid until the list is
+// next changed.
+func (l *DisplayList) Item(i int) *Item { return &l.items[i] }
+
+// Items returns every item in paint order. The slice belongs to the list.
+func (l *DisplayList) Items() []Item { return l.items }
+
+// OpenDepth returns the number of scopes still open.
+func (l *DisplayList) OpenDepth() int { return len(l.stack) }
+
+// RequiredMinor returns the lowest format minor a reader needs to draw this
+// list; a list of 1.0 items only has 0 whatever library made it.
+func (l *DisplayList) RequiredMinor() int { return l.minor }
+
+// SetNode sets the element the following items are painted for; NoNode clears
+// it.
+func (l *DisplayList) SetNode(n NodeID) { l.node = n }
+
+// Find returns the index of the item with the id, or -1.
+func (l *DisplayList) Find(id ItemID) int {
+	if i, ok := l.ids[id]; ok {
+		return int(i)
+	}
+	return -1
+}
+
+// Validate reports an error when a scope is still open.
+func (l *DisplayList) Validate() error {
+	if len(l.stack) > 0 {
+		return fmt.Errorf("%w: %d open", ErrUnclosed, len(l.stack))
+	}
+	return nil
+}
+
+// PathOf returns the path of a FillPath or PushClipPath item.
+func (l *DisplayList) PathOf(i int) Path {
+	a := l.items[i].aux
+	v, c := l.ranges[a], l.ranges[a+1]
+	return Path{Verbs: l.verbs[v[0] : v[0]+v[1] : v[0]+v[1]], Coords: l.coords[c[0] : c[0]+c[1] : c[0]+c[1]]}
+}
+
+// BorderOf returns the payload of a Border item.
+func (l *DisplayList) BorderOf(i int) *BorderData { return &l.borders[l.items[i].aux] }
+
+// ShadowOf returns the payload of a BoxShadow item.
+func (l *DisplayList) ShadowOf(i int) *ShadowData { return &l.shadows[l.items[i].aux] }
+
+// ImageOf returns the payload of an Image item.
+func (l *DisplayList) ImageOf(i int) *ImageData { return &l.images[l.items[i].aux] }
+
+// SVGOf returns the payload of an SVG item.
+func (l *DisplayList) SVGOf(i int) *SVGData { return &l.svgs[l.items[i].aux] }
+
+// RunOf returns the payload of a GlyphRun item.
+func (l *DisplayList) RunOf(i int) *RunData { return &l.runs[l.items[i].aux] }
+
+// GlyphsOf returns the glyph ids, pen x offsets, pen y offsets and cluster
+// indexes of a run, all of one length.
+func (l *DisplayList) GlyphsOf(i int) (ids []uint16, x, y []float64, clusters []int32) {
+	r := &l.runs[l.items[i].aux]
+	a, b := r.first, r.first+r.n
+	return l.glyphs[a:b:b], l.gx[a:b:b], l.gy[a:b:b], l.clusters[a:b:b]
+}
+
+// TagOf returns the payload of a BeginTag item.
+func (l *DisplayList) TagOf(i int) *TagData { return &l.tags[l.items[i].aux] }
+
+// FilterOf returns the chain of a PushFilter or BackdropFilter item.
+func (l *DisplayList) FilterOf(i int) []FilterOp {
+	r := l.ranges[l.items[i].aux]
+	return l.filters[r[0] : r[0]+r[1] : r[0]+r[1]]
+}
+
+// Matrix3D returns the matrix of a PushTransform3D item.
+func (l *DisplayList) Matrix3D(i int) *Matrix3D { return &l.mats3[l.items[i].aux] }
+
+// GradientOf returns a gradient of the list and its stops.
+func (l *DisplayList) GradientOf(index int32) (*Gradient, []GradientStop) {
+	g := &l.gradients[index]
+	return g, l.stops[g.stops[0] : g.stops[0]+g.stops[1] : g.stops[0]+g.stops[1]]
+}
+
+// AddGradient creates a gradient on the list and returns the paint that uses
+// it. Stop offsets below their predecessor are raised to it.
+func (l *DisplayList) AddGradient(g Gradient, stops []GradientStop) (Paint, error) {
+	if len(stops) == 0 {
+		return Paint{}, fmt.Errorf("%w: a gradient needs a stop", ErrStructure)
+	}
+	if len(stops) > MaxGradientStop || len(l.gradients) >= MaxGradients {
+		return Paint{}, fmt.Errorf("%w: gradient", ErrLimit)
+	}
+	for _, c := range [...]float64{g.From[0], g.From[1], g.To[0], g.To[1], g.Angle} {
+		if !okCoord(c) {
+			return Paint{}, fmt.Errorf("%w: gradient geometry", ErrRange)
+		}
+	}
+	for _, s := range stops {
+		if math.IsNaN(s.Offset) || math.IsInf(s.Offset, 0) {
+			return Paint{}, fmt.Errorf("%w: gradient stop offset", ErrRange)
+		}
+	}
+	g.stops = [2]int32{int32(len(l.stops)), int32(len(stops))}
+	prev := math.Inf(-1)
+	for _, s := range stops {
+		if s.Offset < prev {
+			s.Offset = prev
+		}
+		prev = s.Offset
+		s.Color = clampColor(s.Color)
+		l.stops = append(l.stops, s)
+	}
+	l.gradients = append(l.gradients, g)
+	if g.Kind == PaintSolid {
+		g.Kind = PaintLinear
+		l.gradients[len(l.gradients)-1].Kind = PaintLinear
+	}
+	return Paint{Kind: g.Kind, Gradient: int32(len(l.gradients) - 1)}, nil
+}
+
+func clampColor(c Color) Color {
+	f := func(v float32) float32 {
+		if !(v > 0) {
+			return 0
+		}
+		if v > 1 {
+			return 1
+		}
+		return v
+	}
+	return Color{f(c.R), f(c.G), f(c.B), f(c.A)}
+}
+
+// check validates an add before anything changes.
+func (l *DisplayList) precheck(id ItemID, push bool) error {
+	if len(l.items) >= MaxItems {
+		return fmt.Errorf("%w: %d items", ErrLimit, len(l.items))
+	}
+	if id == 0 {
+		return fmt.Errorf("%w: zero", ErrID)
+	}
+	if _, dup := l.ids[id]; dup {
+		return fmt.Errorf("%w: %#x is already in the list", ErrID, uint64(id))
+	}
+	if push && len(l.stack) >= MaxScopeDepth {
+		return fmt.Errorf("%w: more than %d open scopes", ErrLimit, MaxScopeDepth)
+	}
+	return nil
+}
+
+func (l *DisplayList) paintCheck(p Paint) error {
+	if p.Kind != PaintSolid && (p.Gradient < 0 || int(p.Gradient) >= len(l.gradients)) {
+		return fmt.Errorf("%w: paint names a gradient this list does not have", ErrStructure)
+	}
+	return nil
+}
+
+func (l *DisplayList) top() *scope {
+	if len(l.stack) == 0 {
+		return nil
+	}
+	return &l.stack[len(l.stack)-1]
+}
+
+// state returns the derived state in force for the next item.
+func (l *DisplayList) state() scope {
+	if t := l.top(); t != nil {
+		return *t
+	}
+	return scope{idx: -1, m: identityAffine, proj: -1, layerM: identityAffine}
+}
+
+// append stores an item with its derived fields.
+func (l *DisplayList) append(it Item, st scope, local Rect, paints bool) int {
+	it.Node = l.node
+	it.Local = local
+	it.Parent, it.Match = st.idx, -1
+	it.Context = st.ctx
+	if paints {
+		it.Root, it.Layer = l.rootBounds(local, &st)
+	} else {
+		it.Root, it.Layer = Rect{}, Rect{}
+	}
+	l.items = append(l.items, it)
+	l.ids[it.ID] = int32(len(l.items) - 1)
+	if m := it.Kind.minor(); m > l.minor {
+		l.minor = m
+	}
+	return len(l.items) - 1
+}
+
+func (l *DisplayList) leaf(it Item, local Rect, content uint64) error {
+	st := l.state()
+	it.Content = content
+	l.append(it, st, local, true)
+	return nil
+}
+
+// rootBounds maps local bounds through the enclosing transforms and clips.
+func (l *DisplayList) rootBounds(local Rect, st *scope) (root, layer Rect) {
+	if !(local.W > 0 && local.H > 0) {
+		return Rect{}, Rect{}
+	}
+	lay := st.layerM.bounds(local)
+	if st.outset > 0 {
+		o := st.outset
+		lay = Rect{lay.X - o, lay.Y - o, lay.W + 2*o, lay.H + 2*o}
+	}
+	root = st.m.bounds(local)
+	if st.proj >= 0 {
+		root = project3D(&l.mats3[st.proj], st.m, local)
+	}
+	if st.outset > 0 && st.proj < 0 {
+		o := st.outset
+		root = Rect{root.X - o, root.Y - o, root.W + 2*o, root.H + 2*o}
+	}
+	if st.hasClip {
+		root = intersectRect(root, st.clip)
+	}
+	return root, lay
+}
+
+func intersectRect(a, b Rect) Rect {
+	x0, y0 := math.Max(a.X, b.X), math.Max(a.Y, b.Y)
+	x1, y1 := math.Min(a.X+a.W, b.X+b.W), math.Min(a.Y+a.H, b.Y+b.H)
+	if x1 <= x0 || y1 <= y0 {
+		return Rect{}
+	}
+	return Rect{x0, y0, x1 - x0, y1 - y0}
+}
+
+func unionRect(a, b Rect) Rect {
+	if a.W <= 0 || a.H <= 0 {
+		return b
+	}
+	if b.W <= 0 || b.H <= 0 {
+		return a
+	}
+	x0, y0 := math.Min(a.X, b.X), math.Min(a.Y, b.Y)
+	x1, y1 := math.Max(a.X+a.W, b.X+b.W), math.Max(a.Y+a.H, b.Y+b.H)
+	return Rect{x0, y0, x1 - x0, y1 - y0}
+}
+
+// project3D returns the bounding box in root space of a local rectangle
+// mapped by m inside the projection p; a corner at or behind the viewer makes
+// the box unbounded (the whole coordinate range), which is conservative.
+func project3D(p *Matrix3D, m affine, r Rect) Rect {
+	xs := [4]float64{r.X, r.X + r.W, r.X, r.X + r.W}
+	ys := [4]float64{r.Y, r.Y, r.Y + r.H, r.Y + r.H}
+	x0, y0, x1, y1 := math.Inf(1), math.Inf(1), math.Inf(-1), math.Inf(-1)
+	for i := range xs {
+		x, y := m.apply(xs[i], ys[i])
+		w := x*p[3] + y*p[7] + p[15]
+		if !(w > 1e-6) {
+			return Rect{-MaxCoordinate, -MaxCoordinate, 2 * MaxCoordinate, 2 * MaxCoordinate}
+		}
+		px := (x*p[0] + y*p[4] + p[12]) / w
+		py := (x*p[1] + y*p[5] + p[13]) / w
+		x0, x1 = math.Min(x0, px), math.Max(x1, px)
+		y0, y1 = math.Min(y0, py), math.Max(y1, py)
+	}
+	return Rect{x0, y0, x1 - x0, y1 - y0}
+}
+
+// ---- hashing ----
+
+const (
+	fnvOff   = 14695981039346656037
+	fnvPrime = 1099511628211
+)
+
+type hasher uint64
+
+func newHasher(kind ItemKind) hasher { return hasher(fnvOff) ^ hasher(kind)*fnvPrime }
+
+func (h *hasher) u64(v uint64) {
+	for i := 0; i < 8; i++ {
+		*h = (*h ^ hasher(byte(v>>(8*uint(i))))) * fnvPrime
+	}
+}
+func (h *hasher) f(v float64) {
+	if v == 0 {
+		v = 0 // fold -0
+	}
+	h.u64(math.Float64bits(v))
+}
+func (h *hasher) rect(r Rect) { h.f(r.X); h.f(r.Y); h.f(r.W); h.f(r.H) }
+func (h *hasher) col(c Color) {
+	h.f(float64(c.R))
+	h.f(float64(c.G))
+	h.f(float64(c.B))
+	h.f(float64(c.A))
+}
+func (h *hasher) str(s string) {
+	for i := 0; i < len(s); i++ {
+		*h = (*h ^ hasher(s[i])) * fnvPrime
+	}
+	*h = (*h ^ 0xfe) * fnvPrime
+}
+func (h *hasher) radii(r Radii) {
+	for _, v := range r {
+		h.f(v)
+	}
+}
+func (h *hasher) mat(m Matrix) {
+	for _, v := range m {
+		h.f(v)
+	}
+}
+func (l *DisplayList) paintHash(h *hasher, p Paint) {
+	h.u64(uint64(p.Kind))
+	if p.Kind == PaintSolid {
+		h.col(p.Color)
+		return
+	}
+	g, stops := l.GradientOf(p.Gradient)
+	h.f(g.From[0])
+	h.f(g.From[1])
+	h.f(g.To[0])
+	h.f(g.To[1])
+	h.f(g.Angle)
+	if g.Repeating {
+		h.u64(1)
+	}
+	for _, s := range stops {
+		h.f(s.Offset)
+		h.col(s.Color)
+	}
+}
+
+// ---- leaf items ----
+
+// FillRect adds a filled rectangle.
+func (l *DisplayList) FillRect(id ItemID, r Rect, p Paint) error {
+	if err := l.precheck(id, false); err != nil {
+		return err
+	}
+	if !okRect(r) {
+		return fmt.Errorf("%w: rect", ErrRange)
+	}
+	if err := l.paintCheck(p); err != nil {
+		return err
+	}
+	h := newHasher(ItemFillRect)
+	h.rect(r)
+	l.paintHash(&h, p)
+	return l.leaf(Item{Kind: ItemFillRect, ID: id, Rect: r, Paint: p}, r, uint64(h))
+}
+
+// FillRoundedRect adds a filled rounded rectangle; the radii are limited on
+// entry.
+func (l *DisplayList) FillRoundedRect(id ItemID, r Rect, radii Radii, p Paint) error {
+	if err := l.precheck(id, false); err != nil {
+		return err
+	}
+	if !okRect(r) || !radiiOK(radii) {
+		return fmt.Errorf("%w: rounded rect", ErrRange)
+	}
+	if err := l.paintCheck(p); err != nil {
+		return err
+	}
+	radii = radii.Limit(r.W, r.H)
+	h := newHasher(ItemFillRoundedRect)
+	h.rect(r)
+	h.radii(radii)
+	l.paintHash(&h, p)
+	return l.leaf(Item{Kind: ItemFillRoundedRect, ID: id, Rect: r, Radii: radii, Paint: p}, r, uint64(h))
+}
+
+func radiiOK(r Radii) bool {
+	for _, v := range r {
+		if !okCoord(v) {
+			return false
+		}
+	}
+	return true
+}
+
+func matrixOK(m Matrix) bool {
+	for _, v := range m {
+		if !okCoord(v) {
+			return false
+		}
+	}
+	return true
+}
+
+func (l *DisplayList) addPath(p Path) (int32, error) {
+	if err := p.check(); err != nil {
+		return 0, err
+	}
+	if l.pathVerbs+len(p.Verbs) > MaxListVerbs {
+		return 0, fmt.Errorf("%w: path verbs in the list", ErrLimit)
+	}
+	l.pathVerbs += len(p.Verbs)
+	l.ranges = append(l.ranges, [2]int32{int32(len(l.verbs)), int32(len(p.Verbs))}, [2]int32{int32(len(l.coords)), int32(len(p.Coords))})
+	l.verbs = append(l.verbs, p.Verbs...)
+	l.coords = append(l.coords, p.Coords...)
+	return int32(len(l.ranges) - 2), nil
+}
+
+func pathHash(h *hasher, p Path, rule FillRule) {
+	h.u64(uint64(rule))
+	for _, v := range p.Verbs {
+		h.u64(uint64(v))
+	}
+	for _, c := range p.Coords {
+		h.f(c)
+	}
+}
+
+// FillPath adds a filled path. Its Local bounds are the bounding box of every
+// control point.
+func (l *DisplayList) FillPath(id ItemID, p Path, rule FillRule, paint Paint) error {
+	if err := l.precheck(id, false); err != nil {
+		return err
+	}
+	if err := l.paintCheck(paint); err != nil {
+		return err
+	}
+	aux, err := l.addPath(p)
+	if err != nil {
+		return err
+	}
+	b := p.Bounds()
+	h := newHasher(ItemFillPath)
+	pathHash(&h, p, rule)
+	l.paintHash(&h, paint)
+	st := l.state()
+	it := Item{Kind: ItemFillPath, ID: id, Rect: b, Paint: paint, Rule: rule, aux: aux, Content: uint64(h)}
+	l.append(it, st, b, true)
+	return nil
+}

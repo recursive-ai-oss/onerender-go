@@ -1,0 +1,1501 @@
+package onerender
+
+import (
+	"math"
+	"strconv"
+
+	"recursiveai.org/go/onehtml/css"
+)
+
+// Paint-related computed values. They live in [Style.Paint] and are parsed
+// once per element from onehtml's computed style; a Go-built tree may fill
+// them directly.
+
+// StopSpec is one colour stop of a gradient as written: a colour, an optional
+// position, or a transition hint (a position with no colour).
+type StopSpec struct {
+	Color  Color
+	Pos    Length
+	HasPos bool
+	Hint   bool
+}
+
+// GradientSpec is a parsed linear, radial or conic gradient (CSS Images 3 and
+// 4). Angles are radians; positions and radii stay lengths until the gradient
+// box is known.
+type GradientSpec struct {
+	Kind      PaintKind
+	Repeating bool
+	// Linear: Angle is clockwise from up; when ToSet the direction is the
+	// side or corner keyword (ToX and ToY are -1, 0 or 1 for left/top,
+	// none, right/bottom).
+	Angle    float64
+	ToSet    bool
+	ToX, ToY int8
+	// Radial: Circle or ellipse; SizeKw is 0 for explicit RX and RY, else
+	// 1 closest-side, 2 farthest-side, 3 closest-corner, 4 farthest-corner.
+	Circle     bool
+	SizeKw     uint8
+	RX, RY     Length
+	PosX, PosY Length // radial and conic centre
+	From       float64
+	Stops      []StopSpec
+}
+
+// BgImage is the image of one layer: none, a url or a gradient.
+type BgImage struct {
+	URL      string
+	Gradient *GradientSpec
+}
+
+// IsNone reports whether the layer has no image.
+func (b BgImage) IsNone() bool { return b.URL == "" && b.Gradient == nil }
+
+// BgPos is one axis of a background position: avail*Pct/100 + Px, where
+// avail is the positioning area minus the image size.
+type BgPos struct{ Pct, Px float64 }
+
+// The repeat styles of one axis.
+const (
+	RepeatRepeat uint8 = iota
+	RepeatSpace
+	RepeatRound
+	RepeatNone
+)
+
+// The painting areas of background-clip and background-origin.
+const (
+	AreaBorder uint8 = iota
+	AreaPadding
+	AreaContent
+	AreaText
+)
+
+// BgLayer is one background layer.
+type BgLayer struct {
+	Image        BgImage
+	SizeW, SizeH Length // auto, px or percent
+	SizeKw       uint8  // 0 explicit, 1 cover, 2 contain
+	PosX, PosY   BgPos
+	RepeatX      uint8
+	RepeatY      uint8
+	Clip, Origin uint8
+	AttachFixed  bool
+	AttachLocal  bool
+	Blend        BlendMode
+}
+
+// ShadowSpec is one box-shadow or text-shadow.
+type ShadowSpec struct {
+	Color  Color
+	X, Y   float64
+	Blur   float64
+	Spread float64
+	Inset  bool
+}
+
+// OutlineSpec is the computed outline.
+type OutlineSpec struct {
+	Style  BorderStyle
+	Width  float64
+	Color  Color
+	Offset float64
+	// Auto is outline-style: auto, a focus ring one px outside the border edge.
+	Auto bool
+}
+
+// Text decoration lines.
+const (
+	DecoUnderline uint8 = 1 << iota
+	DecoOverline
+	DecoLineThrough
+)
+
+// DecorationSpec is the computed text decoration of an element.
+type DecorationSpec struct {
+	Lines     uint8
+	Style     BorderStyle // solid, double, dotted or dashed
+	Wavy      bool
+	Color     Color
+	Thickness float64 // px; 0 for auto
+	Offset    float64 // text-underline-offset in px, NaN for auto
+	Under     bool    // text-underline-position: under
+}
+
+// ClipShape is a parsed clip-path (CSS Masking 1 section 5).
+type ClipShape struct {
+	// Kind: 1 inset, 2 circle, 3 ellipse, 4 polygon, 5 path, 6 box only.
+	Kind uint8
+	// Ref is the id of the clipPath element of a url() reference (Kind 7).
+	Ref string
+	// Box is the reference box: AreaBorder, AreaPadding, AreaContent or 3
+	// for margin-box.
+	Box   uint8
+	Args  [4]Length // inset sides, or rx, ry
+	Round [8]Length // inset corner radii (h, v per corner)
+	// RKw and RKwY pick a keyword radius: 1 closest-side, 2 farthest-side.
+	RKw, RKwY uint8
+	PosX      Length
+	PosY      Length
+	Pts       []Length // polygon x, y pairs
+	EvenOdd   bool
+	PathData  string
+}
+
+// MaskLayerSpec is one mask layer.
+type MaskLayerSpec struct {
+	Image        BgImage
+	Mode         MaskMode
+	ModeAuto     bool // match-source
+	Composite    MaskComposite
+	SizeW, SizeH Length
+	SizeKw       uint8
+	PosX, PosY   BgPos
+	RepeatX      uint8
+	RepeatY      uint8
+	Clip, Origin uint8
+	NoClip       bool
+}
+
+// BorderImageSpec is the computed border-image.
+type BorderImageSpec struct {
+	Source    BgImage
+	Slice     [4]Length // numbers as px, or percentages
+	SliceFill bool
+	Width     [4]Length // auto, a number (WidthNum), a length or a percentage
+	WidthNum  [4]bool
+	Outset    [4]Length
+	OutsetNum [4]bool
+	RepeatX   uint8 // 0 stretch, 1 repeat, 2 round, 3 space
+	RepeatY   uint8
+}
+
+// PaintStyle holds the computed values only painting reads.
+type PaintStyle struct {
+	Layers         []BgLayer
+	BoxShadow      []ShadowSpec
+	TextShadow     []ShadowSpec
+	Outline        OutlineSpec
+	Deco           DecorationSpec
+	Filter         []FilterOp
+	Backdrop       []FilterOp
+	Blend          BlendMode
+	Clip           *ClipShape
+	Masks          []MaskLayerSpec
+	BorderImage    *BorderImageSpec
+	ObjectFit      uint8 // 0 fill, 1 contain, 2 cover, 3 none, 4 scale-down
+	ObjectPos      [2]BgPos
+	Pixelated      bool
+	ScrollbarColor [2]Color
+	HasScrollbarC  bool
+	// HostScope is the value of the --host-scope custom property; an element
+	// that sets it paints as one unit inside a host scope.
+	HostScope    int32
+	HasHostScope bool
+	// TextOverflow is what replaces the end of a line that overflows a
+	// clipping block container (CSS Overflow 4 section 3.3 text-overflow):
+	// "" for clip, "\u2026" for ellipsis, or the author's string.
+	TextOverflow string
+	// ClipMargin is how far overflow: clip reaches past ClipMarginBox
+	// (CSS Overflow 4 section 3.2, overflow-clip-margin); ClipMarginBox is
+	// AreaPadding (the default), AreaContent or AreaBorder.
+	ClipMargin float64
+	// Perspective is the perspective distance in px for the element's
+	// children (0 for none), seen from PerspectiveOrigin; BackfaceHidden is
+	// backface-visibility: hidden.
+	Perspective       float64
+	PerspectiveOrigin [2]Length
+	BackfaceHidden    bool
+	// TransformBox is the reference box of transform-origin: AreaBorder (also
+	// for view-box, fill-box and stroke-box on HTML elements), AreaPadding or
+	// AreaContent.
+	TransformBox  uint8
+	ClipMarginBox uint8
+}
+
+// ---- small lexing helpers ----
+
+func paintSplit(s string, sep byte) []string {
+	var out []string
+	depth, start := 0, 0
+	var quote byte
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if quote != 0 {
+			if c == '\\' {
+				i++
+			} else if c == quote {
+				quote = 0
+			}
+			continue
+		}
+		switch c {
+		case '"', '\'':
+			quote = c
+		case '(':
+			depth++
+		case ')':
+			depth--
+		case sep:
+			if depth == 0 {
+				out = append(out, trimSpace(s[start:i]))
+				start = i + 1
+			}
+		}
+	}
+	return append(out, trimSpace(s[start:]))
+}
+
+func fieldsTop(s string) []string {
+	var out []string
+	depth, start := 0, -1
+	var quote byte
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if quote != 0 {
+			if c == '\\' {
+				i++
+			} else if c == quote {
+				quote = 0
+			}
+			continue
+		}
+		if c == '"' || c == '\'' {
+			quote = c
+		}
+		if c == '(' {
+			depth++
+		} else if c == ')' {
+			depth--
+		}
+		sp := (c == ' ' || c == '\t' || c == '\n') && depth == 0 && quote == 0
+		if sp {
+			if start >= 0 {
+				out = append(out, s[start:i])
+				start = -1
+			}
+		} else if start < 0 {
+			start = i
+		}
+	}
+	if start >= 0 {
+		out = append(out, s[start:])
+	}
+	return out
+}
+
+// cssColor parses any CSS colour; currentcolor becomes cur.
+func cssColor(s string, cur Color) (Color, bool) {
+	s = trimSpace(s)
+	switch s {
+	case "":
+		return Color{}, false
+	case "transparent":
+		return Color{}, true
+	case "currentcolor", "currentColor":
+		return cur, true
+	}
+	c, err := css.ParseColor(s)
+	if err != nil {
+		return Color{}, false
+	}
+	if c.IsCurrentColor() {
+		return cur, true
+	}
+	if c2, err := c.Convert(css.SRGB); err == nil {
+		c = c2
+	}
+	r, _ := c.Component(0)
+	g, _ := c.Component(1)
+	b, _ := c.Component(2)
+	a, _ := c.Alpha()
+	return clampColor(Color{float32(r), float32(g), float32(b), float32(a)}), true
+}
+
+func isNumStart(s string) bool {
+	if s == "" {
+		return false
+	}
+	c := s[0]
+	return c >= '0' && c <= '9' || c == '.' || c == '-' || c == '+' || hasPrefix(s, "calc(")
+}
+
+func parseAngle(s string) (float64, bool) {
+	units := [...]struct {
+		u string
+		f float64
+	}{{"deg", math.Pi / 180}, {"grad", math.Pi / 200}, {"rad", 1}, {"turn", 2 * math.Pi}}
+	for _, u := range units {
+		if len(s) > len(u.u) && s[len(s)-len(u.u):] == u.u {
+			v, err := strconv.ParseFloat(s[:len(s)-len(u.u)], 64)
+			if err == nil {
+				return float64(v * u.f), true
+			}
+		}
+	}
+	if v, err := strconv.ParseFloat(s, 64); err == nil && v == 0 {
+		return 0, true
+	}
+	return 0, false
+}
+
+func parsePx(s string) (float64, bool) {
+	if len(s) > 2 && s[len(s)-2:] == "px" {
+		v, err := strconv.ParseFloat(s[:len(s)-2], 64)
+		return v, err == nil
+	}
+	if v, err := strconv.ParseFloat(s, 64); err == nil {
+		return v, true
+	}
+	return 0, false
+}
+
+// ---- gradients ----
+
+func parseGradient(s string, cur Color) (*GradientSpec, bool) {
+	s = trimSpace(s)
+	open := -1
+	for i := 0; i < len(s); i++ {
+		if s[i] == '(' {
+			open = i
+			break
+		}
+	}
+	if open < 0 || s[len(s)-1] != ')' {
+		return nil, false
+	}
+	g := &GradientSpec{}
+	switch s[:open] {
+	case "linear-gradient", "-webkit-linear-gradient":
+		g.Kind = PaintLinear
+	case "repeating-linear-gradient":
+		g.Kind, g.Repeating = PaintLinear, true
+	case "radial-gradient":
+		g.Kind = PaintRadial
+	case "repeating-radial-gradient":
+		g.Kind, g.Repeating = PaintRadial, true
+	case "conic-gradient":
+		g.Kind = PaintConic
+	case "repeating-conic-gradient":
+		g.Kind, g.Repeating = PaintConic, true
+	default:
+		return nil, false
+	}
+	args := paintSplit(s[open+1:len(s)-1], ',')
+	g.PosX, g.PosY = PercentLength(50), PercentLength(50)
+	g.SizeKw = 4
+	// The first argument is a configuration when it holds no colour stop:
+	// it starts with a direction, a shape, a size or "from"/"at"/"in".
+	f := fieldsTop(args[0])
+	isCfg := false
+	for _, w := range f {
+		switch w {
+		case "to", "circle", "ellipse", "closest-side", "farthest-side", "closest-corner", "farthest-corner", "at", "from", "in":
+			isCfg = true
+		}
+	}
+	if !isCfg && len(f) == 1 {
+		if _, ok := parseAngle(f[0]); ok && g.Kind == PaintLinear {
+			isCfg = true
+		}
+	}
+	if !isCfg && g.Kind == PaintRadial && len(f) >= 1 && len(f) <= 2 {
+		// explicit size without a keyword: "40px" or "40px 20px"
+		allLen := true
+		for _, w := range f {
+			if _, ok := ParseLength(w); !ok || !isNumStart(w) {
+				allLen = false
+			}
+		}
+		if allLen && !isColorWord(f[0], cur) {
+			isCfg = true
+		}
+	}
+	if isCfg {
+		args = args[1:]
+		for i := 0; i+1 < len(f); i++ {
+			if f[i] == "in" { // interpolation space: premultiplied sRGB is used
+				f = append(f[:i:i], f[i+2:]...)
+				break
+			}
+		}
+		at := -1
+		for i, w := range f {
+			if w == "at" {
+				at = i
+				break
+			}
+		}
+		head := f
+		if at >= 0 {
+			head = f[:at]
+			g.PosX, g.PosY = parsePosPair(f[at+1:])
+		}
+		switch g.Kind {
+		case PaintLinear:
+			if len(head) > 0 && head[0] == "to" {
+				g.ToSet = true
+				for _, w := range head[1:] {
+					switch w {
+					case "left":
+						g.ToX = -1
+					case "right":
+						g.ToX = 1
+					case "top":
+						g.ToY = -1
+					case "bottom":
+						g.ToY = 1
+					}
+				}
+			} else if len(head) == 1 {
+				g.Angle, _ = parseAngle(head[0])
+			} else {
+				g.Angle = math.Pi
+			}
+		case PaintRadial:
+			var lens []Length
+			for _, w := range head {
+				switch w {
+				case "circle":
+					g.Circle = true
+				case "ellipse":
+				case "closest-side":
+					g.SizeKw = 1
+				case "farthest-side":
+					g.SizeKw = 2
+				case "closest-corner":
+					g.SizeKw = 3
+				case "farthest-corner":
+					g.SizeKw = 4
+				default:
+					if l, ok := ParseLength(w); ok {
+						lens = append(lens, l)
+					}
+				}
+			}
+			if len(lens) > 0 {
+				g.SizeKw = 0
+				g.RX, g.RY = lens[0], lens[0]
+				if len(lens) > 1 {
+					g.RY = lens[1]
+				} else {
+					g.Circle = true
+				}
+			}
+		case PaintConic:
+			if len(head) == 2 && head[0] == "from" {
+				g.From, _ = parseAngle(head[1])
+			}
+		}
+	} else if g.Kind == PaintLinear {
+		g.Angle = math.Pi
+	}
+	for _, a := range args {
+		fs := fieldsTop(a)
+		if len(fs) == 0 {
+			continue
+		}
+		var st StopSpec
+		have := false
+		for _, w := range fs {
+			if isNumStart(w) {
+				l, ok := ParseLength(w)
+				if !ok {
+					if ang, ok2 := parseAngle(w); ok2 {
+						l, ok = PercentLength(float64(ang/(2*math.Pi))*100), true
+					}
+				}
+				if ok {
+					if st.HasPos { // two positions make two stops of one colour
+						g.Stops = append(g.Stops, st)
+					}
+					st.Pos, st.HasPos = l, true
+					continue
+				}
+			}
+			if c, ok := cssColor(w, cur); ok {
+				st.Color, have = c, true
+			}
+		}
+		st.Hint = !have
+		g.Stops = append(g.Stops, st)
+	}
+	if len(g.Stops) == 0 {
+		return nil, false
+	}
+	return g, true
+}
+
+func isColorWord(w string, cur Color) bool {
+	_, ok := cssColor(w, cur)
+	return ok
+}
+
+func parsePosPair(f []string) (Length, Length) {
+	x, y := PercentLength(50), PercentLength(50)
+	a, b := posToLengths(f)
+	if a != nil {
+		x = *a
+	}
+	if b != nil {
+		y = *b
+	}
+	return x, y
+}
+
+// posToLengths reads a one or two value position as lengths of the box.
+func posToLengths(f []string) (x, y *Length) {
+	kw := func(w string) (Length, int) { // 0 any, 1 x only, 2 y only
+		switch w {
+		case "left":
+			return PercentLength(0), 1
+		case "right":
+			return PercentLength(100), 1
+		case "top":
+			return PercentLength(0), 2
+		case "bottom":
+			return PercentLength(100), 2
+		case "center":
+			return PercentLength(50), 0
+		}
+		l, ok := ParseLength(w)
+		if !ok {
+			return PercentLength(50), 0
+		}
+		return l, 0
+	}
+	if len(f) == 0 {
+		return nil, nil
+	}
+	if len(f) == 1 {
+		l, ax := kw(f[0])
+		if ax == 2 {
+			y = &l
+		} else {
+			x = &l
+		}
+		return
+	}
+	l0, a0 := kw(f[0])
+	l1, a1 := kw(f[1])
+	if a0 == 2 || a1 == 1 {
+		return &l1, &l0
+	}
+	return &l0, &l1
+}
+
+func bgPosOf(l Length) BgPos {
+	switch l.Kind {
+	case LengthPercent:
+		return BgPos{Pct: l.Pct}
+	case LengthPx:
+		return BgPos{Px: l.Px}
+	case LengthCalc:
+		return BgPos{Pct: l.Pct, Px: l.Px}
+	}
+	return BgPos{Pct: 50}
+}
+
+// parsePosition reads a one or two component position into x and y.
+func parsePosition(f []string) (BgPos, BgPos) {
+	x, y := parsePosPair(f)
+	return bgPosOf(x), bgPosOf(y)
+}
+
+// parseAxisPos reads one axis of background-position-x or -y, including the
+// edge-offset form ("right 10px").
+func parseAxisPos(s string) BgPos {
+	f := fieldsTop(s)
+	if len(f) == 0 {
+		return BgPos{}
+	}
+	one := func(w string) BgPos {
+		switch w {
+		case "left", "top":
+			return BgPos{Pct: 0}
+		case "right", "bottom":
+			return BgPos{Pct: 100}
+		case "center":
+			return BgPos{Pct: 50}
+		}
+		l, ok := ParseLength(w)
+		if !ok {
+			return BgPos{}
+		}
+		return BgPos{Pct: l.Pct, Px: l.Px}
+	}
+	p := one(f[0])
+	if len(f) == 2 {
+		off := one(f[1])
+		if f[0] == "right" || f[0] == "bottom" {
+			p.Px -= off.Px
+			p.Pct -= off.Pct
+		} else {
+			p.Px += off.Px
+			p.Pct += off.Pct
+		}
+	}
+	return p
+}
+
+// ---- backgrounds ----
+
+func parseImageValue(s string, cur Color) BgImage {
+	s = trimSpace(s)
+	if hasPrefix(s, "url(") && s[len(s)-1] == ')' {
+		u := trimSpace(s[4 : len(s)-1])
+		if len(u) >= 2 && (u[0] == '"' || u[0] == '\'') && u[len(u)-1] == u[0] {
+			u = u[1 : len(u)-1]
+		}
+		return BgImage{URL: u}
+	}
+	if hasPrefix(s, "image-set(") || hasPrefix(s, "-webkit-image-set(") {
+		o := 0
+		for s[o] != '(' {
+			o++
+		}
+		for _, alt := range paintSplit(s[o+1:len(s)-1], ',') {
+			f := fieldsTop(alt)
+			if len(f) > 0 {
+				if im := parseImageValue(f[0], cur); !im.IsNone() {
+					return im
+				}
+			}
+		}
+		return BgImage{}
+	}
+	if g, ok := parseGradient(s, cur); ok {
+		return BgImage{Gradient: g}
+	}
+	return BgImage{}
+}
+
+func listAt[T any](l []T, i int, def T) T {
+	if len(l) == 0 {
+		return def
+	}
+	return l[i%len(l)]
+}
+
+func repeatOf(w string) uint8 {
+	switch w {
+	case "space":
+		return RepeatSpace
+	case "round":
+		return RepeatRound
+	case "no-repeat":
+		return RepeatNone
+	}
+	return RepeatRepeat
+}
+
+func areaOf(w string) uint8 {
+	switch w {
+	case "padding-box":
+		return AreaPadding
+	case "content-box":
+		return AreaContent
+	case "text":
+		return AreaText
+	}
+	return AreaBorder
+}
+
+func parseBgSize(s string) (w, h Length, kw uint8) {
+	switch s {
+	case "cover":
+		return Length{}, Length{}, 1
+	case "contain":
+		return Length{}, Length{}, 2
+	}
+	f := fieldsTop(s)
+	if len(f) > 0 {
+		w, _ = ParseLength(f[0])
+	}
+	if len(f) > 1 {
+		h, _ = ParseLength(f[1])
+	}
+	return
+}
+
+func parseRepeatPair(s string) (uint8, uint8) {
+	rf := fieldsTop(s)
+	switch {
+	case len(rf) == 0:
+		return RepeatRepeat, RepeatRepeat
+	case rf[0] == "repeat-x":
+		return RepeatRepeat, RepeatNone
+	case rf[0] == "repeat-y":
+		return RepeatNone, RepeatRepeat
+	}
+	x := repeatOf(rf[0])
+	y := x
+	if len(rf) > 1 {
+		y = repeatOf(rf[1])
+	}
+	return x, y
+}
+
+func parseBackgrounds(ps *PaintStyle, get func(string) string, cur Color) {
+	imgs := paintSplit(get("background-image"), ',')
+	if len(imgs) == 1 && (imgs[0] == "none" || imgs[0] == "") {
+		return
+	}
+	sizes := paintSplit(get("background-size"), ',')
+	px := paintSplit(get("background-position-x"), ',')
+	py := paintSplit(get("background-position-y"), ',')
+	reps := paintSplit(get("background-repeat"), ',')
+	clips := paintSplit(get("background-clip"), ',')
+	origs := paintSplit(get("background-origin"), ',')
+	atts := paintSplit(get("background-attachment"), ',')
+	blends := paintSplit(get("background-blend-mode"), ',')
+	for i, im := range imgs {
+		var l BgLayer
+		l.Image = parseImageValue(im, cur)
+		l.SizeW, l.SizeH, l.SizeKw = parseBgSize(listAt(sizes, i, "auto"))
+		l.PosX = parseAxisPos(listAt(px, i, "0%"))
+		l.PosY = parseAxisPos(listAt(py, i, "0%"))
+		l.RepeatX, l.RepeatY = parseRepeatPair(listAt(reps, i, "repeat"))
+		l.Clip = areaOf(listAt(clips, i, "border-box"))
+		l.Origin = areaOf(listAt(origs, i, "padding-box"))
+		if l.Origin == AreaText {
+			l.Origin = AreaBorder
+		}
+		switch listAt(atts, i, "scroll") {
+		case "fixed":
+			l.AttachFixed = true
+		case "local":
+			l.AttachLocal = true
+		}
+		if b, ok := ParseBlendMode(listAt(blends, i, "normal")); ok {
+			l.Blend = b
+		}
+		ps.Layers = append(ps.Layers, l)
+	}
+}
+
+// ---- shadows ----
+
+func parseShadows(s string, cur Color, text bool) []ShadowSpec {
+	s = trimSpace(s)
+	if s == "" || s == "none" {
+		return nil
+	}
+	var out []ShadowSpec
+	for _, one := range paintSplit(s, ',') {
+		sp := ShadowSpec{Color: cur}
+		var nums []float64
+		for _, w := range fieldsTop(one) {
+			if w == "inset" {
+				sp.Inset = true
+			} else if v, ok := parsePx(w); ok {
+				nums = append(nums, v)
+			} else if c, ok := cssColor(w, cur); ok {
+				sp.Color = c
+			}
+		}
+		if len(nums) < 2 {
+			continue
+		}
+		sp.X, sp.Y = nums[0], nums[1]
+		if len(nums) > 2 {
+			sp.Blur = math.Max(nums[2], 0)
+		}
+		if len(nums) > 3 && !text {
+			sp.Spread = nums[3]
+		}
+		out = append(out, sp)
+	}
+	return out
+}
+
+// ---- filters ----
+
+func parseFilterList(s string, cur Color) []FilterOp {
+	s = trimSpace(s)
+	if s == "" || s == "none" {
+		return nil
+	}
+	var out []FilterOp
+	for _, fn := range fieldsTop(s) {
+		open := -1
+		for i := 0; i < len(fn); i++ {
+			if fn[i] == '(' {
+				open = i
+				break
+			}
+		}
+		if open < 0 || fn[len(fn)-1] != ')' {
+			continue
+		}
+		name, arg := fn[:open], trimSpace(fn[open+1:len(fn)-1])
+		amount := func(def float64) float64 {
+			if arg == "" {
+				return def
+			}
+			if arg[len(arg)-1] == '%' {
+				if v, err := strconv.ParseFloat(arg[:len(arg)-1], 64); err == nil {
+					return v / 100
+				}
+				return def
+			}
+			if v, err := strconv.ParseFloat(arg, 64); err == nil {
+				return v
+			}
+			return def
+		}
+		clamp01 := func(v float64) float64 { return math.Min(math.Max(v, 0), 1) }
+		switch name {
+		case "blur":
+			v, _ := parsePx(arg)
+			out = append(out, FilterOp{Kind: FilterBlur, A: math.Max(v, 0)})
+		case "brightness":
+			out = append(out, FilterOp{Kind: FilterBrightness, A: math.Max(amount(1), 0)})
+		case "contrast":
+			out = append(out, FilterOp{Kind: FilterContrast, A: math.Max(amount(1), 0)})
+		case "grayscale":
+			out = append(out, FilterOp{Kind: FilterGrayscale, A: clamp01(amount(1))})
+		case "invert":
+			out = append(out, FilterOp{Kind: FilterInvert, A: clamp01(amount(1))})
+		case "opacity":
+			out = append(out, FilterOp{Kind: FilterOpacity, A: clamp01(amount(1))})
+		case "saturate":
+			out = append(out, FilterOp{Kind: FilterSaturate, A: math.Max(amount(1), 0)})
+		case "sepia":
+			out = append(out, FilterOp{Kind: FilterSepia, A: clamp01(amount(1))})
+		case "hue-rotate":
+			a, _ := parseAngle(arg)
+			out = append(out, FilterOp{Kind: FilterHueRotate, A: a})
+		case "drop-shadow":
+			if sp := parseShadows(arg, cur, true); len(sp) > 0 {
+				out = append(out, FilterOp{Kind: FilterDropShadow, A: sp[0].X, B: sp[0].Y, C: sp[0].Blur, Color: sp[0].Color})
+			}
+		}
+	}
+	if len(out) > MaxFilterOps {
+		out = out[:MaxFilterOps]
+	}
+	return out
+}
+
+// ---- clip-path ----
+
+func quad(ls []Length) [4]Length {
+	switch len(ls) {
+	case 0:
+		return [4]Length{}
+	case 1:
+		return [4]Length{ls[0], ls[0], ls[0], ls[0]}
+	case 2:
+		return [4]Length{ls[0], ls[1], ls[0], ls[1]}
+	case 3:
+		return [4]Length{ls[0], ls[1], ls[2], ls[1]}
+	}
+	return [4]Length{ls[0], ls[1], ls[2], ls[3]}
+}
+
+func parseRadiusList(s string) [8]Length {
+	var out [8]Length
+	parts := paintSplit(s, '/')
+	fill := func(fs []string) [4]Length {
+		var ls []Length
+		for _, f := range fs {
+			l, _ := ParseLength(f)
+			ls = append(ls, l)
+		}
+		return quad(ls)
+	}
+	h := fill(fieldsTop(parts[0]))
+	v := h
+	if len(parts) > 1 {
+		v = fill(fieldsTop(parts[1]))
+	}
+	for i := 0; i < 4; i++ {
+		out[2*i], out[2*i+1] = h[i], v[i]
+	}
+	return out
+}
+
+func parseClipPath(s string) *ClipShape {
+	s = trimSpace(s)
+	if s == "" || s == "none" {
+		return nil
+	}
+	c := &ClipShape{PosX: PercentLength(50), PosY: PercentLength(50), Box: 255}
+	if hasPrefix(s, "url(") {
+		// a reference to an SVG clipPath element in the document
+		if end := indexOf(s, ")"); end > 4 {
+			ref := trimSpace(s[4:end])
+			if n := len(ref); n >= 2 && (ref[0] == '"' || ref[0] == '\'') && ref[n-1] == ref[0] {
+				ref = ref[1 : n-1]
+			}
+			if len(ref) > 1 && ref[0] == '#' {
+				c.Kind, c.Ref = 7, ref[1:]
+				return c
+			}
+		}
+		return nil
+	}
+	for _, w := range fieldsTop(s) {
+		switch w {
+		case "border-box", "stroke-box":
+			c.Box = AreaBorder
+			continue
+		case "padding-box":
+			c.Box = AreaPadding
+			continue
+		case "content-box", "fill-box":
+			c.Box = AreaContent
+			continue
+		case "margin-box", "view-box":
+			c.Box = 3
+			continue
+		}
+		open := -1
+		for i := 0; i < len(w); i++ {
+			if w[i] == '(' {
+				open = i
+				break
+			}
+		}
+		if open < 0 || w[len(w)-1] != ')' {
+			continue
+		}
+		name, arg := w[:open], trimSpace(w[open+1:len(w)-1])
+		switch name {
+		case "inset":
+			c.Kind = 1
+			head := arg
+			var rnd string
+			if i := indexOf(arg, " round "); i >= 0 {
+				head, rnd = arg[:i], arg[i+7:]
+			}
+			var ls []Length
+			for _, f := range fieldsTop(head) {
+				l, _ := ParseLength(f)
+				ls = append(ls, l)
+			}
+			c.Args = quad(ls)
+			if rnd != "" {
+				c.Round = parseRadiusList(rnd)
+			}
+		case "circle", "ellipse":
+			c.Kind = 2
+			if name == "ellipse" {
+				c.Kind = 3
+			}
+			head := arg
+			if i := indexOf(arg, "at "); i >= 0 {
+				head = trimSpace(arg[:i])
+				c.PosX, c.PosY = parsePosPair(fieldsTop(arg[i+3:]))
+			}
+			kwOf := func(w string) uint8 {
+				switch w {
+				case "closest-side":
+					return 1
+				case "farthest-side":
+					return 2
+				}
+				return 0
+			}
+			rs := fieldsTop(head)
+			if len(rs) > 0 {
+				c.RKw = kwOf(rs[0])
+				c.Args[0], _ = ParseLength(rs[0])
+				c.Args[1], c.RKwY = c.Args[0], c.RKw
+				if len(rs) > 1 {
+					c.RKwY = kwOf(rs[1])
+					c.Args[1], _ = ParseLength(rs[1])
+				}
+			} else {
+				c.RKw, c.RKwY = 1, 1
+			}
+		case "polygon":
+			c.Kind = 4
+			parts := paintSplit(arg, ',')
+			if len(parts) > 0 && (parts[0] == "evenodd" || parts[0] == "nonzero") {
+				c.EvenOdd = parts[0] == "evenodd"
+				parts = parts[1:]
+			}
+			for _, p := range parts {
+				if xy := fieldsTop(p); len(xy) == 2 {
+					x, _ := ParseLength(xy[0])
+					y, _ := ParseLength(xy[1])
+					c.Pts = append(c.Pts, x, y)
+				}
+			}
+		case "path":
+			c.Kind = 5
+			parts := paintSplit(arg, ',')
+			if len(parts) > 1 && (parts[0] == "evenodd" || parts[0] == "nonzero") {
+				c.EvenOdd = parts[0] == "evenodd"
+				parts = parts[1:]
+			}
+			d := parts[0]
+			if len(d) >= 2 && (d[0] == '\'' || d[0] == '"') {
+				d = d[1 : len(d)-1]
+			}
+			c.PathData = d
+		}
+	}
+	if c.Kind == 0 {
+		if c.Box == 255 {
+			return nil
+		}
+		c.Kind = 6
+	}
+	if c.Box == 255 {
+		c.Box = AreaBorder
+	}
+	return c
+}
+
+// ---- masks and border images ----
+
+func parseMasks(ps *PaintStyle, get func(string) string, cur Color) {
+	imgText := get("mask-image")
+	short := get("mask")
+	if (imgText == "none" || imgText == "") && short != "" && short != "none" {
+		// onehtml leaves the mask shorthand unexpanded: read its layers here
+		for _, layer := range paintSplit(short, ',') {
+			ps.Masks = append(ps.Masks, parseMaskShorthandLayer(layer, cur))
+		}
+	} else if imgText != "" && imgText != "none" {
+		imgs := paintSplit(imgText, ',')
+		modes := paintSplit(get("mask-mode"), ',')
+		poss := paintSplit(get("mask-position"), ',')
+		sizes := paintSplit(get("mask-size"), ',')
+		reps := paintSplit(get("mask-repeat"), ',')
+		clips := paintSplit(get("mask-clip"), ',')
+		origs := paintSplit(get("mask-origin"), ',')
+		for i, im := range imgs {
+			m := MaskLayerSpec{Image: parseImageValue(im, cur), ModeAuto: true}
+			switch listAt(modes, i, "match-source") {
+			case "alpha":
+				m.ModeAuto = false
+			case "luminance":
+				m.ModeAuto, m.Mode = false, MaskLuminance
+			}
+			m.PosX, m.PosY = parsePosition(fieldsTop(listAt(poss, i, "0% 0%")))
+			m.SizeW, m.SizeH, m.SizeKw = parseBgSize(listAt(sizes, i, "auto"))
+			m.RepeatX, m.RepeatY = parseRepeatPair(listAt(reps, i, "repeat"))
+			m.Clip = areaOf(listAt(clips, i, "border-box"))
+			m.NoClip = listAt(clips, i, "") == "no-clip"
+			m.Origin = areaOf(listAt(origs, i, "border-box"))
+			ps.Masks = append(ps.Masks, m)
+		}
+	} else {
+		return
+	}
+	if c := get("mask-composite"); c != "" {
+		comps := paintSplit(c, ',')
+		for i := range ps.Masks {
+			switch listAt(comps, i, "add") {
+			case "subtract":
+				ps.Masks[i].Composite = CompositeSubtract
+			case "intersect":
+				ps.Masks[i].Composite = CompositeIntersect
+			case "exclude":
+				ps.Masks[i].Composite = CompositeExclude
+			}
+		}
+	}
+}
+
+func parseMaskShorthandLayer(s string, cur Color) MaskLayerSpec {
+	m := MaskLayerSpec{ModeAuto: true, Origin: AreaBorder}
+	m.RepeatX, m.RepeatY = RepeatRepeat, RepeatRepeat
+	var posf []string
+	var sizeText string
+	slash := false
+	boxes := 0
+	for _, w := range fieldsTop(spaceSlashes(s)) {
+		switch w {
+		case "/":
+			slash = true
+			continue
+		case "alpha":
+			m.ModeAuto = false
+			continue
+		case "luminance":
+			m.ModeAuto, m.Mode = false, MaskLuminance
+			continue
+		case "add":
+			continue
+		case "subtract":
+			m.Composite = CompositeSubtract
+			continue
+		case "intersect":
+			m.Composite = CompositeIntersect
+			continue
+		case "exclude":
+			m.Composite = CompositeExclude
+			continue
+		case "repeat", "no-repeat", "repeat-x", "repeat-y", "space", "round":
+			m.RepeatX, m.RepeatY = parseRepeatPair(w)
+			if w == "space" || w == "round" {
+				m.RepeatX, m.RepeatY = repeatOf(w), repeatOf(w)
+			}
+			continue
+		case "border-box", "padding-box", "content-box":
+			if boxes == 0 {
+				m.Origin = areaOf(w)
+				m.Clip = m.Origin
+			} else {
+				m.Clip = areaOf(w)
+			}
+			boxes++
+			continue
+		case "no-clip":
+			m.NoClip = true
+			continue
+		}
+		if hasPrefix(w, "url(") || w == "none" || indexOf(w, "gradient(") >= 0 || hasPrefix(w, "image-set(") {
+			m.Image = parseImageValue(w, cur)
+			continue
+		}
+		if slash {
+			sizeText += w + " "
+		} else {
+			posf = append(posf, w)
+		}
+	}
+	if len(posf) > 0 {
+		m.PosX, m.PosY = parsePosition(posf)
+	}
+	if sizeText != "" {
+		m.SizeW, m.SizeH, m.SizeKw = parseBgSize(trimSpace(sizeText))
+	}
+	return m
+}
+
+func repeatWord(w string) (uint8, bool) {
+	switch w {
+	case "stretch":
+		return 0, true
+	case "repeat":
+		return 1, true
+	case "round":
+		return 2, true
+	case "space":
+		return 3, true
+	}
+	return 0, false
+}
+
+func parseBorderImage(get func(string) string, cur Color) *BorderImageSpec {
+	src := get("border-image-source")
+	raw := get("border-image")
+	b := &BorderImageSpec{}
+	for i := range b.Slice {
+		b.Slice[i] = PercentLength(100)
+		b.Width[i] = PxLength(1)
+		b.WidthNum[i] = true
+	}
+	var reps []uint8
+	if (src == "" || src == "none") && raw != "" && raw != "none" {
+		// the shorthand: <source> || <slice> [/ <width> [/ <outset>]] || <repeat>
+		var rest string
+		for _, p := range fieldsTop(raw) {
+			if hasPrefix(p, "url(") || indexOf(p, "gradient(") >= 0 || hasPrefix(p, "image-set(") {
+				b.Source = parseImageValue(p, cur)
+			} else {
+				rest += p + " "
+			}
+		}
+		sections := paintSplit(rest, '/')
+		words := func(sec string) []string {
+			var out []string
+			for _, w := range fieldsTop(sec) {
+				if v, ok := repeatWord(w); ok {
+					reps = append(reps, v)
+				} else if w == "fill" {
+					b.SliceFill = true
+				} else {
+					out = append(out, w)
+				}
+			}
+			return out
+		}
+		parseBISlice(b, words(sections[0]))
+		if len(sections) > 1 {
+			parseBIQuad(words(sections[1]), &b.Width, &b.WidthNum)
+		}
+		if len(sections) > 2 {
+			parseBIQuad(words(sections[2]), &b.Outset, &b.OutsetNum)
+		} else if o := get("border-image-outset"); o != "" && o != "0" && o != "0px" {
+			// A longhand written after the shorthand sets what it left out.
+			parseBIQuad(fieldsTop(o), &b.Outset, &b.OutsetNum)
+		}
+	} else if src != "" && src != "none" {
+		b.Source = parseImageValue(src, cur)
+		var sl []string
+		for _, w := range fieldsTop(get("border-image-slice")) {
+			if w == "fill" {
+				b.SliceFill = true
+			} else {
+				sl = append(sl, w)
+			}
+		}
+		parseBISlice(b, sl)
+		parseBIQuad(fieldsTop(get("border-image-width")), &b.Width, &b.WidthNum)
+		parseBIQuad(fieldsTop(get("border-image-outset")), &b.Outset, &b.OutsetNum)
+		for _, w := range fieldsTop(get("border-image-repeat")) {
+			if v, ok := repeatWord(w); ok {
+				reps = append(reps, v)
+			}
+		}
+	}
+	if len(reps) > 0 {
+		b.RepeatX, b.RepeatY = reps[0], reps[0]
+		if len(reps) > 1 {
+			b.RepeatY = reps[1]
+		}
+	}
+	if b.Source.IsNone() {
+		return nil
+	}
+	return b
+}
+
+func parseBISlice(b *BorderImageSpec, f []string) {
+	var ls []Length
+	for _, w := range f {
+		l, ok := ParseLength(w)
+		if !ok {
+			if v, err := strconv.ParseFloat(w, 64); err == nil {
+				l = PxLength(v)
+			}
+		}
+		ls = append(ls, l)
+	}
+	if len(ls) > 0 {
+		b.Slice = quad(ls)
+	}
+}
+
+func parseBIQuad(f []string, dst *[4]Length, num *[4]bool) {
+	if len(f) == 0 {
+		return
+	}
+	ls := make([]Length, 0, 4)
+	ns := make([]bool, 0, 4)
+	for _, w := range f {
+		if w == "auto" {
+			ls, ns = append(ls, Length{}), append(ns, false)
+		} else if v, err := strconv.ParseFloat(w, 64); err == nil {
+			ls, ns = append(ls, PxLength(v)), append(ns, true)
+		} else {
+			l, _ := ParseLength(w)
+			ls, ns = append(ls, l), append(ns, false)
+		}
+	}
+	*dst = quad(ls)
+	idx := [4]int{0, 1, 2, 3}
+	switch len(ls) {
+	case 1:
+		idx = [4]int{0, 0, 0, 0}
+	case 2:
+		idx = [4]int{0, 1, 0, 1}
+	case 3:
+		idx = [4]int{0, 1, 2, 1}
+	}
+	for i := range num {
+		num[i] = ns[idx[i]]
+	}
+}
+
+// ---- entry ----
+
+// parsePaintStyle fills st.Paint from the computed style. getPx reads a
+// property with font-relative lengths converted to px.
+func parsePaintStyle(st *Style, get func(string) string, getPx func(string) string) {
+	ps := &st.Paint
+	cur := st.Color
+	parseBackgrounds(ps, get, cur)
+	ps.BoxShadow = parseShadows(getPx("box-shadow"), cur, false)
+	ps.TextShadow = parseShadows(getPx("text-shadow"), cur, true)
+	if s := get("outline-style"); s != "" && s != "none" {
+		ps.Outline.Style = BorderStyle(enumIndex(s, "none", "hidden", "solid", "dotted", "dashed", "double", "groove", "ridge", "inset", "outset"))
+		if s == "auto" {
+			ps.Outline.Style = BorderSolid
+			ps.Outline.Auto = true
+		}
+		ps.Outline.Width = pxOr(getPx("outline-width"), 3)
+		ps.Outline.Color = parseColor(get("outline-color"))
+		ps.Outline.Offset = pxOr(getPx("outline-offset"), 0)
+	}
+	ps.TextOverflow = parseTextOverflow(get("text-overflow"))
+	switch get("transform-box") {
+	case "content-box":
+		ps.TransformBox = AreaContent
+	case "padding-box":
+		ps.TransformBox = AreaPadding
+	default:
+		ps.TransformBox = AreaBorder
+	}
+	ps.Perspective = 0
+	if l, ok := ParseLength(getPx("perspective")); ok && l.Kind == LengthPx && l.Px > 0 {
+		ps.Perspective = l.Px
+	}
+	ps.PerspectiveOrigin = [2]Length{PercentLength(50), PercentLength(50)}
+	if po := splitSpaces(get("perspective-origin")); len(po) > 0 {
+		for i := 0; i < 2 && i < len(po); i++ {
+			ps.PerspectiveOrigin[i] = originLength(po[i], i)
+		}
+	}
+	ps.BackfaceHidden = get("backface-visibility") == "hidden"
+	ps.ClipMargin, ps.ClipMarginBox = 0, AreaPadding
+	for _, w := range fieldsTop(getPx("overflow-clip-margin")) {
+		switch w {
+		case "content-box":
+			ps.ClipMarginBox = AreaContent
+		case "padding-box":
+			ps.ClipMarginBox = AreaPadding
+		case "border-box":
+			ps.ClipMarginBox = AreaBorder
+		default:
+			if l, ok := ParseLength(w); ok && l.Kind == LengthPx && l.Px > 0 {
+				ps.ClipMargin = l.Px
+			}
+		}
+	}
+	d := &ps.Deco
+	for _, w := range fieldsTop(get("text-decoration-line")) {
+		switch w {
+		case "underline":
+			d.Lines |= DecoUnderline
+		case "overline":
+			d.Lines |= DecoOverline
+		case "line-through":
+			d.Lines |= DecoLineThrough
+		}
+	}
+	if d.Lines != 0 {
+		switch get("text-decoration-style") {
+		case "double":
+			d.Style = BorderDouble
+		case "dotted":
+			d.Style = BorderDotted
+		case "dashed":
+			d.Style = BorderDashed
+		case "wavy":
+			d.Wavy = true
+			d.Style = BorderSolid
+		default:
+			d.Style = BorderSolid
+		}
+		d.Color = parseColor(get("text-decoration-color"))
+		if t := get("text-decoration-thickness"); t != "" && t != "auto" && t != "from-font" {
+			if v, ok := parsePx(getPx("text-decoration-thickness")); ok {
+				d.Thickness = v
+			}
+		}
+		d.Offset = math.NaN()
+		if o := get("text-underline-offset"); o != "" && o != "auto" {
+			if v, ok := parsePx(getPx("text-underline-offset")); ok {
+				d.Offset = v
+			}
+		}
+		d.Under = hasWord(get("text-underline-position"), "under")
+	}
+	ps.Filter = parseFilterList(getPx("filter"), cur)
+	ps.Backdrop = parseFilterList(getPx("backdrop-filter"), cur)
+	if b, ok := ParseBlendMode(get("mix-blend-mode")); ok {
+		ps.Blend = b
+	}
+	ps.Clip = parseClipPath(get("clip-path"))
+	parseMasks(ps, get, cur)
+	ps.BorderImage = parseBorderImage(get, cur)
+	switch get("object-fit") {
+	case "contain":
+		ps.ObjectFit = 1
+	case "cover":
+		ps.ObjectFit = 2
+	case "none":
+		ps.ObjectFit = 3
+	case "scale-down":
+		ps.ObjectFit = 4
+	}
+	ps.ObjectPos[0], ps.ObjectPos[1] = BgPos{Pct: 50}, BgPos{Pct: 50}
+	if op := get("object-position"); op != "" {
+		ps.ObjectPos[0], ps.ObjectPos[1] = parsePosition(fieldsTop(op))
+	}
+	switch get("image-rendering") {
+	case "pixelated", "crisp-edges", "-webkit-optimize-contrast":
+		ps.Pixelated = true
+	}
+	if sc := fieldsTop(get("scrollbar-color")); len(sc) == 2 {
+		a, ok1 := cssColor(sc[0], cur)
+		b, ok2 := cssColor(sc[1], cur)
+		if ok1 && ok2 {
+			ps.ScrollbarColor, ps.HasScrollbarC = [2]Color{a, b}, true
+		}
+	}
+	if h := trimSpace(get("--host-scope")); h != "" {
+		if v, err := strconv.Atoi(h); err == nil {
+			ps.HostScope, ps.HasHostScope = int32(v), true
+		}
+	}
+}
+
+// parseTextOverflow reads text-overflow: one or two of clip, ellipsis and a
+// string; the last value is the line end's (CSS UI 4 section 6.2: a single
+// value sets the end, two set start then end).
+func parseTextOverflow(v string) string {
+	v = trimSpace(v)
+	out := ""
+	for v != "" {
+		switch {
+		case v[0] == '"' || v[0] == '\'':
+			str, n, ok := readCSSString(v)
+			if !ok {
+				return ""
+			}
+			out, v = str, trimSpace(v[n:])
+		case hasPrefix(v, "ellipsis"):
+			out, v = "\u2026", trimSpace(v[len("ellipsis"):])
+		case hasPrefix(v, "clip"):
+			out, v = "", trimSpace(v[len("clip"):])
+		default:
+			return ""
+		}
+	}
+	return out
+}
+
+// spaceSlashes puts spaces around the slashes outside parentheses and
+// quotes, so "0 0/50% 100%" reads as position, slash, size.
+func spaceSlashes(s string) string {
+	var b []byte
+	depth := 0
+	var quote byte
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case quote != 0:
+			if c == quote {
+				quote = 0
+			}
+		case c == '"' || c == '\'':
+			quote = c
+		case c == '(':
+			depth++
+		case c == ')':
+			depth--
+		case c == '/' && depth == 0:
+			if b == nil {
+				b = append(b, s[:i]...)
+			}
+			b = append(b, " / "...)
+			continue
+		}
+		if b != nil {
+			b = append(b, c)
+		}
+	}
+	if b == nil {
+		return s
+	}
+	return string(b)
+}

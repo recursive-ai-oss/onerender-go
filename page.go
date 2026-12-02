@@ -70,6 +70,7 @@ type Page struct {
 	scrolls          [][2]float64
 	scrollGen        uint64
 	vpBars           barSet
+	imgs             imageTable
 	docW             float64
 	docH             float64
 }
