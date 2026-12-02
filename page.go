@@ -516,8 +516,9 @@ func (p *Page) indexFragments() {
 		ox, oy float64
 		mat    affine
 		cx, cw float64 // the parent's content box left and width
+		cdx    float64 // how far right of the first column the fragment's column lies
 	}
-	stack := []fr{{p.root, 0, 0, identityAffine, 0, 0}}
+	stack := []fr{{p.root, 0, 0, identityAffine, 0, 0, 0}}
 	maxX, maxY := 0.0, 0.0
 	for len(stack) > 0 {
 		cur := stack[len(stack)-1]
@@ -530,6 +531,11 @@ func (p *Page) indexFragments() {
 		}
 		if f.Node != NoNode && int(f.Node) < n {
 			r := Rect{x, y, f.W, f.H}
+			if f.Box != nil && f.Box.Kind == BoxBreak {
+				// A line break in a later column is reported at the place it
+				// would have in the first column (observed in browsers).
+				r.X -= cur.cdx
+			}
 			p.nodeFrags[f.Node] = append(p.nodeFrags[f.Node], fragRect{f: f, r: r, b: mat.bounds(r), text: f.Kind == FragText})
 		}
 		if f.Box != nil && len(f.Box.around) > 0 && f.Kind == FragBox {
@@ -547,7 +553,12 @@ func (p *Page) indexFragments() {
 			maxY = math.Max(maxY, y+f.H)
 		}
 		for i := len(f.Children) - 1; i >= 0; i-- {
-			stack = append(stack, fr{f.Children[i], x, y, mat, x + f.padL, f.contW})
+			ch := f.Children[i]
+			cdx := cur.cdx
+			if ch.Kind == FragColumn {
+				cdx += ch.X - f.Children[0].X
+			}
+			stack = append(stack, fr{ch, x, y, mat, x + f.padL, f.contW, cdx})
 		}
 	}
 	p.docW, p.docH = maxX, maxY

@@ -38,6 +38,12 @@ type BreakPoint struct {
 	// Level says what the break violates: 0 nothing, 1 only orphans and
 	// widows, 2 an avoid value (CSS Fragmentation 3 section 4.4).
 	Level uint8
+	// grp, k, n, orph and wid describe a break between lines: the lines of
+	// the block are group grp (1-based into Fragmenter.groups), the break
+	// follows line k of n. Orphans and widows count the lines in the
+	// fragmentainer the break would end, so the level is decided when the
+	// strip is cut.
+	grp, k, n, orph, wid int32
 	// Side carries the page side a forced break asks for (left, right,
 	// recto or verso) for the page layer to act on; BreakAuto otherwise.
 	Side BreakValue
@@ -57,6 +63,11 @@ type Fragmenter struct {
 	rooms  []room
 	// length is the block size of the strip.
 	length float64
+
+	// groups holds the top offsets of the lines of each block that has
+	// break points between its lines.
+	groups  [][]float64
+	dynamic bool // some point's level depends on where the cut starts
 
 	nextForced []int32 // index of the first forced point at or after i
 	prevL0     []int32 // index of the last level-0 point at or before i
@@ -219,6 +230,11 @@ func CollectBreaks(root *Fragment, kind FragmentationKind, maxDepth int) *Fragme
 			if wid < 1 {
 				wid = 1
 			}
+			tops := make([]float64, n)
+			for k := range lines {
+				tops[k] = y0 + lines[k].Y
+			}
+			fr.groups = append(fr.groups, tops)
 			for k := 1; k < n; k++ {
 				a, b := lines[k-1], lines[k]
 				p := BreakPoint{End: y0 + a.Y + a.H, Start: y0 + b.Y}
@@ -227,8 +243,8 @@ func CollectBreaks(root *Fragment, kind FragmentationKind, maxDepth int) *Fragme
 					p.Level = 2
 				case n < orph+wid && (k < orph || n-k < wid):
 					p.Level = 2
-				case k < orph || n-k < wid:
-					p.Level = 1
+				default:
+					p.grp, p.k, p.n, p.orph, p.wid = int32(len(fr.groups)), int32(k), int32(n), int32(orph), int32(wid)
 				}
 				if p.Start < p.End {
 					p.Start = p.End
@@ -319,6 +335,9 @@ func (fr *Fragmenter) index() {
 	l0, l1 := int32(-1), int32(-1)
 	for i := 0; i < n; i++ {
 		p := &fr.points[i]
+		if p.grp != 0 {
+			fr.dynamic = true
+		}
 		if !p.Forced && p.Level == 0 {
 			l0 = int32(i)
 		}
@@ -372,7 +391,37 @@ func (fr *Fragmenter) Slice(size func(i int) float64, maxN int) []Cut {
 			return cuts
 		} else {
 			bestIdx, bestLevel := -1, uint8(3)
-			if hi >= lo && lo < n {
+			if hi >= lo && lo < n && fr.dynamic {
+				// Lines break rules depend on where the fragmentainer starts.
+				first1 := -1
+				for k := hi; k >= lo; k-- {
+					if fr.points[k].Forced {
+						continue
+					}
+					switch fr.levelAt(k, start) {
+					case 0:
+						bestIdx, bestLevel = k, 0
+					case 1:
+						if first1 < 0 {
+							first1 = k
+						}
+					}
+					if bestIdx >= 0 {
+						break
+					}
+				}
+				if bestIdx < 0 && first1 >= 0 {
+					bestIdx, bestLevel = first1, 1
+				}
+				if bestIdx < 0 {
+					for k := hi; k >= lo; k-- {
+						if !fr.points[k].Forced {
+							bestIdx, bestLevel = k, 2
+							break
+						}
+					}
+				}
+			} else if hi >= lo && lo < n {
 				if k := int(fr.prevL0[hi]); k >= lo {
 					bestIdx, bestLevel = k, 0
 				} else if k := int(fr.prevL1[hi]); k >= lo {
@@ -393,7 +442,7 @@ func (fr *Fragmenter) Slice(size func(i int) float64, maxN int) []Cut {
 				cut.End, next, cut.Level = limit, limit, insideLevel
 			case bestIdx >= 0:
 				p := fr.points[bestIdx]
-				cut.End, next, cut.Level = p.End, p.Start, p.Level
+				cut.End, next, cut.Level = p.End, p.Start, bestLevel
 			default:
 				// Nothing fits: break at the first point after the limit and
 				// let the content stick out (monolithic overflow).
@@ -415,6 +464,23 @@ func (fr *Fragmenter) Slice(size func(i int) float64, maxN int) []Cut {
 		}
 		start = next
 	}
+}
+
+// levelAt returns the level of point k for a fragmentainer that starts at
+// start: lines before the break within it and lines after it count against
+// orphans and widows (CSS Fragmentation 3 section 3.3).
+func (fr *Fragmenter) levelAt(k int, start float64) uint8 {
+	p := &fr.points[k]
+	if p.grp == 0 {
+		return p.Level
+	}
+	tops := fr.groups[p.grp-1]
+	first := sort.Search(len(tops), func(i int) bool { return tops[i] >= start-fragEps })
+	before := int(p.k) - first
+	if before < int(p.orph) || int(p.n-p.k) < int(p.wid) {
+		return 1
+	}
+	return 0
 }
 
 // roomAt reports whether the strip may be cut at y inside empty space, and
