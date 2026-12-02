@@ -113,6 +113,8 @@ type pendingPos struct {
 	holder     *Fragment
 	relX, relY float64
 	fixed      bool
+	// rtl marks a static position measured from the right edge.
+	rtl bool
 }
 
 type layoutCtx struct {
@@ -121,8 +123,10 @@ type layoutCtx struct {
 	vw, vh float64
 	depth  int
 	pend   [][]pendingPos // one list per open containing block, outermost first
-	ts     *textState
-	lim    Limits
+	// pendFix marks the lists whose box also contains fixed boxes.
+	pendFix []bool
+	ts      *textState
+	lim     Limits
 	// fq holds floats that came before their container's top margin edge was
 	// settled; flushFloats places them once a box fixes that edge.
 	fq []func(y float64)

@@ -66,8 +66,10 @@ type Page struct {
 }
 
 type fragRect struct {
-	f    *Fragment
-	r    Rect
+	f *Fragment
+	r Rect // the layout border box in document coordinates
+	// b is r after the transforms of the fragment and its ancestors.
+	b    Rect
 	text bool
 }
 
@@ -407,23 +409,29 @@ func (p *Page) indexFragments() {
 	type fr struct {
 		f      *Fragment
 		ox, oy float64
+		mat    affine
 	}
-	stack := []fr{{p.root, 0, 0}}
+	stack := []fr{{p.root, 0, 0, identityAffine}}
 	maxX, maxY := 0.0, 0.0
 	for len(stack) > 0 {
 		cur := stack[len(stack)-1]
 		stack = stack[:len(stack)-1]
 		f := cur.f
 		x, y := cur.ox+f.X, cur.oy+f.Y
+		mat := cur.mat
+		if f.Box != nil && f.Kind == FragBox && f != p.root && f.Box.Style.Transform != "" {
+			mat = mat.mul(boxTransform(f, x, y))
+		}
 		if f.Node != NoNode && int(f.Node) < n {
-			p.nodeFrags[f.Node] = append(p.nodeFrags[f.Node], fragRect{f: f, r: Rect{x, y, f.W, f.H}, text: f.Kind == FragText})
+			r := Rect{x, y, f.W, f.H}
+			p.nodeFrags[f.Node] = append(p.nodeFrags[f.Node], fragRect{f: f, r: r, b: mat.bounds(r), text: f.Kind == FragText})
 		}
 		if f.Kind == FragBox || f.Kind == FragInline {
 			maxX = math.Max(maxX, x+f.W)
 			maxY = math.Max(maxY, y+f.H)
 		}
 		for i := len(f.Children) - 1; i >= 0; i-- {
-			stack = append(stack, fr{f.Children[i], x, y})
+			stack = append(stack, fr{f.Children[i], x, y, mat})
 		}
 	}
 	p.docW, p.docH = maxX, maxY
@@ -431,7 +439,8 @@ func (p *Page) indexFragments() {
 
 // Rects returns the border box of every fragment of an element in document
 // coordinates, in tree order (CSSOM View getClientRects). An element
-// without a box has none. A box under a transform is reported untransformed.
+// without a box has none. A box under a transform is reported as the
+// bounding box of its transformed corners, as browsers do.
 func (p *Page) Rects(id NodeID) []Rect {
 	if p.tree.Kind(id) != NodeElement || int(id) >= len(p.nodeFrags) {
 		return nil
@@ -441,7 +450,7 @@ func (p *Page) Rects(id NodeID) []Rect {
 		if fr.text {
 			continue
 		}
-		out = append(out, fr.r)
+		out = append(out, fr.b)
 	}
 	return out
 }

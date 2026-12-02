@@ -43,6 +43,7 @@ type Fragment struct {
 	padL, padT float64 // border + padding on the start sides (content box offset)
 	contW      float64
 	contH      float64
+	contHDef   bool // the content height was specified, so percentages of it resolve
 }
 
 // FragmentKind is the kind of a [Fragment].

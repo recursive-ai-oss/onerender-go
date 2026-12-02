@@ -32,6 +32,21 @@ func (m affine) invert() (affine, bool) {
 	}, true
 }
 
+// bounds returns the bounding box of r after the transform.
+func (m affine) bounds(r Rect) Rect {
+	if m == identityAffine {
+		return r
+	}
+	x0, y0 := m.apply(r.X, r.Y)
+	x1, y1 := m.apply(r.X+r.W, r.Y)
+	x2, y2 := m.apply(r.X, r.Y+r.H)
+	x3, y3 := m.apply(r.X+r.W, r.Y+r.H)
+	lo := func(a, b, c, d float64) float64 { return math.Min(math.Min(a, b), math.Min(c, d)) }
+	hi := func(a, b, c, d float64) float64 { return math.Max(math.Max(a, b), math.Max(c, d)) }
+	ax, ay := lo(x0, x1, x2, x3), lo(y0, y1, y2, y3)
+	return Rect{ax, ay, hi(x0, x1, x2, x3) - ax, hi(y0, y1, y2, y3) - ay}
+}
+
 func (m affine) apply(x, y float64) (float64, float64) {
 	return m[0]*x + m[2]*y + m[4], m[1]*x + m[3]*y + m[5]
 }
@@ -403,7 +418,11 @@ func (w *hitWalk) addClip(f *Fragment, x, y float64, inv affine, chain []int) []
 
 // transformFor returns the matrix of a box's transform about its
 // transform-origin, in the space of the box's context.
-func (w *hitWalk) transformFor(f *Fragment, x, y float64) affine {
+func (w *hitWalk) transformFor(f *Fragment, x, y float64) affine { return boxTransform(f, x, y) }
+
+// boxTransform is the matrix of a box's transform about its transform-origin
+// for a border box at (x, y), in the space the box is in.
+func boxTransform(f *Fragment, x, y float64) affine {
 	st := f.Box.Style
 	m, ok := parseTransform(st.Transform, f.W, f.H)
 	if !ok {
