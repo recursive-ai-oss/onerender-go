@@ -98,35 +98,6 @@ type GridLine struct {
 	Name string
 }
 
-// GridAlignKind is a keyword of the box alignment properties used by grids.
-type GridAlignKind uint8
-
-// The alignment keywords. The zero value is normal; the self properties also
-// take auto.
-const (
-	GridAlignNormal GridAlignKind = iota
-	GridAlignAuto
-	GridAlignStretch
-	GridAlignStart
-	GridAlignEnd
-	GridAlignSelfStart
-	GridAlignSelfEnd
-	GridAlignCenter
-	GridAlignLeft
-	GridAlignRight
-	GridAlignBaseline
-	GridAlignLastBaseline
-	GridAlignSpaceBetween
-	GridAlignSpaceAround
-	GridAlignSpaceEvenly
-)
-
-// GridAlign is an alignment keyword with its overflow position.
-type GridAlign struct {
-	Kind         GridAlignKind
-	Safe, Unsafe bool
-}
-
 // GridStyle holds the grid container and grid item properties of a style.
 // The zero value is the initial value of every property.
 type GridStyle struct {
@@ -145,7 +116,7 @@ type GridStyle struct {
 	Order int
 	// JustifyItems, AlignItems, JustifySelf and AlignSelf align items in
 	// their grid areas; JustifyContent and AlignContent align the tracks.
-	JustifyItems, AlignItems, JustifySelf, AlignSelf, JustifyContent, AlignContent GridAlign
+	JustifyItems, AlignItems, JustifySelf, AlignSelf, JustifyContent, AlignContent Alignment
 	// RowGap and ColumnGap are the gutters; auto stands for normal.
 	RowGap, ColumnGap Length
 }
@@ -394,13 +365,6 @@ func parseTrackList(s string) (GridTemplate, bool) {
 	}
 	_ = nTracks
 	return t, true
-}
-
-func maxInt(a, b int) int {
-	if a > b {
-		return a
-	}
-	return b
 }
 
 func parseRepeat(args string, lead []string) (GridTrackPart, bool) {
@@ -656,66 +620,66 @@ func parseGridLine(s string) GridLine {
 // 'i' for align-items and the block-axis self property, 'j' for the
 // inline-axis ones (which also take left and right), 'c' for the content
 // properties, 's' for self properties (which also take auto).
-func parseGridAlign(s string, inline bool, content bool, self bool) (GridAlign, bool) {
+func parseGridAlign(s string, inline bool, content bool, self bool) (Alignment, bool) {
 	f := strings.Fields(asciiLower(s))
 	if len(f) == 0 {
-		return GridAlign{}, false
+		return Alignment{}, false
 	}
-	var a GridAlign
+	var a Alignment
 	switch {
 	case len(f) == 2 && (f[0] == "safe" || f[0] == "unsafe"):
 		a.Safe, a.Unsafe = f[0] == "safe", f[0] == "unsafe"
 		f = f[1:]
 		if f[0] == "normal" || f[0] == "stretch" || f[0] == "baseline" || f[0] == "auto" || strings.HasPrefix(f[0], "space-") {
-			return GridAlign{}, false
+			return Alignment{}, false
 		}
 	case len(f) == 2 && (f[0] == "first" || f[0] == "last") && f[1] == "baseline":
 		if f[0] == "last" {
-			return GridAlign{Kind: GridAlignLastBaseline}, true
+			return Alignment{Kind: AlignLastBaseline}, true
 		}
-		return GridAlign{Kind: GridAlignBaseline}, true
+		return Alignment{Kind: AlignBaseline}, true
 	case len(f) != 1:
-		return GridAlign{}, false
+		return Alignment{}, false
 	}
 	switch f[0] {
 	case "normal":
-		a.Kind = GridAlignNormal
+		a.Kind = AlignNormal
 	case "auto":
 		if !self {
-			return GridAlign{}, false
+			return Alignment{}, false
 		}
-		a.Kind = GridAlignAuto
+		a.Kind = AlignAuto
 	case "stretch":
-		a.Kind = GridAlignStretch
+		a.Kind = AlignStretch
 	case "start", "flex-start":
-		a.Kind = GridAlignStart
+		a.Kind = AlignStart
 	case "end", "flex-end":
-		a.Kind = GridAlignEnd
+		a.Kind = AlignEnd
 	case "self-start":
-		a.Kind = GridAlignSelfStart
+		a.Kind = AlignSelfStart
 	case "self-end":
-		a.Kind = GridAlignSelfEnd
+		a.Kind = AlignSelfEnd
 	case "center":
-		a.Kind = GridAlignCenter
+		a.Kind = AlignCenter
 	case "left", "right":
 		if !inline {
-			return GridAlign{}, false
+			return Alignment{}, false
 		}
-		a.Kind = GridAlignLeft
+		a.Kind = AlignLeft
 		if f[0] == "right" {
-			a.Kind = GridAlignRight
+			a.Kind = AlignRight
 		}
 	case "baseline":
-		a.Kind = GridAlignBaseline
+		a.Kind = AlignBaseline
 	case "last-baseline":
-		a.Kind = GridAlignLastBaseline
+		a.Kind = AlignLastBaseline
 	case "space-between", "space-around", "space-evenly":
 		if !content {
-			return GridAlign{}, false
+			return Alignment{}, false
 		}
-		a.Kind = map[string]GridAlignKind{"space-between": GridAlignSpaceBetween, "space-around": GridAlignSpaceAround, "space-evenly": GridAlignSpaceEvenly}[f[0]]
+		a.Kind = map[string]AlignKind{"space-between": AlignSpaceBetween, "space-around": AlignSpaceAround, "space-evenly": AlignSpaceEvenly}[f[0]]
 	default:
-		return GridAlign{}, false
+		return Alignment{}, false
 	}
 	return a, true
 }
@@ -1004,8 +968,8 @@ func parseGridStyle(st *Style, cs *onehtml.ComputedStyle, styles *onehtml.Styles
 		}
 		*f.dst = parseGridLine(v)
 	}
-	g.JustifySelf = GridAlign{Kind: GridAlignAuto}
-	g.AlignSelf = GridAlign{Kind: GridAlignAuto}
+	g.JustifySelf = Alignment{Kind: AlignAuto}
+	g.AlignSelf = Alignment{Kind: AlignAuto}
 	if a, ok := parseGridAlign(get("justify-self"), true, false, true); ok {
 		g.JustifySelf = a
 	}

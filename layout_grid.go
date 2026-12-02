@@ -32,7 +32,7 @@ type gridOut struct {
 type gridAbs struct {
 	box    *Box
 	area   gridAbsArea
-	sx, sy GridAlign
+	sx, sy Alignment
 }
 
 // gridAbsArea gives the edges of an area in content-box coordinates; an edge
@@ -111,13 +111,13 @@ func addAreaName(ax *gridAxis, name string, start, end int) {
 
 // itemAlign resolves the alignment of an item along an axis: auto takes the
 // container's items value.
-func (g *gridRun) itemAlign(it *gItem, a int) GridAlign {
+func (g *gridRun) itemAlign(it *gItem, a int) Alignment {
 	self := it.st.Grid.AlignSelf
 	items := g.st.Grid.AlignItems
 	if a == gCol {
 		self, items = it.st.Grid.JustifySelf, g.st.Grid.JustifyItems
 	}
-	if self.Kind == GridAlignAuto || self.Kind == GridAlignNormal && !self.Safe && !self.Unsafe {
+	if self.Kind == AlignAuto || self.Kind == AlignNormal && !self.Safe && !self.Unsafe {
 		return items
 	}
 	return self
@@ -140,9 +140,9 @@ func (g *gridRun) stretches(it *gItem, a int, e *edgeSet) bool {
 		return false
 	}
 	switch al.Kind {
-	case GridAlignStretch:
+	case AlignStretch:
 		return true
-	case GridAlignNormal:
+	case AlignNormal:
 		return it.box.Kind != BoxReplaced && st.AspectRatio == 0
 	}
 	return false
@@ -257,8 +257,8 @@ func (g *gridRun) sizeItems(a int) []sizeItem {
 
 // contentStretches reports whether align-content or justify-content lets
 // auto tracks grow: normal and stretch do.
-func contentStretches(a GridAlign) bool {
-	return a.Kind == GridAlignNormal || a.Kind == GridAlignStretch
+func contentStretches(a Alignment) bool {
+	return a.Kind == AlignNormal || a.Kind == AlignStretch
 }
 
 // sizeColumns sizes the column tracks to the content width (section 12.1,
@@ -338,13 +338,13 @@ func (g *gridRun) applyShims() {
 			continue
 		}
 		switch al.Kind {
-		case GridAlignBaseline:
+		case AlignBaseline:
 			k := it.pos[gRow]
 			if _, ok := first[k]; !ok {
 				order = append(order, k)
 			}
 			first[k] = append(first[k], it)
-		case GridAlignLastBaseline:
+		case AlignLastBaseline:
 			k := it.pos[gRow] + it.span[gRow] - 1
 			last[k] = append(last[k], it)
 		}
@@ -427,28 +427,28 @@ func (g *gridRun) positionAxis(a int, inner float64, innerDef bool) {
 	start, extra := 0.0, 0.0
 	kind := al.Kind
 	rtlAxis := a == gCol && g.rtl
-	if kind == GridAlignLeft {
-		kind = GridAlignStart
+	if kind == AlignLeft {
+		kind = AlignStart
 		if rtlAxis {
-			kind = GridAlignEnd
+			kind = AlignEnd
 		}
-	} else if kind == GridAlignRight {
-		kind = GridAlignEnd
+	} else if kind == AlignRight {
+		kind = AlignEnd
 		if rtlAxis {
-			kind = GridAlignStart
+			kind = AlignStart
 		}
 	}
 	safe := al.Safe
 	switch kind {
-	case GridAlignEnd:
+	case AlignEnd:
 		start = free
-	case GridAlignCenter:
+	case AlignCenter:
 		start = free / 2
-	case GridAlignSpaceBetween:
+	case AlignSpaceBetween:
 		if n > 1 && free > 0 {
 			extra = free / float64(n-1)
 		}
-	case GridAlignSpaceAround:
+	case AlignSpaceAround:
 		if n > 0 && free > 0 {
 			extra = free / float64(n)
 			start = extra / 2
@@ -456,7 +456,7 @@ func (g *gridRun) positionAxis(a int, inner float64, innerDef bool) {
 			start = free / 2
 			safe = true
 		}
-	case GridAlignSpaceEvenly:
+	case AlignSpaceEvenly:
 		if n > 0 && free > 0 {
 			extra = free / float64(n+1)
 			start = extra
@@ -505,28 +505,28 @@ func (g *gridRun) areaRect(it *gItem) (x, y, w, h float64) {
 // area for an alignment keyword. startIsEnd is true when start is the
 // physical end (a right-to-left inline axis); selfRTL is the item's own
 // direction for self-start and self-end.
-func alignShift(al GridAlign, free float64, startIsEnd, selfRTL, inline bool) float64 {
+func alignShift(al Alignment, free float64, startIsEnd, selfRTL, inline bool) float64 {
 	var v float64
 	switch al.Kind {
-	case GridAlignStart:
+	case AlignStart:
 		if startIsEnd {
 			v = free
 		}
-	case GridAlignEnd:
+	case AlignEnd:
 		if !startIsEnd {
 			v = free
 		}
-	case GridAlignSelfStart:
+	case AlignSelfStart:
 		if inline && selfRTL {
 			v = free
 		}
-	case GridAlignSelfEnd:
+	case AlignSelfEnd:
 		if !(inline && selfRTL) {
 			v = free
 		}
-	case GridAlignCenter:
+	case AlignCenter:
 		v = free / 2
-	case GridAlignRight:
+	case AlignRight:
 		v = free
 	default:
 		if startIsEnd {
@@ -567,9 +567,9 @@ func (g *gridRun) placeItem(it *gItem) {
 		py = y + e0.mt
 	default:
 		switch alY.Kind {
-		case GridAlignBaseline:
+		case AlignBaseline:
 			py = y + e0.mt + it.shim
-		case GridAlignLastBaseline:
+		case AlignLastBaseline:
 			py = y + ah - f.H - e0.mb - it.shim
 		default:
 			py = y + e0.mt + alignShift(alY, free, false, false, false)

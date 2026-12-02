@@ -27,6 +27,8 @@ func (c *layoutCtx) intrinsicBox(b *Box) (min, max float64) {
 		if b.Style.Width.HasPercent() {
 			min = 0
 		}
+	case b.Style.IsFlexContainer():
+		min, max = c.flexIntrinsic(b)
 	case hasInlineContent(b):
 		min, max = c.inlineIntrinsic(b)
 	default:

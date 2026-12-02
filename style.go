@@ -295,7 +295,9 @@ type Style struct {
 	ZIndexSet bool // false for z-index: auto
 	Opacity   float64
 	Visible   Visibility
-	Pointer   PointerEvents
+	// Flex holds the flexbox properties (see style_flex.go).
+	Flex    FlexStyle
+	Pointer PointerEvents
 	// Grid holds the grid container and grid item properties (see
 	// style_grid.go).
 	Grid GridStyle
@@ -388,6 +390,7 @@ func (s *Style) setInitial() {
 		TextAlignLast:   TextAlignAuto,
 		TransformOrigin: [2]Length{PercentLength(50), PercentLength(50)},
 	}
+	s.setFlexInitial()
 	for i := range s.Margin {
 		s.Margin[i] = PxLength(0)
 		s.Padding[i] = PxLength(0)

@@ -60,6 +60,9 @@ type flowIn struct {
 	// room available (an absolutely positioned box between two offsets).
 	pctW   float64
 	hasPct bool
+	// autoH makes the block lay out as if its height were auto, so a flex
+	// container can measure the content height of an item.
+	autoH bool
 }
 
 // pct returns the width percentages of the box's width, margins and paddings
@@ -104,6 +107,7 @@ type cacheKey struct {
 	dir                                         Direction
 	clearBand                                   bool
 	pctW                                        float64
+	autoH                                       bool
 	bars                                        barSet
 }
 
@@ -116,8 +120,27 @@ type pendingPos struct {
 	fixed      bool
 	// rtl marks a static position measured from the right edge.
 	rtl bool
+	// sx and sy place a flex container's absolutely positioned child inside
+	// its static-position rectangle.
+	sx, sy staticAlign
 	// grid carries the grid area of a child of a grid container.
 	grid *gridAbs
+}
+
+// staticAlign positions a box inside a static-position rectangle of the
+// given size along one axis: frac 0 puts it at the start, 1 at the end. A
+// safe alignment falls back to the start when the box does not fit.
+type staticAlign struct {
+	set, safe  bool
+	frac, size float64
+}
+
+func (s staticAlign) offset(boxSize float64) float64 {
+	free := s.size - boxSize
+	if free < 0 && s.safe {
+		return 0
+	}
+	return float64(free * s.frac)
 }
 
 type layoutCtx struct {
