@@ -14,30 +14,8 @@ func (c *layoutCtx) replacedInfo(b *Box) *replacedInfo {
 	if b.replaced != nil {
 		return b.replaced
 	}
-	info := &replacedInfo{}
-	b.replaced = info
-	t := c.p.tree
-	src, _ := t.Attr(b.Node, "src")
-	if src == "" {
-		info.broken = true
-		return info
-	}
-	data, mime, ok := c.p.resource(src)
-	if !ok {
-		info.broken = true
-		return info
-	}
-	w, h, ok := imageSize(data, mime)
-	if !ok {
-		info.broken = true
-		return info
-	}
-	info.w, info.h = w, h
-	info.hasW, info.hasH = w > 0, h > 0
-	if w > 0 && h > 0 {
-		info.ratio = w / h
-	}
-	return info
+	b.replaced = c.p.replacedInfoOf(b.Node)
+	return b.replaced
 }
 
 // resource returns the bytes a url names: data: URLs are decoded in place,
@@ -247,10 +225,11 @@ func (c *layoutCtx) replacedSize(b *Box, e *edgeSet, cbW, cbH float64, cbHDef bo
 	bpH, bpV := e.bpH(), e.bpV()
 	var sw, sh float64
 	hasW, hasH := false, false
-	if v, ok := c.specifiedSize(st.Width, cbW, cbW >= 0); ok {
+	swl, shl := c.p.replacedSpecified(b)
+	if v, ok := c.specifiedSize(swl, cbW, cbW >= 0); ok {
 		sw, hasW = contentFromSpecified(v, st, bpH), true
 	}
-	if v, ok := c.specifiedSize(st.Height, cbH, cbHDef); ok {
+	if v, ok := c.specifiedSize(shl, cbH, cbHDef); ok {
 		sh, hasH = contentFromSpecified(v, st, bpV), true
 	}
 	ratio := info.ratio
@@ -289,7 +268,12 @@ func (c *layoutCtx) replacedSize(b *Box, e *edgeSet, cbW, cbH float64, cbHDef bo
 			w, h = 300, nh
 		default:
 			w, h = 0, 0
-			if !info.broken {
+			if ratio > 0 && !info.broken {
+				// No natural size but a ratio: as wide as the containing block
+				// (CSS 2.2 section 10.3.2).
+				w = math.Max(cbW-bpH, 0)
+				h = w / ratio
+			} else if !info.broken {
 				w, h = 300, 150
 			}
 		}

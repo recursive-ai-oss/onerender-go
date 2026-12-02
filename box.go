@@ -208,6 +208,9 @@ func (p *Page) noteDirty(id NodeID, f uint8) {
 			box.markDirty()
 		}
 		if f&dirtyAttrs != 0 {
+			if n.tag == "img" || n.tag == "svg" || n.tag == "audio" {
+				p.rebuildOwner(id)
+			}
 			box.replaced = nil
 			box.markDirty()
 		}
@@ -424,7 +427,11 @@ func (p *Page) buildChildren(a *Box) {
 		if cn.tag == "br" && st.Display == DisplayInline {
 			kind = BoxBreak
 		}
-		if kind == BoxInline && !isReplacedTag(cn.tag) {
+		if cn.tag == "embed" || cn.tag == "audio" && !p.hasAttr(cid, "controls") {
+			p.dropBoxes(cid)
+			continue
+		}
+		if kind == BoxInline && !p.isReplacedNode(cid) {
 			b := &Box{Kind: BoxInline, Node: cid, Style: st}
 			p.boxOf[cid] = nil
 			appendLeaf(b)
@@ -448,7 +455,7 @@ func (p *Page) buildChildren(a *Box) {
 			b.markDirty()
 		}
 		b.fieldset = cn.tag == "fieldset"
-		if isReplacedTag(cn.tag) && st.Display != DisplayNone {
+		if p.isReplacedNode(cid) && st.Display != DisplayNone {
 			b.Kind = BoxReplaced
 			b.built = true
 			b.Children = nil
@@ -531,10 +538,4 @@ func (p *Page) dropBoxes(id NodeID) {
 	}
 }
 
-func isReplacedTag(tag string) bool {
-	switch tag {
-	case "img":
-		return true
-	}
-	return false
-}
+

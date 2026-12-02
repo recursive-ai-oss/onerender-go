@@ -48,6 +48,12 @@ type node struct {
 	pb, pa, pm NodeID
 	// gen holds what the generated-content pass last made for a pseudo node.
 	gen genState
+
+	// img caches the natural size of an image element for the src it was
+	// read from; altMode marks a broken image that shows as inline content.
+	img     *replacedInfo
+	imgSrc  string
+	altMode bool
 }
 
 // Tree is the styled-node tree: the input of box generation. Two front ends

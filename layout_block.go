@@ -677,6 +677,9 @@ func (c *layoutCtx) layoutReplacedBlock(b *Box, in flowIn) blockOut {
 	f.padL, f.padT = e.bl+e.pl, e.bt+e.pt
 	f.contW, f.contH = cw, ch
 	f.hasBase, f.baseline, f.lastBase = true, f.H, f.H
+	if t := c.p.tree; b.Node != NoNode && t.nodes[b.Node].tag == "svg" {
+		c.svgShapes(b, f)
+	}
 	bx := in.cbX + ml
 	f.absX, f.absY = bx, by
 	b.dirty, b.sub = false, false

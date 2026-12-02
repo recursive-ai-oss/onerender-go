@@ -54,6 +54,9 @@ func (p *Page) resolveGenerated() {
 		parent := n.parent
 		if n.pseudo == PseudoNone {
 			p.syncMarker(id)
+			if n.tag == "img" {
+				p.syncImageFallback(id)
+			}
 		}
 		if st.Display != DisplayContents {
 			insts = p.applyCounters(insts, id, st, parent)
