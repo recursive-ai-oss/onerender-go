@@ -68,6 +68,9 @@ type Box struct {
 	collB          *collBorders
 	collapsedTable bool
 	tblBP          float64 // border and padding of a table box across, from its last intrinsic measure
+	// repeats marks the thead and tfoot elements, whose row groups repeat on
+	// every page a table spans.
+	repeats bool
 }
 
 func (b *Box) markDirty() {
@@ -307,6 +310,9 @@ func (p *Page) newElementBox(id NodeID) *Box {
 	if p.tree.nodes[id].tag == "br" && st.Display == DisplayInline {
 		b.Kind = BoxBreak
 	}
+	if tag := p.tree.nodes[id].tag; tag == "thead" || tag == "tfoot" {
+		b.repeats = true
+	}
 	p.boxOf[id] = b
 	return b
 }
@@ -500,6 +506,9 @@ func (p *Page) buildChildren(a *Box) {
 		b := p.boxOf[cid]
 		if b == nil || b.Kind != kind || b.Atomic != atomic || b.OutOfFlow != oof || b.Anonymous {
 			b = &Box{Kind: kind, Node: cid, Style: st, Atomic: atomic, OutOfFlow: oof}
+			if tag := t.nodes[cid].tag; tag == "thead" || tag == "tfoot" {
+				b.repeats = true
+			}
 			p.boxOf[cid] = b
 		} else {
 			b.Style = st
