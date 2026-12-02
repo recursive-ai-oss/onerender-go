@@ -77,9 +77,11 @@ type Fragmenter struct {
 	groups  [][]float64
 	dynamic bool // some point's level depends on where the cut starts
 
-	nextForced []int32 // index of the first forced point at or after i
-	prevL0     []int32 // index of the last level-0 point at or before i
-	prevL1     []int32 // index of the last level 0 or 1 point at or before i
+	repeats    []tableRepeat
+	reach      []float64 // reach[i] is the largest hi among rooms[0..i]
+	nextForced []int32   // index of the first forced point at or after i
+	prevL0     []int32   // index of the last level-0 point at or before i
+	prevL1     []int32   // index of the last level 0 or 1 point at or before i
 }
 
 // Limits of the engine on hostile input.
@@ -121,7 +123,9 @@ func isMonolithicIn(f *Fragment, kind FragmentationKind) bool {
 			return true
 		}
 	}
-	scroll := func(o Overflow) bool { return o != OverflowVisible && o != OverflowClip && (kind != FragmentPages || o != OverflowHidden) }
+	scroll := func(o Overflow) bool {
+		return o != OverflowVisible && o != OverflowClip && (kind != FragmentPages || o != OverflowHidden)
+	}
 	if scroll(st.OverflowX) || scroll(st.OverflowY) {
 		return true
 	}
@@ -129,6 +133,14 @@ func isMonolithicIn(f *Fragment, kind FragmentationKind) bool {
 		return true
 	}
 	return false
+}
+
+func isHeaderOrFooter(f *Fragment) bool {
+	if f.Box == nil {
+		return false
+	}
+	d := f.Box.Style.Display
+	return d == DisplayTableHeaderGroup || d == DisplayTableFooterGroup
 }
 
 // isTableSection reports whether a fragment is a row group or a row, whose
@@ -308,6 +320,31 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 				fr.points = append(fr.points, p)
 			}
 		}
+		if kind == FragmentPages && f.Box != nil && (f.Box.Style.Display == DisplayTable || f.Box.Style.Display == DisplayInlineTable) {
+			var hd, ft *Fragment
+			for _, c := range blocks {
+				switch c.Box.Style.Display {
+				case DisplayTableHeaderGroup:
+					if hd == nil && c.Box.repeats {
+						hd = c
+					}
+				case DisplayTableFooterGroup:
+					if ft == nil && c.Box.repeats {
+						ft = c
+					}
+				}
+			}
+			if hd != nil || ft != nil {
+				r := tableRepeat{t0: y0, t1: y0 + f.H}
+				if hd != nil {
+					r.hh = hd.H
+				}
+				if ft != nil {
+					r.hf, r.t1 = ft.H, y0+ft.Y
+				}
+				fr.repeats = append(fr.repeats, r)
+			}
+		}
 		// Between blocks (class A). Children that share a line, row or
 		// track of a flex, grid or table box form one unit that only breaks
 		// as a whole.
@@ -315,6 +352,11 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 		for k := 1; k < len(units); k++ {
 			a, b := units[k-1], units[k]
 			p := BreakPoint{End: y0 + a.bottom, Start: y0 + b.top}
+			if kind == FragmentPages && (isHeaderOrFooter(a.frags[0]) || isHeaderOrFooter(b.frags[0])) {
+				// A header stays with the first row and a footer with the
+				// last.
+				p.Level = 2
+			}
 			va := unitEdgeValue(a.frags, false, kind)
 			vb := unitEdgeValue(b.frags, true, kind)
 			nameChange := false
@@ -380,6 +422,12 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 	}
 	fr.points = out
 	sort.SliceStable(fr.rooms, func(i, j int) bool { return fr.rooms[i].lo < fr.rooms[j].lo })
+	fr.reach = make([]float64, len(fr.rooms))
+	m := math.Inf(-1)
+	for i, r := range fr.rooms {
+		m = math.Max(m, r.hi)
+		fr.reach[i] = m
+	}
 	fr.index()
 	return fr
 }
@@ -571,15 +619,15 @@ func (fr *Fragmenter) Slice(size func(i int) float64, maxN int) []Cut {
 // fragmentainer. Slice is Next in a loop; paged media calls it directly
 // because the size of a page depends on how many pages came before.
 func (fr *Fragmenter) Next(start, h float64, last bool) (cut Cut, next float64, done bool) {
-	cut, next, done, _ = fr.next(start, h, last, -1)
+	cut, next, done, _ = fr.nextCursor(start, h, last, -1)
 	return
 }
 
-// next is Next with a cursor: points before index from have already ended a
+// nextCursor is Next with a cursor: points before index from have already ended a
 // fragmentainer, so a forced break that lies at the same offset as the one
 // before it (an empty box that asks for a break) still makes a page. It
 // returns the cursor for the following call (-1 when none is needed).
-func (fr *Fragmenter) next(start, h float64, last bool, from int) (cut Cut, next float64, done bool, cursor int) {
+func (fr *Fragmenter) nextRaw(start, h float64, last bool, from int) (cut Cut, next float64, done bool, cursor int) {
 	n := len(fr.points)
 	cursor = -1
 	{
@@ -673,6 +721,51 @@ func (fr *Fragmenter) next(start, h float64, last bool, from int) (cut Cut, next
 	}
 }
 
+func (fr *Fragmenter) nextCursor(start, h float64, last bool, from int) (Cut, float64, bool, int) {
+	hh := 0.0
+	if rep := fr.repeatAt(start); rep != nil {
+		hh = rep.hh
+	}
+	cut, next, done, cur := fr.nextRaw(start, h-hh, last, from)
+	if !done {
+		if rep := fr.tableAround(cut.End); rep != nil && rep.hf > 0 {
+			cut, next, done, cur = fr.nextRaw(start, h-hh-rep.hf, last, from)
+		}
+	}
+	return cut, next, done, cur
+}
+
+// tableRepeat is a table whose header and footer groups repeat on every page
+// it spans (CSS Tables 3 section 3.2, HTML Standard rendering: thead and
+// tfoot repeat when a table is paginated). t0 is where the table starts, t1
+// where its footer would sit, hh and hf the heights of header and footer.
+type tableRepeat struct{ t0, t1, hh, hf float64 }
+
+// repeatAt returns the table, if any, that a fragmentainer starting at y
+// continues, so its header is drawn again.
+func (fr *Fragmenter) repeatAt(y float64) *tableRepeat {
+	var best *tableRepeat
+	for i := range fr.repeats {
+		r := &fr.repeats[i]
+		if y > r.t0+fragEps && y < r.t1-fragEps && (best == nil || r.t0 > best.t0) {
+			best = r
+		}
+	}
+	return best
+}
+
+// tableAround returns the table whose body a cut at y falls in.
+func (fr *Fragmenter) tableAround(y float64) *tableRepeat {
+	var best *tableRepeat
+	for i := range fr.repeats {
+		r := &fr.repeats[i]
+		if y > r.t0+fragEps && y < r.t1-fragEps && (best == nil || r.t0 > best.t0) {
+			best = r
+		}
+	}
+	return best
+}
+
 // levelAt returns the level of point k for a fragmentainer that starts at
 // start: lines before the break within it and lines after it count against
 // orphans and widows (CSS Fragmentation 3 section 3.3).
@@ -694,19 +787,22 @@ func (fr *Fragmenter) levelAt(k int, start float64) uint8 {
 // how bad that is (0 clean, 2 inside an avoid box).
 func (fr *Fragmenter) roomAt(y, start float64) (bool, uint8) {
 	k := sort.Search(len(fr.rooms), func(i int) bool { return fr.rooms[i].lo >= y }) - 1
-	// Rooms are disjoint; the one before the first room starting at or past
-	// y is the only one that can contain y.
-	if k < 0 || k >= len(fr.rooms) {
+	// Rooms of side-by-side boxes overlap; walk back while an earlier room
+	// can still reach y.
+	found, level := false, uint8(2)
+	for ; k >= 0 && fr.reach[k] > y+fragEps; k-- {
+		r := fr.rooms[k]
+		if y > r.lo+fragEps && y < r.hi-fragEps && y > start+fragEps {
+			found = true
+			if !r.avoid {
+				level = 0
+			}
+		}
+	}
+	if !found {
 		return false, 0
 	}
-	r := fr.rooms[k]
-	if y > r.lo+fragEps && y < r.hi-fragEps && y > start+fragEps {
-		if r.avoid {
-			return true, 2
-		}
-		return true, 0
-	}
-	return false, 0
+	return true, level
 }
 
 // Balance finds the smallest column height, in steps of 1/64 px, at which
@@ -780,8 +876,17 @@ func ApplyCuts(root *Fragment, cuts []Cut, size func(i int) float64, maxDepth in
 // the strip, positioned relative to the top of the clipped f. top is the
 // strip offset of f's top.
 func sliceChildren(f *Fragment, top, lo, hi, fill float64, maxDepth, depth int, kind FragmentationKind) []*Fragment {
+	out, _ := sliceChildrenGrow(f, top, lo, hi, fill, maxDepth, depth, kind)
+	return out
+}
+
+// sliceChildrenGrow is sliceChildren that also returns how far the content
+// grew because repeated table headers were drawn above it; boxes after the
+// header move down by that much and the pieces that contain it grow.
+func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth int, kind FragmentationKind) ([]*Fragment, float64) {
 	var out []*Fragment
 	cloneTop := math.Max(top, lo)
+	acc := 0.0
 	for _, c := range f.Children {
 		ct := top + c.Y
 		cb := ct + c.H
@@ -793,7 +898,7 @@ func sliceChildren(f *Fragment, top, lo, hi, fill float64, maxDepth, depth int, 
 		if c.Kind != FragBox || c.Box == nil || c.Box.OutOfFlow && !floatPiece || c.H <= 0 || depth >= maxDepth || isMonolithicIn(c, kind) {
 			if in {
 				cc := copyFragment(c)
-				cc.Y = ct - cloneTop
+				cc.Y = ct - cloneTop + acc
 				out = append(out, cc)
 			}
 			continue
@@ -804,7 +909,7 @@ func sliceChildren(f *Fragment, top, lo, hi, fill float64, maxDepth, depth int, 
 		p := new(Fragment)
 		*p = *c
 		pt, pb := math.Max(ct, lo), math.Min(cb, hi)
-		p.Y = pt - cloneTop
+		p.Y = pt - cloneTop + acc
 		p.H = pb - pt
 		p.Continued = cb > hi+fragEps
 		if p.Continued && !(kind == FragmentPages && isTableSection(c)) {
@@ -816,13 +921,21 @@ func sliceChildren(f *Fragment, top, lo, hi, fill float64, maxDepth, depth int, 
 			p.padT = 0
 		}
 		p.contH = math.Max(0, p.H-p.padT)
-		p.Children = sliceChildren(c, ct, lo, hi, fill, maxDepth, depth+1, kind)
+		var g float64
+		p.Children, g = sliceChildrenGrow(c, ct, lo, hi, fill, maxDepth, depth+1, kind)
+		if kind == FragmentPages && (c.Box.Style.Display == DisplayTable || c.Box.Style.Display == DisplayInlineTable) {
+			g += repeatTableParts(p, c)
+		}
+		if g > 0 && !p.Continued {
+			p.H += g
+			acc += g
+		}
 		for _, k := range p.Children {
 			k.parent = p
 		}
 		out = append(out, p)
 	}
-	return out
+	return out, acc
 }
 
 // copyFragment copies a fragment subtree. Fragments of unchanged boxes are
@@ -849,4 +962,72 @@ func copyFragment(f *Fragment) *Fragment {
 		p.dst.Children = kids
 	}
 	return root
+}
+
+// repeatTableParts draws a table's header group again at the top of a piece
+// that resumes it and its footer group again below the last row of a piece
+// that carries on (CSS Tables 3 section 3.2).
+func repeatTableParts(p, strip *Fragment) (grow float64) {
+	var hd, ft *Fragment
+	firstBody := math.Inf(1)
+	for _, c := range strip.Children {
+		if c.Kind != FragBox || c.Box == nil {
+			continue
+		}
+		switch c.Box.Style.Display {
+		case DisplayTableHeaderGroup:
+			if hd == nil && c.Box.repeats {
+				hd = c
+			}
+		case DisplayTableFooterGroup:
+			if ft == nil && c.Box.repeats {
+				ft = c
+			}
+		default:
+			if c.Box.Style.Display != DisplayTableCaption {
+				firstBody = math.Min(firstBody, c.Y)
+			}
+		}
+	}
+	if hd != nil && p.Resumed {
+		gap := 0.0
+		if !math.IsInf(firstBody, 1) && firstBody >= hd.Y+hd.H {
+			gap = firstBody - (hd.Y + hd.H)
+		}
+		minY := math.Inf(1)
+		for _, k := range p.Children {
+			minY = math.Min(minY, k.Y)
+		}
+		if math.IsInf(minY, 1) {
+			minY = 0
+		}
+		delta := hd.Y + hd.H + gap - minY
+		for _, k := range p.Children {
+			k.Y += delta
+		}
+		cp := copyFragment(hd)
+		cp.Y = hd.Y
+		cp.Resumed, cp.Continued = false, false
+		p.Children = append([]*Fragment{cp}, p.Children...)
+		grow = delta
+	}
+	if ft != nil && p.Continued {
+		bottom := 0.0
+		for _, k := range p.Children {
+			if k.Kind == FragBox {
+				bottom = math.Max(bottom, k.Y+k.H)
+			}
+		}
+		gap := 0.0
+		for _, c := range strip.Children {
+			if c.Kind == FragBox && c.Box != nil && c.Box.Style.Display != DisplayTableCaption && c != ft && c != hd {
+				gap = math.Max(gap, ft.Y-(c.Y+c.H))
+			}
+		}
+		cp := copyFragment(ft)
+		cp.Y = bottom + math.Max(0, gap)
+		cp.Resumed, cp.Continued = false, false
+		p.Children = append(p.Children, cp)
+	}
+	return grow
 }

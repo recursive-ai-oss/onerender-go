@@ -317,7 +317,7 @@ func (pg *paginator) run() {
 		if len(pages) == 0 {
 			h -= strip.Y
 		}
-		cut, next, done, cur2 := fr.next(start, h, len(pages) >= pg.opts.MaxPages-1, cursor)
+		cut, next, done, cur2 := fr.nextCursor(start, h, len(pages) >= pg.opts.MaxPages-1, cursor)
 		cursor = cur2
 		pages = append(pages, pageCut{pb, strip, cut, false})
 		if done || len(pages) >= pg.opts.MaxPages {
@@ -357,8 +357,9 @@ func (pg *paginator) run() {
 		sh.parent = nil
 		sh.Children = nil
 		if !pc.blank {
-			sh.Children = sliceChildren(pc.strip, 0, pc.cut.Start, pc.cut.End, pc.cut.Start+pc.pb.Area.H, p.limits.MaxDepth, 0, FragmentPages)
-			sh.H = math.Min(pc.cut.End, pc.strip.H) - pc.cut.Start
+			var grow float64
+			sh.Children, grow = sliceChildrenGrow(pc.strip, 0, pc.cut.Start, pc.cut.End, pc.cut.Start+pc.pb.Area.H, p.limits.MaxDepth, 0, FragmentPages)
+			sh.H = math.Min(pc.cut.End, pc.strip.H) - pc.cut.Start + grow
 			sh.Continued = pc.cut.End < pc.strip.H-fragEps
 			sh.Resumed = pc.cut.Start > fragEps
 			for _, k := range sh.Children {
