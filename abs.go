@@ -96,6 +96,8 @@ func (c *layoutCtx) placeAbs(pd pendingPos, cbFrag *Fragment, cb Rect) {
 		x = cb.X + lv + e.ml
 	case !rAuto:
 		x = cb.X + cbW - rv - e.mr - f.W
+	case pd.sx.set:
+		x = staticX + pd.sx.offset(f.W+e.ml+e.mr) + e.ml
 	default:
 		if rtl {
 			x = staticX - e.mr - f.W
@@ -121,6 +123,8 @@ func (c *layoutCtx) placeAbs(pd pendingPos, cbFrag *Fragment, cb Rect) {
 		y = cb.Y + tv + e.mt
 	case !bAuto:
 		y = cb.Y + cbH - bv - e.mb - totalH
+	case pd.sy.set:
+		y = staticY + pd.sy.offset(totalH+e.mt+e.mb) + e.mt
 	default:
 		y = staticY + e.mt
 	}
