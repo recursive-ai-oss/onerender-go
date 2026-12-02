@@ -45,7 +45,8 @@ func (t *Tree) SetPseudo(owner NodeID, which Pseudo, style *Style) {
 		return
 	}
 	id := t.alloc(node{kind: NodeElement, tag: pseudoTags[which], style: style, pseudo: which, owner: owner})
-	*slot = id
+	// alloc may have grown the node slice, so the slot is looked up again.
+	*t.pseudoSlot(owner, which) = id
 	switch which {
 	case PseudoMarker:
 		t.InsertBefore(owner, id, t.nodes[owner].first)
