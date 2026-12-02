@@ -65,6 +65,7 @@ type Page struct {
 	nodeDOM []int32  // NodeID -> onehtml node index
 
 	forms            *formsState
+	evt              *eventTable
 	nodeFrags        [][]fragRect
 	laidOut          bool
 	scrollX, scrollY float64 // the viewport offsets, also in scrolls
@@ -139,10 +140,12 @@ func (p *Page) limitHit(what string) {
 var ErrNoRoot = errors.New("onerender: the page has no root element")
 
 func (p *Page) styleContext() onehtml.StyleContext {
-	return onehtml.StyleContext{
+	ctx := onehtml.StyleContext{
 		Print: p.opts.Print, ViewportWidth: p.opts.Width, ViewportHeight: p.opts.Height,
 		DarkScheme: p.opts.DarkScheme, ReducedMotion: p.opts.ReducedMotion, DevicePixelRatio: p.opts.DevicePixelRatio,
 	}
+	p.styleInteraction(&ctx)
+	return ctx
 }
 
 // LoadDocument builds the styled tree from a parsed document: it computes

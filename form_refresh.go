@@ -11,6 +11,7 @@ import (
 // interaction with them.
 type formsState struct {
 	ctls map[NodeID]*ctl
+	in   *interaction
 }
 
 func (p *Page) formsOf() *formsState {
@@ -109,7 +110,7 @@ func (p *Page) initControl(id NodeID, c *ctl) {
 	case ckText:
 		v, _ := t.Attr(id, "value")
 		c.value = sanitizeText(c.typ, v)
-		c.selStart, c.selEnd = 0, 0
+		c.selA, c.selF = 0, 0
 	case ckTextarea:
 		v, _ := t.Attr(id, "\x00default")
 		c.value = normalizeNewlines(v)
@@ -455,11 +456,11 @@ func (c *ctl) visibleText() string {
 // clampSel keeps the selection inside the value.
 func (c *ctl) clampSel() {
 	n := utf16Len(c.value)
-	if c.selStart > n {
-		c.selStart = n
+	if c.selA > n {
+		c.selA = n
 	}
-	if c.selEnd > n {
-		c.selEnd = n
+	if c.selF > n {
+		c.selF = n
 	}
 }
 
@@ -598,4 +599,16 @@ func (p *Page) ctlShrinks(b *Box) bool {
 		return true
 	}
 	return false
+}
+
+// Fraction returns the position of a progress element (0 to 1, -1 when it
+// has no value, as the position attribute) or the filled share of a meter.
+func (p *Page) Fraction(id NodeID) (float64, bool) {
+	switch p.tree.Tag(id) {
+	case "progress":
+		return progressFraction(p.tree, id), true
+	case "meter":
+		return meterFraction(p.tree, id), true
+	}
+	return 0, false
 }

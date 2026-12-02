@@ -2,6 +2,7 @@ package onerender
 
 import (
 	"math"
+	"regexp"
 	"strconv"
 )
 
@@ -312,4 +313,25 @@ func meterFraction(t *Tree, id NodeID) float64 {
 		return 0
 	}
 	return (v - min) / (max - min)
+}
+
+var patternCache = map[string]*regexp.Regexp{}
+
+// patternMatches reports whether a value matches an input's pattern
+// attribute, which must match the whole value (HTML Standard section
+// 4.10.5.3.6). A pattern that does not compile matches everything.
+func patternMatches(pat, v string) bool {
+	re, ok := patternCache[pat]
+	if !ok {
+		if len(patternCache) > 256 {
+			patternCache = map[string]*regexp.Regexp{}
+		}
+		var err error
+		re, err = regexp.Compile("^(?:" + pat + ")$")
+		if err != nil {
+			re = nil
+		}
+		patternCache[pat] = re
+	}
+	return re == nil || re.MatchString(v)
 }

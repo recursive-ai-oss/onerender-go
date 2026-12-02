@@ -52,9 +52,9 @@ type ctl struct {
 	checked      bool
 	checkedDirty bool
 	indet        bool
-	selStart     int // UTF-16 units into value
-	selEnd       int
-	selBack      bool // the selection's anchor is at its end
+	indetDirty   bool
+	selA, selF   int // the selection's anchor and focus, UTF-16 units into value
+	lastEdit     string
 	scrollL      float64
 	scrollT      float64
 	selIndex     int   // select: the selected option, -1 for none (single select)
