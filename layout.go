@@ -334,7 +334,7 @@ func (c *layoutCtx) resolveInlineSize(b *Box, e *edgeSet, in *flowIn, shrink boo
 					// A definite height gives an automatic width through the
 					// preferred aspect ratio (CSS Sizing 4 section 5.1).
 					cw = aspectWidth(st, hv, e)
-				} else if shrink && w.Kind != LengthStretch {
+				} else if (shrink || c.p.ctlShrinks(b)) && w.Kind != LengthStretch {
 					mn, mx := c.intrinsicBox(b)
 					avail := math.Max(0, fixedCB-ml-mr-bp)
 					cw = math.Min(mx, math.Max(mn, avail))

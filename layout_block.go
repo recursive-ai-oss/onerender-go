@@ -558,16 +558,33 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 	boxFrag.contHDef = hDef
 	boxFrag.Children = kids
 	centerDY := 0.0
-	if c.p.ctlCenter(b) && len(kids) > 0 {
+	if cc := c.p.control(b.Node); cc != nil && cc.center && b.Kind == BoxBlock {
 		// A control's content sits in the middle of a box taller (or
 		// shorter) than it (observed in browsers).
-		used := cursor + strut.sum() - contentTop
-		if inlineMode {
-			used = cursor - contentTop
+		used := cc.autoH
+		if used == 0 {
+			used = cursor + strut.sum() - contentTop
+			if inlineMode {
+				used = cursor - contentTop
+			}
 		}
-		centerDY = ((contentBottom - contentTop) - room.bottom - used) / 2
-		if b.Kind == BoxBlock && centerDY != 0 && c.p.ctlKeepTop(b) {
-			centerDY = math.Max(centerDY, 0)
+		if len(kids) > 0 || cc.autoH > 0 {
+			centerDY = ((contentBottom - contentTop) - room.bottom - used) / 2
+		}
+		if cc.autoH > 0 {
+			line, m, _ := c.p.lineBox(st)
+			bl := (line-(m.ascent+m.descent))/2 + m.ascent
+			if !haveBase {
+				firstBase, lastBase, haveBase = e.bt+e.pt+bl, e.bt+e.pt+bl+0, true
+				firstBase += centerDY
+				lastBase += centerDY
+			} else {
+				firstBase += centerDY
+				lastBase += centerDY
+			}
+		} else if haveBase {
+			firstBase += centerDY
+			lastBase += centerDY
 		}
 	}
 	for _, k := range kids {

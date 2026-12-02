@@ -499,9 +499,14 @@ func (c *layoutCtx) layoutAtomic(b *Box, it *item, in inlineIn) {
 	// With no line box to take a baseline from, the baseline is the bottom
 	// margin edge (CSS 2.2 section 10.8.1).
 	base := f.H + e.mb
-	if f.hasBase && (st.OverflowX == OverflowVisible && st.OverflowY == OverflowVisible || st.IsFlexContainer()) && b.Kind != BoxReplaced {
+	if cc := c.p.control(b.Node); cc != nil && b.Kind == BoxReplaced && (cc.kind == ckRange || cc.kind == ckCheckbox || cc.kind == ckRadio) {
+		base = f.H // a toggle or slider sits on the bottom border edge (observed in browsers)
+	}
+	cc2 := c.p.control(b.Node)
+	isCtl := cc2 != nil && (cc2.kind == ckText || cc2.kind == ckSelectMenu || cc2.kind == ckInputButton || cc2.kind == ckSelectList)
+	if f.hasBase && (st.OverflowX == OverflowVisible && st.OverflowY == OverflowVisible || st.IsFlexContainer() || isCtl) && b.Kind != BoxReplaced {
 		base = f.lastBase
-		if st.IsFlexContainer() {
+		if st.IsFlexContainer() || isCtl {
 			// A flex container takes its first baseline (CSS Flexible Box
 			// Layout 1 section 8.5).
 			base = f.baseline

@@ -53,7 +53,8 @@ input[type=range] {
   box-sizing: border-box; background-color: initial; border: initial; padding: initial; cursor: default;
   margin: 2px; color: light-dark(#101010, #ffffff);
 }
-input[type=file], input[type=color], input[type=image] { }
+input[type=image] { border: 0; padding: 0; background: none; }
+optgroup > option { padding-left: 20px; }
 input[type=hidden] { display: none !important; }
 progress, meter {
   box-sizing: border-box; display: inline-block; vertical-align: -0.2em; width: 10em; height: 1em;

@@ -353,7 +353,11 @@ func (p *Page) refreshControl(id NodeID, c *ctl) {
 		cols := atoiClamp(attrOr(t, id, "cols"), 20, 1, 1<<20)
 		rows := atoiClamp(attrOr(t, id, "rows"), 2, 1, 1<<20)
 		avg, _ := avgCharWidths(ff, st.FontSize)
-		c.autoW = math.Round(float64(cols)*avg) + 15
+		avg = roundAvg(avg)
+		c.autoW = math.Round(float64(cols) * avg)
+		if st.OverflowY == OverflowAuto || st.OverflowY == OverflowScroll {
+			c.autoW += 15 // room for a scrollbar, hidden or not (observed in browsers)
+		}
 		c.autoH = float64(rows) * line
 	case ckInputButton:
 		label, ok := t.Attr(id, "value")
@@ -373,6 +377,9 @@ func (p *Page) refreshControl(id NodeID, c *ctl) {
 		c.center = true
 	case ckCheckbox, ckRadio:
 		c.w, c.h = 13, 13
+		if p.appearanceNone(id) {
+			c.w, c.h = 0, 0
+		}
 	case ckRange:
 		c.w, c.h = 129, 16
 		if !c.dirty {
@@ -404,7 +411,11 @@ func (p *Page) refreshControl(id NodeID, c *ctl) {
 		p.setSynthText(id, c, label)
 		maxw := 0.0
 		for _, o := range opts {
-			if w := p.measureString(st, p.optionLabel(o)); w > maxw {
+			w := p.measureString(st, p.optionLabel(o))
+			if t.nodes[t.nodes[o].parent].tag == "optgroup" {
+				w += 15 // options of a group are indented (observed in browsers)
+			}
+			if w > maxw {
 				maxw = w
 			}
 		}
@@ -414,12 +425,16 @@ func (p *Page) refreshControl(id NodeID, c *ctl) {
 	case ckSelectList:
 		p.syncSelect(id, c)
 		rows := listRows(t, id)
-		oh := math.Max(line, math.Floor(1.2*st.FontSize)) + 1
+		oh := math.Max(line, optMinHeight(st.FontSize)) + 1
 		c.autoH = float64(rows) * oh
 	case ckOptgroup:
 		p.setOptgroupLabel(id, c)
 	}
 }
+
+// optMinHeight is the least height of a listbox row: 1.2em, floored (observed
+// in browsers); the product is taken to 1/64 px first, as layout units are.
+func optMinHeight(fs float64) float64 { return math.Floor(math.Round(1.2*fs*64) / 64) }
 
 func attrOr(t *Tree, id NodeID, name string) string {
 	v, _ := t.Attr(id, name)
@@ -554,4 +569,33 @@ func domAttrs(n onehtml.Node) []Attr {
 		out = append(out, Attr{Name: "\x00default", Value: n.TextContent()})
 	}
 	return out
+}
+
+// appearanceNone reports whether the element's appearance is none, which
+// makes a control an ordinary box.
+func (p *Page) appearanceNone(id NodeID) bool {
+	n := p.DOMNode(id)
+	if !n.Valid() || p.styles == nil {
+		return false
+	}
+	cs := p.styles.ComputedStyle(n)
+	return cs != nil && cs.Get("appearance") == "none"
+}
+
+// ctlShrinks reports whether a control's automatic width is its content
+// width even in block flow (a button, text field or select is not stretched
+// by its container; observed in browsers).
+func (p *Page) ctlShrinks(b *Box) bool {
+	if p.forms == nil || b.Node == NoNode {
+		return false
+	}
+	c := p.forms.ctls[b.Node]
+	if c == nil {
+		return false
+	}
+	switch c.kind {
+	case ckButton, ckInputButton, ckText, ckTextarea, ckSelectMenu, ckSelectList:
+		return true
+	}
+	return false
 }
