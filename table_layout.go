@@ -351,9 +351,25 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 		m.cols[j].w = colW[j]
 	}
 	colX, _ := trackStarts(te.bl+te.pl, sH, colW, func(i int) bool { return m.cols[i].collapsed })
-	cellW := func(cl *tblCell) float64 {
+	// A right-to-left table lays its columns out from the right edge.
+	rtl := st.Direction == DirectionRTL
+	if rtl {
+		lo, hi := te.bl+te.pl, W-te.br-te.pr
+		for j := range colX {
+			colX[j] = lo + hi - (colX[j] + colW[j])
+		}
+	}
+	// cellSpan returns the left edge and width of the columns a cell covers.
+	cellSpan := func(cl *tblCell) (x, w float64) {
 		last := cl.col + cl.cs - 1
-		return colX[last] + colW[last] - colX[cl.col]
+		if rtl {
+			return colX[last], colX[cl.col] + colW[cl.col] - colX[last]
+		}
+		return colX[cl.col], colX[last] + colW[last] - colX[cl.col]
+	}
+	cellW := func(cl *tblCell) float64 {
+		_, w := cellSpan(cl)
+		return w
 	}
 
 	// Top captions.
@@ -571,8 +587,8 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 				lastJ = j
 			}
 		}
-		rowsX0 = colX[first]
-		rowsW = colX[lastJ] + colW[lastJ] - colX[first]
+		x0, x1 := math.Min(colX[first], colX[lastJ]), math.Max(colX[first]+colW[first], colX[lastJ]+colW[lastJ])
+		rowsX0, rowsW = x0, x1-x0
 	}
 	firstRowY, lastRowEnd := gridY+te.bt+te.pt, gridY+te.bt+te.pt
 	haveRow := false
@@ -614,6 +630,14 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 	}
 
 	// Rows, groups and cells.
+	fbase, fbaseOK := 0.0, false
+	firstLive := -1
+	for r := range m.rows {
+		if !m.rows[r].collapsed {
+			firstLive = r
+			break
+		}
+	}
 	rowFrags := make([]*Fragment, len(m.rows))
 	for r := range m.rows {
 		row := &m.rows[r]
@@ -629,7 +653,8 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 		r := cl.row
 		if m.rows[r].collapsed {
 			// The cells of a collapsed row take no room and show nothing.
-			cl.frag.X, cl.frag.Y, cl.frag.H = colX[cl.col]-rowsX0, 0, 0
+			cx, _ := cellSpan(cl)
+			cl.frag.X, cl.frag.Y, cl.frag.H = cx-rowsX0, 0, 0
 			cl.frag.W = cellW(cl)
 			cl.frag.Children = nil
 			cl.frag.parent = rowFrags[r]
@@ -642,6 +667,7 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 		}
 		H := rowY[last] + rowH[last] - rowY[cl.row]
 		cf := cl.frag
+		cb0 := cl.box
 		var dy float64
 		switch cl.valign {
 		case 0:
@@ -659,25 +685,28 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 		if dy < 0 {
 			dy = 0
 		}
+		if !fbaseOK && cl.row == firstLive {
+			// The table's baseline is its first row's: the shared cell
+			// baseline, or the bottom of the content when no cell aligns to a
+			// baseline (observed in browsers).
+			if hasBase[cl.row] {
+				fbase = rowY[cl.row] + rowBase[cl.row]
+			} else {
+				fbase = rowY[cl.row] + rowH[cl.row] - cellBottomBP(cb0)
+			}
+			fbaseOK = true
+		}
 		if dy != 0 {
 			for _, k := range cf.Children {
 				k.Y += dy
 			}
 		}
-		cf.X, cf.Y, cf.W, cf.H = colX[cl.col]-rowsX0, 0, cellW(cl), H
+		cx, cw := cellSpan(cl)
+		cf.X, cf.Y, cf.W, cf.H = cx-rowsX0, 0, cw, H
 		cf.contH = math.Max(0, H-(cf.H-cf.contH))
 		rf := rowFrags[cl.row]
 		cf.parent = rf
 		rf.Children = append(rf.Children, cf)
-	}
-	// Baseline of the table: the first row's (CSS 2.2 section 17.5.1 for
-	// inline tables).
-	fbase, fbaseOK := 0.0, false
-	for r := range m.rows {
-		if !m.rows[r].collapsed {
-			fbase, fbaseOK = rowY[r]+rowBase[r], true
-			break
-		}
 	}
 	// Assemble: groups hold their rows; rows of no group sit in the table.
 	gf := make([]*Fragment, len(m.groups))
@@ -735,7 +764,9 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 		k.parent = frag
 		c.applyRelative(k, W)
 	}
-	if fbaseOK {
+	if fbaseOK && b.Atomic {
+		// Only an inline table has a baseline; a block-level table gives its
+		// container none (observed in browsers).
 		frag.hasBase, frag.baseline, frag.lastBase = true, fbase, fbase
 	}
 	if cbForAbs {
