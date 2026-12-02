@@ -1,5 +1,7 @@
 package onerender
 
+import "math"
+
 // FlexDirection is the computed flex-direction.
 type FlexDirection uint8
 
@@ -111,6 +113,8 @@ func parseFlexComputed(st *Style, get func(string) string) {
 	if f.Shrink < 0 {
 		f.Shrink = 0
 	}
+	// Absurd factors would overflow the sums of the algorithm.
+	f.Grow, f.Shrink = math.Min(f.Grow, flexHuge), math.Min(f.Shrink, flexHuge)
 	if b := get("flex-basis"); b == "content" {
 		f.BasisContent = true
 	} else {

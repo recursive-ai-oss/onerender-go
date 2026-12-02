@@ -2,6 +2,7 @@ package onerender
 
 import (
 	"fmt"
+	"math"
 	"strings"
 	"testing"
 )
@@ -156,4 +157,115 @@ func TestFlexIncrementalInlineFlex(t *testing.T) {
 	if diff := editDiff(t, src, replaceText(1, "a much longer first label")); diff != "" {
 		t.Fatal(diff)
 	}
+}
+
+func FuzzFlexLayout(f *testing.F) {
+	f.Add(`<div class=c><div>a</div><div>b</div><span>c</span>text</div>`, `.c{display:flex;gap:4px}.c>*{flex:1}`, 300.0, 200.0)
+	f.Add(`<div class=c><div style="margin:auto">a</div><p>b</p><img width=3 height=4></div>`, `.c{display:flex;flex-flow:column wrap-reverse;height:50px;align-content:space-around}`, 100.0, 100.0)
+	f.Add(`<div class=c><div>a</div><div style="position:absolute">b</div><div style="order:-3">c</div></div>`, `.c{display:inline-flex;direction:rtl;justify-content:safe center;align-items:last baseline}.c div{flex:1e308 1e308 1e308px;min-width:-1px}`, 50.0, 50.0)
+	f.Add(`<div class=c><div class=c><div class=c>x</div></div></div>`, `.c{display:flex;flex-direction:column;width:calc(100% + 1e9px);gap:50%}`, 1e5, 1e5)
+	f.Fuzz(func(t *testing.T, html, css string, w, h float64) {
+		if math.IsNaN(w) || math.IsNaN(h) || math.IsInf(w, 0) || math.IsInf(h, 0) {
+			return
+		}
+		src := "<style>" + css + "</style>" + html
+		p := fuzzPage(t, src, w, h)
+		if p == nil {
+			return
+		}
+		p.Layout()
+		checkGeometry(t, p)
+		first := dumpGeometry(p)
+		q := fuzzPage(t, src, w, h)
+		q.Layout()
+		if dumpGeometry(q) != first {
+			t.Fatal("two pages from the same input differ")
+		}
+	})
+}
+
+// flexUIHTML is a 1,000-node UI built from flex containers: a toolbar and
+// rows of an icon, a growing label, a value and two buttons.
+func flexUIHTML(rows int) string {
+	var sb strings.Builder
+	sb.WriteString(`<style>
+body{margin:0;font:14px/20px 'Liberation Sans'}
+.bar{display:flex;gap:8px;align-items:center;padding:8px 12px;height:40px}
+.bar b{flex:none;width:120px}
+.list{display:flex;flex-direction:column;gap:2px;padding:8px}
+.row{display:flex;align-items:center;gap:8px;padding:4px 8px;border:1px solid #ccc;height:28px}
+.row i{flex:none;width:20px;height:20px}
+.row .l{flex:1;min-width:0;overflow:hidden}
+.row .v{flex:none;width:80px;text-align:right}
+.row u{flex:none;width:40px;height:20px}
+</style><div class=bar><b>One</b><b>Two</b><b>Three</b></div><div class=list id=list>`)
+	for i := 0; i < rows; i++ {
+		fmt.Fprintf(&sb, `<div class=row id=r%d><i></i><span class=l>Item number %d</span><span class=v>%d</span><u></u><u></u></div>`, i, i, i*7%1000)
+	}
+	sb.WriteString(`</div>`)
+	return sb.String()
+}
+
+func BenchmarkFlexUILayout(b *testing.B) {
+	doc := parseHTML(b, flexUIHTML(125))
+	p := benchPage(b, doc, 1000, 700)
+	if n := elementCount(p); n < 1000 {
+		b.Fatalf("only %d nodes", n)
+	}
+	if r := rectOf(b, p, "r3"); r.W != 1000-16 || r.H != 38 {
+		b.Fatalf("unexpected row geometry %v", r)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		q := NewPage(Options{Width: 1000, Height: 700, Fonts: loadTestFonts(b)})
+		if err := q.LoadDocument(doc); err != nil {
+			b.Fatal(err)
+		}
+		q.Layout()
+	}
+}
+
+// BenchmarkFlexUIRelayoutAfterTextChange measures the layout after one item's
+// text changed.
+func BenchmarkFlexUIRelayoutAfterTextChange(b *testing.B) {
+	doc := parseHTML(b, flexUIHTML(125))
+	p := benchPage(b, doc, 1000, 700)
+	t := p.Tree()
+	row := byID(b, p, "r60")
+	label := t.NextSibling(t.FirstChild(row))
+	txt := t.FirstChild(label)
+	if t.Kind(txt) != NodeText {
+		b.Fatal("no label text")
+	}
+	flip := false
+	edit := func() {
+		flip = !flip
+		s := "Item number 60"
+		if flip {
+			s = "Item number 60 with a longer label"
+		}
+		t.SetText(txt, s)
+		p.Layout()
+	}
+	edit()
+	got := dumpGeometry(p)
+	ref := newTestPage(b, flexUIHTML(125), 1000, 700)
+	ref.Tree().SetText(firstTextOf(b, ref, "r60", 1), "Item number 60 with a longer label")
+	ref.Layout()
+	if dumpGeometry(ref) != got {
+		b.Fatal("relayout after a text change differs from a full layout")
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		edit()
+	}
+}
+
+func firstTextOf(tb testing.TB, p *Page, id string, child int) NodeID {
+	t := p.Tree()
+	n := t.FirstChild(byID(tb, p, id))
+	for i := 0; i < child; i++ {
+		n = t.NextSibling(n)
+	}
+	return t.FirstChild(n)
 }

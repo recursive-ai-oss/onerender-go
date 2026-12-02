@@ -68,8 +68,8 @@ type flexItem struct {
 	stretch                bool
 	frag                   *Fragment
 	posMain, posCross      float64 // flex-start offsets of the outer margin box
-	baseOff, lastOff       float64 // baselines measured from the flex cross-start of the border box
-	hasBase                bool
+	minLazy                bool    // minM is not measured yet
+	minCrossW              float64 // the cross size to measure it at
 }
 
 func (it *flexItem) outerExtraMain() float64 { return it.pbM + it.mMS + it.mME }
@@ -99,12 +99,11 @@ type flexIn struct {
 
 // flexOut is the result of laying out a flex container's content.
 type flexOut struct {
-	kids          []*Fragment // positioned through absX and absY, content box coordinates
-	height        float64     // inner height
-	hasBase       bool
-	first, last   float64 // baselines from the content box top
-	abs           []flexAbsBox
-	itemsOverflow bool
+	kids        []*Fragment // positioned through absX and absY, content box coordinates
+	height      float64     // inner height
+	hasBase     bool
+	first, last float64 // baselines from the content box top
+	abs         []flexAbsBox
 }
 
 // flexRun carries the state of one container's layout.
@@ -255,6 +254,9 @@ func (fx *flexRun) prepare(it *flexItem) {
 	}
 	it.mMS, it.mME, it.aMS, it.aME = fx.ax.mainMargins(&it.e)
 	it.mCS, it.mCE, it.aCS, it.aCE = fx.ax.crossMargins(&it.e)
+	// visibility: collapse on an item behaves as hidden here: browsers keep
+	// the item's main size and its place in the line, so nothing special is
+	// done for it (observed in browsers; the specification would drop it).
 	it.mMS, it.mME, it.mCS, it.mCE = flexFinite(it.mMS), flexFinite(it.mME), flexFinite(it.mCS), flexFinite(it.mCE)
 	it.pbM, it.pbC = flexFinite(it.pbM), flexFinite(it.pbC)
 	it.ratio = fx.itemRatio(it)
@@ -574,6 +576,12 @@ func (fx *flexRun) baseSize(it *flexItem) {
 				suggest = h
 			} else if it.ratio > 0 && (it.okC || it.stretch) {
 				suggest = fx.heightFromWidth(it, crossW-it.pbC)
+			} else if it.okM && fl.Basis.Kind == LengthAuto && !fl.BasisContent {
+				// The base size is the specified size and the automatic
+				// minimum is never above it, so the content height is only
+				// needed if the item is asked to shrink.
+				it.minLazy, it.minCrossW = true, crossW
+				suggest = 0
 			} else {
 				suggest = fx.contentHeight(it, crossW)
 			}
@@ -588,6 +596,20 @@ func (fx *flexRun) baseSize(it *flexItem) {
 		it.maxM = math.Inf(1)
 	}
 	it.hypo = clampSize(base, it.minM, it.maxM)
+}
+
+// minFor returns the minimum main size to clamp a candidate size v with,
+// measuring the content of an item only when v goes below its base size.
+func (fx *flexRun) minFor(it *flexItem, v float64) float64 {
+	if it.minLazy {
+		if v >= it.base {
+			return 0
+		}
+		it.minLazy = false
+		suggest := math.Min(fx.contentHeight(it, it.minCrossW), it.specM)
+		it.minM = flexFinite(math.Max(0, math.Min(suggest, it.maxM)))
+	}
+	return it.minM
 }
 
 // breakLines collects items into flex lines (section 9.3).
@@ -705,7 +727,7 @@ func (fx *flexRun) resolveFlexible(ln *flexLine) {
 			if it.frozen {
 				continue
 			}
-			v := clampSize(it.target, it.minM, it.maxM)
+			v := clampSize(it.target, fx.minFor(it, it.target), it.maxM)
 			vs = append(vs, viol{it, v - it.target})
 			total += v - it.target
 		}
@@ -719,13 +741,13 @@ func (fx *flexRun) resolveFlexible(ln *flexLine) {
 				x.it.frozen = true
 			}
 			if x.it.frozen {
-				x.it.target = clampSize(x.it.target, x.it.minM, x.it.maxM)
+				x.it.target = clampSize(x.it.target, fx.minFor(x.it, x.it.target), x.it.maxM)
 			}
 		}
 	}
 	for _, it := range items {
 		if !it.frozen {
-			it.target = clampSize(it.target, it.minM, it.maxM)
+			it.target = clampSize(it.target, fx.minFor(it, it.target), it.maxM)
 			it.frozen = true
 		}
 	}
