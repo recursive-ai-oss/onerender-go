@@ -51,8 +51,10 @@ type Box struct {
 	cache      layoutCache
 	replaced   *replacedInfo
 	queued     bool
-	splitAfter bool // an inline box continued after a block it contains
-	fieldset   bool // the box of a fieldset element, which makes its own formatting context
+	splitAfter bool   // an inline box continued after a block it contains
+	fieldset   bool   // the box of a fieldset element, which makes its own formatting context
+	bars       barSet // the scrollbars the box showed in its last layout
+	ovProp     bool   // its overflow moved to the viewport
 	// marker is the outside ::marker box of a list item; it sits outside the
 	// content box and takes no part in the flow.
 	marker *Box
@@ -537,5 +539,3 @@ func (p *Page) dropBoxes(id NodeID) {
 		p.boxOf[id] = nil
 	}
 }
-
-

@@ -95,6 +95,32 @@ type absRec struct {
 	box   *Box
 	x, y  float64
 	fixed bool
+	// rtl marks a static position measured from the box's right edge: the
+	// box extends leftwards from x.
+	rtl bool
+	// cb is the positioned inline box the box is placed against, nil when
+	// the containing block is a block container or the viewport.
+	cb *Box
+}
+
+// inlineCB returns the innermost open inline box around an item that is the
+// containing block of absolutely positioned (or, for fixed, transformed)
+// descendants.
+func (pa *para) inlineCB(item int, fixed bool) *Box {
+	for i := pa.items[item].parent; i >= 0; i = pa.items[i].parent {
+		b := pa.items[i].box
+		if b == nil {
+			continue
+		}
+		if fixed {
+			if isFixedContainingBlock(b.Style) {
+				return b
+			}
+		} else if isAbsContainingBlock(b.Style) {
+			return b
+		}
+	}
+	return nil
 }
 
 type inlineOut struct {
@@ -485,6 +511,37 @@ func (c *layoutCtx) buildAtoms(pa *para) {
 			pa.atoms = append(pa.atoms, atom{kind: aBreak, item: i, s: it.s, e: it.e, level: uint8(pa.levels[runeAt(it.s)])})
 		}
 	}
+	// An out-of-flow box takes the direction of the text around it when both
+	// sides agree, and the paragraph's otherwise: the rule bidi gives a
+	// neutral between two runs (UAX #9, rules N1 and N2). It decides which
+	// edge its static position is measured from.
+	paraLevel := uint8(0)
+	if pa.dir == DirectionRTL {
+		paraLevel = 1
+	}
+	for k := range pa.atoms {
+		if pa.atoms[k].kind != aAbs {
+			continue
+		}
+		lv := paraLevel
+		prev, next := -1, -1
+		for j := k - 1; j >= 0; j-- {
+			if kd := pa.atoms[j].kind; kd == aText || kd == aAtomic {
+				prev = int(pa.atoms[j].level)
+				break
+			}
+		}
+		for j := k + 1; j < len(pa.atoms); j++ {
+			if kd := pa.atoms[j].kind; kd == aText || kd == aAtomic {
+				next = int(pa.atoms[j].level)
+				break
+			}
+		}
+		if prev >= 0 && prev == next {
+			lv = uint8(prev)
+		}
+		pa.atoms[k].level = lv
+	}
 	// A break opportunity before an atom needs the previous atom to end at it.
 	for k := range pa.atoms {
 		a := &pa.atoms[k]
@@ -605,7 +662,8 @@ func (c *layoutCtx) breakLines(b *Box, pa *para, in inlineIn) inlineOut {
 					placeFloat(it.box, y)
 				}
 			} else {
-				out.abs = append(out.abs, absRec{box: it.box, x: in.x, y: y, fixed: it.box.Style.Position == PositionFixed})
+				fx := it.box.Style.Position == PositionFixed
+				out.abs = append(out.abs, absRec{box: it.box, x: c.emptyLineX(st, in, pa, i), y: y, fixed: fx, rtl: pa.atoms[i].level&1 == 1, cb: pa.inlineCB(pa.atoms[i].item, fx)})
 			}
 			i++
 		}
@@ -955,4 +1013,44 @@ func carryBreaksPastControls(ps []byte, brk []uint8) {
 		}
 		_ = start
 	}
+}
+
+// emptyLineX is the inline position a box taken out of the flow at the start
+// of a line has when nothing else is on the line: where an empty line's
+// alignment puts it. When content follows on the line it starts at the
+// line's start edge.
+func (c *layoutCtx) emptyLineX(st *Style, in inlineIn, pa *para, i int) float64 {
+	for _, a := range pa.atoms[i:] {
+		if a.kind != aAbs && a.kind != aFloat {
+			return in.x
+		}
+	}
+	return emptyLineAlignX(st, pa.dir == DirectionRTL, in.x, in.w)
+}
+
+// emptyLineAlignX is the position text-align gives an empty line spanning
+// [x, x+w].
+func emptyLineAlignX(st *Style, rtl bool, x, w float64) float64 {
+	al := st.TextAlign
+	switch al {
+	case TextAlignStart, TextAlignJustify, TextAlignJustifyAll, TextAlignMatchParent, TextAlignAuto:
+		if rtl {
+			al = TextAlignRight
+		} else {
+			al = TextAlignLeft
+		}
+	case TextAlignEnd:
+		if rtl {
+			al = TextAlignLeft
+		} else {
+			al = TextAlignRight
+		}
+	}
+	switch al {
+	case TextAlignCenter:
+		return x + w/2
+	case TextAlignRight:
+		return x + w
+	}
+	return x
 }

@@ -201,6 +201,7 @@ func parseComputed(st *Style, cs *onehtml.ComputedStyle, dpr float64) {
 	}
 	parseFragmentStyle(st, cs)
 	parseGeneratedStyle(st, cs)
+	parseComputedPosition(st, get)
 }
 
 func originLength(s string, axis int) Length {
