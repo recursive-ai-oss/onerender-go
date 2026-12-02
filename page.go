@@ -66,6 +66,7 @@ type Page struct {
 	styleOpts []onehtml.StyleOption
 
 	nodeFrags        [][]fragRect
+	indexed          bool // nodeFrags describes the current fragment tree
 	laidOut          bool
 	scrollX, scrollY float64 // the viewport offsets, also in scrolls
 	scrolls          [][2]float64
@@ -188,7 +189,7 @@ func (p *Page) Layout() {
 	p.vpBars = bars
 	p.root = f
 	p.laidOut = true
-	p.indexFragments()
+	p.indexed = false
 }
 
 // propagateOverflow decides whose overflow the viewport uses: the root
@@ -312,11 +313,11 @@ func (p *Page) indexFragments() {
 // without a box has none. A box under a transform is reported as the
 // bounding box of its transformed corners, as browsers do.
 func (p *Page) Rects(id NodeID) []Rect {
-	if p.tree.Kind(id) != NodeElement || int(id) >= len(p.nodeFrags) {
+	if p.tree.Kind(id) != NodeElement || int(id) >= len(p.fragIndex()) {
 		return nil
 	}
 	var out []Rect
-	for _, fr := range p.nodeFrags[id] {
+	for _, fr := range p.fragIndex()[id] {
 		if fr.text {
 			continue
 		}
@@ -353,11 +354,11 @@ func (p *Page) BoundingClientRect(id NodeID) (Rect, bool) {
 // TextRects returns the rectangles of the text fragments of a text node, one
 // per line piece (Range.getClientRects over the node).
 func (p *Page) TextRects(id NodeID) []Rect {
-	if p.tree.Kind(id) != NodeText || int(id) >= len(p.nodeFrags) {
+	if p.tree.Kind(id) != NodeText || int(id) >= len(p.fragIndex()) {
 		return nil
 	}
 	var out []Rect
-	for _, fr := range p.nodeFrags[id] {
+	for _, fr := range p.fragIndex()[id] {
 		out = append(out, p.shifted(fr))
 	}
 	return out
@@ -394,4 +395,15 @@ func docUsesExCh(doc *onehtml.Document) bool {
 		}
 	}
 	return false
+}
+
+// fragIndex returns the fragments of every node, building the index from the
+// fragment tree on first use after a layout. Layout itself does not build it:
+// a host that only edits and lays out pays nothing for queries it never makes.
+func (p *Page) fragIndex() [][]fragRect {
+	if !p.indexed {
+		p.indexFragments()
+		p.indexed = true
+	}
+	return p.nodeFrags
 }
