@@ -30,6 +30,9 @@ type Options struct {
 	NoUserAgentStyles bool
 	// Limits bound the work done on hostile input.
 	Limits Limits
+	// Scrollbars chooses whether scrollbars take room in layout (default
+	// [ScrollbarsHidden]).
+	Scrollbars ScrollbarMode
 }
 
 // Rect is a rectangle in CSS px.
@@ -60,14 +63,19 @@ type Page struct {
 
 	nodeFrags        [][]fragRect
 	laidOut          bool
-	scrollX, scrollY float64
+	scrollX, scrollY float64 // the viewport offsets, also in scrolls
+	scrolls          [][2]float64
+	scrollGen        uint64
+	vpBars           barSet
 	docW             float64
 	docH             float64
 }
 
 type fragRect struct {
-	f    *Fragment
-	r    Rect
+	f *Fragment
+	r Rect // the layout border box in document coordinates
+	// b is r after the transforms of the fragment and its ancestors.
+	b    Rect
 	text bool
 }
 
@@ -379,15 +387,101 @@ func (p *Page) Layout() {
 		p.root = nil
 		return
 	}
-	c := &layoutCtx{p: p, fonts: p.fonts, vw: p.opts.Width, vh: p.opts.Height, ts: p.ts, lim: p.limits}
-	in := flowIn{bfc: &bfcState{}, cbX: 0, cbW: c.vw, cbH: c.vh, cbHDef: true, y: 0}
-	out := c.layoutBlock(p.rootBox, in)
-	f := out.frag
-	f.X, f.Y = out.x, out.topY
-	f.parent = nil
+	vst := p.rootBox.Style
+	ox, oy := p.propagateOverflow()
+	forced, auto := forcedBars(ox, oy)
+	bars := barSet{v: forced.v || auto.v && p.vpBars.v, h: forced.h || auto.h && p.vpBars.h}
+	var f *Fragment
+	for iter := 0; ; iter++ {
+		// The viewport's scrollbars narrow the initial containing block, and
+		// what the layout then needs decides which bars show.
+		room := barRoomFor(vst, oy, bars, p.opts.Scrollbars)
+		c := &layoutCtx{p: p, fonts: p.fonts, vw: p.opts.Width - room.l - room.r, vh: p.opts.Height - room.bottom, vl: room.l, ts: p.ts, lim: p.limits}
+		in := flowIn{bfc: &bfcState{}, cbX: 0, cbW: c.vw, cbH: c.vh, cbHDef: true, y: 0}
+		out := c.layoutBlock(p.rootBox, in)
+		f = out.frag
+		f.X, f.Y = out.x, out.topY
+		f.parent = nil
+		f.scr = p.viewportScroll(f, room, bars, ox, oy)
+		want := barSet{v: forced.v || auto.v && f.scr.needV, h: forced.h || auto.h && f.scr.needH}
+		if want == bars || iter >= 3 {
+			break
+		}
+		bars = want
+	}
+	p.vpBars = bars
 	p.root = f
 	p.laidOut = true
 	p.indexFragments()
+}
+
+// propagateOverflow decides whose overflow the viewport uses: the root
+// element's when it is not visible on both axes, else the body's (CSS
+// Overflow 3 section 3.3). The element whose value moves to the viewport
+// behaves as overflow: visible itself. clip counts as hidden.
+func (p *Page) propagateOverflow() (ox, oy Overflow) {
+	root := p.rootBox
+	var body *Box
+	for _, ch := range root.Children {
+		if ch.Node != NoNode && ch.Kind == BoxBlock && p.tree.Tag(ch.Node) == "body" {
+			body = ch
+			break
+		}
+	}
+	rs := root.Style
+	rootProp := rs.OverflowX != OverflowVisible || rs.OverflowY != OverflowVisible
+	bodyProp := !rootProp && body != nil && (body.Style.OverflowX != OverflowVisible || body.Style.OverflowY != OverflowVisible)
+	if root.ovProp != rootProp {
+		root.ovProp = rootProp
+		root.markDirty()
+	}
+	if body != nil && body.ovProp != bodyProp {
+		body.ovProp = bodyProp
+		body.markDirty()
+	}
+	src := rs
+	if bodyProp {
+		src = body.Style
+	}
+	ox, oy = src.OverflowX, src.OverflowY
+	if ox == OverflowClip {
+		ox = OverflowHidden
+	}
+	if oy == OverflowClip {
+		oy = OverflowHidden
+	}
+	if ox == OverflowVisible {
+		ox = OverflowAuto
+	}
+	if oy == OverflowVisible {
+		oy = OverflowAuto
+	}
+	return
+}
+
+// viewportScroll measures the viewport: the scrollport is the page without
+// scrollbars, the extent is the root's scrollable overflow in document
+// coordinates (fixed boxes aside).
+func (p *Page) viewportScroll(f *Fragment, room barRoom, bars barSet, ox, oy Overflow) *scrollData {
+	sd := &scrollData{bars: bars, room: room, canX: ox != OverflowVisible, canY: oy != OverflowVisible}
+	sd.cx, sd.cy = room.l, 0
+	sd.cw = math.Max(0, p.opts.Width-room.l-room.r)
+	sd.ch = math.Max(0, p.opts.Height-room.bottom)
+	ovf := fragOverflow(f)
+	right, left := f.X+ovf.X+ovf.W, f.X+ovf.X
+	bottom := f.Y + ovf.Y + ovf.H
+	if f.Box != nil && f.Box.Style.Direction == DirectionRTL {
+		sd.sw = math.Max(sd.cw, sd.cx+sd.cw-left)
+		sd.loX = -math.Max(0, sd.sw-sd.cw)
+	} else {
+		sd.sw = math.Max(sd.cw, right-sd.cx)
+		sd.hiX = math.Max(0, sd.sw-sd.cw)
+	}
+	sd.sh = math.Max(sd.ch, bottom-sd.cy)
+	sd.hiY = math.Max(0, sd.sh-sd.ch)
+	sd.needV = sd.sh > sd.ch+scrollEps
+	sd.needH = sd.sw > sd.cw+scrollEps
+	return sd
 }
 
 // Root returns the fragment of the root element after [Page.Layout].
@@ -409,23 +503,29 @@ func (p *Page) indexFragments() {
 	type fr struct {
 		f      *Fragment
 		ox, oy float64
+		mat    affine
 	}
-	stack := []fr{{p.root, 0, 0}}
+	stack := []fr{{p.root, 0, 0, identityAffine}}
 	maxX, maxY := 0.0, 0.0
 	for len(stack) > 0 {
 		cur := stack[len(stack)-1]
 		stack = stack[:len(stack)-1]
 		f := cur.f
 		x, y := cur.ox+f.X, cur.oy+f.Y
+		mat := cur.mat
+		if f.Box != nil && f.Kind == FragBox && f != p.root && f.Box.Style.Transform != "" {
+			mat = mat.mul(boxTransform(f, x, y))
+		}
 		if f.Node != NoNode && int(f.Node) < n {
-			p.nodeFrags[f.Node] = append(p.nodeFrags[f.Node], fragRect{f: f, r: Rect{x, y, f.W, f.H}, text: f.Kind == FragText})
+			r := Rect{x, y, f.W, f.H}
+			p.nodeFrags[f.Node] = append(p.nodeFrags[f.Node], fragRect{f: f, r: r, b: mat.bounds(r), text: f.Kind == FragText})
 		}
 		if f.Kind == FragBox || f.Kind == FragInline {
 			maxX = math.Max(maxX, x+f.W)
 			maxY = math.Max(maxY, y+f.H)
 		}
 		for i := len(f.Children) - 1; i >= 0; i-- {
-			stack = append(stack, fr{f.Children[i], x, y})
+			stack = append(stack, fr{f.Children[i], x, y, mat})
 		}
 	}
 	p.docW, p.docH = maxX, maxY
@@ -433,7 +533,8 @@ func (p *Page) indexFragments() {
 
 // Rects returns the border box of every fragment of an element in document
 // coordinates, in tree order (CSSOM View getClientRects). An element
-// without a box has none. A box under a transform is reported untransformed.
+// without a box has none. A box under a transform is reported as the
+// bounding box of its transformed corners, as browsers do.
 func (p *Page) Rects(id NodeID) []Rect {
 	if p.tree.Kind(id) != NodeElement || int(id) >= len(p.nodeFrags) {
 		return nil
@@ -443,9 +544,19 @@ func (p *Page) Rects(id NodeID) []Rect {
 		if fr.text {
 			continue
 		}
-		out = append(out, fr.r)
+		out = append(out, p.shifted(fr))
 	}
 	return out
+}
+
+// shifted returns the rectangle of a fragment at the current scroll offsets:
+// scrolled and sticky boxes sit where they are shown.
+func (p *Page) shifted(fr fragRect) Rect {
+	dx, dy := p.fragShift(fr.f)
+	r := fr.b
+	r.X += dx
+	r.Y += dy
+	return r
 }
 
 // BoundingClientRect returns the union of an element's fragment rectangles
@@ -471,7 +582,7 @@ func (p *Page) TextRects(id NodeID) []Rect {
 	}
 	var out []Rect
 	for _, fr := range p.nodeFrags[id] {
-		out = append(out, fr.r)
+		out = append(out, p.shifted(fr))
 	}
 	return out
 }
