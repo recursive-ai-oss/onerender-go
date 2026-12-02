@@ -67,6 +67,12 @@ func parseFloatLenient(s string) (float64, bool) {
 		i++
 	}
 	start := i
+	if i < n && s[i] == '+' {
+		// Browsers accept a leading plus here though the Standard's rules do
+		// not (observed in browsers).
+		i++
+		start = i
+	}
 	if i < n && s[i] == '-' {
 		i++
 	}
@@ -260,7 +266,7 @@ func progressFraction(t *Tree, id NodeID) float64 {
 	}
 	f, ok := parseFloatLenient(v)
 	if !ok || f < 0 {
-		return -1
+		return 0 // a value attribute that is not a number counts as zero
 	}
 	if f > max {
 		f = max
@@ -315,23 +321,39 @@ func meterFraction(t *Tree, id NodeID) float64 {
 	return (v - min) / (max - min)
 }
 
-var patternCache = map[string]*regexp.Regexp{}
-
 // patternMatches reports whether a value matches an input's pattern
 // attribute, which must match the whole value (HTML Standard section
-// 4.10.5.3.6). A pattern that does not compile matches everything.
-func patternMatches(pat, v string) bool {
-	re, ok := patternCache[pat]
+// 4.10.5.3.6). A pattern that does not compile matches everything. Compiled
+// patterns are cached per page so that pages never share mutable state.
+func (f *formsState) patternMatches(pat, v string) bool {
+	re, ok := f.patterns[pat]
 	if !ok {
-		if len(patternCache) > 256 {
-			patternCache = map[string]*regexp.Regexp{}
+		if f.patterns == nil || len(f.patterns) > 256 {
+			f.patterns = map[string]*regexp.Regexp{}
 		}
 		var err error
 		re, err = regexp.Compile("^(?:" + pat + ")$")
 		if err != nil {
 			re = nil
 		}
-		patternCache[pat] = re
+		f.patterns[pat] = re
 	}
 	return re == nil || re.MatchString(v)
+}
+
+// asciiUpper upper-cases the ASCII letters of s and leaves every other
+// character alone.
+func asciiUpper(s string) string {
+	for i := 0; i < len(s); i++ {
+		if c := s[i]; c >= 'a' && c <= 'z' {
+			b := []byte(s)
+			for j := i; j < len(b); j++ {
+				if b[j] >= 'a' && b[j] <= 'z' {
+					b[j] -= 'a' - 'A'
+				}
+			}
+			return string(b)
+		}
+	}
+	return s
 }

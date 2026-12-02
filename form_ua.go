@@ -9,7 +9,7 @@ const formSheet = `
 input, textarea, select, button {
   margin: 0; font: 13.3333px system-ui; letter-spacing: normal; word-spacing: normal;
   line-height: normal; text-transform: none; text-indent: 0; text-shadow: none;
-  text-align: start; accent-color: auto;
+  text-align: start;
 }
 input {
   color: FieldText; background-color: Field; border: 2px inset light-dark(#767676, #858585);
@@ -50,9 +50,11 @@ input[type=checkbox], input[type=radio] {
 }
 input[type=radio] { margin: 3px 3px 0 5px; }
 input[type=range] {
-  box-sizing: border-box; background-color: initial; border: initial; padding: initial; cursor: default;
-  margin: 2px; color: light-dark(#101010, #ffffff);
+  background-color: initial; border: initial; padding: initial; cursor: default;
+  margin: 2px; color: light-dark(#101010, #ffffff); display: inline-flex;
 }
+input[type=range]::-webkit-slider-runnable-track { display: block; flex: 1; min-inline-size: 0; align-self: center; box-sizing: border-box; }
+input[type=range]::-webkit-slider-thumb { display: block; box-sizing: border-box; appearance: auto; }
 input[type=image] { border: 0; padding: 0; background: none; }
 optgroup > option { padding-left: 20px; }
 input[type=hidden] { display: none !important; }
@@ -62,7 +64,7 @@ progress, meter {
 meter { width: 5em; }
 fieldset { min-inline-size: min-content; }
 legend { padding-inline: 2px; }
-:focus-visible { outline: auto 1px -webkit-focus-ring-color; outline-offset: 0px; }
+:focus-visible { outline-style: auto; outline-width: 1px; outline-color: rgb(16, 16, 16); outline-offset: 0px; }
 input[type=checkbox]:focus-visible, input[type=radio]:focus-visible { outline-offset: 2px; }
 input[type=range]:focus-visible { outline-offset: 0px; }
 `

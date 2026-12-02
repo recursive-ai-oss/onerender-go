@@ -123,7 +123,7 @@ func (p *Page) textKey(id NodeID, c *ctl, key string, mods int) bool {
 	case ctrl && !alt && (key == "c" || key == "C" || key == "x" || key == "X"):
 		if c.typ != "password" && a != b {
 			s := c.value[byteOffset(c.value, a):byteOffset(c.value, b)]
-			if p.dispatchTrusted(id, strings.ToLower(key), true, true, nil) {
+			if p.dispatchTrusted(id, asciiLower(key), true, true, nil) {
 				p.in().clip.WriteText(s)
 				if (key == "x" || key == "X") && edit {
 					p.deleteSel(id, c, "deleteByCut")
@@ -511,8 +511,11 @@ func (p *Page) keepCaretVisible(id NodeID, c *ctl) {
 	rel := q.x - cx + c.scrollL
 	if rel < c.scrollL {
 		c.scrollL = rel
-	} else if rel+1 > c.scrollL+cw {
-		c.scrollL = rel + 1 - cw
+	} else if rel > c.scrollL+cw {
+		// The caret may overhang the content edge into the padding: browsers
+		// scroll to the text's end and snap the offset down to a whole pixel
+		// (observed in browsers).
+		c.scrollL = math.Floor(rel - cw)
 	}
 	if c.scrollL < 0 {
 		c.scrollL = 0

@@ -2,7 +2,6 @@ package onerender
 
 import (
 	"math"
-	"strconv"
 	"unicode/utf16"
 	"unicode/utf8"
 
@@ -67,6 +66,8 @@ type ctl struct {
 	kidPH   NodeID // the synthetic placeholder element
 	kidPHT  NodeID // its text node
 	shown   string // the text last put in kidText
+	// the synthetic parts of a range input
+	kidRC, kidRT, kidRTh NodeID
 }
 
 // controlKind classifies an element by tag and attributes.
@@ -286,5 +287,3 @@ func atoiClamp(s string, def, lo, hi int) int {
 	}
 	return n
 }
-
-func formatNum(v float64) string { return strconv.FormatFloat(v, 'g', -1, 64) }

@@ -2,6 +2,7 @@ package onerender
 
 import (
 	"math"
+	"regexp"
 	"strings"
 
 	"recursiveai.org/go/onehtml"
@@ -12,6 +13,10 @@ import (
 type formsState struct {
 	ctls map[NodeID]*ctl
 	in   *interaction
+	// patterns caches compiled pattern attributes.
+	patterns map[string]*regexp.Regexp
+	// autofocused is set once the page has looked for an autofocus element.
+	autofocused bool
 }
 
 func (p *Page) formsOf() *formsState {
@@ -91,7 +96,7 @@ func (p *Page) refreshControls() {
 // dropSynth removes the page-made children of a control.
 func (p *Page) dropSynth(id NodeID, c *ctl) {
 	t := p.tree
-	for _, k := range [...]*NodeID{&c.kidPH, &c.kidText} {
+	for _, k := range [...]*NodeID{&c.kidPH, &c.kidText, &c.kidRC} {
 		if *k != NoNode && t.valid(*k) {
 			t.Remove(*k)
 			t.Free(*k)
@@ -99,6 +104,7 @@ func (p *Page) dropSynth(id NodeID, c *ctl) {
 		*k = NoNode
 	}
 	c.kidPHT = NoNode
+	c.kidRT, c.kidRTh = NoNode, NoNode
 	c.shown = ""
 }
 
@@ -382,11 +388,12 @@ func (p *Page) refreshControl(id NodeID, c *ctl) {
 			c.w, c.h = 0, 0
 		}
 	case ckRange:
-		c.w, c.h = 129, 16
+		c.autoW = 129
 		if !c.dirty {
 			v, ok := t.Attr(id, "value")
 			c.value = sanitizeRange(t, id, v, ok)
 		}
+		p.syncRangeParts(id, c)
 	case ckProgress:
 		c.w, c.h = 10*st.FontSize, st.FontSize
 	case ckMeter:
@@ -421,7 +428,11 @@ func (p *Page) refreshControl(id NodeID, c *ctl) {
 			}
 		}
 		c.autoW = math.Ceil(maxw) + 20
-		c.autoH = line
+		// A drop-down's label is one line of the normal height whatever the
+		// author's line-height says (observed in browsers).
+		normal := *st
+		normal.LineHeightNormal = true
+		c.autoH, _, _ = p.lineBox(&normal)
 		c.center = true
 	case ckSelectList:
 		p.syncSelect(id, c)
@@ -516,21 +527,11 @@ func (p *Page) ctlAutoH(b *Box) float64 {
 	return 0
 }
 
-func (p *Page) ctlCenter(b *Box) bool {
-	if p.forms == nil || b.Node == NoNode {
-		return false
-	}
-	c := p.forms.ctls[b.Node]
-	return c != nil && c.center
-}
-
-func (p *Page) ctlKeepTop(b *Box) bool { return false }
-
 // isLeafControl reports whether an input makes a replaced box: the types
 // that draw no text.
 func (p *Page) isLeafControl(id NodeID) bool {
 	switch inputType(p.tree, id) {
-	case "range", "checkbox", "radio", "image":
+	case "checkbox", "radio", "image":
 		return true
 	}
 	return false
@@ -595,7 +596,7 @@ func (p *Page) ctlShrinks(b *Box) bool {
 		return false
 	}
 	switch c.kind {
-	case ckButton, ckInputButton, ckText, ckTextarea, ckSelectMenu, ckSelectList:
+	case ckButton, ckInputButton, ckText, ckTextarea, ckSelectMenu, ckSelectList, ckRange:
 		return true
 	}
 	return false
@@ -611,4 +612,79 @@ func (p *Page) Fraction(id NodeID) (float64, bool) {
 		return meterFraction(p.tree, id), true
 	}
 	return 0, false
+}
+
+// carryForms keeps the user's interaction with the controls across a reload
+// of the same document: focus, hover, the drag state and the control values
+// follow their DOM nodes into the new styled tree. A different document
+// starts clean. old is the previous forms state and oldDOM the previous
+// mapping from styled nodes to DOM indexes.
+func (p *Page) carryForms(old *formsState, oldDOM []int32) {
+	if old == nil {
+		return
+	}
+	remap := func(id NodeID) NodeID {
+		if id == NoNode || id < 0 || int(id) >= len(oldDOM) || oldDOM[id] < 0 {
+			return NoNode
+		}
+		n := p.doc.NodeAt(int(oldDOM[id]))
+		if !n.Valid() || n.Index() >= len(p.domNode) {
+			return NoNode
+		}
+		return p.domNode[n.Index()]
+	}
+	fs := &formsState{ctls: map[NodeID]*ctl{}, patterns: old.patterns, autofocused: old.autofocused}
+	for id, c := range old.ctls {
+		if nid := remap(id); nid != NoNode {
+			c.kidText, c.kidPH, c.kidPHT, c.shown = NoNode, NoNode, NoNode, ""
+			fs.ctls[nid] = c
+		}
+	}
+	if in := old.in; in != nil {
+		in.focus, in.hover, in.active = remap(in.focus), remap(in.hover), remap(in.active)
+		in.downTarget, in.drag, in.dragRange, in.open = remap(in.downTarget), remap(in.drag), remap(in.dragRange), remap(in.open)
+		fv := map[NodeID]string{}
+		for id, v := range in.focusValue {
+			if nid := remap(id); nid != NoNode {
+				fv[nid] = v
+			}
+		}
+		la := map[NodeID]int{}
+		for id, v := range in.lineAnchor {
+			if nid := remap(id); nid != NoNode {
+				la[nid] = v
+			}
+		}
+		in.focusValue, in.lineAnchor = fv, la
+		fs.in = in
+	}
+	p.forms = fs
+}
+
+// applyAutofocus gives focus to the first element with an autofocus
+// attribute that can take it, once per document, after the first layout
+// (HTML Standard section 6.6.4, "autofocus processing"). Browsers show the
+// focus ring on an element focused this way.
+func (p *Page) applyAutofocus() {
+	if p.doc == nil {
+		return
+	}
+	fs := p.formsOf()
+	if fs.autofocused {
+		return
+	}
+	fs.autofocused = true
+	t := p.tree
+	for i := 1; i < len(t.nodes); i++ {
+		n := &t.nodes[i]
+		id := NodeID(i)
+		if n.kind != NodeElement || n.removed || n.synth || (id != t.root && n.parent == NoNode) {
+			continue
+		}
+		if !t.attrBool(id, "autofocus") || !p.Focusable(id) {
+			continue
+		}
+		p.Focus(id, FocusOptions{FromKeyboard: true})
+		return
+	}
 }

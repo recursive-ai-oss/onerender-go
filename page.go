@@ -156,6 +156,7 @@ func (p *Page) LoadDocument(doc *onehtml.Document, opts ...onehtml.StyleOption) 
 	if doc == nil {
 		return ErrNoRoot
 	}
+	oldForms, oldDOM, oldDoc := p.forms, p.nodeDOM, p.doc
 	p.tree = newTree()
 	p.rootBox, p.boxOf, p.rebuilds = nil, nil, nil
 	p.doc = doc
@@ -179,6 +180,9 @@ func (p *Page) LoadDocument(doc *onehtml.Document, opts ...onehtml.StyleOption) 
 	p.collectFontFaces()
 	p.syncNodes(root, true)
 	p.tree.SetRoot(p.domNode[root.Index()])
+	if oldDoc == doc {
+		p.carryForms(oldForms, oldDOM)
+	}
 	p.laidOut = false
 	return nil
 }
@@ -437,6 +441,7 @@ func (p *Page) Layout() {
 	p.root = f
 	p.laidOut = true
 	p.indexFragments()
+	p.applyAutofocus()
 }
 
 // propagateOverflow decides whose overflow the viewport uses: the root

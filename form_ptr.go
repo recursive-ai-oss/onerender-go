@@ -79,8 +79,10 @@ func (p *Page) FocusVisible(id NodeID) bool {
 	if in.focusKeyboard {
 		return true
 	}
+	// A press focuses a text field or a listbox with the ring visible:
+	// they take keyboard input (observed in browsers).
 	c := p.control(id)
-	return c != nil && c.isTextEditable()
+	return c != nil && (c.isTextEditable() || c.kind == ckSelectList)
 }
 
 // Pointer delivers a pointer event: movement, a press or a release. A press
@@ -509,7 +511,12 @@ func (p *Page) pressText(id NodeID, c *ctl, in PointerInput, count int) {
 		c.setSel(a, b)
 	case count >= 3:
 		if c.kind == ckTextarea {
+			// A triple click selects the paragraph with its line break, as
+			// browsers do.
 			a, b := lineBounds(c.value, off)
+			if b < n {
+				b++
+			}
 			c.setSel(a, b)
 		} else {
 			c.setSel(0, n)
@@ -881,7 +888,7 @@ func (p *Page) typeahead(id NodeID, c *ctl, key string, opts []NodeID) bool {
 		in.typeBuf = ""
 	}
 	in.typeT = in.now
-	in.typeBuf += strings.ToLower(key)
+	in.typeBuf += asciiLower(key)
 	start := c.selIndex + 1
 	if len([]rune(in.typeBuf)) > 1 {
 		start = max(c.selIndex, 0)
@@ -892,7 +899,7 @@ func (p *Page) typeahead(id NodeID, c *ctl, key string, opts []NodeID) bool {
 		if p.IsDisabled(opts[i]) {
 			continue
 		}
-		if strings.HasPrefix(strings.ToLower(p.optionLabel(opts[i])), in.typeBuf) {
+		if strings.HasPrefix(asciiLower(p.optionLabel(opts[i])), in.typeBuf) {
 			if c.kind == ckSelectMenu && in.open == id {
 				in.hi = i
 			}
@@ -985,7 +992,7 @@ func defaultCode(key string) string {
 		r := []rune(key)[0]
 		switch {
 		case r >= 'a' && r <= 'z':
-			return "Key" + strings.ToUpper(key)
+			return "Key" + asciiUpper(key)
 		case r >= 'A' && r <= 'Z':
 			return "Key" + key
 		case r >= '0' && r <= '9':
@@ -1301,7 +1308,7 @@ func (p *Page) Validity(id NodeID) (valid bool, flags []string) {
 				}
 			}
 			if pat, ok := t.Attr(id, "pattern"); ok && c.typ != "number" {
-				if !patternMatches(pat, v) {
+				if !p.formsOf().patternMatches(pat, v) {
 					add("patternMismatch")
 				}
 			}

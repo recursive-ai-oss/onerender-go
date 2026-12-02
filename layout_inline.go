@@ -499,7 +499,7 @@ func (c *layoutCtx) layoutAtomic(b *Box, it *item, in inlineIn) {
 	// With no line box to take a baseline from, the baseline is the bottom
 	// margin edge (CSS 2.2 section 10.8.1).
 	base := f.H + e.mb
-	if cc := c.p.control(b.Node); cc != nil && b.Kind == BoxReplaced && (cc.kind == ckRange || cc.kind == ckCheckbox || cc.kind == ckRadio) {
+	if cc := c.p.control(b.Node); cc != nil && (cc.kind == ckRange || b.Kind == BoxReplaced && cc.w > 0 && (cc.kind == ckCheckbox || cc.kind == ckRadio)) {
 		base = f.H // a toggle or slider sits on the bottom border edge (observed in browsers)
 	}
 	cc2 := c.p.control(b.Node)
@@ -511,6 +511,9 @@ func (c *layoutCtx) layoutAtomic(b *Box, it *item, in inlineIn) {
 			// Layout 1 section 8.5).
 			base = f.baseline
 		}
+	}
+	if cc := c.p.control(b.Node); cc != nil && cc.kind == ckRange {
+		base = f.H // a slider sits on its bottom border edge, whatever it holds
 	}
 	it.abase = e.mt + base
 }

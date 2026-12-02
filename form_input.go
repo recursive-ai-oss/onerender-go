@@ -110,7 +110,7 @@ func (p *Page) styleInteraction(ctx *onehtml.StyleContext) {
 	if in.focus != NoNode {
 		ctx.Focus = p.DOMNode(in.focus)
 		ctx.FocusSource = onehtml.FocusPointer
-		if in.focusKeyboard {
+		if p.FocusVisible(in.focus) {
 			ctx.FocusSource = onehtml.FocusKeyboard
 		}
 	}
