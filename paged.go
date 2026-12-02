@@ -573,12 +573,6 @@ func (d *PagedDocument) index() {
 	}
 }
 
-func unionRect(a, b Rect) Rect {
-	x0, y0 := math.Min(a.X, b.X), math.Min(a.Y, b.Y)
-	x1, y1 := math.Max(a.X+a.W, b.X+b.W), math.Max(a.Y+a.H, b.Y+b.H)
-	return Rect{x0, y0, x1 - x0, y1 - y0}
-}
-
 // decorate numbers the pages, evaluates string-set assignments and builds
 // the margin boxes. It needs every page placed, because counter(pages) and
 // the strings of a page depend on the whole document.
