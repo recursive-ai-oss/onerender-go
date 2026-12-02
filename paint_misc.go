@@ -567,6 +567,14 @@ func (q *painter) pushClipShape(f *Fragment, st *Style, x, y float64) bool {
 			return l.PushClipRect(id, ref) == nil
 		}
 		return l.PushClipRoundedRect(id, ref, g.rb) == nil
+	case 7:
+		p, ok := q.svgClipPath(c.Ref, g.bb)
+		if !ok {
+			// A reference that does not resolve clips nothing (CSS Masking 1
+			// section 5.1: an invalid reference is ignored).
+			return false
+		}
+		return l.PushClipPath(id, p.path, p.rule) == nil
 	}
 	return false
 }

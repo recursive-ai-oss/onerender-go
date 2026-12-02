@@ -126,6 +126,8 @@ type DecorationSpec struct {
 type ClipShape struct {
 	// Kind: 1 inset, 2 circle, 3 ellipse, 4 polygon, 5 path, 6 box only.
 	Kind uint8
+	// Ref is the id of the clipPath element of a url() reference (Kind 7).
+	Ref string
 	// Box is the reference box: AreaBorder, AreaPadding, AreaContent or 3
 	// for margin-box.
 	Box   uint8
@@ -920,6 +922,20 @@ func parseClipPath(s string) *ClipShape {
 		return nil
 	}
 	c := &ClipShape{PosX: PercentLength(50), PosY: PercentLength(50), Box: 255}
+	if hasPrefix(s, "url(") {
+		// a reference to an SVG clipPath element in the document
+		if end := indexOf(s, ")"); end > 4 {
+			ref := trimSpace(s[4:end])
+			if n := len(ref); n >= 2 && (ref[0] == '"' || ref[0] == '\'') && ref[n-1] == ref[0] {
+				ref = ref[1 : n-1]
+			}
+			if len(ref) > 1 && ref[0] == '#' {
+				c.Kind, c.Ref = 7, ref[1:]
+				return c
+			}
+		}
+		return nil
+	}
 	for _, w := range fieldsTop(s) {
 		switch w {
 		case "border-box", "stroke-box":

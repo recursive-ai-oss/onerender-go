@@ -505,6 +505,10 @@ func (q *painter) paintReplaced(op *paintOp) {
 	if skipVisible(st) || f.Node == NoNode || t.Kind(f.Node) != NodeElement {
 		return
 	}
+	if t.nodes[f.Node].tag == "svg" {
+		q.paintSVG(f, op)
+		return
+	}
 	src, _ := t.Attr(f.Node, "src")
 	if src == "" {
 		return
