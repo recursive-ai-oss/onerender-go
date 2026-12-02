@@ -56,7 +56,12 @@ type hitList struct {
 	clips []hitClip
 }
 
+// scLists holds the descendants a stacking context paints by z-index.
+type scLists struct{ neg, zero, pos []scEntry }
+
 type scEntry struct {
+	pseudo bool      // positioned with z-index auto: painted atomically, no context of its own
+	items  []hitItem // the items of a pseudo entry, built when it was found
 	f      *Fragment
 	ox, oy float64 // abs origin of f's parent in the context's local space
 	z      int
@@ -69,6 +74,7 @@ type hitWalk struct {
 	p     *Page
 	list  hitList
 	depth int
+	order int // tree order of the fragments visited so far
 }
 
 // SetScroll sets the viewport's scroll offset used by hit testing. Fixed
@@ -92,11 +98,13 @@ func (p *Page) ElementFromPoint(x, y float64) NodeID {
 // ElementsFromPoint returns every element under a point in viewport
 // coordinates, topmost first, ending with the root element.
 func (p *Page) ElementsFromPoint(x, y float64) []NodeID {
-	if p.root == nil || x < 0 || y < 0 || x >= p.opts.Width || y >= p.opts.Height {
+	// Points convert to whole pixels first, so 1279.5 is outside a 1280 wide
+	// viewport (observed in browsers).
+	if p.root == nil || x < 0 || y < 0 || math.Round(x) >= p.opts.Width || math.Round(y) >= p.opts.Height {
 		return nil
 	}
 	w := &hitWalk{p: p}
-	w.buildContext(p.root, 0, 0, identityAffine, nil, &w.list.items)
+	w.buildContext(p.root, 0, 0, identityAffine, nil, &w.list.items, nil)
 	gx, gy := x+p.scrollX, y+p.scrollY
 	var out []NodeID
 	seen := map[NodeID]bool{}
@@ -217,7 +225,7 @@ func (w *hitWalk) radii(f *Fragment) [4][2]float64 {
 // contexts, in-flow blocks, floats, inline content, then z-index 0/auto and
 // positive contexts. (ox, oy) is the origin of f's parent in the space
 // mat maps to the page.
-func (w *hitWalk) buildContext(f *Fragment, ox, oy float64, mat affine, clips []int, dst *[]hitItem) {
+func (w *hitWalk) buildContext(f *Fragment, ox, oy float64, mat affine, clips []int, dst *[]hitItem, outer *scLists) {
 	if w.depth > 256 {
 		return
 	}
@@ -236,9 +244,16 @@ func (w *hitWalk) buildContext(f *Fragment, ox, oy float64, mat affine, clips []
 	if !ok {
 		return // a singular transform has no hit area
 	}
-	var neg, zero, pos []scEntry
+	// A box that paints as if it made a stacking context without making one
+	// (positioned with z-index auto, a float, an inline-block) hands its
+	// positioned and context-making descendants to the context around it
+	// (CSS 2.2 Appendix E, steps 5 to 8).
 	var blocks, floats, inlines []hitItem
-	order := 0
+	own := scLists{}
+	ls := &own
+	if outer != nil {
+		ls = outer
+	}
 	mk := func(node NodeID, r Rect, rad [4][2]float64, cl []int, skip bool) hitItem {
 		return hitItem{node: node, r: r, rad: rad, inv: inv, clips: cl, skip: skip}
 	}
@@ -265,7 +280,7 @@ func (w *hitWalk) buildContext(f *Fragment, ox, oy float64, mat affine, clips []
 		stack = stack[:len(stack)-1]
 		c := fr.f
 		cx, cy := fr.x+c.X, fr.y+c.Y
-		order++
+		w.order++
 		switch c.Kind {
 		case FragLine:
 			push(c, cx, cy, fr.clips)
@@ -287,23 +302,26 @@ func (w *hitWalk) buildContext(f *Fragment, ox, oy float64, mat affine, clips []
 		st := cb.Style
 		sc := establishesStackingContext(st, false)
 		if sc || st.Position != PositionStatic {
-			e := scEntry{f: c, ox: fr.x, oy: fr.y, z: st.ZIndex, order: order, clips: fr.clips}
+			e := scEntry{f: c, ox: fr.x, oy: fr.y, z: st.ZIndex, order: w.order, clips: fr.clips, pseudo: !sc}
 			if !st.ZIndexSet || !sc {
 				e.z = 0
 			}
+			if !sc {
+				w.buildContext(c, fr.x, fr.y, mat, fr.clips, &e.items, ls)
+			}
 			switch {
 			case e.z < 0:
-				neg = append(neg, e)
+				ls.neg = append(ls.neg, e)
 			case e.z > 0:
-				pos = append(pos, e)
+				ls.pos = append(ls.pos, e)
 			default:
-				zero = append(zero, e)
+				ls.zero = append(ls.zero, e)
 			}
 			continue
 		}
 		if c.Kind == FragBox && (cb.Style.Float != FloatNone || cb.Atomic) {
 			var sub []hitItem
-			w.buildContext(c, fr.x, fr.y, mat, fr.clips, &sub)
+			w.buildContext(c, fr.x, fr.y, mat, fr.clips, &sub, ls)
 			if cb.Atomic {
 				inlines = append(inlines, sub...)
 			} else {
@@ -323,6 +341,12 @@ func (w *hitWalk) buildContext(f *Fragment, ox, oy float64, mat affine, clips []
 		}
 		push(c, cx, cy, cc)
 	}
+	if outer != nil {
+		*dst = append(*dst, blocks...)
+		*dst = append(*dst, floats...)
+		*dst = append(*dst, inlines...)
+		return
+	}
 	sortSC := func(a []scEntry) {
 		sort.SliceStable(a, func(i, j int) bool {
 			if a[i].z != a[j].z {
@@ -331,20 +355,27 @@ func (w *hitWalk) buildContext(f *Fragment, ox, oy float64, mat affine, clips []
 			return a[i].order < a[j].order
 		})
 	}
-	sortSC(neg)
-	sortSC(zero)
-	sortSC(pos)
-	for _, e := range neg {
-		w.buildContext(e.f, e.ox, e.oy, mat, e.clips, dst)
+	sortSC(own.neg)
+	sortSC(own.zero)
+	sortSC(own.pos)
+	emit := func(e scEntry) {
+		if e.pseudo {
+			*dst = append(*dst, e.items...)
+			return
+		}
+		w.buildContext(e.f, e.ox, e.oy, mat, e.clips, dst, nil)
+	}
+	for _, e := range own.neg {
+		emit(e)
 	}
 	*dst = append(*dst, blocks...)
 	*dst = append(*dst, floats...)
 	*dst = append(*dst, inlines...)
-	for _, e := range zero {
-		w.buildContext(e.f, e.ox, e.oy, mat, e.clips, dst)
+	for _, e := range own.zero {
+		emit(e)
 	}
-	for _, e := range pos {
-		w.buildContext(e.f, e.ox, e.oy, mat, e.clips, dst)
+	for _, e := range own.pos {
+		emit(e)
 	}
 }
 
@@ -398,11 +429,135 @@ type Caret struct {
 }
 
 // CaretFromPoint is document.caretPositionFromPoint for a point in viewport
-// coordinates. ok is false for a point outside the viewport.
+// coordinates. ok is false for a point outside the viewport. A point over the
+// text of a line, or beside or beyond a line of the element under it, answers
+// the caret position nearest to it (observed in browsers); a point over an
+// element with no text of its own answers the element.
 func (p *Page) CaretFromPoint(x, y float64) (Caret, bool) {
 	el := p.ElementFromPoint(x, y)
 	if el == NoNode {
 		return Caret{}, false
 	}
-	return Caret{Element: el}, true
+	gx, gy := x+p.scrollX, y+p.scrollY
+	best := caretCand{dy: math.Inf(1), dx: math.Inf(1)}
+	if int(el) < len(p.nodeFrags) {
+		type fr struct {
+			f      *Fragment
+			ax, ay float64
+			depth  int
+		}
+		var stack []fr
+		for _, r := range p.nodeFrags[el] {
+			if !r.text && (r.f.Kind == FragBox || r.f.Kind == FragInline) {
+				stack = append(stack, fr{r.f, r.r.X, r.r.Y, 0})
+			}
+		}
+		visited := 0
+		for len(stack) > 0 && visited < 1<<16 {
+			cur := stack[len(stack)-1]
+			stack = stack[:len(stack)-1]
+			visited++
+			for _, c := range cur.f.Children {
+				cx, cy := cur.ax+c.X, cur.ay+c.Y
+				switch c.Kind {
+				case FragText:
+					dy := 0.0
+					if gy < cy {
+						dy = cy - gy
+					} else if gy >= cy+c.H {
+						dy = gy - (cy + c.H)
+					}
+					dx := 0.0
+					if gx < cx {
+						dx = cx - gx
+					} else if gx > cx+c.W {
+						dx = gx - (cx + c.W)
+					}
+					if dy < best.dy || dy == best.dy && dx < best.dx {
+						best = caretCand{f: c, ax: cx, dy: dy, dx: dx}
+					}
+				case FragLine, FragInline:
+					if cur.depth < 64 {
+						stack = append(stack, fr{c, cx, cy, cur.depth + 1})
+					}
+				}
+			}
+		}
+	}
+	if best.f == nil {
+		return Caret{Element: el}, true
+	}
+	return p.caretInText(best.f, gx-best.ax), true
+}
+
+type caretCand struct {
+	f      *Fragment
+	ax     float64
+	dy, dx float64
+}
+
+// caretInText finds the caret boundary of a text fragment nearest to the
+// x offset (from the fragment's left edge) and maps it to an offset in the
+// text node's data.
+func (p *Page) caretInText(f *Fragment, px float64) Caret {
+	type bound struct {
+		x   float64
+		off int // byte offset in f.Text
+	}
+	var bounds []bound
+	// cluster ends: the next larger cluster offset, or the end of the text
+	var cls []int
+	for _, r := range f.Runs {
+		cls = append(cls, r.Clusters...)
+	}
+	sort.Ints(cls)
+	endOf := func(c int) int {
+		i := sort.SearchInts(cls, c+1)
+		if i < len(cls) {
+			return cls[i]
+		}
+		return len(f.Text)
+	}
+	x := 0.0
+	for _, r := range f.Runs {
+		for i, adv := range r.Advances {
+			c0 := r.Clusters[i]
+			c1 := endOf(c0)
+			if r.RTL {
+				bounds = append(bounds, bound{x, c1}, bound{x + adv, c0})
+			} else {
+				bounds = append(bounds, bound{x, c0}, bound{x + adv, c1})
+			}
+			x += adv
+		}
+	}
+	off := 0
+	if len(bounds) > 0 {
+		best, bd := bounds[0], math.Abs(bounds[0].x-px)
+		for _, b := range bounds[1:] {
+			if d := math.Abs(b.x - px); d < bd-1e-9 {
+				best, bd = b, d
+			}
+		}
+		off = best.off
+	}
+	node := f.Node
+	if f.Box == nil || f.Box.Style == nil {
+		return Caret{Element: p.tree.Parent(node)}
+	}
+	c := Caret{Element: p.tree.Parent(node), InText: true, Text: node}
+	data := ""
+	if f.Box != nil {
+		data = f.Box.Text
+	}
+	m := textSourceMap(data, f.Box.Style, f.psFlags)
+	i := f.psOff + off
+	if i >= len(m) {
+		i = len(m) - 1
+	}
+	if i < 0 {
+		i = 0
+	}
+	c.Offset = int(m[i])
+	return c
 }

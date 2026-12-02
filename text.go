@@ -70,38 +70,54 @@ func asciiLower(s string) string {
 // output byte range maps back to its source character by the caller only
 // through the transformed string.
 func applyTransform(s string, t TextTransform, prevLetter *bool) string {
+	return applyTransformMap(s, t, prevLetter, nil)
+}
+
+// applyTransformMap is applyTransform that also appends, for every output
+// byte, the byte offset in s of the character it came from.
+func applyTransformMap(s string, t TextTransform, prevLetter *bool, m *[]int32) string {
 	if t == TransformNone {
 		if len(s) > 0 {
 			r, _ := utf8.DecodeLastRuneInString(s)
 			*prevLetter = isWordChar(r)
 		}
+		if m != nil {
+			for i := 0; i < len(s); i++ {
+				*m = append(*m, int32(i))
+			}
+		}
 		return s
 	}
 	out := make([]byte, 0, len(s)+4)
-	for _, r := range s {
+	for si, r := range s {
+		before := len(out)
 		switch t {
 		case TransformUppercase:
 			if r == 'ß' {
 				out = append(out, 'S', 'S')
-				continue
+			} else {
+				out = utf8.AppendRune(out, unicode.ToUpper(r))
 			}
-			out = utf8.AppendRune(out, unicode.ToUpper(r))
+			*prevLetter = isWordChar(r)
 		case TransformLowercase:
 			out = utf8.AppendRune(out, unicode.ToLower(r))
+			*prevLetter = isWordChar(r)
 		case TransformCapitalize:
 			if !*prevLetter && unicode.IsLetter(r) {
 				out = utf8.AppendRune(out, unicode.ToTitle(r))
 			} else {
 				out = utf8.AppendRune(out, r)
 			}
-			if isWordChar(r) || (*prevLetter && (r == '\'' || r == '’')) {
-				*prevLetter = true
-			} else {
-				*prevLetter = false
-			}
-			continue
+			*prevLetter = isWordChar(r) || (*prevLetter && (r == '\'' || r == '’'))
+		default:
+			out = utf8.AppendRune(out, r)
+			*prevLetter = isWordChar(r)
 		}
-		*prevLetter = isWordChar(r)
+		if m != nil {
+			for k := before; k < len(out); k++ {
+				*m = append(*m, int32(si))
+			}
+		}
 	}
 	return string(out)
 }
@@ -112,6 +128,26 @@ func isWordChar(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) 
 // text node's data and appends the result to dst. prevSpace says whether the
 // text before ended in a collapsible space (or a line start).
 func collapseText(dst []byte, s string, mode WhiteSpaceCollapse, prevSpace *bool) []byte {
+	return collapseTextMap(dst, s, mode, prevSpace, nil)
+}
+
+// collapseTextMap is collapseText that also appends to m, for every output
+// byte, the byte offset in s it came from (a collapsed run of spaces maps to
+// its first character). m holds entries for what dst already held only when
+// the caller kept the two in step.
+func collapseTextMap(dst []byte, s string, mode WhiteSpaceCollapse, prevSpace *bool, m *[]int32) []byte {
+	put := func(c byte, i int) {
+		dst = append(dst, c)
+		if m != nil {
+			*m = append(*m, int32(i))
+		}
+	}
+	unput := func() {
+		dst = dst[:len(dst)-1]
+		if m != nil {
+			*m = (*m)[:len(*m)-1]
+		}
+	}
 	switch mode {
 	case CollapsePreserve, CollapseBreakSpaces:
 		for i := 0; i < len(s); i++ {
@@ -122,7 +158,7 @@ func collapseText(dst []byte, s string, mode WhiteSpaceCollapse, prevSpace *bool
 				}
 				c = '\n'
 			}
-			dst = append(dst, c)
+			put(c, i)
 		}
 		if len(s) > 0 {
 			*prevSpace = false
@@ -139,17 +175,17 @@ func collapseText(dst []byte, s string, mode WhiteSpaceCollapse, prevSpace *bool
 				fallthrough
 			case '\n':
 				for len(dst) > 0 && dst[len(dst)-1] == ' ' && !*prevSpace {
-					dst = dst[:len(dst)-1]
+					unput()
 				}
-				dst = append(dst, '\n')
+				put('\n', i)
 				*prevSpace = true
 			case ' ', '\t', '\f':
 				if !*prevSpace {
-					dst = append(dst, ' ')
+					put(' ', i)
 					*prevSpace = true
 				}
 			default:
-				dst = append(dst, c)
+				put(c, i)
 				*prevSpace = false
 			}
 		}
@@ -160,11 +196,11 @@ func collapseText(dst []byte, s string, mode WhiteSpaceCollapse, prevSpace *bool
 		switch c {
 		case ' ', '\t', '\n', '\r', '\f':
 			if !*prevSpace {
-				dst = append(dst, ' ')
+				put(' ', i)
 				*prevSpace = true
 			}
 		default:
-			dst = append(dst, c)
+			put(c, i)
 			*prevSpace = false
 		}
 	}
@@ -346,4 +382,45 @@ func lineHeightOf(st *Style, m fontMetrics) float64 {
 	}
 	// Used line heights are cut to 1/64 px (observed in browsers).
 	return math.Floor(st.LineHeight*64) / 64
+}
+
+// textFlags packs the state recorded before a text item (see textSourceMap).
+func textFlags(prevLetter, prevSpace bool) uint8 {
+	var f uint8
+	if prevLetter {
+		f |= 1
+	}
+	if prevSpace {
+		f |= 2
+	}
+	return f
+}
+
+// textSourceMap maps each byte of the collapsed, transformed string of one
+// text node to the UTF-16 offset in the node's data of the character it came
+// from. flags is the state recorded when the paragraph was built.
+func textSourceMap(data string, st *Style, flags uint8) []int32 {
+	prevLetter, prevSpace := flags&1 != 0, flags&2 != 0
+	var tm []int32
+	tx := applyTransformMap(data, st.TextTransform, &prevLetter, &tm)
+	var cm []int32
+	collapseTextMap(nil, tx, st.Collapse, &prevSpace, &cm)
+	// UTF-16 offset of every byte offset of data
+	u16 := make([]int32, len(data)+1)
+	n := int32(0)
+	for i, r := range data {
+		u16[i] = n
+		if r >= 0x10000 {
+			n += 2
+		} else {
+			n++
+		}
+	}
+	u16[len(data)] = n
+	out := make([]int32, len(cm)+1)
+	for i, c := range cm {
+		out[i] = u16[tm[c]]
+	}
+	out[len(cm)] = n
+	return out
 }

@@ -30,6 +30,11 @@ type Fragment struct {
 	// Runs holds the shaped glyphs of a text fragment, one run per font.
 	Runs []*GlyphRun
 
+	// text fragments: where Text starts in its text item's collapsed string,
+	// and the item's state for mapping offsets back to the node's data
+	psOff   int
+	psFlags uint8
+
 	parent     *Fragment
 	absX, absY float64 // scratch used while laying out: position in the formatting context
 	baseline   float64 // distance of the first baseline below the border-box top

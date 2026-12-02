@@ -516,12 +516,13 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 				} else {
 					textFrag.Text = string(pa.ps[aS:aE]) + textFrag.Text
 					textStart = aS
+					textFrag.psOff = aS - it.s
 				}
 				textFrag.W += ww
 				c.addRun(textFrag, a, aS, aE)
 				continue
 			}
-			f := &Fragment{Kind: FragText, Node: it.box.Node, Box: it.box, Text: string(pa.ps[aS:aE])}
+			f := &Fragment{Kind: FragText, Node: it.box.Node, Box: it.box, Text: string(pa.ps[aS:aE]), psOff: aS - it.s, psFlags: textFlags(it.prevLetter, it.prevSpace)}
 			f.absX = xs[k]
 			f.W = ww
 			tm := c.metricsFor(it.st)
