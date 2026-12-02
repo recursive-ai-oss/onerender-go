@@ -100,9 +100,12 @@ func (f *Fonts) AddPackage(p FontPackage) (int, error) {
 		}
 		var k int
 		var err error
-		if p.Kind == PackageFallback {
+		switch p.Kind {
+		case PackageFallback:
 			k, err = f.AddFallback(file.Data)
-		} else {
+		case PackageOptional:
+			k, err = f.add(file.Data, FaceOptions{}, false, true)
+		default:
 			k, err = f.Add(file.Data)
 		}
 		if err != nil {

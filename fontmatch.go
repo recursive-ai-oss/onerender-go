@@ -286,6 +286,8 @@ func (s *fontSet) resolve(st *Style) *fontChain {
 	return c
 }
 
+var scriptRanges = []uniRange{{0x0590, 0x10FFFF}}
+
 type chainEntry struct {
 	ff   *FontFace
 	font onefont.Font
@@ -317,6 +319,23 @@ func (s *fontSet) build(st *Style) (*fontChain, bool) {
 			add(matchFace(g, st.FontWeight, st.FontStyle, st.FontStretch), true)
 		}
 	}
+	// Characters outside the Latin, Greek and Cyrillic blocks go to an
+	// opt-in script font before the default fonts: browsers ask the system
+	// for the font that fits the script best, and a script's own font beats
+	// the Liberation fonts, which cover little of it (observed in browsers).
+	// They come as regular faces, from which bold is synthesised.
+	for _, fam := range s.host.registeredOrder() {
+		fs := s.host.byName[fam]
+		if len(fs) > 0 && fs[0].optional {
+			if ff := matchFace(fs, 400, st.FontStyle, st.FontStretch); ff != nil && !seen[ff] {
+				var font onefont.Font = ff.Face
+				if len(ff.varAxes) > 0 {
+					font, _ = ff.instance(st)
+				}
+				ents = append(ents, chainEntry{ff, rangedFont{font, scriptRanges}, false})
+			}
+		}
+	}
 	// Default faces after the author's list: serif (the standard font browsers use when no listed family exists), sans-serif, monospace,
 	// then every other registered family in registration order.
 	for _, g := range []string{"serif", "sans-serif", "monospace"} {
@@ -325,7 +344,7 @@ func (s *fontSet) build(st *Style) (*fontChain, bool) {
 		}
 	}
 	for _, fam := range s.host.registeredOrder() {
-		add(matchFace(s.host.byName[fam], st.FontWeight, st.FontStyle, st.FontStretch), false)
+		add(matchFace(s.host.byName[fam], 400, st.FontStyle, st.FontStretch), false)
 	}
 	for _, ff := range s.host.fallback {
 		add(ff, false)

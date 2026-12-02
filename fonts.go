@@ -56,6 +56,7 @@ type FontFace struct {
 	oMin, oMax float64   // oblique angle range in degrees
 	ranges     []uniRange
 	fallback   bool // chosen by character only, never by name
+	optional   bool // from an opt-in package
 	varAxes    []onefont.Axis
 	insts      map[string]onefont.Font
 	over       metricOverrides
@@ -105,13 +106,13 @@ func (f *Fonts) Len() int { return len(f.faces) + len(f.fallback) }
 // must not change afterwards. A file that cannot be read gives a
 // *[FontLoadError]; a file none of whose faces is usable gives [ErrNoFonts].
 func (f *Fonts) Add(data []byte) (int, error) {
-	return f.add(data, FaceOptions{}, false)
+	return f.add(data, FaceOptions{}, false, false)
 }
 
 // AddFace registers the first face of a font file under the properties in o;
 // a zero field in o is read from the font. A WOFF or WOFF2 file is unpacked.
 func (f *Fonts) AddFace(data []byte, o FaceOptions) error {
-	_, err := f.add(data, o, false)
+	_, err := f.add(data, o, false, false)
 	return err
 }
 
@@ -120,10 +121,10 @@ func (f *Fonts) AddFace(data []byte, o FaceOptions) error {
 // family name, alias or generic keyword selects them. The default symbol
 // font is registered this way.
 func (f *Fonts) AddFallback(data []byte) (int, error) {
-	return f.add(data, FaceOptions{}, true)
+	return f.add(data, FaceOptions{}, true, false)
 }
 
-func (f *Fonts) add(data []byte, o FaceOptions, fallback bool) (int, error) {
+func (f *Fonts) add(data []byte, o FaceOptions, fallback, optional bool) (int, error) {
 	sfnt, err := unwrapFont(data, FontLimits{}.filled(), true)
 	if err != nil {
 		return 0, err
@@ -155,7 +156,7 @@ func (f *Fonts) add(data []byte, o FaceOptions, fallback bool) (int, error) {
 			continue
 		}
 		ff := newFontFace(face, o)
-		ff.fallback = fallback
+		ff.fallback, ff.optional = fallback, optional
 		f.insert(ff)
 		added++
 	}
