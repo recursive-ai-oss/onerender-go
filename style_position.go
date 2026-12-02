@@ -1,0 +1,152 @@
+package onerender
+
+import "recursiveai.org/go/onehtml"
+
+// ScrollbarWidth is the computed scrollbar-width (CSS Scrollbars 1 section
+// 2.1).
+type ScrollbarWidth uint8
+
+// The scrollbar-width values. The zero value is auto.
+const (
+	// ScrollbarWidthAuto is the platform's regular bar.
+	ScrollbarWidthAuto ScrollbarWidth = iota
+	// ScrollbarWidthThin is the thinner bar.
+	ScrollbarWidthThin
+	// ScrollbarWidthNone shows no bar; the box still scrolls.
+	ScrollbarWidthNone
+)
+
+// ScrollbarGutter is the computed scrollbar-gutter (CSS Overflow 4 section
+// 3): bit 0 is stable, bit 1 is both-edges.
+type ScrollbarGutter uint8
+
+// The scrollbar-gutter bits.
+const (
+	// GutterStable reserves the bar's room even when no bar shows.
+	GutterStable ScrollbarGutter = 1 << iota
+	// GutterBothEdges mirrors the reserved room on the other side.
+	GutterBothEdges
+)
+
+// parseComputedPosition reads the properties of positioning, overflow and
+// scrolling that parseComputed leaves to this file.
+func parseComputedPosition(st *Style, get func(string) string) {
+	// Overflow pairing (CSS Overflow 3 section 3.1): a visible axis beside a
+	// scrollable one computes to auto, and clip beside anything but visible
+	// or clip computes to hidden.
+	x, y := st.OverflowX, st.OverflowY
+	scrollish := func(o Overflow) bool { return o != OverflowVisible && o != OverflowClip }
+	if scrollish(x) || scrollish(y) {
+		if x == OverflowVisible {
+			x = OverflowAuto
+		}
+		if y == OverflowVisible {
+			y = OverflowAuto
+		}
+		if x == OverflowClip {
+			x = OverflowHidden
+		}
+		if y == OverflowClip {
+			y = OverflowHidden
+		}
+	}
+	st.OverflowX, st.OverflowY = x, y
+
+	switch get("scrollbar-width") {
+	case "thin":
+		st.ScrollbarWidth = ScrollbarWidthThin
+	case "none":
+		st.ScrollbarWidth = ScrollbarWidthNone
+	}
+	for _, w := range splitWords(get("scrollbar-gutter")) {
+		switch w {
+		case "stable":
+			st.ScrollbarGutter |= GutterStable
+		case "both-edges":
+			st.ScrollbarGutter |= GutterBothEdges
+		}
+	}
+	st.ContainsFixed = makesFixedContainingBlock(st, get)
+}
+
+// makesFixedContainingBlock reports whether the style makes the box the
+// containing block of its fixed and absolutely positioned descendants
+// without being positioned (CSS Transforms 1 section 2, Filter Effects 1
+// section 5, CSS Containment 2 sections 3.2 and 3.3, will-change).
+func makesFixedContainingBlock(st *Style, get func(string) string) bool {
+	if st.Transform != "" {
+		return true
+	}
+	for _, p := range []string{"translate", "rotate", "scale", "perspective", "filter", "backdrop-filter"} {
+		if v := get(p); v != "" && v != "none" {
+			return true
+		}
+	}
+	for _, w := range splitWords(get("will-change")) {
+		switch w {
+		case "transform", "translate", "rotate", "scale", "perspective", "filter", "backdrop-filter", "contain":
+			return true
+		}
+	}
+	for _, w := range splitWords(get("contain")) {
+		switch w {
+		case "layout", "paint", "strict", "content":
+			return true
+		}
+	}
+	switch get("container-type") {
+	case "size", "inline-size":
+		return true
+	}
+	return false
+}
+
+// splitWords splits a computed value at spaces and commas into lower-case
+// words.
+func splitWords(s string) []string {
+	var out []string
+	start := -1
+	for i := 0; i <= len(s); i++ {
+		if i == len(s) || s[i] == ' ' || s[i] == ',' || s[i] == '\t' {
+			if start >= 0 {
+				out = append(out, asciiLower(s[start:i]))
+				start = -1
+			}
+			continue
+		}
+		if start < 0 {
+			start = i
+		}
+	}
+	return out
+}
+
+// isFixedContainingBlock reports whether a box is the containing block of
+// fixed-position descendants other than the viewport.
+func isFixedContainingBlock(st *Style) bool { return st.ContainsFixed || st.Transform != "" }
+
+// fixOriginalDisplay records whether an out-of-flow box was written as an
+// inline-level box before its display computed to block: its static position
+// is then where an inline box would have gone (CSS 2.2 section 9.7 computes
+// display after the box is taken out of the flow; browsers place the static
+// position by the specified display, observed in browsers).
+func fixOriginalDisplay(st *Style, cs *onehtml.ComputedStyle, styles *onehtml.Styles, n onehtml.Node) {
+	if !(st.Position == PositionAbsolute || st.Position == PositionFixed || st.Float != FloatNone) || st.Display.IsInlineLevel() {
+		return
+	}
+	src, ok := cs.Source("display")
+	if !ok {
+		return
+	}
+	if src.Initial {
+		st.OriginalInline = true
+		return
+	}
+	if src.Inherited {
+		return
+	}
+	if text, ok := declaredValue(styles, n, cs, "display"); ok {
+		var d Display = parseDisplay(asciiLower(trimSpace(text)))
+		st.OriginalInline = d.IsInlineLevel()
+	}
+}

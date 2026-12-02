@@ -104,6 +104,7 @@ type cacheKey struct {
 	dir                                         Direction
 	clearBand                                   bool
 	pctW                                        float64
+	bars                                        barSet
 }
 
 // pendingPos is an absolutely positioned box waiting for its containing
@@ -113,6 +114,8 @@ type pendingPos struct {
 	holder     *Fragment
 	relX, relY float64
 	fixed      bool
+	// rtl marks a static position measured from the right edge.
+	rtl bool
 }
 
 type layoutCtx struct {
@@ -121,11 +124,18 @@ type layoutCtx struct {
 	vw, vh float64
 	depth  int
 	pend   [][]pendingPos // one list per open containing block, outermost first
-	ts     *textState
-	lim    Limits
+	// pendFix marks the lists whose box also contains fixed boxes.
+	pendFix []bool
+	ts      *textState
+	lim     Limits
 	// fq holds floats that came before their container's top margin edge was
 	// settled; flushFloats places them once a box fixes that edge.
 	fq []func(y float64)
+	// barBox and barSt hand the scrollbars to show to the layout of one box.
+	barBox *Box
+	barSt  barSet
+	// vl is the room the viewport gives a scrollbar on its left side.
+	vl float64
 }
 
 // flushFloats places the floats waiting for a settled top edge at y.
@@ -199,7 +209,7 @@ func isBFCRoot(b *Box, isRoot bool) bool {
 	case DisplayFlowRoot, DisplayInlineBlock, DisplayFlex, DisplayInlineFlex, DisplayGrid, DisplayInlineGrid, DisplayTable, DisplayInlineTable, DisplayTableCell, DisplayTableCaption:
 		return true
 	}
-	if (st.OverflowX != OverflowVisible && st.OverflowX != OverflowClip) || (st.OverflowY != OverflowVisible && st.OverflowY != OverflowClip) {
+	if !b.ovProp && ((st.OverflowX != OverflowVisible && st.OverflowX != OverflowClip) || (st.OverflowY != OverflowVisible && st.OverflowY != OverflowClip)) {
 		return true
 	}
 	return false

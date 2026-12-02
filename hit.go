@@ -32,6 +32,21 @@ func (m affine) invert() (affine, bool) {
 	}, true
 }
 
+// bounds returns the bounding box of r after the transform.
+func (m affine) bounds(r Rect) Rect {
+	if m == identityAffine {
+		return r
+	}
+	x0, y0 := m.apply(r.X, r.Y)
+	x1, y1 := m.apply(r.X+r.W, r.Y)
+	x2, y2 := m.apply(r.X, r.Y+r.H)
+	x3, y3 := m.apply(r.X+r.W, r.Y+r.H)
+	lo := func(a, b, c, d float64) float64 { return math.Min(math.Min(a, b), math.Min(c, d)) }
+	hi := func(a, b, c, d float64) float64 { return math.Max(math.Max(a, b), math.Max(c, d)) }
+	ax, ay := lo(x0, x1, x2, x3), lo(y0, y1, y2, y3)
+	return Rect{ax, ay, hi(x0, x1, x2, x3) - ax, hi(y0, y1, y2, y3) - ay}
+}
+
 func (m affine) apply(x, y float64) (float64, float64) {
 	return m[0]*x + m[2]*y + m[4], m[1]*x + m[3]*y + m[5]
 }
@@ -77,10 +92,6 @@ type hitWalk struct {
 	order int // tree order of the fragments visited so far
 }
 
-// SetScroll sets the viewport's scroll offset used by hit testing. Fixed
-// positioned boxes stay where the viewport shows them.
-func (p *Page) SetScroll(x, y float64) { p.scrollX, p.scrollY = x, y }
-
 // ElementFromPoint returns the element under a point given in viewport
 // coordinates, as document.elementFromPoint does: the topmost box in paint
 // order that covers the point (CSS 2.2 section 9.9.1), honouring
@@ -105,7 +116,7 @@ func (p *Page) ElementsFromPoint(x, y float64) []NodeID {
 	}
 	w := &hitWalk{p: p}
 	w.buildContext(p.root, 0, 0, identityAffine, nil, &w.list.items, nil)
-	gx, gy := x+p.scrollX, y+p.scrollY
+	gx, gy := x, y
 	var out []NodeID
 	seen := map[NodeID]bool{}
 	for i := len(w.list.items) - 1; i >= 0; i-- {
@@ -233,10 +244,6 @@ func (w *hitWalk) buildContext(f *Fragment, ox, oy float64, mat affine, clips []
 	defer func() { w.depth-- }()
 	x, y := ox+f.X, oy+f.Y
 	isRoot := f == w.p.root
-	if f.Box != nil && f.Kind == FragBox && f.Box.Style.Position == PositionFixed && !isRoot {
-		// a fixed box sits where the viewport shows it, whatever the scroll
-		mat = mat.mul(affine{1, 0, 0, 1, w.p.scrollX, w.p.scrollY})
-	}
 	if f.Box != nil && f.Kind == FragBox && f.Box.Style.Transform != "" && !isRoot {
 		mat = mat.mul(w.transformFor(f, x, y))
 	}
@@ -260,7 +267,7 @@ func (w *hitWalk) buildContext(f *Fragment, ox, oy float64, mat affine, clips []
 	skipOf := func(st *Style) bool { return st.Pointer == PointerNone || st.Visible != VisibilityVisible }
 	*dst = append(*dst, mk(f.Node, Rect{x, y, f.W, f.H}, w.radii(f), clips, f.Box != nil && skipOf(f.Box.Style)))
 	ownClips := clips
-	if f.Box != nil && clipsContent(f.Box.Style) && !isRoot {
+	if f.Box != nil && clipsContent(f) && !isRoot {
 		ownClips = w.addClip(f, x, y, inv, clips)
 	}
 	type frame struct {
@@ -270,8 +277,20 @@ func (w *hitWalk) buildContext(f *Fragment, ox, oy float64, mat affine, clips []
 	}
 	var stack []frame
 	push := func(p *Fragment, px, py float64, cl []int) {
+		sx, sy := w.p.scrollShift(p)
 		for i := len(p.Children) - 1; i >= 0; i-- {
-			stack = append(stack, frame{p.Children[i], px, py, cl})
+			ch := p.Children[i]
+			dx, dy := sx, sy
+			if p.parent == nil && ch.Kind == FragBox && ch.Box != nil && ch.Box.Style.Position == PositionFixed {
+				// a fixed box sits where the viewport shows it, whatever the scroll
+				dx, dy = 0, 0
+			}
+			if ch.Kind == FragBox && ch.Box != nil && ch.Box.Style.Position == PositionSticky {
+				ssx, ssy := w.p.stickyShift(ch)
+				dx += ssx
+				dy += ssy
+			}
+			stack = append(stack, frame{ch, px + dx, py + dy, cl})
 		}
 	}
 	push(f, x, y, ownClips)
@@ -336,7 +355,7 @@ func (w *hitWalk) buildContext(f *Fragment, ox, oy float64, mat affine, clips []
 		}
 		blocks = append(blocks, mk(c.Node, Rect{cx, cy, c.W, c.H}, w.radii(c), fr.clips, skipOf(st)))
 		cc := fr.clips
-		if clipsContent(st) {
+		if clipsContent(c) {
 			cc = w.addClip(c, cx, cy, inv, fr.clips)
 		}
 		push(c, cx, cy, cc)
@@ -379,20 +398,27 @@ func (w *hitWalk) buildContext(f *Fragment, ox, oy float64, mat affine, clips []
 	}
 }
 
-func clipsContent(st *Style) bool {
-	return st.OverflowX != OverflowVisible || st.OverflowY != OverflowVisible
-}
+func clipsContent(f *Fragment) bool { return f.clipX || f.clipY }
 
 // addClip adds the padding box of a clipping box (overflow other than
 // visible) to the clip list and returns the extended chain.
 func (w *hitWalk) addClip(f *Fragment, x, y float64, inv affine, chain []int) []int {
 	st := f.Box.Style
 	r := Rect{x + borderUsed(st, Left), y + borderUsed(st, Top), f.W - borderUsed(st, Left) - borderUsed(st, Right), f.H - borderUsed(st, Top) - borderUsed(st, Bottom)}
-	if st.OverflowX == OverflowVisible {
+	if !f.clipX {
 		r.X, r.W = -1e9, 2e9
 	}
-	if st.OverflowY == OverflowVisible {
+	if !f.clipY {
 		r.Y, r.H = -1e9, 2e9
+	}
+	if f.scr != nil {
+		// The scrollport excludes the scrollbars.
+		if f.clipX {
+			r.X, r.W = x+f.scr.cx, f.scr.cw
+		}
+		if f.clipY {
+			r.Y, r.H = y+f.scr.cy, f.scr.ch
+		}
 	}
 	w.list.clips = append(w.list.clips, hitClip{r: r, rad: w.radii(f), inv: inv})
 	out := make([]int, len(chain)+1)
@@ -403,7 +429,11 @@ func (w *hitWalk) addClip(f *Fragment, x, y float64, inv affine, chain []int) []
 
 // transformFor returns the matrix of a box's transform about its
 // transform-origin, in the space of the box's context.
-func (w *hitWalk) transformFor(f *Fragment, x, y float64) affine {
+func (w *hitWalk) transformFor(f *Fragment, x, y float64) affine { return boxTransform(f, x, y) }
+
+// boxTransform is the matrix of a box's transform about its transform-origin
+// for a border box at (x, y), in the space the box is in.
+func boxTransform(f *Fragment, x, y float64) affine {
 	st := f.Box.Style
 	m, ok := parseTransform(st.Transform, f.W, f.H)
 	if !ok {
@@ -438,7 +468,7 @@ func (p *Page) CaretFromPoint(x, y float64) (Caret, bool) {
 	if el == NoNode {
 		return Caret{}, false
 	}
-	gx, gy := x+p.scrollX, y+p.scrollY
+	gx, gy := x, y
 	best := caretCand{dy: math.Inf(1), dx: math.Inf(1)}
 	if int(el) < len(p.nodeFrags) {
 		type fr struct {
@@ -449,7 +479,8 @@ func (p *Page) CaretFromPoint(x, y float64) (Caret, bool) {
 		var stack []fr
 		for _, r := range p.nodeFrags[el] {
 			if !r.text && (r.f.Kind == FragBox || r.f.Kind == FragInline) {
-				stack = append(stack, fr{r.f, r.r.X, r.r.Y, 0})
+				sdx, sdy := p.fragShift(r.f)
+				stack = append(stack, fr{r.f, r.r.X + sdx, r.r.Y + sdy, 0})
 			}
 		}
 		visited := 0
