@@ -172,7 +172,7 @@ func resolveStops(sp []StopSpec, basis float64) []GradientStop {
 		}
 		i = j
 	}
-	out := make([]GradientStop, 0, len(cs)+8)
+	out := make([]GradientStop, 0, len(cs)+11)
 	for i, v := range cs {
 		out = append(out, GradientStop{Offset: v.t, Color: v.c})
 		if hasHint[i] && i+1 < len(cs) {
@@ -182,8 +182,10 @@ func resolveStops(sp []StopSpec, basis float64) []GradientStop {
 				p := (h - a.t) / (b.t - a.t)
 				if p > 0 && p < 1 {
 					ex := math.Log(0.5) / math.Log(p)
-					for k := 1; k <= 8; k++ {
-						f := float64(k) / 9
+					// The curve is approximated by eleven chords, which is how
+					// browsers draw it (observed in browsers).
+					for k := 1; k <= 11; k++ {
+						f := float64(k) / 12
 						out = append(out, GradientStop{Offset: a.t + (b.t-a.t)*f, Color: lerpPM(a.c, b.c, math.Pow(f, ex))})
 					}
 				}
@@ -280,37 +282,28 @@ func (q *painter) paintBorderImage(node NodeID, st *Style, g *boxGeom, bi *Borde
 		}
 	}
 	area := Rect{g.bb.X - out[Left], g.bb.Y - out[Top], g.bb.W + out[Left] + out[Right], g.bb.H + out[Top] + out[Bottom]}
-	if bi.Source.Gradient != nil {
-		paint, ok := q.gradientPaint(bi.Source.Gradient, area, st)
-		if !ok {
+	var (
+		h      ImageHandle
+		iw, ih float64
+		gpaint Paint
+		isGrad = bi.Source.Gradient != nil
+	)
+	if isGrad {
+		// A gradient is an image the size of the border image area, so its
+		// slices are cut and scaled like any other image's (CSS Backgrounds 3
+		// section 6.1).
+		var ok bool
+		iw, ih = area.W, area.H
+		gpaint, ok = q.gradientPaint(bi.Source.Gradient, Rect{0, 0, iw, ih}, st)
+		if !ok || !(iw > 0 && ih > 0) {
 			return false
 		}
-		var pb PathBuilder
-		addRect := func(r Rect, rev bool) {
-			pb.MoveTo(r.X, r.Y)
-			if rev {
-				pb.LineTo(r.X, r.Y+r.H)
-				pb.LineTo(r.X+r.W, r.Y+r.H)
-				pb.LineTo(r.X+r.W, r.Y)
-			} else {
-				pb.LineTo(r.X+r.W, r.Y)
-				pb.LineTo(r.X+r.W, r.Y+r.H)
-				pb.LineTo(r.X, r.Y+r.H)
-			}
-			pb.Close()
+	} else {
+		var ok bool
+		h, iw, ih, ok = q.p.imageNamed(bi.Source.URL)
+		if !ok || !(iw > 0 && ih > 0) {
+			return false
 		}
-		addRect(area, false)
-		addRect(g.pb, false)
-		pushed := l.PushClipPath(q.uid(node, partClip, 150), pb.P, FillEvenOdd) == nil
-		l.FillRect(q.uid(node, partBorderImg, 0), area, paint)
-		if pushed {
-			l.PopClip()
-		}
-		return true
-	}
-	h, iw, ih, ok := q.p.imageNamed(bi.Source.URL)
-	if !ok || !(iw > 0 && ih > 0) {
-		return false
 	}
 	var sl [4]float64
 	for i := 0; i < 4; i++ {
@@ -359,6 +352,22 @@ func (q *painter) paintBorderImage(node NodeID, st *Style, g *boxGeom, bi *Borde
 	n := 0
 	draw := func(src, dst Rect) {
 		if src.W > 0 && src.H > 0 && dst.W > 0 && dst.H > 0 {
+			if isGrad {
+				// Map the slice onto its destination, clipped to the slice.
+				sx, sy := dst.W/src.W, dst.H/src.H
+				m := Matrix{sx, 0, 0, sy, dst.X - src.X*sx, dst.Y - src.Y*sy}
+				if l.PushTransform(q.uid(node, partBorderImg, 1000+n*4), m) != nil {
+					return
+				}
+				pushed := l.PushClipRect(q.uid(node, partBorderImg, 1001+n*4), src) == nil
+				l.FillRect(q.uid(node, partBorderImg, 1002+n*4), Rect{0, 0, iw, ih}, gpaint)
+				if pushed {
+					l.PopClip()
+				}
+				l.PopTransform()
+				n++
+				return
+			}
 			l.DrawImage(q.uid(node, partBorderImg, n), ImageData{Image: h, Src: src, Sampling: smooth}, dst)
 			n++
 		}
@@ -368,7 +377,7 @@ func (q *painter) paintBorderImage(node NodeID, st *Style, g *boxGeom, bi *Borde
 		if !(src.W > 0 && src.H > 0 && dst.W > 0 && dst.H > 0) {
 			return
 		}
-		if mode == 0 {
+		if mode == 0 || isGrad {
 			draw(src, dst)
 			return
 		}

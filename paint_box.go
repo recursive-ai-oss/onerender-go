@@ -146,7 +146,7 @@ func (q *painter) paintBorder(node NodeID, st *Style, g *boxGeom) {
 	any := false
 	var sides [4]BorderSide
 	for i := 0; i < 4; i++ {
-		if w := g.bw[i]; w > 0 && st.BorderStyle[i] != BorderNone && st.BorderStyle[i] != BorderHidden && st.BorderColor[i].A > 0 {
+		if w := g.bw[i]; w > 0 && st.BorderStyle[i] != BorderNone && st.BorderStyle[i] != BorderHidden {
 			sides[i] = BorderSide{Style: st.BorderStyle[i], Width: w, Color: st.BorderColor[i]}
 			any = true
 		}

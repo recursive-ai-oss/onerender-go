@@ -1190,6 +1190,9 @@ func parseBorderImage(get func(string) string, cur Color) *BorderImageSpec {
 		}
 		if len(sections) > 2 {
 			parseBIQuad(words(sections[2]), &b.Outset, &b.OutsetNum)
+		} else if o := get("border-image-outset"); o != "" && o != "0" && o != "0px" {
+			// A longhand written after the shorthand sets what it left out.
+			parseBIQuad(fieldsTop(o), &b.Outset, &b.OutsetNum)
 		}
 	} else if src != "" && src != "none" {
 		b.Source = parseImageValue(src, cur)
