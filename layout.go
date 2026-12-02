@@ -56,6 +56,19 @@ type flowIn struct {
 	shrink      bool // size an auto width to fit its content
 	cbWIndef    bool // the containing block width is being measured (percentages act as auto)
 	forceNewBFC bool
+	// pctW is the width percentages resolve against when it differs from the
+	// room available (an absolutely positioned box between two offsets).
+	pctW   float64
+	hasPct bool
+}
+
+// pct returns the width percentages of the box's width, margins and paddings
+// resolve against.
+func (in *flowIn) pct() float64 {
+	if in.hasPct {
+		return in.pctW
+	}
+	return in.cbW
 }
 
 // blockOut is the result of laying out one block.
@@ -90,6 +103,7 @@ type cacheKey struct {
 	strut                                       marginStrut
 	dir                                         Direction
 	clearBand                                   bool
+	pctW                                        float64
 }
 
 // pendingPos is an absolutely positioned box waiting for its containing
@@ -109,6 +123,21 @@ type layoutCtx struct {
 	pend   [][]pendingPos // one list per open containing block, outermost first
 	ts     *textState
 	lim    Limits
+	// fq holds floats that came before their container's top margin edge was
+	// settled; flushFloats places them once a box fixes that edge.
+	fq []func(y float64)
+}
+
+// flushFloats places the floats waiting for a settled top edge at y.
+func (c *layoutCtx) flushFloats(y float64) {
+	if len(c.fq) == 0 {
+		return
+	}
+	q := c.fq
+	c.fq = nil
+	for _, place := range q {
+		place(y)
+	}
 }
 
 // edgeSet is the resolved box edges of a box for one containing block width.
@@ -163,6 +192,9 @@ func isBFCRoot(b *Box, isRoot bool) bool {
 	if isRoot || b.Atomic || b.OutOfFlow {
 		return true
 	}
+	if b.Node != NoNode && b.Kind == BoxBlock && isFieldsetTag(b) {
+		return true
+	}
 	switch st.Display {
 	case DisplayFlowRoot, DisplayInlineBlock, DisplayFlex, DisplayInlineFlex, DisplayGrid, DisplayInlineGrid, DisplayTable, DisplayInlineTable, DisplayTableCell, DisplayTableCaption:
 		return true
@@ -171,6 +203,17 @@ func isBFCRoot(b *Box, isRoot bool) bool {
 		return true
 	}
 	return false
+}
+
+// renderedLegend returns the legend child that is drawn in a fieldset's
+// border: the first legend child that is neither floated nor positioned.
+func renderedLegend(b *Box, t *Tree) *Box {
+	for _, ch := range b.Children {
+		if ch.Node != NoNode && t.Tag(ch.Node) == "legend" && !ch.OutOfFlow && ch.Kind == BoxBlock {
+			return ch
+		}
+	}
+	return nil
 }
 
 func clampSize(v, min, max float64) float64 {
@@ -216,10 +259,10 @@ func contentFromSpecified(v float64, st *Style, bp float64) float64 {
 func (c *layoutCtx) resolveInlineSize(b *Box, e *edgeSet, in *flowIn, shrink bool) (bw, ml, mr float64) {
 	st := b.Style
 	bp := e.bpH()
-	cbW := in.cbW
+	cbW := in.pct()
 	cbWDef := !in.cbWIndef
 	ml, mr = e.ml, e.mr
-	fixedCB := cbW
+	fixedCB := in.cbW
 	if !cbWDef {
 		fixedCB = 0
 	}
@@ -268,7 +311,7 @@ func (c *layoutCtx) resolveInlineSize(b *Box, e *edgeSet, in *flowIn, shrink boo
 	if !cbWDef {
 		return bw, ml, mr
 	}
-	free := cbW - bw - ml - mr
+	free := in.cbW - bw - ml - mr
 	switch {
 	case e.mlAuto && e.mrAuto:
 		if free > 0 {
@@ -310,3 +353,7 @@ func (c *layoutCtx) limitSize(l Length, basis float64, def bool, st *Style, bp f
 }
 
 func replacedLike(b *Box) bool { return b.Kind == BoxReplaced }
+
+// fieldsetTags is set while laying out so isBFCRoot can see element names;
+// fieldset boxes establish an independent formatting context.
+func isFieldsetTag(b *Box) bool { return b.fieldset }

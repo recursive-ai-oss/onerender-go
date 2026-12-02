@@ -61,6 +61,7 @@ type atom struct {
 	allSpace    bool
 	level       uint8
 	x           float64
+	tabs        bool // the text holds tab characters, whose width depends on where they fall
 }
 
 type para struct {
@@ -68,6 +69,7 @@ type para struct {
 	items   []item
 	brk     []uint8
 	atoms   []atom
+	placed  map[int]bool // float atoms already placed
 	levels  []onefont.BidiLevel
 	runeIdx []int32 // byte offset -> rune index
 	dir     Direction
@@ -178,6 +180,16 @@ func (c *layoutCtx) buildPara(b *Box, in inlineIn, measureOnly bool) *para {
 			addCtl('\u2069')
 		}
 	}
+	// A block container with unicode-bidi: bidi-override overrides its
+	// inline content (CSS Writing Modes 4 section 2.4.1).
+	blockOverride := b.Style.Bidi == BidiOverride || b.Style.Bidi == BidiIsolateOverride
+	if blockOverride {
+		if b.Style.Direction == DirectionRTL {
+			addCtl('\u202E')
+		} else {
+			addCtl('\u202D')
+		}
+	}
 	for len(stack) > 0 {
 		f := &stack[len(stack)-1]
 		if f.i >= len(f.box.Children) {
@@ -249,6 +261,9 @@ func (c *layoutCtx) buildPara(b *Box, in inlineIn, measureOnly bool) *para {
 			pa.items = append(pa.items, it)
 		}
 	}
+	if blockOverride {
+		addCtl('\u202C')
+	}
 	// close boxes left open by a depth cut
 	for len(openItems) > 0 {
 		ob := pa.items[openItems[len(openItems)-1]].box
@@ -292,6 +307,7 @@ func (c *layoutCtx) buildPara(b *Box, in inlineIn, measureOnly bool) *para {
 		}
 	}
 	adjustBreaks(pa.ps, pa.brk)
+	carryBreaksPastControls(pa.ps, pa.brk)
 	for i := range pa.items {
 		it := &pa.items[i]
 		switch it.kind {
@@ -313,6 +329,10 @@ func (c *layoutCtx) buildPara(b *Box, in inlineIn, measureOnly bool) *para {
 		case itAtomic:
 			// Atomic inlines break before and after like ideographs, unless
 			// nowrap forbids it.
+			if !it.st.NoWrap {
+				pa.brk[it.s] |= 1
+				pa.brk[it.e] |= 1
+			}
 		}
 		if it.kind == itText || it.kind == itBreak {
 			for o := it.s; o < it.e; o++ {
@@ -396,7 +416,9 @@ func (c *layoutCtx) layoutAtomic(b *Box, it *item, in inlineIn) {
 	it.aml, it.amt = e.ml, e.mt
 	it.aw = f.W + e.ml + e.mr
 	it.ah = f.H + e.mt + e.mb
-	base := f.H
+	// With no line box to take a baseline from, the baseline is the bottom
+	// margin edge (CSS 2.2 section 10.8.1).
+	base := f.H + e.mb
 	if f.hasBase && st.OverflowX == OverflowVisible && st.OverflowY == OverflowVisible && b.Kind != BoxReplaced {
 		base = f.lastBase
 	}
@@ -425,6 +447,18 @@ func (c *layoutCtx) buildAtoms(pa *para) {
 					}
 					a := atom{kind: aText, item: i, s: start, e: off, p: p, w: p.cuts[k].x - xs, level: p.level}
 					a.breakBefore = pa.brk[start]&1 != 0
+					if pa.ps[off-1] == '\n' {
+						// A preserved line break takes no room.
+						a.w = p.xAt(off-1) - xs
+					}
+					if it.st.Collapse != CollapseCollapse && it.st.Collapse != CollapsePreserveBreaks {
+						for o := start; o < off; o++ {
+							if pa.ps[o] == '\t' {
+								a.tabs = true
+								break
+							}
+						}
+					}
 					c.trailInfo(pa, it, &a)
 					pa.atoms = append(pa.atoms, a)
 					start, xs = off, p.cuts[k].x
@@ -452,6 +486,22 @@ func (c *layoutCtx) buildAtoms(pa *para) {
 		a := &pa.atoms[k]
 		if a.kind == aText || a.kind == aAtomic {
 			a.breakBefore = a.breakBefore && pa.brk[a.s]&1 != 0
+		}
+	}
+	// The start edges of inline boxes belong to the content that follows them:
+	// a line may break before the edges but not between them and their text.
+	for k := len(pa.atoms) - 1; k > 0; k-- {
+		a := &pa.atoms[k]
+		if !a.breakBefore || a.kind == aOpen {
+			continue
+		}
+		j := k
+		for j > 0 && pa.atoms[j-1].kind == aOpen {
+			j--
+		}
+		if j < k {
+			pa.atoms[j].breakBefore = true
+			a.breakBefore = false
 		}
 	}
 	// Levels of edges follow their neighbours.
@@ -547,7 +597,9 @@ func (c *layoutCtx) breakLines(b *Box, pa *para, in inlineIn) inlineOut {
 		for i < n && (pa.atoms[i].kind == aFloat || pa.atoms[i].kind == aAbs) {
 			it := &pa.items[pa.atoms[i].item]
 			if pa.atoms[i].kind == aFloat {
-				placeFloat(it.box, y)
+				if !pa.placed[i] {
+					placeFloat(it.box, y)
+				}
 			} else {
 				out.abs = append(out.abs, absRec{box: it.box, x: in.x, y: y, fixed: it.box.Style.Position == PositionFixed})
 			}
@@ -578,6 +630,11 @@ func (c *layoutCtx) breakLines(b *Box, pa *para, in inlineIn) inlineOut {
 			}
 			avail = r - l - indent
 			end, forced, lineW = c.fillLine(pa, i, avail, openStack)
+			if in.bfc != nil && !in.measure && c.placeLineFloats(pa, i, end, lineTop, avail, in, &out) {
+				// A float that fits on the line sits at its top and narrows it:
+				// fill the line again beside it (CSS 2.2 section 9.5.1).
+				continue
+			}
 			if in.bfc != nil && (l > in.x || r < in.x+in.w) && end > i && lineW > avail+1e-6 {
 				// the content does not fit beside the floats: below the next one
 				if nb := in.bfc.nextBottom(lineTop); !math.IsInf(nb, 1) {
@@ -647,14 +704,19 @@ func (c *layoutCtx) fillLine(pa *para, i int, avail float64, openStack []int) (e
 				return commitIdx, false, c.trimmed(pa, i, commitIdx, commitW)
 			}
 		}
-		pendW += a.w
+		prevTrail := pendTrail
+		if a.tabs {
+			ww := c.tabbedWidth(pa, a, commitW+pendW)
+			pendW += ww
+		} else {
+			pendW += a.w
+		}
 		if a.kind == aText {
 			pendTrail = a.trail
-			if a.trail == 0 {
-				pendTrail = 0
-			}
 			if a.allSpace {
-				pendTrail = pendW
+				// spaces after spaces (or after a word's own trailing space)
+				// hang together at the line end
+				pendTrail = prevTrail + a.w
 			}
 		} else if a.w != 0 || a.kind == aAtomic {
 			pendTrail = 0
@@ -681,6 +743,31 @@ func (c *layoutCtx) fillLine(pa *para, i int, avail float64, openStack []int) (e
 	return n, false, c.trimmed(pa, i, n, commitW)
 }
 
+// placeLineFloats places the floats among atoms [i, end) that fit on the
+// line beside the content before them, at the line top. It reports whether
+// it placed any, in which case the line must be filled again.
+func (c *layoutCtx) placeLineFloats(pa *para, i, end int, lineTop, avail float64, in inlineIn, out *inlineOut) bool {
+	placed := false
+	for k := i; k < end && k < len(pa.atoms); k++ {
+		if pa.atoms[k].kind != aFloat || pa.placed[k] {
+			continue
+		}
+		fb := pa.items[pa.atoms[k].item].box
+		fe := resolveEdges(fb.Style, in.w)
+		if c.widthOf(pa, i, k)+floatMarginW(fb, fe, c, in) > avail+1e-6 {
+			continue
+		}
+		if pa.placed == nil {
+			pa.placed = map[int]bool{}
+		}
+		pa.placed[k] = true
+		ff := c.layoutFloat(fb, floatIn{bfc: in.bfc, cbL: in.x, cbR: in.x + in.w, y: lineTop, cbW: in.w, dir: in.dir, cbH: in.cbH, cbHDef: in.cbHDef, lineTop: lineTop})
+		out.lines = append(out.lines, ff)
+		placed = true
+	}
+	return placed
+}
+
 func (c *layoutCtx) widthOf(pa *para, a, b int) float64 {
 	w := 0.0
 	for k := a; k < b; k++ {
@@ -701,7 +788,9 @@ func (c *layoutCtx) trimmed(pa *para, a, b int, w float64) float64 {
 				continue
 			}
 			return w - at.trail
-		case aClose, aOpen:
+		case aClose:
+			continue
+		case aOpen:
 			if at.w != 0 {
 				return w
 			}
@@ -802,3 +891,64 @@ type lineResult struct {
 func ceilToLayout(v float64) float64 { return v }
 
 func sortInts(a []int) { sort.Ints(a) }
+
+// tabbedWidth returns the width of a text atom that holds tab characters
+// when it starts x px into the line: each tab advances to the next multiple
+// of the tab size (CSS Text 3 section 4.2, tab-size). A tab size given as a
+// number counts the advance of a space plus letter and word spacing.
+func (c *layoutCtx) tabbedWidth(pa *para, a *atom, x float64) float64 {
+	st := pa.items[a.item].st
+	stop := st.TabSize
+	if !st.TabSizeIsLength {
+		m := c.metricsFor(st)
+		stop = float64(st.TabSize * (m.spaceAdvance + st.LetterSpacing + st.WordSpacing))
+	}
+	cur := x
+	prev := a.s
+	p := a.p
+	for o := a.s; o < a.e; o++ {
+		if pa.ps[o] != '\t' {
+			continue
+		}
+		cur += p.xAt(o) - p.xAt(prev)
+		if stop > 0 {
+			cur = (math.Floor(cur/stop+1e-9) + 1) * stop
+		}
+		prev = o + 1
+	}
+	cur += p.xAt(a.e) - p.xAt(prev)
+	return cur - x
+}
+
+// isBidiControl reports whether ps holds a bidi formatting character (U+202A
+// to U+202E, U+2066 to U+2069) at o.
+func isBidiControl(ps []byte, o int) bool {
+	if o+2 >= len(ps) || ps[o] != 0xE2 {
+		return false
+	}
+	return ps[o+1] == 0x80 && ps[o+2] >= 0xAA && ps[o+2] <= 0xAE || ps[o+1] == 0x81 && ps[o+2] >= 0xA6 && ps[o+2] <= 0xA9
+}
+
+// carryBreaksPastControls moves a break opportunity that falls inside a run
+// of bidi controls to the end of the run: the controls come from inline box
+// edges, which belong with the content after them, so the opportunity is
+// before that content.
+func carryBreaksPastControls(ps []byte, brk []uint8) {
+	for o := 0; o < len(ps); {
+		if !isBidiControl(ps, o) {
+			o++
+			continue
+		}
+		start, any := o, false
+		for o < len(ps) && isBidiControl(ps, o) {
+			if brk[o]&1 != 0 {
+				any = true
+			}
+			o += 3
+		}
+		if any && o < len(brk) {
+			brk[o] |= 1
+		}
+		_ = start
+	}
+}

@@ -348,6 +348,8 @@ type Style struct {
 	Isolation         bool
 	ClipPath          string
 	Contain           uint8
+
+	fontKw int8 // font-size keyword index + 1 when the size came from a keyword
 }
 
 // NewStyle returns the initial values of every property.

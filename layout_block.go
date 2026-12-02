@@ -57,10 +57,10 @@ func (c *layoutCtx) layoutBlock(b *Box, in flowIn) blockOut {
 	st := b.Style
 	isRoot := b == c.p.rootBox
 	bfcRoot := isBFCRoot(b, isRoot) || in.forceNewBFC
-	e := resolveEdges(st, in.cbW)
+	e := resolveEdges(st, in.pct())
 
-	key := cacheKey{cbW: in.cbW, cbH: in.cbH, cbHDef: in.cbHDef, fixedW: in.fixedW, fixedH: in.fixedH, hasFixedW: in.hasFixedW, hasFixedH: in.hasFixedH, shrink: in.shrink, indef: in.cbWIndef, strut: in.strut, dir: in.dir}
-	if b.cache.valid && b.clean() && b.cache.key == key && (bfcRoot || len(in.bfc.floats) == 0) && st.Clear == ClearNone {
+	key := cacheKey{cbW: in.cbW, cbH: in.cbH, cbHDef: in.cbHDef, fixedW: in.fixedW, fixedH: in.fixedH, hasFixedW: in.hasFixedW, hasFixedH: in.hasFixedH, shrink: in.shrink, indef: in.cbWIndef, strut: in.strut, dir: in.dir, pctW: in.pct()}
+	if b.cache.valid && b.clean() && b.cache.key == key && (bfcRoot || len(in.bfc.floats) == 0) && st.Clear == ClearNone && len(c.fq) == 0 {
 		return c.fromCache(b, in)
 	}
 	if c.depth >= c.lim.MaxDepth {
@@ -90,11 +90,15 @@ func (c *layoutCtx) layoutBlock(b *Box, in flowIn) blockOut {
 	mt := e.mt
 	s0 := in.strut.add(mt)
 	topAdjoin := !bfcRoot && e.bt == 0 && e.pt == 0
-	var cleared bool
+	var cleared, clearRule bool
 	by := 0.0
 	byKnown := false
 	if st.Clear != ClearNone {
+		// Floats waiting for the top margin must be in place before the
+		// clearance is measured.
+		c.flushFloats(in.y + s0.sum())
 		if fy := in.bfc.clearY(st.Clear); !math.IsInf(fy, -1) {
+			clearRule = true
 			hyp := in.y + s0.sum()
 			if fy > hyp || e.mt != 0 || true {
 				// Clearance makes the margin not collapse with the content
@@ -120,6 +124,32 @@ func (c *layoutCtx) layoutBlock(b *Box, in flowIn) blockOut {
 	var originX, originY float64 // bfc coordinates of this box's border-box origin as children see them
 	var cx0, cy float64
 	contentW := math.Max(0, bw-e.bpH())
+	// The rendered legend of a fieldset sits in the block-start border and
+	// pushes the content down when it is taller than the border (HTML
+	// Standard section 15.5.12, the fieldset and legend elements).
+	var legend *Box
+	var legendFrag *Fragment
+	var legendX, legendY float64
+	if c.p.tree.Tag(b.Node) == "fieldset" {
+		if legend = renderedLegend(b, c.p.tree); legend != nil {
+			le := resolveEdges(legend.Style, contentW)
+			lo := c.layoutBlock(legend, flowIn{bfc: &bfcState{}, cbX: 0, cbW: contentW, cbH: 0, shrink: true, dir: st.Direction})
+			legendFrag = lo.frag
+			lh := legendFrag.H + le.mt + le.mb
+			legendX = le.ml + lo.x - le.ml
+			if st.Direction == DirectionRTL {
+				legendX = contentW - legendFrag.W - le.mr
+			} else {
+				legendX = le.ml
+			}
+			legendY = le.mt
+			if lh < e.bt {
+				legendY += (e.bt - lh) / 2
+			} else {
+				e.bt = lh
+			}
+		}
+	}
 	if bfcRoot {
 		cbfc = &bfcState{}
 		originX, originY = -(e.bl + e.pl), -(e.bt + e.pt)
@@ -133,6 +163,11 @@ func (c *layoutCtx) layoutBlock(b *Box, in flowIn) blockOut {
 	if byKnown && !bfcRoot {
 		originY = by
 		cy = by + e.bt + e.pt
+	}
+	if byKnown {
+		// This box's top edge is settled: floats that came before it in the
+		// parent's flow land here (CSS 2.2 section 9.5.1 rule 6).
+		c.flushFloats(by)
 	}
 	var strut marginStrut
 	if !byKnown {
@@ -198,6 +233,7 @@ func (c *layoutCtx) layoutBlock(b *Box, in flowIn) blockOut {
 			// nothing before the first line: the box's top edge is here
 			by = top
 			byKnown = true
+			c.flushFloats(by)
 			originY = by
 			cy = by + e.bt + e.pt
 			top = cy
@@ -221,19 +257,12 @@ func (c *layoutCtx) layoutBlock(b *Box, in flowIn) blockOut {
 			deferred = append(deferred, deferredPos{box: p.box, x: p.x, y: p.y, fixed: p.fixed})
 		}
 	} else {
-		var queued []*Box
 		placeFloat := func(fb *Box, fy float64) {
 			fo := c.layoutFloat(fb, floatIn{bfc: cbfc, cbL: cx0, cbR: cx0 + contentW, y: fy, cbW: contentW, dir: childDir, cbH: childCBH, cbHDef: childCBHDef})
 			kids = append(kids, fo)
 		}
-		flushQueued := func(fy float64) {
-			for _, fb := range queued {
-				placeFloat(fb, fy)
-			}
-			queued = queued[:0]
-		}
 		for _, ch := range b.Children {
-			if ch.Style.Display == DisplayNone {
+			if ch.Style.Display == DisplayNone || ch == legend {
 				continue
 			}
 			if ch.OutOfFlow {
@@ -242,7 +271,8 @@ func (c *layoutCtx) layoutBlock(b *Box, in flowIn) blockOut {
 					// collapsed margin there; later floats sit at the current
 					// position, margins not resolved (CSS 2.2 section 9.5.1).
 					if !byKnown {
-						queued = append(queued, ch)
+						fb := ch
+						c.fq = append(c.fq, func(y float64) { placeFloat(fb, y) })
 					} else {
 						placeFloat(ch, cursor+strut.sum())
 					}
@@ -255,8 +285,14 @@ func (c *layoutCtx) layoutBlock(b *Box, in flowIn) blockOut {
 			// A block that makes a formatting context beside floats must
 			// not overlap them (CSS 2.2 section 9.5).
 			cin := flowIn{bfc: cbfc, cbX: cx0, cbW: contentW, cbH: childCBH, cbHDef: childCBHDef, y: sa, strut: strut, dir: childDir}
-			if len(cbfc.floats) > 0 && isBFCRoot(ch, false) && ch.Kind != BoxReplaced && !ch.OutOfFlow {
-				cin = c.avoidFloats(ch, cin)
+			if isBFCRoot(ch, false) && ch.Kind != BoxReplaced && !ch.OutOfFlow {
+				if len(c.fq) > 0 {
+					ce := resolveEdges(ch.Style, contentW)
+					c.flushFloats(cursor + strut.add(ce.mt).sum())
+				}
+				if len(cbfc.floats) > 0 {
+					cin = c.avoidFloats(ch, cin)
+				}
 			}
 			candidateBy := cursor + strut.sum()
 			out := c.layoutBlock(ch, cin)
@@ -293,12 +329,20 @@ func (c *layoutCtx) layoutBlock(b *Box, in flowIn) blockOut {
 			}
 			_ = sa
 		}
-		flushQueued(cursor + strut.sum())
+	}
+	if bfcRoot {
+		c.flushFloats(cursor + strut.sum())
+	}
+
+	if legendFrag != nil {
+		legendFrag.absX, legendFrag.absY = cx0+legendX, originY+legendY
+		kids = append(kids, legendFrag)
 	}
 
 	// Height.
 	heightAuto := !hDef
-	bottomAdjoin := !bfcRoot && e.bb == 0 && e.pb == 0 && heightAuto && minH <= 0
+	// A zero height collapses through like auto (CSS 2.2 section 8.3.1).
+	bottomAdjoin := !bfcRoot && e.bb == 0 && e.pb == 0 && (heightAuto || (hSpec == 0 && maxH >= 0)) && minH <= 0
 	through := false
 	var endStrut marginStrut
 	var contentBottom float64
@@ -309,6 +353,7 @@ func (c *layoutCtx) layoutBlock(b *Box, in flowIn) blockOut {
 			by = in.y + s0.sum()
 		} else {
 			by = cursor + strut.sum()
+			c.flushFloats(by)
 		}
 		byKnown = true
 		originY = by
@@ -323,7 +368,7 @@ func (c *layoutCtx) layoutBlock(b *Box, in flowIn) blockOut {
 	if bfcRoot {
 		contentTop = 0
 	}
-	if hDef {
+	if hDef && !(through && hSpec == 0) {
 		contentBottom = contentTop + clampSize(hSpec, minH, maxH)
 		endStrut = marginStrut{}.add(e.mb)
 	} else if through {
@@ -408,6 +453,14 @@ func (c *layoutCtx) layoutBlock(b *Box, in flowIn) blockOut {
 
 	boxFrag.absX, boxFrag.absY = bx, by
 	out := blockOut{frag: boxFrag, x: bx, topY: by, botY: by + bh, endStrut: endStrut, through: through, cleared: cleared}
+	if clearRule && !hasContent && bh == 0 && !through {
+		// An empty block that clears floats keeps its margins out of the
+		// collapse: what follows starts from its top margin edge, so
+		// next.y = y - margin-top + max(margin-top, margin-bottom, next margin)
+		// (observed in browsers; CSS 2.2 section 8.3.1 leaves it open).
+		out.botY = by - e.mt
+		out.endStrut = marginStrut{}.add(e.mt).add(e.mb)
+	}
 	if isRoot {
 		out.x = ml
 	}
@@ -473,7 +526,7 @@ func (c *layoutCtx) emptyBlock(b *Box, in flowIn, e *edgeSet) blockOut {
 // applyRelative shifts a fragment for position: relative (CSS 2.2 section
 // 9.4.3); the shift never changes the flow.
 func (c *layoutCtx) applyRelative(f *Fragment, cbW float64) {
-	if f.Box == nil || f.Box.Style.Position != PositionRelative || f.Kind != FragBox {
+	if f.Box == nil || f.Box.Style.Position != PositionRelative || (f.Kind != FragBox && f.Kind != FragInline) {
 		return
 	}
 	st := f.Box.Style

@@ -3,7 +3,6 @@ package onerender
 import (
 	"encoding/base64"
 	"math"
-	"net/url"
 	"strconv"
 
 	"recursiveai.org/go/oneimage"
@@ -70,10 +69,7 @@ func (p *Page) resource(u string) (data []byte, mime string, ok bool) {
 			}
 		}
 		if isB64 {
-			raw, err := url.PathUnescape(body)
-			if err != nil {
-				raw = body
-			}
+			raw := percentDecode(body)
 			d, err := base64.StdEncoding.DecodeString(raw)
 			if err != nil {
 				d, err = base64.RawStdEncoding.DecodeString(raw)
@@ -83,11 +79,7 @@ func (p *Page) resource(u string) (data []byte, mime string, ok bool) {
 			}
 			return d, mime, true
 		}
-		s, err := url.PathUnescape(body)
-		if err != nil {
-			s = body
-		}
-		return []byte(s), mime, true
+		return []byte(percentDecode(body)), mime, true
 	}
 	if p.opts.Resources != nil {
 		if d, ok := p.opts.Resources(u); ok {
@@ -357,4 +349,39 @@ func (c *layoutCtx) replacedSize(b *Box, e *edgeSet, cbW, cbH float64, cbHDef bo
 		h = 0
 	}
 	return w, h
+}
+
+// percentDecode decodes %XX escapes; a malformed escape stays as written.
+func percentDecode(s string) string {
+	hasPct := false
+	for i := 0; i < len(s); i++ {
+		if s[i] == '%' {
+			hasPct = true
+			break
+		}
+	}
+	if !hasPct {
+		return s
+	}
+	hex := func(c byte) int {
+		switch {
+		case c >= '0' && c <= '9':
+			return int(c - '0')
+		case c >= 'a' && c <= 'f':
+			return int(c-'a') + 10
+		case c >= 'A' && c <= 'F':
+			return int(c-'A') + 10
+		}
+		return -1
+	}
+	out := make([]byte, 0, len(s))
+	for i := 0; i < len(s); i++ {
+		if s[i] == '%' && i+2 < len(s) && hex(s[i+1]) >= 0 && hex(s[i+2]) >= 0 {
+			out = append(out, byte(hex(s[i+1])<<4|hex(s[i+2])))
+			i += 2
+			continue
+		}
+		out = append(out, s[i])
+	}
+	return string(out)
 }

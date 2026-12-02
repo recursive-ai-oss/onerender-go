@@ -53,6 +53,7 @@ type Page struct {
 	diag     []string
 
 	doc     *onehtml.Document
+	exch    bool // the document writes lengths in ex or ch somewhere
 	styles  *onehtml.Styles
 	domNode []NodeID // onehtml node index -> NodeID
 	nodeDOM []int32  // NodeID -> onehtml node index
@@ -145,6 +146,7 @@ func (p *Page) LoadDocument(doc *onehtml.Document, opts ...onehtml.StyleOption) 
 	p.tree = newTree()
 	p.rootBox, p.boxOf, p.rebuilds = nil, nil, nil
 	p.doc = doc
+	p.exch = docUsesExCh(doc)
 	so := []onehtml.StyleOption{onehtml.WithStyleContext(p.styleContext())}
 	if p.opts.NoUserAgentStyles {
 		so = append(so, onehtml.WithUserAgentStylesheet(false))
@@ -191,6 +193,11 @@ func (p *Page) syncNodes(root onehtml.Node, fresh bool) {
 			var st *Style
 			if cs := p.styles.ComputedStyle(n); cs != nil {
 				st = ComputedFrom(cs, p.opts.DevicePixelRatio)
+				if v, ok := uaBidi(cs, n); ok {
+					st.Bidi = unicodeBidiOf(v)
+				}
+				fixMonospaceSize(st, cs, p.parentStyle(f.parent), p.styles, n)
+				fixDeclared(st, cs, p.parentStyle(f.parent), p.styles, n, p.fonts, p.exch)
 			} else {
 				st = NewStyle()
 			}
@@ -273,6 +280,11 @@ func (p *Page) reconcileChildren(id NodeID, kids []onehtml.Node) {
 				st := NewStyle()
 				if cs := p.styles.ComputedStyle(k); cs != nil {
 					st = ComputedFrom(cs, p.opts.DevicePixelRatio)
+					if v, ok := uaBidi(cs, k); ok {
+						st.Bidi = unicodeBidiOf(v)
+					}
+					fixMonospaceSize(st, cs, p.parentStyle(id), p.styles, k)
+					fixDeclared(st, cs, p.parentStyle(id), p.styles, k, p.fonts, p.exch)
 				}
 				cid = t.NewElement(asciiLower(k.Name()), st)
 				for a := range k.Attrs() {
@@ -460,4 +472,37 @@ func (p *Page) TextRects(id NodeID) []Rect {
 		out = append(out, fr.r)
 	}
 	return out
+}
+
+func (p *Page) parentStyle(id NodeID) *Style {
+	if id == NoNode || !p.tree.valid(id) {
+		return nil
+	}
+	return p.tree.nodes[id].style
+}
+
+// docUsesExCh scans the style attributes and style elements for lengths in ex
+// or ch, so the lookup of declared text, which is not free, runs only for
+// documents that need the font to resolve them.
+func docUsesExCh(doc *onehtml.Document) bool {
+	root := doc.DocumentElement()
+	if !root.Valid() {
+		return false
+	}
+	for n := range root.Descendants() {
+		if n.Kind() != onehtml.ElementNode {
+			continue
+		}
+		if a, ok := n.Attribute("style"); ok && hasExChUnit(a.Value()) {
+			return true
+		}
+		if n.Is("style") {
+			for c := range n.Children() {
+				if c.Kind() == onehtml.TextNode && hasExChUnit(c.Data()) {
+					return true
+				}
+			}
+		}
+	}
+	return false
 }

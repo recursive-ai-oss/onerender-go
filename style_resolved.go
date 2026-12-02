@@ -1,0 +1,377 @@
+package onerender
+
+import (
+	"math"
+	"strconv"
+
+	"recursiveai.org/go/onehtml"
+)
+
+// ResolvedValue returns what getComputedStyle(element[, pseudo])
+// .getPropertyValue(name) answers (CSSOM section 7.1.2): the computed value as
+// the cascade serializes it, except that the layout-dependent properties
+// (width, height, margins, paddings, insets of a positioned box) give their
+// used px once the page has been laid out. name is a longhand or a custom
+// property ("--name"). pseudo is "", "::before" or "::after" (colons
+// optional). ok is false when the node has no document element behind it, the
+// pseudo-element has no style, or the property is unknown.
+//
+// The page lays out first when it needs the used values, so the call is
+// synchronous with the current tree.
+func (p *Page) ResolvedValue(id NodeID, pseudo, name string) (value string, ok bool) {
+	n := p.DOMNode(id)
+	if !n.Valid() || p.styles == nil {
+		return "", false
+	}
+	var cs *onehtml.ComputedStyle
+	if pseudo == "" {
+		cs = p.styles.ComputedStyle(n)
+	} else {
+		cs = p.styles.PseudoStyle(n, pseudo)
+	}
+	if cs == nil {
+		return "", false
+	}
+	name = asciiLower(name)
+	v := cs.Get(name)
+	if name == "unicode-bidi" && pseudo == "" {
+		if b, ok := uaBidi(cs, n); ok {
+			v = b
+		}
+	}
+	if pseudo == "" {
+		if used, has := p.usedValue(id, name, v); has {
+			return used, true
+		}
+	}
+	if v == "" && !(len(name) > 2 && name[:2] == "--") {
+		return "", false
+	}
+	if v != "" && pseudo == "" && p.tree.Kind(id) == NodeElement {
+		if st := p.tree.Style(id); st != nil {
+			root := p.tree.Style(p.tree.root)
+			rfs := 16.0
+			if root != nil {
+				rfs = root.FontSize
+			}
+			switch name {
+			case "font-size":
+				v = formatPx(st.FontSize)
+			case "text-indent":
+				v = lengthText(serializeLength(st.TextIndent), unitCtx{})
+				if st.TextIndentHanging {
+					v += " hanging"
+				}
+				if st.TextIndentEachLine {
+					v += " each-line"
+				}
+			case "width", "height", "min-width", "min-height", "max-width", "max-height":
+				if len(v) > 5 && v[:5] == "calc(" {
+					l := map[string]Length{"width": st.Width, "height": st.Height, "min-width": st.MinWidth, "min-height": st.MinHeight, "max-width": st.MaxWidth, "max-height": st.MaxHeight}[name]
+					if s := serializeLength(l); s != "" {
+						v = s
+					}
+				}
+			}
+			v = resolveText(name, v, unitCtx{fs: st.FontSize, rootFs: rfs, vw: p.opts.Width, vh: p.opts.Height})
+		}
+	}
+	return v, v != ""
+}
+
+// formatPx serializes a used length the way getComputedStyle does: at most
+// six significant digits, no trailing zeros.
+func formatPx(v float64) string {
+	if v == 0 {
+		return "0px"
+	}
+	s := strconv.FormatFloat(v, 'g', 6, 64)
+	return s + "px"
+}
+
+// usedValue answers the layout-dependent properties from the fragment tree
+// (CSSOM section 7.1.2: width, height, margins and paddings give used values
+// for an element with a box; offsets only for positioned boxes).
+func (p *Page) usedValue(id NodeID, name, computed string) (string, bool) {
+	switch name {
+	case "width", "height", "margin-top", "margin-right", "margin-bottom", "margin-left",
+		"padding-top", "padding-right", "padding-bottom", "padding-left",
+		"top", "right", "bottom", "left", "min-width", "min-height":
+	default:
+		return "", false
+	}
+	if p.tree.Kind(id) != NodeElement {
+		return "", false
+	}
+	p.Layout()
+	st := p.tree.Style(id)
+	var fr *Fragment
+	if int(id) < len(p.nodeFrags) {
+		for _, f := range p.nodeFrags[id] {
+			if !f.text && (f.f.Kind == FragBox || f.f.Kind == FragInline) {
+				fr = f.f
+				break
+			}
+		}
+	}
+	if st == nil {
+		return "", false
+	}
+	// The containing block width percentages resolve against.
+	cbW := 0.0
+	if fr != nil {
+		for a := fr.parent; a != nil; a = a.parent {
+			if a.Kind == FragBox {
+				cbW = a.contW
+				break
+			}
+		}
+		if fr.parent == nil {
+			cbW = p.opts.Width
+		}
+	}
+	side := map[string]int{"top": 0, "right": 1, "bottom": 2, "left": 3}
+	switch {
+	case name == "min-width" || name == "min-height":
+		if computed == "auto" {
+			if par := p.tree.Parent(id); par != NoNode {
+				switch p.tree.Style(par).Display {
+				case DisplayFlex, DisplayInlineFlex, DisplayGrid, DisplayInlineGrid:
+					return "", false
+				}
+			}
+			return "0px", true
+		}
+		return "", false
+	case len(name) > 8 && name[:8] == "padding-":
+		if st.Display == DisplayNone || st.Display == DisplayContents {
+			return "", false
+		}
+		return formatPx(st.Padding[side[name[8:]]].Resolve(cbW)), true
+	case len(name) > 7 && name[:7] == "margin-":
+		if st.Display == DisplayNone || st.Display == DisplayContents {
+			return "", false
+		}
+		i := side[name[7:]]
+		m := st.Margin[i]
+		if !m.IsAuto() {
+			return formatPx(m.Resolve(cbW)), true
+		}
+		if fr == nil || (i == 0 || i == 2) {
+			return "0px", true
+		}
+		return formatPx(autoMarginUsed(fr, st, cbW, i)), true
+	case name == "width" || name == "height":
+		if fr == nil || fr.Kind != FragBox {
+			return "", false
+		}
+		if st.Display == DisplayTable || st.Display == DisplayInlineTable {
+			return "", false
+		}
+		w, bw := fr.W, st.BorderWidth
+		h := fr.H
+		v := w
+		pad := st.Padding[1].Resolve(cbW) + st.Padding[3].Resolve(cbW)
+		bd := bw[1] + bw[3]
+		if name == "height" {
+			v = h
+			pad = st.Padding[0].Resolve(cbW) + st.Padding[2].Resolve(cbW)
+			bd = bw[0] + bw[2]
+		}
+		if st.BoxSizing != BoxSizingBorder {
+			v -= pad + bd
+		}
+		if v < 0 {
+			v = 0
+		}
+		return formatPx(v), true
+	default: // offsets
+		if st.Position == PositionStatic {
+			return "", false
+		}
+		i := side[name]
+		l := st.Inset[i]
+		if !l.IsAuto() {
+			basis := cbW
+			if i == 0 || i == 2 {
+				basis = p.containingHeight(fr)
+			}
+			return formatPx(l.Resolve(basis)), true
+		}
+		if st.Position == PositionRelative {
+			opp := st.Inset[(i+2)%4]
+			if opp.IsAuto() {
+				return "0px", true
+			}
+			basis := cbW
+			if i == 0 || i == 2 {
+				basis = p.containingHeight(fr)
+			}
+			return formatPx(-opp.Resolve(basis)), true
+		}
+		return "", false
+	}
+}
+
+func (p *Page) containingHeight(fr *Fragment) float64 {
+	if fr != nil {
+		for a := fr.parent; a != nil; a = a.parent {
+			if a.Kind == FragBox {
+				return a.contH
+			}
+		}
+	}
+	return p.opts.Height
+}
+
+// autoMarginUsed returns the used value of an auto horizontal margin from
+// where the fragment ended up inside its containing block (CSS 2.2 section
+// 10.3.3).
+func autoMarginUsed(fr *Fragment, st *Style, cbW float64, side int) float64 {
+	left := fr.X
+	if fr.parent != nil {
+		left -= fr.parent.padL
+	}
+	if side == 3 {
+		return math.Max(0, left)
+	}
+	return math.Max(0, cbW-fr.W-left)
+}
+
+// uaBidi corrects unicode-bidi for elements whose only declaration comes from
+// the user-agent sheet. The HTML Standard's rendering section isolates block
+// containers and elements with a dir attribute, overrides inside bdo, and
+// reads the direction of pre and textarea with dir=auto from their text; no
+// other element has a value but normal. ok is false when an author or
+// user declaration, or inheritance, supplied the value.
+func uaBidi(cs *onehtml.ComputedStyle, n onehtml.Node) (string, bool) {
+	src, ok := cs.Source("unicode-bidi")
+	if !ok || src.Initial || src.Inherited || src.Origin != onehtml.OriginUserAgent {
+		return "", false
+	}
+	dir := ""
+	if a, has := n.Attribute("dir"); has {
+		dir = asciiLower(a.Value())
+	}
+	switch {
+	case (n.Is("pre") || n.Is("textarea")) && dir == "auto":
+		return "plaintext", true
+	case n.Is("bdo"):
+		return "isolate-override", true
+	case n.Is("bdi"), dir == "ltr", dir == "rtl", dir == "auto":
+		return "isolate", true
+	}
+	switch asciiLower(n.Name()) {
+	case "address", "blockquote", "center", "dialog", "div", "figure", "figcaption", "footer", "form", "header", "hr",
+		"legend", "listing", "main", "p", "plaintext", "pre", "search", "summary", "xmp", "article", "aside",
+		"h1", "h2", "h3", "h4", "h5", "h6", "hgroup", "nav", "section", "table", "caption", "colgroup", "col",
+		"thead", "tbody", "tfoot", "tr", "td", "th", "dir", "dd", "dl", "dt", "menu", "ol", "ul", "li", "output":
+		return "isolate", true
+	}
+	return "normal", true
+}
+
+func unicodeBidiOf(v string) UnicodeBidi {
+	return UnicodeBidi(enumIndex(v, "normal", "embed", "isolate", "bidi-override", "isolate-override", "plaintext"))
+}
+
+// keywordSizes is the table of absolute font-size keywords at a medium size of
+// 16px: xx-small to xxx-large (CSS Fonts 4 section 2.5, user-agent table).
+var keywordSizes = [8]float64{9, 10, 13, 16, 18, 24, 32, 48}
+
+// fixMonospaceSize applies the size rule for the bare generic monospace
+// family: a size that comes from a keyword (the default medium included) is
+// 13/16 of the proportional size, and an inherited keyword size is recomputed
+// for the element's own family (observed in browsers; the cascade reports
+// px only). A size declared as a length is never scaled.
+func fixMonospaceSize(st *Style, cs *onehtml.ComputedStyle, parent *Style, styles *onehtml.Styles, n onehtml.Node) {
+	src, ok := cs.Source("font-size")
+	if !ok {
+		return
+	}
+	kw := int8(0) // keyword index + 1, 0 for none
+	switch {
+	case src.Initial:
+		kw = 4
+	case src.Inherited && parent != nil:
+		kw = parent.fontKw
+	}
+	st.fontKw = kw
+	if kw == 0 {
+		return
+	}
+	size := keywordSizes[kw-1]
+	if len(st.FontFamily) == 1 && st.FontFamily[0] == "monospace" {
+		size = float64(size*13) / 16
+	}
+	if st.FontSize != size {
+		old := st.FontSize
+		// line-height numbers follow the new size
+		st.FontSize = size
+		reResolveEm(st, cs, styles, n, old)
+		if !st.LineHeightNormal && st.LineHeightNumber > 0 {
+			st.LineHeight = float64(st.LineHeightNumber * size)
+		}
+	}
+}
+
+// reResolveEm recomputes the em-based lengths of an element whose font size
+// the cascade got wrong (it computed them against oldSize).
+func reResolveEm(st *Style, cs *onehtml.ComputedStyle, styles *onehtml.Styles, n onehtml.Node, oldSize float64) {
+	reResolveLengths(st, cs, styles, n, unitCtx{fs: st.FontSize, rootFs: 16}, hasEmUnit)
+	if st.LetterSpacing != 0 || st.WordSpacing != 0 {
+		st.LetterSpacing = float64(st.LetterSpacing*st.FontSize) / oldSize
+		st.WordSpacing = float64(st.WordSpacing*st.FontSize) / oldSize
+	}
+}
+
+// reResolveLengths parses again the box lengths of an element whose winning
+// declaration text satisfies uses, with the unit context c.
+func reResolveLengths(st *Style, cs *onehtml.ComputedStyle, styles *onehtml.Styles, n onehtml.Node, c unitCtx, uses func(string) bool) {
+	redo := func(name string, dst *Length) {
+		if dst.Kind != LengthPx && dst.Kind != LengthCalc {
+			return
+		}
+		text, ok := declaredValue(styles, n, cs, name)
+		if !ok || !uses(text) {
+			return
+		}
+		if l, ok := ParseLength(pxify(text, c, true)); ok && l.IsLengthPercentage() {
+			*dst = l
+		}
+	}
+	edges := [4]string{"top", "right", "bottom", "left"}
+	for i, e := range edges {
+		redo("margin-"+e, &st.Margin[i])
+		redo("padding-"+e, &st.Padding[i])
+		redo(e, &st.Inset[i])
+	}
+	redo("width", &st.Width)
+	redo("height", &st.Height)
+	redo("min-width", &st.MinWidth)
+	redo("min-height", &st.MinHeight)
+	redo("max-width", &st.MaxWidth)
+	redo("max-height", &st.MaxHeight)
+	redo("text-indent", &st.TextIndent)
+}
+
+// hasExChUnit reports whether text holds a length in ex or ch, whose size
+// the cascade can only estimate without the font.
+func hasExChUnit(s string) bool {
+	for i := 1; i+1 < len(s); i++ {
+		if (s[i] == 'e' && s[i+1] == 'x' || s[i] == 'c' && s[i+1] == 'h') && (s[i-1] >= '0' && s[i-1] <= '9' || s[i-1] == '.') && (i+2 >= len(s) || !isAlpha(s[i+2])) {
+			return true
+		}
+	}
+	return false
+}
+
+// hasEmUnit reports whether text holds a length in em (not rem).
+func hasEmUnit(s string) bool {
+	for i := 1; i+1 < len(s); i++ {
+		if s[i] == 'e' && s[i+1] == 'm' && (s[i-1] >= '0' && s[i-1] <= '9' || s[i-1] == '.') && (i+2 >= len(s) || !isAlpha(s[i+2])) {
+			return true
+		}
+	}
+	return false
+}

@@ -118,7 +118,11 @@ func parseComputed(st *Style, cs *onehtml.ComputedStyle, dpr float64) {
 	st.FontNoKerning = get("font-kerning") == "none"
 	st.FontNoLigatures = hasWord(get("font-variant-ligatures"), "none") || hasWord(get("font-variant-ligatures"), "no-common-ligatures")
 
-	if lh := get("line-height"); lh == "normal" || lh == "" {
+	// Lengths the cascade leaves in font-relative units become px against this
+	// element's font size.
+	fu := unitCtx{fs: st.FontSize, rootFs: 16}
+	getPx := func(name string) string { return pxify(get(name), fu, false) }
+	if lh := getPx("line-height"); lh == "normal" || lh == "" {
 		st.LineHeightNormal = true
 	} else {
 		st.LineHeightNormal = false
@@ -133,9 +137,9 @@ func parseComputed(st *Style, cs *onehtml.ComputedStyle, dpr float64) {
 			st.LineHeightNormal = true
 		}
 	}
-	st.LetterSpacing = pxOr(get("letter-spacing"), 0)
-	st.WordSpacing = pxOr(get("word-spacing"), 0)
-	ti := get("text-indent")
+	st.LetterSpacing = pxOr(getPx("letter-spacing"), 0)
+	st.WordSpacing = pxOr(getPx("word-spacing"), 0)
+	ti := getPx("text-indent")
 	st.TextIndentHanging = hasWord(ti, "hanging")
 	st.TextIndentEachLine = hasWord(ti, "each-line")
 	st.TextIndent = lengthOr(firstWord(ti), PxLength(0))
@@ -169,14 +173,14 @@ func parseComputed(st *Style, cs *onehtml.ComputedStyle, dpr float64) {
 	st.LineBreakAnywhere = get("line-break") == "anywhere"
 	st.Hyphens = uint8(enumIndex(get("hyphens"), "manual", "none", "auto"))
 	st.TextTransform = TextTransform(enumIndex(get("text-transform"), "none", "capitalize", "uppercase", "lowercase"))
-	if ts := get("tab-size"); ts != "" {
+	if ts := getPx("tab-size"); ts != "" {
 		if v, err := strconv.ParseFloat(ts, 64); err == nil {
 			st.TabSize, st.TabSizeIsLength = v, false
 		} else if l, ok := ParseLength(ts); ok && l.Kind == LengthPx {
 			st.TabSize, st.TabSizeIsLength = l.Px, true
 		}
 	}
-	st.VerticalAlign = parseVerticalAlign(get("vertical-align"))
+	st.VerticalAlign = parseVerticalAlign(getPx("vertical-align"))
 	st.TextOverflowEllipsis = hasPrefix(get("text-overflow"), "ellipsis")
 
 	if t := get("transform"); t != "none" {
@@ -282,15 +286,9 @@ func parseTextAlign(s string, dir Direction) TextAlign {
 	case "justify-all":
 		return TextAlignJustify
 	case "start":
-		if dir == DirectionRTL {
-			return TextAlignRight
-		}
-		return TextAlignLeft
+		return TextAlignStart
 	case "end":
-		if dir == DirectionRTL {
-			return TextAlignLeft
-		}
-		return TextAlignRight
+		return TextAlignEnd
 	case "match-parent":
 		return TextAlignMatchParent
 	case "-webkit-left":

@@ -52,6 +52,7 @@ type Box struct {
 	replaced   *replacedInfo
 	queued     bool
 	splitAfter bool // an inline box continued after a block it contains
+	fieldset   bool // the box of a fieldset element, which makes its own formatting context
 }
 
 func (b *Box) markDirty() {
@@ -401,7 +402,7 @@ func (p *Page) buildChildren(a *Box) {
 		if cn.tag == "br" && st.Display == DisplayInline {
 			kind = BoxBreak
 		}
-		if kind == BoxInline {
+		if kind == BoxInline && !isReplacedTag(cn.tag) {
 			b := &Box{Kind: BoxInline, Node: cid, Style: st}
 			p.boxOf[cid] = nil
 			appendLeaf(b)
@@ -424,6 +425,7 @@ func (p *Page) buildChildren(a *Box) {
 			b.Style = st
 			b.markDirty()
 		}
+		b.fieldset = cn.tag == "fieldset"
 		if isReplacedTag(cn.tag) && st.Display != DisplayNone {
 			b.Kind = BoxReplaced
 			b.built = true

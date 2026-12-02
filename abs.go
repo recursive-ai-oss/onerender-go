@@ -67,6 +67,7 @@ func (c *layoutCtx) placeAbs(pd pendingPos, cbFrag *Fragment, cb Rect) {
 		availW = 0
 	}
 	fin.cbW = availW
+	fin.pctW, fin.hasPct = cbW, true
 	fin.shrink = widthAuto && !both && st.Width.Kind != LengthStretch
 	fin.cbWIndef = false
 	// Vertical stretch.

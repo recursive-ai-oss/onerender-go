@@ -44,7 +44,6 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 	if st.Bidi == BidiPlaintext && pa.dirLevel() == 1 {
 		rtl = true
 	}
-	_ = rtl
 
 	// Content and trailing trim.
 	hasContent := forced
@@ -63,10 +62,16 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 	}
 	// Per-atom effective widths (trailing spaces trimmed from the end).
 	w := make([]float64, len(A))
+	tabX := 0.0
 	for k := range A {
 		w[k] = A[k].w
+		if A[k].tabs {
+			w[k] = c.tabbedWidth(pa, &A[k], tabX)
+		}
+		tabX += w[k]
 	}
 	trim := 0.0
+	trimSp := make([]int, len(A)) // spaces trimmed from the end of a text atom
 	for k := len(A) - 1; k >= 0; k-- {
 		at := &A[k]
 		if at.kind == aText {
@@ -77,9 +82,14 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 			}
 			w[k] -= at.trail
 			trim += at.trail
+			for o := at.e; o > at.s && pa.ps[o-1] == ' '; o-- {
+				trimSp[k]++
+			}
 			break
 		}
-		if (at.kind == aOpen || at.kind == aClose) && at.w == 0 || at.kind == aFloat || at.kind == aAbs || at.kind == aBreak {
+		// The padding and border after the last text of an inline box do not
+		// keep the spaces before them on the line (CSS Text 3 section 4.1.3).
+		if (at.kind == aOpen && at.w == 0) || at.kind == aClose || at.kind == aFloat || at.kind == aAbs || at.kind == aBreak {
 			continue
 		}
 		break
@@ -91,7 +101,7 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 
 	// Alignment.
 	indentL, indentR := indent, 0.0
-	if st.Direction == DirectionRTL {
+	if rtl {
 		indentL, indentR = 0, indent
 	}
 	availW := r - l - indentL - indentR
@@ -103,7 +113,7 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		case TextAlignAuto:
 			if align == TextAlignJustify {
 				align = TextAlignLeft
-				if st.Direction == DirectionRTL {
+				if rtl {
 					align = TextAlignRight
 				}
 			}
@@ -111,52 +121,53 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 			align = st.TextAlignLast
 		}
 	}
-	if align == TextAlignMatchParent || align == TextAlignStart {
+	// start and end follow the paragraph's resolved direction, which for
+	// unicode-bidi: plaintext comes from its first strong character.
+	switch align {
+	case TextAlignMatchParent, TextAlignStart:
 		align = TextAlignLeft
-		if st.Direction == DirectionRTL {
+		if rtl {
 			align = TextAlignRight
+		}
+	case TextAlignEnd:
+		align = TextAlignRight
+		if rtl {
+			align = TextAlignLeft
 		}
 	}
 	x0 := l + indentL
 	extraPerSpace := 0.0
 	switch align {
 	case TextAlignRight:
-		if free > 0 || st.Direction == DirectionRTL {
+		if free > 0 || rtl {
 			x0 = r - indentR - used
 		}
 	case TextAlignCenter:
 		if free > 0 {
 			x0 = l + indentL + free/2
-		} else if st.Direction == DirectionRTL {
+		} else if rtl {
 			x0 = r - indentR - used
 		}
 	case TextAlignJustify:
 		if free > 0 {
+			// Spaces that stay on the line, including those between atomic
+			// inline boxes, take the extra room equally (CSS Text 3 section
+			// 7.3); spaces trimmed at the line end are not opportunities.
 			sp := 0
 			for k := range A {
-				if A[k].kind == aText && !A[k].allSpace {
-					sp += A[k].spaces
-					if k == len(A)-1 || true {
-						// trailing spaces do not take extra room
-					}
+				if A[k].kind != aText || w[k] == 0 {
+					continue
+				}
+				n := A[k].spaces - trimSp[k]
+				if n > 0 {
+					sp += n
 				}
 			}
-			// spaces trimmed at the end are not opportunities
-			trimmedSp := 0
-			for k := len(A) - 1; k >= 0; k-- {
-				if A[k].kind == aText {
-					for o := A[k].e; o > A[k].s && pa.ps[o-1] == ' '; o-- {
-						trimmedSp++
-					}
-					break
-				}
-			}
-			sp -= trimmedSp
 			if sp > 0 {
 				extraPerSpace = free / float64(sp)
 			}
 		}
-		if st.Direction == DirectionRTL && extraPerSpace == 0 {
+		if rtl && extraPerSpace == 0 {
 			x0 = r - indentR - used
 		}
 	}
@@ -208,8 +219,8 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 	for _, k := range order {
 		xs[k] = cur
 		ww := w[k]
-		if A[k].kind == aText && extraPerSpace != 0 && !A[k].allSpace {
-			ww += extraPerSpace * float64(A[k].spaces)
+		if A[k].kind == aText && extraPerSpace != 0 && w[k] > 0 {
+			ww += extraPerSpace * float64(A[k].spaces-trimSp[k])
 		}
 		w[k] = ww
 		cur += ww
@@ -291,9 +302,11 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		switch bst.VerticalAlign.Kind {
 		case VAlignBaseline:
 		case VAlignSub:
-			p.off = parentOff + bst.FontSize/5 + 1
+			// sub and super shift by a fraction of the parent's font size
+			// (observed in browsers; the CSS leaves the amount to the UA).
+			p.off = parentOff + pst.FontSize/5 + 1
 		case VAlignSuper:
-			p.off = parentOff - (bst.FontSize/3 + 1)
+			p.off = parentOff - (pst.FontSize/3 + 1)
 		case VAlignTextTop:
 			p.off = parentOff - pm.ascent + p.a
 		case VAlignTextBottom:
@@ -351,19 +364,23 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 			parentOff, pxh, pm = pp.off, pp.m.xHeight, pp.m
 		}
 		ast := it.st
+		parentFS := st.FontSize
+		if it.parent >= 0 {
+			parentFS = pa.items[it.parent].st.FontSize
+		}
 		var baseOff float64 // offset of the atomic's baseline
 		baseOff = parentOff
 		switch ast.VerticalAlign.Kind {
 		case VAlignSub:
-			baseOff = parentOff + ast.FontSize/5 + 1
+			baseOff = parentOff + parentFS/5 + 1
 		case VAlignSuper:
-			baseOff = parentOff - (ast.FontSize/3 + 1)
+			baseOff = parentOff - (parentFS/3 + 1)
 		case VAlignTextTop:
 			baseOff = parentOff - pm.ascent + it.abase
 		case VAlignTextBottom:
 			baseOff = parentOff + pm.descent - (it.ah - it.abase)
 		case VAlignMiddle:
-			baseOff = parentOff - pxh/2 + it.ah/2 - it.abase
+			baseOff = parentOff - pxh/2 - it.ah/2 + it.abase
 		case VAlignLength:
 			v := ast.VerticalAlign.Length
 			m := c.metricsFor(ast)
@@ -536,7 +553,9 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 			f.H = tm.ascent + tm.descent
 			attach(it.parent, f)
 		case aFloat:
-			pendingFloats = append(pendingFloats, k)
+			if !pa.placed[i+k] {
+				pendingFloats = append(pendingFloats, k)
+			}
 		case aAbs:
 			pOff := 0.0
 			if it.parent >= 0 {
@@ -566,6 +585,11 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 				ax, ay := ch.absX, ch.absY
 				ch.X, ch.Y = ax-cp.x, ay-cp.y
 				ch.parent = cur
+				if ch.Kind == FragInline {
+					// position: relative moves an inline box and what it holds
+					// (CSS 2.2 section 9.4.3).
+					c.applyRelative(ch, in.w)
+				}
 				if ch.Kind == FragBox {
 					continue // an atomic box's own children are relative already
 				}

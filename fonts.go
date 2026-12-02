@@ -224,6 +224,7 @@ type fontMetrics struct {
 	xHeight, capHeight           float64
 	underlinePos, underlineThick float64
 	zeroAdvance                  float64
+	spaceAdvance                 float64
 }
 
 // metricsFor returns the metrics of the chain's primary face at size px. As
@@ -259,5 +260,6 @@ func (c *fontChain) metrics(size float64) fontMetrics {
 	}
 	g := ff.Face.GlyphIndex('0')
 	r.zeroAdvance = float64(ff.Face.Advance(g)) * k
+	r.spaceAdvance = float64(ff.Face.Advance(ff.Face.GlyphIndex(' '))) * k
 	return r
 }
