@@ -73,10 +73,7 @@ func (c *layoutCtx) layoutBlock(b *Box, in flowIn) blockOut {
 		b.bars = barSet{}
 		return c.layoutBlockBox(b, in)
 	}
-	// Start from the bars the style forces, not from the bars of the last
-	// layout: the result must not depend on history, or an incremental layout
-	// could settle on a different fixed point than a fresh one.
-	bars := forced
+	bars := barSet{v: forced.v || auto.v && b.bars.v, h: forced.h || auto.h && b.bars.h}
 	var out blockOut
 	// A repeat starts from the state the first pass started from: the boxes
 	// the earlier pass left pending for outer containing blocks, and the
