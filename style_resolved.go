@@ -39,6 +39,25 @@ func (p *Page) ResolvedValue(id NodeID, pseudo, name string) (value string, ok b
 			v = b
 		}
 	}
+	if pseudo == "" && p.tree.Kind(id) == NodeElement {
+		if st := p.tree.Style(id); st != nil {
+			rfs := 16.0
+			if root := p.tree.Style(p.tree.root); root != nil {
+				rfs = root.FontSize
+			}
+			u := unitCtx{fs: st.FontSize, rootFs: rfs, vw: p.opts.Width, vh: p.opts.Height}
+			v = fixupResolved(name, v, fixCtx{styles: p.styles, n: n, cs: cs, u: u})
+			if len(name) > 7 && name[:7] == "border-" && name[len(name)-6:] == "-width" && v == "0px" {
+				// Used widths follow the typed style (inherited widths of
+				// a box whose own style is not none).
+				for i, e := range [...]string{"top", "right", "bottom", "left"} {
+					if name == "border-"+e+"-width" && st.BorderWidth[i] > 0 {
+						v = formatPx(st.BorderWidth[i])
+					}
+				}
+			}
+		}
+	}
 	if pseudo == "" {
 		if used, has := p.usedValue(id, name, v); has {
 			return used, true

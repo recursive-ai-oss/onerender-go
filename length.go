@@ -89,6 +89,7 @@ type calcNode struct {
 	px, pct float64
 	a, b, c *calcNode
 	isNum   bool
+	isPct   bool // a percentage leaf, including 0%
 	list    []*calcNode
 }
 
@@ -229,6 +230,11 @@ func ParseLength(s string) (Length, bool) {
 }
 
 func lengthFromNode(n *calcNode) Length {
+	// A bare 0% stays a percentage: it still needs a basis (a percentage
+	// height of an auto-height parent behaves as auto, which 0px does not).
+	if n.op == 'n' && n.pct == 0 && n.px == 0 && n.isPct {
+		return Length{Kind: LengthPercent}
+	}
 	if px, pct, ok := n.linear(); ok {
 		switch {
 		case pct == 0:
@@ -405,7 +411,7 @@ func (p *calcParser) parseAtom(depth int) (*calcNode, bool) {
 	case "px":
 		return &calcNode{op: 'n', px: v}, true
 	case "%":
-		return &calcNode{op: 'n', pct: v}, true
+		return &calcNode{op: 'n', pct: v, isPct: true}, true
 	case "pt":
 		return &calcNode{op: 'n', px: v * 96 / 72}, true
 	case "in":

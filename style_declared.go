@@ -1,6 +1,10 @@
 package onerender
 
-import "recursiveai.org/go/onehtml"
+import (
+	"strconv"
+
+	"recursiveai.org/go/onehtml"
+)
 
 // The cascade reports computed values only, and a few of them lose
 // information the layout needs (a calc() that mixes a percentage with px, a
@@ -201,7 +205,7 @@ func splitDeclarations(s string) []declaration {
 // fixDeclared re-reads the declarations whose computed text loses
 // information: calc() sizes that mix a percentage with px, and the hanging
 // and each-line keywords of text-indent.
-func fixDeclared(st *Style, cs *onehtml.ComputedStyle, parent *Style, styles *onehtml.Styles, n onehtml.Node, fonts *Fonts, exch bool) {
+func fixDeclared(st *Style, cs *onehtml.ComputedStyle, parent *Style, styles *onehtml.Styles, n onehtml.Node, fonts *Fonts, exch bool, dpr float64) {
 	u := unitCtx{fs: st.FontSize, rootFs: 16}
 	if exch {
 		// ex and ch need the font: the cascade only estimates them.
@@ -220,6 +224,24 @@ func fixDeclared(st *Style, cs *onehtml.ComputedStyle, parent *Style, styles *on
 			if l, ok := ParseLength(pxify(text, u, true)); ok {
 				*f.dst = l
 			}
+		}
+	}
+	for i, e := range [...]string{"top", "right", "bottom", "left"} {
+		// An inherited width is the parent's specified width, which the
+		// cascade has already zeroed when the parent has no border style.
+		if st.BorderWidth[i] == 0 && st.BorderStyle[i] != BorderNone && st.BorderStyle[i] != BorderHidden {
+			if src, ok := cs.Source("border-" + e + "-width"); ok && src.Inherited {
+				st.BorderWidth[i] = snapBorder(inheritedBorderWidth(styles, n.Parent(), e, u), dpr)
+			}
+		}
+	}
+	if cs.Get("word-spacing") == "normal" {
+		if pct, ok := declaredPercent(styles, n, "word-spacing"); ok && fonts != nil {
+			// CSS Text 3 section 8.2: a percentage is of the width of the
+			// space character in the element's font.
+			f, _ := strconv.ParseFloat(pct[:len(pct)-1], 64)
+			m := fonts.resolve(st).metrics(st.FontSize)
+			st.WordSpacing = float64(f*m.spaceAdvance) / 100
 		}
 	}
 	src, ok := cs.Source("text-indent")

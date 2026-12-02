@@ -630,9 +630,6 @@ func (c *layoutCtx) layoutFloat(b *Box, in floatIn) *Fragment {
 			y = cy
 		}
 	}
-	if in.lineTop > y {
-		y = in.lineTop
-	}
 	x, py := in.bfc.place(st.Float, mw, mh, y, in.cbL, in.cbR)
 	in.bfc.add(floatRec{side: st.Float, x0: x, x1: x + mw, y0: py, y1: py + mh})
 	f.absX, f.absY = x+e.ml, py+e.mt

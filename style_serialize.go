@@ -289,11 +289,6 @@ func timingText(v string) string {
 // percentages and edge offsets as calc().
 func positionText(v string, c unitCtx) string {
 	f := splitTokens(v)
-	for _, t := range f {
-		if strings.Contains(t, "(") {
-			return v
-		}
-	}
 	pct := map[string]string{"left": "0%", "top": "0%", "center": "50%", "right": "100%", "bottom": "100%"}
 	conv := func(s string) string {
 		if p, ok := pct[s]; ok {

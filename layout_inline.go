@@ -26,7 +26,10 @@ type item struct {
 	st          *Style
 	s, e        int
 	collapsible bool
-	pieces      []*piece
+	// text: the white-space and capitalisation state before the text, to
+	// map positions in the paragraph back to the node's data
+	prevLetter, prevSpace bool
+	pieces                []*piece
 	// atomic
 	afrag    *Fragment
 	aw, ah   float64 // margin box
@@ -225,11 +228,12 @@ func (c *layoutCtx) buildPara(b *Box, in inlineIn, measureOnly bool) *para {
 			pa.items = append(pa.items, item{kind: kind, box: ch, st: ch.Style, parent: parentItem()})
 		case ch.Kind == BoxText:
 			st := ch.Style
+			pl0, ps0 := prevLetter, prevSpace
 			txt := applyTransform(ch.Text, st.TextTransform, &prevLetter)
 			start := len(pa.ps)
 			pa.ps = collapseText(pa.ps, txt, st.Collapse, &prevSpace)
 			if len(pa.ps) > start {
-				pa.items = append(pa.items, item{kind: itText, box: ch, st: st, s: start, e: len(pa.ps), collapsible: st.Collapse == CollapseCollapse || st.Collapse == CollapsePreserveBreaks, parent: parentItem()})
+				pa.items = append(pa.items, item{kind: itText, box: ch, st: st, s: start, e: len(pa.ps), collapsible: st.Collapse == CollapseCollapse || st.Collapse == CollapsePreserveBreaks, prevLetter: pl0, prevSpace: ps0, parent: parentItem()})
 			}
 		case ch.Kind == BoxBreak:
 			start := len(pa.ps)
