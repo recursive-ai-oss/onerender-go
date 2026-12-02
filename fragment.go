@@ -44,6 +44,14 @@ type Fragment struct {
 	contW      float64
 	contH      float64
 	contHDef   bool // the content height was specified, so percentages of it resolve
+
+	// ovf is the scrollable overflow in the fragment's own coordinates, valid
+	// when ovfOK; clipX and clipY say the box clips that axis; scr is set on
+	// scroll containers and on the root fragment (the viewport).
+	ovf          Rect
+	ovfOK        bool
+	clipX, clipY bool
+	scr          *scrollData
 }
 
 // FragmentKind is the kind of a [Fragment].

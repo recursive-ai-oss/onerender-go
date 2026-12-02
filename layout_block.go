@@ -50,7 +50,53 @@ func (c *layoutCtx) heightLimits(b *Box, e *edgeSet, in *flowIn) (min, max float
 
 // layoutBlock lays out one block-level or atomic box (CSS 2.2 chapters 8
 // to 10). It is the entry for every box that takes part in a block flow.
+//
+// With classic scrollbars a scroll container shows the bars its content
+// needs, and the bars narrow the content that decides whether they are
+// needed; the layout is repeated until the bars agree with the content.
 func (c *layoutCtx) layoutBlock(b *Box, in flowIn) blockOut {
+	if c.p.opts.Scrollbars != ScrollbarsClassic || b.Kind == BoxReplaced || b.ovProp {
+		return c.layoutBlockBox(b, in)
+	}
+	ox, oy := b.Style.OverflowX, b.Style.OverflowY
+	forced, auto := forcedBars(ox, oy)
+	if (forced == barSet{}) && (auto == barSet{}) {
+		b.bars = barSet{}
+		return c.layoutBlockBox(b, in)
+	}
+	bars := barSet{v: forced.v || auto.v && b.bars.v, h: forced.h || auto.h && b.bars.h}
+	var out blockOut
+	for iter := 0; ; iter++ {
+		c.barBox, c.barSt = b, bars
+		out = c.layoutBlockBox(b, in)
+		c.barBox = nil
+		sd := out.frag.scr
+		if sd == nil {
+			break
+		}
+		want := barSet{v: forced.v || auto.v && sd.needV, h: forced.h || auto.h && sd.needH}
+		if want == bars || iter >= 3 {
+			break
+		}
+		bars = want
+	}
+	if bars != b.bars {
+		b.bars = bars
+		// A box with a bar is wider in intrinsic sizes too.
+		for a := b; a != nil; a = a.Parent {
+			a.intr.valid = false
+		}
+	}
+	return out
+}
+
+// layoutBlockBox lays out a block with the scrollbars the caller chose.
+func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
+	var bars barSet
+	if c.barBox == b {
+		bars = c.barSt
+		c.barBox = nil
+	}
 	if b.Kind == BoxReplaced {
 		return c.layoutReplacedBlock(b, in)
 	}
@@ -59,7 +105,7 @@ func (c *layoutCtx) layoutBlock(b *Box, in flowIn) blockOut {
 	bfcRoot := isBFCRoot(b, isRoot) || in.forceNewBFC
 	e := resolveEdges(st, in.pct())
 
-	key := cacheKey{cbW: in.cbW, cbH: in.cbH, cbHDef: in.cbHDef, fixedW: in.fixedW, fixedH: in.fixedH, hasFixedW: in.hasFixedW, hasFixedH: in.hasFixedH, shrink: in.shrink, indef: in.cbWIndef, strut: in.strut, dir: in.dir, pctW: in.pct()}
+	key := cacheKey{cbW: in.cbW, cbH: in.cbH, cbHDef: in.cbHDef, fixedW: in.fixedW, fixedH: in.fixedH, hasFixedW: in.hasFixedW, hasFixedH: in.hasFixedH, shrink: in.shrink, indef: in.cbWIndef, strut: in.strut, dir: in.dir, pctW: in.pct(), bars: bars}
 	if b.cache.valid && b.clean() && b.cache.key == key && (bfcRoot || len(in.bfc.floats) == 0) && st.Clear == ClearNone && len(c.fq) == 0 {
 		return c.fromCache(b, in)
 	}
@@ -84,7 +130,7 @@ func (c *layoutCtx) layoutBlock(b *Box, in flowIn) blockOut {
 	bw, ml, _ := c.resolveInlineSize(b, &e, &in, in.shrink)
 	bx := in.cbX + ml
 	if isRoot {
-		bx = ml
+		bx = c.vl + ml
 	}
 
 	// Margins and position of the top border edge.
@@ -124,7 +170,12 @@ func (c *layoutCtx) layoutBlock(b *Box, in flowIn) blockOut {
 	var cbfc *bfcState
 	var originX, originY float64 // bfc coordinates of this box's border-box origin as children see them
 	var cx0, cy float64
-	contentW := math.Max(0, bw-e.bpH())
+	ovx, ovy := st.OverflowX, st.OverflowY
+	if b.ovProp {
+		ovx, ovy = OverflowVisible, OverflowVisible
+	}
+	room := barRoomFor(st, ovy, bars, c.p.opts.Scrollbars)
+	contentW := math.Max(0, bw-e.bpH()-room.l-room.r)
 	// The rendered legend of a fieldset sits in the block-start border and
 	// pushes the content down when it is taller than the border (HTML
 	// Standard section 15.5.12, the fieldset and legend elements).
@@ -154,7 +205,7 @@ func (c *layoutCtx) layoutBlock(b *Box, in flowIn) blockOut {
 	if bfcRoot {
 		cbfc = &bfcState{}
 		originX, originY = -(e.bl + e.pl), -(e.bt + e.pt)
-		cx0, cy = 0, 0
+		cx0, cy = room.l, 0
 	} else {
 		cbfc = in.bfc
 		originX = bx
@@ -186,7 +237,7 @@ func (c *layoutCtx) layoutBlock(b *Box, in flowIn) blockOut {
 	// Containing block of the children for percentage heights.
 	childCBH, childCBHDef := 0.0, false
 	if hDef {
-		childCBH, childCBHDef = clampSize(hSpec, minH, maxH), true
+		childCBH, childCBHDef = math.Max(0, clampSize(hSpec, minH, maxH)-room.bottom), true
 	} else if isRoot {
 		childCBH, childCBHDef = c.vh-e.bpV(), false
 	}
@@ -409,7 +460,7 @@ func (c *layoutCtx) layoutBlock(b *Box, in flowIn) blockOut {
 				}
 			}
 		}
-		h := clampSize(contentBottom-contentTop, minH, maxH)
+		h := clampSize(contentBottom-contentTop+room.bottom, minH, maxH)
 		contentBottom = contentTop + h
 		if h > contentBottom-contentTop {
 			endStrut = marginStrut{}.add(e.mb)
@@ -432,8 +483,9 @@ func (c *layoutCtx) layoutBlock(b *Box, in flowIn) blockOut {
 
 	// Convert child offsets and finish the fragment.
 	boxFrag.W, boxFrag.H = bw, bh
-	boxFrag.padL, boxFrag.padT = e.bl+e.pl, e.bt+e.pt
-	boxFrag.contW, boxFrag.contH = contentW, math.Max(0, bh-e.bpV())
+	boxFrag.padL, boxFrag.padT = e.bl+e.pl+room.l, e.bt+e.pt
+	boxFrag.contW, boxFrag.contH = contentW, math.Max(0, bh-e.bpV()-room.bottom)
+	boxFrag.clipX, boxFrag.clipY = ovx != OverflowVisible, ovy != OverflowVisible
 	boxFrag.contHDef = hDef
 	boxFrag.Children = kids
 	for _, k := range kids {
@@ -476,11 +528,14 @@ func (c *layoutCtx) layoutBlock(b *Box, in flowIn) blockOut {
 		list := c.pend[len(c.pend)-1]
 		c.pend = c.pend[:len(c.pend)-1]
 		c.pendFix = c.pendFix[:len(c.pendFix)-1]
-		cb := Rect{e.bl, e.bt, math.Max(0, bw-e.bl-e.br), math.Max(0, bh-e.bt-e.bb)}
+		cb := Rect{e.bl + room.l, e.bt, math.Max(0, bw-e.bl-e.br-room.l-room.r), math.Max(0, bh-e.bt-e.bb-room.bottom)}
 		if isRoot {
-			cb = Rect{-bx, -by, c.vw, c.vh}
+			cb = Rect{c.vl - bx, -by, c.vw, c.vh}
 		}
 		c.resolveAbs(list, b, boxFrag, cb)
+	}
+	if scrollsAxis(ovx) || scrollsAxis(ovy) {
+		boxFrag.scr = makeScrollData(boxFrag, &e, room, bars, ovx, ovy)
 	}
 
 	boxFrag.absX, boxFrag.absY = bx, by
@@ -494,7 +549,7 @@ func (c *layoutCtx) layoutBlock(b *Box, in flowIn) blockOut {
 		out.endStrut = marginStrut{}.add(e.mt).add(e.mb)
 	}
 	if isRoot {
-		out.x = ml
+		out.x = c.vl + ml
 	}
 	_ = startOfFlow
 	_ = pendBefore
