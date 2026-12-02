@@ -2,109 +2,298 @@ package onerender
 
 import (
 	"errors"
-	"math"
 	"sort"
-	"strconv"
 
 	"recursiveai.org/go/onefont"
 )
 
+// FaceStyle is the font-style a registered face stands for.
+type FaceStyle uint8
+
+// The styles a face can be registered as.
+const (
+	// FaceStyleFromFont reads the style from the font's own tables.
+	FaceStyleFromFont FaceStyle = iota
+	FaceStyleNormal
+	FaceStyleItalic
+	FaceStyleOblique
+)
+
+// FaceOptions describe a face registered with [Fonts.AddFace]. A zero field
+// is read from the font file itself: the typographic family (name ID 16, else
+// ID 1), the OS/2 weight class, the italic flags and the OS/2 width class.
+type FaceOptions struct {
+	// Family is the name the face answers to in font-family.
+	Family string
+	// Weight is the face's weight, 1 to 1000. A variable font keeps the one
+	// weight it is registered with; only an @font-face rule with a weight
+	// range opens the axis.
+	Weight float64
+	// Style is the face's font-style.
+	Style FaceStyle
+	// Stretch is the face's width as a percentage (100 is normal).
+	Stretch float64
+}
+
 // FontFace is one registered font face with the properties font matching
-// reads. It is created by [Fonts.Add].
+// reads. It is created by [Fonts.Add], [Fonts.AddFace] or an @font-face rule.
 type FontFace struct {
 	// Face is the parsed font.
 	Face *onefont.Face
-	// Family is the family name the face was registered under (lower-cased
-	// ASCII for matching).
+	// Family is the family name the face was registered under, lower-cased
+	// in ASCII for matching.
 	Family string
-	// Weight is the face's weight (100..900), Italic whether it is slanted,
-	// Stretch its width as a percentage.
+	// Weight is the face's weight (the lightest of a range), Italic whether
+	// it is slanted, Stretch its width as a percentage (the narrowest of a
+	// range).
 	Weight  int
 	Italic  bool
 	Stretch float64
-	upem    float64
-	m       onefont.Metrics
+
+	wMin, wMax float64
+	sMin, sMax float64
+	style      FaceStyle // FaceStyleNormal, Italic or Oblique
+	oMin, oMax float64   // oblique angle range in degrees
+	ranges     []uniRange
+	fallback   bool // chosen by character only, never by name
+	varAxes    []onefont.Axis
+	insts      map[string]onefont.Font
+	over       metricOverrides
+	order      int
+	upem       float64
+	m          onefont.Metrics
+	full, ps   string // lower-case full and PostScript names, for local()
 }
+
+// metricOverrides are the @font-face metric descriptors. A negative value is
+// unset; sizeAdjust is a factor (1 when unset).
+type metricOverrides struct {
+	ascent, descent, lineGap float64
+	sizeAdjust               float64
+}
+
+var noOverrides = metricOverrides{ascent: -1, descent: -1, lineGap: -1, sizeAdjust: 1}
 
 // Fonts is the set of faces a page can use. The host fills it; nothing is
 // read from the system. The zero value is empty and ready to use.
 //
-// A Fonts is not safe for concurrent use while it is being filled; after
-// that, pages built on it may be used one per goroutine.
+// A Fonts is not safe for concurrent use while it is being filled. Once
+// filled it is only read, so pages built on it may be used one per goroutine,
+// provided no page is running while another call adds to it.
 type Fonts struct {
-	faces   []*FontFace
-	byName  map[string][]*FontFace
-	generic map[string]string
-	chains  map[string]*fontChain
-	gen     int
+	faces    []*FontFace
+	byName   map[string][]*FontFace
+	fallback []*FontFace
+	generic  map[string]string
+	gen      int
 }
 
-// ErrNoFonts is returned when a font file has no usable face.
-var ErrNoFonts = errors.New("onerender: no usable font in the data")
+// MaxFaces is the most faces a [Fonts] takes; [Fonts.Add] and friends
+// return [ErrTooManyFaces] past it.
+const MaxFaces = 4096
 
-// Add registers every face of a TrueType, OpenType or collection file under
-// the family names the font states. It returns the number of faces added.
+// ErrTooManyFaces is returned when a Fonts is full.
+var ErrTooManyFaces = errors.New("onerender: too many font faces")
+
+// Len returns the number of registered faces, fallback-only faces included.
+func (f *Fonts) Len() int { return len(f.faces) + len(f.fallback) }
+
+// Add registers every face of a TrueType, OpenType or collection file (WOFF
+// and WOFF2 too) under the family names the fonts state, with the weight,
+// style and width they state. It returns the number of faces added. The bytes
+// must not change afterwards. A file that cannot be read gives a
+// *[FontLoadError]; a file none of whose faces is usable gives [ErrNoFonts].
 func (f *Fonts) Add(data []byte) (int, error) {
-	n, err := onefont.NumFaces(data)
-	if err != nil || n == 0 {
-		if err == nil {
-			err = ErrNoFonts
-		}
+	return f.add(data, FaceOptions{}, false)
+}
+
+// AddFace registers the first face of a font file under the properties in o;
+// a zero field in o is read from the font. A WOFF or WOFF2 file is unpacked.
+func (f *Fonts) AddFace(data []byte, o FaceOptions) error {
+	_, err := f.add(data, o, false)
+	return err
+}
+
+// AddFallback registers the faces of a file as fallback-only: they supply
+// characters the listed families and the other registered faces lack, and no
+// family name, alias or generic keyword selects them. The default symbol
+// font is registered this way.
+func (f *Fonts) AddFallback(data []byte) (int, error) {
+	return f.add(data, FaceOptions{}, true)
+}
+
+func (f *Fonts) add(data []byte, o FaceOptions, fallback bool) (int, error) {
+	sfnt, err := unwrapFont(data, FontLimits{}.filled(), true)
+	if err != nil {
 		return 0, err
 	}
-	if n > 64 {
-		n = 64
+	n := 1
+	if be32(sfnt, 0) == sigTTCF {
+		n, err = onefont.NumFaces(sfnt)
+		if err != nil {
+			return 0, fontErr(FontInvalidFont, "", err)
+		}
+		if n > 64 {
+			n = 64
+		}
 	}
+	if (o.Family != "" || o.Weight != 0) && n > 1 {
+		n = 1
+	}
+	var firstErr error
 	added := 0
 	for i := 0; i < n; i++ {
-		face, err := onefont.Parse(data, onefont.WithFace(i))
+		if f.Len() >= MaxFaces {
+			return added, ErrTooManyFaces
+		}
+		face, err := parseSfntFace(sfnt, i)
 		if err != nil {
+			if firstErr == nil {
+				firstErr = err
+			}
 			continue
 		}
-		if f.addFace(face) {
-			added++
-		}
+		ff := newFontFace(face, o)
+		ff.fallback = fallback
+		f.insert(ff)
+		added++
 	}
 	if added == 0 {
+		if firstErr != nil && n == 1 {
+			return 0, firstErr
+		}
 		return 0, ErrNoFonts
 	}
 	return added, nil
 }
 
-func (f *Fonts) addFace(face *onefont.Face) bool {
-	m := face.Metrics()
-	if m.UnitsPerEm <= 0 {
-		return false
+func (f *Fonts) insert(ff *FontFace) {
+	ff.order = len(f.faces) + len(f.fallback)
+	if ff.fallback {
+		f.fallback = append(f.fallback, ff)
+	} else {
+		if f.byName == nil {
+			f.byName = map[string][]*FontFace{}
+		}
+		f.faces = append(f.faces, ff)
+		f.byName[ff.Family] = append(f.byName[ff.Family], ff)
 	}
-	ff := &FontFace{Face: face, Family: asciiLower(face.Family()), Weight: m.Weight, Italic: m.IsItalic, Stretch: 100, upem: float64(m.UnitsPerEm), m: m}
-	if ff.Weight == 0 {
-		ff.Weight = 400
-		if m.IsBold {
-			ff.Weight = 700
+	f.gen++
+}
+
+// newFontFace fills a FontFace from the font and the options.
+func newFontFace(face *onefont.Face, o FaceOptions) *FontFace {
+	m := face.Metrics()
+	ff := &FontFace{Face: face, upem: float64(m.UnitsPerEm), m: m, over: noOverrides}
+	name := o.Family
+	if name == "" {
+		name = face.Family()
+	}
+	ff.Family = asciiLower(name)
+	ff.full, ff.ps = asciiLower(face.FullName()), asciiLower(face.PostScriptName())
+	w := o.Weight
+	if w <= 0 {
+		w = float64(m.Weight)
+		if w == 0 {
+			w = 400
+			if m.IsBold {
+				w = 700
+			}
 		}
 	}
-	if f.byName == nil {
-		f.byName = map[string][]*FontFace{}
+	ff.wMin, ff.wMax = w, w
+	s := o.Stretch
+	if s <= 0 {
+		s = widthClassPercent(m.Width)
 	}
-	f.faces = append(f.faces, ff)
-	f.byName[ff.Family] = append(f.byName[ff.Family], ff)
-	f.chains = nil
-	f.gen++
-	return true
+	ff.sMin, ff.sMax = s, s
+	ff.style = o.Style
+	if ff.style == FaceStyleFromFont {
+		ff.style = FaceStyleNormal
+		if m.IsItalic {
+			ff.style = FaceStyleItalic
+			if m.ItalicAngle != 0 && face.Subfamily() != "" && containsFold(face.Subfamily(), "oblique") {
+				ff.style = FaceStyleOblique
+			}
+		}
+	}
+	ff.oMin, ff.oMax = 14, 14
+	if ff.style == FaceStyleOblique && m.ItalicAngle != 0 {
+		a := -float64(m.ItalicAngle)
+		ff.oMin, ff.oMax = a, a
+	}
+	ff.varAxes = face.Axes()
+	ff.sync()
+	return ff
+}
+
+// sync derives the exported summary fields from the ranges.
+func (ff *FontFace) sync() {
+	ff.Weight = int(ff.wMin)
+	ff.Stretch = ff.sMin
+	ff.Italic = ff.style != FaceStyleNormal
+}
+
+func widthClassPercent(c int) float64 {
+	switch c {
+	case 1:
+		return 50
+	case 2:
+		return 62.5
+	case 3:
+		return 75
+	case 4:
+		return 87.5
+	case 6:
+		return 112.5
+	case 7:
+		return 125
+	case 8:
+		return 150
+	case 9:
+		return 200
+	}
+	return 100
+}
+
+func containsFold(s, sub string) bool {
+	s, sub = asciiLower(s), asciiLower(sub)
+	for i := 0; i+len(sub) <= len(s); i++ {
+		if s[i:i+len(sub)] == sub {
+			return true
+		}
+	}
+	return false
+}
+
+// genericKeywords are the generic family keywords (CSS Fonts 4 section 2.1.1)
+// a host may map to a family.
+var genericKeywords = map[string]bool{
+	"serif": true, "sans-serif": true, "monospace": true, "cursive": true, "fantasy": true, "system-ui": true,
+	"ui-serif": true, "ui-sans-serif": true, "ui-monospace": true, "ui-rounded": true, "math": true, "emoji": true, "fangsong": true,
 }
 
 // SetGeneric maps a generic family keyword (serif, sans-serif, monospace,
-// system-ui, ...) to a registered family name. Without a mapping the
-// Liberation families are used when registered.
+// cursive, fantasy, system-ui, ui-serif, ui-sans-serif, ui-monospace,
+// ui-rounded, math, emoji, fangsong) to a registered family name. Without a
+// mapping the generics resolve to the Liberation families when those are
+// registered. Names compare ASCII case-insensitively; other keywords are
+// ignored.
 func (f *Fonts) SetGeneric(keyword, family string) {
+	k := asciiLower(keyword)
+	if !genericKeywords[k] {
+		return
+	}
 	if f.generic == nil {
 		f.generic = map[string]string{}
 	}
-	f.generic[asciiLower(keyword)] = asciiLower(family)
-	f.chains = nil
+	f.generic[k] = asciiLower(family)
 	f.gen++
 }
 
+// defaultAliases are the names that stand for a Liberation, Carlito or
+// Caladea family when nothing the host registered answers to them: the
+// generic keywords of the base set and the common metric-compatible names.
 var defaultAliases = map[string]string{
 	"sans-serif": "liberation sans", "system-ui": "liberation sans", "ui-sans-serif": "liberation sans",
 	"-apple-system": "liberation sans", "blinkmacsystemfont": "liberation sans", "arial": "liberation sans", "helvetica": "liberation sans",
@@ -113,153 +302,38 @@ var defaultAliases = map[string]string{
 	"calibri": "carlito", "cambria": "caladea",
 }
 
-func (f *Fonts) familyFaces(name string) []*FontFace {
-	key := asciiLower(name)
+// hostFaces returns the registered faces a family name selects: a generic
+// mapping first, then the family itself, then the default aliases.
+func (f *Fonts) hostFaces(key string) []*FontFace {
 	if g, ok := f.generic[key]; ok {
-		key = g
-	} else if a, ok := defaultAliases[key]; ok {
-		key = a
-	}
-	return f.byName[key]
-}
-
-// match picks the face of a family for weight and style (CSS Fonts 4
-// section 5.2: stretch, then style, then weight).
-func matchFace(faces []*FontFace, weight float64, style FontStyle, stretch float64) *FontFace {
-	if len(faces) == 0 {
-		return nil
-	}
-	best := faces[0]
-	bestScore := math.Inf(1)
-	wantItalic := style != FontStyleNormal
-	for _, c := range faces {
-		score := math.Abs(c.Stretch-stretch) * 1e6
-		if c.Italic != wantItalic {
-			score += 1e5
-		}
-		w := float64(c.Weight)
-		d := math.Abs(w - weight)
-		// Search direction: below 400 prefer lighter, above 500 prefer
-		// heavier, 400 and 500 look at each other first.
-		switch {
-		case weight > 500 && w < weight:
-			d += 500
-		case weight < 400 && w > weight:
-			d += 500
-		case weight == 400 && w > 500:
-			d += 500
-		}
-		score += d
-		if score < bestScore {
-			best, bestScore = c, score
+		if fs := f.byName[g]; len(fs) > 0 {
+			return fs
 		}
 	}
-	return best
+	if fs := f.byName[key]; len(fs) > 0 {
+		return fs
+	}
+	if a, ok := defaultAliases[key]; ok {
+		return f.byName[a]
+	}
+	return nil
 }
 
-// fontChain is the resolved font list of a style: the matched faces in
-// order, then the default fallbacks.
-type fontChain struct {
-	faces []*FontFace
-	chain *onefont.FallbackChain
-	// primary is the first available face (CSS Fonts 4 section 5.1).
-	primary *FontFace
-}
-
-func (f *Fonts) resolve(st *Style) *fontChain {
-	key := ""
-	for _, n := range st.FontFamily {
-		key += n + "\x00"
-	}
-	key += strconv.FormatFloat(st.FontWeight, 'f', -1, 64) + "|" + strconv.Itoa(int(st.FontStyle)) + "|" + strconv.FormatFloat(st.FontStretch, 'f', -1, 64)
-	if c, ok := f.chains[key]; ok {
-		return c
-	}
-	var faces []*FontFace
-	seen := map[*FontFace]bool{}
-	add := func(ff *FontFace) {
-		if ff != nil && !seen[ff] {
-			seen[ff] = true
-			faces = append(faces, ff)
+// registeredOrder returns the families in registration order, each once.
+func (f *Fonts) registeredOrder() []string {
+	var out []string
+	seen := map[string]bool{}
+	for _, ff := range f.faces {
+		if !seen[ff.Family] {
+			seen[ff.Family] = true
+			out = append(out, ff.Family)
 		}
 	}
-	for _, n := range st.FontFamily {
-		add(matchFace(f.familyFaces(n), st.FontWeight, st.FontStyle, st.FontStretch))
-	}
-	// Default faces after the author's list: sans-serif, serif, monospace,
-	// then every other family in registration order.
-	for _, g := range []string{"sans-serif", "serif", "monospace"} {
-		add(matchFace(f.familyFaces(g), st.FontWeight, st.FontStyle, st.FontStretch))
-	}
-	var rest []string
-	for k := range f.byName {
-		rest = append(rest, k)
-	}
-	sort.Strings(rest)
-	for _, k := range rest {
-		add(matchFace(f.byName[k], st.FontWeight, st.FontStyle, st.FontStretch))
-	}
-	c := &fontChain{faces: faces}
-	fonts := make([]onefont.Font, len(faces))
-	for i, ff := range faces {
-		fonts[i] = ff.Face
-	}
-	c.chain = onefont.NewFallbackChain(fonts...)
-	if len(faces) > 0 {
-		c.primary = faces[0]
-	}
-	if f.chains == nil {
-		f.chains = map[string]*fontChain{}
-	}
-	if len(f.chains) > 4096 {
-		f.chains = map[string]*fontChain{}
-	}
-	f.chains[key] = c
-	return c
+	return out
 }
 
-// fontMetrics are the vertical metrics of the primary face at a size, in px.
-type fontMetrics struct {
-	ascent, descent, lineGap     float64
-	xHeight, capHeight           float64
-	underlinePos, underlineThick float64
-	zeroAdvance                  float64
-	spaceAdvance                 float64
-}
-
-// metricsFor returns the metrics of the chain's primary face at size px. As
-// observed in browsers, ascent and descent are rounded to whole px
-// individually and the line gap is rounded too, so "normal" line heights are
-// whole numbers.
-func (c *fontChain) metrics(size float64) fontMetrics {
-	if c.primary == nil {
-		return fontMetrics{ascent: size * 0.8, descent: size * 0.2}
-	}
-	ff := c.primary
-	m := ff.m
-	asc, desc, gap := float64(m.Ascender), float64(-m.Descender), float64(m.LineGap)
-	if m.UseTypoMetrics || (m.Ascender == 0 && m.Descender == 0) {
-		if m.TypoAscent != 0 || m.TypoDescent != 0 {
-			asc, desc, gap = float64(m.TypoAscent), float64(-m.TypoDescent), float64(m.TypoLineGap)
-		} else {
-			asc, desc = float64(m.WinAscent), float64(m.WinDescent)
-		}
-	}
-	k := size / ff.upem
-	r := fontMetrics{
-		ascent:         math.Round(asc * k),
-		descent:        math.Round(desc * k),
-		lineGap:        math.Round(gap * k),
-		xHeight:        float64(m.XHeight) * k,
-		capHeight:      float64(m.CapHeight) * k,
-		underlinePos:   float64(m.UnderlinePosition) * k,
-		underlineThick: float64(m.UnderlineThickness) * k,
-	}
-	if r.xHeight == 0 {
-		r.xHeight = size * 0.5
-	}
-	g := ff.Face.GlyphIndex('0')
-	r.zeroAdvance = float64(ff.Face.Advance(g)) * k
-	r.spaceAdvance = float64(ff.Face.Advance(ff.Face.GlyphIndex(' '))) * k
-	return r
+func sortedFaces(fs []*FontFace) []*FontFace {
+	out := append([]*FontFace(nil), fs...)
+	sort.SliceStable(out, func(i, j int) bool { return out[i].order < out[j].order })
+	return out
 }

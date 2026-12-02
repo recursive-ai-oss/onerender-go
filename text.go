@@ -282,7 +282,7 @@ func (c *layoutCtx) shapePieces(ps []byte, s, e int, st *Style, levels []onefont
 				break
 			}
 			face := chain.faces[run.Font]
-			k := size / face.upem
+			k := face.scale(size)
 			p := &piece{s: a + run.Start, e: a + run.End, level: uint8(lv), face: face, size: size, rtl: rtl}
 			n := run.Run.Len()
 			p.glyphs = make([]uint16, n)

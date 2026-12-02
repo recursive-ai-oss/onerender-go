@@ -205,7 +205,7 @@ func splitDeclarations(s string) []declaration {
 // fixDeclared re-reads the declarations whose computed text loses
 // information: calc() sizes that mix a percentage with px, and the hanging
 // and each-line keywords of text-indent.
-func fixDeclared(st *Style, cs *onehtml.ComputedStyle, parent *Style, styles *onehtml.Styles, n onehtml.Node, fonts *Fonts, exch bool, dpr float64) {
+func fixDeclared(st *Style, cs *onehtml.ComputedStyle, parent *Style, styles *onehtml.Styles, n onehtml.Node, fonts *fontSet, exch bool, dpr float64) {
 	fixOriginalDisplay(st, cs, styles, n)
 	u := unitCtx{fs: st.FontSize, rootFs: 16}
 	if exch {

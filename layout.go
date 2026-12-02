@@ -120,7 +120,7 @@ type pendingPos struct {
 
 type layoutCtx struct {
 	p      *Page
-	fonts  *Fonts
+	fonts  *fontSet
 	vw, vh float64
 	depth  int
 	pend   [][]pendingPos // one list per open containing block, outermost first
