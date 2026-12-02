@@ -17,6 +17,13 @@ func (c *layoutCtx) intrinsicBox(b *Box) (min, max float64) {
 	c.depth++
 	defer func() { c.depth-- }()
 	switch {
+	case c.p.ctlAutoW(b) > 0:
+		min, max = c.p.ctlAutoW(b), c.p.ctlAutoW(b)
+		if b.Style.Width.HasPercent() {
+			// Form controls are compressible replaced elements: a percentage
+			// width gives them no least width (CSS Sizing 3 section 5.2.2).
+			min = 0
+		}
 	case isTableBox(b):
 		min, max = c.tableIntrinsic(b)
 	case b.Kind == BoxReplaced:
