@@ -21,7 +21,6 @@ type tblCell struct {
 	box      *Box
 	row, col int
 	rs, cs   int
-	hasStyle bool
 
 	// measure: border-box widths
 	mn, mx float64
@@ -41,8 +40,6 @@ type tblRow struct {
 	box       *Box
 	group     int // index into groups; -1 for a row that is a direct child of the table
 	cells     []int
-	y, h      float64
-	base      float64
 	specH     float64 // specified px height, -1 when none
 	pctH      float64 // specified percentage height, -1 when none
 	collapsed bool    // visibility: collapse on the row: no height, no spacing
@@ -61,8 +58,7 @@ type tblCol struct {
 	box, grp  *Box
 	fixed     float64 // specified px width, -1 when none
 	pct       float64 // specified percentage, -1 when none
-	min, max  float64
-	x, w      float64
+	w         float64
 	collapsed bool
 }
 

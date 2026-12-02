@@ -283,7 +283,7 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 	}
 	if !specified {
 		W = math.Max(tmin, math.Min(tmax, avail))
-		if in.shrink == false && st.Width.Kind == LengthStretch {
+		if !in.shrink && st.Width.Kind == LengthStretch {
 			W = math.Max(tmin, avail)
 		}
 	}
@@ -303,18 +303,16 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 	}
 	W = math.Max(W, tmin)
 
-	ml, mr := e.ml, e.mr
+	ml := e.ml
 	if cbDef && !in.shrink {
-		free := in.cbW - W - ml - mr
+		free := in.cbW - W - ml - e.mr
 		switch {
 		case e.mlAuto && e.mrAuto:
 			if free > 0 {
-				ml, mr = free/2, free/2
+				ml = free / 2
 			}
 		case e.mlAuto:
 			ml = math.Max(free, 0)
-		case e.mrAuto:
-			mr = math.Max(free, 0)
 		default:
 			if in.dir == DirectionRTL {
 				ml += free
