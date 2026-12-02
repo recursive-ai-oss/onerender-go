@@ -52,6 +52,9 @@ type BreakPoint struct {
 	// the first box below it, both set only when page names are tracked.
 	name string
 	next *Box
+	// la and lb are the innermost boxes on either side of a forced break
+	// between blocks; two forced breaks between the same pair are one.
+	la, lb *Box
 }
 
 // room is empty block space inside a box that may be cut anywhere when it
@@ -323,6 +326,12 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 			case nameChange || isForcedBreak(va, kind) || isForcedBreak(vb, kind):
 				p.Forced = true
 				p.Side = pageSide(va, vb)
+				p.la, p.lb = edgeLeaf(a.frags[len(a.frags)-1], false), edgeLeaf(b.frags[0], true)
+				if kind == FragmentPages {
+					// Margins at a forced page break are kept (observed in
+					// browsers; they are truncated only at unforced breaks).
+					p.Start = p.End
+				}
 			case cur.avoid || isAvoidBreak(va, kind) || isAvoidBreak(vb, kind):
 				p.Level = 2
 			}
@@ -357,6 +366,19 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 		}
 		return fr.points[i].Start < fr.points[j].Start
 	})
+	// Forced breaks between the same two boxes, found at several levels of
+	// nesting, are one break.
+	out := fr.points[:0]
+	for _, p := range fr.points {
+		if n := len(out); n > 0 && p.Forced && out[n-1].Forced && p.la != nil && p.la == out[n-1].la && p.lb == out[n-1].lb {
+			if p.Side != BreakAuto {
+				out[n-1].Side = p.Side
+			}
+			continue
+		}
+		out = append(out, p)
+	}
+	fr.points = out
 	sort.SliceStable(fr.rooms, func(i, j int) bool { return fr.rooms[i].lo < fr.rooms[j].lo })
 	fr.index()
 	return fr
@@ -426,6 +448,38 @@ func unitEdgeValue(frags []*Fragment, first bool, kind FragmentationKind) BreakV
 		}
 	}
 	return val
+}
+
+// edgeLeaf returns the box at the very start or end of a box, the last or
+// first in-flow block found by descending.
+func edgeLeaf(f *Fragment, first bool) *Box {
+	return edgeFragment(f, first).Box
+}
+
+func edgeFragment(f *Fragment, first bool) *Fragment {
+	for depth := 0; depth < 64; depth++ {
+		var next *Fragment
+		if first {
+			for _, c := range f.Children {
+				if isInFlowBlock(c) {
+					next = c
+					break
+				}
+			}
+		} else {
+			for i := len(f.Children) - 1; i >= 0; i-- {
+				if isInFlowBlock(f.Children[i]) {
+					next = f.Children[i]
+					break
+				}
+			}
+		}
+		if next == nil {
+			break
+		}
+		f = next
+	}
+	return f
 }
 
 func isAvoidInside(f *Fragment, kind FragmentationKind) bool {
@@ -517,19 +571,33 @@ func (fr *Fragmenter) Slice(size func(i int) float64, maxN int) []Cut {
 // fragmentainer. Slice is Next in a loop; paged media calls it directly
 // because the size of a page depends on how many pages came before.
 func (fr *Fragmenter) Next(start, h float64, last bool) (cut Cut, next float64, done bool) {
+	cut, next, done, _ = fr.next(start, h, last, -1)
+	return
+}
+
+// next is Next with a cursor: points before index from have already ended a
+// fragmentainer, so a forced break that lies at the same offset as the one
+// before it (an empty box that asks for a break) still makes a page. It
+// returns the cursor for the following call (-1 when none is needed).
+func (fr *Fragmenter) next(start, h float64, last bool, from int) (cut Cut, next float64, done bool, cursor int) {
 	n := len(fr.points)
+	cursor = -1
 	{
 		h = math.Max(h, 1)
 		limit := start + h
 		// First point that makes progress, and last one that fits.
 		lo := sort.Search(n, func(k int) bool { return fr.points[k].Start > start+fragEps })
+		if from >= 0 && from < lo && from < n && fr.points[from].End >= start-fragEps {
+			lo = from
+		}
 		hi := sort.Search(n, func(k int) bool { return fr.points[k].End > limit+fragEps }) - 1
 		cut = Cut{Start: start}
 		if f := int(fr.nextForced[min(lo, n)]); f < n && f <= hi && !last {
 			p := fr.points[f]
 			cut.End, next, cut.Forced, cut.Side = p.End, p.Start, true, p.Side
+			cursor = f + 1
 		} else if fr.length <= limit+fragEps || last {
-			return Cut{Start: start, End: math.Max(fr.length, start)}, 0, true
+			return Cut{Start: start, End: math.Max(fr.length, start)}, 0, true, 0
 		} else {
 			bestIdx, bestLevel := -1, uint8(3)
 			if hi >= lo && lo < n && fr.dynamic {
@@ -592,16 +660,16 @@ func (fr *Fragmenter) Next(start, h float64, last bool) (cut Cut, next float64, 
 					k++
 				}
 				if k >= n {
-					return Cut{Start: start, End: fr.length, Overflow: fr.length > limit+fragEps}, 0, true
+					return Cut{Start: start, End: fr.length, Overflow: fr.length > limit+fragEps}, 0, true, 0
 				}
 				p := fr.points[k]
 				cut.End, next, cut.Level, cut.Overflow = p.End, p.Start, 2, true
 			}
 		}
-		if next <= start+fragEps {
+		if next <= start+fragEps && !(cut.Forced && cursor >= 0) {
 			next = start + h
 		}
-		return cut, next, false
+		return cut, next, false, cursor
 	}
 }
 
@@ -718,7 +786,11 @@ func sliceChildren(f *Fragment, top, lo, hi, fill float64, maxDepth, depth int, 
 		ct := top + c.Y
 		cb := ct + c.H
 		in := ct >= lo-fragEps && ct < hi-fragEps
-		if c.Kind != FragBox || c.Box == nil || c.Box.OutOfFlow || c.H <= 0 || depth >= maxDepth || isMonolithicIn(c, kind) {
+		if kind == FragmentPages && c.Kind == FragBox && c.Box != nil && c.Box.Style.Position == PositionFixed {
+			continue // fixed boxes repeat on every page; the page layer adds them
+		}
+		floatPiece := kind == FragmentPages && c.Kind == FragBox && c.Box != nil && c.Box.Style.Float != FloatNone && c.Box.Style.Position != PositionAbsolute
+		if c.Kind != FragBox || c.Box == nil || c.Box.OutOfFlow && !floatPiece || c.H <= 0 || depth >= maxDepth || isMonolithicIn(c, kind) {
 			if in {
 				cc := copyFragment(c)
 				cc.Y = ct - cloneTop

@@ -305,6 +305,7 @@ func (pg *paginator) run() {
 	}
 	var pages []pageCut
 	start := 0.0
+	cursor := -1
 	pb := pg.context(0, name0, false)
 	if math.Abs(pb.Area.W-stripW) > 0.01 || math.Abs(pb.Area.H-first.Area.H) > 0.01 {
 		strip = pg.layoutStrip(pb.Area.W, pb.Area.H)
@@ -316,7 +317,8 @@ func (pg *paginator) run() {
 		if len(pages) == 0 {
 			h -= strip.Y
 		}
-		cut, next, done := fr.Next(start, h, len(pages) >= pg.opts.MaxPages-1)
+		cut, next, done, cur2 := fr.next(start, h, len(pages) >= pg.opts.MaxPages-1, cursor)
+		cursor = cur2
 		pages = append(pages, pageCut{pb, strip, cut, false})
 		if done || len(pages) >= pg.opts.MaxPages {
 			break
@@ -344,6 +346,7 @@ func (pg *paginator) run() {
 			stripW = pb.Area.W
 			fr = collectBreaks(strip, FragmentPages, p.limits.MaxDepth, pg.nameFn)
 			next = pg.resolveAnchors(strip, anchors, next)
+			cursor = -1
 		}
 		start = next
 	}
@@ -364,6 +367,9 @@ func (pg *paginator) run() {
 		}
 		if sh.Resumed {
 			sh.Y = 0
+		}
+		if !pc.blank {
+			pg.addFixed(sh, pc.strip)
 		}
 		pc.pb.Content = sh
 		pg.doc.Pages = append(pg.doc.Pages, pc.pb)
@@ -578,6 +584,10 @@ func (pg *paginator) decorate() {
 		cur += inc
 		pb.Number = cur
 	}
+	painted := pg.paintedPages()
+	for i, pb := range pages {
+		pb.Blank = pb.Blank || !painted[i]
+	}
 	strs := pg.collectStrings()
 	carry := map[string]string{}
 	for i, pb := range pages {
@@ -676,6 +686,55 @@ func (pg *paginator) collectStrings() []strAssign {
 		top := fr[0].Box.Y <= pb.Area.Y+0.5
 		for _, e := range entries {
 			out = append(out, strAssign{fr[0].Page, top, e.name, elementStringText(e.items, dn)})
+		}
+	}
+	return out
+}
+
+// addFixed puts a copy of every fixed-position box of the strip on a page:
+// fixed boxes repeat on each page at the same place in the page area
+// (CSS Paged Media 3 section 3.4).
+func (pg *paginator) addFixed(sh, strip *Fragment) {
+	type item struct {
+		f      *Fragment
+		ox, oy float64
+	}
+	stack := []item{{strip, 0, 0}}
+	for len(stack) > 0 {
+		it := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		for i := len(it.f.Children) - 1; i >= 0; i-- {
+			c := it.f.Children[i]
+			if c.Kind != FragBox {
+				continue
+			}
+			x, y := it.ox+it.f.X, it.oy+it.f.Y
+			if c.Box != nil && c.Box.Style.Position == PositionFixed {
+				cc := copyFragment(c)
+				cc.X, cc.Y = x+c.X-sh.X, y+c.Y-sh.Y
+				cc.parent = sh
+				sh.Children = append(sh.Children, cc)
+				continue
+			}
+			stack = append(stack, item{c, x, y})
+		}
+	}
+}
+
+// paintedPages reports, per page, whether any box below the root paints on
+// it.
+func (pg *paginator) paintedPages() []bool {
+	root := pg.p.rootBox.Node
+	out := make([]bool, len(pg.doc.Pages))
+	if pg.doc.frags == nil {
+		pg.doc.index()
+	}
+	for id, list := range pg.doc.frags {
+		if id == root {
+			continue
+		}
+		for _, f := range list {
+			out[f.Page] = true
 		}
 	}
 	return out
