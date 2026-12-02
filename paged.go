@@ -116,9 +116,49 @@ func (p *Page) Paginate(opts PagedOptions) *PagedDocument {
 	}
 	env := css.Environment{Print: p.opts.Print, Width: p.opts.Width, Height: p.opts.Height, DevicePixelRatio: p.opts.DevicePixelRatio, ReducedMotion: p.opts.ReducedMotion}
 	rules := collectPageRules(p.doc, env)
-	pg := &paginator{p: p, opts: opts, rules: rules, doc: doc}
-	pg.run()
+	ps := newPagedState()
+	p.paged = ps
+	defer func() {
+		p.paged = nil
+		p.tree.dirty = true
+		p.rootBox.markDirty()
+	}()
+	// Page numbers and leader widths depend on the pagination they feed, so
+	// it runs again with the last values until they hold still.
+	for iter := 0; iter < 4; iter++ {
+		doc = &PagedDocument{}
+		ps.ids = nil
+		pg := &paginator{p: p, opts: opts, rules: rules, doc: doc}
+		pg.run()
+		if !pg.updateTargets(ps) {
+			break
+		}
+		p.tree.dirty = true
+		p.rootBox.markDirty()
+	}
 	return doc
+}
+
+// updateTargets records the page number of every element content linked to
+// and reports whether any changed since the last run.
+func (pg *paginator) updateTargets(ps *pagedState) bool {
+	changed := len(ps.wanted) > 0 && ps.total != len(pg.doc.Pages)
+	ps.total = len(pg.doc.Pages)
+	ids := make([]NodeID, 0, len(ps.wanted))
+	for id := range ps.wanted {
+		ids = append(ids, id)
+	}
+	for _, id := range ids {
+		n := 0
+		if fr := pg.doc.Fragments(id); len(fr) > 0 {
+			n = pg.doc.Pages[fr[0].Page].Number
+		}
+		if ps.pageOf[id] != n {
+			ps.pageOf[id] = n
+			changed = true
+		}
+	}
+	return changed
 }
 
 type paginator struct {
@@ -473,6 +513,13 @@ func (pg *paginator) layoutStrip(w, h float64) *Fragment {
 	p := pg.p
 	p.SetViewport(math.Max(w, 1), math.Max(h, 1))
 	p.Layout()
+	if ps := p.paged; ps != nil {
+		for i := 0; i < 3 && p.fitLeaders(ps); i++ {
+			p.tree.dirty = true
+			p.rootBox.markDirty()
+			p.Layout()
+		}
+	}
 	return p.root
 }
 
