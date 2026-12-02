@@ -563,7 +563,8 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 				pOff = pieces[it.parent].off
 			}
 			_ = pOff
-			out.abs = append(out.abs, absRec{box: it.box, x: xs[k], y: lineTop, fixed: it.box.Style.Position == PositionFixed})
+			fx := it.box.Style.Position == PositionFixed
+			out.abs = append(out.abs, absRec{box: it.box, x: xs[k], y: lineTop, fixed: fx, rtl: a.level&1 == 1, cb: pa.inlineCB(a.item, fx)})
 		default:
 			flushText()
 		}
@@ -586,10 +587,14 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 				ax, ay := ch.absX, ch.absY
 				ch.X, ch.Y = ax-cp.x, ay-cp.y
 				ch.parent = cur
-				if ch.Kind == FragInline {
-					// position: relative moves an inline box and what it holds
-					// (CSS 2.2 section 9.4.3).
-					c.applyRelative(ch, in.w)
+				if ch.Kind == FragInline || ch.Kind == FragBox {
+					// position: relative moves an inline box or an inline-level
+					// block and what it holds (CSS 2.2 section 9.4.3).
+					relH := 0.0
+					if in.cbHDef {
+						relH = in.cbH
+					}
+					c.applyRelativeH(ch, in.w, relH)
 				}
 				if ch.Kind == FragBox {
 					continue // an atomic box's own children are relative already

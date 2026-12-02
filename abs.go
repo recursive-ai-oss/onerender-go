@@ -7,8 +7,12 @@ import "math"
 // the padding box of cbFrag, or the rectangle cb (relative to cbFrag's
 // border-box origin) when given.
 func (c *layoutCtx) resolveAbs(list []pendingPos, cbBox *Box, cbFrag *Fragment, cb Rect) {
+	dir := DirectionLTR
+	if cbBox != nil {
+		dir = cbBox.Style.Direction
+	}
 	for _, pd := range list {
-		c.placeAbs(pd, cbFrag, cb)
+		c.placeAbs(pd, cbFrag, cb, dir)
 	}
 }
 
@@ -20,7 +24,10 @@ func fragOffsetWithin(f, anchor *Fragment) (x, y float64) {
 	return
 }
 
-func (c *layoutCtx) placeAbs(pd pendingPos, cbFrag *Fragment, cb Rect) {
+// cbDir is the direction of the containing block: when both insets and the
+// width are given, the inset on the end side is the one that gives way (CSS
+// 2.2 section 10.3.7).
+func (c *layoutCtx) placeAbs(pd pendingPos, cbFrag *Fragment, cb Rect, cbDir Direction) {
 	b := pd.box
 	st := b.Style
 	hx, hy := fragOffsetWithin(pd.holder, cbFrag)
@@ -42,10 +49,10 @@ func (c *layoutCtx) placeAbs(pd pendingPos, cbFrag *Fragment, cb Rect) {
 	if !bAuto {
 		bv = bottom.Resolve(cbH)
 	}
-	rtl := st.Direction == DirectionRTL
+	rtl := pd.rtl
 	// Horizontal.
 	widthAuto := st.Width.Kind == LengthAuto || st.Width.Kind == LengthStretch || (st.Width.HasPercent() && false)
-	fin := flowIn{bfc: &bfcState{}, cbH: cbH, cbHDef: true, dir: st.Direction}
+	fin := flowIn{bfc: &bfcState{}, cbH: cbH, cbHDef: true, dir: cbDir}
 	availW := cbW
 	both := !lAuto && !rAuto
 	switch {
@@ -57,8 +64,7 @@ func (c *layoutCtx) placeAbs(pd pendingPos, cbFrag *Fragment, cb Rect) {
 		availW = cbW - rv
 	default:
 		if rtl {
-			availW = cbW - (cbW - staticX) // static position is the right edge
-			availW = staticX
+			availW = staticX - cb.X // the static position is the right edge
 		} else {
 			availW = cbW - (staticX - cb.X)
 		}

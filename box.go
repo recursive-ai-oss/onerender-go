@@ -53,6 +53,8 @@ type Box struct {
 	queued     bool
 	splitAfter bool        // an inline box continued after a block it contains
 	fieldset   bool        // the box of a fieldset element, which makes its own formatting context
+	bars       barSet      // the scrollbars the box showed in its last layout
+	ovProp     bool        // its overflow moved to the viewport
 	bordOv     *[4]float64 // used border widths of a table cell in a collapsing table (top, right, bottom, left)
 	tblBP      float64     // border and padding of a table box across, from its last intrinsic measure
 }

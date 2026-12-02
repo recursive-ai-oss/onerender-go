@@ -348,6 +348,17 @@ type Style struct {
 	Isolation         bool
 	ClipPath          string
 	Contain           uint8
+	// ScrollbarWidth and ScrollbarGutter are the scrollbar-width and
+	// scrollbar-gutter values; ContainsFixed marks a box that is the
+	// containing block of fixed-position descendants (filter, will-change,
+	// containment and the individual transform properties; transform is
+	// read from Transform).
+	ScrollbarWidth  ScrollbarWidth
+	ScrollbarGutter ScrollbarGutter
+	ContainsFixed   bool
+	// OriginalInline is set on an out-of-flow box whose display was
+	// inline-level before it was blockified.
+	OriginalInline bool
 
 	// Table holds the table properties.
 	Table TableStyle

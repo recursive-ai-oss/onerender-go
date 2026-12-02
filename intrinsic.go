@@ -48,6 +48,10 @@ func (c *layoutCtx) intrinsicBox(b *Box) (min, max float64) {
 			max = math.Max(max, cmax)
 		}
 	}
+	if w := c.intrinsicBarWidth(b); w > 0 {
+		min += w
+		max += w
+	}
 	b.intr = intrinsicCache{valid: true, min: min, max: max}
 	return
 }
@@ -170,3 +174,15 @@ func (c *layoutCtx) inlineIntrinsic(b *Box) (min, max float64) {
 }
 
 var _ = utf8.RuneError
+
+// intrinsicBarWidth is the room a scroll container's vertical scrollbar and
+// gutters add to its intrinsic inline sizes.
+func (c *layoutCtx) intrinsicBarWidth(b *Box) float64 {
+	if c.p.opts.Scrollbars != ScrollbarsClassic || b.ovProp {
+		return 0
+	}
+	st := b.Style
+	bars := barSet{v: st.OverflowY == OverflowScroll || st.OverflowY == OverflowAuto && b.bars.v}
+	rm := barRoomFor(st, st.OverflowY, bars, c.p.opts.Scrollbars)
+	return rm.l + rm.r
+}
