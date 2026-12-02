@@ -218,7 +218,7 @@ func (l *DisplayList) DrawGlyphRun(id ItemID, s GlyphRunSpec) error {
 			}
 		}
 		if fi < 0 {
-			if len(l.faces) >= MaxFaces {
+			if len(l.faces) >= MaxListFaces {
 				return fmt.Errorf("%w: faces", ErrLimit)
 			}
 			l.faces = append(l.faces, s.Face)
@@ -394,6 +394,15 @@ func (l *DisplayList) pushItem(it Item, local Rect, content uint64) error {
 }
 
 func (l *DisplayList) pop(kind ItemKind) error {
+	// Tags only name structure, so a pop of another scope closes the tags
+	// still open inside it.
+	if kind != ItemEndTag {
+		for t := l.top(); t != nil && t.kind == ItemBeginTag; t = l.top() {
+			if err := l.pop(ItemEndTag); err != nil {
+				return err
+			}
+		}
+	}
 	t := l.top()
 	if t == nil || PopOf(t.kind) != kind {
 		return fmt.Errorf("%w: pop of kind %d", ErrMismatch, kind)

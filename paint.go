@@ -322,7 +322,7 @@ func (q *painter) paintContext(f *Fragment, ox, oy float64, sc *scopeNode) {
 		push(ItemPushTransform, l.PushTransform(q.uid(f.Node, partEffect, 0), Matrix(m)) == nil)
 	}
 	ps := &st.Paint
-	needGroup := st.Opacity < 1 || ps.Blend != BlendNormal || (st.Isolation && !isRoot) || ps.HasHostScope
+	needGroup := st.Opacity < 1 || ps.Blend != BlendNormal || (st.Isolation && !isRoot) || hostScopeIsNew(f)
 	if needGroup {
 		op := math.Min(math.Max(st.Opacity, 0), 1)
 		push(ItemPushGroup, l.PushGroup(q.uid(f.Node, partEffect, 1), op, ps.Blend) == nil)
@@ -341,7 +341,7 @@ func (q *painter) paintContext(f *Fragment, ox, oy float64, sc *scopeNode) {
 	if len(ps.Filter) > 0 {
 		push(ItemPushFilter, l.PushFilter(q.uid(f.Node, partEffect, 2), ps.Filter) == nil)
 	}
-	if ps.HasHostScope {
+	if hostScopeIsNew(f) {
 		push(ItemPushHost, l.PushHost(q.uid(f.Node, partEffect, 3), ps.HostScope) == nil)
 	}
 	_ = border
@@ -593,6 +593,9 @@ func (q *painter) buildContext(f *Fragment, ox, oy float64, sc *scopeNode, dst *
 	if f.Box != nil && f.Kind == FragBox {
 		*dst = append(*dst, paintOp{kind: opBox, f: f, x: x, y: y, sc: frameTag})
 	}
+	if f.Box != nil && f.Box.Kind == BoxReplaced && f.Kind == FragBox {
+		inlines = append(inlines, paintOp{kind: opReplaced, f: f, x: x, y: y, sc: frameTag})
+	}
 	ownScope := frameTag
 	if f.Box != nil && clipsContent(f) && f != q.p.root {
 		ownScope = q.clipScope(frameTag, f, x, y)
@@ -723,4 +726,20 @@ func (q *painter) pseudoOps(c *Fragment, ox, oy float64, sc *scopeNode, dst *[]p
 	var sub []paintOp
 	q.buildContext(c, ox, oy, sc, &sub, nil, outer, false)
 	*dst = append(*dst, sub...)
+}
+
+// hostScopeIsNew reports whether the element sets a host scope of its own: the
+// custom property inherits, so a scope opens only where the value differs
+// from the nearest ancestor's.
+func hostScopeIsNew(f *Fragment) bool {
+	ps := &f.Box.Style.Paint
+	if !ps.HasHostScope {
+		return false
+	}
+	for b := f.Box.Parent; b != nil; b = b.Parent {
+		if b.Style != nil && b.Style.Paint.HasHostScope {
+			return b.Style.Paint.HostScope != ps.HostScope
+		}
+	}
+	return true
 }

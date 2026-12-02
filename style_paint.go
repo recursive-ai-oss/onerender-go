@@ -192,7 +192,7 @@ type PaintStyle struct {
 
 // ---- small lexing helpers ----
 
-func splitTop(s string, sep byte) []string {
+func paintSplit(s string, sep byte) []string {
 	var out []string
 	depth, start := 0, 0
 	var quote byte
@@ -358,7 +358,7 @@ func parseGradient(s string, cur Color) (*GradientSpec, bool) {
 	default:
 		return nil, false
 	}
-	args := splitTop(s[open+1:len(s)-1], ',')
+	args := paintSplit(s[open+1:len(s)-1], ',')
 	g.PosX, g.PosY = PercentLength(50), PercentLength(50)
 	g.SizeKw = 4
 	// The first argument is a configuration when it holds no colour stop:
@@ -631,7 +631,7 @@ func parseImageValue(s string, cur Color) BgImage {
 		for s[o] != '(' {
 			o++
 		}
-		for _, alt := range splitTop(s[o+1:len(s)-1], ',') {
+		for _, alt := range paintSplit(s[o+1:len(s)-1], ',') {
 			f := fieldsTop(alt)
 			if len(f) > 0 {
 				if im := parseImageValue(f[0], cur); !im.IsNone() {
@@ -714,18 +714,18 @@ func parseRepeatPair(s string) (uint8, uint8) {
 }
 
 func parseBackgrounds(ps *PaintStyle, get func(string) string, cur Color) {
-	imgs := splitTop(get("background-image"), ',')
+	imgs := paintSplit(get("background-image"), ',')
 	if len(imgs) == 1 && (imgs[0] == "none" || imgs[0] == "") {
 		return
 	}
-	sizes := splitTop(get("background-size"), ',')
-	px := splitTop(get("background-position-x"), ',')
-	py := splitTop(get("background-position-y"), ',')
-	reps := splitTop(get("background-repeat"), ',')
-	clips := splitTop(get("background-clip"), ',')
-	origs := splitTop(get("background-origin"), ',')
-	atts := splitTop(get("background-attachment"), ',')
-	blends := splitTop(get("background-blend-mode"), ',')
+	sizes := paintSplit(get("background-size"), ',')
+	px := paintSplit(get("background-position-x"), ',')
+	py := paintSplit(get("background-position-y"), ',')
+	reps := paintSplit(get("background-repeat"), ',')
+	clips := paintSplit(get("background-clip"), ',')
+	origs := paintSplit(get("background-origin"), ',')
+	atts := paintSplit(get("background-attachment"), ',')
+	blends := paintSplit(get("background-blend-mode"), ',')
 	for i, im := range imgs {
 		var l BgLayer
 		l.Image = parseImageValue(im, cur)
@@ -759,7 +759,7 @@ func parseShadows(s string, cur Color, text bool) []ShadowSpec {
 		return nil
 	}
 	var out []ShadowSpec
-	for _, one := range splitTop(s, ',') {
+	for _, one := range paintSplit(s, ',') {
 		sp := ShadowSpec{Color: cur}
 		var nums []float64
 		for _, w := range fieldsTop(one) {
@@ -845,7 +845,7 @@ func parseFilterList(s string, cur Color) []FilterOp {
 			out = append(out, FilterOp{Kind: FilterHueRotate, A: a})
 		case "drop-shadow":
 			if sp := parseShadows(arg, cur, true); len(sp) > 0 {
-				out = append(out, FilterOp{Kind: FilterDropShadow, A: sp[0].X, B: sp[0].Y, C: sp[0].Blur / 2, Color: sp[0].Color})
+				out = append(out, FilterOp{Kind: FilterDropShadow, A: sp[0].X, B: sp[0].Y, C: sp[0].Blur, Color: sp[0].Color})
 			}
 		}
 	}
@@ -873,7 +873,7 @@ func quad(ls []Length) [4]Length {
 
 func parseRadiusList(s string) [8]Length {
 	var out [8]Length
-	parts := splitTop(s, '/')
+	parts := paintSplit(s, '/')
 	fill := func(fs []string) [4]Length {
 		var ls []Length
 		for _, f := range fs {
@@ -975,7 +975,7 @@ func parseClipPath(s string) *ClipShape {
 			}
 		case "polygon":
 			c.Kind = 4
-			parts := splitTop(arg, ',')
+			parts := paintSplit(arg, ',')
 			if len(parts) > 0 && (parts[0] == "evenodd" || parts[0] == "nonzero") {
 				c.EvenOdd = parts[0] == "evenodd"
 				parts = parts[1:]
@@ -989,7 +989,7 @@ func parseClipPath(s string) *ClipShape {
 			}
 		case "path":
 			c.Kind = 5
-			parts := splitTop(arg, ',')
+			parts := paintSplit(arg, ',')
 			if len(parts) > 1 && (parts[0] == "evenodd" || parts[0] == "nonzero") {
 				c.EvenOdd = parts[0] == "evenodd"
 				parts = parts[1:]
@@ -1020,17 +1020,17 @@ func parseMasks(ps *PaintStyle, get func(string) string, cur Color) {
 	short := get("mask")
 	if (imgText == "none" || imgText == "") && short != "" && short != "none" {
 		// onehtml leaves the mask shorthand unexpanded: read its layers here
-		for _, layer := range splitTop(short, ',') {
+		for _, layer := range paintSplit(short, ',') {
 			ps.Masks = append(ps.Masks, parseMaskShorthandLayer(layer, cur))
 		}
 	} else if imgText != "" && imgText != "none" {
-		imgs := splitTop(imgText, ',')
-		modes := splitTop(get("mask-mode"), ',')
-		poss := splitTop(get("mask-position"), ',')
-		sizes := splitTop(get("mask-size"), ',')
-		reps := splitTop(get("mask-repeat"), ',')
-		clips := splitTop(get("mask-clip"), ',')
-		origs := splitTop(get("mask-origin"), ',')
+		imgs := paintSplit(imgText, ',')
+		modes := paintSplit(get("mask-mode"), ',')
+		poss := paintSplit(get("mask-position"), ',')
+		sizes := paintSplit(get("mask-size"), ',')
+		reps := paintSplit(get("mask-repeat"), ',')
+		clips := paintSplit(get("mask-clip"), ',')
+		origs := paintSplit(get("mask-origin"), ',')
 		for i, im := range imgs {
 			m := MaskLayerSpec{Image: parseImageValue(im, cur), ModeAuto: true}
 			switch listAt(modes, i, "match-source") {
@@ -1051,7 +1051,7 @@ func parseMasks(ps *PaintStyle, get func(string) string, cur Color) {
 		return
 	}
 	if c := get("mask-composite"); c != "" {
-		comps := splitTop(c, ',')
+		comps := paintSplit(c, ',')
 		for i := range ps.Masks {
 			switch listAt(comps, i, "add") {
 			case "subtract":
@@ -1166,7 +1166,7 @@ func parseBorderImage(get func(string) string, cur Color) *BorderImageSpec {
 				rest += p + " "
 			}
 		}
-		sections := splitTop(rest, '/')
+		sections := paintSplit(rest, '/')
 		words := func(sec string) []string {
 			var out []string
 			for _, w := range fieldsTop(sec) {
