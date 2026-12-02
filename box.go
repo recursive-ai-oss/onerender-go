@@ -1,0 +1,516 @@
+package onerender
+
+import "reflect"
+
+func styleEq(a, b *Style) bool { return reflect.DeepEqual(a, b) }
+
+// BoxKind is the kind of a box of the box tree.
+type BoxKind uint8
+
+// The box kinds.
+const (
+	// BoxBlock is a block container (block-level or, when Atomic, an
+	// inline-level box laid out as a unit).
+	BoxBlock BoxKind = iota
+	// BoxInline is an inline box; its children are inline-level boxes.
+	BoxInline
+	// BoxText is a run of text of one text node.
+	BoxText
+	// BoxReplaced is a replaced element such as an image.
+	BoxReplaced
+	// BoxBreak is a forced line break (br).
+	BoxBreak
+)
+
+// Box is a node of the box tree. Boxes persist between layouts; only boxes
+// whose styled node or descendants changed are laid out again. Fields are
+// read-only for callers.
+type Box struct {
+	// Kind is what the box is.
+	Kind BoxKind
+	// Node is the styled node the box was made for; anonymous boxes have
+	// NoNode.
+	Node NodeID
+	// Style is the computed style the box lays out with.
+	Style *Style
+	// Parent and Children link the box tree.
+	Parent   *Box
+	Children []*Box
+	// Text is the source text of a BoxText.
+	Text string
+
+	// Anonymous marks boxes no element made. Atomic marks inline-level boxes
+	// laid out as a unit (inline-block). OutOfFlow marks floats and
+	// absolutely positioned boxes. Continuation marks the second and later
+	// pieces of an inline box split around a block.
+	Anonymous, Atomic, OutOfFlow, Continuation bool
+
+	built      bool
+	dirty, sub bool
+	intr       intrinsicCache
+	cache      layoutCache
+	replaced   *replacedInfo
+	queued     bool
+	splitAfter bool // an inline box continued after a block it contains
+}
+
+func (b *Box) markDirty() {
+	b.dirty = true
+	b.intr.valid = false
+	b.cache.valid = false
+	for p := b.Parent; p != nil; p = p.Parent {
+		if p.sub && !p.intr.valid {
+			break
+		}
+		p.sub = true
+		p.intr.valid = false
+	}
+}
+
+// clean reports whether nothing below or at the box changed since it was
+// last laid out.
+func (b *Box) clean() bool { return !b.dirty && !b.sub }
+
+type intrinsicCache struct {
+	valid    bool
+	min, max float64
+}
+
+type replacedInfo struct {
+	w, h   float64 // natural size in CSS px; 0 when unknown
+	ratio  float64 // natural aspect ratio, 0 when none
+	hasW   bool
+	hasH   bool
+	broken bool
+}
+
+// ensureBoxes brings the box tree in line with the styled tree.
+func (p *Page) ensureBoxes() {
+	t := p.tree
+	if !t.valid(t.root) {
+		p.rootBox = nil
+		return
+	}
+	if p.rootBox == nil || p.rootBox.Node != t.root {
+		p.boxOf = growBoxOf(p.boxOf, len(t.nodes))
+		p.rootBox = p.newElementBox(t.root)
+		p.rootBox.Style = p.rootStyle()
+		p.rebuilds = p.rebuilds[:0]
+		p.queueRebuild(p.rootBox)
+	}
+	p.boxOf = growBoxOf(p.boxOf, len(t.nodes))
+
+	// Walk the dirty parts of the styled tree and decide what to rebuild.
+	if t.nodes[t.root].flags != 0 {
+		stack := []NodeID{t.root}
+		for len(stack) > 0 {
+			id := stack[len(stack)-1]
+			stack = stack[:len(stack)-1]
+			n := &t.nodes[id]
+			f := n.flags
+			if f&(dirtyStyle|dirtyChildren|dirtyText|dirtyAttrs|dirtyNew) != 0 {
+				p.noteDirty(id, f)
+			}
+			if f&dirtySub != 0 || f&dirtyChildren != 0 || f&dirtyNew != 0 {
+				for c := n.first; c != NoNode; c = t.nodes[c].next {
+					if t.nodes[c].flags != 0 {
+						stack = append(stack, c)
+					}
+				}
+			}
+			n.flags = 0
+		}
+	}
+	// Rebuild containers, outermost first so reused children are fresh.
+	for len(p.rebuilds) > 0 {
+		b := p.rebuilds[0]
+		p.rebuilds = p.rebuilds[1:]
+		b.queued = false
+		if b.Node != NoNode && (!t.valid(b.Node) || p.boxOf[b.Node] != b && b != p.rootBox) {
+			continue // dropped by an earlier rebuild
+		}
+		p.buildChildren(b)
+	}
+	p.rebuilds = p.rebuilds[:0]
+	t.dirty = false
+}
+
+func growBoxOf(s []*Box, n int) []*Box {
+	if len(s) >= n {
+		return s
+	}
+	out := make([]*Box, n, n+n/2+8)
+	copy(out, s)
+	return out
+}
+
+func (p *Page) rootStyle() *Style {
+	st := p.tree.nodes[p.tree.root].style
+	if st == nil {
+		st = NewStyle()
+	}
+	c := *st
+	// The root element always makes a block box (CSS 2.2 section 9.2.4).
+	switch c.Display {
+	case DisplayNone, DisplayContents:
+	default:
+		if c.Display.IsInlineLevel() || c.Display == DisplayInline {
+			c.Display = DisplayBlock
+		}
+	}
+	c.Float, c.Position = FloatNone, PositionStatic
+	return &c
+}
+
+// noteDirty records what a dirty styled node needs: an in-place restyle of
+// its box, or the rebuild of the block container that owns its box.
+func (p *Page) noteDirty(id NodeID, f uint8) {
+	t := p.tree
+	n := &t.nodes[id]
+	if n.kind == NodeText || f&(dirtyText|dirtyChildren|dirtyNew) != 0 && n.kind == NodeText {
+		p.rebuildOwner(id)
+		return
+	}
+	box := p.boxOf[id]
+	if f&dirtyChildren != 0 || f&dirtyNew != 0 && box == nil {
+		if box != nil && box.Kind == BoxBlock {
+			p.queueRebuild(box)
+		} else {
+			p.rebuildOwner(id)
+		}
+	}
+	if f&(dirtyStyle|dirtyAttrs) != 0 {
+		if box != nil && id == t.root {
+			ns := p.rootStyle()
+			if !styleEq(box.Style, ns) {
+				box.Style = ns
+				box.markDirty()
+			}
+			return
+		}
+		if box == nil || !boxStyleOK(box, n.style) {
+			p.rebuildOwner(id)
+			return
+		}
+		if !styleEq(box.Style, n.style) {
+			box.Style = n.style
+			box.markDirty()
+		}
+		if f&dirtyAttrs != 0 {
+			box.replaced = nil
+			box.markDirty()
+		}
+	}
+}
+
+// boxStyleOK reports whether a style change leaves the kind of box the same.
+func boxStyleOK(b *Box, st *Style) bool {
+	if st == nil {
+		return false
+	}
+	k, atomic, oof := kindFor(st)
+	return k != BoxInline && b.Kind == k && b.Atomic == atomic && b.OutOfFlow == oof && st.Display != DisplayNone && st.Display != DisplayContents
+}
+
+func kindFor(st *Style) (BoxKind, bool, bool) {
+	oof := st.Position == PositionAbsolute || st.Position == PositionFixed || st.Float != FloatNone
+	switch st.Display {
+	case DisplayInline:
+		if oof {
+			return BoxBlock, false, true
+		}
+		return BoxInline, false, false
+	case DisplayInlineBlock, DisplayInlineFlex, DisplayInlineGrid, DisplayInlineTable, DisplayInlineListItem, DisplayRuby:
+		if oof {
+			return BoxBlock, false, true
+		}
+		return BoxBlock, true, false
+	}
+	return BoxBlock, false, oof
+}
+
+func (p *Page) queueRebuild(b *Box) {
+	if b.queued {
+		return
+	}
+	b.queued = true
+	p.rebuilds = append(p.rebuilds, b)
+}
+
+// rebuildOwner queues the rebuild of the block container whose child list
+// holds the boxes of node id.
+func (p *Page) rebuildOwner(id NodeID) {
+	t := p.tree
+	for a := t.nodes[id].parent; a != NoNode; a = t.nodes[a].parent {
+		if b := p.boxOf[a]; b != nil && b.Kind == BoxBlock {
+			p.queueRebuild(b)
+			return
+		}
+	}
+	if p.rootBox != nil {
+		p.queueRebuild(p.rootBox)
+	}
+}
+
+func (p *Page) newElementBox(id NodeID) *Box {
+	st := p.tree.nodes[id].style
+	kind, atomic, oof := kindFor(st)
+	b := &Box{Kind: kind, Node: id, Style: st, Atomic: atomic, OutOfFlow: oof}
+	if kind == BoxInline {
+		b.Kind = BoxInline
+	}
+	if p.tree.nodes[id].tag == "br" && st.Display == DisplayInline {
+		b.Kind = BoxBreak
+	}
+	p.boxOf[id] = b
+	return b
+}
+
+// anonStyle derives the style of an anonymous box: the inherited properties
+// of the parent, initial values for the rest.
+func anonStyle(parent *Style, display Display) *Style {
+	s := NewStyle()
+	s.InheritFrom(parent)
+	s.Display = display
+	s.TextAlign = parent.TextAlign
+	return s
+}
+
+func isBlankText(s string) bool {
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case ' ', '\t', '\n', '\r', '\f':
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// buildChildren regenerates the children of a block container from the
+// styled tree (CSS 2.2 sections 9.2.1.1 and 9.2.2.1: anonymous block and
+// inline boxes; section 9.2.1.1 also splits inline boxes around blocks).
+func (p *Page) buildChildren(a *Box) {
+	t := p.tree
+	var out []*Box
+	var run []*Box
+	var open []*Box
+	var openNodes []NodeID
+	maxBoxes := p.limits.MaxBoxes
+
+	appendLeaf := func(b *Box) {
+		if len(open) > 0 {
+			o := open[len(open)-1]
+			b.Parent = o
+			o.Children = append(o.Children, b)
+		} else {
+			run = append(run, b)
+		}
+	}
+	flush := func() {
+		// Blank text alone between blocks makes no box.
+		if len(run) == 0 {
+			return
+		}
+		nonBlank := false
+		for _, r := range run {
+			if r.OutOfFlow {
+				continue
+			}
+			if r.Kind == BoxText && isBlankText(r.Text) && r.Style.Collapse != CollapsePreserve && r.Style.Collapse != CollapseBreakSpaces {
+				continue
+			}
+			nonBlank = true
+		}
+		if !nonBlank {
+			for _, r := range run {
+				if r.OutOfFlow {
+					r.Parent = a
+					out = append(out, r)
+				}
+			}
+		} else {
+			anon := &Box{Kind: BoxBlock, Anonymous: true, Style: anonStyle(a.Style, DisplayBlock), Parent: a, Children: run, built: true}
+			for _, r := range run {
+				r.Parent = anon
+			}
+			out = append(out, anon)
+		}
+		run = nil
+	}
+
+	type frame struct {
+		id  NodeID
+		cur NodeID
+		// kind: 0 contents/transparent, 1 inline element
+		inline bool
+	}
+	var stack []frame
+	stack = append(stack, frame{id: a.Node, cur: NoNode})
+	if a.Node == NoNode {
+		// anonymous owners are never rebuilt
+		return
+	}
+	stack[0].cur = t.nodes[a.Node].first
+	depthLimit := p.limits.MaxDepth
+	count := 0
+
+	for len(stack) > 0 {
+		f := &stack[len(stack)-1]
+		if f.cur == NoNode {
+			if f.inline {
+				open = open[:len(open)-1]
+				openNodes = openNodes[:len(openNodes)-1]
+			}
+			stack = stack[:len(stack)-1]
+			continue
+		}
+		cid := f.cur
+		cn := &t.nodes[cid]
+		f.cur = cn.next
+		count++
+		if maxBoxes > 0 && count > maxBoxes {
+			p.limitHit("boxes")
+			break
+		}
+		if cn.kind == NodeText {
+			if cn.text == "" {
+				continue
+			}
+			st := t.nodes[p.styleOwner(cid)].style
+			tb := &Box{Kind: BoxText, Node: cid, Style: st, Text: cn.text}
+			appendLeaf(tb)
+			continue
+		}
+		st := cn.style
+		if st == nil {
+			continue
+		}
+		switch st.Display {
+		case DisplayNone:
+			p.dropBoxes(cid)
+			continue
+		case DisplayContents:
+			p.dropBoxes(cid)
+			if len(stack) < depthLimit {
+				stack = append(stack, frame{id: cid, cur: cn.first})
+			}
+			continue
+		}
+		kind, atomic, oof := kindFor(st)
+		if cn.tag == "br" && st.Display == DisplayInline {
+			kind = BoxBreak
+		}
+		if kind == BoxInline {
+			b := &Box{Kind: BoxInline, Node: cid, Style: st}
+			p.boxOf[cid] = nil
+			appendLeaf(b)
+			open = append(open, b)
+			openNodes = append(openNodes, cid)
+			if len(stack) < depthLimit {
+				stack = append(stack, frame{id: cid, cur: cn.first, inline: true})
+			} else {
+				stack[len(stack)-1].cur = NoNode
+				stack = append(stack, frame{id: cid, cur: NoNode, inline: true})
+			}
+			continue
+		}
+		// Block-level, atomic, replaced, break or out-of-flow.
+		b := p.boxOf[cid]
+		if b == nil || b.Kind != kind || b.Atomic != atomic || b.OutOfFlow != oof || b.Anonymous {
+			b = &Box{Kind: kind, Node: cid, Style: st, Atomic: atomic, OutOfFlow: oof}
+			p.boxOf[cid] = b
+		} else {
+			b.Style = st
+			b.markDirty()
+		}
+		if isReplacedTag(cn.tag) && st.Display != DisplayNone {
+			b.Kind = BoxReplaced
+			b.built = true
+			b.Children = nil
+		}
+		b.Continuation = false
+		b.Parent = nil
+		blockLevel := !atomic && kind != BoxInline && kind != BoxBreak && !oof && b.Kind != BoxReplaced ||
+			!atomic && !oof && b.Kind == BoxReplaced && st.IsBlockLevel()
+		if blockLevel {
+			// Close open inline boxes, flush the run, emit the block, reopen.
+			if len(open) > 0 {
+				saved := append([]NodeID(nil), openNodes...)
+				for _, ob := range open {
+					ob.splitAfter = true
+				}
+				open = open[:0]
+				openNodes = openNodes[:0]
+				flush()
+				b.Parent = a
+				out = append(out, b)
+				// reopen as continuations
+				for _, oid := range saved {
+					ob := &Box{Kind: BoxInline, Node: oid, Style: t.nodes[oid].style, Continuation: true}
+					appendLeaf(ob)
+					open = append(open, ob)
+					openNodes = append(openNodes, oid)
+				}
+				// the stack frames for those inline boxes still close them
+				// by popping `open`, which now holds the continuations.
+			} else {
+				flush()
+				b.Parent = a
+				out = append(out, b)
+			}
+			if !b.built {
+				p.queueRebuildIfNeeded(b)
+			}
+			continue
+		}
+		appendLeaf(b)
+		if b.Kind == BoxBlock && !b.built {
+			p.queueRebuildIfNeeded(b)
+		}
+	}
+	// Whatever inline boxes remain open simply end here.
+	if len(out) == 0 {
+		a.Children = run
+		for _, r := range run {
+			r.Parent = a
+		}
+	} else {
+		flush()
+		a.Children = out
+	}
+	a.built = true
+	a.markDirty()
+}
+
+// styleOwner returns the nearest element ancestor id of a text node.
+func (p *Page) styleOwner(id NodeID) NodeID {
+	t := p.tree
+	for a := t.nodes[id].parent; a != NoNode; a = t.nodes[a].parent {
+		if t.nodes[a].kind == NodeElement && t.nodes[a].style != nil {
+			return a
+		}
+	}
+	return t.root
+}
+
+func (p *Page) queueRebuildIfNeeded(b *Box) {
+	if b.Kind == BoxBlock && b.Node != NoNode {
+		p.queueRebuild(b)
+	}
+}
+
+// dropBoxes forgets the principal box of a node that makes none now.
+func (p *Page) dropBoxes(id NodeID) {
+	if int(id) < len(p.boxOf) {
+		p.boxOf[id] = nil
+	}
+}
+
+func isReplacedTag(tag string) bool {
+	switch tag {
+	case "img":
+		return true
+	}
+	return false
+}

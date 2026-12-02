@@ -1,0 +1,129 @@
+package onerender
+
+import "math"
+
+// resolveAbs lays out the absolutely positioned boxes whose containing block
+// is cbFrag (CSS 2.2 sections 10.3.7 and 10.6.4). The containing block is
+// the padding box of cbFrag, or the rectangle cb (relative to cbFrag's
+// border-box origin) when given.
+func (c *layoutCtx) resolveAbs(list []pendingPos, cbBox *Box, cbFrag *Fragment, cb Rect) {
+	for _, pd := range list {
+		c.placeAbs(pd, cbFrag, cb)
+	}
+}
+
+func fragOffsetWithin(f, anchor *Fragment) (x, y float64) {
+	for cur := f; cur != nil && cur != anchor; cur = cur.parent {
+		x += cur.X
+		y += cur.Y
+	}
+	return
+}
+
+func (c *layoutCtx) placeAbs(pd pendingPos, cbFrag *Fragment, cb Rect) {
+	b := pd.box
+	st := b.Style
+	hx, hy := fragOffsetWithin(pd.holder, cbFrag)
+	staticX, staticY := hx+pd.relX, hy+pd.relY
+	cbW, cbH := cb.W, cb.H
+	e := resolveEdges(st, cbW)
+	left, right, top, bottom := st.Inset[Left], st.Inset[Right], st.Inset[Top], st.Inset[Bottom]
+	lAuto, rAuto, tAuto, bAuto := left.IsAuto(), right.IsAuto(), top.IsAuto(), bottom.IsAuto()
+	var lv, rv, tv, bv float64
+	if !lAuto {
+		lv = left.Resolve(cbW)
+	}
+	if !rAuto {
+		rv = right.Resolve(cbW)
+	}
+	if !tAuto {
+		tv = top.Resolve(cbH)
+	}
+	if !bAuto {
+		bv = bottom.Resolve(cbH)
+	}
+	rtl := st.Direction == DirectionRTL
+	// Horizontal.
+	widthAuto := st.Width.Kind == LengthAuto || st.Width.Kind == LengthStretch || (st.Width.HasPercent() && false)
+	fin := flowIn{bfc: &bfcState{}, cbH: cbH, cbHDef: true, dir: st.Direction}
+	availW := cbW
+	both := !lAuto && !rAuto
+	switch {
+	case both:
+		availW = cbW - lv - rv
+	case !lAuto:
+		availW = cbW - lv
+	case !rAuto:
+		availW = cbW - rv
+	default:
+		if rtl {
+			availW = cbW - (cbW - staticX) // static position is the right edge
+			availW = staticX
+		} else {
+			availW = cbW - (staticX - cb.X)
+		}
+	}
+	if availW < 0 {
+		availW = 0
+	}
+	fin.cbW = availW
+	fin.shrink = widthAuto && !both && st.Width.Kind != LengthStretch
+	fin.cbWIndef = false
+	// Vertical stretch.
+	if st.Height.Kind == LengthAuto && !tAuto && !bAuto && b.Kind != BoxReplaced {
+		fixed := cbH - tv - bv - e.mt - e.mb
+		if fixed < 0 {
+			fixed = 0
+		}
+		fin.hasFixedH, fin.fixedH = true, fixed
+	}
+	var out blockOut
+	if b.Kind == BoxReplaced {
+		// stretch rules do not apply to replaced boxes
+		out = c.layoutReplacedBlock(b, fin)
+	} else {
+		out = c.layoutBlock(b, fin)
+	}
+	f := out.frag
+	mlOut := out.x - fin.cbX
+	// X position of the border box relative to cbFrag's origin.
+	var x float64
+	switch {
+	case both:
+		x = cb.X + lv + mlOut
+	case !lAuto:
+		x = cb.X + lv + e.ml
+	case !rAuto:
+		x = cb.X + cbW - rv - e.mr - f.W
+	default:
+		if rtl {
+			x = staticX - e.mr - f.W
+		} else {
+			x = staticX + e.ml
+		}
+	}
+	// Vertical.
+	var y float64
+	totalH := f.H
+	switch {
+	case !tAuto && !bAuto && st.Height.Kind != LengthAuto:
+		free := cbH - tv - bv - totalH - e.mt - e.mb
+		switch {
+		case e.mtAuto && e.mbAuto:
+			y = cb.Y + tv + math.Max(free, 0)/2
+		case e.mtAuto:
+			y = cb.Y + tv + free
+		default:
+			y = cb.Y + tv + e.mt
+		}
+	case !tAuto:
+		y = cb.Y + tv + e.mt
+	case !bAuto:
+		y = cb.Y + cbH - bv - e.mb - totalH
+	default:
+		y = staticY + e.mt
+	}
+	f.X, f.Y = x, y
+	f.parent = cbFrag
+	cbFrag.Children = append(cbFrag.Children, f)
+}

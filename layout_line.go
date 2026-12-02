@@ -1,0 +1,694 @@
+package onerender
+
+import (
+	"math"
+	"sort"
+)
+
+type boxPiece struct {
+	item    int
+	x0, x1  float64
+	have    bool
+	off     float64 // baseline offset from the root baseline, y down
+	a, d    float64 // leading-adjusted ascent and descent
+	m       fontMetrics
+	frag    *Fragment
+	hasOff  bool
+	valign  VerticalAlign
+	aligned int // 0 none, 1 top, 2 bottom
+}
+
+type leaf struct {
+	frag *Fragment
+	box  int // owning open item or -1
+}
+
+// halfLeading splits the leading of a line-height around a font's content
+// area. The upper half is rounded down (observed in browsers).
+func leadingAD(m fontMetrics, lh float64) (a, d float64) {
+	leading := lh - (m.ascent + m.descent)
+	half := math.Floor(leading/2*64) / 64
+	if leading >= 0 {
+		half = math.Floor(leading / 2)
+	} else {
+		half = math.Floor(leading / 2)
+	}
+	return m.ascent + half, m.descent + (leading - half)
+}
+
+func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop, l, r, indent, lineW float64, first bool, openStack *[]int, in inlineIn, out *inlineOut, strutM fontMetrics) lineResult {
+	st := b.Style
+	A := pa.atoms[i:end]
+	res := lineResult{}
+	rtl := st.Direction == DirectionRTL
+	if st.Bidi == BidiPlaintext && pa.dirLevel() == 1 {
+		rtl = true
+	}
+	_ = rtl
+
+	// Content and trailing trim.
+	hasContent := forced
+	for k := range A {
+		a := &A[k]
+		switch a.kind {
+		case aText:
+			hasContent = true
+		case aAtomic, aBreak:
+			hasContent = true
+		case aOpen, aClose:
+			if a.w != 0 {
+				hasContent = true
+			}
+		}
+	}
+	// Per-atom effective widths (trailing spaces trimmed from the end).
+	w := make([]float64, len(A))
+	for k := range A {
+		w[k] = A[k].w
+	}
+	trim := 0.0
+	for k := len(A) - 1; k >= 0; k-- {
+		at := &A[k]
+		if at.kind == aText {
+			if at.allSpace {
+				trim += w[k]
+				w[k] = 0
+				continue
+			}
+			w[k] -= at.trail
+			trim += at.trail
+			break
+		}
+		if (at.kind == aOpen || at.kind == aClose) && at.w == 0 || at.kind == aFloat || at.kind == aAbs || at.kind == aBreak {
+			continue
+		}
+		break
+	}
+	used := 0.0
+	for k := range A {
+		used += w[k]
+	}
+
+	// Alignment.
+	indentL, indentR := indent, 0.0
+	if st.Direction == DirectionRTL {
+		indentL, indentR = 0, indent
+	}
+	availW := r - l - indentL - indentR
+	free := availW - used
+	align := st.TextAlign
+	lastLine := end >= len(pa.atoms) || forced
+	if lastLine {
+		switch st.TextAlignLast {
+		case TextAlignAuto:
+			if align == TextAlignJustify {
+				align = TextAlignLeft
+				if st.Direction == DirectionRTL {
+					align = TextAlignRight
+				}
+			}
+		default:
+			align = st.TextAlignLast
+		}
+	}
+	if align == TextAlignMatchParent || align == TextAlignStart {
+		align = TextAlignLeft
+		if st.Direction == DirectionRTL {
+			align = TextAlignRight
+		}
+	}
+	x0 := l + indentL
+	extraPerSpace := 0.0
+	switch align {
+	case TextAlignRight:
+		if free > 0 || st.Direction == DirectionRTL {
+			x0 = r - indentR - used
+		}
+	case TextAlignCenter:
+		if free > 0 {
+			x0 = l + indentL + free/2
+		} else if st.Direction == DirectionRTL {
+			x0 = r - indentR - used
+		}
+	case TextAlignJustify:
+		if free > 0 {
+			sp := 0
+			for k := range A {
+				if A[k].kind == aText && !A[k].allSpace {
+					sp += A[k].spaces
+					if k == len(A)-1 || true {
+						// trailing spaces do not take extra room
+					}
+				}
+			}
+			// spaces trimmed at the end are not opportunities
+			trimmedSp := 0
+			for k := len(A) - 1; k >= 0; k-- {
+				if A[k].kind == aText {
+					for o := A[k].e; o > A[k].s && pa.ps[o-1] == ' '; o-- {
+						trimmedSp++
+					}
+					break
+				}
+			}
+			sp -= trimmedSp
+			if sp > 0 {
+				extraPerSpace = free / float64(sp)
+			}
+		}
+		if st.Direction == DirectionRTL && extraPerSpace == 0 {
+			x0 = r - indentR - used
+		}
+	}
+
+	// Visual order (UAX 9 rule L2).
+	order := make([]int, len(A))
+	for k := range order {
+		order[k] = k
+	}
+	maxLv, minOdd := uint8(0), uint8(255)
+	for k := range A {
+		lv := A[k].level
+		if lv > maxLv {
+			maxLv = lv
+		}
+		if lv&1 == 1 && lv < minOdd {
+			minOdd = lv
+		}
+	}
+	// the paragraph direction rules apply to edge atoms too
+	if maxLv > 0 || pa.dirLevel() == 1 {
+		base := uint8(pa.dirLevel())
+		if base == 1 && maxLv < 1 {
+			maxLv = 1
+		}
+		lowOdd := minOdd
+		if lowOdd == 255 {
+			lowOdd = 1
+		}
+		for lv := maxLv; lv >= lowOdd && lv > 0; lv-- {
+			for s := 0; s < len(order); {
+				if A[order[s]].level < lv {
+					s++
+					continue
+				}
+				e := s
+				for e < len(order) && A[order[e]].level >= lv {
+					e++
+				}
+				for p, q := s, e-1; p < q; p, q = p+1, q-1 {
+					order[p], order[q] = order[q], order[p]
+				}
+				s = e
+			}
+		}
+	}
+	xs := make([]float64, len(A))
+	cur := x0
+	for _, k := range order {
+		xs[k] = cur
+		ww := w[k]
+		if A[k].kind == aText && extraPerSpace != 0 && !A[k].allSpace {
+			ww += extraPerSpace * float64(A[k].spaces)
+		}
+		w[k] = ww
+		cur += ww
+	}
+
+	// Presence of inline boxes and their vertical metrics.
+	pieces := map[int]*boxPiece{}
+	var order2 []int // box item indexes outer first by first sight
+	getPiece := func(idx int) *boxPiece {
+		if p, ok := pieces[idx]; ok {
+			return p
+		}
+		p := &boxPiece{item: idx}
+		pieces[idx] = p
+		order2 = append(order2, idx)
+		return p
+	}
+	note := func(boxItem int, x0, x1 float64) {
+		for idx := boxItem; idx >= 0; idx = pa.items[idx].parent {
+			p := getPiece(idx)
+			if !p.have {
+				p.x0, p.x1, p.have = x0, x1, true
+			} else {
+				if x0 < p.x0 {
+					p.x0 = x0
+				}
+				if x1 > p.x1 {
+					p.x1 = x1
+				}
+			}
+		}
+	}
+	for k := range A {
+		a := &A[k]
+		it := &pa.items[a.item]
+		switch a.kind {
+		case aOpen:
+			x0b, x1b := xs[k], xs[k]+w[k]
+			note(a.item, x0b+it.startMargin(), x1b)
+		case aClose:
+			note(it.parent, xs[k], xs[k]+w[k]-it.endMargin())
+		case aText, aAtomic, aBreak:
+			note(it.parent, xs[k], xs[k]+w[k])
+		}
+	}
+	// carried boxes with no atoms still need no piece.
+
+	// Vertical metrics. Offsets are from the root baseline, y down.
+	rootA, rootD := leadingAD(strutM, lineHeightOf(st, strutM))
+	minTop, maxBot := -rootA, rootD
+	if !hasContent {
+		minTop, maxBot = 0, 0
+	}
+	sort.Ints(order2)
+	var computeOff func(idx int)
+	computeOff = func(idx int) {
+		p := pieces[idx]
+		if p.hasOff {
+			return
+		}
+		it := &pa.items[idx]
+		bst := it.st
+		p.m = c.metricsFor(bst)
+		p.a, p.d = leadingAD(p.m, lineHeightOf(bst, p.m))
+		parentOff, pm, pA, _ := 0.0, strutM, rootA, rootD
+		pxh := strutM.xHeight
+		pst := st
+		if it.parent >= 0 {
+			computeOff(it.parent)
+			pp := pieces[it.parent]
+			parentOff, pm, pA = pp.off, pp.m, pp.a
+			pxh = pp.m.xHeight
+			pst = pa.items[it.parent].st
+		}
+		_ = pst
+		_ = pA
+		p.valign = bst.VerticalAlign
+		p.off = parentOff
+		switch bst.VerticalAlign.Kind {
+		case VAlignBaseline:
+		case VAlignSub:
+			p.off = parentOff + bst.FontSize/5 + 1
+		case VAlignSuper:
+			p.off = parentOff - (bst.FontSize/3 + 1)
+		case VAlignTextTop:
+			p.off = parentOff - pm.ascent + p.a
+		case VAlignTextBottom:
+			p.off = parentOff + pm.descent - p.d
+		case VAlignMiddle:
+			p.off = parentOff - pxh/2 - (p.d-p.a)/2
+		case VAlignLength:
+			v := bst.VerticalAlign.Length
+			var raise float64
+			if v.Kind == LengthPercent {
+				raise = float64(v.Pct*lineHeightOf(bst, p.m)) / 100
+			} else {
+				raise = v.Resolve(lineHeightOf(bst, p.m))
+			}
+			p.off = parentOff - raise
+		case VAlignTop:
+			p.aligned = 1
+		case VAlignBottom:
+			p.aligned = 2
+		}
+		p.hasOff = true
+	}
+	for _, idx := range order2 {
+		computeOff(idx)
+	}
+	var alignedH []float64
+	for _, idx := range order2 {
+		p := pieces[idx]
+		if p.aligned != 0 {
+			alignedH = append(alignedH, p.a+p.d)
+			continue
+		}
+		if !p.have {
+			continue
+		}
+		// an empty box takes part only with its own box edges
+		if p.off-p.a < minTop {
+			minTop = p.off - p.a
+		}
+		if p.off+p.d > maxBot {
+			maxBot = p.off + p.d
+		}
+	}
+	type atomicPos struct{ top, bot float64 }
+	atomTop := make([]float64, len(A))
+	var atomAlign = make([]int, len(A))
+	for k := range A {
+		if A[k].kind != aAtomic {
+			continue
+		}
+		it := &pa.items[A[k].item]
+		parentOff, pxh, pm := 0.0, strutM.xHeight, strutM
+		if it.parent >= 0 {
+			pp := pieces[it.parent]
+			parentOff, pxh, pm = pp.off, pp.m.xHeight, pp.m
+		}
+		ast := it.st
+		var baseOff float64 // offset of the atomic's baseline
+		baseOff = parentOff
+		switch ast.VerticalAlign.Kind {
+		case VAlignSub:
+			baseOff = parentOff + ast.FontSize/5 + 1
+		case VAlignSuper:
+			baseOff = parentOff - (ast.FontSize/3 + 1)
+		case VAlignTextTop:
+			baseOff = parentOff - pm.ascent + it.abase
+		case VAlignTextBottom:
+			baseOff = parentOff + pm.descent - (it.ah - it.abase)
+		case VAlignMiddle:
+			baseOff = parentOff - pxh/2 + it.ah/2 - it.abase
+		case VAlignLength:
+			v := ast.VerticalAlign.Length
+			m := c.metricsFor(ast)
+			if v.Kind == LengthPercent {
+				baseOff = parentOff - float64(v.Pct*lineHeightOf(ast, m))/100
+			} else {
+				baseOff = parentOff - v.Resolve(lineHeightOf(ast, m))
+			}
+		case VAlignTop:
+			atomAlign[k] = 1
+			alignedH = append(alignedH, it.ah)
+			continue
+		case VAlignBottom:
+			atomAlign[k] = 2
+			alignedH = append(alignedH, it.ah)
+			continue
+		}
+		top := baseOff - it.abase
+		atomTop[k] = top
+		if top < minTop {
+			minTop = top
+		}
+		if top+it.ah > maxBot {
+			maxBot = top + it.ah
+		}
+	}
+	lineH := maxBot - minTop
+	for _, h := range alignedH {
+		if h > lineH {
+			lineH = h
+		}
+	}
+	if !hasContent {
+		lineH = 0
+	}
+	// Baseline position: top-aligned boxes sit at the line top, bottom-aligned
+	// at the line bottom. When the aligned boxes made the line taller, the
+	// extra goes below the baseline content.
+	base := -minTop
+	if !hasContent {
+		base = 0
+	}
+	baseY := lineTop + base
+	lineBot := lineTop + lineH
+	for _, idx := range order2 {
+		p := pieces[idx]
+		switch p.aligned {
+		case 1:
+			p.off = (lineTop + p.a) - baseY
+		case 2:
+			p.off = (lineBot - p.d) - baseY
+		}
+	}
+	for k := range A {
+		switch atomAlign[k] {
+		case 1:
+			atomTop[k] = lineTop - baseY
+		case 2:
+			atomTop[k] = lineBot - baseY - pa.items[A[k].item].ah
+		}
+	}
+
+	// Fragments.
+	lineFrag := &Fragment{Kind: FragLine, Box: b, Node: NoNode}
+	lineFrag.absX, lineFrag.absY = l, lineTop
+	lineFrag.W, lineFrag.H = math.Max(r-l, 0), lineH
+	lineFrag.contW = used
+	frags := map[int]*Fragment{}
+	var boxOrder []int
+	for _, idx := range order2 {
+		p := pieces[idx]
+		if !p.have {
+			continue
+		}
+		it := &pa.items[idx]
+		bst := it.st
+		cbw := in.w
+		pt := bst.Padding[Top].Resolve(cbw)
+		pb := bst.Padding[Bottom].Resolve(cbw)
+		bt, bb := borderUsed(bst, Top), borderUsed(bst, Bottom)
+		f := &Fragment{Kind: FragInline, Node: it.box.Node, Box: it.box}
+		f.absX = p.x0
+		f.W = math.Max(0, p.x1-p.x0)
+		f.absY = baseY + p.off - p.m.ascent - pt - bt
+		f.H = p.m.ascent + p.m.descent + pt + pb + bt + bb
+		frags[idx] = f
+		boxOrder = append(boxOrder, idx)
+		if bstEnd := it.box; bstEnd != nil {
+			f.Continued = it.box.splitAfter
+		}
+	}
+	attach := func(boxItem int, f *Fragment) {
+		parent := lineFrag
+		if boxItem >= 0 {
+			if pf := frags[boxItem]; pf != nil {
+				parent = pf
+			}
+		}
+		f.parent = parent
+		parent.Children = append(parent.Children, f)
+	}
+	for _, idx := range boxOrder {
+		attach(pa.items[idx].parent, frags[idx])
+	}
+	// Leaves in visual order.
+	var pendingFloats []int
+	var textFrag *Fragment
+	var textItem = -1
+	var textLevel uint8
+	var textEnd, textStart int
+	_ = textStart
+	flushText := func() { textFrag = nil }
+	for _, k := range order {
+		a := &A[k]
+		it := &pa.items[a.item]
+		switch a.kind {
+		case aText:
+			ww := w[k]
+			if w[k] == 0 && a.allSpace {
+				continue
+			}
+			aS, aE := a.s, a.e
+			// trailing trimmed spaces leave the text
+			if a.trail > 0 && w[k] < a.w-1e-9 || (k == len(A)-1 || k == lastTextIndex(A)) && a.trail > 0 && ww != a.w+extraPerSpace*float64(a.spaces) {
+				for aE > aS && pa.ps[aE-1] == ' ' && it.collapsible {
+					aE--
+				}
+			}
+			if textFrag != nil && textItem == a.item && textLevel == a.level && ((textEnd == a.s && a.level&1 == 0) || (!(a.level&1 == 0) && a.e == textStart)) {
+				if a.level&1 == 0 {
+					textFrag.Text += string(pa.ps[aS:aE])
+					textEnd = aE
+				} else {
+					textFrag.Text = string(pa.ps[aS:aE]) + textFrag.Text
+					textStart = aS
+				}
+				textFrag.W += ww
+				c.addRun(textFrag, a, aS, aE)
+				continue
+			}
+			f := &Fragment{Kind: FragText, Node: it.box.Node, Box: it.box, Text: string(pa.ps[aS:aE])}
+			f.absX = xs[k]
+			f.W = ww
+			tm := c.metricsFor(it.st)
+			pOff := 0.0
+			if it.parent >= 0 {
+				pOff = pieces[it.parent].off
+			}
+			f.absY = baseY + pOff - tm.ascent
+			f.H = tm.ascent + tm.descent
+			c.addRun(f, a, aS, aE)
+			attach(it.parent, f)
+			textFrag, textItem, textLevel, textEnd, textStart = f, a.item, a.level, aE, aS
+		case aAtomic:
+			flushText()
+			f := it.afrag
+			f.absX = xs[k] + it.aml
+			f.absY = baseY + atomTop[k] + it.amt
+			attach(it.parent, f)
+		case aBreak:
+			flushText()
+			f := &Fragment{Kind: FragInline, Node: it.box.Node, Box: it.box}
+			tm := c.metricsFor(it.st)
+			pOff := 0.0
+			if it.parent >= 0 {
+				pOff = pieces[it.parent].off
+			}
+			f.absX = xs[k]
+			f.absY = baseY + pOff - tm.ascent
+			f.H = tm.ascent + tm.descent
+			attach(it.parent, f)
+		case aFloat:
+			pendingFloats = append(pendingFloats, k)
+		case aAbs:
+			pOff := 0.0
+			if it.parent >= 0 {
+				pOff = pieces[it.parent].off
+			}
+			_ = pOff
+			out.abs = append(out.abs, absRec{box: it.box, x: xs[k], y: lineTop, fixed: it.box.Style.Position == PositionFixed})
+		default:
+			flushText()
+		}
+		if a.kind != aText {
+			flushText()
+		}
+	}
+	// Convert absolute positions to relative ones, innermost first.
+	var conv func(f *Fragment, ox, oy float64)
+	conv = func(f *Fragment, ox, oy float64) {
+		stack := []*Fragment{f}
+		type pos struct{ x, y float64 }
+		abs := []pos{{ox, oy}}
+		for len(stack) > 0 {
+			cur := stack[len(stack)-1]
+			cp := abs[len(abs)-1]
+			stack = stack[:len(stack)-1]
+			abs = abs[:len(abs)-1]
+			for _, ch := range cur.Children {
+				ax, ay := ch.absX, ch.absY
+				ch.X, ch.Y = ax-cp.x, ay-cp.y
+				ch.parent = cur
+				if ch.Kind == FragBox {
+					continue // an atomic box's own children are relative already
+				}
+				stack = append(stack, ch)
+				abs = append(abs, pos{ax, ay})
+			}
+		}
+	}
+	conv(lineFrag, lineFrag.absX, lineFrag.absY)
+
+	// Floats on the line: beside the content when they fit, else below.
+	for _, k := range pendingFloats {
+		it := &pa.items[A[k].item]
+		fb := it.box
+		fe := resolveEdges(fb.Style, in.w)
+		remaining := (r - l) - (xs[k] - l) // rough room: line's free width
+		_ = remaining
+		fits := used+floatMarginW(fb, fe, c, in) <= r-l-indent+1e-6
+		if fits && in.bfc != nil {
+			ff := c.layoutFloat(fb, floatIn{bfc: in.bfc, cbL: in.x, cbR: in.x + in.w, y: lineTop, cbW: in.w, dir: in.dir, cbH: in.cbH, cbHDef: in.cbHDef, lineTop: lineTop})
+			if ff.absY < lineTop+lineH+1e-6 && fe.mt == 0 || ff.absY-fe.mt <= lineTop+1e-6 {
+				out.lines = append(out.lines, ff)
+				continue
+			}
+			out.lines = append(out.lines, ff)
+			continue
+		}
+		res.deferred = append(res.deferred, k+i)
+	}
+	// Open boxes carried to the next line.
+	for k := range A {
+		switch A[k].kind {
+		case aOpen:
+			*openStack = append(*openStack, A[k].item)
+		case aClose:
+			if n := len(*openStack); n > 0 {
+				*openStack = (*openStack)[:n-1]
+			}
+		}
+	}
+	res.frag = lineFrag
+	res.height = lineH
+	res.baseline = base
+	res.hasContent = hasContent
+	return res
+}
+
+func lastTextIndex(A []atom) int {
+	for k := len(A) - 1; k >= 0; k-- {
+		if A[k].kind == aText {
+			return k
+		}
+	}
+	return -1
+}
+
+func floatMarginW(b *Box, e edgeSet, c *layoutCtx, in inlineIn) float64 {
+	if b.Kind == BoxReplaced {
+		cw, _ := c.replacedSize(b, &e, in.w, in.cbH, in.cbHDef)
+		return cw + e.bpH() + e.ml + e.mr
+	}
+	fin := flowIn{bfc: &bfcState{}, cbX: 0, cbW: in.w, cbH: in.cbH, cbHDef: in.cbHDef, shrink: true, dir: in.dir}
+	bw, ml, mr := c.resolveInlineSize(b, &e, &fin, true)
+	return bw + math.Max(ml, 0) + math.Max(mr, 0)
+}
+
+// addRun appends the glyphs of atom a, clipped to [s,e), to a text fragment.
+func (c *layoutCtx) addRun(f *Fragment, a *atom, s, e int) {
+	p := a.p
+	if p == nil {
+		return
+	}
+	run := &GlyphRun{Face: p.face, Size: p.size, RTL: p.rtl}
+	base := len(f.Text) - (e - s)
+	for gi := range p.glyphs {
+		cl := int(p.cl[gi])
+		if cl >= s && cl < e {
+			run.Glyphs = append(run.Glyphs, p.glyphs[gi])
+			run.Advances = append(run.Advances, p.adv[gi])
+			run.Clusters = append(run.Clusters, base+(cl-s))
+		}
+	}
+	if len(f.Runs) > 0 {
+		last := f.Runs[len(f.Runs)-1]
+		if last.Face == run.Face && last.RTL == run.RTL && last.Size == run.Size {
+			last.Glyphs = append(last.Glyphs, run.Glyphs...)
+			last.Advances = append(last.Advances, run.Advances...)
+			last.Clusters = append(last.Clusters, run.Clusters...)
+			return
+		}
+	}
+	f.Runs = append(f.Runs, run)
+}
+
+func (it *item) startMargin() float64 {
+	if it.st == nil {
+		return 0
+	}
+	s := Left
+	if it.st.Direction == DirectionRTL {
+		s = Right
+	}
+	if it.box != nil && it.box.Continuation {
+		return 0
+	}
+	m := it.st.Margin[s]
+	if m.Kind == LengthPx || m.Kind == LengthCalc {
+		return m.Px
+	}
+	return 0
+}
+
+func (it *item) endMargin() float64 {
+	if it.st == nil || it.box != nil && it.box.splitAfter {
+		return 0
+	}
+	s := Right
+	if it.st.Direction == DirectionRTL {
+		s = Left
+	}
+	m := it.st.Margin[s]
+	if m.Kind == LengthPx || m.Kind == LengthCalc {
+		return m.Px
+	}
+	return 0
+}

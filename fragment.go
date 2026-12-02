@@ -1,0 +1,198 @@
+package onerender
+
+import "math"
+
+// Fragment is a node of the fragment tree: the laid-out geometry of a box,
+// a line or a piece of text. Offsets are relative to the border-box origin of
+// the parent fragment; the root fragment is positioned in the document.
+// Fragments are immutable once [Page.Layout] returns; a later layout may
+// reuse fragments of subtrees that did not change.
+type Fragment struct {
+	// Kind says what the fragment is.
+	Kind FragmentKind
+	// Node is the styled node the fragment belongs to (NoNode for anonymous
+	// boxes and line boxes). For text fragments it is the text node.
+	Node NodeID
+	// Box is the box the fragment was made from.
+	Box *Box
+	// X, Y, W, H are the border box relative to the parent fragment's
+	// border box origin, in CSS px.
+	X, Y, W, H float64
+	// Children are the child fragments in paint-neutral tree order: the order
+	// of the box tree, lines in order, inline pieces in visual order.
+	Children []*Fragment
+	// Text is the text of a text fragment (source characters as laid out,
+	// after white-space collapsing and text-transform).
+	Text string
+	// Continued is true when a later fragment of the same node follows
+	// (a wrapped inline box, a box split by a column or page).
+	Continued bool
+	// Runs holds the shaped glyphs of a text fragment, one run per font.
+	Runs []*GlyphRun
+
+	parent     *Fragment
+	absX, absY float64 // scratch used while laying out: position in the formatting context
+	baseline   float64 // distance of the first baseline below the border-box top
+	lastBase   float64
+	hasBase    bool
+	padL, padT float64 // border + padding on the start sides (content box offset)
+	contW      float64
+	contH      float64
+}
+
+// FragmentKind is the kind of a [Fragment].
+type FragmentKind uint8
+
+// The fragment kinds.
+const (
+	// FragBox is a block-level or atomic box.
+	FragBox FragmentKind = iota
+	// FragLine is a line box.
+	FragLine
+	// FragInline is one line's piece of an inline box.
+	FragInline
+	// FragText is a run of text on one line.
+	FragText
+)
+
+// GlyphRun is a run of shaped glyphs of one face at one size. Positions
+// are along the baseline, in CSS px from the start of the fragment.
+type GlyphRun struct {
+	Face     *FontFace
+	Size     float64
+	Glyphs   []uint16
+	Advances []float64 // px, per glyph, in visual order
+	Clusters []int     // byte offset into the fragment's Text per glyph
+	RTL      bool
+}
+
+type marginStrut struct{ pos, neg float64 }
+
+func (m marginStrut) add(v float64) marginStrut {
+	if v >= 0 {
+		if v > m.pos {
+			m.pos = v
+		}
+	} else if v < m.neg {
+		m.neg = v
+	}
+	return m
+}
+
+func (m marginStrut) join(o marginStrut) marginStrut {
+	if o.pos > m.pos {
+		m.pos = o.pos
+	}
+	if o.neg < m.neg {
+		m.neg = o.neg
+	}
+	return m
+}
+
+func (m marginStrut) sum() float64 { return m.pos + m.neg }
+
+// floatRec is the margin box of a float in the coordinates of its block
+// formatting context.
+type floatRec struct {
+	side           Float
+	x0, x1, y0, y1 float64
+}
+
+// bfcState holds the floats of one block formatting context.
+type bfcState struct {
+	floats     []floatRec
+	lastTop    float64
+	hasLastTop bool
+}
+
+const maxFloatsPerBFC = 4096
+
+func (f *bfcState) add(r floatRec) {
+	f.floats = append(f.floats, r)
+	f.lastTop, f.hasLastTop = r.y0, true
+}
+
+// edges returns the free space [l, r] in [cbL, cbR] over the vertical span
+// [y0, y1) (CSS 2.2 section 9.5).
+func (f *bfcState) edges(cbL, cbR, y0, y1 float64) (l, r float64) {
+	l, r = cbL, cbR
+	for i := range f.floats {
+		fl := &f.floats[i]
+		if fl.y1 <= y0 || fl.y0 >= y1 && !(fl.y0 == y0 && y1 == y0) || fl.y0 >= y1 {
+			if !(y1 == y0 && fl.y0 <= y0 && fl.y1 > y0) {
+				continue
+			}
+		}
+		if fl.side == FloatLeft {
+			if fl.x1 > l {
+				l = fl.x1
+			}
+		} else if fl.x0 < r {
+			r = fl.x0
+		}
+	}
+	return
+}
+
+// clear returns the lowest bottom edge of the floats a clear value names, or
+// -Inf.
+func (f *bfcState) clearY(c Clear) float64 {
+	y := math.Inf(-1)
+	for i := range f.floats {
+		fl := &f.floats[i]
+		if (fl.side == FloatLeft && (c == ClearLeft || c == ClearBoth)) || (fl.side == FloatRight && (c == ClearRight || c == ClearBoth)) {
+			if fl.y1 > y {
+				y = fl.y1
+			}
+		}
+	}
+	return y
+}
+
+// nextFloatBottom returns the smallest float bottom edge below y that
+// intrudes into [cbL, cbR], or +Inf.
+func (f *bfcState) nextBottom(y float64) float64 {
+	n := math.Inf(1)
+	for i := range f.floats {
+		if b := f.floats[i].y1; b > y && b < n {
+			n = b
+		}
+	}
+	return n
+}
+
+// place finds the position of a float (CSS 2.2 section 9.5.1 rules 1 to 9)
+// whose margin box is w by h, wanting to start at y within [cbL, cbR].
+func (f *bfcState) place(side Float, w, h, y, cbL, cbR float64) (x, py float64) {
+	if f.hasLastTop && y < f.lastTop {
+		y = f.lastTop
+	}
+	if len(f.floats) >= maxFloatsPerBFC {
+		if side == FloatLeft {
+			return cbL, y
+		}
+		return cbR - w, y
+	}
+	for iter := 0; iter < len(f.floats)+2; iter++ {
+		l, r := f.edges(cbL, cbR, y, y+math.Max(h, 0.0001))
+		if r-l >= w-1e-9 || len(f.floats) == 0 {
+			if side == FloatLeft {
+				return l, y
+			}
+			return r - w, y
+		}
+		nb := f.nextBottom(y)
+		if math.IsInf(nb, 1) {
+			if side == FloatLeft {
+				return l, y
+			}
+			return r - w, y
+		}
+		y = nb
+	}
+	l, r := f.edges(cbL, cbR, y, y+math.Max(h, 0.0001))
+	if side == FloatLeft {
+		return l, y
+	}
+	return r - w, y
+}

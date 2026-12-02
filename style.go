@@ -1,0 +1,432 @@
+package onerender
+
+import "recursiveai.org/go/onehtml"
+
+// Edge indexes into the four-sided arrays of [Style].
+const (
+	Top = iota
+	Right
+	Bottom
+	Left
+)
+
+// Display is the computed display of an element.
+type Display uint8
+
+// The display values. The zero value is inline.
+const (
+	DisplayInline Display = iota
+	DisplayBlock
+	DisplayInlineBlock
+	DisplayFlowRoot
+	DisplayListItem
+	DisplayInlineListItem
+	DisplayFlex
+	DisplayInlineFlex
+	DisplayGrid
+	DisplayInlineGrid
+	DisplayTable
+	DisplayInlineTable
+	DisplayTableRowGroup
+	DisplayTableHeaderGroup
+	DisplayTableFooterGroup
+	DisplayTableRow
+	DisplayTableCell
+	DisplayTableColumn
+	DisplayTableColumnGroup
+	DisplayTableCaption
+	DisplayContents
+	DisplayNone
+	DisplayRuby
+	DisplayRubyText
+)
+
+// IsInlineLevel reports whether the display makes an inline-level box.
+func (d Display) IsInlineLevel() bool {
+	switch d {
+	case DisplayInline, DisplayInlineBlock, DisplayInlineListItem, DisplayInlineFlex, DisplayInlineGrid, DisplayInlineTable, DisplayRuby:
+		return true
+	}
+	return false
+}
+
+// Position is the computed position.
+type Position uint8
+
+// The position values. The zero value is static.
+const (
+	PositionStatic Position = iota
+	PositionRelative
+	PositionAbsolute
+	PositionFixed
+	PositionSticky
+)
+
+// Float is the computed float; logical values are already resolved to a side.
+type Float uint8
+
+// The float values.
+const (
+	FloatNone Float = iota
+	FloatLeft
+	FloatRight
+)
+
+// Clear is the computed clear; logical values are already resolved to a side.
+type Clear uint8
+
+// The clear values.
+const (
+	ClearNone Clear = iota
+	ClearLeft
+	ClearRight
+	ClearBoth
+)
+
+// Overflow is the computed overflow of one axis.
+type Overflow uint8
+
+// The overflow values. The zero value is visible.
+const (
+	OverflowVisible Overflow = iota
+	OverflowHidden
+	OverflowClip
+	OverflowScroll
+	OverflowAuto
+)
+
+// Visibility is the computed visibility.
+type Visibility uint8
+
+// The visibility values. The zero value is visible.
+const (
+	VisibilityVisible Visibility = iota
+	VisibilityHidden
+	VisibilityCollapse
+)
+
+// TextAlign is the computed text-align with start and end resolved against the
+// direction of the box.
+type TextAlign uint8
+
+// The text-align values. The zero value is left.
+const (
+	TextAlignLeft TextAlign = iota
+	TextAlignRight
+	TextAlignCenter
+	TextAlignJustify
+	TextAlignAuto // text-align-last only
+	TextAlignMatchParent
+	TextAlignStart
+	TextAlignEnd
+	TextAlignJustifyAll
+)
+
+// WhiteSpaceCollapse is the computed white-space-collapse.
+type WhiteSpaceCollapse uint8
+
+// The white-space-collapse values.
+const (
+	CollapseCollapse WhiteSpaceCollapse = iota
+	CollapsePreserve
+	CollapsePreserveBreaks
+	CollapsePreserveSpaces
+	CollapseBreakSpaces
+)
+
+// OverflowWrap is the computed overflow-wrap.
+type OverflowWrap uint8
+
+// The overflow-wrap values.
+const (
+	OverflowWrapNormal OverflowWrap = iota
+	OverflowWrapBreakWord
+	OverflowWrapAnywhere
+)
+
+// WordBreak is the computed word-break.
+type WordBreak uint8
+
+// The word-break values.
+const (
+	WordBreakNormal WordBreak = iota
+	WordBreakBreakAll
+	WordBreakKeepAll
+	WordBreakBreakWord
+)
+
+// TextTransform is the computed text-transform (the case part).
+type TextTransform uint8
+
+// The text-transform values.
+const (
+	TransformNone TextTransform = iota
+	TransformCapitalize
+	TransformUppercase
+	TransformLowercase
+)
+
+// VerticalAlignKind is the keyword of vertical-align.
+type VerticalAlignKind uint8
+
+// The vertical-align kinds.
+const (
+	VAlignBaseline VerticalAlignKind = iota
+	VAlignSub
+	VAlignSuper
+	VAlignTextTop
+	VAlignTextBottom
+	VAlignMiddle
+	VAlignTop
+	VAlignBottom
+	VAlignLength // Length holds a length or percentage (of line-height)
+)
+
+// VerticalAlign is the computed vertical-align.
+type VerticalAlign struct {
+	Kind   VerticalAlignKind
+	Length Length
+}
+
+// FontStyle is the computed font-style.
+type FontStyle uint8
+
+// The font-style values.
+const (
+	FontStyleNormal FontStyle = iota
+	FontStyleItalic
+	FontStyleOblique
+)
+
+// BorderStyle is the computed border-style of one side.
+type BorderStyle uint8
+
+// The border styles. The zero value is none.
+const (
+	BorderNone BorderStyle = iota
+	BorderHidden
+	BorderSolid
+	BorderDotted
+	BorderDashed
+	BorderDouble
+	BorderGroove
+	BorderRidge
+	BorderInset
+	BorderOutset
+)
+
+// Direction is the computed direction.
+type Direction uint8
+
+// The direction values.
+const (
+	DirectionLTR Direction = iota
+	DirectionRTL
+)
+
+// UnicodeBidi is the computed unicode-bidi.
+type UnicodeBidi uint8
+
+// The unicode-bidi values.
+const (
+	BidiNormal UnicodeBidi = iota
+	BidiEmbed
+	BidiIsolate
+	BidiOverride
+	BidiIsolateOverride
+	BidiPlaintext
+)
+
+// PointerEvents is the computed pointer-events (HTML-level values only).
+type PointerEvents uint8
+
+// The pointer-events values. The zero value is auto.
+const (
+	PointerAuto PointerEvents = iota
+	PointerNone
+)
+
+// BoxSizing is the computed box-sizing.
+type BoxSizing uint8
+
+// The box-sizing values.
+const (
+	BoxSizingContent BoxSizing = iota
+	BoxSizingBorder
+)
+
+// Color is an sRGB colour with straight alpha, components in 0..1.
+type Color struct{ R, G, B, A float32 }
+
+// Style holds the computed values of the properties layout, hit testing and
+// paint read. A Style is a plain value; styles of elements that look alike
+// are equal. Every front end produces one per element: the HTML front end
+// parses what onehtml's cascade computed, a Go-built tree sets fields
+// directly (start from [NewStyle], then [Style.InheritFrom]).
+//
+// Lengths of margin, padding, inset, width, height and their limits stay as
+// computed (percentages unresolved); border widths and font sizes are px.
+type Style struct {
+	Display   Display
+	Position  Position
+	Float     Float
+	Clear     Clear
+	BoxSizing BoxSizing
+	OverflowX Overflow
+	OverflowY Overflow
+	Direction Direction
+	Bidi      UnicodeBidi
+
+	Width, Height       Length
+	MinWidth, MinHeight Length // auto or a length
+	MaxWidth, MaxHeight Length // none or a length
+	Margin              [4]Length
+	Padding             [4]Length
+	Inset               [4]Length
+	BorderWidth         [4]float64
+	BorderStyle         [4]BorderStyle
+	BorderColor         [4]Color
+	// AspectRatio is width/height; zero means auto. AspectAuto records the
+	// "auto" keyword given with a ratio.
+	AspectRatio float64
+	AspectAuto  bool
+
+	ZIndex    int
+	ZIndexSet bool // false for z-index: auto
+	Opacity   float64
+	Visible   Visibility
+	Pointer   PointerEvents
+
+	Color           Color
+	BackgroundColor Color
+
+	// Font properties. FontFamily lists family names with generic keywords
+	// lower-cased, quotes removed.
+	FontFamily  []string
+	FontSize    float64
+	FontWeight  float64
+	FontStyle   FontStyle
+	FontStretch float64 // percent, 100 is normal
+	// FontSynthesisWeight and FontSynthesisStyle allow synthetic bold and
+	// italic; FontKerning false disables kerning and FontLigatures false
+	// disables common ligatures.
+	FontNoSynthWeight, FontNoSynthStyle bool
+	FontNoKerning, FontNoLigatures      bool
+
+	// LineHeightNormal is true for line-height: normal; otherwise LineHeight is
+	// the used px (computed numbers are multiplied by the font size).
+	LineHeightNormal bool
+	LineHeight       float64
+	LineHeightNumber float64 // the unitless factor, 0 when given as a length
+
+	LetterSpacing                         float64 // px, 0 for normal
+	WordSpacing                           float64 // px
+	TextIndent                            Length
+	TextIndentHanging, TextIndentEachLine bool
+	TextAlign                             TextAlign
+	TextAlignLast                         TextAlign
+	Collapse                              WhiteSpaceCollapse
+	NoWrap                                bool // text-wrap-mode: nowrap
+	OverflowWrap                          OverflowWrap
+	WordBreak                             WordBreak
+	LineBreakAnywhere                     bool
+	Hyphens                               uint8 // 0 manual, 1 none, 2 auto
+	TextTransform                         TextTransform
+	TabSize                               float64 // px per tab stop when TabSizeIsLength, else spaces
+	TabSizeIsLength                       bool
+	VerticalAlign                         VerticalAlign
+	TextOverflowEllipsis                  bool
+
+	// Transform is the specified transform list text, "none" as "". Origin
+	// holds transform-origin.
+	Transform         string
+	TransformOrigin   [2]Length
+	BorderRadius      [4][2]Length // top-left, top-right, bottom-right, bottom-left; horizontal, vertical
+	Content           string       // the computed content property
+	ListStylePosition uint8        // 0 outside, 1 inside
+	ListStyleType     string
+	Isolation         bool
+	ClipPath          string
+	Contain           uint8
+}
+
+// NewStyle returns the initial values of every property.
+func NewStyle() *Style {
+	s := &Style{}
+	s.setInitial()
+	return s
+}
+
+func (s *Style) setInitial() {
+	*s = Style{
+		Width: Length{}, Height: Length{},
+		MaxWidth: Length{Kind: LengthNone}, MaxHeight: Length{Kind: LengthNone},
+		Opacity: 1, FontSize: 16, FontWeight: 400, FontStretch: 100,
+		FontFamily: []string{"serif"}, LineHeightNormal: true,
+		Color:           Color{0, 0, 0, 1},
+		TabSize:         8,
+		TextAlign:       TextAlignStart,
+		TextAlignLast:   TextAlignAuto,
+		TransformOrigin: [2]Length{PercentLength(50), PercentLength(50)},
+	}
+	for i := range s.Margin {
+		s.Margin[i] = PxLength(0)
+		s.Padding[i] = PxLength(0)
+		s.BorderColor[i] = Color{0, 0, 0, 1}
+	}
+	for i := range s.BorderWidth {
+		s.BorderWidth[i] = 3
+	}
+}
+
+// InheritFrom copies the inherited properties of parent into s and leaves the
+// rest as they are. Use it when building a styled tree by hand.
+func (s *Style) InheritFrom(p *Style) {
+	if p == nil {
+		return
+	}
+	s.Direction = p.Direction
+	s.Visible = p.Visible
+	s.Pointer = p.Pointer
+	s.Color = p.Color
+	s.FontFamily = p.FontFamily
+	s.FontSize, s.FontWeight, s.FontStyle, s.FontStretch = p.FontSize, p.FontWeight, p.FontStyle, p.FontStretch
+	s.FontNoSynthWeight, s.FontNoSynthStyle, s.FontNoKerning, s.FontNoLigatures = p.FontNoSynthWeight, p.FontNoSynthStyle, p.FontNoKerning, p.FontNoLigatures
+	s.LineHeightNormal, s.LineHeight, s.LineHeightNumber = p.LineHeightNormal, p.LineHeight, p.LineHeightNumber
+	if p.LineHeightNumber != 0 {
+		s.LineHeight = p.LineHeightNumber * s.FontSize
+	}
+	s.LetterSpacing, s.WordSpacing = p.LetterSpacing, p.WordSpacing
+	s.TextIndent, s.TextIndentHanging, s.TextIndentEachLine = p.TextIndent, p.TextIndentHanging, p.TextIndentEachLine
+	s.TextAlign, s.TextAlignLast = p.TextAlign, p.TextAlignLast
+	s.Collapse, s.NoWrap, s.OverflowWrap, s.WordBreak, s.LineBreakAnywhere = p.Collapse, p.NoWrap, p.OverflowWrap, p.WordBreak, p.LineBreakAnywhere
+	s.Hyphens, s.TextTransform, s.TabSize, s.TabSizeIsLength = p.Hyphens, p.TextTransform, p.TabSize, p.TabSizeIsLength
+	s.ListStylePosition, s.ListStyleType = p.ListStylePosition, p.ListStyleType
+}
+
+// IsBlockLevel reports whether the display makes a block-level box.
+func (s *Style) IsBlockLevel() bool {
+	switch s.Display {
+	case DisplayBlock, DisplayFlowRoot, DisplayListItem, DisplayFlex, DisplayGrid, DisplayTable:
+		return true
+	}
+	return false
+}
+
+// IsOutOfFlow reports whether the box is absolutely positioned or floated.
+func (s *Style) IsOutOfFlow() bool {
+	return s.Position == PositionAbsolute || s.Position == PositionFixed || s.Float != FloatNone
+}
+
+// IsPositioned reports whether position is not static.
+func (s *Style) IsPositioned() bool { return s.Position != PositionStatic }
+
+// ComputedFrom returns the typed style of an element from onehtml's computed
+// style. It is the HTML front end's single entry into style values.
+func ComputedFrom(cs *onehtml.ComputedStyle, dpr float64) *Style {
+	st := NewStyle()
+	if cs != nil {
+		parseComputed(st, cs, dpr)
+	}
+	return st
+}

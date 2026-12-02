@@ -1,0 +1,223 @@
+package onerender
+
+import (
+	"math"
+	"strconv"
+)
+
+// parseTransform reads a computed transform list (CSS Transforms 1 section
+// 2 and 3: the 2D functions, and 3D functions flattened to the plane) into a
+// matrix. w and h resolve percentages in translate().
+func parseTransform(s string, w, h float64) (affine, bool) {
+	m := identityAffine
+	s = trimSpace(s)
+	if s == "" || s == "none" {
+		return m, true
+	}
+	i := 0
+	for i < len(s) {
+		for i < len(s) && (s[i] == ' ' || s[i] == ',') {
+			i++
+		}
+		if i >= len(s) {
+			break
+		}
+		j := i
+		for j < len(s) && s[j] != '(' {
+			j++
+		}
+		if j >= len(s) {
+			return m, false
+		}
+		name := s[i:j]
+		depth := 0
+		k := j
+		for ; k < len(s); k++ {
+			if s[k] == '(' {
+				depth++
+			} else if s[k] == ')' {
+				depth--
+				if depth == 0 {
+					break
+				}
+			}
+		}
+		if k >= len(s) {
+			return m, false
+		}
+		args := splitArgs(s[j+1 : k])
+		i = k + 1
+		f, ok := transformFunc(name, args, w, h)
+		if !ok {
+			return m, false
+		}
+		m = m.mul(f)
+	}
+	return m, true
+}
+
+func splitArgs(s string) []string {
+	var out []string
+	depth, start := 0, 0
+	for i := 0; i < len(s); i++ {
+		switch s[i] {
+		case '(':
+			depth++
+		case ')':
+			depth--
+		case ',':
+			if depth == 0 {
+				out = append(out, trimSpace(s[start:i]))
+				start = i + 1
+			}
+		}
+	}
+	out = append(out, trimSpace(s[start:]))
+	return out
+}
+
+func angleOf(s string) (float64, bool) {
+	units := []struct {
+		suf string
+		k   float64
+	}{{"deg", math.Pi / 180}, {"grad", math.Pi / 200}, {"rad", 1}, {"turn", 2 * math.Pi}}
+	for _, u := range units {
+		if len(s) > len(u.suf) && s[len(s)-len(u.suf):] == u.suf {
+			v, err := strconv.ParseFloat(s[:len(s)-len(u.suf)], 64)
+			return v * u.k, err == nil
+		}
+	}
+	if s == "0" {
+		return 0, true
+	}
+	return 0, false
+}
+
+func transformFunc(name string, a []string, w, h float64) (affine, bool) {
+	num := func(i int, def float64) (float64, bool) {
+		if i >= len(a) {
+			return def, true
+		}
+		v, err := strconv.ParseFloat(a[i], 64)
+		return v, err == nil
+	}
+	lenOf := func(i int, basis float64) (float64, bool) {
+		if i >= len(a) {
+			return 0, true
+		}
+		l, ok := ParseLength(a[i])
+		if !ok || !l.IsLengthPercentage() {
+			return 0, false
+		}
+		return l.Resolve(basis), true
+	}
+	switch name {
+	case "translate", "translate3d":
+		x, ok1 := lenOf(0, w)
+		y, ok2 := lenOf(1, h)
+		return affine{1, 0, 0, 1, x, y}, ok1 && ok2
+	case "translateX":
+		x, ok := lenOf(0, w)
+		return affine{1, 0, 0, 1, x, 0}, ok
+	case "translateY":
+		y, ok := lenOf(0, h)
+		return affine{1, 0, 0, 1, 0, y}, ok
+	case "translateZ":
+		return identityAffine, true
+	case "scale", "scale3d":
+		sx, ok1 := num(0, 1)
+		sy, ok2 := num(1, sx)
+		return affine{sx, 0, 0, sy, 0, 0}, ok1 && ok2
+	case "scaleX":
+		sx, ok := num(0, 1)
+		return affine{sx, 0, 0, 1, 0, 0}, ok
+	case "scaleY":
+		sy, ok := num(0, 1)
+		return affine{1, 0, 0, sy, 0, 0}, ok
+	case "scaleZ":
+		return identityAffine, true
+	case "rotate", "rotateZ":
+		if len(a) < 1 {
+			return identityAffine, false
+		}
+		r, ok := angleOf(a[0])
+		return affine{math.Cos(r), math.Sin(r), -math.Sin(r), math.Cos(r), 0, 0}, ok
+	case "rotate3d":
+		if len(a) < 4 {
+			return identityAffine, false
+		}
+		z, _ := num(2, 0)
+		x, _ := num(0, 0)
+		y, _ := num(1, 0)
+		r, ok := angleOf(a[3])
+		if x == 0 && y == 0 && z != 0 {
+			if z < 0 {
+				r = -r
+			}
+			return affine{math.Cos(r), math.Sin(r), -math.Sin(r), math.Cos(r), 0, 0}, ok
+		}
+		return identityAffine, ok
+	case "rotateX", "rotateY":
+		// flattened to the plane
+		if len(a) < 1 {
+			return identityAffine, false
+		}
+		r, ok := angleOf(a[0])
+		c := math.Cos(r)
+		if name == "rotateX" {
+			return affine{1, 0, 0, c, 0, 0}, ok
+		}
+		return affine{c, 0, 0, 1, 0, 0}, ok
+	case "skew":
+		if len(a) < 1 {
+			return identityAffine, false
+		}
+		ax, ok1 := angleOf(a[0])
+		ay, ok2 := 0.0, true
+		if len(a) > 1 {
+			ay, ok2 = angleOf(a[1])
+		}
+		return affine{1, math.Tan(ay), math.Tan(ax), 1, 0, 0}, ok1 && ok2
+	case "skewX":
+		if len(a) < 1 {
+			return identityAffine, false
+		}
+		ax, ok := angleOf(a[0])
+		return affine{1, 0, math.Tan(ax), 1, 0, 0}, ok
+	case "skewY":
+		if len(a) < 1 {
+			return identityAffine, false
+		}
+		ay, ok := angleOf(a[0])
+		return affine{1, math.Tan(ay), 0, 1, 0, 0}, ok
+	case "matrix":
+		if len(a) != 6 {
+			return identityAffine, false
+		}
+		var m affine
+		for i := range m {
+			v, err := strconv.ParseFloat(a[i], 64)
+			if err != nil {
+				return identityAffine, false
+			}
+			m[i] = v
+		}
+		return m, true
+	case "matrix3d":
+		if len(a) != 16 {
+			return identityAffine, false
+		}
+		v := make([]float64, 16)
+		for i := range v {
+			f, err := strconv.ParseFloat(a[i], 64)
+			if err != nil {
+				return identityAffine, false
+			}
+			v[i] = f
+		}
+		return affine{v[0], v[1], v[4], v[5], v[12], v[13]}, true
+	case "perspective":
+		return identityAffine, true
+	}
+	return identityAffine, false
+}

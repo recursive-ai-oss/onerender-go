@@ -1,0 +1,167 @@
+package onerender
+
+import (
+	"math"
+	"unicode/utf8"
+)
+
+// intrinsicBox returns the min-content and max-content inline sizes of a
+// box's content box (CSS Sizing 3 section 4).
+func (c *layoutCtx) intrinsicBox(b *Box) (min, max float64) {
+	if b.intr.valid {
+		return b.intr.min, b.intr.max
+	}
+	if c.depth > c.lim.MaxDepth {
+		return 0, 0
+	}
+	c.depth++
+	defer func() { c.depth-- }()
+	switch {
+	case b.Kind == BoxReplaced:
+		w := c.replacedIntrinsicWidth(b)
+		min, max = w, w
+		if b.Style.Width.HasPercent() {
+			min = 0
+		}
+	case hasInlineContent(b):
+		min, max = c.inlineIntrinsic(b)
+	default:
+		var floatRun float64
+		for _, ch := range b.Children {
+			if ch.Style.Display == DisplayNone {
+				continue
+			}
+			if ch.OutOfFlow {
+				if ch.Style.Float != FloatNone {
+					cmin, cmax := c.contribution(ch)
+					min = math.Max(min, cmin)
+					floatRun += cmax
+					max = math.Max(max, floatRun)
+				}
+				continue
+			}
+			floatRun = 0
+			cmin, cmax := c.contribution(ch)
+			min = math.Max(min, cmin)
+			max = math.Max(max, cmax)
+		}
+	}
+	b.intr = intrinsicCache{valid: true, min: min, max: max}
+	return
+}
+
+// contribution is a child's min and max contribution to its container's
+// intrinsic size: its margin box width, using a specified width when it has
+// one (CSS Sizing 3 section 5).
+func (c *layoutCtx) contribution(b *Box) (min, max float64) {
+	st := b.Style
+	e := edgeSetNoPercent(st)
+	bp := e.bpH()
+	mm := e.ml + e.mr
+	mn, mx := c.intrinsicBox(b)
+	if st.Width.Kind == LengthPx || st.Width.Kind == LengthCalc && !st.Width.HasPercent() {
+		w := contentFromSpecified(st.Width.Resolve(0), st, bp)
+		mn, mx = w, w
+	} else if st.Width.Kind == LengthMinContent {
+		mx = mn
+	} else if st.Width.Kind == LengthMaxContent {
+		mn = mx
+	}
+	if st.Width.HasPercent() && b.Kind == BoxReplaced {
+		mn = 0
+	}
+	if v, ok := c.limitSize(st.MaxWidth, 0, false, st, bp, b, true); ok {
+		mn, mx = math.Min(mn, v), math.Min(mx, v)
+	}
+	if v, ok := c.limitSize(st.MinWidth, 0, false, st, bp, b, false); ok {
+		mn, mx = math.Max(mn, v), math.Max(mx, v)
+	}
+	return mn + bp + mm, mx + bp + mm
+}
+
+// edgeSetNoPercent resolves margins and paddings with percentages as 0.
+func edgeSetNoPercent(st *Style) edgeSet {
+	return resolveEdges(st, 0)
+}
+
+// inlineIntrinsic measures an inline formatting context: the widest word
+// chunk for min-content, the widest line without soft wraps for max-content.
+func (c *layoutCtx) inlineIntrinsic(b *Box) (min, max float64) {
+	in := inlineIn{w: 1e7, dir: b.Style.Direction, measure: true}
+	pa := c.buildPara(b, in, true)
+	c.buildAtoms(pa)
+	line := 0.0 // width of the current line (max-content)
+	lineTrail := 0.0
+	chunk := 0.0 // width of the current chunk (min-content)
+	chunkTrail := 0.0
+	floatRun := 0.0
+	flushChunk := func() {
+		if w := chunk - chunkTrail; w > min {
+			min = w
+		}
+		chunk, chunkTrail = 0, 0
+	}
+	flushLine := func() {
+		if w := line - lineTrail; w > max {
+			max = w
+		}
+		line, lineTrail = 0, 0
+	}
+	for k := range pa.atoms {
+		a := &pa.atoms[k]
+		switch a.kind {
+		case aFloat:
+			cmin, cmax := c.contribution(pa.items[a.item].box)
+			if cmin > min {
+				min = cmin
+			}
+			floatRun += cmax
+			if floatRun > max {
+				max = floatRun
+			}
+			continue
+		case aAbs:
+			continue
+		}
+		if a.breakBefore || a.kind == aBreak && false {
+			flushChunk()
+		}
+		w := a.w
+		if a.kind == aAtomic {
+			cmin, cmax := c.contribution(pa.items[a.item].box)
+			w = cmax
+			if cmin > min {
+				min = math.Max(min, cmin)
+			}
+			// the atomic's min size counts toward the chunk through w; use max for the line
+			chunk += cmin
+			line += cmax
+			chunkTrail, lineTrail = 0, 0
+			continue
+		}
+		chunk += w
+		line += w
+		if a.kind == aText {
+			chunkTrail, lineTrail = a.trail, a.trail
+			if a.allSpace {
+				chunkTrail, lineTrail = chunk, line
+			}
+		} else if w != 0 {
+			chunkTrail, lineTrail = 0, 0
+		}
+		if a.kind == aBreak || a.kind == aText && a.e > a.s && pa.ps[a.e-1] == '\n' && pa.brk[a.e]&2 != 0 {
+			flushChunk()
+			flushLine()
+			floatRun = 0
+		}
+	}
+	flushChunk()
+	flushLine()
+	// text-indent adds to the first line of max-content
+	if ind := b.Style.TextIndent; ind.Kind == LengthPx && ind.Px > 0 {
+		max += ind.Px
+	}
+	return
+}
+
+var _ = utf8.RuneError

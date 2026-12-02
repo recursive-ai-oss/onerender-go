@@ -1,0 +1,575 @@
+package onerender
+
+import (
+	"math"
+	"strconv"
+
+	"recursiveai.org/go/onehtml"
+)
+
+// parseComputed fills st from the values onehtml's cascade computed. Values
+// it cannot read keep their initial value.
+func parseComputed(st *Style, cs *onehtml.ComputedStyle, dpr float64) {
+	get := cs.Get
+	st.Display = parseDisplay(get("display"))
+	st.Position = Position(enumIndex(get("position"), "static", "relative", "absolute", "fixed", "sticky", "-webkit-sticky"))
+	if st.Position == 5 {
+		st.Position = PositionSticky
+	}
+	rtl := get("direction") == "rtl"
+	if rtl {
+		st.Direction = DirectionRTL
+	}
+	switch get("float") {
+	case "left":
+		st.Float = FloatLeft
+	case "right":
+		st.Float = FloatRight
+	case "inline-start":
+		st.Float = FloatLeft
+		if rtl {
+			st.Float = FloatRight
+		}
+	case "inline-end":
+		st.Float = FloatRight
+		if rtl {
+			st.Float = FloatLeft
+		}
+	}
+	switch get("clear") {
+	case "left":
+		st.Clear = ClearLeft
+	case "right":
+		st.Clear = ClearRight
+	case "both":
+		st.Clear = ClearBoth
+	case "inline-start":
+		st.Clear = ClearLeft
+		if rtl {
+			st.Clear = ClearRight
+		}
+	case "inline-end":
+		st.Clear = ClearRight
+		if rtl {
+			st.Clear = ClearLeft
+		}
+	}
+	if get("box-sizing") == "border-box" {
+		st.BoxSizing = BoxSizingBorder
+	}
+	st.OverflowX = Overflow(enumIndex(get("overflow-x"), "visible", "hidden", "clip", "scroll", "auto"))
+	st.OverflowY = Overflow(enumIndex(get("overflow-y"), "visible", "hidden", "clip", "scroll", "auto"))
+	st.Bidi = UnicodeBidi(enumIndex(get("unicode-bidi"), "normal", "embed", "isolate", "bidi-override", "isolate-override", "plaintext"))
+	st.Visible = Visibility(enumIndex(get("visibility"), "visible", "hidden", "collapse"))
+	if get("pointer-events") == "none" {
+		st.Pointer = PointerNone
+	}
+
+	st.Width = lengthOr(get("width"), Length{})
+	st.Height = lengthOr(get("height"), Length{})
+	st.MinWidth = lengthOr(get("min-width"), Length{})
+	st.MinHeight = lengthOr(get("min-height"), Length{})
+	st.MaxWidth = lengthOr(get("max-width"), Length{Kind: LengthNone})
+	st.MaxHeight = lengthOr(get("max-height"), Length{Kind: LengthNone})
+	edges := [4]string{"top", "right", "bottom", "left"}
+	for i, e := range edges {
+		st.Margin[i] = lengthOr(get("margin-"+e), PxLength(0))
+		st.Padding[i] = lengthOr(get("padding-"+e), PxLength(0))
+		st.Inset[i] = lengthOr(get(e), Length{})
+		st.BorderWidth[i] = snapBorder(pxOr(get("border-"+e+"-width"), 0), dpr)
+		st.BorderStyle[i] = BorderStyle(enumIndex(get("border-"+e+"-style"), "none", "hidden", "solid", "dotted", "dashed", "double", "groove", "ridge", "inset", "outset"))
+		st.BorderColor[i] = parseColor(get("border-" + e + "-color"))
+	}
+	corners := [4]string{"top-left", "top-right", "bottom-right", "bottom-left"}
+	for i, c := range corners {
+		st.BorderRadius[i] = parseRadius(get("border-" + c + "-radius"))
+	}
+	if r, ok := parseRatio(get("aspect-ratio")); ok {
+		st.AspectRatio = r
+	}
+	st.AspectAuto = hasPrefix(get("aspect-ratio"), "auto")
+
+	if z := get("z-index"); z != "auto" && z != "" {
+		if v, err := strconv.Atoi(z); err == nil {
+			st.ZIndex, st.ZIndexSet = v, true
+		}
+	}
+	if o, err := strconv.ParseFloat(get("opacity"), 64); err == nil {
+		st.Opacity = o
+	}
+	st.Color = parseColor(get("color"))
+	st.BackgroundColor = parseColor(get("background-color"))
+
+	st.FontFamily = parseFamilyList(get("font-family"))
+	st.FontSize = pxOr(get("font-size"), 16)
+	if w, err := strconv.ParseFloat(get("font-weight"), 64); err == nil {
+		st.FontWeight = w
+	}
+	switch fs := get("font-style"); {
+	case fs == "italic":
+		st.FontStyle = FontStyleItalic
+	case hasPrefix(fs, "oblique"):
+		st.FontStyle = FontStyleOblique
+	}
+	st.FontStretch = parseStretch(get("font-stretch"))
+	syn := get("font-synthesis-weight")
+	st.FontNoSynthWeight = syn == "none"
+	st.FontNoSynthStyle = get("font-synthesis-style") == "none"
+	st.FontNoKerning = get("font-kerning") == "none"
+	st.FontNoLigatures = hasWord(get("font-variant-ligatures"), "none") || hasWord(get("font-variant-ligatures"), "no-common-ligatures")
+
+	if lh := get("line-height"); lh == "normal" || lh == "" {
+		st.LineHeightNormal = true
+	} else {
+		st.LineHeightNormal = false
+		if v, err := strconv.ParseFloat(lh, 64); err == nil {
+			st.LineHeightNumber = v
+			st.LineHeight = float64(v * st.FontSize)
+		} else if l, ok := ParseLength(lh); ok && l.Kind == LengthPx {
+			st.LineHeight = l.Px
+		} else if ok && l.Kind == LengthPercent {
+			st.LineHeight = float64(l.Pct*st.FontSize) / 100
+		} else {
+			st.LineHeightNormal = true
+		}
+	}
+	st.LetterSpacing = pxOr(get("letter-spacing"), 0)
+	st.WordSpacing = pxOr(get("word-spacing"), 0)
+	ti := get("text-indent")
+	st.TextIndentHanging = hasWord(ti, "hanging")
+	st.TextIndentEachLine = hasWord(ti, "each-line")
+	st.TextIndent = lengthOr(firstWord(ti), PxLength(0))
+	st.TextAlign = parseTextAlign(get("text-align"), st.Direction)
+	st.TextAlignLast = parseTextAlign(get("text-align-last"), st.Direction)
+	switch get("white-space-collapse") {
+	case "preserve":
+		st.Collapse = CollapsePreserve
+	case "preserve-breaks":
+		st.Collapse = CollapsePreserveBreaks
+	case "preserve-spaces":
+		st.Collapse = CollapsePreserveSpaces
+	case "break-spaces":
+		st.Collapse = CollapseBreakSpaces
+	}
+	st.NoWrap = get("text-wrap-mode") == "nowrap"
+	switch get("overflow-wrap") {
+	case "break-word":
+		st.OverflowWrap = OverflowWrapBreakWord
+	case "anywhere":
+		st.OverflowWrap = OverflowWrapAnywhere
+	}
+	switch get("word-break") {
+	case "break-all":
+		st.WordBreak = WordBreakBreakAll
+	case "keep-all":
+		st.WordBreak = WordBreakKeepAll
+	case "break-word":
+		st.WordBreak = WordBreakBreakWord
+	}
+	st.LineBreakAnywhere = get("line-break") == "anywhere"
+	st.Hyphens = uint8(enumIndex(get("hyphens"), "manual", "none", "auto"))
+	st.TextTransform = TextTransform(enumIndex(get("text-transform"), "none", "capitalize", "uppercase", "lowercase"))
+	if ts := get("tab-size"); ts != "" {
+		if v, err := strconv.ParseFloat(ts, 64); err == nil {
+			st.TabSize, st.TabSizeIsLength = v, false
+		} else if l, ok := ParseLength(ts); ok && l.Kind == LengthPx {
+			st.TabSize, st.TabSizeIsLength = l.Px, true
+		}
+	}
+	st.VerticalAlign = parseVerticalAlign(get("vertical-align"))
+	st.TextOverflowEllipsis = hasPrefix(get("text-overflow"), "ellipsis")
+
+	if t := get("transform"); t != "none" {
+		st.Transform = t
+	}
+	to := splitSpaces(get("transform-origin"))
+	for i := 0; i < 2 && i < len(to); i++ {
+		st.TransformOrigin[i] = originLength(to[i], i)
+	}
+	st.Content = get("content")
+	if get("list-style-position") == "inside" {
+		st.ListStylePosition = 1
+	}
+	st.ListStyleType = get("list-style-type")
+	st.Isolation = get("isolation") == "isolate"
+	if cp := get("clip-path"); cp != "none" {
+		st.ClipPath = cp
+	}
+}
+
+func originLength(s string, axis int) Length {
+	switch s {
+	case "left", "top":
+		return PercentLength(0)
+	case "right", "bottom":
+		return PercentLength(100)
+	case "center":
+		return PercentLength(50)
+	}
+	return lengthOr(s, PercentLength(50))
+}
+
+func parseDisplay(s string) Display {
+	switch s {
+	case "none":
+		return DisplayNone
+	case "contents":
+		return DisplayContents
+	case "block":
+		return DisplayBlock
+	case "inline":
+		return DisplayInline
+	case "inline-block":
+		return DisplayInlineBlock
+	case "flow-root":
+		return DisplayFlowRoot
+	case "list-item", "block list-item", "flow list-item", "block flow list-item":
+		return DisplayListItem
+	case "inline list-item", "inline flow list-item":
+		return DisplayInlineListItem
+	case "flex", "block flex":
+		return DisplayFlex
+	case "inline-flex", "inline flex":
+		return DisplayInlineFlex
+	case "grid", "block grid":
+		return DisplayGrid
+	case "inline-grid", "inline grid":
+		return DisplayInlineGrid
+	case "table":
+		return DisplayTable
+	case "inline-table":
+		return DisplayInlineTable
+	case "table-row-group":
+		return DisplayTableRowGroup
+	case "table-header-group":
+		return DisplayTableHeaderGroup
+	case "table-footer-group":
+		return DisplayTableFooterGroup
+	case "table-row":
+		return DisplayTableRow
+	case "table-cell":
+		return DisplayTableCell
+	case "table-column":
+		return DisplayTableColumn
+	case "table-column-group":
+		return DisplayTableColumnGroup
+	case "table-caption":
+		return DisplayTableCaption
+	case "ruby":
+		return DisplayRuby
+	case "ruby-text":
+		return DisplayRubyText
+	case "inline flow-root":
+		return DisplayInlineBlock
+	case "block flow":
+		return DisplayBlock
+	case "inline flow":
+		return DisplayInline
+	}
+	return DisplayInline
+}
+
+func parseTextAlign(s string, dir Direction) TextAlign {
+	switch s {
+	case "left":
+		return TextAlignLeft
+	case "right":
+		return TextAlignRight
+	case "center", "-webkit-center":
+		return TextAlignCenter
+	case "justify":
+		return TextAlignJustify
+	case "justify-all":
+		return TextAlignJustify
+	case "start":
+		if dir == DirectionRTL {
+			return TextAlignRight
+		}
+		return TextAlignLeft
+	case "end":
+		if dir == DirectionRTL {
+			return TextAlignLeft
+		}
+		return TextAlignRight
+	case "match-parent":
+		return TextAlignMatchParent
+	case "-webkit-left":
+		return TextAlignLeft
+	case "-webkit-right":
+		return TextAlignRight
+	case "auto":
+		return TextAlignAuto
+	}
+	return TextAlignLeft
+}
+
+func parseVerticalAlign(s string) VerticalAlign {
+	switch s {
+	case "baseline", "":
+		return VerticalAlign{}
+	case "sub":
+		return VerticalAlign{Kind: VAlignSub}
+	case "super":
+		return VerticalAlign{Kind: VAlignSuper}
+	case "text-top":
+		return VerticalAlign{Kind: VAlignTextTop}
+	case "text-bottom":
+		return VerticalAlign{Kind: VAlignTextBottom}
+	case "middle":
+		return VerticalAlign{Kind: VAlignMiddle}
+	case "top":
+		return VerticalAlign{Kind: VAlignTop}
+	case "bottom":
+		return VerticalAlign{Kind: VAlignBottom}
+	}
+	if l, ok := ParseLength(s); ok && l.IsLengthPercentage() {
+		return VerticalAlign{Kind: VAlignLength, Length: l}
+	}
+	return VerticalAlign{}
+}
+
+func parseStretch(s string) float64 {
+	switch s {
+	case "ultra-condensed":
+		return 50
+	case "extra-condensed":
+		return 62.5
+	case "condensed":
+		return 75
+	case "semi-condensed":
+		return 87.5
+	case "semi-expanded":
+		return 112.5
+	case "expanded":
+		return 125
+	case "extra-expanded":
+		return 150
+	case "ultra-expanded":
+		return 200
+	}
+	if len(s) > 1 && s[len(s)-1] == '%' {
+		if v, err := strconv.ParseFloat(s[:len(s)-1], 64); err == nil {
+			return v
+		}
+	}
+	return 100
+}
+
+func parseRatio(s string) (float64, bool) {
+	s = trimSpace(s)
+	if hasPrefix(s, "auto") {
+		s = trimSpace(s[4:])
+	}
+	if s == "" {
+		return 0, false
+	}
+	for i := 0; i < len(s); i++ {
+		if s[i] == '/' {
+			a, e1 := strconv.ParseFloat(trimSpace(s[:i]), 64)
+			b, e2 := strconv.ParseFloat(trimSpace(s[i+1:]), 64)
+			if e1 != nil || e2 != nil || a <= 0 || b <= 0 {
+				return 0, false
+			}
+			return a / b, true
+		}
+	}
+	a, err := strconv.ParseFloat(s, 64)
+	if err != nil || a <= 0 {
+		return 0, false
+	}
+	return a, true
+}
+
+func parseRadius(s string) [2]Length {
+	f := splitSpaces(s)
+	switch len(f) {
+	case 1:
+		l := lengthOr(f[0], PxLength(0))
+		return [2]Length{l, l}
+	case 2:
+		return [2]Length{lengthOr(f[0], PxLength(0)), lengthOr(f[1], PxLength(0))}
+	}
+	return [2]Length{PxLength(0), PxLength(0)}
+}
+
+func parseFamilyList(s string) []string {
+	var out []string
+	i := 0
+	for i < len(s) {
+		for i < len(s) && (s[i] == ' ' || s[i] == ',') {
+			i++
+		}
+		if i >= len(s) {
+			break
+		}
+		var name []byte
+		if s[i] == '"' || s[i] == '\'' {
+			q := s[i]
+			i++
+			for i < len(s) && s[i] != q {
+				if s[i] == '\\' && i+1 < len(s) {
+					i++
+				}
+				name = append(name, s[i])
+				i++
+			}
+			i++
+			out = append(out, string(name))
+			continue
+		}
+		for i < len(s) && s[i] != ',' {
+			name = append(name, s[i])
+			i++
+		}
+		out = append(out, trimSpace(string(name)))
+	}
+	if len(out) == 0 {
+		return []string{"serif"}
+	}
+	return out
+}
+
+// parseColor reads the rgb(), rgba() and color(srgb) forms of getComputedStyle;
+// other forms give opaque black until paint resolves them.
+func parseColor(s string) Color {
+	s = trimSpace(s)
+	if s == "transparent" {
+		return Color{}
+	}
+	open := -1
+	for i := 0; i < len(s); i++ {
+		if s[i] == '(' {
+			open = i
+			break
+		}
+	}
+	if open < 0 || s[len(s)-1] != ')' {
+		return Color{0, 0, 0, 1}
+	}
+	name, body := s[:open], s[open+1:len(s)-1]
+	var nums []float64
+	cur := ""
+	flush := func() {
+		if cur != "" {
+			if v, err := strconv.ParseFloat(cur, 64); err == nil {
+				nums = append(nums, v)
+			}
+			cur = ""
+		}
+	}
+	for i := 0; i < len(body); i++ {
+		c := body[i]
+		if c == ',' || c == ' ' || c == '/' {
+			flush()
+			continue
+		}
+		cur += string(c)
+	}
+	flush()
+	switch name {
+	case "rgb", "rgba":
+		if len(nums) >= 3 {
+			a := 1.0
+			if len(nums) >= 4 {
+				a = nums[3]
+			}
+			return Color{float32(nums[0] / 255), float32(nums[1] / 255), float32(nums[2] / 255), float32(a)}
+		}
+	case "color":
+		if len(nums) >= 3 && hasPrefix(body, "srgb ") {
+			a := 1.0
+			if len(nums) >= 4 {
+				a = nums[3]
+			}
+			return Color{float32(nums[0]), float32(nums[1]), float32(nums[2]), float32(a)}
+		}
+	}
+	return Color{0, 0, 0, 1}
+}
+
+func enumIndex(s string, names ...string) int {
+	for i, n := range names {
+		if s == n {
+			return i
+		}
+	}
+	return 0
+}
+
+func lengthOr(s string, def Length) Length {
+	if l, ok := ParseLength(s); ok {
+		return l
+	}
+	return def
+}
+
+func pxOr(s string, def float64) float64 {
+	if l, ok := ParseLength(s); ok && l.Kind == LengthPx {
+		return l.Px
+	}
+	return def
+}
+
+func hasPrefix(s, p string) bool { return len(s) >= len(p) && s[:len(p)] == p }
+
+func splitSpaces(s string) []string {
+	var out []string
+	depth := 0
+	start := -1
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case c == '(':
+			depth++
+		case c == ')':
+			depth--
+		}
+		if c == ' ' && depth == 0 {
+			if start >= 0 {
+				out = append(out, s[start:i])
+				start = -1
+			}
+			continue
+		}
+		if start < 0 {
+			start = i
+		}
+	}
+	if start >= 0 {
+		out = append(out, s[start:])
+	}
+	return out
+}
+
+func firstWord(s string) string {
+	f := splitSpaces(s)
+	if len(f) == 0 {
+		return ""
+	}
+	return f[0]
+}
+
+func hasWord(s, w string) bool {
+	for _, f := range splitSpaces(s) {
+		if f == w {
+			return true
+		}
+	}
+	return false
+}
+
+// snapBorder floors a border width to whole device pixels, with a minimum of
+// one device pixel for any visible width (observed in browsers).
+func snapBorder(w, dpr float64) float64 {
+	if w <= 0 {
+		return 0
+	}
+	if dpr <= 0 {
+		dpr = 1
+	}
+	d := math.Floor(w * dpr)
+	if d < 1 {
+		d = 1
+	}
+	return d / dpr
+}

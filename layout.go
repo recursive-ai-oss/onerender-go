@@ -1,0 +1,312 @@
+package onerender
+
+import "math"
+
+// Limits bound the work a page does on hostile input. A zero field means the
+// default.
+type Limits struct {
+	// MaxDepth is the deepest nesting of boxes that is laid out; elements
+	// below it are laid out as empty. Default 512.
+	MaxDepth int
+	// MaxBoxes is the most boxes one container's rebuild generates; the rest
+	// of its children are dropped. Default 2,000,000.
+	MaxBoxes int
+	// MaxLines is the most lines one block container lays out; the rest of
+	// its text is dropped. Default 100,000.
+	MaxLines int
+	// MaxTextBytes is the most text one inline formatting context lays out.
+	// Default 8 MiB.
+	MaxTextBytes int
+	// MaxFloats is the most floats that avoid each other in one formatting
+	// context. Default 4096.
+	MaxFloats int
+}
+
+func (l *Limits) fill() {
+	if l.MaxDepth <= 0 {
+		l.MaxDepth = 512
+	}
+	if l.MaxBoxes <= 0 {
+		l.MaxBoxes = 2_000_000
+	}
+	if l.MaxLines <= 0 {
+		l.MaxLines = 100_000
+	}
+	if l.MaxTextBytes <= 0 {
+		l.MaxTextBytes = 8 << 20
+	}
+	if l.MaxFloats <= 0 {
+		l.MaxFloats = 4096
+	}
+}
+
+// flowIn is what a block gets from the formatting context it sits in.
+type flowIn struct {
+	bfc         *bfcState
+	cbX, cbW    float64 // containing block content box, inline axis, in bfc coordinates
+	cbH         float64
+	cbHDef      bool
+	y           float64 // flow cursor: where the previous sibling ended
+	strut       marginStrut
+	dir         Direction // direction of the containing block
+	fixedW      float64
+	hasFixedW   bool
+	fixedH      float64
+	hasFixedH   bool
+	shrink      bool // size an auto width to fit its content
+	cbWIndef    bool // the containing block width is being measured (percentages act as auto)
+	forceNewBFC bool
+}
+
+// blockOut is the result of laying out one block.
+type blockOut struct {
+	frag     *Fragment
+	x, topY  float64 // border box top-left in the bfc coordinates of the caller
+	botY     float64
+	endStrut marginStrut
+	through  bool
+	cleared  bool
+}
+
+// layoutCache keeps the last result of a block so an unchanged subtree is
+// not laid out again. Offsets are relative to the flow position it was laid
+// out at, so the result can be placed anywhere.
+type layoutCache struct {
+	valid    bool
+	key      cacheKey
+	frag     *Fragment
+	dx, dTop float64
+	dBot     float64
+	endStrut marginStrut
+	through  bool
+	cleared  bool
+	floats   []floatRec // floats added to the shared formatting context, relative to (cbX, y)
+	pending  []pendingPos
+}
+
+type cacheKey struct {
+	cbW, cbH, fixedW, fixedH                    float64
+	cbHDef, hasFixedW, hasFixedH, shrink, indef bool
+	strut                                       marginStrut
+	dir                                         Direction
+	clearBand                                   bool
+}
+
+// pendingPos is an absolutely positioned box waiting for its containing
+// block to be known.
+type pendingPos struct {
+	box        *Box
+	holder     *Fragment
+	relX, relY float64
+	fixed      bool
+}
+
+type layoutCtx struct {
+	p      *Page
+	fonts  *Fonts
+	vw, vh float64
+	depth  int
+	pend   [][]pendingPos // one list per open containing block, outermost first
+	ts     *textState
+	lim    Limits
+}
+
+// edgeSet is the resolved box edges of a box for one containing block width.
+type edgeSet struct {
+	mt, mr, mb, ml                 float64
+	mtAuto, mrAuto, mbAuto, mlAuto bool
+	bt, br, bb, bl                 float64
+	pt, pr, pb, pl                 float64
+}
+
+func (e edgeSet) bpH() float64 { return e.bl + e.br + e.pl + e.pr }
+func (e edgeSet) bpV() float64 { return e.bt + e.bb + e.pt + e.pb }
+
+func resolveEdges(st *Style, cbW float64) edgeSet {
+	var e edgeSet
+	if cbW < 0 || math.IsNaN(cbW) {
+		cbW = 0
+	}
+	m := func(l Length) (float64, bool) {
+		if l.Kind == LengthAuto {
+			return 0, true
+		}
+		return l.Resolve(cbW), false
+	}
+	e.mt, e.mtAuto = m(st.Margin[Top])
+	e.mr, e.mrAuto = m(st.Margin[Right])
+	e.mb, e.mbAuto = m(st.Margin[Bottom])
+	e.ml, e.mlAuto = m(st.Margin[Left])
+	pad := func(l Length) float64 {
+		v := l.Resolve(cbW)
+		if v < 0 {
+			return 0
+		}
+		return v
+	}
+	e.pt, e.pr, e.pb, e.pl = pad(st.Padding[Top]), pad(st.Padding[Right]), pad(st.Padding[Bottom]), pad(st.Padding[Left])
+	e.bt, e.br, e.bb, e.bl = borderUsed(st, Top), borderUsed(st, Right), borderUsed(st, Bottom), borderUsed(st, Left)
+	return e
+}
+
+func borderUsed(st *Style, side int) float64 {
+	if st.BorderStyle[side] == BorderNone || st.BorderStyle[side] == BorderHidden {
+		return 0
+	}
+	return st.BorderWidth[side]
+}
+
+// isBFCRoot reports whether a box establishes a block formatting context
+// (CSS 2.2 section 9.4.1; CSS Display 3 flow-root; CSS Overflow 3).
+func isBFCRoot(b *Box, isRoot bool) bool {
+	st := b.Style
+	if isRoot || b.Atomic || b.OutOfFlow {
+		return true
+	}
+	switch st.Display {
+	case DisplayFlowRoot, DisplayInlineBlock, DisplayFlex, DisplayInlineFlex, DisplayGrid, DisplayInlineGrid, DisplayTable, DisplayInlineTable, DisplayTableCell, DisplayTableCaption:
+		return true
+	}
+	if (st.OverflowX != OverflowVisible && st.OverflowX != OverflowClip) || (st.OverflowY != OverflowVisible && st.OverflowY != OverflowClip) {
+		return true
+	}
+	return false
+}
+
+func clampSize(v, min, max float64) float64 {
+	if v > max {
+		v = max
+	}
+	if v < min {
+		v = min
+	}
+	return v
+}
+
+// specifiedSize resolves a width or height value to the size of the box
+// that box-sizing refers to. ok is false for auto, keywords that need
+// content, and percentages without a definite basis.
+func (c *layoutCtx) specifiedSize(l Length, basis float64, basisDef bool) (float64, bool) {
+	switch l.Kind {
+	case LengthPx:
+		return l.Px, true
+	case LengthPercent, LengthCalc:
+		if l.HasPercent() && !basisDef {
+			return 0, false
+		}
+		return l.Resolve(basis), true
+	}
+	return 0, false
+}
+
+// contentFromSpecified converts a specified box-sizing-box size to a
+// content-box size.
+func contentFromSpecified(v float64, st *Style, bp float64) float64 {
+	if st.BoxSizing == BoxSizingBorder {
+		v -= bp
+	}
+	if v < 0 {
+		v = 0
+	}
+	return v
+}
+
+// resolveInlineSize returns the used border-box width of a block and its
+// horizontal margins (CSS 2.2 sections 10.3.3 and 10.3.5; CSS Sizing 3).
+func (c *layoutCtx) resolveInlineSize(b *Box, e *edgeSet, in *flowIn, shrink bool) (bw, ml, mr float64) {
+	st := b.Style
+	bp := e.bpH()
+	cbW := in.cbW
+	cbWDef := !in.cbWIndef
+	ml, mr = e.ml, e.mr
+	fixedCB := cbW
+	if !cbWDef {
+		fixedCB = 0
+	}
+	var cw float64
+	switch {
+	case in.hasFixedW:
+		cw = math.Max(0, in.fixedW-bp)
+	default:
+		w := st.Width
+		if v, ok := c.specifiedSize(w, cbW, cbWDef); ok {
+			cw = contentFromSpecified(v, st, bp)
+		} else {
+			switch w.Kind {
+			case LengthMinContent:
+				cw, _ = c.intrinsicBox(b)
+			case LengthMaxContent:
+				_, cw = c.intrinsicBox(b)
+			case LengthFitContent:
+				mn, mx := c.intrinsicBox(b)
+				avail := math.Max(0, fixedCB-ml-mr-bp)
+				if w.HasArg {
+					avail = math.Max(0, contentFromSpecified(w.Resolve(fixedCB), st, bp))
+				}
+				cw = math.Min(mx, math.Max(mn, avail))
+			default: // auto, stretch, unresolvable percentages
+				if replacedLike(b) {
+					cw = c.replacedWidth(b, e, in)
+				} else if shrink && w.Kind != LengthStretch {
+					mn, mx := c.intrinsicBox(b)
+					avail := math.Max(0, fixedCB-ml-mr-bp)
+					cw = math.Min(mx, math.Max(mn, avail))
+				} else {
+					cw = math.Max(0, fixedCB-ml-mr-bp)
+				}
+			}
+		}
+		// min and max (CSS 2.2 section 10.4): max first, then min wins.
+		if mx, ok := c.limitSize(st.MaxWidth, cbW, cbWDef, st, bp, b, true); ok {
+			cw = math.Min(cw, mx)
+		}
+		if mn, ok := c.limitSize(st.MinWidth, cbW, cbWDef, st, bp, b, false); ok {
+			cw = math.Max(cw, mn)
+		}
+	}
+	bw = cw + bp
+	if !cbWDef {
+		return bw, ml, mr
+	}
+	free := cbW - bw - ml - mr
+	switch {
+	case e.mlAuto && e.mrAuto:
+		if free > 0 {
+			ml, mr = free/2, free/2
+		} else {
+			ml, mr = 0, 0
+		}
+	case e.mlAuto:
+		ml = free
+	case e.mrAuto:
+		mr = free
+	default:
+		// Over-constrained: in a right-to-left containing block the left margin
+		// absorbs the difference (CSS 2.2 section 10.3.3).
+		if in.dir == DirectionRTL {
+			ml += free
+		}
+	}
+	return bw, ml, mr
+}
+
+// limitSize resolves min-width/max-width style limits to a content-box size.
+func (c *layoutCtx) limitSize(l Length, basis float64, def bool, st *Style, bp float64, b *Box, isMax bool) (float64, bool) {
+	switch l.Kind {
+	case LengthNone, LengthAuto:
+		return 0, false
+	case LengthMinContent:
+		mn, _ := c.intrinsicBox(b)
+		return mn, true
+	case LengthMaxContent, LengthFitContent, LengthStretch:
+		_, mx := c.intrinsicBox(b)
+		return mx, true
+	}
+	v, ok := c.specifiedSize(l, basis, def)
+	if !ok {
+		return 0, false
+	}
+	return contentFromSpecified(v, st, bp), true
+}
+
+func replacedLike(b *Box) bool { return b.Kind == BoxReplaced }

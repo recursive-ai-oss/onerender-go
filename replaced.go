@@ -1,0 +1,360 @@
+package onerender
+
+import (
+	"encoding/base64"
+	"math"
+	"net/url"
+	"strconv"
+
+	"recursiveai.org/go/oneimage"
+)
+
+// loadReplaced reads the natural size of a replaced element (CSS Images 3
+// section 5; HTML Standard section 4.8.4 img).
+func (c *layoutCtx) replacedInfo(b *Box) *replacedInfo {
+	if b.replaced != nil {
+		return b.replaced
+	}
+	info := &replacedInfo{}
+	b.replaced = info
+	t := c.p.tree
+	src, _ := t.Attr(b.Node, "src")
+	if src == "" {
+		info.broken = true
+		return info
+	}
+	data, mime, ok := c.p.resource(src)
+	if !ok {
+		info.broken = true
+		return info
+	}
+	w, h, ok := imageSize(data, mime)
+	if !ok {
+		info.broken = true
+		return info
+	}
+	info.w, info.h = w, h
+	info.hasW, info.hasH = w > 0, h > 0
+	if w > 0 && h > 0 {
+		info.ratio = w / h
+	}
+	return info
+}
+
+// resource returns the bytes a url names: data: URLs are decoded in place,
+// anything else asks the host.
+func (p *Page) resource(u string) (data []byte, mime string, ok bool) {
+	if len(u) > 5 && u[:5] == "data:" {
+		rest := u[5:]
+		comma := -1
+		for i := 0; i < len(rest); i++ {
+			if rest[i] == ',' {
+				comma = i
+				break
+			}
+		}
+		if comma < 0 {
+			return nil, "", false
+		}
+		meta, body := rest[:comma], rest[comma+1:]
+		isB64 := false
+		if len(meta) >= 7 && meta[len(meta)-7:] == ";base64" {
+			isB64 = true
+			meta = meta[:len(meta)-7]
+		}
+		mime = meta
+		for i := 0; i < len(mime); i++ {
+			if mime[i] == ';' {
+				mime = mime[:i]
+				break
+			}
+		}
+		if isB64 {
+			raw, err := url.PathUnescape(body)
+			if err != nil {
+				raw = body
+			}
+			d, err := base64.StdEncoding.DecodeString(raw)
+			if err != nil {
+				d, err = base64.RawStdEncoding.DecodeString(raw)
+				if err != nil {
+					return nil, "", false
+				}
+			}
+			return d, mime, true
+		}
+		s, err := url.PathUnescape(body)
+		if err != nil {
+			s = body
+		}
+		return []byte(s), mime, true
+	}
+	if p.opts.Resources != nil {
+		if d, ok := p.opts.Resources(u); ok {
+			return d, "", true
+		}
+	}
+	return nil, "", false
+}
+
+// imageSize returns the natural size of an image file in CSS px.
+func imageSize(data []byte, mime string) (w, h float64, ok bool) {
+	if len(data) > 0 && (mime == "image/svg+xml" || svgLike(data)) {
+		return svgSize(data)
+	}
+	info, err := oneimage.IdentifyBytes(data)
+	if err != nil || info.Width <= 0 || info.Height <= 0 {
+		return 0, 0, false
+	}
+	return float64(info.Width), float64(info.Height), true
+}
+
+func svgLike(d []byte) bool {
+	for i := 0; i+4 <= len(d) && i < 512; i++ {
+		if d[i] == '<' && (d[i+1] == 's' || d[i+1] == '?' || d[i+1] == '!') {
+			if d[i+1] == 's' && d[i+2] == 'v' && d[i+3] == 'g' {
+				return true
+			}
+			if d[i+1] == '?' || d[i+1] == '!' {
+				continue
+			}
+		}
+	}
+	return false
+}
+
+// svgSize reads width, height and viewBox of the root svg element.
+func svgSize(d []byte) (w, h float64, ok bool) {
+	s := string(d)
+	i := indexOf(s, "<svg")
+	if i < 0 {
+		return 0, 0, false
+	}
+	j := i
+	for j < len(s) && s[j] != '>' {
+		j++
+	}
+	tag := s[i:j]
+	attr := func(name string) (string, bool) {
+		k := 0
+		for {
+			p := indexOf(tag[k:], name)
+			if p < 0 {
+				return "", false
+			}
+			p += k
+			k = p + len(name)
+			if p > 0 && tag[p-1] != ' ' && tag[p-1] != '\n' && tag[p-1] != '\t' {
+				continue
+			}
+			q := k
+			for q < len(tag) && (tag[q] == ' ') {
+				q++
+			}
+			if q >= len(tag) || tag[q] != '=' {
+				continue
+			}
+			q++
+			for q < len(tag) && tag[q] == ' ' {
+				q++
+			}
+			if q >= len(tag) || (tag[q] != '"' && tag[q] != '\'') {
+				continue
+			}
+			quote := tag[q]
+			q++
+			e := q
+			for e < len(tag) && tag[e] != quote {
+				e++
+			}
+			return tag[q:e], true
+		}
+	}
+	num := func(v string) (float64, bool) {
+		l, ok := ParseLength(v)
+		if ok && l.Kind == LengthPx {
+			return l.Px, true
+		}
+		f, err := strconv.ParseFloat(trimSpace(v), 64)
+		return f, err == nil
+	}
+	var vw, vh float64
+	if vb, ok := attr("viewBox"); ok {
+		var nums [4]float64
+		n := 0
+		cur := ""
+		for _, r := range vb + " " {
+			if r == ' ' || r == ',' {
+				if cur != "" && n < 4 {
+					nums[n], _ = strconv.ParseFloat(cur, 64)
+					n++
+				}
+				cur = ""
+				continue
+			}
+			cur += string(r)
+		}
+		if n == 4 {
+			vw, vh = nums[2], nums[3]
+		}
+	}
+	if ws, ok := attr("width"); ok {
+		if v, ok := num(ws); ok && ws[len(ws)-1] != '%' {
+			w = v
+		}
+	}
+	if hs, ok := attr("height"); ok {
+		if v, ok := num(hs); ok && hs[len(hs)-1] != '%' {
+			h = v
+		}
+	}
+	if w == 0 && h == 0 {
+		w, h = vw, vh
+	} else if w == 0 && vw > 0 && vh > 0 {
+		w = h * vw / vh
+	} else if h == 0 && vw > 0 && vh > 0 {
+		h = w * vh / vw
+	}
+	return w, h, w > 0 || h > 0
+}
+
+func indexOf(s, sub string) int {
+	for i := 0; i+len(sub) <= len(s); i++ {
+		if s[i:i+len(sub)] == sub {
+			return i
+		}
+	}
+	return -1
+}
+
+func (c *layoutCtx) replacedIntrinsicWidth(b *Box) float64 {
+	info := c.replacedInfo(b)
+	st := b.Style
+	if st.Width.Kind == LengthPx {
+		return contentFromSpecified(st.Width.Px, st, edgeSetNoPercent(st).bpH())
+	}
+	if info.hasW {
+		return info.w
+	}
+	if st.Height.Kind == LengthPx && info.ratio > 0 {
+		return contentFromSpecified(st.Height.Px, st, edgeSetNoPercent(st).bpV()) * info.ratio
+	}
+	return 0
+}
+
+func (c *layoutCtx) replacedWidth(b *Box, e *edgeSet, in *flowIn) float64 {
+	w, _ := c.replacedSize(b, e, in.cbW, in.cbH, in.cbHDef)
+	return w
+}
+
+// replacedSize returns the used content size of a replaced box (CSS 2.2
+// sections 10.3.2, 10.6.2 and the min/max table of section 10.4).
+func (c *layoutCtx) replacedSize(b *Box, e *edgeSet, cbW, cbH float64, cbHDef bool) (w, h float64) {
+	st := b.Style
+	info := c.replacedInfo(b)
+	bpH, bpV := e.bpH(), e.bpV()
+	var sw, sh float64
+	hasW, hasH := false, false
+	if v, ok := c.specifiedSize(st.Width, cbW, cbW >= 0); ok {
+		sw, hasW = contentFromSpecified(v, st, bpH), true
+	}
+	if v, ok := c.specifiedSize(st.Height, cbH, cbHDef); ok {
+		sh, hasH = contentFromSpecified(v, st, bpV), true
+	}
+	ratio := info.ratio
+	if st.AspectRatio > 0 && (ratio == 0 || !st.AspectAuto) {
+		ratio = st.AspectRatio
+	}
+	nw, nh := info.w, info.h
+	switch {
+	case hasW && hasH:
+		w, h = sw, sh
+	case hasW:
+		w = sw
+		if ratio > 0 {
+			h = w / ratio
+		} else {
+			h = nh
+		}
+	case hasH:
+		h = sh
+		if ratio > 0 {
+			w = h * ratio
+		} else {
+			w = nw
+		}
+	default:
+		switch {
+		case info.hasW && info.hasH:
+			w, h = nw, nh
+		case info.hasW && ratio > 0:
+			w, h = nw, nw/ratio
+		case info.hasH && ratio > 0:
+			w, h = nh*ratio, nh
+		case info.hasW:
+			w, h = nw, 150
+		case info.hasH:
+			w, h = 300, nh
+		default:
+			w, h = 0, 0
+			if !info.broken {
+				w, h = 300, 150
+			}
+		}
+	}
+	// min and max with the aspect ratio preserved (CSS 2.2 section 10.4).
+	minW, maxW := 0.0, math.Inf(1)
+	minH, maxH := 0.0, math.Inf(1)
+	if v, ok := c.specifiedSize(st.MinWidth, cbW, true); ok {
+		minW = contentFromSpecified(v, st, bpH)
+	}
+	if v, ok := c.specifiedSize(st.MaxWidth, cbW, true); ok {
+		maxW = contentFromSpecified(v, st, bpH)
+	}
+	if v, ok := c.specifiedSize(st.MinHeight, cbH, cbHDef); ok {
+		minH = contentFromSpecified(v, st, bpV)
+	}
+	if v, ok := c.specifiedSize(st.MaxHeight, cbH, cbHDef); ok {
+		maxH = contentFromSpecified(v, st, bpV)
+	}
+	if maxW < minW {
+		maxW = minW
+	}
+	if maxH < minH {
+		maxH = minH
+	}
+	if !(hasW && hasH) && ratio > 0 && (!hasW && !hasH || hasW != hasH) {
+		w0, h0 := w, h
+		switch {
+		case w0 > maxW && h0 > maxH:
+			if maxW/w0 <= maxH/h0 {
+				w, h = maxW, math.Max(minH, maxW*h0/w0)
+			} else {
+				w, h = math.Max(minW, maxH*w0/h0), maxH
+			}
+		case w0 < minW && h0 < minH:
+			if minW/w0 <= minH/h0 {
+				w, h = math.Min(maxW, minH*w0/h0), minH
+			} else {
+				w, h = minW, math.Min(maxH, minW*h0/w0)
+			}
+		case w0 > maxW:
+			w, h = maxW, math.Max(maxW*h0/w0, minH)
+		case w0 < minW:
+			w, h = minW, math.Min(minW*h0/w0, maxH)
+		case h0 > maxH:
+			w, h = math.Max(maxH*w0/h0, minW), maxH
+		case h0 < minH:
+			w, h = math.Min(minH*w0/h0, maxW), minH
+		}
+	} else {
+		w, h = clampSize(w, minW, maxW), clampSize(h, minH, maxH)
+	}
+	if w < 0 || math.IsNaN(w) || math.IsInf(w, 0) {
+		w = 0
+	}
+	if h < 0 || math.IsNaN(h) || math.IsInf(h, 0) {
+		h = 0
+	}
+	return w, h
+}

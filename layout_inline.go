@@ -1,0 +1,804 @@
+package onerender
+
+import (
+	"math"
+	"sort"
+	"unicode/utf8"
+
+	"recursiveai.org/go/onefont"
+)
+
+type itemKind uint8
+
+const (
+	itText itemKind = iota
+	itOpen
+	itClose
+	itAtomic
+	itFloat
+	itAbs
+	itBreak
+)
+
+type item struct {
+	kind        itemKind
+	box         *Box
+	st          *Style
+	s, e        int
+	collapsible bool
+	pieces      []*piece
+	// atomic
+	afrag    *Fragment
+	aw, ah   float64 // margin box
+	aml, amt float64
+	abase    float64 // baseline distance from the margin box top
+	// edges
+	startW, endW float64
+	parent       int // item index of the innermost open inline box, -1 for none
+}
+
+type atomKind uint8
+
+const (
+	aText atomKind = iota
+	aOpen
+	aClose
+	aAtomic
+	aFloat
+	aAbs
+	aBreak
+)
+
+type atom struct {
+	kind        atomKind
+	item        int
+	s, e        int
+	p           *piece
+	w           float64
+	trail       float64
+	spaces      int
+	breakBefore bool
+	allSpace    bool
+	level       uint8
+	x           float64
+}
+
+type para struct {
+	ps      []byte
+	items   []item
+	brk     []uint8
+	atoms   []atom
+	levels  []onefont.BidiLevel
+	runeIdx []int32 // byte offset -> rune index
+	dir     Direction
+}
+
+type inlineIn struct {
+	bfc     *bfcState
+	x, w, y float64
+	dir     Direction
+	cbH     float64
+	cbHDef  bool
+	holder  *Fragment
+	originX float64
+	originY float64
+	pendIdx int
+	measure bool // intrinsic measurement: no floats placed
+}
+
+type absRec struct {
+	box   *Box
+	x, y  float64
+	fixed bool
+}
+
+type inlineOut struct {
+	lines               []*Fragment
+	height              float64
+	hasBase             bool
+	firstBase, lastBase float64
+	abs                 []absRec
+}
+
+// buildPara flattens the inline content of a block container into items and
+// the paragraph string (CSS Text 3 section 4: white space processing before
+// line breaking).
+func (c *layoutCtx) buildPara(b *Box, in inlineIn, measureOnly bool) *para {
+	pa := &para{dir: in.dir}
+	prevSpace := true
+	prevLetter := false
+	type frame struct {
+		box *Box
+		i   int
+	}
+	var stack []frame
+	var openItems []int // item indices of open inline boxes
+	parentItem := func() int {
+		if len(openItems) == 0 {
+			return -1
+		}
+		return openItems[len(openItems)-1]
+	}
+	if b.Style.Bidi == BidiPlaintext {
+		pa.dir = DirectionLTR
+	}
+	// block-level bidi context
+	stack = append(stack, frame{box: b})
+	total := 0
+	addCtl := func(r rune) {
+		pa.ps = utf8.AppendRune(pa.ps, r)
+	}
+	openCtl := func(st *Style) int {
+		n := 0
+		switch st.Bidi {
+		case BidiEmbed:
+			if st.Direction == DirectionRTL {
+				addCtl('\u202B')
+			} else {
+				addCtl('\u202A')
+			}
+			n = 1
+		case BidiOverride:
+			if st.Direction == DirectionRTL {
+				addCtl('\u202E')
+			} else {
+				addCtl('\u202D')
+			}
+			n = 1
+		case BidiIsolate:
+			if st.Direction == DirectionRTL {
+				addCtl('\u2067')
+			} else {
+				addCtl('\u2066')
+			}
+			n = 2
+		case BidiIsolateOverride:
+			if st.Direction == DirectionRTL {
+				addCtl('\u2067')
+				addCtl('\u202E')
+			} else {
+				addCtl('\u2066')
+				addCtl('\u202D')
+			}
+			n = 3
+		case BidiPlaintext:
+			addCtl('\u2068')
+			n = 2
+		}
+		return n
+	}
+	closeCtl := func(st *Style) {
+		switch st.Bidi {
+		case BidiEmbed, BidiOverride:
+			addCtl('\u202C')
+		case BidiIsolate, BidiPlaintext:
+			addCtl('\u2069')
+		case BidiIsolateOverride:
+			addCtl('\u202C')
+			addCtl('\u2069')
+		}
+	}
+	for len(stack) > 0 {
+		f := &stack[len(stack)-1]
+		if f.i >= len(f.box.Children) {
+			if f.box != b {
+				ob := f.box
+				st := ob.Style
+				closeCtl(st)
+				endW := 0.0
+				if !ob.splitAfterFlag() {
+					endW = edgeEnd(st)
+				}
+				pa.items = append(pa.items, item{kind: itClose, box: ob, st: st, endW: endW, parent: parentItem()})
+				openItems = openItems[:len(openItems)-1]
+			}
+			stack = stack[:len(stack)-1]
+			continue
+		}
+		ch := f.box.Children[f.i]
+		f.i++
+		total += 1
+		if total > c.lim.MaxBoxes {
+			break
+		}
+		if len(pa.ps) > c.lim.MaxTextBytes {
+			break
+		}
+		switch {
+		case ch.OutOfFlow:
+			kind := itAbs
+			if ch.Style.Float != FloatNone {
+				kind = itFloat
+			}
+			pa.items = append(pa.items, item{kind: kind, box: ch, st: ch.Style, parent: parentItem()})
+		case ch.Kind == BoxText:
+			st := ch.Style
+			txt := applyTransform(ch.Text, st.TextTransform, &prevLetter)
+			start := len(pa.ps)
+			pa.ps = collapseText(pa.ps, txt, st.Collapse, &prevSpace)
+			if len(pa.ps) > start {
+				pa.items = append(pa.items, item{kind: itText, box: ch, st: st, s: start, e: len(pa.ps), collapsible: st.Collapse == CollapseCollapse || st.Collapse == CollapsePreserveBreaks, parent: parentItem()})
+			}
+		case ch.Kind == BoxBreak:
+			start := len(pa.ps)
+			pa.ps = append(pa.ps, '\n')
+			prevSpace = true
+			pa.items = append(pa.items, item{kind: itBreak, box: ch, st: ch.Style, s: start, e: len(pa.ps), parent: parentItem()})
+		case ch.Kind == BoxInline:
+			st := ch.Style
+			startW := 0.0
+			if !ch.Continuation {
+				startW = edgeStart(st)
+			}
+			pa.items = append(pa.items, item{kind: itOpen, box: ch, st: st, startW: startW, parent: parentItem()})
+			openItems = append(openItems, len(pa.items)-1)
+			openCtl(st)
+			if len(stack) < c.lim.MaxDepth {
+				stack = append(stack, frame{box: ch})
+			} else {
+				stack = append(stack, frame{box: ch, i: len(ch.Children)})
+			}
+		default: // atomic inline or replaced inline
+			start := len(pa.ps)
+			pa.ps = append(pa.ps, 0xEF, 0xBF, 0xBC) // U+FFFC
+			prevSpace = false
+			it := item{kind: itAtomic, box: ch, st: ch.Style, s: start, e: len(pa.ps), parent: parentItem()}
+			if !measureOnly {
+				c.layoutAtomic(ch, &it, in)
+			}
+			pa.items = append(pa.items, it)
+		}
+	}
+	// close boxes left open by a depth cut
+	for len(openItems) > 0 {
+		ob := pa.items[openItems[len(openItems)-1]].box
+		pa.items = append(pa.items, item{kind: itClose, box: ob, st: ob.Style, endW: edgeEnd(ob.Style), parent: -1})
+		openItems = openItems[:len(openItems)-1]
+	}
+
+	// Bidi, break opportunities.
+	ps := string(pa.ps)
+	dir := onefont.DirectionLTR
+	if pa.dir == DirectionRTL {
+		dir = onefont.DirectionRTL
+	}
+	if b.Style.Bidi == BidiPlaintext {
+		dir = onefont.DirectionAuto
+	}
+	if len(ps) == 0 {
+		return pa
+	}
+	c.ts.bidi.Resolve(ps, dir)
+	pa.levels = append([]onefont.BidiLevel(nil), c.ts.bidi.Levels()...)
+	pa.runeIdx = make([]int32, len(ps)+1)
+	ri := int32(0)
+	for i := 0; i < len(ps); {
+		_, n := utf8.DecodeRuneInString(ps[i:])
+		for k := 0; k < n; k++ {
+			pa.runeIdx[i+k] = ri
+		}
+		i += n
+		ri++
+	}
+	pa.runeIdx[len(ps)] = ri
+	pa.brk = make([]uint8, len(ps)+1)
+	c.ts.breaks = c.ts.seg.AppendLineBreaks(c.ts.breaks[:0], ps)
+	for _, lb := range c.ts.breaks {
+		if lb.Pos <= len(ps) {
+			pa.brk[lb.Pos] |= 1
+			if lb.Mandatory {
+				pa.brk[lb.Pos] |= 2
+			}
+		}
+	}
+	adjustBreaks(pa.ps, pa.brk)
+	for i := range pa.items {
+		it := &pa.items[i]
+		switch it.kind {
+		case itText:
+			st := it.st
+			if st.NoWrap {
+				for o := it.s + 1; o <= it.e && o < len(pa.brk); o++ {
+					pa.brk[o] &^= 1
+				}
+			}
+			if st.WordBreak == WordBreakBreakAll || st.LineBreakAnywhere {
+				c.ts.graphs = c.ts.seg.AppendGraphemeBreaks(c.ts.graphs[:0], string(pa.ps[it.s:it.e]))
+				for _, g := range c.ts.graphs {
+					if o := it.s + g; o < it.e {
+						pa.brk[o] |= 1
+					}
+				}
+			}
+		case itAtomic:
+			// Atomic inlines break before and after like ideographs, unless
+			// nowrap forbids it.
+		}
+		if it.kind == itText || it.kind == itBreak {
+			for o := it.s; o < it.e; o++ {
+				if pa.ps[o] == '\n' && it.st.Collapse != CollapseCollapse {
+					pa.brk[o+1] |= 3
+				}
+			}
+		}
+	}
+	if len(pa.brk) > 0 {
+		pa.brk[len(ps)] |= 1
+	}
+	return pa
+}
+
+func (b *Box) splitAfterFlag() bool { return b.splitAfter }
+
+// edgeStart and edgeEnd are the margin, border and padding widths at the
+// inline-start and inline-end side of an inline box (CSS 2.2 section 8, 10.3.1).
+func edgeStart(st *Style) float64 {
+	s := Left
+	if st.Direction == DirectionRTL {
+		s = Right
+	}
+	return edgeWidth(st, s)
+}
+
+func edgeEnd(st *Style) float64 {
+	s := Right
+	if st.Direction == DirectionRTL {
+		s = Left
+	}
+	return edgeWidth(st, s)
+}
+
+func edgeWidth(st *Style, side int) float64 {
+	m := st.Margin[side]
+	pm := st.Padding[side]
+	v := borderUsed(st, side)
+	if m.Kind == LengthPx {
+		v += m.Px
+	} else if m.Kind == LengthCalc {
+		v += m.Px
+	}
+	if pm.Kind == LengthPx {
+		v += pm.Px
+	} else if pm.Kind == LengthCalc {
+		v += pm.Px
+	}
+	return v
+}
+
+// resolveEdgeWidth resolves percentages against a containing block width.
+func resolveEdgeWidth(st *Style, side int, cbW float64) float64 {
+	m := st.Margin[side]
+	pm := st.Padding[side]
+	v := borderUsed(st, side)
+	if m.Kind != LengthAuto {
+		v += m.Resolve(cbW)
+	}
+	if p := pm.Resolve(cbW); p > 0 {
+		v += p
+	}
+	return v
+}
+
+// layoutAtomic lays out an atomic inline-level box (inline-block, image) as
+// a unit and records its margin box and baseline (CSS 2.2 section 10.8.1).
+func (c *layoutCtx) layoutAtomic(b *Box, it *item, in inlineIn) {
+	st := b.Style
+	e := resolveEdges(st, in.w)
+	var out blockOut
+	fin := flowIn{bfc: &bfcState{}, cbX: 0, cbW: in.w, cbH: in.cbH, cbHDef: in.cbHDef, shrink: true, dir: in.dir, forceNewBFC: true}
+	if b.Kind == BoxReplaced {
+		out = c.layoutReplacedBlock(b, fin)
+	} else {
+		out = c.layoutBlock(b, fin)
+	}
+	f := out.frag
+	it.afrag = f
+	it.aml, it.amt = e.ml, e.mt
+	it.aw = f.W + e.ml + e.mr
+	it.ah = f.H + e.mt + e.mb
+	base := f.H
+	if f.hasBase && st.OverflowX == OverflowVisible && st.OverflowY == OverflowVisible && b.Kind != BoxReplaced {
+		base = f.lastBase
+	}
+	it.abase = e.mt + base
+}
+
+// shapeItems shapes every text item into pieces and builds the atoms.
+func (c *layoutCtx) buildAtoms(pa *para) {
+	runeAt := func(o int) int { return int(pa.runeIdx[o]) }
+	for i := range pa.items {
+		it := &pa.items[i]
+		switch it.kind {
+		case itText:
+			it.pieces = c.shapePieces(pa.ps, it.s, it.e, it.st, pa.levels, runeAt, nil)
+			for _, p := range it.pieces {
+				start := p.s
+				xs := 0.0
+				for k := 1; k < len(p.cuts); k++ {
+					off := int(p.cuts[k].off)
+					last := k == len(p.cuts)-1
+					if !last && pa.brk[off] == 0 {
+						continue
+					}
+					if off <= start {
+						continue
+					}
+					a := atom{kind: aText, item: i, s: start, e: off, p: p, w: p.cuts[k].x - xs, level: p.level}
+					a.breakBefore = pa.brk[start]&1 != 0
+					c.trailInfo(pa, it, &a)
+					pa.atoms = append(pa.atoms, a)
+					start, xs = off, p.cuts[k].x
+				}
+			}
+		case itOpen:
+			lv := uint8(0)
+			pa.atoms = append(pa.atoms, atom{kind: aOpen, item: i, w: it.startW, level: lv})
+		case itClose:
+			pa.atoms = append(pa.atoms, atom{kind: aClose, item: i, w: it.endW})
+		case itAtomic:
+			a := atom{kind: aAtomic, item: i, s: it.s, e: it.e, w: it.aw, breakBefore: pa.brk[it.s]&1 != 0}
+			a.level = uint8(pa.levels[runeAt(it.s)])
+			pa.atoms = append(pa.atoms, a)
+		case itFloat:
+			pa.atoms = append(pa.atoms, atom{kind: aFloat, item: i})
+		case itAbs:
+			pa.atoms = append(pa.atoms, atom{kind: aAbs, item: i})
+		case itBreak:
+			pa.atoms = append(pa.atoms, atom{kind: aBreak, item: i, s: it.s, e: it.e, level: uint8(pa.levels[runeAt(it.s)])})
+		}
+	}
+	// A break opportunity before an atom needs the previous atom to end at it.
+	for k := range pa.atoms {
+		a := &pa.atoms[k]
+		if a.kind == aText || a.kind == aAtomic {
+			a.breakBefore = a.breakBefore && pa.brk[a.s]&1 != 0
+		}
+	}
+	// Levels of edges follow their neighbours.
+	last := uint8(pa.dirLevel())
+	for k := range pa.atoms {
+		a := &pa.atoms[k]
+		if a.kind == aText || a.kind == aAtomic || a.kind == aBreak {
+			last = a.level
+		} else {
+			a.level = last
+		}
+	}
+	next := uint8(pa.dirLevel())
+	for k := len(pa.atoms) - 1; k >= 0; k-- {
+		a := &pa.atoms[k]
+		if a.kind == aText || a.kind == aAtomic || a.kind == aBreak {
+			next = a.level
+		} else if a.kind == aOpen {
+			a.level = next
+		}
+	}
+}
+
+func (pa *para) dirLevel() int {
+	if len(pa.levels) > 0 {
+		return int(pa.levels[0]) & 1
+	}
+	if pa.dir == DirectionRTL {
+		return 1
+	}
+	return 0
+}
+
+// trailInfo records trailing collapsible spaces and justification
+// opportunities of a text atom.
+func (c *layoutCtx) trailInfo(pa *para, it *item, a *atom) {
+	allSpace := true
+	for o := a.s; o < a.e; o++ {
+		if pa.ps[o] != ' ' {
+			allSpace = false
+		} else {
+			a.spaces++
+		}
+	}
+	a.allSpace = allSpace && it.collapsible
+	if !it.collapsible {
+		return
+	}
+	o := a.e
+	for o > a.s && pa.ps[o-1] == ' ' {
+		o--
+	}
+	if o < a.e {
+		a.trail = a.w - (a.p.xAt(o) - a.p.xAt(a.s))
+		if o == a.s {
+			a.trail = a.w
+		}
+	}
+}
+
+// layoutInline lays out the inline content of a block container into line
+// boxes (CSS 2.2 section 9.4.2 and 10.8; CSS Text 3 section 5, 7).
+func (c *layoutCtx) layoutInline(b *Box, in inlineIn) inlineOut {
+	pa := c.buildPara(b, in, false)
+	c.buildAtoms(pa)
+	return c.breakLines(b, pa, in)
+}
+
+type lineState struct {
+	box *Box
+}
+
+func (c *layoutCtx) breakLines(b *Box, pa *para, in inlineIn) inlineOut {
+	var out inlineOut
+	st := b.Style
+	strutM := c.metricsFor(st)
+	y := in.y
+	i := 0
+	first := true
+	linesCount := 0
+	var openStack []int
+	placeFloat := func(box *Box, fy float64) {
+		if in.bfc == nil {
+			return
+		}
+		ff := c.layoutFloat(box, floatIn{bfc: in.bfc, cbL: in.x, cbR: in.x + in.w, y: fy, cbW: in.w, dir: in.dir, cbH: in.cbH, cbHDef: in.cbHDef})
+		out.lines = append(out.lines, ff)
+	}
+	for i < len(pa.atoms) {
+		n := len(pa.atoms)
+		// Floats and absolutely positioned boxes at the start of a line take
+		// effect before the line is filled (CSS 2.2 section 9.5.1 rule 6).
+		for i < n && (pa.atoms[i].kind == aFloat || pa.atoms[i].kind == aAbs) {
+			it := &pa.items[pa.atoms[i].item]
+			if pa.atoms[i].kind == aFloat {
+				placeFloat(it.box, y)
+			} else {
+				out.abs = append(out.abs, absRec{box: it.box, x: in.x, y: y, fixed: it.box.Style.Position == PositionFixed})
+			}
+			i++
+		}
+		if i >= n || linesCount >= c.lim.MaxLines {
+			break
+		}
+		estH := math.Max(lineHeightOf(st, strutM), 1)
+		lineTop := y
+		var l, r, lineW, avail, indent float64
+		var end int
+		var forced bool
+		for attempt := 0; attempt < 256; attempt++ {
+			l, r = in.x, in.x+in.w
+			if in.bfc != nil {
+				l, r = in.bfc.edges(in.x, in.x+in.w, lineTop, lineTop+estH)
+			}
+			indent = 0
+			if first || (st.TextIndentEachLine && i > 0 && pa.atoms[i-1].kind == aBreak) {
+				indent = st.TextIndent.Resolve(in.w)
+			}
+			if st.TextIndentHanging {
+				indent = st.TextIndent.Resolve(in.w)
+				if first {
+					indent = 0
+				}
+			}
+			avail = r - l - indent
+			end, forced, lineW = c.fillLine(pa, i, avail, openStack)
+			if in.bfc != nil && (l > in.x || r < in.x+in.w) && end > i && lineW > avail+1e-6 {
+				// the content does not fit beside the floats: below the next one
+				if nb := in.bfc.nextBottom(lineTop); !math.IsInf(nb, 1) {
+					lineTop = nb
+					continue
+				}
+			}
+			break
+		}
+		if end <= i {
+			end = i + 1
+		}
+		line := c.buildLine(b, pa, i, end, forced, lineTop, l, r, indent, lineW, first, &openStack, in, &out, strutM)
+		out.lines = append(out.lines, line.frag)
+		if line.hasContent {
+			if !out.hasBase {
+				out.hasBase = true
+				out.firstBase = line.baseline + (lineTop - in.y)
+			}
+			out.lastBase = line.baseline + (lineTop - in.y)
+		}
+		y = lineTop + line.height
+		for _, k := range line.deferred {
+			if pa.atoms[k].kind == aFloat {
+				placeFloat(pa.items[pa.atoms[k].item].box, y)
+			}
+		}
+		i = end
+		first = false
+		linesCount++
+	}
+	out.height = y - in.y
+	return out
+}
+
+// fillLine decides which atoms go on the line that starts at atom i, with
+// avail inline room. It returns the end index, whether a forced break ended
+// the line, and the line's content width (without trailing spaces).
+func (c *layoutCtx) fillLine(pa *para, i int, avail float64, openStack []int) (end int, forced bool, width float64) {
+	n := len(pa.atoms)
+	commitIdx := i
+	commitW := 0.0
+	pendW := 0.0
+	pendTrail := 0.0
+	k := i
+	fits := func(w float64) bool { return w <= avail+1e-6 }
+	lineHas := func() bool { return commitIdx > i }
+	for k < n {
+		a := &pa.atoms[k]
+		if a.breakBefore && k > commitIdx {
+			// chunk [commitIdx, k) is complete
+			if fits(commitW + pendW - pendTrail) {
+				commitIdx = k
+				commitW += pendW
+				pendW, pendTrail = 0, 0
+			} else if lineHas() {
+				return commitIdx, false, c.trimmed(pa, i, commitIdx, commitW)
+			} else if c.allowOverflowBreak(pa, commitIdx, k) {
+				e2 := c.splitChunk(pa, commitIdx, k, avail)
+				return e2, false, c.trimmed(pa, i, e2, c.widthOf(pa, i, e2))
+			} else {
+				// unbreakable chunk wider than the line: it overflows
+				commitIdx = k
+				commitW += pendW
+				pendW, pendTrail = 0, 0
+				// the line ends after it unless it is followed by nothing
+				return commitIdx, false, c.trimmed(pa, i, commitIdx, commitW)
+			}
+		}
+		pendW += a.w
+		if a.kind == aText {
+			pendTrail = a.trail
+			if a.trail == 0 {
+				pendTrail = 0
+			}
+			if a.allSpace {
+				pendTrail = pendW
+			}
+		} else if a.w != 0 || a.kind == aAtomic {
+			pendTrail = 0
+		}
+		k++
+		if a.kind == aBreak {
+			return k, true, c.trimmed(pa, i, k, commitW+pendW)
+		}
+		if a.kind == aText && a.e <= len(pa.ps) && a.e > a.s && pa.ps[a.e-1] == '\n' && pa.brk[a.e]&2 != 0 {
+			return k, true, c.trimmed(pa, i, k, commitW+pendW)
+		}
+	}
+	// the last chunk
+	if commitIdx < n {
+		if fits(commitW+pendW-pendTrail) || lineHas() == false && !c.allowOverflowBreak(pa, commitIdx, n) {
+			return n, false, c.trimmed(pa, i, n, commitW+pendW)
+		}
+		if lineHas() {
+			return commitIdx, false, c.trimmed(pa, i, commitIdx, commitW)
+		}
+		e2 := c.splitChunk(pa, commitIdx, n, avail)
+		return e2, false, c.trimmed(pa, i, e2, c.widthOf(pa, i, e2))
+	}
+	return n, false, c.trimmed(pa, i, n, commitW)
+}
+
+func (c *layoutCtx) widthOf(pa *para, a, b int) float64 {
+	w := 0.0
+	for k := a; k < b; k++ {
+		w += pa.atoms[k].w
+	}
+	return w
+}
+
+// trimmed returns the width of atoms [a,b) without trailing collapsible
+// spaces (they hang past the line end).
+func (c *layoutCtx) trimmed(pa *para, a, b int, w float64) float64 {
+	for k := b - 1; k >= a; k-- {
+		at := &pa.atoms[k]
+		switch at.kind {
+		case aText:
+			if at.allSpace {
+				w -= at.w
+				continue
+			}
+			return w - at.trail
+		case aClose, aOpen:
+			if at.w != 0 {
+				return w
+			}
+			continue
+		case aFloat, aAbs:
+			continue
+		case aBreak:
+			continue
+		default:
+			return w
+		}
+	}
+	return w
+}
+
+func (c *layoutCtx) allowOverflowBreak(pa *para, a, b int) bool {
+	for k := a; k < b; k++ {
+		at := &pa.atoms[k]
+		if at.kind == aText {
+			st := pa.items[at.item].st
+			if st.OverflowWrap != OverflowWrapNormal || st.WordBreak == WordBreakBreakWord {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// splitChunk breaks an over-long unbreakable chunk at the last cluster that
+// fits avail and returns the new end atom index; the atoms are split in
+// place (CSS Text 3 section 5.5, overflow-wrap).
+func (c *layoutCtx) splitChunk(pa *para, a, b int, avail float64) int {
+	w := 0.0
+	for k := a; k < b; k++ {
+		at := &pa.atoms[k]
+		if w+at.w <= avail+1e-6 {
+			w += at.w
+			continue
+		}
+		if at.kind == aText {
+			p := at.p
+			x0 := p.xAt(at.s)
+			cut := -1
+			for _, ct := range p.cuts {
+				off := int(ct.off)
+				if off <= at.s || off >= at.e {
+					continue
+				}
+				if w+(ct.x-x0) <= avail+1e-6 {
+					cut = off
+				} else {
+					break
+				}
+			}
+			if cut > 0 {
+				c.splitAtom(pa, k, cut)
+				return k + 1
+			}
+		}
+		if k == a {
+			return a + 1
+		}
+		return k
+	}
+	return b
+}
+
+// splitAtom splits text atom k at paragraph offset off.
+func (c *layoutCtx) splitAtom(pa *para, k, off int) {
+	at := pa.atoms[k]
+	p := at.p
+	x0, xo, x1 := p.xAt(at.s), p.xAt(off), p.xAt(at.e)
+	left := at
+	left.e = off
+	left.w = xo - x0
+	right := at
+	right.s = off
+	right.w = x1 - xo
+	right.breakBefore = true
+	it := &pa.items[at.item]
+	c.trailInfo(pa, it, &left)
+	c.trailInfo(pa, it, &right)
+	left.trail = 0
+	pa.atoms = append(pa.atoms, atom{})
+	copy(pa.atoms[k+2:], pa.atoms[k+1:])
+	pa.atoms[k] = left
+	pa.atoms[k+1] = right
+}
+
+type lineResult struct {
+	frag       *Fragment
+	height     float64
+	baseline   float64 // from the line top
+	hasContent bool
+	deferred   []int // float atom indexes to place after the line
+}
+
+func ceilToLayout(v float64) float64 { return v }
+
+func sortInts(a []int) { sort.Ints(a) }
