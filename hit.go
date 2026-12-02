@@ -98,7 +98,9 @@ func (p *Page) ElementFromPoint(x, y float64) NodeID {
 // ElementsFromPoint returns every element under a point in viewport
 // coordinates, topmost first, ending with the root element.
 func (p *Page) ElementsFromPoint(x, y float64) []NodeID {
-	if p.root == nil || x < 0 || y < 0 || x >= p.opts.Width || y >= p.opts.Height {
+	// Points convert to whole pixels first, so 1279.5 is outside a 1280 wide
+	// viewport (observed in browsers).
+	if p.root == nil || x < 0 || y < 0 || math.Round(x) >= p.opts.Width || math.Round(y) >= p.opts.Height {
 		return nil
 	}
 	w := &hitWalk{p: p}
