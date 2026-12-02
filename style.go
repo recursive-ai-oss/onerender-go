@@ -365,6 +365,9 @@ type Style struct {
 	// Table holds the table properties.
 	Table TableStyle
 
+	// Paint holds the properties only painting reads (see style_paint.go).
+	Paint PaintStyle
+
 	fontKw int8 // font-size keyword index + 1 when the size came from a keyword
 }
 

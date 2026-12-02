@@ -202,6 +202,7 @@ func parseComputed(st *Style, cs *onehtml.ComputedStyle, dpr float64) {
 	parseFlexComputed(st, get)
 	parseTableStyle(st, get, getPx)
 	parseComputedPosition(st, get)
+	parsePaintStyle(st, get, getPx)
 }
 
 func originLength(s string, axis int) Length {

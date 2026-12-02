@@ -1,0 +1,716 @@
+package onerender
+
+import (
+	"image/color"
+	"math"
+	"strconv"
+
+	"recursiveai.org/go/oneimage"
+)
+
+// ---- images the painter refers to ----
+
+type pageImage struct {
+	url   string
+	w, h  float64
+	data  []byte
+	mime  string
+	px    []byte
+	pw    int
+	ph    int
+	tried bool
+}
+
+type imageTable struct {
+	byURL map[string]ImageHandle
+	list  []pageImage
+}
+
+const maxPageImages = 4096
+
+// imageNamed returns the handle and natural size of the image a url names,
+// resolving it through the host's resolver (data: URLs decode in place). The
+// handle is stable for a url for the life of the page.
+func (p *Page) imageNamed(url string) (h ImageHandle, w, hh float64, ok bool) {
+	if hd, found := p.imgs.byURL[url]; found {
+		im := &p.imgs.list[hd-1]
+		return hd, im.w, im.h, im.w > 0 && im.h > 0
+	}
+	if p.imgs.byURL == nil {
+		p.imgs.byURL = map[string]ImageHandle{}
+	}
+	if len(p.imgs.list) >= maxPageImages {
+		return 0, 0, 0, false
+	}
+	im := pageImage{url: url}
+	if data, mime, found := p.resource(url); found {
+		if iw, ih, good := imageSize(data, mime); good {
+			im.w, im.h, im.data, im.mime = iw, ih, data, mime
+		}
+	}
+	p.imgs.list = append(p.imgs.list, im)
+	hd := ImageHandle(len(p.imgs.list))
+	p.imgs.byURL[url] = hd
+	return hd, im.w, im.h, im.w > 0 && im.h > 0
+}
+
+// ImagePixels decodes the image behind a handle of the last paint to
+// straight-alpha RGBA, 4 bytes per pixel, row by row. ok is false when the
+// image could not be decoded (SVG images are not rasterized here). The
+// result is cached.
+func (p *Page) ImagePixels(h ImageHandle) (w, hgt int, rgba []byte, ok bool) {
+	if h < 1 || int(h) > len(p.imgs.list) {
+		return 0, 0, nil, false
+	}
+	im := &p.imgs.list[h-1]
+	if !im.tried {
+		im.tried = true
+		if len(im.data) > 0 && im.mime != "image/svg+xml" && !svgLike(im.data) {
+			if dec, err := oneimage.DecodeBytes(im.data); err == nil && len(dec.Frames) > 0 && dec.Frames[0].Image != nil {
+				b := dec.Frames[0].Image.Bounds()
+				if b.Dx() > 0 && b.Dy() > 0 && b.Dx()*b.Dy() <= 1<<26 {
+					im.pw, im.ph = b.Dx(), b.Dy()
+					im.px = make([]byte, 0, im.pw*im.ph*4)
+					for y := b.Min.Y; y < b.Max.Y; y++ {
+						for x := b.Min.X; x < b.Max.X; x++ {
+							c := color.NRGBAModel.Convert(dec.Frames[0].Image.At(x, y)).(color.NRGBA)
+							im.px = append(im.px, c.R, c.G, c.B, c.A)
+						}
+					}
+				}
+			}
+		}
+	}
+	return im.pw, im.ph, im.px, im.px != nil
+}
+
+// ---- gradients ----
+
+func lerpPM(a, b Color, t float64) Color {
+	pa, pb := float64(a.A), float64(b.A)
+	mix := func(x, y float32) float64 { return float64(x)*pa + (float64(y)*pb-float64(x)*pa)*t }
+	al := pa + (pb-pa)*t
+	if al <= 0 {
+		return Color{}
+	}
+	return Color{float32(mix(a.R, b.R) / al), float32(mix(a.G, b.G) / al), float32(mix(a.B, b.B) / al), float32(al)}
+}
+
+// resolveStops applies the colour-stop fix-up of CSS Images 3 section 3.4.3
+// and expands transition hints; basis is the length a stop position is
+// measured against (1 when positions are turns).
+func resolveStops(sp []StopSpec, basis float64) []GradientStop {
+	n := len(sp)
+	type e struct {
+		t    float64
+		has  bool
+		hint bool
+		c    Color
+	}
+	es := make([]e, 0, n)
+	for _, s := range sp {
+		v := e{c: s.Color, hint: s.Hint}
+		if s.HasPos {
+			v.has = true
+			if basis != 0 {
+				v.t = s.Pos.Resolve(basis) / basis
+			}
+		}
+		es = append(es, v)
+	}
+	// colour stops only, with hints attached to the stop before them
+	var cs []e
+	var hints []float64
+	var hasHint []bool
+	for _, v := range es {
+		if v.hint {
+			if len(cs) > 0 {
+				for len(hints) < len(cs) {
+					hints = append(hints, 0)
+					hasHint = append(hasHint, false)
+				}
+				hints[len(cs)-1], hasHint[len(cs)-1] = v.t, true
+			}
+			continue
+		}
+		cs = append(cs, v)
+	}
+	for len(hints) < len(cs) {
+		hints = append(hints, 0)
+		hasHint = append(hasHint, false)
+	}
+	if len(cs) == 0 {
+		return nil
+	}
+	if !cs[0].has {
+		cs[0].t, cs[0].has = 0, true
+	}
+	if !cs[len(cs)-1].has {
+		cs[len(cs)-1].t, cs[len(cs)-1].has = 1, true
+	}
+	prev := math.Inf(-1)
+	for i := range cs {
+		if cs[i].has {
+			if cs[i].t < prev {
+				cs[i].t = prev
+			}
+			prev = cs[i].t
+		}
+	}
+	for i := 0; i < len(cs); {
+		if cs[i].has {
+			i++
+			continue
+		}
+		j := i
+		for !cs[j].has {
+			j++
+		}
+		a, b := cs[i-1].t, cs[j].t
+		for k := i; k < j; k++ {
+			cs[k].t = a + (b-a)*float64(k-i+1)/float64(j-i+1)
+		}
+		i = j
+	}
+	out := make([]GradientStop, 0, len(cs)+8)
+	for i, v := range cs {
+		out = append(out, GradientStop{Offset: v.t, Color: v.c})
+		if hasHint[i] && i+1 < len(cs) {
+			a, b := v, cs[i+1]
+			h := math.Min(math.Max(hints[i], a.t), b.t)
+			if b.t > a.t {
+				p := (h - a.t) / (b.t - a.t)
+				if p > 0 && p < 1 {
+					ex := math.Log(0.5) / math.Log(p)
+					for k := 1; k <= 8; k++ {
+						f := float64(k) / 9
+						out = append(out, GradientStop{Offset: a.t + (b.t-a.t)*f, Color: lerpPM(a.c, b.c, math.Pow(f, ex))})
+					}
+				}
+			}
+		}
+	}
+	return out
+}
+
+// resolveGradient turns a parsed gradient into a list gradient for the box it
+// paints (CSS Images 3 sections 3.1 to 3.4 and CSS Images 4 section 3.3).
+func resolveGradient(g *GradientSpec, box Rect) (Gradient, []GradientStop, bool) {
+	var gd Gradient
+	gd.Kind, gd.Repeating = g.Kind, g.Repeating
+	cx, cy := box.X+box.W/2, box.Y+box.H/2
+	switch g.Kind {
+	case PaintLinear:
+		a := g.Angle
+		if g.ToSet {
+			switch {
+			case g.ToX == 0 && g.ToY < 0:
+				a = 0
+			case g.ToX > 0 && g.ToY == 0:
+				a = math.Pi / 2
+			case g.ToX == 0 && g.ToY > 0:
+				a = math.Pi
+			case g.ToX < 0 && g.ToY == 0:
+				a = 3 * math.Pi / 2
+			default:
+				a = math.Atan2(float64(g.ToX)*box.H, float64(-g.ToY)*box.W)
+			}
+		}
+		s, c := math.Sincos(a)
+		length := math.Abs(box.W*s) + math.Abs(box.H*c)
+		dx, dy := s, -c
+		gd.From = [2]float64{cx - dx*length/2, cy - dy*length/2}
+		gd.To = [2]float64{cx + dx*length/2, cy + dy*length/2}
+		return gd, resolveStops(g.Stops, length), len(g.Stops) > 0
+	case PaintRadial:
+		px, py := box.X+g.PosX.Resolve(box.W), box.Y+g.PosY.Resolve(box.H)
+		l, r, t, b := math.Abs(px-box.X), math.Abs(box.X+box.W-px), math.Abs(py-box.Y), math.Abs(box.Y+box.H-py)
+		var rx, ry float64
+		switch g.SizeKw {
+		case 0:
+			rx = g.RX.Resolve(box.W)
+			ry = rx
+			if !g.Circle {
+				ry = g.RY.Resolve(box.H)
+			}
+		case 1, 2:
+			f := math.Min
+			if g.SizeKw == 2 {
+				f = math.Max
+			}
+			rx, ry = f(l, r), f(t, b)
+			if g.Circle {
+				rx = f(rx, ry)
+				ry = rx
+			}
+		default:
+			f := math.Min
+			if g.SizeKw == 4 {
+				f = math.Max
+			}
+			if g.Circle {
+				rx = math.Sqrt(f(l, r)*f(l, r) + f(t, b)*f(t, b))
+				ry = rx
+			} else {
+				rx, ry = f(l, r)*math.Sqrt2, f(t, b)*math.Sqrt2
+			}
+		}
+		gd.From = [2]float64{px, py}
+		gd.To = [2]float64{math.Max(rx, 0), math.Max(ry, 0)}
+		return gd, resolveStops(g.Stops, rx), len(g.Stops) > 0
+	default:
+		gd.From = [2]float64{box.X + g.PosX.Resolve(box.W), box.Y + g.PosY.Resolve(box.H)}
+		gd.Angle = g.From
+		return gd, resolveStops(g.Stops, 1), len(g.Stops) > 0
+	}
+}
+
+// ---- border-image ----
+
+func (q *painter) paintBorderImage(node NodeID, st *Style, g *boxGeom, bi *BorderImageSpec) bool {
+	l := q.l
+	l.SetNode(node)
+	// outset
+	var out [4]float64
+	for i := 0; i < 4; i++ {
+		if bi.OutsetNum[i] {
+			out[i] = bi.Outset[i].Px * g.bw[i]
+		} else {
+			out[i] = bi.Outset[i].Px
+		}
+	}
+	area := Rect{g.bb.X - out[Left], g.bb.Y - out[Top], g.bb.W + out[Left] + out[Right], g.bb.H + out[Top] + out[Bottom]}
+	if bi.Source.Gradient != nil {
+		paint, ok := q.gradientPaint(bi.Source.Gradient, area, st)
+		if !ok {
+			return false
+		}
+		var pb PathBuilder
+		addRect := func(r Rect, rev bool) {
+			pb.MoveTo(r.X, r.Y)
+			if rev {
+				pb.LineTo(r.X, r.Y+r.H)
+				pb.LineTo(r.X+r.W, r.Y+r.H)
+				pb.LineTo(r.X+r.W, r.Y)
+			} else {
+				pb.LineTo(r.X+r.W, r.Y)
+				pb.LineTo(r.X+r.W, r.Y+r.H)
+				pb.LineTo(r.X, r.Y+r.H)
+			}
+			pb.Close()
+		}
+		addRect(area, false)
+		addRect(g.pb, false)
+		pushed := l.PushClipPath(q.uid(node, partClip, 150), pb.P, FillEvenOdd) == nil
+		l.FillRect(q.uid(node, partBorderImg, 0), area, paint)
+		if pushed {
+			l.PopClip()
+		}
+		return true
+	}
+	h, iw, ih, ok := q.p.imageNamed(bi.Source.URL)
+	if !ok || !(iw > 0 && ih > 0) {
+		return false
+	}
+	var sl [4]float64
+	for i := 0; i < 4; i++ {
+		lim := iw
+		if i == Top || i == Bottom {
+			lim = ih
+		}
+		if bi.Slice[i].Kind == LengthPercent {
+			sl[i] = bi.Slice[i].Pct * lim / 100
+		} else {
+			sl[i] = bi.Slice[i].Px
+		}
+		sl[i] = math.Min(math.Max(sl[i], 0), lim)
+	}
+	var w [4]float64
+	for i := 0; i < 4; i++ {
+		basis := area.W
+		if i == Top || i == Bottom {
+			basis = area.H
+		}
+		switch {
+		case !bi.HasWidthSpec():
+			w[i] = g.bw[i]
+		case bi.WidthNum[i]:
+			w[i] = bi.Width[i].Px * g.bw[i]
+		case bi.Width[i].IsAuto():
+			w[i] = sl[i]
+		default:
+			w[i] = bi.Width[i].Resolve(basis)
+		}
+	}
+	f := 1.0
+	if s := w[Left] + w[Right]; s > area.W && s > 0 {
+		f = math.Min(f, area.W/s)
+	}
+	if s := w[Top] + w[Bottom]; s > area.H && s > 0 {
+		f = math.Min(f, area.H/s)
+	}
+	for i := range w {
+		w[i] *= f
+	}
+	smooth := SampleSmooth
+	if st.Paint.Pixelated {
+		smooth = SamplePixelated
+	}
+	n := 0
+	draw := func(src, dst Rect) {
+		if src.W > 0 && src.H > 0 && dst.W > 0 && dst.H > 0 {
+			l.DrawImage(q.uid(node, partBorderImg, n), ImageData{Image: h, Src: src, Sampling: smooth}, dst)
+			n++
+		}
+	}
+	// edge draws one edge image stretched, repeated, rounded or spaced.
+	edge := func(src, dst Rect, horiz bool, mode uint8) {
+		if !(src.W > 0 && src.H > 0 && dst.W > 0 && dst.H > 0) {
+			return
+		}
+		if mode == 0 {
+			draw(src, dst)
+			return
+		}
+		var tw, th float64
+		if horiz {
+			th = dst.H
+			tw = src.W * dst.H / src.H
+		} else {
+			tw = dst.W
+			th = src.H * dst.W / src.W
+		}
+		span, tile := dst.W, tw
+		if !horiz {
+			span, tile = dst.H, th
+		}
+		gap := 0.0
+		start := 0.0
+		switch mode {
+		case 2:
+			k := math.Max(1, math.Round(span/tile))
+			if horiz {
+				tw = span / k
+			} else {
+				th = span / k
+			}
+		case 3:
+			k := math.Floor(span / tile)
+			if k >= 2 {
+				gap = (span - k*tile) / (k - 1)
+			} else {
+				start = (span - tile) / 2
+			}
+		default:
+			start = (span - tile) / 2
+			start -= math.Ceil(start/tile) * tile
+		}
+		first := Rect{dst.X, dst.Y, tw, th}
+		var gp [2]float64
+		if horiz {
+			first.X += start
+			gp[0] = gap
+		} else {
+			first.Y += start
+			gp[1] = gap
+		}
+		l.DrawImage(q.uid(node, partBorderImg, n), ImageData{Image: h, Src: src, Sampling: smooth, Tiled: true, TileArea: dst, Gap: gp}, first)
+		n++
+	}
+	mx, my := iw-sl[Left]-sl[Right], ih-sl[Top]-sl[Bottom]
+	ax, ay := area.X, area.Y
+	cw, ch := area.W-w[Left]-w[Right], area.H-w[Top]-w[Bottom]
+	draw(Rect{0, 0, sl[Left], sl[Top]}, Rect{ax, ay, w[Left], w[Top]})
+	draw(Rect{iw - sl[Right], 0, sl[Right], sl[Top]}, Rect{ax + area.W - w[Right], ay, w[Right], w[Top]})
+	draw(Rect{0, ih - sl[Bottom], sl[Left], sl[Bottom]}, Rect{ax, ay + area.H - w[Bottom], w[Left], w[Bottom]})
+	draw(Rect{iw - sl[Right], ih - sl[Bottom], sl[Right], sl[Bottom]}, Rect{ax + area.W - w[Right], ay + area.H - w[Bottom], w[Right], w[Bottom]})
+	edge(Rect{sl[Left], 0, mx, sl[Top]}, Rect{ax + w[Left], ay, cw, w[Top]}, true, bi.RepeatX)
+	edge(Rect{sl[Left], ih - sl[Bottom], mx, sl[Bottom]}, Rect{ax + w[Left], ay + area.H - w[Bottom], cw, w[Bottom]}, true, bi.RepeatX)
+	edge(Rect{0, sl[Top], sl[Left], my}, Rect{ax, ay + w[Top], w[Left], ch}, false, bi.RepeatY)
+	edge(Rect{iw - sl[Right], sl[Top], sl[Right], my}, Rect{ax + area.W - w[Right], ay + w[Top], w[Right], ch}, false, bi.RepeatY)
+	if bi.SliceFill {
+		draw(Rect{sl[Left], sl[Top], mx, my}, Rect{ax + w[Left], ay + w[Top], cw, ch})
+	}
+	return true
+}
+
+// HasWidthSpec reports whether border-image-width was given other than as
+// the initial 1.
+func (b *BorderImageSpec) HasWidthSpec() bool {
+	for i := range b.Width {
+		if !b.WidthNum[i] || b.Width[i].Px != 1 {
+			return true
+		}
+	}
+	return false
+}
+
+// ---- masks and clip-path ----
+
+func (q *painter) openMask(f *Fragment, st *Style, x, y float64) bool {
+	l := q.l
+	if l.PushMask(q.uid(f.Node, partMask, 0)) != nil {
+		return false
+	}
+	g := q.geomOf(f, x, y)
+	ms := st.Paint.Masks
+	for i := len(ms) - 1; i >= 0; i-- {
+		m := &ms[i]
+		mode := m.Mode
+		if m.ModeAuto {
+			mode = MaskAlpha
+		}
+		if l.PushMaskLayer(q.uid(f.Node, partMask, 1+i), mode, m.Composite) != nil {
+			continue
+		}
+		if !m.Image.IsNone() {
+			ly := BgLayer{Image: m.Image, SizeW: m.SizeW, SizeH: m.SizeH, SizeKw: m.SizeKw, PosX: m.PosX, PosY: m.PosY, RepeatX: m.RepeatX, RepeatY: m.RepeatY, Clip: m.Clip, Origin: m.Origin}
+			q.paintLayer(f.Node, st, &g, &ly, 150+i, false)
+		}
+		l.PopMaskLayer()
+	}
+	return true
+}
+
+func (q *painter) pushClipShape(f *Fragment, st *Style, x, y float64) bool {
+	c := st.Paint.Clip
+	g := q.geomOf(f, x, y)
+	ref := g.bb
+	switch c.Box {
+	case AreaPadding:
+		ref = g.pb
+	case AreaContent:
+		ref = g.cb
+	}
+	l := q.l
+	id := q.uid(f.Node, partClip, 200)
+	W, H := ref.W, ref.H
+	switch c.Kind {
+	case 1:
+		t, r, b, lf := c.Args[0].Resolve(H), c.Args[1].Resolve(W), c.Args[2].Resolve(H), c.Args[3].Resolve(W)
+		rect := Rect{ref.X + lf, ref.Y + t, W - lf - r, H - t - b}
+		var rad Radii
+		for i := 0; i < 4; i++ {
+			rad[2*i], rad[2*i+1] = c.Round[2*i].Resolve(rect.W), c.Round[2*i+1].Resolve(rect.H)
+		}
+		rad = rad.Limit(rect.W, rect.H)
+		if rad.IsZero() {
+			return l.PushClipRect(id, rect) == nil
+		}
+		return l.PushClipRoundedRect(id, rect, rad) == nil
+	case 2, 3:
+		cx, cy := ref.X+c.PosX.Resolve(W), ref.Y+c.PosY.Resolve(H)
+		dl, dr, dt, db := math.Abs(cx-ref.X), math.Abs(ref.X+W-cx), math.Abs(cy-ref.Y), math.Abs(ref.Y+H-cy)
+		side := func(kw uint8, a, b float64, ln Length, basis float64) float64 {
+			switch kw {
+			case 1:
+				return math.Min(a, b)
+			case 2:
+				return math.Max(a, b)
+			}
+			return ln.Resolve(basis)
+		}
+		var rx, ry float64
+		if c.Kind == 2 {
+			basis := math.Sqrt((W*W + H*H) / 2)
+			switch c.RKw {
+			case 1:
+				rx = math.Min(math.Min(dl, dr), math.Min(dt, db))
+			case 2:
+				rx = math.Max(math.Max(dl, dr), math.Max(dt, db))
+			default:
+				rx = c.Args[0].Resolve(basis)
+			}
+			ry = rx
+		} else {
+			rx, ry = side(c.RKw, dl, dr, c.Args[0], W), side(c.RKwY, dt, db, c.Args[1], H)
+		}
+		rect := Rect{cx - rx, cy - ry, 2 * rx, 2 * ry}
+		return l.PushClipRoundedRect(id, rect, Radii{rx, ry, rx, ry, rx, ry, rx, ry}) == nil
+	case 4:
+		var pb PathBuilder
+		for i := 0; i+1 < len(c.Pts); i += 2 {
+			px, py := ref.X+c.Pts[i].Resolve(W), ref.Y+c.Pts[i+1].Resolve(H)
+			if i == 0 {
+				pb.MoveTo(px, py)
+			} else {
+				pb.LineTo(px, py)
+			}
+		}
+		pb.Close()
+		rule := FillNonZero
+		if c.EvenOdd {
+			rule = FillEvenOdd
+		}
+		return l.PushClipPath(id, pb.P, rule) == nil
+	case 5:
+		var pb PathBuilder
+		if !parseSVGPath(c.PathData, ref.X, ref.Y, &pb) {
+			return false
+		}
+		rule := FillNonZero
+		if c.EvenOdd {
+			rule = FillEvenOdd
+		}
+		return l.PushClipPath(id, pb.P, rule) == nil
+	case 6:
+		if g.rb.IsZero() {
+			return l.PushClipRect(id, ref) == nil
+		}
+		return l.PushClipRoundedRect(id, ref, g.rb) == nil
+	}
+	return false
+}
+
+// parseSVGPath reads the path data of path() (absolute and relative M L H V
+// C Q Z) into a builder, offset by (ox, oy). It stops at the first error.
+func parseSVGPath(d string, ox, oy float64, pb *PathBuilder) bool {
+	i := 0
+	num := func() (float64, bool) {
+		for i < len(d) && (d[i] == ' ' || d[i] == ',' || d[i] == '\n' || d[i] == '\t') {
+			i++
+		}
+		j := i
+		for j < len(d) && (d[j] >= '0' && d[j] <= '9' || d[j] == '.' || d[j] == '-' || d[j] == '+' || d[j] == 'e' && j > i) {
+			if (d[j] == '-' || d[j] == '+') && j > i && d[j-1] != 'e' {
+				break
+			}
+			j++
+		}
+		v, err := strconv.ParseFloat(d[i:j], 64)
+		if err != nil {
+			return 0, false
+		}
+		i = j
+		return v, true
+	}
+	var cx, cy, sx, sy float64
+	var cmd byte
+	started := false
+	for steps := 0; steps < 100000; steps++ {
+		for i < len(d) && (d[i] == ' ' || d[i] == ',' || d[i] == '\n' || d[i] == '\t') {
+			i++
+		}
+		if i >= len(d) {
+			break
+		}
+		if c := d[i]; c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z' {
+			cmd = c
+			i++
+			if c == 'Z' || c == 'z' {
+				if started {
+					pb.Close()
+					cx, cy = sx, sy
+					started = false
+				}
+				continue
+			}
+		} else if cmd == 0 {
+			return false
+		}
+		rel := cmd >= 'a'
+		var v [6]float64
+		var cnt int
+		switch cmd | 0x20 {
+		case 'm', 'l':
+			cnt = 2
+		case 'h', 'v':
+			cnt = 1
+		case 'q':
+			cnt = 4
+		case 'c':
+			cnt = 6
+		default:
+			return false
+		}
+		for k := 0; k < cnt; k++ {
+			x, ok := num()
+			if !ok {
+				return false
+			}
+			v[k] = x
+		}
+		bx, by := 0.0, 0.0
+		if rel {
+			bx, by = cx, cy
+		}
+		switch cmd | 0x20 {
+		case 'm':
+			cx, cy = bx+v[0], by+v[1]
+			sx, sy = cx, cy
+			pb.MoveTo(ox+cx, oy+cy)
+			started = true
+			cmd = map[bool]byte{true: 'l', false: 'L'}[rel]
+		case 'l':
+			cx, cy = bx+v[0], by+v[1]
+			pb.LineTo(ox+cx, oy+cy)
+		case 'h':
+			cx = bx + v[0]
+			pb.LineTo(ox+cx, oy+cy)
+		case 'v':
+			cy = by + v[0]
+			pb.LineTo(ox+cx, oy+cy)
+		case 'q':
+			pb.QuadTo(ox+bx+v[0], oy+by+v[1], ox+bx+v[2], oy+by+v[3])
+			cx, cy = bx+v[2], by+v[3]
+		case 'c':
+			pb.CubicTo(ox+bx+v[0], oy+by+v[1], ox+bx+v[2], oy+by+v[3], ox+bx+v[4], oy+by+v[5])
+			cx, cy = bx+v[4], by+v[5]
+		}
+	}
+	return len(pb.P.Verbs) > 0
+}
+
+// ---- scrollbars ----
+
+// paintScrollbars paints classic scrollbars: a track and a thumb for each bar
+// the box shows (CSS Scrollbars 1).
+func (q *painter) paintScrollbars(op *paintOp) {
+	f := op.f
+	sd := f.scr
+	if sd == nil || sd.bars == (barSet{}) {
+		return
+	}
+	st := f.Box.Style
+	thick := barThickness(st, q.p.opts.Scrollbars)
+	if thick <= 0 {
+		return
+	}
+	track, thumb := Color{0.945, 0.945, 0.945, 1}, Color{0.757, 0.757, 0.757, 1}
+	if st.Paint.HasScrollbarC {
+		thumb, track = st.Paint.ScrollbarColor[0], st.Paint.ScrollbarColor[1]
+	}
+	ox, oy := q.p.scrollOf(f.Node, sd)
+	x, y := op.x, op.y
+	pw, ph := sd.cw, sd.ch
+	if f == q.p.root {
+		x, y = 0, 0
+	}
+	l := q.l
+	l.SetNode(f.Node)
+	if sd.bars.v {
+		tx := x + sd.cx + pw
+		l.FillRect(q.uid(f.Node, partScroll, 0), q.snapRect(tx, y+sd.cy, thick, ph), SolidPaint(track))
+		span := math.Max(sd.sh, 1)
+		tl := math.Max(math.Min(ph*ph/span, ph), 20)
+		pos := 0.0
+		if sd.hiY > sd.loY {
+			pos = (ph - tl) * (oy - sd.loY) / (sd.hiY - sd.loY)
+		}
+		l.FillRect(q.uid(f.Node, partScroll, 1), q.snapRect(tx+2, y+sd.cy+pos, thick-4, tl), SolidPaint(thumb))
+	}
+	if sd.bars.h {
+		ty := y + sd.cy + ph
+		l.FillRect(q.uid(f.Node, partScroll, 2), q.snapRect(x+sd.cx, ty, pw, thick), SolidPaint(track))
+		span := math.Max(sd.sw, 1)
+		tl := math.Max(math.Min(pw*pw/span, pw), 20)
+		pos := 0.0
+		if sd.hiX > sd.loX {
+			pos = (pw - tl) * (ox - sd.loX) / (sd.hiX - sd.loX)
+		}
+		l.FillRect(q.uid(f.Node, partScroll, 3), q.snapRect(x+sd.cx+pos, ty+2, tl, thick-4), SolidPaint(thumb))
+	}
+	if sd.bars.v && sd.bars.h {
+		l.FillRect(q.uid(f.Node, partScroll, 4), q.snapRect(x+sd.cx+pw, y+sd.cy+ph, thick, thick), SolidPaint(track))
+	}
+}

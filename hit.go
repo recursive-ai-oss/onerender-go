@@ -191,6 +191,9 @@ func establishesStackingContext(st *Style, isRoot bool) bool {
 	if st.Opacity < 1 || st.Transform != "" || st.Isolation || st.ClipPath != "" {
 		return true
 	}
+	if p := &st.Paint; len(p.Filter) > 0 || len(p.Backdrop) > 0 || len(p.Masks) > 0 || p.Blend != BlendNormal || p.HasHostScope {
+		return true
+	}
 	return false
 }
 
