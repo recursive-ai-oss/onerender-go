@@ -320,8 +320,20 @@ func (q *painter) paintContext(f *Fragment, ox, oy float64, sc *scopeNode) {
 	l := q.l
 	l.SetNode(f.Node)
 	if !isRoot && st.Transform != "" {
-		m := boxTransform(f, x, y)
-		push(ItemPushTransform, l.PushTransform(q.uid(f.Node, partEffect, 0), Matrix(m)) == nil)
+		if q.paintHiddenBack(f, x, y) {
+			q.floor = saveFloor
+			return
+		}
+		if m4, ok := q.matrix3D(f, x, y); ok {
+			if aff, flat := m4.flat(); flat {
+				push(ItemPushTransform, l.PushTransform(q.uid(f.Node, partEffect, 0), Matrix(aff)) == nil)
+			} else {
+				push(ItemPushTransform3D, l.PushTransform3D(q.uid(f.Node, partEffect, 0), Matrix3D(m4)) == nil)
+			}
+		} else {
+			m := boxTransform(f, x, y)
+			push(ItemPushTransform, l.PushTransform(q.uid(f.Node, partEffect, 0), Matrix(m)) == nil)
+		}
 	}
 	ps := &st.Paint
 	needGroup := st.Opacity < 1 || ps.Blend != BlendNormal || (st.Isolation && !isRoot) || hostScopeIsNew(f)
@@ -357,6 +369,8 @@ func (q *painter) paintContext(f *Fragment, ox, oy float64, sc *scopeNode) {
 	for i := ne - 1; i >= 0; i-- {
 		switch effs[i].kind {
 		case ItemPushTransform:
+			l.PopTransform()
+		case ItemPushTransform3D:
 			l.PopTransform()
 		case ItemPushGroup:
 			l.PopGroup()
@@ -772,4 +786,26 @@ func hostScopeIsNew(f *Fragment) bool {
 		}
 	}
 	return true
+}
+
+// matrix3D returns the full matrix of a box that uses 3D functions or sits
+// under a perspective; ok is false for plain 2D transforms, which take the
+// flat path.
+func (q *painter) matrix3D(f *Fragment, x, y float64) (mat4, bool) {
+	st := f.Box.Style
+	persp := f.parent != nil && f.parent.Box != nil && f.parent.Kind == FragBox && f.parent.Box.Style.Paint.Perspective > 0
+	if !uses3D(st.Transform) && !persp {
+		return identity4, false
+	}
+	return boxMatrix(f, x, y)
+}
+
+// paintHiddenBack reports whether a box with backface-visibility: hidden
+// shows its back, in which case it and its descendants are not painted.
+func (q *painter) paintHiddenBack(f *Fragment, x, y float64) bool {
+	if !f.Box.Style.Paint.BackfaceHidden {
+		return false
+	}
+	m, ok := boxMatrix(f, x, y)
+	return ok && backFacing(m, x, y, f.W, f.H)
 }

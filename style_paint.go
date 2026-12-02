@@ -100,6 +100,8 @@ type OutlineSpec struct {
 	Width  float64
 	Color  Color
 	Offset float64
+	// Auto is outline-style: auto, a focus ring one px outside the border edge.
+	Auto bool
 }
 
 // Text decoration lines.
@@ -195,7 +197,17 @@ type PaintStyle struct {
 	// ClipMargin is how far overflow: clip reaches past ClipMarginBox
 	// (CSS Overflow 4 section 3.2, overflow-clip-margin); ClipMarginBox is
 	// AreaPadding (the default), AreaContent or AreaBorder.
-	ClipMargin    float64
+	ClipMargin float64
+	// Perspective is the perspective distance in px for the element's
+	// children (0 for none), seen from PerspectiveOrigin; BackfaceHidden is
+	// backface-visibility: hidden.
+	Perspective       float64
+	PerspectiveOrigin [2]Length
+	BackfaceHidden    bool
+	// TransformBox is the reference box of transform-origin: AreaBorder (also
+	// for view-box, fill-box and stroke-box on HTML elements), AreaPadding or
+	// AreaContent.
+	TransformBox  uint8
 	ClipMarginBox uint8
 }
 
@@ -1291,12 +1303,32 @@ func parsePaintStyle(st *Style, get func(string) string, getPx func(string) stri
 		ps.Outline.Style = BorderStyle(enumIndex(s, "none", "hidden", "solid", "dotted", "dashed", "double", "groove", "ridge", "inset", "outset"))
 		if s == "auto" {
 			ps.Outline.Style = BorderSolid
+			ps.Outline.Auto = true
 		}
 		ps.Outline.Width = pxOr(getPx("outline-width"), 3)
 		ps.Outline.Color = parseColor(get("outline-color"))
 		ps.Outline.Offset = pxOr(getPx("outline-offset"), 0)
 	}
 	ps.TextOverflow = parseTextOverflow(get("text-overflow"))
+	switch get("transform-box") {
+	case "content-box":
+		ps.TransformBox = AreaContent
+	case "padding-box":
+		ps.TransformBox = AreaPadding
+	default:
+		ps.TransformBox = AreaBorder
+	}
+	ps.Perspective = 0
+	if l, ok := ParseLength(getPx("perspective")); ok && l.Kind == LengthPx && l.Px > 0 {
+		ps.Perspective = l.Px
+	}
+	ps.PerspectiveOrigin = [2]Length{PercentLength(50), PercentLength(50)}
+	if po := splitSpaces(get("perspective-origin")); len(po) > 0 {
+		for i := 0; i < 2 && i < len(po); i++ {
+			ps.PerspectiveOrigin[i] = originLength(po[i], i)
+		}
+	}
+	ps.BackfaceHidden = get("backface-visibility") == "hidden"
 	ps.ClipMargin, ps.ClipMarginBox = 0, AreaPadding
 	for _, w := range fieldsTop(getPx("overflow-clip-margin")) {
 		switch w {

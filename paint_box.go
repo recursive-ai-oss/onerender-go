@@ -224,6 +224,11 @@ func (q *painter) paintOutline(op *paintOp) {
 	g := q.geomOf(f, op.x, op.y)
 	w := math.Max(math.Floor(float64(o.Width*q.dpr))/q.dpr, 1/q.dpr)
 	grow := o.Offset + w
+	if o.Auto {
+		// As observed in browsers, an auto outline is a two px ring that
+		// reaches one px beyond the border edge.
+		w, grow = math.Max(2/q.dpr, 1/q.dpr), o.Offset+1
+	}
 	r := Rect{g.bb.X - grow, g.bb.Y - grow, g.bb.W + 2*grow, g.bb.H + 2*grow}
 	if !(r.W > 0 && r.H > 0) {
 		return

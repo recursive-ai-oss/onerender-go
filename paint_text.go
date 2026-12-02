@@ -175,6 +175,10 @@ func (q *painter) paintDecoLines(owner NodeID, d decoRef, op *paintOp, base floa
 		if s.Lines&DecoUnderline != 0 {
 			if !math.IsNaN(s.Offset) {
 				line(1, math.Floor(base)+s.Offset)
+			} else if s.Under {
+				// under: below the font's descent, observed in browsers to
+				// leave half the line's thickness beyond it
+				line(1, math.Floor(base)+met.descent+thick/2)
 			} else {
 				// observed in browsers: the underline sits about size/14 below the baseline
 				line(1, math.Floor(base)+math.Round(op.f.Box.Style.FontSize/14))
@@ -205,7 +209,7 @@ func (q *painter) decoLine(owner NodeID, s *DecorationSpec, kind uint8, x, top, 
 	case s.Wavy:
 		var pb PathBuilder
 		step := math.Max(thick*2, 2)
-		amp := thick
+		amp := thick * 1.75 // observed in browsers: a wavy line is about 4.5 thicknesses tall
 		pb.MoveTo(x, top+amp)
 		up := true
 		cnt := 0
@@ -247,6 +251,18 @@ func (q *painter) decoLine(owner NodeID, s *DecorationSpec, kind uint8, x, top, 
 			on, off = 3*thick, thick
 		}
 		cnt := 0
+		if s.Style == BorderDotted {
+			// Dots are spread so the first starts at the line's start and the
+			// last ends at its end (observed in browsers).
+			n := math.Floor((w + off) / (on + off))
+			if n >= 2 && n < 4096 {
+				gap := (w - n*on) / (n - 1)
+				for k := 0.0; k < n; k++ {
+					fill(Rect{x + k*(on+gap), top, on, thick})
+				}
+				break
+			}
+		}
 		for px := x; px < x+w && cnt < 4096; px += on + off {
 			fill(Rect{px, top, math.Min(on, x+w-px), thick})
 			cnt++
