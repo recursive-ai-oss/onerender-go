@@ -60,7 +60,11 @@ func (b *Box) markDirty() {
 	b.intr.valid = false
 	b.cache.valid = false
 	for p := b.Parent; p != nil; p = p.Parent {
-		if p.sub && !p.intr.valid {
+		// Stop at an ancestor that is already marked and whose mark has not been
+		// consumed by a layout. Inline boxes are never laid out as a unit, so
+		// their mark is never consumed and cannot be trusted to mean that the
+		// boxes above are marked too.
+		if p.sub && !p.intr.valid && p.Kind != BoxInline {
 			break
 		}
 		p.sub = true
@@ -187,6 +191,9 @@ func (p *Page) noteDirty(id NodeID, f uint8) {
 			if !styleEq(box.Style, ns) {
 				box.Style = ns
 				box.markDirty()
+				if box.built && hasInheritingChildren(box) {
+					p.queueRebuild(box)
+				}
 			}
 			return
 		}
@@ -197,12 +204,29 @@ func (p *Page) noteDirty(id NodeID, f uint8) {
 		if !styleEq(box.Style, n.style) {
 			box.Style = n.style
 			box.markDirty()
+			// Text boxes and anonymous boxes below take their style from this
+			// one (CSS 2.2 section 9.2.1.1, and section 6.2 for inheritance),
+			// so they are made again.
+			if box.Kind == BoxBlock && box.built && hasInheritingChildren(box) {
+				p.queueRebuild(box)
+			}
 		}
 		if f&dirtyAttrs != 0 {
 			box.replaced = nil
 			box.markDirty()
 		}
 	}
+}
+
+// hasInheritingChildren reports whether a block container has children whose
+// style is derived from its own: text, inline and anonymous boxes.
+func hasInheritingChildren(b *Box) bool {
+	for _, c := range b.Children {
+		if c.Anonymous || c.Kind == BoxText || c.Kind == BoxInline {
+			return true
+		}
+	}
+	return false
 }
 
 // boxStyleOK reports whether a style change leaves the kind of box the same.

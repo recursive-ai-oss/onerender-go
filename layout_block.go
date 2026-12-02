@@ -70,9 +70,14 @@ func (c *layoutCtx) layoutBlock(b *Box, in flowIn) blockOut {
 	defer func() { c.depth-- }()
 
 	floatsBefore := len(in.bfc.floats)
-	pendBefore := 0
-	if len(c.pend) > 0 {
-		pendBefore = len(c.pend[len(c.pend)-1])
+	fqBefore := len(c.fq)
+	// Absolutely positioned boxes that this block leaves pending for an outer
+	// containing block are recorded in its cache, so that reusing the cache
+	// registers them again. pendTop is the open containing block they join
+	// (unless they are fixed, which join the outermost).
+	pendTop, pendTopN, pendRootN := len(c.pend)-1, 0, 0
+	if pendTop >= 0 {
+		pendTopN, pendRootN = len(c.pend[pendTop]), len(c.pend[0])
 	}
 	cbForAbs := isRoot || isAbsContainingBlock(st)
 	if cbForAbs {
@@ -465,10 +470,18 @@ func (c *layoutCtx) layoutBlock(b *Box, in flowIn) blockOut {
 		out.x = ml
 	}
 	_ = startOfFlow
-	_ = pendBefore
+	var escaped []pendingPos
+	if pendTop >= 0 {
+		if !cbForAbs {
+			escaped = append(escaped, c.pend[pendTop][pendTopN:]...)
+		}
+		if pendTop > 0 {
+			escaped = append(escaped, c.pend[0][pendRootN:]...)
+		}
+	}
 
 	// Cache. Floats a block adds to a shared context are replayed.
-	b.cache = layoutCache{valid: true, key: key, frag: boxFrag, dx: bx - in.cbX, dTop: by - in.y, dBot: by + bh - in.y, endStrut: endStrut, through: through, cleared: cleared}
+	b.cache = layoutCache{valid: true, key: key, frag: boxFrag, dx: bx - in.cbX, dTop: by - in.y, dBot: by + bh - in.y, endStrut: endStrut, through: through, cleared: cleared, pending: escaped}
 	if !bfcRoot {
 		if floatsBefore == 0 && len(in.bfc.floats) > 0 {
 			b.cache.floats = append([]floatRec(nil), in.bfc.floats...)
@@ -481,6 +494,11 @@ func (c *layoutCtx) layoutBlock(b *Box, in flowIn) blockOut {
 		} else if floatsBefore > 0 {
 			b.cache.valid = false
 		}
+	}
+	if len(c.fq) > fqBefore {
+		// A float of this block is still waiting for a top edge that a later
+		// sibling settles; replaying the cache would not queue it again.
+		b.cache.valid = false
 	}
 	b.dirty, b.sub = false, false
 	return out
@@ -504,6 +522,16 @@ func (c *layoutCtx) fromCache(b *Box, in flowIn) blockOut {
 	ca := &b.cache
 	out := blockOut{frag: ca.frag, x: in.cbX + ca.dx, topY: in.y + ca.dTop, botY: in.y + ca.dBot, endStrut: ca.endStrut, through: ca.through, cleared: ca.cleared}
 	out.frag.absX, out.frag.absY = out.x, out.topY
+	for _, pd := range ca.pending {
+		if len(c.pend) == 0 {
+			break
+		}
+		idx := len(c.pend) - 1
+		if pd.fixed {
+			idx = 0
+		}
+		c.pend[idx] = append(c.pend[idx], pd)
+	}
 	for _, f := range ca.floats {
 		f.x0 += in.cbX
 		f.x1 += in.cbX
