@@ -65,6 +65,10 @@ type fontChain struct {
 	chain *onefont.FallbackChain
 	// primary is the first available face (CSS Fonts 4 section 5.1).
 	primary *FontFace
+	// listless is true when no family of the author's list is available, so
+	// the primary face is only a default: browsers then take a box's metrics
+	// from the fonts its text actually used.
+	listless bool
 }
 
 // quotedGeneric marks a family name written in quotes that spells a generic
@@ -313,9 +317,9 @@ func (s *fontSet) build(st *Style) (*fontChain, bool) {
 			add(matchFace(g, st.FontWeight, st.FontStyle, st.FontStretch), true)
 		}
 	}
-	// Default faces after the author's list: sans-serif, serif, monospace,
+	// Default faces after the author's list: serif (the standard font browsers use when no listed family exists), sans-serif, monospace,
 	// then every other registered family in registration order.
-	for _, g := range []string{"sans-serif", "serif", "monospace"} {
+	for _, g := range []string{"serif", "sans-serif", "monospace"} {
 		if fs := s.host.hostFaces(g); len(fs) > 0 {
 			add(matchFace(fs, st.FontWeight, st.FontStyle, st.FontStretch), false)
 		}
@@ -342,6 +346,7 @@ func (s *fontSet) build(st *Style) (*fontChain, bool) {
 		}
 	}
 	if c.primary == nil && len(ents) > 0 {
+		c.listless = true
 		for _, e := range ents {
 			if len(e.ff.ranges) == 0 || rangesContain(e.ff.ranges, ' ') {
 				c.primary = e.ff
@@ -454,7 +459,12 @@ func (c *fontChain) metrics(size float64) fontMetrics {
 	if c.primary == nil {
 		return fontMetrics{ascent: size * 0.8, descent: size * 0.2}
 	}
-	ff := c.primary
+	return c.primary.metricsAt(size)
+}
+
+// metricsAt returns the face's vertical metrics at size px, rounded as
+// fontChain.metrics describes.
+func (ff *FontFace) metricsAt(size float64) fontMetrics {
 	m := ff.m
 	asc, desc, gap := float64(m.Ascender), float64(-m.Descender), float64(m.LineGap)
 	if m.UseTypoMetrics || (m.Ascender == 0 && m.Descender == 0) {

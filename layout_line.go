@@ -270,6 +270,42 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 
 	// Vertical metrics. Offsets are from the root baseline, y down.
 	rootA, rootD := leadingAD(strutM, lineHeightOf(st, strutM))
+	// With line-height: normal an inline box also takes the ascent and
+	// descent of every fallback font its text used (CSS Inline Layout 3,
+	// line-height: normal; observed in browsers).
+	// The content area of a box that used a fallback font is the union of
+	// the fonts' areas, so boxes report it (caA, caD).
+	fbA, fbD := map[int]float64{}, map[int]float64{}
+	caA, caD := map[int]float64{}, map[int]float64{}
+	for k := range A {
+		a := &A[k]
+		if a.kind != aText || a.p == nil || w[k] <= 0 {
+			continue
+		}
+		ist := pa.items[a.item].st
+		if ist == nil {
+			continue
+		}
+		if ch := c.fonts.resolve(ist); ch.primary == a.p.face {
+			continue
+		}
+		fm := a.p.face.metricsAt(a.p.size)
+		par := pa.items[a.item].parent
+		caA[par], caD[par] = math.Max(caA[par], fm.ascent), math.Max(caD[par], fm.descent)
+		if !ist.LineHeightNormal {
+			continue
+		}
+		fa, fd := leadingAD(fm, fm.ascent+fm.descent+fm.lineGap)
+		if fa > fbA[par] {
+			fbA[par] = fa
+		}
+		if fd > fbD[par] {
+			fbD[par] = fd
+		}
+	}
+	if st.LineHeightNormal {
+		rootA, rootD = math.Max(rootA, fbA[-1]), math.Max(rootD, fbD[-1])
+	}
 	minTop, maxBot := -rootA, rootD
 	if !hasContent {
 		minTop, maxBot = 0, 0
@@ -285,6 +321,9 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		bst := it.st
 		p.m = c.metricsFor(bst)
 		p.a, p.d = leadingAD(p.m, lineHeightOf(bst, p.m))
+		if bst.LineHeightNormal {
+			p.a, p.d = math.Max(p.a, fbA[idx]), math.Max(p.d, fbD[idx])
+		}
 		parentOff, pm, pA, _ := 0.0, strutM, rootA, rootD
 		pxh := strutM.xHeight
 		pst := st
@@ -464,8 +503,12 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		f := &Fragment{Kind: FragInline, Node: it.box.Node, Box: it.box}
 		f.absX = p.x0
 		f.W = math.Max(0, p.x1-p.x0)
-		f.absY = baseY + p.off - p.m.ascent - pt - bt
-		f.H = p.m.ascent + p.m.descent + pt + pb + bt + bb
+		ba, bd := p.m.ascent, p.m.descent
+		if c.fonts.resolve(pa.items[p.item].st).listless && caA[p.item] > 0 {
+			ba, bd = caA[p.item], caD[p.item]
+		}
+		f.absY = baseY + p.off - ba - pt - bt
+		f.H = ba + bd + pt + pb + bt + bb
 		frags[idx] = f
 		boxOrder = append(boxOrder, idx)
 		if bstEnd := it.box; bstEnd != nil {
@@ -526,6 +569,10 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 			f.absX = xs[k]
 			f.W = ww
 			tm := c.metricsFor(it.st)
+			if ch := c.fonts.resolve(it.st); a.p != nil && ch.listless && a.p.face != ch.primary {
+				fm := a.p.face.metricsAt(a.p.size)
+				tm.ascent, tm.descent = fm.ascent, fm.descent
+			}
 			pOff := 0.0
 			if it.parent >= 0 {
 				pOff = pieces[it.parent].off
