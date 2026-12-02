@@ -59,7 +59,8 @@ type Page struct {
 	diag     []string
 
 	doc     *onehtml.Document
-	exch    bool // the document writes lengths in ex or ch somewhere
+	exch    bool        // the document writes lengths in ex or ch somewhere
+	paged   *pagedState // set while the document is paginated
 	styles  *onehtml.Styles
 	domNode []NodeID // onehtml node index -> NodeID
 	nodeDOM []int32  // NodeID -> onehtml node index
