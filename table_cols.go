@@ -58,9 +58,10 @@ func (c *layoutCtx) tableCellMeasure(m *tblModel, pctBasis float64) {
 		if cl.fixedW >= 0 {
 			mx = math.Max(mn, cl.fixedW)
 		}
-		if mx > cl.maxW {
-			mx = math.Max(cl.maxW, mn)
-		}
+		// max-width caps the minimum too: the content overflows the cell
+		// (observed in browsers).
+		mn = math.Min(mn, cl.maxW)
+		mx = math.Min(mx, cl.maxW)
 		if mn < cl.minW {
 			mn = cl.minW
 		}
@@ -245,15 +246,17 @@ func distributeAutoWidth(cons []colCons, avail float64) []float64 {
 	specG := make([]float64, n)
 	maxG := make([]float64, n)
 	var sMin, sPct, sSpec, sMax float64
-	pctTotal := 0.0
-	for _, k := range cons {
+	// Percentages add up to at most 100: later columns get what is left
+	// (observed in browsers).
+	pctOf := make([]float64, n)
+	rem := 100.0
+	for i, k := range cons {
 		if k.pct > 0 {
-			pctTotal += k.pct
+			pctOf[i] = math.Min(k.pct, rem)
+			rem -= pctOf[i]
+		} else if k.pct == 0 {
+			pctOf[i] = 0
 		}
-	}
-	scale := 1.0
-	if pctTotal > 100 {
-		scale = 100 / pctTotal
 	}
 	for i, k := range cons {
 		minG[i] = k.min
@@ -262,7 +265,7 @@ func distributeAutoWidth(cons []colCons, avail float64) []float64 {
 		maxG[i] = k.max
 		switch {
 		case k.pct >= 0:
-			t := math.Max(k.min, float64(k.pct*scale*avail)/100)
+			t := math.Max(k.min, float64(pctOf[i]*avail)/100)
 			pctG[i], specG[i], maxG[i] = t, t, t
 		case k.fixed >= 0:
 			specG[i] = math.Max(k.min, k.fixed)

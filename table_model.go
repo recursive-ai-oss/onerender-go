@@ -34,6 +34,7 @@ type tblCell struct {
 	h, base float64
 	frag    *Fragment
 	valign  uint8 // 0 baseline, 1 top, 2 middle, 3 bottom
+	hidden  bool  // in collapsed columns only
 }
 
 type tblRow struct {
@@ -44,7 +45,8 @@ type tblRow struct {
 	base      float64
 	specH     float64 // specified px height, -1 when none
 	pctH      float64 // specified percentage height, -1 when none
-	collapsed bool
+	collapsed bool    // visibility: collapse on the row: no height, no spacing
+	zero      bool    // in a collapsed row group: no height, spacing stays
 	frag      *Fragment
 }
 
@@ -204,7 +206,7 @@ func (c *layoutCtx) buildTableModel(b *Box) *tblModel {
 			occ[i] = 0
 		}
 		for ri, rb := range pt.rows {
-			row := tblRow{box: rb, group: gi, specH: -1, pctH: -1, collapsed: rb.Style.Visible == VisibilityCollapse || gi >= 0 && m.groups[gi].collapsed}
+			row := tblRow{box: rb, group: gi, specH: -1, pctH: -1, collapsed: rb.Style.Visible == VisibilityCollapse && !(gi >= 0 && m.groups[gi].collapsed), zero: gi >= 0 && m.groups[gi].collapsed}
 			switch h := rb.Style.Height; h.Kind {
 			case LengthPx:
 				row.specH = math.Max(h.Px, 0)

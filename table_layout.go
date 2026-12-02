@@ -195,7 +195,12 @@ func trackStarts(start, space float64, size []float64, dead func(i int) bool) (p
 	live := false
 	for i, s := range size {
 		if dead(i) {
+			// A collapsed track sits where the next one would start, after
+			// the leading spacing when nothing precedes it.
 			pos[i] = x
+			if !live {
+				pos[i] = x + space
+			}
 			continue
 		}
 		x += space
@@ -203,7 +208,6 @@ func trackStarts(start, space float64, size []float64, dead func(i int) bool) (p
 		pos[i] = x
 		x += s
 	}
-	_ = live
 	return pos, x
 }
 
@@ -228,7 +232,8 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 	te := tableEdgesOf(e, m)
 	bpH, bpV := te.bpH(), te.bpV()
 	sH, sV := m.spacing()
-	c.tableCellMeasure(m, in.pct())
+	// Percentage paddings of cells count as zero while columns are sized.
+	c.tableCellMeasure(m, 0)
 	live := m.liveCols()
 	spaceH := 0.0
 	if live > 0 {
@@ -380,10 +385,17 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 		cl := &m.cells[i]
 		w := cellW(cl)
 		cb := cl.box
-		out := c.layoutBlock(cb, flowIn{bfc: &bfcState{}, cbX: 0, cbW: w, y: 0, hasFixedW: true, fixedW: w, dir: st.Direction})
+		out := c.layoutBlock(cb, flowIn{bfc: &bfcState{}, cbX: 0, cbW: w, y: 0, hasFixedW: true, fixedW: w, dir: st.Direction, pctW: W, hasPct: true})
 		f := out.frag
 		cl.frag = f
 		cl.h = f.H
+		if w == 0 && cellInCollapsedCols(m, cl) || cl.rs == 1 && m.rows[cl.row].zero {
+			// Content in a collapsed column is not shown and takes no part in
+			// sizing the row (observed in browsers).
+			cb.cache.valid = false
+			cl.h, cl.base, cl.hidden = 0, 0, true
+			continue
+		}
 		cl.base = f.H - cellBottomBP(cb)
 		if f.hasBase {
 			cl.base = f.baseline
@@ -434,6 +446,9 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 			}
 		}
 		h := math.Max(rowBase[r]+below, other)
+		if m.rows[r].zero {
+			h = 0
+		}
 		if v := m.rows[r].specH; v >= 0 {
 			h = math.Max(h, v)
 		}
@@ -486,13 +501,9 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 		}
 	}
 	if hDef {
-		// The specified height covers the captions too; the grid takes
-		// what they leave (observed in browsers).
-		var capsH float64
-		for _, cp := range m.caps {
-			capsH += c.captionOuterHeight(cp, W)
-		}
-		target := hSpec - capsH
+		// The specified height is the grid's; captions come on top
+		// (observed in browsers).
+		target := hSpec
 		for r := range m.rows {
 			if p := m.rows[r].pctH; p >= 0 && !m.rows[r].collapsed {
 				rowH[r] = math.Max(rowH[r], float64(p*math.Max(target-bpV-spaceV, 0))/100)
@@ -504,9 +515,11 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 		}
 		gridH = bpV + spaceV + rowsSum
 		if target > gridH && liveRows > 0 {
+			// Row groups that are not the header or footer take the extra
+			// height (observed in browsers).
 			var rows []int
 			for r := range m.rows {
-				if !m.rows[r].collapsed && m.rows[r].specH < 0 && m.rows[r].pctH < 0 {
+				if !m.rows[r].collapsed && m.rows[r].specH < 0 && m.rows[r].pctH < 0 && !m.inHeaderFooter(r) {
 					rows = append(rows, r)
 				}
 			}
@@ -590,7 +603,11 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 	}
 	for j := range m.cols {
 		cb := m.cols[j].box
-		if cb == nil || m.cols[j].collapsed {
+		if cb == nil {
+			continue
+		}
+		if m.cols[j].collapsed {
+			kids = append(kids, &Fragment{Kind: FragBox, Node: cb.Node, Box: cb, X: colX[j], Y: colTop})
 			continue
 		}
 		kids = append(kids, &Fragment{Kind: FragBox, Node: cb.Node, Box: cb, X: colX[j], Y: colTop, W: colW[j], H: colH})
@@ -743,13 +760,6 @@ func cellBottomBP(b *Box) float64 {
 	return e.bb + e.pb
 }
 
-// captionOuterHeight measures a caption's margin box at table width w.
-func (c *layoutCtx) captionOuterHeight(cp *Box, w float64) float64 {
-	out := c.layoutBlock(cp, flowIn{bfc: &bfcState{}, cbX: 0, cbW: w, y: 0, dir: cp.Style.Direction})
-	cp.cache.valid = false
-	return out.botY + out.endStrut.sum()
-}
-
 // spanningRowCells returns the cells that span several rows, narrow spans
 // first.
 func spanningRowCells(m *tblModel) []int {
@@ -797,4 +807,24 @@ func (c *layoutCtx) tableCellEdges(b *Box, e *edgeSet) {
 	if o := b.bordOv; o != nil {
 		e.bt, e.br, e.bb, e.bl = o[0], o[1], o[2], o[3]
 	}
+}
+
+// cellInCollapsedCols reports whether every column a cell spans is collapsed.
+func cellInCollapsedCols(m *tblModel, cl *tblCell) bool {
+	for j := cl.col; j < cl.col+cl.cs && j < len(m.cols); j++ {
+		if !m.cols[j].collapsed {
+			return false
+		}
+	}
+	return true
+}
+
+// inHeaderFooter reports whether row r belongs to a header or footer group.
+func (m *tblModel) inHeaderFooter(r int) bool {
+	g := m.rows[r].group
+	if g < 0 {
+		return false
+	}
+	d := m.groups[g].box.Style.Display
+	return d == DisplayTableHeaderGroup || d == DisplayTableFooterGroup
 }

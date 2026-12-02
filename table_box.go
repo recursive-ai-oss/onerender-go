@@ -120,6 +120,12 @@ func (p *Page) fixTableChildren(a *Box, kids []*Box) []*Box {
 		run = nil
 	}
 	for _, k := range kids {
+		if k.OutOfFlow && k.Style.Float != FloatNone && pk != DisplayBlock {
+			// A float among table parts has no table role: it ends up in an
+			// anonymous cell (observed in browsers).
+			run = append(run, k)
+			continue
+		}
 		if k.OutOfFlow {
 			if len(run) > 0 && pk == DisplayBlock {
 				run = append(run, k)
