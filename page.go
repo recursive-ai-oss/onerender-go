@@ -64,10 +64,13 @@ type Page struct {
 	vpDep, vpStale bool
 	// pseudoRules says an author rule styles a pseudo-element.
 	pseudoRules bool
-	exch        bool // the document writes lengths in ex or ch somewhere
-	styles      *onehtml.Styles
-	domNode     []NodeID // onehtml node index -> NodeID
-	nodeDOM     []int32  // NodeID -> onehtml node index
+	// flipped lists the scroll containers whose scrollbars changed in the
+	// layout pass under way.
+	flipped []*Box
+	exch    bool // the document writes lengths in ex or ch somewhere
+	styles  *onehtml.Styles
+	domNode []NodeID // onehtml node index -> NodeID
+	nodeDOM []int32  // NodeID -> onehtml node index
 	// csOf is the computed style last applied to each element, by onehtml
 	// node index; styleOpts are the options the cascade was built with.
 	csOf      []*onehtml.ComputedStyle
@@ -176,22 +179,36 @@ func (p *Page) Layout() {
 	forced, auto := forcedBars(ox, oy)
 	bars := barSet{v: forced.v || auto.v && p.vpBars.v, h: forced.h || auto.h && p.vpBars.h}
 	var f *Fragment
-	for iter := 0; ; iter++ {
-		// The viewport's scrollbars narrow the initial containing block, and
-		// what the layout then needs decides which bars show.
-		room := barRoomFor(vst, oy, bars, p.opts.Scrollbars)
-		c := &layoutCtx{p: p, fonts: p.fonts, vw: p.opts.Width - room.l - room.r, vh: p.opts.Height - room.bottom, vl: room.l, ts: p.ts, lim: p.limits}
-		in := flowIn{bfc: &bfcState{}, cbX: 0, cbW: c.vw, cbH: c.vh, cbHDef: true, y: 0}
-		out := c.layoutBlock(p.rootBox, in)
-		f = out.frag
-		f.X, f.Y = out.x, out.topY
-		f.parent = nil
-		f.scr = p.viewportScroll(f, room, bars, ox, oy)
-		want := barSet{v: forced.v || auto.v && f.scr.needV, h: forced.h || auto.h && f.scr.needH}
-		if want == bars || iter >= 3 {
+	for rep := 0; ; rep++ {
+		p.flipped = p.flipped[:0]
+		for iter := 0; ; iter++ {
+			// The viewport's scrollbars narrow the initial containing block, and
+			// what the layout then needs decides which bars show.
+			room := barRoomFor(vst, oy, bars, p.opts.Scrollbars)
+			c := &layoutCtx{p: p, fonts: p.fonts, vw: p.opts.Width - room.l - room.r, vh: p.opts.Height - room.bottom, vl: room.l, ts: p.ts, lim: p.limits}
+			in := flowIn{bfc: &bfcState{}, cbX: 0, cbW: c.vw, cbH: c.vh, cbHDef: true, y: 0}
+			out := c.layoutBlock(p.rootBox, in)
+			f = out.frag
+			f.X, f.Y = out.x, out.topY
+			f.parent = nil
+			f.scr = p.viewportScroll(f, room, bars, ox, oy)
+			want := barSet{v: forced.v || auto.v && f.scr.needV, h: forced.h || auto.h && f.scr.needH}
+			if want == bars || iter >= 3 {
+				break
+			}
+			bars = want
+		}
+		// A scroll container whose bars changed has other intrinsic sizes, which
+		// its ancestors used. Laying out again with the new bars makes the
+		// result the same whether the page was laid out before or not.
+		if len(p.flipped) == 0 || rep >= 3 {
 			break
 		}
-		bars = want
+		for _, fb := range p.flipped {
+			if fb.Parent != nil {
+				fb.Parent.markDirty()
+			}
+		}
 	}
 	p.vpBars = bars
 	p.root = f

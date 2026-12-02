@@ -73,7 +73,17 @@ func (c *layoutCtx) layoutBlock(b *Box, in flowIn) blockOut {
 		b.bars = barSet{}
 		return c.layoutBlockBox(b, in)
 	}
-	bars := barSet{v: forced.v || auto.v && b.bars.v, h: forced.h || auto.h && b.bars.h}
+	// The search for the bars starts from the forced ones whatever the box
+	// showed last, so a box laid out again reaches the bars a first layout
+	// reaches. While it runs, the box's intrinsic sizes follow the bars being
+	// tried.
+	entry := b.bars
+	bars := forced
+	if b.clean() && b.cache.valid {
+		// Nothing changed in the box: its last layout is the answer if the
+		// constraints are the same, and it was reached the same way.
+		bars = barSet{v: forced.v || auto.v && entry.v, h: forced.h || auto.h && entry.h}
+	}
 	var out blockOut
 	// A repeat starts from the state the first pass started from: the boxes
 	// the earlier pass left pending for outer containing blocks, and the
@@ -92,6 +102,10 @@ func (c *layoutCtx) layoutBlock(b *Box, in flowIn) blockOut {
 				c.fq = c.fq[:fqLen]
 			}
 		}
+		if b.bars != bars {
+			b.bars = bars
+			b.intr.valid = false
+		}
 		c.barBox, c.barSt = b, bars
 		out = c.layoutBlockBox(b, in)
 		c.barBox = nil
@@ -107,6 +121,10 @@ func (c *layoutCtx) layoutBlock(b *Box, in flowIn) blockOut {
 	}
 	if bars != b.bars {
 		b.bars = bars
+		b.intr.valid = false
+	}
+	if bars != entry {
+		c.p.flipped = append(c.p.flipped, b)
 		// A box with a bar is wider in intrinsic sizes too.
 		for a := b; a != nil; a = a.Parent {
 			a.intr.valid = false

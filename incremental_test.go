@@ -50,6 +50,7 @@ type incGen struct {
 	extra  []string // declarations drawn on top of incStyles
 	sheet  string   // rules added to incSheet
 	nested bool     // allow floats, positioned and atomic boxes inside inline boxes
+	gen    bool     // edits also set the title attribute that generated content reads
 }
 
 func (g incGen) pick(s []string) string { return s[g.r.Intn(len(s))] }
@@ -196,7 +197,11 @@ func nodeAt(doc *onehtml.Document, path []int) onehtml.Node {
 // has nothing the edit could address.
 func (g incGen) genOp(cur *onehtml.Document) (op incOp, ok bool) {
 	els, texts := editable(cur)
-	kind := g.r.Intn(incOpKinds)
+	kinds := incOpKinds
+	if g.gen {
+		kinds++
+	}
+	kind := g.r.Intn(kinds)
 	pickEl := func() onehtml.Node { return els[g.r.Intn(len(els))] }
 	inl := func(n onehtml.Node) bool { return n.Is("span") || n.Is("b") }
 	budget := 6
@@ -225,6 +230,8 @@ func (g incGen) genOp(cur *onehtml.Document) (op incOp, ok bool) {
 		return incOp{kind, nodePath(el), g.fragment(2, &budget, inl(el))}, true
 	case kind == 7 && len(els) > 1:
 		return incOp{kind, nodePath(pickEl()), ""}, true
+	case kind == 9 && len(els) > 0:
+		return incOp{kind, nodePath(pickEl()), g.pick(incWords)}, true
 	case kind == 8 && len(texts) > 0:
 		return incOp{kind, nodePath(texts[g.r.Intn(len(texts))]), ""}, true
 	}
@@ -259,6 +266,8 @@ func applyOp(ed *onehtml.Editor, doc *onehtml.Document, op incOp) error {
 		return ed.PrependHTML(n, op.arg)
 	case 7, 8:
 		return ed.Remove(n)
+	case 9:
+		return ed.SetAttribute(n, "title", op.arg)
 	}
 	return nil
 }
@@ -329,7 +338,7 @@ func firstDiff(a, b string) string {
 // runIncremental drives one seed: sets random change sets and compares after
 // each. viewportSizes makes some sets also resize the viewport.
 func runIncremental(t *testing.T, seed int64, sets int, resize bool, mode incMode) {
-	g := incGen{r: rand.New(rand.NewSource(seed)), extra: mode.extra, sheet: mode.sheet, nested: mode.nested}
+	g := incGen{r: rand.New(rand.NewSource(seed)), extra: mode.extra, sheet: mode.sheet, nested: mode.nested, gen: mode.gen}
 	fonts := loadTestFonts(t)
 	src := g.document()
 	doc := parseHTML(t, src)
@@ -404,6 +413,7 @@ type incMode struct {
 	extra  []string
 	sheet  string
 	nested bool
+	gen    bool
 }
 
 // The next tests each add one class of declarations. They are pinned to bugs
@@ -424,6 +434,18 @@ func TestIncrementalFloats(t *testing.T) {
 
 func TestIncrementalNestedOutOfInline(t *testing.T) {
 	incrementalMode(t, 5000, false, incMode{extra: []string{"float:left", "display:inline-block", "position:absolute;top:2px;left:3px"}, nested: true})
+}
+
+// incSheetAttrs styles generated content: text, attributes, counters and
+// list items, so edits reach them through classes, structure and attributes.
+const incSheetAttrs = `.c0::before{content:attr(title) "-";color:red}.c1::after{content:" +" counter(n) " ";display:inline-block;width:20px}` +
+	`.c2{counter-increment:n;display:list-item;margin-left:20px}.c3::before{content:counter(n) ". "}.c3{counter-reset:n 3}` +
+	`.c0 span::after{content:"\"" attr(title)}.c2::marker{color:blue}div::first-line{font-weight:bold}p::before{content:open-quote}`
+
+// TestIncrementalGeneratedAttrs adds pseudo-elements, counters, list items and
+// attr() content to the generated documents.
+func TestIncrementalGeneratedAttrs(t *testing.T) {
+	incrementalMode(t, 6000, true, incMode{extra: []string{"counter-increment:n", "display:list-item", "counter-reset:n", "display:inline"}, sheet: incSheetAttrs, gen: true})
 }
 
 func incrementalMode(t *testing.T, base int64, resize bool, m incMode) {
