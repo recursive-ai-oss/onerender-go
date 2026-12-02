@@ -297,3 +297,37 @@ func BenchmarkSubtreeRelayoutDocument(b *testing.B) {
 		_ = ed.SetStyle(row, "height", h, false)
 	})
 }
+
+func BenchmarkLoadFont(b *testing.B) {
+	data := readTestFont(b, "LiberationSans-Regular.ttf")
+	if _, err := LoadFont(data, FontLimits{}); err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		LoadFont(data, FontLimits{})
+	}
+}
+
+func BenchmarkLoadWOFF(b *testing.B) {
+	data := makeWOFF(readTestFont(b, "LiberationSans-Regular.ttf"))
+	if _, err := LoadFont(data, FontLimits{}); err != nil {
+		b.Fatal(err)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		LoadFont(data, FontLimits{})
+	}
+}
+
+func BenchmarkResolveFontChain(b *testing.B) {
+	fs := newFontSet(loadTestFonts(b))
+	st := &Style{FontFamily: []string{"Liberation Sans", "serif"}, FontWeight: 700, FontStretch: 100, FontSize: 16}
+	if fs.resolve(st).primary == nil {
+		b.Fatal("no primary face")
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		fs.resolve(st)
+	}
+}

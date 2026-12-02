@@ -39,6 +39,7 @@ func (p *Page) LoadDocument(doc *onehtml.Document, opts ...onehtml.StyleOption) 
 	if !root.Valid() {
 		return ErrNoRoot
 	}
+	p.collectFontFaces()
 	p.syncNodes(root)
 	p.tree.SetRoot(p.domNode[root.Index()])
 	p.laidOut = false
@@ -54,6 +55,7 @@ func (p *Page) SetViewport(w, h float64) {
 	}
 	p.opts.Width, p.opts.Height = w, h
 	if p.styles != nil && p.doc != nil {
+		p.refreshFontFaces()
 		p.styles = p.styles.WithContext(p.styleContext(), p.styleOpts...)
 		// fixFlexBasis reads the viewport, so every element is converted again.
 		p.restyleChanged(true, nil)
@@ -258,6 +260,9 @@ func (p *Page) Update(newDoc *onehtml.Document, cs *onehtml.ChangeSet) error {
 		return ErrNoRoot
 	}
 	p.doc, p.styles = newDoc, ns
+	if cs.Impact()&onehtml.ImpactStyleSheets != 0 {
+		p.refreshFontFaces()
+	}
 	force := p.noteExCh(cs)
 	// Existing elements first, so that elements the edit adds find their
 	// parents already carrying the new style.
@@ -513,4 +518,24 @@ func (p *Page) hintTargets(cs *onehtml.ChangeSet) map[int]bool {
 		}
 	}
 	return out
+}
+
+// refreshFontFaces reads the document's @font-face rules again after the
+// style sheets or the media environment changed. When the set of faces is
+// different, every box is laid out again, because any text may change.
+func (p *Page) refreshFontFaces() {
+	old := p.fonts
+	p.collectFontFaces()
+	if p.fonts == old || p.rootBox == nil {
+		return
+	}
+	stack := []*Box{p.rootBox}
+	for len(stack) > 0 {
+		b := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		b.dirty, b.sub = true, true
+		b.intr.valid, b.cache.valid = false, false
+		stack = append(stack, b.Children...)
+	}
+	p.tree.dirty = true
 }

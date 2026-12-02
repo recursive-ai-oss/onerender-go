@@ -107,3 +107,19 @@ func TestSetViewportRestylesViewportUnits(t *testing.T) {
 	p.Layout()
 	wantRect(t, p, "a", 0, 0, 500, 200)
 }
+
+func TestStyleSheetEditEqualsFull(t *testing.T) {
+	src := `<style>p{margin:0}</style><body><p>one two three</p><p class=x>four</p></body>`
+	edit := func(ed *onehtml.Editor, d *onehtml.Document) {
+		var tx onehtml.Node
+		for n := range d.DocumentElement().Descendants() {
+			if n.Kind() == onehtml.TextNode && n.Parent().Is("style") {
+				tx = n
+			}
+		}
+		_ = ed.ReplaceText(tx, `p{margin:9px;font-size:24px}.x{border:2px solid}`)
+	}
+	if diff := editDiff(t, src, edit); diff != "" {
+		t.Fatal(diff)
+	}
+}
