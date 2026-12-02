@@ -393,6 +393,11 @@ type Style struct {
 	// Table holds the table properties.
 	Table TableStyle
 
+	// firstLine and firstLetter are the styles of the ::first-line and
+	// ::first-letter pseudo-elements of a block container, nil when no rule
+	// styles them.
+	firstLine, firstLetter *Style
+
 	fontKw int8 // font-size keyword index + 1 when the size came from a keyword
 }
 

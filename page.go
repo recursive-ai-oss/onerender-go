@@ -208,6 +208,7 @@ func (p *Page) syncNodes(root onehtml.Node, fresh bool) {
 				fixDeclared(st, cs, p.parentStyle(f.parent), p.styles, n, p.fonts, p.exch, p.opts.DevicePixelRatio)
 				fixFlexBasis(st, cs, p.opts.Width, p.opts.Height)
 				applyHints(st, n, p.styles, p.opts.DevicePixelRatio)
+				p.attachFirstStyles(st, n)
 			} else {
 				st = NewStyle()
 			}

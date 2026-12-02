@@ -63,6 +63,9 @@ type flowIn struct {
 	// autoH makes the block lay out as if its height were auto, so a flex
 	// container can measure the content height of an item.
 	autoH bool
+	// first carries the ::first-line and ::first-letter styles a parent
+	// hands to its first in-flow block child.
+	first firstStyles
 }
 
 // pct returns the width percentages of the box's width, margins and paddings
@@ -109,6 +112,7 @@ type cacheKey struct {
 	pctW                                        float64
 	autoH                                       bool
 	bars                                        barSet
+	first                                       firstStyles
 }
 
 // pendingPos is an absolutely positioned box waiting for its containing

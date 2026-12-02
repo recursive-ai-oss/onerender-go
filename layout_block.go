@@ -118,7 +118,7 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 	e := resolveEdges(st, in.pct())
 	c.tableCellEdges(b, &e)
 
-	key := cacheKey{cbW: in.cbW, cbH: in.cbH, cbHDef: in.cbHDef, fixedW: in.fixedW, fixedH: in.fixedH, hasFixedW: in.hasFixedW, hasFixedH: in.hasFixedH, shrink: in.shrink, indef: in.cbWIndef, strut: in.strut, dir: in.dir, pctW: in.pct(), bars: bars, autoH: in.autoH}
+	key := cacheKey{cbW: in.cbW, cbH: in.cbH, cbHDef: in.cbHDef, fixedW: in.fixedW, fixedH: in.fixedH, hasFixedW: in.hasFixedW, hasFixedH: in.hasFixedH, shrink: in.shrink, indef: in.cbWIndef, strut: in.strut, dir: in.dir, pctW: in.pct(), bars: bars, autoH: in.autoH, first: in.first}
 	if b.cache.valid && b.clean() && b.cache.key == key && (bfcRoot || len(in.bfc.floats) == 0) && st.Clear == ClearNone && len(c.fq) == 0 {
 		return c.fromCache(b, in)
 	}
@@ -326,7 +326,7 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 			top = cursor + strut.sum()
 		}
 		strut = marginStrut{}
-		res := c.layoutInline(b, inlineIn{bfc: cbfc, x: cx0, w: contentW, y: top, dir: childDir, cbH: childCBH, cbHDef: childCBHDef, holder: boxFrag, originX: originX, originY: originY, pendIdx: len(c.pend) - 1})
+		res := c.layoutInline(b, inlineIn{bfc: cbfc, x: cx0, w: contentW, y: top, dir: childDir, cbH: childCBH, cbHDef: childCBHDef, holder: boxFrag, originX: originX, originY: originY, pendIdx: len(c.pend) - 1, first: firstOf(st, in.first)})
 		kids = append(kids, res.lines...)
 		cursor = top + res.height
 		// Lines of no height (an empty inline box alone) leave the block empty
@@ -359,6 +359,8 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 			deferred = append(deferred, deferredPos{box: a.box, x: cx0 + a.x, y: cy + a.y, fixed: a.box.Style.Position == PositionFixed, sx: a.sx, sy: a.sy})
 		}
 	} else {
+		blockFirst := firstOf(st, in.first)
+		firstGiven := blockFirst == (firstStyles{})
 		placeFloat := func(fb *Box, fy float64) {
 			fo := c.layoutFloat(fb, floatIn{bfc: cbfc, cbL: cx0, cbR: cx0 + contentW, y: fy, cbW: contentW, dir: childDir, cbH: childCBH, cbHDef: childCBHDef})
 			kids = append(kids, fo)
@@ -400,6 +402,9 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 			// A block that makes a formatting context beside floats must
 			// not overlap them (CSS 2.2 section 9.5).
 			cin := flowIn{bfc: cbfc, cbX: cx0, cbW: contentW, cbH: childCBH, cbHDef: childCBHDef, y: sa, strut: strut, dir: childDir}
+			if !firstGiven {
+				cin.first, firstGiven = blockFirst, true
+			}
 			if isBFCRoot(ch, false) && ch.Kind != BoxReplaced && !ch.OutOfFlow {
 				if len(c.fq) > 0 {
 					ce := resolveEdges(ch.Style, contentW)
