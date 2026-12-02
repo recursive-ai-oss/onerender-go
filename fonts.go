@@ -85,6 +85,7 @@ type Fonts struct {
 	byName   map[string][]*FontFace
 	fallback []*FontFace
 	generic  map[string]string
+	files    map[string]bool // package files added, by name
 	gen      int
 }
 
