@@ -64,6 +64,9 @@ func (p *Page) resolveGenerated() {
 		if n.pseudo != PseudoNone {
 			insts, quoteDepth = p.fillPseudo(id, insts, parent, quoteDepth)
 		}
+		if ps := p.paged; ps != nil && ps.wanted[id] {
+			ps.counterAt[id] = append(ps.counterAt[id][:0], insts...)
+		}
 		f.ownEnd = len(insts)
 		return true
 	}
@@ -268,6 +271,11 @@ func (p *Page) fillPseudo(id NodeID, insts []counterInst, parent NodeID, quoteDe
 type genPart struct {
 	text  string
 	image string
+	// leader marks a leader (CSS Generated Content for Paged Media 3 section
+	// 3): an inline box whose width is chosen by the page layer so that it
+	// fills its line; text is its pattern and key names it.
+	leader bool
+	key    leaderKey
 }
 
 func (p *Page) contentParts(items []contentItem, owner NodeID, st *Style, insts []counterInst, parent NodeID, quoteDepth int) ([]genPart, []counterInst, int) {
@@ -354,6 +362,11 @@ func (p *Page) contentParts(items []contentItem, owner NodeID, st *Style, insts 
 				flush()
 			}
 			parts = append(parts, genPart{image: it.s})
+		case contentTargetCounter, contentTargetCounters, contentTargetText:
+			add(p.targetText(owner, it))
+		case contentLeader:
+			flush()
+			parts = append(parts, genPart{leader: true, text: it.s, key: leaderKey{owner, len(parts)}})
 		}
 		started = true
 	}
@@ -425,9 +438,12 @@ func (p *Page) setGenChildren(id NodeID, parts []genPart) {
 	n := &t.nodes[id]
 	sig := make([]byte, 0, len(parts))
 	for _, g := range parts {
-		if g.image != "" {
+		switch {
+		case g.image != "":
 			sig = append(sig, 'i')
-		} else {
+		case g.leader:
+			sig = append(sig, 'l')
+		default:
 			sig = append(sig, 't')
 		}
 	}
@@ -437,9 +453,12 @@ func (p *Page) setGenChildren(id NodeID, parts []genPart) {
 			if c == NoNode {
 				break
 			}
-			if g.image != "" {
+			switch {
+			case g.image != "":
 				t.SetAttr(c, "src", g.image)
-			} else {
+			case g.leader:
+				t.SetStyle(c, p.leaderStyle(n.style, g.key))
+			default:
 				t.SetText(c, g.text)
 			}
 			c = t.nodes[c].next
@@ -453,7 +472,12 @@ func (p *Page) setGenChildren(id NodeID, parts []genPart) {
 		c = nx
 	}
 	for _, g := range parts {
-		if g.image != "" {
+		if g.leader {
+			lc := t.NewElement("span", p.leaderStyle(n.style, g.key))
+			t.SetAttr(lc, "data-leader", strconv.Itoa(int(g.key.owner))+"."+strconv.Itoa(g.key.index))
+			t.AppendChild(lc, t.NewText(g.text))
+			t.AppendChild(id, lc)
+		} else if g.image != "" {
 			st := NewStyle()
 			st.InheritFrom(n.style)
 			ic := t.NewElement("img", st)
