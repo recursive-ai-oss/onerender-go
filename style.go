@@ -376,8 +376,41 @@ type Style struct {
 	// inline-level before it was blockified.
 	OriginalInline bool
 
+	// Multi-column layout (CSS Multi-column 1). ColumnCount is 0 for auto;
+	// ColumnWidth is meaningful when ColumnWidthSet. ColumnGap is auto for
+	// normal (1em).
+	ColumnCount     int
+	ColumnWidth     float64
+	ColumnWidthSet  bool
+	ColumnGap       Length
+	ColumnFill      ColumnFill
+	ColumnSpanAll   bool
+	ColumnRuleWidth float64
+	ColumnRuleStyle BorderStyle
+	ColumnRuleColor Color
+	// Fragmentation (CSS Fragmentation 3). Orphans and Widows are inherited.
+	BreakBefore, BreakAfter, BreakInside BreakValue
+	Orphans, Widows                      int
+	BoxDecorationClone                   bool
+
+	// Generated content and lists (CSS Generated Content 3, CSS Lists 3):
+	// the computed text of quotes, counter-reset, counter-increment and
+	// counter-set, and of list-style-image.
+	Quotes                                     string
+	CounterReset, CounterIncrement, CounterSet string
+	ListStyleImage                             string
+
+	// Replaced content (CSS Images 3): object-fit and object-position.
+	ObjectFit      ObjectFit
+	ObjectPosition [2]Length
+
 	// Table holds the table properties.
 	Table TableStyle
+
+	// firstLine and firstLetter are the styles of the ::first-line and
+	// ::first-letter pseudo-elements of a block container, nil when no rule
+	// styles them.
+	firstLine, firstLetter *Style
 
 	fontKw int8 // font-size keyword index + 1 when the size came from a keyword
 }
@@ -397,6 +430,9 @@ func (s *Style) setInitial() {
 		FontFamily: []string{"serif"}, LineHeightNormal: true,
 		Color:           Color{0, 0, 0, 1},
 		TabSize:         8,
+		Orphans:         2,
+		Widows:          2,
+		ObjectPosition:  [2]Length{PercentLength(50), PercentLength(50)},
 		TextAlign:       TextAlignStart,
 		TextAlignLast:   TextAlignAuto,
 		TransformOrigin: [2]Length{PercentLength(50), PercentLength(50)},
@@ -436,6 +472,9 @@ func (s *Style) InheritFrom(p *Style) {
 	s.Collapse, s.NoWrap, s.OverflowWrap, s.WordBreak, s.LineBreakAnywhere = p.Collapse, p.NoWrap, p.OverflowWrap, p.WordBreak, p.LineBreakAnywhere
 	s.Hyphens, s.TextTransform, s.TabSize, s.TabSizeIsLength = p.Hyphens, p.TextTransform, p.TabSize, p.TabSizeIsLength
 	s.ListStylePosition, s.ListStyleType = p.ListStylePosition, p.ListStyleType
+	s.ListStyleImage, s.Quotes = p.ListStyleImage, p.Quotes
+	s.Orphans, s.Widows = p.Orphans, p.Widows
+
 	s.Table.inheritFrom(&p.Table)
 }
 
