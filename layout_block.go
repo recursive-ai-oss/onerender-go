@@ -227,10 +227,12 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 	}
 
 	hSpec, hDef := c.heightSpec(b, &e, &in)
+	aspectH := false
 	if !hDef && st.AspectRatio > 0 && st.Height.Kind == LengthAuto && !in.hasFixedH {
 		// aspect-ratio supplies the height when the width is definite (CSS
 		// Sizing 4 section 5.1).
 		hSpec, hDef = contentFromAspect(st, contentW, &e), true
+		aspectH = st.MinHeight.Kind == LengthAuto && ovx == OverflowVisible && ovy == OverflowVisible
 	}
 	minH, maxH := c.heightLimits(b, &e, &in)
 
@@ -291,6 +293,7 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 		// Lines resolve the strut: the first line starts at the collapsed
 		// margin position.
 		top := cursor + strut.sum()
+		wasUnknown, cursor0, strut0 := !byKnown, cursor, strut
 		if !byKnown {
 			// nothing before the first line: the box's top edge is here
 			by = top
@@ -319,6 +322,12 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 		}
 		for _, p := range res.abs {
 			deferred = append(deferred, deferredPos{box: p.box, x: p.x, y: p.y, fixed: p.fixed, rtl: p.rtl, cb: p.cb})
+		}
+		if wasUnknown && !hasContent && topAdjoin && !bfcRoot {
+			// An empty line leaves the block empty: its margins stay open
+			// to collapse through it, as for a block without inline content.
+			byKnown, strut, cursor = false, strut0, cursor0
+			cy = in.y
 		}
 	} else {
 		placeFloat := func(fb *Box, fy float64) {
@@ -453,6 +462,11 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 		contentTop = 0
 	}
 	if hDef && !(through && hSpec == 0) {
+		if aspectH && hasContent {
+			// The automatic minimum height of a box with a preferred aspect
+			// ratio is its content height (CSS Sizing 4 section 5.1).
+			hSpec = math.Max(hSpec, cursor+strut.sum()-contentTop)
+		}
 		contentBottom = contentTop + clampSize(hSpec, minH, maxH)
 		endStrut = marginStrut{}.add(e.mb)
 	} else if through {
@@ -611,6 +625,28 @@ func (c *layoutCtx) pendIndex(fixed bool) int {
 		}
 	}
 	return i
+}
+
+// ratioDefiniteHeight returns the content height of a box with a preferred
+// aspect ratio whose height is specified, which then fixes its automatic
+// width.
+func (c *layoutCtx) ratioDefiniteHeight(b *Box, e *edgeSet, in *flowIn) (float64, bool) {
+	if b.Style.AspectRatio <= 0 || in.hasFixedH {
+		return 0, false
+	}
+	if b.Style.Height.Kind == LengthAuto {
+		return 0, false
+	}
+	return c.heightSpec(b, e, in)
+}
+
+// aspectWidth converts a content height to the content width the
+// preferred aspect ratio gives.
+func aspectWidth(st *Style, contentH float64, e *edgeSet) float64 {
+	if st.BoxSizing == BoxSizingBorder {
+		return math.Max(0, (contentH+e.bpV())*st.AspectRatio-e.bpH())
+	}
+	return contentH * st.AspectRatio
 }
 
 func contentFromAspect(st *Style, contentW float64, e *edgeSet) float64 {

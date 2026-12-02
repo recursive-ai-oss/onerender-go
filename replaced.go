@@ -263,6 +263,10 @@ func (c *layoutCtx) replacedSize(b *Box, e *edgeSet, cbW, cbH float64, cbHDef bo
 		}
 	default:
 		switch {
+		case info.hasW && info.hasH && ratio > 0 && info.ratio > 0 && ratio != info.ratio:
+			// A declared ratio replaces the natural one; the natural width
+			// stays (CSS Sizing 4 section 5.1).
+			w, h = nw, nw/ratio
 		case info.hasW && info.hasH:
 			w, h = nw, nh
 		case info.hasW && ratio > 0:

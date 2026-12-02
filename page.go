@@ -648,7 +648,12 @@ func (p *Page) syncPseudos(id NodeID, n onehtml.Node) {
 			}
 		}
 		if ps == nil && k.which == PseudoMarker {
-			continue // the pass decides about markers
+			// Without a cascaded marker style the generated-content pass
+			// supplies one; here only the item/non-item change is applied,
+			// so a box that stopped being a list item loses its marker
+			// even inside a subtree the pass never enters.
+			p.syncMarker(id)
+			continue
 		}
 		t.SetPseudo(id, k.which, ps)
 	}

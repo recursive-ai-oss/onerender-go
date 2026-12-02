@@ -35,6 +35,10 @@ func (c *layoutCtx) intrinsicBox(b *Box) (min, max float64) {
 				if ch.Style.Float != FloatNone {
 					cmin, cmax := c.contribution(ch)
 					min = math.Max(min, cmin)
+					if ch.Style.Clear != ClearNone {
+						// A cleared float starts a new row of floats.
+						floatRun = 0
+					}
 					floatRun += cmax
 					max = math.Max(max, floatRun)
 				}
@@ -96,9 +100,9 @@ func (c *layoutCtx) inlineIntrinsic(b *Box) (min, max float64) {
 	c.buildAtoms(pa)
 	line := 0.0 // width of the current line (max-content)
 	lineTrail := 0.0
+	lineFloats := 0
 	chunk := 0.0 // width of the current chunk (min-content)
 	chunkTrail := 0.0
-	floatRun := 0.0
 	flushChunk := func() {
 		if w := chunk - chunkTrail; w > min {
 			min = w
@@ -109,7 +113,7 @@ func (c *layoutCtx) inlineIntrinsic(b *Box) (min, max float64) {
 		if w := line - lineTrail; w > max {
 			max = w
 		}
-		line, lineTrail = 0, 0
+		line, lineTrail, lineFloats = 0, 0, 0
 	}
 	for k := range pa.atoms {
 		a := &pa.atoms[k]
@@ -119,10 +123,15 @@ func (c *layoutCtx) inlineIntrinsic(b *Box) (min, max float64) {
 			if cmin > min {
 				min = cmin
 			}
-			floatRun += cmax
-			if floatRun > max {
-				max = floatRun
+			if pa.items[a.item].box.Style.Clear != ClearNone && lineFloats > 0 {
+				// A cleared float starts a new row once floats precede it.
+				flushLine()
 			}
+			lineFloats++
+			// A float shares its line with the text around it (CSS 2.2
+			// section 9.5).
+			line += cmax
+			lineTrail = 0
 			continue
 		case aAbs:
 			continue
@@ -156,7 +165,6 @@ func (c *layoutCtx) inlineIntrinsic(b *Box) (min, max float64) {
 		if a.kind == aBreak || a.kind == aText && a.e > a.s && pa.ps[a.e-1] == '\n' && pa.brk[a.e]&2 != 0 {
 			flushChunk()
 			flushLine()
-			floatRun = 0
 		}
 	}
 	flushChunk()

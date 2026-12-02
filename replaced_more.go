@@ -78,8 +78,14 @@ func (p *Page) replacedInfoOf(id NodeID) *replacedInfo {
 	case "audio":
 		return &replacedInfo{w: 300, h: 54, hasW: true, hasH: true}
 	}
-	// video, iframe and object without content: 300 by 150.
-	return &replacedInfo{w: 300, h: 150, hasW: true, hasH: true, ratio: 2}
+	// video, iframe and object without content: 300 by 150. Only video
+	// keeps that shape when one side is set; frames and objects have no
+	// intrinsic ratio (observed in browsers).
+	info := &replacedInfo{w: 300, h: 150, hasW: true, hasH: true}
+	if t.nodes[id].tag == "video" {
+		info.ratio = 2
+	}
+	return info
 }
 
 // attrPx reads a length attribute as px; percentages and other units give

@@ -303,12 +303,29 @@ func (c *layoutCtx) resolveInlineSize(b *Box, e *edgeSet, in *flowIn, shrink boo
 			default: // auto, stretch, unresolvable percentages
 				if replacedLike(b) {
 					cw = c.replacedWidth(b, e, in)
+				} else if hv, ok := c.ratioDefiniteHeight(b, e, in); ok && w.Kind == LengthAuto {
+					// A definite height gives an automatic width through the
+					// preferred aspect ratio (CSS Sizing 4 section 5.1).
+					cw = aspectWidth(st, hv, e)
 				} else if shrink && w.Kind != LengthStretch {
 					mn, mx := c.intrinsicBox(b)
 					avail := math.Max(0, fixedCB-ml-mr-bp)
 					cw = math.Min(mx, math.Max(mn, avail))
 				} else {
 					cw = math.Max(0, fixedCB-ml-mr-bp)
+				}
+			}
+		}
+		if st.AspectRatio > 0 && w.Kind == LengthAuto && !replacedLike(b) {
+			// An automatic width takes the height limits through the ratio
+			// (CSS Sizing 4 section 5.1; observed in browsers for blocks).
+			if _, ok := c.ratioDefiniteHeight(b, e, in); !ok {
+				minH, maxH := c.heightLimits(b, e, in)
+				if !math.IsInf(maxH, 1) {
+					cw = math.Min(cw, aspectWidth(st, maxH, e))
+				}
+				if minH > 0 {
+					cw = math.Max(cw, aspectWidth(st, minH, e))
 				}
 			}
 		}
