@@ -1093,7 +1093,7 @@ func parseMaskShorthandLayer(s string, cur Color) MaskLayerSpec {
 	var sizeText string
 	slash := false
 	boxes := 0
-	for _, w := range fieldsTop(s) {
+	for _, w := range fieldsTop(spaceSlashes(s)) {
 		switch w {
 		case "/":
 			slash = true
@@ -1446,4 +1446,40 @@ func parseTextOverflow(v string) string {
 		}
 	}
 	return out
+}
+
+// spaceSlashes puts spaces around the slashes outside parentheses and
+// quotes, so "0 0/50% 100%" reads as position, slash, size.
+func spaceSlashes(s string) string {
+	var b []byte
+	depth := 0
+	var quote byte
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case quote != 0:
+			if c == quote {
+				quote = 0
+			}
+		case c == '"' || c == '\'':
+			quote = c
+		case c == '(':
+			depth++
+		case c == ')':
+			depth--
+		case c == '/' && depth == 0:
+			if b == nil {
+				b = append(b, s[:i]...)
+			}
+			b = append(b, " / "...)
+			continue
+		}
+		if b != nil {
+			b = append(b, c)
+		}
+	}
+	if b == nil {
+		return s
+	}
+	return string(b)
 }

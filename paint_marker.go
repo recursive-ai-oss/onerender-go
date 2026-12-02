@@ -1,6 +1,10 @@
 package onerender
 
-import "math"
+import (
+	"math"
+
+	"recursiveai.org/go/onefont"
+)
 
 // paintMarkerShape draws the shape of a list marker whose type is a symbol
 // (disc, circle, square, disclosure-open, disclosure-closed). Text and image
@@ -163,3 +167,34 @@ func (q *painter) paintColumnRules(f *Fragment, ox, oy float64) {
 		prev = c
 	}
 }
+
+// appendGlyphPath adds a glyph outline, scaled by k and moved to the pen
+// position (x, y) on the baseline; font units run up, the page runs down.
+func appendGlyphPath(pb *PathBuilder, p onefont.Path, x, y, k float64) {
+	pt := func(q onefont.Point) (float64, float64) {
+		return x + float64(q.X)*k, y - float64(q.Y)*k
+	}
+	for _, s := range p.Segments {
+		switch s.Kind {
+		case onefont.PathMove:
+			px, py := pt(s.Pts[0])
+			pb.MoveTo(px, py)
+		case onefont.PathLine:
+			px, py := pt(s.Pts[0])
+			pb.LineTo(px, py)
+		case onefont.PathQuad:
+			cx, cy := pt(s.Pts[0])
+			px, py := pt(s.Pts[1])
+			pb.QuadTo(cx, cy, px, py)
+		case onefont.PathCubic:
+			c1x, c1y := pt(s.Pts[0])
+			c2x, c2y := pt(s.Pts[1])
+			px, py := pt(s.Pts[2])
+			pb.CubicTo(c1x, c1y, c2x, c2y, px, py)
+		case onefont.PathClose:
+			pb.Close()
+		}
+	}
+}
+
+func onefontGlyph(g uint16) onefont.GlyphID { return onefont.GlyphID(g) }

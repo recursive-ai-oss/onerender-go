@@ -12,6 +12,15 @@ type boxGeom struct {
 	// collapsed is set for a box whose borders a collapsing table paints
 	// through its cells: the table, its rows, groups and columns.
 	collapsed bool
+	// frag and fx, fy are the box's fragment and border-box origin, for
+	// background-clip: text.
+	frag   *Fragment
+	fx, fy float64
+	// loc is the area background-attachment: local positions against: the
+	// padding box grown to the scrollable overflow and moved with the scroll
+	// offset; valid when hasLoc.
+	loc    Rect
+	hasLoc bool
 }
 
 // collapsedBorders reports whether a table, row group, row or column box
@@ -64,6 +73,12 @@ func (q *painter) geomOf(f *Fragment, x, y float64) boxGeom {
 		g.bw[i] = borderUsed(st, i)
 	}
 	g.collapsed = collapsedBorders(f.Box)
+	g.frag, g.fx, g.fy = f, x, y
+	if f.scr != nil {
+		sx, sy := q.p.scrollShift(f)
+		g.loc = Rect{x + f.scr.cx + sx, y + f.scr.cy + sy, math.Max(f.scr.cw, f.scr.sw), math.Max(f.scr.ch, f.scr.sh)}
+		g.hasLoc = true
+	}
 	switch {
 	case f.Box.collB != nil:
 		// A cell of a collapsing table paints the inner half of the border
@@ -278,10 +293,19 @@ func (q *painter) paintBackground(node NodeID, st *Style, g *boxGeom, canvas boo
 		if canvas {
 			r, rr = g.bb, Radii{}
 		}
-		q.fillBox(node, partBackground, 0, r, rr, SolidPaint(st.BackgroundColor))
+		if n := len(ps.Layers); n > 0 && ps.Layers[n-1].Clip == AreaText {
+			q.withTextClip(node, g, 90, func() { q.fillBox(node, partBackground, 0, r, rr, SolidPaint(st.BackgroundColor)) })
+		} else {
+			q.fillBox(node, partBackground, 0, r, rr, SolidPaint(st.BackgroundColor))
+		}
 	}
 	for i := len(ps.Layers) - 1; i >= 0; i-- {
-		if ly := &ps.Layers[i]; !ly.Image.IsNone() && ly.Clip != AreaText {
+		ly := &ps.Layers[i]
+		switch {
+		case ly.Image.IsNone():
+		case ly.Clip == AreaText:
+			q.withTextClip(node, g, i, func() { q.paintLayer(node, st, g, ly, i, canvas) })
+		default:
 			q.paintLayer(node, st, g, ly, i, canvas)
 		}
 	}
@@ -367,6 +391,8 @@ func (q *painter) paintLayer(node NodeID, st *Style, g *boxGeom, ly *BgLayer, id
 	}
 	if ly.AttachFixed {
 		orgR = Rect{0, 0, q.vpW, q.vpH}
+	} else if ly.AttachLocal && g.hasLoc && !canvas {
+		orgR = g.loc
 	}
 	if !(clipR.W > 0 && clipR.H > 0) {
 		return
@@ -619,4 +645,73 @@ func (q *painter) tablePartCells(f *Fragment, x, y float64) (cells []Rect, ok bo
 		cells[i], cells[j] = cells[j], cells[i]
 	}
 	return cells, true
+}
+
+// withTextClip runs paint with everything cut to the glyph outlines of the
+// box's text, for background-clip: text (CSS Backgrounds 4 section 3.5). A box
+// with no text paints nothing.
+func (q *painter) withTextClip(node NodeID, g *boxGeom, idx int, paint func()) {
+	if g.frag == nil {
+		return
+	}
+	p, ok := q.textOutline(g.frag, g.fx, g.fy)
+	if !ok || len(p.Verbs) == 0 {
+		return
+	}
+	if q.l.PushClipPath(q.uid(node, partClip, 300+idx), p, FillNonZero) != nil {
+		return
+	}
+	paint()
+	q.l.PopClip()
+}
+
+// textOutline collects the outlines of all glyphs of the text fragments under
+// f, in the space the fragment is painted in. ok is false when the outline
+// would be larger than the bound.
+func (q *painter) textOutline(f *Fragment, x, y float64) (Path, bool) {
+	const maxCoords = 1 << 20
+	var pb PathBuilder
+	type frame struct {
+		f    *Fragment
+		x, y float64
+	}
+	stack := []frame{{f, x, y}}
+	for len(stack) > 0 {
+		fr := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		c := fr.f
+		if c.Kind == FragText && c.Box != nil {
+			met := q.p.fonts.resolve(c.Box.Style).metrics(c.Box.Style.FontSize)
+			base := fr.y + met.ascent
+			pen := fr.x
+			for _, r := range c.Runs {
+				if r.Face == nil {
+					continue
+				}
+				k := r.Face.scale(r.Size)
+				for i, gid := range r.Glyphs {
+					gp, err := r.Face.Face.GlyphPath(onefontGlyph(gid))
+					if err != nil {
+						pen += r.Advances[i]
+						continue
+					}
+					gx, gy := pen, base
+					if r.OffsetX != nil {
+						gx += r.OffsetX[i]
+						gy += r.OffsetY[i]
+					}
+					appendGlyphPath(&pb, gp, gx, gy, k)
+					pen += r.Advances[i]
+					if len(pb.P.Coords) > maxCoords {
+						return Path{}, false
+					}
+				}
+			}
+		}
+		for i := len(c.Children) - 1; i >= 0; i-- {
+			ch := c.Children[i]
+			stack = append(stack, frame{ch, fr.x + ch.X, fr.y + ch.Y})
+		}
+	}
+	return pb.P, true
 }
