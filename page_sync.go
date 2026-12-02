@@ -26,6 +26,7 @@ func (p *Page) LoadDocument(doc *onehtml.Document, opts ...onehtml.StyleOption) 
 	p.doc = doc
 	p.exch = docUsesExCh(doc)
 	p.vpDep, p.vpStale = docViewportDependent(doc), false
+	p.pseudoRules = docHasPseudoRules(doc)
 	p.styleOpts = p.styleOpts[:0]
 	if p.opts.NoUserAgentStyles {
 		p.styleOpts = append(p.styleOpts, onehtml.WithUserAgentStylesheet(false))
@@ -84,6 +85,12 @@ func (p *Page) styleOf(n onehtml.Node, cs *onehtml.ComputedStyle, parent NodeID)
 	fixDeclared(st, cs, ps, p.styles, n, p.fonts, p.exch, p.opts.DevicePixelRatio)
 	fixFlexBasis(st, cs, p.opts.Width, p.opts.Height)
 	applyHints(st, n, p.styles, p.opts.DevicePixelRatio)
+	p.attachFirstStyles(st, n)
+	if p.opts.NoUserAgentStyles && n.Is("head") {
+		// The document head makes no box even without the user-agent sheet
+		// (HTML Standard section 15.3.1, hidden elements).
+		st.Display = DisplayNone
+	}
 	return st
 }
 
@@ -99,7 +106,20 @@ func (p *Page) syncElementStyle(id NodeID, n onehtml.Node, parent NodeID) {
 		return
 	}
 	p.csOf[idx] = cs
-	p.tree.SetStyle(id, p.styleOf(n, cs, parent))
+	p.setElementStyle(id, p.styleOf(n, cs, parent), n)
+}
+
+// setElementStyle gives element id its new style and brings its generated
+// pseudo-elements in line with it.
+func (p *Page) setElementStyle(id NodeID, st *Style, n onehtml.Node) {
+	t := p.tree
+	if old := t.nodes[id].style; old != nil && old.Display != DisplayNone && st.Display == DisplayNone {
+		// What a subtree generated while it showed does not exist once it has
+		// no boxes, as in a first layout.
+		p.clearGenerated(id)
+	}
+	t.SetStyle(id, st)
+	p.syncPseudos(id, n)
 }
 
 // syncNodes copies the DOM subtree at root into the styled tree, creating
@@ -191,6 +211,7 @@ func (p *Page) newStyledElement(n onehtml.Node, parent NodeID) NodeID {
 		t.nodes[id].attrs = append(t.nodes[id].attrs, Attr{Name: a.Name(), Value: a.Value()})
 	}
 	p.bind(id, n)
+	p.syncPseudos(id, n)
 	return id
 }
 
@@ -227,6 +248,7 @@ func (p *Page) reconcileChildren(id NodeID, kids []onehtml.Node) (created []oneh
 		}
 		want = append(want, cid)
 	}
+	want = t.wantWithPseudos(id, want)
 	cur := t.nodes[id].first
 	for _, w := range want {
 		if cur == w {
@@ -275,7 +297,20 @@ func (p *Page) Update(newDoc *onehtml.Document, cs *onehtml.ChangeSet) error {
 	}
 	// Existing elements first, so that elements the edit adds find their
 	// parents already carrying the new style.
-	p.restyleChanged(force, p.hintTargets(cs))
+	if cs.Impact()&onehtml.ImpactStyleSheets != 0 {
+		p.pseudoRules = docHasPseudoRules(p.doc)
+	}
+	extra := p.hintTargets(cs)
+	if p.pseudoRules && pseudoAffecting(cs) {
+		// A rule for a pseudo-element matches through the same context as the
+		// element's own, but the cascade reports only changes of the element's
+		// style, so every element is asked again.
+		extra = map[int]bool{}
+		for idx := 1; idx < len(p.domNode); idx++ {
+			extra[idx] = true
+		}
+	}
+	p.restyleChanged(force, extra)
 	p.applyChanges(cs)
 	if rid := p.domNode[root.Index()]; p.tree.root != rid {
 		p.tree.SetRoot(rid)
@@ -344,6 +379,11 @@ func attrQuiet(name string) bool {
 	}
 	return false
 }
+
+// attrQuiet reports whether a change of the attribute needs no relayout. A
+// document with generated content reads attributes through attr(), so for it
+// every change counts.
+func (p *Page) attrQuiet(name string) bool { return !p.pseudoRules && attrQuiet(name) }
 
 // applyChanges follows the structure, text and attribute entries of a change
 // set in the styled tree.
@@ -424,9 +464,9 @@ func (p *Page) syncAttrs(n onehtml.Node, ch onehtml.Change) {
 		}
 		switch {
 		case a.HasNew:
-			p.tree.setAttr(id, a.Name, a.New, attrQuiet(a.Name))
+			p.tree.setAttr(id, a.Name, a.New, p.attrQuiet(a.Name))
 		default:
-			p.tree.removeAttr(id, a.Name, attrQuiet(a.Name))
+			p.tree.removeAttr(id, a.Name, p.attrQuiet(a.Name))
 		}
 	}
 }
@@ -492,7 +532,8 @@ func (p *Page) restyleChanged(force bool, extra map[int]bool) {
 	for _, c := range changed {
 		id := p.domNode[c.idx]
 		p.csOf[c.idx] = c.cs
-		t.SetStyle(id, p.styleOf(p.doc.NodeAt(c.idx), c.cs, t.nodes[id].parent))
+		n := p.doc.NodeAt(c.idx)
+		p.setElementStyle(id, p.styleOf(n, c.cs, t.nodes[id].parent), n)
 	}
 }
 
@@ -673,4 +714,44 @@ func hasViewportUnit(s string) bool {
 func hasAttr(n onehtml.Node, name string) bool {
 	_, ok := n.Attribute(name)
 	return ok
+}
+
+// pseudoAffecting reports whether an edit can change which pseudo-element
+// rules match some element: anything but a change of text outside style
+// sheets.
+func pseudoAffecting(cs *onehtml.ChangeSet) bool {
+	if cs.Impact()&onehtml.ImpactStyleSheets != 0 {
+		return true
+	}
+	for _, ch := range cs.Changes {
+		if ch.Kind&^onehtml.ChangeText != 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// docHasPseudoRules reports whether any author rule styles a pseudo-element
+// (::before, ::after, ::first-line and the like, in either colon syntax).
+func docHasPseudoRules(doc *onehtml.Document) bool {
+	for _, sh := range doc.Stylesheets() {
+		for r := range sh.Rules() {
+			sel := r.Selector()
+			if strings.Contains(sel, "::") {
+				return true
+			}
+			for i := 0; i < len(sel); i++ {
+				if sel[i] != ':' {
+					continue
+				}
+				rest := sel[i+1:]
+				for _, k := range [...]string{"before", "after", "first-line", "first-letter", "marker"} {
+					if len(rest) >= len(k) && asciiLower(rest[:len(k)]) == k {
+						return true
+					}
+				}
+			}
+		}
+	}
+	return false
 }

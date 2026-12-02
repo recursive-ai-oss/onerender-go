@@ -38,6 +38,9 @@ func leadingAD(m fontMetrics, lh float64) (a, d float64) {
 
 func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop, l, r, indent, lineW float64, first bool, openStack *[]int, in inlineIn, out *inlineOut, strutM fontMetrics) lineResult {
 	st := b.Style
+	if pa.blockSt != nil {
+		st = pa.blockSt
+	}
 	A := pa.atoms[i:end]
 	res := lineResult{}
 	rtl := st.Direction == DirectionRTL
@@ -512,6 +515,11 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		}
 		f.absY = baseY + p.off - ba - pt - bt
 		f.H = ba + bd + pt + pb + bt + bb
+		if !hasContent && f.W == 0 && pt+pb+bt+bb == 0 {
+			// An empty inline box on a line that makes no line box sits at the
+			// top of its container with no extent (observed in browsers).
+			f.absY, f.H = lineTop, 0
+		}
 		frags[idx] = f
 		boxOrder = append(boxOrder, idx)
 		if bstEnd := it.box; bstEnd != nil {
@@ -562,13 +570,13 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 				} else {
 					textFrag.Text = string(pa.ps[aS:aE]) + textFrag.Text
 					textStart = aS
-					textFrag.psOff = aS - it.s
+					textFrag.psOff = aS - it.s + it.skip
 				}
 				textFrag.W += ww
 				c.addRun(textFrag, a, aS, aE)
 				continue
 			}
-			f := &Fragment{Kind: FragText, Node: it.box.Node, Box: it.box, Text: string(pa.ps[aS:aE]), psOff: aS - it.s, psFlags: textFlags(it.prevLetter, it.prevSpace)}
+			f := &Fragment{Kind: FragText, Node: it.box.Node, Box: it.box, Text: string(pa.ps[aS:aE]), psOff: aS - it.s + it.skip, psFlags: textFlags(it.prevLetter, it.prevSpace)}
 			f.absX = xs[k]
 			f.W = ww
 			tm := c.metricsFor(it.st)

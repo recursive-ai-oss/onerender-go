@@ -62,10 +62,12 @@ type Page struct {
 	// vpDep says the document can depend on the viewport size; vpStale that
 	// the cascade was made for an older size, which no style reads.
 	vpDep, vpStale bool
-	exch           bool // the document writes lengths in ex or ch somewhere
-	styles         *onehtml.Styles
-	domNode        []NodeID // onehtml node index -> NodeID
-	nodeDOM        []int32  // NodeID -> onehtml node index
+	// pseudoRules says an author rule styles a pseudo-element.
+	pseudoRules bool
+	exch        bool // the document writes lengths in ex or ch somewhere
+	styles      *onehtml.Styles
+	domNode     []NodeID // onehtml node index -> NodeID
+	nodeDOM     []int32  // NodeID -> onehtml node index
 	// csOf is the computed style last applied to each element, by onehtml
 	// node index; styleOpts are the options the cascade was built with.
 	csOf      []*onehtml.ComputedStyle
@@ -163,6 +165,7 @@ func (p *Page) Layout() {
 	if p.laidOut && !p.tree.dirty && p.rootBox != nil && !p.rootBox.dirty && !p.rootBox.sub {
 		return
 	}
+	p.resolveGenerated()
 	p.ensureBoxes()
 	if p.rootBox == nil {
 		p.root = nil
@@ -285,8 +288,10 @@ func (p *Page) indexFragments() {
 		f      *Fragment
 		ox, oy float64
 		mat    affine
+		cx, cw float64 // the parent's content box left and width
+		cdx    float64 // how far right of the first column the fragment's column lies
 	}
-	stack := []fr{{p.root, 0, 0, identityAffine}}
+	stack := []fr{{p.root, 0, 0, identityAffine, 0, 0, 0}}
 	maxX, maxY := 0.0, 0.0
 	for len(stack) > 0 {
 		cur := stack[len(stack)-1]
@@ -299,14 +304,34 @@ func (p *Page) indexFragments() {
 		}
 		if f.Node != NoNode && int(f.Node) < n {
 			r := Rect{x, y, f.W, f.H}
+			if f.Box != nil && f.Box.Kind == BoxBreak {
+				// A line break in a later column is reported at the place it
+				// would have in the first column (observed in browsers).
+				r.X -= cur.cdx
+			}
 			p.nodeFrags[f.Node] = append(p.nodeFrags[f.Node], fragRect{f: f, r: r, b: mat.bounds(r), text: f.Kind == FragText})
+		}
+		if f.Box != nil && len(f.Box.around) > 0 && f.Kind == FragBox {
+			// An inline box that contains a block reports the anonymous
+			// block around it as one of its rectangles.
+			r := Rect{cur.cx, y, cur.cw, f.H}
+			for _, a := range f.Box.around {
+				if int(a) < n {
+					p.nodeFrags[a] = append(p.nodeFrags[a], fragRect{f: f, r: r, b: mat.bounds(r)})
+				}
+			}
 		}
 		if f.Kind == FragBox || f.Kind == FragInline {
 			maxX = math.Max(maxX, x+f.W)
 			maxY = math.Max(maxY, y+f.H)
 		}
 		for i := len(f.Children) - 1; i >= 0; i-- {
-			stack = append(stack, fr{f.Children[i], x, y, mat})
+			ch := f.Children[i]
+			cdx := cur.cdx
+			if ch.Kind == FragColumn {
+				cdx += ch.X - f.Children[0].X
+			}
+			stack = append(stack, fr{ch, x, y, mat, x + f.padL, f.contW, cdx})
 		}
 	}
 	p.docW, p.docH = maxX, maxY
@@ -410,4 +435,42 @@ func (p *Page) fragIndex() [][]fragRect {
 		p.indexed = true
 	}
 	return p.nodeFrags
+}
+
+// syncPseudos brings the generated pseudo-elements of an element in line
+// with the cascade: ::before and ::after exist while their content makes a
+// box, ::marker while the element is a list item (the generated-content
+// pass makes the marker of items the cascade gives none).
+func (p *Page) syncPseudos(id NodeID, n onehtml.Node) {
+	t := p.tree
+	ost := t.nodes[id].style
+	for _, k := range [...]struct {
+		which Pseudo
+		name  string
+	}{{PseudoMarker, "marker"}, {PseudoBefore, "before"}, {PseudoAfter, "after"}} {
+		var ps *Style
+		if cs := p.styles.PseudoStyle(n, k.name); cs != nil {
+			ps = ComputedFrom(cs, p.opts.DevicePixelRatio)
+			switch k.which {
+			case PseudoMarker:
+				ps.Collapse, ps.NoWrap = CollapsePreserve, true
+				if ost == nil || (ost.Display != DisplayListItem && ost.Display != DisplayInlineListItem) {
+					ps = nil
+				}
+			default:
+				if c := trimSpace(ps.Content); c == "none" || c == "normal" || c == "" {
+					ps = nil
+				}
+			}
+		}
+		if ps == nil && k.which == PseudoMarker {
+			// Without a cascaded marker style the generated-content pass
+			// supplies one; here only the item/non-item change is applied,
+			// so a box that stopped being a list item loses its marker
+			// even inside a subtree the pass never enters.
+			p.syncMarker(id)
+			continue
+		}
+		t.SetPseudo(id, k.which, ps)
+	}
 }
