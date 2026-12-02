@@ -188,8 +188,7 @@ func (g *gridRun) colContribs(it *gItem) {
 		}
 		minC = math.Min(used+bp+mm, mn)
 	}
-	ex := it.extra[gCol][0] + it.extra[gCol][1]
-	it.minC[gCol], it.minContent[gCol], it.maxContent[gCol] = minC+ex, mn+ex, mx+ex
+	it.minC[gCol], it.minContent[gCol], it.maxContent[gCol] = minC, mn, mx
 }
 
 // areaSize returns the size of the area the item spans in an axis using the
@@ -219,7 +218,9 @@ func (g *gridRun) layoutItem(it *gItem, aw, ah float64, ahDef, final bool) block
 	e := resolveEdges(st, aw)
 	in := flowIn{bfc: &bfcState{}, cbX: 0, cbW: aw, cbH: ah, cbHDef: ahDef, forceNewBFC: true, dir: DirectionLTR}
 	if !g.stretches(it, gCol, &e) {
-		in.shrink = true
+		// A replaced box sizes itself; shrink would also stop its auto
+		// margins from taking the free space.
+		in.shrink = it.box.Kind != BoxReplaced
 		if st.AspectRatio > 0 && st.Width.Kind == LengthAuto && it.box.Kind != BoxReplaced {
 			// A definite height gives the width through the ratio.
 			if v, ok := g.c.specifiedSize(st.Height, ah, ahDef); ok {
@@ -257,8 +258,7 @@ func (g *gridRun) rowContribs(it *gItem) {
 	if (it.st.Height.Kind == LengthAuto || it.st.Height.HasPercent()) && gridScrollContainer(it.st, gRow) {
 		minC = e.bpV() + e.mt + e.mb
 	}
-	ex := it.extra[gRow][0] + it.extra[gRow][1]
-	it.minC[gRow], it.minContent[gRow], it.maxContent[gRow] = minC+ex, h+ex, h+ex
+	it.minC[gRow], it.minContent[gRow], it.maxContent[gRow] = minC, h, h
 	it.frag = out.frag
 }
 

@@ -72,10 +72,10 @@ type gItem struct {
 	minC, minContent, maxContent [2]float64
 	order                        int
 	idx                          int
-	// subgrid links: the item's own run when it is a subgrid in an axis.
+	// run is the container the item belongs to; sub is the item's own run
+	// when it is a subgrid in an axis.
+	run *gridRun
 	sub *gridRun
-	// extra margins from subgrid ancestors: start and end per axis.
-	extra [2][2]float64
 	// results
 	frag   *Fragment
 	x, y   float64
@@ -656,4 +656,15 @@ func sortItemsByOrder(items []*gItem) {
 		return
 	}
 	sort.SliceStable(items, func(i, j int) bool { return items[i].order < items[j].order })
+}
+
+// subAxis is what a parent grid imposes on a subgrid along one axis: the
+// tracks it spans and the edges between the subgrid and them. It is unused
+// until subgrid layout lands.
+type subAxis struct {
+	on                 bool
+	span               int
+	sizes, pos         []float64
+	gap                float64
+	startEdge, endEdge float64
 }

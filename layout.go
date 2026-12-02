@@ -161,6 +161,8 @@ type layoutCtx struct {
 	barSt  barSet
 	// vl is the room the viewport gives a scrollbar on its left side.
 	vl float64
+	// sub hands the tracks of a parent grid to the subgrid laid out next.
+	sub map[*Box]*[2]subAxis
 }
 
 // flushFloats places the floats waiting for a settled top edge at y.
