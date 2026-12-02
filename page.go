@@ -205,6 +205,7 @@ func (p *Page) syncNodes(root onehtml.Node, fresh bool) {
 				}
 				fixMonospaceSize(st, cs, p.parentStyle(f.parent), p.styles, n)
 				fixDeclared(st, cs, p.parentStyle(f.parent), p.styles, n, p.fonts, p.exch, p.opts.DevicePixelRatio)
+				fixFlexBasis(st, cs, p.opts.Width, p.opts.Height)
 				applyHints(st, n, p.styles, p.opts.DevicePixelRatio)
 			} else {
 				st = NewStyle()
@@ -293,6 +294,7 @@ func (p *Page) reconcileChildren(id NodeID, kids []onehtml.Node) {
 					}
 					fixMonospaceSize(st, cs, p.parentStyle(id), p.styles, k)
 					fixDeclared(st, cs, p.parentStyle(id), p.styles, k, p.fonts, p.exch, p.opts.DevicePixelRatio)
+					fixFlexBasis(st, cs, p.opts.Width, p.opts.Height)
 					applyHints(st, k, p.styles, p.opts.DevicePixelRatio)
 				}
 				cid = t.NewElement(asciiLower(k.Name()), st)
