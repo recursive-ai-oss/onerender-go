@@ -102,6 +102,16 @@ func declValueFor(name, value, longhand string, rtl bool) (string, bool) {
 		}
 		return "", false
 	}
+	if name == "gap" && (longhand == "row-gap" || longhand == "column-gap") {
+		f := splitTokens(value)
+		switch {
+		case len(f) == 0:
+		case len(f) == 1 || longhand == "row-gap":
+			return f[0], true
+		default:
+			return f[1], true
+		}
+	}
 	if short, idx := shorthandOf(longhand); short != "" && name == short {
 		if e, ok := expandEdges(value); ok {
 			return e[idx], true

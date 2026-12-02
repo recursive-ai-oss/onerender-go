@@ -27,6 +27,9 @@ func hasInlineContent(b *Box) bool {
 }
 
 func (c *layoutCtx) heightSpec(b *Box, e *edgeSet, in *flowIn) (h float64, ok bool) {
+	if in.autoH && !in.hasFixedH {
+		return 0, false
+	}
 	if b.Style.Display == DisplayTableCell {
 		return 0, false // a cell's height is a minimum for its row
 	}
@@ -115,7 +118,7 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 	e := resolveEdges(st, in.pct())
 	c.tableCellEdges(b, &e)
 
-	key := cacheKey{cbW: in.cbW, cbH: in.cbH, cbHDef: in.cbHDef, fixedW: in.fixedW, fixedH: in.fixedH, hasFixedW: in.hasFixedW, hasFixedH: in.hasFixedH, shrink: in.shrink, indef: in.cbWIndef, strut: in.strut, dir: in.dir, pctW: in.pct(), bars: bars}
+	key := cacheKey{cbW: in.cbW, cbH: in.cbH, cbHDef: in.cbHDef, fixedW: in.fixedW, fixedH: in.fixedH, hasFixedW: in.hasFixedW, hasFixedH: in.hasFixedH, shrink: in.shrink, indef: in.cbWIndef, strut: in.strut, dir: in.dir, pctW: in.pct(), bars: bars, autoH: in.autoH}
 	if b.cache.valid && b.clean() && b.cache.key == key && (bfcRoot || len(in.bfc.floats) == 0) && st.Clear == ClearNone && len(c.fq) == 0 {
 		return c.fromCache(b, in)
 	}
@@ -137,7 +140,10 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 	}
 
 	// Inline size.
-	bw, ml, _ := c.resolveInlineSize(b, &e, &in, in.shrink)
+	bw, ml, mr := c.resolveInlineSize(b, &e, &in, in.shrink)
+	if !in.shrink && !in.forceNewBFC && !in.hasFixedW && !isRoot && !b.OutOfFlow && !e.mlAuto && !e.mrAuto {
+		ml += justifySelfShift(st, in.cbW-bw-ml-mr, in.dir)
+	}
 	bx := in.cbX + ml
 	if isRoot {
 		bx = c.vl + ml
@@ -237,7 +243,7 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 	}
 
 	hSpec, hDef := c.heightSpec(b, &e, &in)
-	if !hDef && st.AspectRatio > 0 && st.Height.Kind == LengthAuto && !in.hasFixedH {
+	if !hDef && st.AspectRatio > 0 && st.Height.Kind == LengthAuto && !in.hasFixedH && !in.autoH {
 		// aspect-ratio supplies the height when the width is definite (CSS
 		// Sizing 4 section 5.1).
 		hSpec, hDef = contentFromAspect(st, contentW, &e), true
@@ -273,13 +279,14 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 	}
 	_ = holderPend
 	type deferredPos struct {
-		box   *Box
-		x, y  float64
-		fixed bool
-		yRel  bool // y relative to by (unresolved at record time)
-		yOff  float64
-		rtl   bool
-		cb    *Box
+		box    *Box
+		x, y   float64
+		fixed  bool
+		yRel   bool // y relative to by (unresolved at record time)
+		yOff   float64
+		rtl    bool
+		cb     *Box
+		sx, sy staticAlign
 	}
 	var deferred []deferredPos
 
@@ -316,6 +323,18 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 		}
 		for _, p := range res.abs {
 			deferred = append(deferred, deferredPos{box: p.box, x: p.x, y: p.y, fixed: p.fixed, rtl: p.rtl, cb: p.cb})
+		}
+	} else if st.IsFlexContainer() {
+		fo := c.layoutFlex(b, flexIn{contentW: contentW, hDef: hDef, h: clampSize(hSpec, minH, maxH), minH: minH, maxH: maxH,
+			cbH: childCBH, cbHDef: childCBHDef, dir: childDir})
+		kids = append(kids, fo.kids...)
+		cursor = cy + fo.height
+		hasContent = len(fo.kids) > 0 || fo.height > 0
+		if fo.hasBase {
+			firstBase, lastBase, haveBase = fo.first-originY, fo.last-originY, true
+		}
+		for _, a := range fo.abs {
+			deferred = append(deferred, deferredPos{box: a.box, x: cx0 + a.x, y: cy + a.y, fixed: a.box.Style.Position == PositionFixed, sx: a.sx, sy: a.sy})
 		}
 	} else {
 		placeFloat := func(fb *Box, fy float64) {
@@ -513,7 +532,7 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 	if len(deferred) > 0 && len(c.pend) > 0 {
 		inlineCBs := map[*Box]Rect{}
 		for _, d := range deferred {
-			pd := pendingPos{box: d.box, holder: boxFrag, relX: d.x - originX, relY: d.y - originY, fixed: d.fixed, rtl: d.rtl}
+			pd := pendingPos{box: d.box, holder: boxFrag, relX: d.x - originX, relY: d.y - originY, fixed: d.fixed, rtl: d.rtl, sx: d.sx, sy: d.sy}
 			if d.cb != nil {
 				// The containing block is a positioned inline box: its
 				// fragments are all in this block's lines, so the box can
@@ -710,6 +729,13 @@ func (c *layoutCtx) avoidFloats(ch *Box, in flowIn) flowIn {
 	st := ch.Style
 	e := resolveEdges(st, in.cbW)
 	y := in.y + in.strut.add(e.mt).sum()
+	if st.Clear != ClearNone {
+		// A box that clears floats sits below them, so only the floats it
+		// still has to avoid matter.
+		if fy := in.bfc.clearY(st.Clear); !math.IsInf(fy, -1) && fy > y {
+			y = fy
+		}
+	}
 	cbL, cbR := in.cbX, in.cbX+in.cbW
 	for iter := 0; iter < 64; iter++ {
 		l, r := in.bfc.edges(cbL, cbR, y, y)

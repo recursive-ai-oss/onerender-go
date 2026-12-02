@@ -372,6 +372,9 @@ func reResolveLengths(st *Style, cs *onehtml.ComputedStyle, styles *onehtml.Styl
 	redo("max-width", &st.MaxWidth)
 	redo("max-height", &st.MaxHeight)
 	redo("text-indent", &st.TextIndent)
+	redo("row-gap", &st.Flex.RowGap)
+	redo("column-gap", &st.Flex.ColumnGap)
+	redo("flex-basis", &st.Flex.Basis)
 }
 
 // hasExChUnit reports whether text holds a length in ex or ch, whose size
