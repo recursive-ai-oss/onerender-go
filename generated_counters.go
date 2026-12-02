@@ -3,6 +3,7 @@ package onerender
 import (
 	"strconv"
 	"strings"
+	"unicode"
 )
 
 // Counter styles (CSS Counter Styles 3): the predefined styles list markers
@@ -85,7 +86,7 @@ func romanTerms(upper bool) []additiveTerm {
 	t := []additiveTerm{{1000, "m"}, {900, "cm"}, {500, "d"}, {400, "cd"}, {100, "c"}, {90, "xc"}, {50, "l"}, {40, "xl"}, {10, "x"}, {9, "ix"}, {5, "v"}, {4, "iv"}, {1, "i"}}
 	if upper {
 		for i := range t {
-			t[i].s = strings.ToUpper(t[i].s)
+			t[i].s = strings.Map(unicode.ToUpper, t[i].s)
 		}
 	}
 	return t
@@ -107,7 +108,7 @@ func init() {
 	counterStyles["trad-chinese-informal"] = counterStyles["cjk-ideographic"]
 	la := &counterStyleDef{system: csAdditive, lo: 1, hi: 9999, suffix: ". ", additive: armenianTerms(false)}
 	for i := range la.additive {
-		la.additive[i].s = strings.ToLower(la.additive[i].s)
+		la.additive[i].s = strings.Map(unicode.ToLower, la.additive[i].s)
 	}
 	counterStyles["lower-armenian"] = la
 }
