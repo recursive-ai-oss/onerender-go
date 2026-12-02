@@ -39,6 +39,7 @@ type node struct {
 	flags                           uint8
 	domIndex                        int32 // index of the onehtml node, -1 for none
 	removed                         bool
+	synth                           bool // made by the page for a control's inner content, not by the document
 }
 
 // Tree is the styled-node tree: the input of box generation. Two front ends

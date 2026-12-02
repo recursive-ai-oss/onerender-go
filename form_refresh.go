@@ -1,0 +1,476 @@
+package onerender
+
+import (
+	"math"
+	"strings"
+)
+
+// formsState is what a page keeps for its form controls and the user's
+// interaction with them.
+type formsState struct {
+	ctls map[NodeID]*ctl
+}
+
+func (p *Page) formsOf() *formsState {
+	if p.forms == nil {
+		p.forms = &formsState{ctls: map[NodeID]*ctl{}}
+	}
+	return p.forms
+}
+
+// control returns the control state of an element, nil when it is not a
+// control or has not been seen by a layout yet.
+func (p *Page) control(id NodeID) *ctl {
+	if p.forms == nil {
+		return nil
+	}
+	return p.forms.ctls[id]
+}
+
+// inheritedStyle returns a style with the inherited properties of parent and
+// the initial values of the rest: the style of an element the page adds
+// inside a control.
+func inheritedStyle(parent *Style) *Style {
+	s := NewStyle()
+	s.Direction, s.Bidi = parent.Direction, BidiNormal
+	s.Color = parent.Color
+	s.FontFamily, s.FontSize, s.FontWeight, s.FontStyle, s.FontStretch = parent.FontFamily, parent.FontSize, parent.FontWeight, parent.FontStyle, parent.FontStretch
+	s.FontNoSynthWeight, s.FontNoSynthStyle, s.FontNoKerning, s.FontNoLigatures = parent.FontNoSynthWeight, parent.FontNoSynthStyle, parent.FontNoKerning, parent.FontNoLigatures
+	s.FontOpticalNone, s.FontFeatures, s.FontVariations = parent.FontOpticalNone, parent.FontFeatures, parent.FontVariations
+	s.LineHeightNormal, s.LineHeight, s.LineHeightNumber = parent.LineHeightNormal, parent.LineHeight, parent.LineHeightNumber
+	s.LetterSpacing, s.WordSpacing = parent.LetterSpacing, parent.WordSpacing
+	s.TextIndent, s.TextAlign, s.Collapse, s.NoWrap = parent.TextIndent, parent.TextAlign, parent.Collapse, parent.NoWrap
+	s.OverflowWrap, s.WordBreak, s.LineBreakAnywhere, s.Hyphens = parent.OverflowWrap, parent.WordBreak, parent.LineBreakAnywhere, parent.Hyphens
+	s.TextTransform, s.TabSize, s.TabSizeIsLength = parent.TextTransform, parent.TabSize, parent.TabSizeIsLength
+	s.Visible, s.Pointer = parent.Visible, parent.Pointer
+	return s
+}
+
+// refreshControls brings the page's form controls in line with the styled
+// tree: it classifies elements, keeps the synthetic content of each control
+// (the value text, the placeholder, a select's label), and works out the
+// sizes controls bring to layout. It runs before boxes are made.
+func (p *Page) refreshControls() {
+	t := p.tree
+	fs := p.formsOf()
+	for i := 1; i < len(t.nodes); i++ {
+		n := &t.nodes[i]
+		id := NodeID(i)
+		if n.kind != NodeElement || n.removed || n.synth || (id != t.root && n.parent == NoNode) {
+			continue
+		}
+		typ := ""
+		if n.tag == "input" {
+			typ = inputType(t, id)
+		}
+		k := controlKind(n.tag, typ, t, id)
+		c := fs.ctls[id]
+		if k == ckNone {
+			if c != nil {
+				p.dropSynth(id, c)
+				delete(fs.ctls, id)
+			}
+			continue
+		}
+		if c != nil && (c.kind != k || c.typ != typ) {
+			p.dropSynth(id, c)
+			c = nil
+		}
+		if c == nil {
+			c = &ctl{kind: k, typ: typ, selIndex: -1}
+			fs.ctls[id] = c
+			p.initControl(id, c)
+		}
+		p.refreshControl(id, c)
+	}
+}
+
+// dropSynth removes the page-made children of a control.
+func (p *Page) dropSynth(id NodeID, c *ctl) {
+	t := p.tree
+	for _, k := range [...]*NodeID{&c.kidPH, &c.kidText} {
+		if *k != NoNode && t.valid(*k) {
+			t.Remove(*k)
+			t.Free(*k)
+		}
+		*k = NoNode
+	}
+	c.kidPHT = NoNode
+	c.shown = ""
+}
+
+// initControl reads the state the markup gives a control (HTML Standard
+// section 4.10.5.1, value sanitization; section 4.10.18.1 for textarea).
+func (p *Page) initControl(id NodeID, c *ctl) {
+	t := p.tree
+	switch c.kind {
+	case ckText:
+		v, _ := t.Attr(id, "value")
+		c.value = sanitizeText(c.typ, v)
+		c.selStart, c.selEnd = 0, 0
+	case ckTextarea:
+		v, _ := t.Attr(id, "\x00default")
+		c.value = normalizeNewlines(v)
+	case ckCheckbox, ckRadio:
+		c.checked = t.attrBool(id, "checked")
+		c.indet = false
+	case ckRange:
+		v, ok := t.Attr(id, "value")
+		c.value = sanitizeRange(t, id, v, ok)
+	}
+}
+
+// selectOptions lists the option elements of a select in tree order, looking
+// through optgroups.
+func (p *Page) selectOptions(id NodeID) []NodeID {
+	t := p.tree
+	var out []NodeID
+	for ch := t.FirstChild(id); ch != NoNode; ch = t.NextSibling(ch) {
+		switch t.nodes[ch].tag {
+		case "option":
+			out = append(out, ch)
+		case "optgroup":
+			for g := t.FirstChild(ch); g != NoNode; g = t.NextSibling(g) {
+				if t.nodes[g].tag == "option" {
+					out = append(out, g)
+				}
+			}
+		}
+	}
+	return out
+}
+
+// optionLabel is the text of an option: its label attribute, else its
+// text with white space stripped and collapsed (HTML Standard section
+// 4.10.10).
+func (p *Page) optionLabel(id NodeID) string {
+	t := p.tree
+	if v, ok := t.Attr(id, "label"); ok && v != "" {
+		return v
+	}
+	return collapseSpaces(p.textContent(id))
+}
+
+func (p *Page) optionValue(id NodeID) string {
+	if v, ok := p.tree.Attr(id, "value"); ok {
+		return v
+	}
+	return collapseSpaces(p.textContent(id))
+}
+
+func (p *Page) textContent(id NodeID) string {
+	t := p.tree
+	var sb strings.Builder
+	stack := []NodeID{id}
+	for len(stack) > 0 {
+		n := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if t.nodes[n].kind == NodeText {
+			if !t.nodes[n].synth {
+				sb.WriteString(t.nodes[n].text)
+			}
+			continue
+		}
+		var kids []NodeID
+		for ch := t.nodes[n].first; ch != NoNode; ch = t.nodes[ch].next {
+			kids = append(kids, ch)
+		}
+		for i := len(kids) - 1; i >= 0; i-- {
+			stack = append(stack, kids[i])
+		}
+	}
+	return sb.String()
+}
+
+func collapseSpaces(s string) string {
+	var sb strings.Builder
+	sp := false
+	for i := 0; i < len(s); i++ {
+		if isHTMLSpace(s[i]) {
+			sp = true
+			continue
+		}
+		if sp && sb.Len() > 0 {
+			sb.WriteByte(' ')
+		}
+		sp = false
+		sb.WriteByte(s[i])
+	}
+	return sb.String()
+}
+
+// syncSelect works out which options of a select are selected (HTML
+// Standard section 4.10.7, the selectedness setting algorithm).
+func (p *Page) syncSelect(id NodeID, c *ctl) {
+	t := p.tree
+	opts := p.selectOptions(id)
+	multi := t.attrBool(id, "multiple")
+	if !c.selDirty {
+		c.selSet = c.selSet[:0]
+		c.selIndex = -1
+		for i, o := range opts {
+			if t.attrBool(o, "selected") {
+				c.selSet = append(c.selSet, i)
+				if !multi {
+					c.selSet = c.selSet[len(c.selSet)-1:]
+				}
+			}
+		}
+		if !multi && len(c.selSet) == 0 && !selectIsList(t, id) {
+			for i, o := range opts {
+				if !t.attrBool(o, "disabled") {
+					c.selSet = append(c.selSet, i)
+					break
+				}
+			}
+		}
+	}
+	// drop stale indexes
+	keep := c.selSet[:0]
+	for _, i := range c.selSet {
+		if i < len(opts) {
+			keep = append(keep, i)
+		}
+	}
+	c.selSet = keep
+	if len(c.selSet) > 0 {
+		c.selIndex = c.selSet[0]
+		if !multi {
+			c.selIndex = c.selSet[len(c.selSet)-1]
+		}
+	} else {
+		c.selIndex = -1
+	}
+}
+
+// setSynthText keeps the text node a control shows as its first synthetic
+// child: it exists while text is not empty.
+func (p *Page) setSynthText(id NodeID, c *ctl, text string) {
+	t := p.tree
+	if text == "" {
+		if c.kidText != NoNode && t.valid(c.kidText) {
+			t.Remove(c.kidText)
+			t.Free(c.kidText)
+		}
+		c.kidText, c.shown = NoNode, ""
+		return
+	}
+	if c.kidText == NoNode || !t.valid(c.kidText) {
+		c.kidText = t.NewText(text)
+		t.nodes[c.kidText].synth = true
+		t.AppendChild(id, c.kidText)
+		c.shown = text
+		return
+	}
+	if t.nodes[c.kidText].parent != id {
+		t.AppendChild(id, c.kidText)
+	}
+	t.SetText(c.kidText, text)
+	c.shown = text
+}
+
+// setPlaceholder shows or hides the placeholder element of a text control.
+func (p *Page) setPlaceholder(id NodeID, c *ctl, text string, show bool) {
+	t := p.tree
+	if !show {
+		if c.kidPH != NoNode && t.valid(c.kidPH) {
+			t.Remove(c.kidPH)
+			t.Free(c.kidPH)
+		}
+		c.kidPH, c.kidPHT = NoNode, NoNode
+		return
+	}
+	pst := inheritedStyle(t.nodes[id].style)
+	pst.Display = DisplayInline
+	pst.Color = Color{0x75 / 255.0, 0x75 / 255.0, 0x75 / 255.0, 1}
+	if c.kidPH == NoNode || !t.valid(c.kidPH) {
+		c.kidPH = t.NewElement("span", pst)
+		t.nodes[c.kidPH].synth = true
+		c.kidPHT = t.NewText(text)
+		t.nodes[c.kidPHT].synth = true
+		t.AppendChild(c.kidPH, c.kidPHT)
+		t.AppendChild(id, c.kidPH)
+		return
+	}
+	t.SetStyle(c.kidPH, pst)
+	t.SetText(c.kidPHT, text)
+}
+
+const bullet = "\u2022"
+
+// displayText is what a text control shows for its value.
+func (c *ctl) displayText() string {
+	if c.typ == "password" {
+		return strings.Repeat(bullet, utf16Len(c.value))
+	}
+	return c.value
+}
+
+// refreshControl updates one control: its synthetic content and sizes.
+func (p *Page) refreshControl(id NodeID, c *ctl) {
+	t := p.tree
+	st := t.nodes[id].style
+	if st == nil {
+		return
+	}
+	line, m, ff := p.lineBox(st)
+	_ = m
+	c.autoW, c.autoH, c.w, c.h, c.center = 0, 0, 0, 0, false
+	switch c.kind {
+	case ckText:
+		if !c.dirty {
+			v, _ := t.Attr(id, "value")
+			c.value = sanitizeText(c.typ, v)
+			c.clampSel()
+		}
+		ph, _ := t.Attr(id, "placeholder")
+		ph = stripNewlines(ph)
+		p.setSynthText(id, c, c.visibleText())
+		p.setPlaceholder(id, c, ph, c.value == "" && ph != "" && c.comp == nil)
+		size := 20
+		if v, ok := t.Attr(id, "size"); ok {
+			if n, ok := hintNonNeg(v); ok && n > 0 {
+				size = n
+			}
+		}
+		avg, bbox := avgCharWidths(ff, st.FontSize)
+		avg = roundAvg(avg)
+		c.autoW = math.Floor(float64(size-1)*avg + bbox + 0.75)
+		c.autoH = line
+		c.center = true
+	case ckTextarea:
+		if !c.dirty {
+			v, _ := t.Attr(id, "\x00default")
+			c.value = normalizeNewlines(v)
+			c.clampSel()
+		}
+		ph, _ := t.Attr(id, "placeholder")
+		ph = normalizeNewlines(ph)
+		p.setSynthText(id, c, c.visibleText())
+		p.setPlaceholder(id, c, ph, c.value == "" && ph != "" && c.comp == nil)
+		cols := atoiClamp(attrOr(t, id, "cols"), 20, 1, 1<<20)
+		rows := atoiClamp(attrOr(t, id, "rows"), 2, 1, 1<<20)
+		avg, _ := avgCharWidths(ff, st.FontSize)
+		c.autoW = math.Round(float64(cols)*avg) + 15
+		c.autoH = float64(rows) * line
+	case ckInputButton:
+		label, ok := t.Attr(id, "value")
+		if !ok || label == "" {
+			switch c.typ {
+			case "submit":
+				label = "Submit"
+			case "reset":
+				label = "Reset"
+			default:
+				label = ""
+			}
+		}
+		p.setSynthText(id, c, stripNewlines(label))
+		c.center = true
+	case ckButton:
+		c.center = true
+	case ckCheckbox, ckRadio:
+		c.w, c.h = 13, 13
+	case ckRange:
+		c.w, c.h = 129, 16
+		if !c.dirty {
+			v, ok := t.Attr(id, "value")
+			c.value = sanitizeRange(t, id, v, ok)
+		}
+	case ckProgress:
+		c.w, c.h = 10*st.FontSize, st.FontSize
+	case ckMeter:
+		c.w, c.h = 5*st.FontSize, st.FontSize
+	case ckImage:
+		if v, ok := t.Attr(id, "width"); ok {
+			if n, ok := hintNonNeg(v); ok {
+				c.w = float64(n)
+			}
+		}
+		if v, ok := t.Attr(id, "height"); ok {
+			if n, ok := hintNonNeg(v); ok {
+				c.h = float64(n)
+			}
+		}
+	case ckSelectMenu:
+		p.syncSelect(id, c)
+		opts := p.selectOptions(id)
+		label := ""
+		if c.selIndex >= 0 && c.selIndex < len(opts) {
+			label = p.optionLabel(opts[c.selIndex])
+		}
+		p.setSynthText(id, c, label)
+		maxw := 0.0
+		for _, o := range opts {
+			if w := p.measureString(st, p.optionLabel(o)); w > maxw {
+				maxw = w
+			}
+		}
+		c.autoW = math.Ceil(maxw) + 20
+		c.autoH = line
+		c.center = true
+	case ckSelectList:
+		p.syncSelect(id, c)
+		rows := listRows(t, id)
+		oh := math.Max(line, math.Floor(1.2*st.FontSize)) + 1
+		c.autoH = float64(rows) * oh
+	case ckOptgroup:
+		p.setOptgroupLabel(id, c)
+	}
+}
+
+func attrOr(t *Tree, id NodeID, name string) string {
+	v, _ := t.Attr(id, name)
+	return v
+}
+
+// visibleText is the text a text control draws for its value, with the
+// composition string spliced in while one is open.
+func (c *ctl) visibleText() string {
+	s := c.displayText()
+	if c.comp != nil && c.typ != "password" {
+		b := byteOffset(s, c.comp.at)
+		return s[:b] + c.comp.text + s[b:]
+	}
+	return s
+}
+
+// clampSel keeps the selection inside the value.
+func (c *ctl) clampSel() {
+	n := utf16Len(c.value)
+	if c.selStart > n {
+		c.selStart = n
+	}
+	if c.selEnd > n {
+		c.selEnd = n
+	}
+}
+
+// setOptgroupLabel keeps the label row an optgroup shows above its options.
+func (p *Page) setOptgroupLabel(id NodeID, c *ctl) {
+	t := p.tree
+	label, _ := t.Attr(id, "label")
+	if label == "" {
+		if c.kidPH != NoNode && t.valid(c.kidPH) {
+			t.Remove(c.kidPH)
+			t.Free(c.kidPH)
+		}
+		c.kidPH, c.kidPHT = NoNode, NoNode
+		return
+	}
+	st := inheritedStyle(t.nodes[id].style)
+	st.Display = DisplayBlock
+	st.Padding[Left], st.Padding[Right], st.Padding[Bottom] = PxLength(2), PxLength(2), PxLength(1)
+	st.MinHeight = PxLength(math.Floor(1.2 * st.FontSize))
+	if c.kidPH == NoNode || !t.valid(c.kidPH) {
+		c.kidPH = t.NewElement("div", st)
+		t.nodes[c.kidPH].synth = true
+		c.kidPHT = t.NewText(label)
+		t.nodes[c.kidPHT].synth = true
+		t.AppendChild(c.kidPH, c.kidPHT)
+		t.InsertBefore(id, c.kidPH, t.FirstChild(id))
+		return
+	}
+	t.SetStyle(c.kidPH, st)
+	t.SetText(c.kidPHT, label)
+}

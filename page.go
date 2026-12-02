@@ -64,6 +64,7 @@ type Page struct {
 	domNode []NodeID // onehtml node index -> NodeID
 	nodeDOM []int32  // NodeID -> onehtml node index
 
+	forms            *formsState
 	nodeFrags        [][]fragRect
 	laidOut          bool
 	scrollX, scrollY float64 // the viewport offsets, also in scrolls
