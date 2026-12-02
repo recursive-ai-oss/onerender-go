@@ -1,0 +1,513 @@
+package onerender
+
+import (
+	"fmt"
+	"math/rand"
+	"strings"
+	"testing"
+
+	"recursiveai.org/go/onehtml"
+)
+
+// The incremental path (Update after an edit, SetViewport, Layout) must give
+// the geometry and hit results of a page built from scratch on the final
+// document. These tests drive random change sets and compare whole pages.
+
+var (
+	incInlineTags = []string{"span", "b", "span"}
+	incTags       = []string{"div", "div", "p", "span", "section", "b", "ul", "li"}
+	incWords      = []string{"alpha", "beta", "gamma", "delta", "a longer run of words that wraps", "x", "epsilon zeta eta", ""}
+	incStyles     = []string{
+		"width:120px", "width:50%", "height:40px", "margin:10px", "margin-top:-8px", "margin:0 auto",
+		"padding:6px", "border:3px solid",
+		"display:inline-block", "display:none", "display:flow-root",
+		"position:relative;top:5px;left:7px",
+		"overflow:hidden;height:25px", "vertical-align:top",
+		"min-height:30px", "max-width:90px", "box-sizing:border-box;width:100px;padding:10px",
+	}
+	// incInherited are properties that children inherit, so an edit reaches
+	// the text below the element as well.
+	incInherited = []string{
+		"text-align:center", "text-align:right", "line-height:30px", "font-size:20px", "font-weight:bold",
+		"white-space:nowrap", "white-space:pre", "letter-spacing:2px", "word-spacing:5px", "text-indent:12px",
+	}
+	// incAbsolute are the declarations that take a box out of flow to an
+	// offset from its containing block.
+	incAbsolute = []string{
+		"position:absolute;top:3px;left:4px", "position:absolute;right:0;bottom:0;width:30px;height:30px",
+		"position:relative;top:5px;left:7px", "position:absolute;top:20%;left:10%;width:40px",
+	}
+	// incFloats float boxes and clear them.
+	incFloats      = []string{"float:left", "float:right", "clear:both", "clear:left", "float:left;width:40px"}
+	incSheetFloats = `.c1{float:left;width:60px}`
+	incSheet       = `.c0{margin:4px;padding:2px}.c1{width:60px;padding-left:3px}.c2{border:1px solid;height:20px}` +
+		`.c0 span{padding:0 8px}.c1+div{margin-left:5px}div>.c2{border:2px solid}.c3:first-child{margin-top:12px}`
+	incSheetInherited = `.c0{font-size:12px}.c1{text-align:center}.c2{font-size:18px;line-height:1.5}.c3{white-space:pre-wrap}.c0 span{font-weight:bold}`
+)
+
+type incGen struct {
+	r      *rand.Rand
+	extra  []string // declarations drawn on top of incStyles
+	sheet  string   // rules added to incSheet
+	nested bool     // allow floats, positioned and atomic boxes inside inline boxes
+}
+
+func (g incGen) pick(s []string) string { return s[g.r.Intn(len(s))] }
+
+// style returns declarations for an element. Inline elements get none that
+// would put a block inside them: that shape (a block in an inline) has its own
+// test below.
+func (g incGen) style(inline, inInline bool) string {
+	n := g.r.Intn(4)
+	var parts []string
+	for i := 0; i < n; i++ {
+		d := g.pick(incStyles)
+		if len(g.extra) > 0 && g.r.Intn(2) == 0 {
+			d = g.pick(g.extra)
+		}
+		if inline && (strings.Contains(d, "flow-root") || strings.Contains(d, "clear")) {
+			continue
+		}
+		if inInline && !g.nested && (strings.Contains(d, "float") || strings.Contains(d, "absolute") || strings.Contains(d, "inline-block")) {
+			continue
+		}
+		parts = append(parts, d)
+	}
+	return strings.Join(parts, ";")
+}
+
+func (g incGen) class(inInline bool) string {
+	if inInline && !g.nested {
+		return g.classNoFloat()
+	}
+	switch g.r.Intn(4) {
+	case 0:
+		return fmt.Sprintf(" class=c%d", g.r.Intn(4))
+	case 1:
+		return fmt.Sprintf(` class="c%d c%d"`, g.r.Intn(4), g.r.Intn(4))
+	}
+	return ""
+}
+
+// classNoFloat picks a class that does not float its element (c1 does).
+func (g incGen) classNoFloat() string {
+	switch g.r.Intn(3) {
+	case 0:
+		return fmt.Sprintf(" class=c%d", []int{0, 2, 3}[g.r.Intn(3)])
+	case 1:
+		return " class=\"c2 c3\""
+	}
+	return ""
+}
+
+// fragment returns random markup of at most depth levels.
+func (g incGen) fragment(depth int, budget *int, inline bool) string {
+	var sb strings.Builder
+	n := 1 + g.r.Intn(3)
+	for i := 0; i < n && *budget > 0; i++ {
+		*budget--
+		if g.r.Intn(3) == 0 {
+			sb.WriteString(g.pick(incWords))
+			continue
+		}
+		tag := g.pick(incTags)
+		if inline {
+			tag = g.pick(incInlineTags)
+		}
+		isInline := tag == "span" || tag == "b"
+		fmt.Fprintf(&sb, `<%s%s style="%s">`, tag, g.class(inline), g.style(isInline, inline))
+		if depth > 0 {
+			sb.WriteString(g.fragment(depth-1, budget, isInline))
+		} else {
+			sb.WriteString(g.pick(incWords))
+		}
+		fmt.Fprintf(&sb, "</%s>", tag)
+	}
+	return sb.String()
+}
+
+func (g incGen) document() string {
+	budget := 30
+	sheet := incSheet + g.sheet
+	return "<!doctype html><style>" + sheet + "</style><body style=\"margin:" +
+		fmt.Sprint(g.r.Intn(12)) + "px\">" + g.fragment(4, &budget, false) + "</body>"
+}
+
+// editable lists the elements below body (the ones an edit may touch).
+func editable(doc *onehtml.Document) (els, texts []onehtml.Node) {
+	for n := range doc.DocumentElement().Descendants() {
+		switch n.Kind() {
+		case onehtml.ElementNode:
+			if n.Is("html") || n.Is("head") || n.Is("style") || n.Is("body") {
+				continue
+			}
+			els = append(els, n)
+		case onehtml.TextNode:
+			if p := n.Parent(); p.Valid() && p.Is("style") {
+				continue
+			}
+			texts = append(texts, n)
+		}
+	}
+	return
+}
+
+// incOp is one edit, addressed by the child-index path from the document
+// element so that it can be replayed on another copy of the document.
+type incOp struct {
+	kind int
+	path []int
+	arg  string
+}
+
+const incOpKinds = 9
+
+func nodePath(n onehtml.Node) []int {
+	var rev []int
+	for c := n; c.Valid() && !c.Is("html"); c = c.Parent() {
+		i := 0
+		for s := c.PrevSibling(); s.Valid(); s = s.PrevSibling() {
+			i++
+		}
+		rev = append(rev, i)
+	}
+	path := make([]int, len(rev))
+	for i, v := range rev {
+		path[len(rev)-1-i] = v
+	}
+	return path
+}
+
+func nodeAt(doc *onehtml.Document, path []int) onehtml.Node {
+	n := doc.DocumentElement()
+	for _, i := range path {
+		n = n.FirstChild()
+		for ; i > 0 && n.Valid(); i-- {
+			n = n.NextSibling()
+		}
+		if !n.Valid() {
+			return n
+		}
+	}
+	return n
+}
+
+// genOp picks a random edit for the document. ok is false when the document
+// has nothing the edit could address.
+func (g incGen) genOp(cur *onehtml.Document) (op incOp, ok bool) {
+	els, texts := editable(cur)
+	kind := g.r.Intn(incOpKinds)
+	pickEl := func() onehtml.Node { return els[g.r.Intn(len(els))] }
+	inl := func(n onehtml.Node) bool { return n.Is("span") || n.Is("b") }
+	budget := 6
+	switch {
+	case kind == 0 && len(els) > 0:
+		el := pickEl()
+		return incOp{kind, nodePath(el), g.style(inl(el), inl(el.Parent()))}, true
+	case kind == 1 && len(els) > 0:
+		el := pickEl()
+		c := g.r.Intn(4)
+		if c == 1 && inl(el.Parent()) && !g.nested {
+			c = 0
+		}
+		return incOp{kind, nodePath(el), fmt.Sprintf("c%d", c)}, true
+	case kind == 2 && len(els) > 0:
+		return incOp{kind, nodePath(pickEl()), ""}, true
+	case kind == 3 && len(texts) > 0:
+		return incOp{kind, nodePath(texts[g.r.Intn(len(texts))]), g.pick(incWords)}, true
+	case kind == 4:
+		return incOp{kind, nodePath(cur.DocumentElement().LastChild()), g.fragment(2, &budget, false)}, true
+	case kind == 5 && len(els) > 0:
+		el := pickEl()
+		return incOp{kind, nodePath(el), g.fragment(2, &budget, inl(el.Parent()))}, true
+	case kind == 6 && len(els) > 0:
+		el := pickEl()
+		return incOp{kind, nodePath(el), g.fragment(2, &budget, inl(el))}, true
+	case kind == 7 && len(els) > 1:
+		return incOp{kind, nodePath(pickEl()), ""}, true
+	case kind == 8 && len(texts) > 0:
+		return incOp{kind, nodePath(texts[g.r.Intn(len(texts))]), ""}, true
+	}
+	return incOp{}, false
+}
+
+// applyOp makes the edit through ed. A refused edit leaves the pending edits
+// as they were; the caller ignores the error.
+func applyOp(ed *onehtml.Editor, doc *onehtml.Document, op incOp) error {
+	cur := ed.Pending()
+	if cur == nil {
+		cur = doc
+	}
+	n := nodeAt(cur, op.path)
+	if !n.Valid() {
+		return fmt.Errorf("no node at path")
+	}
+	switch op.kind {
+	case 0:
+		return ed.SetAttribute(n, "style", op.arg)
+	case 1:
+		return ed.SetAttribute(n, "class", op.arg)
+	case 2:
+		return ed.RemoveAttribute(n, "style")
+	case 3:
+		return ed.ReplaceText(n, op.arg)
+	case 4:
+		return ed.AppendHTML(n, op.arg)
+	case 5:
+		return ed.InsertHTMLBefore(n, op.arg)
+	case 6:
+		return ed.PrependHTML(n, op.arg)
+	case 7, 8:
+		return ed.Remove(n)
+	}
+	return nil
+}
+
+// randomEdits applies up to maxOps random edits through an editor and commits
+// them. It returns a nil document when nothing changed.
+func (g incGen) randomEdits(doc *onehtml.Document, maxOps int) (*onehtml.Document, *onehtml.ChangeSet, []incOp) {
+	ed := doc.Edit()
+	var ops []incOp
+	for k := 1 + g.r.Intn(maxOps); k > 0; k-- {
+		cur := ed.Pending()
+		if cur == nil {
+			cur = doc
+		}
+		op, ok := g.genOp(cur)
+		if !ok {
+			continue
+		}
+		if applyOp(ed, doc, op) == nil {
+			ops = append(ops, op)
+		}
+	}
+	if !ed.HasPending() {
+		ed.Discard()
+		return nil, nil, nil
+	}
+	cs := ed.Commit()
+	return cs.New, cs, ops
+}
+
+// hitSignature lists what ElementFromPoint and ElementsFromPoint return on a
+// grid, by document-node index so pages built apart can be compared.
+func hitSignature(p *Page, w, h float64) string {
+	var sb strings.Builder
+	name := func(id NodeID) int {
+		if id == NoNode {
+			return -1
+		}
+		if n := p.DOMNode(id); n.Valid() {
+			return n.Index()
+		}
+		return -2
+	}
+	for yi := 0; yi < 9; yi++ {
+		for xi := 0; xi < 9; xi++ {
+			x, y := w*float64(xi)/8.5+1, h*float64(yi)/8.5+1
+			fmt.Fprintf(&sb, "%d", name(p.ElementFromPoint(x, y)))
+			for _, id := range p.ElementsFromPoint(x, y) {
+				fmt.Fprintf(&sb, ",%d", name(id))
+			}
+			sb.WriteByte(' ')
+		}
+		sb.WriteByte('\n')
+	}
+	return sb.String()
+}
+
+func firstDiff(a, b string) string {
+	al, bl := strings.Split(a, "\n"), strings.Split(b, "\n")
+	for i := 0; i < len(al) && i < len(bl); i++ {
+		if al[i] != bl[i] {
+			return fmt.Sprintf("line %d:\n incremental: %s\n full:        %s", i, al[i], bl[i])
+		}
+	}
+	return fmt.Sprintf("line counts differ: %d vs %d", len(al), len(bl))
+}
+
+// runIncremental drives one seed: sets random change sets and compares after
+// each. viewportSizes makes some sets also resize the viewport.
+func runIncremental(t *testing.T, seed int64, sets int, resize bool, mode incMode) {
+	g := incGen{r: rand.New(rand.NewSource(seed)), extra: mode.extra, sheet: mode.sheet, nested: mode.nested}
+	fonts := loadTestFonts(t)
+	src := g.document()
+	doc := parseHTML(t, src)
+	w, h := 480.0, 360.0
+	inc := NewPage(Options{Width: w, Height: h, Fonts: fonts})
+	if err := inc.LoadDocument(doc); err != nil {
+		t.Fatal(err)
+	}
+	inc.Layout()
+	for i := 0; i < sets; i++ {
+		before := doc.DocumentElement().OuterHTML()
+		var ops []incOp
+		if nd, cs, o := g.randomEdits(doc, incMaxOps); nd != nil {
+			ops = o
+			doc = nd
+			if err := inc.Update(doc, cs); err != nil {
+				t.Fatalf("seed %d set %d: Update: %v", seed, i, err)
+			}
+		}
+		if resize && g.r.Intn(3) == 0 {
+			w, h = float64(200+g.r.Intn(500)), float64(150+g.r.Intn(400))
+			inc.SetViewport(w, h)
+		}
+		// Layout twice: the second call must be a no-op that changes nothing.
+		inc.Layout()
+		gotGeo := dumpGeometry(inc)
+		inc.Layout()
+		if again := dumpGeometry(inc); again != gotGeo {
+			t.Fatalf("seed %d set %d: a second Layout changed the geometry\n%s", seed, i, firstDiff(gotGeo, again))
+		}
+		full := NewPage(Options{Width: w, Height: h, Fonts: fonts})
+		if err := full.LoadDocument(doc); err != nil {
+			t.Fatal(err)
+		}
+		full.Layout()
+		if wantGeo := dumpGeometry(full); gotGeo != wantGeo {
+			t.Fatalf("seed %d set %d: incremental geometry differs from a full layout\n%s\nops: %+v\nbefore: %s\nafter:  %s", seed, i, firstDiff(gotGeo, wantGeo), ops, before, doc.DocumentElement().OuterHTML())
+		}
+		if g, f := hitSignature(inc, w, h), hitSignature(full, w, h); g != f {
+			t.Fatalf("seed %d set %d: incremental hit results differ from a full layout\n%s", seed, i, firstDiff(g, f))
+		}
+	}
+}
+
+// incMaxOps bounds the edits in one change set.
+var incMaxOps = 4
+
+func incSeeds() (seeds int, sets int) {
+	if testing.Short() {
+		return 25, 8
+	}
+	return 250, 14
+}
+
+func TestIncrementalEqualsFull(t *testing.T) {
+	seeds, sets := incSeeds()
+	for s := 0; s < seeds; s++ {
+		runIncremental(t, int64(s), sets, false, incMode{})
+	}
+}
+
+func TestIncrementalEqualsFullWithResizes(t *testing.T) {
+	seeds, sets := incSeeds()
+	for s := 0; s < seeds; s++ {
+		runIncremental(t, int64(1000+s), sets, true, incMode{})
+	}
+}
+
+// incMode widens the generator to a class of declarations the main tests
+// leave out.
+type incMode struct {
+	extra  []string
+	sheet  string
+	nested bool
+}
+
+// The next tests each add one class of declarations. They are pinned to bugs
+// found by this property test: they skip until the bug is fixed (run them
+// with ONERENDER_KNOWN_BUGS=1 to see the failure).
+
+func TestIncrementalInheritedStyle(t *testing.T) {
+	knownBug(t, "restyling a block in place leaves the font and text properties of its direct text boxes stale (TestRestyleReachesText)")
+	incrementalMode(t, 2000, false, incMode{extra: incInherited, sheet: incSheetInherited})
+}
+
+func TestIncrementalAbsolute(t *testing.T) {
+	knownBug(t, "a relayout drops an absolutely positioned box whose containing block lies outside the reused subtree (TestAbsoluteSurvivesSiblingEdit)")
+	incrementalMode(t, 3000, true, incMode{extra: incAbsolute})
+}
+
+func TestIncrementalFloats(t *testing.T) {
+	knownBug(t, "a relayout leaves the root height of a document with floats stale (TestFloatCleanupHeight)")
+	incrementalMode(t, 4000, true, incMode{extra: incFloats, sheet: incSheetFloats})
+}
+
+func TestIncrementalNestedOutOfInline(t *testing.T) {
+	knownBug(t, "a text change inside a float or inline-block that sits in an inline box is not laid out again (TestNestedInInlineEdit)")
+	incrementalMode(t, 5000, false, incMode{extra: []string{"float:left", "display:inline-block", "position:absolute;top:2px;left:3px"}, nested: true})
+}
+
+func incrementalMode(t *testing.T, base int64, resize bool, m incMode) {
+	seeds, sets := incSeeds()
+	for s := 0; s < seeds; s++ {
+		runIncremental(t, base+int64(s), sets, resize, m)
+	}
+}
+
+// Minimal repros of the defects the modes above found. Each compares an
+// incremental update with a full layout of the same edited document.
+
+func replaceText(n int, s string) func(*onehtml.Editor, *onehtml.Document) {
+	return func(ed *onehtml.Editor, d *onehtml.Document) { _ = ed.ReplaceText(nthText(d, n), s) }
+}
+
+func TestRestyleReachesText(t *testing.T) {
+	knownBug(t, "restyling a block in place leaves the font of its direct text stale")
+	// CSS 2.2 section 15.7: font-size is inherited, so the text follows its parent.
+	src := `<body><div id=x style="font-size:20px">hello</div></body>`
+	setStyle := func(ed *onehtml.Editor, d *onehtml.Document) {
+		_ = ed.SetAttribute(nodeAt(d, []int{1, 0}), "style", "font-size:10px")
+	}
+	if diff := editDiff(t, src, setStyle); diff != "" {
+		t.Fatal(diff)
+	}
+}
+
+func TestAbsoluteSurvivesSiblingEdit(t *testing.T) {
+	knownBug(t, "an absolutely positioned box is dropped when a later sibling is laid out again")
+	// CSS 2.2 section 10.1: the containing block is the initial one here, so
+	// editing text elsewhere must not change where the box is.
+	src := `<body><div><p style="position:absolute;right:0;bottom:0;width:30px;height:30px"></p></div><div>a</div></body>`
+	if diff := editDiff(t, src, replaceText(0, "xyz")); diff != "" {
+		t.Fatal(diff)
+	}
+}
+
+func TestFloatCleanupHeight(t *testing.T) {
+	knownBug(t, "removing a child leaves the root height stale in a document with a float")
+	src := `<body><ul><div style="float:left;width:60px"></div></ul><div><p>x</p></div></body>`
+	remove := func(ed *onehtml.Editor, d *onehtml.Document) { _ = ed.Remove(nodeAt(d, []int{1, 1, 0})) }
+	if diff := editDiff(t, src, remove); diff != "" {
+		t.Fatal(diff)
+	}
+}
+
+func TestNestedInInlineEdit(t *testing.T) {
+	knownBug(t, "a text change inside a float or inline-block that sits in an inline box is not laid out again")
+	for _, src := range []string{
+		`<body><b><span style="float:left">x</span></b></body>`,
+		`<body><b><span style="display:inline-block">x</span></b></body>`,
+	} {
+		if diff := editDiff(t, src, replaceText(0, "gamma")); diff != "" {
+			t.Errorf("%s\n%s", src, diff)
+		}
+	}
+}
+
+func TestResizeReevaluatesViewportStyles(t *testing.T) {
+	knownBug(t, "SetViewport does not restyle, so vh, vw and media queries keep the old viewport until the document is loaded again")
+	for _, src := range []string{
+		`<body style="margin:0"><div id=a style="height:50vh;width:25vw"></div></body>`,
+		`<style>#a{height:20px}@media (min-width:400px){#a{height:80px}}</style><body style="margin:0"><div id=a></div></body>`,
+	} {
+		doc := parseHTML(t, src)
+		inc := NewPage(Options{Width: 300, Height: 200, Fonts: loadTestFonts(t)})
+		if err := inc.LoadDocument(doc); err != nil {
+			t.Fatal(err)
+		}
+		inc.Layout()
+		inc.SetViewport(500, 400)
+		inc.Layout()
+		full := NewPage(Options{Width: 500, Height: 400, Fonts: loadTestFonts(t)})
+		if err := full.LoadDocument(doc); err != nil {
+			t.Fatal(err)
+		}
+		full.Layout()
+		if a, b := dumpGeometry(inc), dumpGeometry(full); a != b {
+			t.Errorf("%s\n%s", src, firstDiff(a, b))
+		}
+	}
+}
