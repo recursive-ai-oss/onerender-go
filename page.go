@@ -210,6 +210,7 @@ func (p *Page) syncNodes(root onehtml.Node, fresh bool) {
 			} else {
 				t.SetStyle(id, st)
 			}
+			p.syncPseudos(id, n)
 		case onehtml.TextNode:
 			if isNew {
 				id = t.NewText(n.Data())
@@ -297,6 +298,7 @@ func (p *Page) reconcileChildren(id NodeID, kids []onehtml.Node) {
 		}
 		want = append(want, cid)
 	}
+	want = t.wantWithPseudos(id, want)
 	// compare with the current child list
 	same := true
 	i := 0
@@ -372,6 +374,7 @@ func (p *Page) Layout() {
 	if p.laidOut && !p.tree.dirty && p.rootBox != nil && !p.rootBox.dirty && !p.rootBox.sub {
 		return
 	}
+	p.resolveGenerated()
 	p.ensureBoxes()
 	if p.rootBox == nil {
 		p.root = nil
@@ -505,4 +508,37 @@ func docUsesExCh(doc *onehtml.Document) bool {
 		}
 	}
 	return false
+}
+
+// syncPseudos brings the generated pseudo-elements of an element in line
+// with the cascade: ::before and ::after exist while their content makes a
+// box, ::marker while the element is a list item (the generated-content
+// pass makes the marker of items the cascade gives none).
+func (p *Page) syncPseudos(id NodeID, n onehtml.Node) {
+	t := p.tree
+	ost := t.nodes[id].style
+	for _, k := range [...]struct {
+		which Pseudo
+		name  string
+	}{{PseudoMarker, "marker"}, {PseudoBefore, "before"}, {PseudoAfter, "after"}} {
+		var ps *Style
+		if cs := p.styles.PseudoStyle(n, k.name); cs != nil {
+			ps = ComputedFrom(cs, p.opts.DevicePixelRatio)
+			switch k.which {
+			case PseudoMarker:
+				ps.Collapse, ps.NoWrap = CollapsePreserve, true
+				if ost == nil || (ost.Display != DisplayListItem && ost.Display != DisplayInlineListItem) {
+					ps = nil
+				}
+			default:
+				if c := trimSpace(ps.Content); c == "none" || c == "normal" || c == "" {
+					ps = nil
+				}
+			}
+		}
+		if ps == nil && k.which == PseudoMarker {
+			continue // the pass decides about markers
+		}
+		t.SetPseudo(id, k.which, ps)
+	}
 }

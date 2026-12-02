@@ -53,6 +53,9 @@ type Box struct {
 	queued     bool
 	splitAfter bool // an inline box continued after a block it contains
 	fieldset   bool // the box of a fieldset element, which makes its own formatting context
+	// marker is the outside ::marker box of a list item; it sits outside the
+	// content box and takes no part in the flow.
+	marker *Box
 }
 
 func (b *Box) markDirty() {
@@ -169,6 +172,12 @@ func (p *Page) noteDirty(id NodeID, f uint8) {
 	t := p.tree
 	n := &t.nodes[id]
 	if n.kind == NodeText || f&(dirtyText|dirtyChildren|dirtyNew) != 0 && n.kind == NodeText {
+		p.rebuildOwner(id)
+		return
+	}
+	if n.pseudo == PseudoMarker {
+		// The marker box is derived from the list item's style, so any change
+		// rebuilds the item's children.
 		p.rebuildOwner(id)
 		return
 	}
@@ -293,6 +302,7 @@ func isBlankText(s string) bool {
 // inline boxes; section 9.2.1.1 also splits inline boxes around blocks).
 func (p *Page) buildChildren(a *Box) {
 	t := p.tree
+	a.marker = nil
 	var out []*Box
 	var run []*Box
 	var open []*Box
@@ -386,6 +396,17 @@ func (p *Page) buildChildren(a *Box) {
 		st := cn.style
 		if st == nil {
 			continue
+		}
+		if cn.pseudo == PseudoMarker {
+			if ms, outside, ok := p.markerStyle(a, cn); ok {
+				if outside {
+					a.marker = &Box{Kind: BoxBlock, Node: cid, Style: ms, Parent: a}
+					p.boxOf[cid] = a.marker
+					p.queueRebuild(a.marker)
+					continue
+				}
+				st = ms
+			}
 		}
 		switch st.Display {
 		case DisplayNone:

@@ -1,0 +1,459 @@
+package onerender
+
+import "strconv"
+
+// genState records what the generated-content pass last made inside a
+// pseudo-element node, so it can update text in place and rebuild only when
+// the shape of the content changes.
+type genState struct {
+	sig string
+	set bool
+}
+
+// maxGeneratedBytes bounds the text one pseudo-element generates.
+const maxGeneratedBytes = 1 << 16
+
+// counterInst is one counter of the CSS counters set (CSS Lists 3 section
+// 4.4). creator is the parent of the element that made it: a counter is in
+// scope for that element's later siblings and everything below them.
+type counterInst struct {
+	name     string
+	val      int
+	creator  NodeID
+	reversed bool
+}
+
+type genFrame struct {
+	id      NodeID
+	cur     NodeID
+	ownEnd  int
+	started bool
+}
+
+// resolveGenerated runs the generated-content pass: it makes sure list items
+// have markers, and fills every pseudo-element with the text, images and
+// markers its content value and the document's counters and quotes give. It
+// walks the styled tree once in document order with an explicit stack.
+func (p *Page) resolveGenerated() {
+	t := p.tree
+	if !t.valid(t.root) {
+		return
+	}
+	var insts []counterInst
+	quoteDepth := 0
+	maxDepth := p.limits.MaxDepth
+	stack := make([]genFrame, 0, 32)
+	stack = append(stack, genFrame{id: t.root, cur: NoNode})
+	enter := func(f *genFrame) bool {
+		id := f.id
+		n := &t.nodes[id]
+		st := n.style
+		if st == nil || st.Display == DisplayNone {
+			return false
+		}
+		parent := n.parent
+		if n.pseudo == PseudoNone {
+			p.syncMarker(id)
+		}
+		if st.Display != DisplayContents {
+			insts = p.applyCounters(insts, id, st, parent)
+		}
+		if n.pseudo != PseudoNone {
+			insts, quoteDepth = p.fillPseudo(id, insts, parent, quoteDepth)
+		}
+		f.ownEnd = len(insts)
+		return true
+	}
+	rf := &stack[0]
+	if !enter(rf) {
+		return
+	}
+	rf.started = true
+	rf.cur = t.nodes[t.root].first
+	for len(stack) > 0 {
+		f := &stack[len(stack)-1]
+		if f.cur == NoNode {
+			insts = insts[:f.ownEnd]
+			stack = stack[:len(stack)-1]
+			continue
+		}
+		cid := f.cur
+		f.cur = t.nodes[cid].next
+		cn := &t.nodes[cid]
+		if cn.kind != NodeElement || len(stack) >= maxDepth {
+			continue
+		}
+		nf := genFrame{id: cid}
+		if !enter(&nf) {
+			continue
+		}
+		nf.cur = t.nodes[cid].first
+		stack = append(stack, nf)
+	}
+}
+
+// syncMarker gives a list item its ::marker node and takes it from a box
+// that is not a list item.
+func (p *Page) syncMarker(id NodeID) {
+	t := p.tree
+	n := &t.nodes[id]
+	has := n.pm != NoNode && t.valid(n.pm)
+	isItem := n.style.Display == DisplayListItem || n.style.Display == DisplayInlineListItem
+	switch {
+	case isItem && !has:
+		ms := NewStyle()
+		ms.InheritFrom(n.style)
+		ms.Collapse, ms.NoWrap = CollapsePreserve, true
+		t.SetPseudo(id, PseudoMarker, ms)
+	case !isItem && has:
+		t.SetPseudo(id, PseudoMarker, nil)
+	}
+}
+
+// applyCounters runs counter-reset, counter-increment and counter-set of an
+// element, then the implicit list-item increment (CSS Lists 3 sections 4.4
+// and 4.5).
+func (p *Page) applyCounters(insts []counterInst, id NodeID, st *Style, parent NodeID) []counterInst {
+	t := p.tree
+	n := &t.nodes[id]
+	isItem := st.Display == DisplayListItem || st.Display == DisplayInlineListItem
+	resets := parseCounterOps(st.CounterReset)
+	if n.pseudo == PseudoNone && n.tag == "ol" {
+		for i := range resets {
+			if resets[i].name == "list-item" {
+				resets[i] = p.olReset(id)
+			}
+		}
+	}
+	incs := parseCounterOps(st.CounterIncrement)
+	sets := parseCounterOps(st.CounterSet)
+	if len(resets) == 0 && len(incs) == 0 && len(sets) == 0 && !isItem {
+		return insts
+	}
+	for _, r := range resets {
+		v := 0
+		if r.hasVal {
+			v = r.val
+		}
+		insts = counterReset(insts, r.name, v, parent, r.reversed)
+	}
+	itemIncd := false
+	for _, in := range incs {
+		by := 1
+		if in.hasVal {
+			by = in.val
+		}
+		i := counterFind(insts, in.name)
+		if i < 0 {
+			insts = counterReset(insts, in.name, 0, parent, false)
+			i = len(insts) - 1
+		}
+		if in.name == "list-item" {
+			itemIncd = true
+			if !in.hasVal && insts[i].reversed {
+				by = -1
+			}
+		}
+		insts[i].val = clampInt(insts[i].val + by)
+	}
+	if isItem && !itemIncd {
+		i := counterFind(insts, "list-item")
+		if i < 0 {
+			insts = counterReset(insts, "list-item", 0, parent, false)
+			i = len(insts) - 1
+		}
+		by := 1
+		if insts[i].reversed {
+			by = -1
+		}
+		insts[i].val = clampInt(insts[i].val + by)
+	}
+	for _, s := range sets {
+		i := counterFind(insts, s.name)
+		if i < 0 {
+			insts = counterReset(insts, s.name, 0, parent, false)
+			i = len(insts) - 1
+		}
+		insts[i].val = s.val
+	}
+	if isItem && n.pseudo == PseudoNone && n.tag == "li" {
+		// The value attribute numbers this item (HTML Standard section
+		// 15.3.8, the li element's rendering hint).
+		if v, ok := t.Attr(id, "value"); ok {
+			if iv, err := strconv.Atoi(trimSpace(v)); err == nil {
+				if i := counterFind(insts, "list-item"); i >= 0 {
+					insts[i].val = clampInt(iv)
+				}
+			}
+		}
+	}
+	return insts
+}
+
+// olReset makes the list-item reset of an ol from its start and reversed
+// attributes (HTML Standard section 15.3.8): the counter starts one before
+// the first value, or one after the last when the list counts down.
+func (p *Page) olReset(id NodeID) counterOp {
+	t := p.tree
+	start, hasStart := 1, false
+	if v, ok := t.Attr(id, "start"); ok {
+		if iv, err := strconv.Atoi(trimSpace(v)); err == nil {
+			start, hasStart = clampInt(iv), true
+		}
+	}
+	_, rev := t.Attr(id, "reversed")
+	if !rev {
+		return counterOp{name: "list-item", val: start - 1, hasVal: true}
+	}
+	if !hasStart {
+		count := 0
+		for c := t.nodes[id].first; c != NoNode; c = t.nodes[c].next {
+			cn := &t.nodes[c]
+			if cn.kind == NodeElement && cn.pseudo == PseudoNone && cn.tag == "li" {
+				count++
+			}
+		}
+		start = count
+	}
+	return counterOp{name: "list-item", val: start + 1, hasVal: true, reversed: true}
+}
+
+func counterFind(insts []counterInst, name string) int {
+	for i := len(insts) - 1; i >= 0; i-- {
+		if insts[i].name == name {
+			return i
+		}
+	}
+	return -1
+}
+
+// counterReset instantiates a counter on an element whose parent is parent;
+// a counter of that name made by an earlier sibling is replaced.
+func counterReset(insts []counterInst, name string, v int, parent NodeID, reversed bool) []counterInst {
+	if i := counterFind(insts, name); i >= 0 && insts[i].creator == parent {
+		insts = append(insts[:i], insts[i+1:]...)
+	}
+	if len(insts) >= 1<<16 {
+		return insts
+	}
+	return append(insts, counterInst{name: name, val: clampInt(v), creator: parent, reversed: reversed})
+}
+
+// fillPseudo makes the children of a pseudo-element node from its content.
+func (p *Page) fillPseudo(id NodeID, insts []counterInst, parent NodeID, quoteDepth int) ([]counterInst, int) {
+	t := p.tree
+	n := &t.nodes[id]
+	st := n.style
+	owner := n.owner
+	var parts []genPart
+	switch n.pseudo {
+	case PseudoMarker:
+		parts, insts = p.markerParts(id, owner, st, insts, parent)
+	default:
+		items, ok := parseContent(st.Content)
+		if !ok {
+			parts = nil
+		} else {
+			parts, insts, quoteDepth = p.contentParts(items, owner, st, insts, parent, quoteDepth)
+		}
+	}
+	p.setGenChildren(id, parts)
+	return insts, quoteDepth
+}
+
+// genPart is a text run or an image of generated content.
+type genPart struct {
+	text  string
+	image string
+}
+
+func (p *Page) contentParts(items []contentItem, owner NodeID, st *Style, insts []counterInst, parent NodeID, quoteDepth int) ([]genPart, []counterInst, int) {
+	t := p.tree
+	var parts []genPart
+	var b []byte
+	flush := func() {
+		if len(b) > 0 || len(parts) == 0 {
+			parts = append(parts, genPart{text: string(b)})
+		}
+		b = b[:0]
+	}
+	started := false
+	add := func(s string) {
+		if len(b)+len(s) <= maxGeneratedBytes {
+			b = append(b, s...)
+		}
+	}
+	var pairs []quotePair
+	var qNone bool
+	qLoaded := false
+	loadQuotes := func() {
+		if qLoaded {
+			return
+		}
+		qLoaded = true
+		var auto bool
+		pairs, qNone, auto = parseQuotes(st.Quotes)
+		if auto {
+			pairs = defaultQuotes(p.langOf(owner))
+		}
+	}
+	for _, it := range items {
+		switch it.kind {
+		case contentString:
+			add(it.s)
+		case contentAttr:
+			if v, ok := t.Attr(owner, it.s); ok {
+				add(v)
+			}
+		case contentCounter, contentCounters:
+			i := counterFind(insts, it.s)
+			if i < 0 {
+				insts = counterReset(insts, it.s, 0, parent, false)
+				i = len(insts) - 1
+			}
+			if it.kind == contentCounter {
+				txt, _ := counterValueText(insts[i].val, it.style)
+				add(txt)
+				break
+			}
+			first := true
+			for k := range insts {
+				if insts[k].name != it.s {
+					continue
+				}
+				if !first {
+					add(it.sep)
+				}
+				first = false
+				txt, _ := counterValueText(insts[k].val, it.style)
+				add(txt)
+			}
+		case contentOpenQuote, contentNoOpenQuote:
+			if it.kind == contentOpenQuote {
+				loadQuotes()
+				if !qNone && len(pairs) > 0 {
+					add(pairs[min(quoteDepth, len(pairs)-1)].open)
+				}
+			}
+			quoteDepth++
+		case contentCloseQuote, contentNoCloseQuote:
+			if quoteDepth > 0 {
+				quoteDepth--
+				if it.kind == contentCloseQuote {
+					loadQuotes()
+					if !qNone && len(pairs) > 0 {
+						add(pairs[min(quoteDepth, len(pairs)-1)].close)
+					}
+				}
+			}
+		case contentURL:
+			if started || len(b) > 0 {
+				flush()
+			}
+			parts = append(parts, genPart{image: it.s})
+		}
+		started = true
+	}
+	if len(b) > 0 || len(parts) == 0 {
+		flush()
+	}
+	return parts, insts, quoteDepth
+}
+
+// langOf returns the language of an element: the nearest lang attribute.
+func (p *Page) langOf(id NodeID) string {
+	t := p.tree
+	for a := id; a != NoNode && t.valid(a); a = t.nodes[a].parent {
+		if v, ok := t.Attr(a, "lang"); ok {
+			return v
+		}
+	}
+	return "en"
+}
+
+// markerParts makes the content of a list item's marker (CSS Lists 3
+// section 3.1): ::marker's own content when it has some, else the counter
+// in the item's list-style-type followed by its suffix, or the string given
+// as the type. Symbol types make no text: the marker box is sized for the
+// shape instead.
+func (p *Page) markerParts(id, owner NodeID, st *Style, insts []counterInst, parent NodeID) ([]genPart, []counterInst) {
+	if items, ok := parseContent(st.Content); ok {
+		parts, insts, _ := p.contentParts(items, owner, st, insts, parent, 0)
+		return parts, insts
+	}
+	if trimSpace(st.Content) == "none" {
+		return nil, insts
+	}
+	typ := p.tree.nodes[owner].style.ListStyleType
+	if typ == "none" {
+		return nil, insts
+	}
+	if len(typ) > 0 && (typ[0] == '"' || typ[0] == '\'') {
+		s, _, _ := readCSSString(typ)
+		if s == "" {
+			return nil, insts
+		}
+		return []genPart{{text: s}}, insts
+	}
+	if isSymbolStyle(typ) {
+		return nil, insts
+	}
+	i := counterFind(insts, "list-item")
+	val := 0
+	if i >= 0 {
+		val = insts[i].val
+	}
+	txt, ok := counterValueText(val, typ)
+	if !ok {
+		return nil, insts
+	}
+	return []genPart{{text: txt + markerSuffix(typ)}}, insts
+}
+
+// setGenChildren makes the children of a pseudo-element node match parts,
+// updating text in place when the shape is unchanged.
+func (p *Page) setGenChildren(id NodeID, parts []genPart) {
+	t := p.tree
+	n := &t.nodes[id]
+	sig := make([]byte, 0, len(parts))
+	for _, g := range parts {
+		if g.image != "" {
+			sig = append(sig, 'i')
+		} else {
+			sig = append(sig, 't')
+		}
+	}
+	if n.gen.set && string(sig) == n.gen.sig {
+		c := n.first
+		for _, g := range parts {
+			if c == NoNode {
+				break
+			}
+			if g.image != "" {
+				t.SetAttr(c, "src", g.image)
+			} else {
+				t.SetText(c, g.text)
+			}
+			c = t.nodes[c].next
+		}
+		return
+	}
+	for c := n.first; c != NoNode; {
+		nx := t.nodes[c].next
+		t.Remove(c)
+		t.Free(c)
+		c = nx
+	}
+	for _, g := range parts {
+		if g.image != "" {
+			st := NewStyle()
+			st.InheritFrom(n.style)
+			ic := t.NewElement("img", st)
+			t.SetAttr(ic, "src", g.image)
+			t.AppendChild(id, ic)
+		} else {
+			t.AppendChild(id, t.NewText(g.text))
+		}
+	}
+	n.gen.sig, n.gen.set = string(sig), true
+}

@@ -225,7 +225,18 @@ func (c *layoutCtx) layoutBlock(b *Box, in flowIn) blockOut {
 	childDir := st.Direction
 	inlineMode := hasInlineContent(b)
 
-	if inlineMode {
+	if multicolApplies(b) {
+		avail := math.Inf(1)
+		if hDef {
+			avail = clampSize(hSpec, minH, maxH)
+		} else if !math.IsInf(maxH, 1) {
+			avail = maxH
+		}
+		res := c.layoutMulticol(b, boxFrag, &e, contentW, avail, hDef, childDir)
+		kids = append(kids, res.kids...)
+		cursor = cy + res.height
+		hasContent = res.any
+	} else if inlineMode {
 		// Lines resolve the strut: the first line starts at the collapsed
 		// margin position.
 		top := cursor + strut.sum()
@@ -337,6 +348,11 @@ func (c *layoutCtx) layoutBlock(b *Box, in flowIn) blockOut {
 	if legendFrag != nil {
 		legendFrag.absX, legendFrag.absY = cx0+legendX, originY+legendY
 		kids = append(kids, legendFrag)
+	}
+	if b.marker != nil {
+		if mf := c.layoutOutsideMarker(b, cx0, contentW, cy, originY+firstBase, haveBase); mf != nil {
+			kids = append([]*Fragment{mf}, kids...)
+		}
 	}
 
 	// Height.

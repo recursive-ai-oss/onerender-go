@@ -195,6 +195,9 @@ func isBFCRoot(b *Box, isRoot bool) bool {
 	if b.Node != NoNode && b.Kind == BoxBlock && isFieldsetTag(b) {
 		return true
 	}
+	if multicolApplies(b) {
+		return true
+	}
 	switch st.Display {
 	case DisplayFlowRoot, DisplayInlineBlock, DisplayFlex, DisplayInlineFlex, DisplayGrid, DisplayInlineGrid, DisplayTable, DisplayInlineTable, DisplayTableCell, DisplayTableCaption:
 		return true

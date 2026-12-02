@@ -1,0 +1,575 @@
+package onerender
+
+import (
+	"math"
+	"sort"
+)
+
+// The fragmentation engine (CSS Fragmentation 3). A fragmented flow is first
+// laid out as one tall strip at the fragmentainers' inline size, which the
+// block and inline engines already do. The engine then finds the places
+// where the strip may break, chooses breaks for fragmentainers of given
+// block sizes, and rewrites the strip into one fragment tree per
+// fragmentainer. Multi-column layout uses it with columns; paged media uses
+// it with pages whose sizes may differ.
+
+// FragmentationKind says what a flow is fragmented into.
+type FragmentationKind uint8
+
+// The kinds of fragmentainer.
+const (
+	// FragmentColumns breaks a flow into columns: column and always force
+	// breaks, avoid and avoid-column discourage them.
+	FragmentColumns FragmentationKind = iota
+	// FragmentPages breaks a flow into pages: page, left, right, recto,
+	// verso and always force breaks, avoid and avoid-page discourage them.
+	FragmentPages
+)
+
+// BreakPoint is a place between two pieces of content where a strip may be
+// cut. Positions are block offsets from the top of the strip.
+type BreakPoint struct {
+	// End is where the content above the break ends and Start where the
+	// content below resumes in the next fragmentainer; the margin between
+	// them is dropped at the break.
+	End, Start float64
+	// Forced marks a break the style demands.
+	Forced bool
+	// Level says what the break violates: 0 nothing, 1 only orphans and
+	// widows, 2 an avoid value (CSS Fragmentation 3 section 4.4).
+	Level uint8
+	// Side carries the page side a forced break asks for (left, right,
+	// recto or verso) for the page layer to act on; BreakAuto otherwise.
+	Side BreakValue
+}
+
+// room is empty block space inside a box that may be cut anywhere when it
+// is what does not fit.
+type room struct {
+	lo, hi float64
+	avoid  bool
+}
+
+// Fragmenter holds the break points of one strip.
+type Fragmenter struct {
+	kind   FragmentationKind
+	points []BreakPoint
+	rooms  []room
+	// length is the block size of the strip.
+	length float64
+
+	nextForced []int32 // index of the first forced point at or after i
+	prevL0     []int32 // index of the last level-0 point at or before i
+	prevL1     []int32 // index of the last level 0 or 1 point at or before i
+}
+
+// Limits of the engine on hostile input.
+const (
+	maxFragmentainers = 100000
+	fragEps           = 1e-4
+)
+
+// Length returns the block size of the strip.
+func (fr *Fragmenter) Length() float64 { return fr.length }
+
+// Points returns the break points in strip order.
+func (fr *Fragmenter) Points() []BreakPoint { return fr.points }
+
+// isMonolithic reports whether a box fragment cannot be broken inside
+// (CSS Fragmentation 3 section 4.1): replaced boxes, scroll containers,
+// boxes laid out by their own formatting model, markers and nested
+// multi-column containers.
+func isMonolithicFragment(f *Fragment) bool {
+	b := f.Box
+	if b == nil {
+		return false
+	}
+	if b.Kind == BoxReplaced || b.Atomic || b.Anonymous && b.Node != NoNode {
+		return true
+	}
+	st := b.Style
+	switch st.Display {
+	case DisplayFlex, DisplayInlineFlex, DisplayGrid, DisplayInlineGrid, DisplayTable, DisplayInlineTable, DisplayTableRow,
+		DisplayTableRowGroup, DisplayTableCell:
+		return true
+	}
+	if (st.OverflowX != OverflowVisible && st.OverflowX != OverflowClip) || (st.OverflowY != OverflowVisible && st.OverflowY != OverflowClip) {
+		return true
+	}
+	if st.isMulticol() {
+		return true
+	}
+	return false
+}
+
+func isForcedBreak(v BreakValue, kind FragmentationKind) bool {
+	switch v {
+	case BreakAlways:
+		return true
+	case BreakColumn:
+		return kind == FragmentColumns
+	case BreakPage, BreakLeft, BreakRight, BreakRecto, BreakVerso:
+		return kind == FragmentPages
+	}
+	return false
+}
+
+func isAvoidBreak(v BreakValue, kind FragmentationKind) bool {
+	switch v {
+	case BreakAvoid:
+		return true
+	case BreakAvoidColumn:
+		return kind == FragmentColumns
+	case BreakAvoidPage:
+		return kind == FragmentPages
+	}
+	return false
+}
+
+func isInFlowBlock(f *Fragment) bool {
+	return f.Kind == FragBox && f.Box != nil && !f.Box.OutOfFlow
+}
+
+// edgeBreakValue returns the break value that applies at the start (first
+// true) or end of a box, taking it from the box or, when nothing separates
+// the box's edge from its first or last child, from that child (CSS
+// Fragmentation 3 section 3.1: break values propagate to the parent).
+func edgeBreakValue(f *Fragment, first bool, kind FragmentationKind) (BreakValue, int) {
+	var val BreakValue
+	for depth := 0; f != nil && depth < 64; depth++ {
+		st := f.Box.Style
+		v := st.BreakAfter
+		if first {
+			v = st.BreakBefore
+		}
+		if val == BreakAuto || isForcedBreak(v, kind) {
+			if v != BreakAuto {
+				val = v
+			}
+		}
+		if isForcedBreak(val, kind) {
+			return val, depth
+		}
+		// Descend only when the box's edge touches the child's.
+		if f.padT > 0 && first || f.Box.Style.BorderWidth[Top] > 0 && first {
+			break
+		}
+		var next *Fragment
+		if first {
+			for _, c := range f.Children {
+				if isInFlowBlock(c) {
+					next = c
+					break
+				}
+			}
+		} else {
+			for i := len(f.Children) - 1; i >= 0; i-- {
+				if isInFlowBlock(f.Children[i]) {
+					next = f.Children[i]
+					break
+				}
+			}
+			if f.Box.Style.BorderWidth[Bottom] > 0 && f.Box.Style.BorderStyle[Bottom] != BorderNone {
+				break
+			}
+		}
+		if next == nil {
+			break
+		}
+		f = next
+	}
+	return val, 0
+}
+
+// CollectBreaks finds the break points and cuttable rooms of a strip. root
+// is the strip's top fragment; offsets of its descendants add up from its
+// top, which is strip offset zero. The walk uses an explicit stack, so
+// depth costs no recursion.
+func CollectBreaks(root *Fragment, kind FragmentationKind, maxDepth int) *Fragmenter {
+	fr := &Fragmenter{kind: kind, length: root.H}
+	type frame struct {
+		f     *Fragment
+		y0    float64
+		avoid bool
+		depth int
+	}
+	stack := []frame{{root, 0, isAvoidInside(root, kind), 0}}
+	for len(stack) > 0 {
+		cur := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		f, y0 := cur.f, cur.y0
+		if cur.depth >= maxDepth || isMonolithicFragment(f) && f != root {
+			continue
+		}
+		var blocks, lines []*Fragment
+		for _, c := range f.Children {
+			switch {
+			case c.Kind == FragLine:
+				lines = append(lines, c)
+			case isInFlowBlock(c):
+				blocks = append(blocks, c)
+			}
+		}
+		// Between lines (class B).
+		if n := len(lines); n > 1 {
+			orph, wid := f.Box.Style.Orphans, f.Box.Style.Widows
+			if orph < 1 {
+				orph = 1
+			}
+			if wid < 1 {
+				wid = 1
+			}
+			for k := 1; k < n; k++ {
+				a, b := lines[k-1], lines[k]
+				p := BreakPoint{End: y0 + a.Y + a.H, Start: y0 + b.Y}
+				switch {
+				case cur.avoid:
+					p.Level = 2
+				case n < orph+wid && (k < orph || n-k < wid):
+					p.Level = 2
+				case k < orph || n-k < wid:
+					p.Level = 1
+				}
+				if p.Start < p.End {
+					p.Start = p.End
+				}
+				fr.points = append(fr.points, p)
+			}
+		}
+		// Between blocks (class A).
+		for k := 1; k < len(blocks); k++ {
+			a, b := blocks[k-1], blocks[k]
+			p := BreakPoint{End: y0 + a.Y + a.H, Start: y0 + b.Y}
+			va, _ := edgeBreakValue(a, false, kind)
+			vb, _ := edgeBreakValue(b, true, kind)
+			switch {
+			case isForcedBreak(va, kind) || isForcedBreak(vb, kind):
+				p.Forced = true
+				p.Side = pageSide(va, vb)
+			case cur.avoid || isAvoidBreak(va, kind) || isAvoidBreak(vb, kind):
+				p.Level = 2
+			}
+			if p.Start < p.End {
+				p.Start = p.End
+			}
+			fr.points = append(fr.points, p)
+		}
+		// Room below the last child (class C) and empty boxes.
+		if len(blocks) == 0 && len(lines) == 0 && f != root && f.H > 0 {
+			fr.rooms = append(fr.rooms, room{y0, y0 + f.H, cur.avoid})
+		} else {
+			bottom := math.Inf(-1)
+			for _, c := range blocks {
+				bottom = math.Max(bottom, c.Y+c.H)
+			}
+			for _, c := range lines {
+				bottom = math.Max(bottom, c.Y+c.H)
+			}
+			if !math.IsInf(bottom, -1) && f.H-bottom > fragEps && f != root {
+				fr.rooms = append(fr.rooms, room{y0 + bottom, y0 + f.H, cur.avoid})
+			}
+		}
+		for i := len(blocks) - 1; i >= 0; i-- {
+			c := blocks[i]
+			stack = append(stack, frame{c, y0 + c.Y, cur.avoid || isAvoidInside(c, kind), cur.depth + 1})
+		}
+	}
+	sort.SliceStable(fr.points, func(i, j int) bool {
+		if fr.points[i].End != fr.points[j].End {
+			return fr.points[i].End < fr.points[j].End
+		}
+		return fr.points[i].Start < fr.points[j].Start
+	})
+	sort.SliceStable(fr.rooms, func(i, j int) bool { return fr.rooms[i].lo < fr.rooms[j].lo })
+	fr.index()
+	return fr
+}
+
+func isAvoidInside(f *Fragment, kind FragmentationKind) bool {
+	if f.Box == nil {
+		return false
+	}
+	return isAvoidBreak(f.Box.Style.BreakInside, kind)
+}
+
+func pageSide(a, b BreakValue) BreakValue {
+	for _, v := range [...]BreakValue{b, a} {
+		switch v {
+		case BreakLeft, BreakRight, BreakRecto, BreakVerso:
+			return v
+		}
+	}
+	return BreakAuto
+}
+
+// index builds the tables that make choosing a break logarithmic.
+func (fr *Fragmenter) index() {
+	n := len(fr.points)
+	fr.nextForced = make([]int32, n+1)
+	fr.prevL0 = make([]int32, n)
+	fr.prevL1 = make([]int32, n)
+	fr.nextForced[n] = int32(n)
+	for i := n - 1; i >= 0; i-- {
+		if fr.points[i].Forced {
+			fr.nextForced[i] = int32(i)
+		} else {
+			fr.nextForced[i] = fr.nextForced[i+1]
+		}
+	}
+	l0, l1 := int32(-1), int32(-1)
+	for i := 0; i < n; i++ {
+		p := &fr.points[i]
+		if !p.Forced && p.Level == 0 {
+			l0 = int32(i)
+		}
+		if !p.Forced && p.Level <= 1 {
+			l1 = int32(i)
+		}
+		fr.prevL0[i], fr.prevL1[i] = l0, l1
+	}
+}
+
+// Cut is one fragmentainer's share of a strip: content from Start up to End,
+// then the break before the next fragmentainer's content.
+type Cut struct {
+	// Start and End bound the strip content the fragmentainer shows.
+	Start, End float64
+	// Forced is true when a forced break ended the fragmentainer.
+	Forced bool
+	// Side is the page side the forced break asked for.
+	Side BreakValue
+	// Level is the level of the break that ended it (2 when the content
+	// overflowed because nothing could break).
+	Level uint8
+	// Overflow is true when content stuck out past the fragmentainer.
+	Overflow bool
+}
+
+// Slice chooses the breaks for fragmentainers whose block sizes size(i)
+// gives, from the top of the strip until its end or maxN fragmentainers
+// (CSS Fragmentation 3 section 4.4). Past maxN the rest stays in the last.
+func (fr *Fragmenter) Slice(size func(i int) float64, maxN int) []Cut {
+	if maxN <= 0 || maxN > maxFragmentainers {
+		maxN = maxFragmentainers
+	}
+	var cuts []Cut
+	start := 0.0
+	n := len(fr.points)
+	for i := 0; ; i++ {
+		h := math.Max(size(i), 1)
+		limit := start + h
+		last := i >= maxN-1
+		// First point that makes progress, and last one that fits.
+		lo := sort.Search(n, func(k int) bool { return fr.points[k].Start > start+fragEps })
+		hi := sort.Search(n, func(k int) bool { return fr.points[k].End > limit+fragEps }) - 1
+		cut := Cut{Start: start}
+		next := 0.0
+		if f := int(fr.nextForced[min(lo, n)]); f < n && f <= hi && !last {
+			p := fr.points[f]
+			cut.End, next, cut.Forced, cut.Side = p.End, p.Start, true, p.Side
+		} else if fr.length <= limit+fragEps || last {
+			cuts = append(cuts, Cut{Start: start, End: math.Max(fr.length, start)})
+			return cuts
+		} else {
+			bestIdx, bestLevel := -1, uint8(3)
+			if hi >= lo && lo < n {
+				if k := int(fr.prevL0[hi]); k >= lo {
+					bestIdx, bestLevel = k, 0
+				} else if k := int(fr.prevL1[hi]); k >= lo {
+					bestIdx, bestLevel = k, 1
+				} else {
+					// Latest point of any level that is not forced.
+					for k := hi; k >= lo; k-- {
+						if !fr.points[k].Forced {
+							bestIdx, bestLevel = k, 2
+							break
+						}
+					}
+				}
+			}
+			inside, insideLevel := fr.roomAt(limit, start)
+			switch {
+			case inside && insideLevel <= bestLevel:
+				cut.End, next, cut.Level = limit, limit, insideLevel
+			case bestIdx >= 0:
+				p := fr.points[bestIdx]
+				cut.End, next, cut.Level = p.End, p.Start, p.Level
+			default:
+				// Nothing fits: break at the first point after the limit and
+				// let the content stick out (monolithic overflow).
+				k := hi + 1
+				for k < n && fr.points[k].Start <= start+fragEps {
+					k++
+				}
+				if k >= n {
+					cuts = append(cuts, Cut{Start: start, End: fr.length, Overflow: fr.length > limit+fragEps})
+					return cuts
+				}
+				p := fr.points[k]
+				cut.End, next, cut.Level, cut.Overflow = p.End, p.Start, 2, true
+			}
+		}
+		cuts = append(cuts, cut)
+		if next <= start+fragEps {
+			next = start + h
+		}
+		start = next
+	}
+}
+
+// roomAt reports whether the strip may be cut at y inside empty space, and
+// how bad that is (0 clean, 2 inside an avoid box).
+func (fr *Fragmenter) roomAt(y, start float64) (bool, uint8) {
+	k := sort.Search(len(fr.rooms), func(i int) bool { return fr.rooms[i].lo >= y }) - 1
+	// Rooms are disjoint; the one before the first room starting at or past
+	// y is the only one that can contain y.
+	if k < 0 || k >= len(fr.rooms) {
+		return false, 0
+	}
+	r := fr.rooms[k]
+	if y > r.lo+fragEps && y < r.hi-fragEps && y > start+fragEps {
+		if r.avoid {
+			return true, 2
+		}
+		return true, 0
+	}
+	return false, 0
+}
+
+// Balance finds the smallest column height, in steps of 1/64 px, at which
+// the strip fits in n fragmentainers without breaking a rule, up to limit.
+// It gives limit when nothing smaller works (CSS Multi-column 1 section 7).
+func (fr *Fragmenter) Balance(n int, limit float64) float64 {
+	if n <= 1 || fr.length <= 0 {
+		return math.Min(math.Max(fr.length, 0), limit)
+	}
+	unit := 1.0 / 64
+	loU := math.Ceil(fr.length / float64(n) / unit)
+	if loU*unit > limit {
+		return limit
+	}
+	hiU := math.Ceil(math.Min(fr.length, limit) / unit)
+	if hiU < loU {
+		hiU = loU
+	}
+	fits := func(h float64, strict bool) bool {
+		cuts := fr.Slice(func(int) float64 { return h }, n+1)
+		if len(cuts) > n {
+			return false
+		}
+		if strict {
+			for _, c := range cuts {
+				if c.Overflow || (!c.Forced && c.Level > 0) {
+					return false
+				}
+			}
+		}
+		return true
+	}
+	for _, strict := range [...]bool{true, false} {
+		if !fits(hiU*unit, strict) {
+			continue
+		}
+		lo, hi := loU, hiU
+		for lo < hi {
+			mid := math.Floor((lo + hi) / 2)
+			if fits(mid*unit, strict) {
+				hi = mid
+			} else {
+				lo = mid + 1
+			}
+		}
+		return lo * unit
+	}
+	return math.Min(hiU*unit, limit)
+}
+
+// ApplyCuts rewrites a strip into one fragment list per cut: the children of
+// each returned slice belong in that fragmentainer. Fragments that cross a
+// cut are copied piece by piece, with Continued set on all but the last and
+// Resumed on all but the first; lines, text, floats and monolithic boxes go
+// whole to the fragmentainer their top lies in. Positions are relative to
+// the fragmentainer's top. The strip's whole fragments are reparented and
+// moved; boxes that cross a cut are copied.
+func ApplyCuts(root *Fragment, cuts []Cut, size func(i int) float64, maxDepth int) [][]*Fragment {
+	out := make([][]*Fragment, len(cuts))
+	for i, c := range cuts {
+		hi := math.Inf(1)
+		if i+1 < len(cuts) {
+			hi = cuts[i+1].Start
+		}
+		out[i] = sliceChildren(root, 0, c.Start, hi, c.Start+math.Max(size(i), 1), maxDepth, 0)
+	}
+	return out
+}
+
+// sliceChildren returns the children of f clipped to the window [lo, hi) of
+// the strip, positioned relative to the top of the clipped f. top is the
+// strip offset of f's top.
+func sliceChildren(f *Fragment, top, lo, hi, fill float64, maxDepth, depth int) []*Fragment {
+	var out []*Fragment
+	cloneTop := math.Max(top, lo)
+	for _, c := range f.Children {
+		ct := top + c.Y
+		cb := ct + c.H
+		in := ct >= lo-fragEps && ct < hi-fragEps
+		if c.Kind != FragBox || c.Box == nil || c.Box.OutOfFlow || c.H <= 0 || depth >= maxDepth || isMonolithicFragment(c) {
+			if in {
+				cc := copyFragment(c)
+				cc.Y = ct - cloneTop
+				out = append(out, cc)
+			}
+			continue
+		}
+		if cb <= lo+fragEps || ct >= hi-fragEps {
+			continue
+		}
+		p := new(Fragment)
+		*p = *c
+		pt, pb := math.Max(ct, lo), math.Min(cb, hi)
+		p.Y = pt - cloneTop
+		p.H = pb - pt
+		p.Continued = cb > hi+fragEps
+		if p.Continued {
+			// A piece that carries on fills the rest of its fragmentainer.
+			p.H = math.Max(fill-pt, p.H)
+		}
+		p.Resumed = ct < lo-fragEps
+		if p.Resumed {
+			p.padT = 0
+		}
+		p.contH = math.Max(0, p.H-p.padT)
+		p.Children = sliceChildren(c, ct, lo, hi, fill, maxDepth, depth+1)
+		for _, k := range p.Children {
+			k.parent = p
+		}
+		out = append(out, p)
+	}
+	return out
+}
+
+// copyFragment copies a fragment subtree. Fragments of unchanged boxes are
+// cached and shared between layouts, so the engine never moves one in place.
+func copyFragment(f *Fragment) *Fragment {
+	root := new(Fragment)
+	*root = *f
+	type pair struct{ src, dst *Fragment }
+	stack := []pair{{f, root}}
+	for len(stack) > 0 {
+		p := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if len(p.src.Children) == 0 {
+			continue
+		}
+		kids := make([]*Fragment, len(p.src.Children))
+		for i, c := range p.src.Children {
+			d := new(Fragment)
+			*d = *c
+			d.parent = p.dst
+			kids[i] = d
+			stack = append(stack, pair{c, d})
+		}
+		p.dst.Children = kids
+	}
+	return root
+}

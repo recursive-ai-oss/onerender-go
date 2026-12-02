@@ -27,6 +27,10 @@ type Fragment struct {
 	// Continued is true when a later fragment of the same node follows
 	// (a wrapped inline box, a box split by a column or page).
 	Continued bool
+	// Resumed is true when an earlier fragment of the same node precedes
+	// this one: it carries on from a column or page break, so its start
+	// has no border or padding (box-decoration-break: slice).
+	Resumed bool
 	// Runs holds the shaped glyphs of a text fragment, one run per font.
 	Runs []*GlyphRun
 
@@ -58,6 +62,9 @@ const (
 	FragInline
 	// FragText is a run of text on one line.
 	FragText
+	// FragColumn is one column of a multi-column container, in which the
+	// container's content is laid out. It has no node of its own.
+	FragColumn
 )
 
 // GlyphRun is a run of shaped glyphs of one face at one size. Positions

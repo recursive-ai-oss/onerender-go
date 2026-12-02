@@ -1,0 +1,63 @@
+package onerender
+
+// markerStyle derives the style a list item's marker box lays out with
+// (CSS Lists 3 section 3). outside says whether the box sits outside the
+// item's content box; ok is false when the marker is an ordinary inline
+// box that needs no change.
+func (p *Page) markerStyle(item *Box, mn *node) (ms *Style, outside, ok bool) {
+	ist := item.Style
+	if ist.Display != DisplayListItem && ist.Display != DisplayInlineListItem {
+		return nil, false, false
+	}
+	c := *mn.style
+	ms = &c
+	outside = ist.ListStylePosition == 0
+	content := trimSpace(c.Content)
+	typ := ist.ListStyleType
+	if content == "none" || (content == "normal" || content == "") && (typ == "none" || typ == "\"\"" || typ == "''") {
+		ms.Display = DisplayNone
+		return ms, false, true
+	}
+	symbol := (content == "normal" || content == "") && isSymbolStyle(typ)
+	if symbol {
+		// As observed in browsers, a symbol marker is a box one ascent plus
+		// eight px wide; the shape is drawn inside it.
+		w := p.fonts.resolve(ist).metrics(ist.FontSize).ascent + 8
+		ms.Width, ms.Height = PxLength(w), PxLength(0)
+		ms.BoxSizing = BoxSizingContent
+		if !outside {
+			ms.Display = DisplayInlineBlock
+			return ms, false, true
+		}
+	}
+	if outside {
+		ms.Display = DisplayBlock
+		ms.Position, ms.Float = PositionStatic, FloatNone
+		return ms, true, true
+	}
+	return ms, false, true
+}
+
+// layoutOutsideMarker lays out the outside marker of a list item and places
+// it just before the start edge of the item's content, its baseline on the
+// first line's baseline (CSS Lists 3 section 3.1.1: list-style-position
+// outside). x0 and baseY are in the item's formatting context coordinates.
+func (c *layoutCtx) layoutOutsideMarker(item *Box, contentX, contentW, top, baseY float64, haveBase bool) *Fragment {
+	m := item.marker
+	if m == nil || m.Style.Display == DisplayNone {
+		return nil
+	}
+	out := c.layoutBlock(m, flowIn{bfc: &bfcState{}, cbW: 1e6, cbH: 0, shrink: true, dir: item.Style.Direction})
+	f := out.frag
+	if item.Style.Direction == DirectionRTL {
+		f.absX = contentX + contentW
+	} else {
+		f.absX = contentX - f.W
+	}
+	if haveBase && f.hasBase {
+		f.absY = baseY - f.baseline
+	} else {
+		f.absY = top
+	}
+	return f
+}
