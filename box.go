@@ -212,6 +212,10 @@ func (p *Page) noteDirty(id NodeID, f uint8) {
 			return
 		}
 		if !styleEq(box.Style, n.style) {
+			if box.Kind == BoxBlock && box.Style.IsFlexContainer() != n.style.IsFlexContainer() {
+				// The children of a flex container are blockified items.
+				p.queueRebuild(box)
+			}
 			box.Style = n.style
 			box.markDirty()
 		}
@@ -231,6 +235,9 @@ func boxStyleOK(b *Box, st *Style) bool {
 		return false
 	}
 	k, atomic, oof := kindFor(st)
+	if b.Parent != nil && b.Parent.Style != nil && b.Parent.Style.IsFlexContainer() {
+		k, atomic, oof = flexItemKind(st)
+	}
 	return k != BoxInline && b.Kind == k && b.Atomic == atomic && b.OutOfFlow == oof && st.Display != DisplayNone && st.Display != DisplayContents &&
 		tableClass(b.Style.Display) == tableClass(st.Display)
 }
@@ -250,6 +257,12 @@ func kindFor(st *Style) (BoxKind, bool, bool) {
 		return BoxBlock, true, false
 	}
 	return BoxBlock, false, oof
+}
+
+// flexItemKind is kindFor for a child of a flex container: items are
+// blockified and never float (CSS Flexible Box Layout 1 section 4).
+func flexItemKind(st *Style) (BoxKind, bool, bool) {
+	return BoxBlock, false, st.Position == PositionAbsolute || st.Position == PositionFixed
 }
 
 func (p *Page) queueRebuild(b *Box) {
@@ -378,6 +391,8 @@ func (p *Page) buildChildren(a *Box) {
 	stack[0].cur = t.nodes[a.Node].first
 	depthLimit := p.limits.MaxDepth
 	count := 0
+	flexParent := a.Style != nil && a.Style.IsFlexContainer()
+
 	for len(stack) > 0 {
 		f := &stack[len(stack)-1]
 		if f.cur == NoNode {
@@ -442,7 +457,12 @@ func (p *Page) buildChildren(a *Box) {
 			continue
 		}
 		kind, atomic, oof := kindFor(st)
-		if cn.tag == "br" && st.Display == DisplayInline {
+		if flexParent {
+			if cn.tag == "br" && st.Display == DisplayInline {
+				continue // a line break generates no flex item
+			}
+			kind, atomic, oof = flexItemKind(st)
+		} else if cn.tag == "br" && st.Display == DisplayInline {
 			kind = BoxBreak
 		}
 		if cn.tag == "embed" || cn.tag == "audio" && !p.hasAttr(cid, "controls") {
@@ -481,7 +501,7 @@ func (p *Page) buildChildren(a *Box) {
 		b.Continuation = false
 		b.Parent = nil
 		blockLevel := !atomic && kind != BoxInline && kind != BoxBreak && !oof && b.Kind != BoxReplaced ||
-			!atomic && !oof && b.Kind == BoxReplaced && st.IsBlockLevel()
+			!atomic && !oof && b.Kind == BoxReplaced && st.IsBlockLevel() || flexParent
 		b.around = nil
 		if blockLevel {
 			// Close open inline boxes, flush the run, emit the block, reopen.
@@ -522,7 +542,7 @@ func (p *Page) buildChildren(a *Box) {
 	}
 	// Whatever inline boxes remain open simply end here.
 	tableParent := tableParentKind(a.Style.Display) != DisplayBlock
-	if len(out) == 0 && !tableParent {
+	if len(out) == 0 && !flexParent && !tableParent {
 		a.Children = run
 		for _, r := range run {
 			r.Parent = a
