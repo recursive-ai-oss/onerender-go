@@ -96,14 +96,11 @@ func (fr *Fragmenter) Length() float64 { return fr.length }
 // Points returns the break points in strip order.
 func (fr *Fragmenter) Points() []BreakPoint { return fr.points }
 
-// isMonolithic reports whether a box fragment cannot be broken inside
-// (CSS Fragmentation 3 section 4.1): replaced boxes, scroll containers,
-// boxes laid out by their own formatting model, markers and nested
-// multi-column containers.
-func isMonolithicFragment(f *Fragment) bool { return isMonolithicIn(f, FragmentColumns) }
-
-// isMonolithicIn is isMonolithicFragment for a kind of fragmentainer. Pages
-// break through flex and grid containers and tables, between their lines,
+// isMonolithicIn reports whether a box fragment cannot be broken inside a
+// fragmentainer of the given kind (CSS Fragmentation 3 section 4.1):
+// replaced boxes, scroll containers, markers, nested multi-column
+// containers and, in columns, boxes laid out by their own formatting model.
+// Pages break through flex and grid containers and tables, between their lines,
 // rows and tracks, and through boxes that only clip their overflow
 // (CSS Fragmentation 3 section 4.1 leaves it to the layout model; observed
 // in browsers).

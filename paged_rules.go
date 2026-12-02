@@ -183,13 +183,12 @@ func collectPageRules(doc *onehtml.Document, env css.Environment) *pageRules {
 
 // pageFacts says which page is being matched.
 type pageFacts struct {
-	name          string
-	index         int // 0-based position in the document, blank pages included
-	first, blank  bool
-	right         bool // the page is a right page
-	recto         bool
-	rtl           bool
-	nameFirstPage bool // the first page of its named page group
+	name         string
+	index        int // 0-based position in the document, blank pages included
+	first, blank bool
+	right        bool // the page is a right page
+	recto        bool
+	rtl          bool
 }
 
 func (s pageSelector) matches(f pageFacts) bool {
