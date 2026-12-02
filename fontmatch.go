@@ -1,0 +1,525 @@
+package onerender
+
+import (
+	"math"
+	"strconv"
+	"strings"
+
+	"recursiveai.org/go/onefont"
+	"recursiveai.org/go/onehtml/css"
+)
+
+// uniRange is one unicode-range interval (CSS Fonts 4 section 4.5).
+type uniRange struct{ lo, hi rune }
+
+func rangesContain(rs []uniRange, r rune) bool {
+	for _, x := range rs {
+		if r >= x.lo && r <= x.hi {
+			return true
+		}
+	}
+	return false
+}
+
+// rangedFont limits a font to its face's unicode-range: a character outside
+// the ranges has no glyph here, so fallback moves on to the next face.
+type rangedFont struct {
+	onefont.Font
+	rs []uniRange
+}
+
+func (f rangedFont) GlyphIndex(r rune) onefont.GlyphID {
+	if !rangesContain(f.rs, r) {
+		return 0
+	}
+	return f.Font.GlyphIndex(r)
+}
+
+// fontSet is what a page resolves fonts against: the host's catalog plus the
+// faces of the document's @font-face rules. Faces of a document stay with
+// its page, so a catalog shared by several pages never sees them.
+type fontSet struct {
+	host   *Fonts
+	doc    []*docFace
+	docBy  map[string][]*docFace
+	chains map[string]*fontChain
+	sized  map[string]bool // chain keys whose faces have an opsz axis
+	gen    int
+	res    func(url string) ([]byte, bool)
+	diag   func(string)
+	sig    string          // the @font-face rules, to tell whether they changed
+	sigEnv css.Environment // the media environment they were chosen under
+}
+
+func newFontSet(host *Fonts) *fontSet {
+	if host == nil {
+		host = &Fonts{}
+	}
+	return &fontSet{host: host, gen: -1}
+}
+
+// fontChain is the resolved font list of a style: the matched faces in
+// order, then the default fallbacks.
+type fontChain struct {
+	faces []*FontFace
+	chain *onefont.FallbackChain
+	// primary is the first available face (CSS Fonts 4 section 5.1).
+	primary *FontFace
+	// listless is true when no family of the author's list is available, so
+	// the primary face is only a default: browsers then take a box's metrics
+	// from the fonts its text actually used.
+	listless bool
+}
+
+// quotedGeneric marks a family name written in quotes that spells a generic
+// keyword: it names a family, not the generic.
+const quotedGeneric = '"'
+
+// familyGroups returns the face groups a family name selects, in the order
+// character matching tries them. A host family is one group; the faces of an
+// @font-face family form one group per distinct unicode-range.
+func (s *fontSet) familyGroups(name string) [][]*FontFace {
+	quoted := false
+	if len(name) > 0 && name[0] == quotedGeneric {
+		name, quoted = name[1:], true
+	}
+	key := asciiLower(name)
+	if ds := s.docBy[key]; len(ds) > 0 && (quoted || !genericKeywords[key]) {
+		var groups [][]*FontFace
+		var sigs []string
+		for _, d := range ds {
+			ff := d.load(s)
+			if ff == nil {
+				continue
+			}
+			sig := rangeSig(ff.ranges)
+			gi := -1
+			for i, x := range sigs {
+				if x == sig {
+					gi = i
+				}
+			}
+			if gi < 0 {
+				sigs = append(sigs, sig)
+				groups = append(groups, nil)
+				gi = len(groups) - 1
+			}
+			groups[gi] = append(groups[gi], ff)
+		}
+		// A later rule's range wins over an earlier one for the characters
+		// both cover, so the groups are tried last rule first.
+		for i, j := 0, len(groups)-1; i < j; i, j = i+1, j-1 {
+			groups[i], groups[j] = groups[j], groups[i]
+		}
+		if len(groups) > 0 {
+			return groups
+		}
+	}
+	if fs := s.host.hostFaces(key); len(fs) > 0 {
+		return [][]*FontFace{fs}
+	}
+	return nil
+}
+
+func rangeSig(rs []uniRange) string {
+	var b strings.Builder
+	for _, r := range rs {
+		b.WriteString(strconv.Itoa(int(r.lo)))
+		b.WriteByte('-')
+		b.WriteString(strconv.Itoa(int(r.hi)))
+		b.WriteByte(',')
+	}
+	return b.String()
+}
+
+// matchFace picks the face of a family for a style by CSS Fonts 4 section
+// 5.2: width first, then style, then weight, each narrowing the set. Ties go
+// to the face registered last, as a later @font-face rule overrides an
+// earlier one.
+func matchFace(faces []*FontFace, weight float64, style FontStyle, stretch float64) *FontFace {
+	switch len(faces) {
+	case 0:
+		return nil
+	case 1:
+		return faces[0]
+	}
+	set := make([]*FontFace, len(faces))
+	copy(set, faces)
+	set = narrow(set, func(f *FontFace) [2]float64 { return stretchRank(f, stretch) })
+	set = narrow(set, func(f *FontFace) [2]float64 { return styleRank(f, style) })
+	set = narrow(set, func(f *FontFace) [2]float64 { return weightRank(f, weight) })
+	return set[len(set)-1]
+}
+
+// narrow keeps the candidates with the lowest rank, in their order.
+func narrow(set []*FontFace, rank func(*FontFace) [2]float64) []*FontFace {
+	best := [2]float64{math.Inf(1), math.Inf(1)}
+	for _, f := range set {
+		r := rank(f)
+		if r[0] < best[0] || r[0] == best[0] && r[1] < best[1] {
+			best = r
+		}
+	}
+	out := set[:0]
+	for _, f := range set {
+		if rank(f) == best {
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// stretchRank: a face whose width range holds the wanted width is exact; at
+// 100% and below narrower faces come before wider ones, above 100% the other
+// way round, each by distance.
+func stretchRank(f *FontFace, s float64) [2]float64 {
+	switch {
+	case s >= f.sMin && s <= f.sMax:
+		return [2]float64{0, 0}
+	case s <= 100:
+		if f.sMax < s {
+			return [2]float64{1, s - f.sMax}
+		}
+		return [2]float64{2, f.sMin - s}
+	default:
+		if f.sMin > s {
+			return [2]float64{1, f.sMin - s}
+		}
+		return [2]float64{2, s - f.sMax}
+	}
+}
+
+func styleRank(f *FontFace, st FontStyle) [2]float64 {
+	switch st {
+	case FontStyleItalic:
+		switch f.style {
+		case FaceStyleItalic:
+			return [2]float64{0, 0}
+		case FaceStyleOblique:
+			return [2]float64{1, 0}
+		}
+		return [2]float64{2, 0}
+	case FontStyleOblique:
+		switch f.style {
+		case FaceStyleOblique:
+			return [2]float64{0, math.Abs((f.oMin+f.oMax)/2 - 14)}
+		case FaceStyleItalic:
+			return [2]float64{1, 0}
+		}
+		return [2]float64{2, 0}
+	}
+	switch f.style {
+	case FaceStyleNormal:
+		return [2]float64{0, 0}
+	case FaceStyleOblique:
+		return [2]float64{1, 0}
+	}
+	return [2]float64{2, 0}
+}
+
+// weightRank follows the search order of CSS Fonts 4 section 5.2: for 400 the
+// faces up to 500 come first (400 before 500), then lighter ones, then
+// heavier; for 500, 500 then 400, then lighter, then heavier; below 400 the
+// lighter come first, above 500 the heavier.
+func weightRank(f *FontFace, w float64) [2]float64 {
+	lo, hi := f.wMin, f.wMax
+	if w >= lo && w <= hi {
+		return [2]float64{0, 0}
+	}
+	below := hi < w
+	switch {
+	case w >= 400 && w <= 500:
+		if !below { // heavier than wanted
+			if lo <= 500 {
+				return [2]float64{1, lo - w}
+			}
+			return [2]float64{3, lo - w}
+		}
+		return [2]float64{2, w - hi}
+	case w < 400:
+		if below {
+			return [2]float64{1, w - hi}
+		}
+		return [2]float64{2, lo - w}
+	}
+	if !below {
+		return [2]float64{1, lo - w}
+	}
+	return [2]float64{2, w - hi}
+}
+
+// resolve returns the font chain of a style.
+func (s *fontSet) resolve(st *Style) *fontChain {
+	if s.gen != s.host.gen {
+		s.chains, s.sized, s.gen = nil, nil, s.host.gen
+	}
+	var kb strings.Builder
+	for _, n := range st.FontFamily {
+		kb.WriteString(n)
+		kb.WriteByte(0)
+	}
+	kb.WriteString(strconv.FormatFloat(st.FontWeight, 'f', -1, 64))
+	kb.WriteByte('|')
+	kb.WriteString(strconv.Itoa(int(st.FontStyle)))
+	kb.WriteByte('|')
+	kb.WriteString(strconv.FormatFloat(st.FontStretch, 'f', -1, 64))
+	base := kb.String()
+	key := base
+	if s.sized[base] {
+		key += "|" + strconv.FormatFloat(st.FontSize, 'f', -1, 64)
+	}
+	if c, ok := s.chains[key]; ok {
+		return c
+	}
+	c, sized := s.build(st)
+	if sized {
+		if s.sized == nil {
+			s.sized = map[string]bool{}
+		}
+		s.sized[base] = true
+		key = base + "|" + strconv.FormatFloat(st.FontSize, 'f', -1, 64)
+	}
+	if s.chains == nil || len(s.chains) > 4096 {
+		s.chains = map[string]*fontChain{}
+	}
+	s.chains[key] = c
+	return c
+}
+
+var scriptRanges = []uniRange{{0x0590, 0x10FFFF}}
+
+type chainEntry struct {
+	ff   *FontFace
+	font onefont.Font
+	list bool // came from the author's family list
+}
+
+func (s *fontSet) build(st *Style) (*fontChain, bool) {
+	var ents []chainEntry
+	seen := map[*FontFace]bool{}
+	sized := false
+	add := func(ff *FontFace, list bool) {
+		if ff == nil || seen[ff] {
+			return
+		}
+		seen[ff] = true
+		var font onefont.Font = ff.Face
+		if len(ff.varAxes) > 0 {
+			var sz bool
+			font, sz = ff.instance(st)
+			sized = sized || sz
+		}
+		if len(ff.ranges) > 0 {
+			font = rangedFont{font, ff.ranges}
+		}
+		ents = append(ents, chainEntry{ff, font, list})
+	}
+	for _, n := range st.FontFamily {
+		for _, g := range s.familyGroups(n) {
+			add(matchFace(g, st.FontWeight, st.FontStyle, st.FontStretch), true)
+		}
+	}
+	// Characters outside the Latin, Greek and Cyrillic blocks go to an
+	// opt-in script font before the default fonts: browsers ask the system
+	// for the font that fits the script best, and a script's own font beats
+	// the Liberation fonts, which cover little of it (observed in browsers).
+	// They come as regular faces, from which bold is synthesised.
+	for _, fam := range s.host.registeredOrder() {
+		fs := s.host.byName[fam]
+		if len(fs) > 0 && fs[0].optional {
+			if ff := matchFace(fs, 400, st.FontStyle, st.FontStretch); ff != nil && !seen[ff] {
+				var font onefont.Font = ff.Face
+				if len(ff.varAxes) > 0 {
+					font, _ = ff.instance(st)
+				}
+				ents = append(ents, chainEntry{ff, rangedFont{font, scriptRanges}, false})
+			}
+		}
+	}
+	// Default faces after the author's list: serif (the standard font browsers use when no listed family exists), sans-serif, monospace,
+	// then every other registered family in registration order.
+	for _, g := range []string{"serif", "sans-serif", "monospace"} {
+		if fs := s.host.hostFaces(g); len(fs) > 0 {
+			add(matchFace(fs, st.FontWeight, st.FontStyle, st.FontStretch), false)
+		}
+	}
+	for _, fam := range s.host.registeredOrder() {
+		add(matchFace(s.host.byName[fam], 400, st.FontStyle, st.FontStretch), false)
+	}
+	for _, ff := range s.host.fallback {
+		add(ff, false)
+	}
+	c := &fontChain{}
+	fonts := make([]onefont.Font, len(ents))
+	for i, e := range ents {
+		c.faces = append(c.faces, e.ff)
+		fonts[i] = e.font
+	}
+	c.chain = onefont.NewFallbackChain(fonts...)
+	// The first available font (CSS Fonts 4 section 5.1): the first listed
+	// family whose face covers U+0020.
+	for _, e := range ents {
+		if e.list && (len(e.ff.ranges) == 0 || rangesContain(e.ff.ranges, ' ')) {
+			c.primary = e.ff
+			break
+		}
+	}
+	if c.primary == nil && len(ents) > 0 {
+		c.listless = true
+		for _, e := range ents {
+			if len(e.ff.ranges) == 0 || rangesContain(e.ff.ranges, ' ') {
+				c.primary = e.ff
+				break
+			}
+		}
+		if c.primary == nil {
+			c.primary = ents[0].ff
+		}
+	}
+	return c, sized
+}
+
+// instance returns the face at the design the style asks for, and whether the
+// design depends on the font size (an opsz axis).
+func (ff *FontFace) instance(st *Style) (onefont.Font, bool) {
+	var vars []onefont.Variation
+	sized := false
+	for _, ax := range ff.varAxes {
+		switch ax.Tag.String() {
+		case "wght":
+			vars = append(vars, onefont.Variation{Tag: ax.Tag, Value: float32(clampF(st.FontWeight, ff.wMin, ff.wMax))})
+		case "wdth":
+			vars = append(vars, onefont.Variation{Tag: ax.Tag, Value: float32(clampF(st.FontStretch, ff.sMin, ff.sMax))})
+		case "ital":
+			if st.FontStyle == FontStyleItalic && ff.style == FaceStyleNormal {
+				vars = append(vars, onefont.Variation{Tag: ax.Tag, Value: 1})
+			}
+		case "slnt":
+			if st.FontStyle != FontStyleNormal && ff.style == FaceStyleNormal && !hasAxis(ff.varAxes, "ital") {
+				vars = append(vars, onefont.Variation{Tag: ax.Tag, Value: -14})
+			}
+		case "opsz":
+			if !st.FontOpticalNone {
+				sized = true
+				vars = append(vars, onefont.Variation{Tag: ax.Tag, Value: float32(st.FontSize)})
+			}
+		}
+	}
+	for _, v := range st.FontVariations {
+		vars = append(vars, onefont.Variation{Tag: onefont.MakeTag(v.Tag), Value: float32(v.Value)})
+		if v.Tag == "opsz" {
+			sized = false
+		}
+	}
+	if len(vars) == 0 {
+		return ff.Face, false
+	}
+	var kb strings.Builder
+	for _, v := range vars {
+		kb.WriteString(v.Tag.String())
+		kb.WriteString(strconv.FormatFloat(float64(v.Value), 'f', -1, 32))
+		kb.WriteByte(';')
+	}
+	k := kb.String()
+	if f, ok := ff.insts[k]; ok {
+		return f, sized
+	}
+	in, err := ff.Face.Instance(vars...)
+	var f onefont.Font = ff.Face
+	if err == nil {
+		f = in
+	}
+	if ff.insts == nil || len(ff.insts) > 256 {
+		ff.insts = map[string]onefont.Font{}
+	}
+	ff.insts[k] = f
+	return f, sized
+}
+
+func hasAxis(axes []onefont.Axis, tag string) bool {
+	for _, a := range axes {
+		if a.Tag.String() == tag {
+			return true
+		}
+	}
+	return false
+}
+
+func clampF(v, lo, hi float64) float64 {
+	if v < lo {
+		return lo
+	}
+	if v > hi {
+		return hi
+	}
+	return v
+}
+
+// scale returns the factor from font units to px at a font size, with the
+// face's size-adjust applied.
+func (ff *FontFace) scale(size float64) float64 {
+	return float64(size*ff.over.sizeAdjust) / ff.upem
+}
+
+// fontMetrics are the vertical metrics of the primary face at a size, in px.
+type fontMetrics struct {
+	ascent, descent, lineGap     float64
+	xHeight, capHeight           float64
+	underlinePos, underlineThick float64
+	zeroAdvance                  float64
+	spaceAdvance                 float64
+}
+
+// metrics returns the metrics of the chain's primary face at size px. As
+// observed in browsers, ascent and descent are rounded to whole px
+// individually and the line gap is rounded too, so "normal" line heights are
+// whole numbers.
+func (c *fontChain) metrics(size float64) fontMetrics {
+	if c.primary == nil {
+		return fontMetrics{ascent: size * 0.8, descent: size * 0.2}
+	}
+	return c.primary.metricsAt(size)
+}
+
+// metricsAt returns the face's vertical metrics at size px, rounded as
+// fontChain.metrics describes.
+func (ff *FontFace) metricsAt(size float64) fontMetrics {
+	m := ff.m
+	asc, desc, gap := float64(m.Ascender), float64(-m.Descender), float64(m.LineGap)
+	if m.UseTypoMetrics || (m.Ascender == 0 && m.Descender == 0) {
+		if m.TypoAscent != 0 || m.TypoDescent != 0 {
+			asc, desc, gap = float64(m.TypoAscent), float64(-m.TypoDescent), float64(m.TypoLineGap)
+		} else {
+			asc, desc = float64(m.WinAscent), float64(m.WinDescent)
+		}
+	}
+	k := ff.scale(size)
+	r := fontMetrics{
+		ascent:         math.Round(asc * k),
+		descent:        math.Round(desc * k),
+		lineGap:        math.Round(gap * k),
+		xHeight:        float64(m.XHeight) * k,
+		capHeight:      float64(m.CapHeight) * k,
+		underlinePos:   float64(m.UnderlinePosition) * k,
+		underlineThick: float64(m.UnderlineThickness) * k,
+	}
+	// The @font-face metric descriptors are fractions of the used size, which
+	// size-adjust has already scaled (CSS Fonts 4 section 4.6).
+	used := float64(size * ff.over.sizeAdjust)
+	if ff.over.ascent >= 0 {
+		r.ascent = math.Round(float64(ff.over.ascent * used))
+	}
+	if ff.over.descent >= 0 {
+		r.descent = math.Round(float64(ff.over.descent * used))
+	}
+	if ff.over.lineGap >= 0 {
+		r.lineGap = math.Round(float64(ff.over.lineGap * used))
+	}
+	if r.xHeight == 0 {
+		r.xHeight = size * 0.5
+	}
+	g := ff.Face.GlyphIndex('0')
+	r.zeroAdvance = float64(ff.Face.Advance(g)) * k
+	r.spaceAdvance = float64(ff.Face.Advance(ff.Face.GlyphIndex(' '))) * k
+	return r
+}

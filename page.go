@@ -20,6 +20,9 @@ type Options struct {
 	Fonts *Fonts
 	// Resources returns the bytes a url names (images, style sheets). The
 	// library never fetches; a nil Resources resolves only data: URLs.
+	// @font-face fonts load synchronously through it too; font-display is
+	// recorded but never delays or swaps text, so a font that loads always
+	// applies, optional included.
 	Resources func(url string) ([]byte, bool)
 	// Print evaluates media queries for print instead of screen.
 	Print bool
@@ -50,7 +53,7 @@ type Page struct {
 	boxOf    []*Box
 	rebuilds []*Box
 	limits   Limits
-	fonts    *Fonts
+	fonts    *fontSet
 	ts       *textState
 	root     *Fragment
 	diag     []string
@@ -92,10 +95,8 @@ func NewPage(opts Options) *Page {
 		opts.DevicePixelRatio = 1
 	}
 	opts.Limits.fill()
-	p := &Page{opts: opts, tree: newTree(), limits: opts.Limits, fonts: opts.Fonts, ts: newTextState()}
-	if p.fonts == nil {
-		p.fonts = &Fonts{}
-	}
+	p := &Page{opts: opts, tree: newTree(), limits: opts.Limits, ts: newTextState()}
+	p.collectFontFaces()
 	return p
 }
 
@@ -169,6 +170,7 @@ func (p *Page) LoadDocument(doc *onehtml.Document, opts ...onehtml.StyleOption) 
 	if !root.Valid() {
 		return ErrNoRoot
 	}
+	p.collectFontFaces()
 	p.syncNodes(root, true)
 	p.tree.SetRoot(p.domNode[root.Index()])
 	p.laidOut = false

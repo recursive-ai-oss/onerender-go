@@ -215,8 +215,19 @@ func splitDeclarations(s string) []declaration {
 // fixDeclared re-reads the declarations whose computed text loses
 // information: calc() sizes that mix a percentage with px, and the hanging
 // and each-line keywords of text-indent.
-func fixDeclared(st *Style, cs *onehtml.ComputedStyle, parent *Style, styles *onehtml.Styles, n onehtml.Node, fonts *Fonts, exch bool, dpr float64) {
+func fixDeclared(st *Style, cs *onehtml.ComputedStyle, parent *Style, styles *onehtml.Styles, n onehtml.Node, fonts *fontSet, exch bool, dpr float64) {
 	fixOriginalDisplay(st, cs, styles, n)
+	if exch && parent != nil && fonts != nil {
+		// font-size in ex or ch is relative to the parent's font (CSS Values 4
+		// section 6.1.1), which the cascade can only estimate.
+		if text, ok := declaredValue(styles, n, cs, "font-size"); ok && hasExChUnit(text) {
+			pm := fonts.resolve(parent).metrics(parent.FontSize)
+			pu := unitCtx{fs: parent.FontSize, rootFs: 16, ex: pm.xHeight, ch: pm.zeroAdvance}
+			if l, ok := ParseLength(pxify(text, pu, true)); ok && l.Kind == LengthPx && l.Px >= 0 {
+				st.FontSize = l.Px
+			}
+		}
+	}
 	u := unitCtx{fs: st.FontSize, rootFs: 16}
 	if exch {
 		// ex and ch need the font: the cascade only estimates them.

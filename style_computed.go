@@ -116,6 +116,9 @@ func parseComputed(st *Style, cs *onehtml.ComputedStyle, dpr float64) {
 	st.FontNoSynthWeight = syn == "none"
 	st.FontNoSynthStyle = get("font-synthesis-style") == "none"
 	st.FontNoKerning = get("font-kerning") == "none"
+	st.FontOpticalNone = get("font-optical-sizing") == "none"
+	st.FontVariations = parseVariationSettings(get("font-variation-settings"))
+	st.FontFeatures = fontFeatureList(get)
 	st.FontNoLigatures = hasWord(get("font-variant-ligatures"), "none") || hasWord(get("font-variant-ligatures"), "no-common-ligatures")
 
 	// Lengths the cascade leaves in font-relative units become px against this
@@ -416,6 +419,10 @@ func parseFamilyList(s string) []string {
 				i++
 			}
 			i++
+			if genericKeywords[asciiLower(string(name))] {
+				// Quoted, so a family called "serif", not the generic.
+				name = append([]byte{quotedGeneric}, name...)
+			}
 			out = append(out, string(name))
 			continue
 		}
