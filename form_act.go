@@ -26,6 +26,18 @@ func (p *Page) maxLength(id NodeID) int {
 // changed.
 func (p *Page) replaceRange(id NodeID, c *ctl, a, b int, text, inputType, kind string) bool {
 	text = c.filterInsert(text)
+	if c.kind == ckText && c.typ == "number" && text != "" {
+		// keep only the characters that leave a number-shaped text
+		cur := c.value[:byteOffset(c.value, a)]
+		tail := c.value[byteOffset(c.value, b):]
+		kept := make([]rune, 0, len(text))
+		for _, r := range text {
+			if numberPrefixValid(cur + string(kept) + string(r) + tail) {
+				kept = append(kept, r)
+			}
+		}
+		text = string(kept)
+	}
 	if ml := p.maxLength(id); ml >= 0 && text != "" {
 		room := ml - (utf16Len(c.value) - (b - a))
 		if room < 0 {
@@ -448,7 +460,7 @@ func (p *Page) CaretRect() (Rect, bool) {
 	if !q.ok {
 		return Rect{}, false
 	}
-	return Rect{q.x, q.y + p.scrollY, 1, q.h}, true
+	return Rect{q.x - c.scrollL + p.scrollX, q.y + p.scrollY - c.scrollT, 1, q.h}, true
 }
 
 // CaretVisible reports whether the caret is drawn now: the focused text

@@ -279,3 +279,33 @@ func (c *ctl) filterInsert(text string) string {
 	}
 	return text
 }
+
+// numberPrefixValid reports whether s could grow into a number: an optional
+// sign, digits with at most one point, then at most one exponent with its own
+// optional sign. A typed character that would break this is dropped
+// (observed in browsers).
+func numberPrefixValid(s string) bool {
+	i, n := 0, len(s)
+	if i < n && (s[i] == '-' || s[i] == '+') {
+		i++
+	}
+	for i < n && s[i] >= '0' && s[i] <= '9' {
+		i++
+	}
+	if i < n && s[i] == '.' {
+		i++
+		for i < n && s[i] >= '0' && s[i] <= '9' {
+			i++
+		}
+	}
+	if i < n && (s[i] == 'e' || s[i] == 'E') {
+		i++
+		if i < n && (s[i] == '-' || s[i] == '+') {
+			i++
+		}
+		for i < n && s[i] >= '0' && s[i] <= '9' {
+			i++
+		}
+	}
+	return i == n
+}
