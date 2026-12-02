@@ -1,0 +1,366 @@
+package onerender
+
+import (
+	"strconv"
+	"strings"
+	"unicode/utf8"
+)
+
+// contentKind is the kind of one item of a content value.
+type contentKind uint8
+
+const (
+	contentString contentKind = iota
+	contentCounter
+	contentCounters
+	contentAttr
+	contentOpenQuote
+	contentCloseQuote
+	contentNoOpenQuote
+	contentNoCloseQuote
+	contentURL
+)
+
+// contentItem is one component of a content value (CSS Generated Content 3
+// section 2).
+type contentItem struct {
+	kind  contentKind
+	s     string // string value, counter name, attribute name or url
+	sep   string // counters() separator
+	style string // counter style name
+}
+
+// parseContent reads a computed content value into its items. ok is false
+// for none, normal and values it cannot read. The alternative text after a
+// slash is dropped.
+func parseContent(s string) (items []contentItem, ok bool) {
+	s = trimSpace(s)
+	if s == "" || s == "none" || s == "normal" {
+		return nil, false
+	}
+	i := 0
+	for i < len(s) {
+		for i < len(s) && isCSSSpace(s[i]) {
+			i++
+		}
+		if i >= len(s) {
+			break
+		}
+		c := s[i]
+		switch {
+		case c == '"' || c == '\'':
+			str, n, good := readCSSString(s[i:])
+			if !good {
+				return nil, false
+			}
+			items = append(items, contentItem{kind: contentString, s: str})
+			i += n
+		case c == '/':
+			// Alternative text: everything after the slash.
+			return items, true
+		default:
+			j := i
+			for j < len(s) && s[j] != '(' && !isCSSSpace(s[j]) && s[j] != '"' && s[j] != '\'' {
+				j++
+			}
+			name := asciiLower(s[i:j])
+			if j < len(s) && s[j] == '(' {
+				end := matchParen(s, j)
+				if end < 0 {
+					return nil, false
+				}
+				args := contentSplitArgs(s[j+1 : end])
+				i = end + 1
+				switch name {
+				case "counter":
+					if len(args) < 1 {
+						return nil, false
+					}
+					it := contentItem{kind: contentCounter, s: trimSpace(args[0]), style: "decimal"}
+					if len(args) > 1 {
+						it.style = asciiLower(trimSpace(args[1]))
+					}
+					items = append(items, it)
+				case "counters":
+					if len(args) < 2 {
+						return nil, false
+					}
+					sep, _, good := readCSSString(trimSpace(args[1]))
+					if !good {
+						return nil, false
+					}
+					it := contentItem{kind: contentCounters, s: trimSpace(args[0]), sep: sep, style: "decimal"}
+					if len(args) > 2 {
+						it.style = asciiLower(trimSpace(args[2]))
+					}
+					items = append(items, it)
+				case "attr":
+					if len(args) < 1 {
+						return nil, false
+					}
+					a := trimSpace(args[0])
+					if k := strings.IndexByte(a, ' '); k >= 0 {
+						a = a[:k]
+					}
+					items = append(items, contentItem{kind: contentAttr, s: a})
+				case "url":
+					u := trimSpace(s[j+1 : end])
+					if len(u) > 0 && (u[0] == '"' || u[0] == '\'') {
+						if str, _, good := readCSSString(u); good {
+							u = str
+						}
+					}
+					items = append(items, contentItem{kind: contentURL, s: u})
+				default:
+					return nil, false
+				}
+				continue
+			}
+			i = j
+			switch name {
+			case "open-quote":
+				items = append(items, contentItem{kind: contentOpenQuote})
+			case "close-quote":
+				items = append(items, contentItem{kind: contentCloseQuote})
+			case "no-open-quote":
+				items = append(items, contentItem{kind: contentNoOpenQuote})
+			case "no-close-quote":
+				items = append(items, contentItem{kind: contentNoCloseQuote})
+			default:
+				return nil, false
+			}
+		}
+	}
+	return items, true
+}
+
+func isCSSSpace(c byte) bool { return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f' }
+
+// matchParen returns the index of the parenthesis closing the one at i, or
+// -1; strings inside are skipped.
+func matchParen(s string, i int) int {
+	depth := 0
+	for k := i; k < len(s); k++ {
+		switch s[k] {
+		case '(':
+			depth++
+		case ')':
+			depth--
+			if depth == 0 {
+				return k
+			}
+		case '"', '\'':
+			_, n, ok := readCSSString(s[k:])
+			if !ok {
+				return -1
+			}
+			k += n - 1
+		}
+	}
+	return -1
+}
+
+// splitArgs splits function arguments at top-level commas.
+func contentSplitArgs(s string) []string {
+	var out []string
+	depth, start := 0, 0
+	for k := 0; k < len(s); k++ {
+		switch s[k] {
+		case '(':
+			depth++
+		case ')':
+			depth--
+		case '"', '\'':
+			if _, n, ok := readCSSString(s[k:]); ok {
+				k += n - 1
+			}
+		case ',':
+			if depth == 0 {
+				out = append(out, s[start:k])
+				start = k + 1
+			}
+		}
+	}
+	return append(out, s[start:])
+}
+
+// readCSSString reads a quoted CSS string at the start of s and returns its
+// value and the number of bytes it spans (CSS Syntax 3 section 4.3.5:
+// escapes are a backslash followed by up to six hex digits and one optional
+// white space, or any other character taken literally; an escaped newline
+// continues the string).
+func readCSSString(s string) (val string, n int, ok bool) {
+	if len(s) == 0 || (s[0] != '"' && s[0] != '\'') {
+		return "", 0, false
+	}
+	q := s[0]
+	var b strings.Builder
+	for i := 1; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case c == q:
+			return b.String(), i + 1, true
+		case c == '\\':
+			i++
+			if i >= len(s) {
+				return b.String(), i, true
+			}
+			if s[i] == '\n' {
+				continue
+			}
+			if hexVal(s[i]) >= 0 {
+				v, k := 0, 0
+				for k < 6 && i < len(s) && hexVal(s[i]) >= 0 {
+					v = v*16 + hexVal(s[i])
+					i++
+					k++
+				}
+				if i < len(s) && isCSSSpace(s[i]) {
+					i++
+				}
+				i--
+				if v == 0 || v > 0x10FFFF || (v >= 0xD800 && v <= 0xDFFF) {
+					v = 0xFFFD
+				}
+				b.WriteRune(rune(v))
+				continue
+			}
+			r, sz := utf8.DecodeRuneInString(s[i:])
+			b.WriteRune(r)
+			i += sz - 1
+		default:
+			b.WriteByte(c)
+		}
+	}
+	return b.String(), len(s), false
+}
+
+func hexVal(c byte) int {
+	switch {
+	case c >= '0' && c <= '9':
+		return int(c - '0')
+	case c >= 'a' && c <= 'f':
+		return int(c-'a') + 10
+	case c >= 'A' && c <= 'F':
+		return int(c-'A') + 10
+	}
+	return -1
+}
+
+// quotePair is one level of quotation marks.
+type quotePair struct{ open, close string }
+
+// parseQuotes reads a computed quotes value. none is true for the keyword
+// none; auto is true for auto (the language's marks).
+func parseQuotes(s string) (pairs []quotePair, none, auto bool) {
+	s = trimSpace(s)
+	switch s {
+	case "none":
+		return nil, true, false
+	case "auto", "":
+		return nil, false, true
+	}
+	var strs []string
+	for i := 0; i < len(s); {
+		for i < len(s) && isCSSSpace(s[i]) {
+			i++
+		}
+		if i >= len(s) {
+			break
+		}
+		v, n, ok := readCSSString(s[i:])
+		if !ok {
+			return nil, false, true
+		}
+		strs = append(strs, v)
+		i += n
+	}
+	for i := 0; i+1 < len(strs); i += 2 {
+		pairs = append(pairs, quotePair{strs[i], strs[i+1]})
+	}
+	if len(pairs) == 0 {
+		return nil, false, true
+	}
+	return pairs, false, false
+}
+
+// defaultQuotes returns the quotation marks of quotes: auto for a language
+// (CSS Generated Content 3 section 3.2, as browsers choose them).
+func defaultQuotes(lang string) []quotePair {
+	lang = asciiLower(lang)
+	if k := strings.IndexAny(lang, "-_"); k >= 0 {
+		lang = lang[:k]
+	}
+	switch lang {
+	case "fr":
+		return []quotePair{{"\u00AB\u00A0", "\u00A0\u00BB"}, {"\u2039\u00A0", "\u00A0\u203A"}}
+	case "de", "cs", "sk", "sl", "hr", "bg", "et", "lt", "lv", "is":
+		return []quotePair{{"\u201E", "\u201C"}, {"\u201A", "\u2018"}}
+	case "es", "it", "pt", "ca", "el", "ro", "tr", "uk", "ru", "be", "sr", "mk":
+		if lang == "ru" || lang == "uk" || lang == "be" {
+			return []quotePair{{"\u00AB", "\u00BB"}, {"\u201E", "\u201C"}}
+		}
+		return []quotePair{{"\u00AB", "\u00BB"}, {"\u201C", "\u201D"}}
+	case "ja", "zh":
+		return []quotePair{{"\u300C", "\u300D"}, {"\u300E", "\u300F"}}
+	case "sv", "fi":
+		return []quotePair{{"\u201D", "\u201D"}, {"\u2019", "\u2019"}}
+	case "pl", "nl", "hu":
+		return []quotePair{{"\u201E", "\u201D"}, {"\u00AB", "\u00BB"}}
+	}
+	return []quotePair{{"\u201C", "\u201D"}, {"\u2018", "\u2019"}}
+}
+
+// counterOp is one entry of counter-reset, counter-increment or counter-set.
+type counterOp struct {
+	name     string
+	val      int
+	hasVal   bool
+	reversed bool
+}
+
+// parseCounterOps reads a computed counter-reset, counter-increment or
+// counter-set value. Names are case-sensitive; none and reserved words give
+// no entries. At most 64 entries are read.
+func parseCounterOps(s string) []counterOp {
+	if s == "" || s == "none" {
+		return nil
+	}
+	toks := splitTokens(s)
+	var out []counterOp
+	for i := 0; i < len(toks) && len(out) < 64; i++ {
+		t := toks[i]
+		op := counterOp{}
+		if strings.HasPrefix(t, "reversed(") && strings.HasSuffix(t, ")") {
+			// Not honoured: browsers drop the function and start at the
+			// given value, counting up.
+			t = strings.TrimSpace(t[len("reversed(") : len(t)-1])
+		}
+		if t == "" || t == "none" || t == "inherit" || t == "initial" || t == "unset" || t == "revert" || t == "default" {
+			continue
+		}
+		if _, err := strconv.Atoi(t); err == nil {
+			continue
+		}
+		op.name = t
+		if i+1 < len(toks) {
+			if v, err := strconv.Atoi(toks[i+1]); err == nil {
+				op.val, op.hasVal = clampInt(v), true
+				i++
+			}
+		}
+		out = append(out, op)
+	}
+	return out
+}
+
+func clampInt(v int) int {
+	const lim = 1 << 40
+	if v > lim {
+		return lim
+	}
+	if v < -lim {
+		return -lim
+	}
+	return v
+}

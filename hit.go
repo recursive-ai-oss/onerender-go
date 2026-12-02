@@ -304,7 +304,7 @@ func (w *hitWalk) buildContext(f *Fragment, ox, oy float64, mat affine, clips []
 		cx, cy := fr.x+c.X, fr.y+c.Y
 		w.order++
 		switch c.Kind {
-		case FragLine:
+		case FragLine, FragColumn:
 			push(c, cx, cy, fr.clips)
 			continue
 		case FragText:
