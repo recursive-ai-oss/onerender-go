@@ -275,11 +275,8 @@ func parseGridTrackSize(t string) (GridTrackSize, bool) {
 func (b GridBreadth) fixed() bool { return b.Kind == GridLength }
 
 // fixedSize reports whether a track is a <fixed-size>: at least one fixed
-// breadth and no flexible one.
+// breadth.
 func (t GridTrackSize) fixedSize() bool {
-	if t.Max.Kind == GridFlex || t.Min.Kind == GridFlex {
-		return false
-	}
 	return t.Min.fixed() || t.Max.fixed()
 }
 
@@ -404,11 +401,6 @@ func parseRepeat(args string, lead []string) (GridTrackPart, bool) {
 		}
 		if p.Repeat != GridRepeatCount && !ts.fixedSize() {
 			return GridTrackPart{}, false
-		}
-		if ts.Min.Kind == GridFlex || ts.Max.Kind == GridFlex {
-			if p.Repeat != GridRepeatCount {
-				return GridTrackPart{}, false
-			}
 		}
 		p.Names = append(p.Names, pending)
 		pending = nil
@@ -700,6 +692,7 @@ func parseGridGap(s string, u unitCtx) Length {
 // applied to it in cascade order.
 type gridRaw struct {
 	rows, cols, areas, autoRows, autoCols, autoFlow string
+	rowGap, colGap                                  string
 }
 
 func (g *gridRaw) apply(name, value string) {
@@ -717,6 +710,18 @@ func (g *gridRaw) apply(name, value string) {
 		g.autoCols = value
 	case "grid-auto-flow":
 		g.autoFlow = value
+	case "row-gap":
+		g.rowGap = value
+	case "column-gap":
+		g.colGap = value
+	case "gap":
+		f := splitTokens(value)
+		switch len(f) {
+		case 1:
+			g.rowGap, g.colGap = f[0], f[0]
+		case 2:
+			g.rowGap, g.colGap = f[0], f[1]
+		}
 	case "grid-template":
 		g.applyTemplate(value)
 	case "grid":
@@ -818,7 +823,7 @@ func (g *gridRaw) applyGrid(v string) {
 		}
 	}
 	leadAuto := parseAutoFlowPrefix
-	reset := gridRaw{rows: "none", cols: "none", areas: "none", autoRows: "auto", autoCols: "auto", autoFlow: "row"}
+	reset := gridRaw{rows: "none", cols: "none", areas: "none", autoRows: "auto", autoCols: "auto", autoFlow: "row", rowGap: g.rowGap, colGap: g.colGap}
 	if slash >= 0 {
 		left, right := toks[:slashIndex(toks)], toks[slash+1:]
 		if ok, dense, rest := leadAuto(left); ok {
@@ -888,10 +893,15 @@ func validGridParts(g gridRaw) bool {
 // setting their longhands, so the order is the only way to know which of a
 // shorthand and a longhand declared later wins.
 func gridDeclared(styles *onehtml.Styles, n onehtml.Node) []declaration {
+	return declaredWhere(styles, n, func(name string) bool {
+		return name == "gap" || name == "row-gap" || name == "column-gap" || name == "grid" || name == "grid-template" || strings.HasPrefix(name, "grid-template-") || strings.HasPrefix(name, "grid-auto-")
+	})
+}
+
+// declaredWhere lists the declarations of an element, in order, whose name
+// keep accepts.
+func declaredWhere(styles *onehtml.Styles, n onehtml.Node, keep func(string) bool) []declaration {
 	var out []declaration
-	keep := func(name string) bool {
-		return name == "grid" || name == "grid-template" || strings.HasPrefix(name, "grid-template-") || strings.HasPrefix(name, "grid-auto-")
-	}
 	for _, r := range styles.MatchedRules(n) {
 		for _, d := range r.Declarations {
 			if name := asciiLower(d.Name); keep(name) {
@@ -909,15 +919,106 @@ func gridDeclared(styles *onehtml.Styles, n onehtml.Node) []declaration {
 	return out
 }
 
+// alignWords splits an alignment value list into its one or two values,
+// keeping an overflow keyword or baseline preference with its word.
+func alignWords(v string) []string {
+	f := strings.Fields(asciiLower(v))
+	var out []string
+	for i := 0; i < len(f); i++ {
+		switch f[i] {
+		case "safe", "unsafe", "first", "last":
+			if i+1 < len(f) {
+				out = append(out, f[i]+" "+f[i+1])
+				i++
+				continue
+			}
+		}
+		out = append(out, f[i])
+	}
+	return out
+}
+
+// placeAlign reads the place-* shorthands in declaration order. The cascade
+// splits "safe center" into "safe" and "center", so the declared text is
+// parsed again when an overflow keyword is involved.
+func placeAlign(g *GridStyle, styles *onehtml.Styles, n onehtml.Node) {
+	var ai, ji, as, js, ac, jc string
+	have := map[string]bool{}
+	for _, d := range declaredWhere(styles, n, func(name string) bool {
+		return strings.HasPrefix(name, "place-") || strings.HasPrefix(name, "align-") || strings.HasPrefix(name, "justify-")
+	}) {
+		set := func(a, b *string) {
+			w := alignWords(d.value)
+			switch len(w) {
+			case 1:
+				*a, *b = w[0], w[0]
+			case 2:
+				*a, *b = w[0], w[1]
+			}
+		}
+		switch d.name {
+		case "place-items":
+			set(&ai, &ji)
+			have["ai"], have["ji"] = true, true
+		case "place-self":
+			set(&as, &js)
+			have["as"], have["js"] = true, true
+		case "place-content":
+			set(&ac, &jc)
+			have["ac"], have["jc"] = true, true
+		case "align-items":
+			ai = d.value
+			have["ai"] = true
+		case "justify-items":
+			ji = d.value
+			have["ji"] = true
+		case "align-self":
+			as = d.value
+			have["as"] = true
+		case "justify-self":
+			js = d.value
+			have["js"] = true
+		case "align-content":
+			ac = d.value
+			have["ac"] = true
+		case "justify-content":
+			jc = d.value
+			have["jc"] = true
+		}
+	}
+	apply := func(key, v string, dst *Alignment, inline, content, self bool) {
+		if !have[key] {
+			return
+		}
+		if a, ok := parseGridAlign(v, inline, content, self); ok {
+			*dst = a
+		}
+	}
+	apply("ai", ai, &g.AlignItems, false, false, false)
+	apply("ji", ji, &g.JustifyItems, true, false, false)
+	apply("as", as, &g.AlignSelf, false, false, true)
+	apply("js", js, &g.JustifySelf, true, false, true)
+	apply("ac", ac, &g.AlignContent, false, true, false)
+	apply("jc", jc, &g.JustifyContent, true, true, false)
+}
+
 // parseGridStyle fills the grid properties of st from the cascade.
 func parseGridStyle(st *Style, cs *onehtml.ComputedStyle, styles *onehtml.Styles, n onehtml.Node, u unitCtx) {
 	get := cs.Get
 	raw := gridRaw{rows: get("grid-template-rows"), cols: get("grid-template-columns"), areas: get("grid-template-areas"),
 		autoRows: get("grid-auto-rows"), autoCols: get("grid-auto-columns"), autoFlow: get("grid-auto-flow")}
-	if get("grid") != "" || get("grid-template") != "" {
-		raw = gridRaw{rows: "none", cols: "none", areas: "none", autoRows: "auto", autoCols: "auto", autoFlow: "row"}
+	raw.rowGap, raw.colGap = get("row-gap"), get("column-gap")
+	if st.IsGridContainer() {
+		// The cascade estimates ex and ch; the declared text is exact. The
+		// grid shorthands also need their declaration order.
+		hasShort := get("grid") != "" || get("grid-template") != ""
+		if hasShort {
+			raw = gridRaw{rows: "none", cols: "none", areas: "none", autoRows: "auto", autoCols: "auto", autoFlow: "row", rowGap: raw.rowGap, colGap: raw.colGap}
+		}
 		for _, d := range gridDeclared(styles, n) {
-			raw.apply(d.name, d.value)
+			if hasShort || d.name == "gap" || d.name == "row-gap" || d.name == "column-gap" {
+				raw.apply(d.name, d.value)
+			}
 		}
 	}
 	g := &st.Grid
@@ -941,8 +1042,8 @@ func parseGridStyle(st *Style, cs *onehtml.ComputedStyle, styles *onehtml.Styles
 				g.Dense = true
 			}
 		}
-		g.RowGap = parseGridGap(get("row-gap"), u)
-		g.ColumnGap = parseGridGap(get("column-gap"), u)
+		g.RowGap = parseGridGap(raw.rowGap, u)
+		g.ColumnGap = parseGridGap(raw.colGap, u)
 		if a, ok := parseGridAlign(get("justify-content"), true, true, false); ok {
 			g.JustifyContent = a
 		}
@@ -975,6 +1076,12 @@ func parseGridStyle(st *Style, cs *onehtml.ComputedStyle, styles *onehtml.Styles
 	}
 	if a, ok := parseGridAlign(get("align-self"), false, false, true); ok {
 		g.AlignSelf = a
+	}
+	for _, nm := range [...]string{"place-items", "place-self", "place-content"} {
+		if v := get(nm); strings.Contains(v, "safe") || strings.Contains(v, "baseline") {
+			placeAlign(g, styles, n)
+			break
+		}
 	}
 	if v, err := strconv.Atoi(strings.TrimSpace(get("order"))); err == nil {
 		g.Order = v

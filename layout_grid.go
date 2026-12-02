@@ -111,13 +111,15 @@ func addAreaName(ax *gridAxis, name string, start, end int) {
 
 // itemAlign resolves the alignment of an item along an axis: auto takes the
 // container's items value.
-func (g *gridRun) itemAlign(it *gItem, a int) Alignment {
-	self := it.st.Grid.AlignSelf
+func (g *gridRun) itemAlign(it *gItem, a int) Alignment { return g.itemAlignOf(it.st, a) }
+
+func (g *gridRun) itemAlignOf(st *Style, a int) Alignment {
+	self := st.Grid.AlignSelf
 	items := g.st.Grid.AlignItems
 	if a == gCol {
-		self, items = it.st.Grid.JustifySelf, g.st.Grid.JustifyItems
+		self, items = st.Grid.JustifySelf, g.st.Grid.JustifyItems
 	}
-	if self.Kind == AlignAuto || self.Kind == AlignNormal && !self.Safe && !self.Unsafe {
+	if self.Kind == AlignAuto {
 		return items
 	}
 	return self
@@ -143,7 +145,9 @@ func (g *gridRun) stretches(it *gItem, a int, e *edgeSet) bool {
 	case AlignStretch:
 		return true
 	case AlignNormal:
-		return it.box.Kind != BoxReplaced && st.AspectRatio == 0
+		// A box with a preferred aspect ratio stays as high as its width
+		// makes it (CSS Grid 2 section 6.2).
+		return it.box.Kind != BoxReplaced && (a == gCol || st.AspectRatio == 0)
 	}
 	return false
 }
@@ -216,6 +220,17 @@ func (g *gridRun) layoutItem(it *gItem, aw, ah float64, ahDef, final bool) block
 	in := flowIn{bfc: &bfcState{}, cbX: 0, cbW: aw, cbH: ah, cbHDef: ahDef, forceNewBFC: true, dir: DirectionLTR}
 	if !g.stretches(it, gCol, &e) {
 		in.shrink = true
+		if st.AspectRatio > 0 && st.Width.Kind == LengthAuto && it.box.Kind != BoxReplaced {
+			// A definite height gives the width through the ratio.
+			if v, ok := g.c.specifiedSize(st.Height, ah, ahDef); ok {
+				ch := contentFromSpecified(v, st, e.bpV())
+				cw := ch * st.AspectRatio
+				if st.BoxSizing == BoxSizingBorder {
+					cw = (ch+e.bpV())*st.AspectRatio - e.bpH()
+				}
+				in.hasFixedW, in.fixedW = true, math.Max(0, cw)+e.bpH()
+			}
+		}
 	}
 	if final && g.stretches(it, gRow, &e) {
 		h := ah - e.mt - e.mb
@@ -306,13 +321,12 @@ func (g *gridRun) sizeRows(in gridIn) float64 {
 		ax.gap = gridGapPx(ax.gapL, h, true)
 		ts.gap = ax.gap
 		ts.resolveKinds(h, true)
-		ts.solve(g.sizeItems(gRow), h, false, sizeDefinite, in.minH, in.maxH)
-		h = clampSize(ts.total(), in.minH, in.maxH)
+		ts.solve(g.sizeItems(gRow), h, true, sizeDefinite, in.minH, in.maxH)
 	}
 	if contentStretches(g.st.Grid.AlignContent) {
 		ts.stretchAuto(h)
 	}
-	return math.Max(h, ts.total())
+	return h
 }
 
 func (g *gridRun) rowContribsAll() {
@@ -678,12 +692,12 @@ func (g *gridRun) collectAbs(out *gridOut) {
 			} else {
 				area.hasY0, area.hasY1, area.y0, area.y1 = h0, h1, v0, v1
 			}
-			if h0 || h1 {
+			if h0 || h1 || s.Kind != GridLineAuto || e.Kind != GridLineAuto {
 				area.set = true
 			}
 		}
 		ga.area = area
-		ga.sx, ga.sy = gs.JustifySelf, gs.AlignSelf
+		ga.sx, ga.sy = g.itemAlignOf(b.Style, gCol), g.itemAlignOf(b.Style, gRow)
 		out.abs = append(out.abs, ga)
 	}
 }
@@ -722,6 +736,9 @@ func (ax *gridAxis) absEdges(s, e GridLine) (l0 int, ok0 bool, l1 int, ok1 bool)
 	if e.Kind == GridLineSpan && ok0 {
 		l1, ok1 = l0+e.Num, true
 	}
+	if ok0 && ok1 && l1 < l0 {
+		l0, l1 = l1, l0
+	}
 	return
 }
 
@@ -729,9 +746,18 @@ func (ax *gridAxis) absEdges(s, e GridLine) (l0 int, ok0 bool, l1 int, ok1 bool)
 // container's content box (CSS Grid 2 section 12.1, sizing under min- and
 // max-content constraints).
 func (c *layoutCtx) gridIntrinsic(b *Box) (min, max float64) {
+	st := b.Style
+	e := edgeSetNoPercent(st)
+	lo, hi := 0.0, math.Inf(1)
+	if v, ok := c.limitSize(st.MaxWidth, 0, false, st, e.bpH(), b, true); ok {
+		hi = v
+	}
+	if v, ok := c.limitSize(st.MinWidth, 0, false, st, e.bpH(), b, false); ok {
+		lo = v
+	}
 	for k, mode := range [2]int{sizeMinContent, sizeMaxContent} {
 		g := c.newGridRun(b)
-		g.setup(availFor(false, 0, 0, math.Inf(1)), availInfo{})
+		g.setup(availFor(false, 0, lo, hi), availInfo{})
 		w := g.sizeColumns(0, false, mode)
 		if k == 0 {
 			min = w

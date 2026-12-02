@@ -100,7 +100,8 @@ func gridGapPx(l Length, basis float64, def bool) float64 {
 		return 0
 	}
 	if l.HasPercent() && !def {
-		return 0
+		// A percentage of an indefinite size counts as zero; a px part stays.
+		basis = 0
 	}
 	v := l.Resolve(basis)
 	if v < 0 || math.IsNaN(v) {
@@ -184,7 +185,9 @@ func (ax *gridAxis) expandTemplate(tpl *GridTemplate, areaCount int, av availInf
 		}
 		unit, k := 0.0, len(p.Tracks)
 		for _, t := range p.Tracks {
-			unit += repeatTrackPx(t, av.pctBasis, av.def)
+			// Each repeated track counts for at least 1px (CSS Grid 2
+			// section 7.2.3.2), so zero-sized tracks do not repeat forever.
+			unit += math.Max(1, repeatTrackPx(t, av.pctBasis, av.def))
 		}
 		per := unit + float64(k)*gap
 		space := math.Inf(1)
@@ -270,7 +273,7 @@ done:
 	}
 }
 
-// lineName returns the n-th line with a name, counting from the start for
+// lineNamed returns the n-th line with a name, counting from the start for
 // positive n and from the end for negative n; lines outside the explicit
 // grid count as having every name (CSS Grid 2 section 8.3).
 func (ax *gridAxis) lineNamed(name string, n int) int {
@@ -279,29 +282,21 @@ func (ax *gridAxis) lineNamed(name string, n int) int {
 		if n <= len(list) {
 			return list[n-1]
 		}
-		base := ax.explicit + 1
-		if len(list) > 0 {
-			base = list[len(list)-1]
-		}
-		return base + (n - len(list))
+		return ax.explicit + 1 + (n - len(list))
 	}
 	m := -n
 	if m <= len(list) {
 		return list[len(list)-m]
 	}
-	first := 1
-	if len(list) > 0 {
-		first = list[0]
-	}
-	return first - (m - len(list))
+	return 1 - (m - len(list))
 }
 
-// namedSpanEnd finds the line a span with a name ends at, counting from line
-// from in direction dir.
+// spanNamed finds the line a span with a name ends at, counting n named lines
+// from line from in direction dir.
 func (ax *gridAxis) spanNamed(name string, n, from, dir int) int {
 	list := ax.names[name]
+	k := 0
 	if dir > 0 {
-		k := 0
 		for _, l := range list {
 			if l > from {
 				k++
@@ -310,15 +305,8 @@ func (ax *gridAxis) spanNamed(name string, n, from, dir int) int {
 				}
 			}
 		}
-		last := from
-		if len(list) > 0 && list[len(list)-1] > from {
-			last = list[len(list)-1]
-		} else if ax.explicit+1 > last {
-			last = ax.explicit + 1
-		}
-		return last + (n - k)
+		return maxInt(from, ax.explicit+1) + (n - k)
 	}
-	k := 0
 	for i := len(list) - 1; i >= 0; i-- {
 		if list[i] < from {
 			k++
@@ -327,13 +315,10 @@ func (ax *gridAxis) spanNamed(name string, n, from, dir int) int {
 			}
 		}
 	}
-	first := from
-	if len(list) > 0 && list[0] < from {
-		first = list[0]
-	} else if 1 < first {
-		first = 1
+	if from > 1 {
+		from = 1
 	}
-	return first - (n - k)
+	return from - (n - k)
 }
 
 // resolvePlacement turns the start and end line values of an axis into a

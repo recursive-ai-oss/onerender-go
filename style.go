@@ -391,6 +391,7 @@ func (s *Style) setInitial() {
 		TransformOrigin: [2]Length{PercentLength(50), PercentLength(50)},
 	}
 	s.setFlexInitial()
+	s.Grid.JustifySelf, s.Grid.AlignSelf = Alignment{Kind: AlignAuto}, Alignment{Kind: AlignAuto}
 	for i := range s.Margin {
 		s.Margin[i] = PxLength(0)
 		s.Padding[i] = PxLength(0)
