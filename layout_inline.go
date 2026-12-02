@@ -33,7 +33,7 @@ type item struct {
 	// come before s in the node but not in the paragraph (a first letter
 	// split off before it).
 	skip   int
-	pieces                []*piece
+	pieces []*piece
 	// atomic
 	afrag    *Fragment
 	aw, ah   float64 // margin box
