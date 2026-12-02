@@ -224,7 +224,13 @@ func (p *Page) syncNodes(root onehtml.Node, fresh bool) {
 				}
 				p.bind(id, n)
 			} else {
+				if old := t.nodes[id].style; old != nil && old.Display != DisplayNone && st.Display == DisplayNone {
+					// What a subtree generated while it showed does not
+					// exist once it has no boxes, as in a first layout.
+					p.clearGenerated(id)
+				}
 				t.SetStyle(id, st)
+				p.syncAttrs(id, n)
 			}
 			p.syncPseudos(id, n)
 		case onehtml.TextNode:
@@ -689,4 +695,30 @@ func (p *Page) syncPseudos(id NodeID, n onehtml.Node) {
 		}
 		t.SetPseudo(id, k.which, ps)
 	}
+}
+
+// syncAttrs brings the attributes of a styled element in line with its
+// document node, so generated content that reads them (attr()) follows an
+// edit.
+func (p *Page) syncAttrs(id NodeID, n onehtml.Node) {
+	t := p.tree
+	cur := t.nodes[id].attrs
+	i := 0
+	same := true
+	for a := range n.Attrs() {
+		if i >= len(cur) || cur[i].Name != a.Name() || cur[i].Value != a.Value() {
+			same = false
+			break
+		}
+		i++
+	}
+	if same && i == len(cur) {
+		return
+	}
+	attrs := make([]Attr, 0, len(cur))
+	for a := range n.Attrs() {
+		attrs = append(attrs, Attr{Name: a.Name(), Value: a.Value()})
+	}
+	t.nodes[id].attrs = attrs
+	t.mark(id, dirtyAttrs)
 }

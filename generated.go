@@ -460,3 +460,23 @@ func (p *Page) setGenChildren(id NodeID, parts []genPart) {
 	}
 	n.gen.sig, n.gen.set = string(sig), true
 }
+
+// clearGenerated removes the generated content of every pseudo-element in
+// the subtree of id.
+func (p *Page) clearGenerated(id NodeID) {
+	t := p.tree
+	stack := []NodeID{id}
+	for len(stack) > 0 {
+		cur := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if t.nodes[cur].pseudo != PseudoNone {
+			p.setGenChildren(cur, nil)
+			continue
+		}
+		for c := t.nodes[cur].first; c != NoNode; c = t.nodes[c].next {
+			if t.nodes[c].kind == NodeElement {
+				stack = append(stack, c)
+			}
+		}
+	}
+}
