@@ -65,7 +65,8 @@ func (g incGen) style(inline, inInline bool) string {
 		if len(g.extra) > 0 && g.r.Intn(2) == 0 {
 			d = g.pick(g.extra)
 		}
-		if inline && (strings.Contains(d, "flow-root") || strings.Contains(d, "clear")) {
+		// A grid container is block-level too, so it cannot sit in an inline.
+		if inline && (strings.Contains(d, "flow-root") || strings.Contains(d, "clear") || strings.Contains(d, "display:grid")) {
 			continue
 		}
 		if inInline && !g.nested && (strings.Contains(d, "float") || strings.Contains(d, "absolute") || strings.Contains(d, "inline-block")) {
