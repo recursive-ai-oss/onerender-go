@@ -1,6 +1,9 @@
 package onerender
 
-import "math"
+import (
+	"math"
+	"sort"
+)
 
 // boxGeom is the geometry of a painted box: the border, padding and content
 // boxes snapped to device pixels, and the radii of each edge.
@@ -137,6 +140,7 @@ func (q *painter) paintBoxOp(op *paintOp) {
 		// cells they hold, so the spacing between cells shows what is behind
 		// the table (CSS 2.2 section 17.5.1).
 		for _, c := range cells {
+			q.l.SetNode(f.Node)
 			if pushed := q.l.PushClipRect(q.uid(f.Node, partClip, 160), c) == nil; pushed {
 				q.paintBackground(f.Node, st, &g, false)
 				q.l.PopClip()
@@ -644,10 +648,13 @@ func (q *painter) tablePartCells(f *Fragment, x, y float64) (cells []Rect, ok bo
 			}
 		}
 	}
-	// the stack yields cells in reverse; restore document order
-	for i, j := 0, len(cells)-1; i < j; i, j = i+1, j-1 {
-		cells[i], cells[j] = cells[j], cells[i]
-	}
+	// Cells come out in row-major order: by top edge, then left edge.
+	sort.SliceStable(cells, func(i, j int) bool {
+		if cells[i].Y != cells[j].Y {
+			return cells[i].Y < cells[j].Y
+		}
+		return cells[i].X < cells[j].X
+	})
 	return cells, true
 }
 
