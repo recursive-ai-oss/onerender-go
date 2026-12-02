@@ -29,17 +29,55 @@ func (q *painter) paintText(op *paintOp) {
 	}
 	seq := int(q.seq[node])
 	q.seq[node]++
+	cut, hasCut := q.ellipsisCut(f)
+	if hasCut && cut.hide {
+		return
+	}
 	emit := func(shadow int, col Color, dx, dy, blur float64) {
 		pen := op.x + dx
+		room := math.Inf(1)
+		if hasCut {
+			room = cut.room
+		}
 		for ri, r := range f.Runs {
 			if len(r.Glyphs) == 0 {
 				continue
 			}
+			used := 0.0
+			n := len(r.Glyphs)
+			if hasCut {
+				n = 0
+				for n < len(r.Glyphs) && used+r.Advances[n] <= room+1e-6 {
+					used += r.Advances[n]
+					n++
+				}
+				room -= used
+				if n == 0 {
+					continue
+				}
+			}
+			r := r
+			if n < len(r.Glyphs) {
+				// the line ends inside this run: the ellipsis follows the glyphs kept
+				t := *r
+				t.Glyphs, t.Advances, t.Clusters = r.Glyphs[:n], r.Advances[:n], r.Clusters[:n]
+				if r.OffsetX != nil {
+					t.OffsetX, t.OffsetY = r.OffsetX[:n], r.OffsetY[:n]
+				}
+				r = &t
+			}
 			xs := make([]float64, len(r.Glyphs))
+			var ys []float64
+			if r.OffsetY != nil {
+				ys = r.OffsetY
+			}
 			cl := make([]int32, len(r.Glyphs))
 			x := 0.0
 			for i := range r.Glyphs {
 				xs[i] = x
+				if r.OffsetX != nil {
+					xs[i] += r.OffsetX[i]
+				}
 				x += r.Advances[i]
 				cl[i] = int32(r.Clusters[i])
 			}
@@ -49,10 +87,30 @@ func (q *painter) paintText(op *paintOp) {
 			}
 			l.DrawGlyphRun(q.uid(node, part, seq*8+ri+shadow*2048), GlyphRunSpec{
 				Face: r.Face, Size: r.Size, Origin: [2]float64{pen, base + dy}, Color: col,
-				Glyphs: r.Glyphs, X: xs, Clusters: cl, Text: f.Text, RTL: r.RTL, Blur: blur,
+				Glyphs: r.Glyphs, X: xs, Y: ys, Clusters: cl, Text: f.Text, RTL: r.RTL, Blur: blur,
 				Bounds: Rect{pen, base + dy - met.ascent, x, met.ascent + met.descent},
 			})
 			pen += x
+		}
+		if hasCut && cut.ell != nil {
+			er := cut.ell
+			xs := make([]float64, len(er.Glyphs))
+			cl := make([]int32, len(er.Glyphs))
+			w := 0.0
+			for i := range er.Glyphs {
+				xs[i] = w
+				w += er.Advances[i]
+				cl[i] = int32(er.Clusters[i])
+			}
+			part := partText
+			if shadow > 0 {
+				part = partTextShadow
+			}
+			l.DrawGlyphRun(q.uid(node, part, seq*8+7+shadow*2048), GlyphRunSpec{
+				Face: er.Face, Size: er.Size, Origin: [2]float64{pen, base + dy}, Color: col,
+				Glyphs: er.Glyphs, X: xs, Clusters: cl, Text: cut.ellText, Blur: blur,
+				Bounds: Rect{pen, base + dy - met.ascent, w, met.ascent + met.descent},
+			})
 		}
 	}
 	sh := st.Paint.TextShadow

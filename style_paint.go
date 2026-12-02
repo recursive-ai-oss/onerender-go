@@ -188,6 +188,10 @@ type PaintStyle struct {
 	// that sets it paints as one unit inside a host scope.
 	HostScope    int32
 	HasHostScope bool
+	// TextOverflow is what replaces the end of a line that overflows a
+	// clipping block container (CSS Overflow 4 section 3.3 text-overflow):
+	// "" for clip, "\u2026" for ellipsis, or the author's string.
+	TextOverflow string
 }
 
 // ---- small lexing helpers ----
@@ -1284,6 +1288,7 @@ func parsePaintStyle(st *Style, get func(string) string, getPx func(string) stri
 		ps.Outline.Color = parseColor(get("outline-color"))
 		ps.Outline.Offset = pxOr(getPx("outline-offset"), 0)
 	}
+	ps.TextOverflow = parseTextOverflow(get("text-overflow"))
 	d := &ps.Deco
 	for _, w := range fieldsTop(get("text-decoration-line")) {
 		switch w {
@@ -1361,4 +1366,29 @@ func parsePaintStyle(st *Style, get func(string) string, getPx func(string) stri
 			ps.HostScope, ps.HasHostScope = int32(v), true
 		}
 	}
+}
+
+// parseTextOverflow reads text-overflow: one or two of clip, ellipsis and a
+// string; the last value is the line end's (CSS UI 4 section 6.2: a single
+// value sets the end, two set start then end).
+func parseTextOverflow(v string) string {
+	v = trimSpace(v)
+	out := ""
+	for v != "" {
+		switch {
+		case v[0] == '"' || v[0] == '\'':
+			str, n, ok := readCSSString(v)
+			if !ok {
+				return ""
+			}
+			out, v = str, trimSpace(v[n:])
+		case hasPrefix(v, "ellipsis"):
+			out, v = "\u2026", trimSpace(v[len("ellipsis"):])
+		case hasPrefix(v, "clip"):
+			out, v = "", trimSpace(v[len("clip"):])
+		default:
+			return ""
+		}
+	}
+	return out
 }

@@ -44,6 +44,7 @@ const (
 	partTag        = 300
 	partMask       = 310
 	partMarker     = 320
+	partColumnRule = 330
 )
 
 type scopeKind uint8
@@ -128,6 +129,7 @@ type painter struct {
 	// bgNode is the element whose background paints on the canvas.
 	canvasFrom NodeID
 	tagSeq     map[NodeID]uint16
+	ell        map[*Fragment]map[*Fragment]ellCut
 }
 
 type openScope struct {

@@ -85,6 +85,12 @@ func (q *painter) paintBoxOp(op *paintOp) {
 	}
 	g := q.geomOf(f, op.x, op.y)
 	q.paintDecor(f.Node, st, &g, f.Node == q.canvasFrom)
+	if len(f.Children) > 0 && f.Children[0].Kind == FragColumn {
+		q.paintColumnRules(f, op.x, op.y)
+	}
+	if f.Node != NoNode && q.p.tree.nodes[f.Node].pseudo == PseudoMarker {
+		q.paintMarkerShape(f, op.x, op.y)
+	}
 }
 
 func (q *painter) paintInlineBox(op *paintOp) {
