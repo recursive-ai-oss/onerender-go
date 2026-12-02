@@ -184,7 +184,10 @@ func (c *layoutCtx) intrinsicBarWidth(b *Box) float64 {
 		return 0
 	}
 	st := b.Style
-	bars := barSet{v: st.OverflowY == OverflowScroll || st.OverflowY == OverflowAuto && b.bars.v}
+	// Only a bar the style forces counts: a bar that content makes appear is
+	// the result of a layout, and intrinsic sizes must not depend on the history
+	// of layouts (an incremental layout equals a full one).
+	bars := barSet{v: st.OverflowY == OverflowScroll}
 	rm := barRoomFor(st, st.OverflowY, bars, c.p.opts.Scrollbars)
 	return rm.l + rm.r
 }

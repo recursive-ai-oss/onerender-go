@@ -55,7 +55,8 @@ func (p *Page) SetViewport(w, h float64) {
 	p.opts.Width, p.opts.Height = w, h
 	if p.styles != nil && p.doc != nil {
 		p.styles = p.styles.WithContext(p.styleContext(), p.styleOpts...)
-		p.restyleChanged(false)
+		// fixFlexBasis reads the viewport, so every element is converted again.
+		p.restyleChanged(true, nil)
 	}
 	if p.rootBox != nil {
 		p.rootBox.markDirty()
@@ -73,6 +74,8 @@ func (p *Page) styleOf(n onehtml.Node, cs *onehtml.ComputedStyle, parent NodeID)
 	ps := p.parentStyle(parent)
 	fixMonospaceSize(st, cs, ps, p.styles, n)
 	fixDeclared(st, cs, ps, p.styles, n, p.fonts, p.exch, p.opts.DevicePixelRatio)
+	fixFlexBasis(st, cs, p.opts.Width, p.opts.Height)
+	applyHints(st, n, p.styles, p.opts.DevicePixelRatio)
 	return st
 }
 
@@ -258,7 +261,7 @@ func (p *Page) Update(newDoc *onehtml.Document, cs *onehtml.ChangeSet) error {
 	force := p.noteExCh(cs)
 	// Existing elements first, so that elements the edit adds find their
 	// parents already carrying the new style.
-	p.restyleChanged(force)
+	p.restyleChanged(force, p.hintTargets(cs))
 	p.applyChanges(cs)
 	if rid := p.domNode[root.Index()]; p.tree.root != rid {
 		p.tree.SetRoot(rid)
@@ -443,7 +446,7 @@ func (p *Page) freeStyled(id NodeID) {
 // differ (or everywhere when force is set). The cascade keeps one style
 // object for equal results, so the comparison is a pointer comparison and the
 // work that follows is proportional to what the edit changed.
-func (p *Page) restyleChanged(force bool) {
+func (p *Page) restyleChanged(force bool, extra map[int]bool) {
 	t := p.tree
 	type chg struct {
 		idx   int
@@ -461,7 +464,7 @@ func (p *Page) restyleChanged(force bool) {
 		if cs == nil {
 			continue
 		}
-		if prev := p.csOf[idx]; !force && prev != nil && *prev == *cs {
+		if prev := p.csOf[idx]; !force && !extra[idx] && prev != nil && *prev == *cs {
 			continue
 		}
 		d := 0
@@ -477,4 +480,37 @@ func (p *Page) restyleChanged(force bool) {
 		p.csOf[c.idx] = c.cs
 		t.SetStyle(id, p.styleOf(p.doc.NodeAt(c.idx), c.cs, t.nodes[id].parent))
 	}
+}
+
+// hintTargets lists the elements whose typed style can change without their
+// computed style changing: presentational attributes (for example cellpadding
+// on a table) are read from the element, and for a table from its cells too.
+func (p *Page) hintTargets(cs *onehtml.ChangeSet) map[int]bool {
+	var out map[int]bool
+	for _, ch := range cs.Changes {
+		if ch.Kind&onehtml.ChangeAttributes == 0 || ch.Node.Kind() != onehtml.ElementNode {
+			continue
+		}
+		quiet := true
+		for _, a := range ch.Attrs {
+			if !attrQuiet(a.Name) {
+				quiet = false
+			}
+		}
+		if quiet {
+			continue
+		}
+		if out == nil {
+			out = map[int]bool{}
+		}
+		out[ch.Node.Index()] = true
+		if ch.Node.Is("table") {
+			for d := range ch.Node.Descendants() {
+				if d.Kind() == onehtml.ElementNode {
+					out[d.Index()] = true
+				}
+			}
+		}
+	}
+	return out
 }
