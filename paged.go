@@ -1,0 +1,625 @@
+package onerender
+
+import (
+	"math"
+	"strings"
+
+	"recursiveai.org/go/onehtml/css"
+)
+
+// Paged media (CSS Paged Media 3, CSS Fragmentation 3). A document is laid
+// out as one strip at the page area's width and cut into pages by the
+// fragmentation engine; each page gets its page box from the @page rules,
+// its margin boxes and its share of the content.
+
+// PagedOptions configure [Page.Paginate].
+type PagedOptions struct {
+	// Width and Height are the page size in CSS px used where no @page rule
+	// sets one (default A4, 793.7 by 1122.5).
+	Width, Height float64
+	// Margin is the page margin used where no @page rule sets one, in the
+	// order top, right, bottom, left (default 0).
+	Margin [4]float64
+	// MaxPages bounds the number of pages; the rest of the content stays on
+	// the last one (default and ceiling 100000).
+	MaxPages int
+}
+
+// PageBox is one page of a [PagedDocument].
+type PageBox struct {
+	// Index is the 0-based position of the page; blank pages count.
+	Index int
+	// Number is the value of the page counter on this page.
+	Number int
+	// Name is the page name of the content that starts the page ("" for
+	// auto).
+	Name string
+	// Size is the page box's width and height in CSS px.
+	Size [2]float64
+	// Margin holds the used page margins: top, right, bottom, left.
+	Margin [4]float64
+	// Area is the page area (the page box less its margins) in the page's own
+	// coordinates, origin at the page box's top-left corner.
+	Area Rect
+	// Blank is true for a page inserted so that a forced left, right, recto
+	// or verso break lands on the right side (CSS Paged Media 3 section 4.4).
+	Blank bool
+	// Right is true when the page is a right page.
+	Right bool
+	// Background is the page box's own background colour; Transparent
+	// background has A == 0.
+	Background Color
+	// MarginBoxes are the margin boxes that generate a box on this page, in
+	// paint order.
+	MarginBoxes []MarginBox
+	// Content is the page's share of the document: a copy of the root
+	// element's fragment holding the pieces of the content that fall on the
+	// page, positioned relative to the page area's origin.
+	Content *Fragment
+
+	style pageStyleSet
+}
+
+// MarginBox is a margin box that shows on a page.
+type MarginBox struct {
+	// Name is the margin box's name, such as "top-center".
+	Name string
+	// Rect is the margin box in page coordinates.
+	Rect Rect
+	// Text is the box's visible text with white space collapsed.
+	Text string
+	// TextCenter is the centre of the text's bounds in page coordinates;
+	// meaningful when Text is not empty.
+	TextCenter [2]float64
+	// Background is the box's background colour (A == 0 when none).
+	Background Color
+	// Content is the laid-out content of the box, relative to Rect's origin.
+	Content *Fragment
+}
+
+// PagedDocument is a document laid out as pages.
+type PagedDocument struct {
+	// Pages are the pages in order.
+	Pages []*PageBox
+
+	frags map[NodeID][]PageFragment
+}
+
+// PageFragment is the part of an element's boxes that falls on one page.
+type PageFragment struct {
+	// Page is the index of the page.
+	Page int
+	// Box is the union of the element's border boxes on that page, in the
+	// page's own coordinates.
+	Box Rect
+}
+
+const maxPaginatePages = 100000
+
+// Paginate lays the document out as pages. Style sheets are evaluated for
+// the media the page was created with, so set [Options].Print to make
+// print-only rules apply. Paginate leaves the page's own layout dirty; call
+// [Page.Layout] again before querying screen geometry.
+func (p *Page) Paginate(opts PagedOptions) *PagedDocument {
+	if opts.Width <= 0 || opts.Height <= 0 {
+		opts.Width, opts.Height = 210*mmPx, 297*mmPx
+	}
+	if opts.MaxPages <= 0 || opts.MaxPages > maxPaginatePages {
+		opts.MaxPages = maxPaginatePages
+	}
+	doc := &PagedDocument{}
+	if p.rootBox == nil {
+		p.Layout()
+	}
+	if p.rootBox == nil {
+		return doc
+	}
+	env := css.Environment{Print: p.opts.Print, Width: p.opts.Width, Height: p.opts.Height, DevicePixelRatio: p.opts.DevicePixelRatio, ReducedMotion: p.opts.ReducedMotion}
+	rules := collectPageRules(p.doc, env)
+	pg := &paginator{p: p, opts: opts, rules: rules, doc: doc}
+	pg.run()
+	return doc
+}
+
+type paginator struct {
+	p     *Page
+	opts  PagedOptions
+	rules *pageRules
+	doc   *PagedDocument
+	rtl   bool
+
+	names     map[*Box]string
+	nameFn    func(*Box) string
+	hasNames  bool
+	rootProps string
+	mbCache   map[string]mbDoc
+}
+
+// sideOf says whether page number n (1-based) is a right page.
+func (pg *paginator) rightPage(n int) bool { return (n%2 == 1) != pg.rtl }
+
+// context resolves the page box for the page at index i with the given
+// content name.
+func (pg *paginator) context(i int, name string, blank bool) *PageBox {
+	n := i + 1
+	facts := pageFacts{name: name, index: i, first: i == 0, blank: blank, right: pg.rightPage(n), recto: n%2 == 1, rtl: pg.rtl}
+	set := pg.rules.match(facts)
+	pb := &PageBox{Index: i, Name: name, Blank: blank, Right: facts.right, style: set}
+	def := [2]float64{pg.opts.Width, pg.opts.Height}
+	size := def
+	margin := [4]float64{pg.opts.Margin[0], pg.opts.Margin[1], pg.opts.Margin[2], pg.opts.Margin[3]}
+	var marginSet [4]bool
+	for _, d := range set.decls {
+		switch d.name {
+		case "size":
+			if s, ok := parsePageSize(d.value, def); ok {
+				size = s
+			}
+		}
+	}
+	for _, d := range set.decls {
+		switch d.name {
+		case "margin":
+			if e, ok := expandEdges(d.value); ok {
+				for k := 0; k < 4; k++ {
+					if v, ok := pageMarginValue(e[k], size, k); ok {
+						margin[k], marginSet[k] = v, true
+					}
+				}
+			}
+		case "margin-top", "margin-right", "margin-bottom", "margin-left":
+			k := [...]string{"margin-top", "margin-right", "margin-bottom", "margin-left"}
+			for j := range k {
+				if k[j] == d.name {
+					if v, ok := pageMarginValue(trimSpace(d.value), size, j); ok {
+						margin[j], marginSet[j] = v, true
+					}
+				}
+			}
+		case "background", "background-color":
+			if c, ok := pageBackgroundColor(d.value); ok {
+				pb.Background = c
+			}
+		}
+	}
+	pb.Size = size
+	pb.Margin = margin
+	w := math.Max(0, size[0]-margin[1]-margin[3])
+	h := math.Max(0, size[1]-margin[0]-margin[2])
+	pb.Area = Rect{margin[3], margin[0], w, h}
+	return pb
+}
+
+// pageMarginValue resolves one margin of a page box: percentages of the
+// page's width for the sides and of its height for the top and bottom
+// (observed in browsers; CSS Paged Media 3 section 7.3 leaves the basis to
+// the box model).
+func pageMarginValue(v string, size [2]float64, side int) (float64, bool) {
+	if trimSpace(v) == "auto" {
+		return 0, false
+	}
+	l, ok := ParseLength(v)
+	if !ok {
+		return 0, false
+	}
+	basis := size[0]
+	if side == 0 || side == 2 {
+		basis = size[1]
+	}
+	switch l.Kind {
+	case LengthPx, LengthPercent, LengthCalc:
+		return math.Max(0, l.Resolve(basis)), true
+	}
+	return 0, false
+}
+
+// pageBackgroundColor reads the colour of a background or background-color
+// value of a page rule; images and the like are left to the painter.
+func pageBackgroundColor(v string) (Color, bool) {
+	for _, f := range splitTokens(v) {
+		if c, ok := authorColor(f); ok && c.A > 0 {
+			return c, true
+		}
+	}
+	return Color{}, false
+}
+
+// usedPageName returns the page name a box lays out under: its own page
+// value or the nearest ancestor's (CSS Paged Media 3 section 7.2).
+func (pg *paginator) usedPageName(b *Box) string {
+	if !pg.hasNames {
+		return ""
+	}
+	var chain []*Box
+	name := ""
+	for x := b; x != nil; x = x.Parent {
+		if v, ok := pg.names[x]; ok {
+			name = v
+			break
+		}
+		chain = append(chain, x)
+		if x.Node != NoNode {
+			if v := pg.declaredPageName(x.Node); v != "" {
+				name = v
+				break
+			}
+		}
+	}
+	for _, x := range chain {
+		pg.names[x] = name
+	}
+	return name
+}
+
+func (pg *paginator) declaredPageName(id NodeID) string {
+	p := pg.p
+	if p.styles == nil || p.tree.Kind(id) != NodeElement {
+		return ""
+	}
+	dn := p.DOMNode(id)
+	if !dn.Valid() {
+		return ""
+	}
+	cs := p.styles.ComputedStyle(dn)
+	if cs == nil {
+		return ""
+	}
+	v := trimSpace(cs.Get("page"))
+	if v == "auto" || v == "" {
+		return ""
+	}
+	return v
+}
+
+func (pg *paginator) run() {
+	p := pg.p
+	rootStyle := p.rootBox.Style
+	pg.rtl = rootStyle.Direction == DirectionRTL
+	pg.names = map[*Box]string{}
+	pg.mbCache = map[string]mbDoc{}
+	pg.hasNames = p.styles != nil
+	pg.nameFn = pg.usedPageName
+
+	first := pg.context(0, "", false)
+	oldW, oldH := p.Viewport()
+	defer func() {
+		p.SetViewport(oldW, oldH)
+		p.tree.dirty = true
+		p.rootBox.markDirty()
+	}()
+
+	strip := pg.layoutStrip(first.Area.W, first.Area.H)
+	if strip == nil {
+		pg.doc.Pages = []*PageBox{first}
+		return
+	}
+	stripW := first.Area.W
+	fr := collectBreaks(strip, FragmentPages, p.limits.MaxDepth, pg.nameFn)
+	name0 := edgeName(strip, true, pg.nameFn)
+
+	type pageCut struct {
+		pb  *PageBox
+		cut Cut
+		idx int // index into cuts, or -1 for a blank page
+	}
+	var pages []pageCut
+	var cuts []Cut
+	start := 0.0
+	pb := pg.context(0, name0, false)
+	for {
+		h := pb.Area.H
+		if len(pages) == 0 {
+			h -= strip.Y
+		}
+		cut, next, done := fr.Next(start, h, len(pages) >= pg.opts.MaxPages-1)
+		pages = append(pages, pageCut{pb, cut, len(cuts)})
+		cuts = append(cuts, cut)
+		if done || len(pages) >= pg.opts.MaxPages {
+			break
+		}
+		idx := len(pages)
+		name := pg.nameAt(fr, next, pb.Name)
+		if cut.Side != BreakAuto && cut.Forced {
+			want := cut.Side
+			if !pg.sideOK(idx+1, want) {
+				blank := pg.context(idx, name, true)
+				pages = append(pages, pageCut{blank, Cut{Start: next, End: next}, -1})
+				idx++
+				if len(pages) >= pg.opts.MaxPages {
+					break
+				}
+			}
+		}
+		start = next
+		pb = pg.context(idx, name, false)
+	}
+	_ = stripW
+	// Cut the strip into the pages' content.
+	size := func(i int) float64 {
+		if i < len(pages) {
+			return pages[i].pb.Area.H
+		}
+		return 1
+	}
+	_ = size
+	for i := range pages {
+		pc := pages[i]
+		sh := new(Fragment)
+		*sh = *strip
+		sh.parent = nil
+		sh.Children = nil
+		if pc.idx >= 0 {
+			hi := math.Inf(1)
+			if pc.idx+1 < len(cuts) {
+				hi = cuts[pc.idx+1].Start
+			}
+			fill := pc.cut.Start + pc.pb.Area.H
+			sh.Children = sliceChildren(strip, 0, pc.cut.Start, hi, fill, p.limits.MaxDepth, 0)
+			sh.H = math.Min(pc.cut.End, strip.H) - pc.cut.Start
+			sh.Continued = pc.cut.End < strip.H-fragEps
+			sh.Resumed = pc.cut.Start > fragEps
+			for _, k := range sh.Children {
+				k.parent = sh
+			}
+		}
+		if i > 0 {
+			sh.Y = 0
+		}
+		if !sh.Resumed {
+			sh.Y = strip.Y
+		}
+		pc.pb.Content = sh
+		pg.doc.Pages = append(pg.doc.Pages, pc.pb)
+	}
+	pg.decorate()
+}
+
+// sideOK reports whether page number n lies on the side a forced break asked
+// for.
+func (pg *paginator) sideOK(n int, want BreakValue) bool {
+	switch want {
+	case BreakRecto:
+		return n%2 == 1
+	case BreakVerso:
+		return n%2 == 0
+	case BreakRight:
+		return pg.rightPage(n)
+	case BreakLeft:
+		return !pg.rightPage(n)
+	}
+	return true
+}
+
+// nameAt returns the used page name of the content that starts at strip
+// offset y: the name recorded at the break point that resumes there, or the
+// previous page's name.
+func (pg *paginator) nameAt(fr *Fragmenter, y float64, prev string) string {
+	pts := fr.Points()
+	for k := range pts {
+		if math.Abs(pts[k].Start-y) < fragEps && pts[k].next != nil || math.Abs(pts[k].Start-y) < fragEps && pts[k].name != "" {
+			return pts[k].name
+		}
+	}
+	return prev
+}
+
+// layoutStrip lays the document out as one tall strip at a page area's size
+// and returns its root fragment.
+func (pg *paginator) layoutStrip(w, h float64) *Fragment {
+	p := pg.p
+	p.SetViewport(math.Max(w, 1), math.Max(h, 1))
+	p.Layout()
+	return p.root
+}
+
+// Fragments returns where an element's boxes fall on the pages: one entry
+// per page it paints on, in page order.
+func (d *PagedDocument) Fragments(id NodeID) []PageFragment {
+	if d.frags == nil {
+		d.index()
+	}
+	return d.frags[id]
+}
+
+func (d *PagedDocument) index() {
+	d.frags = map[NodeID][]PageFragment{}
+	type item struct {
+		f      *Fragment
+		ox, oy float64
+	}
+	for _, pb := range d.Pages {
+		if pb.Content == nil {
+			continue
+		}
+		stack := []item{{pb.Content, pb.Area.X, pb.Area.Y}}
+		union := map[NodeID]Rect{}
+		var order []NodeID
+		for len(stack) > 0 {
+			it := stack[len(stack)-1]
+			stack = stack[:len(stack)-1]
+			f := it.f
+			x, y := it.ox+f.X, it.oy+f.Y
+			if f.Node != NoNode && (f.Kind == FragBox || f.Kind == FragInline) && f.W > 0 && f.H > 0 {
+				r := Rect{x, y, f.W, f.H}
+				if u, ok := union[f.Node]; ok {
+					r = unionRect(u, r)
+				} else {
+					order = append(order, f.Node)
+				}
+				union[f.Node] = r
+			}
+			for i := len(f.Children) - 1; i >= 0; i-- {
+				stack = append(stack, item{f.Children[i], x, y})
+			}
+		}
+		for _, id := range order {
+			d.frags[id] = append(d.frags[id], PageFragment{Page: pb.Index, Box: union[id]})
+		}
+	}
+}
+
+func unionRect(a, b Rect) Rect {
+	x0, y0 := math.Min(a.X, b.X), math.Min(a.Y, b.Y)
+	x1, y1 := math.Max(a.X+a.W, b.X+b.W), math.Max(a.Y+a.H, b.Y+b.H)
+	return Rect{x0, y0, x1 - x0, y1 - y0}
+}
+
+// decorate numbers the pages, evaluates string-set assignments and builds
+// the margin boxes. It needs every page placed, because counter(pages) and
+// the strings of a page depend on the whole document.
+func (pg *paginator) decorate() {
+	p := pg.p
+	pages := pg.doc.Pages
+	// The page counter: element counter-reset and counter-set of page take
+	// effect on the page where the element starts, then each page adds the
+	// increment its @page rules ask for (default 1).
+	type event struct {
+		page, val int
+	}
+	var events []event
+	t := p.tree
+	for id := range t.nodes {
+		n := &t.nodes[id]
+		if n.kind != NodeElement || n.style == nil || n.pseudo != PseudoNone {
+			continue
+		}
+		if n.style.CounterReset == "" && n.style.CounterSet == "" {
+			continue
+		}
+		for _, list := range [2]string{n.style.CounterReset, n.style.CounterSet} {
+			for _, op := range parseCounterOps(list) {
+				if op.name != "page" {
+					continue
+				}
+				pgi := 0
+				if fr := pg.doc.Fragments(NodeID(id)); len(fr) > 0 {
+					pgi = fr[0].Page
+				}
+				events = append(events, event{pgi, op.val})
+			}
+		}
+	}
+	cur := 0
+	for i, pb := range pages {
+		for _, e := range events {
+			if e.page == i {
+				cur = e.val
+			}
+		}
+		inc := 1
+		if v, ok := lastDecl(pb.style.decls, "counter-increment"); ok {
+			inc = 0
+			for _, op := range parseCounterOps(v) {
+				if op.name == "page" {
+					inc = 1
+					if op.hasVal {
+						inc = op.val
+					}
+				}
+			}
+		}
+		cur += inc
+		pb.Number = cur
+	}
+	strs := pg.collectStrings()
+	carry := map[string]string{}
+	for i, pb := range pages {
+		ev := &pageEval{number: pb.Number, pages: len(pages), strs: map[string]string{}}
+		onPage := map[string][]strAssign{}
+		for _, a := range strs {
+			if a.page == i {
+				onPage[a.name] = append(onPage[a.name], a)
+			}
+		}
+		names := map[string]bool{}
+		for k := range carry {
+			names[k] = true
+		}
+		for k := range onPage {
+			names[k] = true
+		}
+		for name := range names {
+			list := onPage[name]
+			c := carry[name]
+			first, start, last, fe := c, c, c, c
+			if len(list) > 0 {
+				first = list[0].val
+				last = list[len(list)-1].val
+				start = c
+				if list[0].top {
+					start = first
+				}
+				fe = ""
+			}
+			ev.strs[name+"\x00first"] = first
+			ev.strs[name+"\x00start"] = start
+			ev.strs[name+"\x00last"] = last
+			ev.strs[name+"\x00first-except"] = fe
+			carry[name] = last
+		}
+		pg.buildMarginBoxes(pb, ev)
+	}
+}
+
+// strAssign is one string-set assignment placed on a page.
+type strAssign struct {
+	page      int
+	top       bool // the element starts at the top of the page
+	name, val string
+}
+
+// collectStrings reads the string-set property of every element that paints
+// on a page, in document order.
+func (pg *paginator) collectStrings() []strAssign {
+	p := pg.p
+	if p.styles == nil {
+		return nil
+	}
+	found := false
+	for _, sh := range p.doc.Stylesheets() {
+		if strings.Contains(sh.Text(), "string-set") {
+			found = true
+			break
+		}
+	}
+	t := p.tree
+	if !found {
+		for id := range t.nodes {
+			if v, ok := t.Attr(NodeID(id), "style"); ok && strings.Contains(v, "string-set") {
+				found = true
+				break
+			}
+		}
+	}
+	if !found {
+		return nil
+	}
+	var out []strAssign
+	for id := range t.nodes {
+		if t.nodes[id].kind != NodeElement || t.nodes[id].pseudo != PseudoNone {
+			continue
+		}
+		dn := p.DOMNode(NodeID(id))
+		if !dn.Valid() {
+			continue
+		}
+		cs := p.styles.ComputedStyle(dn)
+		if cs == nil {
+			continue
+		}
+		entries := parseStringSet(cs.Get("string-set"))
+		if len(entries) == 0 {
+			continue
+		}
+		fr := pg.doc.Fragments(NodeID(id))
+		if len(fr) == 0 {
+			continue
+		}
+		pb := pg.doc.Pages[fr[0].Page]
+		top := fr[0].Box.Y <= pb.Area.Y+0.5
+		for _, e := range entries {
+			out = append(out, strAssign{fr[0].Page, top, e.name, elementStringText(e.items, dn)})
+		}
+	}
+	return out
+}
