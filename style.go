@@ -323,7 +323,11 @@ type Style struct {
 	// FontOpticalNone is font-optical-sizing: none. FontVariations are the
 	// font-variation-settings pairs, in order, later ones winning.
 	FontOpticalNone bool
-	FontVariations  []FontVariation
+	// FontFeatures is the OpenType feature list the font-kerning,
+	// font-variant-* and font-feature-settings properties give, in order;
+	// a later entry for a tag overrides an earlier one.
+	FontFeatures   []FontFeature
+	FontVariations []FontVariation
 
 	// LineHeightNormal is true for line-height: normal; otherwise LineHeight is
 	// the used px (computed numbers are multiplied by the font size).
@@ -421,7 +425,7 @@ func (s *Style) InheritFrom(p *Style) {
 	s.FontFamily = p.FontFamily
 	s.FontSize, s.FontWeight, s.FontStyle, s.FontStretch = p.FontSize, p.FontWeight, p.FontStyle, p.FontStretch
 	s.FontNoSynthWeight, s.FontNoSynthStyle, s.FontNoKerning, s.FontNoLigatures = p.FontNoSynthWeight, p.FontNoSynthStyle, p.FontNoKerning, p.FontNoLigatures
-	s.FontOpticalNone, s.FontVariations = p.FontOpticalNone, p.FontVariations
+	s.FontOpticalNone, s.FontVariations, s.FontFeatures = p.FontOpticalNone, p.FontVariations, p.FontFeatures
 	s.LineHeightNormal, s.LineHeight, s.LineHeightNumber = p.LineHeightNormal, p.LineHeight, p.LineHeightNumber
 	if p.LineHeightNumber != 0 {
 		s.LineHeight = p.LineHeightNumber * s.FontSize

@@ -20,6 +20,9 @@ type Options struct {
 	Fonts *Fonts
 	// Resources returns the bytes a url names (images, style sheets). The
 	// library never fetches; a nil Resources resolves only data: URLs.
+	// @font-face fonts load synchronously through it too; font-display is
+	// recorded but never delays or swaps text, so a font that loads always
+	// applies, optional included.
 	Resources func(url string) ([]byte, bool)
 	// Print evaluates media queries for print instead of screen.
 	Print bool

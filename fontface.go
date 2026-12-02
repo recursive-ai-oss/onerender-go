@@ -661,3 +661,154 @@ func parseVariationSettings(v string) []FontVariation {
 	}
 	return out
 }
+
+// FontFeature is one OpenType feature setting: a four-letter tag and its
+// value (0 off, 1 on, more for alternates).
+type FontFeature struct {
+	Tag   string
+	Value uint32
+}
+
+// parseFeatureSettings reads font-feature-settings: normal, or
+// comma-separated "tag" [value|on|off] pairs. A bad pair drops the property.
+func parseFeatureSettings(v string) []FontFeature {
+	v = trimSpace(v)
+	if v == "" || asciiLower(v) == "normal" {
+		return nil
+	}
+	var out []FontFeature
+	for _, ent := range splitTop(v) {
+		if len(out) >= 64 || len(ent) < 6 || (ent[0] != '"' && ent[0] != '\'') || strings.IndexByte(ent[1:], ent[0]) != 4 {
+			return nil
+		}
+		tag := ent[1:5]
+		for i := 0; i < 4; i++ {
+			if tag[i] < 0x20 || tag[i] > 0x7E {
+				return nil
+			}
+		}
+		val := uint32(1)
+		switch rest := asciiLower(trimSpace(ent[6:])); rest {
+		case "", "on":
+		case "off":
+			val = 0
+		default:
+			n, err := strconv.ParseUint(rest, 10, 32)
+			if err != nil {
+				return nil
+			}
+			val = uint32(n)
+		}
+		out = append(out, FontFeature{tag, val})
+	}
+	return out
+}
+
+// fontFeatureList turns the font-kerning, font-variant-* and
+// font-feature-settings properties into one ordered feature list (CSS Fonts 4
+// sections 6 and 7): the variant properties first, then the explicit
+// settings, which win. text-rendering: optimizeSpeed turns kerning and
+// ligatures off, as browsers do.
+func fontFeatureList(get func(string) string) []FontFeature {
+	var out []FontFeature
+	add := func(tag string, v uint32) { out = append(out, FontFeature{tag, v}) }
+	if get("font-kerning") == "none" {
+		add("kern", 0)
+	}
+	if get("text-rendering") == "optimizespeed" || get("text-rendering") == "optimizeSpeed" {
+		add("kern", 0)
+		add("liga", 0)
+		add("clig", 0)
+	}
+	for _, w := range splitTokens(get("font-variant-ligatures")) {
+		switch asciiLower(w) {
+		case "none":
+			for _, t := range []string{"liga", "clig", "dlig", "hlig", "calt"} {
+				add(t, 0)
+			}
+		case "common-ligatures":
+			add("liga", 1)
+			add("clig", 1)
+		case "no-common-ligatures":
+			add("liga", 0)
+			add("clig", 0)
+		case "discretionary-ligatures":
+			add("dlig", 1)
+		case "no-discretionary-ligatures":
+			add("dlig", 0)
+		case "historical-ligatures":
+			add("hlig", 1)
+		case "no-historical-ligatures":
+			add("hlig", 0)
+		case "contextual":
+			add("calt", 1)
+		case "no-contextual":
+			add("calt", 0)
+		}
+	}
+	switch asciiLower(trimSpace(get("font-variant-caps"))) {
+	case "small-caps":
+		add("smcp", 1)
+	case "all-small-caps":
+		add("smcp", 1)
+		add("c2sc", 1)
+	case "petite-caps":
+		add("pcap", 1)
+	case "all-petite-caps":
+		add("pcap", 1)
+		add("c2pc", 1)
+	case "unicase":
+		add("unic", 1)
+	case "titling-caps":
+		add("titl", 1)
+	}
+	for _, w := range splitTokens(get("font-variant-numeric")) {
+		switch asciiLower(w) {
+		case "lining-nums":
+			add("lnum", 1)
+		case "oldstyle-nums":
+			add("onum", 1)
+		case "proportional-nums":
+			add("pnum", 1)
+		case "tabular-nums":
+			add("tnum", 1)
+		case "diagonal-fractions":
+			add("frac", 1)
+		case "stacked-fractions":
+			add("afrc", 1)
+		case "ordinal":
+			add("ordn", 1)
+		case "slashed-zero":
+			add("zero", 1)
+		}
+	}
+	switch asciiLower(trimSpace(get("font-variant-position"))) {
+	case "sub":
+		add("subs", 1)
+	case "super":
+		add("sups", 1)
+	}
+	for _, w := range splitTokens(get("font-variant-east-asian")) {
+		switch asciiLower(w) {
+		case "jis78":
+			add("jp78", 1)
+		case "jis83":
+			add("jp83", 1)
+		case "jis90":
+			add("jp90", 1)
+		case "jis04":
+			add("jp04", 1)
+		case "simplified":
+			add("smpl", 1)
+		case "traditional":
+			add("trad", 1)
+		case "full-width":
+			add("fwid", 1)
+		case "proportional-width":
+			add("pwid", 1)
+		case "ruby":
+			add("ruby", 1)
+		}
+	}
+	return append(out, parseFeatureSettings(get("font-feature-settings"))...)
+}

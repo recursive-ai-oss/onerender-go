@@ -118,6 +118,7 @@ func parseComputed(st *Style, cs *onehtml.ComputedStyle, dpr float64) {
 	st.FontNoKerning = get("font-kerning") == "none"
 	st.FontOpticalNone = get("font-optical-sizing") == "none"
 	st.FontVariations = parseVariationSettings(get("font-variation-settings"))
+	st.FontFeatures = fontFeatureList(get)
 	st.FontNoLigatures = hasWord(get("font-variant-ligatures"), "none") || hasWord(get("font-variant-ligatures"), "no-common-ligatures")
 
 	// Lengths the cascade leaves in font-relative units become px against this

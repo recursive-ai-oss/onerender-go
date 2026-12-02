@@ -243,19 +243,7 @@ func (c *layoutCtx) shapePieces(ps []byte, s, e int, st *Style, levels []onefont
 	if size <= 0 {
 		size = 0.001
 	}
-	var feats []onefont.Feature
-	if st.FontNoKerning {
-		if f, err := onefont.ParseFeature("kern=0"); err == nil {
-			feats = append(feats, f)
-		}
-	}
-	if st.FontNoLigatures || st.LetterSpacing != 0 {
-		for _, t := range []string{"liga=0", "clig=0"} {
-			if f, err := onefont.ParseFeature(t); err == nil {
-				feats = append(feats, f)
-			}
-		}
-	}
+	feats := fontFeatures(st)
 	// split by bidi level
 	for a := s; a < e; {
 		lv := levels[runeAt(a)]
@@ -423,4 +411,35 @@ func textSourceMap(data string, st *Style, flags uint8) []int32 {
 	}
 	out[len(cm)] = n
 	return out
+}
+
+// fontFeatures returns the shaping features of a style: its feature list with
+// later settings of a tag replacing earlier ones, and common ligatures off
+// while letter-spacing is not zero (CSS Text 3 section 8.2).
+func fontFeatures(st *Style) []onefont.Feature {
+	if len(st.FontFeatures) == 0 && st.LetterSpacing == 0 && !st.FontNoKerning && !st.FontNoLigatures {
+		return nil
+	}
+	var feats []onefont.Feature
+	set := func(tag string, v uint32) {
+		t := onefont.MakeTag(tag)
+		for i := range feats {
+			if feats[i].Tag == t {
+				feats[i].Value = v
+				return
+			}
+		}
+		feats = append(feats, onefont.Feature{Tag: t, Value: v})
+	}
+	if st.FontNoKerning {
+		set("kern", 0)
+	}
+	if st.LetterSpacing != 0 || st.FontNoLigatures {
+		set("liga", 0)
+		set("clig", 0)
+	}
+	for _, f := range st.FontFeatures {
+		set(f.Tag, f.Value)
+	}
+	return feats
 }
