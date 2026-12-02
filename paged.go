@@ -158,6 +158,10 @@ func (pg *paginator) updateTargets(ps *pagedState) bool {
 			changed = true
 		}
 	}
+	if sig := ps.counterSig(); sig != ps.sig {
+		ps.sig = sig
+		changed = true
+	}
 	return changed
 }
 

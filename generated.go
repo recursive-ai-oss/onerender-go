@@ -64,6 +64,9 @@ func (p *Page) resolveGenerated() {
 		if n.pseudo != PseudoNone {
 			insts, quoteDepth = p.fillPseudo(id, insts, parent, quoteDepth)
 		}
+		if ps := p.paged; ps != nil && ps.wanted[id] {
+			ps.counterAt[id] = append(ps.counterAt[id][:0], insts...)
+		}
 		f.ownEnd = len(insts)
 		return true
 	}

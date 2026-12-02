@@ -2,7 +2,9 @@ package onerender
 
 import (
 	"math"
+	"sort"
 	"strconv"
+	"strings"
 )
 
 // Page-dependent generated content: target-counter(), target-counters(),
@@ -27,11 +29,15 @@ type pagedState struct {
 	leaderW map[leaderKey]float64
 	ids     map[string]NodeID
 	wanted  map[NodeID]bool // targets some content asked about
-	changed bool
+	// counterAt holds the counters in scope at each wanted target, read from
+	// the last run's generated-content pass; sig is their text, to tell
+	// whether a run changed any.
+	counterAt map[NodeID][]counterInst
+	sig       string
 }
 
 func newPagedState() *pagedState {
-	return &pagedState{pageOf: map[NodeID]int{}, leaderW: map[leaderKey]float64{}, wanted: map[NodeID]bool{}}
+	return &pagedState{pageOf: map[NodeID]int{}, leaderW: map[leaderKey]float64{}, wanted: map[NodeID]bool{}, counterAt: map[NodeID][]counterInst{}}
 }
 
 // targetNode resolves the link of a target-* function: an attr() or url()
@@ -119,6 +125,30 @@ func (p *Page) targetText(owner NodeID, it contentItem) string {
 			n = ps.pageOf[target]
 		case "pages":
 			n = ps.total
+		default:
+			var vals []int
+			for _, c := range ps.counterAt[target] {
+				if c.name == it.name {
+					vals = append(vals, c.val)
+				}
+			}
+			if it.kind == contentTargetCounters {
+				out := ""
+				for i, v := range vals {
+					if i > 0 {
+						out += it.sep
+					}
+					t, _ := counterValueText(v, it.style)
+					out += t
+				}
+				if len(vals) == 0 {
+					out, _ = counterValueText(0, it.style)
+				}
+				return out
+			}
+			if len(vals) > 0 {
+				n = vals[len(vals)-1]
+			}
 		}
 	}
 	txt, _ := counterValueText(n, it.style)
@@ -219,4 +249,22 @@ func parseLeaderKey(s string) leaderKey {
 		}
 	}
 	return leaderKey{}
+}
+
+// counterSig is the text of the counters recorded at the wanted targets.
+func (ps *pagedState) counterSig() string {
+	ids := make([]int, 0, len(ps.counterAt))
+	for id := range ps.counterAt {
+		ids = append(ids, int(id))
+	}
+	sort.Ints(ids)
+	var b strings.Builder
+	for _, id := range ids {
+		b.WriteString(strconv.Itoa(id) + ":")
+		for _, c := range ps.counterAt[NodeID(id)] {
+			b.WriteString(c.name + "=" + strconv.Itoa(c.val) + ",")
+		}
+		b.WriteByte(';')
+	}
+	return b.String()
 }
