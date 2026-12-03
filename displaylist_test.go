@@ -241,10 +241,19 @@ func listsEqual(tb testing.TB, a, b *DisplayList) bool {
 			tb.Logf("item %d differs:\n  %+v\n  %+v", i, x, y)
 			return false
 		}
-		if x.Kind == ItemPushTransform3D && a.Matrix3D(i) != b.Matrix3D(i) {
+		if x.Kind == ItemPushTransform3D && !sameMatrix3D(a.Matrix3D(i), b.Matrix3D(i)) {
 			tb.Logf("item %d: 3D matrices differ", i)
 			return false
 		}
 	}
 	return true
+}
+
+// sameMatrix3D compares the matrices the pointers lead to (the pointers
+// themselves are always different between two lists).
+func sameMatrix3D(a, b *Matrix3D) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
 }
