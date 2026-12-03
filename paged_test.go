@@ -165,6 +165,7 @@ func FuzzPaginate(f *testing.F) {
 	f.Add(`@page{size:300px 200px;margin:20px;@top-center{content:counter(page)}}`, `<div style="height:300px">x</div>`)
 	f.Add(`@page :first{margin:1px 2%}@page wide:left{size:a4 landscape;@bottom-left{content:string(s) "x";width:3px}}h1{string-set:s content(text);page:wide}`, `<h1>t</h1><h1>u</h1>`)
 	f.Add(`@page{size:-1px;margin:calc(1px + 2%);@left-top{content:leader(".") target-counter(attr(id url),page)}}`, `<div id=a style="break-after:right">y</div>`)
+	f.Add(`@page{margin:4em;padding:5% 1px;border:3px dotted red;visibility:hidden}`, `<div style="contain:size;height:900px;width:5px"></div><div style="position:absolute;height:600vh"><i style="position:fixed">f</i></div>`)
 	f.Fuzz(func(t *testing.T, css, body string) {
 		if len(css)+len(body) > 4000 {
 			return
@@ -181,6 +182,11 @@ func FuzzPaginate(f *testing.F) {
 		d := p.Paginate(PagedOptions{Width: 300, Height: 200, MaxPages: 50})
 		if len(d.Pages) > 50 {
 			t.Fatalf("%d pages", len(d.Pages))
+		}
+		l := NewDisplayList()
+		for i := range d.Pages {
+			// Painting never panics; a list limit is an error, not a crash.
+			_ = d.PaintPage(l, i, PaintOptions{})
 		}
 		d2 := (func() *PagedDocument {
 			p.Layout()
