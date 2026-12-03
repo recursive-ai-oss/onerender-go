@@ -12,6 +12,8 @@ func TestAdvanceReportsNoneWhenIdleAndPatchForCompositorProperties(t *testing.T)
 	}{
 		{"opacity", `opacity:1;transition:opacity 1s linear} #a:hover{opacity:.5}`, ChangePatch},
 		{"transform", `transition:transform 1s linear} #a:hover{transform:translateX(50px)}`, ChangePatch},
+		// A colour is not something the compositor patches: the host paints.
+		{"background-color", `background:#fff;transition:background-color 1s linear} #a:hover{background:#000}`, ChangeRepaint},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			p := newTestPage(t, `<style>#a{width:100px;height:40px;`+tc.css+`</style><div id=a></div>`, 400, 300)

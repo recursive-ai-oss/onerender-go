@@ -5,10 +5,11 @@ import "math"
 // Fragment is a node of the fragment tree: the laid-out geometry of a box,
 // a line or a piece of text. Offsets are relative to the border-box origin of
 // the parent fragment; the root fragment is positioned in the document.
-// Fragments are immutable once [Page.Layout] returns; a later layout may
-// reuse fragments of subtrees that did not change and reclaim the others, so
-// a *Fragment (and the [Box] and [Style] it points to) is valid until the
-// next [Page.Layout] or [Page.Update]. Copy the values you keep.
+// A fragment is valid until the next layout that changes the page: that
+// layout may reuse the fragments of subtrees that did not change and reclaim
+// the others, so a *Fragment (and the [Box] and [Style] it points to) must
+// not be kept past the next [Page.Layout] or [Page.Update]. Copy the values
+// you keep.
 type Fragment struct {
 	// Kind says what the fragment is.
 	Kind FragmentKind

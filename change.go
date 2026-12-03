@@ -86,10 +86,26 @@ func (p *Page) changeSince(m frameMark) Change {
 		return ChangeRepaint
 	}
 	if e := p.anim; e != nil && p.Time() != m.now {
+		patch := false
 		for _, an := range e.list {
-			if an.listStale {
-				return ChangePatch
+			if !an.listStale {
+				continue
 			}
+			patch = true
+			// What the compositor cannot patch (a colour, say) needs a paint.
+			// Whether a patchable animation still needs one (it has no scope
+			// in the list yet) is what PatchAnimations answers.
+			if p.tree.valid(an.id) && !an.hidden {
+				if an.comp == nil {
+					e.compile(an)
+				}
+				if !an.comp.ok {
+					return ChangeRepaint
+				}
+			}
+		}
+		if patch {
+			return ChangePatch
 		}
 	}
 	return ChangeNone
