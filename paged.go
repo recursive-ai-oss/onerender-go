@@ -2,6 +2,7 @@ package onerender
 
 import (
 	"math"
+	"strconv"
 	"strings"
 
 	"recursiveai.org/go/onehtml/css"
@@ -38,8 +39,14 @@ type PageBox struct {
 	Size [2]float64
 	// Margin holds the used page margins: top, right, bottom, left.
 	Margin [4]float64
-	// Area is the page area (the page box less its margins) in the page's own
-	// coordinates, origin at the page box's top-left corner.
+	// Padding and Border are the used widths of the page box's own padding
+	// and border: top, right, bottom, left. BorderColor is the colour the
+	// border paints in (A == 0 when it paints nothing).
+	Padding, Border [4]float64
+	BorderColor     Color
+	// Area is the page area (the page box less its margins, border and
+	// padding) in the page's own coordinates, origin at the page box's
+	// top-left corner.
 	Area Rect
 	// Blank is true for a page inserted so that a forced left, right, recto
 	// or verso break lands on the right side (CSS Paged Media 3 section 4.4).
@@ -83,6 +90,7 @@ type PagedDocument struct {
 	Pages []*PageBox
 
 	frags map[NodeID][]PageFragment
+	p     *Page
 }
 
 // PageFragment is the part of an element's boxes that falls on one page.
@@ -107,7 +115,7 @@ func (p *Page) Paginate(opts PagedOptions) *PagedDocument {
 	if opts.MaxPages <= 0 || opts.MaxPages > maxPaginatePages {
 		opts.MaxPages = maxPaginatePages
 	}
-	doc := &PagedDocument{}
+	doc := &PagedDocument{p: p}
 	if p.rootBox == nil {
 		p.Layout()
 	}
@@ -126,7 +134,7 @@ func (p *Page) Paginate(opts PagedOptions) *PagedDocument {
 	// Page numbers and leader widths depend on the pagination they feed, so
 	// it runs again with the last values until they hold still.
 	for iter := 0; iter < 4; iter++ {
-		doc = &PagedDocument{}
+		doc = &PagedDocument{p: p}
 		ps.ids = nil
 		pg := &paginator{p: p, opts: opts, rules: rules, doc: doc}
 		pg.run()
@@ -204,7 +212,13 @@ func (pg *paginator) context(i int, name string, blank bool) *PageBox {
 	for _, d := range set.decls {
 		switch d.name {
 		case "margin":
-			if e, ok := expandEdges(d.value); ok {
+			if asciiLower(trimSpace(d.value)) == "inherit" {
+				for k := 0; k < 4; k++ {
+					if v, ok := pg.rootMargin(k, size); ok {
+						margin[k], marginSet[k] = v, true
+					}
+				}
+			} else if e, ok := expandEdges(d.value); ok {
 				for k := 0; k < 4; k++ {
 					if v, ok := pageMarginValue(e[k], size, k); ok {
 						margin[k], marginSet[k] = v, true
@@ -215,7 +229,11 @@ func (pg *paginator) context(i int, name string, blank bool) *PageBox {
 			k := [...]string{"margin-top", "margin-right", "margin-bottom", "margin-left"}
 			for j := range k {
 				if k[j] == d.name {
-					if v, ok := pageMarginValue(trimSpace(d.value), size, j); ok {
+					if asciiLower(trimSpace(d.value)) == "inherit" {
+						if v, ok := pg.rootMargin(j, size); ok {
+							margin[j], marginSet[j] = v, true
+						}
+					} else if v, ok := pageMarginValue(trimSpace(d.value), size, j); ok {
 						margin[j], marginSet[j] = v, true
 					}
 				}
@@ -228,10 +246,147 @@ func (pg *paginator) context(i int, name string, blank bool) *PageBox {
 	}
 	pb.Size = size
 	pb.Margin = margin
-	w := math.Max(0, size[0]-margin[1]-margin[3])
-	h := math.Max(0, size[1]-margin[0]-margin[2])
-	pb.Area = Rect{margin[3], margin[0], w, h}
+	pg.pageBoxEdges(pb, set.decls, size)
+	var inset [4]float64
+	for k := range inset {
+		inset[k] = margin[k] + pb.Border[k] + pb.Padding[k]
+	}
+	w := math.Max(0, size[0]-inset[1]-inset[3])
+	h := math.Max(0, size[1]-inset[0]-inset[2])
+	pb.Area = Rect{inset[3], inset[0], w, h}
 	return pb
+}
+
+// pageBoxEdges reads the padding and border of a page box from its rules
+// (CSS Paged Media 3 section 3.3: the page box has margin, border and padding
+// like any box). Percentages resolve against the page's width for the sides
+// and its height for the top and bottom, as the margins do.
+func (pg *paginator) pageBoxEdges(pb *PageBox, decls []pageDecl, size [2]float64) {
+	sides := [4]string{"top", "right", "bottom", "left"}
+	var style [4]bool
+	color, haveColor := Color{0, 0, 0, 1}, false
+	textColor := Color{0, 0, 0, 1}
+	for _, d := range decls {
+		v := trimSpace(d.value)
+		switch d.name {
+		case "color":
+			if c, ok := authorColor(v); ok {
+				textColor = c
+			}
+		case "padding":
+			if e, ok := expandEdges(v); ok {
+				for k := 0; k < 4; k++ {
+					if n, ok := pageMarginValue(e[k], size, k); ok {
+						pb.Padding[k] = n
+					}
+				}
+			}
+		case "border-width":
+			if e, ok := expandEdges(v); ok {
+				for k := 0; k < 4; k++ {
+					if n, ok := borderWidthValue(e[k]); ok {
+						pb.Border[k] = n
+					}
+				}
+			}
+		case "border-style":
+			if e, ok := expandEdges(v); ok {
+				for k := 0; k < 4; k++ {
+					style[k] = asciiLower(e[k]) != "none" && asciiLower(e[k]) != "hidden"
+				}
+			}
+		case "border-color":
+			if c, ok := authorColor(v); ok {
+				color, haveColor = c, true
+			}
+		case "border":
+			var w float64 = 3
+			st, hasStyle := false, false
+			for _, tok := range splitTokens(v) {
+				if n, ok := borderWidthValue(tok); ok {
+					w = n
+				} else if c, ok := authorColor(tok); ok {
+					color, haveColor = c, true
+				} else {
+					switch asciiLower(tok) {
+					case "none", "hidden":
+						hasStyle, st = true, false
+					case "solid", "dotted", "dashed", "double", "groove", "ridge", "inset", "outset":
+						hasStyle, st = true, true
+					}
+				}
+			}
+			for k := 0; k < 4; k++ {
+				style[k], pb.Border[k] = st && hasStyle, w
+			}
+		default:
+			for k, s := range sides {
+				switch d.name {
+				case "padding-" + s:
+					if n, ok := pageMarginValue(v, size, k); ok {
+						pb.Padding[k] = n
+					}
+				case "border-" + s + "-width":
+					if n, ok := borderWidthValue(v); ok {
+						pb.Border[k] = n
+					}
+				}
+			}
+		}
+	}
+	// Without a style the border has no width (CSS Backgrounds 3 section
+	// 4.2).
+	any := false
+	for k := range style {
+		if !style[k] {
+			pb.Border[k] = 0
+		} else if pb.Border[k] > 0 {
+			any = true
+		}
+	}
+	if any {
+		if haveColor {
+			pb.BorderColor = color
+		} else {
+			pb.BorderColor = textColor
+		}
+	}
+}
+
+// borderWidthValue reads a border width: a length or one of the keywords.
+func borderWidthValue(v string) (float64, bool) {
+	switch asciiLower(trimSpace(v)) {
+	case "thin":
+		return 1, true
+	case "medium":
+		return 3, true
+	case "thick":
+		return 5, true
+	}
+	l, ok := ParseLength(pageFontRelative(v))
+	if !ok || l.Kind != LengthPx {
+		return 0, false
+	}
+	return math.Max(0, math.Floor(l.Px)), true
+}
+
+// rootMargin is the root element's margin on one side, which a page margin
+// of inherit takes (CSS Paged Media 3 section 3.3: the page context inherits
+// from the root element).
+func (pg *paginator) rootMargin(side int, size [2]float64) (float64, bool) {
+	if pg.p.rootBox == nil {
+		return 0, false
+	}
+	l := pg.p.rootBox.Style.Margin[side]
+	basis := size[0]
+	if side == 0 || side == 2 {
+		basis = size[1]
+	}
+	switch l.Kind {
+	case LengthPx, LengthPercent, LengthCalc:
+		return math.Max(0, l.Resolve(basis)), true
+	}
+	return 0, false
 }
 
 // pageMarginValue resolves one margin of a page box: percentages of the
@@ -242,7 +397,7 @@ func pageMarginValue(v string, size [2]float64, side int) (float64, bool) {
 	if trimSpace(v) == "auto" {
 		return 0, false
 	}
-	l, ok := ParseLength(v)
+	l, ok := ParseLength(pageFontRelative(v))
 	if !ok {
 		return 0, false
 	}
@@ -255,6 +410,27 @@ func pageMarginValue(v string, size [2]float64, side int) (float64, bool) {
 		return math.Max(0, l.Resolve(basis)), true
 	}
 	return 0, false
+}
+
+// pageFontRelative turns a plain em or rem length into px at the initial font
+// size, which is what the page context resolves them against (observed in
+// browsers). Other text comes back unchanged.
+func pageFontRelative(v string) string {
+	v = trimSpace(v)
+	unit := ""
+	switch {
+	case strings.HasSuffix(v, "rem"):
+		unit = "rem"
+	case strings.HasSuffix(v, "em"):
+		unit = "em"
+	default:
+		return v
+	}
+	n, err := strconv.ParseFloat(v[:len(v)-len(unit)], 64)
+	if err != nil {
+		return v
+	}
+	return strconv.FormatFloat(n*16, 'f', -1, 64) + "px"
 }
 
 // pageBackgroundColor reads the colour of a background or background-color
@@ -327,7 +503,10 @@ func (pg *paginator) run() {
 	first := pg.context(0, "", false)
 	oldW, oldH := p.Viewport()
 	defer func() {
-		p.SetViewport(oldW, oldH)
+		if cw, ch := p.Viewport(); cw != oldW || ch != oldH {
+			p.SetViewport(oldW, oldH)
+			p.restyleForViewport()
+		}
 		p.tree.dirty = true
 		p.rootBox.markDirty()
 	}()
@@ -338,7 +517,7 @@ func (pg *paginator) run() {
 		return
 	}
 	stripW := first.Area.W
-	fr := collectBreaks(strip, FragmentPages, p.limits.MaxDepth, pg.nameFn)
+	fr := pg.collect(strip)
 	name0 := edgeName(strip, true, pg.nameFn)
 
 	type pageCut struct {
@@ -354,7 +533,7 @@ func (pg *paginator) run() {
 	if math.Abs(pb.Area.W-stripW) > 0.01 || math.Abs(pb.Area.H-first.Area.H) > 0.01 {
 		strip = pg.layoutStrip(pb.Area.W, pb.Area.H)
 		stripW = pb.Area.W
-		fr = collectBreaks(strip, FragmentPages, p.limits.MaxDepth, pg.nameFn)
+		fr = pg.collect(strip)
 	}
 	for {
 		h := pb.Area.H
@@ -388,7 +567,7 @@ func (pg *paginator) run() {
 			anchors := pg.anchorsAt(strip, next)
 			strip = pg.layoutStrip(pb.Area.W, pb.Area.H)
 			stripW = pb.Area.W
-			fr = collectBreaks(strip, FragmentPages, p.limits.MaxDepth, pg.nameFn)
+			fr = pg.collect(strip)
 			next = pg.resolveAnchors(strip, anchors, next)
 			cursor = -1
 		}
@@ -403,7 +582,7 @@ func (pg *paginator) run() {
 		if !pc.blank {
 			var grow float64
 			sh.Children, grow = sliceChildrenGrow(pc.strip, 0, pc.cut.Start, pc.cut.End, pc.cut.Start+pc.pb.Area.H, p.limits.MaxDepth, 0, FragmentPages)
-			sh.H = math.Min(pc.cut.End, pc.strip.H) - pc.cut.Start + grow
+			sh.H = math.Max(0, math.Min(pc.cut.End, pc.strip.H)-pc.cut.Start) + grow
 			sh.Continued = pc.cut.End < pc.strip.H-fragEps
 			sh.Resumed = pc.cut.Start > fragEps
 			for _, k := range sh.Children {
@@ -515,7 +694,12 @@ func (pg *paginator) nameAt(fr *Fragmenter, y float64, prev string) string {
 // and returns its root fragment.
 func (pg *paginator) layoutStrip(w, h float64) *Fragment {
 	p := pg.p
-	p.SetViewport(math.Max(w, 1), math.Max(h, 1))
+	// Viewport units and media queries see the page area of the page being
+	// laid out (CSS Paged Media 3 section 3.1; observed in browsers).
+	if ow, oh := p.Viewport(); ow != math.Max(w, 1) || oh != math.Max(h, 1) {
+		p.SetViewport(math.Max(w, 1), math.Max(h, 1))
+		p.restyleForViewport()
+	}
 	p.Layout()
 	if ps := p.paged; ps != nil {
 		for i := 0; i < 3 && p.fitLeaders(ps); i++ {
@@ -554,7 +738,7 @@ func (d *PagedDocument) index() {
 			stack = stack[:len(stack)-1]
 			f := it.f
 			x, y := it.ox+f.X, it.oy+f.Y
-			if f.Node != NoNode && (f.Kind == FragBox || f.Kind == FragInline) && f.W > 0 && f.H > 0 {
+			if f.Node != NoNode && !f.ghost && (f.Kind == FragBox || f.Kind == FragInline) && f.W > 0 && f.H > 0 {
 				r := Rect{x, y, f.W, f.H}
 				if u, ok := union[f.Node]; ok {
 					r = unionRect(u, r)
@@ -735,6 +919,55 @@ func (pg *paginator) collectStrings() []strAssign {
 		}
 	}
 	return out
+}
+
+// collect finds the break points of a strip. Absolutely positioned boxes
+// stretch the document past the in-flow content, and the pages follow them
+// (CSS Fragmentation 3 section 3: a box is fragmented along with its
+// containing block).
+func (pg *paginator) collect(strip *Fragment) *Fragmenter {
+	fr := collectBreaks(strip, FragmentPages, pg.p.limits.MaxDepth, pg.nameFn)
+	ext, content := fragmentExtents(strip, pg.p.limits.MaxDepth)
+	fr.contentEnd, fr.sliceOverflow = math.Max(content, ext), true
+	return fr
+}
+
+// fragmentExtents measures a strip: abs is the lowest bottom edge of any
+// absolutely positioned box that no ancestor clips, and content the lowest
+// bottom edge of any box or line, both relative to the strip's top.
+func fragmentExtents(strip *Fragment, maxDepth int) (abs, content float64) {
+	type item struct {
+		f     *Fragment
+		y     float64
+		depth int
+		clip  bool
+	}
+	stack := []item{{strip, 0, 0, false}}
+	for len(stack) > 0 {
+		it := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		for _, c := range it.f.Children {
+			y := it.y + c.Y
+			if c.H > 0 && y+c.H > content && c.Kind != FragText && !it.clip {
+				content = y + c.H
+			}
+			if c.Kind != FragBox || c.Box == nil {
+				if c.Kind == FragLine && it.depth < maxDepth {
+					stack = append(stack, item{c, y, it.depth + 1, it.clip})
+				}
+				continue
+			}
+			st := c.Box.Style
+			if st.Position == PositionAbsolute && !it.clip && y+c.H > abs {
+				abs = y + c.H
+			}
+			if it.depth < maxDepth && st.Position != PositionFixed {
+				clip := it.clip || st.OverflowX != OverflowVisible || st.OverflowY != OverflowVisible
+				stack = append(stack, item{c, y, it.depth + 1, clip})
+			}
+		}
+	}
+	return abs, content
 }
 
 // addFixed puts a copy of every fixed-position box of the strip on a page:

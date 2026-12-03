@@ -71,6 +71,11 @@ type Fragmenter struct {
 	rooms  []room
 	// length is the block size of the strip.
 	length float64
+	// contentEnd is where the last box or line of the strip ends, when
+	// sliceOverflow is set: a box that nothing breaks carries on in the next
+	// fragmentainers only as far as there is content.
+	contentEnd    float64
+	sliceOverflow bool
 	// trail is margin below the last box that Balance counts toward its
 	// first guess but not toward what has to fit.
 	trail float64
@@ -132,7 +137,20 @@ func isMonolithicIn(f *Fragment, kind FragmentationKind) bool {
 	if st.isMulticol() {
 		return true
 	}
-	return false
+	// A box with size containment lays out as if empty, so its pieces cannot
+	// be told apart across a break (observed in browsers; CSS Containment 2
+	// section 3.1).
+	return st.Contain&containSize != 0
+}
+
+// blocksInOrder reports whether fragments are in top-to-bottom order.
+func blocksInOrder(b []*Fragment) bool {
+	for i := 1; i < len(b); i++ {
+		if b[i].Y < b[i-1].Y {
+			return false
+		}
+	}
+	return true
 }
 
 func isHeaderOrFooter(f *Fragment) bool {
@@ -220,7 +238,11 @@ func edgeBreakValue(f *Fragment, first bool, kind FragmentationKind) (BreakValue
 			return val, depth
 		}
 		// Descend only when the box's edge touches the child's.
-		if f.padT > 0 && first || f.Box.Style.BorderWidth[Top] > 0 && first {
+		// A flex container passes the break values of its items on whatever
+		// its own border and padding (CSS Flexbox 1 section 12; observed in
+		// browsers).
+		flex := f.Box.Style.Display == DisplayFlex || f.Box.Style.Display == DisplayInlineFlex
+		if !flex && (f.padT > 0 && first || f.Box.Style.BorderWidth[Top] > 0 && first) {
 			break
 		}
 		var next *Fragment
@@ -238,7 +260,7 @@ func edgeBreakValue(f *Fragment, first bool, kind FragmentationKind) (BreakValue
 					break
 				}
 			}
-			if f.Box.Style.BorderWidth[Bottom] > 0 && f.Box.Style.BorderStyle[Bottom] != BorderNone {
+			if !flex && f.Box.Style.BorderWidth[Bottom] > 0 && f.Box.Style.BorderStyle[Bottom] != BorderNone {
 				break
 			}
 		}
@@ -359,6 +381,13 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 		// Between blocks (class A). Children that share a line, row or
 		// track of a flex, grid or table box form one unit that only breaks
 		// as a whole.
+		if f.Box != nil && (f.Box.Style.Display == DisplayFlex || f.Box.Style.Display == DisplayInlineFlex) && !blocksInOrder(blocks) {
+			// A reversed flex container (or one that reorders its items)
+			// breaks in visual order (CSS Flexbox 1 section 12).
+			sorted := append([]*Fragment(nil), blocks...)
+			sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].Y < sorted[j].Y })
+			blocks = sorted
+		}
 		units := blockUnits(blocks, kind, isTrackContainer(f))
 		for k := 1; k < len(units); k++ {
 			a, b := units[k-1], units[k]
@@ -656,7 +685,12 @@ func (fr *Fragmenter) nextRaw(start, h float64, last bool, from int) (cut Cut, n
 			cut.End, next, cut.Forced, cut.Side = p.End, p.Start, true, p.Side
 			cursor = f + 1
 		} else if fr.length <= limit+fragEps || last {
-			return Cut{Start: start, End: math.Max(fr.length, start)}, 0, true, 0
+			if fr.sliceOverflow && !last && fr.contentEnd > limit+fragEps {
+				// The flow is over but boxes hang below it: the next
+				// fragmentainers show the rest.
+				return Cut{Start: start, End: limit, Overflow: true}, limit, false, 0
+			}
+			return Cut{Start: start, End: math.Max(math.Max(fr.length, fr.contentEnd), start)}, 0, true, 0
 		} else {
 			bestIdx, bestLevel := -1, uint8(3)
 			if hi >= lo && lo < n && fr.dynamic {
@@ -712,17 +746,30 @@ func (fr *Fragmenter) nextRaw(start, h float64, last bool, from int) (cut Cut, n
 				p := fr.points[bestIdx]
 				cut.End, next, cut.Level = p.End, p.Start, bestLevel
 			default:
-				// Nothing fits: break at the first point after the limit and
-				// let the content stick out (monolithic overflow).
-				k := hi + 1
-				for k < n && fr.points[k].Start <= start+fragEps {
-					k++
+				// Nothing fits.
+				if !fr.sliceOverflow {
+					// Break at the first point after the limit and let the
+					// content stick out.
+					k := hi + 1
+					for k < n && fr.points[k].Start <= start+fragEps {
+						k++
+					}
+					if k >= n {
+						return Cut{Start: start, End: fr.length, Overflow: fr.length > limit+fragEps}, 0, true, 0
+					}
+					p := fr.points[k]
+					cut.End, next, cut.Level, cut.Overflow = p.End, p.Start, 2, true
+					return cut, next, false, cursor
 				}
-				if k >= n {
-					return Cut{Start: start, End: fr.length, Overflow: fr.length > limit+fragEps}, 0, true, 0
+				if limit >= fr.contentEnd-fragEps {
+					return Cut{Start: start, End: math.Max(fr.length, fr.contentEnd), Overflow: fr.length > limit+fragEps}, 0, true, 0
 				}
-				p := fr.points[k]
-				cut.End, next, cut.Level, cut.Overflow = p.End, p.Start, 2, true
+				// A box taller than the fragmentainer carries on in the next
+				// ones: the cut falls at the fragmentainer's end and the
+				// overflow shows on the pages it reaches (CSS Fragmentation 3
+				// section 4.1; observed in browsers). Content after the box
+				// moves to a fragmentainer of its own.
+				cut.End, next, cut.Level, cut.Overflow = limit, limit, 2, true
 			}
 		}
 		if next <= start+fragEps && !(cut.Forced && cursor >= 0) {
@@ -907,8 +954,32 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 		if kind == FragmentPages && c.Kind == FragBox && c.Box != nil && c.Box.Style.Position == PositionFixed {
 			continue // fixed boxes repeat on every page; the page layer adds them
 		}
+		if kind == FragmentPages && !in && ct < lo-fragEps && cb <= lo+fragEps && ct < hi-fragEps && c.Kind == FragBox && c.Box != nil &&
+			!c.Box.OutOfFlow && depth < maxDepth && !isMonolithicIn(c, kind) && ct+subtreeReach(c, maxDepth) > lo+fragEps {
+			// The box ended on an earlier page but something of it hangs
+			// below its end: that carries on here without the box itself
+			// (CSS Fragmentation 3 section 4.1, overflow; observed in
+			// browsers). The stand-in has no extent, so it paints nothing.
+			g := new(Fragment)
+			*g = *c
+			g.Y, g.H, g.contH, g.padT = lo-cloneTop+acc, 0, 0, 0
+			g.Resumed, g.Continued, g.ghost = true, false, true
+			g.Children, _ = sliceChildrenGrow(c, ct, lo, hi, fill, maxDepth, depth+1, kind)
+			for _, k := range g.Children {
+				k.parent = g
+			}
+			out = append(out, g)
+			continue
+		}
 		floatPiece := kind == FragmentPages && c.Kind == FragBox && c.Box != nil && c.Box.Style.Float != FloatNone && c.Box.Style.Position != PositionAbsolute
 		if c.Kind != FragBox || c.Box == nil || c.Box.OutOfFlow && !floatPiece || c.H <= 0 || depth >= maxDepth || isMonolithicIn(c, kind) {
+			// A monolithic box taller than a fragmentainer shows on every
+			// one it reaches: it is whole, and the fragmentainer's clip
+			// cuts it (CSS Fragmentation 3 section 4.1).
+			if !in && kind == FragmentPages && c.Kind == FragBox && c.Box != nil && c.H > 0 &&
+				ct < lo-fragEps && cb > lo+fragEps && (c.Box.OutOfFlow || isMonolithicIn(c, kind)) {
+				in = true
+			}
 			if in {
 				cc := copyFragment(c)
 				cc.Y = ct - cloneTop + acc
@@ -1053,4 +1124,29 @@ func repeatTableParts(p, strip *Fragment) (grow float64) {
 		p.Children = append(p.Children, cp)
 	}
 	return grow
+}
+
+// subtreeReach is how far a fragment's subtree extends below the fragment's
+// top edge: its own height, or further when a descendant hangs out of it. A
+// box that clips its overflow reaches no further than itself. The answer is
+// kept on the fragment, which is the same whichever layout it is shared
+// with.
+func subtreeReach(f *Fragment, maxDepth int) float64 {
+	if f.reachOK {
+		return f.reach
+	}
+	r := math.Max(f.H, 0)
+	if maxDepth > 0 && !(f.Box != nil && (f.Box.Style.OverflowY != OverflowVisible)) {
+		for _, c := range f.Children {
+			if c.Kind != FragBox && c.Kind != FragLine {
+				continue
+			}
+			if c.Box != nil && c.Box.Style.Position == PositionFixed {
+				continue
+			}
+			r = math.Max(r, c.Y+subtreeReach(c, maxDepth-1))
+		}
+	}
+	f.reach, f.reachOK = r, true
+	return r
 }

@@ -344,6 +344,15 @@ func (p *Page) Update(newDoc *onehtml.Document, cs *onehtml.ChangeSet) error {
 	return nil
 }
 
+// restyleForViewport brings the cascade to the current viewport size when
+// SetViewport has not already (its cascade was put off). A document that
+// nothing in reads the viewport has nothing to do.
+func (p *Page) restyleForViewport() {
+	if p.doc != nil && p.styles != nil && p.vpDep && p.vpStale {
+		p.applyViewport()
+	}
+}
+
 // userOpts returns the style options the caller gave to LoadDocument.
 func (p *Page) userOpts() []onehtml.StyleOption {
 	if len(p.styleOpts) >= p.userFrom {

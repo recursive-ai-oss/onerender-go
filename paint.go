@@ -131,6 +131,17 @@ type painter struct {
 	tagSeq     map[NodeID]uint16
 	rank       []int32
 	ell        map[*Fragment]map[*Fragment]ellCut
+	// pageRoot stands for the root fragment while a page of a paginated
+	// document is painted.
+	pageRoot *Fragment
+}
+
+// rootFrag is the fragment that plays the root element.
+func (q *painter) rootFrag() *Fragment {
+	if q.pageRoot != nil {
+		return q.pageRoot
+	}
+	return q.p.root
 }
 
 type openScope struct {
@@ -255,6 +266,13 @@ func (q *painter) popOpen() {
 // ---- canvas ----
 
 func (q *painter) paintCanvas() {
+	w := math.Max(q.vpW, q.p.docW)
+	h := math.Max(q.vpH, q.p.docH)
+	q.paintCanvasIn(Rect{-q.sx, -q.sy, w, h})
+}
+
+// paintCanvasIn paints the background propagated to the canvas over area.
+func (q *painter) paintCanvasIn(area Rect) {
 	p := q.p
 	root := p.root
 	rn := root.Node
@@ -281,9 +299,6 @@ func (q *painter) paintCanvas() {
 		return
 	}
 	q.canvasFrom = src
-	w := math.Max(q.vpW, p.docW)
-	h := math.Max(q.vpH, p.docH)
-	area := Rect{-q.sx, -q.sy, w, h}
 	q.l.SetNode(src)
 	g := boxGeom{bb: area, pb: area, cb: area}
 	q.paintBackground(src, cst, &g, true)
@@ -305,7 +320,7 @@ func (q *painter) paintContext(f *Fragment, ox, oy float64, sc *scopeNode) {
 	defer func() { q.depth-- }()
 	x, y := ox+f.X, oy+f.Y
 	st := f.Box.Style
-	isRoot := f == q.p.root
+	isRoot := f == q.rootFrag()
 	saveFloor := q.floor
 	// Scopes of the element's own effects, outermost first (CSS Transforms
 	// 1, Compositing 1, Masking 1, Filter Effects 1).
@@ -699,7 +714,7 @@ func (q *painter) buildContext(f *Fragment, ox, oy float64, sc *scopeNode, dst *
 		inlines = append(inlines, paintOp{kind: opReplaced, f: f, x: x, y: y, sc: frameTag})
 	}
 	ownScope := frameTag
-	if f.Box != nil && clipsContent(f) && f != q.p.root {
+	if f.Box != nil && clipsContent(f) && f != q.rootFrag() {
 		ownScope = q.clipScope(frameTag, f, x, y)
 	}
 	type frame struct {

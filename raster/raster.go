@@ -1,0 +1,188 @@
+// Package raster draws an onerender display list into pixels on the CPU.
+//
+// It turns the retained list a [onerender.Page] paints into an [image.NRGBA]
+// without any layout, style or font knowledge of its own: shapes, gradients,
+// borders, shadows, glyph runs, images, SVG, clips, transforms, opacity and
+// blend groups, filters, masks and backdrop filters all come from the items.
+// Path filling, gradients and compositing go through oneimage; glyph outlines
+// come from the faces the list refers to.
+//
+// # Coordinates and pixels
+//
+// The list is in CSS px; the rasterizer multiplies by [Options.DevicePixelRatio]
+// and draws exactly what the list says: it snaps nothing, because the painter
+// has already put every box edge on the device pixel grid. Edges that do not
+// fall on the grid are anti-aliased by exact area coverage. Blending happens on
+// encoded sRGB values, and the result is straight (non-premultiplied) alpha
+// with rows from the top. The same list, options and images give the same
+// bytes on every platform.
+//
+// # Entry points
+//
+//   - [Render] makes a new image;
+//   - [Draw] paints onto an image you already have;
+//   - [DrawRegion] redraws one rectangle of an image, and gives there the
+//     pixels a full render gives;
+//   - [RenderHTML] and [RenderPNG] are the happy path: HTML and CSS in, pixels
+//     or a PNG file out.
+//
+// # Untrusted input
+//
+// Lists, images and options are untrusted. A surface is at most
+// [MaxDimension] pixels wide or high and [MaxPixels] pixels in all; live
+// layers (groups, filters, masks) are bounded by [Options.MaxLayerPixels].
+// Errors wrap [ErrLimit] or [ErrList]; no input panics.
+package raster
+
+import (
+	"errors"
+	"fmt"
+	"image"
+	"image/color"
+	"math"
+
+	"recursiveai.org/go/onerender"
+)
+
+// Limits of one rendering.
+const (
+	// MaxDimension is the largest width or height of a surface in device
+	// pixels.
+	MaxDimension = 16384
+	// MaxPixels is the most pixels a surface may have.
+	MaxPixels = 64 << 20
+	// DefaultMaxLayerPixels is the default for [Options.MaxLayerPixels]: the
+	// pixels of all layers open at once (groups, filters and masks).
+	DefaultMaxLayerPixels = 128 << 20
+	// MaxLayerDepth is how many layers may be open at once.
+	MaxLayerDepth = 32
+)
+
+// Errors of the package; every error returned wraps one of them.
+var (
+	// ErrLimit means a size or layer limit stopped the rendering.
+	ErrLimit = errors.New("raster: limit exceeded")
+	// ErrList means the display list cannot be drawn: it has an open scope,
+	// or needs a newer format than this package reads.
+	ErrList = errors.New("raster: display list cannot be drawn")
+)
+
+// ImageSource gives the rasterizer the pixels behind the [onerender.ImageHandle]s
+// of a list. A [*onerender.Page] is one.
+//
+// A source may also implement [SVGImageSource] to have SVG images drawn at the
+// size they are shown.
+type ImageSource interface {
+	// ImagePixels returns straight-alpha RGBA, four bytes per pixel, rows top
+	// to bottom. ok is false when the handle has no decodable pixels.
+	ImagePixels(h onerender.ImageHandle) (w, hgt int, rgba []byte, ok bool)
+}
+
+// SVGImageSource is an [ImageSource] that can also hand out SVG documents.
+type SVGImageSource interface {
+	ImageSource
+	// ImageSVG returns the markup of an image that is an SVG document.
+	ImageSVG(h onerender.ImageHandle) (markup []byte, ok bool)
+}
+
+// Options configure a rendering. The zero value draws at scale 1 on opaque
+// white without images.
+type Options struct {
+	// DevicePixelRatio is device pixels per CSS px (default 1).
+	DevicePixelRatio float64
+	// Background is what the surface is cleared to before drawing (default
+	// opaque white). Use color.Transparent for a transparent surface.
+	Background color.Color
+	// Images supplies the pixels behind image items; nil draws no images.
+	Images ImageSource
+	// MaxLayerPixels bounds the pixels of all open layers (default
+	// [DefaultMaxLayerPixels]).
+	MaxLayerPixels int
+}
+
+func (o *Options) dpr() float64 {
+	if o == nil || !(o.DevicePixelRatio > 0) || math.IsInf(o.DevicePixelRatio, 0) {
+		return 1
+	}
+	return o.DevicePixelRatio
+}
+
+func (o *Options) background() color.NRGBA {
+	if o == nil || o.Background == nil {
+		return color.NRGBA{255, 255, 255, 255}
+	}
+	return color.NRGBAModel.Convert(o.Background).(color.NRGBA)
+}
+
+func (o *Options) maxLayer() int {
+	if o == nil || o.MaxLayerPixels <= 0 {
+		return DefaultMaxLayerPixels
+	}
+	return o.MaxLayerPixels
+}
+
+func checkSize(w, h int) error {
+	if w < 1 || h < 1 {
+		return fmt.Errorf("%w: surface %dx%d is empty", ErrLimit, w, h)
+	}
+	if w > MaxDimension || h > MaxDimension || int64(w)*int64(h) > MaxPixels {
+		return fmt.Errorf("%w: surface %dx%d is past %d px a side or %d pixels", ErrLimit, w, h, MaxDimension, MaxPixels)
+	}
+	return nil
+}
+
+// Render draws l onto a new width by height image (device pixels) cleared to
+// the background. A nil opts means the defaults. A list with an open scope is
+// refused with [ErrList].
+func Render(l *onerender.DisplayList, width, height int, opts *Options) (*image.NRGBA, error) {
+	if err := checkSize(width, height); err != nil {
+		return nil, err
+	}
+	img := image.NewNRGBA(image.Rect(0, 0, width, height))
+	bg := opts.background()
+	for i := 0; i < len(img.Pix); i += 4 {
+		img.Pix[i], img.Pix[i+1], img.Pix[i+2], img.Pix[i+3] = bg.R, bg.G, bg.B, bg.A
+	}
+	if err := drawList(img, img.Bounds(), l, opts); err != nil {
+		return nil, err
+	}
+	return img, nil
+}
+
+// Draw paints l over the pixels dst already holds, which stay where the list
+// paints nothing. dst must start at (0, 0).
+func Draw(dst *image.NRGBA, l *onerender.DisplayList, opts *Options) error {
+	if dst == nil {
+		return fmt.Errorf("%w: no surface", ErrLimit)
+	}
+	if err := checkSize(dst.Rect.Dx(), dst.Rect.Dy()); err != nil {
+		return err
+	}
+	return drawList(dst, dst.Bounds(), l, opts)
+}
+
+// DrawRegion clears the part of dst inside region (device pixels, clamped to
+// the image) to the background and draws every item that touches it, clipped
+// to it. The pixels of the region equal those of a full [Render]; the rest of
+// dst is untouched. It is how a host redraws damage.
+func DrawRegion(dst *image.NRGBA, region image.Rectangle, l *onerender.DisplayList, opts *Options) error {
+	if dst == nil {
+		return fmt.Errorf("%w: no surface", ErrLimit)
+	}
+	if err := checkSize(dst.Rect.Dx(), dst.Rect.Dy()); err != nil {
+		return err
+	}
+	region = region.Intersect(dst.Bounds())
+	if region.Empty() {
+		return nil
+	}
+	bg := opts.background()
+	for y := region.Min.Y; y < region.Max.Y; y++ {
+		o := dst.PixOffset(region.Min.X, y)
+		for x := region.Min.X; x < region.Max.X; x++ {
+			dst.Pix[o], dst.Pix[o+1], dst.Pix[o+2], dst.Pix[o+3] = bg.R, bg.G, bg.B, bg.A
+			o += 4
+		}
+	}
+	return drawList(dst, region, l, opts)
+}

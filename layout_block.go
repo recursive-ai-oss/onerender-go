@@ -702,14 +702,22 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 		}
 	}
 	if cbForAbs {
-		list := c.pend[len(c.pend)-1]
-		c.pend = c.pend[:len(c.pend)-1]
-		c.pendFix = c.pendFix[:len(c.pendFix)-1]
 		cb := Rect{e.bl + room.l, e.bt, math.Max(0, bw-e.bl-e.br-room.l-room.r), math.Max(0, bh-e.bt-e.bb-room.bottom)}
 		if isRoot {
 			cb = Rect{c.vl - bx, -by, c.vw, c.vh}
 		}
-		c.resolveAbs(list, b, boxFrag, cb)
+		// The level stays on the stack while its boxes are placed: a fixed
+		// box inside one of them belongs to the nearest level that contains
+		// fixed boxes, which may be this one, and is placed in the next
+		// round (CSS Positioned Layout 3 section 3.2).
+		top := len(c.pend) - 1
+		for len(c.pend[top]) > 0 {
+			list := c.pend[top]
+			c.pend[top] = nil
+			c.resolveAbs(list, b, boxFrag, cb)
+		}
+		c.pend = c.pend[:top]
+		c.pendFix = c.pendFix[:top]
 	}
 	if scrollsAxis(ovx) || scrollsAxis(ovy) {
 		boxFrag.scr = makeScrollData(boxFrag, &e, room, bars, ovx, ovy)

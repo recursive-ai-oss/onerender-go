@@ -56,6 +56,14 @@ type Fragment struct {
 	ovfOK        bool
 	clipX, clipY bool
 	scr          *scrollData
+
+	// reach is how far the fragment's subtree extends below its top edge,
+	// valid when reachOK (see subtreeReach); ghost marks a stand-in a page
+	// holds for a box that ended on an earlier page and whose overflow
+	// carries on here.
+	reach   float64
+	reachOK bool
+	ghost   bool
 }
 
 // FragmentKind is the kind of a [Fragment].
