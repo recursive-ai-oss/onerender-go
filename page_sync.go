@@ -33,6 +33,13 @@ func (p *Page) LoadDocument(doc *onehtml.Document, opts ...onehtml.StyleOption) 
 	p.userFrom = 1
 	if p.opts.NoUserAgentStyles {
 		p.styleOpts = append(p.styleOpts, onehtml.WithUserAgentStylesheet(false))
+		if p.opts.keepFormLook {
+			// Without the user-agent sheet appearance computes to none for
+			// every element; a control keeps its native look unless the
+			// author says otherwise.
+			p.styleOpts = append(p.styleOpts, onehtml.WithUserStylesheet(formSheet), onehtml.WithUserStylesheet(`input, textarea, select, button, progress, meter { appearance: auto }`))
+			p.userFrom += 2
+		}
 	} else {
 		p.styleOpts = append(p.styleOpts, onehtml.WithUserStylesheet(formSheet))
 	}
@@ -106,6 +113,7 @@ func (p *Page) styleOf(n onehtml.Node, cs *onehtml.ComputedStyle, parent NodeID)
 	fixDeclared(st, cs, ps, p.styles, n, p.fonts, p.exch, p.opts.DevicePixelRatio, p.opts.Width, p.opts.Height)
 	fixFlexBasis(st, cs, p.opts.Width, p.opts.Height)
 	applyHints(st, n, p.styles, p.opts.DevicePixelRatio)
+	applyNative(st, cs, n, p.styles)
 	fixWebkitAlign(st, cs, ps, p.styles, n)
 	p.attachFirstStyles(st, n)
 	if p.opts.NoUserAgentStyles && n.Is("head") {
@@ -165,7 +173,9 @@ func (p *Page) syncNodes(root onehtml.Node) {
 		idx := n.Index()
 		p.growDOM(idx)
 		id := p.domNode[idx]
-		isNew := id == NoNode || !t.valid(id)
+		// A styled node counts only while it is still bound to this document
+		// node: ids of removed nodes are reused for page-made nodes.
+		isNew := id == NoNode || !t.valid(id) || t.nodes[id].domIndex != int32(idx)
 		switch n.Kind() {
 		case onehtml.ElementNode:
 			if isNew {
@@ -264,7 +274,7 @@ func (p *Page) reconcileChildren(id NodeID, kids []onehtml.Node) (created []oneh
 		idx := k.Index()
 		p.growDOM(idx)
 		cid := p.domNode[idx]
-		if cid == NoNode || !t.valid(cid) {
+		if cid == NoNode || !t.valid(cid) || t.nodes[cid].domIndex != int32(idx) {
 			if k.Kind() == onehtml.ElementNode {
 				cid = p.newStyledElement(k, id)
 			} else {

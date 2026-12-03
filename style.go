@@ -297,6 +297,9 @@ type Style struct {
 	AspectRatio float64
 	AspectAuto  bool
 
+	// nat records how a form control was styled (see paint_controls.go).
+	nat nativeLook
+
 	ZIndex    int
 	ZIndexSet bool // false for z-index: auto
 	Opacity   float64

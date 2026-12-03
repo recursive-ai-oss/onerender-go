@@ -819,10 +819,6 @@ func (q *painter) scrollArrows(node NodeID, vertical bool, bx, by, n, thick floa
 	}
 }
 
-func rgb8(r, g, b uint8) Color {
-	return Color{float32(r) / 255, float32(g) / 255, float32(b) / 255, 1}
-}
-
 // ImageSVG returns the markup of the image behind a handle when it is an SVG
 // document, for a rasterizer that draws it at the size it is shown.
 func (p *Page) ImageSVG(h ImageHandle) (markup []byte, ok bool) {

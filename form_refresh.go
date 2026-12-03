@@ -83,6 +83,11 @@ func (p *Page) refreshControls() {
 		if c != nil && (c.kind != k || c.typ != typ) {
 			p.dropSynth(id, c)
 			c = nil
+			// A control that changed what it is makes another kind of box.
+			t.markDirty(id)
+			if p.rootBox != nil && len(p.boxOf) > int(id) {
+				p.rebuildOwner(id)
+			}
 		}
 		if c == nil {
 			c = &ctl{kind: k, typ: typ, selIndex: -1}
