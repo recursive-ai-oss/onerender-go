@@ -51,11 +51,14 @@ func applyNative(st *Style, cs *onehtml.ComputedStyle, n onehtml.Node, styles *o
 	}
 	// Only an author's appearance: none counts; a tree built without the
 	// user-agent sheet computes none for every control.
-	if cs.Get("appearance") == "none" && authorOnlySets(styles, n, func(p string) bool { return p == "appearance" || p == "-webkit-appearance" }) {
+	if cs.Get("appearance") == "none" && authorOnlySets(styles, n, func(p, _ string) bool { return p == "appearance" || p == "-webkit-appearance" }) {
 		st.nat.off = true
 	}
-	st.nat.css = authorOnlySets(styles, n, func(p string) bool {
-		return hasPrefix(p, "background") || propPrefix("border")(p)
+	// A value of revert gives the property back to the user-agent look, so
+	// it does not turn the native face off (CSS Basic User Interface 4
+	// section 6.2, appearance-disabling properties).
+	st.nat.css = authorOnlySets(styles, n, func(p, v string) bool {
+		return (hasPrefix(p, "background") || propPrefix("border")(p)) && asciiLower(v) != "revert"
 	})
 	if v := cs.Get("accent-color"); v != "" && v != "auto" {
 		if c, ok := cssColor(v, st.Color); ok {
@@ -66,20 +69,20 @@ func applyNative(st *Style, cs *onehtml.ComputedStyle, n onehtml.Node, styles *o
 
 // authorOnlySets is like authorSets but ignores the user origin too: the
 // form look the page itself supplies must not count as the author's.
-func authorOnlySets(styles *onehtml.Styles, n onehtml.Node, match func(prop string) bool) bool {
+func authorOnlySets(styles *onehtml.Styles, n onehtml.Node, match func(prop, value string) bool) bool {
 	for _, r := range styles.MatchedRules(n) {
 		if r.Origin != onehtml.OriginAuthor {
 			continue
 		}
 		for _, d := range r.Declarations {
-			if match(asciiLower(d.Name)) {
+			if match(asciiLower(d.Name), trimSpace(d.Value)) {
 				return true
 			}
 		}
 	}
 	if a, has := n.Attribute("style"); has {
 		for _, d := range splitDeclarations(a.Value()) {
-			if match(d.name) {
+			if match(d.name, trimSpace(d.value)) {
 				return true
 			}
 		}

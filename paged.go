@@ -573,6 +573,10 @@ func (pg *paginator) run() {
 		}
 		start = next
 	}
+	cutEnds := make([]float64, len(pages))
+	for i := range pages {
+		cutEnds[i] = pages[i].cut.End
+	}
 	for i := range pages {
 		pc := pages[i]
 		sh := new(Fragment)
@@ -581,7 +585,7 @@ func (pg *paginator) run() {
 		sh.Children = nil
 		if !pc.blank {
 			var grow float64
-			sh.Children, grow = sliceChildrenGrow(pc.strip, 0, pc.cut.Start, pc.cut.End, pc.cut.Start+pc.pb.Area.H, p.limits.MaxDepth, 0, FragmentPages)
+			sh.Children, grow = sliceChildrenGrow(pc.strip, 0, pc.cut.Start, pc.cut.End, pc.cut.Start+pc.pb.Area.H, p.limits.MaxDepth, 0, FragmentPages, cutEnds[:i])
 			sh.H = math.Max(0, math.Min(pc.cut.End, pc.strip.H)-pc.cut.Start) + grow
 			sh.Continued = pc.cut.End < pc.strip.H-fragEps
 			sh.Resumed = pc.cut.Start > fragEps

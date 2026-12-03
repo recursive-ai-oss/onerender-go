@@ -25,7 +25,7 @@ textarea {
 }
 select {
   color: FieldText; background-color: Field; border: 1px solid light-dark(#767676, #858585);
-  padding: 1px 0; cursor: default; display: inline-block; box-sizing: border-box; white-space: nowrap;
+  padding: 0; cursor: default; display: inline-block; box-sizing: border-box; white-space: nowrap;
   overflow: clip;
 }
 select[multiple], select[size]:not([size="0"]):not([size="1"]) { padding: 0; overflow: auto; }
