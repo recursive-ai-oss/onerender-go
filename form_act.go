@@ -51,7 +51,8 @@ func (p *Page) replaceRange(id NodeID, c *ctl, a, b int, text, inputType, kind s
 	if text == "" && a == b {
 		return false
 	}
-	if !p.dispatchTrusted(id, "beforeinput", true, true, func(e *Event) { e.InputType, e.Data = inputType, text }) {
+	dataNull := text == "" || inputType == "insertLineBreak"
+	if !p.dispatchTrusted(id, "beforeinput", true, true, func(e *Event) { e.InputType, e.Data, e.DataNull = inputType, text, dataNull }) {
 		return false
 	}
 	c.pushUndo(kind)
@@ -68,7 +69,7 @@ func (p *Page) replaceRange(id NodeID, c *ctl, a, b int, text, inputType, kind s
 	c.setSel(pos, pos)
 	c.noteAfter()
 	p.touchControl(id, c)
-	p.dispatchTrusted(id, "input", true, false, func(e *Event) { e.InputType, e.Data = inputType, text })
+	p.dispatchTrusted(id, "input", true, false, func(e *Event) { e.InputType, e.Data, e.DataNull = inputType, text, dataNull })
 	return true
 }
 
@@ -136,13 +137,18 @@ func (p *Page) textKey(id NodeID, c *ctl, key string, mods int) bool {
 		c.setSel(0, n)
 		return true
 	case ctrl && !alt && (key == "c" || key == "C" || key == "x" || key == "X"):
-		if c.typ != "password" && a != b {
+		cut := key == "x" || key == "X"
+		typ := "copy"
+		if cut {
+			typ = "cut"
+		}
+		// the event fires even with nothing selected; a cancelled one keeps the
+		// clipboard as it was
+		if p.dispatchTrusted(id, typ, true, true, nil) && c.typ != "password" && a != b {
 			s := c.value[byteOffset(c.value, a):byteOffset(c.value, b)]
-			if p.dispatchTrusted(id, asciiLower(key), true, true, nil) {
-				p.in().clip.WriteText(s)
-				if (key == "x" || key == "X") && edit {
-					p.deleteSel(id, c, "deleteByCut")
-				}
+			p.in().clip.WriteText(s)
+			if cut && edit {
+				p.deleteSel(id, c, "deleteByCut")
 			}
 		}
 		return true
@@ -237,6 +243,8 @@ func (p *Page) textKey(id NodeID, c *ctl, key string, mods int) bool {
 			return true
 		}
 		if a == 0 {
+			// Input Events: the request fires even when it changes nothing
+			p.dispatchTrusted(id, "beforeinput", true, true, func(e *Event) { e.InputType = "deleteContentBackward" })
 			return true
 		}
 		from := prevBound(bs, a)
@@ -256,6 +264,7 @@ func (p *Page) textKey(id NodeID, c *ctl, key string, mods int) bool {
 			return true
 		}
 		if a == n {
+			p.dispatchTrusted(id, "beforeinput", true, true, func(e *Event) { e.InputType = "deleteContentForward" })
 			return true
 		}
 		to := nextBound(bs, a, n)
@@ -268,6 +277,14 @@ func (p *Page) textKey(id NodeID, c *ctl, key string, mods int) bool {
 		if multi && edit {
 			p.replaceRange(id, c, a, b, "\n", "insertLineBreak", "typing")
 		} else if !multi {
+			if !p.dispatchTrusted(id, "beforeinput", true, true, func(e *Event) { e.InputType = "insertLineBreak" }) {
+				return true
+			}
+			if edit && p.in().focusValue[id] != c.reported() {
+				// the value is committed, as a change event reports
+				p.dispatchTrusted(id, "change", true, false, nil)
+				p.in().focusValue[id] = c.reported()
+			}
 			p.implicitSubmit(id)
 		}
 		return true
@@ -574,7 +591,7 @@ func (p *Page) CompositionUpdate(text string, caret int) {
 		a, _ = c.selRange()
 		c.comp = &composition{at: a}
 		start = true
-		p.dispatchTrusted(id, "compositionstart", true, false, func(e *Event) { e.Data = "" })
+		p.dispatchTrusted(id, "compositionstart", true, true, func(e *Event) { e.Data = "" })
 	}
 	c.comp.text = c.filterInsert(text)
 	c.comp.caret = caret
@@ -582,8 +599,8 @@ func (p *Page) CompositionUpdate(text string, caret int) {
 		c.comp.caret = utf16Len(c.comp.text)
 	}
 	_ = start
+	p.dispatchTrusted(id, "compositionupdate", true, true, func(e *Event) { e.Data = text })
 	p.dispatchTrusted(id, "beforeinput", true, false, func(e *Event) { e.InputType, e.Data, e.IsComposing = "insertCompositionText", text, true })
-	p.dispatchTrusted(id, "compositionupdate", true, false, func(e *Event) { e.Data = text })
 	p.touchControl(id, c)
 	p.dispatchTrusted(id, "input", true, false, func(e *Event) { e.InputType, e.Data, e.IsComposing = "insertCompositionText", text, true })
 }
@@ -601,12 +618,18 @@ func (p *Page) CompositionCommit(text string) {
 
 func (p *Page) compositionEnd(id NodeID, c *ctl, text string, commit bool) {
 	comp := c.comp
-	c.comp = nil
 	if comp == nil {
 		return
 	}
-	c.setSel(comp.at, comp.at)
 	text = c.filterInsert(text)
+	if commit {
+		// the input method's last update names the final text (UI Events
+		// section 5.7; observed in browsers)
+		p.dispatchTrusted(id, "compositionupdate", true, true, func(e *Event) { e.Data = text })
+		p.dispatchTrusted(id, "beforeinput", true, false, func(e *Event) { e.InputType, e.Data, e.IsComposing = "insertCompositionText", text, true })
+	}
+	c.comp = nil
+	c.setSel(comp.at, comp.at)
 	if ml := p.maxLength(id); ml >= 0 {
 		text = truncateUnits(text, ml-utf16Len(c.value))
 	}
@@ -620,10 +643,12 @@ func (p *Page) compositionEnd(id NodeID, c *ctl, text string, commit bool) {
 		c.noteAfter()
 	}
 	p.touchControl(id, c)
-	if text != "" {
-		p.dispatchTrusted(id, "input", true, false, func(e *Event) { e.InputType, e.Data = "insertCompositionText", text })
+	if text != "" || commit {
+		p.dispatchTrusted(id, "input", true, false, func(e *Event) {
+			e.InputType, e.Data, e.DataNull, e.IsComposing = "insertCompositionText", text, text == "", commit
+		})
 	}
-	p.dispatchTrusted(id, "compositionend", true, false, func(e *Event) { e.Data = text })
+	p.dispatchTrusted(id, "compositionend", true, true, func(e *Event) { e.Data = text })
 }
 
 // lastRuneBefore returns the code point that ends at UTF-16 offset u of s.

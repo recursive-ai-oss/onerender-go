@@ -90,8 +90,7 @@ const (
 
 // parseFragmentStyle reads the properties of multi-column layout and
 // fragmentation from the cascade's computed values.
-func parseFragmentStyle(st *Style, cs *onehtml.ComputedStyle) {
-	get := cs.Get
+func parseFragmentStyle(st *Style, cs *onehtml.ComputedStyle, get func(string) string) {
 	fu := unitCtx{fs: st.FontSize, rootFs: 16}
 
 	count, width := get("column-count"), get("column-width")

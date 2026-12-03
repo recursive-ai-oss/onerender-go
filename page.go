@@ -78,8 +78,13 @@ type Page struct {
 	scrollX, scrollY float64 // the viewport offsets, also in scrolls
 	scrolls          [][2]float64
 	scrollGen        uint64
+	clickFrom        *ptrEvent             // the pointer click being delivered, for a click a label forwards
+	scrollQueue      []NodeID              // scrollers whose offsets changed since the last frame
+	scrollSeen       map[NodeID][2]float64 // the offsets each scroller had at its last scroll event
 	vpBars           barSet
 	imgs             imageTable
+	anim             *animEngine // transitions and animations; nil until the page has any
+	layouts          int         // how many times Layout did work
 	docW             float64
 	docH             float64
 }
@@ -167,6 +172,7 @@ func (p *Page) LoadDocument(doc *onehtml.Document, opts ...onehtml.StyleOption) 
 	oldForms, oldDOM, oldDoc := p.forms, p.nodeDOM, p.doc
 	p.tree = newTree()
 	p.rootBox, p.boxOf, p.rebuilds = nil, nil, nil
+	p.anim = nil
 	p.doc = doc
 	p.exch = docUsesExCh(doc)
 	so := []onehtml.StyleOption{onehtml.WithStyleContext(p.styleContext())}
@@ -182,7 +188,9 @@ func (p *Page) LoadDocument(doc *onehtml.Document, opts ...onehtml.StyleOption) 
 		so = append(so, onehtml.WithUserStylesheet(css))
 	}
 	so = append(so, opts...)
+	now := p.Time() // the host clock outlives a document
 	p.forms = nil
+	p.in().now = now
 	p.styles = doc.Style(so...)
 	p.domNode = make([]NodeID, doc.Len()+1)
 	p.nodeDOM = make([]int32, 1, doc.Len()+1)
@@ -226,7 +234,9 @@ func (p *Page) syncNodes(root onehtml.Node, fresh bool) {
 		switch n.Kind() {
 		case onehtml.ElementNode:
 			var st *Style
+			var animCS *onehtml.ComputedStyle
 			if cs := p.styles.ComputedStyle(n); cs != nil {
+				animCS = cs
 				st = ComputedFrom(cs, p.opts.DevicePixelRatio)
 				if v, ok := uaBidi(cs, n); ok {
 					st.Bidi = unicodeBidiOf(v)
@@ -246,11 +256,13 @@ func (p *Page) syncNodes(root onehtml.Node, fresh bool) {
 				// sheet (HTML Standard section 15.3.1, hidden elements).
 				st.Display = DisplayNone
 			}
+			var animOld *Style
 			if isNew {
 				id = t.NewElement(asciiLower(n.Name()), st)
 				t.nodes[id].attrs = domAttrs(n)
 				p.bind(id, n)
 			} else {
+				animOld = t.nodes[id].style
 				if old := t.nodes[id].style; old != nil && old.Display != DisplayNone && st.Display == DisplayNone {
 					// What a subtree generated while it showed does not
 					// exist once it has no boxes, as in a first layout.
@@ -258,6 +270,9 @@ func (p *Page) syncNodes(root onehtml.Node, fresh bool) {
 				}
 				t.SetStyle(id, st)
 				p.syncAttrs(id, n)
+			}
+			if animCS != nil {
+				p.animStyle(id, n, animCS, st, animOld)
 			}
 			p.syncPseudos(id, n)
 		case onehtml.TextNode:
@@ -387,6 +402,8 @@ func (p *Page) Update(newDoc *onehtml.Document, cs *onehtml.ChangeSet) error {
 	if err != nil {
 		return p.LoadDocument(newDoc)
 	}
+	ae := p.animEng()
+	ae.prevStyles, ae.prevDoc = p.styles, p.doc
 	p.doc, p.styles = newDoc, ns
 	root := newDoc.DocumentElement()
 	if !root.Valid() {
@@ -399,6 +416,8 @@ func (p *Page) Update(newDoc *onehtml.Document, cs *onehtml.ChangeSet) error {
 	if p.tree.root != rid {
 		p.tree.SetRoot(rid)
 	}
+	ae.prevStyles, ae.prevDoc = nil, nil
+	p.animAdvance()
 	return nil
 }
 
@@ -423,9 +442,11 @@ func (p *Page) NodeOf(n onehtml.Node) NodeID {
 // a no-op when nothing changed since the last call. Only boxes whose
 // styled nodes or constraints changed are laid out again.
 func (p *Page) Layout() {
+	p.animSync()
 	if p.laidOut && !p.tree.dirty && p.rootBox != nil && !p.rootBox.dirty && !p.rootBox.sub {
 		return
 	}
+	p.layouts++
 	p.refreshControls()
 	p.resolveGenerated()
 	p.ensureBoxes()
@@ -460,6 +481,7 @@ func (p *Page) Layout() {
 	p.root = f
 	p.laidOut = true
 	p.indexFragments()
+	p.clampScrolls()
 	p.applyAutofocus()
 }
 
@@ -511,7 +533,7 @@ func (p *Page) propagateOverflow() (ox, oy Overflow) {
 // scrollbars, the extent is the root's scrollable overflow in document
 // coordinates (fixed boxes aside).
 func (p *Page) viewportScroll(f *Fragment, room barRoom, bars barSet, ox, oy Overflow) *scrollData {
-	sd := &scrollData{bars: bars, room: room, canX: ox != OverflowVisible, canY: oy != OverflowVisible}
+	sd := &scrollData{bars: bars, room: room, canX: ox != OverflowVisible, canY: oy != OverflowVisible, userX: userScrolls(ox), userY: userScrolls(oy)}
 	sd.cx, sd.cy = room.l, 0
 	sd.cw = math.Max(0, p.opts.Width-room.l-room.r)
 	sd.ch = math.Max(0, p.opts.Height-room.bottom)

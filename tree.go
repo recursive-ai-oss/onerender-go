@@ -157,6 +157,14 @@ func (t *Tree) Text(id NodeID) string {
 	return t.nodes[id].text
 }
 
+// styleOr returns over when it is set, else the node's style.
+func (t *Tree) styleOr(id NodeID, over *Style) *Style {
+	if over != nil {
+		return over
+	}
+	return t.Style(id)
+}
+
 // Style returns the style of an element (nil for other nodes).
 func (t *Tree) Style(id NodeID) *Style {
 	if !t.valid(id) {
