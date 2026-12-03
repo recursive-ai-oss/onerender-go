@@ -10,7 +10,12 @@ import (
 // parseComputed fills st from the values onehtml's cascade computed. Values
 // it cannot read keep their initial value.
 func parseComputed(st *Style, cs *onehtml.ComputedStyle, dpr float64) {
-	get := cs.Get
+	parseComputedWith(st, cs, cs.Get, dpr)
+}
+
+// parseComputedWith is parseComputed reading values through get, so that a
+// caller can substitute some of them (animated values).
+func parseComputedWith(st *Style, cs *onehtml.ComputedStyle, get func(string) string, dpr float64) {
 	st.Display = parseDisplay(get("display"))
 	st.Position = Position(enumIndex(get("position"), "static", "relative", "absolute", "fixed", "sticky", "-webkit-sticky"))
 	if st.Position == 5 {
@@ -203,8 +208,8 @@ func parseComputed(st *Style, cs *onehtml.ComputedStyle, dpr float64) {
 	if cp := get("clip-path"); cp != "none" {
 		st.ClipPath = cp
 	}
-	parseFragmentStyle(st, cs)
-	parseGeneratedStyle(st, cs)
+	parseFragmentStyle(st, cs, get)
+	parseGeneratedStyle(st, cs, get)
 	parseFlexComputed(st, get)
 	parseTableStyle(st, get, getPx)
 	parseComputedPosition(st, get)

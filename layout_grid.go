@@ -68,8 +68,13 @@ type gridRun struct {
 func (c *layoutCtx) newGridRun(b *Box) *gridRun {
 	g := &gridRun{c: c, b: b, st: b.Style, rtl: b.Style.Direction == DirectionRTL}
 	n := 0
+	// A fieldset's rendered legend sits in its border, not in the grid.
+	var legend *Box
+	if b.Node != NoNode && c.p.tree.Tag(b.Node) == "fieldset" {
+		legend = renderedLegend(b, c.p.tree)
+	}
 	for _, ch := range b.Children {
-		if ch.Style.Display == DisplayNone {
+		if ch.Style.Display == DisplayNone || ch == legend {
 			continue
 		}
 		if ch.OutOfFlow {
@@ -173,7 +178,8 @@ func (g *gridRun) stretches(it *gItem, a int, e *edgeSet) bool {
 	case AlignNormal:
 		// A box with a preferred aspect ratio stays as high as its width
 		// makes it (CSS Grid 2 section 6.2).
-		return it.box.Kind != BoxReplaced && (a == gCol || st.AspectRatio == 0)
+		// Browsers treat form controls as non-replaced here.
+		return (it.box.Kind != BoxReplaced || it.box.control) && (a == gCol || st.AspectRatio == 0)
 	}
 	return false
 }
@@ -256,7 +262,7 @@ func (g *gridRun) layoutItem(it *gItem, aw, ah float64, ahDef, final bool) block
 	}
 	in := flowIn{bfc: &bfcState{}, cbX: 0, cbW: aw, cbH: ah, cbHDef: ahDef, forceNewBFC: true, dir: DirectionLTR}
 	if g.stretches(it, gCol, &e) {
-		if isTableBox(it.box) {
+		if isTableBox(it.box) || it.box.control {
 			// A table never fills its container by itself; stretching gives
 			// it the area's width.
 			in.hasFixedW, in.fixedW = true, math.Max(0, aw-e.ml-e.mr)
@@ -376,6 +382,7 @@ func (g *gridRun) sizeRows(in gridIn) float64 {
 		}
 	}
 	if pct {
+		g.c.indef++
 		ax.gap = gridGapPx(ax.gapL, h, true)
 		ts.gap = ax.gap
 		ts.resolveKinds(h, true)
@@ -835,11 +842,21 @@ func (c *layoutCtx) gridIntrinsic(b *Box) (min, max float64) {
 	st := b.Style
 	e := edgeSetNoPercent(st)
 	lo, hi := 0.0, math.Inf(1)
-	if v, ok := c.limitSize(st.MaxWidth, 0, false, st, e.bpH(), b, true); ok {
-		hi = v
+	// A min-width or max-width in intrinsic keywords (a fieldset's UA
+	// min-width: min-content) measures the box itself, so it cannot bound
+	// the measurement.
+	selfRef := func(l Length) bool {
+		return l.Kind == LengthMinContent || l.Kind == LengthMaxContent || l.Kind == LengthFitContent
 	}
-	if v, ok := c.limitSize(st.MinWidth, 0, false, st, e.bpH(), b, false); ok {
-		lo = v
+	if !selfRef(st.MaxWidth) {
+		if v, ok := c.limitSize(st.MaxWidth, 0, false, st, e.bpH(), b, true); ok {
+			hi = v
+		}
+	}
+	if !selfRef(st.MinWidth) {
+		if v, ok := c.limitSize(st.MinWidth, 0, false, st, e.bpH(), b, false); ok {
+			lo = v
+		}
 	}
 	for k, mode := range [2]int{sizeMinContent, sizeMaxContent} {
 		g := c.newGridRun(b)

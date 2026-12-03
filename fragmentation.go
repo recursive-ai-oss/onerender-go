@@ -76,6 +76,9 @@ type Fragmenter struct {
 	// fragmentainers only as far as there is content.
 	contentEnd    float64
 	sliceOverflow bool
+	// trail is margin below the last box that Balance counts toward its
+	// first guess but not toward what has to fit.
+	trail float64
 
 	// groups holds the top offsets of the lines of each block that has
 	// break points between its lines.
@@ -868,7 +871,9 @@ func (fr *Fragmenter) Balance(n int, limit float64) float64 {
 		return math.Min(math.Max(fr.length, 0), limit)
 	}
 	unit := 1.0 / 64
-	loU := math.Ceil(fr.length / float64(n) / unit)
+	// The first guess shares the whole strip, trailing margin included, among
+	// the columns (observed in browsers); the fit test ignores that margin.
+	loU := math.Ceil((fr.length + fr.trail) / float64(n) / unit)
 	if loU*unit > limit {
 		return limit
 	}

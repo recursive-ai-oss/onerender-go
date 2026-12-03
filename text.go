@@ -379,8 +379,11 @@ func lineHeightOf(st *Style, m fontMetrics) float64 {
 	if st.LineHeightNormal {
 		return m.ascent + m.descent + m.lineGap
 	}
-	// Used line heights are cut to 1/64 px (observed in browsers).
-	return math.Floor(st.LineHeight*64) / 64
+	// Used line heights are cut to 1/64 px (observed in browsers). The
+	// cascade serializes a unitless line-height to six digits, so a product
+	// that is a whole number of 64ths in exact arithmetic may land a hair
+	// below it; the small allowance puts it back.
+	return math.Floor(st.LineHeight*64+0.02) / 64
 }
 
 // textFlags packs the state recorded before a text item (see textSourceMap).

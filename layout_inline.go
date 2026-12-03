@@ -412,6 +412,13 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 			if !it.st.NoWrap {
 				pa.brk[it.s] |= 1
 				pa.brk[it.e] |= 1
+			} else {
+				// the line breaker's own opportunities around the object go too
+				for _, o := range [2]int{it.s, it.e} {
+					if o < len(pa.brk) && pa.brk[o]&2 == 0 {
+						pa.brk[o] &^= 1
+					}
+				}
 			}
 		}
 		if it.kind == itText || it.kind == itBreak {
@@ -511,6 +518,11 @@ func (c *layoutCtx) layoutAtomic(b *Box, it *item, in inlineIn) {
 			// Layout 1 section 8.5).
 			base = f.baseline
 		}
+	}
+	if cc2 != nil && cc2.kind == ckSelectList {
+		// A listbox sits 3px above its bottom margin edge on the line, whatever
+		// it holds (observed in browsers).
+		base = f.H - 3
 	}
 	if cc := c.p.control(b.Node); cc != nil && cc.kind == ckRange {
 		base = f.H // a slider sits on its bottom border edge, whatever it holds
@@ -908,6 +920,11 @@ func (c *layoutCtx) fillLine(pa *para, i int, avail float64, openStack []int) (e
 		}
 		k++
 		if a.kind == aBreak {
+			// The words before a forced break still have to fit: those after
+			// the last break opportunity move to the next line.
+			if lineHas() && !fits(commitW+pendW-pendTrail) {
+				return commitIdx, false, c.trimmed(pa, i, commitIdx, commitW)
+			}
 			return k, true, c.trimmed(pa, i, k, commitW+pendW)
 		}
 		if a.kind == aText && a.e <= len(pa.ps) && a.e > a.s && pa.ps[a.e-1] == '\n' && pa.brk[a.e]&2 != 0 {

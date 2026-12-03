@@ -235,6 +235,8 @@ func fixDeclared(st *Style, cs *onehtml.ComputedStyle, parent *Style, styles *on
 		u.ex, u.ch = m.xHeight, m.zeroAdvance
 		reResolveLengths(st, cs, styles, n, u, hasExChUnit)
 	}
+	fixVarEdges(st, cs, styles, n, u)
+	fixVarBorders(st, cs, styles, n, u, dpr)
 	parseGridStyle(st, cs, styles, n, u)
 	for _, f := range [...]struct {
 		name string

@@ -1,0 +1,189 @@
+package onerender
+
+import (
+	"strings"
+
+	"recursiveai.org/go/onehtml"
+)
+
+// More resolved-value serializations that differ from what the cascade
+// stores (CSSOM section 7.1.2 and the property definitions): shorthands the
+// cascade does not assemble, keywords that resolve to colours, and the
+// spellings browsers use for family names and zero lengths.
+
+// positionKeyword turns a background-position keyword into the percentage
+// computed values use.
+func positionKeyword(s string) string {
+	switch s {
+	case "left", "top":
+		return "0%"
+	case "center":
+		return "50%"
+	case "right", "bottom":
+		return "100%"
+	}
+	return s
+}
+
+// backgroundPositionText assembles background-position from its two axis
+// longhands, layer by layer.
+func backgroundPositionText(cs *onehtml.ComputedStyle) string {
+	xs := paintSplit(cs.Get("background-position-x"), ',')
+	ys := paintSplit(cs.Get("background-position-y"), ',')
+	if len(xs) == 0 || len(xs) != len(ys) {
+		return ""
+	}
+	parts := make([]string, len(xs))
+	for i := range xs {
+		parts[i] = positionKeyword(trimSpace(xs[i])) + " " + positionKeyword(trimSpace(ys[i]))
+	}
+	return strings.Join(parts, ", ")
+}
+
+// fontVariantText assembles the font-variant shorthand from the longhands
+// the cascade keeps: the values that are not normal, in the order of the
+// shorthand's grammar (CSS Fonts 4 section 6.12), or normal.
+func fontVariantText(cs *onehtml.ComputedStyle) string {
+	var out []string
+	for _, p := range [...]string{"ligatures", "caps", "alternates", "numeric", "east-asian", "position", "emoji"} {
+		if v := cs.Get("font-variant-" + p); v != "" && v != "normal" {
+			out = append(out, v)
+		}
+	}
+	if len(out) == 0 {
+		return "normal"
+	}
+	return strings.Join(out, " ")
+}
+
+// initialRooted reports whether the value of a property comes, through
+// inheritance, from the property's initial value rather than from a
+// declaration.
+func initialRooted(c fixCtx, name string) bool {
+	n, cs := c.n, c.cs
+	for hops := 0; hops < 4096 && n.Valid() && cs != nil; hops++ {
+		src, ok := cs.Source(name)
+		if !ok || src.Initial {
+			return true
+		}
+		if !src.Inherited {
+			return false
+		}
+		n = n.Parent()
+		if !n.Valid() || n.Kind() != onehtml.ElementNode {
+			return true
+		}
+		cs = c.styles.ComputedStyle(n)
+	}
+	return false
+}
+
+// familyText writes a font-family list as browsers serialize it: generic
+// keywords and plain identifiers bare, every other name in double quotes.
+func familyText(v string) string {
+	parts := paintSplit(v, ',')
+	for i, p := range parts {
+		p = trimSpace(p)
+		if len(p) >= 2 && (p[0] == '"' || p[0] == '\'') && p[len(p)-1] == p[0] {
+			p = p[1 : len(p)-1]
+		}
+		p = cssUnescape(p)
+		if !plainFamilyIdent(p) {
+			p = `"` + strings.NewReplacer(`\`, `\\`, `"`, `\"`).Replace(p) + `"`
+		}
+		parts[i] = p
+	}
+	return strings.Join(parts, ", ")
+}
+
+// cssUnescape resolves CSS escapes (CSS Syntax 3 section 4.3.7): a backslash
+// and up to six hex digits with one optional white space, or a backslash and
+// any other character, which stands for itself.
+func cssUnescape(s string) string {
+	if strings.IndexByte(s, '\\') < 0 {
+		return s
+	}
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		if s[i] != '\\' || i+1 >= len(s) {
+			b.WriteByte(s[i])
+			continue
+		}
+		i++
+		if s[i] == '\n' {
+			continue
+		}
+		n, v := 0, 0
+		for n < 6 && i+n < len(s) && hexVal(s[i+n]) >= 0 {
+			v = v*16 + hexVal(s[i+n])
+			n++
+		}
+		if n == 0 {
+			b.WriteByte(s[i])
+			continue
+		}
+		i += n - 1
+		if i+1 < len(s) && (s[i+1] == ' ' || s[i+1] == '\t' || s[i+1] == '\n') {
+			i++
+		}
+		if v == 0 || v > 0x10FFFF || v >= 0xD800 && v <= 0xDFFF {
+			v = 0xFFFD
+		}
+		b.WriteRune(rune(v))
+	}
+	return b.String()
+}
+
+// plainFamilyIdent reports whether a family name is one identifier.
+func plainFamilyIdent(s string) bool {
+	if s == "" {
+		return false
+	}
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case c >= 0x80, c >= 'a' && c <= 'z', c >= 'A' && c <= 'Z', c == '_':
+		case c == '-' || c >= '0' && c <= '9':
+			if i == 0 && c >= '0' && c <= '9' || i == 0 && len(s) == 1 || i == 1 && s[0] == '-' && c >= '0' && c <= '9' {
+				return false
+			}
+		default:
+			return false
+		}
+	}
+	return true
+}
+
+// fixupMore handles the properties of this file; ok is false for any other.
+func fixupMore(name, v string, c fixCtx) (string, bool) {
+	switch name {
+	case "background-position":
+		if v == "" {
+			if s := backgroundPositionText(c.cs); s != "" {
+				return s, true
+			}
+		}
+	case "font-variant":
+		if v == "" {
+			return fontVariantText(c.cs), true
+		}
+	case "-webkit-text-fill-color", "-webkit-text-stroke-color":
+		if c.used && asciiLower(v) == "currentcolor" {
+			return c.cs.Get("color"), true
+		}
+	case "-webkit-text-stroke-width":
+		if v == "0" {
+			return "0px", true
+		}
+	case "font-family":
+		if v == "" {
+			return "", false
+		}
+		if v == "serif" && initialRooted(c, name) {
+			// The standard font of the page when nothing sets one.
+			return `"Times New Roman"`, true
+		}
+		return familyText(v), true
+	}
+	return v, false
+}

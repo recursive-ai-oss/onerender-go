@@ -49,9 +49,11 @@ type Box struct {
 	dirty, sub bool
 	intr       intrinsicCache
 	cache      layoutCache
+	cache2     layoutCache // the layout before cache
 	replaced   *replacedInfo
 	queued     bool
 	splitAfter bool   // an inline box continued after a block it contains
+	control    bool   // a form control, which a grid stretches in its area like a non-replaced box
 	fieldset   bool   // the box of a fieldset element, which makes its own formatting context
 	bars       barSet // the scrollbars the box showed in its last layout
 	ovProp     bool   // its overflow moved to the viewport
@@ -76,7 +78,7 @@ type Box struct {
 func (b *Box) markDirty() {
 	b.dirty = true
 	b.intr.valid = false
-	b.cache.valid = false
+	b.cache.valid, b.cache2.valid = false, false
 	for p := b.Parent; p != nil; p = p.Parent {
 		if p.sub && !p.intr.valid {
 			break

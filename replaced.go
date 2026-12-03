@@ -238,7 +238,7 @@ func (c *layoutCtx) replacedSize(b *Box, e *edgeSet, cbW, cbH float64, cbHDef bo
 	var sw, sh float64
 	hasW, hasH := false, false
 	swl, shl := c.p.replacedSpecified(b)
-	if v, ok := c.specifiedSize(swl, cbW, cbW >= 0); ok {
+	if v, ok := c.specifiedSizeW(swl, cbW, cbW >= 0); ok {
 		sw, hasW = contentFromSpecified(v, st, bpH), true
 	}
 	if v, ok := c.specifiedSize(shl, cbH, cbHDef); ok {
@@ -301,10 +301,10 @@ func (c *layoutCtx) replacedSize(b *Box, e *edgeSet, cbW, cbH float64, cbHDef bo
 	// min and max with the aspect ratio preserved (CSS 2.2 section 10.4).
 	minW, maxW := 0.0, math.Inf(1)
 	minH, maxH := 0.0, math.Inf(1)
-	if v, ok := c.specifiedSize(st.MinWidth, cbW, true); ok {
+	if v, ok := c.specifiedSizeW(st.MinWidth, cbW, true); ok {
 		minW = contentFromSpecified(v, st, bpH)
 	}
-	if v, ok := c.specifiedSize(st.MaxWidth, cbW, true); ok {
+	if v, ok := c.specifiedSizeW(st.MaxWidth, cbW, true); ok {
 		maxW = contentFromSpecified(v, st, bpH)
 	}
 	if v, ok := c.specifiedSize(st.MinHeight, cbH, cbHDef); ok {

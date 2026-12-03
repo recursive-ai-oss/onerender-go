@@ -1,0 +1,245 @@
+package onerender
+
+import (
+	"fmt"
+	"math"
+	"strings"
+	"testing"
+)
+
+func TestEasingFormulas(t *testing.T) {
+	cases := []struct {
+		src  string
+		x    float64
+		want float64
+	}{
+		{"linear", 0.3, 0.3},
+		{"ease", 0.5, 0.80240},
+		{"ease-in", 0.5, 0.31536},
+		{"ease-out", 0.5, 0.68464},
+		{"ease-in-out", 0.25, 0.12916},
+		{"cubic-bezier(0, 0, 1, 1)", 0.37, 0.37},
+		{"steps(4)", 0.5, 0.5},
+		{"steps(4)", 0.49, 0.25},
+		{"steps(4, jump-start)", 0.01, 0.25},
+		{"steps(4, jump-both)", 0, 0.2},
+		{"steps(3, jump-none)", 0.5, 0.5},
+		{"step-start", 0.2, 1},
+		{"step-end", 0.99, 0},
+		{"linear(0, 0.5 25%, 1)", 0.25, 0.5},
+		{"linear(0, 1)", 0.75, 0.75},
+	}
+	for _, c := range cases {
+		e, ok := ParseEasing(c.src)
+		if !ok {
+			t.Fatalf("%q does not parse", c.src)
+		}
+		if got := e.At(c.x, false); math.Abs(got-c.want) > 1e-4 {
+			t.Errorf("%s at %v = %v, want %v", c.src, c.x, got, c.want)
+		}
+	}
+	for _, bad := range []string{"", "cubic-bezier(2, 0, 1, 1)", "steps(0)", "steps(1, jump-none)", "linear()", "ease-ish", "steps(2, jump-end", "cubic-bezier(0,0,1)"} {
+		if _, ok := ParseEasing(bad); ok {
+			t.Errorf("%q parsed", bad)
+		}
+	}
+}
+
+func TestMixValues(t *testing.T) {
+	c := animCtx{u: unitCtx{fs: 16, rootFs: 16, vw: 1000, vh: 800}, cur: "rgb(0, 0, 0)"}
+	cases := []struct {
+		prop, a, b, want string
+		x                float64
+	}{
+		{"width", "10px", "30px", "20px", 0.5},
+		{"width", "10px", "50%", "calc(25% + 5px)", 0.5},
+		{"opacity", "0", "1", "0.25", 0.25},
+		{"background-color", "rgb(255, 0, 0)", "rgb(0, 0, 255)", "rgb(128, 0, 128)", 0.5},
+		{"background-color", "rgba(255, 0, 0, 0)", "rgb(0, 0, 255)", "rgba(0, 0, 255, 0.5)", 0.5},
+		{"transform", "translate(0px, 0px)", "translate(100px, 0px)", "translate(25px, 0px)", 0.25},
+		{"transform", "none", "rotate(90deg)", "rotate(45deg)", 0.5},
+		{"clip-path", "inset(0px)", "inset(10px)", "inset(5px)", 0.5},
+		{"z-index", "0", "10", "5", 0.5},
+	}
+	for _, k := range cases {
+		got, ok := mixValues(k.prop, k.a, k.b, k.x, c)
+		if !ok || got != k.want {
+			t.Errorf("%s %s -> %s at %v = %q (%v), want %q", k.prop, k.a, k.b, k.x, got, ok, k.want)
+		}
+	}
+	// A colour written in OKLCH mixes in OKLab and is written as oklab().
+	got, ok := mixValues("background-color", "oklch(70% 0.2 30)", "oklch(70% 0.2 250)", 0, c)
+	if !ok || !strings.HasPrefix(got, "oklab(0.7 0.173205") {
+		t.Errorf("oklch mix at 0 = %q", got)
+	}
+	// Values of different types do not mix.
+	if _, ok := mixValues("width", "10px", "auto", 0.5, c); ok {
+		t.Error("a length mixed with auto")
+	}
+}
+
+// eventLog plays a page and records the transition and animation events.
+func animEventLog(t *testing.T, src string, times []float64, edit func(p *Page, ms float64)) []string {
+	t.Helper()
+	p := animTestPage(t, src)
+	var log []string
+	var now float64
+	p.SetEventObserver(func(ev *Event) {
+		switch ev.Type {
+		case "transitionrun", "transitionstart", "transitionend", "transitioncancel":
+			log = append(log, fmt.Sprintf("%v %s %s %.2g", now, ev.Type, ev.PropertyName, ev.ElapsedTime))
+		case "animationstart", "animationiteration", "animationend", "animationcancel":
+			log = append(log, fmt.Sprintf("%v %s %s %.2g", now, ev.Type, ev.AnimationName, ev.ElapsedTime))
+		}
+	})
+	for _, ms := range times {
+		now = ms
+		p.SetTime(ms)
+		if edit != nil {
+			edit(p, ms)
+		}
+	}
+	return log
+}
+
+func TestAnimationEventOrder(t *testing.T) {
+	src := `<style>@keyframes k{from{left:0}to{left:10px}} #a{position:absolute;animation:k 1s linear 500ms 2}</style><div id=a></div>`
+	got := animEventLog(t, src, []float64{0, 400, 600, 1600, 2600, 4000}, nil)
+	want := []string{
+		"600 animationstart k 0",
+		"1600 animationiteration k 1",
+		"2600 animationend k 2",
+	}
+	if strings.Join(got, "|") != strings.Join(want, "|") {
+		t.Fatalf("events\n got %q\nwant %q", got, want)
+	}
+}
+
+func TestTransitionEventsAndReversal(t *testing.T) {
+	src := `<style>#a{position:absolute;left:0;transition:left 1s linear} #a.go{left:100px}</style><div id=a></div>`
+	p := animTestPage(t, src)
+	var log []string
+	var now float64
+	p.SetEventObserver(func(ev *Event) {
+		if strings.HasPrefix(ev.Type, "transition") {
+			log = append(log, fmt.Sprintf("%v %s %.2g", now, ev.Type, ev.ElapsedTime))
+		}
+	})
+	a := byID(t, p, "a")
+	setClass := func(c string) {
+		doc := p.doc
+		el := doc.DocumentElement().LastChild().FirstChild()
+		ed := doc.Edit()
+		if err := ed.SetAttribute(el, "class", c); err != nil {
+			t.Fatal(err)
+		}
+		cs := ed.Commit()
+		if err := p.Update(cs.New, cs); err != nil {
+			t.Fatal(err)
+		}
+	}
+	left := func() float64 { p.Layout(); r, _ := p.BoundingClientRect(a); return r.X }
+	now = 0
+	p.SetTime(0)
+	setClass("go")
+	now = 250
+	p.SetTime(250)
+	if got := left(); math.Abs(got-25) > 1e-6 {
+		t.Fatalf("a quarter in, left = %v", got)
+	}
+	// Reversing at 250 ms shortens the way back to the time already spent
+	// (CSS Transitions 1 section 3: reversing-adjusted start).
+	setClass("")
+	now = 375
+	p.SetTime(375)
+	if got := left(); math.Abs(got-12.5) > 1e-6 {
+		t.Fatalf("half way back, left = %v, want 12.5", got)
+	}
+	now = 600
+	p.SetTime(600)
+	if got := left(); got != 0 {
+		t.Fatalf("after the reversed transition left = %v", got)
+	}
+	// The reversed transition runs 250 ms, so it ends at 500; the clock
+	// reached it at 600.
+	want := "0 transitionrun 0|0 transitionstart 0|250 transitioncancel 0.25|250 transitionrun 0|250 transitionstart 0|600 transitionend 0.25"
+	if got := strings.Join(log, "|"); got != want {
+		t.Fatalf("events\n got %s\nwant %s", got, want)
+	}
+}
+
+// Playing the same history twice gives the same values and events.
+func TestAnimationDeterministic(t *testing.T) {
+	run := func() string {
+		return strings.Join(animEventLog(t, animPage, []float64{0, 100, 700, 1300, 2500}, nil), "|") + fmt.Sprint(func() []float64 {
+			p := animTestPage(t, animPage)
+			p.SetTime(777)
+			r, _ := p.BoundingClientRect(byID(t, p, "d"))
+			return []float64{r.W, r.X}
+		}())
+	}
+	if a, b := run(), run(); a != b {
+		t.Fatalf("two runs differ:\n%s\n%s", a, b)
+	}
+}
+
+func FuzzParseEasing(f *testing.F) {
+	for _, s := range []string{"ease", "cubic-bezier(.1,.7,1,.1)", "steps(4, jump-both)", "linear(0, 0.25 75%, 1 25%)", "steps(", "linear(1e999)", "cubic-bezier(0,1e308,1,-1e308)"} {
+		f.Add(s, 0.5)
+	}
+	f.Fuzz(func(t *testing.T, s string, x float64) {
+		e, ok := ParseEasing(s)
+		if !ok {
+			return
+		}
+		a := e.At(x, false)
+		b := e.At(x, false)
+		if a != b && !(math.IsNaN(a) && math.IsNaN(b)) {
+			t.Fatal("At is not deterministic")
+		}
+		if !math.IsNaN(x) && !math.IsInf(x, 0) && x >= 0 && x <= 1 && !math.IsInf(e.At(x, true), 0) {
+			_ = e.String()
+		}
+	})
+}
+
+// FuzzKeyframes feeds keyframes, timing and a clock to the engine: no panic,
+// and the patched list agrees with a full paint of the same time.
+func FuzzKeyframes(f *testing.F) {
+	f.Add("transform:translateX(0)", "transform:translateX(50px) rotate(10deg)", "1s linear", 300.0)
+	f.Add("opacity:0", "opacity:1", "2s ease-in-out 1s infinite alternate", 2500.0)
+	f.Add("width:10px;color:red", "width:50%;color:oklch(1 1 1)", "500ms steps(3) both", 100.0)
+	f.Add("translate:1px 2px;scale:2", "rotate:1e9deg;scale:-3", "1e9s cubic-bezier(0,2,1,-1) -5s 1e9", 1e12)
+	f.Fuzz(func(t *testing.T, from, to, timing string, ms float64) {
+		if math.IsNaN(ms) || math.IsInf(ms, 0) || len(from)+len(to)+len(timing) > 400 {
+			return
+		}
+		src := "<style>@keyframes k{from{" + from + "}to{" + to + "}} #a{position:absolute;width:40px;height:20px;animation:k " + timing + "}</style><div id=a></div>"
+		p, q := fuzzPage(t, src, 300, 200), fuzzPage(t, src, 300, 200)
+		if p == nil || q == nil {
+			return
+		}
+		p.Layout()
+		q.Layout()
+		l := NewDisplayList()
+		if p.Paint(l, PaintOptions{}) != nil {
+			return
+		}
+		for _, at := range []float64{ms / 3, ms / 2, ms} {
+			p.SetTime(at)
+			if p.PatchAnimations(l, nil) {
+				if err := p.Paint(l, PaintOptions{}); err != nil {
+					return
+				}
+			}
+			q.SetTime(at)
+			full := NewDisplayList()
+			if q.Paint(full, PaintOptions{}) != nil {
+				return
+			}
+			if !listsClose(t, l, full) {
+				t.Fatalf("patched list differs from a full paint at %v", at)
+			}
+		}
+	})
+}

@@ -18,10 +18,16 @@ type fixCtx struct {
 	n      onehtml.Node
 	cs     *onehtml.ComputedStyle
 	u      unitCtx
+	// used is set for a value a script would read, not one an animation
+	// interpolates from (currentcolor stays a keyword there).
+	used bool
 }
 
 // fixupResolved returns the resolved value of name given the cascade's value v.
 func fixupResolved(name, v string, c fixCtx) string {
+	if r, ok := fixupMore(name, v, c); ok {
+		return r
+	}
 	switch name {
 	case "column-count", "column-width":
 		if short := c.cs.Get("columns"); short != "" {
@@ -63,7 +69,7 @@ func fixupResolved(name, v string, c fixCtx) string {
 			// inherited value stands.
 			if p := c.n.Parent(); p.Valid() && p.Kind() == onehtml.ElementNode {
 				if pcs := c.styles.ComputedStyle(p); pcs != nil {
-					return fixupResolved(name, pcs.Get(name), fixCtx{c.styles, p, pcs, c.u})
+					return fixupResolved(name, pcs.Get(name), fixCtx{c.styles, p, pcs, c.u, c.used})
 				}
 			}
 			return "none"
@@ -422,4 +428,172 @@ func inheritedBorderWidth(styles *onehtml.Styles, n onehtml.Node, edge string, u
 		return 3
 	}
 	return 3
+}
+
+// substVars replaces var() references in a declaration's text with the
+// element's custom property values (CSS Variables 1 section 3), using the
+// fallback when a property is unset. Nesting is bounded.
+func substVars(text string, cs *onehtml.ComputedStyle, depth int) (string, bool) {
+	for round := 0; round < 8; round++ {
+		i := indexFold(text, "var(")
+		if i < 0 {
+			return text, true
+		}
+		j, lvl := i+4, 1
+		for ; j < len(text) && lvl > 0; j++ {
+			switch text[j] {
+			case '(':
+				lvl++
+			case ')':
+				lvl--
+			}
+		}
+		if lvl > 0 {
+			return "", false
+		}
+		inner := text[i+4 : j-1]
+		name, fallback, hasFB := inner, "", false
+		for k := 0; k < len(inner); k++ {
+			if inner[k] == ',' {
+				name, fallback, hasFB = inner[:k], trimSpace(inner[k+1:]), true
+				break
+			}
+		}
+		val := trimSpace(cs.Get(trimSpace(name)))
+		if val == "" {
+			if !hasFB {
+				return "", false
+			}
+			val = fallback
+		}
+		text = text[:i] + val + text[j:]
+	}
+	return "", false
+}
+
+func indexFold(s, sub string) int {
+	for i := 0; i+len(sub) <= len(s); i++ {
+		if asciiLower(s[i:i+len(sub)]) == sub {
+			return i
+		}
+	}
+	return -1
+}
+
+// fixVarEdges re-reads the margin, padding and inset longhands that came from
+// a logical shorthand (padding-inline, margin-block, inset-inline and so on)
+// written with var(): the cascade leaves such a shorthand unresolved and the
+// edges at zero.
+func fixVarEdges(st *Style, cs *onehtml.ComputedStyle, styles *onehtml.Styles, n onehtml.Node, u unitCtx) {
+	redo := func(name string, dst *Length) {
+		if dst.Kind != LengthPx || dst.Px != 0 {
+			return
+		}
+		if src, ok := cs.Source(name); !ok || src.Initial || src.Inherited {
+			return
+		}
+		text, ok := declaredValue(styles, n, cs, name)
+		if !ok || indexFold(text, "var(") < 0 {
+			return
+		}
+		text, ok = substVars(text, cs, 0)
+		if !ok {
+			return
+		}
+		if l, ok := ParseLength(pxify(text, u, true)); ok && l.IsLengthPercentage() {
+			*dst = l
+		}
+	}
+	for i, e := range [4]string{"top", "right", "bottom", "left"} {
+		redo("margin-"+e, &st.Margin[i])
+		redo("padding-"+e, &st.Padding[i])
+		redo(e, &st.Inset[i])
+	}
+}
+
+// borderSides maps the border shorthands to the sides they set (horizontal
+// writing mode; start and end follow the direction).
+func borderSides(name string, rtl bool) ([]int, bool) {
+	start, end := 3, 1
+	if rtl {
+		start, end = 1, 3
+	}
+	switch name {
+	case "border":
+		return []int{0, 1, 2, 3}, true
+	case "border-top":
+		return []int{0}, true
+	case "border-right":
+		return []int{1}, true
+	case "border-bottom":
+		return []int{2}, true
+	case "border-left":
+		return []int{3}, true
+	case "border-block":
+		return []int{0, 2}, true
+	case "border-inline":
+		return []int{start, end}, true
+	case "border-block-start":
+		return []int{0}, true
+	case "border-block-end":
+		return []int{2}, true
+	case "border-inline-start":
+		return []int{start}, true
+	case "border-inline-end":
+		return []int{end}, true
+	}
+	return nil, false
+}
+
+// fixVarBorders applies the border shorthands written with var(), which the
+// cascade leaves unresolved (so the border stays absent): the declarations of
+// the element in order, with the custom properties put in.
+func fixVarBorders(st *Style, cs *onehtml.ComputedStyle, styles *onehtml.Styles, n onehtml.Node, u unitCtx, dpr float64) {
+	decls := declaredWhere(styles, n, func(name string) bool { _, ok := borderSides(name, false); return ok })
+	if len(decls) == 0 {
+		return
+	}
+	rtl := cs.Get("direction") == "rtl"
+	for _, d := range decls {
+		if indexFold(d.value, "var(") < 0 {
+			continue
+		}
+		sides, _ := borderSides(d.name, rtl)
+		text, ok := substVars(d.value, cs, 0)
+		if !ok {
+			continue
+		}
+		w, style, color := 3.0, BorderNone, st.Color
+		hasColor := false
+		for _, tk := range splitTokens(text) {
+			switch lw := asciiLower(tk); lw {
+			case "thin":
+				w = 1
+			case "medium":
+				w = 3
+			case "thick":
+				w = 5
+			case "none", "hidden", "solid", "dotted", "dashed", "double", "groove", "ridge", "inset", "outset":
+				style = BorderStyle(enumIndex(lw, "none", "hidden", "solid", "dotted", "dashed", "double", "groove", "ridge", "inset", "outset"))
+			default:
+				if l, ok := ParseLength(pxify(tk, u, true)); ok && l.Kind == LengthPx {
+					w = l.Px
+				} else if c, ok := cssColor(tk, st.Color); ok {
+					color, hasColor = c, true
+				}
+			}
+		}
+		for _, i := range sides {
+			st.BorderStyle[i] = style
+			st.BorderWidth[i] = 0
+			if style != BorderNone && style != BorderHidden {
+				st.BorderWidth[i] = snapBorder(w, dpr)
+			}
+			if hasColor {
+				st.BorderColor[i] = color
+			} else {
+				st.BorderColor[i] = st.Color
+			}
+		}
+	}
 }
