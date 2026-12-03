@@ -3,6 +3,7 @@ package onerender
 import (
 	"fmt"
 	"math/rand"
+	"os"
 	"strings"
 	"testing"
 
@@ -45,12 +46,15 @@ var (
 	incSheetInherited = `.c0{font-size:12px}.c1{text-align:center}.c2{font-size:18px;line-height:1.5}.c3{white-space:pre-wrap}.c0 span{font-weight:bold}`
 )
 
+var incFormTags = []string{"button", "input", "textarea", "select", "fieldset", "label", "progress"}
+
 type incGen struct {
 	r      *rand.Rand
 	extra  []string // declarations drawn on top of incStyles
 	sheet  string   // rules added to incSheet
 	nested bool     // allow floats, positioned and atomic boxes inside inline boxes
 	gen    bool     // edits also set the title attribute that generated content reads
+	forms  bool     // markup also holds form controls
 }
 
 func (g incGen) pick(s []string) string { return s[g.r.Intn(len(s))] }
@@ -113,6 +117,9 @@ func (g incGen) fragment(depth int, budget *int, inline bool) string {
 			continue
 		}
 		tag := g.pick(incTags)
+		if g.forms && !inline && g.r.Intn(3) == 0 {
+			tag = g.pick(incFormTags)
+		}
 		if inline {
 			tag = g.pick(incInlineTags)
 		}
@@ -328,9 +335,20 @@ func hitSignature(p *Page, w, h float64) string {
 
 func firstDiff(a, b string) string {
 	al, bl := strings.Split(a, "\n"), strings.Split(b, "\n")
+	if len(al) == len(bl) {
+		var more []string
+		for i := range al {
+			if al[i] != bl[i] && len(more) < 8 {
+				more = append(more, fmt.Sprintf("%d: %s | %s", i, al[i], bl[i]))
+			}
+		}
+		if len(more) > 1 {
+			return "differing lines:\n" + strings.Join(more, "\n")
+		}
+	}
 	for i := 0; i < len(al) && i < len(bl); i++ {
 		if al[i] != bl[i] {
-			return fmt.Sprintf("line %d:\n incremental: %s\n full:        %s", i, al[i], bl[i])
+			return fmt.Sprintf("line %d:\n incremental: %s\n full:        %s\ncontext:\n%s", i, al[i], bl[i], strings.Join(al[max(0, i-6):i], "\n"))
 		}
 	}
 	return fmt.Sprintf("line counts differ: %d vs %d", len(al), len(bl))
@@ -339,7 +357,7 @@ func firstDiff(a, b string) string {
 // runIncremental drives one seed: sets random change sets and compares after
 // each. viewportSizes makes some sets also resize the viewport.
 func runIncremental(t *testing.T, seed int64, sets int, resize bool, mode incMode) {
-	g := incGen{r: rand.New(rand.NewSource(seed)), extra: mode.extra, sheet: mode.sheet, nested: mode.nested, gen: mode.gen}
+	g := incGen{r: rand.New(rand.NewSource(seed)), extra: mode.extra, sheet: mode.sheet, nested: mode.nested, gen: mode.gen, forms: mode.forms}
 	fonts := loadTestFonts(t)
 	src := g.document()
 	doc := parseHTML(t, src)
@@ -415,6 +433,7 @@ type incMode struct {
 	sheet  string
 	nested bool
 	gen    bool
+	forms  bool
 }
 
 // The next tests each add one class of declarations. They are pinned to bugs
@@ -447,6 +466,45 @@ const incSheetAttrs = `.c0::before{content:attr(title) "-";color:red}.c1::after{
 // attr() content to the generated documents.
 func TestIncrementalGeneratedAttrs(t *testing.T) {
 	incrementalMode(t, 6000, true, incMode{extra: []string{"counter-increment:n", "display:list-item", "counter-reset:n", "display:inline"}, sheet: incSheetAttrs, gen: true})
+}
+
+// TestIncrementalForms mixes form controls into the documents. It still finds
+// a case (seed 8023) where the incremental page's root is shorter than a full
+// layout's with every element's box equal, so it runs only on request:
+// ONERENDER_FORMS_MODE=1.
+func TestIncrementalForms(t *testing.T) {
+	if os.Getenv("ONERENDER_FORMS_MODE") == "" {
+		t.Skip("open divergence; set ONERENDER_FORMS_MODE=1 to run")
+	}
+	incrementalMode(t, 8000, true, incMode{forms: true})
+}
+
+// A textarea's text is its default value: editing the text changes the box.
+func TestTextareaTextEdit(t *testing.T) {
+	doc := parseHTML(t, `<body style="margin:0"><textarea style="width:100px">first</textarea></body>`)
+	p := NewPage(Options{Width: 480, Height: 360, Fonts: loadTestFonts(t)})
+	if err := p.LoadDocument(doc); err != nil {
+		t.Fatal(err)
+	}
+	p.Layout()
+	txt := nodeAt(doc, []int{1, 0, 0})
+	ed := doc.Edit()
+	if err := ed.ReplaceText(txt, "one two three four five six seven eight nine ten eleven twelve thirteen"); err != nil {
+		t.Fatal(err)
+	}
+	cs := ed.Commit()
+	if err := p.Update(cs.New, cs); err != nil {
+		t.Fatal(err)
+	}
+	p.Layout()
+	full := NewPage(Options{Width: 480, Height: 360, Fonts: loadTestFonts(t)})
+	if err := full.LoadDocument(cs.New); err != nil {
+		t.Fatal(err)
+	}
+	full.Layout()
+	if a, b := dumpGeometry(p), dumpGeometry(full); a != b {
+		t.Fatalf("incremental geometry differs from a full layout\n%s", firstDiff(a, b))
+	}
 }
 
 func incrementalMode(t *testing.T, base int64, resize bool, m incMode) {

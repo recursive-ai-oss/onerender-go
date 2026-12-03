@@ -420,7 +420,13 @@ func (p *Page) applyChanges(cs *onehtml.ChangeSet) {
 			if ch.Kind&onehtml.ChangeAttributes != 0 {
 				p.syncAttrs(n, ch)
 			}
+			if ch.Kind&onehtml.ChangeChildren != 0 && n.Is("textarea") {
+				p.syncTextareaDefault(n)
+			}
 		case onehtml.TextNode:
+			if par := n.Parent(); par.Valid() && par.Is("textarea") {
+				p.syncTextareaDefault(par)
+			}
 			if ch.Kind&onehtml.ChangeText != 0 && idx < len(p.domNode) {
 				if id := p.domNode[idx]; id != NoNode && t.valid(id) {
 					t.SetText(id, n.Data())
@@ -473,6 +479,16 @@ func (p *Page) syncAttrs(n onehtml.Node, ch onehtml.Change) {
 			p.tree.setAttr(id, a.Name, a.New, p.attrQuiet(a.Name))
 		default:
 			p.tree.removeAttr(id, a.Name, p.attrQuiet(a.Name))
+		}
+	}
+}
+
+// syncTextareaDefault copies the text of a textarea element to the hidden
+// attribute that holds its default value (see domAttrs).
+func (p *Page) syncTextareaDefault(n onehtml.Node) {
+	if idx := n.Index(); idx < len(p.domNode) {
+		if id := p.domNode[idx]; id != NoNode && p.tree.valid(id) {
+			p.tree.setAttr(id, "\x00default", n.TextContent(), false)
 		}
 	}
 }
