@@ -1,6 +1,9 @@
 package onerender
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 func TestFontPackageRegistry(t *testing.T) {
 	sans := readTestFont(t, "LiberationSans-Regular.ttf")
@@ -60,5 +63,31 @@ func TestAnalyzeBidiAndLineBreaks(t *testing.T) {
 	br := LineBreakOpportunities([]rune("aa bb\ncc"))
 	if len(br) != 3 || br[0] != 3 || br[1] != 6 || br[2] != 8 {
 		t.Errorf("breaks %v", br)
+	}
+}
+
+func TestNewFontsIgnoresTheRegistry(t *testing.T) {
+	if f := NewFonts(); f.Len() != 0 {
+		t.Errorf("NewFonts() holds %d faces", f.Len())
+	}
+	p := NewPage(Options{Fonts: NewFonts()})
+	if n := p.DiagnosticReport().Count(DiagMissingGlyph); n != 0 {
+		t.Errorf("an explicit empty set notes %d missing-glyph diagnostics, want none", n)
+	}
+}
+
+func TestNilFontsMeansTheRegisteredPackages(t *testing.T) {
+	p := NewPage(Options{})
+	ds := p.Diagnostics()
+	if NewRegisteredFonts().Len() == 0 {
+		// Nothing is imported in this test binary: the page says why text takes no room.
+		if len(ds) != 1 || ds[0].Kind != DiagMissingGlyph || !strings.Contains(ds[0].Message, "defaultfonts") {
+			t.Errorf("diagnostics %v, want one missing-glyph note naming defaultfonts", ds)
+		}
+	} else if len(ds) != 0 {
+		t.Errorf("diagnostics %v with fonts registered", ds)
+	}
+	if q := NewPage(Options{Fonts: &Fonts{}}); len(q.Diagnostics()) != 0 {
+		t.Errorf("&Fonts{} means none on purpose, yet %v", q.Diagnostics())
 	}
 }

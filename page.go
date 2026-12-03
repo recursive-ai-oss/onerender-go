@@ -18,7 +18,13 @@ type Options struct {
 	// pixels when painted.
 	DevicePixelRatio float64
 	// Fonts supplies the faces text is shaped with. Nothing is read from the
-	// system; a nil Fonts means no font, and text then takes no room.
+	// system. Nil means [NewRegisteredFonts]: every font package the program
+	// imports (the default fonts, an opt-in script, CJK or emoji package). If
+	// none is imported the set is empty, text takes no room, and the page
+	// notes one [DiagMissingGlyph] diagnostic that says so. To lay out with no
+	// fonts on purpose, pass &Fonts{}. A library should pass an explicit set
+	// built with [NewFonts] so the host program's imports do not change its
+	// output.
 	Fonts *Fonts
 	// Resources returns the bytes a url names (images, style sheets). The
 	// library never fetches; a nil Resources resolves only data: URLs.
@@ -159,8 +165,16 @@ func NewPage(opts Options) *Page {
 	opts.Height = clampViewport(opts.Height, 720)
 	opts.DevicePixelRatio = clampDPR(opts.DevicePixelRatio)
 	opts.Limits.fill()
+	defaulted := opts.Fonts == nil
+	if defaulted {
+		opts.Fonts = NewRegisteredFonts()
+	}
 	p := &Page{opts: opts, limits: opts.Limits, ts: newTextState()}
 	p.tree = newTree(p.limits, p.note)
+	if defaulted && opts.Fonts.Len() == 0 {
+		// Text with no font takes no room; say why once, where a host will look.
+		p.bag.once(DiagMissingGlyph, "no fonts are registered: import recursiveai.org/go/onerender/defaultfonts, or pass Options.Fonts")
+	}
 	p.storeImages()
 	p.collectFontFaces()
 	return p
