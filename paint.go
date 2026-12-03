@@ -893,13 +893,10 @@ func (q *painter) paintHiddenBack(f *Fragment, x, y float64) bool {
 
 // paintStackFrame is one pending fragment of a context walk.
 type paintStackFrame struct {
-	f     *Fragment
-	x, y  float64 // origin of f's parent
-	sc    *scopeNode
-	post  uint8 // 1 scrollbars, 2 outline of f at its own origin
-	px    float64
-	py    float64
-	first bool
+	f    *Fragment
+	x, y float64 // origin of f's parent
+	sc   *scopeNode
+	post uint8 // 1 scrollbars
 }
 
 // paintPool keeps the working memory of painting between paints, so a repaint
