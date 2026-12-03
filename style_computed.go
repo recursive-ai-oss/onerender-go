@@ -199,6 +199,7 @@ func parseComputedWith(st *Style, cs *onehtml.ComputedStyle, get func(string) st
 		st.TransformOrigin[i] = originLength(to[i], i)
 	}
 	st.Content = get("content")
+	st.Contain = containBits(get("contain"))
 	if get("list-style-position") == "inside" {
 		st.ListStylePosition = 1
 	}
@@ -588,4 +589,35 @@ func snapBorder(w, dpr float64) float64 {
 		d = 1
 	}
 	return d / dpr
+}
+
+// Bits of [Style].Contain (CSS Containment 2 section 2).
+const (
+	containSize uint8 = 1 << iota
+	containLayout
+	containPaint
+	containStyle
+)
+
+// containBits reads a computed contain value; strict and content stand for
+// their longhand lists.
+func containBits(v string) uint8 {
+	var b uint8
+	for _, w := range splitWords(v) {
+		switch w {
+		case "size":
+			b |= containSize
+		case "layout":
+			b |= containLayout
+		case "paint":
+			b |= containPaint
+		case "style":
+			b |= containStyle
+		case "strict":
+			b |= containSize | containLayout | containPaint
+		case "content":
+			b |= containLayout | containPaint
+		}
+	}
+	return b
 }

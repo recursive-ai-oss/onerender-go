@@ -3,6 +3,7 @@ package onerender
 import (
 	"context"
 	"errors"
+	"image"
 	"math"
 
 	"recursiveai.org/go/onehtml"
@@ -34,6 +35,18 @@ type Options struct {
 	NoUserAgentStyles bool
 	// Limits bound the work done on hostile input.
 	Limits Limits
+	// keepFormLook keeps the default look of form controls when the user-agent
+	// style sheet is off: a builder's tree spells out everything else.
+	keepFormLook bool
+	// BaseURL is the address of the document, against which relative
+	// references to images, style sheets and fonts resolve before the
+	// resolver is asked (a base element with an href changes it). Empty
+	// means references go to the resolver as written.
+	BaseURL string
+	// Images are decoded images by address. They answer for their address
+	// before Resources is asked, so they replace what it would give, and their
+	// size is the image's natural size.
+	Images map[string]image.Image
 	// Scrollbars chooses whether scrollbars take room in layout (default
 	// [ScrollbarsHidden]).
 	Scrollbars ScrollbarMode
@@ -62,16 +75,31 @@ type Page struct {
 	// Layout call that were not served from a cache; tests bound it.
 	work int
 
-	doc     *onehtml.Document
+	doc *onehtml.Document
+	// vpDep says the document can depend on the viewport size; vpStale that
+	// the cascade was made for an older size, which no style reads.
+	vpDep, vpStale bool
+	// pseudoRules says an author rule styles a pseudo-element.
+	pseudoRules bool
+	// userFrom is where the options the caller gave start in styleOpts.
+	userFrom int
+	// flipped lists the scroll containers whose scrollbars changed in the
+	// layout pass under way.
+	flipped []*Box
 	exch    bool        // the document writes lengths in ex or ch somewhere
 	paged   *pagedState // set while the document is paginated
 	styles  *onehtml.Styles
+	forms   *formsState
+	evt     *eventTable
 	domNode []NodeID // onehtml node index -> NodeID
 	nodeDOM []int32  // NodeID -> onehtml node index
+	// csOf is the computed style last applied to each element, by onehtml
+	// node index; styleOpts are the options the cascade was built with.
+	csOf      []*onehtml.ComputedStyle
+	styleOpts []onehtml.StyleOption
 
-	forms            *formsState
-	evt              *eventTable
 	nodeFrags        [][]fragRect
+	indexed          bool // nodeFrags describes the current fragment tree
 	laidOut          bool
 	scrollX, scrollY float64 // the viewport offsets, also in scrolls
 	scrolls          [][2]float64
@@ -81,6 +109,10 @@ type Page struct {
 	scrollSeen       map[NodeID][2]float64 // the offsets each scroller had at its last scroll event
 	vpBars           barSet
 	imgs             imageTable
+	store            map[string][]byte
+	baseDoc          *onehtml.Document
+	baseSet          bool
+	baseURL          string
 	anim             *animEngine // transitions and animations; nil until the page has any
 	layouts          int         // how many times Layout did work
 	docW             float64
@@ -108,6 +140,7 @@ func NewPage(opts Options) *Page {
 	opts.Limits.fill()
 	p := &Page{opts: opts, limits: opts.Limits, ts: newTextState()}
 	p.tree = newTree(p.limits, p.note)
+	p.storeImages()
 	p.collectFontFaces()
 	return p
 }
@@ -119,26 +152,6 @@ func (p *Page) Tree() *Tree { return p.tree }
 // Viewport returns the viewport size.
 func (p *Page) Viewport() (w, h float64) { return p.opts.Width, p.opts.Height }
 
-// SetViewport changes the viewport. A document loaded from HTML is restyled
-// on the next [Page.LoadDocument]; media queries are not re-evaluated here.
-//
-// A size that is not positive and finite is ignored; one above [MaxViewport]
-// is lowered to it.
-func (p *Page) SetViewport(w, h float64) {
-	if math.IsNaN(w) || math.IsNaN(h) || w <= 0 || h <= 0 {
-		return
-	}
-	w, h = clampViewport(w, p.opts.Width), clampViewport(h, p.opts.Height)
-	if w == p.opts.Width && h == p.opts.Height {
-		return
-	}
-	p.opts.Width, p.opts.Height = w, h
-	if p.rootBox != nil {
-		p.rootBox.markDirty()
-	}
-	p.tree.dirty = true
-}
-
 // ErrNoRoot is returned by operations that need a loaded document.
 var ErrNoRoot = errors.New("onerender: the page has no root element")
 
@@ -149,261 +162,6 @@ func (p *Page) styleContext() onehtml.StyleContext {
 	}
 	p.styleInteraction(&ctx)
 	return ctx
-}
-
-// LoadDocument builds the styled tree from a parsed document: it computes
-// the cascade under the page's viewport and media preferences and copies
-// each element's computed style into a typed [Style]. Loading replaces the
-// tree; use [Page.Update] to follow an edited document.
-func (p *Page) LoadDocument(doc *onehtml.Document, opts ...onehtml.StyleOption) error {
-	if doc == nil {
-		return ErrNoRoot
-	}
-	oldForms, oldDOM, oldDoc := p.forms, p.nodeDOM, p.doc
-	p.tree = newTree(p.limits, p.note)
-	p.rootBox, p.boxOf, p.rebuilds = nil, nil, nil
-	p.anim = nil
-	p.doc = doc
-	p.exch = docUsesExCh(doc)
-	so := []onehtml.StyleOption{onehtml.WithStyleContext(p.styleContext())}
-	if p.opts.NoUserAgentStyles {
-		so = append(so, onehtml.WithUserAgentStylesheet(false))
-	} else {
-		so = append(so, onehtml.WithUserStylesheet(formSheet))
-	}
-	if css := registeredInitials(doc); css != "" {
-		so = append(so, onehtml.WithUserStylesheet(css))
-	}
-	so = append(so, opts...)
-	now := p.Time() // the host clock outlives a document
-	p.forms = nil
-	p.in().now = now
-	p.styles = doc.Style(so...)
-	p.domNode = make([]NodeID, doc.Len()+1)
-	p.nodeDOM = make([]int32, 1, doc.Len()+1)
-	p.nodeDOM[0] = -1
-	root := doc.DocumentElement()
-	if !root.Valid() {
-		return ErrNoRoot
-	}
-	p.collectFontFaces()
-	p.syncNodes(root, true)
-	p.tree.SetRoot(p.domNode[root.Index()])
-	if oldDoc == doc {
-		p.carryForms(oldForms, oldDOM)
-	}
-	p.laidOut = false
-	return nil
-}
-
-// syncNodes copies the DOM subtree at root into the styled tree, creating
-// nodes for new DOM nodes and updating styles of existing ones. When fresh is
-// false the existing nodes are reconciled in place.
-func (p *Page) syncNodes(root onehtml.Node, fresh bool) {
-	t := p.tree
-	type frame struct {
-		dom    onehtml.Node
-		parent NodeID
-	}
-	stack := []frame{{root, NoNode}}
-	depth := 0
-	_ = depth
-	for len(stack) > 0 {
-		f := stack[len(stack)-1]
-		stack = stack[:len(stack)-1]
-		n := f.dom
-		idx := n.Index()
-		for len(p.domNode) <= idx {
-			p.domNode = append(p.domNode, NoNode)
-		}
-		id := p.domNode[idx]
-		isNew := id == NoNode || !t.valid(id)
-		switch n.Kind() {
-		case onehtml.ElementNode:
-			var st *Style
-			var animCS *onehtml.ComputedStyle
-			if cs := p.styles.ComputedStyle(n); cs != nil {
-				animCS = cs
-				st = ComputedFrom(cs, p.opts.DevicePixelRatio)
-				if v, ok := uaBidi(cs, n); ok {
-					st.Bidi = unicodeBidiOf(v)
-				}
-				fixMonospaceSize(st, cs, p.parentStyle(f.parent), p.styles, n)
-				fixDeclared(st, cs, p.parentStyle(f.parent), p.styles, n, p.fonts, p.exch, p.opts.DevicePixelRatio, p.opts.Width, p.opts.Height)
-				fixFlexBasis(st, cs, p.opts.Width, p.opts.Height)
-				applyHints(st, n, p.styles, p.opts.DevicePixelRatio)
-				fixWebkitAlign(st, cs, p.parentStyle(f.parent), p.styles, n)
-				p.attachFirstStyles(st, n)
-			} else {
-				st = NewStyle()
-			}
-			if p.opts.NoUserAgentStyles && n.Is("head") {
-				// The document head makes no box even without the user-agent
-				// sheet (HTML Standard section 15.3.1, hidden elements).
-				st.Display = DisplayNone
-			}
-			var animOld *Style
-			if isNew {
-				id = t.newElem(asciiLower(n.Name()), st)
-				t.nodes[id].attrs = domAttrs(n)
-				p.bind(id, n)
-			} else {
-				animOld = t.nodes[id].style
-				if old := t.nodes[id].style; old != nil && old.Display != DisplayNone && st.Display == DisplayNone {
-					// What a subtree generated while it showed does not
-					// exist once it has no boxes, as in a first layout.
-					p.clearGenerated(id)
-				}
-				t.SetStyle(id, st)
-				p.syncAttrs(id, n)
-			}
-			if animCS != nil {
-				p.animStyle(id, n, animCS, st, animOld)
-			}
-			p.syncPseudos(id, n)
-		case onehtml.TextNode:
-			if isNew {
-				id = t.newTxt(n.Data())
-				p.bind(id, n)
-			} else {
-				t.SetText(id, n.Data())
-			}
-		default:
-			if n.Kind() == onehtml.DocumentNode {
-				// descend into the document's children
-				var kids []onehtml.Node
-				for c := range n.Children() {
-					kids = append(kids, c)
-				}
-				for i := len(kids) - 1; i >= 0; i-- {
-					stack = append(stack, frame{kids[i], NoNode})
-				}
-			}
-			continue
-		}
-		if f.parent != NoNode && (isNew || t.nodes[id].parent != f.parent) {
-			// position among siblings is fixed below by the parent's pass
-		}
-		if n.Kind() == onehtml.ElementNode {
-			var kids []onehtml.Node
-			for c := range n.Children() {
-				if c.Kind() == onehtml.ElementNode || c.Kind() == onehtml.TextNode {
-					kids = append(kids, c)
-				}
-			}
-			for i := len(kids) - 1; i >= 0; i-- {
-				stack = append(stack, frame{kids[i], id})
-			}
-			p.reconcileChildren(id, kids)
-		}
-	}
-}
-
-func (p *Page) bind(id NodeID, n onehtml.Node) {
-	idx := n.Index()
-	for len(p.domNode) <= idx {
-		p.domNode = append(p.domNode, NoNode)
-	}
-	p.domNode[idx] = id
-	for len(p.nodeDOM) <= int(id) {
-		p.nodeDOM = append(p.nodeDOM, -1)
-	}
-	p.nodeDOM[id] = int32(idx)
-	p.tree.nodes[id].domIndex = int32(idx)
-}
-
-// reconcileChildren makes the children of styled element id match the DOM
-// children kids, reusing styled nodes bound to the same DOM nodes. Children
-// that are new are created by the walk when it reaches them, so they are
-// created here first.
-func (p *Page) reconcileChildren(id NodeID, kids []onehtml.Node) {
-	t := p.tree
-	want := make([]NodeID, 0, len(kids))
-	for _, k := range kids {
-		idx := k.Index()
-		for len(p.domNode) <= idx {
-			p.domNode = append(p.domNode, NoNode)
-		}
-		cid := p.domNode[idx]
-		if cid == NoNode || !t.valid(cid) {
-			switch k.Kind() {
-			case onehtml.ElementNode:
-				st := NewStyle()
-				if cs := p.styles.ComputedStyle(k); cs != nil {
-					st = ComputedFrom(cs, p.opts.DevicePixelRatio)
-					if v, ok := uaBidi(cs, k); ok {
-						st.Bidi = unicodeBidiOf(v)
-					}
-					fixMonospaceSize(st, cs, p.parentStyle(id), p.styles, k)
-					fixDeclared(st, cs, p.parentStyle(id), p.styles, k, p.fonts, p.exch, p.opts.DevicePixelRatio, p.opts.Width, p.opts.Height)
-					fixFlexBasis(st, cs, p.opts.Width, p.opts.Height)
-					applyHints(st, k, p.styles, p.opts.DevicePixelRatio)
-					fixWebkitAlign(st, cs, p.parentStyle(id), p.styles, k)
-				}
-				cid = t.newElem(asciiLower(k.Name()), st)
-				t.nodes[cid].attrs = domAttrs(k)
-			default:
-				cid = t.newTxt(k.Data())
-			}
-			p.bind(cid, k)
-		}
-		want = append(want, cid)
-	}
-	want = p.withSynth(id, want)
-	want = t.wantWithPseudos(id, want)
-	// compare with the current child list
-	same := true
-	i := 0
-	for c := t.nodes[id].first; c != NoNode; c = t.nodes[c].next {
-		if i >= len(want) || want[i] != c {
-			same = false
-			break
-		}
-		i++
-	}
-	if same && i == len(want) {
-		return
-	}
-	for c := t.nodes[id].first; c != NoNode; {
-		nx := t.nodes[c].next
-		t.detach(c)
-		c = nx
-	}
-	for _, c := range want {
-		t.AppendChild(id, c)
-	}
-}
-
-// Update brings the styled tree to a new snapshot of the document after an
-// edit: cs is the change set that produced newDoc from the loaded document.
-// Only elements the cascade recomputed are restyled; styled nodes whose
-// computed style is unchanged are left untouched, so [Page.Layout] relays out
-// only what the edit reached.
-func (p *Page) Update(newDoc *onehtml.Document, cs *onehtml.ChangeSet) error {
-	if p.doc == nil || p.styles == nil {
-		return p.LoadDocument(newDoc)
-	}
-	ns, err := p.styles.Restyle(cs, onehtml.WithStyleContext(p.styleContext()))
-	if err != nil {
-		return p.LoadDocument(newDoc)
-	}
-	ae := p.animEng()
-	ae.prevStyles, ae.prevDoc = p.styles, p.doc
-	p.doc, p.styles = newDoc, ns
-	root := newDoc.DocumentElement()
-	if !root.Valid() {
-		return ErrNoRoot
-	}
-	old := p.tree
-	_ = old
-	p.syncNodes(root, false)
-	rid := p.domNode[root.Index()]
-	if p.tree.root != rid {
-		p.tree.SetRoot(rid)
-	}
-	ae.prevStyles, ae.prevDoc = nil, nil
-	p.animAdvance()
-	return nil
 }
 
 // DOMNode returns the document node a styled node was made from (the zero
@@ -448,6 +206,7 @@ func (p *Page) layout(ctx context.Context) error {
 	}
 	p.layouts++
 	p.refreshControls()
+	p.refreshControls()
 	p.resolveGenerated()
 	p.ensureBoxes()
 	if p.rootBox == nil {
@@ -459,36 +218,50 @@ func (p *Page) layout(ctx context.Context) error {
 	forced, auto := forcedBars(ox, oy)
 	bars := barSet{v: forced.v || auto.v && p.vpBars.v, h: forced.h || auto.h && p.vpBars.h}
 	var f *Fragment
-	for iter := 0; ; iter++ {
-		// The viewport's scrollbars narrow the initial containing block, and
-		// what the layout then needs decides which bars show.
-		room := barRoomFor(vst, oy, bars, p.opts.Scrollbars)
-		c := &layoutCtx{p: p, fonts: p.fonts, vw: p.opts.Width - room.l - room.r, vh: p.opts.Height - room.bottom, vl: room.l, ts: p.ts, lim: p.limits, ctx: ctx}
-		in := flowIn{bfc: &bfcState{}, cbX: 0, cbW: c.vw, cbH: c.vh, cbHDef: true, y: 0}
-		out := c.layoutBlock(p.rootBox, in)
-		if c.err != nil {
-			// The pass was cut short, so its boxes and caches describe a
-			// layout that never finished: drop them and start over next time.
-			p.rootBox, p.boxOf, p.rebuilds = nil, nil, nil
-			p.root, p.laidOut = nil, false
-			p.tree.dirty = true
-			return c.err
+	for rep := 0; ; rep++ {
+		p.flipped = p.flipped[:0]
+		for iter := 0; ; iter++ {
+			// The viewport's scrollbars narrow the initial containing block, and
+			// what the layout then needs decides which bars show.
+			room := barRoomFor(vst, oy, bars, p.opts.Scrollbars)
+			c := &layoutCtx{p: p, fonts: p.fonts, vw: p.opts.Width - room.l - room.r, vh: p.opts.Height - room.bottom, vl: room.l, ts: p.ts, lim: p.limits, ctx: ctx}
+			in := flowIn{bfc: &bfcState{}, cbX: 0, cbW: c.vw, cbH: c.vh, cbHDef: true, y: 0}
+			out := c.layoutBlock(p.rootBox, in)
+			if c.err != nil {
+				// The pass was cut short, so its boxes and caches describe a
+				// layout that never finished: drop them and start over next time.
+				p.rootBox, p.boxOf, p.rebuilds = nil, nil, nil
+				p.root, p.laidOut = nil, false
+				p.tree.dirty = true
+				return c.err
+			}
+			p.work = c.work
+			f = out.frag
+			f.X, f.Y = out.x, out.topY
+			f.parent = nil
+			f.scr = p.viewportScroll(f, room, bars, ox, oy)
+			want := barSet{v: forced.v || auto.v && f.scr.needV, h: forced.h || auto.h && f.scr.needH}
+			if want == bars || iter >= 3 {
+				break
+			}
+			bars = want
 		}
-		p.work = c.work
-		f = out.frag
-		f.X, f.Y = out.x, out.topY
-		f.parent = nil
-		f.scr = p.viewportScroll(f, room, bars, ox, oy)
-		want := barSet{v: forced.v || auto.v && f.scr.needV, h: forced.h || auto.h && f.scr.needH}
-		if want == bars || iter >= 3 {
+		// A scroll container whose bars changed has other intrinsic sizes, which
+		// its ancestors used. Laying out again with the new bars makes the
+		// result the same whether the page was laid out before or not.
+		if len(p.flipped) == 0 || rep >= 3 {
 			break
 		}
-		bars = want
+		for _, fb := range p.flipped {
+			if fb.Parent != nil {
+				fb.Parent.markDirty()
+			}
+		}
 	}
 	p.vpBars = bars
 	p.root = f
 	p.laidOut = true
-	p.indexFragments()
+	p.indexed = false
 	p.clampScrolls()
 	p.applyAutofocus()
 	return nil
@@ -637,11 +410,11 @@ func (p *Page) indexFragments() {
 // without a box has none. A box under a transform is reported as the
 // bounding box of its transformed corners, as browsers do.
 func (p *Page) Rects(id NodeID) []Rect {
-	if p.tree.Kind(id) != NodeElement || int(id) >= len(p.nodeFrags) {
+	if p.tree.Kind(id) != NodeElement || int(id) >= len(p.fragIndex()) {
 		return nil
 	}
 	var out []Rect
-	for _, fr := range p.nodeFrags[id] {
+	for _, fr := range p.fragIndex()[id] {
 		if fr.text {
 			continue
 		}
@@ -678,11 +451,11 @@ func (p *Page) BoundingClientRect(id NodeID) (Rect, bool) {
 // TextRects returns the rectangles of the text fragments of a text node, one
 // per line piece (Range.getClientRects over the node).
 func (p *Page) TextRects(id NodeID) []Rect {
-	if p.tree.Kind(id) != NodeText || int(id) >= len(p.nodeFrags) {
+	if p.tree.Kind(id) != NodeText || int(id) >= len(p.fragIndex()) {
 		return nil
 	}
 	var out []Rect
-	for _, fr := range p.nodeFrags[id] {
+	for _, fr := range p.fragIndex()[id] {
 		out = append(out, p.shifted(fr))
 	}
 	return out
@@ -719,6 +492,17 @@ func docUsesExCh(doc *onehtml.Document) bool {
 		}
 	}
 	return false
+}
+
+// fragIndex returns the fragments of every node, building the index from the
+// fragment tree on first use after a layout. Layout itself does not build it:
+// a host that only edits and lays out pays nothing for queries it never makes.
+func (p *Page) fragIndex() [][]fragRect {
+	if !p.indexed {
+		p.indexFragments()
+		p.indexed = true
+	}
+	return p.nodeFrags
 }
 
 // syncPseudos brings the generated pseudo-elements of an element in line
@@ -761,27 +545,4 @@ func (p *Page) syncPseudos(id NodeID, n onehtml.Node) {
 		}
 		t.SetPseudo(id, k.which, ps)
 	}
-}
-
-// syncAttrs brings the attributes of a styled element in line with its
-// document node, so generated content that reads them (attr()) follows an
-// edit.
-func (p *Page) syncAttrs(id NodeID, n onehtml.Node) {
-	t := p.tree
-	cur := t.nodes[id].attrs
-	attrs := domAttrs(n)
-	if len(attrs) == len(cur) {
-		same := true
-		for i := range attrs {
-			if attrs[i] != cur[i] {
-				same = false
-				break
-			}
-		}
-		if same {
-			return
-		}
-	}
-	t.nodes[id].attrs = attrs
-	t.mark(id, dirtyAttrs)
 }

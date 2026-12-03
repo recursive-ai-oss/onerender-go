@@ -69,7 +69,7 @@ func (r *prng) next() uint64 {
 func (r *prng) n(k int) int { return int(r.next() % uint64(k)) }
 
 // absInEdits lets the generator make absolutely positioned boxes.
-var absInEdits = false
+var absInEdits = true
 
 func genScrollSpec(r *prng, depth int) *scrollSpec {
 	s := &scrollSpec{left: math.NaN(), top: math.NaN()}

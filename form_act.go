@@ -3,6 +3,8 @@ package onerender
 import (
 	"math"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // ---- editing commands on text controls -------------------------------------
@@ -38,6 +40,7 @@ func (p *Page) replaceRange(id NodeID, c *ctl, a, b int, text, inputType, kind s
 		}
 		text = string(kept)
 	}
+	typed := utf16Len(text)
 	if ml := p.maxLength(id); ml >= 0 && text != "" {
 		room := ml - (utf16Len(c.value) - (b - a))
 		if room < 0 {
@@ -57,7 +60,14 @@ func (p *Page) replaceRange(id NodeID, c *ctl, a, b int, text, inputType, kind s
 	c.value = c.value[:ba] + text + c.value[bb:]
 	c.dirty = true
 	pos := a + utf16Len(text)
+	if typed > utf16Len(text) {
+		// After an insertion cut short by maxlength the caret still lands
+		// after everything that was typed, as far as the value reaches
+		// (observed in browsers).
+		pos = min(a+typed, utf16Len(c.value))
+	}
 	c.setSel(pos, pos)
+	c.noteAfter()
 	p.touchControl(id, c)
 	p.dispatchTrusted(id, "input", true, false, func(e *Event) { e.InputType, e.Data, e.DataNull = inputType, text, dataNull })
 	return true
@@ -85,6 +95,11 @@ func (p *Page) InsertText(s string) {
 		p.compositionEnd(id, c, "", false)
 	}
 	a, b := c.selRange()
+	if c.kind == ckText {
+		// Text handed to a single-line field by an input method has its line
+		// breaks turned into spaces (observed in browsers).
+		s = strings.NewReplacer("\r\n", " ", "\r", " ", "\n", " ").Replace(s)
+	}
 	p.replaceRange(id, c, a, b, s, "insertText", "typing")
 }
 
@@ -233,6 +248,11 @@ func (p *Page) textKey(id NodeID, c *ctl, key string, mods int) bool {
 			return true
 		}
 		from := prevBound(bs, a)
+		if r := lastRuneBefore(c.value, a); from < a-1 && isCombiningMark(r) {
+			// Backspace takes a combining mark off its base letter one code
+			// point at a time (observed in browsers).
+			from = a - utf16Len(string(r))
+		}
 		if ctrl || alt {
 			from = wordStartBefore(c.value, a)
 		}
@@ -286,7 +306,18 @@ func (p *Page) undoRedo(id NodeID, c *ctl, redo bool) {
 	}
 	e := (*from)[len(*from)-1]
 	*from = (*from)[:len(*from)-1]
-	*to = append(*to, editState{c.value, c.selA, c.selF})
+	if redo {
+		// the entry being redone becomes undoable again, and undoing it
+		// leaves the selection the redo restores
+		*to = append(*to, editState{value: c.value, selA: c.selA, selF: c.selF, afterA: e.selA, afterF: e.selF, hasAfter: true})
+	} else {
+		// the redo entry returns to the selection the edit left
+		a, f := c.selA, c.selF
+		if e.hasAfter {
+			a, f = e.afterA, e.afterF
+		}
+		*to = append(*to, editState{value: c.value, selA: a, selF: f})
+	}
 	typ := "historyUndo"
 	if redo {
 		typ = "historyRedo"
@@ -331,11 +362,11 @@ type caretPos struct {
 // textFrags returns the text fragments of the control's drawn text, in
 // order, with their viewport positions.
 func (p *Page) textFrags(c *ctl) []fragRect {
-	if c.kidText == NoNode || int(c.kidText) >= len(p.nodeFrags) {
+	if c.kidText == NoNode || int(c.kidText) >= len(p.fragIndex()) {
 		return nil
 	}
 	var out []fragRect
-	for _, fr := range p.nodeFrags[c.kidText] {
+	for _, fr := range p.fragIndex()[c.kidText] {
 		if fr.text {
 			s := fr
 			sh := p.shifted(fr)
@@ -609,6 +640,7 @@ func (p *Page) compositionEnd(id NodeID, c *ctl, text string, commit bool) {
 		c.dirty = true
 		pos := comp.at + utf16Len(text)
 		c.setSel(pos, pos)
+		c.noteAfter()
 	}
 	p.touchControl(id, c)
 	if text != "" || commit {
@@ -617,4 +649,20 @@ func (p *Page) compositionEnd(id NodeID, c *ctl, text string, commit bool) {
 		})
 	}
 	p.dispatchTrusted(id, "compositionend", true, true, func(e *Event) { e.Data = text })
+}
+
+// lastRuneBefore returns the code point that ends at UTF-16 offset u of s.
+func lastRuneBefore(s string, u int) rune {
+	bo := byteOffset(s, u)
+	r, _ := utf8.DecodeLastRuneInString(s[:bo])
+	return r
+}
+
+// isCombiningMark reports whether r is a nonspacing or enclosing mark other
+// than a variation selector, which belongs to the character before it.
+func isCombiningMark(r rune) bool {
+	if r >= 0xFE00 && r <= 0xFE0F || r >= 0xE0100 && r <= 0xE01EF {
+		return false
+	}
+	return unicode.Is(unicode.Mn, r) || unicode.Is(unicode.Me, r)
 }

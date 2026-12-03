@@ -373,10 +373,10 @@ func (p *Page) ScrollMetrics(id NodeID) (ScrollMetrics, bool) {
 
 // boxFragment returns the first box fragment of an element.
 func (p *Page) boxFragment(id NodeID) *Fragment {
-	if id <= 0 || int(id) >= len(p.nodeFrags) {
+	if id <= 0 || int(id) >= len(p.fragIndex()) {
 		return nil
 	}
-	for _, fr := range p.nodeFrags[id] {
+	for _, fr := range p.fragIndex()[id] {
 		if !fr.text && fr.f.Kind == FragBox {
 			return fr.f
 		}

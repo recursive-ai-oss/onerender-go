@@ -18,10 +18,16 @@ type fixCtx struct {
 	n      onehtml.Node
 	cs     *onehtml.ComputedStyle
 	u      unitCtx
+	// used is set for a value a script would read, not one an animation
+	// interpolates from (currentcolor stays a keyword there).
+	used bool
 }
 
 // fixupResolved returns the resolved value of name given the cascade's value v.
 func fixupResolved(name, v string, c fixCtx) string {
+	if r, ok := fixupMore(name, v, c); ok {
+		return r
+	}
 	switch name {
 	case "column-count", "column-width":
 		if short := c.cs.Get("columns"); short != "" {
@@ -63,7 +69,7 @@ func fixupResolved(name, v string, c fixCtx) string {
 			// inherited value stands.
 			if p := c.n.Parent(); p.Valid() && p.Kind() == onehtml.ElementNode {
 				if pcs := c.styles.ComputedStyle(p); pcs != nil {
-					return fixupResolved(name, pcs.Get(name), fixCtx{c.styles, p, pcs, c.u})
+					return fixupResolved(name, pcs.Get(name), fixCtx{c.styles, p, pcs, c.u, c.used})
 				}
 			}
 			return "none"

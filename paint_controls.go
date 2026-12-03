@@ -1,0 +1,527 @@
+package onerender
+
+import (
+	"math"
+
+	"recursiveai.org/go/onehtml"
+)
+
+// Native control faces. Browsers paint form controls themselves rather than
+// from the style sheet (HTML Standard section 15.5, "Form controls"); the
+// colours and metrics below are those observed in Chrome with the default
+// look. A control whose author gave it a background or border, or set
+// appearance to none, is painted from its style like any other box.
+
+// Item part numbers of the faces drawn here.
+const (
+	partControl = 340 // + index: the shapes of one control face
+	partPopup   = 350 // the open drop-down of a select and its rows
+)
+
+// ItemPartSelectPopup is the part number (see [ItemID.Part]) of the items
+// that make up the open drop-down of a select. The box and its border are
+// owned by the select; each option row is owned by its option.
+const ItemPartSelectPopup = partPopup
+
+// nativeLook is what the painter needs to know about how a control was
+// styled: whether its face is the native one, and its accent colour.
+type nativeLook struct {
+	// css is set when the author styled the background or border: the box
+	// paints from its style.
+	css bool
+	// off is set by appearance: none: no native drawing at all.
+	off       bool
+	accent    Color
+	hasAccent bool
+}
+
+func isFormControlName(name string) bool {
+	switch name {
+	case "input", "textarea", "select", "button", "progress", "meter":
+		return true
+	}
+	return false
+}
+
+// applyNative records how a form control was styled.
+func applyNative(st *Style, cs *onehtml.ComputedStyle, n onehtml.Node, styles *onehtml.Styles) {
+	st.nat = nativeLook{}
+	if !isFormControlName(n.Name()) {
+		return
+	}
+	// Only an author's appearance: none counts; a tree built without the
+	// user-agent sheet computes none for every control.
+	if cs.Get("appearance") == "none" && authorOnlySets(styles, n, func(p string) bool { return p == "appearance" || p == "-webkit-appearance" }) {
+		st.nat.off = true
+	}
+	st.nat.css = authorOnlySets(styles, n, func(p string) bool {
+		return hasPrefix(p, "background") || propPrefix("border")(p)
+	})
+	if v := cs.Get("accent-color"); v != "" && v != "auto" {
+		if c, ok := cssColor(v, st.Color); ok {
+			st.nat.accent, st.nat.hasAccent = c, true
+		}
+	}
+}
+
+// authorOnlySets is like authorSets but ignores the user origin too: the
+// form look the page itself supplies must not count as the author's.
+func authorOnlySets(styles *onehtml.Styles, n onehtml.Node, match func(prop string) bool) bool {
+	for _, r := range styles.MatchedRules(n) {
+		if r.Origin != onehtml.OriginAuthor {
+			continue
+		}
+		for _, d := range r.Declarations {
+			if match(asciiLower(d.Name)) {
+				return true
+			}
+		}
+	}
+	if a, has := n.Attribute("style"); has {
+		for _, d := range splitDeclarations(a.Value()) {
+			if match(d.name) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func rgb8(r, g, b int) Color {
+	return Color{float32(r) / 255, float32(g) / 255, float32(b) / 255, 1}
+}
+
+func rgba8(r, g, b int, a float32) Color {
+	return Color{float32(r) / 255, float32(g) / 255, float32(b) / 255, a}
+}
+
+func uniformRadii(r float64) Radii {
+	var rr Radii
+	for i := range rr {
+		rr[i] = r
+	}
+	return rr
+}
+
+// accentOf is the control's accent colour: accent-color, else the default.
+func accentOf(st *Style) Color {
+	if st.nat.hasAccent {
+		return st.nat.accent
+	}
+	return rgb8(0, 117, 255)
+}
+
+func isLight(c Color) bool {
+	return 0.299*c.R+0.587*c.G+0.114*c.B > 0.75
+}
+
+// faceCtx is what the face painters share.
+type faceCtx struct {
+	q      *painter
+	node   NodeID
+	st     *Style
+	g      *boxGeom
+	idx    int
+	off    bool
+	active bool
+}
+
+func (c *faceCtx) rrect(r Rect, rad float64, col Color) {
+	if !(r.W > 0 && r.H > 0) || col.A <= 0 {
+		return
+	}
+	rad = math.Min(rad, math.Min(r.W, r.H)/2)
+	c.q.l.SetNode(c.node)
+	c.q.l.FillRoundedRect(c.q.uid(c.node, partControl, c.idx), r, uniformRadii(rad), SolidPaint(col))
+	c.idx++
+}
+
+func (c *faceCtx) ring(r Rect, rad, w float64, col Color) {
+	if col.A <= 0 || !(r.W > 0 && r.H > 0) {
+		return
+	}
+	rad = math.Min(rad, math.Min(r.W, r.H)/2)
+	var sides [4]BorderSide
+	for i := range sides {
+		sides[i] = BorderSide{Style: BorderSolid, Width: w, Color: col}
+	}
+	c.q.l.SetNode(c.node)
+	c.q.l.DrawBorder(c.q.uid(c.node, partControl, c.idx), r, uniformRadii(rad), sides)
+	c.idx++
+}
+
+// stroke fills a thick polyline with butt ends as one path whose segments
+// all wind the same way, so overlaps at the joints stay solid.
+func (c *faceCtx) stroke(pts [][2]float64, w float64, col Color) {
+	var b PathBuilder
+	for i := 0; i+1 < len(pts); i++ {
+		x0, y0, x1, y1 := pts[i][0], pts[i][1], pts[i+1][0], pts[i+1][1]
+		dx, dy := x1-x0, y1-y0
+		d := math.Hypot(dx, dy)
+		if d == 0 {
+			continue
+		}
+		nx, ny := -dy/d*w/2, dx/d*w/2
+		b.MoveTo(x0+nx, y0+ny)
+		b.LineTo(x1+nx, y1+ny)
+		b.LineTo(x1-nx, y1-ny)
+		b.LineTo(x0-nx, y0-ny)
+		b.Close()
+	}
+	if len(b.P.Verbs) == 0 {
+		return
+	}
+	c.q.l.SetNode(c.node)
+	c.q.l.FillPath(c.q.uid(c.node, partControl, c.idx), b.P, FillNonZero, SolidPaint(col))
+	c.idx++
+}
+
+// paintNative paints the native face of a control before its children and
+// reports whether it replaced the box's own background and border.
+func (q *painter) paintNative(f *Fragment, g *boxGeom, st *Style) bool {
+	node := f.Node
+	if node == NoNode || st.nat.off {
+		return false
+	}
+	p := q.p
+	t := p.tree
+	if t.Kind(node) != NodeElement {
+		return false
+	}
+	c := p.control(node)
+	if c == nil {
+		return false
+	}
+	switch c.kind {
+	case ckText, ckTextarea, ckButton, ckInputButton, ckSelectMenu, ckSelectList:
+		if st.nat.css {
+			return false
+		}
+	case ckCheckbox, ckRadio, ckRange, ckProgress, ckMeter:
+	default:
+		return false
+	}
+	fc := &faceCtx{q: q, node: node, st: st, g: g, off: p.IsDisabled(node)}
+	fc.active = p.in().active == node
+	bb := g.bb
+	switch c.kind {
+	case ckText, ckTextarea:
+		q.paintShadows(node, st, g)
+		face, edge := rgb8(255, 255, 255), rgb8(118, 118, 118)
+		if fc.off {
+			face, edge = rgba8(235, 235, 235, 0.35), rgba8(118, 118, 118, 0.3)
+		}
+		fc.rrect(bb, 2, face)
+		fc.ring(bb, 2, 1, edge)
+		return true
+	case ckSelectMenu, ckSelectList:
+		q.paintShadows(node, st, g)
+		face, edge := rgb8(255, 255, 255), rgb8(118, 118, 118)
+		if fc.off {
+			face, edge = rgba8(239, 239, 239, 0.3), rgba8(118, 118, 118, 0.3)
+		}
+		fc.rrect(bb, 2, face)
+		fc.ring(bb, 2, 1, edge)
+		return true
+	case ckButton, ckInputButton:
+		q.paintShadows(node, st, g)
+		face, edge := rgb8(239, 239, 239), rgb8(118, 118, 118)
+		switch {
+		case fc.off:
+			face, edge = rgba8(226, 226, 226, 0.6), rgba8(118, 118, 118, 0.3)
+		case fc.active:
+			face = rgb8(245, 245, 245)
+		}
+		fc.rrect(bb, 3, face)
+		fc.ring(bb, 3, 1, edge)
+		return true
+	case ckCheckbox:
+		fc.checkbox(c, bb)
+	case ckRadio:
+		fc.radio(c, bb)
+	case ckRange:
+		fc.rangeFace(bb)
+	case ckProgress:
+		fc.progress(bb)
+	case ckMeter:
+		fc.meter(bb)
+	}
+	return false
+}
+
+// paintNativeAfter paints what lies on top of a control's content: the arrow
+// of a drop-down and the resize handle of a textarea.
+func (q *painter) paintNativeAfter(f *Fragment, g *boxGeom, st *Style) {
+	node := f.Node
+	if node == NoNode || st.nat.off {
+		return
+	}
+	c := q.p.control(node)
+	if c == nil {
+		return
+	}
+	fc := &faceCtx{q: q, node: node, st: st, g: g, off: q.p.IsDisabled(node), idx: 64}
+	bb := g.bb
+	switch c.kind {
+	case ckSelectMenu:
+		col := rgb8(16, 16, 16)
+		if fc.off {
+			col = rgb8(165, 165, 165)
+		}
+		r := bb.X + bb.W
+		cy := bb.Y + bb.H/2
+		fc.stroke([][2]float64{{r - 12.68, cy - 2.82}, {r - 9, cy + 1.6}, {r - 5, cy - 3.2}}, 2, col)
+	case ckTextarea:
+		r, b := bb.X+bb.W, bb.Y+bb.H
+		col := rgb8(102, 102, 102)
+		fc.stroke([][2]float64{{r - 3.5, b - 9.5}, {r - 9.5, b - 3.5}}, 1, col)
+		fc.stroke([][2]float64{{r - 3.5, b - 5.5}, {r - 5.5, b - 3.5}}, 1, col)
+	}
+}
+
+func (c *faceCtx) checkbox(ctl *ctl, bb Rect) {
+	size := math.Min(bb.W, bb.H)
+	r := Rect{bb.X + (bb.W-size)/2, bb.Y + (bb.H-size)/2, size, size}
+	k := size / 13
+	on := ctl.checked || ctl.indet
+	accent := accentOf(c.st)
+	switch {
+	case c.off && on:
+		accent = rgb8(209, 209, 209)
+	case c.off:
+	}
+	if on {
+		c.rrect(r, 2*k, accent)
+	} else {
+		face, edge := rgb8(255, 255, 255), rgb8(118, 118, 118)
+		if c.off {
+			face, edge = rgb8(248, 248, 248), rgb8(209, 209, 209)
+		}
+		c.rrect(r, 2*k, edge)
+		c.rrect(Rect{r.X + k, r.Y + k, r.W - 2*k, r.H - 2*k}, math.Max(0, 2*k-k), face)
+		return
+	}
+	mark := rgb8(255, 255, 255)
+	switch {
+	case c.off:
+		mark = rgb8(237, 237, 237)
+	case isLight(accent):
+		mark = rgb8(0, 0, 0)
+	}
+	if ctl.indet {
+		c.rrect(Rect{r.X + 3*k, r.Y + 5.5*k, 7 * k, 2 * k}, 0, mark)
+		return
+	}
+	pt := func(x, y float64) [2]float64 { return [2]float64{r.X + x*k, r.Y + y*k} }
+	c.stroke([][2]float64{pt(3.2, 6.4), pt(5.5, 8.7), pt(9.7, 2.8)}, 1.9*k, mark)
+}
+
+func (c *faceCtx) radio(ctl *ctl, bb Rect) {
+	size := math.Min(bb.W, bb.H)
+	r := Rect{bb.X + (bb.W-size)/2, bb.Y + (bb.H-size)/2, size, size}
+	k := size / 13
+	face, edge := rgb8(255, 255, 255), rgb8(118, 118, 118)
+	dot := accentOf(c.st)
+	if c.off {
+		face, edge = rgb8(248, 248, 248), rgb8(209, 209, 209)
+		dot = rgb8(209, 209, 209)
+	}
+	if ctl.checked {
+		edge = dot
+	}
+	in := func(d float64) Rect { return Rect{r.X + d, r.Y + d, r.W - 2*d, r.H - 2*d} }
+	c.rrect(r, size/2, edge)
+	c.rrect(in(k), size/2-k, face)
+	if ctl.checked {
+		c.rrect(in(3*k), size/2-3*k, rgb8(255, 255, 255))
+		c.rrect(in((13-7)/2*k), 3.5*k, dot)
+	}
+}
+
+// partRel returns a control part's box relative to the control's own box
+// origin, so it can be placed on the box wherever the painter put it.
+func (c *faceCtx) partRel(part string, bb Rect) (Rect, bool) {
+	p := c.q.p
+	r, ok := p.BoundingClientRect(c.node)
+	if !ok {
+		return Rect{}, false
+	}
+	pr, ok := p.ControlPart(c.node, part)
+	if !ok {
+		return Rect{}, false
+	}
+	return Rect{bb.X + pr.X - r.X, bb.Y + pr.Y - r.Y, pr.W, pr.H}, true
+}
+
+func (c *faceCtx) rangeFace(bb Rect) {
+	accent := accentOf(c.st)
+	fill, track, edge := accent, rgb8(239, 239, 239), rgb8(178, 178, 178)
+	if c.off {
+		fill, track, edge = rgb8(203, 203, 203), rgb8(250, 250, 250), rgb8(210, 210, 210)
+	}
+	cy := bb.Y + bb.H/2
+	tr := Rect{bb.X + 1, cy - 4, bb.W - 2, 8}
+	c.rrect(tr, 4, edge)
+	c.rrect(Rect{tr.X + 1, tr.Y + 1, tr.W - 2, tr.H - 2}, 3, track)
+	th, ok := c.partRel(partSliderThumb, bb)
+	if !ok {
+		th = Rect{bb.X, cy - 8, 16, 16}
+	}
+	cx := th.X + th.W/2
+	rtl := c.st.Direction == DirectionRTL
+	// the part of the track up to the thumb takes the accent colour
+	var fr Rect
+	if rtl {
+		fr = Rect{cx, tr.Y, tr.X + tr.W - cx, tr.H}
+	} else {
+		fr = Rect{tr.X, tr.Y, cx - tr.X, tr.H}
+	}
+	if fr.W > 0 {
+		q := c.q
+		q.l.SetNode(c.node)
+		if q.l.PushClipRoundedRect(q.uid(c.node, partControl, c.idx), tr, uniformRadii(4)) == nil {
+			c.idx++
+			c.rrect(fr, 0, fill)
+			q.l.PopClip()
+		}
+	}
+	d := th.W
+	c.rrect(Rect{cx - d/2, cy - d/2, d, d}, d/2, fill)
+}
+
+func (c *faceCtx) progress(bb Rect) {
+	frac := progressFraction(c.q.p.tree, c.node)
+	h := bb.H
+	rad := h / 2
+	c.rrect(bb, rad, rgb8(178, 178, 178))
+	c.rrect(Rect{bb.X + 1, bb.Y + 1, bb.W - 2, bb.H - 2}, math.Max(0, rad-1), rgb8(239, 239, 239))
+	q := c.q
+	w := 0.0
+	x := bb.X
+	if frac < 0 {
+		// indeterminate: a chunk from 0.24 to 0.44 of the width
+		x = bb.X + 0.24*bb.W
+		w = 0.2 * bb.W
+	} else {
+		w = bb.W * frac
+		if c.st.Direction == DirectionRTL {
+			x = bb.X + bb.W - w
+		}
+	}
+	if w <= 0 {
+		return
+	}
+	q.l.SetNode(c.node)
+	if q.l.PushClipRoundedRect(q.uid(c.node, partControl, c.idx), bb, uniformRadii(rad)) == nil {
+		c.idx++
+		c.rrect(Rect{x, bb.Y, w, bb.H}, 0, accentOf(c.st))
+		q.l.PopClip()
+	}
+}
+
+func (c *faceCtx) meter(bb Rect) {
+	bar, ok := c.partRel(partMeterBar, bb)
+	if !ok {
+		return
+	}
+	c.rrect(bar, 4, rgb8(203, 203, 203))
+	c.rrect(Rect{bar.X + 1, bar.Y + 1, bar.W - 2, bar.H - 2}, 3, rgb8(239, 239, 239))
+	var col Color
+	region := ""
+	switch meterRegion(c.q.p.tree, c.node) {
+	case partMeterOptimum:
+		col, region = rgb8(16, 124, 16), partMeterOptimum
+	case partMeterSubopt:
+		col, region = rgb8(255, 185, 0), partMeterSubopt
+	default:
+		col, region = rgb8(216, 59, 1), partMeterEvenLess
+	}
+	fr, ok := c.partRel(region, bb)
+	if !ok || fr.W <= 0 {
+		return
+	}
+	q := c.q
+	q.l.SetNode(c.node)
+	inner := Rect{bar.X + 1, bar.Y + 1, bar.W - 2, bar.H - 2}
+	if q.l.PushClipRoundedRect(q.uid(c.node, partControl, c.idx), inner, uniformRadii(3)) == nil {
+		c.idx++
+		c.rrect(fr, 0, col)
+		q.l.PopClip()
+	}
+}
+
+// paintPopup paints the open drop-down of a select in the top layer, after
+// everything else and outside every clip (CSS Position 4 section 5.1).
+func (q *painter) paintPopup() {
+	p := q.p
+	sel := p.in().open
+	if sel == NoNode || !p.tree.valid(sel) {
+		return
+	}
+	box, rows, ok := p.popupGeometry(sel)
+	if !ok || len(rows) == 0 {
+		return
+	}
+	st := p.tree.nodes[sel].style
+	if st == nil {
+		return
+	}
+	l := q.l
+	l.SetNode(sel)
+	rad := uniformRadii(2)
+	l.FillRoundedRect(q.uid(sel, partPopup, 0), box, rad, SolidPaint(rgb8(255, 255, 255)))
+	var sides [4]BorderSide
+	for i := range sides {
+		sides[i] = BorderSide{Style: BorderSolid, Width: 1, Color: rgb8(118, 118, 118)}
+	}
+	l.DrawBorder(q.uid(sel, partPopup, 1), box, rad, sides)
+	opts := p.selectOptions(sel)
+	line, _, _ := p.lineBox(st)
+	rowH := line + 4
+	hi := p.in().hi
+	for i, oi := range rows {
+		if oi < 0 || oi >= len(opts) {
+			continue
+		}
+		o := opts[oi]
+		row := Rect{box.X + 1, box.Y + 1 + float64(i)*rowH, box.W - 2, rowH}
+		col := st.Color
+		l.SetNode(o)
+		if oi == hi {
+			l.FillRect(q.uid(o, partPopup, 0), row, SolidPaint(rgb8(25, 103, 210)))
+			col = rgb8(255, 255, 255)
+		} else {
+			l.FillRect(q.uid(o, partPopup, 0), row, SolidPaint(rgb8(255, 255, 255)))
+			if p.IsDisabled(o) {
+				col = rgb8(165, 165, 165)
+			}
+		}
+		label := p.optionLabel(o)
+		run := q.shapeEllipsis(label, st)
+		if run == nil || len(run.Glyphs) == 0 {
+			continue
+		}
+		xs := make([]float64, len(run.Glyphs))
+		cl := make([]int32, len(run.Glyphs))
+		w := 0.0
+		for k := range run.Glyphs {
+			xs[k] = w
+			w += run.Advances[k]
+			cl[k] = int32(run.Clusters[k])
+		}
+		_, met, _ := p.lineBox(st)
+		base := row.Y + (rowH-(met.ascent+met.descent))/2 + met.ascent
+		pen := row.X + 4
+		l.DrawGlyphRun(q.uid(o, partPopup, 1), GlyphRunSpec{
+			Face: run.Face, Size: run.Size, Origin: [2]float64{pen, base}, Color: col,
+			Glyphs: run.Glyphs, X: xs, Clusters: cl, Text: label,
+			Bounds: Rect{pen, base - met.ascent, w, met.ascent + met.descent},
+		})
+	}
+}
+
+// isMenuSelect reports whether a select is a drop-down rather than a listbox.
+func (p *Page) isMenuSelect(id NodeID) bool {
+	c := p.control(id)
+	return c != nil && c.kind == ckSelectMenu
+}

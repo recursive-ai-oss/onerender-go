@@ -73,7 +73,7 @@ func (p *Page) resolvedValue(id NodeID, pseudo, name string, cs0 *onehtml.Comput
 				rfs = root.FontSize
 			}
 			u := unitCtx{fs: st.FontSize, rootFs: rfs, vw: p.opts.Width, vh: p.opts.Height}
-			v = fixupResolved(name, v, fixCtx{styles: p.styles, n: n, cs: cs, u: u})
+			v = fixupResolved(name, v, fixCtx{styles: p.styles, n: n, cs: cs, u: u, used: used})
 			if len(name) > 7 && name[:7] == "border-" && name[len(name)-6:] == "-width" && v == "0px" {
 				// Used widths follow the typed style (inherited widths of
 				// a box whose own style is not none).
@@ -152,8 +152,8 @@ func (p *Page) usedValue(id NodeID, name, computed string) (string, bool) {
 	p.Layout()
 	st := p.tree.Style(id)
 	var fr *Fragment
-	if int(id) < len(p.nodeFrags) {
-		for _, f := range p.nodeFrags[id] {
+	if int(id) < len(p.fragIndex()) {
+		for _, f := range p.fragIndex()[id] {
 			if !f.text && (f.f.Kind == FragBox || f.f.Kind == FragInline) {
 				fr = f.f
 				break

@@ -3,6 +3,7 @@ package onerender
 import (
 	"fmt"
 	"math/rand"
+	"os"
 	"strings"
 	"testing"
 
@@ -45,11 +46,15 @@ var (
 	incSheetInherited = `.c0{font-size:12px}.c1{text-align:center}.c2{font-size:18px;line-height:1.5}.c3{white-space:pre-wrap}.c0 span{font-weight:bold}`
 )
 
+var incFormTags = []string{"button", "input", "textarea", "select", "fieldset", "label", "progress"}
+
 type incGen struct {
 	r      *rand.Rand
 	extra  []string // declarations drawn on top of incStyles
 	sheet  string   // rules added to incSheet
 	nested bool     // allow floats, positioned and atomic boxes inside inline boxes
+	gen    bool     // edits also set the title attribute that generated content reads
+	forms  bool     // markup also holds form controls
 }
 
 func (g incGen) pick(s []string) string { return s[g.r.Intn(len(s))] }
@@ -112,6 +117,9 @@ func (g incGen) fragment(depth int, budget *int, inline bool) string {
 			continue
 		}
 		tag := g.pick(incTags)
+		if g.forms && !inline && g.r.Intn(3) == 0 {
+			tag = g.pick(incFormTags)
+		}
 		if inline {
 			tag = g.pick(incInlineTags)
 		}
@@ -197,7 +205,11 @@ func nodeAt(doc *onehtml.Document, path []int) onehtml.Node {
 // has nothing the edit could address.
 func (g incGen) genOp(cur *onehtml.Document) (op incOp, ok bool) {
 	els, texts := editable(cur)
-	kind := g.r.Intn(incOpKinds)
+	kinds := incOpKinds
+	if g.gen {
+		kinds++
+	}
+	kind := g.r.Intn(kinds)
 	pickEl := func() onehtml.Node { return els[g.r.Intn(len(els))] }
 	inl := func(n onehtml.Node) bool { return n.Is("span") || n.Is("b") }
 	budget := 6
@@ -226,6 +238,8 @@ func (g incGen) genOp(cur *onehtml.Document) (op incOp, ok bool) {
 		return incOp{kind, nodePath(el), g.fragment(2, &budget, inl(el))}, true
 	case kind == 7 && len(els) > 1:
 		return incOp{kind, nodePath(pickEl()), ""}, true
+	case kind == 9 && len(els) > 0:
+		return incOp{kind, nodePath(pickEl()), g.pick(incWords)}, true
 	case kind == 8 && len(texts) > 0:
 		return incOp{kind, nodePath(texts[g.r.Intn(len(texts))]), ""}, true
 	}
@@ -260,6 +274,8 @@ func applyOp(ed *onehtml.Editor, doc *onehtml.Document, op incOp) error {
 		return ed.PrependHTML(n, op.arg)
 	case 7, 8:
 		return ed.Remove(n)
+	case 9:
+		return ed.SetAttribute(n, "title", op.arg)
 	}
 	return nil
 }
@@ -319,9 +335,20 @@ func hitSignature(p *Page, w, h float64) string {
 
 func firstDiff(a, b string) string {
 	al, bl := strings.Split(a, "\n"), strings.Split(b, "\n")
+	if len(al) == len(bl) {
+		var more []string
+		for i := range al {
+			if al[i] != bl[i] && len(more) < 8 {
+				more = append(more, fmt.Sprintf("%d: %s | %s", i, al[i], bl[i]))
+			}
+		}
+		if len(more) > 1 {
+			return "differing lines:\n" + strings.Join(more, "\n")
+		}
+	}
 	for i := 0; i < len(al) && i < len(bl); i++ {
 		if al[i] != bl[i] {
-			return fmt.Sprintf("line %d:\n incremental: %s\n full:        %s", i, al[i], bl[i])
+			return fmt.Sprintf("line %d:\n incremental: %s\n full:        %s\ncontext:\n%s", i, al[i], bl[i], strings.Join(al[max(0, i-6):i], "\n"))
 		}
 	}
 	return fmt.Sprintf("line counts differ: %d vs %d", len(al), len(bl))
@@ -330,7 +357,7 @@ func firstDiff(a, b string) string {
 // runIncremental drives one seed: sets random change sets and compares after
 // each. viewportSizes makes some sets also resize the viewport.
 func runIncremental(t *testing.T, seed int64, sets int, resize bool, mode incMode) {
-	g := incGen{r: rand.New(rand.NewSource(seed)), extra: mode.extra, sheet: mode.sheet, nested: mode.nested}
+	g := incGen{r: rand.New(rand.NewSource(seed)), extra: mode.extra, sheet: mode.sheet, nested: mode.nested, gen: mode.gen, forms: mode.forms}
 	fonts := loadTestFonts(t)
 	src := g.document()
 	doc := parseHTML(t, src)
@@ -405,6 +432,8 @@ type incMode struct {
 	extra  []string
 	sheet  string
 	nested bool
+	gen    bool
+	forms  bool
 }
 
 // The next tests each add one class of declarations. They are pinned to bugs
@@ -412,23 +441,70 @@ type incMode struct {
 // with ONERENDER_KNOWN_BUGS=1 to see the failure).
 
 func TestIncrementalInheritedStyle(t *testing.T) {
-	knownBug(t, "restyling a block in place leaves the font and text properties of its direct text boxes stale (TestRestyleReachesText)")
 	incrementalMode(t, 2000, false, incMode{extra: incInherited, sheet: incSheetInherited})
 }
 
 func TestIncrementalAbsolute(t *testing.T) {
-	knownBug(t, "a relayout drops an absolutely positioned box whose containing block lies outside the reused subtree (TestAbsoluteSurvivesSiblingEdit)")
 	incrementalMode(t, 3000, true, incMode{extra: incAbsolute})
 }
 
 func TestIncrementalFloats(t *testing.T) {
-	knownBug(t, "a relayout leaves the root height of a document with floats stale (TestFloatCleanupHeight)")
 	incrementalMode(t, 4000, true, incMode{extra: incFloats, sheet: incSheetFloats})
 }
 
 func TestIncrementalNestedOutOfInline(t *testing.T) {
-	knownBug(t, "a text change inside a float or inline-block that sits in an inline box is not laid out again (TestNestedInInlineEdit)")
 	incrementalMode(t, 5000, false, incMode{extra: []string{"float:left", "display:inline-block", "position:absolute;top:2px;left:3px"}, nested: true})
+}
+
+// incSheetAttrs styles generated content: text, attributes, counters and
+// list items, so edits reach them through classes, structure and attributes.
+const incSheetAttrs = `.c0::before{content:attr(title) "-";color:red}.c1::after{content:" +" counter(n) " ";display:inline-block;width:20px}` +
+	`.c2{counter-increment:n;display:list-item;margin-left:20px}.c3::before{content:counter(n) ". "}.c3{counter-reset:n 3}` +
+	`.c0 span::after{content:"\"" attr(title)}.c2::marker{color:blue}div::first-line{font-weight:bold}p::before{content:open-quote}`
+
+// TestIncrementalGeneratedAttrs adds pseudo-elements, counters, list items and
+// attr() content to the generated documents.
+func TestIncrementalGeneratedAttrs(t *testing.T) {
+	incrementalMode(t, 6000, true, incMode{extra: []string{"counter-increment:n", "display:list-item", "counter-reset:n", "display:inline"}, sheet: incSheetAttrs, gen: true})
+}
+
+// TestIncrementalForms mixes form controls into the documents. It still finds
+// a case (seed 8023) where the incremental page's root is shorter than a full
+// layout's with every element's box equal, so it runs only on request:
+// ONERENDER_FORMS_MODE=1.
+func TestIncrementalForms(t *testing.T) {
+	if os.Getenv("ONERENDER_FORMS_MODE") == "" {
+		t.Skip("open divergence; set ONERENDER_FORMS_MODE=1 to run")
+	}
+	incrementalMode(t, 8000, true, incMode{forms: true})
+}
+
+// A textarea's text is its default value: editing the text changes the box.
+func TestTextareaTextEdit(t *testing.T) {
+	doc := parseHTML(t, `<body style="margin:0"><textarea style="width:100px">first</textarea></body>`)
+	p := NewPage(Options{Width: 480, Height: 360, Fonts: loadTestFonts(t)})
+	if err := p.LoadDocument(doc); err != nil {
+		t.Fatal(err)
+	}
+	p.Layout()
+	txt := nodeAt(doc, []int{1, 0, 0})
+	ed := doc.Edit()
+	if err := ed.ReplaceText(txt, "one two three four five six seven eight nine ten eleven twelve thirteen"); err != nil {
+		t.Fatal(err)
+	}
+	cs := ed.Commit()
+	if err := p.Update(cs.New, cs); err != nil {
+		t.Fatal(err)
+	}
+	p.Layout()
+	full := NewPage(Options{Width: 480, Height: 360, Fonts: loadTestFonts(t)})
+	if err := full.LoadDocument(cs.New); err != nil {
+		t.Fatal(err)
+	}
+	full.Layout()
+	if a, b := dumpGeometry(p), dumpGeometry(full); a != b {
+		t.Fatalf("incremental geometry differs from a full layout\n%s", firstDiff(a, b))
+	}
 }
 
 func incrementalMode(t *testing.T, base int64, resize bool, m incMode) {
@@ -446,7 +522,6 @@ func replaceText(n int, s string) func(*onehtml.Editor, *onehtml.Document) {
 }
 
 func TestRestyleReachesText(t *testing.T) {
-	knownBug(t, "restyling a block in place leaves the font of its direct text stale")
 	// CSS 2.2 section 15.7: font-size is inherited, so the text follows its parent.
 	src := `<body><div id=x style="font-size:20px">hello</div></body>`
 	setStyle := func(ed *onehtml.Editor, d *onehtml.Document) {
@@ -458,7 +533,6 @@ func TestRestyleReachesText(t *testing.T) {
 }
 
 func TestAbsoluteSurvivesSiblingEdit(t *testing.T) {
-	knownBug(t, "an absolutely positioned box is dropped when a later sibling is laid out again")
 	// CSS 2.2 section 10.1: the containing block is the initial one here, so
 	// editing text elsewhere must not change where the box is.
 	src := `<body><div><p style="position:absolute;right:0;bottom:0;width:30px;height:30px"></p></div><div>a</div></body>`
@@ -468,7 +542,6 @@ func TestAbsoluteSurvivesSiblingEdit(t *testing.T) {
 }
 
 func TestFloatCleanupHeight(t *testing.T) {
-	knownBug(t, "removing a child leaves the root height stale in a document with a float")
 	src := `<body><ul><div style="float:left;width:60px"></div></ul><div><p>x</p></div></body>`
 	remove := func(ed *onehtml.Editor, d *onehtml.Document) { _ = ed.Remove(nodeAt(d, []int{1, 1, 0})) }
 	if diff := editDiff(t, src, remove); diff != "" {
@@ -477,7 +550,6 @@ func TestFloatCleanupHeight(t *testing.T) {
 }
 
 func TestNestedInInlineEdit(t *testing.T) {
-	knownBug(t, "a text change inside a float or inline-block that sits in an inline box is not laid out again")
 	for _, src := range []string{
 		`<body><b><span style="float:left">x</span></b></body>`,
 		`<body><b><span style="display:inline-block">x</span></b></body>`,
@@ -489,7 +561,6 @@ func TestNestedInInlineEdit(t *testing.T) {
 }
 
 func TestResizeReevaluatesViewportStyles(t *testing.T) {
-	knownBug(t, "SetViewport does not restyle, so vh, vw and media queries keep the old viewport until the document is loaded again")
 	for _, src := range []string{
 		`<body style="margin:0"><div id=a style="height:50vh;width:25vw"></div></body>`,
 		`<style>#a{height:20px}@media (min-width:400px){#a{height:80px}}</style><body style="margin:0"><div id=a></div></body>`,
@@ -511,4 +582,11 @@ func TestResizeReevaluatesViewportStyles(t *testing.T) {
 			t.Errorf("%s\n%s", src, firstDiff(a, b))
 		}
 	}
+}
+
+// A float inside a list item waits for the item's top edge; laying out the
+// item's marker must not place it. This seed found the marker placing the
+// float at its own origin, which a repeat layout then moved.
+func TestIncrementalFloatInListItem(t *testing.T) {
+	runIncremental(t, 5059, 14, false, incMode{extra: []string{"float:left", "display:inline-block", "position:absolute;top:2px;left:3px"}, nested: true})
 }

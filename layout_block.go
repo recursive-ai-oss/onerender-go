@@ -76,9 +76,39 @@ func (c *layoutCtx) layoutBlock(b *Box, in flowIn) blockOut {
 		b.bars = barSet{}
 		return c.layoutBlockBox(b, in)
 	}
-	bars := barSet{v: forced.v || auto.v && b.bars.v, h: forced.h || auto.h && b.bars.h}
+	// The search for the bars starts from the forced ones whatever the box
+	// showed last, so a box laid out again reaches the bars a first layout
+	// reaches. While it runs, the box's intrinsic sizes follow the bars being
+	// tried.
+	entry := b.bars
+	bars := forced
+	if b.clean() && b.cache.valid {
+		// Nothing changed in the box: its last layout is the answer if the
+		// constraints are the same, and it was reached the same way.
+		bars = barSet{v: forced.v || auto.v && entry.v, h: forced.h || auto.h && entry.h}
+	}
 	var out blockOut
+	// A repeat starts from the state the first pass started from: the boxes
+	// the earlier pass left pending for outer containing blocks, and the
+	// floats it queued, are made again by the new pass.
+	pendLens := make([]int, len(c.pend))
+	for i := range c.pend {
+		pendLens[i] = len(c.pend[i])
+	}
+	fqLen := len(c.fq)
 	for iter := 0; ; iter++ {
+		if iter > 0 {
+			for i, n := range pendLens {
+				c.pend[i] = c.pend[i][:n]
+			}
+			if len(c.fq) > fqLen {
+				c.fq = c.fq[:fqLen]
+			}
+		}
+		if b.bars != bars {
+			b.bars = bars
+			b.intr.valid = false
+		}
 		c.barBox, c.barSt = b, bars
 		out = c.layoutBlockBox(b, in)
 		c.barBox = nil
@@ -94,6 +124,10 @@ func (c *layoutCtx) layoutBlock(b *Box, in flowIn) blockOut {
 	}
 	if bars != b.bars {
 		b.bars = bars
+		b.intr.valid = false
+	}
+	if bars != entry {
+		c.p.flipped = append(c.p.flipped, b)
 		// A box with a bar is wider in intrinsic sizes too.
 		for a := b; a != nil; a = a.Parent {
 			a.intr.valid = false
@@ -136,6 +170,7 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 		}
 	}
 	if c.depth >= c.lim.MaxDepth {
+		c.p.limitHit("depth")
 		return c.emptyBlock(b, in, &e)
 	}
 	c.work++
@@ -147,7 +182,15 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 	indefBefore, hUseBefore := c.indef, c.hUse
 
 	floatsBefore := len(in.bfc.floats)
-	pendBefore := c.pendTotal()
+	fqBefore := len(c.fq)
+	// Absolutely positioned boxes that this block leaves pending for an outer
+	// containing block are recorded in its cache, so that reusing the cache
+	// registers them again. pendTop is the open containing block they join
+	// (unless they are fixed, which join the outermost).
+	pendTop, pendTopN, pendRootN := len(c.pend)-1, 0, 0
+	if pendTop >= 0 {
+		pendTopN, pendRootN = len(c.pend[pendTop]), len(c.pend[0])
+	}
 	cbForAbs := isRoot || isAbsContainingBlock(st)
 	if cbForAbs {
 		c.pend = append(c.pend, nil)
@@ -662,14 +705,22 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 		}
 	}
 	if cbForAbs {
-		list := c.pend[len(c.pend)-1]
-		c.pend = c.pend[:len(c.pend)-1]
-		c.pendFix = c.pendFix[:len(c.pendFix)-1]
 		cb := Rect{e.bl + room.l, e.bt, math.Max(0, bw-e.bl-e.br-room.l-room.r), math.Max(0, bh-e.bt-e.bb-room.bottom)}
 		if isRoot {
 			cb = Rect{c.vl - bx, -by, c.vw, c.vh}
 		}
-		c.resolveAbs(list, b, boxFrag, cb)
+		// The level stays on the stack while its boxes are placed: a fixed
+		// box inside one of them belongs to the nearest level that contains
+		// fixed boxes, which may be this one, and is placed in the next
+		// round (CSS Positioned Layout 3 section 3.2).
+		top := len(c.pend) - 1
+		for len(c.pend[top]) > 0 {
+			list := c.pend[top]
+			c.pend[top] = nil
+			c.resolveAbs(list, b, boxFrag, cb)
+		}
+		c.pend = c.pend[:top]
+		c.pendFix = c.pendFix[:top]
 	}
 	if scrollsAxis(ovx) || scrollsAxis(ovy) {
 		boxFrag.scr = makeScrollData(boxFrag, &e, room, bars, ovx, ovy)
@@ -689,6 +740,15 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 		out.x = c.vl + ml
 	}
 	_ = startOfFlow
+	var escaped []pendingPos
+	if pendTop >= 0 {
+		if !cbForAbs {
+			escaped = append(escaped, c.pend[pendTop][pendTopN:]...)
+		}
+		if pendTop > 0 {
+			escaped = append(escaped, c.pend[0][pendRootN:]...)
+		}
+	}
 
 	// Cache. Floats a block adds to a shared context are replayed.
 	if b.cache.valid && wasClean {
@@ -700,7 +760,7 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 	} else {
 		b.cache2.valid = false
 	}
-	b.cache = layoutCache{valid: true, key: key, frag: boxFrag, dx: bx - in.cbX, dTop: by - in.y, dBot: by + bh - in.y, endStrut: endStrut, through: through, cleared: cleared, hFree: !hDef, hSpec: hDef && st.AspectRatio == 0, pctDep: c.indef != indefBefore, hUse: c.hUse != hUseBefore}
+	b.cache = layoutCache{valid: true, key: key, frag: boxFrag, dx: bx - in.cbX, dTop: by - in.y, dBot: by + bh - in.y, endStrut: endStrut, through: through, cleared: cleared, hFree: !hDef, hSpec: hDef && st.AspectRatio == 0, pctDep: c.indef != indefBefore, hUse: c.hUse != hUseBefore, pending: escaped}
 	if !bfcRoot {
 		if floatsBefore == 0 && len(in.bfc.floats) > 0 {
 			b.cache.floats = append([]floatRec(nil), in.bfc.floats...)
@@ -714,24 +774,13 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 			b.cache.valid = false
 		}
 	}
-	if c.pendTotal() > pendBefore {
-		// This box handed absolutely positioned boxes to a containing block
-		// further out. A replay from the cache would not hand them over
-		// again, so the box is laid out afresh next time.
+	if len(c.fq) > fqBefore {
+		// A float of this block is still waiting for a top edge that a later
+		// sibling settles; replaying the cache would not queue it again.
 		b.cache.valid = false
 	}
 	b.dirty, b.sub = false, false
 	return out
-}
-
-// pendTotal counts the absolutely positioned boxes waiting for a containing
-// block to complete.
-func (c *layoutCtx) pendTotal() int {
-	n := 0
-	for _, l := range c.pend {
-		n += len(l)
-	}
-	return n
 }
 
 func originYOrNaN(oy float64, known bool) float64 { return oy }
@@ -837,6 +886,16 @@ func (c *layoutCtx) fromCache(ca *layoutCache, in flowIn) blockOut {
 	}
 	out := blockOut{frag: ca.frag, x: in.cbX + ca.dx, topY: in.y + ca.dTop, botY: in.y + ca.dBot, endStrut: ca.endStrut, through: ca.through, cleared: ca.cleared}
 	out.frag.absX, out.frag.absY = out.x, out.topY
+	for _, pd := range ca.pending {
+		if len(c.pend) == 0 {
+			break
+		}
+		idx := len(c.pend) - 1
+		if pd.fixed {
+			idx = 0
+		}
+		c.pend[idx] = append(c.pend[idx], pd)
+	}
 	for _, f := range ca.floats {
 		f.x0 += in.cbX
 		f.x1 += in.cbX

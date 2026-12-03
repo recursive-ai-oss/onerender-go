@@ -408,8 +408,15 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 			}
 		case itAtomic:
 			// Atomic inlines break before and after like ideographs, unless
-			// nowrap forbids it.
-			if !it.st.NoWrap {
+			// nowrap forbids it. What counts is the white-space of the line
+			// the object sits in, not the object's own: a text field's
+			// white-space: pre does not stop a line from breaking before it
+			// (CSS Text 3 section 5.1).
+			nowrap := b.Style.NoWrap
+			if it.parent >= 0 {
+				nowrap = pa.items[it.parent].st.NoWrap
+			}
+			if !nowrap {
 				pa.brk[it.s] |= 1
 				pa.brk[it.e] |= 1
 			} else {
@@ -518,6 +525,11 @@ func (c *layoutCtx) layoutAtomic(b *Box, it *item, in inlineIn) {
 			// Layout 1 section 8.5).
 			base = f.baseline
 		}
+	}
+	if cc2 != nil && cc2.kind == ckSelectList {
+		// A listbox sits 3px above its bottom margin edge on the line, whatever
+		// it holds (observed in browsers).
+		base = f.H - 3
 	}
 	if cc := c.p.control(b.Node); cc != nil && cc.kind == ckRange {
 		base = f.H // a slider sits on its bottom border edge, whatever it holds
