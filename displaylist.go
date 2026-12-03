@@ -215,8 +215,17 @@ func (r Radii) Limit(w, h float64) Radii {
 }
 
 // Matrix is a 2D affine transform: x' = a*x + c*y + e, y' = b*x + d*y + f,
-// stored as [a b c d e f]. A transform item's matrix maps the content's space
-// to its parent's; transform-origin is already folded in.
+// stored as [a b c d e f], the order of CSS matrix(), SVG and canvas
+// transforms. A point is a column vector multiplied from the left, and
+// [Matrix.Mul] composes in the usual way, so m.Mul(n) applies n first. It
+// holds the same six numbers in the same order as oneimage's Matrix3x2, but
+// composes the other way round: oneimage's m.Mul(n) applies m first. A
+// transform item's matrix maps the content's space to its parent's;
+// transform-origin is already folded in.
+//
+// [Matrix3D] lists its sixteen numbers in the order of CSS matrix3d(), which
+// is column by column, and the two types agree: a Matrix [a b c d e f] is the
+// Matrix3D [a b 0 0, c d 0 0, 0 0 1 0, e f 0 1].
 type Matrix [6]float64
 
 // IdentityMatrix is the matrix that changes nothing.
@@ -228,9 +237,30 @@ func (m Matrix) Mul(n Matrix) Matrix { return Matrix(affine(m).mul(affine(n))) }
 // Apply maps a point.
 func (m Matrix) Apply(x, y float64) (float64, float64) { return affine(m).apply(x, y) }
 
-// Matrix3D is a 4x4 matrix in row-vector form (the point is a row vector
-// multiplied from the left), as CSS matrix3d() lists it: element [4*r+c].
+// Matrix3D is a 4x4 transform. Its sixteen numbers are in the order CSS
+// matrix3d() lists them: the first four are the first column, and so on, so
+// the translation is [12], [13], [14]. Read as a row-major matrix (element
+// [4*r+c]) it is in row-vector form: a point (x, y, z, 1) is multiplied from
+// the left, x' = x*m[0] + y*m[4] + z*m[8] + m[12]. [Matrix3D.Mul] composes as
+// [Matrix.Mul] does.
 type Matrix3D [16]float64
+
+// IdentityMatrix3D is the matrix that changes nothing.
+var IdentityMatrix3D = Matrix3D{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1}
+
+// Mul returns the matrix that applies n first and then m.
+func (m Matrix3D) Mul(n Matrix3D) Matrix3D { return Matrix3D(mat4(m).mul(mat4(n))) }
+
+// Apply maps the point (x, y, z) and returns the homogeneous result
+// (x', y', z', w). Divide by w for the projected point; w is 1 unless the
+// matrix has perspective, and is not positive for a point behind the viewer.
+func (m Matrix3D) Apply(x, y, z float64) (px, py, pz, w float64) {
+	px = float64(m[0]*x) + float64(m[4]*y) + float64(m[8]*z) + m[12]
+	py = float64(m[1]*x) + float64(m[5]*y) + float64(m[9]*z) + m[13]
+	pz = float64(m[2]*x) + float64(m[6]*y) + float64(m[10]*z) + m[14]
+	w = float64(m[3]*x) + float64(m[7]*y) + float64(m[11]*z) + m[15]
+	return
+}
 
 // PaintKind says how a fill is coloured.
 type PaintKind uint8

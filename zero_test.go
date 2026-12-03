@@ -104,3 +104,22 @@ func TestDisplayListStickyErrAndKinds(t *testing.T) {
 		t.Error("Clear kept the error")
 	}
 }
+
+func TestMatrix3DMulApply(t *testing.T) {
+	tr := IdentityMatrix3D
+	tr[12], tr[13] = 10, 20
+	sc := IdentityMatrix3D
+	sc[0], sc[5] = 2, 3
+	// sc.Mul(tr) applies tr first: (1,1) -> (11,21) -> (22,63)
+	x, y, z, w := sc.Mul(tr).Apply(1, 1, 0)
+	if x != 22 || y != 63 || z != 0 || w != 1 {
+		t.Errorf("sc.Mul(tr).Apply = %v %v %v %v", x, y, z, w)
+	}
+	m := Matrix{2, 0, 0, 3, 10, 20}
+	m3 := Matrix3D{2, 0, 0, 0, 0, 3, 0, 0, 0, 0, 1, 0, 10, 20, 0, 1}
+	ax, ay := m.Apply(4, 5)
+	bx, by, _, _ := m3.Apply(4, 5, 0)
+	if ax != bx || ay != by {
+		t.Errorf("Matrix and Matrix3D disagree: %v,%v and %v,%v", ax, ay, bx, by)
+	}
+}
