@@ -61,6 +61,8 @@ type Rect struct{ X, Y, W, H float64 }
 // A Page is not safe for concurrent use.
 type Page struct {
 	ppool    *paintPool // working memory of Paint, kept between paints
+	paras    []*para    // paragraphs laid out, kept for their storage
+	lctx     *layoutCtx // the layout context of the last pass, kept for its storage
 	hit      hitPool    // working memory of hit testing
 	opts     Options
 	tree     *Tree
@@ -225,7 +227,12 @@ func (p *Page) Layout() {
 			// The viewport's scrollbars narrow the initial containing block, and
 			// what the layout then needs decides which bars show.
 			room := barRoomFor(vst, oy, bars, p.opts.Scrollbars)
-			c := &layoutCtx{p: p, fonts: p.fonts, vw: p.opts.Width - room.l - room.r, vh: p.opts.Height - room.bottom, vl: room.l, ts: p.ts, lim: p.limits}
+			c := p.lctx
+			if c == nil {
+				c = &layoutCtx{}
+				p.lctx = c
+			}
+			*c = layoutCtx{p: p, fonts: p.fonts, vw: p.opts.Width - room.l - room.r, vh: p.opts.Height - room.bottom, vl: room.l, ts: p.ts, lim: p.limits, pend: c.pend[:0], pendFix: c.pendFix[:0]}
 			in := flowIn{bfc: &bfcState{}, cbX: 0, cbW: c.vw, cbH: c.vh, cbHDef: true, y: 0}
 			out := c.layoutBlock(p.rootBox, in)
 			p.work = c.work

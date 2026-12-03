@@ -340,6 +340,9 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 	}
 
 	var kids []*Fragment
+	if n := len(b.Children); n > 1 {
+		kids = make([]*Fragment, 0, n) // one allocation, not a growing series
+	}
 	hasContent := false
 	var firstBase, lastBase float64
 	haveBase := false
