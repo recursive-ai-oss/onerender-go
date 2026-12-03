@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"iter"
 	"math"
+	"strconv"
 )
 
 // The display list is what the painter produces and every backend consumes:
@@ -91,6 +92,26 @@ const (
 	ItemPushHost        ItemKind = 41
 	ItemPopHost         ItemKind = 42
 )
+
+var itemKindNames = map[ItemKind]string{
+	ItemFillRect: "FillRect", ItemFillRoundedRect: "FillRoundedRect", ItemFillPath: "FillPath",
+	ItemBorder: "Border", ItemBoxShadow: "BoxShadow", ItemImage: "Image", ItemGlyphRun: "GlyphRun", ItemSVG: "SVG",
+	ItemPushClipRect: "PushClipRect", ItemPushClipRRect: "PushClipRRect", ItemPushClipPath: "PushClipPath",
+	ItemPopClip: "PopClip", ItemPushTransform: "PushTransform", ItemPopTransform: "PopTransform",
+	ItemPushGroup: "PushGroup", ItemPopGroup: "PopGroup", ItemBeginTag: "BeginTag", ItemEndTag: "EndTag",
+	ItemPushFilter: "PushFilter", ItemPopFilter: "PopFilter", ItemPushMask: "PushMask", ItemPopMask: "PopMask",
+	ItemPushMaskLayer: "PushMaskLayer", ItemPopMaskLayer: "PopMaskLayer", ItemBackdropFilter: "BackdropFilter",
+	ItemPushTransform3D: "PushTransform3D", ItemPushHost: "PushHost", ItemPopHost: "PopHost",
+}
+
+// String returns the name of the kind without the Item prefix, such as
+// "FillRect", and "ItemKind(n)" for a number that is no kind.
+func (k ItemKind) String() string {
+	if n, ok := itemKindNames[k]; ok {
+		return n
+	}
+	return "ItemKind(" + strconv.Itoa(int(k)) + ")"
+}
 
 // IsPush reports whether the kind opens a scope.
 func (k ItemKind) IsPush() bool {
