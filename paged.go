@@ -970,6 +970,13 @@ func (pg *paginator) collect(strip *Fragment) *Fragmenter {
 	fr := collectBreaks(strip, FragmentPages, pg.p.limits.MaxBoxDepth, pg.nameFn)
 	ext, content := fragmentExtents(strip, pg.p.limits.MaxBoxDepth)
 	fr.contentEnd, fr.sliceOverflow = math.Max(content, ext), true
+	if b := strip.Box; b != nil && b.Style.Display == DisplayBlock && b.Style.Height.IsAuto() && (b.Style.MinHeight.IsAuto() || b.Style.MinHeight.Px == 0) &&
+		strip.padT+strip.contH >= strip.H-fragEps && fr.contentEnd > 0 && fr.contentEnd < fr.length-fragEps {
+		// A root of automatic height that is only block flow ends where its
+		// last box ends; what hangs below that is the box's margin, which never
+		// makes a page of its own (observed in browsers).
+		fr.length = fr.contentEnd
+	}
 	return fr
 }
 

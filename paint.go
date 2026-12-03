@@ -72,6 +72,10 @@ type scopeNode struct {
 	link string
 	lang string
 	cs   [2]int
+	// elem is the element name the tag was made for; scope the scope
+	// attribute of a th.
+	elem  string
+	scope string
 }
 
 type opKind uint8
@@ -338,7 +342,7 @@ func (q *painter) pushScope(s *scopeNode) {
 			}
 		case scopeTag:
 			if q.tags {
-				ok = l.BeginTag(q.uid(s.node, partTag, 0), TagData{Role: s.role, Alt: s.alt, Link: s.link, Lang: s.lang, ColSpan: s.cs[0], RowSpan: s.cs[1]}) == nil
+				ok = l.BeginTag(q.uid(s.node, partTag, 0), TagData{Role: s.role, Element: s.elem, Alt: s.alt, Link: s.link, Lang: s.lang, Scope: s.scope, ColSpan: s.cs[0], RowSpan: s.cs[1]}) == nil
 			}
 		}
 	} else {
@@ -715,6 +719,14 @@ func (q *painter) tagScope(f *Fragment, parent *scopeNode) *scopeNode {
 		return parent
 	}
 	t := q.p.tree
+	// A list marker's text is the label of its item (ISO 32000-1 14.8.4.3.3).
+	if owner, which := t.PseudoOf(f.Node); which == PseudoMarker && f.Node == t.PseudoNode(owner, PseudoMarker) {
+		n := &scopeNode{parent: parent, kind: scopeTag, node: f.Node, role: TagLbl, elem: "::marker", depth: 1}
+		if parent != nil {
+			n.depth = parent.depth + 1
+		}
+		return n
+	}
 	if t.Kind(f.Node) != NodeElement {
 		return parent
 	}
@@ -723,7 +735,7 @@ func (q *painter) tagScope(f *Fragment, parent *scopeNode) *scopeNode {
 	if role == "" {
 		return parent
 	}
-	n := &scopeNode{parent: parent, kind: scopeTag, node: f.Node, role: role}
+	n := &scopeNode{parent: parent, kind: scopeTag, node: f.Node, role: role, elem: tag}
 	n.depth = 1
 	if parent != nil {
 		n.depth = parent.depth + 1
@@ -731,8 +743,18 @@ func (q *painter) tagScope(f *Fragment, parent *scopeNode) *scopeNode {
 	switch tag {
 	case "img":
 		n.alt, _ = t.Attr(f.Node, "alt")
+		if r, _ := t.Attr(f.Node, "role"); n.alt == "" || r == "presentation" || r == "none" {
+			// An image with no description is decoration, not content.
+			n.role, n.alt = TagArtifact, ""
+		}
 	case "a":
 		n.link, _ = t.Attr(f.Node, "href")
+		n.alt, _ = t.Attr(f.Node, "aria-label")
+	case "svg":
+		n.alt, _ = t.Attr(f.Node, "aria-label")
+	case "th":
+		n.scope, _ = t.Attr(f.Node, "scope")
+		n.scope = asciiLower(n.scope)
 	}
 	if l, ok := t.Attr(f.Node, "lang"); ok {
 		n.lang = l
