@@ -18,9 +18,9 @@ type FlexWrap uint8
 
 // The values of flex-wrap.
 const (
-	FlexNoWrap FlexWrap = iota
-	FlexWrapOn
-	FlexWrapReverse
+	FlexWrapNowrap FlexWrap = iota
+	FlexWrapWrap
+	FlexWrapWrapReverse
 )
 
 // AlignKind is a value of the box alignment properties (CSS Box Alignment 3
@@ -101,9 +101,9 @@ func parseFlexComputed(st *Style, get func(string) string) {
 	}
 	switch get("flex-wrap") {
 	case "wrap":
-		f.Wrap = FlexWrapOn
+		f.Wrap = FlexWrapWrap
 	case "wrap-reverse":
-		f.Wrap = FlexWrapReverse
+		f.Wrap = FlexWrapWrapReverse
 	}
 	f.Grow = numOr(get("flex-grow"), 0)
 	f.Shrink = numOr(get("flex-shrink"), 1)

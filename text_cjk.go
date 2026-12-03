@@ -15,25 +15,25 @@ type TextSpacingTrim uint8
 
 // The text-spacing-trim behaviours.
 const (
-	// TrimNormal trims fullwidth punctuation next to other punctuation. It
+	// TextSpacingTrimNormal trims fullwidth punctuation next to other punctuation. It
 	// stands for normal, space-first, trim-start, trim-both and auto: the
 	// line-edge parts of those values are not implemented.
-	TrimNormal TextSpacingTrim = iota
-	// TrimSpaceAll sets every fullwidth punctuation glyph fullwidth.
-	TrimSpaceAll
-	// TrimAll sets fullwidth opening, closing and middle dot punctuation
+	TextSpacingTrimNormal TextSpacingTrim = iota
+	// TextSpacingTrimSpaceAll sets every fullwidth punctuation glyph fullwidth.
+	TextSpacingTrimSpaceAll
+	// TextSpacingTrimAll sets fullwidth opening, closing and middle dot punctuation
 	// half-width wherever it stands.
-	TrimAll
+	TextSpacingTrimAll
 )
 
 func parseSpacingTrim(v string) TextSpacingTrim {
 	switch asciiLower(trimSpace(v)) {
 	case "space-all":
-		return TrimSpaceAll
+		return TextSpacingTrimSpaceAll
 	case "trim-all":
-		return TrimAll
+		return TextSpacingTrimAll
 	}
-	return TrimNormal
+	return TextSpacingTrimNormal
 }
 
 type punctClass uint8
@@ -83,10 +83,10 @@ func cjkPunct(r rune) punctClass {
 func trimHalf(ps []byte, o int, mode TextSpacingTrim) bool {
 	r, n := utf8.DecodeRune(ps[o:])
 	cls := cjkPunct(r)
-	if cls == punctNone || mode == TrimSpaceAll {
+	if cls == punctNone || mode == TextSpacingTrimSpaceAll {
 		return false
 	}
-	if mode == TrimAll {
+	if mode == TextSpacingTrimAll {
 		return true
 	}
 	switch cls {
@@ -120,11 +120,11 @@ func haltFeatures(feats []onefont.Feature) []onefont.Feature {
 // would not otherwise fit (CSS Text 4 section 8.5: normal). The hanging part
 // counts as trailing space: a line may end with it past the edge.
 func (c *layoutCtx) closingTrail(pa *para, it *item, a *atom) {
-	if a.kind != aText || a.p == nil || a.e <= a.s || it.st == nil || it.st.TextSpacingTrim != TrimNormal {
+	if a.kind != aText || a.p == nil || a.e <= a.s || it.st == nil || it.st.TextSpacingTrim != TextSpacingTrimNormal {
 		return
 	}
 	r, n := utf8.DecodeLastRune(pa.ps[a.s:a.e])
-	if r < 0x2000 || cjkPunct(r) != punctClosing || trimHalf(pa.ps, a.e-n, TrimNormal) {
+	if r < 0x2000 || cjkPunct(r) != punctClosing || trimHalf(pa.ps, a.e-n, TextSpacingTrimNormal) {
 		return
 	}
 	adv := a.p.xAt(a.e) - a.p.xAt(a.e-n)

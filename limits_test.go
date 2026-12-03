@@ -34,7 +34,7 @@ func TestTreeNodeLimit(t *testing.T) {
 	if tr.Live() != 100 || refused != 401 {
 		t.Errorf("live %d, refused %d; want 100 and 401", tr.Live(), refused)
 	}
-	if got := p.DiagnosticReport().Counts[DiagLimitExceeded]; got == 0 {
+	if got := p.DiagnosticReport().Count(DiagLimitExceeded); got == 0 {
 		t.Error("no limit-exceeded diagnostic")
 	}
 	// A NoNode handle is accepted everywhere and does nothing.
@@ -161,8 +161,8 @@ func TestDiagnosticReportIsBounded(t *testing.T) {
 	if r.Capacity != 256 || len(r.Entries) != 256 || r.Dropped != 745 || r.Total() != 1001 {
 		t.Errorf("capacity %d, kept %d, dropped %d", r.Capacity, len(r.Entries), r.Dropped)
 	}
-	if r.Counts[DiagInvalidValue] != 1000 || r.Counts[DiagMissingGlyph] != 1 {
-		t.Errorf("counts %v", r.Counts)
+	if r.Count(DiagInvalidValue) != 1000 || r.Count(DiagMissingGlyph) != 1 {
+		t.Errorf("counts invalid %d glyph %d", r.Count(DiagInvalidValue), r.Count(DiagMissingGlyph))
 	}
 	for i := 0; i < 10000; i++ {
 		b.once(DiagUnsupported, fmt.Sprint("u", i))
@@ -181,11 +181,11 @@ func TestMissingResourceDiagnostic(t *testing.T) {
 	if err := p.Paint(l, PaintOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	if got := p.DiagnosticReport().Counts[DiagMissingResource]; got != 2 {
+	if got := p.DiagnosticReport().Count(DiagMissingResource); got != 2 {
 		t.Errorf("missing-resource diagnostics = %d, want 2 (%v)", got, p.Diagnostics())
 	}
 	p.Layout()
-	if got := p.DiagnosticReport().Counts[DiagMissingResource]; got != 2 {
+	if got := p.DiagnosticReport().Count(DiagMissingResource); got != 2 {
 		t.Errorf("a repeat noted the same url again: %d", got)
 	}
 }
@@ -316,7 +316,7 @@ func TestLayoutWorkLimitDegradesGracefully(t *testing.T) {
 	if err := p.LayoutContext(context.Background()); err != nil {
 		t.Fatalf("the work limit is not an error: %v", err)
 	}
-	if p.DiagnosticReport().Counts[DiagLimitExceeded] == 0 {
+	if p.DiagnosticReport().Count(DiagLimitExceeded) == 0 {
 		t.Error("no limit-exceeded diagnostic after the work limit")
 	}
 	if p.work > 60 {
@@ -331,12 +331,12 @@ func TestDisplayListLimits(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i := 0; i < 16; i++ {
-		if err := l.PushMaskLayer(ItemID(10+i), MaskAlpha, CompositeAdd); err != nil {
+		if err := l.PushMaskLayer(ItemID(10+i), MaskAlpha, MaskCompositeAdd); err != nil {
 			t.Fatalf("layer %d: %v", i, err)
 		}
 		l.PopMaskLayer()
 	}
-	if err := l.PushMaskLayer(99, MaskAlpha, CompositeAdd); !errors.Is(err, ErrLimit) {
+	if err := l.PushMaskLayer(99, MaskAlpha, MaskCompositeAdd); !errors.Is(err, ErrLimit) {
 		t.Errorf("17th mask layer: %v", err)
 	}
 	// Filter operations: 32 and a blur of 4096 are fine; one more is a limit.
@@ -354,12 +354,12 @@ func TestDisplayListLimits(t *testing.T) {
 	if err := l.PushFilter(4, []FilterOp{{Kind: FilterBlur, A: 4097}}); !errors.Is(err, ErrLimit) {
 		t.Errorf("blur 4097: %v", err)
 	}
-	if err := l.PushFilter(5, nil); !errors.Is(err, ErrStructure) {
+	if err := l.PushFilter(5, nil); !errors.Is(err, ErrListStructure) {
 		t.Errorf("empty filter chain: %v", err)
 	}
 	// Tag strings: counted over the whole list.
 	l = NewDisplayList()
-	l.strings = MaxStrings - 2
+	l.strings = ListMaxStrings - 2
 	if err := l.BeginTag(1, TagData{Role: TagFigure, Alt: "a", Link: "b"}); err != nil {
 		t.Errorf("tag at the string limit: %v", err)
 	}
@@ -388,7 +388,7 @@ func TestPaintNestingPastTheScopeLimitIsNoted(t *testing.T) {
 	if err := p.Paint(l, PaintOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	if p.DiagnosticReport().Counts[DiagLimitExceeded] == 0 {
+	if p.DiagnosticReport().Count(DiagLimitExceeded) == 0 {
 		t.Error("no limit-exceeded diagnostic for 1000 nested clips")
 	}
 	if l.OpenDepth() != 0 {

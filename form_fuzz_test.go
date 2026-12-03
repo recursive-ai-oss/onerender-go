@@ -61,22 +61,22 @@ func FuzzEditing(f *testing.F) {
 			}
 			switch {
 			case r < 0x20:
-				mods := 0
+				var mods Modifiers
 				if r&1 != 0 {
 					mods |= ModShift
 				}
 				if r&2 != 0 {
 					mods |= ModControl
 				}
-				p.KeyDown(KeyInput{Key: keys[int(r>>2)%len(keys)], Mods: mods})
+				p.KeyDown(KeyInput{Key: keys[int(r>>2)%len(keys)], Modifiers: mods})
 			case r == 0x7f:
-				p.KeyDown(KeyInput{Key: "z", Mods: ModControl})
+				p.KeyDown(KeyInput{Key: "z", Modifiers: ModControl})
 			default:
 				p.InsertText(string(r))
 			}
 			if r == 0x1f {
-				p.Pointer(PointerInput{Action: "down", X: box.X + float64(i%50), Y: box.Y + 3})
-				p.Pointer(PointerInput{Action: "up", X: box.X + float64(i%50), Y: box.Y + 3})
+				p.Pointer(PointerInput{Action: PointerDown, X: box.X + float64(i%50), Y: box.Y + 3})
+				p.Pointer(PointerInput{Action: PointerUp, X: box.X + float64(i%50), Y: box.Y + 3})
 			}
 			st, _ := p.State(c)
 			n := utf16Len(st.Value)

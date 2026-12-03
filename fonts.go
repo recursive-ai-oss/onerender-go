@@ -1,23 +1,11 @@
 package onerender
 
 import (
-	"errors"
+	"context"
 	"sort"
 	"strings"
 
 	"recursiveai.org/go/onefont"
-)
-
-// FaceStyle is the font-style a registered face stands for.
-type FaceStyle uint8
-
-// The styles a face can be registered as.
-const (
-	// FaceStyleFromFont reads the style from the font's own tables.
-	FaceStyleFromFont FaceStyle = iota
-	FaceStyleNormal
-	FaceStyleItalic
-	FaceStyleOblique
 )
 
 // FaceOptions describe a face registered with [Fonts.AddFace]. A zero field
@@ -30,8 +18,12 @@ type FaceOptions struct {
 	// weight it is registered with; only an @font-face rule with a weight
 	// range opens the axis.
 	Weight float64
-	// Style is the face's font-style.
-	Style FaceStyle
+	// Style is the face's font-style, used when StyleSet is true; otherwise
+	// the style is read from the font's own tables.
+	Style FontStyle
+	// StyleSet says Style is meant, so that an explicit normal can differ
+	// from "read it from the font".
+	StyleSet bool
 	// Stretch is the face's width as a percentage (100 is normal).
 	Stretch float64
 }
@@ -56,8 +48,8 @@ type FontFace struct {
 
 	wMin, wMax float64
 	sMin, sMax float64
-	style      FaceStyle // FaceStyleNormal, Italic or Oblique
-	oMin, oMax float64   // oblique angle range in degrees
+	style      FontStyle
+	oMin, oMax float64 // oblique angle range in degrees
 	ranges     []uniRange
 	fallback   bool // chosen by character only, never by name
 	optional   bool // from an opt-in package
@@ -109,12 +101,12 @@ type Fonts struct {
 	sysFB    []*FontFace
 }
 
-// MaxFaces is the most faces a [Fonts] takes; [Fonts.Add] and friends
+// MaxFontFaces is the most faces a [Fonts] takes; [Fonts.Add] and friends
 // return [ErrTooManyFaces] past it.
-const MaxFaces = 4096
+const MaxFontFaces = 4096
 
-// ErrTooManyFaces is returned when a Fonts is full.
-var ErrTooManyFaces = errors.New("onerender: too many font faces")
+// ErrTooManyFaces is returned when a Fonts is full. It matches [ErrLimit].
+var ErrTooManyFaces error = &limitError{"onerender: too many font faces"}
 
 // Len returns the number of registered faces, fallback-only faces included.
 func (f *Fonts) Len() int { return len(f.faces) + len(f.fallback) }
@@ -125,13 +117,22 @@ func (f *Fonts) Len() int { return len(f.faces) + len(f.fallback) }
 // must not change afterwards. A file that cannot be read gives a
 // *[FontLoadError]; a file none of whose faces is usable gives [ErrNoFonts].
 func (f *Fonts) Add(data []byte) (int, error) {
-	return f.add(data, FaceOptions{}, false, false)
+	return f.add(context.Background(), data, FaceOptions{}, false, false)
+}
+
+// AddContext is [Fonts.Add] that stops when ctx is done and returns the
+// context's error with the number of faces added so far. The context is
+// checked before the container is unpacked and before each face of a
+// collection is read; unpacking one WOFF2 file, which the limits keep to
+// 64 MiB, is not interrupted. A nil ctx never cancels.
+func (f *Fonts) AddContext(ctx context.Context, data []byte) (int, error) {
+	return f.add(ctx, data, FaceOptions{}, false, false)
 }
 
 // AddFace registers the first face of a font file under the properties in o;
 // a zero field in o is read from the font. A WOFF or WOFF2 file is unpacked.
 func (f *Fonts) AddFace(data []byte, o FaceOptions) error {
-	_, err := f.add(data, o, false, false)
+	_, err := f.add(context.Background(), data, o, false, false)
 	return err
 }
 
@@ -140,10 +141,15 @@ func (f *Fonts) AddFace(data []byte, o FaceOptions) error {
 // alias or generic keyword selects them; only a font-family that spells their
 // exact family name does. The default symbol font is registered this way.
 func (f *Fonts) AddFallback(data []byte) (int, error) {
-	return f.add(data, FaceOptions{}, true, false)
+	return f.add(context.Background(), data, FaceOptions{}, true, false)
 }
 
-func (f *Fonts) add(data []byte, o FaceOptions, fallback, optional bool) (int, error) {
+func (f *Fonts) add(ctx context.Context, data []byte, o FaceOptions, fallback, optional bool) (int, error) {
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return 0, err
+		}
+	}
 	sfnt, err := unwrapFont(data, FontLimits{}.filled(), true)
 	if err != nil {
 		return 0, err
@@ -164,7 +170,12 @@ func (f *Fonts) add(data []byte, o FaceOptions, fallback, optional bool) (int, e
 	var firstErr error
 	added := 0
 	for i := 0; i < n; i++ {
-		if f.Len() >= MaxFaces {
+		if ctx != nil {
+			if err := ctx.Err(); err != nil {
+				return added, err
+			}
+		}
+		if f.Len() >= MaxFontFaces {
 			return added, ErrTooManyFaces
 		}
 		face, err := parseSfntFace(sfnt, i)
@@ -229,17 +240,17 @@ func newFontFace(face *onefont.Face, o FaceOptions) *FontFace {
 	}
 	ff.sMin, ff.sMax = s, s
 	ff.style = o.Style
-	if ff.style == FaceStyleFromFont {
-		ff.style = FaceStyleNormal
+	if !o.StyleSet {
+		ff.style = FontStyleNormal
 		if m.IsItalic {
-			ff.style = FaceStyleItalic
+			ff.style = FontStyleItalic
 			if m.ItalicAngle != 0 && face.Subfamily() != "" && containsFold(face.Subfamily(), "oblique") {
-				ff.style = FaceStyleOblique
+				ff.style = FontStyleOblique
 			}
 		}
 	}
 	ff.oMin, ff.oMax = 14, 14
-	if ff.style == FaceStyleOblique && m.ItalicAngle != 0 {
+	if ff.style == FontStyleOblique && m.ItalicAngle != 0 {
 		a := -float64(m.ItalicAngle)
 		ff.oMin, ff.oMax = a, a
 	}
@@ -252,7 +263,7 @@ func newFontFace(face *onefont.Face, o FaceOptions) *FontFace {
 func (ff *FontFace) sync() {
 	ff.Weight = int(ff.wMin)
 	ff.Stretch = ff.sMin
-	ff.Italic = ff.style != FaceStyleNormal
+	ff.Italic = ff.style != FontStyleNormal
 }
 
 func widthClassPercent(c int) float64 {

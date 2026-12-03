@@ -35,8 +35,8 @@ func ExamplePage_AddEventListener() {
 	}, onerender.ListenerOptions{})
 	page.DispatchEvent(btn, &onerender.Event{Type: "click", Bubbles: true})
 	// Output:
-	// capture on outer, phase 1
-	// at the button, phase 2
+	// capture on outer, phase capturing
+	// at the button, phase at-target
 }
 
 // Type into a text field and read the value back.

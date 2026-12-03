@@ -89,7 +89,7 @@ func applyTransform(s string, t TextTransform, prevLetter *bool) string {
 // applyTransformMap is applyTransform that also appends, for every output
 // byte, the byte offset in s of the character it came from.
 func applyTransformMap(s string, t TextTransform, prevLetter *bool, m *[]int32) string {
-	if t == TransformNone {
+	if t == TextTransformNone {
 		if len(s) > 0 {
 			r, _ := utf8.DecodeLastRuneInString(s)
 			*prevLetter = isWordChar(r)
@@ -105,17 +105,17 @@ func applyTransformMap(s string, t TextTransform, prevLetter *bool, m *[]int32) 
 	for si, r := range s {
 		before := len(out)
 		switch t {
-		case TransformUppercase:
+		case TextTransformUppercase:
 			if r == 'ß' {
 				out = append(out, 'S', 'S')
 			} else {
 				out = utf8.AppendRune(out, unicode.ToUpper(r))
 			}
 			*prevLetter = isWordChar(r)
-		case TransformLowercase:
+		case TextTransformLowercase:
 			out = utf8.AppendRune(out, unicode.ToLower(r))
 			*prevLetter = isWordChar(r)
-		case TransformCapitalize:
+		case TextTransformCapitalize:
 			if !*prevLetter && unicode.IsLetter(r) {
 				out = utf8.AppendRune(out, unicode.ToTitle(r))
 			} else {
@@ -162,7 +162,7 @@ func collapseTextMap(dst []byte, s string, mode WhiteSpaceCollapse, prevSpace *b
 		}
 	}
 	switch mode {
-	case CollapsePreserve, CollapseBreakSpaces:
+	case WhiteSpaceCollapsePreserve, WhiteSpaceCollapseBreakSpaces:
 		for i := 0; i < len(s); i++ {
 			c := s[i]
 			if c == '\r' {
@@ -180,7 +180,7 @@ func collapseTextMap(dst []byte, s string, mode WhiteSpaceCollapse, prevSpace *b
 			*prevSpace = last == '\n' || last == '\r'
 		}
 		return dst
-	case CollapsePreserveBreaks:
+	case WhiteSpaceCollapsePreserveBreaks:
 		for i := 0; i < len(s); i++ {
 			c := s[i]
 			switch c {
@@ -301,7 +301,7 @@ func (c *layoutCtx) shapePieces(ps []byte, s, e int, st *Style, levels []onefont
 				} else {
 					var m []int32
 					prev := false
-					up := applyTransformMap(string(ps[x:y]), TransformUppercase, &prev, &m)
+					up := applyTransformMap(string(ps[x:y]), TextTransformUppercase, &prev, &m)
 					out = c.shapeSpan(out, chain, ps, x, y, up, m, smallCapsSize(size), feats, st, lv)
 				}
 				x = y
@@ -323,7 +323,7 @@ func (c *layoutCtx) shapeSpanScript(out []*piece, chain *fontChain, ps []byte, x
 	if m == nil && strings.Contains(text, "\u2044") && chain.primary != nil && chain.primary.hasGSUBFeature("frac") {
 		return c.shapeFractions(out, chain, ps, x, y, text, size, feats, st, lv)
 	}
-	if m == nil && st.TextSpacingTrim != TrimSpaceAll && hasWidePunct(text) {
+	if m == nil && st.TextSpacingTrim != TextSpacingTrimSpaceAll && hasWidePunct(text) {
 		// Punctuation that text-spacing-trim sets half-width is shaped on its
 		// own with the halt feature (CSS Text 4 section 8.5.1).
 		for a := x; a < y; {

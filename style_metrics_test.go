@@ -58,7 +58,7 @@ b</pre><div style="line-height:1.5;font-size:20px"><code id=b>x</code></div></bo
 func TestInvalidDeclarationsRaiseDiagnostics(t *testing.T) {
 	p := newTestPage(t, `<p style="--x:1px;width:var(--x) var(--x)">a</p><p style="--x:2px;width:var(--x) var(--x)">b</p><p style="width:3px">c</p>`, 400, 300)
 	p.Layout()
-	if got := p.DiagnosticReport().Counts[DiagInvalidValue]; got != 2 {
+	if got := p.DiagnosticReport().Count(DiagInvalidValue); got != 2 {
 		t.Errorf("invalid-value diagnostics = %d, want 2", got)
 	}
 }
@@ -73,7 +73,7 @@ func BenchmarkInvalidDeclarations1000(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {
 		p := newTestPage(b, src, 800, 600)
-		if p.DiagnosticReport().Counts[DiagInvalidValue] != 1000 {
+		if p.DiagnosticReport().Count(DiagInvalidValue) != 1000 {
 			b.Fatal("missing diagnostics")
 		}
 	}

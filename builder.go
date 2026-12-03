@@ -14,8 +14,9 @@ var (
 	// letters, digits, "-", "_", "." and ":", starting with a letter.
 	ErrBadTag = errors.New("onerender: invalid element name")
 	// ErrTreeLimit is returned when a node, its depth or its text would pass the
-	// builder's [TreeLimits]. The node is dropped and the tree is unchanged.
-	ErrTreeLimit = errors.New("onerender: tree limit reached")
+	// tree limits in [Limits]. The node is dropped and the tree is unchanged.
+	// It matches [ErrLimit].
+	ErrTreeLimit error = &limitError{"onerender: tree limit reached"}
 	// ErrCycle is returned by [Builder.Move] when the new parent is the node
 	// itself or lies inside it.
 	ErrCycle = errors.New("onerender: a node cannot move into itself")
@@ -23,31 +24,6 @@ var (
 	// text node.
 	ErrNotElement = errors.New("onerender: not an element")
 )
-
-// TreeLimits bound a [Builder]'s tree. A zero field means the default.
-type TreeLimits struct {
-	// MaxNodes is the most live nodes, elements and text (default 2,000,000).
-	MaxNodes int
-	// MaxDepth is the deepest nesting, the root being depth 1 (default
-	// 1,048,576).
-	MaxDepth int
-	// MaxText is the most text, in UTF-16 units over all text nodes (default
-	// 33,554,432).
-	MaxText int
-}
-
-func (l TreeLimits) withDefaults() TreeLimits {
-	if l.MaxNodes <= 0 {
-		l.MaxNodes = 2_000_000
-	}
-	if l.MaxDepth <= 0 {
-		l.MaxDepth = 1 << 20
-	}
-	if l.MaxText <= 0 {
-		l.MaxText = 33_554_432
-	}
-	return l
-}
 
 // BuildNode is a handle to a node of a [Builder]. The zero value names no
 // node. A handle stays valid until its node is removed; the slot is then
@@ -229,14 +205,12 @@ type bnode struct {
 // A Builder is not safe for concurrent use.
 type Builder struct {
 	page   *Page
-	lim    TreeLimits
 	nodes  []bnode
 	free   []int32
 	root   int32
 	live   int
 	text   int
 	names  map[string]BuildNode
-	diag   []string
 	queue  []int32
 	moved  bool // a node moved since the last flush
 	shadow shadow
@@ -247,7 +221,6 @@ type Builder struct {
 func NewBuilder(opts Options) *Builder {
 	opts.NoUserAgentStyles, opts.keepFormLook = true, true
 	b := &Builder{page: NewPage(opts), root: -1}
-	b.lim = TreeLimits{}.withDefaults()
 	b.nodes = make([]bnode, 1, 64) // slot 0 is never a node
 	return b
 }
@@ -257,27 +230,9 @@ func NewBuilder(opts Options) *Builder {
 // the builder, which reads and replaces them.
 func (b *Builder) Page() *Page { return b.page }
 
-// SetLimits sets the tree limits; zero fields take the defaults. Nodes
-// already in the tree are not removed by a lower limit.
-func (b *Builder) SetLimits(l TreeLimits) { b.lim = l.withDefaults() }
-
-// Limits returns the limits in force.
-func (b *Builder) Limits() TreeLimits { return b.lim }
-
-// Diagnostics returns what the builder refused or dropped, in order, at most
-// 64 entries.
-func (b *Builder) Diagnostics() []string { return b.diag }
-
-func (b *Builder) note(s string) {
-	for _, d := range b.diag {
-		if d == s {
-			return
-		}
-	}
-	if len(b.diag) < 64 {
-		b.diag = append(b.diag, s)
-	}
-}
+// note records, once, that a limit cut something off, in the page's
+// diagnostics ([Page.Diagnostics]).
+func (b *Builder) note(what string) { b.page.limitHit(what) }
 
 // Count returns the number of live nodes.
 func (b *Builder) Count() int { return b.live }
@@ -299,8 +254,8 @@ func (b *Builder) handle(idx int32) BuildNode { return BuildNode{idx, b.nodes[id
 func (b *Builder) Valid(n BuildNode) bool { return b.get(n) != nil }
 
 func (b *Builder) alloc(x bnode) (int32, error) {
-	if b.live >= b.lim.MaxNodes {
-		b.note("limit reached: tree nodes")
+	if b.live >= b.page.limits.MaxTreeNodes {
+		b.note("tree nodes")
 		return 0, ErrTreeLimit
 	}
 	x.live, x.dom = true, -1
@@ -353,8 +308,6 @@ func validTag(s string) bool {
 	}
 	return true
 }
-
-func utf16Units(s string) int { return utf16Len(s) }
 
 // AddRoot starts a new tree with root element tag, dropping the nodes there
 // were. The root is usually "html" with "head" and "body" as its first two
@@ -415,12 +368,12 @@ func (b *Builder) addNode(parent, before BuildNode, x bnode) (BuildNode, error) 
 		}
 		at = b.indexIn(p, before.idx)
 	}
-	if int(p.depth)+1 > b.lim.MaxDepth {
-		b.note("limit reached: tree depth")
+	if int(p.depth)+1 > b.page.limits.MaxTreeDepth {
+		b.note("tree depth")
 		return BuildNode{}, ErrTreeLimit
 	}
-	if x.isText && b.text+utf16Units(x.text) > b.lim.MaxText {
-		b.note("limit reached: tree text")
+	if x.isText && b.text+len(x.text) > b.page.limits.MaxTreeText {
+		b.note("tree text")
 		return BuildNode{}, ErrTreeLimit
 	}
 	x.parent, x.depth = parent.idx, p.depth+1
@@ -433,7 +386,7 @@ func (b *Builder) addNode(parent, before BuildNode, x bnode) (BuildNode, error) 
 	copy(p.kids[at+1:], p.kids[at:])
 	p.kids[at] = idx
 	if x.isText {
-		b.text += utf16Units(x.text)
+		b.text += len(x.text)
 	}
 	b.markKids(parent.idx)
 	b.markAttrs(idx)
@@ -496,8 +449,8 @@ func (b *Builder) Move(n, parent, before BuildNode) error {
 	if before != (BuildNode{}) && (b.get(before) == nil || b.nodes[before.idx].parent != parent.idx || before == n) {
 		return ErrBadNode
 	}
-	if int(p.depth)+b.height(n.idx) > b.lim.MaxDepth {
-		b.note("limit reached: tree depth")
+	if int(p.depth)+b.height(n.idx) > b.page.limits.MaxTreeDepth {
+		b.note("tree depth")
 		return ErrTreeLimit
 	}
 	b.moved = true
@@ -587,7 +540,7 @@ func (b *Builder) Remove(n BuildNode) error {
 		y := &b.nodes[i]
 		st = append(st, y.kids...)
 		if y.isText {
-			b.text -= utf16Units(y.text)
+			b.text -= len(y.text)
 		}
 		if y.name != "" && b.names[y.name] == b.handle(i) {
 			delete(b.names, y.name)
@@ -659,11 +612,11 @@ func (b *Builder) SetText(n BuildNode, text string) error {
 	if !x.isText {
 		return ErrNotElement
 	}
-	if nt := b.text - utf16Units(x.text) + utf16Units(text); nt > b.lim.MaxText {
-		b.note("limit reached: tree text")
+	if nt := b.text - len(x.text) + len(text); nt > b.page.limits.MaxTreeText {
+		b.note("tree text")
 		return ErrTreeLimit
 	}
-	b.text += utf16Units(text) - utf16Units(x.text)
+	b.text += len(text) - len(x.text)
 	x.text = text
 	b.markAttrs(n.idx)
 	b.refreshControlHost(x.parent)

@@ -38,7 +38,7 @@ func TestWheelChainsAndShiftAndCancel(t *testing.T) {
 	p := newTestPage(t, scrollDoc, 400, 300)
 	box := byID(t, p, "box")
 	// Shift turns the vertical wheel into a horizontal one.
-	p.Wheel(WheelInput{X: 50, Y: 50, DY: 30, Mods: ModShift})
+	p.Wheel(WheelInput{X: 50, Y: 50, DY: 30, Modifiers: ModShift})
 	if x, _ := p.ScrollOffset(box); x != 30 {
 		t.Errorf("shift+wheel scrollLeft = %v, want 30", x)
 	}
@@ -140,9 +140,9 @@ func TestPointerEventOrder(t *testing.T) {
 	p.SetEventObserver(func(e *Event) {
 		seen = append(seen, e.Type)
 	})
-	p.Pointer(PointerInput{Action: "move", X: 10, Y: 10})
-	p.Pointer(PointerInput{Action: "down", X: 10, Y: 10})
-	p.Pointer(PointerInput{Action: "up", X: 10, Y: 10})
+	p.Pointer(PointerInput{Action: PointerMove, X: 10, Y: 10})
+	p.Pointer(PointerInput{Action: PointerDown, X: 10, Y: 10})
+	p.Pointer(PointerInput{Action: PointerUp, X: 10, Y: 10})
 	got := strings.Join(seen, " ")
 	for _, want := range []string{"pointerover", "pointerenter", "mouseover", "pointermove", "mousemove", "pointerdown", "mousedown", "pointerup", "mouseup", "click"} {
 		if !strings.Contains(" "+got+" ", " "+want+" ") {

@@ -40,7 +40,7 @@ func (p *Page) control(id NodeID) *ctl {
 // inside a control.
 func inheritedStyle(parent *Style) *Style {
 	s := NewStyle()
-	s.Direction, s.Bidi = parent.Direction, BidiNormal
+	s.Direction, s.Bidi = parent.Direction, UnicodeBidiNormal
 	s.Color = parent.Color
 	s.FontFamily, s.FontSize, s.FontWeight, s.FontStyle, s.FontStretch = parent.FontFamily, parent.FontSize, parent.FontWeight, parent.FontStyle, parent.FontStretch
 	s.FontNoSynthWeight, s.FontNoSynthStyle, s.FontNoKerning, s.FontNoLigatures = parent.FontNoSynthWeight, parent.FontNoSynthStyle, parent.FontNoKerning, parent.FontNoLigatures
@@ -505,7 +505,7 @@ func (p *Page) setOptgroupLabel(id NodeID, c *ctl) {
 	}
 	st := inheritedStyle(t.nodes[id].style)
 	st.Display = DisplayBlock
-	st.Padding[Left], st.Padding[Right], st.Padding[Bottom] = PxLength(2), PxLength(2), PxLength(1)
+	st.Padding[EdgeLeft], st.Padding[EdgeRight], st.Padding[EdgeBottom] = PxLength(2), PxLength(2), PxLength(1)
 	st.MinHeight = PxLength(math.Floor(1.2 * st.FontSize))
 	if c.kidPH == NoNode || !t.valid(c.kidPH) {
 		c.kidPH = t.newElem("div", st)

@@ -29,12 +29,16 @@ const (
 	PhaseBubbling
 )
 
-// Modifier bits of Event.Modifiers, as UI Events' modifier state.
+// Modifiers is the set of modifier keys held during an input, as UI Events'
+// modifier state. The zero value is none held.
+type Modifiers uint8
+
+// The modifier bits of [Modifiers].
 const (
-	ModAlt     = 1
-	ModControl = 2
-	ModMeta    = 4
-	ModShift   = 8
+	ModAlt Modifiers = 1 << iota
+	ModControl
+	ModMeta
+	ModShift
 )
 
 // Event is a DOM event. One struct carries the fields of every kind
@@ -64,7 +68,7 @@ type Event struct {
 	// Mouse and pointer events.
 	ClientX, ClientY, PageX, PageY, ScreenX, ScreenY float64
 	Button, Buttons, Detail                          int
-	Modifiers                                        int
+	Modifiers                                        Modifiers
 	RelatedTarget                                    NodeID
 	PointerID                                        int
 	PointerType                                      string

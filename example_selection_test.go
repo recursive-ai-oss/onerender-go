@@ -52,9 +52,9 @@ func exampleNode(page *onerender.Page, id string) onerender.NodeID {
 // the clipboard follow what a browser gives.
 func ExamplePage_SelectedText() {
 	page := examplePage(`<body style="margin:0;font:16px Liberation Sans"><p style="margin:0">First line</p><p style="margin:0">Second line</p>`, 300, 100)
-	page.Pointer(onerender.PointerInput{Action: "down", X: 1, Y: 8})
-	page.Pointer(onerender.PointerInput{Action: "move", X: 250, Y: 24})
-	page.Pointer(onerender.PointerInput{Action: "up", X: 250, Y: 24})
+	page.Pointer(onerender.PointerInput{Action: onerender.PointerDown, X: 1, Y: 8})
+	page.Pointer(onerender.PointerInput{Action: onerender.PointerMove, X: 250, Y: 24})
+	page.Pointer(onerender.PointerInput{Action: onerender.PointerUp, X: 250, Y: 24})
 	fmt.Printf("%q\n", page.SelectedText())
 	clip := &clipboard{}
 	page.SetClipboard(clip)
@@ -178,7 +178,7 @@ func ExamplePage_Composition() {
 	page.CompositionUpdate("ni", 2)
 	c, _ := page.Composition()
 	_, hasRect := page.CompositionRect()
-	fmt.Println(page.IsComposing(), c.Start, c.End, c.Text, hasRect)
+	fmt.Println(page.Composing(), c.Start, c.End, c.Text, hasRect)
 	// Output: true 0 2 ni true
 }
 

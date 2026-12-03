@@ -1,6 +1,7 @@
 package onerender
 
 import (
+	"context"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -9,7 +10,7 @@ import (
 )
 
 // FontLimits bound what [LoadFont] reads before it allocates. A zero field
-// takes its default.
+// takes its default, which [DefaultLimits] shows in its Fonts field.
 type FontLimits struct {
 	// MaxInputBytes is the largest file accepted (default 32 MiB).
 	MaxInputBytes int
@@ -21,22 +22,15 @@ type FontLimits struct {
 	MaxTables int
 }
 
-// Default font limits.
-const (
-	DefaultMaxFontInput   = 32 << 20
-	DefaultMaxFontDecoded = 64 << 20
-	DefaultMaxFontTables  = 256
-)
-
 func (l FontLimits) filled() FontLimits {
 	if l.MaxInputBytes <= 0 {
-		l.MaxInputBytes = DefaultMaxFontInput
+		l.MaxInputBytes = 32 << 20
 	}
 	if l.MaxDecodedBytes <= 0 {
-		l.MaxDecodedBytes = DefaultMaxFontDecoded
+		l.MaxDecodedBytes = 64 << 20
 	}
 	if l.MaxTables <= 0 {
-		l.MaxTables = DefaultMaxFontTables
+		l.MaxTables = 256
 	}
 	return l
 }
@@ -94,6 +88,13 @@ func (e *FontLoadError) Error() string {
 	return s
 }
 
+// Is reports whether target is [ErrLimit] and the status is [FontInputTooLarge]
+// or [FontLimitExceeded]: a font stopped by a [FontLimits] bound is a limit
+// error like any other.
+func (e *FontLoadError) Is(target error) bool {
+	return target == ErrLimit && (e.Status == FontInputTooLarge || e.Status == FontLimitExceeded)
+}
+
 // Unwrap returns the reader's error.
 func (e *FontLoadError) Unwrap() error { return e.Err }
 
@@ -110,9 +111,27 @@ func fontErr(s FontLoadStatus, detail string, err error) *FontLoadError {
 // [FontUnsupportedFormat]; add collections with [Fonts.Add]. The bytes must
 // not change while the face is in use. The error is a *[FontLoadError].
 func LoadFont(data []byte, lim FontLimits) (*onefont.Face, error) {
+	return LoadFontContext(context.Background(), data, lim)
+}
+
+// LoadFontContext is [LoadFont] that returns the context's error if ctx is
+// done before the container is unpacked or before the face is read. Unpacking
+// one WOFF2 file, which the limits keep to 64 MiB, is not interrupted. A nil
+// ctx never cancels.
+func LoadFontContext(ctx context.Context, data []byte, lim FontLimits) (*onefont.Face, error) {
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+	}
 	sfnt, err := unwrapFont(data, lim.filled(), false)
 	if err != nil {
 		return nil, err
+	}
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 	}
 	return parseSfntFace(sfnt, 0)
 }

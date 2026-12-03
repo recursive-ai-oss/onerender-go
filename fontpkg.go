@@ -1,6 +1,7 @@
 package onerender
 
 import (
+	"context"
 	"sort"
 	"sync"
 )
@@ -88,6 +89,19 @@ func NewRegisteredFonts() *Fonts {
 	return f
 }
 
+// NewFonts returns a [Fonts] holding exactly the packages given, in the order
+// given, without consulting the process-wide registry. A library uses it to
+// get the same fonts whatever else the host program imports; the registry
+// belongs to the main program. A package that fails to load is skipped, as
+// [Fonts.AddPackage] does; use that method to see the error.
+func NewFonts(pkgs ...FontPackage) *Fonts {
+	f := &Fonts{}
+	for _, p := range pkgs {
+		f.AddPackage(p)
+	}
+	return f
+}
+
 // AddPackage registers the faces of every file of p according to its kind. A
 // file already added under the same name is skipped, so a package that ships
 // a file another one does is harmless. It returns the number of faces added
@@ -105,7 +119,7 @@ func (f *Fonts) AddPackage(p FontPackage) (int, error) {
 		case PackageFallback:
 			k, err = f.AddFallback(file.Data)
 		case PackageOptional:
-			k, err = f.add(file.Data, FaceOptions{}, false, true)
+			k, err = f.add(context.Background(), file.Data, FaceOptions{}, false, true)
 		default:
 			k, err = f.Add(file.Data)
 		}

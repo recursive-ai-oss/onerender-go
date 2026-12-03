@@ -13,6 +13,12 @@ import (
 func (r *renderer) run() {
 	items := r.l.Items()
 	for i := 0; i < len(items) && r.err == nil; i++ {
+		if r.ctx != nil && i&63 == 0 {
+			if err := r.ctx.Err(); err != nil {
+				r.fail(err)
+				break
+			}
+		}
 		it := &items[i]
 		switch k := it.Kind; {
 		case k.IsPush():

@@ -32,10 +32,10 @@ type GradientSpec struct {
 	Angle    float64
 	ToSet    bool
 	ToX, ToY int8
-	// Radial: Circle or ellipse; SizeKw is 0 for explicit RX and RY, else
-	// 1 closest-side, 2 farthest-side, 3 closest-corner, 4 farthest-corner.
+	// Radial: Circle or ellipse; SizeKw is [ExtentExplicit] for explicit RX
+	// and RY, else the extent keyword.
 	Circle     bool
-	SizeKw     uint8
+	SizeKw     RadialExtent
 	RX, RY     Length
 	PosX, PosY Length // radial and conic centre
 	From       float64
@@ -59,31 +59,101 @@ func (b BgImage) IsNone() bool { return b.URL == "" && b.Gradient == nil }
 // avail is the positioning area minus the image size.
 type BgPos struct{ Pct, Px float64 }
 
+// Repeat is how a background or mask image repeats along one axis
+// (CSS Backgrounds 3 section 3.4). The zero value is repeat.
+type Repeat uint8
+
 // The repeat styles of one axis.
 const (
-	RepeatRepeat uint8 = iota
+	RepeatRepeat Repeat = iota
 	RepeatSpace
 	RepeatRound
 	RepeatNone
 )
 
-// The painting areas of background-clip and background-origin.
+// Area is a reference box: the area background-clip, background-origin,
+// transform-box, overflow-clip-margin and clip-path refer to. The zero value
+// is the border box.
+type Area uint8
+
+// The reference boxes.
 const (
-	AreaBorder uint8 = iota
+	AreaBorder Area = iota
 	AreaPadding
 	AreaContent
+	// AreaText is background-clip: text, the glyph shapes.
 	AreaText
+	// AreaMargin is the margin box, which only clip-path names.
+	AreaMargin
+
+	// areaUnset marks a clip-path with no reference box written.
+	areaUnset Area = 255
+)
+
+// SizeKeyword is the keyword form of background-size and mask-size. The zero
+// value is explicit: the size comes from the width and height fields.
+type SizeKeyword uint8
+
+// The size keywords.
+const (
+	SizeExplicit SizeKeyword = iota
+	SizeCover
+	SizeContain
+)
+
+// RadialExtent is the size keyword of a radial gradient's ending shape (CSS
+// Images 3 section 3.2) or of a clip-path circle or ellipse radius. The zero
+// value means the radii are explicit.
+type RadialExtent uint8
+
+// The radial extents.
+const (
+	ExtentExplicit RadialExtent = iota
+	ExtentClosestSide
+	ExtentFarthestSide
+	ExtentClosestCorner
+	ExtentFarthestCorner
+)
+
+// BorderImageRepeat is how border-image-repeat treats an axis (CSS Backgrounds
+// 3 section 6.5). The zero value is stretch.
+type BorderImageRepeat uint8
+
+// The border-image repeat modes.
+const (
+	BorderImageRepeatStretch BorderImageRepeat = iota
+	BorderImageRepeatRepeat
+	BorderImageRepeatRound
+	BorderImageRepeatSpace
+)
+
+// ClipShapeKind says which clip-path form a [ClipShape] is. The zero value is
+// no shape.
+type ClipShapeKind uint8
+
+// The clip-path forms.
+const (
+	ClipShapeNone ClipShapeKind = iota
+	ClipShapeInset
+	ClipShapeCircle
+	ClipShapeEllipse
+	ClipShapePolygon
+	ClipShapePath
+	// ClipShapeBox is a reference box alone, as in clip-path: padding-box.
+	ClipShapeBox
+	// ClipShapeURL references a clipPath element by id.
+	ClipShapeURL
 )
 
 // BgLayer is one background layer.
 type BgLayer struct {
 	Image        BgImage
 	SizeW, SizeH Length // auto, px or percent
-	SizeKw       uint8  // 0 explicit, 1 cover, 2 contain
+	SizeKw       SizeKeyword
 	PosX, PosY   BgPos
-	RepeatX      uint8
-	RepeatY      uint8
-	Clip, Origin uint8
+	RepeatX      Repeat
+	RepeatY      Repeat
+	Clip, Origin Area
 	AttachFixed  bool
 	AttachLocal  bool
 	Blend        BlendMode
@@ -128,17 +198,17 @@ type DecorationSpec struct {
 
 // ClipShape is a parsed clip-path (CSS Masking 1 section 5).
 type ClipShape struct {
-	// Kind: 1 inset, 2 circle, 3 ellipse, 4 polygon, 5 path, 6 box only.
-	Kind uint8
-	// Ref is the id of the clipPath element of a url() reference (Kind 7).
+	Kind ClipShapeKind
+	// Ref is the id of the clipPath element of a [ClipShapeURL] reference.
 	Ref string
-	// Box is the reference box: AreaBorder, AreaPadding, AreaContent or 3
-	// for margin-box.
-	Box   uint8
+	// Box is the reference box: AreaBorder, AreaPadding, AreaContent or
+	// AreaMargin.
+	Box   Area
 	Args  [4]Length // inset sides, or rx, ry
 	Round [8]Length // inset corner radii (h, v per corner)
-	// RKw and RKwY pick a keyword radius: 1 closest-side, 2 farthest-side.
-	RKw, RKwY uint8
+	// RKw and RKwY pick a keyword radius: [ExtentClosestSide] or
+	// [ExtentFarthestSide]; [ExtentExplicit] uses Args.
+	RKw, RKwY RadialExtent
 	PosX      Length
 	PosY      Length
 	Pts       []Length // polygon x, y pairs
@@ -153,11 +223,11 @@ type MaskLayerSpec struct {
 	ModeAuto     bool // match-source
 	Composite    MaskComposite
 	SizeW, SizeH Length
-	SizeKw       uint8
+	SizeKw       SizeKeyword
 	PosX, PosY   BgPos
-	RepeatX      uint8
-	RepeatY      uint8
-	Clip, Origin uint8
+	RepeatX      Repeat
+	RepeatY      Repeat
+	Clip, Origin Area
 	NoClip       bool
 }
 
@@ -170,28 +240,28 @@ type BorderImageSpec struct {
 	WidthNum  [4]bool
 	Outset    [4]Length
 	OutsetNum [4]bool
-	RepeatX   uint8 // 0 stretch, 1 repeat, 2 round, 3 space
-	RepeatY   uint8
+	RepeatX   BorderImageRepeat
+	RepeatY   BorderImageRepeat
 }
 
 // PaintStyle holds the computed values only painting reads.
 type PaintStyle struct {
-	Layers         []BgLayer
-	BoxShadow      []ShadowSpec
-	TextShadow     []ShadowSpec
-	Outline        OutlineSpec
-	Deco           DecorationSpec
-	Filter         []FilterOp
-	Backdrop       []FilterOp
-	Blend          BlendMode
-	Clip           *ClipShape
-	Masks          []MaskLayerSpec
-	BorderImage    *BorderImageSpec
-	ObjectFit      uint8 // 0 fill, 1 contain, 2 cover, 3 none, 4 scale-down
-	ObjectPos      [2]BgPos
-	Pixelated      bool
-	ScrollbarColor [2]Color
-	HasScrollbarC  bool
+	Layers            []BgLayer
+	BoxShadow         []ShadowSpec
+	TextShadow        []ShadowSpec
+	Outline           OutlineSpec
+	Deco              DecorationSpec
+	Filter            []FilterOp
+	Backdrop          []FilterOp
+	Blend             BlendMode
+	Clip              *ClipShape
+	Masks             []MaskLayerSpec
+	BorderImage       *BorderImageSpec
+	ObjectFit         ObjectFit
+	ObjectPos         [2]BgPos
+	Pixelated         bool
+	ScrollbarColor    [2]Color
+	ScrollbarColorSet bool
 	// HostScope is the value of the --host-scope custom property; an element
 	// that sets it paints as one unit inside a host scope.
 	HostScope    int32
@@ -213,8 +283,8 @@ type PaintStyle struct {
 	// TransformBox is the reference box of transform-origin: AreaBorder (also
 	// for view-box, fill-box and stroke-box on HTML elements), AreaPadding or
 	// AreaContent.
-	TransformBox  uint8
-	ClipMarginBox uint8
+	TransformBox  Area
+	ClipMarginBox Area
 }
 
 // ---- small lexing helpers ----
@@ -397,7 +467,7 @@ func parseGradient(s string, cur Color) (*GradientSpec, bool) {
 	}
 	args := paintSplit(s[open+1:len(s)-1], ',')
 	g.PosX, g.PosY = PercentLength(50), PercentLength(50)
-	g.SizeKw = 4
+	g.SizeKw = ExtentFarthestCorner
 	// The first argument is a configuration when it holds no colour stop:
 	// it starts with a direction, a shape, a size or "from"/"at"/"in".
 	f := fieldsTop(args[0])
@@ -480,13 +550,13 @@ func parseGradient(s string, cur Color) (*GradientSpec, bool) {
 					g.Circle = true
 				case "ellipse":
 				case "closest-side":
-					g.SizeKw = 1
+					g.SizeKw = ExtentClosestSide
 				case "farthest-side":
-					g.SizeKw = 2
+					g.SizeKw = ExtentFarthestSide
 				case "closest-corner":
-					g.SizeKw = 3
+					g.SizeKw = ExtentClosestCorner
 				case "farthest-corner":
-					g.SizeKw = 4
+					g.SizeKw = ExtentFarthestCorner
 				default:
 					if l, ok := ParseLength(w); ok {
 						lens = append(lens, l)
@@ -494,7 +564,7 @@ func parseGradient(s string, cur Color) (*GradientSpec, bool) {
 				}
 			}
 			if len(lens) > 0 {
-				g.SizeKw = 0
+				g.SizeKw = ExtentExplicit
 				g.RX, g.RY = lens[0], lens[0]
 				if len(lens) > 1 {
 					g.RY = lens[1]
@@ -764,7 +834,7 @@ func listAt[T any](l []T, i int, def T) T {
 	return l[i%len(l)]
 }
 
-func repeatOf(w string) uint8 {
+func repeatOf(w string) Repeat {
 	switch w {
 	case "space":
 		return RepeatSpace
@@ -776,7 +846,7 @@ func repeatOf(w string) uint8 {
 	return RepeatRepeat
 }
 
-func areaOf(w string) uint8 {
+func areaOf(w string) Area {
 	switch w {
 	case "padding-box":
 		return AreaPadding
@@ -788,12 +858,12 @@ func areaOf(w string) uint8 {
 	return AreaBorder
 }
 
-func parseBgSize(s string) (w, h Length, kw uint8) {
+func parseBgSize(s string) (w, h Length, kw SizeKeyword) {
 	switch s {
 	case "cover":
-		return Length{}, Length{}, 1
+		return Length{}, Length{}, SizeCover
 	case "contain":
-		return Length{}, Length{}, 2
+		return Length{}, Length{}, SizeContain
 	}
 	f := fieldsTop(s)
 	if len(f) > 0 {
@@ -805,7 +875,7 @@ func parseBgSize(s string) (w, h Length, kw uint8) {
 	return
 }
 
-func parseRepeatPair(s string) (uint8, uint8) {
+func parseRepeatPair(s string) (Repeat, Repeat) {
 	rf := fieldsTop(s)
 	switch {
 	case len(rf) == 0:
@@ -962,8 +1032,8 @@ func parseFilterList(s string, cur Color) []FilterOp {
 			}
 		}
 	}
-	if len(out) > MaxFilterOps {
-		out = out[:MaxFilterOps]
+	if len(out) > ListMaxFilterOps {
+		out = out[:ListMaxFilterOps]
 	}
 	return out
 }
@@ -1011,7 +1081,7 @@ func parseClipPath(s string) *ClipShape {
 	if s == "" || s == "none" {
 		return nil
 	}
-	c := &ClipShape{PosX: PercentLength(50), PosY: PercentLength(50), Box: 255}
+	c := &ClipShape{PosX: PercentLength(50), PosY: PercentLength(50), Box: areaUnset}
 	if hasPrefix(s, "url(") {
 		// a reference to an SVG clipPath element in the document
 		if end := indexOf(s, ")"); end > 4 {
@@ -1020,7 +1090,7 @@ func parseClipPath(s string) *ClipShape {
 				ref = ref[1 : n-1]
 			}
 			if len(ref) > 1 && ref[0] == '#' {
-				c.Kind, c.Ref = 7, ref[1:]
+				c.Kind, c.Ref = ClipShapeURL, ref[1:]
 				return c
 			}
 		}
@@ -1038,7 +1108,7 @@ func parseClipPath(s string) *ClipShape {
 			c.Box = AreaContent
 			continue
 		case "margin-box", "view-box":
-			c.Box = 3
+			c.Box = AreaMargin
 			continue
 		}
 		open := -1
@@ -1054,7 +1124,7 @@ func parseClipPath(s string) *ClipShape {
 		name, arg := w[:open], trimSpace(w[open+1:len(w)-1])
 		switch name {
 		case "inset":
-			c.Kind = 1
+			c.Kind = ClipShapeInset
 			head := arg
 			var rnd string
 			if i := indexOf(arg, " round "); i >= 0 {
@@ -1070,23 +1140,23 @@ func parseClipPath(s string) *ClipShape {
 				c.Round = parseRadiusList(rnd)
 			}
 		case "circle", "ellipse":
-			c.Kind = 2
+			c.Kind = ClipShapeCircle
 			if name == "ellipse" {
-				c.Kind = 3
+				c.Kind = ClipShapeEllipse
 			}
 			head := arg
 			if i := indexOf(arg, "at "); i >= 0 {
 				head = trimSpace(arg[:i])
 				c.PosX, c.PosY = parsePosPair(fieldsTop(arg[i+3:]))
 			}
-			kwOf := func(w string) uint8 {
+			kwOf := func(w string) RadialExtent {
 				switch w {
 				case "closest-side":
-					return 1
+					return ExtentClosestSide
 				case "farthest-side":
-					return 2
+					return ExtentFarthestSide
 				}
-				return 0
+				return ExtentExplicit
 			}
 			rs := fieldsTop(head)
 			if len(rs) > 0 {
@@ -1101,7 +1171,7 @@ func parseClipPath(s string) *ClipShape {
 				c.RKw, c.RKwY = 1, 1
 			}
 		case "polygon":
-			c.Kind = 4
+			c.Kind = ClipShapePolygon
 			parts := paintSplit(arg, ',')
 			if len(parts) > 0 && (parts[0] == "evenodd" || parts[0] == "nonzero") {
 				c.EvenOdd = parts[0] == "evenodd"
@@ -1115,7 +1185,7 @@ func parseClipPath(s string) *ClipShape {
 				}
 			}
 		case "path":
-			c.Kind = 5
+			c.Kind = ClipShapePath
 			parts := paintSplit(arg, ',')
 			if len(parts) > 1 && (parts[0] == "evenodd" || parts[0] == "nonzero") {
 				c.EvenOdd = parts[0] == "evenodd"
@@ -1128,13 +1198,13 @@ func parseClipPath(s string) *ClipShape {
 			c.PathData = d
 		}
 	}
-	if c.Kind == 0 {
-		if c.Box == 255 {
+	if c.Kind == ClipShapeNone {
+		if c.Box == areaUnset {
 			return nil
 		}
-		c.Kind = 6
+		c.Kind = ClipShapeBox
 	}
-	if c.Box == 255 {
+	if c.Box == areaUnset {
 		c.Box = AreaBorder
 	}
 	return c
@@ -1182,11 +1252,11 @@ func parseMasks(ps *PaintStyle, get func(string) string, cur Color) {
 		for i := range ps.Masks {
 			switch listAt(comps, i, "add") {
 			case "subtract":
-				ps.Masks[i].Composite = CompositeSubtract
+				ps.Masks[i].Composite = MaskCompositeSubtract
 			case "intersect":
-				ps.Masks[i].Composite = CompositeIntersect
+				ps.Masks[i].Composite = MaskCompositeIntersect
 			case "exclude":
-				ps.Masks[i].Composite = CompositeExclude
+				ps.Masks[i].Composite = MaskCompositeExclude
 			}
 		}
 	}
@@ -1213,13 +1283,13 @@ func parseMaskShorthandLayer(s string, cur Color) MaskLayerSpec {
 		case "add":
 			continue
 		case "subtract":
-			m.Composite = CompositeSubtract
+			m.Composite = MaskCompositeSubtract
 			continue
 		case "intersect":
-			m.Composite = CompositeIntersect
+			m.Composite = MaskCompositeIntersect
 			continue
 		case "exclude":
-			m.Composite = CompositeExclude
+			m.Composite = MaskCompositeExclude
 			continue
 		case "repeat", "no-repeat", "repeat-x", "repeat-y", "space", "round":
 			m.RepeatX, m.RepeatY = parseRepeatPair(w)
@@ -1259,16 +1329,16 @@ func parseMaskShorthandLayer(s string, cur Color) MaskLayerSpec {
 	return m
 }
 
-func repeatWord(w string) (uint8, bool) {
+func repeatWord(w string) (BorderImageRepeat, bool) {
 	switch w {
 	case "stretch":
-		return 0, true
+		return BorderImageRepeatStretch, true
 	case "repeat":
-		return 1, true
+		return BorderImageRepeatRepeat, true
 	case "round":
-		return 2, true
+		return BorderImageRepeatRound, true
 	case "space":
-		return 3, true
+		return BorderImageRepeatSpace, true
 	}
 	return 0, false
 }
@@ -1282,7 +1352,7 @@ func parseBorderImage(get func(string) string, cur Color) *BorderImageSpec {
 		b.Width[i] = PxLength(1)
 		b.WidthNum[i] = true
 	}
-	var reps []uint8
+	var reps []BorderImageRepeat
 	if (src == "" || src == "none") && raw != "" && raw != "none" {
 		// the shorthand: <source> || <slice> [/ <width> [/ <outset>]] || <repeat>
 		var rest string
@@ -1501,7 +1571,7 @@ func parsePaintStyle(st *Style, get func(string) string, getPx func(string) stri
 	ps.BorderImage = parseBorderImage(get, cur)
 	switch get("object-fit") {
 	case "contain":
-		ps.ObjectFit = 1
+		ps.ObjectFit = ObjectFitContain
 	case "cover":
 		ps.ObjectFit = 2
 	case "none":
@@ -1521,7 +1591,7 @@ func parsePaintStyle(st *Style, get func(string) string, getPx func(string) stri
 		a, ok1 := cssColor(sc[0], cur)
 		b, ok2 := cssColor(sc[1], cur)
 		if ok1 && ok2 {
-			ps.ScrollbarColor, ps.HasScrollbarC = [2]Color{a, b}, true
+			ps.ScrollbarColor, ps.ScrollbarColorSet = [2]Color{a, b}, true
 		}
 	}
 	if h := trimSpace(get("--host-scope")); h != "" {

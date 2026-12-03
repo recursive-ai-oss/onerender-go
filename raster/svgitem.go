@@ -128,7 +128,7 @@ func (r *renderer) drawSVG(i int, it *onerender.Item) {
 			}
 		}
 		if err != nil && r.opt != nil && r.opt.Diagnose != nil {
-			r.opt.Diagnose(onerender.DiagUnsupported, "inline SVG not drawn: "+err.Error())
+			r.opt.Diagnose(onerender.Diagnostic{Kind: onerender.DiagUnsupported, Message: "inline SVG not drawn: " + err.Error()})
 		}
 		r.svgItems[k] = t
 	}

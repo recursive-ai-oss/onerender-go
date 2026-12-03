@@ -445,7 +445,7 @@ func TestPageErrorsAndLimits(t *testing.T) {
 		sb.WriteString("<div>")
 	}
 	sb.WriteString("x")
-	q := NewPage(Options{Fonts: loadTestFonts(t), Limits: Limits{MaxDepth: 50}})
+	q := NewPage(Options{Fonts: loadTestFonts(t), Limits: Limits{MaxBoxDepth: 50}})
 	if err := q.LoadDocument(parseHTML(t, sb.String())); err != nil {
 		t.Fatal(err)
 	}
@@ -456,7 +456,7 @@ func TestPageErrorsAndLimits(t *testing.T) {
 }
 
 func TestDepthLimitDiagnostic(t *testing.T) {
-	q := NewPage(Options{Fonts: loadTestFonts(t), Limits: Limits{MaxDepth: 50}})
+	q := NewPage(Options{Fonts: loadTestFonts(t), Limits: Limits{MaxBoxDepth: 50}})
 	if err := q.LoadDocument(parseHTML(t, strings.Repeat("<div>", 200)+"x")); err != nil {
 		t.Fatal(err)
 	}

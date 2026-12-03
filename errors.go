@@ -13,13 +13,30 @@ import (
 // panics on input from a document, a style, a font, an image or an option.
 //
 //   - A limit stopped the work: the error matches [ErrLimit] (display list
-//     limits, layout work, font and image limits).
+//     limits, tree limits ([ErrTreeLimit]), font limits ([ErrTooManyFaces] and
+//     a [FontLoadError] of status [FontInputTooLarge] or [FontLimitExceeded]),
+//     and the rasterizer's and accessibility's limits). The layout work limit
+//     is not an error: the pass lays the rest out empty and notes a
+//     [DiagLimitExceeded] diagnostic.
 //   - An argument was outside its documented range: the error matches
-//     [ErrInvalidArgument], or for display-list coordinates [ErrRange].
+//     [ErrInvalidArgument], or for display-list coordinates [ErrListRange].
 //   - The caller cancelled: the error is the context's, matching
 //     [context.Canceled] or [context.DeadlineExceeded].
 //   - Something was left out or approximated: a diagnostic, see
 //     [Page.DiagnosticReport].
+
+// ErrLimit is matched by every error that says a documented limit stopped the
+// work: a display list bound, a tree bound, a font bound, a surface or layer
+// bound of the rasterizer, a node bound of the accessibility facts. The
+// specific error says which; test with errors.Is(err, ErrLimit) to treat them
+// alike. [raster.ErrLimit] and [accessibility.ErrLimit] are this value.
+var ErrLimit = errors.New("onerender: limit exceeded")
+
+// limitError is a specific error that also matches [ErrLimit].
+type limitError struct{ msg string }
+
+func (e *limitError) Error() string        { return e.msg }
+func (e *limitError) Is(target error) bool { return target == ErrLimit }
 
 // ErrInvalidArgument is matched by an error about an argument outside its
 // documented range, such as a device pixel ratio of 0.
@@ -55,11 +72,19 @@ func (k DiagnosticKind) String() string {
 	return fmt.Sprintf("kind(%d)", uint8(k))
 }
 
+// Valid reports whether k is one of the kinds above; the kinds are the
+// values from 0 up to the first one that is not valid.
+func (k DiagnosticKind) Valid() bool { return k < numDiagKinds }
+
 // Diagnostic is one note about input the page could not take as given.
 type Diagnostic struct {
 	Kind    DiagnosticKind
 	Message string
 }
+
+// String returns the kind and the message, "missing-resource: resource not
+// supplied: logo.png".
+func (d Diagnostic) String() string { return d.Kind.String() + ": " + d.Message }
 
 // MaxDiagnostics is how many diagnostics a page keeps; later ones are counted
 // but not kept.
@@ -73,9 +98,17 @@ type DiagnosticReport struct {
 	Entries []Diagnostic
 	// Dropped counts the diagnostics raised past Capacity.
 	Dropped int
-	// Counts is how many diagnostics of each kind were raised, kept or not,
-	// indexed by [DiagnosticKind].
-	Counts [numDiagKinds]int
+
+	counts [numDiagKinds]int
+}
+
+// Count returns how many diagnostics of kind k were raised, kept or dropped.
+// An invalid kind has none.
+func (r *DiagnosticReport) Count(k DiagnosticKind) int {
+	if !k.Valid() {
+		return 0
+	}
+	return r.counts[k]
 }
 
 // Total returns how many diagnostics were raised, kept or dropped.
@@ -118,22 +151,19 @@ func (b *diagBag) once(k DiagnosticKind, msg string) {
 }
 
 func (b *diagBag) report() *DiagnosticReport {
-	r := &DiagnosticReport{Capacity: MaxDiagnostics, Entries: append([]Diagnostic(nil), b.entries...), Dropped: b.dropped, Counts: b.counts}
+	r := &DiagnosticReport{Capacity: MaxDiagnostics, Entries: append([]Diagnostic(nil), b.entries...), Dropped: b.dropped, counts: b.counts}
 	return r
 }
 
-// DiagnosticReport returns the page's diagnostics so far. The report is a
-// copy.
+// DiagnosticReport returns the page's diagnostics so far, with the count of
+// each kind. The report is a copy.
 func (p *Page) DiagnosticReport() *DiagnosticReport { return p.bag.report() }
 
-// Diagnostics returns the messages of the diagnostics kept so far, in order.
-func (p *Page) Diagnostics() []string {
-	out := make([]string, len(p.bag.entries))
-	for i, d := range p.bag.entries {
-		out[i] = d.Message
-	}
-	return out
-}
+// Diagnostics returns the diagnostics kept so far, in the order raised, at
+// most [MaxDiagnostics] of them; [Page.DiagnosticReport] also counts the ones
+// dropped past that. The slice is a copy. A page driven by a [Builder] holds
+// the builder's notes too.
+func (p *Page) Diagnostics() []Diagnostic { return append([]Diagnostic(nil), p.bag.entries...) }
 
 // note records a diagnostic.
 func (p *Page) note(k DiagnosticKind, msg string) { p.bag.add(k, msg) }

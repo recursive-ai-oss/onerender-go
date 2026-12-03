@@ -169,7 +169,7 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 			}
 		}
 	}
-	if c.depth >= c.lim.MaxDepth {
+	if c.depth >= c.lim.MaxBoxDepth {
 		c.p.limitHit("depth")
 		return c.emptyBlock(b, in, &e)
 	}
@@ -998,7 +998,7 @@ func (c *layoutCtx) applyRelativeH(f *Fragment, cbW, cbH float64) {
 	}
 	st := f.Box.Style
 	dx, dy := 0.0, 0.0
-	l, r, t, bt := st.Inset[Left], st.Inset[Right], st.Inset[Top], st.Inset[Bottom]
+	l, r, t, bt := st.Inset[EdgeLeft], st.Inset[EdgeRight], st.Inset[EdgeTop], st.Inset[EdgeBottom]
 	// When both offsets are given, the start side wins: left in a
 	// left-to-right containing block, right in a right-to-left one (CSS 2.2
 	// section 9.4.3). The containing block's direction is the parent's.
@@ -1224,8 +1224,8 @@ func inlineCBRect(holder *Fragment, box *Box) (Rect, bool) {
 	st := box.Style
 	_ = firstF
 	_ = lastF
-	bl, bt := borderUsed(st, Left), borderUsed(st, Top)
-	br, bb := borderUsed(st, Right), borderUsed(st, Bottom)
+	bl, bt := borderUsed(st, EdgeLeft), borderUsed(st, EdgeTop)
+	br, bb := borderUsed(st, EdgeRight), borderUsed(st, EdgeBottom)
 	x0, y0 := first.X+bl, first.Y+bt
 	x1, y1 := last.X+last.W-br, last.Y+last.H-bb
 	if st.Direction == DirectionRTL {

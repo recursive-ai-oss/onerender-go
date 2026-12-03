@@ -2,12 +2,17 @@ package onerender
 
 import "recursiveai.org/go/onehtml"
 
-// Edge indexes into the four-sided arrays of [Style].
+// Edge names a side of a box, and is the index into the four-sided arrays of
+// [Style] (margin, padding, border, inset), in CSS order: top, right, bottom,
+// left.
+type Edge uint8
+
+// The edges.
 const (
-	Top = iota
-	Right
-	Bottom
-	Left
+	EdgeTop Edge = iota
+	EdgeRight
+	EdgeBottom
+	EdgeLeft
 )
 
 // Display is the computed display of an element.
@@ -127,11 +132,11 @@ type WhiteSpaceCollapse uint8
 
 // The white-space-collapse values.
 const (
-	CollapseCollapse WhiteSpaceCollapse = iota
-	CollapsePreserve
-	CollapsePreserveBreaks
-	CollapsePreserveSpaces
-	CollapseBreakSpaces
+	WhiteSpaceCollapseCollapse WhiteSpaceCollapse = iota
+	WhiteSpaceCollapsePreserve
+	WhiteSpaceCollapsePreserveBreaks
+	WhiteSpaceCollapsePreserveSpaces
+	WhiteSpaceCollapseBreakSpaces
 )
 
 // OverflowWrap is the computed overflow-wrap.
@@ -160,10 +165,10 @@ type TextTransform uint8
 
 // The text-transform values.
 const (
-	TransformNone TextTransform = iota
-	TransformCapitalize
-	TransformUppercase
-	TransformLowercase
+	TextTransformNone TextTransform = iota
+	TextTransformCapitalize
+	TextTransformUppercase
+	TextTransformLowercase
 )
 
 // VerticalAlignKind is the keyword of vertical-align.
@@ -171,15 +176,15 @@ type VerticalAlignKind uint8
 
 // The vertical-align kinds.
 const (
-	VAlignBaseline VerticalAlignKind = iota
-	VAlignSub
-	VAlignSuper
-	VAlignTextTop
-	VAlignTextBottom
-	VAlignMiddle
-	VAlignTop
-	VAlignBottom
-	VAlignLength // Length holds a length or percentage (of line-height)
+	VerticalAlignBaseline VerticalAlignKind = iota
+	VerticalAlignSub
+	VerticalAlignSuper
+	VerticalAlignTextTop
+	VerticalAlignTextBottom
+	VerticalAlignMiddle
+	VerticalAlignTop
+	VerticalAlignBottom
+	VerticalAlignLength // Length holds a length or percentage (of line-height)
 )
 
 // VerticalAlign is the computed vertical-align.
@@ -235,12 +240,12 @@ type UnicodeBidi uint8
 
 // The unicode-bidi values.
 const (
-	BidiNormal UnicodeBidi = iota
-	BidiEmbed
-	BidiIsolate
-	BidiOverride
-	BidiIsolateOverride
-	BidiPlaintext
+	UnicodeBidiNormal UnicodeBidi = iota
+	UnicodeBidiEmbed
+	UnicodeBidiIsolate
+	UnicodeBidiOverride
+	UnicodeBidiIsolateOverride
+	UnicodeBidiPlaintext
 )
 
 // UserSelect is the computed user-select. The zero value is auto.
@@ -260,8 +265,8 @@ type PointerEvents uint8
 
 // The pointer-events values. The zero value is auto.
 const (
-	PointerAuto PointerEvents = iota
-	PointerNone
+	PointerEventsAuto PointerEvents = iota
+	PointerEventsNone
 )
 
 // BoxSizing is the computed box-sizing.
@@ -273,7 +278,55 @@ const (
 	BoxSizingBorder
 )
 
-// Color is an sRGB colour with straight alpha, components in 0..1.
+// Hyphens is the computed hyphens property (CSS Text 3 section 5.1). The zero
+// value is manual.
+type Hyphens uint8
+
+// The hyphens values.
+const (
+	HyphensManual Hyphens = iota
+	HyphensNone
+	HyphensAuto
+)
+
+// ListStylePosition is the computed list-style-position (CSS Lists 3 section
+// 3.2). The zero value is outside.
+type ListStylePosition uint8
+
+// The list-style-position values.
+const (
+	ListStylePositionOutside ListStylePosition = iota
+	ListStylePositionInside
+)
+
+// Containment is the set of containment types of the contain property (CSS
+// Containment 2 section 2), as bits. The zero value is none; strict and
+// content are the bit sets they stand for.
+type Containment uint8
+
+// The containment bits.
+const (
+	ContainSize Containment = 1 << iota
+	ContainLayout
+	ContainPaint
+	ContainStyle
+)
+
+// WebkitAlign is the -webkit-left, -webkit-center or -webkit-right keyword of
+// text-align, which also moves block-level children. The zero value is any
+// other text-align.
+type WebkitAlign uint8
+
+// The -webkit- alignment keywords.
+const (
+	WebkitAlignNone WebkitAlign = iota
+	WebkitAlignLeft
+	WebkitAlignRight
+	WebkitAlignCenter
+)
+
+// Color is an sRGB colour with straight alpha, components in 0..1. It is a
+// [image/color.Color]; [ColorFrom] converts the other way.
 type Color struct{ R, G, B, A float32 }
 
 // Style holds the computed values of the properties layout, hit testing and
@@ -380,10 +433,8 @@ type Style struct {
 	TextIndent                            Length
 	TextIndentHanging, TextIndentEachLine bool
 	TextAlign                             TextAlign
-	// WebkitAlign is the -webkit-left, -webkit-center or -webkit-right
-	// keyword of text-align (1, 2 or 3 as the keyword), which also moves
-	// block-level children; 0 for any other value.
-	WebkitAlign uint8
+	// WebkitAlign is the -webkit- keyword of text-align, if it is one.
+	WebkitAlign WebkitAlign
 	// WebkitOwn is set when the box itself sets that keyword; only then does
 	// it move its block-level children (observed in browsers: a table inside
 	// a centred cell is centred, an image inside a table nested in it is not).
@@ -395,7 +446,7 @@ type Style struct {
 	WordBreak            WordBreak
 	LineBreakAnywhere    bool
 	LineBreak            LineBreak
-	Hyphens              uint8 // 0 manual, 1 none, 2 auto
+	Hyphens              Hyphens
 	TextTransform        TextTransform
 	TabSize              float64 // px per tab stop when TabSizeIsLength, else spaces
 	TabSizeIsLength      bool
@@ -408,11 +459,11 @@ type Style struct {
 	TransformOrigin   [2]Length
 	BorderRadius      [4][2]Length // top-left, top-right, bottom-right, bottom-left; horizontal, vertical
 	Content           string       // the computed content property
-	ListStylePosition uint8        // 0 outside, 1 inside
+	ListStylePosition ListStylePosition
 	ListStyleType     string
 	Isolation         bool
 	ClipPath          string
-	Contain           uint8
+	Contain           Containment
 	// ScrollbarWidth and ScrollbarGutter are the scrollbar-width and
 	// scrollbar-gutter values; ContainsFixed marks a box that is the
 	// containing block of fixed-position descendants (filter, will-change,

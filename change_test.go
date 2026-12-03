@@ -28,10 +28,10 @@ func TestChangeReports(t *testing.T) {
 			t.Errorf("%s: change %v, want %v", what, got, want)
 		}
 	}
-	check("pointer in", p.Pointer(PointerInput{Action: "move", X: 10, Y: 10}), ChangeRelayout)
+	check("pointer in", p.Pointer(PointerInput{Action: PointerMove, X: 10, Y: 10}), ChangeRelayout)
 	p.Layout()
-	check("pointer moves inside the element", p.Pointer(PointerInput{Action: "move", X: 12, Y: 12}), ChangeNone)
-	check("pointer out", p.Pointer(PointerInput{Action: "move", X: 300, Y: 200}), ChangeRelayout)
+	check("pointer moves inside the element", p.Pointer(PointerInput{Action: PointerMove, X: 12, Y: 12}), ChangeNone)
+	check("pointer out", p.Pointer(PointerInput{Action: PointerMove, X: 300, Y: 200}), ChangeRelayout)
 	p.Layout()
 	check("wheel", p.Wheel(WheelInput{X: 300, Y: 200, DY: 40}), ChangeRepaint)
 	check("wheel at the end", func() Change {
@@ -96,7 +96,7 @@ func ExampleChange() {
 	doc, _ := onehtml.ParseBytes([]byte(`<style>b{display:block;height:20px}b:hover{background:red}</style><body><b></b>`))
 	_ = p.LoadDocument(doc)
 	for _, y := range []float64{10, 11, 150} {
-		c := p.Pointer(PointerInput{Action: "move", X: 20, Y: y})
+		c := p.Pointer(PointerInput{Action: PointerMove, X: 20, Y: y})
 		fmt.Println(y, c)
 		p.Layout()
 	}

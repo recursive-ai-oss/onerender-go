@@ -9,14 +9,23 @@ import (
 // through ::-webkit-slider-container, ::-webkit-slider-runnable-track and
 // ::-webkit-slider-thumb. The page keeps the same three boxes as synthetic
 // elements so that author rules lay them out like any other box.
+//
+// The part names for [Page.ControlPart], spelled as the pseudo-elements are.
 const (
-	partSliderContainer = "-webkit-slider-container"
-	partSliderTrack     = "-webkit-slider-runnable-track"
-	partSliderThumb     = "-webkit-slider-thumb"
-	partMeterBar        = "-webkit-meter-bar"
-	partMeterOptimum    = "-webkit-meter-optimum-value"
-	partMeterSubopt     = "-webkit-meter-suboptimum-value"
-	partMeterEvenLess   = "-webkit-meter-even-less-good-value"
+	// ControlPartSliderContainer is the box that holds a range's track.
+	ControlPartSliderContainer = "-webkit-slider-container"
+	// ControlPartSliderTrack is a range's track.
+	ControlPartSliderTrack = "-webkit-slider-runnable-track"
+	// ControlPartSliderThumb is a range's thumb.
+	ControlPartSliderThumb = "-webkit-slider-thumb"
+	// ControlPartMeterBar is a meter's bar.
+	ControlPartMeterBar = "-webkit-meter-bar"
+	// ControlPartMeterOptimum is a meter's filled part when its value is in
+	// the optimum region; ControlPartMeterSuboptimum and
+	// ControlPartMeterEvenLess are the other two regions.
+	ControlPartMeterOptimum    = "-webkit-meter-optimum-value"
+	ControlPartMeterSuboptimum = "-webkit-meter-suboptimum-value"
+	ControlPartMeterEvenLess   = "-webkit-meter-even-less-good-value"
 )
 
 // rangeFraction is where a range's value lies between its minimum and
@@ -51,8 +60,8 @@ func (p *Page) syncRangeParts(id NodeID, c *ctl) {
 	cst := inheritedStyle(parent)
 	cst.Display, cst.BoxSizing, cst.MinWidth = DisplayFlex, BoxSizingBorder, PxLength(0)
 	cst.Flex.Grow, cst.Flex.Basis = 1, PercentLength(0)
-	tst, _ := style(partSliderTrack)
-	hst, app := style(partSliderThumb)
+	tst, _ := style(ControlPartSliderTrack)
+	hst, app := style(ControlPartSliderThumb)
 	if tst.Display != DisplayNone {
 		tst.Display = DisplayBlock
 	}
@@ -67,9 +76,9 @@ func (p *Page) syncRangeParts(id NodeID, c *ctl) {
 		hst.BoxSizing = BoxSizingBorder
 	}
 	hst.Position = PositionRelative
-	hst.Inset[Top], hst.Inset[Bottom] = Length{}, Length{}
-	hst.Inset[Left] = thumbOffset(hst, rangeFraction(t, id, c), parent.Direction == DirectionRTL)
-	hst.Inset[Right] = Length{}
+	hst.Inset[EdgeTop], hst.Inset[EdgeBottom] = Length{}, Length{}
+	hst.Inset[EdgeLeft] = thumbOffset(hst, rangeFraction(t, id, c), parent.Direction == DirectionRTL)
+	hst.Inset[EdgeRight] = Length{}
 
 	ensure := func(kid *NodeID, st *Style, parentNode NodeID) {
 		if *kid == NoNode || !t.valid(*kid) {
@@ -104,7 +113,7 @@ func thumbOffset(th *Style, frac float64, rtl bool) Length {
 		}
 	}
 	bp := 0.0
-	for _, i := range [...]int{Left, Right} {
+	for _, i := range [...]Edge{EdgeLeft, EdgeRight} {
 		bp += th.BorderWidth[i]
 		if th.Padding[i].Kind == LengthPx {
 			bp += th.Padding[i].Px
@@ -140,11 +149,11 @@ func (p *Page) ControlPart(id NodeID, part string) (Rect, bool) {
 	case ckRange:
 		var kid NodeID
 		switch part {
-		case partSliderContainer:
+		case ControlPartSliderContainer:
 			kid = c.kidRC
-		case partSliderTrack:
+		case ControlPartSliderTrack:
 			kid = c.kidRT
-		case partSliderThumb:
+		case ControlPartSliderThumb:
 			kid = c.kidRTh
 		default:
 			return Rect{}, false
@@ -162,7 +171,7 @@ func (p *Page) ControlPart(id NodeID, part string) (Rect, bool) {
 		if r.H < 8 {
 			bar = Rect{r.X, r.Y, r.W, r.H}
 		}
-		if part == partMeterBar {
+		if part == ControlPartMeterBar {
 			return bar, true
 		}
 		region := meterRegion(p.tree, id)
@@ -189,25 +198,25 @@ func meterRegion(t *Tree, id NodeID) string {
 	switch {
 	case opt < low:
 		if v <= low {
-			return partMeterOptimum
+			return ControlPartMeterOptimum
 		}
 		if v <= high {
-			return partMeterSubopt
+			return ControlPartMeterSuboptimum
 		}
-		return partMeterEvenLess
+		return ControlPartMeterEvenLess
 	case opt > high:
 		if v >= high {
-			return partMeterOptimum
+			return ControlPartMeterOptimum
 		}
 		if v >= low {
-			return partMeterSubopt
+			return ControlPartMeterSuboptimum
 		}
-		return partMeterEvenLess
+		return ControlPartMeterEvenLess
 	}
 	if v >= low && v <= high {
-		return partMeterOptimum
+		return ControlPartMeterOptimum
 	}
-	return partMeterSubopt
+	return ControlPartMeterSuboptimum
 }
 
 // contentRect is the content box of an element in page coordinates.

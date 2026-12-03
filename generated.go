@@ -41,7 +41,7 @@ func (p *Page) resolveGenerated() {
 	}
 	var insts []counterInst
 	quoteDepth := 0
-	maxDepth := p.limits.MaxDepth
+	maxDepth := p.limits.MaxBoxDepth
 	stack := make([]genFrame, 0, 32)
 	stack = append(stack, genFrame{id: t.root, cur: NoNode})
 	enter := func(f *genFrame) bool {
@@ -109,7 +109,7 @@ func (p *Page) syncMarker(id NodeID) {
 	case isItem && !has:
 		ms := NewStyle()
 		ms.InheritFrom(n.style)
-		ms.Collapse, ms.NoWrap = CollapsePreserve, true
+		ms.Collapse, ms.NoWrap = WhiteSpaceCollapsePreserve, true
 		t.SetPseudo(id, PseudoMarker, ms)
 	case !isItem && has:
 		t.SetPseudo(id, PseudoMarker, nil)

@@ -6,8 +6,8 @@ import "math"
 type KeyInput struct {
 	// Key is the KeyboardEvent.key value, Code the key's code.
 	Key, Code string
-	// Mods is the modifier bitmask.
-	Mods int
+	// Modifiers are the modifier keys held.
+	Modifiers Modifiers
 	// Repeat marks an auto-repeated press; Location is the key's location
 	// (UI Events section 3.7.3: 0 standard, 1 left, 2 right, 3 numpad).
 	Repeat   bool
@@ -56,7 +56,7 @@ func (p *Page) keyDown(k KeyInput) {
 	}
 	target := p.keyTarget()
 	fill := func(e *Event) {
-		e.Key, e.Code, e.Modifiers, e.Repeat, e.Location = k.Key, k.Code, k.Mods, k.Repeat, k.Location
+		e.Key, e.Code, e.Modifiers, e.Repeat, e.Location = k.Key, k.Code, k.Modifiers, k.Repeat, k.Location
 		e.IsComposing = p.composing(st.focus)
 	}
 	ok := p.dispatchTrusted(target, "keydown", true, true, fill)
@@ -77,7 +77,7 @@ func (p *Page) keyDown(k KeyInput) {
 // keypress event: a one-character key without Control, Alt or Meta, and
 // Enter.
 func makesCharacter(k KeyInput) bool {
-	if k.Mods&(ModControl|ModAlt|ModMeta) != 0 {
+	if k.Modifiers&(ModControl|ModAlt|ModMeta) != 0 {
 		return false
 	}
 	return k.Key == "Enter" || len([]rune(k.Key)) == 1
@@ -105,14 +105,14 @@ func (p *Page) keyUp(k KeyInput) {
 		k.Code = defaultCode(k.Key)
 	}
 	ok := p.dispatchTrusted(p.keyTarget(), "keyup", true, true, func(e *Event) {
-		e.Key, e.Code, e.Modifiers, e.Location = k.Key, k.Code, k.Mods, k.Location
+		e.Key, e.Code, e.Modifiers, e.Location = k.Key, k.Code, k.Modifiers, k.Location
 		e.IsComposing = p.composing(st.focus)
 	})
 	if !ok || st.focus == NoNode {
 		return
 	}
 	c := p.control(st.focus)
-	if c == nil || k.Mods&(ModControl|ModAlt|ModMeta) != 0 {
+	if c == nil || k.Modifiers&(ModControl|ModAlt|ModMeta) != 0 {
 		return
 	}
 	if k.Key == " " {
@@ -126,14 +126,14 @@ func (p *Page) keyUp(k KeyInput) {
 }
 
 func (p *Page) keyDefault(k KeyInput) {
-	if k.Key == "Tab" && k.Mods&(ModControl|ModAlt|ModMeta) == 0 {
-		p.tabFocus(k.Mods&ModShift != 0)
+	if k.Key == "Tab" && k.Modifiers&(ModControl|ModAlt|ModMeta) == 0 {
+		p.tabFocus(k.Modifiers&ModShift != 0)
 		return
 	}
 	if p.controlKey(k) {
 		return
 	}
-	if k.Mods&(ModControl|ModMeta) != 0 && k.Mods&(ModAlt|ModShift) == 0 {
+	if k.Modifiers&(ModControl|ModMeta) != 0 && k.Modifiers&(ModAlt|ModShift) == 0 {
 		switch k.Key {
 		case "a", "A":
 			p.SelectAll()
@@ -151,7 +151,7 @@ func (p *Page) keyDefault(k KeyInput) {
 // The nearest scroll container of the focused element scrolls first and what
 // it cannot scroll passes to its ancestors, ending at the viewport.
 func (p *Page) keyScroll(k KeyInput) {
-	if k.Mods&(ModControl|ModAlt|ModMeta) != 0 {
+	if k.Modifiers&(ModControl|ModAlt|ModMeta) != 0 {
 		return
 	}
 	opt := p.in().opts
@@ -172,7 +172,7 @@ func (p *Page) keyScroll(k KeyInput) {
 		dyPage = -1
 	case " ":
 		dyPage = 1
-		if k.Mods&ModShift != 0 {
+		if k.Modifiers&ModShift != 0 {
 			dyPage = -1
 		}
 	case "Home":
@@ -182,7 +182,7 @@ func (p *Page) keyScroll(k KeyInput) {
 	default:
 		return
 	}
-	if (k.Key == "Home" || k.Key == "End" || k.Key == " ") && k.Mods&ModShift != 0 && k.Key != " " {
+	if (k.Key == "Home" || k.Key == "End" || k.Key == " ") && k.Modifiers&ModShift != 0 && k.Key != " " {
 		return
 	}
 	for n := p.keyTarget(); n != NoNode && p.tree.valid(n); n = p.tree.nodes[n].parent {

@@ -279,7 +279,7 @@ func (p *Page) syncImageFallback(id NodeID) {
 	ist.InheritFrom(n.style)
 	ist.Display = DisplayInlineBlock
 	ist.Width, ist.Height = PxLength(16), PxLength(16)
-	ist.VerticalAlign = VerticalAlign{Kind: VAlignMiddle}
+	ist.VerticalAlign = VerticalAlign{Kind: VerticalAlignMiddle}
 	icon := t.newElem("::icon", ist)
 	t.AppendChild(id, icon)
 	t.AppendChild(id, t.newTxt(alt))
@@ -339,7 +339,7 @@ func (c *layoutCtx) svgShapes(b *Box, f *Fragment) {
 			return
 		}
 		var kids []*Fragment
-		for ch := n.first; ch != NoNode && depth < c.lim.MaxDepth; ch = t.nodes[ch].next {
+		for ch := n.first; ch != NoNode && depth < c.lim.MaxBoxDepth; ch = t.nodes[ch].next {
 			if t.nodes[ch].kind != NodeElement {
 				continue
 			}

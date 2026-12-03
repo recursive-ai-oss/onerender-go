@@ -245,15 +245,15 @@ func resolveGradient(g *GradientSpec, box Rect) (Gradient, []GradientStop, bool)
 		l, r, t, b := math.Abs(px-box.X), math.Abs(box.X+box.W-px), math.Abs(py-box.Y), math.Abs(box.Y+box.H-py)
 		var rx, ry float64
 		switch g.SizeKw {
-		case 0:
+		case ExtentExplicit:
 			rx = g.RX.Resolve(box.W)
 			ry = rx
 			if !g.Circle {
 				ry = g.RY.Resolve(box.H)
 			}
-		case 1, 2:
+		case ExtentClosestSide, ExtentFarthestSide:
 			f := math.Min
-			if g.SizeKw == 2 {
+			if g.SizeKw == ExtentFarthestSide {
 				f = math.Max
 			}
 			rx, ry = f(l, r), f(t, b)
@@ -263,7 +263,7 @@ func resolveGradient(g *GradientSpec, box Rect) (Gradient, []GradientStop, bool)
 			}
 		default:
 			f := math.Min
-			if g.SizeKw == 4 {
+			if g.SizeKw == ExtentFarthestCorner {
 				f = math.Max
 			}
 			if g.Circle {
@@ -297,7 +297,7 @@ func (q *painter) paintBorderImage(node NodeID, st *Style, g *boxGeom, bi *Borde
 			out[i] = bi.Outset[i].Px
 		}
 	}
-	area := Rect{g.bb.X - out[Left], g.bb.Y - out[Top], g.bb.W + out[Left] + out[Right], g.bb.H + out[Top] + out[Bottom]}
+	area := Rect{g.bb.X - out[EdgeLeft], g.bb.Y - out[EdgeTop], g.bb.W + out[EdgeLeft] + out[EdgeRight], g.bb.H + out[EdgeTop] + out[EdgeBottom]}
 	var (
 		h      ImageHandle
 		iw, ih float64
@@ -324,7 +324,7 @@ func (q *painter) paintBorderImage(node NodeID, st *Style, g *boxGeom, bi *Borde
 	var sl [4]float64
 	for i := 0; i < 4; i++ {
 		lim := iw
-		if i == Top || i == Bottom {
+		if Edge(i) == EdgeTop || Edge(i) == EdgeBottom {
 			lim = ih
 		}
 		if bi.Slice[i].Kind == LengthPercent {
@@ -337,7 +337,7 @@ func (q *painter) paintBorderImage(node NodeID, st *Style, g *boxGeom, bi *Borde
 	var w [4]float64
 	for i := 0; i < 4; i++ {
 		basis := area.W
-		if i == Top || i == Bottom {
+		if Edge(i) == EdgeTop || Edge(i) == EdgeBottom {
 			basis = area.H
 		}
 		switch {
@@ -352,10 +352,10 @@ func (q *painter) paintBorderImage(node NodeID, st *Style, g *boxGeom, bi *Borde
 		}
 	}
 	f := 1.0
-	if s := w[Left] + w[Right]; s > area.W && s > 0 {
+	if s := w[EdgeLeft] + w[EdgeRight]; s > area.W && s > 0 {
 		f = math.Min(f, area.W/s)
 	}
-	if s := w[Top] + w[Bottom]; s > area.H && s > 0 {
+	if s := w[EdgeTop] + w[EdgeBottom]; s > area.H && s > 0 {
 		f = math.Min(f, area.H/s)
 	}
 	for i := range w {
@@ -389,11 +389,11 @@ func (q *painter) paintBorderImage(node NodeID, st *Style, g *boxGeom, bi *Borde
 		}
 	}
 	// edge draws one edge image stretched, repeated, rounded or spaced.
-	edge := func(src, dst Rect, horiz bool, mode uint8) {
+	edge := func(src, dst Rect, horiz bool, mode BorderImageRepeat) {
 		if !(src.W > 0 && src.H > 0 && dst.W > 0 && dst.H > 0) {
 			return
 		}
-		if mode == 0 || isGrad {
+		if mode == BorderImageRepeatStretch || isGrad {
 			draw(src, dst)
 			return
 		}
@@ -412,14 +412,14 @@ func (q *painter) paintBorderImage(node NodeID, st *Style, g *boxGeom, bi *Borde
 		gap := 0.0
 		start := 0.0
 		switch mode {
-		case 2:
+		case BorderImageRepeatRound:
 			k := math.Max(1, math.Round(span/tile))
 			if horiz {
 				tw = span / k
 			} else {
 				th = span / k
 			}
-		case 3:
+		case BorderImageRepeatSpace:
 			k := math.Floor(span / tile)
 			if k >= 2 {
 				gap = (span - k*tile) / (k - 1)
@@ -442,19 +442,19 @@ func (q *painter) paintBorderImage(node NodeID, st *Style, g *boxGeom, bi *Borde
 		l.DrawImage(q.uid(node, partBorderImg, n), ImageData{Image: h, Host: q.p.hostHandle(h), Src: src, Sampling: smooth, Tiled: true, TileArea: dst, Gap: gp}, first)
 		n++
 	}
-	mx, my := iw-sl[Left]-sl[Right], ih-sl[Top]-sl[Bottom]
+	mx, my := iw-sl[EdgeLeft]-sl[EdgeRight], ih-sl[EdgeTop]-sl[EdgeBottom]
 	ax, ay := area.X, area.Y
-	cw, ch := area.W-w[Left]-w[Right], area.H-w[Top]-w[Bottom]
-	draw(Rect{0, 0, sl[Left], sl[Top]}, Rect{ax, ay, w[Left], w[Top]})
-	draw(Rect{iw - sl[Right], 0, sl[Right], sl[Top]}, Rect{ax + area.W - w[Right], ay, w[Right], w[Top]})
-	draw(Rect{0, ih - sl[Bottom], sl[Left], sl[Bottom]}, Rect{ax, ay + area.H - w[Bottom], w[Left], w[Bottom]})
-	draw(Rect{iw - sl[Right], ih - sl[Bottom], sl[Right], sl[Bottom]}, Rect{ax + area.W - w[Right], ay + area.H - w[Bottom], w[Right], w[Bottom]})
-	edge(Rect{sl[Left], 0, mx, sl[Top]}, Rect{ax + w[Left], ay, cw, w[Top]}, true, bi.RepeatX)
-	edge(Rect{sl[Left], ih - sl[Bottom], mx, sl[Bottom]}, Rect{ax + w[Left], ay + area.H - w[Bottom], cw, w[Bottom]}, true, bi.RepeatX)
-	edge(Rect{0, sl[Top], sl[Left], my}, Rect{ax, ay + w[Top], w[Left], ch}, false, bi.RepeatY)
-	edge(Rect{iw - sl[Right], sl[Top], sl[Right], my}, Rect{ax + area.W - w[Right], ay + w[Top], w[Right], ch}, false, bi.RepeatY)
+	cw, ch := area.W-w[EdgeLeft]-w[EdgeRight], area.H-w[EdgeTop]-w[EdgeBottom]
+	draw(Rect{0, 0, sl[EdgeLeft], sl[EdgeTop]}, Rect{ax, ay, w[EdgeLeft], w[EdgeTop]})
+	draw(Rect{iw - sl[EdgeRight], 0, sl[EdgeRight], sl[EdgeTop]}, Rect{ax + area.W - w[EdgeRight], ay, w[EdgeRight], w[EdgeTop]})
+	draw(Rect{0, ih - sl[EdgeBottom], sl[EdgeLeft], sl[EdgeBottom]}, Rect{ax, ay + area.H - w[EdgeBottom], w[EdgeLeft], w[EdgeBottom]})
+	draw(Rect{iw - sl[EdgeRight], ih - sl[EdgeBottom], sl[EdgeRight], sl[EdgeBottom]}, Rect{ax + area.W - w[EdgeRight], ay + area.H - w[EdgeBottom], w[EdgeRight], w[EdgeBottom]})
+	edge(Rect{sl[EdgeLeft], 0, mx, sl[EdgeTop]}, Rect{ax + w[EdgeLeft], ay, cw, w[EdgeTop]}, true, bi.RepeatX)
+	edge(Rect{sl[EdgeLeft], ih - sl[EdgeBottom], mx, sl[EdgeBottom]}, Rect{ax + w[EdgeLeft], ay + area.H - w[EdgeBottom], cw, w[EdgeBottom]}, true, bi.RepeatX)
+	edge(Rect{0, sl[EdgeTop], sl[EdgeLeft], my}, Rect{ax, ay + w[EdgeTop], w[EdgeLeft], ch}, false, bi.RepeatY)
+	edge(Rect{iw - sl[EdgeRight], sl[EdgeTop], sl[EdgeRight], my}, Rect{ax + area.W - w[EdgeRight], ay + w[EdgeTop], w[EdgeRight], ch}, false, bi.RepeatY)
 	if bi.SliceFill {
-		draw(Rect{sl[Left], sl[Top], mx, my}, Rect{ax + w[Left], ay + w[Top], cw, ch})
+		draw(Rect{sl[EdgeLeft], sl[EdgeTop], mx, my}, Rect{ax + w[EdgeLeft], ay + w[EdgeTop], cw, ch})
 	}
 	return true
 }
@@ -511,7 +511,7 @@ func (q *painter) pushClipShape(f *Fragment, st *Style, x, y float64) bool {
 	id := q.uid(f.Node, partClip, 200)
 	W, H := ref.W, ref.H
 	switch c.Kind {
-	case 1:
+	case ClipShapeInset:
 		t, r, b, lf := c.Args[0].Resolve(H), c.Args[1].Resolve(W), c.Args[2].Resolve(H), c.Args[3].Resolve(W)
 		rect := Rect{ref.X + lf, ref.Y + t, W - lf - r, H - t - b}
 		var rad Radii
@@ -523,25 +523,25 @@ func (q *painter) pushClipShape(f *Fragment, st *Style, x, y float64) bool {
 			return l.PushClipRect(id, rect) == nil
 		}
 		return l.PushClipRoundedRect(id, rect, rad) == nil
-	case 2, 3:
+	case ClipShapeCircle, ClipShapeEllipse:
 		cx, cy := ref.X+c.PosX.Resolve(W), ref.Y+c.PosY.Resolve(H)
 		dl, dr, dt, db := math.Abs(cx-ref.X), math.Abs(ref.X+W-cx), math.Abs(cy-ref.Y), math.Abs(ref.Y+H-cy)
-		side := func(kw uint8, a, b float64, ln Length, basis float64) float64 {
+		side := func(kw RadialExtent, a, b float64, ln Length, basis float64) float64 {
 			switch kw {
-			case 1:
+			case ExtentClosestSide:
 				return math.Min(a, b)
-			case 2:
+			case ExtentFarthestSide:
 				return math.Max(a, b)
 			}
 			return ln.Resolve(basis)
 		}
 		var rx, ry float64
-		if c.Kind == 2 {
+		if c.Kind == ClipShapeCircle {
 			basis := math.Sqrt((W*W + H*H) / 2)
 			switch c.RKw {
-			case 1:
+			case ExtentClosestSide:
 				rx = math.Min(math.Min(dl, dr), math.Min(dt, db))
-			case 2:
+			case ExtentFarthestSide:
 				rx = math.Max(math.Max(dl, dr), math.Max(dt, db))
 			default:
 				rx = c.Args[0].Resolve(basis)
@@ -552,7 +552,7 @@ func (q *painter) pushClipShape(f *Fragment, st *Style, x, y float64) bool {
 		}
 		rect := Rect{cx - rx, cy - ry, 2 * rx, 2 * ry}
 		return l.PushClipRoundedRect(id, rect, Radii{rx, ry, rx, ry, rx, ry, rx, ry}) == nil
-	case 4:
+	case ClipShapePolygon:
 		var pb PathBuilder
 		for i := 0; i+1 < len(c.Pts); i += 2 {
 			px, py := ref.X+c.Pts[i].Resolve(W), ref.Y+c.Pts[i+1].Resolve(H)
@@ -568,7 +568,7 @@ func (q *painter) pushClipShape(f *Fragment, st *Style, x, y float64) bool {
 			rule = FillEvenOdd
 		}
 		return l.PushClipPath(id, pb.P, rule) == nil
-	case 5:
+	case ClipShapePath:
 		var pb PathBuilder
 		if !parseSVGPath(c.PathData, ref.X, ref.Y, &pb) {
 			return false
@@ -578,12 +578,12 @@ func (q *painter) pushClipShape(f *Fragment, st *Style, x, y float64) bool {
 			rule = FillEvenOdd
 		}
 		return l.PushClipPath(id, pb.P, rule) == nil
-	case 6:
+	case ClipShapeBox:
 		if g.rb.IsZero() {
 			return l.PushClipRect(id, ref) == nil
 		}
 		return l.PushClipRoundedRect(id, ref, g.rb) == nil
-	case 7:
+	case ClipShapeURL:
 		p, ok := q.svgClipPath(c.Ref, g.bb)
 		if !ok {
 			// A reference that does not resolve clips nothing (CSS Masking 1
@@ -716,7 +716,7 @@ func (q *painter) paintScrollbars(op *paintOp) {
 	if usedDarkScheme(st.ColorScheme, q.p.opts.DarkScheme) {
 		track, thumb = rgb8(0x2c, 0x2c, 0x2c), rgb8(0x9f, 0x9f, 0x9f)
 	}
-	if st.Paint.HasScrollbarC {
+	if st.Paint.ScrollbarColorSet {
 		thumb, track = st.Paint.ScrollbarColor[0], st.Paint.ScrollbarColor[1]
 	}
 	thin := thick < classicBarWidth

@@ -41,12 +41,12 @@ func playFuzz(tb testing.TB, data []byte) string {
 		x, y := next()*1.5-20, next()*1.5-20
 		switch op {
 		case 0, 1, 2:
-			p.Pointer(PointerInput{Action: []string{"move", "down", "up"}[op], X: x, Y: y, Button: int(next()) % 3})
+			p.Pointer(PointerInput{Action: []PointerAction{PointerMove, PointerDown, PointerUp}[op], X: x, Y: y, Button: int(next()) % 3})
 		case 3:
-			p.Wheel(WheelInput{X: x, Y: y, DX: next() - 100, DY: next() - 100, Mode: WheelMode(int(next()) % 3), Mods: int(next()) % 16})
+			p.Wheel(WheelInput{X: x, Y: y, DX: next() - 100, DY: next() - 100, Mode: WheelMode(int(next()) % 3), Modifiers: Modifiers(next()) % 16})
 		case 4:
 			k := fuzzKeys[int(next())%len(fuzzKeys)]
-			p.KeyDown(KeyInput{Key: k, Code: k, Mods: int(next()) % 16})
+			p.KeyDown(KeyInput{Key: k, Code: k, Modifiers: Modifiers(next()) % 16})
 			p.KeyUp(KeyInput{Key: k, Code: k})
 		case 5:
 			p.Frame()

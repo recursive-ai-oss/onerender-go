@@ -237,13 +237,13 @@ func (pg *paginator) context(i int, name string, blank bool) *PageBox {
 		case "margin":
 			if asciiLower(trimSpace(d.value)) == "inherit" {
 				for k := 0; k < 4; k++ {
-					if v, ok := pg.rootMargin(k, size); ok {
+					if v, ok := pg.rootMargin(Edge(k), size); ok {
 						margin[k], marginSet[k] = v, true
 					}
 				}
 			} else if e, ok := expandEdges(d.value); ok {
 				for k := 0; k < 4; k++ {
-					if v, ok := pageMarginValue(e[k], size, k); ok {
+					if v, ok := pageMarginValue(e[k], size, Edge(k)); ok {
 						margin[k], marginSet[k] = v, true
 					}
 				}
@@ -253,10 +253,10 @@ func (pg *paginator) context(i int, name string, blank bool) *PageBox {
 			for j := range k {
 				if k[j] == d.name {
 					if asciiLower(trimSpace(d.value)) == "inherit" {
-						if v, ok := pg.rootMargin(j, size); ok {
+						if v, ok := pg.rootMargin(Edge(j), size); ok {
 							margin[j], marginSet[j] = v, true
 						}
-					} else if v, ok := pageMarginValue(trimSpace(d.value), size, j); ok {
+					} else if v, ok := pageMarginValue(trimSpace(d.value), size, Edge(j)); ok {
 						margin[j], marginSet[j] = v, true
 					}
 				}
@@ -299,7 +299,7 @@ func (pg *paginator) pageBoxEdges(pb *PageBox, decls []pageDecl, size [2]float64
 		case "padding":
 			if e, ok := expandEdges(v); ok {
 				for k := 0; k < 4; k++ {
-					if n, ok := pageMarginValue(e[k], size, k); ok {
+					if n, ok := pageMarginValue(e[k], size, Edge(k)); ok {
 						pb.Padding[k] = n
 					}
 				}
@@ -346,7 +346,7 @@ func (pg *paginator) pageBoxEdges(pb *PageBox, decls []pageDecl, size [2]float64
 			for k, s := range sides {
 				switch d.name {
 				case "padding-" + s:
-					if n, ok := pageMarginValue(v, size, k); ok {
+					if n, ok := pageMarginValue(v, size, Edge(k)); ok {
 						pb.Padding[k] = n
 					}
 				case "border-" + s + "-width":
@@ -396,7 +396,7 @@ func borderWidthValue(v string) (float64, bool) {
 // rootMargin is the root element's margin on one side, which a page margin
 // of inherit takes (CSS Paged Media 3 section 3.3: the page context inherits
 // from the root element).
-func (pg *paginator) rootMargin(side int, size [2]float64) (float64, bool) {
+func (pg *paginator) rootMargin(side Edge, size [2]float64) (float64, bool) {
 	if pg.p.rootBox == nil {
 		return 0, false
 	}
@@ -416,7 +416,7 @@ func (pg *paginator) rootMargin(side int, size [2]float64) (float64, bool) {
 // page's width for the sides and of its height for the top and bottom
 // (observed in browsers; CSS Paged Media 3 section 7.3 leaves the basis to
 // the box model).
-func pageMarginValue(v string, size [2]float64, side int) (float64, bool) {
+func pageMarginValue(v string, size [2]float64, side Edge) (float64, bool) {
 	if trimSpace(v) == "auto" {
 		return 0, false
 	}
@@ -615,7 +615,7 @@ func (pg *paginator) run() {
 		sh.Children = nil
 		if !pc.blank {
 			var grow float64
-			sh.Children, grow = sliceChildrenGrow(pc.strip, 0, pc.cut.Start, pc.cut.End, pc.cut.Start+pc.pb.Area.H, p.limits.MaxDepth, 0, FragmentPages, cutEnds[:i])
+			sh.Children, grow = sliceChildrenGrow(pc.strip, 0, pc.cut.Start, pc.cut.End, pc.cut.Start+pc.pb.Area.H, p.limits.MaxBoxDepth, 0, FragmentPages, cutEnds[:i])
 			sh.H = math.Max(0, math.Min(pc.cut.End, pc.strip.H)-pc.cut.Start) + grow
 			sh.Continued = pc.cut.End < pc.strip.H-fragEps
 			sh.Resumed = pc.cut.Start > fragEps
@@ -960,8 +960,8 @@ func (pg *paginator) collectStrings() []strAssign {
 // (CSS Fragmentation 3 section 3: a box is fragmented along with its
 // containing block).
 func (pg *paginator) collect(strip *Fragment) *Fragmenter {
-	fr := collectBreaks(strip, FragmentPages, pg.p.limits.MaxDepth, pg.nameFn)
-	ext, content := fragmentExtents(strip, pg.p.limits.MaxDepth)
+	fr := collectBreaks(strip, FragmentPages, pg.p.limits.MaxBoxDepth, pg.nameFn)
+	ext, content := fragmentExtents(strip, pg.p.limits.MaxBoxDepth)
 	fr.contentEnd, fr.sliceOverflow = math.Max(content, ext), true
 	return fr
 }

@@ -22,10 +22,10 @@ type ScrollbarGutter uint8
 
 // The scrollbar-gutter bits.
 const (
-	// GutterStable reserves the bar's room even when no bar shows.
-	GutterStable ScrollbarGutter = 1 << iota
-	// GutterBothEdges mirrors the reserved room on the other side.
-	GutterBothEdges
+	// ScrollbarGutterStable reserves the bar's room even when no bar shows.
+	ScrollbarGutterStable ScrollbarGutter = 1 << iota
+	// ScrollbarGutterBothEdges mirrors the reserved room on the other side.
+	ScrollbarGutterBothEdges
 )
 
 // parseComputedPosition reads the properties of positioning, overflow and
@@ -61,9 +61,9 @@ func parseComputedPosition(st *Style, get func(string) string) {
 	for _, w := range splitWords(get("scrollbar-gutter")) {
 		switch w {
 		case "stable":
-			st.ScrollbarGutter |= GutterStable
+			st.ScrollbarGutter |= ScrollbarGutterStable
 		case "both-edges":
-			st.ScrollbarGutter |= GutterBothEdges
+			st.ScrollbarGutter |= ScrollbarGutterBothEdges
 		}
 	}
 	st.ContainsFixed = makesFixedContainingBlock(st, get)

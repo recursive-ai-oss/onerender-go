@@ -287,7 +287,7 @@ func (w *hitWalk) buildContext(f *Fragment, ox, oy float64, mat affine, clips []
 	mk := func(node NodeID, r Rect, rad [4][2]float64, cl []int, skip bool) hitItem {
 		return hitItem{node: node, r: r, rad: rad, inv: inv, clips: cl, skip: skip}
 	}
-	skipOf := func(st *Style) bool { return st.Pointer == PointerNone || st.Visible != VisibilityVisible }
+	skipOf := func(st *Style) bool { return st.Pointer == PointerEventsNone || st.Visible != VisibilityVisible }
 	*dst = append(*dst, mk(f.Node, Rect{x, y, f.W, f.H}, w.radii(f), clips, f.Box != nil && skipOf(f.Box.Style)))
 	ownClips := clips
 	if f.Box != nil && clipsContent(f) && !isRoot {
@@ -435,7 +435,7 @@ func clipsContent(f *Fragment) bool { return f.clipX || f.clipY }
 // visible) to the clip list and returns the extended chain.
 func (w *hitWalk) addClip(f *Fragment, x, y float64, inv affine, chain []int) []int {
 	st := f.Box.Style
-	r := Rect{x + borderUsed(st, Left), y + borderUsed(st, Top), f.W - borderUsed(st, Left) - borderUsed(st, Right), f.H - borderUsed(st, Top) - borderUsed(st, Bottom)}
+	r := Rect{x + borderUsed(st, EdgeLeft), y + borderUsed(st, EdgeTop), f.W - borderUsed(st, EdgeLeft) - borderUsed(st, EdgeRight), f.H - borderUsed(st, EdgeTop) - borderUsed(st, EdgeBottom)}
 	if !f.clipX {
 		r.X, r.W = -1e9, 2e9
 	}
@@ -483,8 +483,8 @@ func boxTransformRef(f *Fragment) (rx, ry, rw, rh float64) {
 	case AreaContent:
 		rx, ry, rw, rh = f.padL, f.padT, f.contW, f.contH
 	case AreaPadding:
-		l, t := borderUsed(st, Left), borderUsed(st, Top)
-		rx, ry, rw, rh = l, t, f.W-l-borderUsed(st, Right), f.H-t-borderUsed(st, Bottom)
+		l, t := borderUsed(st, EdgeLeft), borderUsed(st, EdgeTop)
+		rx, ry, rw, rh = l, t, f.W-l-borderUsed(st, EdgeRight), f.H-t-borderUsed(st, EdgeBottom)
 	}
 	return
 }

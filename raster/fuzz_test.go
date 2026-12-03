@@ -104,7 +104,7 @@ func FuzzRender(f *testing.F) {
 			return
 		}
 		dpr := 0.5 + float64(dprCode%8)*0.5
-		o := &raster.Options{DevicePixelRatio: dpr, MaxLayerPixels: 1 << 22}
+		o := raster.Options{DevicePixelRatio: dpr, MaxLayerPixels: 1 << 22}
 		a, err := raster.Render(l, 64, 64, o)
 		if err != nil {
 			return

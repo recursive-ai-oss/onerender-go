@@ -204,7 +204,7 @@ func (q *painter) paintNative(f *Fragment, g *boxGeom, st *Style) bool {
 	default:
 		return false
 	}
-	fc := &faceCtx{q: q, node: node, st: st, g: g, off: p.IsDisabled(node)}
+	fc := &faceCtx{q: q, node: node, st: st, g: g, off: p.Disabled(node)}
 	fc.active = p.in().active == node
 	bb := g.bb
 	switch c.kind {
@@ -263,7 +263,7 @@ func (q *painter) paintNativeAfter(f *Fragment, g *boxGeom, st *Style) {
 	if c == nil {
 		return
 	}
-	fc := &faceCtx{q: q, node: node, st: st, g: g, off: q.p.IsDisabled(node), idx: 64}
+	fc := &faceCtx{q: q, node: node, st: st, g: g, off: q.p.Disabled(node), idx: 64}
 	bb := g.bb
 	switch c.kind {
 	case ckSelectMenu:
@@ -369,7 +369,7 @@ func (c *faceCtx) rangeFace(bb Rect) {
 	tr := Rect{bb.X + 1, cy - 4, bb.W - 2, 8}
 	c.rrect(tr, 4, edge)
 	c.rrect(Rect{tr.X + 1, tr.Y + 1, tr.W - 2, tr.H - 2}, 3, track)
-	th, ok := c.partRel(partSliderThumb, bb)
+	th, ok := c.partRel(ControlPartSliderThumb, bb)
 	if !ok {
 		th = Rect{bb.X, cy - 8, 16, 16}
 	}
@@ -426,7 +426,7 @@ func (c *faceCtx) progress(bb Rect) {
 }
 
 func (c *faceCtx) meter(bb Rect) {
-	bar, ok := c.partRel(partMeterBar, bb)
+	bar, ok := c.partRel(ControlPartMeterBar, bb)
 	if !ok {
 		return
 	}
@@ -435,12 +435,12 @@ func (c *faceCtx) meter(bb Rect) {
 	var col Color
 	region := ""
 	switch meterRegion(c.q.p.tree, c.node) {
-	case partMeterOptimum:
-		col, region = rgb8(16, 124, 16), partMeterOptimum
-	case partMeterSubopt:
-		col, region = rgb8(255, 185, 0), partMeterSubopt
+	case ControlPartMeterOptimum:
+		col, region = rgb8(16, 124, 16), ControlPartMeterOptimum
+	case ControlPartMeterSuboptimum:
+		col, region = rgb8(255, 185, 0), ControlPartMeterSuboptimum
 	default:
-		col, region = rgb8(216, 59, 1), partMeterEvenLess
+		col, region = rgb8(216, 59, 1), ControlPartMeterEvenLess
 	}
 	fr, ok := c.partRel(region, bb)
 	if !ok || fr.W <= 0 {
@@ -498,7 +498,7 @@ func (q *painter) paintPopup() {
 			col = rgb8(255, 255, 255)
 		} else {
 			l.FillRect(q.uid(o, partPopup, 0), row, SolidPaint(rgb8(255, 255, 255)))
-			if p.IsDisabled(o) {
+			if p.Disabled(o) {
 				col = rgb8(165, 165, 165)
 			}
 		}

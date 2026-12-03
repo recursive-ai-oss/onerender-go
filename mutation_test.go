@@ -66,7 +66,7 @@ func readOnlyQueries(r *rand.Rand, p *Page, w, h float64) {
 // what is under the pointer, so one move is not always the last.
 func settle(p *Page, x, y float64) {
 	for i := 0; i < 3; i++ {
-		p.Pointer(PointerInput{Action: "move", X: x, Y: y})
+		p.Pointer(PointerInput{Action: PointerMove, X: x, Y: y})
 		p.Layout()
 	}
 }
@@ -86,7 +86,7 @@ func runMutation(t *testing.T, seed int64, sets int) {
 		var what []string
 		if g.r.Intn(2) == 0 {
 			px, py = float64(g.r.Intn(int(w))), float64(g.r.Intn(int(h)))
-			inc.Pointer(PointerInput{Action: "move", X: px, Y: py})
+			inc.Pointer(PointerInput{Action: PointerMove, X: px, Y: py})
 			what = append(what, fmt.Sprintf("move %v,%v", px, py))
 		}
 		if g.r.Intn(4) == 0 {

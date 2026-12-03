@@ -197,7 +197,7 @@ func (p *Page) usedValue(id NodeID, name, computed string) (string, bool) {
 		if fr == nil || (i == 0 || i == 2) {
 			return "0px", true
 		}
-		return formatPx(autoMarginUsed(fr, st, cbW, i)), true
+		return formatPx(autoMarginUsed(fr, st, cbW, Edge(i))), true
 	case name == "width" || name == "height":
 		if fr == nil || fr.Kind != FragBox {
 			return "", false
@@ -264,7 +264,7 @@ func (p *Page) containingHeight(fr *Fragment) float64 {
 // autoMarginUsed returns the used value of an auto horizontal margin from
 // where the fragment ended up inside its containing block (CSS 2.2 section
 // 10.3.3).
-func autoMarginUsed(fr *Fragment, st *Style, cbW float64, side int) float64 {
+func autoMarginUsed(fr *Fragment, st *Style, cbW float64, side Edge) float64 {
 	left := fr.X
 	if fr.parent != nil {
 		left -= fr.parent.padL

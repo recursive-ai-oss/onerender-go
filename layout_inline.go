@@ -195,7 +195,7 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 		}
 		return openItems[len(openItems)-1]
 	}
-	if b.Style.Bidi == BidiPlaintext {
+	if b.Style.Bidi == UnicodeBidiPlaintext {
 		pa.dir = DirectionLTR
 	}
 	// block-level bidi context
@@ -207,28 +207,28 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 	openCtl := func(st *Style) int {
 		n := 0
 		switch st.Bidi {
-		case BidiEmbed:
+		case UnicodeBidiEmbed:
 			if st.Direction == DirectionRTL {
 				addCtl('\u202B')
 			} else {
 				addCtl('\u202A')
 			}
 			n = 1
-		case BidiOverride:
+		case UnicodeBidiOverride:
 			if st.Direction == DirectionRTL {
 				addCtl('\u202E')
 			} else {
 				addCtl('\u202D')
 			}
 			n = 1
-		case BidiIsolate:
+		case UnicodeBidiIsolate:
 			if st.Direction == DirectionRTL {
 				addCtl('\u2067')
 			} else {
 				addCtl('\u2066')
 			}
 			n = 2
-		case BidiIsolateOverride:
+		case UnicodeBidiIsolateOverride:
 			if st.Direction == DirectionRTL {
 				addCtl('\u2067')
 				addCtl('\u202E')
@@ -237,7 +237,7 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 				addCtl('\u202D')
 			}
 			n = 3
-		case BidiPlaintext:
+		case UnicodeBidiPlaintext:
 			addCtl('\u2068')
 			n = 2
 		}
@@ -245,18 +245,18 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 	}
 	closeCtl := func(st *Style) {
 		switch st.Bidi {
-		case BidiEmbed, BidiOverride:
+		case UnicodeBidiEmbed, UnicodeBidiOverride:
 			addCtl('\u202C')
-		case BidiIsolate, BidiPlaintext:
+		case UnicodeBidiIsolate, UnicodeBidiPlaintext:
 			addCtl('\u2069')
-		case BidiIsolateOverride:
+		case UnicodeBidiIsolateOverride:
 			addCtl('\u202C')
 			addCtl('\u2069')
 		}
 	}
 	// A block container with unicode-bidi: bidi-override overrides its
 	// inline content (CSS Writing Modes 4 section 2.4.1).
-	blockOverride := b.Style.Bidi == BidiOverride || b.Style.Bidi == BidiIsolateOverride
+	blockOverride := b.Style.Bidi == UnicodeBidiOverride || b.Style.Bidi == UnicodeBidiIsolateOverride
 	if blockOverride {
 		if b.Style.Direction == DirectionRTL {
 			addCtl('\u202E')
@@ -304,7 +304,7 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 			start := len(pa.ps)
 			pa.ps = collapseText(pa.ps, txt, st.Collapse, &prevSpace)
 			if len(pa.ps) > start {
-				coll := st.Collapse == CollapseCollapse || st.Collapse == CollapsePreserveBreaks
+				coll := st.Collapse == WhiteSpaceCollapseCollapse || st.Collapse == WhiteSpaceCollapsePreserveBreaks
 				if letterPending {
 					letterPending = false
 					if n := firstLetterLen(pa.ps[start:]); n > 0 {
@@ -329,7 +329,7 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 			pa.items = append(pa.items, item{kind: itOpen, box: ch, st: st, startW: startW, parent: parentItem()})
 			openItems = append(openItems, len(pa.items)-1)
 			openCtl(st)
-			if len(stack) < c.lim.MaxDepth {
+			if len(stack) < c.lim.MaxBoxDepth {
 				stack = append(stack, frame{box: ch})
 			} else {
 				stack = append(stack, frame{box: ch, i: len(ch.Children)})
@@ -365,7 +365,7 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 	if pa.dir == DirectionRTL {
 		dir = onefont.DirectionRTL
 	}
-	if b.Style.Bidi == BidiPlaintext {
+	if b.Style.Bidi == UnicodeBidiPlaintext {
 		dir = onefont.DirectionAuto
 	}
 	if len(ps) == 0 {
@@ -429,7 +429,7 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 					pa.brk[o] &^= 1
 				}
 			}
-			if st.Collapse == CollapseBreakSpaces && !st.NoWrap {
+			if st.Collapse == WhiteSpaceCollapseBreakSpaces && !st.NoWrap {
 				// A soft wrap opportunity follows every preserved space, even
 				// between spaces (CSS Text 3 section 5.1, break-spaces).
 				for o := it.s + 1; o <= it.e && o < len(pa.ps); o++ {
@@ -476,7 +476,7 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 		}
 		if it.kind == itText || it.kind == itBreak {
 			for o := it.s; o < it.e; o++ {
-				if pa.ps[o] == '\n' && it.st.Collapse != CollapseCollapse {
+				if pa.ps[o] == '\n' && it.st.Collapse != WhiteSpaceCollapseCollapse {
 					pa.brk[o+1] |= 3
 				}
 			}
@@ -493,22 +493,22 @@ func (b *Box) splitAfterFlag() bool { return b.splitAfter }
 // edgeStart and edgeEnd are the margin, border and padding widths at the
 // inline-start and inline-end side of an inline box (CSS 2.2 section 8, 10.3.1).
 func edgeStart(st *Style) float64 {
-	s := Left
+	s := EdgeLeft
 	if st.Direction == DirectionRTL {
-		s = Right
+		s = EdgeRight
 	}
 	return edgeWidth(st, s)
 }
 
 func edgeEnd(st *Style) float64 {
-	s := Right
+	s := EdgeRight
 	if st.Direction == DirectionRTL {
-		s = Left
+		s = EdgeLeft
 	}
 	return edgeWidth(st, s)
 }
 
-func edgeWidth(st *Style, side int) float64 {
+func edgeWidth(st *Style, side Edge) float64 {
 	m := st.Margin[side]
 	pm := st.Padding[side]
 	v := borderUsed(st, side)
@@ -526,7 +526,7 @@ func edgeWidth(st *Style, side int) float64 {
 }
 
 // resolveEdgeWidth resolves percentages against a containing block width.
-func resolveEdgeWidth(st *Style, side int, cbW float64) float64 {
+func resolveEdgeWidth(st *Style, side Edge, cbW float64) float64 {
 	m := st.Margin[side]
 	pm := st.Padding[side]
 	v := borderUsed(st, side)
@@ -609,7 +609,7 @@ func (c *layoutCtx) buildAtoms(pa *para) {
 						// A preserved line break takes no room.
 						a.w = p.xAt(off-1) - xs
 					}
-					if it.st.Collapse != CollapseCollapse && it.st.Collapse != CollapsePreserveBreaks {
+					if it.st.Collapse != WhiteSpaceCollapseCollapse && it.st.Collapse != WhiteSpaceCollapsePreserveBreaks {
 						for o := start; o < off; o++ {
 							if pa.ps[o] == '\t' {
 								a.tabs = true
@@ -742,7 +742,7 @@ func (c *layoutCtx) trailInfo(pa *para, it *item, a *atom) {
 	c.closingTrail(pa, it, a)
 	c.softHyphenTrail(pa, it, a)
 	if !it.collapsible {
-		if it.st.NoWrap || it.st.Collapse != CollapsePreserve && it.st.Collapse != CollapsePreserveSpaces {
+		if it.st.NoWrap || it.st.Collapse != WhiteSpaceCollapsePreserve && it.st.Collapse != WhiteSpaceCollapsePreserveSpaces {
 			return
 		}
 		// Preserved spaces before the end of a line hang (CSS Text 3 section

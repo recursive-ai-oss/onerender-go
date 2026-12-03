@@ -8,6 +8,7 @@ import (
 
 	"recursiveai.org/go/onerender"
 	"recursiveai.org/go/onerender/raster"
+	"recursiveai.org/go/onerender/render"
 )
 
 func uiPage(rows int) string {
@@ -31,9 +32,9 @@ body{margin:0;font:14px/20px 'Liberation Sans'}
 
 // BenchmarkRenderUIPage rasterizes the 1,000-node page at 1280 by 800.
 func BenchmarkRenderUIPage(b *testing.B) {
-	o := &raster.HTMLOptions{Width: 1280, Height: 800}
+	o := render.Options{Width: 1280, Height: 800}
 	// Lay out and paint once, outside the timed loop.
-	img, err := raster.RenderHTML(uiPage(125), "", o)
+	img, err := render.HTML(uiPage(125), "", o)
 	if err != nil || img.Rect.Dx() != 1280 {
 		b.Fatalf("render: %v", err)
 	}
@@ -53,7 +54,7 @@ func BenchmarkRenderUIPage(b *testing.B) {
 	}
 	b.ReportAllocs()
 	for b.Loop() {
-		if _, err := raster.Render(l, 1280, 800, &raster.Options{Images: p}); err != nil {
+		if _, err := raster.Render(l, 1280, 800, raster.Options{Images: p}); err != nil {
 			b.Fatal(err)
 		}
 	}
@@ -73,7 +74,7 @@ func uiList(b *testing.B) (*onerender.DisplayList, *onerender.Page) {
 func BenchmarkDraw(b *testing.B) {
 	l, p := uiList(b)
 	dst := image.NewNRGBA(image.Rect(0, 0, 1280, 800))
-	if err := raster.Draw(dst, l, &raster.Options{Images: p}); err != nil {
+	if err := raster.Draw(dst, l, raster.Options{Images: p}); err != nil {
 		b.Fatal(err)
 	}
 	drawn := 0
@@ -87,7 +88,7 @@ func BenchmarkDraw(b *testing.B) {
 	}
 	b.ReportAllocs()
 	for b.Loop() {
-		if err := raster.Draw(dst, l, &raster.Options{Images: p}); err != nil {
+		if err := raster.Draw(dst, l, raster.Options{Images: p}); err != nil {
 			b.Fatal(err)
 		}
 	}
@@ -97,13 +98,13 @@ func BenchmarkDraw(b *testing.B) {
 func BenchmarkDrawRegion(b *testing.B) {
 	l, p := uiList(b)
 	dst := image.NewNRGBA(image.Rect(0, 0, 1280, 800))
-	if err := raster.Draw(dst, l, &raster.Options{Images: p}); err != nil {
+	if err := raster.Draw(dst, l, raster.Options{Images: p}); err != nil {
 		b.Fatal(err)
 	}
 	reg := image.Rect(100, 100, 300, 200)
 	b.ReportAllocs()
 	for b.Loop() {
-		if err := raster.DrawRegion(dst, reg, l, &raster.Options{Images: p}); err != nil {
+		if err := raster.DrawRegion(dst, reg, l, raster.Options{Images: p}); err != nil {
 			b.Fatal(err)
 		}
 	}

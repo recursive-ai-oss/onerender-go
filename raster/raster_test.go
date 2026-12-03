@@ -11,6 +11,7 @@ import (
 	"recursiveai.org/go/onerender"
 	_ "recursiveai.org/go/onerender/defaultfonts"
 	"recursiveai.org/go/onerender/raster"
+	"recursiveai.org/go/onerender/render"
 )
 
 func px(img *image.NRGBA, x, y int) color.NRGBA { return img.NRGBAAt(x, y) }
@@ -24,7 +25,7 @@ func TestFillRectIsExact(t *testing.T) {
 	if err := l.FillRect(1, onerender.Rect{X: 2, Y: 3, W: 4, H: 5}, red()); err != nil {
 		t.Fatal(err)
 	}
-	img, err := raster.Render(l, 10, 10, nil)
+	img, err := raster.Render(l, 10, 10, raster.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,7 +45,7 @@ func TestFillRectIsExact(t *testing.T) {
 func TestDevicePixelRatioScales(t *testing.T) {
 	l := onerender.NewDisplayList()
 	l.FillRect(1, onerender.Rect{X: 1, Y: 1, W: 2, H: 2}, red())
-	img, err := raster.Render(l, 8, 8, &raster.Options{DevicePixelRatio: 2})
+	img, err := raster.Render(l, 8, 8, raster.Options{DevicePixelRatio: 2})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -58,7 +59,7 @@ func TestGroupOpacity(t *testing.T) {
 	l.PushGroup(1, 0.5, onerender.BlendNormal)
 	l.FillRect(2, onerender.Rect{W: 4, H: 4}, blue())
 	l.PopGroup()
-	img, _ := raster.Render(l, 4, 4, nil)
+	img, _ := raster.Render(l, 4, 4, raster.Options{})
 	got := px(img, 1, 1)
 	if got.R < 127 || got.R > 129 || got.B != 255 {
 		t.Fatalf("half-transparent blue over white = %v", got)
@@ -70,7 +71,7 @@ func TestClipRectCutsContent(t *testing.T) {
 	l.PushClipRect(1, onerender.Rect{X: 2, Y: 2, W: 2, H: 2})
 	l.FillRect(2, onerender.Rect{W: 8, H: 8}, red())
 	l.PopClip()
-	img, _ := raster.Render(l, 8, 8, nil)
+	img, _ := raster.Render(l, 8, 8, raster.Options{})
 	if px(img, 1, 1) != (color.NRGBA{255, 255, 255, 255}) || px(img, 2, 2) != (color.NRGBA{255, 0, 0, 255}) || px(img, 4, 4) != (color.NRGBA{255, 255, 255, 255}) {
 		t.Fatal("clip did not cut the fill to its rectangle")
 	}
@@ -78,7 +79,7 @@ func TestClipRectCutsContent(t *testing.T) {
 
 func TestTransparentBackground(t *testing.T) {
 	l := onerender.NewDisplayList()
-	img, _ := raster.Render(l, 2, 2, &raster.Options{Background: color.Transparent})
+	img, _ := raster.Render(l, 2, 2, raster.Options{Background: color.Transparent})
 	if px(img, 0, 0).A != 0 {
 		t.Fatal("surface is not transparent")
 	}
@@ -87,11 +88,11 @@ func TestTransparentBackground(t *testing.T) {
 func TestOpenScopeAndLimits(t *testing.T) {
 	l := onerender.NewDisplayList()
 	l.PushGroup(1, 0.5, onerender.BlendNormal)
-	if _, err := raster.Render(l, 4, 4, nil); !errors.Is(err, raster.ErrList) {
+	if _, err := raster.Render(l, 4, 4, raster.Options{}); !errors.Is(err, raster.ErrList) {
 		t.Fatalf("open scope: %v", err)
 	}
 	for _, sz := range [][2]int{{0, 5}, {raster.MaxDimension + 1, 1}, {raster.MaxDimension, raster.MaxDimension}} {
-		if _, err := raster.Render(onerender.NewDisplayList(), sz[0], sz[1], nil); !errors.Is(err, raster.ErrLimit) {
+		if _, err := raster.Render(onerender.NewDisplayList(), sz[0], sz[1], raster.Options{}); !errors.Is(err, raster.ErrLimit) {
 			t.Fatalf("size %v: %v", sz, err)
 		}
 	}
@@ -105,7 +106,7 @@ func TestLinearGradient(t *testing.T) {
 		t.Fatal(err)
 	}
 	l.FillRect(1, onerender.Rect{W: 10, H: 2}, p)
-	img, _ := raster.Render(l, 10, 2, nil)
+	img, _ := raster.Render(l, 10, 2, raster.Options{})
 	if g := px(img, 0, 0).R; g > 20 {
 		t.Fatalf("left end %d", g)
 	}
@@ -121,7 +122,7 @@ func TestBorderRingKeepsInside(t *testing.T) {
 	l := onerender.NewDisplayList()
 	s := onerender.BorderSide{Style: onerender.BorderSolid, Width: 2, Color: black()}
 	l.DrawBorder(1, onerender.Rect{X: 1, Y: 1, W: 8, H: 8}, onerender.Radii{}, [4]onerender.BorderSide{s, s, s, s})
-	img, _ := raster.Render(l, 10, 10, nil)
+	img, _ := raster.Render(l, 10, 10, raster.Options{})
 	if px(img, 5, 5) != (color.NRGBA{255, 255, 255, 255}) || px(img, 1, 5) != (color.NRGBA{0, 0, 0, 255}) || px(img, 2, 5) != (color.NRGBA{0, 0, 0, 255}) || px(img, 3, 5) != (color.NRGBA{255, 255, 255, 255}) {
 		t.Fatal("border ring is wrong")
 	}
@@ -148,7 +149,7 @@ func complexList() *onerender.DisplayList {
 
 func TestRegionEqualsFullRender(t *testing.T) {
 	l := complexList()
-	full, err := raster.Render(l, 80, 80, nil)
+	full, err := raster.Render(l, 80, 80, raster.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -157,7 +158,7 @@ func TestRegionEqualsFullRender(t *testing.T) {
 		for i := range img.Pix {
 			img.Pix[i] = 0x7f
 		}
-		if err := raster.DrawRegion(img, rg, l, nil); err != nil {
+		if err := raster.DrawRegion(img, rg, l, raster.Options{}); err != nil {
 			t.Fatal(err)
 		}
 		rg = rg.Intersect(img.Bounds())
@@ -177,15 +178,15 @@ func TestRegionEqualsFullRender(t *testing.T) {
 }
 
 func TestDeterministic(t *testing.T) {
-	a, _ := raster.Render(complexList(), 80, 80, nil)
-	b, _ := raster.Render(complexList(), 80, 80, nil)
+	a, _ := raster.Render(complexList(), 80, 80, raster.Options{})
+	b, _ := raster.Render(complexList(), 80, 80, raster.Options{})
 	if !bytes.Equal(a.Pix, b.Pix) {
 		t.Fatal("two renders of one list differ")
 	}
 }
 
 func TestHTMLHappyPath(t *testing.T) {
-	img, err := raster.RenderHTML(`<body style="margin:0;background:#f00"><div style="width:5px;height:5px;background:#00f"></div>`, "", &raster.HTMLOptions{Width: 10, Height: 10})
+	img, err := render.HTML(`<body style="margin:0;background:#f00"><div style="width:5px;height:5px;background:#00f"></div>`, "", render.Options{Width: 10, Height: 10})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -193,7 +194,7 @@ func TestHTMLHappyPath(t *testing.T) {
 		t.Fatalf("page pixels: %v %v", px(img, 2, 2), px(img, 8, 8))
 	}
 	var buf bytes.Buffer
-	if err := raster.RenderPNG(&buf, "<p>hi</p>", "p{color:red}", &raster.HTMLOptions{Width: 20, Height: 20}); err != nil || buf.Len() < 50 || string(buf.Bytes()[1:4]) != "PNG" {
+	if err := render.PNG(&buf, "<p>hi</p>", "p{color:red}", render.Options{Width: 20, Height: 20}); err != nil || buf.Len() < 50 || string(buf.Bytes()[1:4]) != "PNG" {
 		t.Fatalf("png: %v, %d bytes", err, buf.Len())
 	}
 }
@@ -201,7 +202,7 @@ func TestHTMLHappyPath(t *testing.T) {
 func TestDeepNestingDoesNotRecurse(t *testing.T) {
 	l := onerender.NewDisplayList()
 	n := 0
-	for i := 0; i < onerender.MaxScopeDepth-1; i++ {
+	for i := 0; i < onerender.ListMaxScopeDepth-1; i++ {
 		if l.PushClipRect(onerender.ItemID(i+1), onerender.Rect{W: 100, H: 100}) != nil {
 			break
 		}
@@ -211,7 +212,7 @@ func TestDeepNestingDoesNotRecurse(t *testing.T) {
 	for i := 0; i < n; i++ {
 		l.PopClip()
 	}
-	if _, err := raster.Render(l, 10, 10, nil); err != nil {
+	if _, err := raster.Render(l, 10, 10, raster.Options{}); err != nil {
 		t.Fatal(err)
 	}
 }

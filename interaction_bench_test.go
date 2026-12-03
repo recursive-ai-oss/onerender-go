@@ -30,7 +30,7 @@ func BenchmarkHoverMove(b *testing.B) {
 	p := benchPage(b, benchDoc(b, uiPageHTML(125)), 1000, 700)
 	ys := [2]float64{120, 300}
 	move := func(i int) {
-		p.Pointer(PointerInput{Action: "move", X: 30, Y: ys[i&1]})
+		p.Pointer(PointerInput{Action: PointerMove, X: 30, Y: ys[i&1]})
 		p.Layout()
 	}
 	move(0)
@@ -42,7 +42,7 @@ func BenchmarkHoverMove(b *testing.B) {
 		b.Fatalf("hovered row padding-left = %q, want 20px", v)
 	}
 	full := benchPage(b, benchDoc(b, uiPageHTML(125)), 1000, 700)
-	full.Pointer(PointerInput{Action: "move", X: 30, Y: ys[0]})
+	full.Pointer(PointerInput{Action: PointerMove, X: 30, Y: ys[0]})
 	full.Layout()
 	if x, y := dumpGeometry(p), dumpGeometry(full); x != y {
 		b.Fatalf("hover geometry differs from a fresh page:\n%s", firstDiff(x, y))

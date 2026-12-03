@@ -419,7 +419,7 @@ func (p *Page) buildChildren(a *Box) {
 			if r.OutOfFlow {
 				continue
 			}
-			if r.Kind == BoxText && isBlankText(r.Text) && r.Style.Collapse != CollapsePreserve && r.Style.Collapse != CollapseBreakSpaces {
+			if r.Kind == BoxText && isBlankText(r.Text) && r.Style.Collapse != WhiteSpaceCollapsePreserve && r.Style.Collapse != WhiteSpaceCollapseBreakSpaces {
 				continue
 			}
 			nonBlank = true
@@ -458,7 +458,7 @@ func (p *Page) buildChildren(a *Box) {
 		return
 	}
 	stack[0].cur = t.nodes[a.Node].first
-	depthLimit := p.limits.MaxDepth
+	depthLimit := p.limits.MaxBoxDepth
 	count := 0
 	flexParent := a.Style != nil && a.Style.IsFlexContainer()
 

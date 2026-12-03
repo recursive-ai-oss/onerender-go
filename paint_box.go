@@ -73,7 +73,7 @@ func (q *painter) geomOf(f *Fragment, x, y float64) boxGeom {
 	var g boxGeom
 	g.bb = q.snapRect(x, y, f.W, f.H)
 	for i := 0; i < 4; i++ {
-		g.bw[i] = borderUsed(st, i)
+		g.bw[i] = borderUsed(st, Edge(i))
 	}
 	g.collapsed = collapsedBorders(f.Box)
 	g.frag, g.fx, g.fy = f, x, y
@@ -104,18 +104,18 @@ func (q *painter) geomOf(f *Fragment, x, y float64) boxGeom {
 		// where it resumes (box-decoration-break: slice, CSS Fragmentation 3
 		// section 5.3).
 		if f.Resumed {
-			g.bw[Top] = 0
+			g.bw[EdgeTop] = 0
 		}
 		if f.Continued {
-			g.bw[Bottom] = 0
+			g.bw[EdgeBottom] = 0
 		}
 	}
-	g.pb = Rect{g.bb.X + g.bw[Left], g.bb.Y + g.bw[Top], g.bb.W - g.bw[Left] - g.bw[Right], g.bb.H - g.bw[Top] - g.bw[Bottom]}
+	g.pb = Rect{g.bb.X + g.bw[EdgeLeft], g.bb.Y + g.bw[EdgeTop], g.bb.W - g.bw[EdgeLeft] - g.bw[EdgeRight], g.bb.H - g.bw[EdgeTop] - g.bw[EdgeBottom]}
 	g.cb = q.snapRect(x+f.padL, y+f.padT, f.contW, f.contH)
 	g.pad = [4]float64{g.cb.Y - g.pb.Y, g.pb.X + g.pb.W - g.cb.X - g.cb.W, g.pb.Y + g.pb.H - g.cb.Y - g.cb.H, g.cb.X - g.pb.X}
 	g.rb = outerRadii(st, f.W, f.H)
-	g.rp = shrinkRadii(g.rb, g.bw[Top], g.bw[Right], g.bw[Bottom], g.bw[Left])
-	g.rc = shrinkRadii(g.rp, g.pad[Top], g.pad[Right], g.pad[Bottom], g.pad[Left])
+	g.rp = shrinkRadii(g.rb, g.bw[EdgeTop], g.bw[EdgeRight], g.bw[EdgeBottom], g.bw[EdgeLeft])
+	g.rc = shrinkRadii(g.rp, g.pad[EdgeTop], g.pad[EdgeRight], g.pad[EdgeBottom], g.pad[EdgeLeft])
 	return g
 }
 
@@ -126,7 +126,7 @@ func (q *painter) paddingRadii(f *Fragment) Radii {
 	if rb.IsZero() {
 		return rb
 	}
-	return shrinkRadii(rb, borderUsed(st, Top), borderUsed(st, Right), borderUsed(st, Bottom), borderUsed(st, Left))
+	return shrinkRadii(rb, borderUsed(st, EdgeTop), borderUsed(st, EdgeRight), borderUsed(st, EdgeBottom), borderUsed(st, EdgeLeft))
 }
 
 func (q *painter) fillBox(owner NodeID, part, sub int, r Rect, rad Radii, p Paint) {
@@ -190,16 +190,16 @@ func (q *painter) paintInlineBox(op *paintOp) {
 	// Only the first piece of a split inline box has the start edge and only
 	// the last the end edge (box-decoration-break: slice).
 	if !op.first {
-		g.bw[Left] = 0
+		g.bw[EdgeLeft] = 0
 		g.rb[0], g.rb[1], g.rb[6], g.rb[7] = 0, 0, 0, 0
 	}
 	if !op.last {
-		g.bw[Right] = 0
+		g.bw[EdgeRight] = 0
 		g.rb[2], g.rb[3], g.rb[4], g.rb[5] = 0, 0, 0, 0
 	}
-	g.pb = Rect{g.bb.X + g.bw[Left], g.bb.Y + g.bw[Top], g.bb.W - g.bw[Left] - g.bw[Right], g.bb.H - g.bw[Top] - g.bw[Bottom]}
+	g.pb = Rect{g.bb.X + g.bw[EdgeLeft], g.bb.Y + g.bw[EdgeTop], g.bb.W - g.bw[EdgeLeft] - g.bw[EdgeRight], g.bb.H - g.bw[EdgeTop] - g.bw[EdgeBottom]}
 	g.cb = g.pb
-	g.rp = shrinkRadii(g.rb, g.bw[Top], g.bw[Right], g.bw[Bottom], g.bw[Left])
+	g.rp = shrinkRadii(g.rb, g.bw[EdgeTop], g.bw[EdgeRight], g.bw[EdgeBottom], g.bw[EdgeLeft])
 	g.rc = g.rp
 	q.paintDecor(f.Node, st, &g, false, nil)
 }
@@ -300,7 +300,7 @@ func (q *painter) paintOutline(op *paintOp) {
 
 // ---- backgrounds ----
 
-func (q *painter) areaRect(g *boxGeom, a uint8) (Rect, Radii) {
+func (q *painter) areaRect(g *boxGeom, a Area) (Rect, Radii) {
 	switch a {
 	case AreaPadding:
 		return g.pb, g.rp
@@ -360,12 +360,12 @@ func layerSize(ly *BgLayer, area Rect, nw, nh float64, hasNat bool) (w, h float6
 	if hasNat && nw > 0 && nh > 0 {
 		ratio = nw / nh
 	}
-	if ly.SizeKw == 1 || ly.SizeKw == 2 {
+	if ly.SizeKw == SizeCover || ly.SizeKw == SizeContain {
 		if ratio == 0 {
 			return area.W, area.H
 		}
 		sw, sh := area.W, area.W/ratio
-		if (ly.SizeKw == 2) == (sh > area.H) {
+		if (ly.SizeKw == SizeContain) == (sh > area.H) {
 			sw, sh = area.H*ratio, area.H
 		}
 		return sw, sh
@@ -405,7 +405,7 @@ func layerSize(ly *BgLayer, area Rect, nw, nh float64, hasNat bool) (w, h float6
 
 // tileAxis places the tiles of one axis: the position of the first tile, the
 // tile size and the gap between tiles (CSS Backgrounds 3 sections 3.4 to 3.6).
-func tileAxis(origin, avail, size float64, pos BgPos, rep uint8) (start, sz, gap float64) {
+func tileAxis(origin, avail, size float64, pos BgPos, rep Repeat) (start, sz, gap float64) {
 	sz = size
 	switch rep {
 	case RepeatRound:
@@ -566,7 +566,7 @@ func (q *painter) paintReplaced(op *paintOp) {
 	switch ps.ObjectFit {
 	case 1, 2:
 		s := math.Min(box.W/nw, box.H/nh)
-		if ps.ObjectFit == 2 {
+		if ps.ObjectFit == ObjectFitCover {
 			s = math.Max(box.W/nw, box.H/nh)
 		}
 		dw, dh = nw*s, nh*s
@@ -610,14 +610,14 @@ func (q *painter) paintCollapsedBorder(node NodeID, g *boxGeom, cb *collBorders)
 				var one [4]BorderSide
 				one[i] = BorderSide{Style: BorderDouble, Width: 2 * w, Color: cb.color[i]}
 				r := g.bb
-				switch i {
-				case Top:
+				switch Edge(i) {
+				case EdgeTop:
 					r.Y, r.H = r.Y-w, r.H+w
-				case Right:
+				case EdgeRight:
 					r.W += w
-				case Bottom:
+				case EdgeBottom:
 					r.H += w
-				case Left:
+				case EdgeLeft:
 					r.X, r.W = r.X-w, r.W+w
 				}
 				q.l.SetNode(node)
@@ -643,7 +643,7 @@ func (q *painter) paintCollapsedBorder(node NodeID, g *boxGeom, cb *collBorders)
 		q.l.DrawBorder(q.uid(node, partBorder, 0), g.bb, Radii{}, in)
 	}
 	if anyOut {
-		r := Rect{g.bb.X - grow[Left], g.bb.Y - grow[Top], g.bb.W + grow[Left] + grow[Right], g.bb.H + grow[Top] + grow[Bottom]}
+		r := Rect{g.bb.X - grow[EdgeLeft], g.bb.Y - grow[EdgeTop], g.bb.W + grow[EdgeLeft] + grow[EdgeRight], g.bb.H + grow[EdgeTop] + grow[EdgeBottom]}
 		q.l.DrawBorder(q.uid(node, partBorder, 1), r, Radii{}, out)
 	}
 }

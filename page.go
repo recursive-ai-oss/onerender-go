@@ -18,14 +18,20 @@ type Options struct {
 	// pixels when painted.
 	DevicePixelRatio float64
 	// Fonts supplies the faces text is shaped with. Nothing is read from the
-	// system; a nil Fonts means no font, and text then takes no room.
+	// system. Nil means [NewRegisteredFonts]: every font package the program
+	// imports (the default fonts, an opt-in script, CJK or emoji package). If
+	// none is imported the set is empty, text takes no room, and the page
+	// notes one [DiagMissingGlyph] diagnostic that says so. To lay out with no
+	// fonts on purpose, pass &Fonts{}. A library should pass an explicit set
+	// built with [NewFonts] so the host program's imports do not change its
+	// output.
 	Fonts *Fonts
 	// Resources returns the bytes a url names (images, style sheets). The
 	// library never fetches; a nil Resources resolves only data: URLs.
 	// @font-face fonts load synchronously through it too; font-display is
 	// recorded but never delays or swaps text, so a font that loads always
 	// applies, optional included.
-	Resources func(url string) ([]byte, bool)
+	Resources Resolver
 	// Print evaluates media queries for print instead of screen.
 	Print bool
 	// DarkScheme, ReducedMotion select the matching media preferences.
@@ -57,6 +63,13 @@ type Options struct {
 	Scrollbars ScrollbarMode
 }
 
+// Resolver returns the bytes a url names: an image, a style sheet or a web
+// font. ok is false when the host has nothing for it; the page then notes a
+// [DiagMissingResource] diagnostic, which carries the reason, so no error is
+// returned. The library never fetches: a Resolver is the only way resources
+// reach it, and it is called with absolute URLs once [Options.BaseURL] is set.
+type Resolver func(url string) ([]byte, bool)
+
 // Rect is a rectangle in CSS px.
 type Rect struct{ X, Y, W, H float64 }
 
@@ -81,6 +94,9 @@ type Page struct {
 	ts                   *textState
 	root                 *Fragment
 	bag                  diagBag
+	// fetched holds the resolver's answers for the loaded document; see fetch.
+	fetched      map[string]fetchResult
+	fetchedBytes int
 	// work counts the box layouts and intrinsic measurements of the last
 	// Layout call that were not served from a cache; tests bound it.
 	work int
@@ -150,8 +166,16 @@ func NewPage(opts Options) *Page {
 	opts.Height = clampViewport(opts.Height, 720)
 	opts.DevicePixelRatio = clampDPR(opts.DevicePixelRatio)
 	opts.Limits.fill()
+	defaulted := opts.Fonts == nil
+	if defaulted {
+		opts.Fonts = NewRegisteredFonts()
+	}
 	p := &Page{opts: opts, limits: opts.Limits, ts: newTextState()}
 	p.tree = newTree(p.limits, p.note)
+	if defaulted && opts.Fonts.Len() == 0 {
+		// Text with no font takes no room; say why once, where a host will look.
+		p.bag.once(DiagMissingGlyph, "no fonts are registered: import recursiveai.org/go/onerender/defaultfonts, or pass Options.Fonts")
+	}
 	p.storeImages()
 	p.collectFontFaces()
 	return p
@@ -550,7 +574,7 @@ func (p *Page) syncPseudos(id NodeID, n onehtml.Node) {
 			parseGridStyle(ps, cs, nil, onehtml.Node{}, unitCtx{fs: ps.FontSize, rootFs: 16, vw: p.opts.Width, vh: p.opts.Height})
 			switch k.which {
 			case PseudoMarker:
-				ps.Collapse, ps.NoWrap = CollapsePreserve, true
+				ps.Collapse, ps.NoWrap = WhiteSpaceCollapsePreserve, true
 				if ost == nil || (ost.Display != DisplayListItem && ost.Display != DisplayInlineListItem) {
 					ps = nil
 				}

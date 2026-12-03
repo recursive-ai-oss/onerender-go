@@ -268,8 +268,8 @@ func boxMatrix(f *Fragment, x, y float64) (mat4, bool) {
 	case AreaContent:
 		rx, ry, rw, rh = f.padL, f.padT, f.contW, f.contH
 	case AreaPadding:
-		l, t := borderUsed(st, Left), borderUsed(st, Top)
-		rx, ry, rw, rh = l, t, f.W-l-borderUsed(st, Right), f.H-t-borderUsed(st, Bottom)
+		l, t := borderUsed(st, EdgeLeft), borderUsed(st, EdgeTop)
+		rx, ry, rw, rh = l, t, f.W-l-borderUsed(st, EdgeRight), f.H-t-borderUsed(st, EdgeBottom)
 	}
 	m, ok := parseTransform4(st.Transform, rw, rh)
 	if !ok {

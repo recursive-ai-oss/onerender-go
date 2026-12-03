@@ -65,7 +65,7 @@ func TestPagesShareNoPatternState(t *testing.T) {
 			defer wg.Done()
 			p := newTestPage(t, formPage, 600, 400)
 			for j := 0; j < 20; j++ {
-				if ok, flags := p.Validity(byID(t, p, "p")); ok || len(flags) != 1 || flags[0] != "patternMismatch" {
+				if ok, flags := p.Validity(byID(t, p, "p")); ok || flags != ValidityPatternMismatch {
 					t.Errorf("12a against [0-9]+: %v %v", ok, flags)
 				}
 			}
@@ -78,7 +78,7 @@ func TestRangeThumbFollowsValue(t *testing.T) {
 	p := newTestPage(t, formPage, 600, 400)
 	r := byID(t, p, "r")
 	box, _ := p.BoundingClientRect(r)
-	th, ok := p.ControlPart(r, partSliderThumb)
+	th, ok := p.ControlPart(r, ControlPartSliderThumb)
 	if !ok || th.W != 16 {
 		t.Fatalf("thumb = %v %v", th, ok)
 	}
@@ -86,11 +86,11 @@ func TestRangeThumbFollowsValue(t *testing.T) {
 		t.Errorf("thumb at %v, want %v", th.X, want)
 	}
 	p.SetValue(r, "10")
-	th, _ = p.ControlPart(r, partSliderThumb)
+	th, _ = p.ControlPart(r, ControlPartSliderThumb)
 	if want := box.X + 100 - 16; !near(th.X, want) {
 		t.Errorf("thumb at the maximum %v, want %v", th.X, want)
 	}
-	if _, ok := p.ControlPart(byID(t, p, "a"), partSliderThumb); ok {
+	if _, ok := p.ControlPart(byID(t, p, "a"), ControlPartSliderThumb); ok {
 		t.Error("a text field has no thumb")
 	}
 }
@@ -102,8 +102,8 @@ third</textarea>`, 600, 400)
 	ta := byID(t, p, "t")
 	box, _ := p.BoundingClientRect(ta)
 	for i := 0; i < 3; i++ {
-		p.Pointer(PointerInput{Action: "down", X: box.X + 20, Y: box.Y + 22, Button: 0})
-		p.Pointer(PointerInput{Action: "up", X: box.X + 20, Y: box.Y + 22, Button: 0})
+		p.Pointer(PointerInput{Action: PointerDown, X: box.X + 20, Y: box.Y + 22, Button: 0})
+		p.Pointer(PointerInput{Action: PointerUp, X: box.X + 20, Y: box.Y + 22, Button: 0})
 		p.Advance(1)
 	}
 	st, _ := p.State(ta)
@@ -126,7 +126,7 @@ func TestTypingAndUndo(t *testing.T) {
 	if st, _ := p.State(ta); st.Value != "ab\ncd" {
 		t.Fatalf("value = %q", st.Value)
 	}
-	p.KeyDown(KeyInput{Key: "z", Mods: ModControl})
+	p.KeyDown(KeyInput{Key: "z", Modifiers: ModControl})
 	if st, _ := p.State(ta); st.Value == "ab\ncd" {
 		t.Error("undo changed nothing")
 	}
@@ -135,14 +135,14 @@ func TestTypingAndUndo(t *testing.T) {
 func TestMeterPartsFollowRegion(t *testing.T) {
 	p := newTestPage(t, `<body style="margin:0"><meter id=m value=2 min=0 max=10 low=3 high=7 optimum=9></meter><meter id=n value=9 min=0 max=10 low=3 high=7 optimum=9></meter>`, 400, 100)
 	m, n := byID(t, p, "m"), byID(t, p, "n")
-	if _, ok := p.ControlPart(m, partMeterEvenLess); !ok {
+	if _, ok := p.ControlPart(m, ControlPartMeterEvenLess); !ok {
 		t.Error("value 2 should be in the even less good region")
 	}
-	if _, ok := p.ControlPart(m, partMeterOptimum); ok {
+	if _, ok := p.ControlPart(m, ControlPartMeterOptimum); ok {
 		t.Error("a meter shows one value part")
 	}
-	bar, _ := p.ControlPart(n, partMeterBar)
-	v, _ := p.ControlPart(n, partMeterOptimum)
+	bar, _ := p.ControlPart(n, ControlPartMeterBar)
+	v, _ := p.ControlPart(n, ControlPartMeterOptimum)
 	if !near(v.W, (bar.W-2)*0.9) && v.W < (bar.W-2)*0.9-0.02 {
 		t.Errorf("value part %v of bar %v", v, bar)
 	}
@@ -178,5 +178,19 @@ func TestControlTypeChangeRelayouts(t *testing.T) {
 	})
 	if d != "" {
 		t.Fatal(d)
+	}
+}
+
+func TestValidityFlagsNamesAndString(t *testing.T) {
+	var none ValidityFlags
+	if none.String() != "valid" || none.Names() != nil {
+		t.Errorf("zero flags: %q %v", none.String(), none.Names())
+	}
+	f := ValidityValueMissing | ValidityBadInput | ValidityTypeMismatch
+	if got, want := f.String(), "badInput,typeMismatch,valueMissing"; got != want {
+		t.Errorf("String() = %q, want %q", got, want)
+	}
+	if !f.Has(ValidityBadInput|ValidityValueMissing) || f.Has(ValidityTooLong) {
+		t.Error("Has")
 	}
 }

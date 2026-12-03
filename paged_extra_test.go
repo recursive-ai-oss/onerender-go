@@ -67,7 +67,7 @@ func TestMonolithicOverflowCarriesOn(t *testing.T) {
 	for i, pb := range pd.Pages[:3] {
 		found := false
 		for _, k := range pb.Content.Children[0].Children {
-			if k.Box != nil && k.Box.Style.Contain&containSize != 0 {
+			if k.Box != nil && k.Box.Style.Contain&ContainSize != 0 {
 				found = true
 			}
 		}

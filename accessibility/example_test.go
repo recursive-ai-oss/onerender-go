@@ -21,14 +21,14 @@ func ExampleFromPage() {
 	page := onerender.NewPage(onerender.Options{Width: 400, Height: 200, Fonts: fonts})
 	_ = page.LoadDocument(doc)
 
-	facts, err := accessibility.FromPage(page, &accessibility.Options{Styles: []string{"color"}})
+	facts, err := accessibility.FromPage(page, accessibility.Options{Styles: []string{"color"}})
 	if err != nil {
 		panic(err)
 	}
 	for _, n := range facts.Nodes {
 		if n.Kind == accessibility.KindElement && n.HasText {
 			fmt.Println(n.Tag, n.Box.W, n.Box.H)
-			fmt.Println("behind the text:", n.Background, "opacity", n.TextOpacity)
+			fmt.Println("behind the text:", accessibility.FormatRGB(n.Background), "opacity", n.TextOpacity)
 			fmt.Println("text colour:", n.Styles["color"])
 		}
 	}
@@ -40,8 +40,8 @@ func ExampleFromPage() {
 
 // FromHTML is the shortest route from markup to facts.
 func ExampleFromHTML() {
-	facts, _, err := accessibility.FromHTML([]byte(`<body style="margin:0"><div style="width:120px;height:30px;position:relative;background:#eee"></div>`),
-		onerender.Options{Width: 300, Height: 100}, nil)
+	facts, err := accessibility.FromHTML(`<body style="margin:0"><div style="width:120px;height:30px;position:relative;background:#eee"></div>`, "",
+		accessibility.Options{Page: onerender.Options{Width: 300, Height: 100}})
 	if err != nil {
 		panic(err)
 	}

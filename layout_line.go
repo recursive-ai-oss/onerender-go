@@ -45,7 +45,7 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 	A := pa.atoms[i:end]
 	res := lineResult{}
 	rtl := st.Direction == DirectionRTL
-	if st.Bidi == BidiPlaintext {
+	if st.Bidi == UnicodeBidiPlaintext {
 		// The paragraph takes its direction from its first strong
 		// character, and start alignment follows it (CSS Writing Modes 4
 		// section 2.2).
@@ -379,20 +379,20 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		p.valign = bst.VerticalAlign
 		p.off = parentOff
 		switch bst.VerticalAlign.Kind {
-		case VAlignBaseline:
-		case VAlignSub:
+		case VerticalAlignBaseline:
+		case VerticalAlignSub:
 			// sub and super shift by a fraction of the parent's font size
 			// (observed in browsers; the CSS leaves the amount to the UA).
 			p.off = parentOff + pst.FontSize/5 + 1
-		case VAlignSuper:
+		case VerticalAlignSuper:
 			p.off = parentOff - (pst.FontSize/3 + 1)
-		case VAlignTextTop:
+		case VerticalAlignTextTop:
 			p.off = parentOff - pm.ascent + p.a
-		case VAlignTextBottom:
+		case VerticalAlignTextBottom:
 			p.off = parentOff + pm.descent - p.d
-		case VAlignMiddle:
+		case VerticalAlignMiddle:
 			p.off = parentOff - pxh/2 - (p.d-p.a)/2
-		case VAlignLength:
+		case VerticalAlignLength:
 			v := bst.VerticalAlign.Length
 			var raise float64
 			if v.Kind == LengthPercent {
@@ -401,9 +401,9 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 				raise = v.Resolve(lineHeightOf(bst, p.m))
 			}
 			p.off = parentOff - raise
-		case VAlignTop:
+		case VerticalAlignTop:
 			p.aligned = 1
-		case VAlignBottom:
+		case VerticalAlignBottom:
 			p.aligned = 2
 		}
 		p.hasOff = true
@@ -450,17 +450,17 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		var baseOff float64 // offset of the atomic's baseline
 		baseOff = parentOff
 		switch ast.VerticalAlign.Kind {
-		case VAlignSub:
+		case VerticalAlignSub:
 			baseOff = parentOff + parentFS/5 + 1
-		case VAlignSuper:
+		case VerticalAlignSuper:
 			baseOff = parentOff - (parentFS/3 + 1)
-		case VAlignTextTop:
+		case VerticalAlignTextTop:
 			baseOff = parentOff - pm.ascent + it.abase
-		case VAlignTextBottom:
+		case VerticalAlignTextBottom:
 			baseOff = parentOff + pm.descent - (it.ah - it.abase)
-		case VAlignMiddle:
+		case VerticalAlignMiddle:
 			baseOff = parentOff - pxh/2 - it.ah/2 + it.abase
-		case VAlignLength:
+		case VerticalAlignLength:
 			v := ast.VerticalAlign.Length
 			m := c.metricsFor(ast)
 			if v.Kind == LengthPercent {
@@ -468,11 +468,11 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 			} else {
 				baseOff = parentOff - v.Resolve(lineHeightOf(ast, m))
 			}
-		case VAlignTop:
+		case VerticalAlignTop:
 			atomAlign[k] = 1
 			alignedH = append(alignedH, it.ah)
 			continue
-		case VAlignBottom:
+		case VerticalAlignBottom:
 			atomAlign[k] = 2
 			alignedH = append(alignedH, it.ah)
 			continue
@@ -537,9 +537,9 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		it := &pa.items[idx]
 		bst := it.st
 		cbw := in.w
-		pt := bst.Padding[Top].Resolve(cbw)
-		pb := bst.Padding[Bottom].Resolve(cbw)
-		bt, bb := borderUsed(bst, Top), borderUsed(bst, Bottom)
+		pt := bst.Padding[EdgeTop].Resolve(cbw)
+		pb := bst.Padding[EdgeBottom].Resolve(cbw)
+		bt, bb := borderUsed(bst, EdgeTop), borderUsed(bst, EdgeBottom)
 		f := &Fragment{Kind: FragInline, Node: it.box.Node, Box: it.box}
 		f.absX = p.x0
 		f.W = math.Max(0, p.x1-p.x0)
@@ -910,9 +910,9 @@ func (it *item) startMargin() float64 {
 	if it.st == nil {
 		return 0
 	}
-	s := Left
+	s := EdgeLeft
 	if it.st.Direction == DirectionRTL {
-		s = Right
+		s = EdgeRight
 	}
 	if it.box != nil && it.box.Continuation {
 		return 0
@@ -928,9 +928,9 @@ func (it *item) endMargin() float64 {
 	if it.st == nil || it.box != nil && it.box.splitAfter {
 		return 0
 	}
-	s := Right
+	s := EdgeRight
 	if it.st.Direction == DirectionRTL {
-		s = Left
+		s = EdgeLeft
 	}
 	m := it.st.Margin[s]
 	if m.Kind == LengthPx || m.Kind == LengthCalc {

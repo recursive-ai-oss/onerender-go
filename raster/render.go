@@ -1,6 +1,7 @@
 package raster
 
 import (
+	"context"
 	"fmt"
 	"image"
 	"image/color"
@@ -81,6 +82,7 @@ type frame struct {
 }
 
 type renderer struct {
+	ctx   context.Context // nil never cancels
 	l     *onerender.DisplayList
 	opt   *Options
 	dpr   float64
@@ -118,7 +120,12 @@ type renderer struct {
 }
 
 // drawList is the shared implementation of Render, Draw and DrawRegion.
-func drawList(img *image.NRGBA, view image.Rectangle, l *onerender.DisplayList, opts *Options) (err error) {
+func drawList(ctx context.Context, img *image.NRGBA, view image.Rectangle, l *onerender.DisplayList, opts *Options) (err error) {
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+	}
 	if l == nil {
 		return nil
 	}
@@ -132,13 +139,13 @@ func drawList(img *image.NRGBA, view image.Rectangle, l *onerender.DisplayList, 
 		return fmt.Errorf("%w: the surface must start at (0, 0)", ErrLimit)
 	}
 	pm := &oneimage.Pixmap{Rect: img.Rect, Format: oneimage.NRGBA8, Stride: img.Stride, Pix8: img.Pix}
-	r := &renderer{l: l, opt: opts, dpr: opts.dpr(), view: view, maxLive: opts.maxLayer()}
+	r := &renderer{ctx: ctx, l: l, opt: opts, dpr: opts.dpr(), view: view, maxLive: opts.maxLayer()}
 	r.surf = &layer{pm: pm, w: img.Rect.Dx(), h: img.Rect.Dy()}
 	r.cur = r.surf.crop(view)
 	r.st = state{m: oneimage.IdentityMatrix, clip: clipState{rect: view}}
 	defer func() {
 		if p := recover(); p != nil {
-			err = fmt.Errorf("%w: internal error: %v", ErrList, p)
+			err = fmt.Errorf("%w: %v", ErrInternal, p)
 		}
 	}()
 	r.prepare()
@@ -191,7 +198,7 @@ func drawList(img *image.NRGBA, view image.Rectangle, l *onerender.DisplayList, 
 
 // direct draws the list onto the surface without the page group.
 func (r *renderer) direct(img *image.NRGBA, pm *oneimage.Pixmap, view image.Rectangle, l *onerender.DisplayList, opts *Options) error {
-	d := &renderer{l: l, opt: opts, dpr: opts.dpr(), view: view, maxLive: opts.maxLayer()}
+	d := &renderer{ctx: r.ctx, l: l, opt: opts, dpr: opts.dpr(), view: view, maxLive: opts.maxLayer()}
 	d.surf = &layer{pm: pm, w: img.Rect.Dx(), h: img.Rect.Dy()}
 	d.cur = d.surf.crop(view)
 	d.st = state{m: oneimage.IdentityMatrix, clip: clipState{rect: view}}

@@ -21,7 +21,7 @@ func (p *Page) buildGridChildren(a *Box) {
 		}
 		visible := false
 		for _, r := range run {
-			if !isBlankText(r.Text) || r.Style.Collapse == CollapsePreserve || r.Style.Collapse == CollapseBreakSpaces {
+			if !isBlankText(r.Text) || r.Style.Collapse == WhiteSpaceCollapsePreserve || r.Style.Collapse == WhiteSpaceCollapseBreakSpaces {
 				visible = true
 			}
 		}
@@ -36,7 +36,7 @@ func (p *Page) buildGridChildren(a *Box) {
 	}
 	type frame struct{ cur NodeID }
 	stack := []frame{{cur: t.nodes[a.Node].first}}
-	depthLimit := p.limits.MaxDepth
+	depthLimit := p.limits.MaxBoxDepth
 	count := 0
 	for len(stack) > 0 {
 		f := &stack[len(stack)-1]

@@ -8,9 +8,9 @@ func TestParseSizeAdjust(t *testing.T) {
 		want FontSizeAdjust
 	}{
 		{"none", FontSizeAdjust{}},
-		{"0.5", FontSizeAdjust{Metric: adjustEx, Value: 0.5}},
-		{"cap-height 0.7", FontSizeAdjust{Metric: adjustCap, Value: 0.7}},
-		{"ch-width from-font", FontSizeAdjust{Metric: adjustCh, FromFont: true}},
+		{"0.5", FontSizeAdjust{Metric: FontSizeAdjustEx, Value: 0.5}},
+		{"cap-height 0.7", FontSizeAdjust{Metric: FontSizeAdjustCap, Value: 0.7}},
+		{"ch-width from-font", FontSizeAdjust{Metric: FontSizeAdjustCh, FromFont: true}},
 		{"-1", FontSizeAdjust{}},
 		{"bogus 1", FontSizeAdjust{}},
 		{"inf", FontSizeAdjust{}},
@@ -18,7 +18,7 @@ func TestParseSizeAdjust(t *testing.T) {
 		{"nan", FontSizeAdjust{}},
 		{"0x1p-2", FontSizeAdjust{}},
 		{"1_0", FontSizeAdjust{}},
-		{"5e-1", FontSizeAdjust{Metric: adjustEx, Value: 0.5}},
+		{"5e-1", FontSizeAdjust{Metric: FontSizeAdjustEx, Value: 0.5}},
 	} {
 		if got := parseSizeAdjust(c.in); got != c.want {
 			t.Errorf("%q: got %+v want %+v", c.in, got, c.want)
@@ -65,16 +65,16 @@ func TestTailorFor(t *testing.T) {
 
 func TestTrimHalf(t *testing.T) {
 	ps := []byte("。「括」、！")
-	if trimHalf(ps, 0, TrimNormal) {
+	if trimHalf(ps, 0, TextSpacingTrimNormal) {
 		t.Error("closing before opening stays full")
 	}
-	if !trimHalf(ps, 3, TrimNormal) {
+	if !trimHalf(ps, 3, TextSpacingTrimNormal) {
 		t.Error("opening after closing is half")
 	}
-	if !trimHalf(ps, 9, TrimNormal) {
+	if !trimHalf(ps, 9, TextSpacingTrimNormal) {
 		t.Error("closing before closing is half")
 	}
-	if trimHalf(ps, 3, TrimSpaceAll) {
+	if trimHalf(ps, 3, TextSpacingTrimSpaceAll) {
 		t.Error("space-all trims nothing")
 	}
 }

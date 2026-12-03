@@ -736,7 +736,7 @@ func eqPaintStyle(a, b *PaintStyle) bool {
 	if a.ScrollbarColor != b.ScrollbarColor {
 		return false
 	}
-	if a.HasScrollbarC != b.HasScrollbarC {
+	if a.ScrollbarColorSet != b.ScrollbarColorSet {
 		return false
 	}
 	if a.HostScope != b.HostScope {

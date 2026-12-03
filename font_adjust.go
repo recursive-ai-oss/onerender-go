@@ -5,22 +5,25 @@ import (
 	"strconv"
 )
 
-// Metrics a font-size-adjust value can be measured in (CSS Fonts 4 section
-// 2.5.3).
+// FontSizeAdjustMetric is what a font-size-adjust value is measured in (CSS
+// Fonts 4 section 2.5.3).
+type FontSizeAdjustMetric uint8
+
+// The metrics. The zero value, [FontSizeAdjustNone], is font-size-adjust: none.
 const (
-	adjustNone uint8 = iota
-	adjustEx
-	adjustCap
-	adjustCh
-	adjustIcWidth
-	adjustIcHeight
+	FontSizeAdjustNone FontSizeAdjustMetric = iota
+	FontSizeAdjustEx
+	FontSizeAdjustCap
+	FontSizeAdjustCh
+	FontSizeAdjustIcWidth
+	FontSizeAdjustIcHeight
 )
 
 // FontSizeAdjust is the computed font-size-adjust: a metric and either a
 // number or the first available font's own value of it (from-font). The zero
 // value is none.
 type FontSizeAdjust struct {
-	Metric   uint8
+	Metric   FontSizeAdjustMetric
 	FromFont bool
 	Value    float64
 }
@@ -33,19 +36,19 @@ func parseSizeAdjust(v string) FontSizeAdjust {
 	if len(f) == 0 || len(f) > 2 {
 		return FontSizeAdjust{}
 	}
-	metric := adjustEx
+	metric := FontSizeAdjustEx
 	if len(f) == 2 {
 		switch f[0] {
 		case "ex-height":
-			metric = adjustEx
+			metric = FontSizeAdjustEx
 		case "cap-height":
-			metric = adjustCap
+			metric = FontSizeAdjustCap
 		case "ch-width":
-			metric = adjustCh
+			metric = FontSizeAdjustCh
 		case "ic-width":
-			metric = adjustIcWidth
+			metric = FontSizeAdjustIcWidth
 		case "ic-height":
-			metric = adjustIcHeight
+			metric = FontSizeAdjustIcHeight
 		default:
 			return FontSizeAdjust{}
 		}
@@ -70,7 +73,7 @@ func parseSizeAdjust(v string) FontSizeAdjust {
 
 // key is the adjust's contribution to a font chain's cache key.
 func (a FontSizeAdjust) key() string {
-	if a.Metric == adjustNone {
+	if a.Metric == FontSizeAdjustNone {
 		return ""
 	}
 	if a.FromFont {
@@ -82,8 +85,8 @@ func (a FontSizeAdjust) key() string {
 // aspect returns the face's value of a metric as a fraction of the font size
 // (with the face's size-adjust descriptor applied), or 0 when the face has no
 // such value. Measured values are cached on the face.
-func (ff *FontFace) aspect(metric uint8) float64 {
-	if metric == adjustNone || int(metric) >= len(ff.aspects) {
+func (ff *FontFace) aspect(metric FontSizeAdjustMetric) float64 {
+	if metric == FontSizeAdjustNone || int(metric) >= len(ff.aspects) {
 		return 0
 	}
 	if v := ff.aspects[metric]; v != 0 {
@@ -94,32 +97,32 @@ func (ff *FontFace) aspect(metric uint8) float64 {
 	return v
 }
 
-func (ff *FontFace) measureAspect(metric uint8) float64 {
+func (ff *FontFace) measureAspect(metric FontSizeAdjustMetric) float64 {
 	em := ff.upem
 	if em <= 0 {
 		return 0
 	}
 	var units float64
 	switch metric {
-	case adjustEx:
+	case FontSizeAdjustEx:
 		units = float64(ff.m.XHeight)
 		if units == 0 {
 			units = ff.glyphTop('x')
 		}
-	case adjustCap:
+	case FontSizeAdjustCap:
 		units = float64(ff.m.CapHeight)
 		if units == 0 {
 			units = ff.glyphTop('H')
 		}
-	case adjustCh:
+	case FontSizeAdjustCh:
 		if g := ff.Face.GlyphIndex('0'); g != 0 {
 			units = float64(ff.Face.Advance(g))
 		}
-	case adjustIcWidth:
+	case FontSizeAdjustIcWidth:
 		if g := ff.Face.GlyphIndex(0x6C34); g != 0 {
 			units = float64(ff.Face.Advance(g))
 		}
-	case adjustIcHeight:
+	case FontSizeAdjustIcHeight:
 		if ff.Face.GlyphIndex(0x6C34) != 0 {
 			units = em
 		}
@@ -149,7 +152,7 @@ func (ff *FontFace) glyphTop(r rune) float64 {
 // size.
 func (c *fontChain) sizeFor(ff *FontFace, size float64) float64 {
 	a := c.adj
-	if a.Metric == adjustNone || ff == nil {
+	if a.Metric == FontSizeAdjustNone || ff == nil {
 		return size
 	}
 	want := a.Value

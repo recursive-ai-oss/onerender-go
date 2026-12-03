@@ -65,9 +65,9 @@ func barRoomFor(st *Style, oy Overflow, bars barSet, mode ScrollbarMode) barRoom
 	if t == 0 {
 		return rm
 	}
-	stable := st.ScrollbarGutter&GutterStable != 0 && scrollsAxis(oy)
+	stable := st.ScrollbarGutter&ScrollbarGutterStable != 0 && scrollsAxis(oy)
 	if bars.v || stable {
-		both := stable && st.ScrollbarGutter&GutterBothEdges != 0
+		both := stable && st.ScrollbarGutter&ScrollbarGutterBothEdges != 0
 		if st.Direction == DirectionRTL {
 			rm.l = t
 			if both {
@@ -354,7 +354,7 @@ func (p *Page) ScrollMetrics(id NodeID) (ScrollMetrics, bool) {
 		return m, true
 	}
 	st := f.Box.Style
-	bl, br, bt, bb := borderUsed(st, Left), borderUsed(st, Right), borderUsed(st, Top), borderUsed(st, Bottom)
+	bl, br, bt, bb := borderUsed(st, EdgeLeft), borderUsed(st, EdgeRight), borderUsed(st, EdgeTop), borderUsed(st, EdgeBottom)
 	cw, ch := math.Max(0, f.W-bl-br), math.Max(0, f.H-bt-bb)
 	ovf := fragOverflow(f)
 	m.ClientWidth, m.ClientHeight = roundPx(cw), roundPx(ch)
@@ -560,7 +560,7 @@ func (p *Page) stickyShiftAt(f *Fragment, ax, ay float64) (dx, dy float64) {
 		}
 		return pos - top
 	}
-	var l, r, t, b Length = st.Inset[Left], st.Inset[Right], st.Inset[Top], st.Inset[Bottom]
+	var l, r, t, b Length = st.Inset[EdgeLeft], st.Inset[EdgeRight], st.Inset[EdgeTop], st.Inset[EdgeBottom]
 	dx = axis(bx, f.W, me.ml, me.mr, l, r, px0, px1, cbx0, cbx1, sd.cw)
 	dy = axis(by, f.H, me.mt, me.mb, t, b, py0, py1, cby0, cby1, sd.ch)
 	return

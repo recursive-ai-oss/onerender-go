@@ -33,7 +33,7 @@ func benchPage(tb testing.TB) *onerender.Page {
 
 func BenchmarkFromPage(b *testing.B) {
 	p := benchPage(b)
-	f, err := accessibility.FromPage(p, nil)
+	f, err := accessibility.FromPage(p, accessibility.Options{})
 	if err != nil || len(f.Nodes) < 1000 {
 		b.Fatalf("nodes %d, err %v", len(f.Nodes), err)
 	}
@@ -49,7 +49,7 @@ func BenchmarkFromPage(b *testing.B) {
 	b.Logf("%d nodes", len(f.Nodes))
 	b.ReportAllocs()
 	for b.Loop() {
-		if _, err := accessibility.FromPage(p, nil); err != nil {
+		if _, err := accessibility.FromPage(p, accessibility.Options{}); err != nil {
 			b.Fatal(err)
 		}
 	}
@@ -57,7 +57,7 @@ func BenchmarkFromPage(b *testing.B) {
 
 func BenchmarkFromPageStandardStyles(b *testing.B) {
 	p := benchPage(b)
-	o := &accessibility.Options{Styles: accessibility.StandardStyles()}
+	o := accessibility.Options{Styles: accessibility.StandardStyles()}
 	f, err := accessibility.FromPage(p, o)
 	if err != nil || len(f.Nodes) < 1000 {
 		b.Fatalf("nodes %d, err %v", len(f.Nodes), err)

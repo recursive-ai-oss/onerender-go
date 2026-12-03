@@ -229,28 +229,28 @@ func applyHints(st *Style, n onehtml.Node, styles *onehtml.Styles, dpr float64) 
 			px := PxLength(float64(v))
 			switch asciiLower(a.Name()) {
 			case "leftmargin":
-				st.Margin[Left] = px
+				st.Margin[EdgeLeft] = px
 			case "rightmargin":
-				st.Margin[Right] = px
+				st.Margin[EdgeRight] = px
 			case "topmargin":
-				st.Margin[Top] = px
+				st.Margin[EdgeTop] = px
 			case "bottommargin":
-				st.Margin[Bottom] = px
+				st.Margin[EdgeBottom] = px
 			case "marginwidth":
-				st.Margin[Left], st.Margin[Right] = px, px
+				st.Margin[EdgeLeft], st.Margin[EdgeRight] = px, px
 			case "marginheight":
-				st.Margin[Top], st.Margin[Bottom] = px, px
+				st.Margin[EdgeTop], st.Margin[EdgeBottom] = px, px
 			}
 		}
 	case "img":
 		if v, ok := n.Get("hspace"); ok && !authorSets(styles, n, propPrefix("margin")) {
 			if px, _, ok := hintDimension(v); ok {
-				st.Margin[Left], st.Margin[Right] = PxLength(px), PxLength(px)
+				st.Margin[EdgeLeft], st.Margin[EdgeRight] = PxLength(px), PxLength(px)
 			}
 		}
 		if v, ok := n.Get("vspace"); ok && !authorSets(styles, n, propPrefix("margin")) {
 			if px, _, ok := hintDimension(v); ok {
-				st.Margin[Top], st.Margin[Bottom] = PxLength(px), PxLength(px)
+				st.Margin[EdgeTop], st.Margin[EdgeBottom] = PxLength(px), PxLength(px)
 			}
 		}
 		if v, ok := n.Get("border"); ok && !authorSets(styles, n, propPrefix("border")) {
@@ -261,52 +261,45 @@ func applyHints(st *Style, n onehtml.Node, styles *onehtml.Styles, dpr float64) 
 	}
 }
 
-// The -webkit- alignment keywords of text-align.
-const (
-	webkitLeft uint8 = iota + 1
-	webkitRight
-	webkitCenter
-)
-
 // fixWebkitAlign sets Style.WebkitAlign: from the computed text-align when it
 // is one of the -webkit- keywords, from the align attribute of a table cell
 // (HTML Standard section 15.3.10, which maps it to those keywords), or
 // inherited from the parent, since text-align inherits.
 func fixWebkitAlign(st *Style, cs *onehtml.ComputedStyle, parent *Style, styles *onehtml.Styles, n onehtml.Node) {
-	set := func(k uint8) {
+	set := func(k WebkitAlign) {
 		st.WebkitAlign = k
 		st.WebkitOwn = true
 		switch k {
-		case webkitLeft:
+		case WebkitAlignLeft:
 			st.TextAlign = TextAlignLeft
-		case webkitRight:
+		case WebkitAlignRight:
 			st.TextAlign = TextAlignRight
-		case webkitCenter:
+		case WebkitAlignCenter:
 			st.TextAlign = TextAlignCenter
 		}
 	}
 	switch cs.Get("text-align") {
 	case "-webkit-left":
-		set(webkitLeft)
+		set(WebkitAlignLeft)
 		return
 	case "-webkit-right":
-		set(webkitRight)
+		set(WebkitAlignRight)
 		return
 	case "-webkit-center":
-		set(webkitCenter)
+		set(WebkitAlignCenter)
 		return
 	}
 	if name := n.Name(); name == "td" || name == "th" {
 		if v, ok := n.Get("align"); ok && !authorSets(styles, n, propIs("text-align")) {
 			switch asciiLower(trimSpace(v)) {
 			case "left":
-				set(webkitLeft)
+				set(WebkitAlignLeft)
 				return
 			case "right":
-				set(webkitRight)
+				set(WebkitAlignRight)
 				return
 			case "center", "middle":
-				set(webkitCenter)
+				set(WebkitAlignCenter)
 				return
 			}
 		}
@@ -328,15 +321,15 @@ func webkitShift(parent *Box, e *edgeSet, free float64) float64 {
 		return 0
 	}
 	switch parent.Style.WebkitAlign {
-	case webkitCenter:
+	case WebkitAlignCenter:
 		return free / 2
-	case webkitRight:
+	case WebkitAlignRight:
 		return free
 	}
 	return 0
 }
 
-func parentWebkit(b *Box) uint8 {
+func parentWebkit(b *Box) WebkitAlign {
 	if b.Parent != nil && b.Parent.Style != nil {
 		if b.Parent.Style.WebkitOwn {
 			return b.Parent.Style.WebkitAlign

@@ -68,10 +68,8 @@ func (p *Page) resource(u string) (data []byte, mime string, ok bool) {
 		}
 		return []byte(percentDecode(body)), mime, true
 	}
-	if p.opts.Resources != nil {
-		if d, ok := p.opts.Resources(u); ok {
-			return d, "", true
-		}
+	if d, ok := p.fetch(u); ok {
+		return d, "", true
 	}
 	return nil, "", false
 }

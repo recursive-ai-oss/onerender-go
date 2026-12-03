@@ -11,7 +11,7 @@ func (c *layoutCtx) intrinsicBox(b *Box) (min, max float64) {
 	if b.intr.valid {
 		return b.intr.min, b.intr.max
 	}
-	if c.depth > c.lim.MaxDepth {
+	if c.depth > c.lim.MaxBoxDepth {
 		return 0, 0
 	}
 	c.depth++

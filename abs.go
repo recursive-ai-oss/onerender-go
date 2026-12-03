@@ -79,7 +79,7 @@ func (c *layoutCtx) placeAbs(pd pendingPos, cbFrag *Fragment, cb Rect, cbDir Dir
 	}
 	cbW, cbH := cb.W, cb.H
 	e := resolveEdges(st, cbW)
-	left, right, top, bottom := st.Inset[Left], st.Inset[Right], st.Inset[Top], st.Inset[Bottom]
+	left, right, top, bottom := st.Inset[EdgeLeft], st.Inset[EdgeRight], st.Inset[EdgeTop], st.Inset[EdgeBottom]
 	lAuto, rAuto, tAuto, bAuto := left.IsAuto(), right.IsAuto(), top.IsAuto(), bottom.IsAuto()
 	var lv, rv, tv, bv float64
 	if !lAuto {

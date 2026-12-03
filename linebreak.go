@@ -146,7 +146,7 @@ func (c *layoutCtx) tailorBreaks(pa *para, ps string) {
 		if it.kind != itText || it.e-it.s < 2 || it.st == nil {
 			continue
 		}
-		if it.st.Hyphens == 1 {
+		if it.st.Hyphens == HyphensNone {
 			// hyphens: none also ignores soft hyphens (CSS Text 3 section 6.1).
 			for o := it.s + 2; o <= it.e && o < len(pa.brk); o++ {
 				if pa.brk[o]&2 == 0 && pa.ps[o-2] == 0xC2 && pa.ps[o-1] == 0xAD {
@@ -188,7 +188,7 @@ func endsWithSoftHyphen(pa *para, a *atom) bool {
 // trailing width: when a line ends there the hyphen is shown, so the line is
 // that much wider (CSS Text 3 section 6.1), and elsewhere it takes no room.
 func (c *layoutCtx) softHyphenTrail(pa *para, it *item, a *atom) {
-	if a.kind != aText || a.p == nil || a.trail != 0 || it.st == nil || it.st.Hyphens == 1 || !endsWithSoftHyphen(pa, a) {
+	if a.kind != aText || a.p == nil || a.trail != 0 || it.st == nil || it.st.Hyphens == HyphensNone || !endsWithSoftHyphen(pa, a) {
 		return
 	}
 	if _, adv := a.p.face.hyphenGlyph(a.p.size); adv > 0 {

@@ -11,11 +11,11 @@ type BaseDirection uint8
 
 // The base directions.
 const (
-	// BaseAuto takes the first strong character (UAX #9 rules P2 and
+	// BaseDirectionAuto takes the first strong character (UAX #9 rules P2 and
 	// P3), left to right when there is none.
-	BaseAuto BaseDirection = iota
-	BaseLTR
-	BaseRTL
+	BaseDirectionAuto BaseDirection = iota
+	BaseDirectionLTR
+	BaseDirectionRTL
 )
 
 // BidiAnalysis is the result of [AnalyzeBidi].
@@ -39,9 +39,9 @@ func AnalyzeBidi(text []rune, dir BaseDirection) BidiAnalysis {
 	s, offs := runesToString(text)
 	d := onefont.DirectionAuto
 	switch dir {
-	case BaseLTR:
+	case BaseDirectionLTR:
 		d = onefont.DirectionLTR
-	case BaseRTL:
+	case BaseDirectionRTL:
 		d = onefont.DirectionRTL
 	}
 	var b onefont.Bidi

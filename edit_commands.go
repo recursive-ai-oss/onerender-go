@@ -115,9 +115,9 @@ type Composition struct {
 	Caret int
 }
 
-// IsComposing reports whether the focused text control has a composition in
+// Composing reports whether the focused text control has a composition in
 // progress.
-func (p *Page) IsComposing() bool { return p.composing(p.in().focus) }
+func (p *Page) Composing() bool { return p.composing(p.in().focus) }
 
 // Composition returns the composition in progress in the focused text
 // control.

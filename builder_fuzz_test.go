@@ -33,8 +33,7 @@ func FuzzBuilder(f *testing.F) {
 // playBuilder runs the edits the bytes name and returns the page's geometry
 // and display list.
 func playBuilder(t testing.TB, cmds string) string {
-	b := NewBuilder(Options{Width: 300, Height: 200})
-	b.SetLimits(TreeLimits{MaxNodes: 400, MaxDepth: 40})
+	b := NewBuilder(Options{Width: 300, Height: 200, Limits: Limits{MaxTreeNodes: 400, MaxTreeDepth: 40}})
 	root, err := b.AddRoot("html")
 	if err != nil {
 		t.Fatal(err)
