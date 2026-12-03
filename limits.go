@@ -46,8 +46,9 @@ type Limits struct {
 	// Default and ceiling 33,554,432.
 	MaxTreeText int
 	// MaxLayoutWork is the most box layouts and intrinsic measurements one
-	// layout pass does. A pass that reaches it stops with [ErrLimit] and the
-	// page keeps its previous layout. Default and ceiling 100,000,000.
+	// layout pass does. A pass that reaches it lays out what remains empty
+	// and notes a [DiagLimitExceeded] diagnostic; Layout still completes and
+	// the page stays usable. Default and ceiling 100,000,000.
 	MaxLayoutWork int
 }
 

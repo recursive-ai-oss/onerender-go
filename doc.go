@@ -10,7 +10,9 @@
 //
 //   - the page keeps what fits and notes a [DiagLimitExceeded] diagnostic
 //     ([Page.DiagnosticReport]); nothing is returned as an error;
-//   - the operation returns an error matching [ErrLimit];
+//   - the operation returns an error matching [ErrLimit] (every limit error
+//     of the module's packages matches this one value, whichever package
+//     returned it);
 //   - a value outside its range is replaced by the nearest one in range
 //     ([NewPage], [Page.Resize], [Page.SetViewport]), or refused with an error
 //     matching [ErrInvalidArgument] by [CheckViewport];
@@ -31,8 +33,7 @@
 //	MaxTreeNodes   2,000,000  [Tree] constructors return [NoNode]
 //	MaxTreeDepth   1,048,576  a deeper child is left detached
 //	MaxTreeText    32 MiB     a text node past the total is refused
-//	MaxLayoutWork  100M       the pass stops with [ErrLimit]; the page keeps its
-//	                          previous layout
+//	MaxLayoutWork  100M       the pass lays out the rest empty, with a diagnostic
 //
 // Fixed limits:
 //
@@ -59,5 +60,5 @@
 //
 // The rasterizer (package raster) refuses a surface past 16,384 px a side or
 // 64 Mpixels, and layers past its layer budget, with an error matching
-// raster.ErrLimit.
+// [ErrLimit] ([raster.ErrLimit] is the same value).
 package onerender

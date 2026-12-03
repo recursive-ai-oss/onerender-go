@@ -34,7 +34,8 @@
 // Lists, images and options are untrusted. A surface is at most
 // [MaxDimension] pixels wide or high and [MaxPixels] pixels in all; live
 // layers (groups, filters, masks) are bounded by [Options.MaxLayerPixels].
-// Errors wrap [ErrLimit] or [ErrList]; no input panics.
+// Errors wrap [ErrLimit] or [ErrList]; no input panics ([ErrInternal] reports
+// a recovered bug).
 package raster
 
 import (
@@ -64,13 +65,20 @@ const (
 	MaxLayerDepth = 32
 )
 
-// Errors of the package; every error returned wraps one of them.
+// Errors of the package; every error returned wraps one of them, or is the
+// context's error when the caller cancelled.
 var (
-	// ErrLimit means a size or layer limit stopped the rendering.
-	ErrLimit = errors.New("raster: limit exceeded")
+	// ErrLimit means a size or layer limit stopped the rendering. It is
+	// [onerender.ErrLimit], the one value every limit error of the module
+	// matches.
+	ErrLimit = onerender.ErrLimit
 	// ErrList means the display list cannot be drawn: it has an open scope,
 	// or needs a newer format than this package reads.
 	ErrList = errors.New("raster: display list cannot be drawn")
+	// ErrInternal means the rasterizer failed on a list it should have
+	// drawn: a bug in this package, not a bad input. The picture is
+	// unusable; please report the list that caused it.
+	ErrInternal = errors.New("raster: internal error")
 )
 
 // ImageSource gives the rasterizer the pixels behind the [onerender.ImageHandle]s

@@ -354,7 +354,7 @@ func TestDisplayListLimits(t *testing.T) {
 	if err := l.PushFilter(4, []FilterOp{{Kind: FilterBlur, A: 4097}}); !errors.Is(err, ErrLimit) {
 		t.Errorf("blur 4097: %v", err)
 	}
-	if err := l.PushFilter(5, nil); !errors.Is(err, ErrStructure) {
+	if err := l.PushFilter(5, nil); !errors.Is(err, ErrListStructure) {
 		t.Errorf("empty filter chain: %v", err)
 	}
 	// Tag strings: counted over the whole list.

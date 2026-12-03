@@ -14,11 +14,11 @@ func (l *DisplayList) DrawBorder(id ItemID, r Rect, radii Radii, sides [4]Border
 		return err
 	}
 	if !okRect(r) || !radiiOK(radii) {
-		return fmt.Errorf("%w: border", ErrRange)
+		return fmt.Errorf("%w: border", ErrListRange)
 	}
 	for _, s := range sides {
 		if !okCoord(s.Width) || s.Width < 0 {
-			return fmt.Errorf("%w: border width", ErrRange)
+			return fmt.Errorf("%w: border width", ErrListRange)
 		}
 	}
 	radii = radii.Limit(r.W, r.H)
@@ -40,7 +40,7 @@ func (l *DisplayList) DrawShadow(id ItemID, r Rect, radii Radii, s ShadowData) e
 		return err
 	}
 	if !okRect(r) || !radiiOK(radii) || !okCoord(s.Offset[0]) || !okCoord(s.Offset[1]) || !okCoord(s.Blur) || !okCoord(s.Spread) {
-		return fmt.Errorf("%w: shadow", ErrRange)
+		return fmt.Errorf("%w: shadow", ErrListRange)
 	}
 	if s.Blur < 0 {
 		s.Blur = 0
@@ -74,7 +74,7 @@ func (l *DisplayList) DrawImage(id ItemID, d ImageData, dst Rect) error {
 		return err
 	}
 	if !okRect(dst) || !okRect(d.Src) || !okRect(d.TileArea) || !okCoord(d.Gap[0]) || !okCoord(d.Gap[1]) {
-		return fmt.Errorf("%w: image", ErrRange)
+		return fmt.Errorf("%w: image", ErrListRange)
 	}
 	h := newHasher(ItemImage)
 	h.u64(uint64(uint32(d.Image)))
@@ -135,7 +135,7 @@ func (l *DisplayList) DrawSVG(id ItemID, r Rect, c Color, markup string) error {
 		return err
 	}
 	if !okRect(r) {
-		return fmt.Errorf("%w: svg", ErrRange)
+		return fmt.Errorf("%w: svg", ErrListRange)
 	}
 	if len(markup) > maxSVGMarkup {
 		return fmt.Errorf("%w: svg markup", ErrLimit)
@@ -203,17 +203,17 @@ func (l *DisplayList) DrawGlyphRun(id ItemID, s GlyphRunSpec) error {
 	}
 	n := len(s.Glyphs)
 	if len(s.X) != n || (s.Y != nil && len(s.Y) != n) || (s.Clusters != nil && len(s.Clusters) != n) {
-		return fmt.Errorf("%w: glyph arrays differ in length", ErrStructure)
+		return fmt.Errorf("%w: glyph arrays differ in length", ErrListStructure)
 	}
 	if len(l.glyphs)+n > MaxGlyphs || l.textUnits+len(s.Text) > MaxText {
 		return fmt.Errorf("%w: glyphs or text", ErrLimit)
 	}
 	if !okCoord(s.Size) || !okCoord(s.Origin[0]) || !okCoord(s.Origin[1]) || !okCoord(s.Blur) || !okRect(s.Bounds) {
-		return fmt.Errorf("%w: glyph run", ErrRange)
+		return fmt.Errorf("%w: glyph run", ErrListRange)
 	}
 	for i := 0; i < n; i++ {
 		if !okCoord(s.X[i]) || (s.Y != nil && !okCoord(s.Y[i])) {
-			return fmt.Errorf("%w: glyph position", ErrRange)
+			return fmt.Errorf("%w: glyph position", ErrListRange)
 		}
 	}
 	fi := int32(-1)
@@ -291,14 +291,14 @@ func (l *DisplayList) DrawGlyphRun(id ItemID, s GlyphRunSpec) error {
 
 func (l *DisplayList) filterCheck(ops []FilterOp) error {
 	if len(ops) == 0 {
-		return fmt.Errorf("%w: a filter chain has at least one operation", ErrStructure)
+		return fmt.Errorf("%w: a filter chain has at least one operation", ErrListStructure)
 	}
 	if len(ops) > MaxFilterOps {
 		return fmt.Errorf("%w: a filter chain has at most %d operations", ErrLimit, MaxFilterOps)
 	}
 	for _, o := range ops {
 		if !okCoord(o.A) || !okCoord(o.B) || !okCoord(o.C) || o.Kind > FilterDropShadow {
-			return fmt.Errorf("%w: filter operation", ErrRange)
+			return fmt.Errorf("%w: filter operation", ErrListRange)
 		}
 		if (o.Kind == FilterBlur && o.A > MaxBlur) || o.C > MaxBlur {
 			return fmt.Errorf("%w: blur radius above %d", ErrLimit, MaxBlur)
@@ -330,7 +330,7 @@ func (l *DisplayList) DrawBackdropFilter(id ItemID, r Rect, radii Radii, ops []F
 		return err
 	}
 	if !okRect(r) || !radiiOK(radii) {
-		return fmt.Errorf("%w: backdrop", ErrRange)
+		return fmt.Errorf("%w: backdrop", ErrListRange)
 	}
 	if err := l.filterCheck(ops); err != nil {
 		return err
@@ -395,7 +395,7 @@ func (l *DisplayList) pushItem(it Item, local Rect, content uint64) error {
 	if it.Kind == ItemPushMaskLayer {
 		t := l.top()
 		if t == nil || t.kind != ItemPushMask {
-			return fmt.Errorf("%w: a mask layer belongs directly inside a mask", ErrStructure)
+			return fmt.Errorf("%w: a mask layer belongs directly inside a mask", ErrListStructure)
 		}
 		if t.layers >= MaxMaskLayers {
 			return fmt.Errorf("%w: more than %d mask layers in one mask", ErrLimit, MaxMaskLayers)
@@ -420,7 +420,7 @@ func (l *DisplayList) pop(kind ItemKind) error {
 	}
 	t := l.top()
 	if t == nil || PopOf(t.kind) != kind {
-		return fmt.Errorf("%w: pop of kind %d", ErrMismatch, kind)
+		return fmt.Errorf("%w: pop of kind %d", ErrListMismatch, kind)
 	}
 	if len(l.items) >= MaxItems {
 		return fmt.Errorf("%w: %d items", ErrLimit, len(l.items))
@@ -446,7 +446,7 @@ func (l *DisplayList) PushClipRect(id ItemID, r Rect) error {
 		return err
 	}
 	if !okRect(r) {
-		return fmt.Errorf("%w: clip", ErrRange)
+		return fmt.Errorf("%w: clip", ErrListRange)
 	}
 	h := newHasher(ItemPushClipRect)
 	h.rect(r)
@@ -460,7 +460,7 @@ func (l *DisplayList) PushClipRoundedRect(id ItemID, r Rect, radii Radii) error 
 		return err
 	}
 	if !okRect(r) || !radiiOK(radii) {
-		return fmt.Errorf("%w: clip", ErrRange)
+		return fmt.Errorf("%w: clip", ErrListRange)
 	}
 	radii = radii.Limit(r.W, r.H)
 	h := newHasher(ItemPushClipRRect)
@@ -495,7 +495,7 @@ func (l *DisplayList) PushTransform(id ItemID, m Matrix) error {
 		return err
 	}
 	if !matrixOK(m) {
-		return fmt.Errorf("%w: matrix", ErrRange)
+		return fmt.Errorf("%w: matrix", ErrListRange)
 	}
 	h := newHasher(ItemPushTransform)
 	h.mat(m)
@@ -515,13 +515,13 @@ func (l *DisplayList) PushTransform3D(id ItemID, m Matrix3D) error {
 	}
 	for _, v := range m {
 		if !okCoord(v) {
-			return fmt.Errorf("%w: matrix", ErrRange)
+			return fmt.Errorf("%w: matrix", ErrListRange)
 		}
 	}
 	if m[3] == 0 && m[7] == 0 || l.state().proj >= 0 {
 		w := m[15]
 		if !(w > 0) {
-			return fmt.Errorf("%w: M44 of a flat 3D matrix must be positive", ErrRange)
+			return fmt.Errorf("%w: M44 of a flat 3D matrix must be positive", ErrListRange)
 		}
 		return l.PushTransform(id, Matrix{m[0] / w, m[1] / w, m[4] / w, m[5] / w, m[12] / w, m[13] / w})
 	}
@@ -566,7 +566,7 @@ func (l *DisplayList) PushGroup(id ItemID, opacity float64, blend BlendMode) err
 		return err
 	}
 	if math.IsNaN(opacity) || blend >= blendCount {
-		return fmt.Errorf("%w: group", ErrRange)
+		return fmt.Errorf("%w: group", ErrListRange)
 	}
 	opacity = math.Min(math.Max(opacity, 0), 1)
 	h := newHasher(ItemPushGroup)
@@ -650,7 +650,7 @@ func (l *DisplayList) PushMaskLayer(id ItemID, mode MaskMode, comp MaskComposite
 		return err
 	}
 	if mode > MaskLuminance || comp > CompositeExclude {
-		return fmt.Errorf("%w: mask layer", ErrStructure)
+		return fmt.Errorf("%w: mask layer", ErrListStructure)
 	}
 	h := newHasher(ItemPushMaskLayer)
 	h.u64(uint64(mode))

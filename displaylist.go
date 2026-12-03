@@ -447,27 +447,27 @@ func (p Path) check() error {
 			started = true
 		case VerbLine, VerbQuad, VerbCubic:
 			if !started {
-				return fmt.Errorf("%w: a figure must start with a move", ErrStructure)
+				return fmt.Errorf("%w: a figure must start with a move", ErrListStructure)
 			}
 		case VerbClose:
 			if !started {
-				return fmt.Errorf("%w: close without a figure", ErrStructure)
+				return fmt.Errorf("%w: close without a figure", ErrListStructure)
 			}
 			started = false
 		default:
-			return fmt.Errorf("%w: unknown path verb %d", ErrStructure, v)
+			return fmt.Errorf("%w: unknown path verb %d", ErrListStructure, v)
 		}
 		n += v.Coords()
 	}
 	if n != len(p.Coords) {
-		return fmt.Errorf("%w: %d coordinates for the verbs, want %d", ErrStructure, len(p.Coords), n)
+		return fmt.Errorf("%w: %d coordinates for the verbs, want %d", ErrListStructure, len(p.Coords), n)
 	}
 	if len(p.Verbs) > MaxPathVerbs {
 		return fmt.Errorf("%w: path has %d verbs", ErrLimit, len(p.Verbs))
 	}
 	for _, c := range p.Coords {
 		if !okCoord(c) {
-			return fmt.Errorf("%w: path coordinate %v", ErrRange, c)
+			return fmt.Errorf("%w: path coordinate %v", ErrListRange, c)
 		}
 	}
 	return nil
@@ -724,15 +724,15 @@ type Item struct {
 }
 
 // Errors of the list. Every error from this package's list operations wraps
-// one of them; test with errors.Is.
+// one of them, or [ErrLimit] when a limit of the list stopped it; test with
+// errors.Is.
 var (
-	ErrUnclosed    = errors.New("onerender: display list has an open scope")
-	ErrMismatch    = errors.New("onerender: display list pop does not close the innermost scope")
-	ErrID          = errors.New("onerender: display list id is zero or duplicate")
-	ErrRange       = errors.New("onerender: display list coordinate is not finite or beyond 1e9")
-	ErrLimit       = errors.New("onerender: display list limit exceeded")
-	ErrStructure   = errors.New("onerender: display list structure is invalid")
-	ErrPatchTarget = errors.New("onerender: display list patch target is missing, of another kind, or open")
+	ErrListUnclosed    = errors.New("onerender: display list has an open scope")
+	ErrListMismatch    = errors.New("onerender: display list pop does not close the innermost scope")
+	ErrListID          = errors.New("onerender: display list id is zero or duplicate")
+	ErrListRange       = errors.New("onerender: display list coordinate is not finite or beyond 1e9")
+	ErrListStructure   = errors.New("onerender: display list structure is invalid")
+	ErrListPatchTarget = errors.New("onerender: display list patch target is missing, of another kind, or open")
 )
 
 func okCoord(v float64) bool { return !math.IsNaN(v) && v >= -MaxCoordinate && v <= MaxCoordinate }
@@ -863,7 +863,7 @@ func (l *DisplayList) Find(id ItemID) int {
 // Validate reports an error when a scope is still open.
 func (l *DisplayList) Validate() error {
 	if len(l.stack) > 0 {
-		return fmt.Errorf("%w: %d open", ErrUnclosed, len(l.stack))
+		return fmt.Errorf("%w: %d open", ErrListUnclosed, len(l.stack))
 	}
 	return nil
 }
@@ -920,19 +920,19 @@ func (l *DisplayList) GradientOf(index int32) (*Gradient, []GradientStop) {
 // it. Stop offsets below their predecessor are raised to it.
 func (l *DisplayList) AddGradient(g Gradient, stops []GradientStop) (Paint, error) {
 	if len(stops) == 0 {
-		return Paint{}, fmt.Errorf("%w: a gradient needs a stop", ErrStructure)
+		return Paint{}, fmt.Errorf("%w: a gradient needs a stop", ErrListStructure)
 	}
 	if len(stops) > MaxGradientStop || len(l.gradients) >= MaxGradients {
 		return Paint{}, fmt.Errorf("%w: gradient", ErrLimit)
 	}
 	for _, c := range [...]float64{g.From[0], g.From[1], g.To[0], g.To[1], g.Angle} {
 		if !okCoord(c) {
-			return Paint{}, fmt.Errorf("%w: gradient geometry", ErrRange)
+			return Paint{}, fmt.Errorf("%w: gradient geometry", ErrListRange)
 		}
 	}
 	for _, s := range stops {
 		if math.IsNaN(s.Offset) || math.IsInf(s.Offset, 0) {
-			return Paint{}, fmt.Errorf("%w: gradient stop offset", ErrRange)
+			return Paint{}, fmt.Errorf("%w: gradient stop offset", ErrListRange)
 		}
 	}
 	g.stops = [2]int32{int32(len(l.stops)), int32(len(stops))}
@@ -972,10 +972,10 @@ func (l *DisplayList) precheck(id ItemID, push bool) error {
 		return fmt.Errorf("%w: %d items", ErrLimit, len(l.items))
 	}
 	if id == 0 {
-		return fmt.Errorf("%w: zero", ErrID)
+		return fmt.Errorf("%w: zero", ErrListID)
 	}
 	if _, dup := l.ids[id]; dup {
-		return fmt.Errorf("%w: %#x is already in the list", ErrID, uint64(id))
+		return fmt.Errorf("%w: %#x is already in the list", ErrListID, uint64(id))
 	}
 	if push && len(l.stack) >= MaxScopeDepth {
 		return fmt.Errorf("%w: more than %d open scopes", ErrLimit, MaxScopeDepth)
@@ -985,7 +985,7 @@ func (l *DisplayList) precheck(id ItemID, push bool) error {
 
 func (l *DisplayList) paintCheck(p Paint) error {
 	if p.Kind != PaintSolid && (p.Gradient < 0 || int(p.Gradient) >= len(l.gradients)) {
-		return fmt.Errorf("%w: paint names a gradient this list does not have", ErrStructure)
+		return fmt.Errorf("%w: paint names a gradient this list does not have", ErrListStructure)
 	}
 	return nil
 }
@@ -1175,7 +1175,7 @@ func (l *DisplayList) FillRect(id ItemID, r Rect, p Paint) error {
 		return err
 	}
 	if !okRect(r) {
-		return fmt.Errorf("%w: rect", ErrRange)
+		return fmt.Errorf("%w: rect", ErrListRange)
 	}
 	if err := l.paintCheck(p); err != nil {
 		return err
@@ -1193,7 +1193,7 @@ func (l *DisplayList) FillRoundedRect(id ItemID, r Rect, radii Radii, p Paint) e
 		return err
 	}
 	if !okRect(r) || !radiiOK(radii) {
-		return fmt.Errorf("%w: rounded rect", ErrRange)
+		return fmt.Errorf("%w: rounded rect", ErrListRange)
 	}
 	if err := l.paintCheck(p); err != nil {
 		return err

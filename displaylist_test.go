@@ -16,11 +16,11 @@ func TestDisplayListScopesMustNest(t *testing.T) {
 		t.Fatal(err)
 	}
 	// the innermost scope is the group, not the clip
-	if err := l.PopClip(); !errors.Is(err, ErrMismatch) {
-		t.Fatalf("PopClip inside a group: %v, want ErrMismatch", err)
+	if err := l.PopClip(); !errors.Is(err, ErrListMismatch) {
+		t.Fatalf("PopClip inside a group: %v, want ErrListMismatch", err)
 	}
-	if err := l.Validate(); !errors.Is(err, ErrUnclosed) {
-		t.Fatalf("Validate with two open scopes: %v, want ErrUnclosed", err)
+	if err := l.Validate(); !errors.Is(err, ErrListUnclosed) {
+		t.Fatalf("Validate with two open scopes: %v, want ErrListUnclosed", err)
 	}
 	if err := l.PopGroup(); err != nil {
 		t.Fatal(err)
@@ -38,23 +38,23 @@ func TestDisplayListScopesMustNest(t *testing.T) {
 
 func TestDisplayListRejectsBadInput(t *testing.T) {
 	l := NewDisplayList()
-	if err := l.FillRect(0, Rect{0, 0, 1, 1}, solid(1, 0, 0)); !errors.Is(err, ErrID) {
-		t.Errorf("zero id: %v, want ErrID", err)
+	if err := l.FillRect(0, Rect{0, 0, 1, 1}, solid(1, 0, 0)); !errors.Is(err, ErrListID) {
+		t.Errorf("zero id: %v, want ErrListID", err)
 	}
 	id := MakeItemID(7, 1, 0)
 	if err := l.FillRect(id, Rect{0, 0, 1, 1}, solid(1, 0, 0)); err != nil {
 		t.Fatal(err)
 	}
-	if err := l.FillRect(id, Rect{0, 0, 1, 1}, solid(1, 0, 0)); !errors.Is(err, ErrID) {
-		t.Errorf("duplicate id: %v, want ErrID", err)
+	if err := l.FillRect(id, Rect{0, 0, 1, 1}, solid(1, 0, 0)); !errors.Is(err, ErrListID) {
+		t.Errorf("duplicate id: %v, want ErrListID", err)
 	}
 	nan := 0.0
 	nan = nan / nan
-	if err := l.FillRect(MakeItemID(8, 1, 0), Rect{nan, 0, 1, 1}, solid(1, 0, 0)); !errors.Is(err, ErrRange) {
-		t.Errorf("NaN coordinate: %v, want ErrRange", err)
+	if err := l.FillRect(MakeItemID(8, 1, 0), Rect{nan, 0, 1, 1}, solid(1, 0, 0)); !errors.Is(err, ErrListRange) {
+		t.Errorf("NaN coordinate: %v, want ErrListRange", err)
 	}
-	if err := l.FillRect(MakeItemID(9, 1, 0), Rect{0, 0, 2 * MaxCoordinate, 1}, solid(1, 0, 0)); !errors.Is(err, ErrRange) {
-		t.Errorf("huge coordinate: %v, want ErrRange", err)
+	if err := l.FillRect(MakeItemID(9, 1, 0), Rect{0, 0, 2 * MaxCoordinate, 1}, solid(1, 0, 0)); !errors.Is(err, ErrListRange) {
+		t.Errorf("huge coordinate: %v, want ErrListRange", err)
 	}
 	// a refused item leaves the list as it was
 	if l.Len() != 1 {
@@ -131,11 +131,11 @@ func TestPatchTransformMovesWhatIsInside(t *testing.T) {
 	if b.X > 5 || b.X+b.W < 90 {
 		t.Errorf("damage %v does not cover x 5..90", b)
 	}
-	if err := a.PatchTransform(MakeItemID(2, 1, 0), Matrix{1, 0, 0, 1, 0, 0}, &d); !errors.Is(err, ErrPatchTarget) {
-		t.Errorf("patching a rect: %v, want ErrPatchTarget", err)
+	if err := a.PatchTransform(MakeItemID(2, 1, 0), Matrix{1, 0, 0, 1, 0, 0}, &d); !errors.Is(err, ErrListPatchTarget) {
+		t.Errorf("patching a rect: %v, want ErrListPatchTarget", err)
 	}
-	if err := a.PatchOpacity(MakeItemID(1, 1, 0), 0.5, &d); !errors.Is(err, ErrPatchTarget) {
-		t.Errorf("patching opacity of a transform: %v, want ErrPatchTarget", err)
+	if err := a.PatchOpacity(MakeItemID(1, 1, 0), 0.5, &d); !errors.Is(err, ErrListPatchTarget) {
+		t.Errorf("patching opacity of a transform: %v, want ErrListPatchTarget", err)
 	}
 }
 

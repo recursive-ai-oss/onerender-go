@@ -121,6 +121,11 @@ type renderer struct {
 
 // drawList is the shared implementation of Render, Draw and DrawRegion.
 func drawList(ctx context.Context, img *image.NRGBA, view image.Rectangle, l *onerender.DisplayList, opts *Options) (err error) {
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+	}
 	if l == nil {
 		return nil
 	}
@@ -140,7 +145,7 @@ func drawList(ctx context.Context, img *image.NRGBA, view image.Rectangle, l *on
 	r.st = state{m: oneimage.IdentityMatrix, clip: clipState{rect: view}}
 	defer func() {
 		if p := recover(); p != nil {
-			err = fmt.Errorf("%w: internal error: %v", ErrList, p)
+			err = fmt.Errorf("%w: %v", ErrInternal, p)
 		}
 	}()
 	r.prepare()

@@ -13,13 +13,30 @@ import (
 // panics on input from a document, a style, a font, an image or an option.
 //
 //   - A limit stopped the work: the error matches [ErrLimit] (display list
-//     limits, layout work, font and image limits).
+//     limits, tree limits ([ErrTreeLimit]), font limits ([ErrTooManyFaces] and
+//     a [FontLoadError] of status [FontInputTooLarge] or [FontLimitExceeded]),
+//     and the rasterizer's and accessibility's limits). The layout work limit
+//     is not an error: the pass lays the rest out empty and notes a
+//     [DiagLimitExceeded] diagnostic.
 //   - An argument was outside its documented range: the error matches
-//     [ErrInvalidArgument], or for display-list coordinates [ErrRange].
+//     [ErrInvalidArgument], or for display-list coordinates [ErrListRange].
 //   - The caller cancelled: the error is the context's, matching
 //     [context.Canceled] or [context.DeadlineExceeded].
 //   - Something was left out or approximated: a diagnostic, see
 //     [Page.DiagnosticReport].
+
+// ErrLimit is matched by every error that says a documented limit stopped the
+// work: a display list bound, a tree bound, a font bound, a surface or layer
+// bound of the rasterizer, a node bound of the accessibility facts. The
+// specific error says which; test with errors.Is(err, ErrLimit) to treat them
+// alike. [raster.ErrLimit] and [accessibility.ErrLimit] are this value.
+var ErrLimit = errors.New("onerender: limit exceeded")
+
+// limitError is a specific error that also matches [ErrLimit].
+type limitError struct{ msg string }
+
+func (e *limitError) Error() string        { return e.msg }
+func (e *limitError) Is(target error) bool { return target == ErrLimit }
 
 // ErrInvalidArgument is matched by an error about an argument outside its
 // documented range, such as a device pixel ratio of 0.

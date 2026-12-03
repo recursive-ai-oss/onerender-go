@@ -1,7 +1,6 @@
 package accessibility
 
 import (
-	"errors"
 	"fmt"
 	"strconv"
 
@@ -10,8 +9,9 @@ import (
 )
 
 // ErrLimit is wrapped by the error returned when a page has more nodes than
-// [Options.MaxNodes] allows.
-var ErrLimit = errors.New("accessibility: limit exceeded")
+// [Options.MaxNodes] allows. It is [onerender.ErrLimit], the one value every
+// limit error of the module matches.
+var ErrLimit = onerender.ErrLimit
 
 // Defaults of [Options].
 const (

@@ -1,7 +1,6 @@
 package onerender
 
 import (
-	"errors"
 	"sort"
 	"strings"
 
@@ -113,8 +112,8 @@ type Fonts struct {
 // return [ErrTooManyFaces] past it.
 const MaxFaces = 4096
 
-// ErrTooManyFaces is returned when a Fonts is full.
-var ErrTooManyFaces = errors.New("onerender: too many font faces")
+// ErrTooManyFaces is returned when a Fonts is full. It matches [ErrLimit].
+var ErrTooManyFaces error = &limitError{"onerender: too many font faces"}
 
 // Len returns the number of registered faces, fallback-only faces included.
 func (f *Fonts) Len() int { return len(f.faces) + len(f.fallback) }

@@ -186,7 +186,7 @@ func FuzzDisplayList(f *testing.F) {
 			t.Fatal(err)
 		}
 		err := r.PatchTransform(MakeItemID(binary.LittleEndian.Uint32(append(data, 0, 0, 0, 0)), 1, 0), Matrix{1, 0, 0, 1, 1, 1})
-		if err != nil && !errors.Is(err, ErrPatchTarget) {
+		if err != nil && !errors.Is(err, ErrListPatchTarget) {
 			t.Fatalf("patching a missing item: %v", err)
 		}
 	})

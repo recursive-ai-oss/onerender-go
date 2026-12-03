@@ -153,14 +153,14 @@ func (l *DisplayList) InvalidateImage(h ImageHandle, d *DamageRegion) int {
 func (l *DisplayList) patchTarget(id ItemID, kind ItemKind) (int, error) {
 	i := l.Find(id)
 	if i < 0 {
-		return 0, fmt.Errorf("%w: no item %#x", ErrPatchTarget, uint64(id))
+		return 0, fmt.Errorf("%w: no item %#x", ErrListPatchTarget, uint64(id))
 	}
 	it := &l.items[i]
 	if it.Kind != kind {
-		return 0, fmt.Errorf("%w: item %#x is of another kind", ErrPatchTarget, uint64(id))
+		return 0, fmt.Errorf("%w: item %#x is of another kind", ErrListPatchTarget, uint64(id))
 	}
 	if it.Match < 0 {
-		return 0, fmt.Errorf("%w: scope %#x is still open", ErrPatchTarget, uint64(id))
+		return 0, fmt.Errorf("%w: scope %#x is still open", ErrListPatchTarget, uint64(id))
 	}
 	return i, nil
 }
@@ -177,7 +177,7 @@ func (l *DisplayList) addRoots(from, to int, d *DamageRegion) {
 // and without allocating: the item's payload, the context and root bounds of
 // everything inside it. The old and new bounds of every item inside are added
 // to d (which may be nil). The patched list equals one built from scratch with
-// the new matrix. It fails with [ErrPatchTarget] if the id is missing, names
+// the new matrix. It fails with [ErrListPatchTarget] if the id is missing, names
 // another kind, or the scope is still open.
 func (l *DisplayList) PatchTransform(id ItemID, m Matrix, d *DamageRegion) error {
 	l.stamp++
@@ -186,7 +186,7 @@ func (l *DisplayList) PatchTransform(id ItemID, m Matrix, d *DamageRegion) error
 		return err
 	}
 	if !matrixOK(m) {
-		return fmt.Errorf("%w: matrix", ErrRange)
+		return fmt.Errorf("%w: matrix", ErrListRange)
 	}
 	if d == nil {
 		d = &DamageRegion{}
@@ -212,7 +212,7 @@ func (l *DisplayList) PatchTransform3D(id ItemID, m Matrix3D, d *DamageRegion) e
 	}
 	for _, v := range m {
 		if !okCoord(v) {
-			return fmt.Errorf("%w: matrix", ErrRange)
+			return fmt.Errorf("%w: matrix", ErrListRange)
 		}
 	}
 	if d == nil {
@@ -240,7 +240,7 @@ func (l *DisplayList) PatchOpacity(id ItemID, opacity float64, d *DamageRegion) 
 		return err
 	}
 	if math.IsNaN(opacity) {
-		return fmt.Errorf("%w: opacity", ErrRange)
+		return fmt.Errorf("%w: opacity", ErrListRange)
 	}
 	if d == nil {
 		d = &DamageRegion{}

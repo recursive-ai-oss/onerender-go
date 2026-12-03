@@ -14,8 +14,9 @@ var (
 	// letters, digits, "-", "_", "." and ":", starting with a letter.
 	ErrBadTag = errors.New("onerender: invalid element name")
 	// ErrTreeLimit is returned when a node, its depth or its text would pass the
-	// builder's [TreeLimits]. The node is dropped and the tree is unchanged.
-	ErrTreeLimit = errors.New("onerender: tree limit reached")
+	// tree limits in [Limits]. The node is dropped and the tree is unchanged.
+	// It matches [ErrLimit].
+	ErrTreeLimit error = &limitError{"onerender: tree limit reached"}
 	// ErrCycle is returned by [Builder.Move] when the new parent is the node
 	// itself or lies inside it.
 	ErrCycle = errors.New("onerender: a node cannot move into itself")

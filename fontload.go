@@ -94,6 +94,13 @@ func (e *FontLoadError) Error() string {
 	return s
 }
 
+// Is reports whether target is [ErrLimit] and the status is [FontInputTooLarge]
+// or [FontLimitExceeded]: a font stopped by a [FontLimits] bound is a limit
+// error like any other.
+func (e *FontLoadError) Is(target error) bool {
+	return target == ErrLimit && (e.Status == FontInputTooLarge || e.Status == FontLimitExceeded)
+}
+
 // Unwrap returns the reader's error.
 func (e *FontLoadError) Unwrap() error { return e.Err }
 
