@@ -66,6 +66,7 @@ func (p *Page) replaceRange(id NodeID, c *ctl, a, b int, text, inputType, kind s
 		pos = min(a+typed, utf16Len(c.value))
 	}
 	c.setSel(pos, pos)
+	c.noteAfter()
 	p.touchControl(id, c)
 	p.dispatchTrusted(id, "input", true, false, func(e *Event) { e.InputType, e.Data = inputType, text })
 	return true
@@ -288,7 +289,18 @@ func (p *Page) undoRedo(id NodeID, c *ctl, redo bool) {
 	}
 	e := (*from)[len(*from)-1]
 	*from = (*from)[:len(*from)-1]
-	*to = append(*to, editState{c.value, c.selA, c.selF})
+	if redo {
+		// the entry being redone becomes undoable again, and undoing it
+		// leaves the selection the redo restores
+		*to = append(*to, editState{value: c.value, selA: c.selA, selF: c.selF, afterA: e.selA, afterF: e.selF, hasAfter: true})
+	} else {
+		// the redo entry returns to the selection the edit left
+		a, f := c.selA, c.selF
+		if e.hasAfter {
+			a, f = e.afterA, e.afterF
+		}
+		*to = append(*to, editState{value: c.value, selA: a, selF: f})
+	}
 	typ := "historyUndo"
 	if redo {
 		typ = "historyRedo"
@@ -605,6 +617,7 @@ func (p *Page) compositionEnd(id NodeID, c *ctl, text string, commit bool) {
 		c.dirty = true
 		pos := comp.at + utf16Len(text)
 		c.setSel(pos, pos)
+		c.noteAfter()
 	}
 	p.touchControl(id, c)
 	if text != "" {

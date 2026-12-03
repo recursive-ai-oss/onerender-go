@@ -10,6 +10,10 @@ import (
 type editState struct {
 	value      string
 	selA, selF int
+	// afterA and afterF are the selection the edit left, kept on an undo
+	// entry so a redo can restore it; hasAfter is false until the edit ran.
+	afterA, afterF int
+	hasAfter       bool
 }
 
 // composition is the open input-method composition of a text control.
@@ -72,8 +76,16 @@ func (c *ctl) pushUndo(kind string) {
 	if len(c.undo) >= maxUndoEntries || total+len(c.value) > maxUndoChars {
 		c.undo = c.undo[1:]
 	}
-	c.undo = append(c.undo, editState{c.value, c.selA, c.selF})
+	c.undo = append(c.undo, editState{value: c.value, selA: c.selA, selF: c.selF})
 	c.redo = c.redo[:0]
+}
+
+// noteAfter records the selection an edit left on the newest undo entry.
+func (c *ctl) noteAfter() {
+	if n := len(c.undo); n > 0 {
+		e := &c.undo[n-1]
+		e.afterA, e.afterF, e.hasAfter = c.selA, c.selF, true
+	}
 }
 
 // graphemeBefore and graphemeAfter return the offsets (UTF-16) of the

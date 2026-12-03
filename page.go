@@ -235,6 +235,7 @@ func (p *Page) syncNodes(root onehtml.Node, fresh bool) {
 				fixDeclared(st, cs, p.parentStyle(f.parent), p.styles, n, p.fonts, p.exch, p.opts.DevicePixelRatio, p.opts.Width, p.opts.Height)
 				fixFlexBasis(st, cs, p.opts.Width, p.opts.Height)
 				applyHints(st, n, p.styles, p.opts.DevicePixelRatio)
+				applyNative(st, cs, n, p.styles)
 				fixWebkitAlign(st, cs, p.parentStyle(f.parent), p.styles, n)
 				p.attachFirstStyles(st, n)
 			} else {
@@ -336,6 +337,7 @@ func (p *Page) reconcileChildren(id NodeID, kids []onehtml.Node) {
 					fixDeclared(st, cs, p.parentStyle(id), p.styles, k, p.fonts, p.exch, p.opts.DevicePixelRatio, p.opts.Width, p.opts.Height)
 					fixFlexBasis(st, cs, p.opts.Width, p.opts.Height)
 					applyHints(st, k, p.styles, p.opts.DevicePixelRatio)
+					applyNative(st, cs, k, p.styles)
 					fixWebkitAlign(st, cs, p.parentStyle(id), p.styles, k)
 				}
 				cid = t.NewElement(asciiLower(k.Name()), st)
