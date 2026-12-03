@@ -150,22 +150,6 @@ func (c *faceCtx) ring(r Rect, rad, w float64, col Color) {
 	c.idx++
 }
 
-// poly fills a polygon.
-func (c *faceCtx) poly(pts [][2]float64, col Color) {
-	var b PathBuilder
-	for i, p := range pts {
-		if i == 0 {
-			b.MoveTo(p[0], p[1])
-		} else {
-			b.LineTo(p[0], p[1])
-		}
-	}
-	b.Close()
-	c.q.l.SetNode(c.node)
-	c.q.l.FillPath(c.q.uid(c.node, partControl, c.idx), b.P, FillNonZero, SolidPaint(col))
-	c.idx++
-}
-
 // stroke fills a thick polyline with butt ends as one path whose segments
 // all wind the same way, so overlaps at the joints stay solid.
 func (c *faceCtx) stroke(pts [][2]float64, w float64, col Color) {
