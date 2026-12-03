@@ -80,7 +80,9 @@ type Tree struct {
 	root  NodeID
 	free  []NodeID
 	gen   uint64
-	dirty bool
+	// textGen counts the marks that only changed a text node's text.
+	textGen uint64
+	dirty   bool
 
 	// lim holds the tree limits; note records a cut in the owning page's
 	// diagnostics. live and textBytes are what the limits count.
@@ -491,6 +493,9 @@ func (t *Tree) markDirty(id NodeID) { t.mark(id, 0) }
 func (t *Tree) mark(id NodeID, bits uint8) {
 	t.dirty = true
 	t.gen++
+	if bits == dirtyText {
+		t.textGen++
+	}
 	t.nodes[id].flags |= bits
 	for p := t.nodes[id].parent; p != NoNode; p = t.nodes[p].parent {
 		if t.nodes[p].flags&dirtySub != 0 {

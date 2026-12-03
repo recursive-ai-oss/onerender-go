@@ -261,21 +261,22 @@ type paintMark struct {
 	tags    bool
 	dpr     float64
 	vw, vh  float64
+	ctl     uint64 // the signature of control and interaction state
+	images  int
 }
 
 // paintMarkFor returns the mark of the page as a paint into l would see it;
-// ok is false when the page has state a mark does not cover (controls, which
-// blink and open; animations, which move with the clock; paged output), so
-// every paint is made afresh.
+// ok is false when the page has state a mark does not cover (animations,
+// which move with the clock; paged output), so every paint is made afresh.
 func (p *Page) paintMarkFor(l *DisplayList, opts PaintOptions) (paintMark, bool) {
-	if f := p.forms; f != nil && (len(f.ctls) > 0 || f.in != nil && f.in.open != NoNode) || p.anim != nil || p.paged != nil || p.tree.dirty {
+	if p.anim != nil || p.paged != nil || p.tree.dirty {
 		return paintMark{}, false
 	}
 	gen := 0
 	if p.fonts != nil && p.fonts.host != nil {
 		gen = p.fonts.host.gen
 	}
-	return paintMark{p.layouts, p.scrollGen, gen, l.stamp, opts.Tags, p.opts.DevicePixelRatio, p.opts.Width, p.opts.Height}, true
+	return paintMark{p.layouts, p.scrollGen, gen, l.stamp, opts.Tags, p.opts.DevicePixelRatio, p.opts.Width, p.opts.Height, p.controlSig(), len(p.imgs.list)}, true
 }
 
 // uid makes an item id for an owner and part, bumping the sub-index when the
