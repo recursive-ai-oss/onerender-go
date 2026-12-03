@@ -57,6 +57,9 @@ type Page struct {
 	ts       *textState
 	root     *Fragment
 	diag     []string
+	// work counts the box layouts and intrinsic measurements of the last
+	// Layout call that were not served from a cache; tests bound it.
+	work int
 
 	doc     *onehtml.Document
 	exch    bool        // the document writes lengths in ex or ch somewhere
@@ -169,6 +172,9 @@ func (p *Page) LoadDocument(doc *onehtml.Document, opts ...onehtml.StyleOption) 
 	} else {
 		so = append(so, onehtml.WithUserStylesheet(formSheet))
 	}
+	if css := registeredInitials(doc); css != "" {
+		so = append(so, onehtml.WithUserStylesheet(css))
+	}
 	so = append(so, opts...)
 	p.forms = nil
 	p.styles = doc.Style(so...)
@@ -223,6 +229,7 @@ func (p *Page) syncNodes(root onehtml.Node, fresh bool) {
 				fixDeclared(st, cs, p.parentStyle(f.parent), p.styles, n, p.fonts, p.exch, p.opts.DevicePixelRatio, p.opts.Width, p.opts.Height)
 				fixFlexBasis(st, cs, p.opts.Width, p.opts.Height)
 				applyHints(st, n, p.styles, p.opts.DevicePixelRatio)
+				fixWebkitAlign(st, cs, p.parentStyle(f.parent), p.styles, n)
 				p.attachFirstStyles(st, n)
 			} else {
 				st = NewStyle()
@@ -323,6 +330,7 @@ func (p *Page) reconcileChildren(id NodeID, kids []onehtml.Node) {
 					fixDeclared(st, cs, p.parentStyle(id), p.styles, k, p.fonts, p.exch, p.opts.DevicePixelRatio, p.opts.Width, p.opts.Height)
 					fixFlexBasis(st, cs, p.opts.Width, p.opts.Height)
 					applyHints(st, k, p.styles, p.opts.DevicePixelRatio)
+					fixWebkitAlign(st, cs, p.parentStyle(id), p.styles, k)
 				}
 				cid = t.NewElement(asciiLower(k.Name()), st)
 				t.nodes[cid].attrs = domAttrs(k)
@@ -429,6 +437,7 @@ func (p *Page) Layout() {
 		c := &layoutCtx{p: p, fonts: p.fonts, vw: p.opts.Width - room.l - room.r, vh: p.opts.Height - room.bottom, vl: room.l, ts: p.ts, lim: p.limits}
 		in := flowIn{bfc: &bfcState{}, cbX: 0, cbW: c.vw, cbH: c.vh, cbHDef: true, y: 0}
 		out := c.layoutBlock(p.rootBox, in)
+		p.work = c.work
 		f = out.frag
 		f.X, f.Y = out.x, out.topY
 		f.parent = nil
@@ -687,6 +696,10 @@ func (p *Page) syncPseudos(id NodeID, n onehtml.Node) {
 		var ps *Style
 		if cs := p.styles.PseudoStyle(n, k.name); cs != nil {
 			ps = ComputedFrom(cs, p.opts.DevicePixelRatio)
+			// A generated box can be a grid container or a grid item; the
+			// cascade's text for it has no matched rules to re-read, so only
+			// the computed values are used.
+			parseGridStyle(ps, cs, nil, onehtml.Node{}, unitCtx{fs: ps.FontSize, rootFs: 16, vw: p.opts.Width, vh: p.opts.Height})
 			switch k.which {
 			case PseudoMarker:
 				ps.Collapse, ps.NoWrap = CollapsePreserve, true
