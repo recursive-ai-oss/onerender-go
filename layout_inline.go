@@ -900,6 +900,11 @@ func (c *layoutCtx) fillLine(pa *para, i int, avail float64, openStack []int) (e
 		}
 		k++
 		if a.kind == aBreak {
+			// The words before a forced break still have to fit: those after
+			// the last break opportunity move to the next line.
+			if lineHas() && !fits(commitW+pendW-pendTrail) {
+				return commitIdx, false, c.trimmed(pa, i, commitIdx, commitW)
+			}
 			return k, true, c.trimmed(pa, i, k, commitW+pendW)
 		}
 		if a.kind == aText && a.e <= len(pa.ps) && a.e > a.s && pa.ps[a.e-1] == '\n' && pa.brk[a.e]&2 != 0 {
