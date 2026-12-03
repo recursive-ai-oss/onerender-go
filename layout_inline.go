@@ -519,6 +519,11 @@ func (c *layoutCtx) layoutAtomic(b *Box, it *item, in inlineIn) {
 			base = f.baseline
 		}
 	}
+	if cc2 != nil && cc2.kind == ckSelectList {
+		// A listbox sits 3px above its bottom margin edge on the line, whatever
+		// it holds (observed in browsers).
+		base = f.H - 3
+	}
 	if cc := c.p.control(b.Node); cc != nil && cc.kind == ckRange {
 		base = f.H // a slider sits on its bottom border edge, whatever it holds
 	}
