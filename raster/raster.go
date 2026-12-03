@@ -81,20 +81,22 @@ var (
 	ErrInternal = errors.New("raster: internal error")
 )
 
-// ImageSource gives the rasterizer the pixels behind the [onerender.ImageHandle]s
-// of a list. A [*onerender.Page] is one.
+// PixelSource gives the rasterizer the pixels behind the [onerender.ImageHandle]s
+// of a list. A [*onerender.Page] is one. It answers for handles, as opposed to
+// the address-based hook [onerender.Options].ImageSource that a page asks while
+// it loads a document.
 //
-// A source may also implement [SVGImageSource] to have SVG images drawn at the
+// A source may also implement [SVGSource] to have SVG images drawn at the
 // size they are shown.
-type ImageSource interface {
+type PixelSource interface {
 	// ImagePixels returns straight-alpha RGBA, four bytes per pixel, rows top
 	// to bottom. ok is false when the handle has no decodable pixels.
 	ImagePixels(h onerender.ImageHandle) (w, hgt int, rgba []byte, ok bool)
 }
 
-// SVGImageSource is an [ImageSource] that can also hand out SVG documents.
-type SVGImageSource interface {
-	ImageSource
+// SVGSource is a [PixelSource] that can also hand out SVG documents.
+type SVGSource interface {
+	PixelSource
 	// ImageSVG returns the markup of an image that is an SVG document.
 	ImageSVG(h onerender.ImageHandle) (markup []byte, ok bool)
 }
@@ -114,7 +116,7 @@ type Options struct {
 	// opaque white). Use color.Transparent for a transparent surface.
 	Background color.Color
 	// Images supplies the pixels behind image items; nil draws no images.
-	Images ImageSource
+	Images PixelSource
 	// MaxLayerPixels bounds the pixels of all open layers (default
 	// [DefaultMaxLayerPixels]).
 	MaxLayerPixels int
