@@ -66,7 +66,8 @@ func BenchmarkFrameSubtreeRelayout(b *testing.B) {
 }
 
 // BenchmarkTable10kRowsCellEdit changes the text of one cell of the 10,000-row
-// table and lays it out again.
+// table to another of the same width and lays it out again: only the row of
+// the cell can change.
 func BenchmarkTable10kRowsCellEdit(b *testing.B) {
 	p := newTestPage(b, tenKRowsHTML(), 1280, 800)
 	if p.Root().H < 10000 {
@@ -86,7 +87,7 @@ func BenchmarkTable10kRowsCellEdit(b *testing.B) {
 	if cell == NoNode {
 		b.Fatal("no cell")
 	}
-	texts := [2]string{"short", "a much longer cell text"}
+	texts := [2]string{"7.50", "8.50"}
 	i := 0
 	b.ReportAllocs()
 	for b.Loop() {

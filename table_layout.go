@@ -403,20 +403,55 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 		cl := &m.cells[i]
 		w := cellW(cl)
 		cb := cl.box
-		out := c.layoutBlock(cb, flowIn{bfc: &bfcState{}, cbX: 0, cbW: w, y: 0, hasFixedW: true, fixedW: w, dir: st.Direction, pctW: W, hasPct: true})
-		f := out.frag
-		cl.frag = f
-		cl.h = f.H
-		if w == 0 && cellInCollapsedCols(m, cl) || cl.rs == 1 && m.rows[cl.row].zero {
-			// Content in a collapsed column is not shown and takes no part in
-			// sizing the row (observed in browsers).
-			cb.cache.valid, cb.cache2.valid = false, false
-			cl.h, cl.base, cl.hidden = 0, 0, true
-			continue
+		cellIn := flowIn{bfc: &bfcState{}, cbX: 0, cbW: w, y: 0, hasFixedW: true, fixedW: w, dir: st.Direction, pctW: W, hasPct: true}
+		nk := c.cellNatKey(cb, w, W, st.Direction)
+		hiddenNow := w == 0 && cellInCollapsedCols(m, cl) || cl.rs == 1 && m.rows[cl.row].zero
+		if mm := cb.tmemo; mm != nil && mm.valid && mm.nk == nk && cb.clean() && !hiddenNow {
+			// Nothing in the cell changed and it has the same width: its
+			// natural layout is what it was.
+			cl.reused, cl.nat, cl.frag = true, mm.nat, mm.frag
+		} else {
+			out := c.layoutBlock(cb, cellIn)
+			f := out.frag
+			cl.reused = false
+			cl.frag = f
+			cl.nat = cellNat{H: f.H, ContH: f.contH, HasBase: f.hasBase, Baseline: f.baseline}
+			cl.h = f.H
+			if hiddenNow {
+				// Content in a collapsed column is not shown and takes no part in
+				// sizing the row (observed in browsers).
+				cb.cache.valid, cb.cache2.valid = false, false
+				cl.h, cl.base, cl.hidden = 0, 0, true
+				if cb.tmemo != nil {
+					cb.tmemo.valid = false
+				}
+				continue
+			}
+			cl.base = f.H - cellBottomBP(cb)
+			if f.hasBase {
+				cl.base = f.baseline
+			}
+			// A specified height is a minimum (CSS 2.2 section 17.5.3).
+			cl.h = f.H
+			if h := cb.Style.Height; h.Kind == LengthPx {
+				v := h.Px
+				if cb.Style.BoxSizing != BoxSizingBorder {
+					v += f.H - f.contH
+				}
+				cl.h = math.Max(cl.h, v)
+			}
+			cl.nat.H1, cl.nat.Base = cl.h, cl.base
+			if cellMemoizable(cb) && cb.cache.valid && len(cb.cache.pending) == 0 && len(cb.cache.floats) == 0 && !cb.cache.pctDep && !cb.cache.hUse {
+				if cb.tmemo == nil {
+					cb.tmemo = &cellMemo{}
+				}
+				*cb.tmemo = cellMemo{valid: true, nk: nk, nat: cl.nat, frag: f}
+			} else if cb.tmemo != nil {
+				cb.tmemo.valid = false
+			}
 		}
-		cl.base = f.H - cellBottomBP(cb)
-		if f.hasBase {
-			cl.base = f.baseline
+		if cl.reused {
+			cl.h, cl.base = cl.nat.H1, cl.nat.Base
 		}
 		cb.cache.valid, cb.cache2.valid = false, false // the fragment is stretched and shifted below
 		switch cb.Style.VerticalAlign.Kind {
@@ -426,14 +461,6 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 			cl.valign = 2
 		case VAlignBottom:
 			cl.valign = 3
-		}
-		// A specified height is a minimum (CSS 2.2 section 17.5.3).
-		if h := cb.Style.Height; h.Kind == LengthPx {
-			v := h.Px
-			if cb.Style.BoxSizing != BoxSizingBorder {
-				v += f.H - f.contH
-			}
-			cl.h = math.Max(cl.h, v)
 		}
 		if cl.rs == 1 {
 			r := cl.row
@@ -685,7 +712,7 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 		case 3:
 			dy = H - cl.h
 		}
-		if cl.h > cf.H && cl.valign == 0 {
+		if cl.h > cl.nat.H && cl.valign == 0 {
 			dy = math.Max(dy, 0)
 		}
 		if dy < 0 {
@@ -702,14 +729,31 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 			}
 			fbaseOK = true
 		}
-		if dy != 0 {
-			for _, k := range cf.Children {
-				k.Y += dy
+		cx, cw := cellSpan(cl)
+		fk := cellFinalKey{x: cx - rowsX0, w: cw, h: H, dy: dy}
+		mm := cb0.tmemo
+		if cl.reused && mm != nil && mm.placed && mm.fk == fk {
+			// The fragment is already stretched and shifted as it needs to be.
+		} else {
+			if cl.reused {
+				// The memoized fragment is in another stretched state: lay
+				// the cell out again for its natural one.
+				cellIn := flowIn{bfc: &bfcState{}, cbX: 0, cbW: cellW(cl), y: 0, hasFixedW: true, fixedW: cellW(cl), dir: st.Direction, pctW: W, hasPct: true}
+				cf = c.layoutBlock(cb0, cellIn).frag
+				cl.frag = cf
+				cb0.cache.valid, cb0.cache2.valid = false, false
+			}
+			if dy != 0 {
+				for _, k := range cf.Children {
+					k.Y += dy
+				}
+			}
+			cf.X, cf.Y, cf.W, cf.H = cx-rowsX0, 0, cw, H
+			cf.contH = math.Max(0, H-(cl.nat.H-cl.nat.ContH))
+			if mm != nil && mm.valid {
+				mm.frag, mm.fk, mm.placed = cf, fk, true
 			}
 		}
-		cx, cw := cellSpan(cl)
-		cf.X, cf.Y, cf.W, cf.H = cx-rowsX0, 0, cw, H
-		cf.contH = math.Max(0, H-(cf.H-cf.contH))
 		rf := rowFrags[cl.row]
 		cf.parent = rf
 		rf.Children = append(rf.Children, cf)
@@ -864,4 +908,54 @@ func (m *tblModel) inHeaderFooter(r int) bool {
 	}
 	d := m.groups[g].box.Style.Display
 	return d == DisplayTableHeaderGroup || d == DisplayTableFooterGroup
+}
+
+// cellNat is a cell's layout at its column width before the row stretches it.
+type cellNat struct {
+	H, ContH float64 // border-box and content height
+	HasBase  bool
+	Baseline float64
+	H1       float64 // the height the row sees: H, or the specified minimum
+	Base     float64 // the baseline offset the row aligns on
+}
+
+// cellNatKey is everything outside a cell's own subtree that its natural
+// layout depends on.
+type cellNatKey struct {
+	w, pctW float64
+	dir     Direction
+	vw, vh  float64
+	bord    [4]float64
+	hasBord bool
+}
+
+// cellFinalKey is where a cell sits in its row: its fragment is stretched
+// and shifted to match.
+type cellFinalKey struct{ x, w, h, dy float64 }
+
+// cellMemo remembers the last layout of a table cell. A cell whose subtree is
+// unchanged and whose width is the same does not lay out again, and when its
+// place in the row is the same too its fragment is reused as it is.
+type cellMemo struct {
+	valid  bool
+	nk     cellNatKey
+	nat    cellNat
+	frag   *Fragment
+	fk     cellFinalKey
+	placed bool
+}
+
+func (c *layoutCtx) cellNatKey(b *Box, w, pctW float64, dir Direction) cellNatKey {
+	k := cellNatKey{w: w, pctW: pctW, dir: dir, vw: c.vw, vh: c.vh}
+	if b.bordOv != nil {
+		k.bord, k.hasBord = *b.bordOv, true
+	}
+	return k
+}
+
+// cellMemoizable reports whether a cell's layout depends on nothing but its
+// subtree and the key: scroll containers show bars that other passes decide.
+func cellMemoizable(b *Box) bool {
+	st := b.Style
+	return b.bars == barSet{} && st.OverflowX == OverflowVisible && st.OverflowY == OverflowVisible && !b.ovProp
 }

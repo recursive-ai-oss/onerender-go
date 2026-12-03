@@ -34,6 +34,12 @@ type tblCell struct {
 	frag    *Fragment
 	valign  uint8 // 0 baseline, 1 top, 2 middle, 3 bottom
 	hidden  bool  // in collapsed columns only
+
+	// nat is the cell's own layout at its column width, before the row
+	// stretches it; reused marks that it came from the cell's memo, so frag is
+	// the fragment of the last layout in its stretched state.
+	nat    cellNat
+	reused bool
 }
 
 type tblRow struct {

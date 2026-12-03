@@ -26,6 +26,7 @@ const (
 // whose styled node or descendants changed are laid out again. Fields are
 // read-only for callers.
 type Box struct {
+	tmemo *cellMemo // the last layout of a table cell
 	// Kind is what the box is.
 	Kind BoxKind
 	// Node is the styled node the box was made for; anonymous boxes have
