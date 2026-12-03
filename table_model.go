@@ -35,6 +35,15 @@ type tblCell struct {
 	valign  uint8 // 0 baseline, 1 top, 2 middle, 3 bottom
 	hidden  bool  // in collapsed columns only
 
+	// vset says valign was read from the cell's style. It stays with the cell
+	// between layouts: a style change makes the model again.
+	vset bool
+	// placed and pfk record where the cell's memoized fragment was last
+	// stretched and shifted, so a clean cell is confirmed without reading its
+	// box. They stay between layouts and mean something only while reused.
+	placed bool
+	pfk    cellFinalKey
+
 	// nat is the cell's own layout at its column width, before the row
 	// stretches it; reused marks that it came from the cell's memo, so frag is
 	// the fragment of the last layout in its stretched state.
@@ -166,10 +175,10 @@ func (m *tblModel) fresh() bool {
 func (m *tblModel) reset() {
 	for i := range m.cells {
 		cl := &m.cells[i]
-		// The width constraints stay; tableCellMeasure checks them again.
-		keep := *cl
-		*cl = tblCell{box: keep.box, row: keep.row, col: keep.col, rs: keep.rs, cs: keep.cs, fixedW: keep.fixedW, pct: keep.pct, maxW: keep.maxW,
-			mn: keep.mn, mx: keep.mx, minW: keep.minW, measured: keep.measured, rawMn: keep.rawMn, rawMx: keep.rawMx, basis: keep.basis, styleVer: keep.styleVer}
+		// The width constraints and the placement stay; tableCellMeasure and
+		// the layout check them again.
+		cl.h, cl.base, cl.frag, cl.hidden = 0, 0, nil, false
+		cl.nat, cl.reused = cellNat{}, false
 	}
 	for i := range m.rows {
 		m.rows[i].frag = nil

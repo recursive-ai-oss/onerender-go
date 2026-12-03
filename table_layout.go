@@ -427,9 +427,8 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 		cl := &m.cells[i]
 		w := cellW(cl)
 		cb := cl.box
-		nk := c.cellNatKey(cb, w, W, st.Direction)
 		hiddenNow := w == 0 && cellInCollapsedCols(m, cl) || cl.rs == 1 && m.rows[cl.row].zero
-		if mm := cb.tmemo; mm != nil && mm.valid && mm.nk == nk && cb.clean() && !hiddenNow {
+		if mm := cb.tmemo; mm != nil && mm.valid && mm.nk.matches(cb, w, W, st.Direction, c.vw, c.vh) && cb.clean() && !hiddenNow {
 			// Nothing in the cell changed and it has the same width: its
 			// natural layout is what it was.
 			cl.reused, cl.nat, cl.frag = true, mm.nat, mm.frag
@@ -469,7 +468,7 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 				if cb.tmemo == nil {
 					cb.tmemo = &cellMemo{}
 				}
-				*cb.tmemo = cellMemo{valid: true, nk: nk, nat: cl.nat, frag: f}
+				*cb.tmemo = cellMemo{valid: true, nk: c.cellNatKey(cb, w, W, st.Direction), nat: cl.nat, frag: f}
 			} else if cb.tmemo != nil {
 				cb.tmemo.valid = false
 			}
@@ -478,13 +477,16 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 			cl.h, cl.base = cl.nat.H1, cl.nat.Base
 		}
 		cb.cache.valid, cb.cache2.valid = false, false // the fragment is stretched and shifted below
-		switch cb.Style.VerticalAlign.Kind {
-		case VerticalAlignTop:
-			cl.valign = 1
-		case VerticalAlignMiddle:
-			cl.valign = 2
-		case VerticalAlignBottom:
-			cl.valign = 3
+		if !cl.vset {
+			switch cb.Style.VerticalAlign.Kind {
+			case VerticalAlignTop:
+				cl.valign = 1
+			case VerticalAlignMiddle:
+				cl.valign = 2
+			case VerticalAlignBottom:
+				cl.valign = 3
+			}
+			cl.vset = true
 		}
 		if cl.rs == 1 {
 			r := cl.row
@@ -747,8 +749,10 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 		}
 		cx, cw := cellSpan(cl)
 		fk := cellFinalKey{x: cx - rowsX0, w: cw, h: H, dy: dy}
-		mm := cb0.tmemo
-		if cl.reused && mm != nil && mm.placed && mm.fk == fk {
+		if cl.reused && cl.placed && cl.pfk == fk {
+			// The fragment is already stretched and shifted as it needs to be.
+		} else if mm := cb0.tmemo; cl.reused && mm != nil && mm.placed && mm.fk == fk {
+			cl.placed, cl.pfk = true, fk
 			// The fragment is already stretched and shifted as it needs to be.
 		} else {
 			rowDirty[cl.row] = true
@@ -767,8 +771,10 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 			}
 			cf.X, cf.Y, cf.W, cf.H = cx-rowsX0, 0, cw, H
 			cf.contH = math.Max(0, H-(cl.nat.H-cl.nat.ContH))
-			if mm != nil && mm.valid {
+			cl.placed = false
+			if mm := cb0.tmemo; mm != nil && mm.valid {
 				mm.frag, mm.fk, mm.placed = cf, fk, true
+				cl.placed, cl.pfk = true, fk
 			}
 		}
 	}
@@ -1010,6 +1016,18 @@ type cellMemo struct {
 	frag   *Fragment
 	fk     cellFinalKey
 	placed bool
+}
+
+// matches reports whether k is the key cellNatKey would build, without
+// building it: the common case is a hit, and a hit reads every field.
+func (k *cellNatKey) matches(b *Box, w, pctW float64, dir Direction, vw, vh float64) bool {
+	if k.w != w || k.pctW != pctW || k.dir != dir || k.vw != vw || k.vh != vh {
+		return false
+	}
+	if b.bordOv != nil {
+		return k.hasBord && k.bord == *b.bordOv
+	}
+	return !k.hasBord
 }
 
 func (c *layoutCtx) cellNatKey(b *Box, w, pctW float64, dir Direction) cellNatKey {
