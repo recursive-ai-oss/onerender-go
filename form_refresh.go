@@ -45,10 +45,14 @@ func inheritedStyle(parent *Style) *Style {
 	s.FontFamily, s.FontSize, s.FontWeight, s.FontStyle, s.FontStretch = parent.FontFamily, parent.FontSize, parent.FontWeight, parent.FontStyle, parent.FontStretch
 	s.FontNoSynthWeight, s.FontNoSynthStyle, s.FontNoKerning, s.FontNoLigatures = parent.FontNoSynthWeight, parent.FontNoSynthStyle, parent.FontNoKerning, parent.FontNoLigatures
 	s.FontOpticalNone, s.FontFeatures, s.FontVariations = parent.FontOpticalNone, parent.FontFeatures, parent.FontVariations
+	s.FontSizeAdjust = parent.FontSizeAdjust
+	s.FontCaps, s.FontNoSynthSmallCaps = parent.FontCaps, parent.FontNoSynthSmallCaps
+	s.TextSpacingTrim = parent.TextSpacingTrim
 	s.LineHeightNormal, s.LineHeight, s.LineHeightNumber = parent.LineHeightNormal, parent.LineHeight, parent.LineHeightNumber
 	s.LetterSpacing, s.WordSpacing = parent.LetterSpacing, parent.WordSpacing
 	s.TextIndent, s.TextAlign, s.Collapse, s.NoWrap = parent.TextIndent, parent.TextAlign, parent.Collapse, parent.NoWrap
 	s.OverflowWrap, s.WordBreak, s.LineBreakAnywhere, s.Hyphens = parent.OverflowWrap, parent.WordBreak, parent.LineBreakAnywhere, parent.Hyphens
+	s.LineBreak = parent.LineBreak
 	s.TextTransform, s.TabSize, s.TabSizeIsLength = parent.TextTransform, parent.TabSize, parent.TabSizeIsLength
 	s.Visible, s.Pointer = parent.Visible, parent.Pointer
 	return s
@@ -587,6 +591,17 @@ func (p *Page) appearanceNone(id NodeID) bool {
 	}
 	cs := p.styles.ComputedStyle(n)
 	return cs != nil && cs.Get("appearance") == "none"
+}
+
+// resizeNone reports whether the element's resize is none, which takes the
+// drag handle off a textarea (CSS UI 4 section 6.1).
+func (p *Page) resizeNone(id NodeID) bool {
+	n := p.DOMNode(id)
+	if !n.Valid() || p.styles == nil {
+		return false
+	}
+	cs := p.styles.ComputedStyle(n)
+	return cs != nil && cs.Get("resize") == "none"
 }
 
 // ctlShrinks reports whether a control's automatic width is its content

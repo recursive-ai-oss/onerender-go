@@ -145,6 +145,7 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 	}
 	x0 := l + indentL
 	extraPerSpace := 0.0
+	hangSp := make([]int, len(A)) // hanging preserved spaces of a justified line, by atom
 	switch align {
 	case TextAlignRight:
 		if free > 0 || rtl {
@@ -157,6 +158,25 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 			x0 = r - indentR - used
 		}
 	case TextAlignJustify:
+		// Preserved spaces that hang at the line end are not part of the
+		// line being justified (CSS Text 3 sections 4.1.3 and 7.3).
+		hangW := 0.0
+		for k := len(A) - 1; k >= 0; k-- {
+			at := &A[k]
+			if at.kind == aText && at.hang > 0 {
+				hangW += at.hang
+				hangSp[k] = max(at.hangSp-trimSp[k], 0)
+				if at.hang < at.w-1e-6 {
+					break
+				}
+				continue
+			}
+			if at.kind == aClose || at.kind == aFloat || at.kind == aAbs || at.kind == aBreak || at.kind == aOpen && at.w == 0 {
+				continue
+			}
+			break
+		}
+		free += hangW
 		if free > 0 {
 			// Spaces that stay on the line, including those between atomic
 			// inline boxes, take the extra room equally (CSS Text 3 section
@@ -166,7 +186,7 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 				if A[k].kind != aText || w[k] == 0 {
 					continue
 				}
-				n := A[k].spaces - trimSp[k]
+				n := A[k].spaces + A[k].nbsp - trimSp[k] - hangSp[k]
 				if n > 0 {
 					sp += n
 				}
@@ -228,7 +248,7 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		xs[k] = cur
 		ww := w[k]
 		if A[k].kind == aText && extraPerSpace != 0 && w[k] > 0 {
-			ww += extraPerSpace * float64(A[k].spaces-trimSp[k])
+			ww += extraPerSpace * float64(A[k].spaces+A[k].nbsp-trimSp[k]-hangSp[k])
 		}
 		w[k] = ww
 		cur += ww
@@ -267,9 +287,21 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		switch a.kind {
 		case aOpen:
 			x0b, x1b := xs[k], xs[k]+w[k]
-			note(a.item, x0b+it.startMargin(), x1b)
+			if a.level&1 == 1 {
+				// In a right-to-left run the start edge is on the right.
+				x1b -= it.startMargin()
+			} else {
+				x0b += it.startMargin()
+			}
+			note(a.item, x0b, x1b)
 		case aClose:
-			note(it.parent, xs[k], xs[k]+w[k]-it.endMargin())
+			x0b, x1b := xs[k], xs[k]+w[k]
+			if a.level&1 == 1 {
+				x0b += it.endMargin()
+			} else {
+				x1b -= it.endMargin()
+			}
+			note(it.parent, x0b, x1b)
 		case aText, aAtomic, aBreak:
 			note(it.parent, xs[k], xs[k]+w[k])
 		}
@@ -512,9 +544,6 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		f.absX = p.x0
 		f.W = math.Max(0, p.x1-p.x0)
 		ba, bd := p.m.ascent, p.m.descent
-		if c.fonts.resolve(pa.items[p.item].st).listless && caA[p.item] > 0 {
-			ba, bd = caA[p.item], caD[p.item]
-		}
 		f.absY = baseY + p.off - ba - pt - bt
 		f.H = ba + bd + pt + pb + bt + bb
 		if !hasContent && f.W == 0 && pt+pb+bt+bb == 0 {
@@ -582,24 +611,20 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 					textFrag.psOff = aS - it.s + it.skip
 				}
 				textFrag.W += ww
-				c.addRun(textFrag, a, aS, aE, a.level&1 != 0)
+				c.addRun(textFrag, a, aS, aE, a.level&1 != 0, a.trail < 0 && ww > a.w+1e-9, justifyOf(pa.ps, a, extraPerSpace, trimSp[k]+hangSp[k]))
 				continue
 			}
 			f := &Fragment{Kind: FragText, Node: it.box.Node, Box: it.box, Text: string(pa.ps[aS:aE]), psOff: aS - it.s + it.skip, psFlags: textFlags(it.prevLetter, it.prevSpace)}
 			f.absX = xs[k]
 			f.W = ww
 			tm := c.metricsFor(it.st)
-			if ch := c.fonts.resolve(it.st); a.p != nil && ch.listless && a.p.face != ch.primary {
-				fm := a.p.face.metricsAt(a.p.size)
-				tm.ascent, tm.descent = fm.ascent, fm.descent
-			}
 			pOff := 0.0
 			if it.parent >= 0 {
 				pOff = pieces[it.parent].off
 			}
 			f.absY = baseY + pOff - tm.ascent
 			f.H = tm.ascent + tm.descent
-			c.addRun(f, a, aS, aE, false)
+			c.addRun(f, a, aS, aE, false, a.trail < 0 && ww > a.w+1e-9, justifyOf(pa.ps, a, extraPerSpace, trimSp[k]+hangSp[k]))
 			attach(it.parent, f)
 			textFrag, textItem, textLevel, textEnd, textStart = f, a.item, a.level, aE, aS
 		case aAtomic:
@@ -777,8 +802,32 @@ func floatMarginW(b *Box, e edgeSet, c *layoutCtx, in inlineIn) float64 {
 	return bw + ml + mr
 }
 
-// addRun appends the glyphs of atom a, clipped to [s,e), to a text fragment.
-func (c *layoutCtx) addRun(f *Fragment, a *atom, s, e int, prepended bool) {
+// justSpec is the room text-align: justify adds to each space of an atom: extra
+// for every space before byte offset from (the spaces from there on are the
+// ones trimmed or hanging at the line end).
+type justSpec struct {
+	ps    []byte
+	extra float64
+	from  int
+}
+
+// justifyOf finds where the spaces that take no extra room start in atom a,
+// given how many of its last spaces are left out (CSS Text 3 section 7.3).
+func justifyOf(ps []byte, a *atom, extra float64, excluded int) justSpec {
+	j := justSpec{ps: ps, extra: extra, from: a.e}
+	for o := a.e - 1; o >= a.s && excluded > 0; o-- {
+		if ps[o] == ' ' {
+			j.from = o
+			excluded--
+		}
+	}
+	return j
+}
+
+// addRun appends the glyphs of atom a, clipped to [s,e), to a text fragment;
+// with hyphen set the atom's final soft hyphen is shown as a hyphen glyph,
+// because the line breaks there.
+func (c *layoutCtx) addRun(f *Fragment, a *atom, s, e int, prepended, hyphen bool, just justSpec) {
 	p := a.p
 	if p == nil {
 		return
@@ -791,8 +840,24 @@ func (c *layoutCtx) addRun(f *Fragment, a *atom, s, e int, prepended bool) {
 	for gi := range p.glyphs {
 		cl := int(p.cl[gi])
 		if cl >= s && cl < e {
+			if hyphen && cl == e-2 && cl >= s {
+				if g, adv := p.face.hyphenGlyph(p.size); adv > 0 {
+					run.Glyphs = append(run.Glyphs, g)
+					run.Advances = append(run.Advances, adv)
+					run.Clusters = append(run.Clusters, base+(cl-s))
+					if p.offX != nil {
+						run.OffsetX = append(run.OffsetX, 0)
+						run.OffsetY = append(run.OffsetY, 0)
+					}
+					continue
+				}
+			}
 			run.Glyphs = append(run.Glyphs, p.glyphs[gi])
-			run.Advances = append(run.Advances, p.adv[gi])
+			adv := p.adv[gi]
+			if just.extra != 0 && cl < just.from && cl < len(just.ps) && (just.ps[cl] == ' ' || just.ps[cl] == 0xC2 && cl+1 < len(just.ps) && just.ps[cl+1] == 0xA0) {
+				adv += just.extra
+			}
+			run.Advances = append(run.Advances, adv)
 			run.Clusters = append(run.Clusters, base+(cl-s))
 			if p.offX != nil {
 				run.OffsetX = append(run.OffsetX, p.offX[gi])

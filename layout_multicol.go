@@ -135,7 +135,13 @@ func (c *layoutCtx) layoutMulticol(b *Box, boxFrag *Fragment, e *edgeSet, conten
 		// count toward the height the columns balance to.
 		bottom := 0.0
 		for _, ch := range root.Children {
-			bottom = math.Max(bottom, ch.Y+ch.H)
+			v := ch.Y + ch.H
+			if ch.Box != nil && ch.Box.Style.Float != FloatNone {
+				// A float's margin is not a margin of the flow and keeps
+				// its room at the column end.
+				v += resolveEdges(ch.Box.Style, g.w).mb
+			}
+			bottom = math.Max(bottom, v)
 		}
 		if trail := root.H - bottom; trail > 0 && bottom > 0 && trail < fr.length {
 			fr.length -= trail

@@ -2,7 +2,9 @@ package onerender
 
 import (
 	"math"
+	"slices"
 	"sort"
+	"strings"
 	"unicode"
 	"unicode/utf8"
 
@@ -12,6 +14,8 @@ import (
 // textState holds the reusable text machinery of a layout: the shaper,
 // segmenter and bidi resolver. Not safe for concurrent use.
 type textState struct {
+	runs   []onefont.FontRun
+	carry  string // the script before the text being shaped (see shapeSpan)
 	shaper *onefont.Shaper
 	seg    onefont.Segmenter
 	bidi   onefont.Bidi
@@ -217,6 +221,12 @@ func collapseTextMap(dst []byte, s string, mode WhiteSpaceCollapse, prevSpace *b
 // and a slash, bar or exclamation mark followed by a letter or digit does not.
 func adjustBreaks(ps []byte, brk []uint8) {
 	for o := 1; o < len(ps); o++ {
+		// A space always ends a word: the line may break after it even before
+		// a character that UAX 14 glues to the text before the space
+		// (slash, comma, closing marks), as observed in browsers.
+		if ps[o-1] == ' ' && ps[o] != ' ' && ps[o] != '\n' {
+			brk[o] |= 1
+		}
 		if brk[o]&1 == 0 && brk[o]&2 == 0 && ps[o-1] == '-' && o >= 2 {
 			p, _ := utf8.DecodeLastRune(ps[:o-1])
 			n, _ := utf8.DecodeRune(ps[o:])
@@ -239,11 +249,13 @@ func adjustBreaks(ps []byte, brk []uint8) {
 // shapeText shapes text[s:e] of the paragraph as pieces: split by bidi level
 // and by font. The returned pieces are in logical order.
 func (c *layoutCtx) shapePieces(ps []byte, s, e int, st *Style, levels []onefont.BidiLevel, runeAt func(int) int, out []*piece) []*piece {
-	ts := c.ts
 	chain := c.fonts.resolve(st)
 	if len(chain.faces) == 0 {
 		return out
 	}
+	caps := c.syntheticCaps(chain, st)
+	c.ts.carry = scriptBefore(ps, s)
+	firstOut := len(out)
 	size := st.FontSize
 	if size <= 0 {
 		size = 0.001
@@ -260,47 +272,162 @@ func (c *layoutCtx) shapePieces(ps []byte, s, e int, st *Style, levels []onefont
 			}
 			b += n
 		}
-		rtl := lv&1 == 1
-		dir := onefont.DirectionLTR
-		if rtl {
-			dir = onefont.DirectionRTL
+		if caps == CapsNormal {
+			out = c.shapeSpan(out, chain, ps, a, b, string(ps[a:b]), nil, size, feats, st, lv)
+		} else {
+			// Synthetic small capitals (CSS Fonts 4 section 6.3, font-variant-caps):
+			// each lowercase letter (every character for all-small-caps) is
+			// set as its capital in a smaller size.
+			feats := dropCapsFeatures(feats)
+			for x := a; x < b; {
+				small := capsSmall(ps, x, caps)
+				y := x
+				for y < b && capsSmall(ps, y, caps) == small {
+					_, n := utf8.DecodeRune(ps[y:b])
+					y += n
+				}
+				if !small {
+					out = c.shapeSpan(out, chain, ps, x, y, string(ps[x:y]), nil, size, feats, st, lv)
+				} else {
+					var m []int32
+					prev := false
+					up := applyTransformMap(string(ps[x:y]), TransformUppercase, &prev, &m)
+					out = c.shapeSpan(out, chain, ps, x, y, up, m, smallCapsSize(size), feats, st, lv)
+				}
+				x = y
+			}
 		}
-		sub := string(ps[a:b])
-		opts := []onefont.ShapeOption{onefont.WithDirection(dir)}
-		if len(feats) > 0 {
-			opts = append(opts, onefont.WithFeatures(feats...))
+		a = b
+	}
+	if st.TextAutospace != 0 {
+		autospacePieces(ps, s, e, out[firstOut:], st.TextAutospace, size)
+	}
+	return out
+}
+
+// shapeSpanScript shapes text, the text of ps[x:y] (upper-cased for synthetic small
+// capitals, in which case m maps each byte of text to the byte of ps[x:y] it
+// came from), at size, and appends its pieces. Clusters and ranges of the
+// pieces are offsets in ps.
+func (c *layoutCtx) shapeSpanScript(out []*piece, chain *fontChain, ps []byte, x, y int, text string, m []int32, size float64, feats []onefont.Feature, st *Style, lv onefont.BidiLevel) []*piece {
+	if m == nil && strings.Contains(text, "\u2044") && chain.primary != nil && chain.primary.hasGSUBFeature("frac") {
+		return c.shapeFractions(out, chain, ps, x, y, text, size, feats, st, lv)
+	}
+	if m == nil && st.TextSpacingTrim != TrimSpaceAll && hasWidePunct(text) {
+		// Punctuation that text-spacing-trim sets half-width is shaped on its
+		// own with the halt feature (CSS Text 4 section 8.5.1).
+		for a := x; a < y; {
+			b := a
+			trim := trimHalf(ps, a, st.TextSpacingTrim)
+			for b < y {
+				_, n := utf8.DecodeRune(ps[b:y])
+				b += n
+				if b >= y || trimHalf(ps, b, st.TextSpacingTrim) != trim {
+					break
+				}
+			}
+			f := feats
+			if trim {
+				f = haltFeatures(feats)
+			}
+			out = c.shapeSpanRaw(out, chain, ps, a, b, string(ps[a:b]), nil, size, f, st, lv)
+			a = b
 		}
-		for run, err := range chain.chain.ShapeRuns(ts.shaper, sub, opts...) {
+		return out
+	}
+	return c.shapeSpanRaw(out, chain, ps, x, y, text, m, size, feats, st, lv)
+}
+
+// hasWidePunct reports whether text has a character text-spacing-trim cares
+// about (a quick filter so that Latin text is shaped in one piece).
+func hasWidePunct(text string) bool {
+	for i := 0; i < len(text); i++ {
+		if text[i] >= 0xC2 {
+			r, _ := utf8.DecodeRuneInString(text[i:])
+			if cjkPunct(r) != punctNone {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (c *layoutCtx) shapeSpanRaw(out []*piece, chain *fontChain, ps []byte, x, y int, text string, m []int32, size float64, feats []onefont.Feature, st *Style, lv onefont.BidiLevel) []*piece {
+	rtl := lv&1 == 1
+	dir := onefont.DirectionLTR
+	if rtl {
+		dir = onefont.DirectionRTL
+	}
+	orig := func(o int) int {
+		if m == nil {
+			return x + o
+		}
+		if o >= len(m) {
+			return y
+		}
+		return x + int(m[o])
+	}
+	opts := []onefont.ShapeOption{onefont.WithDirection(dir)}
+	if len(feats) > 0 {
+		opts = append(opts, onefont.WithFeatures(feats...))
+	}
+	text = chain.substituteNBHyphen(text)
+	emit := func(run onefont.ShapedRun, fidx, base int) {
+		face := chain.faces[fidx]
+		fsize := chain.sizeFor(face, size)
+		k := face.scale(fsize)
+		p := &piece{s: orig(base + run.Start), e: orig(base + run.End), level: uint8(lv), face: face, size: fsize, rtl: rtl}
+		n := run.Run.Len()
+		p.glyphs = make([]uint16, n)
+		p.adv = make([]float64, n)
+		p.cl = make([]int32, n)
+		for i := 0; i < n; i++ {
+			g := run.Run.At(i)
+			p.glyphs[i] = uint16(g.Glyph)
+			p.adv[i] = float64(g.AdvanceX) * k
+			p.cl[i] = int32(orig(base + g.Cluster))
+			// Pair kerning and mark placement move a glyph without
+			// changing the pen (GPOS), so they travel beside the advances.
+			if g.OffsetX != 0 || g.OffsetY != 0 {
+				if p.offX == nil {
+					p.offX, p.offY = make([]float64, n), make([]float64, n)
+				}
+				p.offX[i] = float64(g.OffsetX) * k
+				p.offY[i] = -float64(g.OffsetY) * k
+			}
+		}
+		if m == nil {
+			zeroMarkAdvances(p, ps, chain.anyCovers)
+		}
+		c.spacePiece(p, ps, st)
+		buildCuts(p)
+		out = append(out, p)
+	}
+	segs := c.fallbackSegments(chain, text)
+	if segs == nil {
+		for run, err := range chain.chain.ShapeRuns(c.ts.shaper, text, opts...) {
 			if err != nil || run.Run == nil {
 				break
 			}
-			face := chain.faces[run.Font]
-			k := face.scale(size)
-			p := &piece{s: a + run.Start, e: a + run.End, level: uint8(lv), face: face, size: size, rtl: rtl}
-			n := run.Run.Len()
-			p.glyphs = make([]uint16, n)
-			p.adv = make([]float64, n)
-			p.cl = make([]int32, n)
-			for i := 0; i < n; i++ {
-				g := run.Run.At(i)
-				p.glyphs[i] = uint16(g.Glyph)
-				p.adv[i] = float64(g.AdvanceX) * k
-				p.cl[i] = int32(a + g.Cluster)
-				// Pair kerning and mark placement move a glyph without
-				// changing the pen (GPOS), so they travel beside the advances.
-				if g.OffsetX != 0 || g.OffsetY != 0 {
-					if p.offX == nil {
-						p.offX, p.offY = make([]float64, n), make([]float64, n)
-					}
-					p.offX[i] = float64(g.OffsetX) * k
-					p.offY[i] = -float64(g.OffsetY) * k
-				}
-			}
-			c.spacePiece(p, ps, st)
-			buildCuts(p)
-			out = append(out, p)
+			emit(run, run.Font, 0)
 		}
-		a = b
+		return out
+	}
+	for _, sg := range segs {
+		sub, ch := text[sg.Start:sg.End], chain.chain
+		if sg.Font >= 0 {
+			ch = onefont.NewFallbackChain(chain.chain.Font(sg.Font))
+		}
+		for run, err := range ch.ShapeRuns(c.ts.shaper, sub, opts...) {
+			if err != nil || run.Run == nil {
+				break
+			}
+			fi := run.Font
+			if sg.Font >= 0 {
+				fi = sg.Font
+			}
+			emit(run, fi, sg.Start)
+		}
 	}
 	return out
 }
@@ -459,4 +586,389 @@ func fontFeatures(st *Style) []onefont.Feature {
 		set(f.Tag, f.Value)
 	}
 	return feats
+}
+
+// shapingStyle reports whether two text items can be shaped as one run: every
+// property that reaches the shaper is equal, so kerning and ligatures apply
+// across the boundary of an inline element that changes only colours or
+// decorations (observed in browsers).
+func (c *layoutCtx) shapingStyle(a, b *Style) bool {
+	if a == b {
+		return true
+	}
+	if a.FontSize != b.FontSize || a.LetterSpacing != b.LetterSpacing || a.WordSpacing != b.WordSpacing ||
+		a.TextSpacingTrim != b.TextSpacingTrim || a.TextAutospace != b.TextAutospace {
+		return false
+	}
+	ca, cb := c.fonts.resolve(a), c.fonts.resolve(b)
+	if ca != cb || len(ca.faces) == 0 {
+		return false
+	}
+	if c.syntheticCaps(ca, a) != CapsNormal || c.syntheticCaps(cb, b) != CapsNormal {
+		return false
+	}
+	return slices.Equal(fontFeatures(a), fontFeatures(b))
+}
+
+// slicePiece returns the part of a shaped piece that covers [a, b) of the
+// paragraph, or nil when it cannot be cut there. A glyph that spans the
+// boundary (a ligature across two elements) belongs to the element it starts
+// in, whole: later elements hold a blank glyph of no advance (observed in
+// browsers).
+func slicePiece(p *piece, a, b int) *piece {
+	if a <= p.s && b >= p.e {
+		return p
+	}
+	n := len(p.cl)
+	starts := make([]int32, n)
+	copy(starts, p.cl)
+	slices.Sort(starts)
+	extent := func(cl int32) (end int, glyphs int) {
+		end = p.e
+		for _, s := range starts {
+			if s == cl {
+				glyphs++
+			} else if s > cl && int(s) < end {
+				end = int(s)
+			}
+		}
+		return end, glyphs
+	}
+	q := &piece{s: max(a, p.s), e: min(b, p.e), level: p.level, face: p.face, size: p.size, rtl: p.rtl}
+	for i, cl := range p.cl {
+		ce, ng := extent(cl)
+		cs := int(cl)
+		if ce <= a || cs >= b {
+			continue
+		}
+		g, adv, ocl := p.glyphs[i], p.adv[i], cl
+		if cs < a || ce > b {
+			if ng != 1 {
+				return nil
+			}
+			if cs < a {
+				g, adv, ocl = uint16(p.face.Face.GlyphIndex(' ')), 0, int32(a)
+			}
+		}
+		q.glyphs, q.adv, q.cl = append(q.glyphs, g), append(q.adv, adv), append(q.cl, ocl)
+		if p.offX != nil {
+			if q.offX == nil {
+				q.offX, q.offY = make([]float64, len(q.glyphs)-1), make([]float64, len(q.glyphs)-1)
+			}
+			q.offX, q.offY = append(q.offX, p.offX[i]), append(q.offY, p.offY[i])
+		} else if q.offX != nil {
+			q.offX, q.offY = append(q.offX, 0), append(q.offY, 0)
+		}
+	}
+	if len(q.glyphs) == 0 {
+		return nil
+	}
+	buildCuts(q)
+	return q
+}
+
+// shapeItems fills the pieces of every text item of a paragraph. Adjacent text
+// items whose shaping style is the same, with no bytes between them, are
+// shaped together so that pairs across an element boundary kern; the result
+// is cut back to one piece list per item.
+func (c *layoutCtx) shapeItems(pa *para, runeAt func(int) int) {
+	for i := 0; i < len(pa.items); {
+		it := &pa.items[i]
+		if it.kind != itText {
+			i++
+			continue
+		}
+		// extend the group over later text items
+		last, k := i, i+1
+		for ; k < len(pa.items); k++ {
+			n := &pa.items[k]
+			if n.kind == itText {
+				if n.s != pa.items[last].e || !c.shapingStyle(it.st, n.st) {
+					break
+				}
+				last = k
+				continue
+			}
+			if n.kind != itOpen && n.kind != itClose {
+				break
+			}
+		}
+		if last == i {
+			it.pieces = c.shapePieces(pa.ps, it.s, it.e, it.st, pa.levels, runeAt, nil)
+			i++
+			continue
+		}
+		whole := c.shapePieces(pa.ps, it.s, pa.items[last].e, it.st, pa.levels, runeAt, nil)
+		ok := true
+		parts := make(map[int][]*piece)
+		for j := i; j <= last && ok; j++ {
+			n := &pa.items[j]
+			if n.kind != itText {
+				continue
+			}
+			for _, wp := range whole {
+				if wp.e <= n.s || wp.s >= n.e {
+					continue
+				}
+				q := slicePiece(wp, n.s, n.e)
+				if q == nil {
+					ok = false
+					break
+				}
+				parts[j] = append(parts[j], q)
+			}
+		}
+		for j := i; j <= last; j++ {
+			n := &pa.items[j]
+			if n.kind != itText {
+				continue
+			}
+			if ok {
+				n.pieces = parts[j]
+			} else {
+				n.pieces = c.shapePieces(pa.ps, n.s, n.e, n.st, pa.levels, runeAt, nil)
+			}
+		}
+		i = last + 1
+	}
+}
+
+// zeroMarkAdvances gives nonspacing marks no advance when the shaper has not
+// (the font has no mark positioning): each combining mark glyph sits at the
+// pen of its base, as browsers do when the font's glyph classes are missing
+// or incomplete.
+func zeroMarkAdvances(p *piece, ps []byte, has func(rune) bool) {
+	n := len(p.cl)
+	if n == 0 {
+		return
+	}
+	at := func(k int) int { // k-th glyph in logical order
+		if p.rtl {
+			return n - 1 - k
+		}
+		return k
+	}
+	isMark := func(r rune) bool { return unicode.In(r, unicode.Mn, unicode.Me) }
+	for a := 0; a < n; {
+		cl := p.cl[at(a)]
+		b := a + 1
+		for b < n && p.cl[at(b)] == cl {
+			b++
+		}
+		end := p.e
+		if b < n {
+			end = int(p.cl[at(b)])
+		}
+		if int(cl) < end && end <= len(ps) {
+			// The shaper may compose or reorder marks, so glyphs are not
+			// matched to characters one by one: a cluster of marks only has
+			// none left of its width, and one that has a base keeps the base.
+			rs := []rune(string(ps[cl:end]))
+			first := 0
+			if !isMark(rs[0]) {
+				first = 1
+			}
+			marks := true
+			for _, r := range rs[first:] {
+				marks = marks && isMark(r)
+			}
+			covered := false
+			for _, r := range rs[first:] {
+				covered = covered || has(r)
+			}
+			if marks {
+				for k := first; k < b-a; k++ {
+					gi := at(a + k)
+					// A mark this face lacks but a later font in the chain has is
+					// drawn from that font at the pen; one no font has keeps the
+					// width of its missing-glyph box.
+					if p.glyphs[gi] != 0 || covered {
+						p.adv[gi] = 0
+					}
+				}
+			}
+		}
+		a = b
+	}
+}
+
+// shapeFractions shapes text around each fraction slash (U+2044) the way
+// browsers do when the font has a frac feature: the digits before the slash,
+// the slash and the digits after it are shaped together with frac on, so the
+// font's contextual rules see the whole fraction.
+func (c *layoutCtx) shapeFractions(out []*piece, chain *fontChain, ps []byte, x, y int, text string, size float64, feats []onefont.Feature, st *Style, lv onefont.BidiLevel) []*piece {
+	rs := []rune(text)
+	off := make([]int, len(rs)+1)
+	for i, r := range rs {
+		off[i+1] = off[i] + utf8.RuneLen(r)
+	}
+	frac := make([]bool, len(rs))
+	for i, r := range rs {
+		if r != '\u2044' {
+			continue
+		}
+		frac[i] = true
+		for j := i - 1; j >= 0 && unicode.IsDigit(rs[j]); j-- {
+			frac[j] = true
+		}
+		for j := i + 1; j < len(rs) && unicode.IsDigit(rs[j]); j++ {
+			frac[j] = true
+		}
+	}
+	on := append(append([]onefont.Feature(nil), feats...), onefont.Feature{Tag: onefont.MakeTag("frac"), Value: 1})
+	for a := 0; a < len(rs); {
+		b := a + 1
+		for b < len(rs) && frac[b] == frac[a] {
+			b++
+		}
+		f := feats
+		if frac[a] {
+			f = on
+		}
+		out = c.shapeSpanRaw(out, chain, ps, x+off[a], x+off[b], text[off[a]:off[b]], nil, size, f, st, lv)
+		a = b
+	}
+	return out
+}
+
+// fallbackSegments finds text where a fallback font should also take a space
+// that the first font covers by itself but whose combining marks it lacks: the
+// cluster fails as a whole, so it is set in the fallback font of the text
+// before it when that font has the marks (observed in browsers). It returns nil
+// when no run needs that; otherwise segments that tile text, with Font the
+// chain index to shape the segment in, or -1 for the whole chain.
+func (c *layoutCtx) fallbackSegments(chain *fontChain, text string) []onefont.FontRun {
+	if len(text) < 2 || chain.chain.Len() < 2 {
+		return nil
+	}
+	c.ts.runs = chain.chain.AppendRuns(c.ts.runs[:0], text)
+	runs := c.ts.runs
+	neutral := func(s string) bool {
+		for _, r := range s {
+			if unicode.IsLetter(r) || unicode.IsDigit(r) || unicode.IsPunct(r) && r > 0x7F {
+				return false
+			}
+		}
+		return true
+	}
+	f0 := chain.chain.Font(chain.primaryIdx)
+	covered := func(f int) bool { return f < chain.nlist || f == chain.primaryIdx }
+	var segs []onefont.FontRun
+	changed := false
+	push := func(start, end, font int) {
+		if n := len(segs); n > 0 && segs[n-1].Font == font && segs[n-1].End == start && font >= 0 {
+			segs[n-1].End = end
+			return
+		}
+		segs = append(segs, onefont.FontRun{Start: start, End: end, Font: font})
+	}
+	for _, r := range runs {
+		if covered(r.Font) {
+			if n := len(segs); n > 0 && segs[n-1].Font > 0 && !covered(segs[n-1].Font) && r.Font == chain.primaryIdx && neutral(text[r.Start:r.End]) {
+				// A space and marks after a fallback run: the fallback font
+				// takes the cluster when it has what the first font lacks.
+				ff := chain.chain.Font(segs[n-1].Font)
+				join := false
+				for _, x := range text[r.Start:r.End] {
+					if f0.GlyphIndex(x) == 0 && ff.GlyphIndex(x) != 0 {
+						join = true
+					}
+				}
+				if join {
+					segs[n-1].End = r.End
+					changed = true
+					continue
+				}
+			}
+			font := -1
+			if r.Font != 0 {
+				font = r.Font
+			}
+			push(r.Start, r.End, font)
+			continue
+		}
+		push(r.Start, r.End, r.Font)
+	}
+	if !changed {
+		return nil
+	}
+	return segs
+}
+
+// shapeSpan shapes text as shapeSpanScript does, one script run at a time:
+// kerning and substitution do not reach across a change of script, and a
+// space or mark takes the script of the character before it (observed in
+// browsers, which split text into script runs the way UAX 24 describes).
+func (c *layoutCtx) shapeSpan(out []*piece, chain *fontChain, ps []byte, x, y int, text string, m []int32, size float64, feats []onefont.Feature, st *Style, lv onefont.BidiLevel) []*piece {
+	carry := c.ts.carry
+	if m != nil || isASCII(text) && (carry == scriptCommon || carry == "Latin") {
+		return c.shapeSpanScript(out, chain, ps, x, y, text, m, size, feats, st, lv)
+	}
+	prev, start := carry, 0
+	for i, r := range text {
+		sc := scriptOf(r)
+		if sc == scriptCommon {
+			continue
+		}
+		if prev == scriptCommon {
+			prev = sc
+			continue
+		}
+		if sc != prev {
+			out = c.shapeSpanScript(out, chain, ps, x+start, x+i, text[start:i], nil, size, feats, st, lv)
+			start, prev = i, sc
+		}
+	}
+	return c.shapeSpanScript(out, chain, ps, x+start, y, text[start:], nil, size, feats, st, lv)
+}
+
+func isASCII(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 0x80 {
+			return false
+		}
+	}
+	return true
+}
+
+const scriptCommon = ""
+
+// scriptOf returns the script name of r, or scriptCommon for characters
+// that take the script around them (Common and Inherited).
+func scriptOf(r rune) string {
+	switch {
+	case r < 0x80:
+		if r >= 'A' && r <= 'Z' || r >= 'a' && r <= 'z' {
+			return "Latin"
+		}
+		return scriptCommon
+	case r >= 0xC0 && r <= 0x24F && r != 0xD7 && r != 0xF7:
+		return "Latin"
+	case r >= 0x2000 && r <= 0x206F:
+		return scriptCommon
+	}
+	for name, t := range unicode.Scripts {
+		if name == "Common" || name == "Inherited" {
+			continue
+		}
+		if unicode.Is(t, r) {
+			return name
+		}
+	}
+	return scriptCommon
+}
+
+// scriptBefore returns the script of the last character before ps[s:] that
+// has one, looking back over at most 256 bytes of common characters.
+func scriptBefore(ps []byte, s int) string {
+	// The look-back is bounded so that a long run of digits or spaces split
+	// over many items costs no more than a fixed amount per item.
+	for lim := s - 256; s > 0 && s > lim; {
+		r, n := utf8.DecodeLastRune(ps[:s])
+		if sc := scriptOf(r); sc != scriptCommon {
+			return sc
+		}
+		s -= n
+	}
+	return scriptCommon
 }

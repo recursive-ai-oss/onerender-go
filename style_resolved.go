@@ -325,30 +325,70 @@ func unicodeBidiOf(v string) UnicodeBidi {
 // 16px: xx-small to xxx-large (CSS Fonts 4 section 2.5, user-agent table).
 var keywordSizes = [8]float64{9, 10, 13, 16, 18, 24, 32, 48}
 
+// keywordFactors are the size steps of the absolute-size keywords relative to
+// medium (CSS Fonts 4 section 2.5).
+var keywordFactors = [8]float64{3.0 / 5, 3.0 / 4, 8.0 / 9, 1, 6.0 / 5, 3.0 / 2, 2, 3}
+
+// monospaceKeywordSize is an absolute-size keyword's size in the bare
+// generic monospace family, whose medium is 13px: each step scaled and
+// rounded to whole px, never below 9px. Observed in browsers for small,
+// medium and large; the others follow the same scaling.
+func monospaceKeywordSize(kw int8) float64 {
+	return math.Max(9, math.Round(float64(13*keywordFactors[kw-1])))
+}
+
 // fixMonospaceSize applies the size rule for the bare generic monospace
-// family: a size that comes from a keyword (the default medium included) is
-// 13/16 of the proportional size, and an inherited keyword size is recomputed
-// for the element's own family (observed in browsers; the cascade reports
-// px only). A size declared as a length is never scaled.
+// family: a size that comes from a keyword (the default medium included, and
+// a font-size of 1em or 100% on a keyword-sized parent) is that keyword's
+// monospace size, and an inherited keyword size is recomputed for the
+// element's own family (observed in browsers; the cascade reports px only).
+// smaller and larger on a keyword-sized parent step the parent's monospace
+// size by 1.2. A size declared as a length is never scaled.
 func fixMonospaceSize(st *Style, cs *onehtml.ComputedStyle, parent *Style, styles *onehtml.Styles, n onehtml.Node) {
 	src, ok := cs.Source("font-size")
 	if !ok {
 		return
 	}
+	mono := len(st.FontFamily) == 1 && st.FontFamily[0] == "monospace"
 	kw := int8(0) // keyword index + 1, 0 for none
+	step := 0     // -1 smaller, 1 larger
 	switch {
 	case src.Initial:
 		kw = 4
 	case src.Inherited && parent != nil:
 		kw = parent.fontKw
+	default:
+		text, ok := declaredValue(styles, n, cs, "font-size")
+		low := asciiLower(trimSpace(text))
+		if idx, isKw := absoluteSizeIndex(low); ok && isKw {
+			kw = int8(idx + 1)
+		} else if ok && parent != nil && (low == "1em" || low == "100%") {
+			kw = parent.fontKw
+		} else if ok && mono && parent != nil && parent.fontKw != 0 {
+			switch low {
+			case "smaller":
+				step = -1
+			case "larger":
+				step = 1
+			}
+		}
 	}
 	st.fontKw = kw
-	if kw == 0 {
+	var size float64
+	switch {
+	case step != 0:
+		size = monospaceKeywordSize(parent.fontKw)
+		if step < 0 {
+			size = float64(size) / 1.2
+		} else {
+			size = float64(size * 1.2)
+		}
+	case kw == 0:
 		return
-	}
-	size := keywordSizes[kw-1]
-	if len(st.FontFamily) == 1 && st.FontFamily[0] == "monospace" {
-		size = float64(size*13) / 16
+	case mono:
+		size = monospaceKeywordSize(kw)
+	default:
+		size = keywordSizes[kw-1]
 	}
 	if st.FontSize != size {
 		old := st.FontSize
@@ -404,13 +444,35 @@ func reResolveLengths(st *Style, cs *onehtml.ComputedStyle, styles *onehtml.Styl
 	redo("flex-basis", &st.Flex.Basis)
 }
 
-// hasExChUnit reports whether text holds a length in ex or ch, whose size
-// the cascade can only estimate without the font.
+// hasExChUnit reports whether text holds a length in a font-measured unit
+// (ex, ch, cap, ic, lh and their root-prefixed forms), whose size the
+// cascade can only estimate without the font.
 func hasExChUnit(s string) bool {
-	for i := 1; i+1 < len(s); i++ {
-		if (s[i] == 'e' && s[i+1] == 'x' || s[i] == 'c' && s[i+1] == 'h') && (s[i-1] >= '0' && s[i-1] <= '9' || s[i-1] == '.') && (i+2 >= len(s) || !isAlpha(s[i+2])) {
-			return true
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c < '0' || c > '9' {
+			if c != '.' || i+1 >= len(s) || s[i+1] < '0' || s[i+1] > '9' {
+				continue
+			}
 		}
+		if i > 0 && (isAlpha(s[i-1]) || s[i-1] == '-' && i > 1 && isAlpha(s[i-2]) || s[i-1] == '_') {
+			continue
+		}
+		j := i
+		for j < len(s) && (s[j] >= '0' && s[j] <= '9' || s[j] == '.') {
+			j++
+		}
+		k := j
+		for k < len(s) && isAlpha(s[k]) {
+			k++
+		}
+		if k-j >= 2 && k-j <= 4 {
+			switch asciiLower(s[j:k]) {
+			case "ex", "ch", "cap", "ic", "lh", "rex", "rch", "rcap", "ric", "rlh":
+				return true
+			}
+		}
+		i = k - 1
 	}
 	return false
 }

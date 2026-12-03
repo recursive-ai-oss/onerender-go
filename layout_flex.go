@@ -134,9 +134,9 @@ func (c *layoutCtx) flexAxesOf(st *Style) flexAxes {
 
 // flexItemsOf returns the flex items of a container in order-modified
 // document order, and its absolutely positioned children.
-func flexItemsOf(b *Box) (items []*flexItem, abs []*Box) {
+func flexItemsOf(b *Box, legend *Box) (items []*flexItem, abs []*Box) {
 	for _, ch := range b.Children {
-		if ch.Style.Display == DisplayNone {
+		if ch.Style.Display == DisplayNone || ch == legend {
 			continue
 		}
 		if ch.OutOfFlow {
@@ -155,7 +155,7 @@ func (c *layoutCtx) layoutFlex(b *Box, in flexIn) flexOut {
 	st := b.Style
 	ax := c.flexAxesOf(st)
 	fx := &flexRun{c: c, b: b, st: st, ax: ax, in: in, rtl: st.Direction == DirectionRTL, bfc: &bfcState{}}
-	items, absKids := flexItemsOf(b)
+	items, absKids := flexItemsOf(b, c.fieldsetLegend(b))
 	if ax.row {
 		fx.mainDef, fx.mainSize = true, in.contentW
 		fx.crossDef, fx.crossSz = in.hDef, in.h
@@ -1371,7 +1371,7 @@ func (fx *flexRun) staticPositions(abs []*Box, out *flexOut) {
 func (c *layoutCtx) flexIntrinsic(b *Box) (min, max float64) {
 	st := b.Style
 	ax := c.flexAxesOf(st)
-	items, _ := flexItemsOf(b)
+	items, _ := flexItemsOf(b, c.fieldsetLegend(b))
 	wrap := st.Flex.Wrap != FlexNoWrap
 	gap := 0.0
 	if ax.row {
@@ -1514,4 +1514,14 @@ func flexFinite(v float64) float64 {
 		return -flexHuge
 	}
 	return v
+}
+
+// fieldsetLegend returns the rendered legend of a fieldset box, which sits in
+// the block-start border and is not a flex item (HTML Standard section
+// 15.5.12), or nil.
+func (c *layoutCtx) fieldsetLegend(b *Box) *Box {
+	if b.Node != NoNode && c.p.tree.Tag(b.Node) == "fieldset" {
+		return renderedLegend(b, c.p.tree)
+	}
+	return nil
 }

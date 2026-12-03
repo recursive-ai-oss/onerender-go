@@ -3,6 +3,7 @@ package onerender
 import (
 	"errors"
 	"sort"
+	"strings"
 
 	"recursiveai.org/go/onefont"
 )
@@ -60,11 +61,15 @@ type FontFace struct {
 	ranges     []uniRange
 	fallback   bool // chosen by character only, never by name
 	optional   bool // from an opt-in package
+	webFont    bool // from an @font-face rule
 	varAxes    []onefont.Axis
 	insts      map[string]onefont.Font
 	over       metricOverrides
 	order      int
 	upem       float64
+	aspects    [6]float64 // see aspect
+	gsubTags   map[string]bool
+	halt       map[rune]float64 // see haltTrim
 	m          onefont.Metrics
 	full, ps   string // lower-case full and PostScript names, for local()
 }
@@ -121,8 +126,8 @@ func (f *Fonts) AddFace(data []byte, o FaceOptions) error {
 
 // AddFallback registers the faces of a file as fallback-only: they supply
 // characters the listed families and the other registered faces lack, and no
-// family name, alias or generic keyword selects them. The default symbol
-// font is registered this way.
+// alias or generic keyword selects them; only a font-family that spells their
+// exact family name does. The default symbol font is registered this way.
 func (f *Fonts) AddFallback(data []byte) (int, error) {
 	return f.add(data, FaceOptions{}, true, false)
 }
@@ -321,7 +326,32 @@ func (f *Fonts) hostFaces(key string) []*FontFace {
 	if a, ok := defaultAliases[key]; ok {
 		return f.byName[a]
 	}
+	// Installed families are compared ignoring spaces, as the system font
+	// matcher browsers use on Linux does. A fallback-only face answers to its
+	// exact family name here, and to nothing else.
+	if sq := squashSpaces(key); sq != "" {
+		var out []*FontFace
+		for _, ff := range f.faces {
+			if squashSpaces(ff.Family) == sq {
+				out = append(out, ff)
+			}
+		}
+		for _, ff := range f.fallback {
+			if squashSpaces(ff.Family) == sq {
+				out = append(out, ff)
+			}
+		}
+		return out
+	}
 	return nil
+}
+
+// squashSpaces removes the spaces of a family name.
+func squashSpaces(s string) string {
+	if !strings.Contains(s, " ") {
+		return s
+	}
+	return strings.ReplaceAll(s, " ", "")
 }
 
 // registeredOrder returns the families in registration order, each once.

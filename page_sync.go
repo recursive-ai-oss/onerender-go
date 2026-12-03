@@ -109,6 +109,16 @@ func (p *Page) styleOf(n onehtml.Node, cs *onehtml.ComputedStyle, parent NodeID)
 		st.Bidi = unicodeBidiOf(v)
 	}
 	ps := p.parentStyle(parent)
+	if a, ok := n.Attribute("lang"); ok {
+		st.Lang = trimSpace(a.Value())
+	} else if ps != nil {
+		st.Lang = ps.Lang
+	}
+	if src, ok := cs.Source("text-autospace"); ok && !src.Initial && !src.Inherited {
+		st.TextAutospace = parseTextAutospace(cs.Get("text-autospace"))
+	} else if ps != nil {
+		st.TextAutospace = ps.TextAutospace
+	}
 	fixMonospaceSize(st, cs, ps, p.styles, n)
 	fixDeclared(st, cs, ps, p.styles, n, p.fonts, p.exch, p.opts.DevicePixelRatio, p.opts.Width, p.opts.Height)
 	fixFlexBasis(st, cs, p.opts.Width, p.opts.Height)
@@ -425,7 +435,7 @@ func subtreeUsesExCh(n onehtml.Node) bool {
 // the element dirty.
 func attrQuiet(name string) bool {
 	switch name {
-	case "class", "id", "style", "title", "lang":
+	case "class", "id", "style", "title":
 		return true
 	}
 	return false
@@ -640,11 +650,12 @@ func (p *Page) hintTargets(cs *onehtml.ChangeSet) map[int]bool {
 		if ch.Kind&onehtml.ChangeAttributes == 0 || ch.Node.Kind() != onehtml.ElementNode {
 			continue
 		}
-		quiet := true
+		quiet, lang := true, false
 		for _, a := range ch.Attrs {
 			if !attrQuiet(a.Name) {
 				quiet = false
 			}
+			lang = lang || a.Name == "lang"
 		}
 		if quiet {
 			continue
@@ -653,7 +664,8 @@ func (p *Page) hintTargets(cs *onehtml.ChangeSet) map[int]bool {
 			out = map[int]bool{}
 		}
 		out[ch.Node.Index()] = true
-		if ch.Node.Is("table") {
+		// The language is inherited, so every element below follows it.
+		if lang || ch.Node.Is("table") {
 			for d := range ch.Node.Descendants() {
 				if d.Kind() == onehtml.ElementNode {
 					out[d.Index()] = true

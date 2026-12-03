@@ -86,6 +86,9 @@ func declValueFor(name, value, longhand string, rtl bool) (string, bool) {
 	if name == longhand {
 		return value, true
 	}
+	if name == "font" && longhand == "font-size" {
+		return fontShorthandSize(value)
+	}
 	if pre, edges, ok := logicalEdges(name, rtl); ok {
 		short, idx := shorthandOf(longhand)
 		if short == "" || short != pre {
@@ -217,23 +220,48 @@ func splitDeclarations(s string) []declaration {
 // and each-line keywords of text-indent.
 func fixDeclared(st *Style, cs *onehtml.ComputedStyle, parent *Style, styles *onehtml.Styles, n onehtml.Node, fonts *fontSet, exch bool, dpr, vw, vh float64) {
 	fixOriginalDisplay(st, cs, styles, n)
+	rootSt, rootSize := st, st.FontSize
+	if parent != nil && fonts != nil && fonts.root != nil {
+		rootSt, rootSize = fonts.root, fonts.root.FontSize
+	} else if parent != nil {
+		rootSt, rootSize = nil, 16
+	}
+	if parent == nil && fonts != nil {
+		fonts.root = st
+	}
+	if st.FontSizeAdjust.FromFont && fonts != nil {
+		// Observed in browsers: from-font is read from the first available
+		// font of the element that declares it, and descendants inherit the
+		// number that gave, whatever their own fonts are.
+		if src, ok := cs.Source("font-size-adjust"); ok && src.Inherited && parent != nil && !parent.FontSizeAdjust.FromFont {
+			st.FontSizeAdjust = parent.FontSizeAdjust
+		} else if pf := fonts.resolve(st).primary; pf != nil && pf.aspect(st.FontSizeAdjust.Metric) > 0 {
+			st.FontSizeAdjust = FontSizeAdjust{Metric: st.FontSizeAdjust.Metric, Value: pf.aspect(st.FontSizeAdjust.Metric)}
+		} else {
+			st.FontSizeAdjust = FontSizeAdjust{}
+		}
+	}
 	if exch && parent != nil && fonts != nil {
 		// font-size in ex or ch is relative to the parent's font (CSS Values 4
 		// section 6.1.1), which the cascade can only estimate.
 		if text, ok := declaredValue(styles, n, cs, "font-size"); ok && hasExChUnit(text) {
 			pm := fonts.resolve(parent).metrics(parent.FontSize)
-			pu := unitCtx{fs: parent.FontSize, rootFs: 16, ex: pm.xHeight, ch: pm.zeroAdvance}
+			pu := unitCtx{fs: parent.FontSize, rootFs: rootSize, ex: pm.xHeight, ch: pm.zeroAdvance}
+			fillFontUnits(&pu, fonts, parent, false)
+			fillFontUnits(&pu, fonts, rootSt, true)
 			if l, ok := ParseLength(pxify(text, pu, true)); ok && l.Kind == LengthPx && l.Px >= 0 {
 				st.FontSize = l.Px
 			}
 		}
 	}
-	u := unitCtx{fs: st.FontSize, rootFs: 16, vw: vw, vh: vh}
+	u := unitCtx{fs: st.FontSize, rootFs: rootSize, vw: vw, vh: vh}
 	if exch {
-		// ex and ch need the font: the cascade only estimates them.
-		m := fonts.resolve(st).metrics(st.FontSize)
-		u.ex, u.ch = m.xHeight, m.zeroAdvance
+		// ex, ch, cap, ic and lh need the font, and the root-prefixed forms the
+		// root element's: the cascade only estimates them.
+		fillFontUnits(&u, fonts, st, false)
+		fillFontUnits(&u, fonts, rootSt, true)
 		reResolveLengths(st, cs, styles, n, u, hasExChUnit)
+		fixBackgroundExCh(st, cs, u)
 	}
 	fixVarEdges(st, cs, styles, n, u)
 	fixVarBorders(st, cs, styles, n, u, dpr)
@@ -305,4 +333,28 @@ func fixDeclared(st *Style, cs *onehtml.ComputedStyle, parent *Style, styles *on
 	case src.Inherited && parent != nil:
 		st.TextIndentHanging, st.TextIndentEachLine = parent.TextIndentHanging, parent.TextIndentEachLine
 	}
+}
+
+// fixBackgroundExCh reads background sizes and positions written in ex or ch
+// again with the element's font, since the cascade leaves them in their own
+// units (CSS Values 4 section 6.1.1).
+func fixBackgroundExCh(st *Style, cs *onehtml.ComputedStyle, u unitCtx) {
+	found := false
+	for _, name := range [...]string{"background-size", "background-position-x", "background-position-y"} {
+		if hasExChUnit(cs.Get(name)) {
+			found = true
+		}
+	}
+	if !found {
+		return
+	}
+	get := func(name string) string {
+		v := cs.Get(name)
+		if hasExChUnit(v) {
+			return pxify(v, u, true)
+		}
+		return v
+	}
+	st.Paint.Layers = st.Paint.Layers[:0:0]
+	parseBackgrounds(&st.Paint, get, st.Color)
 }
