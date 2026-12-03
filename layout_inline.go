@@ -386,6 +386,7 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 			}
 		}
 	}
+	c.tailorBreaks(pa, ps)
 	adjustBreaks(pa.ps, pa.brk)
 	carryBreaksPastControls(pa.ps, pa.brk)
 	for i := range pa.items {
@@ -690,6 +691,8 @@ func (c *layoutCtx) trailInfo(pa *para, it *item, a *atom) {
 		}
 	}
 	a.allSpace = allSpace && it.collapsible
+	c.closingTrail(pa, it, a)
+	c.softHyphenTrail(pa, it, a)
 	if !it.collapsible {
 		return
 	}

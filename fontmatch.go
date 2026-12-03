@@ -69,6 +69,8 @@ type fontChain struct {
 	// the primary face is only a default: browsers then take a box's metrics
 	// from the fonts its text actually used.
 	listless bool
+	// adj is the style's font-size-adjust, which sizeFor applies per face.
+	adj FontSizeAdjust
 }
 
 // quotedGeneric marks a family name written in quotes that spells a generic
@@ -263,6 +265,7 @@ func (s *fontSet) resolve(st *Style) *fontChain {
 	kb.WriteString(strconv.Itoa(int(st.FontStyle)))
 	kb.WriteByte('|')
 	kb.WriteString(strconv.FormatFloat(st.FontStretch, 'f', -1, 64))
+	kb.WriteString(st.FontSizeAdjust.key())
 	base := kb.String()
 	key := base
 	if s.sized[base] {
@@ -349,7 +352,7 @@ func (s *fontSet) build(st *Style) (*fontChain, bool) {
 	for _, ff := range s.host.fallback {
 		add(ff, false)
 	}
-	c := &fontChain{}
+	c := &fontChain{adj: st.FontSizeAdjust}
 	fonts := make([]onefont.Font, len(ents))
 	for i, e := range ents {
 		c.faces = append(c.faces, e.ff)
@@ -478,7 +481,7 @@ func (c *fontChain) metrics(size float64) fontMetrics {
 	if c.primary == nil {
 		return fontMetrics{ascent: size * 0.8, descent: size * 0.2}
 	}
-	return c.primary.metricsAt(size)
+	return c.primary.metricsAt(c.sizeFor(c.primary, size))
 }
 
 // metricsAt returns the face's vertical metrics at size px, rounded as

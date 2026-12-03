@@ -86,6 +86,9 @@ func declValueFor(name, value, longhand string, rtl bool) (string, bool) {
 	if name == longhand {
 		return value, true
 	}
+	if name == "font" && longhand == "font-size" {
+		return fontShorthandSize(value)
+	}
 	if pre, edges, ok := logicalEdges(name, rtl); ok {
 		short, idx := shorthandOf(longhand)
 		if short == "" || short != pre {
@@ -217,6 +220,18 @@ func splitDeclarations(s string) []declaration {
 // and each-line keywords of text-indent.
 func fixDeclared(st *Style, cs *onehtml.ComputedStyle, parent *Style, styles *onehtml.Styles, n onehtml.Node, fonts *fontSet, exch bool, dpr, vw, vh float64) {
 	fixOriginalDisplay(st, cs, styles, n)
+	if st.FontSizeAdjust.FromFont && fonts != nil {
+		// Observed in browsers: from-font is read from the first available
+		// font of the element that declares it, and descendants inherit the
+		// number that gave, whatever their own fonts are.
+		if src, ok := cs.Source("font-size-adjust"); ok && src.Inherited && parent != nil && !parent.FontSizeAdjust.FromFont {
+			st.FontSizeAdjust = parent.FontSizeAdjust
+		} else if pf := fonts.resolve(st).primary; pf != nil && pf.aspect(st.FontSizeAdjust.Metric) > 0 {
+			st.FontSizeAdjust = FontSizeAdjust{Metric: st.FontSizeAdjust.Metric, Value: pf.aspect(st.FontSizeAdjust.Metric)}
+		} else {
+			st.FontSizeAdjust = FontSizeAdjust{}
+		}
+	}
 	if exch && parent != nil && fonts != nil {
 		// font-size in ex or ch is relative to the parent's font (CSS Values 4
 		// section 6.1.1), which the cascade can only estimate.

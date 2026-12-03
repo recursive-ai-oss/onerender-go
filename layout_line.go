@@ -580,7 +580,7 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 					textFrag.psOff = aS - it.s + it.skip
 				}
 				textFrag.W += ww
-				c.addRun(textFrag, a, aS, aE, a.level&1 != 0)
+				c.addRunHy(textFrag, a, aS, aE, a.level&1 != 0, a.trail < 0 && ww > a.w+1e-9)
 				continue
 			}
 			f := &Fragment{Kind: FragText, Node: it.box.Node, Box: it.box, Text: string(pa.ps[aS:aE]), psOff: aS - it.s + it.skip, psFlags: textFlags(it.prevLetter, it.prevSpace)}
@@ -597,7 +597,7 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 			}
 			f.absY = baseY + pOff - tm.ascent
 			f.H = tm.ascent + tm.descent
-			c.addRun(f, a, aS, aE, false)
+			c.addRunHy(f, a, aS, aE, false, a.trail < 0 && ww > a.w+1e-9)
 			attach(it.parent, f)
 			textFrag, textItem, textLevel, textEnd, textStart = f, a.item, a.level, aE, aS
 		case aAtomic:
@@ -739,6 +739,12 @@ func floatMarginW(b *Box, e edgeSet, c *layoutCtx, in inlineIn) float64 {
 
 // addRun appends the glyphs of atom a, clipped to [s,e), to a text fragment.
 func (c *layoutCtx) addRun(f *Fragment, a *atom, s, e int, prepended bool) {
+	c.addRunHy(f, a, s, e, prepended, false)
+}
+
+// addRunHy is addRun; with hyphen set the atom's final soft hyphen is
+// shown as a hyphen glyph, because the line breaks there.
+func (c *layoutCtx) addRunHy(f *Fragment, a *atom, s, e int, prepended, hyphen bool) {
 	p := a.p
 	if p == nil {
 		return
@@ -751,6 +757,18 @@ func (c *layoutCtx) addRun(f *Fragment, a *atom, s, e int, prepended bool) {
 	for gi := range p.glyphs {
 		cl := int(p.cl[gi])
 		if cl >= s && cl < e {
+			if hyphen && cl == e-2 && cl >= s {
+				if g, adv := p.face.hyphenGlyph(p.size); adv > 0 {
+					run.Glyphs = append(run.Glyphs, g)
+					run.Advances = append(run.Advances, adv)
+					run.Clusters = append(run.Clusters, base+(cl-s))
+					if p.offX != nil {
+						run.OffsetX = append(run.OffsetX, 0)
+						run.OffsetY = append(run.OffsetY, 0)
+					}
+					continue
+				}
+			}
 			run.Glyphs = append(run.Glyphs, p.glyphs[gi])
 			run.Advances = append(run.Advances, p.adv[gi])
 			run.Clusters = append(run.Clusters, base+(cl-s))

@@ -62,6 +62,9 @@ type FontFace struct {
 	over       metricOverrides
 	order      int
 	upem       float64
+	aspects    [6]float64 // see aspect
+	gsubTags   map[string]bool
+	halt       map[rune]float64 // see haltTrim
 	m          onefont.Metrics
 	full, ps   string // lower-case full and PostScript names, for local()
 }

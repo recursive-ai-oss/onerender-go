@@ -325,30 +325,70 @@ func unicodeBidiOf(v string) UnicodeBidi {
 // 16px: xx-small to xxx-large (CSS Fonts 4 section 2.5, user-agent table).
 var keywordSizes = [8]float64{9, 10, 13, 16, 18, 24, 32, 48}
 
+// keywordFactors are the size steps of the absolute-size keywords relative to
+// medium (CSS Fonts 4 section 2.5).
+var keywordFactors = [8]float64{3.0 / 5, 3.0 / 4, 8.0 / 9, 1, 6.0 / 5, 3.0 / 2, 2, 3}
+
+// monospaceKeywordSize is an absolute-size keyword's size in the bare
+// generic monospace family, whose medium is 13px: each step scaled and
+// rounded to whole px, never below 9px. Observed in browsers for small,
+// medium and large; the others follow the same scaling.
+func monospaceKeywordSize(kw int8) float64 {
+	return math.Max(9, math.Round(float64(13*keywordFactors[kw-1])))
+}
+
 // fixMonospaceSize applies the size rule for the bare generic monospace
-// family: a size that comes from a keyword (the default medium included) is
-// 13/16 of the proportional size, and an inherited keyword size is recomputed
-// for the element's own family (observed in browsers; the cascade reports
-// px only). A size declared as a length is never scaled.
+// family: a size that comes from a keyword (the default medium included, and
+// a font-size of 1em or 100% on a keyword-sized parent) is that keyword's
+// monospace size, and an inherited keyword size is recomputed for the
+// element's own family (observed in browsers; the cascade reports px only).
+// smaller and larger on a keyword-sized parent step the parent's monospace
+// size by 1.2. A size declared as a length is never scaled.
 func fixMonospaceSize(st *Style, cs *onehtml.ComputedStyle, parent *Style, styles *onehtml.Styles, n onehtml.Node) {
 	src, ok := cs.Source("font-size")
 	if !ok {
 		return
 	}
+	mono := len(st.FontFamily) == 1 && st.FontFamily[0] == "monospace"
 	kw := int8(0) // keyword index + 1, 0 for none
+	step := 0     // -1 smaller, 1 larger
 	switch {
 	case src.Initial:
 		kw = 4
 	case src.Inherited && parent != nil:
 		kw = parent.fontKw
+	default:
+		text, ok := declaredValue(styles, n, cs, "font-size")
+		low := asciiLower(trimSpace(text))
+		if idx, isKw := absoluteSizeIndex(low); ok && isKw {
+			kw = int8(idx + 1)
+		} else if ok && parent != nil && (low == "1em" || low == "100%") {
+			kw = parent.fontKw
+		} else if ok && mono && parent != nil && parent.fontKw != 0 {
+			switch low {
+			case "smaller":
+				step = -1
+			case "larger":
+				step = 1
+			}
+		}
 	}
 	st.fontKw = kw
-	if kw == 0 {
+	size := st.FontSize
+	switch {
+	case step != 0:
+		size = monospaceKeywordSize(parent.fontKw)
+		if step < 0 {
+			size = float64(size) / 1.2
+		} else {
+			size = float64(size * 1.2)
+		}
+	case kw == 0:
 		return
-	}
-	size := keywordSizes[kw-1]
-	if len(st.FontFamily) == 1 && st.FontFamily[0] == "monospace" {
-		size = float64(size*13) / 16
+	case mono:
+		size = monospaceKeywordSize(kw)
+	default:
+		size = keywordSizes[kw-1]
 	}
 	if st.FontSize != size {
 		old := st.FontSize

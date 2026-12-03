@@ -715,8 +715,9 @@ func fontFeatureList(get func(string) string) []FontFeature {
 	if get("font-kerning") == "none" {
 		add("kern", 0)
 	}
-	if get("text-rendering") == "optimizespeed" || get("text-rendering") == "optimizeSpeed" {
-		add("kern", 0)
+	// Observed in browsers: optimizeSpeed switches ligatures off but leaves
+	// pair kerning on.
+	if asciiLower(get("text-rendering")) == "optimizespeed" {
 		add("liga", 0)
 		add("clig", 0)
 	}
