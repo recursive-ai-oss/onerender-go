@@ -45,7 +45,12 @@ const (
 // (mouse, pointer, wheel, keyboard, input, composition, focus); the fields
 // of other kinds are zero. Listeners get a pointer valid for the call.
 type Event struct {
-	// Type is the event type, such as "click" or "keydown".
+	// Type is the event type as the DOM spells it, such as "click" or
+	// "keydown". The engine dispatches the types named by the Event constants:
+	// the mouse, pointer, wheel, keyboard and focus types, the editing and form
+	// types ([EventInput], [EventChange], [EventSubmit] ...), [EventScroll],
+	// [EventResize] and the transition and animation types. [Event.Interface]
+	// says which fields a type carries.
 	Type string
 	// Target is the element (or NodeDocument, NodeWindow) the event is
 	// dispatched at; CurrentTarget is the node whose listener is running.
