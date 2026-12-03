@@ -352,3 +352,23 @@ func parse(t *testing.T, html string) *onehtml.Document {
 	}
 	return d
 }
+
+// Hostile shapes that could plausibly go quadratic must stay fast: very deep
+// nesting, many link and bookmark targets, and many filtered or clipped boxes.
+func TestHostileShapesStayBounded(t *testing.T) {
+	if testing.Short() {
+		t.Skip("timing-sensitive")
+	}
+	deep := strings.Repeat("<div>", 3000) + "x" + strings.Repeat("</div>", 3000)
+	links := strings.Repeat(`<h2 id=a>t</h2><a href="#a">l</a>`, 3000)
+	fx := strings.Repeat(`<div style="opacity:.5;filter:blur(1px);border-radius:4px;overflow:hidden;box-shadow:1px 1px 2px red">x</div>`, 600)
+	for name, doc := range map[string]string{"deep": deep, "links": links, "effects": fx} {
+		t0 := time.Now()
+		Bytes(doc, "", Options{Page: PageSetup{Width: 300, Height: 200}, MaxPages: 50, Outline: true})
+		if d := time.Since(t0); d > 5*time.Second {
+			t.Errorf("%s took %v", name, d)
+		} else {
+			t.Logf("%s %v", name, d)
+		}
+	}
+}
