@@ -1,8 +1,7 @@
 package onerender
 
-import "reflect"
-
-func styleEq(a, b *Style) bool { return reflect.DeepEqual(a, b) }
+// styleEq reports whether two computed styles hold the same values.
+func styleEq(a, b *Style) bool { return a == b || a != nil && b != nil && eqStyle(a, b) }
 
 // BoxKind is the kind of a box of the box tree.
 type BoxKind uint8
