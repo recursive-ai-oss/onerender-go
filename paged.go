@@ -614,7 +614,7 @@ func (d *PagedDocument) index() {
 			stack = stack[:len(stack)-1]
 			f := it.f
 			x, y := it.ox+f.X, it.oy+f.Y
-			if f.Node != NoNode && (f.Kind == FragBox || f.Kind == FragInline) && f.W > 0 && f.H > 0 {
+			if f.Node != NoNode && !f.ghost && (f.Kind == FragBox || f.Kind == FragInline) && f.W > 0 && f.H > 0 {
 				r := Rect{x, y, f.W, f.H}
 				if u, ok := union[f.Node]; ok {
 					r = unionRect(u, r)
@@ -804,10 +804,7 @@ func (pg *paginator) collectStrings() []strAssign {
 func (pg *paginator) collect(strip *Fragment) *Fragmenter {
 	fr := collectBreaks(strip, FragmentPages, pg.p.limits.MaxDepth, pg.nameFn)
 	ext, content := fragmentExtents(strip, pg.p.limits.MaxDepth)
-	if ext > fr.length {
-		fr.length = ext
-	}
-	fr.sliceOverflow, fr.contentEnd = true, math.Max(content, ext)
+	fr.contentEnd, fr.sliceOverflow = math.Max(content, ext), true
 	return fr
 }
 
@@ -827,7 +824,7 @@ func fragmentExtents(strip *Fragment, maxDepth int) (abs, content float64) {
 		stack = stack[:len(stack)-1]
 		for _, c := range it.f.Children {
 			y := it.y + c.Y
-			if c.H > 0 && y+c.H > content && c.Kind != FragText {
+			if c.H > 0 && y+c.H > content && c.Kind != FragText && !it.clip {
 				content = y + c.H
 			}
 			if c.Kind != FragBox || c.Box == nil {
