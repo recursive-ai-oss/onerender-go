@@ -226,3 +226,48 @@ func BenchmarkPaginateReport(b *testing.B) {
 		p.Paginate(PagedOptions{Width: 794, Height: 1123})
 	}
 }
+
+// Margin boxes are measured in pages that are reused and edited; each box
+// must keep the content of its own text, not of the box measured after it.
+func TestMarginBoxContentIsPerPage(t *testing.T) {
+	p := newTestPage(t, `<style>@page{size:300px 200px;margin:40px;@bottom-center{content:"Page " counter(page) " of " counter(pages)}}p{margin:0;height:100px}</style><p>a</p><p>b</p><p>c</p><p>d</p>`, 220, 120)
+	d := p.Paginate(PagedOptions{Width: 300, Height: 200})
+	if len(d.Pages) < 3 {
+		t.Fatalf("%d pages", len(d.Pages))
+	}
+	for i, pg := range d.Pages {
+		found := false
+		for _, mb := range pg.MarginBoxes {
+			if mb.Name != "bottom-center" {
+				continue
+			}
+			found = true
+			want := "Page " + itoa(i+1) + " of " + itoa(len(d.Pages))
+			if mb.Text != want {
+				t.Errorf("page %d: text %q, want %q", i+1, mb.Text, want)
+			}
+			if mb.Content == nil || len(mb.Content.Children) == 0 {
+				t.Fatalf("page %d: no content", i+1)
+			}
+			var got string
+			var walk func(f *Fragment)
+			walk = func(f *Fragment) {
+				if f.Kind == FragText {
+					got += f.Text
+				}
+				for _, c := range f.Children {
+					walk(c)
+				}
+			}
+			walk(mb.Content)
+			if got != want {
+				t.Errorf("page %d: content text %q, want %q", i+1, got, want)
+			}
+		}
+		if !found {
+			t.Errorf("page %d has no bottom-center box", i+1)
+		}
+	}
+}
+
+func itoa(n int) string { return fmt.Sprint(n) }

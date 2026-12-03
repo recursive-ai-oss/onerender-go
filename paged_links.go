@@ -36,6 +36,7 @@ type pagedState struct {
 	sig       string
 	// mbCache holds measured margin boxes across the runs of one pagination.
 	mbCache map[string]mbDoc
+	mbPages map[string]*mbPage
 }
 
 func newPagedState() *pagedState {

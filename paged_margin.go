@@ -136,42 +136,7 @@ func (pg *paginator) layoutBox(name string, decls []pageDecl, text string, width
 	if m, ok := pg.mbCache[key]; ok {
 		return m
 	}
-	html := "<!doctype html><html style=\"" + escapeAttr(pg.rootInherit()) + "\"><body style=\"margin:0;padding:0\"><div style=\"" + escapeAttr(st.String()) + "\">" + escapeText(text) + "</div></body></html>"
-	var out mbDoc
-	doc, err := onehtml.ParseBytes([]byte(html))
-	if err == nil {
-		opts := pg.p.opts
-		opts.Width, opts.Height, opts.Print = w, 1e5, true
-		opts.Resources = nil
-		mp := NewPage(opts)
-		// A throwaway measuring page: a pool slab would outweigh its few fragments.
-		mp.fpool.off = true
-		if mp.LoadDocument(doc) == nil {
-			mp.Layout()
-			if div := mbDiv(mp); div != NoNode {
-				if r, ok := mp.BoundingClientRect(div); ok {
-					out.rect, out.valid = r, true
-					for c := mp.Tree().FirstChild(div); c != NoNode; c = mp.Tree().NextSibling(c) {
-						for _, tr := range mp.TextRects(c) {
-							if tr.W <= 0 {
-								continue
-							}
-							if !out.hasT {
-								out.text, out.hasT = tr, true
-							} else {
-								out.text = unionRect(out.text, tr)
-							}
-						}
-					}
-					if out.hasT {
-						out.text.X -= r.X
-						out.text.Y -= r.Y
-					}
-					out.frag = findFragment(mp.Root(), div)
-				}
-			}
-		}
-	}
+	out := pg.measureBox(st.String(), text, w)
 	pg.mbCache[key] = out
 	return out
 }
@@ -491,4 +456,124 @@ func (pg *paginator) fontSizeOf(decls []pageDecl) float64 {
 		}
 	}
 	return pg.p.rootBox.Style.FontSize
+}
+
+// mbPage is a small page that measures margin boxes of one style and width:
+// only the text changes from one box to the next, so the page is loaded once
+// and the text edited, which restyles and relays out just that text.
+type mbPage struct {
+	doc *onehtml.Document
+	p   *Page
+	div NodeID
+	txt NodeID
+}
+
+// measureBox lays one margin box's text out in a page of width w, with the
+// box styled by decls (a style attribute), and reports its geometry.
+func (pg *paginator) measureBox(decls, text string, w float64) mbDoc {
+	// The page depends on the style text and the width, never on the text.
+	key := decls + "\x00" + formatPx(w)
+	mp := pg.p.paged.mbPages[key]
+	if mp != nil && text != "" {
+		if mp.setText(text) {
+			return mp.measure()
+		}
+	}
+	if mp == nil || text == "" {
+		html := "<!doctype html><html style=\"" + escapeAttr(pg.rootInherit()) + "\"><body style=\"margin:0;padding:0\"><div style=\"" + escapeAttr(decls) + "\">" + escapeText(text) + "</div></body></html>"
+		doc, err := onehtml.ParseBytes([]byte(html))
+		if err != nil {
+			return mbDoc{}
+		}
+		opts := pg.p.opts
+		opts.Width, opts.Height, opts.Print = w, 1e5, true
+		opts.Resources = nil
+		page := NewPage(opts)
+		// A measuring page's fragments are copied out, never reclaimed.
+		page.fpool.off = true
+		if page.LoadDocument(doc) != nil {
+			return mbDoc{}
+		}
+		page.Layout()
+		div := mbDiv(page)
+		if div == NoNode {
+			return mbDoc{}
+		}
+		mp = &mbPage{doc: doc, p: page, div: div, txt: NoNode}
+		if t := page.Tree().FirstChild(div); t != NoNode && page.Tree().Kind(t) == NodeText && page.Tree().NextSibling(t) == NoNode {
+			mp.txt = t
+		}
+		if text != "" && mp.txt != NoNode {
+			if pg.p.paged.mbPages == nil {
+				pg.p.paged.mbPages = map[string]*mbPage{}
+			}
+			if len(pg.p.paged.mbPages) < 64 {
+				pg.p.paged.mbPages[key] = mp
+			}
+		}
+	}
+	return mp.measure()
+}
+
+// setText edits the page's text and brings its layout up to date; false
+// means the edit could not be made and the caller loads a fresh page.
+func (m *mbPage) setText(text string) bool {
+	if m.txt == NoNode {
+		return false
+	}
+	n := m.p.DOMNode(m.txt)
+	ed := m.doc.Edit()
+	if ed.ReplaceText(n, text) != nil {
+		return false
+	}
+	cs := ed.Commit()
+	m.doc = cs.New
+	if _, err := m.p.Update(m.doc, cs); err != nil {
+		return false
+	}
+	m.p.Layout()
+	t := m.p.Tree()
+	m.div = mbDiv(m.p)
+	m.txt = NoNode
+	if m.div != NoNode {
+		if c := t.FirstChild(m.div); c != NoNode && t.Kind(c) == NodeText && t.NextSibling(c) == NoNode {
+			m.txt = c
+		}
+	}
+	return m.txt != NoNode
+}
+
+// measure reads the box's geometry from the page's current layout.
+func (m *mbPage) measure() mbDoc {
+	var out mbDoc
+	mp, div := m.p, m.div
+	if div == NoNode {
+		return out
+	}
+	r, ok := mp.BoundingClientRect(div)
+	if !ok {
+		return out
+	}
+	out.rect, out.valid = r, true
+	for c := mp.Tree().FirstChild(div); c != NoNode; c = mp.Tree().NextSibling(c) {
+		for _, tr := range mp.TextRects(c) {
+			if tr.W <= 0 {
+				continue
+			}
+			if !out.hasT {
+				out.text, out.hasT = tr, true
+			} else {
+				out.text = unionRect(out.text, tr)
+			}
+		}
+	}
+	if out.hasT {
+		out.text.X -= r.X
+		out.text.Y -= r.Y
+	}
+	if f := findFragment(mp.Root(), div); f != nil {
+		// The page lays out again for the next box, so the caller keeps a copy.
+		out.frag = copyFragment(f)
+	}
+	return out
 }
