@@ -100,6 +100,9 @@ func eqStyle(a, b *Style) bool {
 	if a.Pointer != b.Pointer {
 		return false
 	}
+	if a.UserSelect != b.UserSelect {
+		return false
+	}
 	if !eqGridStyle(&a.Grid, &b.Grid) {
 		return false
 	}
