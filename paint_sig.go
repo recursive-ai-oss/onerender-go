@@ -42,11 +42,15 @@ func (h sigHash) s(v string) sigHash {
 // of the page. It is the same for the same state however the controls are
 // ordered in memory.
 func (p *Page) controlSig() uint64 {
+	h := sigOffset
+	if s := p.sel; s != nil {
+		// the highlight of the selected document text
+		h = h.u(uint64(s.anchor.Node)).u(uint64(s.anchor.Offset)).u(uint64(s.focus.Node)).u(uint64(s.focus.Offset)).b(s.dragging)
+	}
 	f := p.forms
 	if f == nil {
-		return 0
+		return uint64(h)
 	}
-	h := sigOffset
 	if in := f.in; in != nil {
 		h = h.u(uint64(in.focus)).b(in.focusKeyboard).u(uint64(in.hover)).u(uint64(in.active)).
 			u(uint64(in.open)).u(uint64(in.hi)).b(in.pageBlurred).u(uint64(in.drag)).u(uint64(in.dragRange)).

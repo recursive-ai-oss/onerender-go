@@ -109,8 +109,10 @@ func TestRepaintAfterInputEqualsFreshPaint(t *testing.T) {
 		p := newTestPage(t, controlsPage, 400, 300)
 		l := NewDisplayList()
 		now := 0.0
+		lastKind := 0
 		for step := 0; step < 25; step++ {
-			switch r.Intn(7) {
+			lastKind = r.Intn(7)
+			switch lastKind {
 			case 0:
 				p.Pointer(PointerInput{Action: acts[r.Intn(3)], X: float64(r.Intn(400)), Y: float64(r.Intn(300))})
 			case 1:
@@ -137,6 +139,7 @@ func TestRepaintAfterInputEqualsFreshPaint(t *testing.T) {
 				t.Fatal(err)
 			}
 			if !listsEqual(t, l, fresh) {
+				t.Logf("last step kind %d", lastKind)
 				t.Fatalf("seed %d step %d: a repaint into the same list differs from a paint into an empty one", seed, step)
 			}
 		}
