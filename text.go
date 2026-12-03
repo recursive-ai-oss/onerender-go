@@ -21,6 +21,8 @@ type textState struct {
 	bidi   onefont.Bidi
 	breaks []onefont.LineBreak
 	graphs []int
+	// ranges are feature ranges for the text being shaped (see shapeFractions).
+	ranges []onefont.FeatureRange
 }
 
 func newTextState() *textState { return &textState{shaper: onefont.NewShaper()} }
@@ -372,6 +374,7 @@ func (c *layoutCtx) shapeSpanRaw(out []*piece, chain *fontChain, ps []byte, x, y
 		opts = append(opts, onefont.WithFeatures(feats...))
 	}
 	text = chain.substituteNBHyphen(text)
+	ranges := c.ts.ranges
 	emit := func(run onefont.ShapedRun, fidx, base int) {
 		face := chain.faces[fidx]
 		fsize := chain.sizeFor(face, size)
@@ -405,6 +408,9 @@ func (c *layoutCtx) shapeSpanRaw(out []*piece, chain *fontChain, ps []byte, x, y
 	}
 	segs := c.fallbackSegments(chain, text)
 	if segs == nil {
+		if len(ranges) > 0 {
+			opts = append(opts, onefont.WithFeatureRanges(ranges...))
+		}
 		for run, err := range chain.chain.ShapeRuns(c.ts.shaper, text, opts...) {
 			if err != nil || run.Run == nil {
 				break
@@ -418,7 +424,17 @@ func (c *layoutCtx) shapeSpanRaw(out []*piece, chain *fontChain, ps []byte, x, y
 		if sg.Font >= 0 {
 			ch = onefont.NewFallbackChain(chain.chain.Font(sg.Font))
 		}
-		for run, err := range ch.ShapeRuns(c.ts.shaper, sub, opts...) {
+		sopts := opts
+		if len(ranges) > 0 {
+			// Ranges count bytes from the start of the text given to the call.
+			var shifted []onefont.FeatureRange
+			for _, r := range ranges {
+				r.Start, r.End = r.Start-sg.Start, r.End-sg.Start
+				shifted = append(shifted, r)
+			}
+			sopts = append(sopts[:len(sopts):len(sopts)], onefont.WithFeatureRanges(shifted...))
+		}
+		for run, err := range ch.ShapeRuns(c.ts.shaper, sub, sopts...) {
 			if err != nil || run.Run == nil {
 				break
 			}
@@ -792,42 +808,40 @@ func zeroMarkAdvances(p *piece, ps []byte, has func(rune) bool) {
 	}
 }
 
-// shapeFractions shapes text around each fraction slash (U+2044) the way
-// browsers do when the font has a frac feature: the digits before the slash,
-// the slash and the digits after it are shaped together with frac on, so the
-// font's contextual rules see the whole fraction.
+// shapeFractions shapes text with the frac feature switched on over each
+// fraction slash (U+2044) and the digits around it, the way browsers do when
+// the font has the feature, so the font's contextual rules see the whole
+// fraction.
 func (c *layoutCtx) shapeFractions(out []*piece, chain *fontChain, ps []byte, x, y int, text string, size float64, feats []onefont.Feature, st *Style, lv onefont.BidiLevel) []*piece {
-	rs := []rune(text)
-	off := make([]int, len(rs)+1)
-	for i, r := range rs {
-		off[i+1] = off[i] + utf8.RuneLen(r)
-	}
-	frac := make([]bool, len(rs))
-	for i, r := range rs {
+	frac := onefont.Feature{Tag: onefont.MakeTag("frac"), Value: 1}
+	var ranges []onefont.FeatureRange
+	for i := 0; i < len(text); {
+		r, n := utf8.DecodeRuneInString(text[i:])
 		if r != '\u2044' {
+			i += n
 			continue
 		}
-		frac[i] = true
-		for j := i - 1; j >= 0 && unicode.IsDigit(rs[j]); j-- {
-			frac[j] = true
+		a, b := i, i+n
+		for a > 0 {
+			d, dn := utf8.DecodeLastRuneInString(text[:a])
+			if !unicode.IsDigit(d) {
+				break
+			}
+			a -= dn
 		}
-		for j := i + 1; j < len(rs) && unicode.IsDigit(rs[j]); j++ {
-			frac[j] = true
+		for b < len(text) {
+			d, dn := utf8.DecodeRuneInString(text[b:])
+			if !unicode.IsDigit(d) {
+				break
+			}
+			b += dn
 		}
+		ranges = append(ranges, onefont.FeatureRange{Feature: frac, Start: a, End: b})
+		i = b
 	}
-	on := append(append([]onefont.Feature(nil), feats...), onefont.Feature{Tag: onefont.MakeTag("frac"), Value: 1})
-	for a := 0; a < len(rs); {
-		b := a + 1
-		for b < len(rs) && frac[b] == frac[a] {
-			b++
-		}
-		f := feats
-		if frac[a] {
-			f = on
-		}
-		out = c.shapeSpanRaw(out, chain, ps, x+off[a], x+off[b], text[off[a]:off[b]], nil, size, f, st, lv)
-		a = b
-	}
+	c.ts.ranges = ranges
+	out = c.shapeSpanRaw(out, chain, ps, x, y, text, nil, size, feats, st, lv)
+	c.ts.ranges = nil
 	return out
 }
 
