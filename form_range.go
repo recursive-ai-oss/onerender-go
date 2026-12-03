@@ -1,0 +1,221 @@
+package onerender
+
+import (
+	"math"
+)
+
+// The parts of a range input. Browsers build a slider from a container, a
+// track and a thumb in a user-agent shadow tree, and authors style them
+// through ::-webkit-slider-container, ::-webkit-slider-runnable-track and
+// ::-webkit-slider-thumb. The page keeps the same three boxes as synthetic
+// elements so that author rules lay them out like any other box.
+const (
+	partSliderContainer = "-webkit-slider-container"
+	partSliderTrack     = "-webkit-slider-runnable-track"
+	partSliderThumb     = "-webkit-slider-thumb"
+	partMeterBar        = "-webkit-meter-bar"
+	partMeterOptimum    = "-webkit-meter-optimum-value"
+	partMeterSubopt     = "-webkit-meter-suboptimum-value"
+	partMeterEvenLess   = "-webkit-meter-even-less-good-value"
+)
+
+// rangeFraction is where a range's value lies between its minimum and
+// maximum (0 to 1).
+func rangeFraction(t *Tree, id NodeID, c *ctl) float64 {
+	min, max, _, _ := rangeBounds(t, id)
+	v, ok := parseValidFloat(c.value)
+	if !ok || max <= min {
+		return 0
+	}
+	return clamp((v-min)/(max-min), 0, 1)
+}
+
+// syncRangeParts keeps the container, track and thumb of a range input and
+// their styles. The thumb is shifted from the start of the track by the
+// value's share of the room the track leaves it, with a relative offset so
+// that a value change moves it without a new layout of the track.
+func (p *Page) syncRangeParts(id NodeID, c *ctl) {
+	t := p.tree
+	parent := t.nodes[id].style
+	n := p.DOMNode(id)
+	style := func(name string) (*Style, string) {
+		if n.Valid() && p.styles != nil {
+			if cs := p.styles.PseudoStyle(n, name); cs != nil {
+				return ComputedFrom(cs, p.opts.DevicePixelRatio), cs.Get("appearance")
+			}
+		}
+		return inheritedStyle(parent), "none"
+	}
+	// onehtml-go has no ::-webkit-slider-container, so the container takes
+	// the user-agent look directly: a flex box filling the input.
+	cst := inheritedStyle(parent)
+	cst.Display, cst.BoxSizing, cst.MinWidth = DisplayFlex, BoxSizingBorder, PxLength(0)
+	cst.Flex.Grow, cst.Flex.Basis = 1, PercentLength(0)
+	tst, _ := style(partSliderTrack)
+	hst, app := style(partSliderThumb)
+	if tst.Display != DisplayNone {
+		tst.Display = DisplayBlock
+	}
+	if hst.Display != DisplayNone {
+		hst.Display = DisplayBlock
+	}
+	if app != "none" || !p.appearanceNone(id) {
+		// A themed thumb has the platform's size whatever the author says;
+		// the author's thumb size counts only when both the slider and the
+		// thumb opt out of the platform look (observed in browsers).
+		hst.Width, hst.Height = PxLength(16), PxLength(16)
+		hst.BoxSizing = BoxSizingBorder
+	}
+	hst.Position = PositionRelative
+	hst.Inset[Top], hst.Inset[Bottom] = Length{}, Length{}
+	hst.Inset[Left] = thumbOffset(hst, rangeFraction(t, id, c), parent.Direction == DirectionRTL)
+	hst.Inset[Right] = Length{}
+
+	ensure := func(kid *NodeID, st *Style, parentNode NodeID) {
+		if *kid == NoNode || !t.valid(*kid) {
+			*kid = t.NewElement("div", st)
+			t.nodes[*kid].synth = true
+			t.AppendChild(parentNode, *kid)
+			return
+		}
+		t.SetStyle(*kid, st)
+		if t.nodes[*kid].parent != parentNode {
+			t.AppendChild(parentNode, *kid)
+		}
+	}
+	ensure(&c.kidRC, cst, id)
+	ensure(&c.kidRT, tst, c.kidRC)
+	ensure(&c.kidRTh, hst, c.kidRT)
+}
+
+// thumbOffset is the left offset of the thumb: the value's share of the
+// track's width less the thumb's own width, negated in a right-to-left
+// slider where the value counts from the right.
+func thumbOffset(th *Style, frac float64, rtl bool) Length {
+	var px, pct float64
+	switch th.Width.Kind {
+	case LengthPx:
+		px = th.Width.Px
+	case LengthPercent:
+		pct = th.Width.Pct
+	case LengthCalc:
+		if th.Width.expr == nil {
+			px, pct = th.Width.Px, th.Width.Pct
+		}
+	}
+	bp := 0.0
+	for _, i := range [...]int{Left, Right} {
+		bp += th.BorderWidth[i]
+		if th.Padding[i].Kind == LengthPx {
+			bp += th.Padding[i].Px
+		}
+	}
+	if th.BoxSizing == BoxSizingContent {
+		px += bp
+	} else if pct == 0 && px < bp {
+		px = bp // borders and padding are never squeezed out of the box
+	}
+	l := Length{Kind: LengthCalc, Px: -float64(frac * px), Pct: float64(frac * (100 - pct))}
+	if rtl {
+		l.Px, l.Pct = -l.Px, -l.Pct
+	}
+	return l
+}
+
+// ControlPart returns the border box, in page coordinates, of a part of a
+// control's user-agent shadow tree, named as the pseudo-element is (for
+// example "-webkit-slider-thumb"). It knows the parts of a range input
+// (-webkit-slider-container, -webkit-slider-runnable-track and
+// -webkit-slider-thumb) and of a meter (-webkit-meter-bar and one of
+// -webkit-meter-optimum-value, -webkit-meter-suboptimum-value and
+// -webkit-meter-even-less-good-value, the one its value falls in). ok is
+// false for any other part or element.
+func (p *Page) ControlPart(id NodeID, part string) (Rect, bool) {
+	p.Layout()
+	c := p.control(id)
+	if c == nil {
+		return Rect{}, false
+	}
+	switch c.kind {
+	case ckRange:
+		var kid NodeID
+		switch part {
+		case partSliderContainer:
+			kid = c.kidRC
+		case partSliderTrack:
+			kid = c.kidRT
+		case partSliderThumb:
+			kid = c.kidRTh
+		default:
+			return Rect{}, false
+		}
+		if kid == NoNode {
+			return Rect{}, false
+		}
+		return p.BoundingClientRect(kid)
+	case ckMeter:
+		r, ok := p.contentRect(id)
+		if !ok {
+			return Rect{}, false
+		}
+		bar := Rect{r.X, r.Y + math.Floor((r.H-8)/2), r.W, 8}
+		if r.H < 8 {
+			bar = Rect{r.X, r.Y, r.W, r.H}
+		}
+		if part == partMeterBar {
+			return bar, true
+		}
+		region := meterRegion(p.tree, id)
+		if part != region {
+			return Rect{}, false
+		}
+		frac := meterFraction(p.tree, id)
+		w := math.Floor(float64(math.Max(0, bar.W-2)*frac)*64) / 64
+		x := bar.X + 1
+		if p.styleDirRTL(id) {
+			x = bar.X + bar.W - 1 - w
+		}
+		return Rect{x, bar.Y + 1, w, math.Max(0, bar.H-2)}, true
+	}
+	return Rect{}, false
+}
+
+// meterRegion names the part that shows a meter's value: the optimum, the
+// suboptimum or the even less good region (HTML Standard section 4.10.14,
+// "the meter element"; the regions follow where the optimum value lies
+// against the low and high bounds).
+func meterRegion(t *Tree, id NodeID) string {
+	v, _, _, low, high, opt := meterValues(t, id)
+	switch {
+	case opt < low:
+		if v <= low {
+			return partMeterOptimum
+		}
+		if v <= high {
+			return partMeterSubopt
+		}
+		return partMeterEvenLess
+	case opt > high:
+		if v >= high {
+			return partMeterOptimum
+		}
+		if v >= low {
+			return partMeterSubopt
+		}
+		return partMeterEvenLess
+	}
+	if v >= low && v <= high {
+		return partMeterOptimum
+	}
+	return partMeterSubopt
+}
+
+// contentRect is the content box of an element in page coordinates.
+func (p *Page) contentRect(id NodeID) (Rect, bool) {
+	r, ok := p.BoundingClientRect(id)
+	f := p.boxFragment(id)
+	if !ok || f == nil {
+		return Rect{}, false
+	}
+	return Rect{r.X + f.padL, r.Y + f.padT, f.contW, f.contH}, true
+}
