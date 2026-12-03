@@ -22,7 +22,8 @@ func (d *PagedDocument) PaintPage(l *DisplayList, i int, opts PaintOptions) erro
 	}
 	p := d.p
 	pb := d.Pages[i]
-	if p.root == nil || p.root.Box == nil {
+	if p.root == nil || p.root.Box == nil || p.root.Box.Style.Display == DisplayNone {
+		// A document whose root generates no box prints blank pages.
 		return nil
 	}
 	q := &painter{p: p, l: l, dpr: p.opts.DevicePixelRatio, tags: opts.Tags}
@@ -48,7 +49,10 @@ func (d *PagedDocument) PaintPage(l *DisplayList, i int, opts PaintOptions) erro
 		l.FillRect(q.uid(NoNode, partBackdrop, i), box, SolidPaint(pb.Background))
 	}
 	if !pb.Blank {
-		q.paintCanvasIn(box)
+		// The canvas is the page area: the root element's background does
+		// not reach into the margins (CSS Paged Media 3 section 3.3;
+		// observed in browsers).
+		q.paintCanvasIn(pb.Area)
 	}
 	if pb.BorderColor.A > 0 && !hidden {
 		// The border sits inside the margin edge.
