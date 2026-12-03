@@ -1346,6 +1346,9 @@ func repeatWord(w string) (BorderImageRepeat, bool) {
 func parseBorderImage(get func(string) string, cur Color) *BorderImageSpec {
 	src := get("border-image-source")
 	raw := get("border-image")
+	if (src == "" || src == "none") && (raw == "" || raw == "none") {
+		return nil // no image: the common case builds nothing
+	}
 	b := &BorderImageSpec{}
 	for i := range b.Slice {
 		b.Slice[i] = PercentLength(100)
