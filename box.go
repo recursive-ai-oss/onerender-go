@@ -226,8 +226,8 @@ func (p *Page) noteDirty(id NodeID, f uint8) {
 			return
 		}
 		if !styleEq(box.Style, n.style) {
-			if box.Kind == BoxBlock && box.Style.IsFlexContainer() != n.style.IsFlexContainer() {
-				// The children of a flex container are blockified items.
+			if box.Kind == BoxBlock && (box.Style.IsGridContainer() != n.style.IsGridContainer() || box.Style.IsFlexContainer() != n.style.IsFlexContainer()) {
+				// The children of a grid or flex container are blockified items.
 				p.queueRebuild(box)
 			}
 			box.Style = n.style
@@ -266,7 +266,12 @@ func boxStyleOK(b *Box, st *Style) bool {
 		return false
 	}
 	k, atomic, oof := kindFor(st)
-	if b.Parent != nil && b.Parent.Style != nil && b.Parent.Style.IsFlexContainer() {
+	if b.Parent != nil && b.Parent.Style != nil && b.Parent.Style.IsGridContainer() {
+		k, atomic, oof = gridItemKind(st)
+		if b.Kind == BoxReplaced {
+			k = BoxReplaced
+		}
+	} else if b.Parent != nil && b.Parent.Style != nil && b.Parent.Style.IsFlexContainer() {
 		k, atomic, oof = flexItemKind(st)
 	}
 	return k != BoxInline && b.Kind == k && b.Atomic == atomic && b.OutOfFlow == oof && st.Display != DisplayNone && st.Display != DisplayContents &&
@@ -420,6 +425,10 @@ func (p *Page) buildChildren(a *Box) {
 	stack = append(stack, frame{id: a.Node, cur: NoNode})
 	if a.Node == NoNode {
 		// anonymous owners are never rebuilt
+		return
+	}
+	if a.Style != nil && a.Style.IsGridContainer() {
+		p.buildGridChildren(a)
 		return
 	}
 	stack[0].cur = t.nodes[a.Node].first
