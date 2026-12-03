@@ -393,7 +393,7 @@ func (pg *paginator) run() {
 		return
 	}
 	stripW := first.Area.W
-	fr := collectBreaks(strip, FragmentPages, p.limits.MaxDepth, pg.nameFn)
+	fr := pg.collect(strip)
 	name0 := edgeName(strip, true, pg.nameFn)
 
 	type pageCut struct {
@@ -409,7 +409,7 @@ func (pg *paginator) run() {
 	if math.Abs(pb.Area.W-stripW) > 0.01 || math.Abs(pb.Area.H-first.Area.H) > 0.01 {
 		strip = pg.layoutStrip(pb.Area.W, pb.Area.H)
 		stripW = pb.Area.W
-		fr = collectBreaks(strip, FragmentPages, p.limits.MaxDepth, pg.nameFn)
+		fr = pg.collect(strip)
 	}
 	for {
 		h := pb.Area.H
@@ -443,7 +443,7 @@ func (pg *paginator) run() {
 			anchors := pg.anchorsAt(strip, next)
 			strip = pg.layoutStrip(pb.Area.W, pb.Area.H)
 			stripW = pb.Area.W
-			fr = collectBreaks(strip, FragmentPages, p.limits.MaxDepth, pg.nameFn)
+			fr = pg.collect(strip)
 			next = pg.resolveAnchors(strip, anchors, next)
 			cursor = -1
 		}
@@ -795,6 +795,58 @@ func (pg *paginator) collectStrings() []strAssign {
 		}
 	}
 	return out
+}
+
+// collect finds the break points of a strip. Absolutely positioned boxes
+// stretch the document past the in-flow content, and the pages follow them
+// (CSS Fragmentation 3 section 3: a box is fragmented along with its
+// containing block).
+func (pg *paginator) collect(strip *Fragment) *Fragmenter {
+	fr := collectBreaks(strip, FragmentPages, pg.p.limits.MaxDepth, pg.nameFn)
+	ext, content := fragmentExtents(strip, pg.p.limits.MaxDepth)
+	if ext > fr.length {
+		fr.length = ext
+	}
+	fr.sliceOverflow, fr.contentEnd = true, math.Max(content, ext)
+	return fr
+}
+
+// fragmentExtents measures a strip: abs is the lowest bottom edge of any
+// absolutely positioned box that no ancestor clips, and content the lowest
+// bottom edge of any box or line, both relative to the strip's top.
+func fragmentExtents(strip *Fragment, maxDepth int) (abs, content float64) {
+	type item struct {
+		f     *Fragment
+		y     float64
+		depth int
+		clip  bool
+	}
+	stack := []item{{strip, 0, 0, false}}
+	for len(stack) > 0 {
+		it := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		for _, c := range it.f.Children {
+			y := it.y + c.Y
+			if c.H > 0 && y+c.H > content && c.Kind != FragText {
+				content = y + c.H
+			}
+			if c.Kind != FragBox || c.Box == nil {
+				if c.Kind == FragLine && it.depth < maxDepth {
+					stack = append(stack, item{c, y, it.depth + 1, it.clip})
+				}
+				continue
+			}
+			st := c.Box.Style
+			if st.Position == PositionAbsolute && !it.clip && y+c.H > abs {
+				abs = y + c.H
+			}
+			if it.depth < maxDepth && st.Position != PositionFixed {
+				clip := it.clip || st.OverflowX != OverflowVisible || st.OverflowY != OverflowVisible
+				stack = append(stack, item{c, y, it.depth + 1, clip})
+			}
+		}
+	}
+	return abs, content
 }
 
 // addFixed puts a copy of every fixed-position box of the strip on a page:

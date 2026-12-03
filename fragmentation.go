@@ -71,6 +71,11 @@ type Fragmenter struct {
 	rooms  []room
 	// length is the block size of the strip.
 	length float64
+	// contentEnd is where the last box or line of the strip ends, when
+	// sliceOverflow is set: a box that nothing breaks carries on in the next
+	// fragmentainers only as far as there is content.
+	contentEnd    float64
+	sliceOverflow bool
 
 	// groups holds the top offsets of the lines of each block that has
 	// break points between its lines.
@@ -129,7 +134,10 @@ func isMonolithicIn(f *Fragment, kind FragmentationKind) bool {
 	if st.isMulticol() {
 		return true
 	}
-	return false
+	// A box with size containment lays out as if empty, so its pieces cannot
+	// be told apart across a break (observed in browsers; CSS Containment 2
+	// section 3.1).
+	return st.Contain&containSize != 0
 }
 
 func isHeaderOrFooter(f *Fragment) bool {
@@ -709,17 +717,30 @@ func (fr *Fragmenter) nextRaw(start, h float64, last bool, from int) (cut Cut, n
 				p := fr.points[bestIdx]
 				cut.End, next, cut.Level = p.End, p.Start, bestLevel
 			default:
-				// Nothing fits: break at the first point after the limit and
-				// let the content stick out (monolithic overflow).
-				k := hi + 1
-				for k < n && fr.points[k].Start <= start+fragEps {
-					k++
+				// Nothing fits.
+				if !fr.sliceOverflow {
+					// Break at the first point after the limit and let the
+					// content stick out.
+					k := hi + 1
+					for k < n && fr.points[k].Start <= start+fragEps {
+						k++
+					}
+					if k >= n {
+						return Cut{Start: start, End: fr.length, Overflow: fr.length > limit+fragEps}, 0, true, 0
+					}
+					p := fr.points[k]
+					cut.End, next, cut.Level, cut.Overflow = p.End, p.Start, 2, true
+					return cut, next, false, cursor
 				}
-				if k >= n {
+				if limit >= fr.contentEnd-fragEps {
 					return Cut{Start: start, End: fr.length, Overflow: fr.length > limit+fragEps}, 0, true, 0
 				}
-				p := fr.points[k]
-				cut.End, next, cut.Level, cut.Overflow = p.End, p.Start, 2, true
+				// A box taller than the fragmentainer carries on in the next
+				// ones: the cut falls at the fragmentainer's end and the
+				// overflow shows on the pages it reaches (CSS Fragmentation 3
+				// section 4.1; observed in browsers). Content after the box
+				// moves to a fragmentainer of its own.
+				cut.End, next, cut.Level, cut.Overflow = limit, limit, 2, true
 			}
 		}
 		if next <= start+fragEps && !(cut.Forced && cursor >= 0) {
@@ -904,6 +925,13 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 		}
 		floatPiece := kind == FragmentPages && c.Kind == FragBox && c.Box != nil && c.Box.Style.Float != FloatNone && c.Box.Style.Position != PositionAbsolute
 		if c.Kind != FragBox || c.Box == nil || c.Box.OutOfFlow && !floatPiece || c.H <= 0 || depth >= maxDepth || isMonolithicIn(c, kind) {
+			// A monolithic box taller than a fragmentainer shows on every
+			// one it reaches: it is whole, and the fragmentainer's clip
+			// cuts it (CSS Fragmentation 3 section 4.1).
+			if !in && kind == FragmentPages && c.Kind == FragBox && c.Box != nil && !c.Box.OutOfFlow && c.H > 0 &&
+				ct < lo-fragEps && cb > lo+fragEps && isMonolithicIn(c, kind) {
+				in = true
+			}
 			if in {
 				cc := copyFragment(c)
 				cc.Y = ct - cloneTop + acc
