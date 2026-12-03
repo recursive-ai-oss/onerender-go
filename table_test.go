@@ -256,3 +256,11 @@ func BenchmarkTable10kRowsRelayout(b *testing.B) {
 		p.Layout()
 	}
 }
+
+// An absolutely positioned child of a table box takes no part in the grid but
+// still gets its box, placed against its containing block (CSS 2.2 section
+// 10.6.4), also when the table has nothing else in it.
+func TestAbsoluteChildOfEmptyTable(t *testing.T) {
+	p := newTestPage(t, `<body style="margin:0"><div style="display:table"><div id=a style="position:absolute;bottom:0;left:0"><div style="width:10px;height:10px"></div></div></div></body>`, 800, 600)
+	wantRect(t, p, "a", 0, 590, 10, 10)
+}

@@ -4,6 +4,7 @@ import (
 	"strings"
 
 	"recursiveai.org/go/onehtml"
+	"recursiveai.org/go/onehtml/css"
 )
 
 // More resolved-value serializations that differ from what the cascade
@@ -166,6 +167,19 @@ func fixupMore(name, v string, c fixCtx) (string, bool) {
 	case "font-variant":
 		if v == "" {
 			return fontVariantText(c.cs), true
+		}
+	case "accent-color", "caret-color":
+		// The computed value of a colour is the colour itself: currentcolor
+		// resolves against the element's colour, and an automatic caret takes
+		// it too (CSS UI 4 section 6.2). An automatic accent colour stays a
+		// keyword. The cascade keeps these two as written.
+		if v == "auto" && name == "caret-color" || asciiLower(v) == "currentcolor" {
+			return c.cs.Get("color"), true
+		}
+		if v != "auto" {
+			if col, err := css.ParseColor(v); err == nil {
+				return col.String(), true
+			}
 		}
 	case "-webkit-text-fill-color", "-webkit-text-stroke-color":
 		if c.used && asciiLower(v) == "currentcolor" {

@@ -3,6 +3,9 @@ package onerender
 import (
 	"errors"
 	"fmt"
+	"strconv"
+
+	"recursiveai.org/go/onehtml"
 )
 
 // How a run ends. Every public operation finishes with well-formed output,
@@ -148,4 +151,22 @@ func (p *Page) noteMissing(u string) {
 // format the page reads.
 func (p *Page) noteUnreadableImage(u string) {
 	p.bag.once(DiagUnsupported, "image not readable: "+shortURL(u))
+}
+
+// noteInvalidDeclarations records a diagnostic for each declaration of the
+// element that won the cascade but is invalid at computed-value time (CSS
+// Custom Properties 1 section 3.1): the property behaves as if unset. Each
+// declaration of each element is noted once, however often the element's
+// style is computed again.
+func (p *Page) noteInvalidDeclarations(n onehtml.Node, cs *onehtml.ComputedStyle) {
+	for _, d := range cs.InvalidDeclarations() {
+		p.bag.once(DiagInvalidValue, "invalid at computed-value time: "+d.Property+": "+shortText(d.Value, 80)+" (element "+strconv.Itoa(n.Index())+")")
+	}
+}
+
+func shortText(s string, max int) string {
+	if len(s) > max {
+		return s[:max] + "..."
+	}
+	return s
 }
