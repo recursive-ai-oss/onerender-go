@@ -649,3 +649,13 @@ func cjkRegion(lang string) string {
 func hasLangPrefix(tag, p string) bool {
 	return len(tag) >= len(p) && tag[:len(p)] == p && (len(tag) == len(p) || tag[len(p)] == '-' || p[0] == '-')
 }
+
+// anyCovers reports whether some face in the chain has a glyph for r.
+func (c *fontChain) anyCovers(r rune) bool {
+	for i := 0; i < c.chain.Len(); i++ {
+		if c.chain.Font(i).GlyphIndex(r) != 0 {
+			return true
+		}
+	}
+	return false
+}

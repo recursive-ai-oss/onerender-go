@@ -617,11 +617,12 @@ func (p *Page) hintTargets(cs *onehtml.ChangeSet) map[int]bool {
 		if ch.Kind&onehtml.ChangeAttributes == 0 || ch.Node.Kind() != onehtml.ElementNode {
 			continue
 		}
-		quiet := true
+		quiet, lang := true, false
 		for _, a := range ch.Attrs {
 			if !attrQuiet(a.Name) {
 				quiet = false
 			}
+			lang = lang || a.Name == "lang"
 		}
 		if quiet {
 			continue
@@ -630,7 +631,8 @@ func (p *Page) hintTargets(cs *onehtml.ChangeSet) map[int]bool {
 			out = map[int]bool{}
 		}
 		out[ch.Node.Index()] = true
-		if ch.Node.Is("table") {
+		// The language is inherited, so every element below follows it.
+		if lang || ch.Node.Is("table") {
 			for d := range ch.Node.Descendants() {
 				if d.Kind() == onehtml.ElementNode {
 					out[d.Index()] = true

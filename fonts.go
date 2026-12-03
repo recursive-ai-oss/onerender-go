@@ -123,8 +123,8 @@ func (f *Fonts) AddFace(data []byte, o FaceOptions) error {
 
 // AddFallback registers the faces of a file as fallback-only: they supply
 // characters the listed families and the other registered faces lack, and no
-// family name, alias or generic keyword selects them. The default symbol
-// font is registered this way.
+// alias or generic keyword selects them; only a font-family that spells their
+// exact family name does. The default symbol font is registered this way.
 func (f *Fonts) AddFallback(data []byte) (int, error) {
 	return f.add(data, FaceOptions{}, true, false)
 }
@@ -324,11 +324,16 @@ func (f *Fonts) hostFaces(key string) []*FontFace {
 		return f.byName[a]
 	}
 	// Installed families are compared ignoring spaces, as the system font
-	// matcher browsers use on Linux does. A face meant only as a fallback is never
-	// chosen by name.
+	// matcher browsers use on Linux does. A fallback-only face answers to its
+	// exact family name here, and to nothing else.
 	if sq := squashSpaces(key); sq != "" {
 		var out []*FontFace
 		for _, ff := range f.faces {
+			if squashSpaces(ff.Family) == sq {
+				out = append(out, ff)
+			}
+		}
+		for _, ff := range f.fallback {
 			if squashSpaces(ff.Family) == sq {
 				out = append(out, ff)
 			}

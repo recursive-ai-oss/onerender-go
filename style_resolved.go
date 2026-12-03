@@ -374,7 +374,7 @@ func fixMonospaceSize(st *Style, cs *onehtml.ComputedStyle, parent *Style, style
 		}
 	}
 	st.fontKw = kw
-	size := st.FontSize
+	var size float64
 	switch {
 	case step != 0:
 		size = monospaceKeywordSize(parent.fontKw)

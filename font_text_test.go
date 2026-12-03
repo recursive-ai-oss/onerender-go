@@ -13,6 +13,12 @@ func TestParseSizeAdjust(t *testing.T) {
 		{"ch-width from-font", FontSizeAdjust{Metric: adjustCh, FromFont: true}},
 		{"-1", FontSizeAdjust{}},
 		{"bogus 1", FontSizeAdjust{}},
+		{"inf", FontSizeAdjust{}},
+		{"infinity", FontSizeAdjust{}},
+		{"nan", FontSizeAdjust{}},
+		{"0x1p-2", FontSizeAdjust{}},
+		{"1_0", FontSizeAdjust{}},
+		{"5e-1", FontSizeAdjust{Metric: adjustEx, Value: 0.5}},
 	} {
 		if got := parseSizeAdjust(c.in); got != c.want {
 			t.Errorf("%q: got %+v want %+v", c.in, got, c.want)

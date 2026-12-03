@@ -742,13 +742,9 @@ func floatMarginW(b *Box, e edgeSet, c *layoutCtx, in inlineIn) float64 {
 	return bw + math.Max(ml, 0) + math.Max(mr, 0)
 }
 
-// addRun appends the glyphs of atom a, clipped to [s,e), to a text fragment.
-func (c *layoutCtx) addRun(f *Fragment, a *atom, s, e int, prepended bool) {
-	c.addRunHy(f, a, s, e, prepended, false)
-}
-
-// addRunHy is addRun; with hyphen set the atom's final soft hyphen is
-// shown as a hyphen glyph, because the line breaks there.
+// addRunHy appends the glyphs of atom a, clipped to [s,e), to a text fragment;
+// with hyphen set the atom's final soft hyphen is shown as a hyphen glyph,
+// because the line breaks there.
 func (c *layoutCtx) addRunHy(f *Fragment, a *atom, s, e int, prepended, hyphen bool) {
 	p := a.p
 	if p == nil {

@@ -394,7 +394,7 @@ func (c *layoutCtx) shapeSpanRaw(out []*piece, chain *fontChain, ps []byte, x, y
 			}
 		}
 		if m == nil {
-			zeroMarkAdvances(p, ps)
+			zeroMarkAdvances(p, ps, chain.anyCovers)
 		}
 		c.spacePiece(p, ps, st)
 		buildCuts(p)
@@ -734,7 +734,7 @@ func (c *layoutCtx) shapeItems(pa *para, runeAt func(int) int) {
 // (the font has no mark positioning): each combining mark glyph sits at the
 // pen of its base, as browsers do when the font's glyph classes are missing
 // or incomplete.
-func zeroMarkAdvances(p *piece, ps []byte) {
+func zeroMarkAdvances(p *piece, ps []byte, has func(rune) bool) {
 	n := len(p.cl)
 	if n == 0 {
 		return
@@ -769,9 +769,17 @@ func zeroMarkAdvances(p *piece, ps []byte) {
 			for _, r := range rs[first:] {
 				marks = marks && isMark(r)
 			}
+			covered := false
+			for _, r := range rs[first:] {
+				covered = covered || has(r)
+			}
 			if marks {
 				for k := first; k < b-a; k++ {
-					if gi := at(a + k); p.glyphs[gi] != 0 { // a missing glyph keeps its box
+					gi := at(a + k)
+					// A mark this face lacks but a later font in the chain has is
+					// drawn from that font at the pen; one no font has keeps the
+					// width of its missing-glyph box.
+					if p.glyphs[gi] != 0 || covered {
 						p.adv[gi] = 0
 					}
 				}

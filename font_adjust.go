@@ -54,6 +54,13 @@ func parseSizeAdjust(v string) FontSizeAdjust {
 	if f[0] == "from-font" {
 		return FontSizeAdjust{Metric: metric, FromFont: true}
 	}
+	// A CSS number has digits, a point, a sign and an exponent only; Go's parser
+	// would also take inf, nan, hexadecimal and underscores.
+	for i := 0; i < len(f[0]); i++ {
+		if c := f[0][i]; c >= 'a' && c != 'e' || c == '_' || c == 'x' {
+			return FontSizeAdjust{}
+		}
+	}
 	n, err := strconv.ParseFloat(f[0], 64)
 	if err != nil || n < 0 || n != n {
 		return FontSizeAdjust{}
