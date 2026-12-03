@@ -79,29 +79,17 @@ func TestTrimHalf(t *testing.T) {
 	}
 }
 
-func TestFontVariantGet(t *testing.T) {
-	get := func(n string) string {
-		if n == "font-variant" {
-			return "small-caps oldstyle-nums"
-		}
-		return "normal"
+// The font-variant and font-synthesis shorthands reach the typed style through
+// their longhands.
+func TestFontVariantAndSynthesisShorthands(t *testing.T) {
+	p, doc := loadTest(t, `<div id=a style="font-variant:small-caps oldstyle-nums;font-synthesis:small-caps">x</div>`)
+	n := p.NodeOf(doc.ElementByID("a"))
+	st := p.Tree().Style(n)
+	if st.FontCaps != CapsSmall {
+		t.Error("font-variant: small-caps did not reach font-variant-caps")
 	}
-	g := fontVariantGet(get)
-	if g("font-variant-caps") != "small-caps" || g("font-variant-numeric") != "oldstyle-nums" || g("font-variant-position") != "normal" {
-		t.Error("shorthand keywords reach their longhands")
-	}
-}
-
-func TestFontSynthesis(t *testing.T) {
-	get := func(n string) string {
-		if n == "font-synthesis" {
-			return "small-caps"
-		}
-		return "auto"
-	}
-	w, s, c := fontSynthesis(get)
-	if !w || !s || c {
-		t.Errorf("got %v %v %v", w, s, c)
+	if !st.FontNoSynthWeight || !st.FontNoSynthStyle || st.FontNoSynthSmallCaps {
+		t.Errorf("font-synthesis: small-caps gave no-synth weight %v style %v small-caps %v", st.FontNoSynthWeight, st.FontNoSynthStyle, st.FontNoSynthSmallCaps)
 	}
 }
 

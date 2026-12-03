@@ -120,38 +120,6 @@ func FuzzFontShorthandSize(f *testing.F) {
 	})
 }
 
-// FuzzFontVariantExpansion drives the font-variant and font-synthesis
-// readers, which the cascade leaves unexpanded, with arbitrary values.
-func FuzzFontVariantExpansion(f *testing.F) {
-	f.Add("small-caps oldstyle-nums", "weight style")
-	f.Add("none", "none")
-	f.Add("normal", "")
-	f.Add("common-ligatures no-contextual sub", "small-caps")
-	f.Add("\x00 \xff", "weight weight")
-	f.Fuzz(func(t *testing.T, variant, synth string) {
-		get := func(n string) string {
-			switch n {
-			case "font-variant":
-				return variant
-			case "font-synthesis":
-				return synth
-			}
-			return "normal"
-		}
-		g := fontVariantGet(get)
-		for _, n := range []string{"font-variant-ligatures", "font-variant-caps", "font-variant-numeric", "font-variant-east-asian", "font-variant-position", "font-variant-alternates", "color"} {
-			if g(n) != fontVariantGet(get)(n) {
-				t.Fatalf("%s not deterministic", n)
-			}
-		}
-		w, s, c := fontSynthesis(get)
-		w2, s2, c2 := fontSynthesis(get)
-		if w != w2 || s != s2 || c != c2 {
-			t.Fatal("synthesis not deterministic")
-		}
-	})
-}
-
 // FuzzFontSizeAdjust parses arbitrary font-size-adjust text: the result is a
 // finite, non-negative value or none, and applying it to a face never panics.
 func FuzzFontSizeAdjust(f *testing.F) {

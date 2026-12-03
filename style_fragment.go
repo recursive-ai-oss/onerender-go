@@ -94,16 +94,6 @@ func parseFragmentStyle(st *Style, cs *onehtml.ComputedStyle, get func(string) s
 	fu := unitCtx{fs: st.FontSize, rootFs: 16}
 
 	count, width := get("column-count"), get("column-width")
-	if short := get("columns"); short != "" {
-		if cnt, w, ok := parseColumns(short, fu); ok {
-			if src, ok := cs.Source("column-count"); !ok || src.Initial || src.Inherited {
-				count = cnt
-			}
-			if src, ok := cs.Source("column-width"); !ok || src.Initial || src.Inherited || width == "" {
-				width = w
-			}
-		}
-	}
 	if n, err := strconv.Atoi(count); err == nil && n > 0 {
 		st.ColumnCount = n
 	}

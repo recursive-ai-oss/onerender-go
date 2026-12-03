@@ -38,6 +38,26 @@ func fontShorthandSize(value string) (string, bool) {
 	return "", false
 }
 
+// fontShorthandLineHeight returns the line-height of a font shorthand value:
+// what follows the slash after the size (CSS Fonts 4 section 2.2).
+func fontShorthandLineHeight(value string) (string, bool) {
+	toks := splitTokens(trimSpace(value))
+	for i, t := range toks {
+		k := indexByte(t, '/')
+		if k < 0 {
+			continue
+		}
+		if rest := t[k+1:]; rest != "" {
+			return rest, true
+		}
+		if i+1 < len(toks) {
+			return toks[i+1], true
+		}
+		return "", false
+	}
+	return "", false
+}
+
 func indexByte(s string, c byte) int {
 	for i := 0; i < len(s); i++ {
 		if s[i] == c {

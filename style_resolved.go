@@ -3,6 +3,7 @@ package onerender
 import (
 	"math"
 	"strconv"
+	"strings"
 
 	"recursiveai.org/go/onehtml"
 )
@@ -61,19 +62,9 @@ func (p *Page) resolvedValue(id NodeID, pseudo, name string, cs0 *onehtml.Comput
 			v = av
 		}
 	}
-	if name == "unicode-bidi" && pseudo == "" {
-		if b, ok := uaBidi(cs, n); ok {
-			v = b
-		}
-	}
 	if pseudo == "" && p.tree.Kind(id) == NodeElement {
 		if st := p.tree.styleOr(id, st0); st != nil {
-			rfs := 16.0
-			if root := p.tree.Style(p.tree.root); root != nil {
-				rfs = root.FontSize
-			}
-			u := unitCtx{fs: st.FontSize, rootFs: rfs, vw: p.opts.Width, vh: p.opts.Height}
-			v = fixupResolved(name, v, fixCtx{styles: p.styles, n: n, cs: cs, u: u, used: used})
+			v = fixupResolved(name, v, fixCtx{styles: p.styles, n: n, cs: cs, used: used})
 			if len(name) > 7 && name[:7] == "border-" && name[len(name)-6:] == "-width" && v == "0px" {
 				// Used widths follow the typed style (inherited widths of
 				// a box whose own style is not none).
@@ -284,43 +275,6 @@ func autoMarginUsed(fr *Fragment, st *Style, cbW float64, side int) float64 {
 	return math.Max(0, cbW-fr.W-left)
 }
 
-// uaBidi corrects unicode-bidi for elements whose only declaration comes from
-// the user-agent sheet. The HTML Standard's rendering section isolates block
-// containers and elements with a dir attribute, overrides inside bdo, and
-// reads the direction of pre and textarea with dir=auto from their text; no
-// other element has a value but normal. ok is false when an author or
-// user declaration, or inheritance, supplied the value.
-func uaBidi(cs *onehtml.ComputedStyle, n onehtml.Node) (string, bool) {
-	src, ok := cs.Source("unicode-bidi")
-	if !ok || src.Initial || src.Inherited || src.Origin != onehtml.OriginUserAgent {
-		return "", false
-	}
-	dir := ""
-	if a, has := n.Attribute("dir"); has {
-		dir = asciiLower(a.Value())
-	}
-	switch {
-	case (n.Is("pre") || n.Is("textarea")) && dir == "auto":
-		return "plaintext", true
-	case n.Is("bdo"):
-		return "isolate-override", true
-	case n.Is("bdi"), dir == "ltr", dir == "rtl", dir == "auto":
-		return "isolate", true
-	}
-	switch asciiLower(n.Name()) {
-	case "address", "blockquote", "center", "dialog", "div", "figure", "figcaption", "footer", "form", "header", "hr",
-		"legend", "listing", "main", "p", "plaintext", "pre", "search", "summary", "xmp", "article", "aside",
-		"h1", "h2", "h3", "h4", "h5", "h6", "hgroup", "nav", "section", "table", "caption", "colgroup", "col",
-		"thead", "tbody", "tfoot", "tr", "td", "th", "dir", "dd", "dl", "dt", "menu", "ol", "ul", "li", "output":
-		return "isolate", true
-	}
-	return "normal", true
-}
-
-func unicodeBidiOf(v string) UnicodeBidi {
-	return UnicodeBidi(enumIndex(v, "normal", "embed", "isolate", "bidi-override", "isolate-override", "plaintext"))
-}
-
 // keywordSizes is the table of absolute font-size keywords at a medium size of
 // 16px: xx-small to xxx-large (CSS Fonts 4 section 2.5, user-agent table).
 var keywordSizes = [8]float64{9, 10, 13, 16, 18, 24, 32, 48}
@@ -384,7 +338,17 @@ func fixMonospaceSize(st *Style, cs *onehtml.ComputedStyle, parent *Style, style
 			size = float64(size * 1.2)
 		}
 	case kw == 0:
-		return
+		// Not keyword-derived: browsers never scale such a size for the
+		// monospace family (a parent's px size reaches a code element as it
+		// is), where the cascade scales every inherited or relative size that
+		// crosses between the bare monospace family and another.
+		if parent == nil {
+			return
+		}
+		size = unscaledSize(src, parent.FontSize, cs, styles, n)
+		if size == 0 {
+			return
+		}
 	case mono:
 		size = monospaceKeywordSize(kw)
 	default:
@@ -399,6 +363,37 @@ func fixMonospaceSize(st *Style, cs *onehtml.ComputedStyle, parent *Style, style
 			st.LineHeight = float64(st.LineHeightNumber * size)
 		}
 	}
+}
+
+// unscaledSize is the font size of an element whose size does not come from
+// a keyword: the parent's size when inherited, or the parent's size times the
+// factor of an em, percentage, smaller or larger declaration (CSS Fonts 4
+// section 2.5, smaller and larger step by 1.2). It is 0 for any other
+// declaration, whose px value the cascade has right.
+func unscaledSize(src onehtml.Source, parentSize float64, cs *onehtml.ComputedStyle, styles *onehtml.Styles, n onehtml.Node) float64 {
+	if src.Inherited {
+		return parentSize
+	}
+	text, ok := declaredValue(styles, n, cs, "font-size")
+	if !ok {
+		return 0
+	}
+	low := asciiLower(trimSpace(text))
+	switch {
+	case low == "smaller":
+		return float64(parentSize) / 1.2
+	case low == "larger":
+		return float64(parentSize * 1.2)
+	case strings.HasSuffix(low, "%"):
+		if f, err := strconv.ParseFloat(low[:len(low)-1], 64); err == nil {
+			return float64(parentSize*f) / 100
+		}
+	case strings.HasSuffix(low, "em") && !strings.HasSuffix(low, "rem"):
+		if f, err := strconv.ParseFloat(low[:len(low)-2], 64); err == nil {
+			return float64(parentSize * f)
+		}
+	}
+	return 0
 }
 
 // reResolveEm recomputes the em-based lengths of an element whose font size

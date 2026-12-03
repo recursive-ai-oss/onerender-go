@@ -53,6 +53,8 @@ func (p *Page) LoadDocument(doc *onehtml.Document, opts ...onehtml.StyleOption) 
 		p.styleOpts = append(p.styleOpts, onehtml.WithUserStylesheet(css))
 		p.userFrom++
 	}
+	p.styleOpts = append(p.styleOpts, onehtml.WithFontMetrics(p.fontMetrics))
+	p.userFrom++
 	now := p.Time() // the host clock outlives a document
 	p.forms = nil
 	p.in().now = now
@@ -105,9 +107,6 @@ func (p *Page) SetViewport(w, h float64) {
 // parent, from its computed style cs.
 func (p *Page) styleOf(n onehtml.Node, cs *onehtml.ComputedStyle, parent NodeID) *Style {
 	st := ComputedFrom(cs, p.opts.DevicePixelRatio)
-	if v, ok := uaBidi(cs, n); ok {
-		st.Bidi = unicodeBidiOf(v)
-	}
 	ps := p.parentStyle(parent)
 	if a, ok := n.Attribute("lang"); ok {
 		st.Lang = trimSpace(a.Value())
@@ -119,6 +118,7 @@ func (p *Page) styleOf(n onehtml.Node, cs *onehtml.ComputedStyle, parent NodeID)
 	} else if ps != nil {
 		st.TextAutospace = ps.TextAutospace
 	}
+	fixLineHeightNumber(st, cs, ps, p.styles, n)
 	fixMonospaceSize(st, cs, ps, p.styles, n)
 	fixDeclared(st, cs, ps, p.styles, n, p.fonts, p.exch, p.opts.DevicePixelRatio, p.opts.Width, p.opts.Height)
 	fixFlexBasis(st, cs, p.opts.Width, p.opts.Height)
@@ -338,10 +338,15 @@ func (p *Page) Update(newDoc *onehtml.Document, cs *onehtml.ChangeSet) error {
 	ae := p.animEng()
 	ae.prevStyles, ae.prevDoc = p.styles, p.doc
 	p.doc, p.styles = newDoc, ns
+	fontsChanged := false
 	if cs.Impact()&onehtml.ImpactStyleSheets != 0 {
-		p.refreshFontFaces()
+		fontsChanged = p.refreshFontFaces()
 	}
-	force := p.noteExCh(cs)
+	if fontsChanged {
+		// The cascade measured ex, ch, cap and ic in the old faces.
+		p.styles = p.styles.WithContext(p.styleContext(), p.styleOpts...)
+	}
+	force := p.noteExCh(cs) || fontsChanged
 	if p.noteViewportDep(cs) && p.vpStale {
 		p.applyViewport()
 	}
@@ -652,11 +657,14 @@ func (p *Page) hintTargets(cs *onehtml.ChangeSet) map[int]bool {
 // refreshFontFaces reads the document's @font-face rules again after the
 // style sheets or the media environment changed. When the set of faces is
 // different, every box is laid out again, because any text may change.
-func (p *Page) refreshFontFaces() {
+func (p *Page) refreshFontFaces() bool {
 	old := p.fonts
 	p.collectFontFaces()
-	if p.fonts == old || p.rootBox == nil {
-		return
+	if p.fonts == old {
+		return false
+	}
+	if p.rootBox == nil {
+		return true
 	}
 	stack := []*Box{p.rootBox}
 	for len(stack) > 0 {
@@ -667,6 +675,7 @@ func (p *Page) refreshFontFaces() {
 		stack = append(stack, b.Children...)
 	}
 	p.tree.dirty = true
+	return true
 }
 
 // viewportTargets lists the elements whose typed style reads the viewport
