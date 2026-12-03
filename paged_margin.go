@@ -144,6 +144,8 @@ func (pg *paginator) layoutBox(name string, decls []pageDecl, text string, width
 		opts.Width, opts.Height, opts.Print = w, 1e5, true
 		opts.Resources = nil
 		mp := NewPage(opts)
+		// A throwaway measuring page: a pool slab would outweigh its few fragments.
+		mp.fpool.off = true
 		if mp.LoadDocument(doc) == nil {
 			mp.Layout()
 			if div := mbDiv(mp); div != NoNode {

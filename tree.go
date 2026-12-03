@@ -102,7 +102,7 @@ type Tree struct {
 
 func newTree(lim Limits, note func(DiagnosticKind, string)) *Tree {
 	lim.fill()
-	return &Tree{nodes: make([]node, 1, 64), lim: lim, note: note, walkBudget: 16 * lim.MaxTreeNodes}
+	return &Tree{nodes: make([]node, 1, 16), lim: lim, note: note, walkBudget: 16 * lim.MaxTreeNodes}
 }
 
 func (t *Tree) noteLimit(msg string) {
