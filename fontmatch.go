@@ -444,7 +444,9 @@ func (s *fontSet) build(st *Style) (*fontChain, bool) {
 		c.faces = append(c.faces, e.ff)
 		fonts[i] = e.font
 	}
-	c.chain = onefont.NewFallbackChain(fonts...)
+	// Emoji sequences take the first colour font that covers them, as in
+	// browsers.
+	c.chain = onefont.NewFallbackChain(fonts...).WithEmojiPresentation()
 	// The first available font (CSS Fonts 4 section 5.1): the first listed
 	// family whose face covers U+0020.
 	for _, e := range ents {
