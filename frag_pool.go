@@ -25,6 +25,11 @@ import (
 
 const fragSlab = 256
 
+// maxKidsOut is how many bytes of child lists a layout may take from the pool
+// before the garbage is swept, so that lists of a very long page do not pile
+// up between sweeps.
+const maxKidsOut = 8 << 20
+
 // fragPool owns the fragments, child lists, glyph runs and scroll data of
 // one page.
 type fragPool struct {
@@ -33,15 +38,19 @@ type fragPool struct {
 	// epoch is the mark of the sweep under way; made counts the fragments
 	// handed out since the last sweep.
 	epoch uint32
-	made  int
-	stack []*Fragment
-	boxes []*Box
+	// made counts the fragments handed out, passStart is its value when the
+	// layout under way began, and total is the number the slabs hold.
+	made, passStart, total int
+	kidsOut                int
+	stack                  []*Fragment
+	boxes                  []*Box
 	// kids holds spare child lists by capacity class (a power of two).
 	kids   [32][][]*Fragment
 	runs   []*GlyphRun
 	bfcs   []*bfcState
 	poss   [][]pos2
 	lines  []*lineScratch
+	tables []*tableScratch
 	pieces []*piece
 	pused  int
 	plists [][]*piece
@@ -61,6 +70,10 @@ type fragPool struct {
 // fragPoison makes every pool poison the fragments it frees; tests set it.
 var fragPoison bool
 
+// fragSweepAlways makes every layout sweep, so tests catch a use after free
+// at once.
+var fragSweepAlways bool
+
 // fragFreed is the kind a freed fragment shows when poisoning is on.
 const fragFreed FragmentKind = 255
 
@@ -72,18 +85,24 @@ func (pl *fragPool) newFrag() *Fragment {
 		return &Fragment{}
 	}
 	if len(pl.free) == 0 {
-		slab := make([]Fragment, fragSlab)
-		pl.slabs = append(pl.slabs, slab)
-		for i := len(slab) - 1; i >= 0; i-- {
-			slab[i].pooled = true
-			pl.free = append(pl.free, &slab[i])
-		}
+		pl.grow()
 	}
 	f := pl.free[len(pl.free)-1]
 	pl.free = pl.free[:len(pl.free)-1]
 	*f = Fragment{pooled: true, mk: f.mk, Runs: f.spareRuns[:0]}
 	pl.made++
 	return f
+}
+
+// grow adds a slab of free fragments.
+func (pl *fragPool) grow() {
+	slab := make([]Fragment, fragSlab)
+	pl.slabs = append(pl.slabs, slab)
+	pl.total += fragSlab
+	for i := len(slab) - 1; i >= 0; i-- {
+		slab[i].pooled = true
+		pl.free = append(pl.free, &slab[i])
+	}
 }
 
 // getKids returns an empty child list with room for n fragments.
@@ -95,6 +114,7 @@ func (pl *fragPool) getKids(n int) []*Fragment {
 		return make([]*Fragment, 0, n)
 	}
 	c := kidsClass(n)
+	pl.kidsOut += 8 << c
 	if l := pl.kids[c]; len(l) > 0 {
 		k := l[len(l)-1]
 		pl.kids[c] = l[:len(l)-1]
@@ -199,7 +219,13 @@ func (pl *fragPool) markBoxes(root *Box) {
 // after a layout that made fragments.
 func (p *Page) sweepFrags() {
 	pl := &p.fpool
-	if pl.off || pl.made == 0 {
+	if pl.off {
+		return
+	}
+	// Finding the garbage walks every fragment, so it waits until the free
+	// list could not feed two more layouts like this one; the free list is
+	// then topped up so that the next wait is long however large the page.
+	if m := pl.made - pl.passStart; pl.made == pl.passStart || len(pl.free) >= 2*m+64 && pl.kidsOut < maxKidsOut && !fragSweepAlways {
 		return
 	}
 	pl.epoch++
@@ -237,7 +263,10 @@ func (p *Page) sweepFrags() {
 			pl.free = append(pl.free, f)
 		}
 	}
-	pl.made = 0
+	pl.kidsOut = 0
+	for live := pl.total - len(pl.free); len(pl.free) < live/2+fragSlab; {
+		pl.grow()
+	}
 }
 
 // release takes a dead fragment's storage back.
@@ -475,7 +504,38 @@ func zeroI(buf *[]int, n int) []int {
 	return s
 }
 
-// pieceMark is a position in the piece arena.
+// tableScratch is the working memory of one table's layout.
+type tableScratch struct {
+	rowH, rowBase, rowY []float64
+	hasBase, rowDirty   []bool
+}
+
+func (pl *fragPool) getTable() *tableScratch {
+	if n := len(pl.tables); n > 0 {
+		s := pl.tables[n-1]
+		pl.tables = pl.tables[:n-1]
+		return s
+	}
+	return &tableScratch{}
+}
+
+func (pl *fragPool) putTable(s *tableScratch) {
+	if len(pl.tables) < 8 {
+		pl.tables = append(pl.tables, s)
+	}
+}
+
+// zeroB is zeroF for bools.
+func zeroB(buf *[]bool, n int) []bool {
+	if cap(*buf) < n {
+		*buf = make([]bool, n, n+n/2+8)
+	}
+	s := (*buf)[:n]
+	clear(s)
+	return s
+}
+
+// pieceMark is a position// pieceMark is a position in the piece arena.
 type pieceMark struct{ pieces, lists int }
 
 func (pl *fragPool) markPieces() pieceMark { return pieceMark{pl.pused, pl.lused} }

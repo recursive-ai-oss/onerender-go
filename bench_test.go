@@ -134,6 +134,10 @@ func BenchmarkRelayoutUIPage(b *testing.B) {
 	}
 }
 
+// warmEdits is how many edits a benchmark makes before it measures: the page
+// then holds the fragments, lists and scratch its steady state reuses.
+const warmEdits = 1500
+
 // uiTree is the 1,000-node page loaded into a page, with the styled tree
 // edited directly as a game UI would.
 type uiTree struct {
@@ -179,6 +183,11 @@ func BenchmarkHoverRestyleTree(b *testing.B) {
 	tr.SetStyle(u.row, styles[0])
 	u.p.Layout()
 	i := 0
+	for range warmEdits {
+		i ^= 1
+		tr.SetStyle(u.row, styles[i])
+		u.p.Layout()
+	}
 	b.ReportAllocs()
 	for b.Loop() {
 		i ^= 1
@@ -199,6 +208,11 @@ func BenchmarkTextChangeTree(b *testing.B) {
 		b.Fatalf("text did not change: %v", rs)
 	}
 	i := 0
+	for range warmEdits {
+		i ^= 1
+		tr.SetText(u.txt, texts[i])
+		u.p.Layout()
+	}
 	b.ReportAllocs()
 	for b.Loop() {
 		i ^= 1
@@ -225,6 +239,11 @@ func BenchmarkSubtreeRelayoutTree(b *testing.B) {
 		b.Fatalf("the last row moved by %v, want about 32", r1.Y-r0.Y)
 	}
 	i := 0
+	for range warmEdits {
+		i ^= 1
+		tr.SetStyle(u.row, styles[i])
+		u.p.Layout()
+	}
 	b.ReportAllocs()
 	for b.Loop() {
 		i ^= 1
