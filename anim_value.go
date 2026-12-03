@@ -698,6 +698,9 @@ func normalizeValue(name, v string, c animCtx) string {
 	}
 	switch valKinds[name] {
 	case vkColor:
+		if asciiLower(v) == "currentcolor" {
+			return "currentcolor"
+		}
 		if col, ok := parseAnimColor(v, c.cur); ok {
 			return col.String()
 		}
