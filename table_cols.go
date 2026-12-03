@@ -18,13 +18,18 @@ type colCons struct {
 func (c *layoutCtx) tableCellMeasure(m *tblModel, pctBasis float64) {
 	for i := range m.cells {
 		cl := &m.cells[i]
+		mn, mx := c.intrinsicBox(cl.box)
+		if cl.measured && cl.rawMn == mn && cl.rawMx == mx && cl.basis == pctBasis && cl.styleVer == cl.box.ver {
+			continue // same content widths under the same style: the constraints stand
+		}
+		cl.fixedW, cl.pct = -1, -1
 		st := cl.box.Style
 		e := resolveEdges(st, pctBasis)
 		if cl.box.bordOv != nil {
 			e.bt, e.br, e.bb, e.bl = cl.box.bordOv[0], cl.box.bordOv[1], cl.box.bordOv[2], cl.box.bordOv[3]
 		}
 		bp := e.bpH()
-		mn, mx := c.intrinsicBox(cl.box)
+		cl.rawMn, cl.rawMx, cl.basis, cl.styleVer, cl.measured = mn, mx, pctBasis, cl.box.ver, true
 		mn += bp
 		mx += bp
 		switch w := st.Width; {

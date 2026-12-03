@@ -27,6 +27,14 @@ const (
 // read-only for callers.
 type Box struct {
 	tmemo *cellMemo // the last layout of a table cell
+	// tmodel is the grid model of a table box, kept while no box it was
+	// built from has changed.
+	tmodel *tblModel
+	// ver counts the changes marked on the box itself; a cached structure
+	// that read the box is stale when it differs.
+	ver uint64
+	// kver counts the times its children were made again.
+	kver uint64
 	// Kind is what the box is.
 	Kind BoxKind
 	// Node is the styled node the box was made for; anonymous boxes have
@@ -77,6 +85,18 @@ type Box struct {
 }
 
 func (b *Box) markDirty() {
+	b.ver++
+	b.markDirtyFlags()
+}
+
+// markKids marks a box whose children were made again; a structure that read
+// only the box's own style or attributes is still good.
+func (b *Box) markKids() {
+	b.kver++
+	b.markDirtyFlags()
+}
+
+func (b *Box) markDirtyFlags() {
 	b.dirty = true
 	b.intr.valid = false
 	b.cache.valid, b.cache2.valid = false, false
@@ -608,7 +628,7 @@ func (p *Page) buildChildren(a *Box) {
 		a.Children = p.fixTableChildren(a, a.Children)
 	}
 	a.built = true
-	a.markDirty()
+	a.markKids()
 }
 
 // styleOwner returns the nearest element ancestor id of a text node.

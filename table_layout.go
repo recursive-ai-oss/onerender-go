@@ -33,6 +33,13 @@ func (m *tblModel) spacing() (h, v float64) {
 // prepare builds the model and resolves collapsed borders; it clears the
 // border overrides the cells carry when the table separates its borders.
 func (c *layoutCtx) tablePrepare(b *Box) *tblModel {
+	if m := b.tmodel; m != nil && !m.inUse && m.fresh() {
+		// Nothing the model reads changed: its grid and resolved borders stand.
+		m.reset()
+		m.inUse = true
+		b.collapsedTable = m.collapsedTable
+		return m
+	}
 	m := c.buildTableModel(b)
 	b.collapsedTable = false
 	if m.collapse && !c.resolveCollapsedBorders(m) {
@@ -48,6 +55,12 @@ func (c *layoutCtx) tablePrepare(b *Box) *tblModel {
 				cb.intr.valid = false
 			}
 		}
+	}
+	m.collapsedTable = b.collapsedTable
+	m.collectDeps()
+	m.inUse = true
+	if b.tmodel == nil || !b.tmodel.inUse {
+		b.tmodel = m
 	}
 	return m
 }
@@ -92,6 +105,7 @@ func tableWidthIsDefinite(st *Style, in *flowIn) bool {
 // a table, captions included.
 func (c *layoutCtx) tableIntrinsic(b *Box) (min, max float64) {
 	m := c.tablePrepare(b)
+	defer func() { m.inUse = false }()
 	e := resolveEdges(b.Style, 0)
 	te := tableEdgesOf(e, m)
 	c.tableCellMeasure(m, 0)
@@ -231,6 +245,7 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 	}
 
 	m := c.tablePrepare(b)
+	defer func() { m.inUse = false }()
 	te := tableEdgesOf(e, m)
 	bpH, bpV := te.bpH(), te.bpV()
 	sH, sV := m.spacing()
@@ -403,7 +418,6 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 		cl := &m.cells[i]
 		w := cellW(cl)
 		cb := cl.box
-		cellIn := flowIn{bfc: &bfcState{}, cbX: 0, cbW: w, y: 0, hasFixedW: true, fixedW: w, dir: st.Direction, pctW: W, hasPct: true}
 		nk := c.cellNatKey(cb, w, W, st.Direction)
 		hiddenNow := w == 0 && cellInCollapsedCols(m, cl) || cl.rs == 1 && m.rows[cl.row].zero
 		if mm := cb.tmemo; mm != nil && mm.valid && mm.nk == nk && cb.clean() && !hiddenNow {
@@ -411,6 +425,7 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 			// natural layout is what it was.
 			cl.reused, cl.nat, cl.frag = true, mm.nat, mm.frag
 		} else {
+			cellIn := flowIn{bfc: &bfcState{}, cbX: 0, cbW: w, y: 0, hasFixedW: true, fixedW: w, dir: st.Direction, pctW: W, hasPct: true}
 			out := c.layoutBlock(cb, cellIn)
 			f := out.frag
 			cl.reused = false
