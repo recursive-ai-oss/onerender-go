@@ -92,3 +92,25 @@ func TestIncrementalGapMoveEmptyInline(t *testing.T) {
 		t.Fatal(d)
 	}
 }
+
+func TestIncrementalGapRootDisplay(t *testing.T) {
+	src := `<html style="display:inline"><body style="float:left;width:40px;margin:0">text</body></html>`
+	edit := func(ed *onehtml.Editor, d *onehtml.Document) {
+		_ = ed.SetAttribute(d.DocumentElement(), "style", "display:flex")
+	}
+	if d := editDiff(t, src, edit); d != "" {
+		t.Fatal(d)
+	}
+}
+
+func TestIncrementalGapMoveNestedEmptyInline(t *testing.T) {
+	src := `<body><span style="font-size:20px"><b></b></span><i><u><s></s></u></i></body>`
+	move := func(ed *onehtml.Editor, d *onehtml.Document) {
+		if err := ed.AppendChild(nodeAt(d, []int{1, 0}), nodeAt(d, []int{1, 1, 0})); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if d := editDiff(t, src, move); d != "" {
+		t.Fatal(d)
+	}
+}

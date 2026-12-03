@@ -598,16 +598,29 @@ func (p *Page) restyleChanged(force bool, extra map[int]bool) {
 	}
 	// Parents first: a child's typed style reads its parent's.
 	slices.SortStableFunc(changed, func(a, b chg) int { return a.depth - b.depth })
+	var deferred map[int]bool
 	for _, c := range changed {
 		id := p.domNode[c.idx]
-		p.csOf[c.idx] = c.cs
 		n := p.doc.NodeAt(c.idx)
 		parent := t.nodes[id].parent
-		if pn := n.Parent(); pn.Valid() && pn.Index() < len(p.domNode) {
-			if pid := p.domNode[pn.Index()]; pid != NoNode && t.valid(pid) {
-				parent = pid
+		if pn := n.Parent(); pn.Valid() && pn.Kind() == onehtml.ElementNode {
+			pid := NoNode
+			if pn.Index() < len(p.domNode) {
+				pid = p.domNode[pn.Index()]
 			}
+			if pid == NoNode || !t.valid(pid) || deferred[pn.Index()] {
+				// The new parent has no styled node yet, so the style the
+				// element inherits is not known; the walk over the new
+				// subtree that creates the parent styles this element too.
+				if deferred == nil {
+					deferred = map[int]bool{}
+				}
+				deferred[c.idx] = true
+				continue
+			}
+			parent = pid
 		}
+		p.csOf[c.idx] = c.cs
 		p.setElementStyle(id, p.styleOf(n, c.cs, parent), n)
 	}
 }

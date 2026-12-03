@@ -112,10 +112,7 @@ func (g *propGen) live(b *Builder) (BuildNode, bool) {
 	return BuildNode{}, false
 }
 
-// element picks a live element other than the root: editing the root's own
-// inherited properties after layout is left out until the incremental
-// restyle of the root's text is fixed in the engine (the same edit on a
-// loaded document shows it too).
+// element picks a live element; the root too when rootEdits is set.
 func (g *propGen) element(b *Builder) (BuildNode, bool) {
 	for tries := 0; tries < 8; tries++ {
 		if n, ok := g.live(b); ok && !b.IsText(n) && (g.rootEdits || n != b.Root()) {
@@ -242,7 +239,7 @@ var propNoControls = false
 
 func runBuilderPropertyT(t propTB, fonts *Fonts, seed int64, steps int) {
 	opts := Options{Width: 400, Height: 300, Fonts: fonts}
-	g := &propGen{r: rand.New(rand.NewSource(seed)), noControls: propNoControls}
+	g := &propGen{r: rand.New(rand.NewSource(seed)), noControls: propNoControls, rootEdits: true}
 	b := NewBuilder(opts)
 	for i := 0; i < steps; i++ {
 		for k := 1 + g.r.Intn(3); k > 0; k-- {
@@ -268,16 +265,12 @@ func runBuilderPropertyT(t propTB, fonts *Fonts, seed int64, steps int) {
 
 // TestBuilderIncrementalEqualsFull compares the page after incremental
 // flushes with a fresh build, box for box and item for item. The short run
-// covers the seeds the engine's incremental layout already gets right; the
-// full run takes more and still fails on edits the engine does not relay out
-// (a width change of an inline-block inside an inline, a position change of
-// a float, a root font-size change), which the same edits on a loaded
-// document show too.
+// runs fewer seeds without controls; the full run adds controls and more seeds.
 func TestBuilderIncrementalEqualsFull(t *testing.T) {
 	seeds, steps := 100, 14
 	propNoControls = true
 	if !testing.Short() {
-		seeds, steps = 400, 20
+		seeds, steps = 1000, 20
 		propNoControls = false
 	}
 	defer func() { propNoControls = false }()

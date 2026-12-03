@@ -215,6 +215,10 @@ func (p *Page) noteDirty(id NodeID, f uint8) {
 		if box != nil && id == t.root {
 			ns := p.rootStyle()
 			if !styleEq(box.Style, ns) {
+				if box.built && (box.Style.IsGridContainer() != ns.IsGridContainer() || box.Style.IsFlexContainer() != ns.IsFlexContainer()) {
+					// The children of a grid or flex container are blockified items.
+					p.queueRebuild(box)
+				}
 				box.Style = ns
 				box.markDirty()
 				if box.built && hasInheritingChildren(box) {
