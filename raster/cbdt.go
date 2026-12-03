@@ -20,8 +20,7 @@ type bitmapGlyph struct {
 type bitmapStrike struct {
 	ppem       int
 	first, end int
-	arrays     []byte // the index subtable array and what it points at (the whole CBLC)
-	off        int    // offset of the index subtable array in CBLC
+	off        int // offset of the index subtable array in CBLC
 	count      int
 }
 

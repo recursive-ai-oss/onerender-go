@@ -169,12 +169,15 @@ func (c *layoutCtx) inlineIntrinsic(b *Box) (min, max float64) {
 			chunkTrail, lineTrail = 0, 0
 			continue
 		}
+		prevChunkTrail, prevLineTrail := chunkTrail, lineTrail
 		chunk += w
 		line += w
 		if a.kind == aText {
 			chunkTrail, lineTrail = a.trail, a.trail
 			if a.allSpace {
-				chunkTrail, lineTrail = chunk, line
+				// Spaces after text hang with whatever hung before them; the
+				// text itself stays in the width.
+				chunkTrail, lineTrail = prevChunkTrail+w, prevLineTrail+w
 			}
 		} else if w != 0 {
 			chunkTrail, lineTrail = 0, 0
@@ -187,8 +190,12 @@ func (c *layoutCtx) inlineIntrinsic(b *Box) (min, max float64) {
 	flushChunk()
 	flushLine()
 	// text-indent adds to the first line of max-content
-	if ind := b.Style.TextIndent; ind.Kind == LengthPx && ind.Px > 0 {
-		max += ind.Px
+	// A percentage in the indent counts as zero while sizing (CSS Sizing 3
+	// section 5.2.1).
+	if ind := b.Style.TextIndent; ind.IsLengthPercentage() {
+		if v := ind.Resolve(0); v != 0 {
+			max = math.Max(max+v, 0)
+		}
 	}
 	return
 }

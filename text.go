@@ -163,7 +163,10 @@ func collapseTextMap(dst []byte, s string, mode WhiteSpaceCollapse, prevSpace *b
 			put(c, i)
 		}
 		if len(s) > 0 {
-			*prevSpace = false
+			// A preserved line break starts a line, where collapsible spaces
+			// that follow are removed (CSS Text 3 section 4.1.2).
+			last := s[len(s)-1]
+			*prevSpace = last == '\n' || last == '\r'
 		}
 		return dst
 	case CollapsePreserveBreaks:

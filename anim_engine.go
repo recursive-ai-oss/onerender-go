@@ -851,14 +851,15 @@ func (e *animEngine) derive(an *animNode, vals map[string]string) *Style {
 	dpr := e.p.opts.DevicePixelRatio
 	if an.base0 == nil {
 		an.base0 = NewStyle()
-		parseComputedWith(an.base0, an.cs, an.cs.Get, dpr)
+		parseComputedWith(an.base0, an.cs, sheetRelative(an.cs), dpr)
 	}
 	over := NewStyle()
+	rel := sheetRelative(an.cs)
 	parseComputedWith(over, an.cs, func(name string) string {
 		if v, ok := vals[name]; ok {
 			return v
 		}
-		return an.cs.Get(name)
+		return rel(name)
 	}, dpr)
 	d := new(Style)
 	*d = *an.base

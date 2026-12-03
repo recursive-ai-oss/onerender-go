@@ -2,6 +2,7 @@ package raster_test
 
 import (
 	"fmt"
+	"image"
 	"strings"
 	"testing"
 
@@ -53,6 +54,56 @@ func BenchmarkRenderUIPage(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {
 		if _, err := raster.Render(l, 1280, 800, &raster.Options{Images: p}); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+func uiList(b *testing.B) (*onerender.DisplayList, *onerender.Page) {
+	b.Helper()
+	p := pageFor(b, uiPage(125))
+	l := onerender.NewDisplayList()
+	if err := p.Paint(l, onerender.PaintOptions{}); err != nil {
+		b.Fatal(err)
+	}
+	return l, p
+}
+
+// BenchmarkDraw draws the page into a reused surface.
+func BenchmarkDraw(b *testing.B) {
+	l, p := uiList(b)
+	dst := image.NewNRGBA(image.Rect(0, 0, 1280, 800))
+	if err := raster.Draw(dst, l, &raster.Options{Images: p}); err != nil {
+		b.Fatal(err)
+	}
+	drawn := 0
+	for i := 3; i < len(dst.Pix); i += 4 {
+		if dst.Pix[i] != 0 {
+			drawn++
+		}
+	}
+	if drawn < 10000 {
+		b.Fatalf("the list drew only %d pixels", drawn)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		if err := raster.Draw(dst, l, &raster.Options{Images: p}); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+// BenchmarkDrawRegion redraws one 200 by 100 damage rectangle.
+func BenchmarkDrawRegion(b *testing.B) {
+	l, p := uiList(b)
+	dst := image.NewNRGBA(image.Rect(0, 0, 1280, 800))
+	if err := raster.Draw(dst, l, &raster.Options{Images: p}); err != nil {
+		b.Fatal(err)
+	}
+	reg := image.Rect(100, 100, 300, 200)
+	b.ReportAllocs()
+	for b.Loop() {
+		if err := raster.DrawRegion(dst, reg, l, &raster.Options{Images: p}); err != nil {
 			b.Fatal(err)
 		}
 	}

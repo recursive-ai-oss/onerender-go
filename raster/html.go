@@ -37,6 +37,15 @@ type HTMLOptions struct {
 	Background color.Color
 	// Print evaluates media queries for print instead of screen.
 	Print bool
+	// DarkScheme makes the page prefer a dark colour scheme: it answers
+	// prefers-color-scheme and decides light-dark() and system colours for a
+	// page that opts in with color-scheme. A page that does not opt in stays
+	// light.
+	DarkScheme bool
+	// ClassicScrollbars shows scrollbars in scroll containers and on the
+	// document, taking their room from the content; by default none are
+	// shown (nobody scrolls a picture).
+	ClassicScrollbars bool
 }
 
 // RenderHTML lays out html with the extra author style sheet css (either may
@@ -97,15 +106,26 @@ func loadHTML(html, css string, o *HTMLOptions) (*onerender.Page, error) {
 	}
 	p := onerender.NewPage(onerender.Options{
 		Width: o.Width, Height: o.Height, DevicePixelRatio: o.dpr(),
-		Fonts: fonts, Resources: o.Resources, Print: o.Print,
+		Fonts: fonts, Resources: o.Resources, Print: o.Print, DarkScheme: o.DarkScheme,
+		Scrollbars: scrollbarMode(o.ClassicScrollbars),
 	})
 	var so []onehtml.StyleOption
 	if o.BaseURL != "" {
 		so = append(so, onehtml.WithBaseURL(o.BaseURL))
+	}
+	if o.Resources != nil {
+		so = append(so, onehtml.WithStylesheetResolver(o.Resources))
 	}
 	if err := p.LoadDocument(doc, so...); err != nil {
 		return nil, fmt.Errorf("raster: %w", err)
 	}
 	p.Layout()
 	return p, nil
+}
+
+func scrollbarMode(classic bool) onerender.ScrollbarMode {
+	if classic {
+		return onerender.ScrollbarsClassic
+	}
+	return onerender.ScrollbarsHidden
 }
