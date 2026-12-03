@@ -174,6 +174,8 @@ type layoutCtx struct {
 	// gridWork counts the measuring layouts of grid items in one pass; see
 	// gridMeasureBudget.
 	gridWork int
+	// work counts box layouts and intrinsic measurements done in this pass.
+	work int
 }
 
 // flushFloats places the floats waiting for a settled top edge at y.

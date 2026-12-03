@@ -125,6 +125,7 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 	if c.depth >= c.lim.MaxDepth {
 		return c.emptyBlock(b, in, &e)
 	}
+	c.work++
 	c.depth++
 	defer func() { c.depth-- }()
 

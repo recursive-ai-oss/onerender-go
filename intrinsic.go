@@ -15,6 +15,7 @@ func (c *layoutCtx) intrinsicBox(b *Box) (min, max float64) {
 		return 0, 0
 	}
 	c.depth++
+	c.work++
 	defer func() { c.depth-- }()
 	switch {
 	case b.Style.IsGridContainer() && b.Kind == BoxBlock:

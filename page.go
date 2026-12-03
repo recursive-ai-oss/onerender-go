@@ -57,6 +57,9 @@ type Page struct {
 	ts       *textState
 	root     *Fragment
 	diag     []string
+	// work counts the box layouts and intrinsic measurements of the last
+	// Layout call that were not served from a cache; tests bound it.
+	work int
 
 	doc     *onehtml.Document
 	exch    bool        // the document writes lengths in ex or ch somewhere
@@ -425,6 +428,7 @@ func (p *Page) Layout() {
 		c := &layoutCtx{p: p, fonts: p.fonts, vw: p.opts.Width - room.l - room.r, vh: p.opts.Height - room.bottom, vl: room.l, ts: p.ts, lim: p.limits}
 		in := flowIn{bfc: &bfcState{}, cbX: 0, cbW: c.vw, cbH: c.vh, cbHDef: true, y: 0}
 		out := c.layoutBlock(p.rootBox, in)
+		p.work = c.work
 		f = out.frag
 		f.X, f.Y = out.x, out.topY
 		f.parent = nil
