@@ -673,10 +673,9 @@ func (b *Builder) SetDeclaration(n BuildNode, d Declaration) {
 	}
 }
 
-// Declaration returns the live declaration of an element, which can be
-// changed in place; call [Builder.Invalidate] afterwards so that the node is
-// restyled. It returns nil for a text node or a stale handle.
-func (b *Builder) Declaration(n BuildNode) *Declaration {
+// declaration returns the live declaration of an element, nil for a text node
+// or a stale handle. Edits through it must be followed by markAttrs.
+func (b *Builder) declaration(n BuildNode) *Declaration {
 	x := b.get(n)
 	if x == nil || x.isText {
 		return nil
@@ -685,9 +684,11 @@ func (b *Builder) Declaration(n BuildNode) *Declaration {
 }
 
 // EditDeclaration calls edit with the live declaration of an element and then
-// invalidates the node.
+// marks the node changed, so that it is restyled by the next flush. The
+// pointer is valid only during the call. A text node or a stale handle is
+// left alone and edit is not called.
 func (b *Builder) EditDeclaration(n BuildNode, edit func(*Declaration)) {
-	if d := b.Declaration(n); d != nil {
+	if d := b.declaration(n); d != nil {
 		edit(d)
 		b.markAttrs(n.idx)
 	}
@@ -705,14 +706,6 @@ func (b *Builder) SetProperty(n BuildNode, property, value string) bool {
 		b.markAttrs(n.idx)
 	}
 	return ok
-}
-
-// Invalidate marks n as changed, for a change made through a pointer from
-// [Builder.Declaration] or [Builder.StateStyle].
-func (b *Builder) Invalidate(n BuildNode) {
-	if b.get(n) != nil {
-		b.markAttrs(n.idx)
-	}
 }
 
 // SetStates sets the states n is in. See [NodeStates].
@@ -756,15 +749,22 @@ func (b *Builder) SetStateStyle(n BuildNode, state NodeStates, d Declaration) {
 	b.markAttrs(n.idx)
 }
 
-// StateStyle returns the declaration of a state, nil when none was set. Call
-// [Builder.Invalidate] after changing it.
-func (b *Builder) StateStyle(n BuildNode, state NodeStates) *Declaration {
+// EditStateStyle calls edit with the declaration layered on n's own while it
+// is in the state (an empty one when none was set) and then marks the node
+// changed. The pointer is valid only during the call. A text node, a stale
+// handle or a state that is not one of [StateFocus], [StateHover] and
+// [StateActive] is left alone and edit is not called.
+func (b *Builder) EditStateStyle(n BuildNode, state NodeStates, edit func(*Declaration)) {
 	x := b.get(n)
 	i := stateIndex(state)
-	if x == nil || i < 0 {
-		return nil
+	if x == nil || x.isText || i < 0 {
+		return
 	}
-	return x.stateStyle[i]
+	if x.stateStyle[i] == nil {
+		x.stateStyle[i] = new(Declaration)
+	}
+	edit(x.stateStyle[i])
+	b.markAttrs(n.idx)
 }
 
 // SetControl makes an element a native control (or, with [ControlNone], an

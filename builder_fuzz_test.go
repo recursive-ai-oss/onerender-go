@@ -91,7 +91,7 @@ func playBuilder(t testing.TB, cmds string) string {
 		case 14:
 			b.SetNaturalSize(n, float64(a), float64(a%7))
 		default:
-			b.Invalidate(n)
+			b.EditDeclaration(n, func(*Declaration) {})
 		}
 	}
 	if _, err := b.Flush(); err != nil {
