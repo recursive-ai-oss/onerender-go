@@ -1,6 +1,10 @@
 package onerender
 
-import "testing"
+import (
+	"fmt"
+	"strings"
+	"testing"
+)
 
 // A length in ch or ex in a property the page does not read again from its
 // declaration (a border width) takes the digit width or x-height of the face
@@ -46,5 +50,31 @@ b</pre><div style="line-height:1.5;font-size:20px"><code id=b>x</code></div></bo
 	}
 	if st := p.Tree().Style(byID(t, p, "b")); !near(st.LineHeight, 30) || !near(st.LineHeightNumber, 1.5) {
 		t.Errorf("code under line-height 1.5 at 20px: line height %v factor %v, want 30 and 1.5", st.LineHeight, st.LineHeightNumber)
+	}
+}
+
+// A declaration invalid at computed-value time raises one invalid-value
+// diagnostic per element, however often the style is computed.
+func TestInvalidDeclarationsRaiseDiagnostics(t *testing.T) {
+	p := newTestPage(t, `<p style="--x:1px;width:var(--x) var(--x)">a</p><p style="--x:2px;width:var(--x) var(--x)">b</p><p style="width:3px">c</p>`, 400, 300)
+	p.Layout()
+	if got := p.DiagnosticReport().Counts[DiagInvalidValue]; got != 2 {
+		t.Errorf("invalid-value diagnostics = %d, want 2", got)
+	}
+}
+
+func BenchmarkInvalidDeclarations1000(b *testing.B) {
+	var sb strings.Builder
+	sb.WriteString("<body>")
+	for i := 0; i < 1000; i++ {
+		fmt.Fprintf(&sb, `<p style="--x:%dpx;width:var(--x) var(--x)">x</p>`, i)
+	}
+	src := sb.String()
+	b.ReportAllocs()
+	for b.Loop() {
+		p := newTestPage(b, src, 800, 600)
+		if p.DiagnosticReport().Counts[DiagInvalidValue] != 1000 {
+			b.Fatal("missing diagnostics")
+		}
 	}
 }

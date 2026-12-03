@@ -112,6 +112,7 @@ func (p *Page) SetViewport(w, h float64) {
 // parent, from its computed style cs.
 func (p *Page) styleOf(n onehtml.Node, cs *onehtml.ComputedStyle, parent NodeID) *Style {
 	st := ComputedFrom(cs, p.opts.DevicePixelRatio)
+	p.noteInvalidDeclarations(n, cs)
 	ps := p.parentStyle(parent)
 	if a, ok := n.Attribute("lang"); ok {
 		st.Lang = trimSpace(a.Value())
