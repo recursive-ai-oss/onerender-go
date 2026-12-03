@@ -242,6 +242,7 @@ func (p *Page) layout(ctx context.Context) error {
 		return nil
 	}
 	p.layouts++
+	p.fpool.passStart = p.fpool.made
 	// An edit that only changed the text of text nodes cannot change what
 	// controls or generated content are made of, unless a control reads its
 	// option or textarea text, or a paged document counts pages and targets.
