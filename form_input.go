@@ -183,9 +183,16 @@ func (p *Page) restyleInteraction() {
 		return
 	}
 	p.styles = ns
-	if root := p.doc.DocumentElement(); root.Valid() {
-		p.syncNodes(root, false)
+	var extra map[int]bool
+	if p.pseudoRules {
+		// Pseudo-element rules can match on the state too, and the cascade
+		// reports only changes of the element's own style.
+		extra = make(map[int]bool, len(p.domNode))
+		for idx := 1; idx < len(p.domNode); idx++ {
+			extra[idx] = true
+		}
 	}
+	p.restyleChanged(false, extra)
 }
 
 // dispatchTrusted builds and dispatches an event the page made.

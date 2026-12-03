@@ -152,8 +152,8 @@ func (p *Page) usedValue(id NodeID, name, computed string) (string, bool) {
 	p.Layout()
 	st := p.tree.Style(id)
 	var fr *Fragment
-	if int(id) < len(p.nodeFrags) {
-		for _, f := range p.nodeFrags[id] {
+	if int(id) < len(p.fragIndex()) {
+		for _, f := range p.fragIndex()[id] {
 			if !f.text && (f.f.Kind == FragBox || f.f.Kind == FragInline) {
 				fr = f.f
 				break

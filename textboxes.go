@@ -16,11 +16,11 @@ type TextBox struct {
 // text, has none. The page lays out first when it needs to.
 func (p *Page) TextBoxes(id NodeID) []TextBox {
 	p.Layout()
-	if p.tree.Kind(id) != NodeText || int(id) >= len(p.nodeFrags) {
+	if p.tree.Kind(id) != NodeText || int(id) >= len(p.fragIndex()) {
 		return nil
 	}
 	var out []TextBox
-	for _, fr := range p.nodeFrags[id] {
+	for _, fr := range p.fragIndex()[id] {
 		out = append(out, TextBox{Text: fr.f.Text, Rect: p.shifted(fr)})
 	}
 	return out
