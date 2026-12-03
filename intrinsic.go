@@ -174,6 +174,9 @@ func (c *layoutCtx) inlineIntrinsic(b *Box) (min, max float64) {
 		line += w
 		if a.kind == aText {
 			chunkTrail, lineTrail = a.trail, a.trail
+			if a.hang > 0 {
+				chunkTrail = a.hang
+			}
 			if a.allSpace {
 				// Spaces after text hang with whatever hung before them; the
 				// text itself stays in the width.

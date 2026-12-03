@@ -1475,6 +1475,12 @@ func parsePaintStyle(st *Style, get func(string) string, getPx func(string) stri
 		if o := get("text-underline-offset"); o != "" && o != "auto" {
 			if v, ok := parsePx(getPx("text-underline-offset")); ok {
 				d.Offset = v
+			} else if n := len(o); n > 1 && o[n-1] == '%' {
+				// A percentage is of the font size (CSS Text Decoration 4
+				// section 3.3).
+				if f, err := strconv.ParseFloat(o[:n-1], 64); err == nil {
+					d.Offset = float64(f*st.FontSize) / 100
+				}
 			}
 		}
 		d.Under = hasWord(get("text-underline-position"), "under")

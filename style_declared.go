@@ -261,6 +261,7 @@ func fixDeclared(st *Style, cs *onehtml.ComputedStyle, parent *Style, styles *on
 		fillFontUnits(&u, fonts, st, false)
 		fillFontUnits(&u, fonts, rootSt, true)
 		reResolveLengths(st, cs, styles, n, u, hasExChUnit)
+		fixBackgroundExCh(st, cs, u)
 	}
 	fixVarEdges(st, cs, styles, n, u)
 	fixVarBorders(st, cs, styles, n, u, dpr)
@@ -332,4 +333,28 @@ func fixDeclared(st *Style, cs *onehtml.ComputedStyle, parent *Style, styles *on
 	case src.Inherited && parent != nil:
 		st.TextIndentHanging, st.TextIndentEachLine = parent.TextIndentHanging, parent.TextIndentEachLine
 	}
+}
+
+// fixBackgroundExCh reads background sizes and positions written in ex or ch
+// again with the element's font, since the cascade leaves them in their own
+// units (CSS Values 4 section 6.1.1).
+func fixBackgroundExCh(st *Style, cs *onehtml.ComputedStyle, u unitCtx) {
+	found := false
+	for _, name := range [...]string{"background-size", "background-position-x", "background-position-y"} {
+		if hasExChUnit(cs.Get(name)) {
+			found = true
+		}
+	}
+	if !found {
+		return
+	}
+	get := func(name string) string {
+		v := cs.Get(name)
+		if hasExChUnit(v) {
+			return pxify(v, u, true)
+		}
+		return v
+	}
+	st.Paint.Layers = st.Paint.Layers[:0:0]
+	parseBackgrounds(&st.Paint, get, st.Color)
 }

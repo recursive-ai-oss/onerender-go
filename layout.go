@@ -63,6 +63,9 @@ type flowIn struct {
 	// autoH makes the block lay out as if its height were auto, so a flex
 	// container can measure the content height of an item.
 	autoH bool
+	// absorbTop drops the box's top margin: clearance on an ancestor already
+	// accounted for it (CSS 2.2 section 8.3.1, margins adjoining a cleared box).
+	absorbTop bool
 	// first carries the ::first-line and ::first-letter styles a parent
 	// hands to its first in-flow block child.
 	first firstStyles
