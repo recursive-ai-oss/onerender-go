@@ -62,6 +62,11 @@ type chainMemo struct {
 	style   FontStyle
 	stretch float64
 	size    float64
+	angle   float64
+	adjust  FontSizeAdjust
+	region  string // cjkRegion of the language
+	vars    []FontVariation
+	noOpsz  bool
 	chain   *fontChain
 }
 
@@ -327,15 +332,16 @@ func (s *fontSet) resolve(st *Style) *fontChain {
 		s.chains, s.sized, s.gen = nil, nil, s.host.gen
 		s.memo = [8]chainMemo{}
 	}
+	region := cjkRegion(st.Lang)
 	for i := range s.memo {
 		m := &s.memo[(s.memoAt+len(s.memo)-i)%len(s.memo)]
-		if m.chain != nil && m.weight == st.FontWeight && m.style == st.FontStyle && m.stretch == st.FontStretch && m.size == st.FontSize && slices.Equal(m.fam, st.FontFamily) {
+		if m.chain != nil && m.weight == st.FontWeight && m.style == st.FontStyle && m.stretch == st.FontStretch && m.size == st.FontSize && m.angle == st.FontObliqueAngle && m.adjust == st.FontSizeAdjust && m.noOpsz == st.FontOpticalNone && m.region == region && slices.Equal(m.fam, st.FontFamily) && slices.Equal(m.vars, st.FontVariations) {
 			return m.chain
 		}
 	}
 	c := s.resolveSlow(st)
 	s.memoAt = (s.memoAt + 1) % len(s.memo)
-	s.memo[s.memoAt] = chainMemo{slices.Clone(st.FontFamily), st.FontWeight, st.FontStyle, st.FontStretch, st.FontSize, c}
+	s.memo[s.memoAt] = chainMemo{slices.Clone(st.FontFamily), st.FontWeight, st.FontStyle, st.FontStretch, st.FontSize, st.FontObliqueAngle, st.FontSizeAdjust, region, slices.Clone(st.FontVariations), st.FontOpticalNone, c}
 	return c
 }
 
