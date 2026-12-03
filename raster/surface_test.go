@@ -49,7 +49,7 @@ func TestDrawAcceptsOtherSurfaces(t *testing.T) {
 	for y := 0; y < 90; y++ {
 		for x := 0; x < 120; x++ {
 			w := want.NRGBAAt(x, y)
-			if g := rgba.RGBAAt(x, y); g != (color.RGBA{w.R, w.G, w.B, w.A}) {
+			if g := rgba.RGBAAt(x, y); g != color.RGBA(w) {
 				t.Fatalf("RGBA pixel (%d,%d) = %v, want %v", x, y, g, w)
 			}
 		}

@@ -217,7 +217,7 @@ func ExampleFaceKey() {
 	for i, it := range l.All() {
 		if it.Kind == onerender.ItemGlyphRun {
 			run := l.RunOf(i)
-			fmt.Println(run.Face.Family, onerender.FaceKey(run.Face) == onerender.FaceKey(run.Face))
+			fmt.Println(run.Face.Family, onerender.FaceKey(run.Face) != 0)
 		}
 	}
 	// Output: liberation sans true
