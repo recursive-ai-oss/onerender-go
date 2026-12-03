@@ -184,7 +184,7 @@ func parseComputedWith(st *Style, cs *onehtml.ComputedStyle, get func(string) st
 	}
 	st.LineBreakAnywhere = get("line-break") == "anywhere"
 	st.LineBreak = parseLineBreak(get("line-break"))
-	st.Hyphens = uint8(enumIndex(get("hyphens"), "manual", "none", "auto"))
+	st.Hyphens = Hyphens(enumIndex(get("hyphens"), "manual", "none", "auto"))
 	st.TextTransform = TextTransform(enumIndex(get("text-transform"), "none", "capitalize", "uppercase", "lowercase"))
 	if ts := getPx("tab-size"); ts != "" {
 		if v, err := strconv.ParseFloat(ts, 64); err == nil {
@@ -203,7 +203,7 @@ func parseComputedWith(st *Style, cs *onehtml.ComputedStyle, get func(string) st
 	st.Content = get("content")
 	st.Contain = containBits(get("contain"))
 	if get("list-style-position") == "inside" {
-		st.ListStylePosition = 1
+		st.ListStylePosition = ListStylePositionInside
 	}
 	st.ListStyleType = get("list-style-type")
 	st.Isolation = get("isolation") == "isolate"
@@ -625,32 +625,24 @@ func snapBorder(w, dpr float64) float64 {
 	return d / dpr
 }
 
-// Bits of [Style].Contain (CSS Containment 2 section 2).
-const (
-	containSize uint8 = 1 << iota
-	containLayout
-	containPaint
-	containStyle
-)
-
 // containBits reads a computed contain value; strict and content stand for
 // their longhand lists.
-func containBits(v string) uint8 {
-	var b uint8
+func containBits(v string) Containment {
+	var b Containment
 	for _, w := range splitWords(v) {
 		switch w {
 		case "size":
-			b |= containSize
+			b |= ContainSize
 		case "layout":
-			b |= containLayout
+			b |= ContainLayout
 		case "paint":
-			b |= containPaint
+			b |= ContainPaint
 		case "style":
-			b |= containStyle
+			b |= ContainStyle
 		case "strict":
-			b |= containSize | containLayout | containPaint
+			b |= ContainSize | ContainLayout | ContainPaint
 		case "content":
-			b |= containLayout | containPaint
+			b |= ContainLayout | ContainPaint
 		}
 	}
 	return b

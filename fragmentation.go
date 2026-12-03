@@ -26,6 +26,19 @@ const (
 	FragmentPages
 )
 
+// BreakLevel says what a break violates. The zero value is nothing.
+type BreakLevel uint8
+
+// The break levels, from best to worst.
+const (
+	// BreakLevelNone violates nothing.
+	BreakLevelNone BreakLevel = iota
+	// BreakLevelOrphansWidows breaks only the orphans and widows counts.
+	BreakLevelOrphansWidows
+	// BreakLevelAvoid breaks an avoid value.
+	BreakLevelAvoid
+)
+
 // BreakPoint is a place between two pieces of content where a strip may be
 // cut. Positions are block offsets from the top of the strip.
 type BreakPoint struct {
@@ -35,9 +48,8 @@ type BreakPoint struct {
 	End, Start float64
 	// Forced marks a break the style demands.
 	Forced bool
-	// Level says what the break violates: 0 nothing, 1 only orphans and
-	// widows, 2 an avoid value (CSS Fragmentation 3 section 4.4).
-	Level uint8
+	// Level says what the break violates (CSS Fragmentation 3 section 4.4).
+	Level BreakLevel
 	// grp, k, n, orph and wid describe a break between lines: the lines of
 	// the block are group grp (1-based into Fragmenter.groups), the break
 	// follows line k of n. Orphans and widows count the lines in the
@@ -144,7 +156,7 @@ func isMonolithicIn(f *Fragment, kind FragmentationKind) bool {
 	// A box with size containment lays out as if empty, so its pieces cannot
 	// be told apart across a break (observed in browsers; CSS Containment 2
 	// section 3.1).
-	return st.Contain&containSize != 0
+	return st.Contain&ContainSize != 0
 }
 
 // blocksInOrder reports whether fragments are in top-to-bottom order.
@@ -334,9 +346,9 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 				}
 				switch {
 				case cur.avoid:
-					p.Level = 2
+					p.Level = BreakLevelAvoid
 				case n < orph+wid && (k < orph || n-k < wid):
-					p.Level = 2
+					p.Level = BreakLevelAvoid
 				default:
 					p.grp, p.k, p.n, p.orph, p.wid = int32(len(fr.groups)), int32(k), int32(n), int32(orph), int32(wid)
 				}
@@ -399,7 +411,7 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 			if kind == FragmentPages && (isHeaderOrFooter(a.frags[0]) || isHeaderOrFooter(b.frags[0])) {
 				// A header stays with the first row and a footer with the
 				// last.
-				p.Level = 2
+				p.Level = BreakLevelAvoid
 			}
 			va := unitEdgeValue(a.frags, false, kind)
 			vb := unitEdgeValue(b.frags, true, kind)
@@ -419,7 +431,7 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 					p.Start = p.End
 				}
 			case cur.avoid || isAvoidBreak(va, kind) || isAvoidBreak(vb, kind):
-				p.Level = 2
+				p.Level = BreakLevelAvoid
 			}
 			if kind == FragmentPages && !p.Forced && b.frags[0].Box != nil && b.frags[0].Box.Style.IsGridContainer() {
 				// The margin before a grid container pushed whole onto the next
@@ -616,10 +628,10 @@ func (fr *Fragmenter) index() {
 		if p.grp != 0 {
 			fr.dynamic = true
 		}
-		if !p.Forced && p.Level == 0 {
+		if !p.Forced && p.Level == BreakLevelNone {
 			l0 = int32(i)
 		}
-		if !p.Forced && p.Level <= 1 {
+		if !p.Forced && p.Level <= BreakLevelOrphansWidows {
 			l1 = int32(i)
 		}
 		fr.prevL0[i], fr.prevL1[i] = l0, l1
@@ -637,7 +649,7 @@ type Cut struct {
 	Side BreakValue
 	// Level is the level of the break that ended it (2 when the content
 	// overflowed because nothing could break).
-	Level uint8
+	Level BreakLevel
 	// Overflow is true when content stuck out past the fragmentainer.
 	Overflow bool
 }
@@ -704,7 +716,7 @@ func (fr *Fragmenter) nextRaw(start, h float64, last bool, from int) (cut Cut, n
 			fr.cutShort = last && (fr.length > limit+fragEps || forcedAhead)
 			return Cut{Start: start, End: math.Max(math.Max(fr.length, fr.contentEnd), start)}, 0, true, 0
 		} else {
-			bestIdx, bestLevel := -1, uint8(3)
+			bestIdx, bestLevel := -1, BreakLevel(3)
 			if hi >= lo && lo < n && fr.dynamic {
 				// Lines break rules depend on where the fragmentainer starts.
 				first1 := -1
@@ -770,7 +782,7 @@ func (fr *Fragmenter) nextRaw(start, h float64, last bool, from int) (cut Cut, n
 						return Cut{Start: start, End: fr.length, Overflow: fr.length > limit+fragEps}, 0, true, 0
 					}
 					p := fr.points[k]
-					cut.End, next, cut.Level, cut.Overflow = p.End, p.Start, 2, true
+					cut.End, next, cut.Level, cut.Overflow = p.End, p.Start, BreakLevelAvoid, true
 					return cut, next, false, cursor
 				}
 				if limit >= fr.contentEnd-fragEps {
@@ -781,7 +793,7 @@ func (fr *Fragmenter) nextRaw(start, h float64, last bool, from int) (cut Cut, n
 				// overflow shows on the pages it reaches (CSS Fragmentation 3
 				// section 4.1; observed in browsers). Content after the box
 				// moves to a fragmentainer of its own.
-				cut.End, next, cut.Level, cut.Overflow = limit, limit, 2, true
+				cut.End, next, cut.Level, cut.Overflow = limit, limit, BreakLevelAvoid, true
 			}
 		}
 		if next <= start+fragEps && !(cut.Forced && cursor >= 0) {
@@ -839,7 +851,7 @@ func (fr *Fragmenter) tableAround(y float64) *tableRepeat {
 // levelAt returns the level of point k for a fragmentainer that starts at
 // start: lines before the break within it and lines after it count against
 // orphans and widows (CSS Fragmentation 3 section 3.3).
-func (fr *Fragmenter) levelAt(k int, start float64) uint8 {
+func (fr *Fragmenter) levelAt(k int, start float64) BreakLevel {
 	p := &fr.points[k]
 	if p.grp == 0 {
 		return p.Level
@@ -855,11 +867,11 @@ func (fr *Fragmenter) levelAt(k int, start float64) uint8 {
 
 // roomAt reports whether the strip may be cut at y inside empty space, and
 // how bad that is (0 clean, 2 inside an avoid box).
-func (fr *Fragmenter) roomAt(y, start float64) (bool, uint8) {
+func (fr *Fragmenter) roomAt(y, start float64) (bool, BreakLevel) {
 	k := sort.Search(len(fr.rooms), func(i int) bool { return fr.rooms[i].lo >= y }) - 1
 	// Rooms of side-by-side boxes overlap; walk back while an earlier room
 	// can still reach y.
-	found, level := false, uint8(2)
+	found, level := false, BreakLevelAvoid
 	for ; k >= 0 && fr.reach[k] > y+fragEps; k-- {
 		r := fr.rooms[k]
 		if y > r.lo+fragEps && y < r.hi-fragEps && y > start+fragEps {
@@ -900,7 +912,7 @@ func (fr *Fragmenter) Balance(n int, limit float64) float64 {
 		}
 		if strict {
 			for _, c := range cuts {
-				if c.Overflow || (!c.Forced && c.Level > 0) {
+				if c.Overflow || (!c.Forced && c.Level > BreakLevelNone) {
 					return false
 				}
 			}

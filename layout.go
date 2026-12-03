@@ -91,7 +91,7 @@ type cacheKey struct {
 	// sub hashes the tracks a parent grid imposes on a subgrid.
 	sub uint64
 	// wa is the parent's -webkit- text-align, which moves block children.
-	wa    uint8
+	wa    WebkitAlign
 	first firstStyles
 }
 

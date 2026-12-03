@@ -273,6 +273,53 @@ const (
 	BoxSizingBorder
 )
 
+// Hyphens is the computed hyphens property (CSS Text 3 section 5.1). The zero
+// value is manual.
+type Hyphens uint8
+
+// The hyphens values.
+const (
+	HyphensManual Hyphens = iota
+	HyphensNone
+	HyphensAuto
+)
+
+// ListStylePosition is the computed list-style-position (CSS Lists 3 section
+// 3.2). The zero value is outside.
+type ListStylePosition uint8
+
+// The list-style-position values.
+const (
+	ListStylePositionOutside ListStylePosition = iota
+	ListStylePositionInside
+)
+
+// Containment is the set of containment types of the contain property (CSS
+// Containment 2 section 2), as bits. The zero value is none; strict and
+// content are the bit sets they stand for.
+type Containment uint8
+
+// The containment bits.
+const (
+	ContainSize Containment = 1 << iota
+	ContainLayout
+	ContainPaint
+	ContainStyle
+)
+
+// WebkitAlign is the -webkit-left, -webkit-center or -webkit-right keyword of
+// text-align, which also moves block-level children. The zero value is any
+// other text-align.
+type WebkitAlign uint8
+
+// The -webkit- alignment keywords.
+const (
+	WebkitAlignNone WebkitAlign = iota
+	WebkitAlignLeft
+	WebkitAlignRight
+	WebkitAlignCenter
+)
+
 // Color is an sRGB colour with straight alpha, components in 0..1. It is a
 // [image/color.Color]; [ColorFrom] converts the other way.
 type Color struct{ R, G, B, A float32 }
@@ -381,10 +428,8 @@ type Style struct {
 	TextIndent                            Length
 	TextIndentHanging, TextIndentEachLine bool
 	TextAlign                             TextAlign
-	// WebkitAlign is the -webkit-left, -webkit-center or -webkit-right
-	// keyword of text-align (1, 2 or 3 as the keyword), which also moves
-	// block-level children; 0 for any other value.
-	WebkitAlign uint8
+	// WebkitAlign is the -webkit- keyword of text-align, if it is one.
+	WebkitAlign WebkitAlign
 	// WebkitOwn is set when the box itself sets that keyword; only then does
 	// it move its block-level children (observed in browsers: a table inside
 	// a centred cell is centred, an image inside a table nested in it is not).
@@ -396,7 +441,7 @@ type Style struct {
 	WordBreak            WordBreak
 	LineBreakAnywhere    bool
 	LineBreak            LineBreak
-	Hyphens              uint8 // 0 manual, 1 none, 2 auto
+	Hyphens              Hyphens
 	TextTransform        TextTransform
 	TabSize              float64 // px per tab stop when TabSizeIsLength, else spaces
 	TabSizeIsLength      bool
@@ -409,11 +454,11 @@ type Style struct {
 	TransformOrigin   [2]Length
 	BorderRadius      [4][2]Length // top-left, top-right, bottom-right, bottom-left; horizontal, vertical
 	Content           string       // the computed content property
-	ListStylePosition uint8        // 0 outside, 1 inside
+	ListStylePosition ListStylePosition
 	ListStyleType     string
 	Isolation         bool
 	ClipPath          string
-	Contain           uint8
+	Contain           Containment
 	// ScrollbarWidth and ScrollbarGutter are the scrollbar-width and
 	// scrollbar-gutter values; ContainsFixed marks a box that is the
 	// containing block of fixed-position descendants (filter, will-change,

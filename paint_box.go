@@ -300,7 +300,7 @@ func (q *painter) paintOutline(op *paintOp) {
 
 // ---- backgrounds ----
 
-func (q *painter) areaRect(g *boxGeom, a uint8) (Rect, Radii) {
+func (q *painter) areaRect(g *boxGeom, a Area) (Rect, Radii) {
 	switch a {
 	case AreaPadding:
 		return g.pb, g.rp
@@ -360,12 +360,12 @@ func layerSize(ly *BgLayer, area Rect, nw, nh float64, hasNat bool) (w, h float6
 	if hasNat && nw > 0 && nh > 0 {
 		ratio = nw / nh
 	}
-	if ly.SizeKw == 1 || ly.SizeKw == 2 {
+	if ly.SizeKw == SizeCover || ly.SizeKw == SizeContain {
 		if ratio == 0 {
 			return area.W, area.H
 		}
 		sw, sh := area.W, area.W/ratio
-		if (ly.SizeKw == 2) == (sh > area.H) {
+		if (ly.SizeKw == SizeContain) == (sh > area.H) {
 			sw, sh = area.H*ratio, area.H
 		}
 		return sw, sh
@@ -405,7 +405,7 @@ func layerSize(ly *BgLayer, area Rect, nw, nh float64, hasNat bool) (w, h float6
 
 // tileAxis places the tiles of one axis: the position of the first tile, the
 // tile size and the gap between tiles (CSS Backgrounds 3 sections 3.4 to 3.6).
-func tileAxis(origin, avail, size float64, pos BgPos, rep uint8) (start, sz, gap float64) {
+func tileAxis(origin, avail, size float64, pos BgPos, rep Repeat) (start, sz, gap float64) {
 	sz = size
 	switch rep {
 	case RepeatRound:
@@ -566,7 +566,7 @@ func (q *painter) paintReplaced(op *paintOp) {
 	switch ps.ObjectFit {
 	case 1, 2:
 		s := math.Min(box.W/nw, box.H/nh)
-		if ps.ObjectFit == 2 {
+		if ps.ObjectFit == ObjectFitCover {
 			s = math.Max(box.W/nw, box.H/nh)
 		}
 		dw, dh = nw*s, nh*s

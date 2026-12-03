@@ -11,7 +11,7 @@ func (p *Page) markerStyle(item *Box, mn *node) (ms *Style, outside, ok bool) {
 	}
 	c := *mn.style
 	ms = &c
-	outside = ist.ListStylePosition == 0
+	outside = ist.ListStylePosition == ListStylePositionOutside
 	content := trimSpace(c.Content)
 	typ := ist.ListStyleType
 	if content == "none" || (content == "normal" || content == "") && (typ == "none" || typ == "\"\"" || typ == "''") {
