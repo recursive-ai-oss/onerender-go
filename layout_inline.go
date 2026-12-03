@@ -63,7 +63,10 @@ type atom struct {
 	p           *piece
 	w           float64
 	trail       float64
+	hang        float64 // preserved spaces that hang at a wrap and do not count toward min-content
+	hangSp      int     // how many spaces hang
 	spaces      int
+	nbsp        int // no-break spaces, which justification stretches like spaces
 	breakBefore bool
 	allSpace    bool
 	level       uint8
@@ -316,7 +319,7 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 			prevSpace = true
 			letterPending = false
 			pa.items = append(pa.items, item{kind: itBreak, box: ch, st: styleOf(ch.Style), s: start, e: len(pa.ps), parent: parentItem()})
-		case ch.Kind == BoxInline:
+		case ch.Kind == BoxInline || emptyRubyBox(ch):
 			st := styleOf(ch.Style)
 			startW := 0.0
 			if !ch.Continuation {
@@ -402,10 +405,25 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 					pa.brk[o] &^= 1
 				}
 			}
+			if st.Collapse == CollapseBreakSpaces && !st.NoWrap {
+				// A soft wrap opportunity follows every preserved space, even
+				// between spaces (CSS Text 3 section 5.1, break-spaces).
+				for o := it.s + 1; o <= it.e && o < len(pa.ps); o++ {
+					if pa.ps[o-1] == ' ' && pa.ps[o] != '\n' {
+						pa.brk[o] |= 1
+					}
+				}
+			}
 			if st.WordBreak == WordBreakBreakAll || st.LineBreakAnywhere {
 				c.ts.graphs = c.ts.seg.AppendGraphemeBreaks(c.ts.graphs[:0], string(pa.ps[it.s:it.e]))
+				if it.s > 0 && (st.LineBreakAnywhere || !breakAllKeeps(pa.ps, it.s)) {
+					pa.brk[it.s] |= 1
+				}
 				for _, g := range c.ts.graphs {
 					if o := it.s + g; o < it.e {
+						if !st.LineBreakAnywhere && breakAllKeeps(pa.ps, o) {
+							continue
+						}
 						pa.brk[o] |= 1
 					}
 				}
@@ -689,12 +707,32 @@ func (c *layoutCtx) trailInfo(pa *para, it *item, a *atom) {
 	for o := a.s; o < a.e; o++ {
 		if pa.ps[o] != ' ' {
 			allSpace = false
+			if pa.ps[o] == 0xA0 && o > a.s && pa.ps[o-1] == 0xC2 {
+				a.nbsp++
+			}
 		} else {
 			a.spaces++
 		}
 	}
 	a.allSpace = allSpace && it.collapsible
 	if !it.collapsible {
+		if it.st.NoWrap || it.st.Collapse != CollapsePreserve && it.st.Collapse != CollapsePreserveSpaces {
+			return
+		}
+		// Preserved spaces before the end of a line hang (CSS Text 3 section
+		// 4.1.3): they stay out of the min-content size.
+		o := a.e
+		if o > a.s && pa.ps[o-1] == '\n' {
+			o--
+		}
+		end := o
+		for o > a.s && pa.ps[o-1] == ' ' {
+			o--
+		}
+		if o < end {
+			a.hang = a.p.xAt(end) - a.p.xAt(o)
+			a.hangSp = end - o
+		}
 		return
 	}
 	o := a.e
@@ -931,6 +969,14 @@ func (c *layoutCtx) fillLine(pa *para, i int, avail float64, openStack []int) (e
 				// spaces after spaces (or after a word's own trailing space)
 				// hang together at the line end
 				pendTrail = prevTrail + a.w
+			}
+			if a.hang > 0 {
+				// Preserved spaces at the end of a line hang and never make
+				// it overflow (CSS Text 3 section 4.1.3).
+				pendTrail = a.hang
+				if a.hang >= a.w-1e-9 {
+					pendTrail += prevTrail
+				}
 			}
 		} else if a.w != 0 || a.kind == aAtomic {
 			pendTrail = 0
@@ -1219,4 +1265,30 @@ func emptyLineAlignX(st *Style, rtl bool, x, w float64) float64 {
 		return x + w
 	}
 	return x
+}
+
+// breakAllKeeps reports whether word-break: break-all leaves the position o
+// unbroken. The keyword adds opportunities between letters, but the break
+// rules for spaces, closing punctuation and glue still hold (CSS Text 3
+// section 5.2, UAX #14 rules LB7, LB8, LB11 to LB13).
+func breakAllKeeps(ps []byte, o int) bool {
+	next, _ := utf8.DecodeRune(ps[o:])
+	prev, _ := utf8.DecodeLastRune(ps[:o])
+	switch next {
+	case ' ', '\t', '\n', '\u00a0', '\u3000', '\u200b', '\u2060', '\ufeff', '\u200d', '\u200c',
+		')', ']', '}', '!', '?', ',', '.', ':', ';', '/', '-', '\u2010', '\u2013', '\u3001', '\u3002', '\uff09', '\u300d':
+		return true
+	}
+	switch prev {
+	case '(', '[', '{', '\u00a0', '\u2060', '\u200d', '\ufeff', '\u3008', '\u300c', '\uff08':
+		return true
+	}
+	return false
+}
+
+// emptyRubyBox reports whether ch is a ruby container with no content. It
+// takes part in the line as an inline box, so an empty line stays empty
+// (CSS Inline 3 section 3, empty inline boxes; observed in browsers).
+func emptyRubyBox(ch *Box) bool {
+	return ch.Kind == BoxBlock && ch.Atomic && !ch.OutOfFlow && ch.Style.Display == DisplayRuby && len(ch.Children) == 0
 }

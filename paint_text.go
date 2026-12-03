@@ -94,6 +94,18 @@ func (q *painter) paintText(op *paintOp) {
 		}
 		if hasCut && cut.ell != nil {
 			er := cut.ell
+			// The ellipsis takes its baseline and colour from the block
+			// container, not from the inline box it replaces text of (CSS
+			// Overflow 4 section 3.3).
+			ebase, ecol, emet := base, col, met
+			if line, off := lineAbove(f); line != nil && line.parent != nil && line.parent.Box != nil {
+				cst := line.parent.Box.Style
+				emet = q.p.fonts.resolve(cst).metrics(cst.FontSize)
+				ebase = op.y - off + line.baseline
+				if shadow == 0 {
+					ecol = cst.Color
+				}
+			}
 			xs := make([]float64, len(er.Glyphs))
 			cl := make([]int32, len(er.Glyphs))
 			w := 0.0
@@ -107,9 +119,9 @@ func (q *painter) paintText(op *paintOp) {
 				part = partTextShadow
 			}
 			l.DrawGlyphRun(q.uid(node, part, seq*8+7+shadow*2048), GlyphRunSpec{
-				Face: er.Face, Size: er.Size, Origin: [2]float64{pen, base + dy}, Color: col,
+				Face: er.Face, Size: er.Size, Origin: [2]float64{pen, ebase + dy}, Color: ecol,
 				Glyphs: er.Glyphs, X: xs, Clusters: cl, Text: cut.ellText, Blur: blur,
-				Bounds: Rect{pen, base + dy - met.ascent, w, met.ascent + met.descent},
+				Bounds: Rect{pen, ebase + dy - emet.ascent, w, emet.ascent + emet.descent},
 			})
 		}
 	}
@@ -270,4 +282,17 @@ func (q *painter) decoLine(owner NodeID, s *DecorationSpec, kind uint8, x, top, 
 	default:
 		fill(Rect{x, top, w, thick})
 	}
+}
+
+// lineAbove finds the line fragment holding f and how far below the line's
+// top f's own top lies.
+func lineAbove(f *Fragment) (*Fragment, float64) {
+	off := 0.0
+	for g := f; g != nil; g = g.parent {
+		if g.Kind == FragLine {
+			return g, off
+		}
+		off += g.Y
+	}
+	return nil, 0
 }
