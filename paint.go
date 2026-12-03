@@ -144,6 +144,9 @@ type openScope struct {
 func (p *Page) Paint(l *DisplayList, opts PaintOptions) error {
 	p.Layout()
 	l.Clear()
+	if p.anim != nil {
+		p.anim.beginPaint()
+	}
 	q := &painter{p: p, l: l, dpr: p.opts.DevicePixelRatio, tags: opts.Tags}
 	if q.dpr <= 0 {
 		q.dpr = 1
@@ -161,6 +164,9 @@ func (p *Page) Paint(l *DisplayList, opts PaintOptions) error {
 	q.paintContext(p.root, 0, 0, nil)
 	for len(q.open) > 0 {
 		q.popOpen()
+	}
+	if p.anim != nil {
+		p.anim.endPaint()
 	}
 	return l.Validate()
 }
@@ -319,6 +325,12 @@ func (q *painter) paintContext(f *Fragment, ox, oy float64, sc *scopeNode) {
 	q.floor = len(q.open)
 	l := q.l
 	l.SetNode(f.Node)
+	var cHasT, cPlain bool
+	cPlain = !isRoot
+	if q.p.anim != nil && !isRoot {
+		persp := f.parent != nil && f.parent.Box != nil && f.parent.Kind == FragBox && f.parent.Box.Style.Paint.Perspective > 0
+		cPlain = !persp && !uses3D(st.Transform) && !st.Paint.BackfaceHidden
+	}
 	if !isRoot && st.Transform != "" {
 		if q.paintHiddenBack(f, x, y) {
 			q.floor = saveFloor
@@ -332,11 +344,16 @@ func (q *painter) paintContext(f *Fragment, ox, oy float64, sc *scopeNode) {
 			}
 		} else {
 			m := boxTransform(f, x, y)
-			push(ItemPushTransform, l.PushTransform(q.uid(f.Node, partEffect, 0), Matrix(m)) == nil)
+			cHasT = l.PushTransform(q.uid(f.Node, partEffect, 0), Matrix(m)) == nil
+			push(ItemPushTransform, cHasT)
 		}
 	}
 	ps := &st.Paint
-	needGroup := st.Opacity < 1 || ps.Blend != BlendNormal || (st.Isolation && !isRoot) || hostScopeIsNew(f)
+	gOther := ps.Blend != BlendNormal || (st.Isolation && !isRoot) || hostScopeIsNew(f)
+	needGroup := st.Opacity < 1 || gOther
+	if q.p.anim != nil {
+		q.p.anim.recordPaint(f, x, y, cPlain, cHasT, needGroup, gOther)
+	}
 	if needGroup {
 		op := math.Min(math.Max(st.Opacity, 0), 1)
 		push(ItemPushGroup, l.PushGroup(q.uid(f.Node, partEffect, 1), op, ps.Blend) == nil)

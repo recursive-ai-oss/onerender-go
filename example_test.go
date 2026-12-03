@@ -84,3 +84,30 @@ func ExampleParseLength() {
 	fmt.Println(l.Resolve(200))
 	// Output: 90
 }
+
+// Animate by transform and patch the display list a frame at a time: nothing
+// is laid out, and the list only needs painting again when an animation
+// starts or stops in a way that adds or removes a scope.
+func ExamplePage_PatchAnimations() {
+	doc, _ := onehtml.ParseBytes([]byte(`<style>
+ @keyframes slide { from { transform: translateX(0) } to { transform: translateX(100px) } }
+ #box { position: absolute; width: 20px; height: 20px; animation: slide 1s linear forwards }
+</style><div id=box></div>`))
+	page := onerender.NewPage(onerender.Options{Width: 300, Height: 200})
+	_ = page.LoadDocument(doc)
+	list := onerender.NewDisplayList()
+	_ = page.Paint(list, onerender.PaintOptions{})
+	layouts := page.LayoutCount()
+
+	page.SetTime(250)
+	needPaint := page.PatchAnimations(list, nil)
+	for i := 0; i < list.Len(); i++ {
+		if it := list.Item(i); it.Kind == onerender.ItemPushTransform {
+			fmt.Println("translate x:", it.Matrix[4])
+		}
+	}
+	fmt.Println("needs paint:", needPaint, "laid out again:", page.LayoutCount() != layouts)
+	// Output:
+	// translate x: 25
+	// needs paint: false laid out again: false
+}
