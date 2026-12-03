@@ -114,10 +114,11 @@ func NewWriterContext(ctx context.Context, opt Options) (*Writer, error) {
 	kids = root.Array("Kids")
 	w := &Writer{
 		opt: opt, doc: doc, kids: kids, root: root, rootRef: root.Ref(),
-		fonts: newPlainFonts(), fontNames: map[*onerender.FontFace]string{}, images: map[onerender.ImageHandle]*imgRes{},
+		fonts: nil, fontNames: map[*onerender.FontFace]string{}, images: map[onerender.ImageHandle]*imgRes{},
 		gs: map[string]gsEntry{}, names: map[string]int{}, st: newStructure(),
 		dests: map[string]destRec{}, declared: map[string]bool{}, diagSeen: map[string]bool{}, ctx: ctx,
 	}
+	w.fonts = newEmbeddedFonts(w.diag)
 	return w, nil
 }
 
