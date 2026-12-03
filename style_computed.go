@@ -115,6 +115,7 @@ func parseComputedWith(st *Style, cs *onehtml.ComputedStyle, get func(string) st
 		st.FontStyle = FontStyleItalic
 	case hasPrefix(fs, "oblique"):
 		st.FontStyle = FontStyleOblique
+		st.FontObliqueAngle = parseObliqueAngle(fs)
 	}
 	st.FontStretch = parseStretch(get("font-stretch"))
 	vget := fontVariantGet(get)
@@ -623,4 +624,22 @@ func containBits(v string) uint8 {
 		}
 	}
 	return b
+}
+
+// parseObliqueAngle reads the angle of a computed font-style of the form
+// "oblique" or "oblique <angle>deg"; 14 when none is written.
+func parseObliqueAngle(fs string) float64 {
+	rest := trimSpace(fs[len("oblique"):])
+	if rest == "" {
+		return defaultOblique
+	}
+	f := splitFields(rest)
+	if len(f) == 0 || !(len(f[0]) > 3 && f[0][len(f[0])-3:] == "deg") {
+		return defaultOblique
+	}
+	v, err := strconv.ParseFloat(f[0][:len(f[0])-3], 64)
+	if err != nil || v < -90 || v > 90 {
+		return defaultOblique
+	}
+	return v
 }

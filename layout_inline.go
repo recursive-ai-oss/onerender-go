@@ -541,11 +541,11 @@ func (c *layoutCtx) layoutAtomic(b *Box, it *item, in inlineIn) {
 // shapeItems shapes every text item into pieces and builds the atoms.
 func (c *layoutCtx) buildAtoms(pa *para) {
 	runeAt := func(o int) int { return int(pa.runeIdx[o]) }
+	c.shapeItems(pa, runeAt)
 	for i := range pa.items {
 		it := &pa.items[i]
 		switch it.kind {
 		case itText:
-			it.pieces = c.shapePieces(pa.ps, it.s, it.e, it.st, pa.levels, runeAt, nil)
 			for _, p := range it.pieces {
 				start := p.s
 				xs := 0.0

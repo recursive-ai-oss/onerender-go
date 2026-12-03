@@ -103,6 +103,16 @@ func (p *Page) styleOf(n onehtml.Node, cs *onehtml.ComputedStyle, parent NodeID)
 		st.Bidi = unicodeBidiOf(v)
 	}
 	ps := p.parentStyle(parent)
+	if a, ok := n.Attribute("lang"); ok {
+		st.Lang = trimSpace(a.Value())
+	} else if ps != nil {
+		st.Lang = ps.Lang
+	}
+	if src, ok := cs.Source("text-autospace"); ok && !src.Initial && !src.Inherited {
+		st.TextAutospace = parseTextAutospace(cs.Get("text-autospace"))
+	} else if ps != nil {
+		st.TextAutospace = ps.TextAutospace
+	}
 	fixMonospaceSize(st, cs, ps, p.styles, n)
 	fixDeclared(st, cs, ps, p.styles, n, p.fonts, p.exch, p.opts.DevicePixelRatio, p.opts.Width, p.opts.Height)
 	fixFlexBasis(st, cs, p.opts.Width, p.opts.Height)
@@ -419,7 +429,7 @@ func subtreeUsesExCh(n onehtml.Node) bool {
 // the element dirty.
 func attrQuiet(name string) bool {
 	switch name {
-	case "class", "id", "style", "title", "lang":
+	case "class", "id", "style", "title":
 		return true
 	}
 	return false

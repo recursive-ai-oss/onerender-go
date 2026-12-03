@@ -522,9 +522,6 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		f.absX = p.x0
 		f.W = math.Max(0, p.x1-p.x0)
 		ba, bd := p.m.ascent, p.m.descent
-		if c.fonts.resolve(pa.items[p.item].st).listless && caA[p.item] > 0 {
-			ba, bd = caA[p.item], caD[p.item]
-		}
 		f.absY = baseY + p.off - ba - pt - bt
 		f.H = ba + bd + pt + pb + bt + bb
 		if !hasContent && f.W == 0 && pt+pb+bt+bb == 0 {
@@ -599,10 +596,6 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 			f.absX = xs[k]
 			f.W = ww
 			tm := c.metricsFor(it.st)
-			if ch := c.fonts.resolve(it.st); a.p != nil && ch.listless && a.p.face != ch.primary {
-				fm := a.p.face.metricsAt(a.p.size)
-				tm.ascent, tm.descent = fm.ascent, fm.descent
-			}
 			pOff := 0.0
 			if it.parent >= 0 {
 				pOff = pieces[it.parent].off

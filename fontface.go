@@ -15,6 +15,7 @@ type docFace struct {
 	srcs      []fontSrc
 	wMin      float64
 	wMax      float64
+	wSet      bool // the rule has a font-weight descriptor
 	sMin      float64
 	sMax      float64
 	style     FaceStyle
@@ -138,7 +139,7 @@ func parseFontFaceRule(r onehtml.Rule) (*docFace, bool) {
 			}
 		case "font-weight":
 			if lo, hi, ok := parseWeightRange(v); ok {
-				d.wMin, d.wMax = lo, hi
+				d.wMin, d.wMax, d.wSet = lo, hi, true
 			}
 		case "font-style":
 			if st, lo, hi, ok := parseFaceStyle(v); ok {
@@ -211,7 +212,17 @@ func (d *docFace) load(s *fontSet) *FontFace {
 		ff.style, ff.oMin, ff.oMax = d.style, d.oMin, d.oMax
 		ff.ranges, ff.over, ff.order = d.ranges, d.over, d.order
 		ff.insts = nil
-		ff.fallback = false
+		ff.fallback, ff.webFont = false, true
+		if !d.wSet {
+			// Without a font-weight descriptor a variable font keeps its own
+			// weight range (observed in browsers), so a bold request sets the
+			// wght axis instead of being clamped to normal.
+			for _, ax := range ff.varAxes {
+				if ax.Tag.String() == "wght" {
+					ff.wMin, ff.wMax = float64(ax.Min), float64(ax.Max)
+				}
+			}
+		}
 		ff.sync()
 		d.face, d.state = &ff, 1
 		return d.face

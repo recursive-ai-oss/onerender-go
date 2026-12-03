@@ -444,13 +444,35 @@ func reResolveLengths(st *Style, cs *onehtml.ComputedStyle, styles *onehtml.Styl
 	redo("flex-basis", &st.Flex.Basis)
 }
 
-// hasExChUnit reports whether text holds a length in ex or ch, whose size
-// the cascade can only estimate without the font.
+// hasExChUnit reports whether text holds a length in a font-measured unit
+// (ex, ch, cap, ic, lh and their root-prefixed forms), whose size the
+// cascade can only estimate without the font.
 func hasExChUnit(s string) bool {
-	for i := 1; i+1 < len(s); i++ {
-		if (s[i] == 'e' && s[i+1] == 'x' || s[i] == 'c' && s[i+1] == 'h') && (s[i-1] >= '0' && s[i-1] <= '9' || s[i-1] == '.') && (i+2 >= len(s) || !isAlpha(s[i+2])) {
-			return true
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c < '0' || c > '9' {
+			if c != '.' || i+1 >= len(s) || s[i+1] < '0' || s[i+1] > '9' {
+				continue
+			}
 		}
+		if i > 0 && (isAlpha(s[i-1]) || s[i-1] == '-' && i > 1 && isAlpha(s[i-2]) || s[i-1] == '_') {
+			continue
+		}
+		j := i
+		for j < len(s) && (s[j] >= '0' && s[j] <= '9' || s[j] == '.') {
+			j++
+		}
+		k := j
+		for k < len(s) && isAlpha(s[k]) {
+			k++
+		}
+		if k-j >= 2 && k-j <= 4 {
+			switch asciiLower(s[j:k]) {
+			case "ex", "ch", "cap", "ic", "lh", "rex", "rch", "rcap", "ric", "rlh":
+				return true
+			}
+		}
+		i = k - 1
 	}
 	return false
 }

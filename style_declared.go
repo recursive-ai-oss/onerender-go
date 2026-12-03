@@ -220,6 +220,15 @@ func splitDeclarations(s string) []declaration {
 // and each-line keywords of text-indent.
 func fixDeclared(st *Style, cs *onehtml.ComputedStyle, parent *Style, styles *onehtml.Styles, n onehtml.Node, fonts *fontSet, exch bool, dpr, vw, vh float64) {
 	fixOriginalDisplay(st, cs, styles, n)
+	rootSt, rootSize := st, st.FontSize
+	if parent != nil && fonts != nil && fonts.root != nil {
+		rootSt, rootSize = fonts.root, fonts.root.FontSize
+	} else if parent != nil {
+		rootSt, rootSize = nil, 16
+	}
+	if parent == nil && fonts != nil {
+		fonts.root = st
+	}
 	if st.FontSizeAdjust.FromFont && fonts != nil {
 		// Observed in browsers: from-font is read from the first available
 		// font of the element that declares it, and descendants inherit the
@@ -237,17 +246,20 @@ func fixDeclared(st *Style, cs *onehtml.ComputedStyle, parent *Style, styles *on
 		// section 6.1.1), which the cascade can only estimate.
 		if text, ok := declaredValue(styles, n, cs, "font-size"); ok && hasExChUnit(text) {
 			pm := fonts.resolve(parent).metrics(parent.FontSize)
-			pu := unitCtx{fs: parent.FontSize, rootFs: 16, ex: pm.xHeight, ch: pm.zeroAdvance}
+			pu := unitCtx{fs: parent.FontSize, rootFs: rootSize, ex: pm.xHeight, ch: pm.zeroAdvance}
+			fillFontUnits(&pu, fonts, parent, false)
+			fillFontUnits(&pu, fonts, rootSt, true)
 			if l, ok := ParseLength(pxify(text, pu, true)); ok && l.Kind == LengthPx && l.Px >= 0 {
 				st.FontSize = l.Px
 			}
 		}
 	}
-	u := unitCtx{fs: st.FontSize, rootFs: 16, vw: vw, vh: vh}
+	u := unitCtx{fs: st.FontSize, rootFs: rootSize, vw: vw, vh: vh}
 	if exch {
-		// ex and ch need the font: the cascade only estimates them.
-		m := fonts.resolve(st).metrics(st.FontSize)
-		u.ex, u.ch = m.xHeight, m.zeroAdvance
+		// ex, ch, cap, ic and lh need the font, and the root-prefixed forms the
+		// root element's: the cascade only estimates them.
+		fillFontUnits(&u, fonts, st, false)
+		fillFontUnits(&u, fonts, rootSt, true)
 		reResolveLengths(st, cs, styles, n, u, hasExChUnit)
 	}
 	fixVarEdges(st, cs, styles, n, u)

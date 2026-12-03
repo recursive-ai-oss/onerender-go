@@ -26,10 +26,18 @@ func unitScale(unit string, fs, rootFs, vw, vh, ex, ch float64) (float64, bool) 
 			return ch, true
 		}
 		return fs / 2, true
-	case "cap", "ic", "lh":
+	case "ic":
+		// A font without the water ideograph measures 1em (CSS Values 4
+		// section 6.1.1).
+		return fs, true
+	case "cap", "lh":
 		return fs / 2, true
 	case "rlh":
 		return rootFs * 1.2, true
+	case "ric":
+		return rootFs, true
+	case "rex", "rch", "rcap":
+		return rootFs / 2, true
 	case "vw", "svw", "lvw", "dvw":
 		return vw / 100, true
 	case "vh", "svh", "lvh", "dvh":
@@ -54,7 +62,66 @@ func unitScale(unit string, fs, rootFs, vw, vh, ex, ch float64) (float64, bool) 
 	return 0, false
 }
 
-type unitCtx struct{ fs, rootFs, vw, vh, ex, ch, lh float64 }
+// unitCtx holds what resolving a length unit needs: the element's font size and
+// font-derived units (ex, ch, cap, ic, lh), the root element's (rex, rch,
+// rcap, ric, rlh) and the viewport. A zero font-derived unit means "not
+// measured": the estimate in unitScale applies.
+type unitCtx struct {
+	fs, rootFs, vw, vh, ex, ch, lh    float64
+	cap, ic, rex, rch, rcap, ric, rlh float64
+}
+
+// scale returns how many px one of unit is in this context.
+func (c unitCtx) scale(unit string) (float64, bool) {
+	var v float64
+	switch asciiLower(unit) {
+	case "cap":
+		v = c.cap
+	case "ic":
+		v = c.ic
+	case "lh":
+		v = c.lh
+	case "rex":
+		v = c.rex
+	case "rch":
+		v = c.rch
+	case "rcap":
+		v = c.rcap
+	case "ric":
+		v = c.ric
+	case "rlh":
+		v = c.rlh
+	}
+	if v > 0 {
+		return v, true
+	}
+	return unitScale(unit, c.fs, c.rootFs, c.vw, c.vh, c.ex, c.ch)
+}
+
+// fillFontUnits measures the font-derived units of a style's primary font
+// (CSS Values 4 section 6.1.1). root selects the root-prefixed set.
+func fillFontUnits(c *unitCtx, fonts *fontSet, st *Style, root bool) {
+	if fonts == nil || st == nil {
+		return
+	}
+	chain := fonts.resolve(st)
+	m := chain.metrics(st.FontSize)
+	lh := st.LineHeight
+	if st.LineHeightNormal {
+		lh = m.ascent + m.descent + m.lineGap
+	}
+	var ic float64
+	if pf := chain.primary; pf != nil {
+		if g := pf.Face.GlyphIndex(0x6C34); g != 0 {
+			ic = float64(pf.Face.Advance(g)) * pf.scale(chain.sizeFor(pf, st.FontSize))
+		}
+	}
+	if root {
+		c.rex, c.rch, c.rcap, c.ric, c.rlh = m.xHeight, m.zeroAdvance, m.capHeight, ic, lh
+		return
+	}
+	c.ex, c.ch, c.cap, c.ic, c.lh = m.xHeight, m.zeroAdvance, m.capHeight, ic, lh
+}
 
 // pxify rewrites every dimension whose unit depends on the font or the
 // viewport (and the absolute units) to px, and a bare 0 to 0px when zero is
@@ -94,7 +161,7 @@ func pxify(s string, c unitCtx, zero bool) string {
 			i = j
 			continue
 		}
-		if sc, ok := unitScale(unit, c.fs, c.rootFs, c.vw, c.vh, c.ex, c.ch); ok {
+		if sc, ok := c.scale(unit); ok {
 			b.WriteString(strconv.FormatFloat(float64(v*sc), 'g', 6, 64))
 			b.WriteString("px")
 		} else {

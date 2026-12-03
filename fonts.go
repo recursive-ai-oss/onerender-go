@@ -3,6 +3,7 @@ package onerender
 import (
 	"errors"
 	"sort"
+	"strings"
 
 	"recursiveai.org/go/onefont"
 )
@@ -57,6 +58,7 @@ type FontFace struct {
 	ranges     []uniRange
 	fallback   bool // chosen by character only, never by name
 	optional   bool // from an opt-in package
+	webFont    bool // from an @font-face rule
 	varAxes    []onefont.Axis
 	insts      map[string]onefont.Font
 	over       metricOverrides
@@ -321,7 +323,27 @@ func (f *Fonts) hostFaces(key string) []*FontFace {
 	if a, ok := defaultAliases[key]; ok {
 		return f.byName[a]
 	}
+	// Installed families are compared ignoring spaces, as the system font
+	// matcher browsers use on Linux does. A face meant only as a fallback is never
+	// chosen by name.
+	if sq := squashSpaces(key); sq != "" {
+		var out []*FontFace
+		for _, ff := range f.faces {
+			if squashSpaces(ff.Family) == sq {
+				out = append(out, ff)
+			}
+		}
+		return out
+	}
 	return nil
+}
+
+// squashSpaces removes the spaces of a family name.
+func squashSpaces(s string) string {
+	if !strings.Contains(s, " ") {
+		return s
+	}
+	return strings.ReplaceAll(s, " ", "")
 }
 
 // registeredOrder returns the families in registration order, each once.
