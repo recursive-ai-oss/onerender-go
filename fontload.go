@@ -4,10 +4,8 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"sort"
 
 	"recursiveai.org/go/onefont"
-	imgtext "recursiveai.org/go/oneimage/text"
 )
 
 // FontLimits bound what [LoadFont] reads before it allocates. A zero field
@@ -209,19 +207,8 @@ func unwrapFont(data []byte, lim FontLimits, allowTTC bool) ([]byte, error) {
 	return nil, fontErr(FontUnsupportedFormat, "unknown signature", nil)
 }
 
-// The WOFF2 known-table list (WOFF2 section 5.1, table 5.1): the low six
-// bits of a directory entry's flags index it; 63 means the tag follows.
-var woff2Tags = [63]string{
-	"cmap", "head", "hhea", "hmtx", "maxp", "name", "OS/2", "post", "cvt ", "fpgm", "glyf", "loca", "prep", "CFF ", "VORG",
-	"EBDT", "EBLC", "gasp", "hdmx", "kern", "LTSH", "PCLT", "VDMX", "vhea", "vmtx", "BASE", "GDEF", "GPOS", "GSUB", "EBSC",
-	"JSTF", "MATH", "CBDT", "CBLC", "COLR", "CPAL", "SVG ", "sbix", "acnt", "avar", "bdat", "bloc", "bsln", "cvar", "fdsc",
-	"feat", "fmtx", "fvar", "gvar", "hsty", "just", "lcar", "mort", "morx", "opbd", "prop", "trak", "Zapf", "Silf", "Glat",
-	"Gloc", "Feat", "Sill",
-}
-
-// unwrapWOFF validates a WOFF or WOFF2 header and table directory against the
-// limits, then has the image library's reader unpack the tables, which this
-// package reassembles into a plain sfnt.
+// unwrapWOFF checks a WOFF or WOFF2 header against the limits, then has
+// onefont unpack the container to a plain sfnt.
 func unwrapWOFF(data []byte, lim FontLimits, v2 bool) ([]byte, error) {
 	head := woffHead
 	if v2 {
@@ -233,8 +220,7 @@ func unwrapWOFF(data []byte, lim FontLimits, v2 bool) ([]byte, error) {
 	if int(be32(data, 8)) > len(data) || int(be32(data, 8)) < head {
 		return nil, fontErr(FontInvalidContainer, "length field disagrees with the file size", nil)
 	}
-	flavor := be32(data, 4)
-	if flavor == sigTTCF {
+	if be32(data, 4) == sigTTCF {
 		return nil, fontErr(FontUnsupportedFormat, "a collection, not a single font", nil)
 	}
 	n := be16(data, 12)
@@ -244,155 +230,15 @@ func unwrapWOFF(data []byte, lim FontLimits, v2 bool) ([]byte, error) {
 	if n > lim.MaxTables {
 		return nil, fontErr(FontLimitExceeded, fmt.Sprintf("%d tables, limit %d", n, lim.MaxTables), nil)
 	}
-	total := int64(be32(data, 16))
-	if total > int64(lim.MaxDecodedBytes) {
+	if total := int64(be32(data, 16)); total > int64(lim.MaxDecodedBytes) {
 		return nil, fontErr(FontLimitExceeded, fmt.Sprintf("%d bytes decoded, limit %d", total, lim.MaxDecodedBytes), nil)
 	}
-	var tags []string
-	var sum int64
-	if !v2 {
-		if head+20*n > len(data) {
-			return nil, fontErr(FontInvalidContainer, "table directory outside the file", nil)
-		}
-		for i := 0; i < n; i++ {
-			e := head + 20*i
-			tags = append(tags, string(data[e:e+4]))
-			sum += int64(be32(data, e+12))
-		}
-	} else {
-		p := head
-		for i := 0; i < n; i++ {
-			if p >= len(data) {
-				return nil, fontErr(FontInvalidContainer, "table directory outside the file", nil)
-			}
-			fl := data[p]
-			p++
-			var tag string
-			if fl&63 == 63 {
-				if p+4 > len(data) {
-					return nil, fontErr(FontInvalidContainer, "table directory outside the file", nil)
-				}
-				tag = string(data[p : p+4])
-				p += 4
-			} else {
-				tag = woff2Tags[fl&63]
-			}
-			orig, np, ok := woff2Base128(data, p)
-			if !ok {
-				return nil, fontErr(FontInvalidContainer, "bad table length in the directory", nil)
-			}
-			p = np
-			// A table with a transform carries a second length (WOFF2 section
-			// 5.1): version 0 is the transform for glyf and loca, and the null
-			// transform for every other table.
-			transformed := fl>>6 != 0
-			if tag == "glyf" || tag == "loca" {
-				transformed = fl>>6 == 0
-			}
-			if transformed {
-				_, np, ok = woff2Base128(data, p)
-				if !ok {
-					return nil, fontErr(FontInvalidContainer, "bad transformed length in the directory", nil)
-				}
-				p = np
-			}
-			tags = append(tags, tag)
-			sum += int64(orig)
-		}
+	out, err := onefont.UnwrapWebFont(data, onefont.WithMaxFontSize(lim.MaxDecodedBytes))
+	switch {
+	case err == nil:
+		return out, nil
+	case errors.Is(err, onefont.ErrLimit):
+		return nil, fontErr(FontLimitExceeded, fmt.Sprintf("more than %d bytes decoded", lim.MaxDecodedBytes), err)
 	}
-	if sum > int64(lim.MaxDecodedBytes) {
-		return nil, fontErr(FontLimitExceeded, fmt.Sprintf("%d bytes decoded, limit %d", sum, lim.MaxDecodedBytes), nil)
-	}
-	fc := imgtext.NewFontCollection()
-	fam, err := fc.Add(data)
-	if err != nil {
-		return nil, fontErr(FontInvalidContainer, "the container does not unpack", err)
-	}
-	f, err := fam.Font(12, 0)
-	if err != nil {
-		return nil, fontErr(FontInvalidContainer, "the container does not unpack", err)
-	}
-	type tab struct {
-		tag  string
-		data []byte
-	}
-	var tabs []tab
-	seen := map[string]bool{}
-	for _, t := range tags {
-		if seen[t] {
-			continue
-		}
-		seen[t] = true
-		if b := f.Table(t); b != nil {
-			tabs = append(tabs, tab{t, b})
-		}
-	}
-	if len(tabs) == 0 {
-		return nil, fontErr(FontInvalidFont, "no tables after unpacking", nil)
-	}
-	sort.Slice(tabs, func(i, j int) bool { return tabs[i].tag < tabs[j].tag })
-	size := 12 + 16*len(tabs)
-	for _, t := range tabs {
-		size += (len(t.data) + 3) &^ 3
-	}
-	if size > lim.MaxDecodedBytes {
-		return nil, fontErr(FontLimitExceeded, fmt.Sprintf("%d bytes decoded, limit %d", size, lim.MaxDecodedBytes), nil)
-	}
-	out := make([]byte, size)
-	binary.BigEndian.PutUint32(out, flavor)
-	binary.BigEndian.PutUint16(out[4:], uint16(len(tabs)))
-	// searchRange, entrySelector and rangeShift as the OpenType header states.
-	sel := 0
-	for 1<<(sel+1) <= len(tabs) {
-		sel++
-	}
-	binary.BigEndian.PutUint16(out[6:], uint16(16<<sel))
-	binary.BigEndian.PutUint16(out[8:], uint16(sel))
-	binary.BigEndian.PutUint16(out[10:], uint16(16*len(tabs)-16<<sel))
-	off := 12 + 16*len(tabs)
-	for i, t := range tabs {
-		r := 12 + 16*i
-		copy(out[r:], t.tag)
-		binary.BigEndian.PutUint32(out[r+4:], sfntChecksum(t.data))
-		binary.BigEndian.PutUint32(out[r+8:], uint32(off))
-		binary.BigEndian.PutUint32(out[r+12:], uint32(len(t.data)))
-		copy(out[off:], t.data)
-		off += (len(t.data) + 3) &^ 3
-	}
-	return out, nil
-}
-
-func sfntChecksum(b []byte) uint32 {
-	var s uint32
-	for i := 0; i+4 <= len(b); i += 4 {
-		s += binary.BigEndian.Uint32(b[i:])
-	}
-	if r := len(b) & 3; r != 0 {
-		var w [4]byte
-		copy(w[:], b[len(b)&^3:])
-		s += binary.BigEndian.Uint32(w[:])
-	}
-	return s
-}
-
-// woff2Base128 reads a UIntBase128 (WOFF2 section 4.1).
-func woff2Base128(b []byte, p int) (v uint32, next int, ok bool) {
-	for i := 0; i < 5; i++ {
-		if p >= len(b) {
-			return 0, p, false
-		}
-		c := b[p]
-		p++
-		if i == 0 && c == 0x80 {
-			return 0, p, false
-		}
-		if v&0xFE000000 != 0 {
-			return 0, p, false
-		}
-		v = v<<7 | uint32(c&0x7F)
-		if c&0x80 == 0 {
-			return v, p, true
-		}
-	}
-	return 0, p, false
+	return nil, fontErr(FontInvalidContainer, "the container does not unpack", err)
 }

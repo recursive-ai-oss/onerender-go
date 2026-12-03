@@ -66,7 +66,9 @@ func AnalyzeBidi(text []rune, dir BaseDirection) BidiAnalysis {
 
 // LineBreakOpportunities returns the positions, as code point indices, where
 // a line may or must end (UAX #14, Unicode 17.0.0, default rules without
-// tailoring). Position i is the boundary before code point i; the end of the
+// tailoring). Thai, Lao, Khmer and Burmese runs are not split into words:
+// the dictionary breaking that page layout adds is not part of the default
+// rules. Position i is the boundary before code point i; the end of the
 // text is always one and the start never is.
 func LineBreakOpportunities(text []rune) []int {
 	s, offs := runesToString(text)
@@ -76,7 +78,8 @@ func LineBreakOpportunities(text []rune) []int {
 	}
 	idx[len(s)] = len(text)
 	var out []int
-	for b := range onefont.LineBreaks(s) {
+	seg := onefont.Segmenter{NoDictionary: true}
+	for _, b := range seg.AppendLineBreaks(nil, s) {
 		out = append(out, idx[b.Pos])
 	}
 	return out
