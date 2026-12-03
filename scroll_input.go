@@ -125,11 +125,8 @@ func (p *Page) ScrollIntoView(id NodeID) {
 	if p.tree.Kind(id) != NodeElement {
 		return
 	}
-	for guard := 0; guard < 64; guard++ {
-		if _, ok := p.BoundingClientRect(id); !ok {
-			return
-		}
-		break
+	if _, ok := p.BoundingClientRect(id); !ok {
+		return
 	}
 	n := p.tree.nodes[id].parent
 	for depth := 0; n != NoNode && p.tree.valid(n) && depth < 4096; n, depth = p.tree.nodes[n].parent, depth+1 {
@@ -346,6 +343,9 @@ type Cursor struct {
 // and to the default arrow elsewhere; links show a pointer by the user-agent
 // style sheet. A point outside the page has no cursor: ok is false.
 func (p *Page) CursorAt(x, y float64) (Cursor, bool) {
+	if math.IsNaN(x) || math.IsNaN(y) || math.IsInf(x, 0) || math.IsInf(y, 0) {
+		return Cursor{}, false
+	}
 	id := p.hitElement(x, y)
 	if id == NoNode {
 		return Cursor{}, false
