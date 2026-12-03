@@ -96,6 +96,8 @@ type renderer struct {
 	// (blend modes, backdrop filters); an isolated group needs its own
 	// layer only when one of them sits inside it.
 	blenders []int32
+	// anyBlend is set when a group has a blend mode.
+	anyBlend bool
 
 	dev      m32 // local space to the current layer's pixels
 	devValid bool
@@ -140,9 +142,9 @@ func drawList(img *image.NRGBA, view image.Rectangle, l *onerender.DisplayList, 
 		}
 	}()
 	r.prepare()
-	if r.blenders[len(r.blenders)-1] > 0 {
+	if r.anyBlend {
 		// Compositing 1 section 3.1: the page is an isolated group, so a
-		// blend mode or backdrop filter sees a transparent backdrop, not the
+		// blend mode sees a transparent backdrop, not the
 		// colour the surface was cleared to. Draw into a clear layer and
 		// lay it over the surface.
 		if ly, cost := r.newLayer(view); ly != nil {
@@ -171,6 +173,9 @@ func (r *renderer) prepare() {
 		r.blenders[i+1] = r.blenders[i]
 		if (it.Kind == onerender.ItemPushGroup && it.Blend != onerender.BlendNormal) || it.Kind == onerender.ItemBackdropFilter {
 			r.blenders[i+1]++
+			if it.Kind == onerender.ItemPushGroup {
+				r.anyBlend = true
+			}
 		}
 		switch {
 		case it.Kind.IsPush():
