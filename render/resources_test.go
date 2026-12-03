@@ -1,4 +1,4 @@
-package onerender_test
+package render_test
 
 import (
 	"slices"
