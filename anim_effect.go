@@ -245,7 +245,7 @@ func (e *effect) elapsedSec(t float64) float64 {
 }
 
 func (e *effect) intervalStart() float64 {
-	v := -e.delay
+	v := 0.0 - e.delay // not -delay: that is -0 for a zero delay
 	if ad := e.activeDur(); v > ad {
 		v = ad
 	}

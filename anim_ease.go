@@ -163,10 +163,9 @@ func easeNumber(s string) (float64, bool) {
 // inputs are filled in by spacing evenly between known ones.
 func parseLinearEasing(args []string) (Easing, bool) {
 	type stop struct {
-		y      float64
-		x      float64
-		hasX   bool
-		second bool
+		y    float64
+		x    float64
+		hasX bool
 	}
 	var stops []stop
 	for _, a := range args {

@@ -28,6 +28,10 @@ type animEngine struct {
 	all        []string // animatable property names, sorted
 	allDisc    []string
 	busy       int // effects that are still running, at the last tick
+	// What the last Paint saw, for PatchAnimations.
+	painted      bool
+	paintLayouts int
+	paintScroll  uint64
 }
 
 type animNode struct {
@@ -38,6 +42,13 @@ type animNode struct {
 	trans []*effect
 	anims []*effect
 	stale bool
+	// listStale is set when the display list no longer shows the element at
+	// the page time (stale is the same for the typed style).
+	listStale bool
+	// instOK is set while the style in the tree is the base style with at
+	// most transform and opacity changed (what the compositor path edits in
+	// place).
+	instOK bool
 	// hidden is set while the element has display: none.
 	hidden bool
 	comp   *compNode
@@ -97,7 +108,18 @@ func (e *animEngine) ctxFor(id NodeID, base *Style, cs *onehtml.ComputedStyle) a
 	if root := p.tree.Style(p.tree.root); root != nil && id != p.tree.root {
 		rfs = root.FontSize
 	}
-	return animCtx{u: unitCtx{fs: base.FontSize, rootFs: rfs, vw: p.opts.Width, vh: p.opts.Height}, cur: cs.Get("color")}
+	u := unitCtx{fs: base.FontSize, rootFs: rfs, vw: p.opts.Width, vh: p.opts.Height}
+	// ex, ch and lh depend on the element's font.
+	if p.fonts != nil {
+		m := p.fonts.resolve(base).metrics(base.FontSize)
+		u.ex, u.ch = m.xHeight, m.zeroAdvance
+		if base.LineHeightNormal {
+			u.lh = m.ascent + m.descent + m.lineGap
+		} else {
+			u.lh = base.LineHeight
+		}
+	}
+	return animCtx{u: u, cur: cs.Get("color")}
 }
 
 // parentFont is the font size font-size keyframes resolve em against.
@@ -118,7 +140,8 @@ func (e *animEngine) baseText(id NodeID, prop string, cs *onehtml.ComputedStyle,
 		v = cs.Get(prop)
 	}
 	if prop == "caret-color" || prop == "accent-color" {
-		if src, ok := cs.Source(prop); ok && src.Initial {
+		if cs.Get(prop) == "auto" {
+			// auto stays a keyword, also when inherited (it follows color).
 			return "auto"
 		}
 	}
@@ -201,6 +224,7 @@ func (e *animEngine) restyle(an *animNode, id NodeID, n onehtml.Node, cs *onehtm
 		return v, true
 	}
 	an.cs, an.base, an.base0 = cs, base, nil
+	an.instOK = true
 	an.hidden = base.Display == DisplayNone
 	if an.hidden {
 		// An element with no box runs no animation and starts no transition
@@ -227,6 +251,7 @@ func (e *animEngine) restyle(an *animNode, id NodeID, n onehtml.Node, cs *onehtm
 	e.reconcileTransitions(an, id, cs, base, ctx, now, beforeOf)
 	an.comp = nil
 	an.stale = true
+	an.listStale = true
 }
 
 func (e *animEngine) cancel(an *animNode, x *effect, now float64) {
@@ -356,6 +381,11 @@ func (e *animEngine) buildFrames(x *effect, rk *onehtml.ResolvedKeyframes, id No
 			if v.Invalid {
 				continue
 			}
+			pn := v.Property
+			if pn == "font-width" {
+				// The cascade's name for font-stretch.
+				pn = "font-stretch"
+			}
 			c := ctx
 			if v.Property == "font-size" {
 				c.u.fs = e.parentFont(id)
@@ -365,11 +395,11 @@ func (e *animEngine) buildFrames(x *effect, rk *onehtml.ResolvedKeyframes, id No
 			if (k.Implicit || k.Offset == 0 || k.Offset == 1) && raw == cs.Get(v.Property) {
 				// The underlying value of the element (CSS Animations 1
 				// section 3.2).
-				val = e.baseText(id, v.Property, cs, base, ctx)
+				val = e.baseText(id, pn, cs, base, ctx)
 			} else {
-				val = normalizeValue(v.Property, raw, c)
+				val = normalizeValue(pn, raw, c)
 			}
-			x.frames[v.Property] = append(x.frames[v.Property], kframe{off: k.Offset, val: val, ease: en})
+			x.frames[pn] = append(x.frames[pn], kframe{off: k.Offset, val: val, ease: en})
 		}
 	}
 	e.rawFrames(x, rk, id, cs, base, ctx)
@@ -599,6 +629,7 @@ func (e *animEngine) tick(now float64) {
 		}
 		if active {
 			an.stale = true
+			an.listStale = true
 		}
 	}
 	e.busy = busy
@@ -798,21 +829,19 @@ func (p *Page) animSync() {
 // apply sets an element's style to its base style with the effects' values on
 // top.
 func (e *animEngine) apply(an *animNode, now float64) {
-	p := e.p
 	if an.base == nil {
 		return
 	}
 	vals := e.evalNode(an, now)
 	if len(vals) == 0 {
-		p.tree.SetStyle(an.id, an.base)
+		// The tree never holds the base style itself: the compositor path
+		// changes the tree's style in place.
+		d := new(Style)
+		*d = *an.base
+		e.installStyle(an, d)
 		return
 	}
-	if an.comp != nil {
-		if e.applyComp(an, vals) {
-			return
-		}
-	}
-	p.tree.SetStyle(an.id, e.derive(an, vals))
+	e.installStyle(an, e.derive(an, vals))
 }
 
 // derive makes the style that results from putting values over the base

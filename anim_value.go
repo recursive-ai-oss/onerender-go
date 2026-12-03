@@ -66,7 +66,7 @@ func init() {
 		"-webkit-text-stroke-color", "-webkit-tap-highlight-color")
 	set(vkPair, "border-top-left-radius", "border-top-right-radius", "border-bottom-right-radius", "border-bottom-left-radius")
 	set(vkPosList, "background-size", "mask-size", "object-position",
-		"perspective-origin", "transform-origin", "-webkit-mask-position", "-webkit-mask-size")
+		"perspective-origin", "transform-origin", "mask-position", "-webkit-mask-position", "-webkit-mask-size")
 	set(vkShadow, "box-shadow")
 	set(vkTextShadow, "text-shadow")
 	set(vkFilter, "filter", "backdrop-filter")
@@ -193,8 +193,6 @@ func (v lp) String() string {
 	return "calc(" + fmtNum(v.pct) + "% + " + fmtNum(v.px) + "px)"
 }
 
-func (v lp) mixed() bool { return v.pct != 0 && v.px != 0 }
-
 type animCalcVal struct {
 	px, pct, n float64
 	num, hp    bool
@@ -317,6 +315,9 @@ func (c *animCalcParser) factor() (animCalcVal, bool) {
 		return animCalcVal{n: v, num: true}, true
 	}
 	sc, ok := unitScale(unit, c.u.fs, c.u.rootFs, c.u.vw, c.u.vh, c.u.ex, c.u.ch)
+	if asciiLower(unit) == "lh" && c.u.lh > 0 {
+		sc, ok = c.u.lh, true
+	}
 	if !ok {
 		return animCalcVal{}, false
 	}
@@ -691,6 +692,9 @@ func normalizeValue(name, v string, c animCtx) string {
 	if v == "" {
 		return v
 	}
+	if strings.Contains(v, "gradient(") && (name == "background-image" || name == "mask-image" || name == "border-image-source" || name == "list-style-image") {
+		return gradientText(v, c)
+	}
 	if strings.HasSuffix(name, "-position-x") || strings.HasSuffix(name, "-position-y") {
 		if p, ok := posKeywords[asciiLower(v)]; ok {
 			return p
@@ -700,6 +704,13 @@ func normalizeValue(name, v string, c animCtx) string {
 	case vkColor:
 		if asciiLower(v) == "currentcolor" {
 			return "currentcolor"
+		}
+		if nonLegacyColor(v) {
+			// Kept as written: it mixes in OKLab and serializes in its own
+			// function (CSS Color 4 section 13).
+			if _, ok := parseAnimColor(v, c.cur); ok {
+				return v
+			}
 		}
 		if col, ok := parseAnimColor(v, c.cur); ok {
 			return col.String()
@@ -732,6 +743,12 @@ func normalizeValue(name, v string, c animCtx) string {
 	case vkFilter:
 		if f, ok := animParseFilter(v, c.cur, c.u); ok {
 			return animFilterText(f)
+		}
+	case vkShape:
+		// Browsers write a shape's lengths with units.
+		t := v
+		if sh, ok := parseShape(t, c.u); ok {
+			return sh.String()
 		}
 	}
 	return v
@@ -807,6 +824,11 @@ func mixValues(name, a, b string, t float64, c animCtx) (string, bool) {
 		}
 		return r.String(), true
 	case vkColor:
+		if nonLegacyColor(a) || nonLegacyColor(b) {
+			if r, ok := mixOKLab(a, b, t, c.cur); ok {
+				return r, true
+			}
+		}
 		x, ok1 := parseAnimColor(a, c.cur)
 		y, ok2 := parseAnimColor(b, c.cur)
 		if !ok1 || !ok2 {
@@ -1060,6 +1082,7 @@ func mixShape(a, b string, t float64, c animCtx) (string, bool) {
 		}
 	}
 	r.radii = sa.radii
+	r.hasPos = sa.hasPos || sb.hasPos
 	return r.String(), true
 }
 
@@ -1067,7 +1090,10 @@ type shape struct {
 	name  string
 	rule  string
 	radii int // how many leading values are radii (circle, ellipse)
-	v     []lp
+	// hasPos is set when the position was written, even as the default
+	// 50% 50%, which browsers then keep.
+	hasPos bool
+	v      []lp
 }
 
 func parseShape(s string, u unitCtx) (shape, bool) {
@@ -1080,30 +1106,49 @@ func parseShape(s string, u unitCtx) (shape, bool) {
 	sh := shape{name: name}
 	switch name {
 	case "inset":
-		if strings.Contains(asciiLower(arg), "round") {
-			return shape{}, false
-		}
-		f := animSplit(arg, ' ')
-		if len(f) < 1 || len(f) > 4 {
-			return shape{}, false
-		}
-		var e [4]lp
-		for i, x := range f {
-			v, ok := parseLP(x, u)
-			if !ok {
+		// The edges, then optionally "round" and the corner radii, each a
+		// one to four value box shorthand (CSS Shapes 1 section 4.3.2).
+		edges, round := arg, ""
+		if i := strings.Index(asciiLower(arg), "round"); i >= 0 {
+			edges, round = trimSpace(arg[:i]), trimSpace(arg[i+5:])
+			if round == "" || strings.Contains(round, "/") {
 				return shape{}, false
 			}
-			e[i] = v
 		}
-		switch len(f) {
-		case 1:
-			e[1], e[2], e[3] = e[0], e[0], e[0]
-		case 2:
-			e[2], e[3] = e[0], e[1]
-		case 3:
-			e[3] = e[1]
+		box := func(text string) ([4]lp, bool) {
+			var e [4]lp
+			f := animSplit(text, ' ')
+			if len(f) < 1 || len(f) > 4 {
+				return e, false
+			}
+			for i, x := range f {
+				v, ok := parseLP(x, u)
+				if !ok {
+					return e, false
+				}
+				e[i] = v
+			}
+			switch len(f) {
+			case 1:
+				e[1], e[2], e[3] = e[0], e[0], e[0]
+			case 2:
+				e[2], e[3] = e[0], e[1]
+			case 3:
+				e[3] = e[1]
+			}
+			return e, true
 		}
-		sh.v = e[:]
+		e, ok := box(edges)
+		if !ok {
+			return shape{}, false
+		}
+		var rr [4]lp
+		if round != "" {
+			if rr, ok = box(round); !ok {
+				return shape{}, false
+			}
+		}
+		sh.v = append(e[:], rr[:]...)
 	case "circle", "ellipse":
 		want := 1
 		if name == "ellipse" {
@@ -1112,8 +1157,10 @@ func parseShape(s string, u unitCtx) (shape, bool) {
 		rad, pos := arg, "50% 50%"
 		if i := strings.Index(asciiLower(arg), " at "); i >= 0 {
 			rad, pos = arg[:i], arg[i+4:]
+			sh.hasPos = true
 		} else if strings.HasPrefix(asciiLower(arg), "at ") {
 			rad, pos = "", arg[3:]
+			sh.hasPos = true
 		}
 		rf := animSplit(rad, ' ')
 		if len(rf) == 0 {
@@ -1172,19 +1219,36 @@ func parseShape(s string, u unitCtx) (shape, bool) {
 	return sh, true
 }
 
+// boxText writes four edge values in the shortest box form.
+func boxText(v []lp) string {
+	a, b, c, d := v[0].String(), v[1].String(), v[2].String(), v[3].String()
+	switch {
+	case a == b && b == c && c == d:
+		return a
+	case a == c && b == d:
+		return a + " " + b
+	case b == d:
+		return a + " " + b + " " + c
+	}
+	return a + " " + b + " " + c + " " + d
+}
+
 func (s shape) String() string {
 	switch s.name {
 	case "inset":
-		a, b, c, d := s.v[0].String(), s.v[1].String(), s.v[2].String(), s.v[3].String()
-		switch {
-		case a == b && b == c && c == d:
-			return "inset(" + a + ")"
-		case a == c && b == d:
-			return "inset(" + a + " " + b + ")"
-		case b == d:
-			return "inset(" + a + " " + b + " " + c + ")"
+		out := "inset(" + boxText(s.v[0:4])
+		if s.v[4:8] != nil {
+			zero := true
+			for _, r := range s.v[4:8] {
+				if r.px != 0 || r.pct != 0 {
+					zero = false
+				}
+			}
+			if !zero {
+				out += " round " + boxText(s.v[4:8])
+			}
 		}
-		return "inset(" + a + " " + b + " " + c + " " + d + ")"
+		return out + ")"
 	case "circle", "ellipse":
 		parts := make([]string, 0, 3)
 		for i := 0; i < s.radii; i++ {
@@ -1192,7 +1256,7 @@ func (s shape) String() string {
 		}
 		r := strings.Join(parts, " ")
 		x, y := s.v[s.radii].String(), s.v[s.radii+1].String()
-		if x == "50%" && y == "50%" {
+		if x == "50%" && y == "50%" && !s.hasPos {
 			return s.name + "(" + r + ")"
 		}
 		return s.name + "(" + r + " at " + x + " " + y + ")"
@@ -1234,4 +1298,115 @@ func fontSizeKeyword(v string, parent float64) (float64, bool) {
 		return float64(parent * 1.2), true
 	}
 	return 0, false
+}
+
+// gradientText writes the colours of the gradients in an image value as rgb()
+// and separates arguments with ", ", as browsers serialize them. Anything it
+// does not understand is left as written.
+func gradientText(v string, c animCtx) string {
+	var b strings.Builder
+	for i := 0; i < len(v); {
+		j := strings.Index(v[i:], "gradient(")
+		if j < 0 {
+			b.WriteString(v[i:])
+			break
+		}
+		j += i + len("gradient(")
+		b.WriteString(v[i:j])
+		depth, k := 1, j
+		for k < len(v) && depth > 0 {
+			switch v[k] {
+			case '(':
+				depth++
+			case ')':
+				depth--
+			}
+			k++
+		}
+		if depth != 0 {
+			b.WriteString(v[j:])
+			break
+		}
+		args := animSplit(v[j:k-1], ',')
+		for n, a := range args {
+			if n > 0 {
+				b.WriteString(", ")
+			}
+			toks := animSplit(a, ' ')
+			for m, t := range toks {
+				if m > 0 {
+					b.WriteByte(' ')
+				}
+				if col, ok := parseAnimColor(t, c.cur); ok && !strings.ContainsAny(t[:1], "0123456789.+-") {
+					t = col.String()
+				}
+				b.WriteString(t)
+			}
+		}
+		b.WriteByte(')')
+		i = k
+	}
+	return b.String()
+}
+
+// nonLegacyColor reports whether text is a colour written in a function whose
+// computed value is not rgb(): such colours interpolate in OKLab.
+func nonLegacyColor(s string) bool {
+	s = asciiLower(trimSpace(s))
+	for _, p := range [...]string{"oklab(", "oklch(", "lab(", "lch(", "color(", "color-mix("} {
+		if strings.HasPrefix(s, p) {
+			return true
+		}
+	}
+	return false
+}
+
+// mixOKLab interpolates two colours in OKLab with premultiplied alpha (CSS
+// Color 4 sections 12 and 13), a missing component taking the other colour's
+// value, and writes the result as oklab().
+func mixOKLab(a, b string, t float64, cur string) (string, bool) {
+	conv := func(s string) (v [3]float64, miss [3]bool, al float64, ok bool) {
+		s = trimSpace(s)
+		if asciiLower(s) == "currentcolor" {
+			s = cur
+		}
+		col, err := css.ParseColor(s)
+		if err != nil || col.IsCurrentColor() {
+			return
+		}
+		lab, err := col.Convert(css.OKLab)
+		if err != nil {
+			return
+		}
+		for i := range v {
+			v[i], miss[i] = lab.Component(i)
+		}
+		al, _ = lab.Alpha()
+		return v, miss, al, true
+	}
+	x, mx, ax, ok1 := conv(a)
+	y, my, ay, ok2 := conv(b)
+	if !ok1 || !ok2 {
+		return "", false
+	}
+	for i := range x {
+		if mx[i] && !my[i] {
+			x[i] = y[i]
+		} else if my[i] && !mx[i] {
+			y[i] = x[i]
+		}
+	}
+	al := lerp(ax, ay, t)
+	var r [3]float64
+	for i := range r {
+		r[i] = lerp(x[i]*ax, y[i]*ay, t)
+		if al > 0 {
+			r[i] /= al
+		}
+	}
+	out := "oklab(" + fmtNum(r[0]) + " " + fmtNum(r[1]) + " " + fmtNum(r[2])
+	if al < 1 {
+		out += " / " + fmtNum(math.Max(0, al))
+	}
+	return out + ")", true
 }

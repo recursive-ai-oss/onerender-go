@@ -54,7 +54,7 @@ func unitScale(unit string, fs, rootFs, vw, vh, ex, ch float64) (float64, bool) 
 	return 0, false
 }
 
-type unitCtx struct{ fs, rootFs, vw, vh, ex, ch float64 }
+type unitCtx struct{ fs, rootFs, vw, vh, ex, ch, lh float64 }
 
 // pxify rewrites every dimension whose unit depends on the font or the
 // viewport (and the absolute units) to px, and a bare 0 to 0px when zero is
@@ -160,6 +160,11 @@ func resolveText(name, v string, c unitCtx) string {
 	case strings.HasPrefix(name, "border-") && strings.HasSuffix(name, "-radius"):
 		parts := splitTokens(v)
 		for i, p := range parts {
+			if strings.HasPrefix(p, "calc(") && strings.Contains(p, "%") {
+				// A mixed length keeps its calc() form even when the
+				// percentage is zero (observed in browsers).
+				continue
+			}
 			parts[i] = lengthText(p, c)
 			if strings.HasPrefix(parts[i], "-") {
 				parts[i] = "0px" // negative radii are invalid; the property is 0
