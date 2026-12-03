@@ -49,11 +49,7 @@ func (p *Page) collectFontFaces() {
 		d, _, ok := p.resource(u)
 		return d, ok
 	}
-	fs.diag = func(s string) {
-		if len(p.diag) < 64 {
-			p.diag = append(p.diag, s)
-		}
-	}
+	fs.diag = p.note
 	old := p.fonts
 	p.fonts = fs
 	if p.doc == nil {
@@ -222,12 +218,15 @@ func (d *docFace) load(s *fontSet) *FontFace {
 			}
 			data, ok := s.res(src.url)
 			if !ok {
+				if s.diag != nil {
+					s.diag(DiagMissingResource, "font "+strconv.Quote(shortURL(src.url))+" not supplied")
+				}
 				continue
 			}
 			f, err := LoadFont(data, FontLimits{})
 			if err != nil {
 				if s.diag != nil {
-					s.diag("font " + strconv.Quote(shortURL(src.url)) + " not loaded: " + err.Error())
+					s.diag(DiagUnsupported, "font "+strconv.Quote(shortURL(src.url))+" not loaded: "+err.Error())
 				}
 				continue
 			}

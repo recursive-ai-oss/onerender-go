@@ -1,5 +1,7 @@
 package onerender
 
+import "fmt"
+
 // NodeID names a node of a [Tree]. The zero value is no node.
 type NodeID int32
 
@@ -38,6 +40,7 @@ type node struct {
 	attrs                           []Attr
 	flags                           uint8
 	domIndex                        int32 // index of the onehtml node, -1 for none
+	depth                           int32 // nesting below the topmost ancestor, kept for the depth limit
 	removed                         bool
 	synth                           bool // made by the page for a control's inner content, not by the document
 
@@ -78,14 +81,37 @@ type Tree struct {
 	free  []NodeID
 	gen   uint64
 	dirty bool
+
+	// lim holds the tree limits; note records a cut in the owning page's
+	// diagnostics. live and textBytes are what the limits count.
+	lim       Limits
+	note      func(DiagnosticKind, string)
+	live      int
+	textBytes int
+	// walkBudget bounds the work of walking subtrees to keep their depths:
+	// moving a subtree that has children costs its size, so a program that
+	// builds a deep tree from the bottom up cannot make the depth limit cost
+	// more than a fixed amount in all.
+	walkBudget int
 }
 
-func newTree() *Tree {
-	t := &Tree{nodes: make([]node, 1, 64)}
-	return t
+func newTree(lim Limits, note func(DiagnosticKind, string)) *Tree {
+	lim.fill()
+	return &Tree{nodes: make([]node, 1, 64), lim: lim, note: note, walkBudget: 16 * lim.MaxTreeNodes}
 }
+
+func (t *Tree) noteLimit(msg string) {
+	if t.note != nil {
+		t.note(DiagLimitExceeded, "limit reached: "+msg)
+	}
+}
+
+// Live returns the number of nodes in use: made and not yet freed.
+func (t *Tree) Live() int { return t.live }
 
 func (t *Tree) alloc(n node) NodeID {
+	t.live++
+	t.textBytes += len(n.text)
 	n.domIndex = -1
 	n.flags = dirtyNew | dirtyStyle | dirtyChildren
 	if k := len(t.free); k > 0 {
@@ -103,7 +129,21 @@ func (t *Tree) Len() int { return len(t.nodes) }
 
 // NewElement creates a detached element with the given lower-case tag name
 // and a style (nil gives the initial values).
+//
+// When the tree already holds [Limits].MaxTreeNodes nodes the element is
+// refused: NewElement notes a [DiagLimitExceeded] diagnostic and returns
+// [NoNode], which every method of Tree accepts and ignores.
 func (t *Tree) NewElement(tag string, style *Style) NodeID {
+	if t.live >= t.lim.MaxTreeNodes {
+		t.noteLimit(fmt.Sprintf("tree nodes (%d)", t.lim.MaxTreeNodes))
+		return NoNode
+	}
+	return t.newElem(tag, style)
+}
+
+// newElem is NewElement without the node limit, for the nodes the page makes
+// itself (document nodes, generated content, form controls).
+func (t *Tree) newElem(tag string, style *Style) NodeID {
 	if style == nil {
 		style = NewStyle()
 	}
@@ -114,7 +154,24 @@ func (t *Tree) NewElement(tag string, style *Style) NodeID {
 
 // NewText creates a detached text node. Its style is that of its parent when
 // it is attached.
+//
+// A text node that would take the tree past [Limits].MaxTreeNodes nodes or
+// MaxTreeText bytes of text is refused like an element: the result is
+// [NoNode].
 func (t *Tree) NewText(s string) NodeID {
+	if t.live >= t.lim.MaxTreeNodes {
+		t.noteLimit(fmt.Sprintf("tree nodes (%d)", t.lim.MaxTreeNodes))
+		return NoNode
+	}
+	if t.textBytes+len(s) > t.lim.MaxTreeText {
+		t.noteLimit(fmt.Sprintf("tree text (%d bytes)", t.lim.MaxTreeText))
+		return NoNode
+	}
+	return t.newTxt(s)
+}
+
+// newTxt is NewText without the limits.
+func (t *Tree) newTxt(s string) NodeID {
 	id := t.alloc(node{kind: NodeText, text: s})
 	t.markDirty(id)
 	return id
@@ -312,6 +369,11 @@ func (t *Tree) SetText(id NodeID, s string) {
 	if !t.valid(id) || t.nodes[id].kind != NodeText || t.nodes[id].text == s {
 		return
 	}
+	if d := len(s) - len(t.nodes[id].text); d > 0 && t.textBytes+d > t.lim.MaxTreeText {
+		t.noteLimit(fmt.Sprintf("tree text (%d bytes)", t.lim.MaxTreeText))
+		return
+	}
+	t.textBytes += len(s) - len(t.nodes[id].text)
 	t.nodes[id].text = s
 	t.mark(id, dirtyText)
 }
@@ -326,9 +388,13 @@ func (t *Tree) InsertBefore(parent, child, ref NodeID) {
 	if !t.valid(parent) || !t.valid(child) || t.nodes[parent].kind != NodeElement || parent == child {
 		return
 	}
-	for a := parent; a != NoNode; a = t.nodes[a].parent {
-		if a == child {
-			return
+	// Only a node with children can be an ancestor of parent, so appending a
+	// leaf (the common case when a deep tree is built) skips the walk up.
+	if t.nodes[child].first != NoNode {
+		for a := parent; a != NoNode; a = t.nodes[a].parent {
+			if a == child {
+				return
+			}
 		}
 	}
 	if ref != NoNode && (!t.valid(ref) || t.nodes[ref].parent != parent) {
@@ -339,8 +405,12 @@ func (t *Tree) InsertBefore(parent, child, ref NodeID) {
 		// next sibling as the reference, so the node stays where it is.
 		ref = t.nodes[child].next
 	}
+	if !t.fitDepth(parent, child) {
+		return
+	}
 	t.detach(child)
 	c := &t.nodes[child]
+	t.setDepths(child, t.nodes[parent].depth+1)
 	c.parent = parent
 	p := &t.nodes[parent]
 	if ref == NoNode {
@@ -409,6 +479,8 @@ func (t *Tree) Free(id NodeID) {
 		for c := t.nodes[n].first; c != NoNode; c = t.nodes[c].next {
 			stack = append(stack, c)
 		}
+		t.live--
+		t.textBytes -= len(t.nodes[n].text)
 		t.nodes[n] = node{removed: true}
 		t.free = append(t.free, n)
 	}
@@ -429,3 +501,66 @@ func (t *Tree) mark(id NodeID, bits uint8) {
 }
 
 func styleEqual(a, b *Style) bool { return styleEq(a, b) }
+
+// fitDepth reports whether child, with everything below it, may sit under
+// parent without passing [Limits].MaxTreeDepth, and notes the refusal when it
+// may not.
+func (t *Tree) fitDepth(parent, child NodeID) bool {
+	at := int64(t.nodes[parent].depth) + 1
+	if t.nodes[child].first == NoNode {
+		if at > int64(t.lim.MaxTreeDepth) {
+			t.noteLimit(fmt.Sprintf("tree depth (%d)", t.lim.MaxTreeDepth))
+			return false
+		}
+		return true
+	}
+	// The height of the subtree: one pass over it, charged to the budget.
+	height := int64(0)
+	type frame struct {
+		id NodeID
+		d  int64
+	}
+	stack := []frame{{child, 0}}
+	for len(stack) > 0 {
+		f := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if t.walkBudget--; t.walkBudget < 0 {
+			t.noteLimit("tree restructuring work")
+			return false
+		}
+		if f.d > height {
+			height = f.d
+		}
+		for c := t.nodes[f.id].first; c != NoNode; c = t.nodes[c].next {
+			stack = append(stack, frame{c, f.d + 1})
+		}
+	}
+	if at+height > int64(t.lim.MaxTreeDepth) {
+		t.noteLimit(fmt.Sprintf("tree depth (%d)", t.lim.MaxTreeDepth))
+		return false
+	}
+	return true
+}
+
+// setDepths gives id the depth d and its descendants the depths that follow,
+// walking only when something below id exists.
+func (t *Tree) setDepths(id NodeID, d int32) {
+	t.nodes[id].depth = d
+	if t.nodes[id].first == NoNode {
+		return
+	}
+	type frame struct {
+		id NodeID
+		d  int32
+	}
+	stack := []frame{{id, d}}
+	for len(stack) > 0 {
+		f := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		t.walkBudget--
+		for c := t.nodes[f.id].first; c != NoNode; c = t.nodes[c].next {
+			t.nodes[c].depth = f.d + 1
+			stack = append(stack, frame{c, f.d + 1})
+		}
+	}
+}
