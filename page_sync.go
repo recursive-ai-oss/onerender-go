@@ -21,6 +21,7 @@ func (p *Page) LoadDocument(doc *onehtml.Document, opts ...onehtml.StyleOption) 
 	if doc == nil {
 		return ErrNoRoot
 	}
+	oldForms, oldDOM, oldDoc := p.forms, p.nodeDOM, p.doc
 	p.tree = newTree()
 	p.rootBox, p.boxOf, p.rebuilds = nil, nil, nil
 	p.doc = doc
@@ -30,7 +31,10 @@ func (p *Page) LoadDocument(doc *onehtml.Document, opts ...onehtml.StyleOption) 
 	p.styleOpts = p.styleOpts[:0]
 	if p.opts.NoUserAgentStyles {
 		p.styleOpts = append(p.styleOpts, onehtml.WithUserAgentStylesheet(false))
+	} else {
+		p.styleOpts = append(p.styleOpts, onehtml.WithUserStylesheet(formSheet))
 	}
+	p.forms = nil
 	p.styleOpts = append(p.styleOpts, opts...)
 	so := append([]onehtml.StyleOption{onehtml.WithStyleContext(p.styleContext())}, p.styleOpts...)
 	p.styles = doc.Style(so...)
@@ -45,6 +49,9 @@ func (p *Page) LoadDocument(doc *onehtml.Document, opts ...onehtml.StyleOption) 
 	p.collectFontFaces()
 	p.syncNodes(root)
 	p.tree.SetRoot(p.domNode[root.Index()])
+	if oldDoc == doc {
+		p.carryForms(oldForms, oldDOM)
+	}
 	p.laidOut = false
 	return nil
 }
@@ -207,9 +214,7 @@ func (p *Page) newStyledElement(n onehtml.Node, parent NodeID) NodeID {
 		p.csOf[idx] = cs
 	}
 	id := t.NewElement(asciiLower(n.Name()), st)
-	for a := range n.Attrs() {
-		t.nodes[id].attrs = append(t.nodes[id].attrs, Attr{Name: a.Name(), Value: a.Value()})
-	}
+	t.nodes[id].attrs = domAttrs(n)
 	p.bind(id, n)
 	p.syncPseudos(id, n)
 	return id
@@ -248,6 +253,7 @@ func (p *Page) reconcileChildren(id NodeID, kids []onehtml.Node) (created []oneh
 		}
 		want = append(want, cid)
 	}
+	want = p.withSynth(id, want)
 	want = t.wantWithPseudos(id, want)
 	cur := t.nodes[id].first
 	for _, w := range want {
@@ -320,10 +326,10 @@ func (p *Page) Update(newDoc *onehtml.Document, cs *onehtml.ChangeSet) error {
 
 // userOpts returns the style options the caller gave to LoadDocument.
 func (p *Page) userOpts() []onehtml.StyleOption {
-	if p.opts.NoUserAgentStyles && len(p.styleOpts) > 0 {
+	if len(p.styleOpts) > 0 {
 		return p.styleOpts[1:]
 	}
-	return p.styleOpts
+	return nil
 }
 
 // noteExCh turns on the lookup of declared text for ex and ch units when an

@@ -39,6 +39,7 @@ type node struct {
 	flags                           uint8
 	domIndex                        int32 // index of the onehtml node, -1 for none
 	removed                         bool
+	synth                           bool // made by the page for a control's inner content, not by the document
 
 	// pseudo is set on the node of a generated pseudo-element; owner links
 	// back to the element it belongs to. pb, pa and pm are the generated

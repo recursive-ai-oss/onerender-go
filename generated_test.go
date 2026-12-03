@@ -213,7 +213,7 @@ func TestClosedDetailsShowsSummaryOnly(t *testing.T) {
 }
 
 func TestRangeInputDefaultSize(t *testing.T) {
-	p := newTestPage(t, `<style>body{margin:0}input{display:block}</style><input id=r type=range>`, 400, 300)
+	p := newTestPage(t, `<style>body{margin:0}input{display:block;margin:0}</style><input id=r type=range>`, 400, 300)
 	wantRect(t, p, "r", 0, 0, 129, 16)
 }
 

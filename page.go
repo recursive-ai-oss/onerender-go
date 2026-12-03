@@ -70,6 +70,8 @@ type Page struct {
 	exch    bool        // the document writes lengths in ex or ch somewhere
 	paged   *pagedState // set while the document is paginated
 	styles  *onehtml.Styles
+	forms   *formsState
+	evt     *eventTable
 	domNode []NodeID // onehtml node index -> NodeID
 	nodeDOM []int32  // NodeID -> onehtml node index
 	// csOf is the computed style last applied to each element, by onehtml
@@ -140,10 +142,12 @@ func (p *Page) limitHit(what string) {
 var ErrNoRoot = errors.New("onerender: the page has no root element")
 
 func (p *Page) styleContext() onehtml.StyleContext {
-	return onehtml.StyleContext{
+	ctx := onehtml.StyleContext{
 		Print: p.opts.Print, ViewportWidth: p.opts.Width, ViewportHeight: p.opts.Height,
 		DarkScheme: p.opts.DarkScheme, ReducedMotion: p.opts.ReducedMotion, DevicePixelRatio: p.opts.DevicePixelRatio,
 	}
+	p.styleInteraction(&ctx)
+	return ctx
 }
 
 // DOMNode returns the document node a styled node was made from (the zero
@@ -170,6 +174,8 @@ func (p *Page) Layout() {
 	if p.laidOut && !p.tree.dirty && p.rootBox != nil && !p.rootBox.dirty && !p.rootBox.sub {
 		return
 	}
+	p.refreshControls()
+	p.refreshControls()
 	p.resolveGenerated()
 	p.ensureBoxes()
 	if p.rootBox == nil {
@@ -216,6 +222,7 @@ func (p *Page) Layout() {
 	p.root = f
 	p.laidOut = true
 	p.indexed = false
+	p.applyAutofocus()
 }
 
 // propagateOverflow decides whose overflow the viewport uses: the root
