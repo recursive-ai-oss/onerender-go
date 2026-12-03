@@ -1,6 +1,7 @@
 package onerender
 
 import (
+	"context"
 	"sort"
 	"strings"
 
@@ -124,13 +125,22 @@ func (f *Fonts) Len() int { return len(f.faces) + len(f.fallback) }
 // must not change afterwards. A file that cannot be read gives a
 // *[FontLoadError]; a file none of whose faces is usable gives [ErrNoFonts].
 func (f *Fonts) Add(data []byte) (int, error) {
-	return f.add(data, FaceOptions{}, false, false)
+	return f.add(context.Background(), data, FaceOptions{}, false, false)
+}
+
+// AddContext is [Fonts.Add] that stops when ctx is done and returns the
+// context's error with the number of faces added so far. The context is
+// checked before the container is unpacked and before each face of a
+// collection is read; unpacking one WOFF2 file, which the limits keep to
+// 64 MiB, is not interrupted. A nil ctx never cancels.
+func (f *Fonts) AddContext(ctx context.Context, data []byte) (int, error) {
+	return f.add(ctx, data, FaceOptions{}, false, false)
 }
 
 // AddFace registers the first face of a font file under the properties in o;
 // a zero field in o is read from the font. A WOFF or WOFF2 file is unpacked.
 func (f *Fonts) AddFace(data []byte, o FaceOptions) error {
-	_, err := f.add(data, o, false, false)
+	_, err := f.add(context.Background(), data, o, false, false)
 	return err
 }
 
@@ -139,10 +149,15 @@ func (f *Fonts) AddFace(data []byte, o FaceOptions) error {
 // alias or generic keyword selects them; only a font-family that spells their
 // exact family name does. The default symbol font is registered this way.
 func (f *Fonts) AddFallback(data []byte) (int, error) {
-	return f.add(data, FaceOptions{}, true, false)
+	return f.add(context.Background(), data, FaceOptions{}, true, false)
 }
 
-func (f *Fonts) add(data []byte, o FaceOptions, fallback, optional bool) (int, error) {
+func (f *Fonts) add(ctx context.Context, data []byte, o FaceOptions, fallback, optional bool) (int, error) {
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return 0, err
+		}
+	}
 	sfnt, err := unwrapFont(data, FontLimits{}.filled(), true)
 	if err != nil {
 		return 0, err
@@ -163,6 +178,11 @@ func (f *Fonts) add(data []byte, o FaceOptions, fallback, optional bool) (int, e
 	var firstErr error
 	added := 0
 	for i := 0; i < n; i++ {
+		if ctx != nil {
+			if err := ctx.Err(); err != nil {
+				return added, err
+			}
+		}
 		if f.Len() >= MaxFaces {
 			return added, ErrTooManyFaces
 		}

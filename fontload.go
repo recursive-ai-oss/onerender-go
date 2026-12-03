@@ -1,6 +1,7 @@
 package onerender
 
 import (
+	"context"
 	"encoding/binary"
 	"errors"
 	"fmt"
@@ -117,9 +118,27 @@ func fontErr(s FontLoadStatus, detail string, err error) *FontLoadError {
 // [FontUnsupportedFormat]; add collections with [Fonts.Add]. The bytes must
 // not change while the face is in use. The error is a *[FontLoadError].
 func LoadFont(data []byte, lim FontLimits) (*onefont.Face, error) {
+	return LoadFontContext(context.Background(), data, lim)
+}
+
+// LoadFontContext is [LoadFont] that returns the context's error if ctx is
+// done before the container is unpacked or before the face is read. Unpacking
+// one WOFF2 file, which the limits keep to 64 MiB, is not interrupted. A nil
+// ctx never cancels.
+func LoadFontContext(ctx context.Context, data []byte, lim FontLimits) (*onefont.Face, error) {
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
+	}
 	sfnt, err := unwrapFont(data, lim.filled(), false)
 	if err != nil {
 		return nil, err
+	}
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return nil, err
+		}
 	}
 	return parseSfntFace(sfnt, 0)
 }

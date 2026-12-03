@@ -3,6 +3,7 @@ package onerender_test
 import (
 	"context"
 	"errors"
+	"image"
 	"testing"
 
 	"recursiveai.org/go/onerender"
@@ -27,13 +28,13 @@ func TestSentinelTaxonomy(t *testing.T) {
 	badRange := onerender.NewDisplayList().FillRect(1, onerender.Rect{W: 1e12, H: 1}, onerender.SolidPaint(onerender.Color{A: 1}))
 	open := onerender.NewDisplayList()
 	_ = open.PushGroup(1, 1, onerender.BlendNormal)
-	_, surface := raster.Render(onerender.NewDisplayList(), 0, 0, nil)
-	_, openList := raster.Render(open, 4, 4, nil)
+	_, surface := raster.Render(onerender.NewDisplayList(), 0, 0, raster.Options{})
+	_, openList := raster.Render(open, 4, 4, raster.Options{})
 	_, tooLarge := onerender.LoadFont(make([]byte, 64), onerender.FontLimits{MaxInputBytes: 8})
 	_, badFont := onerender.LoadFont([]byte("not a font"), onerender.FontLimits{})
 	cancelled, cancel := context.WithCancel(context.Background())
 	cancel()
-	_, ctxErr := raster.RenderContext(cancelled, onerender.NewDisplayList(), 4, 4, nil)
+	_, ctxErr := raster.RenderContext(cancelled, onerender.NewDisplayList(), 4, 4, raster.Options{})
 	var facts error
 	{
 		p := onerender.NewPage(onerender.Options{})
@@ -41,7 +42,7 @@ func TestSentinelTaxonomy(t *testing.T) {
 		root := tr.NewElement("div", onerender.NewStyle())
 		tr.SetRoot(root)
 		tr.AppendChild(root, tr.NewElement("p", onerender.NewStyle()))
-		_, facts = accessibility.FromPage(p, &accessibility.Options{MaxNodes: 1})
+		_, facts = accessibility.FromPage(p, accessibility.Options{MaxNodes: 1})
 	}
 
 	cases := []struct {
@@ -92,5 +93,37 @@ func TestSentinelTaxonomy(t *testing.T) {
 				t.Errorf("%s: %v matches %v", c.name, c.err, target)
 			}
 		}
+	}
+}
+
+// The Context twins return the context's error and nothing else once it is done.
+func TestContextTwinsStopOnCancel(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := onerender.LoadFontContext(ctx, []byte("x"), onerender.FontLimits{}); !errors.Is(err, context.Canceled) {
+		t.Errorf("LoadFontContext: %v", err)
+	}
+	var f onerender.Fonts
+	if n, err := f.AddContext(ctx, []byte("x")); n != 0 || !errors.Is(err, context.Canceled) {
+		t.Errorf("AddContext: %d, %v", n, err)
+	}
+	b := onerender.NewBuilder(onerender.Options{Width: 50, Height: 50})
+	root, _ := b.AddRoot("html")
+	b.SetProperty(root, "display", "block")
+	if _, err := b.FlushContext(ctx); !errors.Is(err, context.Canceled) {
+		t.Errorf("FlushContext: %v", err)
+	}
+	if _, err := b.Flush(); err != nil {
+		t.Errorf("the flush after a cancel: %v", err)
+	}
+	p := onerender.NewPage(onerender.Options{Width: 50, Height: 50})
+	if _, err := accessibility.FromPageContext(ctx, p, accessibility.Options{}); !errors.Is(err, context.Canceled) {
+		t.Errorf("FromPageContext: %v", err)
+	}
+	if err := raster.DrawContext(ctx, image.NewNRGBA(image.Rect(0, 0, 2, 2)), onerender.NewDisplayList(), raster.Options{}); !errors.Is(err, context.Canceled) {
+		t.Errorf("DrawContext: %v", err)
+	}
+	if err := raster.DrawRegionContext(ctx, image.NewNRGBA(image.Rect(0, 0, 2, 2)), image.Rect(0, 0, 1, 1), onerender.NewDisplayList(), raster.Options{}); !errors.Is(err, context.Canceled) {
+		t.Errorf("DrawRegionContext: %v", err)
 	}
 }

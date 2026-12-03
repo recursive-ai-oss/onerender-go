@@ -1,6 +1,7 @@
 package onerender
 
 import (
+	"context"
 	"strconv"
 	"strings"
 
@@ -51,13 +52,19 @@ func (b *Builder) refreshControlHost(idx int32) {
 // answer for the current tree. The error is the first the document refused
 // (a limit of the editor); the page is still laid out as far as it could be
 // brought up to date. The [Change] says what a host loop has to redo.
-func (b *Builder) Flush() (Change, error) {
+func (b *Builder) Flush() (Change, error) { return b.FlushContext(context.Background()) }
+
+// FlushContext is [Builder.Flush] that stops laying out when ctx is done and
+// returns the context's error. The edits are applied to the document before
+// layout starts, so after a cancel the builder is consistent and the next
+// flush finishes the layout. A nil ctx never cancels.
+func (b *Builder) FlushContext(ctx context.Context) (Change, error) {
 	m := b.page.markFrame()
-	err := b.flush()
+	err := b.flush(ctx)
 	return b.page.changeSince(m), err
 }
 
-func (b *Builder) flush() error {
+func (b *Builder) flush(ctx context.Context) error {
 	s := &b.shadow
 	var first error
 	keep := func(err error) {
@@ -115,7 +122,9 @@ func (b *Builder) flush() error {
 		keep(b.page.update(ed.Document(), cs))
 	}
 	b.applyPageState()
-	b.page.Layout()
+	if err := b.page.LayoutContext(ctx); err != nil {
+		keep(err)
+	}
 	return first
 }
 

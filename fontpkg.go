@@ -1,6 +1,7 @@
 package onerender
 
 import (
+	"context"
 	"sort"
 	"sync"
 )
@@ -105,7 +106,7 @@ func (f *Fonts) AddPackage(p FontPackage) (int, error) {
 		case PackageFallback:
 			k, err = f.AddFallback(file.Data)
 		case PackageOptional:
-			k, err = f.add(file.Data, FaceOptions{}, false, true)
+			k, err = f.add(context.Background(), file.Data, FaceOptions{}, false, true)
 		default:
 			k, err = f.Add(file.Data)
 		}
