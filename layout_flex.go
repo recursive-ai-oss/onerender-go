@@ -171,6 +171,7 @@ func (c *layoutCtx) layoutFlex(b *Box, in flexIn) flexOut {
 			return 0
 		}
 		if l.HasPercent() && !def {
+			c.indef++
 			return math.Max(0, l.Resolve(0))
 		}
 		return math.Max(0, l.Resolve(basis))
@@ -322,7 +323,7 @@ func (fx *flexRun) specWidth(it *flexItem) (float64, bool) {
 	case LengthStretch:
 		return math.Max(0, fx.in.contentW-it.e.ml-it.e.mr-bp), true
 	}
-	if v, ok := c.specifiedSize(st.Width, fx.in.contentW, true); ok {
+	if v, ok := c.specifiedSizeW(st.Width, fx.in.contentW, true); ok {
 		return contentFromSpecified(v, st, bp), true
 	}
 	if it.replaced {
@@ -355,7 +356,7 @@ func (fx *flexRun) specHeight(it *flexItem) (float64, bool) {
 
 func (fx *flexRun) specWidthNoRatio(it *flexItem) (float64, bool) {
 	st := it.st
-	if v, ok := fx.c.specifiedSize(st.Width, fx.in.contentW, true); ok {
+	if v, ok := fx.c.specifiedSizeW(st.Width, fx.in.contentW, true); ok {
 		return contentFromSpecified(v, st, it.e.bpH()), true
 	}
 	return 0, false
@@ -363,6 +364,21 @@ func (fx *flexRun) specWidthNoRatio(it *flexItem) (float64, bool) {
 
 // widthFromHeight and heightFromWidth transfer a size through the ratio of
 // an item, honouring box-sizing: the ratio applies to the box-sizing box.
+// stretchedCross returns the inner cross size a stretched item with a
+// preferred aspect ratio will get in a single-line row container whose height
+// is definite. That size counts as definite for the item (CSS Flexbox 1
+// section 9.8), so the ratio gives its flex base size (section 9.2, step B).
+func (fx *flexRun) stretchedCross(it *flexItem) (float64, bool) {
+	if !fx.ax.row || !fx.crossDef || fx.st.Flex.Wrap != FlexNoWrap || !it.stretch || it.ratio <= 0 {
+		return 0, false
+	}
+	h := fx.crossSz - it.mCS - it.mCE - it.pbC
+	if h < 0 {
+		h = 0
+	}
+	return h, true
+}
+
 func (fx *flexRun) widthFromHeight(it *flexItem, h float64) float64 {
 	r := it.ratio
 	if r <= 0 {
@@ -501,6 +517,9 @@ func (fx *flexRun) baseSize(it *flexItem) {
 	}
 	content := func() float64 {
 		if fx.ax.row {
+			if h, ok := fx.stretchedCross(it); ok {
+				return fx.widthFromHeight(it, h)
+			}
 			if it.replaced {
 				w, _ := c.replacedSize(it.box, &it.e, fx.in.contentW, fx.in.cbH, fx.in.cbHDef)
 				return w
@@ -530,6 +549,7 @@ func (fx *flexRun) baseSize(it *flexItem) {
 		}
 	case fl.Basis.IsLengthPercentage():
 		if fl.Basis.HasPercent() && !fx.mainDef {
+			fx.c.indef++
 			base = content()
 		} else {
 			basis := fx.mainSize
@@ -563,7 +583,9 @@ func (fx *flexRun) baseSize(it *flexItem) {
 		default:
 			var suggest float64
 			if fx.ax.row {
-				if it.replaced {
+				if h, ok := fx.stretchedCross(it); ok {
+					suggest = fx.widthFromHeight(it, h)
+				} else if it.replaced {
 					w, _ := c.replacedSize(it.box, &it.e, fx.in.contentW, fx.in.cbH, fx.in.cbHDef)
 					suggest = w
 				} else if it.ratio > 0 && it.okC {
