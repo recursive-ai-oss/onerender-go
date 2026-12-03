@@ -49,10 +49,10 @@ func (d *PagedDocument) PaintPage(l *DisplayList, i int, opts PaintOptions) erro
 		l.FillRect(q.uid(NoNode, partBackdrop, i), box, SolidPaint(pb.Background))
 	}
 	if !pb.Blank {
-		// The canvas is the page area: the root element's background does
-		// not reach into the margins (CSS Paged Media 3 section 3.3;
-		// observed in browsers).
-		q.paintCanvasIn(pb.Area)
+		// The canvas is the page box inside its margins: the root element's
+		// background reaches under the border and padding but not into the
+		// margins (CSS Paged Media 3 section 3.3; observed in browsers).
+		q.paintCanvasIn(Rect{pb.Margin[3], pb.Margin[0], pb.Size[0] - pb.Margin[1] - pb.Margin[3], pb.Size[1] - pb.Margin[0] - pb.Margin[2]})
 	}
 	if pb.BorderColor.A > 0 && !hidden {
 		// The border sits inside the margin edge.
