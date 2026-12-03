@@ -77,7 +77,7 @@ func (p *Page) resource(u string) (data []byte, mime string, ok bool) {
 }
 
 // imageSize returns the natural size of an image file in CSS px.
-func imageSize(data []byte, mime string) (w, h float64, ok bool) {
+func imageSize(data []byte, mime string, stored bool) (w, h float64, ok bool) {
 	if len(data) > 0 && (mime == "image/svg+xml" || svgLike(data)) {
 		return svgSize(data)
 	}
@@ -85,7 +85,14 @@ func imageSize(data []byte, mime string) (w, h float64, ok bool) {
 	if err != nil || info.Width <= 0 || info.Height <= 0 {
 		return 0, 0, false
 	}
-	return float64(info.Width), float64(info.Height), true
+	w, h = float64(info.Width), float64(info.Height)
+	// The natural size is the upright one unless image-orientation: none
+	// asks for the stored pixels (CSS Images 3 section 5.2): the Exif
+	// orientations 5 to 8 turn the image a quarter.
+	if o := info.Metadata.EffectiveOrientation(); !stored && o >= 5 && o <= 8 {
+		w, h = h, w
+	}
+	return w, h, true
 }
 
 func svgLike(d []byte) bool {

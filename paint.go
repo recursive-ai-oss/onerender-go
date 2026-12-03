@@ -121,11 +121,15 @@ type painter struct {
 	depth int
 	open  []openScope
 	floor int
-	vpW   float64
-	vpH   float64
-	sx    float64
-	sy    float64
-	used  map[ItemID]struct{}
+	// base is the scope chain open at the floor: scopes of the enclosing
+	// contexts, already pushed outside any transform or group this context
+	// opened, so ops inside never push them again.
+	base *scopeNode
+	vpW  float64
+	vpH  float64
+	sx   float64
+	sy   float64
+	used map[ItemID]struct{}
 	// bgNode is the element whose background paints on the canvas.
 	canvasFrom NodeID
 	tagSeq     map[NodeID]uint16
@@ -192,7 +196,7 @@ func (q *painter) snapRect(x, y, w, h float64) Rect {
 func (q *painter) setChain(target *scopeNode) {
 	var buf [MaxScopeDepth + 2]*scopeNode
 	n := 0
-	for t := target; t != nil && n < len(buf); t = t.parent {
+	for t := target; t != nil && t != q.base && n < len(buf); t = t.parent {
 		buf[n] = t
 		n++
 	}
@@ -266,6 +270,14 @@ func (q *painter) paintCanvas() {
 		}
 	}
 	q.canvasFrom = NoNode
+	if usedDarkScheme(st.ColorScheme, p.opts.DarkScheme) && !hasBackground(st) {
+		// A dark root with no background of its own paints the dark canvas
+		// colour over the whole canvas (CSS Color Adjust 1 section 2.2;
+		// Canvas is #121212 in the browser's dark scheme).
+		area := Rect{-q.sx, -q.sy, math.Max(q.vpW, p.docW), math.Max(q.vpH, p.docH)}
+		q.l.SetNode(rn)
+		q.l.FillRect(q.uid(rn, partBackground, 900), area, SolidPaint(Color{R: 18.0 / 255, G: 18.0 / 255, B: 18.0 / 255, A: 1}))
+	}
 	if src == NoNode {
 		return
 	}
@@ -299,7 +311,7 @@ func (q *painter) paintContext(f *Fragment, ox, oy float64, sc *scopeNode) {
 	x, y := ox+f.X, oy+f.Y
 	st := f.Box.Style
 	isRoot := f == q.p.root
-	saveFloor := q.floor
+	saveFloor, saveBase := q.floor, q.base
 	// Scopes of the element's own effects, outermost first (CSS Transforms
 	// 1, Compositing 1, Masking 1, Filter Effects 1).
 	type eff struct {
@@ -316,12 +328,12 @@ func (q *painter) paintContext(f *Fragment, ox, oy float64, sc *scopeNode) {
 	}
 	// Close the clip chain of the parent context stays open: it was pushed in
 	// the parent's space and encloses this context.
-	q.floor = len(q.open)
+	q.floor, q.base = len(q.open), sc
 	l := q.l
 	l.SetNode(f.Node)
 	if !isRoot && st.Transform != "" {
 		if q.paintHiddenBack(f, x, y) {
-			q.floor = saveFloor
+			q.floor, q.base = saveFloor, saveBase
 			return
 		}
 		if m4, ok := q.matrix3D(f, x, y); ok {
@@ -365,7 +377,7 @@ func (q *painter) paintContext(f *Fragment, ox, oy float64, sc *scopeNode) {
 	q.buildContext(f, ox, oy, sc, &ops, nil, own, true)
 	q.emitContext(ops, own)
 	q.setChain(nil)
-	q.floor = saveFloor
+	q.floor, q.base = saveFloor, saveBase
 	for i := ne - 1; i >= 0; i-- {
 		switch effs[i].kind {
 		case ItemPushTransform:

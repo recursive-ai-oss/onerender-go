@@ -19,6 +19,8 @@ type pageImage struct {
 	pw    int
 	ph    int
 	tried bool
+	// stored keeps the pixels as stored, ignoring the Exif orientation.
+	stored bool
 }
 
 type imageTable struct {
@@ -31,8 +33,12 @@ const maxPageImages = 4096
 // imageNamed returns the handle and natural size of the image a url names,
 // resolving it through the host's resolver (data: URLs decode in place). The
 // handle is stable for a url for the life of the page.
-func (p *Page) imageNamed(url string) (h ImageHandle, w, hh float64, ok bool) {
-	if hd, found := p.imgs.byURL[url]; found {
+func (p *Page) imageNamed(url string, stored bool) (h ImageHandle, w, hh float64, ok bool) {
+	key := url
+	if stored {
+		key += "\x00stored"
+	}
+	if hd, found := p.imgs.byURL[key]; found {
 		im := &p.imgs.list[hd-1]
 		return hd, im.w, im.h, im.w > 0 && im.h > 0
 	}
@@ -42,15 +48,15 @@ func (p *Page) imageNamed(url string) (h ImageHandle, w, hh float64, ok bool) {
 	if len(p.imgs.list) >= maxPageImages {
 		return 0, 0, 0, false
 	}
-	im := pageImage{url: url}
+	im := pageImage{url: url, stored: stored}
 	if data, mime, found := p.resource(url); found {
-		if iw, ih, good := imageSize(data, mime); good {
+		if iw, ih, good := imageSize(data, mime, stored); good {
 			im.w, im.h, im.data, im.mime = iw, ih, data, mime
 		}
 	}
 	p.imgs.list = append(p.imgs.list, im)
 	hd := ImageHandle(len(p.imgs.list))
-	p.imgs.byURL[url] = hd
+	p.imgs.byURL[key] = hd
 	return hd, im.w, im.h, im.w > 0 && im.h > 0
 }
 
@@ -66,7 +72,7 @@ func (p *Page) ImagePixels(h ImageHandle) (w, hgt int, rgba []byte, ok bool) {
 	if !im.tried {
 		im.tried = true
 		if len(im.data) > 0 && im.mime != "image/svg+xml" && !svgLike(im.data) {
-			if dec, err := oneimage.DecodeBytes(im.data); err == nil && len(dec.Frames) > 0 && dec.Frames[0].Image != nil {
+			if dec, err := oneimage.DecodeBytes(im.data, oneimage.WithAutoOrient(!im.stored)); err == nil && len(dec.Frames) > 0 && dec.Frames[0].Image != nil {
 				b := dec.Frames[0].Image.Bounds()
 				if b.Dx() > 0 && b.Dy() > 0 && b.Dx()*b.Dy() <= 1<<26 {
 					im.pw, im.ph = b.Dx(), b.Dy()
@@ -223,7 +229,7 @@ func resolveGradient(g *GradientSpec, box Rect) (Gradient, []GradientStop, bool)
 		dx, dy := s, -c
 		gd.From = [2]float64{cx - dx*length/2, cy - dy*length/2}
 		gd.To = [2]float64{cx + dx*length/2, cy + dy*length/2}
-		return gd, resolveStops(g.Stops, length), len(g.Stops) > 0
+		return gd, interpolateStops(resolveStops(g.Stops, length), g.Interp, g.Hue), len(g.Stops) > 0
 	case PaintRadial:
 		px, py := box.X+g.PosX.Resolve(box.W), box.Y+g.PosY.Resolve(box.H)
 		l, r, t, b := math.Abs(px-box.X), math.Abs(box.X+box.W-px), math.Abs(py-box.Y), math.Abs(box.Y+box.H-py)
@@ -259,11 +265,11 @@ func resolveGradient(g *GradientSpec, box Rect) (Gradient, []GradientStop, bool)
 		}
 		gd.From = [2]float64{px, py}
 		gd.To = [2]float64{math.Max(rx, 0), math.Max(ry, 0)}
-		return gd, resolveStops(g.Stops, rx), len(g.Stops) > 0
+		return gd, interpolateStops(resolveStops(g.Stops, rx), g.Interp, g.Hue), len(g.Stops) > 0
 	default:
 		gd.From = [2]float64{box.X + g.PosX.Resolve(box.W), box.Y + g.PosY.Resolve(box.H)}
 		gd.Angle = g.From
-		return gd, resolveStops(g.Stops, 1), len(g.Stops) > 0
+		return gd, interpolateStops(resolveStops(g.Stops, 1), g.Interp, g.Hue), len(g.Stops) > 0
 	}
 }
 
@@ -300,7 +306,7 @@ func (q *painter) paintBorderImage(node NodeID, st *Style, g *boxGeom, bi *Borde
 		}
 	} else {
 		var ok bool
-		h, iw, ih, ok = q.p.imageNamed(bi.Source.URL)
+		h, iw, ih, ok = q.p.imageNamed(bi.Source.URL, st.ImageOrientationNone)
 		if !ok || !(iw > 0 && ih > 0) {
 			return false
 		}
@@ -693,10 +699,17 @@ func (q *painter) paintScrollbars(op *paintOp) {
 	if thick <= 0 {
 		return
 	}
-	track, thumb := Color{0.945, 0.945, 0.945, 1}, Color{0.757, 0.757, 0.757, 1}
+	// Chrome's classic bar: a light track, a rounded thumb and stepped arrow
+	// buttons at both ends (observed in browsers; dark scheme in brackets:
+	// track #fcfcfc [#2c2c2c], thumb and arrows #8b8b8b [#9f9f9f]).
+	track, thumb := rgb8(0xfc, 0xfc, 0xfc), rgb8(0x8b, 0x8b, 0x8b)
+	if usedDarkScheme(st.ColorScheme, q.p.opts.DarkScheme) {
+		track, thumb = rgb8(0x2c, 0x2c, 0x2c), rgb8(0x9f, 0x9f, 0x9f)
+	}
 	if st.Paint.HasScrollbarC {
 		thumb, track = st.Paint.ScrollbarColor[0], st.Paint.ScrollbarColor[1]
 	}
+	thin := thick < classicBarWidth
 	ox, oy := q.p.scrollOf(f.Node, sd)
 	x, y := op.x, op.y
 	pw, ph := sd.cw, sd.ch
@@ -705,31 +718,109 @@ func (q *painter) paintScrollbars(op *paintOp) {
 	}
 	l := q.l
 	l.SetNode(f.Node)
-	if sd.bars.v {
-		tx := x + sd.cx + pw
-		l.FillRect(q.uid(f.Node, partScroll, 0), q.snapRect(tx, y+sd.cy, thick, ph), SolidPaint(track))
-		span := math.Max(sd.sh, 1)
-		tl := math.Max(math.Min(ph*ph/span, ph), 20)
-		pos := 0.0
-		if sd.hiY > sd.loY {
-			pos = (ph - tl) * (oy - sd.loY) / (sd.hiY - sd.loY)
+	// One bar along an axis: pos0 is where the bar starts across and along, n
+	// its length, client the scrollport length, span the content length and
+	// frac how far it is scrolled (0 to 1).
+	bar := func(vertical bool, bx, by, n, client, span, frac float64, id int) {
+		if vertical {
+			l.FillRect(q.uid(f.Node, partScroll, id), q.snapRect(bx, by, thick, n), SolidPaint(track))
+		} else {
+			l.FillRect(q.uid(f.Node, partScroll, id), q.snapRect(bx, by, n, thick), SolidPaint(track))
 		}
-		l.FillRect(q.uid(f.Node, partScroll, 1), q.snapRect(tx+2, y+sd.cy+pos, thick-4, tl), SolidPaint(thumb))
+		q.scrollArrows(f.Node, vertical, bx, by, n, thick, thin, thumb, id+10)
+		inset, minThumb, girth := thick+3, 17.0, thick-6
+		if thin {
+			inset, minThumb, girth = thick+2, 11, thick-4
+		}
+		trackLen := n - 2*inset
+		if trackLen <= 0 || span <= client {
+			return
+		}
+		tl := math.Min(math.Max(math.Floor(trackLen*client/span+0.5), minThumb), trackLen)
+		off := math.Floor(frac * (trackLen - tl))
+		w := (thick - girth) / 2
+		var r Rect
+		if vertical {
+			r = q.snapRect(bx+w, by+inset+off, girth, tl)
+		} else {
+			r = q.snapRect(bx+inset+off, by+w, tl, girth)
+		}
+		rad := math.Min(r.W, r.H) / 2
+		l.FillRoundedRect(q.uid(f.Node, partScroll, id+1), r, Radii{rad, rad, rad, rad, rad, rad, rad, rad}, SolidPaint(thumb))
+	}
+	fracOf := func(o, lo, hi float64) float64 {
+		if hi > lo {
+			return math.Min(math.Max((o-lo)/(hi-lo), 0), 1)
+		}
+		return 0
+	}
+	if sd.bars.v {
+		bar(true, x+sd.cx+pw, y+sd.cy, ph, ph, math.Max(sd.sh, 1), fracOf(oy, sd.loY, sd.hiY), 0)
 	}
 	if sd.bars.h {
-		ty := y + sd.cy + ph
-		l.FillRect(q.uid(f.Node, partScroll, 2), q.snapRect(x+sd.cx, ty, pw, thick), SolidPaint(track))
-		span := math.Max(sd.sw, 1)
-		tl := math.Max(math.Min(pw*pw/span, pw), 20)
-		pos := 0.0
-		if sd.hiX > sd.loX {
-			pos = (pw - tl) * (ox - sd.loX) / (sd.hiX - sd.loX)
-		}
-		l.FillRect(q.uid(f.Node, partScroll, 3), q.snapRect(x+sd.cx+pos, ty+2, tl, thick-4), SolidPaint(thumb))
+		bar(false, x+sd.cx, y+sd.cy+ph, pw, pw, math.Max(sd.sw, 1), fracOf(ox, sd.loX, sd.hiX), 2)
 	}
 	if sd.bars.v && sd.bars.h {
 		l.FillRect(q.uid(f.Node, partScroll, 4), q.snapRect(x+sd.cx+pw, y+sd.cy+ph, thick, thick), SolidPaint(track))
 	}
+}
+
+// scrollArrows draws the two stepped arrows of a bar's end buttons: rows of
+// 1, 3, 5, 7 and 9 px (2, 4 and 6 for a thin bar) pointing along the bar.
+func (q *painter) scrollArrows(node NodeID, vertical bool, bx, by, n, thick float64, thin bool, col Color, id int) {
+	steps, first, step := 5, 1.0, 2.0
+	// The offsets of each arrow from its button's start edge, as drawn by
+	// Chrome on Linux (up/left, then down/right).
+	offA, offB := 6.0, 3.0
+	if !vertical {
+		offA, offB = 5, 4
+	}
+	if thin {
+		steps, first, step = 3, 2, 2
+		offA, offB = 3, 2
+	}
+	var pb PathBuilder
+	for k := 0; k < 2; k++ {
+		pb.Reset()
+		start := 0.0 // the button's start along the bar
+		if k == 1 {
+			start = n - thick
+		}
+		for r := 0; r < steps; r++ {
+			size := first + step*float64(r)
+			if k == 1 {
+				size = first + step*float64(steps-1-r)
+			}
+			off := offA
+			if k == 1 {
+				off = offB
+			}
+			along := start + off + float64(r)
+			across := (thick - size) / 2
+			if thin {
+				across = math.Floor(across)
+			} else {
+				across = math.Floor(across)
+			}
+			var rc Rect
+			if vertical {
+				rc = Rect{bx + across, by + along, size, 1}
+			} else {
+				rc = Rect{bx + along, by + across, 1, size}
+			}
+			pb.MoveTo(rc.X, rc.Y)
+			pb.LineTo(rc.X+rc.W, rc.Y)
+			pb.LineTo(rc.X+rc.W, rc.Y+rc.H)
+			pb.LineTo(rc.X, rc.Y+rc.H)
+			pb.Close()
+		}
+		q.l.SetNode(node)
+		q.l.FillPath(q.uid(node, partScroll, id+k), pb.P, FillNonZero, SolidPaint(col))
+	}
+}
+
+func rgb8(r, g, b uint8) Color {
+	return Color{float32(r) / 255, float32(g) / 255, float32(b) / 255, 1}
 }
 
 // ImageSVG returns the markup of the image behind a handle when it is an SVG

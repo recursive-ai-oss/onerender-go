@@ -92,6 +92,10 @@ type renderer struct {
 
 	bounds []onerender.Rect // union of descendants' root bounds per push item
 	layerB []onerender.Rect // union of descendants' layer bounds per push item
+	// blenders[i] counts the items before i that read what is beneath them
+	// (blend modes, backdrop filters); an isolated group needs its own
+	// layer only when one of them sits inside it.
+	blenders []int32
 
 	dev      m32 // local space to the current layer's pixels
 	devValid bool
@@ -136,6 +140,22 @@ func drawList(img *image.NRGBA, view image.Rectangle, l *onerender.DisplayList, 
 		}
 	}()
 	r.prepare()
+	if r.blenders[len(r.blenders)-1] > 0 {
+		// Compositing 1 section 3.1: the page is an isolated group, so a
+		// blend mode or backdrop filter sees a transparent backdrop, not the
+		// colour the surface was cleared to. Draw into a clear layer and
+		// lay it over the surface.
+		if ly, cost := r.newLayer(view); ly != nil {
+			r.setLayer(ly)
+			r.run()
+			r.live -= cost
+			r.setLayer(r.surf.crop(view))
+			r.st = state{m: oneimage.IdentityMatrix, clip: clipState{rect: view}}
+			r.composite(ly, 1, onerender.BlendNormal)
+			return r.err
+		}
+		return r.err
+	}
 	r.run()
 	return r.err
 }
@@ -145,8 +165,13 @@ func (r *renderer) prepare() {
 	items := r.l.Items()
 	r.bounds = make([]onerender.Rect, len(items))
 	r.layerB = make([]onerender.Rect, len(items))
+	r.blenders = make([]int32, len(items)+1)
 	for i := range items {
 		it := &items[i]
+		r.blenders[i+1] = r.blenders[i]
+		if (it.Kind == onerender.ItemPushGroup && it.Blend != onerender.BlendNormal) || it.Kind == onerender.ItemBackdropFilter {
+			r.blenders[i+1]++
+		}
 		switch {
 		case it.Kind.IsPush():
 		case it.Kind.IsPop():

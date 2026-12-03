@@ -2,6 +2,7 @@ package onerender
 
 import (
 	"math"
+	"slices"
 	"sort"
 )
 
@@ -636,6 +637,23 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		if a.kind != aText {
 			flushText()
 		}
+	}
+	// Inline boxes were attached ahead of the leaves; paint order follows the
+	// order across the line (CSS 2.2 appendix E, 7.2.1.4), so each parent's
+	// children go left to right. The sort is stable, so pieces at one
+	// position keep their order.
+	byX := func(a, b *Fragment) int {
+		switch {
+		case a.absX < b.absX:
+			return -1
+		case a.absX > b.absX:
+			return 1
+		}
+		return 0
+	}
+	slices.SortStableFunc(lineFrag.Children, byX)
+	for _, idx := range boxOrder {
+		slices.SortStableFunc(frags[idx].Children, byX)
 	}
 	// Convert absolute positions to relative ones, innermost first.
 	var conv func(f *Fragment, ox, oy float64)

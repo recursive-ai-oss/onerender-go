@@ -184,6 +184,12 @@ func (p *Page) LoadDocument(doc *onehtml.Document, opts ...onehtml.StyleOption) 
 	} else {
 		so = append(so, onehtml.WithUserStylesheet(formSheet))
 	}
+	if p.opts.BaseURL != "" {
+		so = append(so, onehtml.WithBaseURL(p.opts.BaseURL))
+	}
+	if p.opts.Resources != nil {
+		so = append(so, onehtml.WithStylesheetResolver(p.opts.Resources))
+	}
 	so = append(so, opts...)
 	p.forms = nil
 	p.styles = doc.Style(so...)

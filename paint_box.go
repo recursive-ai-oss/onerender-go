@@ -409,7 +409,7 @@ func (q *painter) paintLayer(node NodeID, st *Style, g *boxGeom, ly *BgLayer, id
 	hasNat := false
 	var handle ImageHandle
 	if ly.Image.URL != "" {
-		h, w, hh, ok := q.p.imageNamed(ly.Image.URL)
+		h, w, hh, ok := q.p.imageNamed(ly.Image.URL, st.ImageOrientationNone)
 		if !ok {
 			return
 		}
@@ -517,7 +517,7 @@ func (q *painter) paintReplaced(op *paintOp) {
 	if src == "" {
 		return
 	}
-	h, nw, nh, ok := q.p.imageNamed(src)
+	h, nw, nh, ok := q.p.imageNamed(src, st.ImageOrientationNone)
 	if !ok || !(nw > 0 && nh > 0) {
 		return
 	}
