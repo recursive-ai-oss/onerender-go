@@ -180,6 +180,7 @@ func (l *DisplayList) addRoots(from, to int, d *DamageRegion) {
 // the new matrix. It fails with [ErrPatchTarget] if the id is missing, names
 // another kind, or the scope is still open.
 func (l *DisplayList) PatchTransform(id ItemID, m Matrix, d *DamageRegion) error {
+	l.stamp++
 	i, err := l.patchTarget(id, ItemPushTransform)
 	if err != nil {
 		return err
@@ -204,6 +205,7 @@ func (l *DisplayList) PatchTransform(id ItemID, m Matrix, d *DamageRegion) error
 // [DisplayList.PatchTransform]. A matrix whose perspective differs from the
 // kind the item was created with is refused.
 func (l *DisplayList) PatchTransform3D(id ItemID, m Matrix3D, d *DamageRegion) error {
+	l.stamp++
 	i, err := l.patchTarget(id, ItemPushTransform3D)
 	if err != nil {
 		return err
@@ -232,6 +234,7 @@ func (l *DisplayList) PatchTransform3D(id ItemID, m Matrix3D, d *DamageRegion) e
 // PatchOpacity replaces the opacity of the PushGroup with the id in place like
 // [DisplayList.PatchTransform]. Opacity is clamped to 0..1.
 func (l *DisplayList) PatchOpacity(id ItemID, opacity float64, d *DamageRegion) error {
+	l.stamp++
 	i, err := l.patchTarget(id, ItemPushGroup)
 	if err != nil {
 		return err

@@ -206,6 +206,11 @@ func (p *Page) PaintContext(ctx context.Context, l *DisplayList, opts PaintOptio
 		l.Clear()
 		return err
 	}
+	if mk, ok := p.paintMarkFor(l, opts); ok && l.paintedBy == p && l.mark == mk {
+		// Nothing a paint reads has moved since this list was painted, and
+		// nobody has touched the list: it is what a paint would make.
+		return nil
+	}
 	l.Clear()
 	if p.anim != nil {
 		p.anim.beginPaint()
@@ -237,7 +242,37 @@ func (p *Page) PaintContext(ctx context.Context, l *DisplayList, opts PaintOptio
 		l.Clear()
 		return q.err
 	}
-	return l.Validate()
+	err := l.Validate()
+	if mk, ok := p.paintMarkFor(l, opts); ok && err == nil {
+		l.paintedBy, l.mark = p, mk
+	}
+	return err
+}
+
+// paintMark is what a paint reads besides the fragment tree and the list.
+type paintMark struct {
+	layouts int
+	scroll  uint64
+	fonts   int
+	stamp   uint64
+	tags    bool
+	dpr     float64
+	vw, vh  float64
+}
+
+// paintMarkFor returns the mark of the page as a paint into l would see it;
+// ok is false when the page has state a mark does not cover (controls, which
+// blink and open; animations, which move with the clock; paged output), so
+// every paint is made afresh.
+func (p *Page) paintMarkFor(l *DisplayList, opts PaintOptions) (paintMark, bool) {
+	if f := p.forms; f != nil && (len(f.ctls) > 0 || f.in != nil && f.in.open != NoNode) || p.anim != nil || p.paged != nil || p.tree.dirty {
+		return paintMark{}, false
+	}
+	gen := 0
+	if p.fonts != nil && p.fonts.host != nil {
+		gen = p.fonts.host.gen
+	}
+	return paintMark{p.layouts, p.scrollGen, gen, l.stamp, opts.Tags, p.opts.DevicePixelRatio, p.opts.Width, p.opts.Height}, true
 }
 
 // uid makes an item id for an owner and part, bumping the sub-index when the

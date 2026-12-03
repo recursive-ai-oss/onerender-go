@@ -781,6 +781,13 @@ type DisplayList struct {
 	strings   int // alternative texts, link targets and languages of tags
 	minor     int
 	pathVerbs int
+
+	// stamp counts the changes made to the list, and paintedBy and mark say
+	// which page paint made it as it is: a page whose state has not moved
+	// since then has nothing to paint again.
+	stamp     uint64
+	paintedBy *Page
+	mark      paintMark
 }
 
 // NewDisplayList returns an empty list.
@@ -790,6 +797,8 @@ func NewDisplayList() *DisplayList {
 
 // Clear empties the list and keeps its storage.
 func (l *DisplayList) Clear() {
+	l.stamp++
+	l.paintedBy = nil
 	l.items = l.items[:0]
 	l.stack = l.stack[:0]
 	clear(l.ids)
@@ -993,6 +1002,7 @@ func (l *DisplayList) state() scope {
 
 // append stores an item with its derived fields.
 func (l *DisplayList) append(it Item, st scope, local Rect, paints bool) int {
+	l.stamp++
 	it.Node = l.node
 	it.Local = local
 	it.Parent, it.Match = st.idx, -1
