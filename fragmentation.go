@@ -953,8 +953,20 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 	var out []*Fragment
 	cloneTop := math.Max(top, lo)
 	acc := 0.0
-	for _, c := range f.Children {
+	kids, sorted := f.Children, false
+	if len(kids) >= childIndexMin {
+		// A long list is cut once per fragmentainer: skip the children that
+		// ended well above this one, and stop at the first that starts below
+		// it, instead of looking at every child every time.
+		ix := f.childIndex(maxDepth)
+		start := sort.Search(len(kids), func(i int) bool { return top+ix.reach[i] >= lo-fragEps })
+		kids, sorted = kids[start:], ix.sorted
+	}
+	for _, c := range kids {
 		ct := top + c.Y
+		if sorted && ct >= hi-fragEps {
+			break
+		}
 		cb := ct + c.H
 		in := ct >= lo-fragEps && ct < hi-fragEps
 		if kind == FragmentPages && c.Kind == FragBox && c.Box != nil && c.Box.Style.Position == PositionFixed {
@@ -1155,4 +1167,46 @@ func subtreeReach(f *Fragment, maxDepth int) float64 {
 	}
 	f.reach, f.reachOK = r, true
 	return r
+}
+
+// childIndexMin is the child count from which slicing indexes a child list.
+var childIndexMin = 64
+
+// childIndex is what slicing needs to find the children of a long list that
+// meet a fragmentainer without visiting the others.
+type childIndex struct {
+	// reach[i] is the furthest below its parent's top any of children 0..i
+	// reaches, subtree overflow included.
+	reach []float64
+	// sorted is set when the children's tops never decrease, so the ones
+	// after the first that starts below a fragmentainer all do.
+	sorted bool
+	// first is the first child the index was built for. A fragment copied
+	// with its index and given other children fails the check in childIndex
+	// and gets a new one.
+	first *Fragment
+}
+
+// childIndex returns the index of f's children, built on first use. The
+// fragments of a layout are never changed once made, so the index stays
+// right for as long as they are shared.
+func (f *Fragment) childIndex(maxDepth int) *childIndex {
+	if f.kids != nil && len(f.kids.reach) == len(f.Children) && f.kids.first == f.Children[0] {
+		return f.kids
+	}
+	ix := &childIndex{reach: make([]float64, len(f.Children)), sorted: true, first: f.Children[0]}
+	r := math.Inf(-1)
+	for i, c := range f.Children {
+		reach := math.Max(c.H, 0)
+		if c.Kind == FragBox || c.Kind == FragLine {
+			reach = subtreeReach(c, maxDepth)
+		}
+		r = math.Max(r, c.Y+reach)
+		ix.reach[i] = r
+		if i > 0 && c.Y < f.Children[i-1].Y {
+			ix.sorted = false
+		}
+	}
+	f.kids = ix
+	return ix
 }
