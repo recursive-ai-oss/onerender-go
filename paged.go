@@ -39,8 +39,14 @@ type PageBox struct {
 	Size [2]float64
 	// Margin holds the used page margins: top, right, bottom, left.
 	Margin [4]float64
-	// Area is the page area (the page box less its margins) in the page's own
-	// coordinates, origin at the page box's top-left corner.
+	// Padding and Border are the used widths of the page box's own padding
+	// and border: top, right, bottom, left. BorderColor is the colour the
+	// border paints in (A == 0 when it paints nothing).
+	Padding, Border [4]float64
+	BorderColor     Color
+	// Area is the page area (the page box less its margins, border and
+	// padding) in the page's own coordinates, origin at the page box's
+	// top-left corner.
 	Area Rect
 	// Blank is true for a page inserted so that a forced left, right, recto
 	// or verso break lands on the right side (CSS Paged Media 3 section 4.4).
@@ -240,10 +246,128 @@ func (pg *paginator) context(i int, name string, blank bool) *PageBox {
 	}
 	pb.Size = size
 	pb.Margin = margin
-	w := math.Max(0, size[0]-margin[1]-margin[3])
-	h := math.Max(0, size[1]-margin[0]-margin[2])
-	pb.Area = Rect{margin[3], margin[0], w, h}
+	pg.pageBoxEdges(pb, set.decls, size)
+	var inset [4]float64
+	for k := range inset {
+		inset[k] = margin[k] + pb.Border[k] + pb.Padding[k]
+	}
+	w := math.Max(0, size[0]-inset[1]-inset[3])
+	h := math.Max(0, size[1]-inset[0]-inset[2])
+	pb.Area = Rect{inset[3], inset[0], w, h}
 	return pb
+}
+
+// pageBoxEdges reads the padding and border of a page box from its rules
+// (CSS Paged Media 3 section 3.3: the page box has margin, border and padding
+// like any box). Percentages resolve against the page's width for the sides
+// and its height for the top and bottom, as the margins do.
+func (pg *paginator) pageBoxEdges(pb *PageBox, decls []pageDecl, size [2]float64) {
+	sides := [4]string{"top", "right", "bottom", "left"}
+	var style [4]bool
+	color, haveColor := Color{0, 0, 0, 1}, false
+	textColor := Color{0, 0, 0, 1}
+	for _, d := range decls {
+		v := trimSpace(d.value)
+		switch d.name {
+		case "color":
+			if c, ok := authorColor(v); ok {
+				textColor = c
+			}
+		case "padding":
+			if e, ok := expandEdges(v); ok {
+				for k := 0; k < 4; k++ {
+					if n, ok := pageMarginValue(e[k], size, k); ok {
+						pb.Padding[k] = n
+					}
+				}
+			}
+		case "border-width":
+			if e, ok := expandEdges(v); ok {
+				for k := 0; k < 4; k++ {
+					if n, ok := borderWidthValue(e[k]); ok {
+						pb.Border[k] = n
+					}
+				}
+			}
+		case "border-style":
+			if e, ok := expandEdges(v); ok {
+				for k := 0; k < 4; k++ {
+					style[k] = asciiLower(e[k]) != "none" && asciiLower(e[k]) != "hidden"
+				}
+			}
+		case "border-color":
+			if c, ok := authorColor(v); ok {
+				color, haveColor = c, true
+			}
+		case "border":
+			var w float64 = 3
+			st, hasStyle := false, false
+			for _, tok := range splitTokens(v) {
+				if n, ok := borderWidthValue(tok); ok {
+					w = n
+				} else if c, ok := authorColor(tok); ok {
+					color, haveColor = c, true
+				} else {
+					switch asciiLower(tok) {
+					case "none", "hidden":
+						hasStyle, st = true, false
+					case "solid", "dotted", "dashed", "double", "groove", "ridge", "inset", "outset":
+						hasStyle, st = true, true
+					}
+				}
+			}
+			for k := 0; k < 4; k++ {
+				style[k], pb.Border[k] = st && hasStyle, w
+			}
+		default:
+			for k, s := range sides {
+				switch d.name {
+				case "padding-" + s:
+					if n, ok := pageMarginValue(v, size, k); ok {
+						pb.Padding[k] = n
+					}
+				case "border-" + s + "-width":
+					if n, ok := borderWidthValue(v); ok {
+						pb.Border[k] = n
+					}
+				}
+			}
+		}
+	}
+	// Without a style the border has no width (CSS Backgrounds 3 section
+	// 4.2).
+	any := false
+	for k := range style {
+		if !style[k] {
+			pb.Border[k] = 0
+		} else if pb.Border[k] > 0 {
+			any = true
+		}
+	}
+	if any {
+		if haveColor {
+			pb.BorderColor = color
+		} else {
+			pb.BorderColor = textColor
+		}
+	}
+}
+
+// borderWidthValue reads a border width: a length or one of the keywords.
+func borderWidthValue(v string) (float64, bool) {
+	switch asciiLower(trimSpace(v)) {
+	case "thin":
+		return 1, true
+	case "medium":
+		return 3, true
+	case "thick":
+		return 5, true
+	}
+	l, ok := ParseLength(pageFontRelative(v))
+	if !ok || l.Kind != LengthPx {
+		return 0, false
+	}
+	return math.Max(0, math.Floor(l.Px)), true
 }
 
 // rootMargin is the root element's margin on one side, which a page margin
@@ -458,7 +582,7 @@ func (pg *paginator) run() {
 		if !pc.blank {
 			var grow float64
 			sh.Children, grow = sliceChildrenGrow(pc.strip, 0, pc.cut.Start, pc.cut.End, pc.cut.Start+pc.pb.Area.H, p.limits.MaxDepth, 0, FragmentPages)
-			sh.H = math.Min(pc.cut.End, pc.strip.H) - pc.cut.Start + grow
+			sh.H = math.Max(0, math.Min(pc.cut.End, pc.strip.H)-pc.cut.Start) + grow
 			sh.Continued = pc.cut.End < pc.strip.H-fragEps
 			sh.Resumed = pc.cut.Start > fragEps
 			for _, k := range sh.Children {

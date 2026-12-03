@@ -36,12 +36,32 @@ func (d *PagedDocument) PaintPage(l *DisplayList, i int, opts PaintOptions) erro
 	q.vpW, q.vpH = pb.Size[0], pb.Size[1]
 	q.pageRoot = pb.Content
 	box := Rect{0, 0, pb.Size[0], pb.Size[1]}
-	if pb.Background.A > 0 {
+	// visibility on the page context hides its own background and border,
+	// not the content (CSS Paged Media 3 section 3.3).
+	hidden := false
+	if v, ok := lastDecl(pb.style.decls, "visibility"); ok {
+		v = asciiLower(trimSpace(v))
+		hidden = v == "hidden" || v == "collapse"
+	}
+	if pb.Background.A > 0 && !hidden {
 		l.SetNode(NoNode)
 		l.FillRect(q.uid(NoNode, partBackdrop, i), box, SolidPaint(pb.Background))
 	}
 	if !pb.Blank {
 		q.paintCanvasIn(box)
+	}
+	if pb.BorderColor.A > 0 && !hidden {
+		// The border sits inside the margin edge.
+		bx, by := pb.Margin[3], pb.Margin[0]
+		bw, bh := pb.Size[0]-pb.Margin[3]-pb.Margin[1], pb.Size[1]-pb.Margin[0]-pb.Margin[2]
+		b := pb.Border
+		edges := [4]Rect{{bx, by, bw, b[0]}, {bx + bw - b[1], by, b[1], bh}, {bx, by + bh - b[2], bw, b[2]}, {bx, by, b[3], bh}}
+		for k, r := range edges {
+			if r.W > 0 && r.H > 0 {
+				l.SetNode(NoNode)
+				l.FillRect(q.uid(NoNode, partBorder, k), r, SolidPaint(pb.BorderColor))
+			}
+		}
 	}
 	for k := range pb.MarginBoxes {
 		mb := &pb.MarginBoxes[k]
