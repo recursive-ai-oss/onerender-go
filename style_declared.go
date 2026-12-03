@@ -89,6 +89,9 @@ func declValueFor(name, value, longhand string, rtl bool) (string, bool) {
 	if name == "font" && longhand == "font-size" {
 		return fontShorthandSize(value)
 	}
+	if name == "font" && longhand == "line-height" {
+		return fontShorthandLineHeight(value)
+	}
 	if pre, edges, ok := logicalEdges(name, rtl); ok {
 		short, idx := shorthandOf(longhand)
 		if short == "" || short != pre {
@@ -215,9 +218,10 @@ func splitDeclarations(s string) []declaration {
 	return out
 }
 
-// fixDeclared re-reads the declarations whose computed text loses
-// information: calc() sizes that mix a percentage with px, and the hanging
-// and each-line keywords of text-indent.
+// fixDeclared fills in what the cascade's computed text cannot give the typed
+// style: whether an out-of-flow box was written inline-level, lengths in lh
+// and in the font units of properties the cascade leaves as written (flex
+// basis, grid tracks, background sizes), and a word-spacing percentage.
 func fixDeclared(st *Style, cs *onehtml.ComputedStyle, parent *Style, styles *onehtml.Styles, n onehtml.Node, fonts *fontSet, exch bool, dpr, vw, vh float64) {
 	fixOriginalDisplay(st, cs, styles, n)
 	rootSt, rootSize := st, st.FontSize
@@ -241,97 +245,25 @@ func fixDeclared(st *Style, cs *onehtml.ComputedStyle, parent *Style, styles *on
 			st.FontSizeAdjust = FontSizeAdjust{}
 		}
 	}
-	if exch && parent != nil && fonts != nil {
-		// font-size in ex or ch is relative to the parent's font (CSS Values 4
-		// section 6.1.1), which the cascade can only estimate.
-		if text, ok := declaredValue(styles, n, cs, "font-size"); ok && hasExChUnit(text) {
-			pm := fonts.resolve(parent).metrics(parent.FontSize)
-			pu := unitCtx{fs: parent.FontSize, rootFs: rootSize, ex: pm.xHeight, ch: pm.zeroAdvance}
-			fillFontUnits(&pu, fonts, parent, false)
-			fillFontUnits(&pu, fonts, rootSt, true)
-			if l, ok := ParseLength(pxify(text, pu, true)); ok && l.Kind == LengthPx && l.Px >= 0 {
-				st.FontSize = l.Px
-			}
-		}
-	}
 	u := unitCtx{fs: st.FontSize, rootFs: rootSize, vw: vw, vh: vh}
 	if exch {
-		// ex, ch, cap, ic and lh need the font, and the root-prefixed forms the
-		// root element's: the cascade only estimates them.
+		// lh needs the element's line height, and the root-prefixed forms the
+		// root element's; the other font units come from the page's font
+		// metrics in the cascade, except where a property is left as written.
 		fillFontUnits(&u, fonts, st, false)
 		fillFontUnits(&u, fonts, rootSt, true)
 		reResolveLengths(st, cs, styles, n, u, hasExChUnit)
 		fixBackgroundExCh(st, cs, u)
 	}
-	fixVarEdges(st, cs, styles, n, u)
-	fixVarBorders(st, cs, styles, n, u, dpr)
 	parseGridStyle(st, cs, styles, n, u)
-	for _, f := range [...]struct {
-		name string
-		dst  *Length
-	}{{"width", &st.Width}, {"height", &st.Height}, {"min-width", &st.MinWidth}, {"min-height", &st.MinHeight}, {"max-width", &st.MaxWidth}, {"max-height", &st.MaxHeight}} {
-		if v := cs.Get(f.name); len(v) < 5 || v[:5] != "calc(" {
-			continue
-		}
-		if text, ok := declaredValue(styles, n, cs, f.name); ok {
-			if l, ok := ParseLength(pxify(text, u, true)); ok {
-				*f.dst = l
-			}
-		}
-	}
-	for i, e := range [...]string{"top", "right", "bottom", "left"} {
-		// An inherited width is the parent's specified width, which the
-		// cascade has already zeroed when the parent has no border style.
-		if st.BorderWidth[i] == 0 && st.BorderStyle[i] != BorderNone && st.BorderStyle[i] != BorderHidden {
-			if src, ok := cs.Source("border-" + e + "-width"); ok && src.Inherited {
-				st.BorderWidth[i] = snapBorder(inheritedBorderWidth(styles, n.Parent(), e, u), dpr)
-			}
-		}
-	}
-	if cs.Get("word-spacing") == "normal" {
-		if pct, ok := declaredPercent(styles, n, "word-spacing"); ok && fonts != nil {
-			// CSS Text 3 section 8.2: a percentage is of the width of the
-			// space character in the element's font.
-			f, _ := strconv.ParseFloat(pct[:len(pct)-1], 64)
+	fixObjectPosition(st, cs, styles, n)
+	if v := cs.Get("word-spacing"); fonts != nil && len(v) > 1 && v[len(v)-1] == '%' {
+		// CSS Text 3 section 8.2: a percentage is of the width of the space
+		// character in the element's font.
+		if f, err := strconv.ParseFloat(v[:len(v)-1], 64); err == nil {
 			m := fonts.resolve(st).metrics(st.FontSize)
 			st.WordSpacing = float64(f*m.spaceAdvance) / 100
 		}
-	}
-	src, ok := cs.Source("text-indent")
-	if !ok {
-		return
-	}
-	// The cascade drops a text-indent it cannot represent (the hanging and
-	// each-line keywords), leaving the inherited value, so the style attribute
-	// is read directly as well.
-	text, found := "", false
-	if at, has := n.Attribute("style"); has {
-		for _, d := range splitDeclarations(at.Value()) {
-			if d.name == "text-indent" {
-				text, found = stripImportant(d.value), true
-			}
-		}
-	}
-	if !found && !src.Initial && !src.Inherited {
-		text, found = declaredValue(styles, n, cs, "text-indent")
-	}
-	switch {
-	case found:
-		st.TextIndentHanging, st.TextIndentEachLine = false, false
-		for _, w := range splitTokens(text) {
-			switch asciiLower(w) {
-			case "hanging":
-				st.TextIndentHanging = true
-			case "each-line":
-				st.TextIndentEachLine = true
-			default:
-				if l, ok := ParseLength(pxify(w, u, true)); ok {
-					st.TextIndent = l
-				}
-			}
-		}
-	case src.Inherited && parent != nil:
-		st.TextIndentHanging, st.TextIndentEachLine = parent.TextIndentHanging, parent.TextIndentEachLine
 	}
 }
 
@@ -357,4 +289,51 @@ func fixBackgroundExCh(st *Style, cs *onehtml.ComputedStyle, u unitCtx) {
 	}
 	st.Paint.Layers = st.Paint.Layers[:0:0]
 	parseBackgrounds(&st.Paint, get, st.Color)
+}
+
+// fixLineHeightNumber records the unitless factor of a line-height given as a
+// number: the cascade reports such a value as the length it multiplies out to
+// under the element's own font size (descendants still inherit the number), so
+// the factor is read from the declaration, or from the parent when inherited.
+// It lets the line height follow a font size corrected after the cascade.
+func fixLineHeightNumber(st *Style, cs *onehtml.ComputedStyle, parent *Style, styles *onehtml.Styles, n onehtml.Node) {
+	st.LineHeightNumber = 0
+	if st.LineHeightNormal {
+		return
+	}
+	src, ok := cs.Source("line-height")
+	if !ok || src.Initial {
+		return
+	}
+	if src.Inherited {
+		if parent != nil {
+			st.LineHeightNumber = parent.LineHeightNumber
+		}
+		return
+	}
+	if text, ok := declaredValue(styles, n, cs, "line-height"); ok {
+		if v, err := strconv.ParseFloat(trimSpace(text), 64); err == nil && v >= 0 {
+			st.LineHeightNumber = v
+		}
+	}
+}
+
+// fixObjectPosition reads an object-position again from its declaration when
+// the cascade refused it as written: its four-value form takes no unitless
+// zero offset ("top 0 right 1px"), which CSS Values 4 section 5.1.1 allows
+// for a length, and the property then reads as its initial value.
+func fixObjectPosition(st *Style, cs *onehtml.ComputedStyle, styles *onehtml.Styles, n onehtml.Node) {
+	if cs.Get("object-position") != "50% 50%" {
+		return
+	}
+	// The declaration was dropped, so only the matched rules and the style
+	// attribute still hold its text; the last one in source order is used.
+	decls := declaredWhere(styles, n, propIs("object-position"))
+	if len(decls) == 0 {
+		return
+	}
+	text := decls[len(decls)-1].value
+	if f := fieldsTop(text); len(f) == 4 {
+		st.Paint.ObjectPos[0], st.Paint.ObjectPos[1] = parsePosition(f)
+	}
 }

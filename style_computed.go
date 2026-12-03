@@ -119,8 +119,8 @@ func parseComputedWith(st *Style, cs *onehtml.ComputedStyle, get func(string) st
 		st.FontObliqueAngle = parseObliqueAngle(fs)
 	}
 	st.FontStretch = parseStretch(get("font-stretch"))
-	vget := fontVariantGet(get)
-	st.FontNoSynthWeight, st.FontNoSynthStyle, st.FontNoSynthSmallCaps = fontSynthesis(get)
+	vget := get
+	st.FontNoSynthWeight, st.FontNoSynthStyle, st.FontNoSynthSmallCaps = get("font-synthesis-weight") == "none", get("font-synthesis-style") == "none", get("font-synthesis-small-caps") == "none"
 	st.FontNoKerning = get("font-kerning") == "none"
 	st.FontOpticalNone = get("font-optical-sizing") == "none"
 	st.FontSizeAdjust = parseSizeAdjust(get("font-size-adjust"))
