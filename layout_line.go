@@ -629,7 +629,17 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 			}
 			_ = pOff
 			fx := it.box.Style.Position == PositionFixed
-			out.abs = append(out.abs, absRec{box: it.box, x: xs[k], y: lineTop, fixed: fx, rtl: a.level&1 == 1, cb: pa.inlineCB(a.item, fx)})
+			ax := xs[k]
+			if !it.box.Style.OriginalInline && !it.box.Style.Display.IsInlineLevel() {
+				// A block-level box would have started its own line: its
+				// static position is the line's start edge, not the point
+				// in the text (CSS 2.2 section 10.6.4; observed in browsers).
+				ax = l
+				if a.level&1 == 1 {
+					ax = r
+				}
+			}
+			out.abs = append(out.abs, absRec{box: it.box, x: ax, y: lineTop, fixed: fx, rtl: a.level&1 == 1, cb: pa.inlineCB(a.item, fx)})
 		default:
 			flushText()
 		}

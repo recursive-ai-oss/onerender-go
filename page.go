@@ -2,6 +2,7 @@ package onerender
 
 import (
 	"errors"
+	"image"
 	"math"
 
 	"recursiveai.org/go/onehtml"
@@ -36,6 +37,15 @@ type Options struct {
 	// keepFormLook keeps the default look of form controls when the user-agent
 	// style sheet is off: a builder's tree spells out everything else.
 	keepFormLook bool
+	// BaseURL is the address of the document, against which relative
+	// references to images, style sheets and fonts resolve before the
+	// resolver is asked (a base element with an href changes it). Empty
+	// means references go to the resolver as written.
+	BaseURL string
+	// Images are decoded images by address. They answer for their address
+	// before Resources is asked, so they replace what it would give, and their
+	// size is the image's natural size.
+	Images map[string]image.Image
 	// Scrollbars chooses whether scrollbars take room in layout (default
 	// [ScrollbarsHidden]).
 	Scrollbars ScrollbarMode
@@ -64,12 +74,15 @@ type Page struct {
 	// Layout call that were not served from a cache; tests bound it.
 	work int
 
-	doc     *onehtml.Document
-	exch    bool        // the document writes lengths in ex or ch somewhere
-	paged   *pagedState // set while the document is paginated
-	styles  *onehtml.Styles
-	domNode []NodeID // onehtml node index -> NodeID
-	nodeDOM []int32  // NodeID -> onehtml node index
+	doc    *onehtml.Document
+	exch   bool        // the document writes lengths in ex or ch somewhere
+	paged  *pagedState // set while the document is paginated
+	styles *onehtml.Styles
+	// styleOpts are the options the cascade was built with, for building it
+	// again under another viewport.
+	styleOpts []onehtml.StyleOption
+	domNode   []NodeID // onehtml node index -> NodeID
+	nodeDOM   []int32  // NodeID -> onehtml node index
 
 	forms            *formsState
 	evt              *eventTable
@@ -83,6 +96,10 @@ type Page struct {
 	scrollSeen       map[NodeID][2]float64 // the offsets each scroller had at its last scroll event
 	vpBars           barSet
 	imgs             imageTable
+	store            map[string][]byte
+	baseDoc          *onehtml.Document
+	baseSet          bool
+	baseURL          string
 	anim             *animEngine // transitions and animations; nil until the page has any
 	layouts          int         // how many times Layout did work
 	docW             float64
@@ -110,6 +127,7 @@ func NewPage(opts Options) *Page {
 	}
 	opts.Limits.fill()
 	p := &Page{opts: opts, tree: newTree(), limits: opts.Limits, ts: newTextState()}
+	p.storeImages()
 	p.collectFontFaces()
 	return p
 }
@@ -191,6 +209,7 @@ func (p *Page) LoadDocument(doc *onehtml.Document, opts ...onehtml.StyleOption) 
 		so = append(so, onehtml.WithUserStylesheet(css))
 	}
 	so = append(so, opts...)
+	p.styleOpts = so
 	now := p.Time() // the host clock outlives a document
 	p.forms = nil
 	p.in().now = now
@@ -426,6 +445,23 @@ func (p *Page) Update(newDoc *onehtml.Document, cs *onehtml.ChangeSet) error {
 	ae.prevStyles, ae.prevDoc = nil, nil
 	p.animAdvance()
 	return nil
+}
+
+// restyleForViewport computes the cascade again under the current viewport
+// size, for viewport-relative lengths and media queries, and brings the styled
+// tree to it. Only a page loaded from a document has anything to do.
+func (p *Page) restyleForViewport() {
+	if p.doc == nil || p.styles == nil {
+		return
+	}
+	ns := p.styles.WithContext(p.styleContext(), p.styleOpts...)
+	if ns == nil {
+		return
+	}
+	p.styles = ns
+	if root := p.doc.DocumentElement(); root.Valid() {
+		p.syncNodes(root, false)
+	}
 }
 
 // DOMNode returns the document node a styled node was made from (the zero

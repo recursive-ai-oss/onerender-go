@@ -186,9 +186,16 @@ func resolveText(name, v string, c unitCtx) string {
 		return lengthText(v, c)
 	case "word-spacing", "letter-spacing":
 		if v == "normal" {
+			if name == "letter-spacing" {
+				return v // browsers keep the keyword for letter-spacing only
+			}
 			return "0px"
 		}
-		return lengthText(v, c)
+		t := lengthText(v, c)
+		if name == "letter-spacing" && t == "0px" {
+			return "normal" // browsers compute a zero letter-spacing as the keyword
+		}
+		return t
 	case "tab-size":
 		if f, err := strconv.ParseFloat(v, 64); err == nil {
 			if f < 0 {

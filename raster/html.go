@@ -1,0 +1,111 @@
+package raster
+
+import (
+	"fmt"
+	"image"
+	"image/color"
+	"io"
+	"math"
+	"strings"
+
+	"recursiveai.org/go/onehtml"
+	"recursiveai.org/go/oneimage"
+	"recursiveai.org/go/onerender"
+	_ "recursiveai.org/go/onerender/defaultfonts" // the default fonts register themselves
+)
+
+// HTMLOptions configure [RenderHTML] and [RenderPNG]. The zero value renders
+// a 1280 by 720 CSS px viewport at scale 1 on white with the default fonts.
+type HTMLOptions struct {
+	// Width and Height are the viewport in CSS px (default 1280 by 720). The
+	// image is Width*DevicePixelRatio by Height*DevicePixelRatio device
+	// pixels, each rounded up.
+	Width, Height float64
+	// DevicePixelRatio is device pixels per CSS px (default 1).
+	DevicePixelRatio float64
+	// Fonts supplies the faces. Nil means every font package linked into the
+	// program: the default Liberation, Carlito and Caladea families, and any
+	// opt-in script, CJK or emoji package the program imports.
+	Fonts *onerender.Fonts
+	// Resources returns the bytes a url names (images, style sheets, web
+	// fonts); nil resolves only data: URLs. Nothing is fetched.
+	Resources func(url string) ([]byte, bool)
+	// BaseURL is the address relative references resolve against.
+	BaseURL string
+	// Background is what shows where the page paints no background (default
+	// opaque white).
+	Background color.Color
+	// Print evaluates media queries for print instead of screen.
+	Print bool
+}
+
+// RenderHTML lays out html with the extra author style sheet css (either may
+// be empty) and draws it: the one-call render of a document. css is added
+// after the document's own sheets, so it wins ties of specificity.
+//
+// Malformed HTML and CSS are repaired as browsers do; an error means a limit
+// stopped the work (a wrapped [ErrLimit]) or the document has no root.
+func RenderHTML(html, css string, o *HTMLOptions) (*image.NRGBA, error) {
+	if o == nil {
+		o = &HTMLOptions{}
+	}
+	p, err := loadHTML(html, css, o)
+	if err != nil {
+		return nil, err
+	}
+	l := onerender.NewDisplayList()
+	if err := p.Paint(l, onerender.PaintOptions{}); err != nil {
+		return nil, fmt.Errorf("%w: %v", ErrLimit, err)
+	}
+	vw, vh := p.Viewport()
+	dpr := o.dpr()
+	return Render(l, int(math.Ceil(vw*dpr)), int(math.Ceil(vh*dpr)), &Options{DevicePixelRatio: dpr, Background: o.Background, Images: p})
+}
+
+// RenderPNG renders like [RenderHTML] and writes the image to w as a PNG file.
+func RenderPNG(w io.Writer, html, css string, o *HTMLOptions) error {
+	img, err := RenderHTML(html, css, o)
+	if err != nil {
+		return err
+	}
+	return EncodePNG(w, img)
+}
+
+// EncodePNG writes any image to w as a PNG file through oneimage.
+func EncodePNG(w io.Writer, img image.Image) error {
+	return oneimage.EncodePNG(w, img, nil)
+}
+
+func (o *HTMLOptions) dpr() float64 {
+	if !(o.DevicePixelRatio > 0) || math.IsInf(o.DevicePixelRatio, 0) {
+		return 1
+	}
+	return o.DevicePixelRatio
+}
+
+func loadHTML(html, css string, o *HTMLOptions) (*onerender.Page, error) {
+	if css != "" {
+		html += "<style>" + strings.ReplaceAll(css, "</", `<\/`) + "</style>"
+	}
+	doc, err := onehtml.ParseBytes([]byte(html))
+	if err != nil {
+		return nil, fmt.Errorf("raster: %w", err)
+	}
+	fonts := o.Fonts
+	if fonts == nil {
+		fonts = onerender.NewRegisteredFonts()
+	}
+	p := onerender.NewPage(onerender.Options{
+		Width: o.Width, Height: o.Height, DevicePixelRatio: o.dpr(),
+		Fonts: fonts, Resources: o.Resources, Print: o.Print,
+	})
+	var so []onehtml.StyleOption
+	if o.BaseURL != "" {
+		so = append(so, onehtml.WithBaseURL(o.BaseURL))
+	}
+	if err := p.LoadDocument(doc, so...); err != nil {
+		return nil, fmt.Errorf("raster: %w", err)
+	}
+	p.Layout()
+	return p, nil
+}

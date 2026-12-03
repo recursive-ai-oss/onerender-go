@@ -73,7 +73,7 @@ func (p *Page) resolvedValue(id NodeID, pseudo, name string, cs0 *onehtml.Comput
 				rfs = root.FontSize
 			}
 			u := unitCtx{fs: st.FontSize, rootFs: rfs, vw: p.opts.Width, vh: p.opts.Height}
-			v = fixupResolved(name, v, fixCtx{styles: p.styles, n: n, cs: cs, u: u})
+			v = fixupResolved(name, v, fixCtx{styles: p.styles, n: n, cs: cs, u: u, used: used})
 			if len(name) > 7 && name[:7] == "border-" && name[len(name)-6:] == "-width" && v == "0px" {
 				// Used widths follow the typed style (inherited widths of
 				// a box whose own style is not none).

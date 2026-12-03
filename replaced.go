@@ -21,6 +21,15 @@ func (c *layoutCtx) replacedInfo(b *Box) *replacedInfo {
 // resource returns the bytes a url names: data: URLs are decoded in place,
 // anything else asks the host.
 func (p *Page) resource(u string) (data []byte, mime string, ok bool) {
+	if d, found := p.store[u]; found {
+		return d, "image/png", true
+	}
+	if !(len(u) > 5 && u[:5] == "data:") {
+		u = p.resolveURL(u)
+		if d, found := p.store[u]; found {
+			return d, "image/png", true
+		}
+	}
 	if len(u) > 5 && u[:5] == "data:" {
 		rest := u[5:]
 		comma := -1
