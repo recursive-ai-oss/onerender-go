@@ -42,6 +42,7 @@ const (
 	partClip       = 280
 	partEffect     = 290
 	partTag        = 300
+	partSelection  = 360
 	partMask       = 310
 	partMarker     = 320
 	partColumnRule = 330
@@ -134,6 +135,8 @@ type painter struct {
 	canvasFrom NodeID
 	tagSeq     map[NodeID]uint16
 	rank       []int32
+	sv         *selView // the document selection, resolved once per paint
+	svDone     bool
 	ell        map[*Fragment]map[*Fragment]ellCut
 	// pageRoot stands for the root fragment while a page of a paginated
 	// document is painted.

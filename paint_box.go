@@ -469,7 +469,7 @@ func (q *painter) paintLayer(node NodeID, st *Style, g *boxGeom, ly *BgLayer, id
 			dst := Rect{x0, y0, tw, th}
 			if vis := intersectRect(dst, clipR); vis.W > 0 && vis.H > 0 {
 				src := Rect{(vis.X - dst.X) * nw / dst.W, (vis.Y - dst.Y) * nh / dst.H, vis.W * nw / dst.W, vis.H * nh / dst.H}
-				l.DrawImage(q.uid(node, part, idx), ImageData{Image: handle, Src: src, Sampling: smooth}, vis)
+				l.DrawImage(q.uid(node, part, idx), ImageData{Image: handle, Host: q.p.hostHandle(handle), Src: src, Sampling: smooth}, vis)
 			}
 		} else {
 			area := clipR
@@ -480,7 +480,7 @@ func (q *painter) paintLayer(node NodeID, st *Style, g *boxGeom, ly *BgLayer, id
 				area = intersectRect(area, Rect{area.X, y0, area.W, th})
 			}
 			if area.W > 0 && area.H > 0 {
-				l.DrawImage(q.uid(node, part, idx), ImageData{Image: handle, Src: Rect{0, 0, nw, nh}, Sampling: smooth, Tiled: true, TileArea: area, Gap: [2]float64{gx, gy}}, Rect{x0, y0, tw, th})
+				l.DrawImage(q.uid(node, part, idx), ImageData{Image: handle, Host: q.p.hostHandle(handle), Src: Rect{0, 0, nw, nh}, Sampling: smooth, Tiled: true, TileArea: area, Gap: [2]float64{gx, gy}}, Rect{x0, y0, tw, th})
 			}
 		}
 	} else if gr := ly.Image.Gradient; gr != nil {
@@ -587,7 +587,7 @@ func (q *painter) paintReplaced(op *paintOp) {
 		smooth = SamplePixelated
 	}
 	q.l.SetNode(f.Node)
-	q.l.DrawImage(q.uid(f.Node, partImage, 0), ImageData{Image: h, Src: srcR, Sampling: smooth}, vis)
+	q.l.DrawImage(q.uid(f.Node, partImage, 0), ImageData{Image: h, Host: q.p.hostHandle(h), Src: srcR, Sampling: smooth}, vis)
 }
 
 // paintCollapsedBorder draws the borders of a cell in a collapsing table: the

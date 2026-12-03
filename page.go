@@ -10,9 +10,11 @@ import (
 
 // Options configure a [Page].
 type Options struct {
-	// Width and Height are the viewport in CSS px (default 1280 by 720).
+	// Width and Height are the viewport in CSS px (default 1280 by 720;
+	// clamped to 1 through [MaxViewportSize]).
 	Width, Height float64
-	// DevicePixelRatio is device pixels per CSS px (default 1). Border widths
+	// DevicePixelRatio is device pixels per CSS px (default 1; at most
+	// [MaxDevicePixelRatio]). Border widths
 	// snap down to whole device pixels (minimum one) and boxes snap to device
 	// pixels when painted.
 	DevicePixelRatio float64
@@ -46,6 +48,11 @@ type Options struct {
 	// before Resources is asked, so they replace what it would give, and their
 	// size is the image's natural size.
 	Images map[string]image.Image
+	// ImageSource, when set, is asked for every image address the document
+	// names (resolved against BaseURL) after Images and before Resources and
+	// data: URLs. It answers with the natural size and either an opaque handle
+	// (a GPU host that keeps its own textures) or the pixels. See [ImageInfo].
+	ImageSource func(address string) (ImageInfo, bool)
 	// Scrollbars chooses whether scrollbars take room in layout (default
 	// [ScrollbarsHidden]).
 	Scrollbars ScrollbarMode
@@ -109,6 +116,8 @@ type Page struct {
 	vpBars           barSet
 	imgs             imageTable
 	store            map[string][]byte
+	hostImgs         map[string]*hostImageInfo
+	sel              *docSelection // the selection of document text, nil for none
 	baseDoc          *onehtml.Document
 	baseSet          bool
 	baseURL          string
@@ -128,15 +137,9 @@ type fragRect struct {
 
 // NewPage returns an empty page.
 func NewPage(opts Options) *Page {
-	if opts.Width <= 0 {
-		opts.Width = 1280
-	}
-	if opts.Height <= 0 {
-		opts.Height = 720
-	}
-	if opts.DevicePixelRatio <= 0 {
-		opts.DevicePixelRatio = 1
-	}
+	opts.Width = clampViewport(opts.Width, 1280)
+	opts.Height = clampViewport(opts.Height, 720)
+	opts.DevicePixelRatio = clampDPR(opts.DevicePixelRatio, 1)
 	opts.Limits.fill()
 	p := &Page{opts: opts, tree: newTree(), limits: opts.Limits, ts: newTextState()}
 	p.storeImages()

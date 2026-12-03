@@ -69,6 +69,7 @@ func parseComputedWith(st *Style, cs *onehtml.ComputedStyle, get func(string) st
 	if get("pointer-events") == "none" {
 		st.Pointer = PointerNone
 	}
+	st.UserSelect = UserSelect(enumIndex(get("user-select"), "auto", "none", "text", "all", "contain"))
 
 	st.Width = lengthOr(get("width"), Length{})
 	st.Height = lengthOr(get("height"), Length{})

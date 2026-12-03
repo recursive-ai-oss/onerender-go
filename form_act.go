@@ -137,28 +137,10 @@ func (p *Page) textKey(id NodeID, c *ctl, key string, mods int) bool {
 		c.setSel(0, n)
 		return true
 	case ctrl && !alt && (key == "c" || key == "C" || key == "x" || key == "X"):
-		cut := key == "x" || key == "X"
-		typ := "copy"
-		if cut {
-			typ = "cut"
-		}
-		// the event fires even with nothing selected; a cancelled one keeps the
-		// clipboard as it was
-		if p.dispatchTrusted(id, typ, true, true, nil) && c.typ != "password" && a != b {
-			s := c.value[byteOffset(c.value, a):byteOffset(c.value, b)]
-			p.in().clip.WriteText(s)
-			if cut && edit {
-				p.deleteSel(id, c, "deleteByCut")
-			}
-		}
+		p.copyCut(id, c, key == "x" || key == "X")
 		return true
 	case ctrl && !alt && (key == "v" || key == "V") && !shift:
-		if edit {
-			if p.dispatchTrusted(id, "paste", true, true, nil) {
-				s := p.in().clip.ReadText()
-				p.replaceRange(id, c, a, b, s, "insertFromPaste", "")
-			}
-		}
+		p.pasteInto(id, c)
 		return true
 	case ctrl && !alt && (key == "z" || key == "Z") && !shift, ctrl && !alt && (key == "y" || key == "Y"), ctrl && shift && (key == "z" || key == "Z"):
 		if !edit {
@@ -294,6 +276,35 @@ func (p *Page) textKey(id NodeID, c *ctl, key string, mods int) bool {
 		return true
 	}
 	return false
+}
+
+// copyCut is the copy or cut command on a text control: the event fires even
+// with nothing selected, and a cancelled one leaves the clipboard as it was.
+// A password field never gives its text away.
+func (p *Page) copyCut(id NodeID, c *ctl, cut bool) bool {
+	typ := "copy"
+	if cut {
+		typ = "cut"
+	}
+	a, b := c.selRange()
+	if !p.dispatchTrusted(id, typ, true, true, nil) || c.typ == "password" || a == b {
+		return false
+	}
+	s := c.value[byteOffset(c.value, a):byteOffset(c.value, b)]
+	p.in().clip.WriteText(s)
+	if cut && p.editable(c, id) {
+		p.deleteSel(id, c, "deleteByCut")
+	}
+	return true
+}
+
+// pasteInto is the paste command on an editable text control.
+func (p *Page) pasteInto(id NodeID, c *ctl) bool {
+	if !p.editable(c, id) || !p.dispatchTrusted(id, "paste", true, true, nil) {
+		return false
+	}
+	a, b := c.selRange()
+	return p.replaceRange(id, c, a, b, p.in().clip.ReadText(), "insertFromPaste", "")
 }
 
 func (p *Page) undoRedo(id NodeID, c *ctl, redo bool) {
@@ -584,14 +595,8 @@ func (p *Page) CompositionUpdate(text string, caret int) {
 	}
 	start := false
 	if c.comp == nil {
-		a, b := c.selRange()
-		if a != b {
-			p.replaceRange(id, c, a, b, "", "deleteContentBackward", "")
-		}
-		a, _ = c.selRange()
-		c.comp = &composition{at: a}
+		p.openComposition(id, c)
 		start = true
-		p.dispatchTrusted(id, "compositionstart", true, true, func(e *Event) { e.Data = "" })
 	}
 	c.comp.text = c.filterInsert(text)
 	c.comp.caret = caret

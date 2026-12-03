@@ -21,6 +21,8 @@ type pageImage struct {
 	tried bool
 	// stored keeps the pixels as stored, ignoring the Exif orientation.
 	stored bool
+	// host is what the host's image source answered, when it did.
+	host *hostImageInfo
 }
 
 type imageTable struct {
@@ -49,7 +51,9 @@ func (p *Page) imageNamed(url string, stored bool) (h ImageHandle, w, hh float64
 		return 0, 0, 0, false
 	}
 	im := pageImage{url: url, stored: stored}
-	if data, mime, found := p.resource(url); found {
+	if hi, found := p.hostImage(url); found {
+		im.w, im.h, im.host = hi.w, hi.h, hi
+	} else if data, mime, found := p.resource(url); found {
 		if iw, ih, good := imageSize(data, mime, stored); good {
 			im.w, im.h, im.data, im.mime = iw, ih, data, mime
 		}
@@ -71,7 +75,9 @@ func (p *Page) ImagePixels(h ImageHandle) (w, hgt int, rgba []byte, ok bool) {
 	im := &p.imgs.list[h-1]
 	if !im.tried {
 		im.tried = true
-		if len(im.data) > 0 && im.mime != "image/svg+xml" && !svgLike(im.data) {
+		if im.host != nil {
+			im.pw, im.ph, im.px = im.host.pixels()
+		} else if len(im.data) > 0 && im.mime != "image/svg+xml" && !svgLike(im.data) {
 			if dec, err := oneimage.DecodeBytes(im.data, oneimage.WithAutoOrient(!im.stored)); err == nil && len(dec.Frames) > 0 && dec.Frames[0].Image != nil {
 				b := dec.Frames[0].Image.Bounds()
 				if b.Dx() > 0 && b.Dy() > 0 && b.Dx()*b.Dy() <= 1<<26 {
@@ -374,7 +380,7 @@ func (q *painter) paintBorderImage(node NodeID, st *Style, g *boxGeom, bi *Borde
 				n++
 				return
 			}
-			l.DrawImage(q.uid(node, partBorderImg, n), ImageData{Image: h, Src: src, Sampling: smooth}, dst)
+			l.DrawImage(q.uid(node, partBorderImg, n), ImageData{Image: h, Host: q.p.hostHandle(h), Src: src, Sampling: smooth}, dst)
 			n++
 		}
 	}
@@ -429,7 +435,7 @@ func (q *painter) paintBorderImage(node NodeID, st *Style, g *boxGeom, bi *Borde
 			first.Y += start
 			gp[1] = gap
 		}
-		l.DrawImage(q.uid(node, partBorderImg, n), ImageData{Image: h, Src: src, Sampling: smooth, Tiled: true, TileArea: dst, Gap: gp}, first)
+		l.DrawImage(q.uid(node, partBorderImg, n), ImageData{Image: h, Host: q.p.hostHandle(h), Src: src, Sampling: smooth, Tiled: true, TileArea: dst, Gap: gp}, first)
 		n++
 	}
 	mx, my := iw-sl[Left]-sl[Right], ih-sl[Top]-sl[Bottom]

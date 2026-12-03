@@ -164,6 +164,20 @@ func (p *Page) AddEventListener(target NodeID, typ string, fn func(*Event), opt 
 	return l.id
 }
 
+// HasListeners reports whether target has a live listener for events of type
+// typ, in either phase. A host uses it to skip building events nobody hears.
+func (p *Page) HasListeners(target NodeID, typ string) bool {
+	if p.evt == nil {
+		return false
+	}
+	for _, l := range p.evt.byTarget[target] {
+		if !l.dead && l.typ == typ {
+			return true
+		}
+	}
+	return false
+}
+
 // RemoveEventListener removes a listener; it does not run again, not even
 // for an event already being dispatched.
 func (p *Page) RemoveEventListener(id ListenerID) {

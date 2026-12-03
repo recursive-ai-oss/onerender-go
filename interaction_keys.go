@@ -115,6 +115,16 @@ func (p *Page) keyDefault(k KeyInput) {
 	if p.controlKey(k) {
 		return
 	}
+	if k.Mods&(ModControl|ModMeta) != 0 && k.Mods&(ModAlt|ModShift) == 0 {
+		switch k.Key {
+		case "a", "A":
+			p.SelectAll()
+			return
+		case "c", "C":
+			p.Copy()
+			return
+		}
+	}
 	p.keyScroll(k)
 }
 

@@ -81,7 +81,11 @@ func (p *Page) LoadDocument(doc *onehtml.Document, opts ...onehtml.StyleOption) 
 // again under the new size, so viewport units and media queries follow it;
 // only elements whose computed style differs are restyled and laid out again.
 func (p *Page) SetViewport(w, h float64) {
-	if w <= 0 || h <= 0 || (w == p.opts.Width && h == p.opts.Height) {
+	if !(w > 0) || !(h > 0) {
+		return
+	}
+	w, h = clampViewport(w, p.opts.Width), clampViewport(h, p.opts.Height)
+	if w == p.opts.Width && h == p.opts.Height {
 		return
 	}
 	p.opts.Width, p.opts.Height = w, h

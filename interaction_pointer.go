@@ -248,6 +248,13 @@ func (p *Page) Pointer(in PointerInput) {
 		if !st.suppressMouse {
 			p.fireMouse("mousemove", t, e, true, true)
 		}
+		if p.sel != nil && p.sel.dragging {
+			if st.buttons&1 == 0 {
+				p.sel.dragging = false
+			} else {
+				p.dragDocSelection(in)
+			}
+		}
 		if st.drag != NoNode {
 			if c := p.control(st.drag); c != nil {
 				p.trackSelection(st.drag, c, func() { p.dragSelect(in) })
@@ -369,7 +376,14 @@ func (p *Page) pressDefault(t NodeID, in PointerInput, count int) {
 	}
 	ctl := p.controlOf(t)
 	c := p.control(ctl)
-	if c == nil || p.IsDisabled(ctl) {
+	if c == nil {
+		p.pressDocument(t, in, count)
+		return
+	}
+	if c.isTextEditable() {
+		p.sel = nil
+	}
+	if p.IsDisabled(ctl) {
 		return
 	}
 	switch c.kind {
@@ -419,6 +433,9 @@ func (p *Page) pointerUp(in PointerInput, e ptrEvent, touch bool) {
 	e.detail = st.clicks
 	if !st.suppressMouse {
 		p.fireMouse("mouseup", target, e, true, true)
+	}
+	if p.sel != nil {
+		p.sel.dragging = false
 	}
 	drag, rg := st.drag, st.dragRange
 	st.drag, st.dragRange = NoNode, NoNode
