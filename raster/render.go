@@ -310,12 +310,6 @@ func (r *renderer) devM() m32 {
 	return r.dev
 }
 
-// toRoot maps a local point to root CSS px.
-func (r *renderer) toRoot(x, y float64) (float64, float64) {
-	p := r.st.m.Apply(oneimage.Vec2{X: x, Y: y})
-	return p.X, p.Y
-}
-
 // localBounds returns the device-pixel bounds (surface coordinates) of a
 // local rectangle under the current matrix.
 func (r *renderer) localBounds(b onerender.Rect) image.Rectangle {
