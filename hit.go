@@ -497,14 +497,14 @@ func (p *Page) CaretFromPoint(x, y float64) (Caret, bool) {
 	}
 	gx, gy := x, y
 	best := caretCand{dy: math.Inf(1), dx: math.Inf(1)}
-	if int(el) < len(p.nodeFrags) {
+	if int(el) < len(p.fragIndex()) {
 		type fr struct {
 			f      *Fragment
 			ax, ay float64
 			depth  int
 		}
 		var stack []fr
-		for _, r := range p.nodeFrags[el] {
+		for _, r := range p.fragIndex()[el] {
 			if !r.text && (r.f.Kind == FragBox || r.f.Kind == FragInline) {
 				sdx, sdy := p.fragShift(r.f)
 				stack = append(stack, fr{r.f, r.r.X + sdx, r.r.Y + sdy, 0})

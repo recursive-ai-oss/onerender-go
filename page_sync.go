@@ -1,0 +1,808 @@
+package onerender
+
+import (
+	"slices"
+	"strings"
+
+	"recursiveai.org/go/onehtml"
+)
+
+// Keeping the styled tree in step with a document. A load builds every node;
+// an update follows a change set and touches only what the edit reached:
+// structure and text where the change set says, attributes of the elements it
+// names, and the styles of the elements whose computed style the cascade
+// handed out anew.
+
+// LoadDocument builds the styled tree from a parsed document: it computes
+// the cascade under the page's viewport and media preferences and copies
+// each element's computed style into a typed [Style]. Loading replaces the
+// tree; use [Page.Update] to follow an edited document.
+func (p *Page) LoadDocument(doc *onehtml.Document, opts ...onehtml.StyleOption) error {
+	if doc == nil {
+		return ErrNoRoot
+	}
+	oldForms, oldDOM, oldDoc := p.forms, p.nodeDOM, p.doc
+	p.tree = newTree()
+	p.rootBox, p.boxOf, p.rebuilds = nil, nil, nil
+	p.anim = nil
+	p.doc = doc
+	p.exch = docUsesExCh(doc)
+	p.vpDep, p.vpStale = docViewportDependent(doc), false
+	p.pseudoRules = docHasPseudoRules(doc)
+	p.styleOpts = p.styleOpts[:0]
+	p.userFrom = 1
+	if p.opts.NoUserAgentStyles {
+		p.styleOpts = append(p.styleOpts, onehtml.WithUserAgentStylesheet(false))
+	} else {
+		p.styleOpts = append(p.styleOpts, onehtml.WithUserStylesheet(formSheet))
+	}
+	if css := registeredInitials(doc); css != "" {
+		p.styleOpts = append(p.styleOpts, onehtml.WithUserStylesheet(css))
+		p.userFrom++
+	}
+	now := p.Time() // the host clock outlives a document
+	p.forms = nil
+	p.in().now = now
+	p.styleOpts = append(p.styleOpts, opts...)
+	so := append([]onehtml.StyleOption{onehtml.WithStyleContext(p.styleContext())}, p.styleOpts...)
+	p.styles = doc.Style(so...)
+	p.domNode = make([]NodeID, doc.Len()+1)
+	p.nodeDOM = make([]int32, 1, doc.Len()+1)
+	p.nodeDOM[0] = -1
+	p.csOf = make([]*onehtml.ComputedStyle, doc.Len()+1)
+	root := doc.DocumentElement()
+	if !root.Valid() {
+		return ErrNoRoot
+	}
+	p.collectFontFaces()
+	p.syncNodes(root)
+	p.tree.SetRoot(p.domNode[root.Index()])
+	if oldDoc == doc {
+		p.carryForms(oldForms, oldDOM)
+	}
+	p.laidOut = false
+	return nil
+}
+
+// SetViewport changes the viewport. A document loaded from HTML is cascaded
+// again under the new size, so viewport units and media queries follow it;
+// only elements whose computed style differs are restyled and laid out again.
+func (p *Page) SetViewport(w, h float64) {
+	if w <= 0 || h <= 0 || (w == p.opts.Width && h == p.opts.Height) {
+		return
+	}
+	p.opts.Width, p.opts.Height = w, h
+	if p.styles != nil && p.doc != nil {
+		if p.vpDep {
+			p.applyViewport()
+		} else {
+			// Nothing in the document reads the viewport size, so the cascade
+			// would give the same styles; it is brought up to date only if an
+			// edit makes the document depend on the viewport.
+			p.vpStale = true
+		}
+	}
+	if p.rootBox != nil {
+		p.rootBox.markDirty()
+	}
+	p.tree.dirty = true
+}
+
+// styleOf returns the typed style of element n, whose styled parent is
+// parent, from its computed style cs.
+func (p *Page) styleOf(n onehtml.Node, cs *onehtml.ComputedStyle, parent NodeID) *Style {
+	st := ComputedFrom(cs, p.opts.DevicePixelRatio)
+	if v, ok := uaBidi(cs, n); ok {
+		st.Bidi = unicodeBidiOf(v)
+	}
+	ps := p.parentStyle(parent)
+	fixMonospaceSize(st, cs, ps, p.styles, n)
+	fixDeclared(st, cs, ps, p.styles, n, p.fonts, p.exch, p.opts.DevicePixelRatio, p.opts.Width, p.opts.Height)
+	fixFlexBasis(st, cs, p.opts.Width, p.opts.Height)
+	applyHints(st, n, p.styles, p.opts.DevicePixelRatio)
+	fixWebkitAlign(st, cs, ps, p.styles, n)
+	p.attachFirstStyles(st, n)
+	if p.opts.NoUserAgentStyles && n.Is("head") {
+		// The document head makes no box even without the user-agent sheet
+		// (HTML Standard section 15.3.1, hidden elements).
+		st.Display = DisplayNone
+	}
+	return st
+}
+
+// syncElementStyle gives the styled element id of DOM element n the style the
+// cascade computed, unless the cascade's style is the one already applied.
+func (p *Page) syncElementStyle(id NodeID, n onehtml.Node, parent NodeID) {
+	cs := p.styles.ComputedStyle(n)
+	if cs == nil {
+		return
+	}
+	idx := n.Index()
+	if prev := p.csOf[idx]; prev != nil && *prev == *cs {
+		return
+	}
+	p.csOf[idx] = cs
+	p.setElementStyle(id, p.styleOf(n, cs, parent), n)
+}
+
+// setElementStyle gives element id its new style and brings its generated
+// pseudo-elements in line with it.
+func (p *Page) setElementStyle(id NodeID, st *Style, n onehtml.Node) {
+	t := p.tree
+	if old := t.nodes[id].style; old != nil && old.Display != DisplayNone && st.Display == DisplayNone {
+		// What a subtree generated while it showed does not exist once it has
+		// no boxes, as in a first layout.
+		p.clearGenerated(id)
+	}
+	old := t.nodes[id].style
+	t.SetStyle(id, st)
+	if cs := p.styles.ComputedStyle(n); cs != nil {
+		p.animStyle(id, n, cs, st, old)
+	}
+	p.syncPseudos(id, n)
+}
+
+// syncNodes copies the DOM subtree at root into the styled tree, creating
+// nodes for new DOM nodes and bringing existing ones in line. It walks with an
+// explicit stack.
+func (p *Page) syncNodes(root onehtml.Node) {
+	t := p.tree
+	type frame struct {
+		dom    onehtml.Node
+		parent NodeID
+	}
+	stack := []frame{{root, NoNode}}
+	for len(stack) > 0 {
+		f := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		n := f.dom
+		idx := n.Index()
+		p.growDOM(idx)
+		id := p.domNode[idx]
+		isNew := id == NoNode || !t.valid(id)
+		switch n.Kind() {
+		case onehtml.ElementNode:
+			if isNew {
+				id = p.newStyledElement(n, f.parent)
+			} else {
+				p.syncElementStyle(id, n, f.parent)
+			}
+		case onehtml.TextNode:
+			if isNew {
+				id = t.NewText(n.Data())
+				p.bind(id, n)
+			} else {
+				t.SetText(id, n.Data())
+			}
+		case onehtml.DocumentNode:
+			var kids []onehtml.Node
+			for c := range n.Children() {
+				kids = append(kids, c)
+			}
+			for i := len(kids) - 1; i >= 0; i-- {
+				stack = append(stack, frame{kids[i], NoNode})
+			}
+			continue
+		default:
+			continue
+		}
+		if n.Kind() == onehtml.ElementNode {
+			kids := p.styledKids(n)
+			p.reconcileChildren(id, kids)
+			for i := len(kids) - 1; i >= 0; i-- {
+				stack = append(stack, frame{kids[i], id})
+			}
+		}
+	}
+}
+
+// styledKids lists the children of an element that have styled nodes.
+func (p *Page) styledKids(n onehtml.Node) []onehtml.Node {
+	var kids []onehtml.Node
+	for c := range n.Children() {
+		if c.Kind() == onehtml.ElementNode || c.Kind() == onehtml.TextNode {
+			kids = append(kids, c)
+		}
+	}
+	return kids
+}
+
+func (p *Page) growDOM(idx int) {
+	for len(p.domNode) <= idx {
+		p.domNode = append(p.domNode, NoNode)
+	}
+	for len(p.csOf) <= idx {
+		p.csOf = append(p.csOf, nil)
+	}
+}
+
+// newStyledElement creates the styled node of a DOM element that has none.
+func (p *Page) newStyledElement(n onehtml.Node, parent NodeID) NodeID {
+	t := p.tree
+	st := NewStyle()
+	idx := n.Index()
+	p.growDOM(idx)
+	if cs := p.styles.ComputedStyle(n); cs != nil {
+		st = p.styleOf(n, cs, parent)
+		p.csOf[idx] = cs
+	}
+	id := t.NewElement(asciiLower(n.Name()), st)
+	t.nodes[id].attrs = domAttrs(n)
+	p.bind(id, n)
+	if cs := p.styles.ComputedStyle(n); cs != nil {
+		p.animStyle(id, n, cs, st, nil)
+	}
+	p.syncPseudos(id, n)
+	return id
+}
+
+func (p *Page) bind(id NodeID, n onehtml.Node) {
+	idx := n.Index()
+	p.growDOM(idx)
+	p.domNode[idx] = id
+	for len(p.nodeDOM) <= int(id) {
+		p.nodeDOM = append(p.nodeDOM, -1)
+	}
+	p.nodeDOM[id] = int32(idx)
+	p.tree.nodes[id].domIndex = int32(idx)
+}
+
+// reconcileChildren makes the children of styled element id match the DOM
+// children kids, reusing styled nodes bound to the same DOM nodes and creating
+// the ones that are new (without their own children). It returns the nodes it
+// created. Only the children that differ are moved.
+func (p *Page) reconcileChildren(id NodeID, kids []onehtml.Node) (created []onehtml.Node) {
+	t := p.tree
+	want := make([]NodeID, 0, len(kids))
+	for _, k := range kids {
+		idx := k.Index()
+		p.growDOM(idx)
+		cid := p.domNode[idx]
+		if cid == NoNode || !t.valid(cid) {
+			if k.Kind() == onehtml.ElementNode {
+				cid = p.newStyledElement(k, id)
+			} else {
+				cid = t.NewText(k.Data())
+				p.bind(cid, k)
+			}
+			created = append(created, k)
+		}
+		want = append(want, cid)
+	}
+	want = p.withSynth(id, want)
+	want = t.wantWithPseudos(id, want)
+	cur := t.nodes[id].first
+	for _, w := range want {
+		if cur == w {
+			cur = t.nodes[cur].next
+			continue
+		}
+		t.InsertBefore(id, w, cur)
+	}
+	for cur != NoNode {
+		nx := t.nodes[cur].next
+		t.detach(cur)
+		cur = nx
+	}
+	return created
+}
+
+// Update brings the styled tree to a new snapshot of the document after an
+// edit: cs is the change set that produced newDoc from the loaded document.
+// The cascade is brought up to date incrementally; then the styled tree
+// follows the change set (children, text, attributes) and takes the new style
+// of every element whose computed style changed, so [Page.Layout] relays out
+// only what the edit reached. A change set that does not start at the loaded
+// document loads newDoc afresh.
+func (p *Page) Update(newDoc *onehtml.Document, cs *onehtml.ChangeSet) error {
+	if p.doc == nil || p.styles == nil || cs == nil {
+		return p.LoadDocument(newDoc, p.userOpts()...)
+	}
+	if cs.Empty() && cs.New == p.doc {
+		return nil
+	}
+	ns, err := p.styles.Restyle(cs)
+	if err != nil {
+		return p.LoadDocument(newDoc, p.userOpts()...)
+	}
+	root := newDoc.DocumentElement()
+	if !root.Valid() {
+		return ErrNoRoot
+	}
+	ae := p.animEng()
+	ae.prevStyles, ae.prevDoc = p.styles, p.doc
+	p.doc, p.styles = newDoc, ns
+	if cs.Impact()&onehtml.ImpactStyleSheets != 0 {
+		p.refreshFontFaces()
+	}
+	force := p.noteExCh(cs)
+	if p.noteViewportDep(cs) && p.vpStale {
+		p.applyViewport()
+	}
+	// Existing elements first, so that elements the edit adds find their
+	// parents already carrying the new style.
+	if cs.Impact()&onehtml.ImpactStyleSheets != 0 {
+		p.pseudoRules = docHasPseudoRules(p.doc)
+	}
+	extra := p.hintTargets(cs)
+	if p.pseudoRules && pseudoAffecting(cs) {
+		// A rule for a pseudo-element matches through the same context as the
+		// element's own, but the cascade reports only changes of the element's
+		// style, so every element is asked again.
+		extra = map[int]bool{}
+		for idx := 1; idx < len(p.domNode); idx++ {
+			extra[idx] = true
+		}
+	}
+	p.restyleChanged(force, extra)
+	p.applyChanges(cs)
+	if rid := p.domNode[root.Index()]; p.tree.root != rid {
+		p.tree.SetRoot(rid)
+	}
+	ae.prevStyles, ae.prevDoc = nil, nil
+	p.animAdvance()
+	return nil
+}
+
+// restyleForViewport brings the cascade to the current viewport size when
+// SetViewport has not already (its cascade was put off). A document that
+// nothing in reads the viewport has nothing to do.
+func (p *Page) restyleForViewport() {
+	if p.doc != nil && p.styles != nil && p.vpDep && p.vpStale {
+		p.applyViewport()
+	}
+}
+
+// userOpts returns the style options the caller gave to LoadDocument.
+func (p *Page) userOpts() []onehtml.StyleOption {
+	if len(p.styleOpts) >= p.userFrom {
+		return p.styleOpts[p.userFrom:]
+	}
+	return nil
+}
+
+// noteExCh turns on the lookup of declared text for ex and ch units when an
+// edit introduces them, and reports whether it did: every style then has to be
+// computed again, because lengths written in those units resolve differently.
+func (p *Page) noteExCh(cs *onehtml.ChangeSet) bool {
+	if p.exch {
+		return false
+	}
+	for _, ch := range cs.Changes {
+		if ch.Kind&onehtml.ChangeAttributes != 0 {
+			for _, a := range ch.Attrs {
+				if a.HasNew && a.Name == "style" && hasExChUnit(a.New) {
+					p.exch = true
+				}
+			}
+		}
+		if ch.Kind&onehtml.ChangeText != 0 {
+			if par := ch.Node.Parent(); par.Valid() && par.Is("style") && hasExChUnit(ch.Node.Data()) {
+				p.exch = true
+			}
+		}
+		if ch.Kind&onehtml.ChangeAdded != 0 && ch.Node.Kind() == onehtml.ElementNode && subtreeUsesExCh(ch.Node) {
+			p.exch = true
+		}
+	}
+	return p.exch
+}
+
+func subtreeUsesExCh(n onehtml.Node) bool {
+	for d := range n.Descendants() {
+		switch {
+		case d.Kind() == onehtml.ElementNode:
+			if a, ok := d.Attribute("style"); ok && hasExChUnit(a.Value()) {
+				return true
+			}
+		case d.Kind() == onehtml.TextNode && d.Parent().Is("style") && hasExChUnit(d.Data()):
+			return true
+		}
+	}
+	if a, ok := n.Attribute("style"); ok && hasExChUnit(a.Value()) {
+		return true
+	}
+	return false
+}
+
+// attrsQuiet are attributes no layout code reads; changing one does not mark
+// the element dirty.
+func attrQuiet(name string) bool {
+	switch name {
+	case "class", "id", "style", "title", "lang":
+		return true
+	}
+	return false
+}
+
+// attrQuiet reports whether a change of the attribute needs no relayout. A
+// document with generated content reads attributes through attr(), so for it
+// every change counts.
+func (p *Page) attrQuiet(name string) bool { return !p.pseudoRules && attrQuiet(name) }
+
+// applyChanges follows the structure, text and attribute entries of a change
+// set in the styled tree.
+func (p *Page) applyChanges(cs *onehtml.ChangeSet) {
+	t := p.tree
+	var parents []int
+	var removed []int
+	for _, ch := range cs.Changes {
+		if ch.InTemplate() {
+			continue
+		}
+		n := ch.Node
+		idx := n.Index()
+		if ch.Kind&onehtml.ChangeRemoved != 0 {
+			removed = append(removed, idx)
+			continue
+		}
+		if ch.Kind&(onehtml.ChangeAdded|onehtml.ChangeMoved) != 0 {
+			if par := n.Parent(); par.Valid() && par.Kind() == onehtml.ElementNode {
+				parents = append(parents, par.Index())
+			}
+		}
+		switch n.Kind() {
+		case onehtml.ElementNode:
+			if ch.Kind&onehtml.ChangeChildren != 0 {
+				parents = append(parents, idx)
+			}
+			if ch.Kind&onehtml.ChangeAttributes != 0 {
+				p.syncAttrs(n, ch)
+			}
+			if ch.Kind&onehtml.ChangeChildren != 0 && n.Is("textarea") {
+				p.syncTextareaDefault(n)
+			}
+		case onehtml.TextNode:
+			if par := n.Parent(); par.Valid() && par.Is("textarea") {
+				p.syncTextareaDefault(par)
+			}
+			if ch.Kind&onehtml.ChangeText != 0 && idx < len(p.domNode) {
+				if id := p.domNode[idx]; id != NoNode && t.valid(id) {
+					t.SetText(id, n.Data())
+				}
+			}
+		}
+	}
+	slices.Sort(parents)
+	parents = slices.Compact(parents)
+	for _, pi := range parents {
+		if pi >= len(p.domNode) {
+			continue
+		}
+		id := p.domNode[pi]
+		if id == NoNode || !t.valid(id) || p.nodeDOM[id] < 0 {
+			continue // inside a subtree that is new: its own walk builds it
+		}
+		pn := p.doc.NodeAt(pi)
+		for _, k := range p.reconcileChildren(id, p.styledKids(pn)) {
+			if k.Kind() == onehtml.ElementNode {
+				p.syncNodes(k)
+			}
+		}
+	}
+	for _, idx := range removed {
+		if idx < len(p.domNode) {
+			if id := p.domNode[idx]; id != NoNode && t.valid(id) && t.nodes[id].parent == NoNode && id != t.root {
+				p.freeStyled(id)
+			}
+		}
+	}
+}
+
+// syncAttrs copies the attribute changes of an element to its styled node.
+func (p *Page) syncAttrs(n onehtml.Node, ch onehtml.Change) {
+	idx := n.Index()
+	if idx >= len(p.domNode) {
+		return
+	}
+	id := p.domNode[idx]
+	if id == NoNode || !p.tree.valid(id) {
+		return
+	}
+	for _, a := range ch.Attrs {
+		if a.Namespace != onehtml.NoNamespace {
+			continue
+		}
+		switch {
+		case a.HasNew:
+			p.tree.setAttr(id, a.Name, a.New, p.attrQuiet(a.Name))
+		default:
+			p.tree.removeAttr(id, a.Name, p.attrQuiet(a.Name))
+		}
+	}
+}
+
+// syncTextareaDefault copies the text of a textarea element to the hidden
+// attribute that holds its default value (see domAttrs).
+func (p *Page) syncTextareaDefault(n onehtml.Node) {
+	if idx := n.Index(); idx < len(p.domNode) {
+		if id := p.domNode[idx]; id != NoNode && p.tree.valid(id) {
+			p.tree.setAttr(id, "\x00default", n.TextContent(), false)
+		}
+	}
+}
+
+// freeStyled releases a detached styled subtree and forgets its bindings.
+func (p *Page) freeStyled(id NodeID) {
+	t := p.tree
+	stack := []NodeID{id}
+	for len(stack) > 0 {
+		n := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		for c := t.nodes[n].first; c != NoNode; c = t.nodes[c].next {
+			stack = append(stack, c)
+		}
+		if di := t.nodes[n].domIndex; di >= 0 && int(di) < len(p.domNode) && p.domNode[di] == n {
+			p.domNode[di] = NoNode
+			p.csOf[di] = nil
+		}
+		if int(n) < len(p.nodeDOM) {
+			p.nodeDOM[n] = -1
+		}
+		if int(n) < len(p.boxOf) {
+			p.boxOf[n] = nil
+		}
+	}
+	t.Free(id)
+}
+
+// restyleChanged compares the computed style of every styled element with the
+// one last applied and gives the styled node the new typed style where they
+// differ (or everywhere when force is set). The cascade keeps one style
+// object for equal results, so the comparison is a pointer comparison and the
+// work that follows is proportional to what the edit changed.
+func (p *Page) restyleChanged(force bool, extra map[int]bool) {
+	t := p.tree
+	type chg struct {
+		idx   int
+		depth int
+		cs    *onehtml.ComputedStyle
+	}
+	var changed []chg
+	for idx := 1; idx < len(p.domNode); idx++ {
+		id := p.domNode[idx]
+		if id == NoNode || !t.valid(id) || t.nodes[id].kind != NodeElement {
+			continue
+		}
+		n := p.doc.NodeAt(idx)
+		cs := p.styles.ComputedStyle(n)
+		if cs == nil {
+			continue
+		}
+		if prev := p.csOf[idx]; !force && !extra[idx] && prev != nil && *prev == *cs {
+			continue
+		}
+		d := 0
+		for a := t.nodes[id].parent; a != NoNode && d < 100000; a = t.nodes[a].parent {
+			d++
+		}
+		changed = append(changed, chg{idx, d, cs})
+	}
+	// Parents first: a child's typed style reads its parent's.
+	slices.SortStableFunc(changed, func(a, b chg) int { return a.depth - b.depth })
+	for _, c := range changed {
+		id := p.domNode[c.idx]
+		p.csOf[c.idx] = c.cs
+		n := p.doc.NodeAt(c.idx)
+		p.setElementStyle(id, p.styleOf(n, c.cs, t.nodes[id].parent), n)
+	}
+}
+
+// hintTargets lists the elements whose typed style can change without their
+// computed style changing: presentational attributes (for example cellpadding
+// on a table) are read from the element, and for a table from its cells too.
+func (p *Page) hintTargets(cs *onehtml.ChangeSet) map[int]bool {
+	var out map[int]bool
+	for _, ch := range cs.Changes {
+		if ch.Kind&onehtml.ChangeAttributes == 0 || ch.Node.Kind() != onehtml.ElementNode {
+			continue
+		}
+		quiet := true
+		for _, a := range ch.Attrs {
+			if !attrQuiet(a.Name) {
+				quiet = false
+			}
+		}
+		if quiet {
+			continue
+		}
+		if out == nil {
+			out = map[int]bool{}
+		}
+		out[ch.Node.Index()] = true
+		if ch.Node.Is("table") {
+			for d := range ch.Node.Descendants() {
+				if d.Kind() == onehtml.ElementNode {
+					out[d.Index()] = true
+				}
+			}
+		}
+	}
+	return out
+}
+
+// refreshFontFaces reads the document's @font-face rules again after the
+// style sheets or the media environment changed. When the set of faces is
+// different, every box is laid out again, because any text may change.
+func (p *Page) refreshFontFaces() {
+	old := p.fonts
+	p.collectFontFaces()
+	if p.fonts == old || p.rootBox == nil {
+		return
+	}
+	stack := []*Box{p.rootBox}
+	for len(stack) > 0 {
+		b := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		b.dirty, b.sub = true, true
+		b.intr.valid, b.cache.valid, b.cache2.valid = false, false, false
+		stack = append(stack, b.Children...)
+	}
+	p.tree.dirty = true
+}
+
+// viewportTargets lists the elements whose typed style reads the viewport
+// outside the cascade: a flex-basis in viewport units is converted to px here.
+func (p *Page) viewportTargets() map[int]bool {
+	var out map[int]bool
+	for idx := 1; idx < len(p.csOf); idx++ {
+		if cs := p.csOf[idx]; cs != nil && strings.ContainsRune(cs.Get("flex-basis"), 'v') {
+			if out == nil {
+				out = map[int]bool{}
+			}
+			out[idx] = true
+		}
+	}
+	return out
+}
+
+// applyViewport cascades the document again under the page's viewport.
+func (p *Page) applyViewport() {
+	p.vpStale = false
+	p.refreshFontFaces()
+	p.styles = p.styles.WithContext(p.styleContext(), p.styleOpts...)
+	p.restyleChanged(false, p.viewportTargets())
+}
+
+// noteViewportDep records whether the edit makes the document depend on the
+// viewport size, and reports whether the document does now.
+func (p *Page) noteViewportDep(cs *onehtml.ChangeSet) bool {
+	if p.vpDep {
+		return true
+	}
+	if cs.Impact()&onehtml.ImpactStyleSheets != 0 {
+		p.vpDep = docViewportDependent(p.doc)
+		return p.vpDep
+	}
+	for _, ch := range cs.Changes {
+		if ch.Kind&onehtml.ChangeAttributes != 0 {
+			for _, a := range ch.Attrs {
+				if a.HasNew && (a.Name == "style" && hasViewportUnit(a.New) || a.Name == "media") {
+					p.vpDep = true
+				}
+			}
+		}
+		if ch.Kind&onehtml.ChangeAdded != 0 && ch.Node.Kind() == onehtml.ElementNode && subtreeViewportDependent(ch.Node) {
+			p.vpDep = true
+		}
+	}
+	return p.vpDep
+}
+
+// docViewportDependent reports whether anything in the document can make a
+// computed style depend on the size of the viewport: a media or container
+// query, a viewport unit, or a linked sheet whose rules are not seen here.
+func docViewportDependent(doc *onehtml.Document) bool {
+	for _, sh := range doc.Stylesheets() {
+		for r := range sh.Rules() {
+			if len(r.AtRules()) > 0 || strings.HasPrefix(r.Selector(), "@") && r.Selector() != "@font-face" {
+				return true
+			}
+			for d := range r.Declarations() {
+				if hasViewportUnit(d.Value) {
+					return true
+				}
+			}
+		}
+	}
+	root := doc.DocumentElement()
+	if !root.Valid() {
+		return false
+	}
+	return subtreeViewportDependent(root)
+}
+
+func subtreeViewportDependent(root onehtml.Node) bool {
+	check := func(n onehtml.Node) bool {
+		if n.Kind() != onehtml.ElementNode {
+			return false
+		}
+		if a, ok := n.Attribute("style"); ok && hasViewportUnit(a.Value()) {
+			return true
+		}
+		if n.Is("link") || (n.Is("style") && hasAttr(n, "media")) {
+			return true
+		}
+		return false
+	}
+	if check(root) {
+		return true
+	}
+	for n := range root.Descendants() {
+		if check(n) {
+			return true
+		}
+	}
+	return false
+}
+
+// hasViewportUnit reports whether a declaration value writes a length in
+// viewport units (vw, vh, vi, vb, vmin, vmax and their s, l and d variants).
+func hasViewportUnit(s string) bool {
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c < '0' || c > '9' {
+			continue
+		}
+		j := i
+		for j < len(s) && (s[j] >= '0' && s[j] <= '9' || s[j] == '.') {
+			j++
+		}
+		if j < len(s) && (s[j] == 's' || s[j] == 'l' || s[j] == 'd' || s[j] == 'S' || s[j] == 'L' || s[j] == 'D') {
+			j++
+		}
+		if j+1 < len(s) && (s[j] == 'v' || s[j] == 'V') {
+			switch s[j+1] | 0x20 {
+			case 'w', 'h', 'i', 'b', 'm':
+				return true
+			}
+		}
+		i = j
+	}
+	return false
+}
+
+func hasAttr(n onehtml.Node, name string) bool {
+	_, ok := n.Attribute(name)
+	return ok
+}
+
+// pseudoAffecting reports whether an edit can change which pseudo-element
+// rules match some element: anything but a change of text outside style
+// sheets.
+func pseudoAffecting(cs *onehtml.ChangeSet) bool {
+	if cs.Impact()&onehtml.ImpactStyleSheets != 0 {
+		return true
+	}
+	for _, ch := range cs.Changes {
+		if ch.Kind&^onehtml.ChangeText != 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// docHasPseudoRules reports whether any author rule styles a pseudo-element
+// (::before, ::after, ::first-line and the like, in either colon syntax).
+func docHasPseudoRules(doc *onehtml.Document) bool {
+	for _, sh := range doc.Stylesheets() {
+		for r := range sh.Rules() {
+			sel := r.Selector()
+			if strings.Contains(sel, "::") {
+				return true
+			}
+			for i := 0; i < len(sel); i++ {
+				if sel[i] != ':' {
+					continue
+				}
+				rest := sel[i+1:]
+				for _, k := range [...]string{"before", "after", "first-line", "first-letter", "marker"} {
+					if len(rest) >= len(k) && asciiLower(rest[:len(k)]) == k {
+						return true
+					}
+				}
+			}
+		}
+	}
+	return false
+}
