@@ -23,6 +23,7 @@ func (q *painter) paintText(op *paintOp) {
 		return
 	}
 	l.SetNode(node)
+	q.paintSelection(op, node)
 	decos := q.decorationsOf(f.Box)
 	for _, d := range decos {
 		q.paintDecoLines(node, d, op, base, met, false)
@@ -295,3 +296,22 @@ func lineAbove(f *Fragment) (*Fragment, float64) {
 	}
 	return nil, 0
 }
+
+// paintSelection fills the part of a text fragment the document selection
+// covers, under the glyphs (the highlight Chrome draws, observed in browsers:
+// the line's text rectangle, the text keeping its own colour).
+func (q *painter) paintSelection(op *paintOp, node NodeID) {
+	if !q.svDone {
+		q.svDone = true
+		q.sv = q.p.selView()
+	}
+	if q.sv == nil {
+		return
+	}
+	for i, sp := range q.sv.spans(q.p, op.f, node) {
+		q.l.FillRect(q.uid(node, partSelection, i), Rect{op.x + sp[0], op.y, sp[1] - sp[0], op.f.H}, SolidPaint(selectionFill))
+	}
+}
+
+// selectionFill is the highlight of selected text.
+var selectionFill = rgb8(0x33, 0x90, 0xff)

@@ -66,6 +66,11 @@ func (p *Page) imageInfo(id NodeID) *replacedInfo {
 		}
 		return info
 	}
+	if hi, found := p.hostImage(src); found {
+		info.w, info.h = hi.w, hi.h
+		info.hasW, info.hasH, info.ratio = true, true, hi.w/hi.h
+		return info
+	}
 	data, mime, ok := p.resource(src)
 	if !ok {
 		p.noteMissing(src)

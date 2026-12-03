@@ -99,6 +99,14 @@ type Fonts struct {
 	generic  map[string]string
 	files    map[string]bool // package files added, by name
 	gen      int
+
+	// sys is the host's provider of installed fonts; sysFam holds what it
+	// gave per family (nil for none), sysAsked the characters it was asked
+	// about and sysFB the faces it gave for them.
+	sys      SystemFonts
+	sysFam   map[string][]*FontFace
+	sysAsked map[rune]bool
+	sysFB    []*FontFace
 }
 
 // MaxFaces is the most faces a [Fonts] takes; [Fonts.Add] and friends

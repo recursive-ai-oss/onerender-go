@@ -518,8 +518,13 @@ type ImageHandle int32
 // Tiled, Rect is the tile and it repeats across TileArea: tile (i, j) is Rect
 // moved by (i*(w+Gap[0]), j*(h+Gap[1])) for every integer i and j, and only the
 // part inside TileArea is drawn.
+//
+// Host is the opaque handle the host's [ImageInfo] gave for the image (zero
+// when it gave none): a GPU host looks its texture up by it and never needs
+// the page's pixels.
 type ImageData struct {
 	Image    ImageHandle
+	Host     uint64
 	Src      Rect
 	Sampling Sampling
 	Tiled    bool

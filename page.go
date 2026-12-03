@@ -47,6 +47,11 @@ type Options struct {
 	// before Resources is asked, so they replace what it would give, and their
 	// size is the image's natural size.
 	Images map[string]image.Image
+	// ImageSource, when set, is asked for every image address the document
+	// names (resolved against BaseURL) after Images and before Resources and
+	// data: URLs. It answers with the natural size and either an opaque handle
+	// (a GPU host that keeps its own textures) or the pixels. See [ImageInfo].
+	ImageSource func(address string) (ImageInfo, bool)
 	// Scrollbars chooses whether scrollbars take room in layout (default
 	// [ScrollbarsHidden]).
 	Scrollbars ScrollbarMode
@@ -114,6 +119,8 @@ type Page struct {
 	vpBars           barSet
 	imgs             imageTable
 	store            map[string][]byte
+	hostImgs         map[string]*hostImageInfo
+	sel              *docSelection // the selection of document text, nil for none
 	baseDoc          *onehtml.Document
 	baseSet          bool
 	baseURL          string

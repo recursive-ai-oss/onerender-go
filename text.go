@@ -257,6 +257,9 @@ func adjustBreaks(ps []byte, brk []uint8) {
 // and by font. The returned pieces are in logical order.
 func (c *layoutCtx) shapePieces(ps []byte, s, e int, st *Style, levels []onefont.BidiLevel, runeAt func(int) int, out []*piece) []*piece {
 	chain := c.fonts.resolve(st)
+	if c.fonts.host.sys != nil && c.fonts.coverSystem(string(ps[s:e]), chain) {
+		chain = c.fonts.resolve(st)
+	}
 	if len(chain.faces) == 0 {
 		return out
 	}

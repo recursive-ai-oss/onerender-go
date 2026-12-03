@@ -136,6 +136,11 @@ func (s *fontSet) familyGroups(name string) [][]*FontFace {
 			return groups
 		}
 	}
+	if s.host.sys != nil && !genericKeywords[key] && len(s.host.byName[key]) == 0 {
+		if fs := s.host.systemFaces(key); len(fs) > 0 {
+			return [][]*FontFace{fs}
+		}
+	}
 	if fs := s.host.hostFaces(key); len(fs) > 0 {
 		return [][]*FontFace{fs}
 	}
@@ -452,6 +457,9 @@ func (s *fontSet) build(st *Style) (*fontChain, bool) {
 	// the system matcher offers it ahead of the text faces that carry a few
 	// symbols of their own (observed in browsers).
 	for _, ff := range s.host.fallback {
+		add(ff, false)
+	}
+	for _, ff := range s.host.sysFB {
 		add(ff, false)
 	}
 	for _, fam := range s.host.registeredOrder() {

@@ -515,6 +515,7 @@ func (p *Page) Focus(id NodeID, opt FocusOptions) bool {
 	}
 	in.caretT = in.now
 	if c := p.control(id); c != nil && c.isTextEditable() {
+		p.sel = nil // the selection moves into the control
 		in.focusValue[id] = c.reported()
 		if opt.SelectAll {
 			c.setSel(0, utf16Len(c.value))
