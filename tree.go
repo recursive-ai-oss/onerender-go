@@ -249,6 +249,51 @@ func (t *Tree) SetAttr(id NodeID, name, value string) {
 	t.mark(id, dirtyAttrs)
 }
 
+// RemoveAttr removes an attribute. It does nothing when the element has no
+// such attribute.
+func (t *Tree) RemoveAttr(id NodeID, name string) { t.removeAttr(id, name, false) }
+
+// setAttr sets an attribute; quiet leaves the node unmarked, for attributes
+// no layout code reads.
+func (t *Tree) setAttr(id NodeID, name, value string, quiet bool) {
+	if !t.valid(id) || t.nodes[id].kind != NodeElement {
+		return
+	}
+	n := &t.nodes[id]
+	for i := range n.attrs {
+		if n.attrs[i].Name == name {
+			if n.attrs[i].Value == value {
+				return
+			}
+			n.attrs[i].Value = value
+			if !quiet {
+				t.mark(id, dirtyAttrs)
+			}
+			return
+		}
+	}
+	n.attrs = append(n.attrs, Attr{name, value})
+	if !quiet {
+		t.mark(id, dirtyAttrs)
+	}
+}
+
+func (t *Tree) removeAttr(id NodeID, name string, quiet bool) {
+	if !t.valid(id) || t.nodes[id].kind != NodeElement {
+		return
+	}
+	n := &t.nodes[id]
+	for i := range n.attrs {
+		if n.attrs[i].Name == name {
+			n.attrs = append(n.attrs[:i], n.attrs[i+1:]...)
+			if !quiet {
+				t.mark(id, dirtyAttrs)
+			}
+			return
+		}
+	}
+}
+
 // SetStyle replaces the style of an element. When the new style equals the
 // old one nothing is marked.
 func (t *Tree) SetStyle(id NodeID, st *Style) {

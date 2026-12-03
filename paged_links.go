@@ -175,6 +175,7 @@ func (p *Page) leaderStyle(parent *Style, key leaderKey) *Style {
 // 3: a leader takes the space between the content before and after it).
 func (p *Page) fitLeaders(ps *pagedState) bool {
 	t := p.tree
+	frags := p.fragIndex()
 	groups := map[*Fragment][]NodeID{}
 	var order []*Fragment
 	for i := range t.nodes {
@@ -185,10 +186,10 @@ func (p *Page) fitLeaders(ps *pagedState) bool {
 		if _, ok := t.Attr(NodeID(i), "data-leader"); !ok {
 			continue
 		}
-		if i >= len(p.nodeFrags) || len(p.nodeFrags[i]) == 0 {
+		if i >= len(frags) || len(frags[i]) == 0 {
 			continue
 		}
-		f := p.nodeFrags[i][0].f
+		f := frags[i][0].f
 		line := f.parent
 		for line != nil && line.Kind != FragLine {
 			line = line.parent

@@ -20,7 +20,7 @@ var incFlex = []string{
 	"gap:5px", "gap:3px 9px", "flex:1", "flex:1 1 0", "flex:none", "flex:2 1 30px",
 	"flex-grow:3", "flex-shrink:0", "flex-basis:40px", "flex-basis:50%", "order:2", "order:-1",
 	"align-self:stretch", "align-self:center", "margin:0 auto", "margin-left:auto",
-	"min-width:0", "overflow:hidden",
+	"min-width:0", "overflow:hidden", "display:inline-flex", "direction:rtl",
 }
 
 // TestIncrementalFlex drives random edits over documents full of flex
@@ -268,4 +268,13 @@ func firstTextOf(tb testing.TB, p *Page, id string, child int) NodeID {
 		n = t.NextSibling(n)
 	}
 	return t.FirstChild(n)
+}
+
+// TestIncrementalFlexNested lets flex containers and floats sit inside inline
+// boxes as well.
+func TestIncrementalFlexNested(t *testing.T) {
+	seeds, sets := incSeeds()
+	for s := 0; s < seeds; s++ {
+		runIncremental(t, int64(7000+s), sets, s%2 == 0, incMode{extra: incFlex, nested: true})
+	}
 }

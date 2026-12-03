@@ -362,11 +362,11 @@ type caretPos struct {
 // textFrags returns the text fragments of the control's drawn text, in
 // order, with their viewport positions.
 func (p *Page) textFrags(c *ctl) []fragRect {
-	if c.kidText == NoNode || int(c.kidText) >= len(p.nodeFrags) {
+	if c.kidText == NoNode || int(c.kidText) >= len(p.fragIndex()) {
 		return nil
 	}
 	var out []fragRect
-	for _, fr := range p.nodeFrags[c.kidText] {
+	for _, fr := range p.fragIndex()[c.kidText] {
 		if fr.text {
 			s := fr
 			sh := p.shifted(fr)

@@ -227,11 +227,11 @@ type ElementMetrics struct {
 func (p *Page) ElementMetrics(id NodeID) (ElementMetrics, bool) {
 	p.Layout()
 	m := ElementMetrics{OffsetParent: NoNode}
-	if p.tree.Kind(id) != NodeElement || int(id) >= len(p.nodeFrags) || len(p.nodeFrags[id]) == 0 {
+	if p.tree.Kind(id) != NodeElement || int(id) >= len(p.fragIndex()) || len(p.fragIndex()[id]) == 0 {
 		return m, false
 	}
 	var rs []fragRect
-	for _, fr := range p.nodeFrags[id] {
+	for _, fr := range p.fragIndex()[id] {
 		if !fr.text {
 			rs = append(rs, fr)
 		}
@@ -253,7 +253,7 @@ func (p *Page) ElementMetrics(id NodeID) (ElementMetrics, bool) {
 	m.OffsetParent = op
 	if op != NoNode {
 		if of := p.boxFragment(op); of != nil {
-			for _, fr := range p.nodeFrags[op] {
+			for _, fr := range p.fragIndex()[op] {
 				if fr.f == of {
 					origin = Rect{fr.r.X + borderUsed(of.Box.Style, Left), fr.r.Y + borderUsed(of.Box.Style, Top), 0, 0}
 				}

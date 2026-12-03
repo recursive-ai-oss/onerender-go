@@ -58,7 +58,12 @@ func (c *layoutCtx) layoutOutsideMarker(item *Box, contentX, contentW, top, base
 	if m == nil || m.Style.Display == DisplayNone {
 		return nil
 	}
+	// The marker is a box of its own: floats of the list item still waiting for
+	// a top edge are not its to place.
+	fq := c.fq
+	c.fq = nil
 	out := c.layoutBlock(m, flowIn{bfc: &bfcState{}, cbW: 1e6, cbH: 0, shrink: true, dir: item.Style.Direction})
+	c.fq = fq
 	f := out.frag
 	if item.Style.Direction == DirectionRTL {
 		f.absX = contentX + contentW

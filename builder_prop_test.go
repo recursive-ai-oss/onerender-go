@@ -274,7 +274,7 @@ func runBuilderPropertyT(t propTB, fonts *Fonts, seed int64, steps int) {
 // a float, a root font-size change), which the same edits on a loaded
 // document show too.
 func TestBuilderIncrementalEqualsFull(t *testing.T) {
-	seeds, steps := 10, 14
+	seeds, steps := 100, 14
 	propNoControls = true
 	if !testing.Short() {
 		seeds, steps = 400, 20
