@@ -86,7 +86,7 @@ type Rect struct{ X, Y, W, H float64 }
 // when it is dirty, as the CSSOM View queries do; [Page.Layout] stays for a
 // host that wants the cost at a moment of its choosing.
 type Page struct {
-	owned bool // a Builder drives the page: see ErrOwned
+	owned                bool       // a Builder drives the page: see ErrOwned
 	ppool                *paintPool // working memory of Paint, kept between paints
 	paras                []*para    // paragraphs laid out, kept for their storage
 	lastGen, lastTextGen uint64     // the tree's counters when generated content was last resolved
