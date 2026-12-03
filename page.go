@@ -90,6 +90,9 @@ type Page struct {
 	scrollX, scrollY float64 // the viewport offsets, also in scrolls
 	scrolls          [][2]float64
 	scrollGen        uint64
+	clickFrom        *ptrEvent             // the pointer click being delivered, for a click a label forwards
+	scrollQueue      []NodeID              // scrollers whose offsets changed since the last frame
+	scrollSeen       map[NodeID][2]float64 // the offsets each scroller had at its last scroll event
 	vpBars           barSet
 	imgs             imageTable
 	anim             *animEngine // transitions and animations; nil until the page has any
@@ -232,6 +235,7 @@ func (p *Page) Layout() {
 	p.root = f
 	p.laidOut = true
 	p.indexed = false
+	p.clampScrolls()
 	p.applyAutofocus()
 }
 
@@ -283,7 +287,7 @@ func (p *Page) propagateOverflow() (ox, oy Overflow) {
 // scrollbars, the extent is the root's scrollable overflow in document
 // coordinates (fixed boxes aside).
 func (p *Page) viewportScroll(f *Fragment, room barRoom, bars barSet, ox, oy Overflow) *scrollData {
-	sd := &scrollData{bars: bars, room: room, canX: ox != OverflowVisible, canY: oy != OverflowVisible}
+	sd := &scrollData{bars: bars, room: room, canX: ox != OverflowVisible, canY: oy != OverflowVisible, userX: userScrolls(ox), userY: userScrolls(oy)}
 	sd.cx, sd.cy = room.l, 0
 	sd.cw = math.Max(0, p.opts.Width-room.l-room.r)
 	sd.ch = math.Max(0, p.opts.Height-room.bottom)

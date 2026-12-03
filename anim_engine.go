@@ -967,8 +967,8 @@ func (e *animEngine) shorthandOverride(id NodeID, an *animNode, name string, par
 
 // boxSizeOf is the border box of an element after the last layout.
 func (p *Page) boxSizeOf(id NodeID) (w, h float64) {
-	if int(id) < len(p.nodeFrags) && len(p.nodeFrags[id]) > 0 {
-		return p.nodeFrags[id][0].r.W, p.nodeFrags[id][0].r.H
+	if int(id) < len(p.fragIndex()) && len(p.fragIndex()[id]) > 0 {
+		return p.fragIndex()[id][0].r.W, p.fragIndex()[id][0].r.H
 	}
 	return 0, 0
 }
