@@ -233,7 +233,7 @@ func trackStarts(start, space float64, size []float64, dead func(i int) bool) (p
 func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 	st := b.Style
 	e := resolveEdges(st, in.pct())
-	if c.depth >= c.lim.MaxDepth {
+	if c.depth >= c.lim.MaxBoxDepth {
 		return c.emptyBlock(b, in, &e)
 	}
 	c.depth++

@@ -50,6 +50,7 @@ func (p *Page) collectFontFaces() {
 		return d, ok
 	}
 	fs.diag = p.note
+	fs.lim = p.limits.Fonts
 	old := p.fonts
 	p.fonts = fs
 	if p.doc == nil {
@@ -223,7 +224,7 @@ func (d *docFace) load(s *fontSet) *FontFace {
 				}
 				continue
 			}
-			f, err := LoadFont(data, FontLimits{})
+			f, err := LoadFont(data, s.lim)
 			if err != nil {
 				if s.diag != nil {
 					s.diag(DiagUnsupported, "font "+strconv.Quote(shortURL(src.url))+" not loaded: "+err.Error())

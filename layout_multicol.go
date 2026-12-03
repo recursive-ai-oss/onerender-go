@@ -128,7 +128,7 @@ func (c *layoutCtx) layoutMulticol(b *Box, boxFrag *Fragment, e *edgeSet, conten
 		if len(root.Children) == 0 || root.H <= 0 && !hasAbsEntries(c, before) {
 			continue
 		}
-		fr := CollectBreaks(root, FragmentColumns, c.lim.MaxDepth)
+		fr := CollectBreaks(root, FragmentColumns, c.lim.MaxBoxDepth)
 		// The margin below the last child sits at the end of the last column,
 		// where a margin next to a fragmentainer edge is truncated (CSS
 		// Fragmentation 3 section 5.2; observed in browsers), so it does not
@@ -170,7 +170,7 @@ func (c *layoutCtx) layoutMulticol(b *Box, boxFrag *Fragment, e *edgeSet, conten
 			h = math.Min(math.Max(root.H, 0), limit)
 		}
 		cuts := fr.Slice(func(int) float64 { return h }, maxColumns)
-		pieces := ApplyCuts(root, cuts, func(int) float64 { return h }, c.lim.MaxDepth)
+		pieces := ApplyCuts(root, cuts, func(int) float64 { return h }, c.lim.MaxBoxDepth)
 		c.retargetPending(before, root, boxFrag, cuts, g, e, contentW, y, dir)
 		for k := range cuts {
 			col := &Fragment{Kind: FragColumn, Box: b, Node: NoNode, W: g.w, H: h}

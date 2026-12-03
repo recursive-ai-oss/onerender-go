@@ -17,9 +17,9 @@ import (
 // long take a [context.Context]; see [Page.LayoutContext],
 // [Page.PaintContext] and [Page.PaginateContext].
 type Limits struct {
-	// MaxDepth is the deepest nesting of boxes that is laid out; elements
-	// below it are laid out as empty. Default 512.
-	MaxDepth int
+	// MaxBoxDepth is the deepest nesting of boxes that is laid out;
+	// elements below it are laid out as empty. Default 512.
+	MaxBoxDepth int
 	// MaxBoxes is the most boxes one container's rebuild generates; the rest
 	// of its children are dropped. Default 2,000,000.
 	MaxBoxes int
@@ -50,19 +50,24 @@ type Limits struct {
 	// and notes a [DiagLimitExceeded] diagnostic; Layout still completes and
 	// the page stays usable. Default and ceiling 100,000,000.
 	MaxLayoutWork int
+	// Fonts bound what loading a web font or a font file reads; see
+	// [FontLimits]. Zero fields take their defaults.
+	Fonts FontLimits
 }
 
-// Default and ceiling values of the limits that have one.
-const (
-	DefaultMaxTreeNodes  = 2_000_000
-	DefaultMaxTreeDepth  = 1 << 20
-	DefaultMaxTreeText   = 32 << 20
-	DefaultMaxLayoutWork = 100_000_000
-)
+// DefaultLimits returns the limits a page uses where [Options].Limits leaves
+// a field zero, every field filled in. They are also the ceilings of the
+// fields that have one: MaxTreeNodes, MaxTreeDepth, MaxTreeText and
+// MaxLayoutWork never exceed these values.
+func DefaultLimits() Limits {
+	var l Limits
+	l.fill()
+	return l
+}
 
 func (l *Limits) fill() {
-	if l.MaxDepth <= 0 {
-		l.MaxDepth = 512
+	if l.MaxBoxDepth <= 0 {
+		l.MaxBoxDepth = 512
 	}
 	if l.MaxBoxes <= 0 {
 		l.MaxBoxes = 2_000_000
@@ -76,10 +81,11 @@ func (l *Limits) fill() {
 	if l.MaxFloats <= 0 {
 		l.MaxFloats = 4096
 	}
-	l.MaxTreeNodes = capLimit(l.MaxTreeNodes, DefaultMaxTreeNodes)
-	l.MaxTreeDepth = capLimit(l.MaxTreeDepth, DefaultMaxTreeDepth)
-	l.MaxTreeText = capLimit(l.MaxTreeText, DefaultMaxTreeText)
-	l.MaxLayoutWork = capLimit(l.MaxLayoutWork, DefaultMaxLayoutWork)
+	l.MaxTreeNodes = capLimit(l.MaxTreeNodes, 2_000_000)
+	l.MaxTreeDepth = capLimit(l.MaxTreeDepth, 1<<20)
+	l.MaxTreeText = capLimit(l.MaxTreeText, 32<<20)
+	l.MaxLayoutWork = capLimit(l.MaxLayoutWork, 100_000_000)
+	l.Fonts = l.Fonts.filled()
 }
 
 // capLimit returns v, or def when v is not positive or above def.

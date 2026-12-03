@@ -137,7 +137,7 @@ func (b *Builder) startDocument() {
 		panic("onerender: cannot start the builder document: " + err.Error())
 	}
 	s.doc = doc
-	s.ed = doc.Edit(onehtml.WithEditorLimits(onehtml.EditorLimits{MaxNodes: -1, MaxDepth: b.lim.MaxDepth + 8}))
+	s.ed = doc.Edit(onehtml.WithEditorLimits(onehtml.EditorLimits{MaxNodes: -1, MaxDepth: b.page.limits.MaxTreeDepth + 8}))
 	s.reset, s.loaded, s.rootDirty = false, false, true
 	b.queue = b.queue[:0]
 	for i := 1; i < len(b.nodes); i++ {

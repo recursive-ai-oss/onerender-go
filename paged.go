@@ -615,7 +615,7 @@ func (pg *paginator) run() {
 		sh.Children = nil
 		if !pc.blank {
 			var grow float64
-			sh.Children, grow = sliceChildrenGrow(pc.strip, 0, pc.cut.Start, pc.cut.End, pc.cut.Start+pc.pb.Area.H, p.limits.MaxDepth, 0, FragmentPages, cutEnds[:i])
+			sh.Children, grow = sliceChildrenGrow(pc.strip, 0, pc.cut.Start, pc.cut.End, pc.cut.Start+pc.pb.Area.H, p.limits.MaxBoxDepth, 0, FragmentPages, cutEnds[:i])
 			sh.H = math.Max(0, math.Min(pc.cut.End, pc.strip.H)-pc.cut.Start) + grow
 			sh.Continued = pc.cut.End < pc.strip.H-fragEps
 			sh.Resumed = pc.cut.Start > fragEps
@@ -960,8 +960,8 @@ func (pg *paginator) collectStrings() []strAssign {
 // (CSS Fragmentation 3 section 3: a box is fragmented along with its
 // containing block).
 func (pg *paginator) collect(strip *Fragment) *Fragmenter {
-	fr := collectBreaks(strip, FragmentPages, pg.p.limits.MaxDepth, pg.nameFn)
-	ext, content := fragmentExtents(strip, pg.p.limits.MaxDepth)
+	fr := collectBreaks(strip, FragmentPages, pg.p.limits.MaxBoxDepth, pg.nameFn)
+	ext, content := fragmentExtents(strip, pg.p.limits.MaxBoxDepth)
 	fr.contentEnd, fr.sliceOverflow = math.Max(content, ext), true
 	return fr
 }

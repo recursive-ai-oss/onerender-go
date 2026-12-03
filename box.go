@@ -458,7 +458,7 @@ func (p *Page) buildChildren(a *Box) {
 		return
 	}
 	stack[0].cur = t.nodes[a.Node].first
-	depthLimit := p.limits.MaxDepth
+	depthLimit := p.limits.MaxBoxDepth
 	count := 0
 	flexParent := a.Style != nil && a.Style.IsFlexContainer()
 

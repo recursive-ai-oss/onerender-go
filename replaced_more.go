@@ -339,7 +339,7 @@ func (c *layoutCtx) svgShapes(b *Box, f *Fragment) {
 			return
 		}
 		var kids []*Fragment
-		for ch := n.first; ch != NoNode && depth < c.lim.MaxDepth; ch = t.nodes[ch].next {
+		for ch := n.first; ch != NoNode && depth < c.lim.MaxBoxDepth; ch = t.nodes[ch].next {
 			if t.nodes[ch].kind != NodeElement {
 				continue
 			}

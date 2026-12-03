@@ -24,7 +24,7 @@ var fuzzSeeds = []string{
 }
 
 func fuzzLimits() Limits {
-	return Limits{MaxDepth: 64, MaxBoxes: 4000, MaxLines: 500, MaxTextBytes: 1 << 16, MaxFloats: 64}
+	return Limits{MaxBoxDepth: 64, MaxBoxes: 4000, MaxLines: 500, MaxTextBytes: 1 << 16, MaxFloats: 64}
 }
 
 func fuzzPage(t *testing.T, html string, w, h float64) *Page {

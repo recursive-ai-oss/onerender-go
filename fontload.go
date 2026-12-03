@@ -10,7 +10,7 @@ import (
 )
 
 // FontLimits bound what [LoadFont] reads before it allocates. A zero field
-// takes its default.
+// takes its default, which [DefaultLimits] shows in its Fonts field.
 type FontLimits struct {
 	// MaxInputBytes is the largest file accepted (default 32 MiB).
 	MaxInputBytes int
@@ -22,22 +22,15 @@ type FontLimits struct {
 	MaxTables int
 }
 
-// Default font limits.
-const (
-	DefaultMaxFontInput   = 32 << 20
-	DefaultMaxFontDecoded = 64 << 20
-	DefaultMaxFontTables  = 256
-)
-
 func (l FontLimits) filled() FontLimits {
 	if l.MaxInputBytes <= 0 {
-		l.MaxInputBytes = DefaultMaxFontInput
+		l.MaxInputBytes = 32 << 20
 	}
 	if l.MaxDecodedBytes <= 0 {
-		l.MaxDecodedBytes = DefaultMaxFontDecoded
+		l.MaxDecodedBytes = 64 << 20
 	}
 	if l.MaxTables <= 0 {
-		l.MaxTables = DefaultMaxFontTables
+		l.MaxTables = 256
 	}
 	return l
 }

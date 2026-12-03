@@ -36,7 +36,7 @@ func (p *Page) buildGridChildren(a *Box) {
 	}
 	type frame struct{ cur NodeID }
 	stack := []frame{{cur: t.nodes[a.Node].first}}
-	depthLimit := p.limits.MaxDepth
+	depthLimit := p.limits.MaxBoxDepth
 	count := 0
 	for len(stack) > 0 {
 		f := &stack[len(stack)-1]

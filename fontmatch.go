@@ -47,6 +47,7 @@ type fontSet struct {
 	sized  map[string]bool // chain keys whose faces have an opsz axis
 	gen    int
 	res    Resolver
+	lim    FontLimits // what a web font may take
 	diag   func(DiagnosticKind, string)
 	sig    string          // the @font-face rules, to tell whether they changed
 	sigEnv css.Environment // the media environment they were chosen under

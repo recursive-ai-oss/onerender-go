@@ -329,7 +329,7 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 			pa.items = append(pa.items, item{kind: itOpen, box: ch, st: st, startW: startW, parent: parentItem()})
 			openItems = append(openItems, len(pa.items)-1)
 			openCtl(st)
-			if len(stack) < c.lim.MaxDepth {
+			if len(stack) < c.lim.MaxBoxDepth {
 				stack = append(stack, frame{box: ch})
 			} else {
 				stack = append(stack, frame{box: ch, i: len(ch.Children)})

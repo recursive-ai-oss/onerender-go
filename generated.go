@@ -41,7 +41,7 @@ func (p *Page) resolveGenerated() {
 	}
 	var insts []counterInst
 	quoteDepth := 0
-	maxDepth := p.limits.MaxDepth
+	maxDepth := p.limits.MaxBoxDepth
 	stack := make([]genFrame, 0, 32)
 	stack = append(stack, genFrame{id: t.root, cur: NoNode})
 	enter := func(f *genFrame) bool {

@@ -156,7 +156,7 @@ func TestTableHostileSpans(t *testing.T) {
 
 func TestTableDeepNesting(t *testing.T) {
 	src := strings.Repeat(`<table><tr><td>`, 900) + `x` + strings.Repeat(`</td></tr></table>`, 900)
-	p := NewPage(Options{Width: 800, Height: 600, Fonts: loadTestFonts(t), Limits: Limits{MaxDepth: 64}})
+	p := NewPage(Options{Width: 800, Height: 600, Fonts: loadTestFonts(t), Limits: Limits{MaxBoxDepth: 64}})
 	if err := p.LoadDocument(parseHTML(t, src)); err != nil {
 		t.Fatal(err)
 	}

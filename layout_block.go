@@ -169,7 +169,7 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 			}
 		}
 	}
-	if c.depth >= c.lim.MaxDepth {
+	if c.depth >= c.lim.MaxBoxDepth {
 		c.p.limitHit("depth")
 		return c.emptyBlock(b, in, &e)
 	}
