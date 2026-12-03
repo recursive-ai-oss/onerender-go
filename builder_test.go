@@ -52,3 +52,35 @@ func TestBuilderBasic(t *testing.T) {
 		t.Fatalf("after edit %v", r)
 	}
 }
+
+// A node can swap places with its descendant in one flush: the document
+// never holds a node inside itself.
+func TestBuilderMoveSwapsWithDescendant(t *testing.T) {
+	b := NewBuilder(Options{Width: 200, Height: 200, Fonts: loadTestFonts(t)})
+	body := shell(t, b)
+	a, _ := b.AddElement(body, "div")
+	c, _ := b.AddElement(a, "div")
+	b.SetProperty(a, "display", "block")
+	b.SetProperty(c, "display", "block")
+	b.SetProperty(c, "height", "10px")
+	if err := b.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	// c is the first node the flush looks at, so its new child list is
+	// built while it is still inside a
+	if _, err := b.AddText(c, "x"); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Move(c, body, BuildNode{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Move(a, c, BuildNode{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Flush(); err != nil {
+		t.Fatalf("Flush: %v", err)
+	}
+	if got := b.Parent(a); got != c {
+		t.Fatalf("a is under %v, want c", got)
+	}
+}

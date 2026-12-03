@@ -125,6 +125,17 @@ func (g *propGen) element(b *Builder) (BuildNode, bool) {
 	return BuildNode{}, false
 }
 
+// parent picks a live element that can hold children: a native control
+// holds only what it makes itself.
+func (g *propGen) parent(b *Builder) (BuildNode, bool) {
+	for tries := 0; tries < 8; tries++ {
+		if n, ok := g.element(b); ok && b.Control(n).Kind == ControlNone {
+			return n, true
+		}
+	}
+	return BuildNode{}, false
+}
+
 // step makes one random edit.
 func (g *propGen) step(b *Builder) {
 	root := b.Root()
@@ -139,7 +150,7 @@ func (g *propGen) step(b *Builder) {
 	}
 	switch k := g.r.Intn(16); {
 	case k < 4 && b.Count() < 40:
-		par, ok := g.element(b)
+		par, ok := g.parent(b)
 		if !ok || g.r.Intn(4) == 0 {
 			par, ok = root, true
 		}
@@ -157,7 +168,7 @@ func (g *propGen) step(b *Builder) {
 		}
 	case k == 4:
 		if n, ok := g.live(b); ok && n != root {
-			if par, ok := g.element(b); ok {
+			if par, ok := g.parent(b); ok {
 				b.Move(n, par, BuildNode{}) // an error (a cycle) changes nothing
 			}
 		}
@@ -194,7 +205,7 @@ func (g *propGen) step(b *Builder) {
 	case k == 13 && !g.noControls:
 		// a native control: an element of the tag its kind is made of
 		if b.Count() < 40 {
-			par, ok := g.element(b)
+			par, ok := g.parent(b)
 			if !ok {
 				par = root
 			}

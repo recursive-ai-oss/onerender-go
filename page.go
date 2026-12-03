@@ -233,7 +233,9 @@ func (p *Page) syncNodes(root onehtml.Node, fresh bool) {
 			p.domNode = append(p.domNode, NoNode)
 		}
 		id := p.domNode[idx]
-		isNew := id == NoNode || !t.valid(id)
+		// A styled node counts only while it is still bound to this document
+		// node: ids of removed nodes are reused for page-made nodes.
+		isNew := id == NoNode || !t.valid(id) || t.nodes[id].domIndex != int32(idx)
 		switch n.Kind() {
 		case onehtml.ElementNode:
 			var st *Style
@@ -342,7 +344,7 @@ func (p *Page) reconcileChildren(id NodeID, kids []onehtml.Node) {
 			p.domNode = append(p.domNode, NoNode)
 		}
 		cid := p.domNode[idx]
-		if cid == NoNode || !t.valid(cid) {
+		if cid == NoNode || !t.valid(cid) || t.nodes[cid].domIndex != int32(idx) {
 			switch k.Kind() {
 			case onehtml.ElementNode:
 				st := NewStyle()

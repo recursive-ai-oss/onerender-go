@@ -84,11 +84,17 @@ func (b *Builder) Flush() error {
 		if x.dirty || x.dom < 0 {
 			keep(b.syncOwn(idx))
 		}
-		if x.kidsDirt {
-			keep(b.syncKids(idx))
-		}
 		if x.ctl.Kind != ControlNone || x.hasNatural {
 			s.touched = append(s.touched, idx)
+		}
+	}
+	if b.moved {
+		keep(b.detachMoved(queue))
+		b.moved = false
+	}
+	for _, idx := range queue {
+		if x := &b.nodes[idx]; x.live && x.kidsDirt {
+			keep(b.syncKids(idx))
 		}
 	}
 	if s.rootDirty {
@@ -491,6 +497,41 @@ func (b *Builder) syncKids(idx int32) error {
 		}
 	}
 	return err
+}
+
+// detachMoved takes out of the document every child that no longer belongs
+// to the parent it is under, before any child list is rebuilt. Moves can
+// swap the places of a node and its descendant; rebuilding the lists one at a
+// time would at some point put a node inside itself, which the document
+// refuses.
+func (b *Builder) detachMoved(queue []int32) error {
+	owner := make(map[int32]int32, len(b.nodes))
+	for i := range b.nodes {
+		if x := &b.nodes[i]; x.live && x.dom >= 0 {
+			owner[x.dom] = int32(i)
+		}
+	}
+	ed := b.shadow.ed
+	var first error
+	for _, idx := range queue {
+		x := &b.nodes[idx]
+		if !x.live || !x.kidsDirt || x.dom < 0 || !b.hasDom(idx) {
+			continue
+		}
+		parent := b.domNode(x.dom)
+		var out []onehtml.Node
+		for c := range parent.Children() {
+			if k, ok := owner[int32(c.Index())]; ok && b.nodes[k].parent != idx {
+				out = append(out, c)
+			}
+		}
+		for _, c := range out {
+			if err := ed.RemoveChild(parent, c); err != nil && first == nil {
+				first = err
+			}
+		}
+	}
+	return first
 }
 
 // attachRoot makes the root builder node the document element.

@@ -238,6 +238,7 @@ type Builder struct {
 	names  map[string]BuildNode
 	diag   []string
 	queue  []int32
+	moved  bool // a node moved since the last flush
 	shadow shadow
 }
 
@@ -499,6 +500,7 @@ func (b *Builder) Move(n, parent, before BuildNode) error {
 		b.note("limit reached: tree depth")
 		return ErrTreeLimit
 	}
+	b.moved = true
 	old := x.parent
 	op := &b.nodes[old]
 	op.kids = removeInt32(op.kids, n.idx)
