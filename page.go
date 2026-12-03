@@ -92,6 +92,8 @@ type Page struct {
 	scrollGen        uint64
 	vpBars           barSet
 	imgs             imageTable
+	anim             *animEngine // transitions and animations; nil until the page has any
+	layouts          int         // how many times Layout did work
 	docW             float64
 	docH             float64
 }
@@ -176,9 +178,11 @@ func (p *Page) NodeOf(n onehtml.Node) NodeID {
 // a no-op when nothing changed since the last call. Only boxes whose
 // styled nodes or constraints changed are laid out again.
 func (p *Page) Layout() {
+	p.animSync()
 	if p.laidOut && !p.tree.dirty && p.rootBox != nil && !p.rootBox.dirty && !p.rootBox.sub {
 		return
 	}
+	p.layouts++
 	p.refreshControls()
 	p.refreshControls()
 	p.resolveGenerated()

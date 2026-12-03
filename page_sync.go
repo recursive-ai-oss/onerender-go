@@ -24,6 +24,7 @@ func (p *Page) LoadDocument(doc *onehtml.Document, opts ...onehtml.StyleOption) 
 	oldForms, oldDOM, oldDoc := p.forms, p.nodeDOM, p.doc
 	p.tree = newTree()
 	p.rootBox, p.boxOf, p.rebuilds = nil, nil, nil
+	p.anim = nil
 	p.doc = doc
 	p.exch = docUsesExCh(doc)
 	p.vpDep, p.vpStale = docViewportDependent(doc), false
@@ -39,7 +40,9 @@ func (p *Page) LoadDocument(doc *onehtml.Document, opts ...onehtml.StyleOption) 
 		p.styleOpts = append(p.styleOpts, onehtml.WithUserStylesheet(css))
 		p.userFrom++
 	}
+	now := p.Time() // the host clock outlives a document
 	p.forms = nil
+	p.in().now = now
 	p.styleOpts = append(p.styleOpts, opts...)
 	so := append([]onehtml.StyleOption{onehtml.WithStyleContext(p.styleContext())}, p.styleOpts...)
 	p.styles = doc.Style(so...)
@@ -131,7 +134,11 @@ func (p *Page) setElementStyle(id NodeID, st *Style, n onehtml.Node) {
 		// no boxes, as in a first layout.
 		p.clearGenerated(id)
 	}
+	old := t.nodes[id].style
 	t.SetStyle(id, st)
+	if cs := p.styles.ComputedStyle(n); cs != nil {
+		p.animStyle(id, n, cs, st, old)
+	}
 	p.syncPseudos(id, n)
 }
 
@@ -222,6 +229,9 @@ func (p *Page) newStyledElement(n onehtml.Node, parent NodeID) NodeID {
 	id := t.NewElement(asciiLower(n.Name()), st)
 	t.nodes[id].attrs = domAttrs(n)
 	p.bind(id, n)
+	if cs := p.styles.ComputedStyle(n); cs != nil {
+		p.animStyle(id, n, cs, st, nil)
+	}
 	p.syncPseudos(id, n)
 	return id
 }
@@ -299,6 +309,8 @@ func (p *Page) Update(newDoc *onehtml.Document, cs *onehtml.ChangeSet) error {
 	if !root.Valid() {
 		return ErrNoRoot
 	}
+	ae := p.animEng()
+	ae.prevStyles, ae.prevDoc = p.styles, p.doc
 	p.doc, p.styles = newDoc, ns
 	if cs.Impact()&onehtml.ImpactStyleSheets != 0 {
 		p.refreshFontFaces()
@@ -327,6 +339,8 @@ func (p *Page) Update(newDoc *onehtml.Document, cs *onehtml.ChangeSet) error {
 	if rid := p.domNode[root.Index()]; p.tree.root != rid {
 		p.tree.SetRoot(rid)
 	}
+	ae.prevStyles, ae.prevDoc = nil, nil
+	p.animAdvance()
 	return nil
 }
 

@@ -438,9 +438,19 @@ func (w *hitWalk) transformFor(f *Fragment, x, y float64) affine { return boxTra
 // for a border box at (x, y), in the space the box is in.
 func boxTransform(f *Fragment, x, y float64) affine {
 	st := f.Box.Style
-	// transform-box picks the box the origin and percentages refer to
-	// (CSS Transforms 1 section 6); HTML elements default to the border box.
-	rx, ry, rw, rh := 0.0, 0.0, f.W, f.H
+	_, _, rw, rh := boxTransformRef(f)
+	m, ok := parseTransform(st.Transform, rw, rh)
+	if !ok {
+		return identityAffine
+	}
+	return boxTransformWith(f, x, y, m)
+}
+
+// boxTransformRef is the box transform-box names, as an origin offset and
+// size: the border box for HTML elements (CSS Transforms 1 section 6).
+func boxTransformRef(f *Fragment) (rx, ry, rw, rh float64) {
+	st := f.Box.Style
+	rx, ry, rw, rh = 0.0, 0.0, f.W, f.H
 	switch st.Paint.TransformBox {
 	case AreaContent:
 		rx, ry, rw, rh = f.padL, f.padT, f.contW, f.contH
@@ -448,10 +458,14 @@ func boxTransform(f *Fragment, x, y float64) affine {
 		l, t := borderUsed(st, Left), borderUsed(st, Top)
 		rx, ry, rw, rh = l, t, f.W-l-borderUsed(st, Right), f.H-t-borderUsed(st, Bottom)
 	}
-	m, ok := parseTransform(st.Transform, rw, rh)
-	if !ok {
-		return identityAffine
-	}
+	return
+}
+
+// boxTransformWith wraps m, a transform list's matrix, about the box's
+// transform-origin for a border box at (x, y).
+func boxTransformWith(f *Fragment, x, y float64, m affine) affine {
+	st := f.Box.Style
+	rx, ry, rw, rh := boxTransformRef(f)
 	ox := rx + st.TransformOrigin[0].Resolve(rw)
 	oy := ry + st.TransformOrigin[1].Resolve(rh)
 	t1 := affine{1, 0, 0, 1, x + ox, y + oy}
