@@ -2,7 +2,14 @@
 
 // Package emoji ships Noto Color Emoji 2.051 (NotoColorEmoji_WindowsCompatible.ttf, colour bitmaps)
 // byte for byte as released under the SIL Open Font License 1.1. It adds about 11 MB to a program that
-// imports it. Import it for its side effect to register the font.
+// imports it.
+//
+// Two ways to use it. A program's main package imports it for its side
+// effect, which registers the font in the process-wide registry that
+// [onerender.NewRegisteredFonts] reads (see [onerender.RegisterFontPackage]).
+// A library, or a program that wants no global state, calls [Package] and
+// adds the result itself, as in onerender.NewFonts(emoji.Package()); [Package]
+// registers nothing.
 package emoji
 
 import (
@@ -18,7 +25,7 @@ func init() {
 	onerender.RegisterFontPackage(Package())
 }
 
-// Package returns the font package this module registers: Noto Color Emoji 2.051 (the CBDT build with a Windows-compatible glyf table).
+// Package returns the font package this module also registers when imported. Calling it registers nothing: Noto Color Emoji 2.051 (the CBDT build with a Windows-compatible glyf table).
 func Package() onerender.FontPackage {
 	return onerender.FontPackage{
 		Name: "emoji",
