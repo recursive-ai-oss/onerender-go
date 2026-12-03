@@ -1,0 +1,3 @@
+go test fuzz v1
+string("<div style=\"perspective:1px\"><div style=\"transform:rotateY(89.9deg) translateZ(1e9px);wstyle1e9px;height:5px\"></div></div>")
+string("\x10\xd0\xddK\x00")
