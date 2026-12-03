@@ -138,6 +138,10 @@ type inlineOut struct {
 	hasBase             bool
 	firstBase, lastBase float64
 	abs                 []absRec
+	// edges is set when an inline box has a non-zero margin, border or
+	// padding along the line: its line is not a phantom line box (CSS 2.2
+	// section 8.3.1).
+	edges bool
 }
 
 // buildPara flattens the inline content of a block container into items and
@@ -864,6 +868,12 @@ func (c *layoutCtx) breakLines(b *Box, pa *para, in inlineIn, pf *para) inlineOu
 		}
 	}
 	out.height = y - in.y
+	for k := range real.atoms {
+		if a := &real.atoms[k]; (a.kind == aOpen || a.kind == aClose) && a.w != 0 {
+			out.edges = true
+			break
+		}
+	}
 	return out
 }
 

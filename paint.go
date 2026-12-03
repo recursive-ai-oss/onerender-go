@@ -138,6 +138,18 @@ type painter struct {
 	// pageRoot stands for the root fragment while a page of a paginated
 	// document is painted.
 	pageRoot *Fragment
+	// ctxNode is the element of the stacking context being collected, and
+	// deferred holds positioned boxes found under it whose own stacking
+	// context is a deeper one, until that context is collected.
+	ctxNode  NodeID
+	deferred map[NodeID][]deferredEnt
+}
+
+// deferredEnt is a positioned or stacking box reached through its containing
+// block, which sits outside the stacking context its element belongs to.
+type deferredEnt struct {
+	f      *Fragment
+	ox, oy float64
 }
 
 // rootFrag is the fragment that plays the root element.
@@ -407,7 +419,10 @@ func (q *painter) paintContext(f *Fragment, ox, oy float64, sc *scopeNode) {
 
 	own := &scLists2{}
 	var ops []paintOp
+	saveCtx := q.ctxNode
+	q.ctxNode = f.Node
 	q.buildContext(f, ox, oy, sc, &ops, nil, own, true)
+	q.ctxNode = saveCtx
 	q.emitContext(ops, own)
 	q.setChain(nil)
 	q.floor, q.base = saveFloor, saveBase
@@ -790,21 +805,14 @@ func (q *painter) buildContext(f *Fragment, ox, oy float64, sc *scopeNode, dst *
 		st := cb.Style
 		isSC := establishesStackingContext(st, false)
 		if isSC || st.Position != PositionStatic {
-			e := scEnt{f: c, ox: fr.x, oy: fr.y, z: st.ZIndex, order: q.order, sc: fr.sc, pseudo: !isSC}
-			if !st.ZIndexSet || !isSC {
-				e.z = 0
+			if w := q.deeperContext(cb); w != NoNode {
+				if q.deferred == nil {
+					q.deferred = map[NodeID][]deferredEnt{}
+				}
+				q.deferred[w] = append(q.deferred[w], deferredEnt{c, fr.x, fr.y})
+				continue
 			}
-			if !isSC {
-				q.pseudoOps(c, fr.x, fr.y, fr.sc, &e.ops, ls)
-			}
-			switch {
-			case e.z < 0:
-				ls.neg = append(ls.neg, e)
-			case e.z > 0:
-				ls.pos = append(ls.pos, e)
-			default:
-				ls.zero = append(ls.zero, e)
-			}
+			q.addEnt(c, fr.x, fr.y, fr.sc, ls)
 			continue
 		}
 		if c.Kind == FragBox && (st.Float != FloatNone || cb.Atomic) {
@@ -844,7 +852,60 @@ func (q *painter) buildContext(f *Fragment, ox, oy float64, sc *scopeNode, dst *
 	*dst = append(*dst, blocks...)
 	*dst = append(*dst, floats...)
 	*dst = append(*dst, inlines...)
-	_ = real
+	if real {
+		// CSS 2.2 section 9.9.1: a positioned box belongs to the nearest
+		// stacking context among its element's ancestors, whatever its
+		// containing block is. Those reached earlier through their containing
+		// block join this context now; the clips of the containing block are
+		// already open around it.
+		if ds := q.deferred[f.Node]; len(ds) > 0 {
+			delete(q.deferred, f.Node)
+			for _, d := range ds {
+				q.order++
+				q.addEnt(d.f, d.ox, d.oy, frameTag, ls)
+			}
+		}
+	}
+}
+
+// deeperContext returns the element of the stacking context box b belongs to
+// when that is a descendant of the context being collected, or NoNode when b
+// belongs to the context itself.
+func (q *painter) deeperContext(b *Box) NodeID {
+	for a := b.Parent; a != nil; a = a.Parent {
+		if a.Node == NoNode || a.Node == q.ctxNode {
+			if a.Node == q.ctxNode {
+				return NoNode
+			}
+			continue
+		}
+		if a.Style != nil && establishesStackingContext(a.Style, false) {
+			return a.Node
+		}
+	}
+	return NoNode
+}
+
+// addEnt files a positioned or stacking box of the context being collected
+// into the lists of its z-index tier (CSS 2.2 Appendix E steps 3, 8 and 9).
+func (q *painter) addEnt(c *Fragment, px, py float64, sc *scopeNode, ls *scLists2) {
+	st := c.Box.Style
+	isSC := establishesStackingContext(st, false)
+	e := scEnt{f: c, ox: px, oy: py, z: st.ZIndex, order: q.order, sc: sc, pseudo: !isSC}
+	if !st.ZIndexSet || !isSC {
+		e.z = 0
+	}
+	if !isSC {
+		q.pseudoOps(c, px, py, sc, &e.ops, ls)
+	}
+	switch {
+	case e.z < 0:
+		ls.neg = append(ls.neg, e)
+	case e.z > 0:
+		ls.pos = append(ls.pos, e)
+	default:
+		ls.zero = append(ls.zero, e)
+	}
 }
 
 // pseudoOps builds the ops of a box that paints atomically as if it made a

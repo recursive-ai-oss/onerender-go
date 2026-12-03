@@ -98,7 +98,7 @@ func (n *calcNode) usesPercent() bool {
 		return false
 	}
 	if n.op == 'n' {
-		return n.pct != 0
+		return n.pct != 0 || n.isPct
 	}
 	if n.a.usesPercent() || n.b.usesPercent() || n.c.usesPercent() {
 		return true
@@ -238,6 +238,10 @@ func lengthFromNode(n *calcNode) Length {
 	if px, pct, ok := n.linear(); ok {
 		switch {
 		case pct == 0:
+			if n.usesPercent() {
+				// calc(40px + 0%) still needs a percentage basis.
+				return Length{Kind: LengthCalc, expr: n}
+			}
 			return Length{Kind: LengthPx, Px: px}
 		case px == 0:
 			return Length{Kind: LengthPercent, Pct: pct}

@@ -344,7 +344,7 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 		cursor = top + res.height
 		// Lines of no height (an empty inline box alone) leave the block empty
 		// for margin collapsing (CSS 2.2 section 8.3.1).
-		if len(res.lines) > 0 && (res.height > 0 || len(res.abs) > 0 || len(res.lines) > 1) {
+		if len(res.lines) > 0 && (res.height > 0 || len(res.abs) > 0 || len(res.lines) > 1 || res.edges) {
 			hasContent = true
 			if res.hasBase {
 				firstBase, lastBase, haveBase = res.firstBase+(top-originY), res.lastBase+(top-originY), true
@@ -429,7 +429,13 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 						if ch.Style.OriginalInline || ch.Style.Display.IsInlineLevel() {
 							// Written as an inline box, its static position is
 							// where an empty line puts it.
-							sx = emptyLineAlignX(st, childDir == DirectionRTL, cx0, contentW)
+							// Floats beside that line narrow it (CSS 2.2 section 9.5).
+							l, r := cx0, cx0+contentW
+							if len(cbfc.floats) > 0 {
+								ay := cursor + strut.sum()
+								l, r = cbfc.edges(l, r, ay, ay+math.Max(lineHeightOf(st, c.metricsFor(st)), 1))
+							}
+							sx = emptyLineAlignX(st, childDir == DirectionRTL, l, r-l)
 						}
 					}
 					deferred = append(deferred, deferredPos{box: ch, x: sx, y: cursor + strut.sum(), fixed: ch.Style.Position == PositionFixed, rtl: childDir == DirectionRTL})
@@ -495,6 +501,29 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 	if legendFrag != nil {
 		legendFrag.absX, legendFrag.absY = cx0+legendX, originY+legendY
 		kids = append(kids, legendFrag)
+	}
+	if b.marker != nil && !hasContent && !haveBase && !hDef && len(kids) == 0 && b.marker.Style.Display != DisplayNone {
+		// An empty list item still gets one line, which the outside marker
+		// sits on (observed in browsers).
+		m := c.metricsFor(st)
+		lh := math.Max(lineHeightOf(st, m), 1)
+		if !byKnown {
+			by = cursor + strut.sum()
+			byKnown = true
+			c.flushFloats(by)
+			originY = by
+			if !bfcRoot {
+				cy = by + e.bt + e.pt
+			}
+			cursor = cy
+		} else {
+			cursor += strut.sum()
+		}
+		strut = marginStrut{}
+		base := (lh-(m.ascent+m.descent))/2 + m.ascent
+		firstBase, lastBase, haveBase = cursor+base-originY, cursor+base-originY, true
+		cursor += lh
+		hasContent = true
 	}
 	if b.marker != nil {
 		if mf := c.layoutOutsideMarker(b, cx0, contentW, cy, originY+firstBase, haveBase); mf != nil {
@@ -869,7 +898,9 @@ func (c *layoutCtx) applyRelative(f *Fragment, cbW float64) {
 }
 
 // applyRelativeH is applyRelative with the percentage basis for the vertical
-// offsets given (0 when the containing block's height is not specified).
+// offsets given (negative when the containing block's height is not
+// specified, which makes a percentage offset behave as auto, CSS 2.2 section
+// 9.3.2).
 func (c *layoutCtx) applyRelativeH(f *Fragment, cbW, cbH float64) {
 	if f.Box == nil || f.Box.Style.Position != PositionRelative || (f.Kind != FragBox && f.Kind != FragInline) {
 		return
@@ -899,14 +930,17 @@ func (c *layoutCtx) applyRelativeH(f *Fragment, cbW, cbH float64) {
 	case !r.IsAuto():
 		dx = -r.Resolve(cbW)
 	}
-	if !t.IsAuto() {
-		dy = t.Resolve(0)
-		if t.HasPercent() {
+	switch {
+	case !t.IsAuto():
+		if !t.HasPercent() {
+			dy = t.Resolve(0)
+		} else if cbH >= 0 {
 			dy = t.Resolve(cbH)
 		}
-	} else if !bt.IsAuto() {
-		dy = -bt.Resolve(0)
-		if bt.HasPercent() {
+	case !bt.IsAuto():
+		if !bt.HasPercent() {
+			dy = -bt.Resolve(0)
+		} else if cbH >= 0 {
 			dy = -bt.Resolve(cbH)
 		}
 	}
@@ -923,10 +957,10 @@ func (c *layoutCtx) relCBH(f *Fragment) float64 {
 			if p.contHDef {
 				return p.contH
 			}
-			return 0
+			return -1
 		}
 	}
-	return 0
+	return -1
 }
 
 // avoidFloats narrows the space of a block that makes its own formatting
@@ -950,6 +984,9 @@ func (c *layoutCtx) avoidFloats(ch *Box, in flowIn) flowIn {
 		}
 		test := in
 		test.cbX, test.cbW = l, r-l
+		// Percentages still resolve against the containing block, not the
+		// room the floats leave (CSS 2.2 section 10.2).
+		test.pctW, test.hasPct = in.pct(), true
 		// width the box needs: its specified or shrink-to-fit width
 		bw, ml, mr := c.resolveInlineSize(ch, &e, &test, false)
 		need := bw + math.Max(ml, 0) + math.Max(mr, 0)
