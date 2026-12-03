@@ -409,3 +409,84 @@ func inheritedBorderWidth(styles *onehtml.Styles, n onehtml.Node, edge string, u
 	}
 	return 3
 }
+
+// substVars replaces var() references in a declaration's text with the
+// element's custom property values (CSS Variables 1 section 3), using the
+// fallback when a property is unset. Nesting is bounded.
+func substVars(text string, cs *onehtml.ComputedStyle, depth int) (string, bool) {
+	for round := 0; round < 8; round++ {
+		i := indexFold(text, "var(")
+		if i < 0 {
+			return text, true
+		}
+		j, lvl := i+4, 1
+		for ; j < len(text) && lvl > 0; j++ {
+			switch text[j] {
+			case '(':
+				lvl++
+			case ')':
+				lvl--
+			}
+		}
+		if lvl > 0 {
+			return "", false
+		}
+		inner := text[i+4 : j-1]
+		name, fallback, hasFB := inner, "", false
+		for k := 0; k < len(inner); k++ {
+			if inner[k] == ',' {
+				name, fallback, hasFB = inner[:k], trimSpace(inner[k+1:]), true
+				break
+			}
+		}
+		val := trimSpace(cs.Get(trimSpace(name)))
+		if val == "" {
+			if !hasFB {
+				return "", false
+			}
+			val = fallback
+		}
+		text = text[:i] + val + text[j:]
+	}
+	return "", false
+}
+
+func indexFold(s, sub string) int {
+	for i := 0; i+len(sub) <= len(s); i++ {
+		if asciiLower(s[i:i+len(sub)]) == sub {
+			return i
+		}
+	}
+	return -1
+}
+
+// fixVarEdges re-reads the margin, padding and inset longhands that came from
+// a logical shorthand (padding-inline, margin-block, inset-inline and so on)
+// written with var(): the cascade leaves such a shorthand unresolved and the
+// edges at zero.
+func fixVarEdges(st *Style, cs *onehtml.ComputedStyle, styles *onehtml.Styles, n onehtml.Node, u unitCtx) {
+	redo := func(name string, dst *Length) {
+		if dst.Kind != LengthPx || dst.Px != 0 {
+			return
+		}
+		if src, ok := cs.Source(name); !ok || src.Initial || src.Inherited {
+			return
+		}
+		text, ok := declaredValue(styles, n, cs, name)
+		if !ok || indexFold(text, "var(") < 0 {
+			return
+		}
+		text, ok = substVars(text, cs, 0)
+		if !ok {
+			return
+		}
+		if l, ok := ParseLength(pxify(text, u, true)); ok && l.IsLengthPercentage() {
+			*dst = l
+		}
+	}
+	for i, e := range [4]string{"top", "right", "bottom", "left"} {
+		redo("margin-"+e, &st.Margin[i])
+		redo("padding-"+e, &st.Padding[i])
+		redo(e, &st.Inset[i])
+	}
+}

@@ -318,6 +318,8 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 		default:
 			if in.dir == DirectionRTL {
 				ml += free
+			} else {
+				ml += webkitShift(b.Parent, &e, free)
 			}
 		}
 	}

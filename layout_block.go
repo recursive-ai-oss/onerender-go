@@ -118,7 +118,7 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 	e := resolveEdges(st, in.pct())
 	c.tableCellEdges(b, &e)
 
-	key := cacheKey{cbW: in.cbW, cbH: in.cbH, cbHDef: in.cbHDef, fixedW: in.fixedW, fixedH: in.fixedH, hasFixedW: in.hasFixedW, hasFixedH: in.hasFixedH, shrink: in.shrink, indef: in.cbWIndef, strut: in.strut, dir: in.dir, pctW: in.pct(), bars: bars, autoH: in.autoH, first: in.first, sub: c.subSig(b)}
+	key := cacheKey{cbW: in.cbW, cbH: in.cbH, cbHDef: in.cbHDef, fixedW: in.fixedW, fixedH: in.fixedH, hasFixedW: in.hasFixedW, hasFixedH: in.hasFixedH, shrink: in.shrink, indef: in.cbWIndef, strut: in.strut, dir: in.dir, pctW: in.pct(), bars: bars, autoH: in.autoH, first: in.first, sub: c.subSig(b), wa: parentWebkit(b)}
 	if b.cache.valid && b.clean() && b.cache.key == key && (bfcRoot || len(in.bfc.floats) == 0) && st.Clear == ClearNone && len(c.fq) == 0 {
 		return c.fromCache(b, in)
 	}
@@ -906,6 +906,8 @@ func (c *layoutCtx) layoutReplacedBlock(b *Box, in flowIn) blockOut {
 		}
 	case e.mlAuto && !in.shrink:
 		ml = math.Max(free, 0)
+	case !in.shrink && !e.mlAuto && !e.mrAuto:
+		ml += webkitShift(b.Parent, &e, free)
 	}
 	_ = mr
 	s0 := in.strut.add(e.mt)

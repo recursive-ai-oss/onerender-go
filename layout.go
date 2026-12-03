@@ -113,7 +113,9 @@ type cacheKey struct {
 	autoH                                       bool
 	bars                                        barSet
 	// sub hashes the tracks a parent grid imposes on a subgrid.
-	sub   uint64
+	sub uint64
+	// wa is the parent's -webkit- text-align, which moves block children.
+	wa    uint8
 	first firstStyles
 }
 
@@ -394,6 +396,8 @@ func (c *layoutCtx) resolveInlineSize(b *Box, e *edgeSet, in *flowIn, shrink boo
 		// absorbs the difference (CSS 2.2 section 10.3.3).
 		if in.dir == DirectionRTL {
 			ml += free
+		} else if !in.shrink {
+			ml += webkitShift(b.Parent, e, free)
 		}
 	}
 	return bw, ml, mr
