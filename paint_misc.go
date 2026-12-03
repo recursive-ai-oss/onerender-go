@@ -731,3 +731,16 @@ func (q *painter) paintScrollbars(op *paintOp) {
 		l.FillRect(q.uid(f.Node, partScroll, 4), q.snapRect(x+sd.cx+pw, y+sd.cy+ph, thick, thick), SolidPaint(track))
 	}
 }
+
+// ImageSVG returns the markup of the image behind a handle when it is an SVG
+// document, for a rasterizer that draws it at the size it is shown.
+func (p *Page) ImageSVG(h ImageHandle) (markup []byte, ok bool) {
+	if h < 1 || int(h) > len(p.imgs.list) {
+		return nil, false
+	}
+	im := &p.imgs.list[h-1]
+	if len(im.data) > 0 && (im.mime == "image/svg+xml" || svgLike(im.data)) {
+		return im.data, true
+	}
+	return nil, false
+}

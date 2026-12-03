@@ -33,6 +33,11 @@ type Options struct {
 	NoUserAgentStyles bool
 	// Limits bound the work done on hostile input.
 	Limits Limits
+	// BaseURL is the address of the document, against which relative
+	// references to images, style sheets and fonts resolve before the
+	// resolver is asked (a base element with an href changes it). Empty
+	// means references go to the resolver as written.
+	BaseURL string
 	// Scrollbars chooses whether scrollbars take room in layout (default
 	// [ScrollbarsHidden]).
 	Scrollbars ScrollbarMode
@@ -71,6 +76,10 @@ type Page struct {
 	scrollGen        uint64
 	vpBars           barSet
 	imgs             imageTable
+	store            map[string][]byte
+	baseDoc          *onehtml.Document
+	baseSet          bool
+	baseURL          string
 	docW             float64
 	docH             float64
 }
