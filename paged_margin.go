@@ -333,7 +333,18 @@ func (pg *paginator) buildMarginBoxes(pb *PageBox, ev *pageEval) {
 		if !ok {
 			continue
 		}
-		info[name] = &mbInfo{name: name, decls: decls, text: evalPageContent(items, ev)}
+		// A margin box inherits the page's own text properties; its own
+		// declarations come after and win (CSS Paged Media 3 section 5.2).
+		var all []pageDecl
+		for _, d := range pb.style.decls {
+			for _, ip := range inheritedRootProps {
+				if d.name == ip {
+					all = append(all, d)
+					break
+				}
+			}
+		}
+		info[name] = &mbInfo{name: name, decls: append(all, decls...), text: evalPageContent(items, ev)}
 	}
 	if len(info) == 0 {
 		return

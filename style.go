@@ -343,18 +343,26 @@ type Style struct {
 	TextIndent                            Length
 	TextIndentHanging, TextIndentEachLine bool
 	TextAlign                             TextAlign
-	TextAlignLast                         TextAlign
-	Collapse                              WhiteSpaceCollapse
-	NoWrap                                bool // text-wrap-mode: nowrap
-	OverflowWrap                          OverflowWrap
-	WordBreak                             WordBreak
-	LineBreakAnywhere                     bool
-	Hyphens                               uint8 // 0 manual, 1 none, 2 auto
-	TextTransform                         TextTransform
-	TabSize                               float64 // px per tab stop when TabSizeIsLength, else spaces
-	TabSizeIsLength                       bool
-	VerticalAlign                         VerticalAlign
-	TextOverflowEllipsis                  bool
+	// WebkitAlign is the -webkit-left, -webkit-center or -webkit-right
+	// keyword of text-align (1, 2 or 3 as the keyword), which also moves
+	// block-level children; 0 for any other value.
+	WebkitAlign uint8
+	// WebkitOwn is set when the box itself sets that keyword; only then does
+	// it move its block-level children (observed in browsers: a table inside
+	// a centred cell is centred, an image inside a table nested in it is not).
+	WebkitOwn            bool
+	TextAlignLast        TextAlign
+	Collapse             WhiteSpaceCollapse
+	NoWrap               bool // text-wrap-mode: nowrap
+	OverflowWrap         OverflowWrap
+	WordBreak            WordBreak
+	LineBreakAnywhere    bool
+	Hyphens              uint8 // 0 manual, 1 none, 2 auto
+	TextTransform        TextTransform
+	TabSize              float64 // px per tab stop when TabSizeIsLength, else spaces
+	TabSizeIsLength      bool
+	VerticalAlign        VerticalAlign
+	TextOverflowEllipsis bool
 
 	// Transform is the specified transform list text, "none" as "". Origin
 	// holds transform-origin.

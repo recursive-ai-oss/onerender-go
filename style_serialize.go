@@ -54,7 +54,7 @@ func unitScale(unit string, fs, rootFs, vw, vh, ex, ch float64) (float64, bool) 
 	return 0, false
 }
 
-type unitCtx struct{ fs, rootFs, vw, vh, ex, ch float64 }
+type unitCtx struct{ fs, rootFs, vw, vh, ex, ch, lh float64 }
 
 // pxify rewrites every dimension whose unit depends on the font or the
 // viewport (and the absolute units) to px, and a bare 0 to 0px when zero is
@@ -161,6 +161,11 @@ func resolveText(name, v string, c unitCtx) string {
 		parts := splitTokens(v)
 		for i, p := range parts {
 			parts[i] = lengthText(p, c)
+			if strings.HasPrefix(p, "calc(") && strings.Contains(p, "%") && !strings.Contains(parts[i], "%") {
+				// A mixed length keeps its calc() form even when the
+				// percentage is zero (observed in browsers).
+				parts[i] = p
+			}
 			if strings.HasPrefix(parts[i], "-") {
 				parts[i] = "0px" // negative radii are invalid; the property is 0
 			}
@@ -181,9 +186,16 @@ func resolveText(name, v string, c unitCtx) string {
 		return lengthText(v, c)
 	case "word-spacing", "letter-spacing":
 		if v == "normal" {
+			if name == "letter-spacing" {
+				return v // browsers keep the keyword for letter-spacing only
+			}
 			return "0px"
 		}
-		return lengthText(v, c)
+		t := lengthText(v, c)
+		if name == "letter-spacing" && t == "0px" {
+			return "normal" // browsers compute a zero letter-spacing as the keyword
+		}
+		return t
 	case "tab-size":
 		if f, err := strconv.ParseFloat(v, 64); err == nil {
 			if f < 0 {

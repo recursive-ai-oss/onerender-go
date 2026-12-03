@@ -713,7 +713,7 @@ func (q *painter) paintScrollbars(op *paintOp) {
 	ox, oy := q.p.scrollOf(f.Node, sd)
 	x, y := op.x, op.y
 	pw, ph := sd.cw, sd.ch
-	if f == q.p.root {
+	if f == q.rootFrag() {
 		x, y = 0, 0
 	}
 	l := q.l

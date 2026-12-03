@@ -23,8 +23,7 @@ const (
 
 // parseGeneratedStyle reads the properties of generated content, counters,
 // lists and replaced-content fitting from the cascade's computed values.
-func parseGeneratedStyle(st *Style, cs *onehtml.ComputedStyle) {
-	get := cs.Get
+func parseGeneratedStyle(st *Style, cs *onehtml.ComputedStyle, get func(string) string) {
 	st.Quotes = get("quotes")
 	st.CounterReset = get("counter-reset")
 	st.CounterIncrement = get("counter-increment")

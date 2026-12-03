@@ -98,6 +98,10 @@ func propPrefix(prefix string, except ...string) func(string) bool {
 		if !hasPrefix(p, prefix) {
 			return false
 		}
+		if prefix == "border" && (p == "border-radius" || len(p) > 7 && p[len(p)-7:] == "-radius") {
+			// Corner radii do not touch the border's width, style or colour.
+			return false
+		}
 		for _, e := range except {
 			if p == e {
 				return false
@@ -173,11 +177,26 @@ func applyHints(st *Style, n onehtml.Node, styles *onehtml.Styles, dpr float64) 
 				}
 			}
 		}
-		if w, ok := hintBorderAttr(t); ok && !authorSets(styles, n, propPrefix("border", "border-spacing", "border-collapse", "border-image")) {
-			if w == 0 {
-				setBorderAll(st, 0, BorderNone, nil)
-			} else {
-				setBorderAll(st, snapBorder(1, dpr), BorderInset, &hintGray)
+		if w, ok := hintBorderAttr(t); ok {
+			// The cell's border comes from the table's border attribute on
+			// each side the author's rules leave alone; a zero border
+			// attribute gives the cells none.
+			for i, side := range [4]string{"top", "right", "bottom", "left"} {
+				side := side
+				if authorSets(styles, n, func(p string) bool {
+					switch p {
+					case "border", "border-width", "border-style", "border-color":
+						return true
+					}
+					return hasPrefix(p, "border-"+side) && p != "border-"+side+"-radius"
+				}) {
+					continue
+				}
+				if w == 0 {
+					st.BorderWidth[i], st.BorderStyle[i] = 0, BorderNone
+				} else {
+					st.BorderWidth[i], st.BorderStyle[i], st.BorderColor[i] = snapBorder(1, dpr), BorderInset, hintGray
+				}
 			}
 		}
 	case "tr", "tbody", "thead", "tfoot":
@@ -240,4 +259,88 @@ func applyHints(st *Style, n onehtml.Node, styles *onehtml.Styles, dpr float64) 
 			}
 		}
 	}
+}
+
+// The -webkit- alignment keywords of text-align.
+const (
+	webkitLeft uint8 = iota + 1
+	webkitRight
+	webkitCenter
+)
+
+// fixWebkitAlign sets Style.WebkitAlign: from the computed text-align when it
+// is one of the -webkit- keywords, from the align attribute of a table cell
+// (HTML Standard section 15.3.10, which maps it to those keywords), or
+// inherited from the parent, since text-align inherits.
+func fixWebkitAlign(st *Style, cs *onehtml.ComputedStyle, parent *Style, styles *onehtml.Styles, n onehtml.Node) {
+	set := func(k uint8) {
+		st.WebkitAlign = k
+		st.WebkitOwn = true
+		switch k {
+		case webkitLeft:
+			st.TextAlign = TextAlignLeft
+		case webkitRight:
+			st.TextAlign = TextAlignRight
+		case webkitCenter:
+			st.TextAlign = TextAlignCenter
+		}
+	}
+	switch cs.Get("text-align") {
+	case "-webkit-left":
+		set(webkitLeft)
+		return
+	case "-webkit-right":
+		set(webkitRight)
+		return
+	case "-webkit-center":
+		set(webkitCenter)
+		return
+	}
+	if name := n.Name(); name == "td" || name == "th" {
+		if v, ok := n.Get("align"); ok && !authorSets(styles, n, propIs("text-align")) {
+			switch asciiLower(trimSpace(v)) {
+			case "left":
+				set(webkitLeft)
+				return
+			case "right":
+				set(webkitRight)
+				return
+			case "center", "middle":
+				set(webkitCenter)
+				return
+			}
+		}
+	}
+	// A table starts text-align over (observed in browsers), so the keyword
+	// reaches nothing below a table nested in an aligned cell.
+	if src, ok := cs.Source("text-align"); ok && src.Inherited && parent != nil && parent.WebkitAlign != 0 && n.Name() != "table" {
+		set(parent.WebkitAlign)
+		st.WebkitOwn = false
+	}
+}
+
+// webkitShift returns how far a block-level box moves in the free space of
+// its container when the container's text-align is a -webkit- keyword and the
+// box has no auto margins (observed in browsers). free is the container width
+// less the box and its margins.
+func webkitShift(parent *Box, e *edgeSet, free float64) float64 {
+	if parent == nil || parent.Style == nil || !parent.Style.WebkitOwn || free <= 0 || e.mlAuto || e.mrAuto {
+		return 0
+	}
+	switch parent.Style.WebkitAlign {
+	case webkitCenter:
+		return free / 2
+	case webkitRight:
+		return free
+	}
+	return 0
+}
+
+func parentWebkit(b *Box) uint8 {
+	if b.Parent != nil && b.Parent.Style != nil {
+		if b.Parent.Style.WebkitOwn {
+			return b.Parent.Style.WebkitAlign
+		}
+	}
+	return 0
 }

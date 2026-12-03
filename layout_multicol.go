@@ -129,6 +129,18 @@ func (c *layoutCtx) layoutMulticol(b *Box, boxFrag *Fragment, e *edgeSet, conten
 			continue
 		}
 		fr := CollectBreaks(root, FragmentColumns, c.lim.MaxDepth)
+		// The margin below the last child sits at the end of the last column,
+		// where a margin next to a fragmentainer edge is truncated (CSS
+		// Fragmentation 3 section 5.2; observed in browsers), so it does not
+		// count toward the height the columns balance to.
+		bottom := 0.0
+		for _, ch := range root.Children {
+			bottom = math.Max(bottom, ch.Y+ch.H)
+		}
+		if trail := root.H - bottom; trail > 0 && bottom > 0 && trail < fr.length {
+			fr.length -= trail
+			fr.trail = trail
+		}
 		final := i == lastStrip
 		limit := math.Inf(1)
 		if final {
