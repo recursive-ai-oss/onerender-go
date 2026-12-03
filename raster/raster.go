@@ -29,6 +29,18 @@
 // links no fonts. The one-call render of HTML and CSS is in
 // [recursiveai.org/go/onerender/render].
 //
+// # Concurrency
+//
+// Render, Draw and DrawRegion never change the list. Calls may run at the
+// same time on different surfaces from one list that nothing is writing, and
+// give the bytes a serial call gives. The list must not be changed or
+// cleared during a call, and a surface must not be shared between calls. The
+// [Options.Images] source must be safe for concurrent use for that to hold:
+// a [*onerender.Page] is not, because it decodes an image on first use, so a
+// host that draws tiles in parallel from a page's list first calls
+// ImagePixels for each handle, or supplies its own source. Options values are
+// copied on entry.
+//
 // # Untrusted input
 //
 // Lists, images and options are untrusted. A surface is at most
@@ -44,6 +56,7 @@ import (
 	"fmt"
 	"image"
 	"image/color"
+	"image/draw"
 	"io"
 	"math"
 
@@ -81,26 +94,29 @@ var (
 	ErrInternal = errors.New("raster: internal error")
 )
 
-// ImageSource gives the rasterizer the pixels behind the [onerender.ImageHandle]s
-// of a list. A [*onerender.Page] is one.
+// PixelSource gives the rasterizer the pixels behind the [onerender.ImageHandle]s
+// of a list. A [*onerender.Page] is one. It answers for handles, as opposed to
+// the address-based hook [onerender.Options].ImageSource that a page asks while
+// it loads a document.
 //
-// A source may also implement [SVGImageSource] to have SVG images drawn at the
+// A source may also implement [SVGSource] to have SVG images drawn at the
 // size they are shown.
-type ImageSource interface {
+type PixelSource interface {
 	// ImagePixels returns straight-alpha RGBA, four bytes per pixel, rows top
 	// to bottom. ok is false when the handle has no decodable pixels.
 	ImagePixels(h onerender.ImageHandle) (w, hgt int, rgba []byte, ok bool)
 }
 
-// SVGImageSource is an [ImageSource] that can also hand out SVG documents.
-type SVGImageSource interface {
-	ImageSource
+// SVGSource is a [PixelSource] that can also hand out SVG documents.
+type SVGSource interface {
+	PixelSource
 	// ImageSVG returns the markup of an image that is an SVG document.
 	ImageSVG(h onerender.ImageHandle) (markup []byte, ok bool)
 }
 
-// EncodePNG writes any image to w as a PNG file through oneimage. It has no
-// options; use oneimage's encoder directly to set compression.
+// EncodePNG writes any image to w as a PNG file through oneimage. It is a
+// convenience for programs that do not import oneimage and has no options;
+// see oneimage.EncodePNG to set compression.
 func EncodePNG(w io.Writer, img image.Image) error {
 	return oneimage.EncodePNG(w, img, nil)
 }
@@ -114,7 +130,7 @@ type Options struct {
 	// opaque white). Use color.Transparent for a transparent surface.
 	Background color.Color
 	// Images supplies the pixels behind image items; nil draws no images.
-	Images ImageSource
+	Images PixelSource
 	// MaxLayerPixels bounds the pixels of all open layers (default
 	// [DefaultMaxLayerPixels]).
 	MaxLayerPixels int
@@ -123,6 +139,26 @@ type Options struct {
 	// is called once per such item size, from the rendering goroutine, and
 	// never changes the pixels.
 	Diagnose func(onerender.Diagnostic)
+}
+
+// Size returns the width and height in device pixels of a surface for a
+// viewport of w by h CSS px: each is ceil(w*DevicePixelRatio), the size
+// [render.HTML] gives its image. A negative or NaN dimension gives 0, and a
+// result past [MaxDimension] is clamped to MaxDimension+1, so that
+// [Render] answers it with [ErrLimit] and nothing overflows.
+func (o Options) Size(w, h float64) (int, int) {
+	dpr := o.dpr()
+	px := func(v float64) int {
+		v = math.Ceil(float64(v * dpr))
+		if !(v > 0) {
+			return 0
+		}
+		if v > MaxDimension {
+			return MaxDimension + 1
+		}
+		return int(v)
+	}
+	return px(w), px(h)
 }
 
 func (o *Options) dpr() float64 {
@@ -183,52 +219,95 @@ func RenderContext(ctx context.Context, l *onerender.DisplayList, width, height 
 }
 
 // Draw paints l over the pixels dst already holds, which stay where the list
-// paints nothing. dst must start at (0, 0).
-func Draw(dst *image.NRGBA, l *onerender.DisplayList, opts Options) error {
+// paints nothing. dst must start at (0, 0), or the error matches
+// [onerender.ErrInvalidArgument]; so does a nil dst.
+//
+// An [*image.NRGBA] is drawn in place. Any other draw.Image (an
+// [*image.RGBA] from a window system, a pooled buffer, a paletted image) goes
+// through a temporary NRGBA copy of the surface that is written back with
+// [draw.Src], which costs a copy of the surface each way; premultiplied and
+// paletted surfaces round the colours they cannot hold.
+func Draw(dst draw.Image, l *onerender.DisplayList, opts Options) error {
 	return DrawContext(context.Background(), dst, l, opts)
 }
 
 // DrawContext is [Draw] that stops when ctx is done and returns the context's
 // error; dst then holds a partly drawn picture. A nil ctx never cancels.
-func DrawContext(ctx context.Context, dst *image.NRGBA, l *onerender.DisplayList, opts Options) error {
+func DrawContext(ctx context.Context, dst draw.Image, l *onerender.DisplayList, opts Options) error {
+	return drawOnto(ctx, dst, nil, l, &opts)
+}
+
+// drawOnto is the shared body of Draw and DrawRegion; region is nil for the
+// whole surface.
+func drawOnto(ctx context.Context, dst draw.Image, region *image.Rectangle, l *onerender.DisplayList, opts *Options) error {
 	if dst == nil {
-		return fmt.Errorf("%w: no surface", ErrLimit)
+		return fmt.Errorf("%w: no surface", onerender.ErrInvalidArgument)
+	}
+	if n, ok := dst.(*image.NRGBA); ok {
+		if n == nil {
+			return fmt.Errorf("%w: no surface", onerender.ErrInvalidArgument)
+		}
+		return drawNRGBA(ctx, n, region, l, opts)
+	}
+	b := dst.Bounds()
+	if b.Min != (image.Point{}) {
+		return fmt.Errorf("%w: the surface must start at (0, 0), not %v", onerender.ErrInvalidArgument, b.Min)
+	}
+	if err := checkSize(b.Dx(), b.Dy()); err != nil {
+		return err
+	}
+	tmp := image.NewNRGBA(b)
+	draw.Draw(tmp, b, dst, b.Min, draw.Src)
+	if err := drawNRGBA(ctx, tmp, region, l, opts); err != nil {
+		return err
+	}
+	view := b
+	if region != nil {
+		view = region.Intersect(b)
+	}
+	if !view.Empty() {
+		draw.Draw(dst, view, tmp, view.Min, draw.Src)
+	}
+	return nil
+}
+
+func drawNRGBA(ctx context.Context, dst *image.NRGBA, region *image.Rectangle, l *onerender.DisplayList, opts *Options) error {
+	if dst.Rect.Min != (image.Point{}) {
+		return fmt.Errorf("%w: the surface must start at (0, 0), not %v", onerender.ErrInvalidArgument, dst.Rect.Min)
 	}
 	if err := checkSize(dst.Rect.Dx(), dst.Rect.Dy()); err != nil {
 		return err
 	}
-	return drawList(ctx, dst, dst.Bounds(), l, &opts)
+	if region == nil {
+		return drawList(ctx, dst, dst.Bounds(), l, opts)
+	}
+	view := region.Intersect(dst.Bounds())
+	if view.Empty() {
+		return nil
+	}
+	bg := opts.background()
+	for y := view.Min.Y; y < view.Max.Y; y++ {
+		o := dst.PixOffset(view.Min.X, y)
+		for x := view.Min.X; x < view.Max.X; x++ {
+			dst.Pix[o], dst.Pix[o+1], dst.Pix[o+2], dst.Pix[o+3] = bg.R, bg.G, bg.B, bg.A
+			o += 4
+		}
+	}
+	return drawList(ctx, dst, view, l, opts)
 }
 
 // DrawRegion clears the part of dst inside region (device pixels, clamped to
 // the image) to the background and draws every item that touches it, clipped
 // to it. The pixels of the region equal those of a full [Render]; the rest of
-// dst is untouched. It is how a host redraws damage.
-func DrawRegion(dst *image.NRGBA, region image.Rectangle, l *onerender.DisplayList, opts Options) error {
+// dst is untouched. It is how a host redraws damage. The surface rules are
+// those of [Draw].
+func DrawRegion(dst draw.Image, region image.Rectangle, l *onerender.DisplayList, opts Options) error {
 	return DrawRegionContext(context.Background(), dst, region, l, opts)
 }
 
 // DrawRegionContext is [DrawRegion] that stops when ctx is done and returns
 // the context's error; the region then holds a partly drawn picture. A nil ctx
 // never cancels.
-func DrawRegionContext(ctx context.Context, dst *image.NRGBA, region image.Rectangle, l *onerender.DisplayList, opts Options) error {
-	if dst == nil {
-		return fmt.Errorf("%w: no surface", ErrLimit)
-	}
-	if err := checkSize(dst.Rect.Dx(), dst.Rect.Dy()); err != nil {
-		return err
-	}
-	region = region.Intersect(dst.Bounds())
-	if region.Empty() {
-		return nil
-	}
-	bg := opts.background()
-	for y := region.Min.Y; y < region.Max.Y; y++ {
-		o := dst.PixOffset(region.Min.X, y)
-		for x := region.Min.X; x < region.Max.X; x++ {
-			dst.Pix[o], dst.Pix[o+1], dst.Pix[o+2], dst.Pix[o+3] = bg.R, bg.G, bg.B, bg.A
-			o += 4
-		}
-	}
-	return drawList(ctx, dst, region, l, &opts)
+func DrawRegionContext(ctx context.Context, dst draw.Image, region image.Rectangle, l *onerender.DisplayList, opts Options) error {
+	return drawOnto(ctx, dst, &region, l, &opts)
 }

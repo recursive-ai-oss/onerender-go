@@ -20,6 +20,7 @@ import (
 //     [DiagLimitExceeded] diagnostic.
 //   - An argument was outside its documented range: the error matches
 //     [ErrInvalidArgument], or for display-list coordinates [ErrListRange].
+//   - A page was fed by two routes: [ErrOwned].
 //   - The caller cancelled: the error is the context's, matching
 //     [context.Canceled] or [context.DeadlineExceeded].
 //   - Something was left out or approximated: a diagnostic, see
@@ -41,6 +42,12 @@ func (e *limitError) Is(target error) bool { return target == ErrLimit }
 // ErrInvalidArgument is matched by an error about an argument outside its
 // documented range, such as a device pixel ratio of 0.
 var ErrInvalidArgument = errors.New("onerender: argument out of range")
+
+// ErrOwned is returned by [Page.LoadDocument] and [Page.Update] on a page that
+// a [Builder] drives: the builder keeps its own document for that page, and a
+// second source would leave the two out of step. Pick one way of filling a
+// page: a document, a [Tree], or a Builder.
+var ErrOwned = errors.New("onerender: the page is driven by a Builder")
 
 // DiagnosticKind says what a [Diagnostic] reports.
 type DiagnosticKind uint8

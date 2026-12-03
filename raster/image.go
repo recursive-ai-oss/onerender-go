@@ -73,7 +73,7 @@ func (r *renderer) svgFor(h onerender.ImageHandle) *svgEntry {
 	}
 	e := &svgEntry{}
 	r.svgs[h] = e
-	if ss, ok := r.opt.imageSource().(SVGImageSource); ok {
+	if ss, ok := r.opt.pixelSource().(SVGSource); ok {
 		if data, ok := ss.ImageSVG(h); ok {
 			if d, err := svg.Parse(data); err == nil {
 				e.doc = d
@@ -85,7 +85,7 @@ func (r *renderer) svgFor(h onerender.ImageHandle) *svgEntry {
 	return e
 }
 
-func (o *Options) imageSource() ImageSource {
+func (o *Options) pixelSource() PixelSource {
 	if o == nil {
 		return nil
 	}

@@ -77,8 +77,16 @@ type Rect struct{ X, Y, W, H float64 }
 // from it, and the fragment tree of the last layout. Edit the tree (or load
 // a new document version), call [Page.Layout], and query geometry.
 //
-// A Page is not safe for concurrent use.
+// A Page is not safe for concurrent use. The zero Page is not usable: make
+// one with [NewPage] (or take a [Builder]'s). A nil *Page panics like any nil
+// pointer receiver.
+//
+// Every geometry and hit query ([Page.Rects], [Page.BoundingClientRect],
+// [Page.ElementFromPoint], [Page.Root] and the like) lays the page out first
+// when it is dirty, as the CSSOM View queries do; [Page.Layout] stays for a
+// host that wants the cost at a moment of its choosing.
 type Page struct {
+	owned                bool       // a Builder drives the page: see ErrOwned
 	ppool                *paintPool // working memory of Paint, kept between paints
 	paras                []*para    // paragraphs laid out, kept for their storage
 	lastGen, lastTextGen uint64     // the tree's counters when generated content was last resolved
@@ -181,8 +189,11 @@ func NewPage(opts Options) *Page {
 	return p
 }
 
-// Tree returns the styled-node tree, the second front end: build or edit it
-// directly with Go calls, then call [Page.Layout].
+// Tree returns the styled-node tree: build or edit it directly with Go calls,
+// then call [Page.Layout]. It is one of three ways to fill a page (a parsed
+// document, this tree, a [Builder]); use one per page. Edits to the tree of a
+// page loaded from a document are overwritten by the next [Page.Update], and
+// a [Builder]'s page does not support them.
 func (p *Page) Tree() *Tree { return p.tree }
 
 // Viewport returns the viewport size.
@@ -385,8 +396,12 @@ func (p *Page) viewportScroll(f *Fragment, room barRoom, bars barSet, ox, oy Ove
 	return sd
 }
 
-// Root returns the fragment of the root element after [Page.Layout].
-func (p *Page) Root() *Fragment { return p.root }
+// Root returns the fragment of the root element, laying the page out first
+// when it is dirty. The fragment is valid until the next layout.
+func (p *Page) Root() *Fragment {
+	p.Layout()
+	return p.root
+}
 
 func (p *Page) indexFragments() {
 	n := len(p.tree.nodes)
@@ -455,10 +470,12 @@ func (p *Page) indexFragments() {
 }
 
 // Rects returns the border box of every fragment of an element in document
-// coordinates, in tree order (CSSOM View getClientRects). An element
+// coordinates, in tree order (CSSOM View getClientRects). The page is laid
+// out first when it is dirty, as for every geometry query. An element
 // without a box has none. A box under a transform is reported as the
 // bounding box of its transformed corners, as browsers do.
 func (p *Page) Rects(id NodeID) []Rect {
+	p.Layout()
 	if p.tree.Kind(id) != NodeElement || int(id) >= len(p.fragIndex()) {
 		return nil
 	}
@@ -500,6 +517,7 @@ func (p *Page) BoundingClientRect(id NodeID) (Rect, bool) {
 // TextRects returns the rectangles of the text fragments of a text node, one
 // per line piece (Range.getClientRects over the node).
 func (p *Page) TextRects(id NodeID) []Rect {
+	p.Layout()
 	if p.tree.Kind(id) != NodeText || int(id) >= len(p.fragIndex()) {
 		return nil
 	}

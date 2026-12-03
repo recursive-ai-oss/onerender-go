@@ -337,6 +337,17 @@ type Color struct{ R, G, B, A float32 }
 //
 // Lengths of margin, padding, inset, width, height and their limits stay as
 // computed (percentages unresolved); border widths and font sizes are px.
+//
+// Fields are added over time. Construct a Style with [NewStyle], which holds
+// the initial value of every property, and set fields by name; an unkeyed
+// literal does not compile and a zero Style is not the initial style. A
+// *Style returned by a query ([Box.Style] and the like) is valid until the next
+// [Page.Layout] or [Page.Update]; copy what you keep.
+//
+// The parsed painting values (gradients, shadows, outlines, decorations,
+// clip shapes, mask layers and border images) are the types documented in
+// the package overview under "Painting properties"; they are reached through
+// [Style.Paint].
 type Style struct {
 	Display   Display
 	Position  Position
@@ -396,9 +407,10 @@ type Style struct {
 	// unless the font-style value gives one.
 	FontObliqueAngle float64
 	FontStretch      float64 // percent, 100 is normal
-	// FontSynthesisWeight and FontSynthesisStyle allow synthetic bold and
-	// italic; FontKerning false disables kerning and FontLigatures false
-	// disables common ligatures.
+	// FontNoSynthWeight and FontNoSynthStyle forbid synthetic bold and italic
+	// (font-synthesis-weight: none, font-synthesis-style: none); FontNoKerning
+	// disables kerning and FontNoLigatures disables common ligatures. The
+	// flags are negated so that the zero value is the initial value.
 	FontNoSynthWeight, FontNoSynthStyle bool
 	FontNoKerning, FontNoLigatures      bool
 	// FontOpticalNone is font-optical-sizing: none. FontVariations are the

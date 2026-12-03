@@ -87,7 +87,7 @@ func (d *PagedDocument) PaintPage(l *DisplayList, i int, opts PaintOptions) erro
 		q.settle()
 		l.PopClip()
 	}
-	return l.Validate()
+	return l.settleErr()
 }
 
 // settle closes the scopes a painted context left open.

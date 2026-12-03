@@ -3,10 +3,17 @@
 // Package defaultfonts carries the default font set, byte for byte as
 // released under the SIL Open Font License 1.1: Liberation Sans, Serif and Mono
 // 2.1.5, Carlito, Caladea, and Noto Sans Symbols 2 as a fallback-only face.
-// Importing it registers them (see [onerender.RegisterFontPackage]), so
-// [onerender.NewRegisteredFonts] has everything a page needs with no setup.
 // It adds about 7.6 MB to a program that imports it; the engine itself does
-// not import it.
+// not import it (package render does).
+//
+// Two ways to use it. A program's main package imports it for its side
+// effect, which registers the fonts in the process-wide registry that
+// [onerender.NewRegisteredFonts] reads (see [onerender.RegisterFontPackage]),
+// so a page has everything it needs with no setup. A library, or a program
+// that wants no global state, calls [Package] (and [SymbolsPackage], the
+// fallback-only symbols, if it wants them) and adds the results itself, as in
+// onerender.NewFonts(defaultfonts.Package()). Those functions register
+// nothing.
 package defaultfonts
 
 import (

@@ -136,7 +136,7 @@ func drawList(ctx context.Context, img *image.NRGBA, view image.Rectangle, l *on
 		return fmt.Errorf("%w: needs format 1.%d", ErrList, l.RequiredMinor())
 	}
 	if img.Rect.Min != (image.Point{}) {
-		return fmt.Errorf("%w: the surface must start at (0, 0)", ErrLimit)
+		return fmt.Errorf("%w: the surface must start at (0, 0)", onerender.ErrInvalidArgument)
 	}
 	pm := &oneimage.Pixmap{Rect: img.Rect, Format: oneimage.NRGBA8, Stride: img.Stride, Pix8: img.Pix}
 	r := &renderer{ctx: ctx, l: l, opt: opts, dpr: opts.dpr(), view: view, maxLive: opts.maxLayer()}

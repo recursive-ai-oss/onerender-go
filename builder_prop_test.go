@@ -215,7 +215,7 @@ func (g *propGen) step(b *Builder) {
 		}
 	case k == 14:
 		if n, ok := g.element(b); ok {
-			b.Invalidate(n)
+			b.EditDeclaration(n, func(*Declaration) {})
 		}
 	default:
 		if n, ok := g.element(b); ok {

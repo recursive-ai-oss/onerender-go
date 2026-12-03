@@ -2,7 +2,14 @@
 
 // Package cjk ships Noto Sans CJK 2.004 (the Regular and Bold .ttc collections, all five regional
 // families) byte for byte as released under the SIL Open Font License 1.1. It adds about 40 MB to a
-// program that imports it. Import it for its side effect to register the fonts.
+// program that imports it.
+//
+// Two ways to use it. A program's main package imports it for its side
+// effect, which registers the font in the process-wide registry that
+// [onerender.NewRegisteredFonts] reads (see [onerender.RegisterFontPackage]).
+// A library, or a program that wants no global state, calls [Package] and
+// adds the result itself, as in onerender.NewFonts(cjk.Package()); [Package]
+// registers nothing.
 package cjk
 
 import (
@@ -21,7 +28,7 @@ func init() {
 	onerender.RegisterFontPackage(Package())
 }
 
-// Package returns the font package this module registers: Noto Sans CJK 2.004, the Regular and Bold collections (families Noto Sans CJK JP, KR, SC, TC and HK).
+// Package returns the font package this module also registers when imported. Calling it registers nothing: Noto Sans CJK 2.004, the Regular and Bold collections (families Noto Sans CJK JP, KR, SC, TC and HK).
 func Package() onerender.FontPackage {
 	return onerender.FontPackage{
 		Name: "cjk",

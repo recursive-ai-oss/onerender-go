@@ -8,6 +8,7 @@ import (
 	"testing"
 
 	"recursiveai.org/go/onerender"
+	"recursiveai.org/go/onerender/fonts/noto"
 	_ "recursiveai.org/go/onerender/fonts/noto/arabic"
 	_ "recursiveai.org/go/onerender/fonts/noto/armenian"
 	_ "recursiveai.org/go/onerender/fonts/noto/balinese"
@@ -75,5 +76,30 @@ func TestManifest(t *testing.T) {
 	}
 	if seen != 29 {
 		t.Errorf("%d packages registered, want 29", seen)
+	}
+}
+
+// Packages lists every script once, in name order, and agrees with the
+// registry that importing the module fills.
+func TestPackages(t *testing.T) {
+	pk := noto.Packages()
+	if len(pk) != 29 {
+		t.Fatalf("%d packages, want 29", len(pk))
+	}
+	reg := map[string]bool{}
+	for _, p := range onerender.RegisteredFontPackages() {
+		reg[p.Name] = true
+	}
+	for i, p := range pk {
+		if !strings.HasPrefix(p.Name, "noto-") || !reg[p.Name] {
+			t.Errorf("%s is not a registered noto package", p.Name)
+		}
+		if i > 0 && pk[i-1].Name >= p.Name {
+			t.Errorf("%s after %s: not in name order", p.Name, pk[i-1].Name)
+		}
+	}
+	f := onerender.NewFonts(pk...)
+	if f == nil {
+		t.Fatal("NewFonts returned nil")
 	}
 }
