@@ -34,6 +34,9 @@ type Options struct {
 	NoUserAgentStyles bool
 	// Limits bound the work done on hostile input.
 	Limits Limits
+	// keepFormLook keeps the default look of form controls when the user-agent
+	// style sheet is off: a builder's tree spells out everything else.
+	keepFormLook bool
 	// BaseURL is the address of the document, against which relative
 	// references to images, style sheets and fonts resolve before the
 	// resolver is asked (a base element with an href changes it). Empty

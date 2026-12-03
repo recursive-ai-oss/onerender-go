@@ -177,6 +177,7 @@ func (p *Page) Paint(l *DisplayList, opts PaintOptions) error {
 	for len(q.open) > 0 {
 		q.popOpen()
 	}
+	q.paintPopup()
 	if p.anim != nil {
 		p.anim.endPaint()
 	}
@@ -729,8 +730,15 @@ func (q *painter) buildContext(f *Fragment, ox, oy float64, sc *scopeNode, dst *
 	var stack []frame
 	pushKids := func(p *Fragment, px, py float64, cl *scopeNode) {
 		sx, sy := q.p.scrollShift(p)
+		// A drop-down shows only its label: its options paint in the popup.
+		menu := p.Kind == FragBox && p.Node != NoNode && q.p.tree.nodes[p.Node].tag == "select" && q.p.isMenuSelect(p.Node)
 		for i := len(p.Children) - 1; i >= 0; i-- {
 			ch := p.Children[i]
+			if menu && ch.Kind == FragBox && ch.Node != NoNode {
+				if tag := q.p.tree.nodes[ch.Node].tag; tag == "option" || tag == "optgroup" {
+					continue
+				}
+			}
 			dx, dy := sx, sy
 			if p.parent == nil && ch.Kind == FragBox && ch.Box != nil && ch.Box.Style.Position == PositionFixed {
 				dx, dy = 0, 0

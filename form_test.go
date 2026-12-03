@@ -4,6 +4,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"recursiveai.org/go/onehtml"
 )
 
 const formPage = `<!doctype html><body style="margin:0"><form id=f><input id=a value="hello"><textarea id=t rows=3 cols=20></textarea>
@@ -161,5 +163,20 @@ func TestPatternMatches(t *testing.T) {
 	}
 	if len(f.patterns) > 257 {
 		t.Errorf("pattern cache grew to %d", len(f.patterns))
+	}
+}
+
+// A control whose type changes makes another kind of box; the update must
+// lay it out as a fresh load does.
+func TestControlTypeChangeRelayouts(t *testing.T) {
+	d := editDiff(t, `<p><input style="display:block"><b>q</b></p>`, func(ed *onehtml.Editor, doc *onehtml.Document) {
+		for c := range doc.DocumentElement().Descendants() {
+			if c.Is("input") {
+				ed.SetAttribute(c, "type", "checkbox")
+			}
+		}
+	})
+	if d != "" {
+		t.Fatal(d)
 	}
 }

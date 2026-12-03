@@ -148,7 +148,10 @@ func (q *painter) paintBoxOp(op *paintOp) {
 		}
 		return
 	}
-	q.paintDecor(f.Node, st, &g, f.Node == q.canvasFrom, f.Box.collB)
+	if !q.paintNative(f, &g, st) {
+		q.paintDecor(f.Node, st, &g, f.Node == q.canvasFrom, f.Box.collB)
+	}
+	q.paintNativeAfter(f, &g, st)
 	if len(f.Children) > 0 && f.Children[0].Kind == FragColumn {
 		q.paintColumnRules(f, op.x, op.y)
 	}
@@ -204,6 +207,18 @@ func (q *painter) paintDecor(node NodeID, st *Style, g *boxGeom, skipBG bool, cb
 		}
 	}
 	q.paintBorder(node, st, g, cb)
+}
+
+// paintShadows paints the outer box shadows only; a native control face
+// replaces the rest of the decoration.
+func (q *painter) paintShadows(node NodeID, st *Style, g *boxGeom) {
+	ps := &st.Paint
+	q.l.SetNode(node)
+	for i := len(ps.BoxShadow) - 1; i >= 0; i-- {
+		if s := ps.BoxShadow[i]; !s.Inset {
+			q.l.DrawShadow(q.uid(node, partShadow, i), g.bb, g.rb, ShadowData{Color: s.Color, Offset: [2]float64{s.X, s.Y}, Blur: s.Blur, Spread: s.Spread})
+		}
+	}
 }
 
 func (q *painter) paintBorder(node NodeID, st *Style, g *boxGeom, cb *collBorders) {
