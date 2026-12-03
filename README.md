@@ -130,7 +130,7 @@ It prints `before: b` and `after: a b` (`ExamplePage_Update` in the root package
 
 ## Parity with the reference library
 
-onerender is written for Go from the specifications. It is checked against the same conformance kit as the reference .NET library ([onerender-csharp](https://github.com/recursive-ai-oss/onerender-csharp)): onerender-kit holds language-neutral cases with Chrome-derived expectations, and every library runs them through its own adapter. The table counts kit cases per suite. "Go records a deviation" means the reference passes the case and Go fails it with a documented reason; "Go unrecorded" would be a failure with none. Go passes every case the reference passes, except for 11 recorded deviations: 7 cases in `pdf` that need embedded font programs (not yet written), and 4 raster cases (Chrome's anti-aliased one-pixel borders at a 1.5 device scale, native control faces in a dark colour scheme, and two web-platform reftests, on table group margins and hanging `text-indent`).
+onerender is written for Go from the specifications. It is checked against the same conformance kit as the reference .NET library ([onerender-csharp](https://github.com/recursive-ai-oss/onerender-csharp)): onerender-kit holds language-neutral cases with Chrome-derived expectations, and every library runs them through its own adapter. The table counts kit cases per suite. "Go records a deviation" means the reference passes the case and Go fails it with a documented reason; "Go unrecorded" would be a failure with none. Go passes every case the reference passes, except for 4 recorded deviations, all in `raster` (Chrome's anti-aliased one-pixel borders at a 1.5 device scale, native control faces in a dark colour scheme, and two web-platform reftests, on table group margins and hanging `text-indent`).
 
 | Suite | Cases | Reference passes | Go passes | Of the reference's passes: Go passes | Go records a deviation | Go unrecorded |
 |---|--:|--:|--:|--:|--:|--:|
@@ -149,13 +149,13 @@ onerender is written for Go from the specifications. It is checked against the s
 | mutation | 28 | 24 | 28 | 24 | 0 | 0 |
 | paged | 446 | 305 | 377 | 305 | 0 | 0 |
 | paint | 89 | 75 | 89 | 75 | 0 | 0 |
-| pdf | 113 | 106 | 106 | 99 | 7 | 0 |
+| pdf | 113 | 106 | 113 | 106 | 0 | 0 |
 | raster | 947 | 608 | 700 | 604 | 4 | 0 |
 | safety | 285 | 267 | 276 | 267 | 0 | 0 |
 | style | 217 | 97 | 136 | 97 | 0 | 0 |
 | tables | 172 | 128 | 171 | 128 | 0 | 0 |
 | text | 132 | 84 | 127 | 84 | 0 | 0 |
-| **Total** | **3515** | **2436** | **3023** | **2425** | **11** | **0** |
+| **Total** | **3515** | **2436** | **3030** | **2432** | **4** | **0** |
 
 The cases neither library passes are recorded deviations in each adapter's list, each with its reason; one `style` case (computed custom-property values) is reported unsupported by the Go adapter. The table is printed by `tools/parity_table.py` from the kit's result files (reference library 1.5.0-preview.5; Go on this repository's head, `bin/kit run --adapter onerender-go`).
 
@@ -184,7 +184,7 @@ HTML, CSS, fonts, images and options are untrusted input. Layout, paint, hit tes
 
 ## What it does not do
 
-No JavaScript and no networking. Vertical writing modes, date, time and colour pickers, the file input, `datalist`, CSS footnotes, scroll-driven animations, view transitions, `@starting-style`, `@property`-registered animation, MathML, `contenteditable`, video, audio and `<canvas>` are not implemented. GPU drawing of the display list belongs to the host. The reference library's pluggable layout-engine interfaces and layout explanation tracing have no Go API. PDF output does not yet embed font programs; subset embedding is on its way from onepdf.
+No JavaScript and no networking. Vertical writing modes, date, time and colour pickers, the file input, `datalist`, CSS footnotes, scroll-driven animations, view transitions, `@starting-style`, `@property`-registered animation, MathML, `contenteditable`, video, audio and `<canvas>` are not implemented. GPU drawing of the display list belongs to the host. The reference library's pluggable layout-engine interfaces and layout explanation tracing have no Go API.
 
 ## Requirements and licence
 
