@@ -79,20 +79,21 @@ type Rect struct{ X, Y, W, H float64 }
 //
 // A Page is not safe for concurrent use.
 type Page struct {
-	ppool    *paintPool // working memory of Paint, kept between paints
-	paras    []*para    // paragraphs laid out, kept for their storage
-	lctx     *layoutCtx // the layout context of the last pass, kept for its storage
-	hit      hitPool    // working memory of hit testing
-	opts     Options
-	tree     *Tree
-	rootBox  *Box
-	boxOf    []*Box
-	rebuilds []*Box
-	limits   Limits
-	fonts    *fontSet
-	ts       *textState
-	root     *Fragment
-	bag      diagBag
+	ppool                *paintPool // working memory of Paint, kept between paints
+	paras                []*para    // paragraphs laid out, kept for their storage
+	lastGen, lastTextGen uint64     // the tree's counters when generated content was last resolved
+	lctx                 *layoutCtx // the layout context of the last pass, kept for its storage
+	hit                  hitPool    // working memory of hit testing
+	opts                 Options
+	tree                 *Tree
+	rootBox              *Box
+	boxOf                []*Box
+	rebuilds             []*Box
+	limits               Limits
+	fonts                *fontSet
+	ts                   *textState
+	root                 *Fragment
+	bag                  diagBag
 	// fetched holds the resolver's answers for the loaded document; see fetch.
 	fetched      map[string]fetchResult
 	fetchedBytes int
@@ -240,9 +241,17 @@ func (p *Page) layout(ctx context.Context) error {
 		return nil
 	}
 	p.layouts++
-	p.refreshControls()
-	p.refreshControls()
-	p.resolveGenerated()
+	// An edit that only changed the text of text nodes cannot change what
+	// controls or generated content are made of, unless a control reads its
+	// option or textarea text, or a paged document counts pages and targets.
+	textOnly := p.laidOut && p.paged == nil && p.tree.gen != p.lastGen &&
+		p.tree.gen-p.lastGen == p.tree.textGen-p.lastTextGen && (p.forms == nil || len(p.forms.ctls) == 0)
+	if !textOnly {
+		p.refreshControls()
+		p.refreshControls()
+		p.resolveGenerated()
+	}
+	p.lastGen, p.lastTextGen = p.tree.gen, p.tree.textGen
 	p.ensureBoxes()
 	if p.rootBox == nil {
 		p.root = nil

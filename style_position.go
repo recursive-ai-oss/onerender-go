@@ -130,7 +130,7 @@ func isFixedContainingBlock(st *Style) bool { return st.ContainsFixed || st.Tran
 // is then where an inline box would have gone (CSS 2.2 section 9.7 computes
 // display after the box is taken out of the flow; browsers place the static
 // position by the specified display, observed in browsers).
-func fixOriginalDisplay(st *Style, cs *onehtml.ComputedStyle, styles *onehtml.Styles, n onehtml.Node) {
+func fixOriginalDisplay(st *Style, cs *onehtml.ComputedStyle) {
 	if !(st.Position == PositionAbsolute || st.Position == PositionFixed || st.Float != FloatNone) || st.Display.IsInlineLevel() {
 		return
 	}
@@ -139,14 +139,14 @@ func fixOriginalDisplay(st *Style, cs *onehtml.ComputedStyle, styles *onehtml.St
 		return
 	}
 	if src.Initial {
+		// The cascade reports an undeclared display of such a box as the
+		// blockified value, so the initial inline is recorded here.
 		st.OriginalInline = true
 		return
 	}
 	if src.Inherited {
 		return
 	}
-	if text, ok := declaredValue(styles, n, cs, "display"); ok {
-		var d Display = parseDisplay(asciiLower(trimSpace(text)))
-		st.OriginalInline = d.IsInlineLevel()
-	}
+	var d Display = parseDisplay(asciiLower(trimSpace(cs.SpecifiedDisplay())))
+	st.OriginalInline = d.IsInlineLevel()
 }

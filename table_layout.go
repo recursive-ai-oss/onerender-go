@@ -687,15 +687,7 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 		}
 	}
 	rowFrags := make([]*Fragment, len(m.rows))
-	for r := range m.rows {
-		row := &m.rows[r]
-		rf := &Fragment{Kind: FragBox, Node: row.box.Node, Box: row.box, X: rowsX0, Y: rowY[r], W: rowsW, H: rowH[r]}
-		if row.collapsed {
-			rf.W, rf.H = rowsW, 0
-		}
-		rowFrags[r] = rf
-		row.frag = rf
-	}
+	rowDirty := make([]bool, len(m.rows)) // a cell of the row has another fragment than at the last layout
 	for i := range m.cells {
 		cl := &m.cells[i]
 		r := cl.row
@@ -705,8 +697,7 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 			cl.frag.X, cl.frag.Y, cl.frag.H = cx-rowsX0, 0, 0
 			cl.frag.W = cellW(cl)
 			cl.frag.Children = nil
-			cl.frag.parent = rowFrags[r]
-			rowFrags[r].Children = append(rowFrags[r].Children, cl.frag)
+			rowDirty[r] = true
 			continue
 		}
 		last := cl.row + cl.rs - 1
@@ -750,6 +741,7 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 		if cl.reused && mm != nil && mm.placed && mm.fk == fk {
 			// The fragment is already stretched and shifted as it needs to be.
 		} else {
+			rowDirty[cl.row] = true
 			if cl.reused {
 				// The memoized fragment is in another stretched state: lay
 				// the cell out again for its natural one.
@@ -769,9 +761,6 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 				mm.frag, mm.fk, mm.placed = cf, fk, true
 			}
 		}
-		rf := rowFrags[cl.row]
-		cf.parent = rf
-		rf.Children = append(rf.Children, cf)
 	}
 	// Assemble: groups hold their rows; rows of no group sit in the table.
 	gf := make([]*Fragment, len(m.groups))
@@ -796,11 +785,47 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 	}
 	for r := range m.rows {
 		row := &m.rows[r]
-		rf := rowFrags[r]
+		x, y, w, h := rowsX0, rowY[r], rowsW, rowH[r]
+		if row.collapsed {
+			h = 0
+		}
+		var gx, gy float64
+		var g *Fragment
 		if row.group >= 0 {
-			g := gf[row.group]
-			rf.X -= g.X
-			rf.Y -= g.Y
+			g = gf[row.group]
+			gx, gy = g.X, g.Y
+		}
+		mem := &row.memo
+		var rf *Fragment
+		if g != nil && !row.collapsed && !rowDirty[r] && mem.f != nil && mem.x == x && mem.y == y && mem.w == w && mem.h == h && mem.gx == gx && mem.gy == gy && len(mem.f.Children) == len(row.cells) {
+			// Every cell of the row is the fragment it was, in the place it was:
+			// the row fragment, with its cached overflow, stands.
+			rf = mem.f
+			for k, ci := range row.cells {
+				if mem.f.Children[k] != m.cells[ci].frag {
+					rf = nil
+					break
+				}
+			}
+		}
+		if rf == nil {
+			rf = &Fragment{Kind: FragBox, Node: row.box.Node, Box: row.box, X: x, Y: y, W: w, H: h}
+			for _, ci := range row.cells {
+				cf := m.cells[ci].frag
+				cf.parent = rf
+				rf.Children = append(rf.Children, cf)
+			}
+			if g != nil && !row.collapsed {
+				*mem = rowMemo{f: rf, x: x, y: y, w: w, h: h, gx: gx, gy: gy}
+			}
+			if g != nil {
+				rf.X -= g.X
+				rf.Y -= g.Y
+			}
+		}
+		rowFrags[r] = rf
+		row.frag = rf
+		if g != nil {
 			rf.parent = g
 			g.Children = append(g.Children, rf)
 		}
