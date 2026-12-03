@@ -1,6 +1,7 @@
 package onerender
 
 import (
+	"context"
 	"math"
 	"sort"
 )
@@ -137,6 +138,11 @@ type painter struct {
 	tagSeq     map[NodeID]uint16
 	rank       []int32
 	ell        map[*Fragment]map[*Fragment]ellCut
+	// ctx is polled as ops are emitted; err is set once it is done and ends
+	// the painting.
+	ctx   context.Context
+	err   error
+	polls int
 	// pageRoot stands for the root fragment while a page of a paginated
 	// document is painted.
 	pageRoot *Fragment
@@ -152,6 +158,22 @@ type painter struct {
 type deferredEnt struct {
 	f      *Fragment
 	ox, oy float64
+}
+
+// poll reports whether painting must stop: the caller's context is done. It
+// looks at the context once in 256 calls.
+func (q *painter) poll() bool {
+	if q.err != nil {
+		return true
+	}
+	if q.ctx == nil {
+		return false
+	}
+	if q.polls++; q.polls&255 != 0 {
+		return false
+	}
+	q.err = q.ctx.Err()
+	return q.err != nil
 }
 
 // rootFrag is the fragment that plays the root element.
@@ -172,7 +194,18 @@ type openScope struct {
 // It returns an error only when a list limit stops the painting (the list then
 // holds what fit and is valid).
 func (p *Page) Paint(l *DisplayList, opts PaintOptions) error {
-	p.Layout()
+	return p.PaintContext(context.Background(), l, opts)
+}
+
+// PaintContext is [Page.Paint] that stops when ctx is done, returning
+// ctx.Err() with l cleared. A nil ctx never cancels. Nesting that would take
+// the list past [MaxScopeDepth] open scopes is cut off: the deeper effects
+// are not painted and a [DiagLimitExceeded] diagnostic is noted.
+func (p *Page) PaintContext(ctx context.Context, l *DisplayList, opts PaintOptions) error {
+	if err := p.LayoutContext(ctx); err != nil {
+		l.Clear()
+		return err
+	}
 	l.Clear()
 	if p.anim != nil {
 		p.anim.beginPaint()
@@ -180,7 +213,7 @@ func (p *Page) Paint(l *DisplayList, opts PaintOptions) error {
 	if p.ppool == nil {
 		p.ppool = &paintPool{}
 	}
-	q := &painter{p: p, l: l, dpr: p.opts.DevicePixelRatio, tags: opts.Tags, pool: p.ppool}
+	q := &painter{p: p, l: l, dpr: p.opts.DevicePixelRatio, tags: opts.Tags, pool: p.ppool, ctx: ctx}
 	if q.dpr <= 0 {
 		q.dpr = 1
 	}
@@ -199,6 +232,10 @@ func (p *Page) Paint(l *DisplayList, opts PaintOptions) error {
 	q.paintPopup()
 	if p.anim != nil {
 		p.anim.endPaint()
+	}
+	if q.err != nil {
+		l.Clear()
+		return q.err
 	}
 	return l.Validate()
 }
@@ -264,6 +301,12 @@ func (q *painter) pushScope(s *scopeNode) {
 			if q.tags {
 				ok = l.BeginTag(q.uid(s.node, partTag, 0), TagData{Role: s.role, Alt: s.alt, Link: s.link, Lang: s.lang, ColSpan: s.cs[0], RowSpan: s.cs[1]}) == nil
 			}
+		}
+	} else {
+		// Deeper scopes are not opened; what they would hold is painted
+		// unclipped, and the cut is noted (the list holds MaxScopeDepth).
+		if s.kind == scopeClip || q.tags {
+			q.p.limitHit("paint nesting")
 		}
 	}
 	q.open = append(q.open, openScope{s, ok})
@@ -341,7 +384,11 @@ func hasBackground(st *Style) bool {
 // paintContext paints the stacking context rooted at f whose parent's
 // border-box origin is (ox, oy) in the current space.
 func (q *painter) paintContext(f *Fragment, ox, oy float64, sc *scopeNode) {
+	if q.poll() {
+		return
+	}
 	if q.depth > 60 || len(q.l.stack) > MaxScopeDepth-24 {
+		q.p.limitHit("paint nesting")
 		return
 	}
 	q.depth++
@@ -537,6 +584,9 @@ func (q *painter) emitEnt(e *scEnt) {
 
 func (q *painter) emitOps(ops []paintOp) {
 	for i := range ops {
+		if q.poll() {
+			return
+		}
 		op := &ops[i]
 		q.setChain(op.sc)
 		switch op.kind {

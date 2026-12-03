@@ -1,6 +1,7 @@
 package onerender
 
 import (
+	"context"
 	"math"
 	"strconv"
 	"strings"
@@ -88,6 +89,9 @@ type MarginBox struct {
 type PagedDocument struct {
 	// Pages are the pages in order.
 	Pages []*PageBox
+	// Truncated is set when the content did not fit in [PagedOptions].MaxPages
+	// pages: what did not fit stays on the last page.
+	Truncated bool
 
 	frags map[NodeID][]PageFragment
 	p     *Page
@@ -109,6 +113,15 @@ const maxPaginatePages = 100000
 // print-only rules apply. Paginate leaves the page's own layout dirty; call
 // [Page.Layout] again before querying screen geometry.
 func (p *Page) Paginate(opts PagedOptions) *PagedDocument {
+	doc, _ := p.PaginateContext(context.Background(), opts)
+	return doc
+}
+
+// PaginateContext is [Page.Paginate] that stops when ctx is done. It checks
+// the context before each page, and returns ctx.Err() with an empty document.
+// A nil ctx never cancels. A MaxPages of zero or below means the ceiling,
+// 100000, and a larger value is lowered to it.
+func (p *Page) PaginateContext(ctx context.Context, opts PagedOptions) (*PagedDocument, error) {
 	if opts.Width <= 0 || opts.Height <= 0 {
 		opts.Width, opts.Height = 210*mmPx, 297*mmPx
 	}
@@ -117,10 +130,12 @@ func (p *Page) Paginate(opts PagedOptions) *PagedDocument {
 	}
 	doc := &PagedDocument{p: p}
 	if p.rootBox == nil {
-		p.Layout()
+		if err := p.LayoutContext(ctx); err != nil {
+			return doc, err
+		}
 	}
 	if p.rootBox == nil {
-		return doc
+		return doc, nil
 	}
 	env := css.Environment{Print: p.opts.Print, Width: p.opts.Width, Height: p.opts.Height, DevicePixelRatio: p.opts.DevicePixelRatio, ReducedMotion: p.opts.ReducedMotion}
 	rules := collectPageRules(p.doc, env)
@@ -136,15 +151,18 @@ func (p *Page) Paginate(opts PagedOptions) *PagedDocument {
 	for iter := 0; iter < 4; iter++ {
 		doc = &PagedDocument{p: p}
 		ps.ids = nil
-		pg := &paginator{p: p, opts: opts, rules: rules, doc: doc}
+		pg := &paginator{p: p, opts: opts, rules: rules, doc: doc, ctx: ctx}
 		pg.run()
+		if pg.err != nil {
+			return &PagedDocument{}, pg.err
+		}
 		if !pg.updateTargets(ps) {
 			break
 		}
 		p.tree.dirty = true
 		p.rootBox.markDirty()
 	}
-	return doc
+	return doc, nil
 }
 
 // updateTargets records the page number of every element content linked to
@@ -179,6 +197,11 @@ type paginator struct {
 	rules *pageRules
 	doc   *PagedDocument
 	rtl   bool
+	ctx   context.Context
+	// fixedStrip is the strip fixed was collected from (see addFixed).
+	fixedStrip *Fragment
+	fixed      []fixedBox
+	err        error
 
 	names     map[*Box]string
 	nameFn    func(*Box) string
@@ -544,7 +567,13 @@ func (pg *paginator) run() {
 		cursor = cur2
 		pages = append(pages, pageCut{pb, strip, cut, false})
 		if done || len(pages) >= pg.opts.MaxPages {
+			pg.doc.Truncated = fr.cutShort
 			break
+		}
+		if pg.ctx != nil {
+			if pg.err = pg.ctx.Err(); pg.err != nil {
+				return
+			}
 		}
 		idx := len(pages)
 		name := pg.nameAt(fr, next, pb.Name)
@@ -554,6 +583,7 @@ func (pg *paginator) run() {
 				pages = append(pages, pageCut{blank, strip, Cut{Start: next, End: next}, true})
 				idx++
 				if len(pages) >= pg.opts.MaxPages {
+					pg.doc.Truncated = true
 					break
 				}
 			}
@@ -978,30 +1008,46 @@ func fragmentExtents(strip *Fragment, maxDepth int) (abs, content float64) {
 // fixed boxes repeat on each page at the same place in the page area
 // (CSS Paged Media 3 section 3.4).
 func (pg *paginator) addFixed(sh, strip *Fragment) {
-	type item struct {
-		f      *Fragment
-		ox, oy float64
-	}
-	stack := []item{{strip, 0, 0}}
-	for len(stack) > 0 {
-		it := stack[len(stack)-1]
-		stack = stack[:len(stack)-1]
-		for i := len(it.f.Children) - 1; i >= 0; i-- {
-			c := it.f.Children[i]
-			if c.Kind != FragBox {
-				continue
+	// The strip is the same for every page of a flow, so its fixed boxes are
+	// found once: searching it again for each page would make a long
+	// document quadratic in its pages.
+	if pg.fixedStrip != strip {
+		pg.fixedStrip, pg.fixed = strip, pg.fixed[:0]
+		type item struct {
+			f      *Fragment
+			ox, oy float64
+		}
+		stack := []item{{strip, 0, 0}}
+		for len(stack) > 0 {
+			it := stack[len(stack)-1]
+			stack = stack[:len(stack)-1]
+			for i := len(it.f.Children) - 1; i >= 0; i-- {
+				c := it.f.Children[i]
+				if c.Kind != FragBox {
+					continue
+				}
+				x, y := it.ox+it.f.X, it.oy+it.f.Y
+				if c.Box != nil && c.Box.Style.Position == PositionFixed {
+					pg.fixed = append(pg.fixed, fixedBox{c, x, y})
+					continue
+				}
+				stack = append(stack, item{c, x, y})
 			}
-			x, y := it.ox+it.f.X, it.oy+it.f.Y
-			if c.Box != nil && c.Box.Style.Position == PositionFixed {
-				cc := copyFragment(c)
-				cc.X, cc.Y = x+c.X-sh.X, y+c.Y-sh.Y
-				cc.parent = sh
-				sh.Children = append(sh.Children, cc)
-				continue
-			}
-			stack = append(stack, item{c, x, y})
 		}
 	}
+	for _, fb := range pg.fixed {
+		cc := copyFragment(fb.f)
+		cc.X, cc.Y = fb.x+fb.f.X-sh.X, fb.y+fb.f.Y-sh.Y
+		cc.parent = sh
+		sh.Children = append(sh.Children, cc)
+	}
+}
+
+// fixedBox is a fixed-position box of a strip and the strip-space offset of
+// its parent.
+type fixedBox struct {
+	f    *Fragment
+	x, y float64
 }
 
 // paintedPages reports, per page, whether any box below the root paints on

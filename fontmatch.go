@@ -47,7 +47,7 @@ type fontSet struct {
 	sized  map[string]bool // chain keys whose faces have an opsz axis
 	gen    int
 	res    func(url string) ([]byte, bool)
-	diag   func(string)
+	diag   func(DiagnosticKind, string)
 	sig    string          // the @font-face rules, to tell whether they changed
 	sigEnv css.Environment // the media environment they were chosen under
 	memo   [8]chainMemo    // the chains asked for last, so a repeat lookup builds no key

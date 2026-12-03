@@ -5,6 +5,7 @@ import (
 	"math"
 	"strings"
 
+	"recursiveai.org/go/oneimage"
 	"recursiveai.org/go/oneimage/svg"
 	"recursiveai.org/go/onerender"
 )
@@ -121,9 +122,13 @@ func (r *renderer) drawSVG(i int, it *onerender.Item) {
 		}
 		doc, err := svg.Parse([]byte(rewriteRoot(d.Markup, it.Rect.W, it.Rect.H, d.Color)))
 		if err == nil {
-			if pm, err := doc.Render(w, h); err == nil {
+			var pm *oneimage.Pixmap
+			if pm, err = doc.Render(w, h); err == nil {
 				t = pixmapTex(pm)
 			}
+		}
+		if err != nil && r.opt != nil && r.opt.Diagnose != nil {
+			r.opt.Diagnose(onerender.DiagUnsupported, "inline SVG not drawn: "+err.Error())
 		}
 		r.svgItems[k] = t
 	}
