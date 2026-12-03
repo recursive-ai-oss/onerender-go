@@ -55,3 +55,25 @@ func ExampleFromHTML() {
 	// body {0 0 300 30} paint order 1 stacking false
 	// div {0 0 120 30} paint order 2 stacking false
 }
+
+// A host that paints its own list gives it to FromLayout, which reads the
+// page and the list and changes neither.
+func ExampleFromLayout() {
+	doc, _ := onehtml.ParseBytes([]byte(`<body style="margin:0"><p style="margin:0;width:90px;height:20px;background:#fc0">x</p>`))
+	page := onerender.NewPage(onerender.Options{Width: 200, Height: 100})
+	_ = page.LoadDocument(doc)
+	list := onerender.NewDisplayList()
+	if err := page.Paint(list, onerender.PaintOptions{}); err != nil {
+		panic(err)
+	}
+	facts, err := accessibility.FromLayout(page, list, accessibility.Options{})
+	if err != nil {
+		panic(err)
+	}
+	for _, n := range facts.Nodes {
+		if n.Kind == accessibility.KindElement && n.Tag == "p" {
+			fmt.Println(n.Tag, n.Box, accessibility.FormatRGB(n.Background))
+		}
+	}
+	// Output: p {0 0 90 20} rgb(255, 204, 0)
+}

@@ -245,7 +245,7 @@ func (p *Page) PaintContext(ctx context.Context, l *DisplayList, opts PaintOptio
 		l.Clear()
 		return q.err
 	}
-	err := l.Validate()
+	err := l.settleErr()
 	if mk, ok := p.paintMarkFor(l, opts); ok && err == nil {
 		l.paintedBy, l.mark = p, mk
 	}

@@ -14,4 +14,11 @@
 // fragment geometry, the display list, and resolved style values. The happy
 // path is one call, [FromPage], on a page that has been loaded. [FromLayout]
 // takes a display list the host painted itself.
+//
+// # Concurrency
+//
+// The functions lay out and paint the page they are given, so a page must not
+// be used by another goroutine meanwhile (a [onerender.Page] is not safe for
+// concurrent use). A [Facts] value is immutable once returned and may be read
+// from many goroutines.
 package accessibility

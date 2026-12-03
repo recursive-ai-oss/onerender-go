@@ -23,7 +23,8 @@ const (
 
 // Box is a node of the box tree. Boxes persist between layouts; only boxes
 // whose styled node or descendants changed are laid out again. Fields are
-// read-only for callers.
+// read-only for callers: the engine does not detect a write. A *Box is valid
+// until the next [Page.Layout] or [Page.Update].
 type Box struct {
 	tmemo *cellMemo // the last layout of a table cell
 	// tmodel is the grid model of a table box, kept while no box it was

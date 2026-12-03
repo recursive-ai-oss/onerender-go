@@ -156,8 +156,9 @@ func FuzzDisplayList(f *testing.F) {
 				}
 			}
 		}
-		if err := l.Validate(); err != nil {
-			t.Fatal(err)
+		// refused adds are the list's sticky error; nothing else is wrong
+		if err := l.Validate(); err != l.Err() {
+			t.Fatalf("Validate = %v, want the sticky error %v", err, l.Err())
 		}
 		// the same input gives the same list
 		again := buildFuzzList(data)

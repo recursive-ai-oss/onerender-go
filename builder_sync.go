@@ -73,12 +73,15 @@ func (b *Builder) flush(ctx context.Context) error {
 		}
 	}
 	if s.reset || s.ed == nil {
-		b.startDocument()
+		if err := b.startDocument(); err != nil {
+			return err
+		}
 	}
 	if b.root < 0 {
 		// An empty tree shows nothing.
 		if s.loaded {
 			*b.page = *NewPage(b.page.opts)
+			b.page.owned = true
 			s.loaded = false
 		}
 		b.queue = b.queue[:0]
@@ -116,7 +119,7 @@ func (b *Builder) flush(ctx context.Context) error {
 	cs := ed.Commit()
 	switch {
 	case !s.loaded:
-		keep(b.page.LoadDocument(ed.Document()))
+		keep(b.page.loadDocument(ed.Document()))
 		s.loaded = true
 	case !cs.Empty():
 		keep(b.page.update(ed.Document(), cs))
@@ -130,11 +133,17 @@ func (b *Builder) flush(ctx context.Context) error {
 
 // startDocument begins a fresh shadow document and marks every live node as
 // not yet in it.
-func (b *Builder) startDocument() {
+//
+// The input is a constant and the parse runs with every limit lifted, so it
+// cannot fail; the error is returned only so that no path can panic.
+func (b *Builder) startDocument() error {
 	s := &b.shadow
-	doc, err := onehtml.ParseBytes([]byte("<!DOCTYPE html>"))
+	doc, err := onehtml.ParseBytes([]byte("<!DOCTYPE html>"), onehtml.WithLimits(onehtml.Limits{
+		MaxInputBytes: -1, MaxDepth: -1, MaxFormattingElements: -1, MaxAttributes: -1,
+		MaxTotalAttributes: -1, MaxOffsetRuns: -1, MaxNodes: -1, MaxErrors: -1,
+	}))
 	if err != nil {
-		panic("onerender: cannot start the builder document: " + err.Error())
+		return err
 	}
 	s.doc = doc
 	s.ed = doc.Edit(onehtml.WithEditorLimits(onehtml.EditorLimits{MaxNodes: -1, MaxDepth: b.page.limits.MaxTreeDepth + 8}))
@@ -149,6 +158,7 @@ func (b *Builder) startDocument() {
 		x.dirty, x.kidsDirt = true, true
 		b.queueNode(int32(i))
 	}
+	return nil
 }
 
 func (b *Builder) domNode(idx int32) onehtml.Node {

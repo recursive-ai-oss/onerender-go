@@ -1,6 +1,9 @@
 package onerender
 
-import "fmt"
+import (
+	"fmt"
+	"iter"
+)
 
 // NodeID names a node of a [Tree]. The zero value is no node.
 type NodeID int32
@@ -66,10 +69,10 @@ type node struct {
 	hasNat     bool
 }
 
-// Tree is the styled-node tree: the input of box generation. Two front ends
-// fill it: the HTML front end (see [Page.LoadDocument]) copies a document and
-// its computed styles into it, and a Go program can build one directly with
-// the methods below. Both feed the same box generation and layout, so a tree
+// Tree is the styled-node tree: the input of box generation. The HTML
+// front end (see [Page.LoadDocument]) copies a document and its computed
+// styles into it, and a Go program can build one directly with the methods
+// below (a [Builder] is a friendlier way to do that, with CSS declarations). Both feed the same box generation and layout, so a tree
 // built by hand lays out exactly like the HTML it would correspond to.
 //
 // Every change marks the node dirty and its ancestors as having dirty
@@ -183,6 +186,19 @@ func (t *Tree) newTxt(s string) NodeID {
 func (t *Tree) SetRoot(id NodeID) {
 	t.root = id
 	t.markDirty(id)
+}
+
+// Children returns the children of id in order, for a range loop. The tree
+// must not be changed during the loop. A node without children and an invalid
+// id yield nothing.
+func (t *Tree) Children(id NodeID) iter.Seq[NodeID] {
+	return func(yield func(NodeID) bool) {
+		for c := t.FirstChild(id); c != NoNode; c = t.NextSibling(c) {
+			if !yield(c) {
+				return
+			}
+		}
+	}
 }
 
 // Root returns the root element, or NoNode.

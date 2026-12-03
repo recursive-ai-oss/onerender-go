@@ -85,8 +85,9 @@ func TestDisplayListDepthLimit(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	if err := l.Validate(); err != nil {
-		t.Fatal(err)
+	// The refused push is still the list's first error.
+	if err := l.Validate(); !errors.Is(err, ErrLimit) || !errors.Is(l.Err(), ErrLimit) {
+		t.Fatalf("Validate = %v, Err = %v; want ErrLimit", err, l.Err())
 	}
 }
 

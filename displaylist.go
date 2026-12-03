@@ -3,7 +3,9 @@ package onerender
 import (
 	"errors"
 	"fmt"
+	"iter"
 	"math"
+	"strconv"
 )
 
 // The display list is what the painter produces and every backend consumes:
@@ -90,6 +92,26 @@ const (
 	ItemPushHost        ItemKind = 41
 	ItemPopHost         ItemKind = 42
 )
+
+var itemKindNames = map[ItemKind]string{
+	ItemFillRect: "FillRect", ItemFillRoundedRect: "FillRoundedRect", ItemFillPath: "FillPath",
+	ItemBorder: "Border", ItemBoxShadow: "BoxShadow", ItemImage: "Image", ItemGlyphRun: "GlyphRun", ItemSVG: "SVG",
+	ItemPushClipRect: "PushClipRect", ItemPushClipRRect: "PushClipRRect", ItemPushClipPath: "PushClipPath",
+	ItemPopClip: "PopClip", ItemPushTransform: "PushTransform", ItemPopTransform: "PopTransform",
+	ItemPushGroup: "PushGroup", ItemPopGroup: "PopGroup", ItemBeginTag: "BeginTag", ItemEndTag: "EndTag",
+	ItemPushFilter: "PushFilter", ItemPopFilter: "PopFilter", ItemPushMask: "PushMask", ItemPopMask: "PopMask",
+	ItemPushMaskLayer: "PushMaskLayer", ItemPopMaskLayer: "PopMaskLayer", ItemBackdropFilter: "BackdropFilter",
+	ItemPushTransform3D: "PushTransform3D", ItemPushHost: "PushHost", ItemPopHost: "PopHost",
+}
+
+// String returns the name of the kind without the Item prefix, such as
+// "FillRect", and "ItemKind(n)" for a number that is no kind.
+func (k ItemKind) String() string {
+	if n, ok := itemKindNames[k]; ok {
+		return n
+	}
+	return "ItemKind(" + strconv.Itoa(int(k)) + ")"
+}
 
 // IsPush reports whether the kind opens a scope.
 func (k ItemKind) IsPush() bool {
@@ -215,8 +237,17 @@ func (r Radii) Limit(w, h float64) Radii {
 }
 
 // Matrix is a 2D affine transform: x' = a*x + c*y + e, y' = b*x + d*y + f,
-// stored as [a b c d e f]. A transform item's matrix maps the content's space
-// to its parent's; transform-origin is already folded in.
+// stored as [a b c d e f], the order of CSS matrix(), SVG and canvas
+// transforms. A point is a column vector multiplied from the left, and
+// [Matrix.Mul] composes in the usual way, so m.Mul(n) applies n first. It
+// holds the same six numbers in the same order as oneimage's Matrix3x2, but
+// composes the other way round: oneimage's m.Mul(n) applies m first. A
+// transform item's matrix maps the content's space to its parent's;
+// transform-origin is already folded in.
+//
+// [Matrix3D] lists its sixteen numbers in the order of CSS matrix3d(), which
+// is column by column, and the two types agree: a Matrix [a b c d e f] is the
+// Matrix3D [a b 0 0, c d 0 0, 0 0 1 0, e f 0 1].
 type Matrix [6]float64
 
 // IdentityMatrix is the matrix that changes nothing.
@@ -228,9 +259,30 @@ func (m Matrix) Mul(n Matrix) Matrix { return Matrix(affine(m).mul(affine(n))) }
 // Apply maps a point.
 func (m Matrix) Apply(x, y float64) (float64, float64) { return affine(m).apply(x, y) }
 
-// Matrix3D is a 4x4 matrix in row-vector form (the point is a row vector
-// multiplied from the left), as CSS matrix3d() lists it: element [4*r+c].
+// Matrix3D is a 4x4 transform. Its sixteen numbers are in the order CSS
+// matrix3d() lists them: the first four are the first column, and so on, so
+// the translation is [12], [13], [14]. Read as a row-major matrix (element
+// [4*r+c]) it is in row-vector form: a point (x, y, z, 1) is multiplied from
+// the left, x' = x*m[0] + y*m[4] + z*m[8] + m[12]. [Matrix3D.Mul] composes as
+// [Matrix.Mul] does.
 type Matrix3D [16]float64
+
+// IdentityMatrix3D is the matrix that changes nothing.
+var IdentityMatrix3D = Matrix3D{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1}
+
+// Mul returns the matrix that applies n first and then m.
+func (m Matrix3D) Mul(n Matrix3D) Matrix3D { return Matrix3D(mat4(m).mul(mat4(n))) }
+
+// Apply maps the point (x, y, z) and returns the homogeneous result
+// (x', y', z', w). Divide by w for the projected point; w is 1 unless the
+// matrix has perspective, and is not positive for a point behind the viewer.
+func (m Matrix3D) Apply(x, y, z float64) (px, py, pz, w float64) {
+	px = float64(m[0]*x) + float64(m[4]*y) + float64(m[8]*z) + m[12]
+	py = float64(m[1]*x) + float64(m[5]*y) + float64(m[9]*z) + m[13]
+	pz = float64(m[2]*x) + float64(m[6]*y) + float64(m[10]*z) + m[14]
+	w = float64(m[3]*x) + float64(m[7]*y) + float64(m[11]*z) + m[15]
+	return
+}
 
 // PaintKind says how a fill is coloured.
 type PaintKind uint8
@@ -759,12 +811,16 @@ type scope struct {
 // DisplayList is an ordered list of items with pooled storage. Clear resets
 // the counts and keeps the arrays, so refilling a list of the same shape
 // allocates nothing. A DisplayList is not safe for concurrent use.
+//
+// The zero DisplayList is an empty list ready to use; [NewDisplayList] is the
+// same thing as a pointer.
 type DisplayList struct {
 	items []Item
 	stack []scope
 	tmp   []scope
 	ids   map[ItemID]int32
 	node  NodeID
+	err   error // the first error an adder returned
 
 	gradients []Gradient
 	stops     []GradientStop
@@ -831,6 +887,7 @@ func (l *DisplayList) Clear() {
 	l.faces = l.faces[:0]
 	l.textUnits, l.minor, l.pathVerbs, l.strings = 0, 0, 0, 0
 	l.node = NoNode
+	l.err = nil
 }
 
 // Len returns the number of items.
@@ -842,6 +899,20 @@ func (l *DisplayList) Item(i int) *Item { return &l.items[i] }
 
 // Items returns every item in paint order. The slice belongs to the list.
 func (l *DisplayList) Items() []Item { return l.items }
+
+// All returns the items in paint order with their indexes, for a range loop;
+// the index is what the payload accessors ([DisplayList.BorderOf] and the
+// like) take. The *Item points into the list and is valid until the list
+// changes; the list must not be changed during the loop.
+func (l *DisplayList) All() iter.Seq2[int, *Item] {
+	return func(yield func(int, *Item) bool) {
+		for i := range l.items {
+			if !yield(i, &l.items[i]) {
+				return
+			}
+		}
+	}
+}
 
 // OpenDepth returns the number of scopes still open.
 func (l *DisplayList) OpenDepth() int { return len(l.stack) }
@@ -862,58 +933,176 @@ func (l *DisplayList) Find(id ItemID) int {
 	return -1
 }
 
-// Validate reports an error when a scope is still open.
+// Validate reports the first error an adder returned since the list was last
+// cleared ([DisplayList.Err]), and an error matching [ErrListUnclosed] when a
+// scope is still open; with both, the error matches both.
 func (l *DisplayList) Validate() error {
 	if len(l.stack) > 0 {
-		return fmt.Errorf("%w: %d open", ErrListUnclosed, len(l.stack))
+		open := fmt.Errorf("%w: %d open", ErrListUnclosed, len(l.stack))
+		if l.err != nil {
+			return errors.Join(l.err, open)
+		}
+		return open
 	}
-	return nil
+	return l.err
 }
 
-// PathOf returns the path of a FillPath or PushClipPath item.
+// settleErr ends a page paint: the painter drops what a limit refuses, as
+// documented for each limit, so only an open scope makes the list invalid.
+func (l *DisplayList) settleErr() error {
+	l.err = nil
+	return l.Validate()
+}
+
+// Err returns the first error that an adder or patch method returned since
+// the list was created or last cleared, nil when there was none. Every adder
+// also returns its error, so a painter may ignore the returns while it builds
+// and check once at the end, as with a bufio.Writer. A failed adder changes
+// nothing in the list. A pop that does not match the innermost scope is not
+// kept: the scope it failed to close shows as an open scope in
+// [DisplayList.Validate].
+func (l *DisplayList) Err() error { return l.err }
+
+// fail records err as the sticky error unless one is already kept.
+func (l *DisplayList) fail(err error) error {
+	if l.err == nil {
+		l.err = err
+	}
+	return err
+}
+
+// errf is fmt.Errorf that also records the error as the sticky one.
+func (l *DisplayList) errf(format string, a ...any) error {
+	return l.fail(fmt.Errorf(format, a...))
+}
+
+// kindAt returns the aux index of item i when it is of kind k (or of kind k2),
+// and -1 for an index outside the list or an item of another kind.
+func (l *DisplayList) kindAt(i int, k, k2 ItemKind) int32 {
+	if i < 0 || i >= len(l.items) {
+		return -1
+	}
+	it := &l.items[i]
+	if it.Kind != k && it.Kind != k2 {
+		return -1
+	}
+	return it.aux
+}
+
+// PathOf returns the path of a FillPath or PushClipPath item. It returns the
+// empty path for an index outside the list or an item of another kind.
 func (l *DisplayList) PathOf(i int) Path {
-	a := l.items[i].aux
+	a := l.kindAt(i, ItemFillPath, ItemPushClipPath)
+	if a < 0 {
+		return Path{}
+	}
 	v, c := l.ranges[a], l.ranges[a+1]
 	return Path{Verbs: l.verbs[v[0] : v[0]+v[1] : v[0]+v[1]], Coords: l.coords[c[0] : c[0]+c[1] : c[0]+c[1]]}
 }
 
-// BorderOf returns the payload of a Border item.
-func (l *DisplayList) BorderOf(i int) *BorderData { return &l.borders[l.items[i].aux] }
-
-// ShadowOf returns the payload of a BoxShadow item.
-func (l *DisplayList) ShadowOf(i int) *ShadowData { return &l.shadows[l.items[i].aux] }
-
-// ImageOf returns the payload of an Image item.
-func (l *DisplayList) ImageOf(i int) *ImageData { return &l.images[l.items[i].aux] }
-
-// SVGOf returns the payload of an SVG item.
-func (l *DisplayList) SVGOf(i int) *SVGData { return &l.svgs[l.items[i].aux] }
-
-// RunOf returns the payload of a GlyphRun item.
-func (l *DisplayList) RunOf(i int) *RunData { return &l.runs[l.items[i].aux] }
-
-// GlyphsOf returns the glyph ids, pen x offsets, pen y offsets and cluster
-// indexes of a run, all of one length.
-func (l *DisplayList) GlyphsOf(i int) (ids []uint16, x, y []float64, clusters []int32) {
-	r := &l.runs[l.items[i].aux]
-	a, b := r.first, r.first+r.n
-	return l.glyphs[a:b:b], l.gx[a:b:b], l.gy[a:b:b], l.clusters[a:b:b]
+// BorderOf returns the payload of the Border item at index i, or nil for an
+// index outside the list or an item of another kind. The pointer is valid
+// until the list changes.
+func (l *DisplayList) BorderOf(i int) *BorderData {
+	if a := l.kindAt(i, ItemBorder, ItemBorder); a >= 0 {
+		return &l.borders[a]
+	}
+	return nil
 }
 
-// TagOf returns the payload of a BeginTag item.
-func (l *DisplayList) TagOf(i int) *TagData { return &l.tags[l.items[i].aux] }
+// ShadowOf returns the payload of the BoxShadow item at index i, or nil for an
+// index outside the list or an item of another kind. The pointer is valid
+// until the list changes.
+func (l *DisplayList) ShadowOf(i int) *ShadowData {
+	if a := l.kindAt(i, ItemBoxShadow, ItemBoxShadow); a >= 0 {
+		return &l.shadows[a]
+	}
+	return nil
+}
 
-// FilterOf returns the chain of a PushFilter or BackdropFilter item.
+// ImageOf returns the payload of the Image item at index i, or nil for an
+// index outside the list or an item of another kind. The pointer is valid
+// until the list changes.
+func (l *DisplayList) ImageOf(i int) *ImageData {
+	if a := l.kindAt(i, ItemImage, ItemImage); a >= 0 {
+		return &l.images[a]
+	}
+	return nil
+}
+
+// SVGOf returns the payload of the SVG item at index i, or nil for an index
+// outside the list or an item of another kind. The pointer is valid until the
+// list changes.
+func (l *DisplayList) SVGOf(i int) *SVGData {
+	if a := l.kindAt(i, ItemSVG, ItemSVG); a >= 0 {
+		return &l.svgs[a]
+	}
+	return nil
+}
+
+// RunOf returns the payload of the GlyphRun item at index i, or nil for an
+// index outside the list or an item of another kind. The pointer is valid
+// until the list changes.
+func (l *DisplayList) RunOf(i int) *RunData {
+	if a := l.kindAt(i, ItemGlyphRun, ItemGlyphRun); a >= 0 {
+		return &l.runs[a]
+	}
+	return nil
+}
+
+// GlyphsOf returns the glyph ids, pen x offsets, pen y offsets and cluster
+// indexes of the GlyphRun item at index i, all of one length, and nil slices
+// for an index outside the list or an item of another kind. The slices are
+// valid until the list changes.
+func (l *DisplayList) GlyphsOf(i int) (ids []uint16, x, y []float64, clusters []int32) {
+	a := l.kindAt(i, ItemGlyphRun, ItemGlyphRun)
+	if a < 0 {
+		return nil, nil, nil, nil
+	}
+	r := &l.runs[a]
+	f, e := r.first, r.first+r.n
+	return l.glyphs[f:e:e], l.gx[f:e:e], l.gy[f:e:e], l.clusters[f:e:e]
+}
+
+// TagOf returns the payload of the BeginTag item at index i, or nil for an
+// index outside the list or an item of another kind. The pointer is valid
+// until the list changes.
+func (l *DisplayList) TagOf(i int) *TagData {
+	if a := l.kindAt(i, ItemBeginTag, ItemBeginTag); a >= 0 {
+		return &l.tags[a]
+	}
+	return nil
+}
+
+// FilterOf returns the chain of the PushFilter or BackdropFilter item at index
+// i, and nil for an index outside the list or an item of another kind. The
+// slice is valid until the list changes.
 func (l *DisplayList) FilterOf(i int) []FilterOp {
-	r := l.ranges[l.items[i].aux]
+	a := l.kindAt(i, ItemPushFilter, ItemBackdropFilter)
+	if a < 0 {
+		return nil
+	}
+	r := l.ranges[a]
 	return l.filters[r[0] : r[0]+r[1] : r[0]+r[1]]
 }
 
-// Matrix3D returns the matrix of a PushTransform3D item.
-func (l *DisplayList) Matrix3D(i int) *Matrix3D { return &l.mats3[l.items[i].aux] }
+// Matrix3D returns the matrix of the PushTransform3D item at index i, or nil
+// for an index outside the list or an item of another kind. The pointer is
+// valid until the list changes.
+func (l *DisplayList) Matrix3D(i int) *Matrix3D {
+	if a := l.kindAt(i, ItemPushTransform3D, ItemPushTransform3D); a >= 0 {
+		return &l.mats3[a]
+	}
+	return nil
+}
 
-// GradientOf returns a gradient of the list and its stops.
+// GradientOf returns the gradient with the given index (the index of a
+// [Paint] that [DisplayList.AddGradient] made) and its stops, and nil, nil for
+// an index the list does not have.
 func (l *DisplayList) GradientOf(index int32) (*Gradient, []GradientStop) {
+	if index < 0 || int(index) >= len(l.gradients) {
+		return nil, nil
+	}
 	g := &l.gradients[index]
 	return g, l.stops[g.stops[0] : g.stops[0]+g.stops[1] : g.stops[0]+g.stops[1]]
 }
@@ -922,19 +1111,19 @@ func (l *DisplayList) GradientOf(index int32) (*Gradient, []GradientStop) {
 // it. Stop offsets below their predecessor are raised to it.
 func (l *DisplayList) AddGradient(g Gradient, stops []GradientStop) (Paint, error) {
 	if len(stops) == 0 {
-		return Paint{}, fmt.Errorf("%w: a gradient needs a stop", ErrListStructure)
+		return Paint{}, l.errf("%w: a gradient needs a stop", ErrListStructure)
 	}
 	if len(stops) > ListMaxGradientStops || len(l.gradients) >= ListMaxGradients {
-		return Paint{}, fmt.Errorf("%w: gradient", ErrLimit)
+		return Paint{}, l.errf("%w: gradient", ErrLimit)
 	}
 	for _, c := range [...]float64{g.From[0], g.From[1], g.To[0], g.To[1], g.Angle} {
 		if !okCoord(c) {
-			return Paint{}, fmt.Errorf("%w: gradient geometry", ErrListRange)
+			return Paint{}, l.errf("%w: gradient geometry", ErrListRange)
 		}
 	}
 	for _, s := range stops {
 		if math.IsNaN(s.Offset) || math.IsInf(s.Offset, 0) {
-			return Paint{}, fmt.Errorf("%w: gradient stop offset", ErrListRange)
+			return Paint{}, l.errf("%w: gradient stop offset", ErrListRange)
 		}
 	}
 	g.stops = [2]int32{int32(len(l.stops)), int32(len(stops))}
@@ -971,23 +1160,23 @@ func clampColor(c Color) Color {
 // check validates an add before anything changes.
 func (l *DisplayList) precheck(id ItemID, push bool) error {
 	if len(l.items) >= ListMaxItems {
-		return fmt.Errorf("%w: %d items", ErrLimit, len(l.items))
+		return l.errf("%w: %d items", ErrLimit, len(l.items))
 	}
 	if id == 0 {
-		return fmt.Errorf("%w: zero", ErrListID)
+		return l.errf("%w: zero", ErrListID)
 	}
 	if _, dup := l.ids[id]; dup {
-		return fmt.Errorf("%w: %#x is already in the list", ErrListID, uint64(id))
+		return l.errf("%w: %#x is already in the list", ErrListID, uint64(id))
 	}
 	if push && len(l.stack) >= ListMaxScopeDepth {
-		return fmt.Errorf("%w: more than %d open scopes", ErrLimit, ListMaxScopeDepth)
+		return l.errf("%w: more than %d open scopes", ErrLimit, ListMaxScopeDepth)
 	}
 	return nil
 }
 
 func (l *DisplayList) paintCheck(p Paint) error {
 	if p.Kind != PaintSolid && (p.Gradient < 0 || int(p.Gradient) >= len(l.gradients)) {
-		return fmt.Errorf("%w: paint names a gradient this list does not have", ErrListStructure)
+		return l.errf("%w: paint names a gradient this list does not have", ErrListStructure)
 	}
 	return nil
 }
@@ -1020,6 +1209,9 @@ func (l *DisplayList) append(it Item, st scope, local Rect, paints bool) int {
 		it.Root, it.Layer = Rect{}, Rect{}
 	}
 	l.items = append(l.items, it)
+	if l.ids == nil {
+		l.ids = map[ItemID]int32{}
+	}
 	l.ids[it.ID] = int32(len(l.items) - 1)
 	if m := it.Kind.minor(); m > l.minor {
 		l.minor = m
@@ -1177,7 +1369,7 @@ func (l *DisplayList) FillRect(id ItemID, r Rect, p Paint) error {
 		return err
 	}
 	if !okRect(r) {
-		return fmt.Errorf("%w: rect", ErrListRange)
+		return l.errf("%w: rect", ErrListRange)
 	}
 	if err := l.paintCheck(p); err != nil {
 		return err
@@ -1195,7 +1387,7 @@ func (l *DisplayList) FillRoundedRect(id ItemID, r Rect, radii Radii, p Paint) e
 		return err
 	}
 	if !okRect(r) || !radiiOK(radii) {
-		return fmt.Errorf("%w: rounded rect", ErrListRange)
+		return l.errf("%w: rounded rect", ErrListRange)
 	}
 	if err := l.paintCheck(p); err != nil {
 		return err
@@ -1228,10 +1420,10 @@ func matrixOK(m Matrix) bool {
 
 func (l *DisplayList) addPath(p Path) (int32, error) {
 	if err := p.check(); err != nil {
-		return 0, err
+		return 0, l.fail(err)
 	}
 	if l.pathVerbs+len(p.Verbs) > ListMaxVerbs {
-		return 0, fmt.Errorf("%w: path verbs in the list", ErrLimit)
+		return 0, l.errf("%w: path verbs in the list", ErrLimit)
 	}
 	l.pathVerbs += len(p.Verbs)
 	l.ranges = append(l.ranges, [2]int32{int32(len(l.verbs)), int32(len(p.Verbs))}, [2]int32{int32(len(l.coords)), int32(len(p.Coords))})

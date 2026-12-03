@@ -26,7 +26,16 @@ import (
 // resolver is asked for each address once per loaded document, absolute
 // against [Options.BaseURL]; its answer, including "not supplied", is kept
 // until the next load.
+//
+// A page that a [Builder] drives returns [ErrOwned].
 func (p *Page) LoadDocument(doc *onehtml.Document, opts ...onehtml.StyleOption) error {
+	if p.owned {
+		return ErrOwned
+	}
+	return p.loadDocument(doc, opts...)
+}
+
+func (p *Page) loadDocument(doc *onehtml.Document, opts ...onehtml.StyleOption) error {
 	if doc == nil {
 		return ErrNoRoot
 	}
@@ -336,7 +345,12 @@ func (p *Page) reconcileChildren(id NodeID, kids []onehtml.Node) (created []oneh
 // only what the edit reached. A change set that does not start at the loaded
 // document loads newDoc afresh. The [Change] says what a host loop has to
 // redo; it is [ChangeNone] when the edit did not reach anything that shows.
+//
+// A page that a [Builder] drives returns [ErrOwned].
 func (p *Page) Update(newDoc *onehtml.Document, cs *onehtml.ChangeSet) (Change, error) {
+	if p.owned {
+		return ChangeNone, ErrOwned
+	}
 	m := p.markFrame()
 	err := p.update(newDoc, cs)
 	return p.changeSince(m), err
@@ -344,14 +358,14 @@ func (p *Page) Update(newDoc *onehtml.Document, cs *onehtml.ChangeSet) (Change, 
 
 func (p *Page) update(newDoc *onehtml.Document, cs *onehtml.ChangeSet) error {
 	if p.doc == nil || p.styles == nil || cs == nil {
-		return p.LoadDocument(newDoc, p.userOpts()...)
+		return p.loadDocument(newDoc, p.userOpts()...)
 	}
 	if cs.Empty() && cs.New == p.doc {
 		return nil
 	}
 	ns, err := p.styles.Restyle(cs)
 	if err != nil {
-		return p.LoadDocument(newDoc, p.userOpts()...)
+		return p.loadDocument(newDoc, p.userOpts()...)
 	}
 	root := newDoc.DocumentElement()
 	if !root.Valid() {
