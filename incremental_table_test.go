@@ -103,7 +103,7 @@ func TestIncrementalTables(t *testing.T) {
 			}
 			cs := ed.Commit()
 			doc = cs.New
-			if err := inc.Update(doc, cs); err != nil {
+			if _, err := inc.Update(doc, cs); err != nil {
 				t.Fatal(err)
 			}
 			if r.Intn(4) == 0 {

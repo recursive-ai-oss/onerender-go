@@ -319,8 +319,15 @@ func (p *Page) reconcileChildren(id NodeID, kids []onehtml.Node) (created []oneh
 // follows the change set (children, text, attributes) and takes the new style
 // of every element whose computed style changed, so [Page.Layout] relays out
 // only what the edit reached. A change set that does not start at the loaded
-// document loads newDoc afresh.
-func (p *Page) Update(newDoc *onehtml.Document, cs *onehtml.ChangeSet) error {
+// document loads newDoc afresh. The [Change] says what a host loop has to
+// redo; it is [ChangeNone] when the edit did not reach anything that shows.
+func (p *Page) Update(newDoc *onehtml.Document, cs *onehtml.ChangeSet) (Change, error) {
+	m := p.markFrame()
+	err := p.update(newDoc, cs)
+	return p.changeSince(m), err
+}
+
+func (p *Page) update(newDoc *onehtml.Document, cs *onehtml.ChangeSet) error {
 	if p.doc == nil || p.styles == nil || cs == nil {
 		return p.LoadDocument(newDoc, p.userOpts()...)
 	}

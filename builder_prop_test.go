@@ -245,13 +245,13 @@ func runBuilderPropertyT(t propTB, fonts *Fonts, seed int64, steps int) {
 		for k := 1 + g.r.Intn(3); k > 0; k-- {
 			g.step(b)
 		}
-		if err := b.Flush(); err != nil {
+		if _, err := b.Flush(); err != nil {
 			t.Fatalf("seed %d step %d: Flush: %v", seed, i, err)
 		}
 		got := dumpGeometry(b.Page())
 		gotList := dumpList(b.Page())
 		fresh := copyBuilder(t, b, opts)
-		if err := fresh.Flush(); err != nil {
+		if _, err := fresh.Flush(); err != nil {
 			t.Fatalf("seed %d step %d: fresh Flush: %v", seed, i, err)
 		}
 		if want := dumpGeometry(fresh.Page()); got != want {
@@ -321,11 +321,11 @@ func TestBuilderShadowEqualsFresh(t *testing.T) {
 			for k := 1 + g.r.Intn(3); k > 0; k-- {
 				g.step(b)
 			}
-			if err := b.Flush(); err != nil {
+			if _, err := b.Flush(); err != nil {
 				t.Fatalf("seed %d step %d: Flush: %v", seed, i, err)
 			}
 			fresh := copyBuilder(t, b, opts)
-			if err := fresh.Flush(); err != nil {
+			if _, err := fresh.Flush(); err != nil {
 				t.Fatalf("seed %d step %d: fresh Flush: %v", seed, i, err)
 			}
 			if got, want := dumpShadow(b), dumpShadow(fresh); got != want {
@@ -394,11 +394,11 @@ func TestBuilderControlEditsEqualFresh(t *testing.T) {
 	}
 	check := func(what string) {
 		t.Helper()
-		if err := b.Flush(); err != nil {
+		if _, err := b.Flush(); err != nil {
 			t.Fatal(err)
 		}
 		fresh := copyBuilder(t, b, opts)
-		if err := fresh.Flush(); err != nil {
+		if _, err := fresh.Flush(); err != nil {
 			t.Fatal(err)
 		}
 		if got, want := dumpGeometry(b.Page()), dumpGeometry(fresh.Page()); got != want {

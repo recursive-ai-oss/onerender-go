@@ -38,7 +38,7 @@ func TestBuilderBasic(t *testing.T) {
 			x.Set(k, v)
 		}
 	})
-	if err := b.Flush(); err != nil {
+	if _, err := b.Flush(); err != nil {
 		t.Fatal(err)
 	}
 	r, ok := b.Page().BoundingClientRect(b.NodeID(div))
@@ -63,7 +63,7 @@ func TestBuilderMoveSwapsWithDescendant(t *testing.T) {
 	b.SetProperty(a, "display", "block")
 	b.SetProperty(c, "display", "block")
 	b.SetProperty(c, "height", "10px")
-	if err := b.Flush(); err != nil {
+	if _, err := b.Flush(); err != nil {
 		t.Fatal(err)
 	}
 	// c is the first node the flush looks at, so its new child list is
@@ -77,7 +77,7 @@ func TestBuilderMoveSwapsWithDescendant(t *testing.T) {
 	if err := b.Move(a, c, BuildNode{}); err != nil {
 		t.Fatal(err)
 	}
-	if err := b.Flush(); err != nil {
+	if _, err := b.Flush(); err != nil {
 		t.Fatalf("Flush: %v", err)
 	}
 	if got := b.Parent(a); got != c {

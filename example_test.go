@@ -44,7 +44,7 @@ func ExamplePage_Update() {
 	ed := doc.Edit()
 	_ = ed.SetStyle(a, "height", "80px", false)
 	cs := ed.Commit()
-	if err := page.Update(cs.New, cs); err != nil {
+	if _, err := page.Update(cs.New, cs); err != nil {
 		panic(err)
 	}
 	page.Layout()

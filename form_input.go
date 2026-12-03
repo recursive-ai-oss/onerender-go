@@ -96,7 +96,16 @@ func (p *Page) SetTime(ms float64) {
 func (p *Page) Time() float64 { return p.in().now }
 
 // Advance moves the host clock forward by ms.
-func (p *Page) Advance(ms float64) {
+//
+// It returns what the call changed, so a host loop can skip painting after a
+// [ChangeNone].
+func (p *Page) Advance(ms float64) Change {
+	m := p.markFrame()
+	p.advance(ms)
+	return p.changeSince(m)
+}
+
+func (p *Page) advance(ms float64) {
 	if ms > 0 {
 		p.in().now += ms
 	}

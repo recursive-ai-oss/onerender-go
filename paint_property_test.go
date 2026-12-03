@@ -99,7 +99,7 @@ func TestPaintAfterEditEqualsFreshPaint(t *testing.T) {
 			}
 		}
 		cs := ed.Commit()
-		if err := inc.Update(cs.New, cs); err != nil {
+		if _, err := inc.Update(cs.New, cs); err != nil {
 			t.Fatal(err)
 		}
 		inc.Layout()

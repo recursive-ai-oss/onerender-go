@@ -85,7 +85,16 @@ func (p *Page) touchControl(id NodeID, c *ctl) {
 
 // InsertText inserts text into the focused text control as an input method
 // or a paste would, with no key events.
-func (p *Page) InsertText(s string) {
+//
+// It returns what the call changed, so a host loop can skip painting after a
+// [ChangeNone].
+func (p *Page) InsertText(s string) Change {
+	m := p.markFrame()
+	p.insertText(s)
+	return p.changeSince(m)
+}
+
+func (p *Page) insertText(s string) {
 	id := p.in().focus
 	c := p.control(id)
 	if !p.editable(c, id) {
@@ -576,7 +585,16 @@ func (p *Page) keepCaretVisible(id NodeID, c *ctl) {
 // control: text is the preedit string and caret the caret's offset in it.
 // The first call opens the composition at the selection, replacing the
 // selected text.
-func (p *Page) CompositionUpdate(text string, caret int) {
+//
+// It returns what the call changed, so a host loop can skip painting after a
+// [ChangeNone].
+func (p *Page) CompositionUpdate(text string, caret int) Change {
+	m := p.markFrame()
+	p.compositionUpdate(text, caret)
+	return p.changeSince(m)
+}
+
+func (p *Page) compositionUpdate(text string, caret int) {
 	id := p.in().focus
 	c := p.control(id)
 	if !p.editable(c, id) {
@@ -607,7 +625,16 @@ func (p *Page) CompositionUpdate(text string, caret int) {
 
 // CompositionCommit ends the composition, inserting text (an empty string
 // cancels it).
-func (p *Page) CompositionCommit(text string) {
+//
+// It returns what the call changed, so a host loop can skip painting after a
+// [ChangeNone].
+func (p *Page) CompositionCommit(text string) Change {
+	m := p.markFrame()
+	p.compositionCommit(text)
+	return p.changeSince(m)
+}
+
+func (p *Page) compositionCommit(text string) {
 	id := p.in().focus
 	c := p.control(id)
 	if c == nil || c.comp == nil {

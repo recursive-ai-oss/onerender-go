@@ -375,7 +375,7 @@ func runIncremental(t *testing.T, seed int64, sets int, resize bool, mode incMod
 		if nd, cs, o := g.randomEdits(doc, incMaxOps); nd != nil {
 			ops = o
 			doc = nd
-			if err := inc.Update(doc, cs); err != nil {
+			if _, err := inc.Update(doc, cs); err != nil {
 				t.Fatalf("seed %d set %d: Update: %v", seed, i, err)
 			}
 		}
@@ -492,7 +492,7 @@ func TestTextareaTextEdit(t *testing.T) {
 		t.Fatal(err)
 	}
 	cs := ed.Commit()
-	if err := p.Update(cs.New, cs); err != nil {
+	if _, err := p.Update(cs.New, cs); err != nil {
 		t.Fatal(err)
 	}
 	p.Layout()

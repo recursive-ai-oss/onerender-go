@@ -50,8 +50,14 @@ func (b *Builder) refreshControlHost(idx int32) {
 // again. After a flush [Builder.NodeID] and the page's geometry queries
 // answer for the current tree. The error is the first the document refused
 // (a limit of the editor); the page is still laid out as far as it could be
-// brought up to date.
-func (b *Builder) Flush() error {
+// brought up to date. The [Change] says what a host loop has to redo.
+func (b *Builder) Flush() (Change, error) {
+	m := b.page.markFrame()
+	err := b.flush()
+	return b.page.changeSince(m), err
+}
+
+func (b *Builder) flush() error {
 	s := &b.shadow
 	var first error
 	keep := func(err error) {
@@ -106,7 +112,7 @@ func (b *Builder) Flush() error {
 		keep(b.page.LoadDocument(ed.Document()))
 		s.loaded = true
 	case !cs.Empty():
-		keep(b.page.Update(ed.Document(), cs))
+		keep(b.page.update(ed.Document(), cs))
 	}
 	b.applyPageState()
 	b.page.Layout()

@@ -21,7 +21,7 @@ func TestUpdateKeepsStyledNodesAndSyncsAttributes(t *testing.T) {
 	_ = ed.SetAttribute(el, "title", "hello")
 	_ = ed.RemoveAttribute(el, "id")
 	cs := ed.Commit()
-	if err := p.Update(cs.New, cs); err != nil {
+	if _, err := p.Update(cs.New, cs); err != nil {
 		t.Fatal(err)
 	}
 	// The node is the same styled node, with its attributes brought along.
@@ -54,12 +54,12 @@ func TestUpdateFreesRemovedNodes(t *testing.T) {
 		_ = ed.AppendHTML(a, "<p>z</p>")
 		cs := ed.Commit()
 		doc = cs.New
-		_ = p.Update(doc, cs)
+		_, _ = p.Update(doc, cs)
 		ed = doc.Edit()
 		_ = ed.Remove(doc.NodeAt(p.DOMNode(byID(t, p, "a")).Index()).LastChild())
 		cs = ed.Commit()
 		doc = cs.New
-		_ = p.Update(doc, cs)
+		_, _ = p.Update(doc, cs)
 		p.Layout()
 	}
 	// Removed nodes are released for reuse, so the tree does not grow.
@@ -77,7 +77,7 @@ func TestUpdateEquivalentToLoad(t *testing.T) {
 	cs := ed.Commit()
 	p := NewPage(Options{Width: 300, Height: 200, Fonts: loadTestFonts(t)})
 	_ = p.LoadDocument(doc)
-	if err := p.Update(cs.New, cs); err != nil {
+	if _, err := p.Update(cs.New, cs); err != nil {
 		t.Fatal(err)
 	}
 	p.Layout()
@@ -135,7 +135,7 @@ func TestViewportChangeThenEditIntroducingViewportUnits(t *testing.T) {
 	ed := doc.Edit()
 	_ = ed.SetAttribute(doc.DocumentElement().LastChild().FirstChild(), "style", "height:50vh")
 	cs := ed.Commit()
-	if err := p.Update(cs.New, cs); err != nil {
+	if _, err := p.Update(cs.New, cs); err != nil {
 		t.Fatal(err)
 	}
 	p.Layout()
