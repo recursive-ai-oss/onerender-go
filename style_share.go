@@ -111,18 +111,6 @@ func (p *Page) classOf(n onehtml.Node, cs *onehtml.ComputedStyle) (id uint32, tm
 	return id, nil, st
 }
 
-// computedShared returns the typed style of element n as ComputedFrom would,
-// reusing the style of an earlier element of the same class.
-func (p *Page) computedShared(n onehtml.Node, cs *onehtml.ComputedStyle) *Style {
-	_, tmpl, own := p.classOf(n, cs)
-	if own != nil {
-		return own
-	}
-	st := new(Style)
-	*st = *tmpl
-	return st
-}
-
 func (p *Page) nextClass() uint32 {
 	if p.classSeq < 2 {
 		p.classSeq = 2
