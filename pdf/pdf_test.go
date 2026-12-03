@@ -2,6 +2,7 @@ package pdf
 
 import (
 	"bytes"
+	"encoding/binary"
 	"errors"
 	"strings"
 	"testing"
@@ -370,5 +371,86 @@ func TestHostileShapesStayBounded(t *testing.T) {
 		} else {
 			t.Logf("%s %v", name, d)
 		}
+	}
+}
+
+// The font programs are in the file, cut down to the glyphs shown, and the
+// text still extracts as written.
+func TestFontsAreEmbedded(t *testing.T) {
+	d, b, res := render(t, `<p>Hello, <b>world</b> fi</p>`, Options{})
+	if !bytes.Contains(b, []byte("/FontFile2")) {
+		t.Error("no embedded TrueType program")
+	}
+	if bytes.Contains(b, []byte("/CIDToGIDMap /Identity")) && !bytes.Contains(b, []byte("/FontFile")) {
+		t.Error("a font without a program")
+	}
+	if len(res.Diagnostics) != 0 {
+		t.Errorf("diagnostics: %v", res.Diagnostics)
+	}
+	pg, _ := d.Page(0)
+	tx, _ := pg.Text()
+	if got := strings.TrimSpace(tx.Text()); got != "Hello, world fi" {
+		t.Errorf("extracted %q", got)
+	}
+	// A subset of two faces is far smaller than the whole files.
+	if len(b) > 100_000 {
+		t.Errorf("the file is %d bytes: fonts are not subset", len(b))
+	}
+}
+
+// A face whose OS/2 fsType restricts embedding is embedded anyway and the
+// document says so.
+func TestRestrictedFontIsEmbeddedWithDiagnostic(t *testing.T) {
+	p := onerender.NewPage(onerender.Options{Width: 200, Height: 100, Fonts: onerender.NewRegisteredFonts()})
+	if err := p.LoadDocument(parse(t, "<p>x")); err != nil {
+		t.Fatal(err)
+	}
+	l := onerender.NewDisplayList()
+	_ = p.Paint(l, onerender.PaintOptions{})
+	var face *onefont.Face
+	for i, it := range l.Items() {
+		if it.Kind == onerender.ItemGlyphRun {
+			face = l.RunOf(i).Face.Face
+		}
+	}
+	data := sfntBytes(face)
+	n := int(binary.BigEndian.Uint16(data[4:]))
+	for i := 0; i < n; i++ {
+		e := data[12+16*i:]
+		if string(e[:4]) == "OS/2" {
+			off := int(binary.BigEndian.Uint32(e[8:]))
+			binary.BigEndian.PutUint16(data[off+8:], 0x0002)
+		}
+	}
+	fonts := onerender.NewFonts()
+	if _, err := fonts.Add(data); err != nil {
+		t.Fatal(err)
+	}
+	b, res, err := Bytes(`<p style="font-family:`+face.Family()+`">Restricted</p>`, "", Options{Fonts: fonts})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(b, []byte("/FontFile2")) {
+		t.Error("the restricted font was not embedded")
+	}
+	found := false
+	for _, d := range res.Diagnostics {
+		if strings.Contains(d.Message, "restricts embedding") {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("no diagnostic: %v", res.Diagnostics)
+	}
+}
+
+// Subsetting a face with composite glyphs keeps components numbered above
+// every glyph shown; the file must still be written (Carlito and Caladea
+// have such glyphs).
+func TestSubsetKeepsHighComponentGlyphs(t *testing.T) {
+	html := `<html lang="en"><body style="font:16px 'Liberation Sans'"><p style="font-family:Carlito">Calibri look</p><p style="font-family:Caladea">Cambria look</p><p style="font-family:monospace">Mono</p>`
+	_, b, _ := render(t, html, Options{Profile: PDFA2a, Metadata: Metadata{Title: "P"}})
+	if n := bytes.Count(b, []byte("/FontFile2")); n != 3 {
+		t.Errorf("%d embedded programs, want 3", n)
 	}
 }
