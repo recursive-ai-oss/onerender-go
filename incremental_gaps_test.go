@@ -80,3 +80,15 @@ func TestIncrementalGapEmptyInlineInherits(t *testing.T) {
 		t.Fatal(d)
 	}
 }
+
+func TestIncrementalGapMoveEmptyInline(t *testing.T) {
+	src := `<body><div style="font-size:20px">a longer run of words</div><span></span></body>`
+	move := func(ed *onehtml.Editor, d *onehtml.Document) {
+		if err := ed.AppendChild(nodeAt(d, []int{1, 0}), nodeAt(d, []int{1, 1})); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if d := editDiff(t, src, move); d != "" {
+		t.Fatal(d)
+	}
+}

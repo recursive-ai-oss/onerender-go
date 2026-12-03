@@ -577,8 +577,11 @@ func (p *Page) restyleChanged(force bool, extra map[int]bool) {
 		if prev := p.csOf[idx]; !force && !extra[idx] && prev != nil && *prev == *cs {
 			continue
 		}
+		// Depth and parent are the document's: a moved element's styled parent
+		// is still the old one until the children are reconciled, and its
+		// inherited properties come from the new parent.
 		d := 0
-		for a := t.nodes[id].parent; a != NoNode && d < 100000; a = t.nodes[a].parent {
+		for a := n.Parent(); a.Valid() && d < 100000; a = a.Parent() {
 			d++
 		}
 		changed = append(changed, chg{idx, d, cs})
@@ -589,7 +592,13 @@ func (p *Page) restyleChanged(force bool, extra map[int]bool) {
 		id := p.domNode[c.idx]
 		p.csOf[c.idx] = c.cs
 		n := p.doc.NodeAt(c.idx)
-		p.setElementStyle(id, p.styleOf(n, c.cs, t.nodes[id].parent), n)
+		parent := t.nodes[id].parent
+		if pn := n.Parent(); pn.Valid() && pn.Index() < len(p.domNode) {
+			if pid := p.domNode[pn.Index()]; pid != NoNode && t.valid(pid) {
+				parent = pid
+			}
+		}
+		p.setElementStyle(id, p.styleOf(n, c.cs, parent), n)
 	}
 }
 
