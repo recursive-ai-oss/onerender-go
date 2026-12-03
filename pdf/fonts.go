@@ -167,31 +167,11 @@ func (p *embeddedFonts) finish(doc *onepdf.Document, compress bool) (map[*oneren
 	}
 	out := map[*onerender.FontFace]onepdf.Ref{}
 	for _, fe := range p.order {
-		// Subsetting keeps the component glyphs that composite glyphs name,
-		// and those can have higher numbers than any glyph shown; the
-		// embedder sizes its code-to-glyph map by the highest glyph shown.
-		// Marking the face's last glyph as used makes that map cover every
-		// glyph, at the cost of one more glyph in the subset.
-		if n := fe.face.Face.NumGlyphs(); n > 0 {
-			_ = fe.emb.Use(n-1, "")
-		}
-		ref, err := finishFont(fe.emb, doc)
+		ref, err := fe.emb.Finish(doc)
 		if err != nil {
 			return nil, fmt.Errorf("font %q: %w", fe.face.Face.PostScriptName(), err)
 		}
 		out[fe.face] = ref
 	}
 	return out, nil
-}
-
-// finishFont writes one font. The font program is untrusted, so a failure
-// inside the embedder, however it shows, is an error of this font and never
-// a panic of the caller.
-func finishFont(e *onepdf.FontEmbedder, doc *onepdf.Document) (ref onepdf.Ref, err error) {
-	defer func() {
-		if r := recover(); r != nil {
-			err = fmt.Errorf("the font program is not usable: %v", r)
-		}
-	}()
-	return e.Finish(doc)
 }
