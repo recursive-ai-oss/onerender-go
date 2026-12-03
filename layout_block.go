@@ -139,6 +139,9 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 		return c.emptyBlock(b, in, &e)
 	}
 	c.work++
+	if c.halt() {
+		return c.emptyBlock(b, in, &e)
+	}
 	c.depth++
 	defer func() { c.depth-- }()
 	indefBefore, hUseBefore := c.indef, c.hUse

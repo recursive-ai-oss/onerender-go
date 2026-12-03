@@ -52,11 +52,13 @@ func (p *Page) imageInfo(id NodeID) *replacedInfo {
 	}
 	data, mime, ok := p.resource(src)
 	if !ok {
+		p.noteMissing(src)
 		info.broken = true
 		return info
 	}
 	w, h, ok := imageSize(data, mime)
 	if !ok {
+		p.noteUnreadableImage(src)
 		info.broken = true
 		return info
 	}
@@ -241,9 +243,9 @@ func (p *Page) syncImageFallback(id NodeID) {
 	ist.Display = DisplayInlineBlock
 	ist.Width, ist.Height = PxLength(16), PxLength(16)
 	ist.VerticalAlign = VerticalAlign{Kind: VAlignMiddle}
-	icon := t.NewElement("::icon", ist)
+	icon := t.newElem("::icon", ist)
 	t.AppendChild(id, icon)
-	t.AppendChild(id, t.NewText(alt))
+	t.AppendChild(id, t.newTxt(alt))
 }
 
 // svgShapes adds a fragment for each basic shape inside an inline svg, its

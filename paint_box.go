@@ -470,7 +470,7 @@ func (q *painter) paintLayer(node NodeID, st *Style, g *boxGeom, ly *BgLayer, id
 					continue
 				}
 				if count++; count > 4096 {
-					q.p.diag = append(q.p.diag, "background gradient tiles limited to 4096")
+					q.p.limitHit("background gradient tiles (4096)")
 					break tiles
 				}
 				if paint, ok := q.gradientPaint(gr, tile, st); ok {

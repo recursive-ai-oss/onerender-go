@@ -71,6 +71,9 @@ type Fragmenter struct {
 	rooms  []room
 	// length is the block size of the strip.
 	length float64
+	// cutShort is set by the last nextRaw call when it kept more content on
+	// the last allowed fragmentainer than fits there.
+	cutShort bool
 	// trail is margin below the last box that Balance counts toward its
 	// first guess but not toward what has to fit.
 	trail float64
@@ -641,6 +644,7 @@ func (fr *Fragmenter) Next(start, h float64, last bool) (cut Cut, next float64, 
 func (fr *Fragmenter) nextRaw(start, h float64, last bool, from int) (cut Cut, next float64, done bool, cursor int) {
 	n := len(fr.points)
 	cursor = -1
+	fr.cutShort = false
 	{
 		h = math.Max(h, 1)
 		limit := start + h
@@ -651,11 +655,15 @@ func (fr *Fragmenter) nextRaw(start, h float64, last bool, from int) (cut Cut, n
 		}
 		hi := sort.Search(n, func(k int) bool { return fr.points[k].End > limit+fragEps }) - 1
 		cut = Cut{Start: start}
+		forcedAhead := int(fr.nextForced[min(lo, n)]) < n
 		if f := int(fr.nextForced[min(lo, n)]); f < n && f <= hi && !last {
 			p := fr.points[f]
 			cut.End, next, cut.Forced, cut.Side = p.End, p.Start, true, p.Side
 			cursor = f + 1
 		} else if fr.length <= limit+fragEps || last {
+			// On the last page the rest of the content stays where it is: it
+			// is cut short when it does not fit or a forced break follows.
+			fr.cutShort = last && (fr.length > limit+fragEps || forcedAhead)
 			return Cut{Start: start, End: math.Max(fr.length, start)}, 0, true, 0
 		} else {
 			bestIdx, bestLevel := -1, uint8(3)

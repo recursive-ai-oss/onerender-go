@@ -1,6 +1,7 @@
 package onerender
 
 import (
+	"context"
 	"math"
 	"strings"
 
@@ -81,6 +82,9 @@ type MarginBox struct {
 type PagedDocument struct {
 	// Pages are the pages in order.
 	Pages []*PageBox
+	// Truncated is set when the content did not fit in [PagedOptions].MaxPages
+	// pages: what did not fit stays on the last page.
+	Truncated bool
 
 	frags map[NodeID][]PageFragment
 }
@@ -101,6 +105,15 @@ const maxPaginatePages = 100000
 // print-only rules apply. Paginate leaves the page's own layout dirty; call
 // [Page.Layout] again before querying screen geometry.
 func (p *Page) Paginate(opts PagedOptions) *PagedDocument {
+	doc, _ := p.PaginateContext(nil, opts)
+	return doc
+}
+
+// PaginateContext is [Page.Paginate] that stops when ctx is done. It checks
+// the context before each page, and returns ctx.Err() with an empty document.
+// A nil ctx never cancels. A MaxPages of zero or below means the ceiling,
+// 100000, and a larger value is lowered to it.
+func (p *Page) PaginateContext(ctx context.Context, opts PagedOptions) (*PagedDocument, error) {
 	if opts.Width <= 0 || opts.Height <= 0 {
 		opts.Width, opts.Height = 210*mmPx, 297*mmPx
 	}
@@ -109,10 +122,12 @@ func (p *Page) Paginate(opts PagedOptions) *PagedDocument {
 	}
 	doc := &PagedDocument{}
 	if p.rootBox == nil {
-		p.Layout()
+		if err := p.LayoutContext(ctx); err != nil {
+			return doc, err
+		}
 	}
 	if p.rootBox == nil {
-		return doc
+		return doc, nil
 	}
 	env := css.Environment{Print: p.opts.Print, Width: p.opts.Width, Height: p.opts.Height, DevicePixelRatio: p.opts.DevicePixelRatio, ReducedMotion: p.opts.ReducedMotion}
 	rules := collectPageRules(p.doc, env)
@@ -128,15 +143,18 @@ func (p *Page) Paginate(opts PagedOptions) *PagedDocument {
 	for iter := 0; iter < 4; iter++ {
 		doc = &PagedDocument{}
 		ps.ids = nil
-		pg := &paginator{p: p, opts: opts, rules: rules, doc: doc}
+		pg := &paginator{p: p, opts: opts, rules: rules, doc: doc, ctx: ctx}
 		pg.run()
+		if pg.err != nil {
+			return &PagedDocument{}, pg.err
+		}
 		if !pg.updateTargets(ps) {
 			break
 		}
 		p.tree.dirty = true
 		p.rootBox.markDirty()
 	}
-	return doc
+	return doc, nil
 }
 
 // updateTargets records the page number of every element content linked to
@@ -171,6 +189,8 @@ type paginator struct {
 	rules *pageRules
 	doc   *PagedDocument
 	rtl   bool
+	ctx   context.Context
+	err   error
 
 	names     map[*Box]string
 	nameFn    func(*Box) string
@@ -365,7 +385,13 @@ func (pg *paginator) run() {
 		cursor = cur2
 		pages = append(pages, pageCut{pb, strip, cut, false})
 		if done || len(pages) >= pg.opts.MaxPages {
+			pg.doc.Truncated = fr.cutShort
 			break
+		}
+		if pg.ctx != nil {
+			if pg.err = pg.ctx.Err(); pg.err != nil {
+				return
+			}
 		}
 		idx := len(pages)
 		name := pg.nameAt(fr, next, pb.Name)
@@ -375,6 +401,7 @@ func (pg *paginator) run() {
 				pages = append(pages, pageCut{blank, strip, Cut{Start: next, End: next}, true})
 				idx++
 				if len(pages) >= pg.opts.MaxPages {
+					pg.doc.Truncated = true
 					break
 				}
 			}

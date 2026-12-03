@@ -1,5 +1,7 @@
 package onerender
 
+import "fmt"
+
 // DOM event dispatch (DOM Standard section 2.9, "Dispatching events"; UI
 // Events). A Page owns one listener table; hit testing, focus, form controls
 // and hosts all dispatch through it, so a listener sees the same capture,
@@ -276,7 +278,9 @@ func (p *Page) DispatchEvent(target NodeID, ev *Event) bool {
 func (p *Page) callListener(l *listener, ev *Event) {
 	defer func() {
 		if r := recover(); r != nil {
-			p.diag = append(p.diag, "a listener panicked")
+			// A listener is host code: its panic must not end the dispatch of
+			// the others, so it is noted and the event goes on.
+			p.note(DiagUnsupported, fmt.Sprint("a listener panicked: ", r))
 		}
 	}()
 	l.fn(ev)

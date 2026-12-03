@@ -473,18 +473,18 @@ func (p *Page) setGenChildren(id NodeID, parts []genPart) {
 	}
 	for _, g := range parts {
 		if g.leader {
-			lc := t.NewElement("span", p.leaderStyle(n.style, g.key))
+			lc := t.newElem("span", p.leaderStyle(n.style, g.key))
 			t.SetAttr(lc, "data-leader", strconv.Itoa(int(g.key.owner))+"."+strconv.Itoa(g.key.index))
-			t.AppendChild(lc, t.NewText(g.text))
+			t.AppendChild(lc, t.newTxt(g.text))
 			t.AppendChild(id, lc)
 		} else if g.image != "" {
 			st := NewStyle()
 			st.InheritFrom(n.style)
-			ic := t.NewElement("img", st)
+			ic := t.newElem("img", st)
 			t.SetAttr(ic, "src", g.image)
 			t.AppendChild(id, ic)
 		} else {
-			t.AppendChild(id, t.NewText(g.text))
+			t.AppendChild(id, t.newTxt(g.text))
 		}
 	}
 	n.gen.sig, n.gen.set = string(sig), true

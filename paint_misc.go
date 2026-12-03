@@ -46,7 +46,11 @@ func (p *Page) imageNamed(url string) (h ImageHandle, w, hh float64, ok bool) {
 	if data, mime, found := p.resource(url); found {
 		if iw, ih, good := imageSize(data, mime); good {
 			im.w, im.h, im.data, im.mime = iw, ih, data, mime
+		} else {
+			p.noteUnreadableImage(url)
 		}
+	} else {
+		p.noteMissing(url)
 	}
 	p.imgs.list = append(p.imgs.list, im)
 	hd := ImageHandle(len(p.imgs.list))
