@@ -1,7 +1,9 @@
 package accessibility_test
 
 import (
+	"context"
 	"errors"
+	"image/color"
 	"strings"
 	"testing"
 
@@ -22,7 +24,19 @@ func testFonts(t testing.TB) *onerender.Fonts {
 
 func facts(t testing.TB, html string, o *accessibility.Options) (*accessibility.Facts, *onerender.Page) {
 	t.Helper()
-	f, p, err := accessibility.FromHTML([]byte(html), onerender.Options{Width: 800, Height: 600, Fonts: testFonts(t)}, o)
+	doc, err := onehtml.ParseBytes([]byte(html))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := onerender.NewPage(onerender.Options{Width: 800, Height: 600, Fonts: testFonts(t)})
+	if err := p.LoadDocument(doc); err != nil {
+		t.Fatal(err)
+	}
+	var opt accessibility.Options
+	if o != nil {
+		opt = *o
+	}
+	f, err := accessibility.FromPage(p, opt)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -109,7 +123,7 @@ func TestBackgroundBehindText(t *testing.T) {
 		}
 		got := ""
 		if n.HasBackground {
-			got = n.Background.String()
+			got = accessibility.FormatRGB(n.Background)
 		}
 		if got != want {
 			t.Errorf("%s: background %q, want %q", id, got, want)
@@ -153,7 +167,7 @@ func TestBackgroundScanLimit(t *testing.T) {
 		t.Error("the scan limit stops the search")
 	}
 	f, p = facts(t, page, nil)
-	if n := byID(t, f, p, "a"); !n.HasBackground || n.Background.String() != "rgb(255, 255, 255)" {
+	if n := byID(t, f, p, "a"); !n.HasBackground || accessibility.FormatRGB(n.Background) != "rgb(255, 255, 255)" {
 		t.Errorf("default limit finds the fill: %+v", n.Background)
 	}
 }
@@ -257,7 +271,7 @@ func TestNodeLimit(t *testing.T) {
 	doc, _ := onehtml.ParseBytes([]byte(`<body>` + strings.Repeat("<p>x</p>", 50)))
 	p := onerender.NewPage(onerender.Options{Width: 300, Height: 300})
 	_ = p.LoadDocument(doc)
-	_, err := accessibility.FromPage(p, &accessibility.Options{MaxNodes: 20})
+	_, err := accessibility.FromPage(p, accessibility.Options{MaxNodes: 20})
 	if !errors.Is(err, accessibility.ErrLimit) {
 		t.Fatalf("err = %v", err)
 	}
@@ -280,11 +294,11 @@ func TestFromLayoutEqualsFromPage(t *testing.T) {
 	if err := p.Paint(l, onerender.PaintOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	a, err := accessibility.FromLayout(p, l, nil)
+	a, err := accessibility.FromLayout(p, l, accessibility.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
-	b, err := accessibility.FromPage(p, nil)
+	b, err := accessibility.FromPage(p, accessibility.Options{})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -296,5 +310,46 @@ func TestFromLayoutEqualsFromPage(t *testing.T) {
 		if x.ID != y.ID || x.Box != y.Box || x.PaintOrder != y.PaintOrder || x.Background != y.Background || x.TextOpacity != y.TextOpacity {
 			t.Fatalf("node %d differs: %+v %+v", i, x, y)
 		}
+	}
+}
+
+func TestFactsNodeLooksUpByID(t *testing.T) {
+	f, p := facts(t, `<body style="margin:0"><div id=a style="width:10px;height:10px"></div><p id=b>text</p>`, nil)
+	a := byID(t, f, p, "a")
+	if got, ok := f.Node(a.ID); !ok || got != a {
+		t.Errorf("Node(%d) = %v, %v; want the node of #a", a.ID, got, ok)
+	}
+	if _, ok := f.Node(onerender.NodeID(1 << 30)); ok {
+		t.Error("an id the page does not have was found")
+	}
+}
+
+func TestFromHTMLTakesStringsAndStopsOnCancel(t *testing.T) {
+	o := accessibility.Options{Page: onerender.Options{Width: 100, Height: 50, Fonts: testFonts(t)}}
+	f, err := accessibility.FromHTML(`<div id=x>hi</div>`, `div{width:30px;height:10px}`, o)
+	if err != nil || len(f.Nodes) == 0 {
+		t.Fatalf("FromHTML: %v, %d nodes", err, len(f.Nodes))
+	}
+	found := false
+	for _, n := range f.Nodes {
+		if n.Kind == accessibility.KindElement && n.Tag == "div" && n.Box.W == 30 {
+			found = true
+		}
+	}
+	if !found {
+		t.Error("the extra style sheet did not apply")
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	if _, err := accessibility.FromHTMLContext(ctx, `<div>hi</div>`, "", o); !errors.Is(err, context.Canceled) {
+		t.Errorf("cancelled FromHTMLContext returned %v", err)
+	}
+}
+
+func TestBackgroundIsAnNRGBA(t *testing.T) {
+	f, p := facts(t, `<style>body{margin:0;font:16px "Liberation Sans"} p{margin:0;background:#336699;color:#fff}</style><p id=p>hello</p>`, nil)
+	n := byID(t, f, p, "p")
+	if !n.HasBackground || n.Background != (color.NRGBA{R: 0x33, G: 0x66, B: 0x99, A: 255}) {
+		t.Errorf("background %v (has %v)", n.Background, n.HasBackground)
 	}
 }

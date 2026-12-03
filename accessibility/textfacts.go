@@ -1,6 +1,7 @@
 package accessibility
 
 import (
+	"image/color"
 	"math"
 	"strings"
 
@@ -100,13 +101,13 @@ type layerColor struct {
 // backdrop filter covers the point first, when a fill sits inside a closed
 // filter, mask or non-normal blend scope (those change pixels in ways one
 // colour cannot express), or when the scan limit is reached.
-func (b *builder) backgroundBehind(items []onerender.Item, t int, x, y float64) (RGB, bool) {
+func (b *builder) backgroundBehind(items []onerender.Item, t int, x, y float64) (color.NRGBA, bool) {
 	var stack []layerColor
 	limit := b.o.BackgroundScanLimit
 scan:
 	for j, steps := t-1, 0; j >= 0; j, steps = j-1, steps+1 {
 		if steps >= limit {
-			return RGB{}, false
+			return color.NRGBA{}, false
 		}
 		it := &items[j]
 		var c onerender.Color
@@ -117,7 +118,7 @@ scan:
 			}
 		case onerender.ItemImage, onerender.ItemSVG, onerender.ItemBackdropFilter:
 			if covers(it.Root, x, y) {
-				return RGB{}, false
+				return color.NRGBA{}, false
 			}
 			continue
 		default:
@@ -143,14 +144,14 @@ scan:
 			switch sc.Kind {
 			case onerender.ItemPushGroup:
 				if closed && sc.Blend != onerender.BlendNormal {
-					return RGB{}, false
+					return color.NRGBA{}, false
 				}
 				alpha *= sc.Opacity
 			case onerender.ItemPushMaskLayer:
 				continue scan // fills inside mask layers shape a mask only
 			case onerender.ItemPushFilter, onerender.ItemPushMask:
 				if closed {
-					return RGB{}, false
+					return color.NRGBA{}, false
 				}
 			}
 		}
@@ -172,7 +173,7 @@ scan:
 		}
 		r, g, bl = mix(l.r, r), mix(l.g, g), mix(l.b, bl)
 	}
-	return RGB{uint8(r), uint8(g), uint8(bl)}, true
+	return color.NRGBA{R: uint8(r), G: uint8(g), B: uint8(bl), A: 255}, true
 }
 
 // covers reports whether the half-open rectangle holds the point.

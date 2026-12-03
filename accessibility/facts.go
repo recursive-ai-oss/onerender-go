@@ -1,8 +1,11 @@
 package accessibility
 
 import (
+	"context"
 	"fmt"
+	"image/color"
 	"strconv"
+	"strings"
 
 	"recursiveai.org/go/onehtml"
 	"recursiveai.org/go/onerender"
@@ -22,8 +25,9 @@ const (
 	DefaultBackgroundScanLimit = 16384
 )
 
-// Options tune what [FromPage], [FromLayout] and [FromHTML] collect. The zero
-// value is valid: no computed styles, default limits.
+// Options tune what [FromPage], [FromLayout] and [FromHTML] collect. They are
+// passed by value and the zero value is valid: no computed styles, default
+// limits.
 type Options struct {
 	// Styles lists the computed properties to serialize on every element
 	// that has a box (see [StandardStyles]). A property the page does not
@@ -38,6 +42,11 @@ type Options struct {
 	// the bound is reached first the colour is left out. Zero means
 	// [DefaultBackgroundScanLimit].
 	BackgroundScanLimit int
+	// Page holds the page options [FromHTML] creates its page with: the
+	// viewport, fonts, resolver, base address, media preferences and limits.
+	// The zero value is a 1280 by 720 viewport with every registered font
+	// package. The other functions take a page you made and ignore it.
+	Page onerender.Options
 }
 
 // Kind says what a [Node] is.
@@ -53,11 +62,9 @@ const (
 	KindPseudo
 )
 
-// RGB is an opaque colour.
-type RGB struct{ R, G, B uint8 }
-
-// String serializes the colour as a browser does: rgb(r, g, b).
-func (c RGB) String() string {
+// FormatRGB serializes the colour as a browser does, ignoring alpha:
+// rgb(r, g, b).
+func FormatRGB(c color.NRGBA) string {
 	return "rgb(" + strconv.Itoa(int(c.R)) + ", " + strconv.Itoa(int(c.G)) + ", " + strconv.Itoa(int(c.B)) + ")"
 }
 
@@ -101,9 +108,11 @@ type Node struct {
 	HasText       bool
 	TextOpacity   float32
 	HasBackground bool
-	Background    RGB
+	Background    color.NRGBA
 
-	// Styles are the serialized computed values requested in [Options].
+	// Styles are the serialized computed values requested in [Options], by
+	// property name. Iterating a map has no fixed order; for a stable one
+	// walk [Options].Styles (or [StandardStyles]) and look each name up.
 	Styles map[string]string
 
 	// InputValue is the value of an input element (set with
@@ -129,58 +138,120 @@ type Node struct {
 // children, text nodes included.
 type Facts struct {
 	Nodes []Node
+
+	byID map[onerender.NodeID]int
+}
+
+func (f *Facts) index() {
+	f.byID = make(map[onerender.NodeID]int, len(f.Nodes))
+	for i := range f.Nodes {
+		if n := &f.Nodes[i]; n.Kind != KindPseudo {
+			f.byID[n.ID] = i
+		}
+	}
+}
+
+// Node returns the facts of the element or text node with the given id, or
+// false when the page has no such node. A pseudo-element has no id of its own
+// (it carries its host's); find those in [Facts.Nodes]. The pointer is valid
+// as long as the Facts value is, and the lookup is safe for concurrent use.
+func (f *Facts) Node(id onerender.NodeID) (*Node, bool) {
+	i, ok := f.byID[id]
+	if !ok {
+		return nil, false
+	}
+	return &f.Nodes[i], true
 }
 
 // FromPage lays the page out if needed, paints it, and returns its facts.
 // It is the whole happy path: load a document into a page, then call this.
 // The page's scroll offsets and interactive state (hover, focus, form
-// values) show in the facts. The page is not changed apart from laying out.
-func FromPage(p *onerender.Page, o *Options) (*Facts, error) {
+// values) show in the facts. The page is not changed apart from laying out:
+// the painting it does goes to a list of its own, and the page's diagnostics
+// are not touched.
+func FromPage(p *onerender.Page, o Options) (*Facts, error) {
+	return FromPageContext(context.Background(), p, o)
+}
+
+// FromPageContext is [FromPage] that stops when ctx is done and returns the
+// context's error. Layout and painting poll the context; collecting the facts
+// checks it between steps. A nil ctx never cancels.
+func FromPageContext(ctx context.Context, p *onerender.Page, o Options) (*Facts, error) {
+	if err := p.LayoutContext(ctx); err != nil {
+		return nil, err
+	}
 	l := onerender.NewDisplayList()
-	if err := p.Paint(l, onerender.PaintOptions{}); err != nil {
+	if err := p.PaintContext(ctx, l, onerender.PaintOptions{}); err != nil {
 		return nil, fmt.Errorf("accessibility: paint: %w", err)
 	}
-	return FromLayout(p, l, o)
+	return fromLayout(ctx, p, l, o)
 }
 
 // FromLayout returns the facts of a page that the host already laid out and
 // painted into l (with [onerender.Page.Paint] at the page's present scroll
 // offsets, no clipping to anything but the viewport). It reads the page and
 // the list and changes neither.
-func FromLayout(p *onerender.Page, l *onerender.DisplayList, o *Options) (*Facts, error) {
-	var opt Options
-	if o != nil {
-		opt = *o
-	}
+func FromLayout(p *onerender.Page, l *onerender.DisplayList, o Options) (*Facts, error) {
+	return fromLayout(context.Background(), p, l, o)
+}
+
+func fromLayout(ctx context.Context, p *onerender.Page, l *onerender.DisplayList, opt Options) (*Facts, error) {
 	if opt.MaxNodes <= 0 {
 		opt.MaxNodes = DefaultMaxNodes
 	}
 	if opt.BackgroundScanLimit <= 0 {
 		opt.BackgroundScanLimit = DefaultBackgroundScanLimit
 	}
+	if err := ctxErr(ctx); err != nil {
+		return nil, err
+	}
 	p.Layout()
 	b := &builder{p: p, t: p.Tree(), l: l, o: &opt}
 	if err := b.collect(); err != nil {
 		return nil, err
 	}
-	b.paintFacts()
-	b.textFacts()
-	b.styles()
-	return &Facts{Nodes: b.nodes}, nil
+	steps := []func(){b.paintFacts, b.textFacts, b.styles}
+	for _, step := range steps {
+		if err := ctxErr(ctx); err != nil {
+			return nil, err
+		}
+		step()
+	}
+	f := &Facts{Nodes: b.nodes}
+	f.index()
+	return f, nil
 }
 
-// FromHTML parses an HTML document, loads it into a new page with the page
-// options po and returns the facts of the laid-out result together with the
-// page, so the caller can query it further.
-func FromHTML(html []byte, po onerender.Options, o *Options) (*Facts, *onerender.Page, error) {
-	doc, err := onehtml.ParseBytes(html)
-	if err != nil {
-		return nil, nil, fmt.Errorf("accessibility: parse: %w", err)
+func ctxErr(ctx context.Context) error {
+	if ctx == nil {
+		return nil
 	}
+	return ctx.Err()
+}
+
+// FromHTML parses an HTML document with the extra author style sheet css
+// (either may be empty), loads it into a new page made with [Options].Page and
+// returns the facts of the laid-out result. Strings and options match the
+// one-call render in package render. A caller who wants to query the page
+// further loads the document into a page and calls [FromPage].
+func FromHTML(html, css string, o Options) (*Facts, error) {
+	return FromHTMLContext(context.Background(), html, css, o)
+}
+
+// FromHTMLContext is [FromHTML] that stops when ctx is done. Loading the
+// document is bounded by the page's limits and does not poll ctx.
+func FromHTMLContext(ctx context.Context, html, css string, o Options) (*Facts, error) {
+	if css != "" {
+		html += "<style>" + strings.ReplaceAll(css, "</", `<\/`) + "</style>"
+	}
+	doc, err := onehtml.ParseBytes([]byte(html))
+	if err != nil {
+		return nil, fmt.Errorf("accessibility: parse: %w", err)
+	}
+	po := o.Page
 	p := onerender.NewPage(po)
 	if err := p.LoadDocument(doc); err != nil {
-		return nil, nil, fmt.Errorf("accessibility: load: %w", err)
+		return nil, fmt.Errorf("accessibility: load: %w", err)
 	}
-	f, err := FromPage(p, o)
-	return f, p, err
+	return FromPageContext(ctx, p, o)
 }
