@@ -51,6 +51,11 @@ var pkgRegistry struct {
 // data modules call it from init, so importing a module for its side effect
 // is all a program does to make its fonts available to [NewRegisteredFonts].
 // It is safe for concurrent use.
+//
+// The registry is process-wide state, as for image.RegisterFormat: link font
+// packages from the main program only. A library that imports one changes
+// what every other caller of [NewRegisteredFonts] gets, so a library builds
+// its set with [NewFonts] and the package's Package function instead.
 func RegisterFontPackage(p FontPackage) {
 	pkgRegistry.mu.Lock()
 	defer pkgRegistry.mu.Unlock()
@@ -79,8 +84,10 @@ func RegisteredFontPackages() []FontPackage {
 	return out
 }
 
-// NewRegisteredFonts returns a [Fonts] holding every registered package. With
-// nothing imported it is empty.
+// NewRegisteredFonts returns a [Fonts] holding every registered package: what
+// the program linked, so the result changes when an import is added. With
+// nothing imported it is empty. Libraries should build their set with
+// [NewFonts].
 func NewRegisteredFonts() *Fonts {
 	f := &Fonts{}
 	for _, p := range RegisteredFontPackages() {
