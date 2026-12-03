@@ -107,5 +107,5 @@ func (p *Page) buildGridChildren(a *Box) {
 	flush()
 	a.Children = out
 	a.built = true
-	a.markDirty()
+	a.markKids()
 }

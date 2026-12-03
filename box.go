@@ -1,8 +1,7 @@
 package onerender
 
-import "reflect"
-
-func styleEq(a, b *Style) bool { return reflect.DeepEqual(a, b) }
+// styleEq reports whether two computed styles hold the same values.
+func styleEq(a, b *Style) bool { return a == b || a != nil && b != nil && eqStyle(a, b) }
 
 // BoxKind is the kind of a box of the box tree.
 type BoxKind uint8
@@ -26,6 +25,15 @@ const (
 // whose styled node or descendants changed are laid out again. Fields are
 // read-only for callers.
 type Box struct {
+	tmemo *cellMemo // the last layout of a table cell
+	// tmodel is the grid model of a table box, kept while no box it was
+	// built from has changed.
+	tmodel *tblModel
+	// ver counts the changes marked on the box itself; a cached structure
+	// that read the box is stale when it differs.
+	ver uint64
+	// kver counts the times its children were made again.
+	kver uint64
 	// Kind is what the box is.
 	Kind BoxKind
 	// Node is the styled node the box was made for; anonymous boxes have
@@ -76,6 +84,18 @@ type Box struct {
 }
 
 func (b *Box) markDirty() {
+	b.ver++
+	b.markDirtyFlags()
+}
+
+// markKids marks a box whose children were made again; a structure that read
+// only the box's own style or attributes is still good.
+func (b *Box) markKids() {
+	b.kver++
+	b.markDirtyFlags()
+}
+
+func (b *Box) markDirtyFlags() {
 	b.dirty = true
 	b.intr.valid = false
 	b.cache.valid, b.cache2.valid = false, false
@@ -215,6 +235,10 @@ func (p *Page) noteDirty(id NodeID, f uint8) {
 		if box != nil && id == t.root {
 			ns := p.rootStyle()
 			if !styleEq(box.Style, ns) {
+				if box.built && (box.Style.IsGridContainer() != ns.IsGridContainer() || box.Style.IsFlexContainer() != ns.IsFlexContainer()) {
+					// The children of a grid or flex container are blockified items.
+					p.queueRebuild(box)
+				}
 				box.Style = ns
 				box.markDirty()
 				if box.built && hasInheritingChildren(box) {
@@ -603,7 +627,7 @@ func (p *Page) buildChildren(a *Box) {
 		a.Children = p.fixTableChildren(a, a.Children)
 	}
 	a.built = true
-	a.markDirty()
+	a.markKids()
 }
 
 // styleOwner returns the nearest element ancestor id of a text node.

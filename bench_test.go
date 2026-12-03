@@ -245,7 +245,7 @@ func benchDocEdit(b *testing.B, edit func(ed *onehtml.Editor, doc *onehtml.Docum
 		edit(ed, doc, flip)
 		cs := ed.Commit()
 		doc = cs.New
-		if err := p.Update(doc, cs); err != nil {
+		if _, err := p.Update(doc, cs); err != nil {
 			b.Fatal(err)
 		}
 		p.Layout()

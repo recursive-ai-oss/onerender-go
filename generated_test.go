@@ -241,7 +241,7 @@ func TestMarkerFollowsDisplayChange(t *testing.T) {
 		t.Fatal(err)
 	}
 	cs := ed.Commit()
-	if err := p.Update(cs.New, cs); err != nil {
+	if _, err := p.Update(cs.New, cs); err != nil {
 		t.Fatal(err)
 	}
 	p.Layout()

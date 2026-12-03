@@ -153,7 +153,7 @@ func TestCompositorTransitionAfterEdit(t *testing.T) {
 		t.Fatal(err)
 	}
 	cs := ed.Commit()
-	if err := p.Update(cs.New, cs); err != nil {
+	if _, err := p.Update(cs.New, cs); err != nil {
 		t.Fatal(err)
 	}
 	l := paintList(t, p)
@@ -238,7 +238,7 @@ func TestCompositorPatchedEqualsFullRecompute(t *testing.T) {
 						t.Fatal(err)
 					}
 					cs := ed.Commit()
-					if err := pg.Update(cs.New, cs); err != nil {
+					if _, err := pg.Update(cs.New, cs); err != nil {
 						t.Fatal(err)
 					}
 				}

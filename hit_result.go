@@ -32,7 +32,8 @@ func (p *Page) HitTest(x, y float64) (HitResult, bool) {
 	if p.root == nil || x < 0 || y < 0 || math.Round(x) >= p.opts.Width || math.Round(y) >= p.opts.Height {
 		return HitResult{}, false
 	}
-	w := &hitWalk{p: p}
+	w := p.hit.get(p)
+	defer p.hit.put(w)
 	w.buildContext(p.root, 0, 0, identityAffine, nil, &w.list.items, nil)
 	res := HitResult{Element: NoNode, Text: NoNode, LocalX: x, LocalY: y}
 	for i := len(w.list.items) - 1; i >= 0; i-- {

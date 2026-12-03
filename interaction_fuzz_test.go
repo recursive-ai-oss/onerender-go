@@ -100,7 +100,7 @@ func playFuzz(tb testing.TB, data []byte) string {
 			}
 			cs := ed.Commit()
 			doc = cs.New
-			if err := p.Update(doc, cs); err != nil {
+			if _, err := p.Update(doc, cs); err != nil {
 				tb.Fatalf("Update: %v", err)
 			}
 		}

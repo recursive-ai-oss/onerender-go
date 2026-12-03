@@ -112,10 +112,7 @@ func (g *propGen) live(b *Builder) (BuildNode, bool) {
 	return BuildNode{}, false
 }
 
-// element picks a live element other than the root: editing the root's own
-// inherited properties after layout is left out until the incremental
-// restyle of the root's text is fixed in the engine (the same edit on a
-// loaded document shows it too).
+// element picks a live element; the root too when rootEdits is set.
 func (g *propGen) element(b *Builder) (BuildNode, bool) {
 	for tries := 0; tries < 8; tries++ {
 		if n, ok := g.live(b); ok && !b.IsText(n) && (g.rootEdits || n != b.Root()) {
@@ -242,19 +239,19 @@ var propNoControls = false
 
 func runBuilderPropertyT(t propTB, fonts *Fonts, seed int64, steps int) {
 	opts := Options{Width: 400, Height: 300, Fonts: fonts}
-	g := &propGen{r: rand.New(rand.NewSource(seed)), noControls: propNoControls}
+	g := &propGen{r: rand.New(rand.NewSource(seed)), noControls: propNoControls, rootEdits: true}
 	b := NewBuilder(opts)
 	for i := 0; i < steps; i++ {
 		for k := 1 + g.r.Intn(3); k > 0; k-- {
 			g.step(b)
 		}
-		if err := b.Flush(); err != nil {
+		if _, err := b.Flush(); err != nil {
 			t.Fatalf("seed %d step %d: Flush: %v", seed, i, err)
 		}
 		got := dumpGeometry(b.Page())
 		gotList := dumpList(b.Page())
 		fresh := copyBuilder(t, b, opts)
-		if err := fresh.Flush(); err != nil {
+		if _, err := fresh.Flush(); err != nil {
 			t.Fatalf("seed %d step %d: fresh Flush: %v", seed, i, err)
 		}
 		if want := dumpGeometry(fresh.Page()); got != want {
@@ -268,16 +265,12 @@ func runBuilderPropertyT(t propTB, fonts *Fonts, seed int64, steps int) {
 
 // TestBuilderIncrementalEqualsFull compares the page after incremental
 // flushes with a fresh build, box for box and item for item. The short run
-// covers the seeds the engine's incremental layout already gets right; the
-// full run takes more and still fails on edits the engine does not relay out
-// (a width change of an inline-block inside an inline, a position change of
-// a float, a root font-size change), which the same edits on a loaded
-// document show too.
+// runs fewer seeds without controls; the full run adds controls and more seeds.
 func TestBuilderIncrementalEqualsFull(t *testing.T) {
 	seeds, steps := 100, 14
 	propNoControls = true
 	if !testing.Short() {
-		seeds, steps = 400, 20
+		seeds, steps = 1000, 20
 		propNoControls = false
 	}
 	defer func() { propNoControls = false }()
@@ -328,11 +321,11 @@ func TestBuilderShadowEqualsFresh(t *testing.T) {
 			for k := 1 + g.r.Intn(3); k > 0; k-- {
 				g.step(b)
 			}
-			if err := b.Flush(); err != nil {
+			if _, err := b.Flush(); err != nil {
 				t.Fatalf("seed %d step %d: Flush: %v", seed, i, err)
 			}
 			fresh := copyBuilder(t, b, opts)
-			if err := fresh.Flush(); err != nil {
+			if _, err := fresh.Flush(); err != nil {
 				t.Fatalf("seed %d step %d: fresh Flush: %v", seed, i, err)
 			}
 			if got, want := dumpShadow(b), dumpShadow(fresh); got != want {
@@ -401,11 +394,11 @@ func TestBuilderControlEditsEqualFresh(t *testing.T) {
 	}
 	check := func(what string) {
 		t.Helper()
-		if err := b.Flush(); err != nil {
+		if _, err := b.Flush(); err != nil {
 			t.Fatal(err)
 		}
 		fresh := copyBuilder(t, b, opts)
-		if err := fresh.Flush(); err != nil {
+		if _, err := fresh.Flush(); err != nil {
 			t.Fatal(err)
 		}
 		if got, want := dumpGeometry(b.Page()), dumpGeometry(fresh.Page()); got != want {

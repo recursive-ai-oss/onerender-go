@@ -325,8 +325,15 @@ func (p *Page) reconcileChildren(id NodeID, kids []onehtml.Node) (created []oneh
 // follows the change set (children, text, attributes) and takes the new style
 // of every element whose computed style changed, so [Page.Layout] relays out
 // only what the edit reached. A change set that does not start at the loaded
-// document loads newDoc afresh.
-func (p *Page) Update(newDoc *onehtml.Document, cs *onehtml.ChangeSet) error {
+// document loads newDoc afresh. The [Change] says what a host loop has to
+// redo; it is [ChangeNone] when the edit did not reach anything that shows.
+func (p *Page) Update(newDoc *onehtml.Document, cs *onehtml.ChangeSet) (Change, error) {
+	m := p.markFrame()
+	err := p.update(newDoc, cs)
+	return p.changeSince(m), err
+}
+
+func (p *Page) update(newDoc *onehtml.Document, cs *onehtml.ChangeSet) error {
 	if p.doc == nil || p.styles == nil || cs == nil {
 		return p.LoadDocument(newDoc, p.userOpts()...)
 	}
@@ -576,6 +583,11 @@ func (p *Page) freeStyled(id NodeID) {
 		if int(n) < len(p.nodeDOM) {
 			p.nodeDOM[n] = -1
 		}
+		if p.forms != nil {
+			// Control state is keyed by node id, and ids are reused: a stale
+			// entry would later free the new owner's children.
+			delete(p.forms.ctls, n)
+		}
 		if int(n) < len(p.boxOf) {
 			p.boxOf[n] = nil
 		}
@@ -609,19 +621,41 @@ func (p *Page) restyleChanged(force bool, extra map[int]bool) {
 		if prev := p.csOf[idx]; !force && !extra[idx] && prev != nil && *prev == *cs {
 			continue
 		}
+		// Depth and parent are the document's: a moved element's styled parent
+		// is still the old one until the children are reconciled, and its
+		// inherited properties come from the new parent.
 		d := 0
-		for a := t.nodes[id].parent; a != NoNode && d < 100000; a = t.nodes[a].parent {
+		for a := n.Parent(); a.Valid() && d < 100000; a = a.Parent() {
 			d++
 		}
 		changed = append(changed, chg{idx, d, cs})
 	}
 	// Parents first: a child's typed style reads its parent's.
 	slices.SortStableFunc(changed, func(a, b chg) int { return a.depth - b.depth })
+	var deferred map[int]bool
 	for _, c := range changed {
 		id := p.domNode[c.idx]
-		p.csOf[c.idx] = c.cs
 		n := p.doc.NodeAt(c.idx)
-		p.setElementStyle(id, p.styleOf(n, c.cs, t.nodes[id].parent), n)
+		parent := t.nodes[id].parent
+		if pn := n.Parent(); pn.Valid() && pn.Kind() == onehtml.ElementNode {
+			pid := NoNode
+			if pn.Index() < len(p.domNode) {
+				pid = p.domNode[pn.Index()]
+			}
+			if pid == NoNode || !t.valid(pid) || deferred[pn.Index()] {
+				// The new parent has no styled node yet, so the style the
+				// element inherits is not known; the walk over the new
+				// subtree that creates the parent styles this element too.
+				if deferred == nil {
+					deferred = map[int]bool{}
+				}
+				deferred[c.idx] = true
+				continue
+			}
+			parent = pid
+		}
+		p.csOf[c.idx] = c.cs
+		p.setElementStyle(id, p.styleOf(n, c.cs, parent), n)
 	}
 }
 

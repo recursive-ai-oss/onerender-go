@@ -30,7 +30,7 @@ func ExampleBuilder() {
 	b.SetControl(box, onerender.Control{Kind: onerender.ControlCheckbox, States: onerender.ControlChecked})
 	b.SetProperty(box, "display", "block")
 
-	if err := b.Flush(); err != nil {
+	if _, err := b.Flush(); err != nil {
 		panic(err)
 	}
 	page := b.Page()
@@ -41,7 +41,7 @@ func ExampleBuilder() {
 
 	// An edit changes one property; Flush lays out only what it touched.
 	b.SetProperty(card, "width", "120px")
-	_ = b.Flush()
+	_, _ = b.Flush()
 	r, _ := page.BoundingClientRect(b.NodeID(field))
 	fmt.Println("field after resize:", r)
 	// Output:
@@ -59,9 +59,9 @@ func ExampleBuilder_EditDeclaration() {
 	n, _ := b.AddElement(root, "div")
 	b.SetProperty(n, "display", "block")
 	b.SetProperty(n, "height", "10px")
-	_ = b.Flush()
+	_, _ = b.Flush()
 	b.EditDeclaration(n, func(d *onerender.Declaration) { d.Set("height", "40px") })
-	_ = b.Flush()
+	_, _ = b.Flush()
 	r, _ := b.Page().BoundingClientRect(b.NodeID(n))
 	fmt.Println(r.H)
 	// Output: 40

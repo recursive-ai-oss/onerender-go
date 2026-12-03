@@ -92,7 +92,7 @@ func runMutation(t *testing.T, seed int64, sets int) {
 		if g.r.Intn(4) == 0 {
 			if nd, cs := replaceSheet(doc, mutSheets[g.r.Intn(len(mutSheets))]); nd != nil {
 				doc = nd
-				if err := inc.Update(doc, cs); err != nil {
+				if _, err := inc.Update(doc, cs); err != nil {
 					t.Fatalf("seed %d set %d: Update: %v", seed, i, err)
 				}
 				what = append(what, "sheet")
@@ -101,7 +101,7 @@ func runMutation(t *testing.T, seed int64, sets int) {
 		}
 		if nd, cs, ops := g.randomEdits(doc, 3); nd != nil {
 			doc = nd
-			if err := inc.Update(doc, cs); err != nil {
+			if _, err := inc.Update(doc, cs); err != nil {
 				t.Fatalf("seed %d set %d: Update: %v", seed, i, err)
 			}
 			what = append(what, fmt.Sprintf("edits %+v", ops))

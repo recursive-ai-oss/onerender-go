@@ -189,7 +189,7 @@ func FuzzChangeSets(f *testing.F) {
 			if err == nil && ed.HasPending() {
 				cs := ed.Commit()
 				doc = cs.New
-				if err := p.Update(doc, cs); err != nil && err != ErrNoRoot {
+				if _, err := p.Update(doc, cs); err != nil && err != ErrNoRoot {
 					t.Fatalf("Update: %v", err)
 				}
 			} else {

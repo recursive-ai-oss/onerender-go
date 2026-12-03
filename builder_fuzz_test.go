@@ -81,7 +81,7 @@ func playBuilder(t testing.TB, cmds string) string {
 		case 11:
 			b.SetStates(n, NodeStates(a))
 		case 12:
-			if err := b.Flush(); err != nil {
+			if _, err := b.Flush(); err != nil {
 				t.Fatalf("Flush: %v", err)
 			}
 		case 13:
@@ -95,7 +95,7 @@ func playBuilder(t testing.TB, cmds string) string {
 			b.Invalidate(n)
 		}
 	}
-	if err := b.Flush(); err != nil {
+	if _, err := b.Flush(); err != nil {
 		t.Fatalf("Flush: %v", err)
 	}
 	if b.Count() > 400 {

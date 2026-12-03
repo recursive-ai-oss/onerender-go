@@ -158,7 +158,7 @@ func editDiffFonts(tb testing.TB, fonts *Fonts, src string, edit func(ed *onehtm
 	ed := doc.Edit()
 	edit(ed, doc)
 	cs := ed.Commit()
-	if err := inc.Update(cs.New, cs); err != nil {
+	if _, err := inc.Update(cs.New, cs); err != nil {
 		tb.Fatal(err)
 	}
 	inc.Layout()

@@ -2,6 +2,7 @@ package onerender
 
 import (
 	"math"
+	"slices"
 	"sort"
 	"unicode/utf8"
 
@@ -159,7 +160,7 @@ func (c *layoutCtx) buildPara(b *Box, in inlineIn, measureOnly bool) *para {
 // the ::first-line properties laid over the styles that inherit them. ref is
 // the plain paragraph, whose atomic inline boxes the variant reuses.
 func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay *Style, ref *para) *para {
-	pa := &para{dir: in.dir}
+	pa := c.p.getPara(in.dir)
 	styled := map[*Style]*Style(nil)
 	styleOf := func(s *Style) *Style {
 		if overlay == nil {
@@ -371,7 +372,7 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 		return pa
 	}
 	c.ts.bidi.Resolve(ps, dir)
-	pa.levels = append([]onefont.BidiLevel(nil), c.ts.bidi.Levels()...)
+	pa.levels = append(pa.levels[:0], c.ts.bidi.Levels()...)
 	// Characters rule X9 removes (joiners, soft hyphens, other format
 	// controls) have no level of their own; they take the level of the
 	// character before them so that they stay inside its run and its shaping.
@@ -392,7 +393,8 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 			}
 		}
 	}
-	pa.runeIdx = make([]int32, len(ps)+1)
+	pa.runeIdx = slices.Grow(pa.runeIdx[:0], len(ps)+1)[:len(ps)+1]
+	clear(pa.runeIdx)
 	ri := int32(0)
 	for i := 0; i < len(ps); {
 		_, n := utf8.DecodeRuneInString(ps[i:])
@@ -403,7 +405,8 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 		ri++
 	}
 	pa.runeIdx[len(ps)] = ri
-	pa.brk = make([]uint8, len(ps)+1)
+	pa.brk = slices.Grow(pa.brk[:0], len(ps)+1)[:len(ps)+1]
+	clear(pa.brk)
 	c.ts.breaks = c.ts.seg.AppendLineBreaks(c.ts.breaks[:0], ps)
 	for _, lb := range c.ts.breaks {
 		if lb.Pos <= len(ps) {
@@ -780,7 +783,34 @@ func (c *layoutCtx) layoutInline(b *Box, in inlineIn) inlineOut {
 		pf = c.buildParaWith(b, in, false, in.first.line, pa)
 		c.buildAtoms(pf)
 	}
-	return c.breakLines(b, pa, in, pf)
+	out := c.breakLines(b, pa, in, pf)
+	c.p.putPara(pa)
+	c.p.putPara(pf)
+	return out
+}
+
+// getPara returns an empty paragraph, reusing the storage of one a layout
+// finished with. A paragraph is only used while its block is laid out; the
+// lines it makes copy what they keep.
+func (p *Page) getPara(dir Direction) *para {
+	if n := len(p.paras); n > 0 {
+		pa := p.paras[n-1]
+		p.paras = p.paras[:n-1]
+		pa.dir = dir
+		return pa
+	}
+	return &para{dir: dir}
+}
+
+// putPara hands a paragraph back; nil is ignored.
+func (p *Page) putPara(pa *para) {
+	if pa == nil || len(p.paras) >= 16 {
+		return
+	}
+	clear(pa.items)
+	clear(pa.atoms)
+	*pa = para{ps: pa.ps[:0], items: pa.items[:0], brk: pa.brk[:0], atoms: pa.atoms[:0], levels: pa.levels[:0], runeIdx: pa.runeIdx[:0]}
+	p.paras = append(p.paras, pa)
 }
 
 // firstLineResume returns the index in the plain paragraph real of the atom

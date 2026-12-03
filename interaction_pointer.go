@@ -185,7 +185,16 @@ func (p *Page) crossing(from, to NodeID, e ptrEvent, kinds int) {
 // a listbox row; the release that follows on the same element is a click,
 // which activates checkboxes, radio buttons and buttons. A touch pointer
 // makes its mouse events when it lifts.
-func (p *Page) Pointer(in PointerInput) {
+//
+// It returns what the call changed, so a host loop can skip painting after a
+// [ChangeNone].
+func (p *Page) Pointer(in PointerInput) Change {
+	m := p.markFrame()
+	p.pointer(in)
+	return p.changeSince(m)
+}
+
+func (p *Page) pointer(in PointerInput) {
 	st := p.in()
 	if in.PointerType == "" {
 		in.PointerType = "mouse"

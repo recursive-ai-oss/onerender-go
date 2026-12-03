@@ -37,7 +37,16 @@ type WheelInput struct {
 // ancestor scroll container that can still move in the direction of the
 // delta, or the viewport (UI Events section 3.4; CSS Overflow 3 section 3).
 // The user scrolls only axes whose overflow is scroll or auto.
-func (p *Page) Wheel(in WheelInput) {
+//
+// It returns what the call changed, so a host loop can skip painting after a
+// [ChangeNone].
+func (p *Page) Wheel(in WheelInput) Change {
+	m := p.markFrame()
+	p.wheel(in)
+	return p.changeSince(m)
+}
+
+func (p *Page) wheel(in WheelInput) {
 	st := p.in()
 	t := p.hitElement(in.X, in.Y)
 	dx, dy := in.DX, in.DY

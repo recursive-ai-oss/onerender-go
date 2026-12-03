@@ -2,6 +2,7 @@ package onerender
 
 import (
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -49,7 +50,24 @@ type fontSet struct {
 	diag   func(DiagnosticKind, string)
 	sig    string          // the @font-face rules, to tell whether they changed
 	sigEnv css.Environment // the media environment they were chosen under
-	root   *Style          // the root element's style, for rex, rch, rcap, ric and rlh
+	memo   [8]chainMemo    // the chains asked for last, so a repeat lookup builds no key
+	memoAt int
+	root   *Style // the root element's style, for rex, rch, rcap, ric and rlh
+}
+
+// chainMemo remembers the chain resolved for one set of font properties.
+type chainMemo struct {
+	fam     []string
+	weight  float64
+	style   FontStyle
+	stretch float64
+	size    float64
+	angle   float64
+	adjust  FontSizeAdjust
+	region  string // cjkRegion of the language
+	vars    []FontVariation
+	noOpsz  bool
+	chain   *fontChain
 }
 
 func newFontSet(host *Fonts) *fontSet {
@@ -317,7 +335,22 @@ func weightRank(f *FontFace, w float64) [2]float64 {
 func (s *fontSet) resolve(st *Style) *fontChain {
 	if s.gen != s.host.gen {
 		s.chains, s.sized, s.gen = nil, nil, s.host.gen
+		s.memo = [8]chainMemo{}
 	}
+	region := cjkRegion(st.Lang)
+	for i := range s.memo {
+		m := &s.memo[(s.memoAt+len(s.memo)-i)%len(s.memo)]
+		if m.chain != nil && m.weight == st.FontWeight && m.style == st.FontStyle && m.stretch == st.FontStretch && m.size == st.FontSize && m.angle == st.FontObliqueAngle && m.adjust == st.FontSizeAdjust && m.noOpsz == st.FontOpticalNone && m.region == region && slices.Equal(m.fam, st.FontFamily) && slices.Equal(m.vars, st.FontVariations) {
+			return m.chain
+		}
+	}
+	c := s.resolveSlow(st)
+	s.memoAt = (s.memoAt + 1) % len(s.memo)
+	s.memo[s.memoAt] = chainMemo{slices.Clone(st.FontFamily), st.FontWeight, st.FontStyle, st.FontStretch, st.FontSize, st.FontObliqueAngle, st.FontSizeAdjust, region, slices.Clone(st.FontVariations), st.FontOpticalNone, c}
+	return c
+}
+
+func (s *fontSet) resolveSlow(st *Style) *fontChain {
 	var kb strings.Builder
 	for _, n := range st.FontFamily {
 		kb.WriteString(n)

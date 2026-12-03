@@ -79,7 +79,7 @@ func BenchmarkAnimationTransitionStart(b *testing.B) {
 		ed := doc.Edit()
 		_ = ed.SetAttribute(el, "class", cls[i%2])
 		cs := ed.Commit()
-		if err := p.Update(cs.New, cs); err != nil {
+		if _, err := p.Update(cs.New, cs); err != nil {
 			b.Fatal(err)
 		}
 		doc, el = cs.New, cs.New.DocumentElement().LastChild().FirstChild()

@@ -34,6 +34,19 @@ type tblCell struct {
 	frag    *Fragment
 	valign  uint8 // 0 baseline, 1 top, 2 middle, 3 bottom
 	hidden  bool  // in collapsed columns only
+
+	// nat is the cell's own layout at its column width, before the row
+	// stretches it; reused marks that it came from the cell's memo, so frag is
+	// the fragment of the last layout in its stretched state.
+	nat    cellNat
+	reused bool
+
+	// measured keeps the width constraints between layouts: the raw content
+	// widths, percentage basis and style version they were computed from.
+	measured     bool
+	rawMn, rawMx float64
+	basis        float64
+	styleVer     uint64
 }
 
 type tblRow struct {
@@ -76,6 +89,89 @@ type tblModel struct {
 	// in top, right, bottom, left order
 	edgeHalf [4]float64
 	hE, vE   []bEdge
+
+	// deps lists every box the model was read from with its version at the
+	// time; collapsedTable is the table's flag after the borders were
+	// resolved; inUse is set while a layout or measure works on the model.
+	deps           []boxVer
+	collapsedTable bool
+	inUse          bool
+}
+
+// boxVer pins a box at the version the model read it.
+type boxVer struct {
+	b         *Box
+	ver, kver uint64
+	cell      bool // only its own style and attributes were read, not its children
+}
+
+// collectDeps records the table box and every box the model reads: its
+// children, the children of row groups and column groups, and the cells.
+func (m *tblModel) collectDeps() {
+	b := m.tb
+	add := func(x *Box) { m.deps = append(m.deps, boxVer{x, x.ver, x.kver, false}) }
+	addRow := func(r *Box) {
+		add(r)
+		for _, cell := range r.Children {
+			m.deps = append(m.deps, boxVer{cell, cell.ver, 0, true})
+		}
+	}
+	add(b)
+	for _, ch := range b.Children {
+		d := ch.Style.Display
+		switch {
+		case d == DisplayTableRow:
+			addRow(ch)
+		case isTableRowGroup(d):
+			add(ch)
+			for _, r := range ch.Children {
+				if r.Style.Display == DisplayTableRow {
+					addRow(r)
+				} else {
+					add(r)
+				}
+			}
+		case d == DisplayTableColumnGroup:
+			add(ch)
+			for _, col := range ch.Children {
+				add(col)
+			}
+		default:
+			add(ch)
+		}
+	}
+}
+
+// fresh reports whether no box the model was read from changed since.
+func (m *tblModel) fresh() bool {
+	for i := range m.deps {
+		d := &m.deps[i]
+		if d.b.ver != d.ver || !d.cell && d.b.kver != d.kver {
+			return false
+		}
+	}
+	return true
+}
+
+// reset clears what a layout leaves in the model, so it is used again as
+// built.
+func (m *tblModel) reset() {
+	for i := range m.cells {
+		cl := &m.cells[i]
+		// The width constraints stay; tableCellMeasure checks them again.
+		keep := *cl
+		*cl = tblCell{box: keep.box, row: keep.row, col: keep.col, rs: keep.rs, cs: keep.cs, fixedW: keep.fixedW, pct: keep.pct, maxW: keep.maxW,
+			mn: keep.mn, mx: keep.mx, minW: keep.minW, measured: keep.measured, rawMn: keep.rawMn, rawMx: keep.rawMx, basis: keep.basis, styleVer: keep.styleVer}
+	}
+	for i := range m.rows {
+		m.rows[i].frag = nil
+	}
+	for i := range m.groups {
+		m.groups[i].y, m.groups[i].h = 0, 0
+	}
+	for i := range m.cols {
+		m.cols[i].w = 0
+	}
 }
 
 type colGroupSpan struct {

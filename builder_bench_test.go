@@ -62,7 +62,7 @@ func uiBuilder(tb testing.TB, rows int) (*Builder, []BuildNode) {
 // BenchmarkBuilderBuildLayout builds a 1,000-node tree and lays it out.
 func BenchmarkBuilderBuildLayout(b *testing.B) {
 	bl, _ := uiBuilder(b, 125)
-	if err := bl.Flush(); err != nil {
+	if _, err := bl.Flush(); err != nil {
 		b.Fatal(err)
 	}
 	if n := bl.Count(); n < 1000 {
@@ -71,7 +71,7 @@ func BenchmarkBuilderBuildLayout(b *testing.B) {
 	b.ReportAllocs()
 	for b.Loop() {
 		bl, _ := uiBuilder(b, 125)
-		if err := bl.Flush(); err != nil {
+		if _, err := bl.Flush(); err != nil {
 			b.Fatal(err)
 		}
 	}
@@ -81,7 +81,7 @@ func BenchmarkBuilderBuildLayout(b *testing.B) {
 // paints: the interactive path of a built UI.
 func BenchmarkBuilderStyleEdit(b *testing.B) {
 	bl, rows := uiBuilder(b, 125)
-	if err := bl.Flush(); err != nil {
+	if _, err := bl.Flush(); err != nil {
 		b.Fatal(err)
 	}
 	l := NewDisplayList()
@@ -103,7 +103,7 @@ func BenchmarkBuilderStyleEdit(b *testing.B) {
 		}
 		flip = !flip
 		bl.SetProperty(rows[60], "height", h)
-		if err := bl.Flush(); err != nil {
+		if _, err := bl.Flush(); err != nil {
 			b.Fatal(err)
 		}
 		if err := bl.Page().Paint(l, PaintOptions{}); err != nil {
@@ -116,7 +116,7 @@ func BenchmarkBuilderStyleEdit(b *testing.B) {
 // declared state style, then layout and paint.
 func BenchmarkBuilderHoverEdit(b *testing.B) {
 	bl, rows := uiBuilder(b, 125)
-	if err := bl.Flush(); err != nil {
+	if _, err := bl.Flush(); err != nil {
 		b.Fatal(err)
 	}
 	l := NewDisplayList()
@@ -129,7 +129,7 @@ func BenchmarkBuilderHoverEdit(b *testing.B) {
 			s = StateHover
 		}
 		bl.SetStates(rows[60], s)
-		if err := bl.Flush(); err != nil {
+		if _, err := bl.Flush(); err != nil {
 			b.Fatal(err)
 		}
 		if err := bl.Page().Paint(l, PaintOptions{}); err != nil {
@@ -142,7 +142,7 @@ func BenchmarkBuilderHoverEdit(b *testing.B) {
 // paint: the cost of applying the edit and laying out what it touched.
 func BenchmarkBuilderStyleEditFlush(b *testing.B) {
 	bl, rows := uiBuilder(b, 125)
-	if err := bl.Flush(); err != nil {
+	if _, err := bl.Flush(); err != nil {
 		b.Fatal(err)
 	}
 	b.ReportAllocs()
@@ -154,7 +154,7 @@ func BenchmarkBuilderStyleEditFlush(b *testing.B) {
 		}
 		flip = !flip
 		bl.SetProperty(rows[60], "height", h)
-		if err := bl.Flush(); err != nil {
+		if _, err := bl.Flush(); err != nil {
 			b.Fatal(err)
 		}
 	}

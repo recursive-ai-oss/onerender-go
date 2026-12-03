@@ -67,12 +67,11 @@ func (q *painter) paintText(op *paintOp) {
 				}
 				r = &t
 			}
-			xs := make([]float64, len(r.Glyphs))
+			xs, cl := q.pool.glyphBufs(len(r.Glyphs))
 			var ys []float64
 			if r.OffsetY != nil {
 				ys = r.OffsetY
 			}
-			cl := make([]int32, len(r.Glyphs))
 			x := 0.0
 			for i := range r.Glyphs {
 				xs[i] = x
@@ -107,8 +106,7 @@ func (q *painter) paintText(op *paintOp) {
 					ecol = cst.Color
 				}
 			}
-			xs := make([]float64, len(er.Glyphs))
-			cl := make([]int32, len(er.Glyphs))
+			xs, cl := q.pool.glyphBufs(len(er.Glyphs))
 			w := 0.0
 			for i := range er.Glyphs {
 				xs[i] = w
@@ -145,7 +143,7 @@ type decoRef struct {
 // of the box and of every ancestor up to the block container that sets them
 // (text-decoration propagates to in-flow inline descendants).
 func (q *painter) decorationsOf(b *Box) []decoRef {
-	var out []decoRef
+	out := q.pool.decos[:0]
 	for a := b; a != nil; a = a.Parent {
 		if a.Style != nil && a.Style.Paint.Deco.Lines != 0 {
 			out = append(out, decoRef{a.Node, &a.Style.Paint.Deco})
@@ -160,6 +158,7 @@ func (q *painter) decorationsOf(b *Box) []decoRef {
 	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
 		out[i], out[j] = out[j], out[i]
 	}
+	q.pool.decos = out
 	return out
 }
 

@@ -39,7 +39,16 @@ func (p *Page) keyTarget() NodeID {
 // that makes a character and then does what the key does: moves focus on Tab,
 // edits text, toggles a checkbox or radio button, steps a slider, changes a
 // select's selection, scrolls the page, and so on (UI Events section 3.7).
-func (p *Page) KeyDown(k KeyInput) {
+//
+// It returns what the call changed, so a host loop can skip painting after a
+// [ChangeNone].
+func (p *Page) KeyDown(k KeyInput) Change {
+	m := p.markFrame()
+	p.keyDown(k)
+	return p.changeSince(m)
+}
+
+func (p *Page) keyDown(k KeyInput) {
 	st := p.in()
 	st.lastKey = true
 	if k.Code == "" {
@@ -81,7 +90,16 @@ func (p *Page) composing(id NodeID) bool {
 
 // KeyUp delivers a key release (and the activation a Space or Enter key
 // performs on release).
-func (p *Page) KeyUp(k KeyInput) {
+//
+// It returns what the call changed, so a host loop can skip painting after a
+// [ChangeNone].
+func (p *Page) KeyUp(k KeyInput) Change {
+	m := p.markFrame()
+	p.keyUp(k)
+	return p.changeSince(m)
+}
+
+func (p *Page) keyUp(k KeyInput) {
 	st := p.in()
 	if k.Code == "" {
 		k.Code = defaultCode(k.Key)
