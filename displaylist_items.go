@@ -283,15 +283,18 @@ func (l *DisplayList) DrawGlyphRun(id ItemID, s GlyphRunSpec) error {
 }
 
 func (l *DisplayList) filterCheck(ops []FilterOp) error {
-	if len(ops) == 0 || len(ops) > MaxFilterOps {
-		return fmt.Errorf("%w: a filter chain has 1 to %d operations", ErrStructure, MaxFilterOps)
+	if len(ops) == 0 {
+		return fmt.Errorf("%w: a filter chain has at least one operation", ErrStructure)
+	}
+	if len(ops) > MaxFilterOps {
+		return fmt.Errorf("%w: a filter chain has at most %d operations", ErrLimit, MaxFilterOps)
 	}
 	for _, o := range ops {
 		if !okCoord(o.A) || !okCoord(o.B) || !okCoord(o.C) || o.Kind > FilterDropShadow {
 			return fmt.Errorf("%w: filter operation", ErrRange)
 		}
-		if (o.Kind == FilterBlur && o.A > 4096) || o.C > 4096 {
-			return fmt.Errorf("%w: blur radius above 4096", ErrRange)
+		if (o.Kind == FilterBlur && o.A > MaxBlur) || o.C > MaxBlur {
+			return fmt.Errorf("%w: blur radius above %d", ErrLimit, MaxBlur)
 		}
 	}
 	return nil
@@ -383,9 +386,14 @@ func (l *DisplayList) pushItem(it Item, local Rect, content uint64) error {
 	st := l.state()
 	it.Content = content
 	if it.Kind == ItemPushMaskLayer {
-		if t := l.top(); t == nil || t.kind != ItemPushMask {
+		t := l.top()
+		if t == nil || t.kind != ItemPushMask {
 			return fmt.Errorf("%w: a mask layer belongs directly inside a mask", ErrStructure)
 		}
+		if t.layers >= MaxMaskLayers {
+			return fmt.Errorf("%w: more than %d mask layers in one mask", ErrLimit, MaxMaskLayers)
+		}
+		t.layers++
 	}
 	idx := int32(len(l.items))
 	l.append(it, st, local, false)
@@ -568,6 +576,16 @@ func (l *DisplayList) BeginTag(id ItemID, t TagData) error {
 	if err := l.precheck(id, true); err != nil {
 		return err
 	}
+	n := 0
+	for _, s := range [3]string{t.Alt, t.Link, t.Lang} {
+		if s != "" {
+			n++
+		}
+	}
+	if l.strings+n > MaxStrings {
+		return fmt.Errorf("%w: more than %d tag strings", ErrLimit, MaxStrings)
+	}
+	l.strings += n
 	h := newHasher(ItemBeginTag)
 	h.str(string(t.Role))
 	h.str(t.Alt)
@@ -692,4 +710,16 @@ func (l *DisplayList) rederive(from, to int) {
 	}
 	l.tmp = l.stack[:0]
 	l.stack = save
+}
+
+// CloseScopes pops every open scope, innermost first, so a list built by a
+// program that stopped part way is valid. It returns the first error a pop
+// gives (the list is full).
+func (l *DisplayList) CloseScopes() error {
+	for t := l.top(); t != nil; t = l.top() {
+		if err := l.pop(PopOf(t.kind)); err != nil {
+			return err
+		}
+	}
+	return nil
 }

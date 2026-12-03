@@ -54,7 +54,9 @@ func (p *Page) DevicePixelRatio() float64 { return p.opts.DevicePixelRatio }
 
 // Resize changes the viewport and the device pixel ratio together and
 // restyles the document for the new media features (width, height,
-// resolution). A size or ratio that is not positive keeps its value.
+// resolution). A size or ratio that is not positive or is NaN keeps its value;
+// one outside the documented range is brought to the nearest value in it
+// (see [CheckViewport]).
 func (p *Page) Resize(w, h, dpr float64) {
 	if w <= 0 || math.IsNaN(w) {
 		w = p.opts.Width
@@ -65,6 +67,7 @@ func (p *Page) Resize(w, h, dpr float64) {
 	if dpr <= 0 || math.IsNaN(dpr) {
 		dpr = p.opts.DevicePixelRatio
 	}
+	w, h, dpr = clampViewport(w, p.opts.Width), clampViewport(h, p.opts.Height), clampDPR(dpr)
 	if w == p.opts.Width && h == p.opts.Height && dpr == p.opts.DevicePixelRatio {
 		return
 	}

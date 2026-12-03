@@ -1,44 +1,9 @@
 package onerender
 
-import "math"
-
-// Limits bound the work a page does on hostile input. A zero field means the
-// default.
-type Limits struct {
-	// MaxDepth is the deepest nesting of boxes that is laid out; elements
-	// below it are laid out as empty. Default 512.
-	MaxDepth int
-	// MaxBoxes is the most boxes one container's rebuild generates; the rest
-	// of its children are dropped. Default 2,000,000.
-	MaxBoxes int
-	// MaxLines is the most lines one block container lays out; the rest of
-	// its text is dropped. Default 100,000.
-	MaxLines int
-	// MaxTextBytes is the most text one inline formatting context lays out.
-	// Default 8 MiB.
-	MaxTextBytes int
-	// MaxFloats is the most floats that avoid each other in one formatting
-	// context. Default 4096.
-	MaxFloats int
-}
-
-func (l *Limits) fill() {
-	if l.MaxDepth <= 0 {
-		l.MaxDepth = 512
-	}
-	if l.MaxBoxes <= 0 {
-		l.MaxBoxes = 2_000_000
-	}
-	if l.MaxLines <= 0 {
-		l.MaxLines = 100_000
-	}
-	if l.MaxTextBytes <= 0 {
-		l.MaxTextBytes = 8 << 20
-	}
-	if l.MaxFloats <= 0 {
-		l.MaxFloats = 4096
-	}
-}
+import (
+	"context"
+	"math"
+)
 
 // flowIn is what a block gets from the formatting context it sits in.
 type flowIn struct {
@@ -187,6 +152,13 @@ type layoutCtx struct {
 	gridWork int
 	// work counts box layouts and intrinsic measurements done in this pass.
 	work int
+	// ctx is the caller's context, polled as the work goes on; err is set
+	// once it is done, after which every box lays out empty so the pass
+	// unwinds quickly. halted is the same for the work limit.
+	ctx    context.Context
+	err    error
+	halted bool
+	polls  int
 	// indef counts the percentages ignored for want of a definite basis, so a
 	// cached layout can tell whether it depended on one.
 	indef int
@@ -459,3 +431,34 @@ func replacedLike(b *Box) bool { return b.Kind == BoxReplaced }
 // fieldsetTags is set while laying out so isBFCRoot can see element names;
 // fieldset boxes establish an independent formatting context.
 func isFieldsetTag(b *Box) bool { return b.fieldset }
+
+// halt reports whether the pass must stop laying boxes out: the caller's
+// context is done, or the pass has done [Limits].MaxLayoutWork box layouts.
+// Past the work limit the rest of the document lays out as empty boxes and a
+// diagnostic is noted; a done context makes the whole pass return its error.
+func (c *layoutCtx) halt() bool {
+	if c.err != nil || c.halted {
+		return true
+	}
+	if c.work > c.lim.MaxLayoutWork {
+		c.halted = true
+		c.p.limitHit("layout work")
+		return true
+	}
+	return c.poll()
+}
+
+// poll checks the context every 256 calls.
+func (c *layoutCtx) poll() bool {
+	if c.err != nil {
+		return true
+	}
+	if c.ctx == nil {
+		return false
+	}
+	if c.polls++; c.polls&255 != 0 {
+		return false
+	}
+	c.err = c.ctx.Err()
+	return c.err != nil
+}

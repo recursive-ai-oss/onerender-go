@@ -365,7 +365,7 @@ func TestPageBuilderAPI(t *testing.T) {
 }
 
 func TestTreeStructure(t *testing.T) {
-	tr := newTree()
+	tr := newTree(Limits{}, nil)
 	s := NewStyle()
 	p := tr.NewElement("div", s)
 	c1, c2, c3 := tr.NewText("a"), tr.NewElement("span", s), tr.NewText("c")
@@ -524,7 +524,7 @@ func TestTextNodeAsRootLaysOutNothing(t *testing.T) {
 func TestInsertBeforeItself(t *testing.T) {
 	// DOM Standard section 4.2.3: inserting a node before itself leaves it in
 	// place. It used to link the node to itself, and freeing it ran forever.
-	tr := newTree()
+	tr := newTree(Limits{}, nil)
 	s := NewStyle()
 	p, a, b := tr.NewElement("div", s), tr.NewElement("div", s), tr.NewElement("div", s)
 	tr.AppendChild(p, a)

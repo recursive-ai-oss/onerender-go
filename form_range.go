@@ -73,7 +73,7 @@ func (p *Page) syncRangeParts(id NodeID, c *ctl) {
 
 	ensure := func(kid *NodeID, st *Style, parentNode NodeID) {
 		if *kid == NoNode || !t.valid(*kid) {
-			*kid = t.NewElement("div", st)
+			*kid = t.newElem("div", st)
 			t.nodes[*kid].synth = true
 			t.AppendChild(parentNode, *kid)
 			return

@@ -50,6 +50,8 @@ const (
 	MaxCoordinate   = 1e9
 	MaxFilterOps    = 32
 	MaxMaskLayers   = 16
+	MaxStrings      = 1 << 20
+	MaxBlur         = 4096
 	maxSVGMarkup    = 1 << 20
 )
 
@@ -744,6 +746,7 @@ type scope struct {
 	ctx     uint64
 	outset  float64
 	layerM  affine // transform up to the nearest projection
+	layers  int32  // mask layers opened directly inside a mask
 }
 
 // DisplayList is an ordered list of items with pooled storage. Clear resets
@@ -775,6 +778,7 @@ type DisplayList struct {
 	faces     []*FontFace
 
 	textUnits int
+	strings   int // alternative texts, link targets and languages of tags
 	minor     int
 	pathVerbs int
 }
@@ -809,7 +813,7 @@ func (l *DisplayList) Clear() {
 		l.faces[i] = nil
 	}
 	l.faces = l.faces[:0]
-	l.textUnits, l.minor, l.pathVerbs = 0, 0, 0
+	l.textUnits, l.minor, l.pathVerbs, l.strings = 0, 0, 0, 0
 	l.node = NoNode
 }
 

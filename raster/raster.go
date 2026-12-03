@@ -98,6 +98,11 @@ type Options struct {
 	// MaxLayerPixels bounds the pixels of all open layers (default
 	// [DefaultMaxLayerPixels]).
 	MaxLayerPixels int
+	// Diagnose, when set, hears about content the rasterizer could not draw
+	// and skipped: an inline SVG document that does not parse or render. It
+	// is called once per such item size, from the rendering goroutine, and
+	// never changes the pixels.
+	Diagnose func(kind onerender.DiagnosticKind, message string)
 }
 
 func (o *Options) dpr() float64 {

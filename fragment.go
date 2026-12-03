@@ -64,6 +64,10 @@ type Fragment struct {
 	reach   float64
 	reachOK bool
 	ghost   bool
+	// kids indexes a long child list for slicing (see childIndex); it is
+	// only ever read on the fragments a layout made, never on the pieces a
+	// slice makes of them.
+	kids *childIndex
 }
 
 // FragmentKind is the kind of a [Fragment].
