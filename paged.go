@@ -198,7 +198,10 @@ type paginator struct {
 	doc   *PagedDocument
 	rtl   bool
 	ctx   context.Context
-	err   error
+	// fixedStrip is the strip fixed was collected from (see addFixed).
+	fixedStrip *Fragment
+	fixed      []fixedBox
+	err        error
 
 	names     map[*Box]string
 	nameFn    func(*Box) string
@@ -1001,30 +1004,46 @@ func fragmentExtents(strip *Fragment, maxDepth int) (abs, content float64) {
 // fixed boxes repeat on each page at the same place in the page area
 // (CSS Paged Media 3 section 3.4).
 func (pg *paginator) addFixed(sh, strip *Fragment) {
-	type item struct {
-		f      *Fragment
-		ox, oy float64
-	}
-	stack := []item{{strip, 0, 0}}
-	for len(stack) > 0 {
-		it := stack[len(stack)-1]
-		stack = stack[:len(stack)-1]
-		for i := len(it.f.Children) - 1; i >= 0; i-- {
-			c := it.f.Children[i]
-			if c.Kind != FragBox {
-				continue
+	// The strip is the same for every page of a flow, so its fixed boxes are
+	// found once: searching it again for each page would make a long
+	// document quadratic in its pages.
+	if pg.fixedStrip != strip {
+		pg.fixedStrip, pg.fixed = strip, pg.fixed[:0]
+		type item struct {
+			f      *Fragment
+			ox, oy float64
+		}
+		stack := []item{{strip, 0, 0}}
+		for len(stack) > 0 {
+			it := stack[len(stack)-1]
+			stack = stack[:len(stack)-1]
+			for i := len(it.f.Children) - 1; i >= 0; i-- {
+				c := it.f.Children[i]
+				if c.Kind != FragBox {
+					continue
+				}
+				x, y := it.ox+it.f.X, it.oy+it.f.Y
+				if c.Box != nil && c.Box.Style.Position == PositionFixed {
+					pg.fixed = append(pg.fixed, fixedBox{c, x, y})
+					continue
+				}
+				stack = append(stack, item{c, x, y})
 			}
-			x, y := it.ox+it.f.X, it.oy+it.f.Y
-			if c.Box != nil && c.Box.Style.Position == PositionFixed {
-				cc := copyFragment(c)
-				cc.X, cc.Y = x+c.X-sh.X, y+c.Y-sh.Y
-				cc.parent = sh
-				sh.Children = append(sh.Children, cc)
-				continue
-			}
-			stack = append(stack, item{c, x, y})
 		}
 	}
+	for _, fb := range pg.fixed {
+		cc := copyFragment(fb.f)
+		cc.X, cc.Y = fb.x+fb.f.X-sh.X, fb.y+fb.f.Y-sh.Y
+		cc.parent = sh
+		sh.Children = append(sh.Children, cc)
+	}
+}
+
+// fixedBox is a fixed-position box of a strip and the strip-space offset of
+// its parent.
+type fixedBox struct {
+	f    *Fragment
+	x, y float64
 }
 
 // paintedPages reports, per page, whether any box below the root paints on
