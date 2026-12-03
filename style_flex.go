@@ -160,7 +160,8 @@ func numOr(s string, def float64) float64 {
 // "last baseline"). An unknown value is normal.
 func parseAlignment(s string) Alignment {
 	var a Alignment
-	words := splitSpaces(s)
+	var wBuf [6]string
+	words := appendSpaces(wBuf[:0], s)
 	if len(words) == 0 {
 		return a
 	}

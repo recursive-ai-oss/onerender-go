@@ -35,7 +35,8 @@ func parseTableStyle(st *Style, get func(string) string, px func(string) string)
 		t.CaptionBottom = true
 	}
 	t.EmptyCellsHide = get("empty-cells") == "hide"
-	f := splitSpaces(px("border-spacing"))
+	var fBuf [4]string
+	f := appendSpaces(fBuf[:0], px("border-spacing"))
 	switch len(f) {
 	case 1:
 		v := nonNegPx(f[0])

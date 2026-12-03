@@ -221,12 +221,47 @@ func ParseLength(s string) (Length, bool) {
 		r := Length{Kind: LengthFitContent, HasArg: true, Px: a.Px, Pct: a.Pct, expr: a.expr}
 		return r, true
 	}
+	if l, ok := parseSimpleLength(s); ok {
+		return l, true
+	}
 	p := calcParser{s: s}
 	n, ok := p.parseTop()
 	if !ok {
 		return Length{}, false
 	}
 	return lengthFromNode(n), true
+}
+
+// parseSimpleLength reads the commonest forms, "12.5px" and "40%", the way
+// the general parser does but without building an expression: computed
+// styles are parsed on every restyle, so this must not allocate.
+func parseSimpleLength(s string) (Length, bool) {
+	i := 0
+	if i < len(s) && (s[i] == '+' || s[i] == '-') {
+		i++
+	}
+	d := i
+	for i < len(s) && (s[i] >= '0' && s[i] <= '9' || s[i] == '.') {
+		i++
+	}
+	if i == d || i == len(s) {
+		return Length{}, false
+	}
+	unit := s[i:]
+	if unit != "px" && unit != "%" {
+		return Length{}, false
+	}
+	v, err := strconv.ParseFloat(s[:i], 64)
+	if err != nil {
+		return Length{}, false
+	}
+	if unit == "px" {
+		return Length{Kind: LengthPx, Px: v}, true
+	}
+	if v == 0 {
+		return Length{Kind: LengthPercent}, true
+	}
+	return Length{Kind: LengthPercent, Pct: v}, true
 }
 
 func lengthFromNode(n *calcNode) Length {

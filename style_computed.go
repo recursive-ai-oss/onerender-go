@@ -77,18 +77,16 @@ func parseComputedWith(st *Style, cs *onehtml.ComputedStyle, get func(string) st
 	st.MinHeight = lengthOr(get("min-height"), Length{})
 	st.MaxWidth = lengthOr(get("max-width"), Length{Kind: LengthNone})
 	st.MaxHeight = lengthOr(get("max-height"), Length{Kind: LengthNone})
-	edges := [4]string{"top", "right", "bottom", "left"}
-	for i, e := range edges {
-		st.Margin[i] = lengthOr(get("margin-"+e), PxLength(0))
-		st.Padding[i] = lengthOr(get("padding-"+e), PxLength(0))
-		st.Inset[i] = lengthOr(get(e), Length{})
-		st.BorderWidth[i] = snapBorder(pxOr(get("border-"+e+"-width"), 0), dpr)
-		st.BorderStyle[i] = BorderStyle(enumIndex(get("border-"+e+"-style"), "none", "hidden", "solid", "dotted", "dashed", "double", "groove", "ridge", "inset", "outset"))
-		st.BorderColor[i] = parseColor(get("border-" + e + "-color"))
+	for i, e := range edgeProps {
+		st.Margin[i] = lengthOr(get(e.margin), PxLength(0))
+		st.Padding[i] = lengthOr(get(e.padding), PxLength(0))
+		st.Inset[i] = lengthOr(get(e.side), Length{})
+		st.BorderWidth[i] = snapBorder(pxOr(get(e.width), 0), dpr)
+		st.BorderStyle[i] = BorderStyle(enumIndex(get(e.style), "none", "hidden", "solid", "dotted", "dashed", "double", "groove", "ridge", "inset", "outset"))
+		st.BorderColor[i] = parseColor(get(e.color))
 	}
-	corners := [4]string{"top-left", "top-right", "bottom-right", "bottom-left"}
-	for i, c := range corners {
-		st.BorderRadius[i] = parseRadius(get("border-" + c + "-radius"))
+	for i, c := range cornerProps {
+		st.BorderRadius[i] = parseRadius(get(c))
 	}
 	if r, ok := parseRatio(get("aspect-ratio")); ok {
 		st.AspectRatio = r
@@ -199,7 +197,8 @@ func parseComputedWith(st *Style, cs *onehtml.ComputedStyle, get func(string) st
 	if t := composeTransform(get("translate"), get("rotate"), get("scale"), get("transform")); t != "" {
 		st.Transform = t
 	}
-	st.TransformOrigin[0], st.TransformOrigin[1] = parseOriginPair(splitSpaces(get("transform-origin")), st.TransformOrigin[0], st.TransformOrigin[1])
+	var buf1 [4]string
+	st.TransformOrigin[0], st.TransformOrigin[1] = parseOriginPair(appendSpaces(buf1[:0], get("transform-origin")), st.TransformOrigin[0], st.TransformOrigin[1])
 	st.Content = get("content")
 	st.Contain = containBits(get("contain"))
 	if get("list-style-position") == "inside" {
@@ -420,7 +419,8 @@ func parseRatio(s string) (float64, bool) {
 }
 
 func parseRadius(s string) [2]Length {
-	f := splitSpaces(s)
+	var buf [4]string
+	f := appendSpaces(buf[:0], s)
 	switch len(f) {
 	case 1:
 		l := lengthOr(f[0], PxLength(0))
@@ -498,25 +498,23 @@ func parseColor(s string) Color {
 		return Color{0, 0, 0, 1}
 	}
 	name, body := s[:open], s[open+1:len(s)-1]
-	var nums []float64
-	cur := ""
-	flush := func() {
-		if cur != "" {
-			if v, err := strconv.ParseFloat(cur, 64); err == nil {
+	var numBuf [6]float64
+	nums := numBuf[:0]
+	for i := 0; i < len(body); {
+		for i < len(body) && (body[i] == ',' || body[i] == ' ' || body[i] == '/') {
+			i++
+		}
+		j := i
+		for j < len(body) && body[j] != ',' && body[j] != ' ' && body[j] != '/' {
+			j++
+		}
+		if j > i {
+			if v, err := strconv.ParseFloat(body[i:j], 64); err == nil {
 				nums = append(nums, v)
 			}
-			cur = ""
 		}
+		i = j
 	}
-	for i := 0; i < len(body); i++ {
-		c := body[i]
-		if c == ',' || c == ' ' || c == '/' {
-			flush()
-			continue
-		}
-		cur += string(c)
-	}
-	flush()
 	switch name {
 	case "rgb", "rgba":
 		if len(nums) >= 3 {
@@ -563,8 +561,12 @@ func pxOr(s string, def float64) float64 {
 
 func hasPrefix(s, p string) bool { return len(s) >= len(p) && s[:len(p)] == p }
 
-func splitSpaces(s string) []string {
-	var out []string
+// splitSpaces splits on spaces outside parentheses.
+func splitSpaces(s string) []string { return appendSpaces(nil, s) }
+
+// appendSpaces is splitSpaces into a caller's buffer: a caller whose result
+// stays local passes a small array's slice and allocates nothing.
+func appendSpaces(out []string, s string) []string {
 	depth := 0
 	start := -1
 	for i := 0; i < len(s); i++ {
@@ -593,7 +595,8 @@ func splitSpaces(s string) []string {
 }
 
 func firstWord(s string) string {
-	f := splitSpaces(s)
+	var buf [4]string
+	f := appendSpaces(buf[:0], s)
 	if len(f) == 0 {
 		return ""
 	}
@@ -601,7 +604,8 @@ func firstWord(s string) string {
 }
 
 func hasWord(s, w string) bool {
-	for _, f := range splitSpaces(s) {
+	var buf [8]string
+	for _, f := range appendSpaces(buf[:0], s) {
 		if f == w {
 			return true
 		}
@@ -665,3 +669,14 @@ func parseObliqueAngle(fs string) float64 {
 	}
 	return v
 }
+
+// edgeProps names the longhands of each physical side, top to left. They are
+// spelled out once so reading a style builds no strings.
+var edgeProps = [4]struct{ side, margin, padding, width, style, color string }{
+	{"top", "margin-top", "padding-top", "border-top-width", "border-top-style", "border-top-color"},
+	{"right", "margin-right", "padding-right", "border-right-width", "border-right-style", "border-right-color"},
+	{"bottom", "margin-bottom", "padding-bottom", "border-bottom-width", "border-bottom-style", "border-bottom-color"},
+	{"left", "margin-left", "padding-left", "border-left-width", "border-left-style", "border-left-color"},
+}
+
+var cornerProps = [4]string{"border-top-left-radius", "border-top-right-radius", "border-bottom-right-radius", "border-bottom-left-radius"}
