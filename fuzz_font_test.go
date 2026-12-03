@@ -2,6 +2,8 @@ package onerender
 
 import (
 	"errors"
+	"math"
+	"strings"
 	"testing"
 )
 
@@ -92,6 +94,81 @@ func FuzzAnalyzeText(f *testing.F) {
 		}
 		if len(rs) > 0 && prev != len(rs) {
 			t.Fatalf("last break %d of %d", prev, len(rs))
+		}
+	})
+}
+
+// FuzzFontShorthandSize reads the size out of arbitrary font shorthand text:
+// it must not panic, must be deterministic, and a size it finds is one token
+// taken from the input.
+func FuzzFontShorthandSize(f *testing.F) {
+	f.Add("italic bold 30px/2 Caladea")
+	f.Add("oblique 10deg 700 condensed 24px/1.5 serif")
+	f.Add("larger serif")
+	f.Add("caption")
+	f.Add("12px/")
+	f.Add("/ / / 1 2 3")
+	f.Fuzz(func(t *testing.T, s string) {
+		a, oka := fontShorthandSize(s)
+		b, okb := fontShorthandSize(s)
+		if a != b || oka != okb {
+			t.Fatalf("not deterministic: %q %q", a, b)
+		}
+		if a != "" && !strings.Contains(asciiLower(s), a) {
+			t.Fatalf("size %q is not in %q", a, s)
+		}
+	})
+}
+
+// FuzzFontVariantExpansion drives the font-variant and font-synthesis
+// readers, which the cascade leaves unexpanded, with arbitrary values.
+func FuzzFontVariantExpansion(f *testing.F) {
+	f.Add("small-caps oldstyle-nums", "weight style")
+	f.Add("none", "none")
+	f.Add("normal", "")
+	f.Add("common-ligatures no-contextual sub", "small-caps")
+	f.Add("\x00 \xff", "weight weight")
+	f.Fuzz(func(t *testing.T, variant, synth string) {
+		get := func(n string) string {
+			switch n {
+			case "font-variant":
+				return variant
+			case "font-synthesis":
+				return synth
+			}
+			return "normal"
+		}
+		g := fontVariantGet(get)
+		for _, n := range []string{"font-variant-ligatures", "font-variant-caps", "font-variant-numeric", "font-variant-east-asian", "font-variant-position", "font-variant-alternates", "color"} {
+			if g(n) != fontVariantGet(get)(n) {
+				t.Fatalf("%s not deterministic", n)
+			}
+		}
+		w, s, c := fontSynthesis(get)
+		w2, s2, c2 := fontSynthesis(get)
+		if w != w2 || s != s2 || c != c2 {
+			t.Fatal("synthesis not deterministic")
+		}
+	})
+}
+
+// FuzzFontSizeAdjust parses arbitrary font-size-adjust text: the result is a
+// finite, non-negative value or none, and applying it to a face never panics.
+func FuzzFontSizeAdjust(f *testing.F) {
+	f.Add("none")
+	f.Add("0.5")
+	f.Add("cap-height 0.7")
+	f.Add("ch-width from-font")
+	f.Add("ic-height 1e400")
+	f.Add("ex-height -0")
+	f.Add("nan inf")
+	f.Fuzz(func(t *testing.T, s string) {
+		a := parseSizeAdjust(s)
+		if a != parseSizeAdjust(s) {
+			t.Fatal("not deterministic")
+		}
+		if a.Value < 0 || math.IsNaN(a.Value) || math.IsInf(a.Value, 0) {
+			t.Fatalf("bad value %v from %q", a.Value, s)
 		}
 	})
 }

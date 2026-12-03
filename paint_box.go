@@ -94,6 +94,10 @@ func (q *painter) geomOf(f *Fragment, x, y float64) boxGeom {
 		}
 	case g.collapsed:
 		g.bw = [4]float64{}
+	case isTableRowGroup(st.Display) || st.Display == DisplayTableRow || st.Display == DisplayTableColumn || st.Display == DisplayTableColumnGroup:
+		// Borders of rows, row groups and columns apply only when the table
+		// collapses borders (CSS 2.2 section 17.6.1).
+		g.bw = [4]float64{}
 	}
 	g.pb = Rect{g.bb.X + g.bw[Left], g.bb.Y + g.bw[Top], g.bb.W - g.bw[Left] - g.bw[Right], g.bb.H - g.bw[Top] - g.bw[Bottom]}
 	g.cb = q.snapRect(x+f.padL, y+f.padT, f.contW, f.contH)

@@ -272,6 +272,9 @@ func (q *painter) paintNativeAfter(f *Fragment, g *boxGeom, st *Style) {
 		cy := bb.Y + bb.H/2
 		fc.stroke([][2]float64{{r - 12.68, cy - 2.82}, {r - 9, cy + 1.6}, {r - 5, cy - 3.2}}, 2, col)
 	case ckTextarea:
+		if q.p.resizeNone(node) {
+			return
+		}
 		r, b := bb.X+bb.W, bb.Y+bb.H
 		col := rgb8(102, 102, 102)
 		fc.stroke([][2]float64{{r - 3.5, b - 9.5}, {r - 9.5, b - 3.5}}, 1, col)

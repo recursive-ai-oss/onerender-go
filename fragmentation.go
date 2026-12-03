@@ -126,8 +126,9 @@ func isMonolithicIn(f *Fragment, kind FragmentationKind) bool {
 	st := b.Style
 	if kind != FragmentPages {
 		switch st.Display {
-		case DisplayFlex, DisplayInlineFlex, DisplayGrid, DisplayInlineGrid, DisplayTable, DisplayInlineTable, DisplayTableRow,
-			DisplayTableRowGroup, DisplayTableCell:
+		case DisplayFlex, DisplayInlineFlex, DisplayGrid, DisplayInlineGrid, DisplayTableCell:
+			// Tables break between their rows in columns as they do in
+			// pages (observed in browsers).
 			return true
 		}
 	}

@@ -182,9 +182,11 @@ func (p *Page) applyCounters(insts []counterInst, id NodeID, st *Style, parent N
 		}
 		insts[i].val = s.val
 	}
-	if isItem && n.pseudo == PseudoNone && n.tag == "li" {
+	if isItem && n.pseudo == PseudoNone && n.tag == "li" && len(sets) == 0 {
 		// The value attribute numbers this item (HTML Standard section
-		// 15.3.8, the li element's rendering hint).
+		// 15.3.8, the li element's rendering hint). It stands for a
+		// counter-set declaration below the author's, so any author
+		// counter-set replaces it.
 		if v, ok := t.Attr(id, "value"); ok {
 			if iv, err := strconv.Atoi(trimSpace(v)); err == nil {
 				if i := counterFind(insts, "list-item"); i >= 0 {

@@ -314,10 +314,7 @@ func (c *animCalcParser) factor() (animCalcVal, bool) {
 	if unit == "" {
 		return animCalcVal{n: v, num: true}, true
 	}
-	sc, ok := unitScale(unit, c.u.fs, c.u.rootFs, c.u.vw, c.u.vh, c.u.ex, c.u.ch)
-	if asciiLower(unit) == "lh" && c.u.lh > 0 {
-		sc, ok = c.u.lh, true
-	}
+	sc, ok := c.u.scale(unit)
 	if !ok {
 		return animCalcVal{}, false
 	}
