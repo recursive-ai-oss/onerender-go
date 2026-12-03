@@ -31,7 +31,7 @@
 // owns it.
 //
 // 1. HTML to a PNG file. The render package is the happy path (render.PNG,
-// render.HTML and render.Pages); see Example_htmlToPNG here and its ExamplePNG.
+// render.HTML and render.Pages); see ExamplePNG in that package.
 //
 //	err := render.PNG(w, html, css, render.Options{Width: 800, Height: 600})
 //
