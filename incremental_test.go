@@ -524,3 +524,10 @@ func TestResizeReevaluatesViewportStyles(t *testing.T) {
 		}
 	}
 }
+
+// A float inside a list item waits for the item's top edge; laying out the
+// item's marker must not place it. This seed found the marker placing the
+// float at its own origin, which a repeat layout then moved.
+func TestIncrementalFloatInListItem(t *testing.T) {
+	runIncremental(t, 5059, 14, false, incMode{extra: []string{"float:left", "display:inline-block", "position:absolute;top:2px;left:3px"}, nested: true})
+}
