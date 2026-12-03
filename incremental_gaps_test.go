@@ -57,20 +57,28 @@ func TestIncrementalGapEmptyInlineDiv(t *testing.T) {
 }
 
 func TestIncrementalGapGridVW(t *testing.T) {
-	src := `<body style="margin:0"><div style="display:grid;grid-template-columns:20vw 1fr;grid-template-rows:10vh auto"><p>a</p><p>b</p></div></body>`
-	doc := parseHTML(t, src)
-	inc := NewPage(Options{Width: 300, Height: 200, Fonts: loadTestFonts(t)})
-	if err := inc.LoadDocument(doc); err != nil {
-		t.Fatal(err)
-	}
-	inc.Layout()
-	inc.SetViewport(600, 500)
-	inc.Layout()
-	full := NewPage(Options{Width: 600, Height: 500, Fonts: loadTestFonts(t)})
-	_ = full.LoadDocument(doc)
-	full.Layout()
-	if a, b := dumpGeometry(inc), dumpGeometry(full); a != b {
-		t.Fatal(firstDiff(a, b))
+	for _, tracks := range []string{
+		"grid-template-columns:20vw 1fr;grid-template-rows:10vh auto",
+		"grid-template-columns:repeat(auto-fill,minmax(20vw,1fr))",
+		"grid-template-columns:calc(10vw + 5px) 1fr;grid-auto-rows:minmax(5vh,auto)",
+		"grid-template-columns:repeat(3,minmax(0,30vw));gap:2vw",
+		"grid-template-areas:'a b';grid-template-columns:min(30vw,100px) max(10vw,20px)",
+	} {
+		src := `<body style="margin:0"><div style="display:grid;` + tracks + `"><p>a</p><p>b</p><p>c</p></div></body>`
+		doc := parseHTML(t, src)
+		inc := NewPage(Options{Width: 300, Height: 200, Fonts: loadTestFonts(t)})
+		if err := inc.LoadDocument(doc); err != nil {
+			t.Fatal(err)
+		}
+		inc.Layout()
+		inc.SetViewport(600, 500)
+		inc.Layout()
+		full := NewPage(Options{Width: 600, Height: 500, Fonts: loadTestFonts(t)})
+		_ = full.LoadDocument(doc)
+		full.Layout()
+		if a, b := dumpGeometry(inc), dumpGeometry(full); a != b {
+			t.Errorf("%s\n%s", tracks, firstDiff(a, b))
+		}
 	}
 }
 
