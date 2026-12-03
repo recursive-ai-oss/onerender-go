@@ -149,6 +149,7 @@ type listener struct {
 
 type eventTable struct {
 	byTarget map[NodeID][]*listener
+	snap     []*listener // the listener copies of the dispatches under way
 	next     ListenerID
 	observer func(*Event)
 }
@@ -260,7 +261,16 @@ func (p *Page) DispatchEvent(target NodeID, ev *Event) bool {
 			return
 		}
 		ev.CurrentTarget, ev.Phase = node, phase
-		snapshot := append([]*listener(nil), ls...)
+		// Listeners added or removed while this node's run goes on take effect
+		// at the next node (DOM Standard section 2.9, "inner invoke" clones
+		// the list). The copy lives on a stack shared by nested dispatches.
+		base := len(tab.snap)
+		tab.snap = append(tab.snap, ls...)
+		snapshot := tab.snap[base:len(tab.snap):len(tab.snap)]
+		defer func() {
+			clear(snapshot)
+			tab.snap = tab.snap[:base]
+		}()
 		for _, l := range snapshot {
 			if l.dead || l.typ != ev.Type {
 				continue
