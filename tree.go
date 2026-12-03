@@ -66,10 +66,10 @@ type node struct {
 	hasNat     bool
 }
 
-// Tree is the styled-node tree: the input of box generation. Two front ends
-// fill it: the HTML front end (see [Page.LoadDocument]) copies a document and
-// its computed styles into it, and a Go program can build one directly with
-// the methods below. Both feed the same box generation and layout, so a tree
+// Tree is the styled-node tree: the input of box generation. The HTML
+// front end (see [Page.LoadDocument]) copies a document and its computed
+// styles into it, and a Go program can build one directly with the methods
+// below (a [Builder] is a friendlier way to do that, with CSS declarations). Both feed the same box generation and layout, so a tree
 // built by hand lays out exactly like the HTML it would correspond to.
 //
 // Every change marks the node dirty and its ancestors as having dirty

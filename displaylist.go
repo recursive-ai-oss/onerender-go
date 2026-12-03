@@ -759,6 +759,9 @@ type scope struct {
 // DisplayList is an ordered list of items with pooled storage. Clear resets
 // the counts and keeps the arrays, so refilling a list of the same shape
 // allocates nothing. A DisplayList is not safe for concurrent use.
+//
+// The zero DisplayList is an empty list ready to use; [NewDisplayList] is the
+// same thing as a pointer.
 type DisplayList struct {
 	items []Item
 	stack []scope
@@ -1020,6 +1023,9 @@ func (l *DisplayList) append(it Item, st scope, local Rect, paints bool) int {
 		it.Root, it.Layer = Rect{}, Rect{}
 	}
 	l.items = append(l.items, it)
+	if l.ids == nil {
+		l.ids = map[ItemID]int32{}
+	}
 	l.ids[it.ID] = int32(len(l.items) - 1)
 	if m := it.Kind.minor(); m > l.minor {
 		l.minor = m

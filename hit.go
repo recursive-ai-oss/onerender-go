@@ -95,13 +95,15 @@ type hitWalk struct {
 	order int // tree order of the fragments visited so far
 }
 
-// ElementFromPoint returns the element under a point given in viewport
+// ElementFromPoint lays the page out when it is dirty and returns the
+// element under a point given in viewport
 // coordinates, as document.elementFromPoint does: the topmost box in paint
 // order that covers the point (CSS 2.2 section 9.9.1), honouring
 // pointer-events, visibility, overflow clips, transforms and rounded
 // corners. A point over the canvas that no box covers answers the root
 // element. It returns NoNode for points outside the viewport.
 func (p *Page) ElementFromPoint(x, y float64) NodeID {
+	p.Layout()
 	if p.root == nil || x < 0 || y < 0 || math.Round(x) >= p.opts.Width || math.Round(y) >= p.opts.Height {
 		return NoNode
 	}
@@ -116,6 +118,7 @@ func (p *Page) ElementFromPoint(x, y float64) NodeID {
 // ElementsFromPoint returns every element under a point in viewport
 // coordinates, topmost first, ending with the root element.
 func (p *Page) ElementsFromPoint(x, y float64) []NodeID {
+	p.Layout()
 	// Points convert to whole pixels first, so 1279.5 is outside a 1280 wide
 	// viewport (observed in browsers).
 	if p.root == nil || x < 0 || y < 0 || math.Round(x) >= p.opts.Width || math.Round(y) >= p.opts.Height {

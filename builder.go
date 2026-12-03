@@ -188,7 +188,7 @@ type bnode struct {
 // A Builder holds a styled tree built without HTML, and the [Page] that shows
 // it.
 //
-// It is the second front end onto the engine's styled tree: where
+// It fills the engine's styled tree without HTML: where
 // [Page.LoadDocument] reads a parsed document, a program builds the tree here
 // with nodes, [Declaration]s, element states and native controls, edits it,
 // and calls [Builder.Flush] to lay it out. Both front ends produce the same
@@ -202,7 +202,8 @@ type bnode struct {
 //
 // Edits are collected and applied by Flush, which restyles and relays out
 // only what changed; the result equals building the final tree from scratch.
-// A Builder is not safe for concurrent use.
+// A Builder is not safe for concurrent use. The zero Builder is not usable;
+// make one with [NewBuilder].
 type Builder struct {
 	page   *Page
 	nodes  []bnode
@@ -221,13 +222,16 @@ type Builder struct {
 func NewBuilder(opts Options) *Builder {
 	opts.NoUserAgentStyles, opts.keepFormLook = true, true
 	b := &Builder{page: NewPage(opts), root: -1}
+	b.page.owned = true
 	b.nodes = make([]bnode, 1, 64) // slot 0 is never a node
 	return b
 }
 
 // Page returns the page that shows the tree. It lays out and answers queries
 // after [Builder.Flush]; the page's own document and tree methods belong to
-// the builder, which reads and replaces them.
+// the builder, which reads and replaces them: [Page.LoadDocument] and
+// [Page.Update] return [ErrOwned], and edits made to the page's [Tree] are
+// not supported (the next flush may discard them).
 func (b *Builder) Page() *Page { return b.page }
 
 // note records, once, that a limit cut something off, in the page's
