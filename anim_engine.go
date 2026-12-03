@@ -38,7 +38,9 @@ type animNode struct {
 	trans []*effect
 	anims []*effect
 	stale bool
-	comp  *compNode
+	// hidden is set while the element has display: none.
+	hidden bool
+	comp   *compNode
 }
 
 func newAnimEngine(p *Page) *animEngine {
@@ -115,6 +117,18 @@ func (e *animEngine) baseText(id NodeID, prop string, cs *onehtml.ComputedStyle,
 	if !ok {
 		v = cs.Get(prop)
 	}
+	if prop == "caret-color" || prop == "accent-color" {
+		if src, ok := cs.Source(prop); ok && src.Initial {
+			return "auto"
+		}
+	}
+	if currentColorProps[prop] {
+		// With nothing written, the computed value is the keyword, which
+		// follows color as it animates (CSS Color 4 section 4.4).
+		if src, ok := cs.Source(prop); ok && src.Initial {
+			return "currentcolor"
+		}
+	}
 	return normalizeValue(prop, v, c)
 }
 
@@ -187,14 +201,25 @@ func (e *animEngine) restyle(an *animNode, id NodeID, n onehtml.Node, cs *onehtm
 		return v, true
 	}
 	an.cs, an.base, an.base0 = cs, base, nil
-	if base.Display == DisplayNone {
-		for _, t := range an.trans {
-			e.cancel(an, t, now)
-		}
+	an.hidden = base.Display == DisplayNone
+	if an.hidden {
+		// An element with no box runs no animation and starts no transition
+		// but one of display, which keeps it shown until it ends (CSS
+		// Transitions 2 section 4); nothing it does is observable as events.
 		for _, a := range an.anims {
 			e.cancel(an, a, now)
 		}
-		an.trans, an.anims = nil, nil
+		an.anims = nil
+		var keep []*effect
+		for _, t := range an.trans {
+			if t.name == "display" {
+				keep = append(keep, t)
+			} else {
+				e.cancel(an, t, now)
+			}
+		}
+		an.trans = keep
+		e.reconcileTransitions(an, id, cs, base, ctx, now, beforeOf)
 		an.stale = true
 		return
 	}
@@ -448,6 +473,9 @@ func (e *animEngine) reconcileTransitions(an *animNode, id NodeID, cs *onehtml.C
 		return
 	}
 	for _, prop := range props {
+		if an.hidden && prop != "display" {
+			continue
+		}
 		inf := info[prop]
 		after := e.baseText(id, prop, cs, base, ctx)
 		// Animations are part of the after-change style.
@@ -587,6 +615,9 @@ func (e *animEngine) flush() {
 		if !e.p.tree.valid(a.node) {
 			continue
 		}
+		if an := e.nodes[a.node]; an != nil && an.hidden && a.typ[len(a.typ)-6:] != "cancel" {
+			continue
+		}
 		ev := &Event{Type: a.typ, Target: a.node, Bubbles: true, Time: a.time, Trusted: true, ElapsedTime: a.elapsed}
 		if len(a.typ) > 10 && a.typ[:10] == "transition" {
 			ev.PropertyName = a.name
@@ -650,9 +681,18 @@ func (e *animEngine) evalNode(an *animNode, now float64) map[string]string {
 func (e *animEngine) evalProp(an *animNode, prop string, now float64) (string, bool) {
 	var val string
 	got := false
+	cur := ""
+	if valKinds[prop] == vkColor && prop != "color" {
+		// currentcolor follows the colour as it animates.
+		cur, _ = e.evalProp(an, "color", now)
+	}
 	for _, t := range an.trans {
 		if t.name == prop && !t.removed {
-			if v, ok := t.valueAt(prop, now, t.ctx); ok {
+			c := t.ctx
+			if cur != "" {
+				c.cur = cur
+			}
+			if v, ok := t.valueAt(prop, now, c); ok {
 				val, got = v, true
 			}
 		}
@@ -661,11 +701,29 @@ func (e *animEngine) evalProp(an *animNode, prop string, now float64) (string, b
 		if a.removed {
 			continue
 		}
-		if v, ok := a.valueAt(prop, now, a.ctx); ok {
+		c := a.ctx
+		if cur != "" {
+			c.cur = cur
+		}
+		if v, ok := a.valueAt(prop, now, c); ok {
 			val, got = v, true
 		}
 	}
+	if got && valKinds[prop] == vkColor && asciiLower(val) == "currentcolor" {
+		c := an.base0ctxCur(e)
+		if cur != "" {
+			c = cur
+		}
+		val = c
+	}
 	return val, got
+}
+
+func (an *animNode) base0ctxCur(e *animEngine) string {
+	if an.cs == nil {
+		return "rgb(0, 0, 0)"
+	}
+	return an.cs.Get("color")
 }
 
 // animOverride is the value an effect gives a property of an element now.
@@ -678,6 +736,18 @@ func (p *Page) animOverride(id NodeID, name string) (string, bool) {
 		return "", false
 	}
 	v, ok := p.anim.evalProp(an, name, p.Time())
+	if !ok && currentColorProps[name] && an.cs != nil {
+		// currentcolor follows the colour as it animates.
+		if src, has := an.cs.Source(name); has && src.Initial {
+			v, ok = p.anim.evalProp(an, "color", p.Time())
+		}
+	}
+	if ok && len(name) > 12 && name[:7] == "border-" && name[len(name)-6:] == "-width" {
+		// Border widths compute to whole device pixels (observed in browsers).
+		if l, okl := parseLP(v, unitCtx{}); okl && l.pct == 0 {
+			v = formatPx(snapBorder(l.px, p.opts.DevicePixelRatio))
+		}
+	}
 	if parts, sh := shorthandParts[name]; sh && !ok {
 		return p.anim.shorthandOverride(id, an, name, parts, p.Time())
 	}
@@ -875,3 +945,11 @@ func (p *Page) boxSizeOf(id NodeID) (w, h float64) {
 }
 
 func joinSpaceStrings(a []string) string { return joinSpace(a) }
+
+// currentColorProps are the colour properties whose initial value is
+// currentcolor.
+var currentColorProps = map[string]bool{
+	"border-top-color": true, "border-right-color": true, "border-bottom-color": true, "border-left-color": true,
+	"outline-color": true, "text-decoration-color": true, "column-rule-color": true, "text-emphasis-color": true,
+	"-webkit-text-stroke-color": true, "-webkit-text-fill-color": true,
+}

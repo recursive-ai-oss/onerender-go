@@ -206,9 +206,6 @@ func mixOrFlip(prop, a, b string, x float64, c animCtx) (string, bool) {
 		// A value other than none holds for the whole interval, so a box
 		// stays shown while it animates out (CSS Transitions 2 section 4).
 		if a == "none" {
-			if x <= 0 {
-				return a, true
-			}
 			return b, true
 		}
 		if b == "none" {
@@ -268,6 +265,10 @@ type animEvent struct {
 }
 
 func (e *effect) emit(out *[]animEvent, node NodeID, suffix string, elapsed, now float64) {
+	if e.trans && e.name == "display" {
+		// A display transition is never reported (observed in browsers).
+		return
+	}
 	kind := "animation"
 	if e.trans {
 		kind = "transition"
