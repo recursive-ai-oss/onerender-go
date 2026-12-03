@@ -160,12 +160,12 @@ func resolveText(name, v string, c unitCtx) string {
 	case strings.HasPrefix(name, "border-") && strings.HasSuffix(name, "-radius"):
 		parts := splitTokens(v)
 		for i, p := range parts {
-			if strings.HasPrefix(p, "calc(") && strings.Contains(p, "%") {
+			parts[i] = lengthText(p, c)
+			if strings.HasPrefix(p, "calc(") && strings.Contains(p, "%") && !strings.Contains(parts[i], "%") {
 				// A mixed length keeps its calc() form even when the
 				// percentage is zero (observed in browsers).
-				continue
+				parts[i] = p
 			}
-			parts[i] = lengthText(p, c)
 			if strings.HasPrefix(parts[i], "-") {
 				parts[i] = "0px" // negative radii are invalid; the property is 0
 			}
