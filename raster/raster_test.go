@@ -11,6 +11,7 @@ import (
 	"recursiveai.org/go/onerender"
 	_ "recursiveai.org/go/onerender/defaultfonts"
 	"recursiveai.org/go/onerender/raster"
+	"recursiveai.org/go/onerender/render"
 )
 
 func px(img *image.NRGBA, x, y int) color.NRGBA { return img.NRGBAAt(x, y) }
@@ -185,7 +186,7 @@ func TestDeterministic(t *testing.T) {
 }
 
 func TestHTMLHappyPath(t *testing.T) {
-	img, err := raster.RenderHTML(`<body style="margin:0;background:#f00"><div style="width:5px;height:5px;background:#00f"></div>`, "", &raster.HTMLOptions{Width: 10, Height: 10})
+	img, err := render.HTML(`<body style="margin:0;background:#f00"><div style="width:5px;height:5px;background:#00f"></div>`, "", render.Options{Width: 10, Height: 10})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -193,7 +194,7 @@ func TestHTMLHappyPath(t *testing.T) {
 		t.Fatalf("page pixels: %v %v", px(img, 2, 2), px(img, 8, 8))
 	}
 	var buf bytes.Buffer
-	if err := raster.RenderPNG(&buf, "<p>hi</p>", "p{color:red}", &raster.HTMLOptions{Width: 20, Height: 20}); err != nil || buf.Len() < 50 || string(buf.Bytes()[1:4]) != "PNG" {
+	if err := render.PNG(&buf, "<p>hi</p>", "p{color:red}", render.Options{Width: 20, Height: 20}); err != nil || buf.Len() < 50 || string(buf.Bytes()[1:4]) != "PNG" {
 		t.Fatalf("png: %v, %d bytes", err, buf.Len())
 	}
 }

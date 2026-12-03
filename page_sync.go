@@ -48,7 +48,7 @@ func (p *Page) LoadDocument(doc *onehtml.Document, opts ...onehtml.StyleOption) 
 		p.styleOpts = append(p.styleOpts, onehtml.WithBaseURL(p.opts.BaseURL))
 	}
 	if p.opts.Resources != nil {
-		p.styleOpts = append(p.styleOpts, onehtml.WithStylesheetResolver(p.opts.Resources))
+		p.styleOpts = append(p.styleOpts, onehtml.WithStylesheetResolver(onehtml.StylesheetResolver(p.opts.Resources)))
 	}
 	if css := registeredInitials(doc); css != "" {
 		p.styleOpts = append(p.styleOpts, onehtml.WithUserStylesheet(css))

@@ -23,8 +23,11 @@
 //   - [Draw] paints onto an image you already have;
 //   - [DrawRegion] redraws one rectangle of an image, and gives there the
 //     pixels a full render gives;
-//   - [RenderHTML] and [RenderPNG] are the happy path: HTML and CSS in, pixels
-//     or a PNG file out.
+//   - [EncodePNG] writes an image as a PNG file.
+//
+// The package draws display lists and nothing else: it reads no HTML and
+// links no fonts. The one-call render of HTML and CSS is in
+// [recursiveai.org/go/onerender/render].
 //
 // # Untrusted input
 //
@@ -35,12 +38,15 @@
 package raster
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"image"
 	"image/color"
+	"io"
 	"math"
 
+	"recursiveai.org/go/oneimage"
 	"recursiveai.org/go/onerender"
 )
 
@@ -83,6 +89,12 @@ type SVGImageSource interface {
 	ImageSource
 	// ImageSVG returns the markup of an image that is an SVG document.
 	ImageSVG(h onerender.ImageHandle) (markup []byte, ok bool)
+}
+
+// EncodePNG writes any image to w as a PNG file through oneimage. It has no
+// options; use oneimage's encoder directly to set compression.
+func EncodePNG(w io.Writer, img image.Image) error {
+	return oneimage.EncodePNG(w, img, nil)
 }
 
 // Options configure a rendering. The zero value draws at scale 1 on opaque
@@ -140,6 +152,14 @@ func checkSize(w, h int) error {
 // the background. A nil opts means the defaults. A list with an open scope is
 // refused with [ErrList].
 func Render(l *onerender.DisplayList, width, height int, opts *Options) (*image.NRGBA, error) {
+	return RenderContext(context.Background(), l, width, height, opts)
+}
+
+// RenderContext is [Render] that stops when ctx is done and returns the
+// context's error with no image. The context is checked every few dozen items,
+// so a huge list or a large filter stops soon after the cancel. A nil ctx
+// never cancels.
+func RenderContext(ctx context.Context, l *onerender.DisplayList, width, height int, opts *Options) (*image.NRGBA, error) {
 	if err := checkSize(width, height); err != nil {
 		return nil, err
 	}
@@ -148,7 +168,7 @@ func Render(l *onerender.DisplayList, width, height int, opts *Options) (*image.
 	for i := 0; i < len(img.Pix); i += 4 {
 		img.Pix[i], img.Pix[i+1], img.Pix[i+2], img.Pix[i+3] = bg.R, bg.G, bg.B, bg.A
 	}
-	if err := drawList(img, img.Bounds(), l, opts); err != nil {
+	if err := drawList(ctx, img, img.Bounds(), l, opts); err != nil {
 		return nil, err
 	}
 	return img, nil
@@ -157,13 +177,19 @@ func Render(l *onerender.DisplayList, width, height int, opts *Options) (*image.
 // Draw paints l over the pixels dst already holds, which stay where the list
 // paints nothing. dst must start at (0, 0).
 func Draw(dst *image.NRGBA, l *onerender.DisplayList, opts *Options) error {
+	return DrawContext(context.Background(), dst, l, opts)
+}
+
+// DrawContext is [Draw] that stops when ctx is done and returns the context's
+// error; dst then holds a partly drawn picture. A nil ctx never cancels.
+func DrawContext(ctx context.Context, dst *image.NRGBA, l *onerender.DisplayList, opts *Options) error {
 	if dst == nil {
 		return fmt.Errorf("%w: no surface", ErrLimit)
 	}
 	if err := checkSize(dst.Rect.Dx(), dst.Rect.Dy()); err != nil {
 		return err
 	}
-	return drawList(dst, dst.Bounds(), l, opts)
+	return drawList(ctx, dst, dst.Bounds(), l, opts)
 }
 
 // DrawRegion clears the part of dst inside region (device pixels, clamped to
@@ -171,6 +197,13 @@ func Draw(dst *image.NRGBA, l *onerender.DisplayList, opts *Options) error {
 // to it. The pixels of the region equal those of a full [Render]; the rest of
 // dst is untouched. It is how a host redraws damage.
 func DrawRegion(dst *image.NRGBA, region image.Rectangle, l *onerender.DisplayList, opts *Options) error {
+	return DrawRegionContext(context.Background(), dst, region, l, opts)
+}
+
+// DrawRegionContext is [DrawRegion] that stops when ctx is done and returns
+// the context's error; the region then holds a partly drawn picture. A nil ctx
+// never cancels.
+func DrawRegionContext(ctx context.Context, dst *image.NRGBA, region image.Rectangle, l *onerender.DisplayList, opts *Options) error {
 	if dst == nil {
 		return fmt.Errorf("%w: no surface", ErrLimit)
 	}
@@ -189,5 +222,5 @@ func DrawRegion(dst *image.NRGBA, region image.Rectangle, l *onerender.DisplayLi
 			o += 4
 		}
 	}
-	return drawList(dst, region, l, opts)
+	return drawList(ctx, dst, region, l, opts)
 }

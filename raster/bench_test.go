@@ -8,6 +8,7 @@ import (
 
 	"recursiveai.org/go/onerender"
 	"recursiveai.org/go/onerender/raster"
+	"recursiveai.org/go/onerender/render"
 )
 
 func uiPage(rows int) string {
@@ -31,9 +32,9 @@ body{margin:0;font:14px/20px 'Liberation Sans'}
 
 // BenchmarkRenderUIPage rasterizes the 1,000-node page at 1280 by 800.
 func BenchmarkRenderUIPage(b *testing.B) {
-	o := &raster.HTMLOptions{Width: 1280, Height: 800}
+	o := render.Options{Width: 1280, Height: 800}
 	// Lay out and paint once, outside the timed loop.
-	img, err := raster.RenderHTML(uiPage(125), "", o)
+	img, err := render.HTML(uiPage(125), "", o)
 	if err != nil || img.Rect.Dx() != 1280 {
 		b.Fatalf("render: %v", err)
 	}

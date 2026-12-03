@@ -25,7 +25,7 @@ type Options struct {
 	// @font-face fonts load synchronously through it too; font-display is
 	// recorded but never delays or swaps text, so a font that loads always
 	// applies, optional included.
-	Resources func(url string) ([]byte, bool)
+	Resources Resolver
 	// Print evaluates media queries for print instead of screen.
 	Print bool
 	// DarkScheme, ReducedMotion select the matching media preferences.
@@ -56,6 +56,13 @@ type Options struct {
 	// [ScrollbarsHidden]).
 	Scrollbars ScrollbarMode
 }
+
+// Resolver returns the bytes a url names: an image, a style sheet or a web
+// font. ok is false when the host has nothing for it; the page then notes a
+// [DiagMissingResource] diagnostic, which carries the reason, so no error is
+// returned. The library never fetches: a Resolver is the only way resources
+// reach it, and it is called with absolute URLs once [Options.BaseURL] is set.
+type Resolver func(url string) ([]byte, bool)
 
 // Rect is a rectangle in CSS px.
 type Rect struct{ X, Y, W, H float64 }
