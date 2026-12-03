@@ -28,7 +28,9 @@ func (p *Page) isReplacedNode(id NodeID) bool {
 	case "audio":
 		return p.hasAttr(id, "controls")
 	case "input":
-		return p.isRangeInput(id)
+		return p.isLeafControl(id)
+	case "progress", "meter":
+		return true
 	}
 	return false
 }
@@ -79,9 +81,12 @@ func (p *Page) replacedInfoOf(id NodeID) *replacedInfo {
 		return p.svgInfo(id)
 	case "audio":
 		return &replacedInfo{w: 300, h: 54, hasW: true, hasH: true}
-	case "input":
-		// A range slider's default size (HTML Standard section 15.5.8, the
-		// input element as a range control; observed in browsers).
+	case "input", "progress", "meter":
+		// A control's natural size (HTML Standard section 15.5, form
+		// controls; observed in browsers).
+		if c := p.control(id); c != nil {
+			return &replacedInfo{w: c.w, h: c.h, hasW: true, hasH: true}
+		}
 		return &replacedInfo{w: 129, h: 16, hasW: true, hasH: true}
 	}
 	// video, iframe and object without content: 300 by 150. Only video

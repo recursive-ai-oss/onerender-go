@@ -39,6 +39,9 @@ func (c *layoutCtx) heightSpec(b *Box, e *edgeSet, in *flowIn) (h float64, ok bo
 	if v, ok := c.specifiedSize(b.Style.Height, in.cbH, in.cbHDef); ok {
 		return contentFromSpecified(v, b.Style, e.bpV()), true
 	}
+	if h := c.p.ctlAutoH(b); h > 0 && b.Style.Height.Kind == LengthAuto {
+		return h, true // a control's own content height (HTML Standard section 15.5)
+	}
 	return 0, false
 }
 
@@ -130,10 +133,7 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 	defer func() { c.depth-- }()
 
 	floatsBefore := len(in.bfc.floats)
-	pendBefore := 0
-	if len(c.pend) > 0 {
-		pendBefore = len(c.pend[len(c.pend)-1])
-	}
+	pendBefore := c.pendTotal()
 	cbForAbs := isRoot || isAbsContainingBlock(st)
 	if cbForAbs {
 		c.pend = append(c.pend, nil)
@@ -581,10 +581,40 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 	boxFrag.clipX, boxFrag.clipY = ovx != OverflowVisible, ovy != OverflowVisible
 	boxFrag.contHDef = hDef
 	boxFrag.Children = kids
+	centerDY := 0.0
+	if cc := c.p.control(b.Node); cc != nil && cc.center && b.Kind == BoxBlock {
+		// A control's content sits in the middle of a box taller (or
+		// shorter) than it (observed in browsers).
+		used := cc.autoH
+		if used == 0 {
+			used = cursor + strut.sum() - contentTop
+			if inlineMode {
+				used = cursor - contentTop
+			}
+		}
+		if len(kids) > 0 || cc.autoH > 0 {
+			centerDY = ((contentBottom - contentTop) - room.bottom - used) / 2
+		}
+		if cc.autoH > 0 {
+			line, m, _ := c.p.lineBox(st)
+			bl := (line-(m.ascent+m.descent))/2 + m.ascent
+			if !haveBase {
+				firstBase, lastBase, haveBase = e.bt+e.pt+bl, e.bt+e.pt+bl+0, true
+				firstBase += centerDY
+				lastBase += centerDY
+			} else {
+				firstBase += centerDY
+				lastBase += centerDY
+			}
+		} else if haveBase {
+			firstBase += centerDY
+			lastBase += centerDY
+		}
+	}
 	for _, k := range kids {
 		k.parent = boxFrag
 		k.X = k.absX - originX
-		k.Y = k.absY - originY
+		k.Y = k.absY - originY + centerDY
 		c.applyRelative(k, contentW)
 	}
 	if haveBase {
@@ -645,7 +675,6 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 		out.x = c.vl + ml
 	}
 	_ = startOfFlow
-	_ = pendBefore
 
 	// Cache. Floats a block adds to a shared context are replayed.
 	b.cache = layoutCache{valid: true, key: key, frag: boxFrag, dx: bx - in.cbX, dTop: by - in.y, dBot: by + bh - in.y, endStrut: endStrut, through: through, cleared: cleared}
@@ -662,8 +691,24 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 			b.cache.valid = false
 		}
 	}
+	if c.pendTotal() > pendBefore {
+		// This box handed absolutely positioned boxes to a containing block
+		// further out. A replay from the cache would not hand them over
+		// again, so the box is laid out afresh next time.
+		b.cache.valid = false
+	}
 	b.dirty, b.sub = false, false
 	return out
+}
+
+// pendTotal counts the absolutely positioned boxes waiting for a containing
+// block to complete.
+func (c *layoutCtx) pendTotal() int {
+	n := 0
+	for _, l := range c.pend {
+		n += len(l)
+	}
+	return n
 }
 
 func originYOrNaN(oy float64, known bool) float64 { return oy }
