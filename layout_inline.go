@@ -372,6 +372,26 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 	}
 	c.ts.bidi.Resolve(ps, dir)
 	pa.levels = append([]onefont.BidiLevel(nil), c.ts.bidi.Levels()...)
+	// Characters rule X9 removes (joiners, soft hyphens, other format
+	// controls) have no level of their own; they take the level of the
+	// character before them so that they stay inside its run and its shaping.
+	for i, lv := range pa.levels {
+		if lv != onefont.BidiRemoved {
+			continue
+		}
+		switch {
+		case i > 0:
+			pa.levels[i] = pa.levels[i-1]
+		default:
+			pa.levels[i] = 0
+			for _, n := range pa.levels {
+				if n != onefont.BidiRemoved {
+					pa.levels[i] = n
+					break
+				}
+			}
+		}
+	}
 	pa.runeIdx = make([]int32, len(ps)+1)
 	ri := int32(0)
 	for i := 0; i < len(ps); {
