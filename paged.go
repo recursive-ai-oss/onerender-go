@@ -521,7 +521,12 @@ func (pg *paginator) run() {
 	rootStyle := p.rootBox.Style
 	pg.rtl = rootStyle.Direction == DirectionRTL
 	pg.names = map[*Box]string{}
-	pg.mbCache = map[string]mbDoc{}
+	// Measured margin boxes survive the repeated runs of one pagination: the
+	// same text at the same width measures the same.
+	if p.paged.mbCache == nil {
+		p.paged.mbCache = map[string]mbDoc{}
+	}
+	pg.mbCache = p.paged.mbCache
 	pg.hasNames = p.styles != nil
 	pg.nameFn = pg.usedPageName
 

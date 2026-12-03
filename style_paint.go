@@ -1346,6 +1346,9 @@ func repeatWord(w string) (BorderImageRepeat, bool) {
 func parseBorderImage(get func(string) string, cur Color) *BorderImageSpec {
 	src := get("border-image-source")
 	raw := get("border-image")
+	if (src == "" || src == "none") && (raw == "" || raw == "none") {
+		return nil // no image: the common case builds nothing
+	}
 	b := &BorderImageSpec{}
 	for i := range b.Slice {
 		b.Slice[i] = PercentLength(100)
@@ -1499,7 +1502,8 @@ func parsePaintStyle(st *Style, get func(string) string, getPx func(string) stri
 		ps.Perspective = l.Px
 	}
 	ps.PerspectiveOrigin = [2]Length{PercentLength(50), PercentLength(50)}
-	ps.PerspectiveOrigin[0], ps.PerspectiveOrigin[1] = parseOriginPair(splitSpaces(get("perspective-origin")), ps.PerspectiveOrigin[0], ps.PerspectiveOrigin[1])
+	var poBuf [4]string
+	ps.PerspectiveOrigin[0], ps.PerspectiveOrigin[1] = parseOriginPair(appendSpaces(poBuf[:0], get("perspective-origin")), ps.PerspectiveOrigin[0], ps.PerspectiveOrigin[1])
 	ps.BackfaceHidden = get("backface-visibility") == "hidden"
 	ps.ClipMargin, ps.ClipMarginBox = 0, AreaPadding
 	for _, w := range fieldsTop(getPx("overflow-clip-margin")) {

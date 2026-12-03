@@ -34,7 +34,8 @@ func parseGeneratedStyle(st *Style, cs *onehtml.ComputedStyle, get func(string) 
 	st.ColorScheme = get("color-scheme")
 	st.ImageOrientationNone = get("image-orientation") == "none"
 	st.ObjectFit = ObjectFit(enumIndex(get("object-fit"), "fill", "contain", "cover", "none", "scale-down"))
-	if op := splitSpaces(get("object-position")); len(op) > 0 {
+	var opBuf [6]string
+	if op := appendSpaces(opBuf[:0], get("object-position")); len(op) > 0 {
 		fu := unitCtx{fs: st.FontSize, rootFs: 16}
 		for i := 0; i < 2; i++ {
 			// A pair of keywords may come in either order; the normal
