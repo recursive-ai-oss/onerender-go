@@ -469,9 +469,9 @@ func (p *Page) indexFragments() {
 	p.docW, p.docH = maxX, maxY
 }
 
-// Rects lays the page out when it is dirty, as every geometry query does (the
-// CSSOM View queries are synchronous), and returns the border box of every fragment of an element in document
-// coordinates, in tree order (CSSOM View getClientRects). An element
+// Rects returns the border box of every fragment of an element in document
+// coordinates, in tree order (CSSOM View getClientRects). The page is laid
+// out first when it is dirty, as for every geometry query. An element
 // without a box has none. A box under a transform is reported as the
 // bounding box of its transformed corners, as browsers do.
 func (p *Page) Rects(id NodeID) []Rect {
