@@ -319,7 +319,7 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 			prevSpace = true
 			letterPending = false
 			pa.items = append(pa.items, item{kind: itBreak, box: ch, st: styleOf(ch.Style), s: start, e: len(pa.ps), parent: parentItem()})
-		case ch.Kind == BoxInline:
+		case ch.Kind == BoxInline || emptyRubyBox(ch):
 			st := styleOf(ch.Style)
 			startW := 0.0
 			if !ch.Continuation {
@@ -416,6 +416,9 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 			}
 			if st.WordBreak == WordBreakBreakAll || st.LineBreakAnywhere {
 				c.ts.graphs = c.ts.seg.AppendGraphemeBreaks(c.ts.graphs[:0], string(pa.ps[it.s:it.e]))
+				if it.s > 0 && (st.LineBreakAnywhere || !breakAllKeeps(pa.ps, it.s)) {
+					pa.brk[it.s] |= 1
+				}
 				for _, g := range c.ts.graphs {
 					if o := it.s + g; o < it.e {
 						if !st.LineBreakAnywhere && breakAllKeeps(pa.ps, o) {
@@ -1281,4 +1284,11 @@ func breakAllKeeps(ps []byte, o int) bool {
 		return true
 	}
 	return false
+}
+
+// emptyRubyBox reports whether ch is a ruby container with no content. It
+// takes part in the line as an inline box, so an empty line stays empty
+// (CSS Inline 3 section 3, empty inline boxes; observed in browsers).
+func emptyRubyBox(ch *Box) bool {
+	return ch.Kind == BoxBlock && ch.Atomic && !ch.OutOfFlow && ch.Style.Display == DisplayRuby && len(ch.Children) == 0
 }

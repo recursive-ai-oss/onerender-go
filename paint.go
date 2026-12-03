@@ -838,6 +838,11 @@ func (q *painter) buildContext(f *Fragment, ox, oy float64, sc *scopeNode, dst *
 			first := !q.seen[c.Node]
 			q.seen[c.Node] = true
 			inlines = append(inlines, paintOp{kind: opInlineBox, f: c, x: cx, y: cy, sc: tg, first: first, last: !c.Continued})
+			if c.Box != nil && st.Paint.Outline.Style != BorderNone && st.Paint.Outline.Width > 0 {
+				// An inline box's outline rings each of its fragments, after
+				// the content of the context (CSS UI 4 section 3.1).
+				ls.out = append(ls.out, paintOp{kind: opOutline, f: c, x: cx, y: cy, sc: tg})
+			}
 			pushKids(c, cx, cy, tg)
 			continue
 		}
@@ -852,7 +857,8 @@ func (q *painter) buildContext(f *Fragment, ox, oy float64, sc *scopeNode, dst *
 		if c.scr != nil && c.scr.bars != (barSet{}) {
 			stack = append(stack, frame{f: c, x: fr.x, y: fr.y, sc: tg, post: 1})
 		}
-		if st.Paint.Outline.Style != BorderNone && st.Paint.Outline.Width > 0 {
+		if st.Paint.Outline.Style != BorderNone && st.Paint.Outline.Width > 0 && c.Kind != FragColumn {
+			// A column shares its container's box but has no outline of its own.
 			ls.out = append(ls.out, paintOp{kind: opOutline, f: c, x: cx, y: cy, sc: tg})
 		}
 		pushKids(c, cx, cy, cc)
