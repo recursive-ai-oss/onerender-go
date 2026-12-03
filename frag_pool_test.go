@@ -22,6 +22,7 @@ func init() {
 // Once the page has seen both states of an edit, laying it out again in
 // either state makes no new memory: the fragments, child lists, glyph runs
 // and scratch of the layout it replaces are reused.
+// The frame rows add a paint into a reused display list to each edit.
 func TestTreeEditsAllocateNothingInSteadyState(t *testing.T) {
 	if raceEnabled {
 		t.Skip("allocation counts are not stable under the race detector")
@@ -48,18 +49,26 @@ func TestTreeEditsAllocateNothingInSteadyState(t *testing.T) {
 	// the steady state of a page that sweeps only when it must
 	defer func(v bool) { fragSweepAlways = v }(fragSweepAlways)
 	fragSweepAlways = false
-	for name, edit := range edits {
-		i := 0
-		step := func() {
-			i++
-			edit(i)
-			p.Layout()
-		}
-		for range 600 {
-			step()
-		}
-		if n := testing.AllocsPerRun(50, step); n > 0 {
-			t.Errorf("%s: %v allocations per edit and layout, want 0", name, n)
+	for _, paint := range []bool{false, true} {
+		list := NewDisplayList()
+		for name, edit := range edits {
+			i := 0
+			step := func() {
+				i++
+				edit(i)
+				p.Layout()
+				if paint {
+					if err := p.Paint(list, PaintOptions{}); err != nil {
+						t.Fatal(err)
+					}
+				}
+			}
+			for range 600 {
+				step()
+			}
+			if n := testing.AllocsPerRun(50, step); n > 0 {
+				t.Errorf("%s (paint %v): %v allocations per edit, want 0", name, paint, n)
+			}
 		}
 	}
 }

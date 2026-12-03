@@ -59,8 +59,18 @@ func absolutizeURLs(v, base string) string {
 // light, and "only" pins the single scheme named.
 func usedDarkScheme(v string, prefersDark bool) bool {
 	dark, light, only := false, false, false
-	for _, w := range splitSpaces(asciiLower(v)) {
-		switch w {
+	// Walk the words in place: this runs on every paint, so it must not
+	// allocate. Words split on spaces only (the value has no function syntax).
+	v = asciiLower(v)
+	for i := 0; i < len(v); {
+		for i < len(v) && v[i] == ' ' {
+			i++
+		}
+		j := i
+		for j < len(v) && v[j] != ' ' {
+			j++
+		}
+		switch v[i:j] {
 		case "dark":
 			dark = true
 		case "light":
@@ -68,6 +78,7 @@ func usedDarkScheme(v string, prefersDark bool) bool {
 		case "only":
 			only = true
 		}
+		i = j
 	}
 	if only && dark && !light {
 		return true
