@@ -40,6 +40,10 @@ type GradientSpec struct {
 	PosX, PosY Length // radial and conic centre
 	From       float64
 	Stops      []StopSpec
+	// Interp is the space after "in" and Hue the hue method ("shorter",
+	// "longer", "increasing" or "decreasing"); both are empty when the
+	// gradient interpolates in sRGB.
+	Interp, Hue string
 }
 
 // BgImage is the image of one layer: none, a url or a gradient.
@@ -414,8 +418,14 @@ func parseGradient(s string, cur Color) (*GradientSpec, bool) {
 	if isCfg {
 		args = args[1:]
 		for i := 0; i+1 < len(f); i++ {
-			if f[i] == "in" { // interpolation space: premultiplied sRGB is used
-				f = append(f[:i:i], f[i+2:]...)
+			if f[i] == "in" { // interpolation space and hue method
+				g.Interp = f[i+1]
+				cut := 2
+				if i+3 < len(f) && f[i+3] == "hue" {
+					g.Hue = f[i+2]
+					cut = 4
+				}
+				f = append(f[:i:i], f[i+cut:]...)
 				break
 			}
 		}
@@ -567,6 +577,9 @@ func posToLengths(f []string) (x, y *Length) {
 	if len(f) == 0 {
 		return nil, nil
 	}
+	if len(f) >= 3 {
+		return edgePosition(f)
+	}
 	if len(f) == 1 {
 		l, ax := kw(f[0])
 		if ax == 2 {
@@ -582,6 +595,70 @@ func posToLengths(f []string) (x, y *Length) {
 		return &l1, &l0
 	}
 	return &l0, &l1
+}
+
+// edgePosition reads the three and four value forms of a position, where a
+// keyword may carry an offset from its edge: "bottom 1px right 2px" (CSS
+// Values 4 section 7.3.2). An offset from the right or bottom edge pulls the
+// box inward. It reports nothing for a list it cannot read.
+func edgePosition(f []string) (x, y *Length) {
+	type axisVal struct {
+		set bool
+		l   Length
+	}
+	var xv, yv axisVal
+	for i := 0; i < len(f); i++ {
+		w := f[i]
+		var axis *axisVal
+		base := 0.0
+		sign := 1.0
+		horiz, vert := false, false
+		switch w {
+		case "left":
+			horiz = true
+		case "right":
+			horiz, base, sign = true, 100, -1
+		case "top":
+			vert = true
+		case "bottom":
+			vert, base, sign = true, 100, -1
+		case "center":
+			horiz, vert, base = true, true, 50
+		default:
+			return nil, nil
+		}
+		var off Length
+		if i+1 < len(f) {
+			if l, ok := ParseLength(f[i+1]); ok && w != "center" {
+				off = l
+				i++
+			}
+		}
+		l := Length{Kind: LengthCalc, Pct: base + sign*off.Pct, Px: sign * off.Px}
+		switch {
+		case horiz && vert: // center fills the axis that is still free
+			if !xv.set {
+				axis = &xv
+			} else {
+				axis = &yv
+			}
+		case horiz:
+			axis = &xv
+		default:
+			axis = &yv
+		}
+		if axis.set {
+			return nil, nil
+		}
+		axis.set, axis.l = true, l
+	}
+	if xv.set {
+		x = &xv.l
+	}
+	if yv.set {
+		y = &yv.l
+	}
+	return x, y
 }
 
 func bgPosOf(l Length) BgPos {
@@ -738,7 +815,10 @@ func parseRepeatPair(s string) (uint8, uint8) {
 
 func parseBackgrounds(ps *PaintStyle, get func(string) string, cur Color) {
 	imgs := paintSplit(get("background-image"), ',')
-	if len(imgs) == 1 && (imgs[0] == "none" || imgs[0] == "") {
+	// A layer with no image still carries background-clip, which cuts the
+	// background colour (Backgrounds 3 section 2.2), so only the default
+	// clip lets an image-less list be skipped.
+	if len(imgs) == 1 && (imgs[0] == "none" || imgs[0] == "") && listAt(paintSplit(get("background-clip"), ','), 0, "border-box") == "border-box" {
 		return
 	}
 	sizes := paintSplit(get("background-size"), ',')

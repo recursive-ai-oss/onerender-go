@@ -210,7 +210,10 @@ func (r *renderer) drawBorder(i int, it *onerender.Item) {
 			}
 			solid[k] = solidPart{c, true}
 		case onerender.BorderDouble:
-			if w[k] < 3 {
+			// A double border thinner than three CSS px draws solid (observed in
+			// browsers). The width in the list was floored to whole device
+			// pixels, so half a device pixel brings it back to the CSS width.
+			if float64(w[k]*r.dpr)+0.5 < 3*r.dpr {
 				solid[k] = solidPart{c, true}
 			} else {
 				other[k] = true
@@ -259,8 +262,14 @@ func (r *renderer) drawBorder(i int, it *onerender.Item) {
 		topleft := k == 0 || k == 3
 		switch s.Style {
 		case onerender.BorderDouble:
-			r.fillBorderRegion(g, it.Rect, k, k, 0, 1.0/3, c)
-			r.fillBorderRegion(g, it.Rect, k, k, 2.0/3, 1, c)
+			// The two lines are whole device pixels wide (a third of the
+			// width, rounded, at least one) so their edges stay crisp.
+			t := 1.0 / 3
+			if d := float64(w[k] * r.dpr); d >= 3 {
+				t = math.Max(math.Floor(d/3+0.5), 1) / d
+			}
+			r.fillBorderRegion(g, it.Rect, k, k, 0, t, c)
+			r.fillBorderRegion(g, it.Rect, k, k, 1-t, 1, c)
 		case onerender.BorderGroove, onerender.BorderRidge:
 			outerDark := topleft
 			if s.Style == onerender.BorderRidge {

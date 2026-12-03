@@ -148,6 +148,11 @@ func (q *painter) paintBoxOp(op *paintOp) {
 		}
 		return
 	}
+	if st.Display == DisplayTableCell && st.Table.EmptyCellsHide && !st.Table.Collapse && cellIsEmpty(f) {
+		// CSS 2.2 section 17.6.1.1: an empty cell shows no borders or
+		// background when empty-cells is hide, in the separated borders model.
+		return
+	}
 	if !q.paintNative(f, &g, st) {
 		q.paintDecor(f.Node, st, &g, f.Node == q.canvasFrom, f.Box.collB)
 	}
@@ -424,7 +429,7 @@ func (q *painter) paintLayer(node NodeID, st *Style, g *boxGeom, ly *BgLayer, id
 	hasNat := false
 	var handle ImageHandle
 	if ly.Image.URL != "" {
-		h, w, hh, ok := q.p.imageNamed(ly.Image.URL)
+		h, w, hh, ok := q.p.imageNamed(ly.Image.URL, st.ImageOrientationNone)
 		if !ok {
 			return
 		}
@@ -532,7 +537,7 @@ func (q *painter) paintReplaced(op *paintOp) {
 	if src == "" {
 		return
 	}
-	h, nw, nh, ok := q.p.imageNamed(src)
+	h, nw, nh, ok := q.p.imageNamed(src, st.ImageOrientationNone)
 	if !ok || !(nw > 0 && nh > 0) {
 		return
 	}
@@ -740,4 +745,30 @@ func (q *painter) textOutline(f *Fragment, x, y float64) (Path, bool) {
 		}
 	}
 	return pb.P, true
+}
+
+// cellIsEmpty reports whether a table cell holds nothing visible: no box, no
+// replaced content and no text beyond collapsible spaces (CSS 2.2 section
+// 17.6.1.1).
+func cellIsEmpty(f *Fragment) bool {
+	stack := []*Fragment{f}
+	for n := 0; len(stack) > 0 && n < 4096; n++ {
+		cur := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		for _, ch := range cur.Children {
+			switch ch.Kind {
+			case FragText:
+				for _, r := range ch.Text {
+					if r != ' ' && r != '\t' && r != '\n' && r != '\r' && r != '\f' {
+						return false
+					}
+				}
+			case FragBox:
+				return false
+			default:
+				stack = append(stack, ch)
+			}
+		}
+	}
+	return len(stack) == 0
 }

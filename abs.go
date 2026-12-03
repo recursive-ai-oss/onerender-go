@@ -129,6 +129,13 @@ func (c *layoutCtx) placeAbs(pd pendingPos, cbFrag *Fragment, cb Rect, cbDir Dir
 		}
 		fin.hasFixedH, fin.fixedH = true, fixed
 	}
+	if b.Kind != BoxReplaced && widthAuto && both && st.Width.Kind == LengthAuto && b.Node != NoNode && c.p.tree.Tag(b.Node) == "button" {
+		// A button with both insets set stretches like a block, though its
+		// automatic width is otherwise its content (CSS Position 3
+		// section 5.5, semi-replaced elements; observed in browsers).
+		fixed := math.Max(availW-e.ml-e.mr, 0)
+		fin.hasFixedW, fin.fixedW = true, fixed
+	}
 	var out blockOut
 	if b.Kind == BoxReplaced {
 		// stretch rules do not apply to replaced boxes
@@ -163,7 +170,10 @@ func (c *layoutCtx) placeAbs(pd pendingPos, cbFrag *Fragment, cb Rect, cbDir Dir
 	var y float64
 	totalH := f.H
 	switch {
-	case !tAuto && !bAuto && st.Height.Kind != LengthAuto:
+	case !tAuto && !bAuto:
+		// An auto height stretches to fill, unless max-height or min-height
+		// stopped it; then the algorithm runs again with that height (CSS
+		// 2.2 section 10.6.4).
 		free := cbH - tv - bv - totalH - e.mt - e.mb
 		switch {
 		case e.mtAuto && e.mbAuto:

@@ -415,7 +415,12 @@ type Style struct {
 	ListStyleImage                             string
 
 	// Replaced content (CSS Images 3): object-fit and object-position.
-	ObjectFit      ObjectFit
+	ObjectFit ObjectFit
+	// ImageOrientationNone is image-orientation: none, which draws images as
+	// stored instead of turning them by their Exif orientation.
+	ImageOrientationNone bool
+	// ColorScheme is the computed color-scheme, as written.
+	ColorScheme    string
 	ObjectPosition [2]Length
 
 	// Table holds the table properties.
