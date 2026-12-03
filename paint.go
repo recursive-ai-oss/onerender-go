@@ -129,6 +129,7 @@ type painter struct {
 	// bgNode is the element whose background paints on the canvas.
 	canvasFrom NodeID
 	tagSeq     map[NodeID]uint16
+	rank       []int32
 	ell        map[*Fragment]map[*Fragment]ellCut
 }
 
@@ -403,20 +404,60 @@ func (q *painter) paintContext(f *Fragment, ox, oy float64, sc *scopeNode) {
 	}
 }
 
-func sortEnts(a []scEnt) {
+// sortEnts orders the contexts and positioned boxes of one tier by z-index and
+// then by tree order of their elements (CSS 2.2 Appendix E, steps 3, 8 and
+// 9). The fragment tree does not follow tree order: an absolutely positioned
+// box sits with its containing block, after the in-flow siblings that come
+// after it in the document.
+func (q *painter) sortEnts(a []scEnt) {
+	if len(a) < 2 {
+		return
+	}
+	rank := q.treeRank()
+	key := func(e *scEnt) int {
+		if n := e.f.Node; n > 0 && int(n) < len(rank) && rank[n] > 0 {
+			return int(rank[n])
+		}
+		return e.order
+	}
 	sort.SliceStable(a, func(i, j int) bool {
 		if a[i].z != a[j].z {
 			return a[i].z < a[j].z
 		}
-		return a[i].order < a[j].order
+		return key(&a[i]) < key(&a[j])
 	})
+}
+
+// treeRank numbers the nodes of the styled tree in document order (1 for the
+// first), once per paint.
+func (q *painter) treeRank() []int32 {
+	if q.rank != nil {
+		return q.rank
+	}
+	t := q.p.tree
+	q.rank = make([]int32, t.Len()+1)
+	var next int32
+	stack := []NodeID{t.root}
+	for len(stack) > 0 {
+		n := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if !t.valid(n) {
+			continue
+		}
+		next++
+		q.rank[n] = next
+		for c := t.LastChild(n); c != NoNode; c = t.PrevSibling(c) {
+			stack = append(stack, c)
+		}
+	}
+	return q.rank
 }
 
 // emitContext paints the lists of a real context in Appendix E order.
 func (q *painter) emitContext(ops []paintOp, ls *scLists2) {
-	sortEnts(ls.neg)
-	sortEnts(ls.zero)
-	sortEnts(ls.pos)
+	q.sortEnts(ls.neg)
+	q.sortEnts(ls.zero)
+	q.sortEnts(ls.pos)
 	// The first op is the context root's own decoration; negative contexts
 	// follow it, then the rest.
 	first := 0
