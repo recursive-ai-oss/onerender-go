@@ -123,3 +123,41 @@ func TestMatrix3DMulApply(t *testing.T) {
 		t.Errorf("Matrix and Matrix3D disagree: %v,%v and %v,%v", ax, ay, bx, by)
 	}
 }
+
+func TestIterators(t *testing.T) {
+	var l DisplayList
+	for i := ItemID(1); i <= 3; i++ {
+		l.FillRect(i, Rect{0, 0, 1, 1}, SolidPaint(Color{A: 1}))
+	}
+	n := 0
+	for i, it := range l.All() {
+		if i != n || it != &l.Items()[n] {
+			t.Fatalf("All yielded %d, %p at %d", i, it, n)
+		}
+		n++
+		if n == 2 {
+			break
+		}
+	}
+	if n != 2 {
+		t.Errorf("break did not stop All: %d", n)
+	}
+	tr := NewPage(Options{Width: 10, Height: 10}).Tree()
+	p := tr.NewElement("div", NewStyle())
+	var kids []NodeID
+	for i := 0; i < 3; i++ {
+		k := tr.NewElement("span", NewStyle())
+		tr.AppendChild(p, k)
+		kids = append(kids, k)
+	}
+	var got []NodeID
+	for c := range tr.Children(p) {
+		got = append(got, c)
+	}
+	if len(got) != 3 || got[0] != kids[0] || got[2] != kids[2] {
+		t.Errorf("Children = %v, want %v", got, kids)
+	}
+	for range tr.Children(NoNode) {
+		t.Error("NoNode has children")
+	}
+}

@@ -1,6 +1,9 @@
 package onerender
 
-import "fmt"
+import (
+	"fmt"
+	"iter"
+)
 
 // NodeID names a node of a [Tree]. The zero value is no node.
 type NodeID int32
@@ -183,6 +186,19 @@ func (t *Tree) newTxt(s string) NodeID {
 func (t *Tree) SetRoot(id NodeID) {
 	t.root = id
 	t.markDirty(id)
+}
+
+// Children returns the children of id in order, for a range loop. The tree
+// must not be changed during the loop. A node without children and an invalid
+// id yield nothing.
+func (t *Tree) Children(id NodeID) iter.Seq[NodeID] {
+	return func(yield func(NodeID) bool) {
+		for c := t.FirstChild(id); c != NoNode; c = t.NextSibling(c) {
+			if !yield(c) {
+				return
+			}
+		}
+	}
 }
 
 // Root returns the root element, or NoNode.

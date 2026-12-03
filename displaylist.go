@@ -3,6 +3,7 @@ package onerender
 import (
 	"errors"
 	"fmt"
+	"iter"
 	"math"
 )
 
@@ -877,6 +878,20 @@ func (l *DisplayList) Item(i int) *Item { return &l.items[i] }
 
 // Items returns every item in paint order. The slice belongs to the list.
 func (l *DisplayList) Items() []Item { return l.items }
+
+// All returns the items in paint order with their indexes, for a range loop;
+// the index is what the payload accessors ([DisplayList.BorderOf] and the
+// like) take. The *Item points into the list and is valid until the list
+// changes; the list must not be changed during the loop.
+func (l *DisplayList) All() iter.Seq2[int, *Item] {
+	return func(yield func(int, *Item) bool) {
+		for i := range l.items {
+			if !yield(i, &l.items[i]) {
+				return
+			}
+		}
+	}
+}
 
 // OpenDepth returns the number of scopes still open.
 func (l *DisplayList) OpenDepth() int { return len(l.stack) }
