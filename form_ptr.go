@@ -954,47 +954,93 @@ func (p *Page) SetSelectionRange(id NodeID, start, end int, backward bool) {
 
 // ---- validity ----------------------------------------------------------------
 
-// Validity returns whether a control satisfies its constraints and the names
-// of the ValidityState flags that are true, sorted (HTML Standard section
-// 4.10.20).
-func (p *Page) Validity(id NodeID) (valid bool, flags []string) {
+// ValidityFlags is the set of ValidityState flags that are true for a control
+// (HTML Standard section 4.10.20). The zero value is none: the control is
+// valid.
+type ValidityFlags uint16
+
+// The ValidityState flags, in the alphabetical order of their DOM names.
+const (
+	ValidityBadInput ValidityFlags = 1 << iota
+	ValidityPatternMismatch
+	ValidityRangeOverflow
+	ValidityRangeUnderflow
+	ValidityStepMismatch
+	ValidityTooLong
+	ValidityTooShort
+	ValidityTypeMismatch
+	ValidityValueMissing
+)
+
+var validityNames = [...]string{"badInput", "patternMismatch", "rangeOverflow", "rangeUnderflow", "stepMismatch", "tooLong", "tooShort", "typeMismatch", "valueMissing"}
+
+// Has reports whether every flag in f2 is set.
+func (f ValidityFlags) Has(f2 ValidityFlags) bool { return f&f2 == f2 }
+
+// Names returns the DOM names of the flags that are set, sorted: "badInput",
+// "patternMismatch", "rangeOverflow", "rangeUnderflow", "stepMismatch",
+// "tooLong", "tooShort", "typeMismatch" and "valueMissing".
+func (f ValidityFlags) Names() []string {
+	var out []string
+	for i, n := range validityNames {
+		if f&(1<<uint(i)) != 0 {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// String returns the names of the flags set, joined by commas; "valid" for
+// none.
+func (f ValidityFlags) String() string {
+	if f == 0 {
+		return "valid"
+	}
+	return strings.Join(f.Names(), ",")
+}
+
+// Validity returns whether a control satisfies its constraints and the
+// ValidityState flags that are true (HTML Standard section 4.10.20). valid is
+// true exactly when flags is zero. A control that is disabled, read-only or
+// not a constrained kind is valid.
+func (p *Page) Validity(id NodeID) (valid bool, flags ValidityFlags) {
 	p.refreshControls()
 	c := p.control(id)
 	t := p.tree
 	if c == nil {
-		return true, nil
+		return true, 0
 	}
 	if p.Disabled(id) || t.attrBool(id, "readonly") && c.isTextEditable() {
-		return true, nil
+		return true, 0
 	}
-	add := func(f string) { flags = append(flags, f) }
+	add := func(f ValidityFlags) { flags |= f }
 	required := t.attrBool(id, "required")
 	switch c.kind {
 	case ckText:
 		v := c.value
 		if required && v == "" {
-			add("valueMissing")
+			add(ValidityValueMissing)
 		}
 		if v != "" {
 			switch c.typ {
 			case "email":
 				if !validEmail(v) {
-					add("typeMismatch")
+					add(ValidityTypeMismatch)
 				}
 			case "url":
 				if !validURL(v) {
-					add("typeMismatch")
+					add(ValidityTypeMismatch)
 				}
 			case "number":
 				f, ok := parseValidFloat(v)
 				if !ok {
-					add("badInput")
+					add(ValidityBadInput)
 				} else {
 					if mn, ok := t.numAttr(id, "min"); ok && f < mn {
-						add("rangeUnderflow")
+						add(ValidityRangeUnderflow)
 					}
 					if mx, ok := t.numAttr(id, "max"); ok && f > mx {
-						add("rangeOverflow")
+						add(ValidityRangeOverflow)
 					}
 					if sv, ok := t.Attr(id, "step"); !ok || asciiLower(sv) != "any" {
 						step := 1.0
@@ -1005,34 +1051,34 @@ func (p *Page) Validity(id NodeID) (valid bool, flags []string) {
 						}
 						base, _ := t.numAttr(id, "min")
 						if r := math.Mod(f-base, step); math.Abs(r) > 1e-9 && math.Abs(r-step) > 1e-9 {
-							add("stepMismatch")
+							add(ValidityStepMismatch)
 						}
 					}
 				}
 			}
 			if pat, ok := t.Attr(id, "pattern"); ok && c.typ != "number" {
 				if !p.formsOf().patternMatches(pat, v) {
-					add("patternMismatch")
+					add(ValidityPatternMismatch)
 				}
 			}
 			if c.dirty {
 				if ml := p.maxLength(id); ml >= 0 && utf16Len(v) > ml {
-					add("tooLong")
+					add(ValidityTooLong)
 				}
 				if v2, ok := t.Attr(id, "minlength"); ok {
 					if mn, ok := hintNonNeg(v2); ok && utf16Len(v) < mn {
-						add("tooShort")
+						add(ValidityTooShort)
 					}
 				}
 			}
 		}
 	case ckTextarea:
 		if required && c.value == "" {
-			add("valueMissing")
+			add(ValidityValueMissing)
 		}
 	case ckCheckbox:
 		if required && !c.checked {
-			add("valueMissing")
+			add(ValidityValueMissing)
 		}
 	case ckRadio:
 		if required {
@@ -1043,7 +1089,7 @@ func (p *Page) Validity(id NodeID) (valid bool, flags []string) {
 				}
 			}
 			if !any {
-				add("valueMissing")
+				add(ValidityValueMissing)
 			}
 		}
 	case ckSelectMenu, ckSelectList:
@@ -1063,16 +1109,15 @@ func (p *Page) Validity(id NodeID) (valid bool, flags []string) {
 				}
 			}
 			if missing {
-				add("valueMissing")
+				add(ValidityValueMissing)
 			}
 		}
 	case ckRange:
 		// the value is always sanitized into range
 	default:
-		return true, nil
+		return true, 0
 	}
-	sort.Strings(flags)
-	return len(flags) == 0, flags
+	return flags == 0, flags
 }
 
 func validEmail(v string) bool {
