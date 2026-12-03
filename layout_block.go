@@ -268,6 +268,10 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 	childCBH, childCBHDef := 0.0, false
 	if hDef {
 		childCBH, childCBHDef = math.Max(0, clampSize(hSpec, minH, maxH)-room.bottom), true
+	} else if st.Display == DisplayTableCell && st.Height.Kind == LengthPx {
+		// Percentage heights inside a cell with a specified height resolve
+		// against it, though the cell may still grow (observed in browsers).
+		childCBH, childCBHDef = math.Max(0, contentFromSpecified(st.Height.Px, st, e.bpV())-room.bottom), true
 	} else if isRoot {
 		childCBH, childCBHDef = c.vh-e.bpV(), false
 	}

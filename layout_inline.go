@@ -1027,6 +1027,11 @@ func (c *layoutCtx) allowOverflowBreak(pa *para, a, b int) bool {
 		at := &pa.atoms[k]
 		if at.kind == aText {
 			st := pa.items[at.item].st
+			if st.NoWrap {
+				// CSS Text 3 section 5.5: overflow-wrap needs a wrapping
+				// white-space.
+				continue
+			}
 			if st.OverflowWrap != OverflowWrapNormal || st.WordBreak == WordBreakBreakWord {
 				return true
 			}

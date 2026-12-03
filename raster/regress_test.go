@@ -135,3 +135,48 @@ func TestLinkedSheetFontAndImageResolveAgainstSheet(t *testing.T) {
 		t.Errorf("the image was asked for as %v, want http://host.test/site/img/dot.png", asked)
 	}
 }
+
+// A page with a blend mode somewhere draws the rest of the page exactly as
+// it would without one: a half-covered pixel far from the blending box is not
+// rounded through the 8-bit page group.
+func TestBlendModeLeavesOtherPixelsUnrounded(t *testing.T) {
+	const edge = `<div style="position:absolute;left:0;top:0;width:3px;height:3px;background:#000;transform:translateX(.5px)"></div>`
+	plain := renderPage(t, `<body style="margin:0">`+edge, 40, 40, nil)
+	blended := renderPage(t, `<body style="margin:0">`+edge+`<div style="position:absolute;left:20px;top:20px;width:10px;height:10px;background:#f00;mix-blend-mode:difference"></div>`, 40, 40, nil)
+	want(t, "half covered pixel", blended(0, 1), plain(0, 1))
+	if plain(0, 1).R != 128 {
+		t.Fatalf("direct drawing gives %v, expected a half-covered pixel of 128", plain(0, 1))
+	}
+}
+
+// A positioned box paints in the stacking context of its element's nearest
+// stacking ancestor, though its containing block lies outside it (CSS 2.2
+// section 9.9.1), in tree order with the other boxes of that context: the
+// half-transparent blue box that follows it is drawn over it.
+func TestPositionedBoxJoinsEnclosingStackingContext(t *testing.T) {
+	at := renderPage(t, `<body style="margin:0"><div style="isolation:isolate;width:50px;height:50px">
+<div style="position:absolute;left:0;top:0;width:20px;height:20px;background:#f00"></div>
+<div style="opacity:.5;width:20px;height:20px;background:#00f"></div></div>`, 60, 60, nil)
+	got := at(5, 5)
+	if got.G != 0 || got.R < 126 || got.R > 129 || got.B < 126 || got.B > 129 {
+		t.Errorf("overlap pixel is %v, want blue at half opacity over red", got)
+	}
+}
+
+// With empty-cells: hide an empty cell shows neither background nor border
+// (CSS 2.2 section 17.6.1.1).
+func TestEmptyCellsHideInSeparateBorders(t *testing.T) {
+	at := renderPage(t, `<body style="margin:0"><table style="border-spacing:4px;empty-cells:hide"><tr><td style="background:#f00;padding:0;width:20px;height:20px"></td><td style="padding:0">x</td></tr></table>`, 80, 40, nil)
+	want(t, "inside the empty cell", at(10, 10), color.NRGBA{255, 255, 255, 255})
+}
+
+// A bullet sits beside the first line of its list item, not above it.
+func TestListMarkerFollowsFirstLine(t *testing.T) {
+	at := renderPage(t, `<body style="margin:0"><ul style="margin:16px 0;padding-left:40px"><li>Hello</li></ul>`, 100, 60, nil)
+	if c := at(26, 25); c.R > 64 {
+		t.Errorf("no bullet at (26,25): %v", c)
+	}
+	if c := at(26, 12); c.R < 250 {
+		t.Errorf("bullet drawn above its line at (26,12): %v", c)
+	}
+}

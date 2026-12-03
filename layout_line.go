@@ -740,6 +740,7 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 	for _, idx := range belowLine {
 		out.abs[idx].y = lineTop + lineH
 	}
+	lineFrag.baseline = base // a list marker aligns with the first line's
 	res.frag = lineFrag
 	res.height = lineH
 	res.baseline = base

@@ -144,9 +144,17 @@ func drawList(img *image.NRGBA, view image.Rectangle, l *onerender.DisplayList, 
 	r.prepare()
 	if r.anyBlend {
 		// Compositing 1 section 3.1: the page is an isolated group, so a
-		// blend mode sees a transparent backdrop, not the
-		// colour the surface was cleared to. Draw into a clear layer and
-		// lay it over the surface.
+		// blend mode sees a transparent backdrop, not the colour the
+		// surface was cleared to. Draw into a clear layer and lay it over
+		// the surface. The layer holds 8-bit straight colour, which rounds
+		// partly covered pixels differently from drawing onto the surface,
+		// so only the pixels a blend can reach come from the layer; the
+		// rest are drawn directly.
+		blendArea := r.blendArea()
+		var init []uint8
+		if !blendArea.Eq(view) {
+			init = append([]uint8(nil), img.Pix...)
+		}
 		if ly, cost := r.newLayer(view); ly != nil {
 			r.setLayer(ly)
 			r.run()
@@ -154,12 +162,60 @@ func drawList(img *image.NRGBA, view image.Rectangle, l *onerender.DisplayList, 
 			r.setLayer(r.surf.crop(view))
 			r.st = state{m: oneimage.IdentityMatrix, clip: clipState{rect: view}}
 			r.composite(ly, 1, onerender.BlendNormal)
+		}
+		if r.err != nil || init == nil || blendArea.Empty() {
+			if init != nil && r.err == nil {
+				copy(img.Pix, init)
+				return r.direct(img, pm, view, l, opts)
+			}
 			return r.err
 		}
-		return r.err
+		saved := make([]uint8, 0, blendArea.Dy()*blendArea.Dx()*4)
+		for y := blendArea.Min.Y; y < blendArea.Max.Y; y++ {
+			o := img.PixOffset(blendArea.Min.X, y)
+			saved = append(saved, img.Pix[o:o+blendArea.Dx()*4]...)
+		}
+		copy(img.Pix, init)
+		if err := r.direct(img, pm, view, l, opts); err != nil {
+			return err
+		}
+		for i, y := 0, blendArea.Min.Y; y < blendArea.Max.Y; i, y = i+1, y+1 {
+			o := img.PixOffset(blendArea.Min.X, y)
+			copy(img.Pix[o:o+blendArea.Dx()*4], saved[i*blendArea.Dx()*4:])
+		}
+		return nil
 	}
 	r.run()
 	return r.err
+}
+
+// direct draws the list onto the surface without the page group.
+func (r *renderer) direct(img *image.NRGBA, pm *oneimage.Pixmap, view image.Rectangle, l *onerender.DisplayList, opts *Options) error {
+	d := &renderer{l: l, opt: opts, dpr: opts.dpr(), view: view, maxLive: opts.maxLayer()}
+	d.surf = &layer{pm: pm, w: img.Rect.Dx(), h: img.Rect.Dy()}
+	d.cur = d.surf.crop(view)
+	d.st = state{m: oneimage.IdentityMatrix, clip: clipState{rect: view}}
+	d.prepare()
+	d.anyBlend = false
+	d.run()
+	return d.err
+}
+
+// blendArea is the device rectangle of the pixels a blend mode can change:
+// the union of the extents of the blending groups, grown a little for edge
+// coverage, within the view.
+func (r *renderer) blendArea() image.Rectangle {
+	var u image.Rectangle
+	for i, it := range r.l.Items() {
+		if it.Kind == onerender.ItemPushGroup && it.Blend != onerender.BlendNormal {
+			rc := r.deviceRect(r.bounds[i])
+			if rc.Empty() {
+				continue
+			}
+			u = u.Union(rc.Inset(-2))
+		}
+	}
+	return u.Intersect(r.view)
 }
 
 // prepare computes the extent of every scope from its items.
