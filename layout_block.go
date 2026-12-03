@@ -206,23 +206,40 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 
 	// Margins and position of the top border edge.
 	mt := e.mt
+	if in.absorbTop {
+		mt = 0
+	}
 	s0 := in.strut.add(mt)
 	topAdjoin := !bfcRoot && e.bt == 0 && e.pt == 0
-	var cleared, clearRule bool
+	var cleared, clearRule, absorb bool
 	by := 0.0
 	byKnown := false
 	if st.Clear != ClearNone {
 		// Floats waiting for the top margin must be in place before the
 		// clearance is measured.
-		c.flushFloats(in.y + s0.sum())
+		flushAt := in.y + s0.sum()
+		if len(c.fq) > 0 && topAdjoin {
+			// Waiting floats sit where the box's margin chain starts when the
+			// box is then moved by clearance rather than by that margin.
+			if p1 := in.y + in.strut.sum(); in.y+c.chainStrut(b, s0, bw-e.bpH()).sum() <= p1 {
+				flushAt = p1
+			}
+		}
+		c.flushFloats(flushAt)
 		if fy := in.bfc.clearY(st.Clear); !math.IsInf(fy, -1) {
 			clearRule = true
 			hyp := in.y + s0.sum()
+			if topAdjoin {
+				// The margins of first children that collapse with this one
+				// count toward the position clearance is measured from.
+				hyp = in.y + c.chainStrut(b, s0, bw-e.bpH()).sum()
+			}
 			if fy > hyp || e.mt != 0 || true {
 				// Clearance makes the margin not collapse with the content
 				// (CSS 2.2 section 8.3.1); the box goes below the floats.
 				if fy > hyp {
 					by = fy
+					absorb = topAdjoin
 					byKnown, cleared, topAdjoin = true, true, false
 				} else if len(in.bfc.floats) > 0 {
 					// Chrome applies no-collapse when floats are on that side
@@ -493,6 +510,11 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 			// A block that makes a formatting context beside floats must
 			// not overlap them (CSS 2.2 section 9.5).
 			cin := flowIn{bfc: cbfc, cbX: cx0, cbW: contentW, cbH: childCBH, cbHDef: childCBHDef, y: sa, strut: strut, dir: childDir}
+			if absorb && !hasContent {
+				// Clearance placed this box; the first child's top margin that
+				// would have collapsed with it was already counted.
+				cin.absorbTop = true
+			}
 			if !firstGiven {
 				cin.first, firstGiven = blockFirst, true
 			}
@@ -1201,4 +1223,32 @@ func inlineCBRect(holder *Fragment, box *Box) (Rect, bool) {
 		x0, x1 = x1, x0
 	}
 	return Rect{x0, y0, x1 - x0, y1 - y0}, true
+}
+
+// chainStrut adds to s the top margins of the first in-flow children that
+// collapse with the top margin of b: a chain of blocks with no border or
+// padding at the top and no clearance of their own (CSS 2.2 section 8.3.1).
+// The walk is iterative and stops at the first box that ends the chain.
+func (c *layoutCtx) chainStrut(b *Box, s marginStrut, w float64) marginStrut {
+	cur := b
+	for steps := 0; steps < 64; steps++ {
+		var next *Box
+		for _, ch := range cur.Children {
+			if ch.Style.Display == DisplayNone || ch.OutOfFlow {
+				continue
+			}
+			next = ch
+			break
+		}
+		if next == nil || isInlineLevelBox(next) || next.Style.Clear != ClearNone || next.Style.Display != DisplayBlock || isBFCRoot(next, false) {
+			return s
+		}
+		ne := resolveEdges(next.Style, w)
+		s = s.add(ne.mt)
+		if ne.bt != 0 || ne.pt != 0 {
+			return s
+		}
+		cur = next
+	}
+	return s
 }
