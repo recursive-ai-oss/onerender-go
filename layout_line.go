@@ -837,7 +837,19 @@ func (c *layoutCtx) addRun(f *Fragment, a *atom, s, e int, prepended, hyphen boo
 	if prepended {
 		base = 0
 	}
-	for gi := range p.glyphs {
+	// The glyphs of the atom are a contiguous stretch when the piece's
+	// clusters are sorted, which a binary search finds; a long paragraph
+	// shaped as one piece would otherwise be scanned once per word.
+	gLo, gHi := 0, len(p.glyphs)
+	switch {
+	case p.order == 1 && len(p.cl) == len(p.glyphs):
+		gLo = sort.Search(len(p.cl), func(i int) bool { return int(p.cl[i]) >= s })
+		gHi = gLo + sort.Search(len(p.cl)-gLo, func(i int) bool { return int(p.cl[gLo+i]) >= e })
+	case p.order == -1 && len(p.cl) == len(p.glyphs):
+		gLo = sort.Search(len(p.cl), func(i int) bool { return int(p.cl[i]) < e })
+		gHi = gLo + sort.Search(len(p.cl)-gLo, func(i int) bool { return int(p.cl[gLo+i]) < s })
+	}
+	for gi := gLo; gi < gHi; gi++ {
 		cl := int(p.cl[gi])
 		if cl >= s && cl < e {
 			if hyphen && cl == e-2 && cl >= s {

@@ -212,6 +212,6 @@ func ExamplePage_Resize_clamps() {
 	page := onerender.NewPage(onerender.Options{})
 	page.Resize(math.Inf(1), 600, 400)
 	w, h := page.Viewport()
-	fmt.Println(w == onerender.MaxViewportSize, h, page.DevicePixelRatio() == onerender.MaxDevicePixelRatio)
+	fmt.Println(w == onerender.MaxViewport, h, page.DevicePixelRatio() == onerender.MaxDevicePixelRatio)
 	// Output: true 600 true
 }

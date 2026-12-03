@@ -41,6 +41,11 @@ type piece struct {
 	cuts   []cut   // logical cumulative advances, ascending offsets
 	width  float64
 	rtl    bool
+	// order is 1 when the glyphs' clusters never decrease, -1 when they never
+	// increase and 0 otherwise; it lets a line find its glyphs by search.
+	order int8
+	// starts caches the sorted cluster offsets (see slicePiece).
+	starts []int32
 }
 
 type cut struct {
@@ -477,18 +482,31 @@ func buildCuts(p *piece) {
 		w   float64
 	}
 	n := len(p.glyphs)
+	p.order = clusterOrder(p.cl[:min(n, len(p.cl))])
 	cl := make([]ca, 0, n)
+	// While the offsets only grow, a new offset is never one seen before. The
+	// first one that goes back builds an index, so a long run of glyphs whose
+	// clusters are out of order is still linear.
+	var idx map[int32]int
 	add := func(off int32, w float64) {
 		if k := len(cl); k > 0 && cl[k-1].off == off {
 			cl[k-1].w += w
 			return
+		} else if k == 0 || (idx == nil && off > cl[k-1].off) {
+			cl = append(cl, ca{off, w})
+			return
 		}
-		for i := range cl {
-			if cl[i].off == off {
-				cl[i].w += w
-				return
+		if idx == nil {
+			idx = make(map[int32]int, len(cl)*2)
+			for i, c := range cl {
+				idx[c.off] = i
 			}
 		}
+		if i, ok := idx[off]; ok {
+			cl[i].w += w
+			return
+		}
+		idx[off] = len(cl)
 		cl = append(cl, ca{off, w})
 	}
 	if p.rtl {
@@ -617,6 +635,26 @@ func fontFeatures(st *Style, primary *FontFace) []onefont.Feature {
 	return feats
 }
 
+// clusterOrder reports whether cl is sorted ascending (1), descending (-1) or
+// neither (0). A run of equal values counts as both; it reports 1.
+func clusterOrder(cl []int32) int8 {
+	asc, desc := true, true
+	for i := 1; i < len(cl) && (asc || desc); i++ {
+		if cl[i] < cl[i-1] {
+			asc = false
+		} else if cl[i] > cl[i-1] {
+			desc = false
+		}
+	}
+	switch {
+	case asc:
+		return 1
+	case desc:
+		return -1
+	}
+	return 0
+}
+
 // shapingStyle reports whether two text items can be shaped as one run: every
 // property that reaches the shaper is equal, so kerning and ligatures apply
 // across the boundary of an inline element that changes only colours or
@@ -648,23 +686,52 @@ func slicePiece(p *piece, a, b int) *piece {
 	if a <= p.s && b >= p.e {
 		return p
 	}
-	n := len(p.cl)
-	starts := make([]int32, n)
-	copy(starts, p.cl)
-	slices.Sort(starts)
+	// starts are the cluster offsets in ascending order, kept on the piece:
+	// a paragraph of many items is cut into pieces once per item, and sorting
+	// the whole piece each time would be quadratic.
+	if p.starts == nil {
+		p.starts = slices.Clone(p.cl)
+		slices.Sort(p.starts)
+	}
+	starts := p.starts
 	extent := func(cl int32) (end int, glyphs int) {
-		end = p.e
-		for _, s := range starts {
-			if s == cl {
-				glyphs++
-			} else if s > cl && int(s) < end {
-				end = int(s)
-			}
+		lo := sort.Search(len(starts), func(i int) bool { return starts[i] >= cl })
+		hi := lo
+		for hi < len(starts) && starts[hi] == cl {
+			hi++
 		}
-		return end, glyphs
+		end = p.e
+		if hi < len(starts) && int(starts[hi]) < end {
+			end = int(starts[hi])
+		}
+		return end, hi - lo
+	}
+	// Only the glyphs whose clusters lie in [a, b), and the cluster that
+	// starts before a and reaches into it, can belong to the slice; with
+	// sorted clusters they are a contiguous stretch found by search.
+	gLo, gHi := 0, len(p.cl)
+	switch {
+	case p.order == 1 && len(p.cl) > 0:
+		gLo = sort.Search(len(p.cl), func(i int) bool { return int(p.cl[i]) >= a })
+		if gLo > 0 {
+			c0 := p.cl[gLo-1]
+			gLo = sort.Search(len(p.cl), func(i int) bool { return p.cl[i] >= c0 })
+		}
+		gHi = sort.Search(len(p.cl), func(i int) bool { return int(p.cl[i]) >= b })
+	case p.order == -1:
+		gLo = sort.Search(len(p.cl), func(i int) bool { return int(p.cl[i]) < b })
+		gHi = sort.Search(len(p.cl), func(i int) bool { return int(p.cl[i]) < a })
+		if gHi < len(p.cl) {
+			c0 := p.cl[gHi]
+			gHi = sort.Search(len(p.cl), func(i int) bool { return p.cl[i] < c0 })
+		}
+	}
+	if gHi < gLo {
+		gHi = gLo
 	}
 	q := &piece{s: max(a, p.s), e: min(b, p.e), level: p.level, face: p.face, size: p.size, rtl: p.rtl}
-	for i, cl := range p.cl {
+	for i := gLo; i < gHi; i++ {
+		cl := p.cl[i]
 		ce, ng := extent(cl)
 		cs := int(cl)
 		if ce <= a || cs >= b {

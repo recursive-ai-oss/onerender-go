@@ -210,9 +210,13 @@ func FuzzTreeEdits(f *testing.F) {
 	f.Fuzz(runTreeScript)
 }
 
-func runTreeScript(t *testing.T, script []byte) {
+func runTreeScript(t *testing.T, script []byte) { runTreeScriptWith(t, script, fuzzLimits()) }
+
+// runTreeScriptWith plays the script on a page with the given limits and
+// returns the page.
+func runTreeScriptWith(t *testing.T, script []byte, lim Limits) *Page {
 	{
-		p := NewPage(Options{Width: 200, Height: 200, Fonts: loadTestFonts(t), Limits: fuzzLimits()})
+		p := NewPage(Options{Width: 200, Height: 200, Fonts: loadTestFonts(t), Limits: lim})
 		tr := p.Tree()
 		block := NewStyle()
 		block.Display = DisplayBlock
@@ -256,5 +260,38 @@ func runTreeScript(t *testing.T, script []byte) {
 		p.Layout()
 		checkGeometry(t, p)
 		p.ElementsFromPoint(1, 1)
+		return p
 	}
+}
+
+// FuzzTreeLimits plays the same scripts under tiny tree limits: the live
+// node count, the text held and the nesting never pass them, whatever the
+// calls and ids.
+func FuzzTreeLimits(f *testing.F) {
+	f.Add([]byte{0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 0, 0, 1, 2, 3}, uint8(3), uint8(2), uint8(10))
+	f.Add([]byte{0, 0, 0, 0, 0, 0, 2, 1, 2, 2, 2, 3, 2, 3, 4, 1, 1, 1, 7, 1, 1}, uint8(6), uint8(3), uint8(30))
+	f.Fuzz(func(t *testing.T, script []byte, nodes, depth, textLimit uint8) {
+		lim := Limits{MaxTreeNodes: 1 + int(nodes)%40, MaxTreeDepth: 1 + int(depth)%6, MaxTreeText: 1 + int(textLimit)}
+		p := runTreeScriptWith(t, script, lim)
+		tr := p.Tree()
+		if tr.Live() > lim.MaxTreeNodes {
+			t.Fatalf("%d live nodes, limit %d", tr.Live(), lim.MaxTreeNodes)
+		}
+		text := 0
+		for id := NodeID(1); int(id) < tr.Len(); id++ {
+			if !tr.valid(id) {
+				continue
+			}
+			text += len(tr.nodes[id].text)
+			d := 0
+			for a := tr.Parent(id); a != NoNode; a = tr.Parent(a) {
+				if d++; d > lim.MaxTreeDepth {
+					t.Fatalf("node %d is nested more than %d deep", id, lim.MaxTreeDepth)
+				}
+			}
+		}
+		if text > lim.MaxTreeText {
+			t.Fatalf("%d bytes of text, limit %d", text, lim.MaxTreeText)
+		}
+	})
 }

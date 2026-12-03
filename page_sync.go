@@ -1,6 +1,7 @@
 package onerender
 
 import (
+	"math"
 	"slices"
 	"strings"
 
@@ -22,7 +23,7 @@ func (p *Page) LoadDocument(doc *onehtml.Document, opts ...onehtml.StyleOption) 
 		return ErrNoRoot
 	}
 	oldForms, oldDOM, oldDoc := p.forms, p.nodeDOM, p.doc
-	p.tree = newTree()
+	p.tree = newTree(p.limits, p.note)
 	p.rootBox, p.boxOf, p.rebuilds = nil, nil, nil
 	p.anim = nil
 	p.doc = doc
@@ -81,7 +82,7 @@ func (p *Page) LoadDocument(doc *onehtml.Document, opts ...onehtml.StyleOption) 
 // again under the new size, so viewport units and media queries follow it;
 // only elements whose computed style differs are restyled and laid out again.
 func (p *Page) SetViewport(w, h float64) {
-	if !(w > 0) || !(h > 0) {
+	if math.IsNaN(w) || math.IsNaN(h) || w <= 0 || h <= 0 {
 		return
 	}
 	w, h = clampViewport(w, p.opts.Width), clampViewport(h, p.opts.Height)
@@ -199,7 +200,7 @@ func (p *Page) syncNodes(root onehtml.Node) {
 			}
 		case onehtml.TextNode:
 			if isNew {
-				id = t.NewText(n.Data())
+				id = t.newTxt(n.Data())
 				p.bind(id, n)
 			} else {
 				t.SetText(id, n.Data())
@@ -256,7 +257,7 @@ func (p *Page) newStyledElement(n onehtml.Node, parent NodeID) NodeID {
 		st = p.styleOf(n, cs, parent)
 		p.csOf[idx] = cs
 	}
-	id := t.NewElement(asciiLower(n.Name()), st)
+	id := t.newElem(asciiLower(n.Name()), st)
 	t.nodes[id].attrs = domAttrs(n)
 	p.bind(id, n)
 	if cs := p.styles.ComputedStyle(n); cs != nil {
@@ -292,7 +293,7 @@ func (p *Page) reconcileChildren(id NodeID, kids []onehtml.Node) (created []oneh
 			if k.Kind() == onehtml.ElementNode {
 				cid = p.newStyledElement(k, id)
 			} else {
-				cid = t.NewText(k.Data())
+				cid = t.newTxt(k.Data())
 				p.bind(cid, k)
 			}
 			created = append(created, k)

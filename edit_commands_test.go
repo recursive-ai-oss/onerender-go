@@ -151,19 +151,19 @@ func TestHitTestLocalCoordinatesAndText(t *testing.T) {
 
 func TestViewportClamps(t *testing.T) {
 	p := NewPage(Options{Width: math.Inf(1), Height: 1e12, DevicePixelRatio: math.Inf(1)})
-	if w, h := p.Viewport(); w != MaxViewportSize || h != MaxViewportSize || p.DevicePixelRatio() != MaxDevicePixelRatio {
+	if w, h := p.Viewport(); w != MaxViewport || h != MaxViewport || p.DevicePixelRatio() != MaxDevicePixelRatio {
 		t.Fatalf("NewPage viewport %v x %v dpr %v", w, h, p.DevicePixelRatio())
 	}
 	p.Resize(math.NaN(), -5, 0)
-	if w, h := p.Viewport(); w != MaxViewportSize || h != MaxViewportSize {
+	if w, h := p.Viewport(); w != MaxViewport || h != MaxViewport {
 		t.Fatalf("invalid sizes must keep the old ones, got %v x %v", w, h)
 	}
 	p.Resize(0.25, 1e9, 1e9)
-	if w, h := p.Viewport(); w != 1 || h != MaxViewportSize || p.DevicePixelRatio() != MaxDevicePixelRatio {
+	if w, h := p.Viewport(); w != 0.25 || h != MaxViewport || p.DevicePixelRatio() != MaxDevicePixelRatio {
 		t.Fatalf("Resize clamps gave %v x %v dpr %v", w, h, p.DevicePixelRatio())
 	}
 	p.SetViewport(math.Inf(1), 50)
-	if w, h := p.Viewport(); w != MaxViewportSize || h != 50 {
+	if w, h := p.Viewport(); w != MaxViewport || h != 50 {
 		t.Fatalf("SetViewport gave %v x %v", w, h)
 	}
 	// a hostile resize of a loaded page lays out without trouble

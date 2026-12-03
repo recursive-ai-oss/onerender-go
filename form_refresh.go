@@ -274,7 +274,7 @@ func (p *Page) setSynthText(id NodeID, c *ctl, text string) {
 		return
 	}
 	if c.kidText == NoNode || !t.valid(c.kidText) {
-		c.kidText = t.NewText(text)
+		c.kidText = t.newTxt(text)
 		t.nodes[c.kidText].synth = true
 		t.AppendChild(id, c.kidText)
 		c.shown = text
@@ -302,9 +302,9 @@ func (p *Page) setPlaceholder(id NodeID, c *ctl, text string, show bool) {
 	pst.Display = DisplayInline
 	pst.Color = Color{0x75 / 255.0, 0x75 / 255.0, 0x75 / 255.0, 1}
 	if c.kidPH == NoNode || !t.valid(c.kidPH) {
-		c.kidPH = t.NewElement("span", pst)
+		c.kidPH = t.newElem("span", pst)
 		t.nodes[c.kidPH].synth = true
-		c.kidPHT = t.NewText(text)
+		c.kidPHT = t.newTxt(text)
 		t.nodes[c.kidPHT].synth = true
 		t.AppendChild(c.kidPH, c.kidPHT)
 		t.AppendChild(id, c.kidPH)
@@ -508,9 +508,9 @@ func (p *Page) setOptgroupLabel(id NodeID, c *ctl) {
 	st.Padding[Left], st.Padding[Right], st.Padding[Bottom] = PxLength(2), PxLength(2), PxLength(1)
 	st.MinHeight = PxLength(math.Floor(1.2 * st.FontSize))
 	if c.kidPH == NoNode || !t.valid(c.kidPH) {
-		c.kidPH = t.NewElement("div", st)
+		c.kidPH = t.newElem("div", st)
 		t.nodes[c.kidPH].synth = true
-		c.kidPHT = t.NewText(label)
+		c.kidPHT = t.newTxt(label)
 		t.nodes[c.kidPHT].synth = true
 		t.AppendChild(c.kidPH, c.kidPHT)
 		t.InsertBefore(id, c.kidPH, t.FirstChild(id))

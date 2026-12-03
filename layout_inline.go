@@ -856,7 +856,7 @@ func (c *layoutCtx) breakLines(b *Box, pa *para, in inlineIn, pf *para) inlineOu
 			}
 			i++
 		}
-		if i >= n || linesCount >= c.lim.MaxLines {
+		if i >= n || linesCount >= c.lim.MaxLines || c.poll() {
 			break
 		}
 		estH := math.Max(lineHeightOf(st, strutM), 1)

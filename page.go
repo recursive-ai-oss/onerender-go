@@ -1,6 +1,7 @@
 package onerender
 
 import (
+	"context"
 	"errors"
 	"image"
 	"math"
@@ -10,11 +11,9 @@ import (
 
 // Options configure a [Page].
 type Options struct {
-	// Width and Height are the viewport in CSS px (default 1280 by 720;
-	// clamped to 1 through [MaxViewportSize]).
+	// Width and Height are the viewport in CSS px (default 1280 by 720).
 	Width, Height float64
-	// DevicePixelRatio is device pixels per CSS px (default 1; at most
-	// [MaxDevicePixelRatio]). Border widths
+	// DevicePixelRatio is device pixels per CSS px (default 1). Border widths
 	// snap down to whole device pixels (minimum one) and boxes snap to device
 	// pixels when painted.
 	DevicePixelRatio float64
@@ -76,7 +75,7 @@ type Page struct {
 	fonts    *fontSet
 	ts       *textState
 	root     *Fragment
-	diag     []string
+	bag      diagBag
 	// work counts the box layouts and intrinsic measurements of the last
 	// Layout call that were not served from a cache; tests bound it.
 	work int
@@ -135,13 +134,19 @@ type fragRect struct {
 	text bool
 }
 
-// NewPage returns an empty page.
+// NewPage returns an empty page. It never fails: a viewport side or device
+// pixel ratio that is zero, negative or NaN takes its default (1280 by 720 at
+// 1), and one outside the documented range ([MaxViewport],
+// [MinDevicePixelRatio], [MaxDevicePixelRatio]) is lowered or raised to the
+// nearest value in range. [CheckViewport] tells a host whether a value would
+// be changed.
 func NewPage(opts Options) *Page {
 	opts.Width = clampViewport(opts.Width, 1280)
 	opts.Height = clampViewport(opts.Height, 720)
-	opts.DevicePixelRatio = clampDPR(opts.DevicePixelRatio, 1)
+	opts.DevicePixelRatio = clampDPR(opts.DevicePixelRatio)
 	opts.Limits.fill()
-	p := &Page{opts: opts, tree: newTree(), limits: opts.Limits, ts: newTextState()}
+	p := &Page{opts: opts, limits: opts.Limits, ts: newTextState()}
+	p.tree = newTree(p.limits, p.note)
 	p.storeImages()
 	p.collectFontFaces()
 	return p
@@ -153,21 +158,6 @@ func (p *Page) Tree() *Tree { return p.tree }
 
 // Viewport returns the viewport size.
 func (p *Page) Viewport() (w, h float64) { return p.opts.Width, p.opts.Height }
-
-// Diagnostics returns the notes recorded about limits hit while building and
-// laying out, in order.
-func (p *Page) Diagnostics() []string { return p.diag }
-
-func (p *Page) limitHit(what string) {
-	for _, d := range p.diag {
-		if d == what {
-			return
-		}
-	}
-	if len(p.diag) < 64 {
-		p.diag = append(p.diag, "limit reached: "+what)
-	}
-}
 
 // ErrNoRoot is returned by operations that need a loaded document.
 var ErrNoRoot = errors.New("onerender: the page has no root element")
@@ -201,10 +191,25 @@ func (p *Page) NodeOf(n onehtml.Node) NodeID {
 // Layout brings boxes and fragments up to date with the styled tree. It is
 // a no-op when nothing changed since the last call. Only boxes whose
 // styled nodes or constraints changed are laid out again.
-func (p *Page) Layout() {
+func (p *Page) Layout() { _ = p.layout(context.Background()) }
+
+// LayoutContext is [Page.Layout] that stops when ctx is done. It polls the
+// context as boxes and lines are laid out, so it returns within a bounded
+// amount of work after cancellation, with ctx.Err() (matching
+// [context.Canceled] or [context.DeadlineExceeded]). The page then has no
+// usable layout: the boxes are discarded and the next Layout or LayoutContext
+// call starts again. A nil ctx never cancels.
+func (p *Page) LayoutContext(ctx context.Context) error { return p.layout(ctx) }
+
+func (p *Page) layout(ctx context.Context) error {
+	if ctx != nil {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+	}
 	p.animSync()
 	if p.laidOut && !p.tree.dirty && p.rootBox != nil && !p.rootBox.dirty && !p.rootBox.sub {
-		return
+		return nil
 	}
 	p.layouts++
 	p.refreshControls()
@@ -213,7 +218,7 @@ func (p *Page) Layout() {
 	p.ensureBoxes()
 	if p.rootBox == nil {
 		p.root = nil
-		return
+		return nil
 	}
 	vst := p.rootBox.Style
 	ox, oy := p.propagateOverflow()
@@ -226,9 +231,17 @@ func (p *Page) Layout() {
 			// The viewport's scrollbars narrow the initial containing block, and
 			// what the layout then needs decides which bars show.
 			room := barRoomFor(vst, oy, bars, p.opts.Scrollbars)
-			c := &layoutCtx{p: p, fonts: p.fonts, vw: p.opts.Width - room.l - room.r, vh: p.opts.Height - room.bottom, vl: room.l, ts: p.ts, lim: p.limits}
+			c := &layoutCtx{p: p, fonts: p.fonts, vw: p.opts.Width - room.l - room.r, vh: p.opts.Height - room.bottom, vl: room.l, ts: p.ts, lim: p.limits, ctx: ctx}
 			in := flowIn{bfc: &bfcState{}, cbX: 0, cbW: c.vw, cbH: c.vh, cbHDef: true, y: 0}
 			out := c.layoutBlock(p.rootBox, in)
+			if c.err != nil {
+				// The pass was cut short, so its boxes and caches describe a
+				// layout that never finished: drop them and start over next time.
+				p.rootBox, p.boxOf, p.rebuilds = nil, nil, nil
+				p.root, p.laidOut = nil, false
+				p.tree.dirty = true
+				return c.err
+			}
 			p.work = c.work
 			f = out.frag
 			f.X, f.Y = out.x, out.topY
@@ -258,6 +271,7 @@ func (p *Page) Layout() {
 	p.indexed = false
 	p.clampScrolls()
 	p.applyAutofocus()
+	return nil
 }
 
 // propagateOverflow decides whose overflow the viewport uses: the root

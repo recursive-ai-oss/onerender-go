@@ -52,41 +52,22 @@ func (p *Page) SetInputOptions(o InputOptions) {
 // DevicePixelRatio returns the page's device pixels per CSS px.
 func (p *Page) DevicePixelRatio() float64 { return p.opts.DevicePixelRatio }
 
-// MaxViewportSize is the largest viewport width or height in CSS px a page
-// takes; a larger size (infinity included) is clamped to it.
-const MaxViewportSize = 1_000_000
-
-// MaxDevicePixelRatio is the largest device pixel ratio a page takes; a larger
-// ratio (infinity included) is clamped to it.
-const MaxDevicePixelRatio = 100
-
-// clampViewport returns v limited to [1, MaxViewportSize]; a size that is not
-// positive or not a number gives def.
-func clampViewport(v, def float64) float64 {
-	if !(v > 0) {
-		return def
-	}
-	return math.Min(math.Max(v, 1), MaxViewportSize)
-}
-
-// clampDPR returns r limited to (0, MaxDevicePixelRatio]; a ratio that is not
-// positive or not a number gives def.
-func clampDPR(r, def float64) float64 {
-	if !(r > 0) {
-		return def
-	}
-	return math.Min(r, MaxDevicePixelRatio)
-}
-
 // Resize changes the viewport and the device pixel ratio together and
 // restyles the document for the new media features (width, height,
-// resolution). A size or ratio that is not positive or not a number keeps its
-// value; one above [MaxViewportSize] or [MaxDevicePixelRatio] is clamped to
-// it, and a size under 1 CSS px becomes 1.
+// resolution). A size or ratio that is not positive or is NaN keeps its value;
+// one outside the documented range is brought to the nearest value in it
+// (see [CheckViewport]).
 func (p *Page) Resize(w, h, dpr float64) {
-	w = clampViewport(w, p.opts.Width)
-	h = clampViewport(h, p.opts.Height)
-	dpr = clampDPR(dpr, p.opts.DevicePixelRatio)
+	if w <= 0 || math.IsNaN(w) {
+		w = p.opts.Width
+	}
+	if h <= 0 || math.IsNaN(h) {
+		h = p.opts.Height
+	}
+	if dpr <= 0 || math.IsNaN(dpr) {
+		dpr = p.opts.DevicePixelRatio
+	}
+	w, h, dpr = clampViewport(w, p.opts.Width), clampViewport(h, p.opts.Height), clampDPR(dpr)
 	if w == p.opts.Width && h == p.opts.Height && dpr == p.opts.DevicePixelRatio {
 		return
 	}
