@@ -41,11 +41,16 @@ func (p *Page) imageInfo(id NodeID) *replacedInfo {
 	t := p.tree
 	n := &t.nodes[id]
 	src, _ := t.Attr(id, "src")
-	if n.img != nil && n.imgSrc == src {
+	stored := n.style != nil && n.style.ImageOrientationNone
+	key := src
+	if stored {
+		key += "\x00stored"
+	}
+	if n.img != nil && n.imgSrc == key {
 		return n.img
 	}
 	info := &replacedInfo{}
-	n.img, n.imgSrc = info, src
+	n.img, n.imgSrc = info, key
 	// A natural size a builder gave stands in for content that cannot be read:
 	// the image's own size wins when it loads.
 	natural := func() *replacedInfo {
@@ -70,7 +75,7 @@ func (p *Page) imageInfo(id NodeID) *replacedInfo {
 		}
 		return info
 	}
-	w, h, ok := imageSize(data, mime)
+	w, h, ok := imageSize(data, mime, stored)
 	if !ok {
 		p.noteUnreadableImage(src)
 		info.broken = true

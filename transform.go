@@ -29,7 +29,7 @@ func parseTransform(s string, w, h float64) (affine, bool) {
 		if j >= len(s) {
 			return m, false
 		}
-		name := s[i:j]
+		name := asciiLower(s[i:j])
 		depth := 0
 		k := j
 		for ; k < len(s); k++ {
@@ -116,27 +116,27 @@ func transformFunc(name string, a []string, w, h float64) (affine, bool) {
 		x, ok1 := lenOf(0, w)
 		y, ok2 := lenOf(1, h)
 		return affine{1, 0, 0, 1, x, y}, ok1 && ok2
-	case "translateX":
+	case "translatex":
 		x, ok := lenOf(0, w)
 		return affine{1, 0, 0, 1, x, 0}, ok
-	case "translateY":
+	case "translatey":
 		y, ok := lenOf(0, h)
 		return affine{1, 0, 0, 1, 0, y}, ok
-	case "translateZ":
+	case "translatez":
 		return identityAffine, true
 	case "scale", "scale3d":
 		sx, ok1 := num(0, 1)
 		sy, ok2 := num(1, sx)
 		return affine{sx, 0, 0, sy, 0, 0}, ok1 && ok2
-	case "scaleX":
+	case "scalex":
 		sx, ok := num(0, 1)
 		return affine{sx, 0, 0, 1, 0, 0}, ok
-	case "scaleY":
+	case "scaley":
 		sy, ok := num(0, 1)
 		return affine{1, 0, 0, sy, 0, 0}, ok
-	case "scaleZ":
+	case "scalez":
 		return identityAffine, true
-	case "rotate", "rotateZ":
+	case "rotate", "rotatez":
 		if len(a) < 1 {
 			return identityAffine, false
 		}
@@ -157,14 +157,14 @@ func transformFunc(name string, a []string, w, h float64) (affine, bool) {
 			return affine{math.Cos(r), math.Sin(r), -math.Sin(r), math.Cos(r), 0, 0}, ok
 		}
 		return identityAffine, ok
-	case "rotateX", "rotateY":
+	case "rotatex", "rotatey":
 		// flattened to the plane
 		if len(a) < 1 {
 			return identityAffine, false
 		}
 		r, ok := angleOf(a[0])
 		c := math.Cos(r)
-		if name == "rotateX" {
+		if name == "rotatex" {
 			return affine{1, 0, 0, c, 0, 0}, ok
 		}
 		return affine{c, 0, 0, 1, 0, 0}, ok
@@ -178,13 +178,13 @@ func transformFunc(name string, a []string, w, h float64) (affine, bool) {
 			ay, ok2 = angleOf(a[1])
 		}
 		return affine{1, math.Tan(ay), math.Tan(ax), 1, 0, 0}, ok1 && ok2
-	case "skewX":
+	case "skewx":
 		if len(a) < 1 {
 			return identityAffine, false
 		}
 		ax, ok := angleOf(a[0])
 		return affine{1, 0, math.Tan(ax), 1, 0, 0}, ok
-	case "skewY":
+	case "skewy":
 		if len(a) < 1 {
 			return identityAffine, false
 		}

@@ -1,0 +1,182 @@
+package raster_test
+
+import (
+	"image/color"
+	"testing"
+
+	"recursiveai.org/go/onerender/raster"
+)
+
+// renderPage draws html (with css) on a w by h viewport at scale 1.
+func renderPage(t *testing.T, html string, w, h float64, o *raster.HTMLOptions) func(x, y int) color.NRGBA {
+	t.Helper()
+	if o == nil {
+		o = &raster.HTMLOptions{}
+	}
+	o.Width, o.Height = w, h
+	img, err := raster.RenderHTML(html, "", o)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return func(x, y int) color.NRGBA { return px(img, x, y) }
+}
+
+func want(t *testing.T, what string, got, w color.NRGBA) {
+	t.Helper()
+	if got != w {
+		t.Errorf("%s: pixel is %v, want %v", what, got, w)
+	}
+}
+
+// An isolated group blends its contents against a transparent backdrop, not
+// against what the page painted before it.
+func TestIsolationGivesTransparentBackdrop(t *testing.T) {
+	at := renderPage(t, `<body style="margin:0"><div style="position:absolute;left:0;top:0;width:60px;height:60px;background:#f00"></div>
+<div style="isolation:isolate;position:absolute;left:0;top:0;width:60px;height:60px">
+<div style="width:40px;height:40px;background:#0f0;mix-blend-mode:screen"></div></div>`, 80, 80, nil)
+	// Screen over the red square outside the group would give yellow; inside
+	// the isolated group the green is drawn as is and covers the red.
+	want(t, "inside isolated group", at(10, 10), color.NRGBA{0, 255, 0, 255})
+}
+
+// The root group is isolated too: a blend mode sees a transparent backdrop,
+// not the white the surface was cleared to.
+func TestRootGroupBlendSeesTransparentBackdrop(t *testing.T) {
+	at := renderPage(t, `<body style="margin:0"><div style="width:20px;height:20px;background:rgba(0,160,0,.5);mix-blend-mode:soft-light"></div>`, 40, 40, nil)
+	want(t, "soft-light over nothing", at(5, 5), color.NRGBA{127, 207, 127, 255})
+}
+
+func TestBackgroundClipCutsColourWithoutImage(t *testing.T) {
+	at := renderPage(t, `<body style="margin:0"><div style="width:20px;height:20px;padding:10px;border:10px solid transparent;background:#00f;background-clip:content-box"></div>`, 60, 60, nil)
+	want(t, "border area", at(5, 5), color.NRGBA{255, 255, 255, 255})
+	want(t, "padding area", at(15, 15), color.NRGBA{255, 255, 255, 255})
+	want(t, "content area", at(30, 30), color.NRGBA{0, 0, 255, 255})
+}
+
+func TestFourValueObjectPosition(t *testing.T) {
+	// A 2x1 image (red, blue) shown at its own size in a 3x1 box, placed 1px
+	// in from the right edge: it covers the first two pixels.
+	const dot = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAIAAAABCAYAAAD0In+KAAAAEUlEQVR4nGP4z8Dwn4Hh/38AD/kD/Wj/froAAAAASUVORK5CYII="
+	at := renderPage(t, `<body style="margin:0"><img src="`+dot+`" style="display:block;width:3px;height:1px;object-fit:none;object-position:top 0 right 1px">`, 10, 4, nil)
+	want(t, "first pixel", at(0, 0), color.NRGBA{255, 0, 0, 255})
+	want(t, "second pixel", at(1, 0), color.NRGBA{0, 0, 255, 255})
+	want(t, "past the image", at(2, 0), color.NRGBA{255, 255, 255, 255})
+}
+
+func TestMixedCaseTransformFunctions(t *testing.T) {
+	at := renderPage(t, `<body style="margin:0"><div style="width:10px;height:10px;background:#f00;transform:translatey(20px)"></div>`, 40, 40, nil)
+	want(t, "moved down", at(5, 25), color.NRGBA{255, 0, 0, 255})
+	want(t, "left behind", at(5, 5), color.NRGBA{255, 255, 255, 255})
+	at = renderPage(t, `<body style="margin:0"><div style="width:10px;height:10px;background:#f00;transform:translatez(5px) translatey(20px)"></div>`, 40, 40, nil)
+	want(t, "moved down with translatez", at(5, 25), color.NRGBA{255, 0, 0, 255})
+}
+
+func TestLabColourIsConverted(t *testing.T) {
+	at := renderPage(t, `<body style="margin:0"><div style="width:10px;height:10px;background:lab(70% -45 0)"></div>`, 20, 20, nil)
+	got := at(5, 5)
+	if abs(int(got.R)-27) > 2 || abs(int(got.G)-193) > 2 || abs(int(got.B)-169) > 2 {
+		t.Errorf("lab(70%% -45 0) painted %v, want about (27,193,169)", got)
+	}
+}
+
+func abs(v int) int {
+	if v < 0 {
+		return -v
+	}
+	return v
+}
+
+func TestGradientHueMethodLonger(t *testing.T) {
+	at := renderPage(t, `<body style="margin:0"><div style="width:100px;height:10px;background:linear-gradient(to right in hsl longer hue,red,blue)"></div>`, 120, 20, nil)
+	// Longer hue from red (0) to blue (240) goes through green; the shorter
+	// way goes through magenta and has no green at all.
+	if g := at(50, 5).G; g < 100 {
+		t.Errorf("middle of the longer-hue gradient has green %d, want a green hue", g)
+	}
+}
+
+func TestDarkRootPaintsCanvas(t *testing.T) {
+	at := renderPage(t, `<html style="color-scheme:dark"><body style="margin:0"><p>x</p>`, 30, 30, &raster.HTMLOptions{DarkScheme: true})
+	want(t, "canvas", at(28, 28), color.NRGBA{18, 18, 18, 255})
+	at = renderPage(t, `<html style="color-scheme:light dark"><body style="margin:0"><p>x</p>`, 30, 30, nil)
+	want(t, "light stays light", at(28, 28), color.NRGBA{255, 255, 255, 255})
+}
+
+func TestClassicScrollbarLook(t *testing.T) {
+	at := renderPage(t, `<body style="margin:0"><div style="width:100px;height:60px;overflow:scroll"><div style="height:300px"></div></div>`, 120, 80, &raster.HTMLOptions{ClassicScrollbars: true})
+	// A 15px bar at the right edge of the box: light track, dark thumb, and
+	// a stepped arrow in the first button.
+	want(t, "track", at(98, 40), color.NRGBA{0xfc, 0xfc, 0xfc, 255})
+	want(t, "thumb", at(92, 24), color.NRGBA{0x8b, 0x8b, 0x8b, 255})
+	want(t, "arrow apex", at(92, 6), color.NRGBA{0x8b, 0x8b, 0x8b, 255})
+}
+
+func TestLinkedSheetFontAndImageResolveAgainstSheet(t *testing.T) {
+	sheet := `.a{width:10px;height:10px;background-image:url("../img/dot.png")}`
+	var asked []string
+	o := &raster.HTMLOptions{
+		BaseURL: "http://host.test/site/pages/home.html",
+		Resources: func(u string) ([]byte, bool) {
+			asked = append(asked, u)
+			if u == "http://host.test/site/css/site.css" {
+				return []byte(sheet), true
+			}
+			return nil, false
+		},
+	}
+	renderPage(t, `<link rel=stylesheet href="../css/site.css"><div class=a></div>`, 20, 20, o)
+	found := false
+	for _, u := range asked {
+		if u == "http://host.test/site/img/dot.png" {
+			found = true
+		}
+	}
+	if !found {
+		t.Errorf("the image was asked for as %v, want http://host.test/site/img/dot.png", asked)
+	}
+}
+
+// A page with a blend mode somewhere draws the rest of the page exactly as
+// it would without one: a half-covered pixel far from the blending box is not
+// rounded through the 8-bit page group.
+func TestBlendModeLeavesOtherPixelsUnrounded(t *testing.T) {
+	const edge = `<div style="position:absolute;left:0;top:0;width:3px;height:3px;background:#000;transform:translateX(.5px)"></div>`
+	plain := renderPage(t, `<body style="margin:0">`+edge, 40, 40, nil)
+	blended := renderPage(t, `<body style="margin:0">`+edge+`<div style="position:absolute;left:20px;top:20px;width:10px;height:10px;background:#f00;mix-blend-mode:difference"></div>`, 40, 40, nil)
+	want(t, "half covered pixel", blended(0, 1), plain(0, 1))
+	if plain(0, 1).R != 128 {
+		t.Fatalf("direct drawing gives %v, expected a half-covered pixel of 128", plain(0, 1))
+	}
+}
+
+// A positioned box paints in the stacking context of its element's nearest
+// stacking ancestor, though its containing block lies outside it (CSS 2.2
+// section 9.9.1), in tree order with the other boxes of that context: the
+// half-transparent blue box that follows it is drawn over it.
+func TestPositionedBoxJoinsEnclosingStackingContext(t *testing.T) {
+	at := renderPage(t, `<body style="margin:0"><div style="isolation:isolate;width:50px;height:50px">
+<div style="position:absolute;left:0;top:0;width:20px;height:20px;background:#f00"></div>
+<div style="opacity:.5;width:20px;height:20px;background:#00f"></div></div>`, 60, 60, nil)
+	got := at(5, 5)
+	if got.G != 0 || got.R < 126 || got.R > 129 || got.B < 126 || got.B > 129 {
+		t.Errorf("overlap pixel is %v, want blue at half opacity over red", got)
+	}
+}
+
+// With empty-cells: hide an empty cell shows neither background nor border
+// (CSS 2.2 section 17.6.1.1).
+func TestEmptyCellsHideInSeparateBorders(t *testing.T) {
+	at := renderPage(t, `<body style="margin:0"><table style="border-spacing:4px;empty-cells:hide"><tr><td style="background:#f00;padding:0;width:20px;height:20px"></td><td style="padding:0">x</td></tr></table>`, 80, 40, nil)
+	want(t, "inside the empty cell", at(10, 10), color.NRGBA{255, 255, 255, 255})
+}
+
+// A bullet sits beside the first line of its list item, not above it.
+func TestListMarkerFollowsFirstLine(t *testing.T) {
+	at := renderPage(t, `<body style="margin:0"><ul style="margin:16px 0;padding-left:40px"><li>Hello</li></ul>`, 100, 60, nil)
+	if c := at(26, 25); c.R > 64 {
+		t.Errorf("no bullet at (26,25): %v", c)
+	}
+	if c := at(26, 12); c.R < 250 {
+		t.Errorf("bullet drawn above its line at (26,12): %v", c)
+	}
+}

@@ -20,16 +20,14 @@ type tex struct {
 }
 
 type imgKey struct {
-	h      onerender.ImageHandle
-	fx, fy int
-	w, h2  int
+	h     onerender.ImageHandle
+	fx    int
+	w, h2 int
 }
 
 type imgEntry struct {
 	t   *tex
 	svg bool
-	nw  float64 // natural size of an SVG, in its own units
-	nh  float64
 	ok  bool
 }
 
