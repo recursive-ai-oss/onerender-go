@@ -60,6 +60,8 @@ type Rect struct{ X, Y, W, H float64 }
 //
 // A Page is not safe for concurrent use.
 type Page struct {
+	ppool    *paintPool // working memory of Paint, kept between paints
+	hit      hitPool    // working memory of hit testing
 	opts     Options
 	tree     *Tree
 	rootBox  *Box

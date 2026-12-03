@@ -50,6 +50,9 @@ type FontFace struct {
 	Italic  bool
 	Stretch float64
 
+	key    uint64 // FaceKey, computed on first use
+	keySet bool
+
 	wMin, wMax float64
 	sMin, sMax float64
 	style      FaceStyle // FaceStyleNormal, Italic or Oblique

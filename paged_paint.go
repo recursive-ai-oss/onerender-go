@@ -26,7 +26,7 @@ func (d *PagedDocument) PaintPage(l *DisplayList, i int, opts PaintOptions) erro
 		// A document whose root generates no box prints blank pages.
 		return nil
 	}
-	q := &painter{p: p, l: l, dpr: p.opts.DevicePixelRatio, tags: opts.Tags}
+	q := &painter{p: p, l: l, dpr: p.opts.DevicePixelRatio, tags: opts.Tags, pool: &paintPool{}}
 	if q.dpr <= 0 {
 		q.dpr = 1
 	}

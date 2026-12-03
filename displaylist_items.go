@@ -154,6 +154,9 @@ func FaceKey(f *FontFace) uint64 {
 	if f == nil {
 		return 0
 	}
+	if f.keySet {
+		return f.key
+	}
 	h := newHasher(0)
 	h.str(f.Family)
 	h.u64(uint64(f.Weight))
@@ -166,7 +169,8 @@ func FaceKey(f *FontFace) uint64 {
 		h.str(f.Face.Family())
 		h.u64(uint64(f.Face.NumGlyphs()))
 	}
-	return uint64(h)
+	f.key, f.keySet = uint64(h), true
+	return f.key
 }
 
 // GlyphRunSpec describes a glyph run to add; see [RunData].

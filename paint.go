@@ -98,6 +98,7 @@ type paintOp struct {
 type scEnt struct {
 	pseudo bool
 	ops    []paintOp
+	hp     *[]paintOp // the pooled holder of ops
 	f      *Fragment
 	ox, oy float64
 	z      int
@@ -126,6 +127,7 @@ type painter struct {
 	sx    float64
 	sy    float64
 	used  map[ItemID]struct{}
+	pool  *paintPool
 	// bgNode is the element whose background paints on the canvas.
 	canvasFrom NodeID
 	tagSeq     map[NodeID]uint16
@@ -159,7 +161,10 @@ func (p *Page) Paint(l *DisplayList, opts PaintOptions) error {
 	if p.anim != nil {
 		p.anim.beginPaint()
 	}
-	q := &painter{p: p, l: l, dpr: p.opts.DevicePixelRatio, tags: opts.Tags}
+	if p.ppool == nil {
+		p.ppool = &paintPool{}
+	}
+	q := &painter{p: p, l: l, dpr: p.opts.DevicePixelRatio, tags: opts.Tags, pool: p.ppool}
 	if q.dpr <= 0 {
 		q.dpr = 1
 	}
@@ -167,9 +172,7 @@ func (p *Page) Paint(l *DisplayList, opts PaintOptions) error {
 		return nil
 	}
 	n := p.tree.Len() + 1
-	q.seen = make([]bool, n)
-	q.seq = make([]uint16, n)
-	q.used = map[ItemID]struct{}{}
+	q.pool.begin(q, n)
 	q.vpW, q.vpH = p.opts.Width, p.opts.Height
 	q.sx, q.sy = p.scrollX, p.scrollY
 	q.paintCanvas()
@@ -394,10 +397,12 @@ func (q *painter) paintContext(f *Fragment, ox, oy float64, sc *scopeNode) {
 	}
 	_ = border
 
-	own := &scLists2{}
-	var ops []paintOp
+	own := q.pool.getLists()
+	ops := q.pool.getOps()
 	q.buildContext(f, ox, oy, sc, &ops, nil, own, true)
 	q.emitContext(ops, own)
+	q.pool.putOps(ops)
+	q.pool.putLists(own)
 	q.setChain(nil)
 	q.floor = saveFloor
 	for i := ne - 1; i >= 0; i-- {
@@ -451,7 +456,7 @@ func (q *painter) treeRank() []int32 {
 		return q.rank
 	}
 	t := q.p.tree
-	q.rank = make([]int32, t.Len()+1)
+	q.rank = q.pool.rankBuf(t.Len() + 1)
 	var next int32
 	stack := []NodeID{t.root}
 	for len(stack) > 0 {
@@ -705,7 +710,8 @@ func (q *painter) clipScope(parent *scopeNode, f *Fragment, x, y float64) *scope
 // first being the root's own decoration.
 func (q *painter) buildContext(f *Fragment, ox, oy float64, sc *scopeNode, dst *[]paintOp, _ any, own *scLists2, real bool) {
 	x, y := ox+f.X, oy+f.Y
-	var blocks, floats, inlines []paintOp
+	pl := q.pool
+	blocks, floats, inlines := pl.getOps(), pl.getOps(), pl.getOps()
 	ls := own
 	frameTag := q.tagScope(f, sc)
 	if f.Box != nil && f.Kind == FragBox {
@@ -718,16 +724,7 @@ func (q *painter) buildContext(f *Fragment, ox, oy float64, sc *scopeNode, dst *
 	if f.Box != nil && clipsContent(f) && f != q.rootFrag() {
 		ownScope = q.clipScope(frameTag, f, x, y)
 	}
-	type frame struct {
-		f     *Fragment
-		x, y  float64 // origin of f's parent
-		sc    *scopeNode
-		post  uint8 // 1 scrollbars, 2 outline of f at its own origin
-		px    float64
-		py    float64
-		first bool
-	}
-	var stack []frame
+	stack := pl.getFrames()
 	pushKids := func(p *Fragment, px, py float64, cl *scopeNode) {
 		sx, sy := q.p.scrollShift(p)
 		// A drop-down shows only its label: its options paint in the popup.
@@ -748,13 +745,13 @@ func (q *painter) buildContext(f *Fragment, ox, oy float64, sc *scopeNode, dst *
 				dx += ssx
 				dy += ssy
 			}
-			stack = append(stack, frame{f: ch, x: px + dx, y: py + dy, sc: cl})
+			stack = append(stack, paintStackFrame{f: ch, x: px + dx, y: py + dy, sc: cl})
 		}
 	}
 	// the context root's scrollbars and outline come after its content
 	if f.Box != nil {
 		if f.scr != nil && f.scr.bars != (barSet{}) {
-			stack = append(stack, frame{f: f, x: ox, y: oy, sc: sc, post: 1})
+			stack = append(stack, paintStackFrame{f: f, x: ox, y: oy, sc: sc, post: 1})
 		}
 	}
 	pushKids(f, x, y, ownScope)
@@ -791,7 +788,9 @@ func (q *painter) buildContext(f *Fragment, ox, oy float64, sc *scopeNode, dst *
 				e.z = 0
 			}
 			if !isSC {
-				q.pseudoOps(c, fr.x, fr.y, fr.sc, &e.ops, ls)
+				op := pl.getHolder()
+				q.pseudoOps(c, fr.x, fr.y, fr.sc, op, ls)
+				e.ops, e.hp = *op, op
 			}
 			switch {
 			case e.z < 0:
@@ -804,13 +803,14 @@ func (q *painter) buildContext(f *Fragment, ox, oy float64, sc *scopeNode, dst *
 			continue
 		}
 		if c.Kind == FragBox && (st.Float != FloatNone || cb.Atomic) {
-			var sub []paintOp
-			q.pseudoOps(c, fr.x, fr.y, fr.sc, &sub, ls)
+			sp := pl.getHolder()
+			q.pseudoOps(c, fr.x, fr.y, fr.sc, sp, ls)
 			if cb.Atomic {
-				inlines = append(inlines, sub...)
+				inlines = append(inlines, *sp...)
 			} else {
-				floats = append(floats, sub...)
+				floats = append(floats, *sp...)
 			}
+			pl.putHolder(sp)
 			continue
 		}
 		tg := q.tagScope(c, fr.sc)
@@ -830,7 +830,7 @@ func (q *painter) buildContext(f *Fragment, ox, oy float64, sc *scopeNode, dst *
 			cc = q.clipScope(tg, c, cx, cy)
 		}
 		if c.scr != nil && c.scr.bars != (barSet{}) {
-			stack = append(stack, frame{f: c, x: fr.x, y: fr.y, sc: tg, post: 1})
+			stack = append(stack, paintStackFrame{f: c, x: fr.x, y: fr.y, sc: tg, post: 1})
 		}
 		if st.Paint.Outline.Style != BorderNone && st.Paint.Outline.Width > 0 {
 			ls.out = append(ls.out, paintOp{kind: opOutline, f: c, x: cx, y: cy, sc: tg})
@@ -840,17 +840,17 @@ func (q *painter) buildContext(f *Fragment, ox, oy float64, sc *scopeNode, dst *
 	*dst = append(*dst, blocks...)
 	*dst = append(*dst, floats...)
 	*dst = append(*dst, inlines...)
+	pl.putOps(blocks)
+	pl.putOps(floats)
+	pl.putOps(inlines)
+	pl.putFrames(stack)
 	_ = real
 }
 
 // pseudoOps builds the ops of a box that paints atomically as if it made a
 // context: its own decoration, then its blocks, floats and inline content.
 func (q *painter) pseudoOps(c *Fragment, ox, oy float64, sc *scopeNode, dst *[]paintOp, outer *scLists2) {
-	save := &scLists2{}
-	_ = save
-	var sub []paintOp
-	q.buildContext(c, ox, oy, sc, &sub, nil, outer, false)
-	*dst = append(*dst, sub...)
+	q.buildContext(c, ox, oy, sc, dst, nil, outer, false)
 }
 
 // hostScopeIsNew reports whether the element sets a host scope of its own: the
@@ -889,4 +889,139 @@ func (q *painter) paintHiddenBack(f *Fragment, x, y float64) bool {
 	}
 	m, ok := boxMatrix(f, x, y)
 	return ok && backFacing(m, x, y, f.W, f.H)
+}
+
+// paintStackFrame is one pending fragment of a context walk.
+type paintStackFrame struct {
+	f     *Fragment
+	x, y  float64 // origin of f's parent
+	sc    *scopeNode
+	post  uint8 // 1 scrollbars, 2 outline of f at its own origin
+	px    float64
+	py    float64
+	first bool
+}
+
+// paintPool keeps the working memory of painting between paints, so a repaint
+// of an unchanged-size page allocates nothing of its own.
+type paintPool struct {
+	ops    [][]paintOp
+	frames [][]paintStackFrame
+	lists  []*scLists2
+	used   map[ItemID]struct{}
+	seen   []bool
+	seq    []uint16
+	rank   []int32
+	xs     []float64
+	cl     []int32
+	decos  []decoRef
+	hold   []*[]paintOp
+}
+
+// getHolder returns a pointer to an empty pooled op slice for a nested build
+// to append to; a pointer that lives in the pool costs no allocation.
+func (pp *paintPool) getHolder() *[]paintOp {
+	if n := len(pp.hold); n > 0 {
+		h := pp.hold[n-1]
+		pp.hold = pp.hold[:n-1]
+		*h = (*h)[:0]
+		return h
+	}
+	return new([]paintOp)
+}
+
+func (pp *paintPool) putHolder(h *[]paintOp) { pp.hold = append(pp.hold, h) }
+
+// begin prepares the pool for a paint of a tree with n nodes.
+func (pp *paintPool) begin(q *painter, n int) {
+	if cap(pp.seen) < n {
+		pp.seen = make([]bool, n, n+n/4)
+		pp.seq = make([]uint16, n, n+n/4)
+	} else {
+		pp.seen, pp.seq = pp.seen[:n], pp.seq[:n]
+		clear(pp.seen)
+		clear(pp.seq)
+	}
+	if pp.used == nil {
+		pp.used = map[ItemID]struct{}{}
+	} else {
+		clear(pp.used)
+	}
+	q.seen, q.seq, q.used = pp.seen, pp.seq, pp.used
+}
+
+func (pp *paintPool) rankBuf(n int) []int32 {
+	if cap(pp.rank) < n {
+		pp.rank = make([]int32, n, n+n/4)
+	} else {
+		pp.rank = pp.rank[:n]
+		clear(pp.rank)
+	}
+	return pp.rank
+}
+
+func (pp *paintPool) getOps() []paintOp {
+	if n := len(pp.ops); n > 0 {
+		s := pp.ops[n-1]
+		pp.ops = pp.ops[:n-1]
+		return s[:0]
+	}
+	return nil
+}
+
+func (pp *paintPool) putOps(s []paintOp) {
+	if cap(s) > 0 {
+		pp.ops = append(pp.ops, s[:0])
+	}
+}
+
+func (pp *paintPool) getFrames() []paintStackFrame {
+	if n := len(pp.frames); n > 0 {
+		s := pp.frames[n-1]
+		pp.frames = pp.frames[:n-1]
+		return s[:0]
+	}
+	return nil
+}
+
+func (pp *paintPool) putFrames(s []paintStackFrame) {
+	if cap(s) > 0 {
+		pp.frames = append(pp.frames, s[:0])
+	}
+}
+
+func (pp *paintPool) getLists() *scLists2 {
+	if n := len(pp.lists); n > 0 {
+		l := pp.lists[n-1]
+		pp.lists = pp.lists[:n-1]
+		l.out = pp.getOps()
+		return l
+	}
+	return &scLists2{}
+}
+
+// putLists takes back a context's lists once they are painted: the ops of
+// the pseudo entries return to the pool too.
+func (pp *paintPool) putLists(l *scLists2) {
+	for _, tier := range [3][]scEnt{l.neg, l.zero, l.pos} {
+		for i := range tier {
+			if h := tier[i].hp; h != nil {
+				pp.putHolder(h)
+			}
+			tier[i] = scEnt{}
+		}
+	}
+	pp.putOps(l.out)
+	l.neg, l.zero, l.pos, l.out = l.neg[:0], l.zero[:0], l.pos[:0], nil
+	pp.lists = append(pp.lists, l)
+}
+
+// glyphBufs returns scratch arrays for n glyph positions and clusters; the
+// display list copies them, so the next run may reuse them.
+func (pp *paintPool) glyphBufs(n int) ([]float64, []int32) {
+	if cap(pp.xs) < n {
+		pp.xs = make([]float64, n, n+n/2+8)
+		pp.cl = make([]int32, n, n+n/2+8)
+	}
+	return pp.xs[:n], pp.cl[:n]
 }

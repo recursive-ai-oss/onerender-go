@@ -2,6 +2,7 @@ package onerender
 
 import (
 	"math"
+	"slices"
 	"sort"
 )
 
@@ -75,8 +76,9 @@ type hitList struct {
 type scLists struct{ neg, zero, pos []scEntry }
 
 type scEntry struct {
-	pseudo bool      // positioned with z-index auto: painted atomically, no context of its own
-	items  []hitItem // the items of a pseudo entry, built when it was found
+	pseudo bool       // positioned with z-index auto: painted atomically, no context of its own
+	items  []hitItem  // the items of a pseudo entry, built when it was found
+	hp     *[]hitItem // the pooled holder of items
 	f      *Fragment
 	ox, oy float64 // abs origin of f's parent in the context's local space
 	z      int
@@ -87,6 +89,7 @@ type scEntry struct {
 // hitWalk carries state of one traversal.
 type hitWalk struct {
 	p     *Page
+	pool  *hitPool
 	list  hitList
 	depth int
 	order int // tree order of the fragments visited so far
@@ -99,7 +102,11 @@ type hitWalk struct {
 // corners. A point over the canvas that no box covers answers the root
 // element. It returns NoNode for points outside the viewport.
 func (p *Page) ElementFromPoint(x, y float64) NodeID {
-	ids := p.ElementsFromPoint(x, y)
+	if p.root == nil || x < 0 || y < 0 || math.Round(x) >= p.opts.Width || math.Round(y) >= p.opts.Height {
+		return NoNode
+	}
+	w, ids := p.hitScan(x, y, true)
+	p.hit.put(w)
 	if len(ids) == 0 {
 		return NoNode
 	}
@@ -114,25 +121,36 @@ func (p *Page) ElementsFromPoint(x, y float64) []NodeID {
 	if p.root == nil || x < 0 || y < 0 || math.Round(x) >= p.opts.Width || math.Round(y) >= p.opts.Height {
 		return nil
 	}
-	w := &hitWalk{p: p}
+	w, ids := p.hitScan(x, y, false)
+	p.hit.put(w)
+	return ids
+}
+
+// hitScan builds the hit items and collects the elements under the point,
+// topmost first; with first set it stops at the first. The walk is returned
+// so its scratch memory can go back to the pool.
+func (p *Page) hitScan(x, y float64, first bool) (*hitWalk, []NodeID) {
+	w := p.hit.get(p)
 	w.buildContext(p.root, 0, 0, identityAffine, nil, &w.list.items, nil)
-	gx, gy := x, y
 	var out []NodeID
-	seen := map[NodeID]bool{}
+	seen := w.pool.seenBuf(p.tree.Len() + 1)
 	for i := len(w.list.items) - 1; i >= 0; i-- {
 		it := &w.list.items[i]
-		if it.skip || seen[it.node] || it.node == NoNode {
+		if it.skip || it.node == NoNode || seen[it.node] {
 			continue
 		}
-		if w.hits(it, gx, gy) {
+		if w.hits(it, x, y) {
 			seen[it.node] = true
 			out = append(out, it.node)
+			if first {
+				return w, out
+			}
 		}
 	}
 	if root := p.tree.root; root != NoNode && !seen[root] {
 		out = append(out, root)
 	}
-	return out
+	return w, out
 }
 
 // Tag returns the lower-case tag name of an element node.
@@ -258,11 +276,13 @@ func (w *hitWalk) buildContext(f *Fragment, ox, oy float64, mat affine, clips []
 	// (positioned with z-index auto, a float, an inline-block) hands its
 	// positioned and context-making descendants to the context around it
 	// (CSS 2.2 Appendix E, steps 5 to 8).
-	var blocks, floats, inlines []hitItem
-	own := scLists{}
-	ls := &own
-	if outer != nil {
-		ls = outer
+	pl := w.pool
+	blocks, floats, inlines := pl.getItems(), pl.getItems(), pl.getItems()
+	var own *scLists
+	ls := outer
+	if outer == nil {
+		own = pl.getLists()
+		ls = own
 	}
 	mk := func(node NodeID, r Rect, rad [4][2]float64, cl []int, skip bool) hitItem {
 		return hitItem{node: node, r: r, rad: rad, inv: inv, clips: cl, skip: skip}
@@ -273,12 +293,7 @@ func (w *hitWalk) buildContext(f *Fragment, ox, oy float64, mat affine, clips []
 	if f.Box != nil && clipsContent(f) && !isRoot {
 		ownClips = w.addClip(f, x, y, inv, clips)
 	}
-	type frame struct {
-		f     *Fragment
-		x, y  float64
-		clips []int
-	}
-	var stack []frame
+	stack := pl.getFrames()
 	push := func(p *Fragment, px, py float64, cl []int) {
 		sx, sy := w.p.scrollShift(p)
 		for i := len(p.Children) - 1; i >= 0; i-- {
@@ -293,7 +308,7 @@ func (w *hitWalk) buildContext(f *Fragment, ox, oy float64, mat affine, clips []
 				dx += ssx
 				dy += ssy
 			}
-			stack = append(stack, frame{ch, px + dx, py + dy, cl})
+			stack = append(stack, hitFrame{ch, px + dx, py + dy, cl})
 		}
 	}
 	push(f, x, y, ownClips)
@@ -329,7 +344,9 @@ func (w *hitWalk) buildContext(f *Fragment, ox, oy float64, mat affine, clips []
 				e.z = 0
 			}
 			if !sc {
-				w.buildContext(c, fr.x, fr.y, mat, fr.clips, &e.items, ls)
+				ip := pl.getHolder()
+				w.buildContext(c, fr.x, fr.y, mat, fr.clips, ip, ls)
+				e.items, e.hp = *ip, ip
 			}
 			switch {
 			case e.z < 0:
@@ -342,13 +359,14 @@ func (w *hitWalk) buildContext(f *Fragment, ox, oy float64, mat affine, clips []
 			continue
 		}
 		if c.Kind == FragBox && (cb.Style.Float != FloatNone || cb.Atomic) {
-			var sub []hitItem
-			w.buildContext(c, fr.x, fr.y, mat, fr.clips, &sub, ls)
+			sp := pl.getHolder()
+			w.buildContext(c, fr.x, fr.y, mat, fr.clips, sp, ls)
 			if cb.Atomic {
-				inlines = append(inlines, sub...)
+				inlines = append(inlines, *sp...)
 			} else {
-				floats = append(floats, sub...)
+				floats = append(floats, *sp...)
 			}
+			pl.putHolder(sp)
 			continue
 		}
 		if c.Kind == FragInline {
@@ -363,42 +381,52 @@ func (w *hitWalk) buildContext(f *Fragment, ox, oy float64, mat affine, clips []
 		}
 		push(c, cx, cy, cc)
 	}
+	pl.putFrames(stack)
 	if outer != nil {
 		*dst = append(*dst, blocks...)
 		*dst = append(*dst, floats...)
 		*dst = append(*dst, inlines...)
+		pl.putItems(blocks)
+		pl.putItems(floats)
+		pl.putItems(inlines)
 		return
 	}
 	sortSC := func(a []scEntry) {
-		sort.SliceStable(a, func(i, j int) bool {
-			if a[i].z != a[j].z {
-				return a[i].z < a[j].z
-			}
-			return a[i].order < a[j].order
-		})
+		if len(a) > 1 {
+			slices.SortStableFunc(a, func(x, y scEntry) int {
+				if x.z != y.z {
+					return x.z - y.z
+				}
+				return x.order - y.order
+			})
+		}
 	}
 	sortSC(own.neg)
 	sortSC(own.zero)
 	sortSC(own.pos)
-	emit := func(e scEntry) {
+	emit := func(e *scEntry) {
 		if e.pseudo {
 			*dst = append(*dst, e.items...)
 			return
 		}
 		w.buildContext(e.f, e.ox, e.oy, mat, e.clips, dst, nil)
 	}
-	for _, e := range own.neg {
-		emit(e)
+	for i := range own.neg {
+		emit(&own.neg[i])
 	}
 	*dst = append(*dst, blocks...)
 	*dst = append(*dst, floats...)
 	*dst = append(*dst, inlines...)
-	for _, e := range own.zero {
-		emit(e)
+	for i := range own.zero {
+		emit(&own.zero[i])
 	}
-	for _, e := range own.pos {
-		emit(e)
+	for i := range own.pos {
+		emit(&own.pos[i])
 	}
+	pl.putItems(blocks)
+	pl.putItems(floats)
+	pl.putItems(inlines)
+	pl.putLists(own)
 }
 
 func clipsContent(f *Fragment) bool { return f.clipX || f.clipY }
@@ -618,4 +646,114 @@ func (p *Page) caretInText(f *Fragment, px float64) Caret {
 	}
 	c.Offset = int(m[i])
 	return c
+}
+
+// hitFrame is one pending fragment of a hit walk.
+type hitFrame struct {
+	f     *Fragment
+	x, y  float64
+	clips []int
+}
+
+// hitPool keeps the working memory of hit testing between queries.
+type hitPool struct {
+	walk   *hitWalk
+	items  [][]hitItem
+	frames [][]hitFrame
+	lists  []*scLists
+	seen   []bool
+	hold   []*[]hitItem
+}
+
+// getHolder returns a pointer to an empty pooled item slice for a nested walk
+// to append to; a pointer that lives in the pool costs no allocation.
+func (hp *hitPool) getHolder() *[]hitItem {
+	if n := len(hp.hold); n > 0 {
+		h := hp.hold[n-1]
+		hp.hold = hp.hold[:n-1]
+		*h = (*h)[:0]
+		return h
+	}
+	return new([]hitItem)
+}
+
+func (hp *hitPool) putHolder(h *[]hitItem) { hp.hold = append(hp.hold, h) }
+
+// get returns a walk for page p that reuses the memory of the last one. A
+// walk in use (a query started from inside another) is not shared.
+func (hp *hitPool) get(p *Page) *hitWalk {
+	w := hp.walk
+	hp.walk = nil
+	if w == nil {
+		w = &hitWalk{pool: hp}
+	}
+	w.p, w.depth, w.order = p, 0, 0
+	w.list.items, w.list.clips = w.list.items[:0], w.list.clips[:0]
+	return w
+}
+
+func (hp *hitPool) put(w *hitWalk) { hp.walk = w }
+
+func (hp *hitPool) seenBuf(n int) []bool {
+	if cap(hp.seen) < n {
+		hp.seen = make([]bool, n, n+n/4)
+	} else {
+		hp.seen = hp.seen[:n]
+		clear(hp.seen)
+	}
+	return hp.seen
+}
+
+func (hp *hitPool) getItems() []hitItem {
+	if n := len(hp.items); n > 0 {
+		s := hp.items[n-1]
+		hp.items = hp.items[:n-1]
+		return s[:0]
+	}
+	return nil
+}
+
+func (hp *hitPool) putItems(s []hitItem) {
+	if cap(s) > 0 {
+		hp.items = append(hp.items, s[:0])
+	}
+}
+
+func (hp *hitPool) getFrames() []hitFrame {
+	if n := len(hp.frames); n > 0 {
+		s := hp.frames[n-1]
+		hp.frames = hp.frames[:n-1]
+		return s[:0]
+	}
+	return nil
+}
+
+func (hp *hitPool) putFrames(s []hitFrame) {
+	if cap(s) > 0 {
+		hp.frames = append(hp.frames, s[:0])
+	}
+}
+
+func (hp *hitPool) getLists() *scLists {
+	if n := len(hp.lists); n > 0 {
+		l := hp.lists[n-1]
+		hp.lists = hp.lists[:n-1]
+		return l
+	}
+	return &scLists{}
+}
+
+// putLists takes back a context's lists; the items of its pseudo entries go
+// back to the pool too.
+func (hp *hitPool) putLists(l *scLists) {
+	for _, tier := range [3][]scEntry{l.neg, l.zero, l.pos} {
+		for i := range tier {
+			if h := tier[i].hp; h != nil {
+				hp.putHolder(h)
+			}
+			tier[i] = scEntry{}
+		}
+	}
+	l.neg, l.zero, l.pos = l.neg[:0], l.zero[:0], l.pos[:0]
+	hp.lists = append(hp.lists, l)
 }

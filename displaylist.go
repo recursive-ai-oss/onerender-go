@@ -1090,10 +1090,13 @@ type hasher uint64
 
 func newHasher(kind ItemKind) hasher { return hasher(fnvOff) ^ hasher(kind)*fnvPrime }
 
+// u64 folds a word in with one multiply to spread it and one to mix it in,
+// which is enough for change detection and far cheaper than hashing bytes.
 func (h *hasher) u64(v uint64) {
-	for i := 0; i < 8; i++ {
-		*h = (*h ^ hasher(byte(v>>(8*uint(i))))) * fnvPrime
-	}
+	v *= 0x9e3779b97f4a7c15
+	v ^= v >> 32
+	*h = (*h ^ hasher(v)) * fnvPrime
+	*h ^= *h >> 29
 }
 func (h *hasher) f(v float64) {
 	if v == 0 {
