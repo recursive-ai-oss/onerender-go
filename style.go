@@ -273,7 +273,8 @@ const (
 	BoxSizingBorder
 )
 
-// Color is an sRGB colour with straight alpha, components in 0..1.
+// Color is an sRGB colour with straight alpha, components in 0..1. It is a
+// [image/color.Color]; [ColorFrom] converts the other way.
 type Color struct{ R, G, B, A float32 }
 
 // Style holds the computed values of the properties layout, hit testing and
