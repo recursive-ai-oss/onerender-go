@@ -30,8 +30,53 @@ func fragOffsetWithin(f, anchor *Fragment) (x, y float64) {
 func (c *layoutCtx) placeAbs(pd pendingPos, cbFrag *Fragment, cb Rect, cbDir Direction) {
 	b := pd.box
 	st := b.Style
+	var gridArea *gridAbsArea
+	if g := pd.grid; g != nil && g.area.set && pd.holder == cbFrag {
+		// The grid container is the containing block: the grid area bounds
+		// the box, and an edge without a line is the padding edge (CSS Grid
+		// 2 section 9.4).
+		a := g.area
+		x0, x1, y0, y1 := cb.X, cb.X+cb.W, cb.Y, cb.Y+cb.H
+		if a.hasX0 {
+			x0 = cbFrag.padL + a.x0
+		}
+		if a.hasX1 {
+			x1 = cbFrag.padL + a.x1
+		}
+		if a.hasY0 {
+			y0 = cbFrag.padT + a.y0
+		}
+		if a.hasY1 {
+			y1 = cbFrag.padT + a.y1
+		}
+		cb = Rect{x0, y0, math.Max(0, x1-x0), math.Max(0, y1-y0)}
+		gridArea = &a
+	}
 	hx, hy := fragOffsetWithin(pd.holder, cbFrag)
 	staticX, staticY := hx+pd.relX, hy+pd.relY
+	if gridArea != nil {
+		// The static-position rectangle is the grid area; an axis without
+		// lines uses the padding edges (observed in browsers).
+		staticX = cb.X
+		if pd.rtl {
+			staticX = cb.X + cb.W
+		}
+		staticY = cb.Y
+	}
+	// A child of a grid container aligns itself inside the static-position
+	// rectangle: the grid area, or the content box without grid lines.
+	var gridRect Rect
+	if pd.grid != nil {
+		if gridArea != nil {
+			gridRect = cb
+		} else if h := pd.holder; h != nil {
+			gridRect = Rect{hx + h.padL, hy + h.padT, h.contW, h.contH}
+			staticX, staticY = gridRect.X, gridRect.Y
+			if pd.rtl {
+				staticX = gridRect.X + gridRect.W
+			}
+		}
+	}
 	cbW, cbH := cb.W, cb.H
 	e := resolveEdges(st, cbW)
 	left, right, top, bottom := st.Inset[Left], st.Inset[Right], st.Inset[Top], st.Inset[Bottom]
@@ -104,6 +149,9 @@ func (c *layoutCtx) placeAbs(pd pendingPos, cbFrag *Fragment, cb Rect, cbDir Dir
 		x = cb.X + cbW - rv - e.mr - f.W
 	case pd.sx.set:
 		x = staticX + pd.sx.offset(f.W+e.ml+e.mr) + e.ml
+	case pd.grid != nil && gridRect.W >= 0 && pd.holder != nil:
+		free := gridRect.W - f.W - e.ml - e.mr
+		x = gridRect.X + e.ml + alignShift(pd.grid.sx, free, rtl, st.Direction == DirectionRTL, true)
 	default:
 		if rtl {
 			x = staticX - e.mr - f.W
@@ -131,6 +179,9 @@ func (c *layoutCtx) placeAbs(pd pendingPos, cbFrag *Fragment, cb Rect, cbDir Dir
 		y = cb.Y + cbH - bv - e.mb - totalH
 	case pd.sy.set:
 		y = staticY + pd.sy.offset(totalH+e.mt+e.mb) + e.mt
+	case pd.grid != nil && pd.holder != nil:
+		free := gridRect.H - totalH - e.mt - e.mb
+		y = gridRect.Y + e.mt + alignShift(pd.grid.sy, free, false, false, false)
 	default:
 		y = staticY + e.mt
 	}

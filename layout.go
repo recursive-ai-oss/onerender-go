@@ -112,7 +112,9 @@ type cacheKey struct {
 	pctW                                        float64
 	autoH                                       bool
 	bars                                        barSet
-	first                                       firstStyles
+	// sub hashes the tracks a parent grid imposes on a subgrid.
+	sub   uint64
+	first firstStyles
 }
 
 // pendingPos is an absolutely positioned box waiting for its containing
@@ -127,6 +129,8 @@ type pendingPos struct {
 	// sx and sy place a flex container's absolutely positioned child inside
 	// its static-position rectangle.
 	sx, sy staticAlign
+	// grid carries the grid area of a child of a grid container.
+	grid *gridAbs
 }
 
 // staticAlign positions a box inside a static-position rectangle of the
@@ -163,6 +167,11 @@ type layoutCtx struct {
 	barSt  barSet
 	// vl is the room the viewport gives a scrollbar on its left side.
 	vl float64
+	// sub hands the tracks of a parent grid to the subgrid laid out next.
+	sub map[*Box]*[2]subAxis
+	// gridWork counts the measuring layouts of grid items in one pass; see
+	// gridMeasureBudget.
+	gridWork int
 }
 
 // flushFloats places the floats waiting for a settled top edge at y.
