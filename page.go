@@ -179,7 +179,10 @@ func (p *Page) LoadDocument(doc *onehtml.Document, opts ...onehtml.StyleOption) 
 	if p.opts.NoUserAgentStyles {
 		so = append(so, onehtml.WithUserAgentStylesheet(false))
 		if p.opts.keepFormLook {
-			so = append(so, onehtml.WithUserStylesheet(formSheet))
+			// Without the user-agent sheet appearance computes to none for
+			// every element; a control keeps its native look unless the
+			// author says otherwise.
+			so = append(so, onehtml.WithUserStylesheet(formSheet), onehtml.WithUserStylesheet(`input, textarea, select, button, progress, meter { appearance: auto }`))
 		}
 	} else {
 		so = append(so, onehtml.WithUserStylesheet(formSheet))
@@ -398,7 +401,9 @@ func (p *Page) Update(newDoc *onehtml.Document, cs *onehtml.ChangeSet) error {
 	if p.doc == nil || p.styles == nil {
 		return p.LoadDocument(newDoc)
 	}
-	ns, err := p.styles.Restyle(cs, onehtml.WithStyleContext(p.styleContext()))
+	// Restyle keeps the sheets and settings the document was styled with
+	// (the form look, no user-agent sheet); options given to it would replace them.
+	ns, err := p.styles.Restyle(cs)
 	if err != nil {
 		return p.LoadDocument(newDoc)
 	}
