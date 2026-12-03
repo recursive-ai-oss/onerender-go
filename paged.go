@@ -128,6 +128,8 @@ func (p *Page) PaginateContext(ctx context.Context, opts PagedOptions) (*PagedDo
 	if opts.MaxPages <= 0 || opts.MaxPages > maxPaginatePages {
 		opts.MaxPages = maxPaginatePages
 	}
+	// The document keeps fragments past the page's next layout.
+	p.fpool.off = true
 	doc := &PagedDocument{p: p}
 	if p.rootBox == nil {
 		if err := p.LayoutContext(ctx); err != nil {

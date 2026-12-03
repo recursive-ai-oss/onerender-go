@@ -139,7 +139,8 @@ type layoutCtx struct {
 	lim     Limits
 	// fq holds floats that came before their container's top margin edge was
 	// settled; flushFloats places them once a box fixes that edge.
-	fq []func(y float64)
+	fq    []queuedFloat
+	fqAlt []queuedFloat
 	// barBox and barSt hand the scrollbars to show to the layout of one box.
 	barBox *Box
 	barSt  barSet
@@ -172,10 +173,11 @@ func (c *layoutCtx) flushFloats(y float64) {
 		return
 	}
 	q := c.fq
-	c.fq = nil
-	for _, place := range q {
-		place(y)
+	c.fq, c.fqAlt = c.fqAlt[:0], nil
+	for i := range q {
+		c.placeFloat(q[i].holder, q[i].box, q[i].in, y)
 	}
+	c.fqAlt = q[:0]
 }
 
 // edgeSet is the resolved box edges of a box for one containing block width.

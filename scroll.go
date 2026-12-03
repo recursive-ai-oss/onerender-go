@@ -1,6 +1,9 @@
 package onerender
 
-import "math"
+import (
+	"math"
+	"sync"
+)
 
 // ScrollbarMode says how scrollbars take part in layout.
 type ScrollbarMode uint8
@@ -163,13 +166,12 @@ func childOverflow(ch *Fragment) Rect {
 // set, in-flow content with the end margins of block-level boxes and floats
 // (browsers count those in a scroll container).
 func collectOverflow(f *Fragment, wantM bool) (in, oof, inM rectSet) {
-	type fr struct {
-		f      *Fragment
-		ox, oy float64
-	}
+	type fr = ovfFr
 	root := f.parent == nil
 	rtl := f.Box != nil && f.Box.Style.Direction == DirectionRTL
-	stack := []fr{{f, 0, 0}}
+	sp := ovfFrPool.Get().(*[]ovfFr)
+	stack := append((*sp)[:0], fr{f, 0, 0})
+	defer func() { *sp = stack[:0]; ovfFrPool.Put(sp) }()
 	for len(stack) > 0 {
 		cur := stack[len(stack)-1]
 		stack = stack[:len(stack)-1]
@@ -221,11 +223,10 @@ func fragOverflow(f *Fragment) Rect {
 	if f.ovfOK {
 		return f.ovf
 	}
-	type st struct {
-		f        *Fragment
-		expanded bool
-	}
-	stack := []st{{f, false}}
+	sc := ovfScratchPool.Get().(*ovfScratch)
+	defer ovfScratchPool.Put(sc)
+	stack := append(sc.stack[:0], ovfSt{f, false})
+	defer func() { sc.stack = stack[:0] }()
 	for len(stack) > 0 {
 		i := len(stack) - 1
 		cur := stack[i].f
@@ -236,20 +237,21 @@ func fragOverflow(f *Fragment) Rect {
 		if !stack[i].expanded {
 			stack[i].expanded = true
 			// Box descendants reached through lines and inline pieces.
-			walk := []*Fragment{cur}
+			walk := append(sc.walk[:0], cur)
 			for len(walk) > 0 {
 				w := walk[len(walk)-1]
 				walk = walk[:len(walk)-1]
 				for _, ch := range w.Children {
 					if ch.Kind == FragBox {
 						if !ch.ovfOK {
-							stack = append(stack, st{ch, false})
+							stack = append(stack, ovfSt{ch, false})
 						}
 					} else if len(ch.Children) > 0 {
 						walk = append(walk, ch)
 					}
 				}
 			}
+			sc.walk = walk[:0]
 			continue
 		}
 		in, oof, _ := collectOverflow(cur, false)
@@ -263,11 +265,33 @@ func fragOverflow(f *Fragment) Rect {
 	return f.ovf
 }
 
+// ovfFr is a fragment and its offset in collectOverflow's walk.
+type ovfFr struct {
+	f      *Fragment
+	ox, oy float64
+}
+
+var ovfFrPool = sync.Pool{New: func() any { s := make([]ovfFr, 0, 64); return &s }}
+
+type ovfSt struct {
+	f        *Fragment
+	expanded bool
+}
+
+// ovfScratch is the working memory of fragOverflow.
+type ovfScratch struct {
+	stack []ovfSt
+	walk  []*Fragment
+}
+
+var ovfScratchPool = sync.Pool{New: func() any { return new(ovfScratch) }}
+
 // makeScrollData measures a scroll container whose children are in place:
 // the scrollport, the scrollable overflow extent and the scroll ranges (CSS
 // Overflow 3 section 2.2; CSSOM View, Element scrolling members).
-func makeScrollData(f *Fragment, e *edgeSet, room barRoom, bars barSet, ox, oy Overflow) *scrollData {
-	sd := &scrollData{bars: bars, room: room, canX: scrollsAxis(ox), canY: scrollsAxis(oy), userX: userScrolls(ox), userY: userScrolls(oy)}
+func makeScrollData(pl *fragPool, f *Fragment, e *edgeSet, room barRoom, bars barSet, ox, oy Overflow) *scrollData {
+	sd := pl.newScroll()
+	*sd = scrollData{bars: bars, room: room, canX: scrollsAxis(ox), canY: scrollsAxis(oy), userX: userScrolls(ox), userY: userScrolls(oy)}
 	sd.cx = e.bl + room.l
 	sd.cy = e.bt
 	sd.cw = math.Max(0, f.W-e.bl-e.br-room.l-room.r)

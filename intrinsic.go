@@ -113,6 +113,7 @@ func edgeSetNoPercent(st *Style) edgeSet {
 // chunk for min-content, the widest line without soft wraps for max-content.
 func (c *layoutCtx) inlineIntrinsic(b *Box) (min, max float64) {
 	in := inlineIn{w: 1e7, dir: b.Style.Direction, measure: true}
+	defer c.p.fpool.releasePieces(c.p.fpool.markPieces())
 	pa := c.buildPara(b, in, true)
 	c.buildAtoms(pa)
 	line := 0.0 // width of the current line (max-content)

@@ -91,6 +91,7 @@ type Page struct {
 	paras                []*para    // paragraphs laid out, kept for their storage
 	lastGen, lastTextGen uint64     // the tree's counters when generated content was last resolved
 	lctx                 *layoutCtx // the layout context of the last pass, kept for its storage
+	fpool                fragPool   // fragments of the layouts, reused once nothing reaches them
 	hit                  hitPool    // working memory of hit testing
 	opts                 Options
 	tree                 *Tree
@@ -252,6 +253,7 @@ func (p *Page) layout(ctx context.Context) error {
 		return nil
 	}
 	p.layouts++
+	p.fpool.passStart = p.fpool.made
 	// An edit that only changed the text of text nodes cannot change what
 	// controls or generated content are made of, unless a control reads its
 	// option or textarea text, or a paged document counts pages and targets.
@@ -284,9 +286,11 @@ func (p *Page) layout(ctx context.Context) error {
 				c = &layoutCtx{}
 				p.lctx = c
 			}
-			*c = layoutCtx{p: p, fonts: p.fonts, vw: p.opts.Width - room.l - room.r, vh: p.opts.Height - room.bottom, vl: room.l, ts: p.ts, lim: p.limits, ctx: ctx, pend: c.pend[:0], pendFix: c.pendFix[:0]}
-			in := flowIn{bfc: &bfcState{}, cbX: 0, cbW: c.vw, cbH: c.vh, cbHDef: true, y: 0}
+			*c = layoutCtx{p: p, fonts: p.fonts, vw: p.opts.Width - room.l - room.r, vh: p.opts.Height - room.bottom, vl: room.l, ts: p.ts, lim: p.limits, ctx: ctx, pend: c.pend[:0], pendFix: c.pendFix[:0], fq: c.fq[:0], fqAlt: c.fqAlt[:0]}
+			rb := p.fpool.getBFC()
+			in := flowIn{bfc: rb, cbX: 0, cbW: c.vw, cbH: c.vh, cbHDef: true, y: 0}
 			out := c.layoutBlock(p.rootBox, in)
+			p.fpool.putBFC(rb)
 			if c.err != nil {
 				// The pass was cut short, so its boxes and caches describe a
 				// layout that never finished: drop them and start over next time.
@@ -322,6 +326,7 @@ func (p *Page) layout(ctx context.Context) error {
 	p.root = f
 	p.laidOut = true
 	p.indexed = false
+	p.sweepFrags()
 	p.clampScrolls()
 	p.applyAutofocus()
 	return nil
@@ -375,7 +380,11 @@ func (p *Page) propagateOverflow() (ox, oy Overflow) {
 // scrollbars, the extent is the root's scrollable overflow in document
 // coordinates (fixed boxes aside).
 func (p *Page) viewportScroll(f *Fragment, room barRoom, bars barSet, ox, oy Overflow) *scrollData {
-	sd := &scrollData{bars: bars, room: room, canX: ox != OverflowVisible, canY: oy != OverflowVisible, userX: userScrolls(ox), userY: userScrolls(oy)}
+	sd := f.scr
+	if sd == nil {
+		sd = p.fpool.newScroll()
+	}
+	*sd = scrollData{bars: bars, room: room, canX: ox != OverflowVisible, canY: oy != OverflowVisible, userX: userScrolls(ox), userY: userScrolls(oy)}
 	sd.cx, sd.cy = room.l, 0
 	sd.cw = math.Max(0, p.opts.Width-room.l-room.r)
 	sd.ch = math.Max(0, p.opts.Height-room.bottom)

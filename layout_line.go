@@ -53,6 +53,8 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 	}
 
 	var belowLine []int // block-level absolute boxes that sit under this line
+	ls := c.p.fpool.getLine()
+	defer c.p.fpool.putLine(ls)
 	// Content and trailing trim.
 	hasContent := forced
 	for k := range A {
@@ -69,7 +71,7 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		}
 	}
 	// Per-atom effective widths (trailing spaces trimmed from the end).
-	w := make([]float64, len(A))
+	w := zeroF(&ls.w, len(A))
 	tabX := 0.0
 	for k := range A {
 		w[k] = A[k].w
@@ -79,7 +81,7 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		tabX += w[k]
 	}
 	trim := 0.0
-	trimSp := make([]int, len(A)) // spaces trimmed from the end of a text atom
+	trimSp := zeroI(&ls.trimSp, len(A)) // spaces trimmed from the end of a text atom
 	for k := len(A) - 1; k >= 0; k-- {
 		at := &A[k]
 		if at.kind == aText {
@@ -145,7 +147,7 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 	}
 	x0 := l + indentL
 	extraPerSpace := 0.0
-	hangSp := make([]int, len(A)) // hanging preserved spaces of a justified line, by atom
+	hangSp := zeroI(&ls.hangSp, len(A)) // hanging preserved spaces of a justified line, by atom
 	switch align {
 	case TextAlignRight:
 		if free > 0 || rtl {
@@ -201,7 +203,7 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 	}
 
 	// Visual order (UAX 9 rule L2).
-	order := make([]int, len(A))
+	order := zeroI(&ls.order, len(A))
 	for k := range order {
 		order[k] = k
 	}
@@ -242,7 +244,7 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 			}
 		}
 	}
-	xs := make([]float64, len(A))
+	xs := zeroF(&ls.xs, len(A))
 	cur := x0
 	for _, k := range order {
 		xs[k] = cur
@@ -411,7 +413,7 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 	for _, idx := range order2 {
 		computeOff(idx)
 	}
-	var alignedH []float64
+	alignedH := ls.alignedH[:0]
 	for _, idx := range order2 {
 		p := pieces[idx]
 		if p.aligned != 0 {
@@ -430,8 +432,8 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		}
 	}
 	type atomicPos struct{ top, bot float64 }
-	atomTop := make([]float64, len(A))
-	var atomAlign = make([]int, len(A))
+	atomTop := zeroF(&ls.atomTop, len(A))
+	atomAlign := zeroI(&ls.atomAlign, len(A))
 	for k := range A {
 		if A[k].kind != aAtomic {
 			continue
@@ -492,6 +494,7 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 			lineH = h
 		}
 	}
+	ls.alignedH = alignedH[:0]
 	if !hasContent {
 		lineH = 0
 	}
@@ -523,12 +526,16 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 	}
 
 	// Fragments.
-	lineFrag := &Fragment{Kind: FragLine, Box: b, Node: NoNode}
+	lineFrag := c.p.fpool.newFrag()
+	lineFrag.Kind, lineFrag.Box, lineFrag.Node = FragLine, b, NoNode
 	lineFrag.absX, lineFrag.absY = l, lineTop
 	lineFrag.W, lineFrag.H = math.Max(r-l, 0), lineH
 	lineFrag.contW = used
-	frags := map[int]*Fragment{}
-	var boxOrder []int
+	frags := c.p.fpool.getKids(len(pa.items))
+	frags = frags[:len(pa.items)]
+	defer c.p.fpool.putKids(frags)
+	boxOrder := c.p.fpool.getInts()
+	defer func() { c.p.fpool.putInts(boxOrder) }()
 	for _, idx := range order2 {
 		p := pieces[idx]
 		if !p.have {
@@ -540,7 +547,8 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		pt := bst.Padding[EdgeTop].Resolve(cbw)
 		pb := bst.Padding[EdgeBottom].Resolve(cbw)
 		bt, bb := borderUsed(bst, EdgeTop), borderUsed(bst, EdgeBottom)
-		f := &Fragment{Kind: FragInline, Node: it.box.Node, Box: it.box}
+		f := c.p.fpool.newFrag()
+		f.Kind, f.Node, f.Box = FragInline, it.box.Node, it.box
 		f.absX = p.x0
 		f.W = math.Max(0, p.x1-p.x0)
 		ba, bd := p.m.ascent, p.m.descent
@@ -565,7 +573,7 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 			}
 		}
 		f.parent = parent
-		parent.Children = append(parent.Children, f)
+		c.p.fpool.addKid(parent, f)
 	}
 	for _, idx := range boxOrder {
 		attach(pa.items[idx].parent, frags[idx])
@@ -596,7 +604,7 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 			}
 			if textFrag != nil && textItem == a.item && textLevel == a.level && ((textEnd == a.s && a.level&1 == 0) || (!(a.level&1 == 0) && a.e == textStart)) {
 				if a.level&1 == 0 {
-					textFrag.Text += string(pa.ps[aS:aE])
+					textFrag.Text = c.p.fpool.cat(textFrag.Text, pa.ps[aS:aE])
 					textEnd = aE
 				} else {
 					// The new atom comes first in the text, so the clusters
@@ -606,7 +614,7 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 							r.Clusters[i] += aE - aS
 						}
 					}
-					textFrag.Text = string(pa.ps[aS:aE]) + textFrag.Text
+					textFrag.Text = c.p.fpool.cat(pa.ps[aS:aE], textFrag.Text)
 					textStart = aS
 					textFrag.psOff = aS - it.s + it.skip
 				}
@@ -614,7 +622,9 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 				c.addRun(textFrag, a, aS, aE, a.level&1 != 0, a.trail < 0 && ww > a.w+1e-9, justifyOf(pa.ps, a, extraPerSpace, trimSp[k]+hangSp[k]))
 				continue
 			}
-			f := &Fragment{Kind: FragText, Node: it.box.Node, Box: it.box, Text: string(pa.ps[aS:aE]), psOff: aS - it.s + it.skip, psFlags: textFlags(it.prevLetter, it.prevSpace)}
+			f := c.p.fpool.newFrag()
+			f.Kind, f.Node, f.Box, f.Text = FragText, it.box.Node, it.box, c.p.fpool.str(pa.ps[aS:aE])
+			f.psOff, f.psFlags = aS-it.s+it.skip, textFlags(it.prevLetter, it.prevSpace)
 			f.absX = xs[k]
 			f.W = ww
 			tm := c.metricsFor(it.st)
@@ -635,7 +645,8 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 			attach(it.parent, f)
 		case aBreak:
 			flushText()
-			f := &Fragment{Kind: FragInline, Node: it.box.Node, Box: it.box}
+			f := c.p.fpool.newFrag()
+			f.Kind, f.Node, f.Box = FragInline, it.box.Node, it.box
 			tm := c.metricsFor(it.st)
 			pOff := 0.0
 			if it.parent >= 0 {
@@ -701,9 +712,10 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 	// Convert absolute positions to relative ones, innermost first.
 	var conv func(f *Fragment, ox, oy float64)
 	conv = func(f *Fragment, ox, oy float64) {
-		stack := []*Fragment{f}
-		type pos struct{ x, y float64 }
-		abs := []pos{{ox, oy}}
+		stack := append(c.p.fpool.getKids(8), f)
+		defer func() { c.p.fpool.putKids(stack) }()
+		abs := append(c.p.fpool.getPos(), pos2{ox, oy})
+		defer func() { c.p.fpool.putPos(abs) }()
 		for len(stack) > 0 {
 			cur := stack[len(stack)-1]
 			cp := abs[len(abs)-1]
@@ -726,7 +738,7 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 					continue // an atomic box's own children are relative already
 				}
 				stack = append(stack, ch)
-				abs = append(abs, pos{ax, ay})
+				abs = append(abs, pos2{ax, ay})
 			}
 		}
 	}
@@ -743,10 +755,10 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		if fits && in.bfc != nil {
 			ff := c.layoutFloat(fb, floatIn{bfc: in.bfc, cbL: in.x, cbR: in.x + in.w, y: lineTop, cbW: in.w, dir: in.dir, cbH: in.cbH, cbHDef: in.cbHDef, lineTop: lineTop})
 			if ff.absY < lineTop+lineH+1e-6 && fe.mt == 0 || ff.absY-fe.mt <= lineTop+1e-6 {
-				out.lines = append(out.lines, ff)
+				out.lines = c.p.fpool.appendKid(out.lines, ff)
 				continue
 			}
-			out.lines = append(out.lines, ff)
+			out.lines = c.p.fpool.appendKid(out.lines, ff)
 			continue
 		}
 		res.deferred = append(res.deferred, k+i)
@@ -787,7 +799,8 @@ func floatMarginW(b *Box, e edgeSet, c *layoutCtx, in inlineIn) float64 {
 		cw, _ := c.replacedSize(b, &e, in.w, in.cbH, in.cbHDef)
 		return cw + e.bpH() + e.ml + e.mr
 	}
-	fin := flowIn{bfc: &bfcState{}, cbX: 0, cbW: in.w, cbH: in.cbH, cbHDef: in.cbHDef, shrink: true, dir: in.dir}
+	fin := flowIn{bfc: c.p.fpool.getBFC(), cbX: 0, cbW: in.w, cbH: in.cbH, cbHDef: in.cbHDef, shrink: true, dir: in.dir}
+	defer c.p.fpool.putBFC(fin.bfc)
 	bw, _, _ := c.resolveInlineSize(b, &e, &fin, true)
 	// A float's margins are what they say; an auto margin is zero (CSS 2.2
 	// section 10.3.5). The over-constrained rule of a block in a
@@ -832,7 +845,8 @@ func (c *layoutCtx) addRun(f *Fragment, a *atom, s, e int, prepended, hyphen boo
 	if p == nil {
 		return
 	}
-	run := &GlyphRun{Face: p.face, Size: p.size, RTL: p.rtl}
+	run := c.p.fpool.newRun()
+	run.Face, run.Size, run.RTL = p.face, p.size, p.rtl
 	base := len(f.Text) - (e - s)
 	if prepended {
 		base = 0
@@ -900,6 +914,7 @@ func (c *layoutCtx) addRun(f *Fragment, a *atom, s, e int, prepended, hyphen boo
 				last.OffsetX = append(last.OffsetX, run.OffsetX...)
 				last.OffsetY = append(last.OffsetY, run.OffsetY...)
 			}
+			c.p.fpool.putRun(run)
 			return
 		}
 	}

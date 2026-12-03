@@ -545,12 +545,14 @@ func (c *layoutCtx) layoutAtomic(b *Box, it *item, in inlineIn) {
 	st := b.Style
 	e := resolveEdges(st, in.w)
 	var out blockOut
-	fin := flowIn{bfc: &bfcState{}, cbX: 0, cbW: in.w, cbH: in.cbH, cbHDef: in.cbHDef, shrink: true, dir: in.dir, forceNewBFC: true}
+	ab := c.p.fpool.getBFC()
+	fin := flowIn{bfc: ab, cbX: 0, cbW: in.w, cbH: in.cbH, cbHDef: in.cbHDef, shrink: true, dir: in.dir, forceNewBFC: true}
 	if b.Kind == BoxReplaced {
 		out = c.layoutReplacedBlock(b, fin)
 	} else {
 		out = c.layoutBlock(b, fin)
 	}
+	c.p.fpool.putBFC(ab)
 	f := out.frag
 	it.afrag = f
 	it.aml, it.amt = e.ml, e.mt
@@ -776,6 +778,8 @@ func (c *layoutCtx) trailInfo(pa *para, it *item, a *atom) {
 // layoutInline lays out the inline content of a block container into line
 // boxes (CSS 2.2 section 9.4.2 and 10.8; CSS Text 3 section 5, 7).
 func (c *layoutCtx) layoutInline(b *Box, in inlineIn) inlineOut {
+	// The pieces of the paragraph live until its lines are made.
+	defer c.p.fpool.releasePieces(c.p.fpool.markPieces())
 	pa := c.buildPara(b, in, false)
 	c.buildAtoms(pa)
 	var pf *para
@@ -868,7 +872,7 @@ func (c *layoutCtx) breakLines(b *Box, pa *para, in inlineIn, pf *para) inlineOu
 			return
 		}
 		ff := c.layoutFloat(box, floatIn{bfc: in.bfc, cbL: in.x, cbR: in.x + in.w, y: fy, cbW: in.w, dir: in.dir, cbH: in.cbH, cbHDef: in.cbHDef})
-		out.lines = append(out.lines, ff)
+		out.lines = c.p.fpool.appendKid(out.lines, ff)
 	}
 	for i < len(pa.atoms) {
 		n := len(pa.atoms)
@@ -929,7 +933,7 @@ func (c *layoutCtx) breakLines(b *Box, pa *para, in inlineIn, pf *para) inlineOu
 			end = i + 1
 		}
 		line := c.buildLine(b, pa, i, end, forced, lineTop, l, r, indent, lineW, first, &openStack, in, &out, strutM)
-		out.lines = append(out.lines, line.frag)
+		out.lines = c.p.fpool.appendKid(out.lines, line.frag)
 		if line.hasContent {
 			if !out.hasBase {
 				out.hasBase = true
@@ -1084,7 +1088,7 @@ func (c *layoutCtx) placeLineFloats(pa *para, i, end int, lineTop, avail float64
 		}
 		pa.placed[k] = true
 		ff := c.layoutFloat(fb, floatIn{bfc: in.bfc, cbL: in.x, cbR: in.x + in.w, y: lineTop, cbW: in.w, dir: in.dir, cbH: in.cbH, cbHDef: in.cbHDef, lineTop: lineTop})
-		out.lines = append(out.lines, ff)
+		out.lines = c.p.fpool.appendKid(out.lines, ff)
 		placed = true
 	}
 	return placed

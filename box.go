@@ -59,6 +59,7 @@ type Box struct {
 	intr       intrinsicCache
 	cache      layoutCache
 	cache2     layoutCache // the layout before cache
+	pmk        uint32      // the fragment sweep that last visited the box
 	replaced   *replacedInfo
 	queued     bool
 	splitAfter bool   // an inline box continued after a block it contains
@@ -169,9 +170,8 @@ func (p *Page) ensureBoxes() {
 		}
 	}
 	// Rebuild containers, outermost first so reused children are fresh.
-	for len(p.rebuilds) > 0 {
-		b := p.rebuilds[0]
-		p.rebuilds = p.rebuilds[1:]
+	for i := 0; i < len(p.rebuilds); i++ {
+		b := p.rebuilds[i]
 		b.queued = false
 		if b.Node != NoNode && (!t.valid(b.Node) || p.boxOf[b.Node] != b && b != p.rootBox) {
 			continue // dropped by an earlier rebuild
@@ -215,6 +215,9 @@ func (p *Page) noteDirty(id NodeID, f uint8) {
 	t := p.tree
 	n := &t.nodes[id]
 	if n.kind == NodeText || f&(dirtyText|dirtyChildren|dirtyNew) != 0 && n.kind == NodeText {
+		if f == dirtyText && p.setBoxText(id) {
+			return
+		}
 		p.rebuildOwner(id)
 		return
 	}
@@ -349,6 +352,50 @@ func (p *Page) rebuildOwner(id NodeID) {
 	if p.rootBox != nil {
 		p.queueRebuild(p.rootBox)
 	}
+}
+
+// setBoxText gives the box of a text node its new text when the edit cannot
+// change which boxes exist: the text was and stays visible, so the owner's
+// children need no rebuild. It reports whether it did.
+func (p *Page) setBoxText(id NodeID) bool {
+	t := p.tree
+	text := t.nodes[id].text
+	if text == "" || isBlankText(text) {
+		return false
+	}
+	var owner *Box
+	for a := t.nodes[id].parent; a != NoNode; a = t.nodes[a].parent {
+		if b := p.boxOf[a]; b != nil && b.Kind == BoxBlock {
+			owner = b
+			break
+		}
+	}
+	if owner == nil || !owner.built || owner.queued {
+		return false
+	}
+	// The text box sits among the owner's inline-level boxes, inside inline
+	// boxes and the anonymous blocks that hold runs of them.
+	st := append(p.fpool.boxes[:0], owner)
+	var found *Box
+	for len(st) > 0 && found == nil {
+		b := st[len(st)-1]
+		st = st[:len(st)-1]
+		for _, c := range b.Children {
+			switch {
+			case c.Kind == BoxText && c.Node == id:
+				found = c
+			case c.Kind == BoxInline || c.Anonymous && c.Kind == BoxBlock:
+				st = append(st, c)
+			}
+		}
+	}
+	p.fpool.boxes = st[:0]
+	if found == nil {
+		return false
+	}
+	found.Text = text
+	found.markDirty()
+	return true
 }
 
 func (p *Page) newElementBox(id NodeID) *Box {

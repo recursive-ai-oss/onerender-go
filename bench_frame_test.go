@@ -24,6 +24,11 @@ func BenchmarkFrameHover(b *testing.B) {
 	l := NewDisplayList()
 	paintFrame(b, u.p, l)
 	i := 0
+	for range warmEdits {
+		i ^= 1
+		tr.SetStyle(u.row, styles[i])
+		paintFrame(b, u.p, l)
+	}
 	b.ReportAllocs()
 	for b.Loop() {
 		i ^= 1
@@ -39,6 +44,11 @@ func BenchmarkFrameTextChange(b *testing.B) {
 	l := NewDisplayList()
 	paintFrame(b, u.p, l)
 	i := 0
+	for range warmEdits {
+		i ^= 1
+		tr.SetText(u.txt, texts[i])
+		paintFrame(b, u.p, l)
+	}
 	b.ReportAllocs()
 	for b.Loop() {
 		i ^= 1
@@ -57,6 +67,11 @@ func BenchmarkFrameSubtreeRelayout(b *testing.B) {
 	l := NewDisplayList()
 	paintFrame(b, u.p, l)
 	i := 0
+	for range warmEdits {
+		i ^= 1
+		tr.SetStyle(u.row, styles[i])
+		paintFrame(b, u.p, l)
+	}
 	b.ReportAllocs()
 	for b.Loop() {
 		i ^= 1
@@ -89,6 +104,11 @@ func BenchmarkTable10kRowsCellEdit(b *testing.B) {
 	}
 	texts := [2]string{"7.50", "8.50"}
 	i := 0
+	for range warmEdits {
+		i ^= 1
+		t.SetText(cell, texts[i])
+		p.Layout()
+	}
 	b.ReportAllocs()
 	for b.Loop() {
 		i ^= 1

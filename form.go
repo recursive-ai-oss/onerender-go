@@ -259,6 +259,7 @@ func (p *Page) measureString(st *Style, s string) float64 {
 		return 0
 	}
 	cc := &layoutCtx{p: p, fonts: p.fonts, ts: p.ts, lim: p.limits}
+	defer p.fpool.releasePieces(p.fpool.markPieces())
 	ps := []byte(s)
 	levels := []onefont.BidiLevel{0}
 	ps2 := cc.shapePieces(ps, 0, len(ps), st, levels, func(int) int { return 0 }, nil)

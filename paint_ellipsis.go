@@ -114,6 +114,7 @@ func (q *painter) shapeEllipsis(text string, st *Style) *GlyphRun {
 		return nil
 	}
 	lc := &layoutCtx{p: q.p, fonts: q.p.fonts, ts: q.p.ts, lim: q.p.limits}
+	defer q.p.fpool.releasePieces(q.p.fpool.markPieces())
 	ps := []byte(text)
 	levels := make([]onefont.BidiLevel, 1)
 	ps2 := lc.shapePieces(ps, 0, len(ps), st, levels, func(int) int { return 0 }, nil)

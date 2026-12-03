@@ -206,7 +206,13 @@ func (c *layoutCtx) tableClearFlags(m *tblModel) {
 // spreadPositions returns the start of each track given sizes, spacing before
 // every live track and the starting offset; and the end of the last track.
 func trackStarts(start, space float64, size []float64, dead func(i int) bool) (pos []float64, end float64) {
-	pos = make([]float64, len(size))
+	var buf []float64
+	return trackStartsInto(&buf, start, space, size, dead)
+}
+
+// trackStartsInto is trackStarts that keeps its answer in *buf.
+func trackStartsInto(buf *[]float64, start, space float64, size []float64, dead func(i int) bool) (pos []float64, end float64) {
+	pos = zeroF(buf, len(size))
 	x := start
 	live := false
 	for i, s := range size {
@@ -390,7 +396,8 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 	}
 
 	// Top captions.
-	frag := &Fragment{Kind: FragBox, Node: b.Node, Box: b}
+	frag := c.p.fpool.newFrag()
+	frag.Kind, frag.Node, frag.Box = FragBox, b.Node, b
 	var kids []*Fragment
 	cursor := 0.0
 	capFrag := func(cp *Box) *Fragment {
@@ -411,9 +418,11 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 	gridY := cursor
 
 	// Cells: natural heights at their column widths.
-	rowH := make([]float64, len(m.rows))
-	rowBase := make([]float64, len(m.rows))
-	hasBase := make([]bool, len(m.rows))
+	ts := c.p.fpool.getTable()
+	defer c.p.fpool.putTable(ts)
+	rowH := zeroF(&ts.rowH, len(m.rows))
+	rowBase := zeroF(&ts.rowBase, len(m.rows))
+	hasBase := zeroB(&ts.hasBase, len(m.rows))
 	for i := range m.cells {
 		cl := &m.cells[i]
 		w := cellW(cl)
@@ -617,7 +626,7 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 	}
 
 	// Positions of rows.
-	rowY, rowsEnd := trackStarts(gridY+te.bt+te.pt, sV, rowH, func(i int) bool { return m.rows[i].collapsed })
+	rowY, rowsEnd := trackStartsInto(&ts.rowY, gridY+te.bt+te.pt, sV, rowH, func(i int) bool { return m.rows[i].collapsed })
 	_ = rowsEnd
 	gridBottom := gridY + gridH
 	cursor = gridBottom
@@ -686,8 +695,9 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 			break
 		}
 	}
-	rowFrags := make([]*Fragment, len(m.rows))
-	rowDirty := make([]bool, len(m.rows)) // a cell of the row has another fragment than at the last layout
+	rowFrags := c.p.fpool.getKids(len(m.rows))[:len(m.rows)]
+	defer c.p.fpool.putKids(rowFrags)
+	rowDirty := zeroB(&ts.rowDirty, len(m.rows)) // a cell of the row has another fragment than at the last layout
 	for i := range m.cells {
 		cl := &m.cells[i]
 		r := cl.row
@@ -776,10 +786,13 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 		}
 		var f *Fragment
 		if math.IsInf(y0, 1) {
-			f = &Fragment{Kind: FragBox, Node: g.box.Node, Box: g.box, X: rowsX0, Y: firstRowY, W: rowsW, H: 0}
+			f = c.p.fpool.newFrag()
+			f.Kind, f.Node, f.Box, f.X, f.Y, f.W, f.H = FragBox, g.box.Node, g.box, rowsX0, firstRowY, rowsW, 0
 		} else {
-			f = &Fragment{Kind: FragBox, Node: g.box.Node, Box: g.box, X: rowsX0, Y: y0, W: rowsW, H: y1 - y0}
+			f = c.p.fpool.newFrag()
+			f.Kind, f.Node, f.Box, f.X, f.Y, f.W, f.H = FragBox, g.box.Node, g.box, rowsX0, y0, rowsW, y1-y0
 		}
+		c.p.fpool.reserveKids(f, g.r1-g.r0)
 		gf[gi] = f
 		g.y, g.h = f.Y, f.H
 	}
@@ -809,11 +822,13 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 			}
 		}
 		if rf == nil {
-			rf = &Fragment{Kind: FragBox, Node: row.box.Node, Box: row.box, X: x, Y: y, W: w, H: h}
+			rf = c.p.fpool.newFrag()
+			rf.Kind, rf.Node, rf.Box, rf.X, rf.Y, rf.W, rf.H = FragBox, row.box.Node, row.box, x, y, w, h
+			c.p.fpool.reserveKids(rf, len(row.cells))
 			for _, ci := range row.cells {
 				cf := m.cells[ci].frag
 				cf.parent = rf
-				rf.Children = append(rf.Children, cf)
+				c.p.fpool.addKid(rf, cf)
 			}
 			if g != nil && !row.collapsed {
 				*mem = rowMemo{f: rf, x: x, y: y, w: w, h: h, gx: gx, gy: gy}
@@ -827,7 +842,7 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 		row.frag = rf
 		if g != nil {
 			rf.parent = g
-			g.Children = append(g.Children, rf)
+			c.p.fpool.addKid(g, rf)
 		}
 	}
 	// Document order of the table's own children: groups and loose rows by

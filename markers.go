@@ -68,7 +68,9 @@ func (c *layoutCtx) layoutOutsideMarker(item *Box, contentX, contentW, indent, t
 	// a top edge are not its to place.
 	fq := c.fq
 	c.fq = nil
-	out := c.layoutBlock(m, flowIn{bfc: &bfcState{}, cbW: 1e6, cbH: 0, shrink: true, dir: item.Style.Direction})
+	mb := c.p.fpool.getBFC()
+	out := c.layoutBlock(m, flowIn{bfc: mb, cbW: 1e6, cbH: 0, shrink: true, dir: item.Style.Direction})
+	c.p.fpool.putBFC(mb)
 	c.fq = fq
 	f := out.frag
 	if item.Style.Direction == DirectionRTL {

@@ -294,7 +294,7 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 		}
 	}
 	if bfcRoot {
-		cbfc = &bfcState{}
+		cbfc = c.p.fpool.getBFC()
 		originX, originY = -(e.bl + e.pl), -(e.bt + e.pt)
 		cx0, cy = room.l, 0
 	} else {
@@ -342,17 +342,15 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 		childCBHDef = false
 	}
 
-	var kids []*Fragment
-	if n := len(b.Children); n > 1 {
-		kids = make([]*Fragment, 0, n) // one allocation, not a growing series
-	}
 	hasContent := false
 	var firstBase, lastBase float64
 	haveBase := false
 	cursor := cy
 	var startOfFlow float64 = cy
 
-	boxFrag := &Fragment{Kind: FragBox, Node: b.Node, Box: b}
+	boxFrag := c.p.fpool.newFrag()
+	boxFrag.Kind, boxFrag.Node, boxFrag.Box = FragBox, b.Node, b
+	c.p.fpool.reserveKids(boxFrag, len(b.Children))
 	holderPend := func(pb *Box, x, y float64, fixed bool) {
 		list := c.pend
 		idx := c.pendIndex(fixed)
@@ -386,7 +384,7 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 			avail = maxH
 		}
 		res := c.layoutMulticol(b, boxFrag, &e, contentW, avail, hDef, childDir)
-		kids = append(kids, res.kids...)
+		c.p.fpool.addKids(boxFrag, res.kids)
 		cursor = cy + res.height
 		hasContent = res.any
 	} else if inlineMode {
@@ -410,7 +408,8 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 		}
 		strut = marginStrut{}
 		res := c.layoutInline(b, inlineIn{bfc: cbfc, x: cx0, w: contentW, y: top, dir: childDir, cbH: childCBH, cbHDef: childCBHDef, holder: boxFrag, originX: originX, originY: originY, pendIdx: len(c.pend) - 1, first: firstOf(st, in.first)})
-		kids = append(kids, res.lines...)
+		c.p.fpool.addKids(boxFrag, res.lines)
+		c.p.fpool.putKids(res.lines)
 		cursor = top + res.height
 		// Lines of no height (an empty inline box alone) leave the block empty
 		// for margin collapsing (CSS 2.2 section 8.3.1).
@@ -432,7 +431,7 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 	} else if st.IsFlexContainer() {
 		fo := c.layoutFlex(b, flexIn{contentW: contentW, hDef: hDef, h: clampSize(hSpec, minH, maxH), minH: minH, maxH: maxH,
 			cbH: childCBH, cbHDef: childCBHDef, dir: childDir})
-		kids = append(kids, fo.kids...)
+		c.p.fpool.addKids(boxFrag, fo.kids)
 		cursor = cy + fo.height
 		hasContent = len(fo.kids) > 0 || fo.height > 0
 		if fo.hasBase {
@@ -456,7 +455,7 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 			gh = clampSize(hSpec, minH, maxH)
 		}
 		go_ := c.layoutGrid(b, gridIn{contentW: contentW, hDef: ghDef, h: gh, minH: minH, maxH: maxH, dir: childDir})
-		kids = append(kids, go_.kids...)
+		c.p.fpool.addKids(boxFrag, go_.kids)
 		cursor = cy + go_.height
 		hasContent = true
 		if go_.hasBase {
@@ -469,10 +468,7 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 	} else {
 		blockFirst := firstOf(st, in.first)
 		firstGiven := blockFirst == (firstStyles{})
-		placeFloat := func(fb *Box, fy float64) {
-			fo := c.layoutFloat(fb, floatIn{bfc: cbfc, cbL: cx0, cbR: cx0 + contentW, y: fy, cbW: contentW, dir: childDir, cbH: childCBH, cbHDef: childCBHDef})
-			kids = append(kids, fo)
-		}
+		fin := floatIn{bfc: cbfc, cbL: cx0, cbR: cx0 + contentW, cbW: contentW, dir: childDir, cbH: childCBH, cbHDef: childCBHDef}
 		for _, ch := range b.Children {
 			if ch.Style.Display == DisplayNone || ch == legend {
 				continue
@@ -483,10 +479,9 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 					// collapsed margin there; later floats sit at the current
 					// position, margins not resolved (CSS 2.2 section 9.5.1).
 					if !byKnown {
-						fb := ch
-						c.fq = append(c.fq, func(y float64) { placeFloat(fb, y) })
+						c.fq = append(c.fq, queuedFloat{box: ch, in: fin, holder: boxFrag})
 					} else {
-						placeFloat(ch, cursor+strut.sum())
+						c.placeFloat(boxFrag, ch, fin, cursor+strut.sum())
 					}
 				} else {
 					// The static position starts at the containing block's
@@ -539,7 +534,7 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 			if rel := ch.Style.Position; rel == PositionRelative || rel == PositionSticky {
 				// applied when converting offsets below
 			}
-			kids = append(kids, out.frag)
+			c.p.fpool.addKid(boxFrag, out.frag)
 			if out.through {
 				strut = out.endStrut
 				continue
@@ -575,9 +570,9 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 
 	if legendFrag != nil {
 		legendFrag.absX, legendFrag.absY = cx0+legendX, originY+legendY
-		kids = append(kids, legendFrag)
+		c.p.fpool.addKid(boxFrag, legendFrag)
 	}
-	if b.marker != nil && !hasContent && !haveBase && !hDef && len(kids) == 0 && b.marker.Style.Display != DisplayNone {
+	if b.marker != nil && !hasContent && !haveBase && !hDef && len(boxFrag.Children) == 0 && b.marker.Style.Display != DisplayNone {
 		// An empty list item still gets one line, which the outside marker
 		// sits on (observed in browsers).
 		m := c.metricsFor(st)
@@ -610,7 +605,7 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 			indent = st.TextIndent.Resolve(contentW)
 		}
 		if mf := c.layoutOutsideMarker(b, cx0, contentW, indent, cy, originY+firstBase, haveBase); mf != nil {
-			kids = append([]*Fragment{mf}, kids...)
+			c.p.fpool.addKidFirst(boxFrag, mf)
 		}
 	}
 
@@ -703,7 +698,6 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 	boxFrag.contW, boxFrag.contH = contentW, math.Max(0, bh-e.bpV()-room.bottom)
 	boxFrag.clipX, boxFrag.clipY = ovx != OverflowVisible, ovy != OverflowVisible
 	boxFrag.contHDef = hDef
-	boxFrag.Children = kids
 	centerDY := 0.0
 	if cc := c.p.control(b.Node); cc != nil && cc.center && b.Kind == BoxBlock {
 		// A control's content sits in the middle of a box taller (or
@@ -715,7 +709,7 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 				used = cursor - contentTop
 			}
 		}
-		if len(kids) > 0 || cc.autoH > 0 {
+		if len(boxFrag.Children) > 0 || cc.autoH > 0 {
 			centerDY = ((contentBottom - contentTop) - room.bottom - used) / 2
 		}
 		if cc.autoH > 0 {
@@ -734,7 +728,7 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 			lastBase += centerDY
 		}
 	}
-	for _, k := range kids {
+	for _, k := range boxFrag.Children {
 		k.parent = boxFrag
 		k.X = k.absX - originX
 		k.Y = k.absY - originY + centerDY
@@ -789,7 +783,7 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 		c.pendFix = c.pendFix[:top]
 	}
 	if scrollsAxis(ovx) || scrollsAxis(ovy) {
-		boxFrag.scr = makeScrollData(boxFrag, &e, room, bars, ovx, ovy)
+		boxFrag.scr = makeScrollData(&c.p.fpool, boxFrag, &e, room, bars, ovx, ovy)
 	}
 
 	boxFrag.absX, boxFrag.absY = bx, by
@@ -846,6 +840,9 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 		b.cache.valid = false
 	}
 	b.dirty, b.sub = false, false
+	if bfcRoot {
+		c.p.fpool.putBFC(cbfc)
+	}
 	return out
 }
 
@@ -1116,13 +1113,15 @@ type floatIn struct {
 func (c *layoutCtx) layoutFloat(b *Box, in floatIn) *Fragment {
 	st := b.Style
 	e := resolveEdges(st, in.cbW)
-	fin := flowIn{bfc: &bfcState{}, cbX: 0, cbW: in.cbW, cbH: in.cbH, cbHDef: in.cbHDef, shrink: true, dir: in.dir}
+	fb := c.p.fpool.getBFC()
+	fin := flowIn{bfc: fb, cbX: 0, cbW: in.cbW, cbH: in.cbH, cbHDef: in.cbHDef, shrink: true, dir: in.dir}
 	var out blockOut
 	if b.Kind == BoxReplaced {
 		out = c.layoutReplacedBlock(b, fin)
 	} else {
 		out = c.layoutBlock(b, fin)
 	}
+	c.p.fpool.putBFC(fb)
 	f := out.frag
 	mw := f.W + e.ml + e.mr
 	mh := f.H + e.mt + e.mb

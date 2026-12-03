@@ -5,6 +5,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"unicode"
 	"unicode/utf8"
 
@@ -23,6 +24,11 @@ type textState struct {
 	graphs []int
 	// ranges are feature ranges for the text being shaped (see shapeFractions).
 	ranges []onefont.FeatureRange
+	// memo keeps shaped text (see shapeChain); glyphBuf is scratch for text
+	// too long or too unusual to keep.
+	memo       map[shapeKey]*shapeEntry
+	memoGlyphs int
+	glyphBuf   []onefont.GlyphInfo
 }
 
 func newTextState() *textState { return &textState{shaper: onefont.NewShaper()} }
@@ -256,6 +262,9 @@ func adjustBreaks(ps []byte, brk []uint8) {
 // shapeText shapes text[s:e] of the paragraph as pieces: split by bidi level
 // and by font. The returned pieces are in logical order.
 func (c *layoutCtx) shapePieces(ps []byte, s, e int, st *Style, levels []onefont.BidiLevel, runeAt func(int) int, out []*piece) []*piece {
+	if out == nil {
+		out = c.p.fpool.newList()
+	}
 	chain := c.fonts.resolve(st)
 	if c.fonts.host.sys != nil && c.fonts.coverSystem(string(ps[s:e]), chain) {
 		chain = c.fonts.resolve(st)
@@ -283,7 +292,7 @@ func (c *layoutCtx) shapePieces(ps []byte, s, e int, st *Style, levels []onefont
 			b += n
 		}
 		if caps == CapsNormal {
-			out = c.shapeSpan(out, chain, ps, a, b, string(ps[a:b]), nil, size, feats, st, lv)
+			out = c.shapeSpan(out, chain, ps, a, b, c.p.fpool.str(ps[a:b]), nil, size, feats, st, lv)
 		} else {
 			// Synthetic small capitals (CSS Fonts 4 section 6.3, font-variant-caps):
 			// each lowercase letter (every character for all-small-caps) is
@@ -297,7 +306,7 @@ func (c *layoutCtx) shapePieces(ps []byte, s, e int, st *Style, levels []onefont
 					y += n
 				}
 				if !small {
-					out = c.shapeSpan(out, chain, ps, x, y, string(ps[x:y]), nil, size, feats, st, lv)
+					out = c.shapeSpan(out, chain, ps, x, y, c.p.fpool.str(ps[x:y]), nil, size, feats, st, lv)
 				} else {
 					var m []int32
 					prev := false
@@ -364,10 +373,6 @@ func hasWidePunct(text string) bool {
 
 func (c *layoutCtx) shapeSpanRaw(out []*piece, chain *fontChain, ps []byte, x, y int, text string, m []int32, size float64, feats []onefont.Feature, st *Style, lv onefont.BidiLevel) []*piece {
 	rtl := lv&1 == 1
-	dir := onefont.DirectionLTR
-	if rtl {
-		dir = onefont.DirectionRTL
-	}
 	orig := func(o int) int {
 		if m == nil {
 			return x + o
@@ -377,23 +382,18 @@ func (c *layoutCtx) shapeSpanRaw(out []*piece, chain *fontChain, ps []byte, x, y
 		}
 		return x + int(m[o])
 	}
-	opts := []onefont.ShapeOption{onefont.WithDirection(dir)}
-	if len(feats) > 0 {
-		opts = append(opts, onefont.WithFeatures(feats...))
-	}
 	text = chain.substituteNBHyphen(text)
 	ranges := c.ts.ranges
-	emit := func(run onefont.ShapedRun, fidx, base int) {
+	emit := func(start, end, fidx, base int, gl []onefont.GlyphInfo) {
 		face := chain.faces[fidx]
 		fsize := chain.sizeFor(face, size)
 		k := face.scale(fsize)
-		p := &piece{s: orig(base + run.Start), e: orig(base + run.End), level: uint8(lv), face: face, size: fsize, rtl: rtl}
-		n := run.Run.Len()
-		p.glyphs = make([]uint16, n)
-		p.adv = make([]float64, n)
-		p.cl = make([]int32, n)
+		p := c.p.fpool.newPiece()
+		p.s, p.e, p.level, p.face, p.size, p.rtl = orig(base+start), orig(base+end), uint8(lv), face, fsize, rtl
+		n := len(gl)
+		p.glyphs, p.adv, p.cl = growU16(p.glyphs, n), growF64(p.adv, n), growI32(p.cl, n)
 		for i := 0; i < n; i++ {
-			g := run.Run.At(i)
+			g := &gl[i]
 			p.glyphs[i] = uint16(g.Glyph)
 			p.adv[i] = float64(g.AdvanceX) * k
 			p.cl[i] = int32(orig(base + g.Cluster))
@@ -416,44 +416,145 @@ func (c *layoutCtx) shapeSpanRaw(out []*piece, chain *fontChain, ps []byte, x, y
 	}
 	segs := c.fallbackSegments(chain, text)
 	if segs == nil {
-		if len(ranges) > 0 {
-			opts = append(opts, onefont.WithFeatureRanges(ranges...))
-		}
-		for run, err := range chain.chain.ShapeRuns(c.ts.shaper, text, opts...) {
-			if err != nil || run.Run == nil {
-				break
-			}
-			emit(run, run.Font, 0)
-		}
+		c.shapeChain(chain, -1, chain.chain, text, rtl, feats, ranges, func(start, end, fidx int, gl []onefont.GlyphInfo) { emit(start, end, fidx, 0, gl) })
 		return out
 	}
 	for _, sg := range segs {
-		sub, ch := text[sg.Start:sg.End], chain.chain
-		if sg.Font >= 0 {
-			ch = onefont.NewFallbackChain(chain.chain.Font(sg.Font))
-		}
-		sopts := opts
+		sub := text[sg.Start:sg.End]
+		var sranges []onefont.FeatureRange
 		if len(ranges) > 0 {
 			// Ranges count bytes from the start of the text given to the call.
-			var shifted []onefont.FeatureRange
 			for _, r := range ranges {
 				r.Start, r.End = r.Start-sg.Start, r.End-sg.Start
-				shifted = append(shifted, r)
+				sranges = append(sranges, r)
 			}
-			sopts = append(sopts[:len(sopts):len(sopts)], onefont.WithFeatureRanges(shifted...))
 		}
-		for run, err := range ch.ShapeRuns(c.ts.shaper, sub, sopts...) {
-			if err != nil || run.Run == nil {
-				break
-			}
-			fi := run.Font
+		base := sg.Start
+		c.shapeChain(chain, sg.Font, chain.chain, sub, rtl, feats, sranges, func(start, end, fidx int, gl []onefont.GlyphInfo) {
 			if sg.Font >= 0 {
-				fi = sg.Font
+				fidx = sg.Font
 			}
-			emit(run, fi, sg.Start)
-		}
+			emit(start, end, fidx, base, gl)
+		})
 	}
 	return out
+}
+
+// shapeKey names a shaping request: the chain, the single font of a fallback
+// segment (-1 for the whole chain), the direction, the features and the text.
+type shapeKey struct {
+	chain *onefont.FallbackChain
+	font  int
+	rtl   bool
+	fh    uint64
+	text  string
+}
+
+type shapedRun struct {
+	start, end, font int
+	gl               []onefont.GlyphInfo
+}
+
+type shapeEntry struct {
+	feats []onefont.Feature
+	runs  []shapedRun
+}
+
+const maxShapeMemoGlyphs = 1 << 16
+
+// shapeChain shapes text with the chain (or with one font of it) and calls
+// emit for each run. The answer for a text and its settings is kept, so
+// setting a label again that was set before shapes nothing: shaping is the
+// same whenever the chain, text, direction and features are.
+func (c *layoutCtx) shapeChain(chain *fontChain, font int, ch *onefont.FallbackChain, text string, rtl bool, feats []onefont.Feature, ranges []onefont.FeatureRange, emit func(start, end, fidx int, gl []onefont.GlyphInfo)) {
+	ts := c.ts
+	memo := len(ranges) == 0 && len(text) <= 512
+	var key shapeKey
+	if memo {
+		h := uint64(14695981039346656037)
+		for _, f := range feats {
+			h = (h ^ uint64(f.Tag)) * 1099511628211
+			h = (h ^ uint64(f.Value)) * 1099511628211
+		}
+		key = shapeKey{chain: ch, font: font, rtl: rtl, fh: h, text: text}
+		if e, ok := ts.memo[key]; ok && slices.Equal(e.feats, feats) {
+			for i := range e.runs {
+				r := &e.runs[i]
+				emit(r.start, r.end, r.font, r.gl)
+			}
+			return
+		}
+	}
+	dir := onefont.DirectionLTR
+	if rtl {
+		dir = onefont.DirectionRTL
+	}
+	opts := []onefont.ShapeOption{onefont.WithDirection(dir)}
+	if len(feats) > 0 {
+		opts = append(opts, onefont.WithFeatures(feats...))
+	}
+	if len(ranges) > 0 {
+		opts = append(opts, onefont.WithFeatureRanges(ranges...))
+	}
+	if font >= 0 {
+		ch = onefont.NewFallbackChain(ch.Font(font))
+	}
+	var ent *shapeEntry
+	ok := memo
+	if memo {
+		ent = &shapeEntry{feats: slices.Clone(feats)}
+	}
+	for run, err := range ch.ShapeRuns(ts.shaper, text, opts...) {
+		if err != nil || run.Run == nil {
+			ok = false
+			break
+		}
+		n := run.Run.Len()
+		var gl []onefont.GlyphInfo
+		if memo {
+			gl = make([]onefont.GlyphInfo, 0, n)
+		} else {
+			gl = ts.glyphBuf[:0]
+		}
+		for i := 0; i < n; i++ {
+			gl = append(gl, run.Run.At(i))
+		}
+		if memo {
+			ent.runs = append(ent.runs, shapedRun{run.Start, run.End, run.Font, gl})
+			ts.memoGlyphs += n
+		} else {
+			ts.glyphBuf = gl[:0]
+		}
+		emit(run.Start, run.End, run.Font, gl)
+	}
+	if memo && ok {
+		if ts.memo == nil || ts.memoGlyphs > maxShapeMemoGlyphs || len(ts.memo) > 4096 {
+			ts.memo = make(map[shapeKey]*shapeEntry)
+			ts.memoGlyphs = len(text)
+		}
+		ts.memo[key] = ent
+	}
+}
+
+func growU16(s []uint16, n int) []uint16 {
+	if cap(s) < n {
+		return make([]uint16, n, n+n/2+4)
+	}
+	return s[:n]
+}
+
+func growF64(s []float64, n int) []float64 {
+	if cap(s) < n {
+		return make([]float64, n, n+n/2+4)
+	}
+	return s[:n]
+}
+
+func growI32(s []int32, n int) []int32 {
+	if cap(s) < n {
+		return make([]int32, n, n+n/2+4)
+	}
+	return s[:n]
 }
 
 // spacePiece adds letter-spacing and word-spacing (CSS Text 3 section 8).
@@ -477,13 +578,11 @@ func (c *layoutCtx) spacePiece(p *piece, ps []byte, st *Style) {
 
 // buildCuts computes the logical cumulative advance at every cluster start.
 func buildCuts(p *piece) {
-	type ca struct {
-		off int32
-		w   float64
-	}
+	sc := cutScratchPool.Get().(*cutScratch)
+	defer cutScratchPool.Put(sc)
 	n := len(p.glyphs)
 	p.order = clusterOrder(p.cl[:min(n, len(p.cl))])
-	cl := make([]ca, 0, n)
+	cl := sc.cl[:0]
 	// While the offsets only grow, a new offset is never one seen before. The
 	// first one that goes back builds an index, so a long run of glyphs whose
 	// clusters are out of order is still linear.
@@ -493,7 +592,7 @@ func buildCuts(p *piece) {
 			cl[k-1].w += w
 			return
 		} else if k == 0 || (idx == nil && off > cl[k-1].off) {
-			cl = append(cl, ca{off, w})
+			cl = append(cl, cutAcc{off, w})
 			return
 		}
 		if idx == nil {
@@ -507,7 +606,7 @@ func buildCuts(p *piece) {
 			return
 		}
 		idx[off] = len(cl)
-		cl = append(cl, ca{off, w})
+		cl = append(cl, cutAcc{off, w})
 	}
 	if p.rtl {
 		for i := n - 1; i >= 0; i-- {
@@ -518,9 +617,10 @@ func buildCuts(p *piece) {
 			add(p.cl[i], p.adv[i])
 		}
 	}
-	sort.SliceStable(cl, func(i, j int) bool { return cl[i].off < cl[j].off })
+	slices.SortStableFunc(cl, func(a, b cutAcc) int { return int(a.off) - int(b.off) })
+	sc.cl = cl[:0]
 	x := 0.0
-	p.cuts = make([]cut, 0, len(cl)+2)
+	p.cuts = p.cuts[:0]
 	for _, c := range cl {
 		p.cuts = append(p.cuts, cut{c.off, x})
 		x += c.w
@@ -531,9 +631,19 @@ func buildCuts(p *piece) {
 		p.cuts[0].off = int32(p.s)
 	}
 	if len(p.cuts) == 1 {
-		p.cuts = []cut{{int32(p.s), 0}, {int32(p.e), x}}
+		p.cuts = append(p.cuts[:0], cut{int32(p.s), 0}, cut{int32(p.e), x})
 	}
 }
+
+type cutAcc struct {
+	off int32
+	w   float64
+}
+
+// cutScratch is the working memory of buildCuts.
+type cutScratch struct{ cl []cutAcc }
+
+var cutScratchPool = sync.Pool{New: func() any { return new(cutScratch) }}
 
 // metricsFor returns the line-relevant metrics of a style's primary font.
 func (c *layoutCtx) metricsFor(st *Style) fontMetrics {

@@ -999,6 +999,7 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 			// browsers). The stand-in has no extent, so it paints nothing.
 			g := new(Fragment)
 			*g = *c
+			c.shared = true
 			g.Y, g.H, g.contH, g.padT = lo-cloneTop+acc, 0, 0, 0
 			g.Resumed, g.Continued, g.ghost = true, false, true
 			g.Children, _ = sliceChildrenGrow(c, ct, lo, hi, fill, maxDepth, depth+1, kind, ends)
@@ -1029,6 +1030,7 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 		}
 		p := new(Fragment)
 		*p = *c
+		c.shared = true
 		pt, pb := math.Max(ct, lo), math.Min(cb, hi)
 		p.Y = pt - cloneTop + acc
 		p.H = pb - pt
@@ -1074,6 +1076,7 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 func copyFragment(f *Fragment) *Fragment {
 	root := new(Fragment)
 	*root = *f
+	f.shared = true
 	type pair struct{ src, dst *Fragment }
 	stack := []pair{{f, root}}
 	for len(stack) > 0 {
@@ -1086,6 +1089,7 @@ func copyFragment(f *Fragment) *Fragment {
 		for i, c := range p.src.Children {
 			d := new(Fragment)
 			*d = *c
+			c.shared = true
 			d.parent = p.dst
 			kids[i] = d
 			stack = append(stack, pair{c, d})
