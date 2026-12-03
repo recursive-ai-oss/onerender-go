@@ -113,7 +113,7 @@ const maxPaginatePages = 100000
 // print-only rules apply. Paginate leaves the page's own layout dirty; call
 // [Page.Layout] again before querying screen geometry.
 func (p *Page) Paginate(opts PagedOptions) *PagedDocument {
-	doc, _ := p.PaginateContext(nil, opts)
+	doc, _ := p.PaginateContext(context.Background(), opts)
 	return doc
 }
 

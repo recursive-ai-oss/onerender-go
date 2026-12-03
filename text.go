@@ -329,17 +329,29 @@ func buildCuts(p *piece) {
 	}
 	n := len(p.glyphs)
 	cl := make([]ca, 0, n)
+	// While the offsets only grow, a new offset is never one seen before. The
+	// first one that goes back builds an index, so a long run of glyphs whose
+	// clusters are out of order is still linear.
+	var idx map[int32]int
 	add := func(off int32, w float64) {
 		if k := len(cl); k > 0 && cl[k-1].off == off {
 			cl[k-1].w += w
 			return
+		} else if k == 0 || (idx == nil && off > cl[k-1].off) {
+			cl = append(cl, ca{off, w})
+			return
 		}
-		for i := range cl {
-			if cl[i].off == off {
-				cl[i].w += w
-				return
+		if idx == nil {
+			idx = make(map[int32]int, len(cl)*2)
+			for i, c := range cl {
+				idx[c.off] = i
 			}
 		}
+		if i, ok := idx[off]; ok {
+			cl[i].w += w
+			return
+		}
+		idx[off] = len(cl)
 		cl = append(cl, ca{off, w})
 	}
 	if p.rtl {

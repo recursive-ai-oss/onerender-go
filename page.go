@@ -184,7 +184,7 @@ func (p *Page) NodeOf(n onehtml.Node) NodeID {
 // Layout brings boxes and fragments up to date with the styled tree. It is
 // a no-op when nothing changed since the last call. Only boxes whose
 // styled nodes or constraints changed are laid out again.
-func (p *Page) Layout() { _ = p.layout(nil) }
+func (p *Page) Layout() { _ = p.layout(context.Background()) }
 
 // LayoutContext is [Page.Layout] that stops when ctx is done. It polls the
 // context as boxes and lines are laid out, so it returns within a bounded
