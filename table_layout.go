@@ -44,7 +44,7 @@ func (c *layoutCtx) tablePrepare(b *Box) *tblModel {
 			cb.collB = nil
 			if cb.bordOv != nil {
 				cb.bordOv = nil
-				cb.cache.valid = false
+				cb.cache.valid, cb.cache2.valid = false, false
 				cb.intr.valid = false
 			}
 		}
@@ -290,13 +290,13 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 		}
 	}
 	if !in.hasFixedW {
-		if v, ok := c.specifiedSize(st.MaxWidth, in.pct(), cbDef); ok {
+		if v, ok := c.specifiedSizeW(st.MaxWidth, in.pct(), cbDef); ok {
 			if st.BoxSizing != BoxSizingBorder {
 				v += bpH
 			}
 			W = math.Min(W, v)
 		}
-		if v, ok := c.specifiedSize(st.MinWidth, in.pct(), cbDef); ok {
+		if v, ok := c.specifiedSizeW(st.MinWidth, in.pct(), cbDef); ok {
 			if st.BoxSizing != BoxSizingBorder {
 				v += bpH
 			}
@@ -318,6 +318,8 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 		default:
 			if in.dir == DirectionRTL {
 				ml += free
+			} else {
+				ml += webkitShift(b.Parent, &e, free)
 			}
 		}
 	}
@@ -408,7 +410,7 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 		if w == 0 && cellInCollapsedCols(m, cl) || cl.rs == 1 && m.rows[cl.row].zero {
 			// Content in a collapsed column is not shown and takes no part in
 			// sizing the row (observed in browsers).
-			cb.cache.valid = false
+			cb.cache.valid, cb.cache2.valid = false, false
 			cl.h, cl.base, cl.hidden = 0, 0, true
 			continue
 		}
@@ -416,7 +418,7 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 		if f.hasBase {
 			cl.base = f.baseline
 		}
-		cb.cache.valid = false // the fragment is stretched and shifted below
+		cb.cache.valid, cb.cache2.valid = false, false // the fragment is stretched and shifted below
 		switch cb.Style.VerticalAlign.Kind {
 		case VAlignTop:
 			cl.valign = 1
@@ -511,10 +513,14 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 			hSpec += bpV
 		}
 	case st.Height.HasPercent() && in.cbHDef:
+		c.hUse++
 		hSpec, hDef = st.Height.Resolve(in.cbH), true
 		if st.BoxSizing != BoxSizingBorder {
 			hSpec += bpV
 		}
+	case st.Height.HasPercent():
+		c.hUse++
+		c.indef++
 	}
 	if hDef {
 		// The specified height is the grid's; captions come on top
@@ -778,7 +784,7 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 	frag.absX, frag.absY = bx, by
 	c.tableClearFlags(m)
 	b.dirty, b.sub = false, false
-	b.cache.valid = false
+	b.cache.valid, b.cache2.valid = false, false
 	return blockOut{frag: frag, x: bx, topY: by, botY: by + H, endStrut: marginStrut{}.add(e.mb), cleared: cleared}
 }
 

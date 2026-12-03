@@ -29,10 +29,15 @@ func (p *Page) LoadDocument(doc *onehtml.Document, opts ...onehtml.StyleOption) 
 	p.vpDep, p.vpStale = docViewportDependent(doc), false
 	p.pseudoRules = docHasPseudoRules(doc)
 	p.styleOpts = p.styleOpts[:0]
+	p.userFrom = 1
 	if p.opts.NoUserAgentStyles {
 		p.styleOpts = append(p.styleOpts, onehtml.WithUserAgentStylesheet(false))
 	} else {
 		p.styleOpts = append(p.styleOpts, onehtml.WithUserStylesheet(formSheet))
+	}
+	if css := registeredInitials(doc); css != "" {
+		p.styleOpts = append(p.styleOpts, onehtml.WithUserStylesheet(css))
+		p.userFrom++
 	}
 	p.forms = nil
 	p.styleOpts = append(p.styleOpts, opts...)
@@ -92,6 +97,7 @@ func (p *Page) styleOf(n onehtml.Node, cs *onehtml.ComputedStyle, parent NodeID)
 	fixDeclared(st, cs, ps, p.styles, n, p.fonts, p.exch, p.opts.DevicePixelRatio, p.opts.Width, p.opts.Height)
 	fixFlexBasis(st, cs, p.opts.Width, p.opts.Height)
 	applyHints(st, n, p.styles, p.opts.DevicePixelRatio)
+	fixWebkitAlign(st, cs, ps, p.styles, n)
 	p.attachFirstStyles(st, n)
 	if p.opts.NoUserAgentStyles && n.Is("head") {
 		// The document head makes no box even without the user-agent sheet
@@ -326,8 +332,8 @@ func (p *Page) Update(newDoc *onehtml.Document, cs *onehtml.ChangeSet) error {
 
 // userOpts returns the style options the caller gave to LoadDocument.
 func (p *Page) userOpts() []onehtml.StyleOption {
-	if len(p.styleOpts) > 0 {
-		return p.styleOpts[1:]
+	if len(p.styleOpts) >= p.userFrom {
+		return p.styleOpts[p.userFrom:]
 	}
 	return nil
 }
@@ -606,7 +612,7 @@ func (p *Page) refreshFontFaces() {
 		b := stack[len(stack)-1]
 		stack = stack[:len(stack)-1]
 		b.dirty, b.sub = true, true
-		b.intr.valid, b.cache.valid = false, false
+		b.intr.valid, b.cache.valid, b.cache2.valid = false, false, false
 		stack = append(stack, b.Children...)
 	}
 	p.tree.dirty = true
