@@ -78,6 +78,9 @@ type Event struct {
 	IsComposing bool
 	// Input and composition events.
 	InputType, Data string
+	// DataNull is true when the InputEvent data is null: deletions and
+	// line breaks carry none.
+	DataNull bool
 	// Submitter is the submit button of a submit event.
 	Submitter NodeID
 	// Transition and animation events: the elapsed time in seconds, the
@@ -85,6 +88,8 @@ type Event struct {
 	// pseudo-element the event is for ("" for the element itself).
 	ElapsedTime                                float64
 	PropertyName, AnimationName, PseudoElement string
+
+	iface string
 
 	stopped, stoppedImmediate, passive bool
 }
@@ -113,6 +118,11 @@ type ListenerOptions struct {
 	Once bool
 	// Passive makes PreventDefault in the listener do nothing.
 	Passive bool
+	// Blocking keeps a wheel or touch listener on the window, the document,
+	// the root element or the body from being passive. Browsers make those
+	// listeners passive unless the script asks otherwise (observed in
+	// browsers); Blocking is that explicit request. It has no other effect.
+	Blocking bool
 }
 
 // ListenerID names a registered listener for RemoveEventListener.
@@ -146,6 +156,9 @@ func (p *Page) events() *eventTable {
 func (p *Page) AddEventListener(target NodeID, typ string, fn func(*Event), opt ListenerOptions) ListenerID {
 	t := p.events()
 	t.next++
+	if !opt.Passive && !opt.Blocking && passiveByDefault(typ) && p.isPassiveRoot(target) {
+		opt.Passive = true
+	}
 	l := &listener{id: t.next, typ: typ, fn: fn, opt: opt}
 	t.byTarget[target] = append(t.byTarget[target], l)
 	return l.id
@@ -267,4 +280,39 @@ func (p *Page) callListener(l *listener, ev *Event) {
 		}
 	}()
 	l.fn(ev)
+}
+
+// passiveByDefault says whether listeners for an event type on the page's
+// root objects are passive unless made blocking.
+func passiveByDefault(typ string) bool {
+	switch typ {
+	case "wheel", "mousewheel", "touchstart", "touchmove":
+		return true
+	}
+	return false
+}
+
+// isPassiveRoot reports whether a target is the window, the document, the
+// root element or the body.
+func (p *Page) isPassiveRoot(target NodeID) bool {
+	if target == NodeWindow || target == NodeDocument {
+		return true
+	}
+	if !p.tree.valid(target) {
+		return false
+	}
+	return target == p.tree.root || p.tree.nodes[target].tag == "body"
+}
+
+// hasBlockingListener reports whether a non-passive listener for typ is
+// registered on any node of a path.
+func (p *Page) hasBlockingListener(typ string, path []NodeID) bool {
+	for _, n := range path {
+		for _, l := range p.events().byTarget[n] {
+			if l.typ == typ && !l.opt.Passive && !l.dead {
+				return true
+			}
+		}
+	}
+	return false
 }

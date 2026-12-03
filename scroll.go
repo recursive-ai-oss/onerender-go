@@ -48,6 +48,10 @@ type barSet struct{ v, h bool }
 // box of a scroll container.
 type barRoom struct{ l, r, bottom float64 }
 
+// userScrolls reports whether the user can scroll an axis with the value:
+// overflow hidden scrolls only from script (CSS Overflow 3 section 3.1).
+func userScrolls(o Overflow) bool { return o == OverflowScroll || o == OverflowAuto }
+
 func scrollsAxis(o Overflow) bool {
 	return o == OverflowHidden || o == OverflowScroll || o == OverflowAuto
 }
@@ -102,6 +106,7 @@ type scrollData struct {
 	// Scroll offsets run from loX to hiX and loY to hiY.
 	loX, hiX, loY, hiY float64
 	canX, canY         bool
+	userX, userY       bool // the user can scroll the axis: overflow scroll or auto
 	needV, needH       bool
 	bars               barSet
 	room               barRoom
@@ -262,7 +267,7 @@ func fragOverflow(f *Fragment) Rect {
 // the scrollport, the scrollable overflow extent and the scroll ranges (CSS
 // Overflow 3 section 2.2; CSSOM View, Element scrolling members).
 func makeScrollData(f *Fragment, e *edgeSet, room barRoom, bars barSet, ox, oy Overflow) *scrollData {
-	sd := &scrollData{bars: bars, room: room, canX: scrollsAxis(ox), canY: scrollsAxis(oy)}
+	sd := &scrollData{bars: bars, room: room, canX: scrollsAxis(ox), canY: scrollsAxis(oy), userX: userScrolls(ox), userY: userScrolls(oy)}
 	sd.cx = e.bl + room.l
 	sd.cy = e.bt
 	sd.cw = math.Max(0, f.W-e.bl-e.br-room.l-room.r)
@@ -353,8 +358,16 @@ func (p *Page) ScrollMetrics(id NodeID) (ScrollMetrics, bool) {
 	cw, ch := math.Max(0, f.W-bl-br), math.Max(0, f.H-bt-bb)
 	ovf := fragOverflow(f)
 	m.ClientWidth, m.ClientHeight = roundPx(cw), roundPx(ch)
-	m.ScrollWidth = roundPx(math.Max(cw, ovf.X+ovf.W-bl))
-	m.ScrollHeight = roundPx(math.Max(ch, ovf.Y+ovf.H-bt))
+	// The box's own border is not scrollable overflow: content must reach
+	// past the border box before it adds to the scroll size.
+	sw, sh := cw, ch
+	if ovf.X+ovf.W > f.W {
+		sw = math.Max(cw, ovf.X+ovf.W-bl)
+	}
+	if ovf.Y+ovf.H > f.H {
+		sh = math.Max(ch, ovf.Y+ovf.H-bt)
+	}
+	m.ScrollWidth, m.ScrollHeight = roundPx(sw), roundPx(sh)
 	return m, true
 }
 
@@ -393,11 +406,20 @@ func (p *Page) ScrollOffset(id NodeID) (x, y float64) {
 
 // ScrollTo sets the scroll offsets of a scroll container or of the viewport
 // (the root element), clamped to its range, and reports whether they changed.
-// Scrolling moves no box: geometry, the fragment tree and the display of
+// A scroll container with scroll-snap-type settles on the nearest snap
+// position (CSS Scroll Snap 1 section 6). Scrolling moves no box: geometry, the fragment tree and the display of
 // fixed and sticky boxes follow the offsets without a new layout. A NaN
 // offset leaves its axis alone. An element that cannot scroll is left as it
 // is.
 func (p *Page) ScrollTo(id NodeID, x, y float64) bool {
+	before := p.scrollGen
+	p.scrollToRaw(id, x, y)
+	p.snapAfterScroll(id, 0, 0, false)
+	return p.scrollGen != before
+}
+
+// scrollToRaw sets the offsets without settling on a snap position.
+func (p *Page) scrollToRaw(id NodeID, x, y float64) bool {
 	p.Layout()
 	f := p.boxFragment(id)
 	if f == nil || f.scr == nil {
@@ -422,6 +444,7 @@ func (p *Page) ScrollTo(id NodeID, x, y float64) bool {
 		p.scrollX, p.scrollY = nx, ny
 	}
 	p.scrollGen++
+	p.queueScroll(id)
 	return true
 }
 
@@ -457,6 +480,26 @@ func (p *Page) stickyShift(f *Fragment) (dx, dy float64) {
 	if f.Kind != FragBox || f.Box == nil || f.Box.Style.Position != PositionSticky || f.parent == nil {
 		return 0, 0
 	}
+	// A sticky box inside another sticky box moves with it: the shifts of the
+	// ancestors up to the scroll container are applied first, outermost first.
+	var chain []*Fragment
+	for a := f.parent; a != nil && a.scr == nil; a = a.parent {
+		chain = append(chain, a)
+	}
+	ax, ay := 0.0, 0.0
+	for i := len(chain) - 1; i >= 0; i-- {
+		a := chain[i]
+		if a.Kind == FragBox && a.Box != nil && a.Box.Style.Position == PositionSticky && a.parent != nil {
+			sx, sy := p.stickyShiftAt(a, ax, ay)
+			ax, ay = ax+sx, ay+sy
+		}
+	}
+	return p.stickyShiftAt(f, ax, ay)
+}
+
+// stickyShiftAt is stickyShift for a box whose ancestors are already shifted
+// by (ax, ay) from their layout positions.
+func (p *Page) stickyShiftAt(f *Fragment, ax, ay float64) (dx, dy float64) {
 	st := f.Box.Style
 	// The nearest scroll container above and the box's position within its
 	// children's coordinates.
@@ -484,8 +527,15 @@ func (p *Page) stickyShift(f *Fragment) (dx, dy float64) {
 	cbx1, cby1 := cbx0+par.contW, cby0+par.contH
 	// Parent's position is part of bx, by already when par is not the
 	// scroller; shift the containing block into the same space.
+	bx, by = bx+ax, by+ay
 	if par != sc {
 		cbx0, cby0, cbx1, cby1 = cbx0+bx-f.X, cby0+by-f.Y, cbx1+bx-f.X, cby1+by-f.Y
+	} else {
+		// A child of the scroll container itself may stick anywhere in the
+		// container's scrollable overflow, which is larger than its content
+		// box when the content overflows (observed in browsers).
+		cbx0, cby0 = sd.cx, sd.cy
+		cbx1, cby1 = sd.cx+math.Max(sd.cw, sd.sw), sd.cy+math.Max(sd.ch, sd.sh)
 	}
 	me := resolveEdges(st, par.contW)
 	axis := func(start, size, mstart, mend float64, lo, hi Length, v0, v1, c0, c1 float64, basis float64) float64 {

@@ -30,15 +30,21 @@ type interaction struct {
 	lastKey       bool    // the last input was from the keyboard
 	clip          Clipboard
 	// pointer
-	buttons    int
-	downT      float64
-	downX      float64
-	downY      float64
-	downBtn    int
-	clicks     int
-	downTarget NodeID
-	drag       NodeID // the text control a selection drag is in
-	dragRange  NodeID // the range being dragged
+	buttons        int
+	downT          float64
+	downX          float64
+	downY          float64
+	downBtn        int
+	clicks         int
+	downTarget     NodeID
+	inPage         bool // the mouse pointer is over the page
+	touchDown      bool // a touch pointer is down
+	touchTarget    NodeID
+	touchX, touchY float64
+	pageBlurred    bool   // focus left the page by Tab
+	suppressMouse  bool   // a canceled pointerdown keeps mouse events away until release
+	drag           NodeID // the text control a selection drag is in
+	dragRange      NodeID // the range being dragged
 	// drop-down
 	open    NodeID
 	hi      int
@@ -49,13 +55,14 @@ type interaction struct {
 	// options and limits
 	dblInterval float64
 	dblDist     float64
+	opts        InputOptions
 	lineAnchor  map[NodeID]int // listbox selection anchor
 }
 
 func (p *Page) in() *interaction {
 	f := p.formsOf()
 	if f.in == nil {
-		f.in = &interaction{dblInterval: 500, dblDist: 5, focusValue: map[NodeID]string{}, lineAnchor: map[NodeID]int{}, clip: &memClipboard{}}
+		f.in = &interaction{dblInterval: 500, dblDist: 5, opts: DefaultInputOptions(), lastKey: true, focusValue: map[NodeID]string{}, lineAnchor: map[NodeID]int{}, clip: &memClipboard{}}
 	}
 	return f.in
 }
@@ -183,9 +190,15 @@ func (p *Page) restyleInteraction() {
 
 // dispatchTrusted builds and dispatches an event the page made.
 func (p *Page) dispatchTrusted(target NodeID, typ string, bubbles, cancelable bool, fill func(*Event)) bool {
-	ev := &Event{Type: typ, Bubbles: bubbles, Cancelable: cancelable, Trusted: true, Composed: true, Time: p.in().now}
+	ev := &Event{Type: typ, Bubbles: bubbles, Cancelable: cancelable, Trusted: true, Composed: true, Time: p.in().now, iface: eventInterfaceOf(typ)}
 	if fill != nil {
 		fill(ev)
+	}
+	switch ev.iface {
+	case "PointerEvent", "MouseEvent", "WheelEvent":
+		// A host has no window position: screen coordinates sit a constant
+		// offset from the client ones.
+		ev.ScreenX, ev.ScreenY = ev.ClientX+100, ev.ClientY+200
 	}
 	return p.DispatchEvent(target, ev)
 }
@@ -493,6 +506,12 @@ func (p *Page) Focus(id NodeID, opt FocusOptions) bool {
 	}
 	p.dispatchTrusted(id, "focus", false, false, func(e *Event) { e.RelatedTarget = old })
 	p.dispatchTrusted(id, "focusin", true, false, func(e *Event) { e.RelatedTarget = old })
+	if c := p.control(id); c != nil && c.isTextEditable() {
+		if opt.SelectAll && c.selA != c.selF {
+			p.dispatchTrusted(id, "select", true, false, nil)
+		}
+		p.dispatchTrusted(id, "selectionchange", true, false, nil)
+	}
 	p.restyleInteraction()
 	return in.focus == id
 }
@@ -559,6 +578,13 @@ func (p *Page) State(id NodeID) (ElementState, bool) {
 	case ckText, ckTextarea:
 		s.SelectionStart, s.SelectionEnd = c.selRange()
 		s.ScrollLeft, s.ScrollTop = c.scrollL, c.scrollT
+		if c.comp != nil {
+			// the preedit text is part of the value while it is composed
+			b := byteOffset(c.value, c.comp.at)
+			s.Value = c.value[:b] + c.comp.text + c.value[b:]
+			s.SelectionStart = c.comp.at + c.comp.caret
+			s.SelectionEnd = s.SelectionStart
+		}
 	case ckSelectMenu, ckSelectList:
 		opts := p.selectOptions(id)
 		s.SelectedIndex = c.selIndex

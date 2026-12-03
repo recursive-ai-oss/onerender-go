@@ -412,6 +412,13 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 			if !it.st.NoWrap {
 				pa.brk[it.s] |= 1
 				pa.brk[it.e] |= 1
+			} else {
+				// the line breaker's own opportunities around the object go too
+				for _, o := range [2]int{it.s, it.e} {
+					if o < len(pa.brk) && pa.brk[o]&2 == 0 {
+						pa.brk[o] &^= 1
+					}
+				}
 			}
 		}
 		if it.kind == itText || it.kind == itBreak {
