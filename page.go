@@ -64,11 +64,14 @@ type Page struct {
 	diag     []string
 
 	doc     *onehtml.Document
-	exch    bool // the document writes lengths in ex or ch somewhere
+	exch    bool        // the document writes lengths in ex or ch somewhere
+	paged   *pagedState // set while the document is paginated
 	styles  *onehtml.Styles
 	domNode []NodeID // onehtml node index -> NodeID
 	nodeDOM []int32  // NodeID -> onehtml node index
 
+	forms            *formsState
+	evt              *eventTable
 	nodeFrags        [][]fragRect
 	laidOut          bool
 	scrollX, scrollY float64 // the viewport offsets, also in scrolls
@@ -148,10 +151,12 @@ func (p *Page) limitHit(what string) {
 var ErrNoRoot = errors.New("onerender: the page has no root element")
 
 func (p *Page) styleContext() onehtml.StyleContext {
-	return onehtml.StyleContext{
+	ctx := onehtml.StyleContext{
 		Print: p.opts.Print, ViewportWidth: p.opts.Width, ViewportHeight: p.opts.Height,
 		DarkScheme: p.opts.DarkScheme, ReducedMotion: p.opts.ReducedMotion, DevicePixelRatio: p.opts.DevicePixelRatio,
 	}
+	p.styleInteraction(&ctx)
+	return ctx
 }
 
 // LoadDocument builds the styled tree from a parsed document: it computes
@@ -162,6 +167,7 @@ func (p *Page) LoadDocument(doc *onehtml.Document, opts ...onehtml.StyleOption) 
 	if doc == nil {
 		return ErrNoRoot
 	}
+	oldForms, oldDOM, oldDoc := p.forms, p.nodeDOM, p.doc
 	p.tree = newTree()
 	p.rootBox, p.boxOf, p.rebuilds = nil, nil, nil
 	p.doc = doc
@@ -169,8 +175,11 @@ func (p *Page) LoadDocument(doc *onehtml.Document, opts ...onehtml.StyleOption) 
 	so := []onehtml.StyleOption{onehtml.WithStyleContext(p.styleContext())}
 	if p.opts.NoUserAgentStyles {
 		so = append(so, onehtml.WithUserAgentStylesheet(false))
+	} else {
+		so = append(so, onehtml.WithUserStylesheet(formSheet))
 	}
 	so = append(so, opts...)
+	p.forms = nil
 	p.styles = doc.Style(so...)
 	p.domNode = make([]NodeID, doc.Len()+1)
 	p.nodeDOM = make([]int32, 1, doc.Len()+1)
@@ -182,6 +191,9 @@ func (p *Page) LoadDocument(doc *onehtml.Document, opts ...onehtml.StyleOption) 
 	p.collectFontFaces()
 	p.syncNodes(root, true)
 	p.tree.SetRoot(p.domNode[root.Index()])
+	if oldDoc == doc {
+		p.carryForms(oldForms, oldDOM)
+	}
 	p.laidOut = false
 	return nil
 }
@@ -217,7 +229,7 @@ func (p *Page) syncNodes(root onehtml.Node, fresh bool) {
 					st.Bidi = unicodeBidiOf(v)
 				}
 				fixMonospaceSize(st, cs, p.parentStyle(f.parent), p.styles, n)
-				fixDeclared(st, cs, p.parentStyle(f.parent), p.styles, n, p.fonts, p.exch, p.opts.DevicePixelRatio)
+				fixDeclared(st, cs, p.parentStyle(f.parent), p.styles, n, p.fonts, p.exch, p.opts.DevicePixelRatio, p.opts.Width, p.opts.Height)
 				fixFlexBasis(st, cs, p.opts.Width, p.opts.Height)
 				applyHints(st, n, p.styles, p.opts.DevicePixelRatio)
 				p.attachFirstStyles(st, n)
@@ -231,9 +243,7 @@ func (p *Page) syncNodes(root onehtml.Node, fresh bool) {
 			}
 			if isNew {
 				id = t.NewElement(asciiLower(n.Name()), st)
-				for a := range n.Attrs() {
-					t.nodes[id].attrs = append(t.nodes[id].attrs, Attr{Name: a.Name(), Value: a.Value()})
-				}
+				t.nodes[id].attrs = domAttrs(n)
 				p.bind(id, n)
 			} else {
 				if old := t.nodes[id].style; old != nil && old.Display != DisplayNone && st.Display == DisplayNone {
@@ -319,14 +329,12 @@ func (p *Page) reconcileChildren(id NodeID, kids []onehtml.Node) {
 						st.Bidi = unicodeBidiOf(v)
 					}
 					fixMonospaceSize(st, cs, p.parentStyle(id), p.styles, k)
-					fixDeclared(st, cs, p.parentStyle(id), p.styles, k, p.fonts, p.exch, p.opts.DevicePixelRatio)
+					fixDeclared(st, cs, p.parentStyle(id), p.styles, k, p.fonts, p.exch, p.opts.DevicePixelRatio, p.opts.Width, p.opts.Height)
 					fixFlexBasis(st, cs, p.opts.Width, p.opts.Height)
 					applyHints(st, k, p.styles, p.opts.DevicePixelRatio)
 				}
 				cid = t.NewElement(asciiLower(k.Name()), st)
-				for a := range k.Attrs() {
-					t.nodes[cid].attrs = append(t.nodes[cid].attrs, Attr{Name: a.Name(), Value: a.Value()})
-				}
+				t.nodes[cid].attrs = domAttrs(k)
 			default:
 				cid = t.NewText(k.Data())
 			}
@@ -334,6 +342,7 @@ func (p *Page) reconcileChildren(id NodeID, kids []onehtml.Node) {
 		}
 		want = append(want, cid)
 	}
+	want = p.withSynth(id, want)
 	want = t.wantWithPseudos(id, want)
 	// compare with the current child list
 	same := true
@@ -410,6 +419,7 @@ func (p *Page) Layout() {
 	if p.laidOut && !p.tree.dirty && p.rootBox != nil && !p.rootBox.dirty && !p.rootBox.sub {
 		return
 	}
+	p.refreshControls()
 	p.resolveGenerated()
 	p.ensureBoxes()
 	if p.rootBox == nil {
@@ -442,6 +452,7 @@ func (p *Page) Layout() {
 	p.root = f
 	p.laidOut = true
 	p.indexFragments()
+	p.applyAutofocus()
 }
 
 // propagateOverflow decides whose overflow the viewport uses: the root
@@ -715,21 +726,18 @@ func (p *Page) syncPseudos(id NodeID, n onehtml.Node) {
 func (p *Page) syncAttrs(id NodeID, n onehtml.Node) {
 	t := p.tree
 	cur := t.nodes[id].attrs
-	i := 0
-	same := true
-	for a := range n.Attrs() {
-		if i >= len(cur) || cur[i].Name != a.Name() || cur[i].Value != a.Value() {
-			same = false
-			break
+	attrs := domAttrs(n)
+	if len(attrs) == len(cur) {
+		same := true
+		for i := range attrs {
+			if attrs[i] != cur[i] {
+				same = false
+				break
+			}
 		}
-		i++
-	}
-	if same && i == len(cur) {
-		return
-	}
-	attrs := make([]Attr, 0, len(cur))
-	for a := range n.Attrs() {
-		attrs = append(attrs, Attr{Name: a.Name(), Value: a.Value()})
+		if same {
+			return
+		}
 	}
 	t.nodes[id].attrs = attrs
 	t.mark(id, dirtyAttrs)

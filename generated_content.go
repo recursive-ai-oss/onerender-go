@@ -19,6 +19,10 @@ const (
 	contentNoOpenQuote
 	contentNoCloseQuote
 	contentURL
+	contentTargetCounter
+	contentTargetCounters
+	contentTargetText
+	contentLeader
 )
 
 // contentItem is one component of a content value (CSS Generated Content 3
@@ -28,6 +32,8 @@ type contentItem struct {
 	s     string // string value, counter name, attribute name or url
 	sep   string // counters() separator
 	style string // counter style name
+	ref   string // target-counter, target-counters and target-text: the link, as written
+	name  string // target-counter(s): the counter name
 }
 
 // parseContent reads a computed content value into its items. ok is false
@@ -103,6 +109,57 @@ func parseContent(s string) (items []contentItem, ok bool) {
 						a = a[:k]
 					}
 					items = append(items, contentItem{kind: contentAttr, s: a})
+				case "target-counter", "target-counters", "target-text":
+					// CSS Generated Content for Paged Media 3 section 4.
+					need := map[string]int{"target-counter": 2, "target-counters": 3, "target-text": 1}[name]
+					if len(args) < need {
+						return nil, false
+					}
+					it := contentItem{ref: trimSpace(args[0]), style: "decimal"}
+					switch name {
+					case "target-counter":
+						it.kind, it.name = contentTargetCounter, trimSpace(args[1])
+						if len(args) > 2 {
+							it.style = asciiLower(trimSpace(args[2]))
+						}
+					case "target-counters":
+						it.kind, it.name = contentTargetCounters, trimSpace(args[1])
+						sep, _, good := readCSSString(trimSpace(args[2]))
+						if !good {
+							return nil, false
+						}
+						it.sep = sep
+						if len(args) > 3 {
+							it.style = asciiLower(trimSpace(args[3]))
+						}
+					default:
+						it.kind = contentTargetText
+						if len(args) > 1 {
+							it.name = asciiLower(trimSpace(args[1]))
+						}
+					}
+					items = append(items, it)
+				case "leader":
+					// CSS Generated Content for Paged Media 3 section 3.
+					pat := " "
+					if len(args) >= 1 {
+						a := trimSpace(args[0])
+						if str, _, good := readCSSString(a); good {
+							pat = str
+						} else {
+							switch asciiLower(a) {
+							case "dotted":
+								pat = "."
+							case "solid":
+								pat = "_"
+							case "space":
+								pat = " "
+							default:
+								return nil, false
+							}
+						}
+					}
+					items = append(items, contentItem{kind: contentLeader, s: pat})
 				case "url":
 					u := trimSpace(s[j+1 : end])
 					if len(u) > 0 && (u[0] == '"' || u[0] == '\'') {

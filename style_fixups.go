@@ -5,6 +5,7 @@ import (
 	"strings"
 
 	"recursiveai.org/go/onehtml"
+	"recursiveai.org/go/onehtml/css"
 )
 
 // The cascade leaves a few properties unexpanded or unchecked: the grid line
@@ -37,6 +38,19 @@ func fixupResolved(name, v string, c fixCtx) string {
 		if src, ok := c.cs.Source(name); !ok || src.Initial || src.Inherited {
 			if s, ok := gridLineFromShorthand(c.cs, name); ok {
 				return s
+			}
+		}
+	case "accent-color", "caret-color":
+		// The computed value of a colour is the colour itself: currentcolor
+		// resolves against the element's colour, and an automatic caret
+		// takes it too (CSS UI 4 section 6.2). An automatic accent colour
+		// stays a keyword.
+		if v == "auto" && name == "caret-color" || asciiLower(v) == "currentcolor" {
+			return c.cs.Get("color")
+		}
+		if v != "auto" {
+			if col, err := css.ParseColor(v); err == nil {
+				return col.String()
 			}
 		}
 	case "page":

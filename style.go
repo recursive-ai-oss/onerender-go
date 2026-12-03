@@ -304,6 +304,9 @@ type Style struct {
 	// Flex holds the flexbox properties (see style_flex.go).
 	Flex    FlexStyle
 	Pointer PointerEvents
+	// Grid holds the grid container and grid item properties (see
+	// style_grid.go).
+	Grid GridStyle
 
 	Color           Color
 	BackgroundColor Color
@@ -441,6 +444,7 @@ func (s *Style) setInitial() {
 		TransformOrigin: [2]Length{PercentLength(50), PercentLength(50)},
 	}
 	s.setFlexInitial()
+	s.Grid.JustifySelf, s.Grid.AlignSelf = Alignment{Kind: AlignAuto}, Alignment{Kind: AlignAuto}
 	for i := range s.Margin {
 		s.Margin[i] = PxLength(0)
 		s.Padding[i] = PxLength(0)

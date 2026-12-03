@@ -39,6 +39,9 @@ func (c *layoutCtx) heightSpec(b *Box, e *edgeSet, in *flowIn) (h float64, ok bo
 	if v, ok := c.specifiedSize(b.Style.Height, in.cbH, in.cbHDef); ok {
 		return contentFromSpecified(v, b.Style, e.bpV()), true
 	}
+	if h := c.p.ctlAutoH(b); h > 0 && b.Style.Height.Kind == LengthAuto {
+		return h, true // a control's own content height (HTML Standard section 15.5)
+	}
 	return 0, false
 }
 
@@ -118,7 +121,7 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 	e := resolveEdges(st, in.pct())
 	c.tableCellEdges(b, &e)
 
-	key := cacheKey{cbW: in.cbW, cbH: in.cbH, cbHDef: in.cbHDef, fixedW: in.fixedW, fixedH: in.fixedH, hasFixedW: in.hasFixedW, hasFixedH: in.hasFixedH, shrink: in.shrink, indef: in.cbWIndef, strut: in.strut, dir: in.dir, pctW: in.pct(), bars: bars, autoH: in.autoH, first: in.first}
+	key := cacheKey{cbW: in.cbW, cbH: in.cbH, cbHDef: in.cbHDef, fixedW: in.fixedW, fixedH: in.fixedH, hasFixedW: in.hasFixedW, hasFixedH: in.hasFixedH, shrink: in.shrink, indef: in.cbWIndef, strut: in.strut, dir: in.dir, pctW: in.pct(), bars: bars, autoH: in.autoH, first: in.first, sub: c.subSig(b)}
 	if b.cache.valid && b.clean() && b.cache.key == key && (bfcRoot || len(in.bfc.floats) == 0) && st.Clear == ClearNone && len(c.fq) == 0 {
 		return c.fromCache(b, in)
 	}
@@ -129,10 +132,7 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 	defer func() { c.depth-- }()
 
 	floatsBefore := len(in.bfc.floats)
-	pendBefore := 0
-	if len(c.pend) > 0 {
-		pendBefore = len(c.pend[len(c.pend)-1])
-	}
+	pendBefore := c.pendTotal()
 	cbForAbs := isRoot || isAbsContainingBlock(st)
 	if cbForAbs {
 		c.pend = append(c.pend, nil)
@@ -289,11 +289,12 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 		rtl    bool
 		cb     *Box
 		sx, sy staticAlign
+		ga     *gridAbs
 	}
 	var deferred []deferredPos
 
 	childDir := st.Direction
-	inlineMode := hasInlineContent(b)
+	inlineMode := hasInlineContent(b) && !st.IsGridContainer()
 
 	if multicolApplies(b) {
 		avail := math.Inf(1)
@@ -357,6 +358,31 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 		}
 		for _, a := range fo.abs {
 			deferred = append(deferred, deferredPos{box: a.box, x: cx0 + a.x, y: cy + a.y, fixed: a.box.Style.Position == PositionFixed, sx: a.sx, sy: a.sy})
+		}
+	} else if st.IsGridContainer() {
+		if !byKnown {
+			by = cursor + strut.sum()
+			byKnown = true
+			c.flushFloats(by)
+			originY = by
+			cy = by + e.bt + e.pt
+			cursor = cy
+		}
+		strut = marginStrut{}
+		gh, ghDef := 0.0, hDef
+		if hDef {
+			gh = clampSize(hSpec, minH, maxH)
+		}
+		go_ := c.layoutGrid(b, gridIn{contentW: contentW, hDef: ghDef, h: gh, minH: minH, maxH: maxH, dir: childDir})
+		kids = append(kids, go_.kids...)
+		cursor = cy + go_.height
+		hasContent = true
+		if go_.hasBase {
+			firstBase, lastBase, haveBase = go_.first+(cy-originY), go_.last+(cy-originY), true
+		}
+		for i := range go_.abs {
+			a := &go_.abs[i]
+			deferred = append(deferred, deferredPos{box: a.box, x: cx0, y: cy, fixed: a.box.Style.Position == PositionFixed, rtl: childDir == DirectionRTL, ga: a})
 		}
 	} else {
 		blockFirst := firstOf(st, in.first)
@@ -554,10 +580,40 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 	boxFrag.clipX, boxFrag.clipY = ovx != OverflowVisible, ovy != OverflowVisible
 	boxFrag.contHDef = hDef
 	boxFrag.Children = kids
+	centerDY := 0.0
+	if cc := c.p.control(b.Node); cc != nil && cc.center && b.Kind == BoxBlock {
+		// A control's content sits in the middle of a box taller (or
+		// shorter) than it (observed in browsers).
+		used := cc.autoH
+		if used == 0 {
+			used = cursor + strut.sum() - contentTop
+			if inlineMode {
+				used = cursor - contentTop
+			}
+		}
+		if len(kids) > 0 || cc.autoH > 0 {
+			centerDY = ((contentBottom - contentTop) - room.bottom - used) / 2
+		}
+		if cc.autoH > 0 {
+			line, m, _ := c.p.lineBox(st)
+			bl := (line-(m.ascent+m.descent))/2 + m.ascent
+			if !haveBase {
+				firstBase, lastBase, haveBase = e.bt+e.pt+bl, e.bt+e.pt+bl+0, true
+				firstBase += centerDY
+				lastBase += centerDY
+			} else {
+				firstBase += centerDY
+				lastBase += centerDY
+			}
+		} else if haveBase {
+			firstBase += centerDY
+			lastBase += centerDY
+		}
+	}
 	for _, k := range kids {
 		k.parent = boxFrag
 		k.X = k.absX - originX
-		k.Y = k.absY - originY
+		k.Y = k.absY - originY + centerDY
 		c.applyRelative(k, contentW)
 	}
 	if haveBase {
@@ -569,7 +625,7 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 	if len(deferred) > 0 && len(c.pend) > 0 {
 		inlineCBs := map[*Box]Rect{}
 		for _, d := range deferred {
-			pd := pendingPos{box: d.box, holder: boxFrag, relX: d.x - originX, relY: d.y - originY, fixed: d.fixed, rtl: d.rtl, sx: d.sx, sy: d.sy}
+			pd := pendingPos{box: d.box, holder: boxFrag, relX: d.x - originX, relY: d.y - originY, fixed: d.fixed, rtl: d.rtl, sx: d.sx, sy: d.sy, grid: d.ga}
 			if d.cb != nil {
 				// The containing block is a positioned inline box: its
 				// fragments are all in this block's lines, so the box can
@@ -618,7 +674,6 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 		out.x = c.vl + ml
 	}
 	_ = startOfFlow
-	_ = pendBefore
 
 	// Cache. Floats a block adds to a shared context are replayed.
 	b.cache = layoutCache{valid: true, key: key, frag: boxFrag, dx: bx - in.cbX, dTop: by - in.y, dBot: by + bh - in.y, endStrut: endStrut, through: through, cleared: cleared}
@@ -635,8 +690,24 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 			b.cache.valid = false
 		}
 	}
+	if c.pendTotal() > pendBefore {
+		// This box handed absolutely positioned boxes to a containing block
+		// further out. A replay from the cache would not hand them over
+		// again, so the box is laid out afresh next time.
+		b.cache.valid = false
+	}
 	b.dirty, b.sub = false, false
 	return out
+}
+
+// pendTotal counts the absolutely positioned boxes waiting for a containing
+// block to complete.
+func (c *layoutCtx) pendTotal() int {
+	n := 0
+	for _, l := range c.pend {
+		n += len(l)
+	}
+	return n
 }
 
 func originYOrNaN(oy float64, known bool) float64 { return oy }

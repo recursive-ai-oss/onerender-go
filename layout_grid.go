@@ -1,0 +1,855 @@
+package onerender
+
+import (
+	"math"
+)
+
+// gridIn is what a grid container gets from the block layout around it.
+type gridIn struct {
+	contentW float64
+	// hDef is true when the content height is definite; h is then the
+	// height after min-height and max-height.
+	hDef       bool
+	h          float64
+	minH, maxH float64
+	dir        Direction
+}
+
+// gridOut is the laid-out content of a grid container: item fragments in
+// content-box coordinates (absX, absY), the content height, and the
+// absolutely positioned children with their grid areas.
+type gridOut struct {
+	kids        []*Fragment
+	height      float64
+	hasBase     bool
+	first, last float64
+	abs         []gridAbs
+}
+
+// gridAbs is an absolutely positioned child of a grid container: its grid
+// area when the container is its containing block (CSS Grid 2 section 9)
+// and its alignment inside the static-position rectangle.
+type gridAbs struct {
+	box    *Box
+	area   gridAbsArea
+	sx, sy Alignment
+}
+
+// gridAbsArea gives the edges of an area in content-box coordinates; an edge
+// that is not set is the padding edge of the container.
+type gridAbsArea struct {
+	set            bool
+	hasX0, hasX1   bool
+	hasY0, hasY1   bool
+	x0, x1, y0, y1 float64
+}
+
+// gridRun is one grid container being laid out.
+type gridRun struct {
+	c     *layoutCtx
+	b     *Box
+	st    *Style
+	ax    [2]gridAxis
+	items []*gItem
+	abs   []*Box
+	rtl   bool
+	in    gridIn
+	colW  float64
+	// A run is imposed in an axis when a parent grid gives it the tracks:
+	// link while it is only measuring (a subgrid inside the grid being
+	// sized), fixed when the subgrid itself is laid out. nest counts the
+	// subgrids above it.
+	link  [2]*subLink
+	fixed [2]*subAxis
+	ready [2]bool
+	nest  int
+}
+
+func (c *layoutCtx) newGridRun(b *Box) *gridRun {
+	g := &gridRun{c: c, b: b, st: b.Style, rtl: b.Style.Direction == DirectionRTL}
+	n := 0
+	for _, ch := range b.Children {
+		if ch.Style.Display == DisplayNone {
+			continue
+		}
+		if ch.OutOfFlow {
+			g.abs = append(g.abs, ch)
+			continue
+		}
+		g.items = append(g.items, &gItem{box: ch, st: ch.Style, order: ch.Style.Grid.Order, idx: n})
+		n++
+	}
+	sortItemsByOrder(g.items)
+	return g
+}
+
+// setup expands the templates, places the items and builds the tracks.
+func (g *gridRun) setup(cols, rows availInfo) {
+	gs := &g.st.Grid
+	g.ax[gCol].auto, g.ax[gRow].auto = gs.AutoColumns, gs.AutoRows
+	g.ax[gCol].gapL, g.ax[gRow].gapL = gs.ColumnGap, gs.RowGap
+	if g.imposed(gCol) {
+		g.ax[gCol].expandSub(&gs.Columns, g.spanOf(gCol))
+	} else {
+		g.ax[gCol].expandTemplate(&gs.Columns, gs.Areas.Cols, cols)
+	}
+	if g.imposed(gRow) {
+		g.ax[gRow].expandSub(&gs.Rows, g.spanOf(gRow))
+	} else {
+		g.ax[gRow].expandTemplate(&gs.Rows, gs.Areas.Rows, rows)
+	}
+	for _, a := range gs.Areas.Areas {
+		if !g.imposed(gRow) {
+			addAreaName(&g.ax[gRow], a.Name, a.Row0+1, a.Row1+1)
+		}
+		if !g.imposed(gCol) {
+			addAreaName(&g.ax[gCol], a.Name, a.Col0+1, a.Col1+1)
+		}
+	}
+	g.placeItems(g.items)
+	g.buildTracks(g.items)
+	g.applyFixed()
+	g.setupSubs()
+}
+
+func addAreaName(ax *gridAxis, name string, start, end int) {
+	add := func(n string, line int) {
+		l := ax.names[n]
+		i := 0
+		for i < len(l) && l[i] < line {
+			i++
+		}
+		if i < len(l) && l[i] == line {
+			return
+		}
+		l = append(l, 0)
+		copy(l[i+1:], l[i:])
+		l[i] = line
+		ax.names[n] = l
+	}
+	add(name+"-start", start)
+	add(name+"-end", end)
+}
+
+// itemAlign resolves the alignment of an item along an axis: auto takes the
+// container's items value.
+func (g *gridRun) itemAlign(it *gItem, a int) Alignment { return g.itemAlignOf(it.st, a) }
+
+func (g *gridRun) itemAlignOf(st *Style, a int) Alignment {
+	self := st.Grid.AlignSelf
+	items := g.st.Grid.AlignItems
+	if a == gCol {
+		self, items = st.Grid.JustifySelf, g.st.Grid.JustifyItems
+	}
+	if self.Kind == AlignAuto {
+		return items
+	}
+	return self
+}
+
+// stretches reports whether normal or stretch alignment makes the item fill
+// its area in an axis: the size must be auto, no auto margin may take the
+// space, and normal alignment does not stretch replaced boxes or boxes with
+// a preferred aspect ratio (CSS Grid 2 section 6.2).
+func (g *gridRun) stretches(it *gItem, a int, e *edgeSet) bool {
+	st := it.st
+	al := g.itemAlign(it, a)
+	if it.subAx[a] {
+		// A subgrid fills its area in the axis it shares.
+		al = Alignment{Kind: AlignStretch}
+	}
+	size := st.Width
+	autoM := e.mlAuto || e.mrAuto
+	if a == gRow {
+		size = st.Height
+		autoM = e.mtAuto || e.mbAuto
+	}
+	if autoM || size.Kind != LengthAuto && size.Kind != LengthStretch {
+		return false
+	}
+	switch al.Kind {
+	case AlignStretch:
+		return true
+	case AlignNormal:
+		// A box with a preferred aspect ratio stays as high as its width
+		// makes it (CSS Grid 2 section 6.2).
+		return it.box.Kind != BoxReplaced && (a == gCol || st.AspectRatio == 0)
+	}
+	return false
+}
+
+func gridScrollContainer(st *Style, a int) bool {
+	o := st.OverflowX
+	if a == gRow {
+		o = st.OverflowY
+	}
+	return o != OverflowVisible && o != OverflowClip
+}
+
+// colContribs computes the size contributions of an item in the column axis.
+func (g *gridRun) colContribs(it *gItem) {
+	c := g.c
+	st := it.st
+	b := it.box
+	e := edgeSetNoPercent(st)
+	mn, mx := c.contribution(b)
+	bp := e.bpH()
+	mm := e.ml + e.mr
+	minC := mn
+	if st.Width.Kind == LengthAuto || st.Width.Kind == LengthStretch || st.Width.HasPercent() {
+		var used float64
+		switch {
+		case gridScrollContainer(st, gCol):
+			used = 0
+		case st.MinWidth.Kind == LengthAuto:
+			cmin, _ := c.intrinsicBox(b)
+			used = cmin
+			if v, ok := c.limitSize(st.MaxWidth, 0, false, st, bp, b, true); ok {
+				used = math.Min(used, v)
+			}
+		default:
+			if v, ok := c.limitSize(st.MinWidth, 0, false, st, bp, b, false); ok {
+				used = v
+			}
+		}
+		minC = math.Min(used+bp+mm, mn)
+	}
+	it.minC[gCol], it.minContent[gCol], it.maxContent[gCol] = minC, mn, mx
+}
+
+// areaSize returns the size of the area the item spans in an axis using the
+// sizes the tracks have now.
+func (g *gridRun) areaSize(it *gItem, a int) float64 {
+	tr := g.ax[a].tracks
+	if g.imposed(a) && it.pos[a]+it.span[a] <= len(tr) && it.span[a] > 0 {
+		// Imposed tracks carry their own positions, gaps included.
+		last := &tr[it.pos[a]+it.span[a]-1]
+		return last.pos + last.size - tr[it.pos[a]].pos
+	}
+	n := 0
+	sum := 0.0
+	for i := it.pos[a]; i < it.pos[a]+it.span[a] && i < len(tr); i++ {
+		if tr[i].collapsed {
+			continue
+		}
+		sum += tr[i].base
+		n++
+	}
+	if n > 1 {
+		sum += float64(n-1) * g.ax[a].gap
+	}
+	return sum
+}
+
+// layoutItem lays an item out in an area of width aw and height ah. ahDef
+// says whether the height is definite (percentage heights of the item resolve
+// against it); final makes a stretching item fill the height.
+func (g *gridRun) layoutItem(it *gItem, aw, ah float64, ahDef, final bool) blockOut {
+	st := it.st
+	e := resolveEdges(st, aw)
+	if d := g.subData(it); d != nil {
+		if g.c.sub == nil {
+			g.c.sub = map[*Box]*[2]subAxis{}
+		}
+		g.c.sub[it.box] = d
+		defer delete(g.c.sub, it.box)
+	}
+	in := flowIn{bfc: &bfcState{}, cbX: 0, cbW: aw, cbH: ah, cbHDef: ahDef, forceNewBFC: true, dir: DirectionLTR}
+	if g.stretches(it, gCol, &e) {
+		if isTableBox(it.box) {
+			// A table never fills its container by itself; stretching gives
+			// it the area's width.
+			in.hasFixedW, in.fixedW = true, math.Max(0, aw-e.ml-e.mr)
+		}
+	} else {
+		// A replaced box sizes itself; shrink would also stop its auto
+		// margins from taking the free space.
+		in.shrink = it.box.Kind != BoxReplaced
+		if st.AspectRatio > 0 && st.Width.Kind == LengthAuto && it.box.Kind != BoxReplaced {
+			// A definite height gives the width through the ratio.
+			if v, ok := g.c.specifiedSize(st.Height, ah, ahDef); ok {
+				ch := contentFromSpecified(v, st, e.bpV())
+				cw := ch * st.AspectRatio
+				if st.BoxSizing == BoxSizingBorder {
+					cw = (ch+e.bpV())*st.AspectRatio - e.bpH()
+				}
+				in.hasFixedW, in.fixedW = true, math.Max(0, cw)+e.bpH()
+			}
+		}
+	}
+	if final && g.stretches(it, gRow, &e) {
+		h := ah - e.mt - e.mb
+		bpV := e.bpV()
+		li := flowIn{cbH: ah, cbHDef: ahDef}
+		cmin, cmax := g.c.heightLimits(it.box, &e, &li)
+		h = clampSize(h, cmin+bpV, cmax+bpV)
+		if h < bpV {
+			h = bpV
+		}
+		in.hasFixedH, in.fixedH = true, h
+	}
+	return g.c.layoutBlock(it.box, in)
+}
+
+// measureAllowed counts one measuring layout of a grid item and reports
+// whether the pass still has budget for it. Every nesting level of grids
+// lays its items out once to measure and once for good, so a deep chain of
+// grids would otherwise take time exponential in its depth; past the budget
+// (half of Limits.MaxBoxes) measuring is skipped and the items count as
+// empty.
+func (g *gridRun) measureAllowed() bool {
+	g.c.gridWork++
+	return g.c.gridWork <= g.c.lim.MaxBoxes/2
+}
+
+// rowContribs computes the block-axis contributions of an item given the
+// column sizes.
+func (g *gridRun) rowContribs(it *gItem) {
+	if !g.measureAllowed() {
+		it.minC[gRow], it.minContent[gRow], it.maxContent[gRow] = 0, 0, 0
+		it.frag = nil
+		return
+	}
+	aw := g.areaSize(it, gCol)
+	e := resolveEdges(it.st, aw)
+	out := g.layoutItem(it, aw, 0, false, false)
+	h := out.frag.H + e.mt + e.mb
+	minC := h
+	if (it.st.Height.Kind == LengthAuto || it.st.Height.HasPercent()) && gridScrollContainer(it.st, gRow) {
+		minC = e.bpV() + e.mt + e.mb
+	}
+	it.minC[gRow], it.minContent[gRow], it.maxContent[gRow] = minC, h, h
+	it.frag = out.frag
+}
+
+func (g *gridRun) sizeItems(a int) []sizeItem {
+	out := make([]sizeItem, 0, len(g.items))
+	g.collectSizes(a, &out)
+	return out
+}
+
+// contentStretches reports whether align-content or justify-content lets
+// auto tracks grow: normal and stretch do.
+func contentStretches(a Alignment) bool {
+	return a.Kind == AlignNormal || a.Kind == AlignStretch
+}
+
+// sizeColumns sizes the column tracks to the content width (section 12.1,
+// step 1).
+func (g *gridRun) sizeColumns(w float64, def bool, mode int) float64 {
+	ax := &g.ax[gCol]
+	ax.gap = gridGapPx(ax.gapL, w, def)
+	g.resolveLinks(gCol, 0, 0, ax.gap, ax.gap, w, def)
+	g.colContribsAll()
+	ts := trackSolver{tracks: ax.tracks, gap: ax.gap}
+	ts.resolveKinds(w, def)
+	ts.solve(g.sizeItems(gCol), w, def, mode, 0, math.Inf(1))
+	if def && mode == sizeDefinite && contentStretches(g.st.Grid.JustifyContent) {
+		ts.stretchAuto(w)
+	}
+	return ts.total()
+}
+
+// sizeRows sizes the row tracks (step 2) and returns the content height.
+func (g *gridRun) sizeRows(in gridIn) float64 {
+	ax := &g.ax[gRow]
+	ax.gap = gridGapPx(ax.gapL, in.h, in.hDef)
+	g.resolveLinks(gRow, 0, 0, ax.gap, ax.gap, in.h, in.hDef)
+	g.rowContribsAll()
+	ts := trackSolver{tracks: ax.tracks, gap: ax.gap}
+	ts.resolveKinds(in.h, in.hDef)
+	ts.solve(g.sizeItems(gRow), in.h, in.hDef, sizeDefinite, in.minH, in.maxH)
+	if in.hDef {
+		if contentStretches(g.st.Grid.AlignContent) {
+			ts.stretchAuto(in.h)
+		}
+		return in.h
+	}
+	h := clampSize(ts.total(), in.minH, in.maxH)
+	// Percentages of an indefinite size resolve against the size the content
+	// gave (CSS Grid 2 section 7.2.1).
+	pct := ax.gapL.HasPercent()
+	for i := range ax.tracks {
+		t := &ax.tracks[i]
+		if t.min.Kind == GridLength && t.min.Len.HasPercent() || (t.max.Kind == GridLength || t.max.Kind == GridFitContent) && t.max.Len.HasPercent() {
+			pct = true
+		}
+	}
+	if pct {
+		ax.gap = gridGapPx(ax.gapL, h, true)
+		ts.gap = ax.gap
+		ts.resolveKinds(h, true)
+		ts.solve(g.sizeItems(gRow), h, true, sizeDefinite, in.minH, in.maxH)
+	}
+	if contentStretches(g.st.Grid.AlignContent) {
+		ts.stretchAuto(h)
+	}
+	return h
+}
+
+func (g *gridRun) rowContribsAll() {
+	for _, it := range g.items {
+		switch {
+		case it.sub != nil && it.subAx[gRow]:
+			// The subgrid's items size the parent's rows themselves.
+			it.sub.rowContribsAll()
+		default:
+			g.rowContribs(it)
+		}
+	}
+	g.applyShims()
+}
+
+// applyShims implements baseline alignment in the row axis (CSS Grid 2
+// section 6.6): items that share a baseline group get extra margin on the
+// start (first baseline) or end (last baseline) side so their baselines line
+// up.
+func (g *gridRun) applyShims() {
+	first := map[int][]*gItem{}
+	last := map[int][]*gItem{}
+	var order []int
+	for _, it := range g.items {
+		it.shim = 0
+		al := g.itemAlign(it, gRow)
+		e := resolveEdges(it.st, g.areaSize(it, gCol))
+		if e.mtAuto || e.mbAuto {
+			continue
+		}
+		switch al.Kind {
+		case AlignBaseline:
+			k := it.pos[gRow]
+			if _, ok := first[k]; !ok {
+				order = append(order, k)
+			}
+			first[k] = append(first[k], it)
+		case AlignLastBaseline:
+			k := it.pos[gRow] + it.span[gRow] - 1
+			last[k] = append(last[k], it)
+		}
+	}
+	asc := func(it *gItem, lastB bool) (a, d float64) {
+		e := resolveEdges(it.st, g.areaSize(it, gCol))
+		f := it.frag
+		if f == nil {
+			return 0, 0
+		}
+		h := f.H + e.mt + e.mb
+		base := f.H
+		if f.hasBase && !lastB {
+			base = f.baseline
+		} else if f.hasBase {
+			base = f.lastBase
+		}
+		return e.mt + base, h - e.mt - base
+	}
+	shim := func(grp []*gItem, lastB bool) {
+		if len(grp) < 2 {
+			return
+		}
+		m := 0.0
+		for _, it := range grp {
+			a, d := asc(it, lastB)
+			if lastB {
+				a = d
+			}
+			m = math.Max(m, a)
+		}
+		for _, it := range grp {
+			a, d := asc(it, lastB)
+			if lastB {
+				a = d
+			}
+			it.shim = m - a
+			it.minC[gRow] += it.shim
+			it.minContent[gRow] += it.shim
+			it.maxContent[gRow] += it.shim
+		}
+	}
+	for _, k := range order {
+		shim(first[k], false)
+	}
+	for k := 0; k < len(g.ax[gRow].tracks); k++ {
+		if grp, ok := last[k]; ok {
+			shim(grp, true)
+		}
+	}
+}
+
+// positionAxis places the tracks of an axis in the container, applying
+// align-content or justify-content (CSS Box Alignment 3 section 5).
+func (g *gridRun) positionAxis(a int, inner float64, innerDef bool) {
+	ax := &g.ax[a]
+	n := 0
+	used := 0.0
+	for i := range ax.tracks {
+		t := &ax.tracks[i]
+		t.size = t.base
+		if t.collapsed {
+			t.size = 0
+			continue
+		}
+		used += t.size
+		n++
+	}
+	if n > 1 {
+		used += float64(n-1) * ax.gap
+	}
+	al := g.st.Grid.AlignContent
+	if a == gCol {
+		al = g.st.Grid.JustifyContent
+	}
+	free := 0.0
+	if innerDef {
+		free = inner - used
+	}
+	start, extra := 0.0, 0.0
+	kind := al.Kind
+	rtlAxis := a == gCol && g.rtl
+	if kind == AlignLeft {
+		kind = AlignStart
+		if rtlAxis {
+			kind = AlignEnd
+		}
+	} else if kind == AlignRight {
+		kind = AlignEnd
+		if rtlAxis {
+			kind = AlignStart
+		}
+	}
+	safe := al.Safe
+	switch kind {
+	case AlignEnd:
+		start = free
+	case AlignCenter:
+		start = free / 2
+	case AlignSpaceBetween:
+		if n > 1 && free > 0 {
+			extra = free / float64(n-1)
+		}
+	case AlignSpaceAround:
+		if n > 0 && free > 0 {
+			extra = free / float64(n)
+			start = extra / 2
+		} else {
+			start = free / 2
+			safe = true
+		}
+	case AlignSpaceEvenly:
+		if n > 0 && free > 0 {
+			extra = free / float64(n+1)
+			start = extra
+		} else {
+			start = free / 2
+			safe = true
+		}
+	}
+	if safe && free < 0 {
+		start = 0
+	}
+	p := start
+	first := true
+	for i := range ax.tracks {
+		t := &ax.tracks[i]
+		if t.collapsed {
+			t.pos = p
+			continue
+		}
+		if !first {
+			p += ax.gap + extra
+		}
+		first = false
+		t.pos = p
+		p += t.size
+	}
+}
+
+// areaRect returns the item's area in content-box coordinates, physical
+// (columns are mirrored in a right-to-left container).
+func (g *gridRun) areaRect(it *gItem) (x, y, w, h float64) {
+	cols, rows := g.ax[gCol].tracks, g.ax[gRow].tracks
+	cs, ce := it.pos[gCol], it.pos[gCol]+it.span[gCol]-1
+	rs, re := it.pos[gRow], it.pos[gRow]+it.span[gRow]-1
+	lx := cols[cs].pos
+	lw := cols[ce].pos + cols[ce].size - lx
+	if g.rtl {
+		x = g.colW - (lx + lw)
+	} else {
+		x = lx
+	}
+	return x, rows[rs].pos, lw, rows[re].pos + rows[re].size - rows[rs].pos
+}
+
+// alignShift returns the offset of a box inside the free space left in its
+// area for an alignment keyword. startIsEnd is true when start is the
+// physical end (a right-to-left inline axis); selfRTL is the item's own
+// direction for self-start and self-end.
+func alignShift(al Alignment, free float64, startIsEnd, selfRTL, inline bool) float64 {
+	var v float64
+	switch al.Kind {
+	case AlignStart:
+		if startIsEnd {
+			v = free
+		}
+	case AlignEnd:
+		if !startIsEnd {
+			v = free
+		}
+	case AlignSelfStart:
+		if inline && selfRTL {
+			v = free
+		}
+	case AlignSelfEnd:
+		if !(inline && selfRTL) {
+			v = free
+		}
+	case AlignCenter:
+		v = free / 2
+	case AlignRight:
+		v = free
+	default:
+		if startIsEnd {
+			v = free
+		}
+	}
+	if al.Safe && free < 0 {
+		return 0
+	}
+	return v
+}
+
+// placeItem lays out an item in its area and positions it, filling in the
+// fragment's absX and absY.
+func (g *gridRun) placeItem(it *gItem) {
+	x, y, aw, ah := g.areaRect(it)
+	st := it.st
+	e0 := resolveEdges(st, aw)
+	out := g.layoutItem(it, aw, ah, true, true)
+	f := out.frag
+	alX := g.itemAlign(it, gCol)
+	var px float64
+	if e0.mlAuto || e0.mrAuto {
+		px = x + out.x
+	} else {
+		free := aw - f.W - e0.ml - e0.mr
+		px = x + e0.ml + alignShift(alX, free, g.rtl, st.Direction == DirectionRTL, true)
+	}
+	alY := g.itemAlign(it, gRow)
+	free := ah - f.H - e0.mt - e0.mb
+	var py float64
+	switch {
+	case e0.mtAuto && e0.mbAuto:
+		py = y + math.Max(free, 0)/2
+	case e0.mtAuto:
+		py = y + math.Max(free, 0)
+	case e0.mbAuto:
+		py = y + e0.mt
+	default:
+		switch alY.Kind {
+		case AlignBaseline:
+			py = y + e0.mt + it.shim
+		case AlignLastBaseline:
+			py = y + ah - f.H - e0.mb - it.shim
+		default:
+			py = y + e0.mt + alignShift(alY, free, false, false, false)
+		}
+	}
+	f.absX, f.absY = px, py
+	it.frag = f
+}
+
+// baselines records the first and last baseline of the container: those of
+// the first item in the first row and of the item reaching the last row.
+func (g *gridRun) baselines(out *gridOut) {
+	var best, lastIt *gItem
+	for _, it := range g.items {
+		if it.frag == nil {
+			continue
+		}
+		if best == nil || it.pos[gRow] < best.pos[gRow] || it.pos[gRow] == best.pos[gRow] && it.pos[gCol] < best.pos[gCol] {
+			best = it
+		}
+		if lastIt == nil || it.pos[gRow]+it.span[gRow] > lastIt.pos[gRow]+lastIt.span[gRow] {
+			lastIt = it
+		}
+	}
+	if best != nil && best.frag.hasBase {
+		out.hasBase = true
+		out.first = best.frag.absY + best.frag.baseline
+		out.last = lastIt.frag.absY + lastIt.frag.lastBase
+	}
+}
+
+func availFor(def bool, size float64, minS, maxS float64) availInfo {
+	av := availInfo{def: def, size: size, pctBasis: size}
+	if !def {
+		if !math.IsInf(maxS, 1) {
+			av.hasMax, av.max = true, maxS
+		} else if minS > 0 {
+			av.hasMin, av.min = true, minS
+		}
+	}
+	return av
+}
+
+// layoutGrid lays out the items of a grid container (CSS Grid 2 section
+// 12).
+func (c *layoutCtx) layoutGrid(b *Box, in gridIn) gridOut {
+	g := c.newGridRun(b)
+	g.in = in
+	g.colW = in.contentW
+	if d := c.sub[b]; d != nil {
+		for a := range d {
+			if d[a].on {
+				g.fixed[a] = &d[a]
+			}
+		}
+	}
+	g.setup(availFor(true, in.contentW, 0, math.Inf(1)), availFor(in.hDef, in.h, in.minH, in.maxH))
+	if g.fixed[gCol] != nil {
+		g.resolveLinks(gCol, 0, 0, g.ax[gCol].gap, g.ax[gCol].gap, in.contentW, true)
+	} else {
+		g.sizeColumns(in.contentW, true, sizeDefinite)
+		g.positionAxis(gCol, in.contentW, true)
+	}
+	g.afterCols()
+	var height float64
+	if g.fixed[gRow] != nil {
+		g.resolveLinks(gRow, 0, 0, g.ax[gRow].gap, g.ax[gRow].gap, in.h, in.hDef)
+		height = g.fixedExtent(gRow)
+		if in.hDef {
+			height = in.h
+		}
+	} else {
+		height = g.sizeRows(in)
+		g.positionAxis(gRow, height, true)
+	}
+	g.imposeSubs(gRow)
+	var out gridOut
+	for _, it := range g.items {
+		g.placeItem(it)
+		out.kids = append(out.kids, it.frag)
+	}
+	out.height = height
+	g.baselines(&out)
+	g.collectAbs(&out)
+	return out
+}
+
+// collectAbs resolves the grid areas of the absolutely positioned children.
+func (g *gridRun) collectAbs(out *gridOut) {
+	for _, b := range g.abs {
+		ga := gridAbs{box: b}
+		gs := &b.Style.Grid
+		area := gridAbsArea{}
+		for a := 0; a < 2; a++ {
+			ax := &g.ax[a]
+			s, e := gs.ColStart, gs.ColEnd
+			if a == gRow {
+				s, e = gs.RowStart, gs.RowEnd
+			}
+			l0, ok0, l1, ok1 := ax.absEdges(s, e)
+			edge := func(line int) (float64, bool) {
+				if line < 1 || line > ax.explicit+1 {
+					return 0, false
+				}
+				i := ax.offset + line - 1
+				if i < len(ax.tracks) {
+					return ax.tracks[i].pos, true
+				}
+				if i == len(ax.tracks) && i > 0 {
+					return ax.tracks[i-1].pos + ax.tracks[i-1].size, true
+				}
+				return 0, false
+			}
+			var v0, v1 float64
+			var h0, h1 bool
+			if ok0 {
+				v0, h0 = edge(l0)
+			}
+			if ok1 {
+				v1, h1 = edge(l1)
+			}
+			if a == gCol {
+				if g.rtl {
+					v0, v1 = g.colW-v1, g.colW-v0
+					h0, h1 = h1, h0
+				}
+				area.hasX0, area.hasX1, area.x0, area.x1 = h0, h1, v0, v1
+			} else {
+				area.hasY0, area.hasY1, area.y0, area.y1 = h0, h1, v0, v1
+			}
+			if h0 || h1 || s.Kind != GridLineAuto || e.Kind != GridLineAuto {
+				area.set = true
+			}
+		}
+		ga.area = area
+		ga.sx, ga.sy = g.itemAlignOf(b.Style, gCol), g.itemAlignOf(b.Style, gRow)
+		out.abs = append(out.abs, ga)
+	}
+}
+
+// absEdges resolves the start and end lines of an absolutely positioned
+// child in an axis; an edge that names a line outside the explicit grid is
+// reported as absent (CSS Grid 2 section 9.4).
+func (ax *gridAxis) absEdges(s, e GridLine) (l0 int, ok0 bool, l1 int, ok1 bool) {
+	line := func(l GridLine, isEnd bool) (int, bool) {
+		switch l.Kind {
+		case GridLineNumber:
+			if l.Name == "" {
+				if l.Num > 0 {
+					return l.Num, true
+				}
+				return ax.explicit + 2 + l.Num, true
+			}
+			return ax.lineNamed(l.Name, l.Num), true
+		case GridLineName:
+			suffix := "-start"
+			if isEnd {
+				suffix = "-end"
+			}
+			if list := ax.names[l.Name+suffix]; len(list) > 0 {
+				return list[0], true
+			}
+			return ax.lineNamed(l.Name, 1), true
+		}
+		return 0, false
+	}
+	l0, ok0 = line(s, false)
+	l1, ok1 = line(e, true)
+	if s.Kind == GridLineSpan && ok1 {
+		l0, ok0 = l1-s.Num, true
+	}
+	if e.Kind == GridLineSpan && ok0 {
+		l1, ok1 = l0+e.Num, true
+	}
+	if ok0 && ok1 && l1 < l0 {
+		l0, l1 = l1, l0
+	}
+	return
+}
+
+// gridIntrinsic returns the min-content and max-content widths of a grid
+// container's content box (CSS Grid 2 section 12.1, sizing under min- and
+// max-content constraints).
+func (c *layoutCtx) gridIntrinsic(b *Box) (min, max float64) {
+	st := b.Style
+	e := edgeSetNoPercent(st)
+	lo, hi := 0.0, math.Inf(1)
+	if v, ok := c.limitSize(st.MaxWidth, 0, false, st, e.bpH(), b, true); ok {
+		hi = v
+	}
+	if v, ok := c.limitSize(st.MinWidth, 0, false, st, e.bpH(), b, false); ok {
+		lo = v
+	}
+	for k, mode := range [2]int{sizeMinContent, sizeMaxContent} {
+		g := c.newGridRun(b)
+		g.setup(availFor(false, 0, lo, hi), availInfo{})
+		w := g.sizeColumns(0, false, mode)
+		if k == 0 {
+			min = w
+		} else {
+			max = w
+		}
+	}
+	return
+}
