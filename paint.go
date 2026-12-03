@@ -738,6 +738,13 @@ func (q *painter) buildContext(f *Fragment, ox, oy float64, sc *scopeNode, dst *
 	if f.Box != nil && f.Kind == FragBox {
 		*dst = append(*dst, paintOp{kind: opBox, f: f, x: x, y: y, sc: frameTag})
 	}
+	if f.Box != nil && f.Kind == FragInline {
+		// A positioned inline box paints as its own context: its background
+		// and borders come before its content.
+		first := !q.seen[f.Node]
+		q.seen[f.Node] = true
+		*dst = append(*dst, paintOp{kind: opInlineBox, f: f, x: x, y: y, sc: frameTag, first: first, last: !f.Continued})
+	}
 	if f.Box != nil && f.Box.Kind == BoxReplaced && f.Kind == FragBox {
 		inlines = append(inlines, paintOp{kind: opReplaced, f: f, x: x, y: y, sc: frameTag})
 	}
