@@ -6,48 +6,6 @@ import (
 	"strings"
 )
 
-// PointerInput is one pointer event from the host.
-type PointerInput struct {
-	// Action is "move", "down", "up", "cancel" or "leave".
-	Action string
-	// X and Y are the position in viewport px.
-	X, Y float64
-	// Button is the DOM button number (0 primary).
-	Button int
-	// Mods is the modifier bitmask (ModAlt, ModControl, ModMeta, ModShift).
-	Mods int
-	// ClickCount, when not zero, is the click count of a "down"; zero
-	// counts by the double-click interval and distance.
-	ClickCount int
-	// PointerType is "mouse" (the default), "touch" or "pen".
-	PointerType string
-}
-
-func (p *Page) hitElement(x, y float64) NodeID {
-	p.Layout()
-	id := p.ElementFromPoint(x, y)
-	t := p.tree
-	for id != NoNode && t.valid(id) && t.nodes[id].synth {
-		id = t.nodes[id].parent
-	}
-	return id
-}
-
-func (p *Page) mouseEvent(typ string, target NodeID, in PointerInput, detail int, bubbles, cancelable bool) bool {
-	st := p.in()
-	return p.dispatchTrusted(target, typ, bubbles, cancelable, func(e *Event) {
-		e.ClientX, e.ClientY = in.X, in.Y
-		e.PageX, e.PageY = in.X+p.scrollX, in.Y+p.scrollY
-		e.ScreenX, e.ScreenY = in.X+100, in.Y+200
-		e.Button, e.Buttons, e.Detail, e.Modifiers = in.Button, st.buttons, detail, in.Mods
-		e.PointerType = in.PointerType
-		e.PointerID, e.IsPrimary = 1, true
-		if st.buttons != 0 {
-			e.Pressure = 0.5
-		}
-	})
-}
-
 func isAncestorOrSelf(t *Tree, anc, n NodeID) bool {
 	for a := n; a != NoNode && t.valid(a); a = t.nodes[a].parent {
 		if a == anc {
@@ -85,182 +43,6 @@ func (p *Page) FocusVisible(id NodeID) bool {
 	return c != nil && (c.isTextEditable() || c.kind == ckSelectList)
 }
 
-// Pointer delivers a pointer event: movement, a press or a release. A press
-// focuses the control under it, places the caret, changes a slider, opens a
-// drop-down or selects a listbox row; the release that follows on the same
-// element is a click, which activates checkboxes, radio buttons and
-// buttons.
-func (p *Page) Pointer(in PointerInput) {
-	st := p.in()
-	if in.PointerType == "" {
-		in.PointerType = "mouse"
-	}
-	st.lastKey = false
-	switch in.Action {
-	case "leave", "cancel":
-		if st.hover != NoNode {
-			st.hover = NoNode
-			p.restyleInteraction()
-		}
-		st.active = NoNode
-		return
-	case "move":
-		if popup, ok := p.popupAt(in.X, in.Y); ok {
-			st.hi = popup
-			return
-		}
-		t := p.hitElement(in.X, in.Y)
-		if t != st.hover {
-			st.hover = t
-			p.restyleInteraction()
-		}
-		p.dispatchTrusted(orBody(p, t), "pointermove", true, false, func(e *Event) { e.ClientX, e.ClientY, e.PointerType = in.X, in.Y, in.PointerType })
-		p.mouseEvent("mousemove", orBody(p, t), in, 0, true, true)
-		if st.drag != NoNode {
-			p.dragSelect(in)
-		}
-		if st.dragRange != NoNode {
-			p.rangeFromPointer(st.dragRange, in.X, true)
-		}
-	case "down":
-		p.pointerDown(in)
-	case "up":
-		p.pointerUp(in)
-	}
-}
-
-func orBody(p *Page, id NodeID) NodeID {
-	if id != NoNode {
-		return id
-	}
-	return NodeDocument
-}
-
-func (p *Page) pointerDown(in PointerInput) {
-	st := p.in()
-	// an open drop-down takes the press first
-	if st.open != NoNode {
-		if row, ok := p.popupAt(in.X, in.Y); ok {
-			sel := st.open
-			p.chooseOption(sel, row)
-			st.open = NoNode
-			return
-		}
-		st.open = NoNode
-	}
-	t := p.hitElement(in.X, in.Y)
-	if t != st.hover {
-		st.hover = t
-	}
-	count := in.ClickCount
-	if count == 0 {
-		if st.clicks > 0 && in.Button == st.downBtn && st.now-st.downT <= st.dblInterval && math.Abs(in.X-st.downX) <= st.dblDist && math.Abs(in.Y-st.downY) <= st.dblDist {
-			count = st.clicks + 1
-		} else {
-			count = 1
-		}
-	}
-	st.clicks, st.downT, st.downX, st.downY, st.downBtn = count, st.now, in.X, in.Y, in.Button
-	st.buttons |= 1 << uint(in.Button)
-	st.downTarget = t
-	st.active = t
-	target := orBody(p, t)
-	p.dispatchTrusted(target, "pointerdown", true, true, func(e *Event) { e.ClientX, e.ClientY, e.PointerType = in.X, in.Y, in.PointerType })
-	allowed := p.mouseEvent("mousedown", target, in, count, true, true)
-	p.restyleInteraction()
-	if !allowed || in.Button != 0 {
-		return
-	}
-	// default action: focus the nearest focusable element, then the control's
-	// own press behaviour
-	var f NodeID
-	for n := t; n != NoNode && p.tree.valid(n); n = p.tree.nodes[n].parent {
-		if p.Focusable(n) {
-			f = n
-			break
-		}
-	}
-	if f == NoNode {
-		p.Blur()
-	} else if st.focus != f {
-		p.Focus(f, FocusOptions{FromPointer: true})
-	}
-	ctl := p.controlOf(t)
-	c := p.control(ctl)
-	if c == nil || p.IsDisabled(ctl) {
-		return
-	}
-	switch c.kind {
-	case ckText, ckTextarea:
-		p.pressText(ctl, c, in, count)
-	case ckRange:
-		st.dragRange = ctl
-		p.rangeFromPointer(ctl, in.X, false)
-	case ckSelectMenu:
-		if st.open == ctl {
-			st.open = NoNode
-		} else {
-			st.open = ctl
-			st.hi = c.selIndex
-			if st.hi < 0 {
-				st.hi = 0
-			}
-		}
-	case ckSelectList:
-		p.pressListbox(ctl, c, t, in)
-	}
-}
-
-func (p *Page) pointerUp(in PointerInput) {
-	st := p.in()
-	t := p.hitElement(in.X, in.Y)
-	target := orBody(p, t)
-	st.buttons &^= 1 << uint(in.Button)
-	p.dispatchTrusted(target, "pointerup", true, true, func(e *Event) { e.ClientX, e.ClientY, e.PointerType = in.X, in.Y, in.PointerType })
-	p.mouseEvent("mouseup", target, in, st.clicks, true, true)
-	drag, rg := st.drag, st.dragRange
-	st.drag, st.dragRange = NoNode, NoNode
-	st.active = NoNode
-	if rg != NoNode {
-		p.dispatchTrusted(rg, "change", true, false, nil)
-	}
-	_ = drag
-	down := st.downTarget
-	st.downTarget = NoNode
-	if in.Button == 0 && t != NoNode && down != NoNode {
-		// the click goes to the nearest common ancestor of press and release
-		ct := t
-		if down != t {
-			ct = NoNode
-			for a := down; a != NoNode && p.tree.valid(a); a = p.tree.nodes[a].parent {
-				if isAncestorOrSelf(p.tree, a, t) {
-					ct = a
-					break
-				}
-			}
-		}
-		if ct != NoNode {
-			p.clickAt(ct, in, st.clicks)
-		}
-	}
-	p.restyleInteraction()
-}
-
-// clickAt dispatches a click (and dblclick) and runs the default action.
-func (p *Page) clickAt(target NodeID, in PointerInput, count int) {
-	ctl := p.controlOf(target)
-	if c := p.control(ctl); c != nil && p.IsDisabled(ctl) && c.kind != ckOption {
-		return
-	}
-	if !p.mouseEvent("click", target, in, count, true, true) {
-		return
-	}
-	p.clickDefault(target, true)
-	if count == 2 {
-		p.mouseEvent("dblclick", target, in, 2, true, true)
-	}
-}
-
 // Activate does what element.click() does: it dispatches a click with no
 // pointer events and runs the element's activation behaviour.
 func (p *Page) Activate(id NodeID) {
@@ -273,7 +55,17 @@ func (p *Page) Activate(id NodeID) {
 		return
 	}
 	pre := p.preActivate(ctl)
-	ok := p.dispatchTrusted(id, "click", true, true, func(e *Event) { e.Trusted = false })
+	ok := p.dispatchTrusted(id, "click", true, true, func(e *Event) {
+		e.Trusted = false
+		if from := p.clickFrom; from != nil {
+			// a click a label forwards keeps the position and modifiers of the
+			// click that caused it
+			e.ClientX, e.ClientY = math.Trunc(from.in.X), math.Trunc(from.in.Y)
+			e.PageX, e.PageY = e.ClientX+p.scrollX, e.ClientY+p.scrollY
+			e.Modifiers = from.in.Mods
+			e.Detail = from.detail
+		}
+	})
 	p.postActivate(ctl, pre, ok)
 	if ok {
 		p.clickDefault(id, false)
@@ -451,6 +243,20 @@ func (p *Page) buttonActivation(id NodeID, c *ctl) {
 				}
 			}
 			if bad {
+				// interactive validation focuses the first field that failed
+				// (HTML Standard section 4.10.21.3.2)
+				for i := 1; i < len(p.tree.nodes); i++ {
+					n := NodeID(i)
+					if p.tree.nodes[n].removed || p.control(n) == nil || p.formOwner(n) != form {
+						continue
+					}
+					if v, _ := p.Validity(n); !v {
+						if p.Focusable(n) {
+							p.Focus(n, FocusOptions{})
+						}
+						break
+					}
+				}
 				return
 			}
 		}
@@ -912,81 +718,6 @@ func (p *Page) typeahead(id NodeID, c *ctl, key string, opts []NodeID) bool {
 
 // ---- keyboard ---------------------------------------------------------------
 
-// KeyInput is a key event from the host.
-type KeyInput struct {
-	// Key is the KeyboardEvent.key value, Code the key's code.
-	Key, Code string
-	// Mods is the modifier bitmask.
-	Mods int
-	// Repeat marks an auto-repeated press; Location is the key's location.
-	Repeat   bool
-	Location int
-}
-
-// KeyDown delivers a key press. The page dispatches keydown at the focused
-// element (or the document) and, unless a listener cancels it, does what the
-// key does: moves focus on Tab, edits text, toggles a checkbox or radio
-// button, steps a slider, changes a select's selection, and so on.
-func (p *Page) KeyDown(k KeyInput) {
-	st := p.in()
-	st.lastKey = true
-	target := st.focus
-	if target == NoNode {
-		target = NodeDocument
-	}
-	if k.Code == "" {
-		k.Code = defaultCode(k.Key)
-	}
-	ok := p.dispatchTrusted(target, "keydown", true, true, func(e *Event) {
-		e.Key, e.Code, e.Modifiers, e.Repeat, e.Location = k.Key, k.Code, k.Mods, k.Repeat, k.Location
-		e.IsComposing = p.composing(st.focus)
-	})
-	p.restyleInteraction()
-	if !ok || st.focus == NoNode && k.Key != "Tab" {
-		return
-	}
-	if c := p.control(st.focus); c != nil && c.comp != nil {
-		return // keys during a composition belong to the input method
-	}
-	p.keyDefault(k)
-}
-
-func (p *Page) composing(id NodeID) bool {
-	c := p.control(id)
-	return c != nil && c.comp != nil
-}
-
-// KeyUp delivers a key release (and the activation a Space or Enter key
-// performs on release).
-func (p *Page) KeyUp(k KeyInput) {
-	st := p.in()
-	target := st.focus
-	if target == NoNode {
-		target = NodeDocument
-	}
-	if k.Code == "" {
-		k.Code = defaultCode(k.Key)
-	}
-	ok := p.dispatchTrusted(target, "keyup", true, true, func(e *Event) {
-		e.Key, e.Code, e.Modifiers, e.Location = k.Key, k.Code, k.Mods, k.Location
-	})
-	if !ok || st.focus == NoNode {
-		return
-	}
-	c := p.control(st.focus)
-	if c == nil || k.Mods&(ModControl|ModAlt|ModMeta) != 0 {
-		return
-	}
-	if k.Key == " " {
-		switch c.kind {
-		case ckCheckbox, ckRadio, ckButton, ckInputButton:
-			if !(c.kind == ckRadio && c.checked) {
-				p.Activate(st.focus)
-			}
-		}
-	}
-}
-
 func defaultCode(key string) string {
 	if len([]rune(key)) == 1 {
 		r := []rune(key)[0]
@@ -1005,26 +736,26 @@ func defaultCode(key string) string {
 	return key
 }
 
-func (p *Page) keyDefault(k KeyInput) {
+// controlKey runs a key's default action on the focused form control and
+// reports whether the control used the key, so the page does not scroll
+// with it.
+func (p *Page) controlKey(k KeyInput) bool {
 	st := p.in()
-	if k.Key == "Tab" && k.Mods&(ModControl|ModAlt|ModMeta) == 0 {
-		p.tabFocus(k.Mods&ModShift != 0)
-		return
-	}
 	id := st.focus
 	c := p.control(id)
-	if c == nil {
-		return
-	}
-	if p.IsDisabled(id) {
-		return
+	if c == nil || p.IsDisabled(id) {
+		return false
 	}
 	switch c.kind {
 	case ckText, ckTextarea:
-		p.textKey(id, c, k.Key, k.Mods)
-		p.touchControl(id, c)
+		p.trackSelection(id, c, func() {
+			p.textKey(id, c, k.Key, k.Mods)
+			p.touchControl(id, c)
+		})
 		st.caretT = st.now
+		return true
 	case ckCheckbox:
+		return k.Key == " "
 	case ckRadio:
 		var d int
 		switch k.Key {
@@ -1042,21 +773,33 @@ func (p *Page) keyDefault(k KeyInput) {
 						if !p.IsDisabled(n) && p.visibleBox(n) {
 							p.Focus(n, FocusOptions{FromKeyboard: true})
 							p.Activate(n)
-							return
+							return true
 						}
 					}
 				}
 			}
+			return true
 		}
+		return k.Key == " "
 	case ckButton, ckInputButton:
 		if k.Key == "Enter" {
 			p.Activate(id)
 		}
+		return k.Key == " " || k.Key == "Enter"
 	case ckRange:
 		p.rangeKey(id, c, k)
+		switch k.Key {
+		case "ArrowRight", "ArrowUp", "ArrowLeft", "ArrowDown", "PageUp", "PageDown", "Home", "End":
+			return true
+		}
 	case ckSelectMenu, ckSelectList:
 		p.selectKey(id, c, k.Key, k.Mods)
+		switch k.Key {
+		case "ArrowDown", "ArrowUp", "Home", "End", "PageUp", "PageDown", " ":
+			return true
+		}
 	}
+	return false
 }
 
 func (p *Page) rangeKey(id NodeID, c *ctl, k KeyInput) {
@@ -1087,46 +830,6 @@ func (p *Page) rangeKey(id NodeID, c *ctl, k KeyInput) {
 		p.setRangeValue(id, c, nv, true)
 		p.dispatchTrusted(id, "change", true, false, nil)
 	}
-}
-
-func (p *Page) tabFocus(back bool) {
-	st := p.in()
-	order := p.TabOrder()
-	if len(order) == 0 {
-		return
-	}
-	cur := -1
-	for i, n := range order {
-		if n == st.focus {
-			cur = i
-		}
-	}
-	if cur < 0 && st.focus != NoNode {
-		// a focus outside the order (a radio group member): continue from its
-		// position in tree order
-		cur = p.insertionIndex(order, st.focus, back)
-	}
-	var next int
-	switch {
-	case cur < 0 && !back:
-		next = 0
-	case cur < 0:
-		next = len(order) - 1
-	case back:
-		next = cur - 1
-	default:
-		next = cur + 1
-	}
-	if next < 0 || next >= len(order) {
-		p.Blur() // focus leaves the page
-		return
-	}
-	n := order[next]
-	sel := false
-	if c := p.control(n); c != nil && c.kind == ckText {
-		sel = true
-	}
-	p.Focus(n, FocusOptions{FromKeyboard: true, SelectAll: sel})
 }
 
 func (p *Page) insertionIndex(order []NodeID, id NodeID, back bool) int {
