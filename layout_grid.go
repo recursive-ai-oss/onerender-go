@@ -68,8 +68,13 @@ type gridRun struct {
 func (c *layoutCtx) newGridRun(b *Box) *gridRun {
 	g := &gridRun{c: c, b: b, st: b.Style, rtl: b.Style.Direction == DirectionRTL}
 	n := 0
+	// A fieldset's rendered legend sits in its border, not in the grid.
+	var legend *Box
+	if b.Node != NoNode && c.p.tree.Tag(b.Node) == "fieldset" {
+		legend = renderedLegend(b, c.p.tree)
+	}
 	for _, ch := range b.Children {
-		if ch.Style.Display == DisplayNone {
+		if ch.Style.Display == DisplayNone || ch == legend {
 			continue
 		}
 		if ch.OutOfFlow {
@@ -835,11 +840,21 @@ func (c *layoutCtx) gridIntrinsic(b *Box) (min, max float64) {
 	st := b.Style
 	e := edgeSetNoPercent(st)
 	lo, hi := 0.0, math.Inf(1)
-	if v, ok := c.limitSize(st.MaxWidth, 0, false, st, e.bpH(), b, true); ok {
-		hi = v
+	// A min-width or max-width in intrinsic keywords (a fieldset's UA
+	// min-width: min-content) measures the box itself, so it cannot bound
+	// the measurement.
+	selfRef := func(l Length) bool {
+		return l.Kind == LengthMinContent || l.Kind == LengthMaxContent || l.Kind == LengthFitContent
 	}
-	if v, ok := c.limitSize(st.MinWidth, 0, false, st, e.bpH(), b, false); ok {
-		lo = v
+	if !selfRef(st.MaxWidth) {
+		if v, ok := c.limitSize(st.MaxWidth, 0, false, st, e.bpH(), b, true); ok {
+			hi = v
+		}
+	}
+	if !selfRef(st.MinWidth) {
+		if v, ok := c.limitSize(st.MinWidth, 0, false, st, e.bpH(), b, false); ok {
+			lo = v
+		}
 	}
 	for k, mode := range [2]int{sizeMinContent, sizeMaxContent} {
 		g := c.newGridRun(b)

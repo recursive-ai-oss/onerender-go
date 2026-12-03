@@ -1015,8 +1015,22 @@ func parseGridStyle(st *Style, cs *onehtml.ComputedStyle, styles *onehtml.Styles
 		if hasShort {
 			raw = gridRaw{rows: "none", cols: "none", areas: "none", autoRows: "auto", autoCols: "auto", autoFlow: "row", rowGap: raw.rowGap, colGap: raw.colGap}
 		}
-		for _, d := range gridDeclared(styles, n) {
+		var decls []declaration
+		if styles != nil {
+			decls = gridDeclared(styles, n)
+		}
+		for _, d := range decls {
 			if hasShort || d.name == "gap" || d.name == "row-gap" || d.name == "column-gap" {
+				if indexFold(d.value, "var(") >= 0 {
+					// The cascade keeps the computed values of these
+					// properties only when var() is resolved; read the text
+					// with the custom properties put in.
+					v, ok := substVars(d.value, cs, 0)
+					if !ok {
+						continue
+					}
+					d.value = v
+				}
 				raw.apply(d.name, d.value)
 			}
 		}
@@ -1078,7 +1092,7 @@ func parseGridStyle(st *Style, cs *onehtml.ComputedStyle, styles *onehtml.Styles
 		g.AlignSelf = a
 	}
 	for _, nm := range [...]string{"place-items", "place-self", "place-content"} {
-		if v := get(nm); strings.Contains(v, "safe") || strings.Contains(v, "baseline") {
+		if v := get(nm); styles != nil && (strings.Contains(v, "safe") || strings.Contains(v, "baseline")) {
 			placeAlign(g, styles, n)
 			break
 		}

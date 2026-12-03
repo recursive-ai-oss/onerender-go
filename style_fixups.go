@@ -490,3 +490,90 @@ func fixVarEdges(st *Style, cs *onehtml.ComputedStyle, styles *onehtml.Styles, n
 		redo(e, &st.Inset[i])
 	}
 }
+
+// borderSides maps the border shorthands to the sides they set (horizontal
+// writing mode; start and end follow the direction).
+func borderSides(name string, rtl bool) ([]int, bool) {
+	start, end := 3, 1
+	if rtl {
+		start, end = 1, 3
+	}
+	switch name {
+	case "border":
+		return []int{0, 1, 2, 3}, true
+	case "border-top":
+		return []int{0}, true
+	case "border-right":
+		return []int{1}, true
+	case "border-bottom":
+		return []int{2}, true
+	case "border-left":
+		return []int{3}, true
+	case "border-block":
+		return []int{0, 2}, true
+	case "border-inline":
+		return []int{start, end}, true
+	case "border-block-start":
+		return []int{0}, true
+	case "border-block-end":
+		return []int{2}, true
+	case "border-inline-start":
+		return []int{start}, true
+	case "border-inline-end":
+		return []int{end}, true
+	}
+	return nil, false
+}
+
+// fixVarBorders applies the border shorthands written with var(), which the
+// cascade leaves unresolved (so the border stays absent): the declarations of
+// the element in order, with the custom properties put in.
+func fixVarBorders(st *Style, cs *onehtml.ComputedStyle, styles *onehtml.Styles, n onehtml.Node, u unitCtx, dpr float64) {
+	decls := declaredWhere(styles, n, func(name string) bool { _, ok := borderSides(name, false); return ok })
+	if len(decls) == 0 {
+		return
+	}
+	rtl := cs.Get("direction") == "rtl"
+	for _, d := range decls {
+		if indexFold(d.value, "var(") < 0 {
+			continue
+		}
+		sides, _ := borderSides(d.name, rtl)
+		text, ok := substVars(d.value, cs, 0)
+		if !ok {
+			continue
+		}
+		w, style, color := 3.0, BorderNone, st.Color
+		hasColor := false
+		for _, tk := range splitTokens(text) {
+			switch lw := asciiLower(tk); lw {
+			case "thin":
+				w = 1
+			case "medium":
+				w = 3
+			case "thick":
+				w = 5
+			case "none", "hidden", "solid", "dotted", "dashed", "double", "groove", "ridge", "inset", "outset":
+				style = BorderStyle(enumIndex(lw, "none", "hidden", "solid", "dotted", "dashed", "double", "groove", "ridge", "inset", "outset"))
+			default:
+				if l, ok := ParseLength(pxify(tk, u, true)); ok && l.Kind == LengthPx {
+					w = l.Px
+				} else if c, ok := cssColor(tk, st.Color); ok {
+					color, hasColor = c, true
+				}
+			}
+		}
+		for _, i := range sides {
+			st.BorderStyle[i] = style
+			st.BorderWidth[i] = 0
+			if style != BorderNone && style != BorderHidden {
+				st.BorderWidth[i] = snapBorder(w, dpr)
+			}
+			if hasColor {
+				st.BorderColor[i] = color
+			} else {
+				st.BorderColor[i] = st.Color
+			}
+		}
+	}
+}
