@@ -1,7 +1,6 @@
 package raster
 
 import (
-	"image/color"
 	"math"
 	"sort"
 
@@ -232,6 +231,3 @@ func newGradientBrushInv(g *onerender.Gradient, st []onerender.GradientStop, inv
 	b.inv = inv
 	return b
 }
-
-// solidBrush returns a solid brush of c.
-func solidBrush(c color.NRGBA) oneimage.Brush { return oneimage.SolidBrush(c) }

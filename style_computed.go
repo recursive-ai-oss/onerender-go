@@ -10,7 +10,7 @@ import (
 // parseComputed fills st from the values onehtml's cascade computed. Values
 // it cannot read keep their initial value.
 func parseComputed(st *Style, cs *onehtml.ComputedStyle, dpr float64) {
-	parseComputedWith(st, cs, cs.Get, dpr)
+	parseComputedWith(st, cs, sheetRelative(cs), dpr)
 }
 
 // parseComputedWith is parseComputed reading values through get, so that a
@@ -450,8 +450,10 @@ func parseFamilyList(s string) []string {
 	return out
 }
 
-// parseColor reads the rgb(), rgba() and color(srgb) forms of getComputedStyle;
-// other forms give opaque black until paint resolves them.
+// parseColor reads the rgb(), rgba() and color(srgb) forms of getComputedStyle
+// directly and every other form (lab, lch, oklab, oklch, hwb, color() in other
+// spaces) through the color converter, which maps it to sRGB; a value neither
+// reads is opaque black.
 func parseColor(s string) Color {
 	s = trimSpace(s)
 	if s == "transparent" {
@@ -465,6 +467,12 @@ func parseColor(s string) Color {
 		}
 	}
 	if open < 0 || s[len(s)-1] != ')' {
+		return Color{0, 0, 0, 1}
+	}
+	if name := s[:open]; name != "rgb" && name != "rgba" && !(name == "color" && hasPrefix(s[open+1:], "srgb ")) {
+		if c, ok := cssColor(s, Color{0, 0, 0, 1}); ok {
+			return c
+		}
 		return Color{0, 0, 0, 1}
 	}
 	name, body := s[:open], s[open+1:len(s)-1]

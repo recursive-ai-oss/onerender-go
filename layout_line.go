@@ -2,6 +2,7 @@ package onerender
 
 import (
 	"math"
+	"slices"
 	"sort"
 )
 
@@ -51,6 +52,7 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		rtl = pa.dirLevel() == 1
 	}
 
+	var belowLine []int // block-level absolute boxes that sit under this line
 	// Content and trailing trim.
 	hasContent := forced
 	for k := range A {
@@ -643,6 +645,13 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 				if a.level&1 == 1 {
 					ax = r
 				}
+				// ... and below the text that came before it on the line.
+				for _, p := range A[:k] {
+					if p.kind == aText || p.kind == aAtomic {
+						belowLine = append(belowLine, len(out.abs))
+						break
+					}
+				}
 			}
 			out.abs = append(out.abs, absRec{box: it.box, x: ax, y: lineTop, fixed: fx, rtl: a.level&1 == 1, cb: pa.inlineCB(a.item, fx)})
 		default:
@@ -651,6 +660,23 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		if a.kind != aText {
 			flushText()
 		}
+	}
+	// Inline boxes were attached ahead of the leaves; paint order follows the
+	// order across the line (CSS 2.2 appendix E, 7.2.1.4), so each parent's
+	// children go left to right. The sort is stable, so pieces at one
+	// position keep their order.
+	byX := func(a, b *Fragment) int {
+		switch {
+		case a.absX < b.absX:
+			return -1
+		case a.absX > b.absX:
+			return 1
+		}
+		return 0
+	}
+	slices.SortStableFunc(lineFrag.Children, byX)
+	for _, idx := range boxOrder {
+		slices.SortStableFunc(frags[idx].Children, byX)
 	}
 	// Convert absolute positions to relative ones, innermost first.
 	var conv func(f *Fragment, ox, oy float64)
@@ -670,7 +696,7 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 				if ch.Kind == FragInline || ch.Kind == FragBox {
 					// position: relative moves an inline box or an inline-level
 					// block and what it holds (CSS 2.2 section 9.4.3).
-					relH := 0.0
+					relH := -1.0 // not specified
 					if in.cbHDef {
 						relH = in.cbH
 					}
@@ -716,6 +742,10 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 			}
 		}
 	}
+	for _, idx := range belowLine {
+		out.abs[idx].y = lineTop + lineH
+	}
+	lineFrag.baseline = base // a list marker aligns with the first line's
 	res.frag = lineFrag
 	res.height = lineH
 	res.baseline = base
@@ -738,8 +768,18 @@ func floatMarginW(b *Box, e edgeSet, c *layoutCtx, in inlineIn) float64 {
 		return cw + e.bpH() + e.ml + e.mr
 	}
 	fin := flowIn{bfc: &bfcState{}, cbX: 0, cbW: in.w, cbH: in.cbH, cbHDef: in.cbHDef, shrink: true, dir: in.dir}
-	bw, ml, mr := c.resolveInlineSize(b, &e, &fin, true)
-	return bw + math.Max(ml, 0) + math.Max(mr, 0)
+	bw, _, _ := c.resolveInlineSize(b, &e, &fin, true)
+	// A float's margins are what they say; an auto margin is zero (CSS 2.2
+	// section 10.3.5). The over-constrained rule of a block in a
+	// right-to-left container must not stretch them.
+	ml, mr := e.ml, e.mr
+	if e.mlAuto {
+		ml = 0
+	}
+	if e.mrAuto {
+		mr = 0
+	}
+	return bw + ml + mr
 }
 
 // addRunHy appends the glyphs of atom a, clipped to [s,e), to a text fragment;

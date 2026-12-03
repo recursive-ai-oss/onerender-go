@@ -43,6 +43,12 @@ func (p *Page) LoadDocument(doc *onehtml.Document, opts ...onehtml.StyleOption) 
 	} else {
 		p.styleOpts = append(p.styleOpts, onehtml.WithUserStylesheet(formSheet))
 	}
+	if p.opts.BaseURL != "" {
+		p.styleOpts = append(p.styleOpts, onehtml.WithBaseURL(p.opts.BaseURL))
+	}
+	if p.opts.Resources != nil {
+		p.styleOpts = append(p.styleOpts, onehtml.WithStylesheetResolver(p.opts.Resources))
+	}
 	if css := registeredInitials(doc); css != "" {
 		p.styleOpts = append(p.styleOpts, onehtml.WithUserStylesheet(css))
 		p.userFrom++

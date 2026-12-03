@@ -63,17 +63,27 @@ func (p *Page) collectFontFaces() {
 		env.ColorScheme = "dark"
 	}
 	var sig strings.Builder
-	for _, sh := range p.doc.Stylesheets() {
+	full := false
+	// addSheet takes the @font-face rules of one sheet; base is the address
+	// the sheet's relative urls resolve against (empty for a style element,
+	// whose urls follow the document).
+	addSheet := func(sh *onehtml.Stylesheet, base string) {
 		for r := range sh.Rules() {
-			if r.Selector() != "@font-face" || !atRulesApply(r.AtRules(), env) {
+			if full || r.Selector() != "@font-face" || !atRulesApply(r.AtRules(), env) {
 				continue
 			}
 			if len(fs.doc) >= MaxFaces {
 				p.limitHit("font faces")
+				full = true
 				return
 			}
 			if d, ok := parseFontFaceRule(r); ok {
-				sig.WriteString(r.Selector())
+				for i := range d.srcs {
+					if base != "" && !d.srcs[i].isLocal {
+						d.srcs[i].url = resolveRef(base, d.srcs[i].url)
+					}
+				}
+				sig.WriteString(base + r.Selector())
 				for decl := range r.Declarations() {
 					sig.WriteString(decl.Name + ":" + decl.Value + ";")
 				}
@@ -85,6 +95,23 @@ func (p *Page) collectFontFaces() {
 				}
 				fs.docBy[d.family] = append(fs.docBy[d.family], d)
 			}
+		}
+	}
+	for _, sh := range p.doc.Stylesheets() {
+		addSheet(sh, "")
+	}
+	// Linked and imported sheets come through the resolver; the cascade
+	// reports each by address.
+	for _, info := range p.styles.Sheets() {
+		if info.URL == "" || info.Origin != onehtml.OriginAuthor {
+			continue
+		}
+		b, _, ok := p.resource(info.URL)
+		if !ok {
+			continue
+		}
+		if sh, err := onehtml.ParseStylesheet(b); err == nil {
+			addSheet(sh, info.URL)
 		}
 	}
 	fs.sig = sig.String()

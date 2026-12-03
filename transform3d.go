@@ -95,7 +95,7 @@ func parseTransform4(s string, w, h float64) (mat4, bool) {
 		if j >= len(s) {
 			return m, false
 		}
-		name := s[i:j]
+		name := asciiLower(s[i:j])
 		depth, k := 0, j
 		for ; k < len(s); k++ {
 			if s[k] == '(' {
@@ -152,11 +152,11 @@ func transformFunc4(name string, a []string, w, h float64) (mat4, bool) {
 		return translate4(lenOf(0, w), lenOf(1, h), 0), true
 	case "translate3d":
 		return translate4(lenOf(0, w), lenOf(1, h), lenOf(2, 0)), true
-	case "translateX":
+	case "translatex":
 		return translate4(lenOf(0, w), 0, 0), true
-	case "translateY":
+	case "translatey":
 		return translate4(0, lenOf(0, h), 0), true
-	case "translateZ":
+	case "translatez":
 		return translate4(0, 0, lenOf(0, 0)), true
 	case "scale":
 		sx := num(0, 1)
@@ -167,34 +167,34 @@ func transformFunc4(name string, a []string, w, h float64) (mat4, bool) {
 		m := identity4
 		m[0], m[5], m[10] = num(0, 1), num(1, 1), num(2, 1)
 		return m, true
-	case "scaleX":
+	case "scalex":
 		m := identity4
 		m[0] = num(0, 1)
 		return m, true
-	case "scaleY":
+	case "scaley":
 		m := identity4
 		m[5] = num(0, 1)
 		return m, true
-	case "scaleZ":
+	case "scalez":
 		m := identity4
 		m[10] = num(0, 1)
 		return m, true
-	case "rotate", "rotateZ":
+	case "rotate", "rotatez":
 		r, ok := angle(0)
 		return rotate4(0, 0, 1, r), ok
-	case "rotateX":
+	case "rotatex":
 		r, ok := angle(0)
 		return rotate4(1, 0, 0, r), ok
-	case "rotateY":
+	case "rotatey":
 		r, ok := angle(0)
 		return rotate4(0, 1, 0, r), ok
 	case "rotate3d":
 		r, ok := angle(3)
 		return rotate4(num(0, 0), num(1, 0), num(2, 0), r), ok
-	case "skew", "skewX", "skewY":
+	case "skew", "skewx", "skewy":
 		m := identity4
 		ax, ok := angle(0)
-		if name == "skewY" {
+		if name == "skewy" {
 			m[1] = math.Tan(ax)
 			return m, ok
 		}
@@ -248,7 +248,8 @@ func transformFunc4(name string, a []string, w, h float64) (mat4, bool) {
 // uses3D reports whether a computed transform list holds a function that
 // leaves the plane or a perspective.
 func uses3D(s string) bool {
-	for _, k := range []string{"perspective", "rotateX", "rotateY", "rotate3d", "translateZ", "translate3d", "scale3d", "scaleZ", "matrix3d"} {
+	s = asciiLower(s)
+	for _, k := range []string{"perspective", "rotatex", "rotatey", "rotate3d", "translatez", "translate3d", "scale3d", "scalez", "matrix3d"} {
 		if indexOf(s, k) >= 0 {
 			return true
 		}

@@ -92,6 +92,12 @@ type renderer struct {
 
 	bounds []onerender.Rect // union of descendants' root bounds per push item
 	layerB []onerender.Rect // union of descendants' layer bounds per push item
+	// blenders[i] counts the items before i that read what is beneath them
+	// (blend modes, backdrop filters); an isolated group needs its own
+	// layer only when one of them sits inside it.
+	blenders []int32
+	// anyBlend is set when a group has a blend mode.
+	anyBlend bool
 
 	dev      m32 // local space to the current layer's pixels
 	devValid bool
@@ -136,8 +142,80 @@ func drawList(img *image.NRGBA, view image.Rectangle, l *onerender.DisplayList, 
 		}
 	}()
 	r.prepare()
+	if r.anyBlend {
+		// Compositing 1 section 3.1: the page is an isolated group, so a
+		// blend mode sees a transparent backdrop, not the colour the
+		// surface was cleared to. Draw into a clear layer and lay it over
+		// the surface. The layer holds 8-bit straight colour, which rounds
+		// partly covered pixels differently from drawing onto the surface,
+		// so only the pixels a blend can reach come from the layer; the
+		// rest are drawn directly.
+		blendArea := r.blendArea()
+		var init []uint8
+		if !blendArea.Eq(view) {
+			init = append([]uint8(nil), img.Pix...)
+		}
+		if ly, cost := r.newLayer(view); ly != nil {
+			r.setLayer(ly)
+			r.run()
+			r.live -= cost
+			r.setLayer(r.surf.crop(view))
+			r.st = state{m: oneimage.IdentityMatrix, clip: clipState{rect: view}}
+			r.composite(ly, 1, onerender.BlendNormal)
+		}
+		if r.err != nil || init == nil || blendArea.Empty() {
+			if init != nil && r.err == nil {
+				copy(img.Pix, init)
+				return r.direct(img, pm, view, l, opts)
+			}
+			return r.err
+		}
+		saved := make([]uint8, 0, blendArea.Dy()*blendArea.Dx()*4)
+		for y := blendArea.Min.Y; y < blendArea.Max.Y; y++ {
+			o := img.PixOffset(blendArea.Min.X, y)
+			saved = append(saved, img.Pix[o:o+blendArea.Dx()*4]...)
+		}
+		copy(img.Pix, init)
+		if err := r.direct(img, pm, view, l, opts); err != nil {
+			return err
+		}
+		for i, y := 0, blendArea.Min.Y; y < blendArea.Max.Y; i, y = i+1, y+1 {
+			o := img.PixOffset(blendArea.Min.X, y)
+			copy(img.Pix[o:o+blendArea.Dx()*4], saved[i*blendArea.Dx()*4:])
+		}
+		return nil
+	}
 	r.run()
 	return r.err
+}
+
+// direct draws the list onto the surface without the page group.
+func (r *renderer) direct(img *image.NRGBA, pm *oneimage.Pixmap, view image.Rectangle, l *onerender.DisplayList, opts *Options) error {
+	d := &renderer{l: l, opt: opts, dpr: opts.dpr(), view: view, maxLive: opts.maxLayer()}
+	d.surf = &layer{pm: pm, w: img.Rect.Dx(), h: img.Rect.Dy()}
+	d.cur = d.surf.crop(view)
+	d.st = state{m: oneimage.IdentityMatrix, clip: clipState{rect: view}}
+	d.prepare()
+	d.anyBlend = false
+	d.run()
+	return d.err
+}
+
+// blendArea is the device rectangle of the pixels a blend mode can change:
+// the union of the extents of the blending groups, grown a little for edge
+// coverage, within the view.
+func (r *renderer) blendArea() image.Rectangle {
+	var u image.Rectangle
+	for i, it := range r.l.Items() {
+		if it.Kind == onerender.ItemPushGroup && it.Blend != onerender.BlendNormal {
+			rc := r.deviceRect(r.bounds[i])
+			if rc.Empty() {
+				continue
+			}
+			u = u.Union(rc.Inset(-2))
+		}
+	}
+	return u.Intersect(r.view)
 }
 
 // prepare computes the extent of every scope from its items.
@@ -145,8 +223,16 @@ func (r *renderer) prepare() {
 	items := r.l.Items()
 	r.bounds = make([]onerender.Rect, len(items))
 	r.layerB = make([]onerender.Rect, len(items))
+	r.blenders = make([]int32, len(items)+1)
 	for i := range items {
 		it := &items[i]
+		r.blenders[i+1] = r.blenders[i]
+		if (it.Kind == onerender.ItemPushGroup && it.Blend != onerender.BlendNormal) || it.Kind == onerender.ItemBackdropFilter {
+			r.blenders[i+1]++
+			if it.Kind == onerender.ItemPushGroup {
+				r.anyBlend = true
+			}
+		}
 		switch {
 		case it.Kind.IsPush():
 		case it.Kind.IsPop():
@@ -222,12 +308,6 @@ func (r *renderer) devM() m32 {
 		r.sync()
 	}
 	return r.dev
-}
-
-// toRoot maps a local point to root CSS px.
-func (r *renderer) toRoot(x, y float64) (float64, float64) {
-	p := r.st.m.Apply(oneimage.Vec2{X: x, Y: y})
-	return p.X, p.Y
 }
 
 // localBounds returns the device-pixel bounds (surface coordinates) of a

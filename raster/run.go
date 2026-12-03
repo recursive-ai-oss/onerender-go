@@ -85,7 +85,7 @@ func (r *renderer) open(i int, it *onerender.Item) bool {
 			return false
 		}
 		f.opacity, f.blend = it.Opacity, it.Blend
-		if it.Opacity >= 1 && it.Blend == onerender.BlendNormal {
+		if it.Opacity >= 1 && it.Blend == onerender.BlendNormal && !r.blendsInside(i, it) {
 			r.push(f)
 			return true
 		}
@@ -113,6 +113,17 @@ func (r *renderer) open(i int, it *onerender.Item) bool {
 		return r.openLayerIn(f, mf.region, mf.lay)
 	}
 	return false
+}
+
+// blendsInside reports whether a blending item sits inside the scope opened at
+// i. Compositing 1 section 3.1: an isolated group blends its contents against
+// a transparent backdrop, not against what the page painted before it.
+func (r *renderer) blendsInside(i int, it *onerender.Item) bool {
+	m := int(it.Match)
+	if m <= i || m >= len(r.blenders) {
+		return false
+	}
+	return r.blenders[m] > r.blenders[i+1]
 }
 
 func (r *renderer) groupRegion(i int) image.Rectangle {
