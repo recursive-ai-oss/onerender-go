@@ -918,6 +918,11 @@ func (c *layoutCtx) addRun(f *Fragment, a *atom, s, e int, prepended, hyphen boo
 			return
 		}
 	}
+	if cap(f.Runs) == 0 {
+		// Room for a few runs at once: a pooled fragment keeps the list, so
+		// growing it one run at a time would keep allocating as lines change.
+		f.Runs = make([]*GlyphRun, 0, 4)
+	}
 	f.Runs = append(f.Runs, run)
 }
 
