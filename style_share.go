@@ -35,9 +35,10 @@ var styleClassVerify bool
 // styleClassSame, set by tests, compares two styles deeply (NaN equals NaN).
 var styleClassSame func(a, b *Style) bool
 
-// computedShared returns the typed style of element n as ComputedFrom would,
-// reusing the style of an earlier element of the same class.
-func (p *Page) computedShared(n onehtml.Node, cs *onehtml.ComputedStyle) *Style {
+// classOf finds the class of element n. It returns the class id and the
+// shared template to copy, or, when the element has no class or no template
+// yet, own: a style parsed in full for this element alone.
+func (p *Page) classOf(n onehtml.Node, cs *onehtml.ComputedStyle) (id uint32, tmpl, own *Style) {
 	idx := n.Index()
 	p.growDOM(idx)
 	for len(p.clsOf) <= idx {
@@ -53,15 +54,16 @@ func (p *Page) computedShared(n onehtml.Node, cs *onehtml.ComputedStyle) *Style 
 	}
 	if parent == styleClassNone {
 		p.clsOf[idx] = styleClassNone
-		return ComputedFrom(cs, p.opts.DevicePixelRatio)
+		return styleClassNone, nil, ComputedFrom(cs, p.opts.DevicePixelRatio)
 	}
-	var kb strings.Builder
-	kb.WriteString(strconv.FormatUint(uint64(parent), 10))
-	kb.WriteByte(0)
-	kb.WriteString(n.Name())
-	kb.WriteByte(0)
+	// The key is built in a reused buffer; a lookup converts it without
+	// copying, and only a new class keeps a string.
+	kb := strconv.AppendUint(p.keyBuf[:0], uint64(parent), 10)
+	kb = append(kb, 0)
+	kb = append(kb, n.Name()...)
+	kb = append(kb, 0)
 	if a, ok := n.Attribute("lang"); ok {
-		kb.WriteString(a.Value())
+		kb = append(kb, a.Value()...)
 	}
 	sheetRel := false
 	for _, name := range cs.DeclaredProperties() {
@@ -70,35 +72,33 @@ func (p *Page) computedShared(n onehtml.Node, cs *onehtml.ComputedStyle) *Style 
 			sheetRel = true // a sheet-relative address: the class cannot say which sheet
 			break
 		}
-		kb.WriteByte(0)
-		kb.WriteString(name)
-		kb.WriteByte(1)
-		kb.WriteString(v)
+		kb = append(kb, 0)
+		kb = append(kb, name...)
+		kb = append(kb, 1)
+		kb = append(kb, v...)
 	}
 	if !sheetRel {
 		// Custom properties are read for the host scope; the rest do not reach
 		// the typed style.
-		kb.WriteByte(2)
-		kb.WriteString(cs.Get("--host-scope"))
+		kb = append(kb, 2)
+		kb = append(kb, cs.Get("--host-scope")...)
 	}
+	p.keyBuf = kb
 	if sheetRel {
 		p.clsOf[idx] = p.nextClass()
-		return ComputedFrom(cs, p.opts.DevicePixelRatio)
+		return styleClassNone, nil, ComputedFrom(cs, p.opts.DevicePixelRatio)
 	}
-	key := kb.String()
-	if c, ok := p.classes[key]; ok {
+	if c, ok := p.classes[string(kb)]; ok {
 		p.clsOf[idx] = c.id
-		st := new(Style)
-		*st = *c.st
 		if styleClassVerify {
-			if full := ComputedFrom(cs, p.opts.DevicePixelRatio); styleClassSame != nil && !styleClassSame(full, st) {
-				panic("style class copy differs from a full parse: " + strings.ReplaceAll(key, "\x00", "|"))
+			if full := ComputedFrom(cs, p.opts.DevicePixelRatio); styleClassSame != nil && !styleClassSame(full, c.st) {
+				panic("style class copy differs from a full parse: " + strings.ReplaceAll(string(kb), "\x00", "|"))
 			}
 		}
-		return st
+		return c.id, c.st, nil
 	}
 	st := ComputedFrom(cs, p.opts.DevicePixelRatio)
-	id := p.nextClass()
+	id = p.nextClass()
 	p.clsOf[idx] = id
 	if len(p.classes) < styleClassMax {
 		if p.classes == nil {
@@ -106,8 +106,20 @@ func (p *Page) computedShared(n onehtml.Node, cs *onehtml.ComputedStyle) *Style 
 		}
 		tmpl := new(Style)
 		*tmpl = *st
-		p.classes[key] = styleClass{id: id, st: tmpl}
+		p.classes[string(kb)] = styleClass{id: id, st: tmpl}
 	}
+	return id, nil, st
+}
+
+// computedShared returns the typed style of element n as ComputedFrom would,
+// reusing the style of an earlier element of the same class.
+func (p *Page) computedShared(n onehtml.Node, cs *onehtml.ComputedStyle) *Style {
+	_, tmpl, own := p.classOf(n, cs)
+	if own != nil {
+		return own
+	}
+	st := new(Style)
+	*st = *tmpl
 	return st
 }
 
@@ -117,4 +129,98 @@ func (p *Page) nextClass() uint32 {
 	}
 	p.classSeq++
 	return p.classSeq
+}
+
+// Final styles. The adjustments made after the class template (language,
+// presentational hints, line-height and font fixes) read the element's tag and
+// attributes, its parent's final style and, for table cells, the table's
+// attributes. Elements of a plain tag that agree on all of those get the same
+// final style, so they share one read-only Style instead of a copy of a few
+// kilobytes each. Nothing writes to a node's Style after it is set.
+
+type finalStyle struct {
+	id uint32
+	st *Style
+}
+
+// finalSharable says whether elements of the tag may share a final style:
+// plain content and table structure, never a form control, a replaced
+// element or a tag whose hints read more than its own attributes.
+func finalSharable(name string) bool {
+	switch name {
+	case "tr", "td", "th", "tbody", "thead", "tfoot", "div", "span", "p", "li", "ul", "ol", "dl", "dt", "dd",
+		"h1", "h2", "h3", "h4", "h5", "h6", "b", "i", "u", "em", "strong", "code", "pre", "small", "sub", "sup",
+		"section", "article", "header", "footer", "nav", "main", "aside", "blockquote", "a", "label", "br":
+		return true
+	}
+	return false
+}
+
+// attrIgnored says an attribute no style adjustment reads.
+func attrIgnored(name string) bool {
+	switch name {
+	case "id", "class", "style", "title", "href", "lang":
+		return true
+	}
+	return len(name) > 5 && (name[:5] == "data-" || name[:5] == "aria-")
+}
+
+// finalKey builds the key of n's final style into p.keyBuf and reports
+// whether n may share one.
+func (p *Page) finalKey(n onehtml.Node, cid uint32, parent NodeID) bool {
+	if p.pseudoRules || cid <= styleClassNoElem+1 {
+		return false
+	}
+	name := n.Name()
+	if !finalSharable(name) {
+		return false
+	}
+	pn := n.Parent()
+	if !pn.Valid() || pn.Kind() != onehtml.ElementNode {
+		return false
+	}
+	pi := pn.Index()
+	if pi >= len(p.finOf) || p.finOf[pi] == 0 || pi >= len(p.domNode) || p.domNode[pi] != parent {
+		return false
+	}
+	kb := strconv.AppendUint(p.keyBuf[:0], uint64(cid), 10)
+	kb = append(kb, 0)
+	kb = strconv.AppendUint(kb, uint64(p.finOf[pi]), 10)
+	for a := range n.Attrs() {
+		an := a.Name()
+		if attrIgnored(an) {
+			continue
+		}
+		kb = append(kb, 0)
+		kb = append(kb, an...)
+		kb = append(kb, 1)
+		kb = append(kb, a.Value()...)
+	}
+	if name == "td" || name == "th" {
+		kb = append(kb, 2)
+		if t, ok := tableAncestor(n); ok {
+			for _, an := range [...]string{"cellpadding", "border"} {
+				if v, ok := t.Get(an); ok {
+					kb = append(kb, 0)
+					kb = append(kb, an...)
+					kb = append(kb, 1)
+					kb = append(kb, v...)
+				}
+			}
+		}
+	}
+	p.keyBuf = kb
+	return true
+}
+
+func (p *Page) setFinal(idx int, id uint32) {
+	for len(p.finOf) <= idx {
+		p.finOf = append(p.finOf, 0)
+	}
+	p.finOf[idx] = id
+}
+
+func (p *Page) nextFinal() uint32 {
+	p.finSeq++
+	return p.finSeq
 }

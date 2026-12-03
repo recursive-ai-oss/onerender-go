@@ -3,6 +3,7 @@ package pdf
 import (
 	"math"
 	"sort"
+	"strings"
 
 	"recursiveai.org/go/onerender"
 )
@@ -103,7 +104,25 @@ func (e *emitter) text(i int, it *onerender.Item) {
 		e.useGS(a, a, "")
 	}
 	e.setFill(r.Color)
-	if r.Text != "" {
+	// The font's ToUnicode map already gives the run's text when every glyph
+	// carries its own non-empty cluster, in reading order, and the map agrees
+	// with each of them; only other runs (ligatures, reordered or dropped
+	// glyphs) need ActualText.
+	actual := r.Text != ""
+	if actual && shown == len(ids) {
+		var joined strings.Builder
+		same := true
+		for k, g := range ids {
+			e.w.fonts.code(f, g, texts[k])
+			if texts[k] == "" || !e.w.fonts.agrees(f, g, texts[k]) {
+				same = false
+				break
+			}
+			joined.WriteString(texts[k])
+		}
+		actual = !same || joined.String() != r.Text
+	}
+	if actual {
 		e.c.raw("/Span <</ActualText <FEFF")
 		for _, u := range encodeUTF16(r.Text) {
 			e.c.raw(hexWord(u))
@@ -156,7 +175,7 @@ func (e *emitter) text(i int, it *onerender.Item) {
 		e.c.raw("] TJ\n")
 	}
 	e.c.raw("ET\n")
-	if r.Text != "" {
+	if actual {
 		e.c.raw("EMC\n")
 	}
 	if a < 0.9999 {

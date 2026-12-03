@@ -4,12 +4,19 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"runtime"
 	"strings"
 
 	"recursiveai.org/go/onehtml"
 	"recursiveai.org/go/onerender"
 	_ "recursiveai.org/go/onerender/defaultfonts" // the default fonts register themselves
 )
+
+// releasePages is the page count from which the pages are written after a
+// collection: by then the layout the page released is a large share of the
+// heap, and the collector would otherwise let the writing phase grow to twice
+// what it held at the end of layout.
+const releasePages = 32
 
 // HTML lays out html with the extra author style sheet css (either may be
 // empty) as paged media and writes it to out as a tagged PDF: the one-call
@@ -80,6 +87,12 @@ func HTMLContext(ctx context.Context, out io.Writer, html, css string, o Options
 	}
 	if pd.Truncated {
 		return Result{}, fmt.Errorf("%w: the document needs more than %d pages", ErrMaxPages, max)
+	}
+	// The pages hold their own fragments; what the page keeps of its layout is
+	// no longer needed, and for a long document it is most of the memory.
+	p.ReleaseLayout()
+	if len(pd.Pages) >= releasePages {
+		runtime.GC()
 	}
 	wo := o
 	wo.Images = p

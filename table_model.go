@@ -633,7 +633,7 @@ func (c *layoutCtx) resolveCollapsedBorders(m *tblModel) bool {
 		if cl.box.bordOv == nil || *cl.box.bordOv != ov {
 			o := ov
 			cl.box.bordOv = &o
-			cl.box.cache.valid, cl.box.cache2.valid = false, false
+			cl.box.dropCaches()
 			cl.box.intr.valid = false
 		}
 	}

@@ -383,6 +383,7 @@ func (e *emitter) conicFill(it *onerender.Item, g *onerender.Gradient, stops []o
 			e.useGS(col[3], col[3], "")
 		}
 		e.c.op("rg", col[0], col[1], col[2])
+		e.fillSet = false
 		e.c.polyOp([][2]float64{{cx, cy}, p0, p1})
 		e.c.op("f")
 		if col[3] < 0.9999 {

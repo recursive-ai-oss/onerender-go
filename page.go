@@ -114,6 +114,8 @@ type Page struct {
 	// vpDep says the document can depend on the viewport size; vpStale that
 	// the cascade was made for an older size, which no style reads.
 	vpDep, vpStale bool
+	// invDep says some declaration may be invalid at computed-value time.
+	invDep bool
 	// pseudoRules says an author rule styles a pseudo-element.
 	pseudoRules bool
 	// userFrom is where the options the caller gave start in styleOpts.
@@ -136,6 +138,12 @@ type Page struct {
 	clsOf     []uint32
 	classes   map[string]styleClass
 	classSeq  uint32
+	// finOf is the final style id of each DOM element, finals maps a final
+	// key to the style elements share, keyBuf is scratch for both keys.
+	finOf  []uint32
+	finals map[string]finalStyle
+	finSeq uint32
+	keyBuf []byte
 	styleOpts []onehtml.StyleOption
 
 	nodeFrags        [][]fragRect
@@ -408,6 +416,50 @@ func (p *Page) viewportScroll(f *Fragment, room barRoom, bars barSet, ox, oy Ove
 	sd.needV = sd.sh > sd.ch+scrollEps
 	sd.needH = sd.sw > sd.cw+scrollEps
 	return sd
+}
+
+// ReleaseLayout frees what the page keeps of its last layout so that a host
+// that only reads its results holds less memory: the fragments, the cached
+// layouts of the boxes, the table models and the working memory of layout.
+// Paged documents the page made stay valid and can still be painted. The page
+// itself is left dirty: the next layout, query or paint starts from scratch
+// and gives the same result a full layout would, at the cost of laying
+// everything out again. Release after the last use of the layout; it is not
+// meant for a page that is edited and laid out again and again.
+//
+// A [Fragment] obtained before the call stays readable but no longer
+// describes the page.
+func (p *Page) ReleaseLayout() {
+	if p.rootBox != nil {
+		stack := []*Box{p.rootBox}
+		for len(stack) > 0 {
+			b := stack[len(stack)-1]
+			stack = stack[:len(stack)-1]
+			b.cache, b.cache2, b.tmemo, b.tmodel = nil, nil, nil, nil
+			stack = append(stack, b.Children...)
+			if b.marker != nil {
+				stack = append(stack, b.marker)
+			}
+		}
+	}
+	for _, b := range p.boxOf {
+		if b != nil {
+			b.cache, b.cache2, b.tmemo, b.tmodel = nil, nil, nil, nil
+		}
+	}
+	p.fpool = fragPool{off: p.fpool.off, poison: p.fpool.poison}
+	if p.root != nil {
+		// A paint of a paged document still reads the root's box and node.
+		stub := &Fragment{Kind: p.root.Kind, Node: p.root.Node, Box: p.root.Box, W: p.root.W, H: p.root.H}
+		p.root = stub
+	}
+	p.nodeFrags, p.indexed = nil, false
+	p.lctx, p.paras = nil, nil
+	p.laidOut = false
+	p.tree.dirty = true
+	if p.rootBox != nil {
+		p.rootBox.markDirty()
+	}
 }
 
 // Root returns the fragment of the root element, laying the page out first

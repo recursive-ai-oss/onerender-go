@@ -20,6 +20,9 @@ type fontSink interface {
 	// code records that face f shows glyph gid for the cluster text and
 	// returns the two-byte string code to write for it.
 	code(f *onerender.FontFace, gid uint16, text string) uint16
+	// agrees reports whether the ToUnicode map of face f gives glyph gid the
+	// text.
+	agrees(f *onerender.FontFace, gid uint16, text string) bool
 	// width returns the advance of the glyph in thousandths of the font size,
 	// as the font object will state it.
 	width(f *onerender.FontFace, gid uint16) float64
@@ -105,6 +108,11 @@ func (p *plainFonts) code(f *onerender.FontFace, gid uint16, text string) uint16
 		s.text[gid] = text
 	}
 	return gid
+}
+
+func (p *plainFonts) agrees(f *onerender.FontFace, gid uint16, text string) bool {
+	s := p.sets[f]
+	return s != nil && s.text[gid] == text
 }
 
 func (p *plainFonts) width(f *onerender.FontFace, gid uint16) float64 {

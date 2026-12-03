@@ -82,7 +82,7 @@ func (c *layoutCtx) layoutBlock(b *Box, in flowIn) blockOut {
 	// tried.
 	entry := b.bars
 	bars := forced
-	if b.clean() && b.cache.valid {
+	if b.clean() && b.cache != nil && b.cache.valid {
 		// Nothing changed in the box: its last layout is the answer if the
 		// constraints are the same, and it was reached the same way.
 		bars = barSet{v: forced.v || auto.v && entry.v, h: forced.h || auto.h && entry.h}
@@ -158,13 +158,13 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 	key := cacheKey{cbW: in.cbW, cbH: in.cbH, cbHDef: in.cbHDef, fixedW: in.fixedW, fixedH: in.fixedH, hasFixedW: in.hasFixedW, hasFixedH: in.hasFixedH, shrink: in.shrink, indef: in.cbWIndef, strut: in.strut, dir: in.dir, pctW: in.pct(), bars: bars, autoH: in.autoH, first: in.first, sub: c.subSig(b), wa: parentWebkit(b)}
 	wasClean := b.clean()
 	if wasClean && (bfcRoot || len(in.bfc.floats) == 0) && st.Clear == ClearNone && len(c.fq) == 0 {
-		for _, ca := range [2]*layoutCache{&b.cache, &b.cache2} {
-			if ca.valid && ca.key == key {
+		for _, ca := range [2]*layoutCache{b.cache, b.cache2} {
+			if ca != nil && ca.valid && ca.key == key {
 				return c.fromCache(ca, in)
 			}
 		}
-		for _, ca := range [2]*layoutCache{&b.cache, &b.cache2} {
-			if ca.valid && c.heightReusable(b, ca, key, &in) {
+		for _, ca := range [2]*layoutCache{b.cache, b.cache2} {
+			if ca != nil && ca.valid && c.heightReusable(b, ca, key, &in) {
 				return c.fromCache(ca, in)
 			}
 		}
@@ -811,16 +811,22 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 	}
 
 	// Cache. Floats a block adds to a shared context are replayed.
-	if b.cache.valid && wasClean {
+	if b.cache != nil && b.cache.valid && wasClean {
 		// The layout before this one stays: a flex or grid item is laid out
 		// to measure and again to place, and both answers get asked for again.
 		// Only a layout of unchanged content stays; once something below
 		// changed, the older answer is wrong for every key.
-		b.cache2 = b.cache
-	} else {
+		if b.cache2 == nil {
+			b.cache2 = new(layoutCache)
+		}
+		*b.cache2 = *b.cache
+	} else if b.cache2 != nil {
 		b.cache2.valid = false
 	}
-	b.cache = layoutCache{valid: true, key: key, frag: boxFrag, dx: bx - in.cbX, dTop: by - in.y, dBot: by + bh - in.y, endStrut: endStrut, through: through, cleared: cleared, hFree: !hDef, hSpec: hDef && st.AspectRatio == 0, pctDep: c.indef != indefBefore, hUse: c.hUse != hUseBefore, pending: escaped}
+	if b.cache == nil {
+		b.cache = new(layoutCache)
+	}
+	*b.cache = layoutCache{valid: true, key: key, frag: boxFrag, dx: bx - in.cbX, dTop: by - in.y, dBot: by + bh - in.y, endStrut: endStrut, through: through, cleared: cleared, hFree: !hDef, hSpec: hDef && st.AspectRatio == 0, pctDep: c.indef != indefBefore, hUse: c.hUse != hUseBefore, pending: escaped}
 	if !bfcRoot {
 		if floatsBefore == 0 && len(in.bfc.floats) > 0 {
 			b.cache.floats = append([]floatRec(nil), in.bfc.floats...)

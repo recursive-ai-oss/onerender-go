@@ -178,6 +178,20 @@ func (p *Page) leaderStyle(parent *Style, key leaderKey) *Style {
 // 3: a leader takes the space between the content before and after it).
 func (p *Page) fitLeaders(ps *pagedState) bool {
 	t := p.tree
+	// Most documents have no leader; the fragment index is built only for
+	// one that does.
+	any := false
+	for i := range t.nodes {
+		if n := &t.nodes[i]; n.kind == NodeElement && n.tag == "span" {
+			if _, ok := t.Attr(NodeID(i), "data-leader"); ok {
+				any = true
+				break
+			}
+		}
+	}
+	if !any {
+		return false
+	}
 	frags := p.fragIndex()
 	groups := map[*Fragment][]NodeID{}
 	var order []*Fragment

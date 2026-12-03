@@ -51,7 +51,7 @@ func (c *layoutCtx) tablePrepare(b *Box) *tblModel {
 			cb.collB = nil
 			if cb.bordOv != nil {
 				cb.bordOv = nil
-				cb.cache.valid, cb.cache2.valid = false, false
+				cb.dropCaches()
 				cb.intr.valid = false
 			}
 		}
@@ -443,7 +443,7 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 			if hiddenNow {
 				// Content in a collapsed column is not shown and takes no part in
 				// sizing the row (observed in browsers).
-				cb.cache.valid, cb.cache2.valid = false, false
+				cb.dropCaches()
 				cl.h, cl.base, cl.hidden = 0, 0, true
 				if cb.tmemo != nil {
 					cb.tmemo.valid = false
@@ -464,7 +464,7 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 				cl.h = math.Max(cl.h, v)
 			}
 			cl.nat.H1, cl.nat.Base = cl.h, cl.base
-			if cellMemoizable(cb) && cb.cache.valid && len(cb.cache.pending) == 0 && len(cb.cache.floats) == 0 && !cb.cache.pctDep && !cb.cache.hUse {
+			if cellMemoizable(cb) && cb.cache != nil && cb.cache.valid && len(cb.cache.pending) == 0 && len(cb.cache.floats) == 0 && !cb.cache.pctDep && !cb.cache.hUse {
 				if cb.tmemo == nil {
 					cb.tmemo = &cellMemo{}
 				}
@@ -476,7 +476,7 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 		if cl.reused {
 			cl.h, cl.base = cl.nat.H1, cl.nat.Base
 		}
-		cb.cache.valid, cb.cache2.valid = false, false // the fragment is stretched and shifted below
+		cb.dropCaches() // the fragment is stretched and shifted below
 		if !cl.vset {
 			switch cb.Style.VerticalAlign.Kind {
 			case VerticalAlignTop:
@@ -762,7 +762,7 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 				cellIn := flowIn{bfc: &bfcState{}, cbX: 0, cbW: cellW(cl), y: 0, hasFixedW: true, fixedW: cellW(cl), dir: st.Direction, pctW: W, hasPct: true}
 				cf = c.layoutBlock(cb0, cellIn).frag
 				cl.frag = cf
-				cb0.cache.valid, cb0.cache2.valid = false, false
+				cb0.dropCaches()
 			}
 			if dy != 0 {
 				for _, k := range cf.Children {
@@ -901,7 +901,7 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 	frag.absX, frag.absY = bx, by
 	c.tableClearFlags(m)
 	b.dirty, b.sub = false, false
-	b.cache.valid, b.cache2.valid = false, false
+	b.dropCaches()
 	return blockOut{frag: frag, x: bx, topY: by, botY: by + H, endStrut: marginStrut{}.add(e.mb), cleared: cleared}
 }
 

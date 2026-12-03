@@ -1069,15 +1069,22 @@ type fixedBox struct {
 func (pg *paginator) paintedPages() []bool {
 	root := pg.p.rootBox.Node
 	out := make([]bool, len(pg.doc.Pages))
-	if pg.doc.frags == nil {
-		pg.doc.index()
-	}
-	for id, list := range pg.doc.frags {
-		if id == root {
+	// Each page is searched until the first box that paints; a page that has
+	// one is not walked further, and no per-element index is built.
+	var stack []*Fragment
+	for _, pb := range pg.doc.Pages {
+		if pb.Content == nil {
 			continue
 		}
-		for _, f := range list {
-			out[f.Page] = true
+		stack = append(stack[:0], pb.Content)
+		for len(stack) > 0 && !out[pb.Index] {
+			f := stack[len(stack)-1]
+			stack = stack[:len(stack)-1]
+			if f.Node != NoNode && f.Node != root && !f.ghost && (f.Kind == FragBox || f.Kind == FragInline) && f.W > 0 && f.H > 0 {
+				out[pb.Index] = true
+				break
+			}
+			stack = append(stack, f.Children...)
 		}
 	}
 	return out

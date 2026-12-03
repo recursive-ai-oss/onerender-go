@@ -89,9 +89,15 @@ type emitter struct {
 	clipPx onerender.Rect
 	stack  []frame
 	qdepth int
-	tags   *tagInst
-	isForm bool
-	depth  int // form nesting
+	// fill is the non-stroking colour the stream has set, if it knows it; the
+	// states saved by q wait in fills. A colour that is already current is
+	// not written again.
+	curFill [3]float64
+	fillSet bool
+	fills   []fillState
+	tags    *tagInst
+	isForm  bool
+	depth   int // form nesting
 	// open marked-content sequence
 	mcOpen bool
 	mcFor  *tagInst
@@ -110,11 +116,23 @@ func (e *emitter) fail(err error) {
 func (e *emitter) q() {
 	e.c.raw("q\n")
 	e.qdepth++
+	e.fills = append(e.fills, fillState{e.curFill, e.fillSet})
 }
 
 func (e *emitter) bigQ() {
 	e.c.raw("Q\n")
 	e.qdepth--
+	if n := len(e.fills); n > 0 {
+		e.curFill, e.fillSet = e.fills[n-1].col, e.fills[n-1].set
+		e.fills = e.fills[:n-1]
+	} else {
+		e.fillSet = false
+	}
+}
+
+type fillState struct {
+	col [3]float64
+	set bool
 }
 
 // closeMC ends the open marked-content sequence, if any.
