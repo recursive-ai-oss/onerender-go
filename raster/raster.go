@@ -105,8 +105,8 @@ func EncodePNG(w io.Writer, img image.Image) error {
 	return oneimage.EncodePNG(w, img, nil)
 }
 
-// Options configure a rendering. The zero value draws at scale 1 on opaque
-// white without images.
+// Options configure a rendering. They are passed by value and the zero value
+// is the default: scale 1 on opaque white without images.
 type Options struct {
 	// DevicePixelRatio is device pixels per CSS px (default 1).
 	DevicePixelRatio float64
@@ -122,7 +122,7 @@ type Options struct {
 	// and skipped: an inline SVG document that does not parse or render. It
 	// is called once per such item size, from the rendering goroutine, and
 	// never changes the pixels.
-	Diagnose func(kind onerender.DiagnosticKind, message string)
+	Diagnose func(onerender.Diagnostic)
 }
 
 func (o *Options) dpr() float64 {
@@ -157,9 +157,9 @@ func checkSize(w, h int) error {
 }
 
 // Render draws l onto a new width by height image (device pixels) cleared to
-// the background. A nil opts means the defaults. A list with an open scope is
+// the background. The zero Options draws at the defaults. A list with an open scope is
 // refused with [ErrList].
-func Render(l *onerender.DisplayList, width, height int, opts *Options) (*image.NRGBA, error) {
+func Render(l *onerender.DisplayList, width, height int, opts Options) (*image.NRGBA, error) {
 	return RenderContext(context.Background(), l, width, height, opts)
 }
 
@@ -167,7 +167,7 @@ func Render(l *onerender.DisplayList, width, height int, opts *Options) (*image.
 // context's error with no image. The context is checked every few dozen items,
 // so a huge list or a large filter stops soon after the cancel. A nil ctx
 // never cancels.
-func RenderContext(ctx context.Context, l *onerender.DisplayList, width, height int, opts *Options) (*image.NRGBA, error) {
+func RenderContext(ctx context.Context, l *onerender.DisplayList, width, height int, opts Options) (*image.NRGBA, error) {
 	if err := checkSize(width, height); err != nil {
 		return nil, err
 	}
@@ -176,7 +176,7 @@ func RenderContext(ctx context.Context, l *onerender.DisplayList, width, height 
 	for i := 0; i < len(img.Pix); i += 4 {
 		img.Pix[i], img.Pix[i+1], img.Pix[i+2], img.Pix[i+3] = bg.R, bg.G, bg.B, bg.A
 	}
-	if err := drawList(ctx, img, img.Bounds(), l, opts); err != nil {
+	if err := drawList(ctx, img, img.Bounds(), l, &opts); err != nil {
 		return nil, err
 	}
 	return img, nil
@@ -184,34 +184,34 @@ func RenderContext(ctx context.Context, l *onerender.DisplayList, width, height 
 
 // Draw paints l over the pixels dst already holds, which stay where the list
 // paints nothing. dst must start at (0, 0).
-func Draw(dst *image.NRGBA, l *onerender.DisplayList, opts *Options) error {
+func Draw(dst *image.NRGBA, l *onerender.DisplayList, opts Options) error {
 	return DrawContext(context.Background(), dst, l, opts)
 }
 
 // DrawContext is [Draw] that stops when ctx is done and returns the context's
 // error; dst then holds a partly drawn picture. A nil ctx never cancels.
-func DrawContext(ctx context.Context, dst *image.NRGBA, l *onerender.DisplayList, opts *Options) error {
+func DrawContext(ctx context.Context, dst *image.NRGBA, l *onerender.DisplayList, opts Options) error {
 	if dst == nil {
 		return fmt.Errorf("%w: no surface", ErrLimit)
 	}
 	if err := checkSize(dst.Rect.Dx(), dst.Rect.Dy()); err != nil {
 		return err
 	}
-	return drawList(ctx, dst, dst.Bounds(), l, opts)
+	return drawList(ctx, dst, dst.Bounds(), l, &opts)
 }
 
 // DrawRegion clears the part of dst inside region (device pixels, clamped to
 // the image) to the background and draws every item that touches it, clipped
 // to it. The pixels of the region equal those of a full [Render]; the rest of
 // dst is untouched. It is how a host redraws damage.
-func DrawRegion(dst *image.NRGBA, region image.Rectangle, l *onerender.DisplayList, opts *Options) error {
+func DrawRegion(dst *image.NRGBA, region image.Rectangle, l *onerender.DisplayList, opts Options) error {
 	return DrawRegionContext(context.Background(), dst, region, l, opts)
 }
 
 // DrawRegionContext is [DrawRegion] that stops when ctx is done and returns
 // the context's error; the region then holds a partly drawn picture. A nil ctx
 // never cancels.
-func DrawRegionContext(ctx context.Context, dst *image.NRGBA, region image.Rectangle, l *onerender.DisplayList, opts *Options) error {
+func DrawRegionContext(ctx context.Context, dst *image.NRGBA, region image.Rectangle, l *onerender.DisplayList, opts Options) error {
 	if dst == nil {
 		return fmt.Errorf("%w: no surface", ErrLimit)
 	}
@@ -230,5 +230,5 @@ func DrawRegionContext(ctx context.Context, dst *image.NRGBA, region image.Recta
 			o += 4
 		}
 	}
-	return drawList(ctx, dst, region, l, opts)
+	return drawList(ctx, dst, region, l, &opts)
 }

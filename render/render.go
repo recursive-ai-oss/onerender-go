@@ -214,12 +214,8 @@ func PagesContext(ctx context.Context, html, css string, o Options, po onerender
 	return out, nil
 }
 
-func (o *Options) rasterOptions(dpr float64, p *onerender.Page) *raster.Options {
-	ro := &raster.Options{DevicePixelRatio: dpr, Background: o.Background, Images: p}
-	if o.Diagnose != nil {
-		ro.Diagnose = func(k onerender.DiagnosticKind, msg string) { o.Diagnose(onerender.Diagnostic{Kind: k, Message: msg}) }
-	}
-	return ro
+func (o *Options) rasterOptions(dpr float64, p *onerender.Page) raster.Options {
+	return raster.Options{DevicePixelRatio: dpr, Background: o.Background, Images: p, Diagnose: o.Diagnose}
 }
 
 // report hands the page's diagnostics to the caller.
@@ -227,7 +223,7 @@ func (o *Options) report(p *onerender.Page) {
 	if o.Diagnose == nil {
 		return
 	}
-	for _, d := range p.DiagnosticReport().Entries {
+	for _, d := range p.Diagnostics() {
 		o.Diagnose(d)
 	}
 }
