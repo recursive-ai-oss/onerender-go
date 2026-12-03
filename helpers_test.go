@@ -143,8 +143,14 @@ func dumpGeometry(p *Page) string {
 // of the edited document, or the first difference.
 func editDiff(tb testing.TB, src string, edit func(ed *onehtml.Editor, doc *onehtml.Document)) string {
 	tb.Helper()
+	return editDiffFonts(tb, loadTestFonts(tb), src, edit)
+}
+
+// editDiffFonts is editDiff with the page's fonts given.
+func editDiffFonts(tb testing.TB, fonts *Fonts, src string, edit func(ed *onehtml.Editor, doc *onehtml.Document)) string {
+	tb.Helper()
 	doc := parseHTML(tb, src)
-	inc := NewPage(Options{Width: 480, Height: 360, Fonts: loadTestFonts(tb)})
+	inc := NewPage(Options{Width: 480, Height: 360, Fonts: fonts})
 	if err := inc.LoadDocument(doc); err != nil {
 		tb.Fatal(err)
 	}
@@ -156,7 +162,7 @@ func editDiff(tb testing.TB, src string, edit func(ed *onehtml.Editor, doc *oneh
 		tb.Fatal(err)
 	}
 	inc.Layout()
-	full := NewPage(Options{Width: 480, Height: 360, Fonts: loadTestFonts(tb)})
+	full := NewPage(Options{Width: 480, Height: 360, Fonts: fonts})
 	if err := full.LoadDocument(cs.New); err != nil {
 		tb.Fatal(err)
 	}

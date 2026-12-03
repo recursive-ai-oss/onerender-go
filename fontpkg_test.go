@@ -26,13 +26,17 @@ func TestFontPackageRegistry(t *testing.T) {
 	if n != 0 || err != nil {
 		t.Errorf("duplicate file: %d %v", n, err)
 	}
-	// A fallback-only face is never chosen by name.
+	// A fallback-only face is chosen by its exact family name, never by an
+	// alias.
 	g := &Fonts{}
 	if _, err := g.AddPackage(FontPackage{Name: "fb", Kind: PackageFallback, Files: []FontPackageFile{{Name: "m.ttf", Data: mono}}}); err != nil {
 		t.Fatal(err)
 	}
-	if len(g.hostFaces("liberation mono")) != 0 {
-		t.Error("fallback face answers to its family name")
+	if len(g.hostFaces("liberation mono")) != 1 {
+		t.Error("fallback face does not answer to its exact family name")
+	}
+	if len(g.hostFaces("monospace")) != 0 || len(g.hostFaces("courier new")) != 0 {
+		t.Error("fallback face answers to a generic keyword or alias")
 	}
 }
 

@@ -316,11 +316,18 @@ type Style struct {
 
 	// Font properties. FontFamily lists family names with generic keywords
 	// lower-cased, quotes removed.
-	FontFamily  []string
-	FontSize    float64
-	FontWeight  float64
-	FontStyle   FontStyle
-	FontStretch float64 // percent, 100 is normal
+	FontFamily []string
+	// Lang is the language of the element: its lang attribute, else its
+	// parent's. It picks the regional CJK face when no family of the font list
+	// is installed.
+	Lang       string
+	FontSize   float64
+	FontWeight float64
+	FontStyle  FontStyle
+	// FontObliqueAngle is the angle in degrees of an oblique FontStyle: 14
+	// unless the font-style value gives one.
+	FontObliqueAngle float64
+	FontStretch      float64 // percent, 100 is normal
 	// FontSynthesisWeight and FontSynthesisStyle allow synthetic bold and
 	// italic; FontKerning false disables kerning and FontLigatures false
 	// disables common ligatures.
@@ -329,6 +336,18 @@ type Style struct {
 	// FontOpticalNone is font-optical-sizing: none. FontVariations are the
 	// font-variation-settings pairs, in order, later ones winning.
 	FontOpticalNone bool
+	// FontSizeAdjust is font-size-adjust (inherited).
+	FontSizeAdjust FontSizeAdjust
+	// FontCaps is font-variant-caps; FontNoSynthSmallCaps is
+	// font-synthesis-small-caps: none.
+	FontCaps FontCaps
+	// TextSpacingTrim is text-spacing-trim (inherited).
+	TextSpacingTrim TextSpacingTrim
+	// TextAutospace is text-autospace (inherited). Browsers apply it only when
+	// a style sheet or style attribute asks for it, so the initial value is
+	// none here.
+	TextAutospace        TextAutospace
+	FontNoSynthSmallCaps bool
 	// FontFeatures is the OpenType feature list the font-kerning,
 	// font-variant-* and font-feature-settings properties give, in order;
 	// a later entry for a tag overrides an earlier one.
@@ -360,6 +379,7 @@ type Style struct {
 	OverflowWrap         OverflowWrap
 	WordBreak            WordBreak
 	LineBreakAnywhere    bool
+	LineBreak            LineBreak
 	Hyphens              uint8 // 0 manual, 1 none, 2 auto
 	TextTransform        TextTransform
 	TabSize              float64 // px per tab stop when TabSizeIsLength, else spaces
@@ -482,9 +502,15 @@ func (s *Style) InheritFrom(p *Style) {
 	s.Pointer = p.Pointer
 	s.Color = p.Color
 	s.FontFamily = p.FontFamily
+	s.Lang = p.Lang
 	s.FontSize, s.FontWeight, s.FontStyle, s.FontStretch = p.FontSize, p.FontWeight, p.FontStyle, p.FontStretch
+	s.FontObliqueAngle = p.FontObliqueAngle
 	s.FontNoSynthWeight, s.FontNoSynthStyle, s.FontNoKerning, s.FontNoLigatures = p.FontNoSynthWeight, p.FontNoSynthStyle, p.FontNoKerning, p.FontNoLigatures
 	s.FontOpticalNone, s.FontVariations, s.FontFeatures = p.FontOpticalNone, p.FontVariations, p.FontFeatures
+	s.FontSizeAdjust = p.FontSizeAdjust
+	s.FontCaps, s.FontNoSynthSmallCaps = p.FontCaps, p.FontNoSynthSmallCaps
+	s.TextSpacingTrim = p.TextSpacingTrim
+	s.TextAutospace = p.TextAutospace
 	s.LineHeightNormal, s.LineHeight, s.LineHeightNumber = p.LineHeightNormal, p.LineHeight, p.LineHeightNumber
 	if p.LineHeightNumber != 0 {
 		s.LineHeight = p.LineHeightNumber * s.FontSize
@@ -493,6 +519,7 @@ func (s *Style) InheritFrom(p *Style) {
 	s.TextIndent, s.TextIndentHanging, s.TextIndentEachLine = p.TextIndent, p.TextIndentHanging, p.TextIndentEachLine
 	s.TextAlign, s.TextAlignLast = p.TextAlign, p.TextAlignLast
 	s.Collapse, s.NoWrap, s.OverflowWrap, s.WordBreak, s.LineBreakAnywhere = p.Collapse, p.NoWrap, p.OverflowWrap, p.WordBreak, p.LineBreakAnywhere
+	s.LineBreak = p.LineBreak
 	s.Hyphens, s.TextTransform, s.TabSize, s.TabSizeIsLength = p.Hyphens, p.TextTransform, p.TabSize, p.TabSizeIsLength
 	s.ListStylePosition, s.ListStyleType = p.ListStylePosition, p.ListStyleType
 	s.ListStyleImage, s.Quotes = p.ListStyleImage, p.Quotes

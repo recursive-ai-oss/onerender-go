@@ -17,8 +17,9 @@ const (
 	// families can be named in font-family, and they come after the default
 	// faces in character fallback, so they supply only what those lack.
 	PackageOptional
-	// PackageFallback faces are used by character only: no family name,
-	// alias or generic keyword selects them.
+	// PackageFallback faces are used by character only: no alias or
+	// generic keyword selects them. Their exact family name still does, as
+	// an installed font is matched by name.
 	PackageFallback
 )
 
