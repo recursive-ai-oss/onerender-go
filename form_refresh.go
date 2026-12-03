@@ -333,7 +333,7 @@ func (p *Page) refreshControl(id NodeID, c *ctl) {
 	}
 	line, m, ff := p.lineBox(st)
 	_ = m
-	c.autoW, c.autoH, c.w, c.h, c.center = 0, 0, 0, 0, false
+	c.autoW, c.autoH, c.w, c.h, c.center, c.innerPad = 0, 0, 0, 0, false, 0
 	switch c.kind {
 	case ckText:
 		if !c.dirty {
@@ -441,7 +441,14 @@ func (p *Page) refreshControl(id NodeID, c *ctl) {
 		// author's line-height says (observed in browsers).
 		normal := *st
 		normal.LineHeightNormal = true
-		c.autoH, _, _ = p.lineBox(&normal)
+		_, nm, _ := p.lineBox(&normal)
+		// Whole pixels of ascent and descent, with no line gap.
+		c.autoH = math.Round(nm.ascent) + math.Round(nm.descent)
+		// The label sits in an inner block that keeps one pixel above and
+		// below it whatever padding the author gives the select (observed in
+		// browsers).
+		c.autoH += 2
+		c.innerPad = 2
 		c.center = true
 	case ckSelectList:
 		p.syncSelect(id, c)

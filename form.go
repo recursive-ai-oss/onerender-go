@@ -42,7 +42,9 @@ type ctl struct {
 	// height it takes when its height is auto (0 for none).
 	w, h         float64
 	autoW, autoH float64
-	center       bool // the content is centred in a box taller than it
+	// innerPad is the part of autoH that is blank room around the label.
+	innerPad float64
+	center   bool // the content is centred in a box taller than it
 
 	// state (HTML Standard section 4.10.5.4, the value sanitization
 	// algorithms, and 4.10.18.6 for selection)

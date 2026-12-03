@@ -79,7 +79,12 @@ func (p *Page) resource(u string) (data []byte, mime string, ok bool) {
 // imageSize returns the natural size of an image file in CSS px.
 func imageSize(data []byte, mime string, stored bool) (w, h float64, ok bool) {
 	if len(data) > 0 && (mime == "image/svg+xml" || svgLike(data)) {
-		return svgSize(data)
+		if w, h, ok = svgSize(data); !ok {
+			// With no width, height or viewBox the image takes the default
+			// object size (CSS Images 3 section 5.1).
+			return 300, 150, true
+		}
+		return w, h, true
 	}
 	info, err := oneimage.IdentifyBytes(data)
 	if err != nil || info.Width <= 0 || info.Height <= 0 {
