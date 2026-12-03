@@ -265,9 +265,21 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		switch a.kind {
 		case aOpen:
 			x0b, x1b := xs[k], xs[k]+w[k]
-			note(a.item, x0b+it.startMargin(), x1b)
+			if a.level&1 == 1 {
+				// In a right-to-left run the start edge is on the right.
+				x1b -= it.startMargin()
+			} else {
+				x0b += it.startMargin()
+			}
+			note(a.item, x0b, x1b)
 		case aClose:
-			note(it.parent, xs[k], xs[k]+w[k]-it.endMargin())
+			x0b, x1b := xs[k], xs[k]+w[k]
+			if a.level&1 == 1 {
+				x0b += it.endMargin()
+			} else {
+				x1b -= it.endMargin()
+			}
+			note(it.parent, x0b, x1b)
 		case aText, aAtomic, aBreak:
 			note(it.parent, xs[k], xs[k]+w[k])
 		}
