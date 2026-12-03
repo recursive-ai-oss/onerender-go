@@ -42,6 +42,23 @@ type HTMLOptions struct {
 	// page that opts in with color-scheme. A page that does not opt in stays
 	// light.
 	DarkScheme bool
+	// ReducedMotion makes the page prefer reduced motion: it answers
+	// prefers-reduced-motion, which pages use to switch their transitions
+	// and animations off.
+	ReducedMotion bool
+	// Time is the animation clock in ms at which the page is drawn (default
+	// 0): transitions and animations the document declares have run for that
+	// long. Negative, infinite and NaN values mean 0.
+	Time float64
+	// ImageSource, when set, is asked for every image address the document
+	// names before Resources is; see [onerender.ImageInfo]. A source that
+	// answers with pixels is drawn; one that answers with only a handle draws
+	// nothing here, as the image's pixels are not known.
+	ImageSource func(address string) (onerender.ImageInfo, bool)
+	// SystemFonts, when set and Fonts is nil, supplies installed fonts to
+	// the default fonts lazily; a Fonts you pass sets its own provider with
+	// [onerender.Fonts.SetSystemFonts].
+	SystemFonts onerender.SystemFonts
 	// ClassicScrollbars shows scrollbars in scroll containers and on the
 	// document, taking their room from the content; by default none are
 	// shown (nobody scrolls a picture).
@@ -86,10 +103,10 @@ func EncodePNG(w io.Writer, img image.Image) error {
 }
 
 func (o *HTMLOptions) dpr() float64 {
-	if !(o.DevicePixelRatio > 0) || math.IsInf(o.DevicePixelRatio, 0) {
+	if !(o.DevicePixelRatio > 0) {
 		return 1
 	}
-	return o.DevicePixelRatio
+	return math.Min(o.DevicePixelRatio, onerender.MaxDevicePixelRatio)
 }
 
 func loadHTML(html, css string, o *HTMLOptions) (*onerender.Page, error) {
@@ -103,10 +120,14 @@ func loadHTML(html, css string, o *HTMLOptions) (*onerender.Page, error) {
 	fonts := o.Fonts
 	if fonts == nil {
 		fonts = onerender.NewRegisteredFonts()
+		if o.SystemFonts != nil {
+			fonts.SetSystemFonts(o.SystemFonts)
+		}
 	}
 	p := onerender.NewPage(onerender.Options{
 		Width: o.Width, Height: o.Height, DevicePixelRatio: o.dpr(),
 		Fonts: fonts, Resources: o.Resources, Print: o.Print, DarkScheme: o.DarkScheme,
+		ReducedMotion: o.ReducedMotion, ImageSource: o.ImageSource,
 		Scrollbars: scrollbarMode(o.ClassicScrollbars),
 	})
 	var so []onehtml.StyleOption
@@ -120,6 +141,10 @@ func loadHTML(html, css string, o *HTMLOptions) (*onerender.Page, error) {
 		return nil, fmt.Errorf("raster: %w", err)
 	}
 	p.Layout()
+	if t := o.Time; t > 0 && !math.IsInf(t, 0) {
+		p.SetTime(t)
+		p.Layout()
+	}
 	return p, nil
 }
 

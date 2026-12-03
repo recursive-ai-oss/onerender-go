@@ -243,6 +243,18 @@ const (
 	BidiPlaintext
 )
 
+// UserSelect is the computed user-select. The zero value is auto.
+type UserSelect uint8
+
+// The user-select values.
+const (
+	UserSelectAuto UserSelect = iota
+	UserSelectNone
+	UserSelectText
+	UserSelectAll
+	UserSelectContain
+)
+
 // PointerEvents is the computed pointer-events (HTML-level values only).
 type PointerEvents uint8
 
@@ -307,6 +319,9 @@ type Style struct {
 	// Flex holds the flexbox properties (see style_flex.go).
 	Flex    FlexStyle
 	Pointer PointerEvents
+	// UserSelect is the computed user-select (CSS UI 4 section 6.2). Auto
+	// resolves against the parent when the page selects text.
+	UserSelect UserSelect
 	// Grid holds the grid container and grid item properties (see
 	// style_grid.go).
 	Grid GridStyle

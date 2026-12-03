@@ -41,3 +41,17 @@ func ExampleRenderPNG() {
 	fmt.Println(err, string(buf.Bytes()[1:4]))
 	// Output: <nil> PNG
 }
+
+// Time draws a page a moment into its animations; ReducedMotion picks the
+// preference the style sheet asks about.
+func ExampleHTMLOptions() {
+	css := `div{width:4px;height:4px;background:#f00;animation:fade 1s linear forwards}
+@keyframes fade{to{background:#00f}}`
+	for _, t := range []float64{0, 1000} {
+		img, _ := raster.RenderHTML(`<body style="margin:0"><div></div>`, css, &raster.HTMLOptions{Width: 4, Height: 4, Time: t})
+		fmt.Println(img.NRGBAAt(1, 1))
+	}
+	// Output:
+	// {255 0 0 255}
+	// {0 0 255 255}
+}

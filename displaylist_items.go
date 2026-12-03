@@ -78,6 +78,9 @@ func (l *DisplayList) DrawImage(id ItemID, d ImageData, dst Rect) error {
 	}
 	h := newHasher(ItemImage)
 	h.u64(uint64(uint32(d.Image)))
+	if d.Host != 0 {
+		h.u64(d.Host)
+	}
 	h.rect(dst)
 	h.rect(d.Src)
 	h.u64(uint64(d.Sampling))

@@ -43,6 +43,7 @@ const (
 	partClip       = 280
 	partEffect     = 290
 	partTag        = 300
+	partSelection  = 360
 	partMask       = 310
 	partMarker     = 320
 	partColumnRule = 330
@@ -135,6 +136,8 @@ type painter struct {
 	canvasFrom NodeID
 	tagSeq     map[NodeID]uint16
 	rank       []int32
+	sv         *selView // the document selection, resolved once per paint
+	svDone     bool
 	ell        map[*Fragment]map[*Fragment]ellCut
 	// ctx is polled as ops are emitted; err is set once it is done and ends
 	// the painting.
