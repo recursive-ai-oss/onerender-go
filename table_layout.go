@@ -775,6 +775,18 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 		// container none (observed in browsers).
 		frag.hasBase, frag.baseline, frag.lastBase = true, fbase, fbase
 	}
+	// Absolutely positioned children of the table box take no part in the
+	// grid; their static position is the table's content origin (CSS 2.2
+	// section 10.6.4).
+	if len(c.pend) > 0 {
+		for _, ch := range b.Children {
+			if ch.OutOfFlow && ch.Style.Float == FloatNone {
+				fixed := ch.Style.Position == PositionFixed
+				idx := c.pendIndex(fixed)
+				c.pend[idx] = append(c.pend[idx], pendingPos{box: ch, holder: frag, relX: te.bl, relY: gridY + te.bt, fixed: fixed, rtl: st.Direction == DirectionRTL})
+			}
+		}
+	}
 	if cbForAbs {
 		list := c.pend[len(c.pend)-1]
 		c.pend = c.pend[:len(c.pend)-1]
