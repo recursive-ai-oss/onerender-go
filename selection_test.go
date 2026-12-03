@@ -19,10 +19,10 @@ func textNodeWith(tb testing.TB, p *Page, s string) NodeID {
 }
 
 func dragSelect(p *Page, x0, y0, x1, y1 float64) {
-	p.Pointer(PointerInput{Action: "move", X: x0, Y: y0})
-	p.Pointer(PointerInput{Action: "down", X: x0, Y: y0})
-	p.Pointer(PointerInput{Action: "move", X: x1, Y: y1})
-	p.Pointer(PointerInput{Action: "up", X: x1, Y: y1})
+	p.Pointer(PointerInput{Action: PointerMove, X: x0, Y: y0})
+	p.Pointer(PointerInput{Action: PointerDown, X: x0, Y: y0})
+	p.Pointer(PointerInput{Action: PointerMove, X: x1, Y: y1})
+	p.Pointer(PointerInput{Action: PointerUp, X: x1, Y: y1})
 }
 
 const selDoc = `<body style="margin:0;font:16px Liberation Sans"><p style="margin:0" id=a>Hello brave new world</p><p style="margin:0" id=b>Second paragraph</p><div style="user-select:none">hidden words</div><div>tail <b>bold</b> end</div>`
@@ -65,8 +65,8 @@ func TestDoubleClickSelectsWordAndCopyWritesClipboard(t *testing.T) {
 	a := textNodeWith(t, p, "Hello")
 	r := p.TextRects(a)[0]
 	x, y := r.X+r.W*0.3, r.Y+r.H/2 // inside "brave"
-	p.Pointer(PointerInput{Action: "down", X: x, Y: y, ClickCount: 2})
-	p.Pointer(PointerInput{Action: "up", X: x, Y: y, ClickCount: 2})
+	p.Pointer(PointerInput{Action: PointerDown, X: x, Y: y, ClickCount: 2})
+	p.Pointer(PointerInput{Action: PointerUp, X: x, Y: y, ClickCount: 2})
 	if got := p.SelectedText(); got != "brave" {
 		t.Fatalf("double click selected %q", got)
 	}
@@ -75,7 +75,7 @@ func TestDoubleClickSelectsWordAndCopyWritesClipboard(t *testing.T) {
 	}
 	// Ctrl+C through the keyboard does the same
 	clip.s = ""
-	p.KeyDown(KeyInput{Key: "c", Mods: ModControl})
+	p.KeyDown(KeyInput{Key: "c", Modifiers: ModControl})
 	if clip.s != "brave" {
 		t.Fatalf("Ctrl+C wrote %q", clip.s)
 	}
@@ -85,8 +85,8 @@ func TestTripleClickSelectsParagraph(t *testing.T) {
 	p := newTestPage(t, selDoc, 400, 300)
 	b := textNodeWith(t, p, "Second")
 	r := p.TextRects(b)[0]
-	p.Pointer(PointerInput{Action: "down", X: r.X + 5, Y: r.Y + 5, ClickCount: 3})
-	p.Pointer(PointerInput{Action: "up", X: r.X + 5, Y: r.Y + 5, ClickCount: 3})
+	p.Pointer(PointerInput{Action: PointerDown, X: r.X + 5, Y: r.Y + 5, ClickCount: 3})
+	p.Pointer(PointerInput{Action: PointerUp, X: r.X + 5, Y: r.Y + 5, ClickCount: 3})
 	if got := p.SelectedText(); got != "Second paragraph" {
 		t.Fatalf("triple click selected %q", got)
 	}
@@ -190,8 +190,8 @@ func FuzzSelection(f *testing.F) {
 		_ = p.SelectedText()
 		_ = p.SelectionRects()
 		p.Advance(2000)
-		p.Pointer(PointerInput{Action: "down", X: x0, Y: y0, ClickCount: 3})
-		p.Pointer(PointerInput{Action: "up", X: x0, Y: y0, ClickCount: 3})
+		p.Pointer(PointerInput{Action: PointerDown, X: x0, Y: y0, ClickCount: 3})
+		p.Pointer(PointerInput{Action: PointerUp, X: x0, Y: y0, ClickCount: 3})
 		p.Copy()
 		l := NewDisplayList()
 		if err := p.Paint(l, PaintOptions{}); err != nil {

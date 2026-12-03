@@ -90,7 +90,7 @@ func TestTextSourceMap(t *testing.T) {
 	if got := m[len(m)-2]; got != 5 {
 		t.Errorf("offset of b = %d, want 5 (map %v)", got, m)
 	}
-	st.TextTransform = TransformUppercase
+	st.TextTransform = TextTransformUppercase
 	m = textSourceMap("aß", st, textFlags(false, false))
 	if len(m) != 4 || m[1] != 1 || m[2] != 1 {
 		t.Errorf("ß maps both output bytes to its offset: %v", m)

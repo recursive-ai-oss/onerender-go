@@ -44,7 +44,7 @@ func TestFontPackageRegistry(t *testing.T) {
 }
 
 func TestAnalyzeBidiAndLineBreaks(t *testing.T) {
-	r := AnalyzeBidi([]rune("ab \u05d0\u05d1 cd"), BaseAuto)
+	r := AnalyzeBidi([]rune("ab \u05d0\u05d1 cd"), BaseDirectionAuto)
 	want := []int{0, 1, 2, 4, 3, 5, 6, 7}
 	if r.ParagraphLevel != 0 || len(r.Order) != len(want) {
 		t.Fatalf("%+v", r)
@@ -57,7 +57,7 @@ func TestAnalyzeBidiAndLineBreaks(t *testing.T) {
 	if r.Levels[3] != 1 || r.Levels[0] != 0 {
 		t.Errorf("levels %v", r.Levels)
 	}
-	if got := AnalyzeBidi([]rune("\u202aa"), BaseAuto).Levels; got[0] != -1 {
+	if got := AnalyzeBidi([]rune("\u202aa"), BaseDirectionAuto).Levels; got[0] != -1 {
 		t.Errorf("an embedding control is removed by rule X9: %v", got)
 	}
 	br := LineBreakOpportunities([]rune("aa bb\ncc"))

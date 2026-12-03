@@ -58,7 +58,7 @@ func (f *Fonts) systemFaces(key string) []*FontFace {
 		f.sysFam = map[string][]*FontFace{}
 	}
 	var out []*FontFace
-	if len(f.sysFam) < MaxFaces {
+	if len(f.sysFam) < MaxFontFaces {
 		for _, data := range f.sys.Family(key) {
 			out = append(out, f.parseSystem(data, false)...)
 			if len(out) >= 64 {

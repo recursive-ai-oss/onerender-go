@@ -76,7 +76,7 @@ func TestEditingCommandsRespectReadOnlyAndCancel(t *testing.T) {
 
 func TestCompositionState(t *testing.T) {
 	p, id, _ := editPage(t)
-	if p.IsComposing() {
+	if p.Composing() {
 		t.Fatal("composing before anything")
 	}
 	if _, ok := p.CompositionRect(); ok {
@@ -88,7 +88,7 @@ func TestCompositionState(t *testing.T) {
 	}
 	p.CompositionUpdate("ab", 1)
 	c, ok := p.Composition()
-	if !ok || !p.IsComposing() || c.Start != 5 || c.End != 7 || c.Text != "ab" || c.Caret != 1 {
+	if !ok || !p.Composing() || c.Start != 5 || c.End != 7 || c.Text != "ab" || c.Caret != 1 {
 		t.Fatalf("composition %+v ok=%v", c, ok)
 	}
 	r, ok := p.CompositionRect()
@@ -100,7 +100,7 @@ func TestCompositionState(t *testing.T) {
 		t.Fatalf("caret %v is outside the composition %v", caret, r)
 	}
 	p.CompositionCommit("ab")
-	if p.IsComposing() {
+	if p.Composing() {
 		t.Fatal("still composing")
 	}
 }

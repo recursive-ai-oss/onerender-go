@@ -28,8 +28,8 @@ type WheelInput struct {
 	DX, DY float64
 	// Mode is the unit of the deltas.
 	Mode WheelMode
-	// Mods is the modifier bitmask.
-	Mods int
+	// Modifiers are the modifier keys held.
+	Modifiers Modifiers
 }
 
 // Wheel delivers a wheel turn. It dispatches a wheel event at the element
@@ -50,7 +50,7 @@ func (p *Page) wheel(in WheelInput) {
 	st := p.in()
 	t := p.hitElement(in.X, in.Y)
 	dx, dy := in.DX, in.DY
-	if in.Mods&ModShift != 0 && dx == 0 {
+	if in.Modifiers&ModShift != 0 && dx == 0 {
 		dx, dy = dy, 0 // shift turns a vertical wheel into a horizontal one
 	}
 	fire := func(cancelable bool) bool {
@@ -58,7 +58,7 @@ func (p *Page) wheel(in WheelInput) {
 		return p.dispatchTrusted(target, "wheel", true, cancelable, func(e *Event) {
 			e.ClientX, e.ClientY = math.Trunc(in.X), math.Trunc(in.Y)
 			e.PageX, e.PageY = e.ClientX+p.scrollX, e.ClientY+p.scrollY
-			e.Buttons, e.Modifiers = st.buttons, in.Mods
+			e.Buttons, e.Modifiers = st.buttons, in.Modifiers
 			e.DeltaX, e.DeltaY, e.DeltaMode = in.DX, in.DY, int(in.Mode)
 			e.PointerType = "mouse"
 		})
@@ -264,7 +264,7 @@ func (p *Page) ElementMetrics(id NodeID) (ElementMetrics, bool) {
 		if of := p.boxFragment(op); of != nil {
 			for _, fr := range p.fragIndex()[op] {
 				if fr.f == of {
-					origin = Rect{fr.r.X + borderUsed(of.Box.Style, Left), fr.r.Y + borderUsed(of.Box.Style, Top), 0, 0}
+					origin = Rect{fr.r.X + borderUsed(of.Box.Style, EdgeLeft), fr.r.Y + borderUsed(of.Box.Style, EdgeTop), 0, 0}
 				}
 			}
 			if p.tree.Tag(op) == "body" && !p.isPositioned(op) {
@@ -283,8 +283,8 @@ func (p *Page) ElementMetrics(id NodeID) (ElementMetrics, bool) {
 		m.ScrollWidth, m.ScrollHeight = sm.ScrollWidth, sm.ScrollHeight
 		m.ScrollLeft, m.ScrollTop = sm.ScrollLeft, sm.ScrollTop
 		if f := p.boxFragment(id); f != nil && f.Box != nil {
-			m.ClientLeft = roundPx(borderUsed(f.Box.Style, Left))
-			m.ClientTop = roundPx(borderUsed(f.Box.Style, Top))
+			m.ClientLeft = roundPx(borderUsed(f.Box.Style, EdgeLeft))
+			m.ClientTop = roundPx(borderUsed(f.Box.Style, EdgeTop))
 		}
 	}
 	if id == p.tree.root {

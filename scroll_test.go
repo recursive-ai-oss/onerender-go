@@ -36,10 +36,10 @@ func (s *scrollSpec) style() *Style {
 	st.OverflowX, st.OverflowY = s.overflowX, s.overflowY
 	st.Position, st.Float = s.position, s.float
 	if !math.IsNaN(s.left) {
-		st.Inset[Left] = PxLength(s.left)
+		st.Inset[EdgeLeft] = PxLength(s.left)
 	}
 	if !math.IsNaN(s.top) {
-		st.Inset[Top] = PxLength(s.top)
+		st.Inset[EdgeTop] = PxLength(s.top)
 	}
 	for i := range st.Padding {
 		st.Padding[i] = PxLength(s.pad)
@@ -311,11 +311,11 @@ func TestStickyFollowsScroll(t *testing.T) {
 	add(root, 2000, nil)
 	sticky := add(wrap, 30, func(s *Style) {
 		s.Position = PositionSticky
-		s.Inset[Top] = PxLength(10)
+		s.Inset[EdgeTop] = PxLength(10)
 	})
 	fixed := add(root, 20, func(s *Style) {
 		s.Position = PositionFixed
-		s.Inset[Top] = PxLength(0)
+		s.Inset[EdgeTop] = PxLength(0)
 		s.Width = PxLength(20)
 	})
 	p.Layout()
@@ -365,7 +365,7 @@ func TestClassicBarsTakeRoom(t *testing.T) {
 		}, 300, 200, [2]int{200, 100}},
 		{"stable gutter", func(s *Style) {
 			s.OverflowX, s.OverflowY = OverflowAuto, OverflowAuto
-			s.ScrollbarGutter = GutterStable | GutterBothEdges
+			s.ScrollbarGutter = ScrollbarGutterStable | ScrollbarGutterBothEdges
 		}, 20, 170, [2]int{170, 100}},
 	}
 	for _, tc := range cases {

@@ -10,7 +10,7 @@ import (
 // ---- editing commands on text controls -------------------------------------
 
 func (p *Page) editable(c *ctl, id NodeID) bool {
-	return c != nil && c.isTextEditable() && !p.IsDisabled(id) && !p.tree.attrBool(id, "readonly")
+	return c != nil && c.isTextEditable() && !p.Disabled(id) && !p.tree.attrBool(id, "readonly")
 }
 
 func (p *Page) maxLength(id NodeID) int {
@@ -131,7 +131,7 @@ func (c *ctl) moveCaret(f int, extend bool) {
 }
 
 // textKey handles a key in a text control; it reports whether it did.
-func (p *Page) textKey(id NodeID, c *ctl, key string, mods int) bool {
+func (p *Page) textKey(id NodeID, c *ctl, key string, mods Modifiers) bool {
 	ctrl := mods&(ModControl|ModMeta) != 0
 	alt := mods&ModAlt != 0
 	shift := mods&ModShift != 0
@@ -364,7 +364,7 @@ func (p *Page) implicitSubmit(id NodeID) {
 			continue
 		}
 		if c := p.control(n); c != nil && (c.kind == ckButton && attrOr(p.tree, n, "type") != "button" && attrOr(p.tree, n, "type") != "reset" || c.kind == ckInputButton && c.typ == "submit") {
-			if !p.IsDisabled(n) {
+			if !p.Disabled(n) {
 				p.Activate(n)
 			}
 			return

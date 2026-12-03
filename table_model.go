@@ -485,7 +485,7 @@ func (a bEdge) beats(b bEdge) bool {
 	return a.kind > b.kind
 }
 
-func edgeOf(st *Style, side int, kind uint8) bEdge {
+func edgeOf(st *Style, side Edge, kind uint8) bEdge {
 	s := st.BorderStyle[side]
 	if s == BorderNone {
 		return bEdge{}

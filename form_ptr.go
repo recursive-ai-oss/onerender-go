@@ -51,7 +51,7 @@ func (p *Page) Activate(id NodeID) {
 		return
 	}
 	ctl := p.controlOf(id)
-	if c := p.control(ctl); c != nil && p.IsDisabled(ctl) {
+	if c := p.control(ctl); c != nil && p.Disabled(ctl) {
 		return
 	}
 	pre := p.preActivate(ctl)
@@ -62,7 +62,7 @@ func (p *Page) Activate(id NodeID) {
 			// click that caused it
 			e.ClientX, e.ClientY = math.Trunc(from.in.X), math.Trunc(from.in.Y)
 			e.PageX, e.PageY = e.ClientX+p.scrollX, e.ClientY+p.scrollY
-			e.Modifiers = from.in.Mods
+			e.Modifiers = from.in.Modifiers
 			e.Detail = from.detail
 		}
 	})
@@ -310,7 +310,7 @@ func (p *Page) pressText(id NodeID, c *ctl, in PointerInput, count int) {
 	n := utf16Len(c.value)
 	c.lastEdit = ""
 	switch {
-	case in.Mods&ModShift != 0 && count == 1:
+	case in.Modifiers&ModShift != 0 && count == 1:
 		c.setSel(c.selA, off)
 	case count == 2:
 		a, b := wordAt(c.value, off)
@@ -352,7 +352,7 @@ func (p *Page) dragSelect(in PointerInput) {
 func (p *Page) rangeFromPointer(id NodeID, x float64, input bool) {
 	c := p.control(id)
 	r, ok := p.BoundingClientRect(id)
-	if c == nil || !ok || p.IsDisabled(id) {
+	if c == nil || !ok || p.Disabled(id) {
 		return
 	}
 	min, max, _, _ := rangeBounds(p.tree, id)
@@ -392,7 +392,7 @@ func (p *Page) chooseOption(sel NodeID, i int) {
 		return
 	}
 	opts := p.selectOptions(sel)
-	if i < 0 || i >= len(opts) || p.IsDisabled(opts[i]) {
+	if i < 0 || i >= len(opts) || p.Disabled(opts[i]) {
 		return
 	}
 	if len(c.selSet) == 1 && c.selSet[0] == i {
@@ -423,7 +423,7 @@ func (p *Page) pressListbox(sel NodeID, c *ctl, hit NodeID, in PointerInput) {
 			idx = i
 		}
 	}
-	if idx < 0 || p.IsDisabled(opts[idx]) {
+	if idx < 0 || p.Disabled(opts[idx]) {
 		return
 	}
 	multi := p.tree.attrBool(sel, "multiple")
@@ -433,17 +433,17 @@ func (p *Page) pressListbox(sel NodeID, c *ctl, hit NodeID, in PointerInput) {
 	}
 	var set []int
 	switch {
-	case multi && in.Mods&ModShift != 0:
+	case multi && in.Modifiers&ModShift != 0:
 		a, b := anchor, idx
 		if a > b {
 			a, b = b, a
 		}
 		for i := a; i <= b; i++ {
-			if !p.IsDisabled(opts[i]) {
+			if !p.Disabled(opts[i]) {
 				set = append(set, i)
 			}
 		}
-	case multi && in.Mods&(ModControl|ModMeta) != 0:
+	case multi && in.Modifiers&(ModControl|ModMeta) != 0:
 		on := false
 		for _, s := range c.selSet {
 			if s == idx {
@@ -557,14 +557,14 @@ func (p *Page) popupAt(x, y float64) (int, bool) {
 }
 
 // selectKey handles a key on a select; it reports whether it did.
-func (p *Page) selectKey(id NodeID, c *ctl, key string, mods int) bool {
+func (p *Page) selectKey(id NodeID, c *ctl, key string, mods Modifiers) bool {
 	in := p.in()
 	opts := p.selectOptions(id)
 	n := len(opts)
 	if n == 0 {
 		return false
 	}
-	enabled := func(i int) bool { return i >= 0 && i < n && !p.IsDisabled(opts[i]) }
+	enabled := func(i int) bool { return i >= 0 && i < n && !p.Disabled(opts[i]) }
 	step := func(from, d int) int {
 		for i := from + d; i >= 0 && i < n; i += d {
 			if enabled(i) {
@@ -702,7 +702,7 @@ func (p *Page) typeahead(id NodeID, c *ctl, key string, opts []NodeID) bool {
 	n := len(opts)
 	for k := 0; k < n; k++ {
 		i := (start + k) % n
-		if p.IsDisabled(opts[i]) {
+		if p.Disabled(opts[i]) {
 			continue
 		}
 		if strings.HasPrefix(asciiLower(p.optionLabel(opts[i])), in.typeBuf) {
@@ -743,13 +743,13 @@ func (p *Page) controlKey(k KeyInput) bool {
 	st := p.in()
 	id := st.focus
 	c := p.control(id)
-	if c == nil || p.IsDisabled(id) {
+	if c == nil || p.Disabled(id) {
 		return false
 	}
 	switch c.kind {
 	case ckText, ckTextarea:
 		p.trackSelection(id, c, func() {
-			p.textKey(id, c, k.Key, k.Mods)
+			p.textKey(id, c, k.Key, k.Modifiers)
 			p.touchControl(id, c)
 		})
 		st.caretT = st.now
@@ -770,7 +770,7 @@ func (p *Page) controlKey(k KeyInput) bool {
 				if m == id {
 					for j := 1; j <= len(g); j++ {
 						n := g[((i+d*j)%len(g)+len(g))%len(g)]
-						if !p.IsDisabled(n) && p.visibleBox(n) {
+						if !p.Disabled(n) && p.visibleBox(n) {
 							p.Focus(n, FocusOptions{FromKeyboard: true})
 							p.Activate(n)
 							return true
@@ -793,7 +793,7 @@ func (p *Page) controlKey(k KeyInput) bool {
 			return true
 		}
 	case ckSelectMenu, ckSelectList:
-		p.selectKey(id, c, k.Key, k.Mods)
+		p.selectKey(id, c, k.Key, k.Modifiers)
 		switch k.Key {
 		case "ArrowDown", "ArrowUp", "Home", "End", "PageUp", "PageDown", " ":
 			return true
@@ -964,7 +964,7 @@ func (p *Page) Validity(id NodeID) (valid bool, flags []string) {
 	if c == nil {
 		return true, nil
 	}
-	if p.IsDisabled(id) || t.attrBool(id, "readonly") && c.isTextEditable() {
+	if p.Disabled(id) || t.attrBool(id, "readonly") && c.isTextEditable() {
 		return true, nil
 	}
 	add := func(f string) { flags = append(flags, f) }

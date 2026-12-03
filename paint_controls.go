@@ -204,7 +204,7 @@ func (q *painter) paintNative(f *Fragment, g *boxGeom, st *Style) bool {
 	default:
 		return false
 	}
-	fc := &faceCtx{q: q, node: node, st: st, g: g, off: p.IsDisabled(node)}
+	fc := &faceCtx{q: q, node: node, st: st, g: g, off: p.Disabled(node)}
 	fc.active = p.in().active == node
 	bb := g.bb
 	switch c.kind {
@@ -263,7 +263,7 @@ func (q *painter) paintNativeAfter(f *Fragment, g *boxGeom, st *Style) {
 	if c == nil {
 		return
 	}
-	fc := &faceCtx{q: q, node: node, st: st, g: g, off: q.p.IsDisabled(node), idx: 64}
+	fc := &faceCtx{q: q, node: node, st: st, g: g, off: q.p.Disabled(node), idx: 64}
 	bb := g.bb
 	switch c.kind {
 	case ckSelectMenu:
@@ -498,7 +498,7 @@ func (q *painter) paintPopup() {
 			col = rgb8(255, 255, 255)
 		} else {
 			l.FillRect(q.uid(o, partPopup, 0), row, SolidPaint(rgb8(255, 255, 255)))
-			if p.IsDisabled(o) {
+			if p.Disabled(o) {
 				col = rgb8(165, 165, 165)
 			}
 		}

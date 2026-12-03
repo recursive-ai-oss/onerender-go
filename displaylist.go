@@ -20,7 +20,7 @@ import (
 // negative or NaN size are empty and paint nothing.
 //
 // Structure. Leaf items paint. Scope items come in a push and a pop and nest
-// strictly like brackets, at most [MaxScopeDepth] deep; any clip push closes
+// strictly like brackets, at most [ListMaxScopeDepth] deep; any clip push closes
 // with [ItemPopClip], a 3D transform with [ItemPopTransform]. Nothing in the
 // list recurses on nesting depth.
 //
@@ -38,21 +38,21 @@ const (
 
 // Limits of one list; a refused add leaves the list as it was.
 const (
-	MaxScopeDepth   = 256
-	MaxItems        = 1 << 20
-	MaxPathVerbs    = 1 << 20
-	MaxListVerbs    = 8 << 20
-	MaxGlyphs       = 4 << 20
-	MaxText         = 8 << 20
-	MaxGradientStop = 1024
-	MaxGradients    = 1 << 18
-	MaxListFaces    = 4096
-	MaxCoordinate   = 1e9
-	MaxFilterOps    = 32
-	MaxMaskLayers   = 16
-	MaxStrings      = 1 << 20
-	MaxBlur         = 4096
-	maxSVGMarkup    = 1 << 20
+	ListMaxScopeDepth    = 256
+	ListMaxItems         = 1 << 20
+	ListMaxPathVerbs     = 1 << 20
+	ListMaxVerbs         = 8 << 20
+	ListMaxGlyphs        = 4 << 20
+	ListMaxText          = 8 << 20
+	ListMaxGradientStops = 1024
+	ListMaxGradients     = 1 << 18
+	ListMaxFaces         = 4096
+	ListMaxCoordinate    = 1e9
+	ListMaxFilterOps     = 32
+	ListMaxMaskLayers    = 16
+	ListMaxStrings       = 1 << 20
+	ListMaxBlur          = 4096
+	maxSVGMarkup         = 1 << 20
 )
 
 // ItemKind says what an [Item] is. The numbers are part of the format.
@@ -462,7 +462,7 @@ func (p Path) check() error {
 	if n != len(p.Coords) {
 		return fmt.Errorf("%w: %d coordinates for the verbs, want %d", ErrListStructure, len(p.Coords), n)
 	}
-	if len(p.Verbs) > MaxPathVerbs {
+	if len(p.Verbs) > ListMaxPathVerbs {
 		return fmt.Errorf("%w: path has %d verbs", ErrLimit, len(p.Verbs))
 	}
 	for _, c := range p.Coords {
@@ -666,10 +666,10 @@ type MaskComposite uint8
 
 // The mask composite operators.
 const (
-	CompositeAdd MaskComposite = iota
-	CompositeSubtract
-	CompositeIntersect
-	CompositeExclude
+	MaskCompositeAdd MaskComposite = iota
+	MaskCompositeSubtract
+	MaskCompositeIntersect
+	MaskCompositeExclude
 )
 
 // Item is one entry of a display list. Which fields mean something depends on
@@ -735,7 +735,9 @@ var (
 	ErrListPatchTarget = errors.New("onerender: display list patch target is missing, of another kind, or open")
 )
 
-func okCoord(v float64) bool { return !math.IsNaN(v) && v >= -MaxCoordinate && v <= MaxCoordinate }
+func okCoord(v float64) bool {
+	return !math.IsNaN(v) && v >= -ListMaxCoordinate && v <= ListMaxCoordinate
+}
 
 func okRect(r Rect) bool { return okCoord(r.X) && okCoord(r.Y) && okCoord(r.W) && okCoord(r.H) }
 
@@ -922,7 +924,7 @@ func (l *DisplayList) AddGradient(g Gradient, stops []GradientStop) (Paint, erro
 	if len(stops) == 0 {
 		return Paint{}, fmt.Errorf("%w: a gradient needs a stop", ErrListStructure)
 	}
-	if len(stops) > MaxGradientStop || len(l.gradients) >= MaxGradients {
+	if len(stops) > ListMaxGradientStops || len(l.gradients) >= ListMaxGradients {
 		return Paint{}, fmt.Errorf("%w: gradient", ErrLimit)
 	}
 	for _, c := range [...]float64{g.From[0], g.From[1], g.To[0], g.To[1], g.Angle} {
@@ -968,7 +970,7 @@ func clampColor(c Color) Color {
 
 // check validates an add before anything changes.
 func (l *DisplayList) precheck(id ItemID, push bool) error {
-	if len(l.items) >= MaxItems {
+	if len(l.items) >= ListMaxItems {
 		return fmt.Errorf("%w: %d items", ErrLimit, len(l.items))
 	}
 	if id == 0 {
@@ -977,8 +979,8 @@ func (l *DisplayList) precheck(id ItemID, push bool) error {
 	if _, dup := l.ids[id]; dup {
 		return fmt.Errorf("%w: %#x is already in the list", ErrListID, uint64(id))
 	}
-	if push && len(l.stack) >= MaxScopeDepth {
-		return fmt.Errorf("%w: more than %d open scopes", ErrLimit, MaxScopeDepth)
+	if push && len(l.stack) >= ListMaxScopeDepth {
+		return fmt.Errorf("%w: more than %d open scopes", ErrLimit, ListMaxScopeDepth)
 	}
 	return nil
 }
@@ -1088,7 +1090,7 @@ func project3D(p *Matrix3D, m affine, r Rect) Rect {
 		x, y := m.apply(xs[i], ys[i])
 		w := x*p[3] + y*p[7] + p[15]
 		if !(w > 1e-6) {
-			return Rect{-MaxCoordinate, -MaxCoordinate, 2 * MaxCoordinate, 2 * MaxCoordinate}
+			return Rect{-ListMaxCoordinate, -ListMaxCoordinate, 2 * ListMaxCoordinate, 2 * ListMaxCoordinate}
 		}
 		px := (x*p[0] + y*p[4] + p[12]) / w
 		py := (x*p[1] + y*p[5] + p[13]) / w
@@ -1228,7 +1230,7 @@ func (l *DisplayList) addPath(p Path) (int32, error) {
 	if err := p.check(); err != nil {
 		return 0, err
 	}
-	if l.pathVerbs+len(p.Verbs) > MaxListVerbs {
+	if l.pathVerbs+len(p.Verbs) > ListMaxVerbs {
 		return 0, fmt.Errorf("%w: path verbs in the list", ErrLimit)
 	}
 	l.pathVerbs += len(p.Verbs)

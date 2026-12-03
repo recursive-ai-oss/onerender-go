@@ -202,7 +202,7 @@ func TestHTMLHappyPath(t *testing.T) {
 func TestDeepNestingDoesNotRecurse(t *testing.T) {
 	l := onerender.NewDisplayList()
 	n := 0
-	for i := 0; i < onerender.MaxScopeDepth-1; i++ {
+	for i := 0; i < onerender.ListMaxScopeDepth-1; i++ {
 		if l.PushClipRect(onerender.ItemID(i+1), onerender.Rect{W: 100, H: 100}) != nil {
 			break
 		}

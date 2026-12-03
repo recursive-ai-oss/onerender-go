@@ -18,7 +18,7 @@ type docFace struct {
 	wSet      bool // the rule has a font-weight descriptor
 	sMin      float64
 	sMax      float64
-	style     FaceStyle
+	style     FontStyle
 	oMin      float64
 	oMax      float64
 	ranges    []uniRange
@@ -70,7 +70,7 @@ func (p *Page) collectFontFaces() {
 			if full || r.Selector() != "@font-face" || !atRulesApply(r.AtRules(), env) {
 				continue
 			}
-			if len(fs.doc) >= MaxFaces {
+			if len(fs.doc) >= MaxFontFaces {
 				p.limitHit("font faces")
 				full = true
 				return
@@ -149,7 +149,7 @@ func atRulesApply(rules []string, env css.Environment) bool {
 // 4). A rule without a family or a usable src is dropped; a descriptor with
 // an invalid value is ignored and takes its initial value.
 func parseFontFaceRule(r onehtml.Rule) (*docFace, bool) {
-	d := &docFace{wMin: 400, wMax: 400, sMin: 100, sMax: 100, style: FaceStyleNormal, oMin: 14, oMax: 14, over: noOverrides}
+	d := &docFace{wMin: 400, wMax: 400, sMin: 100, sMax: 100, style: FontStyleNormal, oMin: 14, oMax: 14, over: noOverrides}
 	haveSrc := false
 	for decl := range r.Declarations() {
 		name, v := asciiLower(decl.Name), trimSpace(decl.Value)
@@ -566,16 +566,16 @@ func parseAngleDeg(w string) (float64, bool) {
 
 // parseFaceStyle reads font-style: normal, italic or oblique with an
 // optional angle range (default 14 degrees).
-func parseFaceStyle(v string) (st FaceStyle, lo, hi float64, ok bool) {
+func parseFaceStyle(v string) (st FontStyle, lo, hi float64, ok bool) {
 	ws := splitTokens(v)
 	if len(ws) == 0 {
 		return 0, 0, 0, false
 	}
 	switch asciiLower(ws[0]) {
 	case "normal":
-		return FaceStyleNormal, 14, 14, len(ws) == 1
+		return FontStyleNormal, 14, 14, len(ws) == 1
 	case "italic":
-		return FaceStyleItalic, 14, 14, len(ws) == 1
+		return FontStyleItalic, 14, 14, len(ws) == 1
 	case "oblique":
 		lo, hi = 14, 14
 		if len(ws) >= 2 {
@@ -597,7 +597,7 @@ func parseFaceStyle(v string) (st FaceStyle, lo, hi float64, ok bool) {
 				return 0, 0, 0, false
 			}
 		}
-		return FaceStyleOblique, lo, hi, true
+		return FontStyleOblique, lo, hi, true
 	}
 	return 0, 0, 0, false
 }

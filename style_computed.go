@@ -67,7 +67,7 @@ func parseComputedWith(st *Style, cs *onehtml.ComputedStyle, get func(string) st
 	st.Bidi = UnicodeBidi(enumIndex(get("unicode-bidi"), "normal", "embed", "isolate", "bidi-override", "isolate-override", "plaintext"))
 	st.Visible = Visibility(enumIndex(get("visibility"), "visible", "hidden", "collapse"))
 	if get("pointer-events") == "none" {
-		st.Pointer = PointerNone
+		st.Pointer = PointerEventsNone
 	}
 	st.UserSelect = UserSelect(enumIndex(get("user-select"), "auto", "none", "text", "all", "contain"))
 
@@ -159,13 +159,13 @@ func parseComputedWith(st *Style, cs *onehtml.ComputedStyle, get func(string) st
 	st.TextAlignLast = parseTextAlign(get("text-align-last"), st.Direction)
 	switch get("white-space-collapse") {
 	case "preserve":
-		st.Collapse = CollapsePreserve
+		st.Collapse = WhiteSpaceCollapsePreserve
 	case "preserve-breaks":
-		st.Collapse = CollapsePreserveBreaks
+		st.Collapse = WhiteSpaceCollapsePreserveBreaks
 	case "preserve-spaces":
-		st.Collapse = CollapsePreserveSpaces
+		st.Collapse = WhiteSpaceCollapsePreserveSpaces
 	case "break-spaces":
-		st.Collapse = CollapseBreakSpaces
+		st.Collapse = WhiteSpaceCollapseBreakSpaces
 	}
 	st.NoWrap = get("text-wrap-mode") == "nowrap"
 	switch get("overflow-wrap") {
@@ -347,22 +347,22 @@ func parseVerticalAlign(s string) VerticalAlign {
 	case "baseline", "":
 		return VerticalAlign{}
 	case "sub":
-		return VerticalAlign{Kind: VAlignSub}
+		return VerticalAlign{Kind: VerticalAlignSub}
 	case "super":
-		return VerticalAlign{Kind: VAlignSuper}
+		return VerticalAlign{Kind: VerticalAlignSuper}
 	case "text-top":
-		return VerticalAlign{Kind: VAlignTextTop}
+		return VerticalAlign{Kind: VerticalAlignTextTop}
 	case "text-bottom":
-		return VerticalAlign{Kind: VAlignTextBottom}
+		return VerticalAlign{Kind: VerticalAlignTextBottom}
 	case "middle":
-		return VerticalAlign{Kind: VAlignMiddle}
+		return VerticalAlign{Kind: VerticalAlignMiddle}
 	case "top":
-		return VerticalAlign{Kind: VAlignTop}
+		return VerticalAlign{Kind: VerticalAlignTop}
 	case "bottom":
-		return VerticalAlign{Kind: VAlignBottom}
+		return VerticalAlign{Kind: VerticalAlignBottom}
 	}
 	if l, ok := ParseLength(s); ok && l.IsLengthPercentage() {
-		return VerticalAlign{Kind: VAlignLength, Length: l}
+		return VerticalAlign{Kind: VerticalAlignLength, Length: l}
 	}
 	return VerticalAlign{}
 }

@@ -44,12 +44,12 @@
 //	                         the content stays on the last page and the document
 //	                         is [PagedDocument.Truncated]
 //	grid tracks per axis     10,000; items and lines past it are clamped
-//	font catalog             [MaxFaces] (4096) faces; registering more is refused
+//	font catalog             [MaxFontFaces] (4096) faces; registering more is refused
 //
 // Display list (each refused add returns [ErrLimit] and leaves the list as
 // it was; painting a page notes the cut as a diagnostic):
 //
-//	items 1,048,576 ([MaxItems])        open scopes 256 ([MaxScopeDepth])
+//	items 1,048,576 ([ListMaxItems])        open scopes 256 ([ListMaxScopeDepth])
 //	verbs per path 1,048,576            verbs per list 8,388,608
 //	glyphs 4,194,304                    source text 8,388,608
 //	stops per gradient 1,024            gradients 262,144

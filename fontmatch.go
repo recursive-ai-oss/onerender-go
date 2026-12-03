@@ -230,9 +230,9 @@ func styleRank(f *FontFace, st FontStyle, angle float64) [2]float64 {
 	switch st {
 	case FontStyleItalic:
 		switch f.style {
-		case FaceStyleItalic:
+		case FontStyleItalic:
 			return [2]float64{0, 0}
-		case FaceStyleOblique:
+		case FontStyleOblique:
 			return [2]float64{1, 0}
 		}
 		return [2]float64{2, 0}
@@ -243,9 +243,9 @@ func styleRank(f *FontFace, st FontStyle, angle float64) [2]float64 {
 			// (observed in browsers; CSS Fonts 4 section 5.2 gives the
 			// direction of preference).
 			switch f.style {
-			case FaceStyleOblique:
+			case FontStyleOblique:
 				return obliqueRank(f.oMin, f.oMax, angle)
-			case FaceStyleItalic:
+			case FontStyleItalic:
 				return obliqueRank(defaultOblique, defaultOblique, angle)
 			}
 			return obliqueRank(0, 0, angle)
@@ -256,25 +256,25 @@ func styleRank(f *FontFace, st FontStyle, angle float64) [2]float64 {
 		// takes the upright face.
 		if angle < 0 {
 			switch f.style {
-			case FaceStyleNormal:
+			case FontStyleNormal:
 				return [2]float64{0, 0}
-			case FaceStyleOblique:
+			case FontStyleOblique:
 				return [2]float64{1, 0}
 			}
 			return [2]float64{2, 0}
 		}
 		switch f.style {
-		case FaceStyleOblique:
+		case FontStyleOblique:
 			return [2]float64{0, 0}
-		case FaceStyleItalic:
+		case FontStyleItalic:
 			return [2]float64{1, 0}
 		}
 		return [2]float64{2, 0}
 	}
 	switch f.style {
-	case FaceStyleNormal:
+	case FontStyleNormal:
 		return [2]float64{0, 0}
-	case FaceStyleOblique:
+	case FontStyleOblique:
 		return [2]float64{1, 0}
 	}
 	return [2]float64{2, 0}
@@ -532,11 +532,11 @@ func (ff *FontFace) instance(st *Style) (onefont.Font, bool) {
 		case "wdth":
 			vars = append(vars, onefont.Variation{Tag: ax.Tag, Value: float32(clampF(st.FontStretch, ff.sMin, ff.sMax))})
 		case "ital":
-			if st.FontStyle == FontStyleItalic && ff.style == FaceStyleNormal {
+			if st.FontStyle == FontStyleItalic && ff.style == FontStyleNormal {
 				vars = append(vars, onefont.Variation{Tag: ax.Tag, Value: 1})
 			}
 		case "slnt":
-			if st.FontStyle != FontStyleNormal && ff.style == FaceStyleNormal && !hasAxis(ff.varAxes, "ital") {
+			if st.FontStyle != FontStyleNormal && ff.style == FontStyleNormal && !hasAxis(ff.varAxes, "ital") {
 				vars = append(vars, onefont.Variation{Tag: ax.Tag, Value: -14})
 			}
 		case "opsz":

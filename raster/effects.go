@@ -226,11 +226,11 @@ func combineMask(acc []float32, reg image.Rectangle, ly *layer, mode onerender.M
 			b := float64(acc[y*ly.w+x])
 			var v float64
 			switch comp {
-			case onerender.CompositeAdd:
+			case onerender.MaskCompositeAdd:
 				v = c + b*(1-c)
-			case onerender.CompositeSubtract:
+			case onerender.MaskCompositeSubtract:
 				v = c * (1 - b)
-			case onerender.CompositeIntersect:
+			case onerender.MaskCompositeIntersect:
 				v = c * b
 			default:
 				v = c*(1-b) + b*(1-c)

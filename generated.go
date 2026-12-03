@@ -109,7 +109,7 @@ func (p *Page) syncMarker(id NodeID) {
 	case isItem && !has:
 		ms := NewStyle()
 		ms.InheritFrom(n.style)
-		ms.Collapse, ms.NoWrap = CollapsePreserve, true
+		ms.Collapse, ms.NoWrap = WhiteSpaceCollapsePreserve, true
 		t.SetPseudo(id, PseudoMarker, ms)
 	case !isItem && has:
 		t.SetPseudo(id, PseudoMarker, nil)

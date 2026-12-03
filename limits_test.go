@@ -331,12 +331,12 @@ func TestDisplayListLimits(t *testing.T) {
 		t.Fatal(err)
 	}
 	for i := 0; i < 16; i++ {
-		if err := l.PushMaskLayer(ItemID(10+i), MaskAlpha, CompositeAdd); err != nil {
+		if err := l.PushMaskLayer(ItemID(10+i), MaskAlpha, MaskCompositeAdd); err != nil {
 			t.Fatalf("layer %d: %v", i, err)
 		}
 		l.PopMaskLayer()
 	}
-	if err := l.PushMaskLayer(99, MaskAlpha, CompositeAdd); !errors.Is(err, ErrLimit) {
+	if err := l.PushMaskLayer(99, MaskAlpha, MaskCompositeAdd); !errors.Is(err, ErrLimit) {
 		t.Errorf("17th mask layer: %v", err)
 	}
 	// Filter operations: 32 and a blur of 4096 are fine; one more is a limit.
@@ -359,7 +359,7 @@ func TestDisplayListLimits(t *testing.T) {
 	}
 	// Tag strings: counted over the whole list.
 	l = NewDisplayList()
-	l.strings = MaxStrings - 2
+	l.strings = ListMaxStrings - 2
 	if err := l.BeginTag(1, TagData{Role: TagFigure, Alt: "a", Link: "b"}); err != nil {
 		t.Errorf("tag at the string limit: %v", err)
 	}

@@ -202,7 +202,7 @@ func (p *Page) Paint(l *DisplayList, opts PaintOptions) error {
 
 // PaintContext is [Page.Paint] that stops when ctx is done, returning
 // ctx.Err() with l cleared. A nil ctx never cancels. Nesting that would take
-// the list past [MaxScopeDepth] open scopes is cut off: the deeper effects
+// the list past [ListMaxScopeDepth] open scopes is cut off: the deeper effects
 // are not painted and a [DiagLimitExceeded] diagnostic is noted.
 func (p *Page) PaintContext(ctx context.Context, l *DisplayList, opts PaintOptions) error {
 	if err := p.LayoutContext(ctx); err != nil {
@@ -304,7 +304,7 @@ func (q *painter) snapRect(x, y, w, h float64) Rect {
 // ---- scope chain ----
 
 func (q *painter) setChain(target *scopeNode) {
-	var buf [MaxScopeDepth + 2]*scopeNode
+	var buf [ListMaxScopeDepth + 2]*scopeNode
 	n := 0
 	for t := target; t != nil && t != q.base && n < len(buf); t = t.parent {
 		buf[n] = t
@@ -326,7 +326,7 @@ func (q *painter) setChain(target *scopeNode) {
 func (q *painter) pushScope(s *scopeNode) {
 	l := q.l
 	ok := false
-	if len(l.stack) < MaxScopeDepth-12 {
+	if len(l.stack) < ListMaxScopeDepth-12 {
 		l.SetNode(s.node)
 		switch s.kind {
 		case scopeClip:
@@ -343,7 +343,7 @@ func (q *painter) pushScope(s *scopeNode) {
 		}
 	} else {
 		// Deeper scopes are not opened; what they would hold is painted
-		// unclipped, and the cut is noted (the list holds MaxScopeDepth).
+		// unclipped, and the cut is noted (the list holds ListMaxScopeDepth).
 		if s.kind == scopeClip || q.tags {
 			q.p.limitHit("paint nesting")
 		}
@@ -426,7 +426,7 @@ func (q *painter) paintContext(f *Fragment, ox, oy float64, sc *scopeNode) {
 	if q.poll() {
 		return
 	}
-	if q.depth > 60 || len(q.l.stack) > MaxScopeDepth-24 {
+	if q.depth > 60 || len(q.l.stack) > ListMaxScopeDepth-24 {
 		q.p.limitHit("paint nesting")
 		return
 	}
@@ -763,7 +763,7 @@ func attrInt(t *Tree, id NodeID, name string) int {
 
 func (q *painter) clipScope(parent *scopeNode, f *Fragment, x, y float64) *scopeNode {
 	st := f.Box.Style
-	r := Rect{x + borderUsed(st, Left), y + borderUsed(st, Top), f.W - borderUsed(st, Left) - borderUsed(st, Right), f.H - borderUsed(st, Top) - borderUsed(st, Bottom)}
+	r := Rect{x + borderUsed(st, EdgeLeft), y + borderUsed(st, EdgeTop), f.W - borderUsed(st, EdgeLeft) - borderUsed(st, EdgeRight), f.H - borderUsed(st, EdgeTop) - borderUsed(st, EdgeBottom)}
 	if f.scr != nil {
 		if f.clipX {
 			r.X, r.W = x+f.scr.cx, f.scr.cw
@@ -773,10 +773,10 @@ func (q *painter) clipScope(parent *scopeNode, f *Fragment, x, y float64) *scope
 		}
 	}
 	if !f.clipX {
-		r.X, r.W = -MaxCoordinate/2, MaxCoordinate
+		r.X, r.W = -ListMaxCoordinate/2, ListMaxCoordinate
 	}
 	if !f.clipY {
-		r.Y, r.H = -MaxCoordinate/2, MaxCoordinate
+		r.Y, r.H = -ListMaxCoordinate/2, ListMaxCoordinate
 	}
 	rad := q.paddingRadii(f)
 	if ps := &st.Paint; (ps.ClipMargin > 0 || ps.ClipMarginBox != AreaPadding) && (st.OverflowX == OverflowClip || st.OverflowY == OverflowClip) {

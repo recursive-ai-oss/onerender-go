@@ -65,16 +65,16 @@ func TestTailorFor(t *testing.T) {
 
 func TestTrimHalf(t *testing.T) {
 	ps := []byte("。「括」、！")
-	if trimHalf(ps, 0, TrimNormal) {
+	if trimHalf(ps, 0, TextSpacingTrimNormal) {
 		t.Error("closing before opening stays full")
 	}
-	if !trimHalf(ps, 3, TrimNormal) {
+	if !trimHalf(ps, 3, TextSpacingTrimNormal) {
 		t.Error("opening after closing is half")
 	}
-	if !trimHalf(ps, 9, TrimNormal) {
+	if !trimHalf(ps, 9, TextSpacingTrimNormal) {
 		t.Error("closing before closing is half")
 	}
-	if trimHalf(ps, 3, TrimSpaceAll) {
+	if trimHalf(ps, 3, TextSpacingTrimSpaceAll) {
 		t.Error("space-all trims nothing")
 	}
 }

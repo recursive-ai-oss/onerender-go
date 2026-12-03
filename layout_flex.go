@@ -127,9 +127,9 @@ func (c *layoutCtx) flexAxesOf(st *Style) flexAxes {
 	fl := &st.Flex
 	rtl := st.Direction == DirectionRTL
 	if fl.Direction == FlexRow || fl.Direction == FlexRowReverse {
-		return flexAxes{row: true, mainRev: rtl != (fl.Direction == FlexRowReverse), crossRev: fl.Wrap == FlexWrapReverse}
+		return flexAxes{row: true, mainRev: rtl != (fl.Direction == FlexRowReverse), crossRev: fl.Wrap == FlexWrapWrapReverse}
 	}
-	return flexAxes{row: false, mainRev: fl.Direction == FlexColumnReverse, crossRev: rtl != (fl.Wrap == FlexWrapReverse)}
+	return flexAxes{row: false, mainRev: fl.Direction == FlexColumnReverse, crossRev: rtl != (fl.Wrap == FlexWrapWrapReverse)}
 }
 
 // flexItemsOf returns the flex items of a container in order-modified
@@ -369,7 +369,7 @@ func (fx *flexRun) specWidthNoRatio(it *flexItem) (float64, bool) {
 // is definite. That size counts as definite for the item (CSS Flexbox 1
 // section 9.8), so the ratio gives its flex base size (section 9.2, step B).
 func (fx *flexRun) stretchedCross(it *flexItem) (float64, bool) {
-	if !fx.ax.row || !fx.crossDef || fx.st.Flex.Wrap != FlexNoWrap || !it.stretch || it.ratio <= 0 {
+	if !fx.ax.row || !fx.crossDef || fx.st.Flex.Wrap != FlexWrapNowrap || !it.stretch || it.ratio <= 0 {
 		return 0, false
 	}
 	h := fx.crossSz - it.mCS - it.mCE - it.pbC
@@ -639,7 +639,7 @@ func (fx *flexRun) breakLines(items []*flexItem, limit float64) []*flexLine {
 	if len(items) == 0 {
 		return nil
 	}
-	if fx.st.Flex.Wrap == FlexNoWrap {
+	if fx.st.Flex.Wrap == FlexWrapNowrap {
 		return []*flexLine{{items: items}}
 	}
 	var lines []*flexLine
@@ -836,7 +836,7 @@ func (fx *flexRun) sizeLines(lines []*flexLine) {
 		}
 		ln.cross = maxOuter
 	}
-	single := fx.st.Flex.Wrap == FlexNoWrap
+	single := fx.st.Flex.Wrap == FlexWrapNowrap
 	switch {
 	case single && len(lines) == 1:
 		if fx.crossDef {
@@ -905,7 +905,7 @@ func (fx *flexRun) alignContent(lines []*flexLine) {
 	if len(lines) == 0 {
 		return
 	}
-	single := fx.st.Flex.Wrap == FlexNoWrap
+	single := fx.st.Flex.Wrap == FlexWrapNowrap
 	free := fx.crossSz - float64(fx.gapC*float64(len(lines)-1))
 	for _, ln := range lines {
 		free -= ln.cross
@@ -1372,7 +1372,7 @@ func (c *layoutCtx) flexIntrinsic(b *Box) (min, max float64) {
 	st := b.Style
 	ax := c.flexAxesOf(st)
 	items, _ := flexItemsOf(b, c.fieldsetLegend(b))
-	wrap := st.Flex.Wrap != FlexNoWrap
+	wrap := st.Flex.Wrap != FlexWrapNowrap
 	gap := 0.0
 	if ax.row {
 		if l := st.Flex.ColumnGap; l.IsLengthPercentage() && !l.HasPercent() {

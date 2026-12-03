@@ -2,12 +2,17 @@ package onerender
 
 import "recursiveai.org/go/onehtml"
 
-// Edge indexes into the four-sided arrays of [Style].
+// Edge names a side of a box, and is the index into the four-sided arrays of
+// [Style] (margin, padding, border, inset), in CSS order: top, right, bottom,
+// left.
+type Edge uint8
+
+// The edges.
 const (
-	Top = iota
-	Right
-	Bottom
-	Left
+	EdgeTop Edge = iota
+	EdgeRight
+	EdgeBottom
+	EdgeLeft
 )
 
 // Display is the computed display of an element.
@@ -127,11 +132,11 @@ type WhiteSpaceCollapse uint8
 
 // The white-space-collapse values.
 const (
-	CollapseCollapse WhiteSpaceCollapse = iota
-	CollapsePreserve
-	CollapsePreserveBreaks
-	CollapsePreserveSpaces
-	CollapseBreakSpaces
+	WhiteSpaceCollapseCollapse WhiteSpaceCollapse = iota
+	WhiteSpaceCollapsePreserve
+	WhiteSpaceCollapsePreserveBreaks
+	WhiteSpaceCollapsePreserveSpaces
+	WhiteSpaceCollapseBreakSpaces
 )
 
 // OverflowWrap is the computed overflow-wrap.
@@ -160,10 +165,10 @@ type TextTransform uint8
 
 // The text-transform values.
 const (
-	TransformNone TextTransform = iota
-	TransformCapitalize
-	TransformUppercase
-	TransformLowercase
+	TextTransformNone TextTransform = iota
+	TextTransformCapitalize
+	TextTransformUppercase
+	TextTransformLowercase
 )
 
 // VerticalAlignKind is the keyword of vertical-align.
@@ -171,15 +176,15 @@ type VerticalAlignKind uint8
 
 // The vertical-align kinds.
 const (
-	VAlignBaseline VerticalAlignKind = iota
-	VAlignSub
-	VAlignSuper
-	VAlignTextTop
-	VAlignTextBottom
-	VAlignMiddle
-	VAlignTop
-	VAlignBottom
-	VAlignLength // Length holds a length or percentage (of line-height)
+	VerticalAlignBaseline VerticalAlignKind = iota
+	VerticalAlignSub
+	VerticalAlignSuper
+	VerticalAlignTextTop
+	VerticalAlignTextBottom
+	VerticalAlignMiddle
+	VerticalAlignTop
+	VerticalAlignBottom
+	VerticalAlignLength // Length holds a length or percentage (of line-height)
 )
 
 // VerticalAlign is the computed vertical-align.
@@ -235,12 +240,12 @@ type UnicodeBidi uint8
 
 // The unicode-bidi values.
 const (
-	BidiNormal UnicodeBidi = iota
-	BidiEmbed
-	BidiIsolate
-	BidiOverride
-	BidiIsolateOverride
-	BidiPlaintext
+	UnicodeBidiNormal UnicodeBidi = iota
+	UnicodeBidiEmbed
+	UnicodeBidiIsolate
+	UnicodeBidiOverride
+	UnicodeBidiIsolateOverride
+	UnicodeBidiPlaintext
 )
 
 // UserSelect is the computed user-select. The zero value is auto.
@@ -260,8 +265,8 @@ type PointerEvents uint8
 
 // The pointer-events values. The zero value is auto.
 const (
-	PointerAuto PointerEvents = iota
-	PointerNone
+	PointerEventsAuto PointerEvents = iota
+	PointerEventsNone
 )
 
 // BoxSizing is the computed box-sizing.

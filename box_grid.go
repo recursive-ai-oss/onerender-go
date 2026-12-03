@@ -21,7 +21,7 @@ func (p *Page) buildGridChildren(a *Box) {
 		}
 		visible := false
 		for _, r := range run {
-			if !isBlankText(r.Text) || r.Style.Collapse == CollapsePreserve || r.Style.Collapse == CollapseBreakSpaces {
+			if !isBlankText(r.Text) || r.Style.Collapse == WhiteSpaceCollapsePreserve || r.Style.Collapse == WhiteSpaceCollapseBreakSpaces {
 				visible = true
 			}
 		}

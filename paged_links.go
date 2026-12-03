@@ -161,7 +161,7 @@ func (p *Page) leaderStyle(parent *Style, key leaderKey) *Style {
 	st := NewStyle()
 	st.InheritFrom(parent)
 	st.Display = DisplayInlineBlock
-	st.Collapse, st.NoWrap = CollapsePreserve, true
+	st.Collapse, st.NoWrap = WhiteSpaceCollapsePreserve, true
 	w := 0.0
 	if p.paged != nil {
 		w = p.paged.leaderW[key]

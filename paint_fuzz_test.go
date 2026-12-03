@@ -132,7 +132,7 @@ func FuzzDisplayList(f *testing.F) {
 		for i := 0; i < l.Len(); i++ {
 			it := l.Item(i)
 			for _, v := range []float64{it.Local.X, it.Local.Y, it.Local.W, it.Local.H} {
-				if math.IsNaN(v) || math.Abs(v) > 4*MaxCoordinate {
+				if math.IsNaN(v) || math.Abs(v) > 4*ListMaxCoordinate {
 					t.Fatalf("item %d has bounds %v", i, it.Local)
 				}
 			}
@@ -218,7 +218,7 @@ func FuzzPaint(f *testing.F) {
 		if err := l1.Validate(); err != nil {
 			t.Fatal(err)
 		}
-		if l1.Len() > MaxItems {
+		if l1.Len() > ListMaxItems {
 			t.Fatalf("%d items", l1.Len())
 		}
 		if !listsEqual(t, l1, l2) {

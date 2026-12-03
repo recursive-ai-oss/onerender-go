@@ -103,7 +103,7 @@ func TestRepaintAfterInputEqualsFreshPaint(t *testing.T) {
 	}
 	keys := []KeyInput{{Key: "Tab", Code: "Tab"}, {Key: "a", Code: "KeyA"}, {Key: "Backspace", Code: "Backspace"}, {Key: "ArrowDown", Code: "ArrowDown"},
 		{Key: " ", Code: "Space"}, {Key: "ArrowLeft", Code: "ArrowLeft"}, {Key: "Enter", Code: "Enter"}}
-	acts := []string{"move", "down", "up"}
+	acts := []PointerAction{PointerMove, PointerDown, PointerUp}
 	for seed := 0; seed < seeds; seed++ {
 		r := rand.New(rand.NewSource(int64(seed)))
 		p := newTestPage(t, controlsPage, 400, 300)

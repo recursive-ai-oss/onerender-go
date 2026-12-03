@@ -102,8 +102,8 @@ third</textarea>`, 600, 400)
 	ta := byID(t, p, "t")
 	box, _ := p.BoundingClientRect(ta)
 	for i := 0; i < 3; i++ {
-		p.Pointer(PointerInput{Action: "down", X: box.X + 20, Y: box.Y + 22, Button: 0})
-		p.Pointer(PointerInput{Action: "up", X: box.X + 20, Y: box.Y + 22, Button: 0})
+		p.Pointer(PointerInput{Action: PointerDown, X: box.X + 20, Y: box.Y + 22, Button: 0})
+		p.Pointer(PointerInput{Action: PointerUp, X: box.X + 20, Y: box.Y + 22, Button: 0})
 		p.Advance(1)
 	}
 	st, _ := p.State(ta)
@@ -126,7 +126,7 @@ func TestTypingAndUndo(t *testing.T) {
 	if st, _ := p.State(ta); st.Value != "ab\ncd" {
 		t.Fatalf("value = %q", st.Value)
 	}
-	p.KeyDown(KeyInput{Key: "z", Mods: ModControl})
+	p.KeyDown(KeyInput{Key: "z", Modifiers: ModControl})
 	if st, _ := p.State(ta); st.Value == "ab\ncd" {
 		t.Error("undo changed nothing")
 	}

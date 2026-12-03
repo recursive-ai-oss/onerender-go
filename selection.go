@@ -415,7 +415,7 @@ func preservesBreaks(f *Fragment) bool {
 		return false
 	}
 	switch f.Box.Style.Collapse {
-	case CollapsePreserve, CollapsePreserveBreaks, CollapseBreakSpaces:
+	case WhiteSpaceCollapsePreserve, WhiteSpaceCollapsePreserveBreaks, WhiteSpaceCollapseBreakSpaces:
 		return true
 	}
 	return false

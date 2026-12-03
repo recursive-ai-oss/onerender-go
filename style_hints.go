@@ -229,28 +229,28 @@ func applyHints(st *Style, n onehtml.Node, styles *onehtml.Styles, dpr float64) 
 			px := PxLength(float64(v))
 			switch asciiLower(a.Name()) {
 			case "leftmargin":
-				st.Margin[Left] = px
+				st.Margin[EdgeLeft] = px
 			case "rightmargin":
-				st.Margin[Right] = px
+				st.Margin[EdgeRight] = px
 			case "topmargin":
-				st.Margin[Top] = px
+				st.Margin[EdgeTop] = px
 			case "bottommargin":
-				st.Margin[Bottom] = px
+				st.Margin[EdgeBottom] = px
 			case "marginwidth":
-				st.Margin[Left], st.Margin[Right] = px, px
+				st.Margin[EdgeLeft], st.Margin[EdgeRight] = px, px
 			case "marginheight":
-				st.Margin[Top], st.Margin[Bottom] = px, px
+				st.Margin[EdgeTop], st.Margin[EdgeBottom] = px, px
 			}
 		}
 	case "img":
 		if v, ok := n.Get("hspace"); ok && !authorSets(styles, n, propPrefix("margin")) {
 			if px, _, ok := hintDimension(v); ok {
-				st.Margin[Left], st.Margin[Right] = PxLength(px), PxLength(px)
+				st.Margin[EdgeLeft], st.Margin[EdgeRight] = PxLength(px), PxLength(px)
 			}
 		}
 		if v, ok := n.Get("vspace"); ok && !authorSets(styles, n, propPrefix("margin")) {
 			if px, _, ok := hintDimension(v); ok {
-				st.Margin[Top], st.Margin[Bottom] = PxLength(px), PxLength(px)
+				st.Margin[EdgeTop], st.Margin[EdgeBottom] = PxLength(px), PxLength(px)
 			}
 		}
 		if v, ok := n.Get("border"); ok && !authorSets(styles, n, propPrefix("border")) {

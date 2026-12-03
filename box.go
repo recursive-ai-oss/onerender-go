@@ -419,7 +419,7 @@ func (p *Page) buildChildren(a *Box) {
 			if r.OutOfFlow {
 				continue
 			}
-			if r.Kind == BoxText && isBlankText(r.Text) && r.Style.Collapse != CollapsePreserve && r.Style.Collapse != CollapseBreakSpaces {
+			if r.Kind == BoxText && isBlankText(r.Text) && r.Style.Collapse != WhiteSpaceCollapsePreserve && r.Style.Collapse != WhiteSpaceCollapseBreakSpaces {
 				continue
 			}
 			nonBlank = true

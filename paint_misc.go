@@ -297,7 +297,7 @@ func (q *painter) paintBorderImage(node NodeID, st *Style, g *boxGeom, bi *Borde
 			out[i] = bi.Outset[i].Px
 		}
 	}
-	area := Rect{g.bb.X - out[Left], g.bb.Y - out[Top], g.bb.W + out[Left] + out[Right], g.bb.H + out[Top] + out[Bottom]}
+	area := Rect{g.bb.X - out[EdgeLeft], g.bb.Y - out[EdgeTop], g.bb.W + out[EdgeLeft] + out[EdgeRight], g.bb.H + out[EdgeTop] + out[EdgeBottom]}
 	var (
 		h      ImageHandle
 		iw, ih float64
@@ -324,7 +324,7 @@ func (q *painter) paintBorderImage(node NodeID, st *Style, g *boxGeom, bi *Borde
 	var sl [4]float64
 	for i := 0; i < 4; i++ {
 		lim := iw
-		if i == Top || i == Bottom {
+		if Edge(i) == EdgeTop || Edge(i) == EdgeBottom {
 			lim = ih
 		}
 		if bi.Slice[i].Kind == LengthPercent {
@@ -337,7 +337,7 @@ func (q *painter) paintBorderImage(node NodeID, st *Style, g *boxGeom, bi *Borde
 	var w [4]float64
 	for i := 0; i < 4; i++ {
 		basis := area.W
-		if i == Top || i == Bottom {
+		if Edge(i) == EdgeTop || Edge(i) == EdgeBottom {
 			basis = area.H
 		}
 		switch {
@@ -352,10 +352,10 @@ func (q *painter) paintBorderImage(node NodeID, st *Style, g *boxGeom, bi *Borde
 		}
 	}
 	f := 1.0
-	if s := w[Left] + w[Right]; s > area.W && s > 0 {
+	if s := w[EdgeLeft] + w[EdgeRight]; s > area.W && s > 0 {
 		f = math.Min(f, area.W/s)
 	}
-	if s := w[Top] + w[Bottom]; s > area.H && s > 0 {
+	if s := w[EdgeTop] + w[EdgeBottom]; s > area.H && s > 0 {
 		f = math.Min(f, area.H/s)
 	}
 	for i := range w {
@@ -393,7 +393,7 @@ func (q *painter) paintBorderImage(node NodeID, st *Style, g *boxGeom, bi *Borde
 		if !(src.W > 0 && src.H > 0 && dst.W > 0 && dst.H > 0) {
 			return
 		}
-		if mode == BorderImageStretch || isGrad {
+		if mode == BorderImageRepeatStretch || isGrad {
 			draw(src, dst)
 			return
 		}
@@ -412,14 +412,14 @@ func (q *painter) paintBorderImage(node NodeID, st *Style, g *boxGeom, bi *Borde
 		gap := 0.0
 		start := 0.0
 		switch mode {
-		case BorderImageRound:
+		case BorderImageRepeatRound:
 			k := math.Max(1, math.Round(span/tile))
 			if horiz {
 				tw = span / k
 			} else {
 				th = span / k
 			}
-		case BorderImageSpace:
+		case BorderImageRepeatSpace:
 			k := math.Floor(span / tile)
 			if k >= 2 {
 				gap = (span - k*tile) / (k - 1)
@@ -442,19 +442,19 @@ func (q *painter) paintBorderImage(node NodeID, st *Style, g *boxGeom, bi *Borde
 		l.DrawImage(q.uid(node, partBorderImg, n), ImageData{Image: h, Host: q.p.hostHandle(h), Src: src, Sampling: smooth, Tiled: true, TileArea: dst, Gap: gp}, first)
 		n++
 	}
-	mx, my := iw-sl[Left]-sl[Right], ih-sl[Top]-sl[Bottom]
+	mx, my := iw-sl[EdgeLeft]-sl[EdgeRight], ih-sl[EdgeTop]-sl[EdgeBottom]
 	ax, ay := area.X, area.Y
-	cw, ch := area.W-w[Left]-w[Right], area.H-w[Top]-w[Bottom]
-	draw(Rect{0, 0, sl[Left], sl[Top]}, Rect{ax, ay, w[Left], w[Top]})
-	draw(Rect{iw - sl[Right], 0, sl[Right], sl[Top]}, Rect{ax + area.W - w[Right], ay, w[Right], w[Top]})
-	draw(Rect{0, ih - sl[Bottom], sl[Left], sl[Bottom]}, Rect{ax, ay + area.H - w[Bottom], w[Left], w[Bottom]})
-	draw(Rect{iw - sl[Right], ih - sl[Bottom], sl[Right], sl[Bottom]}, Rect{ax + area.W - w[Right], ay + area.H - w[Bottom], w[Right], w[Bottom]})
-	edge(Rect{sl[Left], 0, mx, sl[Top]}, Rect{ax + w[Left], ay, cw, w[Top]}, true, bi.RepeatX)
-	edge(Rect{sl[Left], ih - sl[Bottom], mx, sl[Bottom]}, Rect{ax + w[Left], ay + area.H - w[Bottom], cw, w[Bottom]}, true, bi.RepeatX)
-	edge(Rect{0, sl[Top], sl[Left], my}, Rect{ax, ay + w[Top], w[Left], ch}, false, bi.RepeatY)
-	edge(Rect{iw - sl[Right], sl[Top], sl[Right], my}, Rect{ax + area.W - w[Right], ay + w[Top], w[Right], ch}, false, bi.RepeatY)
+	cw, ch := area.W-w[EdgeLeft]-w[EdgeRight], area.H-w[EdgeTop]-w[EdgeBottom]
+	draw(Rect{0, 0, sl[EdgeLeft], sl[EdgeTop]}, Rect{ax, ay, w[EdgeLeft], w[EdgeTop]})
+	draw(Rect{iw - sl[EdgeRight], 0, sl[EdgeRight], sl[EdgeTop]}, Rect{ax + area.W - w[EdgeRight], ay, w[EdgeRight], w[EdgeTop]})
+	draw(Rect{0, ih - sl[EdgeBottom], sl[EdgeLeft], sl[EdgeBottom]}, Rect{ax, ay + area.H - w[EdgeBottom], w[EdgeLeft], w[EdgeBottom]})
+	draw(Rect{iw - sl[EdgeRight], ih - sl[EdgeBottom], sl[EdgeRight], sl[EdgeBottom]}, Rect{ax + area.W - w[EdgeRight], ay + area.H - w[EdgeBottom], w[EdgeRight], w[EdgeBottom]})
+	edge(Rect{sl[EdgeLeft], 0, mx, sl[EdgeTop]}, Rect{ax + w[EdgeLeft], ay, cw, w[EdgeTop]}, true, bi.RepeatX)
+	edge(Rect{sl[EdgeLeft], ih - sl[EdgeBottom], mx, sl[EdgeBottom]}, Rect{ax + w[EdgeLeft], ay + area.H - w[EdgeBottom], cw, w[EdgeBottom]}, true, bi.RepeatX)
+	edge(Rect{0, sl[EdgeTop], sl[EdgeLeft], my}, Rect{ax, ay + w[EdgeTop], w[EdgeLeft], ch}, false, bi.RepeatY)
+	edge(Rect{iw - sl[EdgeRight], sl[EdgeTop], sl[EdgeRight], my}, Rect{ax + area.W - w[EdgeRight], ay + w[EdgeTop], w[EdgeRight], ch}, false, bi.RepeatY)
 	if bi.SliceFill {
-		draw(Rect{sl[Left], sl[Top], mx, my}, Rect{ax + w[Left], ay + w[Top], cw, ch})
+		draw(Rect{sl[EdgeLeft], sl[EdgeTop], mx, my}, Rect{ax + w[EdgeLeft], ay + w[EdgeTop], cw, ch})
 	}
 	return true
 }

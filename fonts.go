@@ -8,18 +8,6 @@ import (
 	"recursiveai.org/go/onefont"
 )
 
-// FaceStyle is the font-style a registered face stands for.
-type FaceStyle uint8
-
-// The styles a face can be registered as.
-const (
-	// FaceStyleFromFont reads the style from the font's own tables.
-	FaceStyleFromFont FaceStyle = iota
-	FaceStyleNormal
-	FaceStyleItalic
-	FaceStyleOblique
-)
-
 // FaceOptions describe a face registered with [Fonts.AddFace]. A zero field
 // is read from the font file itself: the typographic family (name ID 16, else
 // ID 1), the OS/2 weight class, the italic flags and the OS/2 width class.
@@ -30,8 +18,12 @@ type FaceOptions struct {
 	// weight it is registered with; only an @font-face rule with a weight
 	// range opens the axis.
 	Weight float64
-	// Style is the face's font-style.
-	Style FaceStyle
+	// Style is the face's font-style, used when StyleSet is true; otherwise
+	// the style is read from the font's own tables.
+	Style FontStyle
+	// StyleSet says Style is meant, so that an explicit normal can differ
+	// from "read it from the font".
+	StyleSet bool
 	// Stretch is the face's width as a percentage (100 is normal).
 	Stretch float64
 }
@@ -56,8 +48,8 @@ type FontFace struct {
 
 	wMin, wMax float64
 	sMin, sMax float64
-	style      FaceStyle // FaceStyleNormal, Italic or Oblique
-	oMin, oMax float64   // oblique angle range in degrees
+	style      FontStyle
+	oMin, oMax float64 // oblique angle range in degrees
 	ranges     []uniRange
 	fallback   bool // chosen by character only, never by name
 	optional   bool // from an opt-in package
@@ -109,9 +101,9 @@ type Fonts struct {
 	sysFB    []*FontFace
 }
 
-// MaxFaces is the most faces a [Fonts] takes; [Fonts.Add] and friends
+// MaxFontFaces is the most faces a [Fonts] takes; [Fonts.Add] and friends
 // return [ErrTooManyFaces] past it.
-const MaxFaces = 4096
+const MaxFontFaces = 4096
 
 // ErrTooManyFaces is returned when a Fonts is full. It matches [ErrLimit].
 var ErrTooManyFaces error = &limitError{"onerender: too many font faces"}
@@ -183,7 +175,7 @@ func (f *Fonts) add(ctx context.Context, data []byte, o FaceOptions, fallback, o
 				return added, err
 			}
 		}
-		if f.Len() >= MaxFaces {
+		if f.Len() >= MaxFontFaces {
 			return added, ErrTooManyFaces
 		}
 		face, err := parseSfntFace(sfnt, i)
@@ -248,17 +240,17 @@ func newFontFace(face *onefont.Face, o FaceOptions) *FontFace {
 	}
 	ff.sMin, ff.sMax = s, s
 	ff.style = o.Style
-	if ff.style == FaceStyleFromFont {
-		ff.style = FaceStyleNormal
+	if !o.StyleSet {
+		ff.style = FontStyleNormal
 		if m.IsItalic {
-			ff.style = FaceStyleItalic
+			ff.style = FontStyleItalic
 			if m.ItalicAngle != 0 && face.Subfamily() != "" && containsFold(face.Subfamily(), "oblique") {
-				ff.style = FaceStyleOblique
+				ff.style = FontStyleOblique
 			}
 		}
 	}
 	ff.oMin, ff.oMax = 14, 14
-	if ff.style == FaceStyleOblique && m.ItalicAngle != 0 {
+	if ff.style == FontStyleOblique && m.ItalicAngle != 0 {
 		a := -float64(m.ItalicAngle)
 		ff.oMin, ff.oMax = a, a
 	}
@@ -271,7 +263,7 @@ func newFontFace(face *onefont.Face, o FaceOptions) *FontFace {
 func (ff *FontFace) sync() {
 	ff.Weight = int(ff.wMin)
 	ff.Stretch = ff.sMin
-	ff.Italic = ff.style != FaceStyleNormal
+	ff.Italic = ff.style != FontStyleNormal
 }
 
 func widthClassPercent(c int) float64 {

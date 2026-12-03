@@ -25,7 +25,7 @@ func ExampleLoadFont() {
 
 // AnalyzeBidi gives the resolved levels and the display order of a line.
 func ExampleAnalyzeBidi() {
-	r := onerender.AnalyzeBidi([]rune("ab \u05d0\u05d1"), onerender.BaseAuto)
+	r := onerender.AnalyzeBidi([]rune("ab \u05d0\u05d1"), onerender.BaseDirectionAuto)
 	fmt.Println(r.ParagraphLevel, r.Levels, r.Order)
 	// Output:
 	// 0 [0 0 0 1 1] [0 1 2 4 3]

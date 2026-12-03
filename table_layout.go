@@ -470,11 +470,11 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 		}
 		cb.cache.valid, cb.cache2.valid = false, false // the fragment is stretched and shifted below
 		switch cb.Style.VerticalAlign.Kind {
-		case VAlignTop:
+		case VerticalAlignTop:
 			cl.valign = 1
-		case VAlignMiddle:
+		case VerticalAlignMiddle:
 			cl.valign = 2
-		case VAlignBottom:
+		case VerticalAlignBottom:
 			cl.valign = 3
 		}
 		if cl.rs == 1 {

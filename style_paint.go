@@ -121,10 +121,10 @@ type BorderImageRepeat uint8
 
 // The border-image repeat modes.
 const (
-	BorderImageStretch BorderImageRepeat = iota
+	BorderImageRepeatStretch BorderImageRepeat = iota
 	BorderImageRepeatRepeat
-	BorderImageRound
-	BorderImageSpace
+	BorderImageRepeatRound
+	BorderImageRepeatSpace
 )
 
 // ClipShapeKind says which clip-path form a [ClipShape] is. The zero value is
@@ -1032,8 +1032,8 @@ func parseFilterList(s string, cur Color) []FilterOp {
 			}
 		}
 	}
-	if len(out) > MaxFilterOps {
-		out = out[:MaxFilterOps]
+	if len(out) > ListMaxFilterOps {
+		out = out[:ListMaxFilterOps]
 	}
 	return out
 }
@@ -1252,11 +1252,11 @@ func parseMasks(ps *PaintStyle, get func(string) string, cur Color) {
 		for i := range ps.Masks {
 			switch listAt(comps, i, "add") {
 			case "subtract":
-				ps.Masks[i].Composite = CompositeSubtract
+				ps.Masks[i].Composite = MaskCompositeSubtract
 			case "intersect":
-				ps.Masks[i].Composite = CompositeIntersect
+				ps.Masks[i].Composite = MaskCompositeIntersect
 			case "exclude":
-				ps.Masks[i].Composite = CompositeExclude
+				ps.Masks[i].Composite = MaskCompositeExclude
 			}
 		}
 	}
@@ -1283,13 +1283,13 @@ func parseMaskShorthandLayer(s string, cur Color) MaskLayerSpec {
 		case "add":
 			continue
 		case "subtract":
-			m.Composite = CompositeSubtract
+			m.Composite = MaskCompositeSubtract
 			continue
 		case "intersect":
-			m.Composite = CompositeIntersect
+			m.Composite = MaskCompositeIntersect
 			continue
 		case "exclude":
-			m.Composite = CompositeExclude
+			m.Composite = MaskCompositeExclude
 			continue
 		case "repeat", "no-repeat", "repeat-x", "repeat-y", "space", "round":
 			m.RepeatX, m.RepeatY = parseRepeatPair(w)
@@ -1332,13 +1332,13 @@ func parseMaskShorthandLayer(s string, cur Color) MaskLayerSpec {
 func repeatWord(w string) (BorderImageRepeat, bool) {
 	switch w {
 	case "stretch":
-		return BorderImageStretch, true
+		return BorderImageRepeatStretch, true
 	case "repeat":
 		return BorderImageRepeatRepeat, true
 	case "round":
-		return BorderImageRound, true
+		return BorderImageRepeatRound, true
 	case "space":
-		return BorderImageSpace, true
+		return BorderImageRepeatSpace, true
 	}
 	return 0, false
 }

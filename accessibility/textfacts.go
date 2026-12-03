@@ -79,7 +79,7 @@ func (b *builder) textFacts() {
 // k, as a 32-bit float.
 func textOpacity(items []onerender.Item, k int) float32 {
 	var o float32 = 1
-	for s, hops := int(items[k].Parent), 0; s >= 0 && hops <= onerender.MaxScopeDepth+1; s, hops = int(items[s].Parent), hops+1 {
+	for s, hops := int(items[k].Parent), 0; s >= 0 && hops <= onerender.ListMaxScopeDepth+1; s, hops = int(items[s].Parent), hops+1 {
 		if items[s].Kind == onerender.ItemPushGroup {
 			o *= float32(items[s].Opacity)
 		}
@@ -138,7 +138,7 @@ scan:
 			c = stops[0].Color
 		}
 		alpha := float64(c.A)
-		for s, hops := int(it.Parent), 0; s >= 0 && hops <= onerender.MaxScopeDepth+1; s, hops = int(items[s].Parent), hops+1 {
+		for s, hops := int(it.Parent), 0; s >= 0 && hops <= onerender.ListMaxScopeDepth+1; s, hops = int(items[s].Parent), hops+1 {
 			sc := &items[s]
 			closed := sc.Match >= 0 && int(sc.Match) < t
 			switch sc.Kind {

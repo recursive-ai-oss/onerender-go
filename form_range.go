@@ -67,9 +67,9 @@ func (p *Page) syncRangeParts(id NodeID, c *ctl) {
 		hst.BoxSizing = BoxSizingBorder
 	}
 	hst.Position = PositionRelative
-	hst.Inset[Top], hst.Inset[Bottom] = Length{}, Length{}
-	hst.Inset[Left] = thumbOffset(hst, rangeFraction(t, id, c), parent.Direction == DirectionRTL)
-	hst.Inset[Right] = Length{}
+	hst.Inset[EdgeTop], hst.Inset[EdgeBottom] = Length{}, Length{}
+	hst.Inset[EdgeLeft] = thumbOffset(hst, rangeFraction(t, id, c), parent.Direction == DirectionRTL)
+	hst.Inset[EdgeRight] = Length{}
 
 	ensure := func(kid *NodeID, st *Style, parentNode NodeID) {
 		if *kid == NoNode || !t.valid(*kid) {
@@ -104,7 +104,7 @@ func thumbOffset(th *Style, frac float64, rtl bool) Length {
 		}
 	}
 	bp := 0.0
-	for _, i := range [...]int{Left, Right} {
+	for _, i := range [...]Edge{EdgeLeft, EdgeRight} {
 		bp += th.BorderWidth[i]
 		if th.Padding[i].Kind == LengthPx {
 			bp += th.Padding[i].Px

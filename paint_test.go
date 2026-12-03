@@ -141,7 +141,7 @@ func TestPaintCollapsedBordersCenterOnTheGridLine(t *testing.T) {
 		t.Fatalf("%d border items for the cell, want 2 (inner and outer halves)", len(bs))
 	}
 	inner, outer := l.Item(bs[0]), l.Item(bs[1])
-	if w := l.BorderOf(bs[0]).Sides[Left].Width; !near(w, 3) {
+	if w := l.BorderOf(bs[0]).Sides[EdgeLeft].Width; !near(w, 3) {
 		t.Errorf("inner half is %v wide, want 3", w)
 	}
 	if outer.Rect.X >= inner.Rect.X || !near(outer.Rect.X, inner.Rect.X-3) {

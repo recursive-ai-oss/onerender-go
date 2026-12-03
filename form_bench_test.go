@@ -13,7 +13,7 @@ func BenchmarkTypeTextarea(b *testing.B) {
 	p := newTestPage(b, src, 800, 600)
 	ta := byID(b, p, "t")
 	p.Focus(ta, FocusOptions{})
-	p.KeyDown(KeyInput{Key: "End", Mods: ModControl})
+	p.KeyDown(KeyInput{Key: "End", Modifiers: ModControl})
 	p.Layout()
 	b.ReportAllocs()
 	for b.Loop() {

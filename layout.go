@@ -200,10 +200,10 @@ func resolveEdges(st *Style, cbW float64) edgeSet {
 		}
 		return l.Resolve(cbW), false
 	}
-	e.mt, e.mtAuto = m(st.Margin[Top])
-	e.mr, e.mrAuto = m(st.Margin[Right])
-	e.mb, e.mbAuto = m(st.Margin[Bottom])
-	e.ml, e.mlAuto = m(st.Margin[Left])
+	e.mt, e.mtAuto = m(st.Margin[EdgeTop])
+	e.mr, e.mrAuto = m(st.Margin[EdgeRight])
+	e.mb, e.mbAuto = m(st.Margin[EdgeBottom])
+	e.ml, e.mlAuto = m(st.Margin[EdgeLeft])
 	pad := func(l Length) float64 {
 		v := l.Resolve(cbW)
 		if v < 0 {
@@ -211,12 +211,12 @@ func resolveEdges(st *Style, cbW float64) edgeSet {
 		}
 		return v
 	}
-	e.pt, e.pr, e.pb, e.pl = pad(st.Padding[Top]), pad(st.Padding[Right]), pad(st.Padding[Bottom]), pad(st.Padding[Left])
-	e.bt, e.br, e.bb, e.bl = borderUsed(st, Top), borderUsed(st, Right), borderUsed(st, Bottom), borderUsed(st, Left)
+	e.pt, e.pr, e.pb, e.pl = pad(st.Padding[EdgeTop]), pad(st.Padding[EdgeRight]), pad(st.Padding[EdgeBottom]), pad(st.Padding[EdgeLeft])
+	e.bt, e.br, e.bb, e.bl = borderUsed(st, EdgeTop), borderUsed(st, EdgeRight), borderUsed(st, EdgeBottom), borderUsed(st, EdgeLeft)
 	return e
 }
 
-func borderUsed(st *Style, side int) float64 {
+func borderUsed(st *Style, side Edge) float64 {
 	if st.BorderStyle[side] == BorderNone || st.BorderStyle[side] == BorderHidden {
 		return 0
 	}

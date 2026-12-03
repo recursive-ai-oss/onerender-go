@@ -27,7 +27,7 @@ func (p *Page) markerStyle(item *Box, mn *node) (ms *Style, outside, ok bool) {
 	if isImg && (content == "normal" || content == "") {
 		// As observed in browsers, an image marker keeps 7 px between the
 		// image and the item's content.
-		ms.Padding[Right] = PxLength(7)
+		ms.Padding[EdgeRight] = PxLength(7)
 		if outside {
 			ms.Display = DisplayBlock
 			ms.Position, ms.Float = PositionStatic, FloatNone

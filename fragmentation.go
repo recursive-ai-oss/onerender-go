@@ -258,7 +258,7 @@ func edgeBreakValue(f *Fragment, first bool, kind FragmentationKind) (BreakValue
 		// its own border and padding (CSS Flexbox 1 section 12; observed in
 		// browsers).
 		flex := f.Box.Style.Display == DisplayFlex || f.Box.Style.Display == DisplayInlineFlex
-		if !flex && (f.padT > 0 && first || f.Box.Style.BorderWidth[Top] > 0 && first) {
+		if !flex && (f.padT > 0 && first || f.Box.Style.BorderWidth[EdgeTop] > 0 && first) {
 			break
 		}
 		var next *Fragment
@@ -276,7 +276,7 @@ func edgeBreakValue(f *Fragment, first bool, kind FragmentationKind) (BreakValue
 					break
 				}
 			}
-			if !flex && f.Box.Style.BorderWidth[Bottom] > 0 && f.Box.Style.BorderStyle[Bottom] != BorderNone {
+			if !flex && f.Box.Style.BorderWidth[EdgeBottom] > 0 && f.Box.Style.BorderStyle[EdgeBottom] != BorderNone {
 				break
 			}
 		}

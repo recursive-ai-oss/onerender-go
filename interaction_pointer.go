@@ -2,22 +2,50 @@ package onerender
 
 import "math"
 
-// PointerInput is one pointer event from the host.
+// PointerAction says what a [PointerInput] does. The zero value is a move.
+type PointerAction uint8
+
+// The pointer actions.
+const (
+	// PointerMove moves the pointer; with a button held it drags.
+	PointerMove PointerAction = iota
+	// PointerDown presses a button.
+	PointerDown
+	// PointerUp releases a button.
+	PointerUp
+	// PointerCancel cancels the touch or pen in progress.
+	PointerCancel
+	// PointerLeave means the pointer left the window.
+	PointerLeave
+)
+
+// PointerType is the kind of device a pointer is. The zero value is a mouse.
+type PointerType uint8
+
+// The pointer types, as the PointerEvent pointerType attribute names them.
+const (
+	PointerMouse PointerType = iota
+	PointerTouch
+	PointerPen
+)
+
+// PointerInput is one pointer event from the host. The zero value is a mouse
+// move to (0, 0).
 type PointerInput struct {
-	// Action is "move", "down", "up", "cancel" or "leave".
-	Action string
+	// Action is what the pointer does.
+	Action PointerAction
 	// X and Y are the position in viewport px.
 	X, Y float64
 	// Button is the DOM button number (0 primary, 1 auxiliary, 2 secondary,
 	// 3 back, 4 forward).
 	Button int
-	// Mods is the modifier bitmask (ModAlt, ModControl, ModMeta, ModShift).
-	Mods int
+	// Modifiers are the modifier keys held.
+	Modifiers Modifiers
 	// ClickCount, when not zero, is the click count of a "down"; zero
 	// counts by the double-click interval and distance.
 	ClickCount int
-	// PointerType is "mouse" (the default), "touch" or "pen".
-	PointerType string
+	// PointerType is the device kind; the zero value is a mouse.
+	PointerType PointerType
 }
 
 // buttonMask is the bit of MouseEvent.buttons a button sets (UI Events
@@ -84,14 +112,14 @@ func (p *Page) fireMouse(typ string, target NodeID, e ptrEvent, bubbles, cancela
 			ev.ClientX, ev.ClientY = math.Trunc(in.X), math.Trunc(in.Y)
 		}
 		ev.PageX, ev.PageY = ev.ClientX+p.scrollX, ev.ClientY+p.scrollY
-		ev.Buttons, ev.Modifiers = e.buttons, in.Mods
+		ev.Buttons, ev.Modifiers = e.buttons, in.Modifiers
 		ev.RelatedTarget = e.related
 		if ev.RelatedTarget == 0 {
 			ev.RelatedTarget = NoNode
 		}
 		if isPtr {
 			ev.Button = e.button
-			ev.PointerID, ev.IsPrimary, ev.PointerType, ev.Pressure = e.pointer, true, in.PointerType, e.pressure
+			ev.PointerID, ev.IsPrimary, ev.PointerType, ev.Pressure = e.pointer, true, in.PointerType.String(), e.pressure
 			return
 		}
 		ev.Button = 0
@@ -196,11 +224,8 @@ func (p *Page) Pointer(in PointerInput) Change {
 
 func (p *Page) pointer(in PointerInput) {
 	st := p.in()
-	if in.PointerType == "" {
-		in.PointerType = "mouse"
-	}
 	st.lastKey = false
-	touch := in.PointerType != "mouse"
+	touch := in.PointerType != PointerMouse
 	e := ptrEvent{in: in, button: -1, pointer: 1, buttons: st.buttons}
 	if touch {
 		e.pointer = 2
@@ -208,9 +233,9 @@ func (p *Page) pointer(in PointerInput) {
 		e.pressure = 0.5
 	}
 	switch in.Action {
-	case "leave", "cancel":
+	case PointerLeave, PointerCancel:
 		if touch {
-			if in.Action == "cancel" && st.touchDown {
+			if in.Action == PointerCancel && st.touchDown {
 				t := st.touchTarget
 				st.touchDown, st.buttons, e.buttons = false, 0, 0
 				e.in.X, e.in.Y = st.touchX, st.touchY
@@ -230,7 +255,7 @@ func (p *Page) pointer(in PointerInput) {
 		}
 		st.active = NoNode
 		st.inPage = false
-	case "move":
+	case PointerMove:
 		if popup, ok := p.popupAt(in.X, in.Y); ok {
 			st.hi = popup
 			return
@@ -272,9 +297,9 @@ func (p *Page) pointer(in PointerInput) {
 		if st.dragRange != NoNode {
 			p.rangeFromPointer(st.dragRange, in.X, true)
 		}
-	case "down":
+	case PointerDown:
 		p.pointerDown(in, e, touch)
-	case "up":
+	case PointerUp:
 		p.pointerUp(in, e, touch)
 	}
 }
@@ -392,7 +417,7 @@ func (p *Page) pressDefault(t NodeID, in PointerInput, count int) {
 	if c.isTextEditable() {
 		p.sel = nil
 	}
-	if p.IsDisabled(ctl) {
+	if p.Disabled(ctl) {
 		return
 	}
 	switch c.kind {
@@ -508,7 +533,7 @@ func (p *Page) touchUp(in PointerInput, e ptrEvent, t, down NodeID) {
 	// compatibility mouse events: the mouse arrives, moves, presses, releases
 	m := e
 	m.pointer, m.button, m.pressure = 1, 0, 0
-	m.in.PointerType = "mouse"
+	m.in.PointerType = PointerMouse
 	m.buttons = 0
 	old := st.hover
 	st.hover = t
@@ -521,7 +546,7 @@ func (p *Page) touchUp(in PointerInput, e ptrEvent, t, down NodeID) {
 	}
 	allowed := p.fireMouse("mousedown", t, m, true, true)
 	if allowed {
-		p.pressDefault(t, PointerInput{Action: "down", X: in.X, Y: in.Y, ClickCount: m.detail}, m.detail)
+		p.pressDefault(t, PointerInput{Action: PointerDown, X: in.X, Y: in.Y, ClickCount: m.detail}, m.detail)
 	}
 	m.buttons = 0
 	p.fireMouse("mouseup", t, m, true, true)
@@ -542,7 +567,7 @@ func (p *Page) drag0() {
 // clickAt dispatches a click (and dblclick) and runs the default action.
 func (p *Page) clickAt(target NodeID, in PointerInput, e ptrEvent, count int) {
 	ctl := p.controlOf(target)
-	if c := p.control(ctl); c != nil && p.IsDisabled(ctl) && c.kind != ckOption {
+	if c := p.control(ctl); c != nil && p.Disabled(ctl) && c.kind != ckOption {
 		return
 	}
 	e.detail = count

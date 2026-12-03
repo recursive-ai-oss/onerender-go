@@ -574,7 +574,7 @@ func (p *Page) syncPseudos(id NodeID, n onehtml.Node) {
 			parseGridStyle(ps, cs, nil, onehtml.Node{}, unitCtx{fs: ps.FontSize, rootFs: 16, vw: p.opts.Width, vh: p.opts.Height})
 			switch k.which {
 			case PseudoMarker:
-				ps.Collapse, ps.NoWrap = CollapsePreserve, true
+				ps.Collapse, ps.NoWrap = WhiteSpaceCollapsePreserve, true
 				if ost == nil || (ost.Display != DisplayListItem && ost.Display != DisplayInlineListItem) {
 					ps = nil
 				}

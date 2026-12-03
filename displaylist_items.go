@@ -205,7 +205,7 @@ func (l *DisplayList) DrawGlyphRun(id ItemID, s GlyphRunSpec) error {
 	if len(s.X) != n || (s.Y != nil && len(s.Y) != n) || (s.Clusters != nil && len(s.Clusters) != n) {
 		return fmt.Errorf("%w: glyph arrays differ in length", ErrListStructure)
 	}
-	if len(l.glyphs)+n > MaxGlyphs || l.textUnits+len(s.Text) > MaxText {
+	if len(l.glyphs)+n > ListMaxGlyphs || l.textUnits+len(s.Text) > ListMaxText {
 		return fmt.Errorf("%w: glyphs or text", ErrLimit)
 	}
 	if !okCoord(s.Size) || !okCoord(s.Origin[0]) || !okCoord(s.Origin[1]) || !okCoord(s.Blur) || !okRect(s.Bounds) {
@@ -225,7 +225,7 @@ func (l *DisplayList) DrawGlyphRun(id ItemID, s GlyphRunSpec) error {
 			}
 		}
 		if fi < 0 {
-			if len(l.faces) >= MaxListFaces {
+			if len(l.faces) >= ListMaxFaces {
 				return fmt.Errorf("%w: faces", ErrLimit)
 			}
 			l.faces = append(l.faces, s.Face)
@@ -293,15 +293,15 @@ func (l *DisplayList) filterCheck(ops []FilterOp) error {
 	if len(ops) == 0 {
 		return fmt.Errorf("%w: a filter chain has at least one operation", ErrListStructure)
 	}
-	if len(ops) > MaxFilterOps {
-		return fmt.Errorf("%w: a filter chain has at most %d operations", ErrLimit, MaxFilterOps)
+	if len(ops) > ListMaxFilterOps {
+		return fmt.Errorf("%w: a filter chain has at most %d operations", ErrLimit, ListMaxFilterOps)
 	}
 	for _, o := range ops {
 		if !okCoord(o.A) || !okCoord(o.B) || !okCoord(o.C) || o.Kind > FilterDropShadow {
 			return fmt.Errorf("%w: filter operation", ErrListRange)
 		}
-		if (o.Kind == FilterBlur && o.A > MaxBlur) || o.C > MaxBlur {
-			return fmt.Errorf("%w: blur radius above %d", ErrLimit, MaxBlur)
+		if (o.Kind == FilterBlur && o.A > ListMaxBlur) || o.C > ListMaxBlur {
+			return fmt.Errorf("%w: blur radius above %d", ErrLimit, ListMaxBlur)
 		}
 	}
 	return nil
@@ -397,8 +397,8 @@ func (l *DisplayList) pushItem(it Item, local Rect, content uint64) error {
 		if t == nil || t.kind != ItemPushMask {
 			return fmt.Errorf("%w: a mask layer belongs directly inside a mask", ErrListStructure)
 		}
-		if t.layers >= MaxMaskLayers {
-			return fmt.Errorf("%w: more than %d mask layers in one mask", ErrLimit, MaxMaskLayers)
+		if t.layers >= ListMaxMaskLayers {
+			return fmt.Errorf("%w: more than %d mask layers in one mask", ErrLimit, ListMaxMaskLayers)
 		}
 		t.layers++
 	}
@@ -422,7 +422,7 @@ func (l *DisplayList) pop(kind ItemKind) error {
 	if t == nil || PopOf(t.kind) != kind {
 		return fmt.Errorf("%w: pop of kind %d", ErrListMismatch, kind)
 	}
-	if len(l.items) >= MaxItems {
+	if len(l.items) >= ListMaxItems {
 		return fmt.Errorf("%w: %d items", ErrLimit, len(l.items))
 	}
 	pi := t.idx
@@ -589,8 +589,8 @@ func (l *DisplayList) BeginTag(id ItemID, t TagData) error {
 			n++
 		}
 	}
-	if l.strings+n > MaxStrings {
-		return fmt.Errorf("%w: more than %d tag strings", ErrLimit, MaxStrings)
+	if l.strings+n > ListMaxStrings {
+		return fmt.Errorf("%w: more than %d tag strings", ErrLimit, ListMaxStrings)
 	}
 	l.strings += n
 	h := newHasher(ItemBeginTag)
@@ -649,7 +649,7 @@ func (l *DisplayList) PushMaskLayer(id ItemID, mode MaskMode, comp MaskComposite
 	if err := l.precheck(id, true); err != nil {
 		return err
 	}
-	if mode > MaskLuminance || comp > CompositeExclude {
+	if mode > MaskLuminance || comp > MaskCompositeExclude {
 		return fmt.Errorf("%w: mask layer", ErrListStructure)
 	}
 	h := newHasher(ItemPushMaskLayer)
@@ -686,7 +686,7 @@ func (l *DisplayList) PopHost() error { return l.pop(ItemPopHost) }
 func (l *DisplayList) rederive(from, to int) {
 	save := l.stack
 	l.stack = l.tmp[:0]
-	var chain [MaxScopeDepth + 1]int32
+	var chain [ListMaxScopeDepth + 1]int32
 	n := 0
 	for p := l.items[from].Parent; p >= 0 && n < len(chain); p = l.items[p].Parent {
 		chain[n] = p

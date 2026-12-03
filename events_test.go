@@ -86,8 +86,8 @@ func TestClickOnCheckboxEventStream(t *testing.T) {
 	p.SetEventObserver(func(e *Event) { types = append(types, e.Type) })
 	box, _ := p.BoundingClientRect(c)
 	x, y := box.X+5, box.Y+5
-	p.Pointer(PointerInput{Action: "down", X: x, Y: y})
-	p.Pointer(PointerInput{Action: "up", X: x, Y: y})
+	p.Pointer(PointerInput{Action: PointerDown, X: x, Y: y})
+	p.Pointer(PointerInput{Action: PointerUp, X: x, Y: y})
 	want := "pointerdown mousedown focus focusin pointerup mouseup click input change"
 	got := strings.Join(types, " ")
 	for _, tp := range strings.Fields(want) {

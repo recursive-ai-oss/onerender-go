@@ -53,7 +53,7 @@ func TestDisplayListRejectsBadInput(t *testing.T) {
 	if err := l.FillRect(MakeItemID(8, 1, 0), Rect{nan, 0, 1, 1}, solid(1, 0, 0)); !errors.Is(err, ErrListRange) {
 		t.Errorf("NaN coordinate: %v, want ErrListRange", err)
 	}
-	if err := l.FillRect(MakeItemID(9, 1, 0), Rect{0, 0, 2 * MaxCoordinate, 1}, solid(1, 0, 0)); !errors.Is(err, ErrListRange) {
+	if err := l.FillRect(MakeItemID(9, 1, 0), Rect{0, 0, 2 * ListMaxCoordinate, 1}, solid(1, 0, 0)); !errors.Is(err, ErrListRange) {
 		t.Errorf("huge coordinate: %v, want ErrListRange", err)
 	}
 	// a refused item leaves the list as it was
@@ -69,15 +69,15 @@ func TestDisplayListDepthLimit(t *testing.T) {
 	l := NewDisplayList()
 	var err error
 	n := 0
-	for ; n < MaxScopeDepth+8; n++ {
+	for ; n < ListMaxScopeDepth+8; n++ {
 		if err = l.PushClipRect(MakeItemID(uint32(n+1), 1, 0), Rect{0, 0, 10, 10}); err != nil {
 			break
 		}
 	}
-	if !errors.Is(err, ErrLimit) || n != MaxScopeDepth {
-		t.Fatalf("opened %d scopes, error %v; want %d and ErrLimit", n, err, MaxScopeDepth)
+	if !errors.Is(err, ErrLimit) || n != ListMaxScopeDepth {
+		t.Fatalf("opened %d scopes, error %v; want %d and ErrLimit", n, err, ListMaxScopeDepth)
 	}
-	if l.OpenDepth() != MaxScopeDepth {
+	if l.OpenDepth() != ListMaxScopeDepth {
 		t.Fatalf("OpenDepth = %d", l.OpenDepth())
 	}
 	for i := 0; i < n; i++ {

@@ -130,7 +130,7 @@ func TestFontsAddFaceDescriptors(t *testing.T) {
 	if err := f.AddFace(serif, FaceOptions{Family: "Host"}); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.AddFace(mono, FaceOptions{Family: "Host", Weight: 700, Style: FaceStyleItalic, Stretch: 75}); err != nil {
+	if err := f.AddFace(mono, FaceOptions{Family: "Host", Weight: 700, Style: FontStyleItalic, StyleSet: true, Stretch: 75}); err != nil {
 		t.Fatal(err)
 	}
 	faces := f.byName["host"]
@@ -150,7 +150,7 @@ func TestFontsAddFaceDescriptors(t *testing.T) {
 
 func TestMatchFaceWeightSearch(t *testing.T) {
 	mk := func(w float64) *FontFace {
-		ff := &FontFace{wMin: w, wMax: w, sMin: 100, sMax: 100, style: FaceStyleNormal}
+		ff := &FontFace{wMin: w, wMax: w, sMin: 100, sMax: 100, style: FontStyleNormal}
 		ff.sync()
 		return ff
 	}
@@ -195,7 +195,7 @@ func TestFontFaceRuleParsing(t *testing.T) {
 	if _, _, ok := parseWeightRange("banana"); ok {
 		t.Error("banana is not a weight")
 	}
-	if st, lo, hi, ok := parseFaceStyle("oblique 10deg 20deg"); !ok || st != FaceStyleOblique || lo != 10 || hi != 20 {
+	if st, lo, hi, ok := parseFaceStyle("oblique 10deg 20deg"); !ok || st != FontStyleOblique || lo != 10 || hi != 20 {
 		t.Errorf("oblique range: %v %v %v %v", st, lo, hi, ok)
 	}
 	if v := parseVariationSettings(`"wght" 700, 'opsz' 12.5`); len(v) != 2 || v[0].Tag != "wght" || v[1].Value != 12.5 {

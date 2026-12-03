@@ -99,9 +99,9 @@ func ExamplePage_Pointer() {
 			fmt.Println(e.Type, e.Interface())
 		}, onerender.ListenerOptions{})
 	}
-	page.Pointer(onerender.PointerInput{Action: "move", X: 20, Y: 110})
-	page.Pointer(onerender.PointerInput{Action: "down", X: 20, Y: 110})
-	page.Pointer(onerender.PointerInput{Action: "up", X: 20, Y: 110})
+	page.Pointer(onerender.PointerInput{Action: onerender.PointerMove, X: 20, Y: 110})
+	page.Pointer(onerender.PointerInput{Action: onerender.PointerDown, X: 20, Y: 110})
+	page.Pointer(onerender.PointerInput{Action: onerender.PointerUp, X: 20, Y: 110})
 	// Output:
 	// pointerdown PointerEvent
 	// mousedown MouseEvent

@@ -64,7 +64,7 @@ func BenchmarkScroll(b *testing.B) {
 		st.Height = PxLength(20)
 		if i%50 == 0 {
 			st.Position = PositionSticky
-			st.Inset[Top] = PxLength(0)
+			st.Inset[EdgeTop] = PxLength(0)
 		}
 		leaf = tr.NewElement("div", st)
 		tr.AppendChild(box, leaf)

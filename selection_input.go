@@ -16,7 +16,7 @@ func (p *Page) pressDocument(t NodeID, in PointerInput, count int) {
 		p.ClearSelection()
 		return
 	}
-	shift := in.Mods&ModShift != 0 && count == 1 && p.sel != nil
+	shift := in.Modifiers&ModShift != 0 && count == 1 && p.sel != nil
 	if !shift {
 		parent := p.tree.Parent(pos.Node)
 		if parent == NoNode || !p.dispatchTrusted(parent, "selectstart", true, true, nil) {

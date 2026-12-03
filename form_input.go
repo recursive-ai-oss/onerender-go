@@ -235,10 +235,10 @@ func (p *Page) controlOf(id NodeID) NodeID {
 	return id
 }
 
-// IsDisabled reports whether a control is disabled: it has the disabled
+// Disabled reports whether a control is disabled: it has the disabled
 // attribute or sits in a disabled fieldset, outside that fieldset's first
 // legend (HTML Standard section 4.10.18.5).
-func (p *Page) IsDisabled(id NodeID) bool {
+func (p *Page) Disabled(id NodeID) bool {
 	t := p.tree
 	if !t.valid(id) {
 		return false
@@ -311,7 +311,7 @@ func (p *Page) Focusable(id NodeID) bool {
 	if !t.valid(id) || t.nodes[id].kind != NodeElement {
 		return false
 	}
-	if p.IsDisabled(id) {
+	if p.Disabled(id) {
 		return false
 	}
 	ok := false

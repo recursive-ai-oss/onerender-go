@@ -11,8 +11,8 @@ import (
 // as a whole. The page keeps what fits, notes the cut with a
 // [DiagLimitExceeded] diagnostic (see [Page.DiagnosticReport]) and carries on.
 //
-// The limits of the display list ([MaxItems], [MaxScopeDepth] and the others),
-// of font loading ([FontLimits]) and of the font catalog ([MaxFaces]) are
+// The limits of the display list ([ListMaxItems], [ListMaxScopeDepth] and the others),
+// of font loading ([FontLimits]) and of the font catalog ([MaxFontFaces]) are
 // fixed constants documented where they are declared. Operations that can run
 // long take a [context.Context]; see [Page.LayoutContext],
 // [Page.PaintContext] and [Page.PaginateContext].
