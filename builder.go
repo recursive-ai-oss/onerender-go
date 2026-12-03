@@ -237,7 +237,6 @@ type Builder struct {
 	live   int
 	text   int
 	names  map[string]BuildNode
-	diag   []string
 	queue  []int32
 	moved  bool // a node moved since the last flush
 	shadow shadow
@@ -265,20 +264,9 @@ func (b *Builder) SetLimits(l TreeLimits) { b.lim = l.withDefaults() }
 // Limits returns the limits in force.
 func (b *Builder) Limits() TreeLimits { return b.lim }
 
-// Diagnostics returns what the builder refused or dropped, in order, at most
-// 64 entries.
-func (b *Builder) Diagnostics() []string { return b.diag }
-
-func (b *Builder) note(s string) {
-	for _, d := range b.diag {
-		if d == s {
-			return
-		}
-	}
-	if len(b.diag) < 64 {
-		b.diag = append(b.diag, s)
-	}
-}
+// note records, once, that a limit cut something off, in the page's
+// diagnostics ([Page.Diagnostics]).
+func (b *Builder) note(what string) { b.page.limitHit(what) }
 
 // Count returns the number of live nodes.
 func (b *Builder) Count() int { return b.live }
@@ -301,7 +289,7 @@ func (b *Builder) Valid(n BuildNode) bool { return b.get(n) != nil }
 
 func (b *Builder) alloc(x bnode) (int32, error) {
 	if b.live >= b.lim.MaxNodes {
-		b.note("limit reached: tree nodes")
+		b.note("tree nodes")
 		return 0, ErrTreeLimit
 	}
 	x.live, x.dom = true, -1
@@ -417,11 +405,11 @@ func (b *Builder) addNode(parent, before BuildNode, x bnode) (BuildNode, error) 
 		at = b.indexIn(p, before.idx)
 	}
 	if int(p.depth)+1 > b.lim.MaxDepth {
-		b.note("limit reached: tree depth")
+		b.note("tree depth")
 		return BuildNode{}, ErrTreeLimit
 	}
 	if x.isText && b.text+utf16Units(x.text) > b.lim.MaxText {
-		b.note("limit reached: tree text")
+		b.note("tree text")
 		return BuildNode{}, ErrTreeLimit
 	}
 	x.parent, x.depth = parent.idx, p.depth+1
@@ -498,7 +486,7 @@ func (b *Builder) Move(n, parent, before BuildNode) error {
 		return ErrBadNode
 	}
 	if int(p.depth)+b.height(n.idx) > b.lim.MaxDepth {
-		b.note("limit reached: tree depth")
+		b.note("tree depth")
 		return ErrTreeLimit
 	}
 	b.moved = true
@@ -661,7 +649,7 @@ func (b *Builder) SetText(n BuildNode, text string) error {
 		return ErrNotElement
 	}
 	if nt := b.text - utf16Units(x.text) + utf16Units(text); nt > b.lim.MaxText {
-		b.note("limit reached: tree text")
+		b.note("tree text")
 		return ErrTreeLimit
 	}
 	b.text += utf16Units(text) - utf16Units(x.text)
