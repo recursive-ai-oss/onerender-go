@@ -3,7 +3,6 @@ package onerender
 import (
 	"fmt"
 	"math/rand"
-	"os"
 	"strings"
 	"testing"
 
@@ -55,6 +54,7 @@ type incGen struct {
 	nested bool     // allow floats, positioned and atomic boxes inside inline boxes
 	gen    bool     // edits also set the title attribute that generated content reads
 	forms  bool     // markup also holds form controls
+	root   bool     // edits also restyle the root element
 }
 
 func (g incGen) pick(s []string) string { return s[g.r.Intn(len(s))] }
@@ -71,7 +71,7 @@ func (g incGen) style(inline, inInline bool) string {
 			d = g.pick(g.extra)
 		}
 		// A grid container is block-level too, so it cannot sit in an inline.
-		if inline && (strings.Contains(d, "flow-root") || strings.Contains(d, "clear") || strings.Contains(d, "display:grid")) {
+		if inline && (strings.Contains(d, "flow-root") || strings.Contains(d, "clear") || strings.Contains(d, "display:grid") || strings.Contains(d, "display:flex")) {
 			continue
 		}
 		if inInline && !g.nested && (strings.Contains(d, "float") || strings.Contains(d, "absolute") || strings.Contains(d, "inline-block")) {
@@ -214,6 +214,8 @@ func (g incGen) genOp(cur *onehtml.Document) (op incOp, ok bool) {
 	inl := func(n onehtml.Node) bool { return n.Is("span") || n.Is("b") }
 	budget := 6
 	switch {
+	case kind == 0 && g.root && g.r.Intn(6) == 0:
+		return incOp{kind, nil, g.pick(incRootStyles)}, true
 	case kind == 0 && len(els) > 0:
 		el := pickEl()
 		return incOp{kind, nodePath(el), g.style(inl(el), inl(el.Parent()))}, true
@@ -357,7 +359,7 @@ func firstDiff(a, b string) string {
 // runIncremental drives one seed: sets random change sets and compares after
 // each. viewportSizes makes some sets also resize the viewport.
 func runIncremental(t *testing.T, seed int64, sets int, resize bool, mode incMode) {
-	g := incGen{r: rand.New(rand.NewSource(seed)), extra: mode.extra, sheet: mode.sheet, nested: mode.nested, gen: mode.gen, forms: mode.forms}
+	g := incGen{r: rand.New(rand.NewSource(seed)), extra: mode.extra, sheet: mode.sheet, nested: mode.nested, gen: mode.gen, forms: mode.forms, root: mode.root}
 	fonts := loadTestFonts(t)
 	src := g.document()
 	doc := parseHTML(t, src)
@@ -434,6 +436,7 @@ type incMode struct {
 	nested bool
 	gen    bool
 	forms  bool
+	root   bool
 }
 
 // The next tests each add one class of declarations. They are pinned to bugs
@@ -468,14 +471,10 @@ func TestIncrementalGeneratedAttrs(t *testing.T) {
 	incrementalMode(t, 6000, true, incMode{extra: []string{"counter-increment:n", "display:list-item", "counter-reset:n", "display:inline"}, sheet: incSheetAttrs, gen: true})
 }
 
-// TestIncrementalForms mixes form controls into the documents. It still finds
-// a case (seed 8023) where the incremental page's root is shorter than a full
-// layout's with every element's box equal, so it runs only on request:
-// ONERENDER_FORMS_MODE=1.
+// TestIncrementalForms mixes form controls into the documents. Seed 8023 found
+// control state outliving its node: the id was reused and the stale entry freed
+// the new element's children.
 func TestIncrementalForms(t *testing.T) {
-	if os.Getenv("ONERENDER_FORMS_MODE") == "" {
-		t.Skip("open divergence; set ONERENDER_FORMS_MODE=1 to run")
-	}
 	incrementalMode(t, 8000, true, incMode{forms: true})
 }
 
@@ -589,4 +588,24 @@ func TestResizeReevaluatesViewportStyles(t *testing.T) {
 // float at its own origin, which a repeat layout then moved.
 func TestIncrementalFloatInListItem(t *testing.T) {
 	runIncremental(t, 5059, 14, false, incMode{extra: []string{"float:left", "display:inline-block", "position:absolute;top:2px;left:3px"}, nested: true})
+}
+
+// incRootStyles restyle the root element: its font-size is what rem lengths
+// and inherited text follow.
+var incRootStyles = []string{"font-size:12px", "font-size:24px", "font-size:16px", "line-height:30px", ""}
+
+// incGapStyles are declarations whose edits once left stale boxes: widths of
+// inline-blocks inside inline boxes, positioned floats, flex containers taken
+// out of flow, empty inline-level divs and grid tracks in viewport units.
+var incGapStyles = []string{
+	"display:inline-block;width:40px", "display:inline-block;width:110px", "float:left;position:relative;top:5px;left:7px",
+	"float:right;position:relative;left:-4px", "position:absolute;display:flex;top:0;left:0", "display:flex", "line-height:40px",
+	"font-size:30px", "font-size:8px", "font-size:2rem", "width:3rem", "display:grid;grid-template-columns:20vw 1fr;grid-template-rows:10vh auto",
+	"display:grid;grid-template-columns:repeat(2,minmax(10vw,1fr))", "display:inline", "height:5vh", "width:30vw",
+}
+
+// TestIncrementalGaps adds the declarations above, edits of the root element
+// and viewport resizes.
+func TestIncrementalGaps(t *testing.T) {
+	incrementalMode(t, 9000, true, incMode{extra: incGapStyles, nested: true, root: true, sheet: incSheetInherited})
 }

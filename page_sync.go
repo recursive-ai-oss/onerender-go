@@ -539,6 +539,11 @@ func (p *Page) freeStyled(id NodeID) {
 		if int(n) < len(p.nodeDOM) {
 			p.nodeDOM[n] = -1
 		}
+		if p.forms != nil {
+			// Control state is keyed by node id, and ids are reused: a stale
+			// entry would later free the new owner's children.
+			delete(p.forms.ctls, n)
+		}
 		if int(n) < len(p.boxOf) {
 			p.boxOf[n] = nil
 		}
