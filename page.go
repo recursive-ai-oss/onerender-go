@@ -68,12 +68,15 @@ type Page struct {
 	root     *Fragment
 	diag     []string
 
-	doc     *onehtml.Document
-	exch    bool        // the document writes lengths in ex or ch somewhere
-	paged   *pagedState // set while the document is paginated
-	styles  *onehtml.Styles
-	domNode []NodeID // onehtml node index -> NodeID
-	nodeDOM []int32  // NodeID -> onehtml node index
+	doc    *onehtml.Document
+	exch   bool        // the document writes lengths in ex or ch somewhere
+	paged  *pagedState // set while the document is paginated
+	styles *onehtml.Styles
+	// styleOpts are the options the cascade was built with, for building it
+	// again under another viewport.
+	styleOpts []onehtml.StyleOption
+	domNode   []NodeID // onehtml node index -> NodeID
+	nodeDOM   []int32  // NodeID -> onehtml node index
 
 	forms            *formsState
 	evt              *eventTable
@@ -185,6 +188,7 @@ func (p *Page) LoadDocument(doc *onehtml.Document, opts ...onehtml.StyleOption) 
 		so = append(so, onehtml.WithUserStylesheet(formSheet))
 	}
 	so = append(so, opts...)
+	p.styleOpts = so
 	p.forms = nil
 	p.styles = doc.Style(so...)
 	p.domNode = make([]NodeID, doc.Len()+1)
@@ -399,6 +403,23 @@ func (p *Page) Update(newDoc *onehtml.Document, cs *onehtml.ChangeSet) error {
 		p.tree.SetRoot(rid)
 	}
 	return nil
+}
+
+// restyleForViewport computes the cascade again under the current viewport
+// size, for viewport-relative lengths and media queries, and brings the styled
+// tree to it. Only a page loaded from a document has anything to do.
+func (p *Page) restyleForViewport() {
+	if p.doc == nil || p.styles == nil {
+		return
+	}
+	ns := p.styles.WithContext(p.styleContext(), p.styleOpts...)
+	if ns == nil {
+		return
+	}
+	p.styles = ns
+	if root := p.doc.DocumentElement(); root.Valid() {
+		p.syncNodes(root, false)
+	}
 }
 
 // DOMNode returns the document node a styled node was made from (the zero

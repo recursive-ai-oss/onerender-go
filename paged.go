@@ -2,6 +2,7 @@ package onerender
 
 import (
 	"math"
+	"strconv"
 	"strings"
 
 	"recursiveai.org/go/onehtml/css"
@@ -83,6 +84,7 @@ type PagedDocument struct {
 	Pages []*PageBox
 
 	frags map[NodeID][]PageFragment
+	p     *Page
 }
 
 // PageFragment is the part of an element's boxes that falls on one page.
@@ -107,7 +109,7 @@ func (p *Page) Paginate(opts PagedOptions) *PagedDocument {
 	if opts.MaxPages <= 0 || opts.MaxPages > maxPaginatePages {
 		opts.MaxPages = maxPaginatePages
 	}
-	doc := &PagedDocument{}
+	doc := &PagedDocument{p: p}
 	if p.rootBox == nil {
 		p.Layout()
 	}
@@ -126,7 +128,7 @@ func (p *Page) Paginate(opts PagedOptions) *PagedDocument {
 	// Page numbers and leader widths depend on the pagination they feed, so
 	// it runs again with the last values until they hold still.
 	for iter := 0; iter < 4; iter++ {
-		doc = &PagedDocument{}
+		doc = &PagedDocument{p: p}
 		ps.ids = nil
 		pg := &paginator{p: p, opts: opts, rules: rules, doc: doc}
 		pg.run()
@@ -204,7 +206,13 @@ func (pg *paginator) context(i int, name string, blank bool) *PageBox {
 	for _, d := range set.decls {
 		switch d.name {
 		case "margin":
-			if e, ok := expandEdges(d.value); ok {
+			if asciiLower(trimSpace(d.value)) == "inherit" {
+				for k := 0; k < 4; k++ {
+					if v, ok := pg.rootMargin(k, size); ok {
+						margin[k], marginSet[k] = v, true
+					}
+				}
+			} else if e, ok := expandEdges(d.value); ok {
 				for k := 0; k < 4; k++ {
 					if v, ok := pageMarginValue(e[k], size, k); ok {
 						margin[k], marginSet[k] = v, true
@@ -215,7 +223,11 @@ func (pg *paginator) context(i int, name string, blank bool) *PageBox {
 			k := [...]string{"margin-top", "margin-right", "margin-bottom", "margin-left"}
 			for j := range k {
 				if k[j] == d.name {
-					if v, ok := pageMarginValue(trimSpace(d.value), size, j); ok {
+					if asciiLower(trimSpace(d.value)) == "inherit" {
+						if v, ok := pg.rootMargin(j, size); ok {
+							margin[j], marginSet[j] = v, true
+						}
+					} else if v, ok := pageMarginValue(trimSpace(d.value), size, j); ok {
 						margin[j], marginSet[j] = v, true
 					}
 				}
@@ -234,6 +246,25 @@ func (pg *paginator) context(i int, name string, blank bool) *PageBox {
 	return pb
 }
 
+// rootMargin is the root element's margin on one side, which a page margin
+// of inherit takes (CSS Paged Media 3 section 3.3: the page context inherits
+// from the root element).
+func (pg *paginator) rootMargin(side int, size [2]float64) (float64, bool) {
+	if pg.p.rootBox == nil {
+		return 0, false
+	}
+	l := pg.p.rootBox.Style.Margin[side]
+	basis := size[0]
+	if side == 0 || side == 2 {
+		basis = size[1]
+	}
+	switch l.Kind {
+	case LengthPx, LengthPercent, LengthCalc:
+		return math.Max(0, l.Resolve(basis)), true
+	}
+	return 0, false
+}
+
 // pageMarginValue resolves one margin of a page box: percentages of the
 // page's width for the sides and of its height for the top and bottom
 // (observed in browsers; CSS Paged Media 3 section 7.3 leaves the basis to
@@ -242,7 +273,7 @@ func pageMarginValue(v string, size [2]float64, side int) (float64, bool) {
 	if trimSpace(v) == "auto" {
 		return 0, false
 	}
-	l, ok := ParseLength(v)
+	l, ok := ParseLength(pageFontRelative(v))
 	if !ok {
 		return 0, false
 	}
@@ -255,6 +286,27 @@ func pageMarginValue(v string, size [2]float64, side int) (float64, bool) {
 		return math.Max(0, l.Resolve(basis)), true
 	}
 	return 0, false
+}
+
+// pageFontRelative turns a plain em or rem length into px at the initial font
+// size, which is what the page context resolves them against (observed in
+// browsers). Other text comes back unchanged.
+func pageFontRelative(v string) string {
+	v = trimSpace(v)
+	unit := ""
+	switch {
+	case strings.HasSuffix(v, "rem"):
+		unit = "rem"
+	case strings.HasSuffix(v, "em"):
+		unit = "em"
+	default:
+		return v
+	}
+	n, err := strconv.ParseFloat(v[:len(v)-len(unit)], 64)
+	if err != nil {
+		return v
+	}
+	return strconv.FormatFloat(n*16, 'f', -1, 64) + "px"
 }
 
 // pageBackgroundColor reads the colour of a background or background-color
@@ -327,7 +379,10 @@ func (pg *paginator) run() {
 	first := pg.context(0, "", false)
 	oldW, oldH := p.Viewport()
 	defer func() {
-		p.SetViewport(oldW, oldH)
+		if cw, ch := p.Viewport(); cw != oldW || ch != oldH {
+			p.SetViewport(oldW, oldH)
+			p.restyleForViewport()
+		}
 		p.tree.dirty = true
 		p.rootBox.markDirty()
 	}()
@@ -515,7 +570,12 @@ func (pg *paginator) nameAt(fr *Fragmenter, y float64, prev string) string {
 // and returns its root fragment.
 func (pg *paginator) layoutStrip(w, h float64) *Fragment {
 	p := pg.p
-	p.SetViewport(math.Max(w, 1), math.Max(h, 1))
+	// Viewport units and media queries see the page area of the page being
+	// laid out (CSS Paged Media 3 section 3.1; observed in browsers).
+	if ow, oh := p.Viewport(); ow != math.Max(w, 1) || oh != math.Max(h, 1) {
+		p.SetViewport(math.Max(w, 1), math.Max(h, 1))
+		p.restyleForViewport()
+	}
 	p.Layout()
 	if ps := p.paged; ps != nil {
 		for i := 0; i < 3 && p.fitLeaders(ps); i++ {
