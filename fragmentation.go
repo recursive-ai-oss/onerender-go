@@ -421,6 +421,11 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 			case cur.avoid || isAvoidBreak(va, kind) || isAvoidBreak(vb, kind):
 				p.Level = 2
 			}
+			if kind == FragmentPages && !p.Forced && b.frags[0].Box != nil && b.frags[0].Box.Style.IsGridContainer() {
+				// The margin before a grid container pushed whole onto the next
+				// page stays (observed in browsers).
+				p.Start = p.End
+			}
 			if p.Start < p.End {
 				p.Start = p.End
 			}
@@ -943,14 +948,14 @@ func ApplyCuts(root *Fragment, cuts []Cut, size func(i int) float64, maxDepth in
 // the strip, positioned relative to the top of the clipped f. top is the
 // strip offset of f's top.
 func sliceChildren(f *Fragment, top, lo, hi, fill float64, maxDepth, depth int, kind FragmentationKind) []*Fragment {
-	out, _ := sliceChildrenGrow(f, top, lo, hi, fill, maxDepth, depth, kind)
+	out, _ := sliceChildrenGrow(f, top, lo, hi, fill, maxDepth, depth, kind, nil)
 	return out
 }
 
 // sliceChildrenGrow is sliceChildren that also returns how far the content
 // grew because repeated table headers were drawn above it; boxes after the
 // header move down by that much and the pieces that contain it grow.
-func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth int, kind FragmentationKind) ([]*Fragment, float64) {
+func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth int, kind FragmentationKind, ends []float64) ([]*Fragment, float64) {
 	var out []*Fragment
 	cloneTop := math.Max(top, lo)
 	acc := 0.0
@@ -974,7 +979,8 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 			continue // fixed boxes repeat on every page; the page layer adds them
 		}
 		if kind == FragmentPages && !in && ct < lo-fragEps && cb <= lo+fragEps && ct < hi-fragEps && c.Kind == FragBox && c.Box != nil &&
-			!c.Box.OutOfFlow && depth < maxDepth && !isMonolithicIn(c, kind) && ct+subtreeReach(c, maxDepth) > lo+fragEps {
+			!c.Box.OutOfFlow && depth < maxDepth && !isMonolithicIn(c, kind) && ct+subtreeReach(c, maxDepth) > lo+fragEps &&
+			cb < lo-fragEps && !endsAmong(ends, cb) {
 			// The box ended on an earlier page but something of it hangs
 			// below its end: that carries on here without the box itself
 			// (CSS Fragmentation 3 section 4.1, overflow; observed in
@@ -983,7 +989,7 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 			*g = *c
 			g.Y, g.H, g.contH, g.padT = lo-cloneTop+acc, 0, 0, 0
 			g.Resumed, g.Continued, g.ghost = true, false, true
-			g.Children, _ = sliceChildrenGrow(c, ct, lo, hi, fill, maxDepth, depth+1, kind)
+			g.Children, _ = sliceChildrenGrow(c, ct, lo, hi, fill, maxDepth, depth+1, kind, ends)
 			for _, k := range g.Children {
 				k.parent = g
 			}
@@ -1025,7 +1031,7 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 		}
 		p.contH = math.Max(0, p.H-p.padT)
 		var g float64
-		p.Children, g = sliceChildrenGrow(c, ct, lo, hi, fill, maxDepth, depth+1, kind)
+		p.Children, g = sliceChildrenGrow(c, ct, lo, hi, fill, maxDepth, depth+1, kind, ends)
 		if kind == FragmentPages && (c.Box.Style.Display == DisplayTable || c.Box.Style.Display == DisplayInlineTable) {
 			g += repeatTableParts(p, c)
 		}
@@ -1210,4 +1216,14 @@ func (f *Fragment) childIndex(maxDepth int) *childIndex {
 	}
 	f.kids = ix
 	return ix
+}
+
+// endsAmong reports whether y is where one of the fragmentainers ended.
+func endsAmong(ends []float64, y float64) bool {
+	for _, e := range ends {
+		if math.Abs(e-y) <= fragEps {
+			return true
+		}
+	}
+	return false
 }

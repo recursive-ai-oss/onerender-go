@@ -76,6 +76,16 @@ func (p *Page) imageInfo(id NodeID) *replacedInfo {
 		return info
 	}
 	w, h, ok := imageSize(data, mime, stored)
+	if ok && (mime == "image/svg+xml" || svgLike(data)) && n.parent != NoNode {
+		// An svg with no width, height or viewBox has no natural size. As a
+		// marker image it is one em square, like a gradient (observed in
+		// browsers).
+		if _, _, sized := svgSize(data); !sized {
+			if pn := &t.nodes[n.parent]; pn.pseudo == PseudoMarker && pn.style != nil {
+				w, h = pn.style.FontSize, pn.style.FontSize
+			}
+		}
+	}
 	if !ok {
 		p.noteUnreadableImage(src)
 		info.broken = true

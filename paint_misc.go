@@ -831,7 +831,90 @@ func (p *Page) ImageSVG(h ImageHandle) (markup []byte, ok bool) {
 	}
 	im := &p.imgs.list[h-1]
 	if len(im.data) > 0 && (im.mime == "image/svg+xml" || svgLike(im.data)) {
-		return im.data, true
+		return svgForDrawing(im.data, im.w, im.h), true
 	}
 	return nil, false
+}
+
+// svgForDrawing prepares an svg document for a rasterizer that renders the
+// SVG elements and nothing else. A root element with no width, height or
+// viewBox takes the natural size the page gave the image (CSS Images 3
+// section 5.1), and a background colour in the root's style attribute
+// becomes a rectangle behind the content, since the style of the root paints
+// the whole image in browsers.
+func svgForDrawing(data []byte, w, h float64) []byte {
+	const scan = 1 << 16
+	head := data
+	if len(head) > scan {
+		head = head[:scan]
+	}
+	s := string(head)
+	i := indexOf(s, "<svg")
+	if i < 0 {
+		return data
+	}
+	j := i
+	for j < len(s) && s[j] != '>' {
+		j++
+	}
+	if j >= len(s) || s[j-1] == '/' {
+		return data
+	}
+	tag := s[i:j]
+	var ins string
+	if _, _, ok := svgSize(data); !ok && w > 0 && h > 0 {
+		ins = " width=\"" + strconv.FormatFloat(w, 'f', -1, 64) + "\" height=\"" + strconv.FormatFloat(h, 'f', -1, 64) + "\""
+	}
+	var rect string
+	if bg, ok := svgRootBackground(tag); ok {
+		rect = `<rect width="100%" height="100%" fill="` + bg + `"/>`
+	}
+	if ins == "" && rect == "" {
+		return data
+	}
+	out := make([]byte, 0, len(data)+len(ins)+len(rect))
+	out = append(out, data[:j]...)
+	out = append(out, ins...)
+	out = append(out, '>')
+	out = append(out, rect...)
+	return append(out, data[j+1:]...)
+}
+
+// svgRootBackground reads a plain colour from the background or
+// background-color declaration of the style attribute in a root tag.
+func svgRootBackground(tag string) (string, bool) {
+	k := indexOf(tag, "style=")
+	if k < 0 || k+6 >= len(tag) {
+		return "", false
+	}
+	q := tag[k+6]
+	if q != '"' && q != '\'' {
+		return "", false
+	}
+	rest := tag[k+7:]
+	end := indexOf(rest, string(q))
+	if end < 0 {
+		return "", false
+	}
+	col := ""
+	for _, d := range paintSplit(rest[:end], ';') {
+		c := indexOf(d, ":")
+		if c < 0 {
+			continue
+		}
+		name := asciiLower(trimSpace(d[:c]))
+		if name == "background" || name == "background-color" {
+			col = trimSpace(d[c+1:])
+		}
+	}
+	if col == "" || len(col) > 40 {
+		return "", false
+	}
+	for i := 0; i < len(col); i++ {
+		b := col[i]
+		if !(b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || b >= '0' && b <= '9' || b == '#' || b == '(' || b == ')' || b == ',' || b == '.' || b == '%' || b == ' ') {
+			return "", false
+		}
+	}
+	return col, true
 }

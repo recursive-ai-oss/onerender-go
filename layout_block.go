@@ -592,13 +592,21 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 			cursor += strut.sum()
 		}
 		strut = marginStrut{}
-		base := (lh-(m.ascent+m.descent))/2 + m.ascent
+		// The line's baseline is placed as in a line with text: the upper
+		// half of the leading is rounded down.
+		base, _ := leadingAD(m, lh)
 		firstBase, lastBase, haveBase = cursor+base-originY, cursor+base-originY, true
 		cursor += lh
 		hasContent = true
 	}
 	if b.marker != nil {
-		if mf := c.layoutOutsideMarker(b, cx0, contentW, cy, originY+firstBase, haveBase); mf != nil {
+		// The marker sits before the first line's text, so a text indent
+		// moves it along with the text.
+		indent := 0.0
+		if inlineMode && !st.TextIndentHanging && st.TextIndent.IsLengthPercentage() {
+			indent = st.TextIndent.Resolve(contentW)
+		}
+		if mf := c.layoutOutsideMarker(b, cx0, contentW, indent, cy, originY+firstBase, haveBase); mf != nil {
 			kids = append([]*Fragment{mf}, kids...)
 		}
 	}
@@ -697,7 +705,7 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 	if cc := c.p.control(b.Node); cc != nil && cc.center && b.Kind == BoxBlock {
 		// A control's content sits in the middle of a box taller (or
 		// shorter) than it (observed in browsers).
-		used := cc.autoH
+		used := cc.autoH - cc.innerPad
 		if used == 0 {
 			used = cursor + strut.sum() - contentTop
 			if inlineMode {

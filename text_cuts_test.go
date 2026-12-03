@@ -1,6 +1,9 @@
 package onerender
 
-import "testing"
+import (
+	"slices"
+	"testing"
+)
 
 // Glyphs of one cluster that are not next to each other (reordered marks)
 // add up in that cluster, and the cuts stay in ascending offset order.
@@ -39,6 +42,51 @@ func TestClusterOrder(t *testing.T) {
 	}{{nil, 1}, {[]int32{0, 0, 3, 5}, 1}, {[]int32{5, 3, 3, 0}, -1}, {[]int32{0, 5, 3}, 0}, {[]int32{4, 4}, 1}} {
 		if got := clusterOrder(c.cl); got != c.want {
 			t.Errorf("clusterOrder(%v) = %d, want %d", c.cl, got, c.want)
+		}
+	}
+}
+
+// Slicing a piece by searching its sorted clusters gives what looking at every
+// glyph gives, for ascending and descending runs, with and without a cluster
+// of several glyphs straddling a cut.
+func TestSlicePieceSearchMatchesScan(t *testing.T) {
+	build := func(desc bool, multi int) *piece {
+		p := &piece{s: 0, e: 40}
+		for c := 0; c < 40; c++ {
+			k := 1
+			if c == multi {
+				k = 2
+			}
+			for j := 0; j < k; j++ {
+				p.glyphs = append(p.glyphs, uint16(c+1))
+				p.adv = append(p.adv, float64(c+1))
+				p.cl = append(p.cl, int32(c))
+			}
+		}
+		if desc {
+			p.rtl = true
+			slices.Reverse(p.glyphs)
+			slices.Reverse(p.adv)
+			slices.Reverse(p.cl)
+		}
+		buildCuts(p)
+		return p
+	}
+	for _, desc := range []bool{false, true} {
+		for _, multi := range []int{-1, 7} {
+			for a := 0; a < 40; a += 3 {
+				for b := a + 1; b <= 40; b += 5 {
+					fast, slow := build(desc, multi), build(desc, multi)
+					slow.order = 0
+					f, s := slicePiece(fast, a, b), slicePiece(slow, a, b)
+					if (f == nil) != (s == nil) {
+						t.Fatalf("desc=%v multi=%d [%d,%d): nil differs", desc, multi, a, b)
+					}
+					if f != nil && (!slices.Equal(f.glyphs, s.glyphs) || !slices.Equal(f.cl, s.cl) || f.width != s.width) {
+						t.Fatalf("desc=%v multi=%d [%d,%d): %v vs %v", desc, multi, a, b, f.glyphs, s.glyphs)
+					}
+				}
+			}
 		}
 	}
 }
