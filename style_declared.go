@@ -223,7 +223,7 @@ func splitDeclarations(s string) []declaration {
 // and in the font units of properties the cascade leaves as written (flex
 // basis, grid tracks, background sizes), and a word-spacing percentage.
 func fixDeclared(st *Style, cs *onehtml.ComputedStyle, parent *Style, styles *onehtml.Styles, n onehtml.Node, fonts *fontSet, exch bool, dpr, vw, vh float64) {
-	fixOriginalDisplay(st, cs, styles, n)
+	fixOriginalDisplay(st, cs)
 	rootSt, rootSize := st, st.FontSize
 	if parent != nil && fonts != nil && fonts.root != nil {
 		rootSt, rootSize = fonts.root, fonts.root.FontSize
@@ -253,10 +253,9 @@ func fixDeclared(st *Style, cs *onehtml.ComputedStyle, parent *Style, styles *on
 		fillFontUnits(&u, fonts, st, false)
 		fillFontUnits(&u, fonts, rootSt, true)
 		reResolveLengths(st, cs, styles, n, u, hasExChUnit)
-		fixBackgroundExCh(st, cs, u)
+		fixBackgroundExCh(st, cs, styles, n, u)
 	}
 	parseGridStyle(st, cs, styles, n, u)
-	fixObjectPosition(st, cs, styles, n)
 	if v := cs.Get("word-spacing"); fonts != nil && len(v) > 1 && v[len(v)-1] == '%' {
 		// CSS Text 3 section 8.2: a percentage is of the width of the space
 		// character in the element's font.
@@ -267,13 +266,20 @@ func fixDeclared(st *Style, cs *onehtml.ComputedStyle, parent *Style, styles *on
 	}
 }
 
-// fixBackgroundExCh reads background sizes and positions written in ex or ch
-// again with the element's font, since the cascade leaves them in their own
-// units (CSS Values 4 section 6.1.1).
-func fixBackgroundExCh(st *Style, cs *onehtml.ComputedStyle, u unitCtx) {
+// fixBackgroundExCh reads background sizes and positions written in font-
+// relative units the cascade cannot measure (ex, ch, lh) again with the
+// element's font, since the cascade turns them into px from its own estimate
+// (CSS Values 4 section 6.1.1).
+func fixBackgroundExCh(st *Style, cs *onehtml.ComputedStyle, styles *onehtml.Styles, n onehtml.Node, u unitCtx) {
+	names := [...]string{"background-size", "background-position-x", "background-position-y"}
+	var vals [len(names)]string
 	found := false
-	for _, name := range [...]string{"background-size", "background-position-x", "background-position-y"} {
-		if hasExChUnit(cs.Get(name)) {
+	for i, name := range names {
+		vals[i] = cs.Get(name)
+		if text, ok := declaredValue(styles, n, cs, name); ok && hasExChUnit(text) {
+			vals[i] = text
+		}
+		if hasExChUnit(vals[i]) {
 			found = true
 		}
 	}
@@ -281,11 +287,15 @@ func fixBackgroundExCh(st *Style, cs *onehtml.ComputedStyle, u unitCtx) {
 		return
 	}
 	get := func(name string) string {
-		v := cs.Get(name)
-		if hasExChUnit(v) {
-			return pxify(v, u, true)
+		for i, nm := range names {
+			if nm == name {
+				if hasExChUnit(vals[i]) {
+					return pxify(vals[i], u, true)
+				}
+				return vals[i]
+			}
 		}
-		return v
+		return cs.Get(name)
 	}
 	st.Paint.Layers = st.Paint.Layers[:0:0]
 	parseBackgrounds(&st.Paint, get, st.Color)
@@ -315,25 +325,5 @@ func fixLineHeightNumber(st *Style, cs *onehtml.ComputedStyle, parent *Style, st
 		if v, err := strconv.ParseFloat(trimSpace(text), 64); err == nil && v >= 0 {
 			st.LineHeightNumber = v
 		}
-	}
-}
-
-// fixObjectPosition reads an object-position again from its declaration when
-// the cascade refused it as written: its four-value form takes no unitless
-// zero offset ("top 0 right 1px"), which CSS Values 4 section 5.1.1 allows
-// for a length, and the property then reads as its initial value.
-func fixObjectPosition(st *Style, cs *onehtml.ComputedStyle, styles *onehtml.Styles, n onehtml.Node) {
-	if cs.Get("object-position") != "50% 50%" {
-		return
-	}
-	// The declaration was dropped, so only the matched rules and the style
-	// attribute still hold its text; the last one in source order is used.
-	decls := declaredWhere(styles, n, propIs("object-position"))
-	if len(decls) == 0 {
-		return
-	}
-	text := decls[len(decls)-1].value
-	if f := fieldsTop(text); len(f) == 4 {
-		st.Paint.ObjectPos[0], st.Paint.ObjectPos[1] = parsePosition(f)
 	}
 }
