@@ -18,6 +18,14 @@ import (
 // the cascade under the page's viewport and media preferences and copies
 // each element's computed style into a typed [Style]. Loading replaces the
 // tree; use [Page.Update] to follow an edited document.
+//
+// The base address, the resolver, the media preferences (Print, DarkScheme,
+// ReducedMotion) and the viewport come from the page's [Options]; do not
+// repeat them as style options. opts is for the few cascade settings Options
+// cannot express, and the later of two settings of one kind wins. The
+// resolver is asked for each address once per loaded document, absolute
+// against [Options.BaseURL]; its answer, including "not supplied", is kept
+// until the next load.
 func (p *Page) LoadDocument(doc *onehtml.Document, opts ...onehtml.StyleOption) error {
 	if doc == nil {
 		return ErrNoRoot
@@ -30,6 +38,7 @@ func (p *Page) LoadDocument(doc *onehtml.Document, opts ...onehtml.StyleOption) 
 	p.exch = docUsesExCh(doc)
 	p.vpDep, p.vpStale = docViewportDependent(doc), false
 	p.pseudoRules = docHasPseudoRules(doc)
+	p.fetched, p.fetchedBytes = nil, 0
 	p.styleOpts = p.styleOpts[:0]
 	p.userFrom = 1
 	if p.opts.NoUserAgentStyles {
@@ -48,7 +57,7 @@ func (p *Page) LoadDocument(doc *onehtml.Document, opts ...onehtml.StyleOption) 
 		p.styleOpts = append(p.styleOpts, onehtml.WithBaseURL(p.opts.BaseURL))
 	}
 	if p.opts.Resources != nil {
-		p.styleOpts = append(p.styleOpts, onehtml.WithStylesheetResolver(onehtml.StylesheetResolver(p.opts.Resources)))
+		p.styleOpts = append(p.styleOpts, onehtml.WithStylesheetResolver(p.fetch))
 	}
 	if css := registeredInitials(doc); css != "" {
 		p.styleOpts = append(p.styleOpts, onehtml.WithUserStylesheet(css))

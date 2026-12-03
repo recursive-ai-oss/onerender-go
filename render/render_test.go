@@ -60,3 +60,17 @@ func TestHugeDevicePixelRatioIsClamped(t *testing.T) {
 		t.Fatalf("size %v", b)
 	}
 }
+
+func TestDiagnoseHearsAboutMissingResources(t *testing.T) {
+	var got []onerender.Diagnostic
+	_, err := HTML(`<img src="gone.png" width=4 height=4><p>text</p>`, "", Options{
+		Width: 20, Height: 20,
+		Diagnose: func(d onerender.Diagnostic) { got = append(got, d) },
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Kind != onerender.DiagMissingResource {
+		t.Fatalf("diagnostics %v: want one missing resource", got)
+	}
+}

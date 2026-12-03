@@ -87,6 +87,9 @@ type Page struct {
 	ts       *textState
 	root     *Fragment
 	bag      diagBag
+	// fetched holds the resolver's answers for the loaded document; see fetch.
+	fetched      map[string]fetchResult
+	fetchedBytes int
 	// work counts the box layouts and intrinsic measurements of the last
 	// Layout call that were not served from a cache; tests bound it.
 	work int
