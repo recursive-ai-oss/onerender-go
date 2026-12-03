@@ -46,18 +46,35 @@ func (p *Page) imageInfo(id NodeID) *replacedInfo {
 	}
 	info := &replacedInfo{}
 	n.img, n.imgSrc = info, src
+	// A natural size a builder gave stands in for content that cannot be read:
+	// the image's own size wins when it loads.
+	natural := func() *replacedInfo {
+		info.broken = false
+		info.w, info.h = n.natW, n.natH
+		info.hasW, info.hasH, info.ratio = true, true, n.natW/n.natH
+		return info
+	}
 	if src == "" {
 		info.broken = true
+		if n.hasNat {
+			return natural()
+		}
 		return info
 	}
 	data, mime, ok := p.resource(src)
 	if !ok {
 		info.broken = true
+		if n.hasNat {
+			return natural()
+		}
 		return info
 	}
 	w, h, ok := imageSize(data, mime)
 	if !ok {
 		info.broken = true
+		if n.hasNat {
+			return natural()
+		}
 		return info
 	}
 	info.w, info.h = w, h

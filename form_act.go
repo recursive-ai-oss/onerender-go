@@ -3,6 +3,8 @@ package onerender
 import (
 	"math"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 )
 
 // ---- editing commands on text controls -------------------------------------
@@ -38,6 +40,7 @@ func (p *Page) replaceRange(id NodeID, c *ctl, a, b int, text, inputType, kind s
 		}
 		text = string(kept)
 	}
+	typed := utf16Len(text)
 	if ml := p.maxLength(id); ml >= 0 && text != "" {
 		room := ml - (utf16Len(c.value) - (b - a))
 		if room < 0 {
@@ -56,6 +59,12 @@ func (p *Page) replaceRange(id NodeID, c *ctl, a, b int, text, inputType, kind s
 	c.value = c.value[:ba] + text + c.value[bb:]
 	c.dirty = true
 	pos := a + utf16Len(text)
+	if typed > utf16Len(text) {
+		// After an insertion cut short by maxlength the caret still lands
+		// after everything that was typed, as far as the value reaches
+		// (observed in browsers).
+		pos = min(a+typed, utf16Len(c.value))
+	}
 	c.setSel(pos, pos)
 	p.touchControl(id, c)
 	p.dispatchTrusted(id, "input", true, false, func(e *Event) { e.InputType, e.Data = inputType, text })
@@ -84,6 +93,11 @@ func (p *Page) InsertText(s string) {
 		p.compositionEnd(id, c, "", false)
 	}
 	a, b := c.selRange()
+	if c.kind == ckText {
+		// Text handed to a single-line field by an input method has its line
+		// breaks turned into spaces (observed in browsers).
+		s = strings.NewReplacer("\r\n", " ", "\r", " ", "\n", " ").Replace(s)
+	}
 	p.replaceRange(id, c, a, b, s, "insertText", "typing")
 }
 
@@ -225,6 +239,11 @@ func (p *Page) textKey(id NodeID, c *ctl, key string, mods int) bool {
 			return true
 		}
 		from := prevBound(bs, a)
+		if r := lastRuneBefore(c.value, a); from < a-1 && isCombiningMark(r) {
+			// Backspace takes a combining mark off its base letter one code
+			// point at a time (observed in browsers).
+			from = a - utf16Len(string(r))
+		}
 		if ctrl || alt {
 			from = wordStartBefore(c.value, a)
 		}
@@ -592,4 +611,20 @@ func (p *Page) compositionEnd(id NodeID, c *ctl, text string, commit bool) {
 		p.dispatchTrusted(id, "input", true, false, func(e *Event) { e.InputType, e.Data = "insertCompositionText", text })
 	}
 	p.dispatchTrusted(id, "compositionend", true, false, func(e *Event) { e.Data = text })
+}
+
+// lastRuneBefore returns the code point that ends at UTF-16 offset u of s.
+func lastRuneBefore(s string, u int) rune {
+	bo := byteOffset(s, u)
+	r, _ := utf8.DecodeLastRuneInString(s[:bo])
+	return r
+}
+
+// isCombiningMark reports whether r is a nonspacing or enclosing mark other
+// than a variation selector, which belongs to the character before it.
+func isCombiningMark(r rune) bool {
+	if r >= 0xFE00 && r <= 0xFE0F || r >= 0xE0100 && r <= 0xE01EF {
+		return false
+	}
+	return unicode.Is(unicode.Mn, r) || unicode.Is(unicode.Me, r)
 }

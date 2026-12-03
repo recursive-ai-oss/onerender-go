@@ -33,6 +33,9 @@ type Options struct {
 	NoUserAgentStyles bool
 	// Limits bound the work done on hostile input.
 	Limits Limits
+	// keepFormLook keeps the default look of form controls when the user-agent
+	// style sheet is off: a builder's tree spells out everything else.
+	keepFormLook bool
 	// Scrollbars chooses whether scrollbars take room in layout (default
 	// [ScrollbarsHidden]).
 	Scrollbars ScrollbarMode
@@ -169,6 +172,9 @@ func (p *Page) LoadDocument(doc *onehtml.Document, opts ...onehtml.StyleOption) 
 	so := []onehtml.StyleOption{onehtml.WithStyleContext(p.styleContext())}
 	if p.opts.NoUserAgentStyles {
 		so = append(so, onehtml.WithUserAgentStylesheet(false))
+		if p.opts.keepFormLook {
+			so = append(so, onehtml.WithUserStylesheet(formSheet))
+		}
 	} else {
 		so = append(so, onehtml.WithUserStylesheet(formSheet))
 	}

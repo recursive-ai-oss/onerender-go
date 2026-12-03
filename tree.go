@@ -56,6 +56,11 @@ type node struct {
 	imgSrc   string
 	altMode  bool
 	emptyImg bool
+
+	// natW and natH, when hasNat is set, are a natural size a builder gave
+	// the element in place of what its content would say.
+	natW, natH float64
+	hasNat     bool
 }
 
 // Tree is the styled-node tree: the input of box generation. Two front ends
