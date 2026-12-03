@@ -115,16 +115,19 @@ func parseComputedWith(st *Style, cs *onehtml.ComputedStyle, get func(string) st
 		st.FontStyle = FontStyleItalic
 	case hasPrefix(fs, "oblique"):
 		st.FontStyle = FontStyleOblique
+		st.FontObliqueAngle = parseObliqueAngle(fs)
 	}
 	st.FontStretch = parseStretch(get("font-stretch"))
-	syn := get("font-synthesis-weight")
-	st.FontNoSynthWeight = syn == "none"
-	st.FontNoSynthStyle = get("font-synthesis-style") == "none"
+	vget := fontVariantGet(get)
+	st.FontNoSynthWeight, st.FontNoSynthStyle, st.FontNoSynthSmallCaps = fontSynthesis(get)
 	st.FontNoKerning = get("font-kerning") == "none"
 	st.FontOpticalNone = get("font-optical-sizing") == "none"
+	st.FontSizeAdjust = parseSizeAdjust(get("font-size-adjust"))
+	st.FontCaps = parseFontCaps(vget("font-variant-caps"))
+	st.TextSpacingTrim = parseSpacingTrim(get("text-spacing-trim"))
 	st.FontVariations = parseVariationSettings(get("font-variation-settings"))
-	st.FontFeatures = fontFeatureList(get)
-	st.FontNoLigatures = hasWord(get("font-variant-ligatures"), "none") || hasWord(get("font-variant-ligatures"), "no-common-ligatures")
+	st.FontFeatures = fontFeatureList(vget)
+	st.FontNoLigatures = hasWord(vget("font-variant-ligatures"), "none") || hasWord(vget("font-variant-ligatures"), "no-common-ligatures")
 
 	// Lengths the cascade leaves in font-relative units become px against this
 	// element's font size.
@@ -179,6 +182,7 @@ func parseComputedWith(st *Style, cs *onehtml.ComputedStyle, get func(string) st
 		st.WordBreak = WordBreakBreakWord
 	}
 	st.LineBreakAnywhere = get("line-break") == "anywhere"
+	st.LineBreak = parseLineBreak(get("line-break"))
 	st.Hyphens = uint8(enumIndex(get("hyphens"), "manual", "none", "auto"))
 	st.TextTransform = TextTransform(enumIndex(get("text-transform"), "none", "capitalize", "uppercase", "lowercase"))
 	if ts := getPx("tab-size"); ts != "" {
@@ -649,4 +653,22 @@ func containBits(v string) uint8 {
 		}
 	}
 	return b
+}
+
+// parseObliqueAngle reads the angle of a computed font-style of the form
+// "oblique" or "oblique <angle>deg"; 14 when none is written.
+func parseObliqueAngle(fs string) float64 {
+	rest := trimSpace(fs[len("oblique"):])
+	if rest == "" {
+		return defaultOblique
+	}
+	f := splitFields(rest)
+	if len(f) == 0 || !(len(f[0]) > 3 && f[0][len(f[0])-3:] == "deg") {
+		return defaultOblique
+	}
+	v, err := strconv.ParseFloat(f[0][:len(f[0])-3], 64)
+	if err != nil || v < -90 || v > 90 {
+		return defaultOblique
+	}
+	return v
 }

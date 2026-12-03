@@ -1,0 +1,210 @@
+package onerender
+
+import (
+	"unicode/utf8"
+
+	"recursiveai.org/go/onefont"
+)
+
+// LineBreak is the computed line-break (CSS Text 3 section 5.3), other than
+// anywhere, which Style.LineBreakAnywhere carries.
+type LineBreak uint8
+
+// The line-break strictness levels. auto behaves as normal.
+const (
+	LineBreakAuto LineBreak = iota
+	LineBreakLoose
+	LineBreakNormal
+	LineBreakStrict
+)
+
+func parseLineBreak(v string) LineBreak {
+	switch asciiLower(trimSpace(v)) {
+	case "loose":
+		return LineBreakLoose
+	case "normal":
+		return LineBreakNormal
+	case "strict":
+		return LineBreakStrict
+	}
+	return LineBreakAuto
+}
+
+// breakKey is what decides which tailoring of the UAX 14 classes applies to
+// the break opportunities of a text item.
+type breakKey struct {
+	keepAll bool
+	mode    LineBreak
+}
+
+func breakKeyOf(st *Style) breakKey {
+	return breakKey{keepAll: st.WordBreak == WordBreakKeepAll, mode: st.LineBreak}
+}
+
+// Stand-ins of the classes the tailoring moves characters to, with the same
+// UTF-8 length as the characters they replace so that offsets carry over:
+// letters of the alphabetic class and an ideograph.
+const (
+	subAL3 = "\u2C00"     // Glagolitic capital letter: class AL
+	subAL4 = "\U00010000" // Linear B syllable: class AL
+	subID3 = "\u3042"     // hiragana a: class ID
+)
+
+// isCJ reports whether r is in the line breaking class CJ: the small kana and
+// the prolonged sound mark.
+func isCJ(r rune) bool {
+	switch r {
+	case 0x3041, 0x3043, 0x3045, 0x3047, 0x3049, 0x3063, 0x3083, 0x3085, 0x3087, 0x308E, 0x3095, 0x3096,
+		0x30A1, 0x30A3, 0x30A5, 0x30A7, 0x30A9, 0x30C3, 0x30E3, 0x30E5, 0x30E7, 0x30EE, 0x30F5, 0x30F6, 0x30FC:
+		return true
+	}
+	return r >= 0x31F0 && r <= 0x31FF || r >= 0xFF67 && r <= 0xFF70
+}
+
+// isIdeographicLetter reports whether r is a letter of the class ID that
+// word-break: keep-all keeps together: ideographs, kana, bopomofo and Hangul.
+func isIdeographicLetter(r rune) bool {
+	switch {
+	case r >= 0x4E00 && r <= 0x9FFF, r >= 0x3400 && r <= 0x4DBF, r >= 0xF900 && r <= 0xFAFF,
+		r >= 0x20000 && r <= 0x3FFFF,
+		r >= 0x3041 && r <= 0x3096, r >= 0x309D && r <= 0x309F, r >= 0x30A1 && r <= 0x30FA, r >= 0x30FC && r <= 0x30FF,
+		r >= 0x3105 && r <= 0x312F, r >= 0x31A0 && r <= 0x31BF, r >= 0x31F0 && r <= 0x31FF,
+		r >= 0xAC00 && r <= 0xD7A3, r >= 0x1100 && r <= 0x11FF, r >= 0x3131 && r <= 0x318E,
+		r >= 0xFF66 && r <= 0xFF9D:
+		return true
+	}
+	return false
+}
+
+// hyphenLikeCJK are the breaks CSS Text 3 section 5.3 allows before in normal
+// and loose: the wave dash and the katakana-hiragana double hyphen.
+func hyphenLikeCJK(r rune) bool { return r == 0x301C || r == 0x30A0 }
+
+// looseOnlyID are the characters loose line-break lets a line break before
+// (CSS Text 3 section 5.3): iteration marks, the inseparable two and three
+// dot leaders, centered punctuation and the doubled marks.
+func looseOnlyID(r rune) bool {
+	switch r {
+	case 0x3005, 0x303B, 0x309D, 0x309E, 0x30FD, 0x30FE, // iteration marks
+		0x2025, 0x2026, // class IN
+		0x30FB, 0xFF1A, 0xFF1B, 0xFF65, 0x203C, 0x2047, 0x2048, 0x2049, 0xFF01, 0xFF1F: // centered punctuation
+		return true
+	}
+	return false
+}
+
+// tailorFor returns text with the characters whose line breaking class the
+// key changes replaced by same-length stand-ins, or text itself when none is.
+// Under keep-all the letters of the class ID and CJ become alphabetic, so no
+// break opens between them; otherwise, for normal, loose and auto, CJ and the
+// CJK hyphen-like characters become ID, and for loose the iteration marks,
+// inseparable characters and centered punctuation do too, and a hyphen after
+// an ideograph. Observed in browsers: normal breaks before small kana as
+// loose does.
+func tailorFor(text string, k breakKey) string {
+	var out []byte
+	var prev rune
+	for i := 0; i < len(text); {
+		r, n := utf8.DecodeRuneInString(text[i:])
+		sub := ""
+		switch {
+		case k.keepAll && (isIdeographicLetter(r) || isCJ(r)):
+			sub = subAL3
+			if n == 4 {
+				sub = subAL4
+			}
+		case k.mode == LineBreakStrict:
+		case isCJ(r) || hyphenLikeCJK(r):
+			sub = subID3
+		case k.mode == LineBreakLoose && (looseOnlyID(r) || (r == 0x2010 || r == 0x2013) && isIdeographicLetter(prev)):
+			sub = subID3
+		}
+		if sub != "" && len(sub) == n {
+			if out == nil {
+				out = append(make([]byte, 0, len(text)), text[:i]...)
+			}
+			out = append(out, sub...)
+		} else if out != nil {
+			out = append(out, text[i:i+n]...)
+		}
+		prev = r
+		i += n
+	}
+	if out == nil {
+		return text
+	}
+	return string(out)
+}
+
+// tailorBreaks applies each text item's line-break and word-break to the
+// break opportunities inside it (pa.brk bit 0), recomputing the opportunities
+// of a stand-in text for every distinct setting that changes some character.
+func (c *layoutCtx) tailorBreaks(pa *para, ps string) {
+	var done map[breakKey][]onefont.LineBreak
+	for i := range pa.items {
+		it := &pa.items[i]
+		if it.kind != itText || it.e-it.s < 2 || it.st == nil {
+			continue
+		}
+		if it.st.Hyphens == 1 {
+			// hyphens: none also ignores soft hyphens (CSS Text 3 section 6.1).
+			for o := it.s + 2; o <= it.e && o < len(pa.brk); o++ {
+				if pa.brk[o]&2 == 0 && pa.ps[o-2] == 0xC2 && pa.ps[o-1] == 0xAD {
+					pa.brk[o] &^= 1
+				}
+			}
+		}
+		k := breakKeyOf(it.st)
+		if tailorFor(ps[it.s:it.e], k) == ps[it.s:it.e] {
+			continue
+		}
+		brs, ok := done[k]
+		if !ok {
+			tx := tailorFor(ps, k)
+			brs = c.ts.seg.AppendLineBreaks(nil, tx)
+			if done == nil {
+				done = map[breakKey][]onefont.LineBreak{}
+			}
+			done[k] = brs
+		}
+		// Replace the opportunities strictly inside the item.
+		for o := it.s + 1; o < it.e && o < len(pa.brk); o++ {
+			pa.brk[o] &^= 1
+		}
+		for _, lb := range brs {
+			if lb.Pos > it.s && lb.Pos < it.e && lb.Pos < len(pa.brk) {
+				pa.brk[lb.Pos] |= 1
+			}
+		}
+	}
+}
+
+// endsWithSoftHyphen reports whether the atom's text ends with U+00AD.
+func endsWithSoftHyphen(pa *para, a *atom) bool {
+	return a.e-a.s >= 2 && pa.ps[a.e-2] == 0xC2 && pa.ps[a.e-1] == 0xAD
+}
+
+// softHyphenTrail gives an atom that ends with a soft hyphen a negative
+// trailing width: when a line ends there the hyphen is shown, so the line is
+// that much wider (CSS Text 3 section 6.1), and elsewhere it takes no room.
+func (c *layoutCtx) softHyphenTrail(pa *para, it *item, a *atom) {
+	if a.kind != aText || a.p == nil || a.trail != 0 || it.st == nil || it.st.Hyphens == 1 || !endsWithSoftHyphen(pa, a) {
+		return
+	}
+	if _, adv := a.p.face.hyphenGlyph(a.p.size); adv > 0 {
+		a.trail = -adv
+	}
+}
+
+// hyphenGlyph returns the glyph a soft hyphen shows when a line breaks at
+// it: the hyphen U+2010 or else the hyphen-minus, and its advance at size.
+func (ff *FontFace) hyphenGlyph(size float64) (uint16, float64) {
+	g := ff.Face.GlyphIndex(0x2010)
+	if g == 0 {
+		g = ff.Face.GlyphIndex('-')
+	}
+	if g == 0 {
+		return 0, 0
+	}
+	return uint16(g), float64(ff.Face.Advance(g)) * ff.scale(size)
+}
