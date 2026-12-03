@@ -83,6 +83,11 @@ type Event struct {
 	DataNull bool
 	// Submitter is the submit button of a submit event.
 	Submitter NodeID
+	// Transition and animation events: the elapsed time in seconds, the
+	// property of a transition, the name of an animation and the
+	// pseudo-element the event is for ("" for the element itself).
+	ElapsedTime                                float64
+	PropertyName, AnimationName, PseudoElement string
 
 	iface string
 

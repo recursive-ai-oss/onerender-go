@@ -81,13 +81,15 @@ func (p *Page) SetDoubleClick(interval, distance float64) {
 	p.in().dblInterval, p.in().dblDist = interval, distance
 }
 
-// SetTime sets the host time in ms. It stamps events and drives the caret's
-// blinking; time never goes back.
+// SetTime sets the host time in ms. It stamps events, drives the caret's
+// blinking and moves transitions and animations, whose events are delivered
+// before it returns; time never goes back.
 func (p *Page) SetTime(ms float64) {
 	in := p.in()
 	if ms > in.now {
 		in.now = ms
 	}
+	p.animAdvance()
 }
 
 // Time returns the host time in ms.
@@ -98,6 +100,7 @@ func (p *Page) Advance(ms float64) {
 	if ms > 0 {
 		p.in().now += ms
 	}
+	p.animAdvance()
 }
 
 // Focused returns the focused element, or NoNode.

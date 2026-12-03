@@ -19,28 +19,55 @@ import (
 // The page lays out first when it needs the used values, so the call is
 // synchronous with the current tree.
 func (p *Page) ResolvedValue(id NodeID, pseudo, name string) (value string, ok bool) {
+	return p.resolvedValue(id, pseudo, name, nil, nil, true)
+}
+
+// resolvedValue is ResolvedValue with the computed style and typed style to
+// read optionally replaced (the style an animation starts from) and the used
+// values of laid-out properties optionally left out.
+func (p *Page) resolvedValue(id NodeID, pseudo, name string, cs0 *onehtml.ComputedStyle, st0 *Style, used bool) (value string, ok bool) {
 	n := p.DOMNode(id)
 	if !n.Valid() || p.styles == nil {
 		return "", false
 	}
-	var cs *onehtml.ComputedStyle
-	if pseudo == "" {
-		cs = p.styles.ComputedStyle(n)
-	} else {
-		cs = p.styles.PseudoStyle(n, pseudo)
+	cs := cs0
+	if cs == nil {
+		if pseudo == "" {
+			cs = p.styles.ComputedStyle(n)
+		} else {
+			cs = p.styles.PseudoStyle(n, pseudo)
+		}
 	}
 	if cs == nil {
 		return "", false
 	}
 	name = asciiLower(name)
 	v := cs.Get(name)
+	switch {
+	case name == "animation-delay" && v == "":
+		// animation-delay is the shorthand of animation-delay-start and -end
+		// (CSS Animations 2 section 3.6); the cascade keeps the longhands.
+		v = secondsText(cs.Get("animation-delay-start"))
+	case name == "box-shadow" && v == "":
+		v = "none"
+	case name == "animation-duration" && v == "auto":
+		v = "0s"
+	case name == "animation-name":
+		v = unquoteAnimationNames(v)
+	}
+	if used && cs0 == nil && pseudo == "" {
+		// A running transition or animation decides the value.
+		if av, ok := p.animOverride(id, name); ok {
+			v = av
+		}
+	}
 	if name == "unicode-bidi" && pseudo == "" {
 		if b, ok := uaBidi(cs, n); ok {
 			v = b
 		}
 	}
 	if pseudo == "" && p.tree.Kind(id) == NodeElement {
-		if st := p.tree.Style(id); st != nil {
+		if st := p.tree.styleOr(id, st0); st != nil {
 			rfs := 16.0
 			if root := p.tree.Style(p.tree.root); root != nil {
 				rfs = root.FontSize
@@ -58,16 +85,16 @@ func (p *Page) ResolvedValue(id NodeID, pseudo, name string) (value string, ok b
 			}
 		}
 	}
-	if pseudo == "" {
-		if used, has := p.usedValue(id, name, v); has {
-			return used, true
+	if pseudo == "" && used {
+		if u, has := p.usedValue(id, name, v); has {
+			return u, true
 		}
 	}
 	if v == "" && !(len(name) > 2 && name[:2] == "--") {
 		return "", false
 	}
 	if v != "" && pseudo == "" && p.tree.Kind(id) == NodeElement {
-		if st := p.tree.Style(id); st != nil {
+		if st := p.tree.styleOr(id, st0); st != nil {
 			root := p.tree.Style(p.tree.root)
 			rfs := 16.0
 			if root != nil {
@@ -396,4 +423,68 @@ func hasEmUnit(s string) bool {
 		}
 	}
 	return false
+}
+
+// unquoteAnimationNames writes the names of an animation-name list the way
+// getComputedStyle does: a quoted name that reads as a plain identifier (and
+// is not a keyword) is written bare.
+func unquoteAnimationNames(v string) string {
+	if len(v) == 0 || !containsByte(v, '"') {
+		return v
+	}
+	parts := splitTopCommas(v)
+	for i, p := range parts {
+		p = trimSpace(p)
+		if len(p) >= 3 && p[0] == '"' && p[len(p)-1] == '"' {
+			in := p[1 : len(p)-1]
+			ok := true
+			for j := 0; j < len(in); j++ {
+				c := in[j]
+				if !(isAlpha(c) || c == '_' || c == '-' || j > 0 && c >= '0' && c <= '9') {
+					ok = false
+					break
+				}
+			}
+			switch asciiLower(in) {
+			case "none", "initial", "inherit", "unset", "default", "revert", "revert-layer":
+				ok = false
+			}
+			if ok && in[0] != '-' || ok && len(in) > 1 && in[1] != '-' && !(in[1] >= '0' && in[1] <= '9') {
+				p = in
+			}
+		}
+		parts[i] = p
+	}
+	return joinComma(parts)
+}
+
+func containsByte(s string, b byte) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] == b {
+			return true
+		}
+	}
+	return false
+}
+
+func joinComma(a []string) string {
+	out := ""
+	for i, s := range a {
+		if i > 0 {
+			out += ", "
+		}
+		out += s
+	}
+	return out
+}
+
+// secondsText writes each time of a list in seconds, as computed values are.
+func secondsText(v string) string {
+	parts := splitTopCommas(v)
+	for i, p := range parts {
+		if ms, ok := parseTimeMs(p); ok {
+			parts[i] = fmtNum(ms/1000) + "s"
+		}
+	}
+	return joinComma(parts)
 }
