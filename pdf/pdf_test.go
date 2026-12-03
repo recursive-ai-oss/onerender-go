@@ -97,11 +97,25 @@ func TestDeterministic(t *testing.T) {
 	if !bytes.Equal(a, b) {
 		t.Error("two renders of one input differ")
 	}
-	if !bytes.Contains(a, []byte("D:20261027120000Z")) {
-		t.Error("the creation date is missing")
+	// The info dictionary may sit in an object stream, so it is read through
+	// the parser rather than searched for in the bytes.
+	creation := func(b []byte) (string, bool) {
+		d, err := onepdf.OpenBytes(b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		info := d.Trailer().Dict("Info")
+		if info == nil {
+			return "", false
+		}
+		s, ok := info.String("CreationDate")
+		return string(s), ok
+	}
+	if got, ok := creation(a); !ok || got != "D:20261027120000Z" {
+		t.Errorf("the creation date is %q (present %v)", got, ok)
 	}
 	c, _, _ := Bytes(sample, "", Options{})
-	if bytes.Contains(c, []byte("CreationDate")) {
+	if _, ok := creation(c); ok {
 		t.Error("a date was written without one being given")
 	}
 }
@@ -370,5 +384,36 @@ func TestHostileShapesStayBounded(t *testing.T) {
 		} else {
 			t.Logf("%s %v", name, d)
 		}
+	}
+}
+
+// A long table's file stays small: its structure elements go into object
+// streams, and plain text carries no ActualText beside the font's own map.
+// The bound is on the file's size, which is the same on every platform.
+func TestLongTableFileStaysSmall(t *testing.T) {
+	b, res, err := Bytes(benchDoc(2000), "", Options{Page: Letter})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if per := len(b) / 2000; per > 200 {
+		t.Errorf("%d pages, %d bytes: %d bytes per row", res.Pages, len(b), per)
+	}
+}
+
+func TestActualTextOnlyWhereTheFontMapFallsShort(t *testing.T) {
+	plain, _, err := Bytes(`<p>Plain text here</p>`, "", Options{Uncompressed: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(plain, []byte("ActualText")) {
+		t.Error("plain text got an ActualText span")
+	}
+	// A bidirectional run reads in a different order than it is drawn.
+	rtl, _, err := Bytes(`<p dir=rtl>abc אבג</p>`, "", Options{Uncompressed: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(rtl, []byte("ActualText")) {
+		t.Error("a run in the other direction lost its ActualText")
 	}
 }

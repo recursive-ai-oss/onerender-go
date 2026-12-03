@@ -59,7 +59,7 @@ type Box struct {
 	intr       intrinsicCache
 	cache      *layoutCache // made by the first layout of the box as a unit
 	cache2     *layoutCache // the layout before cache
-	pmk        uint32      // the fragment sweep that last visited the box
+	pmk        uint32       // the fragment sweep that last visited the box
 	replaced   *replacedInfo
 	queued     bool
 	splitAfter bool   // an inline box continued after a block it contains

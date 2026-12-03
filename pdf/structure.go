@@ -1,6 +1,7 @@
 package pdf
 
 import (
+	"slices"
 	"strconv"
 
 	"recursiveai.org/go/onepdf"
@@ -105,6 +106,11 @@ func (s *structure) elem(parent int, td *onerender.TagData, role string, owner u
 		e.row = td.RowSpan
 	}
 	i := len(s.elems)
+	if len(s.elems) == cap(s.elems) {
+		// Double the list: append's gentler growth for long lists copies it
+		// many more times, and a tagged long document has tens of thousands.
+		s.elems = slices.Grow(s.elems, max(len(s.elems), 64))
+	}
 	s.elems = append(s.elems, e)
 	s.elems[parent].kids = append(s.elems[parent].kids, structKid{kind: kidElem, elem: i})
 	if owner != 0 {

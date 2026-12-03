@@ -2,57 +2,65 @@ package pdf
 
 import (
 	"math"
-	"sort"
+	"slices"
 	"strings"
 
 	"recursiveai.org/go/onerender"
 )
 
+// clusterScratch is working memory for clusterTexts, kept between runs.
+type clusterScratch struct {
+	out    []string
+	starts []int
+	given  []bool
+}
+
 // clusterTexts returns, for each glyph, the source text its cluster stands
-// for: the whole cluster for the first glyph of it, empty for the others.
-func clusterTexts(text string, cl []int32, n int) []string {
-	out := make([]string, n)
+// for: the whole cluster for the first glyph of it, empty for the others. The
+// result is valid until the next call with the same scratch.
+func (sc *clusterScratch) clusterTexts(text string, cl []int32, n int) []string {
+	if cap(sc.out) < n {
+		sc.out = make([]string, n)
+	}
+	out := sc.out[:n]
+	clear(out)
 	if n == 0 {
 		return out
 	}
-	starts := make([]int, 0, n)
-	seen := map[int]bool{}
-	for i := 0; i < n; i++ {
+	at := func(i int) int {
 		c := 0
-		if cl != nil && i < len(cl) {
+		if i < len(cl) {
 			c = int(cl[i])
 		}
 		if c < 0 || c > len(text) {
 			c = 0
 		}
-		if !seen[c] {
-			seen[c] = true
-			starts = append(starts, c)
-		}
+		return c
 	}
-	sort.Ints(starts)
-	end := map[int]int{}
-	for k, s := range starts {
-		if k+1 < len(starts) {
-			end[s] = starts[k+1]
-		} else {
-			end[s] = len(text)
-		}
-	}
-	given := map[int]bool{}
+	starts := sc.starts[:0]
 	for i := 0; i < n; i++ {
-		c := 0
-		if cl != nil && i < len(cl) {
-			c = int(cl[i])
-		}
-		if c < 0 || c > len(text) {
-			c = 0
-		}
-		if given[c] {
+		starts = append(starts, at(i))
+	}
+	slices.Sort(starts)
+	starts = slices.Compact(starts)
+	sc.starts = starts
+	if cap(sc.given) < len(starts) {
+		sc.given = make([]bool, len(starts))
+	}
+	given := sc.given[:len(starts)]
+	clear(given)
+	for i := 0; i < n; i++ {
+		c := at(i)
+		k, _ := slices.BinarySearch(starts, c)
+		if given[k] {
 			continue
 		}
-		given[c] = true
-		out[i] = text[c:end[c]]
+		given[k] = true
+		end := len(text)
+		if k+1 < len(starts) {
+			end = starts[k+1]
+		}
+		out[i] = text[c:end]
 	}
 	return out
 }
@@ -78,7 +86,7 @@ func (e *emitter) text(i int, it *onerender.Item) {
 		return
 	}
 	f := r.Face
-	texts := clusterTexts(r.Text, cl, len(ids))
+	texts := e.w.clusters.clusterTexts(r.Text, cl, len(ids))
 	hasY := false
 	for _, y := range ys {
 		if y != 0 {

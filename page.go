@@ -135,15 +135,15 @@ type Page struct {
 	csOf []*onehtml.ComputedStyle
 	// clsOf is the style class of each element (style_share.go), by node
 	// index; classes maps a class key to its template.
-	clsOf     []uint32
-	classes   map[string]styleClass
-	classSeq  uint32
+	clsOf    []uint32
+	classes  map[string]styleClass
+	classSeq uint32
 	// finOf is the final style id of each DOM element, finals maps a final
 	// key to the style elements share, keyBuf is scratch for both keys.
-	finOf  []uint32
-	finals map[string]finalStyle
-	finSeq uint32
-	keyBuf []byte
+	finOf     []uint32
+	finals    map[string]finalStyle
+	finSeq    uint32
+	keyBuf    []byte
 	styleOpts []onehtml.StyleOption
 
 	nodeFrags        [][]fragRect
