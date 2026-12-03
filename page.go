@@ -130,7 +130,12 @@ type Page struct {
 	nodeDOM []int32  // NodeID -> onehtml node index
 	// csOf is the computed style last applied to each element, by onehtml
 	// node index; styleOpts are the options the cascade was built with.
-	csOf      []*onehtml.ComputedStyle
+	csOf []*onehtml.ComputedStyle
+	// clsOf is the style class of each element (style_share.go), by node
+	// index; classes maps a class key to its template.
+	clsOf     []uint32
+	classes   map[string]styleClass
+	classSeq  uint32
 	styleOpts []onehtml.StyleOption
 
 	nodeFrags        [][]fragRect

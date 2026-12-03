@@ -13,6 +13,7 @@ func init() {
 			return // benchmarks measure the pool as hosts run it
 		}
 	}
+	styleClassVerify = true
 	if os.Getenv("ONERENDER_LAZY_SWEEP") != "" {
 		return // sweep as hosts do: only when the free list runs low
 	}

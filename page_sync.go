@@ -84,6 +84,7 @@ func (p *Page) loadDocument(doc *onehtml.Document, opts ...onehtml.StyleOption) 
 	p.nodeDOM = make([]int32, 1, doc.Len()+1)
 	p.nodeDOM[0] = -1
 	p.csOf = make([]*onehtml.ComputedStyle, doc.Len()+1)
+	p.clsOf = make([]uint32, doc.Len()+1)
 	root := doc.DocumentElement()
 	if !root.Valid() {
 		return ErrNoRoot
@@ -129,7 +130,7 @@ func (p *Page) SetViewport(w, h float64) {
 // styleOf returns the typed style of element n, whose styled parent is
 // parent, from its computed style cs.
 func (p *Page) styleOf(n onehtml.Node, cs *onehtml.ComputedStyle, parent NodeID) *Style {
-	st := ComputedFrom(cs, p.opts.DevicePixelRatio)
+	st := p.computedShared(n, cs)
 	p.noteInvalidDeclarations(n, cs)
 	ps := p.parentStyle(parent)
 	if a, ok := n.Attribute("lang"); ok {
@@ -269,12 +270,14 @@ func (p *Page) growDOM(idx int) {
 // newStyledElement creates the styled node of a DOM element that has none.
 func (p *Page) newStyledElement(n onehtml.Node, parent NodeID) NodeID {
 	t := p.tree
-	st := NewStyle()
+	var st *Style
 	idx := n.Index()
 	p.growDOM(idx)
 	if cs := p.styles.ComputedStyle(n); cs != nil {
 		st = p.styleOf(n, cs, parent)
 		p.csOf[idx] = cs
+	} else {
+		st = NewStyle()
 	}
 	id := t.newElem(asciiLower(n.Name()), st)
 	t.nodes[id].attrs = domAttrs(n)
