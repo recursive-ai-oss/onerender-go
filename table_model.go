@@ -58,6 +58,14 @@ type tblRow struct {
 	collapsed bool    // visibility: collapse on the row: no height, no spacing
 	zero      bool    // in a collapsed row group: no height, spacing stays
 	frag      *Fragment
+	memo      rowMemo // the row fragment of the last layout, kept while the model is
+}
+
+// rowMemo is the fragment made for a row and the numbers it was made from.
+type rowMemo struct {
+	f          *Fragment
+	x, y, w, h float64
+	gx, gy     float64 // the position of the row group's fragment
 }
 
 type tblGroup struct {
