@@ -68,6 +68,16 @@ type Fragment struct {
 	// only ever read on the fragments a layout made, never on the pieces a
 	// slice makes of them.
 	kids *childIndex
+
+	// pooled marks a fragment that lives in the page's slabs; mk is the sweep
+	// that last reached it; ownKids says Children is a list of the pool that
+	// no other fragment shares; spareRuns keeps the run list of a freed
+	// fragment for the next one.
+	pooled    bool
+	shared    bool // a copy points at this fragment's lists, which stay out of the pool
+	ownKids   bool
+	mk        uint32
+	spareRuns []*GlyphRun
 }
 
 // FragmentKind is the kind of a [Fragment].
