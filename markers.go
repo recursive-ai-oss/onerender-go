@@ -18,7 +18,13 @@ func (p *Page) markerStyle(item *Box, mn *node) (ms *Style, outside, ok bool) {
 		ms.Display = DisplayNone
 		return ms, false, true
 	}
-	if items, ok := parseContent(ist.ListStyleImage); ok && (content == "normal" || content == "") && len(items) == 1 && items[0].kind == contentURL {
+	isImg := false
+	if items, ok := parseContent(ist.ListStyleImage); ok && len(items) == 1 && items[0].kind == contentURL {
+		isImg = true
+	} else if isGradientImage(ist.ListStyleImage) {
+		isImg = true
+	}
+	if isImg && (content == "normal" || content == "") {
 		// As observed in browsers, an image marker keeps 7 px between the
 		// image and the item's content.
 		ms.Padding[Right] = PxLength(7)
@@ -53,7 +59,7 @@ func (p *Page) markerStyle(item *Box, mn *node) (ms *Style, outside, ok bool) {
 // it just before the start edge of the item's content, its baseline on the
 // first line's baseline (CSS Lists 3 section 3.1.1: list-style-position
 // outside). x0 and baseY are in the item's formatting context coordinates.
-func (c *layoutCtx) layoutOutsideMarker(item *Box, contentX, contentW, top, baseY float64, haveBase bool) *Fragment {
+func (c *layoutCtx) layoutOutsideMarker(item *Box, contentX, contentW, indent, top, baseY float64, haveBase bool) *Fragment {
 	m := item.marker
 	if m == nil || m.Style.Display == DisplayNone {
 		return nil
@@ -66,9 +72,9 @@ func (c *layoutCtx) layoutOutsideMarker(item *Box, contentX, contentW, top, base
 	c.fq = fq
 	f := out.frag
 	if item.Style.Direction == DirectionRTL {
-		f.absX = contentX + contentW
+		f.absX = contentX + contentW - indent
 	} else {
-		f.absX = contentX - f.W
+		f.absX = contentX + indent - f.W
 	}
 	if haveBase && f.hasBase {
 		f.absY = baseY - f.baseline

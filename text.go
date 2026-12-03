@@ -262,7 +262,7 @@ func (c *layoutCtx) shapePieces(ps []byte, s, e int, st *Style, levels []onefont
 	if size <= 0 {
 		size = 0.001
 	}
-	feats := fontFeatures(st)
+	feats := fontFeatures(st, chain.primary)
 	// split by bidi level
 	for a := s; a < e; {
 		lv := levels[runeAt(a)]
@@ -576,8 +576,12 @@ func textSourceMap(data string, st *Style, flags uint8) []int32 {
 // fontFeatures returns the shaping features of a style: its feature list with
 // later settings of a tag replacing earlier ones, and common ligatures off
 // while letter-spacing is not zero (CSS Text 3 section 8.2).
-func fontFeatures(st *Style) []onefont.Feature {
-	if len(st.FontFeatures) == 0 && st.LetterSpacing == 0 && !st.FontNoKerning && !st.FontNoLigatures {
+func fontFeatures(st *Style, primary *FontFace) []onefont.Feature {
+	var defaults []FontFeature
+	if primary != nil {
+		defaults = primary.features
+	}
+	if len(defaults) == 0 && len(st.FontFeatures) == 0 && st.LetterSpacing == 0 && !st.FontNoKerning && !st.FontNoLigatures {
 		return nil
 	}
 	var feats []onefont.Feature
@@ -597,6 +601,12 @@ func fontFeatures(st *Style) []onefont.Feature {
 	if st.LetterSpacing != 0 || st.FontNoLigatures {
 		set("liga", 0)
 		set("clig", 0)
+	}
+	// The descriptor of the @font-face rule gives the face's defaults; the
+	// style's own settings replace them tag by tag (CSS Fonts 4 section
+	// 4.7).
+	for _, f := range defaults {
+		set(f.Tag, f.Value)
 	}
 	for _, f := range st.FontFeatures {
 		set(f.Tag, f.Value)
@@ -623,7 +633,7 @@ func (c *layoutCtx) shapingStyle(a, b *Style) bool {
 	if c.syntheticCaps(ca, a) != CapsNormal || c.syntheticCaps(cb, b) != CapsNormal {
 		return false
 	}
-	return slices.Equal(fontFeatures(a), fontFeatures(b))
+	return slices.Equal(fontFeatures(a, ca.primary), fontFeatures(b, cb.primary))
 }
 
 // slicePiece returns the part of a shaped piece that covers [a, b) of the
