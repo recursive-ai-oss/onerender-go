@@ -99,8 +99,16 @@ type layoutCache struct {
 	endStrut marginStrut
 	through  bool
 	cleared  bool
-	floats   []floatRec // floats added to the shared formatting context, relative to (cbX, y)
-	pending  []pendingPos
+	// hFree marks a layout whose height came from its content alone, so the
+	// same layout serves a later request that fixes the height to what it came
+	// to (a flex or grid item measured, then placed); hSpec marks a layout
+	// whose height came from the style and serves a request that fixes the
+	// same height. pctDep marks a layout
+	// that ignored a percentage because its basis was indefinite: a definite
+	// height would have changed it.
+	hFree, hSpec, pctDep, hUse bool
+	floats                     []floatRec // floats added to the shared formatting context, relative to (cbX, y)
+	pending                    []pendingPos
 }
 
 type cacheKey struct {
@@ -176,6 +184,11 @@ type layoutCtx struct {
 	gridWork int
 	// work counts box layouts and intrinsic measurements done in this pass.
 	work int
+	// indef counts the percentages ignored for want of a definite basis, so a
+	// cached layout can tell whether it depended on one.
+	indef int
+	// hUse counts the percentages of the containing block's height looked at.
+	hUse int
 }
 
 // flushFloats places the floats waiting for a settled top edge at y.
@@ -279,10 +292,24 @@ func clampSize(v, min, max float64) float64 {
 	return v
 }
 
-// specifiedSize resolves a width or height value to the size of the box
-// that box-sizing refers to. ok is false for auto, keywords that need
-// content, and percentages without a definite basis.
+// specifiedSize resolves a height value (or a flex basis along a column) to
+// the size of the box that box-sizing refers to. ok is false for auto,
+// keywords that need content, and percentages without a definite basis.
+// A percentage counts as a use of the containing block's height, which a
+// cached layout needs to know.
 func (c *layoutCtx) specifiedSize(l Length, basis float64, basisDef bool) (float64, bool) {
+	if l.HasPercent() {
+		c.hUse++
+		if !basisDef {
+			c.indef++
+		}
+	}
+	return c.specifiedSizeW(l, basis, basisDef)
+}
+
+// specifiedSizeW is specifiedSize for widths, whose basis is part of every
+// cache key.
+func (c *layoutCtx) specifiedSizeW(l Length, basis float64, basisDef bool) (float64, bool) {
 	switch l.Kind {
 	case LengthPx:
 		return l.Px, true
@@ -325,7 +352,7 @@ func (c *layoutCtx) resolveInlineSize(b *Box, e *edgeSet, in *flowIn, shrink boo
 		cw = math.Max(0, in.fixedW-bp)
 	default:
 		w := st.Width
-		if v, ok := c.specifiedSize(w, cbW, cbWDef); ok {
+		if v, ok := c.specifiedSizeW(w, cbW, cbWDef); ok {
 			cw = contentFromSpecified(v, st, bp)
 		} else {
 			switch w.Kind {
@@ -417,7 +444,7 @@ func (c *layoutCtx) limitSize(l Length, basis float64, def bool, st *Style, bp f
 		_, mx := c.intrinsicBox(b)
 		return mx, true
 	}
-	v, ok := c.specifiedSize(l, basis, def)
+	v, ok := c.specifiedSizeW(l, basis, def)
 	if !ok {
 		return 0, false
 	}

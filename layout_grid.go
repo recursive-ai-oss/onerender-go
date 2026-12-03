@@ -178,7 +178,8 @@ func (g *gridRun) stretches(it *gItem, a int, e *edgeSet) bool {
 	case AlignNormal:
 		// A box with a preferred aspect ratio stays as high as its width
 		// makes it (CSS Grid 2 section 6.2).
-		return it.box.Kind != BoxReplaced && (a == gCol || st.AspectRatio == 0)
+		// Browsers treat form controls as non-replaced here.
+		return (it.box.Kind != BoxReplaced || it.box.control) && (a == gCol || st.AspectRatio == 0)
 	}
 	return false
 }
@@ -261,7 +262,7 @@ func (g *gridRun) layoutItem(it *gItem, aw, ah float64, ahDef, final bool) block
 	}
 	in := flowIn{bfc: &bfcState{}, cbX: 0, cbW: aw, cbH: ah, cbHDef: ahDef, forceNewBFC: true, dir: DirectionLTR}
 	if g.stretches(it, gCol, &e) {
-		if isTableBox(it.box) {
+		if isTableBox(it.box) || it.box.control {
 			// A table never fills its container by itself; stretching gives
 			// it the area's width.
 			in.hasFixedW, in.fixedW = true, math.Max(0, aw-e.ml-e.mr)
@@ -381,6 +382,7 @@ func (g *gridRun) sizeRows(in gridIn) float64 {
 		}
 	}
 	if pct {
+		g.c.indef++
 		ax.gap = gridGapPx(ax.gapL, h, true)
 		ts.gap = ax.gap
 		ts.resolveKinds(h, true)

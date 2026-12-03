@@ -171,6 +171,7 @@ func (c *layoutCtx) layoutFlex(b *Box, in flexIn) flexOut {
 			return 0
 		}
 		if l.HasPercent() && !def {
+			c.indef++
 			return math.Max(0, l.Resolve(0))
 		}
 		return math.Max(0, l.Resolve(basis))
@@ -322,7 +323,7 @@ func (fx *flexRun) specWidth(it *flexItem) (float64, bool) {
 	case LengthStretch:
 		return math.Max(0, fx.in.contentW-it.e.ml-it.e.mr-bp), true
 	}
-	if v, ok := c.specifiedSize(st.Width, fx.in.contentW, true); ok {
+	if v, ok := c.specifiedSizeW(st.Width, fx.in.contentW, true); ok {
 		return contentFromSpecified(v, st, bp), true
 	}
 	if it.replaced {
@@ -355,7 +356,7 @@ func (fx *flexRun) specHeight(it *flexItem) (float64, bool) {
 
 func (fx *flexRun) specWidthNoRatio(it *flexItem) (float64, bool) {
 	st := it.st
-	if v, ok := fx.c.specifiedSize(st.Width, fx.in.contentW, true); ok {
+	if v, ok := fx.c.specifiedSizeW(st.Width, fx.in.contentW, true); ok {
 		return contentFromSpecified(v, st, it.e.bpH()), true
 	}
 	return 0, false
@@ -548,6 +549,7 @@ func (fx *flexRun) baseSize(it *flexItem) {
 		}
 	case fl.Basis.IsLengthPercentage():
 		if fl.Basis.HasPercent() && !fx.mainDef {
+			fx.c.indef++
 			base = content()
 		} else {
 			basis := fx.mainSize

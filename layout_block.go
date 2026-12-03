@@ -122,8 +122,18 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 	c.tableCellEdges(b, &e)
 
 	key := cacheKey{cbW: in.cbW, cbH: in.cbH, cbHDef: in.cbHDef, fixedW: in.fixedW, fixedH: in.fixedH, hasFixedW: in.hasFixedW, hasFixedH: in.hasFixedH, shrink: in.shrink, indef: in.cbWIndef, strut: in.strut, dir: in.dir, pctW: in.pct(), bars: bars, autoH: in.autoH, first: in.first, sub: c.subSig(b), wa: parentWebkit(b)}
-	if b.cache.valid && b.clean() && b.cache.key == key && (bfcRoot || len(in.bfc.floats) == 0) && st.Clear == ClearNone && len(c.fq) == 0 {
-		return c.fromCache(b, in)
+	wasClean := b.clean()
+	if wasClean && (bfcRoot || len(in.bfc.floats) == 0) && st.Clear == ClearNone && len(c.fq) == 0 {
+		for _, ca := range [2]*layoutCache{&b.cache, &b.cache2} {
+			if ca.valid && ca.key == key {
+				return c.fromCache(ca, in)
+			}
+		}
+		for _, ca := range [2]*layoutCache{&b.cache, &b.cache2} {
+			if ca.valid && c.heightReusable(b, ca, key, &in) {
+				return c.fromCache(ca, in)
+			}
+		}
 	}
 	if c.depth >= c.lim.MaxDepth {
 		return c.emptyBlock(b, in, &e)
@@ -131,6 +141,7 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 	c.work++
 	c.depth++
 	defer func() { c.depth-- }()
+	indefBefore, hUseBefore := c.indef, c.hUse
 
 	floatsBefore := len(in.bfc.floats)
 	pendBefore := c.pendTotal()
@@ -677,7 +688,16 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 	_ = startOfFlow
 
 	// Cache. Floats a block adds to a shared context are replayed.
-	b.cache = layoutCache{valid: true, key: key, frag: boxFrag, dx: bx - in.cbX, dTop: by - in.y, dBot: by + bh - in.y, endStrut: endStrut, through: through, cleared: cleared}
+	if b.cache.valid && wasClean {
+		// The layout before this one stays: a flex or grid item is laid out
+		// to measure and again to place, and both answers get asked for again.
+		// Only a layout of unchanged content stays; once something below
+		// changed, the older answer is wrong for every key.
+		b.cache2 = b.cache
+	} else {
+		b.cache2.valid = false
+	}
+	b.cache = layoutCache{valid: true, key: key, frag: boxFrag, dx: bx - in.cbX, dTop: by - in.y, dBot: by + bh - in.y, endStrut: endStrut, through: through, cleared: cleared, hFree: !hDef, hSpec: hDef && st.AspectRatio == 0, pctDep: c.indef != indefBefore, hUse: c.hUse != hUseBefore}
 	if !bfcRoot {
 		if floatsBefore == 0 && len(in.bfc.floats) > 0 {
 			b.cache.floats = append([]floatRec(nil), in.bfc.floats...)
@@ -762,9 +782,56 @@ func contentFromAspect(st *Style, contentW float64, e *edgeSet) float64 {
 	return contentW / st.AspectRatio
 }
 
+// heightReusable reports whether the cached layout of b answers a request
+// that differs from the cached one only in how the height is asked for. A
+// flex or grid item is laid out once to measure it (height auto) and again to
+// place it (height fixed to what the measure gave, or stretched to the same
+// size); when the two sizes agree the second layout is the first. Nesting
+// those containers would otherwise double the work at every level.
+func (c *layoutCtx) heightReusable(b *Box, ca *layoutCache, key cacheKey, in *flowIn) bool {
+	if ca.frag == nil || ca.key.hasFixedH {
+		return false
+	}
+	if ca.hSpec {
+		// The height came from the style; fixing it to the same size asks the
+		// same question.
+		k := ca.key
+		k.hasFixedH, k.fixedH, k.autoH = key.hasFixedH, key.fixedH, key.autoH
+		if !ca.hUse {
+			k.cbH, k.cbHDef = key.cbH, key.cbHDef
+		}
+		return key.hasFixedH && in.fixedH == ca.frag.H && k == key
+	}
+	if !ca.hFree || ca.pctDep {
+		return false
+	}
+	k := ca.key
+	if k.hasFixedH || k.hasFixedH == key.hasFixedH && k.autoH == key.autoH {
+		return false
+	}
+	k.hasFixedH, k.fixedH, k.autoH = key.hasFixedH, key.fixedH, key.autoH
+	if !ca.hUse {
+		k.cbH, k.cbHDef = key.cbH, key.cbHDef
+	}
+	if k != key {
+		return false
+	}
+	st := b.Style
+	if in.hasFixedH {
+		return in.fixedH == ca.frag.H
+	}
+	// Without a fixed height the box's own height decides, so it must be auto.
+	return st.Height.Kind == LengthAuto && st.AspectRatio == 0 && c.p.ctlAutoH(b) == 0
+}
+
 // fromCache replays a cached block at a new flow position.
-func (c *layoutCtx) fromCache(b *Box, in flowIn) blockOut {
-	ca := &b.cache
+func (c *layoutCtx) fromCache(ca *layoutCache, in flowIn) blockOut {
+	if ca.pctDep {
+		c.indef++
+	}
+	if ca.hUse {
+		c.hUse++
+	}
 	out := blockOut{frag: ca.frag, x: in.cbX + ca.dx, topY: in.y + ca.dTop, botY: in.y + ca.dBot, endStrut: ca.endStrut, through: ca.through, cleared: ca.cleared}
 	out.frag.absX, out.frag.absY = out.x, out.topY
 	for _, f := range ca.floats {
@@ -942,6 +1009,16 @@ func (c *layoutCtx) layoutReplacedBlock(b *Box, in flowIn) blockOut {
 	st := b.Style
 	e := resolveEdges(st, in.cbW)
 	cw, ch := c.replacedSize(b, &e, in.cbW, in.cbH, in.cbHDef)
+	if b.control {
+		// A grid stretches a form control in its area like a non-replaced
+		// box (CSS Grid 2 section 6.2, as browsers do for controls).
+		if in.hasFixedW {
+			cw = math.Max(0, in.fixedW-e.bpH())
+		}
+		if in.hasFixedH {
+			ch = math.Max(0, in.fixedH-e.bpV())
+		}
+	}
 	bw := cw + e.bpH()
 	ml, mr := e.ml, e.mr
 	free := in.cbW - bw - ml - mr
