@@ -2,6 +2,7 @@ package onerender
 
 import (
 	"errors"
+	"image"
 	"math"
 
 	"recursiveai.org/go/onehtml"
@@ -38,6 +39,10 @@ type Options struct {
 	// resolver is asked (a base element with an href changes it). Empty
 	// means references go to the resolver as written.
 	BaseURL string
+	// Images are decoded images by address. They answer for their address
+	// before Resources is asked, so they replace what it would give, and their
+	// size is the image's natural size.
+	Images map[string]image.Image
 	// Scrollbars chooses whether scrollbars take room in layout (default
 	// [ScrollbarsHidden]).
 	Scrollbars ScrollbarMode
@@ -108,6 +113,7 @@ func NewPage(opts Options) *Page {
 	}
 	opts.Limits.fill()
 	p := &Page{opts: opts, tree: newTree(), limits: opts.Limits, ts: newTextState()}
+	p.storeImages()
 	p.collectFontFaces()
 	return p
 }

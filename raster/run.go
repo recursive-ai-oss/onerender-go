@@ -235,30 +235,21 @@ func (r *renderer) applyClip(i int, it *onerender.Item) {
 		r.st.clip.rect = image.Rectangle{}
 		return
 	}
-	nr := r.st.clip.rect.Intersect(image.Rect(int(math.Floor(b.Min.X)), int(math.Floor(b.Min.Y)), int(math.Ceil(b.Max.X)), int(math.Ceil(b.Max.Y))))
-	if nr.Empty() {
+	bb := image.Rect(int(math.Floor(b.Min.X)), int(math.Floor(b.Min.Y)), int(math.Ceil(b.Max.X)), int(math.Ceil(b.Max.Y)))
+	nr := r.st.clip.rect.Intersect(bb)
+	if nr.Empty() || dp.IsEmpty() {
 		r.st.clip.rect = image.Rectangle{}
 		return
 	}
-	cur := r.st.clip
-	if cur.path != nil {
+	if cur := r.st.clip; cur.path != nil {
 		q, e := cur.path.Intersect(dp)
 		if e != nil {
 			return
 		}
 		dp = q
-	} else if !nr.Eq(image.Rect(int(math.Floor(b.Min.X)), int(math.Floor(b.Min.Y)), int(math.Ceil(b.Max.X)), int(math.Ceil(b.Max.Y)))) {
-		q, e := dp.Intersect(rectPathPx(nr))
-		if e != nil {
-			return
-		}
-		dp = q
-	}
-	if dp.IsEmpty() {
-		r.st.clip.rect = image.Rectangle{}
-		return
 	}
 	r.st.clip = clipState{rect: nr, path: &dp}
+	r.setLayer(r.cur.crop(nr))
 }
 
 func (r *renderer) intersectRect(rc image.Rectangle) {
@@ -267,12 +258,9 @@ func (r *renderer) intersectRect(rc image.Rectangle) {
 	if c.rect.Empty() {
 		c.rect = image.Rectangle{}
 		c.path = nil
-	} else if c.path != nil {
-		if q, e := c.path.Intersect(rectPathPx(c.rect)); e == nil {
-			c.path = &q
-		}
 	}
 	r.st.clip = c
+	r.setLayer(r.cur.crop(c.rect))
 }
 
 // pixelAligned reports whether a local rectangle lands exactly on device

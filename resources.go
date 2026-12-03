@@ -2,7 +2,6 @@ package onerender
 
 import (
 	"bytes"
-	"image"
 	"net/url"
 	"strings"
 
@@ -55,23 +54,20 @@ func (p *Page) resolveURL(u string) string {
 	return resolveRef(p.documentBase(), u)
 }
 
-// AddImage puts decoded pixels in the page's image store under an address.
-// A stored image answers for its address before the resource resolver is
-// asked, so it replaces what the resolver would give, and its size is the
-// image's natural size. Add images before layout; an address that was already
-// looked up keeps what it found until the page is loaded again.
-func (p *Page) AddImage(address string, img image.Image) {
-	if img == nil || address == "" {
-		return
+// storeImages encodes the decoded images of [Options.Images] so they answer
+// for their addresses before the resolver is asked.
+func (p *Page) storeImages() {
+	for addr, img := range p.opts.Images {
+		if img == nil || addr == "" {
+			continue
+		}
+		var buf bytes.Buffer
+		if err := oneimage.EncodePNG(&buf, img, nil); err != nil {
+			continue
+		}
+		if p.store == nil {
+			p.store = map[string][]byte{}
+		}
+		p.store[addr] = buf.Bytes()
 	}
-	var buf bytes.Buffer
-	if err := oneimage.EncodePNG(&buf, img, nil); err != nil {
-		return
-	}
-	if p.store == nil {
-		p.store = map[string][]byte{}
-	}
-	p.store[address] = buf.Bytes()
-	p.store[p.resolveURL(address)] = buf.Bytes()
-	p.laidOut = false
 }

@@ -179,7 +179,9 @@ func (b *imageBrush) at(ix, iy int) (r, g, bl, a float64) {
 
 func (b *imageBrush) sample(u, v float64) (r, g, bl, a float64) {
 	if !b.smooth {
-		return b.at(int(math.Floor(u)), int(math.Floor(v)))
+		// A sample exactly on a texel boundary takes the earlier texel, as
+		// browsers do (observed in browsers).
+		return b.at(int(math.Ceil(u-1e-6))-1, int(math.Ceil(v-1e-6))-1)
 	}
 	u -= 0.5
 	v -= 0.5
@@ -219,7 +221,30 @@ func (r *renderer) drawImage(i int, it *onerender.Item) {
 	if d.Tiled {
 		tl = &tileSpec{area: d.TileArea, gap: d.Gap}
 	}
-	r.drawTexture(t, src, it.Rect, d.Sampling == onerender.SampleSmooth, tl)
+	dst := r.snapRect(it.Rect)
+	if tl != nil {
+		dst = it.Rect
+	}
+	r.drawTexture(t, src, dst, d.Sampling == onerender.SampleSmooth, tl)
+}
+
+// snapRect moves each edge of a local rectangle to the nearest device pixel
+// edge when the current transform only scales and moves, as browsers do for
+// images; a rotated or skewed image keeps its exact edges.
+func (r *renderer) snapRect(rc onerender.Rect) onerender.Rect {
+	m := r.st.m
+	if m[1] != 0 || m[2] != 0 || !(m[0] > 0) || !(m[3] > 0) {
+		return rc
+	}
+	sx, sy := m[0]*r.dpr, m[3]*r.dpr
+	tx, ty := m[4]*r.dpr, m[5]*r.dpr
+	snap := func(v, s, t float64) float64 { return (math.Floor(s*v+t+0.5) - t) / s }
+	x0, x1 := snap(rc.X, sx, tx), snap(rc.X+rc.W, sx, tx)
+	y0, y1 := snap(rc.Y, sy, ty), snap(rc.Y+rc.H, sy, ty)
+	if !(x1 > x0 && y1 > y0) {
+		return rc
+	}
+	return onerender.Rect{X: x0, Y: y0, W: x1 - x0, H: y1 - y0}
 }
 
 type tileSpec struct {

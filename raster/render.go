@@ -23,6 +23,22 @@ type layer struct {
 
 func (ly *layer) rect() image.Rectangle { return image.Rect(ly.x0, ly.y0, ly.x0+ly.w, ly.y0+ly.h) }
 
+// crop returns a view of the layer limited to rc (surface coordinates): the
+// same pixels, but nothing drawn through it can land outside rc. Cropping is
+// how an integer clip rectangle is applied, so it costs no anti-aliasing and
+// changes no coverage.
+func (ly *layer) crop(rc image.Rectangle) *layer {
+	rc = rc.Intersect(ly.rect())
+	if rc.Eq(ly.rect()) {
+		return ly
+	}
+	if rc.Empty() {
+		return &layer{pm: ly.pm.SubImage(image.Rect(0, 0, 0, 0)).(*oneimage.Pixmap), x0: rc.Min.X, y0: rc.Min.Y}
+	}
+	sub := ly.pm.SubImage(rc.Sub(image.Pt(ly.x0, ly.y0)).Add(ly.pm.Rect.Min)).(*oneimage.Pixmap)
+	return &layer{pm: sub, x0: rc.Min.X, y0: rc.Min.Y, w: rc.Dx(), h: rc.Dy()}
+}
+
 // clipState is the clip in force: an integer device rectangle (surface
 // coordinates) and, when a clip is not a rectangle on pixel edges, its
 // shape already cut by the rectangle.
@@ -112,7 +128,7 @@ func drawList(img *image.NRGBA, view image.Rectangle, l *onerender.DisplayList, 
 	pm := &oneimage.Pixmap{Rect: img.Rect, Format: oneimage.NRGBA8, Stride: img.Stride, Pix8: img.Pix}
 	r := &renderer{l: l, opt: opts, dpr: opts.dpr(), view: view, maxLive: opts.maxLayer()}
 	r.surf = &layer{pm: pm, w: img.Rect.Dx(), h: img.Rect.Dy()}
-	r.cur = r.surf
+	r.cur = r.surf.crop(view)
 	r.st = state{m: oneimage.IdentityMatrix, clip: clipState{rect: view}}
 	defer func() {
 		if p := recover(); p != nil {
@@ -245,12 +261,8 @@ func (r *renderer) clipFor(b image.Rectangle, extra *oneimage.Path) ([]oneimage.
 		return nil, false
 	}
 	var clip *oneimage.Path
-	switch {
-	case c.path != nil:
+	if c.path != nil {
 		p := r.localClipPath()
-		clip = &p
-	case !b.In(c.rect):
-		p := rectPathPx(c.rect.Sub(image.Pt(r.cur.x0, r.cur.y0)))
 		clip = &p
 	}
 	if extra != nil {

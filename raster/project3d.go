@@ -4,8 +4,8 @@ import (
 	"image"
 	"math"
 
-	"recursiveai.org/go/onerender"
 	"recursiveai.org/go/oneimage"
+	"recursiveai.org/go/onerender"
 )
 
 // projection is the state inside a 3D transform scope: the matrix from the
