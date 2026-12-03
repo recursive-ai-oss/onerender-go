@@ -71,3 +71,36 @@ func dirtyTestPage(t *testing.T, src string) *Page {
 	}
 	return p
 }
+
+// A payload accessor answers nil for an item of another kind, and the first
+// adder error is kept until the list is cleared.
+func TestDisplayListStickyErrAndKinds(t *testing.T) {
+	var l DisplayList
+	if err := l.FillRect(1, Rect{0, 0, 4, 4}, SolidPaint(Color{A: 1})); err != nil {
+		t.Fatal(err)
+	}
+	if l.BorderOf(0) != nil || l.RunOf(0) != nil || l.ImageOf(0) != nil || l.TagOf(0) != nil || l.Matrix3D(0) != nil {
+		t.Error("an accessor answered for a FillRect item")
+	}
+	if l.BorderOf(5) != nil || l.BorderOf(-1) != nil {
+		t.Error("an index outside the list gave a payload")
+	}
+	if ids, _, _, _ := l.GlyphsOf(0); ids != nil || len(l.PathOf(0).Verbs) != 0 || l.FilterOf(0) != nil {
+		t.Error("a run, path or filter accessor answered for a FillRect item")
+	}
+	if l.Err() != nil || l.Validate() != nil {
+		t.Fatal("Err before any failure")
+	}
+	e1 := l.FillRect(1, Rect{}, SolidPaint(Color{}))
+	e2 := l.FillRect(0, Rect{}, SolidPaint(Color{}))
+	if !errors.Is(e1, ErrListID) || !errors.Is(e2, ErrListID) {
+		t.Fatalf("errors %v, %v", e1, e2)
+	}
+	if l.Err() != e1 || l.Validate() != e1 {
+		t.Errorf("Err %v, want the first error %v", l.Err(), e1)
+	}
+	l.Clear()
+	if l.Err() != nil {
+		t.Error("Clear kept the error")
+	}
+}
