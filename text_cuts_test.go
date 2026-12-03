@@ -31,3 +31,14 @@ func TestBuildCutsLongRun(t *testing.T) {
 		t.Fatalf("got %d cuts, width %v", len(p.cuts), p.width)
 	}
 }
+
+func TestClusterOrder(t *testing.T) {
+	for _, c := range []struct {
+		cl   []int32
+		want int8
+	}{{nil, 1}, {[]int32{0, 0, 3, 5}, 1}, {[]int32{5, 3, 3, 0}, -1}, {[]int32{0, 5, 3}, 0}, {[]int32{4, 4}, 1}} {
+		if got := clusterOrder(c.cl); got != c.want {
+			t.Errorf("clusterOrder(%v) = %d, want %d", c.cl, got, c.want)
+		}
+	}
+}

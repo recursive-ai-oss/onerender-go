@@ -35,6 +35,9 @@ type piece struct {
 	cuts   []cut   // logical cumulative advances, ascending offsets
 	width  float64
 	rtl    bool
+	// order is 1 when the glyphs' clusters never decrease, -1 when they never
+	// increase and 0 otherwise; it lets a line find its glyphs by search.
+	order int8
 }
 
 type cut struct {
@@ -331,6 +334,7 @@ func buildCuts(p *piece) {
 		w   float64
 	}
 	n := len(p.glyphs)
+	p.order = clusterOrder(p.cl[:min(n, len(p.cl))])
 	cl := make([]ca, 0, n)
 	// While the offsets only grow, a new offset is never one seen before. The
 	// first one that goes back builds an index, so a long run of glyphs whose
@@ -471,4 +475,24 @@ func fontFeatures(st *Style) []onefont.Feature {
 		set(f.Tag, f.Value)
 	}
 	return feats
+}
+
+// clusterOrder reports whether cl is sorted ascending (1), descending (-1) or
+// neither (0). A run of equal values counts as both; it reports 1.
+func clusterOrder(cl []int32) int8 {
+	asc, desc := true, true
+	for i := 1; i < len(cl) && (asc || desc); i++ {
+		if cl[i] < cl[i-1] {
+			asc = false
+		} else if cl[i] > cl[i-1] {
+			desc = false
+		}
+	}
+	switch {
+	case asc:
+		return 1
+	case desc:
+		return -1
+	}
+	return 0
 }

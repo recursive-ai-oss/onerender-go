@@ -191,7 +191,9 @@ type openScope struct {
 // first. The list is in viewport coordinates at the current scroll offsets.
 // It returns an error only when a list limit stops the painting (the list then
 // holds what fit and is valid).
-func (p *Page) Paint(l *DisplayList, opts PaintOptions) error { return p.PaintContext(context.Background(), l, opts) }
+func (p *Page) Paint(l *DisplayList, opts PaintOptions) error {
+	return p.PaintContext(context.Background(), l, opts)
+}
 
 // PaintContext is [Page.Paint] that stops when ctx is done, returning
 // ctx.Err() with l cleared. A nil ctx never cancels. Nesting that would take
