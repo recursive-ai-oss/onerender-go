@@ -660,8 +660,16 @@ const (
 // of a TH or TD. Tags never change what is drawn and are not part of the
 // context hash, so changing one causes no damage.
 type TagData struct {
-	Role             TagRole
-	Alt, Link, Lang  string
+	Role            TagRole
+	Alt, Link, Lang string
+	// Scope is the scope attribute of a TH ("row", "col", "rowgroup",
+	// "colgroup"), lower-cased, empty when absent.
+	Scope string
+	// Element is the HTML element name the tag was made for ("pre", "dd",
+	// "th"), or "::marker" for a list marker; empty for a tag a program
+	// built itself. Writers that map elements to structure types more
+	// finely than Role read it.
+	Element          string
 	ColSpan, RowSpan int
 }
 
