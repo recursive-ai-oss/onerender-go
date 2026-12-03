@@ -99,6 +99,17 @@ func (q *painter) geomOf(f *Fragment, x, y float64) boxGeom {
 		// collapses borders (CSS 2.2 section 17.6.1).
 		g.bw = [4]float64{}
 	}
+	if f.Kind == FragBox && !st.BoxDecorationClone {
+		// A box cut by a page or column has no border where it was cut or
+		// where it resumes (box-decoration-break: slice, CSS Fragmentation 3
+		// section 5.3).
+		if f.Resumed {
+			g.bw[Top] = 0
+		}
+		if f.Continued {
+			g.bw[Bottom] = 0
+		}
+	}
 	g.pb = Rect{g.bb.X + g.bw[Left], g.bb.Y + g.bw[Top], g.bb.W - g.bw[Left] - g.bw[Right], g.bb.H - g.bw[Top] - g.bw[Bottom]}
 	g.cb = q.snapRect(x+f.padL, y+f.padT, f.contW, f.contH)
 	g.pad = [4]float64{g.cb.Y - g.pb.Y, g.pb.X + g.pb.W - g.cb.X - g.cb.W, g.pb.Y + g.pb.H - g.cb.Y - g.cb.H, g.cb.X - g.pb.X}
@@ -588,6 +599,30 @@ func (q *painter) paintCollapsedBorder(node NodeID, g *boxGeom, cb *collBorders)
 	var grow [4]float64
 	for i := 0; i < 4; i++ {
 		if cb.style[i] == BorderNone || cb.style[i] == BorderHidden || cb.half[i] <= 0 {
+			continue
+		}
+		if cb.style[i] == BorderDouble {
+			// The two lines of a double border lie across both halves of
+			// the collapsed border, so the whole border is drawn from each
+			// side of the grid line (the two draws are the same pixels).
+			w := math.Max(math.Floor(float64(cb.half[i]*q.dpr)+0.5), 0) / q.dpr
+			if w > 0 {
+				var one [4]BorderSide
+				one[i] = BorderSide{Style: BorderDouble, Width: 2 * w, Color: cb.color[i]}
+				r := g.bb
+				switch i {
+				case Top:
+					r.Y, r.H = r.Y-w, r.H+w
+				case Right:
+					r.W += w
+				case Bottom:
+					r.H += w
+				case Left:
+					r.X, r.W = r.X-w, r.W+w
+				}
+				q.l.SetNode(node)
+				q.l.DrawBorder(q.uid(node, partBorder, 2+i), r, Radii{}, one)
+			}
 			continue
 		}
 		if w := g.bw[i]; w > 0 {

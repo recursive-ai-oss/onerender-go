@@ -194,10 +194,7 @@ func parseComputedWith(st *Style, cs *onehtml.ComputedStyle, get func(string) st
 	if t := composeTransform(get("translate"), get("rotate"), get("scale"), get("transform")); t != "" {
 		st.Transform = t
 	}
-	to := splitSpaces(get("transform-origin"))
-	for i := 0; i < 2 && i < len(to); i++ {
-		st.TransformOrigin[i] = originLength(to[i], i)
-	}
+	st.TransformOrigin[0], st.TransformOrigin[1] = parseOriginPair(splitSpaces(get("transform-origin")), st.TransformOrigin[0], st.TransformOrigin[1])
 	st.Content = get("content")
 	st.Contain = containBits(get("contain"))
 	if get("list-style-position") == "inside" {
@@ -214,6 +211,30 @@ func parseComputedWith(st *Style, cs *onehtml.ComputedStyle, get func(string) st
 	parseTableStyle(st, get, getPx)
 	parseComputedPosition(st, get)
 	parsePaintStyle(st, get, getPx)
+}
+
+// parseOriginPair reads the horizontal and vertical offsets of a
+// transform-origin (CSS Transforms 1 section 6): one value sets the
+// horizontal offset, or the vertical one for top and bottom, and the other
+// axis stays at its default; with two, a keyword that names the other axis
+// swaps them. A third value (the z offset) is not read here.
+func parseOriginPair(w []string, dx, dy Length) (Length, Length) {
+	isV := func(s string) bool { return s == "top" || s == "bottom" }
+	isH := func(s string) bool { return s == "left" || s == "right" }
+	switch {
+	case len(w) == 0:
+		return dx, dy
+	case len(w) == 1:
+		if isV(w[0]) {
+			return PercentLength(50), originLength(w[0], 1)
+		}
+		return originLength(w[0], 0), PercentLength(50)
+	}
+	a, b := w[0], w[1]
+	if isV(a) || isH(b) {
+		a, b = b, a
+	}
+	return originLength(a, 0), originLength(b, 1)
 }
 
 func originLength(s string, axis int) Length {

@@ -22,6 +22,7 @@ type docFace struct {
 	oMax      float64
 	ranges    []uniRange
 	over      metricOverrides
+	features  []FontFeature
 	display   string
 	state     uint8 // 0 not tried, 1 loaded, 2 failed
 	face      *FontFace
@@ -181,6 +182,8 @@ func parseFontFaceRule(r onehtml.Rule) (*docFace, bool) {
 			}
 		case "font-display":
 			d.display = asciiLower(v)
+		case "font-feature-settings":
+			d.features = parseFeatureSettings(v)
 		case "ascent-override":
 			d.over.ascent = parseOverride(v, d.over.ascent)
 		case "descent-override":
@@ -237,6 +240,7 @@ func (d *docFace) load(s *fontSet) *FontFace {
 		ff.wMin, ff.wMax, ff.sMin, ff.sMax = d.wMin, d.wMax, d.sMin, d.sMax
 		ff.style, ff.oMin, ff.oMax = d.style, d.oMin, d.oMax
 		ff.ranges, ff.over, ff.order = d.ranges, d.over, d.order
+		ff.features = d.features
 		ff.insts = nil
 		ff.fallback = false
 		ff.sync()

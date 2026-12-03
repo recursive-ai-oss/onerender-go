@@ -289,7 +289,12 @@ func fieldsTop(s string) []string {
 }
 
 // cssColor parses any CSS colour; currentcolor becomes cur.
-func cssColor(s string, cur Color) (Color, bool) {
+func cssColor(s string, cur Color) (Color, bool) { return cssColorIn(s, cur, false) }
+
+// cssColorIn is cssColor; wide keeps components outside the sRGB range, as a
+// gradient stop needs when its colour space has a wider gamut (CSS Color 4
+// section 12: gamut mapping happens when the colour is painted).
+func cssColorIn(s string, cur Color, wide bool) (Color, bool) {
 	s = trimSpace(s)
 	switch s {
 	case "":
@@ -313,7 +318,12 @@ func cssColor(s string, cur Color) (Color, bool) {
 	g, _ := c.Component(1)
 	b, _ := c.Component(2)
 	a, _ := c.Alpha()
-	return clampColor(Color{float32(r), float32(g), float32(b), float32(a)}), true
+	col := Color{float32(r), float32(g), float32(b), float32(a)}
+	if wide {
+		col.A = clampColor(col).A
+		return col, true
+	}
+	return clampColor(col), true
 }
 
 func isNumStart(s string) bool {
@@ -523,7 +533,7 @@ func parseGradient(s string, cur Color) (*GradientSpec, bool) {
 					continue
 				}
 			}
-			if c, ok := cssColor(w, cur); ok {
+			if c, ok := cssColorIn(w, cur, true); ok {
 				st.Color, have = c, true
 			}
 		}
@@ -1419,11 +1429,7 @@ func parsePaintStyle(st *Style, get func(string) string, getPx func(string) stri
 		ps.Perspective = l.Px
 	}
 	ps.PerspectiveOrigin = [2]Length{PercentLength(50), PercentLength(50)}
-	if po := splitSpaces(get("perspective-origin")); len(po) > 0 {
-		for i := 0; i < 2 && i < len(po); i++ {
-			ps.PerspectiveOrigin[i] = originLength(po[i], i)
-		}
-	}
+	ps.PerspectiveOrigin[0], ps.PerspectiveOrigin[1] = parseOriginPair(splitSpaces(get("perspective-origin")), ps.PerspectiveOrigin[0], ps.PerspectiveOrigin[1])
 	ps.BackfaceHidden = get("backface-visibility") == "hidden"
 	ps.ClipMargin, ps.ClipMarginBox = 0, AreaPadding
 	for _, w := range fieldsTop(getPx("overflow-clip-margin")) {

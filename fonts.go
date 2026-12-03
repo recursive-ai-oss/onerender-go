@@ -60,10 +60,13 @@ type FontFace struct {
 	varAxes    []onefont.Axis
 	insts      map[string]onefont.Font
 	over       metricOverrides
-	order      int
-	upem       float64
-	m          onefont.Metrics
-	full, ps   string // lower-case full and PostScript names, for local()
+	// features are the default feature settings of an @font-face rule (its
+	// font-feature-settings descriptor); the style's own settings win.
+	features []FontFeature
+	order    int
+	upem     float64
+	m        onefont.Metrics
+	full, ps string // lower-case full and PostScript names, for local()
 }
 
 // metricOverrides are the @font-face metric descriptors. A negative value is

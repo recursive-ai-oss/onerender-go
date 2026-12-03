@@ -273,6 +273,9 @@ func (p *Page) fillPseudo(id NodeID, insts []counterInst, parent NodeID, quoteDe
 type genPart struct {
 	text  string
 	image string
+	// gradient is a gradient used as a marker image: a box of the font's size
+	// painted with it.
+	gradient string
 	// leader marks a leader (CSS Generated Content for Paged Media 3 section
 	// 3): an inline box whose width is chosen by the page layer so that it
 	// fills its line; text is its pattern and key names it.
@@ -408,6 +411,9 @@ func (p *Page) markerParts(id, owner NodeID, st *Style, insts []counterInst, par
 	if items, ok := parseContent(p.tree.nodes[owner].style.ListStyleImage); ok && len(items) == 1 && items[0].kind == contentURL {
 		return []genPart{{image: items[0].s}}, insts
 	}
+	if isGradientImage(p.tree.nodes[owner].style.ListStyleImage) {
+		return []genPart{{gradient: trimSpace(p.tree.nodes[owner].style.ListStyleImage)}}, insts
+	}
 	if typ == "none" {
 		return nil, insts
 	}
@@ -443,6 +449,8 @@ func (p *Page) setGenChildren(id NodeID, parts []genPart) {
 		switch {
 		case g.image != "":
 			sig = append(sig, 'i')
+		case g.gradient != "":
+			sig = append(sig, 'g')
 		case g.leader:
 			sig = append(sig, 'l')
 		default:
@@ -458,6 +466,8 @@ func (p *Page) setGenChildren(id NodeID, parts []genPart) {
 			switch {
 			case g.image != "":
 				t.SetAttr(c, "src", g.image)
+			case g.gradient != "":
+				t.SetStyle(c, gradientMarkerStyle(n.style, g.gradient))
 			case g.leader:
 				t.SetStyle(c, p.leaderStyle(n.style, g.key))
 			default:
@@ -479,6 +489,8 @@ func (p *Page) setGenChildren(id NodeID, parts []genPart) {
 			t.SetAttr(lc, "data-leader", strconv.Itoa(int(g.key.owner))+"."+strconv.Itoa(g.key.index))
 			t.AppendChild(lc, t.NewText(g.text))
 			t.AppendChild(id, lc)
+		} else if g.gradient != "" {
+			t.AppendChild(id, t.NewElement("span", gradientMarkerStyle(n.style, g.gradient)))
 		} else if g.image != "" {
 			st := NewStyle()
 			st.InheritFrom(n.style)
@@ -510,4 +522,31 @@ func (p *Page) clearGenerated(id NodeID) {
 			}
 		}
 	}
+}
+
+// isGradientImage reports whether a list-style-image value is a gradient.
+func isGradientImage(v string) bool {
+	v = trimSpace(v)
+	if v == "" || v == "none" {
+		return false
+	}
+	_, ok := parseGradient(v, Color{})
+	return ok
+}
+
+// gradientMarkerStyle is the style of the box that stands for a gradient used
+// as a marker image. A gradient has no size of its own, so the box is one em
+// square (the default size browsers give an image marker without one).
+func gradientMarkerStyle(parent *Style, grad string) *Style {
+	st := NewStyle()
+	st.InheritFrom(parent)
+	st.Display = DisplayInlineBlock
+	st.Width, st.Height = PxLength(parent.FontSize), PxLength(parent.FontSize)
+	st.BoxSizing = BoxSizingContent
+	st.Paint.Layers = []BgLayer{{
+		Image:   parseImageValue(grad, parent.Color),
+		RepeatX: RepeatRepeat, RepeatY: RepeatRepeat,
+		Clip: areaOf("border-box"), Origin: areaOf("padding-box"),
+	}}
+	return st
 }
