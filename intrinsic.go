@@ -24,6 +24,8 @@ func (c *layoutCtx) intrinsicBox(b *Box) (min, max float64) {
 			// width gives them no least width (CSS Sizing 3 section 5.2.2).
 			min = 0
 		}
+	case b.Style.IsGridContainer() && b.Kind == BoxBlock:
+		min, max = c.gridIntrinsic(b)
 	case isTableBox(b):
 		min, max = c.tableIntrinsic(b)
 	case b.Kind == BoxReplaced:

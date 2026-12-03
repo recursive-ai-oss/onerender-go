@@ -121,7 +121,7 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 	e := resolveEdges(st, in.pct())
 	c.tableCellEdges(b, &e)
 
-	key := cacheKey{cbW: in.cbW, cbH: in.cbH, cbHDef: in.cbHDef, fixedW: in.fixedW, fixedH: in.fixedH, hasFixedW: in.hasFixedW, hasFixedH: in.hasFixedH, shrink: in.shrink, indef: in.cbWIndef, strut: in.strut, dir: in.dir, pctW: in.pct(), bars: bars, autoH: in.autoH, first: in.first}
+	key := cacheKey{cbW: in.cbW, cbH: in.cbH, cbHDef: in.cbHDef, fixedW: in.fixedW, fixedH: in.fixedH, hasFixedW: in.hasFixedW, hasFixedH: in.hasFixedH, shrink: in.shrink, indef: in.cbWIndef, strut: in.strut, dir: in.dir, pctW: in.pct(), bars: bars, autoH: in.autoH, first: in.first, sub: c.subSig(b)}
 	if b.cache.valid && b.clean() && b.cache.key == key && (bfcRoot || len(in.bfc.floats) == 0) && st.Clear == ClearNone && len(c.fq) == 0 {
 		return c.fromCache(b, in)
 	}
@@ -289,11 +289,12 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 		rtl    bool
 		cb     *Box
 		sx, sy staticAlign
+		ga     *gridAbs
 	}
 	var deferred []deferredPos
 
 	childDir := st.Direction
-	inlineMode := hasInlineContent(b)
+	inlineMode := hasInlineContent(b) && !st.IsGridContainer()
 
 	if multicolApplies(b) {
 		avail := math.Inf(1)
@@ -357,6 +358,31 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 		}
 		for _, a := range fo.abs {
 			deferred = append(deferred, deferredPos{box: a.box, x: cx0 + a.x, y: cy + a.y, fixed: a.box.Style.Position == PositionFixed, sx: a.sx, sy: a.sy})
+		}
+	} else if st.IsGridContainer() {
+		if !byKnown {
+			by = cursor + strut.sum()
+			byKnown = true
+			c.flushFloats(by)
+			originY = by
+			cy = by + e.bt + e.pt
+			cursor = cy
+		}
+		strut = marginStrut{}
+		gh, ghDef := 0.0, hDef
+		if hDef {
+			gh = clampSize(hSpec, minH, maxH)
+		}
+		go_ := c.layoutGrid(b, gridIn{contentW: contentW, hDef: ghDef, h: gh, minH: minH, maxH: maxH, dir: childDir})
+		kids = append(kids, go_.kids...)
+		cursor = cy + go_.height
+		hasContent = true
+		if go_.hasBase {
+			firstBase, lastBase, haveBase = go_.first+(cy-originY), go_.last+(cy-originY), true
+		}
+		for i := range go_.abs {
+			a := &go_.abs[i]
+			deferred = append(deferred, deferredPos{box: a.box, x: cx0, y: cy, fixed: a.box.Style.Position == PositionFixed, rtl: childDir == DirectionRTL, ga: a})
 		}
 	} else {
 		blockFirst := firstOf(st, in.first)
@@ -599,7 +625,7 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 	if len(deferred) > 0 && len(c.pend) > 0 {
 		inlineCBs := map[*Box]Rect{}
 		for _, d := range deferred {
-			pd := pendingPos{box: d.box, holder: boxFrag, relX: d.x - originX, relY: d.y - originY, fixed: d.fixed, rtl: d.rtl, sx: d.sx, sy: d.sy}
+			pd := pendingPos{box: d.box, holder: boxFrag, relX: d.x - originX, relY: d.y - originY, fixed: d.fixed, rtl: d.rtl, sx: d.sx, sy: d.sy, grid: d.ga}
 			if d.cb != nil {
 				// The containing block is a positioned inline box: its
 				// fragments are all in this block's lines, so the box can

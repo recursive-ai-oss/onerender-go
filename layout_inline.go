@@ -504,7 +504,7 @@ func (c *layoutCtx) layoutAtomic(b *Box, it *item, in inlineIn) {
 	}
 	cc2 := c.p.control(b.Node)
 	isCtl := cc2 != nil && (cc2.kind == ckText || cc2.kind == ckSelectMenu || cc2.kind == ckInputButton || cc2.kind == ckSelectList)
-	if f.hasBase && (st.OverflowX == OverflowVisible && st.OverflowY == OverflowVisible || st.IsFlexContainer() || isCtl) && b.Kind != BoxReplaced {
+	if f.hasBase && (st.OverflowX == OverflowVisible && st.OverflowY == OverflowVisible || st.IsFlexContainer() || st.IsGridContainer() || isCtl) && b.Kind != BoxReplaced {
 		base = f.lastBase
 		if st.IsFlexContainer() || isCtl {
 			// A flex container takes its first baseline (CSS Flexible Box
