@@ -25,14 +25,12 @@ var svgCamelTags = map[string]string{
 	"fespotlight": "feSpotLight", "altglyph": "altGlyph",
 }
 
-// svgMarkup serialises the SVG element id and its descendants as markup for
+// svgMarkupStyled serialises the SVG element id and its descendants as markup for
 // the display list's SVG item, restoring tag case and declaring the SVG
 // namespace on the root. ok is false when the subtree is too large.
-func svgMarkup(t *Tree, id NodeID) (string, bool) { return svgMarkupStyled(t, id, nil) }
-
-// svgMarkupStyled is svgMarkup with a style callback: for each element it
-// returns declarations to add as the element's style attribute, which stand
-// for what the page's style sheets did to it.
+// The styler returns, for each element, declarations to add as its style
+// attribute and a transform attribute; they stand for what the page's style
+// sheets did to it.
 func svgMarkupStyled(t *Tree, id NodeID, styler func(NodeID) (string, string)) (string, bool) {
 	var b strings.Builder
 	type frame struct {
