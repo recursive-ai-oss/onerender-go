@@ -367,10 +367,3 @@ func (c *layoutCtx) svgShapes(b *Box, f *Fragment) {
 		}
 	}
 }
-
-// isRangeInput reports whether an element is an input of type range, which
-// draws as a slider of its own size.
-func (p *Page) isRangeInput(id NodeID) bool {
-	v, _ := p.tree.Attr(id, "type")
-	return asciiLower(trimSpace(v)) == "range"
-}

@@ -13,27 +13,16 @@ type boxPiece struct {
 	off     float64 // baseline offset from the root baseline, y down
 	a, d    float64 // leading-adjusted ascent and descent
 	m       fontMetrics
-	frag    *Fragment
 	hasOff  bool
 	valign  VerticalAlign
 	aligned int // 0 none, 1 top, 2 bottom
-}
-
-type leaf struct {
-	frag *Fragment
-	box  int // owning open item or -1
 }
 
 // halfLeading splits the leading of a line-height around a font's content
 // area. The upper half is rounded down (observed in browsers).
 func leadingAD(m fontMetrics, lh float64) (a, d float64) {
 	leading := lh - (m.ascent + m.descent)
-	half := math.Floor(leading/2*64) / 64
-	if leading >= 0 {
-		half = math.Floor(leading / 2)
-	} else {
-		half = math.Floor(leading / 2)
-	}
+	half := math.Floor(leading / 2)
 	return m.ascent + half, m.descent + (leading - half)
 }
 
@@ -457,7 +446,6 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 			maxBot = p.off + p.d
 		}
 	}
-	type atomicPos struct{ top, bot float64 }
 	atomTop := zeroF(&ls.atomTop, len(A))
 	atomAlign := zeroI(&ls.atomAlign, len(A))
 	for k := range A {
@@ -745,8 +733,7 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		slices.SortStableFunc(frags[idx].Children, byX)
 	}
 	// Convert absolute positions to relative ones, innermost first.
-	var conv func(f *Fragment, ox, oy float64)
-	conv = func(f *Fragment, ox, oy float64) {
+	conv := func(f *Fragment, ox, oy float64) {
 		stack := append(c.p.fpool.getKids(8), f)
 		defer func() { c.p.fpool.putKids(stack) }()
 		abs := append(c.p.fpool.getPos(), pos2{ox, oy})
@@ -1078,13 +1065,15 @@ func placeBoxEdges(pa *para, A []atom, order []int) {
 		if rtlBox {
 			left, right = closeAt, open
 		}
-		w := order[lo:lo]
+		// Write the box's own edges back around its contents, in place.
+		pos := lo
 		if left >= 0 {
-			w = append(w, left)
+			order[pos] = left
+			pos++
 		}
-		w = append(w, rest...)
+		pos += copy(order[pos:], rest)
 		if right >= 0 {
-			w = append(w, right)
+			order[pos] = right
 		}
 	}
 }

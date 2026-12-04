@@ -2,7 +2,6 @@ package onerender
 
 import (
 	"context"
-	"sort"
 	"strings"
 
 	"recursiveai.org/go/onefont"
@@ -386,11 +385,5 @@ func (f *Fonts) registeredOrder() []string {
 			out = append(out, ff.Family)
 		}
 	}
-	return out
-}
-
-func sortedFaces(fs []*FontFace) []*FontFace {
-	out := append([]*FontFace(nil), fs...)
-	sort.SliceStable(out, func(i, j int) bool { return out[i].order < out[j].order })
 	return out
 }

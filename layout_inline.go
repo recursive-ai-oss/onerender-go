@@ -3,7 +3,6 @@ package onerender
 import (
 	"math"
 	"slices"
-	"sort"
 	"unicode/utf8"
 
 	"recursiveai.org/go/onefont"
@@ -74,7 +73,6 @@ type atom struct {
 	breakBefore bool
 	allSpace    bool
 	level       uint8
-	x           float64
 	tabs        bool // the text holds tab characters, whose width depends on where they fall
 }
 
@@ -545,20 +543,6 @@ func edgeWidth(st *Style, side Edge) float64 {
 	return v
 }
 
-// resolveEdgeWidth resolves percentages against a containing block width.
-func resolveEdgeWidth(st *Style, side Edge, cbW float64) float64 {
-	m := st.Margin[side]
-	pm := st.Padding[side]
-	v := borderUsed(st, side)
-	if m.Kind != LengthAuto {
-		v += m.Resolve(cbW)
-	}
-	if p := pm.Resolve(cbW); p > 0 {
-		v += p
-	}
-	return v
-}
-
 // layoutAtomic lays out an atomic inline-level box (inline-block, image) as
 // a unit and records its margin box and baseline (CSS 2.2 section 10.8.1).
 func (c *layoutCtx) layoutAtomic(b *Box, it *item, in inlineIn) {
@@ -869,10 +853,6 @@ func (c *layoutCtx) firstLineResume(real, pf *para, end int) int {
 	return min(end, len(real.atoms))
 }
 
-type lineState struct {
-	box *Box
-}
-
 func (c *layoutCtx) breakLines(b *Box, pa *para, in inlineIn, pf *para) inlineOut {
 	var out inlineOut
 	real := pa
@@ -1096,7 +1076,7 @@ func (c *layoutCtx) fillLine(pa *para, i int, avail float64, openStack []int) (e
 	}
 	// the last chunk
 	if commitIdx < n {
-		if fits(commitW+pendW-pendTrail) || lineHas() == false && !c.allowOverflowBreak(pa, commitIdx, n) {
+		if fits(commitW+pendW-pendTrail) || !lineHas() && !c.allowOverflowBreak(pa, commitIdx, n) {
 			return n, false, c.trimmed(pa, i, n, commitW+pendW)
 		}
 		if lineHas() {
@@ -1257,10 +1237,6 @@ type lineResult struct {
 	hasContent bool
 	deferred   []int // float atom indexes to place after the line
 }
-
-func ceilToLayout(v float64) float64 { return v }
-
-func sortInts(a []int) { sort.Ints(a) }
 
 // tabbedWidth returns the width of a text atom that holds tab characters
 // when it starts x px into the line: each tab advances to the next multiple

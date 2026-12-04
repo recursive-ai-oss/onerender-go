@@ -84,7 +84,6 @@ type cacheKey struct {
 	cbHDef, hasFixedW, hasFixedH, shrink, indef bool
 	strut                                       marginStrut
 	dir                                         Direction
-	clearBand                                   bool
 	pctW                                        float64
 	autoH                                       bool
 	bars                                        barSet
