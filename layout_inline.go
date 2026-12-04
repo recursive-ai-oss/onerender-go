@@ -74,6 +74,7 @@ type atom struct {
 	allSpace    bool
 	level       uint8
 	tabs        bool // the text holds tab characters, whose width depends on where they fall
+	synth       bool // an edge repeated on a later line by box-decoration-break: clone
 }
 
 type para struct {
@@ -91,6 +92,9 @@ type para struct {
 	// initShift is how far an initial letter that rises above the first line
 	// pushes the first line down.
 	initShift float64
+	// closeOf maps an open item to its close item, filled when a box with
+	// box-decoration-break: clone has to repeat its edges on a wrapped line.
+	closeOf map[int]int
 }
 
 type inlineIn struct {
@@ -586,7 +590,30 @@ func (c *layoutCtx) layoutAtomic(b *Box, it *item, in inlineIn) {
 	if cc := c.p.control(b.Node); cc != nil && cc.kind == ckRange {
 		base = f.H // a slider sits on its bottom border edge, whatever it holds
 	}
+	if cc2 != nil && cc2.kind == ckImage {
+		if alt, _ := c.p.tree.Attr(b.Node, "alt"); alt != "" {
+			m := c.metricsFor(st)
+			altAscent, _ := leadingAD(m, lineHeightOf(st, m))
+			base = e.bt + e.pt + imageInputBaseline(c.p.measureString(st, alt), f.W-e.bpH(), altAscent)
+		}
+	}
 	it.abase = e.mt + base
+}
+
+// imageInputBaseline is where an image input without a picture and with
+// alternative text puts its baseline, measured down from its top edge. The
+// text sits beside a 16px icon, below it when the content box is too narrow
+// for both, and the baseline is that of the text rather
+// than the box's bottom edge, so it can fall below the box. The sizes (the
+// rounded ascent of the control's font, a 16px icon) come from measurements
+// of browsers at several box and font sizes.
+func imageInputBaseline(textW, boxW, ascent float64) float64 {
+	const icon = 16
+	base := math.Round(ascent)
+	if boxW < icon+textW {
+		base += icon
+	}
+	return base
 }
 
 // shapeItems shapes every text item into pieces and builds the atoms.
@@ -919,7 +946,7 @@ func (c *layoutCtx) breakLines(b *Box, pa *para, in inlineIn, pf *para) inlineOu
 					indent = 0
 				}
 			}
-			avail = r - l - indent
+			avail = r - l - indent - cloneStartW(pa, openStack)
 			end, forced, lineW = c.fillLine(pa, i, avail, openStack)
 			if in.bfc != nil && !in.measure && c.placeLineFloats(pa, i, end, lineTop, avail, in, &out) {
 				// A float that fits on the line sits at its top and narrows it:
@@ -1258,7 +1285,15 @@ func (c *layoutCtx) tabbedWidth(pa *para, a *atom, x float64) float64 {
 		}
 		cur += p.xAt(o) - p.xAt(prev)
 		if stop > 0 {
-			cur = (math.Floor(cur/stop+1e-9) + 1) * stop
+			next := (math.Floor(cur/stop+1e-9) + 1) * stop
+			// A tab that would be only a sliver ends at the stop after the
+			// next. CSS Text 3 section 4.2 puts the limit at half a ch;
+			// browsers were observed to bump a 0.87px tab but not a 4.4px
+			// one beside a 8.9px ch, so the limit here is half a space.
+			if next-cur < 0.5*c.metricsFor(st).spaceAdvance {
+				next += stop
+			}
+			cur = next
 		}
 		prev = o + 1
 	}
@@ -1363,4 +1398,102 @@ func breakAllKeeps(ps []byte, o int) bool {
 // (CSS Inline 3 section 3, empty inline boxes; observed in browsers).
 func emptyRubyBox(ch *Box) bool {
 	return ch.Kind == BoxBlock && ch.Atomic && !ch.OutOfFlow && ch.Style.Display == DisplayRuby && len(ch.Children) == 0
+}
+
+// cloneStartW is the room a wrapped line reserves for the start edges that
+// boxes with box-decoration-break: clone repeat on it. The end edges are not
+// reserved: browsers break lines as if only the start edges repeated, and the
+// end edges may overflow (observed in browsers).
+func cloneStartW(pa *para, openStack []int) float64 {
+	w := 0.0
+	for _, idx := range openStack {
+		if it := &pa.items[idx]; it.st != nil && it.st.BoxDecorationClone {
+			w += it.startW
+		}
+	}
+	return w
+}
+
+// cloneEdges returns the atoms of a line with the edges of boxes that
+// box-decoration-break: clone repeats: a start edge for every cloned box
+// already open when the line begins, and an end edge for every cloned box
+// still open when it ends (CSS Fragmentation 3 section 5.3). pre and post
+// count the added atoms. Lines without such boxes come back unchanged.
+func cloneEdges(pa *para, orig []atom, openStack []int) (A []atom, pre, post int) {
+	any := false
+	for _, idx := range openStack {
+		if it := &pa.items[idx]; it.st != nil && it.st.BoxDecorationClone {
+			any = true
+			break
+		}
+	}
+	if !any {
+		for k := range orig {
+			if orig[k].kind == aOpen {
+				if it := &pa.items[orig[k].item]; it.st != nil && it.st.BoxDecorationClone {
+					any = true
+					break
+				}
+			}
+		}
+	}
+	if !any {
+		return orig, 0, 0
+	}
+	stack := append([]int(nil), openStack...)
+	for _, idx := range openStack {
+		if it := &pa.items[idx]; it.st != nil && it.st.BoxDecorationClone {
+			A = append(A, atom{kind: aOpen, item: idx, w: it.startW, synth: true})
+			pre++
+		}
+	}
+	A = append(A, orig...)
+	for k := range orig {
+		switch orig[k].kind {
+		case aOpen:
+			stack = append(stack, orig[k].item)
+		case aClose:
+			if n := len(stack); n > 0 {
+				stack = stack[:n-1]
+			}
+		}
+	}
+	for j := len(stack) - 1; j >= 0; j-- {
+		idx := stack[j]
+		it := &pa.items[idx]
+		if it.st == nil || !it.st.BoxDecorationClone {
+			continue
+		}
+		ci := pa.closeItem(idx)
+		if ci < 0 {
+			continue
+		}
+		A = append(A, atom{kind: aClose, item: ci, w: pa.items[ci].endW, synth: true})
+		post++
+	}
+	return A, pre, post
+}
+
+// closeItem finds the close item that ends the inline box opened by item
+// idx, or -1.
+func (pa *para) closeItem(idx int) int {
+	if pa.closeOf == nil {
+		pa.closeOf = map[int]int{}
+		var open []int
+		for k := range pa.items {
+			switch pa.items[k].kind {
+			case itOpen:
+				open = append(open, k)
+			case itClose:
+				if n := len(open); n > 0 {
+					pa.closeOf[open[n-1]] = k
+					open = open[:n-1]
+				}
+			}
+		}
+	}
+	if ci, ok := pa.closeOf[idx]; ok {
+		return ci
+	}
+	return -1
 }

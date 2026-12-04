@@ -36,7 +36,8 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 	if pa.blockSt != nil {
 		st = pa.blockSt
 	}
-	A := pa.atoms[i:end]
+	orig := pa.atoms[i:end]
+	A, pre, _ := cloneEdges(pa, orig, *openStack)
 	res := lineResult{}
 	rtl := st.Direction == DirectionRTL
 	if st.Bidi == UnicodeBidiPlaintext {
@@ -305,7 +306,9 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 			}
 			note(a.item, x0b, x1b)
 		case aClose:
-			closedHere[it.box] = true
+			if !a.synth {
+				closedHere[it.box] = true
+			}
 			x0b, x1b := xs[k], xs[k]+w[k]
 			if it.st != nil && it.st.Direction == DirectionRTL {
 				x0b += it.endMargin()
@@ -616,6 +619,58 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 	var textTab bool // the open text box is a lone tab
 	_ = textStart
 	flushText := func() { textFrag = nil }
+	// newText makes the text fragment for the stretch [aS, aE) of atom k,
+	// wd wide, at x.
+	newText := func(k, aS, aE int, x, wd float64, hyphen bool) *Fragment {
+		a := &A[k]
+		it := &pa.items[a.item]
+		f := c.p.fpool.newFrag()
+		f.Kind, f.Node, f.Box, f.Text = FragText, it.box.Node, it.box, c.p.fpool.str(pa.ps[aS:aE])
+		f.psOff, f.psFlags = aS-it.s+it.skip, textFlags(it.prevLetter, it.prevSpace)
+		f.absX = x
+		f.W = wd
+		tm := c.metricsFor(it.st)
+		pOff := 0.0
+		if it.parent >= 0 {
+			pOff = pieces[it.parent].off
+		}
+		f.absY = baseY + pOff - tm.ascent
+		f.H = tm.ascent + tm.descent
+		c.addRun(f, a, aS, aE, false, hyphen, justifyOf(pa.ps, a, extraPerSpace, trimSp[k]+hangSp[k]))
+		return f
+	}
+	// addWord adds the stretch [aS, aE) of atom k to the open text box when it
+	// carries on from it, and starts a box otherwise.
+	addWord := func(k, aS, aE int, x, wd float64) {
+		a := &A[k]
+		it := &pa.items[a.item]
+		if textFrag != nil && textItem == a.item && textLevel == a.level && !textTab && textEnd == aS && a.level&1 == 0 {
+			textFrag.Text = c.p.fpool.cat(textFrag.Text, pa.ps[aS:aE])
+			textEnd = aE
+			textFrag.W += wd
+			c.addRun(textFrag, a, aS, aE, false, false, justifyOf(pa.ps, a, extraPerSpace, trimSp[k]+hangSp[k]))
+			return
+		}
+		f := newText(k, aS, aE, x, wd, false)
+		attach(it.parent, f)
+		textFrag, textItem, textLevel, textEnd, textStart = f, a.item, a.level, aE, aS
+		textTab = false
+	}
+	// The spaces that start a line get a text box of their own only where a
+	// preserved line break or the start of the block began it, not where a
+	// soft wrap did (observed in browsers).
+	lineStart := first
+	for j := i - 1; j >= 0 && !lineStart; j-- {
+		switch pa.atoms[j].kind {
+		case aOpen, aClose:
+			continue
+		case aBreak:
+			lineStart = true
+		case aText:
+			lineStart = pa.atoms[j].e > pa.atoms[j].s && pa.ps[pa.atoms[j].e-1] == '\n'
+		}
+		break
+	}
 	for _, k := range order {
 		a := &A[k]
 		it := &pa.items[a.item]
@@ -630,6 +685,58 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 			if a.trail > 0 && w[k] < a.w-1e-9 || (k == len(A)-1 || k == lastTextIndex(A)) && a.trail > 0 && ww != a.w+extraPerSpace*float64(a.spaces) {
 				for aE > aS && pa.ps[aE-1] == ' ' && it.collapsible {
 					aE--
+				}
+			}
+			// In a wrapping mode that preserves spaces, browsers give the
+			// spaces that start a line, and those that hang at a soft wrap,
+			// text boxes of their own (observed in browsers).
+			wrapPreserve := !it.collapsible && !it.st.NoWrap && it.st.Collapse != WhiteSpaceCollapsePreserveBreaks
+			if hy := a.trail < 0 && ww > a.w+1e-9 && aE-aS > 2 && a.level&1 == 0 && pa.ps[aE-2] == 0xC2 && pa.ps[aE-1] == 0xAD; hy {
+				// The hyphen a soft hyphen shows at a wrap is a text box of
+				// its own (observed in browsers).
+				wWord := a.p.xAt(aE-2) - a.p.xAt(aS)
+				if wWord > 0 && wWord < ww {
+					if lineStart {
+						lineStart, textFrag = false, nil // spaces before the word stay apart
+					}
+					addWord(k, aS, aE-2, xs[k], wWord)
+					attach(it.parent, newText(k, aE-2, aE, xs[k]+wWord, ww-wWord, true))
+					textFrag = nil
+					lineStart = false
+					continue
+				}
+			}
+			if !wrapPreserve || a.level&1 != 0 || isTabRun(pa.ps[a.s:a.e]) {
+				lineStart = false
+			}
+			if wrapPreserve && a.level&1 == 0 && !isTabRun(pa.ps[a.s:a.e]) {
+				if a.hang > 0 && a.hangSp > 0 && !lastLine && k == lastTextIndex(A) && aE-a.hangSp > aS {
+					cut := aE - a.hangSp
+					if wWord := a.p.xAt(cut) - a.p.xAt(aS); wWord > 0 && wWord < ww {
+						if lineStart {
+							lineStart, textFrag = false, nil // spaces before the word stay apart
+						}
+						addWord(k, aS, cut, xs[k], wWord)
+						attach(it.parent, newText(k, cut, aE, xs[k]+wWord, ww-wWord, false))
+						textFrag = nil
+						lineStart = false
+						continue
+					}
+				}
+				if lineStart {
+					if onlySpaces(pa.ps[aS:aE]) {
+						if textFrag == nil {
+							f := newText(k, aS, aE, xs[k], ww, false)
+							attach(it.parent, f)
+							textFrag, textItem, textLevel, textEnd, textStart = f, a.item, a.level, aE, aS
+							textTab = false
+							continue
+						}
+					} else {
+						// the spaces end here: the text after them starts a box
+						lineStart = false
+						textFrag = nil
+					}
 				}
 			}
 			if textFrag != nil && textItem == a.item && textLevel == a.level && !isTabRun(pa.ps[a.s:a.e]) && !textTab && ((textEnd == a.s && a.level&1 == 0) || (!(a.level&1 == 0) && a.e == textStart)) {
@@ -652,19 +759,7 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 				c.addRun(textFrag, a, aS, aE, a.level&1 != 0, a.trail < 0 && ww > a.w+1e-9, justifyOf(pa.ps, a, extraPerSpace, trimSp[k]+hangSp[k]))
 				continue
 			}
-			f := c.p.fpool.newFrag()
-			f.Kind, f.Node, f.Box, f.Text = FragText, it.box.Node, it.box, c.p.fpool.str(pa.ps[aS:aE])
-			f.psOff, f.psFlags = aS-it.s+it.skip, textFlags(it.prevLetter, it.prevSpace)
-			f.absX = xs[k]
-			f.W = ww
-			tm := c.metricsFor(it.st)
-			pOff := 0.0
-			if it.parent >= 0 {
-				pOff = pieces[it.parent].off
-			}
-			f.absY = baseY + pOff - tm.ascent
-			f.H = tm.ascent + tm.descent
-			c.addRun(f, a, aS, aE, false, a.trail < 0 && ww > a.w+1e-9, justifyOf(pa.ps, a, extraPerSpace, trimSp[k]+hangSp[k]))
+			f := newText(k, aS, aE, xs[k], ww, false)
 			attach(it.parent, f)
 			textFrag, textItem, textLevel, textEnd, textStart = f, a.item, a.level, aE, aS
 			textTab = isTabRun(pa.ps[a.s:a.e])
@@ -791,13 +886,13 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 			out.lines = c.p.fpool.appendKid(out.lines, ff)
 			continue
 		}
-		res.deferred = append(res.deferred, k+i)
+		res.deferred = append(res.deferred, k-pre+i)
 	}
 	// Open boxes carried to the next line.
-	for k := range A {
-		switch A[k].kind {
+	for k := range orig {
+		switch orig[k].kind {
 		case aOpen:
-			*openStack = append(*openStack, A[k].item)
+			*openStack = append(*openStack, orig[k].item)
 		case aClose:
 			if n := len(*openStack); n > 0 {
 				*openStack = (*openStack)[:n-1]
@@ -1101,4 +1196,14 @@ func isTabRun(s []byte) bool {
 		}
 	}
 	return true
+}
+
+// onlySpaces reports whether b is made of space characters alone.
+func onlySpaces(b []byte) bool {
+	for _, c := range b {
+		if c != ' ' {
+			return false
+		}
+	}
+	return len(b) > 0
 }

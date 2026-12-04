@@ -473,6 +473,17 @@ func (p *Page) refreshControl(id NodeID, c *ctl) {
 		rows := listRows(t, id)
 		oh := math.Max(line, optMinHeight(st.FontSize)) + 1
 		c.autoH = float64(rows) * oh
+		if _, multi := t.Attr(id, "multiple"); multi && selectSize(t, id) == 1 {
+			// A multiple select of one row is sized like a drop-down: wide
+			// enough for its longest label and an arrow, and never narrower
+			// than 4.58em of text beside the arrow (observed in browsers),
+			// and its options draw no boxes of their own.
+			maxw := 0.0
+			for _, o := range p.selectOptions(id) {
+				maxw = math.Max(maxw, p.measureString(st, p.optionLabel(o)))
+			}
+			c.autoW = math.Max(math.Ceil(maxw)+20, math.Round(20+55.0/12*st.FontSize))
+		}
 	case ckOptgroup:
 		p.setOptgroupLabel(id, c)
 	}

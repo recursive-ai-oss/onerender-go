@@ -1,6 +1,10 @@
 package onerender
 
-import "testing"
+import (
+	"fmt"
+	"math"
+	"testing"
+)
 
 func TestRTLBoxEdgesSitOnTheirPhysicalSide(t *testing.T) {
 	// A right-to-left inline box keeps its start edge (margin, border,
@@ -160,5 +164,130 @@ func TestContainmentSizesAndFormats(t *testing.T) {
 func TestEnumAndInlineSizeContainmentParse(t *testing.T) {
 	if containBits("inline-size")&ContainInlineSize == 0 || containBits("strict")&ContainSize == 0 {
 		t.Error("contain keywords not read")
+	}
+}
+
+func TestBoxDecorationBreakCloneInline(t *testing.T) {
+	// With box-decoration-break: clone every line of a wrapped inline box
+	// carries its margin, border and padding on both sides, and the lines
+	// break as if the start edge had to fit (CSS Fragmentation 3 section 5.3;
+	// observed in browsers).
+	const html = `<body style="margin:0;font:16px/20px 'Liberation Sans'"><p style="width:150px;margin:0"><span id=%s style="padding:0 10px;border:3px solid;margin:0 6px;box-decoration-break:%s">Lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor</span></p>`
+	slice := newTestPage(t, fmt.Sprintf(html, "s", "slice"), 400, 300)
+	clone := newTestPage(t, fmt.Sprintf(html, "s", "clone"), 400, 300)
+	sr, cr := slice.Rects(byID(t, slice, "s")), clone.Rects(byID(t, clone, "s"))
+	if len(cr) != 6 {
+		t.Fatalf("clone: %d line boxes %v, want 6", len(cr), cr)
+	}
+	for k, r := range cr {
+		if !near(r.X, 6) {
+			t.Errorf("clone line %d starts at %v, want 6 (the margin)", k, r.X)
+		}
+	}
+	if len(sr) != 5 || !near(sr[1].X, 0) {
+		t.Errorf("slice: %v, want 5 lines with later ones at x 0", sr)
+	}
+}
+
+func TestBoxDecorationBreakCloneInColumns(t *testing.T) {
+	// A cloned block cut by a column draws its top and bottom edges in every
+	// column, so each column holds less of what is inside it.
+	p := newTestPage(t, `<body style="margin:0"><div style="column-count:2;width:300px;column-gap:10px;column-fill:auto;height:50px"><div id=a style="box-decoration-break:clone;padding:5px;border:2px solid"><div id=b style="height:120px"></div></div></div>`, 400, 300)
+	b := p.Rects(byID(t, p, "b"))
+	if len(b) != 4 {
+		t.Fatalf("inner box in %d columns %v, want 4", len(b), b)
+	}
+	for k, r := range b[:3] {
+		if !near(r.H, 36) {
+			t.Errorf("column %d holds %v of the inner box, want 36 (50 less both edges)", k, r.H)
+		}
+	}
+}
+
+func TestPreservedSpacesGetTextBoxesOfTheirOwn(t *testing.T) {
+	// In pre-wrap the spaces that start a line after a preserved newline are
+	// a text box of their own, and so are spaces left at a soft wrap; after a
+	// soft wrap the leading spaces stay with the word (observed in browsers).
+	p := newTestPage(t, "<body style=\"margin:0;font:16px/20px 'Liberation Sans'\"><div style=\"white-space:pre-wrap;width:60px\"><span id=a>aaa     bbb</span></div><div style=\"white-space:pre-wrap;width:200px\"><span id=b>  x\n  y</span></div>", 400, 300)
+	rects := func(id string) []Rect { return p.TextRects(p.Tree().FirstChild(byID(t, p, id))) }
+	if r := rects("a"); len(r) != 3 || !near(r[0].W+r[1].W, r[1].X+r[1].W) {
+		t.Errorf("spaces at a wrap: %v, want the word, the spaces and the next line", r)
+	}
+	if r := rects("b"); len(r) != 4 || !near(r[0].W, r[2].W) {
+		t.Errorf("leading spaces: %v, want two text boxes per line", r)
+	}
+}
+
+func TestSoftHyphenShowsAsOwnTextBox(t *testing.T) {
+	p := newTestPage(t, `<body style="margin:0;font:16px/20px 'Liberation Sans'"><div style="width:80px"><span id=s>super&shy;cali&shy;fragilistic</span></div>`, 400, 300)
+	r := p.TextRects(p.Tree().FirstChild(byID(t, p, "s")))
+	if len(r) != 3 {
+		t.Fatalf("text boxes %v, want the text, the hyphen and the second line", r)
+	}
+	if r[1].W < 4 || r[1].W > 7 {
+		t.Errorf("hyphen box %v is not a hyphen wide", r[1])
+	}
+}
+
+func TestTabBeforeTheNextStopIsNotASliver(t *testing.T) {
+	// A tab that would be under half a space wide ends at the following
+	// stop. "delta" ends 0.87px short of a stop at tab-size 8.
+	p := newTestPage(t, "<body style=\"margin:0;font:16px 'Liberation Sans'\"><div style=\"white-space:pre\"><span id=s>delta\tx</span></div>", 400, 300)
+	r := rectOf(t, p, "s")
+	if r.W < 71.12 {
+		t.Errorf("tab ended at the first stop: width %v, want over 71.12", r.W)
+	}
+}
+
+func TestPreserveSpacesCollapsesLikeBrowsers(t *testing.T) {
+	// white-space-collapse: preserve-spaces is not a value browsers accept,
+	// so the text collapses and loses its trailing space.
+	p := newTestPage(t, `<body style="margin:0;font:16px/20px 'Liberation Sans'"><div style="width:120px;white-space-collapse:preserve-spaces"><span id=s>  alpha   beta
+  gamma   delta</span></div><div style="width:120px"><span id=n>  alpha   beta
+  gamma   delta</span></div>`, 400, 300)
+	if a, b := rectOf(t, p, "s"), rectOf(t, p, "n"); !near(a.W, b.W) || !near(a.H, b.H) {
+		t.Errorf("preserve-spaces box %v differs from a collapsing one %v", a, b)
+	}
+}
+
+func TestImageInputWithAltTakesItsBaselineFromTheAltText(t *testing.T) {
+	// An image input without a picture, with alternative text, sits on the
+	// baseline of that text, which falls below the box when the text wraps
+	// under its icon. The line heights below were measured in a browser
+	// with a 16px Arial strut.
+	rows := []struct {
+		input string
+		line  float64
+	}{
+		{`<input type=image alt=img width=30 height=20>`, 32},
+		{`<input type=image alt=img width=30 height=10>`, 32},
+		{`<input type=image alt=img width=30 height=60>`, 60},
+		{`<input type=image alt=img width=100 height=20>`, 22},
+		{`<input type=image alt="" width=30 height=20>`, 24},
+		{`<input type=image alt=img width=30 height=20 style="font-size:8px">`, 27},
+		{`<input type=image alt=img width=30 height=20 style="font-size:32px">`, 49},
+		{`<input type=image alt=img width=30 height=20 style="line-height:40px">`, 44},
+		{`<input type=image alt=img width=30 height=20 style="box-sizing:border-box;border:3px solid;padding:2px">`, 37},
+	}
+	for _, r := range rows {
+		p := newTestPage(t, `<body style="margin:0;font:16px/normal Arial,sans-serif"><div id=d>`+r.input+`</div>`, 400, 300)
+		if d := rectOf(t, p, "d"); math.Abs(d.H-r.line) > 0.5 {
+			t.Errorf("%s: line is %v tall, want %v", r.input, d.H, r.line)
+		}
+	}
+}
+
+func TestMultipleSelectOfOneRowSizesLikeADropDown(t *testing.T) {
+	// A multiple select with size 1 is as wide as its longest label plus an
+	// arrow, at least 4.58em of text wide, and its options have no boxes.
+	p := newTestPage(t, `<body style="margin:8px;font:16px Arial"><div><select id=a multiple size=1><option id=o>a</select></div><div><select id=b multiple size=1><option>a much longer option text here</select></div>`, 400, 300)
+	if a := rectOf(t, p, "a"); !near(a.W, 83) || !near(a.H, 19) {
+		t.Errorf("short list is %v, want 83 x 19", a)
+	}
+	if b := rectOf(t, p, "b"); !near(b.W, 203) {
+		t.Errorf("long list is %v wide, want 203", b.W)
+	}
+	if len(p.Rects(byID(t, p, "o"))) != 0 {
+		t.Error("an option of a one-row multiple select has a box")
 	}
 }

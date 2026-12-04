@@ -174,7 +174,8 @@ func parseComputedWith(st *Style, cs *onehtml.ComputedStyle, get func(string) st
 	case "preserve-breaks":
 		st.Collapse = WhiteSpaceCollapsePreserveBreaks
 	case "preserve-spaces":
-		st.Collapse = WhiteSpaceCollapsePreserveSpaces
+		// The value was dropped from the specification and browsers
+		// treat it as collapse (observed in browsers).
 	case "break-spaces":
 		st.Collapse = WhiteSpaceCollapseBreakSpaces
 	}
