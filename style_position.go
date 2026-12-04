@@ -67,6 +67,7 @@ func parseComputedPosition(st *Style, get func(string) string) {
 		}
 	}
 	st.ContainsFixed = makesFixedContainingBlock(st, get)
+	st.BackdropRoot = willChangeBackdropRoot(get)
 }
 
 // makesFixedContainingBlock reports whether the style makes the box the
@@ -97,6 +98,18 @@ func makesFixedContainingBlock(st *Style, get func(string) string) bool {
 	switch get("container-type") {
 	case "size", "inline-size":
 		return true
+	}
+	return false
+}
+
+// willChangeBackdropRoot reports whether will-change names a property that
+// would form a backdrop root were it set (Filter Effects 2 section 3.1).
+func willChangeBackdropRoot(get func(string) string) bool {
+	for _, w := range splitWords(get("will-change")) {
+		switch w {
+		case "opacity", "filter", "backdrop-filter", "mask", "mask-image", "mask-border", "clip-path", "mix-blend-mode":
+			return true
+		}
 	}
 	return false
 }

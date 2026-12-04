@@ -236,8 +236,9 @@ func transformFunc4(name string, a []string, w, h float64) (mat4, bool) {
 	case "perspective":
 		m := identity4
 		if len(a) > 0 && a[0] != "none" {
-			if d := lenOf(0, 0); d > 0 {
-				m[11] = -1 / d
+			// CSS Transforms 2 section 13: a depth below 1px is used as 1px.
+			if d := lenOf(0, 0); d >= 0 {
+				m[11] = -1 / math.Max(d, 1)
 			}
 		}
 		return m, true

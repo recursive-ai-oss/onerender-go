@@ -143,6 +143,9 @@ const (
 	ClipShapeBox
 	// ClipShapeURL references a clipPath element by id.
 	ClipShapeURL
+	// ClipShapeShape is a shape() function (CSS Shapes 2 section 3.4); its
+	// commands are kept as written in PathData.
+	ClipShapeShape
 )
 
 // maxPolygonPoints bounds the points of a polygon() shape.
@@ -865,7 +868,10 @@ func areaOf(w string) Area {
 	switch w {
 	case "padding-box":
 		return AreaPadding
-	case "content-box":
+	case "content-box", "fill-box":
+		// CSS Masking 1 section 6.2: for an element with a CSS layout box,
+		// fill-box is the content box, and stroke-box and view-box (like
+		// any other word here) the border box.
 		return AreaContent
 	case "text":
 		return AreaText
@@ -1113,7 +1119,7 @@ func parseClipPath(s string) *ClipShape {
 	}
 	for _, w := range fieldsTop(s) {
 		switch w {
-		case "border-box", "stroke-box":
+		case "border-box", "stroke-box", "view-box":
 			c.Box = AreaBorder
 			continue
 		case "padding-box":
@@ -1122,7 +1128,7 @@ func parseClipPath(s string) *ClipShape {
 		case "content-box", "fill-box":
 			c.Box = AreaContent
 			continue
-		case "margin-box", "view-box":
+		case "margin-box":
 			c.Box = AreaMargin
 			continue
 		}
@@ -1246,6 +1252,20 @@ func parseClipPath(s string) *ClipShape {
 					c.Pts = append(c.Pts, x, y)
 				}
 			}
+		case "shape":
+			c.Kind = ClipShapeShape
+			body := arg
+			for _, rule := range [...]string{"evenodd", "nonzero"} {
+				if len(body) > len(rule) && body[:len(rule)] == rule && (body[len(rule)] == ' ' || body[len(rule)] == '\t') {
+					c.EvenOdd = rule == "evenodd"
+					body = trimSpace(body[len(rule):])
+				}
+			}
+			var probe PathBuilder
+			if !shapeFunctionPath(&probe, body, Rect{W: 100, H: 100}) {
+				return nil
+			}
+			c.PathData = body
 		case "path":
 			c.Kind = ClipShapePath
 			parts := paintSplit(arg, ',')
@@ -1359,7 +1379,7 @@ func parseMaskShorthandLayer(s string, cur Color) MaskLayerSpec {
 				m.RepeatX, m.RepeatY = repeatOf(w), repeatOf(w)
 			}
 			continue
-		case "border-box", "padding-box", "content-box":
+		case "border-box", "padding-box", "content-box", "fill-box", "stroke-box", "view-box":
 			if boxes == 0 {
 				m.Origin = areaOf(w)
 				m.Clip = m.Origin
@@ -1562,8 +1582,9 @@ func parsePaintStyle(st *Style, get func(string) string, getPx func(string) stri
 		ps.TransformBox = AreaBorder
 	}
 	ps.Perspective = 0
-	if l, ok := ParseLength(getPx("perspective")); ok && l.Kind == LengthPx && l.Px > 0 {
-		ps.Perspective = l.Px
+	if l, ok := ParseLength(getPx("perspective")); ok && l.Kind == LengthPx && l.Px >= 0 {
+		// CSS Transforms 2 section 13: a perspective below 1px is used as 1px.
+		ps.Perspective = math.Max(l.Px, 1)
 	}
 	ps.PerspectiveOrigin = [2]Length{PercentLength(50), PercentLength(50)}
 	var poBuf [4]string

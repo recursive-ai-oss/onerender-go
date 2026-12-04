@@ -232,7 +232,9 @@ func (q *painter) paintDecor(node NodeID, st *Style, g *boxGeom, skipBG bool, cb
 	ps := &st.Paint
 	l := q.l
 	l.SetNode(node)
-	if len(ps.Backdrop) > 0 {
+	// Filter Effects 2 section 2: the root element has no backdrop image, so
+	// its backdrop-filter changes nothing.
+	if len(ps.Backdrop) > 0 && node != q.rootFrag().Node {
 		l.DrawBackdropFilter(q.uid(node, partBackdrop, 0), g.bb, g.rb, ps.Backdrop)
 	}
 	for i := len(ps.BoxShadow) - 1; i >= 0; i-- {
@@ -477,6 +479,10 @@ func (q *painter) paintLayer(node NodeID, st *Style, g *boxGeom, ly *BgLayer, id
 	if idx > 100 {
 		idx = 100
 	}
+	if u := ly.Image.URL; len(u) > 1 && u[0] == '#' && !canvas {
+		q.paintMaskRef(node, u[1:], orgR, clipR, clipRad, idx)
+		return
+	}
 	var nw, nh float64
 	hasNat := false
 	var handle ImageHandle
@@ -487,9 +493,18 @@ func (q *painter) paintLayer(node NodeID, st *Style, g *boxGeom, ly *BgLayer, id
 		}
 		handle, nw, nh, hasNat = h, w, hh, true
 	}
+	unsized := hasNat && q.p.imgs.list[handle-1].unsized
+	if unsized {
+		hasNat = false
+	}
 	tw, th := layerSize(ly, orgR, nw, nh, hasNat)
 	if !(tw > 0 && th > 0) {
 		return
+	}
+	if unsized {
+		if fh, ok := q.p.imageFitted(handle, tw, th); ok {
+			handle, nw, nh = fh, tw, th
+		}
 	}
 	x0, tw, gx := tileAxis(orgR.X, orgR.W, tw, ly.PosX, ly.RepeatX)
 	y0, th, gy := tileAxis(orgR.Y, orgR.H, th, ly.PosY, ly.RepeatY)

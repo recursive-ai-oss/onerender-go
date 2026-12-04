@@ -381,3 +381,48 @@ func svgTransformAttr(v string) string {
 	}
 	return b.String()
 }
+
+// paintMaskRef draws the mask layer of a mask-image that names a mask element
+// of the document (CSS Masking 1 section 6.1): the element is rendered over
+// the mask positioning area as an SVG mask applied to an opaque rectangle,
+// so the layer's alpha is the mask's luminance, as an SVG mask makes it. A
+// reference that names no mask element paints nothing, a transparent black
+// layer.
+func (q *painter) paintMaskRef(node NodeID, id string, org, clipR Rect, clipRad Radii, idx int) {
+	t := q.p.tree
+	mk := NoNode
+	for i := range t.nodes {
+		n := &t.nodes[i]
+		if n.removed || n.kind != NodeElement || n.tag != "mask" {
+			continue
+		}
+		if v, ok := t.Attr(NodeID(i), "id"); ok && v == id {
+			mk = NodeID(i)
+			break
+		}
+	}
+	if mk == NoNode || !(org.W > 0 && org.H > 0) {
+		return
+	}
+	body, ok := svgMarkupStyled(t, mk, q.p.svgCascade)
+	if !ok {
+		return
+	}
+	var b strings.Builder
+	b.WriteString(`<svg xmlns="http://www.w3.org/2000/svg" width="`)
+	b.WriteString(strconv.FormatFloat(org.W, 'f', -1, 64))
+	b.WriteString(`" height="`)
+	b.WriteString(strconv.FormatFloat(org.H, 'f', -1, 64))
+	b.WriteString(`"><defs>`)
+	b.WriteString(body)
+	b.WriteString(`</defs><rect width="100%" height="100%" fill="#fff" mask="url(#`)
+	svgEscape(&b, id, true)
+	b.WriteString(`)"/></svg>`)
+	l := q.l
+	pushed := !clipRad.IsZero() && l.PushClipRoundedRect(q.uid(node, partClip, 100+idx), clipR, clipRad) == nil
+	clipped := !pushed && l.PushClipRect(q.uid(node, partClip, 100+idx), clipR) == nil
+	l.DrawSVG(q.uid(node, partLayer, idx), org, Color{}, b.String())
+	if pushed || clipped {
+		l.PopClip()
+	}
+}

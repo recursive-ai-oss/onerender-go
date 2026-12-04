@@ -144,6 +144,8 @@ type painter struct {
 	// bgNode is the element whose background paints on the canvas.
 	canvasFrom NodeID
 	rank       []int32
+	blendIn    []bool
+	blendDone  bool
 	sv         *selView // the document selection, resolved once per paint
 	svDone     bool
 	ell        map[*Fragment]map[*Fragment]ellCut
@@ -525,7 +527,7 @@ func (q *painter) paintContext(f *Fragment, ox, oy float64, sc *scopeNode) {
 	}
 	ps := &st.Paint
 	gOther := ps.Blend != BlendNormal || (st.Isolation && !isRoot) || hostScopeIsNew(f)
-	needGroup := st.Opacity < 1 || gOther
+	needGroup := st.Opacity < 1 || gOther || (st.BackdropRoot && !isRoot) || (!isRoot && q.blendsInside(f.Node))
 	if q.p.anim != nil {
 		q.p.anim.recordPaint(f, x, y, cPlain, cHasT, needGroup, gOther)
 	}
@@ -608,6 +610,35 @@ func (q *painter) sortEnts(a []scEnt) {
 		}
 		return key(&a[i]) < key(&a[j])
 	})
+}
+
+// blendsInside reports whether a descendant of the stacking context node
+// has a blend mode and no closer stacking context lies between them. Such a
+// context is an isolated group (Compositing 1 section 3.1), so the blend
+// sees only what is painted inside the context, not the page behind it.
+func (q *painter) blendsInside(n NodeID) bool {
+	if !q.blendDone {
+		q.blendDone = true
+		t := q.p.tree
+		q.blendIn = q.blendIn[:0]
+		for i := range t.nodes {
+			nd := &t.nodes[i]
+			if nd.removed || nd.kind != NodeElement || nd.style == nil || nd.style.Paint.Blend == BlendNormal {
+				continue
+			}
+			if q.blendIn == nil || len(q.blendIn) != len(t.nodes) {
+				q.blendIn = q.pool.blendBuf(len(t.nodes))
+			}
+			for a := nd.parent; a != NoNode && t.valid(a); a = t.nodes[a].parent {
+				as := t.nodes[a].style
+				if as != nil && establishesStackingContext(as, a == t.root) {
+					q.blendIn[a] = true
+					break
+				}
+			}
+		}
+	}
+	return int(n) < len(q.blendIn) && n > 0 && q.blendIn[n]
 }
 
 // treeRank numbers the nodes of the styled tree in document order (1 for the
@@ -1170,17 +1201,18 @@ type paintStackFrame struct {
 // paintPool keeps the working memory of painting between paints, so a repaint
 // of an unchanged-size page allocates nothing of its own.
 type paintPool struct {
-	ops    [][]paintOp
-	frames [][]paintStackFrame
-	lists  []*scLists2
-	used   map[ItemID]struct{}
-	seen   []bool
-	seq    []uint16
-	rank   []int32
-	xs     []float64
-	cl     []int32
-	decos  []decoRef
-	hold   []*[]paintOp
+	ops     [][]paintOp
+	frames  [][]paintStackFrame
+	lists   []*scLists2
+	used    map[ItemID]struct{}
+	seen    []bool
+	seq     []uint16
+	rank    []int32
+	blendIn []bool
+	xs      []float64
+	cl      []int32
+	decos   []decoRef
+	hold    []*[]paintOp
 }
 
 // getHolder returns a pointer to an empty pooled op slice for a nested build
@@ -1213,6 +1245,16 @@ func (pp *paintPool) begin(q *painter, n int) {
 		clear(pp.used)
 	}
 	q.seen, q.seq, q.used = pp.seen, pp.seq, pp.used
+}
+
+func (pp *paintPool) blendBuf(n int) []bool {
+	if cap(pp.blendIn) < n {
+		pp.blendIn = make([]bool, n, n+n/4)
+	} else {
+		pp.blendIn = pp.blendIn[:n]
+		clear(pp.blendIn)
+	}
+	return pp.blendIn
 }
 
 func (pp *paintPool) rankBuf(n int) []int32 {

@@ -21,6 +21,9 @@ type pageImage struct {
 	tried bool
 	// stored keeps the pixels as stored, ignoring the Exif orientation.
 	stored bool
+	// unsized marks an SVG with no width, height or viewBox: it has no
+	// natural size and takes the size of the box it is shown in.
+	unsized bool
 	// host is what the host's image source answered, when it did.
 	host *hostImageInfo
 }
@@ -56,6 +59,10 @@ func (p *Page) imageNamed(url string, stored bool) (h ImageHandle, w, hh float64
 	} else if data, mime, found := p.resource(url); found {
 		if iw, ih, good := imageSize(data, mime, stored); good {
 			im.w, im.h, im.data, im.mime = iw, ih, data, mime
+			if mime == "image/svg+xml" || svgLike(data) {
+				_, _, sized := svgSize(data)
+				im.unsized = !sized
+			}
 		} else {
 			p.noteUnreadableImage(url)
 		}
@@ -66,6 +73,29 @@ func (p *Page) imageNamed(url string, stored bool) (h ImageHandle, w, hh float64
 	hd := ImageHandle(len(p.imgs.list))
 	p.imgs.byURL[key] = hd
 	return hd, im.w, im.h, im.w > 0 && im.h > 0
+}
+
+// imageFitted returns the handle of an image that has no natural size (an SVG
+// with no width, height or viewBox) drawn at w by h: CSS Images 3 section
+// 5.3 gives such an image the size of the box it fills, so each size is its
+// own image. It reports false for any other image.
+func (p *Page) imageFitted(h ImageHandle, w, hgt float64) (ImageHandle, bool) {
+	if h < 1 || int(h) > len(p.imgs.list) || !p.imgs.list[h-1].unsized || !(w > 0 && hgt > 0) {
+		return 0, false
+	}
+	base := p.imgs.list[h-1]
+	key := base.url + "\x00fit" + strconv.FormatFloat(w, 'g', -1, 64) + "x" + strconv.FormatFloat(hgt, 'g', -1, 64)
+	if hd, ok := p.imgs.byURL[key]; ok {
+		return hd, true
+	}
+	if len(p.imgs.list) >= maxPageImages {
+		return 0, false
+	}
+	base.w, base.h, base.unsized = w, hgt, false
+	p.imgs.list = append(p.imgs.list, base)
+	hd := ImageHandle(len(p.imgs.list))
+	p.imgs.byURL[key] = hd
+	return hd, true
 }
 
 // ImagePixels decodes the image behind a handle of the last paint to
@@ -500,13 +530,9 @@ func (q *painter) openMask(f *Fragment, st *Style, x, y float64) bool {
 func (q *painter) pushClipShape(f *Fragment, st *Style, x, y float64) bool {
 	c := st.Paint.Clip
 	g := q.geomOf(f, x, y)
-	ref := g.bb
-	switch c.Box {
-	case AreaPadding:
-		ref = g.pb
-	case AreaContent:
-		ref = g.cb
-	}
+	// CSS Masking 1 section 5.1: the reference box is the one named; the
+	// margin box of an element reaches out by its margins.
+	ref := q.borderShapeRef(c.Box, st, &g)
 	l := q.l
 	id := q.uid(f.Node, partClip, 200)
 	W, H := ref.W, ref.H
@@ -538,6 +564,16 @@ func (q *painter) pushClipShape(f *Fragment, st *Style, x, y float64) bool {
 			}
 		}
 		pb.Close()
+		rule := FillNonZero
+		if c.EvenOdd {
+			rule = FillEvenOdd
+		}
+		return l.PushClipPath(id, pb.P, rule) == nil
+	case ClipShapeShape:
+		var pb PathBuilder
+		if !shapeFunctionPath(&pb, c.PathData, ref) {
+			return false
+		}
 		rule := FillNonZero
 		if c.EvenOdd {
 			rule = FillEvenOdd
