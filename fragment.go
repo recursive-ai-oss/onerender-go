@@ -42,6 +42,13 @@ type Fragment struct {
 	psOff   int
 	psFlags uint8
 
+	// clampLine is the last line a line-clamped container shows, clampY the
+	// bottom of that line below the container's border-box top, and clampText
+	// the ellipsis that ends it. Everything below clampY is not painted.
+	clampLine *Fragment
+	clampY    float64
+	clampText string
+
 	parent     *Fragment
 	absX, absY float64 // scratch used while laying out: position in the formatting context
 	baseline   float64 // distance of the first baseline below the border-box top

@@ -34,6 +34,9 @@ type flowIn struct {
 	// first carries the ::first-line and ::first-letter styles a parent
 	// hands to its first in-flow block child.
 	first firstStyles
+	// trim says which sides of this box's first and last formatted lines an
+	// ancestor's text-box-trim reaches (CSS Inline 3 section 6.1).
+	trim TextBoxTrim
 }
 
 // pct returns the width percentages of the box's width, margins and paddings
@@ -92,6 +95,7 @@ type cacheKey struct {
 	// wa is the parent's -webkit- text-align, which moves block children.
 	wa    WebkitAlign
 	first firstStyles
+	trim  TextBoxTrim
 }
 
 // pendingPos is an absolutely positioned box waiting for its containing

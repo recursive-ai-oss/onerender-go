@@ -171,6 +171,18 @@ func eqStyle(a, b *Style) bool {
 	if a.TextSpacingTrim != b.TextSpacingTrim {
 		return false
 	}
+	if a.TextBoxTrim != b.TextBoxTrim {
+		return false
+	}
+	if a.TextBoxEdge != b.TextBoxEdge {
+		return false
+	}
+	if a.LineClamp != b.LineClamp {
+		return false
+	}
+	if a.LineClampEllipsis != b.LineClampEllipsis {
+		return false
+	}
 	if a.TextAutospace != b.TextAutospace {
 		return false
 	}

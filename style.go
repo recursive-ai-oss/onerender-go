@@ -495,6 +495,16 @@ type Style struct {
 	FontCaps FontCaps
 	// TextSpacingTrim is text-spacing-trim (inherited).
 	TextSpacingTrim TextSpacingTrim
+	// TextBoxTrim is text-box-trim (not inherited); TextBoxEdge is
+	// text-box-edge (inherited).
+	TextBoxTrim TextBoxTrim
+	TextBoxEdge TextBoxEdge
+	// LineClamp is line-clamp or -webkit-line-clamp: the number of lines a
+	// block container shows before the rest is cut off (0 for none).
+	// LineClampEllipsis is the text that ends the last shown line (empty
+	// for none).
+	LineClamp         int
+	LineClampEllipsis string
 	// TextAutospace is text-autospace (inherited). Browsers apply it only when
 	// a style sheet or style attribute asks for it, so the initial value is
 	// none here.
@@ -666,6 +676,7 @@ func (s *Style) InheritFrom(p *Style) {
 	s.FontSizeAdjust = p.FontSizeAdjust
 	s.FontCaps, s.FontNoSynthSmallCaps = p.FontCaps, p.FontNoSynthSmallCaps
 	s.TextSpacingTrim = p.TextSpacingTrim
+	s.TextBoxEdge = p.TextBoxEdge
 	s.TextAutospace = p.TextAutospace
 	s.LineHeightNormal, s.LineHeight, s.LineHeightNumber = p.LineHeightNormal, p.LineHeight, p.LineHeightNumber
 	if p.LineHeightNumber != 0 {

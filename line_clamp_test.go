@@ -1,0 +1,53 @@
+package onerender
+
+import "testing"
+
+// A line-clamped container ends after the clamped line when more lines
+// follow, and is left alone when they fit (CSS Overflow 4 section 3.1).
+func TestLineClampHeight(t *testing.T) {
+	body := `<div id=a style="line-clamp:2;line-height:20px;white-space:pre">1
+2
+3
+4</div>
+<div id=b style="line-clamp:4;line-height:20px;white-space:pre">1
+2
+3
+4</div>
+<div id=c style="-webkit-line-clamp:2;display:-webkit-box;-webkit-box-orient:vertical;line-height:20px;white-space:pre"><div>1
+2
+3</div></div>
+<div id=d style="display:-webkit-box;line-height:20px;white-space:pre;-webkit-line-clamp:2"><div>1
+2
+3</div></div>`
+	p := regressPage(t, body, 300, 400)
+	for id, want := range map[string]float64{"a": 40, "b": 80, "c": 40, "d": 60} {
+		if h := rectOf(t, p, id).H; !near(h, want) {
+			t.Errorf("%s is %v tall, want %v", id, h, want)
+		}
+	}
+}
+
+// The legacy flexible box without a line clamp lays its children out as a
+// flex container.
+func TestLegacyBoxIsFlex(t *testing.T) {
+	p := regressPage(t, `<div id=a style="display:-webkit-box;-webkit-box-pack:center;width:200px"><span id=s style="width:50px">x</span></div>`, 300, 100)
+	if r := rectOf(t, p, "s"); !near(r.X, 75) {
+		t.Errorf("item at x=%v, want 75", r.X)
+	}
+}
+
+// With hanging, the lines each-line would indent are the ones left flush, and
+// the rest are indented (CSS Text 3 section 7.1).
+func TestTextIndentEachLineHanging(t *testing.T) {
+	for css, want := range map[string][2]float64{
+		"text-indent:40px":                   {40, 0},
+		"text-indent:40px each-line":         {40, 40},
+		"text-indent:40px hanging":           {0, 40},
+		"text-indent:40px each-line hanging": {0, 0},
+	} {
+		p := regressPage(t, `<div style="width:300px;`+css+`"><span id=a>aa</span><br><span id=b>bb</span></div>`, 400, 200)
+		if a, b := rectOf(t, p, "a").X, rectOf(t, p, "b").X; !near(a, want[0]) || !near(b, want[1]) {
+			t.Errorf("%s: lines at %v and %v, want %v", css, a, b, want)
+		}
+	}
+}

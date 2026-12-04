@@ -117,6 +117,8 @@ type inlineIn struct {
 	measure bool // intrinsic measurement: no floats placed
 	// first holds the ::first-line and ::first-letter styles of the block.
 	first firstStyles
+	// trim is the text-box-trim that applies to the first and last lines.
+	trim TextBoxTrim
 }
 
 type absRec struct {
@@ -917,6 +919,8 @@ func (c *layoutCtx) breakLines(b *Box, pa *para, in inlineIn, pf *para) inlineOu
 	i := 0
 	first := true
 	linesCount := 0
+	trimmedTop, haveLast := false, false
+	var lastBase, lastH float64
 	var openStack []int
 	placeFloat := func(box *Box, fy float64) {
 		if in.bfc == nil {
@@ -968,15 +972,13 @@ func (c *layoutCtx) breakLines(b *Box, pa *para, in inlineIn, pf *para) inlineOu
 						l, r = in.bfc.edges(in.x, in.x+in.w, lineTop, lineTop+estH)
 					}
 				}
+				// CSS Text 3 section 7.1: the first line is indented, and with
+				// each-line so is the line after a forced break; hanging
+				// inverts which lines those are.
 				indent = 0
-				if first || (st.TextIndentEachLine && i > 0 && pa.atoms[i-1].kind == aBreak) {
+				indented := first || (st.TextIndentEachLine && i > 0 && pa.atoms[i-1].kind == aBreak)
+				if indented != st.TextIndentHanging {
 					indent = st.TextIndent.Resolve(in.w)
-				}
-				if st.TextIndentHanging {
-					indent = st.TextIndent.Resolve(in.w)
-					if first {
-						indent = 0
-					}
 				}
 				avail = r - l - indent - cloneStartW(pa, openStack)
 				end, forced, lineW = c.fillLine(pa, i, avail, openStack)
@@ -1009,7 +1011,24 @@ func (c *layoutCtx) breakLines(b *Box, pa *para, in inlineIn, pf *para) inlineOu
 					continue
 				}
 			}
+			if first && !trimmedTop && in.trim&TextBoxTrimStart != 0 && line.hasContent {
+				// CSS Inline 3 section 6.1: the line box starts at the text-box-edge
+				// of the block container's own font, so everything moves up by the
+				// distance from the line's top to that edge and the line is made
+				// again from there.
+				trimmedTop = true
+				if d, ok := st.TextBoxEdge.over(strutM); ok {
+					if amt := line.baseline - d; amt != 0 {
+						lineTop -= amt
+						openStack = append(openStack[:0], openSave...)
+						continue
+					}
+				}
+			}
 			break
+		}
+		if line.hasContent {
+			lastBase, lastH, haveLast = line.baseline, line.height, true
 		}
 		out.lines = c.p.fpool.appendKid(out.lines, line.frag)
 		if line.hasContent {
@@ -1045,6 +1064,16 @@ func (c *layoutCtx) breakLines(b *Box, pa *para, in inlineIn, pf *para) inlineOu
 			pa, i = real, j
 			st = b.Style
 			strutM = c.metricsFor(st)
+		}
+	}
+	if in.trim&TextBoxTrimEnd != 0 && haveLast {
+		// CSS Inline 3 section 6.1: the last line box ends at the text-box-edge.
+		st := b.Style
+		if real.blockSt != nil {
+			st = real.blockSt
+		}
+		if d, ok := st.TextBoxEdge.under(c.metricsFor(st)); ok {
+			y -= lastH - lastBase - d
 		}
 	}
 	out.height = y - in.y
