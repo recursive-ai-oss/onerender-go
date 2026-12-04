@@ -152,6 +152,31 @@ func hintBorderAttr(t onehtml.Node) (w int, present bool) {
 // applyHints applies the presentational attributes of an element.
 func applyHints(st *Style, n onehtml.Node, styles *onehtml.Styles, dpr float64) {
 	switch name := n.Name(); name {
+	case "hr":
+		// HTML Standard section 15.3.3 (the hr element): width, size and align.
+		if v, ok := n.Get("width"); ok && !authorSets(styles, n, propIs("width")) {
+			if px, isPct, ok := hintDimension(v); ok {
+				st.Width = PxLength(px)
+				if isPct {
+					st.Width = PercentLength(px)
+				}
+			}
+		}
+		if v, ok := n.Get("size"); ok && !authorSets(styles, n, propIs("height")) {
+			if px, _, ok := hintDimension(v); ok && px > 1 {
+				st.Height = PxLength(px - 2) // the two borders make up the rest
+			}
+		}
+		if v, ok := n.Get("align"); ok && !authorSets(styles, n, propPrefix("margin")) {
+			switch asciiLower(trimSpace(v)) {
+			case "left":
+				st.Margin[EdgeLeft], st.Margin[EdgeRight] = PxLength(0), Length{}
+			case "right":
+				st.Margin[EdgeLeft], st.Margin[EdgeRight] = Length{}, PxLength(0)
+			case "center":
+				st.Margin[EdgeLeft], st.Margin[EdgeRight] = Length{}, Length{}
+			}
+		}
 	case "table":
 		if v, ok := n.Get("cellspacing"); ok {
 			if px, isPct, ok := hintDimension(v); ok && !isPct && !authorSets(styles, n, propIs("border-spacing")) {

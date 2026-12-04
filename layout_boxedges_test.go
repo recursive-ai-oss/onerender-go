@@ -97,3 +97,13 @@ func TestImageAlignAttributeMiddleCentresOnBaseline(t *testing.T) {
 		t.Errorf("absmiddle and middle sit alike at %v", b.Y)
 	}
 }
+
+func TestHrPresentationalAttributes(t *testing.T) {
+	// width, size and align on hr (HTML Standard section 15.3.3): half the
+	// width, ten px in all, and pushed to the right edge.
+	p := newTestPage(t, `<body style="margin:0"><hr id=h size=10 width=50% align=right>`, 400, 300)
+	h := rectOf(t, p, "h")
+	if !near(h.W, 202) || !near(h.H, 10) || !near(h.X+h.W, 400) {
+		t.Errorf("hr is %v, want 202 x 10 at the right edge", h)
+	}
+}
