@@ -45,6 +45,14 @@ type PageBox struct {
 	// border paints in (A == 0 when it paints nothing).
 	Padding, Border [4]float64
 	BorderColor     Color
+	// BorderStyle is the style of each border side: top, right, bottom, left.
+	BorderStyle [4]BorderStyle
+	// Outline is the page box's outline, drawn outside its border edge (width
+	// 0 when none); OutlineStyle and OutlineColor say how.
+	Outline       float64
+	OutlineStyle  BorderStyle
+	OutlineColor  Color
+	OutlineOffset float64
 	// Area is the page area (the page box less its margins, border and
 	// padding) in the page's own coordinates, origin at the page box's
 	// top-left corner.
@@ -231,7 +239,7 @@ func (pg *paginator) context(i int, name string, blank bool) *PageBox {
 	def := [2]float64{pg.opts.Width, pg.opts.Height}
 	size := def
 	margin := [4]float64{pg.opts.Margin[0], pg.opts.Margin[1], pg.opts.Margin[2], pg.opts.Margin[3]}
-	var marginSet [4]bool
+	var marginSet, marginAuto [4]bool
 	for _, d := range decls {
 		switch d.name {
 		case "size":
@@ -252,7 +260,9 @@ func (pg *paginator) context(i int, name string, blank bool) *PageBox {
 			} else if e, ok := expandEdges(d.value); ok {
 				for k := 0; k < 4; k++ {
 					if v, ok := pageMarginValue(e[k], size, Edge(k)); ok {
-						margin[k], marginSet[k] = v, true
+						margin[k], marginSet[k], marginAuto[k] = v, true, false
+					} else if trimSpace(e[k]) == "auto" {
+						margin[k], marginSet[k], marginAuto[k] = 0, true, true
 					}
 				}
 			}
@@ -265,7 +275,9 @@ func (pg *paginator) context(i int, name string, blank bool) *PageBox {
 							margin[j], marginSet[j] = v, true
 						}
 					} else if v, ok := pageMarginValue(trimSpace(d.value), size, Edge(j)); ok {
-						margin[j], marginSet[j] = v, true
+						margin[j], marginSet[j], marginAuto[j] = v, true, false
+					} else if trimSpace(d.value) == "auto" {
+						margin[j], marginSet[j], marginAuto[j] = 0, true, true
 					}
 				}
 			}
@@ -276,8 +288,46 @@ func (pg *paginator) context(i int, name string, blank bool) *PageBox {
 		}
 	}
 	pb.Size = size
-	pb.Margin = margin
 	pg.pageBoxEdges(pb, decls, size)
+	// A width or height on the page context sizes the page area, and auto
+	// margins share what is left (CSS Paged Media 3 section 3.3, with the
+	// rules of CSS 2.2 sections 10.3.3 and 10.6.3). Without a size, auto
+	// margins are zero.
+	for axis := 0; axis < 2; axis++ {
+		first, second := 3, 1
+		name := "width"
+		if axis == 1 {
+			first, second, name = 0, 2, "height"
+		}
+		avail := size[axis] - pb.Border[first] - pb.Border[second] - pb.Padding[first] - pb.Padding[second]
+		v, ok := lastDecl(decls, name)
+		var used float64
+		if ok {
+			if l, lok := ParseLength(pageFontRelative(v)); lok && (l.Kind == LengthPx || l.Kind == LengthPercent || l.Kind == LengthCalc) {
+				used = math.Max(0, l.Resolve(size[axis]))
+			} else {
+				ok = false
+			}
+		}
+		if !ok {
+			continue
+		}
+		rest := avail - used
+		switch {
+		case marginAuto[first] && marginAuto[second]:
+			margin[first], margin[second] = math.Max(0, rest/2), math.Max(0, rest/2)
+		case marginAuto[first]:
+			margin[first] = math.Max(0, rest-margin[second])
+		case marginAuto[second]:
+			margin[second] = math.Max(0, rest-margin[first])
+		default:
+			// Over-constrained: the page box is resized to fit its content
+			// box and margins (the containing block of the page is "resized").
+			pb.Size[axis] = margin[first] + margin[second] + pb.Border[first] + pb.Border[second] + pb.Padding[first] + pb.Padding[second] + used
+			size[axis] = pb.Size[axis]
+		}
+	}
+	pb.Margin = margin
 	var inset [4]float64
 	for k := range inset {
 		inset[k] = margin[k] + pb.Border[k] + pb.Padding[k]
@@ -295,6 +345,9 @@ func (pg *paginator) context(i int, name string, blank bool) *PageBox {
 func (pg *paginator) pageBoxEdges(pb *PageBox, decls []pageDecl, size [2]float64) {
 	sides := [4]string{"top", "right", "bottom", "left"}
 	var style [4]bool
+	var bstyle [4]BorderStyle
+	var ow, ooff float64 = 3, 0
+	ostyle, ocolor, haveOColor := BorderNone, Color{}, false
 	color, haveColor := Color{0, 0, 0, 1}, false
 	textColor := Color{0, 0, 0, 1}
 	for _, d := range decls {
@@ -323,7 +376,8 @@ func (pg *paginator) pageBoxEdges(pb *PageBox, decls []pageDecl, size [2]float64
 		case "border-style":
 			if e, ok := expandEdges(v); ok {
 				for k := 0; k < 4; k++ {
-					style[k] = asciiLower(e[k]) != "none" && asciiLower(e[k]) != "hidden"
+					bstyle[k] = borderStyleWord(e[k])
+					style[k] = bstyle[k] != BorderNone && bstyle[k] != BorderHidden
 				}
 			}
 		case "border-color":
@@ -332,7 +386,7 @@ func (pg *paginator) pageBoxEdges(pb *PageBox, decls []pageDecl, size [2]float64
 			}
 		case "border":
 			var w float64 = 3
-			st, hasStyle := false, false
+			st, hasStyle, bs := false, false, BorderNone
 			for _, tok := range splitTokens(v) {
 				if n, ok := borderWidthValue(tok); ok {
 					w = n
@@ -341,14 +395,39 @@ func (pg *paginator) pageBoxEdges(pb *PageBox, decls []pageDecl, size [2]float64
 				} else {
 					switch asciiLower(tok) {
 					case "none", "hidden":
-						hasStyle, st = true, false
+						hasStyle, st, bs = true, false, BorderNone
 					case "solid", "dotted", "dashed", "double", "groove", "ridge", "inset", "outset":
-						hasStyle, st = true, true
+						hasStyle, st, bs = true, true, borderStyleWord(tok)
 					}
 				}
 			}
 			for k := 0; k < 4; k++ {
-				style[k], pb.Border[k] = st && hasStyle, w
+				style[k], pb.Border[k], bstyle[k] = st && hasStyle, w, bs
+			}
+		case "outline":
+			ostyle = BorderNone
+			for _, tok := range splitTokens(v) {
+				if n, ok := borderWidthValue(tok); ok {
+					ow = n
+				} else if c, ok := authorColor(tok); ok {
+					ocolor, haveOColor = c, true
+				} else if bs := borderStyleWord(tok); bs != BorderNone {
+					ostyle = bs
+				}
+			}
+		case "outline-width":
+			if n, ok := borderWidthValue(v); ok {
+				ow = n
+			}
+		case "outline-style":
+			ostyle = borderStyleWord(v)
+		case "outline-color":
+			if c, ok := authorColor(v); ok {
+				ocolor, haveOColor = c, true
+			}
+		case "outline-offset":
+			if l, ok := boxLength(v, 16); ok && l.Kind == LengthPx {
+				ooff = l.Px
 			}
 		default:
 			for k, s := range sides {
@@ -380,6 +459,19 @@ func (pg *paginator) pageBoxEdges(pb *PageBox, decls []pageDecl, size [2]float64
 			pb.BorderColor = color
 		} else {
 			pb.BorderColor = textColor
+		}
+		for k := range bstyle {
+			if style[k] && bstyle[k] == BorderNone {
+				bstyle[k] = BorderSolid
+			}
+		}
+		pb.BorderStyle = bstyle
+	}
+	if ostyle != BorderNone && ostyle != BorderHidden && ow > 0 {
+		pb.Outline, pb.OutlineStyle, pb.OutlineOffset = ow, ostyle, ooff
+		pb.OutlineColor = textColor
+		if haveOColor {
+			pb.OutlineColor = ocolor
 		}
 	}
 }
@@ -851,6 +943,21 @@ func (pg *paginator) decorate() {
 			}
 		}
 	}
+	// Other counters live on the root element's scope: its counter-reset and
+	// counter-set start them, and each page's counter-increment adds to them.
+	named := map[string]int{}
+	if p.rootBox != nil && int(p.rootBox.Node) < len(t.nodes) {
+		if st := t.nodes[p.rootBox.Node].style; st != nil {
+			for _, list := range [2]string{st.CounterReset, st.CounterSet} {
+				for _, op := range parseCounterOps(list) {
+					if op.name != "page" {
+						named[op.name] = op.val
+					}
+				}
+			}
+		}
+	}
+	perPage := make([]map[string]int, len(pages))
 	cur := 0
 	for i, pb := range pages {
 		for _, e := range events {
@@ -872,6 +979,41 @@ func (pg *paginator) decorate() {
 		}
 		cur += inc
 		pb.Number = cur
+		// A counter reset in the page context lives only for that page and
+		// hides the document's; one only incremented carries on from page to
+		// page (CSS Paged Media 3 section 6.1).
+		local := make(map[string]int, len(named))
+		for k, v := range named {
+			local[k] = v
+		}
+		reset := map[string]bool{}
+		for _, prop := range [2]string{"counter-reset", "counter-set"} {
+			if v, ok := lastDecl(pb.style.decls, prop); ok {
+				for _, op := range parseCounterOps(v) {
+					if op.name != "page" {
+						local[op.name] = op.val
+						reset[op.name] = true
+					}
+				}
+			}
+		}
+		if v, ok := lastDecl(pb.style.decls, "counter-increment"); ok {
+			for _, op := range parseCounterOps(v) {
+				if op.name != "page" {
+					d := 1
+					if op.hasVal {
+						d = op.val
+					}
+					local[op.name] += d
+					if !reset[op.name] {
+						named[op.name] += d
+					}
+				}
+			}
+		}
+		if len(local) > 0 {
+			perPage[i] = local
+		}
 	}
 	painted := pg.paintedPages()
 	for i, pb := range pages {
@@ -880,7 +1022,7 @@ func (pg *paginator) decorate() {
 	strs := pg.collectStrings()
 	carry := map[string]string{}
 	for i, pb := range pages {
-		ev := &pageEval{number: pb.Number, pages: len(pages), strs: map[string]string{}}
+		ev := &pageEval{number: pb.Number, pages: len(pages), strs: map[string]string{}, counters: perPage[i]}
 		onPage := map[string][]strAssign{}
 		for _, a := range strs {
 			if a.page == i {
@@ -1107,4 +1249,29 @@ func (pg *paginator) paintedPages() []bool {
 		}
 	}
 	return out
+}
+
+// borderStyleWord reads a border-style keyword; anything else is none.
+func borderStyleWord(v string) BorderStyle {
+	switch asciiLower(trimSpace(v)) {
+	case "hidden":
+		return BorderHidden
+	case "solid":
+		return BorderSolid
+	case "dotted":
+		return BorderDotted
+	case "dashed":
+		return BorderDashed
+	case "double":
+		return BorderDouble
+	case "groove":
+		return BorderGroove
+	case "ridge":
+		return BorderRidge
+	case "inset":
+		return BorderInset
+	case "outset":
+		return BorderOutset
+	}
+	return BorderNone
 }

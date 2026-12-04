@@ -970,7 +970,7 @@ func (q *painter) buildContext(f *Fragment, ox, oy float64, sc *scopeNode, dst *
 			continue
 		}
 		st := cb.Style
-		isSC := establishesStackingContext(st, false)
+		isSC := boxEstablishesStackingContext(cb)
 		if isSC || st.Position != PositionStatic {
 			if w := q.deeperContext(cb); w != NoNode {
 				if q.deferred == nil {
@@ -1057,7 +1057,7 @@ func (q *painter) deeperContext(b *Box) NodeID {
 			}
 			continue
 		}
-		if a.Style != nil && establishesStackingContext(a.Style, false) {
+		if a.Style != nil && boxEstablishesStackingContext(a) {
 			return a.Node
 		}
 	}
@@ -1068,7 +1068,7 @@ func (q *painter) deeperContext(b *Box) NodeID {
 // into the lists of its z-index tier (CSS 2.2 Appendix E steps 3, 8 and 9).
 func (q *painter) addEnt(c *Fragment, px, py float64, sc *scopeNode, ls *scLists2) {
 	st := c.Box.Style
-	isSC := establishesStackingContext(st, false)
+	isSC := boxEstablishesStackingContext(c.Box)
 	e := scEnt{f: c, ox: px, oy: py, z: st.ZIndex, order: q.order, sc: sc, pseudo: !isSC}
 	if !st.ZIndexSet || !isSC {
 		e.z = 0

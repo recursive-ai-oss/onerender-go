@@ -448,6 +448,11 @@ func isScrollContainer(st *Style) bool {
 
 // crossWidthOf is the border-box width of a column item before stretching:
 // its specified width, or its fit-content width.
+//
+// In a wrapping container an item that would stretch still has a content-based
+// hypothetical cross size: the lines are sized from those and share the
+// container's free cross space afterwards (CSS Flexbox 1 section 9.4 step 7
+// and section 9.6 step 15, align-content: stretch).
 func (fx *flexRun) crossWidthOf(it *flexItem) float64 {
 	st, c := it.st, fx.c
 	bp := it.e.bpH()
@@ -456,7 +461,7 @@ func (fx *flexRun) crossWidthOf(it *flexItem) float64 {
 	switch {
 	case it.okC:
 		w = it.specC
-	case it.stretch:
+	case it.stretch && fx.st.Flex.Wrap == FlexWrapNowrap:
 		w = avail
 	case it.replaced:
 		w, _ = c.replacedSize(it.box, &it.e, fx.in.contentW, fx.in.cbH, fx.in.cbHDef)
