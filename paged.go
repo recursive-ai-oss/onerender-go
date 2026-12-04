@@ -833,6 +833,21 @@ func (pg *paginator) decorate() {
 			}
 		}
 	}
+	// Other counters live on the root element's scope: its counter-reset and
+	// counter-set start them, and each page's counter-increment adds to them.
+	named := map[string]int{}
+	if p.rootBox != nil && int(p.rootBox.Node) < len(t.nodes) {
+		if st := t.nodes[p.rootBox.Node].style; st != nil {
+			for _, list := range [2]string{st.CounterReset, st.CounterSet} {
+				for _, op := range parseCounterOps(list) {
+					if op.name != "page" {
+						named[op.name] = op.val
+					}
+				}
+			}
+		}
+	}
+	perPage := make([]map[string]int, len(pages))
 	cur := 0
 	for i, pb := range pages {
 		for _, e := range events {
@@ -854,6 +869,23 @@ func (pg *paginator) decorate() {
 		}
 		cur += inc
 		pb.Number = cur
+		if v, ok := lastDecl(pb.style.decls, "counter-increment"); ok {
+			for _, op := range parseCounterOps(v) {
+				if op.name != "page" {
+					d := 1
+					if op.hasVal {
+						d = op.val
+					}
+					named[op.name] += d
+				}
+			}
+		}
+		if len(named) > 0 {
+			perPage[i] = make(map[string]int, len(named))
+			for k, v := range named {
+				perPage[i][k] = v
+			}
+		}
 	}
 	painted := pg.paintedPages()
 	for i, pb := range pages {
@@ -862,7 +894,7 @@ func (pg *paginator) decorate() {
 	strs := pg.collectStrings()
 	carry := map[string]string{}
 	for i, pb := range pages {
-		ev := &pageEval{number: pb.Number, pages: len(pages), strs: map[string]string{}}
+		ev := &pageEval{number: pb.Number, pages: len(pages), strs: map[string]string{}, counters: perPage[i]}
 		onPage := map[string][]strAssign{}
 		for _, a := range strs {
 			if a.page == i {

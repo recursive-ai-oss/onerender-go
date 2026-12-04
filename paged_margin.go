@@ -368,7 +368,9 @@ func (pg *paginator) buildMarginBoxes(pb *PageBox, ev *pageEval) {
 				}
 			}
 		}
-		mi := &mbInfo{name: name, decls: append(all, decls...), text: evalPageContent(items, ev), valign: "middle"}
+		mi := &mbInfo{name: name, decls: append(all, decls...), valign: "middle"}
+		qv, _ := lastDecl(mi.decls, "quotes")
+		mi.text = evalPageContent(items, ev, qv)
 		mi.fs = pg.fontSizeOf(mi.decls)
 		if i := strings.Index(defaultBoxDecls(name), "vertical-align:"); i >= 0 {
 			mi.valign = strings.TrimSuffix(defaultBoxDecls(name)[i+len("vertical-align:"):], ";")
@@ -669,7 +671,7 @@ func (pg *paginator) measureBox(decls, text string, w float64) mbDoc {
 		}
 	}
 	if mp == nil || text == "" {
-		html := "<!doctype html><html style=\"" + escapeAttr(pg.rootInherit()) + "\"><body style=\"margin:0;padding:0\"><div style=\"" + escapeAttr(decls) + "\">" + escapeText(text) + "</div></body></html>"
+		html := "<!doctype html><meta charset=\"utf-8\"><html style=\"" + escapeAttr(pg.rootInherit()) + "\"><body style=\"margin:0;padding:0\"><div style=\"" + escapeAttr(decls) + "\">" + escapeText(text) + "</div></body></html>"
 		doc, err := onehtml.ParseBytes([]byte(html))
 		if err != nil {
 			return mbDoc{}
