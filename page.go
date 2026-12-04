@@ -566,6 +566,21 @@ func (p *Page) Rects(id NodeID) []Rect {
 	if p.tree.Kind(id) != NodeElement || int(id) >= len(p.fragIndex()) {
 		return nil
 	}
+	frs := p.fragIndex()[id]
+	if culledInline(frs) {
+		if p.tree.Tag(id) == "wbr" {
+			return nil
+		}
+		if out := p.itemRects(nil, frs); len(out) > 0 {
+			return out
+		}
+	}
+	return p.pieceRects(id)
+}
+
+// pieceRects returns the border box of each fragment of an element, a line
+// piece at a time for an inline box.
+func (p *Page) pieceRects(id NodeID) []Rect {
 	var out []Rect
 	for _, fr := range p.fragIndex()[id] {
 		if fr.text {
@@ -589,7 +604,14 @@ func (p *Page) shifted(fr fragRect) Rect {
 // BoundingClientRect returns the union of an element's fragment rectangles
 // (CSSOM View getBoundingClientRect) and whether the element has a box.
 func (p *Page) BoundingClientRect(id NodeID) (Rect, bool) {
-	rs := p.Rects(id)
+	// The bounding box comes from the line pieces, not from the item
+	// rectangles of an inline box without a box fragment: a text item of a
+	// nested element in a larger font does not grow it (observed in browsers).
+	p.Layout()
+	if p.tree.Kind(id) != NodeElement || int(id) >= len(p.fragIndex()) {
+		return Rect{}, false
+	}
+	rs := p.pieceRects(id)
 	if len(rs) == 0 {
 		return Rect{}, false
 	}
@@ -609,8 +631,34 @@ func (p *Page) TextRects(id NodeID) []Rect {
 		return nil
 	}
 	var out []Rect
+	var q *painter
 	for _, fr := range p.fragIndex()[id] {
-		out = append(out, p.shifted(fr))
+		r := p.shifted(fr)
+		out = append(out, r)
+		if fr.f.Kind != FragText || fr.f.Box == nil || fr.f.Box.Style.Paint.TextOverflow == "" && fr.f.parent == nil {
+			continue
+		}
+		// A line that text-overflow shortens reports the kept part of the text
+		// as a rectangle of its own after the whole text (observed in
+		// browsers).
+		if q == nil {
+			q = &painter{p: p}
+		}
+		if cut, ok := q.ellipsisCut(fr.f); ok && !cut.hide {
+			room, kept := cut.room, 0.0
+		runs:
+			for _, run := range fr.f.Runs {
+				for _, a := range run.Advances {
+					if kept+a > room+1e-6 {
+						break runs
+					}
+					kept += a
+				}
+			}
+			if kept < r.W {
+				out = append(out, Rect{r.X, r.Y, kept, r.H})
+			}
+		}
 	}
 	return out
 }

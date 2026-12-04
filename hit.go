@@ -56,6 +56,11 @@ type hitClip struct {
 	r   Rect
 	rad [4][2]float64
 	inv affine // from the page to the space r lives in
+	// shape, when set, is a clip-path outline as polylines in the same space
+	// as r; a point outside it does not hit the clipped box or its
+	// descendants (CSS Masking 1 section 5.1).
+	shape   [][]shapePt
+	evenOdd bool
 }
 
 type hitItem struct {
@@ -163,6 +168,12 @@ func (w *hitWalk) hits(it *hitItem, x, y float64) bool {
 	for _, ci := range it.clips {
 		c := &w.list.clips[ci]
 		lx, ly := c.inv.apply(x, y)
+		if c.shape != nil {
+			if !inShape(c.shape, c.evenOdd, lx, ly) {
+				return false
+			}
+			continue
+		}
 		if !inRoundedRect(c.r, c.rad, lx, ly) {
 			return false
 		}
@@ -312,6 +323,14 @@ func (w *hitWalk) buildContext(f *Fragment, ox, oy float64, mat affine, clips []
 	skipOf := func(st *Style) bool { return st.Pointer == PointerEventsNone || st.Visible != VisibilityVisible }
 	*dst = append(*dst, mk(f.Node, Rect{x, y, f.W, f.H}, w.radii(f), clips, f.Box != nil && skipOf(f.Box.Style)))
 	ownClips := clips
+	if f.Box != nil && !isRoot && f.Kind == FragBox {
+		// clip-path clips the box itself too, so its own item is added after
+		// the clip joins the chain.
+		if cl := w.addShapeClip(f, x, y, inv, clips); len(cl) != len(clips) {
+			clips, ownClips = cl, cl
+			(*dst)[len(*dst)-1].clips = cl
+		}
+	}
 	if f.Box != nil && clipsContent(f) && !isRoot {
 		ownClips = w.addClip(f, x, y, inv, clips)
 	}
@@ -546,60 +565,227 @@ func (p *Page) CaretFromPoint(x, y float64) (Caret, bool) {
 		return Caret{}, false
 	}
 	gx, gy := x, y
-	best := caretCand{dy: math.Inf(1), dx: math.Inf(1)}
-	if int(el) < len(p.fragIndex()) {
-		type fr struct {
-			f      *Fragment
-			ax, ay float64
-			depth  int
+	// The element under the point decides the text unless it has none of its
+	// own, as the body does when the point lies beside or between paragraphs:
+	// then the block child whose margin box reaches the point (the last one
+	// past the end) is searched in turn, the point's x playing no part in the
+	// choice (observed in browsers).
+	text := el
+	best := p.nearestText(text, gx, gy)
+	for depth := 0; best.f == nil && depth < 64; depth++ {
+		next := p.blockChildAt(text, gy)
+		if next == NoNode {
+			break
 		}
-		var stack []fr
-		for _, r := range p.fragIndex()[el] {
-			if !r.text && (r.f.Kind == FragBox || r.f.Kind == FragInline) {
-				sdx, sdy := p.fragShift(r.f)
-				stack = append(stack, fr{r.f, r.r.X + sdx, r.r.Y + sdy, 0})
-			}
-		}
-		visited := 0
-		for len(stack) > 0 && visited < 1<<16 {
-			cur := stack[len(stack)-1]
-			stack = stack[:len(stack)-1]
-			visited++
-			for _, c := range cur.f.Children {
-				cx, cy := cur.ax+c.X, cur.ay+c.Y
-				switch c.Kind {
-				case FragText:
-					dy := 0.0
-					if gy < cy {
-						dy = cy - gy
-					} else if gy >= cy+c.H {
-						dy = gy - (cy + c.H)
-					}
-					dx := 0.0
-					if gx < cx {
-						dx = cx - gx
-					} else if gx > cx+c.W {
-						dx = gx - (cx + c.W)
-					}
-					if c.Box != nil && c.Box.Style.WritingMode.Vertical() {
-						// Lines stack along x here, so the line comes first.
-						dx, dy = dy, dx
-					}
-					if dy < best.dy || dy == best.dy && dx < best.dx {
-						best = caretCand{f: c, ax: cx, ay: cy, dy: dy, dx: dx}
-					}
-				case FragLine, FragInline:
-					if cur.depth < 64 {
-						stack = append(stack, fr{c, cx, cy, cur.depth + 1})
-					}
-				}
-			}
-		}
+		text = next
+		best = p.nearestText(text, gx, gy)
 	}
 	if best.f == nil {
 		return Caret{Element: el}, true
 	}
-	return p.caretInText(best.f, textAlong(best.f, gx-best.ax, gy-best.ay)), true
+	return p.caretInLine(best, gx, gy), true
+}
+
+// nearestText finds the text fragment of an element's own lines nearest to a
+// point: the closest line first, then the closest piece along it.
+func (p *Page) nearestText(el NodeID, gx, gy float64) caretCand {
+	best := caretCand{dy: math.Inf(1), dx: math.Inf(1)}
+	if int(el) >= len(p.fragIndex()) {
+		return best
+	}
+	type fr struct {
+		f      *Fragment
+		ax, ay float64
+		depth  int
+	}
+	var stack []fr
+	for _, r := range p.fragIndex()[el] {
+		if !r.text && (r.f.Kind == FragBox || r.f.Kind == FragInline) {
+			sdx, sdy := p.fragShift(r.f)
+			stack = append(stack, fr{r.f, r.r.X + sdx, r.r.Y + sdy, 0})
+		}
+	}
+	visited := 0
+	for len(stack) > 0 && visited < 1<<16 {
+		cur := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		visited++
+		for _, c := range cur.f.Children {
+			cx, cy := cur.ax+c.X, cur.ay+c.Y
+			switch c.Kind {
+			case FragText:
+				dy := 0.0
+				if gy < cy {
+					dy = cy - gy
+				} else if gy >= cy+c.H {
+					dy = gy - (cy + c.H)
+				}
+				dx := 0.0
+				if gx < cx {
+					dx = cx - gx
+				} else if gx > cx+c.W {
+					dx = gx - (cx + c.W)
+				}
+				if c.Box != nil && c.Box.Style.WritingMode.Vertical() {
+					// Lines stack along x here, so the line comes first.
+					dx, dy = dy, dx
+				}
+				if dy < best.dy || dy == best.dy && dx < best.dx {
+					best = caretCand{f: c, ax: cx, ay: cy, dy: dy, dx: dx}
+				}
+			case FragLine, FragInline:
+				if cur.depth < 64 {
+					stack = append(stack, fr{c, cx, cy, cur.depth + 1})
+				}
+			}
+		}
+	}
+	return best
+}
+
+// blockChildAt returns the in-flow block child of an element whose margin box
+// reaches y, the last child when y lies below them all and the first above
+// them; NoNode when the element has no block children.
+func (p *Page) blockChildAt(el NodeID, y float64) NodeID {
+	if int(el) >= len(p.fragIndex()) {
+		return NoNode
+	}
+	for _, r := range p.fragIndex()[el] {
+		if r.text || r.f.Kind != FragBox {
+			continue
+		}
+		sdx, sdy := p.fragShift(r.f)
+		ay := r.r.Y + sdy
+		_ = sdx
+		pick := NoNode
+		stack := []*Fragment{r.f}
+		offs := []float64{ay}
+		for len(stack) > 0 {
+			f, fy := stack[len(stack)-1], offs[len(offs)-1]
+			stack, offs = stack[:len(stack)-1], offs[:len(offs)-1]
+			for _, c := range f.Children {
+				if c.Kind == FragColumn {
+					stack = append(stack, c)
+					offs = append(offs, fy+c.Y)
+					continue
+				}
+				if c.Kind != FragBox || c.Node == NoNode || c.Box == nil {
+					continue
+				}
+				st := c.Box.Style
+				if st.Float != FloatNone || st.Position == PositionAbsolute || st.Position == PositionFixed {
+					continue
+				}
+				top, bot := fy+c.Y, fy+c.Y+c.H
+				if m := st.Margin[EdgeTop]; m.Kind == LengthPx {
+					top -= m.Px
+				}
+				if m := st.Margin[EdgeBottom]; m.Kind == LengthPx {
+					bot += m.Px
+				}
+				if pick == NoNode {
+					pick = c.Node
+				} else if y >= top {
+					pick = c.Node
+				}
+				if y < bot {
+					return pick
+				}
+			}
+		}
+		return pick
+	}
+	return NoNode
+}
+
+// caretInLine maps a point to a caret in the line of its nearest text piece.
+// A point beyond the visual ends of the line gets the logical start or end
+// of the line's text, whichever the paragraph's direction puts on that side;
+// within the line it is the nearest character boundary of the nearest piece.
+func (p *Page) caretInLine(best caretCand, gx, gy float64) Caret {
+	line := best.f.parent
+	lx, ly := best.ax-best.f.X, best.ay-best.f.Y
+	for line != nil && line.Kind != FragLine {
+		lx -= line.X
+		ly -= line.Y
+		line = line.parent
+	}
+	one := func() Caret { return p.caretInText(best.f, textAlong(best.f, gx-best.ax, gy-best.ay)) }
+	if line == nil || best.f.Box == nil || best.f.Box.Style.WritingMode.Vertical() {
+		return one()
+	}
+	// The visual extent of the line's text and the pieces at its two ends.
+	type leaf struct {
+		f  *Fragment
+		ax float64
+	}
+	var leaves []leaf
+	type ent struct {
+		f  *Fragment
+		ax float64
+	}
+	stack := []ent{{line, lx}}
+	for len(stack) > 0 && len(leaves) < 1<<14 {
+		e := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		for _, c := range e.f.Children {
+			switch c.Kind {
+			case FragText:
+				leaves = append(leaves, leaf{c, e.ax + c.X})
+			case FragInline:
+				stack = append(stack, ent{c, e.ax + c.X})
+			}
+		}
+	}
+	if len(leaves) == 0 {
+		return one()
+	}
+	minX, maxX := math.Inf(1), math.Inf(-1)
+	for _, l := range leaves {
+		minX = math.Min(minX, l.ax)
+		maxX = math.Max(maxX, l.ax+l.f.W)
+	}
+	left := gx < minX
+	above, below := gy < ly, gy >= ly+line.H
+	if !left && gx <= maxX && !above && !below {
+		return one()
+	}
+	rtl := best.f.Box.Style.Direction == DirectionRTL
+	// The logical end is at the right edge of a left-to-right line and the
+	// left edge of a right-to-left one. A point above the first line is at the
+	// start of the text and one below the last line at its end.
+	wantEnd := left == rtl
+	if above || below {
+		wantEnd = below
+	}
+	var pick Caret
+	have := false
+	for _, l := range leaves {
+		if l.f.Box == nil || l.f.Box.Style == nil {
+			continue
+		}
+		for _, edge := range [2]float64{0, l.f.W} {
+			c := p.caretInText(l.f, edge)
+			if !c.InText {
+				continue
+			}
+			if !have || wantEnd && caretAfter(c, pick) || !wantEnd && caretAfter(pick, c) {
+				pick, have = c, true
+			}
+		}
+	}
+	if !have {
+		return one()
+	}
+	return pick
+}
+
+// caretAfter reports whether caret a comes after b in document order.
+func caretAfter(a, b Caret) bool {
+	if a.Text != b.Text {
+		return a.Text > b.Text
+	}
+	return a.Offset > b.Offset
 }
 
 type caretCand struct {
@@ -782,4 +968,71 @@ func (hp *hitPool) putLists(l *scLists) {
 	}
 	l.neg, l.zero, l.pos = l.neg[:0], l.zero[:0], l.pos[:0]
 	hp.lists = append(hp.lists, l)
+}
+
+// addShapeClip adds the clip-path of a box to the clip chain: the outline of
+// an inset(), circle(), ellipse(), polygon(), path() or shape() against its
+// reference box, or the reference box itself. A reference to an SVG clipPath
+// does not clip hits.
+func (w *hitWalk) addShapeClip(f *Fragment, x, y float64, inv affine, chain []int) []int {
+	c := f.Box.Style.Paint.Clip
+	if c == nil || c.Kind == ClipShapeNone || c.Kind == ClipShapeURL {
+		return chain
+	}
+	st := f.Box.Style
+	ref := Rect{x, y, f.W, f.H}
+	switch c.Box {
+	case AreaPadding:
+		l, t := borderUsed(st, EdgeLeft), borderUsed(st, EdgeTop)
+		ref = Rect{x + l, y + t, f.W - l - borderUsed(st, EdgeRight), f.H - t - borderUsed(st, EdgeBottom)}
+	case AreaContent:
+		ref = Rect{x + f.padL, y + f.padT, f.contW, f.contH}
+	}
+	var pb PathBuilder
+	if c.Kind == ClipShapeBox {
+		pb.MoveTo(ref.X, ref.Y)
+		pb.LineTo(ref.X+ref.W, ref.Y)
+		pb.LineTo(ref.X+ref.W, ref.Y+ref.H)
+		pb.LineTo(ref.X, ref.Y+ref.H)
+		pb.Close()
+	} else if !clipShapePath(&pb, c, ref) {
+		return chain
+	}
+	figs, _ := flattenPath(pb.P)
+	hc := hitClip{r: pb.P.Bounds(), inv: inv, shape: figs, evenOdd: c.EvenOdd}
+	if hc.shape == nil {
+		hc.shape = [][]shapePt{}
+	}
+	w.list.clips = append(w.list.clips, hc)
+	out := make([]int, len(chain)+1)
+	copy(out, chain)
+	out[len(chain)] = len(w.list.clips) - 1
+	return out
+}
+
+// inShape reports whether a point lies inside polylines under the non-zero or
+// even-odd winding rule. Every figure is closed implicitly.
+func inShape(figs [][]shapePt, evenOdd bool, x, y float64) bool {
+	wind := 0
+	for _, fig := range figs {
+		n := len(fig)
+		for i := 0; i < n; i++ {
+			a, b := fig[i], fig[(i+1)%n]
+			if (a.y <= y) == (b.y <= y) {
+				continue
+			}
+			t := (y - a.y) / (b.y - a.y)
+			if a.x+t*(b.x-a.x) > x {
+				if b.y > a.y {
+					wind++
+				} else {
+					wind--
+				}
+			}
+		}
+	}
+	if evenOdd {
+		return wind&1 != 0
+	}
+	return wind != 0
 }

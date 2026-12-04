@@ -213,6 +213,16 @@ func (p *Page) styleFrom(n onehtml.Node, cs *onehtml.ComputedStyle, parent NodeI
 	fixFlexBasis(st, cs, p.opts.Width, p.opts.Height)
 	applyHints(st, n, p.styles, p.opts.DevicePixelRatio)
 	applyNative(st, cs, n, p.styles)
+	if st.Display == DisplayRubyText && ps != nil {
+		// A ruby annotation is set at half the size of its base and centred
+		// over it (CSS Ruby 1 section 3.1; browsers' default sheets).
+		if !authorSets(p.styles, n, propIs("font-size")) {
+			st.FontSize = ps.FontSize / 2
+		}
+		if !authorSets(p.styles, n, propIs("text-align")) {
+			st.TextAlign = TextAlignCenter
+		}
+	}
 	fixWebkitAlign(st, cs, ps, p.styles, n)
 	if st.TextAlign == TextAlignMatchParent {
 		// match-parent is the parent's alignment. Browsers keep start and end
