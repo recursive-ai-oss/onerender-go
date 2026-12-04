@@ -22,7 +22,7 @@ func (c *layoutCtx) tableCellMeasure(m *tblModel, pctBasis float64) {
 		if cl.measured && cl.rawMn == mn && cl.rawMx == mx && cl.basis == pctBasis && cl.styleVer == cl.box.ver {
 			continue // same content widths under the same style: the constraints stand
 		}
-		cl.fixedW, cl.pct = -1, -1
+		cl.fixedW, cl.pct, cl.pctBP = -1, -1, 0
 		st := cl.box.Style
 		e := resolveEdges(st, pctBasis)
 		if cl.box.bordOv != nil {
@@ -41,6 +41,9 @@ func (c *layoutCtx) tableCellMeasure(m *tblModel, pctBasis float64) {
 			cl.fixedW = math.Max(v, bp)
 		case w.Kind == LengthPercent:
 			cl.pct = math.Max(w.Pct, 0)
+			if st.BoxSizing != BoxSizingBorder {
+				cl.pctBP = bp
+			}
 		}
 		cl.minW, cl.maxW = 0, math.Inf(1)
 		if l := st.MinWidth; l.Kind == LengthPx || l.Kind == LengthCalc && !l.HasPercent() {
@@ -349,6 +352,7 @@ func (c *layoutCtx) fixedLayoutColumns(m *tblModel, avail float64) (w []float64,
 	w = make([]float64, n)
 	spec := make([]float64, n) // -1 unspecified
 	pct := make([]float64, n)
+	pctBP := make([]float64, n)
 	for j := range spec {
 		spec[j], pct[j] = -1, -1
 		if cc := m.cols[j]; !cc.collapsed {
@@ -382,6 +386,7 @@ func (c *layoutCtx) fixedLayoutColumns(m *tblModel, avail float64) (w []float64,
 				spec[j] = cl.fixedW / float64(cl.cs)
 			} else {
 				pct[j] = cl.pct / float64(cl.cs)
+				pctBP[j] = cl.pctBP / float64(cl.cs)
 			}
 		}
 	}
@@ -400,7 +405,10 @@ func (c *layoutCtx) fixedLayoutColumns(m *tblModel, avail float64) (w []float64,
 	}
 	for j := 0; j < n; j++ {
 		if pct[j] >= 0 && !m.cols[j].collapsed {
-			w[j] = float64(pct[j]*avail) / 100
+			// A content-box percentage width adds the cell's padding and
+			// borders to the share of the table (CSS 2.2 section 17.5.2.1
+			// leaves the unit open; observed in browsers).
+			w[j] = float64(pct[j]*avail)/100 + pctBP[j]
 		}
 	}
 	var pctPx float64

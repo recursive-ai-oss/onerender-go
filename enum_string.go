@@ -609,6 +609,28 @@ func (v TextAutospace) String() string {
 	return "TextAutospace(" + strconv.FormatInt(int64(v), 10) + ")"
 }
 
+var textBoxMetricNames = [...]string{"text-box-text", "text-box-cap", "text-box-ex", "text-box-alphabetic", "text-box-leading"}
+
+// String returns the keyword the value stands for, as CSS or the DOM spells it,
+// or TextBoxMetric(n) for a value outside the enumeration.
+func (v TextBoxMetric) String() string {
+	if int64(v) >= 0 && int64(v) < int64(len(textBoxMetricNames)) {
+		return textBoxMetricNames[v]
+	}
+	return "TextBoxMetric(" + strconv.FormatInt(int64(v), 10) + ")"
+}
+
+var textBoxTrimNames = [...]string{"start", "end", "both"}
+
+// String returns the keyword the value stands for, as CSS or the DOM spells it,
+// or TextBoxTrim(n) for a value outside the enumeration.
+func (v TextBoxTrim) String() string {
+	if int64(v) >= 1 && int64(v) < 4 {
+		return textBoxTrimNames[int64(v)-1]
+	}
+	return "TextBoxTrim(" + strconv.FormatInt(int64(v), 10) + ")"
+}
+
 var textCombineUprightNames = [...]string{"none", "all", "digits2", "digits3", "digits4"}
 
 // String returns the keyword the value stands for, as CSS or the DOM spells it,

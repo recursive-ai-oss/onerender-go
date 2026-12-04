@@ -105,8 +105,8 @@ func parseFlexComputed(st *Style, get func(string) string) {
 	case "wrap-reverse":
 		f.Wrap = FlexWrapWrapReverse
 	}
-	f.Grow = numOr(get("flex-grow"), 0)
-	f.Shrink = numOr(get("flex-shrink"), 1)
+	f.Grow = factorOr(get("flex-grow"), 0)
+	f.Shrink = factorOr(get("flex-shrink"), 1)
 	if f.Grow < 0 {
 		f.Grow = 0
 	}
@@ -145,6 +145,15 @@ func parseGap(s string) Length {
 		return Length{}
 	}
 	return l
+}
+
+// factorOr reads a flex factor: a number, or calc(infinity), which Values 4
+// section 10.9 makes the largest value the property accepts.
+func factorOr(s string, def float64) float64 {
+	if len(s) == 14 && asciiLower(s) == "calc(infinity)" {
+		return math.Inf(1)
+	}
+	return numOr(s, def)
 }
 
 func numOr(s string, def float64) float64 {

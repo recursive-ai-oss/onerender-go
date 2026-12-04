@@ -163,7 +163,18 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 	e := resolveEdges(st, in.pct())
 	c.tableCellEdges(b, &e)
 
-	key := cacheKey{cbW: in.cbW, cbH: in.cbH, cbHDef: in.cbHDef, fixedW: in.fixedW, fixedH: in.fixedH, hasFixedW: in.hasFixedW, hasFixedH: in.hasFixedH, shrink: in.shrink, indef: in.cbWIndef, strut: in.strut, dir: in.dir, pctW: in.pct(), bars: bars, autoH: in.autoH, first: in.first, sub: c.subSig(b), wa: parentWebkit(b)}
+	key := cacheKey{cbW: in.cbW, cbH: in.cbH, cbHDef: in.cbHDef, fixedW: in.fixedW, fixedH: in.fixedH, hasFixedW: in.hasFixedW, hasFixedH: in.hasFixedH, shrink: in.shrink, indef: in.cbWIndef, strut: in.strut, dir: in.dir, pctW: in.pct(), bars: bars, autoH: in.autoH, first: in.first, trim: in.trim, sub: c.subSig(b), wa: parentWebkit(b)}
+	// text-box-trim reaches the first and last lines of this box when it is
+	// set here, or when an ancestor's reaches it and no border or padding of
+	// this box lies between (CSS Inline 3 section 6.1). A box's own border
+	// and padding never stop its own trim.
+	lineTrim := st.TextBoxTrim
+	if in.trim&TextBoxTrimStart != 0 && e.bt == 0 && e.pt == 0 {
+		lineTrim |= TextBoxTrimStart
+	}
+	if in.trim&TextBoxTrimEnd != 0 && e.bb == 0 && e.pb == 0 {
+		lineTrim |= TextBoxTrimEnd
+	}
 	wasClean := b.clean()
 	if wasClean && (bfcRoot || len(in.bfc.floats) == 0) && st.Clear == ClearNone && len(c.fq) == 0 {
 		for _, ca := range [2]*layoutCache{b.cache, b.cache2} {
@@ -418,7 +429,7 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 			top = cursor + strut.sum()
 		}
 		strut = marginStrut{}
-		res := c.layoutInline(b, inlineIn{bfc: cbfc, x: cx0, w: contentW, y: top, dir: childDir, cbH: childCBH, cbHDef: childCBHDef, holder: boxFrag, originX: originX, originY: originY, pendIdx: len(c.pend) - 1, first: firstOf(st, in.first)})
+		res := c.layoutInline(b, inlineIn{bfc: cbfc, x: cx0, w: contentW, y: top, dir: childDir, cbH: childCBH, cbHDef: childCBHDef, holder: boxFrag, originX: originX, originY: originY, pendIdx: len(c.pend) - 1, first: firstOf(st, in.first), trim: lineTrim})
 		c.p.fpool.addKids(boxFrag, res.lines)
 		c.p.fpool.putKids(res.lines)
 		cursor = top + res.height
@@ -480,7 +491,18 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 		blockFirst := firstOf(st, in.first)
 		firstGiven := blockFirst == (firstStyles{})
 		fin := floatIn{bfc: cbfc, cbL: cx0, cbR: cx0 + contentW, cbW: contentW, dir: childDir, cbH: childCBH, cbHDef: childCBHDef}
-		for _, ch := range b.Children {
+		firstFlow, lastFlow := -1, -1
+		if lineTrim != 0 {
+			for k, ch := range b.Children {
+				if ch.Style.Display != DisplayNone && ch != legend && !ch.OutOfFlow && !blankBlock(ch, 0) {
+					if firstFlow < 0 {
+						firstFlow = k
+					}
+					lastFlow = k
+				}
+			}
+		}
+		for ci, ch := range b.Children {
 			if ch.Style.Display == DisplayNone || ch == legend {
 				continue
 			}
@@ -530,6 +552,14 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 			if !firstGiven {
 				cin.first, firstGiven = blockFirst, true
 			}
+			if lineTrim != 0 {
+				if ci == firstFlow {
+					cin.trim |= lineTrim & TextBoxTrimStart
+				}
+				if ci == lastFlow {
+					cin.trim |= lineTrim & TextBoxTrimEnd
+				}
+			}
 			if isBFCRoot(ch, false) && ch.Kind != BoxReplaced && !ch.OutOfFlow {
 				if len(c.fq) > 0 {
 					ce := resolveEdges(ch.Style, contentW)
@@ -573,6 +603,12 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 				lastBase = out.topY - originY + fb.lastBase
 			}
 			_ = sa
+		}
+	}
+	if st.LineClamp > 0 && !inlineModeVertical(st) {
+		if y, ok := c.clampLines(boxFrag, st); ok {
+			cursor, strut, hasContent = y, marginStrut{}, true
+			boxFrag.clampY -= originY
 		}
 	}
 	if bfcRoot {
@@ -656,6 +692,16 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 			// min-height: min-content, max-content and fit-content name the
 			// content height in the block axis (CSS Sizing 3 section 5.1).
 			hSpec = math.Max(hSpec, cursor+strut.sum()-contentTop)
+		}
+		if k := st.MaxHeight.Kind; k == LengthMinContent || k == LengthMaxContent || k == LengthFitContent {
+			// max-height: min-content, max-content and fit-content cap the
+			// height at the content height, which also limits a stretched
+			// position: absolute box (CSS Sizing 3 section 5.1).
+			ch := 0.0
+			if hasContent {
+				ch = cursor + strut.sum() - contentTop
+			}
+			hSpec = math.Min(hSpec, ch)
 		}
 		if aspectH && hasContent {
 			// The automatic minimum height of a box with a preferred aspect

@@ -42,12 +42,27 @@ type Fragment struct {
 	psOff   int
 	psFlags uint8
 
+	// clampLine is the last line a line-clamped container shows, clampY the
+	// bottom of that line below the container's border-box top, and clampText
+	// the ellipsis that ends it. Everything below clampY is not painted.
+	// textColor is the colour of a text fragment that the ::first-line style
+	// sets, when hasTextColor is set (CSS Pseudo-Elements 4 section 3.1).
+	textColor    Color
+	hasTextColor bool
+	clampLine    *Fragment
+	clampY       float64
+	clampText    string
+
 	parent     *Fragment
 	absX, absY float64 // scratch used while laying out: position in the formatting context
 	baseline   float64 // distance of the first baseline below the border-box top
 	lastBase   float64
 	hasBase    bool
 	padL, padT float64 // border + padding on the start sides (content box offset)
+	// capT and capB are the heights of the captions above and below the
+	// grid of a table fragment: the table box proper, which carries the
+	// background and borders, lies between them (CSS 2.2 section 17.4).
+	capT, capB float64
 	contW      float64
 	contH      float64
 	contHDef   bool // the content height was specified, so percentages of it resolve

@@ -2,6 +2,7 @@ package onerender
 
 import (
 	"math"
+	"strings"
 
 	"recursiveai.org/go/onefont"
 )
@@ -36,6 +37,24 @@ func (q *painter) ellipsisCut(f *Fragment) (ellCut, bool) {
 	}
 	cont := line.parent
 	if cont.Kind != FragBox || cont.Box == nil {
+		return ellCut{}, false
+	}
+	if text, ok := q.clampEll[line]; ok {
+		// The block ellipsis of a line-clamped container follows the last
+		// text of its last line, which is painted whole (CSS Overflow 4
+		// section 3.1.1).
+		if q.clampLast[line] == f {
+			// Trailing white space hangs and does not move the ellipsis.
+			end, room := len(strings.TrimRight(f.Text, " \t\n\r")), 0.0
+			for _, r := range f.Runs {
+				for i, a := range r.Advances {
+					if i < len(r.Clusters) && r.Clusters[i] < end {
+						room += a
+					}
+				}
+			}
+			return ellCut{room: room + 1e-4, ell: q.shapeEllipsis(text, cont.Box.Style), ellText: text}, true
+		}
 		return ellCut{}, false
 	}
 	if vertical := cont.Box.Style.WritingMode.Vertical(); vertical && !cont.clipY || !vertical && !cont.clipX {

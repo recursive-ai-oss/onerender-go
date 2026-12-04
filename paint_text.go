@@ -127,7 +127,7 @@ func (q *painter) paintTextLine(op *paintOp) {
 						gy = ys[i : i+1]
 					}
 					l.DrawGlyphRun(q.uid(node, part, id), GlyphRunSpec{
-						Face: r.Face, Size: r.Size, Origin: [2]float64{cx - w/2, base + dy}, Color: col,
+						Face: r.Face, Size: r.Face.drawSize(r.Size), Origin: [2]float64{cx - w/2, base + dy}, Color: col,
 						Glyphs: r.Glyphs[i : i+1], X: []float64{0}, Y: gy, Clusters: cl[i : i+1], Text: f.Text, RTL: r.RTL, Blur: blur,
 						Bounds: Rect{cx - w/2, base + dy - met.ascent, w, met.ascent + met.descent},
 					})
@@ -154,7 +154,7 @@ func (q *painter) paintTextLine(op *paintOp) {
 				squeezed = l.PushTransform(q.uid(node, partTextTurn, 1<<20+seq*8+ri+shadow*2048), Matrix{r.tcy, 0, 0, 1, pen - pen*r.tcy, 0}) == nil
 			}
 			l.DrawGlyphRun(q.uid(node, part, seq*8+ri+shadow*2048), GlyphRunSpec{
-				Face: r.Face, Size: r.Size, Origin: [2]float64{pen, base + dy}, Color: col,
+				Face: r.Face, Size: r.Face.drawSize(r.Size), Origin: [2]float64{pen, base + dy}, Color: col,
 				Glyphs: r.Glyphs, X: xs, Y: ys, Clusters: cl, Text: f.Text, RTL: r.RTL, Blur: blur,
 				Bounds: Rect{pen, base + dy - met.ascent, bw, met.ascent + met.descent},
 			})
@@ -196,7 +196,7 @@ func (q *painter) paintTextLine(op *paintOp) {
 				part = partTextShadow
 			}
 			l.DrawGlyphRun(q.uid(node, part, seq*8+7+shadow*2048), GlyphRunSpec{
-				Face: er.Face, Size: er.Size, Origin: [2]float64{pen, ebase + dy}, Color: ecol,
+				Face: er.Face, Size: er.Face.drawSize(er.Size), Origin: [2]float64{pen, ebase + dy}, Color: ecol,
 				Glyphs: er.Glyphs, X: xs, Clusters: cl, Text: cut.ellText, Blur: blur,
 				Bounds: Rect{pen, ebase + dy - emet.ascent, w, emet.ascent + emet.descent},
 			})
@@ -206,7 +206,11 @@ func (q *painter) paintTextLine(op *paintOp) {
 	for i := len(sh) - 1; i >= 0; i-- {
 		emit(i+1, sh[i].Color, sh[i].X, sh[i].Y, sh[i].Blur)
 	}
-	emit(0, st.Color, 0, 0, 0)
+	textColor := st.Color
+	if f.hasTextColor {
+		textColor = f.textColor
+	}
+	emit(0, textColor, 0, 0, 0)
 	for _, d := range decos {
 		q.paintDecoLines(node, d, op, base, met, true)
 	}
@@ -259,7 +263,28 @@ func (q *painter) paintDecoLines(owner NodeID, d decoRef, op *paintOp, base floa
 	}
 	x0, w := op.x, op.f.W
 	line := func(kind uint8, top float64) {
-		q.decoLine(owner, s, kind, x0, top, w, thick, col)
+		if s.NoSkipInk || s.Wavy || kind == 3 {
+			q.decoLine(owner, s, kind, x0, top, w, thick, col)
+			return
+		}
+		// Underlines and overlines leave gaps around glyph ink (CSS Text
+		// Decoration 4 section 3.4).
+		ext := thick
+		if s.Style == BorderDouble {
+			ext = 3 * thick
+		}
+		spans := q.inkSpans(op.f, base, top, top+ext, inkPad(thick))
+		at := 0.0
+		for _, sp := range spans {
+			if sp[0] > at+1e-6 {
+				q.decoLine(owner, s, kind, x0+at, top, math.Min(sp[0], w)-at, thick, col)
+			}
+			at = math.Max(at, sp[1])
+			if at >= w {
+				return
+			}
+		}
+		q.decoLine(owner, s, kind, x0+at, top, w-at, thick, col)
 	}
 	if !over {
 		if s.Lines&DecoUnderline != 0 {
@@ -283,6 +308,10 @@ func (q *painter) paintDecoLines(owner NodeID, d decoRef, op *paintOp, base floa
 		line(3, math.Floor(base)-op.f.Box.Style.FontSize*0.34-thick/2)
 	}
 }
+
+// inkPad is how far a skip-ink gap reaches beyond the ink: one and a half
+// thicknesses matches what browsers draw for ordinary text sizes.
+func inkPad(thick float64) float64 { return thick * 1.5 }
 
 func (q *painter) decoLine(owner NodeID, s *DecorationSpec, kind uint8, x, top, w, thick float64, col Color) {
 	l := q.l

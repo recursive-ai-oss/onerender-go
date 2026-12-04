@@ -581,11 +581,14 @@ func (p *Page) stickyShiftAt(f *Fragment, ax, ay float64) (dx, dy float64) {
 				pos = lim
 			}
 		}
-		if pos+span > c1 {
-			pos = c1 - span
-		}
-		if pos < c0 {
-			pos = c0
+		// The shift never takes the box out of its containing block, but a
+		// box that already lies outside it is not pulled in: only the
+		// displacement the insets cause is limited (CSS Position 3 section
+		// 3.4.1; observed in browsers).
+		if pos > top {
+			pos = math.Min(pos, math.Max(c1-span, top))
+		} else if pos < top {
+			pos = math.Max(pos, math.Min(c0, top))
 		}
 		return pos - top
 	}

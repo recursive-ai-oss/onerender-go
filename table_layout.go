@@ -470,7 +470,7 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 				cl.base = cl.h - cellBottomBP(cb)
 			}
 			cl.nat.H1, cl.nat.Base = cl.h, cl.base
-			if cellMemoizable(cb) && !rowIsCB(m.rows[cl.row].box) && cb.cache != nil && cb.cache.valid && len(cb.cache.pending) == 0 && len(cb.cache.floats) == 0 && !cb.cache.pctDep && !cb.cache.hUse {
+			if cellMemoizable(cb) && m.cellCBBox(cl.row) == nil && cb.cache != nil && cb.cache.valid && len(cb.cache.pending) == 0 && len(cb.cache.floats) == 0 && !cb.cache.pctDep && !cb.cache.hUse {
 				if cb.tmemo == nil {
 					cb.tmemo = &cellMemo{}
 				}
@@ -595,6 +595,11 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 			rowsSum += h
 		}
 		gridH = bpV + spaceV + rowsSum
+		if target > gridH && liveRows == 0 {
+			// A table with no rows still takes its specified height (CSS
+			// Tables 3 section 3.1: the grid is empty, the box is not).
+			gridH = target
+		}
 		if target > gridH && liveRows > 0 {
 			// Row groups that are not the header or footer take the extra
 			// height (observed in browsers).
@@ -809,6 +814,12 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 			f.Kind, f.Node, f.Box, f.X, f.Y, f.W, f.H = FragBox, g.box.Node, g.box, rowsX0, y0, rowsW, y1-y0
 		}
 		c.p.fpool.reserveKids(f, g.r1-g.r0)
+		if h := g.box.Style.Height; h.Kind == LengthPx {
+			// A percentage offset of a relatively positioned row resolves
+			// against the group's specified height, not its used one (CSS 2.2
+			// section 9.3.2).
+			f.contH, f.contHDef = h.Px, true
+		}
 		gf[gi] = f
 		g.y, g.h = f.Y, f.H
 	}
@@ -826,7 +837,7 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 		}
 		mem := &row.memo
 		var rf *Fragment
-		rowCB := rowIsCB(row.box)
+		rowCB := m.cellCBBox(r) != nil
 		if g != nil && !row.collapsed && !rowCB && !rowDirty[r] && mem.f != nil && mem.x == x && mem.y == y && mem.w == w && mem.h == h && mem.gx == gx && mem.gy == gy && len(mem.f.Children) == len(row.cells) {
 			// Every cell of the row is the fragment it was, in the place it was:
 			// the row fragment, with its cached overflow, stands.
@@ -857,12 +868,34 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 		}
 		rowFrags[r] = rf
 		row.frag = rf
-		if rowCB && !row.collapsed {
-			c.placeRowAbs(m, r, rf, w, h)
+		if rowIsCB(row.box) && !row.collapsed {
+			c.placeRowAbs(m, row.box, row.cells, rf, w, h)
 		}
 		if g != nil {
 			rf.parent = g
 			c.p.fpool.addKid(g, rf)
+		}
+	}
+	// Positioned boxes whose containing block is a row group.
+	for gi := range m.groups {
+		g := &m.groups[gi]
+		if !rowIsCB(g.box) || gf[gi].Box != g.box {
+			continue
+		}
+		var cells []int
+		for r := g.r0; r < g.r1; r++ {
+			if !m.rows[r].collapsed && !rowIsCB(m.rows[r].box) {
+				cells = append(cells, m.rows[r].cells...)
+			}
+		}
+		c.placeRowAbs(m, g.box, cells, gf[gi], gf[gi].W, gf[gi].H)
+	}
+	// A relatively positioned row inside a group shifts with its cells (CSS
+	// 2.2 section 9.4.3 applies to table rows). Such a row is a containing
+	// block, so its fragment is new at every layout and is shifted once.
+	for r := range m.rows {
+		if m.rows[r].group >= 0 && !m.rows[r].collapsed && rowIsCB(m.rows[r].box) {
+			c.applyRelative(rowFrags[r], rowsW)
 		}
 	}
 	// Document order of the table's own children: groups and loose rows by
@@ -883,6 +916,7 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 	H := cursor
 	frag.W, frag.H = W, H
 	frag.padL, frag.padT = te.bl+te.pl, gridY+te.bt+te.pt
+	frag.capT, frag.capB = gridY, math.Max(0, H-gridBottom)
 	frag.contW, frag.contH = math.Max(0, W-bpH), math.Max(0, gridH-bpV)
 	frag.Children = kids
 	for _, k := range kids {
@@ -1077,12 +1111,25 @@ func (m *tblModel) rowHasFixedCell(r int) bool {
 // CSS Positioned Layout 3 section 3.1).
 func rowIsCB(b *Box) bool { return b != nil && b.Style != nil && isAbsContainingBlock(b.Style) }
 
+// cellCBBox returns the row or row group that is the containing block of the
+// positioned boxes in the cells of row r (the nearest one), or nil when the
+// table's own box is.
+func (m *tblModel) cellCBBox(r int) *Box {
+	if b := m.rows[r].box; rowIsCB(b) {
+		return b
+	}
+	if g := m.rows[r].group; g >= 0 && rowIsCB(m.groups[g].box) {
+		return m.groups[g].box
+	}
+	return nil
+}
+
 // layoutCell lays out a cell's block. When its row is a containing block the
 // positioned boxes the cell leaves pending join a level of their own, which
 // the row places once its box is known.
 func (c *layoutCtx) layoutCell(m *tblModel, cl *tblCell, in flowIn) blockOut {
-	row := m.rows[cl.row].box
-	if !rowIsCB(row) {
+	row := m.cellCBBox(cl.row)
+	if row == nil {
 		cl.pend = nil
 		return c.layoutBlock(cl.box, in)
 	}
@@ -1098,16 +1145,15 @@ func (c *layoutCtx) layoutCell(m *tblModel, cl *tblCell, in flowIn) blockOut {
 
 // placeRowAbs places the positioned boxes waiting for row r, whose fragment
 // is rf and whose box is w by h, against the row's padding box.
-func (c *layoutCtx) placeRowAbs(m *tblModel, r int, rf *Fragment, w, h float64) {
+func (c *layoutCtx) placeRowAbs(m *tblModel, row *Box, cells []int, rf *Fragment, w, h float64) {
 	var list []pendingPos
-	for _, ci := range m.rows[r].cells {
+	for _, ci := range cells {
 		list = append(list, m.cells[ci].pend...)
 		m.cells[ci].pend = nil
 	}
 	if len(list) == 0 {
 		return
 	}
-	row := m.rows[r].box
 	c.pend = append(c.pend, list)
 	c.pendFix = append(c.pendFix, isFixedContainingBlock(row.Style))
 	top := len(c.pend) - 1
