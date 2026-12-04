@@ -67,6 +67,9 @@ var shapeDecls = []string{
 	"border-shape:circle(40%) border-box;background:green",
 	"border-shape:polygon(0 0,100% 0,50% 100%) padding-box circle(1e9px);border:3px double black",
 	"border-shape:inset(5px round 1e9px) content-box;outline:2px solid;outline-offset:-1e9px",
+	"position:absolute;clip:rect(1e9px, -1e9px, 3px, auto)",
+	"position:fixed;clip:rect(auto auto auto auto)",
+	"position:absolute;clip:rect(5px, 6px 7px, 8px)",
 	"border-shape:xywh(0 0 1e9px 1e9px) rect(0 1e9px 5px 0) margin-box",
 	"overflow:clip;overflow-clip-margin:10px;border-shape:ellipse(10px 1e9px)",
 }
@@ -93,6 +96,9 @@ func FuzzShapes(f *testing.F) {
 			}
 		}
 		_ = parseBorderShape(decl)
+		if c := parseClipProperty(decl); c != nil && len(c.Pts) != 8 {
+			t.Fatalf("clip %q gave %d coordinates", decl, len(c.Pts))
+		}
 		var ps PaintStyle
 		parseInitialLetter(&ps, func(string) string { return decl })
 		if il := ps.InitialLetter; il != [2]float64{} && !(il[0] >= 1 && il[1] >= 1) {
@@ -159,5 +165,17 @@ func TestSVGCascadeKeepsTransformAttribute(t *testing.T) {
 	}
 	if _, xb := p.svgCascade(byID(t, p, "b")); xb != "rotate(10)" {
 		t.Errorf("rule transform became %q", xb)
+	}
+}
+
+// A rule's transform-origin and transform-box reach the svg renderer; the
+// defaults of HTML elements do not.
+func TestSVGCascadePassesTransformOrigin(t *testing.T) {
+	p := newTestPage(t, `<style>#a{transform-box:fill-box;transform-origin:25% 75%;transform:scale(2)}</style><svg width=50 height=50><rect id=a width=5 height=5/><rect id=b width=5 height=5/></svg>`, 100, 100)
+	if s, _ := p.svgCascade(byID(t, p, "a")); !containsFold(s, "transform-box:fill-box") || !containsFold(s, "transform-origin:25% 75%") {
+		t.Errorf("rule values missing from %q", s)
+	}
+	if s, _ := p.svgCascade(byID(t, p, "b")); containsFold(s, "transform") {
+		t.Errorf("defaults passed on in %q", s)
 	}
 }

@@ -194,14 +194,24 @@ func (q *painter) paintInlineBox(op *paintOp) {
 	}
 	g := q.geomOf(f, op.x, op.y)
 	// Only the first piece of a split inline box has the start edge and only
-	// the last the end edge (box-decoration-break: slice).
-	if !op.first {
-		g.bw[EdgeLeft] = 0
-		g.rb[0], g.rb[1], g.rb[6], g.rb[7] = 0, 0, 0, 0
-	}
-	if !op.last {
-		g.bw[EdgeRight] = 0
-		g.rb[2], g.rb[3], g.rb[4], g.rb[5] = 0, 0, 0, 0
+	// the last the end edge (box-decoration-break: slice). The corners of a
+	// removed edge are square before the radii are scaled to the piece, as if
+	// the box had been written without them.
+	if !st.BoxDecorationClone && (!op.first || !op.last) {
+		var r Radii
+		for i := 0; i < 4; i++ {
+			r[2*i] = st.BorderRadius[i][0].Resolve(f.W)
+			r[2*i+1] = st.BorderRadius[i][1].Resolve(f.H)
+		}
+		if !op.first {
+			g.bw[EdgeLeft] = 0
+			r[0], r[1], r[6], r[7] = 0, 0, 0, 0
+		}
+		if !op.last {
+			g.bw[EdgeRight] = 0
+			r[2], r[3], r[4], r[5] = 0, 0, 0, 0
+		}
+		g.rb = r.Limit(f.W, f.H)
 	}
 	g.pb = Rect{g.bb.X + g.bw[EdgeLeft], g.bb.Y + g.bw[EdgeTop], g.bb.W - g.bw[EdgeLeft] - g.bw[EdgeRight], g.bb.H - g.bw[EdgeTop] - g.bw[EdgeBottom]}
 	g.cb = g.pb
@@ -294,6 +304,15 @@ func (q *painter) paintOutline(op *paintOp) {
 		w, grow = math.Max(2/q.dpr, 1/q.dpr), o.Offset+1
 	}
 	r := Rect{g.bb.X - grow, g.bb.Y - grow, g.bb.W + 2*grow, g.bb.H + 2*grow}
+	// CSS UI 3 section 5.1: a negative offset never makes the outer edge of
+	// the outline smaller than twice the outline width; the ring then closes
+	// to a filled shape centred on the box.
+	if r.W < 2*w {
+		r.X, r.W = r.X+(r.W-2*w)/2, 2*w
+	}
+	if r.H < 2*w {
+		r.Y, r.H = r.Y+(r.H-2*w)/2, 2*w
+	}
 	if !(r.W > 0 && r.H > 0) {
 		return
 	}
@@ -440,6 +459,9 @@ func (q *painter) paintLayer(node NodeID, st *Style, g *boxGeom, ly *BgLayer, id
 	orgR, _ := q.areaRect(g, ly.Origin)
 	if canvas {
 		clipR, orgR, clipRad = g.bb, g.bb, Radii{}
+		if q.hasCanvasRoot {
+			orgR, _ = q.areaRect(&q.canvasRoot, ly.Origin)
+		}
 	}
 	if ly.AttachFixed {
 		orgR = Rect{0, 0, q.vpW, q.vpH}
