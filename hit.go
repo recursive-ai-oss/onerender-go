@@ -197,6 +197,23 @@ func inRoundedRect(r Rect, rad [4][2]float64, x, y float64) bool {
 	return true
 }
 
+// boxEstablishesStackingContext adds to establishesStackingContext what only
+// the box tree knows: a flex or grid item with a z-index other than auto makes
+// a stacking context even when it is not positioned (CSS Flexbox 1 section
+// 4.3, CSS Grid 2 section 6.1).
+func boxEstablishesStackingContext(b *Box) bool {
+	if establishesStackingContext(b.Style, false) {
+		return true
+	}
+	if b.Style.ZIndexSet && b.Parent != nil && b.Parent.Style != nil {
+		switch b.Parent.Style.Display {
+		case DisplayFlex, DisplayInlineFlex, DisplayGrid, DisplayInlineGrid:
+			return true
+		}
+	}
+	return false
+}
+
 // establishesStackingContext reports whether an element makes a stacking
 // context (CSS 2.2 section 9.9.1; Compositing 1; Transforms 1).
 func establishesStackingContext(st *Style, isRoot bool) bool {
@@ -340,7 +357,7 @@ func (w *hitWalk) buildContext(f *Fragment, ox, oy float64, mat affine, clips []
 			continue
 		}
 		st := cb.Style
-		sc := establishesStackingContext(st, false)
+		sc := boxEstablishesStackingContext(cb)
 		if sc || st.Position != PositionStatic {
 			e := scEntry{f: c, ox: fr.x, oy: fr.y, z: st.ZIndex, order: w.order, clips: fr.clips, pseudo: !sc}
 			if !st.ZIndexSet || !sc {

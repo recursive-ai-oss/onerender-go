@@ -2,6 +2,7 @@ package onerender
 
 import (
 	"math"
+	"strconv"
 	"strings"
 
 	"recursiveai.org/go/onehtml"
@@ -123,7 +124,7 @@ func (pg *paginator) layoutBox(name string, decls []pageDecl, text string, width
 	st.WriteString(defaultBoxDecls(name))
 	for _, d := range decls {
 		if d.name == "content" || d.name == "margin" || strings.HasPrefix(d.name, "margin-") || d.name == "position" || d.name == "float" || d.name == "display" ||
-			d.name == "width" || d.name == "height" || d.name == "box-sizing" {
+			d.name == "width" || d.name == "height" || d.name == "box-sizing" || !boxPropApplies(d.name) {
 			continue
 		}
 		st.WriteString(d.name + ":" + d.value + ";")
@@ -155,6 +156,23 @@ func (pg *paginator) layoutBox(name string, decls []pageDecl, text string, width
 	out := pg.measureBox(st.String(), text, w)
 	pg.mbCache[key] = out
 	return out
+}
+
+// boxPropApplies reports whether a property applies in a margin context:
+// layout-changing properties of ordinary boxes (positioning, columns,
+// transforms, animation) do not (CSS Paged Media 3 section 6; Appendix A).
+func boxPropApplies(name string) bool {
+	switch name {
+	case "top", "right", "bottom", "left", "clear", "columns", "orphans", "widows", "rotate", "scale", "translate", "transform",
+		"transform-origin", "perspective", "overflow", "z-index", "float", "filter", "mask", "clip-path", "contain":
+		return false
+	}
+	for _, p := range [...]string{"column-", "inset", "animation", "transition", "flex", "grid", "align-", "justify-", "break-"} {
+		if strings.HasPrefix(name, p) {
+			return false
+		}
+	}
+	return true
 }
 
 // mbDiv finds the margin box's element in its small page.
@@ -283,16 +301,44 @@ func lastDecl(decls []pageDecl, name string) (string, bool) {
 
 // declLength reads a width or height declaration against a basis; ok is
 // false for auto and anything that is not a length.
-func declLength(decls []pageDecl, name string, basis float64) (float64, bool) {
+func declLength(decls []pageDecl, name string, basis, fs float64) (float64, bool) {
 	v, ok := lastDecl(decls, name)
 	if !ok {
 		return 0, false
 	}
-	l, ok := ParseLength(v)
-	if !ok || (l.Kind != LengthPx && l.Kind != LengthPercent && l.Kind != LengthCalc) {
+	l, ok := boxLength(v, fs)
+	if !ok {
 		return 0, false
 	}
 	return math.Max(0, l.Resolve(basis)), true
+}
+
+// boxLength reads a length-percentage as an author wrote it: absolute and
+// font-relative units become px, em against fs and rem against the root
+// font size (CSS Values 4 section 5). Other values report false.
+func boxLength(v string, fs float64) (Length, bool) {
+	v = asciiLower(trimSpace(v))
+	for _, u := range [...]struct {
+		suffix string
+		scale  float64
+	}{{"rem", -1}, {"em", fs}, {"ex", fs / 2}, {"px", 1}, {"pt", 96.0 / 72}, {"pc", 16}, {"in", 96}, {"cm", 96 / 2.54}, {"mm", 96 / 25.4}, {"q", 96 / 101.6}} {
+		if strings.HasSuffix(v, u.suffix) && u.suffix != "px" {
+			n, err := strconv.ParseFloat(v[:len(v)-len(u.suffix)], 64)
+			if err != nil {
+				return Length{}, false
+			}
+			scale := u.scale
+			if scale < 0 {
+				scale = 16
+			}
+			return PxLength(float64(n * scale)), true
+		}
+	}
+	l, ok := ParseLength(v)
+	if !ok || (l.Kind != LengthPx && l.Kind != LengthPercent && l.Kind != LengthCalc) {
+		return Length{}, false
+	}
+	return l, true
 }
 
 // buildMarginBoxes generates and lays out the margin boxes of a page.
@@ -323,6 +369,7 @@ func (pg *paginator) buildMarginBoxes(pb *PageBox, ev *pageEval) {
 			}
 		}
 		mi := &mbInfo{name: name, decls: append(all, decls...), text: evalPageContent(items, ev), valign: "middle"}
+		mi.fs = pg.fontSizeOf(mi.decls)
 		if i := strings.Index(defaultBoxDecls(name), "vertical-align:"); i >= 0 {
 			mi.valign = strings.TrimSuffix(defaultBoxDecls(name)[i+len("vertical-align:"):], ";")
 		}
@@ -485,6 +532,7 @@ type mbInfo struct {
 	decls  []pageDecl
 	text   string
 	valign string
+	fs     float64 // the box's font size in px, for em lengths
 }
 
 // mbLen is a margin: auto, or a length in px.
@@ -511,7 +559,7 @@ func (mi *mbInfo) margins(cbW, cbH float64) [4]mbLen {
 			out[i] = mbLen{auto: true}
 			return
 		}
-		if l, ok := ParseLength(v); ok && (l.Kind == LengthPx || l.Kind == LengthPercent || l.Kind == LengthCalc) {
+		if l, ok := boxLength(v, mi.fs); ok {
 			out[i] = mbLen{v: l.Resolve(basis)}
 		}
 	}
@@ -539,7 +587,7 @@ func (mi *mbInfo) margins(cbW, cbH float64) [4]mbLen {
 // false for auto. Percentages resolve against basis; sizes are content
 // sizes unless box-sizing says otherwise.
 func (mi *mbInfo) declSize(nat mbDoc, name string, basis float64) (float64, bool) {
-	v, ok := declLength(mi.decls, name, basis)
+	v, ok := declLength(mi.decls, name, basis, mi.fs)
 	if !ok {
 		return 0, false
 	}
