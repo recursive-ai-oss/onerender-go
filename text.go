@@ -290,7 +290,7 @@ func (c *layoutCtx) shapePieces(ps []byte, s, e int, st *Style, levels []onefont
 	firstOut := len(out)
 	size := st.FontSize
 	if size <= 0 {
-		size = 0.001
+		size = 1e-6
 	}
 	feats := fontFeatures(st, chain.primary)
 	// split by bidi level

@@ -63,6 +63,9 @@ func (p *Page) cssomValue(id NodeID, pseudo, name, v string) string {
 	if strings.Contains(v, "url(") {
 		v = p.resolveURLsIn(v)
 	}
+	if pseudo == "" && (name == "color" || strings.HasSuffix(name, "-color")) {
+		v = p.legacyColorText(id, name, v)
+	}
 	switch name {
 	case "background-image", "list-style-image", "border-image-source", "mask-image", "-webkit-mask-image", "cursor":
 		if name != "cursor" {
@@ -222,13 +225,36 @@ func (p *Page) cssomValue(id NodeID, pseudo, name, v string) string {
 		return p.sizeKeywordText(id, pseudo, name, v)
 	case "flex-basis":
 		if strings.HasPrefix(v, "fit-content(") || v == "stretch" || v == "-webkit-fill-available" {
+			if _, _, ok := p.borderBoxSize(id, pseudo); !ok && v == "stretch" {
+				return v // no box: the keyword is what is computed
+			}
 			return "auto"
 		}
 	}
 	if strings.Contains(name, "angle") {
 		return v
 	}
-	return v
+	return clampHugePx(v)
+}
+
+// maxLayoutPx is the largest length a computed value keeps: browsers saturate
+// layout units at 2^25 - 4 px (CSS Values 4 section 10.9, infinities and
+// overflow clamp to the largest representable value).
+const maxLayoutPx = 33554428
+
+// clampHugePx limits a single px length to the range of layout units.
+func clampHugePx(v string) string {
+	if !strings.HasSuffix(v, "px") || strings.ContainsAny(v, " (") {
+		return v
+	}
+	f, err := strconv.ParseFloat(v[:len(v)-2], 64)
+	if err != nil || (f <= maxLayoutPx && f >= -maxLayoutPx) {
+		return v
+	}
+	if f < 0 {
+		return "-" + formatPx(maxLayoutPx)
+	}
+	return formatPx(maxLayoutPx)
 }
 
 // resolveURLsIn makes every url() in a value absolute against the document
