@@ -202,3 +202,49 @@ func TestBoxDecorationBreakCloneInColumns(t *testing.T) {
 		}
 	}
 }
+
+func TestPreservedSpacesGetTextBoxesOfTheirOwn(t *testing.T) {
+	// In pre-wrap the spaces that start a line after a preserved newline are
+	// a text box of their own, and so are spaces left at a soft wrap; after a
+	// soft wrap the leading spaces stay with the word (observed in browsers).
+	p := newTestPage(t, "<body style=\"margin:0;font:16px/20px 'Liberation Sans'\"><div style=\"white-space:pre-wrap;width:60px\"><span id=a>aaa     bbb</span></div><div style=\"white-space:pre-wrap;width:200px\"><span id=b>  x\n  y</span></div>", 400, 300)
+	rects := func(id string) []Rect { return p.TextRects(p.Tree().FirstChild(byID(t, p, id))) }
+	if r := rects("a"); len(r) != 3 || !near(r[0].W+r[1].W, r[1].X+r[1].W) {
+		t.Errorf("spaces at a wrap: %v, want the word, the spaces and the next line", r)
+	}
+	if r := rects("b"); len(r) != 4 || !near(r[0].W, r[2].W) {
+		t.Errorf("leading spaces: %v, want two text boxes per line", r)
+	}
+}
+
+func TestSoftHyphenShowsAsOwnTextBox(t *testing.T) {
+	p := newTestPage(t, `<body style="margin:0;font:16px/20px 'Liberation Sans'"><div style="width:80px"><span id=s>super&shy;cali&shy;fragilistic</span></div>`, 400, 300)
+	r := p.TextRects(p.Tree().FirstChild(byID(t, p, "s")))
+	if len(r) != 3 {
+		t.Fatalf("text boxes %v, want the text, the hyphen and the second line", r)
+	}
+	if r[1].W < 4 || r[1].W > 7 {
+		t.Errorf("hyphen box %v is not a hyphen wide", r[1])
+	}
+}
+
+func TestTabBeforeTheNextStopIsNotASliver(t *testing.T) {
+	// A tab that would be under half a space wide ends at the following
+	// stop. "delta" ends 0.87px short of a stop at tab-size 8.
+	p := newTestPage(t, "<body style=\"margin:0;font:16px 'Liberation Sans'\"><div style=\"white-space:pre\"><span id=s>delta\tx</span></div>", 400, 300)
+	r := rectOf(t, p, "s")
+	if r.W < 71.12 {
+		t.Errorf("tab ended at the first stop: width %v, want over 71.12", r.W)
+	}
+}
+
+func TestPreserveSpacesCollapsesLikeBrowsers(t *testing.T) {
+	// white-space-collapse: preserve-spaces is not a value browsers accept,
+	// so the text collapses and loses its trailing space.
+	p := newTestPage(t, `<body style="margin:0;font:16px/20px 'Liberation Sans'"><div style="width:120px;white-space-collapse:preserve-spaces"><span id=s>  alpha   beta
+  gamma   delta</span></div><div style="width:120px"><span id=n>  alpha   beta
+  gamma   delta</span></div>`, 400, 300)
+	if a, b := rectOf(t, p, "s"), rectOf(t, p, "n"); !near(a.W, b.W) || !near(a.H, b.H) {
+		t.Errorf("preserve-spaces box %v differs from a collapsing one %v", a, b)
+	}
+}

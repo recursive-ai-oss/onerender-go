@@ -1262,7 +1262,15 @@ func (c *layoutCtx) tabbedWidth(pa *para, a *atom, x float64) float64 {
 		}
 		cur += p.xAt(o) - p.xAt(prev)
 		if stop > 0 {
-			cur = (math.Floor(cur/stop+1e-9) + 1) * stop
+			next := (math.Floor(cur/stop+1e-9) + 1) * stop
+			// A tab that would be only a sliver ends at the stop after the
+			// next. CSS Text 3 section 4.2 puts the limit at half a ch;
+			// browsers were observed to bump a 0.87px tab but not a 4.4px
+			// one beside a 8.9px ch, so the limit here is half a space.
+			if next-cur < 0.5*c.metricsFor(st).spaceAdvance {
+				next += stop
+			}
+			cur = next
 		}
 		prev = o + 1
 	}
