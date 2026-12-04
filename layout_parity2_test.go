@@ -71,15 +71,20 @@ func TestJustifiedSpacesTakeTheExtraRoom(t *testing.T) {
 
 // Preserved spaces that hang do not take part in justification.
 func TestJustifyLeavesHangingSpacesAlone(t *testing.T) {
-	p := regressPage(t, `<div style="width:120px;white-space:pre-wrap;text-align:justify;`+monoCSS+`">ab  cd  ef</div>`, 400, 300)
+	p := regressPage(t, `<div id=d style="width:120px;white-space:pre-wrap;text-align:justify;`+monoCSS+`">ab  cd  ef</div>`, 400, 300)
 	first := firstTextFrag(p)
 	if first == nil {
 		t.Fatal("no text")
 	}
 	// Line one is "ab  cd  " with the last two spaces hanging: the content
-	// "ab  cd" spans the 120px line and the spaces stay outside it.
-	if want := 120 + 2*monoAdv; math.Abs(first.W-want) > 0.01 {
-		t.Errorf("line text is %v wide, want %v", first.W, want)
+	// "ab  cd" spans the 120px line and the spaces are a text box of their
+	// own outside it (observed in browsers).
+	if math.Abs(first.W-120) > 0.01 {
+		t.Errorf("line text is %v wide, want 120", first.W)
+	}
+	rects := p.TextRects(p.Tree().FirstChild(byID(t, p, "d")))
+	if len(rects) < 2 || math.Abs(rects[1].W-2*monoAdv) > 0.01 || math.Abs(rects[1].X-120) > 0.01 {
+		t.Errorf("hanging spaces: %v, want a box %v wide at 120", rects, 2*monoAdv)
 	}
 }
 
