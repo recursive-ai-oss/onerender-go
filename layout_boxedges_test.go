@@ -40,3 +40,25 @@ func TestSoftHyphenWrapsAtNarrowWidth(t *testing.T) {
 		t.Errorf("height %v, want 7 lines of 21px", a.H)
 	}
 }
+
+func TestTextAlignKeywordsOfBrowsers(t *testing.T) {
+	p := newTestPage(t, `<body style="margin:0;font:16px 'Liberation Sans'"><div id=a style="width:150px;text-align:justify-all"><span id=sa>alpha beta gamma delta epsilon zeta eta theta</span></div>
+<div id=b style="width:150px;text-align:justify;text-justify:none"><span id=sb>alpha beta gamma delta epsilon zeta eta theta</span></div>
+<div style="width:150px;text-align:end;direction:rtl"><p style="margin:0" id=c><span id=sc>mp</span></p></div>
+<div style="width:150px"><div id=d style="direction:rtl;text-align:match-parent"><span id=sd>mp</span></div></div>`, 400, 400)
+	// justify-all is not a keyword browsers know: the line stays start-aligned.
+	if r := rectOf(t, p, "sa"); r.W > 149 {
+		t.Errorf("justify-all justified the line: %v", r)
+	}
+	if r := rectOf(t, p, "sb"); r.W > 149 {
+		t.Errorf("text-justify: none still justified: %v", r)
+	}
+	// match-parent under an end-aligned right-to-left parent: left edge.
+	if r := rectOf(t, p, "sc"); !near(r.X, 0) {
+		t.Errorf("match-parent under end/rtl at x %v, want 0", r.X)
+	}
+	// Under a start-aligned parent a right-to-left child is start-aligned: right edge.
+	if r := rectOf(t, p, "sd"); !near(r.X+r.W, 150) {
+		t.Errorf("match-parent in an rtl block ends at %v, want 150", r.X+r.W)
+	}
+}

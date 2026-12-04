@@ -131,6 +131,23 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 			align = st.TextAlignLast
 		}
 	}
+	if align == TextAlignMatchParent && b.Parent != nil && b.Parent.Style != nil {
+		// match-parent takes the parent's alignment. Browsers keep start and
+		// end as they are, so they follow this block's own direction
+		// (observed in browsers; CSS Text 3 section 7.1 would convert them
+		// with the parent's).
+		align = b.Parent.Style.TextAlign
+		if align == TextAlignMatchParent || align == TextAlignAuto {
+			align = TextAlignStart
+		}
+	}
+	if align == TextAlignJustify && st.TextJustifyNone {
+		// text-justify: none turns justification off (CSS Text 3 section 7.3).
+		align = TextAlignLeft
+		if rtl {
+			align = TextAlignRight
+		}
+	}
 	// start and end follow the paragraph's resolved direction, which for
 	// unicode-bidi: plaintext comes from its first strong character.
 	switch align {

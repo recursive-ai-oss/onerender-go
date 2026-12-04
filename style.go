@@ -452,6 +452,7 @@ type Style struct {
 	// a centred cell is centred, an image inside a table nested in it is not).
 	WebkitOwn            bool
 	TextAlignLast        TextAlign
+	TextJustifyNone      bool // text-justify: none turns justification off (inherited)
 	Collapse             WhiteSpaceCollapse
 	NoWrap               bool // text-wrap-mode: nowrap
 	OverflowWrap         OverflowWrap
@@ -595,7 +596,7 @@ func (s *Style) InheritFrom(p *Style) {
 	}
 	s.LetterSpacing, s.WordSpacing = p.LetterSpacing, p.WordSpacing
 	s.TextIndent, s.TextIndentHanging, s.TextIndentEachLine = p.TextIndent, p.TextIndentHanging, p.TextIndentEachLine
-	s.TextAlign, s.TextAlignLast = p.TextAlign, p.TextAlignLast
+	s.TextAlign, s.TextAlignLast, s.TextJustifyNone = p.TextAlign, p.TextAlignLast, p.TextJustifyNone
 	s.Collapse, s.NoWrap, s.OverflowWrap, s.WordBreak, s.LineBreakAnywhere = p.Collapse, p.NoWrap, p.OverflowWrap, p.WordBreak, p.LineBreakAnywhere
 	s.LineBreak = p.LineBreak
 	s.Hyphens, s.TextTransform, s.TabSize, s.TabSizeIsLength = p.Hyphens, p.TextTransform, p.TabSize, p.TabSizeIsLength
