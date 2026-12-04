@@ -512,7 +512,7 @@ func (p *Page) setOptgroupLabel(id NodeID, c *ctl) {
 	st := inheritedStyle(t.nodes[id].style)
 	st.Display = DisplayBlock
 	st.Padding[EdgeLeft], st.Padding[EdgeRight], st.Padding[EdgeBottom] = PxLength(2), PxLength(2), PxLength(1)
-	st.MinHeight = PxLength(math.Floor(1.2 * st.FontSize))
+	st.MinHeight = PxLength(optMinHeight(st.FontSize))
 	if c.kidPH == NoNode || !t.valid(c.kidPH) {
 		c.kidPH = t.newElem("div", st)
 		t.nodes[c.kidPH].synth = true
