@@ -259,7 +259,7 @@ func fixDeclared(st *Style, cs *onehtml.ComputedStyle, parent *Style, styles *on
 		fillFontUnits(&u, fonts, st, false)
 		fillFontUnits(&u, fonts, rootSt, true)
 		reResolveLengths(st, cs, styles, n, u, hasExChUnit)
-		fixBackgroundExCh(st, cs, styles, n, u)
+		fixBackgroundExCh(st, cs, styles, n, u, dpr)
 	}
 	parseGridStyle(st, cs, styles, n, u)
 	fixClipSyntax(st, cs, styles, n)
@@ -277,7 +277,7 @@ func fixDeclared(st *Style, cs *onehtml.ComputedStyle, parent *Style, styles *on
 // relative units the cascade cannot measure (ex, ch, lh) again with the
 // element's font, since the cascade turns them into px from its own estimate
 // (CSS Values 4 section 6.1.1).
-func fixBackgroundExCh(st *Style, cs *onehtml.ComputedStyle, styles *onehtml.Styles, n onehtml.Node, u unitCtx) {
+func fixBackgroundExCh(st *Style, cs *onehtml.ComputedStyle, styles *onehtml.Styles, n onehtml.Node, u unitCtx, dpr float64) {
 	names := [...]string{"background-size", "background-position-x", "background-position-y"}
 	var vals [len(names)]string
 	found := false
@@ -305,7 +305,7 @@ func fixBackgroundExCh(st *Style, cs *onehtml.ComputedStyle, styles *onehtml.Sty
 		return cs.Get(name)
 	}
 	st.Paint.Layers = st.Paint.Layers[:0:0]
-	parseBackgrounds(&st.Paint, get, st.Color)
+	parseBackgrounds(&st.Paint, get, st.Color, dpr)
 }
 
 // fixLineHeightNumber records the unitless factor of a line-height given as a

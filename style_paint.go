@@ -50,6 +50,9 @@ type GradientSpec struct {
 type BgImage struct {
 	URL      string
 	Gradient *GradientSpec
+	// Density is the image pixels per CSS px an image-set() chose for the
+	// url; 0 means 1.
+	Density float64
 }
 
 // IsNone reports whether the layer has no image.
@@ -85,6 +88,11 @@ const (
 	AreaText
 	// AreaMargin is the margin box, which only clip-path names.
 	AreaMargin
+	// AreaBorderArea is background-clip: border-area, the stroke of the
+	// border (CSS Backgrounds 4 section 3.7); AreaBorderAreaText adds the
+	// glyph shapes to it.
+	AreaBorderArea
+	AreaBorderAreaText
 
 	// areaUnset marks a clip-path with no reference box written.
 	areaUnset Area = 255
@@ -815,7 +823,11 @@ func parseAxisPos(s string) BgPos {
 
 // ---- backgrounds ----
 
-func parseImageValue(s string, cur Color) BgImage {
+func parseImageValue(s string, cur Color) BgImage { return parseImageValueDPR(s, cur, 1) }
+
+// parseImageValueDPR reads an image value; an image-set() picks the option
+// that suits a display of dpr device pixels per CSS px.
+func parseImageValueDPR(s string, cur Color, dpr float64) BgImage {
 	s = trimSpace(s)
 	if hasPrefix(s, "url(") && s[len(s)-1] == ')' {
 		u := trimSpace(s[4 : len(s)-1])
@@ -829,15 +841,17 @@ func parseImageValue(s string, cur Color) BgImage {
 		for s[o] != '(' {
 			o++
 		}
+		var cands []BgImage
 		for _, alt := range paintSplit(s[o+1:len(s)-1], ',') {
-			f := fieldsTop(alt)
-			if len(f) > 0 {
-				if im := parseImageValue(f[0], cur); !im.IsNone() {
-					return im
-				}
+			im, ok := parseImageSetOption(alt, cur)
+			if !ok {
+				return BgImage{}
+			}
+			if !im.IsNone() {
+				cands = append(cands, im)
 			}
 		}
-		return BgImage{}
+		return pickImageSet(cands, dpr)
 	}
 	if g, ok := parseGradient(s, cur); ok {
 		return BgImage{Gradient: g}
@@ -875,6 +889,10 @@ func areaOf(w string) Area {
 		return AreaContent
 	case "text":
 		return AreaText
+	case "border-area":
+		return AreaBorderArea
+	case "border-area text", "text border-area":
+		return AreaBorderAreaText
 	}
 	return AreaBorder
 }
@@ -914,7 +932,7 @@ func parseRepeatPair(s string) (Repeat, Repeat) {
 	return x, y
 }
 
-func parseBackgrounds(ps *PaintStyle, get func(string) string, cur Color) {
+func parseBackgrounds(ps *PaintStyle, get func(string) string, cur Color, dpr float64) {
 	imgs := paintSplit(get("background-image"), ',')
 	// A layer with no image still carries background-clip, which cuts the
 	// background colour (Backgrounds 3 section 2.2), so only the default
@@ -932,7 +950,7 @@ func parseBackgrounds(ps *PaintStyle, get func(string) string, cur Color) {
 	blends := paintSplit(get("background-blend-mode"), ',')
 	for i, im := range imgs {
 		var l BgLayer
-		l.Image = parseImageValue(im, cur)
+		l.Image = parseImageValueDPR(im, cur, dpr)
 		l.SizeW, l.SizeH, l.SizeKw = parseBgSize(listAt(sizes, i, "auto"))
 		l.PosX = parseAxisPos(listAt(px, i, "0%"))
 		l.PosY = parseAxisPos(listAt(py, i, "0%"))
@@ -1554,10 +1572,10 @@ func parseBIQuad(f []string, dst *[4]Length, num *[4]bool) {
 
 // parsePaintStyle fills st.Paint from the computed style. getPx reads a
 // property with font-relative lengths converted to px.
-func parsePaintStyle(st *Style, get func(string) string, getPx func(string) string) {
+func parsePaintStyle(st *Style, get func(string) string, getPx func(string) string, dpr float64) {
 	ps := &st.Paint
 	cur := st.Color
-	parseBackgrounds(ps, get, cur)
+	parseBackgrounds(ps, get, cur, dpr)
 	ps.BoxShadow = parseShadows(getPx("box-shadow"), cur, false)
 	ps.TextShadow = parseShadows(getPx("text-shadow"), cur, true)
 	if s := get("outline-style"); s != "" && s != "none" {

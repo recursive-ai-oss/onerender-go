@@ -361,15 +361,15 @@ func (q *painter) paintBackground(node NodeID, st *Style, g *boxGeom, canvas boo
 	grouped := blend && l.PushGroup(q.uid(node, partBackground, 1), 1, BlendNormal) == nil
 	if st.BackgroundColor.A > 0 {
 		clip := AreaBorder
-		if n := len(ps.Layers); n > 0 && ps.Layers[n-1].Clip != AreaText {
+		if n := len(ps.Layers); n > 0 && !ps.Layers[n-1].Clip.isShapeClip() {
 			clip = ps.Layers[n-1].Clip
 		}
 		r, rr := q.areaRect(g, clip)
 		if canvas {
 			r, rr = g.bb, Radii{}
 		}
-		if n := len(ps.Layers); n > 0 && ps.Layers[n-1].Clip == AreaText {
-			q.withTextClip(node, g, 90, func() { q.fillBox(node, partBackground, 0, r, rr, SolidPaint(st.BackgroundColor)) })
+		if n := len(ps.Layers); n > 0 && ps.Layers[n-1].Clip.isShapeClip() {
+			q.withShapeClip(node, st, g, 90, ps.Layers[n-1].Clip, func() { q.fillBox(node, partBackground, 0, r, rr, SolidPaint(st.BackgroundColor)) })
 		} else {
 			q.fillBox(node, partBackground, 0, r, rr, SolidPaint(st.BackgroundColor))
 		}
@@ -378,8 +378,8 @@ func (q *painter) paintBackground(node NodeID, st *Style, g *boxGeom, canvas boo
 		ly := &ps.Layers[i]
 		switch {
 		case ly.Image.IsNone():
-		case ly.Clip == AreaText:
-			q.withTextClip(node, g, i, func() { q.paintLayer(node, st, g, ly, i, canvas) })
+		case ly.Clip.isShapeClip():
+			q.withShapeClip(node, st, g, i, ly.Clip, func() { q.paintLayer(node, st, g, ly, i, canvas) })
 		default:
 			q.paintLayer(node, st, g, ly, i, canvas)
 		}
@@ -483,7 +483,7 @@ func (q *painter) paintLayer(node NodeID, st *Style, g *boxGeom, ly *BgLayer, id
 		q.paintMaskRef(node, u[1:], orgR, clipR, clipRad, idx)
 		return
 	}
-	var nw, nh float64
+	var nw, nh, drawW, drawH float64
 	hasNat := false
 	var handle ImageHandle
 	if ly.Image.URL != "" {
@@ -492,12 +492,19 @@ func (q *painter) paintLayer(node NodeID, st *Style, g *boxGeom, ly *BgLayer, id
 			return
 		}
 		handle, nw, nh, hasNat = h, w, hh, true
+		if d := ly.Image.Density; d > 0 && d != 1 {
+			// An image-set() option of density d has d image pixels per CSS px.
+			drawW, drawH = w/d, hh/d
+		}
 	}
 	unsized := hasNat && q.p.imgs.list[handle-1].unsized
 	if unsized {
 		hasNat = false
 	}
-	tw, th := layerSize(ly, orgR, nw, nh, hasNat)
+	if drawW == 0 {
+		drawW, drawH = nw, nh
+	}
+	tw, th := layerSize(ly, orgR, drawW, drawH, hasNat)
 	if !(tw > 0 && th > 0) {
 		return
 	}
@@ -600,14 +607,16 @@ func (q *painter) paintReplaced(op *paintOp) {
 		q.paintSVG(f, op)
 		return
 	}
-	src, _ := t.Attr(f.Node, "src")
+	src, density := q.p.imgSource(f.Node)
 	if src == "" {
 		return
 	}
-	h, nw, nh, ok := q.p.imageNamed(src, st.ImageOrientationNone)
-	if !ok || !(nw > 0 && nh > 0) {
+	h, pw, ph, ok := q.p.imageNamed(src, st.ImageOrientationNone)
+	if !ok || !(pw > 0 && ph > 0) {
 		return
 	}
+	// nw and nh are the natural size in CSS px; pw and ph the image pixels.
+	nw, nh := pw/density, ph/density
 	g := q.geomOf(f, op.x, op.y)
 	box := g.cb
 	if !(box.W > 0 && box.H > 0) {
@@ -633,7 +642,7 @@ func (q *painter) paintReplaced(op *paintOp) {
 	if !(vis.W > 0 && vis.H > 0) {
 		return
 	}
-	srcR := Rect{(vis.X - dst.X) * nw / dst.W, (vis.Y - dst.Y) * nh / dst.H, vis.W * nw / dst.W, vis.H * nh / dst.H}
+	srcR := Rect{(vis.X - dst.X) * pw / dst.W, (vis.Y - dst.Y) * ph / dst.H, vis.W * pw / dst.W, vis.H * ph / dst.H}
 	smooth := SampleSmooth
 	if ps.Pixelated {
 		smooth = SamplePixelated
@@ -781,6 +790,67 @@ func (q *painter) tablePartCells(f *Fragment, x, y float64) (cells []Rect, ok bo
 // withTextClip runs paint with everything cut to the glyph outlines of the
 // box's text, for background-clip: text (CSS Backgrounds 4 section 3.5). A box
 // with no text paints nothing.
+// isShapeClip reports whether a background-clip is a shape rather than a box.
+func (a Area) isShapeClip() bool {
+	return a == AreaText || a == AreaBorderArea || a == AreaBorderAreaText
+}
+
+// withShapeClip paints through the shape background-clip names: the glyphs,
+// the stroke of the border, or both (painted once through each, which is the
+// union for the opaque fills such a clip is used with).
+func (q *painter) withShapeClip(node NodeID, st *Style, g *boxGeom, idx int, a Area, paint func()) {
+	if a == AreaText || a == AreaBorderAreaText {
+		q.withTextClip(node, g, idx, paint)
+	}
+	if a == AreaBorderArea || a == AreaBorderAreaText {
+		q.withBorderAreaClip(node, st, g, idx, paint)
+	}
+}
+
+// withBorderAreaClip clips to the area the border paints: the ring between
+// the border and padding edges, and for a double border only its outer and
+// inner thirds (CSS Backgrounds 4 section 3.7).
+func (q *painter) withBorderAreaClip(node NodeID, st *Style, g *boxGeom, idx int, paint func()) {
+	rad, ks := g.rb, [4]float64{1, 1, 1, 1}
+	if g.shp != nil {
+		ks = g.shp.ks
+		if g.shp.corners {
+			rad = g.shp.rad
+		}
+	}
+	bw := [4]float64{g.bw[EdgeTop], g.bw[EdgeRight], g.bw[EdgeBottom], g.bw[EdgeLeft]}
+	double := st != nil && st.BorderStyle[EdgeTop] == BorderDouble && st.BorderStyle[EdgeRight] == BorderDouble && st.BorderStyle[EdgeBottom] == BorderDouble && st.BorderStyle[EdgeLeft] == BorderDouble
+	var pb PathBuilder
+	// The two lines of a double border are whole device pixels wide, a third
+	// of the width rounded, as the border itself is drawn.
+	dpr := q.p.opts.DevicePixelRatio
+	if !(dpr > 0) {
+		dpr = 1
+	}
+	var inner, outer [4]float64
+	for i := range bw {
+		d := bw[i] * dpr
+		if d < 3 {
+			// A double border thinner than three device pixels draws solid.
+			double = false
+			break
+		}
+		t := math.Max(math.Floor(d/3+0.5), 1) / d
+		inner[i], outer[i] = bw[i]*(1-t), bw[i]*t
+	}
+	shapeContour(&pb, g.bb, rad, ks, [4]float64{})
+	if double {
+		shapeContour(&pb, g.bb, rad, ks, outer)
+		shapeContour(&pb, g.bb, rad, ks, inner)
+	}
+	shapeContour(&pb, g.bb, rad, ks, bw)
+	if q.l.PushClipPath(q.uid(node, partClip, 320+idx), pb.P, FillEvenOdd) != nil {
+		return
+	}
+	paint()
+	q.l.PopClip()
+}
+
 func (q *painter) withTextClip(node NodeID, g *boxGeom, idx int, paint func()) {
 	if g.frag == nil {
 		return

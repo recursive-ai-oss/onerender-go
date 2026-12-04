@@ -850,6 +850,9 @@ func eqBgImage(a, b *BgImage) bool {
 	if a.Gradient != b.Gradient && (a.Gradient == nil || b.Gradient == nil || !eqGradientSpec(a.Gradient, b.Gradient)) {
 		return false
 	}
+	if a.Density != b.Density {
+		return false
+	}
 	return true
 }
 

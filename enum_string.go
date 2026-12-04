@@ -15,7 +15,7 @@ func (v AlignKind) String() string {
 	return "AlignKind(" + strconv.FormatInt(int64(v), 10) + ")"
 }
 
-var areaNames = [...]string{"border", "padding", "content", "text", "margin"}
+var areaNames = [...]string{"border", "padding", "content", "text", "margin", "border-area", "border-area-text"}
 
 // String returns the keyword the value stands for, as CSS or the DOM spells it,
 // or Area(n) for a value outside the enumeration.
