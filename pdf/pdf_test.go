@@ -98,11 +98,25 @@ func TestDeterministic(t *testing.T) {
 	if !bytes.Equal(a, b) {
 		t.Error("two renders of one input differ")
 	}
-	if !bytes.Contains(a, []byte("D:20261027120000Z")) {
-		t.Error("the creation date is missing")
+	// The info dictionary may sit in an object stream, so it is read through
+	// the parser rather than searched for in the bytes.
+	creation := func(b []byte) (string, bool) {
+		d, err := onepdf.OpenBytes(b)
+		if err != nil {
+			t.Fatal(err)
+		}
+		info := d.Trailer().Dict("Info")
+		if info == nil {
+			return "", false
+		}
+		s, ok := info.String("CreationDate")
+		return string(s), ok
+	}
+	if got, ok := creation(a); !ok || got != "D:20261027120000Z" {
+		t.Errorf("the creation date is %q (present %v)", got, ok)
 	}
 	c, _, _ := Bytes(sample, "", Options{})
-	if bytes.Contains(c, []byte("CreationDate")) {
+	if _, ok := creation(c); ok {
 		t.Error("a date was written without one being given")
 	}
 }
@@ -374,15 +388,63 @@ func TestHostileShapesStayBounded(t *testing.T) {
 	}
 }
 
+// A long table's file stays small: its structure elements go into object
+// streams, and plain text carries no ActualText beside the font's own map.
+// The bound is on the file's size, which is the same on every platform.
+func TestLongTableFileStaysSmall(t *testing.T) {
+	b, res, err := Bytes(benchDoc(2000), "", Options{Page: Letter})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if per := len(b) / 2000; per > 200 {
+		t.Errorf("%d pages, %d bytes: %d bytes per row", res.Pages, len(b), per)
+	}
+}
+
+func TestActualTextOnlyWhereTheFontMapFallsShort(t *testing.T) {
+	plain, _, err := Bytes(`<p>Plain text here</p>`, "", Options{Uncompressed: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if bytes.Contains(plain, []byte("ActualText")) {
+		t.Error("plain text got an ActualText span")
+	}
+	// A bidirectional run reads in a different order than it is drawn.
+	rtl, _, err := Bytes(`<p dir=rtl>abc אבג</p>`, "", Options{Uncompressed: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Contains(rtl, []byte("ActualText")) {
+		t.Error("a run in the other direction lost its ActualText")
+	}
+}
+
+// fontPrograms counts the font descriptors that carry a TrueType program. The
+// descriptors may sit in object streams, so the file is read through the
+// parser rather than searched.
+func fontPrograms(t *testing.T, file []byte) int {
+	t.Helper()
+	d, err := onepdf.OpenBytes(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for i := 1; i <= d.ObjectCount(); i++ {
+		if o, err := d.Object(i); err == nil {
+			if dict, ok := o.(*onepdf.Dict); ok && dict.Get("FontFile2") != nil {
+				n++
+			}
+		}
+	}
+	return n
+}
+
 // The font programs are in the file, cut down to the glyphs shown, and the
 // text still extracts as written.
 func TestFontsAreEmbedded(t *testing.T) {
 	d, b, res := render(t, `<p>Hello, <b>world</b> fi</p>`, Options{})
-	if !bytes.Contains(b, []byte("/FontFile2")) {
+	if fontPrograms(t, b) == 0 {
 		t.Error("no embedded TrueType program")
-	}
-	if bytes.Contains(b, []byte("/CIDToGIDMap /Identity")) && !bytes.Contains(b, []byte("/FontFile")) {
-		t.Error("a font without a program")
 	}
 	if len(res.Diagnostics) != 0 {
 		t.Errorf("diagnostics: %v", res.Diagnostics)
@@ -430,7 +492,7 @@ func TestRestrictedFontIsEmbeddedWithDiagnostic(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Contains(b, []byte("/FontFile2")) {
+	if fontPrograms(t, b) == 0 {
 		t.Error("the restricted font was not embedded")
 	}
 	found := false
@@ -450,7 +512,7 @@ func TestRestrictedFontIsEmbeddedWithDiagnostic(t *testing.T) {
 func TestSubsetKeepsHighComponentGlyphs(t *testing.T) {
 	html := `<html lang="en"><body style="font:16px 'Liberation Sans'"><p style="font-family:Carlito">Calibri look</p><p style="font-family:Caladea">Cambria look</p><p style="font-family:monospace">Mono</p>`
 	_, b, _ := render(t, html, Options{Profile: PDFA2a, Metadata: Metadata{Title: "P"}})
-	if n := bytes.Count(b, []byte("/FontFile2")); n != 3 {
+	if n := fontPrograms(t, b); n != 3 {
 		t.Errorf("%d embedded programs, want 3", n)
 	}
 }

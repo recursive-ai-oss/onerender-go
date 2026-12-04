@@ -57,9 +57,9 @@ type Box struct {
 	built      bool
 	dirty, sub bool
 	intr       intrinsicCache
-	cache      layoutCache
-	cache2     layoutCache // the layout before cache
-	pmk        uint32      // the fragment sweep that last visited the box
+	cache      *layoutCache // made by the first layout of the box as a unit
+	cache2     *layoutCache // the layout before cache
+	pmk        uint32       // the fragment sweep that last visited the box
 	replaced   *replacedInfo
 	queued     bool
 	splitAfter bool   // an inline box continued after a block it contains
@@ -85,6 +85,16 @@ type Box struct {
 	repeats bool
 }
 
+// dropCaches marks the cached layouts of the box stale.
+func (b *Box) dropCaches() {
+	if b.cache != nil {
+		b.cache.valid = false
+	}
+	if b.cache2 != nil {
+		b.cache2.valid = false
+	}
+}
+
 func (b *Box) markDirty() {
 	b.ver++
 	b.markDirtyFlags()
@@ -100,7 +110,7 @@ func (b *Box) markKids() {
 func (b *Box) markDirtyFlags() {
 	b.dirty = true
 	b.intr.valid = false
-	b.cache.valid, b.cache2.valid = false, false
+	b.dropCaches()
 	for p := b.Parent; p != nil; p = p.Parent {
 		// Stop at an ancestor that is already marked and whose mark has not been
 		// consumed by a layout. Inline boxes are never laid out as a unit, so

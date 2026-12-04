@@ -19,6 +19,9 @@ type fontSink interface {
 	// code records that face f shows glyph gid for the cluster text and
 	// returns the two-byte string code to write for it.
 	code(f *onerender.FontFace, gid uint16, text string) uint16
+	// agrees reports whether the ToUnicode map of face f gives glyph gid the
+	// text.
+	agrees(f *onerender.FontFace, gid uint16, text string) bool
 	// width returns the advance of the glyph in thousandths of the font size,
 	// as the font object will state it.
 	width(f *onerender.FontFace, gid uint16) float64
@@ -90,6 +93,8 @@ type embeddedFonts struct {
 type faceEmbed struct {
 	face *onerender.FontFace
 	emb  *onepdf.FontEmbedder // nil when the face could not be embedded
+	// text is what the embedder's ToUnicode map holds for each glyph used.
+	text map[uint16]string
 }
 
 func newEmbeddedFonts(note func(onerender.DiagnosticKind, string)) *embeddedFonts {
@@ -136,9 +141,23 @@ func (p *embeddedFonts) code(f *onerender.FontFace, gid uint16, text string) uin
 	if fe := p.open(f); fe.emb != nil {
 		if err := fe.emb.Use(int(gid), text); err != nil {
 			p.note(onerender.DiagMissingGlyph, fmt.Sprintf("glyph %d is not in font %q", gid, f.Face.PostScriptName()))
+		} else {
+			if fe.text == nil {
+				fe.text = map[uint16]string{}
+			}
+			if old, seen := fe.text[gid]; !seen || (old == "" && text != "") {
+				fe.text[gid] = text
+			}
 		}
 	}
 	return gid
+}
+
+// agrees reports whether the ToUnicode map gives glyph gid the text, by the
+// embedder's own rule: a glyph keeps the first non-empty text it was used for.
+func (p *embeddedFonts) agrees(f *onerender.FontFace, gid uint16, text string) bool {
+	fe := p.open(f)
+	return fe.emb != nil && fe.text[gid] == text
 }
 
 func (p *embeddedFonts) width(f *onerender.FontFace, gid uint16) float64 {

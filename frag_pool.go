@@ -193,8 +193,12 @@ func (pl *fragPool) markBoxes(root *Box) {
 			continue
 		}
 		b.pmk = pl.epoch
-		pl.markFrag(b.cache.frag)
-		pl.markFrag(b.cache2.frag)
+		if b.cache != nil {
+			pl.markFrag(b.cache.frag)
+		}
+		if b.cache2 != nil {
+			pl.markFrag(b.cache2.frag)
+		}
 		if b.tmemo != nil {
 			pl.markFrag(b.tmemo.frag)
 		}

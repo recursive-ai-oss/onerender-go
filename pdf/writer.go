@@ -68,6 +68,7 @@ type Writer struct {
 	rootRef   onepdf.Ref
 	pages     []*pageRec
 	fonts     fontSink
+	clusters  clusterScratch // working memory of text emission
 	fontNames map[*onerender.FontFace]string
 	images    map[onerender.ImageHandle]*imgRes
 	gs        map[string]gsEntry

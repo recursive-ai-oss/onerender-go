@@ -41,11 +41,15 @@ func (p *Page) loadDocument(doc *onehtml.Document, opts ...onehtml.StyleOption) 
 	}
 	oldForms, oldDOM, oldDoc := p.forms, p.nodeDOM, p.doc
 	p.tree = newTree(p.limits, p.note)
+	// The tree holds about a node per DOM node; making room once avoids
+	// copying the arrays while they double.
+	p.tree.nodes = slices.Grow(p.tree.nodes, min(doc.Len(), p.tree.lim.MaxTreeNodes))
 	p.rootBox, p.boxOf, p.rebuilds = nil, nil, nil
 	p.anim = nil
 	p.doc = doc
 	p.exch = docUsesExCh(doc)
 	p.vpDep, p.vpStale = docViewportDependent(doc), false
+	p.invDep = len(opts) > 0 || docMayInvalidate(doc)
 	p.pseudoRules = docHasPseudoRules(doc)
 	p.fetched, p.fetchedBytes = nil, 0
 	p.styleOpts = p.styleOpts[:0]
@@ -85,6 +89,7 @@ func (p *Page) loadDocument(doc *onehtml.Document, opts ...onehtml.StyleOption) 
 	p.nodeDOM[0] = -1
 	p.csOf = make([]*onehtml.ComputedStyle, doc.Len()+1)
 	p.clsOf = make([]uint32, doc.Len()+1)
+	p.finOf, p.finals = make([]uint32, doc.Len()+1), nil
 	root := doc.DocumentElement()
 	if !root.Valid() {
 		return ErrNoRoot
@@ -130,8 +135,47 @@ func (p *Page) SetViewport(w, h float64) {
 // styleOf returns the typed style of element n, whose styled parent is
 // parent, from its computed style cs.
 func (p *Page) styleOf(n onehtml.Node, cs *onehtml.ComputedStyle, parent NodeID) *Style {
-	st := p.computedShared(n, cs)
-	p.noteInvalidDeclarations(n, cs)
+	if p.invDep {
+		p.noteInvalidDeclarations(n, cs)
+	}
+	idx := n.Index()
+	cid, tmpl, own := p.classOf(n, cs)
+	share := own == nil && p.finalKey(n, cid, parent)
+	if share {
+		if f, ok := p.finals[string(p.keyBuf)]; ok {
+			p.setFinal(idx, f.id)
+			if styleClassVerify {
+				if full := p.styleFrom(n, cs, parent, cs2copy(tmpl)); styleClassSame != nil && !styleClassSame(full, f.st) {
+					panic("shared final style differs from a full computation: " + n.Name())
+				}
+			}
+			return f.st
+		}
+	}
+	st := own
+	if st == nil {
+		st = cs2copy(tmpl)
+	}
+	st = p.styleFrom(n, cs, parent, st)
+	fid := p.nextFinal()
+	if share && len(p.finals) < styleClassMax {
+		if p.finals == nil {
+			p.finals = map[string]finalStyle{}
+		}
+		p.finals[string(p.keyBuf)] = finalStyle{fid, st}
+	}
+	p.setFinal(idx, fid)
+	return st
+}
+
+func cs2copy(t *Style) *Style {
+	st := new(Style)
+	*st = *t
+	return st
+}
+
+// styleFrom applies the adjustments that follow the class template to st.
+func (p *Page) styleFrom(n onehtml.Node, cs *onehtml.ComputedStyle, parent NodeID, st *Style) *Style {
 	ps := p.parentStyle(parent)
 	if a, ok := n.Attribute("lang"); ok {
 		st.Lang = trimSpace(a.Value())
@@ -377,6 +421,7 @@ func (p *Page) update(newDoc *onehtml.Document, cs *onehtml.ChangeSet) error {
 	ae := p.animEng()
 	ae.prevStyles, ae.prevDoc = p.styles, p.doc
 	p.doc, p.styles = newDoc, ns
+	p.finals = nil // final styles were adjusted under the old cascade
 	fontsChanged := false
 	if cs.Impact()&onehtml.ImpactStyleSheets != 0 {
 		fontsChanged = p.refreshFontFaces()
@@ -386,6 +431,7 @@ func (p *Page) update(newDoc *onehtml.Document, cs *onehtml.ChangeSet) error {
 		p.styles = p.styles.WithContext(p.styleContext(), p.styleOpts...)
 	}
 	force := p.noteExCh(cs) || fontsChanged
+	p.noteInvalidDep(cs)
 	if p.noteViewportDep(cs) && p.vpStale {
 		p.applyViewport()
 	}
@@ -737,7 +783,8 @@ func (p *Page) refreshFontFaces() bool {
 		b := stack[len(stack)-1]
 		stack = stack[:len(stack)-1]
 		b.dirty, b.sub = true, true
-		b.intr.valid, b.cache.valid, b.cache2.valid = false, false, false
+		b.intr.valid = false
+		b.dropCaches()
 		stack = append(stack, b.Children...)
 	}
 	p.tree.dirty = true
@@ -762,6 +809,7 @@ func (p *Page) viewportTargets() map[int]bool {
 // applyViewport cascades the document again under the page's viewport.
 func (p *Page) applyViewport() {
 	p.vpStale = false
+	p.finals = nil
 	p.refreshFontFaces()
 	p.styles = p.styles.WithContext(p.styleContext(), p.styleOpts...)
 	p.restyleChanged(false, p.viewportTargets())
@@ -908,4 +956,93 @@ func docHasPseudoRules(doc *onehtml.Document) bool {
 		}
 	}
 	return false
+}
+
+// noteInvalidDep records whether an edit can make a declaration invalid at
+// computed-value time. Once a document can, it stays marked.
+func (p *Page) noteInvalidDep(cs *onehtml.ChangeSet) {
+	if p.invDep {
+		return
+	}
+	if cs.Impact()&onehtml.ImpactStyleSheets != 0 {
+		p.invDep = docMayInvalidate(p.doc)
+		return
+	}
+	for _, ch := range cs.Changes {
+		if ch.Kind&onehtml.ChangeAttributes != 0 {
+			for _, a := range ch.Attrs {
+				if a.HasNew && a.Name == "style" && mayHaveSubstitution(a.New) {
+					p.invDep = true
+				}
+			}
+		}
+		if ch.Kind&onehtml.ChangeAdded != 0 && ch.Node.Kind() == onehtml.ElementNode && subtreeMayInvalidate(ch.Node) {
+			p.invDep = true
+		}
+	}
+}
+
+// docMayInvalidate reports whether any declaration of the document could be
+// invalid at computed-value time (CSS Custom Properties 1 section 3.1). That
+// needs a var() or env() substitution or a registered custom property, so a
+// document that writes neither has nothing to report and its elements skip
+// the check. A linked sheet is not seen here, so a link counts as a yes.
+func docMayInvalidate(doc *onehtml.Document) bool {
+	for _, sh := range doc.Stylesheets() {
+		for r := range sh.Rules() {
+			if sel := r.Selector(); len(sel) > 0 && sel[0] == '@' && sel != "@font-face" && !hasPrefixFold(sel, "@media") && !hasPrefixFold(sel, "@supports") {
+				return true
+			}
+			for d := range r.Declarations() {
+				if mayHaveSubstitution(d.Value) {
+					return true
+				}
+			}
+		}
+	}
+	root := doc.DocumentElement()
+	if !root.Valid() {
+		return false
+	}
+	return subtreeMayInvalidate(root)
+}
+
+func subtreeMayInvalidate(root onehtml.Node) bool {
+	check := func(n onehtml.Node) bool {
+		if n.Kind() != onehtml.ElementNode {
+			return false
+		}
+		if a, ok := n.Attribute("style"); ok && mayHaveSubstitution(a.Value()) {
+			return true
+		}
+		return n.Is("link")
+	}
+	if check(root) {
+		return true
+	}
+	for n := range root.Descendants() {
+		if check(n) {
+			return true
+		}
+	}
+	return false
+}
+
+// mayHaveSubstitution reports whether s contains "var(" or "env(" in any
+// letter case.
+func mayHaveSubstitution(s string) bool {
+	for i := 3; i < len(s); i++ {
+		if s[i] != '(' {
+			continue
+		}
+		a, b, c := s[i-3]|0x20, s[i-2]|0x20, s[i-1]|0x20
+		if a == 'v' && b == 'a' && c == 'r' || a == 'e' && b == 'n' && c == 'v' {
+			return true
+		}
+	}
+	return false
+}
+
+func hasPrefixFold(s, prefix string) bool {
+	return len(s) >= len(prefix) && asciiLower(s[:len(prefix)]) == prefix
 }

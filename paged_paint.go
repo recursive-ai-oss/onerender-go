@@ -26,14 +26,16 @@ func (d *PagedDocument) PaintPage(l *DisplayList, i int, opts PaintOptions) erro
 		// A document whose root generates no box prints blank pages.
 		return nil
 	}
-	q := &painter{p: p, l: l, dpr: p.opts.DevicePixelRatio, tags: opts.Tags, pool: &paintPool{}}
+	// The page's paint pool keeps the working memory from one page to the
+	// next, so painting a long document does not allocate it per page.
+	if p.ppool == nil {
+		p.ppool = &paintPool{}
+	}
+	q := &painter{p: p, l: l, dpr: p.opts.DevicePixelRatio, tags: opts.Tags, pool: p.ppool}
 	if q.dpr <= 0 {
 		q.dpr = 1
 	}
-	n := p.tree.Len() + 1
-	q.seen = make([]bool, n)
-	q.seq = make([]uint16, n)
-	q.used = map[ItemID]struct{}{}
+	q.pool.begin(q, p.tree.Len()+1)
 	q.vpW, q.vpH = pb.Size[0], pb.Size[1]
 	q.pageRoot = pb.Content
 	box := Rect{0, 0, pb.Size[0], pb.Size[1]}

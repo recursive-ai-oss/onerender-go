@@ -261,7 +261,15 @@ func (w *Writer) Finish(out io.Writer) (Result, error) {
 		return Result{}, w.perr
 	}
 	cw := &countWriter{w: out}
-	if err := doc.SaveContext(w.ctx, cw, onepdf.WithXRefFormat(onepdf.XRefTable), onepdf.WithCompressedStreams(compress), onepdf.WithDocumentID(id), onepdf.WithMinimumVersion(w.version())); err != nil {
+	// A compressed file packs its small objects (the structure tree is tens of
+	// thousands of them) into object streams and records them in a
+	// cross-reference stream; an uncompressed file stays readable as text with
+	// a classic table.
+	xref := onepdf.XRefTable
+	if compress {
+		xref = onepdf.XRefStream
+	}
+	if err := doc.SaveContext(w.ctx, cw, onepdf.WithXRefFormat(xref), onepdf.WithCompressedStreams(compress), onepdf.WithDocumentID(id), onepdf.WithMinimumVersion(w.version())); err != nil {
 		return Result{}, err
 	}
 	return Result{Pages: len(w.pages), Bytes: cw.n, Diagnostics: w.Diagnostics()}, nil

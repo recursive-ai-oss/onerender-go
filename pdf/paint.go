@@ -16,7 +16,12 @@ func (e *emitter) useGS(ca, CA float64, blend string) {
 }
 
 func (e *emitter) setFill(c onerender.Color) {
-	e.c.op("rg", float64(c.R), float64(c.G), float64(c.B))
+	col := [3]float64{float64(c.R), float64(c.G), float64(c.B)}
+	if e.fillSet && e.curFill == col {
+		return
+	}
+	e.c.op("rg", col[0], col[1], col[2])
+	e.curFill, e.fillSet = col, true
 }
 
 func (e *emitter) setStroke(c onerender.Color) {

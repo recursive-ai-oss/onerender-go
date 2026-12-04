@@ -300,6 +300,17 @@ func (c *layoutCtx) buildTableModel(b *Box) *tblModel {
 		order = append(order, footer)
 	}
 
+	// The rows and cells are counted first so that their lists are made once.
+	nRows, nCells := 0, 0
+	for _, pt := range parts {
+		nRows += len(pt.rows)
+		for _, rb := range pt.rows {
+			nCells += len(rb.Children)
+		}
+	}
+	m.rows = make([]tblRow, 0, min(nRows, maxTableSlots))
+	m.cells = make([]tblCell, 0, min(nCells, maxTableSlots))
+
 	// Place cells (HTML Standard, forming a table: slots taken by earlier
 	// rowspans are skipped; rowspans stop at the end of their row group).
 	occ := make([]int, 0, 16)
@@ -633,7 +644,7 @@ func (c *layoutCtx) resolveCollapsedBorders(m *tblModel) bool {
 		if cl.box.bordOv == nil || *cl.box.bordOv != ov {
 			o := ov
 			cl.box.bordOv = &o
-			cl.box.cache.valid, cl.box.cache2.valid = false, false
+			cl.box.dropCaches()
 			cl.box.intr.valid = false
 		}
 	}
