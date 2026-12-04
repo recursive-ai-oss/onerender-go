@@ -26,7 +26,10 @@ const (
 // read-only for callers: the engine does not detect a write. A *Box is valid
 // until the next [Page.Layout] or [Page.Update].
 type Box struct {
-	tmemo *cellMemo // the last layout of a table cell
+	// rubyCol marks the anonymous inline-block that holds one base and its
+	// annotations inside a ruby container.
+	rubyCol bool
+	tmemo   *cellMemo // the last layout of a table cell
 	// gridUsed holds the sizes of the tracks of a grid container from its
 	// last layout (columns, then rows), for the used value of
 	// grid-template-columns and -rows.
@@ -731,6 +734,9 @@ func (p *Page) buildChildren(a *Box) {
 		flush()
 		a.Children = out
 	}
+	if a.Style != nil && a.Style.Display == DisplayRuby {
+		a.Children = rubyColumns(a, a.Children)
+	}
 	if needsTableFix(a, a.Children) {
 		a.Children = p.fixTableChildren(a, a.Children)
 	}
@@ -796,4 +802,63 @@ func (p *Page) lacksSummary(id NodeID) bool {
 		}
 	}
 	return true
+}
+
+// rubyColumns groups the children of a ruby container into columns, each an
+// atomic box holding one base with the annotations that follow it: the
+// annotations placed over the base come first, then the base, then those
+// placed under it (CSS Ruby 1 section 2: a ruby segment pairs each run of
+// base text with the annotation boxes after it). A container with no
+// annotation keeps its children as they are.
+func rubyColumns(a *Box, kids []*Box) []*Box {
+	isRT := func(k *Box) bool {
+		return k.Kind == BoxBlock && !k.Anonymous && k.Style != nil && k.Style.Display == DisplayRubyText
+	}
+	any := false
+	for _, k := range kids {
+		if isRT(k) {
+			any = true
+			break
+		}
+	}
+	if !any {
+		return kids
+	}
+	var out []*Box
+	var overs, bases, unders []*Box
+	flush := func() {
+		if len(overs)+len(bases)+len(unders) == 0 {
+			return
+		}
+		col := &Box{Kind: BoxBlock, Atomic: true, Anonymous: true, Style: anonStyle(a.Style, DisplayInlineBlock), Parent: a, rubyCol: true, built: true}
+		col.Children = append(col.Children, overs...)
+		col.Children = append(col.Children, bases...)
+		col.Children = append(col.Children, unders...)
+		for _, k := range col.Children {
+			k.Parent = col
+		}
+		out = append(out, col)
+		overs, bases, unders = nil, nil, nil
+	}
+	for _, k := range kids {
+		if isRT(k) {
+			if k.Style.RubyUnder {
+				unders = append(unders, k)
+			} else {
+				overs = append(overs, k)
+			}
+			continue
+		}
+		if len(overs)+len(unders) > 0 {
+			flush()
+		}
+		if k.Anonymous && k.Style != nil {
+			// A base narrower than its annotation is centred (ruby-align:
+			// space-around, for the short bases that matter).
+			k.Style.TextAlign = TextAlignCenter
+		}
+		bases = append(bases, k)
+	}
+	flush()
+	return out
 }

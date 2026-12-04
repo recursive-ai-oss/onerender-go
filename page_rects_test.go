@@ -145,3 +145,38 @@ func TestDarkSchemeControlColours(t *testing.T) {
 		}
 	}
 }
+
+func TestRubyColumnsPairBasesWithAnnotations(t *testing.T) {
+	// CSS Ruby 1 section 2: each run of base text pairs with the annotation
+	// after it, and the pairs sit side by side; the container is as tall as
+	// one base and the annotations sit over (or, with ruby-position: under,
+	// below) it.
+	for _, tc := range []struct {
+		pos  string
+		over bool
+	}{{"", true}, {"ruby-position:under", false}} {
+		p := newTestPage(t, `<body style="margin:0;font:20px/1 Liberation Sans"><p style="margin:30px 0"><ruby id=r style="`+tc.pos+`">ab<rt id=t1>x</rt>cd<rt id=t2>y</rt></ruby></p>`, 400, 300)
+		r, t1, t2 := rectOf(t, p, "r"), rectOf(t, p, "t1"), rectOf(t, p, "t2")
+		if r.H > 24 {
+			t.Errorf("%s: ruby is %v tall, want one base line", tc.pos, r.H)
+		}
+		if !(t2.X > t1.X+t1.W-0.01) {
+			t.Errorf("%s: annotations at %v and %v, want them side by side", tc.pos, t1, t2)
+		}
+		if tc.over && t1.Y >= r.Y || !tc.over && t1.Y < r.Y+r.H-1 {
+			t.Errorf("%s: annotation %v against ruby %v", tc.pos, t1, r)
+		}
+	}
+}
+
+func TestRubyGrowsLineUnlessMarginAbsorbsIt(t *testing.T) {
+	// The annotation over the first line takes the margin before the block
+	// first and makes the line taller by what is left.
+	h := func(margin string) float64 {
+		p := newTestPage(t, `<body style="margin:0;font:20px/1 Liberation Sans"><p id=p style="margin:`+margin+` 0 0"><ruby>ab<rt>x</rt></ruby></p>`, 400, 300)
+		return rectOf(t, p, "p").H
+	}
+	if a, b := h("0"), h("40px"); !(a > b+3) {
+		t.Errorf("heights %v without margin, %v with it: want the margin to absorb the growth", a, b)
+	}
+}

@@ -119,6 +119,10 @@ type inlineIn struct {
 	first firstStyles
 	// trim is the text-box-trim that applies to the first and last lines.
 	trim TextBoxTrim
+	// absorb is the margin that adjoins the top of the first line: ruby
+	// annotations and emphasis marks reaching above the line use it before
+	// they make the line taller.
+	absorb float64
 }
 
 type absRec struct {

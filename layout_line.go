@@ -380,6 +380,9 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		if !st.Emph.Under && ext >= 1 {
 			ext--
 		}
+		if !st.Emph.Under && first {
+			ext = math.Max(0, ext-in.absorb)
+		}
 		rootA, rootD = emphasisRoom(rootA, rootD, strutM, st.Emph.Under, ext)
 	}
 	minTop, maxBot := -rootA, rootD
@@ -536,11 +539,24 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		}
 		top := baseOff - abase
 		atomTop[k] = top
+		over, under := 0.0, 0.0
+		if f := it.afrag; f != nil && st.Display != DisplayRuby {
+			// Annotations over or under the box take the room the line's
+			// leading leaves, and grow the line beyond it (CSS Ruby 1 section
+			// 4; the strut's leading is already in minTop and maxBot).
+			over, under = f.rubyOver, f.rubyUnder
+			if first {
+				over = math.Max(0, over-in.absorb)
+			}
+		}
+		if top+it.amt-over < minTop {
+			minTop = top + it.amt - over
+		}
 		if top < minTop {
 			minTop = top
 		}
-		if top+it.ah > maxBot {
-			maxBot = top + it.ah
+		if top+it.ah+under > maxBot {
+			maxBot = top + it.ah + under
 		}
 	}
 	lineH := maxBot - minTop
