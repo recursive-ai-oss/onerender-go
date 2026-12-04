@@ -360,7 +360,7 @@ func parsePageSize(v string, def [2]float64) ([2]float64, bool) {
 				named = f
 				continue
 			}
-			l, ok := ParseLength(f)
+			l, ok := boxLength(f, 16)
 			if !ok || l.Kind != LengthPx || l.Px < 0 || named != "" {
 				return def, false
 			}

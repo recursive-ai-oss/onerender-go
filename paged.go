@@ -225,7 +225,7 @@ func (pg *paginator) context(i int, name string, blank bool) *PageBox {
 	def := [2]float64{pg.opts.Width, pg.opts.Height}
 	size := def
 	margin := [4]float64{pg.opts.Margin[0], pg.opts.Margin[1], pg.opts.Margin[2], pg.opts.Margin[3]}
-	var marginSet [4]bool
+	var marginSet, marginAuto [4]bool
 	for _, d := range set.decls {
 		switch d.name {
 		case "size":
@@ -246,7 +246,9 @@ func (pg *paginator) context(i int, name string, blank bool) *PageBox {
 			} else if e, ok := expandEdges(d.value); ok {
 				for k := 0; k < 4; k++ {
 					if v, ok := pageMarginValue(e[k], size, Edge(k)); ok {
-						margin[k], marginSet[k] = v, true
+						margin[k], marginSet[k], marginAuto[k] = v, true, false
+					} else if trimSpace(e[k]) == "auto" {
+						margin[k], marginSet[k], marginAuto[k] = 0, true, true
 					}
 				}
 			}
@@ -259,7 +261,9 @@ func (pg *paginator) context(i int, name string, blank bool) *PageBox {
 							margin[j], marginSet[j] = v, true
 						}
 					} else if v, ok := pageMarginValue(trimSpace(d.value), size, Edge(j)); ok {
-						margin[j], marginSet[j] = v, true
+						margin[j], marginSet[j], marginAuto[j] = v, true, false
+					} else if trimSpace(d.value) == "auto" {
+						margin[j], marginSet[j], marginAuto[j] = 0, true, true
 					}
 				}
 			}
@@ -270,8 +274,43 @@ func (pg *paginator) context(i int, name string, blank bool) *PageBox {
 		}
 	}
 	pb.Size = size
-	pb.Margin = margin
 	pg.pageBoxEdges(pb, set.decls, size)
+	// A width or height on the page context sizes the page area, and auto
+	// margins share what is left (CSS Paged Media 3 section 3.3, with the
+	// rules of CSS 2.2 sections 10.3.3 and 10.6.3). Without a size, auto
+	// margins are zero.
+	for axis := 0; axis < 2; axis++ {
+		first, second := 3, 1
+		name := "width"
+		if axis == 1 {
+			first, second, name = 0, 2, "height"
+		}
+		avail := size[axis] - pb.Border[first] - pb.Border[second] - pb.Padding[first] - pb.Padding[second]
+		v, ok := lastDecl(set.decls, name)
+		var used float64
+		if ok {
+			if l, lok := ParseLength(pageFontRelative(v)); lok && (l.Kind == LengthPx || l.Kind == LengthPercent || l.Kind == LengthCalc) {
+				used = math.Max(0, l.Resolve(size[axis]))
+			} else {
+				ok = false
+			}
+		}
+		if !ok {
+			continue
+		}
+		rest := avail - used
+		switch {
+		case marginAuto[first] && marginAuto[second]:
+			margin[first], margin[second] = math.Max(0, rest/2), math.Max(0, rest/2)
+		case marginAuto[first]:
+			margin[first] = math.Max(0, rest-margin[second])
+		default:
+			// Over-constrained, or only the far margin is auto: the far margin
+			// takes what remains.
+			margin[second] = math.Max(0, rest-margin[first])
+		}
+	}
+	pb.Margin = margin
 	var inset [4]float64
 	for k := range inset {
 		inset[k] = margin[k] + pb.Border[k] + pb.Padding[k]
