@@ -26,6 +26,7 @@ type tblCell struct {
 	mn, mx float64
 	fixedW float64 // specified px width, border-box; -1 when none
 	pct    float64 // specified percentage width; -1 when none
+	pctBP  float64 // border and padding the percentage width adds (content-box), else 0
 	minW   float64 // min-width, border-box
 	maxW   float64 // max-width, border-box; +Inf when none
 
@@ -371,6 +372,11 @@ func (c *layoutCtx) buildTableModel(b *Box) *tblModel {
 				if col+cs > maxTableColumns {
 					cs = maxTableColumns - col
 				}
+				if defined := len(m.cols); b.Style.Table.Fixed && defined > 0 && col < defined && col+cs > defined {
+					// In a fixed table whose columns come from col elements, a
+					// spanning cell fits inside that grid (observed in browsers).
+					cs = defined - col
+				}
 				for len(occ) < col+cs {
 					occ = append(occ, 0)
 				}
@@ -394,6 +400,15 @@ func (c *layoutCtx) buildTableModel(b *Box) *tblModel {
 		}
 		if gi >= 0 {
 			m.groups[gi].r1 = len(m.rows)
+		}
+	}
+	if b.Style.Table.Fixed && len(m.cols) > m.ncols && len(m.cells) > 0 {
+		// In a fixed table the grid is as wide as its cells reach: columns
+		// past the last cell take no part (observed in browsers).
+		m.cols = m.cols[:m.ncols]
+		for i := range m.colGrps {
+			g := &m.colGrps[i]
+			g.c0, g.c1 = min(g.c0, m.ncols), min(g.c1, m.ncols)
 		}
 	}
 	for len(m.cols) < m.ncols {

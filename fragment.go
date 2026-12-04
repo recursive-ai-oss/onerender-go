@@ -48,6 +48,10 @@ type Fragment struct {
 	lastBase   float64
 	hasBase    bool
 	padL, padT float64 // border + padding on the start sides (content box offset)
+	// capT and capB are the heights of the captions above and below the
+	// grid of a table fragment: the table box proper, which carries the
+	// background and borders, lies between them (CSS 2.2 section 17.4).
+	capT, capB float64
 	contW      float64
 	contH      float64
 	contHDef   bool // the content height was specified, so percentages of it resolve

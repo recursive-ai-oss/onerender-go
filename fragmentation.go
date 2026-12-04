@@ -992,7 +992,7 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 			continue // fixed boxes repeat on every page; the page layer adds them
 		}
 		if kind == FragmentPages && !in && ct < lo-fragEps && cb <= lo+fragEps && ct < hi-fragEps && c.Kind == FragBox && c.Box != nil &&
-			!c.Box.OutOfFlow && depth < maxDepth && !isMonolithicIn(c, kind) && ct+subtreeReach(c, maxDepth) > lo+fragEps &&
+			(!c.Box.OutOfFlow || c.Box.Style.Position == PositionAbsolute) && depth < maxDepth && !isMonolithicIn(c, kind) && ct+subtreeReach(c, maxDepth) > lo+fragEps &&
 			cb < lo-fragEps && !endsAmong(ends, cb) {
 			// The box ended on an earlier page but something of it hangs
 			// below its end: that carries on here without the box itself

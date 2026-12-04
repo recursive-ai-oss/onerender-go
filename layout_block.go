@@ -657,6 +657,16 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 			// content height in the block axis (CSS Sizing 3 section 5.1).
 			hSpec = math.Max(hSpec, cursor+strut.sum()-contentTop)
 		}
+		if k := st.MaxHeight.Kind; k == LengthMinContent || k == LengthMaxContent || k == LengthFitContent {
+			// max-height: min-content, max-content and fit-content cap the
+			// height at the content height, which also limits a stretched
+			// position: absolute box (CSS Sizing 3 section 5.1).
+			ch := 0.0
+			if hasContent {
+				ch = cursor + strut.sum() - contentTop
+			}
+			hSpec = math.Min(hSpec, ch)
+		}
 		if aspectH && hasContent {
 			// The automatic minimum height of a box with a preferred aspect
 			// ratio is its content height (CSS Sizing 4 section 5.1).

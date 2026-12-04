@@ -74,7 +74,12 @@ func outerRadii(st *Style, w, h float64) Radii {
 func (q *painter) geomOf(f *Fragment, x, y float64) boxGeom {
 	st := f.Box.Style
 	var g boxGeom
-	g.bb = q.snapRect(x, y, f.W, f.H)
+	if f.capT != 0 || f.capB != 0 {
+		// Captions lie outside the table box's background and borders.
+		g.bb = q.snapRect(x, y+f.capT, f.W, math.Max(0, f.H-f.capT-f.capB))
+	} else {
+		g.bb = q.snapRect(x, y, f.W, f.H)
+	}
 	for i := 0; i < 4; i++ {
 		g.bw[i] = borderUsed(st, Edge(i))
 	}
