@@ -217,6 +217,11 @@ func parseComputedWith(st *Style, cs *onehtml.ComputedStyle, get func(string) st
 	st.Isolation = get("isolation") == "isolate"
 	if cp := get("clip-path"); cp != "none" {
 		st.ClipPath = cp
+	} else if c := get("clip"); c != "auto" && c != "" && (get("position") == "absolute" || get("position") == "fixed") && parseClipProperty(c) != nil {
+		// The clip property is painted as a clip shape, which gives the box
+		// a stacking context of its own (observed in browsers: only its
+		// descendants' stacking order can differ).
+		st.ClipPath = "clip " + c
 	}
 	parseFragmentStyle(st, cs, get)
 	parseGeneratedStyle(st, cs, get)
