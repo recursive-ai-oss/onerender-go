@@ -777,6 +777,18 @@ func eqPaintStyle(a, b *PaintStyle) bool {
 	if a.ClipMarginBox != b.ClipMarginBox {
 		return false
 	}
+	if a.CornerShape != b.CornerShape {
+		return false
+	}
+	if a.CornerShaped != b.CornerShaped {
+		return false
+	}
+	if a.BorderShape != b.BorderShape && (a.BorderShape == nil || b.BorderShape == nil || !eqBorderShapeSpec(a.BorderShape, b.BorderShape)) {
+		return false
+	}
+	if a.InitialLetter != b.InitialLetter {
+		return false
+	}
 	return true
 }
 
@@ -873,6 +885,22 @@ func eqBorderImageSpec(a, b *BorderImageSpec) bool {
 	return true
 }
 
+// eqBorderShapeSpec reports whether a and b hold the same values.
+func eqBorderShapeSpec(a, b *BorderShapeSpec) bool {
+	if a.N != b.N {
+		return false
+	}
+	for i32 := range a.Shapes {
+		if !eqClipShape(&a.Shapes[i32], &b.Shapes[i32]) {
+			return false
+		}
+	}
+	if a.Boxes != b.Boxes {
+		return false
+	}
+	return true
+}
+
 // eqClipShape reports whether a and b hold the same values.
 func eqClipShape(a, b *ClipShape) bool {
 	if a.Kind != b.Kind {
@@ -884,13 +912,13 @@ func eqClipShape(a, b *ClipShape) bool {
 	if a.Box != b.Box {
 		return false
 	}
-	for i32 := range a.Args {
-		if !eqLength(&a.Args[i32], &b.Args[i32]) {
+	for i33 := range a.Args {
+		if !eqLength(&a.Args[i33], &b.Args[i33]) {
 			return false
 		}
 	}
-	for i33 := range a.Round {
-		if !eqLength(&a.Round[i33], &b.Round[i33]) {
+	for i34 := range a.Round {
+		if !eqLength(&a.Round[i34], &b.Round[i34]) {
 			return false
 		}
 	}
@@ -909,8 +937,8 @@ func eqClipShape(a, b *ClipShape) bool {
 	if len(a.Pts) != len(b.Pts) {
 		return false
 	}
-	for i34 := range a.Pts {
-		if !eqLength(&a.Pts[i34], &b.Pts[i34]) {
+	for i35 := range a.Pts {
+		if !eqLength(&a.Pts[i35], &b.Pts[i35]) {
 			return false
 		}
 	}
@@ -967,8 +995,8 @@ func eqGradientSpec(a, b *GradientSpec) bool {
 	if len(a.Stops) != len(b.Stops) {
 		return false
 	}
-	for i35 := range a.Stops {
-		if !eqStopSpec(&a.Stops[i35], &b.Stops[i35]) {
+	for i36 := range a.Stops {
+		if !eqStopSpec(&a.Stops[i36], &b.Stops[i36]) {
 			return false
 		}
 	}
@@ -1085,8 +1113,8 @@ func eqcalcNode(a, b *calcNode) bool {
 	if len(a.list) != len(b.list) {
 		return false
 	}
-	for i36 := range a.list {
-		if a.list[i36] != b.list[i36] && (a.list[i36] == nil || b.list[i36] == nil || !eqcalcNode(a.list[i36], b.list[i36])) {
+	for i37 := range a.list {
+		if a.list[i37] != b.list[i37] && (a.list[i37] == nil || b.list[i37] == nil || !eqcalcNode(a.list[i37], b.list[i37])) {
 			return false
 		}
 	}

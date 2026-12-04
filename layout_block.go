@@ -1140,8 +1140,15 @@ func (c *layoutCtx) layoutFloat(b *Box, in floatIn) *Fragment {
 			y = cy
 		}
 	}
+	lastTop, hasLast := in.bfc.lastTop, in.bfc.hasLastTop
+	if b.initialLetter {
+		in.bfc.hasLastTop = false
+	}
 	x, py := in.bfc.place(st.Float, mw, mh, y, in.cbL, in.cbR)
-	in.bfc.add(floatRec{side: st.Float, x0: x, x1: x + mw, y0: py, y1: py + mh})
+	in.bfc.add(floatRec{side: st.Float, x0: x, x1: x + mw, y0: py, y1: py + mh, initial: b.initialLetter})
+	if b.initialLetter {
+		in.bfc.lastTop, in.bfc.hasLastTop = lastTop, hasLast
+	}
 	f.absX, f.absY = x+e.ml, py+e.mt
 	// the float's own fragment offsets are relative already
 	return f

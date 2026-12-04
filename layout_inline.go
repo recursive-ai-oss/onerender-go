@@ -87,6 +87,9 @@ type para struct {
 	// blockSt is the block's style as the first line sees it, nil when
 	// the block's own style applies.
 	blockSt *Style
+	// initShift is how far an initial letter that rises above the first line
+	// pushes the first line down.
+	initShift float64
 }
 
 type inlineIn struct {
@@ -308,7 +311,7 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 				if letterPending {
 					letterPending = false
 					if n := firstLetterLen(pa.ps[start:]); n > 0 {
-						c.addFirstLetter(pa, ch, st, styleOf, letter, start, n, coll, pl0, ps0, parentItem())
+						c.addFirstLetter(pa, b, ch, st, styleOf, letter, start, n, coll, pl0, ps0, parentItem())
 						break
 					}
 				}
@@ -889,6 +892,9 @@ func (c *layoutCtx) breakLines(b *Box, pa *para, in inlineIn, pf *para) inlineOu
 				out.abs = append(out.abs, absRec{box: it.box, x: c.emptyLineX(st, in, pa, i), y: y, fixed: fx, rtl: pa.atoms[i].level&1 == 1, cb: pa.inlineCB(pa.atoms[i].item, fx)})
 			}
 			i++
+		}
+		if first && real.initShift > 0 {
+			y += real.initShift
 		}
 		if i >= n || linesCount >= c.lim.MaxLines || c.poll() {
 			break

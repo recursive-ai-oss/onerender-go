@@ -148,6 +148,9 @@ func (m marginStrut) sum() float64 { return m.pos + m.neg }
 type floatRec struct {
 	side           Float
 	x0, x1, y0, y1 float64
+	// initial marks the exclusion of an initial letter, which clear does not
+	// reach.
+	initial bool
 }
 
 // bfcState holds the floats of one block formatting context.
@@ -192,6 +195,9 @@ func (f *bfcState) clearY(c Clear) float64 {
 	y := math.Inf(-1)
 	for i := range f.floats {
 		fl := &f.floats[i]
+		if fl.initial {
+			continue
+		}
 		if (fl.side == FloatLeft && (c == ClearLeft || c == ClearBoth)) || (fl.side == FloatRight && (c == ClearRight || c == ClearBoth)) {
 			if fl.y1 > y {
 				y = fl.y1

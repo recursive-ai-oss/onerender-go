@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 
+	"recursiveai.org/go/onehtml"
 	"recursiveai.org/go/oneimage"
 )
 
@@ -24,10 +25,13 @@ var svgCamelTags = map[string]string{
 	"fespotlight": "feSpotLight", "altglyph": "altGlyph",
 }
 
-// svgMarkup serialises the SVG element id and its descendants as markup for
+// svgMarkupStyled serialises the SVG element id and its descendants as markup for
 // the display list's SVG item, restoring tag case and declaring the SVG
 // namespace on the root. ok is false when the subtree is too large.
-func svgMarkup(t *Tree, id NodeID) (string, bool) {
+// The styler returns, for each element, declarations to add as its style
+// attribute and a transform attribute; they stand for what the page's style
+// sheets did to it.
+func svgMarkupStyled(t *Tree, id NodeID, styler func(NodeID) (string, string)) (string, bool) {
 	var b strings.Builder
 	type frame struct {
 		n     NodeID
@@ -61,14 +65,35 @@ func svgMarkup(t *Tree, id NodeID) (string, bool) {
 		if fr.n == id {
 			b.WriteString(` xmlns="http://www.w3.org/2000/svg"`)
 		}
+		extra, xform := "", ""
+		if styler != nil {
+			extra, xform = styler(fr.n)
+		}
 		for _, a := range n.attrs {
 			if a.Name == "xmlns" && fr.n == id {
+				continue
+			}
+			if a.Name == "transform" && xform != "" {
+				continue
+			}
+			if a.Name == "style" && extra != "" {
+				// the cascade already holds what the attribute declares
 				continue
 			}
 			b.WriteByte(' ')
 			b.WriteString(a.Name)
 			b.WriteString(`="`)
 			svgEscape(&b, a.Value, true)
+			b.WriteByte('"')
+		}
+		if xform != "" {
+			b.WriteString(` transform="`)
+			svgEscape(&b, xform, true)
+			b.WriteByte('"')
+		}
+		if extra != "" {
+			b.WriteString(` style="`)
+			svgEscape(&b, extra, true)
 			b.WriteByte('"')
 		}
 		b.WriteByte('>')
@@ -116,7 +141,7 @@ func (q *painter) paintSVG(f *Fragment, op *paintOp) {
 	if !(g.cb.W > 0 && g.cb.H > 0) {
 		return
 	}
-	markup, ok := svgMarkup(q.p.tree, f.Node)
+	markup, ok := svgMarkupStyled(q.p.tree, f.Node, q.p.svgCascade)
 	if !ok {
 		return
 	}
@@ -251,4 +276,100 @@ func svgShapePath(t *Tree, n NodeID) string {
 		return v
 	}
 	return ""
+}
+
+// svgInherited and svgOwn list the presentation properties the page's style
+// sheets can set on SVG content, with the value of the ones that do not
+// inherit when unset. Presentation attributes are not part of the cascade
+// the style engine hands over, so a value is passed on only when a rule gave
+// it to the element: when it differs from the parent's (inherited
+// properties) or from the initial value (the others).
+var svgInherited = []string{"fill", "fill-opacity", "fill-rule", "stroke", "stroke-width", "stroke-opacity", "stroke-linecap",
+	"stroke-linejoin", "stroke-miterlimit", "stroke-dasharray", "stroke-dashoffset", "clip-rule", "visibility"}
+
+var svgOwn = [][2]string{{"opacity", "1"}, {"stop-color", "black"}, {"stop-opacity", "1"}}
+
+// svgCascade returns the declarations the cascade gave an element inside an
+// inline svg that differ from what it would get without the style sheets.
+func (p *Page) svgCascade(id NodeID) (string, string) {
+	t := p.tree
+	n := &t.nodes[id]
+	if n.domIndex < 0 || int(n.domIndex) >= len(p.csOf) {
+		return "", ""
+	}
+	cs := p.csOf[n.domIndex]
+	if cs == nil {
+		return "", ""
+	}
+	var par *onehtml.ComputedStyle
+	if n.parent != NoNode {
+		if pi := t.nodes[n.parent].domIndex; pi >= 0 && int(pi) < len(p.csOf) {
+			par = p.csOf[pi]
+		}
+	}
+	var b strings.Builder
+	add := func(name, v string) {
+		if b.Len() > 0 {
+			b.WriteByte(';')
+		}
+		b.WriteString(name)
+		b.WriteByte(':')
+		b.WriteString(v)
+	}
+	for _, name := range svgInherited {
+		v := cs.Get(name)
+		if v == "" {
+			continue
+		}
+		if par != nil && par.Get(name) == v {
+			continue
+		}
+		if par == nil && (v == "black" && name == "fill" || v == "none" && name == "stroke") {
+			continue
+		}
+		add(name, v)
+	}
+	for _, o := range svgOwn {
+		if v := cs.Get(o[0]); v != "" && v != o[1] {
+			add(o[0], v)
+		}
+	}
+	if cs.Get("display") == "none" {
+		add("display", "none")
+	}
+	xf := trimSpace(cs.Get("transform"))
+	for _, a := range n.attrs {
+		// The cascade echoes the element's own transform attribute. That one
+		// keeps the attribute grammar, in which units are an error (CSS
+		// Transforms 1 section 15), so only a value a rule set is rewritten.
+		if a.Name == "transform" && trimSpace(a.Value) == xf {
+			xf = ""
+		}
+	}
+	return b.String(), svgTransformAttr(xf)
+}
+
+// svgTransformAttr turns a CSS transform into the unitless form of the
+// transform attribute; "" for none or a value it cannot express.
+func svgTransformAttr(v string) string {
+	v = trimSpace(v)
+	if v == "" || v == "none" {
+		return ""
+	}
+	var b strings.Builder
+	for i := 0; i < len(v); i++ {
+		c := v[i]
+		if i > 0 && (c == 'p' || c == 'd') && v[i-1] >= '0' && v[i-1] <= '9' {
+			if hasPrefix(v[i:], "px") {
+				i++
+				continue
+			}
+			if hasPrefix(v[i:], "deg") {
+				i += 2
+				continue
+			}
+		}
+		b.WriteByte(c)
+	}
+	return b.String()
 }
