@@ -120,3 +120,28 @@ func TestEllipsisTextRectsReportKeptText(t *testing.T) {
 		t.Errorf("text rects %v, want the whole text then the kept part", rs)
 	}
 }
+
+func TestInlineListItemIsAnInlineBoxWithMarker(t *testing.T) {
+	// display: list-item inline makes an inline box, not an atomic one: it is
+	// one text line tall, and its marker sits inside it (CSS Display 3 section
+	// 2.7).
+	p := newTestPage(t, `<body style="margin:0;font:16px/20px 'Liberation Sans'"><div style="width:300px"><span id=s style="display:list-item inline">lii</span> after</div>`, 400, 300)
+	r := rectOf(t, p, "s")
+	if !near(r.H, 17) || r.W < 30 {
+		t.Errorf("inline list item is %v, want 17 tall and wider than its text by the marker", r)
+	}
+}
+
+func TestDarkSchemeControlColours(t *testing.T) {
+	p := newTestPage(t, `<html style="color-scheme:dark"><body><button id=b>b</button><select id=s><option>s</select><input id=r type=range>`, 400, 300)
+	for _, c := range []struct{ id, prop, want string }{
+		{"b", "border-top-color", "rgb(255, 255, 255)"},
+		{"s", "background-color", "rgb(107, 107, 107)"},
+		{"r", "color", "rgb(157, 150, 142)"},
+		{"r", "background-color", "rgb(59, 59, 59)"},
+	} {
+		if got, _ := p.ResolvedValue(byID(t, p, c.id), "", c.prop); got != c.want {
+			t.Errorf("%s %s = %q, want %q", c.id, c.prop, got, c.want)
+		}
+	}
+}

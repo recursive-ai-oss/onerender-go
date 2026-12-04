@@ -27,7 +27,7 @@ textarea {
   overflow: auto; display: inline-block; resize: both; overflow-wrap: break-word;
 }
 select {
-  color: FieldText; background-color: Field; border: 1px solid light-dark(#767676, #858585);
+  color: FieldText; background-color: light-dark(Field, #6b6b6b); border: 1px solid light-dark(#767676, #858585);
   padding: 0; cursor: default; display: inline-block; box-sizing: border-box; white-space: nowrap;
   overflow: clip;
 }
@@ -40,7 +40,7 @@ select:not([multiple]):not([size]) option, select[size="0"]:not([multiple]) opti
 select:not([multiple]):not([size]) optgroup, select[size="0"]:not([multiple]) optgroup, select[size="1"]:not([multiple]) optgroup { display: none; }
 optgroup { display: block; font-weight: bold; }
 button, input[type=button], input[type=submit], input[type=reset] {
-  color: ButtonText; background-color: ButtonFace; border: 2px outset ButtonBorder; padding: 1px 6px;
+  color: ButtonText; background-color: ButtonFace; border: 2px outset light-dark(ButtonBorder, #ffffff); padding: 1px 6px;
   cursor: default; text-align: center; box-sizing: border-box; display: inline-block; white-space: pre;
 }
 button { white-space: normal; }
@@ -54,8 +54,8 @@ input[type=checkbox], input[type=radio] {
 }
 input[type=radio] { margin: 3px 3px 0 5px; }
 input[type=range] {
-  background-color: initial; border: initial; padding: initial; cursor: default;
-  margin: 2px; color: light-dark(#101010, #ffffff); display: inline-flex;
+  background-color: light-dark(transparent, #3b3b3b); border: initial; padding: initial; cursor: default;
+  margin: 2px; color: light-dark(#101010, #9d968e); display: inline-flex;
 }
 input[type=range]::-webkit-slider-runnable-track { display: block; flex: 1; min-inline-size: 0; align-self: center; box-sizing: border-box; }
 input[type=range]::-webkit-slider-thumb { display: block; box-sizing: border-box; appearance: auto; }
