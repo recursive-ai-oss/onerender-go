@@ -537,3 +537,58 @@ func TestInsertBeforeItself(t *testing.T) {
 	tr.Remove(p)
 	tr.Free(p)
 }
+
+// A calc() min-height that mixes a length and a percentage keeps its length
+// part when the containing block's height depends on its content (CSS 2.2
+// section 10.7).
+func TestMinHeightCalcPercentOfAutoHeight(t *testing.T) {
+	p := newTestPage(t, `<body style="margin:0"><div><div><div id=a style="min-height:calc(25px + 50%)"><div style="height:10px"></div></div></div></div>
+<div><div id=b style="min-height:calc(50% - 30px)"><div style="height:10px"></div></div></div></body>`, 400, 300)
+	if h := p.Rects(byID(t, p, "a"))[0].H; h != 25 {
+		t.Errorf("a is %v tall, want 25", h)
+	}
+	if h := p.Rects(byID(t, p, "b"))[0].H; h != 10 {
+		t.Errorf("b is %v tall, want 10", h)
+	}
+}
+
+// Paint containment keeps an element's overflow on the element: the body's
+// overflow does not move to the viewport (CSS Overflow 3 section 3.3).
+func TestPaintContainmentStopsOverflowPropagation(t *testing.T) {
+	for contain, want := range map[string]bool{"none": true, "paint": false} {
+		p := newTestPage(t, `<body style="overflow:clip;contain:`+contain+`;width:30px;height:30px"><div style="height:5000px"></div></body>`, 200, 200)
+		p.Layout()
+		var body *Box
+		for _, ch := range p.rootBox.Children {
+			if ch.Node != NoNode && p.tree.Tag(ch.Node) == "body" {
+				body = ch
+			}
+		}
+		if body == nil || body.ovProp != want {
+			t.Errorf("contain:%s: body propagates its overflow = %v, want %v", contain, body != nil && body.ovProp, want)
+		}
+	}
+}
+
+// A wrapped inline box has an end edge only on its last line: every earlier
+// piece is marked as continued, so no border or rounded corner closes it
+// (CSS Backgrounds 3 section 7.1, box-decoration-break: slice).
+func TestWrappedInlineBoxPiecesAreContinued(t *testing.T) {
+	p := newTestPage(t, `<div style="width:100px;font:20px Liberation Sans"><span id=a style="border:5px solid">aaaa bbbb cccc dddd eeee</span></div>`, 400, 300)
+	p.Layout()
+	id := byID(t, p, "a")
+	var cont []bool
+	var walk func(f *Fragment)
+	walk = func(f *Fragment) {
+		if f.Kind == FragInline && f.Node == id {
+			cont = append(cont, f.Continued)
+		}
+		for _, c := range f.Children {
+			walk(c)
+		}
+	}
+	walk(p.root)
+	if len(cont) != 3 || !cont[0] || !cont[1] || cont[2] {
+		t.Errorf("continued flags of the pieces: %v, want [true true false]", cont)
+	}
+}

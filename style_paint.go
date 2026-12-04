@@ -1635,6 +1635,9 @@ func parsePaintStyle(st *Style, get func(string) string, getPx func(string) stri
 		ps.Blend = b
 	}
 	ps.Clip = parseClipPath(get("clip-path"))
+	if ps.Clip == nil && (get("position") == "absolute" || get("position") == "fixed") {
+		ps.Clip = parseClipProperty(get("clip"))
+	}
 	parseMasks(ps, get, cur)
 	ps.BorderImage = parseBorderImage(get, cur)
 	switch get("object-fit") {
@@ -1728,4 +1731,40 @@ func spaceSlashes(s string) string {
 		return s
 	}
 	return string(b)
+}
+
+// parseClipProperty reads the clip property (CSS Masking 1 section 5.1, CSS 2.2
+// section 11.1.2) as the polygon of its rectangle: the four offsets are from
+// the top left of the border box, and auto stands for the box's own edge. It
+// is nil for auto and for anything that is not rect(). The caller applies it
+// only to absolutely positioned boxes, the only ones clip affects.
+func parseClipProperty(v string) *ClipShape {
+	v = trimSpace(v)
+	if !hasPrefix(v, "rect(") || v[len(v)-1] != ')' {
+		return nil
+	}
+	args := paintSplit(v[5:len(v)-1], ',')
+	if len(args) == 1 {
+		args = fieldsTop(args[0])
+	}
+	if len(args) != 4 {
+		return nil
+	}
+	var l [4]Length
+	for i, a := range args {
+		a = trimSpace(a)
+		if a == "auto" {
+			if i == 1 || i == 2 {
+				l[i] = PercentLength(100)
+			}
+			continue
+		}
+		x, ok := ParseLength(a)
+		if !ok || x.Kind != LengthPx {
+			return nil
+		}
+		l[i] = x
+	}
+	top, right, bottom, left := l[0], l[1], l[2], l[3]
+	return &ClipShape{Kind: ClipShapePolygon, Box: AreaBorder, Pts: []Length{left, top, right, top, right, bottom, left, bottom}}
 }

@@ -376,8 +376,12 @@ func (p *Page) propagateOverflow() (ox, oy Overflow) {
 		}
 	}
 	rs := root.Style
-	rootProp := rs.OverflowX != OverflowVisible || rs.OverflowY != OverflowVisible
-	bodyProp := !rootProp && body != nil && (body.Style.OverflowX != OverflowVisible || body.Style.OverflowY != OverflowVisible)
+	// An element with paint containment keeps its own overflow instead of
+	// handing it to the viewport (CSS Overflow 3 section 3.3, CSS
+	// Containment 2 section 3.3).
+	rootOv := rs.OverflowX != OverflowVisible || rs.OverflowY != OverflowVisible
+	rootProp := rootOv && rs.Contain&ContainPaint == 0
+	bodyProp := !rootOv && body != nil && body.Style.Contain&ContainPaint == 0 && (body.Style.OverflowX != OverflowVisible || body.Style.OverflowY != OverflowVisible)
 	if root.ovProp != rootProp {
 		root.ovProp = rootProp
 		root.markDirty()

@@ -156,6 +156,14 @@ type painter struct {
 	// pageRoot stands for the root fragment while a page of a paginated
 	// document is painted.
 	pageRoot *Fragment
+	// canvasInRoot says the root's own effects apply to the canvas, which the
+	// root's context then paints.
+	canvasInRoot bool
+	// canvasRoot is the root element's own box: the background positioning
+	// area of the canvas background is that box, while the painting area is
+	// the whole canvas (CSS Backgrounds 3 section 2.11.2).
+	canvasRoot    boxGeom
+	hasCanvasRoot bool
 	// ctxNode is the element of the stacking context being collected, and
 	// deferred holds positioned boxes found under it whose own stacking
 	// context is a deeper one, until that context is collected.
@@ -239,7 +247,14 @@ func (p *Page) PaintContext(ctx context.Context, l *DisplayList, opts PaintOptio
 	q.pool.begin(q, n)
 	q.vpW, q.vpH = p.opts.Width, p.opts.Height
 	q.sx, q.sy = p.scrollX, p.scrollY
-	q.paintCanvas()
+	// The root element's opacity, filter, clip and mask apply to the canvas background
+	// too (Compositing 1 section 3.1, page backdrop), so the canvas is then
+	// painted inside the root's effect scopes.
+	rs := p.root.Box.Style
+	q.canvasInRoot = rs.Opacity < 1 || len(rs.Paint.Filter) > 0 || rs.Paint.Clip != nil || len(rs.Paint.Masks) > 0
+	if !q.canvasInRoot {
+		q.paintCanvas()
+	}
 	q.paintContext(p.root, 0, 0, nil)
 	for len(q.open) > 0 {
 		q.popOpen()
@@ -432,6 +447,10 @@ func (q *painter) paintCanvasIn(area Rect) {
 	q.canvasFrom = src
 	q.l.SetNode(src)
 	g := boxGeom{bb: area, pb: area, cb: area}
+	q.hasCanvasRoot = p.paged == nil
+	if q.hasCanvasRoot {
+		q.canvasRoot = q.geomOf(root, root.X-q.sx, root.Y-q.sy)
+	}
 	q.paintBackground(src, cst, &g, true)
 }
 
@@ -527,6 +546,9 @@ func (q *painter) paintContext(f *Fragment, ox, oy float64, sc *scopeNode) {
 		push(ItemPushHost, l.PushHost(q.uid(f.Node, partEffect, 3), ps.HostScope) == nil)
 	}
 	_ = border
+	if isRoot && q.canvasInRoot {
+		q.paintCanvas()
+	}
 
 	own := q.pool.getLists()
 	ops := q.pool.getOps()

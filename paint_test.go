@@ -257,3 +257,35 @@ func TestGlyphOffsetsReachTheList(t *testing.T) {
 	}
 	t.Fatal("no glyph run")
 }
+
+// The clip property of CSS 2.2 section 11.1.2 cuts an absolutely positioned
+// box to a rectangle measured from its border box, and does nothing otherwise.
+func TestClipPropertyOnPositionedBox(t *testing.T) {
+	p := newTestPage(t, `<div id=a style="position:absolute;width:100px;height:100px;background:red;clip:rect(10px, 60px, 50px, 20px)"></div>
+<div id=b style="width:100px;height:100px;background:red;clip:rect(10px, 60px, 50px, 20px)"></div>`, 300, 300)
+	l := NewDisplayList()
+	if err := p.Paint(l, PaintOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(itemsOf(p, l, "a", ItemPushClipPath)); n != 1 {
+		t.Errorf("positioned box has %d clip paths, want 1", n)
+	}
+	if n := len(itemsOf(p, l, "b", ItemPushClipPath)); n != 0 {
+		t.Errorf("static box has %d clip paths, want 0", n)
+	}
+}
+
+func TestClipPropertyMixedSeparatorsIgnored(t *testing.T) {
+	p := newTestPage(t, `<div id=a style="position:absolute;width:100px;height:100px;clip:rect(50px, 150px 150px, 50px)"></div>
+<div id=b style="position:absolute;width:100px;height:100px;clip:rect(50px 150px 150px 50px)"></div>`, 300, 300)
+	l := NewDisplayList()
+	if err := p.Paint(l, PaintOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(itemsOf(p, l, "a", ItemPushClipPath)); n != 0 {
+		t.Errorf("mixed separators gave %d clip paths, want 0", n)
+	}
+	if n := len(itemsOf(p, l, "b", ItemPushClipPath)); n != 1 {
+		t.Errorf("white space separators gave %d clip paths, want 1", n)
+	}
+}

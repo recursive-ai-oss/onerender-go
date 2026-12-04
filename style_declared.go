@@ -262,6 +262,7 @@ func fixDeclared(st *Style, cs *onehtml.ComputedStyle, parent *Style, styles *on
 		fixBackgroundExCh(st, cs, styles, n, u)
 	}
 	parseGridStyle(st, cs, styles, n, u)
+	fixClipSyntax(st, cs, styles, n)
 	if v := cs.Get("word-spacing"); fonts != nil && len(v) > 1 && v[len(v)-1] == '%' {
 		// CSS Text 3 section 8.2: a percentage is of the width of the space
 		// character in the element's font.
@@ -332,4 +333,41 @@ func fixLineHeightNumber(st *Style, cs *onehtml.ComputedStyle, parent *Style, st
 			st.LineHeightNumber = v
 		}
 	}
+}
+
+// fixClipSyntax drops a clip rectangle whose declaration mixes commas and
+// white space between its four offsets, which is invalid (CSS Masking 1
+// section 5.1); the cascade serializes both spellings alike.
+func fixClipSyntax(st *Style, cs *onehtml.ComputedStyle, styles *onehtml.Styles, n onehtml.Node) {
+	if !hasPrefix(st.ClipPath, "clip ") {
+		return
+	}
+	text, ok := declaredValue(styles, n, cs, "clip")
+	if !ok || clipSyntaxValid(text) {
+		return
+	}
+	st.ClipPath, st.Paint.Clip = "", nil
+}
+
+// clipSyntaxValid reports whether a rect() value separates its offsets by
+// commas throughout or by white space throughout.
+func clipSyntaxValid(v string) bool {
+	v = trimSpace(stripImportant(v))
+	if !hasPrefix(asciiLower(v), "rect(") || v[len(v)-1] != ')' {
+		return true
+	}
+	in := v[5 : len(v)-1]
+	if indexOf(in, ",") < 0 {
+		return len(splitTokens(in)) == 4
+	}
+	parts := paintSplit(in, ',')
+	if len(parts) != 4 {
+		return false
+	}
+	for _, p := range parts {
+		if len(fieldsTop(p)) != 1 {
+			return false
+		}
+	}
+	return true
 }

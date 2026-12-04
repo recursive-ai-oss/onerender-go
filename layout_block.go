@@ -56,6 +56,11 @@ func (c *layoutCtx) heightLimits(b *Box, e *edgeSet, in *flowIn) (min, max float
 	}
 	if v, ok := c.specifiedSize(st.MinHeight, in.cbH, in.cbHDef); ok {
 		min = contentFromSpecified(v, st, e.bpV())
+	} else if st.MinHeight.Kind == LengthCalc {
+		// CSS 2.2 section 10.7: a percentage min-height against a height
+		// that depends on the content counts as 0; inside calc() only the
+		// percentage part does, so the length part still applies.
+		min = contentFromSpecified(st.MinHeight.Resolve(0), st, e.bpV())
 	}
 	return
 }
