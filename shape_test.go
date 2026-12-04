@@ -167,3 +167,15 @@ func TestSVGCascadeKeepsTransformAttribute(t *testing.T) {
 		t.Errorf("rule transform became %q", xb)
 	}
 }
+
+// A rule's transform-origin and transform-box reach the svg renderer; the
+// defaults of HTML elements do not.
+func TestSVGCascadePassesTransformOrigin(t *testing.T) {
+	p := newTestPage(t, `<style>#a{transform-box:fill-box;transform-origin:25% 75%;transform:scale(2)}</style><svg width=50 height=50><rect id=a width=5 height=5/><rect id=b width=5 height=5/></svg>`, 100, 100)
+	if s, _ := p.svgCascade(byID(t, p, "a")); !containsFold(s, "transform-box:fill-box") || !containsFold(s, "transform-origin:25% 75%") {
+		t.Errorf("rule values missing from %q", s)
+	}
+	if s, _ := p.svgCascade(byID(t, p, "b")); containsFold(s, "transform") {
+		t.Errorf("defaults passed on in %q", s)
+	}
+}
