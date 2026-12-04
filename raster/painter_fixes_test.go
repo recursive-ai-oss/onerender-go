@@ -104,3 +104,24 @@ func TestMaskImageNamesMaskElement(t *testing.T) {
 		t.Fatalf("outside the mask = %v, want white", got)
 	}
 }
+
+// A blender under an anti-aliased rotated clip leaves no seam: the clip's
+// coverage on the source and on the backdrop inside the isolated group must
+// not compound (Compositing 1 section 3.1, CSS Overflow 3 section 3).
+func TestBlendUnderRotatedClipHasNoSeam(t *testing.T) {
+	img, err := render.HTML(`<body style="margin:0"><div style="width:100px;height:100px;background:lime;overflow:hidden"><div style="width:100px;height:100px;transform:rotate(45deg)"><div style="width:100px;height:100px;background:lime;overflow:hidden"><div style="width:100px;height:100px;background:red;transform:rotate(-45deg);mix-blend-mode:overlay;will-change:transform"></div></div></div></div>`, "", render.Options{Width: 100, Height: 100})
+	if err != nil {
+		t.Fatal(err)
+	}
+	bad := 0
+	for y := 0; y < 100; y++ {
+		for x := 0; x < 100; x++ {
+			if c := px(img, x, y); c.R > 1 || c.B > 1 || c.G < 254 {
+				bad++
+			}
+		}
+	}
+	if bad > 0 {
+		t.Fatalf("%d pixels differ from lime", bad)
+	}
+}

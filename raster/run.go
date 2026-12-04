@@ -2,6 +2,7 @@ package raster
 
 import (
 	"image"
+	"image/color"
 	"math"
 
 	"recursiveai.org/go/oneimage"
@@ -332,7 +333,61 @@ func (r *renderer) composite(ly *layer, opacity float64, blend onerender.BlendMo
 	} else if blend != onerender.BlendNormal {
 		o = append(o, oneimage.WithDrawBlend(blendMode(blend)))
 	}
+	var edge []edgePixel
+	if blend != onerender.BlendNormal && blend != onerender.BlendPlusLighter && r.st.clip.path != nil {
+		edge = r.hardenClipEdge(rc)
+	}
 	r.fillDevice(rectPathPx(rc), br, rc, o...)
+	r.restoreEdge(edge)
+}
+
+// edgePixel is a backdrop pixel whose alpha was raised for one blend.
+type edgePixel struct {
+	off   int
+	alpha uint8
+}
+
+// hardenClipEdge handles a blend under an anti-aliased clip. The backdrop
+// there often ends at the very edge the clip follows (an overflow clip over
+// its own box), so its partial alpha and the clip's coverage describe the
+// same sliver of the pixel. Applied independently they cover it twice and
+// the blended source shows through as a seam. Backdrop pixels whose alpha
+// matches the clip coverage are made opaque for the blend, so the clip
+// coverage applies once, and get their alpha back afterwards.
+func (r *renderer) hardenClipEdge(rc image.Rectangle) []edgePixel {
+	reg := rc.Add(image.Pt(r.cur.x0, r.cur.y0)).Intersect(r.st.clip.rect).Intersect(r.cur.rect())
+	if reg.Empty() {
+		return nil
+	}
+	cov := oneimage.NewPixmap(image.Rect(0, 0, reg.Dx(), reg.Dy()), oneimage.NRGBA8)
+	p := r.st.clip.path.Translate(float64(-reg.Min.X), float64(-reg.Min.Y))
+	if cov.FillPath(oneimage.SolidBrush(color.NRGBA{0, 0, 0, 255}), p) != nil {
+		return nil
+	}
+	const slack = 24
+	var out []edgePixel
+	pix := r.cur.pm.Pix8
+	for y := 0; y < reg.Dy(); y++ {
+		crow := cov.Pix8[y*cov.Stride:]
+		base := (reg.Min.Y-r.cur.y0+y)*r.cur.pm.Stride + (reg.Min.X-r.cur.x0)*4
+		for x := 0; x < reg.Dx(); x++ {
+			c, i := int(crow[4*x+3]), base+4*x+3
+			b := int(pix[i])
+			if b == 0 || b == 255 || c == 0 || c == 255 || b-c > slack || c-b > slack {
+				continue
+			}
+			out = append(out, edgePixel{i, uint8(b)})
+			pix[i] = 255
+		}
+	}
+	return out
+}
+
+func (r *renderer) restoreEdge(e []edgePixel) {
+	pix := r.cur.pm.Pix8
+	for _, p := range e {
+		pix[p.off] = p.alpha
+	}
 }
 
 func blendMode(b onerender.BlendMode) oneimage.BlendMode {
