@@ -103,11 +103,12 @@ func (q *painter) geomOf(f *Fragment, x, y float64) boxGeom {
 		// A box cut by a page or column has no border where it was cut or
 		// where it resumes (box-decoration-break: slice, CSS Fragmentation 3
 		// section 5.3).
+		bs, be := blockEdges(st.WritingMode)
 		if f.Resumed {
-			g.bw[EdgeTop] = 0
+			g.bw[bs] = 0
 		}
 		if f.Continued {
-			g.bw[EdgeBottom] = 0
+			g.bw[be] = 0
 		}
 	}
 	g.pb = Rect{g.bb.X + g.bw[EdgeLeft], g.bb.Y + g.bw[EdgeTop], g.bb.W - g.bw[EdgeLeft] - g.bw[EdgeRight], g.bb.H - g.bw[EdgeTop] - g.bw[EdgeBottom]}
@@ -189,13 +190,14 @@ func (q *painter) paintInlineBox(op *paintOp) {
 	g := q.geomOf(f, op.x, op.y)
 	// Only the first piece of a split inline box has the start edge and only
 	// the last the end edge (box-decoration-break: slice).
+	is, ie := inlineEdges(st.WritingMode)
 	if !op.first {
-		g.bw[EdgeLeft] = 0
-		g.rb[0], g.rb[1], g.rb[6], g.rb[7] = 0, 0, 0, 0
+		g.bw[is] = 0
+		zeroEdgeCorners(&g.rb, is)
 	}
 	if !op.last {
-		g.bw[EdgeRight] = 0
-		g.rb[2], g.rb[3], g.rb[4], g.rb[5] = 0, 0, 0, 0
+		g.bw[ie] = 0
+		zeroEdgeCorners(&g.rb, ie)
 	}
 	g.pb = Rect{g.bb.X + g.bw[EdgeLeft], g.bb.Y + g.bw[EdgeTop], g.bb.W - g.bw[EdgeLeft] - g.bw[EdgeRight], g.bb.H - g.bw[EdgeTop] - g.bw[EdgeBottom]}
 	g.cb = g.pb

@@ -113,6 +113,9 @@ type GlyphRun struct {
 	// down (pair kerning and mark placement); nil when no glyph moves.
 	OffsetX, OffsetY []float64
 	RTL              bool
+	// upright marks a run of a vertical line that stays upright instead of
+	// turning with the line (see writing_mode.go).
+	upright bool
 }
 
 type marginStrut struct{ pos, neg float64 }

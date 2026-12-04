@@ -7,6 +7,15 @@ import "math"
 // section 2: underlines and overlines paint below the text, line-through
 // above it).
 func (q *painter) paintText(op *paintOp) {
+	if f := op.f; f.Box != nil && f.Box.Style.WritingMode.Vertical() && len(f.Runs) > 0 && f.Node != NoNode {
+		q.paintVerticalText(op)
+		return
+	}
+	q.paintTextLine(op)
+}
+
+// paintTextLine paints a text fragment whose lines run left to right.
+func (q *painter) paintTextLine(op *paintOp) {
 	f := op.f
 	if f.Box == nil || len(f.Runs) == 0 {
 		return
@@ -85,11 +94,20 @@ func (q *painter) paintText(op *paintOp) {
 			if shadow > 0 {
 				part = partTextShadow
 			}
+			turned := false
+			if r.upright {
+				// An upright run of a vertical line is turned back about the
+				// centre of its em box (CSS Writing Modes 4 section 5.1).
+				turned = l.PushTransform(q.uid(node, partTextTurn, 1000+seq*8+ri+shadow*2048), uprightMatrix(pen+x/2, base+dy-(met.ascent-met.descent)/2)) == nil
+			}
 			l.DrawGlyphRun(q.uid(node, part, seq*8+ri+shadow*2048), GlyphRunSpec{
 				Face: r.Face, Size: r.Size, Origin: [2]float64{pen, base + dy}, Color: col,
 				Glyphs: r.Glyphs, X: xs, Y: ys, Clusters: cl, Text: f.Text, RTL: r.RTL, Blur: blur,
 				Bounds: Rect{pen, base + dy - met.ascent, x, met.ascent + met.descent},
 			})
+			if turned {
+				_ = l.PopTransform()
+			}
 			pen += x
 		}
 		if hasCut && cut.ell != nil {

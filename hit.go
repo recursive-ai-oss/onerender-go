@@ -562,8 +562,12 @@ func (p *Page) CaretFromPoint(x, y float64) (Caret, bool) {
 					} else if gx > cx+c.W {
 						dx = gx - (cx + c.W)
 					}
+					if c.Box != nil && c.Box.Style.WritingMode.Vertical() {
+						// Lines stack along x here, so the line comes first.
+						dx, dy = dy, dx
+					}
 					if dy < best.dy || dy == best.dy && dx < best.dx {
-						best = caretCand{f: c, ax: cx, dy: dy, dx: dx}
+						best = caretCand{f: c, ax: cx, ay: cy, dy: dy, dx: dx}
 					}
 				case FragLine, FragInline:
 					if cur.depth < 64 {
@@ -576,12 +580,12 @@ func (p *Page) CaretFromPoint(x, y float64) (Caret, bool) {
 	if best.f == nil {
 		return Caret{Element: el}, true
 	}
-	return p.caretInText(best.f, gx-best.ax), true
+	return p.caretInText(best.f, textAlong(best.f, gx-best.ax, gy-best.ay)), true
 }
 
 type caretCand struct {
 	f      *Fragment
-	ax     float64
+	ax, ay float64
 	dy, dx float64
 }
 

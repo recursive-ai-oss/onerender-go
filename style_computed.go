@@ -64,6 +64,9 @@ func parseComputedWith(st *Style, cs *onehtml.ComputedStyle, get func(string) st
 	}
 	st.OverflowX = Overflow(enumIndex(get("overflow-x"), "visible", "hidden", "clip", "scroll", "auto"))
 	st.OverflowY = Overflow(enumIndex(get("overflow-y"), "visible", "hidden", "clip", "scroll", "auto"))
+	st.WritingMode = parseWritingMode(get("writing-mode"))
+	st.TextOrientation = TextOrientation(enumIndex(get("text-orientation"), "mixed", "upright", "sideways"))
+	st.TextCombine = parseTextCombine(get("text-combine-upright"))
 	st.Bidi = UnicodeBidi(enumIndex(get("unicode-bidi"), "normal", "embed", "isolate", "bidi-override", "isolate-override", "plaintext"))
 	st.Visible = Visibility(enumIndex(get("visibility"), "visible", "hidden", "collapse"))
 	if get("pointer-events") == "none" {

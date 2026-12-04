@@ -128,7 +128,9 @@ func (s staticAlign) offset(boxSize float64) float64 {
 }
 
 type layoutCtx struct {
-	p      *Page
+	p *Page
+	// frame is the writing mode of the logical frame the layout is in.
+	frame  WritingMode
 	fonts  *fontSet
 	vw, vh float64
 	depth  int

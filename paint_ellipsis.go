@@ -22,6 +22,9 @@ type ellCut struct {
 // container's content box (CSS Overflow 4 section 3.3). Only left-to-right
 // containers are handled.
 func (q *painter) ellipsisCut(f *Fragment) (ellCut, bool) {
+	if f.Box != nil && f.Box.Style.WritingMode.Vertical() {
+		return ellCut{}, false
+	}
 	line := f.parent
 	for line != nil && line.Kind != FragLine {
 		line = line.parent

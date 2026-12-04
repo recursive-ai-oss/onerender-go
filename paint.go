@@ -37,6 +37,7 @@ const (
 	partOutline    = 232
 	partText       = 240
 	partTextShadow = 241
+	partTextTurn   = 242
 	partDeco       = 250
 	partImage      = 260
 	partScroll     = 270

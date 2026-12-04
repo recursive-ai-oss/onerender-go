@@ -199,7 +199,12 @@ type paginator struct {
 	rules *pageRules
 	doc   *PagedDocument
 	rtl   bool
-	ctx   context.Context
+	// mode is the writing mode of the root element. In a vertical mode the
+	// document is cut along the logical block axis, which runs across the
+	// page area's width, and each page is mapped to physical coordinates
+	// afterwards (see paged_vertical.go).
+	mode WritingMode
+	ctx  context.Context
 	// fixedStrip is the strip fixed was collected from (see addFixed).
 	fixedStrip *Fragment
 	fixed      []fixedBox
@@ -222,11 +227,12 @@ func (pg *paginator) context(i int, name string, blank bool) *PageBox {
 	facts := pageFacts{name: name, index: i, first: i == 0, blank: blank, right: pg.rightPage(n), recto: n%2 == 1, rtl: pg.rtl}
 	set := pg.rules.match(facts)
 	pb := &PageBox{Index: i, Name: name, Blank: blank, Right: facts.right, style: set}
+	decls := pg.physicalDecls(set.decls)
 	def := [2]float64{pg.opts.Width, pg.opts.Height}
 	size := def
 	margin := [4]float64{pg.opts.Margin[0], pg.opts.Margin[1], pg.opts.Margin[2], pg.opts.Margin[3]}
 	var marginSet [4]bool
-	for _, d := range set.decls {
+	for _, d := range decls {
 		switch d.name {
 		case "size":
 			if s, ok := parsePageSize(d.value, def); ok {
@@ -234,7 +240,7 @@ func (pg *paginator) context(i int, name string, blank bool) *PageBox {
 			}
 		}
 	}
-	for _, d := range set.decls {
+	for _, d := range decls {
 		switch d.name {
 		case "margin":
 			if asciiLower(trimSpace(d.value)) == "inherit" {
@@ -271,7 +277,7 @@ func (pg *paginator) context(i int, name string, blank bool) *PageBox {
 	}
 	pb.Size = size
 	pb.Margin = margin
-	pg.pageBoxEdges(pb, set.decls, size)
+	pg.pageBoxEdges(pb, decls, size)
 	var inset [4]float64
 	for k := range inset {
 		inset[k] = margin[k] + pb.Border[k] + pb.Padding[k]
@@ -483,7 +489,7 @@ func (pg *paginator) usedPageName(b *Box) string {
 			break
 		}
 		chain = append(chain, x)
-		if x.Node != NoNode {
+		if x.Node != NoNode && !pg.orthogonal(x) {
 			if v := pg.declaredPageName(x.Node); v != "" {
 				name = v
 				break
@@ -519,7 +525,13 @@ func (pg *paginator) declaredPageName(id NodeID) string {
 func (pg *paginator) run() {
 	p := pg.p
 	rootStyle := p.rootBox.Style
+	pg.mode = rootStyle.WritingMode
 	pg.rtl = rootStyle.Direction == DirectionRTL
+	if pg.mode.Vertical() {
+		// Pages follow each other in the direction blocks stack (CSS Paged Media
+		// 3 section 3.1, page progression).
+		pg.rtl = pg.mode.blocksLeftward()
+	}
 	pg.names = map[*Box]string{}
 	// Measured margin boxes survive the repeated runs of one pagination: the
 	// same text at the same width measures the same.
@@ -546,7 +558,7 @@ func (pg *paginator) run() {
 		pg.doc.Pages = []*PageBox{first}
 		return
 	}
-	stripW := first.Area.W
+	stripW := pg.inlineSize(first.Area)
 	fr := pg.collect(strip)
 	name0 := edgeName(strip, true, pg.nameFn)
 
@@ -560,13 +572,13 @@ func (pg *paginator) run() {
 	start := 0.0
 	cursor := -1
 	pb := pg.context(0, name0, false)
-	if math.Abs(pb.Area.W-stripW) > 0.01 || math.Abs(pb.Area.H-first.Area.H) > 0.01 {
+	if math.Abs(pg.inlineSize(pb.Area)-stripW) > 0.01 || math.Abs(pg.blockSize(pb.Area)-pg.blockSize(first.Area)) > 0.01 {
 		strip = pg.layoutStrip(pb.Area.W, pb.Area.H)
-		stripW = pb.Area.W
+		stripW = pg.inlineSize(pb.Area)
 		fr = pg.collect(strip)
 	}
 	for {
-		h := pb.Area.H
+		h := pg.blockSize(pb.Area)
 		if len(pages) == 0 {
 			h -= strip.Y
 		}
@@ -596,14 +608,14 @@ func (pg *paginator) run() {
 			}
 		}
 		pb = pg.context(idx, name, false)
-		if math.Abs(pb.Area.W-stripW) > 0.01 {
+		if math.Abs(pg.inlineSize(pb.Area)-stripW) > 0.01 {
 			// The next page is a different width, so the rest of the
 			// content is laid out again at that width and resumes where the
 			// break fell (CSS Paged Media 3 section 7.1: each page's size
 			// comes from its own @page rules).
 			anchors := pg.anchorsAt(strip, next)
 			strip = pg.layoutStrip(pb.Area.W, pb.Area.H)
-			stripW = pb.Area.W
+			stripW = pg.inlineSize(pb.Area)
 			fr = pg.collect(strip)
 			next = pg.resolveAnchors(strip, anchors, next)
 			cursor = -1
@@ -622,7 +634,7 @@ func (pg *paginator) run() {
 		sh.Children = nil
 		if !pc.blank {
 			var grow float64
-			sh.Children, grow = sliceChildrenGrow(pc.strip, 0, pc.cut.Start, pc.cut.End, pc.cut.Start+pc.pb.Area.H, p.limits.MaxBoxDepth, 0, FragmentPages, cutEnds[:i])
+			sh.Children, grow = sliceChildrenGrow(pc.strip, 0, pc.cut.Start, pc.cut.End, pc.cut.Start+pg.blockSize(pc.pb.Area), p.limits.MaxBoxDepth, 0, FragmentPages, cutEnds[:i])
 			sh.H = math.Max(0, math.Min(pc.cut.End, pc.strip.H)-pc.cut.Start) + grow
 			sh.Continued = pc.cut.End < pc.strip.H-fragEps
 			sh.Resumed = pc.cut.Start > fragEps
@@ -635,6 +647,9 @@ func (pg *paginator) run() {
 		}
 		if !pc.blank {
 			pg.addFixed(sh, pc.strip)
+		}
+		if pg.mode.Vertical() {
+			sh = pg.physicalPage(sh, pc.pb)
 		}
 		pc.pb.Content = sh
 		pg.doc.Pages = append(pg.doc.Pages, pc.pb)
@@ -748,6 +763,9 @@ func (pg *paginator) layoutStrip(w, h float64) *Fragment {
 			p.rootBox.markDirty()
 			p.Layout()
 		}
+	}
+	if pg.mode.Vertical() {
+		return p.logicalStrip()
 	}
 	return p.root
 }
@@ -967,10 +985,11 @@ func (pg *paginator) collectStrings() []strAssign {
 // (CSS Fragmentation 3 section 3: a box is fragmented along with its
 // containing block).
 func (pg *paginator) collect(strip *Fragment) *Fragmenter {
-	fr := collectBreaks(strip, FragmentPages, pg.p.limits.MaxBoxDepth, pg.nameFn)
+	fr := collectBreaks(strip, FragmentPages, pg.p.limits.MaxBoxDepth, pg.nameFn, pg.mode)
 	ext, content := fragmentExtents(strip, pg.p.limits.MaxBoxDepth)
 	fr.contentEnd, fr.sliceOverflow = math.Max(content, ext), true
-	if b := strip.Box; b != nil && b.Style.Display == DisplayBlock && b.Style.Height.IsAuto() && (b.Style.MinHeight.IsAuto() || b.Style.MinHeight.Px == 0) &&
+	bsize, bmin := pg.blockProps(strip.Box)
+	if b := strip.Box; b != nil && b.Style.Display == DisplayBlock && bsize.IsAuto() && (bmin.IsAuto() || bmin.Px == 0) &&
 		strip.padT+strip.contH >= strip.H-fragEps && fr.contentEnd > 0 && fr.contentEnd < fr.length-fragEps {
 		// A root of automatic height that is only block flow ends where its
 		// last box ends; what hangs below that is the box's margin, which never

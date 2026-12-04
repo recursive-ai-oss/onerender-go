@@ -69,6 +69,9 @@ func unitScale(unit string, fs, rootFs, vw, vh, ex, ch float64) (float64, bool) 
 type unitCtx struct {
 	fs, rootFs, vw, vh, ex, ch, lh    float64
 	cap, ic, rex, rch, rcap, ric, rlh float64
+	// vertical is set when the root element's writing mode is vertical, which
+	// swaps the viewport's inline and block axes (vi and vb).
+	vertical bool
 }
 
 // scale returns how many px one of unit is in this context.
@@ -94,6 +97,18 @@ func (c unitCtx) scale(unit string) (float64, bool) {
 	}
 	if v > 0 {
 		return v, true
+	}
+	u := asciiLower(unit)
+	if len(u) == 3 && (u[0] == 's' || u[0] == 'l' || u[0] == 'd') {
+		u = u[1:]
+	}
+	if u == "vi" || u == "vb" {
+		// The inline axis of the viewport is the root element's (CSS Values 4
+		// section 6.1.2).
+		if (u == "vi") != c.vertical {
+			return c.vw / 100, true
+		}
+		return c.vh / 100, true
 	}
 	return unitScale(unit, c.fs, c.rootFs, c.vw, c.vh, c.ex, c.ch)
 }

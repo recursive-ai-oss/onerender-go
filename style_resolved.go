@@ -441,7 +441,7 @@ func reResolveLengths(st *Style, cs *onehtml.ComputedStyle, styles *onehtml.Styl
 
 // hasExChUnit reports whether text holds a length in a font-measured unit
 // (ex, ch, cap, ic, lh and their root-prefixed forms), whose size the
-// cascade can only estimate without the font.
+// cascade can only estimate without the font, or in vi or vb.
 func hasExChUnit(s string) bool {
 	for i := 0; i < len(s); i++ {
 		c := s[i]
@@ -463,7 +463,10 @@ func hasExChUnit(s string) bool {
 		}
 		if k-j >= 2 && k-j <= 4 {
 			switch asciiLower(s[j:k]) {
-			case "ex", "ch", "cap", "ic", "lh", "rex", "rch", "rcap", "ric", "rlh":
+			case "ex", "ch", "cap", "ic", "lh", "rex", "rch", "rcap", "ric", "rlh",
+				"vi", "vb", "svi", "svb", "lvi", "lvb", "dvi", "dvb":
+				// vi and vb follow the root element's writing mode, which the
+				// cascade does not know.
 				return true
 			}
 		}

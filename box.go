@@ -42,6 +42,9 @@ type Box struct {
 	Node NodeID
 	// Style is the computed style the box lays out with.
 	Style *Style
+	// phys holds the computed style while Style is a view of it in a logical
+	// frame (see writing_mode.go); nil at rest.
+	phys *Style
 	// Parent and Children link the box tree.
 	Parent   *Box
 	Children []*Box
@@ -57,6 +60,9 @@ type Box struct {
 	built      bool
 	dirty, sub bool
 	intr       intrinsicCache
+	// iintr is the intrinsic width of a box that has its own frame, as its
+	// container sees it; intr is the one in the box's own frame.
+	iintr      intrinsicCache
 	cache      *layoutCache // made by the first layout of the box as a unit
 	cache2     *layoutCache // the layout before cache
 	pmk        uint32       // the fragment sweep that last visited the box
@@ -110,6 +116,7 @@ func (b *Box) markKids() {
 func (b *Box) markDirtyFlags() {
 	b.dirty = true
 	b.intr.valid = false
+	b.iintr.valid = false
 	b.dropCaches()
 	for p := b.Parent; p != nil; p = p.Parent {
 		// Stop at an ancestor that is already marked and whose mark has not been
@@ -121,6 +128,7 @@ func (b *Box) markDirtyFlags() {
 		}
 		p.sub = true
 		p.intr.valid = false
+		p.iintr.valid = false
 	}
 }
 

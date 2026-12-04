@@ -50,8 +50,8 @@ func expandEdges(v string) ([4]string, bool) {
 }
 
 // logicalEdges maps a logical edge shorthand or longhand of the box-edge
-// properties to the physical edges it sets (horizontal writing mode).
-func logicalEdges(name string, rtl bool) (prop string, edges []int, ok bool) {
+// properties to the physical edges it sets in a writing mode.
+func logicalEdges(name string, rtl bool, mode WritingMode) (prop string, edges []int, ok bool) {
 	for _, pre := range [...]string{"margin", "padding", "inset"} {
 		if len(name) < len(pre) || name[:len(pre)] != pre {
 			continue
@@ -60,19 +60,21 @@ func logicalEdges(name string, rtl bool) (prop string, edges []int, ok bool) {
 		if pre == "inset" && rest == "" {
 			return "", nil, false
 		}
-		start, end := 3, 1 // inline-start, inline-end: left, right
+		is, ie := inlineEdges(mode)
+		start, end := int(is), int(ie) // inline-start, inline-end
 		if rtl {
-			start, end = 1, 3
+			start, end = end, start
 		}
+		bs, be := blockEdges(mode)
 		switch rest {
 		case "-block":
-			return pre, []int{0, 2}, true
+			return pre, []int{int(bs), int(be)}, true
 		case "-inline":
 			return pre, []int{start, end}, true
 		case "-block-start":
-			return pre, []int{0}, true
+			return pre, []int{int(bs)}, true
 		case "-block-end":
-			return pre, []int{2}, true
+			return pre, []int{int(be)}, true
 		case "-inline-start":
 			return pre, []int{start}, true
 		case "-inline-end":
@@ -82,8 +84,11 @@ func logicalEdges(name string, rtl bool) (prop string, edges []int, ok bool) {
 	return "", nil, false
 }
 
-func declValueFor(name, value, longhand string, rtl bool) (string, bool) {
+func declValueFor(name, value, longhand string, rtl bool, mode WritingMode) (string, bool) {
 	if name == longhand {
+		return value, true
+	}
+	if physical, ok := logicalSizeName(name, mode); ok && physical == longhand {
 		return value, true
 	}
 	if name == "font" && longhand == "font-size" {
@@ -92,7 +97,7 @@ func declValueFor(name, value, longhand string, rtl bool) (string, bool) {
 	if name == "font" && longhand == "line-height" {
 		return fontShorthandLineHeight(value)
 	}
-	if pre, edges, ok := logicalEdges(name, rtl); ok {
+	if pre, edges, ok := logicalEdges(name, rtl, mode); ok {
 		short, idx := shorthandOf(longhand)
 		if short == "" || short != pre {
 			return "", false
@@ -145,6 +150,7 @@ func declaredValue(styles *onehtml.Styles, n onehtml.Node, cs *onehtml.ComputedS
 		return "", false
 	}
 	rtl := cs.Get("direction") == "rtl"
+	mode := parseWritingMode(cs.Get("writing-mode"))
 	switch src.Kind {
 	case onehtml.SourceInline:
 		a, has := n.Attribute("style")
@@ -154,7 +160,7 @@ func declaredValue(styles *onehtml.Styles, n onehtml.Node, cs *onehtml.ComputedS
 		found := ""
 		okf := false
 		for _, d := range splitDeclarations(a.Value()) {
-			if v, ok := declValueFor(d.name, d.value, longhand, rtl); ok {
+			if v, ok := declValueFor(d.name, d.value, longhand, rtl, mode); ok {
 				found, okf = stripImportant(v), true
 			}
 		}
@@ -170,7 +176,7 @@ func declaredValue(styles *onehtml.Styles, n onehtml.Node, cs *onehtml.ComputedS
 				if d.Important != src.Important {
 					continue
 				}
-				if v, ok := declValueFor(d.Name, d.Value, longhand, rtl); ok {
+				if v, ok := declValueFor(d.Name, d.Value, longhand, rtl, mode); ok {
 					found, okf = v, true
 				}
 			}
@@ -245,7 +251,7 @@ func fixDeclared(st *Style, cs *onehtml.ComputedStyle, parent *Style, styles *on
 			st.FontSizeAdjust = FontSizeAdjust{}
 		}
 	}
-	u := unitCtx{fs: st.FontSize, rootFs: rootSize, vw: vw, vh: vh}
+	u := unitCtx{fs: st.FontSize, rootFs: rootSize, vw: vw, vh: vh, vertical: rootSt != nil && rootSt.WritingMode.Vertical()}
 	if exch {
 		// lh needs the element's line height, and the root-prefixed forms the
 		// root element's; the other font units come from the page's font
