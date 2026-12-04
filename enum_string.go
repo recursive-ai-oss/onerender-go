@@ -609,6 +609,28 @@ func (v TextAutospace) String() string {
 	return "TextAutospace(" + strconv.FormatInt(int64(v), 10) + ")"
 }
 
+var textCombineUprightNames = [...]string{"none", "all", "digits2", "digits3", "digits4"}
+
+// String returns the keyword the value stands for, as CSS or the DOM spells it,
+// or TextCombineUpright(n) for a value outside the enumeration.
+func (v TextCombineUpright) String() string {
+	if int64(v) >= 0 && int64(v) < int64(len(textCombineUprightNames)) {
+		return textCombineUprightNames[v]
+	}
+	return "TextCombineUpright(" + strconv.FormatInt(int64(v), 10) + ")"
+}
+
+var textOrientationNames = [...]string{"mixed", "upright", "sideways"}
+
+// String returns the keyword the value stands for, as CSS or the DOM spells it,
+// or TextOrientation(n) for a value outside the enumeration.
+func (v TextOrientation) String() string {
+	if int64(v) >= 0 && int64(v) < int64(len(textOrientationNames)) {
+		return textOrientationNames[v]
+	}
+	return "TextOrientation(" + strconv.FormatInt(int64(v), 10) + ")"
+}
+
 var textSpacingTrimNames = [...]string{"normal", "space-all", "all"}
 
 // String returns the keyword the value stands for, as CSS or the DOM spells it,
@@ -717,4 +739,15 @@ func (v WordBreak) String() string {
 		return wordBreakNames[v]
 	}
 	return "WordBreak(" + strconv.FormatInt(int64(v), 10) + ")"
+}
+
+var writingModeNames = [...]string{"horizontal-tb", "vertical-rl", "vertical-lr", "sideways-rl", "sideways-lr"}
+
+// String returns the keyword the value stands for, as CSS or the DOM spells it,
+// or WritingMode(n) for a value outside the enumeration.
+func (v WritingMode) String() string {
+	if int64(v) >= 0 && int64(v) < int64(len(writingModeNames)) {
+		return writingModeNames[v]
+	}
+	return "WritingMode(" + strconv.FormatInt(int64(v), 10) + ")"
 }

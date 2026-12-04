@@ -1,0 +1,653 @@
+package onerender
+
+import (
+	"math"
+	"unicode/utf8"
+)
+
+// Vertical writing modes (CSS Writing Modes 4).
+//
+// A box whose writing mode differs from the one its container lays out in is
+// laid out as a unit in its own logical frame: a frame in which lines run
+// left to right and blocks stack top to bottom, as in horizontal-tb. The
+// styles of the boxes in the unit are read through a view of the computed
+// style with the physical sides and axes renamed to logical ones (section
+// 6.2, abstract-to-physical mapping), so every formatting context (block,
+// inline, flex, grid, table, columns) works unchanged inside it. The fragment
+// tree of the unit is then mapped to physical coordinates, and the box is
+// placed in its container like a replaced block of that size (section 7.3,
+// orthogonal flows). Text is rotated at paint time.
+
+// parseWritingMode reads a computed writing-mode keyword, including the SVG
+// 1.1 aliases (CSS Writing Modes 4 section 3.1).
+func parseWritingMode(s string) WritingMode {
+	switch s {
+	case "vertical-rl", "tb", "tb-rl":
+		return WritingModeVerticalRl
+	case "vertical-lr":
+		return WritingModeVerticalLr
+	case "sideways-rl":
+		return WritingModeSidewaysRl
+	case "sideways-lr":
+		return WritingModeSidewaysLr
+	}
+	return WritingModeHorizontalTb
+}
+
+// parseTextCombine reads a computed text-combine-upright value.
+func parseTextCombine(s string) TextCombineUpright {
+	switch s {
+	case "all":
+		return TextCombineUprightAll
+	case "digits", "digits 2":
+		return TextCombineUprightDigits2
+	case "digits 3":
+		return TextCombineUprightDigits3
+	case "digits 4":
+		return TextCombineUprightDigits4
+	}
+	return TextCombineUprightNone
+}
+
+// physicalFlow is the physical direction a writing mode stacks its blocks and
+// runs its lines in.
+type physicalFlow uint8
+
+const (
+	flowHorizontal physicalFlow = iota // lines run left to right, blocks stack downward
+	flowVRL                            // lines run downward, blocks stack leftward
+	flowVLR                            // lines run downward, blocks stack rightward
+	flowSLR                            // lines run upward, blocks stack rightward
+)
+
+func (m WritingMode) flow() physicalFlow {
+	switch m {
+	case WritingModeVerticalRl, WritingModeSidewaysRl:
+		return flowVRL
+	case WritingModeVerticalLr:
+		return flowVLR
+	case WritingModeSidewaysLr:
+		return flowSLR
+	}
+	return flowHorizontal
+}
+
+// blocksLeftward reports whether later blocks lie to the left of earlier
+// ones, so the content of a scroller starts at its right edge.
+func (m WritingMode) blocksLeftward() bool { return m.flow() == flowVRL }
+
+// sameAxes reports whether two modes run lines along the same physical axis.
+func sameAxes(a, b WritingMode) bool { return a.Vertical() == b.Vertical() }
+
+// logicalEdge[f][i] is the physical edge a logical edge (top, right, bottom,
+// left of the frame) stands for in flow f (CSS Writing Modes 4 section 6.2).
+var logicalEdge = [4][4]Edge{
+	flowHorizontal: {EdgeTop, EdgeRight, EdgeBottom, EdgeLeft},
+	flowVRL:        {EdgeRight, EdgeBottom, EdgeLeft, EdgeTop},
+	flowVLR:        {EdgeLeft, EdgeBottom, EdgeRight, EdgeTop},
+	flowSLR:        {EdgeLeft, EdgeTop, EdgeRight, EdgeBottom},
+}
+
+// frameView returns the style as the logical frame of mode m reads it: the
+// physical sides and axes of the box renamed to the frame's. The result keeps
+// WritingMode as it is, so a view says which mode its box has.
+func (s *Style) frameView(m WritingMode) *Style {
+	if !m.Vertical() {
+		return s
+	}
+	v := new(Style)
+	*v = *s
+	le := &logicalEdge[m.flow()]
+	for i := range le {
+		j := le[i]
+		v.Margin[i] = s.Margin[j]
+		v.Padding[i] = s.Padding[j]
+		v.Inset[i] = s.Inset[j]
+		v.BorderWidth[i] = s.BorderWidth[j]
+		v.BorderStyle[i] = s.BorderStyle[j]
+		v.BorderColor[i] = s.BorderColor[j]
+	}
+	v.Width, v.Height = s.Height, s.Width
+	v.MinWidth, v.MinHeight = s.MinHeight, s.MinWidth
+	v.MaxWidth, v.MaxHeight = s.MaxHeight, s.MaxWidth
+	v.OverflowX, v.OverflowY = s.OverflowY, s.OverflowX
+	if s.AspectRatio > 0 {
+		v.AspectRatio = 1 / s.AspectRatio
+	}
+	if m.flow() == flowVLR {
+		// The line-over side of a line is on the right in every vertical
+		// mode, but the frame of vertical-lr puts the block start, the frame's
+		// top, on the left: what rises above the baseline has to go the other
+		// way (CSS Writing Modes 4 section 6.2).
+		v.VerticalAlign = flipVerticalAlign(s.VerticalAlign)
+	}
+	return v
+}
+
+// flipVerticalAlign mirrors a vertical-align value across the baseline.
+func flipVerticalAlign(a VerticalAlign) VerticalAlign {
+	switch a.Kind {
+	case VerticalAlignSub:
+		a.Kind = VerticalAlignSuper
+	case VerticalAlignSuper:
+		a.Kind = VerticalAlignSub
+	case VerticalAlignTextTop:
+		a.Kind = VerticalAlignTextBottom
+	case VerticalAlignTextBottom:
+		a.Kind = VerticalAlignTextTop
+	case VerticalAlignTop:
+		a.Kind = VerticalAlignBottom
+	case VerticalAlignBottom:
+		a.Kind = VerticalAlignTop
+	case VerticalAlignLength:
+		if a.Length.Kind == LengthPx || a.Length.Kind == LengthPercent {
+			a.Length.Px, a.Length.Pct = -a.Length.Px, -a.Length.Pct
+		}
+	}
+	return a
+}
+
+// swapRec remembers a box whose style was replaced by a view.
+type swapRec = *Box
+
+// enterFrame replaces the styles of root and of the boxes below it by their
+// views in frame m. It stops below a box whose own mode differs from m: that
+// box is laid out in its own frame when the layout reaches it, and only its
+// own style is viewed here (its container reads it). The boxes are appended
+// to list, which leaveFrame restores.
+func enterFrame(root *Box, m WritingMode, list []swapRec) []swapRec {
+	stack := []*Box{root}
+	for len(stack) > 0 {
+		b := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if b.phys == nil {
+			b.phys = b.Style
+			list = append(list, b)
+		}
+		b.Style = b.phys.frameView(m)
+		if b != root && b.phys.WritingMode != m {
+			continue
+		}
+		stack = append(stack, b.Children...)
+		if b.marker != nil {
+			stack = append(stack, b.marker)
+		}
+	}
+	return list
+}
+
+// leaveFrame gives the boxes of list their computed styles back.
+func leaveFrame(list []swapRec) {
+	for _, b := range list {
+		b.Style, b.phys = b.phys, nil
+	}
+}
+
+// frameDims maps the logical size of a box in frame m to its physical size.
+func frameDims(m WritingMode, w, h float64) (pw, ph float64) {
+	if m.Vertical() {
+		return h, w
+	}
+	return w, h
+}
+
+// toPhysical maps a rectangle given in the logical frame of mode m, inside a
+// container of logical size cw by ch, to the physical rectangle inside the
+// container's physical box (CSS Writing Modes 4 section 6.3).
+func toPhysical(m WritingMode, x, y, w, h, cw, ch float64) (px, py, pw, ph float64) {
+	switch m.flow() {
+	case flowVLR:
+		return y, x, h, w
+	case flowVRL:
+		return ch - y - h, x, h, w
+	case flowSLR:
+		return y, cw - x - w, h, w
+	}
+	return x, y, w, h
+}
+
+// fromPhysical is the inverse of toPhysical: pw and ph are the physical size
+// of the container.
+func fromPhysical(m WritingMode, px, py, w, h, pw, ph float64) (x, y, lw, lh float64) {
+	switch m.flow() {
+	case flowVLR:
+		return py, px, h, w
+	case flowVRL:
+		return py, pw - px - w, h, w
+	case flowSLR:
+		return ph - py - h, px, h, w
+	}
+	return px, py, w, h
+}
+
+// mapRect moves a rectangle inside a container from frame a to frame b; cw
+// and ch are the container's size in frame a, and the result is relative to
+// the container as frame b sees it.
+func mapRect(a, b WritingMode, x, y, w, h, cw, ch float64) (float64, float64, float64, float64) {
+	if a == b || a.flow() == b.flow() {
+		return x, y, w, h
+	}
+	px, py, pw, ph := toPhysical(a, x, y, w, h, cw, ch)
+	cpw, cph := frameDims(a, cw, ch)
+	return fromPhysical(b, px, py, pw, ph, cpw, cph)
+}
+
+// mapFragments returns a copy of the fragment tree of src, laid out in frame
+// a, in frame b. The copy does not share fragments with src (a layout cache
+// keeps src), but shares glyph runs. Scroll data and overflow extents are made
+// again from the mapped geometry. The root keeps its own offset; the caller
+// places it.
+func (c *layoutCtx) mapFragments(src *Fragment, a, b WritingMode) *Fragment {
+	if a.flow() == b.flow() {
+		return src
+	}
+	type pair struct{ s, d *Fragment }
+	root := copyFrag(src)
+	root.W, root.H = frameSwap(a, b, src.W, src.H)
+	mapContent(root, src, a, b)
+	stack := []pair{{src, root}}
+	for len(stack) > 0 {
+		pr := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		s, d := pr.s, pr.d
+		if len(s.Children) == 0 {
+			continue
+		}
+		d.Children = make([]*Fragment, len(s.Children))
+		for i, ch := range s.Children {
+			if ch == nil {
+				continue
+			}
+			nc := copyFrag(ch)
+			nc.parent = d
+			nc.X, nc.Y, nc.W, nc.H = mapRect(a, b, ch.X, ch.Y, ch.W, ch.H, s.W, s.H)
+			mapContent(nc, ch, a, b)
+			d.Children[i] = nc
+			stack = append(stack, pair{ch, nc})
+		}
+	}
+	// Scroll containers measure their content again in the new frame.
+	stack = append(stack[:0], pair{src, root})
+	for len(stack) > 0 {
+		pr := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		for i, ch := range pr.s.Children {
+			if ch != nil {
+				stack = append(stack, pair{ch, pr.d.Children[i]})
+			}
+		}
+		if pr.s.scr != nil && pr.d != root {
+			c.remeasureScroll(pr.d, pr.s.scr)
+		}
+	}
+	return root
+}
+
+// frameSwap returns the size of a box of logical size w by h in frame a, in
+// frame b.
+func frameSwap(a, b WritingMode, w, h float64) (float64, float64) {
+	if a.Vertical() != b.Vertical() {
+		return h, w
+	}
+	return w, h
+}
+
+// copyFrag copies a fragment without its tree links, caches and pool state.
+func copyFrag(s *Fragment) *Fragment {
+	d := new(Fragment)
+	*d = *s
+	d.Children, d.kids, d.parent = nil, nil, nil
+	d.pooled, d.shared, d.ownKids, d.mk, d.spareRuns = false, false, false, 0, nil
+	d.ovfOK, d.reachOK = false, false
+	d.scr = nil
+	d.absX, d.absY = 0, 0
+	return d
+}
+
+// mapContent maps the content box of a fragment and its clip flags.
+func mapContent(d, s *Fragment, a, b WritingMode) {
+	d.padL, d.padT, d.contW, d.contH = mapRect(a, b, s.padL, s.padT, s.contW, s.contH, s.W, s.H)
+	if a.Vertical() != b.Vertical() {
+		d.clipX, d.clipY = s.clipY, s.clipX
+		d.baseline, d.lastBase = d.H, d.H
+	}
+}
+
+// remeasureScroll makes the scroll data of a mapped scroll container from its
+// mapped geometry.
+func (c *layoutCtx) remeasureScroll(f *Fragment, old *scrollData) {
+	st := f.Box.Style
+	if f.Box.phys != nil {
+		st = f.Box.phys
+	}
+	cb := f.W
+	if f.parent != nil {
+		cb = f.parent.W
+	}
+	e := resolveEdges(st, cb)
+	f.scr = makeScrollDataDir(&c.p.fpool, f, &e, barRoom{}, old.bars, st.OverflowX, st.OverflowY, scrollsLeftward(st))
+}
+
+// isIsland reports whether the box has its own frame: its writing mode runs
+// along other axes, or against the stacking of blocks, than the frame the
+// layout is in (CSS Writing Modes 4 section 7.3 for orthogonal flows).
+func (c *layoutCtx) isIsland(b *Box) bool {
+	return b.Style.WritingMode.flow() != c.frame.flow() && b != c.p.rootBox
+}
+
+// islandLayout lays a box out in its own frame and returns its fragment mapped
+// to the container's frame. in describes the container, in the container's
+// frame. The box and the boxes in its frame are read through their views while
+// it runs; the box ends in the view of the container's frame again.
+func (c *layoutCtx) islandLayout(b *Box, in flowIn) *Fragment {
+	q, p := b.Style.WritingMode, c.frame
+	sp := b.Style
+	orth := !sameAxes(p, q)
+	in2 := flowIn{cbX: 0, cbW: in.cbW, cbH: in.cbH, cbHDef: in.cbHDef, forceNewBFC: true, dir: in.dir,
+		shrink: in.shrink, fixedW: in.fixedW, hasFixedW: in.hasFixedW, fixedH: in.fixedH, hasFixedH: in.hasFixedH}
+	if orth {
+		// The inline axis of the box is the container's block axis, whose room
+		// is the container's height when that is known and the initial
+		// containing block's otherwise (section 7.3).
+		room := c.vh
+		if p.Vertical() {
+			room = c.vw
+		}
+		if in.cbHDef {
+			room = in.cbH
+		} else {
+			c.p.islandVP = true
+		}
+		in2 = flowIn{cbX: 0, cbW: room, cbH: in.cbW, forceNewBFC: true, shrink: true, dir: in.dir,
+			fixedW: in.fixedH, hasFixedW: in.hasFixedH, fixedH: in.fixedW, hasFixedH: in.hasFixedW}
+	}
+	list := enterFrame(b, q, nil)
+	saved := c.frame
+	c.frame = q
+	in2.bfc = c.p.fpool.getBFC()
+	out := c.layoutBlock(b, in2)
+	c.p.fpool.putBFC(in2.bfc)
+	c.frame = saved
+	f := c.mapFragments(out.frag, q, p)
+	leaveFrame(list)
+	b.Style = sp
+	return f
+}
+
+// layoutIsland places a box of another frame in its container like a replaced
+// block of the size its own layout comes to (section 7.3: the box does not
+// stretch, and its margins do not collapse with its neighbours').
+func (c *layoutCtx) layoutIsland(b *Box, in flowIn) blockOut {
+	e := resolveEdges(b.Style, in.pct())
+	f := c.islandLayout(b, in)
+	bw := f.W
+	ml := e.ml
+	free := in.cbW - bw - e.ml - e.mr
+	switch {
+	case e.mlAuto && e.mrAuto && !in.shrink:
+		if free > 0 {
+			ml = free / 2
+		}
+	case e.mlAuto && !in.shrink:
+		ml = free
+		if ml < 0 {
+			ml = 0
+		}
+	}
+	by := in.y + in.strut.add(e.mt).sum()
+	bx := in.cbX + ml
+	f.hasBase, f.baseline, f.lastBase = true, f.H, f.H
+	f.absX, f.absY = bx, by
+	b.dirty, b.sub = false, false
+	return blockOut{frag: f, x: bx, topY: by, botY: by + f.H, endStrut: marginStrut{}.add(e.mb)}
+}
+
+// islandIntrinsic returns the inline size of the content box of a box of
+// another frame: its physical width does not depend on the room it is given
+// in the container's inline direction.
+func (c *layoutCtx) islandIntrinsic(b *Box) float64 {
+	c.p.islandVP = true
+	in := flowIn{bfc: c.p.fpool.getBFC(), cbW: c.vw, cbH: c.vh, shrink: true}
+	if c.frame.Vertical() {
+		in.cbW, in.cbH = c.vh, c.vw
+	}
+	f := c.islandLayout(b, in)
+	c.p.fpool.putBFC(in.bfc)
+	e := edgeSetNoPercent(b.Style)
+	return math.Max(0, f.W-e.bpH())
+}
+
+// scrollsLeftward reports whether the content of a scroll container in
+// physical coordinates starts at its right edge: a right-to-left line, or
+// blocks that stack leftward in a vertical mode (CSS Overflow 3 section 2.2;
+// CSS Writing Modes 4 section 7.4).
+func scrollsLeftward(st *Style) bool {
+	if st.WritingMode.Vertical() {
+		return st.WritingMode.blocksLeftward()
+	}
+	return st.Direction == DirectionRTL
+}
+
+// layoutVerticalRoot lays the root element out in the logical frame of its
+// writing mode, which the viewport takes from it (CSS Writing Modes 4 section
+// 3.1.1), and returns its fragment in physical coordinates: the initial
+// containing block's inline size is the viewport's height and its block size
+// the viewport's width.
+func (c *layoutCtx) layoutVerticalRoot(rm WritingMode) blockOut {
+	b := c.p.rootBox
+	list := enterFrame(b, rm, nil)
+	c.frame = rm
+	in := flowIn{bfc: c.p.fpool.getBFC(), cbW: c.vh, cbH: c.vw, cbHDef: true}
+	out := c.layoutBlock(b, in)
+	c.p.fpool.putBFC(in.bfc)
+	c.frame = WritingModeHorizontalTb
+	f := c.mapFragments(out.frag, rm, WritingModeHorizontalTb)
+	x, y, _, _ := toPhysical(rm, out.x, out.topY, out.frag.W, out.frag.H, c.vh, c.vw)
+	leaveFrame(list)
+	_, ph := frameDims(rm, out.frag.W, out.frag.H)
+	f.absX, f.absY = x, y
+	c.p.vlog = &vlogRoot{frag: out.frag, x: out.x, y: out.topY}
+	return blockOut{frag: f, x: x, topY: y, botY: y + ph, endStrut: out.endStrut}
+}
+
+// turnMatrix maps the local frame of a text fragment in a vertical mode, in
+// which its line runs left to right from the origin, to the page: lines turn a
+// quarter clockwise, or counter-clockwise in sideways-lr (CSS Writing Modes 4
+// section 5.1). x, y, w and h are the physical box of the fragment.
+func turnMatrix(m WritingMode, x, y, w, h float64) Matrix {
+	if m.flow() == flowSLR {
+		return Matrix{0, -1, 1, 0, x, y + h}
+	}
+	return Matrix{0, 1, -1, 0, x + w, y}
+}
+
+// paintVerticalText paints a text fragment of a vertical mode: the glyphs are
+// painted as in a horizontal line in a local frame that is turned into place.
+func (q *painter) paintVerticalText(op *paintOp) {
+	f := op.f
+	st := f.Box.Style
+	if skipVisible(st) {
+		return
+	}
+	seq := int(q.seq[f.Node])
+	m := turnMatrix(st.WritingMode, op.x, op.y, f.W, f.H)
+	if q.l.PushTransform(q.uid(f.Node, partTextTurn, seq), m) != nil {
+		return
+	}
+	lf := *f
+	lf.W, lf.H = f.H, f.W
+	if st.WritingMode == WritingModeVerticalRl || st.WritingMode == WritingModeVerticalLr {
+		lf.Runs = splitUpright(f, st.TextOrientation)
+	}
+	lo := *op
+	lo.f, lo.x, lo.y = &lf, 0, 0
+	q.paintTextLine(&lo)
+	_ = q.l.PopTransform()
+}
+
+// uprightMatrix turns the local frame back about (cx, cy), undoing the quarter
+// turn of the line (a clockwise turn; sideways-lr turns the other way, but
+// upright text exists there only for text-orientation: upright, which turns
+// the same glyphs back by the same angle either way).
+func uprightMatrix(cx, cy float64) Matrix {
+	return Matrix{0, -1, 1, 0, cx - cy, cx + cy}
+}
+
+// uprightRune reports whether text-orientation puts the character upright in a
+// vertical line. In mixed orientation these are the characters whose Unicode
+// Vertical_Orientation is U or Tu: CJK ideographs, kana, Hangul, the fullwidth
+// forms, CJK punctuation and most symbols (UAX 50); everything else turns with
+// the line.
+func uprightRune(r rune, o TextOrientation) bool {
+	switch o {
+	case TextOrientationUpright:
+		return r > 0x20
+	case TextOrientationSideways:
+		return false
+	}
+	switch {
+	case r < 0xA7:
+		return false
+	case r == 0xA7, r == 0xA9, r == 0xAE, r == 0xB1, r >= 0xBC && r <= 0xBE, r == 0xD7, r == 0xF7:
+		return true
+	case r < 0x1100:
+		return r >= 0x2190 && r <= 0x2BFF && !(r >= 0x2300 && r <= 0x23FF)
+	case r <= 0x11FF, r >= 0x2E80 && r <= 0x2FDF, r >= 0x2FF0 && r <= 0x303F && r != 0x3030:
+		return true
+	case r >= 0x3040 && r <= 0xA4CF, r >= 0xA960 && r <= 0xA97F, r >= 0xAC00 && r <= 0xD7FF, r >= 0xF900 && r <= 0xFAFF:
+		return true
+	case r >= 0xFE10 && r <= 0xFE1F, r >= 0xFE30 && r <= 0xFE6F, r >= 0xFF00 && r <= 0xFF60, r >= 0xFFE0 && r <= 0xFFE6:
+		return true
+	case r >= 0x1B000 && r <= 0x1B2FF, r >= 0x1F100 && r <= 0x1FAFF, r >= 0x20000 && r <= 0x3FFFF:
+		return true
+	}
+	return false
+}
+
+// splitUpright returns the glyph runs of a text fragment of a vertical line cut
+// where the orientation of the characters changes, upright runs flagged. The
+// runs share their glyph arrays with the fragment's.
+func splitUpright(f *Fragment, o TextOrientation) []*GlyphRun {
+	var out []*GlyphRun
+	for _, r := range f.Runs {
+		n := len(r.Glyphs)
+		start := 0
+		var cur bool
+		for i := 0; i <= n; i++ {
+			up := false
+			if i < n {
+				cl := r.Clusters[i]
+				if cl >= 0 && cl < len(f.Text) {
+					ch, _ := utf8.DecodeRuneInString(f.Text[cl:])
+					up = uprightRune(ch, o)
+				}
+			}
+			if i == start {
+				cur = up
+				continue
+			}
+			if i < n && up == cur {
+				continue
+			}
+			t := *r
+			t.Glyphs, t.Advances, t.Clusters = r.Glyphs[start:i], r.Advances[start:i], r.Clusters[start:i]
+			if r.OffsetX != nil {
+				t.OffsetX, t.OffsetY = r.OffsetX[start:i], r.OffsetY[start:i]
+			}
+			t.upright = cur
+			out = append(out, &t)
+			start, cur = i, up
+		}
+	}
+	return out
+}
+
+// textAlong returns how far along its line a point lies from the start of a
+// text fragment, given its offset from the fragment's top-left corner.
+func textAlong(f *Fragment, dx, dy float64) float64 {
+	if f.Box == nil {
+		return dx
+	}
+	switch f.Box.Style.WritingMode.flow() {
+	case flowVRL, flowVLR:
+		return dy
+	case flowSLR:
+		return f.H - dy
+	}
+	return dx
+}
+
+// blockEdges returns the physical sides a box of the writing mode starts and
+// ends its blocks at: the top and bottom, or the right and left, or the left
+// and right sides (CSS Writing Modes 4 section 6.2).
+func blockEdges(m WritingMode) (start, end Edge) {
+	switch m.flow() {
+	case flowVRL:
+		return EdgeRight, EdgeLeft
+	case flowVLR, flowSLR:
+		return EdgeLeft, EdgeRight
+	}
+	return EdgeTop, EdgeBottom
+}
+
+// fragBlockBorder returns the border at the block start (or end) of a box
+// fragment laid out in the logical frame of mode frame. While a layout runs
+// the box's style is already a view of that frame; afterwards it is the
+// computed style, whose physical sides are mapped here.
+func fragBlockBorder(f *Fragment, first bool, frame WritingMode) (float64, BorderStyle) {
+	st := f.Box.Style
+	s, e := EdgeTop, EdgeBottom
+	if f.Box.phys == nil {
+		s, e = blockEdges(frame)
+	}
+	if !first {
+		s = e
+	}
+	return st.BorderWidth[s], st.BorderStyle[s]
+}
+
+// inlineEdges returns the physical sides a left-to-right line of the writing
+// mode starts and ends at.
+func inlineEdges(m WritingMode) (start, end Edge) {
+	switch m.flow() {
+	case flowVRL, flowVLR:
+		return EdgeTop, EdgeBottom
+	case flowSLR:
+		return EdgeBottom, EdgeTop
+	}
+	return EdgeLeft, EdgeRight
+}
+
+// zeroEdgeCorners squares the two corners of a side: the radii are ordered
+// top-left, top-right, bottom-right, bottom-left, each as a horizontal and a
+// vertical radius.
+func zeroEdgeCorners(r *Radii, e Edge) {
+	a, b := int(e), (int(e)+1)%4
+	// side e runs from corner e to corner e+1 (top: tl, tr)
+	for _, c := range [2]int{a, b} {
+		r[2*c], r[2*c+1] = 0, 0
+	}
+}
+
+// logicalSizeName returns the physical size property a logical one stands for
+// in a writing mode (CSS Logical 1 section 3): inline-size is the width in a
+// horizontal mode and the height in a vertical one.
+func logicalSizeName(name string, mode WritingMode) (string, bool) {
+	var axis, pre string
+	switch {
+	case hasPrefix(name, "min-"):
+		pre, name = "min-", name[4:]
+	case hasPrefix(name, "max-"):
+		pre, name = "max-", name[4:]
+	}
+	switch name {
+	case "inline-size", "block-size":
+		axis = name
+	default:
+		return "", false
+	}
+	if (axis == "inline-size") != mode.Vertical() {
+		return pre + "width", true
+	}
+	return pre + "height", true
+}

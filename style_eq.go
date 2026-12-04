@@ -31,6 +31,15 @@ func eqStyle(a, b *Style) bool {
 	if a.Bidi != b.Bidi {
 		return false
 	}
+	if a.WritingMode != b.WritingMode {
+		return false
+	}
+	if a.TextOrientation != b.TextOrientation {
+		return false
+	}
+	if a.TextCombine != b.TextCombine {
+		return false
+	}
 	if !eqLength(&a.Width, &b.Width) {
 		return false
 	}

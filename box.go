@@ -46,6 +46,9 @@ type Box struct {
 	Node NodeID
 	// Style is the computed style the box lays out with.
 	Style *Style
+	// phys holds the computed style while Style is a view of it in a logical
+	// frame (see writing_mode.go); nil at rest.
+	phys *Style
 	// Parent and Children link the box tree.
 	Parent   *Box
 	Children []*Box
@@ -61,16 +64,23 @@ type Box struct {
 	built      bool
 	dirty, sub bool
 	intr       intrinsicCache
-	cache      *layoutCache // made by the first layout of the box as a unit
-	cache2     *layoutCache // the layout before cache
-	pmk        uint32       // the fragment sweep that last visited the box
-	replaced   *replacedInfo
-	queued     bool
-	splitAfter bool   // an inline box continued after a block it contains
-	control    bool   // a form control, which a grid stretches in its area like a non-replaced box
-	fieldset   bool   // the box of a fieldset element, which makes its own formatting context
-	bars       barSet // the scrollbars the box showed in its last layout
-	ovProp     bool   // its overflow moved to the viewport
+	// iintr is the intrinsic width of a box that has its own frame, as its
+	// container sees it; intr is the one in the box's own frame.
+	iintr    islandCache
+	cache    *layoutCache // made by the first layout of the box as a unit
+	cache2   *layoutCache // the layout before cache
+	pmk      uint32       // the fragment sweep that last visited the box
+	replaced *replacedInfo
+	// replacedV is the natural size of a replaced box as a vertical frame sees
+	// it, made from replacedVSrc.
+	replacedV    *replacedInfo
+	replacedVSrc *replacedInfo
+	queued       bool
+	splitAfter   bool   // an inline box continued after a block it contains
+	control      bool   // a form control, which a grid stretches in its area like a non-replaced box
+	fieldset     bool   // the box of a fieldset element, which makes its own formatting context
+	bars         barSet // the scrollbars the box showed in its last layout
+	ovProp       bool   // its overflow moved to the viewport
 	// marker is the outside ::marker box of a list item; it sits outside the
 	// content box and takes no part in the flow.
 	marker *Box
@@ -117,6 +127,7 @@ func (b *Box) markKids() {
 func (b *Box) markDirtyFlags() {
 	b.dirty = true
 	b.intr.valid = false
+	b.iintr.valid = false
 	b.dropCaches()
 	for p := b.Parent; p != nil; p = p.Parent {
 		// Stop at an ancestor that is already marked and whose mark has not been
@@ -128,12 +139,23 @@ func (b *Box) markDirtyFlags() {
 		}
 		p.sub = true
 		p.intr.valid = false
+		p.iintr.valid = false
 	}
 }
 
 // clean reports whether nothing below or at the box changed since it was
 // last laid out.
 func (b *Box) clean() bool { return !b.dirty && !b.sub }
+
+// islandCache is an intrinsic width of a box with its own frame. It also
+// records the viewport and the container's flow it was measured in: the room such a box gets along its
+// container's block axis can be the initial containing block's.
+type islandCache struct {
+	intrinsicCache
+	vw, vh float64
+	// fl is the flow of the container's frame the width is measured in.
+	fl physicalFlow
+}
 
 type intrinsicCache struct {
 	valid    bool

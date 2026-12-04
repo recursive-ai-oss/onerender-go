@@ -237,7 +237,7 @@ func isInFlowBlock(f *Fragment) bool {
 // true) or end of a box, taking it from the box or, when nothing separates
 // the box's edge from its first or last child, from that child (CSS
 // Fragmentation 3 section 3.1: break values propagate to the parent).
-func edgeBreakValue(f *Fragment, first bool, kind FragmentationKind) (BreakValue, int) {
+func edgeBreakValue(f *Fragment, first bool, kind FragmentationKind, frame WritingMode) (BreakValue, int) {
 	var val BreakValue
 	for depth := 0; f != nil && depth < 64; depth++ {
 		st := f.Box.Style
@@ -258,7 +258,8 @@ func edgeBreakValue(f *Fragment, first bool, kind FragmentationKind) (BreakValue
 		// its own border and padding (CSS Flexbox 1 section 12; observed in
 		// browsers).
 		flex := f.Box.Style.Display == DisplayFlex || f.Box.Style.Display == DisplayInlineFlex
-		if !flex && (f.padT > 0 && first || f.Box.Style.BorderWidth[EdgeTop] > 0 && first) {
+		bw0, _ := fragBlockBorder(f, true, frame)
+		if !flex && (f.padT > 0 && first || bw0 > 0 && first) {
 			break
 		}
 		var next *Fragment
@@ -276,7 +277,7 @@ func edgeBreakValue(f *Fragment, first bool, kind FragmentationKind) (BreakValue
 					break
 				}
 			}
-			if !flex && f.Box.Style.BorderWidth[EdgeBottom] > 0 && f.Box.Style.BorderStyle[EdgeBottom] != BorderNone {
+			if bw1, bs1 := fragBlockBorder(f, false, frame); !flex && bw1 > 0 && bs1 != BorderNone {
 				break
 			}
 		}
@@ -293,13 +294,13 @@ func edgeBreakValue(f *Fragment, first bool, kind FragmentationKind) (BreakValue
 // top, which is strip offset zero. The walk uses an explicit stack, so
 // depth costs no recursion.
 func CollectBreaks(root *Fragment, kind FragmentationKind, maxDepth int) *Fragmenter {
-	return collectBreaks(root, kind, maxDepth, nil)
+	return collectBreaks(root, kind, maxDepth, nil, WritingModeHorizontalTb)
 }
 
 // collectBreaks is CollectBreaks with page names: when names is not nil it
 // gives the used page name of a box, and a change of name between two
 // blocks forces a break (CSS Paged Media 3 section 7.2).
-func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names func(*Box) string) *Fragmenter {
+func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names func(*Box) string, wm WritingMode) *Fragmenter {
 	fr := &Fragmenter{kind: kind, length: root.H}
 	type frame struct {
 		f     *Fragment
@@ -413,8 +414,8 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 				// last.
 				p.Level = BreakLevelAvoid
 			}
-			va := unitEdgeValue(a.frags, false, kind)
-			vb := unitEdgeValue(b.frags, true, kind)
+			va := unitEdgeValue(a.frags, false, kind, wm)
+			vb := unitEdgeValue(b.frags, true, kind, wm)
 			nameChange := false
 			if names != nil {
 				p.name, p.next = edgeName(b.frags[0], true, names), b.frags[0].Box
@@ -548,10 +549,10 @@ func blockUnits(blocks []*Fragment, kind FragmentationKind, tracks bool) []block
 
 // unitEdgeValue is edgeBreakValue for a unit: the strongest value among its
 // members, a forced break winning over an avoid.
-func unitEdgeValue(frags []*Fragment, first bool, kind FragmentationKind) BreakValue {
+func unitEdgeValue(frags []*Fragment, first bool, kind FragmentationKind, frame WritingMode) BreakValue {
 	var val BreakValue
 	for _, f := range frags {
-		v, _ := edgeBreakValue(f, first, kind)
+		v, _ := edgeBreakValue(f, first, kind, frame)
 		if isForcedBreak(v, kind) && !isForcedBreak(val, kind) || val == BreakAuto {
 			val = v
 		}

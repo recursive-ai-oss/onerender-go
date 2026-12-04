@@ -80,7 +80,7 @@ func (p *Page) dragDocSelection(in PointerInput) {
 func (p *Page) nearestTextPosition(x, y float64) (TextPosition, bool) {
 	items, _ := p.selectableItems()
 	var best *Fragment
-	var bestLeft float64
+	var bestLeft, bestTop float64
 	bdy, bdx := math.Inf(1), math.Inf(1)
 	for _, it := range items {
 		if it.br {
@@ -99,15 +99,18 @@ func (p *Page) nearestTextPosition(x, y float64) (TextPosition, bool) {
 			} else if x > r.X+r.W {
 				dx = x - (r.X + r.W)
 			}
+			if fr.f.Box != nil && fr.f.Box.Style.WritingMode.Vertical() {
+				dx, dy = dy, dx
+			}
 			if dy < bdy || dy == bdy && dx < bdx {
-				best, bestLeft, bdy, bdx = fr.f, r.X, dy, dx
+				best, bestLeft, bestTop, bdy, bdx = fr.f, r.X, r.Y, dy, dx
 			}
 		}
 	}
 	if best == nil {
 		return TextPosition{}, false
 	}
-	c := p.caretInText(best, x-bestLeft)
+	c := p.caretInText(best, textAlong(best, x-bestLeft, y-bestTop))
 	if !c.InText {
 		return TextPosition{}, false
 	}
