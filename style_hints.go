@@ -152,6 +152,12 @@ func hintBorderAttr(t onehtml.Node) (w int, present bool) {
 // applyHints applies the presentational attributes of an element.
 func applyHints(st *Style, n onehtml.Node, styles *onehtml.Styles, dpr float64) {
 	switch name := n.Name(); name {
+	case "marquee":
+		// A marquee fills the line it is on when it has no width of its own
+		// (observed in browsers: the default sheet gives it the stretch size).
+		if st.Width.Kind == LengthAuto && !authorSets(styles, n, propIs("width")) {
+			st.Width = Length{Kind: LengthStretch}
+		}
 	case "hr":
 		// HTML Standard section 15.3.3 (the hr element): width, size and align.
 		if v, ok := n.Get("width"); ok && !authorSets(styles, n, propIs("width")) {

@@ -338,6 +338,7 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 		aspectH = st.MinHeight.Kind == LengthAuto && ovx == OverflowVisible && ovy == OverflowVisible
 	}
 	minH, maxH := c.heightLimits(b, &e, &in)
+	minContentH := st.MinHeight.Kind == LengthMinContent || st.MinHeight.Kind == LengthMaxContent || st.MinHeight.Kind == LengthFitContent
 
 	// Containing block of the children for percentage heights.
 	childCBH, childCBHDef := 0.0, false
@@ -651,6 +652,11 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 		contentTop = 0
 	}
 	if hDef && !(through && hSpec == 0) {
+		if minContentH && hasContent {
+			// min-height: min-content, max-content and fit-content name the
+			// content height in the block axis (CSS Sizing 3 section 5.1).
+			hSpec = math.Max(hSpec, cursor+strut.sum()-contentTop)
+		}
 		if aspectH && hasContent {
 			// The automatic minimum height of a box with a preferred aspect
 			// ratio is its content height (CSS Sizing 4 section 5.1).
@@ -696,6 +702,9 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 	}
 	if bfcRoot && hDef {
 		_ = cbfc
+	}
+	if st.Display == DisplayRuby {
+		contentBottom -= c.placeRubyText(boxFrag)
 	}
 	bh := contentBottom - contentTop + e.bpV()
 	if through {
@@ -746,6 +755,15 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 	}
 	if haveBase {
 		boxFrag.hasBase, boxFrag.baseline, boxFrag.lastBase = true, firstBase, lastBase
+	}
+	if st.Display == DisplayRuby {
+		// The container sits on its base's baseline, not an annotation's.
+		for _, k := range boxFrag.Children {
+			if k.Box != nil && k.Box.Style.Display != DisplayRubyText && k.hasBase {
+				boxFrag.hasBase, boxFrag.baseline, boxFrag.lastBase = true, k.Y+k.baseline, k.Y+k.lastBase
+				break
+			}
+		}
 	}
 
 	// Deferred absolutely positioned boxes: remember them relative to this
@@ -1287,4 +1305,38 @@ func (c *layoutCtx) chainStrut(b *Box, s marginStrut, w float64) marginStrut {
 		cur = next
 	}
 	return s
+}
+
+// placeRubyText takes the annotation boxes (ruby-text) of a ruby container out
+// of its flow and sets each above the base it follows, as wide as the base:
+// the annotation sits over the line and adds nothing to the container's
+// height (CSS Ruby 1 section 3.2; the one pixel the annotation reaches into
+// the base is what browsers show). It returns the height the annotations took
+// in the stacked flow, so the caller can remove it from the container.
+func (c *layoutCtx) placeRubyText(f *Fragment) float64 {
+	var cut float64
+	for i, k := range f.Children {
+		if k.Box == nil || k.Box.Style.Display != DisplayRubyText {
+			continue
+		}
+		// Bases after the annotation move up over its place.
+		for _, o := range f.Children[i+1:] {
+			if o.Box == nil || o.Box.Style.Display != DisplayRubyText {
+				o.absY -= k.H
+			}
+		}
+		base := k.absY
+		for _, o := range f.Children {
+			if o.Box == nil || o.Box.Style.Display != DisplayRubyText {
+				base = o.absY
+				break
+			}
+		}
+		if base > k.absY {
+			base -= k.H
+		}
+		k.absY = base - (k.H - 1)
+		cut += k.H
+	}
+	return cut
 }

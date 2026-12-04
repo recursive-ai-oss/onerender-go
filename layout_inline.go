@@ -574,7 +574,9 @@ func (c *layoutCtx) layoutAtomic(b *Box, it *item, in inlineIn) {
 	}
 	cc2 := c.p.control(b.Node)
 	isCtl := cc2 != nil && (cc2.kind == ckText || cc2.kind == ckSelectMenu || cc2.kind == ckInputButton || cc2.kind == ckSelectList)
-	if f.hasBase && (st.OverflowX == OverflowVisible && st.OverflowY == OverflowVisible || st.IsFlexContainer() || st.IsGridContainer() || isCtl) && b.Kind != BoxReplaced {
+	// A box with layout containment has no baseline of its own (CSS Containment
+	// 2 section 3.2): it sits on its bottom margin edge.
+	if f.hasBase && st.Contain&ContainLayout == 0 && (st.OverflowX == OverflowVisible && st.OverflowY == OverflowVisible || st.IsFlexContainer() || st.IsGridContainer() || isCtl) && b.Kind != BoxReplaced {
 		base = f.lastBase
 		if st.IsFlexContainer() || isCtl {
 			// A flex container takes its first baseline (CSS Flexible Box
@@ -931,41 +933,65 @@ func (c *layoutCtx) breakLines(b *Box, pa *para, in inlineIn, pf *para) inlineOu
 		var l, r, lineW, avail, indent float64
 		var end int
 		var forced bool
-		for attempt := 0; attempt < 256; attempt++ {
-			l, r = in.x, in.x+in.w
-			if in.bfc != nil {
-				l, r = in.bfc.edges(in.x, in.x+in.w, lineTop, lineTop+estH)
-			}
-			indent = 0
-			if first || (st.TextIndentEachLine && i > 0 && pa.atoms[i-1].kind == aBreak) {
-				indent = st.TextIndent.Resolve(in.w)
-			}
-			if st.TextIndentHanging {
-				indent = st.TextIndent.Resolve(in.w)
-				if first {
-					indent = 0
+		var line lineResult
+		retryH := 0.0
+		var openSave []int
+		for {
+			openSave = append(openSave[:0], openStack...)
+			for attempt := 0; attempt < 256; attempt++ {
+				l, r = in.x, in.x+in.w
+				if in.bfc != nil {
+					l, r = in.bfc.edges(in.x, in.x+in.w, lineTop, lineTop+estH)
 				}
+				if retryH > estH {
+					estH = retryH
+					if in.bfc != nil {
+						l, r = in.bfc.edges(in.x, in.x+in.w, lineTop, lineTop+estH)
+					}
+				}
+				indent = 0
+				if first || (st.TextIndentEachLine && i > 0 && pa.atoms[i-1].kind == aBreak) {
+					indent = st.TextIndent.Resolve(in.w)
+				}
+				if st.TextIndentHanging {
+					indent = st.TextIndent.Resolve(in.w)
+					if first {
+						indent = 0
+					}
+				}
+				avail = r - l - indent - cloneStartW(pa, openStack)
+				end, forced, lineW = c.fillLine(pa, i, avail, openStack)
+				if in.bfc != nil && !in.measure && c.placeLineFloats(pa, i, end, lineTop, avail, in, &out) {
+					// A float that fits on the line sits at its top and narrows it:
+					// fill the line again beside it (CSS 2.2 section 9.5.1).
+					continue
+				}
+				if in.bfc != nil && (l > in.x || r < in.x+in.w) && end > i && lineW > avail+1e-6 {
+					// the content does not fit beside the floats: below the next one
+					if nb := in.bfc.nextBottom(lineTop); !math.IsInf(nb, 1) {
+						lineTop = nb
+						continue
+					}
+				}
+				break
 			}
-			avail = r - l - indent - cloneStartW(pa, openStack)
-			end, forced, lineW = c.fillLine(pa, i, avail, openStack)
-			if in.bfc != nil && !in.measure && c.placeLineFloats(pa, i, end, lineTop, avail, in, &out) {
-				// A float that fits on the line sits at its top and narrows it:
-				// fill the line again beside it (CSS 2.2 section 9.5.1).
-				continue
+			if end <= i {
+				end = i + 1
 			}
-			if in.bfc != nil && (l > in.x || r < in.x+in.w) && end > i && lineW > avail+1e-6 {
-				// the content does not fit beside the floats: below the next one
-				if nb := in.bfc.nextBottom(lineTop); !math.IsInf(nb, 1) {
-					lineTop = nb
+			line = c.buildLine(b, pa, i, end, forced, lineTop, l, r, indent, lineW, first, &openStack, in, &out, strutM)
+			if in.bfc != nil && !in.measure && line.height > estH+1e-6 && retryH < line.height && lineHasNoFloats(pa, i, end) {
+				// The line came out taller than the strut: floats that start below
+				// its first estimate but within its real height narrow it too, so
+				// it is laid out again beside them (CSS 2.2 section 9.5.1: a line
+				// box next to a float is shortened for its whole height).
+				if l2, r2 := in.bfc.edges(in.x, in.x+in.w, lineTop, lineTop+line.height); l2 != l || r2 != r {
+					retryH = line.height
+					openStack = append(openStack[:0], openSave...)
 					continue
 				}
 			}
 			break
 		}
-		if end <= i {
-			end = i + 1
-		}
-		line := c.buildLine(b, pa, i, end, forced, lineTop, l, r, indent, lineW, first, &openStack, in, &out, strutM)
 		out.lines = c.p.fpool.appendKid(out.lines, line.frag)
 		if line.hasContent {
 			if !out.hasBase {
@@ -1155,6 +1181,9 @@ func (c *layoutCtx) trimmed(pa *para, a, b int, w float64) float64 {
 		at := &pa.atoms[k]
 		switch at.kind {
 		case aText:
+			if pa.items[at.item].wbr {
+				continue
+			}
 			if at.allSpace {
 				w -= at.w
 				continue
@@ -1496,4 +1525,15 @@ func (pa *para) closeItem(idx int) int {
 		return ci
 	}
 	return -1
+}
+
+// lineHasNoFloats reports whether the atoms [i, end) hold no float or
+// absolutely positioned box, so laying the line out again has no side effect.
+func lineHasNoFloats(pa *para, i, end int) bool {
+	for k := i; k < end && k < len(pa.atoms); k++ {
+		if kd := pa.atoms[k].kind; kd == aFloat || kd == aAbs {
+			return false
+		}
+	}
+	return true
 }
