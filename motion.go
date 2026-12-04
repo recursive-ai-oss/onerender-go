@@ -68,6 +68,28 @@ type motionSpec struct {
 // ("" when the box has no offset path) and stores the spec in st.
 func parseMotionStyle(st *Style, get, getPx func(string) string) string {
 	st.motion = nil
+	if sh := trimSpace(get("offset")); sh != "" {
+		// The cascade keeps the offset shorthand as written. Its parts stand
+		// in for the longhands that are still at their initial values.
+		exp := expandOffset(sh)
+		initial := map[string]string{"offset-position": "normal", "offset-path": "none", "offset-distance": "0", "offset-rotate": "auto", "offset-anchor": "auto"}
+		inner := get
+		get = func(n string) string {
+			v := inner(n)
+			if e, ok := exp[n]; ok && (trimSpace(v) == "" || trimSpace(v) == initial[n]) {
+				return e
+			}
+			return v
+		}
+		pxInner := getPx
+		getPx = func(n string) string {
+			v := pxInner(n)
+			if e, ok := exp[n]; ok && (trimSpace(v) == "" || trimSpace(v) == initial[n]) {
+				return e
+			}
+			return v
+		}
+	}
 	op := trimSpace(get("offset-path"))
 	if op == "" || op == "none" {
 		return ""
@@ -113,6 +135,79 @@ func parseMotionStyle(st *Style, get, getPx func(string) string) string {
 	return motionToken
 }
 
+// expandOffset splits the offset shorthand (CSS Motion Path 1 section 6):
+// [<offset-position>]? [<offset-path> [<offset-distance> || <offset-rotate>]?]?
+// [/ <offset-anchor>]?. It returns the longhand values it names; a malformed
+// value names none.
+func expandOffset(s string) map[string]string {
+	out := map[string]string{}
+	left, anchor := s, ""
+	depth := 0
+	var quote byte
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case quote != 0:
+			if c == quote {
+				quote = 0
+			}
+		case c == '"' || c == '\'':
+			quote = c
+		case c == '(':
+			depth++
+		case c == ')':
+			depth--
+		case c == '/' && depth == 0:
+			left, anchor = s[:i], trimSpace(s[i+1:])
+			i = len(s)
+		}
+	}
+	if anchor != "" {
+		out["offset-anchor"] = anchor
+	} else if left != s {
+		return map[string]string{}
+	}
+	words := fieldsTop(trimSpace(left))
+	i := 0
+	isPathStart := func(w string) bool {
+		if w == "none" {
+			return true
+		}
+		if _, ok := coordBoxOf(w); ok {
+			return true
+		}
+		return len(w) > 0 && w[len(w)-1] == ')' && indexOf(w, "(") > 0
+	}
+	for i < len(words) && !isPathStart(words[i]) {
+		i++
+	}
+	if i > 0 {
+		out["offset-position"] = joinSpaceStrings(words[:i])
+	}
+	j := i
+	for j < len(words) && (j == i || isPathStart(words[j])) {
+		j++
+	}
+	if j > i {
+		out["offset-path"] = joinSpaceStrings(words[i:j])
+	}
+	var dist, rot []string
+	for _, w := range words[j:] {
+		if _, ok := angleOf(w); (ok && w != "0") || w == "auto" || w == "reverse" {
+			rot = append(rot, w)
+		} else {
+			dist = append(dist, w)
+		}
+	}
+	if len(dist) > 0 {
+		out["offset-distance"] = joinSpaceStrings(dist)
+	}
+	if len(rot) > 0 {
+		out["offset-rotate"] = joinSpaceStrings(rot)
+	}
+	return out
+}
+
 // coordBoxOf names the coord-box a word stands for. In CSS contexts fill-box
 // is the content box and stroke-box and view-box are the border box (CSS Box
 // Model 4 section 3 on <coord-box>).
@@ -124,8 +219,6 @@ func coordBoxOf(w string) (Area, bool) {
 		return AreaPadding, true
 	case "content-box", "fill-box":
 		return AreaContent, true
-	case "margin-box":
-		return AreaMargin, true
 	}
 	return 0, false
 }
@@ -282,6 +375,27 @@ func motionRefRect(cb *Fragment, box Area) (Rect, [4]float64) {
 	return Rect{0, 0, W, H}, [4]float64{}
 }
 
+// fitRadii scales corner radii down together until neighbouring corners no
+// longer overlap on a w by h box (CSS Backgrounds 3 section 5.5).
+func fitRadii(r Radii, w, h float64) Radii {
+	f := 1.0
+	lim := func(sum, side float64) {
+		if sum > side && sum > 0 {
+			f = math.Min(f, side/sum)
+		}
+	}
+	lim(r[0]+r[2], w)
+	lim(r[6]+r[4], w)
+	lim(r[1]+r[7], h)
+	lim(r[3]+r[5], h)
+	if f < 1 {
+		for i := range r {
+			r[i] *= f
+		}
+	}
+	return r
+}
+
 // motionFlatten turns a path into polylines. Curves are cut by their control
 // polygon length.
 func motionFlatten(p Path, out []mpSub) []mpSub {
@@ -408,7 +522,14 @@ func motionPathOf(m *motionSpec, cb *Fragment, bx, by float64, ref Rect, ins [4]
 		if st.Paint.CornerShaped {
 			ks = st.Paint.CornerShape
 		}
-		shapeContour(&pb, Rect{0, 0, cb.W, cb.H}, rad, ks, ins)
+		if ins == ([4]float64{}) {
+			shapeContour(&pb, Rect{0, 0, cb.W, cb.H}, rad, ks, ins)
+		} else {
+			// Chrome traces the padding and content boxes with the border
+			// box's radii as they are, not reduced by the borders and padding
+			// (observed with Chrome 156), scaled down only to fit.
+			shapeContour(&pb, ref, fitRadii(rad, ref.W, ref.H), ks, [4]float64{})
+		}
 		subs = motionFlatten(pb.P, nil)
 		if len(subs) == 0 {
 			return nil, false, 0, shapePt{}, false
@@ -421,7 +542,7 @@ func motionPathOf(m *motionSpec, cb *Fragment, bx, by float64, ref Rect, ins [4]
 		subs[0].closed = true
 		return subs, false, 0, shapePt{}, true
 	case motionURL:
-		return []mpSub{{pts: []shapePt{{ref.X, ref.Y}}}}, false, 0, shapePt{}, true
+		return []mpSub{{pts: []shapePt{{bx, by}}}}, false, 0, shapePt{}, true
 	}
 	c := *m.shape
 	switch c.Kind {
@@ -442,10 +563,12 @@ func motionPathOf(m *motionSpec, cb *Fragment, bx, by float64, ref Rect, ins [4]
 		return []mpSub{{pts: pts, closed: true}}, false, 0, shapePt{}, true
 	case ClipShapePath, ClipShapeShape:
 		var pb PathBuilder
-		// path() and shape() coordinates count from the reference box's
-		// corner, or from the box's own corner for offset-position: auto.
+		// shape() coordinates count from the reference box's corner (the
+		// box's own corner for offset-position: auto), but path() ones
+		// always from the box's own corner, whatever offset-position says
+		// (observed with Chrome 156).
 		r := ref
-		if m.posKind == 1 {
+		if m.posKind == 1 || c.Kind == ClipShapePath {
 			r = Rect{bx, by, ref.W, ref.H}
 		}
 		if !clipShapePath(&pb, &c, r) {
