@@ -51,3 +51,25 @@ func TestTextIndentEachLineHanging(t *testing.T) {
 		}
 	}
 }
+
+// A ::first-line colour reaches the text of the first line only (CSS
+// Pseudo-Elements 4 section 3.1).
+func TestFirstLineColourPaintsFirstLineOnly(t *testing.T) {
+	p := regressPage(t, `<style>#a::first-line{color:blue}</style><div id=a style="width:30px">aaa bbb</div>`, 300, 200)
+	var coloured, plain int
+	stack := []*Fragment{p.Root()}
+	for len(stack) > 0 {
+		f := stack[len(stack)-1]
+		stack = append(stack[:len(stack)-1], f.Children...)
+		if f.Kind == FragText {
+			if f.hasTextColor && f.textColor.B > f.textColor.R {
+				coloured++
+			} else if !f.hasTextColor {
+				plain++
+			}
+		}
+	}
+	if coloured != 1 || plain < 1 {
+		t.Errorf("%d blue and %d plain text fragments, want one blue and the rest plain", coloured, plain)
+	}
+}

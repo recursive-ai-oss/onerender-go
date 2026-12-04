@@ -132,3 +132,48 @@ func (e TextBoxEdge) under(m fontMetrics) (d float64, ok bool) {
 	}
 	return m.descent, true
 }
+
+// hasBoxEdges reports whether a box has a border, padding or margin on any
+// side, which keeps even an empty inline box from being nothing at all.
+func hasBoxEdges(st *Style) bool {
+	for i := range st.BorderWidth {
+		if st.BorderWidth[i] != 0 {
+			return true
+		}
+	}
+	for i := range st.Padding {
+		if p, m := st.Padding[i], st.Margin[i]; p.Kind != LengthPx || p.Px != 0 || m.Kind != LengthPx && m.Kind != LengthAuto || m.Px != 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// blankBlock reports whether an anonymous block holds nothing but collapsible
+// white space, so that it makes no line and text-box-trim passes it by to the
+// block before or after it.
+func blankBlock(b *Box, depth int) bool {
+	if !b.Anonymous || depth > 8 {
+		return false
+	}
+	for _, ch := range b.Children {
+		switch ch.Kind {
+		case BoxText:
+			if ch.Style.Collapse != WhiteSpaceCollapseCollapse || trimSpace(ch.Text) != "" {
+				return false
+			}
+		case BoxInline:
+			if ch.OutOfFlow || ch.Atomic || hasBoxEdges(ch.Style) {
+				return false
+			}
+			for _, g := range ch.Children {
+				if g.Kind != BoxText || g.Style.Collapse != WhiteSpaceCollapseCollapse || trimSpace(g.Text) != "" {
+					return false
+				}
+			}
+		default:
+			return false
+		}
+	}
+	return true
+}

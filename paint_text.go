@@ -206,7 +206,11 @@ func (q *painter) paintTextLine(op *paintOp) {
 	for i := len(sh) - 1; i >= 0; i-- {
 		emit(i+1, sh[i].Color, sh[i].X, sh[i].Y, sh[i].Blur)
 	}
-	emit(0, st.Color, 0, 0, 0)
+	textColor := st.Color
+	if f.hasTextColor {
+		textColor = f.textColor
+	}
+	emit(0, textColor, 0, 0, 0)
 	for _, d := range decos {
 		q.paintDecoLines(node, d, op, base, met, true)
 	}

@@ -45,9 +45,13 @@ type Fragment struct {
 	// clampLine is the last line a line-clamped container shows, clampY the
 	// bottom of that line below the container's border-box top, and clampText
 	// the ellipsis that ends it. Everything below clampY is not painted.
-	clampLine *Fragment
-	clampY    float64
-	clampText string
+	// textColor is the colour of a text fragment that the ::first-line style
+	// sets, when hasTextColor is set (CSS Pseudo-Elements 4 section 3.1).
+	textColor    Color
+	hasTextColor bool
+	clampLine    *Fragment
+	clampY       float64
+	clampText    string
 
 	parent     *Fragment
 	absX, absY float64 // scratch used while laying out: position in the formatting context

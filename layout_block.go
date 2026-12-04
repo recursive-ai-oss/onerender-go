@@ -494,7 +494,7 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 		firstFlow, lastFlow := -1, -1
 		if lineTrim != 0 {
 			for k, ch := range b.Children {
-				if ch.Style.Display != DisplayNone && ch != legend && !ch.OutOfFlow {
+				if ch.Style.Display != DisplayNone && ch != legend && !ch.OutOfFlow && !blankBlock(ch, 0) {
 					if firstFlow < 0 {
 						firstFlow = k
 					}
