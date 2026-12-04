@@ -1148,6 +1148,48 @@ func parseClipPath(s string) *ClipShape {
 			if rnd != "" {
 				c.Round = parseRadiusList(rnd)
 			}
+		case "xywh", "rect":
+			// xywh(x y w h) and rect(top right bottom left) are inset() in
+			// other terms (CSS Shapes 1 sections 3.1.3 and 3.1.4).
+			c.Kind = ClipShapeInset
+			head := arg
+			var rnd string
+			if i := indexOf(arg, " round "); i >= 0 {
+				head, rnd = arg[:i], arg[i+7:]
+			}
+			var ls [4]Length
+			fs := fieldsTop(head)
+			ok := len(fs) == 4
+			for i := 0; ok && i < 4; i++ {
+				if fs[i] == "auto" && name == "rect" {
+					ls[i] = PxLength(0)
+					if i == 1 || i == 2 {
+						ls[i] = PercentLength(100)
+					}
+					continue
+				}
+				var l Length
+				l, ok = ParseLength(fs[i])
+				ok = ok && l.expr == nil && l.IsLengthPercentage()
+				ls[i] = l
+			}
+			if !ok {
+				return nil
+			}
+			far := func(a, b Length) Length { // 100% - a - b
+				return Length{Kind: LengthCalc, Px: -(a.Px + b.Px), Pct: 100 - a.Pct - b.Pct}
+			}
+			if name == "xywh" {
+				x, y, w, h := ls[0], ls[1], ls[2], ls[3]
+				c.Args = [4]Length{y, far(x, w), far(y, h), x}
+			} else {
+				t, r, b, l := ls[0], ls[1], ls[2], ls[3]
+				neg := func(a Length) Length { return Length{Kind: LengthCalc, Px: -a.Px, Pct: 100 - a.Pct} }
+				c.Args = [4]Length{t, neg(r), neg(b), l}
+			}
+			if rnd != "" {
+				c.Round = parseRadiusList(rnd)
+			}
 		case "circle", "ellipse":
 			c.Kind = ClipShapeCircle
 			if name == "ellipse" {

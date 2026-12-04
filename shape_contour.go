@@ -21,7 +21,7 @@ func (a shapePt) norm() shapePt {
 }
 
 // shapeCurveSteps is how many segments a shaped corner curve is cut into.
-const shapeCurveSteps = 48
+const shapeCurveSteps = 50
 
 // outsetAdjustedRadius is CSS Borders 4 section 3 "outset-adjusted border
 // radius": it keeps a small rounded corner from turning disproportionally

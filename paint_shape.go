@@ -20,6 +20,12 @@ type shapeGeom struct {
 	rad     Radii
 	ks      [4]float64
 	bb      Rect
+	// oRect and oRad describe the outer edge when it is a plain rounded
+	// rectangle (a circle, ellipse or inset shape), which the rectangle
+	// primitives draw exactly; iRect and iRad the inner edge likewise.
+	oRect, iRect Rect
+	oRad, iRad   Radii
+	oR, iR       bool
 }
 
 // shapedBox reports whether the style asks for a shaped outline.
@@ -41,22 +47,16 @@ func (q *painter) buildShape(f *Fragment, st *Style, g *boxGeom) {
 			return
 		}
 		sg.outer = pb.P
+		sg.oRect, sg.oRad, sg.oR = q.borderShapeRRect(&bs.Shapes[0], bs.Boxes[0], f, st, g)
 		if bs.N == 2 {
 			var ib PathBuilder
 			if !q.borderShapePath(&ib, &bs.Shapes[1], bs.Boxes[1], f, st, g) {
 				return
 			}
 			sg.inner, sg.hasInner = ib.P, true
+			sg.iRect, sg.iRad, sg.iR = q.borderShapeRRect(&bs.Shapes[1], bs.Boxes[1], f, st, g)
 		} else {
-			// The relevant side is the first with a border style (section
-			// 7.6).
-			side := EdgeTop
-			for _, e := range [4]Edge{EdgeTop, EdgeLeft, EdgeBottom, EdgeRight} {
-				if st.BorderStyle[e] != BorderNone {
-					side = e
-					break
-				}
-			}
+			side := relevantBorderSide(st)
 			if st.BorderStyle[side] != BorderNone && st.BorderStyle[side] != BorderHidden {
 				sg.strokeW = g.bw[side]
 			}
@@ -77,9 +77,35 @@ func (q *painter) buildShape(f *Fragment, st *Style, g *boxGeom) {
 	g.rb, g.rp, g.rc = Radii{}, Radii{}, Radii{}
 }
 
+// borderShapeRRect reports the rounded rectangle a circle, ellipse or inset
+// shape of a border-shape stands for.
+func (q *painter) borderShapeRRect(c *ClipShape, box Area, f *Fragment, st *Style, g *boxGeom) (Rect, Radii, bool) {
+	if c.Kind != ClipShapeInset && c.Kind != ClipShapeCircle && c.Kind != ClipShapeEllipse {
+		return Rect{}, Radii{}, false
+	}
+	ref := q.borderShapeRef(box, st, g)
+	W, H := ref.W, ref.H
+	if c.Kind == ClipShapeInset {
+		t, r, b, l := c.Args[0].Resolve(H), c.Args[1].Resolve(W), c.Args[2].Resolve(H), c.Args[3].Resolve(W)
+		rect := Rect{ref.X + l, ref.Y + t, W - l - r, H - t - b}
+		var rad Radii
+		for i := 0; i < 4; i++ {
+			rad[2*i], rad[2*i+1] = c.Round[2*i].Resolve(rect.W), c.Round[2*i+1].Resolve(rect.H)
+		}
+		return rect, rad.Limit(rect.W, rect.H), rect.W > 0 && rect.H > 0
+	}
+	cx, cy, rx, ry := clipEllipse(c, ref)
+	return Rect{cx - rx, cy - ry, 2 * rx, 2 * ry}, Radii{rx, ry, rx, ry, rx, ry, rx, ry}, rx > 0 && ry > 0
+}
+
 // borderShapePath builds one basic shape of a border-shape against its
 // geometry box.
 func (q *painter) borderShapePath(pb *PathBuilder, c *ClipShape, box Area, f *Fragment, st *Style, g *boxGeom) bool {
+	return clipShapePath(pb, c, q.borderShapeRef(box, st, g))
+}
+
+// borderShapeRef is the rectangle of a geometry box.
+func (q *painter) borderShapeRef(box Area, st *Style, g *boxGeom) Rect {
 	var ref Rect
 	switch box {
 	case AreaPadding:
@@ -99,7 +125,7 @@ func (q *painter) borderShapePath(pb *PathBuilder, c *ClipShape, box Area, f *Fr
 	default:
 		ref = g.bb
 	}
-	return clipShapePath(pb, c, ref)
+	return ref
 }
 
 // clipShapePath builds the path of an inset(), circle(), ellipse(),
@@ -256,8 +282,23 @@ func (q *painter) shapedOuterShadow(node NodeID, i int, s ShadowSpec, g *boxGeom
 	}
 	l := q.l
 	sg := g.shp
+	if sg.oR {
+		r, rad := sg.oRect, sg.oRad
+		if h := sg.strokeW / 2; sg.stroke && h > 0 {
+			// the border edge of a stroked border is half the stroke outside the path
+			r = Rect{r.X - h, r.Y - h, r.W + 2*h, r.H + 2*h}
+			for k := range rad {
+				if rad[k] > 0 {
+					rad[k] += h
+				}
+			}
+		}
+		l.DrawShadow(q.uid(node, partShadow, i), r, rad, ShadowData{Color: s.Color, Offset: [2]float64{s.X, s.Y}, Blur: s.Blur, Spread: s.Spread})
+		return
+	}
+	edge := sg.outerEdge()
 	reach := 3*s.Blur + math.Abs(s.X) + math.Abs(s.Y) + math.Abs(s.Spread) + 8
-	b := sg.outer.Bounds()
+	b := edge.Bounds()
 	big := Rect{b.X - reach, b.Y - reach, b.W + 2*reach, b.H + 2*reach}
 	var pb PathBuilder
 	pb.MoveTo(big.X, big.Y)
@@ -265,14 +306,14 @@ func (q *painter) shapedOuterShadow(node NodeID, i int, s ShadowSpec, g *boxGeom
 	pb.LineTo(big.X+big.W, big.Y+big.H)
 	pb.LineTo(big.X, big.Y+big.H)
 	pb.Close()
-	region := ringPath(pb.P, sg.outer)
+	region := ringPath(pb.P, edge)
 	if l.PushClipPath(q.uid(node, partShadow, 100+i), region, FillEvenOdd) != nil {
 		return
 	}
 	filtered := s.Blur > 0 && l.PushFilter(q.uid(node, partShadow, 140+i), []FilterOp{{Kind: FilterBlur, A: s.Blur / 2}}) == nil
-	p := sg.outer
+	p := edge
 	if s.Spread != 0 {
-		p = sg.growPath(s.Spread)
+		p = sg.growPath(s.Spread + sg.strokeW/2)
 	}
 	l.FillPath(q.uid(node, partShadow, 180+i), translatePath(p, s.X, s.Y), FillNonZero, SolidPaint(s.Color))
 	if filtered {
@@ -289,10 +330,24 @@ func (q *painter) shapedInsetShadow(node NodeID, i int, s ShadowSpec, g *boxGeom
 	}
 	l := q.l
 	sg := g.shp
-	edge := sg.clipPath(true)
-	if sg.stroke {
-		edge = sg.outer
+	if sg.hasInner && sg.iR {
+		l.DrawShadow(q.uid(node, partInset, i), sg.iRect, sg.iRad, ShadowData{Color: s.Color, Offset: [2]float64{s.X, s.Y}, Blur: s.Blur, Spread: s.Spread, Inset: true})
+		return
 	}
+	if sg.stroke && sg.oR {
+		// the padding edge of a stroked border: half the stroke inside the shape
+		h := sg.strokeW / 2
+		r := Rect{sg.oRect.X + h, sg.oRect.Y + h, sg.oRect.W - 2*h, sg.oRect.H - 2*h}
+		var rad Radii
+		for k := range rad {
+			rad[k] = math.Max(sg.oRad[k]-h, 0)
+		}
+		if r.W > 0 && r.H > 0 {
+			l.DrawShadow(q.uid(node, partInset, i), r, rad, ShadowData{Color: s.Color, Offset: [2]float64{s.X, s.Y}, Blur: s.Blur, Spread: s.Spread, Inset: true})
+		}
+		return
+	}
+	edge := sg.clipPath(true)
 	if l.PushClipPath(q.uid(node, partInset, 100+i), edge, FillNonZero) != nil {
 		return
 	}
@@ -323,6 +378,18 @@ func (q *painter) paintShapedBorder(node NodeID, st *Style, g *boxGeom) {
 	sg := g.shp
 	l := q.l
 	if bi := st.Paint.BorderImage; bi != nil && q.paintBorderImage(node, st, g, bi) {
+		return
+	}
+	if sg.hasInner && !sg.stroke {
+		// Two shapes: the border is the area between them, in the colour of
+		// the relevant side, whatever the border style and widths say (CSS
+		// Borders 4 section 7.2).
+		c := st.BorderColor[relevantBorderSide(st)]
+		if c.A > 0 {
+			ring, rule := sg.borderRing()
+			l.SetNode(node)
+			l.FillPath(q.uid(node, partBorder, 0), ring, rule, SolidPaint(c))
+		}
 		return
 	}
 	var drawn [4]bool
@@ -550,4 +617,24 @@ func strokePath(p Path, w float64) Path {
 		}
 	}
 	return pb.P
+}
+
+// relevantBorderSide is the relevant side of CSS Borders 4 section 7.6: the
+// first of top, left, bottom and right with a border style, or the top.
+func relevantBorderSide(st *Style) Edge {
+	for _, e := range [4]Edge{EdgeTop, EdgeLeft, EdgeBottom, EdgeRight} {
+		if st.BorderStyle[e] != BorderNone {
+			return e
+		}
+	}
+	return EdgeTop
+}
+
+// outerEdge is the border edge: the outer shape, or for a stroked border half
+// the stroke outside the path.
+func (sg *shapeGeom) outerEdge() Path {
+	if sg.stroke && sg.strokeW > 0 {
+		return sg.growPath(sg.strokeW / 2)
+	}
+	return sg.outer
 }
