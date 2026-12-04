@@ -79,6 +79,10 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 	trimSp := zeroI(&ls.trimSp, len(A)) // spaces trimmed from the end of a text atom
 	for k := len(A) - 1; k >= 0; k-- {
 		at := &A[k]
+		if at.kind == aText && pa.items[at.item].wbr {
+			// A <wbr> is not content: spaces before it still end the line.
+			continue
+		}
 		if at.kind == aText {
 			if at.allSpace {
 				trim += w[k]
