@@ -117,6 +117,12 @@ func (c *layoutCtx) placeAbs(pd pendingPos, cbFrag *Fragment, cb Rect, cbDir Dir
 	if availW < 0 {
 		availW = 0
 	}
+	if d := st.Display; d == DisplayTable || d == DisplayInlineTable {
+		// The available width of an absolutely positioned table never
+		// exceeds its containing block's (CSS Tables 3 section 4.2 leaves
+		// this open; observed in browsers).
+		availW = math.Min(availW, cbW)
+	}
 	fin.cbW = availW
 	fin.pctW, fin.hasPct = cbW, true
 	fin.shrink = widthAuto && !both && st.Width.Kind != LengthStretch

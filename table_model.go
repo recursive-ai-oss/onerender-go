@@ -559,23 +559,40 @@ func (c *layoutCtx) resolveCollapsedBorders(m *tblModel) bool {
 		left   = 3
 	)
 	ts := m.tb.Style
+	// Grid columns are logical: a right-to-left table puts column 0 on the
+	// right, so the physical left side of the columns [c0, c1) is the grid
+	// line after them (CSS 2.2 section 17.5.1; section 17.6.2 resolves the
+	// borders on each physical side).
+	rtl := ts.Direction == DirectionRTL
+	vl := func(r, c0, c1 int) *bEdge {
+		if rtl {
+			return v(r, c1)
+		}
+		return v(r, c0)
+	}
+	vr := func(r, c0, c1 int) *bEdge {
+		if rtl {
+			return v(r, c0)
+		}
+		return v(r, c1)
+	}
 	for j := 0; j < nc; j++ {
 		h(0, j).offer(edgeOf(ts, top, 1))
 		h(nr, j).offer(edgeOf(ts, bottom, 1))
 	}
 	for r := 0; r < nr; r++ {
-		v(r, 0).offer(edgeOf(ts, left, 1))
-		v(r, nc).offer(edgeOf(ts, right, 1))
+		vl(r, 0, nc).offer(edgeOf(ts, left, 1))
+		vr(r, 0, nc).offer(edgeOf(ts, right, 1))
 	}
 	for _, g := range m.colGrps {
 		gs := g.box.Style
 		for j := g.c0; j < g.c1; j++ {
 			for r := 0; r < nr; r++ {
 				if j == g.c0 {
-					v(r, j).offer(edgeOf(gs, left, 2))
+					vl(r, g.c0, g.c1).offer(edgeOf(gs, left, 2))
 				}
 				if j == g.c1-1 {
-					v(r, j+1).offer(edgeOf(gs, right, 2))
+					vr(r, g.c0, g.c1).offer(edgeOf(gs, right, 2))
 				}
 			}
 			h(0, j).offer(edgeOf(gs, top, 2))
@@ -589,8 +606,8 @@ func (c *layoutCtx) resolveCollapsedBorders(m *tblModel) bool {
 		}
 		cs := cb.Style
 		for r := 0; r < nr; r++ {
-			v(r, j).offer(edgeOf(cs, left, 3))
-			v(r, j+1).offer(edgeOf(cs, right, 3))
+			vl(r, j, j+1).offer(edgeOf(cs, left, 3))
+			vr(r, j, j+1).offer(edgeOf(cs, right, 3))
 		}
 		h(0, j).offer(edgeOf(cs, top, 3))
 		h(nr, j).offer(edgeOf(cs, bottom, 3))
@@ -604,8 +621,8 @@ func (c *layoutCtx) resolveCollapsedBorders(m *tblModel) bool {
 			}
 		}
 		for r := g.r0; r < g.r1; r++ {
-			v(r, 0).offer(edgeOf(gs, left, 4))
-			v(r, nc).offer(edgeOf(gs, right, 4))
+			vl(r, 0, nc).offer(edgeOf(gs, left, 4))
+			vr(r, 0, nc).offer(edgeOf(gs, right, 4))
 		}
 	}
 	for r := range m.rows {
@@ -614,8 +631,8 @@ func (c *layoutCtx) resolveCollapsedBorders(m *tblModel) bool {
 			h(r, j).offer(edgeOf(rs, top, 5))
 			h(r+1, j).offer(edgeOf(rs, bottom, 5))
 		}
-		v(r, 0).offer(edgeOf(rs, left, 5))
-		v(r, nc).offer(edgeOf(rs, right, 5))
+		vl(r, 0, nc).offer(edgeOf(rs, left, 5))
+		vr(r, 0, nc).offer(edgeOf(rs, right, 5))
 	}
 	for i := range m.cells {
 		cl := &m.cells[i]
@@ -625,8 +642,8 @@ func (c *layoutCtx) resolveCollapsedBorders(m *tblModel) bool {
 			h(cl.row+cl.rs, j).offer(edgeOf(cs, bottom, 6))
 		}
 		for r := cl.row; r < cl.row+cl.rs; r++ {
-			v(r, cl.col).offer(edgeOf(cs, left, 6))
-			v(r, cl.col+cl.cs).offer(edgeOf(cs, right, 6))
+			vl(r, cl.col, cl.col+cl.cs).offer(edgeOf(cs, left, 6))
+			vr(r, cl.col, cl.col+cl.cs).offer(edgeOf(cs, right, 6))
 		}
 	}
 	width := func(e *bEdge) float64 {
@@ -644,14 +661,17 @@ func (c *layoutCtx) resolveCollapsedBorders(m *tblModel) bool {
 			b = math.Max(b, width(h(cl.row+cl.rs, j)))
 		}
 		for k := cl.row; k < cl.row+cl.rs; k++ {
-			l = math.Max(l, width(v(k, cl.col)))
-			r = math.Max(r, width(v(k, cl.col+cl.cs)))
+			l = math.Max(l, width(vl(k, cl.col, cl.col+cl.cs)))
+			r = math.Max(r, width(vr(k, cl.col, cl.col+cl.cs)))
 		}
 		ov := [4]float64{t / 2, r / 2, b / 2, l / 2}
 		// What the painter needs of the winning edges along the cell's sides
 		// (the first segment of a spanning side stands for it).
-		es := [4]*bEdge{h(cl.row, cl.col), v(cl.row, cl.col+cl.cs), h(cl.row+cl.rs, cl.col), v(cl.row, cl.col)}
+		es := [4]*bEdge{h(cl.row, cl.col), vr(cl.row, cl.col, cl.col+cl.cs), h(cl.row+cl.rs, cl.col), vl(cl.row, cl.col, cl.col+cl.cs)}
 		cb := &collBorders{outer: [4]bool{cl.row == 0, cl.col+cl.cs == nc, cl.row+cl.rs == nr, cl.col == 0}}
+		if rtl {
+			cb.outer[1], cb.outer[3] = cb.outer[3], cb.outer[1]
+		}
 		for k, e := range es {
 			if e.style != BorderHidden && e.set {
 				cb.style[k], cb.color[k] = e.style, e.color
@@ -673,8 +693,8 @@ func (c *layoutCtx) resolveCollapsedBorders(m *tblModel) bool {
 		m.edgeHalf[bottom] = math.Max(m.edgeHalf[bottom], width(h(nr, j))/2)
 	}
 	for r := 0; r < nr; r++ {
-		m.edgeHalf[left] = math.Max(m.edgeHalf[left], width(v(r, 0))/2)
-		m.edgeHalf[right] = math.Max(m.edgeHalf[right], width(v(r, nc))/2)
+		m.edgeHalf[left] = math.Max(m.edgeHalf[left], width(vl(r, 0, nc))/2)
+		m.edgeHalf[right] = math.Max(m.edgeHalf[right], width(vr(r, 0, nc))/2)
 	}
 	return true
 }
@@ -709,4 +729,8 @@ type collBorders struct {
 	color [4]Color
 	half  [4]float64
 	outer [4]bool
+	// gapBelow is the height of the empty rows between this cell and the next
+	// row that has cells. Browsers paint the bottom border across them (CSS 2.2
+	// section 17.6.2 leaves an empty row's borders open; observed in browsers).
+	gapBelow float64
 }

@@ -1,0 +1,84 @@
+package onerender
+
+import "testing"
+
+func TestAbsoluteTableWidthStaysInsideContainingBlock(t *testing.T) {
+	// The available width of an absolutely positioned table never exceeds its
+	// containing block's, even when a negative inset leaves more room.
+	p := newTestPage(t, `<style>body{margin:0} #c{position:relative;width:100px;height:100px;margin-left:100px}
+table{position:absolute;left:-100px;border-spacing:0}</style>
+<div id=c><table id=t><td>X X X X X X X X X X X X</td></table></div>`, 800, 600)
+	if r := rectOf(t, p, "t"); r.W > 100.01 {
+		t.Errorf("absolute table is %v wide, want at most 100", r.W)
+	}
+}
+
+func TestTablePartsInsideAnInlineFormAnInlineTable(t *testing.T) {
+	// CSS 2.2 section 17.2.1: the anonymous table around table parts met in an
+	// inline element is an inline-table, so the line is not broken around it.
+	one := newTestPage(t, `<style>body{margin:0;font:10px/10px Liberation Sans}</style><div id=d><span>a<span style="display:table-cell">b</span><span style="display:table-cell">c</span> d</span></div>`, 800, 600)
+	ref := newTestPage(t, `<style>body{margin:0;font:10px/10px Liberation Sans}</style><div id=d>a bc d</div>`, 800, 600)
+	if got, want := rectOf(t, one, "d"), rectOf(t, ref, "d"); !near(got.H, want.H) {
+		t.Errorf("height %v, want the single line's %v", got.H, want.H)
+	}
+}
+
+func TestPercentHeightSkipsAnonymousBlocks(t *testing.T) {
+	// CSS 2.2 section 10.5: an anonymous block is ignored when a percentage
+	// height resolves, so the inline-block counts against the div.
+	p := newTestPage(t, `<style>body{margin:0}</style><div style="height:200px">x <span id=s style="display:inline-block;width:10px;height:50%"></span><p>more</p></div>`, 800, 600)
+	if r := rectOf(t, p, "s"); !near(r.H, 100) {
+		t.Errorf("height %v, want 100", r.H)
+	}
+}
+
+func TestBlockOfSpecifiedHeightAvoidsFloatsOverAllOfIt(t *testing.T) {
+	// CSS 2.2 section 9.5: the border box of a block that makes its own
+	// formatting context must not overlap any float, anywhere along its height.
+	p := newTestPage(t, `<style>body{margin:0;width:400px}
+span{display:block;overflow:hidden;width:100px;height:50px}</style>
+<div style="float:right;width:250px;height:75px"></div><div style="float:left;width:250px;height:75px"></div>
+<span id=a></span><span id=b></span>`, 800, 600)
+	wantRect(t, p, "a", 0, 0, 100, 50)
+	// At y=50 the left float starts at 75 and the right one ends there, so no
+	// column of 100px is free over 50px until y=75, beside the left float.
+	wantRect(t, p, "b", 250, 75, 100, 50)
+}
+
+func TestLineBreakStaysInTheAnonymousFlexItem(t *testing.T) {
+	// A br inside a flex container breaks the line of the anonymous item that
+	// holds the text around it: it is not an item of its own.
+	p := newTestPage(t, `<style>body{margin:0;font:10px/10px Liberation Sans}</style><div id=f style="display:inline-flex">two<br>lines</div>`, 800, 600)
+	if r := rectOf(t, p, "f"); !near(r.H, 20) {
+		t.Errorf("height %v, want two lines of 10", r.H)
+	}
+}
+
+func TestGridStretchInOneAxisKeepsTheReplacedRatio(t *testing.T) {
+	// CSS Grid 2 section 6.2: stretching a replaced item in both axes ignores
+	// its ratio, but an auto margin stops the inline stretch, and the block
+	// stretch then keeps the ratio.
+	p := newTestPage(t, `<style>body{margin:0}</style><div style="display:grid;grid-template:100px/500px;width:100px;height:100px">
+<img id=i src="data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A%2F%2Fwww.w3.org%2F2000%2Fsvg%22%20width%3D%2250%22%20height%3D%2250%22%2F%3E" style="align-self:stretch;justify-self:stretch;margin-right:auto"></div>`, 800, 600)
+	wantRect(t, p, "i", 0, 0, 100, 100)
+}
+
+func TestImageAlignBottomSitsOnTheBaseline(t *testing.T) {
+	// HTML Standard section 15.4.3: align=bottom on an image maps to
+	// vertical-align: baseline; only absbottom aligns it to the line's bottom.
+	p := newTestPage(t, `<body style="margin:0;font:16px/20px Liberation Sans"><p>a<img id=a width=30 height=30>b<img id=b width=30 height=30 align=bottom>c</p>`, 800, 600)
+	if a, b := rectOf(t, p, "a"), rectOf(t, p, "b"); !near(a.Y, b.Y) {
+		t.Errorf("align=bottom image at y=%v, the baseline one at %v", b.Y, a.Y)
+	}
+}
+
+func TestPreservedWhiteSpaceBetweenTablePartsMakesNoBox(t *testing.T) {
+	// CSS 2.2 section 17.2.1: white space alone inside a table part is not
+	// rendered, even where white-space preserves it.
+	const rows = "\n  <div style=\"display:table-row\"><div style=\"display:table-cell\">x</div></div>\n"
+	plain := newTestPage(t, `<style>body{margin:0;font:10px/10px Liberation Sans}</style><div id=t style="display:table">`+rows+`</div>`, 800, 600)
+	pre := newTestPage(t, `<style>body{margin:0;font:10px/10px Liberation Sans}</style><div id=t style="display:table;white-space:break-spaces">`+rows+`</div>`, 800, 600)
+	if a, b := rectOf(t, plain, "t"), rectOf(t, pre, "t"); !near(a.W, b.W) || !near(a.H, b.H) {
+		t.Errorf("table with preserved white space is %v, want %v", b, a)
+	}
+}

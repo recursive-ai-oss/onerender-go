@@ -128,10 +128,28 @@ func svgLike(d []byte) bool {
 
 // svgSize reads width, height and viewBox of the root svg element.
 func svgSize(d []byte) (w, h float64, ok bool) {
+	w, h, _, ok = svgDims(d)
+	return
+}
+
+// svgRatioOnly reports whether an svg document has no natural size, only the
+// ratio of its viewBox: its width and height are percentages, which are not a
+// natural size (CSS Images 3 section 5.1; SVG 2 section 8.2).
+func svgRatioOnly(d []byte) (ratio float64, ok bool) {
+	w, h, pct, _ := svgDims(d)
+	if !pct || w <= 0 || h <= 0 {
+		return 0, false
+	}
+	return w / h, true
+}
+
+// svgDims reads the root svg element's size. With no absolute width or
+// height, w and h are the viewBox's and pct says a percentage was given.
+func svgDims(d []byte) (w, h float64, pct, ok bool) {
 	s := string(d)
 	i := indexOf(s, "<svg")
 	if i < 0 {
-		return 0, 0, false
+		return 0, 0, false, false
 	}
 	j := i
 	for j < len(s) && s[j] != '>' {
@@ -202,14 +220,21 @@ func svgSize(d []byte) (w, h float64, ok bool) {
 		}
 	}
 	if ws, ok := attr("width"); ok {
-		if v, ok := num(ws); ok && ws[len(ws)-1] != '%' {
+		if ws != "" && ws[len(ws)-1] == '%' {
+			pct = true
+		} else if v, ok := num(ws); ok {
 			w = v
 		}
 	}
 	if hs, ok := attr("height"); ok {
-		if v, ok := num(hs); ok && hs[len(hs)-1] != '%' {
+		if hs != "" && hs[len(hs)-1] == '%' {
+			pct = true
+		} else if v, ok := num(hs); ok {
 			h = v
 		}
+	}
+	if w != 0 || h != 0 {
+		pct = false
 	}
 	if w == 0 && h == 0 {
 		w, h = vw, vh
@@ -218,7 +243,7 @@ func svgSize(d []byte) (w, h float64, ok bool) {
 	} else if h == 0 && vw > 0 && vh > 0 {
 		h = w * vh / vw
 	}
-	return w, h, w > 0 || h > 0
+	return w, h, pct, w > 0 || h > 0
 }
 
 func indexOf(s, sub string) int {
