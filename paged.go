@@ -869,6 +869,24 @@ func (pg *paginator) decorate() {
 		}
 		cur += inc
 		pb.Number = cur
+		// A counter reset in the page context lives only for that page and
+		// hides the document's; one only incremented carries on from page to
+		// page (CSS Paged Media 3 section 6.1).
+		local := make(map[string]int, len(named))
+		for k, v := range named {
+			local[k] = v
+		}
+		reset := map[string]bool{}
+		for _, prop := range [2]string{"counter-reset", "counter-set"} {
+			if v, ok := lastDecl(pb.style.decls, prop); ok {
+				for _, op := range parseCounterOps(v) {
+					if op.name != "page" {
+						local[op.name] = op.val
+						reset[op.name] = true
+					}
+				}
+			}
+		}
 		if v, ok := lastDecl(pb.style.decls, "counter-increment"); ok {
 			for _, op := range parseCounterOps(v) {
 				if op.name != "page" {
@@ -876,15 +894,15 @@ func (pg *paginator) decorate() {
 					if op.hasVal {
 						d = op.val
 					}
-					named[op.name] += d
+					local[op.name] += d
+					if !reset[op.name] {
+						named[op.name] += d
+					}
 				}
 			}
 		}
-		if len(named) > 0 {
-			perPage[i] = make(map[string]int, len(named))
-			for k, v := range named {
-				perPage[i][k] = v
-			}
+		if len(local) > 0 {
+			perPage[i] = local
 		}
 	}
 	painted := pg.paintedPages()

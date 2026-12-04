@@ -341,6 +341,43 @@ func boxLength(v string, fs float64) (Length, bool) {
 	return l, true
 }
 
+// boxCounters gives a margin box its own view of the counters: a counter it
+// resets or increments is in scope for that box alone and hides the page's
+// (CSS Paged Media 3 section 6.1). inherit takes the page context's value.
+func (pg *paginator) boxCounters(pb *PageBox, ev *pageEval, decls []pageDecl) *pageEval {
+	resetV, hasReset := lastDecl(decls, "counter-reset")
+	incV, hasInc := lastDecl(decls, "counter-increment")
+	if !hasReset && !hasInc {
+		return ev
+	}
+	pageV := func(prop, v string) string {
+		if asciiLower(trimSpace(v)) == "inherit" {
+			v, _ = lastDecl(pb.style.decls, prop)
+		}
+		return v
+	}
+	out := *ev
+	out.counters = make(map[string]int, len(ev.counters)+2)
+	for k, v := range ev.counters {
+		out.counters[k] = v
+	}
+	if hasReset {
+		for _, op := range parseCounterOps(pageV("counter-reset", resetV)) {
+			out.counters[op.name] = op.val
+		}
+	}
+	if hasInc {
+		for _, op := range parseCounterOps(pageV("counter-increment", incV)) {
+			d := 1
+			if op.hasVal {
+				d = op.val
+			}
+			out.counters[op.name] += d
+		}
+	}
+	return &out
+}
+
 // buildMarginBoxes generates and lays out the margin boxes of a page.
 func (pg *paginator) buildMarginBoxes(pb *PageBox, ev *pageEval) {
 	info := map[string]*mbInfo{}
@@ -370,7 +407,7 @@ func (pg *paginator) buildMarginBoxes(pb *PageBox, ev *pageEval) {
 		}
 		mi := &mbInfo{name: name, decls: append(all, decls...), valign: "middle"}
 		qv, _ := lastDecl(mi.decls, "quotes")
-		mi.text = evalPageContent(items, ev, qv)
+		mi.text = evalPageContent(items, pg.boxCounters(pb, ev, decls), qv)
 		mi.fs = pg.fontSizeOf(mi.decls)
 		if i := strings.Index(defaultBoxDecls(name), "vertical-align:"); i >= 0 {
 			mi.valign = strings.TrimSuffix(defaultBoxDecls(name)[i+len("vertical-align:"):], ";")
