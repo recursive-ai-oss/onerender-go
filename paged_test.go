@@ -166,6 +166,7 @@ func FuzzPaginate(f *testing.F) {
 	f.Add(`@page :first{margin:1px 2%}@page wide:left{size:a4 landscape;@bottom-left{content:string(s) "x";width:3px}}h1{string-set:s content(text);page:wide}`, `<h1>t</h1><h1>u</h1>`)
 	f.Add(`@page{size:-1px;margin:calc(1px + 2%);@left-top{content:leader(".") target-counter(attr(id url),page)}}`, `<div id=a style="break-after:right">y</div>`)
 	f.Add(`@page{margin:4em;padding:5% 1px;border:3px dotted red;visibility:hidden}`, `<div style="contain:size;height:900px;width:5px"></div><div style="position:absolute;height:600vh"><i style="position:fixed">f</i></div>`)
+	f.Add(`@layer a,b;@layer b{@page{margin:auto;width:9em;height:1px}}@page{outline:3px dashed;border:solid;@top-left{content:open-quote open-quote close-quote close-quote;margin:auto -1e9px;width:50%;height:200%;counter-reset:x 5;counter-increment:x 1e9}@right-middle{content:counter(x);height:auto;width:calc(1px+2%)}}`, `<div style="page:q;z-index:1;display:flex;flex-flow:column wrap;height:900px"><i style="z-index:2">a</i><i>b</i></div>`)
 	f.Fuzz(func(t *testing.T, css, body string) {
 		if len(css)+len(body) > 4000 {
 			return

@@ -153,8 +153,10 @@ func parsePageContent(s string) (items []pcItem, ok bool) {
 			items = append(items, pcItem{kind: pcOpenQuote})
 		case "close-quote":
 			items = append(items, pcItem{kind: pcCloseQuote})
-		case "no-open-quote", "no-close-quote":
-			items = append(items, pcItem{kind: pcNoQuote})
+		case "no-open-quote":
+			items = append(items, pcItem{kind: pcNoQuote, s: "open"})
+		case "no-close-quote":
+			items = append(items, pcItem{kind: pcNoQuote, s: "close"})
 		default:
 			return nil, false
 		}
@@ -259,9 +261,23 @@ func (e *pageEval) counterValue(name string) int {
 }
 
 // evalPageContent produces the text of a margin box.
-func evalPageContent(items []pcItem, e *pageEval) string {
+//
+// quotes is the computed quotes value of the box; quotation marks nest, each
+// open-quote going one level deeper and each close-quote one level out (CSS
+// Generated Content 3 section 3.2).
+func evalPageContent(items []pcItem, e *pageEval, quotes string) string {
 	var b strings.Builder
-	q := defaultQuotes("")
+	q, none, auto := parseQuotes(quotes)
+	if auto {
+		q = defaultQuotes("")
+	}
+	depth := 0
+	pair := func() (quotePair, bool) {
+		if none || len(q) == 0 {
+			return quotePair{}, false
+		}
+		return q[min(depth, len(q)-1)], true
+	}
 	for _, it := range items {
 		switch it.kind {
 		case pcText:
@@ -276,12 +292,22 @@ func evalPageContent(items []pcItem, e *pageEval) string {
 		case pcString:
 			b.WriteString(e.strs[it.s+"\x00"+it.arg])
 		case pcOpenQuote:
-			if len(q) > 0 {
-				b.WriteString(q[0].open)
+			if p, ok := pair(); ok {
+				b.WriteString(p.open)
 			}
+			depth++
 		case pcCloseQuote:
-			if len(q) > 0 {
-				b.WriteString(q[0].close)
+			if depth > 0 {
+				depth--
+				if p, ok := pair(); ok {
+					b.WriteString(p.close)
+				}
+			}
+		case pcNoQuote:
+			if it.s == "open" {
+				depth++
+			} else if depth > 0 {
+				depth--
 			}
 		}
 	}
