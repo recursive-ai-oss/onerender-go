@@ -436,10 +436,14 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		computeOff(idx)
 	}
 	alignedH := ls.alignedH[:0]
+	botH := 0.0 // the tallest bottom-aligned box
 	for _, idx := range order2 {
 		p := pieces[idx]
 		if p.aligned != 0 {
 			alignedH = append(alignedH, p.a+p.d)
+			if p.aligned == 2 {
+				botH = math.Max(botH, p.a+p.d)
+			}
 			continue
 		}
 		if !p.have {
@@ -501,6 +505,7 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		case VerticalAlignBottom:
 			atomAlign[k] = 2
 			alignedH = append(alignedH, it.ah)
+			botH = math.Max(botH, it.ah)
 			continue
 		}
 		top := baseOff - it.abase
@@ -528,6 +533,10 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 	base := -minTop
 	if !hasContent {
 		base = 0
+	} else if botH > maxBot-minTop {
+		// A bottom-aligned box taller than the line pushes the baseline content
+		// down: the line grows upward (observed in browsers).
+		base += botH - (maxBot - minTop)
 	}
 	baseY := lineTop + base
 	lineBot := lineTop + lineH

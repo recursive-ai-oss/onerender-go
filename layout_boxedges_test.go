@@ -125,3 +125,13 @@ func TestFirstLetterInheritsFirstLineStyle(t *testing.T) {
 		t.Errorf("first letter is %v wide with a bold first line, %v without", w(bold), w(plain))
 	}
 }
+
+func TestBottomAlignedBoxTallerThanLinePushesTextDown(t *testing.T) {
+	// A bottom-aligned box taller than the rest of the line grows the line
+	// upward, so the text sits at the bottom (observed in browsers).
+	p := newTestPage(t, `<body style="margin:0;font:16px/20px 'Liberation Sans'"><p style="margin:0" id=p>x<span id=s style="display:inline-block;width:20px;height:60px;vertical-align:bottom"></span></p>`, 400, 300)
+	r, s := p.TextRects(p.Tree().FirstChild(byID(t, p, "p")))[0], rectOf(t, p, "s")
+	if r.Y+r.H < s.Y+s.H-6 {
+		t.Errorf("text %v is not at the bottom of the %v box", r, s)
+	}
+}
