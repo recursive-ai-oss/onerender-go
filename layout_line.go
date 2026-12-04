@@ -296,6 +296,11 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		it := &pa.items[a.item]
 		switch a.kind {
 		case aOpen:
+			if it.box != nil && it.box.Continuation && w[k] == 0 && k+1 < len(A) && A[k+1].kind == aClose && pa.items[A[k+1].item].parent == a.item {
+				// The part of an inline box that continues after a block it
+				// contained makes no fragment when nothing follows in it.
+				break
+			}
 			x0b, x1b := xs[k], xs[k]+w[k]
 			if it.st != nil && it.st.Direction == DirectionRTL {
 				// The start edge of a right-to-left box is on its right.

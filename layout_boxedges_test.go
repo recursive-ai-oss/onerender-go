@@ -107,3 +107,10 @@ func TestHrPresentationalAttributes(t *testing.T) {
 		t.Errorf("hr is %v, want 202 x 10 at the right edge", h)
 	}
 }
+
+func TestInlineBoxContinuationAfterBlockMakesNoEmptyFragment(t *testing.T) {
+	p := newTestPage(t, `<body style="margin:0;font:16px 'Liberation Sans'"><span id=s><div>block in span</div></span><textarea>x</textarea>`, 400, 300)
+	if s := rectOf(t, p, "s"); !near(s.H, 18) {
+		t.Errorf("span is %v tall, want the 18px block alone", s.H)
+	}
+}
