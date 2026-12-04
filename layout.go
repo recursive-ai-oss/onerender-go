@@ -84,7 +84,6 @@ type cacheKey struct {
 	cbHDef, hasFixedW, hasFixedH, shrink, indef bool
 	strut                                       marginStrut
 	dir                                         Direction
-	clearBand                                   bool
 	pctW                                        float64
 	autoH                                       bool
 	bars                                        barSet
@@ -236,6 +235,11 @@ func isBFCRoot(b *Box, isRoot bool) bool {
 		return true
 	}
 	if multicolApplies(b) {
+		return true
+	}
+	if st.Contain&(ContainLayout|ContainPaint) != 0 {
+		// Layout and paint containment make the box an independent formatting
+		// context (CSS Containment 2 sections 3.2 and 3.3).
 		return true
 	}
 	switch st.Display {

@@ -11,24 +11,23 @@ import (
 // docFace is one @font-face rule of the document. Its font loads the first
 // time a style needs the family, so rules a page never uses cost nothing.
 type docFace struct {
-	family    string
-	srcs      []fontSrc
-	wMin      float64
-	wMax      float64
-	wSet      bool // the rule has a font-weight descriptor
-	sMin      float64
-	sMax      float64
-	style     FontStyle
-	oMin      float64
-	oMax      float64
-	ranges    []uniRange
-	over      metricOverrides
-	features  []FontFeature
-	display   string
-	state     uint8 // 0 not tried, 1 loaded, 2 failed
-	face      *FontFace
-	order     int
-	diagnosed bool
+	family   string
+	srcs     []fontSrc
+	wMin     float64
+	wMax     float64
+	wSet     bool // the rule has a font-weight descriptor
+	sMin     float64
+	sMax     float64
+	style    FontStyle
+	oMin     float64
+	oMax     float64
+	ranges   []uniRange
+	over     metricOverrides
+	features []FontFeature
+	display  string
+	state    uint8 // 0 not tried, 1 loaded, 2 failed
+	face     *FontFace
+	order    int
 }
 
 // fontSrc is one entry of an @font-face src descriptor.

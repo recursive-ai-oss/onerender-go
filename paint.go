@@ -142,7 +142,6 @@ type painter struct {
 	pool *paintPool
 	// bgNode is the element whose background paints on the canvas.
 	canvasFrom NodeID
-	tagSeq     map[NodeID]uint16
 	rank       []int32
 	blendIn    []bool
 	blendDone  bool

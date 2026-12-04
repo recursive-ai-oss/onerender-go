@@ -71,6 +71,32 @@ func overlayFirstLine(st, block, fl *Style) *Style {
 	return &c
 }
 
+// overlayFirstLetter lays the ::first-line properties over a ::first-letter
+// style wherever the letter still holds the block's own value (CSS Pseudo-
+// Elements 4 section 3.2: the letter is inside the first line).
+func overlayFirstLetter(letter, block, fl *Style) *Style {
+	c := *letter
+	if c.FontWeight == block.FontWeight {
+		c.FontWeight = fl.FontWeight
+	}
+	if c.FontStyle == block.FontStyle {
+		c.FontStyle = fl.FontStyle
+	}
+	if c.FontSize == block.FontSize {
+		c.FontSize = fl.FontSize
+	}
+	if c.LetterSpacing == block.LetterSpacing {
+		c.LetterSpacing = fl.LetterSpacing
+	}
+	if c.WordSpacing == block.WordSpacing {
+		c.WordSpacing = fl.WordSpacing
+	}
+	if c.Color == block.Color {
+		c.Color = fl.Color
+	}
+	return &c
+}
+
 func fontGroupEqual(a, b *Style) bool {
 	if a.FontSize != b.FontSize || a.FontWeight != b.FontWeight || a.FontStyle != b.FontStyle || a.FontStretch != b.FontStretch || len(a.FontFamily) != len(b.FontFamily) {
 		return false

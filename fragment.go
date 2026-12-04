@@ -128,16 +128,6 @@ func (m marginStrut) add(v float64) marginStrut {
 	return m
 }
 
-func (m marginStrut) join(o marginStrut) marginStrut {
-	if o.pos > m.pos {
-		m.pos = o.pos
-	}
-	if o.neg < m.neg {
-		m.neg = o.neg
-	}
-	return m
-}
-
 func (m marginStrut) sum() float64 { return m.pos + m.neg }
 
 // floatRec is the margin box of a float in the coordinates of its block

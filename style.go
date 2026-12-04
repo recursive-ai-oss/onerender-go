@@ -185,6 +185,10 @@ const (
 	VerticalAlignTop
 	VerticalAlignBottom
 	VerticalAlignLength // Length holds a length or percentage (of line-height)
+	// VerticalAlignBaselineMiddle centres the box on the parent baseline
+	// (-webkit-baseline-middle, what the align attribute of an image maps
+	// middle to).
+	VerticalAlignBaselineMiddle
 )
 
 // VerticalAlign is the computed vertical-align.
@@ -310,6 +314,9 @@ const (
 	ContainLayout
 	ContainPaint
 	ContainStyle
+	// ContainInlineSize is inline-size containment: the box sizes its
+	// inline axis as if it had no content.
+	ContainInlineSize
 )
 
 // WebkitAlign is the -webkit-left, -webkit-center or -webkit-right keyword of

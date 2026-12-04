@@ -152,6 +152,31 @@ func hintBorderAttr(t onehtml.Node) (w int, present bool) {
 // applyHints applies the presentational attributes of an element.
 func applyHints(st *Style, n onehtml.Node, styles *onehtml.Styles, dpr float64) {
 	switch name := n.Name(); name {
+	case "hr":
+		// HTML Standard section 15.3.3 (the hr element): width, size and align.
+		if v, ok := n.Get("width"); ok && !authorSets(styles, n, propIs("width")) {
+			if px, isPct, ok := hintDimension(v); ok {
+				st.Width = PxLength(px)
+				if isPct {
+					st.Width = PercentLength(px)
+				}
+			}
+		}
+		if v, ok := n.Get("size"); ok && !authorSets(styles, n, propIs("height")) {
+			if px, _, ok := hintDimension(v); ok && px > 1 {
+				st.Height = PxLength(px - 2) // the two borders make up the rest
+			}
+		}
+		if v, ok := n.Get("align"); ok && !authorSets(styles, n, propPrefix("margin")) {
+			switch asciiLower(trimSpace(v)) {
+			case "left":
+				st.Margin[EdgeLeft], st.Margin[EdgeRight] = PxLength(0), Length{}
+			case "right":
+				st.Margin[EdgeLeft], st.Margin[EdgeRight] = Length{}, PxLength(0)
+			case "center":
+				st.Margin[EdgeLeft], st.Margin[EdgeRight] = Length{}, Length{}
+			}
+		}
 	case "table":
 		if v, ok := n.Get("cellspacing"); ok {
 			if px, isPct, ok := hintDimension(v); ok && !isPct && !authorSets(styles, n, propIs("border-spacing")) {
@@ -256,6 +281,17 @@ func applyHints(st *Style, n onehtml.Node, styles *onehtml.Styles, dpr float64) 
 		if v, ok := n.Get("border"); ok && !authorSets(styles, n, propPrefix("border")) {
 			if b, ok := hintNonNeg(v); ok && b > 0 {
 				setBorderAll(st, snapBorder(float64(b), dpr), BorderSolid, &st.Color)
+			}
+		}
+		if v, ok := n.Get("align"); ok && !authorSets(styles, n, propIs("vertical-align")) {
+			// HTML Standard section 15.4.3 (images): the absolute middle keywords
+			// centre the image on the line; middle centres it on the baseline
+			// (-webkit-baseline-middle, observed in browsers).
+			switch asciiLower(trimSpace(v)) {
+			case "middle":
+				st.VerticalAlign = VerticalAlign{Kind: VerticalAlignBaselineMiddle}
+			case "absmiddle", "abscenter":
+				st.VerticalAlign = VerticalAlign{Kind: VerticalAlignMiddle}
 			}
 		}
 	}
