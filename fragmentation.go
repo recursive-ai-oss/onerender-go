@@ -67,6 +67,8 @@ type BreakPoint struct {
 	// la and lb are the innermost boxes on either side of a forced break
 	// between blocks; two forced breaks between the same pair are one.
 	la, lb *Box
+	// abs marks a break inside an absolutely positioned box.
+	abs bool
 }
 
 // room is empty block space inside a box that may be cut anywhere when it
@@ -315,6 +317,7 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 		abs   bool
 	}
 	stack := []frame{{root, 0, isAvoidInside(root, kind), 0, false}}
+	inflowEnd := 0.0
 	for len(stack) > 0 {
 		cur := stack[len(stack)-1]
 		stack = stack[:len(stack)-1]
@@ -331,6 +334,14 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 				blocks = append(blocks, c)
 			}
 		}
+		if !cur.abs {
+			for _, c := range blocks {
+				inflowEnd = math.Max(inflowEnd, y0+c.Y+c.H)
+			}
+			for _, c := range lines {
+				inflowEnd = math.Max(inflowEnd, y0+c.Y+c.H)
+			}
+		}
 		if f.pagedRows {
 			// Each row of columns ends a page: the columns that did not fit
 			// the row go to the next one (CSS Multi-column 1 section 9).
@@ -344,6 +355,7 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 					if names != nil {
 						p.name = names(f.Box)
 					}
+					p.abs = cur.abs
 					fr.points = append(fr.points, p)
 				}
 				prev = c
@@ -380,6 +392,7 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 				if p.Start < p.End {
 					p.Start = p.End
 				}
+				p.abs = cur.abs
 				fr.points = append(fr.points, p)
 			}
 		}
@@ -475,6 +488,7 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 			if p.Start < p.End {
 				p.Start = p.End
 			}
+			p.abs = cur.abs
 			fr.points = append(fr.points, p)
 		}
 		// Room below the last child (class C) and empty boxes.
@@ -508,6 +522,16 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 			}
 		}
 	}
+	// The breaks inside an absolutely positioned box cut the strip, so they
+	// are used only below the in-flow content: beside it, the box would have
+	// to break on its own, apart from the flow it overlaps.
+	kept := fr.points[:0]
+	for _, p := range fr.points {
+		if !p.abs || p.End >= inflowEnd-fragEps {
+			kept = append(kept, p)
+		}
+	}
+	fr.points = kept
 	sort.SliceStable(fr.points, func(i, j int) bool {
 		if fr.points[i].End != fr.points[j].End {
 			return fr.points[i].End < fr.points[j].End

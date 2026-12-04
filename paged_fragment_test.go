@@ -135,3 +135,13 @@ func TestPagedForcedBreakKeepsOnlyNextMargin(t *testing.T) {
 		t.Fatalf("%d pages, want 2", len(pd.Pages))
 	}
 }
+
+func TestPagedAbsoluteBreaksBesideFlowDoNotCutIt(t *testing.T) {
+	// The breaks inside a positioned box that overlaps the in-flow content do
+	// not cut the page the flow is on.
+	src := `<style>html,body{margin:0}</style><p>in flow text</p><div style="position:absolute;top:0">one<div style="break-before:page">two</div></div>`
+	_, pd := paginateHTML(t, src, 300, 200, [4]float64{20, 20, 20, 20})
+	if len(pd.Pages) != 1 {
+		t.Fatalf("%d pages, want 1", len(pd.Pages))
+	}
+}
