@@ -109,7 +109,7 @@ func NewWriterContext(ctx context.Context, opt Options) (*Writer, error) {
 		return nil, fmt.Errorf("pdf: the new document has no page tree")
 	}
 	kids := onepdf.NewArray()
-	if err := root.Put("Kids", kids); err != nil {
+	if err := root.Set("Kids", kids); err != nil {
 		return nil, err
 	}
 	kids = root.Array("Kids")
@@ -237,7 +237,7 @@ type fontPatch struct {
 // put sets a key of a dictionary that already belongs to the document, which
 // records the change; the first failure is kept for Finish to report.
 func (w *Writer) put(d *onepdf.Dict, key string, v onepdf.Object) {
-	if err := d.Put(key, v); err != nil && w.perr == nil {
+	if err := d.Set(key, v); err != nil && w.perr == nil {
 		w.perr = err
 	}
 }
@@ -350,7 +350,7 @@ func (w *Writer) addPage(l *onerender.DisplayList, g pageGeom, width, height flo
 	if err != nil {
 		return err
 	}
-	if err := w.kids.Add(ref); err != nil {
+	if err := w.kids.Append(ref); err != nil {
 		return err
 	}
 	rec := &pageRec{dict: pd, ref: ref, mcids: mc, geom: g, res: res}

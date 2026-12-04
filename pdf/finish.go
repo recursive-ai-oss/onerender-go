@@ -101,7 +101,7 @@ func (w *Writer) Finish(out io.Writer) (Result, error) {
 				fd.Set(n, r)
 			}
 		}
-		if err := p.res.Put("Font", fd); err != nil {
+		if err := p.res.Set("Font", fd); err != nil {
 			return Result{}, err
 		}
 	}
@@ -157,7 +157,7 @@ func (w *Writer) Finish(out io.Writer) (Result, error) {
 	}
 	for p, arr := range perPage {
 		if len(arr) > 0 {
-			if err := w.pages[p].dict.Put("Annots", onepdf.NewArray(arr...)); err != nil {
+			if err := w.pages[p].dict.Set("Annots", onepdf.NewArray(arr...)); err != nil {
 				return Result{}, err
 			}
 		}
@@ -241,8 +241,8 @@ func (w *Writer) Finish(out io.Writer) (Result, error) {
 		info := doc.Trailer().Dict("Info")
 		if info != nil {
 			d := pdfDate(m.Created)
-			_ = info.Put("CreationDate", onepdf.String(d))
-			_ = info.Put("ModDate", onepdf.String(d))
+			_ = info.Set("CreationDate", onepdf.String(d))
+			_ = info.Set("ModDate", onepdf.String(d))
 		}
 	}
 	id := m.DocumentID
@@ -277,7 +277,7 @@ func (w *Writer) Finish(out io.Writer) (Result, error) {
 
 // version is the PDF version the file claims: 1.7, which PDF/A-2 and
 // PDF/UA-1 are built on.
-func (w *Writer) version() string { return "1.7" }
+func (w *Writer) version() onepdf.Version { return onepdf.PDF17 }
 
 // linkContents returns the description of a link: the address's alternative
 // text from the structure when there is one, else the link's own text.
