@@ -6,6 +6,9 @@ package onerender
 // (observed in Chrome); it is applied as a user-origin sheet, so author rules
 // override it and it overrides the standard's sheet.
 const formSheet = `
+/* Browsers give sub and sup the line-height of their parent; the standard sheet
+   would reset it to normal. */
+sub, sup { line-height: inherit; }
 input, textarea, select, button {
   margin: 0; font: 13.3333px system-ui; letter-spacing: normal; word-spacing: normal;
   line-height: normal; text-transform: none; text-indent: 0; text-shadow: none;

@@ -131,6 +131,13 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 			align = st.TextAlignLast
 		}
 	}
+	if align == TextAlignJustify && st.TextJustifyNone {
+		// text-justify: none turns justification off (CSS Text 3 section 7.3).
+		align = TextAlignLeft
+		if rtl {
+			align = TextAlignRight
+		}
+	}
 	// start and end follow the paragraph's resolved direction, which for
 	// unicode-bidi: plaintext comes from its first strong character.
 	switch align {
@@ -244,6 +251,7 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 			}
 		}
 	}
+	placeBoxEdges(pa, A, order)
 	xs := zeroF(&ls.xs, len(A))
 	cur := x0
 	for _, k := range order {
@@ -289,8 +297,8 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		switch a.kind {
 		case aOpen:
 			x0b, x1b := xs[k], xs[k]+w[k]
-			if a.level&1 == 1 {
-				// In a right-to-left run the start edge is on the right.
+			if it.st != nil && it.st.Direction == DirectionRTL {
+				// The start edge of a right-to-left box is on its right.
 				x1b -= it.startMargin()
 			} else {
 				x0b += it.startMargin()
@@ -298,10 +306,17 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 			note(a.item, x0b, x1b)
 		case aClose:
 			x0b, x1b := xs[k], xs[k]+w[k]
-			if a.level&1 == 1 {
+			if it.st != nil && it.st.Direction == DirectionRTL {
 				x0b += it.endMargin()
 			} else {
 				x1b -= it.endMargin()
+			}
+			if w[k] == 0 {
+				// A box that ended right after a line break, with no edge
+				// and nothing else on this line, makes no fragment here.
+				if p, ok := pieces[it.parent]; !ok || !p.have {
+					break
+				}
 			}
 			note(it.parent, x0b, x1b)
 		case aText, aAtomic, aBreak:
@@ -958,3 +973,101 @@ func (it *item) endMargin() float64 {
 	}
 	return 0
 }
+
+// maxEdgeFixes bounds the inline boxes per line whose edges are moved, so a
+// line of thousands of tiny boxes stays linear.
+const maxEdgeFixes = 256
+
+// placeBoxEdges puts the start and end edges (margin, border, padding) of
+// each inline box on the side its own direction names: the start edge on the
+// left of a left-to-right box and on the right of a right-to-left one, whatever
+// direction the text inside runs in (CSS Writing Modes 4 section 2.1; observed
+// in browsers). Bidi reordering alone puts them by the text's level, so a
+// right-to-left box around Latin text would keep its start edge on the left.
+// order is the visual order of the line's atoms and is rearranged in place
+// when the box's atoms are contiguous.
+func placeBoxEdges(pa *para, A []atom, order []int) {
+	fixes := 0
+	for k := range A {
+		a := &A[k]
+		if a.kind != aOpen && a.kind != aClose {
+			continue
+		}
+		box := a.item
+		if a.kind == aClose {
+			box = pa.items[a.item].parent
+		}
+		if box < 0 {
+			continue
+		}
+		st := pa.items[box].st
+		if st == nil {
+			continue
+		}
+		rtlBox := st.Direction == DirectionRTL
+		actualRight, wantRight := a.level&1 == 1, rtlBox
+		if a.kind == aClose {
+			actualRight, wantRight = !actualRight, !rtlBox
+		}
+		if actualRight == wantRight {
+			continue
+		}
+		if fixes++; fixes > maxEdgeFixes {
+			return
+		}
+		// The box's atoms are those whose innermost box is it or nested in it.
+		inBox := func(j int) bool {
+			b := A[j].item
+			if A[j].kind != aOpen {
+				b = pa.items[b].parent
+			}
+			for n := 0; b >= 0 && n < maxInlineNest; n++ {
+				if b == box {
+					return true
+				}
+				b = pa.items[b].parent
+			}
+			return false
+		}
+		lo, hi, n := -1, -1, 0
+		for pos, j := range order {
+			if inBox(j) {
+				if lo < 0 {
+					lo = pos
+				}
+				hi = pos
+				n++
+			}
+		}
+		if n == 0 || hi-lo+1 != n {
+			continue
+		}
+		open, closeAt := -1, -1
+		rest := make([]int, 0, n)
+		for _, j := range order[lo : hi+1] {
+			switch {
+			case A[j].kind == aOpen && A[j].item == box:
+				open = j
+			case A[j].kind == aClose && pa.items[A[j].item].parent == box:
+				closeAt = j
+			default:
+				rest = append(rest, j)
+			}
+		}
+		left, right := open, closeAt
+		if rtlBox {
+			left, right = closeAt, open
+		}
+		w := order[lo:lo]
+		if left >= 0 {
+			w = append(w, left)
+		}
+		w = append(w, rest...)
+		if right >= 0 {
+			w = append(w, right)
+		}
+	}
+}
+
+// maxInlineNest stops a walk up the chain of enclosing inline boxes.
+const maxInlineNest = 4096

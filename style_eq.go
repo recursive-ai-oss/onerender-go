@@ -217,7 +217,7 @@ func eqStyle(a, b *Style) bool {
 	if a.WebkitOwn != b.WebkitOwn {
 		return false
 	}
-	if a.TextAlignLast != b.TextAlignLast {
+	if a.TextAlignLast != b.TextAlignLast || a.TextJustifyNone != b.TextJustifyNone {
 		return false
 	}
 	if a.Collapse != b.Collapse {

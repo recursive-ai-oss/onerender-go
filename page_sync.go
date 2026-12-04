@@ -194,6 +194,17 @@ func (p *Page) styleFrom(n onehtml.Node, cs *onehtml.ComputedStyle, parent NodeI
 	applyHints(st, n, p.styles, p.opts.DevicePixelRatio)
 	applyNative(st, cs, n, p.styles)
 	fixWebkitAlign(st, cs, ps, p.styles, n)
+	if st.TextAlign == TextAlignMatchParent {
+		// match-parent is the parent's alignment. Browsers keep start and end
+		// as they are, so they follow this element's own direction (observed in
+		// browsers; CSS Text 3 section 7.1 would convert them with the
+		// parent's). Resolving it here makes the child restyle when the
+		// parent's alignment changes.
+		st.TextAlign = TextAlignStart
+		if ps != nil && ps.TextAlign != TextAlignAuto {
+			st.TextAlign = ps.TextAlign
+		}
+	}
 	p.attachFirstStyles(st, n)
 	if p.opts.NoUserAgentStyles && n.Is("head") {
 		// The document head makes no box even without the user-agent sheet

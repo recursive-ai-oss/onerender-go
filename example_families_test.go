@@ -184,8 +184,8 @@ func ExamplePage_Advance() {
 	}
 	// Output:
 	// 50 matrix(1, 0, 0, 1, 10, 0) true
-	// 100 translateX(20px) false
-	// 150 translateX(20px) false
+	// 100 matrix(1, 0, 0, 1, 20, 0) false
+	// 150 matrix(1, 0, 0, 1, 20, 0) false
 }
 
 // AddFace registers a font file under chosen properties, which an
