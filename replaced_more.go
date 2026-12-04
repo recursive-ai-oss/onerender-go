@@ -204,6 +204,20 @@ func parseNumbers(s string, max int) []float64 {
 func (p *Page) replacedSpecified(b *Box) (w, h Length) {
 	st := b.Style
 	w, h = st.Width, st.Height
+	if b.Node != NoNode {
+		if cc := p.control(b.Node); cc != nil && cc.kind == ckImage {
+			// The width and height attributes of an image input are
+			// presentational hints, so box-sizing applies to them like
+			// to a declared size (HTML Standard section 15.5.3).
+			if w.Kind == LengthAuto && cc.w > 0 {
+				w = PxLength(cc.w)
+			}
+			if h.Kind == LengthAuto && cc.h > 0 {
+				h = PxLength(cc.h)
+			}
+			return
+		}
+	}
 	if b.Node == NoNode || p.tree.nodes[b.Node].tag != "svg" {
 		return
 	}

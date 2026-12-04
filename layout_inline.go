@@ -590,7 +590,30 @@ func (c *layoutCtx) layoutAtomic(b *Box, it *item, in inlineIn) {
 	if cc := c.p.control(b.Node); cc != nil && cc.kind == ckRange {
 		base = f.H // a slider sits on its bottom border edge, whatever it holds
 	}
+	if cc2 != nil && cc2.kind == ckImage {
+		if alt, _ := c.p.tree.Attr(b.Node, "alt"); alt != "" {
+			m := c.metricsFor(st)
+			altAscent, _ := leadingAD(m, lineHeightOf(st, m))
+			base = e.bt + e.pt + imageInputBaseline(c.p.measureString(st, alt), f.W-e.bpH(), altAscent)
+		}
+	}
 	it.abase = e.mt + base
+}
+
+// imageInputBaseline is where an image input without a picture and with
+// alternative text puts its baseline, measured down from its top edge. The
+// text sits beside a 16px icon, below it when the content box is too narrow
+// for both, and the baseline is that of the text rather
+// than the box's bottom edge, so it can fall below the box. The sizes (the
+// rounded ascent of the control's font, a 16px icon) come from measurements
+// of browsers at several box and font sizes.
+func imageInputBaseline(textW, boxW, ascent float64) float64 {
+	const icon = 16
+	base := math.Round(ascent)
+	if boxW < icon+textW {
+		base += icon
+	}
+	return base
 }
 
 // shapeItems shapes every text item into pieces and builds the atoms.

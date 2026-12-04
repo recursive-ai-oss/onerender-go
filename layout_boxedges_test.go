@@ -2,6 +2,7 @@ package onerender
 
 import (
 	"fmt"
+	"math"
 	"testing"
 )
 
@@ -246,5 +247,47 @@ func TestPreserveSpacesCollapsesLikeBrowsers(t *testing.T) {
   gamma   delta</span></div>`, 400, 300)
 	if a, b := rectOf(t, p, "s"), rectOf(t, p, "n"); !near(a.W, b.W) || !near(a.H, b.H) {
 		t.Errorf("preserve-spaces box %v differs from a collapsing one %v", a, b)
+	}
+}
+
+func TestImageInputWithAltTakesItsBaselineFromTheAltText(t *testing.T) {
+	// An image input without a picture, with alternative text, sits on the
+	// baseline of that text, which falls below the box when the text wraps
+	// under its icon. The line heights below were measured in a browser
+	// with a 16px Arial strut.
+	rows := []struct {
+		input string
+		line  float64
+	}{
+		{`<input type=image alt=img width=30 height=20>`, 32},
+		{`<input type=image alt=img width=30 height=10>`, 32},
+		{`<input type=image alt=img width=30 height=60>`, 60},
+		{`<input type=image alt=img width=100 height=20>`, 22},
+		{`<input type=image alt="" width=30 height=20>`, 24},
+		{`<input type=image alt=img width=30 height=20 style="font-size:8px">`, 27},
+		{`<input type=image alt=img width=30 height=20 style="font-size:32px">`, 49},
+		{`<input type=image alt=img width=30 height=20 style="line-height:40px">`, 44},
+		{`<input type=image alt=img width=30 height=20 style="box-sizing:border-box;border:3px solid;padding:2px">`, 37},
+	}
+	for _, r := range rows {
+		p := newTestPage(t, `<body style="margin:0;font:16px/normal Arial,sans-serif"><div id=d>`+r.input+`</div>`, 400, 300)
+		if d := rectOf(t, p, "d"); math.Abs(d.H-r.line) > 0.5 {
+			t.Errorf("%s: line is %v tall, want %v", r.input, d.H, r.line)
+		}
+	}
+}
+
+func TestMultipleSelectOfOneRowSizesLikeADropDown(t *testing.T) {
+	// A multiple select with size 1 is as wide as its longest label plus an
+	// arrow, at least 4.58em of text wide, and its options have no boxes.
+	p := newTestPage(t, `<body style="margin:8px;font:16px Arial"><div><select id=a multiple size=1><option id=o>a</select></div><div><select id=b multiple size=1><option>a much longer option text here</select></div>`, 400, 300)
+	if a := rectOf(t, p, "a"); !near(a.W, 83) || !near(a.H, 19) {
+		t.Errorf("short list is %v, want 83 x 19", a)
+	}
+	if b := rectOf(t, p, "b"); !near(b.W, 203) {
+		t.Errorf("long list is %v wide, want 203", b.W)
+	}
+	if len(p.Rects(byID(t, p, "o"))) != 0 {
+		t.Error("an option of a one-row multiple select has a box")
 	}
 }
