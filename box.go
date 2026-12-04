@@ -355,7 +355,14 @@ func kindFor(st *Style) (BoxKind, bool, bool) {
 			return BoxBlock, false, true
 		}
 		return BoxInline, false, false
-	case DisplayInlineBlock, DisplayInlineFlex, DisplayInlineGrid, DisplayInlineTable, DisplayInlineListItem, DisplayRuby:
+	case DisplayInlineListItem:
+		// An inline list item is an inline box with a marker inside it, not
+		// an atomic box (CSS Display 3 section 2.7, list-item).
+		if oof {
+			return BoxBlock, false, true
+		}
+		return BoxInline, false, false
+	case DisplayInlineBlock, DisplayInlineFlex, DisplayInlineGrid, DisplayInlineTable, DisplayRuby:
 		if oof {
 			return BoxBlock, false, true
 		}
@@ -600,7 +607,12 @@ func (p *Page) buildChildren(a *Box) {
 			st = &c
 		}
 		if cn.pseudo == PseudoMarker {
-			if ms, outside, ok := p.markerStyle(a, cn); ok {
+			item := a
+			if f.inline && len(open) > 0 {
+				// The marker of an inline list item belongs to that inline box.
+				item = open[len(open)-1]
+			}
+			if ms, outside, ok := p.markerStyle(item, cn); ok {
 				if outside {
 					a.marker = &Box{Kind: BoxBlock, Node: cid, Style: ms, Parent: a}
 					p.boxOf[cid] = a.marker
