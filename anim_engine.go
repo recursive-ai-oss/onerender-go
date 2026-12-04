@@ -776,7 +776,7 @@ func (p *Page) animOverride(id NodeID, name string) (string, bool) {
 	if ok && len(name) > 12 && name[:7] == "border-" && name[len(name)-6:] == "-width" {
 		// Border widths compute to whole device pixels (observed in browsers).
 		if l, okl := parseLP(v, unitCtx{}); okl && l.pct == 0 {
-			v = formatPx(snapBorder(l.px, p.opts.DevicePixelRatio))
+			v = formatPx(snapBorder(l.px, p.styleDPR()))
 		}
 	}
 	if parts, sh := shorthandParts[name]; sh && !ok {
@@ -848,7 +848,7 @@ func (e *animEngine) apply(an *animNode, now float64) {
 // style: the typed fields they change are read from the computed text with
 // the values substituted, and copied over the base style's.
 func (e *animEngine) derive(an *animNode, vals map[string]string) *Style {
-	dpr := e.p.opts.DevicePixelRatio
+	dpr := e.p.styleDPR()
 	if an.base0 == nil {
 		an.base0 = NewStyle()
 		parseComputedWith(an.base0, an.cs, sheetRelative(an.cs), dpr)

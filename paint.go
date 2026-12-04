@@ -246,7 +246,7 @@ func (p *Page) PaintContext(ctx context.Context, l *DisplayList, opts PaintOptio
 	if p.ppool == nil {
 		p.ppool = &paintPool{}
 	}
-	q := &painter{p: p, l: l, dpr: p.opts.DevicePixelRatio, tags: opts.Tags, pool: p.ppool, ctx: ctx}
+	q := &painter{p: p, l: l, dpr: p.styleDPR(), tags: opts.Tags, pool: p.ppool, ctx: ctx}
 	if q.dpr <= 0 {
 		q.dpr = 1
 	}
@@ -325,11 +325,37 @@ func (q *painter) uid(owner NodeID, part int, sub int) ItemID {
 	}
 }
 
-func (q *painter) snap(v float64) float64 { return math.Floor(float64(v*q.dpr)+0.5) / q.dpr }
+// layoutUnit is v as a browser's layout stores it: a multiple of 1/64 px, cut
+// toward zero. A box that ends at 60.5 as floating point sums (40.2 + 20.3)
+// ends at 60.48 in layout units and so snaps to 60, not 61. The small bias
+// keeps sums that are meant to be exact from falling a unit short.
+func layoutUnit(v float64) float64 {
+	const bias = 1e-6
+	if v < 0 {
+		return -math.Floor(float64(-v*64)+bias) / 64
+	}
+	return math.Floor(float64(v*64)+bias) / 64
+}
 
+// snap moves a coordinate to the nearest device pixel, halves rounding up.
+func (q *painter) snap(v float64) float64 {
+	return math.Floor(float64(layoutUnit(v)*q.dpr)+0.5) / q.dpr
+}
+
+// snapRect snaps each edge of a rectangle on its own; the far edge is the sum
+// of the origin and the size in layout units.
 func (q *painter) snapRect(x, y, w, h float64) Rect {
+	x, y, w, h = layoutUnit(x), layoutUnit(y), layoutUnit(w), layoutUnit(h)
 	x0, y0 := q.snap(x), q.snap(y)
 	x1, y1 := q.snap(x+w), q.snap(y+h)
+	// A box with some size never snaps away: browsers paint at least one
+	// pixel of it.
+	if w > 0 && x1 <= x0 {
+		x1 = x0 + 1/q.dpr
+	}
+	if h > 0 && y1 <= y0 {
+		y1 = y0 + 1/q.dpr
+	}
 	return Rect{x0, y0, x1 - x0, y1 - y0}
 }
 
@@ -988,6 +1014,14 @@ func (q *painter) buildContext(f *Fragment, ox, oy float64, sc *scopeNode, dst *
 	pl := q.pool
 	blocks, floats, inlines := pl.getOps(), pl.getOps(), pl.getOps()
 	ls := own
+	// CSS 2.2 Appendix E: outlines paint last in their stacking context. A
+	// positioned box that makes no context of its own paints as if it did
+	// (a pseudo context), so its outlines follow its own content and later
+	// siblings can cover them.
+	var outs []paintOp
+	if real {
+		outs = ls.out
+	}
 	frameTag := q.tagScope(f, sc)
 	if f.Box != nil && f.Kind == FragBox {
 		*dst = append(*dst, paintOp{kind: opBox, f: f, x: x, y: y, sc: frameTag})
@@ -1038,7 +1072,7 @@ func (q *painter) buildContext(f *Fragment, ox, oy float64, sc *scopeNode, dst *
 	}
 	pushKids(f, x, y, ownScope)
 	if f.Box != nil && f.Box.Style.Paint.Outline.Style != BorderNone && f.Box.Style.Paint.Outline.Width > 0 {
-		ls.out = append(ls.out, paintOp{kind: opOutline, f: f, x: x, y: y, sc: sc})
+		outs = append(outs, paintOp{kind: opOutline, f: f, x: x, y: y, sc: sc})
 	}
 	for len(stack) > 0 {
 		fr := stack[len(stack)-1]
@@ -1094,7 +1128,7 @@ func (q *painter) buildContext(f *Fragment, ox, oy float64, sc *scopeNode, dst *
 			if c.Box != nil && st.Paint.Outline.Style != BorderNone && st.Paint.Outline.Width > 0 {
 				// An inline box's outline rings each of its fragments, after
 				// the content of the context (CSS UI 4 section 3.1).
-				ls.out = append(ls.out, paintOp{kind: opOutline, f: c, x: cx, y: cy, sc: tg})
+				outs = append(outs, paintOp{kind: opOutline, f: c, x: cx, y: cy, sc: tg})
 			}
 			pushKids(c, cx, cy, tg)
 			continue
@@ -1112,13 +1146,18 @@ func (q *painter) buildContext(f *Fragment, ox, oy float64, sc *scopeNode, dst *
 		}
 		if st.Paint.Outline.Style != BorderNone && st.Paint.Outline.Width > 0 && c.Kind != FragColumn {
 			// A column shares its container's box but has no outline of its own.
-			ls.out = append(ls.out, paintOp{kind: opOutline, f: c, x: cx, y: cy, sc: tg})
+			outs = append(outs, paintOp{kind: opOutline, f: c, x: cx, y: cy, sc: tg})
 		}
 		pushKids(c, cx, cy, cc)
 	}
 	*dst = append(*dst, blocks...)
 	*dst = append(*dst, floats...)
 	*dst = append(*dst, inlines...)
+	if real {
+		ls.out = outs
+	} else {
+		*dst = append(*dst, outs...)
+	}
 	pl.putOps(blocks)
 	pl.putOps(floats)
 	pl.putOps(inlines)

@@ -251,7 +251,9 @@ func fixDeclared(st *Style, cs *onehtml.ComputedStyle, parent *Style, styles *on
 			st.FontSizeAdjust = FontSizeAdjust{}
 		}
 	}
-	u := unitCtx{fs: st.FontSize, rootFs: rootSize, vw: vw, vh: vh, vertical: rootSt != nil && rootSt.WritingMode.Vertical()}
+	// vi and vb follow the writing mode of the element they are used on, as
+	// browsers resolve them (CSS Values 4 section 6.1.2 names the root element).
+	u := unitCtx{fs: st.FontSize, rootFs: rootSize, vw: vw, vh: vh, vertical: st.WritingMode.Vertical()}
 	if exch {
 		// lh needs the element's line height, and the root-prefixed forms the
 		// root element's; the other font units come from the page's font

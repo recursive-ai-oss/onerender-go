@@ -50,7 +50,7 @@ func (p *Page) syncRangeParts(id NodeID, c *ctl) {
 	style := func(name string) (*Style, string) {
 		if n.Valid() && p.styles != nil {
 			if cs := p.styles.PseudoStyle(n, name); cs != nil {
-				return ComputedFrom(cs, p.opts.DevicePixelRatio), cs.Get("appearance")
+				return ComputedFrom(cs, p.styleDPR()), cs.Get("appearance")
 			}
 		}
 		return inheritedStyle(parent), "none"

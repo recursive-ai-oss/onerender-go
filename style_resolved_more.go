@@ -158,6 +158,27 @@ func plainFamilyIdent(s string) bool {
 // fixupMore handles the properties of this file; ok is false for any other.
 func fixupMore(name, v string, c fixCtx) (string, bool) {
 	switch name {
+	case "grid-template-areas":
+		if s, ok := gridShorthandLonghand(name, c); ok {
+			return s, true
+		}
+		return areasText(v), true
+	case "grid-template-rows", "grid-template-columns", "grid-auto-rows", "grid-auto-columns", "grid-auto-flow":
+		if s, ok := gridShorthandLonghand(name, c); ok {
+			return s, true
+		}
+	case "mask-image", "mask-mode", "mask-repeat", "mask-position", "mask-size", "mask-origin", "mask-clip", "mask-composite",
+		"border-image-source", "border-image-slice", "border-image-width", "border-image-outset", "border-image-repeat":
+		if s, ok := shorthandLonghand(name, c); ok {
+			return s, true
+		}
+		if name == "mask-position" {
+			return maskPositionText(fieldsTop(v)), true
+		}
+	case "letter-spacing":
+		if f, ok := droppedLetterSpacingPercent(c.styles, c.n, c.cs); ok {
+			return fmtCSS(f) + "%", true
+		}
 	case "background-position":
 		if v == "" {
 			if s := backgroundPositionText(c.cs); s != "" {
@@ -200,4 +221,57 @@ func fixupMore(name, v string, c fixCtx) (string, bool) {
 		return familyText(v), true
 	}
 	return v, false
+}
+
+// gridShorthandLonghand answers a grid longhand for an element whose grid or
+// grid-template shorthand the cascade keeps as text (it does not set the
+// longhands): the declarations are replayed in order, as parseGridStyle does
+// for a grid container (CSS Grid 2 sections 7.4 and 8.4).
+func gridShorthandLonghand(name string, c fixCtx) (string, bool) {
+	if c.styles == nil || !c.n.Valid() {
+		return "", false
+	}
+	decls := gridDeclared(c.styles, c.n)
+	hasShort := false
+	for _, d := range decls {
+		if d.name == "grid" || d.name == "grid-template" {
+			hasShort = true
+		}
+	}
+	if !hasShort {
+		return "", false
+	}
+	raw := gridRaw{rows: "none", cols: "none", areas: "none", autoRows: "auto", autoCols: "auto", autoFlow: "row"}
+	for _, d := range decls {
+		raw.apply(d.name, d.value)
+	}
+	switch name {
+	case "grid-template-rows":
+		return raw.rows, true
+	case "grid-template-columns":
+		return raw.cols, true
+	case "grid-template-areas":
+		return areasText(raw.areas), true
+	case "grid-auto-rows":
+		return raw.autoRows, true
+	case "grid-auto-columns":
+		return raw.autoCols, true
+	}
+	return raw.autoFlow, true
+}
+
+// areasText writes a grid-template-areas value as browsers serialize it: each
+// row a double-quoted string with single spaces between its names.
+func areasText(v string) string {
+	if v == "none" || v == "" {
+		return v
+	}
+	var rows []string
+	for _, t := range gridTokens(v) {
+		if len(t) < 2 || (t[0] != '"' && t[0] != '\'') {
+			return v
+		}
+		rows = append(rows, `"`+strings.Join(strings.Fields(t[1:len(t)-1]), " ")+`"`)
+	}
+	return strings.Join(rows, " ")
 }

@@ -158,6 +158,21 @@ func shapedCorner(startR, endR, startIn, endIn float64, target, v3, v2 shapePt, 
 		if k < 0 {
 			centre = adjOuter
 		}
+		if k == 2 {
+			// A squircle corner is drawn the way browsers draw it: two cubic
+			// curves that meet on the diagonal, each within a thousandth of
+			// the exact superellipse, so edges land on the same pixels.
+			for i := 0; i <= shapeCurveSteps/2; i++ {
+				c := cubicPt(squircleHalf, float64(i)/(shapeCurveSteps/2))
+				out = append(out, mapTo(c.x, c.y, adjStart, adjEnd, centre))
+			}
+			for i := 1; i <= shapeCurveSteps/2; i++ {
+				c := cubicPt(squircleHalf, 1-float64(i)/(shapeCurveSteps/2))
+				out = append(out, mapTo(c.y, c.x, adjStart, adjEnd, centre))
+			}
+			out = append(out, miterEnd)
+			return out
+		}
 		for i := 0; i <= shapeCurveSteps; i++ {
 			t := float64(i) / shapeCurveSteps
 			out = append(out, mapTo(math.Pow(t, 1/n), math.Pow(1-t, 1/n), adjStart, adjEnd, centre))
@@ -174,6 +189,18 @@ func shapedCorner(startR, endR, startIn, endIn float64, target, v3, v2 shapePt, 
 	}
 	out = append(out, miterEnd)
 	return out
+}
+
+// squircleHalf holds the control points, in the unit corner (the start of the
+// curve at (0, 1), the diagonal at (0.8409, 0.8409)), of the first half of a
+// squircle corner; the second half is its mirror image.
+var squircleHalf = [4]shapePt{{0, 1}, {0.44005, 1}, {0.68037, 1.00142}, {0.840896, 0.840896}}
+
+// cubicPt evaluates a cubic Bezier curve at t.
+func cubicPt(c [4]shapePt, t float64) shapePt {
+	u := 1 - t
+	a, b, d, e := u*u*u, 3*u*u*t, 3*u*t*t, t*t*t
+	return shapePt{a*c[0].x + b*c[1].x + d*c[2].x + e*c[3].x, a*c[0].y + b*c[1].y + d*c[2].y + e*c[3].y}
 }
 
 func onSegment(p, a, b shapePt) bool {

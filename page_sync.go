@@ -50,6 +50,7 @@ func (p *Page) loadDocument(doc *onehtml.Document, opts ...onehtml.StyleOption) 
 	p.exch = docUsesExCh(doc)
 	p.vpDep, p.vpStale = docViewportDependent(doc), false
 	p.invDep = len(opts) > 0 || docMayInvalidate(doc)
+	p.dropDep = docDropsMath(doc)
 	p.pseudoRules = docHasPseudoRules(doc)
 	p.fetched, p.fetchedBytes = nil, 0
 	p.styleOpts = p.styleOpts[:0]
@@ -208,10 +209,19 @@ func (p *Page) styleFrom(n onehtml.Node, cs *onehtml.ComputedStyle, parent NodeI
 		st.TextAutospace = ps.TextAutospace
 	}
 	fixLineHeightNumber(st, cs, ps, p.styles, n)
+	if p.dropDep {
+		fixMathFontSize(st, cs, ps, p.styles, n, true)
+	}
 	fixMonospaceSize(st, cs, ps, p.styles, n)
-	fixDeclared(st, cs, ps, p.styles, n, p.fonts, p.exch, p.opts.DevicePixelRatio, p.opts.Width, p.opts.Height)
+	if p.dropDep {
+		fixMathFontSize(st, cs, ps, p.styles, n, false)
+	}
+	fixDeclared(st, cs, ps, p.styles, n, p.fonts, p.exch, p.styleDPR(), p.opts.Width, p.opts.Height)
+	if p.dropDep {
+		fixDroppedSpacing(st, cs, p.styles, n)
+	}
 	fixFlexBasis(st, cs, p.opts.Width, p.opts.Height)
-	applyHints(st, n, p.styles, p.opts.DevicePixelRatio)
+	applyHints(st, n, p.styles, p.styleDPR())
 	applyNative(st, cs, n, p.styles)
 	if st.Display == DisplayRubyText && ps != nil {
 		// A ruby annotation is set at half the size of its base and centred
@@ -473,6 +483,7 @@ func (p *Page) update(newDoc *onehtml.Document, cs *onehtml.ChangeSet) error {
 	}
 	force := p.noteExCh(cs) || fontsChanged
 	p.noteInvalidDep(cs)
+	p.noteDropDep(cs)
 	if p.noteViewportDep(cs) && p.vpStale {
 		p.applyViewport()
 	}

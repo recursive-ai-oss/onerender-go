@@ -858,6 +858,16 @@ func parseImageValueDPR(s string, cur Color, dpr float64) BgImage {
 		}
 		return pickImageSet(cands, dpr)
 	}
+	if len(s) > 7 && asciiLower(s[:6]) == "image(" && s[len(s)-1] == ')' {
+		// CSS Images 4 section 2.3.1: image(<color>) is a solid image of
+		// that colour, which a gradient of one colour draws the same.
+		if c := trimSpace(s[6 : len(s)-1]); c != "" && !containsByte(c, ',') && !containsByte(c, '"') && !containsByte(c, '\'') {
+			if g, ok := parseGradient("linear-gradient("+c+", "+c+")", cur); ok {
+				return BgImage{Gradient: g}
+			}
+		}
+		return BgImage{}
+	}
 	if g, ok := parseGradient(s, cur); ok {
 		return BgImage{Gradient: g}
 	}
