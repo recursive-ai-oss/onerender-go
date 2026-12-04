@@ -294,6 +294,9 @@ type PaintStyle struct {
 	// BorderShape is the border-shape, nil for none; it makes border-radius
 	// and corner-shape count for nothing (CSS Borders 4 section 7.5.1).
 	BorderShape *BorderShapeSpec
+	// InitialLetter is initial-letter: the size in lines and the sink in
+	// lines, both zero for normal (CSS Inline 3 section 5.1).
+	InitialLetter [2]float64
 }
 
 // ---- small lexing helpers ----
@@ -1540,6 +1543,7 @@ func parsePaintStyle(st *Style, get func(string) string, getPx func(string) stri
 		ps.Outline.Offset = pxOr(getPx("outline-offset"), 0)
 	}
 	parseShapeStyle(ps, get)
+	parseInitialLetter(ps, get)
 	ps.TextOverflow = parseTextOverflow(get("text-overflow"))
 	switch get("transform-box") {
 	case "content-box":

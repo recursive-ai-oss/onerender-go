@@ -777,6 +777,9 @@ func eqPaintStyle(a, b *PaintStyle) bool {
 	if a.BorderShape != b.BorderShape && (a.BorderShape == nil || b.BorderShape == nil || !eqBorderShapeSpec(a.BorderShape, b.BorderShape)) {
 		return false
 	}
+	if a.InitialLetter != b.InitialLetter {
+		return false
+	}
 	return true
 }
 
