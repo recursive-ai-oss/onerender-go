@@ -65,8 +65,7 @@ func TestVerticalFeatures(t *testing.T) {
 // advance; sideways glyphs keep the horizontal one.
 func TestUprightAdvances(t *testing.T) {
 	ff := &FontFace{}
-	ff.vm.advance, ff.vm.long = []byte{3, 232, 0, 0, 1, 244, 0, 0}, 2
-	ff.vm.once.Do(func() {})
+	ff.vm = &vertMetrics{advance: []byte{3, 232, 0, 0, 1, 244, 0, 0}, long: 2}
 	ps := []byte("a\u3042")
 	p := &piece{face: ff, glyphs: []uint16{0, 1}, adv: []float64{10, 20}, cl: []int32{0, 1}}
 	uprightAdvances(p, ps, &Style{WritingMode: WritingModeVerticalRl}, 0.01)

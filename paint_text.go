@@ -136,7 +136,11 @@ func (q *painter) paintTextLine(op *paintOp) {
 			if line, off := lineAbove(f); line != nil && line.parent != nil && line.parent.Box != nil {
 				cst := line.parent.Box.Style
 				emet = q.p.fonts.resolve(cst).metrics(cst.FontSize)
-				ebase = op.y - off + line.baseline
+				if !q.vcutSet {
+					// In a vertical line the fragment is painted in a turned
+					// frame where the ellipsis keeps the text's own baseline.
+					ebase = op.y - off + line.baseline
+				}
 				if shadow == 0 {
 					ecol = cst.Color
 				}

@@ -316,13 +316,19 @@ func mapContent(d, s *Fragment, a, b WritingMode) {
 // remeasureScroll makes the scroll data of a mapped scroll container from its
 // mapped geometry.
 func (c *layoutCtx) remeasureScroll(f *Fragment, old *scrollData) {
-	st := f.Box.Style
-	if f.Box.phys != nil {
-		st = f.Box.phys
-	}
 	cb := f.W
 	if f.parent != nil {
 		cb = f.parent.W
+	}
+	c.remeasureScrollIn(f, old, cb)
+}
+
+// remeasureScrollIn makes the scroll data of a mapped scroll container again;
+// cb is the width percentages of its padding resolve against.
+func (c *layoutCtx) remeasureScrollIn(f *Fragment, old *scrollData, cb float64) {
+	st := f.Box.Style
+	if f.Box.phys != nil {
+		st = f.Box.phys
 	}
 	e := resolveEdges(st, cb)
 	f.scr = makeScrollDataDir(&c.p.fpool, f, &e, barRoom{}, old.bars, st.OverflowX, st.OverflowY, scrollsLeftward(st))
@@ -370,6 +376,11 @@ func (c *layoutCtx) islandLayout(b *Box, in flowIn) *Fragment {
 	c.p.fpool.putBFC(in2.bfc)
 	c.frame = saved
 	f := c.mapFragments(out.frag, q, p)
+	if old := out.frag.scr; old != nil && f != out.frag {
+		// The island's own scroll container: its content is measured again
+		// in the container's frame like those of the boxes inside it.
+		c.remeasureScrollIn(f, old, in.cbW)
+	}
 	c.retargetIslandPending(before, out.frag, f, q, p)
 	leaveFrame(list)
 	b.Style = sp
@@ -514,7 +525,10 @@ func (q *painter) paintVerticalText(op *paintOp) {
 	}
 	lo := *op
 	lo.f, lo.x, lo.y = &lf, 0, 0
+	q.vcut, q.vcutOK = q.ellipsisCut(f)
+	q.vcutSet = true
 	q.paintTextLine(&lo)
+	q.vcutSet = false
 	_ = q.l.PopTransform()
 }
 

@@ -2,7 +2,6 @@ package onerender
 
 import (
 	"encoding/binary"
-	"sync"
 	"unicode/utf8"
 
 	"recursiveai.org/go/onefont"
@@ -12,20 +11,27 @@ import (
 // which set the room an upright glyph takes along a vertical line (CSS
 // Writing Modes 4 section 5.1; OpenType vmtx).
 type vertMetrics struct {
-	once    sync.Once
 	advance []byte // the vmtx long metrics, four bytes each
 	long    int    // how many glyphs have a metric of their own
 }
 
-func (ff *FontFace) vertical() *vertMetrics {
-	v := &ff.vm
-	v.once.Do(func() {
-		if ff.Face == nil {
-			return
-		}
-		v.advance, v.long = parseVMTX(ff.Face.Table(onefont.MakeTag("vhea")), ff.Face.Table(onefont.MakeTag("vmtx")))
-	})
+// newVertMetrics reads the vertical metrics of a face; a face without them
+// has none (long is 0).
+func newVertMetrics(f *onefont.Face) *vertMetrics {
+	v := &vertMetrics{}
+	if f != nil {
+		v.advance, v.long = parseVMTX(f.Table(onefont.MakeTag("vhea")), f.Table(onefont.MakeTag("vmtx")))
+	}
 	return v
+}
+
+// vertical returns the vertical metrics of the face, read when the face was
+// made (a face built by hand reads them on each call).
+func (ff *FontFace) vertical() *vertMetrics {
+	if ff.vm != nil {
+		return ff.vm
+	}
+	return newVertMetrics(ff.Face)
 }
 
 // parseVMTX returns the long vertical metrics and their count from the vhea

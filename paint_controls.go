@@ -127,6 +127,34 @@ type faceCtx struct {
 	idx    int
 	off    bool
 	active bool
+	// turned is set while a face is drawn in the turned frame of a control of
+	// a vertical writing mode (see turnedFace); pw and ph are the control's
+	// physical size.
+	turned bool
+	pw, ph float64
+}
+
+// turnedFace draws a face that is made for a horizontal control, with its
+// length along the inline axis, in the turned frame of a vertical control:
+// its inline axis runs down the page and its block axis across it, as the
+// text of the control does (CSS Writing Modes 4 section 6.2). draw gets the
+// control's box in that frame. A horizontal control is drawn as it is.
+func (c *faceCtx) turnedFace(bb Rect, draw func(Rect)) {
+	mode := c.st.WritingMode
+	if !mode.Vertical() {
+		draw(bb)
+		return
+	}
+	q := c.q
+	q.l.SetNode(c.node)
+	if q.l.PushTransform(q.uid(c.node, partTextTurn, 1<<21+c.idx), turnMatrix(mode, bb.X, bb.Y, bb.W, bb.H)) != nil {
+		return
+	}
+	c.idx++
+	c.turned, c.pw, c.ph = true, bb.W, bb.H
+	draw(Rect{0, 0, bb.H, bb.W})
+	c.turned = false
+	_ = q.l.PopTransform()
 }
 
 func (c *faceCtx) rrect(r Rect, rad float64, col Color) {
@@ -243,11 +271,11 @@ func (q *painter) paintNative(f *Fragment, g *boxGeom, st *Style) bool {
 	case ckRadio:
 		fc.radio(c, bb)
 	case ckRange:
-		fc.rangeFace(bb)
+		fc.turnedFace(bb, fc.rangeFace)
 	case ckProgress:
-		fc.progress(bb)
+		fc.turnedFace(bb, fc.progress)
 	case ckMeter:
-		fc.meter(bb)
+		fc.turnedFace(bb, fc.meter)
 	}
 	return false
 }
@@ -271,9 +299,11 @@ func (q *painter) paintNativeAfter(f *Fragment, g *boxGeom, st *Style) {
 		if fc.off {
 			col = rgb8(165, 165, 165)
 		}
-		r := bb.X + bb.W
-		cy := bb.Y + bb.H/2
-		fc.stroke([][2]float64{{r - 12.68, cy - 2.82}, {r - 9, cy + 1.6}, {r - 5, cy - 3.2}}, 2, col)
+		fc.turnedFace(bb, func(bb Rect) {
+			r := bb.X + bb.W
+			cy := bb.Y + bb.H/2
+			fc.stroke([][2]float64{{r - 12.68, cy - 2.82}, {r - 9, cy + 1.6}, {r - 5, cy - 3.2}}, 2, col)
+		})
 	case ckTextarea:
 		if q.p.resizeNone(node) {
 			return
@@ -356,7 +386,15 @@ func (c *faceCtx) partRel(part string, bb Rect) (Rect, bool) {
 	if !ok {
 		return Rect{}, false
 	}
-	return Rect{bb.X + pr.X - r.X, bb.Y + pr.Y - r.Y, pr.W, pr.H}, true
+	dx, dy := pr.X-r.X, pr.Y-r.Y
+	if c.turned {
+		// The part's box in the turned frame of the control.
+		if c.st.WritingMode.flow() == flowSLR {
+			return Rect{bb.X + c.ph - dy - pr.H, bb.Y + dx, pr.H, pr.W}, true
+		}
+		return Rect{bb.X + dy, bb.Y + c.pw - dx - pr.W, pr.H, pr.W}, true
+	}
+	return Rect{bb.X + dx, bb.Y + dy, pr.W, pr.H}, true
 }
 
 func (c *faceCtx) rangeFace(bb Rect) {

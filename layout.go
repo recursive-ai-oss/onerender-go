@@ -137,6 +137,10 @@ type layoutCtx struct {
 	vw, vh float64
 	depth  int
 	pend   [][]pendingPos // one list per open containing block, outermost first
+	// pieceBoxes are boxes made for the pieces of blocks split around column
+	// spanners while in a logical frame; they take their computed style back
+	// when the layout of the columns is done.
+	pieceBoxes []*Box
 	// pendFix marks the lists whose box also contains fixed boxes.
 	pendFix []bool
 	ts      *textState

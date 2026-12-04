@@ -417,8 +417,14 @@ func (p *Page) refreshControl(id NodeID, c *ctl) {
 		p.syncRangeParts(id, c)
 	case ckProgress:
 		c.w, c.h = 10*st.FontSize, st.FontSize
+		if st.WritingMode.Vertical() {
+			c.w, c.h = c.h, c.w // the bar runs along the vertical line
+		}
 	case ckMeter:
 		c.w, c.h = 5*st.FontSize, st.FontSize
+		if st.WritingMode.Vertical() {
+			c.w, c.h = c.h, c.w
+		}
 	case ckImage:
 		if v, ok := t.Attr(id, "width"); ok {
 			if n, ok := hintNonNeg(v); ok {

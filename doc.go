@@ -136,6 +136,22 @@
 // directly; the painter and tests are their only readers, and fields are added
 // over time.
 //
+// # Writing modes
+//
+// writing-mode (horizontal-tb, vertical-rl, vertical-lr, sideways-rl and
+// sideways-lr), text-orientation and text-combine-upright follow CSS Writing
+// Modes 4. The principal mode of the root element sets the mode of the initial
+// containing block, whose inline size is then the viewport's height. A box
+// whose mode runs along other axes than its container's is laid out in its own
+// logical frame and placed as a box of the size that layout comes to; geometry
+// queries, hit testing, scroll offsets and the display list all answer in
+// physical coordinates, so a host never maps axes itself. Upright characters
+// take the vertical advances and the vert and vrt2 forms of their font, and
+// text-combine-upright sets a run in one upright cell of one em, compressed to
+// fit. Form controls, margin boxes (which take the root's mode, or their own)
+// and text-overflow follow the mode too. [WritingMode] and [TextOrientation]
+// give the computed values; see ExamplePage_verticalWriting.
+//
 // # Paged media and fragmentation
 //
 // [Page.Paginate] is the way to paged output. The fragmentation engine under

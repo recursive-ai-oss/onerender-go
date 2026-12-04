@@ -62,9 +62,9 @@ input[type=image] { border: 0; padding: 0; background: none; }
 optgroup > option { padding-left: 20px; }
 input[type=hidden] { display: none !important; }
 progress, meter {
-  box-sizing: border-box; display: inline-block; vertical-align: -0.2em; width: 10em; height: 1em;
+  box-sizing: border-box; display: inline-block; vertical-align: -0.2em; inline-size: 10em; block-size: 1em;
 }
-meter { width: 5em; }
+meter { inline-size: 5em; }
 fieldset { min-inline-size: min-content; }
 legend { padding-inline: 2px; }
 :focus-visible { outline-style: auto; outline-width: 1px; outline-color: rgb(16, 16, 16); outline-offset: 0px; }
