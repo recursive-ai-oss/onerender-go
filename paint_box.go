@@ -600,7 +600,7 @@ func (q *painter) paintReplaced(op *paintOp) {
 		smooth = SamplePixelated
 	}
 	q.l.SetNode(f.Node)
-	if g.shp != nil && st.OverflowX != OverflowVisible && st.OverflowY != OverflowVisible {
+	if g.shp != nil && (g.shp.corners || st.OverflowX != OverflowVisible && st.OverflowY != OverflowVisible) {
 		// A replaced box with a shaped border clips its content to the
 		// shape's padding edge (CSS Borders 4 section 7.5.3).
 		if q.l.PushClipPath(q.uid(f.Node, partClip, 392), g.shp.clipPath(true), FillNonZero) == nil {

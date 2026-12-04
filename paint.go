@@ -843,6 +843,27 @@ func (q *painter) clipScope(parent *scopeNode, f *Fragment, x, y float64) *scope
 	if f.clipX && f.clipY && shapedBox(st) {
 		if g := q.geomOf(f, x, y); g.shp != nil {
 			p := g.shp.clipPath(true)
+			if ps := &st.Paint; g.shp.corners && (ps.ClipMargin > 0 || ps.ClipMarginBox != AreaPadding) && st.OverflowX == OverflowClip && st.OverflowY == OverflowClip {
+				// overflow-clip-margin: the clip edge is the contour at the
+				// inset from the border edge to the clip edge (CSS Borders 4
+				// section 3.9.4).
+				var ins [4]float64
+				switch ps.ClipMarginBox {
+				case AreaBorder:
+				case AreaContent:
+					for i := range ins {
+						ins[i] = g.bw[i] + g.pad[i]
+					}
+				default:
+					ins = g.bw
+				}
+				for i := range ins {
+					ins[i] -= ps.ClipMargin
+				}
+				var pb PathBuilder
+				shapeContour(&pb, g.bb, g.shp.rad, g.shp.ks, ins)
+				p = pb.P
+			}
 			n.shape = &p
 		}
 	}

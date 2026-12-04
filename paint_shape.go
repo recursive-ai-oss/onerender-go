@@ -138,6 +138,13 @@ func clipShapePath(pb *PathBuilder, c *ClipShape, ref Rect) bool {
 	case ClipShapeInset:
 		t, r, b, l := c.Args[0].Resolve(H), c.Args[1].Resolve(W), c.Args[2].Resolve(H), c.Args[3].Resolve(W)
 		rect := Rect{ref.X + l, ref.Y + t, W - l - r, H - t - b}
+		if !(rect.W > 0 && rect.H > 0) {
+			// the insets leave nothing: an empty shape
+			pb.MoveTo(ref.X, ref.Y)
+			pb.LineTo(ref.X, ref.Y)
+			pb.Close()
+			return true
+		}
 		var rad Radii
 		for i := 0; i < 4; i++ {
 			rad[2*i], rad[2*i+1] = c.Round[2*i].Resolve(rect.W), c.Round[2*i+1].Resolve(rect.H)
@@ -254,11 +261,20 @@ func (q *painter) paintDecorShaped(node NodeID, st *Style, g *boxGeom, skipBG bo
 		}
 	}
 	if !skipBG {
-		inner := false
+		// As observed in browsers, a border-shape with two shapes keeps the
+		// background inside the inner shape; the border covers the rest.
+		inner := sg.hasInner && !sg.corners
 		if n := len(ps.Layers); n > 0 && ps.Layers[n-1].Clip == AreaPadding && sg.hasInner {
 			inner = true
 		}
-		if l.PushClipPath(q.uid(node, partClip, 391), sg.clipPath(inner), FillNonZero) == nil {
+		pushed := false
+		if r, rad, ok := sg.rrectEdge(inner); ok {
+			// a plain rounded rectangle clips exactly, without a polygon
+			pushed = l.PushClipRoundedRect(q.uid(node, partClip, 391), r, rad) == nil
+		} else {
+			pushed = l.PushClipPath(q.uid(node, partClip, 391), sg.clipPath(inner), FillNonZero) == nil
+		}
+		if pushed {
 			q.paintBackground(node, st, g, false)
 			l.PopClip()
 		} else {
@@ -637,4 +653,16 @@ func (sg *shapeGeom) outerEdge() Path {
 		return sg.growPath(sg.strokeW / 2)
 	}
 	return sg.outer
+}
+
+// rrectEdge returns the border edge, or the padding edge when inner is set, as
+// a rounded rectangle when it is one.
+func (sg *shapeGeom) rrectEdge(inner bool) (Rect, Radii, bool) {
+	if inner && sg.hasInner {
+		return sg.iRect, sg.iRad, sg.iR
+	}
+	if inner && sg.stroke {
+		return Rect{}, Radii{}, false
+	}
+	return sg.oRect, sg.oRad, sg.oR
 }
