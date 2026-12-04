@@ -351,9 +351,21 @@ func (p *Page) refreshControl(id NodeID, c *ctl) {
 				size = n
 			}
 		}
+		spin := 0.0
+		if c.typ == "number" {
+			// A number field with a valid minimum and maximum sizes itself to the
+			// longer of the two, plus its spin button (observed in browsers).
+			_, hasSize := t.Attr(id, "size")
+			_, okMin := t.numAttr(id, "min")
+			_, okMax := t.numAttr(id, "max")
+			if !hasSize && okMin && okMax {
+				size = max(len(trimHTMLSpace(attrOr(t, id, "min"))), len(trimHTMLSpace(attrOr(t, id, "max"))))
+				spin = 15
+			}
+		}
 		avg, bbox := avgCharWidths(ff, st.FontSize)
 		avg = roundAvg(avg)
-		c.autoW = math.Floor(float64(size-1)*avg + bbox + 0.75)
+		c.autoW = math.Floor(float64(size-1)*avg+bbox+0.75) + spin
 		c.autoH = line
 		c.center = true
 	case ckTextarea:
