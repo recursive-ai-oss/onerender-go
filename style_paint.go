@@ -145,6 +145,9 @@ const (
 	ClipShapeURL
 )
 
+// maxPolygonPoints bounds the points of a polygon() shape.
+const maxPolygonPoints = 16384
+
 // BgLayer is one background layer.
 type BgLayer struct {
 	Image        BgImage
@@ -285,6 +288,18 @@ type PaintStyle struct {
 	// AreaContent.
 	TransformBox  Area
 	ClipMarginBox Area
+	// CornerShape holds the superellipse parameter of each corner (top-left,
+	// top-right, bottom-right, bottom-left) when CornerShaped is set: 1 is
+	// round, 0 bevel, -1 scoop, +Inf square and -Inf notch (CSS Borders 4
+	// section 3.7).
+	CornerShape  [4]float64
+	CornerShaped bool
+	// BorderShape is the border-shape, nil for none; it makes border-radius
+	// and corner-shape count for nothing (CSS Borders 4 section 7.5.1).
+	BorderShape *BorderShapeSpec
+	// InitialLetter is initial-letter: the size in lines and the sink in
+	// lines, both zero for normal (CSS Inline 3 section 5.1).
+	InitialLetter [2]float64
 }
 
 // ---- small lexing helpers ----
@@ -1139,6 +1154,48 @@ func parseClipPath(s string) *ClipShape {
 			if rnd != "" {
 				c.Round = parseRadiusList(rnd)
 			}
+		case "xywh", "rect":
+			// xywh(x y w h) and rect(top right bottom left) are inset() in
+			// other terms (CSS Shapes 1 sections 3.1.3 and 3.1.4).
+			c.Kind = ClipShapeInset
+			head := arg
+			var rnd string
+			if i := indexOf(arg, " round "); i >= 0 {
+				head, rnd = arg[:i], arg[i+7:]
+			}
+			var ls [4]Length
+			fs := fieldsTop(head)
+			ok := len(fs) == 4
+			for i := 0; ok && i < 4; i++ {
+				if fs[i] == "auto" && name == "rect" {
+					ls[i] = PxLength(0)
+					if i == 1 || i == 2 {
+						ls[i] = PercentLength(100)
+					}
+					continue
+				}
+				var l Length
+				l, ok = ParseLength(fs[i])
+				ok = ok && l.expr == nil && l.IsLengthPercentage()
+				ls[i] = l
+			}
+			if !ok {
+				return nil
+			}
+			far := func(a, b Length) Length { // 100% - a - b
+				return Length{Kind: LengthCalc, Px: -(a.Px + b.Px), Pct: 100 - a.Pct - b.Pct}
+			}
+			if name == "xywh" {
+				x, y, w, h := ls[0], ls[1], ls[2], ls[3]
+				c.Args = [4]Length{y, far(x, w), far(y, h), x}
+			} else {
+				t, r, b, l := ls[0], ls[1], ls[2], ls[3]
+				neg := func(a Length) Length { return Length{Kind: LengthCalc, Px: -a.Px, Pct: 100 - a.Pct} }
+				c.Args = [4]Length{t, neg(r), neg(b), l}
+			}
+			if rnd != "" {
+				c.Round = parseRadiusList(rnd)
+			}
 		case "circle", "ellipse":
 			c.Kind = ClipShapeCircle
 			if name == "ellipse" {
@@ -1176,6 +1233,11 @@ func parseClipPath(s string) *ClipShape {
 			if len(parts) > 0 && (parts[0] == "evenodd" || parts[0] == "nonzero") {
 				c.EvenOdd = parts[0] == "evenodd"
 				parts = parts[1:]
+			}
+			if len(parts) > maxPolygonPoints {
+				// An absurd point count is dropped as invalid instead of
+				// being walked at every paint.
+				return nil
 			}
 			for _, p := range parts {
 				if xy := fieldsTop(p); len(xy) == 2 {
@@ -1488,6 +1550,8 @@ func parsePaintStyle(st *Style, get func(string) string, getPx func(string) stri
 		ps.Outline.Color = parseColor(get("outline-color"))
 		ps.Outline.Offset = pxOr(getPx("outline-offset"), 0)
 	}
+	parseShapeStyle(ps, get)
+	parseInitialLetter(ps, get)
 	ps.TextOverflow = parseTextOverflow(get("text-overflow"))
 	switch get("transform-box") {
 	case "content-box":

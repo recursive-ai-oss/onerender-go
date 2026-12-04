@@ -524,32 +524,7 @@ func (q *painter) pushClipShape(f *Fragment, st *Style, x, y float64) bool {
 		}
 		return l.PushClipRoundedRect(id, rect, rad) == nil
 	case ClipShapeCircle, ClipShapeEllipse:
-		cx, cy := ref.X+c.PosX.Resolve(W), ref.Y+c.PosY.Resolve(H)
-		dl, dr, dt, db := math.Abs(cx-ref.X), math.Abs(ref.X+W-cx), math.Abs(cy-ref.Y), math.Abs(ref.Y+H-cy)
-		side := func(kw RadialExtent, a, b float64, ln Length, basis float64) float64 {
-			switch kw {
-			case ExtentClosestSide:
-				return math.Min(a, b)
-			case ExtentFarthestSide:
-				return math.Max(a, b)
-			}
-			return ln.Resolve(basis)
-		}
-		var rx, ry float64
-		if c.Kind == ClipShapeCircle {
-			basis := math.Sqrt((W*W + H*H) / 2)
-			switch c.RKw {
-			case ExtentClosestSide:
-				rx = math.Min(math.Min(dl, dr), math.Min(dt, db))
-			case ExtentFarthestSide:
-				rx = math.Max(math.Max(dl, dr), math.Max(dt, db))
-			default:
-				rx = c.Args[0].Resolve(basis)
-			}
-			ry = rx
-		} else {
-			rx, ry = side(c.RKw, dl, dr, c.Args[0], W), side(c.RKwY, dt, db, c.Args[1], H)
-		}
+		cx, cy, rx, ry := clipEllipse(c, ref)
 		rect := Rect{cx - rx, cy - ry, 2 * rx, 2 * ry}
 		return l.PushClipRoundedRect(id, rect, Radii{rx, ry, rx, ry, rx, ry, rx, ry}) == nil
 	case ClipShapePolygon:
@@ -593,6 +568,38 @@ func (q *painter) pushClipShape(f *Fragment, st *Style, x, y float64) bool {
 		return l.PushClipPath(id, p.path, p.rule) == nil
 	}
 	return false
+}
+
+// clipEllipse resolves the centre and radii of a circle() or ellipse() shape
+// against its reference box (CSS Shapes 1 section 3.1).
+func clipEllipse(c *ClipShape, ref Rect) (cx, cy, rx, ry float64) {
+	W, H := ref.W, ref.H
+	cx, cy = ref.X+c.PosX.Resolve(W), ref.Y+c.PosY.Resolve(H)
+	dl, dr, dt, db := math.Abs(cx-ref.X), math.Abs(ref.X+W-cx), math.Abs(cy-ref.Y), math.Abs(ref.Y+H-cy)
+	side := func(kw RadialExtent, a, b float64, ln Length, basis float64) float64 {
+		switch kw {
+		case ExtentClosestSide:
+			return math.Min(a, b)
+		case ExtentFarthestSide:
+			return math.Max(a, b)
+		}
+		return ln.Resolve(basis)
+	}
+	if c.Kind == ClipShapeCircle {
+		basis := math.Sqrt((W*W + H*H) / 2)
+		switch c.RKw {
+		case ExtentClosestSide:
+			rx = math.Min(math.Min(dl, dr), math.Min(dt, db))
+		case ExtentFarthestSide:
+			rx = math.Max(math.Max(dl, dr), math.Max(dt, db))
+		default:
+			rx = c.Args[0].Resolve(basis)
+		}
+		ry = rx
+	} else {
+		rx, ry = side(c.RKw, dl, dr, c.Args[0], W), side(c.RKwY, dt, db, c.Args[1], H)
+	}
+	return cx, cy, rx, ry
 }
 
 // parseSVGPath reads the path data of path() (absolute and relative M L H V

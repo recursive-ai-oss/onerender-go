@@ -87,6 +87,9 @@ type Box struct {
 	// repeats marks the thead and tfoot elements, whose row groups repeat on
 	// every page a table spans.
 	repeats bool
+	// initialLetter marks the float made for an initial letter, which may
+	// sit higher than floats before it (CSS Inline 3 section 5.4).
+	initialLetter bool
 }
 
 // dropCaches marks the cached layouts of the box stale.

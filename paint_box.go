@@ -24,6 +24,9 @@ type boxGeom struct {
 	// offset; valid when hasLoc.
 	loc    Rect
 	hasLoc bool
+	// shp is the shaped outline of a box with border-shape or corner-shape,
+	// nil for a plain box.
+	shp *shapeGeom
 }
 
 // collapsedBorders reports whether a table, row group, row or column box
@@ -116,6 +119,9 @@ func (q *painter) geomOf(f *Fragment, x, y float64) boxGeom {
 	g.rb = outerRadii(st, f.W, f.H)
 	g.rp = shrinkRadii(g.rb, g.bw[EdgeTop], g.bw[EdgeRight], g.bw[EdgeBottom], g.bw[EdgeLeft])
 	g.rc = shrinkRadii(g.rp, g.pad[EdgeTop], g.pad[EdgeRight], g.pad[EdgeBottom], g.pad[EdgeLeft])
+	if shapedBox(st) {
+		q.buildShape(f, st, &g)
+	}
 	return g
 }
 
@@ -207,6 +213,10 @@ func (q *painter) paintInlineBox(op *paintOp) {
 // paintDecor paints backdrop filter, outer shadows, background, inset shadows
 // and border, in that order (CSS Backgrounds 3 sections 3, 4 and 7).
 func (q *painter) paintDecor(node NodeID, st *Style, g *boxGeom, skipBG bool, cb *collBorders) {
+	if g.shp != nil && cb == nil {
+		q.paintDecorShaped(node, st, g, skipBG)
+		return
+	}
 	ps := &st.Paint
 	l := q.l
 	l.SetNode(node)
@@ -285,6 +295,9 @@ func (q *painter) paintOutline(op *paintOp) {
 	}
 	r := Rect{g.bb.X - grow, g.bb.Y - grow, g.bb.W + 2*grow, g.bb.H + 2*grow}
 	if !(r.W > 0 && r.H > 0) {
+		return
+	}
+	if g.shp != nil && o.Style == BorderSolid && q.paintShapedOutline(f, &g, st, w, grow) {
 		return
 	}
 	var rad Radii
@@ -587,6 +600,15 @@ func (q *painter) paintReplaced(op *paintOp) {
 		smooth = SamplePixelated
 	}
 	q.l.SetNode(f.Node)
+	if g.shp != nil && (g.shp.corners || st.OverflowX != OverflowVisible && st.OverflowY != OverflowVisible) {
+		// A replaced box with a shaped border clips its content to the
+		// shape's padding edge (CSS Borders 4 section 7.5.3).
+		if q.l.PushClipPath(q.uid(f.Node, partClip, 392), g.shp.clipPath(true), FillNonZero) == nil {
+			q.l.DrawImage(q.uid(f.Node, partImage, 0), ImageData{Image: h, Host: q.p.hostHandle(h), Src: srcR, Sampling: smooth}, vis)
+			q.l.PopClip()
+			return
+		}
+	}
 	q.l.DrawImage(q.uid(f.Node, partImage, 0), ImageData{Image: h, Host: q.p.hostHandle(h), Src: srcR, Sampling: smooth}, vis)
 }
 
