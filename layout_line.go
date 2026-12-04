@@ -258,6 +258,7 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 
 	// Presence of inline boxes and their vertical metrics.
 	pieces := map[int]*boxPiece{}
+	closedHere := map[*Box]bool{}
 	var order2 []int // box item indexes outer first by first sight
 	getPiece := func(idx int) *boxPiece {
 		if p, ok := pieces[idx]; ok {
@@ -297,6 +298,7 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 			}
 			note(a.item, x0b, x1b)
 		case aClose:
+			closedHere[it.box] = true
 			x0b, x1b := xs[k], xs[k]+w[k]
 			if a.level&1 == 1 {
 				x0b += it.endMargin()
@@ -562,7 +564,8 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		frags[idx] = f
 		boxOrder = append(boxOrder, idx)
 		if bstEnd := it.box; bstEnd != nil {
-			f.Continued = it.box.splitAfter
+			// The box goes on to a later line unless it closes on this one.
+			f.Continued = it.box.splitAfter || !closedHere[it.box]
 		}
 	}
 	attach := func(boxItem int, f *Fragment) {
