@@ -84,3 +84,16 @@ func TestPreLineDropsSpacesBeforeLineBreak(t *testing.T) {
 		t.Errorf("first line rect %v, want width %v", txt, w.W)
 	}
 }
+
+func TestImageAlignAttributeMiddleCentresOnBaseline(t *testing.T) {
+	// align=middle on an image centres it on the baseline, align=absmiddle on
+	// the line's middle (observed in browsers).
+	p := newTestPage(t, `<body style="margin:0;font:16px 'Liberation Sans'"><div style="width:300px"><img id=a width=40 height=20 align=middle><img id=b width=40 height=20 align=absmiddle><img id=c width=40 height=20></div>`, 400, 300)
+	a, c := rectOf(t, p, "a"), rectOf(t, p, "c")
+	if !near(a.Y+a.H/2, c.Y+c.H) {
+		t.Errorf("align=middle centre at %v, want the baseline %v", a.Y+a.H/2, c.Y+c.H)
+	}
+	if b := rectOf(t, p, "b"); near(b.Y, a.Y) {
+		t.Errorf("absmiddle and middle sit alike at %v", b.Y)
+	}
+}

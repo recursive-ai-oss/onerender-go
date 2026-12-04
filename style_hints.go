@@ -258,6 +258,17 @@ func applyHints(st *Style, n onehtml.Node, styles *onehtml.Styles, dpr float64) 
 				setBorderAll(st, snapBorder(float64(b), dpr), BorderSolid, &st.Color)
 			}
 		}
+		if v, ok := n.Get("align"); ok && !authorSets(styles, n, propIs("vertical-align")) {
+			// HTML Standard section 15.4.3 (images): the absolute middle keywords
+			// centre the image on the line; middle centres it on the baseline
+			// (-webkit-baseline-middle, observed in browsers).
+			switch asciiLower(trimSpace(v)) {
+			case "middle":
+				st.VerticalAlign = VerticalAlign{Kind: VerticalAlignBaselineMiddle}
+			case "absmiddle", "abscenter":
+				st.VerticalAlign = VerticalAlign{Kind: VerticalAlignMiddle}
+			}
+		}
 	}
 }
 

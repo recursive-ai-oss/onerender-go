@@ -409,6 +409,8 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 			p.off = parentOff + pm.descent - p.d
 		case VerticalAlignMiddle:
 			p.off = parentOff - pxh/2 - (p.d-p.a)/2
+		case VerticalAlignBaselineMiddle:
+			p.off = parentOff - (p.d-p.a)/2
 		case VerticalAlignLength:
 			v := bst.VerticalAlign.Length
 			var raise float64
@@ -477,6 +479,8 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 			baseOff = parentOff + pm.descent - (it.ah - it.abase)
 		case VerticalAlignMiddle:
 			baseOff = parentOff - pxh/2 - it.ah/2 + it.abase
+		case VerticalAlignBaselineMiddle:
+			baseOff = parentOff - it.ah/2 + it.abase
 		case VerticalAlignLength:
 			v := ast.VerticalAlign.Length
 			m := c.metricsFor(ast)
