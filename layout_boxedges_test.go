@@ -72,3 +72,15 @@ func TestSelectWithoutAppearanceIsABareBox(t *testing.T) {
 		t.Errorf("select is %v x %v, want 10 x 17", r.W, r.H)
 	}
 }
+
+func TestPreLineDropsSpacesBeforeLineBreak(t *testing.T) {
+	// With white-space: pre-line the collapsible spaces before a preserved line
+	// break are removed (CSS Text 3 section 4.1.1), so the first line is as wide
+	// as its word.
+	p := newTestPage(t, "<body style=\"margin:0;font:16px 'Liberation Sans'\"><div style=\"white-space:pre-line\"><span id=a>aaa    \n   bbb</span></div><div><span id=w>aaa</span></div>", 400, 300)
+	txt := p.TextRects(p.Tree().FirstChild(byID(t, p, "a")))
+	w := rectOf(t, p, "w")
+	if len(txt) < 1 || !near(txt[0].W, w.W) {
+		t.Errorf("first line rect %v, want width %v", txt, w.W)
+	}
+}

@@ -191,6 +191,7 @@ func collapseTextMap(dst []byte, s string, mode WhiteSpaceCollapse, prevSpace *b
 		}
 		return dst
 	case WhiteSpaceCollapsePreserveBreaks:
+		base := len(dst)
 		for i := 0; i < len(s); i++ {
 			c := s[i]
 			switch c {
@@ -200,7 +201,9 @@ func collapseTextMap(dst []byte, s string, mode WhiteSpaceCollapse, prevSpace *b
 				}
 				fallthrough
 			case '\n':
-				for len(dst) > 0 && dst[len(dst)-1] == ' ' && !*prevSpace {
+				// Collapsible spaces before a preserved line break are
+				// removed (CSS Text 3 section 4.1.1).
+				for len(dst) > base && dst[len(dst)-1] == ' ' {
 					unput()
 				}
 				put('\n', i)
