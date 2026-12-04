@@ -208,6 +208,9 @@ type DecorationSpec struct {
 	Thickness float64 // px; 0 for auto
 	Offset    float64 // text-underline-offset in px, NaN for auto
 	Under     bool    // text-underline-position: under
+	// NoSkipInk is text-decoration-skip-ink: none; the default, auto, leaves
+	// gaps where glyph ink crosses an underline or overline.
+	NoSkipInk bool
 }
 
 // ClipShape is a parsed clip-path (CSS Masking 1 section 5).
@@ -1667,6 +1670,7 @@ func parsePaintStyle(st *Style, get func(string) string, getPx func(string) stri
 			}
 		}
 		d.Under = hasWord(get("text-underline-position"), "under")
+		d.NoSkipInk = get("text-decoration-skip-ink") == "none"
 	}
 	ps.Filter = parseFilterList(getPx("filter"), cur)
 	ps.Backdrop = parseFilterList(getPx("backdrop-filter"), cur)

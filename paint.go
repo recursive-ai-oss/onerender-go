@@ -122,6 +122,7 @@ type scLists2 struct {
 
 type painter struct {
 	p     *Page
+	ink   map[inkKey]*glyphInk // outlines of glyphs met by skip-ink, see text_skipink.go
 	l     *DisplayList
 	dpr   float64
 	tags  bool

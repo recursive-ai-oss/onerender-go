@@ -172,7 +172,7 @@ func TestRowGroupBorderIgnoredWhenSeparate(t *testing.T) {
 // Decoration 4 section 3.3).
 func TestUnderlineOffsetPercentage(t *testing.T) {
 	y := func(off string) float64 {
-		_, l := paintPage(t, `<p style="font-size:40px;text-decoration:underline;text-underline-offset:`+off+`">x</p>`)
+		_, l := paintPage(t, `<p style="font-size:40px;text-decoration:underline;text-decoration-skip-ink:none;text-underline-offset:`+off+`">x</p>`)
 		for i := 0; i < l.Len(); i++ {
 			if it := l.Item(i); it.Kind == ItemFillRect && it.Rect.H < 5 && it.Rect.W > 5 {
 				return it.Rect.Y
