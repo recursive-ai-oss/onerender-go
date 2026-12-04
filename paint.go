@@ -897,9 +897,12 @@ func (q *painter) clipScope(parent *scopeNode, f *Fragment, x, y float64) *scope
 			r.Y, r.H = box.Y-m, box.H+2*m
 		}
 		if m > 0 {
-			for i := range rad {
-				if rad[i] > 0 {
-					rad[i] += m
+			// A curved corner grows like a box-shadow spread of the same
+			// size, a square corner stays square (CSS Borders 4 section
+			// 3.9.4).
+			for i := 0; i+1 < len(rad); i += 2 {
+				if rad[i] > 0 && rad[i+1] > 0 {
+					rad[i], rad[i+1] = outsetAdjustedRadius(box.W, box.H, rad[i], rad[i+1], m, m)
 				}
 			}
 		}
