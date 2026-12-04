@@ -410,7 +410,7 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 		} else if !math.IsInf(maxH, 1) {
 			avail = maxH
 		}
-		res := c.layoutMulticol(b, boxFrag, &e, contentW, avail, hDef, childDir)
+		res := c.layoutMulticol(b, boxFrag, &e, contentW, avail, hDef, childDir, cy)
 		c.p.fpool.addKids(boxFrag, res.kids)
 		cursor = cy + res.height
 		hasContent = res.any
