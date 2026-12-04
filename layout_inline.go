@@ -613,13 +613,16 @@ func (c *layoutCtx) buildAtoms(pa *para) {
 		it := &pa.items[i]
 		switch it.kind {
 		case itText:
+			keepTabs := it.st.Collapse != WhiteSpaceCollapseCollapse && it.st.Collapse != WhiteSpaceCollapsePreserveBreaks
 			for _, p := range it.pieces {
 				start := p.s
 				xs := 0.0
 				for k := 1; k < len(p.cuts); k++ {
 					off := int(p.cuts[k].off)
 					last := k == len(p.cuts)-1
-					if !last && pa.brk[off] == 0 {
+					if !last && pa.brk[off] == 0 && !(keepTabs && (pa.ps[off-1] == '\t') != (pa.ps[off] == '\t')) {
+						// Preserved tabs stand alone as text boxes of their own
+						// (observed in browsers).
 						continue
 					}
 					if off <= start {
@@ -1040,7 +1043,7 @@ func (c *layoutCtx) fillLine(pa *para, i int, avail float64, openStack []int) (e
 		tabHang := 0.0
 		if a.tabs {
 			ww := c.tabbedWidth(pa, a, commitW+pendW)
-			if a.kind == aText && a.e > a.s+1 && pa.ps[a.e-1] == '\t' {
+			if a.kind == aText && a.e > a.s && pa.ps[a.e-1] == '\t' {
 				if st := pa.items[a.item].st; !st.NoWrap && (st.Collapse == WhiteSpaceCollapsePreserve || st.Collapse == WhiteSpaceCollapsePreserveSpaces) {
 					// A preserved tab before a line end hangs like the spaces
 					// do (CSS Text 3 section 4.1.3; observed in browsers).

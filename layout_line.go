@@ -617,6 +617,7 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 	var textItem = -1
 	var textLevel uint8
 	var textEnd, textStart int
+	var textTab bool // the open text box is a lone tab
 	_ = textStart
 	flushText := func() { textFrag = nil }
 	for _, k := range order {
@@ -635,7 +636,7 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 					aE--
 				}
 			}
-			if textFrag != nil && textItem == a.item && textLevel == a.level && ((textEnd == a.s && a.level&1 == 0) || (!(a.level&1 == 0) && a.e == textStart)) {
+			if textFrag != nil && textItem == a.item && textLevel == a.level && !isTabRun(pa.ps[a.s:a.e]) && !textTab && ((textEnd == a.s && a.level&1 == 0) || (!(a.level&1 == 0) && a.e == textStart)) {
 				if a.level&1 == 0 {
 					textFrag.Text = c.p.fpool.cat(textFrag.Text, pa.ps[aS:aE])
 					textEnd = aE
@@ -670,6 +671,7 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 			c.addRun(f, a, aS, aE, false, a.trail < 0 && ww > a.w+1e-9, justifyOf(pa.ps, a, extraPerSpace, trimSp[k]+hangSp[k]))
 			attach(it.parent, f)
 			textFrag, textItem, textLevel, textEnd, textStart = f, a.item, a.level, aE, aS
+			textTab = isTabRun(pa.ps[a.s:a.e])
 		case aAtomic:
 			flushText()
 			f := it.afrag
@@ -1089,3 +1091,17 @@ func placeBoxEdges(pa *para, A []atom, order []int) {
 
 // maxInlineNest stops a walk up the chain of enclosing inline boxes.
 const maxInlineNest = 4096
+
+// isTabRun reports whether s is made of tab characters alone, which browsers
+// give a text box of their own.
+func isTabRun(s []byte) bool {
+	if len(s) == 0 {
+		return false
+	}
+	for _, c := range s {
+		if c != '\t' {
+			return false
+		}
+	}
+	return true
+}

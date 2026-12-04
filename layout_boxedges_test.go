@@ -135,3 +135,12 @@ func TestBottomAlignedBoxTallerThanLinePushesTextDown(t *testing.T) {
 		t.Errorf("text %v is not at the bottom of the %v box", r, s)
 	}
 }
+
+func TestPreservedTabsAreTextBoxesOfTheirOwn(t *testing.T) {
+	// A run of preserved tabs is a text box of its own: the text of "a\t\tb" in
+	// a pre is three boxes (observed in browsers).
+	p := newTestPage(t, "<body style=\"margin:0;font:16px 'Liberation Sans'\"><pre id=p style=\"margin:0\">a\t\tb</pre>", 400, 300)
+	if r := p.TextRects(p.Tree().FirstChild(byID(t, p, "p"))); len(r) != 3 {
+		t.Errorf("%d text boxes %v, want 3", len(r), r)
+	}
+}
