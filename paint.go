@@ -66,6 +66,8 @@ type scopeNode struct {
 	// clip
 	r   Rect
 	rad Radii
+	// shape, when set, clips to a shaped padding edge instead of r and rad.
+	shape *Path
 	// tag
 	role TagRole
 	alt  string
@@ -335,7 +337,9 @@ func (q *painter) pushScope(s *scopeNode) {
 		switch s.kind {
 		case scopeClip:
 			id := q.uid(s.node, partClip, 0)
-			if s.rad.IsZero() {
+			if s.shape != nil {
+				ok = l.PushClipPath(id, *s.shape, FillNonZero) == nil
+			} else if s.rad.IsZero() {
 				ok = l.PushClipRect(id, s.r) == nil
 			} else {
 				ok = l.PushClipRoundedRect(id, s.r, s.rad) == nil
@@ -372,9 +376,20 @@ func (q *painter) popOpen() {
 // ---- canvas ----
 
 func (q *painter) paintCanvas() {
-	w := math.Max(q.vpW, q.p.docW)
-	h := math.Max(q.vpH, q.p.docH)
+	w, h := q.canvasExtent()
 	q.paintCanvasIn(Rect{-q.sx, -q.sy, w, h})
+}
+
+// canvasExtent is how far the canvas background reaches: the viewport, or the
+// document when it is larger. The document's extent is the scrollable
+// overflow of the root unless the fragment index (built by queries) knows
+// better.
+func (q *painter) canvasExtent() (w, h float64) {
+	w, h = math.Max(q.vpW, q.p.docW), math.Max(q.vpH, q.p.docH)
+	if r := q.p.root; r != nil && r.scr != nil {
+		w, h = math.Max(w, r.scr.sw), math.Max(h, r.scr.sh)
+	}
+	return w, h
 }
 
 // paintCanvasIn paints the background propagated to the canvas over area.
@@ -401,7 +416,8 @@ func (q *painter) paintCanvasIn(area Rect) {
 		// A dark root with no background of its own paints the dark canvas
 		// colour over the whole canvas (CSS Color Adjust 1 section 2.2;
 		// Canvas is #121212 in the browser's dark scheme).
-		area := Rect{-q.sx, -q.sy, math.Max(q.vpW, p.docW), math.Max(q.vpH, p.docH)}
+		cw, ch := q.canvasExtent()
+		area := Rect{-q.sx, -q.sy, cw, ch}
 		q.l.SetNode(rn)
 		q.l.FillRect(q.uid(rn, partBackground, 900), area, SolidPaint(Color{R: 18.0 / 255, G: 18.0 / 255, B: 18.0 / 255, A: 1}))
 	}
@@ -836,6 +852,33 @@ func (q *painter) clipScope(parent *scopeNode, f *Fragment, x, y float64) *scope
 		r = q.snapRect(r.X, r.Y, r.W, r.H)
 	}
 	n := &scopeNode{parent: parent, kind: scopeClip, node: f.Node, r: r, rad: rad}
+	if f.clipX && f.clipY && shapedBox(st) {
+		if g := q.geomOf(f, x, y); g.shp != nil {
+			p := g.shp.clipPath(true)
+			if ps := &st.Paint; g.shp.corners && (ps.ClipMargin > 0 || ps.ClipMarginBox != AreaPadding) && st.OverflowX == OverflowClip && st.OverflowY == OverflowClip {
+				// overflow-clip-margin: the clip edge is the contour at the
+				// inset from the border edge to the clip edge (CSS Borders 4
+				// section 3.9.4).
+				var ins [4]float64
+				switch ps.ClipMarginBox {
+				case AreaBorder:
+				case AreaContent:
+					for i := range ins {
+						ins[i] = g.bw[i] + g.pad[i]
+					}
+				default:
+					ins = g.bw
+				}
+				for i := range ins {
+					ins[i] -= ps.ClipMargin
+				}
+				var pb PathBuilder
+				shapeContour(&pb, g.bb, g.shp.rad, g.shp.ks, ins)
+				p = pb.P
+			}
+			n.shape = &p
+		}
+	}
 	n.depth = 1
 	if parent != nil {
 		n.depth = parent.depth + 1
