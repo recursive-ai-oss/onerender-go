@@ -145,6 +145,9 @@ const (
 	ClipShapeURL
 )
 
+// maxPolygonPoints bounds the points of a polygon() shape.
+const maxPolygonPoints = 16384
+
 // BgLayer is one background layer.
 type BgLayer struct {
 	Image        BgImage
@@ -1230,6 +1233,11 @@ func parseClipPath(s string) *ClipShape {
 			if len(parts) > 0 && (parts[0] == "evenodd" || parts[0] == "nonzero") {
 				c.EvenOdd = parts[0] == "evenodd"
 				parts = parts[1:]
+			}
+			if len(parts) > maxPolygonPoints {
+				// An absurd point count is dropped as invalid instead of
+				// being walked at every paint.
+				return nil
 			}
 			for _, p := range parts {
 				if xy := fieldsTop(p); len(xy) == 2 {
