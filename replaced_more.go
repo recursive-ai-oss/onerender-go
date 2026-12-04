@@ -201,7 +201,7 @@ func parseNumbers(s string, max int) []float64 {
 // element: its style's, or for an svg without them its width and height
 // attributes, which are presentation attributes for the svg root (SVG 2
 // section 8.2), percentages included.
-func (p *Page) replacedSpecified(b *Box) (w, h Length) {
+func (p *Page) replacedSpecified(b *Box, vertical bool) (w, h Length) {
 	st := b.Style
 	w, h = st.Width, st.Height
 	if b.Node == NoNode || p.tree.nodes[b.Node].tag != "svg" {
@@ -218,11 +218,16 @@ func (p *Page) replacedSpecified(b *Box) (w, h Length) {
 		}
 		return Length{}
 	}
+	wa, ha := "width", "height"
+	if vertical {
+		// the lengths are those of the logical frame
+		wa, ha = ha, wa
+	}
 	if w.Kind == LengthAuto {
-		w = attr("width")
+		w = attr(wa)
 	}
 	if h.Kind == LengthAuto {
-		h = attr("height")
+		h = attr(ha)
 	}
 	return
 }

@@ -114,7 +114,37 @@ func (s *Style) frameView(m WritingMode) *Style {
 	if s.AspectRatio > 0 {
 		v.AspectRatio = 1 / s.AspectRatio
 	}
+	if m.flow() == flowVLR {
+		// The line-over side of a line is on the right in every vertical
+		// mode, but the frame of vertical-lr puts the block start, the frame's
+		// top, on the left: what rises above the baseline has to go the other
+		// way (CSS Writing Modes 4 section 6.2).
+		v.VerticalAlign = flipVerticalAlign(s.VerticalAlign)
+	}
 	return v
+}
+
+// flipVerticalAlign mirrors a vertical-align value across the baseline.
+func flipVerticalAlign(a VerticalAlign) VerticalAlign {
+	switch a.Kind {
+	case VerticalAlignSub:
+		a.Kind = VerticalAlignSuper
+	case VerticalAlignSuper:
+		a.Kind = VerticalAlignSub
+	case VerticalAlignTextTop:
+		a.Kind = VerticalAlignTextBottom
+	case VerticalAlignTextBottom:
+		a.Kind = VerticalAlignTextTop
+	case VerticalAlignTop:
+		a.Kind = VerticalAlignBottom
+	case VerticalAlignBottom:
+		a.Kind = VerticalAlignTop
+	case VerticalAlignLength:
+		if a.Length.Kind == LengthPx || a.Length.Kind == LengthPercent {
+			a.Length.Px, a.Length.Pct = -a.Length.Px, -a.Length.Pct
+		}
+	}
+	return a
 }
 
 // swapRec remembers a box whose style was replaced by a view.

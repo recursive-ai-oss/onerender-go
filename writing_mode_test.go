@@ -21,3 +21,15 @@ func TestVerticalChildOfHorizontal(t *testing.T) {
 	p := newTestPage(t, `<body style="margin:0"><div id=v style="writing-mode:vertical-rl;font:20px/20px Liberation Sans">ab<br>cd<br>ef</div><p id=h>x</p></body>`, 400, 300)
 	wantRect(t, p, "v", 0, 0, 60, 22.24609375)
 }
+
+// incVertical mixes the vertical writing modes into the generated documents:
+// after any edit the incremental layout must equal a full one.
+var incVertical = []string{
+	"writing-mode:vertical-rl", "writing-mode:vertical-lr", "writing-mode:horizontal-tb", "writing-mode:sideways-lr",
+	"writing-mode:vertical-rl;width:80px;height:140px", "writing-mode:vertical-lr;display:inline-block",
+}
+
+func TestIncrementalVertical(t *testing.T) {
+	knownBug(t, "mixing vertical-rl and vertical-lr boxes, an incremental layout differs from a full one (seed 6021 of the rl+lr mix)")
+	incrementalMode(t, 6000, true, incMode{extra: incVertical, root: true})
+}

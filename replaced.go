@@ -11,11 +11,25 @@ import (
 // loadReplaced reads the natural size of a replaced element (CSS Images 3
 // section 5; HTML Standard section 4.8.4 img).
 func (c *layoutCtx) replacedInfo(b *Box) *replacedInfo {
-	if b.replaced != nil {
+	if b.replaced == nil {
+		b.replaced = c.p.replacedInfoOf(b.Node)
+	}
+	if !c.frame.Vertical() {
 		return b.replaced
 	}
-	b.replaced = c.p.replacedInfoOf(b.Node)
-	return b.replaced
+	// A picture is not turned by a vertical writing mode, so in the logical
+	// frame its natural width is its natural height.
+	if b.replacedV == nil || b.replacedVSrc != b.replaced {
+		src := b.replaced
+		v := *src
+		v.w, v.h = src.h, src.w
+		v.hasW, v.hasH = src.hasH, src.hasW
+		if src.ratio > 0 {
+			v.ratio = 1 / src.ratio
+		}
+		b.replacedV, b.replacedVSrc = &v, src
+	}
+	return b.replacedV
 }
 
 // resource returns the bytes a url names: data: URLs are decoded in place,
@@ -247,7 +261,7 @@ func (c *layoutCtx) replacedSize(b *Box, e *edgeSet, cbW, cbH float64, cbHDef bo
 	bpH, bpV := e.bpH(), e.bpV()
 	var sw, sh float64
 	hasW, hasH := false, false
-	swl, shl := c.p.replacedSpecified(b)
+	swl, shl := c.p.replacedSpecified(b, c.frame.Vertical())
 	if v, ok := c.specifiedSizeW(swl, cbW, cbW >= 0); ok {
 		sw, hasW = contentFromSpecified(v, st, bpH), true
 	}

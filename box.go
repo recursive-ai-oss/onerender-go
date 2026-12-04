@@ -62,17 +62,21 @@ type Box struct {
 	intr       intrinsicCache
 	// iintr is the intrinsic width of a box that has its own frame, as its
 	// container sees it; intr is the one in the box's own frame.
-	iintr      intrinsicCache
-	cache      *layoutCache // made by the first layout of the box as a unit
-	cache2     *layoutCache // the layout before cache
-	pmk        uint32       // the fragment sweep that last visited the box
-	replaced   *replacedInfo
-	queued     bool
-	splitAfter bool   // an inline box continued after a block it contains
-	control    bool   // a form control, which a grid stretches in its area like a non-replaced box
-	fieldset   bool   // the box of a fieldset element, which makes its own formatting context
-	bars       barSet // the scrollbars the box showed in its last layout
-	ovProp     bool   // its overflow moved to the viewport
+	iintr    intrinsicCache
+	cache    *layoutCache // made by the first layout of the box as a unit
+	cache2   *layoutCache // the layout before cache
+	pmk      uint32       // the fragment sweep that last visited the box
+	replaced *replacedInfo
+	// replacedV is the natural size of a replaced box as a vertical frame sees
+	// it, made from replacedVSrc.
+	replacedV    *replacedInfo
+	replacedVSrc *replacedInfo
+	queued       bool
+	splitAfter   bool   // an inline box continued after a block it contains
+	control      bool   // a form control, which a grid stretches in its area like a non-replaced box
+	fieldset     bool   // the box of a fieldset element, which makes its own formatting context
+	bars         barSet // the scrollbars the box showed in its last layout
+	ovProp       bool   // its overflow moved to the viewport
 	// marker is the outside ::marker box of a list item; it sits outside the
 	// content box and takes no part in the flow.
 	marker *Box
