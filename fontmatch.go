@@ -608,7 +608,10 @@ type fontMetrics struct {
 	xHeight, capHeight           float64
 	underlinePos, underlineThick float64
 	zeroAdvance                  float64
-	spaceAdvance                 float64
+	// zeroMissing says the face has no glyph for "0", so zeroAdvance is the
+	// fallback of half an em.
+	zeroMissing  bool
+	spaceAdvance float64
 	// under says ascent and descent were swapped for a frame that puts the
 	// font's under side first (see layoutCtx.metricsFor).
 	under bool
@@ -662,8 +665,13 @@ func (ff *FontFace) metricsAt(size float64) fontMetrics {
 	if r.xHeight == 0 {
 		r.xHeight = size * 0.5
 	}
-	g := ff.Face.GlyphIndex('0')
-	r.zeroAdvance = float64(ff.Face.Advance(g)) * k
+	// CSS Values 4 section 6.1.1: when the width of "0" cannot be found the
+	// ch unit is taken as half an em.
+	if g := ff.Face.GlyphIndex('0'); g != 0 {
+		r.zeroAdvance = float64(ff.Face.Advance(g)) * k
+	} else {
+		r.zeroAdvance, r.zeroMissing = size*0.5, true
+	}
 	r.spaceAdvance = float64(ff.Face.Advance(ff.Face.GlyphIndex(' '))) * k
 	return r
 }

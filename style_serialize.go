@@ -136,6 +136,10 @@ func fillFontUnits(c *unitCtx, fonts *fontSet, st *Style, root bool) {
 		return
 	}
 	c.ex, c.ch, c.cap, c.ic, c.lh = m.xHeight, m.zeroAdvance, m.capHeight, ic, lh
+	if m.zeroMissing && st.WritingMode.Vertical() && st.TextOrientation == TextOrientationUpright {
+		// The fallback is a full em for text set upright.
+		c.ch = st.FontSize
+	}
 }
 
 // pxify rewrites every dimension whose unit depends on the font or the

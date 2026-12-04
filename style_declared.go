@@ -88,6 +88,9 @@ func declValueFor(name, value, longhand string, rtl bool, mode WritingMode) (str
 	if name == longhand {
 		return value, true
 	}
+	if v, ok := borderWidthDecl(name, value, longhand); ok {
+		return v, true
+	}
 	if physical, ok := logicalSizeName(name, mode); ok && physical == longhand {
 		return value, true
 	}
@@ -251,7 +254,9 @@ func fixDeclared(st *Style, cs *onehtml.ComputedStyle, parent *Style, styles *on
 			st.FontSizeAdjust = FontSizeAdjust{}
 		}
 	}
-	u := unitCtx{fs: st.FontSize, rootFs: rootSize, vw: vw, vh: vh, vertical: rootSt != nil && rootSt.WritingMode.Vertical()}
+	// vi and vb follow the writing mode of the element they are used on, as
+	// browsers resolve them (CSS Values 4 section 6.1.2 names the root element).
+	u := unitCtx{fs: st.FontSize, rootFs: rootSize, vw: vw, vh: vh, vertical: st.WritingMode.Vertical()}
 	if exch {
 		// lh needs the element's line height, and the root-prefixed forms the
 		// root element's; the other font units come from the page's font
@@ -261,6 +266,7 @@ func fixDeclared(st *Style, cs *onehtml.ComputedStyle, parent *Style, styles *on
 		reResolveLengths(st, cs, styles, n, u, hasExChUnit)
 		fixBackgroundExCh(st, cs, styles, n, u, dpr)
 	}
+	fixBorderWidths(st, cs, styles, n, u, dpr)
 	parseGridStyle(st, cs, styles, n, u)
 	fixClipSyntax(st, cs, styles, n)
 	if v := cs.Get("word-spacing"); fonts != nil && len(v) > 1 && v[len(v)-1] == '%' {
@@ -370,4 +376,68 @@ func clipSyntaxValid(v string) bool {
 		}
 	}
 	return true
+}
+
+// borderEdges names the sides in the order of Style.BorderWidth.
+var borderEdges = [4]string{"top", "right", "bottom", "left"}
+
+// borderWidthDecl reads the width a border declaration sets on the side the
+// longhand border-<side>-width names: the width of the border shorthands
+// (border, border-<side>) or the edge of border-width.
+func borderWidthDecl(name, value, longhand string) (string, bool) {
+	if len(longhand) < 14 || longhand[:7] != "border-" || longhand[len(longhand)-6:] != "-width" {
+		return "", false
+	}
+	side := longhand[7 : len(longhand)-6]
+	idx := -1
+	for i, e := range borderEdges {
+		if e == side {
+			idx = i
+		}
+	}
+	if idx < 0 {
+		return "", false
+	}
+	switch {
+	case name == "border-width":
+		if e, ok := expandEdges(value); ok {
+			return e[idx], true
+		}
+	case name == "border" || name == "border-"+side:
+		for _, t := range splitTokens(value) {
+			if c := t[0]; c >= '0' && c <= '9' || c == '.' || c == '+' || c == '-' || asciiLower(t) == "thin" || asciiLower(t) == "medium" || asciiLower(t) == "thick" || hasPrefix(asciiLower(t), "calc(") {
+				return t, true
+			}
+		}
+	}
+	return "", false
+}
+
+// fixBorderWidths reads border widths again where the cascade has already
+// rounded them to whole CSS pixels: at a device pixel ratio above one a
+// border floors to whole device pixels instead, so a width written as 1.5px
+// stays 1.5px at a ratio of two and 0.4px becomes one device pixel (the
+// snapping browsers apply to the layout they scale by the ratio).
+func fixBorderWidths(st *Style, cs *onehtml.ComputedStyle, styles *onehtml.Styles, n onehtml.Node, u unitCtx, dpr float64) {
+	if dpr == 1 || styles == nil {
+		return
+	}
+	for i, e := range borderEdges {
+		if !(st.BorderWidth[i] > 0) {
+			continue
+		}
+		v, ok := declaredValue(styles, n, cs, "border-"+e+"-width")
+		if !ok {
+			continue
+		}
+		switch asciiLower(v) {
+		case "thin":
+			continue
+		case "medium", "thick":
+			continue
+		}
+		if m, ok := evalMath(v, u); ok && m.dim == dimLength && m.v >= 0 {
+			st.BorderWidth[i] = snapBorder(m.v, dpr)
+		}
+	}
 }

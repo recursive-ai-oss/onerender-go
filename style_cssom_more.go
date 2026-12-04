@@ -191,6 +191,13 @@ func (p *Page) sizeKeywordText(id NodeID, pseudo, name, v string) string {
 		case "stretch", "-webkit-fill-available", "-moz-available":
 			return "stretch"
 		}
+	} else if ds := declaredWhere(p.styles, n, func(x string) bool { return x == name }); len(ds) > 0 {
+		// The cascade drops the prefixed alias of stretch altogether, so the
+		// declaration is read from the rule text.
+		switch asciiLower(trimSpace(ds[len(ds)-1].value)) {
+		case "-webkit-fill-available", "-moz-available":
+			return "stretch"
+		}
 	}
 	return v
 }
