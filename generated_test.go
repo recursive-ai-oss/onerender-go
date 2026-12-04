@@ -159,8 +159,10 @@ func TestFirstLetterAndFirstLine(t *testing.T) {
 		t.Errorf("first-line paragraph height = %v; the first line should be 40 and the rest 20 each", a.H)
 	}
 	tb := p.TextRects(textChild(t, p, "b"))
-	if len(tb) < 2 || tb[0].X < 20 {
-		t.Errorf("text of the floated first-letter paragraph starts at %v, want it right of the letter", tb)
+	// The letter is a text box of the node too (as when it is not floated);
+	// the rest of the text starts right of it.
+	if len(tb) < 3 || tb[0].X != 0 || tb[1].X < 20 {
+		t.Errorf("text of the floated first-letter paragraph starts at %v, want the letter first and the rest right of it", tb)
 	}
 }
 
