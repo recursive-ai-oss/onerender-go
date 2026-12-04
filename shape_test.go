@@ -147,3 +147,17 @@ func TestBorderShapeHugePolygon(t *testing.T) {
 		t.Errorf("%d items", l.Len())
 	}
 }
+
+// The cascade echoes an svg element's own transform attribute; one with units
+// must stay an attribute (where skewY(45deg) is an error), and only a rule's
+// transform is rewritten for the svg renderer.
+func TestSVGCascadeKeepsTransformAttribute(t *testing.T) {
+	p := newTestPage(t, `<style>#b{transform:rotate(10deg)}</style><svg width=50 height=50><rect id=a width=5 height=5 transform="skewY(45deg)"/><rect id=b width=5 height=5/></svg>`, 100, 100)
+	_, xa := p.svgCascade(byID(t, p, "a"))
+	if xa != "" {
+		t.Errorf("attribute transform rewritten to %q", xa)
+	}
+	if _, xb := p.svgCascade(byID(t, p, "b")); xb != "rotate(10)" {
+		t.Errorf("rule transform became %q", xb)
+	}
+}

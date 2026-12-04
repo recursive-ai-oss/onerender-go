@@ -337,7 +337,16 @@ func (p *Page) svgCascade(id NodeID) (string, string) {
 	if cs.Get("display") == "none" {
 		add("display", "none")
 	}
-	return b.String(), svgTransformAttr(cs.Get("transform"))
+	xf := trimSpace(cs.Get("transform"))
+	for _, a := range n.attrs {
+		// The cascade echoes the element's own transform attribute. That one
+		// keeps the attribute grammar, in which units are an error (CSS
+		// Transforms 1 section 15), so only a value a rule set is rewritten.
+		if a.Name == "transform" && trimSpace(a.Value) == xf {
+			xf = ""
+		}
+	}
+	return b.String(), svgTransformAttr(xf)
 }
 
 // svgTransformAttr turns a CSS transform into the unitless form of the
