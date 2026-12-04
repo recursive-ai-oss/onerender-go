@@ -628,8 +628,9 @@ func secondsText(v string) string {
 	return joinComma(parts)
 }
 
-// pseudoNodeOf returns the generated node of an element's ::before, ::after or
-// ::marker (colons optional), or NoNode.
+// pseudoNodeOf returns the generated node of an element's ::before, ::after,
+// ::marker, ::scroll-marker-group or ::scroll-marker (colons optional), or
+// NoNode.
 func (p *Page) pseudoNodeOf(id NodeID, pseudo string) NodeID {
 	switch strings.TrimLeft(pseudo, ":") {
 	case "before":
@@ -638,6 +639,10 @@ func (p *Page) pseudoNodeOf(id NodeID, pseudo string) NodeID {
 		return p.tree.PseudoNode(id, PseudoAfter)
 	case "marker":
 		return p.tree.PseudoNode(id, PseudoMarker)
+	case "scroll-marker-group":
+		return p.tree.PseudoNode(id, PseudoScrollMarkerGroup)
+	case "scroll-marker":
+		return p.tree.PseudoNode(id, PseudoScrollMarker)
 	}
 	return NoNode
 }
