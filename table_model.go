@@ -32,8 +32,11 @@ type tblCell struct {
 	// layout results
 	h, base float64
 	frag    *Fragment
-	valign  uint8 // 0 baseline, 1 top, 2 middle, 3 bottom
-	hidden  bool  // in collapsed columns only
+	// pend holds the positioned boxes of the cell that wait for its row, when
+	// the row is their containing block.
+	pend   []pendingPos
+	valign uint8 // 0 baseline, 1 top, 2 middle, 3 bottom
+	hidden bool  // in collapsed columns only
 
 	// vset says valign was read from the cell's style. It stays with the cell
 	// between layouts: a style change makes the model again.

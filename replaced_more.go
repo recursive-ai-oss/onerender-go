@@ -32,7 +32,8 @@ func (p *Page) isReplacedNode(id NodeID) bool {
 	case "progress", "meter":
 		return true
 	}
-	return false
+	_, _, ok := p.elementContentImage(id)
+	return ok
 }
 
 // imageInfo returns the natural size of the image an img element names,
@@ -133,6 +134,14 @@ func (p *Page) replacedInfoOf(id NodeID) *replacedInfo {
 			return &replacedInfo{w: c.w, h: c.h, hasW: true, hasH: true}
 		}
 		return &replacedInfo{w: 129, h: 16, hasW: true, hasH: true}
+	}
+	switch t.nodes[id].tag {
+	case "video", "iframe", "object":
+	default:
+		// An element replaced by its content image has that image's size.
+		if _, _, ok := p.elementContentImage(id); ok {
+			return p.imageInfo(id)
+		}
 	}
 	// video, iframe and object without content: 300 by 150. Only video
 	// keeps that shape when one side is set; frames and objects have no

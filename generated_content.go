@@ -34,6 +34,9 @@ type contentItem struct {
 	style string // counter style name
 	ref   string // target-counter, target-counters and target-text: the link, as written
 	name  string // target-counter(s): the counter name
+	// set holds the options of an image-set(): url is s of the first and the
+	// one drawn is chosen for the display.
+	set []BgImage
 }
 
 // parseContent reads a computed content value into its items. ok is false
@@ -168,6 +171,23 @@ func parseContent(s string) (items []contentItem, ok bool) {
 						}
 					}
 					items = append(items, contentItem{kind: contentURL, s: u})
+				case "image-set", "-webkit-image-set":
+					// CSS Images 4 section 2.4; an option that is not a url or
+					// has no readable type is left out.
+					var set []BgImage
+					for _, alt := range paintSplit(s[j+1:end], ',') {
+						im, good := parseImageSetOption(alt, Color{})
+						if !good {
+							return nil, false
+						}
+						if im.URL != "" {
+							set = append(set, im)
+						}
+					}
+					if len(set) == 0 {
+						return nil, false
+					}
+					items = append(items, contentItem{kind: contentURL, s: set[0].URL, set: set})
 				default:
 					return nil, false
 				}
@@ -420,4 +440,34 @@ func clampInt(v int) int {
 		return -lim
 	}
 	return v
+}
+
+// contentImage returns the image a url or image-set item draws for a display
+// of dpr device pixels per CSS px, and its density.
+func contentImage(it contentItem, dpr float64) (string, float64) {
+	if len(it.set) == 0 {
+		return it.s, 1
+	}
+	b := pickImageSet(it.set, dpr)
+	if !(b.Density > 0) {
+		return b.URL, 1
+	}
+	return b.URL, b.Density
+}
+
+// elementContentImage returns the image that replaces an element whose
+// content is a single image (CSS Generated Content 3 section 2: an element
+// with an image as its content value is a replaced element). Other values of
+// content have no effect on an element.
+func (p *Page) elementContentImage(id NodeID) (string, float64, bool) {
+	n := &p.tree.nodes[id]
+	if n.pseudo != PseudoNone || n.style == nil || n.style.Display == DisplayNone || n.style.Content == "" {
+		return "", 1, false
+	}
+	items, ok := parseContent(n.style.Content)
+	if !ok || len(items) != 1 || items[0].kind != contentURL {
+		return "", 1, false
+	}
+	u, d := contentImage(items[0], p.opts.DevicePixelRatio)
+	return u, d, true
 }

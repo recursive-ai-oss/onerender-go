@@ -54,3 +54,15 @@ func TestParseSrcset(t *testing.T) {
 		}
 	}
 }
+
+// An element whose content is an image is a replaced element of that image's
+// size, scaled by an image-set() resolution (CSS Generated Content 3
+// section 2, CSS Images 4 section 2.4). Other content leaves it alone.
+func TestContentImageReplacesElement(t *testing.T) {
+	p := newTestPage(t, `<body style="margin:0"><div id=a style="content:image-set(url(`+svg100x50+`) 0.5x)"></div><div id=b style="content:url(`+svg100x50+`)"></div><div id=c style="content:'x'"></div></body>`, 800, 600)
+	wantRect(t, p, "a", 0, 0, 200, 100)
+	wantRect(t, p, "b", 0, 100, 100, 50)
+	if r := rectOf(t, p, "c"); r.H > 30 || r.W != 800 {
+		t.Fatalf("c = %v, want an ordinary block", r)
+	}
+}

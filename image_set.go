@@ -128,6 +128,12 @@ func pickImageSet(c []BgImage, dpr float64) BgImage {
 // 4.8.4.3, width descriptors and sizes are not used).
 func (p *Page) imgSource(id NodeID) (string, float64) {
 	t := p.tree
+	if t.nodes[id].tag != "img" {
+		// An element whose content is an image draws that image.
+		if u, d, ok := p.elementContentImage(id); ok {
+			return u, d
+		}
+	}
 	src, _ := t.Attr(id, "src")
 	ss, ok := t.Attr(id, "srcset")
 	if !ok || trimSpace(ss) == "" {

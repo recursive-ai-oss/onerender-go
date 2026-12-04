@@ -274,3 +274,24 @@ func TestTableHeightGoesToAutoRowAndEmptyCellBaseline(t *testing.T) {
 	wantRect(t, p, "r2", 8, 72, 320, 96)
 	wantRect(t, p, "r3", 8, 168, 320, 64)
 }
+
+// A transformed row contains the fixed and absolute boxes of its cells: they
+// are placed against the row's box, not the viewport (CSS Transforms 1
+// section 2).
+func TestTableTransformedRowContainsFixedAndAbsolute(t *testing.T) {
+	p := newTestPage(t, tblCSS+`<div style="height:50px"></div><table style="border-spacing:0"><tr id=r style="transform:translateX(7px)"><td id=a><div class=c></div><div id=f style="position:fixed;left:10px;top:15px;width:5px;height:5px"></div><div id=s style="position:absolute;right:0;bottom:0;width:5px;height:5px"></div></td></tr></table>`, 800, 600)
+	wantRect(t, p, "r", 7, 50, 30, 20)
+	wantRect(t, p, "f", 17, 65, 5, 5)
+	wantRect(t, p, "s", 32, 65, 5, 5)
+	// Edited in place, the page still equals a fresh one.
+	id := byID(t, p, "r")
+	st := *p.Tree().Style(id)
+	st.Transform, st.ContainsFixed = "", false
+	p.Tree().SetStyle(id, &st)
+	p.Layout()
+	wantRect(t, p, "f", 10, 15, 5, 5)
+	fresh := newTestPage(t, tblCSS+`<div style="height:50px"></div><table style="border-spacing:0"><tr id=r><td id=a><div class=c></div><div id=f style="position:fixed;left:10px;top:15px;width:5px;height:5px"></div><div id=s style="position:absolute;right:0;bottom:0;width:5px;height:5px"></div></td></tr></table>`, 800, 600)
+	if got, want := dumpGeometry(p), dumpGeometry(fresh); got != want {
+		t.Errorf("relayout differs from a fresh layout:\n%s\nwant\n%s", got, want)
+	}
+}

@@ -177,6 +177,9 @@ type painter struct {
 	// context is a deeper one, until that context is collected.
 	ctxNode  NodeID
 	deferred map[NodeID][]deferredEnt
+	// p3 is set while the planes of a 3D rendering context are built: the
+	// stacking contexts that join it are set aside there.
+	p3 *ctx3D
 }
 
 // deferredEnt is a positioned or stacking box reached through its containing
@@ -471,6 +474,13 @@ func hasBackground(st *Style) bool {
 // paintContext paints the stacking context rooted at f whose parent's
 // border-box origin is (ox, oy) in the current space.
 func (q *painter) paintContext(f *Fragment, ox, oy float64, sc *scopeNode) {
+	q.paintCtx(f, ox, oy, sc, nil, nil)
+}
+
+// paintCtx paints a context. A plane of a 3D rendering context arrives with
+// its content already built and its accumulated matrix; cut, when it is not
+// empty, is the part of the plane to paint, in the plane's own space.
+func (q *painter) paintCtx(f *Fragment, ox, oy float64, sc *scopeNode, pl *plane3D, cut []vert3) {
 	if q.poll() {
 		return
 	}
@@ -483,6 +493,10 @@ func (q *painter) paintContext(f *Fragment, ox, oy float64, sc *scopeNode) {
 	x, y := ox+f.X, oy+f.Y
 	st := f.Box.Style
 	isRoot := f == q.rootFrag()
+	if pl == nil && q.p3 == nil && !isRoot && f.Kind == FragBox && preserves3D(st) {
+		q.paint3D(f, ox, oy, sc)
+		return
+	}
 	saveFloor, saveBase := q.floor, q.base
 	// Scopes of the element's own effects, outermost first (CSS Transforms
 	// 1, Compositing 1, Masking 1, Filter Effects 1).
@@ -505,11 +519,25 @@ func (q *painter) paintContext(f *Fragment, ox, oy float64, sc *scopeNode) {
 	l.SetNode(f.Node)
 	var cHasT, cPlain bool
 	cPlain = !isRoot
-	if q.p.anim != nil && !isRoot {
+	if pl != nil {
+		cPlain = false
+	}
+	if q.p.anim != nil && !isRoot && pl == nil {
 		persp := f.parent != nil && f.parent.Box != nil && f.parent.Kind == FragBox && f.parent.Box.Style.Paint.Perspective > 0
 		cPlain = !persp && !uses3D(st.Transform) && !st.Paint.BackfaceHidden
 	}
-	if !isRoot && st.Transform != "" {
+	if pl != nil {
+		if pl.m != identity4 {
+			if aff, flat := pl.m.flat(); flat {
+				push(ItemPushTransform, l.PushTransform(q.uid(f.Node, partEffect, 0), Matrix(aff)) == nil)
+			} else {
+				push(ItemPushTransform3D, l.PushTransform3D(q.uid(f.Node, partEffect, 0), Matrix3D(pl.m)) == nil)
+			}
+		}
+		if len(cut) >= 3 {
+			push(ItemPushClipPath, l.PushClipPath(q.uid(f.Node, partEffect, 4), clipPolygon(cut), FillNonZero) == nil)
+		}
+	} else if !isRoot && st.Transform != "" {
 		if q.paintHiddenBack(f, x, y) {
 			q.floor, q.base = saveFloor, saveBase
 			return
@@ -558,15 +586,19 @@ func (q *painter) paintContext(f *Fragment, ox, oy float64, sc *scopeNode) {
 		q.paintCanvas()
 	}
 
-	own := q.pool.getLists()
-	ops := q.pool.getOps()
-	saveCtx := q.ctxNode
-	q.ctxNode = f.Node
-	q.buildContext(f, ox, oy, sc, &ops, nil, own, true)
-	q.ctxNode = saveCtx
-	q.emitContext(ops, own)
-	q.pool.putOps(ops)
-	q.pool.putLists(own)
+	if pl != nil {
+		q.emitContext(pl.ops, pl.own)
+	} else {
+		own := q.pool.getLists()
+		ops := q.pool.getOps()
+		saveCtx := q.ctxNode
+		q.ctxNode = f.Node
+		q.buildContext(f, ox, oy, sc, &ops, nil, own, true)
+		q.ctxNode = saveCtx
+		q.emitContext(ops, own)
+		q.pool.putOps(ops)
+		q.pool.putLists(own)
+	}
 	q.setChain(nil)
 	q.floor, q.base = saveFloor, saveBase
 	for i := ne - 1; i >= 0; i-- {
@@ -1131,6 +1163,11 @@ func (q *painter) deeperContext(b *Box) NodeID {
 func (q *painter) addEnt(c *Fragment, px, py float64, sc *scopeNode, ls *scLists2) {
 	st := c.Box.Style
 	isSC := boxEstablishesStackingContext(c.Box)
+	if p3 := q.p3; p3 != nil && isSC && p3.count < maxPlanes3D && q.participant(c) {
+		p3.count++
+		p3.kids = append(p3.kids, kid3D{c, px, py, sc})
+		return
+	}
 	e := scEnt{f: c, ox: px, oy: py, z: st.ZIndex, order: q.order, sc: sc, pseudo: !isSC}
 	if !st.ZIndexSet || !isSC {
 		e.z = 0

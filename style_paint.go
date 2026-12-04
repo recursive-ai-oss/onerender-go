@@ -297,6 +297,11 @@ type PaintStyle struct {
 	Perspective       float64
 	PerspectiveOrigin [2]Length
 	BackfaceHidden    bool
+	// Preserve3D is transform-style: preserve-3d as computed. Whether it
+	// takes effect is decided where the element is painted: an element that
+	// clips, fades, filters, masks or blends flattens its children anyway
+	// (CSS Transforms 2 section 8.2).
+	Preserve3D bool
 	// TransformBox is the reference box of transform-origin: AreaBorder (also
 	// for view-box, fill-box and stroke-box on HTML elements), AreaPadding or
 	// AreaContent.
@@ -1611,6 +1616,7 @@ func parsePaintStyle(st *Style, get func(string) string, getPx func(string) stri
 	var poBuf [4]string
 	ps.PerspectiveOrigin[0], ps.PerspectiveOrigin[1] = parseOriginPair(appendSpaces(poBuf[:0], get("perspective-origin")), ps.PerspectiveOrigin[0], ps.PerspectiveOrigin[1])
 	ps.BackfaceHidden = get("backface-visibility") == "hidden"
+	ps.Preserve3D = get("transform-style") == "preserve-3d"
 	ps.ClipMargin, ps.ClipMarginBox = 0, AreaPadding
 	for _, w := range fieldsTop(getPx("overflow-clip-margin")) {
 		switch w {

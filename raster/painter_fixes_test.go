@@ -177,3 +177,43 @@ func TestOverflowClipMarginCornerRadius(t *testing.T) {
 		t.Fatalf("pixel just inside the clip corner = %v, want blue", got)
 	}
 }
+
+// Children of a preserve-3d element are ordered by depth, not by tree order
+// (CSS Transforms 2, 3D rendering contexts): the sibling that sits farther
+// back paints first even though it comes later in the document.
+func TestPreserve3DOrdersByDepth(t *testing.T) {
+	at := shot(t, `<div style="position:relative;width:100px;height:100px;transform-style:preserve-3d"><div style="position:absolute;width:100px;height:100px;background:#00f;transform:translateZ(-20px)"></div><div style="position:absolute;width:100px;height:100px;background:#0f0;transform:translateZ(0)"></div></div>`)
+	if got := at(50, 50); got != lime {
+		t.Fatalf("pixel = %v, want the nearer green plane", got)
+	}
+	flat := shot(t, `<div style="position:relative;width:100px;height:100px"><div style="position:absolute;width:100px;height:100px;background:#00f;transform:translateZ(-20px)"></div><div style="position:absolute;width:100px;height:100px;background:#0f0;transform:translateZ(0)"></div></div>`)
+	if got := flat(50, 50); got != lime {
+		t.Fatalf("flat pixel = %v, want the later green plane", got)
+	}
+	// The first element is the nearer one: preserved, it stays on top.
+	near := shot(t, `<div style="position:relative;width:100px;height:100px;transform-style:preserve-3d"><div style="position:absolute;width:100px;height:100px;background:#00f;transform:translateZ(10px)"></div><div style="position:absolute;width:100px;height:100px;background:#0f0;transform:translateZ(0)"></div></div>`)
+	if got := near(50, 50); got != blueC {
+		t.Fatalf("pixel = %v, want the nearer blue plane", got)
+	}
+}
+
+// Planes that cross are cut along the line where they meet, so each shows
+// in front where it is nearer.
+func TestPreserve3DSplitsCrossingPlanes(t *testing.T) {
+	at := shot(t, `<div style="position:relative;width:200px;height:200px;transform-style:preserve-3d"><div style="position:absolute;left:50px;top:50px;width:100px;height:100px;background:#f00;transform:rotateY(60deg)"></div><div style="position:absolute;width:200px;height:200px;background:#00f;transform:translateZ(0)"></div></div>`)
+	if got := at(85, 100); got != (color.NRGBA{255, 0, 0, 255}) {
+		t.Fatalf("near half = %v, want red", got)
+	}
+	if got := at(115, 100); got != blueC {
+		t.Fatalf("far half = %v, want blue", got)
+	}
+}
+
+// A child of a flat element is flattened into it even when a preserve-3d
+// element is above: only direct children join the context.
+func TestPreserve3DFlattensGrandchildren(t *testing.T) {
+	at := shot(t, `<div style="position:relative;width:100px;height:100px;transform-style:preserve-3d"><div style="position:absolute;width:100px;height:100px;background:#0f0;transform:translateZ(0)"><div style="position:absolute;width:100px;height:100px;background:#00f;transform:translateZ(-20px)"></div></div></div>`)
+	if got := at(50, 50); got != blueC {
+		t.Fatalf("pixel = %v, want the flattened child on top", got)
+	}
+}
