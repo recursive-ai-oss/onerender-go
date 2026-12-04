@@ -220,14 +220,21 @@ func (b *bitmapFace) decode(r *renderer, st bitmapStrike, g uint16) *bitmapGlyph
 }
 
 // drawBitmapGlyph draws a colour bitmap at pen position (px, py) for a font
-// size in CSS px.
-func (r *renderer) drawBitmapGlyph(bg *bitmapGlyph, px, py, size float64) {
+// size in CSS px. A face synthesised as italic shears the bitmap about the
+// baseline by slant; a synthesised bold leaves a bitmap alone, as in browsers.
+func (r *renderer) drawBitmapGlyph(bg *bitmapGlyph, px, py, size, slant float64) {
 	if !(bg.ppem > 0) {
 		return
 	}
 	k := size / bg.ppem
 	w, h := float64(bg.t.w), float64(bg.t.h)
 	dst := onerender.Rect{X: px + bg.bx*k, Y: py - bg.by*k, W: w * k, H: h * k}
+	if slant != 0 {
+		saved := r.st.m
+		r.st.m = oneimage.Matrix3x2{1, 0, -slant, 1, slant * py, 0}.Mul(saved)
+		r.devValid = false
+		defer func() { r.st.m, r.devValid = saved, false }()
+	}
 	r.drawTexture(bg.t, onerender.Rect{W: w, H: h}, dst, true, nil)
 }
 

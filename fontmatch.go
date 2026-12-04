@@ -714,3 +714,28 @@ func (c *fontChain) anyCovers(r rune) bool {
 	}
 	return false
 }
+
+// synthesis reports whether a run set in face for style st stands in for a
+// bold or an italic the face lacks, and the slant to give it (the tangent of
+// the angle; zero for none). CSS Fonts 4 section 5.1: bold is synthesised for
+// a requested weight of 600 or more from a face lighter than that, and an
+// oblique for an italic or oblique request from an upright face, unless
+// font-synthesis-weight or font-synthesis-style turns it off. A variable face
+// whose weight range reaches the request realises it without help.
+func (ff *FontFace) synthesis(st *Style) (bold bool, slant float64) {
+	if ff == nil {
+		return false, 0
+	}
+	if !st.FontNoSynthWeight && st.FontWeight >= 600 && ff.wMax < 600 {
+		bold = true
+	}
+	if !st.FontNoSynthStyle && ff.style == FontStyleNormal {
+		switch st.FontStyle {
+		case FontStyleItalic:
+			slant = 0.25
+		case FontStyleOblique:
+			slant = math.Tan(st.FontObliqueAngle * math.Pi / 180)
+		}
+	}
+	return bold, slant
+}

@@ -191,6 +191,9 @@ type GlyphRunSpec struct {
 	Text     string
 	RTL      bool
 	Blur     float64
+	// SynthBold and SynthSlant are the face synthesis of [RunData].
+	SynthBold  bool
+	SynthSlant float64
 	// Bounds is a conservative bound of the ink; when empty the list derives
 	// one from the pen positions and the size.
 	Bounds Rect
@@ -208,7 +211,7 @@ func (l *DisplayList) DrawGlyphRun(id ItemID, s GlyphRunSpec) error {
 	if len(l.glyphs)+n > ListMaxGlyphs || l.textUnits+len(s.Text) > ListMaxText {
 		return l.errf("%w: glyphs or text", ErrLimit)
 	}
-	if !okCoord(s.Size) || !okCoord(s.Origin[0]) || !okCoord(s.Origin[1]) || !okCoord(s.Blur) || !okRect(s.Bounds) {
+	if !okCoord(s.Size) || !okCoord(s.Origin[0]) || !okCoord(s.Origin[1]) || !okCoord(s.Blur) || !okCoord(s.SynthSlant) || !okRect(s.Bounds) {
 		return l.errf("%w: glyph run", ErrListRange)
 	}
 	for i := 0; i < n; i++ {
@@ -252,7 +255,7 @@ func (l *DisplayList) DrawGlyphRun(id ItemID, s GlyphRunSpec) error {
 		l.clusters = append(l.clusters, c)
 	}
 	l.textUnits += len(s.Text)
-	l.runs = append(l.runs, RunData{Face: s.Face, FaceIndex: fi, Size: s.Size, Origin: s.Origin, Color: s.Color, Text: s.Text, RTL: s.RTL, Blur: s.Blur, first: first, n: int32(n)})
+	l.runs = append(l.runs, RunData{Face: s.Face, FaceIndex: fi, Size: s.Size, Origin: s.Origin, Color: s.Color, Text: s.Text, RTL: s.RTL, Blur: s.Blur, SynthBold: s.SynthBold, SynthSlant: s.SynthSlant, first: first, n: int32(n)})
 	local := s.Bounds
 	if !(local.W > 0 && local.H > 0) && n > 0 {
 		x0, x1 := math.Inf(1), math.Inf(-1)
@@ -261,6 +264,11 @@ func (l *DisplayList) DrawGlyphRun(id ItemID, s GlyphRunSpec) error {
 		}
 		g := s.Size / 4
 		local = Rect{s.Origin[0] + x0 - g, s.Origin[1] - s.Size, x1 - x0 + s.Size + 2*g, 1.5 * s.Size}
+	}
+	if s.SynthBold || s.SynthSlant != 0 {
+		// Synthesis leans the ink by up to a slant of the size and fattens it.
+		g := s.Size/12 + math.Abs(s.SynthSlant)*s.Size
+		local = Rect{local.X - g, local.Y - s.Size/12, local.W + 2*g, local.H + s.Size/6}
 	}
 	if s.Blur > 0 {
 		g := 1.5 * s.Blur
@@ -276,6 +284,10 @@ func (l *DisplayList) DrawGlyphRun(id ItemID, s GlyphRunSpec) error {
 	h.f(s.Origin[1])
 	h.col(s.Color)
 	h.f(s.Blur)
+	if s.SynthBold {
+		h.u64(2)
+	}
+	h.f(s.SynthSlant)
 	if s.RTL {
 		h.u64(1)
 	}
