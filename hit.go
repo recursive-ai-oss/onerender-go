@@ -508,8 +508,8 @@ func (w *hitWalk) transformFor(f *Fragment, x, y float64) affine { return boxTra
 // for a border box at (x, y), in the space the box is in.
 func boxTransform(f *Fragment, x, y float64) affine {
 	st := f.Box.Style
-	_, _, rw, rh := boxTransformRef(f)
-	m, ok := parseTransform(st.Transform, rw, rh)
+	rx, ry, rw, rh := boxTransformRef(f)
+	m, ok := parseTransform(motionResolve(f, st, rx, ry, rw, rh), rw, rh)
 	if !ok {
 		return identityAffine
 	}

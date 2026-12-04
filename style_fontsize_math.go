@@ -136,7 +136,12 @@ func mathArgsText(text string, u unitCtx) (string, bool) {
 // function with a percentage, or a letter-spacing percentage.
 func dropsMath(name, value string) bool {
 	switch asciiLower(name) {
+	case "math-depth", "math-style":
+		return true
 	case "font-size", "text-indent":
+		if asciiLower(trimSpace(stripImportant(value))) == "math" {
+			return true
+		}
 		return strings.Contains(value, "%") && strings.Contains(value, "(")
 	case "letter-spacing":
 		return strings.HasSuffix(trimSpace(stripImportant(value)), "%")
@@ -224,4 +229,104 @@ func fixDroppedSpacing(st *Style, cs *onehtml.ComputedStyle, styles *onehtml.Sty
 	if f, ok := droppedLetterSpacingPercent(styles, n, cs); ok {
 		st.LetterSpacing = float64(f*st.FontSize) / 100
 	}
+}
+
+// mathScriptScale is the font-size factor of one math-depth step when the font
+// has no MATH table (MathML Core, the font-size property).
+const mathScriptScale = 0.71
+
+// fixMathDepth works out the inherited math-depth and math-style of st from
+// their declarations and sizes `font-size: math` by the change of depth since
+// the parent (MathML Core, the math-depth, math-style and font-size
+// properties). The font's own script scale-down percentage is not read.
+func fixMathDepth(st *Style, parent *Style, styles *onehtml.Styles, n onehtml.Node) {
+	var pd int
+	var pc bool
+	if parent != nil {
+		pd, pc = parent.MathDepth, parent.MathCompact
+	}
+	st.MathDepth, st.MathCompact = pd, pc
+	if styles == nil {
+		return
+	}
+	ds := declaredWhere(styles, n, func(x string) bool { return x == "math-depth" || x == "math-style" || x == "font-size" })
+	size := ""
+	for _, d := range ds {
+		v := asciiLower(trimSpace(d.value))
+		switch d.name {
+		case "math-style":
+			switch v {
+			case "compact":
+				st.MathCompact = true
+			case "normal", "initial":
+				st.MathCompact = false
+			case "inherit", "unset":
+				st.MathCompact = pc
+			}
+		case "math-depth":
+			switch {
+			case v == "initial":
+				st.MathDepth = 0
+			case v == "inherit" || v == "unset":
+				st.MathDepth = pd
+			case v == "auto-add":
+				// compact style inherited from the parent adds one level
+				st.MathDepth = pd
+				if pc {
+					st.MathDepth++
+				}
+			case strings.HasPrefix(v, "add(") && strings.HasSuffix(v, ")"):
+				if k, ok := parseSmallInt(v[4 : len(v)-1]); ok {
+					st.MathDepth = pd + k
+				}
+			default:
+				if k, ok := parseSmallInt(v); ok {
+					st.MathDepth = k
+				}
+			}
+		case "font-size":
+			size = v
+		}
+	}
+	if size != "math" || parent == nil {
+		return
+	}
+	f := parent.FontSize
+	delta := st.MathDepth - pd
+	if delta > maxMathDepth {
+		delta = maxMathDepth
+	} else if delta < -maxMathDepth {
+		delta = -maxMathDepth
+	}
+	for ; delta > 0; delta-- {
+		f = float64(f * mathScriptScale)
+	}
+	for ; delta < 0; delta++ {
+		f = float64(f / mathScriptScale)
+	}
+	st.FontSize = f
+}
+
+// parseSmallInt reads an optionally signed integer of at most six digits.
+func parseSmallInt(s string) (int, bool) {
+	s = trimSpace(s)
+	neg := false
+	if s != "" && (s[0] == '-' || s[0] == '+') {
+		neg = s[0] == '-'
+		s = s[1:]
+	}
+	if s == "" || len(s) > 6 {
+		return 0, false
+	}
+	n := 0
+	for i := 0; i < len(s); i++ {
+		if s[i] < '0' || s[i] > '9' {
+			return 0, false
+		}
+		n = n*10 + int(s[i]-'0')
+	}
+	if neg {
+		n = -n
+	}
+	return n, true
 }

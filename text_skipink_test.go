@@ -49,3 +49,19 @@ func TestUnderlineSkipsInkVertical(t *testing.T) {
 		t.Errorf("vertical underline drew %d pieces, want gaps", n)
 	}
 }
+
+// CSS Text Decoration 3 section 2: the underline of a block container
+// reaches its in-flow block children, and not a float inside it.
+func TestDecorationReachesBlockChildren(t *testing.T) {
+	line := func(inner string) int {
+		_, l := paintPage(t, `<div style="font:20px 'Liberation Sans';text-decoration:underline"><b style="display:none"></b>`+inner+`</div>`)
+		n, _ := decoRects(l)
+		return n
+	}
+	if n := line(`<p style="margin:0">abc</p>`); n != 1 {
+		t.Errorf("block child: %d lines, want 1", n)
+	}
+	if n := line(`<p style="margin:0;float:left">abc</p>`); n != 0 {
+		t.Errorf("float child: %d lines, want 0", n)
+	}
+}

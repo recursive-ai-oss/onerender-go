@@ -499,14 +499,38 @@ func (q *painter) paintShapedOutline(f *Fragment, g *boxGeom, st *Style, w, grow
 // flattenPath cuts a path into polylines; closed says whether each figure was
 // closed.
 func flattenPath(p Path) (figs [][]shapePt, closed []bool) {
+	figs, closed, _ = flattenPathTangents(p)
+	return figs, closed
+}
+
+// pathTangent holds the exact directions a curve leaves its first vertex and
+// arrives at its last; a zero vector means "use the chord", as for lines and
+// interior vertices.
+type pathTangent struct{ in, out shapePt }
+
+// flattenPathTangents is flattenPath that also returns, for every vertex, the
+// exact end tangents of the curve that starts or ends there. SVG joins curves
+// by those tangents, not by the first or last chord of the flattening.
+func flattenPathTangents(p Path) (figs [][]shapePt, closed []bool, tans [][]pathTangent) {
 	var cur []shapePt
+	var curT []pathTangent
 	ci := 0
 	flush := func(c bool) {
 		if len(cur) > 1 {
 			figs = append(figs, cur)
 			closed = append(closed, c)
+			tans = append(tans, curT)
 		}
-		cur = nil
+		cur, curT = nil, nil
+	}
+	// dir is the first non-degenerate direction among the points after a.
+	dir := func(a shapePt, rest ...shapePt) shapePt {
+		for _, q := range rest {
+			if d := q.sub(a); math.Hypot(d.x, d.y) > 1e-9 {
+				return d
+			}
+		}
+		return shapePt{}
 	}
 	var last shapePt
 	for _, v := range p.Verbs {
@@ -515,18 +539,27 @@ func flattenPath(p Path) (figs [][]shapePt, closed []bool) {
 			flush(false)
 			last = shapePt{p.Coords[ci], p.Coords[ci+1]}
 			cur = append(cur, last)
+			curT = append(curT, pathTangent{})
 			ci += 2
 		case VerbLine:
 			last = shapePt{p.Coords[ci], p.Coords[ci+1]}
 			cur = append(cur, last)
+			curT = append(curT, pathTangent{})
 			ci += 2
 		case VerbQuad:
 			c := shapePt{p.Coords[ci], p.Coords[ci+1]}
 			e := shapePt{p.Coords[ci+2], p.Coords[ci+3]}
+			if len(curT) > 0 {
+				curT[len(curT)-1].out = dir(last, c, e)
+			}
 			for i := 1; i <= 16; i++ {
 				t := float64(i) / 16
 				u := 1 - t
 				cur = append(cur, shapePt{u*u*last.x + 2*u*t*c.x + t*t*e.x, u*u*last.y + 2*u*t*c.y + t*t*e.y})
+				curT = append(curT, pathTangent{})
+			}
+			if d := dir(e, c, last); d != (shapePt{}) {
+				curT[len(curT)-1].in = shapePt{-d.x, -d.y}
 			}
 			last = e
 			ci += 4
@@ -534,12 +567,19 @@ func flattenPath(p Path) (figs [][]shapePt, closed []bool) {
 			c1 := shapePt{p.Coords[ci], p.Coords[ci+1]}
 			c2 := shapePt{p.Coords[ci+2], p.Coords[ci+3]}
 			e := shapePt{p.Coords[ci+4], p.Coords[ci+5]}
+			if len(curT) > 0 {
+				curT[len(curT)-1].out = dir(last, c1, c2, e)
+			}
 			for i := 1; i <= 24; i++ {
 				t := float64(i) / 24
 				u := 1 - t
 				cur = append(cur, shapePt{
 					u*u*u*last.x + 3*u*u*t*c1.x + 3*u*t*t*c2.x + t*t*t*e.x,
 					u*u*u*last.y + 3*u*u*t*c1.y + 3*u*t*t*c2.y + t*t*t*e.y})
+				curT = append(curT, pathTangent{})
+			}
+			if d := dir(e, c2, c1, last); d != (shapePt{}) {
+				curT[len(curT)-1].in = shapePt{-d.x, -d.y}
 			}
 			last = e
 			ci += 6
@@ -548,7 +588,7 @@ func flattenPath(p Path) (figs [][]shapePt, closed []bool) {
 		}
 	}
 	flush(false)
-	return figs, closed
+	return figs, closed, tans
 }
 
 // strokeMiterLimit is the miter limit of border-shape strokes (the initial
@@ -584,17 +624,27 @@ func strokePath(p Path, w float64) Path {
 	if !(w > 0) {
 		return pb.P
 	}
-	figs, closed := flattenPath(p)
+	figs, closed, tans := flattenPathTangents(p)
 	for fi, pts := range figs {
 		// drop repeats, and the closing repeat of a closed figure
 		clean := pts[:0:0]
-		for _, q := range pts {
+		ct := make([]pathTangent, 0, len(pts))
+		for k, q := range pts {
+			t := tans[fi][k]
 			if len(clean) == 0 || math.Hypot(q.x-clean[len(clean)-1].x, q.y-clean[len(clean)-1].y) > 1e-9 {
 				clean = append(clean, q)
+				ct = append(ct, t)
+			} else if t.in != (shapePt{}) {
+				ct[len(ct)-1].in = t.in
 			}
 		}
 		if closed[fi] && len(clean) > 2 && math.Hypot(clean[0].x-clean[len(clean)-1].x, clean[0].y-clean[len(clean)-1].y) < 1e-9 {
+			// the figure's last arrival joins its first departure
+			if ct[len(ct)-1].in != (shapePt{}) {
+				ct[0].in = ct[len(ct)-1].in
+			}
 			clean = clean[:len(clean)-1]
+			ct = ct[:len(ct)-1]
 		}
 		n := len(clean)
 		if n < 2 {
@@ -616,6 +666,13 @@ func strokePath(p Path, w float64) Path {
 			}
 			prev, v, next := clean[(i+n-1)%n], clean[i], clean[(i+1)%n]
 			d1, d2 := v.sub(prev).norm(), next.sub(v).norm()
+			// SVG joins curves by their exact end tangents.
+			if t := ct[i].in; t != (shapePt{}) {
+				d1 = t.norm()
+			}
+			if t := ct[i].out; t != (shapePt{}) {
+				d2 = t.norm()
+			}
 			cross := d1.x*d2.y - d1.y*d2.x
 			if math.Abs(cross) < 1e-9 {
 				continue

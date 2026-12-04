@@ -65,6 +65,7 @@ type FontFace struct {
 	aspects  [6]float64 // see aspect
 	gsubTags map[string]bool
 	halt     map[rune]float64 // see haltTrim
+	haltU    map[rune]float64 // see haltTrimUnits
 	m        onefont.Metrics
 	full, ps string // lower-case full and PostScript names, for local()
 }

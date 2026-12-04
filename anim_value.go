@@ -16,27 +16,28 @@ import (
 type valKind uint8
 
 const (
-	vkDiscrete   valKind = iota // flips at the midpoint
-	vkNumber                    // a real number
-	vkInteger                   // a number rounded after mixing
-	vkLength                    // a length or percentage
-	vkLengthPos                 // the same, never negative
-	vkColor                     // a colour
-	vkPair                      // a pair of lengths (border radii)
-	vkPosList                   // a list of two-value positions or sizes
-	vkShadow                    // box-shadow
-	vkTextShadow                // text-shadow
-	vkFilter                    // a filter function list
-	vkTransform                 // transform
-	vkTranslate                 // translate
-	vkRotate                    // rotate
-	vkScale                     // scale
-	vkAspect                    // aspect-ratio
-	vkTracks                    // grid-template-columns / rows
-	vkShape                     // clip-path basic shapes
-	vkVisibility                // visibility
-	vkWeight                    // font-weight, bounded 1..1000
-	vkPercent                   // font-stretch: a percentage
+	vkDiscrete     valKind = iota // flips at the midpoint
+	vkNumber                      // a real number
+	vkInteger                     // a number rounded after mixing
+	vkLength                      // a length or percentage
+	vkLengthPos                   // the same, never negative
+	vkColor                       // a colour
+	vkPair                        // a pair of lengths (border radii)
+	vkPosList                     // a list of two-value positions or sizes
+	vkShadow                      // box-shadow
+	vkTextShadow                  // text-shadow
+	vkFilter                      // a filter function list
+	vkTransform                   // transform
+	vkTranslate                   // translate
+	vkRotate                      // rotate
+	vkScale                       // scale
+	vkAspect                      // aspect-ratio
+	vkTracks                      // grid-template-columns / rows
+	vkShape                       // clip-path basic shapes
+	vkVisibility                  // visibility
+	vkWeight                      // font-weight, bounded 1..1000
+	vkPercent                     // font-stretch: a percentage
+	vkOffsetRotate                // offset-rotate
 )
 
 var valKinds = map[string]valKind{}
@@ -80,6 +81,9 @@ func init() {
 	set(vkVisibility, "visibility")
 	set(vkWeight, "font-weight")
 	set(vkPercent, "font-stretch")
+	set(vkOffsetRotate, "offset-rotate")
+	valKinds["offset-position"] = vkPosList
+	valKinds["offset-anchor"] = vkPosList
 }
 
 // discreteProps are properties that animate by flipping, and so take part in
@@ -861,6 +865,8 @@ func mixValues(name, a, b string, t float64, c animCtx) (string, bool) {
 		return animFilterText(r), true
 	case vkTransform:
 		return mixTransforms(a, b, t, c)
+	case vkOffsetRotate:
+		return mixOffsetRotate(a, b, t)
 	case vkTranslate, vkRotate, vkScale:
 		return mixIndividual(valKinds[name], a, b, t, c)
 	case vkAspect:
@@ -1406,4 +1412,40 @@ func mixOKLab(a, b string, t float64, cur string) (string, bool) {
 		out += " / " + fmtNum(math.Max(0, al))
 	}
 	return out + ")", true
+}
+
+// offsetRotateParts reads an offset-rotate value as its keyword ("auto" or
+// "" for a plain angle) and its angle in degrees; reverse is auto 180deg
+// (CSS Motion Path 1 section 2.5).
+func offsetRotateParts(s string) (kw string, deg float64, ok bool) {
+	for _, w := range animSplit(s, ' ') {
+		switch w {
+		case "auto":
+			kw = "auto"
+		case "reverse":
+			kw, deg = "auto", deg+180
+		default:
+			r, isAng := parseAngle(w)
+			if !isAng {
+				return "", 0, false
+			}
+			deg += r * 180 / math.Pi
+		}
+	}
+	return kw, deg, true
+}
+
+// mixOffsetRotate mixes two offset-rotate values as angles when both have the
+// auto keyword or neither does, and not at all otherwise.
+func mixOffsetRotate(a, b string, t float64) (string, bool) {
+	ka, da, ok1 := offsetRotateParts(a)
+	kb, db, ok2 := offsetRotateParts(b)
+	if !ok1 || !ok2 || ka != kb {
+		return "", false
+	}
+	r := fmtNum(lerp(da, db, t)) + "deg"
+	if ka == "auto" {
+		return "auto " + r, true
+	}
+	return r, true
 }
