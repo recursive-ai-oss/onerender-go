@@ -93,7 +93,7 @@ func parsePageContent(s string) (items []pcItem, ok bool) {
 				}
 				it := pcItem{kind: pcCounter, s: arg(0), arg: "decimal"}
 				if len(args) > 1 {
-					it.arg = asciiLower(arg(1))
+					it.arg = arg(1)
 				}
 				items = append(items, it)
 			case "counters":
@@ -106,7 +106,7 @@ func parsePageContent(s string) (items []pcItem, ok bool) {
 				}
 				it := pcItem{kind: pcCounters, s: arg(0), sep: sep, arg: "decimal"}
 				if len(args) > 2 {
-					it.arg = asciiLower(arg(2))
+					it.arg = arg(2)
 				}
 				items = append(items, it)
 			case "string":
@@ -248,6 +248,7 @@ type pageEval struct {
 	number, pages int
 	strs          map[string]string // string(name) per keyword: key name+"\x00"+keyword
 	counters      map[string]int
+	cs            *counterStyleSet
 }
 
 func (e *pageEval) counterValue(name string) int {
@@ -284,7 +285,7 @@ func evalPageContent(items []pcItem, e *pageEval, quotes string) string {
 			b.WriteString(it.s)
 		case pcCounter, pcCounters:
 			v := e.counterValue(it.s)
-			t, ok := counterValueText(v, it.arg)
+			t, ok := e.cs.text(v, it.arg)
 			if !ok {
 				t = strconv.Itoa(v)
 			}

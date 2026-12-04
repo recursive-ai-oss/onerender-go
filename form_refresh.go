@@ -47,7 +47,7 @@ func inheritedStyle(parent *Style) *Style {
 	s.FontOpticalNone, s.FontFeatures, s.FontVariations = parent.FontOpticalNone, parent.FontFeatures, parent.FontVariations
 	s.FontSizeAdjust = parent.FontSizeAdjust
 	s.FontCaps, s.FontNoSynthSmallCaps = parent.FontCaps, parent.FontNoSynthSmallCaps
-	s.TextSpacingTrim, s.TextBoxEdge = parent.TextSpacingTrim, parent.TextBoxEdge
+	s.TextSpacingTrim, s.TextBoxEdge, s.Emph = parent.TextSpacingTrim, parent.TextBoxEdge, parent.Emph
 	s.LineHeightNormal, s.LineHeight, s.LineHeightNumber = parent.LineHeightNormal, parent.LineHeight, parent.LineHeightNumber
 	s.LetterSpacing, s.WordSpacing = parent.LetterSpacing, parent.WordSpacing
 	s.TextIndent, s.TextAlign, s.Collapse, s.NoWrap = parent.TextIndent, parent.TextAlign, parent.Collapse, parent.NoWrap

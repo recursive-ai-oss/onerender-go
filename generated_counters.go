@@ -122,10 +122,24 @@ func isSymbolStyle(name string) bool {
 	return false
 }
 
-// counterValueText writes a counter value in a style, falling back to
-// decimal outside the style's range or for unknown styles (CSS Counter
-// Styles 3 section 2: fallback). ok is false for the style none.
+// counterValueText writes a counter value in a predefined style, falling back
+// to decimal outside the style's range or for unknown styles (CSS Counter
+// Styles 3 section 2: fallback). ok is false for the style none. Styles the
+// document defines with @counter-style go through [counterStyleSet.text].
 func counterValueText(n int, style string) (text string, ok bool) {
+	style = asciiLower(style)
+	if style == "none" {
+		return "", false
+	}
+	if t, ok := predefinedRepr(n, style); ok {
+		return t, true
+	}
+	return decimalText(n), true
+}
+
+// predefinedRepr writes n in a predefined style; ok is false when the style
+// is not predefined or cannot represent n.
+func predefinedRepr(n int, style string) (text string, ok bool) {
 	switch style {
 	case "none":
 		return "", false
@@ -155,7 +169,7 @@ func counterValueText(n int, style string) (text string, ok bool) {
 	}
 	def := counterStyles[style]
 	if def == nil || n < def.lo || n > def.hi {
-		return decimalText(n), true
+		return "", false
 	}
 	switch def.system {
 	case csNumeric:
@@ -201,7 +215,7 @@ func counterValueText(n int, style string) (text string, ok bool) {
 				return t.s, true
 			}
 		}
-		return decimalText(n), true
+		return "", false
 	}
 	var b strings.Builder
 	rest := n
@@ -215,7 +229,7 @@ func counterValueText(n int, style string) (text string, ok bool) {
 		}
 	}
 	if rest != 0 {
-		return decimalText(n), true
+		return "", false
 	}
 	return b.String(), true
 }
@@ -224,6 +238,11 @@ func decimalText(n int) string { return strconv.Itoa(n) }
 
 // markerSuffix is what follows the counter in a list marker.
 func markerSuffix(style string) string {
+	if isSymbolStyle(style) {
+		// Bullets and disclosure triangles are followed by one space (CSS
+		// Counter Styles 3 section 6.1).
+		return " "
+	}
 	if def := counterStyles[style]; def != nil {
 		return def.suffix
 	}

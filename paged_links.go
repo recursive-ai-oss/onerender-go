@@ -141,11 +141,11 @@ func (p *Page) targetText(owner NodeID, it contentItem) string {
 					if i > 0 {
 						out += it.sep
 					}
-					t, _ := counterValueText(v, it.style)
+					t, _ := p.cstyles.text(v, it.style)
 					out += t
 				}
 				if len(vals) == 0 {
-					out, _ = counterValueText(0, it.style)
+					out, _ = p.cstyles.text(0, it.style)
 				}
 				return out
 			}
@@ -154,7 +154,7 @@ func (p *Page) targetText(owner NodeID, it contentItem) string {
 			}
 		}
 	}
-	txt, _ := counterValueText(n, it.style)
+	txt, _ := p.cstyles.text(n, it.style)
 	return txt
 }
 

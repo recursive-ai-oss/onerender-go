@@ -207,6 +207,7 @@ func (p *Page) styleFrom(n onehtml.Node, cs *onehtml.ComputedStyle, parent NodeI
 	} else if ps != nil {
 		st.TextAutospace = ps.TextAutospace
 	}
+	st.Emph = emphasisOf(cs, ps, st.WritingMode.Vertical())
 	fixLineHeightNumber(st, cs, ps, p.styles, n)
 	fixMonospaceSize(st, cs, ps, p.styles, n)
 	fixDeclared(st, cs, ps, p.styles, n, p.fonts, p.exch, p.opts.DevicePixelRatio, p.opts.Width, p.opts.Height)

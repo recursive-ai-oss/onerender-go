@@ -168,6 +168,9 @@ func eqStyle(a, b *Style) bool {
 	if a.FontCaps != b.FontCaps {
 		return false
 	}
+	if a.Emph != b.Emph {
+		return false
+	}
 	if a.TextSpacingTrim != b.TextSpacingTrim {
 		return false
 	}
