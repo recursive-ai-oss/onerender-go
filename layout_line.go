@@ -549,7 +549,7 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 				over = math.Max(0, over-in.absorb)
 			}
 		}
-		if top+it.amt-over < minTop {
+		if over > 0 && top+it.amt-over < minTop {
 			minTop = top + it.amt - over
 		}
 		if top < minTop {
