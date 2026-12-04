@@ -79,3 +79,32 @@ func TestEmphasisVerticalSides(t *testing.T) {
 		}
 	}
 }
+
+// An initial letter follows the room ruby annotations take above the first
+// line, and a letter that rises above the line is covered by it instead of
+// pushing the text down (CSS Inline 3 section 5.1).
+func TestInitialLetterBesideRuby(t *testing.T) {
+	letterY := func(rt, kind string) (letter, line float64) {
+		p := newTestPage(t, `<style>body{margin:0}div{font:20px/24px Liberation Sans;width:300px}div::first-letter{initial-letter:3 `+kind+`;color:lime}rt{font-size:40px}</style><div>Abc <ruby id=r>xyz<rt>`+rt+`</rt></ruby><br>def<br>ghi<br>jkl</div>`, 400, 300)
+		l := NewDisplayList()
+		if err := p.Paint(l, PaintOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		for _, it := range l.All() {
+			if it.Kind == ItemGlyphRun && letter == 0 {
+				letter = it.Root.Y
+			}
+		}
+		return letter, rectOf(t, p, "r").Y
+	}
+	l0, _ := letterY("", "drop")
+	l1, r1 := letterY("X", "drop")
+	if l1 <= l0 || r1 <= 0 {
+		t.Errorf("drop: letter top with annotation %v, without %v; want lower", l1, l0)
+	}
+	_, r0 := letterY("", "raise")
+	_, r2 := letterY("X", "raise")
+	if r2-r0 > 49 {
+		t.Errorf("raise: text pushed down by %v beyond the annotation's own room", r2-r0)
+	}
+}
