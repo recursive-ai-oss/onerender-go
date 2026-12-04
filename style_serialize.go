@@ -300,10 +300,16 @@ func resolveText(name, v string, c unitCtx) string {
 			}
 		}
 	case "orphans", "widows":
+		if strings.Contains(v, "(") {
+			return v // a math function: resolved with the other numbers
+		}
 		if n, err := strconv.Atoi(v); err != nil || n < 1 {
 			return "2"
 		}
 	case "column-count":
+		if strings.Contains(v, "(") {
+			return v
+		}
 		if n, err := strconv.Atoi(v); v != "auto" && (err != nil || n < 1) {
 			return "auto"
 		}
