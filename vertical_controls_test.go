@@ -54,3 +54,22 @@ func TestUprightGlyphsPaintedOneByOne(t *testing.T) {
 		t.Errorf("glyph runs = %d, want 3", runs)
 	}
 }
+
+// justify-content: right moves the items of a column container in a sideways
+// writing mode to the physical right, which is its main-end side there (CSS
+// Box Alignment 3 section 5.1, CSS Writing Modes 4 section 6.2).
+func TestFlexJustifyRightInSidewaysColumn(t *testing.T) {
+	p := newTestPage(t, `<body style="margin:0"><div style="display:flex;flex-direction:column;width:200px;margin-left:-100px;writing-mode:sideways-lr;justify-content:right"><div id=i style="width:100px;height:100px"></div></div></body>`, 400, 400)
+	if r := rectOf(t, p, "i"); !near(r.X, 0) {
+		t.Errorf("item = %v, want it at x 0, against the container's right edge", r)
+	}
+}
+
+// Items with no baseline in a vertical-lr flex row line up on the left edge,
+// their line-under side, when the text is sideways.
+func TestFlexBaselineSynthesisVerticalLr(t *testing.T) {
+	p := newTestPage(t, `<body style="margin:0"><div style="display:flex;writing-mode:vertical-lr;text-orientation:sideways;align-items:baseline"><div id=a style="width:100px;height:50px"></div><div id=b style="width:50px;height:50px"></div></div></body>`, 400, 400)
+	if a, b := rectOf(t, p, "a"), rectOf(t, p, "b"); !near(a.X, b.X) {
+		t.Errorf("a = %v, b = %v, want the same left edge", a, b)
+	}
+}

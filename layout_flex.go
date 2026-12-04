@@ -887,6 +887,12 @@ func (fx *flexRun) itemBaselines(it *flexItem) (first, last float64) {
 	if f.hasBase {
 		return f.baseline, f.lastBase
 	}
+	if fx.c.frame.flow() == flowVLR && it.st.TextOrientation == TextOrientationSideways {
+		// An item with no baseline takes its line-under edge, which is the
+		// left side in vertical-lr: the block start of the frame (CSS Writing
+		// Modes 4 section 4.1, CSS Box Alignment 3 section 9.1).
+		return 0, 0
+	}
 	return f.H, f.H
 }
 
@@ -971,8 +977,7 @@ func (fx *flexRun) resolveContentKind(a Alignment, free float64, n int, mainAxis
 			k = AlignFlexStart
 		}
 	case AlignLeft, AlignRight:
-		horizontal := (mainAxis && fx.ax.row) || (!mainAxis && !fx.ax.row)
-		if !horizontal {
+		if !fx.physicallyHorizontal(mainAxis) {
 			k = fx.startToFlex(mainAxis)
 		} else if (k == AlignLeft) == physicalLeftIsFlexStart {
 			k = AlignFlexStart
@@ -1013,10 +1018,24 @@ func (fx *flexRun) resolveContentKind(a Alignment, free float64, n int, mainAxis
 // leftIsFlexStart reports whether the physical left edge is the flex-start
 // side of the axis; for vertical axes it is meaningless.
 func (fx *flexRun) leftIsFlexStart(mainAxis bool) bool {
+	rev := fx.ax.crossRev
 	if mainAxis {
-		return !fx.ax.mainRev
+		rev = fx.ax.mainRev
 	}
-	return !fx.ax.crossRev
+	if fl := fx.c.frame.flow(); fl != flowHorizontal {
+		// In a vertical frame the physical left-right axis is the frame's
+		// block axis, which runs rightward except in vertical-rl (CSS
+		// Writing Modes 4 section 6.2).
+		return rev == (fl == flowVRL)
+	}
+	return !rev
+}
+
+// physicallyHorizontal reports whether an axis of the container runs along
+// the physical left-right direction: the inline axis in a horizontal frame,
+// the block axis in a vertical one.
+func (fx *flexRun) physicallyHorizontal(mainAxis bool) bool {
+	return (mainAxis == fx.ax.row) == (fx.c.frame.flow() == flowHorizontal)
 }
 
 // startToFlex maps the keyword start of the container's writing mode to the
@@ -1127,9 +1146,9 @@ func (fx *flexRun) selfKind(it *flexItem, free float64) AlignKind {
 			k = AlignFlexEnd
 		}
 	case AlignLeft, AlignRight:
-		if fx.ax.row {
+		if !fx.physicallyHorizontal(false) {
 			k = fx.startToFlex(false)
-		} else if (k == AlignLeft) == !fx.ax.crossRev {
+		} else if (k == AlignLeft) == fx.leftIsFlexStart(false) {
 			k = AlignFlexStart
 		} else {
 			k = AlignFlexEnd
