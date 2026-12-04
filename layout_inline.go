@@ -610,11 +610,13 @@ func (c *layoutCtx) layoutAtomic(b *Box, it *item, in inlineIn) {
 	}
 	it.abase = e.mt + base
 	// In vertical lines with mixed or upright text the dominant baseline is
-	// central, and a box that has no baseline of its own is aligned by the
+	// central, and a control that has no baseline of its own is aligned by the
 	// centre of its margin box (CSS Writing Modes 4 section 4.1, CSS Inline 3
 	// section 4; observed in browsers for form controls).
 	mixed := (c.frame == WritingModeVerticalRl || c.frame == WritingModeVerticalLr) && st.TextOrientation != TextOrientationSideways
-	it.central, it.ownCentral = synth && mixed, !synth && mixed && b.Kind != BoxReplaced
+	// Only form controls are known to do so; an empty inline-block or a flex
+	// container keeps the bottom margin edge (observed in browsers).
+	it.central, it.ownCentral = synth && mixed && cc2 != nil, isCtl && !synth && mixed && b.Kind != BoxReplaced
 }
 
 // imageInputBaseline is where an image input without a picture and with
