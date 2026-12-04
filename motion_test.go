@@ -1,6 +1,9 @@
 package onerender
 
-import "testing"
+import (
+	"math"
+	"testing"
+)
 
 const motionPage = `<style>body{margin:0}#w{position:relative;width:300px;height:300px}
 #b{position:absolute;left:100px;top:100px;width:50px;height:50px;offset-rotate:0deg;%s}</style>
@@ -104,4 +107,51 @@ func FuzzMotionPath(f *testing.F) {
 			t.Fatalf("not deterministic: %v vs %v", a, b)
 		}
 	})
+}
+
+// offset-distance and offset-rotate animate by computed value: the box moves
+// along the path and turns without any new layout input.
+func TestMotionAnimates(t *testing.T) {
+	src := `<style>body{margin:0}@keyframes go{from{offset-distance:0px;offset-rotate:0deg}to{offset-distance:100px;offset-rotate:90deg}}
+#b{position:absolute;left:100px;top:100px;width:50px;height:20px;offset-path:ray(90deg);offset-position:auto;offset-anchor:left top;
+animation:go 1s linear both}</style><div id=b></div>`
+	p := newTestPage(t, "<!doctype html>"+src, 400, 400)
+	p.SetTime(0)
+	p.Layout()
+	if r := rectOf(t, p, "b"); r.X != 100 || r.W != 50 {
+		t.Fatalf("at 0: %+v", r)
+	}
+	p.SetTime(500)
+	p.Layout()
+	// Half way: 50 px along, turned 45 degrees about the top-left anchor.
+	r := rectOf(t, p, "b")
+	if math.Abs(r.X-(150-14.142136)) > 1e-3 && math.Abs(r.X-150) > 1e-3 {
+		t.Fatalf("at 500: %+v", r)
+	}
+	if r.H < 40 {
+		t.Fatalf("not turned at 500: %+v", r)
+	}
+	p.SetTime(1000)
+	p.Layout()
+	r = rectOf(t, p, "b")
+	if math.Abs(r.W-20) > 1e-3 || math.Abs(r.H-50) > 1e-3 {
+		t.Fatalf("at 1000 not turned a quarter: %+v", r)
+	}
+}
+
+func TestMixOffsetRotate(t *testing.T) {
+	c := animCtx{u: unitCtx{fs: 16, rootFs: 16, vw: 1000, vh: 800}}
+	for _, k := range []struct{ a, b, want string }{
+		{"0deg", "90deg", "45deg"},
+		{"auto", "auto 90deg", "auto 45deg"},
+		{"reverse", "auto", "auto 90deg"},
+	} {
+		got, ok := mixValues("offset-rotate", k.a, k.b, 0.5, c)
+		if !ok || got != k.want {
+			t.Errorf("%s -> %s = %q %v, want %q", k.a, k.b, got, ok, k.want)
+		}
+	}
+	if _, ok := mixValues("offset-rotate", "auto", "30deg", 0.5, c); ok {
+		t.Error("auto mixed with a plain angle")
+	}
 }

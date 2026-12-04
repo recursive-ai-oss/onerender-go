@@ -872,6 +872,10 @@ func (e *animEngine) derive(an *animNode, vals map[string]string) *Style {
 			dv.Field(i).Set(ov.Field(i))
 		}
 	}
+	// The offset path's spec is unexported, so the field walk cannot see it.
+	if !reflect.DeepEqual(over.motion, an.base0.motion) {
+		d.motion = over.motion
+	}
 	return d
 }
 
