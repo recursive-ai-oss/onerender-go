@@ -368,7 +368,12 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 			fbD[par] = fd
 		}
 	}
-	if st.LineHeightNormal {
+	// An annotation's normal line height comes from its own font alone: the
+	// fonts that fall back for single glyphs do not make it taller (observed
+	// in browsers: 10px for an annotation of 10px text in a font that lacks
+	// the annotation mark).
+	fallbackHeight := st.Display != DisplayRubyText
+	if st.LineHeightNormal && fallbackHeight {
 		rootA, rootD = math.Max(rootA, fbA[-1]), math.Max(rootD, fbD[-1])
 	}
 	if st.Emph.Mark != "" && hasContent {
@@ -401,7 +406,7 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		bst := it.st
 		p.m = c.metricsFor(bst)
 		p.a, p.d = leadingAD(p.m, lineHeightOf(bst, p.m))
-		if bst.LineHeightNormal {
+		if bst.LineHeightNormal && fallbackHeight {
 			p.a, p.d = math.Max(p.a, fbA[idx]), math.Max(p.d, fbD[idx])
 		}
 		if bst.Emph.Mark != "" {

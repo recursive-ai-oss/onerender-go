@@ -209,11 +209,16 @@ func (p *Page) styleFrom(n onehtml.Node, cs *onehtml.ComputedStyle, parent NodeI
 		st.TextAutospace = ps.TextAutospace
 	}
 	st.Emph = emphasisOf(cs, ps, st.WritingMode.Vertical())
-	if st.WritingMode == WritingModeVerticalRl || st.WritingMode == WritingModeVerticalLr {
-		// In vertical typographic mode the marks go to the side that left
-		// or right names, and the line's over side is the right one (CSS
-		// Text Decoration 4 section 3.2).
+	if st.WritingMode.Vertical() {
+		// With vertical lines the marks go to the side that left or right
+		// names (right by default), whichever of over and under is written
+		// (CSS Text Decoration 4 section 3.2; observed in browsers). The
+		// layout's over side is the right one, except in sideways-lr where
+		// the line's over side is the left.
 		st.Emph.Under = st.Emph.Left
+		if st.WritingMode == WritingModeSidewaysLr {
+			st.Emph.Under = !st.Emph.Left
+		}
 	}
 	fixLineHeightNumber(st, cs, ps, p.styles, n)
 	if p.dropDep {
@@ -235,6 +240,11 @@ func (p *Page) styleFrom(n onehtml.Node, cs *onehtml.ComputedStyle, parent NodeI
 	fixFlexBasis(st, cs, p.opts.Width, p.opts.Height)
 	applyHints(st, n, p.styles, p.opts.DevicePixelRatio)
 	applyNative(st, cs, n, p.styles)
+	if st.Display == DisplayRubyText && (ps == nil || ps.Display != DisplayRuby) {
+		// An annotation outside a ruby container, in an rtc for one, is
+		// ordinary inline text (observed in browsers).
+		st.Display = DisplayInline
+	}
 	if st.Display == DisplayRubyText && ps != nil {
 		// A ruby annotation is set at half the size of its base and centred
 		// over it (CSS Ruby 1 section 3.1; browsers' default sheets).
@@ -246,6 +256,9 @@ func (p *Page) styleFrom(n onehtml.Node, cs *onehtml.ComputedStyle, parent NodeI
 		}
 		if !authorSets(p.styles, n, propIs("text-align")) {
 			st.TextAlign = TextAlignCenter
+			if st.RubyStart {
+				st.TextAlign = TextAlignStart
+			}
 		}
 		if !authorSets(p.styles, n, propIs("line-height")) {
 			// Browsers' default sheets give annotations line-height:

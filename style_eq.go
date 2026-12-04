@@ -180,6 +180,9 @@ func eqStyle(a, b *Style) bool {
 	if a.RubyUnder != b.RubyUnder {
 		return false
 	}
+	if a.RubyStart != b.RubyStart {
+		return false
+	}
 	if a.TextSpacingTrim != b.TextSpacingTrim {
 		return false
 	}

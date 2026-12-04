@@ -56,8 +56,12 @@ func TestEmphasisVerticalSides(t *testing.T) {
 		{"vertical-rl", "over left", true},
 		{"vertical-rl", "under right", false},
 		{"vertical-rl", "under left", true},
-		{"vertical-lr", "left", true},
+		{"vertical-lr", "under left", true},
 		{"vertical-lr", "over right", false},
+		{"vertical-rl", "left", false},
+		{"sideways-lr", "", false},
+		{"sideways-lr", "over left", true},
+		{"sideways-rl", "under left", true},
 	} {
 		p := newTestPage(t, `<body style="margin:0"><p style="writing-mode:`+tc.mode+`;margin:20px;font:20px Liberation Sans;text-emphasis:filled circle;text-emphasis-position:`+tc.pos+`">ab</p></body>`, 300, 300)
 		l := NewDisplayList()
@@ -106,5 +110,34 @@ func TestInitialLetterBesideRuby(t *testing.T) {
 	_, r2 := letterY("X", "raise")
 	if r2-r0 > 49 {
 		t.Errorf("raise: text pushed down by %v beyond the annotation's own room", r2-r0)
+	}
+}
+
+// Ruby annotations: ruby-align: start keeps the narrower of base and
+// annotation at the column's start where the other values centre it, and
+// alternate or inter-character positions fall back to over, as in browsers.
+func TestRubyAlignAndPosition(t *testing.T) {
+	x := func(css string) (rt, base, under float64) {
+		p := newTestPage(t, `<style>body{margin:0;font:20px Liberation Sans}</style><div><ruby style="`+css+`"><span id=b>ab</span><rt id=t>xyzwvutsrq</rt></ruby></div>`, 400, 200)
+		return rectOf(t, p, "t").X, rectOf(t, p, "b").X, rectOf(t, p, "t").Y
+	}
+	_, bc, _ := x("")
+	_, bs, _ := x("ruby-align:start")
+	if bs != 0 || bc <= bs {
+		t.Errorf("base x: centred %v, start %v; want start 0 and centred right of it", bc, bs)
+	}
+	_, _, yo := x("")
+	_, _, yu := x("ruby-position:under")
+	_, _, ya := x("ruby-position:alternate under")
+	if yu <= yo || ya != yo {
+		t.Errorf("annotation y: over %v, under %v, alternate under %v", yo, yu, ya)
+	}
+}
+
+// An annotation outside a ruby container, as in an rtc, is plain inline text.
+func TestRubyTextOutsideRuby(t *testing.T) {
+	p := newTestPage(t, `<style>body{margin:0;font:20px Liberation Sans}</style><div id=d><ruby>a<rtc><rt id=t>x</rt></rtc></ruby></div>`, 400, 200)
+	if h := rectOf(t, p, "t").H; h < 20 {
+		t.Errorf("annotation in rtc is %v tall, want full-size inline text", h)
 	}
 }
