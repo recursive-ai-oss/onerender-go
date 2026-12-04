@@ -203,6 +203,16 @@ func (f *bfcState) edges(cbL, cbR, y0, y1 float64) (l, r float64) {
 	return
 }
 
+// shiftInitial moves the exclusion of an initial letter down by dy.
+func (f *bfcState) shiftInitial(dy float64) {
+	for i := range f.floats {
+		if f.floats[i].initial {
+			f.floats[i].y0 += dy
+			f.floats[i].y1 += dy
+		}
+	}
+}
+
 // clear returns the lowest bottom edge of the floats a clear value names, or
 // -Inf.
 func (f *bfcState) clearY(c Clear) float64 {

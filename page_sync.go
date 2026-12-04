@@ -247,6 +247,11 @@ func (p *Page) styleFrom(n onehtml.Node, cs *onehtml.ComputedStyle, parent NodeI
 		if !authorSets(p.styles, n, propIs("text-align")) {
 			st.TextAlign = TextAlignCenter
 		}
+		if !authorSets(p.styles, n, propIs("line-height")) {
+			// Browsers' default sheets give annotations line-height:
+			// normal whatever the base's line height is.
+			st.LineHeightNormal, st.LineHeightNumber, st.LineHeight = true, 0, 0
+		}
 	}
 	fixWebkitAlign(st, cs, ps, p.styles, n)
 	if st.TextAlign == TextAlignMatchParent {

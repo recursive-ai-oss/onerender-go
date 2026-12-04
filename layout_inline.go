@@ -930,11 +930,16 @@ func (c *layoutCtx) breakLines(b *Box, pa *para, in inlineIn, pf *para) inlineOu
 	trimmedTop, haveLast := false, false
 	var lastBase, lastH float64
 	var openStack []int
+	var initFrag *Fragment
+	letterAdj := false
 	placeFloat := func(box *Box, fy float64) {
 		if in.bfc == nil {
 			return
 		}
 		ff := c.layoutFloat(box, floatIn{bfc: in.bfc, cbL: in.x, cbR: in.x + in.w, y: fy, cbW: in.w, dir: in.dir, cbH: in.cbH, cbHDef: in.cbHDef})
+		if box.initialLetter {
+			initFrag = ff
+		}
 		out.lines = c.p.fpool.appendKid(out.lines, ff)
 	}
 	for i < len(pa.atoms) {
@@ -1031,6 +1036,25 @@ func (c *layoutCtx) breakLines(b *Box, pa *para, in inlineIn, pf *para) inlineOu
 						openStack = append(openStack[:0], openSave...)
 						continue
 					}
+				}
+			}
+			if first && !letterAdj && initFrag != nil && line.lead > 0 && in.bfc != nil {
+				// An initial letter aligns with the first line's own box, not
+				// with annotations over it (CSS Inline 3 section 5.1): the
+				// room they add above the line is room the letter uses, so a
+				// letter that rises above the line pushes the text down only
+				// by what the annotations do not cover, and one that does not
+				// moves down with them.
+				letterAdj = true
+				move := math.Min(real.initShift, line.lead)
+				if d := math.Max(real.initShift, line.lead) - real.initShift; d > 0 {
+					initFrag.absY += d
+					in.bfc.shiftInitial(d)
+				}
+				if move > 0 {
+					lineTop -= move
+					openStack = append(openStack[:0], openSave...)
+					continue
 				}
 			}
 			break
@@ -1348,6 +1372,9 @@ type lineResult struct {
 	baseline   float64 // from the line top
 	hasContent bool
 	deferred   []int // float atom indexes to place after the line
+	// lead is how far ruby annotations over the line's boxes push the
+	// strut's top below the line's top.
+	lead float64
 }
 
 // tabbedWidth returns the width of a text atom that holds tab characters

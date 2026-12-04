@@ -386,6 +386,7 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		rootA, rootD = emphasisRoom(rootA, rootD, strutM, st.Emph.Under, ext)
 	}
 	minTop, maxBot := -rootA, rootD
+	rubyTop := false
 	if !hasContent {
 		minTop, maxBot = 0, 0
 	}
@@ -551,6 +552,7 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		}
 		if over > 0 && top+it.amt-over < minTop {
 			minTop = top + it.amt - over
+			rubyTop = true
 		}
 		if top < minTop {
 			minTop = top
@@ -558,6 +560,12 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		if top+it.ah+under > maxBot {
 			maxBot = top + it.ah + under
 		}
+	}
+	if rubyTop && minTop < -rootA {
+		// The letter sits one pixel above where the line's own box starts:
+		// the annotation reaches that far into the base (see
+		// placeRubyColumn), and the letter follows it (observed in browsers).
+		res.lead = math.Max(0, -minTop-rootA-1)
 	}
 	lineH := maxBot - minTop
 	for _, h := range alignedH {
