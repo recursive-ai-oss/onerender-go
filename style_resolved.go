@@ -75,6 +75,11 @@ func (p *Page) resolvedValue(id NodeID, pseudo, name string, cs0 *onehtml.Comput
 			}
 		}
 	}
+	if v == "" && name == "text-indent" {
+		// The cascade drops a min(), max() or clamp() with a percentage; the typed
+		// style holds it (droppedMathIndent).
+		v = "0px"
+	}
 	if v == "" && !(len(name) > 2 && name[:2] == "--") {
 		return "", false
 	}
@@ -95,6 +100,11 @@ func (p *Page) resolvedValue(id NodeID, pseudo, name string, cs0 *onehtml.Comput
 				v = formatPx(st.FontSize)
 			case "text-indent":
 				v = lengthText(serializeLength(st.TextIndent), unitCtx{})
+				if v == "" && st.TextIndent.Kind == LengthCalc {
+					if ds := declaredWhere(p.styles, n, func(x string) bool { return x == "text-indent" }); len(ds) > 0 {
+						v, _ = mathArgsText(ds[len(ds)-1].value, unitCtx{fs: st.FontSize, rootFs: rfs})
+					}
+				}
 				if st.TextIndentHanging {
 					v += " hanging"
 				}

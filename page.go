@@ -129,6 +129,7 @@ type Page struct {
 	// flipped lists the scroll containers whose scrollbars changed in the
 	// layout pass under way.
 	flipped []*Box
+	dropDep bool        // some declaration is one the cascade drops and the typed style re-reads
 	exch    bool        // the document writes lengths in ex or ch somewhere
 	paged   *pagedState // set while the document is paginated
 	// unitVP, set while paginating, is the size viewport units resolve against.
