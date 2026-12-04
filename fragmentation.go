@@ -94,6 +94,9 @@ type Fragmenter struct {
 	// trail is margin below the last box that Balance counts toward its
 	// first guess but not toward what has to fit.
 	trail float64
+	// floats holds the strip extents of the floats in a columns strip, by
+	// top, so a cut can move a float that crosses a column end to the next.
+	floats []floatSpan
 
 	// groups holds the top offsets of the lines of each block that has
 	// break points between its lines.
@@ -653,6 +656,11 @@ type Cut struct {
 	Level BreakLevel
 	// Overflow is true when content stuck out past the fragmentainer.
 	Overflow bool
+	// Pushed is true when the cut falls before a float that did not fit
+	// in the room the fragmentainer had left, so the float starts the next
+	// one (CSS Fragmentation 3 section 3.2: a float that does not fit moves
+	// to the next fragmentainer).
+	Pushed bool
 }
 
 // Slice chooses the breaks for fragmentainers whose block sizes size(i)
@@ -682,7 +690,58 @@ func (fr *Fragmenter) Slice(size func(i int) float64, maxN int) []Cut {
 // because the size of a page depends on how many pages came before.
 func (fr *Fragmenter) Next(start, h float64, last bool) (cut Cut, next float64, done bool) {
 	cut, next, done, _ = fr.nextCursor(start, h, last, -1)
+	if !done && !last && len(fr.floats) > 0 && fr.kind == FragmentColumns {
+		cut, next = fr.pushFloat(cut, next, start, start+math.Max(h, 1))
+	}
 	return
+}
+
+// floatSpan is the strip extent of one float.
+type floatSpan struct{ top, bottom float64 }
+
+// pushFloat moves the cut up to the first float that starts inside the
+// fragmentainer but reaches past its end: the float does not fit in the
+// room left, so it and what follows start the next fragmentainer (CSS
+// Fragmentation 3 section 3.2; CSS Multi-column 1 section 5).
+func (fr *Fragmenter) pushFloat(cut Cut, next, start, limit float64) (Cut, float64) {
+	i := sort.Search(len(fr.floats), func(i int) bool { return fr.floats[i].top > start+fragEps })
+	reach := math.Max(cut.End, next)
+	for ; i < len(fr.floats) && fr.floats[i].top < reach-fragEps; i++ {
+		f := fr.floats[i]
+		if f.bottom > limit+fragEps && f.top < limit-fragEps {
+			cut.End, cut.Pushed, cut.Forced, cut.Overflow = f.top, true, false, false
+			return cut, f.top
+		}
+	}
+	return cut, next
+}
+
+// collectFloats records the strip extents of the floats under root, by top.
+// The walk is bounded by maxDepth.
+func (fr *Fragmenter) collectFloats(root *Fragment, maxDepth int) {
+	type item struct {
+		f     *Fragment
+		top   float64
+		depth int
+	}
+	stack := []item{{root, 0, 0}}
+	budget := 1 << 20
+	for len(stack) > 0 && budget > 0 {
+		it := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		for _, c := range it.f.Children {
+			budget--
+			ct := it.top + c.Y
+			if c.Kind == FragBox && c.Box != nil && c.Box.Style.Float != FloatNone && c.Box.Style.Position != PositionAbsolute && c.H > 0 {
+				fr.floats = append(fr.floats, floatSpan{ct, ct + c.H})
+				continue
+			}
+			if it.depth < maxDepth && len(c.Children) > 0 {
+				stack = append(stack, item{c, ct, it.depth + 1})
+			}
+		}
+	}
+	sort.SliceStable(fr.floats, func(i, j int) bool { return fr.floats[i].top < fr.floats[j].top })
 }
 
 // nextCursor is Next with a cursor: points before index from have already ended a
@@ -933,9 +992,54 @@ func (fr *Fragmenter) Balance(n int, limit float64) float64 {
 				lo = mid + 1
 			}
 		}
-		return lo * unit
+		return fr.stretchPastPushed(lo*unit, n, limit)
 	}
 	return math.Min(hiU*unit, limit)
+}
+
+// stretchPastPushed grows a balanced height while a float is pushed to the
+// next column, by the smallest amount that moves some column end past the
+// next break point or the float, as browsers stretch columns by the least
+// space shortage (CSS Multi-column 1 section 7). The result never exceeds
+// limit.
+func (fr *Fragmenter) stretchPastPushed(h float64, n int, limit float64) float64 {
+	if len(fr.floats) == 0 {
+		return h
+	}
+	for range 64 {
+		cuts := fr.Slice(func(int) float64 { return h }, n+1)
+		pushed := false
+		for _, c := range cuts {
+			pushed = pushed || c.Pushed
+		}
+		if !pushed {
+			return h
+		}
+		step := math.Inf(1)
+		for _, c := range cuts {
+			colLimit := c.Start + h
+			if c.Pushed {
+				for _, f := range fr.floats {
+					if f.top >= c.Start && f.top < colLimit && f.bottom > colLimit+fragEps {
+						step = math.Min(step, f.bottom-colLimit)
+					}
+				}
+			}
+			k := sort.Search(len(fr.points), func(i int) bool { return fr.points[i].End > colLimit+fragEps })
+			if k < len(fr.points) {
+				step = math.Min(step, fr.points[k].End-colLimit)
+			}
+		}
+		if math.IsInf(step, 1) || step <= 0 {
+			return h
+		}
+		step = math.Ceil(step*64) / 64
+		if h+step > limit {
+			return h
+		}
+		h += step
+	}
+	return h
 }
 
 // ApplyCuts rewrites a strip into one fragment list per cut: the children of

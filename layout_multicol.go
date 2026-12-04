@@ -289,6 +289,7 @@ func (c *layoutCtx) layoutMulticol(b *Box, boxFrag *Fragment, e *edgeSet, conten
 			continue
 		}
 		fr := CollectBreaks(root, FragmentColumns, c.lim.MaxBoxDepth)
+		fr.collectFloats(root, c.lim.MaxBoxDepth)
 		// The margin below the last child sits at the end of the last column,
 		// where a margin next to a fragmentainer edge is truncated (CSS
 		// Fragmentation 3 section 5.2; observed in browsers), so it does not
