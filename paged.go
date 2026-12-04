@@ -304,10 +304,13 @@ func (pg *paginator) context(i int, name string, blank bool) *PageBox {
 			margin[first], margin[second] = math.Max(0, rest/2), math.Max(0, rest/2)
 		case marginAuto[first]:
 			margin[first] = math.Max(0, rest-margin[second])
-		default:
-			// Over-constrained, or only the far margin is auto: the far margin
-			// takes what remains.
+		case marginAuto[second]:
 			margin[second] = math.Max(0, rest-margin[first])
+		default:
+			// Over-constrained: the page box is resized to fit its content
+			// box and margins (the containing block of the page is "resized").
+			pb.Size[axis] = margin[first] + margin[second] + pb.Border[first] + pb.Border[second] + pb.Padding[first] + pb.Padding[second] + used
+			size[axis] = pb.Size[axis]
 		}
 	}
 	pb.Margin = margin
