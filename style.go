@@ -314,6 +314,9 @@ const (
 	ContainLayout
 	ContainPaint
 	ContainStyle
+	// ContainInlineSize is inline-size containment: the box sizes its
+	// inline axis as if it had no content.
+	ContainInlineSize
 )
 
 // WebkitAlign is the -webkit-left, -webkit-center or -webkit-right keyword of

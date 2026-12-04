@@ -318,6 +318,11 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 	}
 
 	hSpec, hDef := c.heightSpec(b, &e, &in)
+	if !hDef && st.Contain&ContainSize != 0 && b.Kind != BoxReplaced && !isTableBox(b) {
+		// An automatic height under size containment is the height of an empty
+		// box (CSS Containment 2 section 3.1).
+		hSpec, hDef = 0, true
+	}
 	aspectH := false
 	if !hDef && st.AspectRatio > 0 && st.Height.Kind == LengthAuto && !in.hasFixedH && !in.autoH {
 		// aspect-ratio supplies the height when the width is definite (CSS

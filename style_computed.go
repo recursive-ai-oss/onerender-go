@@ -654,6 +654,8 @@ func containBits(v string) Containment {
 			b |= ContainPaint
 		case "style":
 			b |= ContainStyle
+		case "inline-size":
+			b |= ContainInlineSize
 		case "strict":
 			b |= ContainSize | ContainLayout | ContainPaint
 		case "content":

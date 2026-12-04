@@ -144,3 +144,21 @@ func TestPreservedTabsAreTextBoxesOfTheirOwn(t *testing.T) {
 		t.Errorf("%d text boxes %v, want 3", len(r), r)
 	}
 }
+
+func TestContainmentSizesAndFormats(t *testing.T) {
+	// Size containment gives an empty box's height; layout containment makes a
+	// formatting context, so a child's margin stays inside (CSS Containment 2).
+	p := newTestPage(t, `<body style="margin:0"><div id=a style="contain:size"><div style="height:50px"></div></div><div id=b style="contain:layout"><div style="margin-top:20px;height:10px"></div></div>`, 400, 300)
+	if a := rectOf(t, p, "a"); !near(a.H, 0) {
+		t.Errorf("size containment: height %v, want 0", a.H)
+	}
+	if b := rectOf(t, p, "b"); !near(b.H, 30) {
+		t.Errorf("layout containment: height %v, want 30", b.H)
+	}
+}
+
+func TestEnumAndInlineSizeContainmentParse(t *testing.T) {
+	if containBits("inline-size")&ContainInlineSize == 0 || containBits("strict")&ContainSize == 0 {
+		t.Error("contain keywords not read")
+	}
+}
