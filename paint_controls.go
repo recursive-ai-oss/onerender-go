@@ -107,11 +107,38 @@ func uniformRadii(r float64) Radii {
 }
 
 // accentOf is the control's accent colour: accent-color, else the default.
-func accentOf(st *Style) Color {
+func accentOf(st *Style, dark bool) Color {
 	if st.nat.hasAccent {
 		return st.nat.accent
 	}
+	if dark {
+		return rgb8(153, 200, 255)
+	}
 	return rgb8(0, 117, 255)
+}
+
+// Colours of the native faces in the dark scheme, as observed in Chrome: a
+// field is #3b3b3b inside a #858585 edge, a button #6b6b6b, marks and arrows
+// near white, and a disabled control is the same colour at a lower alpha.
+var (
+	darkField  = rgb8(0x3b, 0x3b, 0x3b)
+	darkEdge   = rgb8(0x85, 0x85, 0x85)
+	darkButton = rgb8(0x6b, 0x6b, 0x6b)
+)
+
+// fieldColors are the face and edge of a text field, a drop-down or a
+// checkbox or radio box at rest, in the control's colour scheme.
+func (c *faceCtx) fieldColors() (face, edge Color) {
+	if c.dark {
+		if c.off {
+			return rgba8(0x3b, 0x3b, 0x3b, 0.3), rgba8(0x85, 0x85, 0x85, 0.3)
+		}
+		return darkField, darkEdge
+	}
+	if c.off {
+		return rgba8(239, 239, 239, 0.3), rgba8(118, 118, 118, 0.3)
+	}
+	return rgb8(255, 255, 255), rgb8(118, 118, 118)
 }
 
 func isLight(c Color) bool {
@@ -127,6 +154,9 @@ type faceCtx struct {
 	idx    int
 	off    bool
 	active bool
+	// dark is set when the control's used colour scheme is dark (CSS Color
+	// Adjust 1 section 2.1): the faces take the browser's dark colours.
+	dark bool
 	// turned is set while a face is drawn in the turned frame of a control of
 	// a vertical writing mode (see turnedFace); pw and ph are the control's
 	// physical size.
@@ -232,7 +262,7 @@ func (q *painter) paintNative(f *Fragment, g *boxGeom, st *Style) bool {
 	default:
 		return false
 	}
-	fc := &faceCtx{q: q, node: node, st: st, g: g, off: p.Disabled(node)}
+	fc := &faceCtx{q: q, node: node, st: st, g: g, off: p.Disabled(node), dark: usedDarkScheme(st.ColorScheme, p.opts.DarkScheme)}
 	fc.active = p.in().active == node
 	bb := g.bb
 	switch c.kind {
@@ -242,6 +272,9 @@ func (q *painter) paintNative(f *Fragment, g *boxGeom, st *Style) bool {
 		if fc.off {
 			face, edge = rgba8(235, 235, 235, 0.35), rgba8(118, 118, 118, 0.3)
 		}
+		if fc.dark {
+			face, edge = fc.fieldColors()
+		}
 		fc.rrect(bb, 2, face)
 		fc.ring(bb, 2, 1, edge)
 		return true
@@ -250,6 +283,9 @@ func (q *painter) paintNative(f *Fragment, g *boxGeom, st *Style) bool {
 		face, edge := rgb8(255, 255, 255), rgb8(118, 118, 118)
 		if fc.off {
 			face, edge = rgba8(239, 239, 239, 0.3), rgba8(118, 118, 118, 0.3)
+		}
+		if fc.dark {
+			face, edge = fc.fieldColors()
 		}
 		fc.rrect(bb, 2, face)
 		fc.ring(bb, 2, 1, edge)
@@ -262,6 +298,15 @@ func (q *painter) paintNative(f *Fragment, g *boxGeom, st *Style) bool {
 			face, edge = rgba8(226, 226, 226, 0.6), rgba8(118, 118, 118, 0.3)
 		case fc.active:
 			face = rgb8(245, 245, 245)
+		}
+		if fc.dark {
+			face, edge = darkButton, darkButton
+			switch {
+			case fc.off:
+				face, edge = rgba8(0x6b, 0x6b, 0x6b, 0.38), rgba8(0x6b, 0x6b, 0x6b, 0.38)
+			case fc.active:
+				face, edge = rgb8(0x7b, 0x7b, 0x7b), rgb8(0x7b, 0x7b, 0x7b)
+			}
 		}
 		fc.rrect(bb, 3, face)
 		fc.ring(bb, 3, 1, edge)
@@ -298,13 +343,19 @@ func (q *painter) paintNativeAfter(f *Fragment, g *boxGeom, st *Style) {
 	if c == nil {
 		return
 	}
-	fc := &faceCtx{q: q, node: node, st: st, g: g, off: q.p.Disabled(node), idx: 64}
+	fc := &faceCtx{q: q, node: node, st: st, g: g, off: q.p.Disabled(node), idx: 64, dark: usedDarkScheme(st.ColorScheme, q.p.opts.DarkScheme)}
 	bb := g.bb
 	switch c.kind {
 	case ckSelectMenu:
 		col := rgb8(16, 16, 16)
 		if fc.off {
 			col = rgb8(165, 165, 165)
+		}
+		if fc.dark {
+			col = rgb8(0xeb, 0xeb, 0xeb)
+			if fc.off {
+				col = rgba8(0xeb, 0xeb, 0xeb, 0.4)
+			}
 		}
 		fc.turnedFace(bb, func(bb Rect) {
 			r := bb.X + bb.W
@@ -317,6 +368,9 @@ func (q *painter) paintNativeAfter(f *Fragment, g *boxGeom, st *Style) {
 		}
 		r, b := bb.X+bb.W, bb.Y+bb.H
 		col := rgb8(102, 102, 102)
+		if fc.dark {
+			col = rgb8(0xa5, 0xa5, 0xa5)
+		}
 		fc.stroke([][2]float64{{r - 3.5, b - 9.5}, {r - 9.5, b - 3.5}}, 1, col)
 		fc.stroke([][2]float64{{r - 3.5, b - 5.5}, {r - 5.5, b - 3.5}}, 1, col)
 	}
@@ -327,7 +381,7 @@ func (c *faceCtx) checkbox(ctl *ctl, bb Rect) {
 	r := Rect{bb.X + (bb.W-size)/2, bb.Y + (bb.H-size)/2, size, size}
 	k := size / 13
 	on := ctl.checked || ctl.indet
-	accent := accentOf(c.st)
+	accent := accentOf(c.st, c.dark)
 	switch {
 	case c.off && on:
 		accent = rgb8(209, 209, 209)
@@ -340,6 +394,9 @@ func (c *faceCtx) checkbox(ctl *ctl, bb Rect) {
 		if c.off {
 			face, edge = rgb8(248, 248, 248), rgb8(209, 209, 209)
 		}
+		if c.dark {
+			face, edge = c.fieldColors()
+		}
 		c.rrect(r, 2*k, edge)
 		c.rrect(Rect{r.X + k, r.Y + k, r.W - 2*k, r.H - 2*k}, math.Max(0, 2*k-k), face)
 		return
@@ -350,6 +407,9 @@ func (c *faceCtx) checkbox(ctl *ctl, bb Rect) {
 		mark = rgb8(237, 237, 237)
 	case isLight(accent):
 		mark = rgb8(0, 0, 0)
+	}
+	if c.dark && !c.off && isLight(accent) {
+		mark = darkField
 	}
 	if ctl.indet {
 		c.rrect(Rect{r.X + 3*k, r.Y + 5.5*k, 7 * k, 2 * k}, 0, mark)
@@ -364,10 +424,13 @@ func (c *faceCtx) radio(ctl *ctl, bb Rect) {
 	r := Rect{bb.X + (bb.W-size)/2, bb.Y + (bb.H-size)/2, size, size}
 	k := size / 13
 	face, edge := rgb8(255, 255, 255), rgb8(118, 118, 118)
-	dot := accentOf(c.st)
+	dot := accentOf(c.st, c.dark)
 	if c.off {
 		face, edge = rgb8(248, 248, 248), rgb8(209, 209, 209)
 		dot = rgb8(209, 209, 209)
+	}
+	if c.dark {
+		face, edge = c.fieldColors()
 	}
 	if ctl.checked {
 		edge = dot
@@ -376,7 +439,7 @@ func (c *faceCtx) radio(ctl *ctl, bb Rect) {
 	c.rrect(r, size/2, edge)
 	c.rrect(in(k), size/2-k, face)
 	if ctl.checked {
-		c.rrect(in(3*k), size/2-3*k, rgb8(255, 255, 255))
+		c.rrect(in(3*k), size/2-3*k, face)
 		c.rrect(in((13-7)/2*k), 3.5*k, dot)
 	}
 }
@@ -405,7 +468,7 @@ func (c *faceCtx) partRel(part string, bb Rect) (Rect, bool) {
 }
 
 func (c *faceCtx) rangeFace(bb Rect) {
-	accent := accentOf(c.st)
+	accent := accentOf(c.st, c.dark)
 	fill, track, edge := accent, rgb8(239, 239, 239), rgb8(178, 178, 178)
 	if c.off {
 		fill, track, edge = rgb8(203, 203, 203), rgb8(250, 250, 250), rgb8(210, 210, 210)
@@ -465,7 +528,7 @@ func (c *faceCtx) progress(bb Rect) {
 	q.l.SetNode(c.node)
 	if q.l.PushClipRoundedRect(q.uid(c.node, partControl, c.idx), bb, uniformRadii(rad)) == nil {
 		c.idx++
-		c.rrect(Rect{x, bb.Y, w, bb.H}, 0, accentOf(c.st))
+		c.rrect(Rect{x, bb.Y, w, bb.H}, 0, accentOf(c.st, c.dark))
 		q.l.PopClip()
 	}
 }
