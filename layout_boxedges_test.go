@@ -1,6 +1,9 @@
 package onerender
 
-import "testing"
+import (
+	"fmt"
+	"testing"
+)
 
 func TestRTLBoxEdgesSitOnTheirPhysicalSide(t *testing.T) {
 	// A right-to-left inline box keeps its start edge (margin, border,
@@ -160,5 +163,42 @@ func TestContainmentSizesAndFormats(t *testing.T) {
 func TestEnumAndInlineSizeContainmentParse(t *testing.T) {
 	if containBits("inline-size")&ContainInlineSize == 0 || containBits("strict")&ContainSize == 0 {
 		t.Error("contain keywords not read")
+	}
+}
+
+func TestBoxDecorationBreakCloneInline(t *testing.T) {
+	// With box-decoration-break: clone every line of a wrapped inline box
+	// carries its margin, border and padding on both sides, and the lines
+	// break as if the start edge had to fit (CSS Fragmentation 3 section 5.3;
+	// observed in browsers).
+	const html = `<body style="margin:0;font:16px/20px 'Liberation Sans'"><p style="width:150px;margin:0"><span id=%s style="padding:0 10px;border:3px solid;margin:0 6px;box-decoration-break:%s">Lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod tempor</span></p>`
+	slice := newTestPage(t, fmt.Sprintf(html, "s", "slice"), 400, 300)
+	clone := newTestPage(t, fmt.Sprintf(html, "s", "clone"), 400, 300)
+	sr, cr := slice.Rects(byID(t, slice, "s")), clone.Rects(byID(t, clone, "s"))
+	if len(cr) != 6 {
+		t.Fatalf("clone: %d line boxes %v, want 6", len(cr), cr)
+	}
+	for k, r := range cr {
+		if !near(r.X, 6) {
+			t.Errorf("clone line %d starts at %v, want 6 (the margin)", k, r.X)
+		}
+	}
+	if len(sr) != 5 || !near(sr[1].X, 0) {
+		t.Errorf("slice: %v, want 5 lines with later ones at x 0", sr)
+	}
+}
+
+func TestBoxDecorationBreakCloneInColumns(t *testing.T) {
+	// A cloned block cut by a column draws its top and bottom edges in every
+	// column, so each column holds less of what is inside it.
+	p := newTestPage(t, `<body style="margin:0"><div style="column-count:2;width:300px;column-gap:10px;column-fill:auto;height:50px"><div id=a style="box-decoration-break:clone;padding:5px;border:2px solid"><div id=b style="height:120px"></div></div></div>`, 400, 300)
+	b := p.Rects(byID(t, p, "b"))
+	if len(b) != 4 {
+		t.Fatalf("inner box in %d columns %v, want 4", len(b), b)
+	}
+	for k, r := range b[:3] {
+		if !near(r.H, 36) {
+			t.Errorf("column %d holds %v of the inner box, want 36 (50 less both edges)", k, r.H)
+		}
 	}
 }

@@ -31,7 +31,8 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 	if pa.blockSt != nil {
 		st = pa.blockSt
 	}
-	A := pa.atoms[i:end]
+	orig := pa.atoms[i:end]
+	A, pre, _ := cloneEdges(pa, orig, *openStack)
 	res := lineResult{}
 	rtl := st.Direction == DirectionRTL
 	if st.Bidi == UnicodeBidiPlaintext {
@@ -300,7 +301,9 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 			}
 			note(a.item, x0b, x1b)
 		case aClose:
-			closedHere[it.box] = true
+			if !a.synth {
+				closedHere[it.box] = true
+			}
 			x0b, x1b := xs[k], xs[k]+w[k]
 			if it.st != nil && it.st.Direction == DirectionRTL {
 				x0b += it.endMargin()
@@ -786,13 +789,13 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 			out.lines = c.p.fpool.appendKid(out.lines, ff)
 			continue
 		}
-		res.deferred = append(res.deferred, k+i)
+		res.deferred = append(res.deferred, k-pre+i)
 	}
 	// Open boxes carried to the next line.
-	for k := range A {
-		switch A[k].kind {
+	for k := range orig {
+		switch orig[k].kind {
 		case aOpen:
-			*openStack = append(*openStack, A[k].item)
+			*openStack = append(*openStack, orig[k].item)
 		case aClose:
 			if n := len(*openStack); n > 0 {
 				*openStack = (*openStack)[:n-1]
