@@ -616,7 +616,7 @@ func (c *layoutCtx) layoutAtomic(b *Box, it *item, in inlineIn) {
 	mixed := (c.frame == WritingModeVerticalRl || c.frame == WritingModeVerticalLr) && st.TextOrientation != TextOrientationSideways
 	// Only form controls are known to do so; an empty inline-block or a flex
 	// container keeps the bottom margin edge (observed in browsers).
-	it.central, it.ownCentral = synth && mixed && cc2 != nil, isCtl && !synth && mixed && b.Kind != BoxReplaced
+	it.central, it.ownCentral = synth && mixed && cc2 != nil, !synth && mixed && cc2 != nil && b.Kind != BoxReplaced
 }
 
 // imageInputBaseline is where an image input without a picture and with
