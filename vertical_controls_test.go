@@ -73,3 +73,20 @@ func TestFlexBaselineSynthesisVerticalLr(t *testing.T) {
 		t.Errorf("a = %v, b = %v, want the same left edge", a, b)
 	}
 }
+
+// box-decoration-break: clone repeats the start and end edges of an inline box
+// on every line it wraps over; in a vertical line the edges are the physical
+// top and bottom ones (CSS Fragmentation 3 section 5.3).
+func TestBoxDecorationBreakCloneVertical(t *testing.T) {
+	pieces := func(mode string) []Rect {
+		p := newTestPage(t, `<body style="margin:0;font:16px/20px Liberation Sans"><div style="writing-mode:vertical-rl;width:120px;height:120px"><span id=s style="box-decoration-break:`+mode+`;padding:10px 0">aaa bbb ccc ddd eee fff ggg hhh iii jjj kkk lll</span></div></body>`, 400, 300)
+		return p.Rects(byID(t, p, "s"))
+	}
+	c, s := pieces("clone"), pieces("slice")
+	if len(c) < 3 || len(s) < 3 {
+		t.Fatalf("pieces: clone %v, slice %v, want at least three lines", c, s)
+	}
+	if d := c[1].H - s[1].H; !near(d, 20) {
+		t.Errorf("middle piece is %v longer cloned than sliced, want both 10 px edges (20)", d)
+	}
+}
