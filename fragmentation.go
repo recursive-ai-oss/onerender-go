@@ -733,7 +733,7 @@ func (fr *Fragmenter) Next(start, h float64, last bool) (cut Cut, next float64, 
 }
 
 // floatSpan is the strip extent of one float.
-type floatSpan struct{ top, bottom float64 }
+type floatSpan struct{ top, bottom, margin float64 }
 
 // pushFloat moves the cut up to the first float that starts inside the
 // fragmentainer but reaches past its end: the float does not fit in the
@@ -745,6 +745,22 @@ func (fr *Fragmenter) pushFloat(cut Cut, next, start, limit float64) (Cut, float
 	for ; i < len(fr.floats) && fr.floats[i].top < reach-fragEps; i++ {
 		f := fr.floats[i]
 		if f.bottom > limit+fragEps && f.top < limit-fragEps {
+			cut.End, cut.Pushed, cut.Forced, cut.Overflow = f.top, true, false, false
+			return cut, f.top
+		}
+	}
+	return cut, next
+}
+
+// pushMarginFloat moves the cut up to a float whose border box fits the page
+// but whose bottom margin does not: the margin box has to fit, so the float
+// starts the next page (CSS Fragmentation 3 section 3.2; observed in
+// browsers). Floats taller than the page are cut instead.
+func (fr *Fragmenter) pushMarginFloat(cut Cut, next, start, limit float64, last bool) (Cut, float64) {
+	i := sort.Search(len(fr.floats), func(i int) bool { return fr.floats[i].top > start+fragEps })
+	for ; i < len(fr.floats) && fr.floats[i].top < limit-fragEps; i++ {
+		f := fr.floats[i]
+		if f.bottom <= limit+fragEps && f.margin > limit+fragEps && (last || f.top < cut.End-fragEps) && f.top > start+fragEps {
 			cut.End, cut.Pushed, cut.Forced, cut.Overflow = f.top, true, false, false
 			return cut, f.top
 		}
@@ -769,7 +785,7 @@ func (fr *Fragmenter) collectFloats(root *Fragment, maxDepth int) {
 			budget--
 			ct := it.top + c.Y
 			if c.Kind == FragBox && c.Box != nil && c.Box.Style.Float != FloatNone && c.Box.Style.Position != PositionAbsolute && c.H > 0 {
-				fr.floats = append(fr.floats, floatSpan{ct, ct + c.H})
+				fr.floats = append(fr.floats, floatSpan{ct, ct + c.H, ct + c.H + math.Max(0, c.Box.Style.Margin[EdgeBottom].Resolve(it.f.W))})
 				continue
 			}
 			if it.depth < maxDepth && len(c.Children) > 0 {
@@ -1147,9 +1163,10 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 		if kind == FragmentPages && c.Kind == FragBox && c.Box != nil && c.Box.Style.Position == PositionFixed {
 			continue // fixed boxes repeat on every page; the page layer adds them
 		}
-		if kind == FragmentPages && !in && ct < lo-fragEps && cb <= lo+fragEps && ct < hi-fragEps && c.Kind == FragBox && c.Box != nil &&
+		if kind == FragmentPages && !in && ct < lo-fragEps && cb <= lo+fragEps && ct < hi-fragEps &&
+			c.Kind == FragBox && c.Box != nil &&
 			(!c.Box.OutOfFlow || c.Box.Style.Position == PositionAbsolute) && depth < maxDepth && !isMonolithicIn(c, kind) && ct+subtreeReach(c, maxDepth) > lo+fragEps &&
-			cb < lo-fragEps && !endsAmong(ends, cb) {
+			(cb < lo-fragEps && !endsAmong(ends, cb) || cb <= lo+fragEps && cb >= lo-fragEps && hasFloatBelow(c, lo-ct)) {
 			// The box ended on an earlier page but something of it hangs
 			// below its end: that carries on here without the box itself
 			// (CSS Fragmentation 3 section 4.1, overflow; observed in
@@ -1176,7 +1193,14 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 			// one it reaches: it is whole, and the fragmentainer's clip
 			// cuts it (CSS Fragmentation 3 section 4.1).
 			if !in && kind == FragmentPages && c.Kind == FragBox && c.Box != nil && c.H > 0 &&
-				ct < lo-fragEps && cb > lo+fragEps && (c.Box.OutOfFlow || isMonolithicIn(c, kind)) {
+				ct < lo-fragEps && (c.Box.OutOfFlow || isMonolithicIn(c, kind)) && ct+subtreeReach(c, maxDepth) > lo+fragEps && ct < hi-fragEps {
+				// What a monolithic box holds below its own bottom edge
+				// continues in the pages after it, too.
+				in = true
+			}
+			// A line whose inline-block is taller than the pages carries it on
+			// the same way.
+			if !in && kind == FragmentPages && c.Kind == FragLine && c.H > 0 && ct < lo-fragEps && cb > lo+fragEps && hasAtomic(c) {
 				in = true
 			}
 			if in {
@@ -1408,6 +1432,31 @@ func (f *Fragment) childIndex(maxDepth int) *childIndex {
 func endsAmong(ends []float64, y float64) bool {
 	for _, e := range ends {
 		if math.Abs(e-y) <= fragEps {
+			return true
+		}
+	}
+	return false
+}
+
+// hasFloatBelow reports whether a float that is a child of f starts at or
+// below y, its offset from f's top: a float that hangs out of a box that ended
+// where the page did carries on in the next page.
+func hasFloatBelow(f *Fragment, y float64) bool {
+	for _, c := range f.Children {
+		if c.Kind == FragBox && c.Box != nil && c.Box.Style.Float != FloatNone && c.Box.Style.Position != PositionAbsolute && c.Y >= y-fragEps {
+			return true
+		}
+	}
+	return false
+}
+
+// hasAtomic reports whether a line holds an inline-level box that cannot
+// break (an inline-block): when the line is taller than the pages because of
+// it, the box carries on in the pages that follow (CSS Fragmentation 3
+// section 4.1; observed in browsers).
+func hasAtomic(line *Fragment) bool {
+	for _, c := range line.Children {
+		if c.Kind == FragBox && c.Box != nil && c.Box.Atomic && c.H > 0 {
 			return true
 		}
 	}

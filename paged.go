@@ -663,6 +663,7 @@ func (pg *paginator) run() {
 		blank bool
 	}
 	var pages []pageCut
+	skipped := false
 	start := 0.0
 	cursor := -1
 	pb := pg.context(0, name0, false)
@@ -677,8 +678,21 @@ func (pg *paginator) run() {
 			h -= strip.Y
 		}
 		cut, next, done, cur2 := fr.nextCursor(start, h, len(pages) >= pg.opts.MaxPages-1, cursor)
+		if !cut.Forced && len(fr.floats) > 0 && len(pages) < pg.opts.MaxPages-1 {
+			if c2, n2 := fr.pushMarginFloat(cut, next, start, start+math.Max(h, 1), done); c2.Pushed {
+				cut, next, done, cur2 = c2, n2, false, -1
+			}
+		}
+		if len(pages) == 0 && h < 1 && strip.Y > 0 {
+			// A margin above the root taller than the first page is cut off
+			// at the page's end: the page is empty and the content starts
+			// the next one (CSS Fragmentation 3 section 5.2; observed in
+			// browsers).
+			cut, next, done, cur2 = Cut{}, 0, false, -1
+			skipped = true
+		}
 		cursor = cur2
-		pages = append(pages, pageCut{pb, strip, cut, false})
+		pages = append(pages, pageCut{pb, strip, cut, skipped && len(pages) == 0})
 		if done || len(pages) >= pg.opts.MaxPages {
 			pg.doc.Truncated = fr.cutShort
 			break
@@ -736,7 +750,7 @@ func (pg *paginator) run() {
 				k.parent = sh
 			}
 		}
-		if sh.Resumed {
+		if sh.Resumed || skipped && i > 0 {
 			sh.Y = 0
 		}
 		if !pc.blank {
@@ -1132,6 +1146,7 @@ func (pg *paginator) collect(strip *Fragment) *Fragmenter {
 	fr := collectBreaks(strip, FragmentPages, pg.p.limits.MaxBoxDepth, pg.nameFn, pg.mode)
 	ext, content := fragmentExtents(strip, pg.p.limits.MaxBoxDepth)
 	fr.contentEnd, fr.sliceOverflow = math.Max(content, ext), true
+	fr.collectFloats(strip, pg.p.limits.MaxBoxDepth)
 	bsize, bmin := pg.blockProps(strip.Box)
 	if b := strip.Box; b != nil && b.Style.Display == DisplayBlock && bsize.IsAuto() && (bmin.IsAuto() || bmin.Px == 0) &&
 		strip.padT+strip.contH >= strip.H-fragEps && fr.contentEnd > 0 && fr.contentEnd < fr.length-fragEps {
@@ -1169,8 +1184,14 @@ func fragmentExtents(strip *Fragment, maxDepth int) (abs, content float64) {
 				continue
 			}
 			st := c.Box.Style
-			if st.Position == PositionAbsolute && !it.clip && y+c.H > abs {
-				abs = y + c.H
+			if st.Position == PositionAbsolute && !it.clip {
+				// The overflow of a box that does not break carries on in the
+				// pages below it (CSS Fragmentation 3 section 4.1).
+				if r := subtreeReach(c, maxDepth); isMonolithicIn(c, FragmentPages) && y+r > abs {
+					abs = y + r
+				} else if y+c.H > abs {
+					abs = y + c.H
+				}
 			}
 			if it.depth < maxDepth && st.Position != PositionFixed {
 				clip := it.clip || st.OverflowX != OverflowVisible || st.OverflowY != OverflowVisible
