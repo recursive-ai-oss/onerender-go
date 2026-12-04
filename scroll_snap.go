@@ -58,7 +58,7 @@ func parseSnapAlign(v string) snapAlign {
 // none, as it does overflow (CSS Scroll Snap 1 section 3).
 func (p *Page) snapTypeOf(id NodeID) snapType {
 	read := func(n NodeID) snapType {
-		v, _ := p.ResolvedValue(n, "", "scroll-snap-type")
+		v, _ := p.computedValue(n, "", "scroll-snap-type")
 		return parseSnapType(v)
 	}
 	t := read(id)
@@ -106,7 +106,7 @@ func (p *Page) snapPositions(id NodeID, f *Fragment, t snapType) (xs, ys []float
 		if !tree.valid(n) || tree.nodes[n].kind != NodeElement || tree.nodes[n].synth {
 			continue
 		}
-		if v, _ := p.ResolvedValue(n, "", "scroll-snap-align"); v != "" && v != "none" {
+		if v, _ := p.computedValue(n, "", "scroll-snap-align"); v != "" && v != "none" {
 			al := parseSnapAlign(v)
 			if r, ok := p.BoundingClientRect(n); ok {
 				mt, mr, mb, ml := p.scrollEdges(n, "scroll-margin", 0)

@@ -739,7 +739,24 @@ func (c *layoutCtx) layoutGrid(b *Box, in gridIn) gridOut {
 	out.height = height
 	g.baselines(&out)
 	g.collectAbs(&out)
+	g.recordTracks(b)
 	return out
+}
+
+// recordTracks keeps the final track sizes on the box (CSS Grid 2 section
+// 7.2.3: the resolved value of grid-template-columns and -rows is the used
+// track list). The slices are reused, so a steady relayout allocates nothing.
+func (g *gridRun) recordTracks(b *Box) {
+	if b.gridUsed == nil {
+		b.gridUsed = new([2][]float64)
+	}
+	for a := 0; a < 2; a++ {
+		u := b.gridUsed[a][:0]
+		for i := range g.ax[a].tracks {
+			u = append(u, g.ax[a].tracks[i].size)
+		}
+		b.gridUsed[a] = u
+	}
 }
 
 // collectAbs resolves the grid areas of the absolutely positioned children.

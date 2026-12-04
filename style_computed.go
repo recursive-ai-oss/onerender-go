@@ -164,6 +164,7 @@ func parseComputedWith(st *Style, cs *onehtml.ComputedStyle, get func(string) st
 	st.TextIndent = lengthOr(firstWord(ti), PxLength(0))
 	st.TextAlign = parseTextAlign(get("text-align"), st.Direction)
 	st.TextAlignLast = parseTextAlign(get("text-align-last"), st.Direction)
+	st.TextJustifyNone = get("text-justify") == "none"
 	switch get("white-space-collapse") {
 	case "preserve":
 		st.Collapse = WhiteSpaceCollapsePreserve
@@ -338,7 +339,8 @@ func parseTextAlign(s string, dir Direction) TextAlign {
 	case "justify":
 		return TextAlignJustify
 	case "justify-all":
-		return TextAlignJustify
+		// Browsers do not know this keyword and ignore the declaration.
+		return TextAlignStart
 	case "start":
 		return TextAlignStart
 	case "end":

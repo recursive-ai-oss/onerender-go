@@ -42,7 +42,10 @@ type item struct {
 	abase    float64 // baseline distance from the margin box top
 	// edges
 	startW, endW float64
-	parent       int // item index of the innermost open inline box, -1 for none
+	// wbr marks the zero width space a <wbr> element stands for; its break
+	// opportunity survives white-space: nowrap (observed in browsers).
+	wbr    bool
+	parent int // item index of the innermost open inline box, -1 for none
 }
 
 type atomKind uint8
@@ -332,6 +335,15 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 			pa.items = append(pa.items, item{kind: itOpen, box: ch, st: st, startW: startW, parent: parentItem()})
 			openItems = append(openItems, len(pa.items)-1)
 			openCtl(st)
+			if len(ch.Children) == 0 && ch.Node != NoNode && c.p.tree.Tag(ch.Node) == "wbr" {
+				// <wbr> is a line break opportunity (HTML Standard section
+				// 15.3.1): a zero width space inside the element.
+				start := len(pa.ps)
+				pa.ps = append(pa.ps, 0xE2, 0x80, 0x8B)
+				tb := &Box{Kind: BoxText, Text: "\u200b", Style: ch.Style, Node: NoNode, Parent: ch}
+				pa.items = append(pa.items, item{kind: itText, box: tb, st: st, s: start, e: len(pa.ps), prevLetter: prevLetter, prevSpace: prevSpace, parent: parentItem(), wbr: true})
+				prevSpace = false
+			}
 			if len(stack) < c.lim.MaxBoxDepth {
 				stack = append(stack, frame{box: ch})
 			} else {
@@ -427,7 +439,7 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 		switch it.kind {
 		case itText:
 			st := it.st
-			if st.NoWrap {
+			if st.NoWrap && !it.wbr {
 				for o := it.s + 1; o <= it.e && o < len(pa.brk); o++ {
 					pa.brk[o] &^= 1
 				}
@@ -1020,8 +1032,18 @@ func (c *layoutCtx) fillLine(pa *para, i int, avail float64, openStack []int) (e
 			}
 		}
 		prevTrail := pendTrail
+		tabHang := 0.0
 		if a.tabs {
 			ww := c.tabbedWidth(pa, a, commitW+pendW)
+			if a.kind == aText && a.e > a.s+1 && pa.ps[a.e-1] == '\t' {
+				if st := pa.items[a.item].st; !st.NoWrap && (st.Collapse == WhiteSpaceCollapsePreserve || st.Collapse == WhiteSpaceCollapsePreserveSpaces) {
+					// A preserved tab before a line end hangs like the spaces
+					// do (CSS Text 3 section 4.1.3; observed in browsers).
+					before := *a
+					before.e--
+					tabHang = ww - c.tabbedWidth(pa, &before, commitW+pendW)
+				}
+			}
 			pendW += ww
 		} else {
 			pendW += a.w
@@ -1043,6 +1065,9 @@ func (c *layoutCtx) fillLine(pa *para, i int, avail float64, openStack []int) (e
 			}
 		} else if a.w != 0 || a.kind == aAtomic {
 			pendTrail = 0
+		}
+		if tabHang > 0 && tabHang > pendTrail {
+			pendTrail = tabHang
 		}
 		k++
 		if a.kind == aBreak {
