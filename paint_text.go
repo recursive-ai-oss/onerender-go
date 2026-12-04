@@ -269,7 +269,7 @@ func (q *painter) paintDecoLines(owner NodeID, d decoRef, op *paintOp, base floa
 		if s.Style == BorderDouble {
 			ext = 3 * thick
 		}
-		spans := q.inkSpans(op.f, base, top-inkBand(thick), top+ext+inkBand(thick), inkPad(thick))
+		spans := q.inkSpans(op.f, base, top, top+ext, inkPad(thick))
 		at := 0.0
 		for _, sp := range spans {
 			if sp[0] > at+1e-6 {
@@ -305,10 +305,9 @@ func (q *painter) paintDecoLines(owner NodeID, d decoRef, op *paintOp, base floa
 	}
 }
 
-// inkBand and inkPad: how far the band reaches above and below the line,
-// and how far a gap reaches beyond the ink.
-func inkBand(thick float64) float64 { return 0 }
-func inkPad(thick float64) float64  { return thick * 1.5 }
+// inkPad is how far a skip-ink gap reaches beyond the ink: one and a half
+// thicknesses matches what browsers draw for ordinary text sizes.
+func inkPad(thick float64) float64 { return thick * 1.5 }
 
 func (q *painter) decoLine(owner NodeID, s *DecorationSpec, kind uint8, x, top, w, thick float64, col Color) {
 	l := q.l
