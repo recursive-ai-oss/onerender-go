@@ -129,3 +129,21 @@ func TestPaintPage(t *testing.T) {
 		t.Fatalf("margin box fill %v, canvas fill %v", margin, canvas)
 	}
 }
+
+// Layers order @page rules by the layer statement, not by source order
+// (CSS Cascade 5 section 6.4.1); an unlayered rule beats any layer.
+func TestPageRulesFollowLayerOrder(t *testing.T) {
+	_, d := paginate(t, `<style>@layer low, high;
+@layer high{@page{margin:0}}
+@layer low{@page{margin:30px}}
+div{height:10px}</style><div></div>`, PagedOptions{})
+	if m := d.Pages[0].Margin; m != [4]float64{0, 0, 0, 0} {
+		t.Errorf("margin %v, want 0 from the later layer", m)
+	}
+	_, d = paginate(t, `<style>@layer high{@page{margin:0}}
+@page{margin:30px}
+div{height:10px}</style><div></div>`, PagedOptions{})
+	if m := d.Pages[0].Margin; m != [4]float64{30, 30, 30, 30} {
+		t.Errorf("margin %v, want 30 from the unlayered rule", m)
+	}
+}

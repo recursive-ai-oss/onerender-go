@@ -83,8 +83,9 @@ func (d *PagedDocument) PaintPage(l *DisplayList, i int, opts PaintOptions) erro
 	}
 	q.pageRoot = pb.Content
 	if pb.Content != nil && pb.Content.Box != nil {
-		// The content is clipped to the page area, as in print.
-		l.PushClipRect(q.uid(NoNode, partClip, i), pb.Area)
+		// The content is clipped to the page area, as in print, on the device
+		// pixel grid like every other clip.
+		l.PushClipRect(q.uid(NoNode, partClip, i), q.snapRect(pb.Area.X, pb.Area.Y, pb.Area.W, pb.Area.H))
 		q.paintContext(pb.Content, pb.Area.X, pb.Area.Y, nil)
 		q.settle()
 		l.PopClip()

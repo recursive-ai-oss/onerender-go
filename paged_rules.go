@@ -45,6 +45,7 @@ type pageDecl struct{ name, value string }
 // rule per selector, sharing declarations).
 type pageRule struct {
 	sel   pageSelector
+	layer []int // cascade layer path, nil when unlayered
 	order int
 	decls *[]pageDecl
 	boxes map[string]*[]pageDecl
@@ -53,6 +54,64 @@ type pageRule struct {
 // pageRules holds the author's @page rules.
 type pageRules struct {
 	rules []*pageRule
+}
+
+// layerNode is one cascade layer; layers order by first appearance among
+// their siblings (CSS Cascade 5 section 6.4.1).
+type layerNode struct {
+	name string
+	kids []*layerNode
+}
+
+// child returns the named child, adding it at the end on first use. The
+// anonymous layer is conflated into one child per parent.
+func (n *layerNode) child(name string) (*layerNode, int) {
+	for i, k := range n.kids {
+		if k.name == name {
+			return k, i
+		}
+	}
+	n.kids = append(n.kids, &layerNode{name: name})
+	return n.kids[len(n.kids)-1], len(n.kids) - 1
+}
+
+// layerOfChain finds the cascade layer a rule sits in from the at-rules
+// that enclose it. Statements ("@layer a, b;") declare layers in order.
+func layerOfChain(root *layerNode, at []string) []int {
+	var path []int
+	n := root
+	for _, a := range at {
+		if len(a) < 6 || asciiLower(a[:6]) != "@layer" || len(a) > 6 && !isCSSSpace(a[6]) {
+			continue
+		}
+		name := trimSpace(a[6:])
+		var i int
+		if name == "" {
+			n, i = n.child("")
+			path = append(path, i)
+			continue
+		}
+		for _, part := range strings.Split(name, ".") {
+			n, i = n.child(trimSpace(part))
+			path = append(path, i)
+		}
+	}
+	return path
+}
+
+// layerBefore reports whether a loses to b in the cascade: an unlayered
+// rule beats every layered one, a later layer beats an earlier one, and a
+// layer's own rules beat its sub-layers' (CSS Cascade 5 section 6.4).
+func layerBefore(a, b []int) bool {
+	if a == nil || b == nil {
+		return a != nil && b == nil
+	}
+	for i := 0; i < len(a) && i < len(b); i++ {
+		if a[i] != b[i] {
+			return a[i] < b[i]
+		}
+	}
+	return len(a) > len(b)
 }
 
 // parsePageSelectors reads the prelude after @page: a comma list of
@@ -136,12 +195,18 @@ func collectPageRules(doc *onehtml.Document, env css.Environment) *pageRules {
 		return pr
 	}
 	last := map[string][]*pageRule{}
+	layers := &layerNode{}
 	order := 0
 	for _, sh := range doc.Stylesheets() {
 		for r := range sh.Rules() {
 			sel := r.Selector()
 			at := r.AtRules()
 			switch {
+			case len(sel) >= 6 && asciiLower(sel[:6]) == "@layer" && (len(sel) == 6 || isCSSSpace(sel[6])):
+				// A layer statement or block fixes the layer order.
+				for _, names := range strings.Split(sel[6:], ",") {
+					layerOfChain(layers, append(append([]string{}, at...), "@layer "+trimSpace(names)))
+				}
 			case len(sel) >= 5 && asciiLower(sel[:5]) == "@page" && (len(sel) == 5 || isCSSSpace(sel[5]) || sel[5] == ':'):
 				if !atRulesApply(at, env) {
 					continue
@@ -153,7 +218,7 @@ func collectPageRules(doc *onehtml.Document, env css.Environment) *pageRules {
 				var made []*pageRule
 				for _, s := range parsePageSelectors(sel[5:]) {
 					order++
-					made = append(made, &pageRule{sel: s, order: order, decls: decls, boxes: map[string]*[]pageDecl{}})
+					made = append(made, &pageRule{sel: s, layer: layerOfChain(layers, at), order: order, decls: decls, boxes: map[string]*[]pageDecl{}})
 				}
 				last[sel] = made
 				pr.rules = append(pr.rules, made...)
@@ -227,6 +292,9 @@ func (pr *pageRules) match(f pageFacts) pageStyleSet {
 		}
 	}
 	sort.SliceStable(hit, func(i, j int) bool {
+		if layerBefore(hit[i].layer, hit[j].layer) != layerBefore(hit[j].layer, hit[i].layer) {
+			return layerBefore(hit[i].layer, hit[j].layer)
+		}
 		a, b := hit[i].sel.specificity(), hit[j].sel.specificity()
 		for k := 0; k < 3; k++ {
 			if a[k] != b[k] {
