@@ -493,6 +493,8 @@ type Style struct {
 	// FontCaps is font-variant-caps; FontNoSynthSmallCaps is
 	// font-synthesis-small-caps: none.
 	FontCaps FontCaps
+	// Emph is text-emphasis and its longhands (all inherited).
+	Emph EmphasisSpec
 	// TextSpacingTrim is text-spacing-trim (inherited).
 	TextSpacingTrim TextSpacingTrim
 	// TextBoxTrim is text-box-trim (not inherited); TextBoxEdge is
@@ -676,6 +678,7 @@ func (s *Style) InheritFrom(p *Style) {
 	s.FontSizeAdjust = p.FontSizeAdjust
 	s.FontCaps, s.FontNoSynthSmallCaps = p.FontCaps, p.FontNoSynthSmallCaps
 	s.TextSpacingTrim = p.TextSpacingTrim
+	s.Emph = p.Emph
 	s.TextBoxEdge = p.TextBoxEdge
 	s.TextAutospace = p.TextAutospace
 	s.LineHeightNormal, s.LineHeight, s.LineHeightNumber = p.LineHeightNormal, p.LineHeight, p.LineHeightNumber

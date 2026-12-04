@@ -1053,7 +1053,7 @@ func (pg *paginator) decorate() {
 	strs := pg.collectStrings()
 	carry := map[string]string{}
 	for i, pb := range pages {
-		ev := &pageEval{number: pb.Number, pages: len(pages), strs: map[string]string{}, counters: perPage[i]}
+		ev := &pageEval{number: pb.Number, pages: len(pages), strs: map[string]string{}, counters: perPage[i], cs: p.cstyles}
 		onPage := map[string][]strAssign{}
 		for _, a := range strs {
 			if a.page == i {

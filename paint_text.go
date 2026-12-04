@@ -211,6 +211,9 @@ func (q *painter) paintTextLine(op *paintOp) {
 		textColor = f.textColor
 	}
 	emit(0, textColor, 0, 0, 0)
+	if st.Emph.Mark != "" && !(hasCut && cut.hide) {
+		q.paintEmphasis(op, base, met, textColor)
+	}
 	for _, d := range decos {
 		q.paintDecoLines(node, d, op, base, met, true)
 	}

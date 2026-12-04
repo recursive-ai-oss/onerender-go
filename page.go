@@ -94,6 +94,7 @@ type Page struct {
 	fpool                fragPool   // fragments of the layouts, reused once nothing reaches them
 	hit                  hitPool    // working memory of hit testing
 	opts                 Options
+	cstyles              *counterStyleSet // the document's @counter-style rules; nil defines none
 	tree                 *Tree
 	rootBox              *Box
 	// vlog is the root's fragment in its logical frame when its writing mode
