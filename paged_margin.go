@@ -48,7 +48,7 @@ func defaultBoxDecls(name string) string {
 // inheritedRootProps are the properties a margin box inherits from the
 // root element.
 var inheritedRootProps = []string{"font-family", "font-size", "font-style", "font-weight", "font-variant", "font-stretch",
-	"line-height", "color", "direction", "letter-spacing", "word-spacing", "text-transform", "quotes", "hyphens"}
+	"line-height", "color", "direction", "writing-mode", "text-orientation", "letter-spacing", "word-spacing", "text-transform", "quotes", "hyphens"}
 
 func escapeAttr(s string) string {
 	var b strings.Builder

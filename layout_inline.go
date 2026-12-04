@@ -39,6 +39,13 @@ type item struct {
 	aw, ah   float64 // margin box
 	aml, amt float64
 	abase    float64 // baseline distance from the margin box top
+	// central marks an atomic box with no baseline of its own in a vertical
+	// line of upright-capable text: it is centred on the line's central
+	// baseline instead of sitting on its bottom margin edge.
+	central bool
+	// ownCentral marks one that takes the baseline of its own first or last
+	// line: that line's centre is what lines up with the central baseline.
+	ownCentral bool
 	// edges
 	startW, endW float64
 	// wbr marks the zero width space a <wbr> element stands for; its break
@@ -364,7 +371,7 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 			it := item{kind: itAtomic, box: ch, st: ch.Style, s: start, e: len(pa.ps), parent: parentItem()}
 			if ref != nil && len(pa.items) < len(ref.items) {
 				r := &ref.items[len(pa.items)]
-				it.afrag, it.aw, it.ah, it.aml, it.amt, it.abase = r.afrag, r.aw, r.ah, r.aml, r.amt, r.abase
+				it.afrag, it.aw, it.ah, it.aml, it.amt, it.abase, it.central, it.ownCentral = r.afrag, r.aw, r.ah, r.aml, r.amt, r.abase, r.central, r.ownCentral
 			} else if !measureOnly {
 				c.layoutAtomic(ch, &it, in)
 			}
@@ -569,6 +576,7 @@ func (c *layoutCtx) layoutAtomic(b *Box, it *item, in inlineIn) {
 	// With no line box to take a baseline from, the baseline is the bottom
 	// margin edge (CSS 2.2 section 10.8.1).
 	base := f.H + e.mb
+	synth := true
 	if cc := c.p.control(b.Node); cc != nil && (cc.kind == ckRange || b.Kind == BoxReplaced && cc.w > 0 && (cc.kind == ckCheckbox || cc.kind == ckRadio)) {
 		base = f.H // a toggle or slider sits on the bottom border edge (observed in browsers)
 	}
@@ -578,6 +586,7 @@ func (c *layoutCtx) layoutAtomic(b *Box, it *item, in inlineIn) {
 	// 2 section 3.2): it sits on its bottom margin edge.
 	if f.hasBase && st.Contain&ContainLayout == 0 && (st.OverflowX == OverflowVisible && st.OverflowY == OverflowVisible || st.IsFlexContainer() || st.IsGridContainer() || isCtl) && b.Kind != BoxReplaced {
 		base = f.lastBase
+		synth = false
 		if st.IsFlexContainer() || isCtl {
 			// A flex container takes its first baseline (CSS Flexible Box
 			// Layout 1 section 8.5).
@@ -588,9 +597,11 @@ func (c *layoutCtx) layoutAtomic(b *Box, it *item, in inlineIn) {
 		// A listbox sits 3px above its bottom margin edge on the line, whatever
 		// it holds (observed in browsers).
 		base = f.H - 3
+		synth = false
 	}
 	if cc := c.p.control(b.Node); cc != nil && cc.kind == ckRange {
 		base = f.H // a slider sits on its bottom border edge, whatever it holds
+		synth = true
 	}
 	if cc2 != nil && cc2.kind == ckImage {
 		if alt, _ := c.p.tree.Attr(b.Node, "alt"); alt != "" {
@@ -600,6 +611,14 @@ func (c *layoutCtx) layoutAtomic(b *Box, it *item, in inlineIn) {
 		}
 	}
 	it.abase = e.mt + base
+	// In vertical lines with mixed or upright text the dominant baseline is
+	// central, and a control that has no baseline of its own is aligned by the
+	// centre of its margin box (CSS Writing Modes 4 section 4.1, CSS Inline 3
+	// section 4; observed in browsers for form controls).
+	mixed := (c.frame == WritingModeVerticalRl || c.frame == WritingModeVerticalLr) && st.TextOrientation != TextOrientationSideways
+	// Only form controls are known to do so; an empty inline-block or a flex
+	// container keeps the bottom margin edge (observed in browsers).
+	it.central, it.ownCentral = synth && mixed && cc2 != nil, !synth && mixed && cc2 != nil && b.Kind != BoxReplaced
 }
 
 // imageInputBaseline is where an image input without a picture and with

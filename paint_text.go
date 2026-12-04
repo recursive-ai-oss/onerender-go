@@ -1,6 +1,10 @@
 package onerender
 
-import "math"
+import (
+	"math"
+
+	"recursiveai.org/go/onefont"
+)
 
 // paintText paints one text fragment: text shadows, underlines and
 // overlines, the glyph runs, then line-through (CSS Text Decoration 3
@@ -82,8 +86,13 @@ func (q *painter) paintTextLine(op *paintOp) {
 				ys = r.OffsetY
 			}
 			x := 0.0
+			squeeze := r.tcy > 0 && r.tcy < 1
 			for i := range r.Glyphs {
-				xs[i] = x
+				if squeeze {
+					xs[i] = x / r.tcy
+				} else {
+					xs[i] = x
+				}
 				if r.OffsetX != nil {
 					xs[i] += r.OffsetX[i]
 				}
@@ -94,17 +103,64 @@ func (q *painter) paintTextLine(op *paintOp) {
 			if shadow > 0 {
 				part = partTextShadow
 			}
+			if r.upright && r.tcy == 0 {
+				// Upright characters are turned back one by one, each about
+				// the centre of its own cell along the line, and centred in
+				// the cell whatever its horizontal advance (CSS Writing Modes
+				// 4 section 5.1).
+				cy := base + dy - (met.ascent-met.descent)/2
+				k := r.Face.scale(r.Size)
+				for i := range r.Glyphs {
+					cell := r.Advances[i]
+					cell -= st.LetterSpacing
+					cx := pen + xs[i] + cell/2
+					w := cell
+					if r.Face.Face != nil {
+						if a := float64(r.Face.Face.Advance(onefont.GlyphID(r.Glyphs[i]))) * k; a > 0 {
+							w = a
+						}
+					}
+					id := 1<<22 + ((seq*8+ri)*512+i%512)*2 + shadow
+					turnedG := l.PushTransform(q.uid(node, partTextTurn, id), uprightMatrix(cx, cy)) == nil
+					var gy []float64
+					if ys != nil {
+						gy = ys[i : i+1]
+					}
+					l.DrawGlyphRun(q.uid(node, part, id), GlyphRunSpec{
+						Face: r.Face, Size: r.Size, Origin: [2]float64{cx - w/2, base + dy}, Color: col,
+						Glyphs: r.Glyphs[i : i+1], X: []float64{0}, Y: gy, Clusters: cl[i : i+1], Text: f.Text, RTL: r.RTL, Blur: blur,
+						Bounds: Rect{cx - w/2, base + dy - met.ascent, w, met.ascent + met.descent},
+					})
+					if turnedG {
+						_ = l.PopTransform()
+					}
+				}
+				pen += x
+				continue
+			}
 			turned := false
 			if r.upright {
 				// An upright run of a vertical line is turned back about the
 				// centre of its em box (CSS Writing Modes 4 section 5.1).
 				turned = l.PushTransform(q.uid(node, partTextTurn, 1000+seq*8+ri+shadow*2048), uprightMatrix(pen+x/2, base+dy-(met.ascent-met.descent)/2)) == nil
 			}
+			squeezed := false
+			bw := x
+			if squeeze {
+				bw = x / r.tcy
+				// A combined cell wider than one em is drawn compressed
+				// along the line, about the start of the cell (CSS Writing
+				// Modes 4 section 9.1.3).
+				squeezed = l.PushTransform(q.uid(node, partTextTurn, 1<<20+seq*8+ri+shadow*2048), Matrix{r.tcy, 0, 0, 1, pen - pen*r.tcy, 0}) == nil
+			}
 			l.DrawGlyphRun(q.uid(node, part, seq*8+ri+shadow*2048), GlyphRunSpec{
 				Face: r.Face, Size: r.Size, Origin: [2]float64{pen, base + dy}, Color: col,
 				Glyphs: r.Glyphs, X: xs, Y: ys, Clusters: cl, Text: f.Text, RTL: r.RTL, Blur: blur,
-				Bounds: Rect{pen, base + dy - met.ascent, x, met.ascent + met.descent},
+				Bounds: Rect{pen, base + dy - met.ascent, bw, met.ascent + met.descent},
 			})
+			if squeezed {
+				_ = l.PopTransform()
+			}
 			if turned {
 				_ = l.PopTransform()
 			}
@@ -119,7 +175,11 @@ func (q *painter) paintTextLine(op *paintOp) {
 			if line, off := lineAbove(f); line != nil && line.parent != nil && line.parent.Box != nil {
 				cst := line.parent.Box.Style
 				emet = q.p.fonts.resolve(cst).metrics(cst.FontSize)
-				ebase = op.y - off + line.baseline
+				if !q.vcutSet {
+					// In a vertical line the fragment is painted in a turned
+					// frame where the ellipsis keeps the text's own baseline.
+					ebase = op.y - off + line.baseline
+				}
 				if shadow == 0 {
 					ecol = cst.Color
 				}

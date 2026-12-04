@@ -54,6 +54,7 @@ type FontFace struct {
 	optional   bool // from an opt-in package
 	webFont    bool // from an @font-face rule
 	varAxes    []onefont.Axis
+	vm         *vertMetrics
 	insts      map[string]onefont.Font
 	over       metricOverrides
 	// features are the default feature settings of an @font-face rule (its
@@ -215,7 +216,7 @@ func (f *Fonts) insert(ff *FontFace) {
 // newFontFace fills a FontFace from the font and the options.
 func newFontFace(face *onefont.Face, o FaceOptions) *FontFace {
 	m := face.Metrics()
-	ff := &FontFace{Face: face, upem: float64(m.UnitsPerEm), m: m, over: noOverrides}
+	ff := &FontFace{Face: face, upem: float64(m.UnitsPerEm), m: m, over: noOverrides, vm: newVertMetrics(face)}
 	name := o.Family
 	if name == "" {
 		name = face.Family()

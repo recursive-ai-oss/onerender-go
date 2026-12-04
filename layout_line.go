@@ -477,6 +477,16 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		if it.parent >= 0 {
 			parentFS = pa.items[it.parent].st.FontSize
 		}
+		abase := it.abase
+		if it.central {
+			abase = it.ah/2 + (pm.ascent-pm.descent)/2
+		} else if it.ownCentral {
+			// Line up the centre of the box's own line with the central
+			// baseline: the two fonts' centres lie at different heights
+			// above their alphabetic baselines.
+			om := c.metricsFor(ast)
+			abase += (pm.ascent-pm.descent)/2 - (om.ascent-om.descent)/2
+		}
 		var baseOff float64 // offset of the atomic's baseline
 		baseOff = parentOff
 		switch ast.VerticalAlign.Kind {
@@ -485,13 +495,13 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		case VerticalAlignSuper:
 			baseOff = parentOff - (parentFS/3 + 1)
 		case VerticalAlignTextTop:
-			baseOff = parentOff - pm.ascent + it.abase
+			baseOff = parentOff - pm.ascent + abase
 		case VerticalAlignTextBottom:
-			baseOff = parentOff + pm.descent - (it.ah - it.abase)
+			baseOff = parentOff + pm.descent - (it.ah - abase)
 		case VerticalAlignMiddle:
-			baseOff = parentOff - pxh/2 - it.ah/2 + it.abase
+			baseOff = parentOff - pxh/2 - it.ah/2 + abase
 		case VerticalAlignBaselineMiddle:
-			baseOff = parentOff - it.ah/2 + it.abase
+			baseOff = parentOff - it.ah/2 + abase
 		case VerticalAlignLength:
 			v := ast.VerticalAlign.Length
 			m := c.metricsFor(ast)
@@ -510,7 +520,7 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 			botH = math.Max(botH, it.ah)
 			continue
 		}
-		top := baseOff - it.abase
+		top := baseOff - abase
 		atomTop[k] = top
 		if top < minTop {
 			minTop = top
@@ -975,7 +985,7 @@ func (c *layoutCtx) addRun(f *Fragment, a *atom, s, e int, prepended, hyphen boo
 		return
 	}
 	run := c.p.fpool.newRun()
-	run.Face, run.Size, run.RTL = p.face, p.size, p.rtl
+	run.Face, run.Size, run.RTL, run.tcy = p.face, p.size, p.rtl, p.tcy
 	base := len(f.Text) - (e - s)
 	if prepended {
 		base = 0
@@ -1028,7 +1038,7 @@ func (c *layoutCtx) addRun(f *Fragment, a *atom, s, e int, prepended, hyphen boo
 	}
 	if len(f.Runs) > 0 {
 		last := f.Runs[len(f.Runs)-1]
-		if last.Face == run.Face && last.RTL == run.RTL && last.Size == run.Size {
+		if last.Face == run.Face && last.RTL == run.RTL && last.Size == run.Size && last.tcy == 0 && run.tcy == 0 {
 			last.Glyphs = append(last.Glyphs, run.Glyphs...)
 			last.Advances = append(last.Advances, run.Advances...)
 			last.Clusters = append(last.Clusters, run.Clusters...)

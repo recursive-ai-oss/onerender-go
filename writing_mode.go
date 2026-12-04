@@ -316,13 +316,19 @@ func mapContent(d, s *Fragment, a, b WritingMode) {
 // remeasureScroll makes the scroll data of a mapped scroll container from its
 // mapped geometry.
 func (c *layoutCtx) remeasureScroll(f *Fragment, old *scrollData) {
-	st := f.Box.Style
-	if f.Box.phys != nil {
-		st = f.Box.phys
-	}
 	cb := f.W
 	if f.parent != nil {
 		cb = f.parent.W
+	}
+	c.remeasureScrollIn(f, old, cb)
+}
+
+// remeasureScrollIn makes the scroll data of a mapped scroll container again;
+// cb is the width percentages of its padding resolve against.
+func (c *layoutCtx) remeasureScrollIn(f *Fragment, old *scrollData, cb float64) {
+	st := f.Box.Style
+	if f.Box.phys != nil {
+		st = f.Box.phys
 	}
 	e := resolveEdges(st, cb)
 	f.scr = makeScrollDataDir(&c.p.fpool, f, &e, barRoom{}, old.bars, st.OverflowX, st.OverflowY, scrollsLeftward(st))
@@ -365,13 +371,51 @@ func (c *layoutCtx) islandLayout(b *Box, in flowIn) *Fragment {
 	saved := c.frame
 	c.frame = q
 	in2.bfc = c.p.fpool.getBFC()
+	before := c.pendLens()
 	out := c.layoutBlock(b, in2)
 	c.p.fpool.putBFC(in2.bfc)
 	c.frame = saved
 	f := c.mapFragments(out.frag, q, p)
+	if old := out.frag.scr; old != nil && f != out.frag {
+		// The island's own scroll container: its content is measured again
+		// in the container's frame like those of the boxes inside it.
+		c.remeasureScrollIn(f, old, in.cbW)
+	}
+	c.retargetIslandPending(before, out.frag, f, q, p)
 	leaveFrame(list)
 	b.Style = sp
 	return f
+}
+
+// retargetIslandPending moves the absolutely positioned boxes the island left
+// waiting for a containing block outside it into the container's frame: the
+// static position, measured in the island's frame from the fragment src, is
+// mapped to the mapped fragment dst, which becomes the holder. Without it the
+// boxes would be placed with coordinates of another frame (CSS Writing Modes
+// 4 section 7.3; CSS Position 3 section 3.1).
+func (c *layoutCtx) retargetIslandPending(before []int, src, dst *Fragment, q, p WritingMode) {
+	for li := range c.pend {
+		if li >= len(before) {
+			break
+		}
+		list := c.pend[li]
+		for k := before[li]; k < len(list); k++ {
+			pd := &list[k]
+			hx, hy := fragOffsetWithin(pd.holder, src)
+			lx, ly := hx+pd.relX, hy+pd.relY
+			x, y, _, _ := mapRect(q, p, lx, ly, 0, 0, src.W, src.H)
+			// The box grows from the static point toward the end of its
+			// inline and block axes, which may point left or up in the
+			// container's frame: find the corner the point is.
+			r := 0.0
+			if pd.rtl {
+				r = 1
+			}
+			rx, ry, _, _ := mapRect(q, p, lx-r, ly, 1, 1, src.W, src.H)
+			pd.holder, pd.relX, pd.relY = dst, x, y
+			pd.rtl, pd.sbottom = x >= rx+0.5, y >= ry+0.5
+		}
+	}
 }
 
 // layoutIsland places a box of another frame in its container like a replaced
@@ -481,7 +525,10 @@ func (q *painter) paintVerticalText(op *paintOp) {
 	}
 	lo := *op
 	lo.f, lo.x, lo.y = &lf, 0, 0
+	q.vcut, q.vcutOK = q.ellipsisCut(f)
+	q.vcutSet = true
 	q.paintTextLine(&lo)
+	q.vcutSet = false
 	_ = q.l.PopTransform()
 }
 
@@ -501,7 +548,7 @@ func uprightMatrix(cx, cy float64) Matrix {
 func uprightRune(r rune, o TextOrientation) bool {
 	switch o {
 	case TextOrientationUpright:
-		return r > 0x20
+		return r >= 0x20
 	case TextOrientationSideways:
 		return false
 	}
@@ -530,6 +577,13 @@ func uprightRune(r rune, o TextOrientation) bool {
 func splitUpright(f *Fragment, o TextOrientation) []*GlyphRun {
 	var out []*GlyphRun
 	for _, r := range f.Runs {
+		if r.tcy > 0 {
+			// A combined cell is one upright character.
+			t := *r
+			t.upright = true
+			out = append(out, &t)
+			continue
+		}
 		n := len(r.Glyphs)
 		start := 0
 		var cur bool

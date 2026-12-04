@@ -21,6 +21,144 @@ func multicolApplies(b *Box) bool {
 	return true
 }
 
+// maxSpannerScan bounds the boxes one container looks at for spanners nested
+// in plain blocks, and maxSpannerDepth how deep it looks.
+const (
+	maxSpannerScan  = 4096
+	maxSpannerDepth = 16
+)
+
+// isSpanner reports whether a box is a column spanner: an in-flow block-level
+// box with column-span: all (CSS Multi-column 1 section 6.1).
+func isSpanner(ch *Box) bool {
+	return ch.Style.ColumnSpanAll && !ch.OutOfFlow && !ch.Atomic && (ch.Kind == BoxBlock || ch.Kind == BoxReplaced && ch.Style.IsBlockLevel())
+}
+
+// splittable reports whether a column spanner inside the box still belongs to
+// the columns: the box is a plain block that does not make a formatting
+// context of its own, is not floated and does not itself lay out in columns.
+func splittable(b *Box) bool {
+	return b.Kind == BoxBlock && b.Style.Display != DisplayNone && b.Style.Float == FloatNone && !isBFCRoot(b, false) && !b.Style.isMulticol()
+}
+
+// hasNestedSpanner reports whether a spanner lies inside b through plain
+// blocks only, looking at no more than the budget of boxes.
+func hasNestedSpanner(b *Box, depth int, budget *int) bool {
+	if depth >= maxSpannerDepth || !splittable(b) {
+		return false
+	}
+	for _, ch := range b.Children {
+		if *budget--; *budget < 0 {
+			return false
+		}
+		if ch.Style.Display == DisplayNone {
+			continue
+		}
+		if isSpanner(ch) || hasNestedSpanner(ch, depth+1, budget) {
+			return true
+		}
+	}
+	return false
+}
+
+// splitAroundSpanners cuts a plain block that contains spanners into the
+// spanners and the pieces of the block between them. A piece is a box of its
+// own for the same element: the first keeps the block's top margin, border and
+// padding, the last its bottom ones, as when a box breaks across fragmentainers
+// (CSS Fragmentation 3 section 5.1, box-decoration-break: slice).
+func (c *layoutCtx) splitAroundSpanners(b *Box, depth int) []*Box {
+	var out []*Box
+	var run []*Box
+	var pieces []int // indexes in out of the pieces of b
+	flush := func(force bool) {
+		if len(run) == 0 && !force {
+			return
+		}
+		pieces = append(pieces, len(out))
+		out = append(out, &Box{Kind: b.Kind, Node: b.Node, Style: b.Style, Parent: b.Parent, Children: run, Anonymous: b.Anonymous, built: true, Continuation: len(pieces) > 1})
+		run = nil
+	}
+	// The block's own start and end edges belong to pieces even when a
+	// spanner is its first or last content.
+	started := false
+	for _, ch := range b.Children {
+		if !started && ch.Style.Display != DisplayNone {
+			started = true
+			if isSpanner(ch) {
+				flush(true)
+			}
+		}
+		switch {
+		case ch.Style.Display == DisplayNone:
+			run = append(run, ch)
+		case isSpanner(ch):
+			flush(false)
+			out = append(out, ch)
+		case depth+1 < maxSpannerDepth && splittable(ch) && containsSpanner(ch, depth+1):
+			sub := c.splitAroundSpanners(ch, depth+1)
+			for k, pc := range sub {
+				if isSpanner(pc) {
+					flush(k == 0 && len(run) == 0 && len(pieces) == 0)
+					out = append(out, pc)
+				} else {
+					run = append(run, pc)
+				}
+			}
+		default:
+			run = append(run, ch)
+		}
+	}
+	if len(out) > 0 && isSpanner(out[len(out)-1]) {
+		flush(true)
+	} else {
+		flush(false)
+	}
+	for k, i := range pieces {
+		st := *b.Style
+		clearEdge := func(st *Style, e Edge) {
+			st.Margin[e], st.Padding[e] = PxLength(0), PxLength(0)
+			st.BorderWidth[e], st.BorderStyle[e] = 0, BorderNone
+		}
+		var ph *Style
+		if b.phys != nil {
+			// The style is a view of the computed one in a logical frame:
+			// the computed copy loses the same edges, on their physical
+			// sides, and takes over when the layout is done.
+			p := *b.phys
+			ph = &p
+		}
+		ps, pe := blockEdges(c.frame)
+		if k > 0 {
+			clearEdge(&st, EdgeTop)
+			if ph != nil {
+				clearEdge(ph, ps)
+			}
+		}
+		if k < len(pieces)-1 {
+			clearEdge(&st, EdgeBottom)
+			if ph != nil {
+				clearEdge(ph, pe)
+			}
+		}
+		st.Height, st.MinHeight = Length{Kind: LengthAuto}, Length{Kind: LengthAuto}
+		out[i].Style, out[i].phys = &st, ph
+		if ph != nil {
+			ph.Height, ph.MinHeight = st.Height, st.MinHeight
+			c.pieceBoxes = append(c.pieceBoxes, out[i])
+		}
+	}
+	// The pieces stand in for the block, which is never laid out itself. Its
+	// marks are consumed here: left set, they would stop later changes below
+	// it from marking the boxes above it, and those would be reused stale.
+	b.dirty, b.sub = false, false
+	return out
+}
+
+func containsSpanner(b *Box, depth int) bool {
+	budget := maxSpannerScan
+	return hasNestedSpanner(b, depth, &budget)
+}
+
 // colGeom is the used column count, width and spacing of a container.
 type colGeom struct {
 	n      int
@@ -79,6 +217,13 @@ type mcResult struct {
 func (c *layoutCtx) layoutMulticol(b *Box, boxFrag *Fragment, e *edgeSet, contentW, avail float64, definite bool, dir Direction) mcResult {
 	st := b.Style
 	g := multicolGeometry(st, contentW)
+	mark := len(c.pieceBoxes)
+	defer func() {
+		for _, pb := range c.pieceBoxes[mark:] {
+			pb.Style, pb.phys = pb.phys, nil
+		}
+		c.pieceBoxes = c.pieceBoxes[:mark]
+	}()
 	var res mcResult
 	// Split the children into rows separated by spanners (CSS Multi-column 1
 	// section 6.1: a block-level in-flow child with column-span: all).
@@ -88,13 +233,28 @@ func (c *layoutCtx) layoutMulticol(b *Box, boxFrag *Fragment, e *edgeSet, conten
 	}
 	var rows []row
 	cur := row{}
-	for _, ch := range b.Children {
+	budget := maxSpannerScan
+	kids := b.Children
+	for _, ch := range kids {
 		if ch.Style.Display == DisplayNone {
 			continue
 		}
-		if ch.Style.ColumnSpanAll && !ch.OutOfFlow && !ch.Atomic && (ch.Kind == BoxBlock || ch.Kind == BoxReplaced && ch.Style.IsBlockLevel()) {
+		if isSpanner(ch) {
 			rows = append(rows, cur, row{spanner: ch})
 			cur = row{}
+			continue
+		}
+		if budget > 0 && ch.Kind == BoxBlock && hasNestedSpanner(ch, 0, &budget) {
+			// A spanner inside plain blocks still spans: the blocks are
+			// split around it (CSS Multi-column 1 section 6.1).
+			for _, pc := range c.splitAroundSpanners(ch, 0) {
+				if isSpanner(pc) {
+					rows = append(rows, cur, row{spanner: pc})
+					cur = row{}
+				} else {
+					cur.kids = append(cur.kids, pc)
+				}
+			}
 			continue
 		}
 		cur.kids = append(cur.kids, ch)

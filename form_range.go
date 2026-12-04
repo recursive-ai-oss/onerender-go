@@ -167,9 +167,18 @@ func (p *Page) ControlPart(id NodeID, part string) (Rect, bool) {
 		if !ok {
 			return Rect{}, false
 		}
+		// The bar is eight pixels thick across the control and runs along
+		// its inline axis, which is vertical in a vertical writing mode.
+		vert := p.tree.nodes[id].style != nil && p.tree.nodes[id].style.WritingMode.Vertical()
 		bar := Rect{r.X, r.Y + math.Floor((r.H-8)/2), r.W, 8}
 		if r.H < 8 {
 			bar = Rect{r.X, r.Y, r.W, r.H}
+		}
+		if vert {
+			bar = Rect{r.X + math.Floor((r.W-8)/2), r.Y, 8, r.H}
+			if r.W < 8 {
+				bar = Rect{r.X, r.Y, r.W, r.H}
+			}
 		}
 		if part == ControlPartMeterBar {
 			return bar, true
@@ -179,6 +188,16 @@ func (p *Page) ControlPart(id NodeID, part string) (Rect, bool) {
 			return Rect{}, false
 		}
 		frac := meterFraction(p.tree, id)
+		if vert {
+			h := math.Floor(float64(math.Max(0, bar.H-2)*frac)*64) / 64
+			y := bar.Y + 1
+			// The value starts at the inline start: the top, or the bottom
+			// for right-to-left lines and sideways-lr.
+			if p.styleDirRTL(id) != (p.tree.nodes[id].style.WritingMode.flow() == flowSLR) {
+				y = bar.Y + bar.H - 1 - h
+			}
+			return Rect{bar.X + 1, y, math.Max(0, bar.W-2), h}, true
+		}
 		w := math.Floor(float64(math.Max(0, bar.W-2)*frac)*64) / 64
 		x := bar.X + 1
 		if p.styleDirRTL(id) {

@@ -26,6 +26,9 @@ type textState struct {
 	ranges []onefont.FeatureRange
 	// memo keeps shaped text (see shapeChain); glyphBuf is scratch for text
 	// too long or too unusual to keep.
+	// para is the paragraph whose items are being shaped, which
+	// text-combine-upright consults for the neighbours of a run.
+	para       *para
 	memo       map[shapeKey]*shapeEntry
 	memoGlyphs int
 	glyphBuf   []onefont.GlyphInfo
@@ -45,8 +48,11 @@ type piece struct {
 	offY   []float64
 	cl     []int32 // per glyph cluster, paragraph byte offsets
 	cuts   []cut   // logical cumulative advances, ascending offsets
-	width  float64
-	rtl    bool
+	// tcy is the compression of a text-combine-upright cell: the glyphs are
+	// drawn squeezed by this factor, and 0 means the piece is ordinary text.
+	tcy   float64
+	width float64
+	rtl   bool
 	// order is 1 when the glyphs' clusters never decrease, -1 when they never
 	// increase and 0 otherwise; it lets a line find its glyphs by search.
 	order int8
@@ -288,42 +294,55 @@ func (c *layoutCtx) shapePieces(ps []byte, s, e int, st *Style, levels []onefont
 	}
 	feats := fontFeatures(st, chain.primary)
 	// split by bidi level
-	for a := s; a < e; {
-		lv := levels[runeAt(a)]
-		b := a
-		for b < e {
-			_, n := utf8.DecodeRune(ps[b:e])
-			if levels[runeAt(b)] != lv {
-				break
-			}
-			b += n
-		}
-		if caps == CapsNormal {
-			out = c.shapeSpan(out, chain, ps, a, b, c.p.fpool.str(ps[a:b]), nil, size, feats, st, lv)
-		} else {
-			// Synthetic small capitals (CSS Fonts 4 section 6.3, font-variant-caps):
-			// each lowercase letter (every character for all-small-caps) is
-			// set as its capital in a smaller size.
-			feats := dropCapsFeatures(feats)
-			for x := a; x < b; {
-				small := capsSmall(ps, x, caps)
-				y := x
-				for y < b && capsSmall(ps, y, caps) == small {
-					_, n := utf8.DecodeRune(ps[y:b])
-					y += n
+	shapeRange := func(s, e int) {
+		for a := s; a < e; {
+			lv := levels[runeAt(a)]
+			b := a
+			for b < e {
+				_, n := utf8.DecodeRune(ps[b:e])
+				if levels[runeAt(b)] != lv {
+					break
 				}
-				if !small {
-					out = c.shapeSpan(out, chain, ps, x, y, c.p.fpool.str(ps[x:y]), nil, size, feats, st, lv)
-				} else {
-					var m []int32
-					prev := false
-					up := applyTransformMap(string(ps[x:y]), TextTransformUppercase, &prev, &m)
-					out = c.shapeSpan(out, chain, ps, x, y, up, m, smallCapsSize(size), feats, st, lv)
+				b += n
+			}
+			if caps == CapsNormal {
+				out = c.shapeSpan(out, chain, ps, a, b, c.p.fpool.str(ps[a:b]), nil, size, feats, st, lv)
+			} else {
+				// Synthetic small capitals (CSS Fonts 4 section 6.3, font-variant-caps):
+				// each lowercase letter (every character for all-small-caps) is
+				// set as its capital in a smaller size.
+				feats := dropCapsFeatures(feats)
+				for x := a; x < b; {
+					small := capsSmall(ps, x, caps)
+					y := x
+					for y < b && capsSmall(ps, y, caps) == small {
+						_, n := utf8.DecodeRune(ps[y:b])
+						y += n
+					}
+					if !small {
+						out = c.shapeSpan(out, chain, ps, x, y, c.p.fpool.str(ps[x:y]), nil, size, feats, st, lv)
+					} else {
+						var m []int32
+						prev := false
+						up := applyTransformMap(string(ps[x:y]), TextTransformUppercase, &prev, &m)
+						out = c.shapeSpan(out, chain, ps, x, y, up, m, smallCapsSize(size), feats, st, lv)
+					}
+					x = y
 				}
-				x = y
+			}
+			a = b
+		}
+	}
+	if combineActive(st) && caps == CapsNormal {
+		for _, cell := range c.ts.combineCells(ps, s, e, st) {
+			if cell.combined {
+				out = c.shapeCombined(out, chain, ps, cell.s, cell.e, st, levels[runeAt(cell.s)], feats, size)
+			} else {
+				shapeRange(cell.s, cell.e)
 			}
 		}
-		a = b
+	} else {
+		shapeRange(s, e)
 	}
 	if st.TextAutospace != 0 {
 		autospacePieces(ps, s, e, out[firstOut:], st.TextAutospace, size)
@@ -417,6 +436,7 @@ func (c *layoutCtx) shapeSpanRaw(out []*piece, chain *fontChain, ps []byte, x, y
 		if m == nil {
 			zeroMarkAdvances(p, ps, chain.anyCovers)
 		}
+		uprightAdvances(p, ps, st, k)
 		c.spacePiece(p, ps, st)
 		buildCuts(p)
 		out = append(out, p)
@@ -726,7 +746,8 @@ func fontFeatures(st *Style, primary *FontFace) []onefont.Feature {
 	if primary != nil {
 		defaults = primary.features
 	}
-	if len(defaults) == 0 && len(st.FontFeatures) == 0 && st.LetterSpacing == 0 && !st.FontNoKerning && !st.FontNoLigatures {
+	vert := verticalFeatures(st)
+	if len(defaults) == 0 && len(st.FontFeatures) == 0 && st.LetterSpacing == 0 && !st.FontNoKerning && !st.FontNoLigatures && !vert {
 		return nil
 	}
 	var feats []onefont.Feature
@@ -739,6 +760,12 @@ func fontFeatures(st *Style, primary *FontFace) []onefont.Feature {
 			}
 		}
 		feats = append(feats, onefont.Feature{Tag: t, Value: v})
+	}
+	if vert {
+		// Upright characters of a vertical line take their vertical forms
+		// (CSS Writing Modes 4 section 5.1).
+		set("vert", 1)
+		set("vrt2", 1)
 	}
 	if st.FontNoKerning {
 		set("kern", 0)
@@ -788,7 +815,7 @@ func (c *layoutCtx) shapingStyle(a, b *Style) bool {
 		return true
 	}
 	if a.FontSize != b.FontSize || a.LetterSpacing != b.LetterSpacing || a.WordSpacing != b.WordSpacing ||
-		a.TextSpacingTrim != b.TextSpacingTrim || a.TextAutospace != b.TextAutospace {
+		a.TextSpacingTrim != b.TextSpacingTrim || a.TextAutospace != b.TextAutospace || a.TextOrientation != b.TextOrientation {
 		return false
 	}
 	ca, cb := c.fonts.resolve(a), c.fonts.resolve(b)
@@ -853,7 +880,7 @@ func slicePiece(p *piece, a, b int) *piece {
 	if gHi < gLo {
 		gHi = gLo
 	}
-	q := &piece{s: max(a, p.s), e: min(b, p.e), level: p.level, face: p.face, size: p.size, rtl: p.rtl}
+	q := &piece{s: max(a, p.s), e: min(b, p.e), level: p.level, face: p.face, size: p.size, rtl: p.rtl, tcy: p.tcy}
 	for i := gLo; i < gHi; i++ {
 		cl := p.cl[i]
 		ce, ng := extent(cl)
@@ -892,6 +919,8 @@ func slicePiece(p *piece, a, b int) *piece {
 // shaped together so that pairs across an element boundary kern; the result
 // is cut back to one piece list per item.
 func (c *layoutCtx) shapeItems(pa *para, runeAt func(int) int) {
+	c.ts.para = pa
+	defer func() { c.ts.para = nil }()
 	for i := 0; i < len(pa.items); {
 		it := &pa.items[i]
 		if it.kind != itText {
@@ -903,7 +932,7 @@ func (c *layoutCtx) shapeItems(pa *para, runeAt func(int) int) {
 		for ; k < len(pa.items); k++ {
 			n := &pa.items[k]
 			if n.kind == itText {
-				if n.s != pa.items[last].e || !c.shapingStyle(it.st, n.st) {
+				if n.s != pa.items[last].e || !c.shapingStyle(it.st, n.st) || combineActive(it.st) || combineActive(n.st) {
 					break
 				}
 				last = k

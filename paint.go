@@ -149,6 +149,12 @@ type painter struct {
 	sv         *selView // the document selection, resolved once per paint
 	svDone     bool
 	ell        map[*Fragment]map[*Fragment]ellCut
+	// vcut is the ellipsis cut of the text fragment a vertical line paints in
+	// its turned frame, where the fragment is a copy the cuts are not keyed
+	// by; vcutSet says it applies.
+	vcut    ellCut
+	vcutOK  bool
+	vcutSet bool
 	// ctx is polled as ops are emitted; err is set once it is done and ends
 	// the painting.
 	ctx   context.Context

@@ -19,11 +19,13 @@ type ellCut struct {
 // ellipsisCut returns the cut of a text fragment, ok false when its line is
 // painted whole. The line is shortened when its block container clips the
 // inline axis, text-overflow is not clip and the line's content ends past the
-// container's content box (CSS Overflow 4 section 3.3). Only left-to-right
-// containers are handled.
+// container's content box (CSS Overflow 4 section 3.3). Only containers whose
+// lines run in the reading direction of a left-to-right inline axis are
+// handled; in a vertical mode the line runs down the page (up for
+// sideways-lr).
 func (q *painter) ellipsisCut(f *Fragment) (ellCut, bool) {
-	if f.Box != nil && f.Box.Style.WritingMode.Vertical() {
-		return ellCut{}, false
+	if q.vcutSet {
+		return q.vcut, q.vcutOK
 	}
 	line := f.parent
 	for line != nil && line.Kind != FragLine {
@@ -33,7 +35,10 @@ func (q *painter) ellipsisCut(f *Fragment) (ellCut, bool) {
 		return ellCut{}, false
 	}
 	cont := line.parent
-	if cont.Kind != FragBox || cont.Box == nil || !cont.clipX {
+	if cont.Kind != FragBox || cont.Box == nil {
+		return ellCut{}, false
+	}
+	if vertical := cont.Box.Style.WritingMode.Vertical(); vertical && !cont.clipY || !vertical && !cont.clipX {
 		return ellCut{}, false
 	}
 	cs := cont.Box.Style
@@ -56,31 +61,52 @@ func (q *painter) ellipsisCut(f *Fragment) (ellCut, bool) {
 // lineEllipsis works out the cuts of every text fragment on a line.
 func (q *painter) lineEllipsis(line, cont *Fragment) map[*Fragment]ellCut {
 	type leaf struct {
-		f    *Fragment
-		left float64
+		f         *Fragment
+		left, top float64
 	}
 	var leaves []leaf
 	type frame struct {
-		f   *Fragment
-		off float64
+		f        *Fragment
+		off, top float64
 	}
-	stack := []frame{{line, 0}}
+	stack := []frame{{line, 0, 0}}
 	for len(stack) > 0 && len(leaves) < 1<<16 {
 		fr := stack[len(stack)-1]
 		stack = stack[:len(stack)-1]
 		if fr.f.Kind == FragText {
-			leaves = append(leaves, leaf{fr.f, fr.off})
+			leaves = append(leaves, leaf{fr.f, fr.off, fr.top})
 			continue
 		}
 		for i := len(fr.f.Children) - 1; i >= 0; i-- {
 			c := fr.f.Children[i]
-			stack = append(stack, frame{c, fr.off + c.X})
+			stack = append(stack, frame{c, fr.off + c.X, fr.top + c.Y})
 		}
 	}
+	// Along the line: the horizontal axis, or the vertical one in a vertical
+	// mode, measured from where the line starts.
+	mode := cont.Box.Style.WritingMode
+	vertical := mode.Vertical()
+	bottomUp := mode.flow() == flowSLR
 	limit := cont.padL + cont.contW - line.X
+	if vertical {
+		limit = cont.padT + cont.contH - line.Y
+		if bottomUp {
+			limit = line.Y + line.H - cont.padT
+		}
+	}
+	along := func(l leaf) (start, length float64) {
+		switch {
+		case bottomUp:
+			return line.H - (l.top + l.f.H), l.f.H
+		case vertical:
+			return l.top, l.f.H
+		}
+		return l.left, l.f.W
+	}
 	end := 0.0
 	for _, l := range leaves {
-		end = math.Max(end, l.left+l.f.W)
+		s, n := along(l)
+		end = math.Max(end, s+n)
 	}
 	if len(leaves) == 0 || end <= limit+1e-6 {
 		return nil
@@ -98,13 +124,14 @@ func (q *painter) lineEllipsis(line, cont *Fragment) map[*Fragment]ellCut {
 	cuts := map[*Fragment]ellCut{}
 	done := false
 	for _, l := range leaves {
+		start, length := along(l)
 		switch {
 		case done:
 			cuts[l.f] = ellCut{hide: true}
-		case l.left+l.f.W <= budget+1e-6:
+		case start+length <= budget+1e-6:
 			// kept whole
 		default:
-			cuts[l.f] = ellCut{room: math.Max(budget-l.left, 0), ell: ell, ellText: text}
+			cuts[l.f] = ellCut{room: math.Max(budget-start, 0), ell: ell, ellText: text}
 			done = true
 		}
 	}
