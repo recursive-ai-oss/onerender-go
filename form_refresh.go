@@ -436,7 +436,11 @@ func (p *Page) refreshControl(id NodeID, c *ctl) {
 				maxw = w
 			}
 		}
+		bare := p.appearanceNone(id)
 		c.autoW = math.Ceil(maxw) + 20
+		if bare {
+			c.autoW = math.Ceil(maxw) // no arrow to make room for
+		}
 		// A drop-down's label is one line of the normal height whatever the
 		// author's line-height says (observed in browsers).
 		normal := *st
@@ -447,8 +451,10 @@ func (p *Page) refreshControl(id NodeID, c *ctl) {
 		// The label sits in an inner block that keeps one pixel above and
 		// below it whatever padding the author gives the select (observed in
 		// browsers).
-		c.autoH += 2
-		c.innerPad = 2
+		if !bare {
+			c.autoH += 2
+			c.innerPad = 2
+		}
 		c.center = true
 	case ckSelectList:
 		p.syncSelect(id, c)

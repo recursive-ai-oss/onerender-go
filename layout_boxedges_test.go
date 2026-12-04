@@ -62,3 +62,13 @@ func TestTextAlignKeywordsOfBrowsers(t *testing.T) {
 		t.Errorf("match-parent in an rtl block ends at %v, want 150", r.X+r.W)
 	}
 }
+
+func TestSelectWithoutAppearanceIsABareBox(t *testing.T) {
+	// With appearance none a drop-down keeps no room for its arrow and no inner
+	// padding: the width is the widest label and the height one line, both
+	// plus the 1px border (observed in browsers).
+	p := newTestPage(t, `<body style="margin:0;font:13.3333px 'Liberation Sans'"><select id=s style="appearance:none"><option>a</select>`, 400, 300)
+	if r := rectOf(t, p, "s"); !near(r.W, 10) || !near(r.H, 17) {
+		t.Errorf("select is %v x %v, want 10 x 17", r.W, r.H)
+	}
+}
