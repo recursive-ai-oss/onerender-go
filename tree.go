@@ -53,6 +53,12 @@ type node struct {
 	pseudo     Pseudo
 	owner      NodeID
 	pb, pa, pm NodeID
+	// psg and psm are the scroll marker group and the scroll marker of an
+	// element; they live outside the element's own children (see
+	// scrollmarker.go). grpAfter is set on a group that follows its scroll
+	// container.
+	psg, psm NodeID
+	grpAfter bool
 	// gen holds what the generated-content pass last made for a pseudo node.
 	gen genState
 

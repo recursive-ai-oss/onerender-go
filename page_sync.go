@@ -41,6 +41,7 @@ func (p *Page) loadDocument(doc *onehtml.Document, opts ...onehtml.StyleOption) 
 	}
 	oldForms, oldDOM, oldDoc := p.forms, p.nodeDOM, p.doc
 	p.tree = newTree(p.limits, p.note)
+	p.scrollGroups = nil
 	// The tree holds about a node per DOM node; making room once avoids
 	// copying the arrays while they double.
 	p.tree.nodes = slices.Grow(p.tree.nodes, min(doc.Len(), p.tree.lim.MaxTreeNodes))
