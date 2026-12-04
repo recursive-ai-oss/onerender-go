@@ -242,6 +242,11 @@ func (p *Page) usedValue(id NodeID, name, computed string) (string, bool) {
 			if fr == nil || fr.Kind != FragBox {
 				return "", false
 			}
+			if l := st.Inset[i]; l.Kind == LengthPx {
+				// A written length is reported as it is; only an auto offset
+				// takes the used value (observed in browsers).
+				return formatPx(l.Px), true
+			}
 			return formatPx(p.absoluteOffset(fr, st, i)), true
 		}
 		l := st.Inset[i]

@@ -21,3 +21,22 @@ func TestRTLBoxEdgesSitOnTheirPhysicalSide(t *testing.T) {
 		}
 	}
 }
+
+func TestDetailsWithoutSummaryShowsDefaultSummary(t *testing.T) {
+	p := newTestPage(t, `<body style="margin:0;font:16px/20px 'Liberation Sans'"><details id=d style="width:200px"><p>content</p></details><details id=o open style="width:200px"><p>content</p></details>`, 400, 300)
+	if d := rectOf(t, p, "d"); !near(d.H, 20) {
+		t.Errorf("closed details is %v tall, want the 20px default summary", d.H)
+	}
+	if o := rectOf(t, p, "o"); !near(o.H, 56) {
+		t.Errorf("open details is %v tall, want summary plus content (56)", o.H)
+	}
+}
+
+func TestSoftHyphenWrapsAtNarrowWidth(t *testing.T) {
+	// Hyphenation opportunities must not be lost when no preserved tab is
+	// involved: the text breaks at every soft hyphen that is needed.
+	p := newTestPage(t, `<body style="margin:0;font:18px/21px 'Liberation Sans'"><div id=a style="width:60px">soft&shy;hyphen long&shy;word con&shy;sec&shy;tetur</div>`, 400, 300)
+	if a := rectOf(t, p, "a"); !near(a.H, 147) {
+		t.Errorf("height %v, want 7 lines of 21px", a.H)
+	}
+}

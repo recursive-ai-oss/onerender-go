@@ -1060,7 +1060,7 @@ func (c *layoutCtx) fillLine(pa *para, i int, avail float64, openStack []int) (e
 		} else if a.w != 0 || a.kind == aAtomic {
 			pendTrail = 0
 		}
-		if tabHang > pendTrail {
+		if tabHang > 0 && tabHang > pendTrail {
 			pendTrail = tabHang
 		}
 		k++

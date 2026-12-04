@@ -519,6 +519,15 @@ func (p *Page) buildChildren(a *Box) {
 		p.buildGridChildren(a)
 		return
 	}
+	if p.lacksSummary(a.Node) {
+		// A details element without a summary child shows a default one
+		// (HTML Standard section 15.5.4).
+		st := anonStyle(a.Style, DisplayBlock)
+		tb := &Box{Kind: BoxText, Node: NoNode, Style: st, Text: "Details"}
+		blk := &Box{Kind: BoxBlock, Anonymous: true, Style: st, Parent: a, Children: []*Box{tb}, built: true}
+		tb.Parent = blk
+		out = append(out, blk)
+	}
 	stack[0].cur = t.nodes[a.Node].first
 	depthLimit := p.limits.MaxBoxDepth
 	count := 0
@@ -731,6 +740,22 @@ func (p *Page) hiddenByDetails(parent, child NodeID) bool {
 	for k := pn.first; k != NoNode; k = t.nodes[k].next {
 		if t.nodes[k].kind == NodeElement && t.nodes[k].tag == "summary" {
 			return k != child
+		}
+	}
+	return true
+}
+
+// lacksSummary reports whether id is a details element with no summary
+// child, which renders a default "Details" summary.
+func (p *Page) lacksSummary(id NodeID) bool {
+	t := p.tree
+	pn := &t.nodes[id]
+	if pn.kind != NodeElement || pn.tag != "details" || pn.pseudo != PseudoNone {
+		return false
+	}
+	for k := pn.first; k != NoNode; k = t.nodes[k].next {
+		if t.nodes[k].kind == NodeElement && t.nodes[k].tag == "summary" {
+			return false
 		}
 	}
 	return true
