@@ -233,9 +233,9 @@ func (q *painter) decorationsOf(b *Box) []decoRef {
 		if a.Style != nil && a.Style.Paint.Deco.Lines != 0 {
 			out = append(out, decoRef{a.Node, &a.Style.Paint.Deco})
 		}
-		if a.Kind == BoxBlock && !a.Anonymous && a != b && !a.Style.Display.IsInlineLevel() {
-			break
-		}
+		// CSS Text Decoration 3 section 2: a decoration reaches the in-flow
+		// block children of the decorating box too (its EXAMPLE 1); floats,
+		// absolutely positioned boxes and atomic inlines are left out.
 		if a.Atomic || a.OutOfFlow {
 			break
 		}
