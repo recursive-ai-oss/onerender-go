@@ -253,6 +253,11 @@ func (r *renderer) drawBorder(i int, it *onerender.Item) {
 		}
 		r.fillBorderRegion(g, it.Rect, a, b, 0, 1, solid[a].c)
 	}
+	// Four equal double sides paint as two whole rings, so no seam shows
+	// along the corner diagonals.
+	if r.doubleRing(d, g, it.Rect, w, other) {
+		return
+	}
 	for k := 0; k < 4; k++ {
 		if !other[k] {
 			continue
@@ -333,4 +338,22 @@ func (r *renderer) strokeBorderSide(g *bgeo, rc onerender.Rect, ra onerender.Rad
 	if err := r.cur.pm.StrokePath(pen, path, opts...); err != nil {
 		r.fail(err)
 	}
+}
+
+// doubleRing paints a border whose four sides are the same double line as
+// two rings and reports true, or reports false when the sides differ.
+func (r *renderer) doubleRing(d *onerender.BorderData, g *bgeo, rc onerender.Rect, w [4]float64, other [4]bool) bool {
+	for k := 0; k < 4; k++ {
+		if !other[k] || d.Sides[k].Style != onerender.BorderDouble || d.Sides[k].Color != d.Sides[0].Color || w[k] != w[0] {
+			return false
+		}
+	}
+	t := 1.0 / 3
+	if dw := float64(w[0] * r.dpr); dw >= 3 {
+		t = math.Max(math.Floor(dw/3+0.5), 1) / dw
+	}
+	c := toNRGBA(d.Sides[0].Color)
+	r.fillBorderRegion(g, rc, 0, 3, 0, t, c)
+	r.fillBorderRegion(g, rc, 0, 3, 1-t, 1, c)
+	return true
 }

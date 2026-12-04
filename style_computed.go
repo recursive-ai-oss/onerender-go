@@ -232,7 +232,7 @@ func parseComputedWith(st *Style, cs *onehtml.ComputedStyle, get func(string) st
 	parseFlexComputed(st, get)
 	parseTableStyle(st, get, getPx)
 	parseComputedPosition(st, get)
-	parsePaintStyle(st, get, getPx)
+	parsePaintStyle(st, get, getPx, dpr)
 }
 
 // parseOriginPair reads the horizontal and vertical offsets of a

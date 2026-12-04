@@ -463,6 +463,11 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 				}
 				cl.h = math.Max(cl.h, v)
 			}
+			if !f.hasBase {
+				// A cell with no line box takes its baseline from the bottom of
+				// its box, as tall as it ends up (observed in browsers).
+				cl.base = cl.h - cellBottomBP(cb)
+			}
 			cl.nat.H1, cl.nat.Base = cl.h, cl.base
 			if cellMemoizable(cb) && cb.cache != nil && cb.cache.valid && len(cb.cache.pending) == 0 && len(cb.cache.floats) == 0 && !cb.cache.pctDep && !cb.cache.hUse {
 				if cb.tmemo == nil {
@@ -593,9 +598,13 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 			// Row groups that are not the header or footer take the extra
 			// height (observed in browsers).
 			var rows []int
-			for r := range m.rows {
-				if !m.rows[r].collapsed && m.rows[r].specH < 0 && m.rows[r].pctH < 0 && !m.inHeaderFooter(r) {
-					rows = append(rows, r)
+			// A row whose cells state a px height is a fixed row: the extra
+			// goes to the other auto rows first (observed in browsers).
+			for pass := 0; pass < 2 && len(rows) == 0; pass++ {
+				for r := range m.rows {
+					if !m.rows[r].collapsed && m.rows[r].specH < 0 && m.rows[r].pctH < 0 && !m.inHeaderFooter(r) && (pass == 1 || !m.rowHasFixedCell(r)) {
+						rows = append(rows, r)
+					}
 				}
 			}
 			if len(rows) == 0 {
@@ -1043,4 +1052,15 @@ func (c *layoutCtx) cellNatKey(b *Box, w, pctW float64, dir Direction) cellNatKe
 func cellMemoizable(b *Box) bool {
 	st := b.Style
 	return b.bars == barSet{} && st.OverflowX == OverflowVisible && st.OverflowY == OverflowVisible && !b.ovProp
+}
+
+// rowHasFixedCell reports whether a cell of one row gives its own height in px.
+func (m *tblModel) rowHasFixedCell(r int) bool {
+	for _, ci := range m.rows[r].cells {
+		cl := &m.cells[ci]
+		if cl.rs == 1 && cl.box != nil && cl.box.Style.Height.Kind == LengthPx {
+			return true
+		}
+	}
+	return false
 }

@@ -264,3 +264,13 @@ func TestAbsoluteChildOfEmptyTable(t *testing.T) {
 	p := newTestPage(t, `<body style="margin:0"><div style="display:table"><div id=a style="position:absolute;bottom:0;left:0"><div style="width:10px;height:10px"></div></div></div></body>`, 800, 600)
 	wantRect(t, p, "a", 0, 590, 10, 10)
 }
+
+// Rows with cells of a stated height are fixed: the height of a table goes to
+// the auto row, and an empty cell's baseline is its box bottom, so an
+// inline-table sits on the line by its first row's bottom.
+func TestTableHeightGoesToAutoRowAndEmptyCellBaseline(t *testing.T) {
+	p := newTestPage(t, `<body style="margin:8px"><div id=t style="display:inline-table;height:224px;width:320px"><div id=r1 style="display:table-row"><div style="display:table-cell;height:64px;width:64px"></div></div><div id=r2 style="display:table-row"><div style="display:table-cell"></div></div><div id=r3 style="display:table-row"><div style="display:table-cell;height:64px"></div></div></div>`, 800, 600)
+	wantRect(t, p, "r1", 8, 8, 320, 64)
+	wantRect(t, p, "r2", 8, 72, 320, 96)
+	wantRect(t, p, "r3", 8, 168, 320, 64)
+}

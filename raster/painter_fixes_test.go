@@ -125,3 +125,55 @@ func TestBlendUnderRotatedClipHasNoSeam(t *testing.T) {
 		t.Fatalf("%d pixels differ from lime", bad)
 	}
 }
+
+// Rows given as display:table-row divs inside an inline-table keep their own
+// cells' backgrounds, and the table's height goes to the row without one.
+func TestInlineTableRowsKeepCellBackgrounds(t *testing.T) {
+	at := shot(t, `<div style="background:#000;display:inline-table;table-layout:fixed;height:224px;width:320px"><div style="display:table-row"><div style="display:table-cell;height:64px;width:64px"></div><div style="display:table-cell;background:#ff0"></div><div style="display:table-cell;height:64px;width:64px"></div></div><div style="display:table-row"><div style="display:table-cell;background:#00f"></div><div style="display:table-cell"></div><div style="display:table-cell;background:#00f"></div></div><div style="display:table-row"><div style="display:table-cell;height:64px;width:64px"></div><div style="display:table-cell;background:#ff0"></div><div style="display:table-cell;height:64px;width:64px"></div></div></div>`)
+	if got := at(150, 110); got != (color.NRGBA{0, 0, 0, 255}) {
+		t.Errorf("middle cell of the second row = %v, want black", got)
+	}
+	if got := at(30, 110); got != blueC {
+		t.Errorf("first cell of the second row = %v, want blue", got)
+	}
+}
+
+// background-clip: border-area paints the background only where the border
+// is: nothing inside the padding box, and nothing in the gap of a double
+// border (CSS Backgrounds 4 section 3.7).
+func TestBackgroundClipBorderArea(t *testing.T) {
+	at := shot(t, `<div style="box-sizing:border-box;width:120px;height:120px;border:30px double transparent;background:#00f;background-clip:border-area"></div>`)
+	if got := at(5, 60); got != blueC {
+		t.Errorf("outer line = %v, want blue", got)
+	}
+	if got := at(15, 60); got != white {
+		t.Errorf("gap of the double border = %v, want white", got)
+	}
+	if got := at(25, 60); got != blueC {
+		t.Errorf("inner line = %v, want blue", got)
+	}
+	if got := at(60, 60); got != white {
+		t.Errorf("padding box = %v, want white", got)
+	}
+}
+
+// Four equal double sides are two whole rings, with no seam along the corner
+// diagonals.
+func TestDoubleBorderCornersHaveNoSeam(t *testing.T) {
+	at := shot(t, `<div style="box-sizing:border-box;width:120px;height:120px;border:30px double #00f"></div>`)
+	for i := 0; i < 10; i++ {
+		if got := at(i, i); got != blueC {
+			t.Fatalf("outer corner pixel (%d,%d) = %v, want blue", i, i, got)
+		}
+	}
+}
+
+// A curved corner of the clip grows with overflow-clip-margin like a shadow
+// spread, so a 10px radius with a 20px margin is 27.5px, not 30px (CSS
+// Borders 4 section 3.9.4).
+func TestOverflowClipMarginCornerRadius(t *testing.T) {
+	at := shot(t, `<div style="margin:30px;width:100px;height:100px;display:flow-root;overflow:clip;overflow-clip-margin:20px;border-radius:10px"><div style="width:400px;height:400px;margin:-200px;background:#00f"></div></div>`)
+	if got := at(18, 18); got.R > 40 {
+		t.Fatalf("pixel just inside the clip corner = %v, want blue", got)
+	}
+}

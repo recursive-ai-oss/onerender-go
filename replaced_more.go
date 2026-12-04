@@ -40,9 +40,12 @@ func (p *Page) isReplacedNode(id NodeID) bool {
 func (p *Page) imageInfo(id NodeID) *replacedInfo {
 	t := p.tree
 	n := &t.nodes[id]
-	src, _ := t.Attr(id, "src")
+	src, density := p.imgSource(id)
 	stored := n.style != nil && n.style.ImageOrientationNone
 	key := src
+	if density != 1 {
+		key += "\x00" + strconv.FormatFloat(density, 'g', -1, 64)
+	}
 	if stored {
 		key += "\x00stored"
 	}
@@ -99,11 +102,14 @@ func (p *Page) imageInfo(id NodeID) *replacedInfo {
 		}
 		return info
 	}
-	info.w, info.h = w, h
-	info.hasW, info.hasH = w > 0, h > 0
+	info.ratio = 0
 	if w > 0 && h > 0 {
 		info.ratio = w / h
 	}
+	// An image chosen for a density is that many image pixels per CSS px
+	// (HTML Standard, section 4.8.4.3.1).
+	info.w, info.h = w/density, h/density
+	info.hasW, info.hasH = w > 0, h > 0
 	return info
 }
 
