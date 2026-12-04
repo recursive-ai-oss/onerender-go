@@ -131,6 +131,8 @@ type Page struct {
 	flipped []*Box
 	exch    bool        // the document writes lengths in ex or ch somewhere
 	paged   *pagedState // set while the document is paginated
+	// unitVP, set while paginating, is the size viewport units resolve against.
+	unitVP  *[2]float64
 	styles  *onehtml.Styles
 	forms   *formsState
 	evt     *eventTable
@@ -226,6 +228,12 @@ func (p *Page) styleContext() onehtml.StyleContext {
 	ctx := onehtml.StyleContext{
 		Print: p.opts.Print, ViewportWidth: p.opts.Width, ViewportHeight: p.opts.Height,
 		DarkScheme: p.opts.DarkScheme, ReducedMotion: p.opts.ReducedMotion, DevicePixelRatio: p.opts.DevicePixelRatio,
+	}
+	if p.unitVP != nil {
+		// Viewport units and media queries keep the first page's size while a
+		// document of pages of different sizes is laid out page by page
+		// (observed in browsers).
+		ctx.ViewportWidth, ctx.ViewportHeight = p.unitVP[0], p.unitVP[1]
 	}
 	if ctx.Print && ctx.DevicePixelRatio < printResolution {
 		// Print media is evaluated at the printer's resolution, not the

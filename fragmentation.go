@@ -453,7 +453,16 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 				if kind == FragmentPages {
 					// Margins at a forced page break are kept (observed in
 					// browsers; they are truncated only at unforced breaks).
+					// What the margin above the break contributed stays
+					// above it: the next page begins with the margin of the
+					// box below only.
 					p.Start = p.End
+					if ba, bb := a.frags[len(a.frags)-1].Box, b.frags[0].Box; ba != nil && bb != nil && !bb.Style.IsGridContainer() {
+						mb, mt := ba.Style.Margin[EdgeBottom].Resolve(b.frags[0].W), bb.Style.Margin[EdgeTop].Resolve(b.frags[0].W)
+						if gap := y0 + b.top - p.End; mb > mt && mt >= 0 && math.Abs(gap-mb) < fragEps {
+							p.Start = y0 + b.top - mt
+						}
+					}
 				}
 			case cur.avoid || isAvoidBreak(va, kind) || isAvoidBreak(vb, kind):
 				p.Level = BreakLevelAvoid
@@ -1124,7 +1133,13 @@ func ApplyCuts(root *Fragment, cuts []Cut, size func(i int) float64, maxDepth in
 		if i+1 < len(cuts) {
 			hi = cuts[i+1].Start
 		}
-		out[i] = sliceChildren(root, 0, c.Start, hi, c.Start+math.Max(size(i), 1), maxDepth, 0, FragmentColumns)
+		lo := c.Start
+		if i == 0 {
+			// Content pulled above the first fragmentainer's top, as
+			// text-box-trim does to a first line, still belongs to it.
+			lo = math.Inf(-1)
+		}
+		out[i] = sliceChildren(root, 0, lo, hi, c.Start+math.Max(size(i), 1), maxDepth, 0, FragmentColumns)
 	}
 	return out
 }

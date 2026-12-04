@@ -56,3 +56,82 @@ func TestPagedMulticolAvoidInsideTallBlocks(t *testing.T) {
 		}
 	}
 }
+
+func TestPagedRootMarginTallerThanPage(t *testing.T) {
+	// A margin above the root taller than the first page is cut off at the
+	// page's end, so the content starts the second page at its own margin
+	// (CSS Fragmentation 3 section 5.2).
+	_, pd := paginateHTML(t, `<style>html{margin-top:960px}</style>text`, 480, 288, [4]float64{48, 48, 48, 48})
+	if len(pd.Pages) != 2 {
+		t.Fatalf("%d pages, want 2", len(pd.Pages))
+	}
+	if body := pd.Pages[1].Content.Children[0]; body.Y != 8 {
+		t.Fatalf("body on the second page is at %v, want 8", body.Y)
+	}
+}
+
+func TestPagedFloatMarginBoxMustFit(t *testing.T) {
+	// The float's border box fits the first page but its bottom margin does
+	// not, so it starts the next page.
+	src := `<style>html,body{margin:0}</style><div style="height:144px"></div><div style="float:left;width:192px;height:48px;margin-bottom:96px"></div>`
+	_, pd := paginateHTML(t, src, 480, 288, [4]float64{48, 48, 48, 48})
+	if len(pd.Pages) != 2 {
+		t.Fatalf("%d pages, want 2", len(pd.Pages))
+	}
+}
+
+func TestPagedInlineBlockOverflowCarriesOn(t *testing.T) {
+	// An inline-block taller than the pages shows on each page it reaches.
+	src := `<style>html,body{margin:0}</style><div style="display:inline-block;vertical-align:top;width:50px;height:350vh;background:red"></div><br>after`
+	_, pd := paginateHTML(t, src, 480, 288, [4]float64{48, 48, 48, 48})
+	if len(pd.Pages) != 4 {
+		t.Fatalf("%d pages, want 4", len(pd.Pages))
+	}
+	for i := 0; i < 3; i++ {
+		if len(pd.Pages[i].Content.Children) == 0 || len(pd.Pages[i].Content.Children[0].Children) == 0 {
+			t.Fatalf("page %d shows nothing of the box", i+1)
+		}
+	}
+}
+
+func TestPagedMonolithicAbsoluteOverflowExtendsPages(t *testing.T) {
+	// What a box that cannot break holds below its own bottom edge reaches
+	// the pages after it (CSS Fragmentation 3 section 4.1).
+	src := `<style>html,body{margin:0}</style><div style="position:absolute;contain:size;width:50px;height:192px"><div style="height:576px;background:red"></div></div>`
+	_, pd := paginateHTML(t, src, 480, 288, [4]float64{48, 48, 48, 48})
+	if len(pd.Pages) != 3 {
+		t.Fatalf("%d pages, want 3", len(pd.Pages))
+	}
+	painted := false
+	for _, k := range pd.Pages[2].Content.Children {
+		if k.Box != nil && k.Box.Style.Position == PositionAbsolute {
+			painted = true
+		}
+	}
+	if !painted {
+		t.Fatalf("the last page does not show the box whose overflow reaches it")
+	}
+}
+
+func TestPagedViewportUnitsKeepFirstPageSize(t *testing.T) {
+	// Pages of different sizes: viewport units stay at the first page's size
+	// (observed in browsers).
+	src := `<style>@page{size:300px 400px;margin:0} @page small{size:200px} body{margin:0}</style><div style="page:small">x</div><div style="width:100vw;height:100vh"></div>`
+	_, pd := paginateHTML(t, src, 300, 400, [4]float64{})
+	if len(pd.Pages) != 2 {
+		t.Fatalf("%d pages, want 2", len(pd.Pages))
+	}
+	box := pd.Pages[1].Content.Children[0].Children[0]
+	if box.W != 200 || box.H != 200 {
+		t.Fatalf("box is %vx%v, want 200x200", box.W, box.H)
+	}
+}
+
+func TestPagedForcedBreakKeepsOnlyNextMargin(t *testing.T) {
+	// The bottom margin of the box above a forced break stays above it.
+	src := `<style>body{margin:0}</style><div style="margin:50px;height:300px"></div><div style="display:flow-root;break-before:page;height:400px"></div>`
+	_, pd := paginateHTML(t, src, 400, 400, [4]float64{})
+	if len(pd.Pages) != 2 {
+		t.Fatalf("%d pages, want 2", len(pd.Pages))
+	}
+}

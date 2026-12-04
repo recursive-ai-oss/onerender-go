@@ -142,7 +142,7 @@ func (p *Page) PaginateContext(ctx context.Context, opts PagedOptions) (*PagedDo
 	ps := newPagedState()
 	p.paged = ps
 	defer func() {
-		p.paged = nil
+		p.paged, p.unitVP = nil, nil
 		if p.rootBox != nil {
 			p.tree.dirty = true
 			p.rootBox.markDirty()
@@ -639,8 +639,14 @@ func (pg *paginator) run() {
 	first := pg.context(0, "", false)
 	oldW, oldH := p.Viewport()
 	defer func() {
+		uv := p.unitVP
+		p.unitVP = nil
 		if cw, ch := p.Viewport(); cw != oldW || ch != oldH {
 			p.SetViewport(oldW, oldH)
+			p.restyleForViewport()
+		} else if uv != nil && (uv[0] != oldW || uv[1] != oldH) {
+			// The styles were made for the first page's size.
+			p.vpStale = true
 			p.restyleForViewport()
 		}
 		p.tree.dirty = true
@@ -667,6 +673,7 @@ func (pg *paginator) run() {
 	start := 0.0
 	cursor := -1
 	pb := pg.context(0, name0, false)
+	p.unitVP = &[2]float64{math.Max(pb.Area.W, 1), math.Max(pb.Area.H, 1)}
 	if math.Abs(pg.inlineSize(pb.Area)-stripW) > 0.01 || math.Abs(pg.blockSize(pb.Area)-pg.blockSize(first.Area)) > 0.01 {
 		strip = pg.layoutStrip(pb.Area.W, pb.Area.H)
 		stripW = pg.inlineSize(pb.Area)
@@ -787,6 +794,14 @@ func (pg *paginator) anchorsAt(strip *Fragment, y float64) []anchor {
 			}
 		}
 		if next == nil {
+			// A break in the margin between two blocks resumes at the block
+			// after it, as far above it as the break lay.
+			for _, c := range f.Children {
+				if isInFlowBlock(c) && top+c.Y > y {
+					out = append(out, anchor{c.Box, y - (top + c.Y)})
+					break
+				}
+			}
 			break
 		}
 		top += next.Y
