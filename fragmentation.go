@@ -67,6 +67,8 @@ type BreakPoint struct {
 	// la and lb are the innermost boxes on either side of a forced break
 	// between blocks; two forced breaks between the same pair are one.
 	la, lb *Box
+	// abs marks a break inside an absolutely positioned box.
+	abs bool
 }
 
 // room is empty block space inside a box that may be cut anywhere when it
@@ -154,7 +156,9 @@ func isMonolithicIn(f *Fragment, kind FragmentationKind) bool {
 		return true
 	}
 	if st.isMulticol() {
-		return true
+		// Columns that make several rows follow the pages: the rows are
+		// what a page break falls between (CSS Multi-column 1 section 9).
+		return !(kind == FragmentPages && f.pagedRows)
 	}
 	// A box with size containment lays out as if empty, so its pieces cannot
 	// be told apart across a break (observed in browsers; CSS Containment 2
@@ -310,8 +314,10 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 		y0    float64
 		avoid bool
 		depth int
+		abs   bool
 	}
-	stack := []frame{{root, 0, isAvoidInside(root, kind), 0}}
+	stack := []frame{{root, 0, isAvoidInside(root, kind), 0, false}}
+	inflowEnd := 0.0
 	for len(stack) > 0 {
 		cur := stack[len(stack)-1]
 		stack = stack[:len(stack)-1]
@@ -326,6 +332,33 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 				lines = append(lines, c)
 			case isInFlowBlock(c):
 				blocks = append(blocks, c)
+			}
+		}
+		if !cur.abs {
+			for _, c := range blocks {
+				inflowEnd = math.Max(inflowEnd, y0+c.Y+c.H)
+			}
+			for _, c := range lines {
+				inflowEnd = math.Max(inflowEnd, y0+c.Y+c.H)
+			}
+		}
+		if f.pagedRows {
+			// Each row of columns ends a page: the columns that did not fit
+			// the row go to the next one (CSS Multi-column 1 section 9).
+			var prev *Fragment
+			for _, c := range f.Children {
+				if c.Kind != FragColumn {
+					continue
+				}
+				if prev != nil && c.Y > prev.Y+fragEps {
+					p := BreakPoint{End: y0 + prev.Y + prev.H, Start: y0 + c.Y, Forced: true}
+					if names != nil {
+						p.name = names(f.Box)
+					}
+					p.abs = cur.abs
+					fr.points = append(fr.points, p)
+				}
+				prev = c
 			}
 		}
 		// Between lines (class B).
@@ -359,6 +392,7 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 				if p.Start < p.End {
 					p.Start = p.End
 				}
+				p.abs = cur.abs
 				fr.points = append(fr.points, p)
 			}
 		}
@@ -432,7 +466,16 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 				if kind == FragmentPages {
 					// Margins at a forced page break are kept (observed in
 					// browsers; they are truncated only at unforced breaks).
+					// What the margin above the break contributed stays
+					// above it: the next page begins with the margin of the
+					// box below only.
 					p.Start = p.End
+					if ba, bb := a.frags[len(a.frags)-1].Box, b.frags[0].Box; ba != nil && bb != nil && !bb.Style.IsGridContainer() {
+						mb, mt := ba.Style.Margin[EdgeBottom].Resolve(b.frags[0].W), bb.Style.Margin[EdgeTop].Resolve(b.frags[0].W)
+						if gap := y0 + b.top - p.End; mb > mt && mt >= 0 && math.Abs(gap-mb) < fragEps {
+							p.Start = y0 + b.top - mt
+						}
+					}
 				}
 			case cur.avoid || isAvoidBreak(va, kind) || isAvoidBreak(vb, kind):
 				p.Level = BreakLevelAvoid
@@ -445,10 +488,11 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 			if p.Start < p.End {
 				p.Start = p.End
 			}
+			p.abs = cur.abs
 			fr.points = append(fr.points, p)
 		}
 		// Room below the last child (class C) and empty boxes.
-		if len(blocks) == 0 && len(lines) == 0 && f != root && f.H > 0 {
+		if len(blocks) == 0 && len(lines) == 0 && f != root && f.H > 0 && !cur.abs {
 			fr.rooms = append(fr.rooms, room{y0, y0 + f.H, cur.avoid})
 		} else {
 			bottom := math.Inf(-1)
@@ -464,9 +508,30 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 		}
 		for i := len(blocks) - 1; i >= 0; i-- {
 			c := blocks[i]
-			stack = append(stack, frame{c, y0 + c.Y, cur.avoid || isAvoidInside(c, kind), cur.depth + 1})
+			stack = append(stack, frame{c, y0 + c.Y, cur.avoid || isAvoidInside(c, kind), cur.depth + 1, cur.abs})
+		}
+		if kind == FragmentPages {
+			// An absolutely positioned box is fragmented along with the pages
+			// it spans: the breaks inside it cut the strip like the breaks of
+			// in-flow content (CSS Position 3 section 3.1 in a fragmented
+			// context; CSS Fragmentation 3 section 3).
+			for i := len(f.Children) - 1; i >= 0; i-- {
+				if c := f.Children[i]; c.Kind == FragBox && c.Box != nil && c.Box.Style.Position == PositionAbsolute {
+					stack = append(stack, frame{c, y0 + c.Y, isAvoidInside(c, kind), cur.depth + 1, true})
+				}
+			}
 		}
 	}
+	// The breaks inside an absolutely positioned box cut the strip, so they
+	// are used only below the in-flow content: beside it, the box would have
+	// to break on its own, apart from the flow it overlaps.
+	kept := fr.points[:0]
+	for _, p := range fr.points {
+		if !p.abs || p.End >= inflowEnd-fragEps {
+			kept = append(kept, p)
+		}
+	}
+	fr.points = kept
 	sort.SliceStable(fr.points, func(i, j int) bool {
 		if fr.points[i].End != fr.points[j].End {
 			return fr.points[i].End < fr.points[j].End
@@ -667,11 +732,15 @@ type Cut struct {
 // gives, from the top of the strip until its end or maxN fragmentainers
 // (CSS Fragmentation 3 section 4.4). Past maxN the rest stays in the last.
 func (fr *Fragmenter) Slice(size func(i int) float64, maxN int) []Cut {
+	return fr.sliceFrom(0, size, maxN)
+}
+
+// sliceFrom is Slice for the part of the strip from offset start on.
+func (fr *Fragmenter) sliceFrom(start float64, size func(i int) float64, maxN int) []Cut {
 	if maxN <= 0 || maxN > maxFragmentainers {
 		maxN = maxFragmentainers
 	}
 	var cuts []Cut
-	start := 0.0
 	for i := 0; ; i++ {
 		cut, next, done := fr.Next(start, size(i), i >= maxN-1)
 		cuts = append(cuts, cut)
@@ -697,7 +766,7 @@ func (fr *Fragmenter) Next(start, h float64, last bool) (cut Cut, next float64, 
 }
 
 // floatSpan is the strip extent of one float.
-type floatSpan struct{ top, bottom float64 }
+type floatSpan struct{ top, bottom, margin float64 }
 
 // pushFloat moves the cut up to the first float that starts inside the
 // fragmentainer but reaches past its end: the float does not fit in the
@@ -709,6 +778,22 @@ func (fr *Fragmenter) pushFloat(cut Cut, next, start, limit float64) (Cut, float
 	for ; i < len(fr.floats) && fr.floats[i].top < reach-fragEps; i++ {
 		f := fr.floats[i]
 		if f.bottom > limit+fragEps && f.top < limit-fragEps {
+			cut.End, cut.Pushed, cut.Forced, cut.Overflow = f.top, true, false, false
+			return cut, f.top
+		}
+	}
+	return cut, next
+}
+
+// pushMarginFloat moves the cut up to a float whose border box fits the page
+// but whose bottom margin does not: the margin box has to fit, so the float
+// starts the next page (CSS Fragmentation 3 section 3.2; observed in
+// browsers). Floats taller than the page are cut instead.
+func (fr *Fragmenter) pushMarginFloat(cut Cut, next, start, limit float64, last bool) (Cut, float64) {
+	i := sort.Search(len(fr.floats), func(i int) bool { return fr.floats[i].top > start+fragEps })
+	for ; i < len(fr.floats) && fr.floats[i].top < limit-fragEps; i++ {
+		f := fr.floats[i]
+		if f.bottom <= limit+fragEps && f.margin > limit+fragEps && (last || f.top < cut.End-fragEps) && f.top > start+fragEps {
 			cut.End, cut.Pushed, cut.Forced, cut.Overflow = f.top, true, false, false
 			return cut, f.top
 		}
@@ -733,7 +818,7 @@ func (fr *Fragmenter) collectFloats(root *Fragment, maxDepth int) {
 			budget--
 			ct := it.top + c.Y
 			if c.Kind == FragBox && c.Box != nil && c.Box.Style.Float != FloatNone && c.Box.Style.Position != PositionAbsolute && c.H > 0 {
-				fr.floats = append(fr.floats, floatSpan{ct, ct + c.H})
+				fr.floats = append(fr.floats, floatSpan{ct, ct + c.H, ct + c.H + math.Max(0, c.Box.Style.Margin[EdgeBottom].Resolve(it.f.W))})
 				continue
 			}
 			if it.depth < maxDepth && len(c.Children) > 0 {
@@ -951,22 +1036,28 @@ func (fr *Fragmenter) roomAt(y, start float64) (bool, BreakLevel) {
 // the strip fits in n fragmentainers without breaking a rule, up to limit.
 // It gives limit when nothing smaller works (CSS Multi-column 1 section 7).
 func (fr *Fragmenter) Balance(n int, limit float64) float64 {
-	if n <= 1 || fr.length <= 0 {
-		return math.Min(math.Max(fr.length, 0), limit)
+	return fr.balanceFrom(0, n, limit, false)
+}
+
+// balanceFrom is Balance for the part of the strip from offset start on.
+func (fr *Fragmenter) balanceFrom(start float64, n int, limit float64, rulesFirst bool) float64 {
+	length := fr.length - start
+	if n <= 1 || length <= 0 {
+		return math.Min(math.Max(length, 0), limit)
 	}
 	unit := 1.0 / 64
 	// The first guess shares the whole strip, trailing margin included, among
 	// the columns (observed in browsers); the fit test ignores that margin.
-	loU := math.Ceil((fr.length + fr.trail) / float64(n) / unit)
+	loU := math.Ceil((length + fr.trail) / float64(n) / unit)
 	if loU*unit > limit {
 		return limit
 	}
-	hiU := math.Ceil(math.Min(fr.length, limit) / unit)
+	hiU := math.Ceil(math.Min(length, limit) / unit)
 	if hiU < loU {
 		hiU = loU
 	}
 	fits := func(h float64, strict bool) bool {
-		cuts := fr.Slice(func(int) float64 { return h }, n+1)
+		cuts := fr.sliceFrom(start, func(int) float64 { return h }, n+1)
 		if len(cuts) > n {
 			return false
 		}
@@ -981,6 +1072,13 @@ func (fr *Fragmenter) Balance(n int, limit float64) float64 {
 	}
 	for _, strict := range [...]bool{true, false} {
 		if !fits(hiU*unit, strict) {
+			if strict && rulesFirst {
+				// Something has to break a rule however tall the columns are
+				// (an unbreakable block taller than they can be): they keep
+				// the height they have rather than shrink around the
+				// violation.
+				return math.Min(hiU*unit, limit)
+			}
 			continue
 		}
 		lo, hi := loU, hiU
@@ -991,6 +1089,9 @@ func (fr *Fragmenter) Balance(n int, limit float64) float64 {
 			} else {
 				lo = mid + 1
 			}
+		}
+		if start > 0 {
+			return lo * unit
 		}
 		return fr.stretchPastPushed(lo*unit, n, limit)
 	}
@@ -1056,7 +1157,13 @@ func ApplyCuts(root *Fragment, cuts []Cut, size func(i int) float64, maxDepth in
 		if i+1 < len(cuts) {
 			hi = cuts[i+1].Start
 		}
-		out[i] = sliceChildren(root, 0, c.Start, hi, c.Start+math.Max(size(i), 1), maxDepth, 0, FragmentColumns)
+		lo := c.Start
+		if i == 0 {
+			// Content pulled above the first fragmentainer's top, as
+			// text-box-trim does to a first line, still belongs to it.
+			lo = math.Inf(-1)
+		}
+		out[i] = sliceChildren(root, 0, lo, hi, c.Start+math.Max(size(i), 1), maxDepth, 0, FragmentColumns)
 	}
 	return out
 }
@@ -1095,9 +1202,10 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 		if kind == FragmentPages && c.Kind == FragBox && c.Box != nil && c.Box.Style.Position == PositionFixed {
 			continue // fixed boxes repeat on every page; the page layer adds them
 		}
-		if kind == FragmentPages && !in && ct < lo-fragEps && cb <= lo+fragEps && ct < hi-fragEps && c.Kind == FragBox && c.Box != nil &&
+		if kind == FragmentPages && !in && ct < lo-fragEps && cb <= lo+fragEps && ct < hi-fragEps &&
+			c.Kind == FragBox && c.Box != nil &&
 			(!c.Box.OutOfFlow || c.Box.Style.Position == PositionAbsolute) && depth < maxDepth && !isMonolithicIn(c, kind) && ct+subtreeReach(c, maxDepth) > lo+fragEps &&
-			cb < lo-fragEps && !endsAmong(ends, cb) {
+			(cb < lo-fragEps && !endsAmong(ends, cb) || cb <= lo+fragEps && cb >= lo-fragEps && hasFloatBelow(c, lo-ct)) {
 			// The box ended on an earlier page but something of it hangs
 			// below its end: that carries on here without the box itself
 			// (CSS Fragmentation 3 section 4.1, overflow; observed in
@@ -1118,13 +1226,20 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 		// An absolutely positioned box whose containing block is inside the
 		// columns is fragmented with them (CSS Position 3 section 3.1 in a
 		// fragmented context; CSS Multicol 1 section 4).
-		absPiece := kind == FragmentColumns && c.Kind == FragBox && c.Box != nil && c.Box.Style.Position == PositionAbsolute
+		absPiece := c.Kind == FragBox && c.Box != nil && c.Box.Style.Position == PositionAbsolute
 		if c.Kind != FragBox || c.Box == nil || c.Box.OutOfFlow && !floatPiece && !absPiece || c.H <= 0 || depth >= maxDepth || isMonolithicIn(c, kind) {
 			// A monolithic box taller than a fragmentainer shows on every
 			// one it reaches: it is whole, and the fragmentainer's clip
 			// cuts it (CSS Fragmentation 3 section 4.1).
 			if !in && kind == FragmentPages && c.Kind == FragBox && c.Box != nil && c.H > 0 &&
-				ct < lo-fragEps && cb > lo+fragEps && (c.Box.OutOfFlow || isMonolithicIn(c, kind)) {
+				ct < lo-fragEps && (c.Box.OutOfFlow || isMonolithicIn(c, kind)) && ct+subtreeReach(c, maxDepth) > lo+fragEps && ct < hi-fragEps {
+				// What a monolithic box holds below its own bottom edge
+				// continues in the pages after it, too.
+				in = true
+			}
+			// A line whose inline-block is taller than the pages carries it on
+			// the same way.
+			if !in && kind == FragmentPages && c.Kind == FragLine && c.H > 0 && ct < lo-fragEps && cb > lo+fragEps && hasAtomic(c) {
 				in = true
 			}
 			if in {
@@ -1356,6 +1471,31 @@ func (f *Fragment) childIndex(maxDepth int) *childIndex {
 func endsAmong(ends []float64, y float64) bool {
 	for _, e := range ends {
 		if math.Abs(e-y) <= fragEps {
+			return true
+		}
+	}
+	return false
+}
+
+// hasFloatBelow reports whether a float that is a child of f starts at or
+// below y, its offset from f's top: a float that hangs out of a box that ended
+// where the page did carries on in the next page.
+func hasFloatBelow(f *Fragment, y float64) bool {
+	for _, c := range f.Children {
+		if c.Kind == FragBox && c.Box != nil && c.Box.Style.Float != FloatNone && c.Box.Style.Position != PositionAbsolute && c.Y >= y-fragEps {
+			return true
+		}
+	}
+	return false
+}
+
+// hasAtomic reports whether a line holds an inline-level box that cannot
+// break (an inline-block): when the line is taller than the pages because of
+// it, the box carries on in the pages that follow (CSS Fragmentation 3
+// section 4.1; observed in browsers).
+func hasAtomic(line *Fragment) bool {
+	for _, c := range line.Children {
+		if c.Kind == FragBox && c.Box != nil && c.Box.Atomic && c.H > 0 {
 			return true
 		}
 	}

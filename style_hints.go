@@ -294,6 +294,11 @@ func applyHints(st *Style, n onehtml.Node, styles *onehtml.Styles, dpr float64) 
 			// centre the image on the line; middle centres it on the baseline
 			// (-webkit-baseline-middle, observed in browsers).
 			switch asciiLower(trimSpace(v)) {
+			case "bottom":
+				// bottom sits on the baseline; the line's bottom is absbottom.
+				st.VerticalAlign = VerticalAlign{Kind: VerticalAlignBaseline}
+			case "absbottom":
+				st.VerticalAlign = VerticalAlign{Kind: VerticalAlignBottom}
 			case "middle":
 				st.VerticalAlign = VerticalAlign{Kind: VerticalAlignBaselineMiddle}
 			case "absmiddle", "abscenter":

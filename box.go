@@ -497,6 +497,12 @@ func (p *Page) buildChildren(a *Box) {
 	var openNodes []NodeID
 	maxBoxes := p.limits.MaxBoxes
 
+	// anonT is the anonymous inline-table collecting table parts met directly
+	// inside an inline box (CSS 2.2 section 17.2.1); held is the blank text
+	// seen since its last part, dropped if another part follows.
+	var anonT *Box
+	var held []*Box
+
 	appendLeaf := func(b *Box) {
 		if len(open) > 0 {
 			o := open[len(open)-1]
@@ -506,6 +512,7 @@ func (p *Page) buildChildren(a *Box) {
 			run = append(run, b)
 		}
 	}
+	tableOwner := tableParentKind(a.Style.Display) != DisplayBlock
 	flush := func() {
 		// Blank text alone between blocks makes no box.
 		if len(run) == 0 {
@@ -516,7 +523,10 @@ func (p *Page) buildChildren(a *Box) {
 			if r.OutOfFlow {
 				continue
 			}
-			if r.Kind == BoxText && isBlankText(r.Text) && r.Style.Collapse != WhiteSpaceCollapsePreserve && r.Style.Collapse != WhiteSpaceCollapseBreakSpaces {
+			// Inside a table part, white space alone makes no box even where
+			// white-space preserves it (CSS 2.2 section 17.2.1, observed in
+			// browsers).
+			if r.Kind == BoxText && isBlankText(r.Text) && (tableOwner || r.Style.Collapse != WhiteSpaceCollapsePreserve && r.Style.Collapse != WhiteSpaceCollapseBreakSpaces) {
 				continue
 			}
 			nonBlank = true
@@ -546,6 +556,17 @@ func (p *Page) buildChildren(a *Box) {
 	}
 	var stack []frame
 	stack = append(stack, frame{id: a.Node, cur: NoNode})
+	endAnon := func() {
+		if anonT == nil {
+			return
+		}
+		anonT.Children = p.fixTableChildren(anonT, anonT.Children)
+		anonT = nil
+		for _, h := range held {
+			appendLeaf(h)
+		}
+		held = nil
+	}
 	if a.Node == NoNode {
 		// anonymous owners are never rebuilt
 		return
@@ -571,6 +592,7 @@ func (p *Page) buildChildren(a *Box) {
 	for len(stack) > 0 {
 		f := &stack[len(stack)-1]
 		if f.cur == NoNode {
+			endAnon()
 			if f.inline {
 				open = open[:len(open)-1]
 				openNodes = openNodes[:len(openNodes)-1]
@@ -589,12 +611,19 @@ func (p *Page) buildChildren(a *Box) {
 			p.limitHit("boxes")
 			break
 		}
+		if anonT != nil && !(cn.kind == NodeText && isBlankText(cn.text) || cn.kind == NodeElement && cn.style != nil && isTableInternal(cn.style.Display)) {
+			endAnon()
+		}
 		if cn.kind == NodeText {
 			if cn.text == "" {
 				continue
 			}
 			st := t.nodes[p.styleOwner(cid)].style
 			tb := &Box{Kind: BoxText, Node: cid, Style: st, Text: cn.text}
+			if anonT != nil {
+				held = append(held, tb)
+				continue
+			}
 			appendLeaf(tb)
 			continue
 		}
@@ -638,8 +667,17 @@ func (p *Page) buildChildren(a *Box) {
 		}
 		kind, atomic, oof := kindFor(st)
 		if flexParent {
-			if cn.tag == "br" && st.Display == DisplayInline {
-				continue // a line break generates no flex item
+			if cn.tag == "br" && (st.Display == DisplayInline || st.Display == DisplayBlock) {
+				// A line break makes no flex item of its own: it breaks the
+				// line of the anonymous item that holds the text around it,
+				// and does nothing when no text precedes it (observed in
+				// browsers).
+				if len(run) > 0 {
+					b := &Box{Kind: BoxBreak, Node: cid, Style: st}
+					p.boxOf[cid] = b
+					appendLeaf(b)
+				}
+				continue
 			}
 			kind, atomic, oof = flexItemKind(st)
 		} else if cn.tag == "br" && st.Display == DisplayInline {
@@ -686,6 +724,23 @@ func (p *Page) buildChildren(a *Box) {
 		blockLevel := !atomic && kind != BoxInline && kind != BoxBreak && !oof && b.Kind != BoxReplaced ||
 			!atomic && !oof && b.Kind == BoxReplaced && st.IsBlockLevel() || flexParent
 		b.around = nil
+		if blockLevel && len(open) > 0 && !flexParent && isTableInternal(tableDisplay(b)) {
+			// A table part directly inside an inline box does not split it:
+			// the parts gather in an anonymous inline-table (CSS 2.2 section
+			// 17.2.1).
+			if anonT == nil {
+				ost := t.nodes[openNodes[len(openNodes)-1]].style
+				anonT = &Box{Kind: BoxBlock, Anonymous: true, Atomic: true, Style: anonStyle(ost, DisplayInlineTable), built: true}
+				appendLeaf(anonT)
+			}
+			held = nil
+			b.Parent = anonT
+			anonT.Children = append(anonT.Children, b)
+			if !b.built {
+				p.queueRebuildIfNeeded(b)
+			}
+			continue
+		}
 		if blockLevel {
 			// Close open inline boxes, flush the run, emit the block, reopen.
 			if len(open) > 0 {
@@ -723,6 +778,7 @@ func (p *Page) buildChildren(a *Box) {
 			p.queueRebuildIfNeeded(b)
 		}
 	}
+	endAnon()
 	// Whatever inline boxes remain open simply end here.
 	tableParent := tableParentKind(a.Style.Display) != DisplayBlock
 	if len(out) == 0 && !flexParent && !tableParent {

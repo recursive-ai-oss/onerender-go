@@ -92,6 +92,7 @@ const (
 	opOutline
 	opScrollbars
 	opMarker
+	opCollBorder // the collapsed borders of a table cell, painted after the table's blocks
 )
 
 // paintOp is one deferred piece of painting at a position in the context's
@@ -103,6 +104,7 @@ type paintOp struct {
 	sc    *scopeNode
 	first bool // the first piece of an inline box
 	last  bool
+	late  bool // opBox of a cell whose collapsed borders come in a separate op
 }
 
 type scEnt struct {
@@ -122,17 +124,18 @@ type scLists2 struct {
 }
 
 type painter struct {
-	p     *Page
-	ink   map[inkKey]*glyphInk // outlines of glyphs met by skip-ink, see text_skipink.go
-	l     *DisplayList
-	dpr   float64
-	tags  bool
-	seen  []bool
-	seq   []uint16
-	order int
-	depth int
-	open  []openScope
-	floor int
+	skipCollBorder bool // paintBorder draws nothing: a cell's collapsed borders paint later
+	p              *Page
+	ink            map[inkKey]*glyphInk // outlines of glyphs met by skip-ink, see text_skipink.go
+	l              *DisplayList
+	dpr            float64
+	tags           bool
+	seen           []bool
+	seq            []uint16
+	order          int
+	depth          int
+	open           []openScope
+	floor          int
 	// base is the scope chain open at the floor: scopes of the enclosing
 	// contexts, already pushed outside any transform or group this context
 	// opened, so ops inside never push them again.
@@ -785,6 +788,8 @@ func (q *painter) emitOps(ops []paintOp) {
 			q.paintOutline(op)
 		case opScrollbars:
 			q.paintScrollbars(op)
+		case opCollBorder:
+			q.paintCollBorderOp(op)
 		}
 	}
 }
@@ -1034,6 +1039,7 @@ func (q *painter) buildContext(f *Fragment, ox, oy float64, sc *scopeNode, dst *
 	x, y := ox+f.X, oy+f.Y
 	pl := q.pool
 	blocks, floats, inlines := pl.getOps(), pl.getOps(), pl.getOps()
+	late := pl.getOps()
 	ls := own
 	// CSS 2.2 Appendix E: outlines paint last in their stacking context. A
 	// positioned box that makes no context of its own paints as if it did
@@ -1091,6 +1097,9 @@ func (q *painter) buildContext(f *Fragment, ox, oy float64, sc *scopeNode, dst *
 			stack = append(stack, paintStackFrame{f: f, x: ox, y: oy, sc: sc, post: 1})
 		}
 	}
+	if f.Box != nil && f.Kind == FragBox && f.Box.collapsedTable {
+		stack = append(stack, paintStackFrame{f: f, post: 2})
+	}
 	pushKids(f, x, y, ownScope)
 	if f.Box != nil && f.Box.Style.Paint.Outline.Style != BorderNone && f.Box.Style.Paint.Outline.Width > 0 {
 		outs = append(outs, paintOp{kind: opOutline, f: f, x: x, y: y, sc: sc})
@@ -1099,6 +1108,13 @@ func (q *painter) buildContext(f *Fragment, ox, oy float64, sc *scopeNode, dst *
 		fr := stack[len(stack)-1]
 		stack = stack[:len(stack)-1]
 		c := fr.f
+		if fr.post == 2 {
+			// CSS Tables 3 section 17.6.2.1: the collapsed borders paint over
+			// the table's block descendants (observed in browsers).
+			blocks = append(blocks, late[fr.late:]...)
+			late = late[:fr.late]
+			continue
+		}
 		if fr.post == 1 {
 			inlines = append(inlines, paintOp{kind: opScrollbars, f: c, x: fr.x + c.X, y: fr.y + c.Y, sc: fr.sc})
 			continue
@@ -1130,10 +1146,13 @@ func (q *painter) buildContext(f *Fragment, ox, oy float64, sc *scopeNode, dst *
 			q.addEnt(c, fr.x, fr.y, fr.sc, ls)
 			continue
 		}
-		if c.Kind == FragBox && (st.Float != FloatNone || cb.Atomic) {
+		// Flex and grid items paint exactly as inline blocks do (CSS Flexbox 1
+		// section 4.2, CSS Grid 2 section 6.2).
+		item := c.Kind == FragBox && c.parent != nil && c.parent.Box != nil && c.parent.Kind == FragBox && (c.parent.Box.Style.IsFlexContainer() || c.parent.Box.Style.IsGridContainer())
+		if c.Kind == FragBox && (st.Float != FloatNone || cb.Atomic || item) {
 			sp := pl.getHolder()
 			q.pseudoOps(c, fr.x, fr.y, fr.sc, sp, ls)
-			if cb.Atomic {
+			if cb.Atomic || item {
 				inlines = append(inlines, *sp...)
 			} else {
 				floats = append(floats, *sp...)
@@ -1154,7 +1173,15 @@ func (q *painter) buildContext(f *Fragment, ox, oy float64, sc *scopeNode, dst *
 			pushKids(c, cx, cy, tg)
 			continue
 		}
-		blocks = append(blocks, paintOp{kind: opBox, f: c, x: cx, y: cy, sc: tg})
+		if cb.collB != nil {
+			blocks = append(blocks, paintOp{kind: opBox, f: c, x: cx, y: cy, sc: tg, late: true})
+			late = append(late, paintOp{kind: opCollBorder, f: c, x: cx, y: cy, sc: tg})
+		} else {
+			blocks = append(blocks, paintOp{kind: opBox, f: c, x: cx, y: cy, sc: tg})
+		}
+		if cb.collapsedTable && c.Kind == FragBox {
+			stack = append(stack, paintStackFrame{f: c, post: 2, late: len(late)})
+		}
 		if cb.Kind == BoxReplaced {
 			inlines = append(inlines, paintOp{kind: opReplaced, f: c, x: cx, y: cy, sc: tg})
 		}
@@ -1182,6 +1209,7 @@ func (q *painter) buildContext(f *Fragment, ox, oy float64, sc *scopeNode, dst *
 	pl.putOps(blocks)
 	pl.putOps(floats)
 	pl.putOps(inlines)
+	pl.putOps(late)
 	pl.putFrames(stack)
 	if real {
 		// CSS 2.2 section 9.9.1: a positioned box belongs to the nearest
@@ -1295,7 +1323,8 @@ type paintStackFrame struct {
 	f    *Fragment
 	x, y float64 // origin of f's parent
 	sc   *scopeNode
-	post uint8 // 1 scrollbars
+	post uint8 // 1 scrollbars, 2 end of a collapsed-borders table
+	late int   // post 2: where the table's deferred border ops start
 }
 
 // paintPool keeps the working memory of painting between paints, so a repaint

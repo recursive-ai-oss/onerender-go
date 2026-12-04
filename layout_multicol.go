@@ -214,7 +214,7 @@ type mcResult struct {
 // own coordinates (absX, absY). avail is the block size the container may
 // fill (+Inf when unconstrained); definite says the height is specified, so
 // the last row fills exactly that.
-func (c *layoutCtx) layoutMulticol(b *Box, boxFrag *Fragment, e *edgeSet, contentW, avail float64, definite bool, dir Direction) mcResult {
+func (c *layoutCtx) layoutMulticol(b *Box, boxFrag *Fragment, e *edgeSet, contentW, avail float64, definite bool, dir Direction, top float64) mcResult {
 	st := b.Style
 	g := multicolGeometry(st, contentW)
 	mark := len(c.pieceBoxes)
@@ -283,7 +283,9 @@ func (c *layoutCtx) layoutMulticol(b *Box, boxFrag *Fragment, e *edgeSet, conten
 		}
 		seg := &Box{Kind: BoxBlock, Anonymous: true, Style: segStyle, Children: r.kids, built: true}
 		before := c.pendLens()
+		c.inCols++
 		out := c.layoutBlock(seg, flowIn{bfc: &bfcState{}, cbX: 0, cbW: g.w, cbH: 0, hasFixedW: true, fixedW: g.w, dir: dir, forceNewBFC: true})
+		c.inCols--
 		root := out.frag
 		if len(root.Children) == 0 || root.H <= 0 && !hasAbsEntries(c, before) {
 			continue
@@ -331,26 +333,46 @@ func (c *layoutCtx) layoutMulticol(b *Box, boxFrag *Fragment, e *edgeSet, conten
 			h = math.Min(math.Max(root.H, 0), limit)
 		}
 		cuts := fr.Slice(func(int) float64 { return h }, maxColumns)
-		pieces := ApplyCuts(root, cuts, func(int) float64 { return h }, c.lim.MaxBoxDepth)
-		c.retargetPending(before, root, boxFrag, cuts, g, e, contentW, y, dir)
+		perRow := len(cuts) // columns on one row; one row unless the page makes more
+		rowH := []float64{h}
+		if final && c.pagedColumns(b, len(rows), definite, avail) {
+			if rc, rh, ok := c.pageRows(fr, g.n, top+y, h, len(cuts)); ok {
+				cuts, rowH, perRow = rc, rh, g.n
+			}
+		}
+		heightOf := func(k int) float64 { return rowH[min(k/perRow, len(rowH)-1)] }
+		pieces := ApplyCuts(root, cuts, heightOf, c.lim.MaxBoxDepth)
+		rowTop := make([]float64, len(rowH))
+		for i := range rowH {
+			rowTop[i] = y
+			y += rowH[i]
+		}
+		y = rowTop[0]
+		c.retargetPending(before, root, boxFrag, cuts, g, e, contentW, rowTop, perRow, dir)
 		for k := range cuts {
-			col := &Fragment{Kind: FragColumn, Box: b, Node: NoNode, W: g.w, H: h}
+			ch := heightOf(k)
+			col := &Fragment{Kind: FragColumn, Box: b, Node: NoNode, W: g.w, H: ch}
 			col.Children = pieces[k]
 			for _, ch := range col.Children {
 				ch.parent = col
 			}
-			off := round64(float64(k) * g.stride)
+			off := round64(float64(k%perRow) * g.stride)
 			if dir == DirectionRTL {
 				col.absX = contentW - g.w - off
 			} else {
 				col.absX = off
 			}
-			col.absY = y
-			col.contW, col.contH = g.w, h
+			col.absY = rowTop[k/perRow]
+			col.contW, col.contH = g.w, ch
 			res.kids = append(res.kids, col)
 		}
+		if len(rowH) > 1 {
+			boxFrag.pagedRows = true
+		}
 		res.any = true
-		y += h
+		for _, v := range rowH {
+			y += v
+		}
 	}
 	res.height = y
 	return res
@@ -379,7 +401,7 @@ func hasAbsEntries(c *layoutCtx, before []int) bool {
 // waiting for a containing block outside the container onto the container:
 // their static position becomes the place in the column their strip offset
 // falls in.
-func (c *layoutCtx) retargetPending(before []int, root, holder *Fragment, cuts []Cut, g colGeom, e *edgeSet, contentW, rowY float64, dir Direction) {
+func (c *layoutCtx) retargetPending(before []int, root, holder *Fragment, cuts []Cut, g colGeom, e *edgeSet, contentW float64, rowTop []float64, perRow int, dir Direction) {
 	for li := range c.pend {
 		if li >= len(before) {
 			continue
@@ -395,14 +417,75 @@ func (c *layoutCtx) retargetPending(before []int, root, holder *Fragment, cuts [
 					ci = j
 				}
 			}
-			off := round64(float64(ci) * g.stride)
+			off := round64(float64(ci%perRow) * g.stride)
 			colX := off
 			if dir == DirectionRTL {
 				colX = contentW - g.w - off
 			}
 			pd.relX = colX + sx + e.bl + e.pl
-			pd.relY = rowY + (sy - cuts[ci].Start) + e.bt + e.pt
+			pd.relY = rowTop[ci/perRow] + (sy - cuts[ci].Start) + e.bt + e.pt
 			pd.holder = holder
 		}
 	}
+}
+
+// pagedColumns reports whether a multi-column container lays its columns out
+// as rows of the page: in paged media, in a flow of plain blocks, with an
+// automatic height and no column spanner (CSS Multi-column 1 section 9: in
+// paged media, columns that overflow the page continue on the next one).
+func (c *layoutCtx) pagedColumns(b *Box, rowGroups int, definite bool, avail float64) bool {
+	if c.p.paged == nil || c.inCols > 0 || rowGroups != 1 || definite || !math.IsInf(avail, 1) || c.vh < 1 {
+		return false
+	}
+	for a, depth := b.Parent, 0; a != nil; a, depth = a.Parent, depth+1 {
+		if depth > 256 {
+			return false
+		}
+		st := a.Style
+		if a.Kind != BoxBlock || a.Atomic || a.OutOfFlow || st.Display != DisplayBlock && st.Display != DisplayFlowRoot && st.Display != DisplayListItem ||
+			st.isMulticol() || st.Contain&ContainSize != 0 {
+			return false
+		}
+		if st.OverflowX != OverflowVisible && st.OverflowX != OverflowClip && st.OverflowX != OverflowHidden ||
+			st.OverflowY != OverflowVisible && st.OverflowY != OverflowClip && st.OverflowY != OverflowHidden {
+			return false
+		}
+	}
+	return true
+}
+
+// pageRows cuts the columns of a container into rows that follow the pages:
+// every row but the last fills what is left of its page and the last is
+// balanced (CSS Multi-column 1 section 7 and 9). top is where the content
+// starts in the flow, from which the room left on the first page follows.
+// ok is false when the columns fit the first page as one row.
+func (c *layoutCtx) pageRows(fr *Fragmenter, n int, top, balanced float64, cols int) (cuts []Cut, heights []float64, ok bool) {
+	room := c.vh - math.Mod(math.Max(top, 0), c.vh)
+	if room < 1 {
+		room = c.vh
+	}
+	if cols <= n && balanced <= room+fragEps {
+		return nil, nil, false
+	}
+	start := 0.0
+	limit := maxFragmentainers/n - 1
+	for len(heights) < limit {
+		rh := room
+		all := fr.sliceFrom(start, func(int) float64 { return rh }, n+1)
+		if len(all) <= n {
+			h := fr.balanceFrom(start, n, rh, true)
+			if h < 1 {
+				h = math.Min(rh, math.Max(fr.length-start, 1))
+			}
+			all = fr.sliceFrom(start, func(int) float64 { return h }, n)
+			cuts = append(cuts, all...)
+			heights = append(heights, h)
+			return cuts, heights, true
+		}
+		cuts = append(cuts, all[:n]...)
+		heights = append(heights, rh)
+		start = all[n].Start
+		room = c.vh
+	}
+	return cuts, heights, true
 }
