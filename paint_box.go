@@ -106,11 +106,12 @@ func (q *painter) geomOf(f *Fragment, x, y float64) boxGeom {
 		// A box cut by a page or column has no border where it was cut or
 		// where it resumes (box-decoration-break: slice, CSS Fragmentation 3
 		// section 5.3).
+		bs, be := blockEdges(st.WritingMode)
 		if f.Resumed {
-			g.bw[EdgeTop] = 0
+			g.bw[bs] = 0
 		}
 		if f.Continued {
-			g.bw[EdgeBottom] = 0
+			g.bw[be] = 0
 		}
 	}
 	g.pb = Rect{g.bb.X + g.bw[EdgeLeft], g.bb.Y + g.bw[EdgeTop], g.bb.W - g.bw[EdgeLeft] - g.bw[EdgeRight], g.bb.H - g.bw[EdgeTop] - g.bw[EdgeBottom]}
@@ -198,18 +199,19 @@ func (q *painter) paintInlineBox(op *paintOp) {
 	// removed edge are square before the radii are scaled to the piece, as if
 	// the box had been written without them.
 	if !st.BoxDecorationClone && (!op.first || !op.last) {
+		is, ie := inlineEdges(st.WritingMode)
 		var r Radii
 		for i := 0; i < 4; i++ {
 			r[2*i] = st.BorderRadius[i][0].Resolve(f.W)
 			r[2*i+1] = st.BorderRadius[i][1].Resolve(f.H)
 		}
 		if !op.first {
-			g.bw[EdgeLeft] = 0
-			r[0], r[1], r[6], r[7] = 0, 0, 0, 0
+			g.bw[is] = 0
+			zeroEdgeCorners(&r, is)
 		}
 		if !op.last {
-			g.bw[EdgeRight] = 0
-			r[2], r[3], r[4], r[5] = 0, 0, 0, 0
+			g.bw[ie] = 0
+			zeroEdgeCorners(&r, ie)
 		}
 		g.rb = r.Limit(f.W, f.H)
 	}

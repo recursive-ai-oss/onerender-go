@@ -23,6 +23,11 @@ type boxPiece struct {
 func leadingAD(m fontMetrics, lh float64) (a, d float64) {
 	leading := lh - (m.ascent + m.descent)
 	half := math.Floor(leading / 2)
+	if m.under {
+		// The smaller half goes to the font's over side, which is the
+		// frame's bottom here.
+		return m.ascent + (leading - half), m.descent + half
+	}
 	return m.ascent + half, m.descent + (leading - half)
 }
 

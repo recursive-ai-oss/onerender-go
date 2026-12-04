@@ -252,6 +252,64 @@ const (
 	UnicodeBidiPlaintext
 )
 
+// WritingMode is the computed writing-mode (CSS Writing Modes 4 section 3.1).
+// The zero value is horizontal-tb.
+type WritingMode uint8
+
+// The writing-mode values.
+const (
+	// WritingModeHorizontalTb lays lines out left to right or right to left and
+	// stacks them top to bottom.
+	WritingModeHorizontalTb WritingMode = iota
+	// WritingModeVerticalRl runs lines top to bottom and stacks them from right
+	// to left.
+	WritingModeVerticalRl
+	// WritingModeVerticalLr runs lines top to bottom and stacks them from left
+	// to right.
+	WritingModeVerticalLr
+	// WritingModeSidewaysRl is vertical-rl with every glyph turned sideways.
+	WritingModeSidewaysRl
+	// WritingModeSidewaysLr runs lines bottom to top and stacks them from left
+	// to right, glyphs turned sideways.
+	WritingModeSidewaysLr
+)
+
+// Vertical reports whether lines run along the vertical axis.
+func (m WritingMode) Vertical() bool { return m != WritingModeHorizontalTb }
+
+// TextOrientation is the computed text-orientation (CSS Writing Modes 4
+// section 5.1). The zero value is mixed.
+type TextOrientation uint8
+
+// The text-orientation values.
+const (
+	// TextOrientationMixed sets scripts that are vertical by nature upright and
+	// turns the others sideways.
+	TextOrientationMixed TextOrientation = iota
+	// TextOrientationUpright sets every character upright.
+	TextOrientationUpright
+	// TextOrientationSideways turns every character sideways.
+	TextOrientationSideways
+)
+
+// TextCombineUpright is the computed text-combine-upright (CSS Writing Modes
+// 4 section 9.1). The zero value is none.
+type TextCombineUpright uint8
+
+// The text-combine-upright values.
+const (
+	// TextCombineUprightNone leaves the text as it is.
+	TextCombineUprightNone TextCombineUpright = iota
+	// TextCombineUprightAll sets all the element's text in one upright cell.
+	TextCombineUprightAll
+	// TextCombineUprightDigits2 sets runs of up to two digits in one cell.
+	TextCombineUprightDigits2
+	// TextCombineUprightDigits3 sets runs of up to three digits in one cell.
+	TextCombineUprightDigits3
+	// TextCombineUprightDigits4 sets runs of up to four digits in one cell.
+	TextCombineUprightDigits4
+)
+
 // UserSelect is the computed user-select. The zero value is auto.
 type UserSelect uint8
 
@@ -365,6 +423,13 @@ type Style struct {
 	OverflowY Overflow
 	Direction Direction
 	Bidi      UnicodeBidi
+	// WritingMode, TextOrientation and TextCombine are the vertical text
+	// properties (all inherited). Layout of a box with a vertical mode runs in
+	// the logical frame of the mode and is mapped to physical coordinates
+	// afterwards, so every geometry a caller sees is physical.
+	WritingMode     WritingMode
+	TextOrientation TextOrientation
+	TextCombine     TextCombineUpright
 
 	Width, Height       Length
 	MinWidth, MinHeight Length // auto or a length
@@ -588,6 +653,7 @@ func (s *Style) InheritFrom(p *Style) {
 		return
 	}
 	s.Direction = p.Direction
+	s.WritingMode, s.TextOrientation, s.TextCombine = p.WritingMode, p.TextOrientation, p.TextCombine
 	s.Visible = p.Visible
 	s.Pointer = p.Pointer
 	s.Color = p.Color

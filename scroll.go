@@ -290,6 +290,12 @@ var ovfScratchPool = sync.Pool{New: func() any { return new(ovfScratch) }}
 // the scrollport, the scrollable overflow extent and the scroll ranges (CSS
 // Overflow 3 section 2.2; CSSOM View, Element scrolling members).
 func makeScrollData(pl *fragPool, f *Fragment, e *edgeSet, room barRoom, bars barSet, ox, oy Overflow) *scrollData {
+	return makeScrollDataDir(pl, f, e, room, bars, ox, oy, f.Box != nil && f.Box.Style.Direction == DirectionRTL)
+}
+
+// makeScrollDataDir is makeScrollData with the direction the content starts
+// from given: leftward puts the scroll origin at the right edge.
+func makeScrollDataDir(pl *fragPool, f *Fragment, e *edgeSet, room barRoom, bars barSet, ox, oy Overflow, rtl bool) *scrollData {
 	sd := pl.newScroll()
 	*sd = scrollData{bars: bars, room: room, canX: scrollsAxis(ox), canY: scrollsAxis(oy), userX: userScrolls(ox), userY: userScrolls(oy)}
 	sd.cx = e.bl + room.l
@@ -297,7 +303,6 @@ func makeScrollData(pl *fragPool, f *Fragment, e *edgeSet, room barRoom, bars ba
 	sd.cw = math.Max(0, f.W-e.bl-e.br-room.l-room.r)
 	sd.ch = math.Max(0, f.H-e.bt-e.bb-room.bottom)
 	in, oof, inM := collectOverflow(f, true)
-	rtl := f.Box != nil && f.Box.Style.Direction == DirectionRTL
 	// The end padding follows in-flow content (CSS Overflow 3 section 2.2).
 	right, left := sd.cx+sd.cw, sd.cx
 	bottom := sd.cy + sd.ch

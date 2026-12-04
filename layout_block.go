@@ -151,6 +151,9 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 	if b.Kind == BoxReplaced {
 		return c.layoutReplacedBlock(b, in)
 	}
+	if c.isIsland(b) {
+		return c.layoutIsland(b, in)
+	}
 	if isTableBox(b) {
 		return c.layoutTable(b, in)
 	}

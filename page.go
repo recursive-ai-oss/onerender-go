@@ -96,13 +96,19 @@ type Page struct {
 	opts                 Options
 	tree                 *Tree
 	rootBox              *Box
-	boxOf                []*Box
-	rebuilds             []*Box
-	limits               Limits
-	fonts                *fontSet
-	ts                   *textState
-	root                 *Fragment
-	bag                  diagBag
+	// vlog is the root's fragment in its logical frame when its writing mode
+	// is vertical (see paged_vertical.go).
+	vlog *vlogRoot
+	// islandVP says a box of the other axis took its room from the viewport,
+	// so a resize has to lay such boxes out again.
+	islandVP bool
+	boxOf    []*Box
+	rebuilds []*Box
+	limits   Limits
+	fonts    *fontSet
+	ts       *textState
+	root     *Fragment
+	bag      diagBag
 	// fetched holds the resolver's answers for the loaded document; see fetch.
 	fetched      map[string]fetchResult
 	fetchedBytes int
@@ -307,7 +313,13 @@ func (p *Page) layout(ctx context.Context) error {
 			*c = layoutCtx{p: p, fonts: p.fonts, vw: p.opts.Width - room.l - room.r, vh: p.opts.Height - room.bottom, vl: room.l, ts: p.ts, lim: p.limits, ctx: ctx, pend: c.pend[:0], pendFix: c.pendFix[:0], fq: c.fq[:0], fqAlt: c.fqAlt[:0]}
 			rb := p.fpool.getBFC()
 			in := flowIn{bfc: rb, cbX: 0, cbW: c.vw, cbH: c.vh, cbHDef: true, y: 0}
-			out := c.layoutBlock(p.rootBox, in)
+			var out blockOut
+			if rm := vst.WritingMode; rm.Vertical() {
+				out = c.layoutVerticalRoot(rm)
+			} else {
+				p.vlog = nil
+				out = c.layoutBlock(p.rootBox, in)
+			}
 			p.fpool.putBFC(rb)
 			if c.err != nil {
 				// The pass was cut short, so its boxes and caches describe a
@@ -413,7 +425,7 @@ func (p *Page) viewportScroll(f *Fragment, room barRoom, bars barSet, ox, oy Ove
 	ovf := fragOverflow(f)
 	right, left := f.X+ovf.X+ovf.W, f.X+ovf.X
 	bottom := f.Y + ovf.Y + ovf.H
-	if f.Box != nil && f.Box.Style.Direction == DirectionRTL {
+	if f.Box != nil && scrollsLeftward(f.Box.Style) {
 		sd.sw = math.Max(sd.cw, sd.cx+sd.cw-left)
 		sd.loX = -math.Max(0, sd.sw-sd.cw)
 	} else {
