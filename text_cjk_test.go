@@ -28,3 +28,12 @@ func TestTrimAllLeavesInnerMarksAlone(t *testing.T) {
 		t.Error("normal trimmed at the start")
 	}
 }
+
+func TestBreakSpacesWrapsAfterIdeographicSpace(t *testing.T) {
+	// CSS Text 3 section 5.1: with break-spaces a preserved space is a
+	// wrap opportunity after it, the ideographic space included.
+	p := newTestPage(t, `<style>div{font:20px/1 Liberation Sans;width:1px;white-space:break-spaces}</style><div><span id=s>&#x3000;&#x3000;&#x3000;</span></div>`, 300, 200)
+	if n := len(p.Rects(byID(t, p, "s"))); n != 3 {
+		t.Errorf("lines = %d, want 3", n)
+	}
+}

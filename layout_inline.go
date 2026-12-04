@@ -464,7 +464,9 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 				// A soft wrap opportunity follows every preserved space, even
 				// between spaces (CSS Text 3 section 5.1, break-spaces).
 				for o := it.s + 1; o <= it.e && o < len(pa.ps); o++ {
-					if pa.ps[o-1] == ' ' && pa.ps[o] != '\n' {
+					// The ideographic space is a preserved space too: browsers
+					// wrap after it as after U+0020.
+					if (pa.ps[o-1] == ' ' || o >= 3 && pa.ps[o-3] == 0xE3 && pa.ps[o-2] == 0x80 && pa.ps[o-1] == 0x80) && pa.ps[o] != '\n' {
 						pa.brk[o] |= 1
 					}
 				}
