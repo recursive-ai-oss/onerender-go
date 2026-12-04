@@ -5,7 +5,6 @@ import (
 
 	"recursiveai.org/go/onehtml"
 	"recursiveai.org/go/onerender"
-	_ "recursiveai.org/go/onerender/defaultfonts"
 )
 
 // line-clamp ends a block after a number of lines, and text-box-trim cuts the
@@ -17,7 +16,7 @@ two
 three
 four</div>
 <div id=b style="text-box:trim-both text">one</div></body></html>`))
-	page := onerender.NewPage(onerender.Options{Width: 400, Height: 300})
+	page := onerender.NewPage(onerender.Options{Width: 400, Height: 300, Fonts: exampleFonts()})
 	_ = page.LoadDocument(doc)
 	page.Layout()
 	for n := range doc.Root().Descendants() {
