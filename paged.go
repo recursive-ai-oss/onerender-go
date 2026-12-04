@@ -45,6 +45,14 @@ type PageBox struct {
 	// border paints in (A == 0 when it paints nothing).
 	Padding, Border [4]float64
 	BorderColor     Color
+	// BorderStyle is the style of each border side: top, right, bottom, left.
+	BorderStyle [4]BorderStyle
+	// Outline is the page box's outline, drawn outside its border edge (width
+	// 0 when none); OutlineStyle and OutlineColor say how.
+	Outline       float64
+	OutlineStyle  BorderStyle
+	OutlineColor  Color
+	OutlineOffset float64
 	// Area is the page area (the page box less its margins, border and
 	// padding) in the page's own coordinates, origin at the page box's
 	// top-left corner.
@@ -331,6 +339,9 @@ func (pg *paginator) context(i int, name string, blank bool) *PageBox {
 func (pg *paginator) pageBoxEdges(pb *PageBox, decls []pageDecl, size [2]float64) {
 	sides := [4]string{"top", "right", "bottom", "left"}
 	var style [4]bool
+	var bstyle [4]BorderStyle
+	var ow, ooff float64 = 3, 0
+	ostyle, ocolor, haveOColor := BorderNone, Color{}, false
 	color, haveColor := Color{0, 0, 0, 1}, false
 	textColor := Color{0, 0, 0, 1}
 	for _, d := range decls {
@@ -359,7 +370,8 @@ func (pg *paginator) pageBoxEdges(pb *PageBox, decls []pageDecl, size [2]float64
 		case "border-style":
 			if e, ok := expandEdges(v); ok {
 				for k := 0; k < 4; k++ {
-					style[k] = asciiLower(e[k]) != "none" && asciiLower(e[k]) != "hidden"
+					bstyle[k] = borderStyleWord(e[k])
+					style[k] = bstyle[k] != BorderNone && bstyle[k] != BorderHidden
 				}
 			}
 		case "border-color":
@@ -368,7 +380,7 @@ func (pg *paginator) pageBoxEdges(pb *PageBox, decls []pageDecl, size [2]float64
 			}
 		case "border":
 			var w float64 = 3
-			st, hasStyle := false, false
+			st, hasStyle, bs := false, false, BorderNone
 			for _, tok := range splitTokens(v) {
 				if n, ok := borderWidthValue(tok); ok {
 					w = n
@@ -377,14 +389,39 @@ func (pg *paginator) pageBoxEdges(pb *PageBox, decls []pageDecl, size [2]float64
 				} else {
 					switch asciiLower(tok) {
 					case "none", "hidden":
-						hasStyle, st = true, false
+						hasStyle, st, bs = true, false, BorderNone
 					case "solid", "dotted", "dashed", "double", "groove", "ridge", "inset", "outset":
-						hasStyle, st = true, true
+						hasStyle, st, bs = true, true, borderStyleWord(tok)
 					}
 				}
 			}
 			for k := 0; k < 4; k++ {
-				style[k], pb.Border[k] = st && hasStyle, w
+				style[k], pb.Border[k], bstyle[k] = st && hasStyle, w, bs
+			}
+		case "outline":
+			ostyle = BorderNone
+			for _, tok := range splitTokens(v) {
+				if n, ok := borderWidthValue(tok); ok {
+					ow = n
+				} else if c, ok := authorColor(tok); ok {
+					ocolor, haveOColor = c, true
+				} else if bs := borderStyleWord(tok); bs != BorderNone {
+					ostyle = bs
+				}
+			}
+		case "outline-width":
+			if n, ok := borderWidthValue(v); ok {
+				ow = n
+			}
+		case "outline-style":
+			ostyle = borderStyleWord(v)
+		case "outline-color":
+			if c, ok := authorColor(v); ok {
+				ocolor, haveOColor = c, true
+			}
+		case "outline-offset":
+			if l, ok := boxLength(v, 16); ok && l.Kind == LengthPx {
+				ooff = l.Px
 			}
 		default:
 			for k, s := range sides {
@@ -416,6 +453,19 @@ func (pg *paginator) pageBoxEdges(pb *PageBox, decls []pageDecl, size [2]float64
 			pb.BorderColor = color
 		} else {
 			pb.BorderColor = textColor
+		}
+		for k := range bstyle {
+			if style[k] && bstyle[k] == BorderNone {
+				bstyle[k] = BorderSolid
+			}
+		}
+		pb.BorderStyle = bstyle
+	}
+	if ostyle != BorderNone && ostyle != BorderHidden && ow > 0 {
+		pb.Outline, pb.OutlineStyle, pb.OutlineOffset = ow, ostyle, ooff
+		pb.OutlineColor = textColor
+		if haveOColor {
+			pb.OutlineColor = ocolor
 		}
 	}
 }
@@ -1180,4 +1230,29 @@ func (pg *paginator) paintedPages() []bool {
 		}
 	}
 	return out
+}
+
+// borderStyleWord reads a border-style keyword; anything else is none.
+func borderStyleWord(v string) BorderStyle {
+	switch asciiLower(trimSpace(v)) {
+	case "hidden":
+		return BorderHidden
+	case "solid":
+		return BorderSolid
+	case "dotted":
+		return BorderDotted
+	case "dashed":
+		return BorderDashed
+	case "double":
+		return BorderDouble
+	case "groove":
+		return BorderGroove
+	case "ridge":
+		return BorderRidge
+	case "inset":
+		return BorderInset
+	case "outset":
+		return BorderOutset
+	}
+	return BorderNone
 }

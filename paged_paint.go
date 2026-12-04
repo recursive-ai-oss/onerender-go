@@ -61,13 +61,27 @@ func (d *PagedDocument) PaintPage(l *DisplayList, i int, opts PaintOptions) erro
 		bx, by := pb.Margin[3], pb.Margin[0]
 		bw, bh := pb.Size[0]-pb.Margin[3]-pb.Margin[1], pb.Size[1]-pb.Margin[0]-pb.Margin[2]
 		b := pb.Border
-		edges := [4]Rect{{bx, by, bw, b[0]}, {bx + bw - b[1], by, b[1], bh}, {bx, by + bh - b[2], bw, b[2]}, {bx, by, b[3], bh}}
-		for k, r := range edges {
-			if r.W > 0 && r.H > 0 {
-				l.SetNode(NoNode)
-				l.FillRect(q.uid(NoNode, partBorder, k), r, SolidPaint(pb.BorderColor))
+		var sides [4]BorderSide
+		for k := range sides {
+			st := pb.BorderStyle[k]
+			if st == BorderNone {
+				st = BorderSolid
 			}
+			sides[k] = BorderSide{Style: st, Width: b[k], Color: pb.BorderColor}
 		}
+		l.SetNode(NoNode)
+		l.DrawBorder(q.uid(NoNode, partBorder, 0), Rect{bx, by, bw, bh}, Radii{}, sides)
+	}
+	if pb.Outline > 0 && !hidden {
+		// The outline sits outside the border edge, pushed out by the offset
+		// (CSS UI 4 section 3.1).
+		o := pb.Outline
+		bx, by := pb.Margin[3]-pb.OutlineOffset-o, pb.Margin[0]-pb.OutlineOffset-o
+		bw := pb.Size[0] - pb.Margin[3] - pb.Margin[1] + 2*(pb.OutlineOffset+o)
+		bh := pb.Size[1] - pb.Margin[0] - pb.Margin[2] + 2*(pb.OutlineOffset+o)
+		side := BorderSide{Style: pb.OutlineStyle, Width: o, Color: pb.OutlineColor}
+		l.SetNode(NoNode)
+		l.DrawBorder(q.uid(NoNode, partBorder, 1), Rect{bx, by, bw, bh}, Radii{}, [4]BorderSide{side, side, side, side})
 	}
 	for k := range pb.MarginBoxes {
 		mb := &pb.MarginBoxes[k]
