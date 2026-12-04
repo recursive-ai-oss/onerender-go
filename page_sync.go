@@ -216,6 +216,11 @@ func (p *Page) styleFrom(n onehtml.Node, cs *onehtml.ComputedStyle, parent NodeI
 	fixMonospaceSize(st, cs, ps, p.styles, n)
 	if p.dropDep {
 		fixMathFontSize(st, cs, ps, p.styles, n, false)
+		old := st.FontSize
+		fixMathDepth(st, ps, p.styles, n)
+		if st.FontSize != old {
+			reSizeDependents(st, cs, p.styles, n, old)
+		}
 	}
 	fixDeclared(st, cs, ps, p.styles, n, p.fonts, p.exch, p.opts.DevicePixelRatio, p.opts.Width, p.opts.Height)
 	if p.dropDep {
