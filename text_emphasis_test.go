@@ -44,3 +44,38 @@ func FuzzParseEmphasisStyle(f *testing.F) {
 		canTakeEmphasis(s, parseEmphasisSkip(s))
 	})
 }
+
+// In vertical text the marks go to the side that left or right names (CSS
+// Text Decoration 4 section 3.2), and over is the right side.
+func TestEmphasisVerticalSides(t *testing.T) {
+	for _, tc := range []struct {
+		mode, pos string
+		left      bool
+	}{
+		{"vertical-rl", "", false},
+		{"vertical-rl", "over left", true},
+		{"vertical-rl", "under right", false},
+		{"vertical-rl", "under left", true},
+		{"vertical-lr", "left", true},
+		{"vertical-lr", "over right", false},
+	} {
+		p := newTestPage(t, `<body style="margin:0"><p style="writing-mode:`+tc.mode+`;margin:20px;font:20px Liberation Sans;text-emphasis:filled circle;text-emphasis-position:`+tc.pos+`">ab</p></body>`, 300, 300)
+		l := NewDisplayList()
+		if err := p.Paint(l, PaintOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		var runs []Rect
+		for _, it := range l.All() {
+			if it.Kind == ItemGlyphRun {
+				runs = append(runs, it.Root)
+			}
+		}
+		if len(runs) < 2 {
+			t.Fatalf("%s %q: %d glyph runs", tc.mode, tc.pos, len(runs))
+		}
+		text, mark := runs[0], runs[len(runs)-1]
+		if left := mark.X+mark.W/2 < text.X+text.W/2; left != tc.left {
+			t.Errorf("%s %q: marks left of the text = %v, want %v (text %v, mark %v)", tc.mode, tc.pos, left, tc.left, text, mark)
+		}
+	}
+}

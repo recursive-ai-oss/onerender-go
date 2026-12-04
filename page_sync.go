@@ -209,6 +209,12 @@ func (p *Page) styleFrom(n onehtml.Node, cs *onehtml.ComputedStyle, parent NodeI
 		st.TextAutospace = ps.TextAutospace
 	}
 	st.Emph = emphasisOf(cs, ps, st.WritingMode.Vertical())
+	if st.WritingMode == WritingModeVerticalRl || st.WritingMode == WritingModeVerticalLr {
+		// In vertical typographic mode the marks go to the side that left
+		// or right names, and the line's over side is the right one (CSS
+		// Text Decoration 4 section 3.2).
+		st.Emph.Under = st.Emph.Left
+	}
 	fixLineHeightNumber(st, cs, ps, p.styles, n)
 	if p.dropDep {
 		fixMathFontSize(st, cs, ps, p.styles, n, true)
