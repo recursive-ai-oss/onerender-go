@@ -433,8 +433,12 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 		} else {
 			top = cursor + strut.sum()
 		}
+		absorb := 0.0
+		if wasUnknown && e.bt+e.pt == 0 {
+			absorb = strut.sum()
+		}
 		strut = marginStrut{}
-		res := c.layoutInline(b, inlineIn{bfc: cbfc, x: cx0, w: contentW, y: top, dir: childDir, cbH: childCBH, cbHDef: childCBHDef, holder: boxFrag, originX: originX, originY: originY, pendIdx: len(c.pend) - 1, first: firstOf(st, in.first), trim: lineTrim})
+		res := c.layoutInline(b, inlineIn{absorb: absorb, bfc: cbfc, x: cx0, w: contentW, y: top, dir: childDir, cbH: childCBH, cbHDef: childCBHDef, holder: boxFrag, originX: originX, originY: originY, pendIdx: len(c.pend) - 1, first: firstOf(st, in.first), trim: lineTrim})
 		c.p.fpool.addKids(boxFrag, res.lines)
 		c.p.fpool.putKids(res.lines)
 		cursor = top + res.height
@@ -754,8 +758,8 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 	if bfcRoot && hDef {
 		_ = cbfc
 	}
-	if st.Display == DisplayRuby {
-		contentBottom -= c.placeRubyText(boxFrag)
+	if b.rubyCol {
+		contentBottom -= c.placeRubyColumn(boxFrag)
 	}
 	bh := contentBottom - contentTop + e.bpV()
 	if through {
@@ -808,7 +812,10 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 		boxFrag.hasBase, boxFrag.baseline, boxFrag.lastBase = true, firstBase, lastBase
 	}
 	if st.Display == DisplayRuby {
-		// The container sits on its base's baseline, not an annotation's.
+		rubyReach(boxFrag)
+	}
+	if b.rubyCol {
+		// A column sits on its base's baseline, not an annotation's.
 		for _, k := range boxFrag.Children {
 			if k.Box != nil && k.Box.Style.Display != DisplayRubyText && k.hasBase {
 				boxFrag.hasBase, boxFrag.baseline, boxFrag.lastBase = true, k.Y+k.baseline, k.Y+k.lastBase
@@ -1370,36 +1377,58 @@ func (c *layoutCtx) chainStrut(b *Box, s marginStrut, w float64) marginStrut {
 	return s
 }
 
-// placeRubyText takes the annotation boxes (ruby-text) of a ruby container out
-// of its flow and sets each above the base it follows, as wide as the base:
-// the annotation sits over the line and adds nothing to the container's
-// height (CSS Ruby 1 section 3.2; the one pixel the annotation reaches into
-// the base is what browsers show). It returns the height the annotations took
-// in the stacked flow, so the caller can remove it from the container.
-func (c *layoutCtx) placeRubyText(f *Fragment) float64 {
-	var cut float64
-	for i, k := range f.Children {
-		if k.Box == nil || k.Box.Style.Display != DisplayRubyText {
-			continue
-		}
-		// Bases after the annotation move up over its place.
-		for _, o := range f.Children[i+1:] {
-			if o.Box == nil || o.Box.Style.Display != DisplayRubyText {
-				o.absY -= k.H
-			}
-		}
-		base := k.absY
-		for _, o := range f.Children {
-			if o.Box == nil || o.Box.Style.Display != DisplayRubyText {
-				base = o.absY
-				break
-			}
-		}
-		if base > k.absY {
-			base -= k.H
-		}
-		k.absY = base - (k.H - 1)
-		cut += k.H
+// placeRubyColumn takes the annotation boxes (ruby-text) of a ruby column out
+// of its flow: the ones over the base sit above it, the ones under it below,
+// and none adds to the column's height, which is the base's (CSS Ruby 1
+// section 3.2; the annotation over the base reaches one pixel into it, as
+// browsers show). It records how far the annotations reach and returns the
+// height they took in the stacked flow, so the caller can remove it.
+func (c *layoutCtx) placeRubyColumn(f *Fragment) float64 {
+	isRT := func(k *Fragment) bool { return k.Box != nil && k.Box.Style.Display == DisplayRubyText }
+	var ho, hu float64
+	nOver := 0
+	for nOver < len(f.Children) && isRT(f.Children[nOver]) {
+		ho += f.Children[nOver].H
+		nOver++
 	}
-	return cut
+	baseSeen := false
+	for _, k := range f.Children[nOver:] {
+		if !isRT(k) {
+			baseSeen = true
+		} else if baseSeen {
+			hu += k.H
+		}
+	}
+	if !baseSeen {
+		return 0
+	}
+	for _, k := range f.Children[nOver:] {
+		k.absY -= ho
+	}
+	cur := f.Children[nOver].absY + 1
+	for i := nOver - 1; i >= 0; i-- {
+		cur -= f.Children[i].H
+		f.Children[i].absY = cur
+	}
+	if ho > 0 {
+		f.rubyOver = ho - 1
+	}
+	f.rubyUnder = hu
+	return ho + hu
+}
+
+// rubyReach finds how far the annotations of a ruby container's columns reach
+// beyond its box, for the line the container sits in.
+func rubyReach(f *Fragment) {
+	f.rubyOver, f.rubyUnder = 0, 0
+	for _, l := range f.Children {
+		for _, g := range l.Children {
+			if g.rubyOver > 0 {
+				f.rubyOver = math.Max(f.rubyOver, g.rubyOver-(l.Y+g.Y))
+			}
+			if g.rubyUnder > 0 {
+				f.rubyUnder = math.Max(f.rubyUnder, g.rubyUnder-(f.H-(l.Y+g.Y+g.H)))
+			}
+		}
+	}
 }

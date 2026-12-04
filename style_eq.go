@@ -171,6 +171,15 @@ func eqStyle(a, b *Style) bool {
 	if a.Emph != b.Emph {
 		return false
 	}
+	if a.MathDepth != b.MathDepth {
+		return false
+	}
+	if a.MathCompact != b.MathCompact {
+		return false
+	}
+	if a.RubyUnder != b.RubyUnder {
+		return false
+	}
 	if a.TextSpacingTrim != b.TextSpacingTrim {
 		return false
 	}

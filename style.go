@@ -495,6 +495,11 @@ type Style struct {
 	FontCaps FontCaps
 	// Emph is text-emphasis and its longhands (all inherited).
 	Emph EmphasisSpec
+	// MathDepth and MathCompact are math-depth and math-style (both inherited).
+	MathDepth   int
+	MathCompact bool
+	// RubyUnder is ruby-position: under (inherited); over and alternate are false.
+	RubyUnder bool
 	// TextSpacingTrim is text-spacing-trim (inherited).
 	TextSpacingTrim TextSpacingTrim
 	// TextBoxTrim is text-box-trim (not inherited); TextBoxEdge is
@@ -680,6 +685,8 @@ func (s *Style) InheritFrom(p *Style) {
 	s.FontCaps, s.FontNoSynthSmallCaps = p.FontCaps, p.FontNoSynthSmallCaps
 	s.TextSpacingTrim = p.TextSpacingTrim
 	s.Emph = p.Emph
+	s.MathDepth, s.MathCompact = p.MathDepth, p.MathCompact
+	s.RubyUnder = p.RubyUnder
 	s.TextBoxEdge = p.TextBoxEdge
 	s.TextAutospace = p.TextAutospace
 	s.LineHeightNormal, s.LineHeight, s.LineHeightNumber = p.LineHeightNormal, p.LineHeight, p.LineHeightNumber

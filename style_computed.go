@@ -138,6 +138,7 @@ func parseComputedWith(st *Style, cs *onehtml.ComputedStyle, get func(string) st
 	st.FontCaps = parseFontCaps(vget("font-variant-caps"))
 	st.TextSpacingTrim = parseSpacingTrim(get("text-spacing-trim"))
 	st.Emph = emphasisFromLonghands(get, st.WritingMode.Vertical())
+	st.RubyUnder = hasWord(asciiLower(get("ruby-position")), "under")
 	{
 		// The text-box shorthand reaches us unexpanded.
 		sht, she := parseTextBox(get("text-box"))

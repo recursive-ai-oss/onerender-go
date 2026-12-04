@@ -216,6 +216,11 @@ func (p *Page) styleFrom(n onehtml.Node, cs *onehtml.ComputedStyle, parent NodeI
 	fixMonospaceSize(st, cs, ps, p.styles, n)
 	if p.dropDep {
 		fixMathFontSize(st, cs, ps, p.styles, n, false)
+		old := st.FontSize
+		fixMathDepth(st, ps, p.styles, n)
+		if st.FontSize != old {
+			reSizeDependents(st, cs, p.styles, n, old)
+		}
 	}
 	fixDeclared(st, cs, ps, p.styles, n, p.fonts, p.exch, p.opts.DevicePixelRatio, p.opts.Width, p.opts.Height)
 	if p.dropDep {
@@ -228,7 +233,10 @@ func (p *Page) styleFrom(n onehtml.Node, cs *onehtml.ComputedStyle, parent NodeI
 		// A ruby annotation is set at half the size of its base and centred
 		// over it (CSS Ruby 1 section 3.1; browsers' default sheets).
 		if !authorSets(p.styles, n, propIs("font-size")) {
+			old := st.FontSize
 			st.FontSize = ps.FontSize / 2
+			// A numeric line-height follows the annotation's own size.
+			reSizeDependents(st, cs, p.styles, n, old)
 		}
 		if !authorSets(p.styles, n, propIs("text-align")) {
 			st.TextAlign = TextAlignCenter

@@ -200,3 +200,18 @@ func TestFontSizeZeroTextHasNoWidth(t *testing.T) {
 		t.Errorf("width %v, want 0", r.W)
 	}
 }
+
+func TestMathDepthSizesFontSizeMath(t *testing.T) {
+	// MathML Core: font-size: math scales by 0.71 per level of math-depth
+	// gained, and auto-add gains a level only under math-style: compact.
+	size := func(style string) float64 {
+		p := newTestPage(t, `<div style="font-size:100px;line-height:1;`+style+`"><div id=d style="font-size:math;math-depth:auto-add;line-height:1">x</div></div>`, 400, 300)
+		return rectOf(t, p, "d").H
+	}
+	if got := size("math-style:compact"); got < 70.9 || got > 71.1 {
+		t.Errorf("compact: %v, want 71", got)
+	}
+	if got := size(""); got != 100 {
+		t.Errorf("normal: %v, want 100", got)
+	}
+}

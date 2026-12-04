@@ -21,8 +21,8 @@ const (
 	TextSpacingTrimNormal TextSpacingTrim = iota
 	// TextSpacingTrimSpaceAll sets every fullwidth punctuation glyph fullwidth.
 	TextSpacingTrimSpaceAll
-	// TextSpacingTrimAll sets fullwidth opening, closing and middle dot punctuation
-	// half-width wherever it stands.
+	// TextSpacingTrimAll is normal plus the marks at the start and end of the
+	// text: it trims them as well as those beside other punctuation.
 	TextSpacingTrimAll
 )
 
@@ -86,20 +86,19 @@ func trimHalf(ps []byte, o int, mode TextSpacingTrim) bool {
 	if cls == punctNone || mode == TextSpacingTrimSpaceAll {
 		return false
 	}
-	if mode == TextSpacingTrimAll {
-		return true
-	}
 	switch cls {
 	case punctOpening:
 		if o == 0 {
-			return false
+			// trim-all also trims the mark at the start of the text; it
+			// does not trim isolated marks inside it (observed in browsers).
+			return mode == TextSpacingTrimAll
 		}
 		p, _ := utf8.DecodeLastRune(ps[:o])
 		pc := cjkPunct(p)
 		return pc != punctNone || p == 0x3000 || unicode.Is(unicode.Ps, p)
 	case punctClosing:
 		if o+n >= len(ps) {
-			return false
+			return mode == TextSpacingTrimAll
 		}
 		nx, _ := utf8.DecodeRune(ps[o+n:])
 		nc := cjkPunct(nx)
@@ -178,4 +177,57 @@ func (c *fontChain) substituteNBHyphen(text string) string {
 		return text
 	}
 	return strings.ReplaceAll(text, "\u2011", "\u2010")
+}
+
+// haltTrimUnits returns how many font units narrower the character's glyph is
+// with the halt feature than without it, or 0 when the font has no such form.
+func (ff *FontFace) haltTrimUnits(r rune) float64 {
+	units, ok := ff.haltU[r]
+	if !ok {
+		var plain, half float64
+		if run, err := onefont.Shape(string(r), ff.Face); err == nil && run.Len() == 1 {
+			plain = float64(run.At(0).AdvanceX)
+		}
+		if run, err := onefont.Shape(string(r), ff.Face, onefont.WithFeatures(onefont.Feature{Tag: onefont.MakeTag("halt"), Value: 1})); err == nil && run.Len() == 1 {
+			half = float64(run.At(0).AdvanceX)
+		}
+		if half > 0 && plain > half {
+			units = plain - half
+		}
+		if ff.haltU == nil || len(ff.haltU) > 256 {
+			ff.haltU = map[rune]float64{}
+		}
+		ff.haltU[r] = units
+	}
+	return units
+}
+
+// verticalTrim shortens the vertical advance of each upright glyph of p by
+// the amount the font's halt form saves, and lifts an opening mark by the
+// same amount so its ink stays at the end of the cell that remains (CSS Text
+// 4 section 8.5.1, vertical text).
+func verticalTrim(p *piece, ps []byte, st *Style) {
+	k := p.face.scale(p.size)
+	for i := range p.glyphs {
+		cl := int(p.cl[i])
+		if cl < 0 || cl >= len(ps) {
+			continue
+		}
+		r, _ := utf8.DecodeRune(ps[cl:])
+		if !uprightRune(r, st.TextOrientation) {
+			continue
+		}
+		t := p.face.haltTrimUnits(r) * k
+		if t <= 0 || t >= p.adv[i] {
+			continue
+		}
+		p.adv[i] -= t
+		if cjkPunct(r) == punctOpening {
+			if p.offX == nil {
+				p.offX, p.offY = make([]float64, len(p.glyphs)), make([]float64, len(p.glyphs))
+			}
+			p.offY[i] -= t
+		}
+	}
+	buildCuts(p)
 }

@@ -27,3 +27,20 @@ func TestCaretInTabTakesNearerEnd(t *testing.T) {
 		}
 	}
 }
+
+func FuzzParseEmphasisStyle(f *testing.F) {
+	for _, s := range []string{"filled circle", "open sesame", "'*'", `"\"`, "none", "dot double-circle", "triangle", "", "\x00"} {
+		f.Add(s, false)
+		f.Add(s, true)
+	}
+	f.Fuzz(func(t *testing.T, s string, vertical bool) {
+		m, ok := parseEmphasisStyle(s, vertical)
+		m2, ok2 := parseEmphasisStyle(s, vertical)
+		if m != m2 || ok != ok2 {
+			t.Fatal("parseEmphasisStyle is not deterministic")
+		}
+		parseEmphasisPosition(s)
+		parseEmphasisSkip(s)
+		canTakeEmphasis(s, parseEmphasisSkip(s))
+	})
+}

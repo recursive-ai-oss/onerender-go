@@ -372,10 +372,21 @@ func (c *layoutCtx) shapeSpanScript(out []*piece, chain *fontChain, ps []byte, x
 				}
 			}
 			f := feats
-			if trim {
+			vert := trim && verticalFeatures(st)
+			if trim && !vert {
 				f = haltFeatures(feats)
 			}
+			n0 := len(out)
 			out = c.shapeSpanRaw(out, chain, ps, a, b, string(ps[a:b]), nil, size, f, st, lv)
+			if vert {
+				// Upright text is trimmed along the line, which is the vhal
+				// feature's job; the shaper only lays out horizontally, so the
+				// trim the font's halt feature makes is taken from the
+				// vertical advance instead (CSS Text 4 section 8.5.1).
+				for _, p := range out[n0:] {
+					verticalTrim(p, ps, st)
+				}
+			}
 			a = b
 		}
 		return out
