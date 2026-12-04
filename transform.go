@@ -225,7 +225,7 @@ func transformFunc(name string, a []string, w, h float64) (affine, bool) {
 // composeTransform joins the individual transform properties and transform
 // into one list in the order the spec applies them: translate, rotate, scale,
 // then transform (CSS Transforms 2 section 3). "none" when nothing is set.
-func composeTransform(translate, rotate, scale, transform string) string {
+func composeTransform(translate, rotate, scale, motion, transform string) string {
 	var out []string
 	fields := func(v string) []string {
 		v = trimSpace(v)
@@ -263,6 +263,9 @@ func composeTransform(translate, rotate, scale, transform string) string {
 		case 3:
 			out = append(out, "scale3d("+f[0]+","+f[1]+","+f[2]+")")
 		}
+	}
+	if motion != "" {
+		out = append(out, motion)
 	}
 	if t := trimSpace(transform); t != "" && t != "none" {
 		out = append(out, t)

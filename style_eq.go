@@ -295,6 +295,9 @@ func eqStyle(a, b *Style) bool {
 	if a.Transform != b.Transform {
 		return false
 	}
+	if a.motion != b.motion && (a.motion == nil || b.motion == nil || !eqmotionSpec(a.motion, b.motion)) {
+		return false
+	}
 	for i7 := range a.TransformOrigin {
 		if !eqLength(&a.TransformOrigin[i7], &b.TransformOrigin[i7]) {
 			return false
@@ -1153,6 +1156,71 @@ func eqcalcNode(a, b *calcNode) bool {
 		if a.list[i37] != b.list[i37] && (a.list[i37] == nil || b.list[i37] == nil || !eqcalcNode(a.list[i37], b.list[i37])) {
 			return false
 		}
+	}
+	return true
+}
+
+// eqmotionSpec reports whether a and b hold the same values.
+func eqmotionSpec(a, b *motionSpec) bool {
+	if a.kind != b.kind {
+		return false
+	}
+	if a.shape != b.shape && (a.shape == nil || b.shape == nil || !eqClipShape(a.shape, b.shape)) {
+		return false
+	}
+	if a.box != b.box {
+		return false
+	}
+	if a.hasAt != b.hasAt {
+		return false
+	}
+	if a.rayDeg != b.rayDeg {
+		return false
+	}
+	if a.rayKw != b.rayKw {
+		return false
+	}
+	if a.rayContain != b.rayContain {
+		return false
+	}
+	if a.rayAt != b.rayAt {
+		return false
+	}
+	if !eqLength(&a.rayX, &b.rayX) {
+		return false
+	}
+	if !eqLength(&a.rayY, &b.rayY) {
+		return false
+	}
+	if !eqLength(&a.dist, &b.dist) {
+		return false
+	}
+	if a.rotAuto != b.rotAuto {
+		return false
+	}
+	if a.rotReverse != b.rotReverse {
+		return false
+	}
+	if a.rotDeg != b.rotDeg {
+		return false
+	}
+	if a.anchorAuto != b.anchorAuto {
+		return false
+	}
+	if !eqLength(&a.anchorX, &b.anchorX) {
+		return false
+	}
+	if !eqLength(&a.anchorY, &b.anchorY) {
+		return false
+	}
+	if a.posKind != b.posKind {
+		return false
+	}
+	if !eqLength(&a.posX, &b.posX) {
+		return false
+	}
+	if !eqLength(&a.posY, &b.posY) {
+		return false
 	}
 	return true
 }

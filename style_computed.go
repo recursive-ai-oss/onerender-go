@@ -223,7 +223,7 @@ func parseComputedWith(st *Style, cs *onehtml.ComputedStyle, get func(string) st
 	st.VerticalAlign = parseVerticalAlign(getPx("vertical-align"))
 	st.TextOverflowEllipsis = hasPrefix(get("text-overflow"), "ellipsis")
 
-	if t := composeTransform(get("translate"), get("rotate"), get("scale"), get("transform")); t != "" {
+	if t := composeTransform(get("translate"), get("rotate"), get("scale"), parseMotionStyle(st, get, getPx), get("transform")); t != "" {
 		st.Transform = t
 	}
 	var buf1 [4]string

@@ -558,6 +558,7 @@ type Style struct {
 	// Transform is the specified transform list text, "none" as "". Origin
 	// holds transform-origin.
 	Transform         string
+	motion            *motionSpec // the offset path properties; Transform holds motionToken where it applies
 	TransformOrigin   [2]Length
 	BorderRadius      [4][2]Length // top-left, top-right, bottom-right, bottom-left; horizontal, vertical
 	Content           string       // the computed content property
