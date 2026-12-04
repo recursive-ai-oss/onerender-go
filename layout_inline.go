@@ -186,6 +186,11 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 		pa.blockSt = styleOf(b.Style)
 	}
 	letter := in.first.letter
+	if letter != nil && overlay != nil {
+		// The first letter is part of the first line, so it inherits what the
+		// ::first-line style sets and the letter does not set itself.
+		letter = overlayFirstLetter(letter, b.Style, overlay)
+	}
 	letterPending := letter != nil && !measureOnly
 	prevSpace := true
 	prevLetter := false

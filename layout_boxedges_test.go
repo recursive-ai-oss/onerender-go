@@ -114,3 +114,14 @@ func TestInlineBoxContinuationAfterBlockMakesNoEmptyFragment(t *testing.T) {
 		t.Errorf("span is %v tall, want the 18px block alone", s.H)
 	}
 }
+
+func TestFirstLetterInheritsFirstLineStyle(t *testing.T) {
+	// The first letter sits inside the first line, so it takes the weight the
+	// ::first-line rule sets (CSS Pseudo-Elements 4 section 3.2).
+	plain := newTestPage(t, `<style>p::first-letter{font-size:32px}</style><body style="margin:0;font:16px 'Liberation Sans'"><p id=p>Lorem ipsum</p>`, 400, 300)
+	bold := newTestPage(t, `<style>p::first-letter{font-size:32px}p::first-line{font-weight:bold}</style><body style="margin:0;font:16px 'Liberation Sans'"><p id=p>Lorem ipsum</p>`, 400, 300)
+	w := func(p *Page) float64 { return p.TextRects(p.Tree().FirstChild(byID(t, p, "p")))[0].W }
+	if !(w(bold) > w(plain)+0.5) {
+		t.Errorf("first letter is %v wide with a bold first line, %v without", w(bold), w(plain))
+	}
+}
