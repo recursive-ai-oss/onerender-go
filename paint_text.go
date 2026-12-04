@@ -1,6 +1,10 @@
 package onerender
 
-import "math"
+import (
+	"math"
+
+	"recursiveai.org/go/onefont"
+)
 
 // paintText paints one text fragment: text shadows, underlines and
 // overlines, the glyph runs, then line-through (CSS Text Decoration 3
@@ -98,6 +102,41 @@ func (q *painter) paintTextLine(op *paintOp) {
 			part := partText
 			if shadow > 0 {
 				part = partTextShadow
+			}
+			if r.upright && r.tcy == 0 {
+				// Upright characters are turned back one by one, each about
+				// the centre of its own cell along the line, and centred in
+				// the cell whatever its horizontal advance (CSS Writing Modes
+				// 4 section 5.1).
+				cy := base + dy - (met.ascent-met.descent)/2
+				k := r.Face.scale(r.Size)
+				for i := range r.Glyphs {
+					cell := r.Advances[i]
+					cell -= st.LetterSpacing
+					cx := pen + xs[i] + cell/2
+					w := cell
+					if r.Face.Face != nil {
+						if a := float64(r.Face.Face.Advance(onefont.GlyphID(r.Glyphs[i]))) * k; a > 0 {
+							w = a
+						}
+					}
+					id := 1<<22 + ((seq*8+ri)*512+i%512)*2 + shadow
+					turnedG := l.PushTransform(q.uid(node, partTextTurn, id), uprightMatrix(cx, cy)) == nil
+					var gy []float64
+					if ys != nil {
+						gy = ys[i : i+1]
+					}
+					l.DrawGlyphRun(q.uid(node, part, id), GlyphRunSpec{
+						Face: r.Face, Size: r.Size, Origin: [2]float64{cx - w/2, base + dy}, Color: col,
+						Glyphs: r.Glyphs[i : i+1], X: []float64{0}, Y: gy, Clusters: cl[i : i+1], Text: f.Text, RTL: r.RTL, Blur: blur,
+						Bounds: Rect{cx - w/2, base + dy - met.ascent, w, met.ascent + met.descent},
+					})
+					if turnedG {
+						_ = l.PopTransform()
+					}
+				}
+				pen += x
+				continue
 			}
 			turned := false
 			if r.upright {

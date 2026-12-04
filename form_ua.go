@@ -16,7 +16,7 @@ input, textarea, select, button {
 }
 input {
   color: FieldText; background-color: Field; border: 2px inset light-dark(#767676, #858585);
-  padding: 1px 2px; cursor: text; white-space: pre; display: inline-block;
+  padding-block: 1px; padding-inline: 2px; cursor: text; white-space: pre; display: inline-block;
 }
 input[type=search] { box-sizing: border-box; }
 input[type=password] { }
@@ -39,7 +39,7 @@ select:not([multiple]):not([size]) option, select[size="0"]:not([multiple]) opti
 select:not([multiple]):not([size]) optgroup, select[size="0"]:not([multiple]) optgroup, select[size="1"]:not([multiple]) optgroup { display: none; }
 optgroup { display: block; font-weight: bold; }
 button, input[type=button], input[type=submit], input[type=reset] {
-  color: ButtonText; background-color: ButtonFace; border: 2px outset ButtonBorder; padding: 1px 6px;
+  color: ButtonText; background-color: ButtonFace; border: 2px outset ButtonBorder; padding-block: 1px; padding-inline: 6px;
   cursor: default; text-align: center; box-sizing: border-box; display: inline-block; white-space: pre;
 }
 button { white-space: normal; }

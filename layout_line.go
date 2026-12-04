@@ -470,6 +470,16 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		if it.parent >= 0 {
 			parentFS = pa.items[it.parent].st.FontSize
 		}
+		abase := it.abase
+		if it.central {
+			abase = it.ah/2 + (pm.ascent-pm.descent)/2
+		} else if it.ownCentral {
+			// Line up the centre of the box's own line with the central
+			// baseline: the two fonts' centres lie at different heights
+			// above their alphabetic baselines.
+			om := c.metricsFor(ast)
+			abase += (pm.ascent-pm.descent)/2 - (om.ascent-om.descent)/2
+		}
 		var baseOff float64 // offset of the atomic's baseline
 		baseOff = parentOff
 		switch ast.VerticalAlign.Kind {
@@ -478,13 +488,13 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		case VerticalAlignSuper:
 			baseOff = parentOff - (parentFS/3 + 1)
 		case VerticalAlignTextTop:
-			baseOff = parentOff - pm.ascent + it.abase
+			baseOff = parentOff - pm.ascent + abase
 		case VerticalAlignTextBottom:
-			baseOff = parentOff + pm.descent - (it.ah - it.abase)
+			baseOff = parentOff + pm.descent - (it.ah - abase)
 		case VerticalAlignMiddle:
-			baseOff = parentOff - pxh/2 - it.ah/2 + it.abase
+			baseOff = parentOff - pxh/2 - it.ah/2 + abase
 		case VerticalAlignBaselineMiddle:
-			baseOff = parentOff - it.ah/2 + it.abase
+			baseOff = parentOff - it.ah/2 + abase
 		case VerticalAlignLength:
 			v := ast.VerticalAlign.Length
 			m := c.metricsFor(ast)
@@ -503,7 +513,7 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 			botH = math.Max(botH, it.ah)
 			continue
 		}
-		top := baseOff - it.abase
+		top := baseOff - abase
 		atomTop[k] = top
 		if top < minTop {
 			minTop = top

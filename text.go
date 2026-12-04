@@ -815,7 +815,7 @@ func (c *layoutCtx) shapingStyle(a, b *Style) bool {
 		return true
 	}
 	if a.FontSize != b.FontSize || a.LetterSpacing != b.LetterSpacing || a.WordSpacing != b.WordSpacing ||
-		a.TextSpacingTrim != b.TextSpacingTrim || a.TextAutospace != b.TextAutospace {
+		a.TextSpacingTrim != b.TextSpacingTrim || a.TextAutospace != b.TextAutospace || a.TextOrientation != b.TextOrientation {
 		return false
 	}
 	ca, cb := c.fonts.resolve(a), c.fonts.resolve(b)

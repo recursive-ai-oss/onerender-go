@@ -273,7 +273,14 @@ func (q *painter) paintNative(f *Fragment, g *boxGeom, st *Style) bool {
 	case ckRange:
 		fc.turnedFace(bb, fc.rangeFace)
 	case ckProgress:
-		fc.turnedFace(bb, fc.progress)
+		fc.turnedFace(bb, func(r Rect) {
+			// Across a vertical line the bar is eight pixels thick, centred
+			// (observed in browsers); a horizontal bar fills the control.
+			if fc.st.WritingMode.Vertical() && r.H > 8 {
+				r = Rect{r.X, r.Y + math.Floor((r.H-8)/2), r.W, 8}
+			}
+			fc.progress(r)
+		})
 	case ckMeter:
 		fc.turnedFace(bb, fc.meter)
 	}

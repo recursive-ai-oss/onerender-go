@@ -70,16 +70,16 @@ func verticalFeatures(st *Style) bool {
 }
 
 // uprightAdvances replaces the advances of the upright glyphs of a vertical
-// line by their vertical advances when the face has them; the others, and
-// faces without vertical metrics, keep the horizontal advance.
+// line by their vertical advances: the face's own (vmtx) where it has them,
+// otherwise the height of the font, its ascent plus descent (CSS Writing
+// Modes 4 section 5.1 asks for the em box; browsers use the font height of
+// a face with no vertical metrics, observed in browsers).
 func uprightAdvances(p *piece, ps []byte, st *Style, k float64) {
 	if !verticalFeatures(st) {
 		return
 	}
 	vm := p.face.vertical()
-	if vm.long == 0 {
-		return
-	}
+	height := -1.0 // the font height, worked out when a glyph needs it
 	for i, g := range p.glyphs {
 		cl := int(p.cl[i])
 		if cl < 0 || cl >= len(ps) {
@@ -91,6 +91,14 @@ func uprightAdvances(p *piece, ps []byte, st *Style, k float64) {
 		}
 		if u, ok := vm.verticalAdvance(g); ok {
 			p.adv[i] = u * k
+		} else if p.adv[i] > 0 && p.face.Face != nil {
+			if height < 0 {
+				fm := p.face.metricsAt(p.size)
+				height = fm.ascent + fm.descent
+			}
+			if height > 0 {
+				p.adv[i] = height
+			}
 		}
 	}
 }

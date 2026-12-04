@@ -548,7 +548,7 @@ func uprightMatrix(cx, cy float64) Matrix {
 func uprightRune(r rune, o TextOrientation) bool {
 	switch o {
 	case TextOrientationUpright:
-		return r > 0x20
+		return r >= 0x20
 	case TextOrientationSideways:
 		return false
 	}
