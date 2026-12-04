@@ -303,6 +303,13 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 			} else {
 				x1b -= it.endMargin()
 			}
+			if w[k] == 0 {
+				// A box that ended right after a line break, with no edge
+				// and nothing else on this line, makes no fragment here.
+				if p, ok := pieces[it.parent]; !ok || !p.have {
+					break
+				}
+			}
 			note(it.parent, x0b, x1b)
 		case aText, aAtomic, aBreak:
 			note(it.parent, xs[k], xs[k]+w[k])
