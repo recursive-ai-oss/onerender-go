@@ -557,6 +557,10 @@ type Style struct {
 	ScrollbarWidth  ScrollbarWidth
 	ScrollbarGutter ScrollbarGutter
 	ContainsFixed   bool
+	// BackdropRoot marks a box whose will-change names a property that forms
+	// a backdrop root (Filter Effects 2 section 3.1), so that a backdrop-filter
+	// inside it sees only what is painted inside the box.
+	BackdropRoot bool
 	// OriginalInline is set on an out-of-flow box whose display was
 	// inline-level before it was blockified.
 	OriginalInline bool

@@ -167,6 +167,8 @@ func clipShapePath(pb *PathBuilder, c *ClipShape, ref Rect) bool {
 		}
 		pb.Close()
 		return len(c.Pts) >= 2
+	case ClipShapeShape:
+		return shapeFunctionPath(pb, c.PathData, ref)
 	case ClipShapePath:
 		return parseSVGPath(c.PathData, ref.X, ref.Y, pb)
 	}
@@ -247,7 +249,7 @@ func (q *painter) paintDecorShaped(node NodeID, st *Style, g *boxGeom, skipBG bo
 	l := q.l
 	sg := g.shp
 	l.SetNode(node)
-	if len(ps.Backdrop) > 0 {
+	if len(ps.Backdrop) > 0 && node != q.rootFrag().Node {
 		var rp PathBuilder
 		rp.P = sg.outer
 		if l.PushClipPath(q.uid(node, partClip, 390), sg.outer, FillNonZero) == nil {

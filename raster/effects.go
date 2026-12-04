@@ -247,6 +247,18 @@ func (r *renderer) drawBackdrop(i int, it *onerender.Item) {
 	if len(ops) == 0 {
 		return
 	}
+	if r.st.pr != nil {
+		// Inside a projected plane there is no backdrop yet: the pixels behind
+		// the element are on the layer the plane is warped onto, so the
+		// filter waits for the warp.
+		for k := len(r.stack) - 1; k >= 0; k-- {
+			if r.stack[k].pr == r.st.pr {
+				r.stack[k].backdrops = append(r.stack[k].backdrops, planeBackdrop{rect: r.matrixBounds(it.Rect), ops: ops})
+				break
+			}
+		}
+		return
+	}
 	reg := r.localBounds(it.Rect).Intersect(r.st.clip.rect).Intersect(r.cur.rect())
 	if reg.Empty() {
 		return

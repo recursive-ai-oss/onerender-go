@@ -72,13 +72,18 @@ type frame struct {
 	// mask: acc is the combined coverage of the layers so far over region.
 	acc    []float32
 	region image.Rectangle
+	// folded counts the layers combined into acc: the bottom layer has none
+	// below it to compose with (CSS Masking 1 section 6.2).
+	folded int
 	// mask layer being drawn.
 	mode onerender.MaskMode
 	comp onerender.MaskComposite
 	// filter
 	ops []onerender.FilterOp
-	// 3D transform scope
-	pr *projection
+	// 3D transform scope: backdrops are the backdrop filters drawn inside it,
+	// which are applied to what is behind the plane when it is warped on.
+	pr        *projection
+	backdrops []planeBackdrop
 }
 
 type renderer struct {
@@ -323,6 +328,12 @@ func (r *renderer) localBounds(b onerender.Rect) image.Rectangle {
 	if r.st.pr != nil {
 		return r.cur.rect()
 	}
+	return r.matrixBounds(b)
+}
+
+// matrixBounds is localBounds ignoring any projection: the device pixels of b
+// under the current matrix, in the coordinates of the layer being drawn.
+func (r *renderer) matrixBounds(b onerender.Rect) image.Rectangle {
 	m := r.st.m
 	x0, y0 := math.Inf(1), math.Inf(1)
 	x1, y1 := math.Inf(-1), math.Inf(-1)

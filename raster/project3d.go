@@ -98,9 +98,83 @@ func (r *renderer) closeProjection(f *frame) {
 	if box.Empty() {
 		return
 	}
+	for _, b := range f.backdrops {
+		r.warpBackdrop(b, a)
+	}
 	lr := box.Sub(image.Pt(r.cur.x0, r.cur.y0))
 	br := &warpBrush{ly: ly, inv: inv, ox: float64(r.cur.x0), oy: float64(r.cur.y0), a: a, dpr: d}
 	r.fillDevice(rectPathPx(lr), br, lr)
+}
+
+// planeBackdrop is a backdrop filter met inside a projected plane: rect is
+// the element's border box in the plane's device pixels.
+type planeBackdrop struct {
+	rect image.Rectangle
+	ops  []onerender.FilterOp
+}
+
+// warpBackdrop applies a backdrop filter of a projected plane to what is
+// behind it (Filter Effects 2 section 2): the quadrilateral the element's
+// box lands on is replaced by the filtered pixels under it. a maps plane CSS
+// px to device pixels.
+func (r *renderer) warpBackdrop(b planeBackdrop, a [9]float64) {
+	d := r.dpr
+	var quad [4][2]float64
+	x0, y0 := float64(b.rect.Min.X)/d, float64(b.rect.Min.Y)/d
+	x1, y1 := float64(b.rect.Max.X)/d, float64(b.rect.Max.Y)/d
+	minX, minY, maxX, maxY := math.Inf(1), math.Inf(1), math.Inf(-1), math.Inf(-1)
+	for i, p := range [4][2]float64{{x0, y0}, {x1, y0}, {x1, y1}, {x0, y1}} {
+		w := p[0]*a[2] + p[1]*a[5] + a[8]
+		if !(w > 1e-9) {
+			return
+		}
+		quad[i] = [2]float64{(p[0]*a[0] + p[1]*a[3] + a[6]) / w, (p[0]*a[1] + p[1]*a[4] + a[7]) / w}
+		minX, maxX = math.Min(minX, quad[i][0]), math.Max(maxX, quad[i][0])
+		minY, maxY = math.Min(minY, quad[i][1]), math.Max(maxY, quad[i][1])
+	}
+	const lim = 1 << 28
+	if !(maxX-minX < lim && maxY-minY < lim) || math.IsNaN(minX+minY) {
+		return
+	}
+	reg := image.Rect(int(math.Floor(minX)), int(math.Floor(minY)), int(math.Ceil(maxX)), int(math.Ceil(maxY))).Intersect(r.st.clip.rect).Intersect(r.cur.rect())
+	if reg.Empty() {
+		return
+	}
+	var out float64
+	for _, o := range b.ops {
+		if o.Kind == onerender.FilterBlur {
+			out += 3 * o.A
+		}
+	}
+	ext := inflate(reg, int(math.Ceil(out*r.dpr))+1).Intersect(r.cur.rect())
+	if ext.Dx()*ext.Dy() > r.maxLive {
+		r.fail(errLayer)
+		return
+	}
+	tmp := oneimage.NewPixmap(image.Rect(0, 0, ext.Dx(), ext.Dy()), oneimage.NRGBA8)
+	for y := 0; y < ext.Dy(); y++ {
+		src := r.cur.pm.Pix8[(ext.Min.Y-r.cur.y0+y)*r.cur.pm.Stride+(ext.Min.X-r.cur.x0)*4:]
+		copy(tmp.Pix8[y*tmp.Stride:y*tmp.Stride+ext.Dx()*4], src[:ext.Dx()*4])
+	}
+	ly := &layer{pm: tmp, x0: ext.Min.X, y0: ext.Min.Y, w: ext.Dx(), h: ext.Dy()}
+	r.applyFiltersEdge(ly, b.ops, true)
+	rc := ext.Sub(image.Pt(r.cur.x0, r.cur.y0))
+	br := &layerBrush{pm: tmp, ox: rc.Min.X, oy: rc.Min.Y, w: ly.w, h: ly.h}
+	var pb oneimage.PathBuilder
+	for i, q := range quad {
+		x, y := q[0]-float64(r.cur.x0), q[1]-float64(r.cur.y0)
+		if i == 0 {
+			pb.MoveTo(x, y)
+		} else {
+			pb.LineTo(x, y)
+		}
+	}
+	pb.Close()
+	path, err := pb.Path()
+	if err != nil {
+		return
+	}
+	r.fillDevice(path, br, reg.Sub(image.Pt(r.cur.x0, r.cur.y0)), oneimage.WithDrawComposition(oneimage.CompSrc))
 }
 
 func invert3(m [9]float64) (o [9]float64, ok bool) {

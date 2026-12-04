@@ -114,7 +114,7 @@ func (v Clear) String() string {
 	return "Clear(" + strconv.FormatInt(int64(v), 10) + ")"
 }
 
-var clipShapeKindNames = [...]string{"none", "inset", "circle", "ellipse", "polygon", "path", "box", "url"}
+var clipShapeKindNames = [...]string{"none", "inset", "circle", "ellipse", "polygon", "path", "box", "url", "shape"}
 
 // String returns the keyword the value stands for, as CSS or the DOM spells it,
 // or ClipShapeKind(n) for a value outside the enumeration.
