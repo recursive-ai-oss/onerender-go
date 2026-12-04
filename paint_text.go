@@ -308,7 +308,7 @@ func (q *painter) paintDecoLines(owner NodeID, d decoRef, op *paintOp, base floa
 // inkBand and inkPad: how far the band reaches above and below the line,
 // and how far a gap reaches beyond the ink.
 func inkBand(thick float64) float64 { return 0 }
-func inkPad(thick float64) float64 { return thick*1.5 }
+func inkPad(thick float64) float64  { return thick * 1.5 }
 
 func (q *painter) decoLine(owner NodeID, s *DecorationSpec, kind uint8, x, top, w, thick float64, col Color) {
 	l := q.l
