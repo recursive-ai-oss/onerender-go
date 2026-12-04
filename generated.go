@@ -26,6 +26,7 @@ type counterInst struct {
 type genFrame struct {
 	id      NodeID
 	cur     NodeID
+	base    int // counters in scope before the element's own
 	ownEnd  int
 	started bool
 }
@@ -58,6 +59,7 @@ func (p *Page) resolveGenerated() {
 				p.syncImageFallback(id)
 			}
 		}
+		f.base = len(insts)
 		if st.Display != DisplayContents {
 			insts = p.applyCounters(insts, id, st, parent)
 		}
@@ -80,6 +82,7 @@ func (p *Page) resolveGenerated() {
 		f := &stack[len(stack)-1]
 		if f.cur == NoNode {
 			insts = insts[:f.ownEnd]
+			insts = dropShadowedCounters(insts, f.base)
 			stack = stack[:len(stack)-1]
 			continue
 		}
@@ -96,6 +99,33 @@ func (p *Page) resolveGenerated() {
 		nf.cur = t.nodes[cid].first
 		stack = append(stack, nf)
 	}
+}
+
+// dropShadowedCounters takes from the counters an element leaves to its next
+// sibling those it made that an enclosing scope's counter of the same name
+// already covers: a later sibling inherits the previous sibling's counters
+// only under names it does not have yet (CSS Lists 3 section 4.4.1).
+// base counts the counters in scope before the element.
+func dropShadowedCounters(insts []counterInst, base int) []counterInst {
+	n := len(insts) - base
+	if n <= 0 || base == 0 || n*base > 1<<20 {
+		return insts
+	}
+	w := base
+	for i := base; i < len(insts); i++ {
+		dup := false
+		for j := 0; j < base; j++ {
+			if insts[j].name == insts[i].name {
+				dup = true
+				break
+			}
+		}
+		if !dup {
+			insts[w] = insts[i]
+			w++
+		}
+	}
+	return insts[:w]
 }
 
 // syncMarker gives a list item its ::marker node and takes it from a box

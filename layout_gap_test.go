@@ -97,3 +97,32 @@ func TestAbsoluteBoxBelowAnAbsoluteBoxReachesItsPage(t *testing.T) {
 		t.Error("the nested absolute box is not on the fourth page")
 	}
 }
+
+func TestCounterResetBelowAnOuterCounterStaysWithItsElement(t *testing.T) {
+	// CSS Lists 3 section 4.4.1: a following sibling takes the previous
+	// sibling's counters only under names it does not have from its parent, so
+	// the reset on the third span does not reach the fourth.
+	p := newTestPage(t, `<style>#t{counter-reset:c} #t span{counter-increment:c} #t span::before{content:counter(c) " "}</style>
+<div id=t><span></span><span></span><span style="counter-reset:c 98"></span><span></span></div>`, 400, 300)
+	if got, want := pageText(p), "1 2 99 3"; got != want {
+		t.Errorf("text = %q, want %q", got, want)
+	}
+}
+
+func TestAbsoluteGridItemInGridWithoutTracks(t *testing.T) {
+	// CSS Grid 2 section 9.4: with no tracks the grid has one line, at the
+	// start of the content box, so 1 / 1 / auto / auto starts there and
+	// auto / auto / 1 / 1 ends there.
+	p := newTestPage(t, `<style>body{margin:0} #g{display:grid;width:100px;height:100px;position:relative;padding:5px}
+.a{position:absolute;top:0;bottom:0;left:0;right:0;width:100%;height:100%}</style>
+<div id=g><div class=a id=s style="grid-area:1/1/auto/auto"></div><div class=a id=e style="grid-area:auto/auto/1/1"></div></div>`, 800, 600)
+	wantRect(t, p, "s", 5, 5, 105, 105)
+	wantRect(t, p, "e", 0, 0, 5, 5)
+}
+
+func TestInfiniteFlexGrowTakesTheFreeSpace(t *testing.T) {
+	// CSS Values 4 section 10.9: calc(infinity) is the largest number.
+	p := newTestPage(t, `<style>body{margin:0}</style><div style="display:flex;width:100px;height:10px"><div id=a style="flex-grow:calc(infinity);flex-basis:0"></div><div id=b style="flex-grow:1;flex-basis:0"></div></div>`, 800, 600)
+	wantRect(t, p, "a", 0, 0, 100, 10)
+	wantRect(t, p, "b", 100, 0, 0, 10)
+}

@@ -783,6 +783,11 @@ func (g *gridRun) collectAbs(out *gridOut) {
 				if i == len(ax.tracks) && i > 0 {
 					return ax.tracks[i-1].pos + ax.tracks[i-1].size, true
 				}
+				if len(ax.tracks) == 0 && line == 1 {
+					// A grid without tracks has one line, at the start of the
+					// content box (CSS Grid 2 section 9.4).
+					return 0, true
+				}
 				return 0, false
 			}
 			var v0, v1 float64
