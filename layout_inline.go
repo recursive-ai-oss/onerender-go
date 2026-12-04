@@ -1014,8 +1014,18 @@ func (c *layoutCtx) fillLine(pa *para, i int, avail float64, openStack []int) (e
 			}
 		}
 		prevTrail := pendTrail
+		tabHang := 0.0
 		if a.tabs {
 			ww := c.tabbedWidth(pa, a, commitW+pendW)
+			if a.kind == aText && a.e > a.s+1 && pa.ps[a.e-1] == '\t' {
+				if st := pa.items[a.item].st; !st.NoWrap && (st.Collapse == WhiteSpaceCollapsePreserve || st.Collapse == WhiteSpaceCollapsePreserveSpaces) {
+					// A preserved tab before a line end hangs like the spaces
+					// do (CSS Text 3 section 4.1.3; observed in browsers).
+					before := *a
+					before.e--
+					tabHang = ww - c.tabbedWidth(pa, &before, commitW+pendW)
+				}
+			}
 			pendW += ww
 		} else {
 			pendW += a.w
@@ -1037,6 +1047,9 @@ func (c *layoutCtx) fillLine(pa *para, i int, avail float64, openStack []int) (e
 			}
 		} else if a.w != 0 || a.kind == aAtomic {
 			pendTrail = 0
+		}
+		if tabHang > pendTrail {
+			pendTrail = tabHang
 		}
 		k++
 		if a.kind == aBreak {

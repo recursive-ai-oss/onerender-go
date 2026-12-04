@@ -27,6 +27,10 @@ const (
 // until the next [Page.Layout] or [Page.Update].
 type Box struct {
 	tmemo *cellMemo // the last layout of a table cell
+	// gridUsed holds the sizes of the tracks of a grid container from its
+	// last layout (columns, then rows), for the used value of
+	// grid-template-columns and -rows.
+	gridUsed *[2][]float64
 	// tmodel is the grid model of a table box, kept while no box it was
 	// built from has changed.
 	tmodel *tblModel

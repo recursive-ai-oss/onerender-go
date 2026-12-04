@@ -101,7 +101,7 @@ func (pg *paginator) rootInherit() string {
 	var b strings.Builder
 	id := pg.p.rootBox.Node
 	for _, name := range inheritedRootProps {
-		if v, ok := pg.p.ResolvedValue(id, "", name); ok && v != "" {
+		if v, ok := pg.p.computedValue(id, "", name); ok && v != "" {
 			b.WriteString(name + ":" + v + ";")
 		}
 	}

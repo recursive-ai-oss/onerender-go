@@ -8,22 +8,7 @@ import (
 	"recursiveai.org/go/onehtml"
 )
 
-// ResolvedValue returns what getComputedStyle(element[, pseudo])
-// .getPropertyValue(name) answers (CSSOM section 7.1.2): the computed value as
-// the cascade serializes it, except that the layout-dependent properties
-// (width, height, margins, paddings, insets of a positioned box) give their
-// used px once the page has been laid out. name is a longhand or a custom
-// property ("--name"). pseudo is "", "::before" or "::after" (colons
-// optional). ok is false when the node has no document element behind it, the
-// pseudo-element has no style, or the property is unknown.
-//
-// The page lays out first when it needs the used values, so the call is
-// synchronous with the current tree.
-func (p *Page) ResolvedValue(id NodeID, pseudo, name string) (value string, ok bool) {
-	return p.resolvedValue(id, pseudo, name, nil, nil, true)
-}
-
-// resolvedValue is ResolvedValue with the computed style and typed style to
+// resolvedValue is ResolvedValue (without the CSSOM rewrites) with the computed style and typed style to
 // read optionally replaced (the style an animation starts from) and the used
 // values of laid-out properties optionally left out.
 func (p *Page) resolvedValue(id NodeID, pseudo, name string, cs0 *onehtml.ComputedStyle, st0 *Style, used bool) (value string, ok bool) {
@@ -42,7 +27,9 @@ func (p *Page) resolvedValue(id NodeID, pseudo, name string, cs0 *onehtml.Comput
 	if cs == nil {
 		return "", false
 	}
-	name = asciiLower(name)
+	if !(len(name) > 2 && name[:2] == "--") {
+		name = asciiLower(name) // custom property names are case-sensitive
+	}
 	v := cs.Get(name)
 	switch {
 	case name == "animation-delay" && v == "":
@@ -80,9 +67,21 @@ func (p *Page) resolvedValue(id NodeID, pseudo, name string, cs0 *onehtml.Comput
 		if u, has := p.usedValue(id, name, v); has {
 			return u, true
 		}
+	} else if used && cs0 == nil {
+		// A generated box has used values like any other box.
+		if pn := p.pseudoNodeOf(id, pseudo); pn != NoNode {
+			if u, has := p.usedValue(pn, name, v); has {
+				return u, true
+			}
+		}
 	}
 	if v == "" && !(len(name) > 2 && name[:2] == "--") {
 		return "", false
+	}
+	if v == "" {
+		// A custom property nothing declares computes to the empty string
+		// (CSS Variables 1 section 2).
+		return "", true
 	}
 	if v != "" && pseudo == "" && p.tree.Kind(id) == NodeElement {
 		if st := p.tree.styleOr(id, st0); st != nil {
@@ -184,6 +183,13 @@ func (p *Page) usedValue(id NodeID, name, computed string) (string, bool) {
 		if st.Display == DisplayNone || st.Display == DisplayContents {
 			return "", false
 		}
+		if fr != nil && fr.Kind == FragInline {
+			// An inline box has no used padding box of its own to report:
+			// browsers answer the computed value.
+			if t := serializeLength(st.Padding[side[name[8:]]]); t != "" {
+				return t, true
+			}
+		}
 		return formatPx(st.Padding[side[name[8:]]].Resolve(cbW)), true
 	case len(name) > 7 && name[:7] == "margin-":
 		if st.Display == DisplayNone || st.Display == DisplayContents {
@@ -191,6 +197,11 @@ func (p *Page) usedValue(id NodeID, name, computed string) (string, bool) {
 		}
 		i := side[name[7:]]
 		m := st.Margin[i]
+		if fr != nil && fr.Kind == FragInline && !m.IsAuto() {
+			if t := serializeLength(m); t != "" {
+				return t, true
+			}
+		}
 		if !m.IsAuto() {
 			return formatPx(m.Resolve(cbW)), true
 		}
@@ -227,6 +238,12 @@ func (p *Page) usedValue(id NodeID, name, computed string) (string, bool) {
 			return "", false
 		}
 		i := side[name]
+		if st.Position == PositionAbsolute || st.Position == PositionFixed {
+			if fr == nil || fr.Kind != FragBox {
+				return "", false
+			}
+			return formatPx(p.absoluteOffset(fr, st, i)), true
+		}
 		l := st.Inset[i]
 		if !l.IsAuto() {
 			basis := cbW
@@ -248,6 +265,53 @@ func (p *Page) usedValue(id NodeID, name, computed string) (string, bool) {
 		}
 		return "", false
 	}
+}
+
+// absoluteOffset is the used value of an inset of an absolutely positioned
+// box: the distance from that edge of the containing block's padding box to
+// the box's margin edge (CSS Position 3 section 3; CSSOM section 7.1.2). The
+// containing block is the viewport for a fixed box, the padding box of the
+// nearest positioned ancestor for an absolute one, otherwise the initial
+// containing block.
+func (p *Page) absoluteOffset(fr *Fragment, st *Style, side int) float64 {
+	var cb *Fragment
+	if st.Position != PositionFixed {
+		for a := fr.parent; a != nil; a = a.parent {
+			if a.Kind == FragBox && a.Box != nil && a.parent != nil && a.Box.Style != nil && isAbsContainingBlock(a.Box.Style) {
+				cb = a
+				break
+			}
+		}
+	}
+	var cbX, cbY, cbW, cbH, x, y float64
+	if cb != nil {
+		bw := cb.Box.Style.BorderWidth
+		cbX, cbY = bw[3], bw[0]
+		cbW, cbH = cb.W-bw[1]-bw[3], cb.H-bw[0]-bw[2]
+		x, y = fragOffsetWithin(fr, cb)
+	} else {
+		cbW, cbH = p.opts.Width, p.opts.Height
+		x, y = fragOffsetWithin(fr, nil)
+	}
+	ml, mr := st.Margin[3], st.Margin[1]
+	mt, mb := st.Margin[0], st.Margin[2]
+	marg := func(m Length, basis float64) float64 {
+		if m.IsAuto() {
+			return 0
+		}
+		return m.Resolve(basis)
+	}
+	left := x - cbX - marg(ml, cbW)
+	top := y - cbY - marg(mt, cbW)
+	switch side {
+	case 0:
+		return top
+	case 3:
+		return left
+	case 1:
+		return cbW - (left + marg(ml, cbW) + fr.W + marg(mr, cbW))
+	}
+	return cbH - (top + marg(mt, cbW) + fr.H + marg(mb, cbW))
 }
 
 func (p *Page) containingHeight(fr *Fragment) float64 {
@@ -544,4 +608,18 @@ func secondsText(v string) string {
 		}
 	}
 	return joinComma(parts)
+}
+
+// pseudoNodeOf returns the generated node of an element's ::before, ::after or
+// ::marker (colons optional), or NoNode.
+func (p *Page) pseudoNodeOf(id NodeID, pseudo string) NodeID {
+	switch strings.TrimLeft(pseudo, ":") {
+	case "before":
+		return p.tree.PseudoNode(id, PseudoBefore)
+	case "after":
+		return p.tree.PseudoNode(id, PseudoAfter)
+	case "marker":
+		return p.tree.PseudoNode(id, PseudoMarker)
+	}
+	return NoNode
 }

@@ -186,7 +186,7 @@ func (p *Page) ScrollIntoView(id NodeID) {
 // resolve against basis; auto is zero.
 func (p *Page) scrollEdges(id NodeID, prefix string, basis float64) (t, r, b, l float64) {
 	get := func(side string) float64 {
-		v, ok := p.ResolvedValue(id, "", prefix+"-"+side)
+		v, ok := p.computedValue(id, "", prefix+"-"+side)
 		if !ok {
 			return 0
 		}
@@ -359,7 +359,7 @@ func (p *Page) CursorAt(x, y float64) (Cursor, bool) {
 	if id == NoNode {
 		return Cursor{}, false
 	}
-	v, _ := p.ResolvedValue(id, "", "cursor")
+	v, _ := p.computedValue(id, "", "cursor")
 	return parseCursor(v), true
 }
 

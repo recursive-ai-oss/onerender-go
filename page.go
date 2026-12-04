@@ -221,6 +221,11 @@ func (p *Page) styleContext() onehtml.StyleContext {
 		Print: p.opts.Print, ViewportWidth: p.opts.Width, ViewportHeight: p.opts.Height,
 		DarkScheme: p.opts.DarkScheme, ReducedMotion: p.opts.ReducedMotion, DevicePixelRatio: p.opts.DevicePixelRatio,
 	}
+	if ctx.Print && ctx.DevicePixelRatio < printResolution {
+		// Print media is evaluated at the printer's resolution, not the
+		// screen's (observed in browsers: 300 dpi).
+		ctx.DevicePixelRatio = printResolution
+	}
 	p.styleInteraction(&ctx)
 	return ctx
 }
@@ -679,3 +684,7 @@ func (p *Page) syncPseudos(id NodeID, n onehtml.Node) {
 		t.SetPseudo(id, k.which, ps)
 	}
 }
+
+// printResolution is the resolution, in device pixels per CSS px, that
+// resolution media features report under print media (300 dpi).
+const printResolution = 300.0 / 96

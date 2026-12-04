@@ -112,8 +112,8 @@ func applyTransformMap(s string, t TextTransform, prevLetter *bool, m *[]int32) 
 		before := len(out)
 		switch t {
 		case TextTransformUppercase:
-			if r == 'ß' {
-				out = append(out, 'S', 'S')
+			if sp, ok := specialUpper[r]; ok {
+				out = append(out, sp...)
 			} else {
 				out = utf8.AppendRune(out, unicode.ToUpper(r))
 			}
@@ -123,7 +123,11 @@ func applyTransformMap(s string, t TextTransform, prevLetter *bool, m *[]int32) 
 			*prevLetter = isWordChar(r)
 		case TextTransformCapitalize:
 			if !*prevLetter && unicode.IsLetter(r) {
-				out = utf8.AppendRune(out, unicode.ToTitle(r))
+				if sp, ok := specialTitle[r]; ok {
+					out = append(out, sp...)
+				} else {
+					out = utf8.AppendRune(out, unicode.ToTitle(r))
+				}
 			} else {
 				out = utf8.AppendRune(out, r)
 			}
@@ -1175,4 +1179,22 @@ func scriptBefore(ps []byte, s int) string {
 		s -= n
 	}
 	return scriptCommon
+}
+
+// specialUpper holds the characters whose upper case is more than one
+// character (Unicode SpecialCasing, unconditional mappings that need no
+// language), which text-transform: uppercase applies (CSS Text 3 section
+// 2.1).
+var specialUpper = map[rune]string{
+	'ß': "SS", 'ŉ': "ʼN", 'ǰ': "J\u030c", 'ΐ': "\u0399\u0308\u0301", 'ΰ': "\u03a5\u0308\u0301",
+	'և': "ԵՒ", 'ẖ': "H\u0331", 'ẗ': "T\u0308", 'ẘ': "W\u030a", 'ẙ': "Y\u030a", 'ẚ': "Aʾ",
+	'ﬀ': "FF", 'ﬁ': "FI", 'ﬂ': "FL", 'ﬃ': "FFI", 'ﬄ': "FFL", 'ﬅ': "ST", 'ﬆ': "ST",
+	'ﬓ': "ՄՆ", 'ﬔ': "ՄԵ", 'ﬕ': "ՄԻ", 'ﬖ': "ՎՆ", 'ﬗ': "ՄԽ",
+}
+
+// specialTitle is the title case of the same characters where it differs
+// from their upper case.
+var specialTitle = map[rune]string{
+	'ß': "Ss", 'ﬀ': "Ff", 'ﬁ': "Fi", 'ﬂ': "Fl", 'ﬃ': "Ffi", 'ﬄ': "Ffl", 'ﬅ': "St", 'ﬆ': "St",
+	'և': "Եւ", 'ŉ': "ʼN",
 }
