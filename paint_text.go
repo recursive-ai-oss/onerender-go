@@ -263,7 +263,28 @@ func (q *painter) paintDecoLines(owner NodeID, d decoRef, op *paintOp, base floa
 	}
 	x0, w := op.x, op.f.W
 	line := func(kind uint8, top float64) {
-		q.decoLine(owner, s, kind, x0, top, w, thick, col)
+		if s.NoSkipInk || s.Wavy || kind == 3 {
+			q.decoLine(owner, s, kind, x0, top, w, thick, col)
+			return
+		}
+		// Underlines and overlines leave gaps around glyph ink (CSS Text
+		// Decoration 4 section 3.4).
+		ext := thick
+		if s.Style == BorderDouble {
+			ext = 3 * thick
+		}
+		spans := q.inkSpans(op.f, base, top, top+ext, inkPad(thick))
+		at := 0.0
+		for _, sp := range spans {
+			if sp[0] > at+1e-6 {
+				q.decoLine(owner, s, kind, x0+at, top, math.Min(sp[0], w)-at, thick, col)
+			}
+			at = math.Max(at, sp[1])
+			if at >= w {
+				return
+			}
+		}
+		q.decoLine(owner, s, kind, x0+at, top, w-at, thick, col)
 	}
 	if !over {
 		if s.Lines&DecoUnderline != 0 {
@@ -287,6 +308,10 @@ func (q *painter) paintDecoLines(owner NodeID, d decoRef, op *paintOp, base floa
 		line(3, math.Floor(base)-op.f.Box.Style.FontSize*0.34-thick/2)
 	}
 }
+
+// inkPad is how far a skip-ink gap reaches beyond the ink: one and a half
+// thicknesses matches what browsers draw for ordinary text sizes.
+func inkPad(thick float64) float64 { return thick * 1.5 }
 
 func (q *painter) decoLine(owner NodeID, s *DecorationSpec, kind uint8, x, top, w, thick float64, col Color) {
 	l := q.l
