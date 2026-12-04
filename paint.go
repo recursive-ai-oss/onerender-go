@@ -66,6 +66,8 @@ type scopeNode struct {
 	// clip
 	r   Rect
 	rad Radii
+	// shape, when set, clips to a shaped padding edge instead of r and rad.
+	shape *Path
 	// tag
 	role TagRole
 	alt  string
@@ -335,7 +337,9 @@ func (q *painter) pushScope(s *scopeNode) {
 		switch s.kind {
 		case scopeClip:
 			id := q.uid(s.node, partClip, 0)
-			if s.rad.IsZero() {
+			if s.shape != nil {
+				ok = l.PushClipPath(id, *s.shape, FillNonZero) == nil
+			} else if s.rad.IsZero() {
 				ok = l.PushClipRect(id, s.r) == nil
 			} else {
 				ok = l.PushClipRoundedRect(id, s.r, s.rad) == nil
@@ -836,6 +840,12 @@ func (q *painter) clipScope(parent *scopeNode, f *Fragment, x, y float64) *scope
 		r = q.snapRect(r.X, r.Y, r.W, r.H)
 	}
 	n := &scopeNode{parent: parent, kind: scopeClip, node: f.Node, r: r, rad: rad}
+	if f.clipX && f.clipY && shapedBox(st) {
+		if g := q.geomOf(f, x, y); g.shp != nil {
+			p := g.shp.clipPath(true)
+			n.shape = &p
+		}
+	}
 	n.depth = 1
 	if parent != nil {
 		n.depth = parent.depth + 1

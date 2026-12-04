@@ -285,6 +285,15 @@ type PaintStyle struct {
 	// AreaContent.
 	TransformBox  Area
 	ClipMarginBox Area
+	// CornerShape holds the superellipse parameter of each corner (top-left,
+	// top-right, bottom-right, bottom-left) when CornerShaped is set: 1 is
+	// round, 0 bevel, -1 scoop, +Inf square and -Inf notch (CSS Borders 4
+	// section 3.7).
+	CornerShape  [4]float64
+	CornerShaped bool
+	// BorderShape is the border-shape, nil for none; it makes border-radius
+	// and corner-shape count for nothing (CSS Borders 4 section 7.5.1).
+	BorderShape *BorderShapeSpec
 }
 
 // ---- small lexing helpers ----
@@ -1488,6 +1497,7 @@ func parsePaintStyle(st *Style, get func(string) string, getPx func(string) stri
 		ps.Outline.Color = parseColor(get("outline-color"))
 		ps.Outline.Offset = pxOr(getPx("outline-offset"), 0)
 	}
+	parseShapeStyle(ps, get)
 	ps.TextOverflow = parseTextOverflow(get("text-overflow"))
 	switch get("transform-box") {
 	case "content-box":

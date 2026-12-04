@@ -1,0 +1,553 @@
+package onerender
+
+import "math"
+
+// shapeGeom is the shaped outline of a box: what border-shape or a shaped
+// corner (corner-shape) makes of its border edge and padding edge.
+type shapeGeom struct {
+	// outer and inner are the border edge and the padding edge. In stroke
+	// mode of border-shape there is no inner edge: outer is the path the
+	// border is stroked along.
+	outer, inner Path
+	hasInner     bool
+	// stroke is set for a border-shape with one shape.
+	stroke bool
+	// strokeW is the width of that stroke.
+	strokeW float64
+	// corners is set for corner-shape: the contour can be rebuilt for another
+	// edge (shadow spread, outline).
+	corners bool
+	rad     Radii
+	ks      [4]float64
+	bb      Rect
+}
+
+// shapedBox reports whether the style asks for a shaped outline.
+func shapedBox(st *Style) bool {
+	return st.Paint.BorderShape != nil || st.Paint.CornerShaped
+}
+
+// buildShape computes the shaped outline of the box g describes and, when it
+// has one, makes g paint through paths: the radii of the plain rounded box
+// are dropped, because the contour stands for them.
+func (q *painter) buildShape(f *Fragment, st *Style, g *boxGeom) {
+	ps := &st.Paint
+	if bs := ps.BorderShape; bs != nil {
+		// CSS Borders 4 section 7.5.1: border-radius and corner-shape are
+		// ignored when border-shape is set.
+		sg := &shapeGeom{stroke: bs.N == 1, bb: g.bb}
+		var pb PathBuilder
+		if !q.borderShapePath(&pb, &bs.Shapes[0], bs.Boxes[0], f, st, g) {
+			return
+		}
+		sg.outer = pb.P
+		if bs.N == 2 {
+			var ib PathBuilder
+			if !q.borderShapePath(&ib, &bs.Shapes[1], bs.Boxes[1], f, st, g) {
+				return
+			}
+			sg.inner, sg.hasInner = ib.P, true
+		} else {
+			// The relevant side is the first with a border style (section
+			// 7.6).
+			side := EdgeTop
+			for _, e := range [4]Edge{EdgeTop, EdgeLeft, EdgeBottom, EdgeRight} {
+				if st.BorderStyle[e] != BorderNone {
+					side = e
+					break
+				}
+			}
+			if st.BorderStyle[side] != BorderNone && st.BorderStyle[side] != BorderHidden {
+				sg.strokeW = g.bw[side]
+			}
+		}
+		g.shp = sg
+		g.rb, g.rp, g.rc = Radii{}, Radii{}, Radii{}
+		return
+	}
+	if g.rb.IsZero() {
+		return
+	}
+	sg := &shapeGeom{corners: true, rad: g.rb, ks: ps.CornerShape, bb: g.bb, hasInner: true}
+	var ob, ib PathBuilder
+	shapeContour(&ob, g.bb, g.rb, ps.CornerShape, [4]float64{})
+	shapeContour(&ib, g.bb, g.rb, ps.CornerShape, [4]float64{g.bw[EdgeTop], g.bw[EdgeRight], g.bw[EdgeBottom], g.bw[EdgeLeft]})
+	sg.outer, sg.inner = ob.P, ib.P
+	g.shp = sg
+	g.rb, g.rp, g.rc = Radii{}, Radii{}, Radii{}
+}
+
+// borderShapePath builds one basic shape of a border-shape against its
+// geometry box.
+func (q *painter) borderShapePath(pb *PathBuilder, c *ClipShape, box Area, f *Fragment, st *Style, g *boxGeom) bool {
+	var ref Rect
+	switch box {
+	case AreaPadding:
+		ref = g.pb
+	case AreaContent:
+		ref = g.cb
+	case AreaMargin:
+		m := func(e Edge) float64 {
+			if l := st.Margin[e]; l.Kind == LengthPx {
+				return l.Px
+			}
+			return 0
+		}
+		ref = Rect{g.bb.X - m(EdgeLeft), g.bb.Y - m(EdgeTop), g.bb.W + m(EdgeLeft) + m(EdgeRight), g.bb.H + m(EdgeTop) + m(EdgeBottom)}
+	case areaHalfBorder:
+		ref = Rect{g.bb.X + g.bw[EdgeLeft]/2, g.bb.Y + g.bw[EdgeTop]/2, g.bb.W - (g.bw[EdgeLeft]+g.bw[EdgeRight])/2, g.bb.H - (g.bw[EdgeTop]+g.bw[EdgeBottom])/2}
+	default:
+		ref = g.bb
+	}
+	return clipShapePath(pb, c, ref)
+}
+
+// clipShapePath builds the path of an inset(), circle(), ellipse(),
+// polygon() or path() against its reference box. It reports false for a
+// shape it cannot build.
+func clipShapePath(pb *PathBuilder, c *ClipShape, ref Rect) bool {
+	W, H := ref.W, ref.H
+	round := [4]float64{1, 1, 1, 1}
+	switch c.Kind {
+	case ClipShapeInset:
+		t, r, b, l := c.Args[0].Resolve(H), c.Args[1].Resolve(W), c.Args[2].Resolve(H), c.Args[3].Resolve(W)
+		rect := Rect{ref.X + l, ref.Y + t, W - l - r, H - t - b}
+		var rad Radii
+		for i := 0; i < 4; i++ {
+			rad[2*i], rad[2*i+1] = c.Round[2*i].Resolve(rect.W), c.Round[2*i+1].Resolve(rect.H)
+		}
+		shapeContour(pb, rect, rad.Limit(rect.W, rect.H), round, [4]float64{})
+		return true
+	case ClipShapeCircle, ClipShapeEllipse:
+		cx, cy, rx, ry := clipEllipse(c, ref)
+		rect := Rect{cx - rx, cy - ry, 2 * rx, 2 * ry}
+		shapeContour(pb, rect, Radii{rx, ry, rx, ry, rx, ry, rx, ry}, round, [4]float64{})
+		return true
+	case ClipShapePolygon:
+		for i := 0; i+1 < len(c.Pts); i += 2 {
+			px, py := ref.X+c.Pts[i].Resolve(W), ref.Y+c.Pts[i+1].Resolve(H)
+			if i == 0 {
+				pb.MoveTo(px, py)
+			} else {
+				pb.LineTo(px, py)
+			}
+		}
+		pb.Close()
+		return len(c.Pts) >= 2
+	case ClipShapePath:
+		return parseSVGPath(c.PathData, ref.X, ref.Y, pb)
+	}
+	return false
+}
+
+// clipRegion returns the path the background, and what an overflow clip,
+// keeps: the border edge, or the padding edge when inner is set.
+func (sg *shapeGeom) clipPath(inner bool) Path {
+	if inner && sg.hasInner {
+		return sg.inner
+	}
+	if inner && sg.stroke && sg.strokeW > 0 {
+		// The inner edge of a stroked border is half its width inside the
+		// path.
+		return sg.growPath(-sg.strokeW / 2)
+	}
+	return sg.outer
+}
+
+// ringPath returns the area between two paths as one even-odd path.
+func ringPath(outer, inner Path) Path {
+	var pb PathBuilder
+	pb.P.Verbs = append(pb.P.Verbs, outer.Verbs...)
+	pb.P.Coords = append(pb.P.Coords, outer.Coords...)
+	pb.P.Verbs = append(pb.P.Verbs, inner.Verbs...)
+	pb.P.Coords = append(pb.P.Coords, inner.Coords...)
+	return pb.P
+}
+
+// translatePath returns p moved by (dx, dy).
+func translatePath(p Path, dx, dy float64) Path {
+	o := Path{Verbs: append([]PathVerb(nil), p.Verbs...), Coords: make([]float64, len(p.Coords))}
+	for i := 0; i+1 < len(p.Coords); i += 2 {
+		o.Coords[i], o.Coords[i+1] = p.Coords[i]+dx, p.Coords[i+1]+dy
+	}
+	return o
+}
+
+// growPath returns p moved out by d on every side: a shaped corner is
+// rebuilt as an expanded contour (CSS Borders 4 section 3.9.4: shadows and
+// clip margins use the contour at an inset); any other path is scaled about
+// the centre of its bounds.
+func (sg *shapeGeom) growPath(d float64) Path {
+	if sg.corners {
+		var pb PathBuilder
+		shapeContour(&pb, sg.bb, sg.rad, sg.ks, [4]float64{-d, -d, -d, -d})
+		return pb.P
+	}
+	b := sg.outer.Bounds()
+	if !(b.W > 0 && b.H > 0) {
+		return sg.outer
+	}
+	sx, sy := (b.W+2*d)/b.W, (b.H+2*d)/b.H
+	cx, cy := b.X+b.W/2, b.Y+b.H/2
+	o := Path{Verbs: append([]PathVerb(nil), sg.outer.Verbs...), Coords: make([]float64, len(sg.outer.Coords))}
+	for i := 0; i+1 < len(o.Coords); i += 2 {
+		o.Coords[i] = cx + (sg.outer.Coords[i]-cx)*sx
+		o.Coords[i+1] = cy + (sg.outer.Coords[i+1]-cy)*sy
+	}
+	return o
+}
+
+// borderRing returns the path the border fills: the area between the
+// contours, or the stroke of a border-shape with one shape.
+func (sg *shapeGeom) borderRing() (Path, FillRule) {
+	if sg.stroke {
+		return strokePath(sg.outer, sg.strokeW), FillNonZero
+	}
+	return ringPath(sg.outer, sg.inner), FillEvenOdd
+}
+
+// paintDecorShaped paints the decoration of a box with a shaped outline
+// (CSS Borders 4 sections 3.9.4 and 7.5): shadows, background and border
+// follow the contours.
+func (q *painter) paintDecorShaped(node NodeID, st *Style, g *boxGeom, skipBG bool) {
+	ps := &st.Paint
+	l := q.l
+	sg := g.shp
+	l.SetNode(node)
+	if len(ps.Backdrop) > 0 {
+		var rp PathBuilder
+		rp.P = sg.outer
+		if l.PushClipPath(q.uid(node, partClip, 390), sg.outer, FillNonZero) == nil {
+			l.DrawBackdropFilter(q.uid(node, partBackdrop, 0), g.bb, Radii{}, ps.Backdrop)
+			l.PopClip()
+		}
+	}
+	for i := len(ps.BoxShadow) - 1; i >= 0; i-- {
+		if s := ps.BoxShadow[i]; !s.Inset {
+			q.shapedOuterShadow(node, i, s, g)
+		}
+	}
+	if !skipBG {
+		inner := false
+		if n := len(ps.Layers); n > 0 && ps.Layers[n-1].Clip == AreaPadding && sg.hasInner {
+			inner = true
+		}
+		if l.PushClipPath(q.uid(node, partClip, 391), sg.clipPath(inner), FillNonZero) == nil {
+			q.paintBackground(node, st, g, false)
+			l.PopClip()
+		} else {
+			q.paintBackground(node, st, g, false)
+		}
+	}
+	for i := len(ps.BoxShadow) - 1; i >= 0; i-- {
+		if s := ps.BoxShadow[i]; s.Inset {
+			q.shapedInsetShadow(node, i, s, g)
+		}
+	}
+	q.paintShapedBorder(node, st, g)
+}
+
+// shapedOuterShadow casts an outer box shadow from the outer contour: as if
+// the shape were opaque, spread, offset and blurred, and kept outside the
+// shape (CSS Borders 4 section 7.5.2; CSS Backgrounds 3 section 7.1).
+func (q *painter) shapedOuterShadow(node NodeID, i int, s ShadowSpec, g *boxGeom) {
+	if s.Color.A <= 0 {
+		return
+	}
+	l := q.l
+	sg := g.shp
+	reach := 3*s.Blur + math.Abs(s.X) + math.Abs(s.Y) + math.Abs(s.Spread) + 8
+	b := sg.outer.Bounds()
+	big := Rect{b.X - reach, b.Y - reach, b.W + 2*reach, b.H + 2*reach}
+	var pb PathBuilder
+	pb.MoveTo(big.X, big.Y)
+	pb.LineTo(big.X+big.W, big.Y)
+	pb.LineTo(big.X+big.W, big.Y+big.H)
+	pb.LineTo(big.X, big.Y+big.H)
+	pb.Close()
+	region := ringPath(pb.P, sg.outer)
+	if l.PushClipPath(q.uid(node, partShadow, 100+i), region, FillEvenOdd) != nil {
+		return
+	}
+	filtered := s.Blur > 0 && l.PushFilter(q.uid(node, partShadow, 140+i), []FilterOp{{Kind: FilterBlur, A: s.Blur / 2}}) == nil
+	p := sg.outer
+	if s.Spread != 0 {
+		p = sg.growPath(s.Spread)
+	}
+	l.FillPath(q.uid(node, partShadow, 180+i), translatePath(p, s.X, s.Y), FillNonZero, SolidPaint(s.Color))
+	if filtered {
+		l.PopFilter()
+	}
+	l.PopClip()
+}
+
+// shapedInsetShadow casts an inner shadow as if everything outside the
+// padding edge were opaque.
+func (q *painter) shapedInsetShadow(node NodeID, i int, s ShadowSpec, g *boxGeom) {
+	if s.Color.A <= 0 {
+		return
+	}
+	l := q.l
+	sg := g.shp
+	edge := sg.clipPath(true)
+	if sg.stroke {
+		edge = sg.outer
+	}
+	if l.PushClipPath(q.uid(node, partInset, 100+i), edge, FillNonZero) != nil {
+		return
+	}
+	reach := 3*s.Blur + math.Abs(s.X) + math.Abs(s.Y) + math.Abs(s.Spread) + 8
+	b := edge.Bounds()
+	big := Rect{b.X - reach, b.Y - reach, b.W + 2*reach, b.H + 2*reach}
+	var pb PathBuilder
+	pb.MoveTo(big.X, big.Y)
+	pb.LineTo(big.X+big.W, big.Y)
+	pb.LineTo(big.X+big.W, big.Y+big.H)
+	pb.LineTo(big.X, big.Y+big.H)
+	pb.Close()
+	hole := translatePath(edge, s.X, s.Y)
+	if s.Spread != 0 {
+		hole = translatePath((&shapeGeom{outer: edge, bb: b}).growPath(-s.Spread), s.X, s.Y)
+	}
+	filtered := s.Blur > 0 && l.PushFilter(q.uid(node, partInset, 140+i), []FilterOp{{Kind: FilterBlur, A: s.Blur / 2}}) == nil
+	l.FillPath(q.uid(node, partInset, 180+i), ringPath(pb.P, hole), FillEvenOdd, SolidPaint(s.Color))
+	if filtered {
+		l.PopFilter()
+	}
+	l.PopClip()
+}
+
+// paintShapedBorder fills the border area between the contours. Every side
+// is drawn solid: dashes and dots follow straight edges only.
+func (q *painter) paintShapedBorder(node NodeID, st *Style, g *boxGeom) {
+	sg := g.shp
+	l := q.l
+	if bi := st.Paint.BorderImage; bi != nil && q.paintBorderImage(node, st, g, bi) {
+		return
+	}
+	var drawn [4]bool
+	n := 0
+	for i := 0; i < 4; i++ {
+		if g.bw[i] > 0 && st.BorderStyle[i] != BorderNone && st.BorderStyle[i] != BorderHidden && st.BorderColor[i].A > 0 {
+			drawn[i] = true
+			n++
+		}
+	}
+	if sg.stroke && sg.strokeW <= 0 {
+		return
+	}
+	if n == 0 {
+		return
+	}
+	ring, rule := sg.borderRing()
+	same := true
+	first := -1
+	for i := 0; i < 4; i++ {
+		if !drawn[i] {
+			continue
+		}
+		if first < 0 {
+			first = i
+		} else if st.BorderColor[i] != st.BorderColor[first] {
+			same = false
+		}
+	}
+	l.SetNode(node)
+	if same && (n == 4 || sg.stroke) {
+		l.FillPath(q.uid(node, partBorder, 0), ring, rule, SolidPaint(st.BorderColor[first]))
+		return
+	}
+	// Different colours: each side owns the part of the ring on its side of
+	// the diagonals through the corners.
+	bb, pb := g.bb, g.pb
+	if sg.stroke {
+		pb = Rect{bb.X + bb.W/2, bb.Y + bb.H/2, 0, 0}
+	}
+	corners := [4][4]shapePt{
+		EdgeTop:    {{bb.X, bb.Y}, {bb.X + bb.W, bb.Y}, {pb.X + pb.W, pb.Y}, {pb.X, pb.Y}},
+		EdgeRight:  {{bb.X + bb.W, bb.Y}, {bb.X + bb.W, bb.Y + bb.H}, {pb.X + pb.W, pb.Y + pb.H}, {pb.X + pb.W, pb.Y}},
+		EdgeBottom: {{bb.X + bb.W, bb.Y + bb.H}, {bb.X, bb.Y + bb.H}, {pb.X, pb.Y + pb.H}, {pb.X + pb.W, pb.Y + pb.H}},
+		EdgeLeft:   {{bb.X, bb.Y + bb.H}, {bb.X, bb.Y}, {pb.X, pb.Y}, {pb.X, pb.Y + pb.H}},
+	}
+	for i := 0; i < 4; i++ {
+		if !drawn[i] {
+			continue
+		}
+		var cp PathBuilder
+		for j, p := range corners[i] {
+			if j == 0 {
+				cp.MoveTo(p.x, p.y)
+			} else {
+				cp.LineTo(p.x, p.y)
+			}
+		}
+		cp.Close()
+		if l.PushClipPath(q.uid(node, partBorder, 10+i), cp.P, FillNonZero) == nil {
+			l.FillPath(q.uid(node, partBorder, 20+i), ring, rule, SolidPaint(st.BorderColor[i]))
+			l.PopClip()
+		}
+	}
+}
+
+// paintShapedOutline paints an outline around a shaped box: a ring that
+// follows the border contour, offset by outline-offset and as wide as the
+// outline (CSS Borders 4 section 3.9.4; CSS UI 4 section 3.1).
+func (q *painter) paintShapedOutline(f *Fragment, g *boxGeom, st *Style, w, grow float64) bool {
+	sg := g.shp
+	o := &st.Paint.Outline
+	var outerP, innerP Path
+	if sg.corners {
+		var ob, ib PathBuilder
+		d := grow
+		shapeContour(&ob, g.bb, sg.rad, sg.ks, [4]float64{-d, -d, -d, -d})
+		shapeContour(&ib, g.bb, sg.rad, sg.ks, [4]float64{-(d - w), -(d - w), -(d - w), -(d - w)})
+		outerP, innerP = ob.P, ib.P
+	} else {
+		outerP, innerP = sg.growPath(grow), sg.growPath(grow-w)
+	}
+	q.l.SetNode(f.Node)
+	return q.l.FillPath(q.uid(f.Node, partOutline, 0), ringPath(outerP, innerP), FillEvenOdd, SolidPaint(o.Color)) == nil
+}
+
+// ---- stroking ----
+
+// flattenPath cuts a path into polylines; closed says whether each figure was
+// closed.
+func flattenPath(p Path) (figs [][]shapePt, closed []bool) {
+	var cur []shapePt
+	ci := 0
+	flush := func(c bool) {
+		if len(cur) > 1 {
+			figs = append(figs, cur)
+			closed = append(closed, c)
+		}
+		cur = nil
+	}
+	var last shapePt
+	for _, v := range p.Verbs {
+		switch v {
+		case VerbMove:
+			flush(false)
+			last = shapePt{p.Coords[ci], p.Coords[ci+1]}
+			cur = append(cur, last)
+			ci += 2
+		case VerbLine:
+			last = shapePt{p.Coords[ci], p.Coords[ci+1]}
+			cur = append(cur, last)
+			ci += 2
+		case VerbQuad:
+			c := shapePt{p.Coords[ci], p.Coords[ci+1]}
+			e := shapePt{p.Coords[ci+2], p.Coords[ci+3]}
+			for i := 1; i <= 16; i++ {
+				t := float64(i) / 16
+				u := 1 - t
+				cur = append(cur, shapePt{u*u*last.x + 2*u*t*c.x + t*t*e.x, u*u*last.y + 2*u*t*c.y + t*t*e.y})
+			}
+			last = e
+			ci += 4
+		case VerbCubic:
+			c1 := shapePt{p.Coords[ci], p.Coords[ci+1]}
+			c2 := shapePt{p.Coords[ci+2], p.Coords[ci+3]}
+			e := shapePt{p.Coords[ci+4], p.Coords[ci+5]}
+			for i := 1; i <= 24; i++ {
+				t := float64(i) / 24
+				u := 1 - t
+				cur = append(cur, shapePt{
+					u*u*u*last.x + 3*u*u*t*c1.x + 3*u*t*t*c2.x + t*t*t*e.x,
+					u*u*u*last.y + 3*u*u*t*c1.y + 3*u*t*t*c2.y + t*t*t*e.y})
+			}
+			last = e
+			ci += 6
+		case VerbClose:
+			flush(true)
+		}
+	}
+	flush(false)
+	return figs, closed
+}
+
+// strokeMiterLimit is the miter limit of border-shape strokes (the initial
+// value of SVG's stroke-miterlimit).
+const strokeMiterLimit = 4
+
+// strokePath returns the area a stroke of width w covers along p, with miter
+// joins, as a path to fill non-zero: every segment and join is its own
+// positively wound polygon.
+func strokePath(p Path, w float64) Path {
+	var pb PathBuilder
+	h := w / 2
+	poly := func(pts ...shapePt) {
+		a := 0.0
+		for i := range pts {
+			j := (i + 1) % len(pts)
+			a += pts[i].x*pts[j].y - pts[j].x*pts[i].y
+		}
+		if a < 0 {
+			for i, j := 0, len(pts)-1; i < j; i, j = i+1, j-1 {
+				pts[i], pts[j] = pts[j], pts[i]
+			}
+		}
+		for i, q := range pts {
+			if i == 0 {
+				pb.MoveTo(q.x, q.y)
+			} else {
+				pb.LineTo(q.x, q.y)
+			}
+		}
+		pb.Close()
+	}
+	if !(w > 0) {
+		return pb.P
+	}
+	figs, closed := flattenPath(p)
+	for fi, pts := range figs {
+		// drop repeats, and the closing repeat of a closed figure
+		clean := pts[:0:0]
+		for _, q := range pts {
+			if len(clean) == 0 || math.Hypot(q.x-clean[len(clean)-1].x, q.y-clean[len(clean)-1].y) > 1e-9 {
+				clean = append(clean, q)
+			}
+		}
+		if closed[fi] && len(clean) > 2 && math.Hypot(clean[0].x-clean[len(clean)-1].x, clean[0].y-clean[len(clean)-1].y) < 1e-9 {
+			clean = clean[:len(clean)-1]
+		}
+		n := len(clean)
+		if n < 2 {
+			continue
+		}
+		segs := n - 1
+		if closed[fi] {
+			segs = n
+		}
+		for i := 0; i < segs; i++ {
+			a, b := clean[i], clean[(i+1)%n]
+			d := b.sub(a).norm()
+			nv := d.perp().scale(h)
+			poly(a.add(nv), b.add(nv), b.sub(nv), a.sub(nv))
+		}
+		for i := 0; i < n; i++ {
+			if !closed[fi] && (i == 0 || i == n-1) {
+				continue
+			}
+			prev, v, next := clean[(i+n-1)%n], clean[i], clean[(i+1)%n]
+			d1, d2 := v.sub(prev).norm(), next.sub(v).norm()
+			cross := d1.x*d2.y - d1.y*d2.x
+			if math.Abs(cross) < 1e-9 {
+				continue
+			}
+			s := 1.0
+			if cross > 0 {
+				s = -1 // the outer side of a clockwise (y down) turn is the right-hand side
+			}
+			n1, n2 := d1.perp().scale(h*s), d2.perp().scale(h*s)
+			cosHalf := math.Sqrt(math.Max((1+d1.dot(d2))/2, 0))
+			if cosHalf > 1e-9 && 1/cosHalf <= strokeMiterLimit {
+				m := n1.add(n2).norm().scale(h / cosHalf)
+				poly(v, v.add(n1), v.add(m), v.add(n2))
+			} else {
+				poly(v, v.add(n1), v.add(n2))
+			}
+		}
+	}
+	return pb.P
+}
