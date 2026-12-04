@@ -2,6 +2,7 @@ package onerender
 
 import (
 	"math"
+	"strconv"
 	"strings"
 
 	"recursiveai.org/go/onehtml"
@@ -89,6 +90,7 @@ type mbDoc struct {
 	text  Rect // union of its text, in the box's own coordinates
 	hasT  bool
 	frag  *Fragment
+	bp    [4]float64 // border plus padding: top, right, bottom, left
 	valid bool
 }
 
@@ -112,19 +114,34 @@ func (pg *paginator) rootInherit() string {
 	return pg.rootProps
 }
 
-// layoutBox lays one margin box out: decls are the author's declarations,
-// text the generated text. width is the used width, or -1 for max-content.
-// Heights are never forced: the caller places the content.
-func (pg *paginator) layoutBox(name string, decls []pageDecl, text string, width float64) mbDoc {
+// layoutBox lays one margin box out as a border box: decls are the author's
+// declarations, text the generated text. width is the used border-box width,
+// or -1 for max-content. height is the used border-box height, or -1 for the
+// content's own height; with a height the content sits in the box as
+// valign (top, middle or bottom) says. Margins are the caller's business.
+func (pg *paginator) layoutBox(name string, decls []pageDecl, text string, width, height float64, valign string) mbDoc {
 	var st strings.Builder
 	st.WriteString(defaultBoxDecls(name))
 	for _, d := range decls {
-		if d.name == "content" || d.name == "margin" || strings.HasPrefix(d.name, "margin-") || d.name == "position" || d.name == "float" || d.name == "display" {
+		if d.name == "content" || d.name == "margin" || strings.HasPrefix(d.name, "margin-") || d.name == "position" || d.name == "float" || d.name == "display" ||
+			d.name == "width" || d.name == "height" || d.name == "box-sizing" || !boxPropApplies(d.name) {
 			continue
 		}
 		st.WriteString(d.name + ":" + d.value + ";")
 	}
-	st.WriteString("margin:0!important;display:block!important;box-sizing:border-box!important;height:auto!important;")
+	st.WriteString("margin:0!important;box-sizing:border-box!important;")
+	if height < 0 {
+		st.WriteString("display:block!important;height:auto!important;")
+	} else {
+		just := "center"
+		switch valign {
+		case "top":
+			just = "flex-start"
+		case "bottom":
+			just = "flex-end"
+		}
+		st.WriteString("display:flex!important;flex-direction:column!important;justify-content:" + just + "!important;height:" + formatPx(height) + "!important;")
+	}
 	w := width
 	if width < 0 {
 		st.WriteString("width:max-content!important;")
@@ -139,6 +156,23 @@ func (pg *paginator) layoutBox(name string, decls []pageDecl, text string, width
 	out := pg.measureBox(st.String(), text, w)
 	pg.mbCache[key] = out
 	return out
+}
+
+// boxPropApplies reports whether a property applies in a margin context:
+// layout-changing properties of ordinary boxes (positioning, columns,
+// transforms, animation) do not (CSS Paged Media 3 section 6; Appendix A).
+func boxPropApplies(name string) bool {
+	switch name {
+	case "top", "right", "bottom", "left", "clear", "columns", "orphans", "widows", "rotate", "scale", "translate", "transform",
+		"transform-origin", "perspective", "overflow", "z-index", "float", "filter", "mask", "clip-path", "contain":
+		return false
+	}
+	for _, p := range [...]string{"column-", "inset", "animation", "transition", "flex", "grid", "align-", "justify-", "break-"} {
+		if strings.HasPrefix(name, p) {
+			return false
+		}
+	}
+	return true
 }
 
 // mbDiv finds the margin box's element in its small page.
@@ -267,25 +301,85 @@ func lastDecl(decls []pageDecl, name string) (string, bool) {
 
 // declLength reads a width or height declaration against a basis; ok is
 // false for auto and anything that is not a length.
-func declLength(decls []pageDecl, name string, basis float64) (float64, bool) {
+func declLength(decls []pageDecl, name string, basis, fs float64) (float64, bool) {
 	v, ok := lastDecl(decls, name)
 	if !ok {
 		return 0, false
 	}
-	l, ok := ParseLength(v)
-	if !ok || (l.Kind != LengthPx && l.Kind != LengthPercent && l.Kind != LengthCalc) {
+	l, ok := boxLength(v, fs)
+	if !ok {
 		return 0, false
 	}
 	return math.Max(0, l.Resolve(basis)), true
 }
 
+// boxLength reads a length-percentage as an author wrote it: absolute and
+// font-relative units become px, em against fs and rem against the root
+// font size (CSS Values 4 section 5). Other values report false.
+func boxLength(v string, fs float64) (Length, bool) {
+	v = asciiLower(trimSpace(v))
+	for _, u := range [...]struct {
+		suffix string
+		scale  float64
+	}{{"rem", -1}, {"em", fs}, {"ex", fs / 2}, {"px", 1}, {"pt", 96.0 / 72}, {"pc", 16}, {"in", 96}, {"cm", 96 / 2.54}, {"mm", 96 / 25.4}, {"q", 96 / 101.6}} {
+		if strings.HasSuffix(v, u.suffix) && u.suffix != "px" {
+			n, err := strconv.ParseFloat(v[:len(v)-len(u.suffix)], 64)
+			if err != nil {
+				return Length{}, false
+			}
+			scale := u.scale
+			if scale < 0 {
+				scale = 16
+			}
+			return PxLength(float64(n * scale)), true
+		}
+	}
+	l, ok := ParseLength(v)
+	if !ok || (l.Kind != LengthPx && l.Kind != LengthPercent && l.Kind != LengthCalc) {
+		return Length{}, false
+	}
+	return l, true
+}
+
+// boxCounters gives a margin box its own view of the counters: a counter it
+// resets or increments is in scope for that box alone and hides the page's
+// (CSS Paged Media 3 section 6.1). inherit takes the page context's value.
+func (pg *paginator) boxCounters(pb *PageBox, ev *pageEval, decls []pageDecl) *pageEval {
+	resetV, hasReset := lastDecl(decls, "counter-reset")
+	incV, hasInc := lastDecl(decls, "counter-increment")
+	if !hasReset && !hasInc {
+		return ev
+	}
+	pageV := func(prop, v string) string {
+		if asciiLower(trimSpace(v)) == "inherit" {
+			v, _ = lastDecl(pb.style.decls, prop)
+		}
+		return v
+	}
+	out := *ev
+	out.counters = make(map[string]int, len(ev.counters)+2)
+	for k, v := range ev.counters {
+		out.counters[k] = v
+	}
+	if hasReset {
+		for _, op := range parseCounterOps(pageV("counter-reset", resetV)) {
+			out.counters[op.name] = op.val
+		}
+	}
+	if hasInc {
+		for _, op := range parseCounterOps(pageV("counter-increment", incV)) {
+			d := 1
+			if op.hasVal {
+				d = op.val
+			}
+			out.counters[op.name] += d
+		}
+	}
+	return &out
+}
+
 // buildMarginBoxes generates and lays out the margin boxes of a page.
 func (pg *paginator) buildMarginBoxes(pb *PageBox, ev *pageEval) {
-	type mbInfo struct {
-		name  string
-		decls []pageDecl
-		text  string
-	}
 	info := map[string]*mbInfo{}
 	for _, name := range marginBoxNames {
 		decls, ok := pb.style.boxes[name]
@@ -311,79 +405,114 @@ func (pg *paginator) buildMarginBoxes(pb *PageBox, ev *pageEval) {
 				}
 			}
 		}
-		info[name] = &mbInfo{name: name, decls: append(all, decls...), text: evalPageContent(items, ev)}
+		mi := &mbInfo{name: name, decls: append(all, decls...), valign: "middle"}
+		qv, _ := lastDecl(mi.decls, "quotes")
+		mi.text = evalPageContent(items, pg.boxCounters(pb, ev, decls), qv)
+		mi.fs = pg.fontSizeOf(mi.decls)
+		if i := strings.Index(defaultBoxDecls(name), "vertical-align:"); i >= 0 {
+			mi.valign = strings.TrimSuffix(defaultBoxDecls(name)[i+len("vertical-align:"):], ";")
+		}
+		if v, ok := lastDecl(mi.decls, "vertical-align"); ok {
+			mi.valign = asciiLower(trimSpace(v))
+		}
+		info[name] = mi
 	}
 	if len(info) == 0 {
 		return
 	}
-	place := func(name string, r Rect) {
-		if mi := info[name]; mi != nil {
-			pg.placeBox(pb, mi.name, mi.decls, mi.text, r)
-		}
-	}
 	size := pb.Size
 	m := pb.Margin
-	ax, ay, aw, ah := pb.Area.X, pb.Area.Y, pb.Area.W, pb.Area.H
-	// Corners are fixed in size.
+	// Boxes along a side span the page box's border edges (CSS Paged Media 3
+	// section 5.3.1, "available width"), not just the page area.
+	var bp [4]float64
+	for k := range bp {
+		bp[k] = pb.Border[k] + pb.Padding[k]
+	}
+	ax, ay, aw, ah := pb.Area.X-bp[3], pb.Area.Y-bp[0], pb.Area.W+bp[1]+bp[3], pb.Area.H+bp[0]+bp[2]
+	// Each box is measured once at its max-content size, which also tells
+	// its border and padding (CSS Paged Media 3 section 5.3).
+	nat := map[string]mbDoc{}
+	for n, mi := range info {
+		nat[n] = pg.layoutBox(n, mi.decls, mi.text, -1, -1, mi.valign)
+	}
+	// Corners are fixed in size: the margins they sit in.
 	corners := [4]Rect{{0, 0, m[3], m[0]}, {size[0] - m[1], 0, m[1], m[0]}, {0, size[1] - m[2], m[3], m[2]}, {size[0] - m[1], size[1] - m[2], m[1], m[2]}}
 	for i, n := range marginCorners {
-		place(n, corners[i])
+		mi := info[n]
+		if mi == nil {
+			continue
+		}
+		c := corners[i]
+		x, w := mi.fixedDim(nat[n], 3, c.W, c.H, i%2 == 0)
+		y, h := mi.fixedDim(nat[n], 0, c.W, c.H, i < 2)
+		pg.placeBox(pb, mi, Rect{c.X + x, c.Y + y, w, h})
 	}
-	// Top and bottom boxes share the area's width.
+	// Top and bottom boxes share the area's width; the margin is their
+	// containing block's height.
 	for si := 0; si < 2; si++ {
 		names := marginSides[si]
-		y, h := 0.0, m[0]
+		y0, ch := 0.0, m[0]
 		if si == 1 {
-			y, h = size[1]-m[2], m[2]
+			y0, ch = size[1]-m[2], m[2]
 		}
 		var specs [3]boxSpec
+		var ml [3][2]float64
 		for k, n := range names {
 			mi := info[n]
 			if mi == nil {
 				continue
 			}
 			specs[k].gen = true
-			if v, ok := declLength(mi.decls, "width", aw); ok {
-				specs[k].fixed, specs[k].fixedV = true, v
-			} else {
-				d := pg.layoutBox(n, mi.decls, mi.text, -1)
-				specs[k].maxC = d.rect.W
+			mg := mi.margins(aw, ch)
+			ml[k] = [2]float64{mg[3].used(), mg[1].used()}
+			if bw, ok := mi.declSize(nat[n], "width", aw); ok {
+				specs[k].fixed, specs[k].fixedV = true, bw+ml[k][0]+ml[k][1]
 			}
+			specs[k].maxC = nat[n].rect.W + ml[k][0] + ml[k][1]
 		}
 		ws := distribute(aw, specs)
 		xs := [3]float64{ax, ax + (aw-ws[1])/2, ax + aw - ws[2]}
 		for k, n := range names {
-			if specs[k].gen {
-				place(n, Rect{xs[k], y, ws[k], h})
+			if !specs[k].gen {
+				continue
 			}
+			mi := info[n]
+			bw := math.Max(0, ws[k]-ml[k][0]-ml[k][1])
+			y, bh := mi.fixedDim(nat[n], 0, aw, ch, si == 0)
+			pg.placeBox(pb, mi, Rect{xs[k] + ml[k][0], y0 + y, bw, bh})
 		}
 	}
-	// Left and right boxes share the area's height.
+	// Left and right boxes share the area's height; the margin is their
+	// containing block's width.
 	for si := 2; si < 4; si++ {
 		names := marginSides[si]
-		x, w := 0.0, m[3]
+		x0, cw := 0.0, m[3]
 		if si == 3 {
-			x, w = size[0]-m[1], m[1]
+			x0, cw = size[0]-m[1], m[1]
 		}
 		var specs [3]boxSpec
+		var mt [3][2]float64
+		var bws, xo [3]float64
 		for k, n := range names {
 			mi := info[n]
 			if mi == nil {
 				continue
 			}
 			specs[k].gen = true
-			if v, ok := declLength(mi.decls, "height", ah); ok {
-				specs[k].fixed, specs[k].fixedV = true, v
-			} else {
-				d := pg.layoutBox(n, mi.decls, mi.text, w)
-				specs[k].maxC = d.rect.H
+			mg := mi.margins(cw, ah)
+			mt[k] = [2]float64{mg[0].used(), mg[2].used()}
+			xo[k], bws[k] = mi.fixedDim(nat[n], 3, cw, ah, si == 2)
+			if bh, ok := mi.declSize(nat[n], "height", ah); ok {
+				specs[k].fixed, specs[k].fixedV = true, bh+mt[k][0]+mt[k][1]
 			}
+			specs[k].maxC = pg.layoutBox(n, mi.decls, mi.text, bws[k], -1, mi.valign).rect.H + mt[k][0] + mt[k][1]
 		}
 		hs := distribute(ah, specs)
 		ys := [3]float64{ay, ay + (ah-hs[1])/2, ay + ah - hs[2]}
 		for k, n := range names {
 			if specs[k].gen {
-				place(n, Rect{x, ys[k], w, hs[k]})
+				bh := math.Max(0, hs[k]-mt[k][0]-mt[k][1])
+				pg.placeBox(pb, info[n], Rect{x0 + xo[k], ys[k] + mt[k][0], bws[k], bh})
 			}
 		}
 	}
@@ -400,14 +529,15 @@ func (pg *paginator) buildMarginBoxes(pb *PageBox, ev *pageEval) {
 	}
 }
 
-// placeBox lays a margin box out at its used size and records it on the
-// page.
-func (pg *paginator) placeBox(pb *PageBox, name string, decls []pageDecl, text string, r Rect) {
+// placeBox lays a margin box out in its used border box r and records it on
+// the page.
+func (pg *paginator) placeBox(pb *PageBox, mi *mbInfo, r Rect) {
 	if r.W <= 0 || r.H <= 0 {
 		return
 	}
-	d := pg.layoutBox(name, decls, text, r.W)
-	mb := MarginBox{Name: name, Rect: r, Content: d.frag}
+	decls := mi.decls
+	d := pg.layoutBox(mi.name, decls, mi.text, r.W, r.H, mi.valign)
+	mb := MarginBox{Name: mi.name, Rect: r, Content: d.frag}
 	if v, ok := lastDecl(decls, "background-color"); ok {
 		if c, ok := authorColor(v); ok {
 			mb.Background = c
@@ -420,33 +550,131 @@ func (pg *paginator) placeBox(pb *PageBox, name string, decls []pageDecl, text s
 			}
 		}
 	}
-	va := "middle"
-	if v, ok := lastDecl(decls, "vertical-align"); ok {
-		va = asciiLower(trimSpace(v))
-	} else if i := strings.Index(defaultBoxDecls(name), "vertical-align:"); i >= 0 {
-		va = strings.TrimSuffix(defaultBoxDecls(name)[i+len("vertical-align:"):], ";")
-	}
-	off := 0.0
-	switch va {
-	case "top":
-	case "bottom":
-		off = r.H - d.rect.H
-	default:
-		off = (r.H - d.rect.H) / 2
-	}
 	if d.valid && mb.Content != nil {
 		c := new(Fragment)
 		*c = *mb.Content
-		c.X, c.Y = 0, off
+		c.X, c.Y = 0, 0
 		mb.Content = c
 	}
 	if d.valid && d.hasT {
-		mb.Text = collapseSpace(text)
+		mb.Text = collapseSpace(mi.text)
 		// Text bounds as a PDF text extractor reports them: the line's
 		// centre sits a little below the middle of its box.
-		mb.TextCenter = [2]float64{r.X + d.text.X + d.text.W/2, r.Y + off + d.text.Y + d.text.H/2 + 0.07*pg.fontSizeOf(decls)}
+		mb.TextCenter = [2]float64{r.X + d.text.X + d.text.W/2, r.Y + d.text.Y + d.text.H/2 + 0.07*pg.fontSizeOf(decls)}
 	}
 	pb.MarginBoxes = append(pb.MarginBoxes, mb)
+}
+
+// mbInfo is a margin box that generates content on a page.
+type mbInfo struct {
+	name   string
+	decls  []pageDecl
+	text   string
+	valign string
+	fs     float64 // the box's font size in px, for em lengths
+}
+
+// mbLen is a margin: auto, or a length in px.
+type mbLen struct {
+	auto bool
+	v    float64
+}
+
+// used is the length with auto taken as zero.
+func (l mbLen) used() float64 {
+	if l.auto {
+		return 0
+	}
+	return l.v
+}
+
+// margins reads the box's four margins (top, right, bottom, left) against
+// the containing block's width and height (CSS Paged Media 3 section 6).
+func (mi *mbInfo) margins(cbW, cbH float64) [4]mbLen {
+	var out [4]mbLen
+	set := func(i int, v string, basis float64) {
+		v = asciiLower(trimSpace(v))
+		if v == "auto" {
+			out[i] = mbLen{auto: true}
+			return
+		}
+		if l, ok := boxLength(v, mi.fs); ok {
+			out[i] = mbLen{v: l.Resolve(basis)}
+		}
+	}
+	basis := [4]float64{cbH, cbW, cbH, cbW}
+	side := map[string]int{"margin-top": 0, "margin-right": 1, "margin-bottom": 2, "margin-left": 3}
+	for _, d := range mi.decls {
+		if d.name == "margin" {
+			f := strings.Fields(d.value)
+			if len(f) == 0 || len(f) > 4 {
+				continue
+			}
+			// One to four values expand to top, right, bottom, left.
+			idx := [4][4]int{{0, 0, 0, 0}, {0, 1, 0, 1}, {0, 1, 2, 1}, {0, 1, 2, 3}}[len(f)-1]
+			for i := 0; i < 4; i++ {
+				set(i, f[idx[i]], basis[i])
+			}
+		} else if i, ok := side[d.name]; ok {
+			set(i, d.value, basis[i])
+		}
+	}
+	return out
+}
+
+// declSize reads a declared width or height as a border-box size; ok is
+// false for auto. Percentages resolve against basis; sizes are content
+// sizes unless box-sizing says otherwise.
+func (mi *mbInfo) declSize(nat mbDoc, name string, basis float64) (float64, bool) {
+	v, ok := declLength(mi.decls, name, basis, mi.fs)
+	if !ok {
+		return 0, false
+	}
+	if bs, _ := lastDecl(mi.decls, "box-sizing"); asciiLower(trimSpace(bs)) == "border-box" {
+		return v, true
+	}
+	if name == "width" {
+		return v + nat.bp[1] + nat.bp[3], true
+	}
+	return v + nat.bp[0] + nat.bp[2], true
+}
+
+// fixedDim resolves the box's size and offset along the dimension its page
+// margin fixes (CSS Paged Media 3 section 5.3.3): side 0 is the vertical
+// dimension, 3 the horizontal one. farFirst says the margin at the start
+// is the one away from the page area, the one that absorbs an
+// over-constrained box. It returns the border box's offset in the
+// containing block and its size.
+func (mi *mbInfo) fixedDim(nat mbDoc, side int, cbW, cbH float64, farFirst bool) (off, size float64) {
+	mg := mi.margins(cbW, cbH)
+	avail, name, first, second := cbH, "height", mg[0], mg[2]
+	if side == 3 {
+		avail, name, first, second = cbW, "width", mg[3], mg[1]
+	}
+	size, has := mi.declSize(nat, name, avail)
+	if !has {
+		// Auto fills what the margins leave (auto margins count as zero).
+		return first.used(), math.Max(0, avail-first.used()-second.used())
+	}
+	if size+first.used()+second.used() > avail {
+		if first.auto {
+			first = mbLen{}
+		}
+		if second.auto {
+			second = mbLen{}
+		}
+	}
+	switch {
+	case first.auto && second.auto:
+		return (avail - size) / 2, size
+	case first.auto:
+		return avail - size - second.v, size
+	case second.auto:
+		return first.v, size
+	case farFirst:
+		return avail - size - second.v, size
+	}
+	return first.v, size
 }
 
 func (pg *paginator) fontSizeOf(decls []pageDecl) float64 {
@@ -480,7 +708,7 @@ func (pg *paginator) measureBox(decls, text string, w float64) mbDoc {
 		}
 	}
 	if mp == nil || text == "" {
-		html := "<!doctype html><html style=\"" + escapeAttr(pg.rootInherit()) + "\"><body style=\"margin:0;padding:0\"><div style=\"" + escapeAttr(decls) + "\">" + escapeText(text) + "</div></body></html>"
+		html := "<!doctype html><meta charset=\"utf-8\"><html style=\"" + escapeAttr(pg.rootInherit()) + "\"><body style=\"margin:0;padding:0\"><div style=\"" + escapeAttr(decls) + "\">" + escapeText(text) + "</div></body></html>"
 		doc, err := onehtml.ParseBytes([]byte(html))
 		if err != nil {
 			return mbDoc{}
@@ -555,6 +783,15 @@ func (m *mbPage) measure() mbDoc {
 		return out
 	}
 	out.rect, out.valid = r, true
+	for i, side := range [4]string{"top", "right", "bottom", "left"} {
+		for _, prop := range [2]string{"border-" + side + "-width", "padding-" + side} {
+			if v, ok := mp.ResolvedValue(div, "", prop); ok {
+				if l, ok := ParseLength(v); ok && l.Kind == LengthPx {
+					out.bp[i] += l.Px
+				}
+			}
+		}
+	}
 	for c := mp.Tree().FirstChild(div); c != NoNode; c = mp.Tree().NextSibling(c) {
 		for _, tr := range mp.TextRects(c) {
 			if tr.W <= 0 {
