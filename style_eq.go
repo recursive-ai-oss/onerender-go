@@ -777,6 +777,9 @@ func eqPaintStyle(a, b *PaintStyle) bool {
 	if a.BackfaceHidden != b.BackfaceHidden {
 		return false
 	}
+	if a.Preserve3D != b.Preserve3D {
+		return false
+	}
 	if a.TransformBox != b.TransformBox {
 		return false
 	}

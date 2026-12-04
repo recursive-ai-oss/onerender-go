@@ -354,6 +354,16 @@ type edgePixel struct {
 // the blended source shows through as a seam. Backdrop pixels whose alpha
 // matches the clip coverage are made opaque for the blend, so the clip
 // coverage applies once, and get their alpha back afterwards.
+//
+// The slack of 24/255 is a measured allowance for the rounding of two
+// coverage computations of one edge, not a derived bound. Applying the clip
+// once at the composite instead (blending in a copy of the backdrop and
+// replacing the backdrop through the clip in proportion to its coverage) was
+// tried and does not hold: the blended layer was itself drawn under the same
+// clip, so its own alpha along the edge counts a third time, and an edge pixel
+// ends up too opaque (236 pixels of mix-blend-mode-rotated-clip differ by up
+// to 48). A principled form needs the layer to know which clips it was drawn
+// under, which the renderer does not track.
 func (r *renderer) hardenClipEdge(rc image.Rectangle) []edgePixel {
 	reg := rc.Add(image.Pt(r.cur.x0, r.cur.y0)).Intersect(r.st.clip.rect).Intersect(r.cur.rect())
 	if reg.Empty() {

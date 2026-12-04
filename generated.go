@@ -366,7 +366,8 @@ func (p *Page) contentParts(items []contentItem, owner NodeID, st *Style, insts 
 			if started || len(b) > 0 {
 				flush()
 			}
-			parts = append(parts, genPart{image: it.s})
+			u, _ := contentImage(it, p.opts.DevicePixelRatio)
+			parts = append(parts, genPart{image: u})
 		case contentTargetCounter, contentTargetCounters, contentTargetText:
 			add(p.targetText(owner, it))
 		case contentLeader:

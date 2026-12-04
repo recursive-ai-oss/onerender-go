@@ -248,6 +248,7 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 	cbForAbs := isAbsContainingBlock(st)
 	if cbForAbs {
 		c.pend = append(c.pend, nil)
+		c.pendFix = append(c.pendFix, isFixedContainingBlock(st))
 	}
 
 	m := c.tablePrepare(b)
@@ -434,7 +435,7 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 			cl.reused, cl.nat, cl.frag = true, mm.nat, mm.frag
 		} else {
 			cellIn := flowIn{bfc: &bfcState{}, cbX: 0, cbW: w, y: 0, hasFixedW: true, fixedW: w, dir: st.Direction, pctW: W, hasPct: true}
-			out := c.layoutBlock(cb, cellIn)
+			out := c.layoutCell(m, cl, cellIn)
 			f := out.frag
 			cl.reused = false
 			cl.frag = f
@@ -469,7 +470,7 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 				cl.base = cl.h - cellBottomBP(cb)
 			}
 			cl.nat.H1, cl.nat.Base = cl.h, cl.base
-			if cellMemoizable(cb) && cb.cache != nil && cb.cache.valid && len(cb.cache.pending) == 0 && len(cb.cache.floats) == 0 && !cb.cache.pctDep && !cb.cache.hUse {
+			if cellMemoizable(cb) && !rowIsCB(m.rows[cl.row].box) && cb.cache != nil && cb.cache.valid && len(cb.cache.pending) == 0 && len(cb.cache.floats) == 0 && !cb.cache.pctDep && !cb.cache.hUse {
 				if cb.tmemo == nil {
 					cb.tmemo = &cellMemo{}
 				}
@@ -769,7 +770,7 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 				// The memoized fragment is in another stretched state: lay
 				// the cell out again for its natural one.
 				cellIn := flowIn{bfc: &bfcState{}, cbX: 0, cbW: cellW(cl), y: 0, hasFixedW: true, fixedW: cellW(cl), dir: st.Direction, pctW: W, hasPct: true}
-				cf = c.layoutBlock(cb0, cellIn).frag
+				cf = c.layoutCell(m, cl, cellIn).frag
 				cl.frag = cf
 				cb0.dropCaches()
 			}
@@ -825,7 +826,8 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 		}
 		mem := &row.memo
 		var rf *Fragment
-		if g != nil && !row.collapsed && !rowDirty[r] && mem.f != nil && mem.x == x && mem.y == y && mem.w == w && mem.h == h && mem.gx == gx && mem.gy == gy && len(mem.f.Children) == len(row.cells) {
+		rowCB := rowIsCB(row.box)
+		if g != nil && !row.collapsed && !rowCB && !rowDirty[r] && mem.f != nil && mem.x == x && mem.y == y && mem.w == w && mem.h == h && mem.gx == gx && mem.gy == gy && len(mem.f.Children) == len(row.cells) {
 			// Every cell of the row is the fragment it was, in the place it was:
 			// the row fragment, with its cached overflow, stands.
 			rf = mem.f
@@ -845,7 +847,7 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 				cf.parent = rf
 				c.p.fpool.addKid(rf, cf)
 			}
-			if g != nil && !row.collapsed {
+			if g != nil && !row.collapsed && !rowCB {
 				*mem = rowMemo{f: rf, x: x, y: y, w: w, h: h, gx: gx, gy: gy}
 			}
 			if g != nil {
@@ -855,6 +857,9 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 		}
 		rowFrags[r] = rf
 		row.frag = rf
+		if rowCB && !row.collapsed {
+			c.placeRowAbs(m, r, rf, w, h)
+		}
 		if g != nil {
 			rf.parent = g
 			c.p.fpool.addKid(g, rf)
@@ -904,6 +909,7 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 	if cbForAbs {
 		list := c.pend[len(c.pend)-1]
 		c.pend = c.pend[:len(c.pend)-1]
+		c.pendFix = c.pendFix[:len(c.pendFix)-1]
 		cb := Rect{te.bl, gridY + te.bt, math.Max(0, W-te.bl-te.br), math.Max(0, gridH-te.bt-te.bb)}
 		c.resolveAbs(list, b, frag, cb)
 	}
@@ -1063,4 +1069,54 @@ func (m *tblModel) rowHasFixedCell(r int) bool {
 		}
 	}
 	return false
+}
+
+// rowIsCB reports whether a table row is the containing block of its
+// positioned descendants: a positioned row, or one with a transform or
+// another property that contains fixed boxes (CSS Transforms 1 section 2;
+// CSS Positioned Layout 3 section 3.1).
+func rowIsCB(b *Box) bool { return b != nil && b.Style != nil && isAbsContainingBlock(b.Style) }
+
+// layoutCell lays out a cell's block. When its row is a containing block the
+// positioned boxes the cell leaves pending join a level of their own, which
+// the row places once its box is known.
+func (c *layoutCtx) layoutCell(m *tblModel, cl *tblCell, in flowIn) blockOut {
+	row := m.rows[cl.row].box
+	if !rowIsCB(row) {
+		cl.pend = nil
+		return c.layoutBlock(cl.box, in)
+	}
+	c.pend = append(c.pend, nil)
+	c.pendFix = append(c.pendFix, isFixedContainingBlock(row.Style))
+	out := c.layoutBlock(cl.box, in)
+	top := len(c.pend) - 1
+	cl.pend = c.pend[top]
+	c.pend = c.pend[:top]
+	c.pendFix = c.pendFix[:top]
+	return out
+}
+
+// placeRowAbs places the positioned boxes waiting for row r, whose fragment
+// is rf and whose box is w by h, against the row's padding box.
+func (c *layoutCtx) placeRowAbs(m *tblModel, r int, rf *Fragment, w, h float64) {
+	var list []pendingPos
+	for _, ci := range m.rows[r].cells {
+		list = append(list, m.cells[ci].pend...)
+		m.cells[ci].pend = nil
+	}
+	if len(list) == 0 {
+		return
+	}
+	row := m.rows[r].box
+	c.pend = append(c.pend, list)
+	c.pendFix = append(c.pendFix, isFixedContainingBlock(row.Style))
+	top := len(c.pend) - 1
+	cb := Rect{0, 0, w, h}
+	for len(c.pend[top]) > 0 {
+		l := c.pend[top]
+		c.pend[top] = nil
+		c.resolveAbs(l, row, rf, cb)
+	}
+	c.pend = c.pend[:top]
+	c.pendFix = c.pendFix[:top]
 }

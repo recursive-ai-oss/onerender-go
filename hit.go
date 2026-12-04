@@ -228,7 +228,7 @@ func establishesStackingContext(st *Style, isRoot bool) bool {
 	}
 	// will-change naming a property that makes a stacking context makes one
 	// too (CSS Will Change 1 section 3).
-	if st.Opacity < 1 || st.Transform != "" || st.Isolation || st.ClipPath != "" || st.BackdropRoot {
+	if st.Opacity < 1 || st.Transform != "" || st.Paint.Preserve3D || st.Isolation || st.ClipPath != "" || st.BackdropRoot {
 		return true
 	}
 	if p := &st.Paint; len(p.Filter) > 0 || len(p.Backdrop) > 0 || len(p.Masks) > 0 || p.Blend != BlendNormal || p.HasHostScope {
