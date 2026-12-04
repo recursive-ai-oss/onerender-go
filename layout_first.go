@@ -51,6 +51,11 @@ func isFirstLetterPunct(r rune) bool {
 // start are the letter.
 func (c *layoutCtx) addFirstLetter(pa *para, block *Box, ch *Box, st *Style, styleOf func(*Style) *Style, letter *Style, start, n int, collapsible, prevLetter, prevSpace bool, parent int) {
 	ls := styleOf(letter)
+	if m := block.Style.WritingMode; m.Vertical() {
+		// The letter is laid out in the block's logical frame, so its
+		// physical sides and sizes are renamed to the frame's.
+		ls = ls.frameView(m)
+	}
 	end := len(pa.ps)
 	initial := false
 	if ls.Paint.InitialLetter[0] > 0 && ls.Position != PositionAbsolute && ls.Position != PositionFixed {
@@ -130,8 +135,15 @@ func (c *layoutCtx) initialLetterStyle(pa *para, block *Box, ls *Style) (*Style,
 	bA, _ := leadingAD(bm, lh)
 	shift := math.Max(size-sink, 0) * lh
 	base := shift + bA + (sink-1)*lh
+	top := base - lm.ascent
+	if bst.WritingMode == WritingModeVerticalRl || bst.WritingMode == WritingModeVerticalLr {
+		// A vertical line aligns on its central baseline: the middle of the
+		// letter's em box sits on the middle of the sink-th line
+		// (CSS Inline 3 section 5.1; observed in browsers).
+		top = (sink-1)*lh + lh/2 - (lm.ascent+lm.descent)/2
+	}
 	// the letter's own margins add to what places its baseline
-	is.Margin[EdgeTop] = PxLength(ls.Margin[EdgeTop].Resolve(0) + base - lm.ascent)
+	is.Margin[EdgeTop] = PxLength(ls.Margin[EdgeTop].Resolve(0) + top)
 	is.Display = DisplayBlock
 	return &is, shift, true
 }
