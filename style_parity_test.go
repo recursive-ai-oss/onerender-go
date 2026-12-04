@@ -1,6 +1,7 @@
 package onerender
 
 import (
+	"math"
 	"os"
 	"path/filepath"
 	"testing"
@@ -153,5 +154,49 @@ func TestSquircleCornerIsCubic(t *testing.T) {
 	// The first cubic starts along the edge: its third point is 37.9258 px up the edge and almost no distance in.
 	if q := pts[2]; q.x > 0.001 || q.y < 37.92 || q.y > 37.93 {
 		t.Errorf("third point %v, want about (0.0001, 37.9258)", q)
+	}
+}
+
+// CSS Text 3 section 5.2: word-break: break-all adds no break opportunity to
+// text that does not wrap, so a flex item of such text does not shrink below
+// its length.
+func TestBreakAllDoesNotWrapPreText(t *testing.T) {
+	p := newTestPage(t, `<body style="margin:0;font:20px 'Liberation Sans'"><div style="display:flex;width:50px;white-space:pre;word-break:break-all"><span id=a>CHILD</span><span>kw</span></div>`, 400, 300)
+	if r := rectOf(t, p, "a"); !near(r.W, 60.01) {
+		t.Errorf("pre text shrank to %v", r.W)
+	}
+}
+
+// At a device pixel ratio above one a border floors to whole device pixels, so
+// a width the cascade has already rounded to a whole CSS pixel is read again
+// from its declaration: 1.5px stays 1.5px at a ratio of two and 0.9px is one
+// device pixel.
+func TestBorderWidthsAtDevicePixelRatio(t *testing.T) {
+	p := NewPage(Options{Width: 170, Height: 50, DevicePixelRatio: 2, Fonts: loadTestFonts(t)})
+	if err := p.LoadDocument(parseHTML(t, `<body style="margin:0"><div id=a style="border:1px solid #000;width:20px"></div><div id=b style="border:0.9px solid #000;width:20px"></div><div id=c style="border-left:1.5px solid #000;border-width:0 0 0 1.5px;width:20px"></div>`)); err != nil {
+		t.Fatal(err)
+	}
+	p.Layout()
+	for id, w := range map[string]float64{"a": 22, "b": 21, "c": 21.5} {
+		if r := rectOf(t, p, id); !near(r.W, w) {
+			t.Errorf("%s is %v wide, want %v", id, r.W, w)
+		}
+	}
+}
+
+// Layout units are 1/64 of a device pixel, so a box 62 device pixels wide at a
+// ratio of three stays 62 wide when it starts on a half pixel.
+func TestPaintSnapLayoutUnitsFollowDevicePixels(t *testing.T) {
+	q := &painter{dpr: 3}
+	if r := q.snapRect(5.5, 0, 62.0/3, 10); math.Abs(r.W-62.0/3) > 1e-9 {
+		t.Errorf("width %v, want 62 device pixels", r.W*3)
+	}
+}
+
+// Text at font-size 0 has no width (CSS Fonts 4 section 2.5 allows zero).
+func TestFontSizeZeroTextHasNoWidth(t *testing.T) {
+	p := newTestPage(t, `<body style="margin:0"><div id=a style="float:left;height:20px;font-size:0">Lorem ipsum dolor sit amet, consectetur adipisicing elit</div>`, 400, 300)
+	if r := rectOf(t, p, "a"); r.W > 0.001 {
+		t.Errorf("width %v, want 0", r.W)
 	}
 }

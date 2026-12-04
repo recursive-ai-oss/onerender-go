@@ -467,7 +467,9 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 					}
 				}
 			}
-			if st.WordBreak == WordBreakBreakAll || st.LineBreakAnywhere {
+			// CSS Text 3 section 5.2: text that does not wrap (white-space: pre, nowrap)
+			// has no break opportunities at all, break-all and anywhere included.
+			if (st.WordBreak == WordBreakBreakAll || st.LineBreakAnywhere) && !(st.NoWrap && !it.wbr) {
 				c.ts.graphs = c.ts.seg.AppendGraphemeBreaks(c.ts.graphs[:0], string(pa.ps[it.s:it.e]))
 				if it.s > 0 && (st.LineBreakAnywhere || !breakAllKeeps(pa.ps, it.s)) {
 					pa.brk[it.s] |= 1

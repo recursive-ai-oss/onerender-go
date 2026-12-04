@@ -325,27 +325,28 @@ func (q *painter) uid(owner NodeID, part int, sub int) ItemID {
 	}
 }
 
-// layoutUnit is v as a browser's layout stores it: a multiple of 1/64 px, cut
-// toward zero. A box that ends at 60.5 as floating point sums (40.2 + 20.3)
-// ends at 60.48 in layout units and so snaps to 60, not 61. The small bias
-// keeps sums that are meant to be exact from falling a unit short.
-func layoutUnit(v float64) float64 {
+// layoutUnit is v as a browser's layout stores it: a multiple of 1/64 device
+// pixel, cut toward zero. A box that ends at 60.5 as floating point sums
+// (40.2 + 20.3) ends at 60.48 in layout units and so snaps to 60, not 61. The
+// small bias keeps sums that are meant to be exact from falling a unit short.
+func layoutUnit(v, dpr float64) float64 {
 	const bias = 1e-6
-	if v < 0 {
-		return -math.Floor(float64(-v*64)+bias) / 64
+	d := float64(v * dpr)
+	if d < 0 {
+		return -math.Floor(float64(-d*64)+bias) / 64 / dpr
 	}
-	return math.Floor(float64(v*64)+bias) / 64
+	return math.Floor(float64(d*64)+bias) / 64 / dpr
 }
 
 // snap moves a coordinate to the nearest device pixel, halves rounding up.
 func (q *painter) snap(v float64) float64 {
-	return math.Floor(float64(layoutUnit(v)*q.dpr)+0.5) / q.dpr
+	return math.Floor(float64(layoutUnit(v, q.dpr)*q.dpr)+0.5) / q.dpr
 }
 
 // snapRect snaps each edge of a rectangle on its own; the far edge is the sum
 // of the origin and the size in layout units.
 func (q *painter) snapRect(x, y, w, h float64) Rect {
-	x, y, w, h = layoutUnit(x), layoutUnit(y), layoutUnit(w), layoutUnit(h)
+	x, y, w, h = layoutUnit(x, q.dpr), layoutUnit(y, q.dpr), layoutUnit(w, q.dpr), layoutUnit(h, q.dpr)
 	x0, y0 := q.snap(x), q.snap(y)
 	x1, y1 := q.snap(x+w), q.snap(y+h)
 	// A box with some size never snaps away: browsers paint at least one

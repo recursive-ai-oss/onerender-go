@@ -52,7 +52,9 @@ func (p *Page) classOf(n onehtml.Node, cs *onehtml.ComputedStyle) (id uint32, tm
 			parent = styleClassNone
 		}
 	}
-	if parent == styleClassNone || p.dropDep {
+	// Borders are re-read from their declarations at a device pixel ratio other
+	// than one (fixBorderWidths), which the class key cannot see.
+	if parent == styleClassNone || p.dropDep || p.opts.DevicePixelRatio != 1 {
 		p.clsOf[idx] = styleClassNone
 		return styleClassNone, nil, ComputedFrom(cs, p.opts.DevicePixelRatio)
 	}
