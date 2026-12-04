@@ -11,6 +11,8 @@ import (
 	"recursiveai.org/go/onefont"
 	"recursiveai.org/go/onehtml"
 	"recursiveai.org/go/onepdf"
+	"recursiveai.org/go/onepdf/tag"
+	pdftext "recursiveai.org/go/onepdf/text"
 	"recursiveai.org/go/onerender"
 )
 
@@ -35,7 +37,7 @@ func render(t *testing.T, html string, o Options) (*onepdf.Document, []byte, Res
 
 func structTypes(d *onepdf.Document) []string {
 	var out []string
-	if st := d.Structure(); st != nil {
+	if st := tag.Structure(d); st != nil {
 		for e := range st.Elements() {
 			out = append(out, e.Type)
 		}
@@ -45,14 +47,14 @@ func structTypes(d *onepdf.Document) []string {
 
 func TestHTMLTaggedFile(t *testing.T) {
 	d, b, res := render(t, sample, Options{Page: PageSetup{Width: 480, Height: 288, Margin: [4]float64{48, 48, 48, 48}}, Outline: true})
-	if res.Pages < 2 || d.NumPages() != res.Pages {
-		t.Fatalf("pages: result %d, file %d", res.Pages, d.NumPages())
+	if res.Pages < 2 || d.PageCount() != res.Pages {
+		t.Fatalf("pages: result %d, file %d", res.Pages, d.PageCount())
 	}
 	if res.Bytes != int64(len(b)) {
 		t.Errorf("Result.Bytes %d, file %d", res.Bytes, len(b))
 	}
 	p, _ := d.Page(0)
-	if mb := p.MediaBox(); mb.Right-mb.Left != 360 || mb.Top-mb.Bottom != 216 {
+	if mb := p.MediaBox(); mb.X1-mb.X0 != 360 || mb.Y1-mb.Y0 != 216 {
 		t.Errorf("media box %v, want 360 by 216", mb)
 	}
 	got := strings.Join(structTypes(d), " ")
@@ -109,7 +111,7 @@ func TestDeterministic(t *testing.T) {
 		if info == nil {
 			return "", false
 		}
-		s, ok := info.String("CreationDate")
+		s, ok := info.Text("CreationDate")
 		return string(s), ok
 	}
 	if got, ok := creation(a); !ok || got != "D:20261027120000Z" {
@@ -162,7 +164,7 @@ func TestProfileMetadata(t *testing.T) {
 
 func TestUntaggedAndUncompressed(t *testing.T) {
 	d, b, _ := render(t, "<h1>x</h1><p>y", Options{Untagged: true, Uncompressed: true})
-	if d.IsTagged() || d.Structure() != nil {
+	if d.IsTagged() || tag.Structure(d) != nil {
 		t.Error("untagged output has structure")
 	}
 	if !bytes.Contains(b, []byte("BT\n")) || bytes.Contains(b, []byte("MCID")) {
@@ -341,12 +343,12 @@ func TestLinkPolicy(t *testing.T) {
 func TestPresetsAndPageSize(t *testing.T) {
 	d, _, _ := render(t, "<p>x", Options{Page: A4})
 	p, _ := d.Page(0)
-	if mb := p.MediaBox(); mb.Right < 595.2 || mb.Right > 595.3 || mb.Top < 841.8 || mb.Top > 841.9 {
+	if mb := p.MediaBox(); mb.X1 < 595.2 || mb.X1 > 595.3 || mb.Y1 < 841.8 || mb.Y1 > 841.9 {
 		t.Errorf("A4 is %v", mb)
 	}
 	d, _, _ = render(t, "<p>x", Options{Page: Letter})
 	p, _ = d.Page(0)
-	if mb := p.MediaBox(); mb.Right != 612 || mb.Top != 792 {
+	if mb := p.MediaBox(); mb.X1 != 612 || mb.Y1 != 792 {
 		t.Errorf("Letter is %v", mb)
 	}
 }
@@ -450,7 +452,7 @@ func TestFontsAreEmbedded(t *testing.T) {
 		t.Errorf("diagnostics: %v", res.Diagnostics)
 	}
 	pg, _ := d.Page(0)
-	tx, _ := pg.Text()
+	tx, _ := pdftext.Page(pg)
 	if got := strings.TrimSpace(tx.Text()); got != "Hello, world fi" {
 		t.Errorf("extracted %q", got)
 	}
