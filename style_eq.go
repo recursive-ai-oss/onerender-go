@@ -217,7 +217,10 @@ func eqStyle(a, b *Style) bool {
 	if a.WebkitOwn != b.WebkitOwn {
 		return false
 	}
-	if a.TextAlignLast != b.TextAlignLast || a.TextJustifyNone != b.TextJustifyNone {
+	if a.TextAlignLast != b.TextAlignLast {
+		return false
+	}
+	if a.TextJustifyNone != b.TextJustifyNone {
 		return false
 	}
 	if a.Collapse != b.Collapse {
@@ -296,6 +299,9 @@ func eqStyle(a, b *Style) bool {
 		return false
 	}
 	if a.ContainsFixed != b.ContainsFixed {
+		return false
+	}
+	if a.BackdropRoot != b.BackdropRoot {
 		return false
 	}
 	if a.OriginalInline != b.OriginalInline {

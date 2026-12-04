@@ -185,7 +185,12 @@ func (r *renderer) close(i int, it *onerender.Item) {
 		r.finishLayer(&f)
 		if len(r.stack) > 0 {
 			mf := &r.stack[len(r.stack)-1]
-			combineMask(mf.acc, mf.region, f.lay, f.mode, f.comp)
+			comp := f.comp
+			if mf.folded == 0 {
+				comp = onerender.MaskCompositeAdd
+			}
+			mf.folded++
+			combineMask(mf.acc, mf.region, f.lay, f.mode, comp)
 		}
 	case onerender.ItemPushTransform3D:
 		if f.lay != nil {
