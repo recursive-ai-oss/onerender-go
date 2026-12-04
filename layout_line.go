@@ -372,7 +372,15 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		rootA, rootD = math.Max(rootA, fbA[-1]), math.Max(rootD, fbD[-1])
 	}
 	if st.Emph.Mark != "" && hasContent {
-		rootA, rootD = emphasisRoom(rootA, rootD, strutM, st.Emph.Under, c.p.emphasisExtent(st))
+		// Over the text of the block itself the marks reach one pixel less
+		// than a ruby annotation (observed in browsers: 59 against 60 for
+		// 40px text with 20px marks); under the text and on inline boxes
+		// they reach the full height.
+		ext := c.p.emphasisExtent(st)
+		if !st.Emph.Under && ext >= 1 {
+			ext--
+		}
+		rootA, rootD = emphasisRoom(rootA, rootD, strutM, st.Emph.Under, ext)
 	}
 	minTop, maxBot := -rootA, rootD
 	if !hasContent {
