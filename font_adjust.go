@@ -174,5 +174,20 @@ func (c *fontChain) sizeFor(ff *FontFace, size float64) float64 {
 	}
 	// Observed in browsers: the adjusted size is cut to 1/64 px, which
 	// decides rounding of ascent and descent at the boundary.
-	return math.Floor(float64(size*want)/have*64) / 64
+	sa := ff.over.sizeAdjust
+	if sa <= 0 {
+		sa = 1
+	}
+	// The cut applies to the size the face is drawn at, size-adjust included.
+	return math.Floor(float64(size*want)/have*sa*64) / 64 / sa
+}
+
+// drawSize is the size glyph outlines are drawn at for a run measured at
+// size: the face's size-adjust descriptor scales outlines along with the
+// advances (CSS Fonts 5 section 2.2).
+func (ff *FontFace) drawSize(size float64) float64 {
+	if ff != nil && ff.over.sizeAdjust > 0 {
+		return float64(size * ff.over.sizeAdjust)
+	}
+	return size
 }

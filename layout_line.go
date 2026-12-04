@@ -641,6 +641,9 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		f := c.p.fpool.newFrag()
 		f.Kind, f.Node, f.Box, f.Text = FragText, it.box.Node, it.box, c.p.fpool.str(pa.ps[aS:aE])
 		f.psOff, f.psFlags = aS-it.s+it.skip, textFlags(it.prevLetter, it.prevSpace)
+		if it.st != nil && it.st != it.box.Style && it.st.Color != it.box.Style.Color {
+			f.textColor, f.hasTextColor = it.st.Color, true
+		}
 		f.absX = x
 		f.W = wd
 		tm := c.metricsFor(it.st)

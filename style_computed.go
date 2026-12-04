@@ -17,6 +17,7 @@ func parseComputed(st *Style, cs *onehtml.ComputedStyle, dpr float64) {
 // caller can substitute some of them (animated values).
 func parseComputedWith(st *Style, cs *onehtml.ComputedStyle, get func(string) string, dpr float64) {
 	st.Display = parseDisplay(get("display"))
+	parseLineClamp(st, get)
 	st.Position = Position(enumIndex(get("position"), "static", "relative", "absolute", "fixed", "sticky", "-webkit-sticky"))
 	if st.Position == 5 {
 		st.Position = PositionSticky
@@ -136,6 +137,18 @@ func parseComputedWith(st *Style, cs *onehtml.ComputedStyle, get func(string) st
 	st.FontSizeAdjust = parseSizeAdjust(get("font-size-adjust"))
 	st.FontCaps = parseFontCaps(vget("font-variant-caps"))
 	st.TextSpacingTrim = parseSpacingTrim(get("text-spacing-trim"))
+	{
+		// The text-box shorthand reaches us unexpanded.
+		sht, she := parseTextBox(get("text-box"))
+		trim, edge := get("text-box-trim"), get("text-box-edge")
+		if trim == "" || trim == "none" {
+			trim = sht
+		}
+		if edge == "" || edge == "auto" {
+			edge = she
+		}
+		st.TextBoxTrim, st.TextBoxEdge = parseTextBoxTrim(trim), parseTextBoxEdge(edge)
+	}
 	st.FontVariations = parseVariationSettings(get("font-variation-settings"))
 	st.FontFeatures = fontFeatureList(vget)
 	st.FontNoLigatures = hasWord(vget("font-variant-ligatures"), "none") || hasWord(vget("font-variant-ligatures"), "no-common-ligatures")
@@ -231,6 +244,7 @@ func parseComputedWith(st *Style, cs *onehtml.ComputedStyle, get func(string) st
 	parseFragmentStyle(st, cs, get)
 	parseGeneratedStyle(st, cs, get)
 	parseFlexComputed(st, get)
+	legacyBox(st, get)
 	parseTableStyle(st, get, getPx)
 	parseComputedPosition(st, get)
 	parsePaintStyle(st, get, getPx, dpr)
@@ -290,9 +304,9 @@ func parseDisplay(s string) Display {
 		return DisplayListItem
 	case "inline list-item", "inline flow list-item", "list-item inline", "flow list-item inline", "list-item flow inline", "inline list-item flow", "flow-root list-item":
 		return DisplayInlineListItem
-	case "flex", "block flex":
+	case "flex", "block flex", "-webkit-box":
 		return DisplayFlex
-	case "inline-flex", "inline flex":
+	case "inline-flex", "inline flex", "-webkit-inline-box":
 		return DisplayInlineFlex
 	case "grid", "block grid":
 		return DisplayGrid

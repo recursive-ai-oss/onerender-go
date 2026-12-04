@@ -149,6 +149,10 @@ type painter struct {
 	sv         *selView // the document selection, resolved once per paint
 	svDone     bool
 	ell        map[*Fragment]map[*Fragment]ellCut
+	// clampEll maps the last line a line-clamped container shows to the
+	// ellipsis that ends it; clampLast maps it to its last text fragment.
+	clampEll  map[*Fragment]string
+	clampLast map[*Fragment]*Fragment
 	// vcut is the ellipsis cut of the text fragment a vertical line paints in
 	// its turned frame, where the fragment is a copy the cuts are not keyed
 	// by; vcutSet says it applies.
@@ -907,6 +911,20 @@ func (q *painter) clipScope(parent *scopeNode, f *Fragment, x, y float64) *scope
 	if !f.clipY {
 		r.Y, r.H = -ListMaxCoordinate/2, ListMaxCoordinate
 	}
+	if f.clampLine != nil {
+		if f.clampText != "" {
+			if q.clampEll == nil {
+				q.clampEll, q.clampLast = map[*Fragment]string{}, map[*Fragment]*Fragment{}
+			}
+			q.clampEll[f.clampLine] = f.clampText
+			q.clampLast[f.clampLine] = lastTextLeaf(f.clampLine)
+		}
+		// A line-clamped container shows nothing below its last line (CSS
+		// Overflow 4 section 3.1), even where its own box is shorter.
+		if b := y + f.clampY; r.Y+r.H > b {
+			r.H = b - r.Y
+		}
+	}
 	rad := q.paddingRadii(f)
 	if ps := &st.Paint; (ps.ClipMargin > 0 || ps.ClipMarginBox != AreaPadding) && (st.OverflowX == OverflowClip || st.OverflowY == OverflowClip) {
 		// overflow-clip-margin moves the clip edge out from the chosen box,
@@ -1003,7 +1021,7 @@ func (q *painter) buildContext(f *Fragment, ox, oy float64, sc *scopeNode, dst *
 		inlines = append(inlines, paintOp{kind: opReplaced, f: f, x: x, y: y, sc: frameTag})
 	}
 	ownScope := frameTag
-	if f.Box != nil && clipsContent(f) && f != q.rootFrag() {
+	if f.Box != nil && (clipsContent(f) || f.clampLine != nil) && f != q.rootFrag() {
 		ownScope = q.clipScope(frameTag, f, x, y)
 	}
 	stack := pl.getFrames()
@@ -1104,7 +1122,7 @@ func (q *painter) buildContext(f *Fragment, ox, oy float64, sc *scopeNode, dst *
 			inlines = append(inlines, paintOp{kind: opReplaced, f: c, x: cx, y: cy, sc: tg})
 		}
 		cc := tg
-		if clipsContent(c) {
+		if clipsContent(c) || c.clampLine != nil {
 			cc = q.clipScope(tg, c, cx, cy)
 		}
 		if c.scr != nil && c.scr.bars != (barSet{}) {
