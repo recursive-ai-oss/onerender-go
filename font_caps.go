@@ -147,3 +147,16 @@ func dropCapsFeatures(feats []onefont.Feature) []onefont.Feature {
 // smallCapsSize is the size synthetic small capitals are set in: 0.7 of the
 // font size (CSS Fonts 4 section 6.3 leaves it to the user agent).
 func smallCapsSize(size float64) float64 { return math.Round(float64(size * 0.7)) }
+
+// capsInVariant returns the font-variant-caps keyword a font-variant
+// shorthand value names (CSS Fonts 4 section 6.12), or "".
+func capsInVariant(v string) string {
+	var buf [8]string
+	for _, w := range appendSpaces(buf[:0], asciiLower(trimSpace(v))) {
+		switch w {
+		case "small-caps", "all-small-caps", "petite-caps", "all-petite-caps", "unicase", "titling-caps":
+			return w
+		}
+	}
+	return ""
+}

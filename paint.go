@@ -376,9 +376,20 @@ func (q *painter) popOpen() {
 // ---- canvas ----
 
 func (q *painter) paintCanvas() {
-	w := math.Max(q.vpW, q.p.docW)
-	h := math.Max(q.vpH, q.p.docH)
+	w, h := q.canvasExtent()
 	q.paintCanvasIn(Rect{-q.sx, -q.sy, w, h})
+}
+
+// canvasExtent is how far the canvas background reaches: the viewport, or the
+// document when it is larger. The document's extent is the scrollable
+// overflow of the root unless the fragment index (built by queries) knows
+// better.
+func (q *painter) canvasExtent() (w, h float64) {
+	w, h = math.Max(q.vpW, q.p.docW), math.Max(q.vpH, q.p.docH)
+	if r := q.p.root; r != nil && r.scr != nil {
+		w, h = math.Max(w, r.scr.sw), math.Max(h, r.scr.sh)
+	}
+	return w, h
 }
 
 // paintCanvasIn paints the background propagated to the canvas over area.
@@ -405,7 +416,8 @@ func (q *painter) paintCanvasIn(area Rect) {
 		// A dark root with no background of its own paints the dark canvas
 		// colour over the whole canvas (CSS Color Adjust 1 section 2.2;
 		// Canvas is #121212 in the browser's dark scheme).
-		area := Rect{-q.sx, -q.sy, math.Max(q.vpW, p.docW), math.Max(q.vpH, p.docH)}
+		cw, ch := q.canvasExtent()
+		area := Rect{-q.sx, -q.sy, cw, ch}
 		q.l.SetNode(rn)
 		q.l.FillRect(q.uid(rn, partBackground, 900), area, SolidPaint(Color{R: 18.0 / 255, G: 18.0 / 255, B: 18.0 / 255, A: 1}))
 	}
