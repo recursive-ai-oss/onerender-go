@@ -147,6 +147,10 @@ func (c *layoutCtx) splitAroundSpanners(b *Box, depth int) []*Box {
 			c.pieceBoxes = append(c.pieceBoxes, out[i])
 		}
 	}
+	// The pieces stand in for the block, which is never laid out itself. Its
+	// marks are consumed here: left set, they would stop later changes below
+	// it from marking the boxes above it, and those would be reused stale.
+	b.dirty, b.sub = false, false
 	return out
 }
 
