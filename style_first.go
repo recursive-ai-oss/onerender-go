@@ -20,11 +20,11 @@ func (p *Page) attachFirstStyles(st *Style, n onehtml.Node) {
 		return
 	}
 	if cs := p.styles.PseudoStyle(n, "first-line"); cs != nil {
-		st.firstLine = ComputedFrom(cs, p.styleDPR())
+		st.firstLine = ComputedFrom(cs, p.opts.DevicePixelRatio)
 		st.firstLine.firstLine, st.firstLine.firstLetter = nil, nil
 	}
 	if cs := p.styles.PseudoStyle(n, "first-letter"); cs != nil {
-		st.firstLetter = ComputedFrom(cs, p.styleDPR())
+		st.firstLetter = ComputedFrom(cs, p.opts.DevicePixelRatio)
 		st.firstLetter.firstLine, st.firstLetter.firstLetter = nil, nil
 	}
 }

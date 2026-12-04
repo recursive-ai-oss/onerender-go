@@ -54,7 +54,7 @@ func (p *Page) classOf(n onehtml.Node, cs *onehtml.ComputedStyle) (id uint32, tm
 	}
 	if parent == styleClassNone || p.dropDep {
 		p.clsOf[idx] = styleClassNone
-		return styleClassNone, nil, ComputedFrom(cs, p.styleDPR())
+		return styleClassNone, nil, ComputedFrom(cs, p.opts.DevicePixelRatio)
 	}
 	// The key is built in a reused buffer; a lookup converts it without
 	// copying, and only a new class keeps a string.
@@ -86,18 +86,18 @@ func (p *Page) classOf(n onehtml.Node, cs *onehtml.ComputedStyle) (id uint32, tm
 	p.keyBuf = kb
 	if sheetRel {
 		p.clsOf[idx] = p.nextClass()
-		return styleClassNone, nil, ComputedFrom(cs, p.styleDPR())
+		return styleClassNone, nil, ComputedFrom(cs, p.opts.DevicePixelRatio)
 	}
 	if c, ok := p.classes[string(kb)]; ok {
 		p.clsOf[idx] = c.id
 		if styleClassVerify {
-			if full := ComputedFrom(cs, p.styleDPR()); styleClassSame != nil && !styleClassSame(full, c.st) {
+			if full := ComputedFrom(cs, p.opts.DevicePixelRatio); styleClassSame != nil && !styleClassSame(full, c.st) {
 				panic("style class copy differs from a full parse: " + strings.ReplaceAll(string(kb), "\x00", "|"))
 			}
 		}
 		return c.id, c.st, nil
 	}
-	st := ComputedFrom(cs, p.styleDPR())
+	st := ComputedFrom(cs, p.opts.DevicePixelRatio)
 	id = p.nextClass()
 	p.clsOf[idx] = id
 	if len(p.classes) < styleClassMax {

@@ -216,12 +216,12 @@ func (p *Page) styleFrom(n onehtml.Node, cs *onehtml.ComputedStyle, parent NodeI
 	if p.dropDep {
 		fixMathFontSize(st, cs, ps, p.styles, n, false)
 	}
-	fixDeclared(st, cs, ps, p.styles, n, p.fonts, p.exch, p.styleDPR(), p.opts.Width, p.opts.Height)
+	fixDeclared(st, cs, ps, p.styles, n, p.fonts, p.exch, p.opts.DevicePixelRatio, p.opts.Width, p.opts.Height)
 	if p.dropDep {
 		fixDroppedSpacing(st, cs, p.styles, n)
 	}
 	fixFlexBasis(st, cs, p.opts.Width, p.opts.Height)
-	applyHints(st, n, p.styles, p.styleDPR())
+	applyHints(st, n, p.styles, p.opts.DevicePixelRatio)
 	applyNative(st, cs, n, p.styles)
 	if st.Display == DisplayRubyText && ps != nil {
 		// A ruby annotation is set at half the size of its base and centred

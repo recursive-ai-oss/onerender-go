@@ -246,7 +246,7 @@ func (p *Page) PaintContext(ctx context.Context, l *DisplayList, opts PaintOptio
 	if p.ppool == nil {
 		p.ppool = &paintPool{}
 	}
-	q := &painter{p: p, l: l, dpr: p.styleDPR(), tags: opts.Tags, pool: p.ppool, ctx: ctx}
+	q := &painter{p: p, l: l, dpr: p.opts.DevicePixelRatio, tags: opts.Tags, pool: p.ppool, ctx: ctx}
 	if q.dpr <= 0 {
 		q.dpr = 1
 	}

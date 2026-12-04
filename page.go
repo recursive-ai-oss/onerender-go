@@ -17,14 +17,6 @@ type Options struct {
 	// snap down to whole device pixels (minimum one) and boxes snap to device
 	// pixels when painted.
 	DevicePixelRatio float64
-	// SnapToCSSPixels makes boxes snap to whole CSS pixels and border widths
-	// floor to whole CSS pixels (minimum one) whatever the device pixel
-	// ratio, so that the raster scales the snapped geometry. This is what
-	// Chrome paints when the device scale factor is emulated (DevTools device
-	// metrics, Puppeteer's deviceScaleFactor) rather than real, which snaps to
-	// device pixels as the default here does. Media queries and image
-	// densities still see DevicePixelRatio.
-	SnapToCSSPixels bool
 	// Fonts supplies the faces text is shaped with. Nothing is read from the
 	// system. Nil means [NewRegisteredFonts]: every font package the program
 	// imports (the default fonts, an opt-in script, CJK or emoji package). If
@@ -729,7 +721,7 @@ func (p *Page) syncPseudos(id NodeID, n onehtml.Node) {
 	}{{PseudoMarker, "marker"}, {PseudoBefore, "before"}, {PseudoAfter, "after"}} {
 		var ps *Style
 		if cs := p.styles.PseudoStyle(n, k.name); cs != nil {
-			ps = ComputedFrom(cs, p.styleDPR())
+			ps = ComputedFrom(cs, p.opts.DevicePixelRatio)
 			// A generated box can be a grid container or a grid item; the
 			// cascade's text for it has no matched rules to re-read, so only
 			// the computed values are used.
@@ -761,12 +753,3 @@ func (p *Page) syncPseudos(id NodeID, n onehtml.Node) {
 // printResolution is the resolution, in device pixels per CSS px, that
 // resolution media features report under print media (300 dpi).
 const printResolution = 300.0 / 96
-
-// styleDPR is the ratio box snapping and border widths work with: the device
-// pixel ratio, or 1 when the page snaps to CSS pixels.
-func (p *Page) styleDPR() float64 {
-	if p.opts.SnapToCSSPixels {
-		return 1
-	}
-	return p.opts.DevicePixelRatio
-}
