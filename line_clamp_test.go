@@ -73,3 +73,18 @@ func TestFirstLineColourPaintsFirstLineOnly(t *testing.T) {
 		t.Errorf("%d blue and %d plain text fragments, want one blue and the rest plain", coloured, plain)
 	}
 }
+
+// Glyph outlines are drawn at the size the face's size-adjust descriptor
+// gives, the same scale its advances use (CSS Fonts 5 section 2.2).
+func TestDrawSizeFollowsSizeAdjust(t *testing.T) {
+	ff := &FontFace{over: metricOverrides{sizeAdjust: 1.5}}
+	if got := ff.drawSize(40); got != 60 {
+		t.Errorf("drawSize = %v, want 60", got)
+	}
+	if got := (&FontFace{}).drawSize(40); got != 40 {
+		t.Errorf("drawSize without a descriptor = %v, want 40", got)
+	}
+	if got := (*FontFace)(nil).drawSize(40); got != 40 {
+		t.Errorf("drawSize of no face = %v, want 40", got)
+	}
+}
