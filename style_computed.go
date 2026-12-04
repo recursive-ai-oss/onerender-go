@@ -287,7 +287,7 @@ func parseDisplay(s string) Display {
 		return DisplayFlowRoot
 	case "list-item", "block list-item", "flow list-item", "block flow list-item":
 		return DisplayListItem
-	case "inline list-item", "inline flow list-item":
+	case "inline list-item", "inline flow list-item", "list-item inline", "flow list-item inline", "list-item flow inline", "inline list-item flow", "flow-root list-item":
 		return DisplayInlineListItem
 	case "flex", "block flex":
 		return DisplayFlex
@@ -662,6 +662,8 @@ func containBits(v string) Containment {
 			b |= ContainPaint
 		case "style":
 			b |= ContainStyle
+		case "inline-size":
+			b |= ContainInlineSize
 		case "strict":
 			b |= ContainSize | ContainLayout | ContainPaint
 		case "content":

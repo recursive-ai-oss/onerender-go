@@ -675,7 +675,7 @@ func (v UserSelect) String() string {
 	return "UserSelect(" + strconv.FormatInt(int64(v), 10) + ")"
 }
 
-var verticalAlignKindNames = [...]string{"baseline", "sub", "super", "text-top", "text-bottom", "middle", "top", "bottom", "length"}
+var verticalAlignKindNames = [...]string{"baseline", "sub", "super", "text-top", "text-bottom", "middle", "top", "bottom", "length", "baseline-middle"}
 
 // String returns the keyword the value stands for, as CSS or the DOM spells it,
 // or VerticalAlignKind(n) for a value outside the enumeration.

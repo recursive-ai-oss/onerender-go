@@ -84,3 +84,81 @@ func TestPreLineDropsSpacesBeforeLineBreak(t *testing.T) {
 		t.Errorf("first line rect %v, want width %v", txt, w.W)
 	}
 }
+
+func TestImageAlignAttributeMiddleCentresOnBaseline(t *testing.T) {
+	// align=middle on an image centres it on the baseline, align=absmiddle on
+	// the line's middle (observed in browsers).
+	p := newTestPage(t, `<body style="margin:0;font:16px 'Liberation Sans'"><div style="width:300px"><img id=a width=40 height=20 align=middle><img id=b width=40 height=20 align=absmiddle><img id=c width=40 height=20></div>`, 400, 300)
+	a, c := rectOf(t, p, "a"), rectOf(t, p, "c")
+	if !near(a.Y+a.H/2, c.Y+c.H) {
+		t.Errorf("align=middle centre at %v, want the baseline %v", a.Y+a.H/2, c.Y+c.H)
+	}
+	if b := rectOf(t, p, "b"); near(b.Y, a.Y) {
+		t.Errorf("absmiddle and middle sit alike at %v", b.Y)
+	}
+}
+
+func TestHrPresentationalAttributes(t *testing.T) {
+	// width, size and align on hr (HTML Standard section 15.3.3): half the
+	// width, ten px in all, and pushed to the right edge.
+	p := newTestPage(t, `<body style="margin:0"><hr id=h size=10 width=50% align=right>`, 400, 300)
+	h := rectOf(t, p, "h")
+	if !near(h.W, 202) || !near(h.H, 10) || !near(h.X+h.W, 400) {
+		t.Errorf("hr is %v, want 202 x 10 at the right edge", h)
+	}
+}
+
+func TestInlineBoxContinuationAfterBlockMakesNoEmptyFragment(t *testing.T) {
+	p := newTestPage(t, `<body style="margin:0;font:16px 'Liberation Sans'"><span id=s><div>block in span</div></span><textarea>x</textarea>`, 400, 300)
+	if s := rectOf(t, p, "s"); !near(s.H, 18) {
+		t.Errorf("span is %v tall, want the 18px block alone", s.H)
+	}
+}
+
+func TestFirstLetterInheritsFirstLineStyle(t *testing.T) {
+	// The first letter sits inside the first line, so it takes the weight the
+	// ::first-line rule sets (CSS Pseudo-Elements 4 section 3.2).
+	plain := newTestPage(t, `<style>p::first-letter{font-size:32px}</style><body style="margin:0;font:16px 'Liberation Sans'"><p id=p>Lorem ipsum</p>`, 400, 300)
+	bold := newTestPage(t, `<style>p::first-letter{font-size:32px}p::first-line{font-weight:bold}</style><body style="margin:0;font:16px 'Liberation Sans'"><p id=p>Lorem ipsum</p>`, 400, 300)
+	w := func(p *Page) float64 { return p.TextRects(p.Tree().FirstChild(byID(t, p, "p")))[0].W }
+	if !(w(bold) > w(plain)+0.5) {
+		t.Errorf("first letter is %v wide with a bold first line, %v without", w(bold), w(plain))
+	}
+}
+
+func TestBottomAlignedBoxTallerThanLinePushesTextDown(t *testing.T) {
+	// A bottom-aligned box taller than the rest of the line grows the line
+	// upward, so the text sits at the bottom (observed in browsers).
+	p := newTestPage(t, `<body style="margin:0;font:16px/20px 'Liberation Sans'"><p style="margin:0" id=p>x<span id=s style="display:inline-block;width:20px;height:60px;vertical-align:bottom"></span></p>`, 400, 300)
+	r, s := p.TextRects(p.Tree().FirstChild(byID(t, p, "p")))[0], rectOf(t, p, "s")
+	if r.Y+r.H < s.Y+s.H-6 {
+		t.Errorf("text %v is not at the bottom of the %v box", r, s)
+	}
+}
+
+func TestPreservedTabsAreTextBoxesOfTheirOwn(t *testing.T) {
+	// A run of preserved tabs is a text box of its own: the text of "a\t\tb" in
+	// a pre is three boxes (observed in browsers).
+	p := newTestPage(t, "<body style=\"margin:0;font:16px 'Liberation Sans'\"><pre id=p style=\"margin:0\">a\t\tb</pre>", 400, 300)
+	if r := p.TextRects(p.Tree().FirstChild(byID(t, p, "p"))); len(r) != 3 {
+		t.Errorf("%d text boxes %v, want 3", len(r), r)
+	}
+}
+
+func TestContainmentSizesAndFormats(t *testing.T) {
+	// Size containment gives an empty box's height; layout containment makes a
+	// formatting context, so a child's margin stays inside (CSS Containment 2).
+	p := newTestPage(t, `<body style="margin:0"><div id=a style="contain:size"><div style="height:50px"></div></div><div id=b style="contain:layout"><div style="margin-top:20px;height:10px"></div></div>`, 400, 300)
+	if a := rectOf(t, p, "a"); !near(a.H, 0) {
+		t.Errorf("size containment: height %v, want 0", a.H)
+	}
+	if b := rectOf(t, p, "b"); !near(b.H, 30) {
+		t.Errorf("layout containment: height %v, want 30", b.H)
+	}
+}
+
+func TestEnumAndInlineSizeContainmentParse(t *testing.T) {
+	if containBits("inline-size")&ContainInlineSize == 0 || containBits("strict")&ContainSize == 0 {
+		t.Error("contain keywords not read")
+	}
+}

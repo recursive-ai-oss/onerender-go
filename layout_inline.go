@@ -3,7 +3,6 @@ package onerender
 import (
 	"math"
 	"slices"
-	"sort"
 	"unicode/utf8"
 
 	"recursiveai.org/go/onefont"
@@ -74,7 +73,6 @@ type atom struct {
 	breakBefore bool
 	allSpace    bool
 	level       uint8
-	x           float64
 	tabs        bool // the text holds tab characters, whose width depends on where they fall
 }
 
@@ -186,6 +184,11 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 		pa.blockSt = styleOf(b.Style)
 	}
 	letter := in.first.letter
+	if letter != nil && overlay != nil {
+		// The first letter is part of the first line, so it inherits what the
+		// ::first-line style sets and the letter does not set itself.
+		letter = overlayFirstLetter(letter, b.Style, overlay)
+	}
 	letterPending := letter != nil && !measureOnly
 	prevSpace := true
 	prevLetter := false
@@ -540,20 +543,6 @@ func edgeWidth(st *Style, side Edge) float64 {
 	return v
 }
 
-// resolveEdgeWidth resolves percentages against a containing block width.
-func resolveEdgeWidth(st *Style, side Edge, cbW float64) float64 {
-	m := st.Margin[side]
-	pm := st.Padding[side]
-	v := borderUsed(st, side)
-	if m.Kind != LengthAuto {
-		v += m.Resolve(cbW)
-	}
-	if p := pm.Resolve(cbW); p > 0 {
-		v += p
-	}
-	return v
-}
-
 // layoutAtomic lays out an atomic inline-level box (inline-block, image) as
 // a unit and records its margin box and baseline (CSS 2.2 section 10.8.1).
 func (c *layoutCtx) layoutAtomic(b *Box, it *item, in inlineIn) {
@@ -608,13 +597,16 @@ func (c *layoutCtx) buildAtoms(pa *para) {
 		it := &pa.items[i]
 		switch it.kind {
 		case itText:
+			keepTabs := it.st.Collapse != WhiteSpaceCollapseCollapse && it.st.Collapse != WhiteSpaceCollapsePreserveBreaks
 			for _, p := range it.pieces {
 				start := p.s
 				xs := 0.0
 				for k := 1; k < len(p.cuts); k++ {
 					off := int(p.cuts[k].off)
 					last := k == len(p.cuts)-1
-					if !last && pa.brk[off] == 0 {
+					if !last && pa.brk[off] == 0 && !(keepTabs && (pa.ps[off-1] == '\t') != (pa.ps[off] == '\t')) {
+						// Preserved tabs stand alone as text boxes of their own
+						// (observed in browsers).
 						continue
 					}
 					if off <= start {
@@ -861,10 +853,6 @@ func (c *layoutCtx) firstLineResume(real, pf *para, end int) int {
 	return min(end, len(real.atoms))
 }
 
-type lineState struct {
-	box *Box
-}
-
 func (c *layoutCtx) breakLines(b *Box, pa *para, in inlineIn, pf *para) inlineOut {
 	var out inlineOut
 	real := pa
@@ -1035,7 +1023,7 @@ func (c *layoutCtx) fillLine(pa *para, i int, avail float64, openStack []int) (e
 		tabHang := 0.0
 		if a.tabs {
 			ww := c.tabbedWidth(pa, a, commitW+pendW)
-			if a.kind == aText && a.e > a.s+1 && pa.ps[a.e-1] == '\t' {
+			if a.kind == aText && a.e > a.s && pa.ps[a.e-1] == '\t' {
 				if st := pa.items[a.item].st; !st.NoWrap && (st.Collapse == WhiteSpaceCollapsePreserve || st.Collapse == WhiteSpaceCollapsePreserveSpaces) {
 					// A preserved tab before a line end hangs like the spaces
 					// do (CSS Text 3 section 4.1.3; observed in browsers).
@@ -1088,7 +1076,7 @@ func (c *layoutCtx) fillLine(pa *para, i int, avail float64, openStack []int) (e
 	}
 	// the last chunk
 	if commitIdx < n {
-		if fits(commitW+pendW-pendTrail) || lineHas() == false && !c.allowOverflowBreak(pa, commitIdx, n) {
+		if fits(commitW+pendW-pendTrail) || !lineHas() && !c.allowOverflowBreak(pa, commitIdx, n) {
 			return n, false, c.trimmed(pa, i, n, commitW+pendW)
 		}
 		if lineHas() {
@@ -1249,10 +1237,6 @@ type lineResult struct {
 	hasContent bool
 	deferred   []int // float atom indexes to place after the line
 }
-
-func ceilToLayout(v float64) float64 { return v }
-
-func sortInts(a []int) { sort.Ints(a) }
 
 // tabbedWidth returns the width of a text atom that holds tab characters
 // when it starts x px into the line: each tab advances to the next multiple

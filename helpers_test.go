@@ -40,16 +40,6 @@ func loadTestFonts(tb testing.TB) *Fonts {
 	return testFonts
 }
 
-// knownBug skips a test that pins a library defect, unless the environment
-// variable ONERENDER_KNOWN_BUGS is set, so the pinned tests can be run once
-// the defects are fixed.
-func knownBug(tb testing.TB, what string) {
-	tb.Helper()
-	if os.Getenv("ONERENDER_KNOWN_BUGS") == "" {
-		tb.Skip("known bug: " + what)
-	}
-}
-
 func parseHTML(tb testing.TB, src string) *onehtml.Document {
 	tb.Helper()
 	doc, err := onehtml.ParseBytes([]byte(src))

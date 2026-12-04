@@ -287,7 +287,6 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 			lo := c.layoutBlock(legend, flowIn{bfc: &bfcState{}, cbX: 0, cbW: contentW, cbH: 0, shrink: true, dir: st.Direction})
 			legendFrag = lo.frag
 			lh := legendFrag.H + le.mt + le.mb
-			legendX = le.ml + lo.x - le.ml
 			if st.Direction == DirectionRTL {
 				legendX = contentW - legendFrag.W - le.mr
 			} else {
@@ -326,6 +325,11 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 	}
 
 	hSpec, hDef := c.heightSpec(b, &e, &in)
+	if !hDef && st.Contain&ContainSize != 0 && b.Kind != BoxReplaced && !isTableBox(b) {
+		// An automatic height under size containment is the height of an empty
+		// box (CSS Containment 2 section 3.1).
+		hSpec, hDef = 0, true
+	}
 	aspectH := false
 	if !hDef && st.AspectRatio > 0 && st.Height.Kind == LengthAuto && !in.hasFixedH && !in.autoH {
 		// aspect-ratio supplies the height when the width is definite (CSS
@@ -372,8 +376,6 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 		box    *Box
 		x, y   float64
 		fixed  bool
-		yRel   bool // y relative to by (unresolved at record time)
-		yOff   float64
 		rtl    bool
 		cb     *Box
 		sx, sy staticAlign

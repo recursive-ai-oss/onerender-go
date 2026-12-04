@@ -11,7 +11,8 @@ func (p *Page) markerStyle(item *Box, mn *node) (ms *Style, outside, ok bool) {
 	}
 	c := *mn.style
 	ms = &c
-	outside = ist.ListStylePosition == ListStylePositionOutside
+	// An inline list item has no block to hang the marker outside of.
+	outside = ist.ListStylePosition == ListStylePositionOutside && ist.Display == DisplayListItem
 	content := trimSpace(c.Content)
 	typ := ist.ListStyleType
 	if content == "none" || (content == "normal" || content == "") && (typ == "none" || typ == "\"\"" || typ == "''") {

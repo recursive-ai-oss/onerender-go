@@ -13,27 +13,16 @@ type boxPiece struct {
 	off     float64 // baseline offset from the root baseline, y down
 	a, d    float64 // leading-adjusted ascent and descent
 	m       fontMetrics
-	frag    *Fragment
 	hasOff  bool
 	valign  VerticalAlign
 	aligned int // 0 none, 1 top, 2 bottom
-}
-
-type leaf struct {
-	frag *Fragment
-	box  int // owning open item or -1
 }
 
 // halfLeading splits the leading of a line-height around a font's content
 // area. The upper half is rounded down (observed in browsers).
 func leadingAD(m fontMetrics, lh float64) (a, d float64) {
 	leading := lh - (m.ascent + m.descent)
-	half := math.Floor(leading/2*64) / 64
-	if leading >= 0 {
-		half = math.Floor(leading / 2)
-	} else {
-		half = math.Floor(leading / 2)
-	}
+	half := math.Floor(leading / 2)
 	if m.under {
 		// The smaller half goes to the font's over side, which is the
 		// frame's bottom here.
@@ -302,6 +291,11 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		it := &pa.items[a.item]
 		switch a.kind {
 		case aOpen:
+			if it.box != nil && it.box.Continuation && w[k] == 0 && k+1 < len(A) && A[k+1].kind == aClose && pa.items[A[k+1].item].parent == a.item {
+				// The part of an inline box that continues after a block it
+				// contained makes no fragment when nothing follows in it.
+				break
+			}
 			x0b, x1b := xs[k], xs[k]+w[k]
 			if it.st != nil && it.st.Direction == DirectionRTL {
 				// The start edge of a right-to-left box is on its right.
@@ -416,6 +410,8 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 			p.off = parentOff + pm.descent - p.d
 		case VerticalAlignMiddle:
 			p.off = parentOff - pxh/2 - (p.d-p.a)/2
+		case VerticalAlignBaselineMiddle:
+			p.off = parentOff - (p.d-p.a)/2
 		case VerticalAlignLength:
 			v := bst.VerticalAlign.Length
 			var raise float64
@@ -436,10 +432,14 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		computeOff(idx)
 	}
 	alignedH := ls.alignedH[:0]
+	botH := 0.0 // the tallest bottom-aligned box
 	for _, idx := range order2 {
 		p := pieces[idx]
 		if p.aligned != 0 {
 			alignedH = append(alignedH, p.a+p.d)
+			if p.aligned == 2 {
+				botH = math.Max(botH, p.a+p.d)
+			}
 			continue
 		}
 		if !p.have {
@@ -453,7 +453,6 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 			maxBot = p.off + p.d
 		}
 	}
-	type atomicPos struct{ top, bot float64 }
 	atomTop := zeroF(&ls.atomTop, len(A))
 	atomAlign := zeroI(&ls.atomAlign, len(A))
 	for k := range A {
@@ -484,6 +483,8 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 			baseOff = parentOff + pm.descent - (it.ah - it.abase)
 		case VerticalAlignMiddle:
 			baseOff = parentOff - pxh/2 - it.ah/2 + it.abase
+		case VerticalAlignBaselineMiddle:
+			baseOff = parentOff - it.ah/2 + it.abase
 		case VerticalAlignLength:
 			v := ast.VerticalAlign.Length
 			m := c.metricsFor(ast)
@@ -499,6 +500,7 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		case VerticalAlignBottom:
 			atomAlign[k] = 2
 			alignedH = append(alignedH, it.ah)
+			botH = math.Max(botH, it.ah)
 			continue
 		}
 		top := baseOff - it.abase
@@ -526,6 +528,10 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 	base := -minTop
 	if !hasContent {
 		base = 0
+	} else if botH > maxBot-minTop {
+		// A bottom-aligned box taller than the line pushes the baseline content
+		// down: the line grows upward (observed in browsers).
+		base += botH - (maxBot - minTop)
 	}
 	baseY := lineTop + base
 	lineBot := lineTop + lineH
@@ -607,6 +613,7 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 	var textItem = -1
 	var textLevel uint8
 	var textEnd, textStart int
+	var textTab bool // the open text box is a lone tab
 	_ = textStart
 	flushText := func() { textFrag = nil }
 	for _, k := range order {
@@ -625,7 +632,7 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 					aE--
 				}
 			}
-			if textFrag != nil && textItem == a.item && textLevel == a.level && ((textEnd == a.s && a.level&1 == 0) || (!(a.level&1 == 0) && a.e == textStart)) {
+			if textFrag != nil && textItem == a.item && textLevel == a.level && !isTabRun(pa.ps[a.s:a.e]) && !textTab && ((textEnd == a.s && a.level&1 == 0) || (!(a.level&1 == 0) && a.e == textStart)) {
 				if a.level&1 == 0 {
 					textFrag.Text = c.p.fpool.cat(textFrag.Text, pa.ps[aS:aE])
 					textEnd = aE
@@ -660,6 +667,7 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 			c.addRun(f, a, aS, aE, false, a.trail < 0 && ww > a.w+1e-9, justifyOf(pa.ps, a, extraPerSpace, trimSp[k]+hangSp[k]))
 			attach(it.parent, f)
 			textFrag, textItem, textLevel, textEnd, textStart = f, a.item, a.level, aE, aS
+			textTab = isTabRun(pa.ps[a.s:a.e])
 		case aAtomic:
 			flushText()
 			f := it.afrag
@@ -733,8 +741,7 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		slices.SortStableFunc(frags[idx].Children, byX)
 	}
 	// Convert absolute positions to relative ones, innermost first.
-	var conv func(f *Fragment, ox, oy float64)
-	conv = func(f *Fragment, ox, oy float64) {
+	conv := func(f *Fragment, ox, oy float64) {
 		stack := append(c.p.fpool.getKids(8), f)
 		defer func() { c.p.fpool.putKids(stack) }()
 		abs := append(c.p.fpool.getPos(), pos2{ox, oy})
@@ -1066,16 +1073,32 @@ func placeBoxEdges(pa *para, A []atom, order []int) {
 		if rtlBox {
 			left, right = closeAt, open
 		}
-		w := order[lo:lo]
+		// Write the box's own edges back around its contents, in place.
+		pos := lo
 		if left >= 0 {
-			w = append(w, left)
+			order[pos] = left
+			pos++
 		}
-		w = append(w, rest...)
+		pos += copy(order[pos:], rest)
 		if right >= 0 {
-			w = append(w, right)
+			order[pos] = right
 		}
 	}
 }
 
 // maxInlineNest stops a walk up the chain of enclosing inline boxes.
 const maxInlineNest = 4096
+
+// isTabRun reports whether s is made of tab characters alone, which browsers
+// give a text box of their own.
+func isTabRun(s []byte) bool {
+	if len(s) == 0 {
+		return false
+	}
+	for _, c := range s {
+		if c != '\t' {
+			return false
+		}
+	}
+	return true
+}
