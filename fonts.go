@@ -54,6 +54,7 @@ type FontFace struct {
 	optional   bool // from an opt-in package
 	webFont    bool // from an @font-face rule
 	varAxes    []onefont.Axis
+	vm         vertMetrics
 	insts      map[string]onefont.Font
 	over       metricOverrides
 	// features are the default feature settings of an @font-face rule (its

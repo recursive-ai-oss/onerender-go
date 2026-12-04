@@ -82,8 +82,13 @@ func (q *painter) paintTextLine(op *paintOp) {
 				ys = r.OffsetY
 			}
 			x := 0.0
+			squeeze := r.tcy > 0 && r.tcy < 1
 			for i := range r.Glyphs {
-				xs[i] = x
+				if squeeze {
+					xs[i] = x / r.tcy
+				} else {
+					xs[i] = x
+				}
 				if r.OffsetX != nil {
 					xs[i] += r.OffsetX[i]
 				}
@@ -100,11 +105,23 @@ func (q *painter) paintTextLine(op *paintOp) {
 				// centre of its em box (CSS Writing Modes 4 section 5.1).
 				turned = l.PushTransform(q.uid(node, partTextTurn, 1000+seq*8+ri+shadow*2048), uprightMatrix(pen+x/2, base+dy-(met.ascent-met.descent)/2)) == nil
 			}
+			squeezed := false
+			bw := x
+			if squeeze {
+				bw = x / r.tcy
+				// A combined cell wider than one em is drawn compressed
+				// along the line, about the start of the cell (CSS Writing
+				// Modes 4 section 9.1.3).
+				squeezed = l.PushTransform(q.uid(node, partTextTurn, 1<<20+seq*8+ri+shadow*2048), Matrix{r.tcy, 0, 0, 1, pen - pen*r.tcy, 0}) == nil
+			}
 			l.DrawGlyphRun(q.uid(node, part, seq*8+ri+shadow*2048), GlyphRunSpec{
 				Face: r.Face, Size: r.Size, Origin: [2]float64{pen, base + dy}, Color: col,
 				Glyphs: r.Glyphs, X: xs, Y: ys, Clusters: cl, Text: f.Text, RTL: r.RTL, Blur: blur,
-				Bounds: Rect{pen, base + dy - met.ascent, x, met.ascent + met.descent},
+				Bounds: Rect{pen, base + dy - met.ascent, bw, met.ascent + met.descent},
 			})
+			if squeezed {
+				_ = l.PopTransform()
+			}
 			if turned {
 				_ = l.PopTransform()
 			}

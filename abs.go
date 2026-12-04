@@ -192,6 +192,8 @@ func (c *layoutCtx) placeAbs(pd pendingPos, cbFrag *Fragment, cb Rect, cbDir Dir
 	case pd.grid != nil && pd.holder != nil:
 		free := gridRect.H - totalH - e.mt - e.mb
 		y = gridRect.Y + e.mt + alignShift(pd.grid.sy, free, false, false, false)
+	case pd.sbottom:
+		y = staticY - e.mb - totalH
 	default:
 		y = staticY + e.mt
 	}

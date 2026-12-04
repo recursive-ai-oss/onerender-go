@@ -876,7 +876,7 @@ func (c *layoutCtx) addRun(f *Fragment, a *atom, s, e int, prepended, hyphen boo
 		return
 	}
 	run := c.p.fpool.newRun()
-	run.Face, run.Size, run.RTL = p.face, p.size, p.rtl
+	run.Face, run.Size, run.RTL, run.tcy = p.face, p.size, p.rtl, p.tcy
 	base := len(f.Text) - (e - s)
 	if prepended {
 		base = 0
@@ -929,7 +929,7 @@ func (c *layoutCtx) addRun(f *Fragment, a *atom, s, e int, prepended, hyphen boo
 	}
 	if len(f.Runs) > 0 {
 		last := f.Runs[len(f.Runs)-1]
-		if last.Face == run.Face && last.RTL == run.RTL && last.Size == run.Size {
+		if last.Face == run.Face && last.RTL == run.RTL && last.Size == run.Size && last.tcy == 0 && run.tcy == 0 {
 			last.Glyphs = append(last.Glyphs, run.Glyphs...)
 			last.Advances = append(last.Advances, run.Advances...)
 			last.Clusters = append(last.Clusters, run.Clusters...)

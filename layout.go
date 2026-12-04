@@ -103,6 +103,9 @@ type pendingPos struct {
 	fixed      bool
 	// rtl marks a static position measured from the right edge.
 	rtl bool
+	// sbottom marks a static position measured from the bottom edge: the
+	// box's block axis runs upward there.
+	sbottom bool
 	// sx and sy place a flex container's absolutely positioned child inside
 	// its static-position rectangle.
 	sx, sy staticAlign

@@ -116,6 +116,9 @@ type GlyphRun struct {
 	// upright marks a run of a vertical line that stays upright instead of
 	// turning with the line (see writing_mode.go).
 	upright bool
+	// tcy is the compression of a text-combine-upright cell (see piece.tcy);
+	// 0 for ordinary text. A combined run is upright by construction.
+	tcy float64
 }
 
 type marginStrut struct{ pos, neg float64 }

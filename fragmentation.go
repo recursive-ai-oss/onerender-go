@@ -1011,7 +1011,11 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 			continue
 		}
 		floatPiece := kind == FragmentPages && c.Kind == FragBox && c.Box != nil && c.Box.Style.Float != FloatNone && c.Box.Style.Position != PositionAbsolute
-		if c.Kind != FragBox || c.Box == nil || c.Box.OutOfFlow && !floatPiece || c.H <= 0 || depth >= maxDepth || isMonolithicIn(c, kind) {
+		// An absolutely positioned box whose containing block is inside the
+		// columns is fragmented with them (CSS Position 3 section 3.1 in a
+		// fragmented context; CSS Multicol 1 section 4).
+		absPiece := kind == FragmentColumns && c.Kind == FragBox && c.Box != nil && c.Box.Style.Position == PositionAbsolute
+		if c.Kind != FragBox || c.Box == nil || c.Box.OutOfFlow && !floatPiece && !absPiece || c.H <= 0 || depth >= maxDepth || isMonolithicIn(c, kind) {
 			// A monolithic box taller than a fragmentainer shows on every
 			// one it reaches: it is whole, and the fragmentainer's clip
 			// cuts it (CSS Fragmentation 3 section 4.1).
