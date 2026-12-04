@@ -87,7 +87,7 @@ func parseContent(s string) (items []contentItem, ok bool) {
 					}
 					it := contentItem{kind: contentCounter, s: trimSpace(args[0]), style: "decimal"}
 					if len(args) > 1 {
-						it.style = asciiLower(trimSpace(args[1]))
+						it.style = trimSpace(args[1])
 					}
 					items = append(items, it)
 				case "counters":
@@ -100,7 +100,7 @@ func parseContent(s string) (items []contentItem, ok bool) {
 					}
 					it := contentItem{kind: contentCounters, s: trimSpace(args[0]), sep: sep, style: "decimal"}
 					if len(args) > 2 {
-						it.style = asciiLower(trimSpace(args[2]))
+						it.style = trimSpace(args[2])
 					}
 					items = append(items, it)
 				case "attr":
@@ -123,7 +123,7 @@ func parseContent(s string) (items []contentItem, ok bool) {
 					case "target-counter":
 						it.kind, it.name = contentTargetCounter, trimSpace(args[1])
 						if len(args) > 2 {
-							it.style = asciiLower(trimSpace(args[2]))
+							it.style = trimSpace(args[2])
 						}
 					case "target-counters":
 						it.kind, it.name = contentTargetCounters, trimSpace(args[1])
@@ -133,7 +133,7 @@ func parseContent(s string) (items []contentItem, ok bool) {
 						}
 						it.sep = sep
 						if len(args) > 3 {
-							it.style = asciiLower(trimSpace(args[3]))
+							it.style = trimSpace(args[3])
 						}
 					default:
 						it.kind = contentTargetText

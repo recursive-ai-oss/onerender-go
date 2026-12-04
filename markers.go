@@ -15,15 +15,17 @@ func (p *Page) markerStyle(item *Box, mn *node) (ms *Style, outside, ok bool) {
 	outside = ist.ListStylePosition == ListStylePositionOutside && ist.Display == DisplayListItem
 	content := trimSpace(c.Content)
 	typ := ist.ListStyleType
-	if content == "none" || (content == "normal" || content == "") && (typ == "none" || typ == "\"\"" || typ == "''") {
-		ms.Display = DisplayNone
-		return ms, false, true
-	}
 	isImg := false
 	if items, ok := parseContent(ist.ListStyleImage); ok && len(items) == 1 && items[0].kind == contentURL {
 		isImg = true
 	} else if isGradientImage(ist.ListStyleImage) {
 		isImg = true
+	}
+	// A list-style-type of none leaves the marker to the image, when there is
+	// one (CSS Lists 3 section 3.1: the image replaces the counter style).
+	if content == "none" || (content == "normal" || content == "") && !isImg && (typ == "none" || typ == "\"\"" || typ == "''") {
+		ms.Display = DisplayNone
+		return ms, false, true
 	}
 	if isImg && (content == "normal" || content == "") {
 		// As observed in browsers, an image marker keeps 7 px between the

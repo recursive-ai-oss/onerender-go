@@ -293,6 +293,9 @@ func (g *gridRun) layoutItem(it *gItem, aw, ah float64, ahDef, final bool) block
 			h = bpV
 		}
 		in.hasFixedH, in.fixedH = true, h
+		// Stretching a replaced box in one axis keeps its ratio; only
+		// stretching in both ignores it (CSS Grid 2 section 6.2).
+		in.ratioFromH = it.box.Kind == BoxReplaced && !g.stretches(it, gCol, &e)
 	}
 	return g.c.layoutBlock(it.box, in)
 }

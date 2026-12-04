@@ -358,7 +358,7 @@ func (p *Page) contentParts(items []contentItem, owner NodeID, st *Style, insts 
 				i = len(insts) - 1
 			}
 			if it.kind == contentCounter {
-				txt, _ := counterValueText(insts[i].val, it.style)
+				txt, _ := p.cstyles.text(insts[i].val, it.style)
 				add(txt)
 				break
 			}
@@ -371,7 +371,7 @@ func (p *Page) contentParts(items []contentItem, owner NodeID, st *Style, insts 
 					add(it.sep)
 				}
 				first = false
-				txt, _ := counterValueText(insts[k].val, it.style)
+				txt, _ := p.cstyles.text(insts[k].val, it.style)
 				add(txt)
 			}
 		case contentOpenQuote, contentNoOpenQuote:
@@ -463,11 +463,11 @@ func (p *Page) markerParts(id, owner NodeID, st *Style, insts []counterInst, par
 	if i >= 0 {
 		val = insts[i].val
 	}
-	txt, ok := counterValueText(val, typ)
+	txt, ok := p.cstyles.marker(val, typ)
 	if !ok {
 		return nil, insts
 	}
-	return []genPart{{text: txt + markerSuffix(typ)}}, insts
+	return []genPart{{text: txt}}, insts
 }
 
 // setGenChildren makes the children of a pseudo-element node match parts,

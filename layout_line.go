@@ -371,6 +371,9 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 	if st.LineHeightNormal {
 		rootA, rootD = math.Max(rootA, fbA[-1]), math.Max(rootD, fbD[-1])
 	}
+	if st.Emph.Mark != "" && hasContent {
+		rootA, rootD = emphasisRoom(rootA, rootD, strutM, st.Emph.Under, c.p.emphasisExtent(st))
+	}
 	minTop, maxBot := -rootA, rootD
 	if !hasContent {
 		minTop, maxBot = 0, 0
@@ -388,6 +391,9 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		p.a, p.d = leadingAD(p.m, lineHeightOf(bst, p.m))
 		if bst.LineHeightNormal {
 			p.a, p.d = math.Max(p.a, fbA[idx]), math.Max(p.d, fbD[idx])
+		}
+		if bst.Emph.Mark != "" {
+			p.a, p.d = emphasisRoom(p.a, p.d, p.m, bst.Emph.Under, c.p.emphasisExtent(bst))
 		}
 		parentOff, pm, pA, _ := 0.0, strutM, rootA, rootD
 		pxh := strutM.xHeight

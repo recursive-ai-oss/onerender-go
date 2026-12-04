@@ -714,6 +714,19 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 	}
 	rowFrags := c.p.fpool.getKids(len(m.rows))[:len(m.rows)]
 	defer c.p.fpool.putKids(rowFrags)
+	var emptyRow []bool
+	if m.collapse {
+		// A row no cell starts in or spans is empty.
+		emptyRow = make([]bool, len(m.rows))
+		for r := range emptyRow {
+			emptyRow[r] = true
+		}
+		for i := range m.cells {
+			for r := m.cells[i].row; r < m.cells[i].row+m.cells[i].rs && r < len(emptyRow); r++ {
+				emptyRow[r] = false
+			}
+		}
+	}
 	rowDirty := zeroB(&ts.rowDirty, len(m.rows)) // a cell of the row has another fragment than at the last layout
 	for i := range m.cells {
 		cl := &m.cells[i]
@@ -732,6 +745,16 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 			last--
 		}
 		H := rowY[last] + rowH[last] - rowY[cl.row]
+		if cb := cl.box.collB; cb != nil {
+			cb.gapBelow = 0
+			if m.collapse && cb.style[EdgeBottom] != BorderNone && cb.style[EdgeBottom] != BorderHidden {
+				for r2 := last + 1; r2 < len(m.rows) && emptyRow[r2]; r2++ {
+					if !m.rows[r2].collapsed {
+						cb.gapBelow += rowH[r2]
+					}
+				}
+			}
+		}
 		cf := cl.frag
 		cb0 := cl.box
 		var dy float64

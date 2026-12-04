@@ -139,23 +139,25 @@ func (p *Page) PaginateContext(ctx context.Context, opts PagedOptions) (*PagedDo
 	// The document keeps fragments past the page's next layout.
 	p.fpool.off = true
 	doc := &PagedDocument{p: p}
-	if p.rootBox == nil {
-		if err := p.LayoutContext(ctx); err != nil {
-			return doc, err
+	ps := newPagedState()
+	p.paged = ps
+	defer func() {
+		p.paged, p.unitVP = nil, nil
+		if p.rootBox != nil {
+			p.tree.dirty = true
+			p.rootBox.markDirty()
 		}
+	}()
+	if p.rootBox != nil {
+		p.markMulticolDirty()
+	} else if err := p.LayoutContext(ctx); err != nil {
+		return doc, err
 	}
 	if p.rootBox == nil {
 		return doc, nil
 	}
 	env := css.Environment{Print: p.opts.Print, Width: p.opts.Width, Height: p.opts.Height, DevicePixelRatio: p.opts.DevicePixelRatio, ReducedMotion: p.opts.ReducedMotion}
 	rules := collectPageRules(p.doc, env)
-	ps := newPagedState()
-	p.paged = ps
-	defer func() {
-		p.paged = nil
-		p.tree.dirty = true
-		p.rootBox.markDirty()
-	}()
 	// Page numbers and leader widths depend on the pagination they feed, so
 	// it runs again with the last values until they hold still.
 	for iter := 0; iter < 4; iter++ {
@@ -637,8 +639,14 @@ func (pg *paginator) run() {
 	first := pg.context(0, "", false)
 	oldW, oldH := p.Viewport()
 	defer func() {
+		uv := p.unitVP
+		p.unitVP = nil
 		if cw, ch := p.Viewport(); cw != oldW || ch != oldH {
 			p.SetViewport(oldW, oldH)
+			p.restyleForViewport()
+		} else if uv != nil && (uv[0] != oldW || uv[1] != oldH) {
+			// The styles were made for the first page's size.
+			p.vpStale = true
 			p.restyleForViewport()
 		}
 		p.tree.dirty = true
@@ -661,9 +669,11 @@ func (pg *paginator) run() {
 		blank bool
 	}
 	var pages []pageCut
+	skipped := false
 	start := 0.0
 	cursor := -1
 	pb := pg.context(0, name0, false)
+	p.unitVP = &[2]float64{math.Max(pb.Area.W, 1), math.Max(pb.Area.H, 1)}
 	if math.Abs(pg.inlineSize(pb.Area)-stripW) > 0.01 || math.Abs(pg.blockSize(pb.Area)-pg.blockSize(first.Area)) > 0.01 {
 		strip = pg.layoutStrip(pb.Area.W, pb.Area.H)
 		stripW = pg.inlineSize(pb.Area)
@@ -675,8 +685,21 @@ func (pg *paginator) run() {
 			h -= strip.Y
 		}
 		cut, next, done, cur2 := fr.nextCursor(start, h, len(pages) >= pg.opts.MaxPages-1, cursor)
+		if !cut.Forced && len(fr.floats) > 0 && len(pages) < pg.opts.MaxPages-1 {
+			if c2, n2 := fr.pushMarginFloat(cut, next, start, start+math.Max(h, 1), done); c2.Pushed {
+				cut, next, done, cur2 = c2, n2, false, -1
+			}
+		}
+		if len(pages) == 0 && h < 1 && strip.Y > 0 {
+			// A margin above the root taller than the first page is cut off
+			// at the page's end: the page is empty and the content starts
+			// the next one (CSS Fragmentation 3 section 5.2; observed in
+			// browsers).
+			cut, next, done, cur2 = Cut{}, 0, false, -1
+			skipped = true
+		}
 		cursor = cur2
-		pages = append(pages, pageCut{pb, strip, cut, false})
+		pages = append(pages, pageCut{pb, strip, cut, skipped && len(pages) == 0})
 		if done || len(pages) >= pg.opts.MaxPages {
 			pg.doc.Truncated = fr.cutShort
 			break
@@ -734,7 +757,7 @@ func (pg *paginator) run() {
 				k.parent = sh
 			}
 		}
-		if sh.Resumed {
+		if sh.Resumed || skipped && i > 0 {
 			sh.Y = 0
 		}
 		if !pc.blank {
@@ -771,6 +794,14 @@ func (pg *paginator) anchorsAt(strip *Fragment, y float64) []anchor {
 			}
 		}
 		if next == nil {
+			// A break in the margin between two blocks resumes at the block
+			// after it, as far above it as the break lay.
+			for _, c := range f.Children {
+				if isInFlowBlock(c) && top+c.Y > y {
+					out = append(out, anchor{c.Box, y - (top + c.Y)})
+					break
+				}
+			}
 			break
 		}
 		top += next.Y
@@ -1022,7 +1053,7 @@ func (pg *paginator) decorate() {
 	strs := pg.collectStrings()
 	carry := map[string]string{}
 	for i, pb := range pages {
-		ev := &pageEval{number: pb.Number, pages: len(pages), strs: map[string]string{}, counters: perPage[i]}
+		ev := &pageEval{number: pb.Number, pages: len(pages), strs: map[string]string{}, counters: perPage[i], cs: p.cstyles}
 		onPage := map[string][]strAssign{}
 		for _, a := range strs {
 			if a.page == i {
@@ -1130,6 +1161,7 @@ func (pg *paginator) collect(strip *Fragment) *Fragmenter {
 	fr := collectBreaks(strip, FragmentPages, pg.p.limits.MaxBoxDepth, pg.nameFn, pg.mode)
 	ext, content := fragmentExtents(strip, pg.p.limits.MaxBoxDepth)
 	fr.contentEnd, fr.sliceOverflow = math.Max(content, ext), true
+	fr.collectFloats(strip, pg.p.limits.MaxBoxDepth)
 	bsize, bmin := pg.blockProps(strip.Box)
 	if b := strip.Box; b != nil && b.Style.Display == DisplayBlock && bsize.IsAuto() && (bmin.IsAuto() || bmin.Px == 0) &&
 		strip.padT+strip.contH >= strip.H-fragEps && fr.contentEnd > 0 && fr.contentEnd < fr.length-fragEps {
@@ -1167,8 +1199,14 @@ func fragmentExtents(strip *Fragment, maxDepth int) (abs, content float64) {
 				continue
 			}
 			st := c.Box.Style
-			if st.Position == PositionAbsolute && !it.clip && y+c.H > abs {
-				abs = y + c.H
+			if st.Position == PositionAbsolute && !it.clip {
+				// The overflow of a box that does not break carries on in the
+				// pages below it (CSS Fragmentation 3 section 4.1).
+				if r := subtreeReach(c, maxDepth); isMonolithicIn(c, FragmentPages) && y+r > abs {
+					abs = y + r
+				} else if y+c.H > abs {
+					abs = y + c.H
+				}
 			}
 			if it.depth < maxDepth && st.Position != PositionFixed {
 				clip := it.clip || st.OverflowX != OverflowVisible || st.OverflowY != OverflowVisible
@@ -1274,4 +1312,27 @@ func borderStyleWord(v string) BorderStyle {
 		return BorderOutset
 	}
 	return BorderNone
+}
+
+// markMulticolDirty makes the multi-column containers of a layout made for
+// the screen lay out again: columns in paged media follow the pages, so the
+// screen's layout of them is not reused.
+func (p *Page) markMulticolDirty() {
+	stack := []*Box{p.rootBox}
+	budget := 1 << 20
+	marked := false
+	for len(stack) > 0 && budget > 0 {
+		b := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		budget--
+		if b.Style != nil && b.Style.isMulticol() {
+			b.markDirty()
+			marked = true
+			continue
+		}
+		stack = append(stack, b.Children...)
+	}
+	if marked {
+		p.tree.dirty = true
+	}
 }

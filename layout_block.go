@@ -359,6 +359,11 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 		// Percentage heights inside a cell with a specified height resolve
 		// against it, though the cell may still grow (observed in browsers).
 		childCBH, childCBHDef = math.Max(0, contentFromSpecified(st.Height.Px, st, e.bpV())-room.bottom), true
+	} else if b.Anonymous && st.Display == DisplayBlock && !b.Atomic && !isRoot {
+		// Anonymous blocks are ignored when resolving percentages: the
+		// closest non-anonymous ancestor's height is used (CSS 2.2 section
+		// 10.5 and the containing-block rules of section 10.1).
+		childCBH, childCBHDef = in.cbH, in.cbHDef
 	} else if isRoot {
 		childCBH, childCBHDef = c.vh-e.bpV(), false
 	}
@@ -405,7 +410,7 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 		} else if !math.IsInf(maxH, 1) {
 			avail = maxH
 		}
-		res := c.layoutMulticol(b, boxFrag, &e, contentW, avail, hDef, childDir)
+		res := c.layoutMulticol(b, boxFrag, &e, contentW, avail, hDef, childDir, cy)
 		c.p.fpool.addKids(boxFrag, res.kids)
 		cursor = cy + res.height
 		hasContent = res.any
@@ -1145,8 +1150,14 @@ func (c *layoutCtx) avoidFloats(ch *Box, in flowIn) flowIn {
 		}
 	}
 	cbL, cbR := in.cbX, in.cbX+in.cbW
+	// A box of a specified height must clear the floats over all of it, not
+	// only at its top edge (CSS 2.2 section 9.5).
+	span := 0.0
+	if st.Height.Kind == LengthPx {
+		span = contentFromSpecified(st.Height.Px, st, e.bpV()) + e.bpV()
+	}
 	for iter := 0; iter < 64; iter++ {
-		l, r := in.bfc.edges(cbL, cbR, y, y)
+		l, r := in.bfc.edges(cbL, cbR, y, y+span)
 		if l == cbL && r == cbR {
 			return in
 		}
@@ -1239,6 +1250,12 @@ func (c *layoutCtx) layoutReplacedBlock(b *Box, in flowIn) blockOut {
 		}
 		if in.hasFixedH {
 			ch = math.Max(0, in.fixedH-e.bpV())
+		}
+	}
+	if in.ratioFromH && in.hasFixedH && !b.control && st.Height.Kind == LengthAuto && st.Width.Kind == LengthAuto {
+		if r := c.replacedInfo(b).ratio; r > 0 {
+			ch = math.Max(0, in.fixedH-e.bpV())
+			cw = ch * r
 		}
 	}
 	bw := cw + e.bpH()

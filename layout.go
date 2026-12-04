@@ -31,6 +31,10 @@ type flowIn struct {
 	// absorbTop drops the box's top margin: clearance on an ancestor already
 	// accounted for it (CSS 2.2 section 8.3.1, margins adjoining a cleared box).
 	absorbTop bool
+	// ratioFromH makes a replaced box with auto sizes take the height
+	// fixedH and the width its ratio gives (a grid item stretched in the
+	// block axis only; CSS Grid 2 section 6.2).
+	ratioFromH bool
 	// first carries the ::first-line and ::first-letter styles a parent
 	// hands to its first in-flow block child.
 	first firstStyles
@@ -140,6 +144,8 @@ type layoutCtx struct {
 	fonts  *fontSet
 	vw, vh float64
 	depth  int
+	// inCols counts the column strips being laid out.
+	inCols int
 	pend   [][]pendingPos // one list per open containing block, outermost first
 	// pieceBoxes are boxes made for the pieces of blocks split around column
 	// spanners while in a logical frame; they take their computed style back

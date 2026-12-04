@@ -107,6 +107,13 @@ func (p *Page) imageInfo(id NodeID) *replacedInfo {
 	if w > 0 && h > 0 {
 		info.ratio = w / h
 	}
+	if r, only := svgRatioOnly(data); only && (mime == "image/svg+xml" || svgLike(data)) {
+		// A ratio and no natural size: the used size comes from the box the
+		// image sits in (CSS 2.2 section 10.3.2).
+		info.w, info.h, info.ratio = 0, 0, r
+		info.hasW, info.hasH = false, false
+		return info
+	}
 	// An image chosen for a density is that many image pixels per CSS px
 	// (HTML Standard, section 4.8.4.3.1).
 	info.w, info.h = w/density, h/density

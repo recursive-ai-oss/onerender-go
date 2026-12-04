@@ -61,11 +61,38 @@ func (p *Page) collectFontFaces() {
 	}
 	var sig strings.Builder
 	full := false
+	// @counter-style rules ride along: a change to them changes the
+	// signature, which lays the document out again like a change to a face.
+	cstyles := &counterStyleSet{}
+	p.cstyles = cstyles
 	// addSheet takes the @font-face rules of one sheet; base is the address
 	// the sheet's relative urls resolve against (empty for a style element,
 	// whose urls follow the document).
 	addSheet := func(sh *onehtml.Stylesheet, base string) {
 		for r := range sh.Rules() {
+			if sel := r.Selector(); strings.HasPrefix(sel, "@counter-style ") && atRulesApply(r.AtRules(), env) {
+				name := trimSpace(sel[len("@counter-style "):])
+				if u, ok := parseCounterStyleRule(name, func(yield func(n, v string) bool) {
+					for d := range r.Declarations() {
+						if !yield(d.Name, d.Value) {
+							return
+						}
+					}
+				}); ok && len(cstyles.by) < maxCounterStyles {
+					// The last rule of a name wins, as a whole (CSS Counter
+					// Styles 3 section 3).
+					if cstyles.by == nil {
+						cstyles.by = map[string]*userCounterStyle{}
+					}
+					cstyles.by[name] = u
+					sig.WriteString(base + sel)
+					for d := range r.Declarations() {
+						sig.WriteString(d.Name + ":" + d.Value + ";")
+					}
+					sig.WriteByte('\n')
+				}
+				continue
+			}
 			if full || r.Selector() != "@font-face" || !atRulesApply(r.AtRules(), env) {
 				continue
 			}

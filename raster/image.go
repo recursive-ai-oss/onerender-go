@@ -75,7 +75,7 @@ func (r *renderer) svgFor(h onerender.ImageHandle) *svgEntry {
 	r.svgs[h] = e
 	if ss, ok := r.opt.pixelSource().(SVGSource); ok {
 		if data, ok := ss.ImageSVG(h); ok {
-			if d, err := svg.Parse(data); err == nil {
+			if d, err := svg.Parse(stripPlainDoctype(data)); err == nil {
 				e.doc = d
 				e.nw, e.nh = d.Size()
 				e.ok = e.nw > 0 && e.nh > 0
@@ -373,4 +373,33 @@ func imageTex(img image.Image) *tex {
 		}
 	}
 	return t
+}
+
+// stripPlainDoctype removes a document type declaration that has no internal
+// subset, such as the standard SVG 1.1 one: it declares no entities, so
+// nothing it names can expand, and the SVG parser refuses any declaration.
+// A declaration with an internal subset is left for the parser to refuse.
+func stripPlainDoctype(data []byte) []byte {
+	const open = "<!DOCTYPE"
+	limit := min(len(data), 4096)
+	for i := 0; i+len(open) <= limit; i++ {
+		if data[i] != '<' || data[i+1] != '!' {
+			continue
+		}
+		if string(data[i:i+len(open)]) != open {
+			continue
+		}
+		for j := i + len(open); j < len(data); j++ {
+			switch data[j] {
+			case '[':
+				return data
+			case '>':
+				out := make([]byte, 0, len(data))
+				out = append(out, data[:i]...)
+				return append(out, data[j+1:]...)
+			}
+		}
+		return data
+	}
+	return data
 }

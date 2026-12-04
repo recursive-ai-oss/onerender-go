@@ -208,6 +208,7 @@ func (p *Page) styleFrom(n onehtml.Node, cs *onehtml.ComputedStyle, parent NodeI
 	} else if ps != nil {
 		st.TextAutospace = ps.TextAutospace
 	}
+	st.Emph = emphasisOf(cs, ps, st.WritingMode.Vertical())
 	fixLineHeightNumber(st, cs, ps, p.styles, n)
 	if p.dropDep {
 		fixMathFontSize(st, cs, ps, p.styles, n, true)

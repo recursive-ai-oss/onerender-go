@@ -2,6 +2,7 @@ package onerender
 
 import (
 	"math"
+	"strings"
 	"testing"
 )
 
@@ -68,6 +69,40 @@ func FuzzGeneratedLayout(f *testing.F) {
 		q.Layout()
 		if dumpGeometry(q) != first {
 			t.Fatal("two pages from the same input differ")
+		}
+	})
+}
+
+func FuzzCounterStyleRule(f *testing.F) {
+	for _, s := range []string{
+		`system: cyclic; symbols: "a" "b"`,
+		`system: symbolic; symbols: "*"; negative: "(" ")"; pad: 3 "0"`,
+		`system: additive; additive-symbols: 1000 M, 1 I; range: 1 infinite`,
+		`system: fixed 99999999999999999999; symbols: a b`,
+		`system: extends x; suffix: "\`, `range: infinite infinite, 5 1`, `pad: 99999999 "ab"`,
+	} {
+		f.Add(s, int64(7))
+	}
+	f.Fuzz(func(t *testing.T, body string, n int64) {
+		u, ok := parseCounterStyleRule("s", func(yield func(string, string) bool) {
+			for _, d := range strings.Split(body, ";") {
+				k, v, _ := strings.Cut(d, ":")
+				if !yield(strings.TrimSpace(k), v) {
+					return
+				}
+			}
+		})
+		if !ok {
+			return
+		}
+		cs := &counterStyleSet{by: map[string]*userCounterStyle{"s": u, "x": u}}
+		a, _ := cs.text(int(n), "s")
+		b, _ := cs.text(int(n), "s")
+		if a != b {
+			t.Fatal("counter style text is not deterministic")
+		}
+		if len(a) > 1<<14 {
+			t.Fatalf("counter text is %d bytes long", len(a))
 		}
 	})
 }

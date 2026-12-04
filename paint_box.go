@@ -181,7 +181,9 @@ func (q *painter) paintBoxOp(op *paintOp) {
 		return
 	}
 	if !q.paintNative(f, &g, st) {
+		q.skipCollBorder = op.late
 		q.paintDecor(f.Node, st, &g, f.Node == q.canvasFrom, f.Box.collB)
+		q.skipCollBorder = false
 	}
 	q.paintNativeAfter(f, &g, st)
 	if len(f.Children) > 0 && f.Children[0].Kind == FragColumn {
@@ -270,7 +272,24 @@ func (q *painter) paintShadows(node NodeID, st *Style, g *boxGeom) {
 	}
 }
 
+// paintCollBorderOp paints the collapsed borders of a table cell, which come
+// after the table's block-level descendants.
+func (q *painter) paintCollBorderOp(op *paintOp) {
+	f := op.f
+	if skipVisible(f.Box.Style) || f.Kind != FragBox || f.Box.collB == nil {
+		return
+	}
+	if st := f.Box.Style; st.Display == DisplayTableCell && st.Table.EmptyCellsHide && !st.Table.Collapse && cellIsEmpty(f) {
+		return
+	}
+	g := q.geomOf(f, op.x, op.y)
+	q.paintBorder(f.Node, f.Box.Style, &g, f.Box.collB)
+}
+
 func (q *painter) paintBorder(node NodeID, st *Style, g *boxGeom, cb *collBorders) {
+	if q.skipCollBorder {
+		return
+	}
 	if cb != nil {
 		q.paintCollapsedBorder(node, g, cb)
 		return
@@ -716,6 +735,12 @@ func (q *painter) paintCollapsedBorder(node NodeID, g *boxGeom, cb *collBorders)
 	q.l.SetNode(node)
 	if anyIn {
 		q.l.DrawBorder(q.uid(node, partBorder, 0), g.bb, Radii{}, in)
+	}
+	if cb.gapBelow > 0 {
+		gap := Rect{g.bb.X - grow[EdgeLeft], g.bb.Y + g.bb.H, g.bb.W + grow[EdgeLeft] + grow[EdgeRight], cb.gapBelow}
+		var one [4]BorderSide
+		one[EdgeBottom] = BorderSide{Style: BorderSolid, Width: cb.gapBelow, Color: cb.color[EdgeBottom]}
+		q.l.DrawBorder(q.uid(node, partBorder, 6), gap, Radii{}, one)
 	}
 	if anyOut {
 		r := Rect{g.bb.X - grow[EdgeLeft], g.bb.Y - grow[EdgeTop], g.bb.W + grow[EdgeLeft] + grow[EdgeRight], g.bb.H + grow[EdgeTop] + grow[EdgeBottom]}

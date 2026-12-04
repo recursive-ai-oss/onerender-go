@@ -4,6 +4,7 @@ import (
 	"math"
 	"slices"
 	"sort"
+	"strings"
 )
 
 // hit testing (CSS 2.2 section 9.9.1 and Appendix E; CSS UI 4 pointer-events;
@@ -816,17 +817,53 @@ func (p *Page) caretInText(f *Fragment, px float64) Caret {
 		}
 		return len(f.Text)
 	}
+	// A tab's glyph has the advance of a space; the tab itself reaches the
+	// next tab stop, so the extra width of the fragment belongs to its tabs
+	// (CSS Text 3 section 4.2; observed in browsers, a caret in a tab takes
+	// the nearer of the tab's two ends).
+	tabExtra := 0.0
+	if tabs := strings.Count(f.Text, "\t"); tabs > 0 {
+		sum := 0.0
+		for _, r := range f.Runs {
+			for _, a := range r.Advances {
+				sum += a
+			}
+		}
+		if f.W > sum+1e-6 {
+			tabExtra = (f.W - sum) / float64(tabs)
+		}
+	}
 	x := 0.0
 	for _, r := range f.Runs {
 		for i, adv := range r.Advances {
 			c0 := r.Clusters[i]
 			c1 := endOf(c0)
+			if tabExtra > 0 && c0 < len(f.Text) && f.Text[c0] == '\t' {
+				adv += tabExtra
+			}
 			if r.RTL {
 				bounds = append(bounds, bound{x, c1}, bound{x + adv, c0})
 			} else {
 				bounds = append(bounds, bound{x, c0}, bound{x + adv, c1})
 			}
 			x += adv
+		}
+	}
+	if n := len(bounds); n > 1 && f.Box != nil && f.Box.Style != nil {
+		// At the two visual ends of a text fragment the caret takes the
+		// logical start or end the line's direction puts there, whatever the
+		// direction of the run itself: in a right-to-left line the left end of
+		// a left-to-right run is its logical end, so the caret there is next
+		// to the text that follows it (observed in browsers; only runs whose
+		// direction differs from the line's change).
+		lo, hi := bounds[0].off, bounds[0].off
+		for _, b := range bounds {
+			lo, hi = min(lo, b.off), max(hi, b.off)
+		}
+		if f.Box.Style.Direction == DirectionRTL {
+			bounds[0].off, bounds[n-1].off = hi, lo
+		} else {
+			bounds[0].off, bounds[n-1].off = lo, hi
 		}
 	}
 	off := 0
