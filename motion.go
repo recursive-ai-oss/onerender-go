@@ -563,12 +563,11 @@ func motionPathOf(m *motionSpec, cb *Fragment, bx, by float64, ref Rect, ins [4]
 		return []mpSub{{pts: pts, closed: true}}, false, 0, shapePt{}, true
 	case ClipShapePath, ClipShapeShape:
 		var pb PathBuilder
-		// shape() coordinates count from the reference box's corner (the
-		// box's own corner for offset-position: auto), but path() ones
-		// always from the box's own corner, whatever offset-position says
-		// (observed with Chrome 156).
+		// shape() coordinates count from the reference box's corner, but
+		// path() ones from the box's own corner, whatever offset-position
+		// says (observed with Chrome 156).
 		r := ref
-		if m.posKind == 1 || c.Kind == ClipShapePath {
+		if c.Kind == ClipShapePath {
 			r = Rect{bx, by, ref.W, ref.H}
 		}
 		if !clipShapePath(&pb, &c, r) {

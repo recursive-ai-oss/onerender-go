@@ -70,10 +70,24 @@ func TestMotionCoordBoxFollowsCornerShape(t *testing.T) {
 func TestMotionRotate(t *testing.T) {
 	// Auto rotation turns the box to follow a path that runs down: the
 	// square's bounds stay the same size, so compare the unrotated centre.
+	// A path() counts from the box's own corner at (100, 100).
 	r := motionRect(t, "offset-path:path('M 0 0 L 0 100');offset-position:0 0;offset-distance:50px;offset-rotate:auto 0deg")
 	cx, cy := r.X+r.W/2, r.Y+r.H/2
-	if !near(cx, 0) || !near(cy, 50) {
-		t.Errorf("centre (%v, %v), want (0, 50)", cx, cy)
+	if !near(cx, 100) || !near(cy, 150) {
+		t.Errorf("centre (%v, %v), want (100, 150)", cx, cy)
+	}
+}
+
+// The offset shorthand stands in for its longhands, and a coord-box takes
+// part only where CSS names one (margin-box is none, so the path is dropped).
+func TestMotionShorthandAndBoxes(t *testing.T) {
+	long := motionRect(t, "offset-path:path('M 0 0 h 60');offset-position:20px 150px;offset-distance:30px;offset-anchor:0 0")
+	short := motionRect(t, "offset:20px 150px path('M 0 0 h 60') 30px / 0 0")
+	if long != short || !near(long.X, 130) {
+		t.Errorf("shorthand %v, longhands %v", short, long)
+	}
+	if r := motionRect(t, "offset-path:margin-box;offset-distance:60px"); !near(r.X, 100) || !near(r.Y, 100) {
+		t.Errorf("margin-box moved the box to %v", r)
 	}
 }
 
