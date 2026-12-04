@@ -154,7 +154,9 @@ func isMonolithicIn(f *Fragment, kind FragmentationKind) bool {
 		return true
 	}
 	if st.isMulticol() {
-		return true
+		// Columns that make several rows follow the pages: the rows are
+		// what a page break falls between (CSS Multi-column 1 section 9).
+		return !(kind == FragmentPages && f.pagedRows)
 	}
 	// A box with size containment lays out as if empty, so its pieces cannot
 	// be told apart across a break (observed in browsers; CSS Containment 2
@@ -310,8 +312,9 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 		y0    float64
 		avoid bool
 		depth int
+		abs   bool
 	}
-	stack := []frame{{root, 0, isAvoidInside(root, kind), 0}}
+	stack := []frame{{root, 0, isAvoidInside(root, kind), 0, false}}
 	for len(stack) > 0 {
 		cur := stack[len(stack)-1]
 		stack = stack[:len(stack)-1]
@@ -326,6 +329,24 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 				lines = append(lines, c)
 			case isInFlowBlock(c):
 				blocks = append(blocks, c)
+			}
+		}
+		if f.pagedRows {
+			// Each row of columns ends a page: the columns that did not fit
+			// the row go to the next one (CSS Multi-column 1 section 9).
+			var prev *Fragment
+			for _, c := range f.Children {
+				if c.Kind != FragColumn {
+					continue
+				}
+				if prev != nil && c.Y > prev.Y+fragEps {
+					p := BreakPoint{End: y0 + prev.Y + prev.H, Start: y0 + c.Y, Forced: true}
+					if names != nil {
+						p.name = names(f.Box)
+					}
+					fr.points = append(fr.points, p)
+				}
+				prev = c
 			}
 		}
 		// Between lines (class B).
@@ -448,7 +469,7 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 			fr.points = append(fr.points, p)
 		}
 		// Room below the last child (class C) and empty boxes.
-		if len(blocks) == 0 && len(lines) == 0 && f != root && f.H > 0 {
+		if len(blocks) == 0 && len(lines) == 0 && f != root && f.H > 0 && !cur.abs {
 			fr.rooms = append(fr.rooms, room{y0, y0 + f.H, cur.avoid})
 		} else {
 			bottom := math.Inf(-1)
@@ -464,7 +485,18 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 		}
 		for i := len(blocks) - 1; i >= 0; i-- {
 			c := blocks[i]
-			stack = append(stack, frame{c, y0 + c.Y, cur.avoid || isAvoidInside(c, kind), cur.depth + 1})
+			stack = append(stack, frame{c, y0 + c.Y, cur.avoid || isAvoidInside(c, kind), cur.depth + 1, cur.abs})
+		}
+		if kind == FragmentPages {
+			// An absolutely positioned box is fragmented along with the pages
+			// it spans: the breaks inside it cut the strip like the breaks of
+			// in-flow content (CSS Position 3 section 3.1 in a fragmented
+			// context; CSS Fragmentation 3 section 3).
+			for i := len(f.Children) - 1; i >= 0; i-- {
+				if c := f.Children[i]; c.Kind == FragBox && c.Box != nil && c.Box.Style.Position == PositionAbsolute {
+					stack = append(stack, frame{c, y0 + c.Y, isAvoidInside(c, kind), cur.depth + 1, true})
+				}
+			}
 		}
 	}
 	sort.SliceStable(fr.points, func(i, j int) bool {
@@ -667,11 +699,15 @@ type Cut struct {
 // gives, from the top of the strip until its end or maxN fragmentainers
 // (CSS Fragmentation 3 section 4.4). Past maxN the rest stays in the last.
 func (fr *Fragmenter) Slice(size func(i int) float64, maxN int) []Cut {
+	return fr.sliceFrom(0, size, maxN)
+}
+
+// sliceFrom is Slice for the part of the strip from offset start on.
+func (fr *Fragmenter) sliceFrom(start float64, size func(i int) float64, maxN int) []Cut {
 	if maxN <= 0 || maxN > maxFragmentainers {
 		maxN = maxFragmentainers
 	}
 	var cuts []Cut
-	start := 0.0
 	for i := 0; ; i++ {
 		cut, next, done := fr.Next(start, size(i), i >= maxN-1)
 		cuts = append(cuts, cut)
@@ -951,22 +987,28 @@ func (fr *Fragmenter) roomAt(y, start float64) (bool, BreakLevel) {
 // the strip fits in n fragmentainers without breaking a rule, up to limit.
 // It gives limit when nothing smaller works (CSS Multi-column 1 section 7).
 func (fr *Fragmenter) Balance(n int, limit float64) float64 {
-	if n <= 1 || fr.length <= 0 {
-		return math.Min(math.Max(fr.length, 0), limit)
+	return fr.balanceFrom(0, n, limit, false)
+}
+
+// balanceFrom is Balance for the part of the strip from offset start on.
+func (fr *Fragmenter) balanceFrom(start float64, n int, limit float64, rulesFirst bool) float64 {
+	length := fr.length - start
+	if n <= 1 || length <= 0 {
+		return math.Min(math.Max(length, 0), limit)
 	}
 	unit := 1.0 / 64
 	// The first guess shares the whole strip, trailing margin included, among
 	// the columns (observed in browsers); the fit test ignores that margin.
-	loU := math.Ceil((fr.length + fr.trail) / float64(n) / unit)
+	loU := math.Ceil((length + fr.trail) / float64(n) / unit)
 	if loU*unit > limit {
 		return limit
 	}
-	hiU := math.Ceil(math.Min(fr.length, limit) / unit)
+	hiU := math.Ceil(math.Min(length, limit) / unit)
 	if hiU < loU {
 		hiU = loU
 	}
 	fits := func(h float64, strict bool) bool {
-		cuts := fr.Slice(func(int) float64 { return h }, n+1)
+		cuts := fr.sliceFrom(start, func(int) float64 { return h }, n+1)
 		if len(cuts) > n {
 			return false
 		}
@@ -981,6 +1023,13 @@ func (fr *Fragmenter) Balance(n int, limit float64) float64 {
 	}
 	for _, strict := range [...]bool{true, false} {
 		if !fits(hiU*unit, strict) {
+			if strict && rulesFirst {
+				// Something has to break a rule however tall the columns are
+				// (an unbreakable block taller than they can be): they keep
+				// the height they have rather than shrink around the
+				// violation.
+				return math.Min(hiU*unit, limit)
+			}
 			continue
 		}
 		lo, hi := loU, hiU
@@ -991,6 +1040,9 @@ func (fr *Fragmenter) Balance(n int, limit float64) float64 {
 			} else {
 				lo = mid + 1
 			}
+		}
+		if start > 0 {
+			return lo * unit
 		}
 		return fr.stretchPastPushed(lo*unit, n, limit)
 	}
@@ -1118,7 +1170,7 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 		// An absolutely positioned box whose containing block is inside the
 		// columns is fragmented with them (CSS Position 3 section 3.1 in a
 		// fragmented context; CSS Multicol 1 section 4).
-		absPiece := kind == FragmentColumns && c.Kind == FragBox && c.Box != nil && c.Box.Style.Position == PositionAbsolute
+		absPiece := c.Kind == FragBox && c.Box != nil && c.Box.Style.Position == PositionAbsolute
 		if c.Kind != FragBox || c.Box == nil || c.Box.OutOfFlow && !floatPiece && !absPiece || c.H <= 0 || depth >= maxDepth || isMonolithicIn(c, kind) {
 			// A monolithic box taller than a fragmentainer shows on every
 			// one it reaches: it is whole, and the fragmentainer's clip

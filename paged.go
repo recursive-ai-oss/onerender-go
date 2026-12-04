@@ -139,23 +139,25 @@ func (p *Page) PaginateContext(ctx context.Context, opts PagedOptions) (*PagedDo
 	// The document keeps fragments past the page's next layout.
 	p.fpool.off = true
 	doc := &PagedDocument{p: p}
-	if p.rootBox == nil {
-		if err := p.LayoutContext(ctx); err != nil {
-			return doc, err
+	ps := newPagedState()
+	p.paged = ps
+	defer func() {
+		p.paged = nil
+		if p.rootBox != nil {
+			p.tree.dirty = true
+			p.rootBox.markDirty()
 		}
+	}()
+	if p.rootBox != nil {
+		p.markMulticolDirty()
+	} else if err := p.LayoutContext(ctx); err != nil {
+		return doc, err
 	}
 	if p.rootBox == nil {
 		return doc, nil
 	}
 	env := css.Environment{Print: p.opts.Print, Width: p.opts.Width, Height: p.opts.Height, DevicePixelRatio: p.opts.DevicePixelRatio, ReducedMotion: p.opts.ReducedMotion}
 	rules := collectPageRules(p.doc, env)
-	ps := newPagedState()
-	p.paged = ps
-	defer func() {
-		p.paged = nil
-		p.tree.dirty = true
-		p.rootBox.markDirty()
-	}()
 	// Page numbers and leader widths depend on the pagination they feed, so
 	// it runs again with the last values until they hold still.
 	for iter := 0; iter < 4; iter++ {
@@ -1274,4 +1276,27 @@ func borderStyleWord(v string) BorderStyle {
 		return BorderOutset
 	}
 	return BorderNone
+}
+
+// markMulticolDirty makes the multi-column containers of a layout made for
+// the screen lay out again: columns in paged media follow the pages, so the
+// screen's layout of them is not reused.
+func (p *Page) markMulticolDirty() {
+	stack := []*Box{p.rootBox}
+	budget := 1 << 20
+	marked := false
+	for len(stack) > 0 && budget > 0 {
+		b := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		budget--
+		if b.Style != nil && b.Style.isMulticol() {
+			b.markDirty()
+			marked = true
+			continue
+		}
+		stack = append(stack, b.Children...)
+	}
+	if marked {
+		p.tree.dirty = true
+	}
 }

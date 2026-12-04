@@ -140,6 +140,8 @@ type layoutCtx struct {
 	fonts  *fontSet
 	vw, vh float64
 	depth  int
+	// inCols counts the column strips being laid out.
+	inCols int
 	pend   [][]pendingPos // one list per open containing block, outermost first
 	// pieceBoxes are boxes made for the pieces of blocks split around column
 	// spanners while in a logical frame; they take their computed style back
