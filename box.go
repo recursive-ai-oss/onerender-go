@@ -62,7 +62,7 @@ type Box struct {
 	intr       intrinsicCache
 	// iintr is the intrinsic width of a box that has its own frame, as its
 	// container sees it; intr is the one in the box's own frame.
-	iintr    intrinsicCache
+	iintr    islandCache
 	cache    *layoutCache // made by the first layout of the box as a unit
 	cache2   *layoutCache // the layout before cache
 	pmk      uint32       // the fragment sweep that last visited the box
@@ -139,6 +139,16 @@ func (b *Box) markDirtyFlags() {
 // clean reports whether nothing below or at the box changed since it was
 // last laid out.
 func (b *Box) clean() bool { return !b.dirty && !b.sub }
+
+// islandCache is an intrinsic width of a box with its own frame. It also
+// records the viewport and the container's flow it was measured in: the room such a box gets along its
+// container's block axis can be the initial containing block's.
+type islandCache struct {
+	intrinsicCache
+	vw, vh float64
+	// fl is the flow of the container's frame the width is measured in.
+	fl physicalFlow
+}
 
 type intrinsicCache struct {
 	valid    bool

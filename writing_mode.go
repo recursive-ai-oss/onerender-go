@@ -168,9 +168,7 @@ func enterFrame(root *Box, m WritingMode, list []swapRec) []swapRec {
 		if b != root && b.phys.WritingMode != m {
 			continue
 		}
-		for _, ch := range b.Children {
-			stack = append(stack, ch)
-		}
+		stack = append(stack, b.Children...)
 		if b.marker != nil {
 			stack = append(stack, b.marker)
 		}
@@ -357,6 +355,8 @@ func (c *layoutCtx) islandLayout(b *Box, in flowIn) *Fragment {
 		}
 		if in.cbHDef {
 			room = in.cbH
+		} else {
+			c.p.islandVP = true
 		}
 		in2 = flowIn{cbX: 0, cbW: room, cbH: in.cbW, forceNewBFC: true, shrink: true, dir: in.dir,
 			fixedW: in.fixedH, hasFixedW: in.hasFixedH, fixedH: in.fixedW, hasFixedH: in.hasFixedW}
@@ -406,6 +406,7 @@ func (c *layoutCtx) layoutIsland(b *Box, in flowIn) blockOut {
 // another frame: its physical width does not depend on the room it is given
 // in the container's inline direction.
 func (c *layoutCtx) islandIntrinsic(b *Box) float64 {
+	c.p.islandVP = true
 	in := flowIn{bfc: c.p.fpool.getBFC(), cbW: c.vw, cbH: c.vh, shrink: true}
 	if c.frame.Vertical() {
 		in.cbW, in.cbH = c.vh, c.vw

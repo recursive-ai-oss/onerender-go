@@ -98,7 +98,10 @@ type Page struct {
 	rootBox              *Box
 	// vlog is the root's fragment in its logical frame when its writing mode
 	// is vertical (see paged_vertical.go).
-	vlog     *vlogRoot
+	vlog *vlogRoot
+	// islandVP says a box of the other axis took its room from the viewport,
+	// so a resize has to lay such boxes out again.
+	islandVP bool
 	boxOf    []*Box
 	rebuilds []*Box
 	limits   Limits

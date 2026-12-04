@@ -128,8 +128,28 @@ func (p *Page) SetViewport(w, h float64) {
 	}
 	if p.rootBox != nil {
 		p.rootBox.markDirty()
+		if p.islandVP {
+			p.markViewportIslands()
+		}
 	}
 	p.tree.dirty = true
+}
+
+// markViewportIslands marks the boxes whose writing mode differs in flow from
+// their container's. Their intrinsic widths, and the room they get along the
+// container's block axis when its height is not known, come from the initial
+// containing block (CSS Writing Modes 4 section 7.3), which a resize changes;
+// marking them reaches the intrinsic sizes of the boxes above.
+func (p *Page) markViewportIslands() {
+	stack := []*Box{p.rootBox}
+	for len(stack) > 0 {
+		b := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if b.Parent != nil && b.Style != nil && b.Parent.Style != nil && b.Style.WritingMode.flow() != b.Parent.Style.WritingMode.flow() {
+			b.markDirty()
+		}
+		stack = append(stack, b.Children...)
+	}
 }
 
 // styleOf returns the typed style of element n, whose styled parent is

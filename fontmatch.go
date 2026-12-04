@@ -609,6 +609,9 @@ type fontMetrics struct {
 	underlinePos, underlineThick float64
 	zeroAdvance                  float64
 	spaceAdvance                 float64
+	// under says ascent and descent were swapped for a frame that puts the
+	// font's under side first (see layoutCtx.metricsFor).
+	under bool
 }
 
 // metrics returns the metrics of the chain's primary face at size px. As

@@ -648,7 +648,14 @@ var cutScratchPool = sync.Pool{New: func() any { return new(cutScratch) }}
 // metricsFor returns the line-relevant metrics of a style's primary font.
 func (c *layoutCtx) metricsFor(st *Style) fontMetrics {
 	chain := c.fonts.resolve(st)
-	return chain.metrics(st.FontSize)
+	m := chain.metrics(st.FontSize)
+	if c.frame.flow() == flowVLR {
+		// In vertical-lr the frame's block start is on the left, the side
+		// where descenders go, so a line is laid out with the font's under
+		// side first (CSS Writing Modes 4 section 6.2).
+		m.ascent, m.descent, m.under = m.descent, m.ascent, true
+	}
+	return m
 }
 
 // lineHeightOf returns the used line-height of a style given its metrics.
