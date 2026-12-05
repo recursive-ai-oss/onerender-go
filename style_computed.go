@@ -143,6 +143,8 @@ func parseComputedWith(st *Style, cs *onehtml.ComputedStyle, get func(string) st
 	rp := asciiLower(get("ruby-position"))
 	st.RubyUnder = hasWord(rp, "under") && !hasWord(rp, "alternate")
 	st.RubyStart = asciiLower(trimSpace(get("ruby-align"))) == "start"
+	st.RubyBetween = asciiLower(trimSpace(get("ruby-align"))) == "space-between"
+	st.RubyOverhangNone = asciiLower(trimSpace(get("ruby-overhang"))) == "none"
 	{
 		// The text-box shorthand reaches us unexpanded.
 		sht, she := parseTextBox(get("text-box"))

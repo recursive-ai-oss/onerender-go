@@ -183,6 +183,12 @@ func eqStyle(a, b *Style) bool {
 	if a.RubyStart != b.RubyStart {
 		return false
 	}
+	if a.RubyBetween != b.RubyBetween {
+		return false
+	}
+	if a.RubyOverhangNone != b.RubyOverhangNone {
+		return false
+	}
 	if a.TextSpacingTrim != b.TextSpacingTrim {
 		return false
 	}

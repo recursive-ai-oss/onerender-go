@@ -821,6 +821,25 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 	if haveBase {
 		boxFrag.hasBase, boxFrag.baseline, boxFrag.lastBase = true, firstBase, lastBase
 	}
+	if st.Display == DisplayRuby && !st.WritingMode.Vertical() {
+		// A ruby container is an inline box: its box is the content area of
+		// its font, not the line height around it (CSS Ruby 1 section 3.1;
+		// observed in browsers: 22 high for 20px text at line-height 1.2).
+		m := c.metricsFor(st)
+		if ca := m.ascent + m.descent; math.Abs(boxFrag.H-ca) > 0.01 && e.bpV() == 0 {
+			// Half-leading rounds down (22px content area in a 23px line
+			// starts at the line's top).
+			hl := math.Floor((boxFrag.H - ca) / 2)
+			for _, k := range boxFrag.Children {
+				k.Y -= hl
+			}
+			boxFrag.H = ca
+			if boxFrag.hasBase {
+				boxFrag.baseline -= hl
+				boxFrag.lastBase -= hl
+			}
+		}
+	}
 	if st.Display == DisplayRuby {
 		rubyReach(boxFrag)
 	}
@@ -1408,6 +1427,11 @@ func (c *layoutCtx) placeRubyColumn(f *Fragment) float64 {
 		} else if baseSeen {
 			hu += k.H
 		}
+		if isRT(k) && baseSeen {
+			// Annotations under the base reach 1px into it (observed in
+			// browsers).
+			k.absY--
+		}
 	}
 	if !baseSeen {
 		return 0
@@ -1415,16 +1439,38 @@ func (c *layoutCtx) placeRubyColumn(f *Fragment) float64 {
 	for _, k := range f.Children[nOver:] {
 		k.absY -= ho
 	}
-	cur := f.Children[nOver].absY + 1
+	// The annotation's baseline-side edge reaches into the base by what the
+	// base's content area holds above 0.8em (observed in browsers: 2px at
+	// 20px Liberation Sans, none for Ahem whose ascent is 0.8em, and 1px at
+	// 16px; fonts differ by a pixel or two at large sizes).
+	overlap := 1.0
+	if bm := c.metricsFor(f.Children[nOver].Box.Style); f.Children[nOver].Box != nil {
+		overlap = math.Max(0, math.Round(bm.ascent-0.8*f.Children[nOver].Box.Style.FontSize))
+	}
+	cur := f.Children[nOver].absY + overlap
 	for i := nOver - 1; i >= 0; i-- {
 		cur -= f.Children[i].H
 		f.Children[i].absY = cur
 	}
 	if ho > 0 {
-		f.rubyOver = ho - 1
+		// The line is grown by the annotation's em height, not its content
+		// area, when the font's content area is more than a pixel taller
+		// than the em (observed in browsers: 17px of growth for 20px
+		// annotations over 20px text, with 22px high annotations).
+		free := 0.0
+		for _, k := range f.Children[:nOver] {
+			if d := k.H - k.Box.Style.FontSize; d > 1 {
+				free += d
+			}
+		}
+		f.rubyOver = ho - overlap - free
+	}
+	flowH := ho + hu
+	if hu > 0 {
+		hu--
 	}
 	f.rubyUnder = hu
-	return ho + hu
+	return flowH
 }
 
 // rubyReach finds how far the annotations of a ruby container's columns reach

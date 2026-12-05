@@ -163,7 +163,7 @@ func TestRubyColumnsPairBasesWithAnnotations(t *testing.T) {
 		if !(t2.X > t1.X+t1.W-0.01) {
 			t.Errorf("%s: annotations at %v and %v, want them side by side", tc.pos, t1, t2)
 		}
-		if tc.over && t1.Y >= r.Y || !tc.over && t1.Y < r.Y+r.H-1 {
+		if tc.over && t1.Y >= r.Y || !tc.over && t1.Y < r.Y+r.H-2 {
 			t.Errorf("%s: annotation %v against ruby %v", tc.pos, t1, r)
 		}
 	}

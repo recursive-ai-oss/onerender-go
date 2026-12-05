@@ -36,6 +36,7 @@ type item struct {
 	pieces []*piece
 	// atomic
 	afrag    *Fragment
+	ovDone   bool    // ruby overhang already applied
 	aw, ah   float64 // margin box
 	aml, amt float64
 	abase    float64 // baseline distance from the margin box top
@@ -737,6 +738,7 @@ func (c *layoutCtx) buildAtoms(pa *para) {
 		}
 		pa.atoms[k].level = lv
 	}
+	c.rubyOverhang(pa)
 	// A break opportunity before an atom needs the previous atom to end at it.
 	for k := range pa.atoms {
 		a := &pa.atoms[k]
@@ -1619,4 +1621,112 @@ func lineHasNoFloats(pa *para, i, end int) bool {
 		}
 	}
 	return true
+}
+
+// rubyOverhang lets the annotations of a ruby that are wider than their bases
+// overhang the text beside the ruby: on each side by at most half the
+// annotation's font size, at most half the width of the adjacent text (the
+// text box next to the ruby, empty at a line's edge), and at most half the
+// excess of the annotation over its base (CSS Ruby 1 section 4.3; the limits
+// observed in browsers). The ruby's box shrinks by what overhangs and its
+// columns move left by the overhang at the start.
+func (c *layoutCtx) rubyOverhang(pa *para) {
+	for k := range pa.atoms {
+		a := &pa.atoms[k]
+		if a.kind != aAtomic {
+			continue
+		}
+		it := &pa.items[a.item]
+		if it.box == nil || it.box.Style.Display != DisplayRuby || it.box.Style.WritingMode.Vertical() || it.box.Style.RubyBetween || it.afrag == nil || it.ovDone {
+			continue
+		}
+		f := it.afrag
+		first, last := rubyEndColumns(f)
+		if first == nil {
+			continue
+		}
+		none := it.box.Style.RubyOverhangNone
+		side := func(col *Fragment, dir int) float64 {
+			rtW, baseW, fs := rubyColumnWidths(col)
+			if rtW <= baseW || baseW <= 1e-6 || fs <= 0 {
+				return 0
+			}
+			room := math.Min(fs/2, (rtW-baseW)/2)
+			nb := 0.0
+			for j := k + dir; j >= 0 && j < len(pa.atoms); j += dir {
+				b := &pa.atoms[j]
+				if b.kind == aOpen || b.kind == aClose {
+					continue
+				}
+				if b.kind != aText {
+					break
+				}
+				if none {
+					if dir < 0 {
+						nb = 2 * b.trail
+					} else if b.s < len(pa.ps) && pa.ps[b.s] == ' ' {
+						nb = 2 * c.metricsFor(pa.items[b.item].st).spaceAdvance
+					}
+					break
+				}
+				for m := j; m >= 0 && m < len(pa.atoms) && pa.atoms[m].kind == aText && pa.atoms[m].item == b.item; m += dir {
+					nb += pa.atoms[m].w
+				}
+				break
+			}
+			return math.Min(room, nb/2)
+		}
+		l, r := side(first, -1), side(last, 1)
+		if l+r <= 0 {
+			continue
+		}
+		it.ovDone = true
+		f.W -= l + r
+		it.aw -= l + r
+		a.w -= l + r
+		for _, ln := range f.Children {
+			ln.X -= l
+		}
+	}
+}
+
+// rubyEndColumns returns the first and last column of a ruby container's
+// fragment, nil when it has none.
+func rubyEndColumns(f *Fragment) (first, last *Fragment) {
+	for _, ln := range f.Children {
+		for _, g := range ln.Children {
+			if g.Box != nil && g.Box.rubyCol {
+				if first == nil {
+					first = g
+				}
+				last = g
+			}
+		}
+	}
+	return
+}
+
+// rubyColumnWidths returns the widest annotation's text width, the base's
+// text width and the annotation's font size for a ruby column.
+func rubyColumnWidths(col *Fragment) (rtW, baseW, fs float64) {
+	text := func(b *Fragment) float64 {
+		w := 0.0
+		for _, ln := range b.Children {
+			w = math.Max(w, ln.contW)
+		}
+		return w
+	}
+	for _, g := range col.Children {
+		if g.Box == nil {
+			continue
+		}
+		if g.Box.Style.Display == DisplayRubyText {
+			if w := text(g); w > rtW {
+				rtW, fs = w, g.Box.Style.FontSize
+			}
+		} else if w := text(g); w > baseW {
+			baseW = w
+		}
+	}
+	return
 }

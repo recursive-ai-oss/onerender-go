@@ -141,3 +141,57 @@ func TestRubyTextOutsideRuby(t *testing.T) {
 		t.Errorf("annotation in rtc is %v tall, want full-size inline text", h)
 	}
 }
+
+// A ruby is an inline box as tall as its font's content area, and an
+// annotation wider than its base overhangs the text beside it by at most
+// half its font size and half that text (CSS Ruby 1 section 4.3).
+func TestRubyBoxAndOverhang(t *testing.T) {
+	p := newTestPage(t, `<style>body{margin:0;font:20px/24px Liberation Sans}</style><div id=d>aa <ruby id=r>b<rt id=t style="font-size:40px">XYZ</rt></ruby> cc</div><div id=e><ruby id=r2>b<rt id=t2 style="font-size:40px">XYZ</rt></ruby>|</div>`, 600, 400)
+	if r := rectOf(t, p, "r"); r.H != 22 {
+		t.Errorf("ruby height %v, want the 22px content area", r.H)
+	}
+	r, rt := rectOf(t, p, "r"), rectOf(t, p, "t")
+	if left := r.X - rt.X; left < 13 || left > 14.5 {
+		t.Errorf("left overhang %v, want half of the text before the ruby (13.9)", left)
+	}
+	if rt.W-r.W < 25 {
+		t.Errorf("ruby %v narrower than its annotation %v by %v, want both overhangs taken off", r.W, rt.W, rt.W-r.W)
+	}
+	// At a line's edge nothing overhangs; the text after is one bar.
+	r2, rt2 := rectOf(t, p, "r2"), rectOf(t, p, "t2")
+	if r2.X != rt2.X || rt2.W-r2.W < 2 || rt2.W-r2.W > 3 {
+		t.Errorf("edge ruby %v annotation %v, want only half the bar to overhang on the right", r2, rt2)
+	}
+}
+
+// A second annotation after a base's own gets a column with an empty base.
+func TestRubySecondAnnotationHasEmptyBase(t *testing.T) {
+	p := newTestPage(t, `<style>body{margin:0;font:20px/24px Liberation Sans}</style><div><ruby id=r>ab<rt id=t1>x</rt><rt id=t2>y</rt></ruby></div>`, 400, 200)
+	t1, t2 := rectOf(t, p, "t1"), rectOf(t, p, "t2")
+	if t2.X < t1.X+t1.W-0.01 || t1.Y != t2.Y {
+		t.Errorf("annotations %v and %v, want side by side on one row", t1, t2)
+	}
+}
+
+// In vertical-lr the room for marks goes on the side they are drawn: marks on
+// the right leave the text at the block's left edge, marks on the left push
+// it right.
+func TestEmphasisRoomVerticalLr(t *testing.T) {
+	gap := func(pos string) float64 {
+		p := newTestPage(t, `<body style="margin:0"><p id=p style="writing-mode:vertical-lr;margin:0;font:20px/1 Liberation Sans;text-emphasis:filled circle;text-emphasis-position:`+pos+`">ab</p></body>`, 300, 300)
+		l := NewDisplayList()
+		if err := p.Paint(l, PaintOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		for _, it := range l.All() {
+			if it.Kind == ItemGlyphRun {
+				return it.Root.X - rectOf(t, p, "p").X
+			}
+		}
+		t.Fatal("no text")
+		return 0
+	}
+	if r, l := gap("over right"), gap("over left"); l-r < 8 {
+		t.Errorf("text offset with marks right %v, left %v; want about one mark height more with marks left", r, l)
+	}
+}
