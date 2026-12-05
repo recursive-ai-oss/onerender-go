@@ -285,6 +285,16 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 		ovx, ovy = OverflowVisible, OverflowVisible
 	}
 	room := barRoomFor(st, ovy, bars, c.p.opts.Scrollbars)
+	if cc := c.p.control(b.Node); cc != nil && cc.kind == ckSelectMenu && b.Kind == BoxBlock && !c.p.appearanceNone(b.Node) {
+		// The label of a drop-down sits in an inner block with four pixels of
+		// padding before it (observed in browsers); the arrow takes the room
+		// on the other side.
+		if st.Direction == DirectionRTL {
+			room.r += selectLabelInset
+		} else {
+			room.l += selectLabelInset
+		}
+	}
 	contentW := math.Max(0, bw-e.bpH()-room.l-room.r)
 	// The rendered legend of a fieldset sits in the block-start border and
 	// pushes the content down when it is taller than the border (HTML

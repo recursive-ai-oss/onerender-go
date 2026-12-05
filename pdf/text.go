@@ -137,6 +137,17 @@ func (e *emitter) text(i int, it *onerender.Item) {
 		}
 		e.c.raw(">>> BDC\n")
 	}
+	// A face synthesised as bold is filled and stroked in the text colour, the
+	// stroke as wide as the outline grows; one synthesised as italic leans
+	// right about the baseline through the text matrix (the same synthesis the
+	// raster backend draws).
+	if r.SynthBold {
+		e.q()
+		e.setStroke(r.Color)
+		e.c.op("w", synthBoldGrowth(r.Size))
+		e.c.op("Tr", 2)
+	}
+	slant := r.SynthSlant
 	e.c.raw("BT\n")
 	e.c.name(name)
 	e.c.num(r.Size)
@@ -148,12 +159,12 @@ func (e *emitter) text(i int, it *onerender.Item) {
 			if g == 0 {
 				continue
 			}
-			e.c.op("Tm", 1, 0, 0, -1, ox+xs[k], oy+ys[k])
+			e.c.op("Tm", 1, 0, slant, -1, ox+xs[k], oy+ys[k])
 			e.c.hexString([]byte{byte(e.w.fonts.code(f, g, texts[k]) >> 8), byte(e.w.fonts.code(f, g, texts[k]))})
 			e.c.raw(" Tj\n")
 		}
 	} else {
-		e.c.op("Tm", 1, 0, 0, -1, ox+xs[0], oy)
+		e.c.op("Tm", 1, 0, slant, -1, ox+xs[0], oy)
 		cur := xs[0]
 		e.c.raw("[")
 		open := false
@@ -183,6 +194,9 @@ func (e *emitter) text(i int, it *onerender.Item) {
 		e.c.raw("] TJ\n")
 	}
 	e.c.raw("ET\n")
+	if r.SynthBold {
+		e.bigQ()
+	}
 	if actual {
 		e.c.raw("EMC\n")
 	}
@@ -194,4 +208,12 @@ func (e *emitter) text(i int, it *onerender.Item) {
 func hexWord(u uint16) string {
 	const h = "0123456789ABCDEF"
 	return string([]byte{h[u>>12], h[(u>>8)&15], h[(u>>4)&15], h[u&15]})
+}
+
+// synthBoldGrowth is the total a synthesised bold adds to the width of a
+// stroke at a font size: a twenty-fourth of the size at 9 and below, a
+// thirty-second at 36 and above, between them in proportion.
+func synthBoldGrowth(size float64) float64 {
+	t := math.Min(1, math.Max(0, (size-9)/27))
+	return size * (1.0/24 + t*(1.0/32-1.0/24))
 }

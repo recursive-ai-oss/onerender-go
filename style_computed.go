@@ -138,7 +138,11 @@ func parseComputedWith(st *Style, cs *onehtml.ComputedStyle, get func(string) st
 	st.FontCaps = parseFontCaps(vget("font-variant-caps"))
 	st.TextSpacingTrim = parseSpacingTrim(get("text-spacing-trim"))
 	st.Emph = emphasisFromLonghands(get, st.WritingMode.Vertical())
-	st.RubyUnder = hasWord(asciiLower(get("ruby-position")), "under")
+	// Browsers draw annotations under the base only for plain under:
+	// alternate and inter-character fall back to over.
+	rp := asciiLower(get("ruby-position"))
+	st.RubyUnder = hasWord(rp, "under") && !hasWord(rp, "alternate")
+	st.RubyStart = asciiLower(trimSpace(get("ruby-align"))) == "start"
 	{
 		// The text-box shorthand reaches us unexpanded.
 		sht, she := parseTextBox(get("text-box"))

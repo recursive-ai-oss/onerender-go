@@ -909,9 +909,13 @@ func rubyColumns(a *Box, kids []*Box) []*Box {
 			flush()
 		}
 		if k.Anonymous && k.Style != nil {
-			// A base narrower than its annotation is centred (ruby-align:
-			// space-around, for the short bases that matter).
+			// A base narrower than its annotation is centred, or starts at
+			// the column's start with ruby-align: start (browsers treat
+			// space-around and space-between like center).
 			k.Style.TextAlign = TextAlignCenter
+			if a.Style.RubyStart {
+				k.Style.TextAlign = TextAlignStart
+			}
 		}
 		bases = append(bases, k)
 	}

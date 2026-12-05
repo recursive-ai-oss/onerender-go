@@ -41,6 +41,7 @@ func (p *Page) loadDocument(doc *onehtml.Document, opts ...onehtml.StyleOption) 
 	}
 	oldForms, oldDOM, oldDoc := p.forms, p.nodeDOM, p.doc
 	p.tree = newTree(p.limits, p.note)
+	p.scrollGroups = nil
 	// The tree holds about a node per DOM node; making room once avoids
 	// copying the arrays while they double.
 	p.tree.nodes = slices.Grow(p.tree.nodes, min(doc.Len(), p.tree.lim.MaxTreeNodes))
@@ -209,6 +210,17 @@ func (p *Page) styleFrom(n onehtml.Node, cs *onehtml.ComputedStyle, parent NodeI
 		st.TextAutospace = ps.TextAutospace
 	}
 	st.Emph = emphasisOf(cs, ps, st.WritingMode.Vertical())
+	if st.WritingMode.Vertical() {
+		// With vertical lines the marks go to the side that left or right
+		// names (right by default), whichever of over and under is written
+		// (CSS Text Decoration 4 section 3.2; observed in browsers). The
+		// layout's over side is the right one, except in sideways-lr where
+		// the line's over side is the left.
+		st.Emph.Under = st.Emph.Left
+		if st.WritingMode == WritingModeSidewaysLr {
+			st.Emph.Under = !st.Emph.Left
+		}
+	}
 	fixLineHeightNumber(st, cs, ps, p.styles, n)
 	if p.dropDep {
 		fixMathFontSize(st, cs, ps, p.styles, n, true)
@@ -229,6 +241,11 @@ func (p *Page) styleFrom(n onehtml.Node, cs *onehtml.ComputedStyle, parent NodeI
 	fixFlexBasis(st, cs, p.opts.Width, p.opts.Height)
 	applyHints(st, n, p.styles, p.opts.DevicePixelRatio)
 	applyNative(st, cs, n, p.styles)
+	if st.Display == DisplayRubyText && (ps == nil || ps.Display != DisplayRuby) {
+		// An annotation outside a ruby container, in an rtc for one, is
+		// ordinary inline text (observed in browsers).
+		st.Display = DisplayInline
+	}
 	if st.Display == DisplayRubyText && ps != nil {
 		// A ruby annotation is set at half the size of its base and centred
 		// over it (CSS Ruby 1 section 3.1; browsers' default sheets).
@@ -240,6 +257,14 @@ func (p *Page) styleFrom(n onehtml.Node, cs *onehtml.ComputedStyle, parent NodeI
 		}
 		if !authorSets(p.styles, n, propIs("text-align")) {
 			st.TextAlign = TextAlignCenter
+			if st.RubyStart {
+				st.TextAlign = TextAlignStart
+			}
+		}
+		if !authorSets(p.styles, n, propIs("line-height")) {
+			// Browsers' default sheets give annotations line-height:
+			// normal whatever the base's line height is.
+			st.LineHeightNormal, st.LineHeightNumber, st.LineHeight = true, 0, 0
 		}
 	}
 	fixWebkitAlign(st, cs, ps, p.styles, n)

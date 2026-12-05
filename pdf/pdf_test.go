@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"encoding/binary"
 	"errors"
+	"os"
 	"strings"
 	"testing"
 	"time"
@@ -516,5 +517,29 @@ func TestSubsetKeepsHighComponentGlyphs(t *testing.T) {
 	_, b, _ := render(t, html, Options{Profile: PDFA2a, Metadata: Metadata{Title: "P"}})
 	if n := fontPrograms(t, b); n != 3 {
 		t.Errorf("%d embedded programs, want 3", n)
+	}
+}
+
+// A face standing in for bold is filled and stroked, and one standing in for
+// italic leans through the text matrix; a family with the real faces is
+// written plainly.
+func TestSyntheticStylesInContent(t *testing.T) {
+	font, err := os.ReadFile("../defaultfonts/LiberationSans-Regular.ttf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	res := func(u string) ([]byte, bool) { return font, u == "/only.ttf" }
+	page := func(css string) string {
+		_, b, _ := render(t, `<style>@font-face{font-family:Only;src:url(/only.ttf)}body{font:20px Only}</style><p style="`+css+`">Hi`, Options{Uncompressed: true, Resources: res})
+		return string(b)
+	}
+	if !strings.Contains(page("font-weight:bold"), "\n2 Tr\n") {
+		t.Error("synthetic bold is not stroked")
+	}
+	if strings.Contains(page("font-weight:bold;font-synthesis:none"), " Tr\n") {
+		t.Error("font-synthesis: none still stroked the text")
+	}
+	if !strings.Contains(page("font-style:italic"), "1 0 0.25 -1 ") {
+		t.Error("synthetic italic does not lean the text matrix")
 	}
 }

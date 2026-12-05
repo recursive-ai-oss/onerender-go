@@ -510,7 +510,7 @@ func (v Position) String() string {
 	return "Position(" + strconv.FormatInt(int64(v), 10) + ")"
 }
 
-var pseudoNames = [...]string{"none", "before", "after", "marker"}
+var pseudoNames = [...]string{"none", "before", "after", "marker", "scroll-marker-group", "scroll-marker"}
 
 // String returns the keyword the value stands for, as CSS or the DOM spells it,
 // or Pseudo(n) for a value outside the enumeration.
