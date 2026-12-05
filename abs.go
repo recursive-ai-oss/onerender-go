@@ -11,7 +11,33 @@ func (c *layoutCtx) resolveAbs(list []pendingPos, cbBox *Box, cbFrag *Fragment, 
 	if cbBox != nil {
 		dir = cbBox.Style.Direction
 	}
-	for _, pd := range list {
+	var last map[*Box]int
+	if len(list) > 16 {
+		last = make(map[*Box]int, len(list))
+		for i := range list {
+			last[list[i].box] = i
+		}
+	}
+	for i, pd := range list {
+		// Measuring passes over a subtree register its positioned boxes
+		// again each time; only the last registration is the one of the
+		// layout that stays.
+		if last != nil {
+			if last[pd.box] != i {
+				continue
+			}
+		} else {
+			stale := false
+			for _, q := range list[i+1:] {
+				if q.box == pd.box {
+					stale = true
+					break
+				}
+			}
+			if stale {
+				continue
+			}
+		}
 		c.placeAbs(pd, cbFrag, cb, dir)
 	}
 }
@@ -141,6 +167,14 @@ func (c *layoutCtx) placeAbs(pd pendingPos, cbFrag *Fragment, cb Rect, cbDir Dir
 		// section 5.5, semi-replaced elements; observed in browsers).
 		fixed := math.Max(availW-e.ml-e.mr, 0)
 		fin.hasFixedW, fin.fixedW = true, fixed
+	}
+	if tAuto && bAuto && pd.sy.set && pd.sy.frac == 0.5 && b.Kind != BoxReplaced && b.Style.WritingMode.Vertical() != c.frame.Vertical() {
+		// The inline axis of a box in the other writing mode runs along the
+		// container's block axis. Centred on a static position it can use
+		// the room on both sides of that position, which is twice the
+		// smaller side (observed in browsers).
+		mid := staticY + pd.sy.size/2 - cb.Y
+			fin.cbH = math.Max(0, 2*math.Min(mid, cbH-mid))
 	}
 	var out blockOut
 	if b.Kind == BoxReplaced {

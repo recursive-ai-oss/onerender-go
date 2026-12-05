@@ -38,3 +38,15 @@ func TestJustifySelfLeftIsPhysicalInARightToLeftGrid(t *testing.T) {
 		t.Errorf("x = %v, want 0", r.X)
 	}
 }
+
+func TestCenteredVerticalAbsoluteBoxUsesRoomOnBothSides(t *testing.T) {
+	// A box in a vertical writing mode, centred on its static position in a
+	// row flex container, has the room on both sides of the centre as its
+	// inline size, and the measuring passes of the container leave no copies
+	// of it behind.
+	p := newTestPage(t, `<style>body{margin:0}#cb{position:relative;width:100px;height:100px;display:flex;flex-direction:column}
+#cb>div{flex-grow:1}#f{display:flex;align-items:center}
+span{display:inline-block;inline-size:50px;block-size:10px}</style>
+<div id=cb><div id=f style="margin:10px;width:100px"><div id=a style="position:absolute;left:0;width:100px;writing-mode:vertical-rl"><span></span> <span></span></div></div><div style="width:100px"></div></div>`, 800, 600)
+	wantRect(t, p, "a", 0, 0, 100, 60)
+}
