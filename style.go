@@ -568,8 +568,12 @@ type Style struct {
 	ListStylePosition ListStylePosition
 	ListStyleType     string
 	Isolation         bool
-	ClipPath          string
-	Contain           Containment
+	// SVGOverflowShown is set on an svg element whose author style says
+	// overflow: visible; without one the element clips to its viewport
+	// (SVG 2 section 8.8.2), which the cascade's sheet does not state.
+	SVGOverflowShown bool
+	ClipPath         string
+	Contain          Containment
 	// ScrollbarWidth and ScrollbarGutter are the scrollbar-width and
 	// scrollbar-gutter values; ContainsFixed marks a box that is the
 	// containing block of fixed-position descendants (filter, will-change,

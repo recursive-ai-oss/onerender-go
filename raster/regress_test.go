@@ -177,3 +177,28 @@ func TestListMarkerFollowsFirstLine(t *testing.T) {
 		t.Errorf("bullet drawn above its line at (26,12): %v", c)
 	}
 }
+
+// An inline svg with overflow: visible draws what lies outside its viewport,
+// and the viewBox mapping stays where it was.
+func TestInlineSVGOverflowVisible(t *testing.T) {
+	at := renderPage(t, `<body style="margin:0"><svg style="position:absolute;left:20px;top:20px;overflow:visible" width="50" height="50" viewBox="0 0 25 25"><rect x="-5" y="-5" width="10" height="10" fill="#000"/></svg><svg style="position:absolute;left:20px;top:80px" width="50" height="50"><rect x="-5" y="-5" width="10" height="10" fill="#000"/></svg>`, 120, 140, render.Options{})
+	black := color.NRGBA{0, 0, 0, 255}
+	white := color.NRGBA{255, 255, 255, 255}
+	// viewBox scale 2: the square spans -10..10 around the svg origin.
+	want(t, "spill above and left", at(15, 15), black)
+	want(t, "inside", at(25, 25), black)
+	want(t, "past the square", at(35, 35), white)
+	want(t, "clipped by default", at(15, 75), white)
+	want(t, "default keeps the inside", at(22, 82), black)
+}
+
+// An outline around a box with a stroked border-shape grows from the
+// stroke's outer edge, which lies half a border width outside the path.
+func TestOutlineFollowsBorderShape(t *testing.T) {
+	at := renderPage(t, `<body style="margin:0"><div style="margin:20px;width:100px;height:40px;box-sizing:border-box;border:10px solid green;outline:solid 2px blue;border-shape:inset(0 round 10px)"></div>`, 160, 80, render.Options{})
+	// The path is the half-border box, 5px in; the border's outer edge is
+	// the border box at x=20, and the outline covers 18..20.
+	want(t, "outline on the left edge", at(19, 40), color.NRGBA{0, 0, 255, 255})
+	want(t, "outside the outline", at(17, 40), color.NRGBA{255, 255, 255, 255})
+	want(t, "border inside", at(21, 40), color.NRGBA{0, 128, 0, 255})
+}

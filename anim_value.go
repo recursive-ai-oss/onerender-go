@@ -347,6 +347,36 @@ func parseLP(s string, u unitCtx) (lp, bool) {
 	return lp{v.px, v.pct, v.hp}, true
 }
 
+// mixMathLengths interpolates two length-percentages of which at least one is
+// a min(), max() or clamp() that needs a percentage basis. Such a value is not
+// a sum of px and a percentage, so the mix is written as a weighted sum of the
+// two values, which resolves against the basis later (CSS Values 4 section
+// 10.9, observed in browsers). ok1 and ok2 say which side is a plain sum.
+func mixMathLengths(a, b string, t float64, ok1, ok2 bool) (string, bool) {
+	a, b = trimSpace(a), trimSpace(b)
+	operand := func(s string, plain bool) (string, bool) {
+		if indexOf(s, "%") < 0 && !plain {
+			return "", false
+		}
+		if _, ok := ParseLength(s); !ok {
+			return "", false
+		}
+		return s, true
+	}
+	x, okx := operand(a, ok1)
+	y, oky := operand(b, ok2)
+	if !okx || !oky {
+		return "", false
+	}
+	if t == 0 {
+		return x, true
+	}
+	if t == 1 {
+		return y, true
+	}
+	return "calc(" + fmtNum(1-t) + " * " + x + " + " + fmtNum(t) + " * " + y + ")", true
+}
+
 func mixLP(a, b lp, t float64) lp {
 	return lp{lerp(a.px, b.px, t), lerp(a.pct, b.pct, t), a.hp || b.hp}
 }
@@ -810,7 +840,7 @@ func mixValues(name, a, b string, t float64, c animCtx) (string, bool) {
 		x, ok1 := parseLP(a, c.u)
 		y, ok2 := parseLP(b, c.u)
 		if !ok1 || !ok2 {
-			return "", false
+			return mixMathLengths(a, b, t, ok1, ok2)
 		}
 		if t == 1 {
 			return y.String(), true

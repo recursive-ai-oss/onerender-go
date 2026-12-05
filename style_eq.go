@@ -325,6 +325,9 @@ func eqStyle(a, b *Style) bool {
 	if a.Isolation != b.Isolation {
 		return false
 	}
+	if a.SVGOverflowShown != b.SVGOverflowShown {
+		return false
+	}
 	if a.ClipPath != b.ClipPath {
 		return false
 	}

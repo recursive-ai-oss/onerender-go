@@ -307,13 +307,28 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 			le := resolveEdges(legend.Style, contentW)
 			lo := c.layoutBlock(legend, flowIn{bfc: &bfcState{}, cbX: 0, cbW: contentW, cbH: 0, shrink: true, dir: st.Direction})
 			legendFrag = lo.frag
-			lh := legendFrag.H + le.mt + le.mb
+			// The legend's block-start margin does not move it: browsers
+			// seat its border box at the top of the fieldset and count only
+			// the margin below it.
+			lh := legendFrag.H + le.mb
 			if st.Direction == DirectionRTL {
 				legendX = contentW - legendFrag.W - le.mr
 			} else {
 				legendX = le.ml
 			}
-			legendY = le.mt
+			// The align attribute sets the legend's inline position (HTML
+			// Standard section 15.3.13, legend[align]).
+			if a, _ := c.p.tree.Attr(legend.Node, "align"); a != "" {
+				switch asciiLower(a) {
+				case "left":
+					legendX = le.ml
+				case "right":
+					legendX = contentW - legendFrag.W - le.mr
+				case "center":
+					legendX = (contentW-legendFrag.W-le.ml-le.mr)/2 + le.ml
+				}
+			}
+			legendY = 0
 			if lh < e.bt {
 				legendY += (e.bt - lh) / 2
 			} else {
