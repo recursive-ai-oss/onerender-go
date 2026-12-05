@@ -141,8 +141,24 @@ func (c *layoutCtx) layoutBlock(b *Box, in flowIn) blockOut {
 	return out
 }
 
-// layoutBlockBox lays out a block with the scrollbars the caller chose.
+// layoutBlockBox lays out a block with the scrollbars the caller chose and
+// keeps track of where the last line before the next sibling ends.
 func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
+	saved, savedOK := c.lastLine, c.hasLastLine
+	c.hasLastLine = false
+	out := c.layoutBlockBox0(b, in)
+	switch out.endKind {
+	case endLine:
+		c.lastLine, c.hasLastLine = out.endY, true
+	case endPass:
+		c.lastLine, c.hasLastLine = saved, savedOK
+	default:
+		c.hasLastLine = false
+	}
+	return out
+}
+
+func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 	var bars barSet
 	if c.barBox == b {
 		bars = c.barSt
@@ -164,6 +180,9 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 	c.tableCellEdges(b, &e)
 
 	key := cacheKey{cbW: in.cbW, cbH: in.cbH, cbHDef: in.cbHDef, fixedW: in.fixedW, fixedH: in.fixedH, hasFixedW: in.hasFixedW, hasFixedH: in.hasFixedH, shrink: in.shrink, indef: in.cbWIndef, strut: in.strut, dir: in.dir, pctW: in.pct(), bars: bars, autoH: in.autoH, first: in.first, trim: in.trim, sub: c.subSig(b), wa: parentWebkit(b)}
+	if in.hasPrevLine {
+		key.hasPrev, key.prevRel = true, in.y-in.prevLine
+	}
 	// text-box-trim reaches the first and last lines of this box when it is
 	// set here, or when an ancestor's reaches it and no border or padding of
 	// this box lies between (CSS Inline 3 section 6.1). A box's own border
@@ -199,6 +218,8 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 	c.depth++
 	defer func() { c.depth-- }()
 	indefBefore, hUseBefore := c.indef, c.hUse
+	var endY float64
+	var endKind uint8
 
 	floatsBefore := len(in.bfc.floats)
 	fqBefore := len(c.fq)
@@ -461,6 +482,12 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 		absorb := 0.0
 		if wasUnknown && e.bt+e.pt == 0 {
 			absorb = strut.sum()
+			// Annotations and marks over the first line may also reach into the
+			// space between the last line above and this block, one pixel past
+			// it (observed in browsers; CSS Ruby 1 section 4.1 leaves it open).
+			if in.hasPrevLine && top-in.prevLine >= 0 {
+				absorb = math.Max(absorb, top-in.prevLine+1)
+			}
 		}
 		strut = marginStrut{}
 		res := c.layoutInline(b, inlineIn{absorb: absorb, bfc: cbfc, x: cx0, w: contentW, y: top, dir: childDir, cbH: childCBH, cbHDef: childCBHDef, holder: boxFrag, originX: originX, originY: originY, pendIdx: len(c.pend) - 1, first: firstOf(st, in.first), trim: lineTrim})
@@ -471,6 +498,7 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 		// for margin collapsing (CSS 2.2 section 8.3.1).
 		if len(res.lines) > 0 && (res.height > 0 || len(res.abs) > 0 || len(res.lines) > 1 || res.edges) {
 			hasContent = true
+			endY, endKind = cursor, endLine
 			if res.hasBase {
 				firstBase, lastBase, haveBase = res.firstBase+(top-originY), res.lastBase+(top-originY), true
 			}
@@ -590,7 +618,7 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 			sa := cursor
 			// A block that makes a formatting context beside floats must
 			// not overlap them (CSS 2.2 section 9.5).
-			cin := flowIn{bfc: cbfc, cbX: cx0, cbW: contentW, cbH: childCBH, cbHDef: childCBHDef, y: sa, strut: strut, dir: childDir}
+			cin := flowIn{bfc: cbfc, cbX: cx0, cbW: contentW, cbH: childCBH, cbHDef: childCBHDef, y: sa, strut: strut, dir: childDir, prevLine: c.lastLine, hasPrevLine: c.hasLastLine}
 			if absorb && !hasContent {
 				// Clearance placed this box; the first child's top margin that
 				// would have collapsed with it was already counted.
@@ -849,8 +877,8 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 	if haveBase {
 		boxFrag.hasBase, boxFrag.baseline, boxFrag.lastBase = true, firstBase, lastBase
 	}
-	if st.Display == DisplayRuby && !st.WritingMode.Vertical() {
-		// A ruby container is an inline box: its box is the content area of
+	if (st.Display == DisplayRuby || st.Display == DisplayRubyText) && !st.WritingMode.Vertical() {
+		// A ruby container or annotation is an inline box: its box is the content area of
 		// its font, not the line height around it (CSS Ruby 1 section 3.1;
 		// observed in browsers: 22 high for 20px text at line-height 1.2).
 		m := c.metricsFor(st)
@@ -860,6 +888,13 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 			hl := math.Floor((boxFrag.H - ca) / 2)
 			for _, k := range boxFrag.Children {
 				k.Y -= hl
+				// The reach of annotations is measured from the line's own
+				// top, which the leading does not move.
+				for _, g := range k.Children {
+					if g.rubyOver > 0 {
+						g.rubyOver -= hl
+					}
+				}
 			}
 			boxFrag.H = ca
 			if boxFrag.hasBase {
@@ -931,6 +966,15 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 
 	boxFrag.absX, boxFrag.absY = bx, by
 	out := blockOut{frag: boxFrag, x: bx, topY: by, botY: by + bh, endStrut: endStrut, through: through, cleared: cleared}
+	if !inlineMode && c.hasLastLine {
+		endY, endKind = c.lastLine, endLine
+	} else if !inlineMode && len(boxFrag.Children) == 0 && bh > 0 && !through {
+		endKind = endPass
+	}
+	if bfcRoot || through || e.bpV() != 0 || b.OutOfFlow {
+		endKind = 0
+	}
+	out.endKind, out.endY = endKind, endY
 	if clearRule && !hasContent && bh == 0 && !through {
 		// An empty block that clears floats keeps its margins out of the
 		// collapse: what follows starts from its top margin edge, so
@@ -969,7 +1013,7 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 	if b.cache == nil {
 		b.cache = new(layoutCache)
 	}
-	*b.cache = layoutCache{valid: true, key: key, frag: boxFrag, dx: bx - in.cbX, dTop: by - in.y, dBot: by + bh - in.y, endStrut: endStrut, through: through, cleared: cleared, hFree: !hDef, hSpec: hDef && st.AspectRatio == 0, pctDep: c.indef != indefBefore, hUse: c.hUse != hUseBefore, pending: escaped}
+	*b.cache = layoutCache{valid: true, key: key, frag: boxFrag, dx: bx - in.cbX, dTop: by - in.y, dBot: by + bh - in.y, endStrut: endStrut, through: through, cleared: cleared, endKind: out.endKind, dEnd: out.endY - in.y, hFree: !hDef, hSpec: hDef && st.AspectRatio == 0, pctDep: c.indef != indefBefore, hUse: c.hUse != hUseBefore, pending: escaped}
 	if !bfcRoot {
 		if floatsBefore == 0 && len(in.bfc.floats) > 0 {
 			b.cache.floats = append([]floatRec(nil), in.bfc.floats...)
@@ -1096,7 +1140,7 @@ func (c *layoutCtx) fromCache(ca *layoutCache, in flowIn) blockOut {
 	if ca.hUse {
 		c.hUse++
 	}
-	out := blockOut{frag: ca.frag, x: in.cbX + ca.dx, topY: in.y + ca.dTop, botY: in.y + ca.dBot, endStrut: ca.endStrut, through: ca.through, cleared: ca.cleared}
+	out := blockOut{frag: ca.frag, x: in.cbX + ca.dx, topY: in.y + ca.dTop, botY: in.y + ca.dBot, endStrut: ca.endStrut, through: ca.through, cleared: ca.cleared, endKind: ca.endKind, endY: in.y + ca.dEnd}
 	out.frag.absX, out.frag.absY = out.x, out.topY
 	for _, pd := range ca.pending {
 		if len(c.pend) == 0 {
@@ -1491,11 +1535,12 @@ func (c *layoutCtx) placeRubyColumn(f *Fragment) float64 {
 		// The line is grown by the annotation's em height, not its content
 		// area, when the font's content area is more than a pixel taller
 		// than the em (observed in browsers: 17px of growth for 20px
-		// annotations over 20px text, with 22px high annotations).
+		// annotations over 20px text, with 22px high annotations, and 37px for
+		// 40px ones, 44px high).
 		free := 0.0
 		for _, k := range f.Children[:nOver] {
 			if d := k.H - k.Box.Style.FontSize; d > 1 {
-				free += d
+				free += d + 1
 			}
 		}
 		f.rubyOver = ho - overlap - free
