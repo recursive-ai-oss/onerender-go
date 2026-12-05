@@ -158,10 +158,17 @@ func isMonolithicIn(f *Fragment, kind FragmentationKind) bool {
 	st := b.Style
 	if kind != FragmentPages {
 		switch st.Display {
-		case DisplayFlex, DisplayInlineFlex, DisplayGrid, DisplayInlineGrid, DisplayTableCell:
+		case DisplayFlex, DisplayInlineFlex, DisplayGrid, DisplayInlineGrid:
 			// Tables break between their rows in columns as they do in
 			// pages (observed in browsers).
 			return true
+		case DisplayTableCell:
+			// A cell that is itself a container of columns carrying on in
+			// the columns after it breaks between its rows of columns
+			// (CSS Multi-column 1 section 8).
+			if !(st.isMulticol() && f.pagedRows) {
+				return true
+			}
 		}
 	}
 	scroll := func(o Overflow) bool {
@@ -940,7 +947,28 @@ func (fr *Fragmenter) Next(start, h float64, last bool) (cut Cut, next float64, 
 	if !done && !last && len(fr.floats) > 0 && fr.kind == FragmentColumns {
 		cut, next = fr.pushFloat(cut, next, start, start+math.Max(h, 1))
 	}
+	if cut.Overflow && len(fr.floats) > 0 && fr.kind == FragmentColumns {
+		cut, next, done = fr.cutTallFloat(cut, next, done, start, math.Max(h, 1))
+	}
 	return
+}
+
+// cutTallFloat ends a column that overflowed at its own end when a float taller
+// than a column crosses that end: such a float breaks across columns like any
+// box (CSS Fragmentation 3 section 3.2), so the column is full, not
+// overflowing, and the rest of the float starts the next one.
+func (fr *Fragmenter) cutTallFloat(cut Cut, next float64, done bool, start, h float64) (Cut, float64, bool) {
+	end := start + h
+	for _, f := range fr.floats {
+		if f.top >= end-fragEps {
+			break
+		}
+		if f.bottom-f.top > h+fragEps && f.top < end-fragEps && f.bottom > end+fragEps && f.top <= cut.End+fragEps {
+			cut.End, cut.Overflow, cut.Forced, cut.Level = end, false, false, BreakLevelNone
+			return cut, end, false
+		}
+	}
+	return cut, next, done
 }
 
 // floatSpan is the strip extent of one float.

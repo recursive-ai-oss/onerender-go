@@ -157,6 +157,40 @@ func (q *painter) paintSVG(f *Fragment, op *paintOp) {
 			rect = Rect{rect.X - m, rect.Y - m, rect.W + 2*m, rect.H + 2*m}
 		}
 	}
+	// An axis that is not visible, and both under paint containment, cut
+	// the drawing at the overflow clip edge, moved out by
+	// overflow-clip-margin where the edge is that of overflow: clip (CSS
+	// Overflow 4 section 3.2; CSS Containment 2 section 3.3).
+	pc := st.Contain&ContainPaint != 0
+	cx, cy := st.OverflowX != OverflowVisible || pc, st.OverflowY != OverflowVisible || pc
+	if st.SVGOverflowShown && (cx || cy) {
+		clip := Rect{-ListMaxCoordinate / 2, -ListMaxCoordinate / 2, ListMaxCoordinate, ListMaxCoordinate}
+		box := g.pb
+		switch st.Paint.ClipMarginBox {
+		case AreaBorder:
+			box = g.bb
+		case AreaContent:
+			box = g.cb
+		}
+		mx, my := 0.0, 0.0
+		if clipsLikeClip(st, st.OverflowX) {
+			mx = st.Paint.ClipMargin
+		}
+		if clipsLikeClip(st, st.OverflowY) {
+			my = st.Paint.ClipMargin
+		}
+		if cx {
+			clip.X, clip.W = box.X-mx, box.W+2*mx
+		}
+		if cy {
+			clip.Y, clip.H = box.Y-my, box.H+2*my
+		}
+		if q.l.PushClipRect(q.uid(f.Node, partClip, 161), clip) == nil {
+			q.l.DrawSVG(q.uid(f.Node, partImage, 1), rect, st.Color, markup)
+			q.l.PopClip()
+			return
+		}
+	}
 	q.l.DrawSVG(q.uid(f.Node, partImage, 1), rect, st.Color, markup)
 }
 

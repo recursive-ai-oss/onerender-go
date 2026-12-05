@@ -316,6 +316,17 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 	if b.ovProp {
 		ovx, ovy = OverflowVisible, OverflowVisible
 	}
+	if st.Contain&ContainPaint != 0 {
+		// CSS Containment 2 section 3.3: the contents of a box with paint
+		// containment are clipped to its overflow clip edge, as with
+		// overflow: clip.
+		if ovx == OverflowVisible {
+			ovx = OverflowClip
+		}
+		if ovy == OverflowVisible {
+			ovy = OverflowClip
+		}
+	}
 	room := barRoomFor(st, ovy, bars, c.p.opts.Scrollbars)
 	if cc := c.p.control(b.Node); cc != nil && cc.kind == ckSelectMenu && b.Kind == BoxBlock && !c.p.appearanceNone(b.Node) {
 		// The label of a drop-down sits in an inner block with four pixels of

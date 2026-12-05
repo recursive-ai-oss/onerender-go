@@ -175,7 +175,14 @@ func (q *painter) paintBoxOp(op *paintOp) {
 		for _, c := range cells {
 			q.l.SetNode(f.Node)
 			if pushed := q.l.PushClipRect(q.uid(f.Node, partClip, 160), c) == nil; pushed {
-				q.paintBackground(f.Node, st, &g, false)
+				gc := g
+				if st.Display == DisplayTableColumn || st.Display == DisplayTableColumnGroup {
+					// A cell that spans on past its column is covered by the
+					// column's background, positioned against the column
+					// (observed in browsers).
+					gc.bb = unionRect(gc.bb, c)
+				}
+				q.paintBackground(f.Node, st, &gc, false)
 				q.l.PopClip()
 			}
 		}
@@ -852,8 +859,13 @@ func (q *painter) tablePartCells(f *Fragment, x, y float64) (cells []Rect, ok bo
 			case DisplayTableCell:
 				r := q.snapRect(cx, cy, c.W, c.H)
 				if byColumn {
-					mid := r.X + r.W/2
-					if mid < x || mid > x+f.W {
+					// A cell belongs to the column it starts in, however
+					// many columns it spans (observed in browsers).
+					edge := r.X
+					if table.Box.Style.Direction == DirectionRTL {
+						edge = r.X + r.W
+					}
+					if edge < x-0.5 || edge > x+f.W+0.5 {
 						continue
 					}
 				}

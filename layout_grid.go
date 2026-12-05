@@ -350,6 +350,16 @@ func (g *gridRun) rowContribs(it *gItem) {
 	minC := h
 	if (it.st.Height.Kind == LengthAuto || it.st.Height.HasPercent()) && gridScrollContainer(it.st, gRow) {
 		minC = e.bpV() + e.mt + e.mb
+	} else if it.st.Height.Kind == LengthAuto || it.st.Height.HasPercent() {
+		// CSS Grid 2 section 6.6 and 11.5: with an automatic or percentage
+		// preferred size, an explicit minimum size is the item's minimum
+		// contribution, and a percentage of the still unknown area is zero.
+		switch mh := it.st.MinHeight; {
+		case mh.Kind == LengthPx:
+			minC = math.Min(mh.Px+e.bpV()+e.mt+e.mb, h)
+		case mh.HasPercent() && mh.Kind != LengthCalc:
+			minC = math.Min(e.bpV()+e.mt+e.mb, h)
+		}
 	}
 	it.minC[gRow], it.minContent[gRow], it.maxContent[gRow] = minC, h, h
 	it.autoMin[gRow] = it.st.MinHeight.Kind == LengthAuto && !gridScrollContainer(it.st, gRow) && (it.st.Height.Kind == LengthAuto || it.st.Height.HasPercent())

@@ -941,6 +941,12 @@ func attrInt(t *Tree, id NodeID, name string) int {
 	return n
 }
 
+// clipsLikeClip reports whether an axis with overflow value o has the clip
+// edge of overflow: clip, which paint containment gives a visible axis.
+func clipsLikeClip(st *Style, o Overflow) bool {
+	return o == OverflowClip || o == OverflowVisible && st.Contain&ContainPaint != 0
+}
+
 func (q *painter) clipScope(parent *scopeNode, f *Fragment, x, y float64) *scopeNode {
 	st := f.Box.Style
 	r := Rect{x + borderUsed(st, EdgeLeft), y + borderUsed(st, EdgeTop), f.W - borderUsed(st, EdgeLeft) - borderUsed(st, EdgeRight), f.H - borderUsed(st, EdgeTop) - borderUsed(st, EdgeBottom)}
@@ -973,7 +979,11 @@ func (q *painter) clipScope(parent *scopeNode, f *Fragment, x, y float64) *scope
 		}
 	}
 	rad := q.paddingRadii(f)
-	if ps := &st.Paint; (ps.ClipMargin > 0 || ps.ClipMarginBox != AreaPadding) && (st.OverflowX == OverflowClip || st.OverflowY == OverflowClip) {
+	// Paint containment clips an overflow: visible axis like overflow: clip, and
+	// overflow-clip-margin applies to that edge too (CSS Overflow 4 section
+	// 3.2).
+	cx, cy := clipsLikeClip(st, st.OverflowX), clipsLikeClip(st, st.OverflowY)
+	if ps := &st.Paint; (ps.ClipMargin > 0 || ps.ClipMarginBox != AreaPadding) && (cx || cy) {
 		// overflow-clip-margin moves the clip edge out from the chosen box,
 		// on the axes that clip (CSS Overflow 4 section 3.2).
 		pb := r
@@ -987,10 +997,10 @@ func (q *painter) clipScope(parent *scopeNode, f *Fragment, x, y float64) *scope
 			box = pb
 		}
 		m := ps.ClipMargin
-		if st.OverflowX == OverflowClip && f.clipX {
+		if cx && f.clipX {
 			r.X, r.W = box.X-m, box.W+2*m
 		}
-		if st.OverflowY == OverflowClip && f.clipY {
+		if cy && f.clipY {
 			r.Y, r.H = box.Y-m, box.H+2*m
 		}
 		if m > 0 {
@@ -1151,7 +1161,10 @@ func (q *painter) buildContext(f *Fragment, ox, oy float64, sc *scopeNode, dst *
 		}
 		st := cb.Style
 		isSC := boxEstablishesStackingContext(cb)
-		if isSC || st.Position != PositionStatic {
+		// A column fragment shares its container's box, so a positioned
+		// container does not make each of its columns a context of its own
+		// (CSS Multi-column 1 section 3: columns are not boxes).
+		if (isSC || st.Position != PositionStatic) && c.Kind != FragColumn {
 			if w := q.deeperContext(cb); w != NoNode {
 				if q.deferred == nil {
 					q.deferred = map[NodeID][]deferredEnt{}

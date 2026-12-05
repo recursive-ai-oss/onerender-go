@@ -366,6 +366,12 @@ func (c *layoutCtx) islandLayout(b *Box, in flowIn) *Fragment {
 		}
 		in2 = flowIn{cbX: 0, cbW: room, cbH: in.cbW, forceNewBFC: true, shrink: true, dir: in.dir,
 			fixedW: in.fixedH, hasFixedW: in.hasFixedH, fixedH: in.fixedW, hasFixedH: in.hasFixedW}
+		// A percentage inline size of the box is a percentage of the
+		// container's block size, which acts as auto while that is unknown
+		// (CSS Sizing 3 section 5.2.1).
+		in2.cbWIndef = !in.cbHDef
+		// Its block size is a percentage of the container's inline size.
+		in2.cbHDef = !in.cbWIndef
 	}
 	list := enterFrame(b, q, nil)
 	saved := c.frame
@@ -451,7 +457,8 @@ func (c *layoutCtx) layoutIsland(b *Box, in flowIn) blockOut {
 // in the container's inline direction.
 func (c *layoutCtx) islandIntrinsic(b *Box) float64 {
 	c.p.islandVP = true
-	in := flowIn{bfc: c.p.fpool.getBFC(), cbW: c.vw, cbH: c.vh, shrink: true}
+	// Measuring: percentages of the container's size act as auto.
+	in := flowIn{bfc: c.p.fpool.getBFC(), cbW: c.vw, cbH: c.vh, shrink: true, cbWIndef: true}
 	if c.frame.Vertical() {
 		in.cbW, in.cbH = c.vh, c.vw
 	}

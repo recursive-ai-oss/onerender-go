@@ -50,3 +50,27 @@ span{display:inline-block;inline-size:50px;block-size:10px}</style>
 <div id=cb><div id=f style="margin:10px;width:100px"><div id=a style="position:absolute;left:0;width:100px;writing-mode:vertical-rl"><span></span> <span></span></div></div><div style="width:100px"></div></div>`, 800, 600)
 	wantRect(t, p, "a", 0, 0, 100, 60)
 }
+
+func TestGridItemPercentageMinimumContributionIsZero(t *testing.T) {
+	// CSS Grid 2 section 6.6: an item whose size is a percentage or auto
+	// contributes its explicit minimum size to an auto track, and a
+	// percentage of the unknown area is zero, in both axes and for a box of
+	// another writing mode. The auto tracks then take only the free space of
+	// the 10px container: 1px wide and 4px tall.
+	for _, mode := range []string{"", "writing-mode:vertical-rl;"} {
+		p := newTestPage(t, `<style>body{margin:0}.g{display:grid;height:10px;width:10px;grid:1px auto 2px 3px/3px auto 4px 2px;place-items:start}
+.i{`+mode+`grid-area:2/2/span 2/span 2;min-height:100%;min-width:100%;height:100%;width:100%}.c{height:30px;width:30px}</style>
+<div class=g><div class=i id=i><div class=c></div></div></div>`, 800, 600)
+		wantRect(t, p, "i", 3, 1, 5, 6)
+	}
+}
+
+func TestOrthogonalItemPercentageInlineSizeIsAutoInAnUnknownArea(t *testing.T) {
+	// CSS Sizing 3 section 5.2.1: the height of a vertical box in a grid
+	// area whose height is not yet known is a cyclic percentage and acts as
+	// auto, so the box takes its content's height.
+	p := newTestPage(t, `<style>body{margin:0}.g{display:grid;height:10px;width:10px;grid:1px auto 2px 3px/3px auto 4px 2px;place-items:start}
+.i{writing-mode:vertical-rl;grid-area:2/2/span 2/span 2;height:100%;width:100%}.c{height:30px;width:30px}</style>
+<div class=g><div class=i id=i><div class=c></div></div></div>`, 800, 600)
+	wantRect(t, p, "i", 3, 1, 30, 30)
+}

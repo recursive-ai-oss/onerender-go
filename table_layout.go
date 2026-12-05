@@ -136,6 +136,10 @@ func (c *layoutCtx) tableIntrinsic(b *Box) (min, max float64) {
 	return
 }
 
+// tableUnboundedMax stands for the unbounded max-content width of a fixed
+// table with a percentage width, in px.
+const tableUnboundedMax = 1e6
+
 // tableContribution is a table's contribution to the intrinsic size of its
 // container: its margin box (CSS Sizing 3 section 5).
 func (c *layoutCtx) tableContribution(b *Box) (min, max float64) {
@@ -153,12 +157,25 @@ func (c *layoutCtx) tableContribution(b *Box) (min, max float64) {
 		w = math.Max(w, tmin)
 		min, max = w, w
 	}
+	// Observed in browsers: a table-layout: fixed table whose width is a
+	// percentage has no max-content size to speak of (its columns take the
+	// percentage of whatever room the container gives), so it contributes an
+	// effectively unbounded one, max-width included. A flex item holding
+	// one then takes the container's width or shrinks in proportion to it
+	// instead of collapsing to the borders.
+	unbounded := st.Table.Fixed && st.Width.Kind == LengthPercent
+	if unbounded {
+		max = math.Max(max, tableUnboundedMax)
+	}
 	if l := st.MaxWidth; l.Kind == LengthPx {
 		v := l.Px
 		if st.BoxSizing != BoxSizingBorder {
 			v += bp
 		}
-		min, max = math.Min(min, v), math.Min(max, v)
+		min = math.Min(min, v)
+		if !unbounded {
+			max = math.Min(max, v)
+		}
 	}
 	if l := st.MinWidth; l.Kind == LengthPx {
 		v := l.Px
@@ -429,7 +446,7 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 		w := cellW(cl)
 		cb := cl.box
 		hiddenNow := w == 0 && cellInCollapsedCols(m, cl) || cl.rs == 1 && m.rows[cl.row].zero
-		if mm := cb.tmemo; mm != nil && mm.valid && mm.nk.matches(cb, w, W, st.Direction, c.vw, c.vh) && cb.clean() && !hiddenNow {
+		if mm := cb.tmemo; c.hintGen == 0 && mm != nil && mm.valid && mm.nk.matches(cb, w, W, st.Direction, c.vw, c.vh) && cb.clean() && !hiddenNow {
 			// Nothing in the cell changed and it has the same width: its
 			// natural layout is what it was.
 			cl.reused, cl.nat, cl.frag = true, mm.nat, mm.frag
@@ -472,7 +489,8 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 				cl.base = cl.h - cellBottomBP(cb)
 			}
 			cl.nat.H1, cl.nat.Base = cl.h, cl.base
-			if cellMemoizable(cb) && m.cellCBBox(cl.row) == nil && cb.cache != nil && cb.cache.valid && len(cb.cache.pending) == 0 && len(cb.cache.floats) == 0 && !cb.cache.pctDep && !cb.cache.hUse {
+			// A pass that gives nested columns room is not the cell's natural layout.
+			if c.hintGen == 0 && cellMemoizable(cb) && m.cellCBBox(cl.row) == nil && cb.cache != nil && cb.cache.valid && len(cb.cache.pending) == 0 && len(cb.cache.floats) == 0 && !cb.cache.pctDep && !cb.cache.hUse {
 				if cb.tmemo == nil {
 					cb.tmemo = &cellMemo{}
 				}

@@ -224,7 +224,13 @@ func (p *Page) styleFrom(n onehtml.Node, cs *onehtml.ComputedStyle, parent NodeI
 		}
 	}
 	if n.Name() == "svg" {
-		if src, ok := cs.Source("overflow-x"); ok && !src.Initial && st.OverflowX == OverflowVisible && st.OverflowY == OverflowVisible {
+		// The user agent hides the overflow of a nested svg; an author rule
+		// that leaves an axis visible lets the drawing spill along it (SVG 2
+		// section 8.8.2). The painter clips the other axis.
+		sx, okx := cs.Source("overflow-x")
+		sy, oky := cs.Source("overflow-y")
+		declared := okx && !sx.Initial || oky && !sy.Initial
+		if declared && (st.OverflowX == OverflowVisible || st.OverflowY == OverflowVisible) {
 			st.SVGOverflowShown = true
 		}
 	}
