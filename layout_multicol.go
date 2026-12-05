@@ -223,8 +223,12 @@ type mcResult struct {
 type mcHint struct{ first, rest float64 }
 
 // maxMulticolPasses bounds how often a container lays out its columns again
-// for the hints of nested containers.
-const maxMulticolPasses = 3
+// for the hints of nested containers, and maxMulticolRetries how many such
+// extra passes one layout makes in all, so that nesting cannot multiply them.
+const (
+	maxMulticolPasses  = 3
+	maxMulticolRetries = 48
+)
 
 // layoutMulticol lays out a multi-column container. A container with nested
 // multi-column containers cuts its columns, tells each nested one how much
@@ -236,7 +240,7 @@ func (c *layoutCtx) layoutMulticol(b *Box, boxFrag *Fragment, e *edgeSet, conten
 	pend0 := c.pendLens()
 	var res mcResult
 	for pass := 0; ; pass++ {
-		res = c.layoutMulticolPass(b, boxFrag, e, contentW, avail, definite, dir, top, pass < maxMulticolPasses-1, &own)
+		res = c.layoutMulticolPass(b, boxFrag, e, contentW, avail, definite, dir, top, pass < maxMulticolPasses-1 && c.retries < maxMulticolRetries, &own)
 		if !res.retry {
 			break
 		}
@@ -245,6 +249,7 @@ func (c *layoutCtx) layoutMulticol(b *Box, boxFrag *Fragment, e *edgeSet, conten
 				c.pend[i] = c.pend[i][:pend0[i]]
 			}
 		}
+		c.retries++
 		c.p.mcGen++
 		c.hintGen = c.p.mcGen
 	}

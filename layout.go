@@ -221,6 +221,8 @@ type layoutCtx struct {
 	// under other hints is not taken from the cache.
 	hints   map[*Box]mcHint
 	hintGen uint64
+	// retries counts the extra passes containers made for hints.
+	retries int
 }
 
 // flushFloats places the floats waiting for a settled top edge at y.

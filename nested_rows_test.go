@@ -1,6 +1,9 @@
 package onerender
 
-import "testing"
+import (
+	"testing"
+	"time"
+)
 
 func TestNestedMulticolCarriesIntoTheNextOuterColumn(t *testing.T) {
 	// CSS Multi-column 1 section 8: a nested container takes the room its
@@ -73,5 +76,21 @@ func TestPagedColumnsTakeTheRoomTheirPageLeaves(t *testing.T) {
 	}
 	if fr[0].Page != 1 || !near(fr[0].Box.H, 130) {
 		t.Errorf("first part %+v, want page 1 and 130px tall", fr[0])
+	}
+}
+
+func TestDeeplyNestedColumnsStayBounded(t *testing.T) {
+	// Every level lays out again for the room its outer column leaves, so
+	// nesting must not multiply the passes without bound.
+	open, close := "", ""
+	for i := 0; i < 24; i++ {
+		open += `<div style="columns:2;column-gap:0;column-fill:auto;height:60px"><div style="height:30px"></div>`
+		close += `</div>`
+	}
+	start := time.Now()
+	p := newTestPage(t, `<style>body{margin:0}</style>`+open+`<div style="height:300px"></div>`+close, 800, 600)
+	_ = p
+	if d := time.Since(start); d > 10*time.Second {
+		t.Errorf("layout took %v", d)
 	}
 }
