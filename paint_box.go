@@ -107,7 +107,7 @@ func (q *painter) geomOf(f *Fragment, x, y float64) boxGeom {
 		// collapses borders (CSS 2.2 section 17.6.1).
 		g.bw = [4]float64{}
 	}
-	if f.Kind == FragBox && !st.BoxDecorationClone {
+	if f.Kind == FragBox && (!st.BoxDecorationClone || f.carried) {
 		// A box cut by a page or column has no border where it was cut or
 		// where it resumes (box-decoration-break: slice, CSS Fragmentation 3
 		// section 5.3).
