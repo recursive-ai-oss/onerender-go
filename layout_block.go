@@ -888,13 +888,6 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 			hl := math.Floor((boxFrag.H - ca) / 2)
 			for _, k := range boxFrag.Children {
 				k.Y -= hl
-				// The reach of annotations is measured from the line's own
-				// top, which the leading does not move.
-				for _, g := range k.Children {
-					if g.rubyOver > 0 {
-						g.rubyOver -= hl
-					}
-				}
 			}
 			boxFrag.H = ca
 			if boxFrag.hasBase {
@@ -1540,7 +1533,7 @@ func (c *layoutCtx) placeRubyColumn(f *Fragment) float64 {
 		free := 0.0
 		for _, k := range f.Children[:nOver] {
 			if d := k.H - k.Box.Style.FontSize; d > 1 {
-				free += d + 1
+				free += d + 2
 			}
 		}
 		f.rubyOver = ho - overlap - free
