@@ -173,7 +173,7 @@ func isMonolithicIn(f *Fragment, kind FragmentationKind) bool {
 	if st.isMulticol() {
 		// Columns that make several rows follow the pages: the rows are
 		// what a page break falls between (CSS Multi-column 1 section 9).
-		return !(kind == FragmentPages && f.pagedRows)
+		return !f.pagedRows
 	}
 	// A box with size containment lays out as if empty, so its pieces cannot
 	// be told apart across a break (observed in browsers; CSS Containment 2
@@ -401,7 +401,7 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 				if c.Kind != FragColumn {
 					continue
 				}
-				if prev != nil && c.Y > prev.Y+fragEps {
+				if prev != nil && c.rowBreak && c.Y > prev.Y+fragEps {
 					p := BreakPoint{End: y0 + prev.Y + prev.H, Start: y0 + c.Y, Forced: true}
 					if names != nil {
 						p.name = names(f.Box)
@@ -1380,6 +1380,15 @@ func (fr *Fragmenter) stretchPastPushed(h float64, n int, limit float64) float64
 // the fragmentainer's top. The strip's whole fragments are reparented and
 // moved; boxes that cross a cut are copied.
 func ApplyCuts(root *Fragment, cuts []Cut, size func(i int) float64, maxDepth int) [][]*Fragment {
+	return applyCuts(root, cuts, size, maxDepth, false)
+}
+
+// applyCuts is ApplyCuts; stretch says the fragmentainers have a set block
+// size, which the boxes a forced break cuts then fill like any box that
+// carries on (CSS Fragmentation 3 section 5.1: with no set size the
+// fragmentainer is as tall as its content, so a forced break ends the
+// boxes at the break; observed in browsers).
+func applyCuts(root *Fragment, cuts []Cut, size func(i int) float64, maxDepth int, stretch bool) [][]*Fragment {
 	out := make([][]*Fragment, len(cuts))
 	for i, c := range cuts {
 		hi := math.Inf(1)
@@ -1393,7 +1402,7 @@ func ApplyCuts(root *Fragment, cuts []Cut, size func(i int) float64, maxDepth in
 			lo = math.Inf(-1)
 		}
 		fill := c.Start + math.Max(size(i), 1)
-		if c.Forced && c.End > c.Start && c.End < fill {
+		if !stretch && c.Forced && c.End > c.Start && c.End < fill {
 			// A forced break ends the boxes it cuts where it falls; only an
 			// overflow break leaves them filling the column (CSS
 			// Fragmentation 3 section 5.1; observed in browsers).
@@ -1438,7 +1447,7 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 		if kind == FragmentPages && c.Kind == FragBox && c.Box != nil && (c.Box.Style.Position == PositionFixed || carry.hoisted[c]) {
 			continue // fixed boxes repeat on every page and the page layer places positioned ones
 		}
-		if kind == FragmentPages && !in && ct < lo-fragEps && cb <= lo+fragEps && ct < hi-fragEps &&
+		if !in && ct < lo-fragEps && cb <= lo+fragEps && ct < hi-fragEps &&
 			c.Kind == FragBox && c.Box != nil &&
 			(!c.Box.OutOfFlow || c.Box.Style.Position == PositionAbsolute) && depth < maxDepth && !isMonolithicIn(c, kind) && ct+subtreeReach(c, maxDepth) > lo+fragEps &&
 			(cb < lo-fragEps || cb <= lo+fragEps && cb >= lo-fragEps && hasFloatBelow(c, lo-ct)) {
@@ -1458,7 +1467,13 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 			out = append(out, g)
 			continue
 		}
-		floatPiece := kind == FragmentPages && c.Kind == FragBox && c.Box != nil && c.Box.Style.Float != FloatNone && c.Box.Style.Position != PositionAbsolute
+		floatPiece := c.Kind == FragBox && c.Box != nil && c.Box.Style.Float != FloatNone && c.Box.Style.Position != PositionAbsolute
+		if floatPiece && kind == FragmentColumns && c.H <= fill-math.Max(lo, 0)+fragEps {
+			// A float that fits a column stays whole (CSS Fragmentation 3
+			// section 3.2); one taller than a column breaks across them
+			// like any box.
+			floatPiece = false
+		}
 		if floatPiece && len(carry.pages) > 0 && c.H > 0 && depth < maxDepth {
 			// A float that fits the page its top falls on is not cut where a
 			// forced break ends the in-flow content beside it: it stays whole

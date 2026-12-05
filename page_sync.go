@@ -209,6 +209,20 @@ func (p *Page) styleFrom(n onehtml.Node, cs *onehtml.ComputedStyle, parent NodeI
 	} else if ps != nil {
 		st.TextAutospace = ps.TextAutospace
 	}
+	if n.Name() == "br" && st.Clear == ClearNone {
+		// HTML Standard, Rendering, flow content: the clear attribute of br
+		// maps to the clear property.
+		if a, ok := n.Attribute("clear"); ok {
+			switch asciiLower(trimSpace(a.Value())) {
+			case "left":
+				st.Clear = ClearLeft
+			case "right":
+				st.Clear = ClearRight
+			case "all", "both":
+				st.Clear = ClearBoth
+			}
+		}
+	}
 	if n.Name() == "svg" {
 		if src, ok := cs.Source("overflow-x"); ok && !src.Initial && st.OverflowX == OverflowVisible && st.OverflowY == OverflowVisible {
 			st.SVGOverflowShown = true

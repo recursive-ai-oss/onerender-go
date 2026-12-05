@@ -124,6 +124,8 @@ type cacheKey struct {
 	// above it (see flowIn.prevLine).
 	hasPrev bool
 	prevRel float64
+	// hg is the pass of hints the layout was made in (0 for none).
+	hg uint64
 }
 
 // pendingPos is an absolutely positioned box waiting for its containing
@@ -214,6 +216,13 @@ type layoutCtx struct {
 	// zeroPct counts the percentage heights taken as 0 for a table cell's
 	// first layout.
 	zeroPct int
+	// hints are the rooms outer columns leave nested multi-column containers
+	// (see mcHint); hintGen names the pass that uses them, so a layout made
+	// under other hints is not taken from the cache.
+	hints   map[*Box]mcHint
+	hintGen uint64
+	// retries counts the extra passes containers made for hints.
+	retries int
 }
 
 // flushFloats places the floats waiting for a settled top edge at y.

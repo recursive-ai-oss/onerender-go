@@ -1,6 +1,8 @@
 package onerender
 
-import "math"
+import (
+	"math"
+)
 
 // Multi-column layout (CSS Multi-column 1). The container's content is laid
 // out as a strip at the column width, then cut into columns by the
@@ -207,15 +209,68 @@ type mcResult struct {
 	kids   []*Fragment
 	height float64
 	any    bool
+	// retry says a nested container needs the room its outer column leaves
+	// it, which only the cuts of this pass tell; the container lays out again
+	// with those hints.
+	retry bool
 }
 
-// layoutMulticol lays out the children of a multi-column container b whose
+// mcHint is the room an outer fragmentainer leaves a nested multi-column
+// container: first is what remains of the outer column below the container's
+// content top, rest the block size of the outer columns that follow (CSS
+// Multi-column 1 section 8; CSS Fragmentation 3 section 4: a fragmented box
+// takes the space left in its fragmentainer and carries on in the next).
+type mcHint struct{ first, rest float64 }
+
+// maxMulticolPasses bounds how often a container lays out its columns again
+// for the hints of nested containers, and maxMulticolRetries how many such
+// extra passes one layout makes in all, so that nesting cannot multiply them.
+const (
+	maxMulticolPasses  = 3
+	maxMulticolRetries = 48
+)
+
+// layoutMulticol lays out a multi-column container. A container with nested
+// multi-column containers cuts its columns, tells each nested one how much
+// room its column leaves, and lays out again until the hints settle: the
+// nested container then breaks across the outer columns row by row.
+func (c *layoutCtx) layoutMulticol(b *Box, boxFrag *Fragment, e *edgeSet, contentW, avail float64, definite bool, dir Direction, top float64) mcResult {
+	saved := c.hintGen
+	var own []*Box
+	pend0 := c.pendLens()
+	var res mcResult
+	for pass := 0; ; pass++ {
+		res = c.layoutMulticolPass(b, boxFrag, e, contentW, avail, definite, dir, top, pass < maxMulticolPasses-1 && c.retries < maxMulticolRetries, &own)
+		if !res.retry {
+			break
+		}
+		for i := range pend0 {
+			if i < len(c.pend) && len(c.pend[i]) > pend0[i] {
+				c.pend[i] = c.pend[i][:pend0[i]]
+			}
+		}
+		c.retries++
+		c.p.mcGen++
+		c.hintGen = c.p.mcGen
+	}
+	for _, nb := range own {
+		delete(c.hints, nb)
+	}
+	c.hintGen = saved
+	return res
+}
+
+// layoutMulticolPass lays out the children of a multi-column container b whose
 // content box is contentW wide. Fragments are placed in the content box's
 // own coordinates (absX, absY). avail is the block size the container may
 // fill (+Inf when unconstrained); definite says the height is specified, so
 // the last row fills exactly that.
-func (c *layoutCtx) layoutMulticol(b *Box, boxFrag *Fragment, e *edgeSet, contentW, avail float64, definite bool, dir Direction, top float64) mcResult {
+func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, contentW, avail float64, definite bool, dir Direction, top float64, mayRetry bool, own *[]*Box) mcResult {
 	st := b.Style
+	hint, hinted := c.hints[b]
+	if ps := c.p.paged; !hinted && ps != nil && c.inCols == 0 {
+		hint, hinted = ps.hints[b]
+	}
 	g := multicolGeometry(st, contentW)
 	mark := len(c.pieceBoxes)
 	defer func() {
@@ -292,6 +347,18 @@ func (c *layoutCtx) layoutMulticol(b *Box, boxFrag *Fragment, e *edgeSet, conten
 		}
 		fr := CollectBreaks(root, FragmentColumns, c.lim.MaxBoxDepth)
 		fr.collectFloats(root, c.lim.MaxBoxDepth)
+		if r := subtreeReach(root, c.lim.MaxBoxDepth); r > fr.length+fragEps && i == lastStrip {
+			boxFrag.overReach = y + r
+		}
+		if hinted {
+			// The in-flow content of a box with a set height runs on past its
+			// end, into the columns the outer container gives next (CSS
+			// Fragmentation 3 section 4.1: fragmentation continues until the
+			// content is laid out).
+			if r := subtreeReach(root, c.lim.MaxBoxDepth); r > fr.length {
+				fr.length = r
+			}
+		}
 		// The margin below the last child sits at the end of the last column,
 		// where a margin next to a fragmentainer edge is truncated (CSS
 		// Fragmentation 3 section 5.2; observed in browsers), so it does not
@@ -333,6 +400,7 @@ func (c *layoutCtx) layoutMulticol(b *Box, boxFrag *Fragment, e *edgeSet, conten
 			h = math.Min(math.Max(root.H, 0), limit)
 		}
 		var rowGap float64
+		breakRows := false
 		wrapRows := false
 		if final && st.ColumnHeightSet {
 			// column-height gives every row its height, wherever the
@@ -369,13 +437,49 @@ func (c *layoutCtx) layoutMulticol(b *Box, boxFrag *Fragment, e *edgeSet, conten
 				}
 			}
 		}
-		if final && !wrapRows && c.pagedColumns(b, len(rows), definite, avail) {
-			if rc, rh, ok := c.pageRows(fr, g.n, top+y, h, len(cuts)); ok {
-				cuts, rowH, perRow = rc, rh, g.n
+		pagedCols := final && !wrapRows && c.pagedColumns(b, len(rows), definite, avail)
+		if pagedCols {
+			if ps := c.p.paged; ps.columns == nil {
+				ps.columns = map[*Box]bool{b: true}
+			} else {
+				ps.columns[b] = true
 			}
 		}
+		if pagedCols && !hinted {
+			if rc, rh, ok := c.pageRows(fr, g.n, top+y, h, len(cuts)); ok {
+				cuts, rowH, perRow = rc, rh, g.n
+				breakRows = true
+			}
+		}
+		if hinted && final && !wrapRows && (c.inCols > 0 || pagedCols) {
+			// A nested container fills the room its outer column leaves and
+			// carries on in the columns after it (CSS Multi-column 1 section
+			// 8; CSS Fragmentation 3 section 4).
+			before := y
+			first := hint.first - before
+			if before > 0 {
+				if first < 1 {
+					first = hint.rest - math.Mod(before-hint.first, math.Max(hint.rest, 1))
+				}
+			}
+			total := math.Inf(1)
+			if definite {
+				total = math.Max(avail-y, 0)
+			}
+			if rc, rh, ok := c.fragRows(fr, g.n, first, hint.rest, total, st.ColumnFill == ColumnFillAuto, h, len(cuts)); ok {
+				cuts, rowH, perRow = rc, rh, g.n
+				breakRows = true
+			}
+		}
+		if wrapRows {
+			breakRows = true
+		}
 		heightOf := func(k int) float64 { return rowH[min(k/perRow, len(rowH)-1)] }
-		pieces := ApplyCuts(root, cuts, heightOf, c.lim.MaxBoxDepth)
+		if mayRetry && c.nestedHints(root, cuts, heightOf, own) {
+			res.retry = true
+			return res
+		}
+		pieces := applyCuts(root, cuts, heightOf, c.lim.MaxBoxDepth, definite || hinted)
 		rowTop := make([]float64, len(rowH))
 		yy := y
 		for i := range rowH {
@@ -398,9 +502,10 @@ func (c *layoutCtx) layoutMulticol(b *Box, boxFrag *Fragment, e *edgeSet, conten
 			}
 			col.absY = rowTop[k/perRow]
 			col.contW, col.contH = g.w, ch
+			col.rowBreak = breakRows && k > 0 && k%perRow == 0
 			res.kids = append(res.kids, col)
 		}
-		if len(rowH) > 1 {
+		if len(rowH) > 1 || hinted {
 			boxFrag.pagedRows = true
 		}
 		res.any = true
@@ -496,16 +601,39 @@ func (c *layoutCtx) pageRows(fr *Fragmenter, n int, top, balanced float64, cols 
 	if room < 1 {
 		room = c.vh
 	}
+	return c.fragRows(fr, n, room, c.vh, math.Inf(1), false, balanced, cols)
+}
+
+// fragRows cuts the columns of a container into rows, one per fragmentainer
+// of the flow around it: the first row has room block size, the following
+// ones rest, every row but the last is filled, and the last is balanced
+// (or, with fillAuto, as tall as its tallest column). total bounds the sum of
+// the rows, +Inf when the container's height is automatic; past it the
+// columns overflow sideways. balanced is the height the columns come to
+// without rows and cols their number; ok is false when they fit the first
+// room as one row.
+func (c *layoutCtx) fragRows(fr *Fragmenter, n int, room, rest, total float64, fillAuto bool, balanced float64, cols int) (cuts []Cut, heights []float64, ok bool) {
 	if cols <= n && balanced <= room+fragEps {
 		return nil, nil, false
 	}
-	start := 0.0
+	start, consumed := 0.0, 0.0
 	limit := maxFragmentainers/n - 1
 	for len(heights) < limit {
-		rh := room
+		rh := math.Min(room, total-consumed)
+		last := total-consumed <= room+fragEps
 		all := fr.sliceFrom(start, func(int) float64 { return rh }, n+1)
-		if len(all) <= n {
-			h := fr.balanceFrom(start, n, rh, true)
+		if len(all) <= n || last && len(heights) > 0 {
+			var h float64
+			switch {
+			case !math.IsInf(total, 1):
+				h = rh
+			case fillAuto:
+				for _, ct := range all[:min(len(all), n)] {
+					h = math.Max(h, ct.End-ct.Start)
+				}
+			default:
+				h = fr.balanceFrom(start, n, rh, true)
+			}
 			if h < 1 {
 				h = math.Min(rh, math.Max(fr.length-start, 1))
 			}
@@ -517,7 +645,105 @@ func (c *layoutCtx) pageRows(fr *Fragmenter, n int, top, balanced float64, cols 
 		cuts = append(cuts, all[:n]...)
 		heights = append(heights, rh)
 		start = all[n].Start
-		room = c.vh
+		consumed += rh
+		room = rest
 	}
 	return cuts, heights, true
+}
+
+// nestedHints finds the multi-column containers directly in the strip root
+// and tells each the room its outer column leaves, from the cuts of this
+// pass (CSS Multi-column 1 section 8). It reports whether a container now
+// needs to lay out again: one that does not fit that room, or whose room
+// changed.
+func (c *layoutCtx) nestedHints(root *Fragment, cuts []Cut, heightOf func(int) float64, own *[]*Box) bool {
+	changed := false
+	var stack []*Fragment
+	stack = append(stack, root)
+	budget := maxNestedScan
+	for len(stack) > 0 && budget > 0 {
+		f := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		for _, ch := range f.Children {
+			budget--
+			if ch.Kind != FragBox || ch.Box == nil {
+				continue
+			}
+			if multicolApplies(ch.Box) {
+				if c.hintFor(ch, root, cuts, heightOf, own) {
+					changed = true
+				}
+				continue
+			}
+			stack = append(stack, ch)
+		}
+	}
+	return changed
+}
+
+// maxNestedScan bounds the fragments looked at for nested containers.
+const maxNestedScan = 1 << 16
+
+// hintFor sets the hint of one nested container and reports whether it
+// calls for another pass.
+func (c *layoutCtx) hintFor(n, root *Fragment, cuts []Cut, heightOf func(int) float64, own *[]*Box) bool {
+	h, ok := roomFor(n, root, cuts, heightOf, c.hints[n.Box])
+	if !ok {
+		return false
+	}
+	old, had := c.hints[n.Box]
+	if had && h == old {
+		return false
+	}
+	if c.hints == nil {
+		c.hints = map[*Box]mcHint{}
+	}
+	if !had {
+		*own = append(*own, n.Box)
+	}
+	c.hints[n.Box] = h
+	return true
+}
+
+// roomFor works out the room the cuts of root leave the multi-column
+// container n: where its content top falls in the fragmentainers, and how
+// much of the one it starts in remains (CSS Multi-column 1 section 8).
+// A container that fits where it is needs no hint (ok is false), unless it
+// already breaks across them, when the hint it has is kept up to date.
+func roomFor(n, root *Fragment, cuts []Cut, heightOf func(int) float64, old mcHint) (h mcHint, ok bool) {
+	y := 0.0
+	cur := n
+	for ; cur != nil && cur != root; cur = cur.parent {
+		y += cur.Y
+	}
+	if cur != root || len(cuts) == 0 {
+		return h, false
+	}
+	ny := y + n.padT
+	j := 0
+	for k := range cuts {
+		if cuts[k].Start <= ny+fragEps {
+			j = k
+		}
+	}
+	if j > 0 && math.Abs(cuts[j].Start-ny) <= fragEps && !cuts[j-1].Forced &&
+		cuts[j-1].End <= ny+fragEps && cuts[j-1].End+fragEps < cuts[j-1].Start+heightOf(j-1) {
+		// The container did not fit the room left in the column before and
+		// was moved whole to the next one.
+		j--
+	}
+	end := cuts[j].Start + heightOf(j)
+	first := end - ny
+	rest := heightOf(min(j+1, len(cuts)-1))
+	if first < 1 || rest < 1 {
+		return h, false
+	}
+	if !n.pagedRows && y+n.H <= end+fragEps && (n.overReach == 0 || ny+n.overReach <= end+fragEps) {
+		// It fits where it is.
+		return h, false
+	}
+	if old.first != 0 && math.Abs(old.first-first) < 0.01 && math.Abs(old.rest-rest) < 0.01 {
+		return old, true
+	}
+	return mcHint{first: first, rest: rest}, true
 }

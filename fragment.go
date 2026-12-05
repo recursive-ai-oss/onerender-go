@@ -91,6 +91,14 @@ type Fragment struct {
 	// pagedRows is set on a multi-column container in paged media whose
 	// columns make several rows, one or more per page.
 	pagedRows bool
+	// overReach is, on a multi-column container, how far in-flow content runs
+	// past the end of its columns' flow (a box with a set height holding more
+	// than it), relative to the content top; 0 when nothing does.
+	overReach float64
+	// rowBreak marks a column that starts a row of its container's columns
+	// in the next fragmentainer of the flow around the container: a break
+	// falls before it.
+	rowBreak bool
 	// kids indexes a long child list for slicing (see childIndex); it is
 	// only ever read on the fragments a layout made, never on the pieces a
 	// slice makes of them.

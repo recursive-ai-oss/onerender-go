@@ -653,6 +653,7 @@ func (pg *paginator) run() {
 	first := pg.context(0, "", false)
 	oldW, oldH := p.Viewport()
 	defer func() {
+		p.paged.hints, p.paged.hintGen, p.paged.columns = nil, 0, nil
 		uv := p.unitVP
 		p.unitVP = nil
 		if cw, ch := p.Viewport(); cw != oldW || ch != oldH {
@@ -691,6 +692,11 @@ func (pg *paginator) run() {
 	if math.Abs(pg.inlineSize(pb.Area)-stripW) > 0.01 || math.Abs(pg.blockSize(pb.Area)-pg.blockSize(first.Area)) > 0.01 {
 		strip = pg.layoutStrip(pb.Area.W, pb.Area.H)
 		stripW = pg.inlineSize(pb.Area)
+		fr = pg.collect(strip)
+	}
+	for iter := 0; iter < maxMulticolPasses-1 && pg.hintColumns(strip, fr, pb); iter++ {
+		// Columns that follow the pages need the room each page leaves them.
+		strip = pg.layoutStrip(pb.Area.W, pb.Area.H)
 		fr = pg.collect(strip)
 	}
 	for {
@@ -1509,4 +1515,55 @@ func (p *Page) docMentions(prop string) bool {
 		}
 	}
 	return false
+}
+
+// hintColumns tells every multi-column container whose columns follow the
+// pages the room the pages leave it, from where the pages would cut the
+// strip, and marks the containers dirty when a hint changed (CSS Multi-column
+// 1 section 9: columns that overflow a page continue on the next one). pb is
+// the first page; later pages are taken to be as tall.
+func (pg *paginator) hintColumns(strip *Fragment, fr *Fragmenter, pb *PageBox) bool {
+	ps := pg.p.paged
+	if len(ps.columns) == 0 {
+		return false
+	}
+	h := pg.blockSize(pb.Area)
+	size := func(i int) float64 {
+		if i == 0 {
+			return math.Max(h-strip.Y, 1)
+		}
+		return math.Max(h, 1)
+	}
+	cuts := fr.Slice(size, 1<<12)
+	var stack []*Fragment
+	stack = append(stack, strip)
+	changed := false
+	for budget := maxNestedScan; len(stack) > 0 && budget > 0; {
+		f := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		for _, ch := range f.Children {
+			budget--
+			if ch.Kind != FragBox || ch.Box == nil {
+				continue
+			}
+			if !ps.columns[ch.Box] {
+				stack = append(stack, ch)
+				continue
+			}
+			if mh, ok := roomFor(ch, strip, cuts, size, ps.hints[ch.Box]); ok && mh != ps.hints[ch.Box] {
+				if ps.hints == nil {
+					ps.hints = map[*Box]mcHint{}
+				}
+				ps.hints[ch.Box] = mh
+				ch.Box.markDirty()
+				changed = true
+			}
+		}
+	}
+	if changed {
+		pg.p.tree.dirty = true
+		pg.p.mcGen++
+		ps.hintGen = pg.p.mcGen
+	}
+	return changed
 }
