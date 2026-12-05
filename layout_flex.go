@@ -931,7 +931,10 @@ func (fx *flexRun) alignContent(lines []*flexLine) {
 	switch kind {
 	case AlignStretch:
 		if free > 0 {
-			add := free / float64(len(lines))
+			// Browsers keep layout in 1/64 px units and truncate the share
+			// each line gets, so three lines of 800px are 266.65625px, the
+			// same as 33.3333% of it, not 266.6667px.
+			add := math.Floor(free/float64(len(lines))*64) / 64
 			for _, ln := range lines {
 				ln.cross += add
 			}

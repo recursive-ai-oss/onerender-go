@@ -72,7 +72,7 @@ func (l Length) Resolve(basis float64) float64 {
 	case LengthPx:
 		return l.Px
 	case LengthPercent:
-		return float64(l.Pct*basis) / 100
+		return layoutUnitFloor(float64(l.Pct*basis) / 100)
 	case LengthCalc:
 		if l.expr != nil {
 			return l.expr.eval(basis)
@@ -478,4 +478,14 @@ func trimSpace(s string) string {
 		j--
 	}
 	return s[i:j]
+}
+
+// layoutUnitFloor truncates a percentage result to 1/64 px, the unit browsers
+// lay out in, so that a share worked out from a percentage and the same share
+// worked out by dividing free space agree to the last bit.
+func layoutUnitFloor(v float64) float64 {
+	if v <= 0 {
+		return v
+	}
+	return math.Floor(v*64) / 64
 }

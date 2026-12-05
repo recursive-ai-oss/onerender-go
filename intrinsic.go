@@ -27,7 +27,10 @@ func (c *layoutCtx) intrinsicBox(b *Box) (min, max float64) {
 	switch {
 	case b.Style.Contain&(ContainSize|ContainInlineSize) != 0 && !isTableBox(b):
 		// Size containment sizes the box as if it had no content (CSS
-		// Containment 2 section 3.1); a table keeps its own columns.
+		// Containment 2 section 3.1); a table keeps its own columns. The
+		// content's size is contain-intrinsic-width instead (CSS Sizing 4
+		// section 5.2).
+		min, max = b.Style.ContainIntrinsicW, b.Style.ContainIntrinsicW
 	case c.p.ctlAutoW(b) > 0:
 		min, max = c.p.ctlAutoW(b), c.p.ctlAutoW(b)
 		if b.Style.Width.HasPercent() {

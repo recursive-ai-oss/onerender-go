@@ -579,6 +579,10 @@ type Style struct {
 	SVGOverflowShown bool
 	ClipPath         string
 	Contain          Containment
+	// ContainIntrinsicW and ContainIntrinsicH are the lengths of
+	// contain-intrinsic-width and -height in px, the size a box with size
+	// containment has in place of its content's (zero for none).
+	ContainIntrinsicW, ContainIntrinsicH float64
 	// ScrollbarWidth and ScrollbarGutter are the scrollbar-width and
 	// scrollbar-gutter values; ContainsFixed marks a box that is the
 	// containing block of fixed-position descendants (filter, will-change,
