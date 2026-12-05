@@ -369,7 +369,11 @@ func (c *layoutCtx) islandLayout(b *Box, in flowIn) *Fragment {
 		// A percentage inline size of the box is a percentage of the
 		// container's block size, which acts as auto while that is unknown
 		// (CSS Sizing 3 section 5.2.1).
-		in2.cbWIndef = !in.cbHDef
+		inl := sp.Width
+		if q.Vertical() {
+			inl = sp.Height
+		}
+		in2.cbWIndef = !in.cbHDef && inl.HasPercent()
 		// Its block size is a percentage of the container's inline size.
 		in2.cbHDef = !in.cbWIndef
 	}
