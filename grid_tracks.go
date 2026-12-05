@@ -8,6 +8,7 @@ type sizeItem struct {
 	s, e                         int
 	minC, minContent, maxContent float64
 	flex                         bool
+	autoMin                      bool
 }
 
 // Sizing modes: the grid container is sized to a definite size, or under a
@@ -252,6 +253,13 @@ func (ts *trackSolver) intrinsic(items []sizeItem, mode int) {
 				maxMinC = it.minC
 			}
 			v := it.minC
+			if mode == sizeDefinite && it.autoMin {
+				if t.maxK == kFixed {
+					v = math.Min(v, t.maxPx)
+				} else if t.maxK == kFit {
+					v = math.Min(v, t.fitPx)
+				}
+			}
 			if mode != sizeDefinite {
 				lim := it.minContent
 				if mode == sizeMaxContent {
@@ -343,13 +351,23 @@ func (ts *trackSolver) contribution(it *sizeItem, k contribKind, mode int) float
 		if mode != sizeDefinite {
 			return math.Max(ts.limited(it, it.minContent), it.minC)
 		}
-		return it.minC
+		return ts.autoMinCapped(it)
 	case cMinContent:
 		return it.minContent
 	case cMaxContent:
 		return it.maxContent
 	}
 	return math.Max(ts.limited(it, it.maxContent), it.minC)
+}
+
+// autoMinCapped is the minimum contribution of an item. An automatic minimum
+// size is capped by the fixed maximum of the tracks the item spans (CSS Grid 2
+// section 6.6, as the content-based minimum size of a grid item).
+func (ts *trackSolver) autoMinCapped(it *sizeItem) float64 {
+	if !it.autoMin {
+		return it.minC
+	}
+	return math.Min(it.minC, ts.limited(it, it.minC))
 }
 
 // limited caps a contribution by the fixed maximums of the tracks the item

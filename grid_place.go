@@ -68,6 +68,9 @@ type gItem struct {
 	def  [2]bool
 	// contributions per axis: minimum, min-content and max-content, outer.
 	minC, minContent, maxContent [2]float64
+	// autoMin marks an axis in which the item's minimum size is the automatic
+	// one, which a fixed maximum track size caps.
+	autoMin [2]bool
 	order                        int
 	idx                          int
 	// sub is the item's own run when it is a subgrid in an axis.

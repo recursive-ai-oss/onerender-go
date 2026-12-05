@@ -104,17 +104,38 @@ func (g *gridRun) setup(cols, rows availInfo) {
 		g.ax[gRow].expandTemplate(&gs.Rows, gs.Areas.Rows, rows)
 	}
 	for _, a := range gs.Areas.Areas {
+		// A subgrid names its lines by its areas too; an area reaching past
+		// the subgrid ends at its last line (CSS Grid 2 section 2, as browsers
+		// do).
 		if !g.imposed(gRow) {
 			addAreaName(&g.ax[gRow], a.Name, a.Row0+1, a.Row1+1)
+		} else {
+			addAreaNameWithin(&g.ax[gRow], a.Name, a.Row0+1, a.Row1+1)
 		}
 		if !g.imposed(gCol) {
 			addAreaName(&g.ax[gCol], a.Name, a.Col0+1, a.Col1+1)
+		} else {
+			addAreaNameWithin(&g.ax[gCol], a.Name, a.Col0+1, a.Col1+1)
 		}
 	}
 	g.placeItems(g.items)
 	g.buildTracks(g.items)
 	g.applyFixed()
 	g.setupSubs()
+}
+
+// addAreaNameWithin names the lines of an area in an imposed axis, cutting
+// the area at the last line of the subgrid.
+func addAreaNameWithin(ax *gridAxis, name string, start, end int) {
+	last := ax.explicit + 1
+	if start > last {
+		return
+	}
+	if end > last {
+		addAreaName(ax, name, start, last)
+		return
+	}
+	addAreaName(ax, name, start, end)
 }
 
 func addAreaName(ax *gridAxis, name string, start, end int) {
@@ -133,7 +154,9 @@ func addAreaName(ax *gridAxis, name string, start, end int) {
 		ax.names[n] = l
 	}
 	add(name+"-start", start)
-	add(name+"-end", end)
+	if end > 0 {
+		add(name+"-end", end)
+	}
 }
 
 // itemAlign resolves the alignment of an item along an axis: auto takes the
@@ -221,6 +244,7 @@ func (g *gridRun) colContribs(it *gItem) {
 		minC = math.Min(used+bp+mm, mn)
 	}
 	it.minC[gCol], it.minContent[gCol], it.maxContent[gCol] = minC, mn, mx
+	it.autoMin[gCol] = st.MinWidth.Kind == LengthAuto && !gridScrollContainer(st, gCol)
 }
 
 // areaSize returns the size of the area the item spans in an axis using the
@@ -328,6 +352,7 @@ func (g *gridRun) rowContribs(it *gItem) {
 		minC = e.bpV() + e.mt + e.mb
 	}
 	it.minC[gRow], it.minContent[gRow], it.maxContent[gRow] = minC, h, h
+	it.autoMin[gRow] = it.st.MinHeight.Kind == LengthAuto && !gridScrollContainer(it.st, gRow)
 	it.frag = out.frag
 }
 
