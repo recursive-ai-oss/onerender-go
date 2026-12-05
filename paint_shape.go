@@ -218,6 +218,13 @@ func (sg *shapeGeom) growPath(d float64) Path {
 		shapeContour(&pb, sg.bb, sg.rad, sg.ks, [4]float64{-d, -d, -d, -d})
 		return pb.P
 	}
+	if sg.oR && sg.oRect.W > 0 && sg.oRect.H > 0 {
+		// A rounded rectangle, circle or ellipse grows by its own radii, not by
+		// scaling, which would stretch the corners (CSS Borders 4 section 3).
+		var pb PathBuilder
+		shapeContour(&pb, sg.oRect, sg.oRad, [4]float64{1, 1, 1, 1}, [4]float64{-d, -d, -d, -d})
+		return pb.P
+	}
 	b := sg.outer.Bounds()
 	if !(b.W > 0 && b.H > 0) {
 		return sg.outer
@@ -438,6 +445,22 @@ func (q *painter) paintShapedBorder(node NodeID, st *Style, g *boxGeom) {
 		}
 	}
 	l.SetNode(node)
+	if same && sg.stroke && sg.oR && !sg.corners && sg.oRect.W > 0 && sg.oRect.H > 0 {
+		// The stroke of a rounded rectangle, circle or ellipse is a rounded
+		// border centred on the path, which the drawer fills exactly.
+		h := sg.strokeW / 2
+		r := Rect{sg.oRect.X - h, sg.oRect.Y - h, sg.oRect.W + 2*h, sg.oRect.H + 2*h}
+		var rad Radii
+		for i := 0; i < 8; i += 2 {
+			if sg.oRad[i] > 0 && sg.oRad[i+1] > 0 {
+				rad[i], rad[i+1] = sg.oRad[i]+h, sg.oRad[i+1]+h
+			}
+		}
+		side := BorderSide{Style: BorderSolid, Width: sg.strokeW, Color: st.BorderColor[first]}
+		if l.DrawBorder(q.uid(node, partBorder, 0), r, rad, [4]BorderSide{side, side, side, side}) == nil {
+			return
+		}
+	}
 	if same && (n == 4 || sg.stroke) {
 		l.FillPath(q.uid(node, partBorder, 0), ring, rule, SolidPaint(st.BorderColor[first]))
 		return
@@ -481,6 +504,24 @@ func (q *painter) paintShapedOutline(f *Fragment, g *boxGeom, st *Style, w, grow
 	sg := g.shp
 	o := &st.Paint.Outline
 	var outerP, innerP Path
+	if !sg.corners && sg.oR && sg.oRect.W > 0 && sg.oRect.H > 0 {
+		// A rounded rectangle, circle or ellipse is outlined as a rounded
+		// border, which the drawer fills exactly.
+		d := grow
+		if sg.stroke {
+			d += sg.strokeW / 2
+		}
+		r := Rect{sg.oRect.X - d, sg.oRect.Y - d, sg.oRect.W + 2*d, sg.oRect.H + 2*d}
+		var rad Radii
+		for i := 0; i < 8; i += 2 {
+			if sg.oRad[i] > 0 && sg.oRad[i+1] > 0 {
+				rad[i], rad[i+1] = math.Max(sg.oRad[i]+d, 0), math.Max(sg.oRad[i+1]+d, 0)
+			}
+		}
+		side := BorderSide{Style: BorderSolid, Width: w, Color: o.Color}
+		q.l.SetNode(f.Node)
+		return q.l.DrawBorder(q.uid(f.Node, partOutline, 0), r, rad, [4]BorderSide{side, side, side, side}) == nil
+	}
 	if sg.corners {
 		var ob, ib PathBuilder
 		d := grow
@@ -488,6 +529,11 @@ func (q *painter) paintShapedOutline(f *Fragment, g *boxGeom, st *Style, w, grow
 		shapeContour(&ib, g.bb, sg.rad, sg.ks, [4]float64{-(d - w), -(d - w), -(d - w), -(d - w)})
 		outerP, innerP = ob.P, ib.P
 	} else {
+		// A stroked border-shape has its border edge half a stroke outside
+		// the path, and the outline grows from that edge.
+		if sg.stroke {
+			grow += sg.strokeW / 2
+		}
 		outerP, innerP = sg.growPath(grow), sg.growPath(grow-w)
 	}
 	q.l.SetNode(f.Node)

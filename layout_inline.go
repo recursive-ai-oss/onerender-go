@@ -604,6 +604,13 @@ func (c *layoutCtx) layoutAtomic(b *Box, it *item, in inlineIn) {
 			base = f.baseline
 		}
 	}
+	if cc2 != nil && cc2.kind == ckButton && synth {
+		// A button is a flex container, and one whose content has no baseline
+		// takes it from the bottom of its content box, not its border box
+		// (CSS Flexible Box Layout 1 section 8.5, observed in browsers).
+		base = f.H - e.bb - e.pb
+		synth = false
+	}
 	if cc2 != nil && cc2.kind == ckSelectList {
 		// A listbox sits 3px above its bottom margin edge on the line, whatever
 		// it holds (observed in browsers).

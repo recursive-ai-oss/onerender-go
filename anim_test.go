@@ -60,6 +60,10 @@ func TestMixValues(t *testing.T) {
 		{"transform", "none", "rotate(90deg)", "rotate(45deg)", 0.5},
 		{"clip-path", "inset(0px)", "inset(10px)", "inset(5px)", 0.5},
 		{"z-index", "0", "10", "5", 0.5},
+		// A min() or max() with a percentage mixes as a weighted sum (CSS
+		// Values 4 section 10.9).
+		{"left", "min(10px, 5%)", "max(20px, 10%)", "calc(0.75 * min(10px, 5%) + 0.25 * max(20px, 10%))", 0.25},
+		{"left", "10px", "clamp(1px, 10%, 20px)", "calc(0.5 * 10px + 0.5 * clamp(1px, 10%, 20px))", 0.5},
 	}
 	for _, k := range cases {
 		got, ok := mixValues(k.prop, k.a, k.b, k.x, c)
@@ -71,6 +75,10 @@ func TestMixValues(t *testing.T) {
 	got, ok := mixValues("background-color", "oklch(70% 0.2 30)", "oklch(70% 0.2 250)", 0, c)
 	if !ok || !strings.HasPrefix(got, "oklab(0.7 0.173205") {
 		t.Errorf("oklch mix at 0 = %q", got)
+	}
+	// A min() with no percentage is not interpolated as math.
+	if _, ok := mixValues("left", "min(10px, 20px)", "max(20px, 30px)", 0.5, c); ok {
+		t.Error("math without a percentage mixed")
 	}
 	// Values of different types do not mix.
 	if _, ok := mixValues("width", "10px", "auto", 0.5, c); ok {

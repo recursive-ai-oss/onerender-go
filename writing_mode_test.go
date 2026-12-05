@@ -74,3 +74,14 @@ func TestVerticalIslandFollowsContainerMode(t *testing.T) {
 		t.Fatal(diff)
 	}
 }
+
+// A flex item's automatic minimum is its min-content size, which counts the
+// first line's text-indent: the word cannot shrink below word plus indent
+// (CSS Text 3 section 7.1, CSS Flexbox 1 section 4.5).
+func TestTextIndentInMinContent(t *testing.T) {
+	p := newTestPage(t, `<body style="margin:0"><div style="display:flex;width:80px;font:20px/1 Liberation Sans"><span id=a style="text-indent:10px">wide</span><span id=b style="flex:none;width:30px">x</span></div></body>`, 400, 300)
+	r := rectOf(t, p, "a")
+	if r.W < 51.1 {
+		t.Errorf("flex item narrower than word plus indent: %v", r)
+	}
+}

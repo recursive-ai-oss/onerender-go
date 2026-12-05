@@ -478,6 +478,11 @@ func (p *Page) refreshControl(id NodeID, c *ctl) {
 		p.syncSelect(id, c)
 		rows := listRows(t, id)
 		oh := math.Max(line, optMinHeight(st.FontSize)) + 1
+		if len(p.selectOptions(id)) == 0 {
+			// The padding below each option is theirs: a listbox with no
+			// options reserves rows without it (observed in browsers).
+			oh--
+		}
 		c.autoH = float64(rows) * oh
 		if _, multi := t.Attr(id, "multiple"); multi && selectSize(t, id) == 1 {
 			// A multiple select of one row is sized like a drop-down: wide

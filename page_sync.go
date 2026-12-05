@@ -209,6 +209,11 @@ func (p *Page) styleFrom(n onehtml.Node, cs *onehtml.ComputedStyle, parent NodeI
 	} else if ps != nil {
 		st.TextAutospace = ps.TextAutospace
 	}
+	if n.Name() == "svg" {
+		if src, ok := cs.Source("overflow-x"); ok && !src.Initial && st.OverflowX == OverflowVisible && st.OverflowY == OverflowVisible {
+			st.SVGOverflowShown = true
+		}
+	}
 	st.Emph = emphasisOf(cs, ps, st.WritingMode.Vertical())
 	if st.WritingMode.Vertical() {
 		// With vertical lines the marks go to the side that left or right

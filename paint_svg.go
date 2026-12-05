@@ -146,7 +146,151 @@ func (q *painter) paintSVG(f *Fragment, op *paintOp) {
 		return
 	}
 	q.l.SetNode(f.Node)
-	q.l.DrawSVG(q.uid(f.Node, partImage, 1), g.cb, st.Color, markup)
+	rect := g.cb
+	if st.SVGOverflowShown {
+		// overflow: visible lets the drawing spill past the viewport (SVG 2
+		// section 8.8.2), so the item gets a canvas that reaches past the
+		// content box, with the same mapping from user space to the page.
+		m := svgOverflowMargin(rect)
+		if wide, ok := svgWidenRoot(markup, rect.W, rect.H, m); ok {
+			markup = wide
+			rect = Rect{rect.X - m, rect.Y - m, rect.W + 2*m, rect.H + 2*m}
+		}
+	}
+	q.l.DrawSVG(q.uid(f.Node, partImage, 1), rect, st.Color, markup)
+}
+
+// svgOverflowMargin is how far past its content box an inline svg with
+// overflow: visible may draw: the canvas is bounded, so what spills further
+// is cut.
+func svgOverflowMargin(r Rect) float64 {
+	return math.Min(256, math.Max(32, math.Max(r.W, r.H)/2))
+}
+
+// svgWidenRoot rewrites the root svg element of markup so that a canvas m px
+// larger on every side than the w by h viewport shows the same drawing in the
+// same place: it replaces viewBox and preserveAspectRatio with the viewBox
+// that, scaled without alignment, gives the mapping of SVG 2 section 8.2
+// shifted by m. ok is false when the root cannot be read.
+func svgWidenRoot(markup string, w, h, m float64) (string, bool) {
+	i := strings.Index(markup, "<svg")
+	if i < 0 {
+		return "", false
+	}
+	j := i + 4
+	var quote byte
+	for j < len(markup) {
+		ch := markup[j]
+		if quote != 0 {
+			if ch == quote {
+				quote = 0
+			}
+		} else if ch == '"' || ch == '\'' {
+			quote = ch
+		} else if ch == '>' {
+			break
+		}
+		j++
+	}
+	if j >= len(markup) {
+		return "", false
+	}
+	tag := markup[i+4 : j]
+	selfClose := strings.HasSuffix(tag, "/")
+	if selfClose {
+		tag = tag[:len(tag)-1]
+	}
+	vbText, tag := takeSVGAttr(tag, "viewBox")
+	par, tag := takeSVGAttr(tag, "preserveAspectRatio")
+	vx, vy, vw, vh := 0.0, 0.0, w, h
+	sx, sy, ox, oy := 1.0, 1.0, 0.0, 0.0
+	if vbText != "" {
+		f := strings.FieldsFunc(vbText, func(r rune) bool { return r == ' ' || r == ',' || r == '\t' || r == '\n' || r == '\r' })
+		if len(f) != 4 {
+			return "", false
+		}
+		var v [4]float64
+		for k := range v {
+			x, err := strconv.ParseFloat(f[k], 64)
+			if err != nil || math.IsInf(x, 0) || math.IsNaN(x) {
+				return "", false
+			}
+			v[k] = x
+		}
+		if !(v[2] > 0 && v[3] > 0) {
+			return "", false
+		}
+		vx, vy, vw, vh = v[0], v[1], v[2], v[3]
+		sx, sy = w/vw, h/vh
+		pf := strings.Fields(par)
+		if len(pf) > 0 && pf[0] == "defer" {
+			pf = pf[1:]
+		}
+		align := "xMidYMid"
+		if len(pf) > 0 {
+			align = pf[0]
+		}
+		if align != "none" {
+			sc := math.Min(sx, sy)
+			if len(pf) > 1 && pf[1] == "slice" {
+				sc = math.Max(sx, sy)
+			}
+			sx, sy = sc, sc
+			frac := func(a string) float64 {
+				switch a {
+				case "Min":
+					return 0
+				case "Max":
+					return 1
+				}
+				return 0.5
+			}
+			if len(align) == 8 {
+				ox = frac(align[1:4]) * (w - vw*sc)
+				oy = frac(align[5:8]) * (h - vh*sc)
+			}
+		}
+	}
+	nx, ny := vx-(m+ox)/sx, vy-(m+oy)/sy
+	nw, nh := (w+2*m)/sx, (h+2*m)/sy
+	end := ">"
+	if selfClose {
+		end = "/>"
+	}
+	attrs := ` viewBox="` + strconv.FormatFloat(nx, 'g', -1, 64) + " " + strconv.FormatFloat(ny, 'g', -1, 64) + " " +
+		strconv.FormatFloat(nw, 'g', -1, 64) + " " + strconv.FormatFloat(nh, 'g', -1, 64) + `" preserveAspectRatio="none"`
+	return markup[:i+4] + tag + attrs + end + markup[j+1:], true
+}
+
+// takeSVGAttr removes the attribute name from the attribute text of a start
+// tag and returns its value.
+func takeSVGAttr(tag, name string) (val, rest string) {
+	for k := 0; k+len(name) < len(tag); k++ {
+		if tag[k] != ' ' && tag[k] != '\t' && tag[k] != '\n' || !strings.HasPrefix(tag[k+1:], name) {
+			continue
+		}
+		e := k + 1 + len(name)
+		for e < len(tag) && (tag[e] == ' ' || tag[e] == '\t') {
+			e++
+		}
+		if e >= len(tag) || tag[e] != '=' {
+			continue
+		}
+		e++
+		for e < len(tag) && (tag[e] == ' ' || tag[e] == '\t') {
+			e++
+		}
+		if e >= len(tag) || tag[e] != '"' && tag[e] != '\'' {
+			continue
+		}
+		q := tag[e]
+		end := strings.IndexByte(tag[e+1:], q)
+		if end < 0 {
+			continue
+		}
+		return tag[e+1 : e+1+end], tag[:k] + tag[e+1+end+1:]
+	}
+	return "", tag
 }
 
 type svgClip struct {

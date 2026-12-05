@@ -194,3 +194,37 @@ func TestValidityFlagsNamesAndString(t *testing.T) {
 		t.Error("Has")
 	}
 }
+
+// A button whose content has no baseline sits on the bottom of its content
+// box, so the line under it needs no room for descenders below the border.
+func TestButtonWithBlockContentBaseline(t *testing.T) {
+	p := newTestPage(t, `<body style="margin:0;font:16px Liberation Sans"><div id=r><button id=b><div style="width:50px;height:20px"></div></button></div></body>`, 400, 300)
+	b := rectOf(t, p, "b")
+	r := rectOf(t, p, "r")
+	if r.H > b.H+1 {
+		t.Errorf("line is %v tall under a %v tall button", r.H, b.H)
+	}
+}
+
+// A legend's block-start margin does not move it, and align places it along
+// the inline axis (HTML Standard section 15.3.13).
+func TestFieldsetLegendMarginAndAlign(t *testing.T) {
+	p := newTestPage(t, `<body style="margin:0"><fieldset id=f style="margin:0;width:300px"><legend id=l style="margin:10px 6px;align:right" align=right>L</legend>X</fieldset></body>`, 400, 300)
+	f, l := rectOf(t, p, "f"), rectOf(t, p, "l")
+	if !near(l.Y, f.Y) {
+		t.Errorf("legend y = %v, fieldset y = %v", l.Y, f.Y)
+	}
+	// content box right edge: 14 (border 2, padding 12) + 300
+	if want := 14 + 300 - 6 - l.W; !near(l.X, want) {
+		t.Errorf("legend x = %v, want %v", l.X, want)
+	}
+}
+
+// A listbox with no options still reserves its rows, without the padding that
+// options carry.
+func TestEmptyListboxHeight(t *testing.T) {
+	p := newTestPage(t, `<body style="margin:0"><select id=s size=4 style="font:13.3333px Liberation Sans"></select><select id=t size=4 style="font:13.3333px Liberation Sans"><option>a</option></select></body>`, 400, 300)
+	if a, b := rectOf(t, p, "s"), rectOf(t, p, "t"); !near(b.H-a.H, 4) {
+		t.Errorf("empty %v, with an option %v", a.H, b.H)
+	}
+}

@@ -131,9 +131,23 @@ func (c *layoutCtx) inlineIntrinsic(b *Box) (min, max float64) {
 	lineFloats := 0
 	chunk := 0.0 // width of the current chunk (min-content)
 	chunkTrail := 0.0
+	// The indent sits before the first chunk, so the first line can never be
+	// narrower than that chunk plus the indent (CSS Text 3 section 7.1;
+	// browsers count it in min-content too). A percentage counts as zero
+	// while sizing (CSS Sizing 3 section 5.2.1).
+	firstIndent := 0.0
+	if ind := b.Style.TextIndent; ind.IsLengthPercentage() && !b.Style.TextIndentHanging {
+		firstIndent = math.Max(ind.Resolve(0), 0)
+	}
 	flushChunk := func() {
-		if w := chunk - chunkTrail; w > min {
-			min = w
+		if w := chunk - chunkTrail; w > 0 || chunk > 0 {
+			if firstIndent != 0 {
+				w += firstIndent
+				firstIndent = 0
+			}
+			if w > min {
+				min = w
+			}
 		}
 		chunk, chunkTrail = 0, 0
 	}
