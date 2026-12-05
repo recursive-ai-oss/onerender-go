@@ -383,7 +383,13 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		// they reach the full height.
 		ext := c.p.emphasisExtent(st)
 		under := c.emphasisUnder(st)
-		if !under && ext >= 1 {
+		// In vertical text the marks reach one pixel less on either side
+		// (observed in browsers: 30px wide for 20px Liberation Sans with 10px
+		// marks, where horizontal text takes 31 under the text).
+		if (!under || c.frame.Vertical()) && ext >= 1 {
+			ext--
+		}
+		if c.frame.Vertical() && ext >= 1 {
 			ext--
 		}
 		if !under && first {

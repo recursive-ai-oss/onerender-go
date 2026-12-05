@@ -262,3 +262,16 @@ func TestRubyAnnotationBoxAndLineGrowth(t *testing.T) {
 		t.Errorf("lines %v and %v high, want 31 and 30", a, b)
 	}
 }
+
+// In vertical text the emphasis marks add 10px, not 11, to the width of a
+// line of 20px text on either side (width observed in browsers).
+func TestEmphasisVerticalLineWidth(t *testing.T) {
+	for _, wm := range []string{"vertical-rl", "vertical-lr"} {
+		for _, pos := range []string{"over right", "over left", "under right"} {
+			p := newTestPage(t, `<style>body{margin:0;font:20px/1 Liberation Sans}div{position:absolute;height:110px;text-emphasis:filled circle;writing-mode:`+wm+`;text-emphasis-position:`+pos+`}</style><div id=d>ab</div>`, 300, 200)
+			if w := rectOf(t, p, "d").W; w != 30 {
+				t.Errorf("%s %s: width %v, want 30", wm, pos, w)
+			}
+		}
+	}
+}
