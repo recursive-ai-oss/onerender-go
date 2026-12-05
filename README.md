@@ -134,6 +134,28 @@ onerender is written for Go from the specifications. It is checked against the s
 
 | Suite | Reference passes | onerender passes them | onerender deviations on them |
 |---|--:|--:|--:|
+| accessibility | 15 | 15 | 0 |
+| animation | 94 | 94 | 0 |
+| builder | 72 | 72 | 0 |
+| displaylist | 46 | 46 | 0 |
+| events | 87 | 87 | 0 |
+| flex | 79 | 79 | 0 |
+| fonts | 2 | 2 | 0 |
+| forms | 148 | 148 | 0 |
+| grid | 70 | 70 | 0 |
+| hit | 36 | 36 | 0 |
+| interaction | 44 | 44 | 0 |
+| layout | 270 | 270 | 0 |
+| mutation | 28 | 28 | 0 |
+| paged | 354 | 354 | 0 |
+| paint | 86 | 86 | 0 |
+| pdf | 106 | 106 | 0 |
+| raster | 747 | 747 | 0 |
+| safety | 276 | 276 | 0 |
+| style | 184 | 184 | 0 |
+| tables | 165 | 165 | 0 |
+| text | 85 | 85 | 0 |
+| **Total** | **2994** | **2994** | **0** |
 
 The rows are filled in by `tools/parity_table.py` from the kit's result files at each release (`bin/kit run --adapter onerender-go` for onerender, and the reference library's results file).
 
