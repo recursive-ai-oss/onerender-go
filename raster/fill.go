@@ -86,10 +86,22 @@ func (r *renderer) drawFill(i int, it *onerender.Item) {
 	case onerender.ItemFillRect:
 		r.fill(rectPath(it.Rect), onerender.FillNonZero, br, it.Rect, nil)
 	case onerender.ItemFillRoundedRect:
-		if it.Radii.IsZero() {
-			r.fill(rectPath(it.Rect), onerender.FillNonZero, br, it.Rect, nil)
+		rc, ra := it.Rect, it.Radii
+		if d := it.Bleed; d > 0 && rc.W > 2*d && rc.H > 2*d {
+			// An opaque border covers the edge, so the fill stops short of it.
+			rc = onerender.Rect{X: rc.X + d, Y: rc.Y + d, W: rc.W - 2*d, H: rc.H - 2*d}
+			for k := 0; k < 8; k += 2 {
+				if rx, ry := ra[k]-d, ra[k+1]-d; rx > 0 && ry > 0 {
+					ra[k], ra[k+1] = rx, ry
+				} else {
+					ra[k], ra[k+1] = 0, 0
+				}
+			}
+		}
+		if ra.IsZero() {
+			r.fill(rectPath(rc), onerender.FillNonZero, br, rc, nil)
 		} else {
-			r.fill(rrectPath(it.Rect, it.Radii), onerender.FillNonZero, br, it.Rect, nil)
+			r.fill(rrectPath(rc, ra), onerender.FillNonZero, br, rc, nil)
 		}
 	default:
 		p := r.l.PathOf(i)

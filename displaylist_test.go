@@ -2,6 +2,7 @@ package onerender
 
 import (
 	"errors"
+	"math"
 	"testing"
 )
 
@@ -256,4 +257,20 @@ func sameMatrix3D(a, b *Matrix3D) bool {
 		return a == b
 	}
 	return *a == *b
+}
+
+func TestFillRoundedRectBleedChecks(t *testing.T) {
+	var l DisplayList
+	r := Rect{W: 10, H: 10}
+	for _, b := range []float64{-1, math.NaN(), math.Inf(1)} {
+		if err := l.FillRoundedRectBleed(1, r, Radii{}, b, solid(1, 0, 0)); err == nil {
+			t.Errorf("bleed %v accepted", b)
+		}
+	}
+	if err := l.FillRoundedRectBleed(1, r, Radii{2, 2, 2, 2, 2, 2, 2, 2}, 0.5, solid(1, 0, 0)); err != nil {
+		t.Fatal(err)
+	}
+	if it := l.Items()[0]; it.Bleed != 0.5 || it.Rect != r {
+		t.Errorf("item %+v", it)
+	}
 }

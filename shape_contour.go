@@ -82,6 +82,14 @@ func shapedCorner(startR, endR, startIn, endIn float64, target, v3, v2 shapePt, 
 	origEnd := origOuter.add(v2.scale(startR))
 	hc := halfCorner(k)
 	cpx := math.Min(math.Max(1/(math.Sqrt2-1)*hc-1/math.Sqrt2, 0), 1)
+	if k > 0 && k != 1 {
+		// Browsers' superellipse corners start their inset curves with a
+		// normal that leans toward the edge by an amount that grows with
+		// 1-hc (fitted to the shapes they draw for k from 0.6 to 4; a
+		// round corner, k = 1, is a circle and keeps its normal on the
+		// axis).
+		cpx = math.Min(0.7177*hc+0.3107, 1)
+	}
 	insetDiff := math.Min(math.Max(endIn-startIn, -startR), endR)
 	if k <= 0 && (insetDiff == -startR || insetDiff == endR) {
 		return out

@@ -49,6 +49,13 @@ func (p *Page) resolvedValue(id NodeID, pseudo, name string, cs0 *onehtml.Comput
 			v = av
 		}
 	}
+	if pseudo != "" && used && cs0 == nil {
+		if pn := p.pseudoNodeOf(id, pseudo); pn != NoNode {
+			if av, ok := p.animOverride(pn, name); ok {
+				v = av
+			}
+		}
+	}
 	if pseudo == "" && p.tree.Kind(id) == NodeElement {
 		if st := p.tree.styleOr(id, st0); st != nil {
 			v = fixupResolved(name, v, fixCtx{styles: p.styles, n: n, cs: cs, used: used})
