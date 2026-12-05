@@ -40,3 +40,12 @@ func TestForcedColumnBreakEndsABoxWhereItFalls(t *testing.T) {
 		t.Errorf("first piece is %v tall, want 5", h)
 	}
 }
+
+func TestMulticolBaselineIsTheFirstColumnLine(t *testing.T) {
+	// A multi-column container aligns on the baseline of its first line in
+	// any column: the first column holds none here, the second a line.
+	p := newTestPage(t, `<style>body{margin:0;font:20px/20px Liberation Sans}</style><div style="display:flex;align-items:baseline"><div id=a style="width:50px;height:100px"><br></div><div id=m style="columns:2;height:100px;column-fill:auto"><div style="width:50px;height:100px"></div><br></div></div>`, 800, 600)
+	if r := rectOf(t, p, "a"); !near(r.Y, 0) {
+		t.Errorf("first item top %v, want 0 (baselines aligned near the top)", r.Y)
+	}
+}

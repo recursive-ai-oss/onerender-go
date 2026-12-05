@@ -449,6 +449,14 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 		c.p.fpool.addKids(boxFrag, res.kids)
 		cursor = cy + res.height
 		hasContent = res.any
+		// The baseline of the container is that of the first column with a
+		// line, the last baseline that of the last such column (CSS Align 3
+		// section 9.1, applied to fragmentation containers; observed in
+		// browsers).
+		first, last, ok := multicolBaselines(res.kids)
+		if ok {
+			firstBase, lastBase, haveBase = first+(cy-originY), last+(cy-originY), true
+		}
 	} else if inlineMode {
 		// Lines resolve the strut: the first line starts at the collapsed
 		// margin position.
@@ -1575,4 +1583,35 @@ func rubyReach(f *Fragment) {
 			}
 		}
 	}
+}
+
+// multicolBaselines finds the baselines of the first and the last child
+// fragment of the columns (and spanners) that has one, in the coordinates of
+// the container's content box.
+func multicolBaselines(kids []*Fragment) (first, last float64, ok bool) {
+	for _, k := range kids {
+		x := k
+		y := k.absY
+		if k.Kind != FragColumn {
+			// a spanner: its own baseline
+			if k.hasBase {
+				v := k.absY + k.baseline
+				if !ok {
+					first = v
+				}
+				last, ok = k.absY+k.lastBase, true
+			}
+			continue
+		}
+		for _, c := range x.Children {
+			if !c.hasBase {
+				continue
+			}
+			if !ok {
+				first = y + c.Y + c.baseline
+			}
+			last, ok = y+c.Y+c.lastBase, true
+		}
+	}
+	return
 }
