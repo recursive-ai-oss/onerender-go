@@ -31,7 +31,7 @@ var svgCamelTags = map[string]string{
 // The styler returns, for each element, declarations to add as its style
 // attribute and a transform attribute; they stand for what the page's style
 // sheets did to it.
-func svgMarkupStyled(t *Tree, id NodeID, styler func(NodeID) (string, string)) (string, bool) {
+func svgMarkupStyled(t *Tree, id NodeID, styler func(NodeID) (string, string), clipper func(NodeID) (string, string)) (string, bool) {
 	var b strings.Builder
 	type frame struct {
 		n     NodeID
@@ -60,6 +60,13 @@ func svgMarkupStyled(t *Tree, id NodeID, styler func(NodeID) (string, string)) (
 		default:
 			continue
 		}
+		clipRef := ""
+		if clipper != nil && fr.n != id {
+			var defs string
+			if defs, clipRef = clipper(fr.n); defs != "" {
+				b.WriteString(defs)
+			}
+		}
 		b.WriteByte('<')
 		b.WriteString(svgTagName(n.tag))
 		if fr.n == id {
@@ -76,6 +83,9 @@ func svgMarkupStyled(t *Tree, id NodeID, styler func(NodeID) (string, string)) (
 			if a.Name == "transform" && xform != "" {
 				continue
 			}
+			if clipRef != "" && a.Name == "clip-path" {
+				continue
+			}
 			if a.Name == "style" && extra != "" {
 				// the cascade already holds what the attribute declares
 				continue
@@ -83,7 +93,16 @@ func svgMarkupStyled(t *Tree, id NodeID, styler func(NodeID) (string, string)) (
 			b.WriteByte(' ')
 			b.WriteString(a.Name)
 			b.WriteString(`="`)
-			svgEscape(&b, a.Value, true)
+			if clipRef != "" && a.Name == "style" {
+				svgEscape(&b, withoutDecl(a.Value, "clip-path"), true)
+			} else {
+				svgEscape(&b, a.Value, true)
+			}
+			b.WriteByte('"')
+		}
+		if clipRef != "" {
+			b.WriteString(` clip-path="`)
+			svgEscape(&b, clipRef, true)
 			b.WriteByte('"')
 		}
 		if xform != "" {
@@ -141,7 +160,7 @@ func (q *painter) paintSVG(f *Fragment, op *paintOp) {
 	if !(g.cb.W > 0 && g.cb.H > 0) {
 		return
 	}
-	markup, ok := svgMarkupStyled(q.p.tree, f.Node, q.p.svgCascade)
+	markup, ok := svgMarkupStyled(q.p.tree, f.Node, q.p.svgCascade, q.p.svgClipDefs)
 	if !ok {
 		return
 	}
@@ -582,7 +601,7 @@ func (q *painter) paintMaskRef(node NodeID, id string, org, clipR Rect, clipRad 
 	if mk == NoNode || !(org.W > 0 && org.H > 0) {
 		return
 	}
-	body, ok := svgMarkupStyled(t, mk, q.p.svgCascade)
+	body, ok := svgMarkupStyled(t, mk, q.p.svgCascade, q.p.svgClipDefs)
 	if !ok {
 		return
 	}

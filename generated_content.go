@@ -32,6 +32,7 @@ type contentItem struct {
 	s     string // string value, counter name, attribute name or url
 	sep   string // counters() separator
 	style string // counter style name
+	fb    string // attr(): the text of a string fallback, empty for any other fallback
 	ref   string // target-counter, target-counters and target-text: the link, as written
 	name  string // target-counter(s): the counter name
 	// set holds the options of an image-set(): url is s of the first and the
@@ -111,7 +112,16 @@ func parseContent(s string) (items []contentItem, ok bool) {
 					if k := strings.IndexByte(a, ' '); k >= 0 {
 						a = a[:k]
 					}
-					items = append(items, contentItem{kind: contentAttr, s: a})
+					it := contentItem{kind: contentAttr, s: a}
+					if len(args) > 1 {
+						// CSS Values 5 section 7.1: a missing attribute takes the
+						// fallback; one that is not a string stands for the empty
+						// string here.
+						if str, _, good := readCSSString(trimSpace(args[1])); good {
+							it.fb = str
+						}
+					}
+					items = append(items, it)
 				case "target-counter", "target-counters", "target-text":
 					// CSS Generated Content for Paged Media 3 section 4.
 					need := map[string]int{"target-counter": 2, "target-counters": 3, "target-text": 1}[name]

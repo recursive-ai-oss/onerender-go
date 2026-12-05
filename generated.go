@@ -353,6 +353,8 @@ func (p *Page) contentParts(items []contentItem, owner NodeID, st *Style, insts 
 		case contentAttr:
 			if v, ok := t.Attr(owner, it.s); ok {
 				add(v)
+			} else if it.fb != "" {
+				add(it.fb)
 			}
 		case contentCounter, contentCounters:
 			i := counterFind(insts, it.s)

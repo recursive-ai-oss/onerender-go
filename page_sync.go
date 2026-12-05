@@ -52,6 +52,7 @@ func (p *Page) loadDocument(doc *onehtml.Document, opts ...onehtml.StyleOption) 
 	p.vpDep, p.vpStale = docViewportDependent(doc), false
 	p.invDep = len(opts) > 0 || docMayInvalidate(doc)
 	p.dropDep = docDropsMath(doc)
+	p.dropRules = collectDroppedClips(doc)
 	p.pseudoRules = docHasPseudoRules(doc)
 	p.fetched, p.fetchedBytes = nil, 0
 	p.styleOpts = p.styleOpts[:0]
@@ -259,7 +260,7 @@ func (p *Page) styleFrom(n onehtml.Node, cs *onehtml.ComputedStyle, parent NodeI
 			reSizeDependents(st, cs, p.styles, n, old)
 		}
 	}
-	fixDeclared(st, cs, ps, p.styles, n, p.fonts, p.exch, p.opts.DevicePixelRatio, p.opts.Width, p.opts.Height)
+	fixDeclared(st, cs, ps, p.styles, n, p.fonts, p.exch, p.opts.DevicePixelRatio, p.opts.Width, p.opts.Height, p.dropDep, p.dropRules)
 	if p.dropDep {
 		fixDroppedSpacing(st, cs, p.styles, n)
 	}

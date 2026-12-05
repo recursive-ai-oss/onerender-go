@@ -668,6 +668,14 @@ func (ff *FontFace) metricsQ(size, q float64) fontMetrics {
 		underlinePos:   float64(m.UnderlinePosition) * k,
 		underlineThick: float64(m.UnderlineThickness) * k,
 	}
+	// Observed in browsers at a device scale factor above one, where glyphs
+	// are positioned at sub-pixel offsets: a descent that rounded down gives
+	// one device pixel back from the ascent, so the descent of the glyphs is
+	// not cut off.
+	if q > 1 && r.ascent >= 1/q && r.descent*q < float64(desc*k)*q {
+		r.descent += 1 / q
+		r.ascent -= 1 / q
+	}
 	// The @font-face metric descriptors are fractions of the used size, which
 	// size-adjust has already scaled (CSS Fonts 4 section 4.6).
 	used := float64(size * ff.over.sizeAdjust)

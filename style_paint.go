@@ -263,12 +263,15 @@ type BorderImageSpec struct {
 
 // PaintStyle holds the computed values only painting reads.
 type PaintStyle struct {
-	Layers            []BgLayer
-	BoxShadow         []ShadowSpec
-	TextShadow        []ShadowSpec
-	Outline           OutlineSpec
-	Deco              DecorationSpec
-	Filter            []FilterOp
+	Layers     []BgLayer
+	BoxShadow  []ShadowSpec
+	TextShadow []ShadowSpec
+	Outline    OutlineSpec
+	Deco       DecorationSpec
+	Filter     []FilterOp
+	// FilterRef is the id of the filter element when the filter property is a
+	// single url(); empty for any other value.
+	FilterRef         string
 	Backdrop          []FilterOp
 	Blend             BlendMode
 	Clip              *ClipShape
@@ -1133,6 +1136,22 @@ func parseRadiusList(s string) [8]Length {
 	return out
 }
 
+// filterURLRef returns the id in a filter value that is one url(#id), or "".
+func filterURLRef(s string) string {
+	s = trimSpace(s)
+	if !hasPrefix(s, "url(") || s[len(s)-1] != ')' || indexOf(s, ")") != len(s)-1 {
+		return ""
+	}
+	ref := trimSpace(s[4 : len(s)-1])
+	if n := len(ref); n >= 2 && (ref[0] == '"' || ref[0] == '\'') && ref[n-1] == ref[0] {
+		ref = ref[1 : n-1]
+	}
+	if len(ref) > 1 && ref[0] == '#' {
+		return ref[1:]
+	}
+	return ""
+}
+
 func parseClipPath(s string) *ClipShape {
 	s = trimSpace(s)
 	if s == "" || s == "none" {
@@ -1689,6 +1708,7 @@ func parsePaintStyle(st *Style, get func(string) string, getPx func(string) stri
 		d.NoSkipInk = get("text-decoration-skip-ink") == "none"
 	}
 	ps.Filter = parseFilterList(getPx("filter"), cur)
+	ps.FilterRef = filterURLRef(get("filter"))
 	ps.Backdrop = parseFilterList(getPx("backdrop-filter"), cur)
 	if b, ok := ParseBlendMode(get("mix-blend-mode")); ok {
 		ps.Blend = b

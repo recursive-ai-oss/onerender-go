@@ -143,6 +143,8 @@ func dropsMath(name, value string) bool {
 			return true
 		}
 		return strings.Contains(value, "%") && strings.Contains(value, "(")
+	case "clip":
+		return clipBareZero(value)
 	case "letter-spacing":
 		return strings.HasSuffix(trimSpace(stripImportant(value)), "%")
 	}
@@ -199,6 +201,9 @@ func attrDropsMath(s string) bool {
 // noteDropDep records whether an edit can add a declaration dropsMath names.
 // Once a document has one it stays marked.
 func (p *Page) noteDropDep(cs *onehtml.ChangeSet) {
+	if cs.Impact()&onehtml.ImpactStyleSheets != 0 {
+		p.dropRules = collectDroppedClips(p.doc)
+	}
 	if p.dropDep {
 		return
 	}

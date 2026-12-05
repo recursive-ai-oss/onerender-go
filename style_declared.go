@@ -231,7 +231,7 @@ func splitDeclarations(s string) []declaration {
 // style: whether an out-of-flow box was written inline-level, lengths in lh
 // and in the font units of properties the cascade leaves as written (flex
 // basis, grid tracks, background sizes), and a word-spacing percentage.
-func fixDeclared(st *Style, cs *onehtml.ComputedStyle, parent *Style, styles *onehtml.Styles, n onehtml.Node, fonts *fontSet, exch bool, dpr, vw, vh float64) {
+func fixDeclared(st *Style, cs *onehtml.ComputedStyle, parent *Style, styles *onehtml.Styles, n onehtml.Node, fonts *fontSet, exch bool, dpr, vw, vh float64, dropDep bool, dropped []droppedRule) {
 	fixOriginalDisplay(st, cs)
 	rootSt, rootSize := st, st.FontSize
 	if parent != nil && fonts != nil && fonts.root != nil {
@@ -269,6 +269,10 @@ func fixDeclared(st *Style, cs *onehtml.ComputedStyle, parent *Style, styles *on
 	fixBorderWidths(st, cs, styles, n, u, dpr)
 	parseGridStyle(st, cs, styles, n, u)
 	fixClipSyntax(st, cs, styles, n)
+	if dropDep {
+		fixDroppedClip(st, cs, n, dropped, u)
+	}
+	fixContainIntrinsicShorthand(st, cs, styles, n, u)
 	if v := cs.Get("word-spacing"); fonts != nil && len(v) > 1 && v[len(v)-1] == '%' {
 		// CSS Text 3 section 8.2: a percentage is of the width of the space
 		// character in the element's font.
@@ -353,6 +357,51 @@ func fixClipSyntax(st *Style, cs *onehtml.ComputedStyle, styles *onehtml.Styles,
 		return
 	}
 	st.ClipPath, st.Paint.Clip = "", nil
+}
+
+// fixContainIntrinsicShorthand reads contain-intrinsic-size, which the
+// cascade keeps as written without setting its two longhands. The shorthand
+// takes one or two values, each an optional auto and then none or a length;
+// one value stands for both axes (CSS Sizing 4 section 5.2). Declarations
+// apply in source order, so a longhand written after the shorthand wins on
+// its axis.
+func fixContainIntrinsicShorthand(st *Style, cs *onehtml.ComputedStyle, styles *onehtml.Styles, n onehtml.Node, u unitCtx) {
+	if st.Contain&(ContainSize|ContainInlineSize) == 0 || styles == nil {
+		return
+	}
+	if sv := cs.Get("contain-intrinsic-size"); sv == "" || sv == "none" {
+		return
+	}
+	var w, h float64
+	for _, d := range declaredWhere(styles, n, func(x string) bool {
+		return x == "contain-intrinsic-size" || x == "contain-intrinsic-width" || x == "contain-intrinsic-height"
+	}) {
+		v := pxify(d.value, u, true)
+		switch d.name {
+		case "contain-intrinsic-width":
+			w = containIntrinsicPx(v)
+		case "contain-intrinsic-height":
+			h = containIntrinsicPx(v)
+		default:
+			var groups []string
+			f := splitTokens(v)
+			for i := 0; i < len(f); i++ {
+				g := f[i]
+				if asciiLower(g) == "auto" && i+1 < len(f) {
+					i++
+					g += " " + f[i]
+				}
+				groups = append(groups, g)
+			}
+			switch len(groups) {
+			case 1:
+				w, h = containIntrinsicPx(groups[0]), containIntrinsicPx(groups[0])
+			case 2:
+				w, h = containIntrinsicPx(groups[0]), containIntrinsicPx(groups[1])
+			}
+		}
+	}
+	st.ContainIntrinsicW, st.ContainIntrinsicH = w, h
 }
 
 // clipSyntaxValid reports whether a rect() value separates its offsets by

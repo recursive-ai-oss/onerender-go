@@ -243,7 +243,7 @@ func establishesStackingContext(st *Style, isRoot bool) bool {
 	if st.Opacity < 1 || st.Transform != "" || st.Paint.Preserve3D || st.Isolation || st.ClipPath != "" || st.BackdropRoot {
 		return true
 	}
-	if p := &st.Paint; len(p.Filter) > 0 || len(p.Backdrop) > 0 || len(p.Masks) > 0 || p.Blend != BlendNormal || p.HasHostScope {
+	if p := &st.Paint; len(p.Filter) > 0 || p.FilterRef != "" || len(p.Backdrop) > 0 || len(p.Masks) > 0 || p.Blend != BlendNormal || p.HasHostScope {
 		return true
 	}
 	return false

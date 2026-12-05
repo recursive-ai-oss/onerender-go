@@ -60,11 +60,31 @@ func applyNative(st *Style, cs *onehtml.ComputedStyle, n onehtml.Node, styles *o
 	st.nat.css = authorOnlySets(styles, n, func(p, v string) bool {
 		return (hasPrefix(p, "background") || propPrefix("border")(p)) && asciiLower(v) != "revert"
 	})
+	// CSS Basic User Interface 4 section 6.2: menulist-button is an alias of
+	// auto except on a drop-down select, which keeps its drop-down button but
+	// takes color, background and border from CSS instead of the native face.
+	if n.Name() == "select" && cs.Get("appearance") == "menulist-button" && !selectIsListbox(n) {
+		st.nat.css = true
+	}
 	if v := cs.Get("accent-color"); v != "" && v != "auto" {
 		if c, ok := cssColor(v, st.Color); ok {
 			st.nat.accent, st.nat.hasAccent = c, true
 		}
 	}
+}
+
+// selectIsListbox reports whether a select element is a list box rather than
+// a drop-down: it allows several choices or asks for more than one row.
+func selectIsListbox(n onehtml.Node) bool {
+	if _, ok := n.Attribute("multiple"); ok {
+		return true
+	}
+	if a, ok := n.Attribute("size"); ok {
+		if v, ok := parseNum(trimSpace(a.Value())); ok && v > 1 {
+			return true
+		}
+	}
+	return false
 }
 
 // authorOnlySets is like authorSets but ignores the user origin too: the

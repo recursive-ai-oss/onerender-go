@@ -22,7 +22,13 @@ type boxPiece struct {
 // area. The upper half is rounded down (observed in browsers).
 func leadingAD(m fontMetrics, lh float64) (a, d float64) {
 	leading := lh - (m.ascent + m.descent)
-	half := math.Floor(leading / 2)
+	// Layout runs in device pixels, so the half rounds down to a whole
+	// device pixel, 1/q px.
+	q := m.q
+	if q < 1 {
+		q = 1
+	}
+	half := math.Floor(float64(leading*q)/2) / q
 	if m.under {
 		// The smaller half goes to the font's over side, which is the
 		// frame's bottom here.
