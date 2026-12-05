@@ -3,6 +3,7 @@ package onerender
 import (
 	"context"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -222,7 +223,10 @@ type paginator struct {
 	// absOf lists, for each strip, the positioned boxes the pages place
 	// themselves (see paged_abs.go).
 	absOf map[*Fragment]*stripAbs
-	err   error
+	// pushed are the strip offsets where items of flex lines were pushed to
+	// the next page; each is a forced break of the strip as it now is.
+	pushed []float64
+	err    error
 
 	names     map[*Box]string
 	nameFn    func(*Box) string
@@ -620,6 +624,10 @@ func (pg *paginator) declaredPageName(id NodeID) string {
 	return v
 }
 
+// maxFlexPushes bounds how many times pagination moves flex items to the next
+// page, so a hostile document cannot make it copy the strip without end.
+const maxFlexPushes = 512
+
 func (pg *paginator) run() {
 	p := pg.p
 	rootStyle := p.rootBox.Style
@@ -691,6 +699,31 @@ func (pg *paginator) run() {
 			h -= strip.Y
 		}
 		cut, next, done, cur2 := fr.nextCursor(start, h, len(pages) >= pg.opts.MaxPages-1, cursor)
+		for len(pg.pushed) < maxFlexPushes && !done && len(pages) < pg.opts.MaxPages-1 && (!cut.Forced || cut.End >= start+math.Max(h, 1)-fragEps) {
+			// Items of a flex line that the page end would cut start the next
+			// page instead (CSS Flexbox 1 section 12).
+			limit := start + math.Max(h, 1)
+			l, strad := fr.flexStraddle(start, limit)
+			if l == nil || slices.ContainsFunc(pg.pushed, func(y float64) bool { return math.Abs(y-limit) < fragEps }) {
+				break
+			}
+			ns := pushFlexItems(strip, l, strad, limit, p.limits.MaxBoxDepth)
+			if ns == nil {
+				break
+			}
+			for i := range pages {
+				if pages[i].strip == strip {
+					pages[i].strip = ns
+				}
+			}
+			strip = ns
+			pg.pushed = append(pg.pushed, limit)
+			fr = pg.collect(strip)
+			for _, y := range pg.pushed {
+				fr.addForced(y)
+			}
+			cut, next, done, cur2 = fr.nextCursor(start, h, len(pages) >= pg.opts.MaxPages-1, -1)
+		}
 		if !cut.Forced && len(fr.floats) > 0 && len(pages) < pg.opts.MaxPages-1 {
 			if c2, n2 := fr.pushMarginFloat(cut, next, start, start+math.Max(h, 1), done); c2.Pushed {
 				cut, next, done, cur2 = c2, n2, false, -1
@@ -738,6 +771,7 @@ func (pg *paginator) run() {
 			strip = pg.layoutStrip(pb.Area.W, pb.Area.H)
 			stripW = pg.inlineSize(pb.Area)
 			fr = pg.collect(strip)
+			pg.pushed = nil
 			next = pg.resolveAnchors(strip, anchors, next)
 			cursor = -1
 		}
