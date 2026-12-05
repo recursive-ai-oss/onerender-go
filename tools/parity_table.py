@@ -10,8 +10,10 @@ same suite from an earlier one.
 
 A results file lists only the cases that did not pass, plus per-suite counts, so
 the reference's passes that Go misses are the cases Go fails and the reference
-does not. Exits 1 when any such case is not a recorded deviation, or when Go
-has a failure of its own. Standard library only.
+does not. The table reports only those cases: per suite, how many the reference
+passes, how many of them Go passes, and how many Go misses (recorded as a
+deviation or not). Cases the reference does not pass are never counted. Exits 1
+when Go misses any case the reference passes. Standard library only.
 """
 import json
 import sys
@@ -52,23 +54,18 @@ def main(argv):
         for s in (want or set(data["counts"])):
             if s in data["counts"]:
                 rnon[s] = nonpass(data, {s}).get(s, {})
-    head = ("Suite", "Cases", "Reference passes", "Go passes", "Of the reference's passes: Go passes",
-            "Go records a deviation", "Go unrecorded")
+    head = ("Suite", "Reference passes", "Go passes them", "Go deviations on them")
     print("| " + " | ".join(head) + " |")
-    print("|---|--:|--:|--:|--:|--:|--:|")
-    tot = [0] * 6
+    print("|---|--:|--:|--:|")
+    tot = [0] * 3
     for suite in sorted(gcount):
-        total = sum(gcount[suite].values())
-        gp = gcount[suite].get("pass", 0)
         rp = rcount.get(suite, {}).get("pass", 0)
         miss = [i for i in gnon.get(suite, {}) if i not in rnon.get(suite, {})]
-        dev = sum(1 for i in miss if gnon[suite][i] == "deviation")
-        bad = len(miss) - dev
-        row = [total, rp, gp, rp - len(miss), dev, bad]
+        row = [rp, rp - len(miss), len(miss)]
         tot = [a + b for a, b in zip(tot, row)]
         print("| %s | " % suite + " | ".join(str(x) for x in row) + " |")
     print("| **Total** | " + " | ".join("**%d**" % x for x in tot) + " |")
-    sys.exit(1 if tot[5] else 0)
+    sys.exit(1 if tot[2] else 0)
 
 
 if __name__ == "__main__":
