@@ -11,3 +11,11 @@ https://github.com/liberationfonts/liberation-fonts/files/7261482/liberation-fon
 | `fonts/LiberationSerif-Regular.ttf` | `058ea80864aef09a23f45cbec2bb5400bc3dfbdea01c3f10538a21fcb497fb74` |
 | `fonts/LiberationMono-Regular.ttf` | `f2b83c763e8afd21709333370bed4774337fae82267937e2b5aea7e2fbd922c1` |
 | `fonts/OFL.txt` | `93fed46019c38bbe566b479d22148e2e8a1e85ada614accb0211c37b2c61c19b` |
+
+The Ahem test font (public domain; from the web-platform-tests repository,
+https://github.com/web-platform-tests/wpt `fonts/Ahem.ttf`) has ascent 0.8 em and
+descent 0.2 em, which the ruby and emphasis tests rely on.
+
+| File | SHA-256 |
+|---|---|
+| `fonts/Ahem.ttf` | `b719ecb31c5b21fc573c03f6421c74ac63c271a5a3ff841e34f9705fb94b8448` |

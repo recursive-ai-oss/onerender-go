@@ -1436,16 +1436,23 @@ func (c *layoutCtx) placeRubyColumn(f *Fragment) float64 {
 		nOver++
 	}
 	baseSeen := false
+	// Annotations under the base reach into it by what the base's content
+	// area holds below 0.2em, at most a pixel (observed in browsers: 1px for
+	// Liberation Sans, none for Ahem whose descent is 0.2em).
+	underOverlap := 0.0
 	for _, k := range f.Children[nOver:] {
 		if !isRT(k) {
+			if !baseSeen && k.Box != nil {
+				if bm := c.metricsFor(k.Box.Style); bm.descent > 0.2*k.Box.Style.FontSize+0.01 {
+					underOverlap = 1
+				}
+			}
 			baseSeen = true
 		} else if baseSeen {
 			hu += k.H
 		}
 		if isRT(k) && baseSeen {
-			// Annotations under the base reach 1px into it (observed in
-			// browsers).
-			k.absY--
+			k.absY -= underOverlap
 		}
 	}
 	if !baseSeen {
@@ -1460,7 +1467,7 @@ func (c *layoutCtx) placeRubyColumn(f *Fragment) float64 {
 	// 16px; fonts differ by a pixel or two at large sizes).
 	overlap := 1.0
 	if bm := c.metricsFor(f.Children[nOver].Box.Style); f.Children[nOver].Box != nil {
-		overlap = math.Max(0, math.Round(bm.ascent-0.8*f.Children[nOver].Box.Style.FontSize))
+		overlap = math.Max(1, math.Round(bm.ascent-0.8*f.Children[nOver].Box.Style.FontSize))
 	}
 	cur := f.Children[nOver].absY + overlap
 	for i := nOver - 1; i >= 0; i-- {
@@ -1482,7 +1489,7 @@ func (c *layoutCtx) placeRubyColumn(f *Fragment) float64 {
 	}
 	flowH := ho + hu
 	if hu > 0 {
-		hu--
+		hu -= underOverlap
 	}
 	f.rubyUnder = hu
 	return flowH

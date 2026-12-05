@@ -195,3 +195,26 @@ func TestEmphasisRoomVerticalLr(t *testing.T) {
 		t.Errorf("text offset with marks right %v, left %v; want about one mark height more with marks left", r, l)
 	}
 }
+
+// Emphasis marks under the text grow the line like annotations under a ruby
+// base do (CSS Text Decoration 3 section 3.3), also for a font whose descent
+// is exactly 0.2em, where the annotation does not reach into the base.
+func TestEmphasisUnderLineMatchesRubyUnder(t *testing.T) {
+	p := newTestPage(t, `<style>body{margin:0}div{font:40px/1 Ahem;border-bottom:1px solid}</style>
+<div id=e style="text-emphasis:circle;text-emphasis-position:under right">ab</div>
+<div id=r style="ruby-position:under"><ruby>a<rt>&#x25CF;</rt>b<rt>&#x25CF;</rt></ruby></div>`, 400, 300)
+	if e, r := rectOf(t, p, "e"), rectOf(t, p, "r"); e.H != r.H {
+		t.Errorf("emphasis line box %v high, ruby line box %v: want equal", e.H, r.H)
+	}
+}
+
+// An annotation over the base always reaches at least a pixel into it, even
+// where the font's ascent leaves no room above 0.8em (the first line of a
+// drop-cap paragraph depends on it).
+func TestRubyOverReachesBase(t *testing.T) {
+	p := newTestPage(t, `<style>body{margin:0}div{font:20px/20px Ahem}</style><div><ruby id=r>xyz<rt id=t>XYZ</rt></ruby></div>`, 400, 300)
+	r, rt := rectOf(t, p, "r"), rectOf(t, p, "t")
+	if got := rt.Y + rt.H - r.Y; got != 1 {
+		t.Errorf("annotation reaches %v px into the base, want 1 (ruby %v, annotation %v)", got, r, rt)
+	}
+}

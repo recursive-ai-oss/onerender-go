@@ -23,7 +23,7 @@ func loadTestFonts(tb testing.TB) *Fonts {
 	tb.Helper()
 	testFontsOnce.Do(func() {
 		f := &Fonts{}
-		for _, n := range []string{"LiberationSans-Regular", "LiberationSans-Bold", "LiberationSerif-Regular", "LiberationMono-Regular"} {
+		for _, n := range []string{"LiberationSans-Regular", "LiberationSans-Bold", "LiberationSerif-Regular", "LiberationMono-Regular", "Ahem"} {
 			b, err := os.ReadFile(filepath.Join("testdata", "fonts", n+".ttf"))
 			if err != nil {
 				tb.Fatal(err)
