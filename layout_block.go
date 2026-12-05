@@ -1371,6 +1371,11 @@ func (c *layoutCtx) layoutReplacedBlock(b *Box, in flowIn) blockOut {
 	st := b.Style
 	e := resolveEdges(st, in.cbW)
 	cw, ch := c.replacedSize(b, &e, in.cbW, in.cbH, in.cbHDef)
+	if in.cbCell && !in.cbHDef && st.Height.HasPercent() {
+		// Sized as auto for now; the cell lays out again at its final height
+		// (CSS Tables 3 section 3.10.2).
+		c.zeroPct++
+	}
 	if b.control {
 		// A grid stretches a form control in its area like a non-replaced
 		// box (CSS Grid 2 section 6.2, as browsers do for controls).

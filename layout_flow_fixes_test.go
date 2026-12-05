@@ -127,3 +127,15 @@ func TestCellChildPercentHeightOfVisibleOverflowStaysAuto(t *testing.T) {
 		t.Errorf("height %v, want 100", r.H)
 	}
 }
+
+func TestCellImagePercentHeightResolvesInTheSecondLayout(t *testing.T) {
+	// CSS Tables 3 section 3.10.6: a replaced child whose percentage height
+	// had no basis takes its percentage of the cell's used height, here the
+	// table's 100px less the cell's own padding.
+	p := newTestPage(t, `<style>body{margin:0}.t{display:table;width:100px;height:100px;border-spacing:0}
+.c{display:table-cell;padding:5px 0 5px 0}img{display:block;width:100%;height:100%}</style>
+<div class=t><div class=c><img id=i></div></div>`, 800, 600)
+	if r := rectOf(t, p, "i"); !near(r.H, 90) {
+		t.Errorf("image height %v, want 90", r.H)
+	}
+}
