@@ -103,6 +103,7 @@ func (q *painter) paintTextLine(op *paintOp) {
 			if shadow > 0 {
 				part = partTextShadow
 			}
+			sb, ss := r.Face.synthesis(st)
 			if r.upright && r.tcy == 0 {
 				// Upright characters are turned back one by one, each about
 				// the centre of its own cell along the line, and centred in
@@ -128,7 +129,7 @@ func (q *painter) paintTextLine(op *paintOp) {
 					}
 					l.DrawGlyphRun(q.uid(node, part, id), GlyphRunSpec{
 						Face: r.Face, Size: r.Face.drawSize(r.Size), Origin: [2]float64{cx - w/2, base + dy}, Color: col,
-						Glyphs: r.Glyphs[i : i+1], X: []float64{0}, Y: gy, Clusters: cl[i : i+1], Text: f.Text, RTL: r.RTL, Blur: blur,
+						Glyphs: r.Glyphs[i : i+1], X: []float64{0}, Y: gy, Clusters: cl[i : i+1], Text: f.Text, RTL: r.RTL, Blur: blur, SynthBold: sb, SynthSlant: ss,
 						Bounds: Rect{cx - w/2, base + dy - met.ascent, w, met.ascent + met.descent},
 					})
 					if turnedG {
@@ -155,7 +156,7 @@ func (q *painter) paintTextLine(op *paintOp) {
 			}
 			l.DrawGlyphRun(q.uid(node, part, seq*8+ri+shadow*2048), GlyphRunSpec{
 				Face: r.Face, Size: r.Face.drawSize(r.Size), Origin: [2]float64{pen, base + dy}, Color: col,
-				Glyphs: r.Glyphs, X: xs, Y: ys, Clusters: cl, Text: f.Text, RTL: r.RTL, Blur: blur,
+				Glyphs: r.Glyphs, X: xs, Y: ys, Clusters: cl, Text: f.Text, RTL: r.RTL, Blur: blur, SynthBold: sb, SynthSlant: ss,
 				Bounds: Rect{pen, base + dy - met.ascent, bw, met.ascent + met.descent},
 			})
 			if squeezed {

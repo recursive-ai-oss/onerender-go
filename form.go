@@ -290,3 +290,6 @@ func atoiClamp(s string, def, lo, hi int) int {
 	}
 	return n
 }
+
+// selectLabelInset is the padding, in px, before the label of a drop-down.
+const selectLabelInset = 4

@@ -605,7 +605,14 @@ type SVGData struct {
 // glyphs of one cluster share a value, values do not decrease along the glyphs
 // of a left-to-right run and do not increase along those of a right-to-left
 // one (RTL). Blur, when above zero, makes the run a text-shadow: drawn
-// blurred by a Gaussian of standard deviation Blur/2.
+// blurred by a Gaussian of standard deviation Blur/2. SynthBold and
+// SynthSlant say the run's face stands in for a bold or italic one the font
+// family lacks (CSS Fonts 4 section 5.1, font-synthesis): a drawer widens each
+// outline evenly by between a thirty-second and a twenty-fourth of Size (the
+// smaller the type, the more) and shears it right about the baseline by
+// SynthSlant (the tangent of the slant angle; zero for none); colour bitmap
+// glyphs are sheared but not widened. Both leave the advances alone. A reader
+// that does not know them draws the plain face.
 type RunData struct {
 	Face      *FontFace
 	FaceIndex int32
@@ -615,7 +622,10 @@ type RunData struct {
 	Text      string
 	RTL       bool
 	Blur      float64
-	first, n  int32
+	SynthBold bool
+	// SynthSlant is the tangent of the slant given to a face with no italic.
+	SynthSlant float64
+	first, n   int32
 }
 
 // TagRole is a PDF structure type (ISO 32000-2 section 14.8.4) or Artifact.

@@ -159,7 +159,8 @@ type Page struct {
 	nodeFrags        [][]fragRect
 	indexed          bool // nodeFrags describes the current fragment tree
 	laidOut          bool
-	scrollX, scrollY float64 // the viewport offsets, also in scrolls
+	scrollGroups     []NodeID // live ::scroll-marker-group nodes, see scrollmarker.go
+	scrollX, scrollY float64  // the viewport offsets, also in scrolls
 	scrolls          [][2]float64
 	scrollGen        uint64
 	clickFrom        *ptrEvent             // the pointer click being delivered, for a click a label forwards
@@ -294,6 +295,7 @@ func (p *Page) layout(ctx context.Context) error {
 	textOnly := p.laidOut && p.paged == nil && p.tree.gen != p.lastGen &&
 		p.tree.gen-p.lastGen == p.tree.textGen-p.lastTextGen && (p.forms == nil || len(p.forms.ctls) == 0)
 	if !textOnly {
+		p.syncScrollMarkers()
 		p.refreshControls()
 		p.refreshControls()
 		p.resolveGenerated()
@@ -757,6 +759,7 @@ func (p *Page) syncPseudos(id NodeID, n onehtml.Node) {
 		}
 		t.SetPseudo(id, k.which, ps)
 	}
+	p.syncScrollMarkerPseudos(id, n, ost)
 }
 
 // printResolution is the resolution, in device pixels per CSS px, that

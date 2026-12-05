@@ -57,6 +57,7 @@ func (r *renderer) drawRun(i int, it *onerender.Item) {
 	bm := r.bitmapsOf(rd.Face)
 	var b oneimage.PathBuilder
 	any := false
+	slant := rd.SynthSlant
 	for gi, g := range ids {
 		if g == 0 {
 			continue
@@ -64,7 +65,7 @@ func (r *renderer) drawRun(i int, it *onerender.Item) {
 		px, py := rd.Origin[0]+xs[gi], rd.Origin[1]+ys[gi]
 		if bm != nil {
 			if bg := bm.glyph(r, g); bg != nil {
-				r.drawBitmapGlyph(bg, px, py, rd.Size)
+				r.drawBitmapGlyph(bg, px, py, rd.Size, rd.SynthSlant)
 				continue
 			}
 		}
@@ -73,17 +74,27 @@ func (r *renderer) drawRun(i int, it *onerender.Item) {
 			continue
 		}
 		any = true
+		// A face synthesised as italic leans right about the baseline: the
+		// point at height y moves right by slant*y.
+		pt := func(q onefont.Point) (float64, float64) {
+			return px + (float64(q.X)+slant*float64(q.Y))*s, py - float64(q.Y)*s
+		}
 		for _, sg := range o.segs {
 			p := sg.Pts
 			switch sg.Kind {
 			case onefont.PathMove:
-				b.MoveTo(px+float64(p[0].X)*s, py-float64(p[0].Y)*s)
+				b.MoveTo(pt(p[0]))
 			case onefont.PathLine:
-				b.LineTo(px+float64(p[0].X)*s, py-float64(p[0].Y)*s)
+				b.LineTo(pt(p[0]))
 			case onefont.PathQuad:
-				b.QuadTo(px+float64(p[0].X)*s, py-float64(p[0].Y)*s, px+float64(p[1].X)*s, py-float64(p[1].Y)*s)
+				x1, y1 := pt(p[0])
+				x2, y2 := pt(p[1])
+				b.QuadTo(x1, y1, x2, y2)
 			case onefont.PathCubic:
-				b.CubicTo(px+float64(p[0].X)*s, py-float64(p[0].Y)*s, px+float64(p[1].X)*s, py-float64(p[1].Y)*s, px+float64(p[2].X)*s, py-float64(p[2].Y)*s)
+				x1, y1 := pt(p[0])
+				x2, y2 := pt(p[1])
+				x3, y3 := pt(p[2])
+				b.CubicTo(x1, y1, x2, y2, x3, y3)
 			case onefont.PathClose:
 				b.Close()
 			}
@@ -95,6 +106,9 @@ func (r *renderer) drawRun(i int, it *onerender.Item) {
 	path, err := b.Path()
 	if err != nil {
 		return
+	}
+	if rd.SynthBold {
+		path = embolden(path, rd.Size)
 	}
 	if rd.Blur > 0 {
 		r.blurredPath(path, it.Rect, rd.Blur, c)
@@ -121,4 +135,23 @@ func (r *renderer) blurredPath(p oneimage.Path, bounds onerender.Rect, blur floa
 	plane := r.coverage(p, onerender.FillNonZero, reg)
 	blurPlane(plane, reg.Dx(), reg.Dy(), 1, sigx, sigy, false)
 	r.paintMask(plane, reg, c)
+}
+
+// embolden fattens the outlines of a glyph run set in a face synthesised as
+// bold: every outline grows evenly all round, by a total of a twenty-fourth of
+// the font size at 9px and below, shrinking to a thirty-second at 36px and
+// above (calibrated against Chrome's output).
+func embolden(p oneimage.Path, size float64) oneimage.Path {
+	g, err := p.Offset(boldGrowth(size)/2, oneimage.JoinMiter)
+	if err != nil {
+		return p
+	}
+	return g
+}
+
+// boldGrowth is the total a synthesised bold adds to the width of a stroke at
+// a font size.
+func boldGrowth(size float64) float64 {
+	t := math.Min(1, math.Max(0, (size-9)/27))
+	return size * (1.0/24 + t*(1.0/32-1.0/24))
 }

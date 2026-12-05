@@ -14,9 +14,16 @@ const (
 	PseudoAfter
 	// PseudoMarker is ::marker of a list item, the first child.
 	PseudoMarker
+	// PseudoScrollMarkerGroup is ::scroll-marker-group of a scroll
+	// container, a box beside the container, before or after it (CSS
+	// Overflow 5 section 4).
+	PseudoScrollMarkerGroup
+	// PseudoScrollMarker is ::scroll-marker of an element, a child of the
+	// scroll marker group of the nearest scroll container above it.
+	PseudoScrollMarker
 )
 
-var pseudoTags = [...]string{"", "::before", "::after", "::marker"}
+var pseudoTags = [...]string{"", "::before", "::after", "::marker", "::scroll-marker-group", "::scroll-marker"}
 
 // SetPseudo gives an element a generated pseudo-element with the given
 // style, or removes it when style is nil. The pseudo-element's boxes come
@@ -35,6 +42,12 @@ func (t *Tree) SetPseudo(owner NodeID, which Pseudo, style *Style) {
 	if style == nil {
 		if cur != NoNode {
 			*slot = NoNode
+			if which == PseudoScrollMarkerGroup {
+				// The markers in the group belong to their elements.
+				for c := t.nodes[cur].first; c != NoNode; c = t.nodes[cur].first {
+					t.detach(c)
+				}
+			}
 			t.Remove(cur)
 			t.Free(cur)
 		}
@@ -48,6 +61,8 @@ func (t *Tree) SetPseudo(owner NodeID, which Pseudo, style *Style) {
 	// alloc may have grown the node slice, so the slot is looked up again.
 	*t.pseudoSlot(owner, which) = id
 	switch which {
+	case PseudoScrollMarkerGroup, PseudoScrollMarker:
+		// Placed by the page, which knows the container and its parent.
 	case PseudoMarker:
 		t.InsertBefore(owner, id, t.nodes[owner].first)
 	case PseudoBefore:
@@ -68,6 +83,10 @@ func (t *Tree) pseudoSlot(owner NodeID, which Pseudo) *NodeID {
 		return &n.pb
 	case PseudoAfter:
 		return &n.pa
+	case PseudoScrollMarkerGroup:
+		return &n.psg
+	case PseudoScrollMarker:
+		return &n.psm
 	}
 	return &n.pm
 }
@@ -105,7 +124,21 @@ func (t *Tree) wantWithPseudos(owner NodeID, kids []NodeID) []NodeID {
 	if n.pb != NoNode && t.valid(n.pb) {
 		out = append(out, n.pb)
 	}
-	out = append(out, kids...)
+	for _, k := range kids {
+		// The scroll marker group of a container sits beside it.
+		g := NoNode
+		if t.nodes[k].kind == NodeElement && t.nodes[k].psg != NoNode && t.valid(t.nodes[k].psg) {
+			g = t.nodes[k].psg
+		}
+		switch {
+		case g == NoNode:
+			out = append(out, k)
+		case t.nodes[k].grpAfter:
+			out = append(out, k, g)
+		default:
+			out = append(out, g, k)
+		}
+	}
 	if n.pa != NoNode && t.valid(n.pa) {
 		out = append(out, n.pa)
 	}
