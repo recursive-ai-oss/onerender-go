@@ -82,3 +82,15 @@ func TestPreservedWhiteSpaceBetweenTablePartsMakesNoBox(t *testing.T) {
 		t.Errorf("table with preserved white space is %v, want %v", b, a)
 	}
 }
+
+func TestTableShrinksToAvoidFloatsOverItsWholeHeight(t *testing.T) {
+	// CSS 2.2 section 9.5: a table beside floats takes the room left over its
+	// whole height, down to its minimum width. The second float leaves 50px
+	// below the first, so the 100px-wide cell yields to it.
+	p := newTestPage(t, `<style>body{margin:0}
+.f{float:right;height:50px;background:blue}
+table{border-spacing:0}td{width:100px;height:100px;padding:0}</style>
+<div style="width:250px"><div class=f style="width:50px"></div><div class=f style="width:200px;clear:right"></div>
+<table id=t><td></td></table></div>`, 800, 600)
+	wantRect(t, p, "t", 0, 0, 50, 100)
+}

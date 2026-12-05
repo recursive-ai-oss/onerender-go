@@ -1234,6 +1234,21 @@ func (c *layoutCtx) avoidFloats(ch *Box, in flowIn) flowIn {
 		bw, ml, mr := c.resolveInlineSize(ch, &e, &test, false)
 		need := bw + math.Max(ml, 0) + math.Max(mr, 0)
 		if st.Width.Kind == LengthAuto || st.Width.Kind == LengthStretch {
+			if st.Display == DisplayTable && c.narrowTableBesideFloats(ch, &test, y, in) {
+				return test
+			}
+			if st.Display == DisplayTable {
+				// even its minimum width does not fit beside the floats
+				// over its height: it sits below them
+				nb := in.bfc.nextBottom(y)
+				if math.IsInf(nb, 1) {
+					return test
+				}
+				y = nb
+				in.y = y - e.mt
+				in.strut = marginStrut{}
+				continue
+			}
 			return test // auto width fills the space beside the floats
 		}
 		if need <= r-l+1e-9 {
@@ -1249,6 +1264,34 @@ func (c *layoutCtx) avoidFloats(ch *Box, in flowIn) flowIn {
 		in.strut = marginStrut{}
 	}
 	return in
+}
+
+// narrowTableBesideFloats narrows an auto-width table to the room that the
+// floats leave over the table's whole height, not only at its top edge, as
+// long as the table stays at least as wide as its minimum content width
+// (CSS 2.2 section 9.5: the border box of a table must not overlap floats).
+// It reports false when the table cannot fit beside the floats at y.
+func (c *layoutCtx) narrowTableBesideFloats(ch *Box, test *flowIn, y float64, in flowIn) bool {
+	e := resolveEdges(ch.Style, in.cbW)
+	for iter := 0; iter < 8; iter++ {
+		out := c.layoutBlock(ch, *test)
+		h := out.frag.H + e.mt + e.mb
+		w := out.frag.W + math.Max(e.ml, 0) + math.Max(e.mr, 0)
+		l, r := in.bfc.edges(in.cbX, in.cbX+in.cbW, y, y+h)
+		if w > r-l+1e-9 {
+			if r-l >= test.cbW-1e-9 {
+				return false
+			}
+			// narrower room over the whole height: try the table at that width
+			test.cbX, test.cbW = l, r-l
+			continue
+		}
+		if r-l >= test.cbW-1e-9 && l <= test.cbX+1e-9 {
+			return true
+		}
+		test.cbX, test.cbW = l, r-l
+	}
+	return false
 }
 
 // floatIn is the space a float is placed in.
