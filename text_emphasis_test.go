@@ -197,8 +197,8 @@ func TestEmphasisRoomVerticalLr(t *testing.T) {
 }
 
 // Emphasis marks under the text grow the line like annotations under a ruby
-// base do (CSS Text Decoration 3 section 3.3), also for a font whose descent
-// is exactly 0.2em, where the annotation does not reach into the base.
+// base do (CSS Text Decoration 3 section 3.3), also for a font whose content
+// area is exactly 1em, where the annotation does not reach into the base.
 func TestEmphasisUnderLineMatchesRubyUnder(t *testing.T) {
 	p := newTestPage(t, `<style>body{margin:0}div{font:40px/1 Ahem;border-bottom:1px solid}</style>
 <div id=e style="text-emphasis:circle;text-emphasis-position:under right">ab</div>

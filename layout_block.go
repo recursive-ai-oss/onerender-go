@@ -1449,14 +1449,14 @@ func (c *layoutCtx) placeRubyColumn(f *Fragment) float64 {
 		nOver++
 	}
 	baseSeen := false
-	// Annotations under the base reach into it by what the base's content
-	// area holds below 0.2em, at most a pixel (observed in browsers: 1px for
-	// Liberation Sans, none for Ahem whose descent is 0.2em).
+	// Annotations under the base reach into it when the base's content
+	// area is taller than its em (observed in browsers: 1px for Liberation
+	// Sans, none for Ahem whose content area is exactly 1em).
 	underOverlap := 0.0
 	for _, k := range f.Children[nOver:] {
 		if !isRT(k) {
 			if !baseSeen && k.Box != nil {
-				if bm := c.metricsFor(k.Box.Style); bm.descent > 0.2*k.Box.Style.FontSize+0.01 {
+				if bm := c.metricsFor(k.Box.Style); bm.ascent+bm.descent > k.Box.Style.FontSize+0.01 {
 					underOverlap = 1
 				}
 			}
