@@ -3,6 +3,7 @@ package onerender
 import (
 	"context"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -150,6 +151,7 @@ func (p *Page) PaginateContext(ctx context.Context, opts PagedOptions) (*PagedDo
 	}()
 	if p.rootBox != nil {
 		p.markMulticolDirty()
+
 	} else if err := p.LayoutContext(ctx); err != nil {
 		return doc, err
 	}
@@ -218,7 +220,13 @@ type paginator struct {
 	// fixedStrip is the strip fixed was collected from (see addFixed).
 	fixedStrip *Fragment
 	fixed      []fixedBox
-	err        error
+	// absOf lists, for each strip, the positioned boxes the pages place
+	// themselves (see paged_abs.go).
+	absOf map[*Fragment]*stripAbs
+	// pushed are the strip offsets where items of flex lines were pushed to
+	// the next page; each is a forced break of the strip as it now is.
+	pushed []float64
+	err    error
 
 	names     map[*Box]string
 	nameFn    func(*Box) string
@@ -616,6 +624,10 @@ func (pg *paginator) declaredPageName(id NodeID) string {
 	return v
 }
 
+// maxFlexPushes bounds how many times pagination moves flex items to the next
+// page, so a hostile document cannot make it copy the strip without end.
+const maxFlexPushes = 512
+
 func (pg *paginator) run() {
 	p := pg.p
 	rootStyle := p.rootBox.Style
@@ -635,6 +647,8 @@ func (pg *paginator) run() {
 	pg.mbCache = p.paged.mbCache
 	pg.hasNames = p.styles != nil
 	pg.nameFn = pg.usedPageName
+	p.paged.pageName = pg.usedPageName
+	pg.markNamedDirty()
 
 	first := pg.context(0, "", false)
 	oldW, oldH := p.Viewport()
@@ -685,6 +699,31 @@ func (pg *paginator) run() {
 			h -= strip.Y
 		}
 		cut, next, done, cur2 := fr.nextCursor(start, h, len(pages) >= pg.opts.MaxPages-1, cursor)
+		for len(pg.pushed) < maxFlexPushes && !done && len(pages) < pg.opts.MaxPages-1 && (!cut.Forced || cut.End >= start+math.Max(h, 1)-fragEps) {
+			// Items of a flex line that the page end would cut start the next
+			// page instead (CSS Flexbox 1 section 12).
+			limit := start + math.Max(h, 1)
+			l, strad := fr.flexStraddle(start, limit)
+			if l == nil || slices.ContainsFunc(pg.pushed, func(y float64) bool { return math.Abs(y-limit) < fragEps }) {
+				break
+			}
+			ns := pushFlexItems(strip, l, strad, limit, p.limits.MaxBoxDepth)
+			if ns == nil {
+				break
+			}
+			for i := range pages {
+				if pages[i].strip == strip {
+					pages[i].strip = ns
+				}
+			}
+			strip = ns
+			pg.pushed = append(pg.pushed, limit)
+			fr = pg.collect(strip)
+			for _, y := range pg.pushed {
+				fr.addForced(y)
+			}
+			cut, next, done, cur2 = fr.nextCursor(start, h, len(pages) >= pg.opts.MaxPages-1, -1)
+		}
 		if !cut.Forced && len(fr.floats) > 0 && len(pages) < pg.opts.MaxPages-1 {
 			if c2, n2 := fr.pushMarginFloat(cut, next, start, start+math.Max(h, 1), done); c2.Pushed {
 				cut, next, done, cur2 = c2, n2, false, -1
@@ -732,6 +771,7 @@ func (pg *paginator) run() {
 			strip = pg.layoutStrip(pb.Area.W, pb.Area.H)
 			stripW = pg.inlineSize(pb.Area)
 			fr = pg.collect(strip)
+			pg.pushed = nil
 			next = pg.resolveAnchors(strip, anchors, next)
 			cursor = -1
 		}
@@ -741,6 +781,59 @@ func (pg *paginator) run() {
 	for i := range pages {
 		cutEnds[i] = pages[i].cut.End
 	}
+	// Positioned boxes of each strip, cut into the pages that strip's pages
+	// make up.
+	absPieces := make([][]*Fragment, len(pages))
+	ranges := map[*Fragment][]pageRange{}
+	for _, pc := range pages {
+		ranges[pc.strip] = append(ranges[pc.strip], pageRange{pc.cut.Start, pc.cut.Start + pg.blockSize(pc.pb.Area)})
+	}
+	last := len(pages)
+	for a := 0; a < len(pages); {
+		b := a
+		for b < len(pages) && pages[b].strip == pages[a].strip {
+			b++
+		}
+		if sa := pg.absOf[pages[a].strip]; sa != nil {
+			ap := &absPlacement{}
+			base := 0.0
+			for _, pc := range pages[:a] {
+				base += pg.blockSize(pc.pb.Area)
+			}
+			for k := a; k < b; k++ {
+				pc := pages[k]
+				ap.lo = append(ap.lo, pc.cut.Start)
+				ap.size = append(ap.size, pg.blockSize(pc.pb.Area))
+				ap.base = append(ap.base, base)
+				base += pg.blockSize(pc.pb.Area)
+				ry := pc.strip.Y
+				if pc.cut.Start > fragEps || skipped && k > 0 {
+					ry = 0
+				}
+				ap.rootY = append(ap.rootY, ry)
+			}
+			ap.limit = b - a
+			if b == len(pages) {
+				ap.limit = pg.opts.MaxPages - a
+			}
+			for k, ps := range pg.absPieces(sa.list, ap, pages[a].strip.X) {
+				for a+k >= len(absPieces) {
+					// A positioned box that reaches below the last page makes
+					// pages of its own (CSS Fragmentation 3 section 3).
+					idx := len(pages)
+					pbx := pg.context(idx, pages[idx-1].pb.Name, false)
+					pages = append(pages, pageCut{pbx, pages[a].strip, Cut{Start: fr.length, End: fr.length}, false})
+					cutEnds = append(cutEnds, fr.length)
+					absPieces = append(absPieces, nil)
+				}
+				absPieces[a+k] = ps
+			}
+		}
+		if b == last {
+			b = len(pages)
+		}
+		a = b
+	}
 	for i := range pages {
 		pc := pages[i]
 		sh := new(Fragment)
@@ -749,7 +842,7 @@ func (pg *paginator) run() {
 		sh.Children = nil
 		if !pc.blank {
 			var grow float64
-			sh.Children, grow = sliceChildrenGrow(pc.strip, 0, pc.cut.Start, pc.cut.End, pc.cut.Start+pg.blockSize(pc.pb.Area), p.limits.MaxBoxDepth, 0, FragmentPages, cutEnds[:i])
+			sh.Children, grow = sliceChildrenGrow(pc.strip, 0, pc.cut.Start, pc.cut.End, pc.cut.Start+pg.blockSize(pc.pb.Area), p.limits.MaxBoxDepth, 0, FragmentPages, cutEnds[:i], sliceEnv{pc.cut.Carry, pc.cut.CarryOut, pg.absOf[pc.strip].set(), ranges[pc.strip]})
 			sh.H = math.Max(0, math.Min(pc.cut.End, pc.strip.H)-pc.cut.Start) + grow
 			sh.Continued = pc.cut.End < pc.strip.H-fragEps
 			sh.Resumed = pc.cut.Start > fragEps
@@ -759,6 +852,10 @@ func (pg *paginator) run() {
 		}
 		if sh.Resumed || skipped && i > 0 {
 			sh.Y = 0
+		}
+		for _, k := range absPieces[i] {
+			k.parent = sh
+			sh.Children = append(sh.Children, k)
 		}
 		if !pc.blank {
 			pg.addFixed(sh, pc.strip)
@@ -921,7 +1018,8 @@ func (d *PagedDocument) index() {
 			f := it.f
 			x, y := it.ox+f.X, it.oy+f.Y
 			if f.Node != NoNode && !f.ghost && (f.Kind == FragBox || f.Kind == FragInline) && f.W > 0 && f.H > 0 {
-				r := Rect{x, y, f.W, f.H}
+				// The box of a table is the grid between its captions.
+				r := Rect{x, y + f.capT, f.W, math.Max(0, f.H-f.capT-f.capB)}
 				if u, ok := union[f.Node]; ok {
 					r = unionRect(u, r)
 				} else {
@@ -1158,7 +1256,21 @@ func (pg *paginator) collectStrings() []strAssign {
 // (CSS Fragmentation 3 section 3: a box is fragmented along with its
 // containing block).
 func (pg *paginator) collect(strip *Fragment) *Fragmenter {
-	fr := collectBreaks(strip, FragmentPages, pg.p.limits.MaxBoxDepth, pg.nameFn, pg.mode)
+	var hoisted map[*Fragment]bool
+	if !pg.mode.Vertical() {
+		list := findAbs(strip, pg.p.limits.MaxBoxDepth)
+		if len(list) > 0 {
+			hoisted = make(map[*Fragment]bool, len(list))
+			for _, ab := range list {
+				hoisted[ab.f] = true
+			}
+			if pg.absOf == nil {
+				pg.absOf = map[*Fragment]*stripAbs{}
+			}
+			pg.absOf[strip] = &stripAbs{list, hoisted}
+		}
+	}
+	fr := collectBreaks(strip, FragmentPages, pg.p.limits.MaxBoxDepth, pg.nameFn, pg.mode, hoisted)
 	ext, content := fragmentExtents(strip, pg.p.limits.MaxBoxDepth)
 	fr.contentEnd, fr.sliceOverflow = math.Max(content, ext), true
 	fr.collectFloats(strip, pg.p.limits.MaxBoxDepth)
@@ -1224,7 +1336,10 @@ func (pg *paginator) addFixed(sh, strip *Fragment) {
 	// The strip is the same for every page of a flow, so its fixed boxes are
 	// found once: searching it again for each page would make a long
 	// document quadratic in its pages.
-	if pg.fixedStrip != strip {
+	// Fixed boxes are laid out once, for the first page's size, and drawn
+	// again on every page as they are, whatever size the page has (observed
+	// in browsers).
+	if pg.fixedStrip == nil {
 		pg.fixedStrip, pg.fixed = strip, pg.fixed[:0]
 		type item struct {
 			f      *Fragment
@@ -1330,9 +1445,68 @@ func (p *Page) markMulticolDirty() {
 			marked = true
 			continue
 		}
+		if b.Style != nil && (isForcedBreak(b.Style.BreakBefore, FragmentPages) || isForcedBreak(b.Style.BreakAfter, FragmentPages)) {
+			// A forced break ends the floats of the page before it, which the
+			// screen layout did not do.
+			b.markDirty()
+			marked = true
+		}
 		stack = append(stack, b.Children...)
 	}
 	if marked {
 		p.tree.dirty = true
 	}
+}
+
+// stripAbs is the positioned boxes of a strip that its pages place.
+type stripAbs struct {
+	list    []absBox
+	hoisted map[*Fragment]bool
+}
+
+// set returns the boxes as a set; a nil receiver has none.
+func (s *stripAbs) set() map[*Fragment]bool {
+	if s == nil {
+		return nil
+	}
+	return s.hoisted
+}
+
+// markNamedDirty makes the boxes that declare a page name lay out again,
+// because a change of name between two blocks forces a break that ends the
+// floats before it (see layoutBlock). It looks only when the document
+// mentions a page property at all.
+func (pg *paginator) markNamedDirty() {
+	p := pg.p
+	if p.styles == nil || !p.docMentions("page") {
+		return
+	}
+	stack := []*Box{p.rootBox}
+	budget := 1 << 20
+	for len(stack) > 0 && budget > 0 {
+		b := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		budget--
+		if b.Node != NoNode && pg.declaredPageName(b.Node) != "" {
+			b.markDirty()
+		}
+		stack = append(stack, b.Children...)
+	}
+	p.tree.dirty = true
+}
+
+// docMentions reports whether a style sheet or style attribute contains the
+// word followed by a colon.
+func (p *Page) docMentions(prop string) bool {
+	for _, sh := range p.doc.Stylesheets() {
+		if strings.Contains(sh.Text(), prop+":") || strings.Contains(sh.Text(), prop+" :") {
+			return true
+		}
+	}
+	for id := range p.tree.nodes {
+		if v, ok := p.tree.Attr(NodeID(id), "style"); ok && strings.Contains(v, prop) {
+			return true
+		}
+	}
+	return false
 }

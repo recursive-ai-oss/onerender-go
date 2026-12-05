@@ -167,6 +167,8 @@ func FuzzPaginate(f *testing.F) {
 	f.Add(`@page{size:-1px;margin:calc(1px + 2%);@left-top{content:leader(".") target-counter(attr(id url),page)}}`, `<div id=a style="break-after:right">y</div>`)
 	f.Add(`@page{margin:4em;padding:5% 1px;border:3px dotted red;visibility:hidden}`, `<div style="contain:size;height:900px;width:5px"></div><div style="position:absolute;height:600vh"><i style="position:fixed">f</i></div>`)
 	f.Add(`@layer a,b;@layer b{@page{margin:auto;width:9em;height:1px}}@page{outline:3px dashed;border:solid;@top-left{content:open-quote open-quote close-quote close-quote;margin:auto -1e9px;width:50%;height:200%;counter-reset:x 5;counter-increment:x 1e9}@right-middle{content:counter(x);height:auto;width:calc(1px+2%)}}`, `<div style="page:q;z-index:1;display:flex;flex-flow:column wrap;height:900px"><i style="z-index:2">a</i><i>b</i></div>`)
+	f.Add(`@page{size:300px 200px;margin:0}.f{display:flex;flex-wrap:wrap}.i{contain:size;width:25%;height:60px}`, `<div style="height:90px"></div><div class=f><div class=i style="margin-top:20px">a</div><div class=i>b</div><div class=i style="height:150px;margin-top:20px">c</div><div class=i style="break-before:page">d</div></div>`)
+	f.Add(`@page{size:200px 100px;margin:5px}table{border-spacing:0 3px}td{height:37px}`, `<table><thead><tr><th>h</th></tr></thead><tr><td>a</td></tr><tr><td>b</td></tr><tr><td style="vertical-align:bottom">c</td></tr></table><div style="position:relative"><div style="position:absolute;top:-1e6px;height:1e7px">z</div></div>`)
 	f.Fuzz(func(t *testing.T, css, body string) {
 		if len(css)+len(body) > 4000 {
 			return
@@ -272,3 +274,25 @@ func TestMarginBoxContentIsPerPage(t *testing.T) {
 }
 
 func itoa(n int) string { return fmt.Sprint(n) }
+
+// Many flex lines that each push an item to the next page stay bounded: the
+// number of pushes is limited, and pagination finishes within the page limit.
+func TestPaginateManyFlexPushesIsBounded(t *testing.T) {
+	var sb strings.Builder
+	sb.WriteString(`<style>@page{size:300px 100px;margin:0}body{margin:0}.f{display:flex;height:60px}.i{contain:size;width:20%;height:30px}.j{contain:size;width:20%;height:60px;margin-top:10px}</style>`)
+	for i := 0; i < 700; i++ {
+		sb.WriteString(`<div class=f><div class=i>a</div><div class=j>b</div></div>`)
+	}
+	doc, err := onehtml.ParseBytes([]byte(sb.String()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := NewPage(Options{Width: 300, Height: 100, Print: true, Fonts: loadTestFonts(t)})
+	if err := p.LoadDocument(doc); err != nil {
+		t.Fatal(err)
+	}
+	d := p.Paginate(PagedOptions{Width: 300, Height: 100, MaxPages: 400})
+	if len(d.Pages) > 400 || len(d.Pages) < 2 {
+		t.Fatalf("%d pages", len(d.Pages))
+	}
+}

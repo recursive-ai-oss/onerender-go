@@ -36,7 +36,10 @@ type pagedState struct {
 	sig       string
 	// mbCache holds measured margin boxes across the runs of one pagination.
 	mbCache map[string]mbDoc
-	mbPages map[string]*mbPage
+	// pageName gives the used page name of a box, once the pagination has
+	// started; layout reads it to tell where a change of name forces a break.
+	pageName func(*Box) string
+	mbPages  map[string]*mbPage
 }
 
 func newPagedState() *pagedState {
