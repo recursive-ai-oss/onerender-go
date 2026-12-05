@@ -23,6 +23,9 @@ func TestStyleEqSeesEveryField(t *testing.T) {
 		switch v.Kind() {
 		case reflect.Struct:
 			for i := 0; i < v.NumField(); i++ {
+				if n := v.Type().Field(i).Name; v.Type() == reflect.TypeOf(Style{}) && (n == "src" || n == "srcDPR") {
+					continue // the computed style a Style was read from is a source, not a value
+				}
 				f := v.Field(i)
 				f = reflect.NewAt(f.Type(), unsafe.Pointer(f.UnsafeAddr())).Elem()
 				visit(f, path+"."+v.Type().Field(i).Name)

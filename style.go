@@ -645,6 +645,12 @@ type Style struct {
 	firstLine, firstLetter *Style
 
 	fontKw int8 // font-size keyword index + 1 when the size came from a keyword
+
+	// src and srcDPR let a style be read again with another colour for
+	// currentcolor (a ::first-line colour change repaints what the colour
+	// reached). Nil for styles built without a computed style.
+	src    *onehtml.ComputedStyle
+	srcDPR float64
 }
 
 // NewStyle returns the initial values of every property.

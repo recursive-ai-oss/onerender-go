@@ -49,9 +49,12 @@ type Fragment struct {
 	// sets, when hasTextColor is set (CSS Pseudo-Elements 4 section 3.1).
 	textColor    Color
 	hasTextColor bool
-	clampLine    *Fragment
-	clampY       float64
-	clampText    string
+	// lineSt is the style an inline box has on the first line when the
+	// ::first-line style changed what its paint reads; nil otherwise.
+	lineSt    *Style
+	clampLine *Fragment
+	clampY    float64
+	clampText string
 
 	parent     *Fragment
 	absX, absY float64 // scratch used while laying out: position in the formatting context

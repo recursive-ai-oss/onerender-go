@@ -75,6 +75,10 @@ func (g *eqGen) emit(t reflect.Type) {
 	fmt.Fprintf(&g.out, "// %s reports whether a and b hold the same values.\nfunc %s(a, b *%s) bool {\n", name, name, t.Name())
 	for i := 0; i < t.NumField(); i++ {
 		f := t.Field(i)
+		if t == reflect.TypeOf(Style{}) && (f.Name == "src" || f.Name == "srcDPR") {
+			// the computed style a Style was read from is a source, not a value
+			continue
+		}
 		g.cmp("a."+f.Name, "b."+f.Name, f.Type)
 	}
 	g.out.WriteString("return true\n}\n\n")

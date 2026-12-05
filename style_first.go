@@ -64,6 +64,15 @@ func overlayFirstLine(st, block, fl *Style) *Style {
 	}
 	if own || st.Color == block.Color {
 		c.Color = fl.Color
+		if c.Color != st.Color && st.src != nil {
+			// currentcolor in backgrounds, shadows and the like follows the
+			// colour the box has on the first line (CSS Pseudo-Elements 4
+			// section 3.1: the box inherits from the ::first-line style).
+			get := sheetRelative(st.src)
+			fu := unitCtx{fs: c.FontSize, rootFs: 16}
+			c.Paint = PaintStyle{}
+			parsePaintStyle(&c, get, func(n string) string { return pxify(get(n), fu, false) }, st.srcDPR)
+		}
 	}
 	if own {
 		c.TextTransform = fl.TextTransform

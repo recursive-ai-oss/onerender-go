@@ -255,12 +255,14 @@ func (q *painter) paintDecoLines(owner NodeID, d decoRef, op *paintOp, base floa
 	}
 	thick := s.Thickness
 	if thick <= 0 {
-		thick = met.underlineThick
+		// text-decoration-thickness: auto (CSS Text Decoration 3 section 2.2)
+		// is left to the UA; observed in browsers, it is a tenth of the font
+		// size cut to whole device pixels, and one pixel at least.
+		thick = math.Floor(op.f.Box.Style.FontSize/10*q.dpr) / q.dpr
+	} else {
+		thick = math.Round(thick*q.dpr) / q.dpr
 	}
-	if thick <= 0 {
-		thick = op.f.Box.Style.FontSize / 14
-	}
-	thick = math.Max(math.Round(thick*q.dpr)/q.dpr, 1/q.dpr)
+	thick = math.Max(thick, 1/q.dpr)
 	col := s.Color
 	if col.A <= 0 {
 		return
@@ -304,12 +306,14 @@ func (q *painter) paintDecoLines(owner NodeID, d decoRef, op *paintOp, base floa
 			}
 		}
 		if s.Lines&DecoOverline != 0 {
-			line(2, op.y-math.Max((lineHeightOf(op.f.Box.Style, met)-met.ascent-met.descent)/2, 0))
+			// observed in browsers: the overline sits just above the top of the
+			// font's ascent, its whole thickness outside it
+			line(2, math.Floor(op.y)-thick)
 		}
 		return
 	}
 	if s.Lines&DecoLineThrough != 0 {
-		line(3, math.Floor(base)-op.f.Box.Style.FontSize*0.34-thick/2)
+		line(3, math.Floor(base)-op.f.Box.Style.FontSize*0.3-thick/2)
 	}
 }
 

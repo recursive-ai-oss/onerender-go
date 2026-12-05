@@ -49,6 +49,7 @@ func (p *Page) collectFontFaces() {
 		return d, ok
 	}
 	fs.diag = p.note
+	fs.dpr = p.opts.DevicePixelRatio
 	fs.lim = p.limits.Fonts
 	old := p.fonts
 	p.fonts = fs

@@ -210,6 +210,9 @@ func (q *painter) paintBoxOp(op *paintOp) {
 func (q *painter) paintInlineBox(op *paintOp) {
 	f := op.f
 	st := f.Box.Style
+	if f.lineSt != nil {
+		st = f.lineSt
+	}
 	if skipVisible(st) {
 		return
 	}

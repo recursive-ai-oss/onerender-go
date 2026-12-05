@@ -644,6 +644,9 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		bt, bb := borderUsed(bst, EdgeTop), borderUsed(bst, EdgeBottom)
 		f := c.p.fpool.newFrag()
 		f.Kind, f.Node, f.Box = FragInline, it.box.Node, it.box
+		if bst != it.box.Style && bst.Color != it.box.Style.Color {
+			f.lineSt = bst
+		}
 		f.absX = p.x0
 		f.W = math.Max(0, p.x1-p.x0)
 		ba, bd := p.m.ascent, p.m.descent

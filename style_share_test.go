@@ -29,6 +29,11 @@ func sameValue(a, b reflect.Value, depth int) bool {
 		return sameValue(a.Elem(), b.Elem(), depth+1)
 	case reflect.Struct:
 		for i := 0; i < a.NumField(); i++ {
+			// src is the back-reference to the computed style the values
+			// came from; it is not a computed value itself.
+			if a.Type().Field(i).Name == "src" {
+				continue
+			}
 			if !sameValue(a.Field(i), b.Field(i), depth+1) {
 				return false
 			}

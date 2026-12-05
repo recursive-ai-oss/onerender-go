@@ -142,3 +142,31 @@ func TestInlineSVGOverflowClipAxisAndMargin(t *testing.T) {
 		}
 	}
 }
+
+func TestFirstLineColourReachesCurrentcolorBackgrounds(t *testing.T) {
+	// CSS Pseudo-Elements 4 section 3.1: an inline box on the first line
+	// inherits its colour from ::first-line, so currentcolor in its
+	// background follows that colour and not the block's.
+	p := newTestPage(t, `<style>body{margin:0;font:16px "Liberation Sans"}div{color:red}div::first-line{color:#008000}
+span{background:linear-gradient(currentcolor,currentcolor)}</style><div><span>Green</span></div>`, 800, 600)
+	l := NewDisplayList()
+	if err := p.Paint(l, PaintOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, it := range l.Items() {
+		if it.Kind != ItemFillRect || it.Paint.Kind == PaintSolid {
+			continue
+		}
+		found = true
+		_, stops := l.GradientOf(it.Paint.Gradient)
+		for _, s := range stops {
+			if s.Color.R > 0.1 || s.Color.G < 0.4 {
+				t.Errorf("gradient stop colour %v, want the first-line green", s.Color)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("no gradient fill")
+	}
+}

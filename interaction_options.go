@@ -72,6 +72,9 @@ func (p *Page) Resize(w, h, dpr float64) {
 		return
 	}
 	p.opts.Width, p.opts.Height, p.opts.DevicePixelRatio = w, h, dpr
+	if p.fonts != nil {
+		p.fonts.dpr = dpr
+	}
 	if p.rootBox != nil {
 		p.rootBox.markDirty()
 	}

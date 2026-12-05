@@ -49,6 +49,8 @@ type fontSet struct {
 	res    Resolver
 	lim    FontLimits // what a web font may take
 	diag   func(DiagnosticKind, string)
+	// dpr is the device pixel ratio vertical metrics are rounded to (at least 1).
+	dpr    float64
 	sig    string          // the @font-face rules, to tell whether they changed
 	sigEnv css.Environment // the media environment they were chosen under
 	memo   [8]chainMemo    // the chains asked for last, so a repeat lookup builds no key
@@ -91,6 +93,9 @@ type fontChain struct {
 	nlist      int
 	// adj is the style's font-size-adjust, which sizeFor applies per face.
 	adj FontSizeAdjust
+	// set is the font set the chain belongs to; it knows the device pixel
+	// ratio the metrics are rounded at.
+	set *fontSet
 }
 
 // quotedGeneric marks a family name written in quotes that spells a generic
@@ -480,7 +485,7 @@ func (s *fontSet) build(st *Style) (*fontChain, bool) {
 			}
 		}
 	}
-	c := &fontChain{adj: st.FontSizeAdjust}
+	c := &fontChain{adj: st.FontSizeAdjust, set: s}
 	fonts := make([]onefont.Font, len(ents))
 	for i, e := range ents {
 		c.faces = append(c.faces, e.ff)
@@ -615,6 +620,9 @@ type fontMetrics struct {
 	// under says ascent and descent were swapped for a frame that puts the
 	// font's under side first (see layoutCtx.metricsFor).
 	under bool
+	// q is the device pixels per px the vertical metrics were rounded to;
+	// zero means whole px.
+	q float64
 }
 
 // metrics returns the metrics of the chain's primary face at size px. As
@@ -625,12 +633,21 @@ func (c *fontChain) metrics(size float64) fontMetrics {
 	if c.primary == nil {
 		return fontMetrics{ascent: size * 0.8, descent: size * 0.2}
 	}
-	return c.primary.metricsAt(c.sizeFor(c.primary, size))
+	q := 1.0
+	if c.set != nil && c.set.dpr > 1 {
+		q = c.set.dpr
+	}
+	return c.primary.metricsQ(c.sizeFor(c.primary, size), q)
 }
 
 // metricsAt returns the face's vertical metrics at size px, rounded as
 // fontChain.metrics describes.
-func (ff *FontFace) metricsAt(size float64) fontMetrics {
+func (ff *FontFace) metricsAt(size float64) fontMetrics { return ff.metricsQ(size, 1) }
+
+// metricsQ is metricsAt rounding ascent, descent and line gap to whole
+// device pixels, 1/q px: browsers lay out in device pixels, so at a device
+// scale factor of 2 a 21.72px ascent is 43 device pixels, 21.5px.
+func (ff *FontFace) metricsQ(size, q float64) fontMetrics {
 	m := ff.m
 	asc, desc, gap := float64(m.Ascender), float64(-m.Descender), float64(m.LineGap)
 	if m.UseTypoMetrics || (m.Ascender == 0 && m.Descender == 0) {
@@ -642,9 +659,10 @@ func (ff *FontFace) metricsAt(size float64) fontMetrics {
 	}
 	k := ff.scale(size)
 	r := fontMetrics{
-		ascent:         math.Round(asc * k),
-		descent:        math.Round(desc * k),
-		lineGap:        math.Round(gap * k),
+		q:              q,
+		ascent:         math.Round(float64(asc*k)*q) / q,
+		descent:        math.Round(float64(desc*k)*q) / q,
+		lineGap:        math.Round(float64(gap*k)*q) / q,
 		xHeight:        float64(m.XHeight) * k,
 		capHeight:      float64(m.CapHeight) * k,
 		underlinePos:   float64(m.UnderlinePosition) * k,
