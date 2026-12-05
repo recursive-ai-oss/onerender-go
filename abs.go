@@ -174,7 +174,7 @@ func (c *layoutCtx) placeAbs(pd pendingPos, cbFrag *Fragment, cb Rect, cbDir Dir
 		// the room on both sides of that position, which is twice the
 		// smaller side (observed in browsers).
 		mid := staticY + pd.sy.size/2 - cb.Y
-			fin.cbH = math.Max(0, 2*math.Min(mid, cbH-mid))
+		fin.cbH = math.Max(0, 2*math.Min(mid, cbH-mid))
 	}
 	var out blockOut
 	if b.Kind == BoxReplaced {

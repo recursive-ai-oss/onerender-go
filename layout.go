@@ -11,7 +11,7 @@ type flowIn struct {
 	cbX, cbW    float64 // containing block content box, inline axis, in bfc coordinates
 	cbH         float64
 	cbHDef      bool
-	cbCell      bool // the containing block is a table cell
+	cbCell      bool    // the containing block is a table cell
 	y           float64 // flow cursor: where the previous sibling ended
 	strut       marginStrut
 	dir         Direction // direction of the containing block
