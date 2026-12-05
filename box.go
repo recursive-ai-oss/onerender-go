@@ -896,15 +896,28 @@ func rubyColumns(a *Box, kids []*Box) []*Box {
 		out = append(out, col)
 		overs, bases, unders = nil, nil, nil
 	}
+	lastRT := false
 	for _, k := range kids {
 		if isRT(k) {
-			if k.Style.RubyUnder {
+			if lastRT {
+				// A second annotation after one with no base of its own
+				// gets a column with an empty base: annotations pair with
+				// bases one by one (CSS Ruby 1 section 2.1; observed in
+				// browsers).
+				flush()
+				bases = append(bases, emptyRubyBase(a))
+			}
+			lastRT = true
+			// Only the container's ruby-position counts: an annotation's own
+			// value is ignored (observed in browsers).
+			if a.Style.RubyUnder {
 				unders = append(unders, k)
 			} else {
 				overs = append(overs, k)
 			}
 			continue
 		}
+		lastRT = false
 		if len(overs)+len(unders) > 0 {
 			flush()
 		}
@@ -921,4 +934,14 @@ func rubyColumns(a *Box, kids []*Box) []*Box {
 	}
 	flush()
 	return out
+}
+
+// emptyRubyBase makes the base of a column whose annotation has none: a line
+// holding only a zero-width space, so the column has the height and baseline
+// a base would give it.
+func emptyRubyBase(a *Box) *Box {
+	b := &Box{Kind: BoxBlock, Anonymous: true, Style: anonStyle(a.Style, DisplayBlock), built: true}
+	t := &Box{Kind: BoxText, Style: anonStyle(a.Style, DisplayInline), Text: "\u200b", Parent: b}
+	b.Children = []*Box{t}
+	return b
 }

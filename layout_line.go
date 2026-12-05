@@ -382,13 +382,14 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		// 40px text with 20px marks); under the text and on inline boxes
 		// they reach the full height.
 		ext := c.p.emphasisExtent(st)
-		if !st.Emph.Under && ext >= 1 {
+		under := c.emphasisUnder(st)
+		if !under && ext >= 1 {
 			ext--
 		}
-		if !st.Emph.Under && first {
+		if !under && first {
 			ext = math.Max(0, ext-in.absorb)
 		}
-		rootA, rootD = emphasisRoom(rootA, rootD, strutM, st.Emph.Under, ext)
+		rootA, rootD = emphasisRoom(rootA, rootD, strutM, under, ext)
 	}
 	minTop, maxBot := -rootA, rootD
 	rubyTop := false
@@ -410,7 +411,7 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 			p.a, p.d = math.Max(p.a, fbA[idx]), math.Max(p.d, fbD[idx])
 		}
 		if bst.Emph.Mark != "" {
-			p.a, p.d = emphasisRoom(p.a, p.d, p.m, bst.Emph.Under, c.p.emphasisExtent(bst))
+			p.a, p.d = emphasisRoom(p.a, p.d, p.m, c.emphasisUnder(bst), c.p.emphasisExtent(bst))
 		}
 		parentOff, pm, pA, _ := 0.0, strutM, rootA, rootD
 		pxh := strutM.xHeight
@@ -1266,4 +1267,15 @@ func onlySpaces(b []byte) bool {
 		}
 	}
 	return len(b) > 0
+}
+
+// emphasisUnder reports whether a style's emphasis marks sit on the side of
+// the line the layout calls under. In a vertical-lr frame the font's under
+// side comes first, on the left (see metricsFor), so the marks that go to the
+// right are the ones on the layout's descent side.
+func (c *layoutCtx) emphasisUnder(st *Style) bool {
+	if c.frame.flow() == flowVLR {
+		return !st.Emph.Under
+	}
+	return st.Emph.Under
 }
