@@ -85,6 +85,9 @@ type Fragment struct {
 	reach   float64
 	reachOK bool
 	ghost   bool
+	// carried marks a piece of a box that cloned its edges, cut only because
+	// a monolithic box inside it runs on: it is painted as an ordinary slice.
+	carried bool
 	// pagedRows is set on a multi-column container in paged media whose
 	// columns make several rows, one or more per page.
 	pagedRows bool

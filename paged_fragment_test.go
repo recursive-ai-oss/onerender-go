@@ -137,11 +137,17 @@ func TestPagedForcedBreakKeepsOnlyNextMargin(t *testing.T) {
 }
 
 func TestPagedAbsoluteBreaksBesideFlowDoNotCutIt(t *testing.T) {
-	// The breaks inside a positioned box that overlaps the in-flow content do
-	// not cut the page the flow is on.
+	// A forced break inside a positioned box continues that box on the next
+	// page and adds the page; the in-flow content it overlaps stays whole on
+	// the first.
 	src := `<style>html,body{margin:0}</style><p>in flow text</p><div style="position:absolute;top:0">one<div style="break-before:page">two</div></div>`
 	_, pd := paginateHTML(t, src, 300, 200, [4]float64{20, 20, 20, 20})
-	if len(pd.Pages) != 1 {
-		t.Fatalf("%d pages, want 1", len(pd.Pages))
+	if len(pd.Pages) != 2 {
+		t.Fatalf("%d pages, want 2", len(pd.Pages))
+	}
+	for _, k := range pd.Pages[1].Content.Children {
+		if k.Kind == FragLine {
+			t.Fatalf("the in-flow line is on the second page")
+		}
 	}
 }

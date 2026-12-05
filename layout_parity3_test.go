@@ -61,10 +61,13 @@ func TestSlicedBoxHasNoBorderAtThePageBreak(t *testing.T) {
 }
 
 // A block that overhangs a fixed-height parent ending exactly at the end of
-// a page does not continue on the pages after it.
-func TestOverhangOfBoxEndingAtPageEndStaysOnThatPage(t *testing.T) {
+// a page shows on the last page it reaches, without the parent.
+func TestOverhangOfBoxEndingAtPageEndContinues(t *testing.T) {
 	_, pd := paginateHTML(t, `<style>body{margin:0}.p{height:200px}.c{height:500px;border:10px solid}</style><div class=p><div class=c></div></div>`, 300, 200, [4]float64{})
-	for i := 1; i < len(pd.Pages); i++ {
+	if len(pd.Pages) != 3 {
+		t.Fatalf("%d pages, want 3", len(pd.Pages))
+	}
+	for i := 2; i < len(pd.Pages); i++ {
 		var boxes int
 		var walk func(f *Fragment)
 		walk = func(f *Fragment) {
@@ -76,8 +79,8 @@ func TestOverhangOfBoxEndingAtPageEndStaysOnThatPage(t *testing.T) {
 			}
 		}
 		walk(pd.Pages[i].Content)
-		if boxes != 0 {
-			t.Errorf("page %d holds %d boxes of the overhang", i, boxes)
+		if boxes == 0 {
+			t.Errorf("page %d shows nothing of the overhang", i)
 		}
 	}
 }
