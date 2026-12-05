@@ -511,6 +511,8 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 				}
 			}
 		}
+		breaksAfter := false
+		var prevFlow *Box
 		for ci, ch := range b.Children {
 			if ch.Style.Display == DisplayNone || ch == legend {
 				continue
@@ -549,6 +551,17 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 				}
 				continue
 			}
+			if c.p.paged != nil && hasContent && (breaksAfter || isForcedBreak(ch.Style.BreakBefore, FragmentPages) ||
+				prevFlow != nil && c.p.paged.pageName != nil && c.p.paged.pageName(prevFlow) != c.p.paged.pageName(ch)) {
+				// A forced page break ends the page its floats are on: they do
+				// not push what starts the next page aside (CSS Fragmentation 3
+				// section 3.2; observed in browsers).
+				if len(c.fq) > 0 {
+					c.flushFloats(cursor + strut.sum())
+				}
+				cbfc.floats = cbfc.floats[:0]
+			}
+			breaksAfter, prevFlow = isForcedBreak(ch.Style.BreakAfter, FragmentPages), ch
 			sa := cursor
 			// A block that makes a formatting context beside floats must
 			// not overlap them (CSS 2.2 section 9.5).
