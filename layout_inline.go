@@ -1080,6 +1080,15 @@ func (c *layoutCtx) breakLines(b *Box, pa *para, in inlineIn, pf *para) inlineOu
 			out.lastBase = line.baseline + (lineTop - in.y)
 		}
 		y = lineTop + line.height
+		if forced && end > i && end <= len(pa.atoms) && pa.atoms[end-1].kind == aBreak && in.bfc != nil && !in.measure {
+			// A br with clear moves what follows below the floats it clears
+			// (HTML Standard, Rendering: the clear attribute of br).
+			if cl := pa.items[pa.atoms[end-1].item].st.Clear; cl != ClearNone {
+				if fy := in.bfc.clearY(cl); !math.IsInf(fy, -1) && fy > y {
+					y = fy
+				}
+			}
+		}
 		for _, k := range line.deferred {
 			if pa.atoms[k].kind == aFloat {
 				placeFloat(pa.items[pa.atoms[k].item].box, y)

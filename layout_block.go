@@ -190,7 +190,7 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 	e := resolveEdges(st, in.pct())
 	c.tableCellEdges(b, &e)
 
-	key := cacheKey{cbW: in.cbW, cbH: in.cbH, cbHDef: in.cbHDef, fixedW: in.fixedW, fixedH: in.fixedH, hasFixedW: in.hasFixedW, hasFixedH: in.hasFixedH, shrink: in.shrink, indef: in.cbWIndef, strut: in.strut, dir: in.dir, pctW: in.pct(), bars: bars, autoH: in.autoH, first: in.first, trim: in.trim, sub: c.subSig(b), wa: parentWebkit(b)}
+	key := cacheKey{cbW: in.cbW, cbH: in.cbH, cbHDef: in.cbHDef, fixedW: in.fixedW, fixedH: in.fixedH, hasFixedW: in.hasFixedW, hasFixedH: in.hasFixedH, shrink: in.shrink, indef: in.cbWIndef, strut: in.strut, dir: in.dir, pctW: in.pct(), bars: bars, autoH: in.autoH, first: in.first, trim: in.trim, sub: c.subSig(b), wa: parentWebkit(b), hg: c.hintGen}
 	if in.hasPrevLine {
 		key.hasPrev, key.prevRel = true, in.y-in.prevLine
 	}

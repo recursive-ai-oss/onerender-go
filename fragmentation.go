@@ -173,7 +173,7 @@ func isMonolithicIn(f *Fragment, kind FragmentationKind) bool {
 	if st.isMulticol() {
 		// Columns that make several rows follow the pages: the rows are
 		// what a page break falls between (CSS Multi-column 1 section 9).
-		return !(kind == FragmentPages && f.pagedRows)
+		return !f.pagedRows
 	}
 	// A box with size containment lays out as if empty, so its pieces cannot
 	// be told apart across a break (observed in browsers; CSS Containment 2
@@ -401,7 +401,7 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 				if c.Kind != FragColumn {
 					continue
 				}
-				if prev != nil && c.Y > prev.Y+fragEps {
+				if prev != nil && c.rowBreak && c.Y > prev.Y+fragEps {
 					p := BreakPoint{End: y0 + prev.Y + prev.H, Start: y0 + c.Y, Forced: true}
 					if names != nil {
 						p.name = names(f.Box)
@@ -1438,7 +1438,7 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 		if kind == FragmentPages && c.Kind == FragBox && c.Box != nil && (c.Box.Style.Position == PositionFixed || carry.hoisted[c]) {
 			continue // fixed boxes repeat on every page and the page layer places positioned ones
 		}
-		if kind == FragmentPages && !in && ct < lo-fragEps && cb <= lo+fragEps && ct < hi-fragEps &&
+		if !in && ct < lo-fragEps && cb <= lo+fragEps && ct < hi-fragEps &&
 			c.Kind == FragBox && c.Box != nil &&
 			(!c.Box.OutOfFlow || c.Box.Style.Position == PositionAbsolute) && depth < maxDepth && !isMonolithicIn(c, kind) && ct+subtreeReach(c, maxDepth) > lo+fragEps &&
 			(cb < lo-fragEps || cb <= lo+fragEps && cb >= lo-fragEps && hasFloatBelow(c, lo-ct)) {
@@ -1458,7 +1458,13 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 			out = append(out, g)
 			continue
 		}
-		floatPiece := kind == FragmentPages && c.Kind == FragBox && c.Box != nil && c.Box.Style.Float != FloatNone && c.Box.Style.Position != PositionAbsolute
+		floatPiece := c.Kind == FragBox && c.Box != nil && c.Box.Style.Float != FloatNone && c.Box.Style.Position != PositionAbsolute
+		if floatPiece && kind == FragmentColumns && c.H <= fill-math.Max(lo, 0)+fragEps {
+			// A float that fits a column stays whole (CSS Fragmentation 3
+			// section 3.2); one taller than a column breaks across them
+			// like any box.
+			floatPiece = false
+		}
 		if floatPiece && len(carry.pages) > 0 && c.H > 0 && depth < maxDepth {
 			// A float that fits the page its top falls on is not cut where a
 			// forced break ends the in-flow content beside it: it stays whole

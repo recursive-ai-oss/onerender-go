@@ -91,6 +91,7 @@ type Page struct {
 	paras                []*para    // paragraphs laid out, kept for their storage
 	lastGen, lastTextGen uint64     // the tree's counters when generated content was last resolved
 	lctx                 *layoutCtx // the layout context of the last pass, kept for its storage
+	mcGen                uint64     // counts the passes that lay columns out under hints (see mcHint)
 	fpool                fragPool   // fragments of the layouts, reused once nothing reaches them
 	hit                  hitPool    // working memory of hit testing
 	opts                 Options
