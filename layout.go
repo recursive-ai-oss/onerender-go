@@ -393,6 +393,12 @@ func (c *layoutCtx) resolveInlineSize(b *Box, e *edgeSet, in *flowIn, shrink boo
 	default:
 		w := st.Width
 		if v, ok := c.specifiedSizeW(w, cbW, cbWDef); ok {
+			if w.Kind == LengthPercent {
+				// A percentage width is kept in 1/64 px, the unit browsers
+				// lay out in, so it agrees with a share of the same size
+				// worked out by dividing free space.
+				v = layoutUnitFloor(v)
+			}
 			cw = contentFromSpecified(v, st, bp)
 		} else {
 			switch w.Kind {
@@ -526,4 +532,12 @@ func (c *layoutCtx) poll() bool {
 	}
 	c.err = c.ctx.Err()
 	return c.err != nil
+}
+
+// layoutUnitFloor truncates a length to 1/64 px, the unit browsers lay out in.
+func layoutUnitFloor(v float64) float64 {
+	if v <= 0 {
+		return v
+	}
+	return math.Floor(v*64) / 64
 }

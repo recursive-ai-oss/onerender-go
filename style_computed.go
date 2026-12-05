@@ -236,6 +236,10 @@ func parseComputedWith(st *Style, cs *onehtml.ComputedStyle, get func(string) st
 	st.TransformOrigin[0], st.TransformOrigin[1] = parseOriginPair(appendSpaces(buf1[:0], get("transform-origin")), st.TransformOrigin[0], st.TransformOrigin[1])
 	st.Content = get("content")
 	st.Contain = containBits(get("contain"))
+	if st.Contain&(ContainSize|ContainInlineSize) != 0 {
+		st.ContainIntrinsicW = containIntrinsicPx(getPx("contain-intrinsic-width"))
+		st.ContainIntrinsicH = containIntrinsicPx(getPx("contain-intrinsic-height"))
+	}
 	if get("list-style-position") == "inside" {
 		st.ListStylePosition = ListStylePositionInside
 	}
@@ -670,6 +674,21 @@ func snapBorder(w, dpr float64) float64 {
 		d = 1
 	}
 	return d / dpr
+}
+
+// containIntrinsicPx reads a computed contain-intrinsic-width or -height:
+// none, a length, or auto followed by either (CSS Sizing 4 section 5.2). The
+// auto form only matters for boxes that skip their content, which this engine
+// does not do, so its fallback length is the one used.
+func containIntrinsicPx(v string) float64 {
+	v = trimSpace(v)
+	if len(v) > 5 && v[:5] == "auto " {
+		v = trimSpace(v[5:])
+	}
+	if l, ok := ParseLength(v); ok && l.Kind == LengthPx && l.Px > 0 {
+		return l.Px
+	}
+	return 0
 }
 
 // containBits reads a computed contain value; strict and content stand for

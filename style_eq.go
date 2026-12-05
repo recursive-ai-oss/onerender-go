@@ -340,6 +340,12 @@ func eqStyle(a, b *Style) bool {
 	if a.Contain != b.Contain {
 		return false
 	}
+	if a.ContainIntrinsicW != b.ContainIntrinsicW {
+		return false
+	}
+	if a.ContainIntrinsicH != b.ContainIntrinsicH {
+		return false
+	}
 	if a.ScrollbarWidth != b.ScrollbarWidth {
 		return false
 	}
@@ -370,7 +376,13 @@ func eqStyle(a, b *Style) bool {
 	if a.ColumnFill != b.ColumnFill {
 		return false
 	}
-	if a.ColumnHeight != b.ColumnHeight || a.ColumnHeightSet != b.ColumnHeightSet || a.ColumnWrap != b.ColumnWrap {
+	if a.ColumnHeight != b.ColumnHeight {
+		return false
+	}
+	if a.ColumnHeightSet != b.ColumnHeightSet {
+		return false
+	}
+	if a.ColumnWrap != b.ColumnWrap {
 		return false
 	}
 	if a.ColumnSpanAll != b.ColumnSpanAll {

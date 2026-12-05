@@ -647,6 +647,13 @@ func alignShift(al Alignment, free float64, startIsEnd, selfRTL, inline bool) fl
 		if !(inline && selfRTL) {
 			v = free
 		}
+	case AlignLastBaseline:
+		// A last baseline in the inline axis falls back to the end edge (CSS
+		// Box Alignment 3 section 9.3): the item's own text baseline is not
+		// along this axis, so the item sits against the end of its area.
+		if !startIsEnd {
+			v = free
+		}
 	case AlignCenter:
 		v = free / 2
 	case AlignLeft:
@@ -702,6 +709,78 @@ func (g *gridRun) placeItem(it *gItem) {
 	}
 	f.absX, f.absY = px, py
 	it.frag = f
+}
+
+// alignInlineBaselines implements justify-self: baseline and last baseline
+// for horizontal items in a horizontal grid (CSS Grid 2 section 6.6). Along
+// the inline axis such an item has no text baseline, so its baseline is its
+// border-box start edge: the items of a column that share a baseline line up
+// their border-box starts, as a group against the start of the column (first
+// baseline, leaving room for the widest start margin) or against its end (last
+// baseline, leaving room for the widest end extent). Observed in browsers.
+func (g *gridRun) alignInlineBaselines() {
+	if g.rtl || g.st.WritingMode.Vertical() {
+		return
+	}
+	n := len(g.ax[gCol].tracks)
+	var ext []float64 // per column: the extent of the group that shares it
+	for pass := 0; pass < 2; pass++ {
+		kind := AlignBaseline
+		if pass == 1 {
+			kind = AlignLastBaseline
+		}
+		used := false
+		for _, it := range g.items {
+			k, e, ok := g.inlineBaselineItem(it, kind, pass == 1, n)
+			if !ok {
+				continue
+			}
+			if !used {
+				used = true
+				ext = append(ext[:0], make([]float64, n)...)
+			}
+			v := e.ml
+			if pass == 1 {
+				v = it.frag.W + e.mr
+			}
+			ext[k] = math.Max(ext[k], v)
+		}
+		if !used {
+			continue
+		}
+		for _, it := range g.items {
+			k, _, ok := g.inlineBaselineItem(it, kind, pass == 1, n)
+			if !ok {
+				continue
+			}
+			x, _, aw, _ := g.areaRect(it)
+			if pass == 0 {
+				it.frag.absX = x + ext[k]
+			} else {
+				it.frag.absX = x + aw - ext[k]
+			}
+		}
+	}
+}
+
+// inlineBaselineItem reports the column that groups an item for inline-axis
+// baseline alignment of the given kind, and its margins, when it takes part.
+func (g *gridRun) inlineBaselineItem(it *gItem, kind AlignKind, last bool, n int) (int, edgeSet, bool) {
+	if it.frag == nil || it.st.WritingMode.Vertical() || g.itemAlign(it, gCol).Kind != kind {
+		return 0, edgeSet{}, false
+	}
+	k := it.pos[gCol]
+	if last {
+		k += it.span[gCol] - 1
+	}
+	if k < 0 || k >= n {
+		return 0, edgeSet{}, false
+	}
+	e := resolveEdges(it.st, g.areaSize(it, gCol))
+	if e.mlAuto || e.mrAuto {
+		return 0, edgeSet{}, false
+	}
+	return k, e, true
 }
 
 // baselines records the first and last baseline of the container: those of
@@ -776,6 +855,7 @@ func (c *layoutCtx) layoutGrid(b *Box, in gridIn) gridOut {
 		g.placeItem(it)
 		out.kids = append(out.kids, it.frag)
 	}
+	g.alignInlineBaselines()
 	out.height = height
 	g.baselines(&out)
 	g.collectAbs(&out)

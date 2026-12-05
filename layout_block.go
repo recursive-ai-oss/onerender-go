@@ -406,8 +406,9 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 	hSpec, hDef := c.heightSpec(b, &e, &in)
 	if !hDef && st.Contain&ContainSize != 0 && b.Kind != BoxReplaced && !isTableBox(b) {
 		// An automatic height under size containment is the height of an empty
-		// box (CSS Containment 2 section 3.1).
-		hSpec, hDef = 0, true
+		// box (CSS Containment 2 section 3.1), or contain-intrinsic-height
+		// when one is set (CSS Sizing 4 section 5.2).
+		hSpec, hDef = st.ContainIntrinsicH, true
 	}
 	aspectH := false
 	if !hDef && st.AspectRatio > 0 && st.Height.Kind == LengthAuto && !in.hasFixedH && !in.autoH {
