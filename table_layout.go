@@ -955,11 +955,20 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 	// grid; their static position is the table's content origin (CSS 2.2
 	// section 10.6.4).
 	if len(c.pend) > 0 {
-		for _, ch := range b.Children {
+		add := func(ch *Box) {
 			if ch.OutOfFlow && ch.Style.Float == FloatNone {
 				fixed := ch.Style.Position == PositionFixed
 				idx := c.pendIndex(fixed)
 				c.pend[idx] = append(c.pend[idx], pendingPos{box: ch, holder: frag, relX: te.bl, relY: gridY + te.bt, fixed: fixed, rtl: st.Direction == DirectionRTL})
+			}
+		}
+		for _, ch := range b.Children {
+			add(ch)
+			if !ch.OutOfFlow && isTableRowGroup(ch.Style.Display) {
+				// Those of a row group are not part of its rows either.
+				for _, k := range ch.Children {
+					add(k)
+				}
 			}
 		}
 	}

@@ -1074,6 +1074,24 @@ func (fr *Fragmenter) nextCursor(start, h float64, last bool, from int) (Cut, fl
 	return cut, next, done, cur
 }
 
+// rowBrokenInside reports whether the last row of a table piece carries on
+// in the next fragmentainer, as opposed to the break falling between rows.
+func rowBrokenInside(p *Fragment) bool {
+	last := func(f *Fragment) *Fragment {
+		for i := len(f.Children) - 1; i >= 0; i-- {
+			if c := f.Children[i]; c.Kind == FragBox && c.Box != nil {
+				return c
+			}
+		}
+		return nil
+	}
+	f := last(p)
+	for depth := 0; f != nil && depth < 4 && isTableRowGroup(f.Box.Style.Display); depth++ {
+		f = last(f)
+	}
+	return f != nil && f.Box.Style.Display == DisplayTableRow && f.Continued
+}
+
 // repeatsOnPages reports whether a header or footer group is drawn again on
 // every page its table spans: the thead and tfoot elements are, and a group
 // made with display alone is when it asks not to break inside (CSS Tables 3
@@ -1566,10 +1584,10 @@ func repeatTableParts(p, strip *Fragment, carryLen, below float64) (grow float64
 		cp := copyFragment(ft)
 		cp.Y = bottom + math.Max(0, gap)
 		if below > 0 {
-			// Where the table's last row runs past the page, or a box carried
-			// over from the page before fills it, the footer sits at the
-			// page's end over it (observed in browsers).
-			if carryLen > 0 {
+			// Where the table's last row runs past the page, a box carried
+			// over from the page before fills it or the last row is broken
+			// inside, the footer sits at the page's end (observed in browsers).
+			if carryLen > 0 || rowBrokenInside(p) {
 				cp.Y = below - ft.H
 			} else {
 				cp.Y = math.Min(cp.Y, below-ft.H)
