@@ -30,14 +30,24 @@ func (c *layoutCtx) heightSpec(b *Box, e *edgeSet, in *flowIn) (h float64, ok bo
 	if in.autoH && !in.hasFixedH {
 		return 0, false
 	}
+	if in.hasFixedH {
+		// The second layout of a table cell hands it the height its row
+		// gave it (CSS Tables 3 section 3.10.6).
+		return math.Max(0, in.fixedH-e.bpV()), true
+	}
 	if b.Style.Display == DisplayTableCell {
 		return 0, false // a cell's height is a minimum for its row
 	}
-	if in.hasFixedH {
-		return math.Max(0, in.fixedH-e.bpV()), true
-	}
 	if v, ok := c.specifiedSize(b.Style.Height, in.cbH, in.cbHDef); ok {
 		return contentFromSpecified(v, b.Style, e.bpV()), true
+	}
+	if in.cbCell && !in.cbHDef && b.Style.Height.HasPercent() && b.Kind != BoxReplaced &&
+		(b.Style.OverflowX == OverflowScroll || b.Style.OverflowX == OverflowAuto || b.Style.OverflowY == OverflowScroll || b.Style.OverflowY == OverflowAuto) {
+		// CSS Tables 3 section 3.10.2: while the rows are sized, a child of a
+		// cell whose percentage height has no basis yet counts as 0px, unless
+		// its overflow is visible, clip or hidden; the second layout of the
+		// cell resolves it.
+		return 0, true
 	}
 	if h := c.p.ctlAutoH(b); h > 0 && b.Style.Height.Kind == LengthAuto {
 		return h, true // a control's own content height (HTML Standard section 15.5)
@@ -590,7 +600,7 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 			sa := cursor
 			// A block that makes a formatting context beside floats must
 			// not overlap them (CSS 2.2 section 9.5).
-			cin := flowIn{bfc: cbfc, cbX: cx0, cbW: contentW, cbH: childCBH, cbHDef: childCBHDef, y: sa, strut: strut, dir: childDir}
+			cin := flowIn{bfc: cbfc, cbX: cx0, cbW: contentW, cbH: childCBH, cbHDef: childCBHDef, cbCell: st.Display == DisplayTableCell, y: sa, strut: strut, dir: childDir}
 			if absorb && !hasContent {
 				// Clearance placed this box; the first child's top margin that
 				// would have collapsed with it was already counted.

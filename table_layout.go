@@ -433,11 +433,13 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 			// Nothing in the cell changed and it has the same width: its
 			// natural layout is what it was.
 			cl.reused, cl.nat, cl.frag = true, mm.nat, mm.frag
+			cl.pctDep = false
 		} else {
 			cellIn := flowIn{bfc: &bfcState{}, cbX: 0, cbW: w, y: 0, hasFixedW: true, fixedW: w, dir: st.Direction, pctW: W, hasPct: true}
 			out := c.layoutCell(m, cl, cellIn)
 			f := out.frag
 			cl.reused = false
+			cl.pctDep = cb.cache != nil && cb.cache.valid && cb.cache.pctDep
 			cl.frag = f
 			cl.nat = cellNat{H: f.H, ContH: f.contH, HasBase: f.hasBase, Baseline: f.baseline}
 			cl.h = f.H
@@ -798,6 +800,14 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 				// The memoized fragment is in another stretched state: lay
 				// the cell out again for its natural one.
 				cellIn := flowIn{bfc: &bfcState{}, cbX: 0, cbW: cellW(cl), y: 0, hasFixedW: true, fixedW: cellW(cl), dir: st.Direction, pctW: W, hasPct: true}
+				cf = c.layoutCell(m, cl, cellIn).frag
+				cl.frag = cf
+				cb0.dropCaches()
+			}
+			if cl.pctDep && !cl.reused && cellHeightIsSpecified(st, cb0.Style) {
+				// CSS Tables 3 section 3.10.6: percentage heights ignored in
+				// the first layout resolve against the cell's used height.
+				cellIn := flowIn{bfc: &bfcState{}, cbX: 0, cbW: cw, y: 0, hasFixedW: true, fixedW: cw, hasFixedH: true, fixedH: H, dir: st.Direction, pctW: W, hasPct: true}
 				cf = c.layoutCell(m, cl, cellIn).frag
 				cl.frag = cf
 				cb0.dropCaches()
@@ -1197,4 +1207,16 @@ func (c *layoutCtx) placeRowAbs(m *tblModel, row *Box, cells []int, rf *Fragment
 	}
 	c.pend = c.pend[:top]
 	c.pendFix = c.pendFix[:top]
+}
+
+// cellHeightIsSpecified reports whether percentage heights of a cell's
+// children resolve against the cell: its own height is a length, or the
+// table's height is a length or a percentage, even one that behaves as auto
+// (CSS Tables 3 section 3.10.2).
+func cellHeightIsSpecified(table, cell *Style) bool {
+	if h := cell.Height; h.Kind == LengthPx || h.Kind == LengthCalc && !h.HasPercent() {
+		return true
+	}
+	h := table.Height
+	return h.Kind == LengthPx || h.Kind == LengthPercent || h.Kind == LengthCalc
 }

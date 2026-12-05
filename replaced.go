@@ -307,6 +307,8 @@ func (c *layoutCtx) replacedSize(b *Box, e *edgeSet, cbW, cbH float64, cbHDef bo
 			h = w / ratio
 		} else if info.hasH {
 			h = nh
+		} else if info.broken {
+			h = 0 // a broken image has no natural size
 		} else {
 			h = 150
 		}
@@ -316,6 +318,8 @@ func (c *layoutCtx) replacedSize(b *Box, e *edgeSet, cbW, cbH float64, cbHDef bo
 			w = h * ratio
 		} else if info.hasW {
 			w = nw
+		} else if info.broken {
+			w = 0
 		} else {
 			w = 300
 		}

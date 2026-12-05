@@ -33,6 +33,9 @@ type tblCell struct {
 	// layout results
 	h, base float64
 	frag    *Fragment
+	// pctDep marks a cell whose content ignored a percentage height in the
+	// first layout; the cell is laid out again at its final height.
+	pctDep bool
 	// pend holds the positioned boxes of the cell that wait for its row, when
 	// the row is their containing block.
 	pend   []pendingPos

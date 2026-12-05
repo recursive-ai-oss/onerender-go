@@ -94,3 +94,25 @@ table{border-spacing:0}td{width:100px;height:100px;padding:0}</style>
 <table id=t><td></td></table></div>`, 800, 600)
 	wantRect(t, p, "t", 0, 0, 50, 100)
 }
+
+func TestCellChildPercentHeightResolvesInTheSecondLayout(t *testing.T) {
+	// CSS Tables 3 sections 3.10.2 and 3.10.6: a scroll container whose
+	// percentage height has no basis counts as 0px while the rows are sized,
+	// then resolves against the cell's used height. The table's height is a
+	// length, so the percentage applies.
+	p := newTestPage(t, `<style>body{margin:0}table{height:100px;border-spacing:0}td{padding:0}
+#d{height:100%;overflow:scroll;width:50px}</style>
+<table><td><div id=d><div style="height:300px"></div></div></td></table>`, 800, 600)
+	if r := rectOf(t, p, "d"); !near(r.H, 100) {
+		t.Errorf("height %v, want the cell's 100", r.H)
+	}
+}
+
+func TestBrokenImageWithOnlyAWidthHasNoHeight(t *testing.T) {
+	// A broken image has no natural size, so a specified width alone leaves
+	// it with no height (HTML Standard section 15.4.4).
+	p := newTestPage(t, `<style>body{margin:0}</style><img id=i style="display:block;width:100px;height:50%">`, 800, 600)
+	if r := rectOf(t, p, "i"); !near(r.H, 0) {
+		t.Errorf("height %v, want 0", r.H)
+	}
+}
