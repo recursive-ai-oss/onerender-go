@@ -115,7 +115,7 @@ func (q *painter) paint3D(f *Fragment, ox, oy float64, sc *scopeNode) {
 		sc     *scopeNode
 		parent int
 	}
-	saveFloor, saveBase, saveCtx, saveP3 := q.floor, q.base, q.ctxNode, q.p3
+	saveFloor, saveBase, saveCtx, saveP3, savePlane := q.floor, q.base, q.ctxNode, q.p3, q.planeNode
 	p3 := &ctx3D{count: 1}
 	q.p3 = p3
 	var planes []*plane3D
@@ -129,7 +129,7 @@ func (q *painter) paint3D(f *Fragment, ox, oy float64, sc *scopeNode) {
 			m = planes[s.parent].m.mul(m)
 		}
 		p3.kids = p3.kids[:0]
-		q.floor, q.base, q.ctxNode = len(q.open), s.sc, s.f.Node
+		q.floor, q.base, q.ctxNode, q.planeNode = len(q.open), s.sc, s.f.Node, s.f.Node
 		ops, own := q.pool.getOps(), q.pool.getLists()
 		q.buildContext(s.f, s.ox, s.oy, s.sc, &ops, nil, own, true)
 		pl := &plane3D{f: s.f, ox: s.ox, oy: s.oy, sc: s.sc, m: m, ops: ops, own: own}
@@ -139,7 +139,7 @@ func (q *painter) paint3D(f *Fragment, ox, oy float64, sc *scopeNode) {
 			work = append(work, seed{k.f, k.ox, k.oy, k.sc, len(planes) - 1})
 		}
 	}
-	q.p3, q.ctxNode = saveP3, saveCtx
+	q.p3, q.ctxNode, q.planeNode = saveP3, saveCtx, savePlane
 	q.floor, q.base = saveFloor, saveBase
 	pieces := q.sortPlanes(planes)
 	for _, pc := range pieces {
@@ -148,7 +148,9 @@ func (q *painter) paint3D(f *Fragment, ox, oy float64, sc *scopeNode) {
 		}
 		pl := planes[pc.pl]
 		q.floor, q.base = saveFloor, saveBase
+		q.chainPlanes = planes
 		q.setChain(pl.sc)
+		q.chainPlanes = nil
 		var cut []vert3
 		if pc.cut {
 			cut = pc.poly
@@ -410,4 +412,43 @@ func clipPolygon(poly []vert3) Path {
 	}
 	pb.Close()
 	return pb.P
+}
+
+// planeClip returns the clip s as it stands in root space, when s was made in
+// the content space of a member of the rendering context being painted: the
+// clips that enclose a plane are opened outside its transform, so a clip of
+// an element with its own transform has to go through that transform
+// itself (CSS Transforms 2 section 3D rendering contexts; the clip is planar
+// in its member's plane, so projecting its outline is exact). It returns nil
+// when the clip is already in root space.
+func (q *painter) planeClip(s *scopeNode) *scopeNode {
+	var m *mat4
+	for _, pl := range q.chainPlanes {
+		if pl.f.Node == s.plane {
+			m = &pl.m
+			break
+		}
+	}
+	if m == nil || *m == identity4 {
+		return nil
+	}
+	var src Path
+	if s.shape != nil {
+		src = *s.shape
+	} else {
+		var pb PathBuilder
+		shapeContour(&pb, s.r, s.rad, [4]float64{1, 1, 1, 1}, [4]float64{})
+		src = pb.P
+	}
+	out := Path{Verbs: append([]PathVerb(nil), src.Verbs...), Coords: make([]float64, len(src.Coords))}
+	for i := 0; i+1 < len(src.Coords); i += 2 {
+		v := m.vert(src.Coords[i], src.Coords[i+1])
+		if !(v.h[3] > wEps) {
+			return nil
+		}
+		out.Coords[i], out.Coords[i+1] = v.h[0]/v.h[3], v.h[1]/v.h[3]
+	}
+	c := *s
+	c.shape = &out
+	return &c
 }

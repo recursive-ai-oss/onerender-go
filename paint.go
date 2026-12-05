@@ -70,6 +70,9 @@ type scopeNode struct {
 	rad Radii
 	// shape, when set, clips to a shaped padding edge instead of r and rad.
 	shape *Path
+	// plane is the member of a 3D rendering context whose content space the
+	// clip is in (NoNode outside one).
+	plane NodeID
 	// tag
 	role TagRole
 	alt  string
@@ -183,8 +186,13 @@ type painter struct {
 	// ctxNode is the element of the stacking context being collected, and
 	// deferred holds positioned boxes found under it whose own stacking
 	// context is a deeper one, until that context is collected.
-	ctxNode  NodeID
-	deferred map[NodeID][]deferredEnt
+	ctxNode NodeID
+	// planeNode is the member of a 3D rendering context being built, and
+	// chainPlanes the members while the clips that enclose a plane are opened
+	// (see openPlaneChain).
+	planeNode   NodeID
+	chainPlanes []*plane3D
+	deferred    map[NodeID][]deferredEnt
 	// p3 is set while the planes of a 3D rendering context are built: the
 	// stacking contexts that join it are set aside there.
 	p3 *ctx3D
@@ -399,6 +407,11 @@ func (q *painter) pushScope(s *scopeNode) {
 		switch s.kind {
 		case scopeClip:
 			id := q.uid(s.node, partClip, 0)
+			if q.chainPlanes != nil && s.plane != NoNode {
+				if m := q.planeClip(s); m != nil {
+					s = m
+				}
+			}
 			if s.shape != nil {
 				ok = l.PushClipPath(id, *s.shape, FillNonZero) == nil
 			} else if s.rad.IsZero() {
@@ -997,7 +1010,10 @@ func (q *painter) clipScope(parent *scopeNode, f *Fragment, x, y float64) *scope
 	if f.clipX && f.clipY {
 		r = q.snapRect(r.X, r.Y, r.W, r.H)
 	}
-	n := &scopeNode{parent: parent, kind: scopeClip, node: f.Node, r: r, rad: rad}
+	n := &scopeNode{parent: parent, kind: scopeClip, node: f.Node, r: r, rad: rad, plane: NoNode}
+	if q.p3 != nil {
+		n.plane = q.planeNode
+	}
 	if f.clipX && f.clipY && shapedBox(st) {
 		if g := q.geomOf(f, x, y); g.shp != nil {
 			p := g.shp.clipPath(true)

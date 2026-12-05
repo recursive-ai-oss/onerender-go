@@ -746,7 +746,7 @@ const (
 // Kind:
 //
 //	FillRect, FillRoundedRect, FillPath: Rect (the path's bounds for a path),
-//	  Radii (rounded rect), Paint, Rule (path)
+//	  Radii (rounded rect), Paint, Rule (path), Bleed (rounded rect)
 //	Border: Rect (border box), Radii (outer)
 //	BoxShadow, Image, SVG, GlyphRun, BackdropFilter: Rect, Radii (shadow,
 //	  backdrop)
@@ -763,10 +763,13 @@ type Item struct {
 	Kind ItemKind
 	ID   ItemID
 	// Node is the element the item was painted for, NoNode when none.
-	Node      NodeID
-	Rect      Rect
-	Radii     Radii
-	Paint     Paint
+	Node  NodeID
+	Rect  Rect
+	Radii Radii
+	Paint Paint
+	// Bleed is how far inside Rect a backend draws the edge of a rounded
+	// fill, in CSS px; see [DisplayList.FillRoundedRectBleed].
+	Bleed     float64
 	Opacity   float64
 	Blend     BlendMode
 	Matrix    Matrix
@@ -1401,6 +1404,20 @@ func (l *DisplayList) FillRect(id ItemID, r Rect, p Paint) error {
 // FillRoundedRect adds a filled rounded rectangle; the radii are limited on
 // entry.
 func (l *DisplayList) FillRoundedRect(id ItemID, r Rect, radii Radii, p Paint) error {
+	return l.FillRoundedRectBleed(id, r, radii, 0, p)
+}
+
+// FillRoundedRectBleed is [DisplayList.FillRoundedRect] for a fill that an
+// opaque border is drawn over: a backend that rasterizes it draws its edge
+// bleed CSS px inside r, so the anti-aliased fringe of the outline shows the
+// border and not the fill (what browsers do to avoid background bleed).
+// The item still reports r as its rectangle. A bleed of 0, or one that would
+// leave nothing, draws the fill at r; a negative or non-finite bleed is an
+// error.
+func (l *DisplayList) FillRoundedRectBleed(id ItemID, r Rect, radii Radii, bleed float64, p Paint) error {
+	if !(bleed >= 0) || math.IsInf(bleed, 0) {
+		return l.errf("%w: bleed", ErrListRange)
+	}
 	if err := l.precheck(id, false); err != nil {
 		return err
 	}
@@ -1414,8 +1431,11 @@ func (l *DisplayList) FillRoundedRect(id ItemID, r Rect, radii Radii, p Paint) e
 	h := newHasher(ItemFillRoundedRect)
 	h.rect(r)
 	h.radii(radii)
+	if bleed > 0 {
+		h.f(bleed)
+	}
 	l.paintHash(&h, p)
-	return l.leaf(Item{Kind: ItemFillRoundedRect, ID: id, Rect: r, Radii: radii, Paint: p}, r, uint64(h))
+	return l.leaf(Item{Kind: ItemFillRoundedRect, ID: id, Rect: r, Radii: radii, Paint: p, Bleed: bleed}, r, uint64(h))
 }
 
 func radiiOK(r Radii) bool {

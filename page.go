@@ -731,7 +731,9 @@ func (p *Page) syncPseudos(id NodeID, n onehtml.Node) {
 		name  string
 	}{{PseudoMarker, "marker"}, {PseudoBefore, "before"}, {PseudoAfter, "after"}} {
 		var ps *Style
+		var pcs *onehtml.ComputedStyle
 		if cs := p.styles.PseudoStyle(n, k.name); cs != nil {
+			pcs = cs
 			ps = ComputedFrom(cs, p.opts.DevicePixelRatio)
 			// A generated box can be a grid container or a grid item; the
 			// cascade's text for it has no matched rules to re-read, so only
@@ -757,7 +759,17 @@ func (p *Page) syncPseudos(id NodeID, n onehtml.Node) {
 			p.syncMarker(id)
 			continue
 		}
+		var old *Style
+		pid := t.PseudoNode(id, k.which)
+		if pid != NoNode {
+			old = t.nodes[pid].style
+		}
 		t.SetPseudo(id, k.which, ps)
+		if ps != nil && k.which != PseudoMarker {
+			if pid = t.PseudoNode(id, k.which); pid != NoNode {
+				p.animPseudoStyle(pid, k.name, n, pcs, ps, old)
+			}
+		}
 	}
 	p.syncScrollMarkerPseudos(id, n, ost)
 }

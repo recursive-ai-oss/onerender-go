@@ -25,7 +25,8 @@ type animEngine struct {
 	// section 3.
 	prevStyles *onehtml.Styles
 	prevDoc    *onehtml.Document
-	all        []string // animatable property names, sorted
+	custom     map[string]string // registered custom properties by interpolation proxy
+	all        []string          // animatable property names, sorted
 	allDisc    []string
 	busy       int // effects that are still running, at the last tick
 	// What the last Paint saw, for PatchAnimations.
@@ -52,6 +53,13 @@ type animNode struct {
 	// hidden is set while the element has display: none.
 	hidden bool
 	comp   *compNode
+	// pseudo is the name ("before" or "after") when the node is a generated
+	// pseudo-element; its transitions follow the owner's DOM node.
+	pseudo string
+	// varText holds the declarations that read custom properties, once
+	// found (varDone).
+	varText map[string]string
+	varDone bool
 }
 
 func newAnimEngine(p *Page) *animEngine {
@@ -119,7 +127,13 @@ func (e *animEngine) ctxFor(id NodeID, base *Style, cs *onehtml.ComputedStyle) a
 			u.lh = base.LineHeight
 		}
 	}
-	return animCtx{u: u, cur: cs.Get("color")}
+	if e.custom == nil {
+		e.custom = customProxies(p.styles)
+		if e.custom == nil {
+			e.custom = map[string]string{}
+		}
+	}
+	return animCtx{u: u, cur: cs.Get("color"), custom: e.custom}
 }
 
 // parentFont is the font size font-size keyframes resolve em against.
@@ -135,7 +149,11 @@ func (e *animEngine) parentFont(id NodeID) float64 {
 // baseText is a property's computed value in the form the engine mixes, for
 // the given computed and typed style (without running effects).
 func (e *animEngine) baseText(id NodeID, prop string, cs *onehtml.ComputedStyle, st *Style, c animCtx) string {
-	v, ok := e.p.resolvedValue(id, "", prop, cs, st, false)
+	pseudo := ""
+	if nd := &e.p.tree.nodes[id]; nd.pseudo != PseudoNone {
+		id, pseudo = nd.owner, pseudoTags[nd.pseudo][2:]
+	}
+	v, ok := e.p.resolvedValue(id, pseudo, prop, cs, st, false)
 	if !ok {
 		v = cs.Get(prop)
 	}
@@ -178,6 +196,29 @@ func (p *Page) animStyle(id NodeID, n onehtml.Node, cs *onehtml.ComputedStyle, s
 	e.restyle(an, id, n, cs, st, oldSt)
 }
 
+// animPseudoStyle is animStyle for the generated ::before or ::after box pid
+// of the element owner (DOM node n): CSS Transitions 1 section 2 applies
+// transitions to pseudo-elements as to elements. Keyframe animations on
+// pseudo-elements are not run.
+func (p *Page) animPseudoStyle(pid NodeID, name string, n onehtml.Node, cs *onehtml.ComputedStyle, st, oldSt *Style) {
+	e := p.anim
+	var an *animNode
+	if e != nil {
+		an = e.nodes[pid]
+	}
+	if an == nil && !animHasMotion(cs) {
+		return
+	}
+	if e == nil {
+		e = p.animEng()
+	}
+	if an == nil {
+		an = e.add(pid)
+		an.pseudo = name
+	}
+	e.restyle(an, pid, n, cs, st, oldSt)
+}
+
 func (e *animEngine) restyle(an *animNode, id NodeID, n onehtml.Node, cs *onehtml.ComputedStyle, st, oldSt *Style) {
 	p := e.p
 	now := p.Time()
@@ -192,6 +233,12 @@ func (e *animEngine) restyle(an *animNode, id NodeID, n onehtml.Node, cs *onehtm
 		if idx := p.nodeDOM; int(id) < len(idx) && idx[id] >= 0 && e.prevDoc != nil {
 			if pn := e.prevDoc.NodeAt(int(idx[id])); pn.Valid() {
 				prevCS = e.prevStyles.ComputedStyle(pn)
+			}
+		} else if an.pseudo != "" && e.prevDoc != nil {
+			if owner := p.tree.nodes[id].owner; owner != NoNode && int(owner) < len(idx) && idx[owner] >= 0 {
+				if pn := e.prevDoc.NodeAt(int(idx[owner])); pn.Valid() {
+					prevCS = e.prevStyles.PseudoStyle(pn, an.pseudo)
+				}
 			}
 		}
 	}
@@ -224,6 +271,7 @@ func (e *animEngine) restyle(an *animNode, id NodeID, n onehtml.Node, cs *onehtm
 		return v, true
 	}
 	an.cs, an.base, an.base0 = cs, base, nil
+	an.varText, an.varDone = nil, false
 	an.instOK = true
 	an.hidden = base.Display == DisplayNone
 	if an.hidden {
@@ -247,7 +295,9 @@ func (e *animEngine) restyle(an *animNode, id NodeID, n onehtml.Node, cs *onehtm
 		an.stale = true
 		return
 	}
-	e.reconcileAnims(an, id, n, cs, base, ctx, now)
+	if an.pseudo == "" {
+		e.reconcileAnims(an, id, n, cs, base, ctx, now)
+	}
 	e.reconcileTransitions(an, id, cs, base, ctx, now, beforeOf)
 	an.comp = nil
 	an.stale = true
@@ -649,13 +699,17 @@ func (e *animEngine) flush() {
 		if an := e.nodes[a.node]; an != nil && an.hidden && a.typ[len(a.typ)-6:] != "cancel" {
 			continue
 		}
-		ev := &Event{Type: a.typ, Target: a.node, Bubbles: true, Time: a.time, Trusted: true, ElapsedTime: a.elapsed}
+		target, pseudo := a.node, ""
+		if nd := &e.p.tree.nodes[a.node]; nd.pseudo != PseudoNone {
+			target, pseudo = nd.owner, pseudoTags[nd.pseudo]
+		}
+		ev := &Event{Type: a.typ, Target: target, PseudoElement: pseudo, Bubbles: true, Time: a.time, Trusted: true, ElapsedTime: a.elapsed}
 		if len(a.typ) > 10 && a.typ[:10] == "transition" {
 			ev.PropertyName = a.name
 		} else {
 			ev.AnimationName = a.name
 		}
-		e.p.DispatchEvent(a.node, ev)
+		e.p.DispatchEvent(target, ev)
 	}
 }
 
@@ -704,6 +758,13 @@ func (e *animEngine) evalNode(an *animNode, now float64) map[string]string {
 			out[p] = v
 		}
 	}
+	for _, p := range e.customDeps(an) {
+		if _, has := out[p]; !has {
+			if v, ok := e.customDep(an, p, now); ok {
+				out[p] = v
+			}
+		}
+	}
 	return out
 }
 
@@ -738,6 +799,11 @@ func (e *animEngine) evalProp(an *animNode, prop string, now float64) (string, b
 		}
 		if v, ok := a.valueAt(prop, now, c); ok {
 			val, got = v, true
+		}
+	}
+	if !got && !isCustomName(prop) {
+		if v, ok := e.customDep(an, prop, now); ok {
+			return v, true
 		}
 	}
 	if got && valKinds[prop] == vkColor && asciiLower(val) == "currentcolor" {

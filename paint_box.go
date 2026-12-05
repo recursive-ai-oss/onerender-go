@@ -142,6 +142,12 @@ func (q *painter) paddingRadii(f *Fragment) Radii {
 }
 
 func (q *painter) fillBox(owner NodeID, part, sub int, r Rect, rad Radii, p Paint) {
+	q.fillBoxBleed(owner, part, sub, r, rad, 0, p)
+}
+
+// fillBoxBleed is fillBox for a fill whose edge is pulled in by bleed under
+// the border painted over it.
+func (q *painter) fillBoxBleed(owner NodeID, part, sub int, r Rect, rad Radii, bleed float64, p Paint) {
 	if !(r.W > 0 && r.H > 0) {
 		return
 	}
@@ -150,7 +156,7 @@ func (q *painter) fillBox(owner NodeID, part, sub int, r Rect, rad Radii, p Pain
 	if rad.IsZero() {
 		q.l.FillRect(id, r, p)
 	} else {
-		q.l.FillRoundedRect(id, r, rad, p)
+		q.l.FillRoundedRectBleed(id, r, rad, bleed, p)
 	}
 }
 
@@ -370,6 +376,47 @@ func (q *painter) areaRect(g *boxGeom, a Area) (Rect, Radii) {
 	return g.bb, g.rb
 }
 
+// bordersHideEdge reports whether the borders are opaque, solid and at least
+// a device pixel wide on every side, with no border image: the case where
+// the background edge can be pulled in under them.
+func (q *painter) bordersHideEdge(st *Style, g *boxGeom) bool {
+	if st.Paint.BorderImage != nil {
+		return false
+	}
+	for i := 0; i < 4; i++ {
+		if g.bw[i] < 1/q.dpr || st.BorderStyle[i] != BorderSolid || st.BorderColor[i].A < 1 {
+			return false
+		}
+	}
+	return true
+}
+
+// bleedAmount is how far the border-box edge of a background is pulled in,
+// in CSS px, when an opaque solid border on every side hides it, so the
+// anti-aliased fringe of a rounded outline shows the border's colour and
+// nothing of the background beneath it (what browsers do to avoid background
+// bleed; CSS Backgrounds 3 section 5.3 lets the border cover the background
+// edge). It is a device pixel for a rounded box and 0 for any other.
+func (q *painter) bleedAmount(st *Style, g *boxGeom, r Rect, rr Radii) float64 {
+	if rr.IsZero() || !q.bordersHideEdge(st, g) {
+		return 0
+	}
+	d := 1 / q.dpr
+	if r.W <= 2*d || r.H <= 2*d {
+		return 0
+	}
+	return d
+}
+
+// bleedAvoid shrinks a border-box clip by bleedAmount.
+func (q *painter) bleedAvoid(st *Style, g *boxGeom, r Rect, rr Radii) (Rect, Radii) {
+	d := q.bleedAmount(st, g, r, rr)
+	if d == 0 {
+		return r, rr
+	}
+	return Rect{r.X + d, r.Y + d, r.W - 2*d, r.H - 2*d}, shrinkRadii(rr, d, d, d, d)
+}
+
 // paintBackground paints the colour and image layers of a box (CSS
 // Backgrounds 3 section 3), bottom layer first.
 func (q *painter) paintBackground(node NodeID, st *Style, g *boxGeom, canvas bool) {
@@ -389,13 +436,16 @@ func (q *painter) paintBackground(node NodeID, st *Style, g *boxGeom, canvas boo
 			clip = ps.Layers[n-1].Clip
 		}
 		r, rr := q.areaRect(g, clip)
+		bleed := 0.0
 		if canvas {
 			r, rr = g.bb, Radii{}
+		} else if clip == AreaBorder {
+			bleed = q.bleedAmount(st, g, r, rr)
 		}
 		if n := len(ps.Layers); n > 0 && ps.Layers[n-1].Clip.isShapeClip() {
 			q.withShapeClip(node, st, g, 90, ps.Layers[n-1].Clip, func() { q.fillBox(node, partBackground, 0, r, rr, SolidPaint(st.BackgroundColor)) })
 		} else {
-			q.fillBox(node, partBackground, 0, r, rr, SolidPaint(st.BackgroundColor))
+			q.fillBoxBleed(node, partBackground, 0, r, rr, bleed, SolidPaint(st.BackgroundColor))
 		}
 	}
 	for i := len(ps.Layers) - 1; i >= 0; i-- {
@@ -490,6 +540,8 @@ func (q *painter) paintLayer(node NodeID, st *Style, g *boxGeom, ly *BgLayer, id
 		if q.hasCanvasRoot {
 			orgR, _ = q.areaRect(&q.canvasRoot, ly.Origin)
 		}
+	} else if ly.Clip == AreaBorder {
+		clipR, clipRad = q.bleedAvoid(st, g, clipR, clipRad)
 	}
 	if ly.AttachFixed {
 		orgR = Rect{0, 0, q.vpW, q.vpH}

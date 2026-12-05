@@ -217,3 +217,54 @@ func TestPreserve3DFlattensGrandchildren(t *testing.T) {
 		t.Fatalf("pixel = %v, want the flattened child on top", got)
 	}
 }
+
+// An opaque border hides the edge of the background, so the anti-aliased
+// fringe of a rounded outline blends the border with the page and never
+// shows the background (a red border over green on white: no green in the
+// fringe).
+func TestRoundedBorderEdgeShowsNoBackground(t *testing.T) {
+	at := shot(t, `<div style="width:100px;height:100px;box-sizing:border-box;border:5px solid red;border-radius:25px;background:#0f0"></div>`)
+	n := 0
+	for y := 0; y < 25; y++ {
+		for x := 0; x < 25; x++ {
+			if dx, dy := float64(x)-24.5, float64(y)-24.5; dx*dx+dy*dy < 23*23 {
+				continue // inside the border: its inner edge blends red with the background
+			}
+			c := at(x, y)
+			if c != white && c != lime && c.G != c.B {
+				n++
+			}
+		}
+	}
+	if n != 0 {
+		t.Errorf("%d fringe pixels carry the background colour", n)
+	}
+}
+
+// A zero-width border on a shaped box paints nothing: a black solid border
+// of 0px leaves no dark sliver along the contour.
+func TestZeroBorderOnShapedBoxPaintsNothing(t *testing.T) {
+	at := shot(t, `<div style="width:100px;height:100px;border:0px solid black;border-radius:50px;corner-shape:bevel;background:green"></div>`)
+	for y := 0; y < 110; y++ {
+		for x := 0; x < 110; x++ {
+			if c := at(x, y); c.R < 8 && c.G < 8 && c.B < 8 {
+				t.Fatalf("dark pixel %v at (%d,%d)", c, x, y)
+			}
+		}
+	}
+}
+
+// The overflow clip of an element in a 3D rendering context moves with the
+// element's own transform: the child plane shows inside the translated box.
+func TestOverflowClipFollowsTransformInPreserve3D(t *testing.T) {
+	at := shot(t, `<div style="width:100px;height:100px;overflow:clip;transform:translate3d(30px,30px,0);transform-style:preserve-3d"><div style="width:200px;height:200px;background:green;transform:translate3d(10px,10px,0);transform-style:preserve-3d"></div></div>`)
+	if got := at(120, 100); got.G != 128 || got.R != 0 {
+		t.Errorf("inside the translated clip = %v, want green", got)
+	}
+	if got := at(135, 100); got != white {
+		t.Errorf("past the translated clip = %v, want white", got)
+	}
+	if got := at(35, 100); got != white {
+		t.Errorf("before the child plane = %v, want white", got)
+	}
+}

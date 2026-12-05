@@ -251,3 +251,82 @@ func FuzzKeyframes(f *testing.F) {
 		}
 	})
 }
+
+// A change of a pseudo-element's style starts a transition on it, and the
+// events name the owner as target with the pseudo-element (CSS Transitions 1
+// section 2 and the TransitionEvent pseudoElement member).
+func TestTransitionOnPseudoElement(t *testing.T) {
+	src := `<style>#a::before{content:"";display:block;width:100px;height:10px;transition:width 1s linear} #a.go::before{width:200px}</style><div id=a></div>`
+	p := animTestPage(t, src)
+	var log []string
+	p.SetEventObserver(func(ev *Event) {
+		if strings.HasPrefix(ev.Type, "transition") {
+			log = append(log, fmt.Sprintf("%s %s %q", ev.Type, ev.PropertyName, ev.PseudoElement))
+		}
+	})
+	a := byID(t, p, "a")
+	p.SetTime(0)
+	doc := p.doc
+	el := doc.DocumentElement().LastChild().FirstChild()
+	ed := doc.Edit()
+	if err := ed.SetAttribute(el, "class", "go"); err != nil {
+		t.Fatal(err)
+	}
+	cs := ed.Commit()
+	if _, err := p.Update(cs.New, cs); err != nil {
+		t.Fatal(err)
+	}
+	p.SetTime(500)
+	p.Layout()
+	if v, ok := p.ResolvedValue(a, "::before", "width"); !ok || v != "150px" {
+		t.Fatalf("half way, width = %q (%v)", v, ok)
+	}
+	p.SetTime(1000)
+	if v, _ := p.ResolvedValue(a, "::before", "width"); v != "200px" {
+		t.Fatalf("at the end, width = %q", v)
+	}
+	want := `transitionrun width "::before"|transitionstart width "::before"|transitionend width "::before"`
+	if got := strings.Join(log, "|"); got != want {
+		t.Fatalf("events\n got %s\nwant %s", got, want)
+	}
+}
+
+// A registered custom property animates by its syntax, and the properties
+// that read it with var() follow it (CSS Properties and Values API 1).
+func TestRegisteredCustomPropertyAnimation(t *testing.T) {
+	src := `<style>
+@property --x{syntax:"<length>";inherits:false;initial-value:0px}
+@property --n{syntax:"<number>";inherits:false;initial-value:0}
+@property --c{syntax:"<color>";inherits:false;initial-value:red}
+@keyframes kx{from{--x:0px}to{--x:100px}}
+@keyframes kn{from{--n:0}to{--n:10}}
+@keyframes kc{from{--c:red}to{--c:blue}}
+#a{animation:kx 1s linear both;width:var(--x);height:5px}
+#b{animation:kn 1s linear both;opacity:calc(var(--n) / 10)}
+#c{animation:kc 1s linear both;background-color:var(--c)}
+</style><div id=a></div><div id=b></div><div id=c></div>`
+	p := animTestPage(t, src)
+	p.SetTime(250)
+	p.Layout()
+	get := func(id, prop string) string {
+		v, ok := p.ResolvedValue(byID(t, p, id), "", prop)
+		if !ok {
+			t.Fatalf("%s %s: no value", id, prop)
+		}
+		return v
+	}
+	for _, k := range [][3]string{
+		{"a", "--x", "25px"}, {"a", "width", "25px"},
+		{"b", "--n", "2.5"}, {"b", "opacity", "0.25"},
+		{"c", "background-color", "rgb(191, 0, 64)"},
+	} {
+		if got := get(k[0], k[1]); got != k[2] {
+			t.Errorf("%s %s = %q, want %q", k[0], k[1], got, k[2])
+		}
+	}
+	// The box follows the animated width.
+	r, _ := p.BoundingClientRect(byID(t, p, "a"))
+	if r.W != 25 {
+		t.Errorf("box width = %v, want 25", r.W)
+	}
+}

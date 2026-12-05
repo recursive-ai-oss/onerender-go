@@ -222,3 +222,18 @@ func ExampleFaceKey() {
 	}
 	// Output: liberation sans true
 }
+
+// A fill that a border covers can stop short of its edge when it is drawn, so
+// the border's anti-aliased fringe shows no background; the item keeps the
+// box's own rectangle.
+func ExampleDisplayList_FillRoundedRectBleed() {
+	var l onerender.DisplayList
+	green := onerender.SolidPaint(onerender.Color{G: 1, A: 1})
+	r := onerender.Rect{W: 40, H: 40}
+	if err := l.FillRoundedRectBleed(onerender.MakeItemID(1, 1, 0), r, onerender.Radii{8, 8, 8, 8, 8, 8, 8, 8}, 1, green); err != nil {
+		fmt.Println(err)
+	}
+	it := l.Items()[0]
+	fmt.Println(it.Kind, it.Rect, it.Bleed)
+	// Output: FillRoundedRect {0 0 40 40} 1
+}

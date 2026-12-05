@@ -179,3 +179,21 @@ func TestSVGCascadePassesTransformOrigin(t *testing.T) {
 		t.Errorf("defaults passed on in %q", s)
 	}
 }
+
+// A squircle's inner contour for a 5 px border on a 100 px box with 25 px
+// radii passes through (8.238, 8.238) on its diagonal, where browsers put it;
+// an inset curve that kept its normal on the axis would pass 8.18.
+func TestSquircleInsetCurve(t *testing.T) {
+	var pb PathBuilder
+	shapeContour(&pb, Rect{0, 0, 100, 100}, uniformRadii(25), [4]float64{2, 2, 2, 2}, [4]float64{5, 5, 5, 5})
+	best := math.Inf(1)
+	c := pb.P.Coords
+	for i := 0; i+1 < len(c); i += 2 {
+		if c[i] < 30 && c[i+1] < 30 {
+			best = math.Min(best, math.Abs(c[i]-c[i+1])+math.Hypot(c[i]-8.238, c[i+1]-8.238))
+		}
+	}
+	if best > 0.02 {
+		t.Errorf("no contour point near the diagonal at 8.238 (closest %.3f)", best)
+	}
+}

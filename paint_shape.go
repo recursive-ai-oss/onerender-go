@@ -281,7 +281,13 @@ func (q *painter) paintDecorShaped(node NodeID, st *Style, g *boxGeom, skipBG bo
 			// a plain rounded rectangle clips exactly, without a polygon
 			pushed = l.PushClipRoundedRect(q.uid(node, partClip, 391), r, rad) == nil
 		} else {
-			pushed = l.PushClipPath(q.uid(node, partClip, 391), sg.clipPath(inner), FillNonZero) == nil
+			cp := sg.clipPath(inner)
+			if !inner && sg.corners && sg.ks[0] >= 0 && sg.ks[1] >= 0 && sg.ks[2] >= 0 && sg.ks[3] >= 0 && q.bordersHideEdge(st, g) {
+				// Pull the background edge in under the border (see bleedAvoid); a
+				// concave corner has no outer edge to pull in.
+				cp = sg.growPath(-1 / q.dpr)
+			}
+			pushed = l.PushClipPath(q.uid(node, partClip, 391), cp, FillNonZero) == nil
 		}
 		if pushed {
 			q.paintBackground(node, st, g, false)
@@ -405,7 +411,7 @@ func (q *painter) paintShapedBorder(node NodeID, st *Style, g *boxGeom) {
 	if bi := st.Paint.BorderImage; bi != nil && q.paintBorderImage(node, st, g, bi) {
 		return
 	}
-	if sg.hasInner && !sg.stroke {
+	if sg.hasInner && !sg.stroke && !sg.corners {
 		// Two shapes: the border is the area between them, in the colour of
 		// the relevant side, whatever the border style and widths say (CSS
 		// Borders 4 section 7.2).

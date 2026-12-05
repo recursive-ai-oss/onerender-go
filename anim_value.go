@@ -100,6 +100,9 @@ var discreteProps = []string{
 type animCtx struct {
 	u   unitCtx
 	cur string // the element's computed colour, for currentcolor
+	// custom names the property each registered custom property interpolates
+	// like.
+	custom map[string]string
 }
 
 func fmtNum(v float64) string {
@@ -723,6 +726,13 @@ func normalizeValue(name, v string, c animCtx) string {
 	if v == "" {
 		return v
 	}
+	if isCustomName(name) {
+		p, ok := c.custom[name]
+		if !ok {
+			return v
+		}
+		name = p
+	}
 	if strings.Contains(v, "gradient(") && (name == "background-image" || name == "mask-image" || name == "border-image-source" || name == "list-style-image") {
 		return gradientText(v, c)
 	}
@@ -732,6 +742,14 @@ func normalizeValue(name, v string, c animCtx) string {
 		}
 	}
 	switch valKinds[name] {
+	case vkNumber, vkInteger:
+		if strings.Contains(v, "(") {
+			// A calc() that comes out as a number.
+			p := calcParser{s: v}
+			if n, ok := p.parseTop(); ok && n.isNumber() {
+				return fmtNum(n.eval(0))
+			}
+		}
 	case vkColor:
 		if asciiLower(v) == "currentcolor" {
 			return "currentcolor"
@@ -799,6 +817,13 @@ func parseNum(s string) (float64, bool) {
 // two cannot be mixed (the property then animates discretely).
 func mixValues(name, a, b string, t float64, c animCtx) (string, bool) {
 	a, b = trimSpace(a), trimSpace(b)
+	if isCustomName(name) {
+		p, ok := c.custom[name]
+		if !ok {
+			return "", false
+		}
+		name = p
+	}
 	switch valKinds[name] {
 	case vkNumber, vkInteger, vkWeight:
 		x, ok1 := parseNum(a)
