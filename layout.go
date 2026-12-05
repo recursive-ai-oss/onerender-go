@@ -83,8 +83,11 @@ type layoutCache struct {
 	// that ignored a percentage because its basis was indefinite: a definite
 	// height would have changed it.
 	hFree, hSpec, pctDep, hUse bool
-	floats                     []floatRec // floats added to the shared formatting context, relative to (cbX, y)
-	pending                    []pendingPos
+	// zeroPct marks a layout in which a percentage height inside a table cell
+	// counted as 0 until the cell's final height is known.
+	zeroPct bool
+	floats  []floatRec // floats added to the shared formatting context, relative to (cbX, y)
+	pending []pendingPos
 }
 
 type cacheKey struct {
@@ -184,6 +187,9 @@ type layoutCtx struct {
 	indef int
 	// hUse counts the percentages of the containing block's height looked at.
 	hUse int
+	// zeroPct counts the percentage heights taken as 0 for a table cell's
+	// first layout.
+	zeroPct int
 }
 
 // flushFloats places the floats waiting for a settled top edge at y.

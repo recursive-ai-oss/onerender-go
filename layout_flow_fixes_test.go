@@ -116,3 +116,14 @@ func TestBrokenImageWithOnlyAWidthHasNoHeight(t *testing.T) {
 		t.Errorf("height %v, want 0", r.H)
 	}
 }
+
+func TestCellChildPercentHeightOfVisibleOverflowStaysAuto(t *testing.T) {
+	// CSS Tables 3 section 3.10.2: a child whose percentage height has no
+	// basis counts as auto when its overflow is visible, and is not laid out
+	// again against the cell.
+	p := newTestPage(t, `<style>body{margin:0}table{height:100%;border-spacing:0}td{padding:0}</style>
+<table><td><div id=d style="height:50%"><div style="height:100px"></div></div></td></table>`, 800, 600)
+	if r := rectOf(t, p, "d"); !near(r.H, 100) {
+		t.Errorf("height %v, want 100", r.H)
+	}
+}

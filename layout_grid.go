@@ -244,7 +244,7 @@ func (g *gridRun) colContribs(it *gItem) {
 		minC = math.Min(used+bp+mm, mn)
 	}
 	it.minC[gCol], it.minContent[gCol], it.maxContent[gCol] = minC, mn, mx
-	it.autoMin[gCol] = st.MinWidth.Kind == LengthAuto && !gridScrollContainer(st, gCol)
+	it.autoMin[gCol] = st.MinWidth.Kind == LengthAuto && !gridScrollContainer(st, gCol) && (st.Width.Kind == LengthAuto || st.Width.Kind == LengthStretch || st.Width.HasPercent())
 }
 
 // areaSize returns the size of the area the item spans in an axis using the
@@ -352,7 +352,7 @@ func (g *gridRun) rowContribs(it *gItem) {
 		minC = e.bpV() + e.mt + e.mb
 	}
 	it.minC[gRow], it.minContent[gRow], it.maxContent[gRow] = minC, h, h
-	it.autoMin[gRow] = it.st.MinHeight.Kind == LengthAuto && !gridScrollContainer(it.st, gRow)
+	it.autoMin[gRow] = it.st.MinHeight.Kind == LengthAuto && !gridScrollContainer(it.st, gRow) && (it.st.Height.Kind == LengthAuto || it.st.Height.HasPercent())
 	it.frag = out.frag
 }
 

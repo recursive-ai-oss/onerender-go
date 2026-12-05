@@ -439,7 +439,7 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 			out := c.layoutCell(m, cl, cellIn)
 			f := out.frag
 			cl.reused = false
-			cl.pctDep = cb.cache != nil && cb.cache.valid && cb.cache.pctDep
+			cl.pctDep = cb.cache != nil && cb.cache.valid && cb.cache.zeroPct
 			cl.frag = f
 			cl.nat = cellNat{H: f.H, ContH: f.contH, HasBase: f.hasBase, Baseline: f.baseline}
 			cl.h = f.H

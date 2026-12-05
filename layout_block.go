@@ -47,6 +47,7 @@ func (c *layoutCtx) heightSpec(b *Box, e *edgeSet, in *flowIn) (h float64, ok bo
 		// cell whose percentage height has no basis yet counts as 0px, unless
 		// its overflow is visible, clip or hidden; the second layout of the
 		// cell resolves it.
+		c.zeroPct++
 		return 0, true
 	}
 	if h := c.p.ctlAutoH(b); h > 0 && b.Style.Height.Kind == LengthAuto {
@@ -208,7 +209,7 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 	}
 	c.depth++
 	defer func() { c.depth-- }()
-	indefBefore, hUseBefore := c.indef, c.hUse
+	indefBefore, hUseBefore, zeroBefore := c.indef, c.hUse, c.zeroPct
 
 	floatsBefore := len(in.bfc.floats)
 	fqBefore := len(c.fq)
@@ -987,7 +988,7 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 	if b.cache == nil {
 		b.cache = new(layoutCache)
 	}
-	*b.cache = layoutCache{valid: true, key: key, frag: boxFrag, dx: bx - in.cbX, dTop: by - in.y, dBot: by + bh - in.y, endStrut: endStrut, through: through, cleared: cleared, hFree: !hDef, hSpec: hDef && st.AspectRatio == 0, pctDep: c.indef != indefBefore, hUse: c.hUse != hUseBefore, pending: escaped}
+	*b.cache = layoutCache{valid: true, key: key, frag: boxFrag, dx: bx - in.cbX, dTop: by - in.y, dBot: by + bh - in.y, endStrut: endStrut, through: through, cleared: cleared, hFree: !hDef, hSpec: hDef && st.AspectRatio == 0, pctDep: c.indef != indefBefore, hUse: c.hUse != hUseBefore, zeroPct: c.zeroPct != zeroBefore, pending: escaped}
 	if !bfcRoot {
 		if floatsBefore == 0 && len(in.bfc.floats) > 0 {
 			b.cache.floats = append([]floatRec(nil), in.bfc.floats...)
@@ -1113,6 +1114,9 @@ func (c *layoutCtx) fromCache(ca *layoutCache, in flowIn) blockOut {
 	}
 	if ca.hUse {
 		c.hUse++
+	}
+	if ca.zeroPct {
+		c.zeroPct++
 	}
 	out := blockOut{frag: ca.frag, x: in.cbX + ca.dx, topY: in.y + ca.dTop, botY: in.y + ca.dBot, endStrut: ca.endStrut, through: ca.through, cleared: ca.cleared}
 	out.frag.absX, out.frag.absY = out.x, out.topY
