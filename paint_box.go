@@ -676,7 +676,11 @@ func (q *painter) paintReplaced(op *paintOp) {
 		// A replaced box with a shaped border clips its content to the
 		// shape's padding edge (CSS Borders 4 section 7.5.3).
 		if q.l.PushClipPath(q.uid(f.Node, partClip, 392), g.shp.clipPath(true), FillNonZero) == nil {
+			outer := g.shp.corners && q.l.PushClipPath(q.uid(f.Node, partClip, 394), g.shp.outer, FillNonZero) == nil
 			q.l.DrawImage(q.uid(f.Node, partImage, 0), ImageData{Image: h, Host: q.p.hostHandle(h), Src: srcR, Sampling: smooth}, vis)
+			if outer {
+				q.l.PopClip()
+			}
 			q.l.PopClip()
 			return
 		}

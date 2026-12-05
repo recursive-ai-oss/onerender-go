@@ -202,3 +202,13 @@ func TestOutlineFollowsBorderShape(t *testing.T) {
 	want(t, "outside the outline", at(17, 40), color.NRGBA{255, 255, 255, 255})
 	want(t, "border inside", at(21, 40), color.NRGBA{0, 128, 0, 255})
 }
+
+// The picture of a replaced box with shaped corners stays inside the shape's
+// padding edge and the border keeps the part of the ring the picture's box
+// would cover.
+func TestShapedCornersClipPicture(t *testing.T) {
+	at := renderPage(t, `<body style="margin:0"><img style="display:block;width:200px;height:200px;box-sizing:border-box;border:20px solid blue;border-radius:50%;corner-shape:bevel scoop notch square" src="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAGQAAAAyAQMAAACQ++z9AAAAA1BMVEUA/wA0XsCoAAAAD0lEQVQoFWNgGAWjYGgCAAK8AAEb3eOQAAAAAElFTkSuQmCC">`, 220, 220, render.Options{})
+	want(t, "inside the scoop", at(130, 45), color.NRGBA{255, 255, 255, 255})
+	want(t, "picture", at(60, 100), color.NRGBA{0, 255, 0, 255})
+	want(t, "ring along the bevel", at(104, 21), color.NRGBA{0, 0, 255, 255})
+}
