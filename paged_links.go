@@ -40,6 +40,13 @@ type pagedState struct {
 	// started; layout reads it to tell where a change of name forces a break.
 	pageName func(*Box) string
 	mbPages  map[string]*mbPage
+	// hints are the rooms the pages leave multi-column containers that run
+	// over them (see mcHint), found from the cuts of the pagination under
+	// way; hintGen names them for the layout cache, and columns lists the
+	// containers whose columns follow the pages.
+	hints   map[*Box]mcHint
+	hintGen uint64
+	columns map[*Box]bool
 }
 
 func newPagedState() *pagedState {

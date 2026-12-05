@@ -263,6 +263,9 @@ func (c *layoutCtx) layoutMulticol(b *Box, boxFrag *Fragment, e *edgeSet, conten
 func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, contentW, avail float64, definite bool, dir Direction, top float64, mayRetry bool, own *[]*Box) mcResult {
 	st := b.Style
 	hint, hinted := c.hints[b]
+	if ps := c.p.paged; !hinted && ps != nil && c.inCols == 0 {
+		hint, hinted = ps.hints[b]
+	}
 	g := multicolGeometry(st, contentW)
 	mark := len(c.pieceBoxes)
 	defer func() {
@@ -339,6 +342,9 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 		}
 		fr := CollectBreaks(root, FragmentColumns, c.lim.MaxBoxDepth)
 		fr.collectFloats(root, c.lim.MaxBoxDepth)
+		if r := subtreeReach(root, c.lim.MaxBoxDepth); r > fr.length+fragEps && i == lastStrip {
+			boxFrag.overReach = y + r
+		}
 		if hinted {
 			// The in-flow content of a box with a set height runs on past its
 			// end, into the columns the outer container gives next (CSS
@@ -426,13 +432,21 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 				}
 			}
 		}
-		if final && !wrapRows && c.pagedColumns(b, len(rows), definite, avail) {
+		pagedCols := final && !wrapRows && c.pagedColumns(b, len(rows), definite, avail)
+		if pagedCols {
+			if ps := c.p.paged; ps.columns == nil {
+				ps.columns = map[*Box]bool{b: true}
+			} else {
+				ps.columns[b] = true
+			}
+		}
+		if pagedCols && !hinted {
 			if rc, rh, ok := c.pageRows(fr, g.n, top+y, h, len(cuts)); ok {
 				cuts, rowH, perRow = rc, rh, g.n
 				breakRows = true
 			}
 		}
-		if hinted && final && !wrapRows {
+		if hinted && final && !wrapRows && (c.inCols > 0 || pagedCols) {
 			// A nested container fills the room its outer column leaves and
 			// carries on in the columns after it (CSS Multi-column 1 section
 			// 8; CSS Fragmentation 3 section 4).
@@ -460,7 +474,7 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 			res.retry = true
 			return res
 		}
-		pieces := ApplyCuts(root, cuts, heightOf, c.lim.MaxBoxDepth)
+		pieces := applyCuts(root, cuts, heightOf, c.lim.MaxBoxDepth, definite || hinted)
 		rowTop := make([]float64, len(rowH))
 		yy := y
 		for i := range rowH {
@@ -668,16 +682,38 @@ const maxNestedScan = 1 << 16
 // hintFor sets the hint of one nested container and reports whether it
 // calls for another pass.
 func (c *layoutCtx) hintFor(n, root *Fragment, cuts []Cut, heightOf func(int) float64, own *[]*Box) bool {
-	x, y := 0.0, 0.0
+	h, ok := roomFor(n, root, cuts, heightOf, c.hints[n.Box])
+	if !ok {
+		return false
+	}
+	old, had := c.hints[n.Box]
+	if had && h == old {
+		return false
+	}
+	if c.hints == nil {
+		c.hints = map[*Box]mcHint{}
+	}
+	if !had {
+		*own = append(*own, n.Box)
+	}
+	c.hints[n.Box] = h
+	return true
+}
+
+// roomFor works out the room the cuts of root leave the multi-column
+// container n: where its content top falls in the fragmentainers, and how
+// much of the one it starts in remains (CSS Multi-column 1 section 8).
+// A container that fits where it is needs no hint (ok is false), unless it
+// already breaks across them, when the hint it has is kept up to date.
+func roomFor(n, root *Fragment, cuts []Cut, heightOf func(int) float64, old mcHint) (h mcHint, ok bool) {
+	y := 0.0
 	cur := n
 	for ; cur != nil && cur != root; cur = cur.parent {
-		x += cur.X
 		y += cur.Y
 	}
 	if cur != root || len(cuts) == 0 {
-		return false
+		return h, false
 	}
-	_ = x
 	ny := y + n.padT
 	j := 0
 	for k := range cuts {
@@ -695,22 +731,14 @@ func (c *layoutCtx) hintFor(n, root *Fragment, cuts []Cut, heightOf func(int) fl
 	first := end - ny
 	rest := heightOf(min(j+1, len(cuts)-1))
 	if first < 1 || rest < 1 {
-		return false
+		return h, false
 	}
-	old, had := c.hints[n.Box]
-	if !n.pagedRows && y+n.H <= end+fragEps {
+	if !n.pagedRows && y+n.H <= end+fragEps && (n.overReach == 0 || ny+n.overReach <= end+fragEps) {
 		// It fits where it is.
-		return false
+		return h, false
 	}
-	if had && math.Abs(old.first-first) < 0.01 && math.Abs(old.rest-rest) < 0.01 {
-		return false
+	if old.first != 0 && math.Abs(old.first-first) < 0.01 && math.Abs(old.rest-rest) < 0.01 {
+		return old, true
 	}
-	if c.hints == nil {
-		c.hints = map[*Box]mcHint{}
-	}
-	if !had {
-		*own = append(*own, n.Box)
-	}
-	c.hints[n.Box] = mcHint{first: first, rest: rest}
-	return true
+	return mcHint{first: first, rest: rest}, true
 }

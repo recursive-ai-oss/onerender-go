@@ -324,6 +324,9 @@ func (p *Page) layout(ctx context.Context) error {
 				p.lctx = c
 			}
 			*c = layoutCtx{p: p, fonts: p.fonts, vw: p.opts.Width - room.l - room.r, vh: p.opts.Height - room.bottom, vl: room.l, ts: p.ts, lim: p.limits, ctx: ctx, pend: c.pend[:0], pendFix: c.pendFix[:0], fq: c.fq[:0], fqAlt: c.fqAlt[:0]}
+			if p.paged != nil {
+				c.hintGen = p.paged.hintGen
+			}
 			rb := p.fpool.getBFC()
 			in := flowIn{bfc: rb, cbX: 0, cbW: c.vw, cbH: c.vh, cbHDef: true, y: 0}
 			var out blockOut

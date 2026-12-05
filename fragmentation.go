@@ -1380,6 +1380,15 @@ func (fr *Fragmenter) stretchPastPushed(h float64, n int, limit float64) float64
 // the fragmentainer's top. The strip's whole fragments are reparented and
 // moved; boxes that cross a cut are copied.
 func ApplyCuts(root *Fragment, cuts []Cut, size func(i int) float64, maxDepth int) [][]*Fragment {
+	return applyCuts(root, cuts, size, maxDepth, false)
+}
+
+// applyCuts is ApplyCuts; stretch says the fragmentainers have a set block
+// size, which the boxes a forced break cuts then fill like any box that
+// carries on (CSS Fragmentation 3 section 5.1: with no set size the
+// fragmentainer is as tall as its content, so a forced break ends the
+// boxes at the break; observed in browsers).
+func applyCuts(root *Fragment, cuts []Cut, size func(i int) float64, maxDepth int, stretch bool) [][]*Fragment {
 	out := make([][]*Fragment, len(cuts))
 	for i, c := range cuts {
 		hi := math.Inf(1)
@@ -1393,7 +1402,7 @@ func ApplyCuts(root *Fragment, cuts []Cut, size func(i int) float64, maxDepth in
 			lo = math.Inf(-1)
 		}
 		fill := c.Start + math.Max(size(i), 1)
-		if c.Forced && c.End > c.Start && c.End < fill {
+		if !stretch && c.Forced && c.End > c.Start && c.End < fill {
 			// A forced break ends the boxes it cuts where it falls; only an
 			// overflow break leaves them filling the column (CSS
 			// Fragmentation 3 section 5.1; observed in browsers).
