@@ -861,12 +861,26 @@ func (q *painter) tablePartCells(f *Fragment, x, y float64) (cells []Rect, ok bo
 				if byColumn {
 					// A cell belongs to the column it starts in, however
 					// many columns it spans (observed in browsers).
-					edge := r.X
-					if table.Box.Style.Direction == DirectionRTL {
-						edge = r.X + r.W
-					}
-					if edge < x-0.5 || edge > x+f.W+0.5 {
-						continue
+					// In a vertical table the columns run down the page and
+					// the inline start is the top, or the bottom when right
+					// to left.
+					rtl := table.Box.Style.Direction == DirectionRTL
+					if table.Box.Style.WritingMode.Vertical() {
+						edge := r.Y
+						if rtl {
+							edge = r.Y + r.H
+						}
+						if edge < y-0.5 || edge > y+f.H+0.5 {
+							continue
+						}
+					} else {
+						edge := r.X
+						if rtl {
+							edge = r.X + r.W
+						}
+						if edge < x-0.5 || edge > x+f.W+0.5 {
+							continue
+						}
 					}
 				}
 				cells = append(cells, r)
