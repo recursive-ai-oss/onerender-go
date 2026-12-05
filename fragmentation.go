@@ -1344,7 +1344,7 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 		if kind == FragmentPages && !in && ct < lo-fragEps && cb <= lo+fragEps && ct < hi-fragEps &&
 			c.Kind == FragBox && c.Box != nil &&
 			(!c.Box.OutOfFlow || c.Box.Style.Position == PositionAbsolute) && depth < maxDepth && !isMonolithicIn(c, kind) && ct+subtreeReach(c, maxDepth) > lo+fragEps &&
-			(cb < lo-fragEps || cb <= lo+fragEps && cb >= lo-fragEps && hasFloatBelow(c, lo-ct)) {
+			(cb < lo-fragEps && (!endsAmong(ends, cb) || overhangsMonolithic(c, c.H, maxDepth-depth)) || cb <= lo+fragEps && cb >= lo-fragEps && hasFloatBelow(c, lo-ct)) {
 			// The box ended on an earlier page but something of it hangs
 			// below its end: that carries on here without the box itself
 			// (CSS Fragmentation 3 section 4.1, overflow; observed in
@@ -1670,6 +1670,24 @@ func (f *Fragment) childIndex(maxDepth int) *childIndex {
 func endsAmong(ends []float64, y float64) bool {
 	for _, e := range ends {
 		if math.Abs(e-y) <= fragEps {
+			return true
+		}
+	}
+	return false
+}
+
+// overhangsMonolithic reports whether a monolithic box below f reaches past
+// end, f's own height: unlike ordinary content that overhangs a box ending
+// with a page, it cannot be cut and so carries on in the next page.
+func overhangsMonolithic(f *Fragment, end float64, depth int) bool {
+	if depth <= 0 {
+		return false
+	}
+	for _, c := range f.Children {
+		if c.Kind != FragBox || c.Box == nil || c.Y+c.H <= end+fragEps {
+			continue
+		}
+		if isMonolithicIn(c, FragmentPages) || overhangsMonolithic(c, end-c.Y, depth-1) {
 			return true
 		}
 	}
