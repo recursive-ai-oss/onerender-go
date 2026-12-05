@@ -368,7 +368,12 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 			fbD[par] = fd
 		}
 	}
-	if st.LineHeightNormal {
+	// An annotation's normal line height comes from its own font alone: the
+	// fonts that fall back for single glyphs do not make it taller (observed
+	// in browsers: 10px for an annotation of 10px text in a font that lacks
+	// the annotation mark).
+	fallbackHeight := st.Display != DisplayRubyText
+	if st.LineHeightNormal && fallbackHeight {
 		rootA, rootD = math.Max(rootA, fbA[-1]), math.Max(rootD, fbD[-1])
 	}
 	if st.Emph.Mark != "" && hasContent {
@@ -386,6 +391,7 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		rootA, rootD = emphasisRoom(rootA, rootD, strutM, st.Emph.Under, ext)
 	}
 	minTop, maxBot := -rootA, rootD
+	rubyTop := false
 	if !hasContent {
 		minTop, maxBot = 0, 0
 	}
@@ -400,7 +406,7 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		bst := it.st
 		p.m = c.metricsFor(bst)
 		p.a, p.d = leadingAD(p.m, lineHeightOf(bst, p.m))
-		if bst.LineHeightNormal {
+		if bst.LineHeightNormal && fallbackHeight {
 			p.a, p.d = math.Max(p.a, fbA[idx]), math.Max(p.d, fbD[idx])
 		}
 		if bst.Emph.Mark != "" {
@@ -551,6 +557,7 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		}
 		if over > 0 && top+it.amt-over < minTop {
 			minTop = top + it.amt - over
+			rubyTop = true
 		}
 		if top < minTop {
 			minTop = top
@@ -558,6 +565,12 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		if top+it.ah+under > maxBot {
 			maxBot = top + it.ah + under
 		}
+	}
+	if rubyTop && minTop < -rootA {
+		// The letter sits one pixel above where the line's own box starts:
+		// the annotation reaches that far into the base (see
+		// placeRubyColumn), and the letter follows it (observed in browsers).
+		res.lead = math.Max(0, -minTop-rootA-1)
 	}
 	lineH := maxBot - minTop
 	for _, h := range alignedH {

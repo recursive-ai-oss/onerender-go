@@ -108,13 +108,21 @@ func parseEmphasisStyle(v string, vertical bool) (mark string, ok bool) {
 // right or left, in either order (the horizontal pair decides nothing in
 // vertical text and the vertical one nothing in horizontal text).
 func parseEmphasisPosition(v string) (under, left bool) {
+	var sawVert bool
 	for _, w := range splitSpaces(v) {
 		switch asciiLower(w) {
+		case "over":
+			sawVert = true
 		case "under":
-			under = true
+			under, sawVert = true, true
 		case "left":
 			left = true
 		}
+	}
+	if !sawVert {
+		// left or right alone is not a valid position; the default stays
+		// (observed in browsers).
+		return false, false
 	}
 	return
 }

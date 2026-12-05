@@ -500,6 +500,9 @@ type Style struct {
 	MathCompact bool
 	// RubyUnder is ruby-position: under (inherited); over and alternate are false.
 	RubyUnder bool
+	// RubyStart is ruby-align: start (inherited); the other values centre
+	// the narrower of annotation and base, as browsers do.
+	RubyStart bool
 	// TextSpacingTrim is text-spacing-trim (inherited).
 	TextSpacingTrim TextSpacingTrim
 	// TextBoxTrim is text-box-trim (not inherited); TextBoxEdge is
@@ -687,6 +690,7 @@ func (s *Style) InheritFrom(p *Style) {
 	s.Emph = p.Emph
 	s.MathDepth, s.MathCompact = p.MathDepth, p.MathCompact
 	s.RubyUnder = p.RubyUnder
+	s.RubyStart = p.RubyStart
 	s.TextBoxEdge = p.TextBoxEdge
 	s.TextAutospace = p.TextAutospace
 	s.LineHeightNormal, s.LineHeight, s.LineHeightNumber = p.LineHeightNormal, p.LineHeight, p.LineHeightNumber
