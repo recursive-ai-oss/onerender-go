@@ -136,6 +136,17 @@ func (v ColumnFill) String() string {
 	return "ColumnFill(" + strconv.FormatInt(int64(v), 10) + ")"
 }
 
+var columnWrapNames = [...]string{"auto", "nowrap", "wrap"}
+
+// String returns the keyword the value stands for, as CSS or the DOM spells it,
+// or ColumnWrap(n) for a value outside the enumeration.
+func (v ColumnWrap) String() string {
+	if int64(v) >= 0 && int64(v) < int64(len(columnWrapNames)) {
+		return columnWrapNames[v]
+	}
+	return "ColumnWrap(" + strconv.FormatInt(int64(v), 10) + ")"
+}
+
 var directionNames = [...]string{"ltr", "rtl"}
 
 // String returns the keyword the value stands for, as CSS or the DOM spells it,

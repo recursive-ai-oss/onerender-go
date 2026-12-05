@@ -370,6 +370,9 @@ func eqStyle(a, b *Style) bool {
 	if a.ColumnFill != b.ColumnFill {
 		return false
 	}
+	if a.ColumnHeight != b.ColumnHeight || a.ColumnHeightSet != b.ColumnHeightSet || a.ColumnWrap != b.ColumnWrap {
+		return false
+	}
 	if a.ColumnSpanAll != b.ColumnSpanAll {
 		return false
 	}

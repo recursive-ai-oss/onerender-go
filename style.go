@@ -603,6 +603,11 @@ type Style struct {
 	ColumnWidthSet  bool
 	ColumnGap       Length
 	ColumnFill      ColumnFill
+	// ColumnHeight is column-height (CSS Multi-column 2) when ColumnHeightSet;
+	// ColumnWrap is column-wrap.
+	ColumnHeight    float64
+	ColumnHeightSet bool
+	ColumnWrap      ColumnWrap
 	ColumnSpanAll   bool
 	ColumnRuleWidth float64
 	ColumnRuleStyle BorderStyle

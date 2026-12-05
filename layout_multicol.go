@@ -332,10 +332,44 @@ func (c *layoutCtx) layoutMulticol(b *Box, boxFrag *Fragment, e *edgeSet, conten
 		if h < 1 {
 			h = math.Min(math.Max(root.H, 0), limit)
 		}
+		var rowGap float64
+		wrapRows := false
+		if final && st.ColumnHeightSet {
+			// column-height gives every row its height, wherever the
+			// container's own height ends (CSS Multi-column 2 section 3).
+			h = st.ColumnHeight
+		}
 		cuts := fr.Slice(func(int) float64 { return h }, maxColumns)
 		perRow := len(cuts) // columns on one row; one row unless the page makes more
 		rowH := []float64{h}
-		if final && c.pagedColumns(b, len(rows), definite, avail) {
+		if final && st.ColumnWrap == ColumnWrapWrap {
+			// Rows of g.n columns, a row gap apart (CSS Multi-column 2
+			// section 4).
+			if rg := st.Flex.RowGap; rg.Kind != LengthAuto {
+				rowGap = math.Max(0, rg.Resolve(0))
+			}
+			if !st.ColumnHeightSet && math.IsInf(avail, 1) {
+				// No height constrains the rows, so forced breaks alone make
+				// them, each as tall as its tallest column.
+				cuts = fr.Slice(func(int) float64 { return math.Inf(1) }, maxColumns)
+			}
+			if len(cuts) > g.n {
+				wrapRows = true
+				perRow = g.n
+				rowH = rowH[:0]
+				for k := 0; k < len(cuts); k += perRow {
+					rh := h
+					if !st.ColumnHeightSet {
+						rh = 0
+						for _, ct := range cuts[k:min(k+perRow, len(cuts))] {
+							rh = math.Max(rh, ct.End-ct.Start)
+						}
+					}
+					rowH = append(rowH, rh)
+				}
+			}
+		}
+		if final && !wrapRows && c.pagedColumns(b, len(rows), definite, avail) {
 			if rc, rh, ok := c.pageRows(fr, g.n, top+y, h, len(cuts)); ok {
 				cuts, rowH, perRow = rc, rh, g.n
 			}
@@ -343,11 +377,11 @@ func (c *layoutCtx) layoutMulticol(b *Box, boxFrag *Fragment, e *edgeSet, conten
 		heightOf := func(k int) float64 { return rowH[min(k/perRow, len(rowH)-1)] }
 		pieces := ApplyCuts(root, cuts, heightOf, c.lim.MaxBoxDepth)
 		rowTop := make([]float64, len(rowH))
+		yy := y
 		for i := range rowH {
-			rowTop[i] = y
-			y += rowH[i]
+			rowTop[i] = yy
+			yy += rowH[i] + rowGap
 		}
-		y = rowTop[0]
 		c.retargetPending(before, root, boxFrag, cuts, g, e, contentW, rowTop, perRow, dir)
 		for k := range cuts {
 			ch := heightOf(k)
@@ -370,9 +404,7 @@ func (c *layoutCtx) layoutMulticol(b *Box, boxFrag *Fragment, e *edgeSet, conten
 			boxFrag.pagedRows = true
 		}
 		res.any = true
-		for _, v := range rowH {
-			y += v
-		}
+		y = rowTop[len(rowTop)-1] + rowH[len(rowH)-1]
 	}
 	res.height = y
 	return res

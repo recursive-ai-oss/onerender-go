@@ -88,6 +88,20 @@ const (
 	ColumnFillAuto
 )
 
+// ColumnWrap is the computed column-wrap (CSS Multi-column 2).
+type ColumnWrap uint8
+
+// The column-wrap values.
+const (
+	// ColumnWrapAuto wraps only where the pages say so: columns stay in one
+	// row in continuous media.
+	ColumnWrapAuto ColumnWrap = iota
+	// ColumnWrapNowrap keeps every column in one row, overflowing sideways.
+	ColumnWrapNowrap
+	// ColumnWrapWrap starts a new row of columns when the row is full.
+	ColumnWrapWrap
+)
+
 // parseFragmentStyle reads the properties of multi-column layout and
 // fragmentation from the cascade's computed values.
 func parseFragmentStyle(st *Style, cs *onehtml.ComputedStyle, get func(string) string) {
@@ -106,6 +120,17 @@ func parseFragmentStyle(st *Style, cs *onehtml.ComputedStyle, get func(string) s
 		if l, ok := ParseLength(pxify(g, fu, false)); ok && l.IsLengthPercentage() {
 			st.ColumnGap = l
 		}
+	}
+	if h := get("column-height"); h != "" && h != "auto" {
+		if l, ok := ParseLength(pxify(h, fu, false)); ok && l.Kind == LengthPx && l.Px >= 0 {
+			st.ColumnHeight, st.ColumnHeightSet = l.Px, true
+		}
+	}
+	switch get("column-wrap") {
+	case "nowrap":
+		st.ColumnWrap = ColumnWrapNowrap
+	case "wrap":
+		st.ColumnWrap = ColumnWrapWrap
 	}
 	if get("column-fill") == "auto" {
 		st.ColumnFill = ColumnFillAuto

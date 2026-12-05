@@ -1392,7 +1392,14 @@ func ApplyCuts(root *Fragment, cuts []Cut, size func(i int) float64, maxDepth in
 			// text-box-trim does to a first line, still belongs to it.
 			lo = math.Inf(-1)
 		}
-		out[i] = sliceChildren(root, 0, lo, hi, c.Start+math.Max(size(i), 1), maxDepth, 0, FragmentColumns)
+		fill := c.Start + math.Max(size(i), 1)
+		if c.Forced && c.End > c.Start && c.End < fill {
+			// A forced break ends the boxes it cuts where it falls; only an
+			// overflow break leaves them filling the column (CSS
+			// Fragmentation 3 section 5.1; observed in browsers).
+			fill = c.End
+		}
+		out[i] = sliceChildren(root, 0, lo, hi, fill, maxDepth, 0, FragmentColumns)
 	}
 	return out
 }
