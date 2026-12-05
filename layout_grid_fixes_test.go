@@ -28,3 +28,13 @@ func TestAutoMinimumOfAnItemIsCappedByAFixedTrackMaximum(t *testing.T) {
 		t.Errorf("grid height %v, want 100", r.H)
 	}
 }
+
+func TestJustifySelfLeftIsPhysicalInARightToLeftGrid(t *testing.T) {
+	// CSS Box Alignment 3 section 6.1: left aligns to the physical left edge
+	// of the alignment container whatever the direction.
+	p := newTestPage(t, `<style>body{margin:0}.c{display:grid;direction:rtl;width:100px;grid-template-columns:100px}
+.c>div{width:20px;height:5px;justify-self:left}</style><div class=c><div id=x></div></div>`, 800, 600)
+	if r := rectOf(t, p, "x"); !near(r.X, 0) {
+		t.Errorf("x = %v, want 0", r.X)
+	}
+}

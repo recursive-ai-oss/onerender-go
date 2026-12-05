@@ -639,6 +639,8 @@ func alignShift(al Alignment, free float64, startIsEnd, selfRTL, inline bool) fl
 		}
 	case AlignCenter:
 		v = free / 2
+	case AlignLeft:
+		// physical left is the origin whatever the direction
 	case AlignRight:
 		v = free
 	default:
