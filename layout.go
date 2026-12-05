@@ -42,6 +42,10 @@ type flowIn struct {
 	// trim says which sides of this box's first and last formatted lines an
 	// ancestor's text-box-trim reaches (CSS Inline 3 section 6.1).
 	trim TextBoxTrim
+	// prevLine is where the last line before this box ends, when the block
+	// above ends with one and nothing but empty space lies between.
+	prevLine    float64
+	hasPrevLine bool
 }
 
 // pct returns the width percentages of the box's width, margins and paddings
@@ -59,9 +63,19 @@ type blockOut struct {
 	x, topY  float64 // border box top-left in the bfc coordinates of the caller
 	botY     float64
 	endStrut marginStrut
-	through  bool
-	cleared  bool
+	// endKind says how the block ends for what follows it: with a line that
+	// ends at endY, as space the line before it can be seen through, or as
+	// something that hides what is above (the zero value).
+	endKind uint8
+	endY    float64
+	through bool
+	cleared bool
 }
+
+const (
+	endLine uint8 = iota + 1
+	endPass
+)
 
 // layoutCache keeps the last result of a block so an unchanged subtree is
 // not laid out again. Offsets are relative to the flow position it was laid
@@ -73,6 +87,8 @@ type layoutCache struct {
 	dx, dTop float64
 	dBot     float64
 	endStrut marginStrut
+	dEnd     float64
+	endKind  uint8
 	through  bool
 	cleared  bool
 	// hFree marks a layout whose height came from its content alone, so the
@@ -104,6 +120,10 @@ type cacheKey struct {
 	wa    WebkitAlign
 	first firstStyles
 	trim  TextBoxTrim
+	// prevRel is the distance from the box's start to the end of the line
+	// above it (see flowIn.prevLine).
+	hasPrev bool
+	prevRel float64
 }
 
 // pendingPos is an absolutely positioned box waiting for its containing
@@ -143,6 +163,10 @@ func (s staticAlign) offset(boxSize float64) float64 {
 
 type layoutCtx struct {
 	p *Page
+	// lastLine is where the last line laid out ends in the flow of the block
+	// being laid out, when space alone separates it from the next sibling.
+	lastLine    float64
+	hasLastLine bool
 	// frame is the writing mode of the logical frame the layout is in.
 	frame  WritingMode
 	fonts  *fontSet

@@ -218,3 +218,47 @@ func TestRubyOverReachesBase(t *testing.T) {
 		t.Errorf("annotation reaches %v px into the base, want 1 (ruby %v, annotation %v)", got, r, rt)
 	}
 }
+
+// Annotations over a block's first line may reach into the space between it and the
+// line above (the margin and anything empty in between, one pixel more), but
+// not past borders or padding or into a wrapping block (heights observed in
+// browsers for 16px Liberation Sans).
+func TestRubyAbsorbedBySpaceAboveLine(t *testing.T) {
+	const sty = `<style>body{margin:0;font:16px/normal Liberation Sans}p,div{margin:0}</style>`
+	cases := []struct {
+		name, html string
+		h          float64
+	}{
+		{"no line above", `<div style="height:10px"></div>` + `<p id=d style="margin-top:4px"><ruby>base<rt>rt</rt></ruby></p>`, 22},
+		{"line directly above", `<p>x</p><p id=d><ruby>base<rt>rt</rt></ruby></p>`, 25},
+		{"line above and a margin", `<p>x</p><p id=d style="margin-top:4px"><ruby>base<rt>rt</rt></ruby></p>`, 21},
+		{"empty box between", `<p>x</p><div style="height:3px"></div><p id=d><ruby>base<rt>rt</rt></ruby></p>`, 22},
+		{"tall empty box between", `<p>x</p><div style="height:10px"></div><p id=d style="margin-top:4px"><ruby>base<rt>rt</rt></ruby></p>`, 18},
+		{"zero-height boxes between", `<p>x</p><div></div><div></div><p id=d style="margin-top:4px"><ruby>base<rt>rt</rt></ruby></p>`, 22},
+		{"border between", `<p style="border-bottom:1px solid">x</p><p id=d><ruby>base<rt>rt</rt></ruby></p>`, 26},
+		{"inside a wrapper", `<p>x</p><div style="height:10px"></div><div><p id=d style="margin-top:4px"><ruby>base<rt>rt</rt></ruby></p></div>`, 22},
+		{"box with its own text above", `<div style="height:20px">q</div><p id=d><ruby>base<rt>rt</rt></ruby></p>`, 23},
+	}
+	for _, tc := range cases {
+		p := newTestPage(t, sty+tc.html, 400, 300)
+		if got := rectOf(t, p, "d").H; got != tc.h {
+			t.Errorf("%s: height %v, want %v", tc.name, got, tc.h)
+		}
+	}
+}
+
+// An annotation's box is the content area of its font whatever the line
+// height around it, and tall annotations grow the line by their em height less
+// a pixel (heights observed in browsers: 44px high for 40px text, lines of 31
+// and then 30px under a 30px margin).
+func TestRubyAnnotationBoxAndLineGrowth(t *testing.T) {
+	p := newTestPage(t, `<style>body{margin:0;font:20px/1.2 Liberation Sans}div{margin:30px 0 0 10px;width:600px}</style>
+<div id=a>aa <ruby>b<rt id=t style="font-size:40px">XYZ</rt></ruby> cc</div>
+<div id=b>aa<ruby>b<rt style="font-size:40px">XYZ</rt></ruby>cc</div>`, 800, 400)
+	if h := rectOf(t, p, "t").H; h != 44 {
+		t.Errorf("annotation %v high, want its 44px content area", h)
+	}
+	if a, b := rectOf(t, p, "a").H, rectOf(t, p, "b").H; a != 31 || b != 30 {
+		t.Errorf("lines %v and %v high, want 31 and 30", a, b)
+	}
+}
