@@ -598,11 +598,11 @@ type Style struct {
 	// Multi-column layout (CSS Multi-column 1). ColumnCount is 0 for auto;
 	// ColumnWidth is meaningful when ColumnWidthSet. ColumnGap is auto for
 	// normal (1em).
-	ColumnCount     int
-	ColumnWidth     float64
-	ColumnWidthSet  bool
-	ColumnGap       Length
-	ColumnFill      ColumnFill
+	ColumnCount    int
+	ColumnWidth    float64
+	ColumnWidthSet bool
+	ColumnGap      Length
+	ColumnFill     ColumnFill
 	// ColumnHeight is column-height (CSS Multi-column 2) when ColumnHeightSet;
 	// ColumnWrap is column-wrap.
 	ColumnHeight    float64
