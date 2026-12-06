@@ -63,3 +63,23 @@ func TestOrthogonalPercentageMargins(t *testing.T) {
 		t.Errorf("a at %v,%v height %v, want 50,50 and 100", r.X, r.Y, r.H)
 	}
 }
+
+// When the container of a box of the other writing mode has no height of its
+// own, the maximum height of the scroll container above it limits the room
+// along the box's inline axis, so its text wraps into columns.
+func TestOrthogonalRoomFromScrollerMaxHeight(t *testing.T) {
+	p := newTestPage(t, `<body style="margin:0"><div style="max-height:160px;overflow:hidden;font:20px/1 Ahem"><div><div id=a style="writing-mode:vertical-rl">0 0 0 0 0 0 0 0</div></div></div></body>`, 800, 600)
+	if r := rectOf(t, p, "a"); r.H > 160 || r.H < 100 {
+		t.Errorf("a height %v, want it wrapped within 160", r.H)
+	}
+}
+
+// A percentage inline size of a box of the other writing mode in a block
+// container of auto height resolves against the initial containing block's
+// size, the fallback of Writing Modes 4 section 7.3.1.
+func TestOrthogonalPercentageInlineSizeFallsBackToViewport(t *testing.T) {
+	p := newTestPage(t, `<body style="margin:0"><div><div id=a style="writing-mode:vertical-lr;height:50%;border:5px solid">0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0</div></div></body>`, 800, 600)
+	if r := rectOf(t, p, "a"); r.H != 310 {
+		t.Errorf("a height %v, want 310 (half of the 600px viewport plus the borders)", r.H)
+	}
+}
