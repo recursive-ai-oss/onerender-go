@@ -97,3 +97,23 @@ func TestVerticalLineCentralBaseline(t *testing.T) {
 		t.Errorf("small inline box after the inline-block centre %v, last line %v: want equal", a, b)
 	}
 }
+
+// Containment on the body or the root element keeps the body's writing mode
+// from becoming the document's (CSS Containment 2, the contain property).
+func TestContainmentStopsBodyWritingModePropagation(t *testing.T) {
+	for _, css := range []string{"body{contain:layout}", "body{contain:style}", "html{contain:size}", "html{contain:paint}"} {
+		p := newTestPage(t, `<style>`+css+`body{margin:0;writing-mode:vertical-rl}div{width:100px;height:100px}</style><body><div id=a></div>`, 800, 600)
+		if r := rectOf(t, p, "a"); r.Y != 0 || r.X == 700 {
+			t.Errorf("%s: block at %v,%v: the body's mode must not reach the viewport", css, r.X, r.Y)
+		}
+	}
+}
+
+// A grid item of the other writing mode stretches across its area, as a
+// positioned one does between its insets.
+func TestOrthogonalGridItemStretches(t *testing.T) {
+	p := newTestPage(t, `<body style="margin:0"><div style="display:grid;grid:100px/200px;width:200px"><div id=a style="writing-mode:vertical-lr">x</div></div></body>`, 800, 600)
+	if r := rectOf(t, p, "a"); r.W != 200 {
+		t.Errorf("a width %v, want the 200px area", r.W)
+	}
+}

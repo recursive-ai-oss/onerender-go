@@ -251,8 +251,11 @@ func (p *Page) rootStyle() *Style {
 	// The principal writing mode is the first body child's, not the root's
 	// own: only the used values of the root change, so what inherits from its
 	// computed values is untouched (CSS Writing Modes 4 section 8).
-	if bn := p.rootBodyChild(); bn != NoNode {
-		if bs := p.tree.nodes[bn].style; bs != nil {
+	// Size, layout, paint or style containment on the root or on the body
+	// stops the propagation (CSS Containment 2, the contain property).
+	const stops = ContainSize | ContainLayout | ContainPaint | ContainStyle
+	if bn := p.rootBodyChild(); bn != NoNode && st.Contain&stops == 0 {
+		if bs := p.tree.nodes[bn].style; bs != nil && bs.Contain&stops == 0 {
 			c.WritingMode, c.Direction, c.TextOrientation = bs.WritingMode, bs.Direction, bs.TextOrientation
 		}
 	}

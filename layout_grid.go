@@ -290,6 +290,10 @@ func (g *gridRun) layoutItem(it *gItem, aw, ah float64, ahDef, final bool) block
 			// A table never fills its container by itself; stretching gives
 			// it the area's width.
 			in.hasFixedW, in.fixedW = true, math.Max(0, aw-e.ml-e.mr)
+		} else if g.c.isIsland(it.box) && st.Width.Kind == LengthAuto {
+			// The width of an item of the other writing mode is its block
+			// size, which its own layout cannot know: it fills the area.
+			in.hasFixedW, in.fixedW = true, math.Max(0, aw-e.ml-e.mr)
 		}
 	} else {
 		// A replaced box sizes itself; shrink would also stop its auto
