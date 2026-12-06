@@ -900,6 +900,9 @@ func (g *gridRun) collectAbs(out *gridOut) {
 				if line < 1 || line > ax.explicit+1 {
 					return 0, false
 				}
+				if line == ax.explicit+1 && ax.hasEndLine {
+					return ax.endLine, true
+				}
 				i := ax.offset + line - 1
 				if i < len(ax.tracks) {
 					return ax.tracks[i].pos, true

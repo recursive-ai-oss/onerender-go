@@ -21,6 +21,9 @@ type subAxis struct {
 	on         bool
 	sizes, pos []float64
 	gap        float64
+	// endLine is the position of the last line, see gridAxis.endLine.
+	endLine    float64
+	hasEndLine bool
 }
 
 // subLink ties a run that is only measuring a subgrid to the grid whose
@@ -30,6 +33,10 @@ type subLink struct {
 	// subgrid spans and span how many it spans.
 	root      *gridRun
 	off, span int
+	// rev is set when the subgrid's lines run against the root's: its start
+	// edge is where the root's tracks end (CSS Grid 2 section 9, a subgrid in
+	// the opposite writing direction).
+	rev bool
 	// mbp0 and mbp1 are the subgrid's own margin, border and padding at its
 	// start and end edges.
 	mbp0, mbp1 float64
@@ -62,11 +69,25 @@ func (g *gridRun) rootOf(a int) *gridRun {
 }
 
 // rootIdx maps a track index of the run to the root's track index.
-func (g *gridRun) rootIdx(a, p int) int {
+func (g *gridRun) rootIdx(a, p int) int { return g.rootLo(a, p, 1) }
+
+// rootLo maps the span of tracks starting at p of the run to the lowest root
+// track index it covers.
+func (g *gridRun) rootLo(a, p, span int) int {
 	if l := g.link[a]; l != nil {
-		return l.off + p - g.ax[a].offset
+		q := p - g.ax[a].offset
+		if l.rev {
+			return l.off + l.span - (q + span)
+		}
+		return l.off + q
 	}
 	return p
+}
+
+// reversed reports whether the run's lines run against its root's in an axis.
+func (g *gridRun) reversed(a int) bool {
+	l := g.link[a]
+	return l != nil && l.rev
 }
 
 // expandSub gives an imposed axis its explicit grid: one track per spanned
@@ -116,6 +137,7 @@ func (g *gridRun) applyFixed() {
 		}
 		ax := &g.ax[a]
 		ax.gap = d.gap
+		ax.endLine, ax.hasEndLine = d.endLine, d.hasEndLine
 		for j := range ax.tracks {
 			t := &ax.tracks[j]
 			i := j - ax.offset
@@ -172,7 +194,11 @@ func (g *gridRun) setupSubs() {
 			if a == gRow {
 				m0, m1 = e.mt+e.bt+e.pt, e.mb+e.bb+e.pb
 			}
-			sr.link[a] = &subLink{root: g.rootOf(a), off: g.rootIdx(a, it.pos[a]), span: it.span[a], mbp0: m0, mbp1: m1}
+			rev := g.reversed(a)
+			if a == gCol && st.Direction != g.st.Direction {
+				rev = !rev
+			}
+			sr.link[a] = &subLink{root: g.rootOf(a), off: g.rootLo(a, it.pos[a], it.span[a]), span: it.span[a], rev: rev, mbp0: m0, mbp1: m1}
 		}
 		if cs {
 			sr.setup(availInfo{}, availInfo{})
@@ -254,14 +280,23 @@ func (g *gridRun) resolveLinks(a int, es, ee, gapUsed, rootGap, basis float64, d
 		l := it.sub.link[a]
 		j0 := it.pos[a] - g.ax[a].offset
 		j1 := j0 + it.span[a]
+		// es and ee lie at the root's start and end; the run's own start is
+		// the root's end when it runs against it.
+		gs, ge := es, ee
+		if g.reversed(a) {
+			gs, ge = ee, es
+		}
 		sx, ex := gapX, gapX
 		if j0 <= 0 {
-			sx = es
+			sx = gs
 		}
 		if j1 >= n {
-			ex = ee
+			ex = ge
 		}
 		l.es, l.ee = sx+l.mbp0, ex+l.mbp1
+		if l.rev {
+			l.es, l.ee = l.ee, l.es
+		}
 		gl := it.st.Grid.ColumnGap
 		if a == gRow {
 			gl = it.st.Grid.RowGap
@@ -280,9 +315,8 @@ func (g *gridRun) resolveLinks(a int, es, ee, gapUsed, rootGap, basis float64, d
 // added.
 func (g *gridRun) collectSizes(a int, out *[]sizeItem) {
 	l := g.link[a]
-	n := len(g.ax[a].tracks)
 	for _, it := range g.items {
-		s := g.rootIdx(a, it.pos[a])
+		s := g.rootLo(a, it.pos[a], it.span[a])
 		e := s + it.span[a]
 		if l != nil {
 			// CSS Grid 2 section 9: a subgrid has only the tracks it spans.
@@ -306,13 +340,12 @@ func (g *gridRun) collectSizes(a int, out *[]sizeItem) {
 		}
 		x := 0.0
 		if l != nil {
-			j0 := it.pos[a] - g.ax[a].offset
-			if j0 <= 0 {
+			if s == l.off {
 				x += l.es
 			} else {
 				x += l.gapX
 			}
-			if it.pos[a]+it.span[a] >= n {
+			if e == l.off+l.span {
 				x += l.ee
 			} else {
 				x += l.gapX
@@ -350,9 +383,15 @@ func (g *gridRun) imposeFrom(a int) {
 	}
 	T := l.root.ax[a].tracks
 	ax := &g.ax[a]
-	origin := 0.0
+	// The content edges in the root's coordinates; positions count from the
+	// subgrid's own start edge, which is the root's end when it runs against
+	// it.
+	x0, x1 := 0.0, 0.0
 	if l.off < len(T) {
-		origin = T[l.off].pos + l.es
+		x0 = T[l.off].pos + l.es
+	}
+	if k := l.off + l.span - 1; k >= 0 && k < len(T) {
+		x1 = T[k].pos + T[k].size - l.ee
 	}
 	ax.gap = l.gap
 	for j := range ax.tracks {
@@ -362,20 +401,33 @@ func (g *gridRun) imposeFrom(a int) {
 			t.base, t.size = 0, 0
 			continue
 		}
-		rt := &T[l.off+i]
+		ri := i
+		if l.rev {
+			ri = l.span - 1 - i
+		}
+		rt := &T[l.off+ri]
 		start, end := rt.pos, rt.pos+rt.size
-		if i == 0 {
+		if ri == 0 {
 			start += l.es
 		} else {
 			start += l.gapX
 		}
-		if i == l.span-1 {
+		if ri == l.span-1 {
 			end -= l.ee
 		} else {
 			end -= l.gapX
 		}
 		size := math.Max(0, end-start)
-		t.base, t.size, t.pos, t.collapsed = size, size, start-origin, rt.collapsed
+		pos := start - x0
+		if l.rev {
+			pos = x1 - end
+		}
+		t.base, t.size, t.pos, t.collapsed = size, size, pos, rt.collapsed
+		if i == l.span-1 {
+			// The last line can lie before the start of the last track when
+			// the edge extras are larger than it.
+			ax.endLine, ax.hasEndLine = pos+(end-start), true
+		}
 	}
 	g.ready[a] = true
 }
@@ -402,7 +454,7 @@ func (g *gridRun) subData(it *gItem) *[2]subAxis {
 			sizes = append(sizes, ax.tracks[j].size)
 			pos = append(pos, ax.tracks[j].pos)
 		}
-		d[a] = subAxis{on: true, sizes: sizes, pos: pos, gap: ax.gap}
+		d[a] = subAxis{on: true, sizes: sizes, pos: pos, gap: ax.gap, endLine: ax.endLine, hasEndLine: ax.hasEndLine}
 		any = true
 	}
 	if !any {

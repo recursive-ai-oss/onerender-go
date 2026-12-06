@@ -939,7 +939,9 @@ func parseGridStyle(st *Style, cs *onehtml.ComputedStyle, styles *onehtml.Styles
 		}
 		for _, d := range decls {
 			if hasShort {
-				raw.apply(d.name, d.value)
+				// Font-relative lengths are resolved before the shorthand is
+				// validated, as the longhands are.
+				raw.apply(d.name, pxify(d.value, u, true))
 			}
 		}
 	}

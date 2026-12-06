@@ -54,6 +54,11 @@ type gridAxis struct {
 	// auto-fit collapse: the tracks produced by the auto repeat.
 	autoFit            bool
 	autoStart, autoLen int
+	// endLine is where the last explicit line of an imposed axis lies when the
+	// subgrid's edge extras push it before the start of the last track; the
+	// track itself is then zero sized (CSS Grid 2 section 9).
+	endLine    float64
+	hasEndLine bool
 }
 
 // gItem is a grid item.
