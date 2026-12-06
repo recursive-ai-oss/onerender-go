@@ -198,7 +198,24 @@ func (c *layoutCtx) inlineIntrinsic(b *Box) (min, max float64) {
 			continue
 		}
 		prevChunkTrail, prevLineTrail := chunkTrail, lineTrail
-		chunk += w
+		if st := pa.items[a.item].st; a.kind == aText && a.p != nil && st != nil && !st.NoWrap && (st.OverflowWrap == OverflowWrapAnywhere || st.WordBreak == WordBreakBreakWord) {
+			// Every character boundary is a soft wrap opportunity for
+			// overflow-wrap: anywhere, and for word-break: break-word, which
+			// acts as it, so the widest cluster is the min-content width of
+			// the atom (CSS Text 3 section 5.5).
+			flushChunk()
+			prev := a.p.xAt(a.s)
+			widest := 0.0
+			for _, ct := range a.p.cuts {
+				if off := int(ct.off); off > a.s && off < a.e {
+					widest, prev = math.Max(widest, ct.x-prev), ct.x
+				}
+			}
+			widest = math.Max(widest, a.p.xAt(a.e)-prev)
+			min = math.Max(min, widest)
+		} else {
+			chunk += w
+		}
 		line += w
 		if a.kind == aText {
 			chunkTrail, lineTrail = a.trail, a.trail

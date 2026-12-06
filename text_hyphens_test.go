@@ -114,3 +114,22 @@ func TestLooseLineBreakWideSigns(t *testing.T) {
 		}
 	}
 }
+
+func TestMinContentWithAnywhereWrap(t *testing.T) {
+	// CSS Text 3 section 5.5: overflow-wrap: anywhere (and word-break:
+	// break-word, which acts as it) counts every character boundary as a wrap
+	// opportunity in min-content sizing; overflow-wrap: break-word does not.
+	p := newTestPage(t, `<body style="margin:0;font:20px monospace"><div id=a style="width:min-content;overflow-wrap:anywhere">XXXX</div>
+<div id=b style="width:min-content;word-break:break-word">XXXX</div>
+<div id=c style="width:min-content;overflow-wrap:break-word">XXXX</div>`, 800, 600)
+	one := rectOf(t, p, "a").W
+	if one > 15 {
+		t.Errorf("anywhere: min-content width %v, want one character", one)
+	}
+	if b := rectOf(t, p, "b").W; !near(b, one) {
+		t.Errorf("word-break: break-word width %v, want %v", b, one)
+	}
+	if c := rectOf(t, p, "c").W; !near(c, 4*one) {
+		t.Errorf("overflow-wrap: break-word width %v, want %v", c, 4*one)
+	}
+}
