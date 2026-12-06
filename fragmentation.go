@@ -1564,7 +1564,7 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 			break
 		}
 		cb := ct + c.H
-		if carry.cols != nil && c.Kind == FragBox && c.Box != nil && c.Box.Style.Position == PositionAbsolute && c.H > 0 && depth < maxDepth {
+		if carry.cols != nil && c.Kind == FragBox && c.Box != nil && c.Box.Style.Position == PositionAbsolute && depth < maxDepth && (c.H > 0 || carry.cols.hasAbs(c, maxDepth-depth)) {
 			// An absolutely positioned box keeps its offset from the
 			// containing block in the column space, so it lands in the
 			// column that offset falls in whatever the in-flow breaks left
@@ -1993,25 +1993,29 @@ func sliceAbs(c *Fragment, parentH, top, cloneTop, fill float64, maxDepth, depth
 	if carry.col+1 == len(cs.cuts) {
 		hi = math.Inf(1) // what the last column holds runs on below it
 	}
+	if c.H <= 0 {
+		// A box with no extent stands in each column that holds an
+		// absolutely positioned box below it.
+		g := new(Fragment)
+		*g = *c
+		c.shared = true
+		g.Y, g.H, g.contH, g.padT = math.Max(math.Min(at, hi), lo)-absParentTop(top, lo, cs, carry), 0, 0, 0
+		g.Resumed, g.Continued, g.ghost = at < lo, false, true
+		env := carry
+		env.inAbs = true
+		g.Children, _ = sliceChildrenGrow(c, at, lo, hi, math.Min(hi, cs.base[carry.col+1]), maxDepth, depth+1, kind, ends, env)
+		if len(g.Children) == 0 {
+			return nil
+		}
+		for _, k := range g.Children {
+			k.parent = g
+		}
+		return g
+	}
 	if end <= lo+fragEps && !(carry.col == 0 && end <= lo+fragEps && at < hi) || at >= hi-fragEps {
 		return nil
 	}
-	var parentTop float64
-	if !carry.inAbs {
-		// Where the parent's piece starts in this column, as an offset in
-		// the column space: at the column's top when the parent starts
-		// before or after the column's share of the strip.
-		s0, s1 := cs.cuts[carry.col].Start, math.Inf(1)
-		if carry.col+1 < len(cs.cuts) {
-			s1 = cs.cuts[carry.col+1].Start
-		}
-		parentTop = lo
-		if top >= s0-fragEps && top < s1-fragEps {
-			parentTop = lo + math.Max(top-s0, 0)
-		}
-	} else {
-		parentTop = math.Max(top, lo)
-	}
+	parentTop := absParentTop(top, lo, cs, carry)
 	p := new(Fragment)
 	*p = *c
 	c.shared = true
@@ -2102,4 +2106,22 @@ func absReach(root *Fragment, cs *colSpace, maxDepth int) float64 {
 		}
 	}
 	return reach
+}
+
+// absParentTop is the column-space offset where the piece of an absolutely
+// positioned box's parent starts in the column that starts at lo.
+func absParentTop(top, lo float64, cs *colSpace, carry sliceEnv) float64 {
+	if carry.inAbs {
+		return math.Max(top, lo)
+	}
+	// The parent's piece starts at the column's top when the parent starts
+	// before or after the column's share of the strip.
+	s0, s1 := cs.cuts[carry.col].Start, math.Inf(1)
+	if carry.col+1 < len(cs.cuts) {
+		s1 = cs.cuts[carry.col+1].Start
+	}
+	if top >= s0-fragEps && top < s1-fragEps {
+		return lo + math.Max(top-s0, 0)
+	}
+	return lo
 }
