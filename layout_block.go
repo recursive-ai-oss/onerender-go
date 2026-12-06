@@ -411,7 +411,8 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 		hSpec, hDef = st.ContainIntrinsicH, true
 	}
 	aspectH := false
-	if !hDef && st.AspectRatio > 0 && (st.Height.Kind == LengthAuto || st.Height.HasPercent()) && !in.hasFixedH && !in.autoH {
+	measuring := in.autoH && st.AspectRatio > 0
+	if !hDef && st.AspectRatio > 0 && (st.Height.Kind == LengthAuto || st.Height.HasPercent() || in.autoH) && !in.hasFixedH {
 		// aspect-ratio supplies the height when the width is definite (CSS
 		// Sizing 4 section 5.1).
 		// The ratio relates the box with its scrollbar gutters, which are
@@ -420,6 +421,11 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 		aspectH = st.MinHeight.Kind == LengthAuto && ovx == OverflowVisible && ovy == OverflowVisible
 	}
 	minH, maxH := c.heightLimits(b, &e, &in)
+	if measuring {
+		// A flex base size ignores the minimum and maximum heights (CSS
+		// Flexbox 1 section 9.2 step 3).
+		minH, maxH = 0, math.Inf(1)
+	}
 	minContentH := st.MinHeight.Kind == LengthMinContent || st.MinHeight.Kind == LengthMaxContent || st.MinHeight.Kind == LengthFitContent
 
 	// Containing block of the children for percentage heights.
@@ -546,6 +552,13 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 			cy = in.y
 		}
 	} else if st.IsFlexContainer() {
+		if aspectH && hDef {
+			// The automatic minimum height of a box with a ratio is its
+			// content height, which a flex container only knows by laying
+			// its items out at an automatic height (CSS Sizing 4 section 5.1).
+			probe := c.layoutFlex(b, flexIn{contentW: contentW, minH: minH, maxH: maxH, cbH: childCBH, cbHDef: childCBHDef, dir: childDir})
+			hSpec = math.Max(hSpec, probe.height)
+		}
 		fo := c.layoutFlex(b, flexIn{contentW: contentW, hDef: hDef, h: clampSize(hSpec, minH, maxH), minH: minH, maxH: maxH,
 			cbH: childCBH, cbHDef: childCBHDef, dir: childDir})
 		c.p.fpool.addKids(boxFrag, fo.kids)
@@ -570,6 +583,10 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 		gh, ghDef := 0.0, hDef
 		if hDef {
 			gh = clampSize(hSpec, minH, maxH)
+		}
+		if aspectH && hDef {
+			probe := c.layoutGrid(b, gridIn{contentW: contentW, minH: minH, maxH: maxH, dir: childDir})
+			gh = math.Max(gh, probe.height)
 		}
 		go_ := c.layoutGrid(b, gridIn{contentW: contentW, hDef: ghDef, h: gh, minH: minH, maxH: maxH, dir: childDir})
 		c.p.fpool.addKids(boxFrag, go_.kids)

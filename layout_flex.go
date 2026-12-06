@@ -481,7 +481,7 @@ func (fx *flexRun) crossWidthOf(it *flexItem) float64 {
 	case it.replaced:
 		w, _ = c.replacedSize(it.box, &it.e, fx.in.contentW, fx.in.cbH, fx.in.cbHDef)
 	default:
-		mn, mx := c.intrinsicBox(it.box)
+		mn, mx := c.intrinsicBoxBase(it.box)
 		w = math.Min(mx, math.Max(mn, avail))
 	}
 	if v, ok := c.limitSize(st.MaxWidth, fx.in.contentW, true, st, bp, it.box, true); ok {
@@ -834,6 +834,22 @@ func (fx *flexRun) hypoCross(it *flexItem) {
 		f := fx.layoutItem(it, w, 0, true, false, false)
 		it.frag = f
 		it.crossHypo = f.H
+		return
+	}
+	if it.ratio > 0 && !it.okC && !it.stretch {
+		// With the main size settled, an item with a ratio and an automatic
+		// cross size takes it through the ratio (CSS Flexbox 1 section 9.4
+		// step 7, Sizing 4 section 5.1).
+		st, c := it.st, fx.c
+		bp := it.pbC
+		w := fx.widthFromHeight(it, it.target)
+		if v, ok := c.limitSize(st.MaxWidth, fx.in.contentW, true, st, bp, it.box, true); ok {
+			w = math.Min(w, v)
+		}
+		if v, ok := c.limitSize(st.MinWidth, fx.in.contentW, true, st, bp, it.box, false); ok {
+			w = math.Max(w, v)
+		}
+		it.crossHypo = w + bp
 		return
 	}
 	it.crossHypo = fx.crossWidthOf(it)
@@ -1588,6 +1604,11 @@ func (c *layoutCtx) flexClampContribution(it *flexItem, cmin, cmax float64) (flo
 		base = math.Max(base, v)
 	}
 	outer := base + bp + e.ml + e.mr
+	if st.MinWidth.Kind == LengthAuto && !isScrollContainer(st) {
+		// The item cannot get smaller than its automatic minimum size,
+		// which is its min-content size (CSS Flexbox 1 section 4.5).
+		outer = math.Max(outer, cmin)
+	}
 	if st.Flex.Grow == 0 {
 		cmin, cmax = math.Min(cmin, outer), math.Min(cmax, outer)
 	}

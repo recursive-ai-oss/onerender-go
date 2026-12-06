@@ -136,12 +136,12 @@ func (c *layoutCtx) replacedIntrinsicWidth(b *Box) float64 {
 	if w.Kind == LengthPx {
 		return contentFromSpecified(w.Px, st, edgeSetNoPercent(st).bpH())
 	}
-	if info.hasW {
-		return info.w
-	}
 	ratio := info.ratio
 	if st.AspectRatio > 0 && (ratio == 0 || !st.AspectAuto) {
 		ratio = st.AspectRatio
+	}
+	if info.hasW && !(h.Kind == LengthPx && ratio > 0) {
+		return info.w
 	}
 	switch {
 	case h.Kind == LengthPx && ratio > 0:

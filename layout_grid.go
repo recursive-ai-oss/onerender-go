@@ -285,7 +285,24 @@ func (g *gridRun) layoutItem(it *gItem, aw, ah float64, ahDef, final bool) block
 		defer delete(g.c.sub, it.box)
 	}
 	in := flowIn{bfc: &bfcState{}, cbX: 0, cbW: aw, cbH: ah, cbHDef: ahDef, forceNewBFC: true, dir: DirectionLTR}
-	if g.stretches(it, gCol, &e) {
+	explicitCol, explicitRow := false, false
+	if st.AspectRatio > 0 && it.box.Kind != BoxReplaced && !it.box.control && !g.c.isIsland(it.box) {
+		// Stretch written out fills the area even where a preferred aspect
+		// ratio would size the box; the other axis then follows the ratio
+		// (CSS Grid 2 section 6.2).
+		explicitCol = g.itemAlign(it, gCol).Kind == AlignStretch && g.stretches(it, gCol, &e)
+		explicitRow = !explicitCol && final && g.itemAlign(it, gRow).Kind == AlignStretch && g.stretches(it, gRow, &e) && st.Width.Kind == LengthAuto
+	}
+	switch {
+	case explicitCol:
+		in.hasFixedW, in.fixedW = true, math.Max(0, aw-e.ml-e.mr)
+	case explicitRow:
+		h := math.Max(0, ah-e.mt-e.mb-e.bpV())
+		in.hasFixedW, in.fixedW = true, aspectWidth(st, h, &e)+e.bpH()
+	}
+	if explicitCol || explicitRow {
+		// sized above
+	} else if g.stretches(it, gCol, &e) {
 		if isTableBox(it.box) || it.box.control {
 			// A table never fills its container by itself; stretching gives
 			// it the area's width.

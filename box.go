@@ -163,6 +163,9 @@ type islandCache struct {
 type intrinsicCache struct {
 	valid    bool
 	min, max float64
+	// rawMin and rawMax are the widths before a preferred aspect ratio
+	// adjusted them; they are set only for a box that has one.
+	rawMin, rawMax float64
 }
 
 type replacedInfo struct {

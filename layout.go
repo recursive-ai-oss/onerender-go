@@ -453,7 +453,7 @@ func (c *layoutCtx) resolveInlineSize(b *Box, e *edgeSet, in *flowIn, shrink boo
 				}
 			}
 		}
-		if st.AspectRatio > 0 && w.Kind == LengthAuto && !replacedLike(b) {
+		if st.AspectRatio > 0 && (w.Kind == LengthAuto || w.Kind == LengthMinContent || w.Kind == LengthMaxContent || w.Kind == LengthFitContent) && !replacedLike(b) {
 			// An automatic width takes the height limits through the ratio
 			// (CSS Sizing 4 section 5.1; observed in browsers for blocks).
 			if _, ok := c.ratioDefiniteHeight(b, e, in); !ok {

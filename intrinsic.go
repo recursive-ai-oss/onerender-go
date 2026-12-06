@@ -77,14 +77,30 @@ func (c *layoutCtx) intrinsicBox(b *Box) (min, max float64) {
 			max = math.Max(max, cmax)
 		}
 	}
+	var rawMin, rawMax float64
 	if st := b.Style; st.AspectRatio > 0 && b.Kind != BoxReplaced && !isTableBox(b) {
-		min, max = ratioContribution(st, min, max)
+		rawMin, rawMax = min, max
+		min, max = ratioContribution(st, min, max, true)
 	}
 	if w := c.intrinsicBarWidth(b); w > 0 {
 		min += w
 		max += w
 	}
-	b.intr = intrinsicCache{valid: true, min: min, max: max}
+	b.intr = intrinsicCache{valid: true, min: min, max: max, rawMin: rawMin, rawMax: rawMax}
+	return
+}
+
+// intrinsicBoxBase is intrinsicBox without the minimum height's transfer
+// through a preferred aspect ratio, which a flex item's base size leaves out
+// (CSS Flexbox 1 section 9.2 step 3).
+func (c *layoutCtx) intrinsicBoxBase(b *Box) (min, max float64) {
+	min, max = c.intrinsicBox(b)
+	st := b.Style
+	if st.AspectRatio > 0 && b.Kind != BoxReplaced && !isTableBox(b) && !c.isIsland(b) && b.intr.valid {
+		bar := c.intrinsicBarWidth(b)
+		min, max = ratioContribution(st, b.intr.rawMin-bar, b.intr.rawMax-bar, false)
+		min, max = min+bar, max+bar
+	}
 	return
 }
 
@@ -263,9 +279,10 @@ func pxLength(l Length) (float64, bool) {
 
 // ratioContribution adjusts the content-box intrinsic widths of a box with a
 // preferred aspect ratio: a definite height gives the width it transfers
-// through the ratio, which the content can only widen, and the minimum and
-// maximum heights bound the width the same way (CSS Sizing 4 section 5.1).
-func ratioContribution(st *Style, min, max float64) (float64, float64) {
+// through the ratio, which the content can only widen, and the maximum height
+// bounds the width the same way (CSS Sizing 4 section 5.1). The minimum height
+// does too, unless minHeight is false.
+func ratioContribution(st *Style, min, max float64, minHeight bool) (float64, float64) {
 	e := edgeSetNoPercent(st)
 	var minH, maxH float64
 	hasMax := false
@@ -287,7 +304,7 @@ func ratioContribution(st *Style, min, max float64) (float64, float64) {
 		m := aspectWidth(st, maxH, &e)
 		min, max = math.Min(min, m), math.Min(max, m)
 	}
-	if minH > 0 {
+	if minHeight && minH > 0 {
 		m := aspectWidth(st, minH, &e)
 		min, max = math.Max(min, m), math.Max(max, m)
 	}
