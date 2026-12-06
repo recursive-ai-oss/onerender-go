@@ -6,10 +6,19 @@
 //
 // # Two layers
 //
-// [HTML] and [Bytes] are the happy path: HTML and CSS in, a paged, tagged PDF
-// out, with print style sheets, margin boxes, links and an optional outline.
-// [Writer] is the low level: add any display list as a page, or a region of
-// one as a page, name destinations, declare names, add bookmarks, finish.
+// This package is the low level: a [Writer] takes display lists (a whole list
+// as a page, a region of one as a page, or every page of a paged document),
+// destinations, bookmarks and the options of the file, and writes the file. It
+// links no fonts and reads no HTML. The one-call path from HTML and CSS to a
+// paged, tagged PDF, with print style sheets, margin boxes, links and an
+// optional outline, is [recursiveai.org/go/onerender/render.PDF], which is
+// built on [Writer.AddPaged]. A program that makes its own lists, or paints a
+// [onerender.Page] built without HTML, uses the Writer and leaves render, and
+// the default fonts, out.
+//
+// The file is built in memory and written by [Writer.Finish], so the peak
+// memory of a large document is about the size of the file plus the page
+// objects.
 //
 // # What becomes what
 //

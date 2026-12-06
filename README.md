@@ -20,6 +20,7 @@ import (
 
 	"recursiveai.org/go/onepdf"
 	"recursiveai.org/go/onerender/pdf"
+	"recursiveai.org/go/onerender/render"
 )
 
 func main() {
@@ -29,7 +30,7 @@ func main() {
 	const css = `body { font: 16px "Liberation Sans"; margin: 2em } h1 { color: #36c }`
 
 	var out bytes.Buffer
-	res, err := pdf.HTML(&out, html, css, pdf.Options{Page: pdf.Letter})
+	res, err := render.PDF(&out, html, css, render.Options{}, render.PDFOptions{File: pdf.Options{Page: pdf.Letter}})
 	if err != nil {
 		log.Fatal(err)
 	}
@@ -44,7 +45,7 @@ func main() {
 }
 ```
 
-It prints `pages: 1` and `tagged: true language: en`. The same code, without the file write, is `ExampleHTML` in package `pdf`, and `go test` runs it. `@page` rules, margin boxes, page counters, links, bookmarks and a structure tree (headings, lists, tables, figures with alternative text) are part of the happy path; `pdf.Writer` is the low level.
+It prints `pages: 1` and `tagged: true language: en`. The same code, without the file write, is `ExamplePDF` in package `render`, and `go test` runs it. `@page` rules, margin boxes, page counters, links, bookmarks and a structure tree (headings, lists, tables, figures with alternative text) are part of the happy path; `pdf.Writer` is the low level, for display lists and paged documents of your own (a program that uses only it links no fonts).
 
 ## HTML to a PNG
 

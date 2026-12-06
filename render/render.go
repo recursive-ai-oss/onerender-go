@@ -1,16 +1,19 @@
-// Package render is the happy path of onerender: HTML and CSS in, pixels or a
-// PNG file out, in one call.
+// Package render is the happy path of onerender: HTML and CSS in, pixels, a
+// PNG file or a tagged PDF out, in one call.
 //
 // It is built only on the public low level (a [onerender.Page] loaded from a
 // document, its display list, and [raster]) and adds the default fonts, which
 // the low-level packages never link. A program that draws display lists of its
-// own imports [raster] and leaves this package, and its 7 MB of fonts, out.
+// own imports [raster] or [recursiveai.org/go/onerender/pdf] and leaves this
+// package, and its 7 MB of fonts, out.
 //
 // # Entry points
 //
 //   - [HTML] renders a page into an [image.NRGBA];
 //   - [PNG] renders and writes a PNG file;
-//   - [Pages] paginates the document and renders every page.
+//   - [Pages] paginates the document and renders every page;
+//   - [PDF] paginates the document and writes it as a tagged PDF file, and
+//     [PDFBytes] returns the file in memory.
 //
 // Each has a ...Context twin that stops when its context is done.
 //
@@ -175,7 +178,8 @@ func PNGContext(ctx context.Context, w io.Writer, html, css string, o Options) e
 // borders and background, at [Options.DevicePixelRatio]. po sets the page size
 // and margins used where the document's @page rules set none; its zero value
 // is A4 with no margin. A document that needs more than po.MaxPages pages ends
-// on the last one ([onerender.PagedDocument.Truncated]).
+// on the last one ([onerender.PagedDocument.Truncated]); [PDF] refuses such a
+// document instead.
 func Pages(html, css string, o Options, po onerender.PagedOptions) ([]*image.NRGBA, error) {
 	return PagesContext(context.Background(), html, css, o, po)
 }
@@ -229,12 +233,18 @@ func (o *Options) report(p *onerender.Page) {
 }
 
 func load(ctx context.Context, html, css string, o Options) (*onerender.Page, error) {
+	p, _, err := loadDoc(ctx, html, css, o)
+	return p, err
+}
+
+// loadDoc is load that also returns the parsed document.
+func loadDoc(ctx context.Context, html, css string, o Options) (*onerender.Page, *onehtml.Document, error) {
 	if css != "" {
 		html += "<style>" + strings.ReplaceAll(css, "</", `<\/`) + "</style>"
 	}
 	doc, err := onehtml.ParseBytes([]byte(html))
 	if err != nil {
-		return nil, fmt.Errorf("render: %w", err)
+		return nil, nil, fmt.Errorf("render: %w", err)
 	}
 	fonts := o.Fonts
 	if fonts == nil {
@@ -253,18 +263,18 @@ func load(ctx context.Context, html, css string, o Options) (*onerender.Page, er
 		Scrollbars: scrollbarMode(o.ClassicScrollbars),
 	})
 	if err := p.LoadDocument(doc); err != nil {
-		return nil, fmt.Errorf("render: %w", err)
+		return nil, nil, fmt.Errorf("render: %w", err)
 	}
 	if err := p.LayoutContext(ctx); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if t := o.Time; t > 0 && !math.IsInf(t, 0) {
 		p.SetTime(t)
 		if err := p.LayoutContext(ctx); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
-	return p, nil
+	return p, doc, nil
 }
 
 func scrollbarMode(classic bool) onerender.ScrollbarMode {

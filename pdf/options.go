@@ -3,7 +3,6 @@ package pdf
 import (
 	"errors"
 	"fmt"
-	"image"
 	"math"
 	"time"
 
@@ -13,7 +12,8 @@ import (
 
 // Errors of the package. Every error a function returns wraps one of these,
 // [onerender.ErrInvalidArgument] or [onerender.ErrLimit], or is the context's
-// error when the caller cancelled.
+// error when the caller cancelled, or is the error the destination returned
+// when writing to it failed.
 var (
 	// ErrRender means the document could not be written as asked: it needs
 	// more pages than [Options.MaxPages], or it cannot satisfy the profile
@@ -23,10 +23,10 @@ var (
 	// the document does not meet (PDF/UA-1 needs a title and tagged output,
 	// for example). An error that matches ErrProfile also matches ErrRender.
 	ErrProfile = fmt.Errorf("%w: profile not met", ErrRender)
-	// ErrMaxPages is the part of [ErrRender] raised when the document would
-	// need more pages than [Options.MaxPages]. An error that matches
-	// ErrMaxPages also matches ErrRender.
-	ErrMaxPages = fmt.Errorf("%w: page limit reached", ErrRender)
+	// ErrMaxPages is raised when the document would need more pages than
+	// [Options.MaxPages]. An error that matches ErrMaxPages also matches
+	// ErrRender and [onerender.ErrLimit].
+	ErrMaxPages = fmt.Errorf("%w: page limit reached: %w", ErrRender, onerender.ErrLimit)
 	// ErrFinished is returned by a [Writer] used after Finish.
 	ErrFinished = errors.New("pdf: the writer is finished")
 )
@@ -41,7 +41,8 @@ const (
 	// language and a title that the viewer shows, and embeds every font.
 	PDFUA1 Profile = 1 << iota
 	// PDFA2a claims PDF/A-2a (ISO 19005-2, level A): tagged, a language, an
-	// sRGB output intent, XMP metadata and every font embedded.
+	// sRGB output intent, XMP metadata and every font embedded. The other
+	// PDF/A levels (2b, 2u) are not offered.
 	PDFA2a
 )
 
@@ -91,13 +92,19 @@ type PageSetup struct {
 	Margin [4]float64
 }
 
-// The common paper sizes with 48 px margins.
+// The common paper sizes with 48 px margins. They are values to copy from:
+// the defaults of this package do not read them, so changing one affects only
+// the code that uses it.
 var (
 	// A4 is 210 by 297 mm.
-	A4 = PageSetup{Width: 793.7007874015748, Height: 1122.5196850393702, Margin: [4]float64{48, 48, 48, 48}}
+	A4 = defaultPage
 	// Letter is 8.5 by 11 inches.
 	Letter = PageSetup{Width: 816, Height: 1056, Margin: [4]float64{48, 48, 48, 48}}
 )
+
+// defaultPage is the page used where no setup is given: A4 with 48 px
+// margins. It is never written to.
+var defaultPage = PageSetup{Width: 793.7007874015748, Height: 1122.5196850393702, Margin: [4]float64{48, 48, 48, 48}}
 
 // Limits of the writer.
 const (
@@ -123,11 +130,14 @@ const (
 
 // Options configure a [Writer]. The zero value writes a tagged, compressed
 // file of A4 pages with 48 px margins, up to 100000 pages, with islands at
-// 192 dpi, and makes no conformance claim.
+// 192 dpi, and makes no conformance claim. They are the options of the file;
+// where a document is read from (fonts, resources, limits) is the business of
+// the caller that makes the display lists, such as the one-call path in
+// package render.
 type Options struct {
-	// Page is the default page size and margins; the zero value means [A4].
-	// [Writer.AddRegion] pages use it as given. Paged documents take sizes
-	// from their @page rules and use it only where the document names none.
+	// Page is the default page size and margins; the zero value means A4.
+	// [Writer.AddRegion] pages use it where they are given no setup of their
+	// own, and paged documents use it where their @page rules name none.
 	Page PageSetup
 	// Metadata is the document information.
 	Metadata Metadata
@@ -150,42 +160,15 @@ type Options struct {
 	Links LinkPolicy
 	// BaseURL resolves relative link addresses.
 	BaseURL string
-	// Images supplies the pixels behind image items; nil draws no images.
+	// Pixels supplies the pixels behind image items; nil draws no images.
 	// A [*onerender.Page] is one. It is also asked for SVG images when it
-	// implements [raster.SVGSource]. The happy path sets it itself.
-	Images raster.PixelSource
-
-	// The fields below are read by the happy path ([HTML]) only.
-
-	// Outline writes bookmarks: one per rendered h1 to h6 in document order,
-	// titled with the heading's text. A level that skips nests one step
-	// below the entry before it.
-	Outline bool
-	// Fonts supplies the faces. Nil means every font package linked into
-	// the program, with the default families.
-	Fonts *onerender.Fonts
-	// SystemFonts, when set and Fonts is nil, supplies installed fonts.
-	SystemFonts onerender.SystemFonts
-	// Resources returns the bytes a url names (images, style sheets, web
-	// fonts); nil resolves only data: URLs. Nothing is fetched. Relative
-	// references resolve against BaseURL first.
-	Resources onerender.Resolver
-	// Pictures are decoded images by address, answering before Resources.
-	Pictures map[string]image.Image
-	// Limits bound the work done on the document; the zero value means
-	// [onerender.DefaultLimits].
-	Limits onerender.Limits
-	// CloseWriter closes the destination after writing when it is an
-	// [io.Closer]. By default the caller keeps it.
-	CloseWriter bool
-	// Diagnose, when set, hears about everything left out or approximated,
-	// in the order raised, after the file is written.
-	Diagnose func(onerender.Diagnostic)
+	// implements [raster.SVGSource].
+	Pixels raster.PixelSource
 }
 
 func (o *Options) page() PageSetup {
 	if o.Page == (PageSetup{}) {
-		return A4
+		return defaultPage
 	}
 	return o.Page
 }

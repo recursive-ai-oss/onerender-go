@@ -13,7 +13,7 @@ First release. onerender is a pure-Go HTML and CSS layout and rendering engine w
 - CSS transitions and animations (including motion path and registered custom properties), timed by the host.
 - `onerender/render`: HTML and CSS to an image, a PNG or paginated images in one call.
 - `onerender/raster`: CPU rasterizer for the display list.
-- `onerender/pdf`: tagged PDF output with `@page` rules, margin boxes, page counters, links, destinations, bookmarks, XMP, and PDF/UA-1 and PDF/A-2a claims, from one call (`pdf.HTML`) or the low-level `pdf.Writer`.
+- `onerender/pdf`: tagged PDF output with `@page` rules, margin boxes, page counters, links, destinations, bookmarks, XMP, and PDF/UA-1 and PDF/A-2a claims, from one call (`render.PDF`) or the low-level `pdf.Writer`, which links no fonts.
 - `onerender/accessibility`: laid-out page facts for accessibility checkers.
 - `onerender/defaultfonts` (Liberation, Carlito, Caladea, Noto Sans Symbols 2), and the opt-in font modules `fonts/noto`, `fonts/cjk` and `fonts/emoji`.
 - Limits on box, line, text, float, layout-work, page and raster sizes, reported as errors matching `ErrLimit`; deterministic output on every platform.

@@ -18,7 +18,10 @@
 //   - onerender (this package): style, layout, paint, events, forms, hit
 //     testing, animations, paged media. The low level.
 //   - [recursiveai.org/go/onerender/render]: HTML and CSS to an image, a PNG
-//     file or paginated images in one call, with the default fonts.
+//     file, paginated images or a tagged PDF in one call, with the default
+//     fonts.
+//   - [recursiveai.org/go/onerender/pdf]: writes display lists and paged
+//     documents as tagged PDF; the low level under render.PDF.
 //   - [recursiveai.org/go/onerender/raster]: draws a display list into pixels.
 //   - [recursiveai.org/go/onerender/accessibility]: the facts of a laid-out
 //     page that an accessibility checker reads.
@@ -27,7 +30,7 @@
 //
 // # Quick start
 //
-// Five tasks cover most uses; each has a runnable Example in the package that
+// Six tasks cover most uses; each has a runnable Example in the package that
 // owns it.
 //
 // 1. HTML to a PNG file. The render package is the happy path (render.PNG,
@@ -53,7 +56,14 @@
 // 4. Accessibility facts. accessibility.FromPage reads boxes, text, paint
 // order and the colour behind text off a laid-out page. See its ExampleFromPage.
 //
-// 5. Build a UI without HTML. A [Builder] makes a tree of nodes with CSS
+// 5. HTML to a tagged PDF. render.PDF (or render.PDFBytes) paginates the
+// document with its print style sheets and writes the file; the pdf package's
+// Writer takes display lists and paged documents of your own. See ExamplePDF in
+// package render.
+//
+//	res, err := render.PDF(w, html, css, render.Options{}, render.PDFOptions{})
+//
+// 6. Build a UI without HTML. A [Builder] makes a tree of nodes with CSS
 // [Declaration]s, controls and states, and flushes edits incrementally into a
 // page. See ExampleBuilder.
 //

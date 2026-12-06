@@ -17,14 +17,11 @@ const maxFormDepth = 6
 
 // frame is one open scope of the list being written.
 type frame struct {
-	kind ItemKindAlias
+	kind onerender.ItemKind
 	qs   int
 	tag  *tagInst
 	ctm  matrix
 }
-
-// ItemKindAlias keeps the frame small and readable.
-type ItemKindAlias = onerender.ItemKind
 
 // tagInst is one open tag scope of the list.
 type tagInst struct {

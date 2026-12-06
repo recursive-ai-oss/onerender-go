@@ -91,7 +91,7 @@ func (e *emitter) island(from, to int, rootArea onerender.Rect) {
 		return
 	}
 	img, err := raster.RenderContext(e.ctx, sub, int(pw), int(ph), raster.Options{
-		DevicePixelRatio: dpr, Background: color.NRGBA{}, Images: e.w.opt.Images,
+		DevicePixelRatio: dpr, Background: color.NRGBA{}, Images: e.w.opt.Pixels,
 		Diagnose: func(d onerender.Diagnostic) { e.w.diags = append(e.w.diags, d) },
 	})
 	if err != nil {
