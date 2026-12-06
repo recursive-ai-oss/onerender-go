@@ -22,6 +22,7 @@ import (
 	"path"
 	"path/filepath"
 	"regexp"
+	"runtime/debug"
 	"sort"
 	"strings"
 	"sync"
@@ -233,7 +234,7 @@ func (r *renderer) draw(p string, print bool) bool {
 	go func() {
 		defer func() {
 			if v := recover(); v != nil {
-				ch <- result{err: fmt.Errorf("panic: %v", v)}
+				ch <- result{err: fmt.Errorf("panic: %v at %s", v, panicSite(debug.Stack()))}
 			}
 		}()
 		files, err := r.render(ctx, p, print)
@@ -428,4 +429,22 @@ func printDocuments(wpt string, paths []string) map[string]bool {
 		}
 	}
 	return set
+}
+
+// panicSite names the file and line where a panic came from: the first frame
+// of the stack outside the runtime and the recover that caught it.
+func panicSite(stack []byte) string {
+	lines := strings.Split(string(stack), "\n")
+	for i := 1; i+1 < len(lines); i += 2 {
+		fn := lines[i]
+		if strings.HasPrefix(fn, "runtime.") || strings.HasPrefix(fn, "panic(") || strings.Contains(fn, "debug.Stack") || strings.Contains(fn, "main.(*renderer).draw.") {
+			continue
+		}
+		loc := strings.TrimSpace(lines[i+1])
+		if j := strings.LastIndex(loc, " +0x"); j > 0 {
+			loc = loc[:j]
+		}
+		return loc
+	}
+	return "unknown"
 }
