@@ -300,3 +300,12 @@ func TestMulticolWrapLastRowBalances(t *testing.T) {
 		t.Errorf("column heights (last first) %v, want 40 40 50 50", hs)
 	}
 }
+
+// A box that carries on past a break ends where its column does, even when a
+// margin at the break put the content below it further down (CSS
+// Fragmentation 3 sections 4.4 and 5.2).
+func TestMulticolBoxCarryingOnFillsColumnWhenMarginPushesNext(t *testing.T) {
+	p := regressPage(t, `<div style="width:100px;height:100px;columns:2;column-gap:0;column-fill:auto">`+
+		`<div id=a style="display:flow-root"><div style="height:70px;margin-bottom:50px"></div><div style="height:100px"></div></div></div>`, 400, 300)
+	wantPieces(t, p, "a", [][]colPiece{{{0, 100}}, {{0, 100}}})
+}

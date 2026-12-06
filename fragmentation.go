@@ -1156,6 +1156,8 @@ type sliceEnv struct {
 	// clipped says there is one.
 	clip    float64
 	clipped bool
+	// inClone says the box being cut lies inside one that clones its edges.
+	inClone bool
 }
 
 // colSpace is the block axis of a run of columns laid end to end, each as
@@ -1971,7 +1973,13 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 				childFill -= c.padT // the top edge drawn again pushes them down
 			}
 		}
-		p.Children, g = sliceChildrenGrow(c, ct, lo, hi, childFill, maxDepth, depth+1, kind, ends, carry)
+		childCarry := carry
+		if clone {
+			// The room a cloned box leaves its content is not where the
+			// column ends, so what hangs below it is not clamped there.
+			childCarry.inClone = true
+		}
+		p.Children, g = sliceChildrenGrow(c, ct, lo, hi, childFill, maxDepth, depth+1, kind, ends, childCarry)
 		if kind == FragmentPages && (c.Box.Style.Display == DisplayTable || c.Box.Style.Display == DisplayInlineTable) {
 			g += repeatTableParts(p, c, math.Max(0, carry.in-lo), fill-pt)
 		}
@@ -1983,6 +1991,19 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 				}
 				g += c.padT
 				p.padT = c.padT
+			}
+		}
+		if p.Continued && kind == FragmentColumns && !carry.inAbs && !carry.inClone && p.H > fill-pt+fragEps && hi > fill+fragEps && !clone {
+			// A margin at the break may have put the next box below the end of
+			// the column: the box that carries on still ends where the column
+			// does, unless something of it hangs lower.
+			low := 0.0
+			for _, k := range p.Children {
+				low = math.Max(low, k.Y+k.H)
+			}
+			if low <= fill-pt+fragEps {
+				p.H = math.Max(fill-pt, 0)
+				p.contH = math.Max(0, p.H-p.padT)
 			}
 		}
 		if g > 0 && !p.Continued {
