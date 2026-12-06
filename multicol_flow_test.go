@@ -1,6 +1,10 @@
 package onerender
 
-import "testing"
+import (
+	"strings"
+	"testing"
+	"time"
+)
 
 // colPiece is the part of an element that shows in one column: its top and
 // height relative to the column.
@@ -112,4 +116,44 @@ func TestMulticolBreaksNotInsideBorder(t *testing.T) {
 	p := regressPage(t, `<div style="width:100px;height:100px;columns:2;column-gap:0;column-fill:auto">`+
 		`<div style="height:95px"></div><div id=b style="border:10px solid;height:50px"></div></div>`, 400, 300)
 	wantPieces(t, p, "b", [][]colPiece{{}, {{0, 70}}})
+}
+
+// Positioned boxes placed absurdly far below, in great numbers, make no more
+// columns than the limit allows and finish quickly.
+func TestMulticolAbsoluteBoxesFarBelowAreBounded(t *testing.T) {
+	var sb strings.Builder
+	sb.WriteString(`<div id=m style="width:100px;height:100px;columns:2;column-gap:0;column-fill:auto"><div style="position:relative">`)
+	for i := 0; i < 300; i++ {
+		sb.WriteString(`<div style="position:absolute;top:1000000000px;height:1000000000px;width:5px"><div style="position:absolute;top:50px;height:5000000px"></div></div>`)
+	}
+	sb.WriteString(`</div></div>`)
+	start := time.Now()
+	p := regressPage(t, sb.String(), 400, 300)
+	if n := len(columnPieces(t, p, "m")); n > maxColumns {
+		t.Fatalf("%d columns, limit %d", n, maxColumns)
+	}
+	if d := time.Since(start); d > 20*time.Second {
+		t.Errorf("layout took %v", d)
+	}
+}
+
+// column-height alone makes a multi-column container, and column-wrap: auto
+// wraps its overflow into rows a row gap apart (CSS Multi-column 2 sections
+// 2 and 4).
+func TestMulticolColumnHeightWrapsIntoRows(t *testing.T) {
+	p := regressPage(t, `<div id=m style="column-height:40px;row-gap:20px"><div style="height:80px"></div></div>`, 400, 300)
+	if r := rectOf(t, p, "m"); !near(r.H, 100) {
+		t.Errorf("container height = %v, want 100", r.H)
+	}
+}
+
+// A positioned box whose static position is a break that ended its column
+// early stays at the end of that column.
+func TestMulticolStaticPositionAtEarlyBreakStaysInColumn(t *testing.T) {
+	p := regressPage(t, `<div style="width:100px;height:100px;columns:2;column-gap:0;column-fill:auto;position:relative">`+
+		`<div style="height:30px;width:50px"></div><div id=o style="position:absolute;height:70px;width:50px"></div>`+
+		`<div style="height:80px;break-inside:avoid;width:50px"></div></div>`, 400, 300)
+	if r := rectOf(t, p, "o"); !near(r.X, 0) || !near(r.Y, 30) {
+		t.Errorf("box at %v,%v, want 0,30 (the first column)", r.X, r.Y)
+	}
 }
