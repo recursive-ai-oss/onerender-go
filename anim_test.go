@@ -330,3 +330,23 @@ func TestRegisteredCustomPropertyAnimation(t *testing.T) {
 		t.Errorf("box width = %v, want 25", r.W)
 	}
 }
+
+// An unregistered custom property does not interpolate: it flips halfway
+// between two keyframes, and the properties that read it follow (CSS
+// Properties and Values API 1 section 2.1, CSS Animations 1 section 3).
+func TestUnregisteredCustomPropertyIsDiscrete(t *testing.T) {
+	p := animTestPage(t, `<style>
+@keyframes k{from{--y:0px}to{--y:100px}}
+#a{animation:k 1s linear both;width:var(--y);height:5px}
+</style><div id=a></div>`)
+	for _, c := range []struct {
+		at         float64
+		prop, want string
+	}{{250, "--y", "0px"}, {250, "width", "0px"}, {500, "--y", "100px"}, {750, "width", "100px"}} {
+		p.SetTime(c.at)
+		p.Layout()
+		if v, _ := p.ResolvedValue(byID(t, p, "a"), "", c.prop); v != c.want {
+			t.Errorf("t=%v %s = %q, want %q", c.at, c.prop, v, c.want)
+		}
+	}
+}
