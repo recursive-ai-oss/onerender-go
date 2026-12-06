@@ -26,6 +26,12 @@ type flowIn struct {
 	// room available (an absolutely positioned box between two offsets).
 	pctW   float64
 	hasPct bool
+	// pctEdge is the width percentage margins and paddings resolve against
+	// when it differs from that of the box's width: a box of the other writing
+	// mode takes them from the container's inline size, its width from the
+	// container's block size (Writing Modes 4 section 7.3).
+	pctEdge    float64
+	hasPctEdge bool
 	// autoH makes the block lay out as if its height were auto, so a flex
 	// container can measure the content height of an item.
 	autoH bool
@@ -55,6 +61,14 @@ func (in *flowIn) pct() float64 {
 		return in.pctW
 	}
 	return in.cbW
+}
+
+// pctE returns the width percentages of margins and paddings resolve against.
+func (in *flowIn) pctE() float64 {
+	if in.hasPctEdge {
+		return in.pctEdge
+	}
+	return in.pct()
 }
 
 // blockOut is the result of laying out one block.
@@ -111,7 +125,7 @@ type cacheKey struct {
 	cbHDef, hasFixedW, hasFixedH, shrink, indef bool
 	strut                                       marginStrut
 	dir                                         Direction
-	pctW                                        float64
+	pctW, pctE                                  float64
 	autoH                                       bool
 	bars                                        barSet
 	// sub hashes the tracks a parent grid imposes on a subgrid.
