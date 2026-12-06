@@ -305,6 +305,7 @@ func (r *renderer) render(ctx context.Context, p string, print bool) (map[string
 	}
 	fonts := onerender.NewRegisteredFonts()
 	fonts.SetSystemFonts(sysFonts{r})
+	linkCharsets := linkCharsetMap(html, path.Dir(urlPath))
 	opts := render.Options{
 		Width: winW, Height: winH, DevicePixelRatio: 1,
 		Fonts: fonts, ClassicScrollbars: true,
@@ -319,7 +320,11 @@ func (r *renderer) render(ctx context.Context, p string, print bool) (map[string
 				return nil, false
 			}
 			if strings.HasSuffix(pu.path, ".css") || strings.HasPrefix(h["content-type"], "text/css") {
-				b = sheetBytes(b, h, docEnc)
+				env := docEnc
+				if e, ok := linkCharsets[pu.path]; ok {
+					env = e // the link's charset attribute is the sheet's environment encoding
+				}
+				b = sheetBytes(b, h, env)
 			}
 			return b, true
 		},
@@ -506,4 +511,50 @@ func panicSite(stack []byte) string {
 		return loc
 	}
 	return "unknown"
+}
+
+var (
+	linkTagRe = regexp.MustCompile(`(?is)<link\b[^>]*>`)
+	attrAnyRe = regexp.MustCompile(`(?is)\b([a-z-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>"']+))`)
+)
+
+// linkCharsetMap finds the style sheets the document links with a charset
+// attribute, by the path they are served at. The attribute gives the
+// encoding of the sheet when nothing in the sheet or its headers does (CSS
+// Syntax 3.2, the environment encoding).
+func linkCharsetMap(html, dir string) map[string]encoding.Encoding {
+	var out map[string]encoding.Encoding
+	for _, l := range linkTagRe.FindAllString(html, -1) {
+		var rel, href, cs string
+		for _, a := range attrAnyRe.FindAllStringSubmatch(l, -1) {
+			v := a[2] + a[3] + a[4]
+			switch asciiFold(a[1]) {
+			case "rel":
+				rel = asciiFold(v)
+			case "href":
+				href = strings.TrimSpace(v)
+			case "charset":
+				cs = v
+			}
+		}
+		e, ok := encoding.Lookup(cs)
+		if !ok || href == "" || !strings.Contains(" "+rel+" ", " stylesheet ") {
+			continue
+		}
+		if i := strings.IndexAny(href, "?#"); i >= 0 {
+			href = href[:i]
+		}
+		if strings.Contains(href, "://") {
+			continue
+		}
+		p := href
+		if !strings.HasPrefix(p, "/") {
+			p = path.Join(dir, p)
+		}
+		if out == nil {
+			out = map[string]encoding.Encoding{}
+		}
+		out[p] = e
+	}
+	return out
 }

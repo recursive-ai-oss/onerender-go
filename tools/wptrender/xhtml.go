@@ -1,6 +1,15 @@
 package main
 
-import "strings"
+import (
+	"html"
+	"regexp"
+	"strings"
+)
+
+var (
+	xmlLangRe = regexp.MustCompile(`(?is)\sxml:lang\s*=\s*("[^"]*"|'[^']*')`)
+	langAttr  = regexp.MustCompile(`(?is)\slang\s*=`)
+)
 
 var voidElements = map[string]bool{
 	"area": true, "base": true, "basefont": true, "bgsound": true, "br": true, "col": true,
@@ -13,10 +22,14 @@ var voidElements = map[string]bool{
 // become their character data (verbatim inside style and script, escaped
 // elsewhere), an empty-element tag on a non-void element becomes a start and
 // an end tag, and the XML declaration and other processing instructions are
-// dropped. It is not an XML parser: nothing is checked for well-formedness.
+// dropped. Further, an XML document is never in quirks mode, so whatever
+// doctype it has is replaced by the HTML one, and xml:lang says the language
+// as lang does in HTML. It is not an XML parser: nothing is checked for
+// well-formedness.
 func xhtmlToHTML(s string) string {
 	var out strings.Builder
-	out.Grow(len(s))
+	out.Grow(len(s) + 16)
+	out.WriteString("<!DOCTYPE html>")
 	raw := "" // the open style or script element, whose text is not escaped
 	i := 0
 	for i < len(s) {
@@ -26,7 +39,13 @@ func xhtmlToHTML(s string) string {
 			if j < 0 {
 				j = len(s) - i
 			}
-			out.WriteString(s[i : i+j])
+			text := s[i : i+j]
+			if raw != "" {
+				// XML reads the text of a style or script element as
+				// character data with entities; HTML leaves it raw.
+				text = html.UnescapeString(text)
+			}
+			out.WriteString(text)
 			i += j
 			continue
 		}
@@ -54,6 +73,9 @@ func xhtmlToHTML(s string) string {
 			}
 			out.WriteString(rest[:n])
 			i += n
+		case len(rest) >= 9 && asciiFold(rest[:9]) == "<!doctype":
+			// An XML document is in no-quirks mode whatever its doctype.
+			i += tagEnd(rest)
 		case strings.HasPrefix(rest, "<?"):
 			end := strings.Index(rest, "?>")
 			if end < 0 {
@@ -76,11 +98,22 @@ func xhtmlToHTML(s string) string {
 			end := tagEnd(rest)
 			tag := rest[:end]
 			name := tagName(tag)
+			if name != "" && tag[1] != '/' && strings.Contains(tag, "xml:lang") && !langAttr.MatchString(tag) {
+				if m := xmlLangRe.FindStringSubmatch(tag); m != nil {
+					at := strings.Index(tag, m[0]) + len(m[0])
+					tag = tag[:at] + ` lang=` + m[1] + tag[at:]
+				}
+			}
 			if len(tag) >= 2 && tag[len(tag)-2] == '/' && tag[len(tag)-1] == '>' && name != "" && tag[1] != '/' && !voidElements[name] {
 				out.WriteString(strings.TrimRight(tag[:len(tag)-2], " \t\r\n"))
 				out.WriteString("></" + name + ">")
 			} else {
 				out.WriteString(tag)
+				if (name == "pre" || name == "textarea" || name == "listing") && tag[1] != '/' && !strings.HasSuffix(tag, "/>") {
+					if strings.HasPrefix(s[i+end:], "\n") || strings.HasPrefix(s[i+end:], "\r\n") {
+						out.WriteString("\n")
+					}
+				}
 				if (name == "style" || name == "script") && tag[1] != '/' && !strings.HasSuffix(tag, "/>") {
 					raw = name
 				}

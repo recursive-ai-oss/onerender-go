@@ -185,7 +185,7 @@ func TestIsPrintTest(t *testing.T) {
 
 func TestXHTML(t *testing.T) {
 	got := xhtmlToHTML(`<?xml version="1.0"?><html><style><![CDATA[a > b {x:y}]]></style><div/><br/><p><![CDATA[a<b]]></p></html>`)
-	want := `<html><style>a > b {x:y}</style><div></div><br/><p>a&lt;b</p></html>`
+	want := `<!DOCTYPE html><html><style>a > b {x:y}</style><div></div><br/><p>a&lt;b</p></html>`
 	if got != want {
 		t.Errorf("got  %s\nwant %s", got, want)
 	}
@@ -241,5 +241,37 @@ func TestAboutBlankIsAnEmptyPage(t *testing.T) {
 		if w != 800 || h != 600 || at(400, 300) != [3]uint8{255, 255, 255} {
 			t.Errorf("%s: %dx%d, centre %v", p, w, h, at(400, 300))
 		}
+	}
+}
+
+func TestXHTMLIsNoQuirksAndXMLLangIsLang(t *testing.T) {
+	got := xhtmlToHTML(`<!DOCTYPE html PUBLIC "-//W3C//DTD XHTML 1.0 Transitional//EN" "x.dtd"><html><div xml:lang="es">a</div><p lang="fr" xml:lang="de">b</p></html>`)
+	want := `<!DOCTYPE html><html><div xml:lang="es" lang="es">a</div><p lang="fr" xml:lang="de">b</p></html>`
+	if got != want {
+		t.Errorf("got  %s\nwant %s", got, want)
+	}
+	if got := xhtmlToHTML(`<html/>`); !strings.HasPrefix(got, "<!DOCTYPE html>") {
+		t.Errorf("no doctype added: %s", got)
+	}
+}
+
+func TestLinkCharsetIsTheSheetEnvironment(t *testing.T) {
+	sjis, _ := encoding.Lookup("shift_jis")
+	m := linkCharsetMap(`<link rel="stylesheet" href="support/a.css" charset="shift-JIS" /><link rel=stylesheet href=/b.css charset=bogus><link rel=help href=c.css charset=utf-8>`, "/t")
+	if len(m) != 1 || m["/t/support/a.css"] != sjis {
+		t.Errorf("map = %v", m)
+	}
+	// Shift_JIS bytes of a class name decode with the link's encoding.
+	got := sheetBytes([]byte("div.\x95\xbd\x98\x61{color:green}"), nil, sjis)
+	if !bytes.Contains(got, []byte("div.\u5e73\u548c{")) {
+		t.Errorf("sheet decoded as %q", got)
+	}
+}
+
+func TestXHTMLStyleEntitiesAndPreLineBreak(t *testing.T) {
+	got := xhtmlToHTML("<html><style>body &gt; div{x:y}</style><pre>\nabc</pre><p>a&gt;b</p></html>")
+	want := "<!DOCTYPE html><html><style>body > div{x:y}</style><pre>\n\nabc</pre><p>a&gt;b</p></html>"
+	if got != want {
+		t.Errorf("got  %q\nwant %q", got, want)
 	}
 }
