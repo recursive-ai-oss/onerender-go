@@ -405,7 +405,12 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 			// container's own height ends (CSS Multi-column 2 section 3).
 			h = st.ColumnHeight
 		}
-		cuts := fr.Slice(func(int) float64 { return h }, maxColumns)
+		cuts, fr2 := fr.SliceConsumed(func(int) float64 { return h }, maxColumns)
+		if fr2 != fr {
+			// Boxes with a set height that a break cut early left less of it
+			// for the columns after.
+			fr, root = fr2, fr2.root
+		}
 		perRow := len(cuts) // columns on one row; one row unless the page makes more
 		rowH := []float64{h}
 		if final && (st.ColumnWrap == ColumnWrapWrap || st.ColumnWrap == ColumnWrapAuto && st.ColumnHeightSet) {

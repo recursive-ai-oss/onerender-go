@@ -125,6 +125,11 @@ type Fragmenter struct {
 	nextForced []int32   // index of the first forced point at or after i
 	prevL0     []int32   // index of the last level-0 point at or before i
 	prevL1     []int32   // index of the last level 0 or 1 point at or before i
+
+	// root and maxDepth say what the strip is, so a break that makes a
+	// box's remaining size shorter can cut a new strip from it.
+	root     *Fragment
+	maxDepth int
 }
 
 // Limits of the engine on hostile input.
@@ -308,6 +313,23 @@ func edgeBreakValue(f *Fragment, first bool, kind FragmentationKind, frame Writi
 		if next == nil {
 			break
 		}
+		if flex {
+			// A reversed flex container, or one that reorders its items,
+			// begins and ends with the items that come first and last on
+			// screen, whatever their order in the source (CSS Flexbox 1
+			// section 12).
+			if edge := visualEdgeItems(f, first); len(edge) > 0 {
+				if v := unitEdgeValue(edge, first != lineSwap(f), kind, frame); isForcedBreak(v, kind) {
+					return v, depth + 1
+				}
+				next = edge[0]
+				if lineSwap(f) {
+					// The item's own value counts on the side that faces
+					// the container's edge on screen.
+					first = !first
+				}
+			}
+		}
 		if fx := flexRowOf(f); fx != nil && kind == FragmentPages {
 			// A forced break on any item of the first or last flex line is a
 			// break before or after the line: breaks do not fall between
@@ -319,7 +341,7 @@ func edgeBreakValue(f *Fragment, first bool, kind FragmentationKind, frame Writi
 					blocks = append(blocks, c)
 				}
 			}
-			if units := blockUnits(blocks, kind, true, fx); len(units) > 0 {
+			if units := blockUnits(blocks, kind, true, fx, false); len(units) > 0 {
 				u := units[len(units)-1]
 				if first {
 					u = units[0]
@@ -348,7 +370,7 @@ func CollectBreaks(root *Fragment, kind FragmentationKind, maxDepth int) *Fragme
 // gives the used page name of a box, and a change of name between two
 // blocks forces a break (CSS Paged Media 3 section 7.2).
 func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names func(*Box) string, wm WritingMode, hoisted map[*Fragment]bool) *Fragmenter {
-	fr := &Fragmenter{kind: kind, length: root.H}
+	fr := &Fragmenter{kind: kind, length: root.H, root: root, maxDepth: maxDepth}
 	type frame struct {
 		f     *Fragment
 		y0    float64
@@ -493,7 +515,7 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 			sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].Y < sorted[j].Y })
 			blocks = sorted
 		}
-		units := blockUnits(blocks, kind, isTrackContainer(f), flexRowOf(f))
+		units := blockUnits(blocks, kind, isTrackContainer(f), flexRowOf(f), kind == FragmentColumns && isColumnFlex(f))
 		if fx := flexRowOf(f); fx != nil && kind == FragmentPages && !cur.abs {
 			for _, u := range units {
 				if len(u.frags) > 1 {
@@ -516,8 +538,8 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 				// last.
 				p.Level = BreakLevelAvoid
 			}
-			va := unitEdgeValue(a.frags, false, kind, wm)
-			vb := unitEdgeValue(b.frags, true, kind, wm)
+			va := unitEdgeValue(a.frags, lineSwap(f), kind, wm)
+			vb := unitEdgeValue(b.frags, !lineSwap(f), kind, wm)
 			nameChange := false
 			if names != nil {
 				p.name, p.next = edgeName(b.frags[0], true, names), b.frags[0].Box
@@ -680,6 +702,136 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 	return fr
 }
 
+// maxConsumedShifts bounds how often one strip is cut anew because boxes
+// with a set size use up the room a break leaves.
+const maxConsumedShifts = 48
+
+// SliceConsumed is Slice for columns, with the block size that a box
+// broken early has used up: a box with a set block size that a break cuts
+// before the end of the fragmentainer fills that fragmentainer, so what is
+// left of its size is what it had less everything up to the fragmentainer's
+// end, and the content below it moves up by the room the break left unused
+// (CSS Fragmentation 3 section 4.4). It returns the cuts and the strip they
+// cut, which is fr unless such a box was found.
+func (fr *Fragmenter) SliceConsumed(size func(i int) float64, maxN int) ([]Cut, *Fragmenter) {
+	if maxN <= 0 || maxN > maxFragmentainers {
+		maxN = maxFragmentainers
+	}
+	cur, root := fr, fr.root
+	var cuts []Cut
+	start := 0.0
+	shifts := 0
+	for i := 0; ; i++ {
+		h := size(i)
+		cut, next, done := cur.Next(start, h, i >= maxN-1)
+		cuts = append(cuts, cut)
+		if done {
+			return cuts, cur
+		}
+		if shifts < maxConsumedShifts && !cut.Forced && !cut.Overflow && cur.kind == FragmentColumns && root != nil && !math.IsInf(h, 1) {
+			if d := start + math.Max(h, 1) - cut.End; d > fragEps {
+				if nr, ok := consumedShift(root, cut.End, d, cur.maxDepth); ok {
+					shifts++
+					nf := collectBreaks(nr, cur.kind, cur.maxDepth, nil, WritingModeHorizontalTb, nil)
+					nf.collectFloats(nr, cur.maxDepth)
+					nf.length, nf.trail = math.Max(nr.H, flowReach(nr, cur.maxDepth)), cur.trail
+					cur, root = nf, nr
+				}
+			}
+		}
+		start = next
+	}
+}
+
+// consumedShift cuts a strip anew for a break at y that leaves d of its
+// fragmentainer unused inside a box with a set block size: that box ends
+// where it has room left and everything below moves up. It reports false
+// when no box with a set size holds y.
+func consumedShift(root *Fragment, y, d float64, maxDepth int) (*Fragment, bool) {
+	type step struct {
+		f   *Fragment
+		idx int // the child that holds y
+	}
+	var path []step
+	f, top := root, 0.0
+	var best *Fragment
+	bestDepth := -1
+	for depth := 0; depth < maxDepth; depth++ {
+		next := -1
+		for i, c := range f.Children {
+			if c.Kind != FragBox || c.Box == nil || c.Box.OutOfFlow {
+				continue
+			}
+			if ct := top + c.Y; ct < y-fragEps && ct+c.H > y+fragEps {
+				next = i
+				break
+			}
+		}
+		if next < 0 {
+			break
+		}
+		c := f.Children[next]
+		if c.Box.Style.BoxDecorationClone {
+			// A cloned edge takes room at the break itself.
+			return nil, false
+		}
+		path = append(path, step{f, next})
+		top += c.Y
+		f = c
+		if c.Box.Style.Height.Kind != LengthAuto && !isMonolithicIn(c, FragmentColumns) {
+			best, bestDepth = c, len(path)
+		}
+	}
+	if best == nil {
+		return nil, false
+	}
+	// The box cannot end above the break.
+	bt := 0.0
+	for _, st := range path[:bestDepth] {
+		bt += st.f.Children[st.idx].Y
+	}
+	if room := bt + best.H - y; room < d {
+		d = room
+	}
+	if d <= fragEps {
+		return nil, false
+	}
+	// Copy the path from the root down to the box; later siblings at each
+	// level move up, and each box on the path gets shorter.
+	newRoot := new(Fragment)
+	*newRoot = *root
+	root.shared = true
+	newRoot.H -= d
+	newRoot.contH = math.Max(0, newRoot.contH-d)
+	cur := newRoot
+	for k := 0; k < bestDepth; k++ {
+		st := path[k]
+		kids := make([]*Fragment, len(cur.Children))
+		copy(kids, cur.Children)
+		for j := st.idx + 1; j < len(kids); j++ {
+			c := kids[j]
+			if c.Box != nil && c.Box.Style.Position == PositionAbsolute || c.Box != nil && c.Box.Style.Position == PositionFixed {
+				continue
+			}
+			cc := new(Fragment)
+			*cc = *c
+			c.shared = true
+			cc.Y -= d
+			kids[j] = cc
+		}
+		old := kids[st.idx]
+		nc := new(Fragment)
+		*nc = *old
+		old.shared = true
+		nc.H -= d
+		nc.contH = math.Max(0, nc.contH-d)
+		kids[st.idx] = nc
+		cur.Children = kids
+		cur = nc
+	}
+	return newRoot, true
+}
+
 // carryEnd is where the monolithic box that a fragmentainer starting at y
 // is in the middle of ends, or 0 when it starts clear of any: that box's
 // overflow carries on at the top of the fragmentainer (CSS Fragmentation 3
@@ -731,7 +883,7 @@ type blockUnit struct {
 
 // blockUnits groups block children: one unit per child, except in track
 // containers where children that overlap along the block axis share one.
-func blockUnits(blocks []*Fragment, kind FragmentationKind, tracks bool, flexRow *Fragment) []blockUnit {
+func blockUnits(blocks []*Fragment, kind FragmentationKind, tracks bool, flexRow *Fragment, columnFlex bool) []blockUnit {
 	units := make([]blockUnit, 0, len(blocks))
 	mtop := func(c *Fragment) float64 { return c.Y }
 	mbot := func(c *Fragment) float64 { return c.Y + c.H }
@@ -746,9 +898,12 @@ func blockUnits(blocks []*Fragment, kind FragmentationKind, tracks bool, flexRow
 	}
 	mb := 0.0
 	for _, c := range blocks {
-		if tracks && kind == FragmentPages && len(units) > 0 {
+		if tracks && (kind == FragmentPages || columnFlex) && len(units) > 0 {
 			u := &units[len(units)-1]
-			if mtop(c) < math.Max(u.bottom, mb)-fragEps {
+			// Lines of a column flex container share a unit only where their
+			// items line up exactly; staggered lines break independently.
+			if columnFlex && (math.Abs(c.Y-u.top) > fragEps || math.Abs(c.Y+c.H-u.bottom) > fragEps) {
+			} else if mtop(c) < math.Max(u.bottom, mb)-fragEps {
 				u.frags = append(u.frags, c)
 				u.bottom = math.Max(u.bottom, c.Y+c.H)
 				u.top = math.Min(u.top, c.Y)
@@ -793,6 +948,41 @@ func unitEdgeValue(frags []*Fragment, first bool, kind FragmentationKind, frame 
 		}
 	}
 	return val
+}
+
+// lineSwap reports whether the lines of a row flex container stack bottom to
+// top (wrap-reverse), so a break value on an item that starts its line applies
+// at the bottom edge of the line on screen (CSS Flexbox 1 section 12).
+func lineSwap(f *Fragment) bool {
+	return flexRowOf(f) != nil && f.Box.Style.Flex.Wrap == FlexWrapWrapReverse
+}
+
+// visualEdgeItems returns the in-flow items of a flex container that lie on
+// its first (or last) row of the block axis, or nil when the items are in
+// visual order already, so the source order is the edge order.
+func visualEdgeItems(f *Fragment, first bool) []*Fragment {
+	var blocks []*Fragment
+	for _, c := range f.Children {
+		if isInFlowBlock(c) {
+			blocks = append(blocks, c)
+		}
+	}
+	if len(blocks) < 2 || blocksInOrder(blocks) {
+		return nil
+	}
+	best := blocks[0]
+	for _, c := range blocks[1:] {
+		if first && c.Y < best.Y || !first && c.Y+c.H > best.Y+best.H {
+			best = c
+		}
+	}
+	var edge []*Fragment
+	for _, c := range blocks {
+		if first && c.Y < best.Y+fragEps || !first && c.Y+c.H > best.Y+best.H-fragEps {
+			edge = append(edge, c)
+		}
+	}
+	return edge
 }
 
 // edgeLeaf returns the box at the very start or end of a box, the last or
@@ -2008,9 +2198,10 @@ func sliceAbs(c *Fragment, parentH, top, cloneTop, fill float64, maxDepth, depth
 	if carry.col+1 == len(cs.cuts) {
 		hi = math.Inf(1) // what the last column holds runs on below it
 	}
-	if c.H <= 0 {
-		// A box with no extent stands in each column that holds an
-		// absolutely positioned box below it.
+	if c.H <= 0 || end <= lo+fragEps && at < hi && cs.hasAbs(c, maxDepth-depth) {
+		// A box with no extent, or one that ended in an earlier column,
+		// stands in each column that holds an absolutely positioned box
+		// below it.
 		g := new(Fragment)
 		*g = *c
 		c.shared = true

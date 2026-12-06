@@ -177,3 +177,54 @@ func TestMulticolTableCellBreaksBetweenChildren(t *testing.T) {
 		`<div id=b style="height:100px;width:50px;break-inside:avoid"></div></div></div>`, 400, 300)
 	wantPieces(t, p, "b", [][]colPiece{{}, {{0, 100}}})
 }
+
+// A forced break on the item that comes first on screen in a column-reverse
+// flex container is a break before the container's first row, wherever the
+// item sits in the source (CSS Flexbox 1 section 12).
+func TestMulticolReversedFlexForcedBreakAtVisualStart(t *testing.T) {
+	p := regressPage(t, `<div style="width:100px;height:100px;columns:2;column-gap:0;column-fill:auto">`+
+		`<div style="height:50px;width:50px"></div>`+
+		`<div style="display:flex;flex-direction:column-reverse;flex-wrap:wrap-reverse;height:150px">`+
+		`<div style="height:50px;width:25px"></div><div style="height:50px;width:25px"></div>`+
+		`<div id=top style="height:50px;width:25px;break-before:column"></div></div></div>`, 400, 300)
+	wantPieces(t, p, "top", [][]colPiece{{}, {{0, 50}}})
+}
+
+// A break value on an item that starts a line of a wrap-reverse row flex
+// container applies at the bottom of that line on screen, because the lines
+// stack upwards (CSS Flexbox 1 section 12).
+func TestMulticolWrapReverseLineBreakIsBelowTheLine(t *testing.T) {
+	p := regressPage(t, `<div style="width:100px;height:100px;columns:2;column-gap:0;column-fill:auto">`+
+		`<div style="height:50px;width:50px"></div>`+
+		`<div style="display:flex;flex-flow:row-reverse wrap-reverse;height:200px">`+
+		`<div style="height:100px;width:25px"></div><div style="height:100px;width:25px"></div>`+
+		`<div style="height:50px;width:25px"></div><div id=mid style="height:50px;width:25px"></div>`+
+		`<div id=top style="height:50px;width:25px;break-before:column"></div>`+
+		`<div style="height:50px;width:25px"></div></div></div>`, 400, 300)
+	wantPieces(t, p, "top", [][]colPiece{{{50, 50}}, {}})
+	wantPieces(t, p, "mid", [][]colPiece{{}, {{0, 50}}})
+}
+
+// An absolutely positioned box nested in one that ends in an earlier column
+// still shows in the later columns it reaches (CSS Fragmentation 3 section
+// 5.1).
+func TestMulticolNestedAbsoluteBoxPastParentsEnd(t *testing.T) {
+	p := regressPage(t, `<div style="width:100px;height:100px;columns:5;column-gap:0;column-fill:auto">`+
+		`<div style="height:130px"></div><div style="position:relative"><div style="height:370px"></div>`+
+		`<div style="position:absolute;top:0;width:100%;height:100%">`+
+		`<div style="position:absolute;width:100%;height:50%">`+
+		`<div id=inner style="position:absolute;top:100%;width:100%;height:100%"></div></div></div></div></div>`, 400, 300)
+	wantPieces(t, p, "inner", [][]colPiece{{}, {}, {}, {{15, 85}}, {{0, 100}}})
+}
+
+// A box with a set height that a break cuts early fills its column, so what
+// is left of its height is its height less the whole column, and the box
+// below it follows closer than the pushed content inside would put it (CSS
+// Fragmentation 3 section 4.4).
+func TestMulticolBoxBrokenEarlyConsumesItsColumn(t *testing.T) {
+	p := regressPage(t, `<div style="width:100px;height:100px;columns:2;column-gap:0;column-fill:auto">`+
+		`<div id=a style="height:110px"><div style="height:80px"></div>`+
+		`<div style="height:30px;overflow:hidden"></div></div>`+
+		`<div id=b style="height:50px"></div></div>`, 400, 300)
+	wantPieces(t, p, "b", [][]colPiece{{}, {{10, 50}}})
+}
