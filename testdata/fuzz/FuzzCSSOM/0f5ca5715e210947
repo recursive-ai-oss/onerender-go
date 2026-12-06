@@ -1,0 +1,2 @@
+go test fuzz v1
+string("LCh(0\\V0")

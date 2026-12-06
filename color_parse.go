@@ -58,8 +58,10 @@ func hasContextUnit(s string) bool {
 				i = j
 			}
 		}
+		// A unit is an identifier, which may be spelled with escapes or
+		// non-ASCII characters; anything but an angle unit needs a context.
 		start := i
-		for i < len(s) && isAlpha(s[i]) {
+		for i < len(s) && (isAlpha(s[i]) || s[i] == '\\' || s[i] == '_' || s[i] >= 0x80) {
 			i++
 		}
 		if i > start {
@@ -68,6 +70,8 @@ func hasContextUnit(s string) bool {
 			default:
 				return true
 			}
+		} else if i+1 < len(s) && s[i] == '-' && (isAlpha(s[i+1]) || s[i+1] == '-' || s[i+1] == '\\' || s[i+1] >= 0x80) {
+			return true
 		}
 	}
 	return false

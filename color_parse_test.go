@@ -5,7 +5,7 @@ import "testing"
 // A length unit that needs a context inside a colour function is invalid,
 // not a crash; contexts-free forms still parse.
 func TestParseCSSColorRelativeUnits(t *testing.T) {
-	for _, s := range []string{"lch(0em 0 0)", "lch(0ch 0 0)", "rgb(1rem 0 0)", "lch(1vw 0 0)", "LCh(0Ch ", "rgb(calc(1em) 0 0)", "lch(1e1ex 0 0)"} {
+	for _, s := range []string{"lch(0em 0 0)", "lch(0ch 0 0)", "rgb(1rem 0 0)", "lch(1vw 0 0)", "LCh(0Ch ", "rgb(calc(1em) 0 0)", "lch(1e1ex 0 0)", `LCh(0\V0`, `lch(1\31 0 0)`, "lch(1é 0 0)", "lch(1-x 0 0)", `lch(1\65m 0 0)`} {
 		if _, err := parseCSSColor(s); err == nil {
 			t.Errorf("parseCSSColor(%q) accepted", s)
 		}
