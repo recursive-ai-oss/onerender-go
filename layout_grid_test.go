@@ -164,6 +164,8 @@ func FuzzGridLayout(f *testing.F) {
 	f.Add(`<div style="display:grid;grid-template-columns:1fr 2fr"><div style="display:grid;grid-column:1/3;grid-template-columns:subgrid"><div>a</div><div>b</div></div></div>`, ``, 300.0)
 	f.Add(`<div id=g><div></div><div></div><div></div></div>`, `#g{display:grid;grid-template:'a b' 10px 'c c' 1fr / auto-fill;gap:calc(1px/0)}`, 50.0)
 	f.Add(`<div id=g><div style="grid-area:z"></div></div>`, `#g{display:inline-grid;grid-template-columns:[z-start] repeat(auto-fit,minmax(3px,1fr)) [z-end];grid-auto-flow:dense column}`, 1e6)
+	f.Add(`<div class=g><div class=s><div class=s style="writing-mode:vertical-lr;grid-template-rows:subgrid;grid-template-columns:initial;grid-column:1/span 4"><div style="grid-row:y 5"></div><div style="grid-row:y -5"></div></div></div></div>`, `.g{display:inline-grid;grid-auto-columns:15px}.s{display:grid;grid-template-columns:subgrid repeat(auto-fill,[y]) [z];grid-column:3/span 4}`, 800.0)
+	f.Add(`<div class=g><div class=s><i style="grid-column:-9/-8;grid-row:7">a</i><i style="grid-column:9/span 3">b</i></div></div>`, `.g{display:grid;grid-template-columns:20px 20px 20px;grid-template-rows:subgrid}.s{display:grid;grid-column:2/span 1;grid-template-columns:subgrid;grid-template-rows:subgrid}`, 300.0)
 	f.Fuzz(func(t *testing.T, html, css string, w float64) {
 		if !(w >= 0 && w < 1e9) {
 			return
