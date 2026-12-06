@@ -125,6 +125,9 @@ type Fragmenter struct {
 	nextForced []int32   // index of the first forced point at or after i
 	prevL0     []int32   // index of the last level-0 point at or before i
 	prevL1     []int32   // index of the last level 0 or 1 point at or before i
+	// unbreakable is the block size of the tallest line or monolithic box of
+	// a columns strip, which no column can be shorter than.
+	unbreakable float64
 
 	// root and maxDepth say what the strip is, so a break that makes a
 	// box's remaining size shorter can cut a new strip from it.
@@ -385,6 +388,9 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 		stack = stack[:len(stack)-1]
 		f, y0 := cur.f, cur.y0
 		if cur.depth >= maxDepth || isMonolithicIn(f, kind) && f != root {
+			if kind == FragmentColumns && !cur.abs && f.H > 0 && f.Box != nil && !f.Box.OutOfFlow && !f.Box.Style.isMulticol() {
+				fr.unbreakable = math.Max(fr.unbreakable, f.H)
+			}
 			if kind == FragmentPages && !cur.abs && f.H > 0 && f != root {
 				fr.spans = append(fr.spans, span{y0, y0 + math.Max(f.H, subtreeReach(f, maxDepth))})
 			}
@@ -405,6 +411,9 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 			}
 			for _, c := range lines {
 				inflowEnd = math.Max(inflowEnd, y0+c.Y+c.H)
+				if kind == FragmentColumns {
+					fr.unbreakable = math.Max(fr.unbreakable, c.H)
+				}
 			}
 		}
 		if f.pagedRows {
@@ -1603,6 +1612,8 @@ func (fr *Fragmenter) balanceFrom(start float64, n int, limit float64, rulesFirs
 	// The first guess shares the whole strip, trailing margin included, among
 	// the columns (observed in browsers); the fit test ignores that margin.
 	loU := math.Ceil((length + fr.trail) / float64(n) / unit)
+	// No column is shorter than the tallest line or monolithic box.
+	loU = math.Max(loU, math.Ceil(math.Min(fr.unbreakable, limit)/unit))
 	if loU*unit > limit {
 		return limit
 	}
