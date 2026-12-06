@@ -29,6 +29,7 @@ import (
 	"time"
 
 	"recursiveai.org/go/onefont"
+	"recursiveai.org/go/onehtml/encoding"
 	"recursiveai.org/go/onerender"
 	_ "recursiveai.org/go/onerender/defaultfonts"
 	_ "recursiveai.org/go/onerender/fonts/cjk"
@@ -280,12 +281,19 @@ func (r *renderer) draw(p string, print bool) bool {
 // render draws one document and returns the PNG files by name suffix.
 func (r *renderer) render(ctx context.Context, p string, print bool) (map[string][]byte, error) {
 	urlPath := "/" + p
-	data, h, ok := r.env.serve(urlPath, "")
-	if !ok {
-		return nil, fmt.Errorf("file not found")
+	var html string
+	docEnc := encoding.UTF8
+	if p == "about:blank" {
+		// A reference may be the empty page.
+		urlPath = "/blank.html"
+	} else {
+		data, h, ok := r.env.serve(urlPath, "")
+		if !ok {
+			return nil, fmt.Errorf("file not found")
+		}
+		xml := strings.HasSuffix(p, ".xht") || strings.HasSuffix(p, ".xhtml")
+		html, docEnc = decodeDocument(data, h, xml)
 	}
-	xml := strings.HasSuffix(p, ".xht") || strings.HasSuffix(p, ".xhtml")
-	html, docEnc := decodeDocument(data, h, xml)
 	fonts := onerender.NewRegisteredFonts()
 	fonts.SetSystemFonts(sysFonts{r})
 	opts := render.Options{

@@ -219,3 +219,16 @@ func TestExtraFontsAreSystemFontsByFamilyName(t *testing.T) {
 		t.Errorf("Ahem: %d files", len(got))
 	}
 }
+
+func TestAboutBlankIsAnEmptyPage(t *testing.T) {
+	r := newSuite(t, map[string]string{"common/blank.html": "<!doctype html>"})
+	for _, p := range []string{"about:blank", "common/blank.html"} {
+		if !r.draw(p, false) {
+			t.Fatal(readFile(r.base(p + ".err")))
+		}
+		w, h, at := readPNG(t, r.base(p+".png"))
+		if w != 800 || h != 600 || at(400, 300) != [3]uint8{255, 255, 255} {
+			t.Errorf("%s: %dx%d, centre %v", p, w, h, at(400, 300))
+		}
+	}
+}
