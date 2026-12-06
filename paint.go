@@ -1026,21 +1026,26 @@ func (q *painter) clipScope(parent *scopeNode, f *Fragment, x, y float64) *scope
 			// side the horizontal radius sits on, and the one the vertical does.
 			sides := [4][2]int{{3, 0}, {1, 0}, {1, 2}, {3, 2}}
 			for i, sd := range sides {
-				ih, iv := in[sd[0]]-m, in[sd[1]]-m
 				rw, rh := rb[2*i], rb[2*i+1]
 				rad[2*i], rad[2*i+1] = 0, 0
 				if !(rw > 0 && rh > 0) {
 					continue
 				}
-				aw, ah := outsetAdjustedRadius(f.W, f.H, rw, rh, math.Max(-ih, 0), math.Max(-iv, 0))
-				rad[2*i], rad[2*i+1] = rw-ih, rh-iv
-				if ih < 0 {
-					rad[2*i] = aw
+				// The clip edge is inside the border edge on this axis: the
+				// radius is just smaller. Outside it, the radius of the chosen
+				// box grows by the outset-adjusted rule.
+				bw, bh := math.Max(rw-in[sd[0]], 0), math.Max(rh-in[sd[1]], 0)
+				aw, ah := bw, bh
+				if bw > 0 && bh > 0 && m > 0 {
+					aw, ah = outsetAdjustedRadius(box.W, box.H, bw, bh, m, m)
 				}
-				if iv < 0 {
-					rad[2*i+1] = ah
+				if ih := in[sd[0]] - m; ih >= 0 {
+					aw = math.Max(rw-ih, 0)
 				}
-				rad[2*i], rad[2*i+1] = math.Max(rad[2*i], 0), math.Max(rad[2*i+1], 0)
+				if iv := in[sd[1]] - m; iv >= 0 {
+					ah = math.Max(rh-iv, 0)
+				}
+				rad[2*i], rad[2*i+1] = aw, ah
 			}
 		}
 	}
