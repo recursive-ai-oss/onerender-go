@@ -37,7 +37,9 @@ func TestSVGNaturalDimensions(t *testing.T) {
 		{"not svg", `<html/>`, naturalDims{}},
 	}
 	for _, c := range cases {
-		if got := svgNatural([]byte(c.doc)); got != c.want {
+		got := svgNatural([]byte(c.doc))
+		got.vbW, got.vbH = 0, 0 // the viewBox size is internal
+		if got != c.want {
 			t.Errorf("%s: got %+v, want %+v", c.name, got, c.want)
 		}
 	}

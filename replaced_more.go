@@ -169,19 +169,6 @@ func (p *Page) replacedInfoOf(id NodeID) *replacedInfo {
 	return info
 }
 
-// attrPx reads a length attribute as px; percentages and other units give
-// ok false.
-func attrPx(v string) (float64, bool) {
-	l, ok := ParseLength(trimSpace(v))
-	if !ok || l.Kind != LengthPx || l.Px < 0 {
-		if f, err := strconv.ParseFloat(trimSpace(v), 64); err == nil && f >= 0 {
-			return f, true
-		}
-		return 0, false
-	}
-	return l.Px, true
-}
-
 func (p *Page) svgInfo(id NodeID) *replacedInfo {
 	t := p.tree
 	var n naturalDims
