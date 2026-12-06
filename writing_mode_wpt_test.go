@@ -83,3 +83,17 @@ func TestOrthogonalPercentageInlineSizeFallsBackToViewport(t *testing.T) {
 		t.Errorf("a height %v, want 310 (half of the 600px viewport plus the borders)", r.H)
 	}
 }
+
+// In a vertical line with mixed orientation the dominant baseline is central:
+// an inline box of another font size, and the last line of an inline-block,
+// are centred on the line, not lined up by their alphabetic baselines.
+func TestVerticalLineCentralBaseline(t *testing.T) {
+	p := newTestPage(t, `<body style="margin:0"><div id=d style="font:60px/1 Ahem;writing-mode:vertical-rl">A<span id=s style="font-size:30px">O</span><div id=ib style="display:inline-block;font-size:120px"><span style="display:block">F</span><span id=l style="display:block">L</span></div><span id=s2 style="font-size:30px">O</span></div></body>`, 800, 600)
+	centre := func(id string) float64 { r := rectOf(t, p, id); return r.X + r.W/2 }
+	if a, b := centre("s"), centre("l"); a != b {
+		t.Errorf("small inline box centre %v, last line of the inline-block %v: want equal", a, b)
+	}
+	if a, b := centre("s2"), centre("l"); a != b {
+		t.Errorf("small inline box after the inline-block centre %v, last line %v: want equal", a, b)
+	}
+}

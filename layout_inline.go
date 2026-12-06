@@ -639,7 +639,7 @@ func (c *layoutCtx) layoutAtomic(b *Box, it *item, in inlineIn) {
 	// A replaced box has no baseline either, so in a vertical line it is
 	// centred on the central baseline too (CSS Writing Modes 4 section 4.1;
 	// observed in browsers for images).
-	it.central, it.ownCentral = synth && mixed && (cc2 != nil || b.Kind == BoxReplaced), !synth && mixed && cc2 != nil && b.Kind != BoxReplaced
+	it.central, it.ownCentral = synth && mixed && (cc2 != nil || b.Kind == BoxReplaced), !synth && mixed && b.Kind != BoxReplaced
 }
 
 // imageInputBaseline is where an image input without a picture and with
