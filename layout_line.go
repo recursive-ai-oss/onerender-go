@@ -703,6 +703,9 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		if it.st != nil && it.st != it.box.Style && it.st.Color != it.box.Style.Color {
 			f.textColor, f.hasTextColor = it.st.Color, true
 		}
+		if it.st != nil && it.st != it.box.Style {
+			f.textSt = it.st
+		}
 		f.absX = x
 		f.W = wd
 		tm := c.metricsFor(it.st)

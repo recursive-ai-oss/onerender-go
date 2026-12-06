@@ -28,7 +28,11 @@ func (q *painter) paintTextLine(op *paintOp) {
 	if skipVisible(st) {
 		return
 	}
-	met := q.p.fonts.resolve(st).metrics(st.FontSize)
+	mst := st
+	if f.textSt != nil {
+		mst = f.textSt
+	}
+	met := q.p.fonts.resolve(mst).metrics(mst.FontSize)
 	base := op.y + met.ascent
 	l := q.l
 	node := f.Node

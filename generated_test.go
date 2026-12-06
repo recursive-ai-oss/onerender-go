@@ -267,3 +267,52 @@ const incSheetGenerated = `.c0::before{content:counter(k) ". "}.c1::after{conten
 func TestIncrementalGenerated(t *testing.T) {
 	incrementalMode(t, 7000, true, incMode{extra: incGenerated, sheet: incSheetGenerated})
 }
+
+func TestFirstLetterLenPunctuation(t *testing.T) {
+	// CSS Pseudo-Elements 4 section 3.2: punctuation on both sides of the
+	// letter, but an opening bracket or a dash after it starts the next word.
+	for in, want := range map[string]string{
+		"T)est": "T)", ")T)est": ")T)", "\"Hi.\" x": "\"H", "T est": "T", "A.": "A.",
+		"T(rail": "T", "T–rail": "T", "–Test": "–T", "_T_est": "_T_",
+		"« T »est": "« T", "T .est": "T .", "T est": "T",
+	} {
+		if got := firstLetterLen([]byte(in)); got != len(want) {
+			t.Errorf("firstLetterLen(%q) = %q, want %q", in, in[:got], want)
+		}
+	}
+}
+
+func TestFirstLetterPunctuationMatchesSpan(t *testing.T) {
+	// CSS Pseudo-Elements 4 section 3.2: the letter and the punctuation on
+	// both sides of it lay out like an inline box wrapped around them.
+	p := newTestPage(t, `<style>body{margin:0;font:16px "Liberation Serif"}
+#a::first-letter,#b span{font-size:36px;line-height:2}</style>
+<div id=a>)T)est</div><div id=b><span>)T)</span>est</div>`, 800, 600)
+	a := p.TextRects(textChild(t, p, "a"))
+	b := p.TextRects(textChild(t, p, "b"))
+	ra, rb := rectOf(t, p, "a"), rectOf(t, p, "b")
+	_, _ = a, b
+	l := NewDisplayList()
+	if err := p.Paint(l, PaintOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	var runs []Rect
+	for _, it := range l.All() {
+		if it.Kind == ItemGlyphRun {
+			runs = append(runs, it.Root)
+		}
+	}
+	if len(runs) != 4 {
+		t.Fatalf("%d glyph runs, want 4", len(runs))
+	}
+	for k := 0; k < 2; k++ {
+		want := runs[2+k]
+		want.Y -= rb.Y
+		if runs[k] != want {
+			t.Errorf("run %d = %v, want %v as drawn inside the inline box", k, runs[k], want)
+		}
+	}
+	if ra.H != rb.H {
+		t.Errorf("heights %v and %v differ", ra.H, rb.H)
+	}
+}
