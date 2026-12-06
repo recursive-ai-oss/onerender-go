@@ -295,14 +295,21 @@ func (p *Page) styleFrom(n onehtml.Node, cs *onehtml.ComputedStyle, parent NodeI
 	}
 	fixWebkitAlign(st, cs, ps, p.styles, n)
 	if st.TextAlign == TextAlignMatchParent {
-		// match-parent is the parent's alignment. Browsers keep start and end
-		// as they are, so they follow this element's own direction (observed in
-		// browsers; CSS Text 3 section 7.1 would convert them with the
-		// parent's). Resolving it here makes the child restyle when the
-		// parent's alignment changes.
+		// match-parent is the parent's alignment; start and end are resolved
+		// against the parent's direction, so they swap when this element's
+		// direction differs (CSS Text 3 section 7.1). Resolving it here makes
+		// the child restyle when the parent's alignment changes.
 		st.TextAlign = TextAlignStart
 		if ps != nil && ps.TextAlign != TextAlignAuto {
 			st.TextAlign = ps.TextAlign
+			if ps.Direction != st.Direction {
+				switch st.TextAlign {
+				case TextAlignStart:
+					st.TextAlign = TextAlignEnd
+				case TextAlignEnd:
+					st.TextAlign = TextAlignStart
+				}
+			}
 		}
 	}
 	p.attachFirstStyles(st, n)
