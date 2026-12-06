@@ -576,7 +576,17 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 		}
 		// Room below the last child (class C) and empty boxes.
 		if len(blocks) == 0 && len(lines) == 0 && f != root && f.H > 0 && !cur.abs {
-			fr.rooms = append(fr.rooms, room{y0, y0 + f.H, cur.avoid})
+			lo, hi := y0, y0+f.H
+			if kind == FragmentColumns && !f.Box.Style.BoxDecorationClone {
+				// A break never falls inside a border (CSS Fragmentation 3
+				// section 5.1; observed in browsers).
+				bt, _ := fragBlockBorder(f, true, wm)
+				bb, _ := fragBlockBorder(f, false, wm)
+				lo, hi = lo+bt, hi-bb
+			}
+			if hi > lo {
+				fr.rooms = append(fr.rooms, room{lo, hi, cur.avoid})
+			}
 		} else {
 			bottom := math.Inf(-1)
 			for _, c := range blocks {
@@ -601,7 +611,14 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 				}
 			}
 			if !math.IsInf(bottom, -1) && f.H-bottom > fragEps && f != root {
-				fr.rooms = append(fr.rooms, room{y0 + bottom, y0 + f.H, cur.avoid})
+				hi := y0 + f.H
+				if kind == FragmentColumns && !f.Box.Style.BoxDecorationClone {
+					bb, _ := fragBlockBorder(f, false, wm)
+					hi -= bb
+				}
+				if hi > y0+bottom {
+					fr.rooms = append(fr.rooms, room{y0 + bottom, hi, cur.avoid})
+				}
 			}
 		}
 		for i := len(blocks) - 1; i >= 0; i-- {
