@@ -572,7 +572,7 @@ func (c *layoutCtx) retargetPending(before []int, root, holder *Fragment, cuts [
 					ci = j
 				}
 			}
-			if ci > 0 && sy < cuts[ci].Start+fragEps && !cuts[ci-1].Forced && cuts[ci-1].End-cuts[ci-1].Start < colH-fragEps {
+			if ci > 0 && sy < cuts[ci].Start+fragEps && cuts[ci-1].End-cuts[ci-1].Start < colH-fragEps {
 				// A box whose static position is a break that ended its
 				// column early stays at the end of that column: only what
 				// follows moves on (CSS Fragmentation 3 section 4.4).

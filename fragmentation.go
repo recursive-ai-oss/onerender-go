@@ -632,9 +632,10 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 				}
 			}
 		}
+		lineAvoid := rowLineAvoid(f, blocks, kind)
 		for i := len(blocks) - 1; i >= 0; i-- {
 			c := blocks[i]
-			stack = append(stack, frame{c, y0 + c.Y, cur.avoid || isAvoidInside(c, kind), cur.depth + 1, cur.abs})
+			stack = append(stack, frame{c, y0 + c.Y, cur.avoid || isAvoidInside(c, kind) || lineAvoid != nil && lineAvoid[i], cur.depth + 1, cur.abs})
 		}
 		if kind == FragmentPages {
 			// An absolutely positioned box is fragmented along with the pages
@@ -743,6 +744,16 @@ func (fr *Fragmenter) SliceConsumed(size func(i int) float64, maxN int) ([]Cut, 
 	}
 }
 
+// setBlockSize reports whether a box's block size comes from its style rather
+// than its content: a height, or a max-height that the content ran into.
+func setBlockSize(c *Fragment) bool {
+	st := c.Box.Style
+	if st.Height.Kind != LengthAuto {
+		return true
+	}
+	return st.MaxHeight.Kind == LengthPx && c.H >= st.MaxHeight.Px-fragEps
+}
+
 // consumedShift cuts a strip anew for a break at y that leaves d of its
 // fragmentainer unused inside a box with a set block size: that box ends
 // where it has room left and everything below moves up. It reports false
@@ -778,7 +789,7 @@ func consumedShift(root *Fragment, y, d float64, maxDepth int) (*Fragment, bool)
 		path = append(path, step{f, next})
 		top += c.Y
 		f = c
-		if c.Box.Style.Height.Kind != LengthAuto && !isMonolithicIn(c, FragmentColumns) {
+		if setBlockSize(c) && !isMonolithicIn(c, FragmentColumns) {
 			best, bestDepth = c, len(path)
 		}
 	}
@@ -948,6 +959,31 @@ func unitEdgeValue(frags []*Fragment, first bool, kind FragmentationKind, frame 
 		}
 	}
 	return val
+}
+
+// rowLineAvoid says, for each item of a row flex container that columns
+// break, whether its line must not be broken: a line moves as a whole when any
+// item on it may not break inside (CSS Flexbox 1 section 12). It is nil for
+// anything else.
+func rowLineAvoid(f *Fragment, blocks []*Fragment, kind FragmentationKind) []bool {
+	if kind != FragmentColumns || len(blocks) < 2 || flexRowOf(f) == nil {
+		return nil
+	}
+	var out []bool
+	for _, c := range blocks {
+		if !isAvoidInside(c, kind) {
+			continue
+		}
+		if out == nil {
+			out = make([]bool, len(blocks))
+		}
+		for j, o := range blocks {
+			if math.Abs(o.Y-c.Y) < fragEps {
+				out[j] = true
+			}
+		}
+	}
+	return out
 }
 
 // lineSwap reports whether the lines of a row flex container stack bottom to
