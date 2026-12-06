@@ -156,7 +156,11 @@ func (c *layoutCtx) placeAbs(pd pendingPos, cbFrag *Fragment, cb Rect, cbDir Dir
 	// Vertical stretch.
 	if st.Height.Kind == LengthStretch && b.Kind != BoxReplaced {
 		// stretch fills the containing block between the insets that are set.
-		fixed := cbH - tv - bv - e.mt - e.mb
+		top := tv
+		if tAuto && bAuto {
+			top = staticY - cb.Y // the space starts at the static position
+		}
+		fixed := cbH - top - bv - e.mt - e.mb
 		fin.hasFixedH, fin.fixedH = true, math.Max(0, fixed)
 	} else if st.Height.Kind == LengthAuto && !tAuto && !bAuto && b.Kind != BoxReplaced {
 		fixed := cbH - tv - bv - e.mt - e.mb
@@ -204,6 +208,13 @@ func (c *layoutCtx) placeAbs(pd pendingPos, cbFrag *Fragment, cb Rect, cbDir Dir
 		// smaller side (observed in browsers).
 		mid := staticY + pd.sy.size/2 - cb.Y
 		fin.cbH = math.Max(0, 2*math.Min(mid, cbH-mid))
+	}
+	if b.Kind == BoxReplaced && st.Height.Kind == LengthStretch {
+		top := tv
+		if tAuto && bAuto {
+			top = staticY - cb.Y
+		}
+		fin.cbH = math.Max(0, cbH-top-bv-e.mt-e.mb)
 	}
 	var out blockOut
 	if b.Kind == BoxReplaced {

@@ -198,10 +198,15 @@ func (c *layoutCtx) replacedSize(b *Box, e *edgeSet, cbW, cbH float64, cbHDef bo
 	var sw, sh float64
 	hasW, hasH := false, false
 	swl, shl := c.p.replacedSpecified(b, c.frame.Vertical())
-	if v, ok := c.specifiedSizeW(swl, cbW, cbW >= 0); ok {
+	if swl.Kind == LengthStretch && cbW >= 0 {
+		// The margin box fills the containing block (CSS Sizing 4 section 4.1).
+		sw, hasW = math.Max(0, cbW-e.ml-e.mr-bpH), true
+	} else if v, ok := c.specifiedSizeW(swl, cbW, cbW >= 0); ok {
 		sw, hasW = contentFromSpecified(v, st, bpH), true
 	}
-	if v, ok := c.specifiedSize(shl, cbH, cbHDef); ok {
+	if shl.Kind == LengthStretch && cbHDef {
+		sh, hasH = math.Max(0, cbH-bpV), true
+	} else if v, ok := c.specifiedSize(shl, cbH, cbHDef); ok {
 		sh, hasH = contentFromSpecified(v, st, bpV), true
 	}
 	ratio := info.ratio
