@@ -260,3 +260,17 @@ func TestMulticolBalanceKeepsTallestUnbreakableBox(t *testing.T) {
 		t.Errorf("column height %v, want 100", h)
 	}
 }
+
+// A shrink-to-fit multi-column container is as wide as its columns side by
+// side, and a size-contained one still holds its gaps (CSS Multi-column 1
+// section 3.4).
+func TestMulticolShrinkToFitWidthHoldsAllColumns(t *testing.T) {
+	p := regressPage(t, `<div id=m style="position:absolute;columns:3;column-gap:10px"><div style="width:40px;height:20px"></div></div>`+
+		`<div id=c style="position:absolute;columns:3;column-gap:10px;contain:size"><div style="width:40px;height:20px"></div></div>`, 400, 300)
+	for id, want := range map[string]float64{"m": 140, "c": 20} {
+		r := p.Rects(byID(t, p, id))
+		if len(r) == 0 || !near(r[0].W, want) {
+			t.Errorf("%s: rects %v, want width %v", id, r, want)
+		}
+	}
+}
