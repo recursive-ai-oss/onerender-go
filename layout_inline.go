@@ -328,7 +328,7 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 		case ch.Kind == BoxText:
 			st := styleOf(ch.Style)
 			pl0, ps0 := prevLetter, prevSpace
-			txt := applyTransform(ch.Text, st.TextTransform, &prevLetter)
+			txt := applyTransform(ch.Text, st, &prevLetter)
 			start := len(pa.ps)
 			pa.ps = collapseText(pa.ps, txt, st.Collapse, &prevSpace)
 			if len(pa.ps) > start {
@@ -464,6 +464,16 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 			if st.NoWrap && !it.wbr {
 				for o := it.s + 1; o <= it.e && o < len(pa.brk); o++ {
 					pa.brk[o] &^= 1
+				}
+			}
+			if st.Collapse == WhiteSpaceCollapsePreserve && !st.NoWrap {
+				// A run of preserved spaces and tabs can only be broken
+				// after its end, not between or after each tab (CSS Text 3
+				// section 5.1).
+				for o := it.s + 1; o < it.e && o < len(pa.ps); o++ {
+					if (pa.ps[o-1] == '\t' || pa.ps[o-1] == ' ') && (pa.ps[o] == ' ' || pa.ps[o] == '\t') && pa.brk[o]&2 == 0 {
+						pa.brk[o] &^= 1
+					}
 				}
 			}
 			if st.Collapse == WhiteSpaceCollapseBreakSpaces && !st.NoWrap {
@@ -1188,14 +1198,33 @@ func (c *layoutCtx) fillLine(pa *para, i int, avail float64, openStack []int) (e
 	commitW := 0.0
 	pendW := 0.0
 	pendTrail := 0.0
+	// commitTrail is the hanging part at the end of what is committed. A
+	// chunk that only hangs (ideographic spaces after the line's text) adds
+	// nothing to the width however many of them follow (CSS Text 3 section
+	// 4.1.3).
+	commitTrail := 0.0
 	k := i
 	fits := func(w float64) bool { return w <= avail+1e-6 }
+	need := func() float64 {
+		if pendW > 0 && pendTrail >= pendW-1e-9 && commitIdx > i {
+			return commitW - commitTrail
+		}
+		return commitW + pendW - pendTrail
+	}
+	commit := func() {
+		if pendW > 0 && pendTrail >= pendW-1e-9 {
+			commitTrail += pendTrail
+		} else {
+			commitTrail = pendTrail
+		}
+	}
 	lineHas := func() bool { return commitIdx > i }
 	for k < n {
 		a := &pa.atoms[k]
 		if a.breakBefore && k > commitIdx {
 			// chunk [commitIdx, k) is complete
-			if fits(commitW + pendW - pendTrail) {
+			if fits(need()) {
+				commit()
 				commitIdx = k
 				commitW += pendW
 				pendW, pendTrail = 0, 0
@@ -1244,7 +1273,7 @@ func (c *layoutCtx) fillLine(pa *para, i int, avail float64, openStack []int) (e
 				if a.hangIdeo {
 					pendTrail += a.trail
 				}
-				if a.hang >= a.w-1e-9 {
+				if a.hang >= a.w-1e-9 || a.hangIdeo && pendTrail >= a.w-1e-9 {
 					pendTrail += prevTrail
 				}
 			}
@@ -1258,14 +1287,14 @@ func (c *layoutCtx) fillLine(pa *para, i int, avail float64, openStack []int) (e
 		if a.kind == aBreak {
 			// The words before a forced break still have to fit: those after
 			// the last break opportunity move to the next line.
-			if lineHas() && !fits(commitW+pendW-pendTrail) {
+			if lineHas() && !fits(need()) {
 				return commitIdx, false, c.trimmed(pa, i, commitIdx, commitW)
 			}
 			return k, true, c.trimmed(pa, i, k, commitW+pendW)
 		}
 		if a.kind == aText && a.e <= len(pa.ps) && a.e > a.s && pa.ps[a.e-1] == '\n' && pa.brk[a.e]&2 != 0 {
 			// The word before a preserved line break still has to fit.
-			if lineHas() && !fits(commitW+pendW-pendTrail) {
+			if lineHas() && !fits(need()) {
 				return commitIdx, false, c.trimmed(pa, i, commitIdx, commitW)
 			}
 			return k, true, c.trimmed(pa, i, k, commitW+pendW)
@@ -1273,7 +1302,7 @@ func (c *layoutCtx) fillLine(pa *para, i int, avail float64, openStack []int) (e
 	}
 	// the last chunk
 	if commitIdx < n {
-		if fits(commitW+pendW-pendTrail) || !lineHas() && !c.allowOverflowBreak(pa, commitIdx, n) {
+		if fits(need()) || !lineHas() && !c.allowOverflowBreak(pa, commitIdx, n) {
 			return n, false, c.trimmed(pa, i, n, commitW+pendW)
 		}
 		if lineHas() {

@@ -286,7 +286,7 @@ func eqStyle(a, b *Style) bool {
 	if a.Hyphens != b.Hyphens {
 		return false
 	}
-	if a.TextTransform != b.TextTransform {
+	if a.TextTransform != b.TextTransform || a.TextFullWidth != b.TextFullWidth || a.TextFullSizeKana != b.TextFullSizeKana {
 		return false
 	}
 	if a.TabSize != b.TabSize {

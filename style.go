@@ -552,21 +552,24 @@ type Style struct {
 	// WebkitOwn is set when the box itself sets that keyword; only then does
 	// it move its block-level children (observed in browsers: a table inside
 	// a centred cell is centred, an image inside a table nested in it is not).
-	WebkitOwn            bool
-	TextAlignLast        TextAlign
-	TextJustifyNone      bool // text-justify: none turns justification off (inherited)
-	Collapse             WhiteSpaceCollapse
-	NoWrap               bool // text-wrap-mode: nowrap
-	OverflowWrap         OverflowWrap
-	WordBreak            WordBreak
-	LineBreakAnywhere    bool
-	LineBreak            LineBreak
-	Hyphens              Hyphens
-	TextTransform        TextTransform
-	TabSize              float64 // px per tab stop when TabSizeIsLength, else spaces
-	TabSizeIsLength      bool
-	VerticalAlign        VerticalAlign
-	TextOverflowEllipsis bool
+	WebkitOwn         bool
+	TextAlignLast     TextAlign
+	TextJustifyNone   bool // text-justify: none turns justification off (inherited)
+	Collapse          WhiteSpaceCollapse
+	NoWrap            bool // text-wrap-mode: nowrap
+	OverflowWrap      OverflowWrap
+	WordBreak         WordBreak
+	LineBreakAnywhere bool
+	LineBreak         LineBreak
+	Hyphens           Hyphens
+	TextTransform     TextTransform
+	// TextFullWidth and TextFullSizeKana are the full-width and
+	// full-size-kana parts of text-transform.
+	TextFullWidth, TextFullSizeKana bool
+	TabSize                         float64 // px per tab stop when TabSizeIsLength, else spaces
+	TabSizeIsLength                 bool
+	VerticalAlign                   VerticalAlign
+	TextOverflowEllipsis            bool
 
 	// Transform is the specified transform list text, "none" as "". Origin
 	// holds transform-origin.
@@ -733,7 +736,7 @@ func (s *Style) InheritFrom(p *Style) {
 	s.TextAlign, s.TextAlignLast, s.TextJustifyNone = p.TextAlign, p.TextAlignLast, p.TextJustifyNone
 	s.Collapse, s.NoWrap, s.OverflowWrap, s.WordBreak, s.LineBreakAnywhere = p.Collapse, p.NoWrap, p.OverflowWrap, p.WordBreak, p.LineBreakAnywhere
 	s.LineBreak = p.LineBreak
-	s.Hyphens, s.TextTransform, s.TabSize, s.TabSizeIsLength = p.Hyphens, p.TextTransform, p.TabSize, p.TabSizeIsLength
+	s.Hyphens, s.TextTransform, s.TextFullWidth, s.TextFullSizeKana, s.TabSize, s.TabSizeIsLength = p.Hyphens, p.TextTransform, p.TextFullWidth, p.TextFullSizeKana, p.TabSize, p.TabSizeIsLength
 	s.ListStylePosition, s.ListStyleType = p.ListStylePosition, p.ListStyleType
 	s.ListStyleImage, s.Quotes = p.ListStyleImage, p.Quotes
 	s.Orphans, s.Widows = p.Orphans, p.Widows

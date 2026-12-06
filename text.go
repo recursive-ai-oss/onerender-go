@@ -91,17 +91,79 @@ func asciiLower(s string) string {
 	return s
 }
 
-// applyTransform applies text-transform (CSS Text 3 section 2.1); every
-// output byte range maps back to its source character by the caller only
-// through the transformed string.
-func applyTransform(s string, t TextTransform, prevLetter *bool) string {
-	return applyTransformMap(s, t, prevLetter, nil)
+// applyTransform applies text-transform (CSS Text 3 section 2.1) of a style
+// to s; every output byte range maps back to its source character by the
+// caller only through the transformed string.
+func applyTransform(s string, st *Style, prevLetter *bool) string {
+	return transformText(s, xformOf(st), prevLetter, nil)
 }
 
-// applyTransformMap is applyTransform that also appends, for every output
-// byte, the byte offset in s of the character it came from.
+// applyTransformMap is applyTransform with a case transform alone; it also
+// appends, for every output byte, the byte offset in s of the character it
+// came from.
 func applyTransformMap(s string, t TextTransform, prevLetter *bool, m *[]int32) string {
-	if t == TextTransformNone {
+	return transformText(s, xform{t: t}, prevLetter, m)
+}
+
+// xform is what text-transform asks of a text: the case change, the width
+// forms and the language whose casing rules apply.
+type xform struct {
+	t     TextTransform
+	forms uint8
+	lang  uint8
+}
+
+const (
+	formFullWidth uint8 = 1 << iota
+	formFullSizeKana
+)
+
+// The languages whose casing differs from the default (Unicode
+// SpecialCasing.txt and CSS Text 3 section 2.1).
+const (
+	xlangNone uint8 = iota
+	xlangTurkic
+	xlangDutch
+	xlangGreek
+)
+
+func xformOf(st *Style) xform {
+	x := xform{t: st.TextTransform}
+	if st.TextFullWidth {
+		x.forms |= formFullWidth
+	}
+	if st.TextFullSizeKana {
+		x.forms |= formFullSizeKana
+	}
+	if x.t != TextTransformNone {
+		l := asciiLower(st.Lang)
+		if i := strings.IndexAny(l, "-_"); i >= 0 {
+			rest := l[i+1:]
+			l = l[:i]
+			// An explicit script other than the language's own switches
+			// the language's casing rules off (CSS Text 3 section 2.1).
+			if j := strings.IndexAny(rest, "-_"); j >= 0 {
+				rest = rest[:j]
+			}
+			if len(rest) == 4 && rest != "latn" && rest != "grek" {
+				l = ""
+			}
+		}
+		switch l {
+		case "tr", "az":
+			x.lang = xlangTurkic
+		case "nl":
+			x.lang = xlangDutch
+		case "el":
+			x.lang = xlangGreek
+		}
+	}
+	return x
+}
+
+func transformText(s string, x xform, prevLetter *bool, m *[]int32) string {
+	t := x.t
+	if t == TextTransformNone && x.forms == 0 {
 		if len(s) > 0 {
 			r, _ := utf8.DecodeLastRuneInString(s)
 			*prevLetter = isWordChar(r)
@@ -116,24 +178,77 @@ func applyTransformMap(s string, t TextTransform, prevLetter *bool, m *[]int32) 
 	out := make([]byte, 0, len(s)+4)
 	for si, r := range s {
 		before := len(out)
+		rn := utf8.RuneLen(r)
+		if rn < 1 {
+			rn = 1
+		}
+		next, _ := utf8.DecodeRuneInString(s[min(si+rn, len(s)):])
 		switch t {
 		case TextTransformUppercase:
-			if sp, ok := specialUpper[r]; ok {
-				out = append(out, sp...)
-			} else {
-				out = utf8.AppendRune(out, unicode.ToUpper(r))
+			switch {
+			case x.lang == xlangTurkic && r == 'i':
+				out = utf8.AppendRune(out, 'İ')
+			case x.lang == xlangGreek && r == 'ή' && !*prevLetter && !isWordChar(next):
+				// A lone eta that stands for "or" keeps its accent.
+				out = utf8.AppendRune(out, 'Ή')
+			case x.lang == xlangGreek && greekUpper(r) != r:
+				out = utf8.AppendRune(out, greekUpper(r))
+			case x.lang == xlangGreek && (r == 'ι' || r == 'υ') && greekAccentedBefore(s, si):
+				if r == 'ι' {
+					out = utf8.AppendRune(out, 'Ϊ')
+				} else {
+					out = utf8.AppendRune(out, 'Ϋ')
+				}
+			default:
+				if sp, ok := specialUpper[r]; ok {
+					out = append(out, sp...)
+				} else {
+					out = utf8.AppendRune(out, unicode.ToUpper(r))
+				}
 			}
 			*prevLetter = isWordChar(r)
 		case TextTransformLowercase:
-			out = utf8.AppendRune(out, unicode.ToLower(r))
+			switch {
+			case x.lang == xlangTurkic && r == 'I':
+				if next == 0x307 {
+					out = utf8.AppendRune(out, 'i')
+				} else {
+					out = utf8.AppendRune(out, 'ı')
+				}
+			case x.lang == xlangTurkic && r == 'İ':
+				out = utf8.AppendRune(out, 'i')
+			case r == 'İ':
+				out = append(out, 'i', 0xCC, 0x87) // i + combining dot above
+			case x.lang == xlangTurkic && r == 0x307 && si >= 1 && s[si-1] == 'I':
+				// consumed with the I before it
+			case r == 'Σ':
+				// Final sigma: after a letter and not before one (Unicode
+				// SpecialCasing.txt).
+				if *prevLetter && !unicode.IsLetter(next) {
+					out = utf8.AppendRune(out, 'ς')
+				} else {
+					out = utf8.AppendRune(out, 'σ')
+				}
+			default:
+				out = utf8.AppendRune(out, unicode.ToLower(r))
+			}
 			*prevLetter = isWordChar(r)
 		case TextTransformCapitalize:
-			if !*prevLetter && unicode.IsLetter(r) {
-				if sp, ok := specialTitle[r]; ok {
-					out = append(out, sp...)
-				} else {
-					out = utf8.AppendRune(out, unicode.ToTitle(r))
+			if !*prevLetter && isCaseLetter(r) {
+				switch {
+				case x.lang == xlangDutch && (r == 'i' || r == 'I') && (next == 'j' || next == 'J'):
+					out = utf8.AppendRune(out, 'I')
+				case x.lang == xlangTurkic && r == 'i':
+					out = utf8.AppendRune(out, 'İ')
+				default:
+					if sp, ok := specialTitle[r]; ok {
+						out = append(out, sp...)
+					} else {
+						out = utf8.AppendRune(out, unicode.ToTitle(r))
+					}
 				}
+			} else if x.lang == xlangDutch && (r == 'j' || r == 'J') && si > 0 && (s[si-1] == 'i' || s[si-1] == 'I') && ijTitled(s, si-1, false) {
+				out = utf8.AppendRune(out, 'J')
 			} else {
 				out = utf8.AppendRune(out, r)
 			}
@@ -141,6 +256,9 @@ func applyTransformMap(s string, t TextTransform, prevLetter *bool, m *[]int32) 
 		default:
 			out = utf8.AppendRune(out, r)
 			*prevLetter = isWordChar(r)
+		}
+		if x.forms != 0 {
+			out = applyForms(out, before, x.forms)
 		}
 		if m != nil {
 			for k := before; k < len(out); k++ {
@@ -151,7 +269,191 @@ func applyTransformMap(s string, t TextTransform, prevLetter *bool, m *[]int32) 
 	return string(out)
 }
 
-func isWordChar(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) || unicode.IsMark(r) }
+// ijTitled reports whether the i at s[i] started a word, so that the j after
+// it is titlecased with it (Dutch "ij" digraph).
+func ijTitled(s string, i int, _ bool) bool {
+	if i == 0 {
+		return true
+	}
+	r, _ := utf8.DecodeLastRuneInString(s[:i])
+	return !isWordChar(r)
+}
+
+// isCaseLetter reports the characters capitalize may titlecase: letters and
+// the letter-like numerals (Number Forms such as the small roman numerals).
+func isCaseLetter(r rune) bool { return unicode.IsLetter(r) || unicode.Is(unicode.Nl, r) }
+
+// greekUpper uppercases a Greek letter the way Greek does: the accents on
+// vowels are dropped (CSS Text 3 section 2.1, Unicode SpecialCasing).
+func greekUpper(r rune) rune {
+	switch r {
+	case 'ά', 'Ά':
+		return 'Α'
+	case 'έ', 'Έ':
+		return 'Ε'
+	case 'ή', 'Ή':
+		return 'Η'
+	case 'ί', 'Ί':
+		return 'Ι'
+	case 'ό', 'Ό':
+		return 'Ο'
+	case 'ύ', 'Ύ':
+		return 'Υ'
+	case 'ώ', 'Ώ':
+		return 'Ω'
+	case 'ΐ':
+		return 'Ϊ'
+	case 'ΰ':
+		return 'Ϋ'
+	case 'ϊ':
+		return 'Ϊ'
+	case 'ϋ':
+		return 'Ϋ'
+	}
+	return r
+}
+
+// greekDiphthongFirst reports whether r, accented, followed by next forms a
+// diphthong whose second letter takes the dialytika when uppercased.
+func greekDiphthongFirst(r, next rune) bool {
+	switch r {
+	case 'ά', 'έ', 'ό', 'ύ':
+		return next == 'ι' || next == 'υ' && r != 'ύ'
+	}
+	return false
+}
+
+// greekAccentedBefore reports whether the letter before s[i] is an accented
+// first vowel of a diphthong that ends at s[i].
+func greekAccentedBefore(s string, i int) bool {
+	p, _ := utf8.DecodeLastRuneInString(s[:i])
+	n, _ := utf8.DecodeRuneInString(s[i:])
+	return greekDiphthongFirst(p, n)
+}
+
+// applyForms converts the character just appended to out (from before) to
+// its full-width or full-size-kana form (CSS Text 3 section 2.1).
+func applyForms(out []byte, before int, f uint8) []byte {
+	tmp := string(out[before:])
+	out = out[:before]
+	for _, r := range tmp {
+		if f&formFullSizeKana != 0 {
+			r = fullSizeKana(r)
+		}
+		if f&formFullWidth != 0 {
+			out = append(out, fullWidthOf(r)...)
+		} else {
+			out = utf8.AppendRune(out, r)
+		}
+	}
+	return out
+}
+
+// fullWidthOf returns the fullwidth form of r as a string (the halfwidth
+// voicing marks stay combining marks), or r itself when it has none.
+func fullWidthOf(r rune) string {
+	switch {
+	case r == ' ':
+		return "\u3000"
+	case r >= '!' && r <= '~':
+		return string(r - '!' + 0xFF01)
+	}
+	switch r {
+	case 0xA2:
+		return "\uFFE0"
+	case 0xA3:
+		return "\uFFE1"
+	case 0xA5:
+		return "\uFFE5"
+	case 0xA6:
+		return "\uFFE4"
+	case 0xAC:
+		return "\uFFE2"
+	case 0xAF:
+		return "\uFFE3"
+	case 0x20A9:
+		return "\uFFE6"
+	case 0xFF9E:
+		return "\u3099"
+	case 0xFF9F:
+		return "\u309A"
+	}
+	if r >= 0xFF61 && r <= 0xFF9D {
+		return string(halfKatakana[r-0xFF61])
+	}
+	if r >= 0xFFE8 && r <= 0xFFEE {
+		return string([]rune{0x2502, 0x2190, 0x2191, 0x2192, 0x2193, 0x25A0, 0x25CB}[r-0xFFE8])
+	}
+	return string(r)
+}
+
+// halfKatakana lists the fullwidth forms of U+FF61 to U+FF9D.
+var halfKatakana = [...]rune{
+	0x3002, 0x300C, 0x300D, 0x3001, 0x30FB, 0x30F2, 0x30A1, 0x30A3, 0x30A5, 0x30A7, 0x30A9, 0x30E3, 0x30E5, 0x30E7, 0x30C3,
+	0x30FC, 0x30A2, 0x30A4, 0x30A6, 0x30A8, 0x30AA, 0x30AB, 0x30AD, 0x30AF, 0x30B1, 0x30B3, 0x30B5, 0x30B7, 0x30B9, 0x30BB,
+	0x30BD, 0x30BF, 0x30C1, 0x30C4, 0x30C6, 0x30C8, 0x30CA, 0x30CB, 0x30CC, 0x30CD, 0x30CE, 0x30CF, 0x30D2, 0x30D5, 0x30D8,
+	0x30DB, 0x30DE, 0x30DF, 0x30E0, 0x30E1, 0x30E2, 0x30E4, 0x30E6, 0x30E8, 0x30E9, 0x30EA, 0x30EB, 0x30EC, 0x30ED, 0x30EF,
+	0x30F3,
+}
+
+// fullSizeKana returns the full-size kana of a small one (CSS Text 3 section
+// 2.1, full-size-kana).
+func fullSizeKana(r rune) rune {
+	switch {
+	case r >= 0x3041 && r <= 0x3049 && r%2 == 1, r == 0x3083 || r == 0x3085 || r == 0x3087,
+		r >= 0x30A1 && r <= 0x30A9 && r%2 == 1, r == 0x30E3 || r == 0x30E5 || r == 0x30E7:
+		return r + 1
+	case r == 0x3063:
+		return 0x3064
+	case r == 0x308E:
+		return 0x308F
+	case r == 0x3095:
+		return 0x304B
+	case r == 0x3096:
+		return 0x3051
+	case r == 0x30C3:
+		return 0x30C4
+	case r == 0x30EE:
+		return 0x30EF
+	case r == 0x30F5:
+		return 0x30AB
+	case r == 0x30F6:
+		return 0x30B1
+	case r >= 0x31F0 && r <= 0x31FF:
+		return []rune{0x30AF, 0x30B7, 0x30B9, 0x30C8, 0x30CC, 0x30CF, 0x30D2, 0x30D5, 0x30D8, 0x30DB, 0x30E0, 0x30E9, 0x30EA, 0x30EB, 0x30EC, 0x30ED}[r-0x31F0]
+	case r >= 0xFF67 && r <= 0xFF6B:
+		return r + 10
+	case r == 0xFF6C:
+		return 0xFF94
+	case r == 0xFF6D:
+		return 0xFF95
+	case r == 0xFF6E:
+		return 0xFF96
+	case r == 0xFF6F:
+		return 0xFF82
+	case r == 0x1B132:
+		return 0x3053
+	case r == 0x1B150:
+		return 0x3090
+	case r == 0x1B151:
+		return 0x3091
+	case r == 0x1B152:
+		return 0x3092
+	case r == 0x1B155:
+		return 0x30B3
+	case r == 0x1B164:
+		return 0x30F0
+	case r == 0x1B165:
+		return 0x30F1
+	case r == 0x1B166:
+		return 0x30F2
+	}
+	return r
+}
+
+func isWordChar(r rune) bool {
+	return unicode.IsLetter(r) || unicode.IsDigit(r) || unicode.IsMark(r) || unicode.Is(unicode.Nl, r)
+}
 
 // collapseText applies white-space-collapse (CSS Text 3 section 4.1.1) to one
 // text node's data and appends the result to dst. prevSpace says whether the
@@ -811,7 +1113,7 @@ func textFlags(prevLetter, prevSpace bool) uint8 {
 func textSourceMap(data string, st *Style, flags uint8) []int32 {
 	prevLetter, prevSpace := flags&1 != 0, flags&2 != 0
 	var tm []int32
-	tx := applyTransformMap(data, st.TextTransform, &prevLetter, &tm)
+	tx := transformText(data, xformOf(st), &prevLetter, &tm)
 	var cm []int32
 	collapseTextMap(nil, tx, st.Collapse, &prevSpace, &cm)
 	// UTF-16 offset of every byte offset of data

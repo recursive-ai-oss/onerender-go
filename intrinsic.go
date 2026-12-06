@@ -205,6 +205,14 @@ func (c *layoutCtx) inlineIntrinsic(b *Box) (min, max float64) {
 			if a.hang > 0 {
 				chunkTrail = a.hang
 			}
+			if a.hangIdeo {
+				// Ideographic spaces at the end of a line hang, so they do
+				// not widen the box (CSS Text 3 section 4.1.3).
+				chunkTrail, lineTrail = a.hang+a.trail, a.hang+a.trail
+				if a.hang+a.trail >= a.w-1e-9 {
+					chunkTrail, lineTrail = chunkTrail+prevChunkTrail, lineTrail+prevLineTrail
+				}
+			}
 			if a.allSpace {
 				// Spaces after text hang with whatever hung before them; the
 				// text itself stays in the width.

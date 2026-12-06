@@ -118,21 +118,28 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		// is aligned. At a soft wrap they hang unconditionally; before a
 		// forced break or at the end of the block they hang only for the
 		// part that does not fit (CSS Text 3 section 4.1.3).
+		hang := 0.0
 		for k := len(A) - 1; k >= 0; k-- {
 			at := &A[k]
 			if at.kind == aText && at.hang > 0 && !at.allSpace {
-				hw := at.hang
-				if forced || end >= len(pa.atoms) {
-					hw = max(used-math.Max(r-l-indent, 0), 0)
-					hw = min(hw, at.hang)
+				if at.hangIdeo && at.hang+at.trail >= at.w-1e-6 {
+					hang += w[k]
+					continue
 				}
-				used -= hw
-				break
+				hang += at.hang
+				if at.hang < w[k]-1e-6 {
+					break
+				}
+				continue
 			}
 			if at.kind == aText && w[k] != 0 || at.kind == aAtomic {
 				break
 			}
 		}
+		if forced || end >= len(pa.atoms) {
+			hang = min(hang, max(used-math.Max(r-l-indent, 0), 0))
+		}
+		used -= hang
 	}
 
 	// Alignment.
