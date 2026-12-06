@@ -1537,15 +1537,8 @@ func applyCuts(root *Fragment, cuts []Cut, size func(i int) float64, maxDepth in
 	return out
 }
 
-// sliceChildren returns the children of f clipped to the window [lo, hi) of
-// the strip, positioned relative to the top of the clipped f. top is the
-// strip offset of f's top.
-func sliceChildren(f *Fragment, top, lo, hi, fill float64, maxDepth, depth int, kind FragmentationKind) []*Fragment {
-	out, _ := sliceChildrenGrow(f, top, lo, hi, fill, maxDepth, depth, kind, nil, sliceEnv{})
-	return out
-}
-
-// sliceChildrenGrow is sliceChildren that also returns how far the content
+// sliceChildrenGrow returns the children of f clipped to the window [lo, hi)
+// of the strip, positioned relative to the top of the clipped f, and how far the content
 // grew because repeated table headers were drawn above it; boxes after the
 // header move down by that much and the pieces that contain it grow.
 func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth int, kind FragmentationKind, ends []float64, carry sliceEnv) ([]*Fragment, float64) {
