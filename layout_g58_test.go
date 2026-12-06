@@ -21,3 +21,26 @@ func TestSVGTransformBoxViewBox(t *testing.T) {
 		}
 	}
 }
+
+// FuzzG58Parsers feeds the transform-box and keyframe-selector readers
+// arbitrary text: no panic, and the same answer twice.
+func FuzzG58Parsers(f *testing.F) {
+	f.Add("scale(2) translate(50%, 10px)", "25% 25%", "from, 50%, to")
+	f.Add("translate(", "left", "")
+	f.Add("translatex(1%)translatey(", "10px 1e999%", "101%")
+	f.Fuzz(func(t *testing.T, xf, origin, sel string) {
+		a := viewBoxTransform(xf, origin, 0, 0, 100, 50)
+		if b := viewBoxTransform(xf, origin, 0, 0, 100, 50); a != b {
+			t.Fatalf("not deterministic: %q vs %q", a, b)
+		}
+		o1, o2 := keyframeOffsets(sel), keyframeOffsets(sel)
+		if len(o1) != len(o2) {
+			t.Fatalf("not deterministic: %v vs %v", o1, o2)
+		}
+		for _, o := range o1 {
+			if !(o >= 0 && o <= 1) {
+				t.Fatalf("offset %v out of range", o)
+			}
+		}
+	})
+}
