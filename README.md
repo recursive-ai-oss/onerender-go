@@ -130,7 +130,7 @@ It prints `before: b` and `after: a b` (`ExamplePage_Update` in the root package
 
 ## Parity with the reference library
 
-onerender is written for Go from the specifications. It is checked against the same conformance kit as the reference .NET library ([onerender-csharp](https://github.com/recursive-ai-oss/onerender-csharp)): onerender-kit holds language-neutral cases with Chrome-derived expectations, and every library runs them through its own adapter. onerender passes every case the reference library passes. The table lists, per suite, the cases the reference passes, how many of them onerender passes, and onerender's deviations on those cases, which is 0 in every suite.
+onerender is written for Go from the specifications. It is checked against the same conformance kit as the reference .NET library ([onerender-csharp](https://github.com/recursive-ai-oss/onerender-csharp)): onerender-kit holds language-neutral cases with Chrome-derived expectations, and every library runs them through its own adapter. onerender passes every case the reference library passes, measured against RecursiveAI.OneRender 1.7.0-preview.10. It also passes every case of the latest published release, 1.6.5 (2,443 of 2,443). The table lists, per suite, the cases the reference passes, how many of them onerender passes, and onerender's deviations on those cases, which is 0 in every suite.
 
 | Suite | Reference passes | onerender passes them | onerender deviations on them |
 |---|--:|--:|--:|
