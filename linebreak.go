@@ -191,9 +191,76 @@ func (c *layoutCtx) softHyphenTrail(pa *para, it *item, a *atom) {
 	if a.kind != aText || a.p == nil || a.trail != 0 || it.st == nil || it.st.Hyphens == HyphensNone || !endsWithSoftHyphen(pa, a) {
 		return
 	}
-	if _, adv := a.p.face.hyphenGlyph(a.p.size); adv > 0 {
-		a.trail = -adv
+	if _, advs := a.p.face.hyphenGlyphs(a.p.size, it.st); len(advs) > 0 {
+		total := 0.0
+		for _, adv := range advs {
+			total += adv
+		}
+		if total > 0 {
+			a.trail = -total
+		}
 	}
+}
+
+// hyphenGlyphs returns the glyphs and advances a hyphenation break shows at
+// size: the string of hyphenate-character when st sets one (CSS Text 4
+// section 5.4; characters the face lacks are skipped), else the hyphen.
+func (ff *FontFace) hyphenGlyphs(size float64, st *Style) ([]uint16, []float64) {
+	if st == nil || st.HyphenateCharAuto {
+		if g, adv := ff.hyphenGlyph(size); adv > 0 {
+			return []uint16{g}, []float64{adv}
+		}
+		return nil, nil
+	}
+	var gs []uint16
+	var advs []float64
+	for _, r := range st.HyphenateChar {
+		if g := ff.Face.GlyphIndex(r); g != 0 {
+			gs = append(gs, uint16(g))
+			advs = append(advs, float64(ff.Face.Advance(g))*ff.scale(size))
+		}
+	}
+	return gs, advs
+}
+
+// parseHyphenateChar reads hyphenate-character: auto, or a string with CSS
+// escapes. Anything else keeps the initial auto.
+func parseHyphenateChar(v string) (string, bool) {
+	v = trimSpace(v)
+	if len(v) < 2 || (v[0] != '"' && v[0] != '\'') || v[len(v)-1] != v[0] {
+		return "", true
+	}
+	in := v[1 : len(v)-1]
+	var out []rune
+	for i := 0; i < len(in); i++ {
+		if in[i] != '\\' || i+1 >= len(in) {
+			r, n := utf8.DecodeRuneInString(in[i:])
+			out = append(out, r)
+			i += n - 1
+			continue
+		}
+		i++
+		j, val := i, 0
+		for j < len(in) && j < i+6 && isHexByte(in[j]) {
+			val = val*16 + hexVal(in[j])
+			j++
+		}
+		if j == i {
+			r, n := utf8.DecodeRuneInString(in[i:])
+			out = append(out, r)
+			i += n - 1
+			continue
+		}
+		if val == 0 || val > 0x10FFFF || val >= 0xD800 && val < 0xE000 {
+			val = 0xFFFD
+		}
+		out = append(out, rune(val))
+		if j < len(in) && (in[j] == ' ' || in[j] == '\t' || in[j] == '\n') {
+			j++
+		}
+		i = j - 1
+	}
+	return string(out), false
 }
 
 // hyphenGlyph returns the glyph a soft hyphen shows when a line breaks at

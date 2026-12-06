@@ -1,0 +1,82 @@
+package onerender
+
+import (
+	"fmt"
+	"testing"
+)
+
+// runBoxes lists the glyph runs of a page as box and text.
+func runBoxes(t *testing.T, p *Page) []string {
+	t.Helper()
+	l := NewDisplayList()
+	if err := p.Paint(l, PaintOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	var out []string
+	for i, it := range l.All() {
+		if it.Kind == ItemGlyphRun {
+			r := l.RunOf(i)
+			_, xs, _, _ := l.GlyphsOf(i)
+			out = append(out, formatRun(it.Root, r.Text, xs))
+		}
+	}
+	return out
+}
+
+func formatRun(b Rect, text string, xs []float64) string {
+	return fmt.Sprintf("%.3f,%.3f %.3f %q %.3f", b.X, b.Y, b.W, text, xs)
+}
+
+func TestSoftHyphenShowsWhereInlineBoxesSplitTheWord(t *testing.T) {
+	// A soft hyphen at a wrap shows its hyphen however inline boxes cut the
+	// text around it (CSS Text 3 section 5.1).
+	page := func(h string) []string {
+		return runBoxes(t, newTestPage(t, `<body style="margin:0"><div style="font:16px monospace;width:6ch;hyphens:manual">`+h+`</div>`, 800, 600))
+	}
+	want := page("high&shy;way")
+	if len(want) != 3 {
+		t.Fatalf("plain case has %d runs: %v", len(want), want)
+	}
+	for _, h := range []string{"<span>high</span>&shy;way", "high<span>&shy;</span>way", "high<span>&shy;way</span>", "<span>high</span>&shy;<span>way</span>", "high&shy;<span>way</span>"} {
+		got := page(h)
+		if len(got) != len(want) {
+			t.Errorf("%s: %d runs %v, want %v", h, len(got), got, want)
+			continue
+		}
+		for i := range got {
+			if got[i] != want[i] {
+				t.Errorf("%s: run %d is %q, want %q", h, i, got[i], want[i])
+			}
+		}
+	}
+}
+
+func TestHyphenateCharacter(t *testing.T) {
+	// CSS Text 4 section 5.4: the string replaces the hyphen, and its width
+	// counts when deciding whether the line fits.
+	p := newTestPage(t, `<body style="margin:0"><div id=a style="font:16px monospace;width:4ch;hyphens:manual;hyphenate-character:'/-/'">ab&shy;cd&shy;ef</div>
+<div id=b style="font:16px monospace;width:4ch;hyphens:manual;hyphenate-character:''">ab&shy;cd&shy;ef</div>
+<div id=c style="font:16px monospace;width:4ch;hyphens:manual;hyphenate-character:'\2022'">ab&shy;cd&shy;ef</div>`, 800, 600)
+	// "ab/-/" is five characters in a four character box, so nothing fits
+	// and each piece overflows on a line of its own.
+	if a := rectOf(t, p, "a"); a.H < 3*18 {
+		t.Errorf("a is %v high, want at least three lines", a.H)
+	}
+	// An empty string shows no hyphen: "abcd" fills a line; a bullet is one
+	// character, so "ab•" and "cdef" make two lines.
+	if b := rectOf(t, p, "b"); !near(b.H, 2*18) {
+		t.Errorf("b is %v high, want two lines", b.H)
+	}
+	if c := rectOf(t, p, "c"); !near(c.H, 2*18) {
+		t.Errorf("c is %v high, want two lines", c.H)
+	}
+}
+
+func TestLineFillingItsBoxExactlyFits(t *testing.T) {
+	// Lengths in ch reach layout rounded to three decimals; ten characters
+	// still fit in 10ch.
+	p := newTestPage(t, `<body style="margin:0"><div id=a style="font:32px monospace;width:10ch">Deoxyribo- nucleic</div>`, 800, 600)
+	if a := rectOf(t, p, "a"); a.H > 2*37+1 {
+		t.Errorf("height %v, want two lines", a.H)
+	}
+}

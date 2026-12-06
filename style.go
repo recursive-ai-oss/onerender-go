@@ -562,6 +562,11 @@ type Style struct {
 	LineBreakAnywhere bool
 	LineBreak         LineBreak
 	Hyphens           Hyphens
+	// HyphenateChar is the string shown where a line breaks at a hyphenation
+	// opportunity (CSS Text 4 section 5.4, inherited). HyphenateCharAuto means
+	// the font's hyphen.
+	HyphenateChar     string
+	HyphenateCharAuto bool
 	TextTransform     TextTransform
 	// TextFullWidth and TextFullSizeKana are the full-width and
 	// full-size-kana parts of text-transform.
@@ -678,14 +683,15 @@ func (s *Style) setInitial() {
 		MaxWidth: Length{Kind: LengthNone}, MaxHeight: Length{Kind: LengthNone},
 		Opacity: 1, FontSize: 16, FontWeight: 400, FontStretch: 100,
 		FontFamily: []string{"serif"}, LineHeightNormal: true,
-		Color:           Color{0, 0, 0, 1},
-		TabSize:         8,
-		Orphans:         2,
-		Widows:          2,
-		ObjectPosition:  [2]Length{PercentLength(50), PercentLength(50)},
-		TextAlign:       TextAlignStart,
-		TextAlignLast:   TextAlignAuto,
-		TransformOrigin: [2]Length{PercentLength(50), PercentLength(50)},
+		Color:             Color{0, 0, 0, 1},
+		TabSize:           8,
+		Orphans:           2,
+		Widows:            2,
+		ObjectPosition:    [2]Length{PercentLength(50), PercentLength(50)},
+		TextAlign:         TextAlignStart,
+		TextAlignLast:     TextAlignAuto,
+		HyphenateCharAuto: true,
+		TransformOrigin:   [2]Length{PercentLength(50), PercentLength(50)},
 	}
 	s.setFlexInitial()
 	s.Grid.JustifySelf, s.Grid.AlignSelf = Alignment{Kind: AlignAuto}, Alignment{Kind: AlignAuto}
@@ -736,6 +742,7 @@ func (s *Style) InheritFrom(p *Style) {
 	s.TextAlign, s.TextAlignLast, s.TextJustifyNone = p.TextAlign, p.TextAlignLast, p.TextJustifyNone
 	s.Collapse, s.NoWrap, s.OverflowWrap, s.WordBreak, s.LineBreakAnywhere = p.Collapse, p.NoWrap, p.OverflowWrap, p.WordBreak, p.LineBreakAnywhere
 	s.LineBreak = p.LineBreak
+	s.HyphenateChar, s.HyphenateCharAuto = p.HyphenateChar, p.HyphenateCharAuto
 	s.Hyphens, s.TextTransform, s.TextFullWidth, s.TextFullSizeKana, s.TabSize, s.TabSizeIsLength = p.Hyphens, p.TextTransform, p.TextFullWidth, p.TextFullSizeKana, p.TabSize, p.TabSizeIsLength
 	s.ListStylePosition, s.ListStyleType = p.ListStylePosition, p.ListStyleType
 	s.ListStyleImage, s.Quotes = p.ListStyleImage, p.Quotes

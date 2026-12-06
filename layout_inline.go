@@ -1218,7 +1218,9 @@ func (c *layoutCtx) fillLine(pa *para, i int, avail float64, openStack []int) (e
 	// 4.1.3).
 	commitTrail := 0.0
 	k := i
-	fits := func(w float64) bool { return w <= avail+1e-6 }
+	// Lengths reach layout rounded to three decimals, so a line that exactly
+	// fills its box (10ch of a monospace face) may measure a little over.
+	fits := func(w float64) bool { return w <= avail+1e-3 }
 	need := func() float64 {
 		if pendW > 0 && pendTrail >= pendW-1e-9 && commitIdx > i {
 			return commitW - commitTrail

@@ -223,6 +223,7 @@ func parseComputedWith(st *Style, cs *onehtml.ComputedStyle, get func(string) st
 	}
 	st.LineBreakAnywhere = get("line-break") == "anywhere"
 	st.LineBreak = parseLineBreak(get("line-break"))
+	st.HyphenateChar, st.HyphenateCharAuto = parseHyphenateChar(get("hyphenate-character"))
 	st.Hyphens = Hyphens(enumIndex(get("hyphens"), "manual", "none", "auto"))
 	st.TextTransform, st.TextFullWidth, st.TextFullSizeKana = parseTextTransform(get("text-transform"))
 	if ts := getPx("tab-size"); ts != "" {
