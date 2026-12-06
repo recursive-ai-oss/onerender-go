@@ -134,6 +134,11 @@ func TestMinContentWithAnywhereWrap(t *testing.T) {
 	if c := rectOf(t, p, "c").W; !near(c, 4*one) {
 		t.Errorf("overflow-wrap: break-word width %v, want %v", c, 4*one)
 	}
+	// A space that hangs at the line end is no cluster that has to fit.
+	q := newTestPage(t, `<body style="margin:0;font:20px monospace"><div id=a style="width:min-content;overflow-wrap:anywhere">i </div><div id=b style="width:min-content;overflow-wrap:anywhere">i</div>`, 800, 600)
+	if a, b := rectOf(t, q, "a").W, rectOf(t, q, "b").W; !near(a, b) {
+		t.Errorf("trailing space: width %v, want %v", a, b)
+	}
 }
 
 func TestBreakAllKeepsPrefixWithWhatFollows(t *testing.T) {
@@ -221,5 +226,27 @@ func TestShapingBreaksAtRaisedBoxes(t *testing.T) {
 	}
 	if !sameShift(pa, 0, 4) {
 		t.Error("two texts of the line are not at the same shift")
+	}
+}
+
+func TestLetterSpacingBetweenCharactersOnly(t *testing.T) {
+	// CSS Text 4 section 8.2: no spacing follows the last character of a
+	// line, and between inline boxes the smaller of the two spacings applies.
+	p := newTestPage(t, `<body style="margin:0;font:20px monospace"><div id=a style="width:max-content;letter-spacing:10px">ab</div>
+<div id=b style="width:max-content">a<span style="letter-spacing:12px">a</span>a</div>
+<div id=c style="width:max-content">a<span style="letter-spacing:12px">aa</span>a</div>
+<div id=d style="width:max-content;letter-spacing:10px">ab<span>cd</span>ef</div>`, 800, 600)
+	ch := rectOf(t, p, "b").W / 3
+	if a := rectOf(t, p, "a").W; !near(a, 2*ch+10) {
+		t.Errorf("two letters spaced by 10: width %v, want %v", a, 2*ch+10)
+	}
+	if b := rectOf(t, p, "b").W; !near(b, 3*ch) {
+		t.Errorf("a lone spaced letter: width %v, want %v", b, 3*ch)
+	}
+	if c := rectOf(t, p, "c").W; !near(c, 4*ch+12) {
+		t.Errorf("two spaced letters: width %v, want %v", c, 4*ch+12)
+	}
+	if d := rectOf(t, p, "d").W; !near(d, 6*ch+50) {
+		t.Errorf("inherited spacing across boxes: width %v, want %v", d, 6*ch+50)
 	}
 }

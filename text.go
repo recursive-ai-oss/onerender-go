@@ -858,7 +858,7 @@ func (c *layoutCtx) shapeSpanRaw(out []*piece, chain *fontChain, ps []byte, x, y
 			p.glyphs[i] = uint16(g.Glyph)
 			p.adv[i] = float64(g.AdvanceX) * k
 			p.cl[i] = int32(orig(base + g.Cluster))
-			if cl := int(p.cl[i]); cl >= 0 && cl < len(ps) && ps[cl] == '\n' {
+			if cl := int(p.cl[i]); c.ts.para != nil && cl >= 0 && cl < len(ps) && ps[cl] == '\n' {
 				// A preserved line break takes no room, wherever bidi puts it.
 				p.adv[i] = 0
 			}
@@ -1034,7 +1034,14 @@ func (c *layoutCtx) spacePiece(p *piece, ps []byte, st *Style) {
 		first := !seen[cl]
 		seen[cl] = true
 		if st.LetterSpacing != 0 && first {
-			p.adv[i] += st.LetterSpacing
+			// Cursive letters keep their connections, so they take no
+			// spacing between them (CSS Text 4 section 8.2.1).
+			// A preserved line break and the character before it end a
+			// line, where no spacing is added (section 8.2).
+			r, _ := utf8.DecodeRune(ps[min(int(cl), len(ps)):])
+			if !isCursive(r) && r != '\n' {
+				p.adv[i] += st.LetterSpacing
+			}
 		}
 		if st.WordSpacing != 0 && first && int(cl) < len(ps) && (ps[cl] == ' ' || ps[cl] == 0xC2 && int(cl)+1 < len(ps) && ps[cl+1] == 0xA0) {
 			p.adv[i] += st.WordSpacing
@@ -1428,6 +1435,68 @@ func (c *layoutCtx) shapeItems(pa *para, runeAt func(int) int) {
 			}
 		}
 		i = last + 1
+	}
+	fitItemEndSpacing(pa)
+}
+
+// fitItemEndSpacing settles the letter-spacing of the last character of each
+// text item. None follows the last character of the paragraph, and where the
+// next text has another letter-spacing the gap is the smaller of the two, so
+// an element does not push its neighbours apart by more than they ask
+// (CSS Text 4 section 8.2: spacing is not applied at the end of a line, and
+// differs between inlines by their own values).
+func fitItemEndSpacing(pa *para) {
+	for i := range pa.items {
+		it := &pa.items[i]
+		if it.kind != itText || it.st == nil || it.st.LetterSpacing == 0 || it.wbr || len(it.pieces) == 0 {
+			continue
+		}
+		next := -1
+		for j := i + 1; j < len(pa.items); j++ {
+			if k := pa.items[j].kind; k == itText && !pa.items[j].wbr {
+				next = j
+				break
+			} else if k != itOpen && k != itClose {
+				break
+			}
+		}
+		ls, want := it.st.LetterSpacing, 0.0
+		if next >= 0 {
+			other := pa.items[next].st.LetterSpacing
+			if pa.items[next].s < len(pa.ps) && pa.ps[pa.items[next].s] == '\n' {
+				other = 0
+			}
+			if other == ls {
+				continue
+			}
+			if (other > 0) == (ls > 0) && other != 0 {
+				want = ls
+				if math.Abs(other) < math.Abs(ls) {
+					want = other
+				}
+			}
+		}
+		last := it.pieces[0]
+		for _, p := range it.pieces {
+			if p.e > last.e {
+				last = p
+			}
+		}
+		maxCl := int32(-1)
+		for _, cl := range last.cl {
+			maxCl = max(maxCl, cl)
+		}
+		for g, cl := range last.cl {
+			if cl == maxCl {
+				r, _ := utf8.DecodeRune(pa.ps[cl:])
+				if isCursive(r) || r == '\n' {
+					break // it took no spacing (see spacePiece)
+				}
+				last.adv[g] += want - ls
+				buildCuts(last)
+				break
+			}
+		}
 	}
 }
 

@@ -302,7 +302,9 @@ func (p *Page) styleFrom(n onehtml.Node, cs *onehtml.ComputedStyle, parent NodeI
 		st.TextAlign = TextAlignStart
 		if ps != nil && ps.TextAlign != TextAlignAuto {
 			st.TextAlign = ps.TextAlign
-			if ps.Direction != st.Direction {
+			// An inherited match-parent is the parent's computed value as it
+			// stands (a logical start or end); only a declaration swaps.
+			if ps.Direction != st.Direction && authorSets(p.styles, n, propIs("text-align")) {
 				switch st.TextAlign {
 				case TextAlignStart:
 					st.TextAlign = TextAlignEnd

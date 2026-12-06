@@ -33,3 +33,12 @@ func TestIdeographicSpacesHangAtLineEnd(t *testing.T) {
 		t.Errorf("width with hanging ideographic spaces is %v, want %v", a.W, b.W)
 	}
 }
+
+func TestLeadingPreservedSpaceDoesNotShiftLeftLine(t *testing.T) {
+	// Only the spaces at the end of a line hang out of it; the space that
+	// starts a left-to-right line is part of it and pushes the text right.
+	p := newTestPage(t, `<style>body{margin:0}div{font:20px monospace;width:60px;white-space:pre-wrap;word-break:break-word}</style><div> <span id=s>XX</span> XXX </div>`, 800, 600)
+	if s := rectOf(t, p, "s"); !near(s.X, 12) {
+		t.Errorf("text after the leading space starts at %v, want 12", s.X)
+	}
+}

@@ -204,14 +204,22 @@ func (c *layoutCtx) inlineIntrinsic(b *Box) (min, max float64) {
 			// acts as it, so the widest cluster is the min-content width of
 			// the atom (CSS Text 3 section 5.5).
 			flushChunk()
+			// Spaces that hang at the end of a line are not part of any cluster
+			// that has to fit.
+			end := a.e
+			for end > a.s && pa.ps[end-1] == ' ' && (a.trail > 0 || a.hang > 0) {
+				end--
+			}
 			prev := a.p.xAt(a.s)
 			widest := 0.0
 			for _, ct := range a.p.cuts {
-				if off := int(ct.off); off > a.s && off < a.e {
+				if off := int(ct.off); off > a.s && off < end {
 					widest, prev = math.Max(widest, ct.x-prev), ct.x
 				}
 			}
-			widest = math.Max(widest, a.p.xAt(a.e)-prev)
+			if end > a.s {
+				widest = math.Max(widest, a.p.xAt(end)-prev)
+			}
 			min = math.Max(min, widest)
 		} else {
 			chunk += w

@@ -287,7 +287,7 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		}
 	}
 	placeBoxEdges(pa, A, order)
-	if hangOut > 0 {
+	if hangOut > 0 && rtl {
 		// Hanging spaces that sit at the left edge of the line (the end of
 		// a right-to-left line) stick out past the aligned text.
 		for _, k := range order {
