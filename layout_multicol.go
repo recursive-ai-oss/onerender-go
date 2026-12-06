@@ -342,7 +342,7 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 		out := c.layoutBlock(seg, flowIn{bfc: &bfcState{}, cbX: 0, cbW: g.w, cbH: 0, hasFixedW: true, fixedW: g.w, dir: dir, forceNewBFC: true})
 		c.inCols--
 		root := out.frag
-		if len(root.Children) == 0 || root.H <= 0 && !hasAbsEntries(c, before) && flowReach(root, c.lim.MaxBoxDepth) <= 0 {
+		if len(root.Children) == 0 || root.H <= 0 && !hasAbsEntries(c, before) && flowReach(root, c.lim.MaxBoxDepth) <= 0 && !new(colSpace).hasAbs(root, c.lim.MaxBoxDepth) {
 			continue
 		}
 		fr := CollectBreaks(root, FragmentColumns, c.lim.MaxBoxDepth)
@@ -482,8 +482,9 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 			// columns of their own (CSS Multi-column 1 section 5.1).
 			cs := newColSpace(cuts, heightOf)
 			if r := absReach(root, cs, c.lim.MaxBoxDepth); r > cs.base[len(cuts)]+fragEps {
-				last := cuts[len(cuts)-1]
-				end := math.Max(last.End, fr.length)
+				// These columns hold no in-flow content, so they start well past the
+				// end of the strip.
+				end := math.Max(cuts[len(cuts)-1].End, fr.length) + 1e6
 				for len(cuts) < maxColumns && r > cs.base[len(cuts)]+fragEps {
 					cs.base = append(cs.base, cs.base[len(cuts)]+math.Max(h, 1))
 					cuts = append(cuts, Cut{Start: end, End: end})
