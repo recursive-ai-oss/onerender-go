@@ -38,6 +38,11 @@ func (c *layoutCtx) heightSpec(b *Box, e *edgeSet, in *flowIn) (h float64, ok bo
 	if b.Style.Display == DisplayTableCell {
 		return 0, false // a cell's height is a minimum for its row
 	}
+	if b.Style.Height.Kind == LengthStretch && in.cbHDef && b.Kind != BoxReplaced {
+		// stretch fills the containing block's height; the margins on the
+		// block axis are left out, as browsers do (CSS Sizing 4 section 4.1).
+		return math.Max(0, in.cbH-e.bpV()), true
+	}
 	if v, ok := c.specifiedSize(b.Style.Height, in.cbH, in.cbHDef); ok {
 		return contentFromSpecified(v, b.Style, e.bpV()), true
 	}
@@ -62,10 +67,14 @@ func (c *layoutCtx) heightLimits(b *Box, e *edgeSet, in *flowIn) (min, max float
 	if st.Display == DisplayTableCell {
 		return
 	}
-	if v, ok := c.specifiedSize(st.MaxHeight, in.cbH, in.cbHDef); ok {
+	if st.MaxHeight.Kind == LengthStretch && in.cbHDef {
+		max = math.Max(0, in.cbH-e.bpV())
+	} else if v, ok := c.specifiedSize(st.MaxHeight, in.cbH, in.cbHDef); ok {
 		max = contentFromSpecified(v, st, e.bpV())
 	}
-	if v, ok := c.specifiedSize(st.MinHeight, in.cbH, in.cbHDef); ok {
+	if st.MinHeight.Kind == LengthStretch && in.cbHDef {
+		min = math.Max(0, in.cbH-e.bpV())
+	} else if v, ok := c.specifiedSize(st.MinHeight, in.cbH, in.cbHDef); ok {
 		min = contentFromSpecified(v, st, e.bpV())
 	} else if st.MinHeight.Kind == LengthCalc {
 		// CSS 2.2 section 10.7: a percentage min-height against a height

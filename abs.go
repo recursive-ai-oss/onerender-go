@@ -154,7 +154,11 @@ func (c *layoutCtx) placeAbs(pd pendingPos, cbFrag *Fragment, cb Rect, cbDir Dir
 	fin.shrink = widthAuto && !both && st.Width.Kind != LengthStretch
 	fin.cbWIndef = false
 	// Vertical stretch.
-	if st.Height.Kind == LengthAuto && !tAuto && !bAuto && b.Kind != BoxReplaced {
+	if st.Height.Kind == LengthStretch && b.Kind != BoxReplaced {
+		// stretch fills the containing block between the insets that are set.
+		fixed := cbH - tv - bv - e.mt - e.mb
+		fin.hasFixedH, fin.fixedH = true, math.Max(0, fixed)
+	} else if st.Height.Kind == LengthAuto && !tAuto && !bAuto && b.Kind != BoxReplaced {
 		fixed := cbH - tv - bv - e.mt - e.mb
 		if fixed < 0 {
 			fixed = 0

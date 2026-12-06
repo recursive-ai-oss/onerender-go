@@ -524,7 +524,15 @@ func (c *layoutCtx) limitSize(l Length, basis float64, def bool, st *Style, bp f
 	case LengthMinContent:
 		mn, _ := c.intrinsicBox(b)
 		return mn, true
-	case LengthMaxContent, LengthFitContent, LengthStretch:
+	case LengthStretch:
+		if !def {
+			return 0, false
+		}
+		// The margin box fills the containing block (CSS Sizing 4 section
+		// 4.1).
+		e := resolveEdges(st, basis)
+		return math.Max(0, basis-e.ml-e.mr-bp), true
+	case LengthMaxContent, LengthFitContent:
 		_, mx := c.intrinsicBox(b)
 		return mx, true
 	}
