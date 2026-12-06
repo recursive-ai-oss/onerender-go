@@ -453,6 +453,7 @@ func (e *animEngine) buildFrames(x *effect, rk *onehtml.ResolvedKeyframes, id No
 		}
 	}
 	e.rawFrames(x, rk, id, cs, base, ctx)
+	e.unregisteredFrames(x, rk.Name, cs)
 	for prop := range x.frames {
 		// An important declaration of the element beats an animation (CSS
 		// Cascade 5 section 6.1).
