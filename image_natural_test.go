@@ -31,6 +31,8 @@ func TestSVGNaturalDimensions(t *testing.T) {
 		{"units", `<svg width="1in" height="12pt"/>`, naturalDims{w: 96, h: 16, hasW: true, hasH: true, ratio: 6}},
 		{"zero height keeps the viewBox ratio", `<svg width="100" height="0" viewBox="0 0 1 1"/>`, naturalDims{w: 100, hasW: true, ratio: 1}},
 		{"prolog and comments", "<?xml version='1.0'?><!-- <svg width='9'> --><!DOCTYPE svg [<!ENTITY a 'b'>]><svg width='5' height='5'/>", naturalDims{w: 5, h: 5, hasW: true, hasH: true, ratio: 1}},
+		{"width and height beat the viewBox ratio", `<svg width="8" height="32" viewBox="0 0 4 64"/>`, naturalDims{w: 8, h: 32, hasW: true, hasH: true, ratio: 0.25}},
+		{"zero viewBox side draws nothing", `<svg width="8" viewBox="0 0 0 8"/>`, naturalDims{w: 8, hasW: true, empty: true}},
 		{"nothing", `<svg/>`, naturalDims{}},
 		{"not svg", `<html/>`, naturalDims{}},
 	}

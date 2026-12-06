@@ -86,6 +86,11 @@ func svgMarkupStyled(t *Tree, id NodeID, styler func(NodeID) (string, string), c
 			if clipRef != "" && a.Name == "clip-path" {
 				continue
 			}
+			if a.Name == "transform" && xform == "" && !validTransformAttr(a.Value) {
+				// An attribute that is not in the transform grammar is an
+				// error, and the element is not transformed.
+				continue
+			}
 			if a.Name == "transform-origin" && !validOriginKeywords(a.Value) {
 				// An invalid presentation attribute is ignored.
 				continue
@@ -637,6 +642,86 @@ func svgTransformAttr(v string) string {
 		return mb.String()
 	}
 	return b.String()
+}
+
+// validTransformAttr reports whether a transform attribute is in the grammar
+// of SVG 2 section 8.5: only the six functions, each with the right number of
+// plain numbers, separated by white space or single commas.
+func validTransformAttr(v string) bool {
+	v = trimSpace(v)
+	i := 0
+	for i < len(v) {
+		for i < len(v) && (isSpaceByte(v[i]) || v[i] == ',') {
+			i++
+		}
+		if i >= len(v) {
+			break
+		}
+		j := i
+		for j < len(v) && v[j] != '(' {
+			j++
+		}
+		if j >= len(v) {
+			return false
+		}
+		name := trimSpace(v[i:j])
+		k := j + 1
+		for k < len(v) && v[k] != ')' {
+			k++
+		}
+		if k >= len(v) {
+			return false
+		}
+		args := trimSpace(v[j+1 : k])
+		n := 0
+		if args != "" {
+			// A comma must sit between two numbers.
+			rest := args
+			for {
+				rest = trimSpace(rest)
+				e := 0
+				for e < len(rest) && !isSpaceByte(rest[e]) && rest[e] != ',' {
+					e++
+				}
+				if _, err := strconv.ParseFloat(rest[:e], 64); err != nil {
+					return false
+				}
+				n++
+				rest = trimSpace(rest[e:])
+				if rest == "" {
+					break
+				}
+				if rest[0] == ',' {
+					rest = rest[1:]
+					if trimSpace(rest) == "" {
+						return false
+					}
+				}
+			}
+		}
+		switch name {
+		case "matrix":
+			if n != 6 {
+				return false
+			}
+		case "translate", "scale":
+			if n != 1 && n != 2 {
+				return false
+			}
+		case "rotate":
+			if n != 1 && n != 3 {
+				return false
+			}
+		case "skewX", "skewY":
+			if n != 1 {
+				return false
+			}
+		default:
+			return false
+		}
+		i = k + 1
+	}
+	return true
 }
 
 // svgAttrFunctionsOnly reports whether every function of a transform list is

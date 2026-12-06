@@ -15,6 +15,12 @@ type naturalDims struct {
 	w, h       float64
 	hasW, hasH bool
 	ratio      float64
+	// empty marks an SVG whose viewBox has a zero or negative side: such a
+	// document disables rendering (SVG 2 section 8.3.1) and draws nothing.
+	empty bool
+	// vbW and vbH are the size of a valid viewBox, the unit the vector
+	// document's own coordinates are in.
+	vbW, vbH float64
 }
 
 // complete reports whether the image has both a natural width and height.
@@ -87,8 +93,12 @@ func svgNatural(d []byte) naturalDims {
 		case "height":
 			n.h, n.hasH = svgLengthPx(a.value)
 		case "viewBox":
-			if v := parseNumbers(a.value, 4); len(v) == 4 && v[2] > 0 && v[3] > 0 {
-				vbw, vbh = v[2], v[3]
+			if v := parseNumbers(a.value, 4); len(v) == 4 {
+				if v[2] > 0 && v[3] > 0 {
+					vbw, vbh = v[2], v[3]
+				} else if v[2] >= 0 && v[3] >= 0 {
+					n.empty = true
+				}
 			}
 		}
 	}
@@ -99,11 +109,14 @@ func svgNatural(d []byte) naturalDims {
 	if n.hasH && !(n.h > 0) {
 		n.hasH = false
 	}
+	// A width and a height give the ratio; a viewBox gives it when they do
+	// not (SVG 2 section 8.2).
+	n.vbW, n.vbH = vbw, vbh
 	switch {
-	case vbw > 0:
-		n.ratio = vbw / vbh
 	case n.hasW && n.hasH:
 		n.ratio = n.w / n.h
+	case vbw > 0:
+		n.ratio = vbw / vbh
 	}
 	return n
 }
@@ -308,7 +321,7 @@ func tagAttrs(tag string) []tagAttr {
 // preserveAspectRatio (SVG 2 section 8.2). A document with a natural size
 // but no viewBox gets one of that size, so it scales with the image instead
 // of being cut off.
-func svgAtSize(data []byte, w, h float64, nat naturalDims) []byte {
+func svgAtSize(data []byte, w, h float64, nat naturalDims, stretch bool) []byte {
 	const scan = 1 << 16
 	head := data
 	if len(head) > scan {
@@ -336,7 +349,7 @@ func svgAtSize(data []byte, w, h float64, nat naturalDims) []byte {
 	out = append(out, data[:start]...)
 	out = append(out, tag[:nameEnd]...)
 	for _, a := range attrs {
-		if a.name == "width" || a.name == "height" {
+		if a.name == "width" || a.name == "height" || stretch && a.name == "preserveAspectRatio" {
 			continue
 		}
 		out = append(out, ' ')
@@ -350,6 +363,9 @@ func svgAtSize(data []byte, w, h float64, nat naturalDims) []byte {
 	out = append(out, "\" height=\""...)
 	out = strconv.AppendFloat(out, h, 'f', -1, 64)
 	out = append(out, '"')
+	if stretch {
+		out = append(out, " preserveAspectRatio=\"none\""...)
+	}
 	if !hasVB && nat.hasW && nat.hasH {
 		out = append(out, " viewBox=\"0 0 "...)
 		out = strconv.AppendFloat(out, nat.w, 'f', -1, 64)

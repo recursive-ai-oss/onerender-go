@@ -139,7 +139,7 @@ func TestGradientListMarkerIsOneEmSquare(t *testing.T) {
 // the root's style paints the whole image.
 func TestSVGForDrawingSizesAndFillsRoot(t *testing.T) {
 	in := []byte(`<svg xmlns='http://www.w3.org/2000/svg' style='background: blue'></svg>`)
-	got := string(svgForDrawing(svgAtSize(in, 300, 150, svgNatural(in))))
+	got := string(svgForDrawing(svgAtSize(in, 300, 150, svgNatural(in), false)))
 	want := `<svg xmlns="http://www.w3.org/2000/svg" style="background: blue" width="300" height="150"><rect width="100%" height="100%" fill="blue"/></svg>`
 	if got != want {
 		t.Errorf("got  %s\nwant %s", got, want)

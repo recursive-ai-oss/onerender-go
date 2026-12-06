@@ -207,10 +207,10 @@ func (p *Page) svgInfo(id NodeID) *replacedInfo {
 		n.hasH = false
 	}
 	switch {
-	case vbw > 0:
-		n.ratio = vbw / vbh
 	case n.hasW && n.hasH:
 		n.ratio = n.w / n.h
+	case vbw > 0:
+		n.ratio = vbw / vbh
 	}
 	return &replacedInfo{w: n.w, h: n.h, hasW: n.hasW, hasH: n.hasH, ratio: n.ratio}
 }

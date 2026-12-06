@@ -19,13 +19,15 @@ type pageImage struct {
 	nat naturalDims
 	// fit marks an SVG entry drawn at a concrete object size of w by h that
 	// differs from its natural one (CSS Images 3 section 5.3).
-	fit   bool
-	data  []byte
-	mime  string
-	px    []byte
-	pw    int
-	ph    int
-	tried bool
+	fit bool
+	// stretch marks a fitted entry whose viewBox has the shape of its size.
+	stretch bool
+	data    []byte
+	mime    string
+	px      []byte
+	pw      int
+	ph      int
+	tried   bool
 	// loaded says the image could be read.
 	loaded bool
 	// stored keeps the pixels as stored, ignoring the Exif orientation.
@@ -85,34 +87,46 @@ func (p *Page) imageNamed(url string, stored bool) (h ImageHandle, nat naturalDi
 }
 
 // imageFitted returns the handle of an SVG image drawn at the concrete object
-// size w by h. A vector image is laid out afresh at that size, so its
-// preserveAspectRatio places the picture and an image with no natural size
-// (or only one dimension, or only a ratio) fills the size it was given (CSS
-// Images 3 section 5.3). An image whose natural size already has that shape
-// keeps its own handle, as does any raster image.
-func (p *Page) imageFitted(h ImageHandle, w, hgt float64) ImageHandle {
+// size w by h, with the size sw by sh its source rectangles are measured in;
+// ok is false when the image keeps its own handle and natural size. A vector
+// image is laid out afresh at that size, so its preserveAspectRatio places the
+// picture and an image with no natural size (or only one dimension, or only
+// a ratio) fills the size it was given (CSS Images 3 section 5.3). An image
+// whose natural size already has that shape keeps its handle, as does any
+// raster image; one with only a viewBox of the right shape is scaled from the
+// viewBox size.
+func (p *Page) imageFitted(h ImageHandle, w, hgt float64) (hd ImageHandle, sw, sh float64, ok bool) {
 	if h < 1 || int(h) > len(p.imgs.list) || !p.imgs.list[h-1].svg || !(w > 0 && hgt > 0) {
-		return h
+		return h, 0, 0, false
 	}
 	base := p.imgs.list[h-1]
-	if base.nat.complete() && math.Abs(w*base.nat.h-hgt*base.nat.w) <= 1e-6*w*base.nat.h {
-		return h
+	// Rounding a box to device pixels moves its shape by up to a pixel, which
+	// is not a different shape.
+	same := func(nw, nh float64) bool { return math.Abs(w*nh/nw-hgt) <= 1 }
+	if base.nat.complete() && same(base.nat.w, base.nat.h) {
+		return h, 0, 0, false
 	}
+	// The shape of the viewBox is the shape of the size: nothing to place, so
+	// the picture fills the (device pixel rounded) rendering exactly.
+	stretch := base.nat.vbW > 0 && same(base.nat.vbW, base.nat.vbH)
 	key := base.url + "\x00fit" + strconv.FormatFloat(w, 'g', -1, 64) + "x" + strconv.FormatFloat(hgt, 'g', -1, 64)
 	if base.stored {
 		key += "\x00stored"
 	}
-	if hd, ok := p.imgs.byURL[key]; ok {
-		return hd
+	if stretch {
+		key += "\x00s"
+	}
+	if hd, found := p.imgs.byURL[key]; found {
+		return hd, w, hgt, true
 	}
 	if len(p.imgs.list) >= maxPageImages {
-		return h
+		return h, 0, 0, false
 	}
-	base.w, base.h, base.fit = w, hgt, true
+	base.w, base.h, base.fit, base.stretch = w, hgt, true, stretch
 	p.imgs.list = append(p.imgs.list, base)
-	hd := ImageHandle(len(p.imgs.list))
+	hd = ImageHandle(len(p.imgs.list))
 	p.imgs.byURL[key] = hd
-	return hd
+	return hd, w, hgt, true
 }
 
 // ImagePixels decodes the image behind a handle of the last paint to
@@ -363,7 +377,7 @@ func (q *painter) paintBorderImage(node NodeID, st *Style, g *boxGeom, bi *Borde
 		}
 	} else {
 		bh, nat, ok := q.p.imageNamed(bi.Source.URL, st.ImageOrientationNone)
-		if !ok {
+		if !ok || nat.empty {
 			return false
 		}
 		// An image with no natural size is as big as the border image area
@@ -373,8 +387,8 @@ func (q *painter) paintBorderImage(node NodeID, st *Style, g *boxGeom, bi *Borde
 		if !(iw > 0 && ih > 0) {
 			return false
 		}
-		if fh := q.p.imageFitted(bh, iw, ih); fh != bh {
-			h = fh
+		if fh, sw, sh, fitted := q.p.imageFitted(bh, iw, ih); fitted {
+			h, iw, ih = fh, sw, sh
 		}
 	}
 	var sl [4]float64
@@ -908,7 +922,7 @@ func (p *Page) ImageSVG(h ImageHandle) (markup []byte, ok bool) {
 	if len(im.data) > 0 && (im.mime == "image/svg+xml" || svgLike(im.data)) {
 		data := im.data
 		if im.fit {
-			data = svgAtSize(data, im.w, im.h, im.nat)
+			data = svgAtSize(data, im.w, im.h, im.nat, im.stretch)
 		}
 		return svgForDrawing(data), true
 	}

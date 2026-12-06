@@ -568,6 +568,9 @@ func (q *painter) paintLayer(node NodeID, st *Style, g *boxGeom, ly *BgLayer, id
 		if !ok {
 			return
 		}
+		if n.empty {
+			return
+		}
 		handle, nat = h, n
 		rawW, rawH = n.w, n.h
 		if d := ly.Image.Density; d > 0 && d != 1 {
@@ -583,10 +586,8 @@ func (q *painter) paintLayer(node NodeID, st *Style, g *boxGeom, ly *BgLayer, id
 	// source rectangle uses.
 	nw, nh := rawW, rawH
 	if handle != 0 {
-		if fh := q.p.imageFitted(handle, tw, th); fh != handle {
-			handle, nw, nh = fh, tw, th
-		} else if !nat.complete() {
-			nw, nh = tw, th
+		if fh, sw, sh, fitted := q.p.imageFitted(handle, tw, th); fitted {
+			handle, nw, nh = fh, sw, sh
 		}
 	}
 	x0, tw, gx := tileAxis(orgR.X, orgR.W, tw, ly.PosX, ly.RepeatX)
@@ -688,7 +689,7 @@ func (q *painter) paintReplaced(op *paintOp) {
 		return
 	}
 	h, nat, ok := q.p.imageNamed(src, st.ImageOrientationNone)
-	if !ok {
+	if !ok || nat.empty {
 		return
 	}
 	// pw and ph are the image pixels; the natural size in CSS px is that
@@ -740,10 +741,8 @@ func (q *painter) paintReplaced(op *paintOp) {
 	if !(vis.W > 0 && vis.H > 0) {
 		return
 	}
-	if fh := q.p.imageFitted(h, dw, dh); fh != h {
-		h, pw, ph = fh, dw, dh
-	} else if !nat.complete() {
-		pw, ph = dw, dh
+	if fh, sw, sh, fitted := q.p.imageFitted(h, dw, dh); fitted {
+		h, pw, ph = fh, sw, sh
 	}
 	srcR := Rect{(vis.X - dst.X) * pw / dst.W, (vis.Y - dst.Y) * ph / dst.H, vis.W * pw / dst.W, vis.H * ph / dst.H}
 	smooth := SampleSmooth
