@@ -1616,7 +1616,7 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 			continue
 		}
 		if carry.cols != nil && c.Kind == FragBox && c.Box != nil && c.Box.Style.Position != PositionAbsolute && depth < maxDepth &&
-			(c.H <= 0 || cb <= lo+fragEps || ct >= hi-fragEps) && carry.cols.hasAbs(c, maxDepth-depth) {
+			(c.H <= 0 && len(c.Children) > 0 || cb <= lo+fragEps || ct >= hi-fragEps) && (c.H <= 0 || carry.cols.hasAbs(c, maxDepth-depth)) {
 			// A box that does not reach this column still stands in it for
 			// the absolutely positioned boxes below it that do: it has no
 			// extent here and paints nothing.
@@ -1631,8 +1631,12 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 					k.parent = g
 				}
 				out = append(out, g)
+				continue
 			}
-			continue
+			if ct < lo-fragEps || ct >= hi-fragEps || c.H > 0 || carry.cols.hasAbs(c, maxDepth-depth) {
+				continue
+			}
+			// An empty box in this column shows as it is.
 		}
 		floatPiece := c.Kind == FragBox && c.Box != nil && c.Box.Style.Float != FloatNone && c.Box.Style.Position != PositionAbsolute
 		if floatPiece && kind == FragmentColumns && c.H <= fill-math.Max(lo, 0)+fragEps {
