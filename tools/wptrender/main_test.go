@@ -153,6 +153,17 @@ func TestPrintPages(t *testing.T) {
 			t.Errorf("%s: content is not inside the 48 px margin (%v above, %v inside)", n, at(100, 20), at(100, 60))
 		}
 	}
+	// A reference that print tests use is also drawn as a screen page, since
+	// screen tests match against it too; a print test itself is not.
+	if !r.draw("t/x-print-ref.html", true) {
+		t.Fatal(readFile(r.base("t/x-print-ref.html.err")))
+	}
+	if !exists(r.base("t/x-print-ref.html.png")) || !exists(r.base("t/x-print-ref.html.p1.png")) {
+		t.Error("a shared reference needs both its screen image and its pages")
+	}
+	if r.done("t/x-print-ref.html", true) != true || r.done("t/y.html", false) {
+		t.Error("done() disagrees with what was drawn")
+	}
 	if exists(r.base("t/x-print.html.p4.png")) {
 		t.Error("too many pages")
 	}

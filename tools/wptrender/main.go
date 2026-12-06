@@ -49,6 +49,7 @@ type config struct {
 	out        string
 	timeout    time.Duration
 	extraFonts bool
+	diag       string
 	force      bool
 }
 
@@ -63,6 +64,7 @@ func main() {
 	flag.DurationVar(&c.timeout, "timeout", 60*time.Second, "time allowed per document")
 	flag.BoolVar(&c.extraFonts, "extra-fonts", true, "also install the CSSTest and ahem-extra fonts of the checkout as system fonts")
 	flag.BoolVar(&c.force, "force", false, "draw files that already have output")
+	flag.StringVar(&c.diag, "diag", "", "directory for <path>.diag files listing what the renderer left out (missing resources, unsupported features, missing glyphs)")
 	limit := flag.Duration("budget", 0, "stop starting documents after this long (0 = no limit)")
 	flag.Parse()
 	if *list == "" || c.wpt == "" || c.out == "" {
@@ -200,15 +202,15 @@ func (s sysFonts) Fallback(rune) []byte { return nil }
 
 func (r *renderer) base(p string) string { return filepath.Join(r.out, filepath.FromSlash(p)) }
 
-func (r *renderer) done(p string, print bool) bool {
+func (r *renderer) done(p string, pages bool) bool {
 	b := r.base(p)
 	if exists(b + ".err") {
 		return true
 	}
-	if print {
-		return exists(b + ".p1.png")
+	if pages && !exists(b+".p1.png") {
+		return false
 	}
-	return exists(b + ".png")
+	return isPrintTest(p) || exists(b+".png")
 }
 
 func exists(f string) bool { _, err := os.Stat(f); return err == nil }
@@ -261,19 +263,26 @@ func (r *renderer) draw(p string, print bool) bool {
 		res.err = fmt.Errorf("no pages")
 	}
 	b := r.base(p)
-	if res.err != nil {
-		msg := res.err.Error()
-		if ctx.Err() != nil {
-			msg = "timeout: " + msg
-		}
-		_ = writeAtomic(b+".err", []byte(strings.ReplaceAll(msg, "\n", " ")+"\n"))
-		return false
-	}
 	for suffix, data := range res.files {
 		if err := writeAtomic(b+suffix, data); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			return false
 		}
+	}
+	if res.err != nil {
+		msg := res.err.Error()
+		if ctx.Err() != nil {
+			msg = "timeout: " + msg
+		}
+		if len(res.files) > 0 {
+			// Something was drawn: the judge reads that, and the part that
+			// failed is missing. The reason goes to the log, not to a file
+			// that would mark the whole document as failed.
+			fmt.Fprintf(os.Stderr, "%s: %s\n", p, msg)
+			return false
+		}
+		_ = writeAtomic(b+".err", []byte(strings.ReplaceAll(msg, "\n", " ")+"\n"))
+		return false
 	}
 	return true
 }
@@ -316,31 +325,63 @@ func (r *renderer) render(ctx context.Context, p string, print bool) (map[string
 		},
 	}
 	files := map[string][]byte{}
-	if !print {
-		img, err := render.HTMLContext(ctx, html, "", opts)
-		if err != nil {
-			return nil, err
+	var firstErr error
+	seen := map[string]bool{}
+	var diags []string
+	opts.Diagnose = func(d onerender.Diagnostic) {
+		if s := d.String(); !seen[s] && len(diags) < 200 {
+			seen[s] = true
+			diags = append(diags, s)
 		}
-		if files[".png"], err = encodePNG(img); err != nil {
-			return nil, err
+	}
+	defer func() {
+		if r.diag != "" && len(diags) > 0 {
+			_ = writeAtomic(filepath.Join(r.diag, filepath.FromSlash(p)+".diag"), []byte(strings.Join(diags, "\n")+"\n"))
 		}
+	}()
+	// Each part is drawn on its own, so a failure in one keeps the other.
+	part := func(f func() error) {
+		defer func() {
+			if v := recover(); v != nil && firstErr == nil {
+				firstErr = fmt.Errorf("panic: %v at %s", v, panicSite(debug.Stack()))
+			}
+		}()
+		if err := f(); err != nil && firstErr == nil {
+			firstErr = err
+		}
+	}
+	// A document that is not itself a print test is also judged on screen,
+	// even when print tests use it as a reference.
+	if !isPrintTest(p) {
+		part(func() error {
+			img, err := render.HTMLContext(ctx, html, "", opts)
+			if err != nil {
+				return err
+			}
+			files[".png"], err = encodePNG(img)
+			return err
+		})
 	}
 	if print {
-		opts.Fonts = onerender.NewRegisteredFonts()
-		opts.Fonts.SetSystemFonts(sysFonts{r})
-		po := onerender.PagedOptions{Width: pageW, Height: pageH,
-			Margin: [4]float64{pageMargin, pageMargin, pageMargin, pageMargin}, MaxPages: maxPages}
-		pages, err := render.PagesContext(ctx, html, "", opts, po)
-		if err != nil {
-			return nil, err
-		}
-		for i, img := range pages {
-			if files[fmt.Sprintf(".p%d.png", i+1)], err = encodePNG(img); err != nil {
-				return nil, err
+		part(func() error {
+			o := opts
+			o.Fonts = onerender.NewRegisteredFonts()
+			o.Fonts.SetSystemFonts(sysFonts{r})
+			po := onerender.PagedOptions{Width: pageW, Height: pageH,
+				Margin: [4]float64{pageMargin, pageMargin, pageMargin, pageMargin}, MaxPages: maxPages}
+			pages, err := render.PagesContext(ctx, html, "", o, po)
+			if err != nil {
+				return err
 			}
-		}
+			for i, img := range pages {
+				if files[fmt.Sprintf(".p%d.png", i+1)], err = encodePNG(img); err != nil {
+					return err
+				}
+			}
+			return nil
+		})
 	}
-	return files, nil
+	return files, firstErr
 }
 
 type parsedURL struct{ path, query string }
