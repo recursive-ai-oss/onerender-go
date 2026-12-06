@@ -330,6 +330,17 @@ var pageSizes = map[string][2]float64{
 
 const mmPx = 96.0 / 25.4
 
+// zeroAsAuto gives the default page size for a size with a zero side. A page
+// box with no area cannot hold or paint anything, so the used size is the
+// initial value, as for auto (CSS Paged Media 3 section 7.1, with the
+// resolution of csswg-drafts issue 8335).
+func zeroAsAuto(size, def [2]float64) [2]float64 {
+	if size[0] <= 0 || size[1] <= 0 {
+		return def
+	}
+	return size
+}
+
 // parsePageSize reads a size value against the default page size. It
 // reports false for an invalid value, which the cascade then ignores.
 func parsePageSize(v string, def [2]float64) ([2]float64, bool) {
@@ -378,12 +389,12 @@ func parsePageSize(v string, def [2]float64) ([2]float64, bool) {
 		if orient != "" {
 			return def, false
 		}
-		return [2]float64{lens[0], lens[1]}, true
+		return zeroAsAuto([2]float64{lens[0], lens[1]}, def), true
 	case len(lens) == 1:
 		if orient != "" {
 			return def, false
 		}
-		return [2]float64{lens[0], lens[0]}, true
+		return zeroAsAuto([2]float64{lens[0], lens[0]}, def), true
 	default:
 		size = def
 	}

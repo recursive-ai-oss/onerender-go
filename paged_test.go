@@ -138,6 +138,9 @@ func TestParsePageSize(t *testing.T) {
 		{"portrait", [2]float64{50, 100}, true},
 		{"a4 landscape", [2]float64{297 * mmPx, 210 * mmPx}, true},
 		{"10px landscape", def, false},
+		{"0", def, true},
+		{"0 4in", def, true},
+		{"4in 0", def, true},
 		{"bogus", def, false},
 		{"1px 2px 3px", def, false},
 	} {
@@ -162,6 +165,8 @@ func TestDistributeMarginBoxes(t *testing.T) {
 }
 
 func FuzzPaginate(f *testing.F) {
+	f.Add(`@page{size:0}html{height:100%;border:2px solid}`, `<h1>x</h1>`)
+	f.Add(`@page{size:0 4in}`, `<h1>x</h1>`)
 	f.Add(`@page{size:300px 200px;margin:20px;@top-center{content:counter(page)}}`, `<div style="height:300px">x</div>`)
 	f.Add(`@page :first{margin:1px 2%}@page wide:left{size:a4 landscape;@bottom-left{content:string(s) "x";width:3px}}h1{string-set:s content(text);page:wide}`, `<h1>t</h1><h1>u</h1>`)
 	f.Add(`@page{size:-1px;margin:calc(1px + 2%);@left-top{content:leader(".") target-counter(attr(id url),page)}}`, `<div id=a style="break-after:right">y</div>`)
@@ -294,5 +299,15 @@ func TestPaginateManyFlexPushesIsBounded(t *testing.T) {
 	d := p.Paginate(PagedOptions{Width: 300, Height: 100, MaxPages: 400})
 	if len(d.Pages) > 400 || len(d.Pages) < 2 {
 		t.Fatalf("%d pages", len(d.Pages))
+	}
+}
+
+func TestZeroPageSizeUsesTheDefault(t *testing.T) {
+	// A page size with a zero side is the initial size, as with auto.
+	for _, size := range []string{"0", "0 4in", "4in 0"} {
+		_, d := paginate(t, `<style>@page{size:`+size+`}</style><h1>x</h1>`, PagedOptions{Width: 300, Height: 200})
+		if len(d.Pages) == 0 || d.Pages[0].Size != [2]float64{300, 200} {
+			t.Errorf("size %q: pages %v", size, d.Pages)
+		}
 	}
 }
