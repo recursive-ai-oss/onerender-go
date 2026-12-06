@@ -583,7 +583,10 @@ func (fx *flexRun) baseSize(it *flexItem) {
 	// Automatic minimum size (section 4.5).
 	if minAuto {
 		switch {
-		case isScrollContainer(st):
+		case isScrollContainer(st), fx.c.hidesSVGOverflow(it.box):
+			// An svg element's overflow is hidden by default (SVG 2 section
+			// 8.8.2), which makes it a scroll container with no automatic
+			// minimum size.
 			minM = 0
 		default:
 			var suggest float64

@@ -25,6 +25,8 @@ func (p *Page) isReplacedNode(id NodeID) bool {
 		return !n.altMode
 	case "svg", "video", "iframe", "object":
 		return true
+	case "embed":
+		return p.embeddedImage(id)
 	case "audio":
 		return p.hasAttr(id, "controls")
 	case "input":
@@ -34,6 +36,21 @@ func (p *Page) isReplacedNode(id NodeID) bool {
 	}
 	_, _, ok := p.elementContentImage(id)
 	return ok
+}
+
+// embeddedImage reports whether an embed, object or video element shows an
+// image resource: the one its src, data or poster attribute names, when that
+// loads as an image.
+func (p *Page) embeddedImage(id NodeID) bool {
+	switch p.tree.nodes[id].tag {
+	case "embed", "object", "video":
+	default:
+		return false
+	}
+	if src, _ := p.imgSource(id); src == "" {
+		return false
+	}
+	return !p.imageInfo(id).broken
 }
 
 // imageInfo returns the natural size of the image an img element names,
@@ -84,17 +101,7 @@ func (p *Page) imageInfo(id NodeID) *replacedInfo {
 		}
 		return info
 	}
-	w, h, ok := imageSize(data, mime, stored)
-	if ok && (mime == "image/svg+xml" || svgLike(data)) && n.parent != NoNode {
-		// An svg with no width, height or viewBox has no natural size. As a
-		// marker image it is one em square, like a gradient (observed in
-		// browsers).
-		if _, _, sized := svgSize(data); !sized {
-			if pn := &t.nodes[n.parent]; pn.pseudo == PseudoMarker && pn.style != nil {
-				w, h = pn.style.FontSize, pn.style.FontSize
-			}
-		}
-	}
+	nat, ok := imageNatural(data, mime, stored)
 	if !ok {
 		p.noteUnreadableImage(src)
 		info.broken = true
@@ -103,21 +110,19 @@ func (p *Page) imageInfo(id NodeID) *replacedInfo {
 		}
 		return info
 	}
-	info.ratio = 0
-	if w > 0 && h > 0 {
-		info.ratio = w / h
-	}
-	if r, only := svgRatioOnly(data); only && (mime == "image/svg+xml" || svgLike(data)) {
-		// A ratio and no natural size: the used size comes from the box the
-		// image sits in (CSS 2.2 section 10.3.2).
-		info.w, info.h, info.ratio = 0, 0, r
-		info.hasW, info.hasH = false, false
-		return info
+	if !nat.hasW && !nat.hasH && nat.ratio == 0 && n.parent != NoNode {
+		// An svg with no size and no ratio is, as a marker image, one em
+		// square, like a gradient (observed in browsers).
+		if pn := &t.nodes[n.parent]; pn.pseudo == PseudoMarker && pn.style != nil {
+			nat = naturalDims{w: pn.style.FontSize, h: pn.style.FontSize, hasW: true, hasH: true, ratio: 1}
+		}
 	}
 	// An image chosen for a density is that many image pixels per CSS px
-	// (HTML Standard, section 4.8.4.3.1).
-	info.w, info.h = w/density, h/density
-	info.hasW, info.hasH = w > 0, h > 0
+	// (HTML Standard, section 4.8.4.3.1). A natural dimension an SVG lacks
+	// stays missing: the box takes its size from the ratio or the default
+	// object size (CSS Images 3 section 5.1, CSS 2.2 section 10.3.2).
+	info.w, info.h = nat.w/density, nat.h/density
+	info.hasW, info.hasH, info.ratio = nat.hasW, nat.hasH, nat.ratio
 	return info
 }
 
@@ -143,7 +148,11 @@ func (p *Page) replacedInfoOf(id NodeID) *replacedInfo {
 		return &replacedInfo{w: 129, h: 16, hasW: true, hasH: true}
 	}
 	switch t.nodes[id].tag {
-	case "video", "iframe", "object":
+	case "video", "iframe", "object", "embed":
+		// Embedded content that is an image has that image's size.
+		if p.embeddedImage(id) {
+			return p.imageInfo(id)
+		}
 	default:
 		// An element replaced by its content image has that image's size.
 		if _, _, ok := p.elementContentImage(id); ok {
@@ -175,22 +184,35 @@ func attrPx(v string) (float64, bool) {
 
 func (p *Page) svgInfo(id NodeID) *replacedInfo {
 	t := p.tree
-	info := &replacedInfo{}
+	var n naturalDims
+	var vbw, vbh float64
 	if v, ok := t.Attr(id, "width"); ok {
-		info.w, info.hasW = attrPx(v)
+		n.w, n.hasW = svgLengthPx(v)
 	}
 	if v, ok := t.Attr(id, "height"); ok {
-		info.h, info.hasH = attrPx(v)
+		n.h, n.hasH = svgLengthPx(v)
 	}
 	if vb, ok := t.Attr(id, "viewBox"); ok {
-		if n := parseNumbers(vb, 4); len(n) == 4 && n[2] > 0 && n[3] > 0 {
-			info.ratio = n[2] / n[3]
+		if v := parseNumbers(vb, 4); len(v) == 4 && v[2] > 0 && v[3] > 0 {
+			vbw, vbh = v[2], v[3]
 		}
 	}
-	if info.ratio == 0 && info.hasW && info.hasH && info.h > 0 {
-		info.ratio = info.w / info.h
+	// A zero or negative dimension leaves that one without a natural size, so
+	// a degenerate width and height do not make a degenerate ratio (SVG 2
+	// section 8.2).
+	if n.hasW && !(n.w > 0) {
+		n.hasW = false
 	}
-	return info
+	if n.hasH && !(n.h > 0) {
+		n.hasH = false
+	}
+	switch {
+	case vbw > 0:
+		n.ratio = vbw / vbh
+	case n.hasW && n.hasH:
+		n.ratio = n.w / n.h
+	}
+	return &replacedInfo{w: n.w, h: n.h, hasW: n.hasW, hasH: n.hasH, ratio: n.ratio}
 }
 
 // parseNumbers reads up to max numbers separated by spaces or commas.
@@ -239,31 +261,6 @@ func (p *Page) replacedSpecified(b *Box, vertical bool) (w, h Length) {
 			}
 			return
 		}
-	}
-	if b.Node == NoNode || p.tree.nodes[b.Node].tag != "svg" {
-		return
-	}
-	attr := func(name string) Length {
-		if v, ok := p.tree.Attr(b.Node, name); ok {
-			if l, ok := ParseLength(trimSpace(v)); ok && (l.Kind == LengthPx || l.Kind == LengthPercent) && (l.Px >= 0 && l.Pct >= 0) {
-				return l
-			}
-			if f, err := strconv.ParseFloat(trimSpace(v), 64); err == nil && f >= 0 {
-				return PxLength(f)
-			}
-		}
-		return Length{}
-	}
-	wa, ha := "width", "height"
-	if vertical {
-		// the lengths are those of the logical frame
-		wa, ha = ha, wa
-	}
-	if w.Kind == LengthAuto {
-		w = attr(wa)
-	}
-	if h.Kind == LengthAuto {
-		h = attr(ha)
 	}
 	return
 }

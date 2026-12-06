@@ -45,7 +45,7 @@ func (c *layoutCtx) intrinsicBox(b *Box) (min, max float64) {
 	case b.Kind == BoxReplaced:
 		w := c.replacedIntrinsicWidth(b)
 		min, max = w, w
-		if b.Style.Width.HasPercent() {
+		if sw, _ := c.p.replacedSpecified(b, c.frame.Vertical()); sw.HasPercent() {
 			min = 0
 		}
 	case b.Style.IsFlexContainer():
@@ -105,7 +105,7 @@ func (c *layoutCtx) contribution(b *Box) (min, max float64) {
 	} else if st.Width.Kind == LengthMaxContent {
 		mn = mx
 	}
-	if st.Width.HasPercent() && b.Kind == BoxReplaced {
+	if sw, _ := c.p.replacedSpecified(b, c.frame.Vertical()); b.Kind == BoxReplaced && sw.HasPercent() {
 		mn = 0
 	}
 	if v, ok := c.limitSize(st.MaxWidth, 0, false, st, bp, b, true); ok {

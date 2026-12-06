@@ -683,7 +683,7 @@ func (p *Page) buildChildren(a *Box) {
 		} else if cn.tag == "br" && st.Display == DisplayInline {
 			kind = BoxBreak
 		}
-		if cn.tag == "embed" || cn.tag == "audio" && !p.hasAttr(cid, "controls") {
+		if cn.tag == "embed" && !p.embeddedImage(cid) || cn.tag == "audio" && !p.hasAttr(cid, "controls") {
 			p.dropBoxes(cid)
 			continue
 		}

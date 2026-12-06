@@ -86,6 +86,10 @@ func svgMarkupStyled(t *Tree, id NodeID, styler func(NodeID) (string, string), c
 			if clipRef != "" && a.Name == "clip-path" {
 				continue
 			}
+			if a.Name == "transform-origin" && !validOriginKeywords(a.Value) {
+				// An invalid presentation attribute is ignored.
+				continue
+			}
 			if a.Name == "style" && extra != "" {
 				// the cascade already holds what the attribute declares
 				continue
@@ -93,7 +97,16 @@ func svgMarkupStyled(t *Tree, id NodeID, styler func(NodeID) (string, string), c
 			b.WriteByte(' ')
 			b.WriteString(a.Name)
 			b.WriteString(`="`)
-			if clipRef != "" && a.Name == "style" {
+			if a.Name == "style" && styler != nil {
+				// The transform of a style declaration is written as the
+				// transform attribute above, or dropped when it is invalid
+				// and the attribute stands (CSS Transforms 1 section 15).
+				v := withoutDecl(a.Value, "transform")
+				if clipRef != "" {
+					v = withoutDecl(v, "clip-path")
+				}
+				svgEscape(&b, v, true)
+			} else if clipRef != "" && a.Name == "style" {
 				svgEscape(&b, withoutDecl(a.Value, "clip-path"), true)
 			} else {
 				svgEscape(&b, a.Value, true)
@@ -551,7 +564,33 @@ func (p *Page) svgCascade(id NodeID) (string, string) {
 			xf = ""
 		}
 	}
+	if _, ok := parseTransform(xf, 0, 0); !ok {
+		// An invalid declaration is dropped, so the attribute stands.
+		xf = ""
+	}
 	return b.String(), svgTransformAttr(xf)
+}
+
+// validOriginKeywords reports whether two keywords of a transform-origin value
+// name different axes: left and right are horizontal, top and bottom vertical,
+// so "left right" and "top bottom" are errors (CSS Transforms 1 section 6.1).
+// Values with lengths or a single keyword pass.
+func validOriginKeywords(v string) bool {
+	fs := splitSpaces(asciiLower(v))
+	if len(fs) < 2 {
+		return true
+	}
+	axis := func(s string) int {
+		switch s {
+		case "left", "right":
+			return 1
+		case "top", "bottom":
+			return 2
+		}
+		return 0
+	}
+	a, b := axis(fs[0]), axis(fs[1])
+	return a == 0 || b == 0 || a != b
 }
 
 // svgTransformAttr turns a CSS transform into the unitless form of the
@@ -576,7 +615,53 @@ func svgTransformAttr(v string) string {
 		}
 		b.WriteByte(c)
 	}
+	if svgAttrFunctionsOnly(b.String()) {
+		return b.String()
+	}
+	// The attribute grammar has only the six SVG functions, so a CSS list
+	// with translateY(), rotateZ() or other units is written as the one
+	// matrix it multiplies out to.
+	if m, ok := parseTransform(v, 0, 0); ok {
+		var mb strings.Builder
+		mb.WriteString("matrix(")
+		for i, x := range m {
+			if i > 0 {
+				mb.WriteByte(' ')
+			}
+			mb.WriteString(strconv.FormatFloat(x, 'g', -1, 64))
+		}
+		mb.WriteByte(')')
+		return mb.String()
+	}
 	return b.String()
+}
+
+// svgAttrFunctionsOnly reports whether every function of a transform list is
+// one the transform attribute knows.
+func svgAttrFunctionsOnly(v string) bool {
+	i := 0
+	for i < len(v) {
+		for i < len(v) && (v[i] == ' ' || v[i] == ',') {
+			i++
+		}
+		if i >= len(v) {
+			break
+		}
+		j := i
+		for j < len(v) && v[j] != '(' {
+			j++
+		}
+		switch v[i:j] {
+		case "matrix", "translate", "scale", "rotate", "skewX", "skewY":
+		default:
+			return false
+		}
+		for j < len(v) && v[j] != ')' {
+			j++
+		}
+		i = j + 1
+	}
+	return true
 }
 
 // paintMaskRef draws the mask layer of a mask-image that names a mask element

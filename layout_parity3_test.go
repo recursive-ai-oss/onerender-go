@@ -138,14 +138,14 @@ func TestGradientListMarkerIsOneEmSquare(t *testing.T) {
 // An svg with no size takes the size the page gave it, and a background in
 // the root's style paints the whole image.
 func TestSVGForDrawingSizesAndFillsRoot(t *testing.T) {
-	in := `<svg xmlns='http://www.w3.org/2000/svg' style='background: blue'></svg>`
-	got := string(svgForDrawing([]byte(in), 300, 150))
-	want := `<svg xmlns='http://www.w3.org/2000/svg' style='background: blue' width="300" height="150"><rect width="100%" height="100%" fill="blue"/></svg>`
+	in := []byte(`<svg xmlns='http://www.w3.org/2000/svg' style='background: blue'></svg>`)
+	got := string(svgForDrawing(svgAtSize(in, 300, 150, svgNatural(in))))
+	want := `<svg xmlns="http://www.w3.org/2000/svg" style="background: blue" width="300" height="150"><rect width="100%" height="100%" fill="blue"/></svg>`
 	if got != want {
 		t.Errorf("got  %s\nwant %s", got, want)
 	}
 	sized := `<svg width='10' height='10'><circle r='3'/></svg>`
-	if got := string(svgForDrawing([]byte(sized), 10, 10)); got != sized {
+	if got := string(svgForDrawing([]byte(sized))); got != sized {
 		t.Errorf("a sized svg without a background changed: %s", got)
 	}
 }

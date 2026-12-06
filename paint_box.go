@@ -475,20 +475,14 @@ func (q *painter) paintBackground(node NodeID, st *Style, g *boxGeom, canvas boo
 
 // layerSize resolves the tile size of a layer (CSS Backgrounds 3 section
 // 3.9).
-func layerSize(ly *BgLayer, area Rect, nw, nh float64, hasNat bool) (w, h float64) {
-	ratio := 0.0
-	if hasNat && nw > 0 && nh > 0 {
-		ratio = nw / nh
-	}
+func layerSize(ly *BgLayer, area Rect, nat naturalDims) (w, h float64) {
 	if ly.SizeKw == SizeCover || ly.SizeKw == SizeContain {
-		if ratio == 0 {
-			return area.W, area.H
+		if nat.ratio > 0 {
+			return fitRatio(nat.ratio, area.W, area.H, ly.SizeKw == SizeCover)
 		}
-		sw, sh := area.W, area.W/ratio
-		if (ly.SizeKw == SizeContain) == (sh > area.H) {
-			sw, sh = area.H*ratio, area.H
-		}
-		return sw, sh
+		// With no ratio there is nothing to preserve: the image takes the
+		// whole area, whatever natural width or height it has.
+		return area.W, area.H
 	}
 	wAuto, hAuto := ly.SizeW.IsAuto(), ly.SizeH.IsAuto()
 	if !wAuto {
@@ -499,24 +493,21 @@ func layerSize(ly *BgLayer, area Rect, nw, nh float64, hasNat bool) (w, h float6
 	}
 	switch {
 	case wAuto && hAuto:
-		if hasNat {
-			return nw, nh
-		}
-		return area.W, area.H
+		return nat.defaultSize(area.W, area.H)
 	case wAuto:
-		if ratio > 0 {
-			return h * ratio, h
-		}
-		if hasNat {
-			return nw, h
+		switch {
+		case nat.ratio > 0:
+			return h * nat.ratio, h
+		case nat.hasW:
+			return nat.w, h
 		}
 		return area.W, h
 	case hAuto:
-		if ratio > 0 {
-			return w, w / ratio
-		}
-		if hasNat {
-			return w, nh
+		switch {
+		case nat.ratio > 0:
+			return w, w / nat.ratio
+		case nat.hasH:
+			return w, nat.h
 		}
 		return w, area.H
 	}
@@ -569,34 +560,33 @@ func (q *painter) paintLayer(node NodeID, st *Style, g *boxGeom, ly *BgLayer, id
 		q.paintMaskRef(node, u[1:], orgR, clipR, clipRad, idx)
 		return
 	}
-	var nw, nh, drawW, drawH float64
-	hasNat := false
+	var nat naturalDims
 	var handle ImageHandle
+	var rawW, rawH float64
 	if ly.Image.URL != "" {
-		h, w, hh, ok := q.p.imageNamed(ly.Image.URL, st.ImageOrientationNone)
+		h, n, ok := q.p.imageNamed(ly.Image.URL, st.ImageOrientationNone)
 		if !ok {
 			return
 		}
-		handle, nw, nh, hasNat = h, w, hh, true
+		handle, nat = h, n
+		rawW, rawH = n.w, n.h
 		if d := ly.Image.Density; d > 0 && d != 1 {
 			// An image-set() option of density d has d image pixels per CSS px.
-			drawW, drawH = w/d, hh/d
+			nat.w, nat.h = nat.w/d, nat.h/d
 		}
 	}
-	unsized := hasNat && q.p.imgs.list[handle-1].unsized
-	if unsized {
-		hasNat = false
-	}
-	if drawW == 0 {
-		drawW, drawH = nw, nh
-	}
-	tw, th := layerSize(ly, orgR, drawW, drawH, hasNat)
+	tw, th := layerSize(ly, orgR, nat)
 	if !(tw > 0 && th > 0) {
 		return
 	}
-	if unsized {
-		if fh, ok := q.p.imageFitted(handle, tw, th); ok {
+	// nw and nh are the size of the image the handle names, in the units the
+	// source rectangle uses.
+	nw, nh := rawW, rawH
+	if handle != 0 {
+		if fh := q.p.imageFitted(handle, tw, th); fh != handle {
 			handle, nw, nh = fh, tw, th
+		} else if !nat.complete() {
+			nw, nh = tw, th
 		}
 	}
 	x0, tw, gx := tileAxis(orgR.X, orgR.W, tw, ly.PosX, ly.RepeatX)
@@ -697,36 +687,63 @@ func (q *painter) paintReplaced(op *paintOp) {
 	if src == "" {
 		return
 	}
-	h, pw, ph, ok := q.p.imageNamed(src, st.ImageOrientationNone)
-	if !ok || !(pw > 0 && ph > 0) {
+	h, nat, ok := q.p.imageNamed(src, st.ImageOrientationNone)
+	if !ok {
 		return
 	}
-	// nw and nh are the natural size in CSS px; pw and ph the image pixels.
-	nw, nh := pw/density, ph/density
+	// pw and ph are the image pixels; the natural size in CSS px is that
+	// over the density.
+	pw, ph := nat.w, nat.h
+	cnat := nat
+	cnat.w, cnat.h = nat.w/density, nat.h/density
 	g := q.geomOf(f, op.x, op.y)
 	box := g.cb
 	if !(box.W > 0 && box.H > 0) {
 		return
 	}
 	ps := &st.Paint
+	// The concrete object size (CSS Images 3 section 5.3 and the object-fit
+	// property): a dimension the image lacks, and an image with only a ratio,
+	// take the content box as the default object size.
+	none := func() (float64, float64) { return cnat.defaultSize(box.W, box.H) }
+	contain := func(cover bool) (float64, float64) {
+		if cnat.ratio > 0 {
+			return fitRatio(cnat.ratio, box.W, box.H, cover)
+		}
+		return box.W, box.H
+	}
 	dw, dh := box.W, box.H
 	switch ps.ObjectFit {
-	case 1, 2:
-		s := math.Min(box.W/nw, box.H/nh)
-		if ps.ObjectFit == ObjectFitCover {
-			s = math.Max(box.W/nw, box.H/nh)
-		}
-		dw, dh = nw*s, nh*s
+	case 1:
+		dw, dh = contain(false)
+	case 2:
+		dw, dh = contain(true)
 	case 3:
-		dw, dh = nw, nh
+		dw, dh = none()
 	case 4:
-		s := math.Min(1, math.Min(box.W/nw, box.H/nh))
-		dw, dh = nw*s, nh*s
+		nw, nh := none()
+		cw, ch := contain(false)
+		dw, dh = nw, nh
+		if cw*ch < nw*nh {
+			dw, dh = cw, ch
+		}
+	}
+	if !(dw > 0 && dh > 0) {
+		return
 	}
 	dst := Rect{box.X + float64(box.W-dw)*ps.ObjectPos[0].Pct/100 + ps.ObjectPos[0].Px, box.Y + float64(box.H-dh)*ps.ObjectPos[1].Pct/100 + ps.ObjectPos[1].Px, dw, dh}
 	vis := intersectRect(dst, box)
+	if st.SVGOverflowShown {
+		// The author let the picture overflow the content box.
+		vis = dst
+	}
 	if !(vis.W > 0 && vis.H > 0) {
 		return
+	}
+	if fh := q.p.imageFitted(h, dw, dh); fh != h {
+		h, pw, ph = fh, dw, dh
+	} else if !nat.complete() {
+		pw, ph = dw, dh
 	}
 	srcR := Rect{(vis.X - dst.X) * pw / dst.W, (vis.Y - dst.Y) * ph / dst.H, vis.W * pw / dst.W, vis.H * ph / dst.H}
 	smooth := SampleSmooth
