@@ -3,6 +3,8 @@ package onerender
 import (
 	"fmt"
 	"testing"
+
+	"recursiveai.org/go/onefont"
 )
 
 // runBoxes lists the glyph runs of a page as box and text.
@@ -168,5 +170,56 @@ func TestWordSpaceTransform(t *testing.T) {
 	}
 	if f, e := rectOf(t, p, "f").W, rectOf(t, p, "e").W; !near(f, e) {
 		t.Errorf("none inside: width %v, want %v", f, e)
+	}
+}
+
+func TestCursiveLettersJoinAcrossElementsOfOtherStyles(t *testing.T) {
+	// CSS Text 3 section 4.4: a font change inside a cursive word does not
+	// break the joining, but margin, border or padding between the letters
+	// does.
+	ps := []byte("\u0639\u0639\u0639")
+	levels := make([]onefont.BidiLevel, len(ps))
+	at := func(o int) int { return o }
+	text := func(s, e int) item { return item{kind: itText, s: s, e: e, parent: -1} }
+	pa := &para{ps: ps, levels: levels, items: []item{text(0, 2), text(2, 4), text(4, 6)}}
+	if !joinsAcross(pa, 0, 1, at) || !joinsAcross(pa, 1, -1, at) || !joinsAcross(pa, 1, 1, at) {
+		t.Error("letters in neighbouring elements do not join")
+	}
+	if joinsAcross(pa, 0, -1, at) || joinsAcross(pa, 2, 1, at) {
+		t.Error("the ends of the paragraph ask for a joiner")
+	}
+	pa.items = []item{text(0, 2), {kind: itOpen, startW: 5, parent: -1}, text(2, 4)}
+	if joinsAcross(pa, 0, 1, at) {
+		t.Error("letters join across a margin")
+	}
+	pa.ps = []byte("\u0639a")
+	pa.levels = pa.levels[:3]
+	pa.items = []item{text(0, 2), text(2, 3)}
+	if joinsAcross(pa, 0, 1, at) {
+		t.Error("an Arabic letter joins a Latin one")
+	}
+}
+
+func TestShapingBreaksAtRaisedBoxes(t *testing.T) {
+	// CSS Text 3 section 4.4: shaping is cut at the boundary of an element
+	// that is raised or lowered, even when it is several elements up.
+	base := &Style{}
+	raised := &Style{VerticalAlign: VerticalAlign{Kind: VerticalAlignSuper}}
+	pa := &para{items: []item{
+		{kind: itText, parent: -1, st: base},
+		{kind: itOpen, parent: -1, st: raised},
+		{kind: itOpen, parent: 1, st: base},
+		{kind: itText, parent: 2, st: base},
+		{kind: itText, parent: -1, st: base},
+		{kind: itText, parent: 2, st: base},
+	}}
+	if sameShift(pa, 0, 3) {
+		t.Error("text beside a raised box counts as at the same shift")
+	}
+	if !sameShift(pa, 3, 5) {
+		t.Error("two texts inside the raised box are not at the same shift")
+	}
+	if !sameShift(pa, 0, 4) {
+		t.Error("two texts of the line are not at the same shift")
 	}
 }

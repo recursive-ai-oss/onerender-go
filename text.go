@@ -15,13 +15,17 @@ import (
 // textState holds the reusable text machinery of a layout: the shaper,
 // segmenter and bidi resolver. Not safe for concurrent use.
 type textState struct {
-	runs   []onefont.FontRun
-	carry  string // the script before the text being shaped (see shapeSpan)
-	shaper *onefont.Shaper
-	seg    onefont.Segmenter
-	bidi   onefont.Bidi
-	breaks []onefont.LineBreak
-	graphs []int
+	runs  []onefont.FontRun
+	carry string // the script before the text being shaped (see shapeSpan)
+	// joinBefore and joinAfter ask for a joiner at the start or end of the
+	// text being shaped, so that a cursive letter joins the one in the
+	// neighbouring element (see shapeItems).
+	joinBefore, joinAfter bool
+	shaper                *onefont.Shaper
+	seg                   onefont.Segmenter
+	bidi                  onefont.Bidi
+	breaks                []onefont.LineBreak
+	graphs                []int
 	// ranges are feature ranges for the text being shaped (see shapeFractions).
 	ranges []onefont.FeatureRange
 	// memo keeps shaped text (see shapeChain); glyphBuf is scratch for text
@@ -705,7 +709,28 @@ func (c *layoutCtx) shapePieces(ps []byte, s, e int, st *Style, levels []onefont
 				b += n
 			}
 			if caps == CapsNormal {
-				out = c.shapeSpan(out, chain, ps, a, b, c.p.fpool.str(ps[a:b]), nil, size, feats, st, lv)
+				jb, ja := c.ts.joinBefore && a == s, c.ts.joinAfter && b == e
+				if jb || ja {
+					// The joiner is a character of the shaper's text only: its
+					// bytes map to the edge of the span.
+					const zwj = "\u200d"
+					text, m := "", make([]int32, 0, b-a+6)
+					if jb {
+						text = zwj
+						m = append(m, 0, 0, 0)
+					}
+					text += string(ps[a:b])
+					for i := 0; i < b-a; i++ {
+						m = append(m, int32(i))
+					}
+					if ja {
+						text += zwj
+						m = append(m, int32(b-a), int32(b-a), int32(b-a))
+					}
+					out = c.shapeSpan(out, chain, ps, a, b, text, m, size, feats, st, lv)
+				} else {
+					out = c.shapeSpan(out, chain, ps, a, b, c.p.fpool.str(ps[a:b]), nil, size, feats, st, lv)
+				}
 			} else {
 				// Synthetic small capitals (CSS Fonts 4 section 6.3, font-variant-caps):
 				// each lowercase letter (every character for all-small-caps) is
@@ -1346,7 +1371,7 @@ func (c *layoutCtx) shapeItems(pa *para, runeAt func(int) int) {
 		for ; k < len(pa.items); k++ {
 			n := &pa.items[k]
 			if n.kind == itText {
-				if n.s != pa.items[last].e || !c.shapingStyle(it.st, n.st) || combineActive(it.st) || combineActive(n.st) {
+				if n.s != pa.items[last].e || !c.shapingStyle(it.st, n.st) || !sameShift(pa, i, k) || combineActive(it.st) || combineActive(n.st) {
 					break
 				}
 				last = k
@@ -1355,13 +1380,23 @@ func (c *layoutCtx) shapeItems(pa *para, runeAt func(int) int) {
 			if n.kind != itOpen && n.kind != itClose {
 				break
 			}
+			// Margin, border or padding between two texts keeps them from
+			// shaping as one: letters do not join across the gap (CSS Text 3
+			// section 4.4).
+			if n.kind == itOpen && n.startW != 0 || n.kind == itClose && n.endW != 0 {
+				break
+			}
 		}
+		c.ts.joinBefore = joinsAcross(pa, i, -1, runeAt)
+		c.ts.joinAfter = joinsAcross(pa, last, 1, runeAt)
 		if last == i {
 			it.pieces = c.shapePieces(pa.ps, it.s, it.e, it.st, pa.levels, runeAt, nil)
+			c.ts.joinBefore, c.ts.joinAfter = false, false
 			i++
 			continue
 		}
 		whole := c.shapePieces(pa.ps, it.s, pa.items[last].e, it.st, pa.levels, runeAt, nil)
+		c.ts.joinBefore, c.ts.joinAfter = false, false
 		ok := true
 		parts := make(map[int][]*piece)
 		for j := i; j <= last && ok; j++ {
@@ -1394,6 +1429,80 @@ func (c *layoutCtx) shapeItems(pa *para, runeAt func(int) int) {
 		}
 		i = last + 1
 	}
+}
+
+// sameShift reports whether text items a and b sit at the same baseline shift:
+// the elements around them have the same vertical-align other than baseline.
+// Text shaped across a raised or lowered box would be set apart, so it is
+// shaped in separate runs (CSS Text 3 section 4.4).
+func sameShift(pa *para, a, b int) bool {
+	for a != b {
+		x, y := &pa.items[a], &pa.items[b]
+		if x.parent == y.parent {
+			return true
+		}
+		// Climb from the deeper element: parents precede their children.
+		up := &a
+		p := x.parent
+		if y.parent > x.parent {
+			up, p = &b, y.parent
+		}
+		if pa.items[p].st.VerticalAlign.Kind != VerticalAlignBaseline {
+			return false
+		}
+		*up = p
+	}
+	return true
+}
+
+// joinsAcross reports whether the text item at index i continues, in direction
+// dir (-1 before it, 1 after it), into a text item of another style without
+// anything between them, where both edge letters are of a cursive script and
+// share a bidi level. Such letters join although the elements are shaped
+// apart (CSS Text 3 section 4.4: font changes do not break cursive joining).
+func joinsAcross(pa *para, i, dir int, runeAt func(int) int) bool {
+	it := &pa.items[i]
+	j := i + dir
+	for ; j >= 0 && j < len(pa.items); j += dir {
+		n := &pa.items[j]
+		if n.kind == itText {
+			break
+		}
+		if n.kind != itOpen && n.kind != itClose || n.kind == itOpen && n.startW != 0 || n.kind == itClose && n.endW != 0 {
+			return false
+		}
+	}
+	if j < 0 || j >= len(pa.items) {
+		return false
+	}
+	n := &pa.items[j]
+	left, right := it, n
+	if dir < 0 {
+		left, right = n, it
+	}
+	if left.e != right.s || left.e <= left.s || right.e <= right.s || n.wbr || it.wbr {
+		return false
+	}
+	l, _ := utf8.DecodeLastRune(pa.ps[left.s:left.e])
+	r, _ := utf8.DecodeRune(pa.ps[right.s:right.e])
+	if !isCursive(l) || !isCursive(r) {
+		return false
+	}
+	_, ln := utf8.DecodeLastRune(pa.ps[left.s:left.e])
+	return pa.levels[runeAt(left.e-ln)] == pa.levels[runeAt(right.s)]
+}
+
+// isCursive reports whether r belongs to a script whose letters join their
+// neighbours: Arabic, Syriac, N'Ko, Mandaic and Mongolian.
+func isCursive(r rune) bool {
+	switch {
+	case r >= 0x0620 && r <= 0x06D3, r >= 0x06FA && r <= 0x06FF,
+		r >= 0x0700 && r <= 0x074F, r >= 0x0750 && r <= 0x077F, r >= 0x07C0 && r <= 0x07FF,
+		r >= 0x0840 && r <= 0x085F, r >= 0x08A0 && r <= 0x08FF, r >= 0x1800 && r <= 0x18AF,
+		r >= 0xFB50 && r <= 0xFDFF, r >= 0xFE70 && r <= 0xFEFF:
+		return true
+	}
+	return false
 }
 
 // zeroMarkAdvances gives nonspacing marks no advance when the shaper has not
