@@ -534,14 +534,6 @@ func (p *Page) svgCascade(id NodeID) (string, string) {
 	if cs.Get("display") == "none" {
 		add("display", "none")
 	}
-	// The origin and reference box of a transform a rule gave (CSS
-	// Transforms 1 section 6): only when a declaration set them, because the
-	// computed defaults are the ones of HTML elements.
-	for _, name := range [...]string{"transform-origin", "transform-box"} {
-		if src, ok := cs.Source(name); ok && !src.Initial && !src.Inherited {
-			add(name, cs.Get(name))
-		}
-	}
 	xf := trimSpace(cs.Get("transform"))
 	for _, a := range n.attrs {
 		// The cascade echoes the element's own transform attribute. That one
@@ -549,6 +541,17 @@ func (p *Page) svgCascade(id NodeID) (string, string) {
 		// Transforms 1 section 15), so only a value a rule set is rewritten.
 		if a.Name == "transform" && trimSpace(a.Value) == xf {
 			xf = ""
+		}
+	}
+	if vb, ok := p.svgViewBoxTransform(id, cs, xf); ok {
+		return b.String(), vb
+	}
+	// The origin and reference box of a transform a rule gave (CSS
+	// Transforms 1 section 6): only when a declaration set them, because the
+	// computed defaults are the ones of HTML elements.
+	for _, name := range [...]string{"transform-origin", "transform-box"} {
+		if src, ok := cs.Source(name); ok && !src.Initial && !src.Inherited {
+			add(name, cs.Get(name))
 		}
 	}
 	return b.String(), svgTransformAttr(xf)

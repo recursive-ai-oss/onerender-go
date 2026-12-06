@@ -12,8 +12,8 @@ import (
 // its syntax, and the properties whose declarations read it with var() are
 // computed again from the animated value, because the cascade hands over
 // computed values with var() already replaced. The cascade reports keyframe
-// values of registered properties only, so an unregistered one (which would
-// animate discretely) is not seen.
+// values of registered properties only; an unregistered one (which animates
+// discretely) is read from the rule text by unregisteredFrames.
 
 // customProxies maps each registered custom property with a single
 // interpolable syntax to a property whose values interpolate the same way.
@@ -200,4 +200,115 @@ func substituteVars(text string, val func(string) (string, bool), depth int) (st
 		}
 	}
 	return trimSpace(sb.String()), true
+}
+
+// maxUnregisteredFrames bounds the keyframe declarations read for properties
+// the cascade does not report.
+const maxUnregisteredFrames = 4096
+
+// unregisteredFrames adds the keyframes of unregistered custom properties.
+// The cascade reports keyframe values of registered properties only, so the
+// declarations are read from the text of the winning @keyframes rule (the last
+// of its name in document order). An unregistered property has the syntax
+// "*" and does not interpolate: its value flips halfway between two
+// keyframes (CSS Animations 1 section 3 and Properties and Values 1 section
+// 2.1), and the properties that read it with var() follow. Declarations that
+// themselves hold var() are left alone.
+func (e *animEngine) unregisteredFrames(x *effect, name string, cs *onehtml.ComputedStyle) {
+	doc := e.p.doc
+	if doc == nil || name == "" {
+		return
+	}
+	want := "@keyframes " + name
+	var outer onehtml.Rule
+	for _, sh := range doc.Stylesheets() {
+		for r := range sh.Rules() {
+			if len(r.AtRules()) == 0 && r.Selector() == want {
+				outer = r
+			}
+		}
+	}
+	if !outer.Valid() {
+		return
+	}
+	os := outer.Span()
+	frames := map[string]map[float64]string{}
+	seen := 0
+	for r := range outer.Sheet().Rules() {
+		if len(r.AtRules()) != 1 || r.AtRules()[0] != want {
+			continue
+		}
+		if sp := r.Span(); sp.Start < os.Start || sp.End > os.End {
+			continue
+		}
+		offs := keyframeOffsets(r.Selector())
+		for d := range r.Declarations() {
+			if !isCustomName(d.Name) || d.Important || strings.Contains(d.Value, "var(") || seen >= maxUnregisteredFrames {
+				continue
+			}
+			seen++
+			if _, done := x.frames[d.Name]; done {
+				continue
+			}
+			m := frames[d.Name]
+			if m == nil {
+				m = map[float64]string{}
+				frames[d.Name] = m
+			}
+			for _, o := range offs {
+				m[o] = strings.Join(strings.Fields(d.Value), " ")
+			}
+		}
+	}
+	names := make([]string, 0, len(frames))
+	for n := range frames {
+		names = append(names, n)
+	}
+	sort.Strings(names)
+	for _, pn := range names {
+		m := frames[pn]
+		var fr []kframe
+		for o, v := range m {
+			fr = append(fr, kframe{off: o, val: v, ease: x.ease})
+		}
+		if len(fr) == 0 {
+			continue
+		}
+		sort.Slice(fr, func(i, j int) bool { return fr[i].off < fr[j].off })
+		under := strings.Join(strings.Fields(cs.Get(pn)), " ")
+		if under != "" {
+			if fr[0].off != 0 {
+				fr = append([]kframe{{off: 0, val: under, ease: x.ease}}, fr...)
+			}
+			if fr[len(fr)-1].off != 1 {
+				fr = append(fr, kframe{off: 1, val: under, ease: x.ease})
+			}
+		}
+		x.frames[pn] = fr
+	}
+}
+
+// keyframeOffsets reads the selector list of a keyframe block: from, to and
+// percentages from 0 to 100. Anything else makes the block invalid and
+// yields nothing.
+func keyframeOffsets(sel string) []float64 {
+	var out []float64
+	for _, s := range strings.Split(sel, ",") {
+		s = asciiLower(trimSpace(s))
+		switch {
+		case s == "from":
+			out = append(out, 0)
+		case s == "to":
+			out = append(out, 1)
+		case strings.HasSuffix(s, "%"):
+			f, ok := parseNum(s[:len(s)-1])
+			if !ok || f < 0 || f > 100 {
+				return nil
+			}
+			out = append(out, f/100)
+		default:
+			return nil
+		}
+	}
+	return out
 }
