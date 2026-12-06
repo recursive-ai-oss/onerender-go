@@ -970,6 +970,11 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 		cb := Rect{e.bl + room.l, e.bt, math.Max(0, bw-e.bl-e.br-room.l-room.r), math.Max(0, bh-e.bt-e.bb-room.bottom)}
 		if isRoot {
 			cb = Rect{c.vl - bx, -by, c.vw, c.vh}
+			if c.frame.Vertical() {
+				// The root is laid out in the frame of its writing mode, whose
+				// lines run along the viewport's height (section 8.1).
+				cb = Rect{-bx, -by, c.vh, c.vw}
+			}
 		}
 		// The level stays on the stack while its boxes are placed: a fixed
 		// box inside one of them belongs to the nearest level that contains

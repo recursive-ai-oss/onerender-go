@@ -636,7 +636,10 @@ func (c *layoutCtx) layoutAtomic(b *Box, it *item, in inlineIn) {
 	mixed := (c.frame == WritingModeVerticalRl || c.frame == WritingModeVerticalLr) && st.TextOrientation != TextOrientationSideways
 	// Only form controls are known to do so; an empty inline-block or a flex
 	// container keeps the bottom margin edge (observed in browsers).
-	it.central, it.ownCentral = synth && mixed && cc2 != nil, !synth && mixed && cc2 != nil && b.Kind != BoxReplaced
+	// A replaced box has no baseline either, so in a vertical line it is
+	// centred on the central baseline too (CSS Writing Modes 4 section 4.1;
+	// observed in browsers for images).
+	it.central, it.ownCentral = synth && mixed && (cc2 != nil || b.Kind == BoxReplaced), !synth && mixed && cc2 != nil && b.Kind != BoxReplaced
 }
 
 // imageInputBaseline is where an image input without a picture and with
@@ -775,7 +778,9 @@ func (c *layoutCtx) buildAtoms(pa *para) {
 		a := &pa.atoms[k]
 		if a.kind == aText || a.kind == aAtomic || a.kind == aBreak {
 			last = a.level
-		} else {
+		} else if a.kind != aAbs {
+			// An out-of-flow box keeps the level its neighbours' agreement
+			// gave it above (UAX #9, rules N1 and N2 for a neutral).
 			a.level = last
 		}
 	}
