@@ -398,7 +398,7 @@ func parseAnimColor(s string, cur string) (rgba, bool) {
 		}
 		s = cur
 	}
-	c, err := css.ParseColor(s)
+	c, err := parseCSSColor(s)
 	if err != nil || c.IsCurrentColor() {
 		return rgba{}, false
 	}
@@ -1428,7 +1428,7 @@ func mixOKLab(a, b string, t float64, cur string) (string, bool) {
 		if asciiLower(s) == "currentcolor" {
 			s = cur
 		}
-		col, err := css.ParseColor(s)
+		col, err := parseCSSColor(s)
 		if err != nil || col.IsCurrentColor() {
 			return
 		}

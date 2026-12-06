@@ -5,7 +5,6 @@ import (
 	"strings"
 
 	"recursiveai.org/go/onehtml"
-	"recursiveai.org/go/onehtml/css"
 )
 
 // Content of margin boxes and string-set (CSS Paged Media 3 section 5.4,
@@ -317,7 +316,7 @@ func evalPageContent(items []pcItem, e *pageEval, quotes string) string {
 
 // authorColor reads a colour written by an author (any CSS Color form).
 func authorColor(s string) (Color, bool) {
-	c, err := css.ParseColor(trimSpace(s))
+	c, err := parseCSSColor(trimSpace(s))
 	if err != nil || c.IsCurrentColor() {
 		return Color{}, false
 	}

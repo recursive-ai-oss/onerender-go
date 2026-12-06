@@ -4,7 +4,6 @@ import (
 	"strings"
 
 	"recursiveai.org/go/onehtml"
-	"recursiveai.org/go/onehtml/css"
 )
 
 // More resolved-value serializations that differ from what the cascade
@@ -198,7 +197,7 @@ func fixupMore(name, v string, c fixCtx) (string, bool) {
 			return c.cs.Get("color"), true
 		}
 		if v != "auto" {
-			if col, err := css.ParseColor(v); err == nil {
+			if col, err := parseCSSColor(v); err == nil {
 				return col.String(), true
 			}
 		}

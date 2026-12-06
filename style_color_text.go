@@ -3,8 +3,6 @@ package onerender
 import (
 	"strconv"
 	"strings"
-
-	"recursiveai.org/go/onehtml/css"
 )
 
 // legacyColorText rewrites a computed colour the way browsers serialize the
@@ -19,7 +17,7 @@ func (p *Page) legacyColorText(id NodeID, name, v string) string {
 				low := asciiLower(text)
 				for _, fn := range [...]string{"rgb(", "rgba(", "hsl(", "hsla(", "hwb("} {
 					if strings.HasPrefix(low, fn) && strings.HasSuffix(low, ")") && !strings.Contains(low, "from") {
-						if col, err := css.ParseColor(replaceWord(text, "none", "0")); err == nil {
+						if col, err := parseCSSColor(replaceWord(text, "none", "0")); err == nil {
 							v = col.String()
 						}
 					}
