@@ -821,6 +821,10 @@ func (c *layoutCtx) shapeSpanRaw(out []*piece, chain *fontChain, ps []byte, x, y
 			p.glyphs[i] = uint16(g.Glyph)
 			p.adv[i] = float64(g.AdvanceX) * k
 			p.cl[i] = int32(orig(base + g.Cluster))
+			if cl := int(p.cl[i]); cl >= 0 && cl < len(ps) && ps[cl] == '\n' {
+				// A preserved line break takes no room, wherever bidi puts it.
+				p.adv[i] = 0
+			}
 			// Pair kerning and mark placement move a glyph without
 			// changing the pen (GPOS), so they travel beside the advances.
 			if g.OffsetX != 0 || g.OffsetY != 0 {

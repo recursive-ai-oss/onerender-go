@@ -113,6 +113,7 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 	for k := range A {
 		used += w[k]
 	}
+	hangOut := 0.0 // the hanging width left out of used
 	if st.TextAlign != TextAlignJustify || forced || end >= len(pa.atoms) {
 		// Spaces that hang at the end of a line are left out when the line
 		// is aligned. At a soft wrap they hang unconditionally; before a
@@ -140,6 +141,7 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 			hang = min(hang, max(used-math.Max(r-l-indent, 0), 0))
 		}
 		used -= hang
+		hangOut = hang
 	}
 
 	// Alignment.
@@ -285,6 +287,20 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		}
 	}
 	placeBoxEdges(pa, A, order)
+	if hangOut > 0 {
+		// Hanging spaces that sit at the left edge of the line (the end of
+		// a right-to-left line) stick out past the aligned text.
+		for _, k := range order {
+			at := &A[k]
+			if at.kind != aText || at.hang <= 0 || !(at.hang >= w[k]-1e-6 || at.hangIdeo && at.hang+at.trail >= at.w-1e-6) {
+				if at.kind == aText && w[k] == 0 || at.kind != aText && w[k] == 0 {
+					continue
+				}
+				break
+			}
+			x0 -= w[k]
+		}
+	}
 	xs := zeroF(&ls.xs, len(A))
 	cur := x0
 	for _, k := range order {

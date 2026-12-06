@@ -1260,12 +1260,11 @@ func (c *layoutCtx) fillLine(pa *para, i int, avail float64, openStack []int) (e
 		tabHang := 0.0
 		if a.tabs {
 			ww := c.tabbedWidth(pa, a, commitW+pendW)
-			if a.kind == aText && a.e > a.s && pa.ps[a.e-1] == '\t' {
+			if a.kind == aText && a.e > a.s && (pa.ps[a.e-1] == '\t' || pa.ps[a.e-1] == ' ') {
 				if st := pa.items[a.item].st; !st.NoWrap && (st.Collapse == WhiteSpaceCollapsePreserve || st.Collapse == WhiteSpaceCollapsePreserveSpaces) {
 					// A preserved tab before a line end hangs like the spaces
 					// do (CSS Text 3 section 4.1.3; observed in browsers).
 					before := *a
-					before.e--
 					for before.e > before.s && (pa.ps[before.e-1] == '\t' || pa.ps[before.e-1] == ' ') {
 						before.e--
 					}
