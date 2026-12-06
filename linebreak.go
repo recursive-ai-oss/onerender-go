@@ -87,7 +87,9 @@ func looseOnlyID(r rune) bool {
 	switch r {
 	case 0x3005, 0x303B, 0x309D, 0x309E, 0x30FD, 0x30FE, // iteration marks
 		0x2025, 0x2026, // class IN
-		0x30FB, 0xFF1A, 0xFF1B, 0xFF65, 0x203C, 0x2047, 0x2048, 0x2049, 0xFF01, 0xFF1F: // centered punctuation
+		0x30FB, 0xFF1A, 0xFF1B, 0xFF65, 0x203C, 0x2047, 0x2048, 0x2049, 0xFF01, 0xFF1F, // centered punctuation
+		0x00A2, 0x00B0, 0x2030, 0x2032, 0x2033, 0x2103, 0x2109, 0xFE6A, 0xFF05, 0xFFE0, // suffixes: class PO, wide or ambiguous
+		0x00A3, 0x00A4, 0x00A5, 0x00B1, 0x20AC, 0x2116, 0xFE69, 0xFF04, 0xFFE1, 0xFFE5, 0xFFE6: // prefixes: class PR, wide or ambiguous
 		return true
 	}
 	return false
@@ -141,9 +143,10 @@ func tailorFor(text string, k breakKey) string {
 // of a stand-in text for every distinct setting that changes some character.
 func (c *layoutCtx) tailorBreaks(pa *para, ps string) {
 	var done map[breakKey][]onefont.LineBreak
+	defer looseSignBreaks(pa, ps)
 	for i := range pa.items {
 		it := &pa.items[i]
-		if it.kind != itText || it.e-it.s < 2 || it.st == nil {
+		if it.kind != itText || it.e-it.s < 1 || it.st == nil {
 			continue
 		}
 		if it.st.Hyphens == HyphensNone {
@@ -155,7 +158,16 @@ func (c *layoutCtx) tailorBreaks(pa *para, ps string) {
 			}
 		}
 		k := breakKeyOf(it.st)
-		if tailorFor(ps[it.s:it.e], k) == ps[it.s:it.e] {
+		// The character before the item matters too: a break between it and
+		// the item's first character is the item's to settle.
+		ctx := it.s
+		if ctx > 0 {
+			ctx--
+			for ctx > 0 && !utf8.RuneStart(ps[ctx]) {
+				ctx--
+			}
+		}
+		if tailorFor(ps[ctx:it.e], k) == ps[ctx:it.e] {
 			continue
 		}
 		brs, ok := done[k]
@@ -167,12 +179,18 @@ func (c *layoutCtx) tailorBreaks(pa *para, ps string) {
 			}
 			done[k] = brs
 		}
-		// Replace the opportunities strictly inside the item.
-		for o := it.s + 1; o < it.e && o < len(pa.brk); o++ {
+		// Replace the opportunities inside the item and the one before it, so
+		// a break before the first character follows the setting of the text
+		// that starts the next line.
+		from := it.s
+		if from == 0 {
+			from = 1
+		}
+		for o := from; o < it.e && o < len(pa.brk); o++ {
 			pa.brk[o] &^= 1
 		}
 		for _, lb := range brs {
-			if lb.Pos > it.s && lb.Pos < it.e && lb.Pos < len(pa.brk) {
+			if lb.Pos >= from && lb.Pos < it.e && lb.Pos < len(pa.brk) {
 				pa.brk[lb.Pos] |= 1
 			}
 		}
@@ -274,4 +292,30 @@ func (ff *FontFace) hyphenGlyph(size float64) (uint16, float64) {
 		return 0, 0
 	}
 	return uint16(g), float64(ff.Face.Advance(g)) * ff.scale(size)
+}
+
+// looseSignBreaks adds the breaks loose line-break allows before the suffixes
+// and after the prefixes whose UTF-8 form is too short for a stand-in
+// (CSS Text 3 section 5.3): a suffix after an ideograph, a prefix before one.
+func looseSignBreaks(pa *para, ps string) {
+	for i := range pa.items {
+		it := &pa.items[i]
+		if it.kind != itText || it.st == nil || it.st.LineBreak != LineBreakLoose {
+			continue
+		}
+		for o := it.s; o < it.e && o < len(ps); {
+			r, n := utf8.DecodeRuneInString(ps[o:])
+			switch r {
+			case 0xA2, 0xB0: // suffixes
+				if p, _ := utf8.DecodeLastRuneInString(ps[:o]); o > 0 && o < len(pa.brk) && isIdeographicLetter(p) {
+					pa.brk[o] |= 1
+				}
+			case 0xA3, 0xA4, 0xA5, 0xB1: // prefixes
+				if nx, _ := utf8.DecodeRuneInString(ps[o+n:]); o+n < len(ps) && o+n < len(pa.brk) && isIdeographicLetter(nx) {
+					pa.brk[o+n] |= 1
+				}
+			}
+			o += n
+		}
+	}
 }

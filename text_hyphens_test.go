@@ -80,3 +80,37 @@ func TestLineFillingItsBoxExactlyFits(t *testing.T) {
 		t.Errorf("height %v, want two lines", a.H)
 	}
 }
+
+func TestLooseLineBreakWideSigns(t *testing.T) {
+	// CSS Text 3 section 5.3: loose breaks before suffixes and after prefixes
+	// next to ideographs; normal does not.
+	loose, normal := breakKey{mode: LineBreakLoose}, breakKey{mode: LineBreakNormal}
+	for _, h := range []string{"\u6587\u2103\u6587", "\u6587\u20ac\u6587", "\u6587\uffe5\u6587"} {
+		if tailorFor(h, loose) == h {
+			t.Errorf("loose leaves %q as it is", h)
+		}
+		if tailorFor(h, normal) != h {
+			t.Errorf("normal changes %q", h)
+		}
+	}
+	// The two-byte signs get their breaks added to the paragraph directly.
+	for _, h := range []string{"\u6587\u00b0\u6587", "\u6587\u00a3\u6587"} {
+		pa := &para{items: []item{{kind: itText, s: 0, e: len(h), st: &Style{LineBreak: LineBreakLoose}}}, brk: make([]byte, len(h)+1)}
+		looseSignBreaks(pa, h)
+		got := 0
+		for _, b := range pa.brk {
+			got += int(b & 1)
+		}
+		if got != 1 {
+			t.Errorf("%q: %d opportunities added, want 1", h, got)
+		}
+		pa.items[0].st.LineBreak = LineBreakNormal
+		pa.brk = make([]byte, len(h)+1)
+		looseSignBreaks(pa, h)
+		for _, b := range pa.brk {
+			if b != 0 {
+				t.Errorf("%q: normal adds an opportunity", h)
+			}
+		}
+	}
+}
