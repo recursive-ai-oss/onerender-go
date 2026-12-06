@@ -168,3 +168,12 @@ func TestMulticolForcedBreaksBeyondCountBalanceToTallest(t *testing.T) {
 		t.Errorf("container height = %v, want 100", r.H)
 	}
 }
+
+// A table cell breaks between its children in columns, as a block does, so
+// the part that does not fit goes on in the next column.
+func TestMulticolTableCellBreaksBetweenChildren(t *testing.T) {
+	p := regressPage(t, `<div style="width:100px;height:100px;columns:2;column-gap:0;column-fill:auto">`+
+		`<div style="display:table-cell"><div style="height:70px;width:50px"></div>`+
+		`<div id=b style="height:100px;width:50px;break-inside:avoid"></div></div></div>`, 400, 300)
+	wantPieces(t, p, "b", [][]colPiece{{}, {{0, 100}}})
+}

@@ -156,17 +156,6 @@ func isMonolithicIn(f *Fragment, kind FragmentationKind) bool {
 		return true
 	}
 	st := b.Style
-	if kind != FragmentPages {
-		switch st.Display {
-		case DisplayTableCell:
-			// A cell that is itself a container of columns carrying on in
-			// the columns after it breaks between its rows of columns
-			// (CSS Multi-column 1 section 8).
-			if !(st.isMulticol() && f.pagedRows) {
-				return true
-			}
-		}
-	}
 	scroll := func(o Overflow) bool {
 		return o != OverflowVisible && o != OverflowClip && (kind != FragmentPages || o != OverflowHidden)
 	}
