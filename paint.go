@@ -1006,14 +1006,41 @@ func (q *painter) clipScope(parent *scopeNode, f *Fragment, x, y float64) *scope
 		if cy && f.clipY {
 			r.Y, r.H = box.Y-m, box.H+2*m
 		}
-		if m > 0 {
-			// A curved corner grows like a box-shadow spread of the same
-			// size, a square corner stays square (CSS Borders 4 section
-			// 3.9.4).
-			for i := 0; i+1 < len(rad); i += 2 {
-				if rad[i] > 0 && rad[i+1] > 0 {
-					rad[i], rad[i+1] = outsetAdjustedRadius(box.W, box.H, rad[i], rad[i+1], m, m)
+		// Each curved corner takes the border edge's radius moved in by the
+		// inset from the border edge to the clip edge: smaller, or the
+		// outset-adjusted radius where the clip edge lies outside the border
+		// edge. A square corner stays square (CSS Borders 4 section 3 and
+		// section 3.9.4).
+		if rb := outerRadii(st, f.W, f.H); !rb.IsZero() {
+			bT, bR, bB, bL := borderUsed(st, EdgeTop), borderUsed(st, EdgeRight), borderUsed(st, EdgeBottom), borderUsed(st, EdgeLeft)
+			var in [4]float64 // top, right, bottom, left insets of the chosen box
+			switch ps.ClipMarginBox {
+			case AreaBorder:
+			case AreaContent:
+				// padL and padT run from the border edge to the content edge.
+				in = [4]float64{f.padT, f.W - f.padL - f.contW, f.H - f.padT - f.contH, f.padL}
+			default:
+				in = [4]float64{bT, bR, bB, bL}
+			}
+			// Per corner (top-left, top-right, bottom-right, bottom-left): the
+			// side the horizontal radius sits on, and the one the vertical does.
+			sides := [4][2]int{{3, 0}, {1, 0}, {1, 2}, {3, 2}}
+			for i, sd := range sides {
+				ih, iv := in[sd[0]]-m, in[sd[1]]-m
+				rw, rh := rb[2*i], rb[2*i+1]
+				rad[2*i], rad[2*i+1] = 0, 0
+				if !(rw > 0 && rh > 0) {
+					continue
 				}
+				aw, ah := outsetAdjustedRadius(f.W, f.H, rw, rh, math.Max(-ih, 0), math.Max(-iv, 0))
+				rad[2*i], rad[2*i+1] = rw-ih, rh-iv
+				if ih < 0 {
+					rad[2*i] = aw
+				}
+				if iv < 0 {
+					rad[2*i+1] = ah
+				}
+				rad[2*i], rad[2*i+1] = math.Max(rad[2*i], 0), math.Max(rad[2*i+1], 0)
 			}
 		}
 	}

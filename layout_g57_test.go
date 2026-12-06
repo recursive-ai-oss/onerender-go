@@ -36,7 +36,9 @@ func TestMenulistButtonSelect(t *testing.T) {
 		return
 	}
 	autoF, autoA := face(`<select id=s><option>one</option></select>`)
-	btnF, btnA := face(`<select id=s style="-webkit-appearance:menulist-button"><option>one</option></select>`)
+	// The user-agent sheet gives a select a rounded corner, which CSS draws
+	// as a rounded rectangle too; a square corner tells that box from the face.
+	btnF, btnA := face(`<select id=s style="-webkit-appearance:menulist-button;border-radius:0"><option>one</option></select>`)
 	listF, _ := face(`<select id=s multiple style="-webkit-appearance:menulist-button"><option>one</option></select>`)
 	if autoF == 0 || autoA == 0 {
 		t.Fatalf("auto select: %d faces, %d arrows", autoF, autoA)
