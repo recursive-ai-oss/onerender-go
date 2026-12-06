@@ -133,3 +133,17 @@ func TestMinContentWithAnywhereWrap(t *testing.T) {
 		t.Errorf("overflow-wrap: break-word width %v, want %v", c, 4*one)
 	}
 }
+
+func TestBreakAllKeepsPrefixWithWhatFollows(t *testing.T) {
+	// UAX #14 rules LB23a and LB24: no break after a prefix such as the
+	// backslash, the dollar sign or the euro sign, break-all included.
+	for _, s := range []string{"XX\\X", "XX$X", "XX\u20acX"} {
+		o := len(s) - 1
+		if !breakAllKeeps([]byte(s), o) {
+			t.Errorf("break-all breaks after the prefix in %q", s)
+		}
+		if breakAllKeeps([]byte(s), 1) {
+			t.Errorf("break-all keeps the letters apart in %q", s)
+		}
+	}
+}

@@ -1624,7 +1624,8 @@ func breakAllKeeps(ps []byte, o int) bool {
 		return true
 	}
 	switch prev {
-	case '(', '[', '{', '\u00a0', '\u2060', '\u200d', '\ufeff', '\u3008', '\u300c', '\uff08':
+	case '(', '[', '{', '\u00a0', '\u2060', '\u200d', '\ufeff', '\u3008', '\u300c', '\uff08',
+		'$', '\\', '+', '\u00a3', '\u00a5', '\u00b1', '\u20ac': // prefixes keep what follows them (LB24, LB23a)
 		return true
 	}
 	return false
