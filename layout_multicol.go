@@ -342,7 +342,7 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 		out := c.layoutBlock(seg, flowIn{bfc: &bfcState{}, cbX: 0, cbW: g.w, cbH: 0, hasFixedW: true, fixedW: g.w, dir: dir, forceNewBFC: true})
 		c.inCols--
 		root := out.frag
-		if len(root.Children) == 0 || root.H <= 0 && !hasAbsEntries(c, before) {
+		if len(root.Children) == 0 || root.H <= 0 && !hasAbsEntries(c, before) && flowReach(root, c.lim.MaxBoxDepth) <= 0 {
 			continue
 		}
 		fr := CollectBreaks(root, FragmentColumns, c.lim.MaxBoxDepth)
@@ -476,6 +476,20 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 		if mayRetry && c.nestedHints(root, cuts, heightOf, own) {
 			res.retry = true
 			return res
+		}
+		if !breakRows && !wrapRows && len(cuts) < maxColumns {
+			// Absolutely positioned boxes placed past the last column make
+			// columns of their own (CSS Multi-column 1 section 5.1).
+			cs := newColSpace(cuts, heightOf)
+			if r := absReach(root, cs, c.lim.MaxBoxDepth); r > cs.base[len(cuts)]+fragEps {
+				last := cuts[len(cuts)-1]
+				end := math.Max(last.End, fr.length)
+				for len(cuts) < maxColumns && r > cs.base[len(cuts)]+fragEps {
+					cs.base = append(cs.base, cs.base[len(cuts)]+math.Max(h, 1))
+					cuts = append(cuts, Cut{Start: end, End: end})
+				}
+				perRow = len(cuts)
+			}
 		}
 		pieces := applyCuts(root, cuts, heightOf, c.lim.MaxBoxDepth, definite || hinted)
 		rowTop := make([]float64, len(rowH))
