@@ -350,14 +350,12 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 		if r := subtreeReach(root, c.lim.MaxBoxDepth); r > fr.length+fragEps && i == lastStrip {
 			boxFrag.overReach = y + r
 		}
-		if hinted {
-			// The in-flow content of a box with a set height runs on past its
-			// end, into the columns the outer container gives next (CSS
-			// Fragmentation 3 section 4.1: fragmentation continues until the
-			// content is laid out).
-			if r := subtreeReach(root, c.lim.MaxBoxDepth); r > fr.length {
-				fr.length = r
-			}
+		// The in-flow content of a box with a set height runs on past its end,
+		// into the columns that follow, overflow columns included (CSS
+		// Fragmentation 3 section 4.1: fragmentation continues until the
+		// content is laid out).
+		if r := flowReach(root, c.lim.MaxBoxDepth); r > fr.length {
+			fr.length = r
 		}
 		// The margin below the last child sits at the end of the last column,
 		// where a margin next to a fragmentainer edge is truncated (CSS
@@ -746,4 +744,24 @@ func roomFor(n, root *Fragment, cuts []Cut, heightOf func(int) float64, old mcHi
 		return old, true
 	}
 	return mcHint{first: first, rest: rest}, true
+}
+
+// flowReach is how far the content of a strip extends below its top edge,
+// overflow of boxes with a set height included. A box with no extent of its
+// own and nothing visible below it reaches nowhere, so an empty positioned
+// box sitting far below does not make columns of its own.
+func flowReach(f *Fragment, maxDepth int) float64 {
+	r := math.Max(f.H, 0)
+	if maxDepth <= 0 || f.Box != nil && f.Box.Style.OverflowY != OverflowVisible {
+		return r
+	}
+	for _, c := range f.Children {
+		if c.Kind != FragBox && c.Kind != FragLine || c.Box != nil && c.Box.Style.Position == PositionFixed {
+			continue
+		}
+		if cr := flowReach(c, maxDepth-1); cr > 0 {
+			r = math.Max(r, c.Y+cr)
+		}
+	}
+	return r
 }
