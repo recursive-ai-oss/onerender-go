@@ -31,10 +31,10 @@ func (w *Writer) imageXObject(h onerender.ImageHandle) (*imgRes, error) {
 		w.images[h] = &imgRes{failed: true}
 		return nil, nil
 	}
-	if w.opt.Images == nil {
+	if w.opt.Pixels == nil {
 		return fail()
 	}
-	iw, ih, rgba, ok := w.opt.Images.ImagePixels(h)
+	iw, ih, rgba, ok := w.opt.Pixels.ImagePixels(h)
 	if !ok || iw <= 0 || ih <= 0 || len(rgba) < iw*ih*4 {
 		return fail()
 	}

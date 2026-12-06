@@ -11,17 +11,20 @@ import (
 const areaHalfBorder Area = 254
 
 // BorderShapeSpec is a computed border-shape (CSS Borders 4 section 7). One
-// shape strokes the border along its path; two shapes fill the area between
-// them.
+// shape strokes the border along its path (Stroke is true); two shapes fill
+// the area between them.
 type BorderShapeSpec struct {
-	// N is the number of shapes written: 1 (stroke mode) or 2 (fill mode).
-	N int
-	// Shapes holds the outer shape (the only one in stroke mode) and the
-	// inner shape.
-	Shapes [2]ClipShape
-	// Boxes are the geometry boxes the shapes refer to, with the defaults of
-	// section 7.3 already applied.
-	Boxes [2]Area
+	// Stroke is true when one shape was written: it strokes the border along
+	// its path. When false, Outer and Inner bound the filled area.
+	Stroke bool
+	// Outer is the outer shape (the only one in stroke mode).
+	Outer ClipShape
+	// Inner is the inner shape; it is the zero value in stroke mode.
+	Inner ClipShape
+	// OuterBox and InnerBox are the geometry boxes the shapes refer to, with
+	// the defaults of section 7.3 already applied. InnerBox is the zero value
+	// in stroke mode.
+	OuterBox, InnerBox Area
 }
 
 // parseCornerShapeValue reads one <corner-shape-value> (CSS Borders 4 section
@@ -109,10 +112,12 @@ func parseBorderShape(s string) *BorderShapeSpec {
 	if s == "" || s == "none" {
 		return nil
 	}
-	spec := &BorderShapeSpec{}
+	var shapes [2]ClipShape
+	var boxes [2]Area
+	n := 0
 	fs := fieldsTop(s)
 	for i := 0; i < len(fs); {
-		if spec.N == 2 {
+		if n == 2 {
 			return nil
 		}
 		shape := fs[i]
@@ -139,25 +144,29 @@ func parseBorderShape(s string) *BorderShapeSpec {
 		if c == nil || c.Kind == ClipShapeBox || c.Kind == ClipShapeURL {
 			return nil
 		}
-		spec.Shapes[spec.N] = *c
-		spec.Boxes[spec.N] = box
-		spec.N++
+		shapes[n] = *c
+		boxes[n] = box
+		n++
 	}
-	if spec.N == 0 {
+	if n == 0 {
 		return nil
 	}
-	for i := 0; i < spec.N; i++ {
-		if spec.Boxes[i] != areaUnset {
+	for i := 0; i < n; i++ {
+		if boxes[i] != areaUnset {
 			continue
 		}
 		switch {
-		case spec.N == 1:
-			spec.Boxes[i] = areaHalfBorder
+		case n == 1:
+			boxes[i] = areaHalfBorder
 		case i == 0:
-			spec.Boxes[i] = AreaBorder
+			boxes[i] = AreaBorder
 		default:
-			spec.Boxes[i] = AreaPadding
+			boxes[i] = AreaPadding
 		}
+	}
+	spec := &BorderShapeSpec{Stroke: n == 1, Outer: shapes[0], OuterBox: boxes[0]}
+	if n == 2 {
+		spec.Inner, spec.InnerBox = shapes[1], boxes[1]
 	}
 	return spec
 }

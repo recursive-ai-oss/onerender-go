@@ -409,6 +409,11 @@ type Color struct{ R, G, B, A float32 }
 // *Style returned by a query ([Box.Style] and the like) is valid until the next
 // [Page.Layout] or [Page.Update]; copy what you keep.
 //
+// A companion flag named XSet, HasX or Xed (ColumnWidthSet, ColumnHeightSet,
+// CornerShaped, EmphasisSpec.HasColor) is true when the declaration is not the
+// initial or auto value; while it is false the value beside it is ignored and
+// may hold anything.
+//
 // The parsed painting values (gradients, shadows, outlines, decorations,
 // clip shapes, mask layers and border images) are the types documented in
 // the package overview under "Painting properties"; they are reached through

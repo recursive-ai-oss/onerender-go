@@ -7,8 +7,12 @@ type TextBoxTrim uint8
 
 // The text-box-trim values; the two sides combine as flags.
 const (
+	// TextBoxTrimStart trims the start side: the first formatted line of the
+	// block container.
 	TextBoxTrimStart TextBoxTrim = 1 << iota
+	// TextBoxTrimEnd trims the end side: the last formatted line.
 	TextBoxTrimEnd
+	// TextBoxTrimBoth trims both sides.
 	TextBoxTrimBoth = TextBoxTrimStart | TextBoxTrimEnd
 )
 
@@ -16,15 +20,22 @@ const (
 // section 6.2).
 type TextBoxMetric uint8
 
-// The text-box-edge metrics. TextBoxText, the zero value, is the font's
+// The text-box-edge metrics. TextBoxMetricText, the zero value, is the font's
 // ascent or descent; auto behaves as text on a block container, as browsers
 // do.
 const (
-	TextBoxText TextBoxMetric = iota
-	TextBoxCap
-	TextBoxEx
-	TextBoxAlphabetic
-	TextBoxLeading
+	// TextBoxMetricText is the font's ascent on the over side and descent on
+	// the under side.
+	TextBoxMetricText TextBoxMetric = iota
+	// TextBoxMetricCap is the height of capital letters (over side only).
+	TextBoxMetricCap
+	// TextBoxMetricEx is the x-height (over side only).
+	TextBoxMetricEx
+	// TextBoxMetricAlphabetic is the alphabetic baseline (under side only).
+	TextBoxMetricAlphabetic
+	// TextBoxMetricLeading is the edge of the line box, the half-leading
+	// included: nothing is trimmed on that side.
+	TextBoxMetricLeading
 )
 
 // TextBoxEdge is the computed text-box-edge: the metric on the over side and
@@ -75,32 +86,32 @@ func parseTextBoxEdge(v string) TextBoxEdge {
 	metric := func(w string) (TextBoxMetric, bool) {
 		switch w {
 		case "text":
-			return TextBoxText, true
+			return TextBoxMetricText, true
 		case "cap":
-			return TextBoxCap, true
+			return TextBoxMetricCap, true
 		case "ex":
-			return TextBoxEx, true
+			return TextBoxMetricEx, true
 		case "alphabetic":
-			return TextBoxAlphabetic, true
+			return TextBoxMetricAlphabetic, true
 		case "leading":
-			return TextBoxLeading, true
+			return TextBoxMetricLeading, true
 		}
 		return 0, false
 	}
 	switch len(f) {
 	case 1:
 		m, ok := metric(f[0])
-		if !ok || m == TextBoxAlphabetic {
+		if !ok || m == TextBoxMetricAlphabetic {
 			return TextBoxEdge{}
 		}
-		if m == TextBoxCap || m == TextBoxEx {
-			return TextBoxEdge{m, TextBoxAlphabetic}
+		if m == TextBoxMetricCap || m == TextBoxMetricEx {
+			return TextBoxEdge{m, TextBoxMetricAlphabetic}
 		}
 		return TextBoxEdge{m, m}
 	case 2:
 		o, ok1 := metric(f[0])
 		u, ok2 := metric(f[1])
-		if ok1 && ok2 && o != TextBoxAlphabetic && o != TextBoxLeading && (u == TextBoxText || u == TextBoxAlphabetic) {
+		if ok1 && ok2 && o != TextBoxMetricAlphabetic && o != TextBoxMetricLeading && (u == TextBoxMetricText || u == TextBoxMetricAlphabetic) {
 			return TextBoxEdge{o, u}
 		}
 	}
@@ -112,11 +123,11 @@ func parseTextBoxEdge(v string) TextBoxEdge {
 // which keeps the line box's own edge.
 func (e TextBoxEdge) over(m fontMetrics) (d float64, ok bool) {
 	switch e.Over {
-	case TextBoxCap:
+	case TextBoxMetricCap:
 		return m.capHeight, true
-	case TextBoxEx:
+	case TextBoxMetricEx:
 		return m.xHeight, true
-	case TextBoxLeading:
+	case TextBoxMetricLeading:
 		return 0, false
 	}
 	return m.ascent, true
@@ -125,9 +136,9 @@ func (e TextBoxEdge) over(m fontMetrics) (d float64, ok bool) {
 // under gives the distance from the baseline down to the trimmed edge.
 func (e TextBoxEdge) under(m fontMetrics) (d float64, ok bool) {
 	switch e.Under {
-	case TextBoxAlphabetic:
+	case TextBoxMetricAlphabetic:
 		return 0, true
-	case TextBoxLeading:
+	case TextBoxMetricLeading:
 		return 0, false
 	}
 	return m.descent, true

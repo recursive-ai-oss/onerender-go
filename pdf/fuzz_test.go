@@ -1,10 +1,15 @@
-package pdf
+package pdf_test
 
 import (
 	"fmt"
 	"strings"
 	"testing"
+
+	"recursiveai.org/go/onerender/pdf"
+	"recursiveai.org/go/onerender/render"
 )
+
+var fuzzOpts = render.PDFOptions{File: pdf.Options{Page: pdf.PageSetup{Width: 300, Height: 200, Margin: [4]float64{10, 10, 10, 10}}, MaxPages: 50}, Outline: true}
 
 func FuzzHTML(f *testing.F) {
 	f.Add(sample)
@@ -15,11 +20,11 @@ func FuzzHTML(f *testing.F) {
 		if len(html) > 1<<14 {
 			return
 		}
-		a, _, err := Bytes(html, "", Options{Page: PageSetup{Width: 300, Height: 200, Margin: [4]float64{10, 10, 10, 10}}, MaxPages: 50, Outline: true})
+		a, _, err := render.PDFBytes(html, "", render.Options{}, fuzzOpts)
 		if err != nil {
 			return
 		}
-		b, _, _ := Bytes(html, "", Options{Page: PageSetup{Width: 300, Height: 200, Margin: [4]float64{10, 10, 10, 10}}, MaxPages: 50, Outline: true})
+		b, _, _ := render.PDFBytes(html, "", render.Options{}, fuzzOpts)
 		if string(a) != string(b) {
 			t.Fatal("output is not deterministic")
 		}
@@ -40,7 +45,7 @@ func BenchmarkInvoicePage(b *testing.B) {
 	doc := benchDoc(12)
 	b.ReportAllocs()
 	for b.Loop() {
-		if _, _, err := Bytes(doc, "", Options{Page: Letter}); err != nil {
+		if _, _, err := bytesOf(doc, "", pdf.Options{Page: pdf.Letter}); err != nil {
 			b.Fatal(err)
 		}
 	}
@@ -50,7 +55,7 @@ func BenchmarkReport50Pages(b *testing.B) {
 	doc := benchDoc(1500)
 	b.ReportAllocs()
 	for b.Loop() {
-		if _, _, err := Bytes(doc, "", Options{Page: Letter}); err != nil {
+		if _, _, err := bytesOf(doc, "", pdf.Options{Page: pdf.Letter}); err != nil {
 			b.Fatal(err)
 		}
 	}
@@ -60,7 +65,7 @@ func BenchmarkTable10kRows(b *testing.B) {
 	doc := benchDoc(10000)
 	b.ReportAllocs()
 	for b.Loop() {
-		if _, _, err := Bytes(doc, "", Options{Page: Letter}); err != nil {
+		if _, _, err := bytesOf(doc, "", pdf.Options{Page: pdf.Letter}); err != nil {
 			b.Fatal(err)
 		}
 	}

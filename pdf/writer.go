@@ -58,8 +58,10 @@ type gsEntry struct {
 // is the low level of the package: a program that makes its own lists, or
 // cuts one list into pages, uses it directly; [HTML] is built on it.
 //
-// A Writer is not safe for concurrent use. The file is built in memory and
-// written by [Writer.Finish].
+// A Writer is made by [NewWriter]; the zero Writer is not usable. It is not
+// safe for concurrent use. The file is built in memory (its size and the
+// object model of its pages are held until [Writer.Finish] writes it), so the
+// peak memory of a large document is about the size of the file.
 type Writer struct {
 	opt       Options
 	doc       *onepdf.Document
@@ -76,7 +78,6 @@ type Writer struct {
 	st        *structure
 	links     []linkRec
 	dests     map[string]destRec
-	declared  map[string]bool
 	marks     []bookmark
 	diags     []onerender.Diagnostic
 	diagSeen  map[string]bool
@@ -94,7 +95,9 @@ func NewWriter(opt Options) (*Writer, error) {
 }
 
 // NewWriterContext is [NewWriter] whose page and file work stops when ctx is
-// done and returns the context's error. A nil ctx never cancels.
+// done and returns the context's error. The context is kept: it applies to
+// every later AddPage, AddRegion, AddPaged and Finish call of the writer. A
+// nil ctx never cancels.
 func NewWriterContext(ctx context.Context, opt Options) (*Writer, error) {
 	if err := opt.Validate(); err != nil {
 		return nil, err
@@ -117,7 +120,7 @@ func NewWriterContext(ctx context.Context, opt Options) (*Writer, error) {
 		opt: opt, doc: doc, kids: kids, root: root, rootRef: root.Ref(),
 		fonts: nil, fontNames: map[*onerender.FontFace]string{}, images: map[onerender.ImageHandle]*imgRes{},
 		gs: map[string]gsEntry{}, names: map[string]int{}, st: newStructure(),
-		dests: map[string]destRec{}, declared: map[string]bool{}, diagSeen: map[string]bool{}, ctx: ctx,
+		dests: map[string]destRec{}, diagSeen: map[string]bool{}, ctx: ctx,
 	}
 	w.fonts = newEmbeddedFonts(w.diag)
 	return w, nil
@@ -265,23 +268,64 @@ func (w *Writer) AddPage(l *onerender.DisplayList, width, height float64) error 
 }
 
 // AddRegion writes the part of l inside region (CSS px) as one page of the
-// writer's [Options.Page]: the region's top-left corner is at the page's
-// content origin, and what lies outside the content area vertically is cut
-// off. Sideways the cut reaches the page edges, so content that overflows
-// the content box into a margin stays visible.
-func (w *Writer) AddRegion(l *onerender.DisplayList, region onerender.Rect) error {
-	s := w.opt.page()
+// given setup: the region's top-left corner is at the page's content origin,
+// and what lies outside the content area vertically is cut off. Sideways the
+// cut reaches the page edges, so content that overflows the content box into
+// a margin stays visible. A zero setup means [Options.Page]. Pages of
+// different setups may follow one another in one file.
+func (w *Writer) AddRegion(l *onerender.DisplayList, region onerender.Rect, setup PageSetup) error {
+	s := setup
+	if s == (PageSetup{}) {
+		s = w.opt.page()
+	}
 	if err := s.Validate(); err != nil {
 		return err
 	}
 	if !finite(region.X) || !finite(region.Y) || !finite(region.W) || !finite(region.H) || !(region.W > 0) || !(region.H > 0) {
 		return invalid("the region %v is empty or not a number", region)
 	}
-	cw, ch := s.Content()
+	_, ch := s.Content()
 	g := pageGeom{offX: region.X - s.Margin[3], offY: region.Y - s.Margin[0], hpt: s.Height * 0.75}
 	vis := onerender.Rect{X: g.offX, Y: region.Y, W: s.Width, H: ch}
-	_ = cw
 	return w.addPage(l, g, s.Width, s.Height, onerender.Rect{X: g.offX, Y: g.offY, W: s.Width, H: s.Height}, vis)
+}
+
+// AddPaged writes every page of a paged document, in order: each page's list
+// (page box, margin boxes and content) is painted with tags unless
+// [Options.Untagged] is set, and written as a page of the size the page box
+// has. A document whose pagination stopped at its page limit
+// ([onerender.PagedDocument.Truncated]) is refused with [ErrMaxPages], so a
+// file never silently lacks its last pages. Set [Options.Pixels] to the page
+// that made the document so its images draw.
+//
+// Links, destinations and bookmarks are the caller's to add, since they depend
+// on which elements the caller means. The recipe, for a document made from
+// HTML: write the pages, then for each name in [Writer.LinkTargets] find the
+// element with that id, take its first fragment from
+// [onerender.PagedDocument.Fragments] and call [Writer.AddDestination] with
+// the fragment's page and box top; for each heading take the same fragment
+// and call [Writer.AddBookmark] with the heading's level and text. Package
+// render does this for its PDF functions.
+func (w *Writer) AddPaged(pd *onerender.PagedDocument) error {
+	if w.finished {
+		return ErrFinished
+	}
+	if pd == nil {
+		return invalid("no paged document")
+	}
+	if pd.Truncated {
+		return fmt.Errorf("%w: the document needs more than %d pages", ErrMaxPages, len(pd.Pages))
+	}
+	l := onerender.NewDisplayList()
+	for i, pb := range pd.Pages {
+		if err := pd.PaintPage(l, i, onerender.PaintOptions{Tags: w.tagged()}); err != nil {
+			return err
+		}
+		if err := w.AddPage(l, pb.Size[0], pb.Size[1]); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (w *Writer) addPage(l *onerender.DisplayList, g pageGeom, width, height float64, view, clip onerender.Rect) error {
@@ -381,7 +425,8 @@ func (w *Writer) addLink(page int, g pageGeom, area onerender.Rect, href, text s
 
 // LinkTargets returns the in-document anchor names the pages link to, in the
 // order first linked. A caller that knows where the anchors are adds each
-// with [Writer.AddDestination] after the pages, or the link is left out.
+// with [Writer.AddDestination] before Finish; a link whose name has no
+// destination when the file is finished is left out.
 func (w *Writer) LinkTargets() []string {
 	var out []string
 	seen := map[string]bool{}
@@ -392,22 +437,6 @@ func (w *Writer) LinkTargets() []string {
 		}
 	}
 	return out
-}
-
-// Declare announces a destination name before it is added, so that links to
-// it are kept even though the destination is added after the pages.
-func (w *Writer) Declare(name string) error {
-	if w.finished {
-		return ErrFinished
-	}
-	if name == "" {
-		return invalid("a destination needs a name")
-	}
-	if len(w.declared) >= 1<<20 {
-		return fmt.Errorf("%w: too many destinations", onerender.ErrLimit)
-	}
-	w.declared[name] = true
-	return nil
 }
 
 // AddDestination names a place: y CSS px from the top of the page's list
@@ -430,7 +459,6 @@ func (w *Writer) AddDestination(name string, page int, y float64) error {
 	}
 	g := w.pages[page].geom
 	w.dests[name] = destRec{page: page, y: g.hpt - (y-g.offY)*0.75}
-	w.declared[name] = true
 	return nil
 }
 

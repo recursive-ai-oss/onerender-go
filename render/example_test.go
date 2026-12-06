@@ -2,9 +2,13 @@ package render_test
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
+	"log"
 
+	"recursiveai.org/go/onepdf"
 	"recursiveai.org/go/onerender"
+	"recursiveai.org/go/onerender/pdf"
 	"recursiveai.org/go/onerender/render"
 )
 
@@ -58,4 +62,64 @@ func ExamplePages() {
 	pages, err := render.Pages(html, "", render.Options{}, onerender.PagedOptions{Width: 100, Height: 100})
 	fmt.Println(err, len(pages), pages[0].Bounds().Dx(), pages[0].Bounds().Dy())
 	// Output: <nil> 3 100 100
+}
+
+// A page of HTML and CSS becomes a tagged PDF in one call. The README leads
+// with this code.
+func ExamplePDF() {
+	const html = `<html lang="en"><title>Invoice 17</title>
+<h1>Invoice 17</h1>
+<p>Total due: <b>$42</b>. Pay at <a href="https://example.com/pay">the payment page</a>.</p>`
+	const css = `body { font: 16px "Liberation Sans"; margin: 2em } h1 { color: #36c }`
+
+	var out bytes.Buffer
+	res, err := render.PDF(&out, html, css, render.Options{}, render.PDFOptions{File: pdf.Options{Page: pdf.Letter}})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println("pages:", res.Pages)
+
+	doc, _ := onepdf.OpenBytes(out.Bytes())
+	fmt.Println("tagged:", doc.IsTagged(), "language:", doc.Language())
+	// Output:
+	// pages: 1
+	// tagged: true language: en
+}
+
+// PDFBytes returns the whole file or nothing. A PDF/UA-1 claim needs a title
+// and a language, which the document's title element and lang attribute
+// supply here; the file is refused when they are missing.
+func ExamplePDFBytes() {
+	po := render.PDFOptions{File: pdf.Options{
+		Profile:  pdf.PDFUA1,
+		Metadata: pdf.Metadata{Author: "Accounts", Subject: "Invoice"},
+	}}
+	file, res, err := render.PDFBytes(`<html lang="en"><title>Invoice 17</title><h1>Invoice 17</h1>`, "", render.Options{}, po)
+	fmt.Println(err, res.Pages, bytes.HasPrefix(file, []byte("%PDF-")))
+
+	_, _, err = render.PDFBytes(`<h1>Untitled</h1>`, "", render.Options{}, po)
+	fmt.Println(errors.Is(err, pdf.ErrProfile))
+	// Output:
+	// <nil> 1 true
+	// true
+}
+
+// Outline writes a bookmark for each heading, and the link policy keeps only
+// the links that stay inside the document.
+func ExamplePDF_outline() {
+	const html = `<html lang="en"><title>Guide</title>
+<h1>One</h1><p><a href="#two">next</a> <a href="https://example.com/">site</a></p>
+<h1 id="two" style="break-before:page">Two</h1>`
+	po := render.PDFOptions{File: pdf.Options{Links: pdf.LinksInternalOnly}, Outline: true}
+	file, res, err := render.PDFBytes(html, "", render.Options{}, po)
+	if err != nil {
+		log.Fatal(err)
+	}
+	doc, _ := onepdf.OpenBytes(file)
+	links := 0
+	for pg := range doc.Pages() {
+		links += len(pg.Links())
+	}
+	fmt.Println("pages:", res.Pages, "bookmarks:", len(doc.Outline()), "links:", links)
+	// Output: pages: 2 bookmarks: 2 links: 1
 }

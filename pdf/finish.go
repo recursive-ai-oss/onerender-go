@@ -113,7 +113,7 @@ func (w *Writer) Finish(out io.Writer) (Result, error) {
 	for k, l := range w.links {
 		var action *onepdf.Dict
 		if name, ok := anchorName(l.href); ok {
-			if !w.linkAllowed(false, "") || !w.declared[name] {
+			if !w.linkAllowed(false, "") {
 				continue
 			}
 			if _, have := w.dests[name]; !have {

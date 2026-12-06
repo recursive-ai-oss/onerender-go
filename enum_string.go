@@ -598,6 +598,17 @@ func (v SizeKeyword) String() string {
 	return "SizeKeyword(" + strconv.FormatInt(int64(v), 10) + ")"
 }
 
+var skipInkNames = [...]string{"auto", "none", "all"}
+
+// String returns the keyword the value stands for, as CSS or the DOM spells it,
+// or SkipInk(n) for a value outside the enumeration.
+func (v SkipInk) String() string {
+	if int64(v) >= 0 && int64(v) < int64(len(skipInkNames)) {
+		return skipInkNames[v]
+	}
+	return "SkipInk(" + strconv.FormatInt(int64(v), 10) + ")"
+}
+
 var textAlignNames = [...]string{"left", "right", "center", "justify", "auto", "match-parent", "start", "end", "justify-all"}
 
 // String returns the keyword the value stands for, as CSS or the DOM spells it,
@@ -620,7 +631,7 @@ func (v TextAutospace) String() string {
 	return "TextAutospace(" + strconv.FormatInt(int64(v), 10) + ")"
 }
 
-var textBoxMetricNames = [...]string{"text-box-text", "text-box-cap", "text-box-ex", "text-box-alphabetic", "text-box-leading"}
+var textBoxMetricNames = [...]string{"text", "cap", "ex", "alphabetic", "leading"}
 
 // String returns the keyword the value stands for, as CSS or the DOM spells it,
 // or TextBoxMetric(n) for a value outside the enumeration.

@@ -269,7 +269,7 @@ func (q *painter) paintDecoLines(owner NodeID, d decoRef, op *paintOp, base floa
 	}
 	x0, w := op.x, op.f.W
 	line := func(kind uint8, top float64) {
-		if s.NoSkipInk || s.Wavy || kind == 3 {
+		if s.SkipInk == SkipInkNone || s.Wavy || kind == 3 {
 			q.decoLine(owner, s, kind, x0, top, w, thick, col)
 			return
 		}
