@@ -140,6 +140,17 @@ func (c *layoutCtx) replacedIntrinsicWidth(b *Box) float64 {
 	if st.AspectRatio > 0 && (ratio == 0 || !st.AspectAuto) {
 		ratio = st.AspectRatio
 	}
+	if h.HasPercent() && ratio > 0 {
+		// A percentage height that resolves against a definite height gives
+		// the width through the ratio, which a percentage that cannot
+		// resolve does not (CSS Sizing 3 section 5.2.1).
+		if cbh, ok := c.definiteHeightAbove(b); ok {
+			for a := b; a != nil; a = a.Parent {
+				a.pctDesc = true
+			}
+			return contentFromSpecified(h.Resolve(cbh), st, edgeSetNoPercent(st).bpV()) * ratio
+		}
+	}
 	if info.hasW && !(h.Kind == LengthPx && ratio > 0) {
 		return info.w
 	}
@@ -360,4 +371,40 @@ func percentDecode(s string) string {
 		out = append(out, s[i])
 	}
 	return string(out)
+}
+
+// definiteHeightAbove returns the content height of the containing block of
+// b when the style sheet alone makes it definite: a length, or a percentage
+// of a definite height further up.
+func (c *layoutCtx) definiteHeightAbove(b *Box) (float64, bool) {
+	p := b.Parent
+	for p != nil && p.Kind == BoxInline {
+		p = p.Parent
+	}
+	return c.definiteHeightOf(p, 0)
+}
+
+// definiteHeightOf is the content height of block p when its style makes it
+// definite without the layout's help.
+func (c *layoutCtx) definiteHeightOf(p *Box, depth int) (float64, bool) {
+	if p == nil || p.Style == nil || p.Kind == BoxInline || depth > 32 {
+		return 0, false
+	}
+	st := p.Style
+	e := edgeSetNoPercent(st)
+	switch {
+	case st.Height.Kind == LengthPx || st.Height.Kind == LengthCalc && !st.Height.HasPercent():
+		return contentFromSpecified(st.Height.Resolve(0), st, e.bpV()), true
+	case st.Height.HasPercent():
+		q := p.Parent
+		for q != nil && q.Kind == BoxInline {
+			q = q.Parent
+		}
+		up, ok := c.definiteHeightOf(q, depth+1)
+		if !ok {
+			return 0, false
+		}
+		return contentFromSpecified(st.Height.Resolve(up), st, e.bpV()), true
+	}
+	return 0, false
 }

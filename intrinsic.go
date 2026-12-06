@@ -116,12 +116,16 @@ func (c *layoutCtx) contribution(b *Box) (min, max float64) {
 	bp := e.bpH()
 	mm := e.ml + e.mr
 	mn, mx := c.intrinsicBox(b)
-	if st.Width.Kind == LengthPx || st.Width.Kind == LengthCalc && !st.Width.HasPercent() {
-		w := contentFromSpecified(st.Width.Resolve(0), st, bp)
+	wl := st.Width
+	if b.Kind == BoxReplaced {
+		wl, _ = c.p.replacedSpecified(b, c.frame.Vertical())
+	}
+	if wl.Kind == LengthPx || wl.Kind == LengthCalc && !wl.HasPercent() {
+		w := contentFromSpecified(wl.Resolve(0), st, bp)
 		mn, mx = w, w
-	} else if st.Width.Kind == LengthMinContent {
+	} else if wl.Kind == LengthMinContent {
 		mx = mn
-	} else if st.Width.Kind == LengthMaxContent {
+	} else if wl.Kind == LengthMaxContent {
 		mn = mx
 	}
 	if sw, _ := c.p.replacedSpecified(b, c.frame.Vertical()); b.Kind == BoxReplaced && sw.HasPercent() {
@@ -145,6 +149,14 @@ func edgeSetNoPercent(st *Style) edgeSet {
 // chunk for min-content, the widest line without soft wraps for max-content.
 func (c *layoutCtx) inlineIntrinsic(b *Box) (min, max float64) {
 	in := inlineIn{w: 1e7, dir: b.Style.Direction, measure: true}
+	if h, ok := c.definiteHeightOf(b, 0); ok {
+		// Percentage heights of atomic content resolve against a height the
+		// style sheet fixes (CSS Sizing 3 section 5.2.1).
+		in.cbH, in.cbHDef = h, true
+		for a := b; a != nil; a = a.Parent {
+			a.pctDesc = true
+		}
+	}
 	defer c.p.fpool.releasePieces(c.p.fpool.markPieces())
 	pa := c.buildPara(b, in, true)
 	c.buildAtoms(pa)
