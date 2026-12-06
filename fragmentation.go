@@ -910,6 +910,11 @@ type sliceEnv struct {
 	cols  *colSpace
 	col   int
 	inAbs bool
+	// clip is the column-space offset where a box that clips its overflow
+	// ends, which the absolutely positioned boxes below it do not pass;
+	// clipped says there is one.
+	clip    float64
+	clipped bool
 }
 
 // colSpace is the block axis of a run of columns laid end to end, each as
@@ -1529,6 +1534,17 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 	var out []*Fragment
 	cloneTop := math.Max(top, lo)
 	acc := 0.0
+	if carry.cols != nil && f.Box != nil && f.Box.Style.OverflowY != OverflowVisible {
+		// What a box that clips its overflow holds is cut off at its end,
+		// absolutely positioned boxes included.
+		e := top + f.H
+		if !carry.inAbs {
+			e = carry.cols.at(top+f.H-2*fragEps) + 2*fragEps
+		}
+		if !carry.clipped || e < carry.clip {
+			carry.clip, carry.clipped = e, true
+		}
+	}
 	kids, sorted := f.Children, false
 	if len(kids) >= childIndexMin {
 		// A long list is cut once per fragmentainer: skip the children that
@@ -1970,6 +1986,9 @@ func hasAtomic(line *Fragment) bool {
 func sliceAbs(c *Fragment, parentH, top, cloneTop, fill float64, maxDepth, depth int, kind FragmentationKind, ends []float64, carry sliceEnv) *Fragment {
 	cs := carry.cols
 	at, end := absSpan(c, parentH, top, cs, carry.inAbs)
+	if carry.clipped && end > carry.clip {
+		end = math.Max(carry.clip, at)
+	}
 	lo, hi := cs.base[carry.col], cs.base[carry.col+1]
 	if carry.col+1 == len(cs.cuts) {
 		hi = math.Inf(1) // what the last column holds runs on below it
@@ -2051,14 +2070,23 @@ func absReach(root *Fragment, cs *colSpace, maxDepth int) float64 {
 		top   float64
 		inAbs bool
 		depth int
+		clip  float64
 	}
 	reach := 0.0
-	stack := []item{{root, 0, false, 0}}
+	stack := []item{{root, 0, false, 0, math.Inf(1)}}
 	for len(stack) > 0 {
 		it := stack[len(stack)-1]
 		stack = stack[:len(stack)-1]
 		if it.depth >= maxDepth {
 			continue
+		}
+		clip := it.clip
+		if st := it.f.Box; st != nil && st.Style.OverflowY != OverflowVisible {
+			e := it.top + it.f.H
+			if !it.inAbs {
+				e = cs.at(it.top+it.f.H-2*fragEps) + 2*fragEps
+			}
+			clip = math.Min(clip, e)
 		}
 		for _, c := range it.f.Children {
 			if c.Kind != FragBox || c.Box == nil {
@@ -2066,11 +2094,11 @@ func absReach(root *Fragment, cs *colSpace, maxDepth int) float64 {
 			}
 			if c.Box.Style.Position == PositionAbsolute && c.H > 0 {
 				at, end := absSpan(c, it.f.H, it.top, cs, it.inAbs)
-				reach = math.Max(reach, end)
-				stack = append(stack, item{c, at, true, it.depth + 1})
+				reach = math.Max(reach, math.Min(end, math.Max(clip, at)))
+				stack = append(stack, item{c, at, true, it.depth + 1, clip})
 				continue
 			}
-			stack = append(stack, item{c, it.top + c.Y, it.inAbs, it.depth + 1})
+			stack = append(stack, item{c, it.top + c.Y, it.inAbs, it.depth + 1, clip})
 		}
 	}
 	return reach
