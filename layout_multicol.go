@@ -397,7 +397,7 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 		if h < 1 {
 			h = math.Min(math.Max(root.H, 0), limit)
 		}
-		var rowGap float64
+		var rowGap, lastH float64
 		breakRows := false
 		wrapRows := false
 		if final && st.ColumnHeightSet {
@@ -427,9 +427,25 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 			if len(cuts) > g.n {
 				wrapRows = true
 				perRow = g.n
+				if st.ColumnFill != ColumnFillAuto && !st.ColumnHeightSet && !math.IsInf(h, 1) && len(cuts) < maxColumns {
+					// The last row balances its columns like a container of
+					// its own (CSS Multi-column 2 section 4).
+					k := (len(cuts) - 1) / perRow * perRow
+					if k > 0 {
+						if lh := fr.balanceFrom(cuts[k].Start, perRow, h, false); lh < h-fragEps {
+							if rest := fr.sliceFrom(cuts[k].Start, func(int) float64 { return lh }, perRow+1); len(rest) <= perRow {
+								lastH = lh
+								cuts = append(cuts[:k:k], rest...)
+							}
+						}
+					}
+				}
 				rowH = rowH[:0]
 				for k := 0; k < len(cuts); k += perRow {
 					rh := h
+					if lastH > 0 && k+perRow >= len(cuts) {
+						rh = lastH
+					}
 					if !st.ColumnHeightSet {
 						rh = 0
 						for _, ct := range cuts[k:min(k+perRow, len(cuts))] {

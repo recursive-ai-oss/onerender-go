@@ -274,3 +274,29 @@ func TestMulticolShrinkToFitWidthHoldsAllColumns(t *testing.T) {
 		}
 	}
 }
+
+// With column-wrap the columns of the last row balance, so the container is
+// no taller than that row needs (CSS Multi-column 2 section 4).
+func TestMulticolWrapLastRowBalances(t *testing.T) {
+	p := regressPage(t, `<div id=m style="width:100px;columns:2;column-gap:0;column-wrap:wrap;height:50px">`+
+		`<div style="height:180px"></div></div>`, 400, 300)
+	r := p.Rects(byID(t, p, "m"))
+	if len(r) == 0 || !near(r[0].H, 50) {
+		t.Fatalf("rects %v", r)
+	}
+	var hs []float64
+	stack := []*Fragment{p.Root()}
+	for len(stack) > 0 {
+		f := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if f.Kind == FragColumn {
+			hs = append(hs, f.H)
+			continue
+		}
+		stack = append(stack, f.Children...)
+	}
+	// Collected last to first: the last row holds the shorter columns.
+	if len(hs) != 4 || !near(hs[0], 40) || !near(hs[3], 50) {
+		t.Errorf("column heights (last first) %v, want 40 40 50 50", hs)
+	}
+}
