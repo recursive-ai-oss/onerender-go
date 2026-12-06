@@ -159,7 +159,19 @@ func (c *layoutCtx) placeAbs(pd pendingPos, cbFrag *Fragment, cb Rect, cbDir Dir
 		if fixed < 0 {
 			fixed = 0
 		}
-		fin.hasFixedH, fin.fixedH = true, fixed
+		switch {
+		case st.AspectRatio <= 0:
+			fin.hasFixedH, fin.fixedH = true, fixed
+		case widthAuto && !both:
+			// Only the block axis stretches: the width follows from the
+			// preferred aspect ratio (CSS Position 3 section 5.3).
+			fin.hasFixedH, fin.fixedH = true, fixed
+			if st.Width.Kind == LengthAuto {
+				fin.hasFixedW = true
+				fin.fixedW = aspectWidth(st, math.Max(0, fixed-e.bpV()), &e) + e.bpH()
+			}
+		}
+		// With a width that is set or stretched, the ratio gives the height.
 	}
 	if b.Kind != BoxReplaced && widthAuto && both && st.Width.Kind == LengthAuto && b.Node != NoNode && c.p.tree.Tag(b.Node) == "button" {
 		// A button with both insets set stretches like a block, though its
@@ -174,6 +186,12 @@ func (c *layoutCtx) placeAbs(pd pendingPos, cbFrag *Fragment, cb Rect, cbDir Dir
 		// fill the space between them (CSS 2.2 section 10.3.7; Writing Modes 4
 		// section 7.3).
 		fin.hasFixedW, fin.fixedW = true, math.Max(availW-e.ml-e.mr, 0)
+		if st.AspectRatio > 0 && st.Height.Kind == LengthAuto && !fin.hasFixedH {
+			// The nested layout cannot tell the block size the ratio gives
+			// from the width it is handed, so it is handed that as well.
+			fin.hasFixedH = true
+			fin.fixedH = math.Max(0, contentFromAspect(st, math.Max(0, fin.fixedW-e.bpH()), &e)) + e.bpV()
+		}
 	}
 	if tAuto && bAuto && pd.sy.set && pd.sy.frac == 0.5 && b.Kind != BoxReplaced && b.Style.WritingMode.Vertical() != c.frame.Vertical() {
 		// The inline axis of a box in the other writing mode runs along the

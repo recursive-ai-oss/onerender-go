@@ -433,7 +433,17 @@ func (c *layoutCtx) resolveInlineSize(b *Box, e *edgeSet, in *flowIn, shrink boo
 				} else if hv, ok := c.ratioDefiniteHeight(b, e, in); ok && w.Kind == LengthAuto {
 					// A definite height gives an automatic width through the
 					// preferred aspect ratio (CSS Sizing 4 section 5.1).
-					cw = aspectWidth(st, hv, e)
+					// The min and max heights transfer through the ratio, so
+					// the height it starts from is the one the box will have
+					// (CSS Sizing 4 section 5.1).
+					minH, maxH := c.heightLimits(b, e, in)
+					cw = aspectWidth(st, clampSize(hv, minH, maxH), e)
+					if st.MinWidth.Kind == LengthAuto && st.OverflowX == OverflowVisible && st.OverflowY == OverflowVisible {
+						// The automatic minimum width of such a box is its
+						// min-content width (CSS Sizing 4 section 5.1).
+						mn, _ := c.intrinsicBox(b)
+						cw = math.Max(cw, mn)
+					}
 				} else if (shrink || c.p.ctlShrinks(b)) && w.Kind != LengthStretch {
 					mn, mx := c.intrinsicBox(b)
 					avail := math.Max(0, fixedCB-ml-mr-bp)

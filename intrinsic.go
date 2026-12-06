@@ -77,6 +77,9 @@ func (c *layoutCtx) intrinsicBox(b *Box) (min, max float64) {
 			max = math.Max(max, cmax)
 		}
 	}
+	if st := b.Style; st.AspectRatio > 0 && b.Kind != BoxReplaced && !isTableBox(b) {
+		min, max = ratioContribution(st, min, max)
+	}
 	if w := c.intrinsicBarWidth(b); w > 0 {
 		min += w
 		max += w
@@ -243,4 +246,50 @@ func (c *layoutCtx) intrinsicBarWidth(b *Box) float64 {
 	bars := barSet{v: st.OverflowY == OverflowScroll || st.OverflowY == OverflowAuto && b.bars.v}
 	rm := barRoomFor(st, st.OverflowY, bars, c.p.opts.Scrollbars)
 	return rm.l + rm.r
+}
+
+// pxLength resolves a length that needs no containing block.
+func pxLength(l Length) (float64, bool) {
+	switch l.Kind {
+	case LengthPx:
+		return l.Px, true
+	case LengthCalc:
+		if !l.HasPercent() {
+			return l.Resolve(0), true
+		}
+	}
+	return 0, false
+}
+
+// ratioContribution adjusts the content-box intrinsic widths of a box with a
+// preferred aspect ratio: a definite height gives the width it transfers
+// through the ratio, which the content can only widen, and the minimum and
+// maximum heights bound the width the same way (CSS Sizing 4 section 5.1).
+func ratioContribution(st *Style, min, max float64) (float64, float64) {
+	e := edgeSetNoPercent(st)
+	var minH, maxH float64
+	hasMax := false
+	if v, ok := pxLength(st.MaxHeight); ok {
+		maxH, hasMax = contentFromSpecified(v, st, e.bpV()), true
+	}
+	if v, ok := pxLength(st.MinHeight); ok {
+		minH = contentFromSpecified(v, st, e.bpV())
+	}
+	if v, ok := pxLength(st.Height); ok {
+		h := contentFromSpecified(v, st, e.bpV())
+		if hasMax {
+			h = math.Min(h, maxH)
+		}
+		t := aspectWidth(st, math.Max(h, minH), &e)
+		min, max = math.Max(min, t), math.Max(max, t)
+	}
+	if hasMax {
+		m := aspectWidth(st, maxH, &e)
+		min, max = math.Min(min, m), math.Min(max, m)
+	}
+	if minH > 0 {
+		m := aspectWidth(st, minH, &e)
+		min, max = math.Max(min, m), math.Max(max, m)
+	}
+	return min, max
 }

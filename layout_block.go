@@ -411,10 +411,12 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 		hSpec, hDef = st.ContainIntrinsicH, true
 	}
 	aspectH := false
-	if !hDef && st.AspectRatio > 0 && st.Height.Kind == LengthAuto && !in.hasFixedH && !in.autoH {
+	if !hDef && st.AspectRatio > 0 && (st.Height.Kind == LengthAuto || st.Height.HasPercent()) && !in.hasFixedH && !in.autoH {
 		// aspect-ratio supplies the height when the width is definite (CSS
 		// Sizing 4 section 5.1).
-		hSpec, hDef = contentFromAspect(st, contentW, &e), true
+		// The ratio relates the box with its scrollbar gutters, which are
+		// part of the content box (CSS Overflow 3 section 3.4).
+		hSpec, hDef = contentFromAspect(st, contentW+room.l+room.r, &e), true
 		aspectH = st.MinHeight.Kind == LengthAuto && ovx == OverflowVisible && ovy == OverflowVisible
 	}
 	minH, maxH := c.heightLimits(b, &e, &in)
@@ -1103,17 +1105,25 @@ func (c *layoutCtx) ratioDefiniteHeight(b *Box, e *edgeSet, in *flowIn) (float64
 	return c.heightSpec(b, e, in)
 }
 
+// ratioInBorderBox reports whether a preferred aspect ratio applies to the
+// border box. A plain ratio follows box-sizing; one written with the auto
+// keyword on a box that has no natural ratio of its own applies to the
+// content box (CSS Sizing 4 section 5.1; observed in browsers).
+func (st *Style) ratioInBorderBox() bool {
+	return st.BoxSizing == BoxSizingBorder && !st.AspectAuto
+}
+
 // aspectWidth converts a content height to the content width the
 // preferred aspect ratio gives.
 func aspectWidth(st *Style, contentH float64, e *edgeSet) float64 {
-	if st.BoxSizing == BoxSizingBorder {
+	if st.ratioInBorderBox() {
 		return math.Max(0, (contentH+e.bpV())*st.AspectRatio-e.bpH())
 	}
 	return contentH * st.AspectRatio
 }
 
 func contentFromAspect(st *Style, contentW float64, e *edgeSet) float64 {
-	if st.BoxSizing == BoxSizingBorder {
+	if st.ratioInBorderBox() {
 		return math.Max(0, (contentW+e.bpH())/st.AspectRatio-e.bpV())
 	}
 	return contentW / st.AspectRatio

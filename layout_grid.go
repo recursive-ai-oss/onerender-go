@@ -304,7 +304,7 @@ func (g *gridRun) layoutItem(it *gItem, aw, ah float64, ahDef, final bool) block
 			if v, ok := g.c.specifiedSize(st.Height, ah, ahDef); ok {
 				ch := contentFromSpecified(v, st, e.bpV())
 				cw := ch * st.AspectRatio
-				if st.BoxSizing == BoxSizingBorder {
+				if st.ratioInBorderBox() {
 					cw = (ch+e.bpV())*st.AspectRatio - e.bpH()
 				}
 				in.hasFixedW, in.fixedW = true, math.Max(0, cw)+e.bpH()
