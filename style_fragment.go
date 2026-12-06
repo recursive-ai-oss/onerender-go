@@ -170,5 +170,6 @@ func parseFragmentStyle(st *Style, cs *onehtml.ComputedStyle, get func(string) s
 }
 
 // isMulticol reports whether the style makes a multi-column container (CSS
-// Multi-column 1 section 2: column-width or column-count other than auto).
-func (s *Style) isMulticol() bool { return s.ColumnCount > 0 || s.ColumnWidthSet }
+// Multi-column 1 section 2: column-width or column-count other than auto;
+// Multi-column 2 adds column-height).
+func (s *Style) isMulticol() bool { return s.ColumnCount > 0 || s.ColumnWidthSet || s.ColumnHeightSet }

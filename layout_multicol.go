@@ -408,7 +408,7 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 		cuts := fr.Slice(func(int) float64 { return h }, maxColumns)
 		perRow := len(cuts) // columns on one row; one row unless the page makes more
 		rowH := []float64{h}
-		if final && st.ColumnWrap == ColumnWrapWrap {
+		if final && (st.ColumnWrap == ColumnWrapWrap || st.ColumnWrap == ColumnWrapAuto && st.ColumnHeightSet) {
 			// Rows of g.n columns, a row gap apart (CSS Multi-column 2
 			// section 4).
 			if rg := st.Flex.RowGap; rg.Kind != LengthAuto {
