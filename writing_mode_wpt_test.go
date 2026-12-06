@@ -44,3 +44,22 @@ func TestVerticalRootAbsoluteInViewport(t *testing.T) {
 		t.Errorf("b at %v,%v, want 760,540", r.X, r.Y)
 	}
 }
+
+// A positioned box of the other writing mode stretches between its left and
+// right insets although its own block size is empty.
+func TestOrthogonalAbsoluteStretchesBetweenInsets(t *testing.T) {
+	p := newTestPage(t, `<body style="margin:0"><div style="position:relative;width:320px;height:320px"><span id=a style="position:absolute;left:160px;right:80px;width:auto;height:80px;writing-mode:vertical-lr"></span></div></body>`, 800, 600)
+	if r := rectOf(t, p, "a"); r.X != 160 || r.W != 80 || r.H != 80 {
+		t.Errorf("a at %v,%v size %vx%v, want x 160 and 80x80", r.X, r.Y, r.W, r.H)
+	}
+}
+
+// The percentage margins of a box of the other writing mode resolve against
+// the container's inline size, and the room left for its inline size is the
+// container's height less those margins.
+func TestOrthogonalPercentageMargins(t *testing.T) {
+	p := newTestPage(t, `<body style="margin:0"><div style="width:500px;height:200px"><div id=a style="font:25px/1 Ahem;margin:10%;writing-mode:vertical-lr">XX X X X XX X X XX X XX</div></div></body>`, 800, 600)
+	if r := rectOf(t, p, "a"); r.X != 50 || r.Y != 50 || r.H != 100 {
+		t.Errorf("a at %v,%v height %v, want 50,50 and 100", r.X, r.Y, r.H)
+	}
+}

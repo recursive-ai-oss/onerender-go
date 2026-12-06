@@ -373,6 +373,7 @@ func (c *layoutCtx) islandLayout(b *Box, in flowIn) *Fragment {
 		if q.Vertical() {
 			inl = sp.Height
 		}
+		in2.pctEdge, in2.hasPctEdge = in.pctE(), true
 		in2.cbWIndef = !in.cbHDef && inl.HasPercent()
 		// Its block size is a percentage of the container's inline size.
 		in2.cbHDef = !in.cbWIndef
