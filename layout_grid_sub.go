@@ -284,6 +284,19 @@ func (g *gridRun) collectSizes(a int, out *[]sizeItem) {
 	for _, it := range g.items {
 		s := g.rootIdx(a, it.pos[a])
 		e := s + it.span[a]
+		if l != nil {
+			// CSS Grid 2 section 9: a subgrid has only the tracks it spans.
+			// An item placed in an implicit track before or after them
+			// shares no parent track, so it adds nothing to the parent's
+			// sizes; one that straddles an edge counts for the part inside.
+			s, e = max(s, l.off), min(e, l.off+l.span)
+			if s >= e {
+				if it.sub != nil && it.subAx[a] {
+					it.sub.collectSizes(a, out)
+				}
+				continue
+			}
+		}
 		if it.sub != nil && it.subAx[a] {
 			sl := it.sub.link[a]
 			x := sl.es + sl.ee

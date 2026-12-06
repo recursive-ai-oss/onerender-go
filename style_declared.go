@@ -267,6 +267,7 @@ func fixDeclared(st *Style, cs *onehtml.ComputedStyle, parent *Style, styles *on
 		fixBackgroundExCh(st, cs, styles, n, u, dpr)
 	}
 	fixBorderWidths(st, cs, styles, n, u, dpr)
+	fixRelativeUnits(st, cs, u)
 	parseGridStyle(st, cs, styles, n, u)
 	fixClipSyntax(st, cs, styles, n)
 	if dropDep {

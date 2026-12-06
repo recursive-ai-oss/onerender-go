@@ -1339,8 +1339,20 @@ func (fr *Fragmenter) balanceFrom(start float64, n int, limit float64, rulesFirs
 			continue
 		}
 		lo, hi := loU, hiU
-		for lo < hi {
-			mid := math.Floor((lo + hi) / 2)
+		// Past 2^53 units a float has no neighbour at distance one, so the
+		// search stops when it has no midpoint left (a strip that tall
+		// carries a huge length, e.g. a line pushed by a giant
+		// vertical-align), and in at most 128 rounds. hi always fits.
+		for iter := 0; lo < hi; iter++ {
+			mid := lo + math.Floor((hi-lo)/2)
+			if mid <= lo || mid >= hi || iter >= 128 {
+				if fits(lo*unit, strict) {
+					hi = lo
+				} else {
+					lo = hi
+				}
+				break
+			}
 			if fits(mid*unit, strict) {
 				hi = mid
 			} else {

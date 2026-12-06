@@ -146,6 +146,15 @@ func (ts *trackSolver) initSizes() {
 // container's size in this axis when it is sized by its content.
 func (ts *trackSolver) solve(items []sizeItem, avail float64, def bool, mode int, minSize, maxSize float64) {
 	ts.initSizes()
+	// Every item covers at least one track and only tracks that exist; an
+	// item that does not is dropped, so no span can index outside the axis.
+	kept := items[:0]
+	for _, it := range items {
+		if it.s >= 0 && it.e <= len(ts.tracks) && it.s < it.e {
+			kept = append(kept, it)
+		}
+	}
+	items = kept
 	ts.intrinsic(items, mode)
 	// Maximize tracks (section 12.6).
 	snap := make([]float64, len(ts.tracks))

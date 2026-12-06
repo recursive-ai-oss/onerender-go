@@ -427,7 +427,7 @@ func cssColorIn(s string, cur Color, wide bool) (Color, bool) {
 	case "currentcolor", "currentColor":
 		return cur, true
 	}
-	c, err := css.ParseColor(s)
+	c, err := parseCSSColor(s)
 	if err != nil {
 		return Color{}, false
 	}

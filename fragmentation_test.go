@@ -202,6 +202,8 @@ func FuzzMulticol(f *testing.F) {
 	f.Add(`<div class=c><p>a b c d e f g</p><h2>t</h2><p>h i j k l m n</p><div class=f>x</div></div>`, `.c{columns:3 40px;column-gap:5px;column-rule:2px solid;height:60px}h2{column-span:all}.f{float:left;height:90px}p{orphans:3;widows:3}`, 300.0, 200.0)
 	f.Add(`<div class=c><p>a</p><p>b</p></div>`, `.c{column-count:1e9;column-width:1e-9px;column-gap:1e30px;column-fill:auto;height:1px}p{break-before:column;break-after:avoid-column;break-inside:avoid;border:1e9px solid}`, 100.0, 100.0)
 	f.Add(`<div class=c><div class=c><div class=c>x y z</div></div></div>`, `.c{columns:2;direction:rtl;box-decoration-break:clone;padding:3px;border:2px solid}`, 400.0, 400.0)
+	f.Add(`<span><a>foo</a></span>`, `html,body,span{column-count:2}span{display:table}a{vertical-align:10000000000000000em}`, 800.0, 600.0)
+	f.Add(`<span><a>foo</a></span>`, `html,body,span{column-count:2}span{display:table;border-collapse:collapse;border:1px solid black}a{vertical-align:1e300em}`, 800.0, 600.0)
 	f.Fuzz(func(t *testing.T, html, css string, w, h float64) {
 		if math.IsNaN(w) || math.IsNaN(h) || math.IsInf(w, 0) || math.IsInf(h, 0) {
 			return

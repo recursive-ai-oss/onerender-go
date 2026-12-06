@@ -98,7 +98,8 @@ type hitWalk struct {
 	pool  *hitPool
 	list  hitList
 	depth int
-	order int // tree order of the fragments visited so far
+	order int     // tree order of the fragments visited so far
+	rank  []int32 // document-order number of each node, built when a tier needs it
 }
 
 // ElementFromPoint lays the page out when it is dirty and returns the
@@ -435,11 +436,18 @@ func (w *hitWalk) buildContext(f *Fragment, ox, oy float64, mat affine, clips []
 	}
 	sortSC := func(a []scEntry) {
 		if len(a) > 1 {
+			rank := w.docRank()
+			key := func(e *scEntry) int {
+				if n := e.f.Node; n > 0 && int(n) < len(rank) && rank[n] > 0 {
+					return int(rank[n])
+				}
+				return e.order
+			}
 			slices.SortStableFunc(a, func(x, y scEntry) int {
 				if x.z != y.z {
 					return x.z - y.z
 				}
-				return x.order - y.order
+				return key(&x) - key(&y)
 			})
 		}
 	}
@@ -469,6 +477,42 @@ func (w *hitWalk) buildContext(f *Fragment, ox, oy float64, mat affine, clips []
 	pl.putItems(floats)
 	pl.putItems(inlines)
 	pl.putLists(own)
+}
+
+// docRank numbers the nodes of the styled tree in document order (1 for the
+// first). Positioned boxes of one z-index tier paint in this order (CSS 2.2
+// Appendix E steps 3, 8 and 9), and the fragment tree does not follow it: an
+// absolutely positioned box sits with its containing block, after the
+// in-flow siblings that come after it in the document.
+func (w *hitWalk) docRank() []int32 {
+	if w.rank != nil {
+		return w.rank
+	}
+	t, hp := w.p.tree, w.pool
+	n := t.Len() + 1
+	if cap(hp.rank) < n {
+		hp.rank = make([]int32, n, n+n/4)
+	} else {
+		hp.rank = hp.rank[:n]
+		clear(hp.rank)
+	}
+	w.rank = hp.rank
+	var next int32
+	stack := append(hp.rstack[:0], t.root)
+	for len(stack) > 0 {
+		id := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if !t.valid(id) {
+			continue
+		}
+		next++
+		w.rank[id] = next
+		for c := t.LastChild(id); c != NoNode; c = t.PrevSibling(c) {
+			stack = append(stack, c)
+		}
+	}
+	hp.rstack = stack[:0]
+	return w.rank
 }
 
 func clipsContent(f *Fragment) bool { return f.clipX || f.clipY }
@@ -912,6 +956,8 @@ type hitPool struct {
 	lists  []*scLists
 	seen   []bool
 	hold   []*[]hitItem
+	rank   []int32
+	rstack []NodeID
 }
 
 // getHolder returns a pointer to an empty pooled item slice for a nested walk
@@ -936,7 +982,7 @@ func (hp *hitPool) get(p *Page) *hitWalk {
 	if w == nil {
 		w = &hitWalk{pool: hp}
 	}
-	w.p, w.depth, w.order = p, 0, 0
+	w.p, w.depth, w.order, w.rank = p, 0, 0, nil
 	w.list.items, w.list.clips = w.list.items[:0], w.list.clips[:0]
 	return w
 }

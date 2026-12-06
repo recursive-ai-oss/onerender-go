@@ -3,8 +3,6 @@ package onerender
 import (
 	"strconv"
 	"strings"
-
-	"recursiveai.org/go/onehtml/css"
 )
 
 // ResolvedValue returns what getComputedStyle(element[, pseudo])
@@ -381,7 +379,7 @@ func normColors(v, cur string) string {
 				end = min(k+1, len(v))
 			}
 			text := v[i:end]
-			if col, err := css.ParseColor(text); err == nil {
+			if col, err := parseCSSColor(text); err == nil {
 				s := col.String()
 				if col.IsCurrentColor() && cur != "" {
 					s = "currentcolor"
@@ -403,7 +401,7 @@ func isCSSColour(tok string) bool {
 	if tok == "" {
 		return false
 	}
-	_, err := css.ParseColor(tok)
+	_, err := parseCSSColor(tok)
 	return err == nil
 }
 
