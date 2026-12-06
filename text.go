@@ -95,7 +95,19 @@ func asciiLower(s string) string {
 // to s; every output byte range maps back to its source character by the
 // caller only through the transformed string.
 func applyTransform(s string, st *Style, prevLetter *bool) string {
+	if st.WordSpaceTransform != 0 && strings.Contains(s, "\u200b") {
+		s = strings.ReplaceAll(s, "\u200b", wordSpaceOf(st))
+	}
 	return transformText(s, xformOf(st), prevLetter, nil)
+}
+
+// wordSpaceOf is the character word-space-transform puts where a zero width
+// space or <wbr> stands.
+func wordSpaceOf(st *Style) string {
+	if st.WordSpaceTransform == 2 {
+		return "\u3000"
+	}
+	return " "
 }
 
 // applyTransformMap is applyTransform with a case transform alone; it also

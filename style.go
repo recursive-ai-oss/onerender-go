@@ -562,6 +562,10 @@ type Style struct {
 	LineBreakAnywhere bool
 	LineBreak         LineBreak
 	Hyphens           Hyphens
+	// WordSpaceTransform replaces zero width spaces and <wbr> with a space
+	// (1) or an ideographic space (2); zero leaves them (CSS Text 4 section
+	// 2.2, inherited).
+	WordSpaceTransform uint8
 	// HyphenateChar is the string shown where a line breaks at a hyphenation
 	// opportunity (CSS Text 4 section 5.4, inherited). HyphenateCharAuto means
 	// the font's hyphen.
@@ -743,6 +747,7 @@ func (s *Style) InheritFrom(p *Style) {
 	s.Collapse, s.NoWrap, s.OverflowWrap, s.WordBreak, s.LineBreakAnywhere = p.Collapse, p.NoWrap, p.OverflowWrap, p.WordBreak, p.LineBreakAnywhere
 	s.LineBreak = p.LineBreak
 	s.HyphenateChar, s.HyphenateCharAuto = p.HyphenateChar, p.HyphenateCharAuto
+	s.WordSpaceTransform = p.WordSpaceTransform
 	s.Hyphens, s.TextTransform, s.TextFullWidth, s.TextFullSizeKana, s.TabSize, s.TabSizeIsLength = p.Hyphens, p.TextTransform, p.TextFullWidth, p.TextFullSizeKana, p.TabSize, p.TabSizeIsLength
 	s.ListStylePosition, s.ListStyleType = p.ListStylePosition, p.ListStyleType
 	s.ListStyleImage, s.Quotes = p.ListStyleImage, p.Quotes

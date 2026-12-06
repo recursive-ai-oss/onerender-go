@@ -286,6 +286,9 @@ func eqStyle(a, b *Style) bool {
 	if a.HyphenateChar != b.HyphenateChar || a.HyphenateCharAuto != b.HyphenateCharAuto {
 		return false
 	}
+	if a.WordSpaceTransform != b.WordSpaceTransform {
+		return false
+	}
 	if a.Hyphens != b.Hyphens {
 		return false
 	}

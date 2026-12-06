@@ -362,10 +362,22 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 				// <wbr> is a line break opportunity (HTML Standard section
 				// 15.3.1): a zero width space inside the element.
 				start := len(pa.ps)
-				pa.ps = append(pa.ps, 0xE2, 0x80, 0x8B)
-				tb := &Box{Kind: BoxText, Text: "\u200b", Style: ch.Style, Node: NoNode, Parent: ch}
-				pa.items = append(pa.items, item{kind: itText, box: tb, st: st, s: start, e: len(pa.ps), prevLetter: prevLetter, prevSpace: prevSpace, parent: parentItem(), wbr: true})
-				prevSpace = false
+				if st.WordSpaceTransform != 0 {
+					// word-space-transform turns it into a real space, which
+					// collapses with the spaces beside it (CSS Text 4 section 2.2).
+					coll := st.Collapse == WhiteSpaceCollapseCollapse || st.Collapse == WhiteSpaceCollapsePreserveBreaks
+					pl0, ps0 := prevLetter, prevSpace
+					pa.ps = collapseText(pa.ps, wordSpaceOf(st), st.Collapse, &prevSpace)
+					if len(pa.ps) > start {
+						tb := &Box{Kind: BoxText, Text: wordSpaceOf(st), Style: ch.Style, Node: NoNode, Parent: ch}
+						pa.items = append(pa.items, item{kind: itText, box: tb, st: st, s: start, e: len(pa.ps), collapsible: coll, prevLetter: pl0, prevSpace: ps0, parent: parentItem()})
+					}
+				} else {
+					pa.ps = append(pa.ps, 0xE2, 0x80, 0x8B)
+					tb := &Box{Kind: BoxText, Text: "\u200b", Style: ch.Style, Node: NoNode, Parent: ch}
+					pa.items = append(pa.items, item{kind: itText, box: tb, st: st, s: start, e: len(pa.ps), prevLetter: prevLetter, prevSpace: prevSpace, parent: parentItem(), wbr: true})
+					prevSpace = false
+				}
 			}
 			if len(stack) < c.lim.MaxBoxDepth {
 				stack = append(stack, frame{box: ch})

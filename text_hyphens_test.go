@@ -147,3 +147,26 @@ func TestBreakAllKeepsPrefixWithWhatFollows(t *testing.T) {
 		}
 	}
 }
+
+func TestWordSpaceTransform(t *testing.T) {
+	// CSS Text 4 section 2.2: <wbr> and U+200B become a space or an
+	// ideographic space, and a space that meets another one collapses.
+	p := newTestPage(t, `<body style="margin:0;font:20px monospace"><div id=a style="width:max-content;word-space-transform:space">a<wbr>b&#x200B;c</div>
+<div id=b style="width:max-content">a b c</div>
+<div id=c style="width:max-content;word-space-transform:space">a<wbr> b</div>
+<div id=d style="width:max-content;word-space-transform:ideographic-space">a<wbr>b</div>
+<div id=e style="width:max-content">abc</div>
+<div id=f style="width:max-content;word-space-transform:space"><span style="word-space-transform:none">a&#x200B;b</span>c</div>`, 800, 600)
+	if a, b := rectOf(t, p, "a").W, rectOf(t, p, "b").W; !near(a, b) {
+		t.Errorf("width %v, want %v", a, b)
+	}
+	if c := rectOf(t, p, "c").W; !near(c, rectOf(t, p, "e").W) {
+		t.Errorf("collapsing: width %v, want three characters", c)
+	}
+	if d := rectOf(t, p, "d").W; d < 2*12+15 {
+		t.Errorf("ideographic space: width %v, want two letters and a wide space", d)
+	}
+	if f, e := rectOf(t, p, "f").W, rectOf(t, p, "e").W; !near(f, e) {
+		t.Errorf("none inside: width %v, want %v", f, e)
+	}
+}
