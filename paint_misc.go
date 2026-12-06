@@ -45,6 +45,10 @@ type imageTable struct {
 
 const maxPageImages = 4096
 
+// maxFitSide is the longest side, in CSS px, at which a vector image is laid
+// out afresh for the size it is shown at; past it the picture is scaled.
+const maxFitSide = 4096
+
 // imageNamed returns the handle and natural dimensions of the image a url
 // names, resolving it through the host's resolver (data: URLs decode in
 // place). The handle is stable for a url for the life of the page. ok is
@@ -109,6 +113,22 @@ func (p *Page) imageFitted(h ImageHandle, w, hgt float64) (hd ImageHandle, sw, s
 	// The shape of the viewBox is the shape of the size: nothing to place, so
 	// the picture fills the (device pixel rounded) rendering exactly.
 	stretch := base.nat.vbW > 0 && same(base.nat.vbW, base.nat.vbH)
+	// Too big to render afresh: scale the picture the vector document draws
+	// at its own size when it fills the shape, else render it smaller, in the
+	// same shape, and let the source rectangles scale it up.
+	if m := math.Max(w, hgt); m > maxFitSide {
+		if stretch {
+			nat := base.nat
+			switch {
+			case nat.hasW:
+				return h, nat.w, nat.w * nat.vbH / nat.vbW, true
+			case nat.hasH:
+				return h, nat.h * nat.vbW / nat.vbH, nat.h, true
+			}
+			return h, nat.vbW, nat.vbH, true
+		}
+		w, hgt = w*maxFitSide/m, hgt*maxFitSide/m
+	}
 	key := base.url + "\x00fit" + strconv.FormatFloat(w, 'g', -1, 64) + "x" + strconv.FormatFloat(hgt, 'g', -1, 64)
 	if base.stored {
 		key += "\x00stored"
