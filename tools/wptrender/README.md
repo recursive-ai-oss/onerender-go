@@ -34,8 +34,9 @@ be repeated, or cut short with `-budget`, until the whole list is done.
 - Fonts: the library's default fonts (Liberation, Carlito, Caladea, the symbol
   fallback) and the CJK fonts module, with no script packages and no emoji.
   `fonts/Ahem.ttf` of the checkout is installed as the system font `Ahem`, and
-  is never a fallback. `-extra-fonts` also installs the fonts under
-  `fonts/CSSTest` and `fonts/ahem-extra`, each by its file name.
+  is never a fallback. The fonts under `fonts/CSSTest` and `fonts/ahem-extra`
+  are installed too (`-extra-fonts=false` turns that off), each family under
+  the names in its name table.
 - The document is served from `https://document.invalid/<path>` onto the
   checkout; every other host name reaches the same files. Files named
   `*.sub.*` have `{{host}}`, `{{hosts[..][..]}}`, `{{domains[..]}}`,
@@ -49,8 +50,8 @@ be repeated, or cut short with `-budget`, until the whole list is done.
 
 ## Licence of the fonts it reads
 
-The tool contains no fonts. It reads `fonts/Ahem.ttf` and, with `-extra-fonts`,
-the CSSTest fonts from the WPT checkout it is given. Those are distributed with
+The tool contains no fonts. It reads `fonts/Ahem.ttf` and
+the CSSTest and ahem-extra fonts from the WPT checkout it is given. Those are distributed with
 web-platform-tests under their own notices (`fonts/CSSTest/LICENSE`; the
 checkout's `LICENSE.md` is the BSD 3-Clause licence). The default and CJK fonts
 come from the onerender font packages under the SIL Open Font License.

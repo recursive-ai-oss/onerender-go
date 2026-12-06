@@ -196,3 +196,26 @@ func TestSubresourceEscape(t *testing.T) {
 		t.Error("served a file outside the checkout")
 	}
 }
+
+func TestExtraFontsAreSystemFontsByFamilyName(t *testing.T) {
+	font, err := os.ReadFile("../../defaultfonts/Carlito-Regular.ttf")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The file name says nothing; the name table names the family.
+	r := newSuite(t, map[string]string{"fonts/CSSTest/unrelated.TTF": string(font)})
+	r.config.extraFonts = false
+	r2, err := newRenderer(config{wpt: r.wpt, out: r.out, extraFonts: true})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := (sysFonts{r2}).Family("Carlito"); len(got) != 1 {
+		t.Errorf("Carlito: %d files", len(got))
+	}
+	if got := (sysFonts{r}).Family("Carlito"); got != nil {
+		t.Errorf("installed with -extra-fonts=false: %d files", len(got))
+	}
+	if got := (sysFonts{r2}).Family("AHEM"); len(got) != 1 {
+		t.Errorf("Ahem: %d files", len(got))
+	}
+}

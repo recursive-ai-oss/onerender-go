@@ -23,12 +23,12 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime/debug"
-	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
 	"time"
 
+	"recursiveai.org/go/onefont"
 	"recursiveai.org/go/onerender"
 	_ "recursiveai.org/go/onerender/defaultfonts"
 	_ "recursiveai.org/go/onerender/fonts/cjk"
@@ -60,7 +60,7 @@ func main() {
 	flag.StringVar(&c.wpt, "wpt", "", "the WPT checkout")
 	flag.StringVar(&c.out, "out", "", "output directory")
 	flag.DurationVar(&c.timeout, "timeout", 60*time.Second, "time allowed per document")
-	flag.BoolVar(&c.extraFonts, "extra-fonts", false, "also install the CSSTest and ahem-extra fonts of the checkout")
+	flag.BoolVar(&c.extraFonts, "extra-fonts", true, "also install the CSSTest and ahem-extra fonts of the checkout as system fonts")
 	flag.BoolVar(&c.force, "force", false, "draw files that already have output")
 	limit := flag.Duration("budget", 0, "stop starting documents after this long (0 = no limit)")
 	flag.Parse()
@@ -143,7 +143,7 @@ type renderer struct {
 	config
 	env   *env
 	ahem  []byte
-	extra map[string][]byte
+	extra map[string][][]byte
 }
 
 func newRenderer(c config) (*renderer, error) {
@@ -153,14 +153,27 @@ func newRenderer(c config) (*renderer, error) {
 	}
 	r := &renderer{config: c, env: &env{root: c.wpt}, ahem: ahem}
 	if c.extraFonts {
-		r.extra = map[string][]byte{}
+		r.extra = map[string][][]byte{}
 		for _, dir := range []string{"CSSTest", "ahem-extra"} {
-			files, _ := filepath.Glob(filepath.Join(c.wpt, "fonts", dir, "*.[to]tf"))
-			sort.Strings(files)
-			for _, f := range files {
-				if b, err := os.ReadFile(f); err == nil {
-					name := asciiFold(strings.TrimSuffix(filepath.Base(f), filepath.Ext(f)))
-					r.extra[name] = b
+			ents, _ := os.ReadDir(filepath.Join(c.wpt, "fonts", dir))
+			for _, ent := range ents { // sorted by name
+				ext := asciiFold(filepath.Ext(ent.Name()))
+				if ent.IsDir() || ext != ".ttf" && ext != ".otf" {
+					continue
+				}
+				b, err := os.ReadFile(filepath.Join(c.wpt, "fonts", dir, ent.Name()))
+				if err != nil {
+					continue
+				}
+				face, err := onefont.Parse(b)
+				if err != nil {
+					continue
+				}
+				// A family is every file that names it, by either of its family names.
+				for _, n := range []string{face.Family(), face.Name(onefont.NameID(16))} {
+					if n = asciiFold(n); n != "" {
+						r.extra[n] = append(r.extra[n], b)
+					}
 				}
 			}
 		}
@@ -177,10 +190,7 @@ func (s sysFonts) Family(name string) [][]byte {
 	if n == "ahem" {
 		return [][]byte{s.r.ahem}
 	}
-	if b, ok := s.r.extra[n]; ok {
-		return [][]byte{b}
-	}
-	return nil
+	return s.r.extra[n]
 }
 
 func (s sysFonts) Fallback(rune) []byte { return nil }
