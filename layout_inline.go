@@ -3,6 +3,7 @@ package onerender
 import (
 	"math"
 	"slices"
+	"unicode"
 	"unicode/utf8"
 
 	"recursiveai.org/go/onefont"
@@ -850,11 +851,13 @@ func (c *layoutCtx) trailInfo(pa *para, it *item, a *atom) {
 			o--
 		}
 		end := o
-		for o > a.s && (pa.ps[o-1] == ' ' || endsIdeographicSpace(pa.ps[:o])) {
+		for o > a.s {
 			if pa.ps[o-1] == ' ' {
 				o--
+			} else if n := spaceSeparatorLen(pa.ps[a.s:o]); n > 0 {
+				o -= n
 			} else {
-				o -= 3
+				break
 			}
 		}
 		if o < end {
@@ -894,6 +897,17 @@ func (c *layoutCtx) trailInfo(pa *para, it *item, a *atom) {
 		}
 		a.hangIdeo = true
 	}
+}
+
+// spaceSeparatorLen returns the byte length of the space separator (Unicode
+// category Zs) that ends b, other than the no-break space, or 0. Preserved
+// white space of this kind hangs at a soft wrap like U+0020 does.
+func spaceSeparatorLen(b []byte) int {
+	r, n := utf8.DecodeLastRune(b)
+	if n > 1 && r != 0xA0 && unicode.Is(unicode.Zs, r) {
+		return n
+	}
+	return 0
 }
 
 // endsIdeographicSpace reports whether b ends with U+3000.
@@ -1252,6 +1266,9 @@ func (c *layoutCtx) fillLine(pa *para, i int, avail float64, openStack []int) (e
 					// do (CSS Text 3 section 4.1.3; observed in browsers).
 					before := *a
 					before.e--
+					for before.e > before.s && (pa.ps[before.e-1] == '\t' || pa.ps[before.e-1] == ' ') {
+						before.e--
+					}
 					tabHang = ww - c.tabbedWidth(pa, &before, commitW+pendW)
 				}
 			}
@@ -1259,7 +1276,9 @@ func (c *layoutCtx) fillLine(pa *para, i int, avail float64, openStack []int) (e
 		} else {
 			pendW += a.w
 		}
-		if a.kind == aText {
+		if a.kind == aText && pa.items[a.item].wbr {
+			// A <wbr> is no content: the spaces before it still hang.
+		} else if a.kind == aText {
 			pendTrail = a.trail
 			if a.allSpace {
 				// spaces after spaces (or after a word's own trailing space)
@@ -1360,6 +1379,18 @@ func (c *layoutCtx) trimmed(pa *para, a, b int, w float64) float64 {
 			if at.allSpace {
 				w -= at.w
 				continue
+			}
+			if at.hang > 0 {
+				// Spaces that hang are no part of the line's width.
+				if at.hangIdeo && at.hang+at.trail >= at.w-1e-6 {
+					w -= at.w
+					continue
+				}
+				if at.hang >= at.w-1e-6 {
+					w -= at.hang
+					continue
+				}
+				return w - at.trail - at.hang
 			}
 			return w - at.trail
 		case aClose:
