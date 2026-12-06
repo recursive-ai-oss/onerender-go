@@ -499,7 +499,7 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 			rowTop[i] = yy
 			yy += rowH[i] + rowGap
 		}
-		c.retargetPending(before, root, boxFrag, cuts, g, e, contentW, rowTop, perRow, dir)
+		c.retargetPending(before, root, boxFrag, cuts, g, e, contentW, rowTop, perRow, h, dir)
 		for k := range cuts {
 			ch := heightOf(k)
 			col := &Fragment{Kind: FragColumn, Box: b, Node: NoNode, W: g.w, H: ch}
@@ -551,7 +551,7 @@ func hasAbsEntries(c *layoutCtx, before []int) bool {
 // waiting for a containing block outside the container onto the container:
 // their static position becomes the place in the column their strip offset
 // falls in.
-func (c *layoutCtx) retargetPending(before []int, root, holder *Fragment, cuts []Cut, g colGeom, e *edgeSet, contentW float64, rowTop []float64, perRow int, dir Direction) {
+func (c *layoutCtx) retargetPending(before []int, root, holder *Fragment, cuts []Cut, g colGeom, e *edgeSet, contentW float64, rowTop []float64, perRow int, colH float64, dir Direction) {
 	for li := range c.pend {
 		if li >= len(before) {
 			continue
@@ -566,6 +566,12 @@ func (c *layoutCtx) retargetPending(before []int, root, holder *Fragment, cuts [
 				if sy >= cuts[j].Start-fragEps {
 					ci = j
 				}
+			}
+			if ci > 0 && sy < cuts[ci].Start+fragEps && !cuts[ci-1].Forced && cuts[ci-1].End-cuts[ci-1].Start < colH-fragEps {
+				// A box whose static position is a break that ended its
+				// column early stays at the end of that column: only what
+				// follows moves on (CSS Fragmentation 3 section 4.4).
+				ci--
 			}
 			off := round64(float64(ci%perRow) * g.stride)
 			colX := off
