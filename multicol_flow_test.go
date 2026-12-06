@@ -309,3 +309,15 @@ func TestMulticolBoxCarryingOnFillsColumnWhenMarginPushesNext(t *testing.T) {
 		`<div id=a style="display:flow-root"><div style="height:70px;margin-bottom:50px"></div><div style="height:100px"></div></div></div>`, 400, 300)
 	wantPieces(t, p, "a", [][]colPiece{{{0, 100}}, {{0, 100}}})
 }
+
+// A break between monolithic children that hang below a box of a set height is
+// a poor one: a break before the box, which keeps the avoid rule below it, wins
+// (CSS Fragmentation 3 section 4.4).
+func TestMulticolBreakInOverflowOfMonolithicChildrenIsLastChoice(t *testing.T) {
+	p := regressPage(t, `<div style="width:100px;height:150px;columns:2;column-gap:0;column-fill:auto">`+
+		`<div style="height:100px"></div>`+
+		`<div id=a style="height:10px"><div style="height:20px;contain:size"></div><div style="height:20px;contain:size"></div></div>`+
+		`<div id=b style="break-before:avoid;break-inside:avoid;height:90px"></div></div>`, 400, 300)
+	wantPieces(t, p, "a", [][]colPiece{{}, {{0, 10}}})
+	wantPieces(t, p, "b", [][]colPiece{{}, {{10, 90}}})
+}

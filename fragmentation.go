@@ -534,6 +534,11 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 		}
 		for k := 1; k < len(units); k++ {
 			a, b := units[k-1], units[k]
+			// What hangs below a box of a set height is overflow, a poor place
+			// to break when the flow has better ones, once a monolithic box has been
+			// passed.
+			overflowBreak := kind == FragmentColumns && f != root && f.H > 0 && b.top >= f.H-fragEps && f.Box != nil && f.Box.Style.Height.Kind != LengthAuto && isMonolithicIn(a.frags[len(a.frags)-1], kind)
+
 			p := BreakPoint{End: y0 + a.bottom, Start: y0 + b.top}
 			if repHead != nil && a.frags[0] == repHead {
 				// Breaking right after a repeated header only helps if the
@@ -574,6 +579,9 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 					}
 				}
 			case cur.avoid || isAvoidBreak(va, kind) || isAvoidBreak(vb, kind):
+				p.Level = BreakLevelAvoid
+			}
+			if overflowBreak && !p.Forced {
 				p.Level = BreakLevelAvoid
 			}
 			if kind == FragmentPages && !p.Forced && b.frags[0].Box != nil && b.frags[0].Box.Style.IsGridContainer() {
