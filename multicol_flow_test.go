@@ -157,3 +157,14 @@ func TestMulticolStaticPositionAtEarlyBreakStaysInColumn(t *testing.T) {
 		t.Errorf("box at %v,%v, want 0,30 (the first column)", r.X, r.Y)
 	}
 }
+
+// Forced column breaks that make more columns than the container has leave
+// the columns as tall as the tallest stretch between breaks, not as tall as
+// all of them together (CSS Multi-column 1 section 7).
+func TestMulticolForcedBreaksBeyondCountBalanceToTallest(t *testing.T) {
+	p := regressPage(t, `<div id=m style="columns:2"><div style="break-before:column;height:20px"></div>`+
+		`<div style="break-before:column;height:40px"></div><div style="break-before:column;height:100px"></div></div>`, 400, 300)
+	if r := rectOf(t, p, "m"); !near(r.H, 100) {
+		t.Errorf("container height = %v, want 100", r.H)
+	}
+}

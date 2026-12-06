@@ -1446,6 +1446,18 @@ func (fr *Fragmenter) balanceFrom(start float64, n int, limit float64, rulesFirs
 		}
 		return fr.stretchPastPushed(lo*unit, n, limit)
 	}
+	// Forced breaks alone make more columns than there are: the columns are
+	// as tall as the tallest stretch between forced breaks (CSS Multi-column
+	// 1 section 7: the overflow columns are as tall as the others).
+	if cuts := fr.sliceFrom(start, func(int) float64 { return math.Inf(1) }, maxColumns); len(cuts) > n {
+		h := 0.0
+		for _, c := range cuts {
+			h = math.Max(h, c.End-c.Start)
+		}
+		if h > 0 {
+			return math.Min(h, limit)
+		}
+	}
 	return math.Min(hiU*unit, limit)
 }
 
