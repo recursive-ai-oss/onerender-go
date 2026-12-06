@@ -47,6 +47,10 @@ type Fragment struct {
 	// the ellipsis that ends it. Everything below clampY is not painted.
 	// textColor is the colour of a text fragment that the ::first-line style
 	// sets, when hasTextColor is set (CSS Pseudo-Elements 4 section 3.1).
+	// textSt is the style the text is laid out in when that is not its
+	// box's own (the ::first-letter and ::first-line styles); nil otherwise.
+	// Painting takes the font metrics from it so the baseline matches layout.
+	textSt       *Style
 	textColor    Color
 	hasTextColor bool
 	// lineSt is the style an inline box has on the first line when the

@@ -8,13 +8,13 @@ import (
 
 // firstLetterLen returns the byte length of the first letter of a text: the
 // punctuation before the first letter or digit, that character and the
-// marks that combine with it (CSS Pseudo-Elements 4 section 3.2). It is
+// marks that combine with it and the punctuation right after it (CSS Pseudo-Elements 4 section 3.2). It is
 // zero when the text has no such character at its start.
 func firstLetterLen(b []byte) int {
 	i := 0
 	for i < len(b) {
 		r, n := utf8.DecodeRune(b[i:])
-		if !isFirstLetterPunct(r) {
+		if !isFirstLetterPunct(r) && !(i > 0 && isFirstLetterSpace(r)) {
 			break
 		}
 		i += n
@@ -23,7 +23,7 @@ func firstLetterLen(b []byte) int {
 		return 0
 	}
 	r, n := utf8.DecodeRune(b[i:])
-	if unicode.IsSpace(r) || r == utf8.RuneError || r == '\u00a0' || r == 0xFFFC || isBidiControlRune(r) {
+	if unicode.IsSpace(r) || r == utf8.RuneError || r == 0xFFFC || isBidiControlRune(r) {
 		return 0
 	}
 	i += n
@@ -34,7 +34,28 @@ func firstLetterLen(b []byte) int {
 		}
 		i += n
 	}
-	return i
+	// Punctuation that follows the letter belongs to it too, except opening
+	// brackets and dashes, which start what comes next; a space between
+	// them stays in only when punctuation follows it (CSS Pseudo-Elements 4
+	// section 3.2). No-break spaces do not carry the letter on.
+	end := i
+	for j := i; j < len(b); {
+		r, n := utf8.DecodeRune(b[j:])
+		j += n
+		if isFirstLetterPunct(r) && !unicode.In(r, unicode.Ps, unicode.Pd) {
+			end = j
+		} else if !isFirstLetterSpace(r) || r == '\u00a0' || r == '\u202f' {
+			break
+		}
+	}
+	return end
+}
+
+// isFirstLetterSpace reports whether r is a space separator that sits inside
+// a first letter. A plain space is not one: white space collapsing keeps it
+// as the break after the letter.
+func isFirstLetterSpace(r rune) bool {
+	return r != ' ' && unicode.Is(unicode.Zs, r)
 }
 
 func isBidiControlRune(r rune) bool {
