@@ -75,6 +75,7 @@ type atom struct {
 	w           float64
 	trail       float64
 	hang        float64 // preserved spaces that hang at a wrap and do not count toward min-content
+	hangIdeo    bool    // the hanging part is ideographic spaces of a collapsing text
 	hangSp      int     // how many spaces hang
 	spaces      int
 	nbsp        int // no-break spaces, which justification stretches like spaces
@@ -503,8 +504,19 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 				nowrap = pa.items[it.parent].st.NoWrap
 			}
 			if !nowrap {
-				pa.brk[it.s] |= 1
-				pa.brk[it.e] |= 1
+				// Except next to glue: no opportunity lies between an atomic
+				// inline and an adjacent GL, WJ or ZWJ character, but U+00A0
+				// does not hold it (CSS Text 3 section 5.1).
+				if r, _ := utf8.DecodeLastRune(pa.ps[:it.s]); it.s > 0 && glueAroundAtomic(r) {
+					pa.brk[it.s] &^= 1
+				} else {
+					pa.brk[it.s] |= 1
+				}
+				if r, _ := utf8.DecodeRune(pa.ps[it.e:]); it.e < len(pa.ps) && glueAroundAtomic(r) {
+					pa.brk[it.e] &^= 1
+				} else {
+					pa.brk[it.e] |= 1
+				}
 			} else {
 				// the line breaker's own opportunities around the object go too
 				for _, o := range [2]int{it.s, it.e} {
@@ -828,8 +840,12 @@ func (c *layoutCtx) trailInfo(pa *para, it *item, a *atom) {
 			o--
 		}
 		end := o
-		for o > a.s && pa.ps[o-1] == ' ' {
-			o--
+		for o > a.s && (pa.ps[o-1] == ' ' || endsIdeographicSpace(pa.ps[:o])) {
+			if pa.ps[o-1] == ' ' {
+				o--
+			} else {
+				o -= 3
+			}
 		}
 		if o < end {
 			a.hang = a.p.xAt(end) - a.p.xAt(o)
@@ -847,6 +863,33 @@ func (c *layoutCtx) trailInfo(pa *para, it *item, a *atom) {
 			a.trail = a.w
 		}
 	}
+	// An ideographic space at the end of a line hangs whatever the
+	// white-space value, and so do the spaces between such characters (CSS
+	// Text 3 section 4.1.3); the plain spaces after the last one are removed.
+	if !it.st.NoWrap && o > a.s && endsIdeographicSpace(pa.ps[:o]) {
+		h := o
+		for h > a.s && (pa.ps[h-1] == ' ' || endsIdeographicSpace(pa.ps[:h])) {
+			if pa.ps[h-1] == ' ' {
+				h--
+			} else {
+				h -= 3
+			}
+		}
+		a.hang = a.p.xAt(o) - a.p.xAt(h)
+		a.hangSp = 0
+		for x := h; x < o; x++ {
+			if pa.ps[x] == ' ' {
+				a.hangSp++
+			}
+		}
+		a.hangIdeo = true
+	}
+}
+
+// endsIdeographicSpace reports whether b ends with U+3000.
+func endsIdeographicSpace(b []byte) bool {
+	n := len(b)
+	return n >= 3 && b[n-3] == 0xE3 && b[n-2] == 0x80 && b[n-1] == 0x80
 }
 
 // layoutInline lays out the inline content of a block container into line
@@ -1198,6 +1241,9 @@ func (c *layoutCtx) fillLine(pa *para, i int, avail float64, openStack []int) (e
 				// Preserved spaces at the end of a line hang and never make
 				// it overflow (CSS Text 3 section 4.1.3).
 				pendTrail = a.hang
+				if a.hangIdeo {
+					pendTrail += a.trail
+				}
 				if a.hang >= a.w-1e-9 {
 					pendTrail += prevTrail
 				}
@@ -1745,4 +1791,14 @@ func rubyColumnWidths(col *Fragment) (rtW, baseW, fs float64) {
 		}
 	}
 	return
+}
+
+// glueAroundAtomic reports the characters of the line breaking classes GL,
+// WJ and ZWJ, other than U+00A0, that keep an atomic inline beside them.
+func glueAroundAtomic(r rune) bool {
+	switch r {
+	case 0x034F, 0x0F08, 0x0F0C, 0x0F12, 0x0FD9, 0x0FDA, 0x180E, 0x2007, 0x2011, 0x202F, 0x2060, 0xFEFF, 0x200D:
+		return true
+	}
+	return r >= 0x035C && r <= 0x0362
 }

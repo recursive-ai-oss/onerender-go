@@ -113,6 +113,27 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 	for k := range A {
 		used += w[k]
 	}
+	if st.TextAlign != TextAlignJustify || forced || end >= len(pa.atoms) {
+		// Spaces that hang at the end of a line are left out when the line
+		// is aligned. At a soft wrap they hang unconditionally; before a
+		// forced break or at the end of the block they hang only for the
+		// part that does not fit (CSS Text 3 section 4.1.3).
+		for k := len(A) - 1; k >= 0; k-- {
+			at := &A[k]
+			if at.kind == aText && at.hang > 0 && !at.allSpace {
+				hw := at.hang
+				if forced || end >= len(pa.atoms) {
+					hw = max(used-math.Max(r-l-indent, 0), 0)
+					hw = min(hw, at.hang)
+				}
+				used -= hw
+				break
+			}
+			if at.kind == aText && w[k] != 0 || at.kind == aAtomic {
+				break
+			}
+		}
+	}
 
 	// Alignment.
 	indentL, indentR := indent, 0.0

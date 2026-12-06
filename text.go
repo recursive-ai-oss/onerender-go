@@ -226,10 +226,27 @@ func collapseTextMap(dst []byte, s string, mode WhiteSpaceCollapse, prevSpace *b
 		}
 		return dst
 	}
+	base := len(dst)
 	for i := 0; i < len(s); i++ {
 		c := s[i]
 		switch c {
-		case ' ', '\t', '\n', '\r', '\f':
+		case '\n', '\r':
+			if c == '\r' && i+1 < len(s) && s[i+1] == '\n' {
+				continue
+			}
+			if segmentBreakRemoved(dst, s[i+1:]) {
+				// CSS Text 3 section 4.1.2: a segment break between two
+				// wide characters, or next to a zero width space, leaves
+				// nothing, and the spaces around it go too.
+				for len(dst) > base && dst[len(dst)-1] == ' ' {
+					unput()
+				}
+				*prevSpace = true
+			} else if !*prevSpace {
+				put(' ', i)
+				*prevSpace = true
+			}
+		case ' ', '\t', '\f':
 			if !*prevSpace {
 				put(' ', i)
 				*prevSpace = true
@@ -240,6 +257,74 @@ func collapseTextMap(dst []byte, s string, mode WhiteSpaceCollapse, prevSpace *b
 		}
 	}
 	return dst
+}
+
+// segmentBreakRemoved reports whether a segment break that follows done and
+// precedes rest is removed rather than turned into a space: a zero width
+// space on either side, or East Asian wide, fullwidth or halfwidth characters
+// (other than Hangul) on both (CSS Text 3 section 4.1.2). Default ignorable
+// characters are looked through; with nothing known on a side the break
+// stays a space.
+func segmentBreakRemoved(done []byte, rest string) bool {
+	var before rune = -1
+	for j := len(done); j > 0; {
+		r, n := utf8.DecodeLastRune(done[:j])
+		j -= n
+		if r == ' ' || isIgnorableForBreak(r) {
+			continue
+		}
+		before = r
+		break
+	}
+	var after rune = -1
+	for j := 0; j < len(rest); {
+		r, n := utf8.DecodeRuneInString(rest[j:])
+		j += n
+		if r == ' ' || r == '\t' || r == '\n' || r == '\r' || r == '\f' || isIgnorableForBreak(r) {
+			continue
+		}
+		after = r
+		break
+	}
+	if before < 0 || after < 0 {
+		return false
+	}
+	if before == 0x200B || after == 0x200B {
+		return true
+	}
+	return isEastAsianWide(before) && isEastAsianWide(after)
+}
+
+// isIgnorableForBreak reports the default ignorable characters that sit
+// beside a letter without being one: soft hyphen, direction marks, variation
+// selectors. A zero width space is not among them.
+func isIgnorableForBreak(r rune) bool {
+	return r == 0xAD || r == 0x200C || r == 0x200D || r == 0x200E || r == 0x200F || r == 0x2060 ||
+		r >= 0xFE00 && r <= 0xFE0F || r >= 0xE0100 && r <= 0xE01EF || r >= 0x202A && r <= 0x202E || r >= 0x2066 && r <= 0x2069
+}
+
+// isEastAsianWide reports East_Asian_Width F, W or H, without the Hangul
+// that the segment break rule excludes (UAX 11).
+func isEastAsianWide(r rune) bool {
+	for _, rg := range eastAsianWideRanges {
+		if r < rg[0] {
+			return false
+		}
+		if r <= rg[1] {
+			return true
+		}
+	}
+	return false
+}
+
+var eastAsianWideRanges = [...][2]rune{
+	{0x2E80, 0x2FFB}, {0x3000, 0x303E}, {0x3041, 0x3129}, {0x3190, 0x31E5}, {0x31EF, 0x321E},
+	{0x3220, 0x3247}, {0x3250, 0x4DBF}, {0x4E00, 0xA48C}, {0xA490, 0xA4C6},
+	{0xF900, 0xFAFF}, {0xFE10, 0xFE19}, {0xFE30, 0xFE52}, {0xFE54, 0xFE66}, {0xFE68, 0xFE6B},
+	{0xFF01, 0xFF60}, {0xFF61, 0xFF9F}, {0xFFE0, 0xFFE6}, {0xFFE8, 0xFFEE},
+	{0x16FE0, 0x16FE4}, {0x16FF0, 0x16FF1}, {0x17000, 0x187F7}, {0x18800, 0x18CD5}, {0x18D00, 0x18D08},
+	{0x1AFF0, 0x1B16F}, {0x1B170, 0x1B2FB}, {0x1F200, 0x1F202}, {0x1F210, 0x1F23B}, {0x1F240, 0x1F248},
+	{0x1F250, 0x1F251}, {0x1F260, 0x1F265}, {0x20000, 0x2FFFD}, {0x30000, 0x3FFFD},
 }
 
 // adjustBreaks changes UAX 14 opportunities where browsers differ (observed
