@@ -1,0 +1,431 @@
+// Command wptrender draws web-platform-tests reftest files with onerender, so
+// that a judge that compares PNG files can score it beside other renderers.
+//
+// For every WPT-relative path listed in a file it draws the document in an
+// 800 by 600 CSS px window at device scale 1 with classic scrollbars and
+// writes <out>/<path>.png. A print reftest (see isPrintTest) is paginated
+// instead, into 480 by 288 px pages with 48 px margins unless the document's
+// @page rules say otherwise, and written as <path>.p1.png, <path>.p2.png and
+// so on. A document that cannot be drawn leaves <path>.err holding the reason.
+// Files already drawn are skipped, so a run can be repeated until it is done.
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"context"
+	"flag"
+	"fmt"
+	"image"
+	"image/png"
+	"os"
+	"path"
+	"path/filepath"
+	"regexp"
+	"sort"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"recursiveai.org/go/onerender"
+	_ "recursiveai.org/go/onerender/defaultfonts"
+	_ "recursiveai.org/go/onerender/fonts/cjk"
+	"recursiveai.org/go/onerender/render"
+)
+
+const (
+	winW, winH = 800, 600
+	pageW      = 480
+	pageH      = 288
+	pageMargin = 48
+	maxPages   = 1000
+)
+
+type config struct {
+	wpt        string
+	out        string
+	timeout    time.Duration
+	extraFonts bool
+	force      bool
+}
+
+func main() {
+	var (
+		list = flag.String("list", "", "file with one WPT-relative path per line")
+		c    config
+		jobs = flag.Int("j", 4, "documents drawn at once")
+	)
+	flag.StringVar(&c.wpt, "wpt", "", "the WPT checkout")
+	flag.StringVar(&c.out, "out", "", "output directory")
+	flag.DurationVar(&c.timeout, "timeout", 60*time.Second, "time allowed per document")
+	flag.BoolVar(&c.extraFonts, "extra-fonts", false, "also install the CSSTest and ahem-extra fonts of the checkout")
+	flag.BoolVar(&c.force, "force", false, "draw files that already have output")
+	limit := flag.Duration("budget", 0, "stop starting documents after this long (0 = no limit)")
+	flag.Parse()
+	if *list == "" || c.wpt == "" || c.out == "" {
+		flag.Usage()
+		os.Exit(2)
+	}
+	paths, err := readList(*list)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	e, err := newRenderer(c)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		os.Exit(1)
+	}
+	printSet := printDocuments(c.wpt, paths)
+	var todo []string
+	for _, p := range paths {
+		if c.force || !e.done(p, printSet[p]) {
+			todo = append(todo, p)
+		}
+	}
+	fmt.Printf("listed %d, to draw %d\n", len(paths), len(todo))
+	deadline := time.Time{}
+	if *limit > 0 {
+		deadline = time.Now().Add(*limit)
+	}
+	var next, drawn, failed atomic.Int64
+	var wg sync.WaitGroup
+	for range max(*jobs, 1) {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for {
+				i := int(next.Add(1)) - 1
+				if i >= len(todo) || (!deadline.IsZero() && time.Now().After(deadline)) {
+					return
+				}
+				if e.draw(todo[i], printSet[todo[i]]) {
+					drawn.Add(1)
+				} else {
+					failed.Add(1)
+				}
+				if n := drawn.Load() + failed.Load(); n%500 == 0 {
+					fmt.Printf("%d/%d\n", n, len(todo))
+				}
+			}
+		}()
+	}
+	wg.Wait()
+	fmt.Printf("drawn %d, errors %d, left %d\n", drawn.Load(), failed.Load(), int64(len(todo))-drawn.Load()-failed.Load())
+	// A document that hung is abandoned, not stopped; leave with it running.
+	os.Exit(0)
+}
+
+func readList(file string) ([]string, error) {
+	f, err := os.Open(file)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	var out []string
+	seen := map[string]bool{}
+	sc := bufio.NewScanner(f)
+	sc.Buffer(make([]byte, 1<<20), 1<<20)
+	for sc.Scan() {
+		p := strings.TrimSpace(sc.Text())
+		if p == "" || strings.HasPrefix(p, "#") || seen[p] {
+			continue
+		}
+		seen[p] = true
+		out = append(out, p)
+	}
+	return out, sc.Err()
+}
+
+type renderer struct {
+	config
+	env   *env
+	ahem  []byte
+	extra map[string][]byte
+}
+
+func newRenderer(c config) (*renderer, error) {
+	ahem, err := os.ReadFile(filepath.Join(c.wpt, "fonts", "Ahem.ttf"))
+	if err != nil {
+		return nil, fmt.Errorf("the checkout has no fonts/Ahem.ttf: %w", err)
+	}
+	r := &renderer{config: c, env: &env{root: c.wpt}, ahem: ahem}
+	if c.extraFonts {
+		r.extra = map[string][]byte{}
+		for _, dir := range []string{"CSSTest", "ahem-extra"} {
+			files, _ := filepath.Glob(filepath.Join(c.wpt, "fonts", dir, "*.[to]tf"))
+			sort.Strings(files)
+			for _, f := range files {
+				if b, err := os.ReadFile(f); err == nil {
+					name := asciiFold(strings.TrimSuffix(filepath.Base(f), filepath.Ext(f)))
+					r.extra[name] = b
+				}
+			}
+		}
+	}
+	return r, nil
+}
+
+// sysFonts installs Ahem (and, on request, the other test fonts) as system
+// fonts. Ahem answers only by its own name and is never a fallback.
+type sysFonts struct{ r *renderer }
+
+func (s sysFonts) Family(name string) [][]byte {
+	n := asciiFold(name)
+	if n == "ahem" {
+		return [][]byte{s.r.ahem}
+	}
+	if b, ok := s.r.extra[n]; ok {
+		return [][]byte{b}
+	}
+	return nil
+}
+
+func (s sysFonts) Fallback(rune) []byte { return nil }
+
+// outputs
+
+func (r *renderer) base(p string) string { return filepath.Join(r.out, filepath.FromSlash(p)) }
+
+func (r *renderer) done(p string, print bool) bool {
+	b := r.base(p)
+	if exists(b + ".err") {
+		return true
+	}
+	if print {
+		return exists(b + ".p1.png")
+	}
+	return exists(b + ".png")
+}
+
+func exists(f string) bool { _, err := os.Stat(f); return err == nil }
+
+func writeAtomic(file string, data []byte) error {
+	if err := os.MkdirAll(filepath.Dir(file), 0o755); err != nil {
+		return err
+	}
+	tmp := file + ".tmp"
+	if err := os.WriteFile(tmp, data, 0o644); err != nil {
+		return err
+	}
+	return os.Rename(tmp, file)
+}
+
+func encodePNG(img image.Image) ([]byte, error) {
+	var b bytes.Buffer
+	enc := png.Encoder{CompressionLevel: png.BestSpeed}
+	if err := enc.Encode(&b, img); err != nil {
+		return nil, err
+	}
+	return b.Bytes(), nil
+}
+
+// draw renders one listed file and writes its output; it reports success.
+func (r *renderer) draw(p string, print bool) bool {
+	type result struct {
+		files map[string][]byte
+		err   error
+	}
+	ch := make(chan result, 1)
+	ctx, cancel := context.WithTimeout(context.Background(), r.timeout)
+	defer cancel()
+	go func() {
+		defer func() {
+			if v := recover(); v != nil {
+				ch <- result{err: fmt.Errorf("panic: %v", v)}
+			}
+		}()
+		files, err := r.render(ctx, p, print)
+		ch <- result{files, err}
+	}()
+	var res result
+	select {
+	case res = <-ch:
+	case <-time.After(r.timeout + 15*time.Second):
+		res.err = fmt.Errorf("timeout: no answer after %v", r.timeout)
+	}
+	if res.err == nil && len(res.files) == 0 {
+		res.err = fmt.Errorf("no pages")
+	}
+	b := r.base(p)
+	if res.err != nil {
+		msg := res.err.Error()
+		if ctx.Err() != nil {
+			msg = "timeout: " + msg
+		}
+		_ = writeAtomic(b+".err", []byte(strings.ReplaceAll(msg, "\n", " ")+"\n"))
+		return false
+	}
+	for suffix, data := range res.files {
+		if err := writeAtomic(b+suffix, data); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			return false
+		}
+	}
+	return true
+}
+
+// render draws one document and returns the PNG files by name suffix.
+func (r *renderer) render(ctx context.Context, p string, print bool) (map[string][]byte, error) {
+	urlPath := "/" + p
+	data, h, ok := r.env.serve(urlPath, "")
+	if !ok {
+		return nil, fmt.Errorf("file not found")
+	}
+	xml := strings.HasSuffix(p, ".xht") || strings.HasSuffix(p, ".xhtml")
+	html, docEnc := decodeDocument(data, h, xml)
+	fonts := onerender.NewRegisteredFonts()
+	fonts.SetSystemFonts(sysFonts{r})
+	opts := render.Options{
+		Width: winW, Height: winH, DevicePixelRatio: 1,
+		Fonts: fonts, ClassicScrollbars: true,
+		BaseURL: "https://" + docHost + urlPath,
+		Resources: func(u string) ([]byte, bool) {
+			pu, err := parseURL(u)
+			if err != nil {
+				return nil, false
+			}
+			b, h, ok := r.env.serve(pu.path, pu.query)
+			if !ok {
+				return nil, false
+			}
+			if strings.HasSuffix(pu.path, ".css") || strings.HasPrefix(h["content-type"], "text/css") {
+				b = sheetBytes(b, h, docEnc)
+			}
+			return b, true
+		},
+	}
+	files := map[string][]byte{}
+	if !print {
+		img, err := render.HTMLContext(ctx, html, "", opts)
+		if err != nil {
+			return nil, err
+		}
+		if files[".png"], err = encodePNG(img); err != nil {
+			return nil, err
+		}
+	}
+	if print {
+		opts.Fonts = onerender.NewRegisteredFonts()
+		opts.Fonts.SetSystemFonts(sysFonts{r})
+		po := onerender.PagedOptions{Width: pageW, Height: pageH,
+			Margin: [4]float64{pageMargin, pageMargin, pageMargin, pageMargin}, MaxPages: maxPages}
+		pages, err := render.PagesContext(ctx, html, "", opts, po)
+		if err != nil {
+			return nil, err
+		}
+		for i, img := range pages {
+			if files[fmt.Sprintf(".p%d.png", i+1)], err = encodePNG(img); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return files, nil
+}
+
+type parsedURL struct{ path, query string }
+
+// parseURL reduces an absolute address to a path and query on the suite's
+// server; every host is served from the same checkout.
+func parseURL(u string) (parsedURL, error) {
+	rest := u
+	if i := strings.Index(rest, "://"); i >= 0 {
+		rest = rest[i+3:]
+		if j := strings.IndexByte(rest, '/'); j >= 0 {
+			rest = rest[j:]
+		} else {
+			rest = "/"
+		}
+	}
+	if i := strings.IndexByte(rest, '#'); i >= 0 {
+		rest = rest[:i]
+	}
+	pth, q, _ := strings.Cut(rest, "?")
+	if !strings.HasPrefix(pth, "/") {
+		return parsedURL{}, fmt.Errorf("not a path: %q", u)
+	}
+	return parsedURL{pth, q}, nil
+}
+
+// Print documents.
+
+var (
+	printFlags = map[string]bool{"tentative": true, "https": true, "http": true, "sub": true, "www": true, "h2": true}
+	linkRe     = regexp.MustCompile(`(?is)<link\b[^>]*>`)
+	attrRe     = regexp.MustCompile(`(?is)\b(rel|href)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>"']+))`)
+)
+
+// isPrintTest applies WPT's file-name rules for print reftests: a name that
+// ends in -print before its extension and any flag segments such as
+// .tentative, or any file under a directory named print.
+func isPrintTest(p string) bool {
+	dir, base := path.Split(p)
+	for _, d := range strings.Split(strings.Trim(dir, "/"), "/") {
+		if d == "print" {
+			return true
+		}
+	}
+	parts := strings.Split(base, ".")
+	if len(parts) < 2 {
+		return false
+	}
+	parts = parts[:len(parts)-1]
+	for len(parts) > 1 && printFlags[parts[len(parts)-1]] {
+		parts = parts[:len(parts)-1]
+	}
+	return strings.HasSuffix(parts[len(parts)-1], "-print")
+}
+
+// printDocuments returns the listed documents that are paginated: print
+// tests and every reference they reach through link rel=match or mismatch,
+// because the judge compares a print test and its references page by page.
+func printDocuments(wpt string, paths []string) map[string]bool {
+	set := map[string]bool{}
+	var queue []string
+	for _, p := range paths {
+		if isPrintTest(p) {
+			set[p] = true
+			queue = append(queue, p)
+		}
+	}
+	for len(queue) > 0 && len(set) < 1<<20 {
+		p := queue[0]
+		queue = queue[1:]
+		b, err := os.ReadFile(filepath.Join(wpt, filepath.FromSlash(p)))
+		if err != nil {
+			continue
+		}
+		for _, l := range linkRe.FindAll(b, -1) {
+			var rel, href string
+			for _, m := range attrRe.FindAllSubmatch(l, -1) {
+				v := string(m[2]) + string(m[3]) + string(m[4])
+				switch asciiFold(string(m[1])) {
+				case "rel":
+					rel = asciiFold(v)
+				case "href":
+					href = strings.TrimSpace(v)
+				}
+			}
+			if href == "" || !(rel == "match" || rel == "mismatch" || rel == "reference") {
+				continue
+			}
+			ref := href
+			if strings.HasPrefix(href, "/") {
+				ref = path.Clean(href[1:])
+			} else if !strings.Contains(href, ":") {
+				ref = path.Join(path.Dir(p), href)
+			} else {
+				continue
+			}
+			if i := strings.IndexAny(ref, "?#"); i >= 0 {
+				ref = ref[:i]
+			}
+			if !set[ref] {
+				set[ref] = true
+				queue = append(queue, ref)
+			}
+		}
+	}
+	return set
+}
