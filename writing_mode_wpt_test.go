@@ -117,3 +117,12 @@ func TestOrthogonalGridItemStretches(t *testing.T) {
 		t.Errorf("a width %v, want the 200px area", r.W)
 	}
 }
+
+// An item of the other writing mode whose size comes from an aspect ratio is
+// not stretched across its area.
+func TestOrthogonalGridItemWithRatioKeepsRatio(t *testing.T) {
+	p := newTestPage(t, `<body style="margin:0"><div style="display:grid;grid-template-columns:200px"><div id=a style="height:100px;aspect-ratio:1/1;writing-mode:vertical-lr"></div></div></body>`, 800, 600)
+	if r := rectOf(t, p, "a"); r.W != 100 || r.H != 100 {
+		t.Errorf("a is %vx%v, want 100x100", r.W, r.H)
+	}
+}
