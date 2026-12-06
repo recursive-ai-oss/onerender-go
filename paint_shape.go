@@ -41,20 +41,20 @@ func (q *painter) buildShape(f *Fragment, st *Style, g *boxGeom) {
 	if bs := ps.BorderShape; bs != nil {
 		// CSS Borders 4 section 7.5.1: border-radius and corner-shape are
 		// ignored when border-shape is set.
-		sg := &shapeGeom{stroke: bs.N == 1, bb: g.bb}
+		sg := &shapeGeom{stroke: bs.Stroke, bb: g.bb}
 		var pb PathBuilder
-		if !q.borderShapePath(&pb, &bs.Shapes[0], bs.Boxes[0], f, st, g) {
+		if !q.borderShapePath(&pb, &bs.Outer, bs.OuterBox, f, st, g) {
 			return
 		}
 		sg.outer = pb.P
-		sg.oRect, sg.oRad, sg.oR = q.borderShapeRRect(&bs.Shapes[0], bs.Boxes[0], f, st, g)
-		if bs.N == 2 {
+		sg.oRect, sg.oRad, sg.oR = q.borderShapeRRect(&bs.Outer, bs.OuterBox, f, st, g)
+		if !bs.Stroke {
 			var ib PathBuilder
-			if !q.borderShapePath(&ib, &bs.Shapes[1], bs.Boxes[1], f, st, g) {
+			if !q.borderShapePath(&ib, &bs.Inner, bs.InnerBox, f, st, g) {
 				return
 			}
 			sg.inner, sg.hasInner = ib.P, true
-			sg.iRect, sg.iRad, sg.iR = q.borderShapeRRect(&bs.Shapes[1], bs.Boxes[1], f, st, g)
+			sg.iRect, sg.iRad, sg.iR = q.borderShapeRRect(&bs.Inner, bs.InnerBox, f, st, g)
 		} else {
 			side := relevantBorderSide(st)
 			if st.BorderStyle[side] != BorderNone && st.BorderStyle[side] != BorderHidden {

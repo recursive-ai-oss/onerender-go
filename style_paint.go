@@ -208,10 +208,26 @@ type DecorationSpec struct {
 	Thickness float64 // px; 0 for auto
 	Offset    float64 // text-underline-offset in px, NaN for auto
 	Under     bool    // text-underline-position: under
-	// NoSkipInk is text-decoration-skip-ink: none; the default, auto, leaves
-	// gaps where glyph ink crosses an underline or overline.
-	NoSkipInk bool
+	// SkipInk is text-decoration-skip-ink; the zero value, auto, leaves gaps
+	// where glyph ink crosses an underline or overline.
+	SkipInk SkipInk
 }
+
+// SkipInk is the computed text-decoration-skip-ink (CSS Text Decoration 4
+// section 3.4). The zero value is auto.
+type SkipInk uint8
+
+// The text-decoration-skip-ink values.
+const (
+	// SkipInkAuto leaves gaps in underlines and overlines where they cross
+	// glyph ink.
+	SkipInkAuto SkipInk = iota
+	// SkipInkNone draws the line through the ink.
+	SkipInkNone
+	// SkipInkAll asks for gaps around all glyph ink; this engine draws it
+	// as auto.
+	SkipInkAll
+)
 
 // ClipShape is a parsed clip-path (CSS Masking 1 section 5).
 type ClipShape struct {
@@ -1705,7 +1721,7 @@ func parsePaintStyle(st *Style, get func(string) string, getPx func(string) stri
 			}
 		}
 		d.Under = hasWord(get("text-underline-position"), "under")
-		d.NoSkipInk = get("text-decoration-skip-ink") == "none"
+		d.SkipInk = parseSkipInk(get("text-decoration-skip-ink"))
 	}
 	ps.Filter = parseFilterList(getPx("filter"), cur)
 	ps.FilterRef = filterURLRef(get("filter"))
@@ -1846,4 +1862,15 @@ func parseClipProperty(v string) *ClipShape {
 	}
 	top, right, bottom, left := l[0], l[1], l[2], l[3]
 	return &ClipShape{Kind: ClipShapePolygon, Box: AreaBorder, Pts: []Length{left, top, right, top, right, bottom, left, bottom}}
+}
+
+// parseSkipInk reads text-decoration-skip-ink; anything else is auto.
+func parseSkipInk(v string) SkipInk {
+	switch asciiLower(trimSpace(v)) {
+	case "none":
+		return SkipInkNone
+	case "all":
+		return SkipInkAll
+	}
+	return SkipInkAuto
 }
