@@ -322,3 +322,27 @@ func ratioContribution(st *Style, min, max float64, minHeight bool) (float64, fl
 	}
 	return min, max
 }
+
+// ratioTransferred is the content width a box with a preferred aspect ratio
+// and a definite height has as a content keyword (min-content, max-content,
+// fit-content): the height, limited by its maximum and minimum, converted
+// through the ratio, whatever the content is (CSS Sizing 4 section 5.1).
+func ratioTransferred(b *Box) (float64, bool) {
+	st := b.Style
+	if st.AspectRatio <= 0 || b.Kind == BoxReplaced || isTableBox(b) {
+		return 0, false
+	}
+	v, ok := pxLength(st.Height)
+	if !ok {
+		return 0, false
+	}
+	e := edgeSetNoPercent(st)
+	h := contentFromSpecified(v, st, e.bpV())
+	if m, ok := pxLength(st.MaxHeight); ok {
+		h = math.Min(h, contentFromSpecified(m, st, e.bpV()))
+	}
+	if m, ok := pxLength(st.MinHeight); ok {
+		h = math.Max(h, contentFromSpecified(m, st, e.bpV()))
+	}
+	return aspectWidth(st, h, &e), true
+}

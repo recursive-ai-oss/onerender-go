@@ -412,7 +412,7 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 	}
 	aspectH := false
 	measuring := in.autoH && st.AspectRatio > 0
-	if !hDef && st.AspectRatio > 0 && (st.Height.Kind == LengthAuto || st.Height.HasPercent() || in.autoH) && !in.hasFixedH {
+	if !hDef && st.AspectRatio > 0 && (st.Height.Kind == LengthAuto || st.Height.HasPercent() || st.Height.Kind == LengthMinContent || st.Height.Kind == LengthMaxContent || st.Height.Kind == LengthFitContent || in.autoH) && !in.hasFixedH {
 		// aspect-ratio supplies the height when the width is definite (CSS
 		// Sizing 4 section 5.1).
 		// The ratio relates the box with its scrollbar gutters, which are
@@ -426,7 +426,9 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 		// Flexbox 1 section 9.2 step 3).
 		minH, maxH = 0, math.Inf(1)
 	}
-	minContentH := st.MinHeight.Kind == LengthMinContent || st.MinHeight.Kind == LengthMaxContent || st.MinHeight.Kind == LengthFitContent
+	// A box with a preferred ratio takes the block size its ratio gives for a
+	// content keyword on the minimum height (CSS Sizing 4 section 5.1).
+	minContentH := (st.MinHeight.Kind == LengthMinContent || st.MinHeight.Kind == LengthMaxContent || st.MinHeight.Kind == LengthFitContent) && st.AspectRatio == 0
 
 	// Containing block of the children for percentage heights.
 	childCBH, childCBHDef := 0.0, false

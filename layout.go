@@ -416,12 +416,20 @@ func (c *layoutCtx) resolveInlineSize(b *Box, e *edgeSet, in *flowIn, shrink boo
 			cw = contentFromSpecified(v, st, bp)
 		} else {
 			switch w.Kind {
-			case LengthMinContent:
-				cw, _ = c.intrinsicBox(b)
-			case LengthMaxContent:
-				_, cw = c.intrinsicBox(b)
-			case LengthFitContent:
+			case LengthMinContent, LengthMaxContent, LengthFitContent:
+				if t, ok := ratioTransferred(b); ok && !(w.Kind == LengthFitContent && w.HasArg) {
+					cw = t
+					break
+				}
 				mn, mx := c.intrinsicBox(b)
+				if w.Kind == LengthMinContent {
+					cw = mn
+					break
+				}
+				if w.Kind == LengthMaxContent {
+					cw = mx
+					break
+				}
 				avail := math.Max(0, fixedCB-ml-mr-bp)
 				if w.HasArg {
 					avail = math.Max(0, contentFromSpecified(w.Resolve(fixedCB), st, bp))
@@ -507,6 +515,12 @@ func (c *layoutCtx) limitSize(l Length, basis float64, def bool, st *Style, bp f
 	switch l.Kind {
 	case LengthNone, LengthAuto:
 		return 0, false
+	case LengthMinContent, LengthMaxContent, LengthFitContent:
+		if t, ok := ratioTransferred(b); ok {
+			return t, true
+		}
+	}
+	switch l.Kind {
 	case LengthMinContent:
 		mn, _ := c.intrinsicBox(b)
 		return mn, true

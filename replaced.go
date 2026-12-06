@@ -395,7 +395,10 @@ func (c *layoutCtx) definiteHeightOf(p *Box, depth int) (float64, bool) {
 	switch {
 	case st.Height.Kind == LengthPx || st.Height.Kind == LengthCalc && !st.Height.HasPercent():
 		return contentFromSpecified(st.Height.Resolve(0), st, e.bpV()), true
-	case st.Height.HasPercent():
+	case st.Height.HasPercent() || st.Height.Kind == LengthAuto && p.Parent != nil:
+		// A block with an automatic height passes the question up: for an
+		// intrinsic width, a percentage looks for the nearest definite
+		// height around it (observed in browsers).
 		q := p.Parent
 		for q != nil && q.Kind == BoxInline {
 			q = q.Parent
@@ -403,6 +406,9 @@ func (c *layoutCtx) definiteHeightOf(p *Box, depth int) (float64, bool) {
 		up, ok := c.definiteHeightOf(q, depth+1)
 		if !ok {
 			return 0, false
+		}
+		if st.Height.Kind == LengthAuto {
+			return up, true
 		}
 		return contentFromSpecified(st.Height.Resolve(up), st, e.bpV()), true
 	}
