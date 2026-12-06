@@ -228,3 +228,12 @@ func TestMulticolBoxBrokenEarlyConsumesItsColumn(t *testing.T) {
 		`<div id=b style="height:50px"></div></div>`, 400, 300)
 	wantPieces(t, p, "b", [][]colPiece{{}, {{10, 50}}})
 }
+
+// A row flex container breaks between its lines, and a line with an item
+// that may not break inside moves whole (CSS Flexbox 1 section 12).
+func TestMulticolFlexLineWithUnbreakableItemMovesWhole(t *testing.T) {
+	p := regressPage(t, `<div style="width:100px;height:100px;columns:2;column-gap:0;column-fill:auto">`+
+		`<div style="height:20px"></div><div style="display:flex">`+
+		`<div id=a style="height:100px;width:25px"></div><div style="width:25px;break-inside:avoid"></div></div></div>`, 400, 300)
+	wantPieces(t, p, "a", [][]colPiece{{}, {{0, 100}}})
+}
