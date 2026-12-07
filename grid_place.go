@@ -84,6 +84,11 @@ type gItem struct {
 	// run waits for the column sizes before it can be set up.
 	subAx [2]bool
 	late  bool
+	// orth marks a subgrid whose writing mode runs along the other physical
+	// axes than its parent's: its columns then share the parent's rows and
+	// its rows the parent's columns (CSS Grid 2 section 9; Writing Modes 4
+	// section 7.3). subAx stays indexed by the parent's axes.
+	orth bool
 	// results
 	frag *Fragment
 	shim float64 // baseline shim (start side, or end side for last baseline)
@@ -466,11 +471,36 @@ func (g *gridRun) placeItems(items []*gItem) {
 		l, sp, d = g.ax[gRow].resolvePlacement(gs.RowStart, gs.RowEnd)
 		it.pos[gRow], it.span[gRow], it.def[gRow] = l, sp, d
 	}
+	// A subgrid has no implicit tracks of its own beyond the ones it shares:
+	// an item placed on a line outside it takes the nearest track, before
+	// auto-placement counts it as in a different row or column.
+	for a := 0; a < 2; a++ {
+		n := g.ax[a].explicit
+		if !g.imposed(a) || n < 1 {
+			continue
+		}
+		for _, it := range items {
+			if !it.def[a] {
+				continue
+			}
+			// Both lines are clamped; an item left without a track takes the
+			// nearest one.
+			start := min(max(it.pos[a], 1), n+1)
+			end := min(max(it.pos[a]+it.span[a], 1), n+1)
+			if end <= start {
+				start = min(start, n)
+				end = start + 1
+			}
+			it.pos[a], it.span[a] = start, end-start
+		}
+	}
 	// Lines below the explicit grid make implicit tracks before it.
 	for a := 0; a < 2; a++ {
 		minLine := 1
 		for _, it := range items {
-			if it.def[a] && it.pos[a] < minLine {
+			// A subgrid has no tracks before its first line: an item placed
+			// there takes the first track.
+			if it.def[a] && it.pos[a] < minLine && !g.imposed(a) {
 				minLine = it.pos[a]
 			}
 		}

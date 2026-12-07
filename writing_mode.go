@@ -529,6 +529,9 @@ func (c *layoutCtx) islandIntrinsic(b *Box) float64 {
 	if c.frame.Vertical() {
 		in.cbW, in.cbH = c.vh, c.vw
 	}
+	if c.hasIslandRoom {
+		in.cbH, in.cbHDef = c.islandRoom, true
+	}
 	f := c.islandLayout(b, in)
 	c.p.fpool.putBFC(in.bfc)
 	e := edgeSetNoPercent(b.Style)

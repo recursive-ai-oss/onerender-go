@@ -43,6 +43,11 @@ func parseComputedWith(st *Style, cs *onehtml.ComputedStyle, get func(string) st
 			st.Float = FloatLeft
 		}
 	}
+	if st.Float != FloatNone && (st.Position == PositionAbsolute || st.Position == PositionFixed) {
+		// float computes to none on an absolutely positioned box (CSS 2.2
+		// section 9.7).
+		st.Float = FloatNone
+	}
 	switch get("clear") {
 	case "left":
 		st.Clear = ClearLeft

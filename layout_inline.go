@@ -1423,7 +1423,9 @@ func (c *layoutCtx) placeLineFloats(pa *para, i, end int, lineTop, avail float64
 		fb := pa.items[pa.atoms[k].item].box
 		fe := resolveEdges(fb.Style, in.w)
 		if c.widthOf(pa, i, k)+floatMarginW(fb, fe, c, in) > avail+1e-6 {
-			continue
+			// A later float may not sit higher than one that is pushed down
+			// (CSS 2.2 section 9.5.1 rule 5).
+			break
 		}
 		if pa.placed == nil {
 			pa.placed = map[int]bool{}

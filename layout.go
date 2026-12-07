@@ -38,6 +38,9 @@ type flowIn struct {
 	// absorbTop drops the box's top margin: clearance on an ancestor already
 	// accounted for it (CSS 2.2 section 8.3.1, margins adjoining a cleared box).
 	absorbTop bool
+	// adjFloats says the floats placed just before this box, by boxes whose
+	// margins all collapsed through them, are adjoining its top margin.
+	adjFloats bool
 	// ratioFromH makes a replaced box with auto sizes take the height
 	// fixedH and the width its ratio gives (a grid item stretched in the
 	// block axis only; CSS Grid 2 section 6.2).
@@ -192,10 +195,18 @@ type layoutCtx struct {
 	lastLine    float64
 	hasLastLine bool
 	// frame is the writing mode of the logical frame the layout is in.
-	frame  WritingMode
-	fonts  *fontSet
-	vw, vh float64
-	depth  int
+	frame WritingMode
+	// islandRoom is the block-axis room a grid gives a box of the other
+	// writing mode while it measures the box, when the rows it lies in are
+	// definite; hasIslandRoom says it applies.
+	islandRoom float64
+	// rowArea is the height of the area a grid stretches into while its
+	// parent measures it, where the parent's rows are known.
+	rowArea       map[*Box]float64
+	hasIslandRoom bool
+	fonts         *fontSet
+	vw, vh        float64
+	depth         int
 	// inCols counts the column strips being laid out.
 	inCols int
 	pend   [][]pendingPos // one list per open containing block, outermost first
@@ -211,6 +222,10 @@ type layoutCtx struct {
 	// settled; flushFloats places them once a box fixes that edge.
 	fq    []queuedFloat
 	fqAlt []queuedFloat
+	// pulls lists the floats set in blocks that margins collapsed through,
+	// which a box making a formatting context may still move (see
+	// pullShifted).
+	pulls []pullRec
 	// barBox and barSt hand the scrollbars to show to the layout of one box.
 	barBox *Box
 	barSt  barSet
@@ -250,6 +265,27 @@ type layoutCtx struct {
 	retries int
 }
 
+// pullRec names the floats floats[k0:k1] of bfc and their fragments, which
+// sit in the children of holder.
+type pullRec struct {
+	holder *Fragment
+	bfc    *bfcState
+	k0, k1 int
+	kids   []*Fragment
+}
+
+// shift moves the floats of r down by d.
+func (r *pullRec) shift(d float64) {
+	for k := r.k0; k < r.k1 && k < len(r.bfc.floats); k++ {
+		r.bfc.floats[k].y0 += d
+		r.bfc.floats[k].y1 += d
+	}
+	for _, f := range r.kids {
+		f.absY += d
+		f.Y += d
+	}
+}
+
 // flushFloats places the floats waiting for a settled top edge at y.
 func (c *layoutCtx) flushFloats(y float64) {
 	if len(c.fq) == 0 {
@@ -258,7 +294,19 @@ func (c *layoutCtx) flushFloats(y float64) {
 	q := c.fq
 	c.fq, c.fqAlt = c.fqAlt[:0], nil
 	for i := range q {
-		c.placeFloat(q[i].holder, q[i].box, q[i].in, y)
+		at := y
+		if q[i].stamped {
+			at = q[i].y
+		}
+		c.placeFloat(q[i].holder, q[i].box, q[i].in, at)
+		if q[i].closed {
+			// The block that held it is finished and has converted its
+			// children already, so the float's offsets are made here.
+			h := q[i].holder
+			k := h.Children[len(h.Children)-1]
+			k.parent = h
+			k.X, k.Y = k.absX-h.absX, k.absY-h.absY
+		}
 	}
 	c.fqAlt = q[:0]
 }
@@ -562,6 +610,11 @@ func (c *layoutCtx) resolveInlineSize(b *Box, e *edgeSet, in *flowIn, shrink boo
 		}
 	case e.mlAuto:
 		ml = free
+		if free < 0 && in.dir != DirectionRTL && !b.OutOfFlow {
+			// Over-constrained: auto margins count as zero and the right
+			// margin takes the difference (CSS 2.2 section 10.3.3).
+			ml = 0
+		}
 	case e.mrAuto:
 		mr = free
 	default:

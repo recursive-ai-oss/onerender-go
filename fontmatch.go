@@ -668,6 +668,15 @@ func (ff *FontFace) metricsQ(size, q float64) fontMetrics {
 		underlinePos:   float64(m.UnderlinePosition) * k,
 		underlineThick: float64(m.UnderlineThickness) * k,
 	}
+	// A font whose ascent and descent fill the em exactly, with no line gap
+	// (a test font such as Ahem), is not rounded: its glyph boxes then tile
+	// the line box exactly, as they do in browsers that grid-fit it, so a
+	// square glyph covers whole pixels from the top of its line.
+	if q == 1 && gap == 0 && ff.over.ascent < 0 && ff.over.descent < 0 && math.Abs(float64((asc+desc)*k)-size) < 1e-6 {
+		// Rounded to a millionth of a pixel so arithmetic noise (0.8 * 35)
+		// does not make equal baselines differ.
+		r.ascent, r.descent = math.Round(float64(asc*k)*1e6)/1e6, math.Round(float64(desc*k)*1e6)/1e6
+	}
 	// Observed in browsers at a device scale factor above one, where glyphs
 	// are positioned at sub-pixel offsets: a descent that rounded down gives
 	// one device pixel back from the ascent, so the descent of the glyphs is

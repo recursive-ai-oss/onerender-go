@@ -370,6 +370,10 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 
 	// Vertical position of the top margin edge: the table makes a block
 	// formatting context, so its margins collapse with its siblings' only.
+	if in.absorbTop {
+		// Clearance on an ancestor already counted this margin.
+		e.mt = 0
+	}
 	by := in.y + in.strut.add(e.mt).sum()
 	cleared := false
 	if st.Clear != ClearNone {
@@ -526,7 +530,7 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 			}
 			if cl.valign == 0 {
 				rowBase[r] = math.Max(rowBase[r], cl.base)
-				hasBase[r] = true
+				hasBase[r] = hasBase[r] || cl.nat.HasBase
 			}
 		}
 	}
@@ -626,6 +630,17 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 	case st.Height.HasPercent():
 		c.hUse++
 		c.indef++
+	}
+	if hDef && !in.hasFixedH {
+		// A maximum height caps the specified one; the rows still keep the
+		// height their content needs (CSS 2.2 section 17.5.3: the height of
+		// a table is at least what its rows need).
+		if mx, ok := c.specifiedSize(st.MaxHeight, in.cbH, in.cbHDef); ok {
+			if st.BoxSizing != BoxSizingBorder {
+				mx += bpV
+			}
+			hSpec = math.Min(hSpec, mx)
+		}
 	}
 	if hDef {
 		// The specified height is the grid's; captions come on top
@@ -818,9 +833,11 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 				dy = rowBase[cl.row] - cl.base
 			}
 		case 2:
-			dy = (H - cl.h) / 2
+			// A cell with a height of its own is as tall as that, but its
+			// content is what moves (CSS 2.2 section 17.5.3).
+			dy = (H - cl.nat.H) / 2
 		case 3:
-			dy = H - cl.h
+			dy = H - cl.nat.H
 		}
 		if cl.h > cl.nat.H && cl.valign == 0 {
 			dy = math.Max(dy, 0)
@@ -1004,6 +1021,11 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 	frag.capT, frag.capB = gridY, math.Max(0, H-gridBottom)
 	frag.contW, frag.contH = math.Max(0, W-bpH), math.Max(0, gridH-bpV)
 	frag.Children = kids
+	if st.Contain&ContainPaint != 0 {
+		// The content of a table with paint containment is clipped at its
+		// padding edge (CSS Containment 2 section 3.3).
+		frag.clipX, frag.clipY = true, true
+	}
 	for _, k := range kids {
 		k.parent = frag
 		c.applyRelative(k, W)

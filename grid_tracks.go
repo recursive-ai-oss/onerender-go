@@ -157,10 +157,6 @@ func (ts *trackSolver) solve(items []sizeItem, avail float64, def bool, mode int
 	items = kept
 	ts.intrinsic(items, mode)
 	// Maximize tracks (section 12.6).
-	snap := make([]float64, len(ts.tracks))
-	for i := range ts.tracks {
-		snap[i] = ts.tracks[i].base
-	}
 	space := avail
 	spaceDef := def && mode == sizeDefinite
 	maximize := func(space float64, definite bool) {
@@ -182,13 +178,8 @@ func (ts *trackSolver) solve(items []sizeItem, avail float64, def bool, mode int
 		}
 	}
 	maximize(space, spaceDef)
-	if !spaceDef && mode == sizeDefinite && !math.IsInf(maxSize, 1) && ts.total() > maxSize {
-		for i := range ts.tracks {
-			ts.tracks[i].base = snap[i]
-		}
-		space, spaceDef = maxSize, true
-		maximize(space, true)
-	}
+	// A max-height of the container does not cap the tracks: an item with
+	// no minimum keeps the room its content wants and overflows the container.
 	// Expand flexible tracks (section 12.7).
 	ts.expandFlex(items, avail, def, mode, minSize, maxSize)
 	// Growth limits are no longer needed: sizes are the base sizes.

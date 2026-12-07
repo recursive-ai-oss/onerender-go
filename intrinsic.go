@@ -9,11 +9,25 @@ import (
 // box's content box (CSS Sizing 3 section 4).
 func (c *layoutCtx) intrinsicBox(b *Box) (min, max float64) {
 	if c.isIsland(b) {
+		if c.hasIslandRoom {
+			w := c.islandIntrinsic(b)
+			return w, w
+		}
+		if c.sub[b] != nil {
+			// Measured with tracks a parent gives it: not kept with the box.
+			w := c.islandIntrinsic(b)
+			return w, w
+		}
 		if !b.iintr.valid || b.iintr.vw != c.vw || b.iintr.vh != c.vh || b.iintr.fl != c.frame.flow() {
 			w := c.islandIntrinsic(b)
 			b.iintr = islandCache{intrinsicCache{valid: true, min: w, max: w}, c.vw, c.vh, c.frame.flow()}
 		}
 		return b.iintr.min, b.iintr.max
+	}
+	if c.sub[b] != nil && b.Style.IsGridContainer() && b.Kind == BoxBlock && b.Style.Contain&(ContainSize|ContainInlineSize) == 0 {
+		// A subgrid sizes its tracks by the ones its parent gives it, so its
+		// size is not cached with the box.
+		return c.gridIntrinsic(b)
 	}
 	if b.intr.valid {
 		return b.intr.min, b.intr.max
@@ -25,7 +39,7 @@ func (c *layoutCtx) intrinsicBox(b *Box) (min, max float64) {
 	c.work++
 	defer func() { c.depth-- }()
 	switch {
-	case b.Style.Contain&(ContainSize|ContainInlineSize) != 0 && !isTableBox(b) && !(b.Style.IsGridContainer() && b.Kind == BoxBlock && b.Style.ContainIntrinsicW == 0):
+	case b.Style.Contain&(ContainSize|ContainInlineSize) != 0 && !isTableBox(b) && !(b.Style.IsGridContainer() && b.Kind == BoxBlock && b.Style.ContainIntrinsicW == 0) && c.p.ctlAutoW(b) == 0:
 		// Size containment sizes the box as if it had no content (CSS
 		// Containment 2 section 3.1); a table keeps its own columns. The
 		// content's size is contain-intrinsic-width instead (CSS Sizing 4
