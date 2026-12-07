@@ -84,6 +84,11 @@ func (w *Writer) Finish(out io.Writer) (Result, error) {
 		}
 	}
 	doc := w.doc
+	// ISO 32000-1 section 7.7.3.2: /Count of the root page tree node is the number
+	// of leaf pages below it. The root's Kids are flat, so it is the page count.
+	if err := w.root.Set("Count", onepdf.Int(len(w.pages))); err != nil {
+		return Result{}, err
+	}
 	compress := !w.opt.Uncompressed
 	// Fonts.
 	refs, err := w.fonts.finish(doc, compress)
