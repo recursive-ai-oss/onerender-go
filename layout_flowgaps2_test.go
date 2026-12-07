@@ -283,3 +283,11 @@ func TestOutOfFlowDoesNotStopCollapsingThroughZeroHeightLine(t *testing.T) {
 		}
 	}
 }
+
+// A formatting-context box that floats push below them does not carry its
+// container down: the container still starts where its margins put it.
+func TestBlockPushedBelowFloatsKeepsContainerTop(t *testing.T) {
+	p := newTestPage(t, `<!DOCTYPE html><body style="margin:0"><div id=o style="height:300px;width:300px"><div id=b style="width:300px"><div style="float:left;height:150px;width:150px"></div><div id=v style="height:150px;width:200px;overflow:hidden"></div></div></div></body>`, 400, 400)
+	wantRect(t, p, "b", 0, 0, 300, 300)
+	wantRect(t, p, "v", 0, 150, 200, 150)
+}
