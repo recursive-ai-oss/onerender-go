@@ -777,7 +777,117 @@ func (fr *Fragmenter) SliceConsumed(size func(i int) float64, maxN int) ([]Cut, 
 				}
 			}
 		}
+		if shifts < maxConsumedShifts && !cut.Forced && !cut.Overflow && cur.kind == FragmentColumns && root != nil && !math.IsInf(h, 1) && next > start+fragEps && next <= cut.End+fragEps {
+			if nr, ok := marginShift(root, cut.End, cur.maxDepth); ok {
+				shifts++
+				nf := collectBreaks(nr, cur.kind, cur.maxDepth, nil, WritingModeHorizontalTb, nil)
+				nf.collectFloats(nr, cur.maxDepth)
+				nf.length, nf.trail = math.Max(nr.H, flowReach(nr, cur.maxDepth)), cur.trail
+				cur, root = nf, nr
+			}
+		}
 		start = next
+	}
+}
+
+// marginShift cuts a strip anew for a break at y that falls inside the top
+// margin of a block whose previous sibling ended above y: a margin that
+// meets the end of a fragmentainer is truncated, so that block starts the
+// next one and everything below it moves up (CSS Fragmentation 3 section
+// 5.2). It reports false when no such block exists.
+func marginShift(root *Fragment, y float64, maxDepth int) (*Fragment, bool) {
+	type step struct {
+		f   *Fragment
+		idx int
+	}
+	var path []step
+	f, top := root, 0.0
+	for depth := 0; depth < maxDepth; depth++ {
+		var prev *Fragment
+		prevBottom := 0.0
+		next := -1
+		for i, c := range f.Children {
+			if c.Kind != FragBox || c.Box == nil || c.Box.OutOfFlow || c.Box.Style.Float != FloatNone {
+				continue
+			}
+			ct := top + c.Y
+			if prev != nil && prevBottom < y-fragEps && ct > y+fragEps {
+				// The margin of c (or of its first descendants, collapsed
+				// through) spans y.
+				m, g := 0.0, c
+				for k := 0; k < maxDepth && g != nil && g.Box != nil; k++ {
+					m = math.Max(m, boxMargin(g, f.W, EdgeTop))
+					if g.padT > 0 || len(g.Children) == 0 || g.Children[0].Kind != FragBox {
+						break
+					}
+					g = g.Children[0]
+				}
+				if m >= ct-prevBottom-fragEps {
+					d := ct - y
+					parents := make([]*Fragment, len(path))
+					idxs := make([]int, len(path))
+					for k, st := range path {
+						parents[k], idxs[k] = st.f, st.idx
+					}
+					return shiftSiblings(root, parents, idxs, i, d), true
+				}
+			}
+			prev, prevBottom = c, ct+c.H
+			if ct < y+fragEps && ct+c.H > y+fragEps && next < 0 {
+				next = i
+			}
+		}
+		if next < 0 {
+			break
+		}
+		path = append(path, step{f, next})
+		top += f.Children[next].Y
+		f = f.Children[next]
+	}
+	return nil, false
+}
+
+// shiftSiblings copies the path from root down through parents (with the
+// child taken at each level in idxs) and moves the children of the last box
+// from index from on up by d; each box on the path ends d sooner and the
+// siblings below it move up too.
+func shiftSiblings(root *Fragment, parents []*Fragment, idxs []int, from int, d float64) *Fragment {
+	shift := func(c *Fragment) *Fragment {
+		if c.Box != nil && (c.Box.Style.Position == PositionAbsolute || c.Box.Style.Position == PositionFixed) {
+			return c
+		}
+		cc := new(Fragment)
+		*cc = *c
+		c.shared = true
+		cc.Y -= d
+		return cc
+	}
+	newRoot := new(Fragment)
+	*newRoot = *root
+	root.shared = true
+	cur := newRoot
+	for k := 0; ; k++ {
+		cur.H -= d
+		cur.contH = math.Max(0, cur.contH-d)
+		kids := make([]*Fragment, len(cur.Children))
+		copy(kids, cur.Children)
+		if k == len(parents) {
+			for j := from; j < len(kids); j++ {
+				kids[j] = shift(kids[j])
+			}
+			cur.Children = kids
+			return newRoot
+		}
+		for j := idxs[k] + 1; j < len(kids); j++ {
+			kids[j] = shift(kids[j])
+		}
+		old := kids[idxs[k]]
+		nc := new(Fragment)
+		*nc = *old
+		old.shared = true
+		kids[idxs[k]] = nc
+		cur.Children = kids
+		cur = nc
 	}
 }
 
