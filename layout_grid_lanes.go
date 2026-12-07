@@ -26,6 +26,8 @@ type lanesRun struct {
 	// container along the stacking axis; it is set only while that final
 	// layout runs.
 	stretch bool
+	// shift is the offset align-content gave the stacking range.
+	shift float64
 }
 
 // lanesFor returns the lanes state for a container, or nil when it is an
@@ -347,10 +349,10 @@ func (g *gridRun) lanesStack(w float64, hDef bool, h float64) float64 {
 			outer = out.frag.W + e0.ml + e0.mr
 			pd.x = e0.ml
 		}
-		if L.dense && auto && work < 60_000_000 {
+		if L.dense && work < 60_000_000 {
 			// Dense packing moves the item into an earlier gap of the same
 			// width, and leaves the auto-placement cursor where it was.
-			if ns, np, ok := g.lanesBackfill(occ, start, span, pos0, math.Max(outer, 0), gapS, tol, inf, &work); ok {
+			if ns, np, ok := g.lanesBackfill(occ, start, span, pos0, math.Max(outer, 0), gapS, tol, inf, !auto, &work); ok {
 				start, pos0 = ns, np
 				it.pos[a] = ns
 				cursor = savedCursor
@@ -387,6 +389,7 @@ func (g *gridRun) lanesStack(w float64, hDef bool, h float64) float64 {
 		size = w
 	}
 	shift := g.lanesContentShift(size - extent)
+	L.shift = shift
 	// The alignment container of an item is its margin box plus the gap
 	// that follows it in its tracks: up to the next item there, or to the end
 	// of the stacking range for the last one (CSS Grid 3 section 6.4).
@@ -609,17 +612,24 @@ func (g *gridRun) lanesBaselines(out *gridOut) {
 			last[t] = it
 		}
 	}
+	// The offset align-content gives the stacking range does not move the
+	// baselines (the references of the tests place the container by its
+	// unshifted ones).
+	un := 0.0
+	if g.lanes.s == gRow {
+		un = g.lanes.shift
+	}
 	fb := func(it *gItem) float64 {
 		if it.frag.hasBase {
-			return it.frag.absY + it.frag.baseline
+			return it.frag.absY - un + it.frag.baseline
 		}
-		return it.frag.absY + it.frag.H
+		return it.frag.absY - un + it.frag.H
 	}
 	lb := func(it *gItem) float64 {
 		if it.frag.hasBase {
-			return it.frag.absY + it.frag.lastBase
+			return it.frag.absY - un + it.frag.lastBase
 		}
-		return it.frag.absY + it.frag.H
+		return it.frag.absY - un + it.frag.H
 	}
 	have := false
 	var f, l float64
@@ -630,7 +640,7 @@ func (g *gridRun) lanesBaselines(out *gridOut) {
 		if have && a == gRow {
 			break
 		}
-		if !have || fb(first[t]) < f {
+		if !have || fb(first[t]) > f {
 			f = fb(first[t])
 		}
 		have = true
@@ -712,7 +722,7 @@ type laneIvl struct{ s, e float64 }
 // 4.4, dense packing). Only lines whose tracks add up to the size of the
 // item's current area qualify; the highest space wins, and among those
 // within the tie threshold of it the start-most line.
-func (g *gridRun) lanesBackfill(occ [][]laneIvl, start, span int, pos0, o, gap, tol float64, inf bool, work *int) (int, float64, bool) {
+func (g *gridRun) lanesBackfill(occ [][]laneIvl, start, span int, pos0, o, gap, tol float64, inf, fixed bool, work *int) (int, float64, bool) {
 	L := g.lanes
 	a := L.a
 	tr := g.ax[a].tracks
@@ -731,6 +741,9 @@ func (g *gridRun) lanesBackfill(occ [][]laneIvl, start, span int, pos0, o, gap, 
 	ls := make([]int, 0, 8)
 	var cand []float64
 	for l := 0; l < nl; l++ {
+		if fixed && l != start {
+			continue
+		}
 		if g.laneBlocked(l, span) || math.Abs(sum(l)-want) > 1e-6 {
 			continue
 		}
