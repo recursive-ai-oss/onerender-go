@@ -210,3 +210,21 @@ func TestOutsideMarkerAgainstBorderEdgeWithBlockChildren(t *testing.T) {
 		t.Errorf("marker offsets differ by %v, want 50 (block children: border edge; text: content edge)", b.X-a.X)
 	}
 }
+
+// An empty block whose margins collapse through it sits at its own top
+// margin edge, not where the collapsed margin ends; the next sibling is the
+// one that starts after it.
+func TestEmptyThroughBlockSitsAtItsTopMargin(t *testing.T) {
+	p := newTestPage(t, `<!DOCTYPE html><body style="margin:0"><div style="height:10px"></div><div id=e style="margin:20px 0 30px"></div><div id=n style="height:10px"></div></body>`, 200, 200)
+	if e, n := rectOf(t, p, "e"), rectOf(t, p, "n"); e.Y != 30 || n.Y != 40 {
+		t.Fatalf("empty block at %v and the next at %v, want 30 and 40", e.Y, n.Y)
+	}
+}
+
+// An element hidden until found keeps its size (it is not size-contained).
+func TestHiddenUntilFoundKeepsItsHeight(t *testing.T) {
+	p := newTestPage(t, `<!DOCTYPE html><body style="margin:0"><div id=f hidden="until-found">found</div></body>`, 200, 200)
+	if r := rectOf(t, p, "f"); r.H == 0 {
+		t.Fatalf("hidden=until-found element has no height")
+	}
+}

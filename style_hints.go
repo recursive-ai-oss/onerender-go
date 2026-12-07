@@ -164,6 +164,16 @@ func svgSizeHint(v string) Length {
 
 // applyHints applies the presentational attributes of an element.
 func applyHints(st *Style, n onehtml.Node, styles *onehtml.Styles, dpr float64) {
+	if st.ContentHidden {
+		// An element hidden until found keeps its size and is searchable, so
+		// its contents are not skipped by the default sheet's
+		// content-visibility (HTML Standard section 15.3.1; observed in
+		// browsers). An author's own content-visibility is left alone.
+		if v, ok := n.Get("hidden"); ok && asciiLower(v) == "until-found" && !authorSets(styles, n, propIs("content-visibility")) {
+			st.ContentHidden = false
+			st.Contain &^= ContainSize
+		}
+	}
 	switch name := n.Name(); name {
 	case "svg":
 		// The width and height attributes of an svg element are presentational

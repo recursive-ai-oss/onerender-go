@@ -917,7 +917,7 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 		}
 		if through {
 			endStrut = strut.add(e.mb)
-			if end := in.y + endStrut.sum(); end > by && !c.frame.Vertical() {
+			if end := in.y + endStrut.sum(); end > by && !c.frame.Vertical() && hasPositionedKids(b) {
 				// The fragment sits where the collapsed margin ends (below),
 				// so the children measure from there.
 				originY = end
@@ -1148,10 +1148,11 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 	}
 
 	topY := by
-	if through && !c.frame.Vertical() {
-		// A box whose margins all collapse through it sits where the
-		// collapsed margin ends, so the boxes positioned inside it start
-		// where the next sibling will (observed in browsers).
+	if through && !c.frame.Vertical() && hasPositionedKids(b) {
+		// A box whose margins all collapse through it and that holds out-of-flow
+		// or floated boxes sits where the collapsed margin ends, so they start
+		// where the next sibling will (observed in browsers); an empty one
+		// sits at its own top margin edge.
 		if end := in.y + endStrut.sum(); end > topY {
 			topY = end
 		}
@@ -1920,4 +1921,14 @@ func (c *layoutCtx) quirksFill(b *Box, e *edgeSet, in flowIn) (float64, bool) {
 		return math.Max(0, c.vh-pe.mt-pe.mb-pe.bpV()-e.mt-e.mb), true
 	}
 	return 0, false
+}
+
+// hasPositionedKids reports whether a box has a floated or out-of-flow child.
+func hasPositionedKids(b *Box) bool {
+	for _, ch := range b.Children {
+		if ch.OutOfFlow || ch.Style.Float != FloatNone {
+			return true
+		}
+	}
+	return false
 }
