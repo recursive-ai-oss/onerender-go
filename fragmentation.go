@@ -311,12 +311,20 @@ func edgeBreakValue(f *Fragment, first bool, kind FragmentationKind, frame Writi
 		// browsers).
 		flex := f.Box.Style.Display == DisplayFlex || f.Box.Style.Display == DisplayInlineFlex
 		bw0, _ := fragBlockBorder(f, true, frame)
-		if !flex && (f.padT > 0 && first || bw0 > 0 && first) {
+		// The edge of a multi-column container does not stop a spanner's
+		// break value: the container moves as a whole (observed in browsers).
+		mcEdge := first && f.Box.Style.isMulticol()
+		if !flex && !mcEdge && (f.padT > 0 && first || bw0 > 0 && first) {
 			break
 		}
 		var next *Fragment
 		if first {
 			for _, c := range f.Children {
+				if c.Kind == FragColumn {
+					// Columns come first: a spanner after them is not the
+					// first child.
+					break
+				}
 				if isInFlowBlock(c) {
 					next = c
 					break
@@ -324,12 +332,15 @@ func edgeBreakValue(f *Fragment, first bool, kind FragmentationKind, frame Writi
 			}
 		} else {
 			for i := len(f.Children) - 1; i >= 0; i-- {
+				if f.Children[i].Kind == FragColumn {
+					break
+				}
 				if isInFlowBlock(f.Children[i]) {
 					next = f.Children[i]
 					break
 				}
 			}
-			if bw1, bs1 := fragBlockBorder(f, false, frame); !flex && bw1 > 0 && bs1 != BorderNone {
+			if bw1, bs1 := fragBlockBorder(f, false, frame); !flex && bw1 > 0 && bs1 != BorderNone && !f.Box.Style.isMulticol() {
 				break
 			}
 		}
@@ -445,10 +456,36 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 		if f.pagedRows {
 			// Each row of columns ends a page: the columns that did not fit
 			// the row go to the next one (CSS Multi-column 1 section 9).
-			var prev *Fragment
+			var prev, lastBlock, rowEnd *Fragment
 			for _, c := range f.Children {
+				if isInFlowBlock(c) {
+					if rowEnd != nil {
+						// A forced break before a spanner that follows a row of
+						// columns.
+						if v, _ := edgeBreakValue(c, true, kind, wm); isForcedBreak(v, kind) {
+							p := BreakPoint{End: y0 + rowEnd.Y + rowEnd.H, Start: y0 + c.Y, Forced: true}
+							p.Start = math.Max(p.Start, p.End)
+							p.abs = cur.abs
+							fr.points = append(fr.points, p)
+						}
+						rowEnd = nil
+					}
+					lastBlock = c
+					prev = nil
+				}
 				if c.Kind != FragColumn {
 					continue
+				}
+				if prev == nil && lastBlock != nil {
+					// A forced break after a spanner (or any block) that
+					// comes before a row of columns.
+					if v, _ := edgeBreakValue(lastBlock, false, kind, wm); isForcedBreak(v, kind) {
+						p := BreakPoint{End: y0 + lastBlock.Y + lastBlock.H, Start: y0 + c.Y, Forced: true, afterBox: true}
+						p.Start = math.Max(p.Start, p.End)
+						p.abs = cur.abs
+						fr.points = append(fr.points, p)
+					}
+					lastBlock = nil
 				}
 				if prev != nil && c.rowBreak && (c.Y > prev.Y+fragEps || prev.H <= 0) {
 					p := BreakPoint{End: y0 + prev.Y + prev.H, Start: y0 + c.Y, Forced: true}
@@ -459,6 +496,9 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 					fr.points = append(fr.points, p)
 				}
 				prev = c
+				if rowEnd == nil || c.Y+c.H > rowEnd.Y+rowEnd.H {
+					rowEnd = c
+				}
 			}
 		}
 		// Between lines (class B).

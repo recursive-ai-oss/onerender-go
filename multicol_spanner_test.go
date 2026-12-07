@@ -39,3 +39,13 @@ func TestMulticolSpannerInBlockKeepsHeightForLaterColumns(t *testing.T) {
 		t.Errorf("container height %v, want 100", h)
 	}
 }
+
+// The bottom margin of a spanner that ends the container (only out-of-flow
+// boxes follow it) does not add to the container's height.
+func TestMulticolTrailingSpannerMarginCollapsesThrough(t *testing.T) {
+	p := newTestPage(t, `<style>`+mcCSS+`</style><div id=m style="columns:2;width:200px"><div style="column-span:all;height:30px;margin-bottom:40px"></div>`+
+		`<div style="position:absolute;top:0;right:0;width:5px;height:5px"></div></div>`, 600, 600)
+	if h := rectOf(t, p, "m").H; h != 30 {
+		t.Errorf("container height %v, want 30", h)
+	}
+}
