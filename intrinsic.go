@@ -210,6 +210,7 @@ func (c *layoutCtx) inlineIntrinsic(b *Box) (min, max float64) {
 	// box: an opening mark on the first line, and a closing mark or stop that
 	// hangs even when it fits on the last (CSS Text 3 section 8.1).
 	firstHang, lastText, firstLine := 0.0, -1, true
+	endHung := 0.0
 	if b.Style.HangingPunctuation&HangFirst != 0 {
 		firstHang = firstHangWidth(pa, 0)
 	}
@@ -222,6 +223,7 @@ func (c *layoutCtx) inlineIntrinsic(b *Box) (min, max float64) {
 		if last && lastText >= 0 {
 			if hw, always := endHang(pa.atoms, lastText, pa, true); always {
 				w -= hw
+				endHung = hw
 			}
 		}
 		if w > max {
@@ -329,7 +331,8 @@ func (c *layoutCtx) inlineIntrinsic(b *Box) (min, max float64) {
 	// chunk; the max-content size is never below the min-content size (CSS
 	// Sizing 3 section 4.1). The indent is not part of that comparison: it
 	// moves both sizes by the same amount.
-	if mn := min - indentInMin; max < mn {
+	// The hanging marks are outside the minimum as well.
+	if mn := min - indentInMin - firstHang - endHung; max < mn {
 		max = mn
 	}
 	// text-indent adds to the first line of max-content
