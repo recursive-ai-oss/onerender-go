@@ -170,6 +170,10 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 }
 
 func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
+	if b.Style.LineClamp > 0 {
+		c.clamped++
+		defer func() { c.clamped-- }()
+	}
 	var bars barSet
 	if c.barBox == b {
 		bars = c.barSt

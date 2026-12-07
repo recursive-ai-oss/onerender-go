@@ -179,6 +179,9 @@ func (s staticAlign) offset(boxSize float64) float64 {
 
 type layoutCtx struct {
 	p *Page
+	// clamped counts the line-clamped blocks being laid out around the
+	// current one.
+	clamped int
 	// lastLine is where the last line laid out ends in the flow of the block
 	// being laid out, when space alone separates it from the next sibling.
 	lastLine    float64
