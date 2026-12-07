@@ -555,12 +555,12 @@ func edgeWidth(st *Style, side Edge) float64 {
 	if m.Kind == LengthPx {
 		v += m.Px
 	} else if m.Kind == LengthCalc {
-		v += m.Px
+		v += m.Resolve(0)
 	}
 	if pm.Kind == LengthPx {
 		v += pm.Px
 	} else if pm.Kind == LengthCalc {
-		v += pm.Px
+		v += math.Max(pm.Resolve(0), 0)
 	}
 	return v
 }

@@ -347,7 +347,8 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		// 3.3 and 3.4).
 		hasText := false
 		for k := range A {
-			if a := &A[k]; a.kind == aText && w[k] > 0 || a.kind == aBreak {
+			a := &A[k]
+			if a.kind == aText && (w[k] > 0 || a.e > a.s && a.e <= len(pa.ps) && pa.ps[a.e-1] == '\n') || a.kind == aBreak {
 				hasText = true
 				break
 			}

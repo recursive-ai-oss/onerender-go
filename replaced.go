@@ -130,7 +130,7 @@ func indexOf(s, sub string) int {
 }
 
 func (c *layoutCtx) replacedIntrinsicWidth(b *Box) float64 {
-	w := c.replacedIntrinsicWidthBase(b)
+	w := c.replacedIntrinsicWidthBase(b, false)
 	st := b.Style
 	info := c.replacedInfo(b)
 	sw, _ := c.p.replacedSpecified(b, c.frame.Vertical())
@@ -164,11 +164,14 @@ func (c *layoutCtx) replacedIntrinsicWidth(b *Box) float64 {
 	return w
 }
 
-func (c *layoutCtx) replacedIntrinsicWidthBase(b *Box) float64 {
+// replacedIntrinsicWidthBase is the intrinsic width of a replaced box; with
+// ignoreW the specified width does not decide it, which is what a content
+// keyword on a limit names.
+func (c *layoutCtx) replacedIntrinsicWidthBase(b *Box, ignoreW bool) float64 {
 	info := c.replacedInfo(b)
 	st := b.Style
 	w, h := c.p.replacedSpecified(b, c.frame.Vertical())
-	if w.Kind == LengthPx {
+	if w.Kind == LengthPx && !ignoreW {
 		return contentFromSpecified(w.Px, st, edgeSetNoPercent(st).bpH())
 	}
 	ratio := info.ratio
@@ -240,7 +243,7 @@ func (c *layoutCtx) replacedSize(b *Box, e *edgeSet, cbW, cbH float64, cbHDef bo
 		sw, hasW = contentFromSpecified(v, st, bpH), true
 	}
 	if shl.HasPercent() && !cbHDef {
-		c.zeroPct++ // a table cell around it lays out again at its final height
+		c.softPct++ // a table cell with a height of its own lays out again at its final height
 	}
 	if shl.Kind == LengthStretch && cbHDef {
 		sh, hasH = math.Max(0, cbH-bpV), true
@@ -326,12 +329,22 @@ func (c *layoutCtx) replacedSize(b *Box, e *edgeSet, cbW, cbH float64, cbHDef bo
 	minW, maxW := 0.0, math.Inf(1)
 	minH, maxH := 0.0, math.Inf(1)
 	stretchW := math.Max(0, cbW-e.ml-e.mr-bpH)
-	if st.MinWidth.Kind == LengthStretch && cbW >= 0 {
+	isKeyword := func(l Length) bool {
+		return l.Kind == LengthMinContent || l.Kind == LengthMaxContent || l.Kind == LengthFitContent
+	}
+	if isKeyword(st.MinWidth) {
+		// A content keyword on a replaced element is its intrinsic width,
+		// transferred from a specified height through the ratio (CSS Sizing
+		// 3 section 5.1 and Sizing 4 section 5.1).
+		minW = c.replacedIntrinsicWidthBase(b, true)
+	} else if st.MinWidth.Kind == LengthStretch && cbW >= 0 {
 		minW = stretchW
 	} else if v, ok := c.specifiedSizeW(st.MinWidth, cbW, true); ok {
 		minW = contentFromSpecified(v, st, bpH)
 	}
-	if st.MaxWidth.Kind == LengthStretch && cbW >= 0 {
+	if isKeyword(st.MaxWidth) {
+		maxW = c.replacedIntrinsicWidthBase(b, true)
+	} else if st.MaxWidth.Kind == LengthStretch && cbW >= 0 {
 		maxW = stretchW
 	} else if v, ok := c.specifiedSizeW(st.MaxWidth, cbW, true); ok {
 		maxW = contentFromSpecified(v, st, bpH)

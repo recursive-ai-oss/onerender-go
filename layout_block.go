@@ -56,10 +56,10 @@ func (c *layoutCtx) heightSpec(b *Box, e *edgeSet, in *flowIn) (h float64, ok bo
 		return 0, true
 	}
 	if b.Style.Height.HasPercent() && !in.cbHDef {
-		// The percentage has no basis yet: a table cell around this box lays
-		// out again once its row gives it a height (CSS Tables 3 section
-		// 3.10.6).
-		c.zeroPct++
+		// The percentage has no basis yet: a table cell with a height of its
+		// own lays out again once its row gives it a height (CSS Tables 3
+		// section 3.10.6).
+		c.softPct++
 	}
 	if h := c.p.ctlAutoH(b); h > 0 && b.Style.Height.Kind == LengthAuto {
 		return h, true // a control's own content height (HTML Standard section 15.5)
@@ -244,7 +244,7 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 	}
 	c.depth++
 	defer func() { c.depth-- }()
-	indefBefore, hUseBefore, zeroBefore := c.indef, c.hUse, c.zeroPct
+	indefBefore, hUseBefore, zeroBefore, softBefore := c.indef, c.hUse, c.zeroPct, c.softPct
 	var endY float64
 	var endKind uint8
 
@@ -972,6 +972,11 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 		}
 		if len(boxFrag.Children) > 0 || cc.autoH > 0 {
 			centerDY = ((contentBottom - contentTop) - room.bottom - used) / 2
+			if cc.kind == ckButton && centerDY < 0 {
+				// The content of a button that is too tall for it overflows
+				// at the bottom only (observed in browsers).
+				centerDY = 0
+			}
 		}
 		if cc.autoH > 0 {
 			line, m, _ := c.p.lineBox(st)
@@ -1132,7 +1137,7 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 	if b.cache == nil {
 		b.cache = new(layoutCache)
 	}
-	*b.cache = layoutCache{valid: true, key: key, frag: boxFrag, dx: bx - in.cbX, dTop: by - in.y, dBot: by + bh - in.y, endStrut: endStrut, through: through, cleared: cleared, endKind: out.endKind, dEnd: out.endY - in.y, hFree: !hDef, hSpec: hDef && st.AspectRatio == 0, pctDep: c.indef != indefBefore, hUse: c.hUse != hUseBefore, zeroPct: c.zeroPct != zeroBefore, pending: escaped}
+	*b.cache = layoutCache{valid: true, key: key, frag: boxFrag, dx: bx - in.cbX, dTop: by - in.y, dBot: by + bh - in.y, endStrut: endStrut, through: through, cleared: cleared, endKind: out.endKind, dEnd: out.endY - in.y, hFree: !hDef, hSpec: hDef && st.AspectRatio == 0, pctDep: c.indef != indefBefore, hUse: c.hUse != hUseBefore, zeroPct: c.zeroPct != zeroBefore, softPct: c.softPct != softBefore, pending: escaped}
 	if !bfcRoot {
 		if floatsBefore == 0 && len(in.bfc.floats) > 0 {
 			b.cache.floats = append([]floatRec(nil), in.bfc.floats...)
@@ -1270,6 +1275,9 @@ func (c *layoutCtx) fromCache(ca *layoutCache, in flowIn) blockOut {
 	if ca.zeroPct {
 		c.zeroPct++
 	}
+	if ca.softPct {
+		c.softPct++
+	}
 	out := blockOut{frag: ca.frag, x: in.cbX + ca.dx, topY: in.y + ca.dTop, botY: in.y + ca.dBot, endStrut: ca.endStrut, through: ca.through, cleared: ca.cleared, endKind: ca.endKind, endY: in.y + ca.dEnd}
 	out.frag.absX, out.frag.absY = out.x, out.topY
 	for _, pd := range ca.pending {
@@ -1394,10 +1402,31 @@ func (c *layoutCtx) avoidFloats(ch *Box, in flowIn) flowIn {
 	if st.Height.Kind == LengthPx {
 		span = contentFromSpecified(st.Height.Px, st, e.bpV()) + e.bpV()
 	}
+	// A box whose height follows from its width through a ratio has to find
+	// room for the whole box: the height it would get at the width left
+	// beside the floats decides which floats it must clear.
+	ratioBox := st.AspectRatio > 0 && ch.Kind != BoxReplaced && st.Width.Kind == LengthAuto && st.Height.Kind == LengthAuto && !isTableBox(ch)
 	for iter := 0; iter < 64; iter++ {
 		l, r := in.bfc.edges(cbL, cbR, y, y+span)
 		if l == cbL && r == cbR {
 			return in
+		}
+		if ratioBox {
+			room := r - l - e.ml - e.mr - e.bpH()
+			if room <= 0 {
+				nb := in.bfc.nextBottom(y)
+				if math.IsInf(nb, 1) {
+					return in
+				}
+				y, span = nb, 0
+				in.y = y - e.mt
+				in.strut = marginStrut{}
+				continue
+			}
+			if h := contentFromAspect(st, room, &e) + e.bpV(); h > span+1e-6 {
+				span = h
+				continue
+			}
 		}
 		test := in
 		// Margins are measured from the containing block's edges, so a float

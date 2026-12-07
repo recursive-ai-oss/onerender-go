@@ -80,7 +80,7 @@ func (c *layoutCtx) intrinsicBox(b *Box) (min, max float64) {
 	var rawMin, rawMax float64
 	if st := b.Style; st.AspectRatio > 0 && b.Kind != BoxReplaced && !isTableBox(b) {
 		rawMin, rawMax = min, max
-		min, max = ratioContribution(st, min, max, true)
+		min, max = c.ratioContribution(b, min, max, true)
 	}
 	if w := c.intrinsicBarWidth(b); w > 0 {
 		min += w
@@ -98,7 +98,7 @@ func (c *layoutCtx) intrinsicBoxBase(b *Box) (min, max float64) {
 	st := b.Style
 	if st.AspectRatio > 0 && b.Kind != BoxReplaced && !isTableBox(b) && !c.isIsland(b) && b.intr.valid {
 		bar := c.intrinsicBarWidth(b)
-		min, max = ratioContribution(st, b.intr.rawMin-bar, b.intr.rawMax-bar, false)
+		min, max = c.ratioContribution(b, b.intr.rawMin-bar, b.intr.rawMax-bar, false)
 		min, max = min+bar, max+bar
 	}
 	return
@@ -251,6 +251,12 @@ func (c *layoutCtx) inlineIntrinsic(b *Box) (min, max float64) {
 	}
 	flushChunk()
 	flushLine()
+	// Negative margins can make the widest line narrower than the widest
+	// chunk; the max-content size is never below the min-content size (CSS
+	// Sizing 3 section 4.1).
+	if max < min {
+		max = min
+	}
 	// text-indent adds to the first line of max-content
 	// A percentage in the indent counts as zero while sizing (CSS Sizing 3
 	// section 5.2.1).
@@ -258,12 +264,6 @@ func (c *layoutCtx) inlineIntrinsic(b *Box) (min, max float64) {
 		if v := ind.Resolve(0); v != 0 {
 			max = math.Max(max+v, 0)
 		}
-	}
-	// Negative margins can make the widest line narrower than the widest
-	// chunk; the max-content size is never below the min-content size (CSS
-	// Sizing 3 section 4.1).
-	if max < min {
-		max = min
 	}
 	return
 }
@@ -300,17 +300,18 @@ func pxLength(l Length) (float64, bool) {
 // through the ratio, which the content can only widen, and the maximum height
 // bounds the width the same way (CSS Sizing 4 section 5.1). The minimum height
 // does too, unless minHeight is false.
-func ratioContribution(st *Style, min, max float64, minHeight bool) (float64, float64) {
+func (c *layoutCtx) ratioContribution(b *Box, min, max float64, minHeight bool) (float64, float64) {
+	st := b.Style
 	e := edgeSetNoPercent(st)
 	var minH, maxH float64
 	hasMax := false
-	if v, ok := pxLength(st.MaxHeight); ok {
+	if v, ok := c.ratioLength(b, st.MaxHeight); ok {
 		maxH, hasMax = contentFromSpecified(v, st, e.bpV()), true
 	}
-	if v, ok := pxLength(st.MinHeight); ok {
+	if v, ok := c.ratioLength(b, st.MinHeight); ok {
 		minH = contentFromSpecified(v, st, e.bpV())
 	}
-	if v, ok := pxLength(st.Height); ok {
+	if v, ok := c.ratioLength(b, st.Height); ok {
 		h := contentFromSpecified(v, st, e.bpV())
 		if hasMax {
 			h = math.Min(h, maxH)
@@ -333,22 +334,41 @@ func ratioContribution(st *Style, min, max float64, minHeight bool) (float64, fl
 // and a definite height has as a content keyword (min-content, max-content,
 // fit-content): the height, limited by its maximum and minimum, converted
 // through the ratio, whatever the content is (CSS Sizing 4 section 5.1).
-func ratioTransferred(b *Box) (float64, bool) {
+func (c *layoutCtx) ratioTransferred(b *Box) (float64, bool) {
 	st := b.Style
 	if st.AspectRatio <= 0 || b.Kind == BoxReplaced || isTableBox(b) {
 		return 0, false
 	}
-	v, ok := pxLength(st.Height)
+	v, ok := c.ratioLength(b, st.Height)
 	if !ok {
 		return 0, false
 	}
 	e := edgeSetNoPercent(st)
 	h := contentFromSpecified(v, st, e.bpV())
-	if m, ok := pxLength(st.MaxHeight); ok {
+	if m, ok := c.ratioLength(b, st.MaxHeight); ok {
 		h = math.Min(h, contentFromSpecified(m, st, e.bpV()))
 	}
-	if m, ok := pxLength(st.MinHeight); ok {
+	if m, ok := c.ratioLength(b, st.MinHeight); ok {
 		h = math.Max(h, contentFromSpecified(m, st, e.bpV()))
 	}
 	return aspectWidth(st, h, &e), true
+}
+
+// ratioLength resolves a height of a box with a preferred ratio to a length
+// for transfer through the ratio: a length as it is, a percentage when the
+// style sheet makes the height it refers to definite (CSS Sizing 3 section
+// 5.2.1).
+func (c *layoutCtx) ratioLength(b *Box, l Length) (float64, bool) {
+	if v, ok := pxLength(l); ok {
+		return v, true
+	}
+	if l.HasPercent() {
+		if cbh, ok := c.definiteHeightAbove(b); ok {
+			for a := b; a != nil; a = a.Parent {
+				a.pctDesc = true
+			}
+			return l.Resolve(cbh), true
+		}
+	}
+	return 0, false
 }

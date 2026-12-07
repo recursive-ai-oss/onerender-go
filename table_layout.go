@@ -454,13 +454,14 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 			// Nothing in the cell changed and it has the same width: its
 			// natural layout is what it was.
 			cl.reused, cl.nat, cl.frag = true, mm.nat, mm.frag
-			cl.pctDep = false
+			cl.pctDep, cl.softDep = false, false
 		} else {
 			cellIn := flowIn{bfc: &bfcState{}, cbX: 0, cbW: w, y: 0, hasFixedW: true, fixedW: w, dir: st.Direction, pctW: W, hasPct: true}
 			out := c.layoutCell(m, cl, cellIn)
 			f := out.frag
 			cl.reused = false
 			cl.pctDep = cb.cache != nil && cb.cache.valid && cb.cache.zeroPct
+			cl.softDep = cb.cache != nil && cb.cache.valid && cb.cache.softPct
 			cl.frag = f
 			cl.nat = cellNat{H: f.H, ContH: f.contH, HasBase: f.hasBase, Baseline: f.baseline}
 			cl.h = f.H
@@ -494,7 +495,7 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 			}
 			cl.nat.H1, cl.nat.Base = cl.h, cl.base
 			// A pass that gives nested columns room is not the cell's natural layout.
-			if c.hintGen == 0 && cellMemoizable(cb) && m.cellCBBox(cl.row) == nil && cb.cache != nil && cb.cache.valid && len(cb.cache.pending) == 0 && len(cb.cache.floats) == 0 && !cb.cache.pctDep && !cb.cache.hUse {
+			if c.hintGen == 0 && cellMemoizable(cb) && m.cellCBBox(cl.row) == nil && cb.cache != nil && cb.cache.valid && len(cb.cache.pending) == 0 && len(cb.cache.floats) == 0 && !cb.cache.pctDep && !cb.cache.hUse && !cb.cache.softPct {
 				if cb.tmemo == nil {
 					cb.tmemo = &cellMemo{}
 				}
@@ -826,7 +827,7 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 				cl.frag = cf
 				cb0.dropCaches()
 			}
-			if cl.pctDep && !cl.reused && cellHeightIsSpecified(st, cb0.Style) {
+			if (cl.pctDep && cellHeightIsSpecified(st, cb0.Style) || cl.softDep && cellOwnHeightIsSpecified(cb0.Style)) && !cl.reused {
 				// CSS Tables 3 section 3.10.6: percentage heights ignored in
 				// the first layout resolve against the cell's used height.
 				cellIn := flowIn{bfc: &bfcState{}, cbX: 0, cbW: cw, y: 0, hasFixedW: true, fixedW: cw, hasFixedH: true, fixedH: H, dir: st.Direction, pctW: W, hasPct: true}
@@ -1235,6 +1236,14 @@ func (c *layoutCtx) placeRowAbs(m *tblModel, row *Box, cells []int, rf *Fragment
 // children resolve against the cell: its own height is a length, or the
 // table's height is a length or a percentage, even one that behaves as auto
 // (CSS Tables 3 section 3.10.2).
+// cellOwnHeightIsSpecified reports whether the cell itself has a height: a
+// percentage of the table's height, or a length. Percentage heights below
+// such a cell resolve against the height its row gives it.
+func cellOwnHeightIsSpecified(cell *Style) bool {
+	h := cell.Height
+	return h.Kind == LengthPx || h.Kind == LengthPercent || h.Kind == LengthCalc
+}
+
 func cellHeightIsSpecified(table, cell *Style) bool {
 	if h := cell.Height; h.Kind == LengthPx || h.Kind == LengthCalc && !h.HasPercent() {
 		return true
