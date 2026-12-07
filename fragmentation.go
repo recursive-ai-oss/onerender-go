@@ -1542,6 +1542,11 @@ func (fr *Fragmenter) collectFloats(root *Fragment, maxDepth int) {
 					// cannot or should not be broken.
 					fr.unbreakable = math.Max(fr.unbreakable, c.H)
 				}
+				if fr.kind == FragmentColumns {
+					// No column is shorter than the tallest line a float holds:
+					// lines do not break.
+					fr.unbreakable = math.Max(fr.unbreakable, tallestLine(c, maxDepth))
+				}
 				fr.floats = append(fr.floats, floatSpan{ct, ct + c.H, ct + c.H + math.Max(0, c.Box.Style.Margin[EdgeBottom].Resolve(it.f.W))})
 				continue
 			}
@@ -1551,6 +1556,31 @@ func (fr *Fragmenter) collectFloats(root *Fragment, maxDepth int) {
 		}
 	}
 	sort.SliceStable(fr.floats, func(i, j int) bool { return fr.floats[i].top < fr.floats[j].top })
+}
+
+// tallestLine returns the height of the tallest line box under f, looking at
+// most maxDepth levels down and a bounded number of fragments.
+func tallestLine(f *Fragment, maxDepth int) float64 {
+	type item struct {
+		f     *Fragment
+		depth int
+	}
+	stack := []item{{f, 0}}
+	best := 0.0
+	for budget := 1 << 14; len(stack) > 0 && budget > 0; budget-- {
+		it := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if it.f.Kind == FragLine {
+			best = math.Max(best, it.f.H)
+			continue
+		}
+		if it.depth < maxDepth {
+			for _, c := range it.f.Children {
+				stack = append(stack, item{c, it.depth + 1})
+			}
+		}
+	}
+	return best
 }
 
 // nextCursor is Next with a cursor: points before index from have already ended a
