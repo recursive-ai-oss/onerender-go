@@ -72,3 +72,11 @@ func TestMulticolAbsAboveFirstColumn(t *testing.T) {
 		`<div style="position:relative;top:25px;height:75px"><div id=a style="position:absolute;top:-25px;width:100%;height:100px"></div></div></div>`, 600, 600)
 	wantPieces(t, p, "a", [][]colPiece{{{0, 100}}})
 }
+
+// A column does not break between the last line and the bottom padding of
+// its box: the last line moves on with the padding.
+func TestMulticolNoBreakBeforeBottomPadding(t *testing.T) {
+	p := newTestPage(t, `<style>`+mcCSS+`</style><div style="columns:2;column-gap:0;column-fill:auto;width:100px;height:100px;orphans:1;widows:1">`+
+		`<div id=b style="padding-bottom:70px"><div style="height:30px"></div><div style="height:30px"></div><div id=l style="height:30px"></div></div></div>`, 600, 600)
+	wantPieces(t, p, "l", [][]colPiece{nil, {{0, 30}}})
+}

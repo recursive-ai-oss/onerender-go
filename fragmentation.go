@@ -647,6 +647,13 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 				if kind == FragmentColumns && !f.Box.Style.BoxDecorationClone {
 					bb, _ := fragBlockBorder(f, false, wm)
 					hi -= bb
+					if !wm.Vertical() && f.parent != nil && f.Box != nil {
+						// Nor does one fall between the last line and the
+						// bottom padding, which stays with what is above it
+						// (CSS Fragmentation 3 section 4.1, class C break
+						// points; observed in browsers).
+						hi -= resolveEdges(f.Box.Style, f.parent.W).pb
+					}
 				}
 				if hi > y0+bottom {
 					fr.rooms = append(fr.rooms, room{y0 + bottom, hi, cur.avoid, false})
