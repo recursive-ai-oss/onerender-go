@@ -325,10 +325,15 @@ func (c *layoutCtx) replacedSize(b *Box, e *edgeSet, cbW, cbH float64, cbHDef bo
 	// min and max with the aspect ratio preserved (CSS 2.2 section 10.4).
 	minW, maxW := 0.0, math.Inf(1)
 	minH, maxH := 0.0, math.Inf(1)
-	if v, ok := c.specifiedSizeW(st.MinWidth, cbW, true); ok {
+	stretchW := math.Max(0, cbW-e.ml-e.mr-bpH)
+	if st.MinWidth.Kind == LengthStretch && cbW >= 0 {
+		minW = stretchW
+	} else if v, ok := c.specifiedSizeW(st.MinWidth, cbW, true); ok {
 		minW = contentFromSpecified(v, st, bpH)
 	}
-	if v, ok := c.specifiedSizeW(st.MaxWidth, cbW, true); ok {
+	if st.MaxWidth.Kind == LengthStretch && cbW >= 0 {
+		maxW = stretchW
+	} else if v, ok := c.specifiedSizeW(st.MaxWidth, cbW, true); ok {
 		maxW = contentFromSpecified(v, st, bpH)
 	}
 	// A content keyword on a replaced element's height is its natural

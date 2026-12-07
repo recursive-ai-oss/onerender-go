@@ -341,6 +341,21 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 
 	// Vertical metrics. Offsets are from the root baseline, y down.
 	rootA, rootD := leadingAD(strutM, lineHeightOf(st, strutM))
+	if c.p.lineQuirk {
+		// Quirks and limited-quirks modes create no strut: a line with no
+		// text is only as tall as its boxes (Quirks Mode Standard sections
+		// 3.3 and 3.4).
+		hasText := false
+		for k := range A {
+			if a := &A[k]; a.kind == aText && w[k] > 0 || a.kind == aBreak {
+				hasText = true
+				break
+			}
+		}
+		if !hasText {
+			rootA, rootD = 0, 0
+		}
+	}
 	// With line-height: normal an inline box also takes the ascent and
 	// descent of every fallback font its text used (CSS Inline Layout 3,
 	// line-height: normal; observed in browsers).

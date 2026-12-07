@@ -97,6 +97,10 @@ func tableWidthIsDefinite(st *Style, in *flowIn) bool {
 		return true
 	case LengthPercent:
 		return in == nil || !in.cbWIndef
+	case LengthStretch:
+		// stretch is the containing block's width, definite when that is
+		// (CSS Sizing 4 section 4.1).
+		return in != nil && !in.cbWIndef && !in.shrink
 	}
 	return false
 }

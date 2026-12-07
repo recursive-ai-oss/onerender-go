@@ -204,8 +204,9 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 	bfcRoot := isBFCRoot(b, isRoot) || in.forceNewBFC
 	e := resolveEdges(st, in.pctE())
 	c.tableCellEdges(b, &e)
+	qfill, quirkFill := c.quirksFill(b, &e, in)
 
-	key := cacheKey{cbW: in.cbW, cbH: in.cbH, cbHDef: in.cbHDef, fixedW: in.fixedW, fixedH: in.fixedH, hasFixedW: in.hasFixedW, hasFixedH: in.hasFixedH, shrink: in.shrink, indef: in.cbWIndef, strut: in.strut, dir: in.dir, pctW: in.pct(), pctE: in.pctE(), bars: bars, autoH: in.autoH, first: in.first, trim: in.trim, sub: c.subSig(b), wa: parentWebkit(b), hg: c.hintGen}
+	key := cacheKey{cbW: in.cbW, cbH: in.cbH, cbHDef: in.cbHDef, fixedW: in.fixedW, fixedH: in.fixedH, hasFixedW: in.hasFixedW, hasFixedH: in.hasFixedH, shrink: in.shrink, indef: in.cbWIndef, strut: in.strut, dir: in.dir, pctW: in.pct(), pctE: in.pctE(), bars: bars, autoH: in.autoH, first: in.first, trim: in.trim, sub: c.subSig(b), wa: parentWebkit(b), hg: c.hintGen, qfill: qfill}
 	if in.hasPrevLine {
 		key.hasPrev, key.prevRel = true, in.y-in.prevLine
 	}
@@ -436,6 +437,10 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 		aspectH = st.MinHeight.Kind == LengthAuto && ovx == OverflowVisible && ovy == OverflowVisible
 	}
 	minH, maxH := c.heightLimits(b, &e, &in)
+	minH0 := minH
+	if quirkFill && !hDef {
+		minH = math.Max(minH, qfill-e.bpV())
+	}
 	if measuring {
 		// A flex base size ignores the minimum and maximum heights (CSS
 		// Flexbox 1 section 9.2 step 3).
@@ -459,11 +464,30 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 		// closest non-anonymous ancestor's height is used (CSS 2.2 section
 		// 10.5 and the containing-block rules of section 10.1).
 		childCBH, childCBHDef = in.cbH, in.cbHDef
+	} else if c.p.quirks && !isRoot && !b.OutOfFlow || c.p.quirks && b.OutOfFlow && st.Float != FloatNone {
+		// Quirks mode: a percentage height looks past block containers whose
+		// height is auto to the nearest one that has a height, so the
+		// offer of the parent is passed on (Quirks Mode Standard section
+		// 3.5). Cells, flex and grid containers and positioned boxes keep
+		// their own answer.
+		switch st.Display {
+		case DisplayBlock, DisplayFlowRoot, DisplayListItem, DisplayInlineBlock:
+			if st.Position != PositionAbsolute && st.Position != PositionFixed {
+				childCBH, childCBHDef = in.cbH, in.cbHDef
+			}
+		}
 	} else if isRoot {
 		childCBH, childCBHDef = c.vh-e.bpV(), false
 	}
 	if isRoot && !hDef {
 		childCBHDef = false
+	}
+	if quirkFill && !hDef {
+		// In quirks mode the automatic height of html and body is definite:
+		// they fill the viewport (HTML Standard section 15.3.1, "the html
+		// and body elements fill the viewport", and the Quirks Mode
+		// Standard's percentage height calculation).
+		childCBH, childCBHDef = math.Max(0, qfill-e.bpV()), true
 	}
 
 	hasContent := false
@@ -725,7 +749,7 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 					cin.trim |= lineTrim & TextBoxTrimEnd
 				}
 			}
-			if isBFCRoot(ch, false) && ch.Kind != BoxReplaced && !ch.OutOfFlow {
+			if (isBFCRoot(ch, false) && ch.Kind != BoxReplaced || ch.Kind == BoxReplaced && hasStretchWidth(ch.Style)) && !ch.OutOfFlow {
 				if len(c.fq) > 0 {
 					ce := resolveEdges(ch.Style, contentW)
 					c.flushFloats(cursor + strut.add(ce.mt).sum())
@@ -896,6 +920,13 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 				if y1 := cbfc.floats[i].y1; y1 > contentBottom {
 					contentBottom = y1
 				}
+			}
+		}
+		if quirkFill && !isRoot && byKnown {
+			// A margin of the first child that collapsed into the body's
+			// own pushes it down, and the fill leaves room for it.
+			if extra := (by - in.y) - e.mt; extra > 0 {
+				minH = math.Max(minH0, qfill-e.bpV()-extra)
 			}
 		}
 		h := clampSize(contentBottom-contentTop+room.bottom, minH, maxH)
@@ -1369,7 +1400,17 @@ func (c *layoutCtx) avoidFloats(ch *Box, in flowIn) flowIn {
 			return in
 		}
 		test := in
-		test.cbX, test.cbW = l, r-l
+		// Margins are measured from the containing block's edges, so a float
+		// that intrudes further than the margin absorbs it: the border box
+		// starts at the float's edge, not a margin beyond it.
+		ml, mr := 0.0, 0.0
+		if !e.mlAuto {
+			ml = math.Min(math.Max(e.ml, 0), l-cbL)
+		}
+		if !e.mrAuto {
+			mr = math.Min(math.Max(e.mr, 0), cbR-r)
+		}
+		test.cbX, test.cbW = l-ml, r-l+ml+mr
 		// Percentages still resolve against the containing block, not the
 		// room the floats leave (CSS 2.2 section 10.2).
 		test.pctW, test.hasPct = in.pct(), true
@@ -1394,7 +1435,7 @@ func (c *layoutCtx) avoidFloats(ch *Box, in flowIn) flowIn {
 			}
 			return test // auto width fills the space beside the floats
 		}
-		if need <= r-l+1e-9 {
+		if need <= test.cbW+1e-9 {
 			return test
 		}
 		nb := in.bfc.nextBottom(y)
@@ -1745,4 +1786,28 @@ func multicolBaselines(kids []*Fragment) (first, last float64, ok bool) {
 		}
 	}
 	return
+}
+
+// hasStretchWidth reports whether the width, minimum width or maximum width
+// is stretch, which takes the room beside floats.
+func hasStretchWidth(st *Style) bool {
+	return st.Width.Kind == LengthStretch || st.MinWidth.Kind == LengthStretch || st.MaxWidth.Kind == LengthStretch
+}
+
+// quirksFill returns the border-box height html or body takes in quirks mode
+// when its height is auto: what the viewport leaves after the margins,
+// borders and padding around it. The second result is false for any other
+// box and outside quirks mode.
+func (c *layoutCtx) quirksFill(b *Box, e *edgeSet, in flowIn) (float64, bool) {
+	if !c.p.quirks || b.Node == NoNode || b.Style.Height.Kind != LengthAuto || in.hasFixedH || c.frame.Vertical() {
+		return 0, false
+	}
+	switch {
+	case b == c.p.rootBox:
+		return math.Max(0, c.vh-e.mt-e.mb), true
+	case b.Parent == c.p.rootBox && c.p.tree.nodes[b.Node].tag == "body" && b.Parent.Style != nil:
+		pe := edgeSetNoPercent(b.Parent.Style)
+		return math.Max(0, c.vh-pe.mt-pe.mb-pe.bpV()-e.mt-e.mb), true
+	}
+	return 0, false
 }

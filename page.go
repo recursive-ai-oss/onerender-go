@@ -134,6 +134,8 @@ type Page struct {
 	dropRules []droppedRule // rules with a clip rectangle the cascade drops
 	dropDep   bool          // some declaration is one the cascade drops and the typed style re-reads
 	exch      bool          // the document writes lengths in ex or ch somewhere
+	quirks    bool          // the document is in quirks mode
+	lineQuirk bool          // quirks or limited-quirks mode: no strut for lines without text
 	paged     *pagedState   // set while the document is paginated
 	// unitVP, set while paginating, is the size viewport units resolve against.
 	unitVP  *[2]float64

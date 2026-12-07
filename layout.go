@@ -140,6 +140,8 @@ type cacheKey struct {
 	prevRel float64
 	// hg is the pass of hints the layout was made in (0 for none).
 	hg uint64
+	// qfill is the height the quirks-mode fill gave the box (0 for none).
+	qfill float64
 }
 
 // pendingPos is an absolutely positioned box waiting for its containing
@@ -475,10 +477,19 @@ func (c *layoutCtx) resolveInlineSize(b *Box, e *edgeSet, in *flowIn, shrink boo
 			}
 		}
 		// min and max (CSS 2.2 section 10.4): max first, then min wins.
-		if mx, ok := c.limitSize(st.MaxWidth, cbW, cbWDef, st, bp, b, true); ok {
+		// stretch fills the room the containing block leaves, which beside
+		// floats is less than its width (CSS Sizing 4 section 4.1).
+		maxBasis, minBasis := cbW, cbW
+		if st.MaxWidth.Kind == LengthStretch {
+			maxBasis = fixedCB
+		}
+		if st.MinWidth.Kind == LengthStretch {
+			minBasis = fixedCB
+		}
+		if mx, ok := c.limitSize(st.MaxWidth, maxBasis, cbWDef, st, bp, b, true); ok {
 			cw = math.Min(cw, mx)
 		}
-		if mn, ok := c.limitSize(st.MinWidth, cbW, cbWDef, st, bp, b, false); ok {
+		if mn, ok := c.limitSize(st.MinWidth, minBasis, cbWDef, st, bp, b, false); ok {
 			cw = math.Max(cw, mn)
 		}
 	}

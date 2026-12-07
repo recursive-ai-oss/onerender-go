@@ -321,7 +321,11 @@ func (fx *flexRun) itemRatio(it *flexItem) float64 {
 func (fx *flexRun) specWidth(it *flexItem) (float64, bool) {
 	st, c := it.st, fx.c
 	bp := it.e.bpH()
-	switch st.Width.Kind {
+	wl := st.Width
+	if it.replaced {
+		wl, _ = c.p.replacedSpecified(it.box, c.frame.Vertical())
+	}
+	switch wl.Kind {
 	case LengthMinContent:
 		mn, _ := c.intrinsicBox(it.box)
 		return mn, true
@@ -331,14 +335,14 @@ func (fx *flexRun) specWidth(it *flexItem) (float64, bool) {
 	case LengthFitContent:
 		mn, mx := c.intrinsicBox(it.box)
 		avail := math.Max(0, fx.in.contentW-it.e.ml-it.e.mr-bp)
-		if st.Width.HasArg {
-			avail = math.Max(0, contentFromSpecified(st.Width.Resolve(fx.in.contentW), st, bp))
+		if wl.HasArg {
+			avail = math.Max(0, contentFromSpecified(wl.Resolve(fx.in.contentW), st, bp))
 		}
 		return math.Min(mx, math.Max(mn, avail)), true
 	case LengthStretch:
 		return math.Max(0, fx.in.contentW-it.e.ml-it.e.mr-bp), true
 	}
-	if v, ok := c.specifiedSizeW(st.Width, fx.in.contentW, true); ok {
+	if v, ok := c.specifiedSizeW(wl, fx.in.contentW, true); ok {
 		return contentFromSpecified(v, st, bp), true
 	}
 	if it.replaced {
@@ -358,7 +362,12 @@ func (fx *flexRun) specWidth(it *flexItem) (float64, bool) {
 
 func (fx *flexRun) specHeight(it *flexItem) (float64, bool) {
 	st, c := it.st, fx.c
-	if v, ok := c.specifiedSize(st.Height, fx.in.cbH, fx.in.cbHDef); ok {
+	hl := st.Height
+	if it.replaced {
+		// A canvas's size attributes are its natural size, not a CSS size.
+		_, hl = c.p.replacedSpecified(it.box, c.frame.Vertical())
+	}
+	if v, ok := c.specifiedSize(hl, fx.in.cbH, fx.in.cbHDef); ok {
 		return contentFromSpecified(v, st, it.e.bpV()), true
 	}
 	if st.AspectRatio > 0 && !it.replaced && st.Height.Kind == LengthAuto {
