@@ -52,7 +52,7 @@ func TestSpaceAfterOverflowingAtomic(t *testing.T) {
 // box with a ratio and a width, and a percentage padding with a fixed basis.
 func TestDefiniteHeightsForIntrinsicWidth(t *testing.T) {
 	const img = `<canvas width=10 height=10 style="height:100%"></canvas>`
-	p := newTestPage(t, `<body style="margin:0"><div style="position:relative;height:200px"><div id=a style="position:absolute;top:0;bottom:100px;background:green">`+img+`</div></div>
+	p := newScriptPage(t, `<body style="margin:0"><div style="position:relative;height:200px"><div id=a style="position:absolute;top:0;bottom:100px;background:green">`+img+`</div></div>
 <div style="width:200px;aspect-ratio:2/1"><div id=b style="width:min-content;height:100%"><div style="height:100%">`+img+`</div></div></div>
 <div style="width:25px;height:50px"><div id=c style="box-sizing:border-box;width:max-content;height:100%;padding-top:100%">`+img+`</div></div></body>`, 800, 600)
 	if r := rectOf(t, p, "a"); !near(r.W, 100) {
@@ -69,7 +69,7 @@ func TestDefiniteHeightsForIntrinsicWidth(t *testing.T) {
 // A percentage height under a table cell with a percentage height resolves
 // against the height the row gives the cell, and sizing ignores it.
 func TestCellPercentHeightRelayout(t *testing.T) {
-	p := newTestPage(t, `<body style="margin:0"><div style="display:table;width:min-content;height:100px"><div style="display:table-cell;height:100%"><div id=a style="height:40%;width:50px"></div><canvas id=b width=10 height=4 style="height:60%"></canvas></div></div></body>`, 800, 600)
+	p := newScriptPage(t, `<body style="margin:0"><div style="display:table;width:min-content;height:100px"><div style="display:table-cell;height:100%"><div id=a style="height:40%;width:50px"></div><canvas id=b width=10 height=4 style="height:60%"></canvas></div></div></body>`, 800, 600)
 	wantRect(t, p, "a", 0, 0, 50, 40)
 	if r := rectOf(t, p, "b"); !near(r.H, 60) {
 		t.Errorf("#b = %v, want height 60", r)
@@ -82,5 +82,17 @@ func TestReplacedMaxHeightLimitsContribution(t *testing.T) {
 	p := newTestPage(t, `<body style="margin:0"><div id=a style="display:inline-block"><img src="`+svg20x50+`" style="max-height:25px"></div></body>`, 800, 600)
 	if r := rectOf(t, p, "a"); !near(r.W, 10) {
 		t.Errorf("#a = %v, want width 10", r)
+	}
+}
+
+// With scripting off a canvas is not replaced: it is an inline box around its
+// fallback content, and with scripting on it takes its 300 by 150 bitmap.
+func TestCanvasNeedsScripting(t *testing.T) {
+	const src = `<body style="margin:0"><canvas id=c></canvas></body>`
+	if r := rectOf(t, newTestPage(t, src, 800, 600), "c"); r.W != 0 {
+		t.Errorf("scripting off: #c = %v, want an empty inline box", r)
+	}
+	if r := rectOf(t, newScriptPage(t, src, 800, 600), "c"); !near(r.W, 300) || !near(r.H, 150) {
+		t.Errorf("scripting on: #c = %v, want 300 by 150", r)
 	}
 }

@@ -23,8 +23,10 @@ func (p *Page) isReplacedNode(id NodeID) bool {
 	switch n.tag {
 	case "img":
 		return !n.altMode
-	case "svg", "video", "iframe", "object", "canvas":
+	case "svg", "video", "iframe", "object":
 		return true
+	case "canvas":
+		return p.opts.Scripting
 	case "embed":
 		return p.embeddedImage(id)
 	case "audio":
