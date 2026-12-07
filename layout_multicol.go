@@ -605,7 +605,7 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 				perRow = len(cuts)
 			}
 		}
-		pieces := applyCuts(root, cuts, heightOf, c.lim.MaxBoxDepth, definite || hinted)
+		pieces := applyCuts(root, cuts, heightOf, c.lim.MaxBoxDepth, definite || hinted || st.ColumnFill == ColumnFillAuto && final)
 		rowTop := make([]float64, len(rowH))
 		yy := y
 		for i := range rowH {

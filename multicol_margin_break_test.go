@@ -135,3 +135,11 @@ func TestMulticolBalanceKeepsFloatWhole(t *testing.T) {
 		t.Errorf("balanced height %v, want 100", h)
 	}
 }
+
+// With column-fill: auto every column has the container's height, so a box
+// that a forced break cuts still fills its column.
+func TestMulticolFillAutoForcedBreakFillsColumn(t *testing.T) {
+	p := newTestPage(t, `<style>`+mcCSS+`</style><div style="columns:2;column-gap:0;column-fill:auto;width:100px"><div id=w>`+
+		`<div style="height:10px"></div><div style="break-before:column;height:60px"></div></div></div>`, 600, 600)
+	wantPieces(t, p, "w", [][]colPiece{{{0, 60}}, {{0, 60}}})
+}
