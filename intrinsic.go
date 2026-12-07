@@ -77,6 +77,9 @@ func (c *layoutCtx) intrinsicBox(b *Box) (min, max float64) {
 			max = math.Max(max, cmax)
 		}
 	}
+	if b.Kind == BoxBlock && b.Style.isMulticol() {
+		min, max = multicolIntrinsic(b.Style, min, max)
+	}
 	if w := c.intrinsicBarWidth(b); w > 0 {
 		min += w
 		max += w
@@ -276,4 +279,31 @@ func (c *layoutCtx) intrinsicBarWidth(b *Box) float64 {
 	bars := barSet{v: st.OverflowY == OverflowScroll || st.OverflowY == OverflowAuto && b.bars.v}
 	rm := barRoomFor(st, st.OverflowY, bars, c.p.opts.Scrollbars)
 	return rm.l + rm.r
+}
+
+// multicolIntrinsic turns the intrinsic sizes of a multi-column container's
+// content into the container's: its max-content holds every column side by
+// side, and no column is narrower than column-width (CSS Multi-column 1
+// section 3.4).
+func multicolIntrinsic(st *Style, min, max float64) (float64, float64) {
+	gap := st.FontSize
+	if st.ColumnGap.Kind != LengthAuto {
+		gap = math.Max(0, st.ColumnGap.Resolve(0))
+	}
+	if st.ColumnWidthSet {
+		min = math.Max(min, st.ColumnWidth)
+		max = math.Max(max, st.ColumnWidth)
+	}
+	if st.ColumnCount > 1 {
+		n := float64(min64i(st.ColumnCount, maxColumns))
+		max = n*max + (n-1)*gap
+	}
+	return min, math.Max(min, max)
+}
+
+func min64i(a, b int) int {
+	if a < b {
+		return a
+	}
+	return b
 }

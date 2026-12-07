@@ -237,3 +237,87 @@ func TestMulticolFlexLineWithUnbreakableItemMovesWhole(t *testing.T) {
 		`<div id=a style="height:100px;width:25px"></div><div style="width:25px;break-inside:avoid"></div></div></div>`, 400, 300)
 	wantPieces(t, p, "a", [][]colPiece{{}, {{0, 100}}})
 }
+
+// Balanced columns are never shorter than the tallest box that cannot break,
+// even when that box makes the columns overflow (CSS Multi-column 1 section
+// 7; CSS Fragmentation 3 section 4.1).
+func TestMulticolBalanceKeepsTallestUnbreakableBox(t *testing.T) {
+	p := regressPage(t, `<div id=m style="width:100px;height:100px;columns:2;column-gap:0">`+
+		`<div style="line-height:0"><span style="display:inline-block;width:50px;height:50px"></span>`+
+		`<span style="display:inline-block;width:50px;height:100px"></span></div></div>`, 400, 300)
+	var h float64
+	stack := []*Fragment{p.Root()}
+	for len(stack) > 0 {
+		f := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if f.Kind == FragColumn {
+			h = f.H
+			continue
+		}
+		stack = append(stack, f.Children...)
+	}
+	if !near(h, 100) {
+		t.Errorf("column height %v, want 100", h)
+	}
+}
+
+// A shrink-to-fit multi-column container is as wide as its columns side by
+// side, and a size-contained one still holds its gaps (CSS Multi-column 1
+// section 3.4).
+func TestMulticolShrinkToFitWidthHoldsAllColumns(t *testing.T) {
+	p := regressPage(t, `<div id=m style="position:absolute;columns:3;column-gap:10px"><div style="width:40px;height:20px"></div></div>`+
+		`<div id=c style="position:absolute;columns:3;column-gap:10px;contain:size"><div style="width:40px;height:20px"></div></div>`, 400, 300)
+	for id, want := range map[string]float64{"m": 140, "c": 20} {
+		r := p.Rects(byID(t, p, id))
+		if len(r) == 0 || !near(r[0].W, want) {
+			t.Errorf("%s: rects %v, want width %v", id, r, want)
+		}
+	}
+}
+
+// With column-wrap the columns of the last row balance, so the container is
+// no taller than that row needs (CSS Multi-column 2 section 4).
+func TestMulticolWrapLastRowBalances(t *testing.T) {
+	p := regressPage(t, `<div id=m style="width:100px;columns:2;column-gap:0;column-wrap:wrap;height:50px">`+
+		`<div style="height:180px"></div></div>`, 400, 300)
+	r := p.Rects(byID(t, p, "m"))
+	if len(r) == 0 || !near(r[0].H, 50) {
+		t.Fatalf("rects %v", r)
+	}
+	var hs []float64
+	stack := []*Fragment{p.Root()}
+	for len(stack) > 0 {
+		f := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if f.Kind == FragColumn {
+			hs = append(hs, f.H)
+			continue
+		}
+		stack = append(stack, f.Children...)
+	}
+	// Collected last to first: the last row holds the shorter columns.
+	if len(hs) != 4 || !near(hs[0], 40) || !near(hs[3], 50) {
+		t.Errorf("column heights (last first) %v, want 40 40 50 50", hs)
+	}
+}
+
+// A box that carries on past a break ends where its column does, even when a
+// margin at the break put the content below it further down (CSS
+// Fragmentation 3 sections 4.4 and 5.2).
+func TestMulticolBoxCarryingOnFillsColumnWhenMarginPushesNext(t *testing.T) {
+	p := regressPage(t, `<div style="width:100px;height:100px;columns:2;column-gap:0;column-fill:auto">`+
+		`<div id=a style="display:flow-root"><div style="height:70px;margin-bottom:50px"></div><div style="height:100px"></div></div></div>`, 400, 300)
+	wantPieces(t, p, "a", [][]colPiece{{{0, 100}}, {{0, 100}}})
+}
+
+// A break between monolithic children that hang below a box of a set height is
+// a poor one: a break before the box, which keeps the avoid rule below it, wins
+// (CSS Fragmentation 3 section 4.4).
+func TestMulticolBreakInOverflowOfMonolithicChildrenIsLastChoice(t *testing.T) {
+	p := regressPage(t, `<div style="width:100px;height:150px;columns:2;column-gap:0;column-fill:auto">`+
+		`<div style="height:100px"></div>`+
+		`<div id=a style="height:10px"><div style="height:20px;contain:size"></div><div style="height:20px;contain:size"></div></div>`+
+		`<div id=b style="break-before:avoid;break-inside:avoid;height:90px"></div></div>`, 400, 300)
+	wantPieces(t, p, "a", [][]colPiece{{}, {{0, 10}}})
+	wantPieces(t, p, "b", [][]colPiece{{}, {{10, 90}}})
+}
