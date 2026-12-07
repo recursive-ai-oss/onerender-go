@@ -9,6 +9,11 @@ import (
 // box's content box (CSS Sizing 3 section 4).
 func (c *layoutCtx) intrinsicBox(b *Box) (min, max float64) {
 	if c.isIsland(b) {
+		if c.sub[b] != nil {
+			// Measured with tracks a parent gives it: not kept with the box.
+			w := c.islandIntrinsic(b)
+			return w, w
+		}
 		if !b.iintr.valid || b.iintr.vw != c.vw || b.iintr.vh != c.vh || b.iintr.fl != c.frame.flow() {
 			w := c.islandIntrinsic(b)
 			b.iintr = islandCache{intrinsicCache{valid: true, min: w, max: w}, c.vw, c.vh, c.frame.flow()}

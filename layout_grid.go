@@ -232,6 +232,15 @@ func (g *gridRun) colContribs(it *gItem) {
 	st := it.st
 	b := it.box
 	e := edgeSetNoPercent(st)
+	if d := g.pendingSub(it); d != nil {
+		// The tracks an orthogonal subgrid will share are not sized yet, but
+		// their number places its items.
+		if c.sub == nil {
+			c.sub = map[*Box]*[2]subAxis{}
+		}
+		c.sub[b] = d
+		defer delete(c.sub, b)
+	}
 	mn, mx := c.contribution(b)
 	bp := e.bpH()
 	mm := e.ml + e.mr
