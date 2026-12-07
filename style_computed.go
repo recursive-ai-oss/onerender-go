@@ -248,7 +248,7 @@ func parseComputedWith(st *Style, cs *onehtml.ComputedStyle, get func(string) st
 	var buf1 [4]string
 	st.TransformOrigin[0], st.TransformOrigin[1] = parseOriginPair(appendSpaces(buf1[:0], get("transform-origin")), st.TransformOrigin[0], st.TransformOrigin[1])
 	st.Content = get("content")
-	st.Contain = containBits(get("contain"))
+	st.Contain = containBits(get("contain")) & containApplies(st.Display)
 	if st.Contain&(ContainSize|ContainInlineSize) != 0 {
 		st.ContainIntrinsicW = containIntrinsicPx(getPx("contain-intrinsic-width"))
 		st.ContainIntrinsicH = containIntrinsicPx(getPx("contain-intrinsic-height"))
@@ -701,6 +701,20 @@ func containIntrinsicPx(v string) float64 {
 		return l.Px
 	}
 	return 0
+}
+
+// containApplies returns the containment types that take effect on a box of
+// the given display: size, layout and paint containment are ignored on
+// internal table boxes, on internal ruby boxes and on non-atomic inline-level
+// boxes (CSS Containment 2 sections 3.1 to 3.3). A table cell keeps them.
+func containApplies(d Display) Containment {
+	switch d {
+	case DisplayInline, DisplayRuby, DisplayRubyText,
+		DisplayTableRow, DisplayTableRowGroup, DisplayTableHeaderGroup, DisplayTableFooterGroup,
+		DisplayTableColumn, DisplayTableColumnGroup:
+		return ContainStyle
+	}
+	return ^Containment(0)
 }
 
 // containBits reads a computed contain value; strict and content stand for

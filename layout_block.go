@@ -158,6 +158,11 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 	saved, savedOK := c.lastLine, c.hasLastLine
 	c.hasLastLine = false
 	out := c.layoutBlockBox0(b, in)
+	if out.frag != nil && b.Style.Contain&ContainLayout != 0 {
+		// A layout containment box has no baseline: the parent synthesizes
+		// one from its border box (CSS Containment 2 section 3.3).
+		out.frag.hasBase = false
+	}
 	switch out.endKind {
 	case endLine:
 		c.lastLine, c.hasLastLine = out.endY, true

@@ -89,11 +89,8 @@ func makesFixedContainingBlock(st *Style, get func(string) string) bool {
 			return true
 		}
 	}
-	for _, w := range splitWords(get("contain")) {
-		switch w {
-		case "layout", "paint", "strict", "content":
-			return true
-		}
+	if st.Contain&(ContainLayout|ContainPaint) != 0 {
+		return true
 	}
 	switch get("container-type") {
 	case "size", "inline-size":

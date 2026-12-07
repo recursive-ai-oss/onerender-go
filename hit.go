@@ -239,6 +239,11 @@ func establishesStackingContext(st *Style, isRoot bool) bool {
 	if st.Position != PositionStatic && st.ZIndexSet {
 		return true
 	}
+	// Layout and paint containment make a stacking context (CSS Containment 2
+	// sections 3.2 and 3.3).
+	if st.Contain&(ContainLayout|ContainPaint) != 0 {
+		return true
+	}
 	// will-change naming a property that makes a stacking context makes one
 	// too (CSS Will Change 1 section 3).
 	if st.Opacity < 1 || st.Transform != "" || st.Paint.Preserve3D || st.Isolation || st.ClipPath != "" || st.BackdropRoot {
