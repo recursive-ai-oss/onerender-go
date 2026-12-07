@@ -33,6 +33,10 @@ type gridAbs struct {
 	box    *Box
 	area   gridAbsArea
 	sx, sy Alignment
+	// xStartIsEnd and yStartIsEnd are set once the alignments are mapped to
+	// the physical axes of a container in a vertical writing mode: whether
+	// the start of the axis is its high end (right or bottom).
+	xStartIsEnd, yStartIsEnd bool
 }
 
 // gridAbsArea gives the edges of an area in content-box coordinates; an edge
@@ -63,6 +67,10 @@ type gridRun struct {
 	fixed [2]*subAxis
 	ready [2]bool
 	nest  int
+	// colsPending is set on the run of an orthogonal subgrid whose columns
+	// are not its parent's: their size is not known before the parent's rows
+	// are.
+	colsPending bool
 }
 
 func (c *layoutCtx) newGridRun(b *Box) *gridRun {
@@ -228,6 +236,20 @@ func (g *gridRun) colContribs(it *gItem) {
 	st := it.st
 	b := it.box
 	e := edgeSetNoPercent(st)
+	if d := g.pendingSub(it); d != nil {
+		// The tracks an orthogonal subgrid will share are not sized yet, but
+		// their number places its items.
+		if c.sub == nil {
+			c.sub = map[*Box]*[2]subAxis{}
+		}
+		c.sub[b] = d
+		defer delete(c.sub, b)
+	}
+	if room, ok := g.rowRoom(it); ok && c.isIsland(b) {
+		c.islandRoom, c.hasIslandRoom = room, true
+		defer func() { c.hasIslandRoom = false }()
+	}
+	defer g.withRowArea(it)()
 	mn, mx := c.contribution(b)
 	bp := e.bpH()
 	mm := e.ml + e.mr
@@ -298,6 +320,20 @@ func (g *gridRun) layoutItem(it *gItem, aw, ah float64, ahDef, final bool) block
 		orig := it.box.Style
 		it.box.Style = &cp
 		defer func() { it.box.Style = orig }()
+		if ph := it.box.phys; ph != nil {
+			// A box of another frame is laid out from its physical style, so
+			// the cleared axes are named in physical terms there.
+			pc := *ph
+			vert := g.c.frame.Vertical()
+			if it.subAx[gCol] && !vert || it.subAx[gRow] && vert {
+				pc.Width, pc.MinWidth, pc.MaxWidth = Length{}, Length{}, Length{Kind: LengthNone}
+			}
+			if it.subAx[gCol] && vert || it.subAx[gRow] && !vert {
+				pc.Height, pc.MinHeight, pc.MaxHeight = Length{}, Length{}, Length{Kind: LengthNone}
+			}
+			it.box.phys = &pc
+			defer func() { it.box.phys = ph }()
+		}
 	}
 	e := resolveEdges(st, aw)
 	if d := g.subData(it); d != nil {
@@ -393,6 +429,13 @@ func (g *gridRun) rowContribs(it *gItem) {
 		return
 	}
 	aw := g.areaSize(it, gCol)
+	if g.imposed(gCol) && !g.ready[gCol] || g.colsPending {
+		// The columns of an orthogonal subgrid lie on its parent's rows,
+		// which are sized after the parent's columns: until then the items
+		// have the room the initial containing block gives (Writing Modes 4
+		// section 7.3.1).
+		aw = g.c.frameRoom()
+	}
 	e := resolveEdges(it.st, aw)
 	out := g.layoutItem(it, aw, 0, false, false)
 	h := out.frag.H + e.mt + e.mb
@@ -486,7 +529,7 @@ func (g *gridRun) rowContribsAll() {
 		switch {
 		case it.sub != nil && it.subAx[gRow]:
 			// The subgrid's items size the parent's rows themselves.
-			it.sub.rowContribsAll()
+			g.inSub(it, func() { it.sub.contribsAll(it.sax(gRow)) })
 		default:
 			g.rowContribs(it)
 		}
@@ -862,9 +905,19 @@ func (g *gridRun) baselines(out *gridOut) {
 			lastIt = it
 		}
 	}
-	if best != nil && best.frag.hasBase {
-		out.hasBase = true
+	if best == nil {
+		return
+	}
+	out.hasBase = true
+	// An item without a baseline of its own has one synthesized from its
+	// border box: the alphabetic baseline lies on the bottom edge (CSS Box
+	// Alignment 3 section 9.1).
+	out.first = best.frag.absY + best.frag.H
+	if best.frag.hasBase {
 		out.first = best.frag.absY + best.frag.baseline
+	}
+	out.last = lastIt.frag.absY + lastIt.frag.H
+	if lastIt.frag.hasBase {
 		out.last = lastIt.frag.absY + lastIt.frag.lastBase
 	}
 }
@@ -1115,8 +1168,20 @@ func (c *layoutCtx) gridIntrinsic(b *Box) (min, max float64) {
 			// 3.1).
 			g.items, g.abs = nil, nil
 		}
+		if d := c.sub[b]; d != nil {
+			for a := range d {
+				if d[a].on {
+					g.fixed[a] = &d[a]
+				}
+			}
+		}
 		g.setup(availFor(false, 0, lo, hi), availInfo{})
-		w := g.sizeColumns(0, false, mode)
+		var w float64
+		if g.fixed[gCol] != nil {
+			w = g.fixedExtent(gCol)
+		} else {
+			w = g.sizeColumns(0, false, mode)
+		}
 		if k == 0 {
 			min = w
 		} else {
@@ -1138,4 +1203,64 @@ func (c *layoutCtx) emptyGridHeight(b *Box, contentW float64) float64 {
 	g.sizeColumns(contentW, true, sizeDefinite)
 	g.afterCols()
 	return g.sizeRows(gridIn{contentW: contentW, minH: 0, maxH: math.Inf(1)})
+}
+
+// gridBoxOf returns the grid container a pending box is aligned in, if any.
+func gridBoxOf(pd pendingPos, cbFrag *Fragment) *Box {
+	if pd.grid != nil && pd.holder != nil {
+		return pd.holder.Box
+	}
+	if cbFrag.Box != nil && cbFrag.Box.gridLast != nil && cbFrag.Box.Style.IsGridContainer() {
+		return cbFrag.Box
+	}
+	return nil
+}
+
+// physGridArea maps the lines of a grid area, which are measured in the
+// logical frame of a container in a vertical writing mode, to the physical
+// sides of its content box (CSS Writing Modes 4 section 6.3).
+func physGridArea(a gridAbsArea, gb *Box, f *Fragment) gridAbsArea {
+	m := gb.Style.WritingMode
+	cw, ch := f.contH, f.contW // inline and block size of the content box
+	out := a
+	// The logical inline axis runs along y, the block axis along x.
+	out.hasY0, out.hasY1, out.y0, out.y1 = a.hasX0, a.hasX1, a.x0, a.x1
+	if m.flow() == flowSLR {
+		out.hasY0, out.hasY1 = a.hasX1, a.hasX0
+		out.y0, out.y1 = cw-a.x1, cw-a.x0
+	}
+	out.hasX0, out.hasX1, out.x0, out.x1 = a.hasY0, a.hasY1, a.y0, a.y1
+	if m.flow() == flowVRL {
+		out.hasX0, out.hasX1 = a.hasY1, a.hasY0
+		out.x0, out.x1 = ch-a.y1, ch-a.y0
+	}
+	return out
+}
+
+// physGridAbs maps the area and the alignments of an absolutely positioned
+// child of a grid container in a vertical writing mode to physical axes: the
+// inline alignment acts along y and the block alignment along x.
+func physGridAbs(g gridAbs, gb *Box, f *Fragment) gridAbs {
+	m := gb.Style.WritingMode
+	out := g
+	out.area = physGridArea(g.area, gb, f)
+	out.sx, out.sy = g.sy, g.sx
+	out.xStartIsEnd = m.flow() == flowVRL
+	out.yStartIsEnd = !axisForward(m, gb.Style.Direction, gCol)
+	return out
+}
+
+// selfStartIsEnd reports whether the start side of a box's own writing mode
+// lies at the high end of an axis of the frame the box is placed in: the
+// inline axis (gCol) or the block axis (gRow) of that frame. The frame's
+// coordinates grow along its lines and blocks (CSS Box Alignment 3 section 6.1
+// for self-start and self-end).
+func selfStartIsEnd(frame WritingMode, st *Style, a int) bool {
+	cm := st.WritingMode
+	// The axis of the box that lies along the one asked for.
+	ca := a
+	if frame.Vertical() != cm.Vertical() {
+		ca = 1 - a
+	}
+	return axisForward(cm, st.Direction, ca) != axisForward(frame, DirectionLTR, a)
 }

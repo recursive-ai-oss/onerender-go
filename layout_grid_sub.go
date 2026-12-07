@@ -36,7 +36,11 @@ type subLink struct {
 	// its own; of those, valid of them, starting at its track i0, lie on
 	// tracks of the root, the first of them (the lowest) being track off.
 	// The rest are implicit tracks past the parent's, which share nothing.
-	root      *gridRun
+	root *gridRun
+	// ra is the axis of root the subgrid's axis lies on and pa the axis of
+	// parent; both differ from the subgrid's own axis in an orthogonal
+	// subgrid.
+	ra, pa    int
 	off, span int
 	i0, valid int
 	// parent is the grid the subgrid is an item of; the subgrid's first line
@@ -98,6 +102,58 @@ func (g *gridRun) rootSpan(a, p, span int) (s, e, skip int, ok bool) {
 		s = l.off + lo - l.i0
 	}
 	return s, s + hi - lo, lo - q, true
+}
+
+// rootAxOf returns the axis of the run that owns the tracks the run uses in
+// axis a.
+func (g *gridRun) rootAxOf(a int) int {
+	if l := g.link[a]; l != nil {
+		return l.ra
+	}
+	return a
+}
+
+// sax returns the axis of the subgrid item that shares the parent's axis pa.
+func (it *gItem) sax(pa int) int {
+	if it.orth {
+		return 1 - pa
+	}
+	return pa
+}
+
+// axisForward reports whether axis a of a container with the given writing
+// mode and direction runs toward increasing physical x or y: the inline axis
+// follows the direction (and sideways-lr runs lines upward), the block axis
+// the stacking of blocks (CSS Writing Modes 4 sections 3.2 and 6.2).
+func axisForward(m WritingMode, d Direction, a int) bool {
+	if a == gCol {
+		if m == WritingModeSidewaysLr {
+			return d == DirectionRTL
+		}
+		return d != DirectionRTL
+	}
+	return m.flow() != flowVRL
+}
+
+// inSub runs f with the layout in the frame of the subgrid item: its style
+// and those of the boxes in its writing mode are read through the views of
+// that frame, as when the box is laid out for good. The frame is left as it
+// was when f returns.
+func (g *gridRun) inSub(it *gItem, f func()) {
+	q := it.box.Style.WritingMode
+	if q.flow() == g.c.frame.flow() {
+		f()
+		return
+	}
+	prev := it.box.Style
+	phys := it.box.phys
+	list := enterFrame(it.box, q, nil)
+	saved := g.c.frame
+	g.c.frame = q
+	f()
+	g.c.frame = saved
+	leaveFrame(list)
+	it.box.Style, it.box.phys = prev, phys
 }
 
 // reversed reports whether the run's lines run against its root's in an axis.
@@ -198,48 +254,61 @@ func (g *gridRun) setupSubs() {
 		if st.Contain&(ContainLayout|ContainPaint|containQuery) != 0 {
 			continue
 		}
-		cs, rs := st.Grid.Columns.Subgrid, st.Grid.Rows.Subgrid
-		if !cs && !rs {
+		own := [2]bool{st.Grid.Columns.Subgrid, st.Grid.Rows.Subgrid}
+		if !own[gCol] && !own[gRow] {
 			continue
 		}
-		it.subAx = [2]bool{cs, rs}
-		sr := g.c.newGridRun(it.box)
-		sr.nest = g.nest + 1
-		sr.in = g.in
-		it.sub = sr
-		e := edgeSetNoPercent(st)
-		for a := 0; a < 2; a++ {
-			if !it.subAx[a] {
-				continue
-			}
-			m0, m1 := e.ml+e.bl+e.pl, e.mr+e.br+e.pr
-			if a == gRow {
-				m0, m1 = e.mt+e.bt+e.pt, e.mb+e.bb+e.pb
-			} else if g.rootOf(a).rtl {
-				// The root's tracks run right to left, so its low edge is
-				// the physical right one.
-				m0, m1 = m1, m0
-			}
-			rev := g.reversed(a)
-			if a == gCol && st.Direction != g.st.Direction {
-				rev = !rev
-			}
-			ln := &subLink{root: g.rootOf(a), span: it.span[a], rev: rev, mbp0: m0, mbp1: m1, parent: g, q: it.pos[a] - g.ax[a].offset, relRev: a == gCol && st.Direction != g.st.Direction}
-			if rs, re, skip, ok := g.rootSpan(a, it.pos[a], it.span[a]); ok {
-				ln.off, ln.valid = rs, re-rs
-				// Against its parent the subgrid's first tracks are the ones
-				// at the parent's far end, so nothing leading is cut off.
-				if st.Direction == g.st.Direction || a == gRow {
-					ln.i0 = skip
+		// The columns of an orthogonal subgrid lie on its parent's rows and
+		// its rows on its parent's columns.
+		it.orth = st.WritingMode.Vertical() != g.st.WritingMode.Vertical()
+		for sa := 0; sa < 2; sa++ {
+			it.subAx[it.sax(sa)] = own[sa]
+		}
+		it.late = !own[gCol]
+		g.inSub(it, func() {
+			sr := g.c.newGridRun(it.box)
+			sr.nest = g.nest + 1
+			sr.in = g.in
+			it.sub = sr
+			sr.colsPending = it.orth && it.late
+			e := edgeSetNoPercent(it.st)
+			for pa := 0; pa < 2; pa++ {
+				if !it.subAx[pa] {
+					continue
 				}
+				sa := it.sax(pa)
+				m0, m1 := e.ml+e.bl+e.pl, e.mr+e.br+e.pr
+				if pa == gRow {
+					m0, m1 = e.mt+e.bt+e.pt, e.mb+e.bb+e.pb
+				}
+				// The extras are kept in the order of the root's axis: the
+				// parent's own axis may run against its frame (a right-to-left
+				// inline axis) or against the root's.
+				if pa == gCol && g.rtl != g.reversed(pa) || pa == gRow && g.reversed(pa) {
+					m0, m1 = m1, m0
+				}
+				local := axisForward(g.st.WritingMode, g.st.Direction, pa) != axisForward(it.st.WritingMode, it.st.Direction, sa)
+				ln := &subLink{root: g.rootOf(pa), ra: g.rootAxOf(pa), pa: pa, span: it.span[pa], rev: g.reversed(pa) != local, mbp0: m0, mbp1: m1, parent: g, q: it.pos[pa] - g.ax[pa].offset, relRev: local}
+				if rs, re, skip, ok := g.rootSpan(pa, it.pos[pa], it.span[pa]); ok {
+					ln.off, ln.valid = rs, re-rs
+					// Against its parent the subgrid's first tracks are the ones
+					// at the parent's far end, so nothing leading is cut off.
+					if !local {
+						ln.i0 = skip
+					}
+				}
+				sr.link[sa] = ln
 			}
-			sr.link[a] = ln
-		}
-		if cs {
-			sr.setup(availInfo{}, availInfo{})
-		} else {
-			it.late = true
-		}
+			if own[gCol] {
+				sr.setup(availInfo{}, availInfo{})
+			} else if it.orth {
+				// The rows of an orthogonal subgrid take part in the sizing of
+				// its parent's columns before its own columns are known: they
+				// are laid out for the room of the initial containing block
+				// until then.
+				sr.setup(availFor(true, g.c.frameRoom(), 0, math.Inf(1)), availInfo{})
+			}
+		})
 	}
 }
 
@@ -257,13 +326,34 @@ func (g *gridRun) lateSetups() {
 		}
 		aw := g.areaSize(it, gCol)
 		out := g.layoutItemPlain(it, aw)
-		cw := math.Max(0, out.frag.W-resolveEdges(it.st, aw).bpH())
-		sr := it.sub
-		sr.colW = cw
-		sr.setup(availFor(true, cw, 0, math.Inf(1)), availInfo{})
-		sr.sizeColumns(cw, true, sizeDefinite)
-		sr.positionAxis(gCol, cw, true)
-		sr.afterCols()
+		e := resolveEdges(it.st, aw)
+		// The width of the columns is the box's inline size, which is its
+		// height when its writing mode runs the other way.
+		cw := math.Max(0, out.frag.W-e.bpH())
+		if it.orth {
+			cw = math.Max(0, out.frag.H-e.bpV())
+		}
+		g.inSub(it, func() {
+			sr := it.sub
+			if it.orth {
+				// Set up again for the width the columns really have; the
+				// parent's columns are already positioned.
+				old := sr
+				sr = g.c.newGridRun(it.box)
+				sr.nest, sr.in, sr.link = old.nest, old.in, old.link
+				it.sub = sr
+			}
+			sr.colsPending = false
+			sr.colW = cw
+			sr.setup(availFor(true, cw, 0, math.Inf(1)), availInfo{})
+			sr.sizeColumns(cw, true, sizeDefinite)
+			sr.positionAxis(gCol, cw, true)
+			sr.afterCols()
+			if it.orth {
+				sr.imposeFrom(gRow)
+				sr.imposeSubs(gRow)
+			}
+		})
 	}
 }
 
@@ -292,10 +382,21 @@ func (g *gridRun) afterCols() {
 func (g *gridRun) colContribsAll() {
 	for _, it := range g.items {
 		if it.sub != nil && it.subAx[gCol] {
-			it.sub.colContribsAll()
+			done := g.withRowArea(it)
+			g.inSub(it, func() { it.sub.contribsAll(it.sax(gCol)) })
+			done()
 			continue
 		}
 		g.colContribs(it)
+	}
+}
+
+// contribsAll computes the contributions of the items in an axis.
+func (g *gridRun) contribsAll(a int) {
+	if a == gCol {
+		g.colContribsAll()
+	} else {
+		g.rowContribsAll()
 	}
 }
 
@@ -312,7 +413,8 @@ func (g *gridRun) resolveLinks(a int, es, ee, gapUsed, rootGap, basis float64, d
 		if it.sub == nil || !it.subAx[a] {
 			continue
 		}
-		l := it.sub.link[a]
+		sa := it.sax(a)
+		l := it.sub.link[sa]
 		j0 := it.pos[a] - g.ax[a].offset
 		j1 := j0 + it.span[a]
 		// es and ee are extras at the root's low and high edges (left and
@@ -331,7 +433,7 @@ func (g *gridRun) resolveLinks(a int, es, ee, gapUsed, rootGap, basis float64, d
 		}
 		l.es, l.ee = sx+l.mbp0, ex+l.mbp1
 		gl := it.st.Grid.ColumnGap
-		if a == gRow {
+		if sa == gRow {
 			gl = it.st.Grid.RowGap
 		}
 		l.gap = gapUsed
@@ -339,7 +441,7 @@ func (g *gridRun) resolveLinks(a int, es, ee, gapUsed, rootGap, basis float64, d
 			l.gap = gridGapPx(gl, basis, def)
 		}
 		l.gapX = (l.gap - rootGap) / 2
-		it.sub.resolveLinks(a, l.es, l.ee, l.gap, rootGap, basis, def)
+		it.sub.resolveLinks(sa, l.es, l.ee, l.gap, rootGap, basis, def)
 	}
 }
 
@@ -356,15 +458,26 @@ func (g *gridRun) collectSizes(a int, out *[]sizeItem) {
 			// shares no parent track, so it adds nothing to the parent's
 			// sizes; one that straddles an edge counts for the part inside.
 			if it.sub != nil && it.subAx[a] {
-				it.sub.collectSizes(a, out)
+				it.sub.collectSizes(it.sax(a), out)
 			}
 			continue
 		}
 		if it.sub != nil && it.subAx[a] {
-			sl := it.sub.link[a]
-			x := sl.es + sl.ee
-			*out = append(*out, sizeItem{s: s, e: e, minC: x, minContent: x, maxContent: x})
-			it.sub.collectSizes(a, out)
+			// The edges of a subgrid take their extra space from the tracks
+			// at the edges, whether or not an item lies in them.
+			sl := it.sub.link[it.sax(a)]
+			if e-s == 1 {
+				x := sl.es + sl.ee
+				*out = append(*out, sizeItem{s: s, e: e, minC: x, minContent: x, maxContent: x})
+			} else {
+				if sl.es > 0 {
+					*out = append(*out, sizeItem{s: s, e: s + 1, minC: sl.es, minContent: sl.es, maxContent: sl.es})
+				}
+				if sl.ee > 0 {
+					*out = append(*out, sizeItem{s: e - 1, e: e, minC: sl.ee, minContent: sl.ee, maxContent: sl.ee})
+				}
+			}
+			it.sub.collectSizes(it.sax(a), out)
 			continue
 		}
 		x := 0.0
@@ -394,10 +507,11 @@ func (g *gridRun) imposeSubs(a int) {
 		if it.sub == nil || !it.subAx[a] {
 			continue
 		}
-		it.sub.imposeFrom(a)
-		it.sub.imposeSubs(a)
-		if a == gCol {
-			it.sub.lateSetups()
+		sa := it.sax(a)
+		it.sub.imposeFrom(sa)
+		it.sub.imposeSubs(sa)
+		if sa == gCol {
+			g.inSub(it, it.sub.lateSetups)
 		}
 	}
 }
@@ -410,7 +524,7 @@ func (g *gridRun) imposeFrom(a int) {
 	if l == nil {
 		return
 	}
-	T := l.root.ax[a].tracks
+	T := l.root.ax[l.ra].tracks
 	ax := &g.ax[a]
 	// The content edges in the root's coordinates; positions count from the
 	// subgrid's own start edge, which is the root's end when it runs against
@@ -470,7 +584,7 @@ func (g *gridRun) subData(it *gItem) *[2]subAxis {
 	var d [2]subAxis
 	any := false
 	for a := 0; a < 2; a++ {
-		if !it.subAx[a] || !it.sub.ready[a] {
+		if !it.subAx[it.sax(a)] || !it.sub.ready[a] {
 			continue
 		}
 		ax := &it.sub.ax[a]
@@ -534,7 +648,7 @@ func (g *gridRun) inheritNames(a int) {
 	if l == nil || l.parent == nil {
 		return
 	}
-	for n, lines := range l.parent.ax[a].names {
+	for n, lines := range l.parent.ax[l.pa].names {
 		for _, pl := range lines {
 			i := pl - 1 - l.q // the subgrid's line index, from 0
 			if i < 0 || i > l.span {
@@ -563,4 +677,211 @@ func (ax *gridAxis) addName(name string, line int) {
 	copy(l[i+1:], l[i:])
 	l[i] = line
 	ax.names[name] = l
+}
+
+// frameRoom is the room the initial containing block gives along the inline
+// axis of the frame the layout is in.
+func (c *layoutCtx) frameRoom() float64 {
+	if c.frame.Vertical() {
+		return c.vh
+	}
+	return c.vw
+}
+
+// pendingSub returns the tracks to impose on a subgrid that is measured
+// before its parent has sized the tracks it shares: as many as it spans, so
+// that its items are placed as they will be. Those of an orthogonal subgrid
+// are as long as the initial containing block, so that its items take the
+// room they would have on their own; the others have no size yet.
+func (g *gridRun) pendingSub(it *gItem) *[2]subAxis {
+	if it.sub == nil {
+		return nil
+	}
+	d := g.subData(it)
+	if d == nil {
+		d = new([2]subAxis)
+	}
+	any := false
+	for sa := 0; sa < 2; sa++ {
+		if !it.subAx[it.sax(sa)] || d[sa].on {
+			continue
+		}
+		ax := &it.sub.ax[sa]
+		n := min(it.span[it.sax(sa)], maxGridTracks)
+		room := 0.0
+		if it.orth {
+			room = g.c.frameRoom()
+		}
+		sizes := make([]float64, n)
+		pos := make([]float64, n)
+		for i := range sizes {
+			sizes[i], pos[i] = room, float64(i)*room
+		}
+		gap := 0.0
+		if rs, base, ok := g.definiteRows(); ok && !it.orth && sa == gRow {
+			// Rows the parent already knows are the room the subgrid's own
+			// items measure against.
+			gap = g.rowGap()
+			end := 0.0
+			for i := range sizes {
+				j := it.pos[gRow] + i - base
+				if j < 0 || j >= len(rs) {
+					continue
+				}
+				sizes[i], pos[i] = rs[j], end
+				end += rs[j] + gap
+			}
+			room = end - gap
+			d[sa] = subAxis{on: true, sizes: sizes, pos: pos, gap: gap, endLine: room, hasEndLine: true, names: ax.names}
+			any = true
+			continue
+		}
+		d[sa] = subAxis{on: true, sizes: sizes, pos: pos, endLine: float64(n) * room, hasEndLine: true, names: ax.names}
+		any = true
+	}
+	if !any {
+		return nil
+	}
+	return d
+}
+
+// rowRoom returns the size of the rows an item lies in when they are known
+// before the columns are sized: a box of the other writing mode measures its
+// column contribution against it, since its inline axis runs along the rows
+// (CSS Grid 2 section 9, standalone axis; CSS Writing Modes 4 section 7.3.1).
+func (g *gridRun) rowRoom(it *gItem) (float64, bool) {
+	if it.pos[gRow] < 0 || it.span[gRow] < 1 {
+		return 0, false
+	}
+	if l := g.link[gRow]; l != nil {
+		// A subgrid being measured inside the grid that owns its rows.
+		if l.ra != gRow || l.relRev || l.root == nil {
+			return 0, false
+		}
+		rs, base, ok := l.root.definiteRows()
+		if !ok {
+			return 0, false
+		}
+		t0 := it.pos[gRow] - g.ax[gRow].offset - l.i0
+		t1 := t0 + it.span[gRow]
+		if t0 < 0 || t1 > l.valid {
+			return 0, false
+		}
+		j0, j1 := l.off+t0-base, l.off+t1-base
+		if j0 < 0 || j1 > len(rs) {
+			return 0, false
+		}
+		sum := 0.0
+		for _, v := range rs[j0:j1] {
+			sum += v
+		}
+		return sum + float64(j1-j0-1)*l.root.rowGap(), true
+	}
+	sizes, base, ok := g.definiteRows()
+	if !ok {
+		return 0, false
+	}
+	j0, j1 := it.pos[gRow]-base, it.pos[gRow]+it.span[gRow]-base
+	if j0 < 0 || j1 > len(sizes) {
+		return 0, false
+	}
+	sum := 0.0
+	for _, v := range sizes[j0:j1] {
+		sum += v
+	}
+	return sum + float64(j1-j0-1)*g.rowGap(), true
+}
+
+// rowGap is the gap between the rows of the run, as the run itself or its
+// parent resolves it.
+func (g *gridRun) rowGap() float64 {
+	if d := g.fixed[gRow]; d != nil {
+		return d.gap
+	}
+	return g.ax[gRow].gap
+}
+
+// definiteRows returns the sizes of the row tracks of a run, the first being
+// track base, when they are known before the columns are sized: the tracks a
+// parent gives a subgrid, or fixed lengths and flexible tracks in a container
+// with a definite height.
+func (g *gridRun) definiteRows() (sizes []float64, base int, ok bool) {
+	tr := g.ax[gRow].tracks
+	if d := g.fixed[gRow]; d != nil {
+		if !d.on {
+			return nil, 0, false
+		}
+		return d.sizes, g.ax[gRow].offset, true
+	}
+	if g.link[gRow] != nil {
+		return nil, 0, false
+	}
+	hl := g.st.Height
+	e := edgeSetNoPercent(g.st)
+	var h float64
+	if ah, has := g.c.rowArea[g.b]; has && hl.Kind == LengthAuto {
+		h = math.Max(0, ah-e.bpV())
+	} else if hl.Kind != LengthPx && !(hl.Kind == LengthCalc && !hl.HasPercent()) {
+		return nil, 0, false
+	} else {
+		h = contentFromSpecified(hl.Resolve(0), g.st, e.bpV())
+	}
+	fixed, frs := 0.0, 0.0
+	n := 0
+	for i := range tr {
+		t := &tr[i]
+		if t.collapsed {
+			continue
+		}
+		n++
+		switch {
+		case t.minK == kFixed && t.maxK == kFixed && t.minPx == t.maxPx:
+			fixed += t.maxPx
+		case t.maxK == kFlex && t.minK != kFlex:
+			frs += t.fr
+		default:
+			return nil, 0, false
+		}
+	}
+	fixed += float64(max(n-1, 0)) * g.ax[gRow].gap
+	per := 0.0
+	if frs > 0 {
+		per = math.Max(0, h-fixed) / math.Max(1, frs)
+	}
+	sizes = make([]float64, len(tr))
+	for i := range tr {
+		t := &tr[i]
+		switch {
+		case t.collapsed:
+		case t.maxK == kFlex:
+			sizes[i] = t.fr * per
+		default:
+			sizes[i] = t.maxPx
+		}
+	}
+	return sizes, 0, true
+}
+
+// withRowArea tells a grid item that stretches into rows of a known size
+// what height that gives it, which its own rows may divide, and returns the
+// function that takes it back.
+func (g *gridRun) withRowArea(it *gItem) func() {
+	b := it.box
+	if b.Kind != BoxBlock || !it.st.IsGridContainer() || it.st.Height.Kind != LengthAuto {
+		return func() {}
+	}
+	e := edgeSetNoPercent(it.st)
+	if !g.stretches(it, gRow, &e) {
+		return func() {}
+	}
+	room, ok := g.rowRoom(it)
+	if !ok {
+		return func() {}
+	}
+	c := g.c
+	if c.rowArea == nil {
+		c.rowArea = map[*Box]float64{}
+	}
+	c.rowArea[b] = math.Max(0, room-e.mt-e.mb)
+	return func() { delete(c.rowArea, b) }
 }
