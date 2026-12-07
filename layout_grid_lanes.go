@@ -56,6 +56,7 @@ func lanesFor(st *Style) *lanesRun {
 // placement of the items in it and builds the tracks. Items without a
 // definite position keep def false; the stacking pass places them.
 func (g *gridRun) setupLanes(cols, rows availInfo) {
+	defer g.setupSubs()
 	L := g.lanes
 	gs := &g.st.Grid
 	a := L.a
@@ -183,6 +184,10 @@ func (g *gridRun) lanesSizeItemsN(n int) []sizeItem {
 		si := sizeItem{autoMin: it.autoMin[a], minC: it.minC[a], minContent: it.minContent[a], maxContent: it.maxContent[a]}
 		if it.def[a] {
 			si.s, si.e = it.pos[a], it.pos[a]+it.span[a]
+			if it.sub != nil && it.subAx[a] {
+				out = g.lanesSubSizes(it, out)
+				continue
+			}
 			out = append(out, si)
 			continue
 		}
@@ -209,6 +214,28 @@ func (g *gridRun) lanesSizeItemsN(n int) []sizeItem {
 			budget--
 		}
 	}
+	return out
+}
+
+// lanesSubSizes adds what a subgrid in the grid axis asks of the tracks it
+// spans: the extra space at its edges and the sizes of its own items
+// (CSS Grid 3 section 3.2).
+func (g *gridRun) lanesSubSizes(it *gItem, out []sizeItem) []sizeItem {
+	a := g.lanes.a
+	s, e := it.pos[a], it.pos[a]+it.span[a]
+	sl := it.sub.link[it.sax(a)]
+	if e-s == 1 {
+		x := sl.es + sl.ee
+		out = append(out, sizeItem{s: s, e: e, minC: x, minContent: x, maxContent: x})
+	} else {
+		if sl.es > 0 {
+			out = append(out, sizeItem{s: s, e: s + 1, minC: sl.es, minContent: sl.es, maxContent: sl.es})
+		}
+		if sl.ee > 0 {
+			out = append(out, sizeItem{s: e - 1, e: e, minC: sl.ee, minContent: sl.ee, maxContent: sl.ee})
+		}
+	}
+	it.sub.collectSizes(it.sax(a), &out)
 	return out
 }
 
@@ -593,6 +620,7 @@ func (c *layoutCtx) layoutLanes(g *gridRun, in gridIn) gridOut {
 		g.sizeColumns(in.contentW, true, sizeDefinite)
 		g.positionAxis(gCol, in.contentW, true)
 		g.lanesReverseTracks(in.contentW)
+		g.imposeSubs(gCol)
 		ext := g.lanesStack(in.contentW, in.hDef, in.h)
 		height = clampSize(ext, in.minH, in.maxH)
 		if in.hDef {
@@ -602,6 +630,8 @@ func (c *layoutCtx) layoutLanes(g *gridRun, in gridIn) gridOut {
 		height = g.sizeRows(in)
 		g.positionAxis(gRow, height, true)
 		g.lanesReverseTracks(height)
+		g.imposeSubs(gRow)
+		g.lateSetups()
 		g.lanesStack(in.contentW, true, height)
 	}
 	var out gridOut

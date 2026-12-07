@@ -546,6 +546,10 @@ func (g *gridRun) sizeRows(in gridIn) float64 {
 func (g *gridRun) rowContribsAll() {
 	if g.lanes != nil {
 		for _, it := range g.items {
+			if it.sub != nil && it.subAx[gRow] {
+				g.inSub(it, func() { it.sub.contribsAll(it.sax(gRow)) })
+				continue
+			}
 			g.rowContribs(it)
 		}
 		return
