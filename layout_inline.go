@@ -149,11 +149,7 @@ func (pa *para) inlineCB(item int, fixed bool) *Box {
 		if b == nil {
 			continue
 		}
-		if fixed {
-			if isFixedContainingBlock(b.Style) {
-				return b
-			}
-		} else if isAbsContainingBlock(b.Style) {
+		if inlineIsContainingBlock(b, fixed) {
 			return b
 		}
 	}

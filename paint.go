@@ -479,7 +479,9 @@ func (q *painter) paintCanvasIn(area Rect) {
 		// (CSS Backgrounds 3 section 2.11.2).
 		for c := p.tree.FirstChild(rn); c != NoNode; c = p.tree.NextSibling(c) {
 			if p.tree.Kind(c) == NodeElement && p.tree.Tag(c) == "body" {
-				if bs := p.tree.Style(c); bs != nil && hasBackground(bs) {
+				// Containment on the root or the body disables this
+				// (CSS Containment 2 section 2).
+				if bs := p.tree.Style(c); bs != nil && hasBackground(bs) && !stopsBodyPropagation(st) && !stopsBodyPropagation(bs) {
 					src = c
 				}
 				break

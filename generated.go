@@ -29,6 +29,12 @@ type genFrame struct {
 	base    int // counters in scope before the element's own
 	ownEnd  int
 	started bool
+	// contained marks an element with style containment: the counters and
+	// quote depth its subtree changes are not seen outside it. savedBarrier
+	// and savedQuote are what to restore when the subtree ends.
+	contained    bool
+	savedBarrier int
+	savedQuote   int
 }
 
 // resolveGenerated runs the generated-content pass: it makes sure list items
@@ -42,6 +48,12 @@ func (p *Page) resolveGenerated() {
 	}
 	var insts []counterInst
 	quoteDepth := 0
+	// Counters below the barrier belong to the outside of a style containment
+	// subtree: counter-reset, counter-increment and counter-set inside the
+	// subtree do not find them and make fresh counters instead (CSS
+	// Containment 2 section 4).
+	p.genBarrier = 0
+	defer func() { p.genBarrier = 0 }()
 	maxDepth := p.limits.MaxBoxDepth
 	stack := make([]genFrame, 0, 32)
 	stack = append(stack, genFrame{id: t.root, cur: NoNode})
@@ -70,6 +82,11 @@ func (p *Page) resolveGenerated() {
 			ps.counterAt[id] = append(ps.counterAt[id][:0], insts...)
 		}
 		f.ownEnd = len(insts)
+		if st.Contain&ContainStyle != 0 && st.Display != DisplayContents && n.pseudo == PseudoNone {
+			f.contained = true
+			f.savedBarrier, f.savedQuote = p.genBarrier, quoteDepth
+			p.genBarrier = len(insts)
+		}
 		return true
 	}
 	rf := &stack[0]
@@ -81,8 +98,11 @@ func (p *Page) resolveGenerated() {
 	for len(stack) > 0 {
 		f := &stack[len(stack)-1]
 		if f.cur == NoNode {
+			if f.contained {
+				p.genBarrier, quoteDepth = f.savedBarrier, f.savedQuote
+			}
 			insts = insts[:f.ownEnd]
-			insts = dropShadowedCounters(insts, f.base)
+			insts = dropShadowedCounters(insts, f.base, p.genBarrier)
 			stack = stack[:len(stack)-1]
 			continue
 		}
@@ -105,8 +125,9 @@ func (p *Page) resolveGenerated() {
 // sibling those it made that an enclosing scope's counter of the same name
 // already covers: a later sibling inherits the previous sibling's counters
 // only under names it does not have yet (CSS Lists 3 section 4.4.1).
-// base counts the counters in scope before the element.
-func dropShadowedCounters(insts []counterInst, base int) []counterInst {
+// base counts the counters in scope before the element; those below lo are
+// outside a style containment subtree and cover nothing inside it.
+func dropShadowedCounters(insts []counterInst, base, lo int) []counterInst {
 	n := len(insts) - base
 	if n <= 0 || base == 0 || n*base > 1<<20 {
 		return insts
@@ -114,7 +135,7 @@ func dropShadowedCounters(insts []counterInst, base int) []counterInst {
 	w := base
 	for i := base; i < len(insts); i++ {
 		dup := false
-		for j := 0; j < base; j++ {
+		for j := lo; j < base; j++ {
 			if insts[j].name == insts[i].name {
 				dup = true
 				break
@@ -171,7 +192,7 @@ func (p *Page) applyCounters(insts []counterInst, id NodeID, st *Style, parent N
 		if r.hasVal {
 			v = r.val
 		}
-		insts = counterReset(insts, r.name, v, parent, r.reversed)
+		insts = counterReset(insts, r.name, v, parent, r.reversed, p.genBarrier)
 	}
 	itemIncd := false
 	for _, in := range incs {
@@ -179,9 +200,9 @@ func (p *Page) applyCounters(insts []counterInst, id NodeID, st *Style, parent N
 		if in.hasVal {
 			by = in.val
 		}
-		i := counterFind(insts, in.name)
+		i := counterFindFrom(insts, in.name, p.genBarrier)
 		if i < 0 {
-			insts = counterReset(insts, in.name, 0, parent, false)
+			insts = counterReset(insts, in.name, 0, parent, false, p.genBarrier)
 			i = len(insts) - 1
 		}
 		if in.name == "list-item" {
@@ -193,9 +214,9 @@ func (p *Page) applyCounters(insts []counterInst, id NodeID, st *Style, parent N
 		insts[i].val = clampInt(insts[i].val + by)
 	}
 	if isItem && !itemIncd {
-		i := counterFind(insts, "list-item")
+		i := counterFindFrom(insts, "list-item", p.genBarrier)
 		if i < 0 {
-			insts = counterReset(insts, "list-item", 0, parent, false)
+			insts = counterReset(insts, "list-item", 0, parent, false, p.genBarrier)
 			i = len(insts) - 1
 		}
 		by := 1
@@ -205,9 +226,9 @@ func (p *Page) applyCounters(insts []counterInst, id NodeID, st *Style, parent N
 		insts[i].val = clampInt(insts[i].val + by)
 	}
 	for _, s := range sets {
-		i := counterFind(insts, s.name)
+		i := counterFindFrom(insts, s.name, p.genBarrier)
 		if i < 0 {
-			insts = counterReset(insts, s.name, 0, parent, false)
+			insts = counterReset(insts, s.name, 0, parent, false, p.genBarrier)
 			i = len(insts) - 1
 		}
 		insts[i].val = s.val
@@ -219,7 +240,7 @@ func (p *Page) applyCounters(insts []counterInst, id NodeID, st *Style, parent N
 		// counter-set replaces it.
 		if v, ok := t.Attr(id, "value"); ok {
 			if iv, err := strconv.Atoi(trimSpace(v)); err == nil {
-				if i := counterFind(insts, "list-item"); i >= 0 {
+				if i := counterFindFrom(insts, "list-item", p.genBarrier); i >= 0 {
 					insts[i].val = clampInt(iv)
 				}
 			}
@@ -256,8 +277,12 @@ func (p *Page) olReset(id NodeID) counterOp {
 	return counterOp{name: "list-item", val: start + 1, hasVal: true, reversed: true}
 }
 
-func counterFind(insts []counterInst, name string) int {
-	for i := len(insts) - 1; i >= 0; i-- {
+func counterFind(insts []counterInst, name string) int { return counterFindFrom(insts, name, 0) }
+
+// counterFindFrom finds the innermost counter of a name among those at index
+// lo or above, the ones a style containment subtree can see for changes.
+func counterFindFrom(insts []counterInst, name string, lo int) int {
+	for i := len(insts) - 1; i >= lo; i-- {
 		if insts[i].name == name {
 			return i
 		}
@@ -267,8 +292,8 @@ func counterFind(insts []counterInst, name string) int {
 
 // counterReset instantiates a counter on an element whose parent is parent;
 // a counter of that name made by an earlier sibling is replaced.
-func counterReset(insts []counterInst, name string, v int, parent NodeID, reversed bool) []counterInst {
-	if i := counterFind(insts, name); i >= 0 && insts[i].creator == parent {
+func counterReset(insts []counterInst, name string, v int, parent NodeID, reversed bool, lo int) []counterInst {
+	if i := counterFindFrom(insts, name, lo); i >= 0 && insts[i].creator == parent {
 		insts = append(insts[:i], insts[i+1:]...)
 	}
 	if len(insts) >= 1<<16 {
@@ -359,7 +384,7 @@ func (p *Page) contentParts(items []contentItem, owner NodeID, st *Style, insts 
 		case contentCounter, contentCounters:
 			i := counterFind(insts, it.s)
 			if i < 0 {
-				insts = counterReset(insts, it.s, 0, parent, false)
+				insts = counterReset(insts, it.s, 0, parent, false, 0)
 				i = len(insts) - 1
 			}
 			if it.kind == contentCounter {
