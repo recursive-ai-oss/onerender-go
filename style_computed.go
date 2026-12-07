@@ -261,6 +261,12 @@ func parseComputedWith(st *Style, cs *onehtml.ComputedStyle, get func(string) st
 	st.TransformOrigin[0], st.TransformOrigin[1] = parseOriginPair(appendSpaces(buf1[:0], get("transform-origin")), st.TransformOrigin[0], st.TransformOrigin[1])
 	st.Content = get("content")
 	st.Contain = containBits(get("contain")) & containApplies(st.Display)
+	switch get("container-type") {
+	case "size", "inline-size":
+		// CSS Containment 3 section 2: a query container is an independent
+		// formatting context.
+		st.Contain |= containQuery
+	}
 	if st.Contain&(ContainSize|ContainInlineSize) != 0 {
 		st.ContainIntrinsicW = containIntrinsicPx(getPx("contain-intrinsic-width"))
 		st.ContainIntrinsicH = containIntrinsicPx(getPx("contain-intrinsic-height"))

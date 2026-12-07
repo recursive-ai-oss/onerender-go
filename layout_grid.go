@@ -95,11 +95,13 @@ func (g *gridRun) setup(cols, rows availInfo) {
 	g.ax[gCol].gapL, g.ax[gRow].gapL = gs.ColumnGap, gs.RowGap
 	if g.imposed(gCol) {
 		g.ax[gCol].expandSub(&gs.Columns, g.spanOf(gCol))
+		g.inheritNames(gCol)
 	} else {
 		g.ax[gCol].expandTemplate(&gs.Columns, gs.Areas.Cols, cols)
 	}
 	if g.imposed(gRow) {
 		g.ax[gRow].expandSub(&gs.Rows, g.spanOf(gRow))
+		g.inheritNames(gRow)
 	} else {
 		g.ax[gRow].expandTemplate(&gs.Rows, gs.Areas.Rows, rows)
 	}
@@ -192,6 +194,11 @@ func (g *gridRun) stretches(it *gItem, a int, e *edgeSet) bool {
 		size = st.Height
 		autoM = e.mtAuto || e.mbAuto
 	}
+	if it.subAx[a] {
+		// A subgrid is always stretched in the axes it shares; its size
+		// properties do not apply there (CSS Grid 2 section 9).
+		size = Length{}
+	}
 	if autoM || size.Kind != LengthAuto && size.Kind != LengthStretch {
 		return false
 	}
@@ -243,7 +250,9 @@ func (g *gridRun) colContribs(it *gItem) {
 		}
 		minC = math.Min(used+bp+mm, mn)
 	}
-	it.minC[gCol], it.minContent[gCol], it.maxContent[gCol] = minC, mn, mx
+	// Layout units are 1/64 px and text widths round up to one, so a track
+	// sized to its item always leaves room for the text that sized it.
+	it.minC[gCol], it.minContent[gCol], it.maxContent[gCol] = ceil64(minC), ceil64(mn), ceil64(mx)
 	it.autoMin[gCol] = st.MinWidth.Kind == LengthAuto && !gridScrollContainer(st, gCol) && (st.Width.Kind == LengthAuto || st.Width.Kind == LengthStretch || st.Width.HasPercent())
 }
 
@@ -276,6 +285,20 @@ func (g *gridRun) areaSize(it *gItem, a int) float64 {
 // against it); final makes a stretching item fill the height.
 func (g *gridRun) layoutItem(it *gItem, aw, ah float64, ahDef, final bool) blockOut {
 	st := it.st
+	if it.subAx[gCol] || it.subAx[gRow] {
+		// The size properties of a subgrid do not apply in the axes it
+		// shares (CSS Grid 2 section 9): lay it out with them cleared.
+		cp := *it.box.Style
+		if it.subAx[gCol] {
+			cp.Width, cp.MinWidth, cp.MaxWidth = Length{}, Length{}, Length{Kind: LengthNone}
+		}
+		if it.subAx[gRow] {
+			cp.Height, cp.MinHeight, cp.MaxHeight = Length{}, Length{}, Length{Kind: LengthNone}
+		}
+		orig := it.box.Style
+		it.box.Style = &cp
+		defer func() { it.box.Style = orig }()
+	}
 	e := resolveEdges(st, aw)
 	if d := g.subData(it); d != nil {
 		if g.c.sub == nil {
@@ -307,6 +330,8 @@ func (g *gridRun) layoutItem(it *gItem, aw, ah float64, ahDef, final bool) block
 			// A table never fills its container by itself; stretching gives
 			// it the area's width.
 			in.hasFixedW, in.fixedW = true, math.Max(0, aw-e.ml-e.mr)
+		} else if it.subAx[gCol] {
+			in.hasFixedW, in.fixedW = true, math.Max(0, aw-e.ml-e.mr)
 		} else if g.c.isIsland(it.box) && st.Width.Kind == LengthAuto && st.AspectRatio == 0 {
 			// The width of an item of the other writing mode is its block
 			// size, which its own layout cannot know: it fills the area.
@@ -333,6 +358,9 @@ func (g *gridRun) layoutItem(it *gItem, aw, ah float64, ahDef, final bool) block
 		bpV := e.bpV()
 		li := flowIn{cbH: ah, cbHDef: ahDef}
 		cmin, cmax := g.c.heightLimits(it.box, &e, &li)
+		if it.subAx[gRow] {
+			cmin, cmax = 0, math.Inf(1)
+		}
 		h = clampSize(h, cmin+bpV, cmax+bpV)
 		if h < bpV {
 			h = bpV
@@ -635,15 +663,26 @@ func (g *gridRun) areaRect(it *gItem) (x, y, w, h float64) {
 	cols, rows := g.ax[gCol].tracks, g.ax[gRow].tracks
 	cs, ce := it.pos[gCol], it.pos[gCol]+it.span[gCol]-1
 	rs, re := it.pos[gRow], it.pos[gRow]+it.span[gRow]-1
-	lx := cols[cs].pos
-	lw := cols[ce].pos + cols[ce].size - lx
+	// Column areas sit on 1/64 px steps, as layout units do, so that the
+	// areas of neighbouring tracks share their edges exactly after painting
+	// rounds the origin and the size separately. Rows keep their exact edges:
+	// fragmentation compares them with the page's remaining space.
+	lx := unit64(cols[cs].pos)
+	lw := unit64(cols[ce].pos+cols[ce].size) - lx
 	if g.rtl {
 		x = g.colW - (lx + lw)
 	} else {
 		x = lx
 	}
-	return x, rows[rs].pos, lw, rows[re].pos + rows[re].size - rows[rs].pos
+	ry := rows[rs].pos
+	return x, ry, lw, rows[re].pos + rows[re].size - ry
 }
+
+// ceil64 rounds a length up to the next 1/64 px.
+func ceil64(v float64) float64 { return math.Ceil(float64(v*64)-1e-6) / 64 }
+
+// unit64 rounds a length to the nearest 1/64 px.
+func unit64(v float64) float64 { return math.Floor(float64(v*64)+0.5) / 64 }
 
 // alignShift returns the offset of a box inside the free space left in its
 // area for an alignment keyword. startIsEnd is true when start is the
@@ -702,8 +741,12 @@ func (g *gridRun) placeItem(it *gItem) {
 	f := out.frag
 	alX := g.itemAlign(it, gCol)
 	var px float64
-	if e0.mlAuto || e0.mrAuto {
+	if (e0.mlAuto || e0.mrAuto) && aw-f.W-math.Max(e0.ml, 0)-math.Max(e0.mr, 0) >= 0 {
 		px = x + out.x
+	} else if e0.mlAuto || e0.mrAuto {
+		// Auto margins are zero when the item overflows its area (CSS Box
+		// Alignment 3 section 8.1); it then starts at the area's start edge.
+		px = x + alignShift(Alignment{Kind: AlignStart}, aw-f.W, g.rtl, false, true)
 	} else {
 		free := aw - f.W - e0.ml - e0.mr
 		px = x + e0.ml + alignShift(alX, free, g.rtl, st.Direction == DirectionRTL, true)
@@ -893,10 +936,26 @@ func (g *gridRun) recordTracks(b *Box) {
 	}
 	for a := 0; a < 2; a++ {
 		u := b.gridUsed[a][:0]
+		end, start := 0.0, math.Inf(1)
 		for i := range g.ax[a].tracks {
-			u = append(u, g.ax[a].tracks[i].size)
+			t := &g.ax[a].tracks[i]
+			u = append(u, t.size)
+			if !t.collapsed {
+				end = math.Max(end, t.pos+t.size)
+				start = math.Min(start, t.pos)
+			}
 		}
 		b.gridUsed[a] = u
+		b.gridEnd[a] = end
+		if g.fixed[a] != nil {
+			// The tracks of a subgrid belong to its parent; only its items
+			// can overflow it (CSS Grid 2 section 9).
+			b.gridEnd[a] = 0
+		}
+		b.gridSpan[a] = 0
+		if !math.IsInf(start, 1) {
+			b.gridSpan[a] = end - start
+		}
 	}
 }
 
@@ -904,6 +963,18 @@ func (g *gridRun) recordTracks(b *Box) {
 func (g *gridRun) collectAbs(out *gridOut) {
 	for _, b := range g.abs {
 		ga := gridAbs{box: b}
+		ga.area = g.absAreaOf(b)
+		ga.sx, ga.sy = g.itemAlignOf(b.Style, gCol), g.itemAlignOf(b.Style, gRow)
+		out.abs = append(out.abs, ga)
+	}
+	g.b.gridLast = g
+}
+
+// absAreaOf resolves the grid area of an absolutely positioned box whose
+// containing block is this grid container: its grid-placement properties pick
+// the lines, whether it is a child or a deeper descendant.
+func (g *gridRun) absAreaOf(b *Box) gridAbsArea {
+	{
 		gs := &b.Style.Grid
 		area := gridAbsArea{}
 		for a := 0; a < 2; a++ {
@@ -916,6 +987,9 @@ func (g *gridRun) collectAbs(out *gridOut) {
 			edge := func(line int) (float64, bool) {
 				if line < 1 || line > ax.explicit+1 {
 					return 0, false
+				}
+				if line == ax.explicit+1 && ax.hasEndLine {
+					return ax.endLine, true
 				}
 				i := ax.offset + line - 1
 				if i < len(ax.tracks) {
@@ -952,9 +1026,7 @@ func (g *gridRun) collectAbs(out *gridOut) {
 				area.set = true
 			}
 		}
-		ga.area = area
-		ga.sx, ga.sy = g.itemAlignOf(b.Style, gCol), g.itemAlignOf(b.Style, gRow)
-		out.abs = append(out.abs, ga)
+		return area
 	}
 }
 
@@ -994,6 +1066,11 @@ func (ax *gridAxis) absEdges(s, e GridLine) (l0 int, ok0 bool, l1 int, ok1 bool)
 	}
 	if ok0 && ok1 && l1 < l0 {
 		l0, l1 = l1, l0
+	}
+	if ok0 && ok1 && l0 == l1 && s.Kind != GridLineSpan && e.Kind != GridLineSpan {
+		// Equal start and end lines drop the end line, which then is the
+		// padding edge (CSS Grid 2 section 8.3 and 9.4).
+		ok1 = false
 	}
 	return
 }

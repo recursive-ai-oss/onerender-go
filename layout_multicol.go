@@ -168,7 +168,19 @@ func (c *layoutCtx) splitAroundSpanners(b *Box, depth int) []*Box {
 				clearEdge(ph, pe)
 			}
 		}
-		st.Height, st.MinHeight = Length{Kind: LengthAuto}, Length{Kind: LengthAuto}
+		bare := true
+		for _, j := range pieces[:max(k, 0)] {
+			bare = bare && len(out[j].Children) == 0
+		}
+		if k == len(pieces)-1 && len(pieces) > 1 && bare && st.Height.Kind == LengthPx && st.BoxSizing == BoxSizingContent {
+			// When nothing but spanners comes before it, the block's height
+			// stays with its last piece, so what follows the spanners still
+			// fills it (observed in browsers). Other heights are left to the
+			// content.
+			st.MinHeight = Length{Kind: LengthAuto}
+		} else {
+			st.Height, st.MinHeight = Length{Kind: LengthAuto}, Length{Kind: LengthAuto}
+		}
 		out[i].Style, out[i].phys = &st, ph
 		if ph != nil {
 			ph.Height, ph.MinHeight = st.Height, st.MinHeight

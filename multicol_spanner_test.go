@@ -29,3 +29,13 @@ func TestMulticolSpannerInsideFormattingContext(t *testing.T) {
 	}
 	wantRect(t, p, "s", 0, 0, 100, 10)
 }
+
+// A block whose only content before its spanner is the spanner keeps its
+// specified height for what follows: the columns below fill it.
+func TestMulticolSpannerInBlockKeepsHeightForLaterColumns(t *testing.T) {
+	p := newTestPage(t, `<style>`+mcCSS+`</style><div id=m style="columns:2;column-gap:0;width:100px">`+
+		`<div style="height:200px"><div style="column-span:all"></div></div></div>`, 600, 600)
+	if h := rectOf(t, p, "m").H; h != 100 {
+		t.Errorf("container height %v, want 100", h)
+	}
+}
