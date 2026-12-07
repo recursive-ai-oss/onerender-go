@@ -125,6 +125,11 @@ type Fragmenter struct {
 	nextForced []int32   // index of the first forced point at or after i
 	prevL0     []int32   // index of the last level-0 point at or before i
 	prevL1     []int32   // index of the last level 0 or 1 point at or before i
+
+	// root and maxDepth say what the strip is, so a break that makes a
+	// box's remaining size shorter can cut a new strip from it.
+	root     *Fragment
+	maxDepth int
 }
 
 // Limits of the engine on hostile input.
@@ -156,21 +161,6 @@ func isMonolithicIn(f *Fragment, kind FragmentationKind) bool {
 		return true
 	}
 	st := b.Style
-	if kind != FragmentPages {
-		switch st.Display {
-		case DisplayFlex, DisplayInlineFlex, DisplayGrid, DisplayInlineGrid:
-			// Tables break between their rows in columns as they do in
-			// pages (observed in browsers).
-			return true
-		case DisplayTableCell:
-			// A cell that is itself a container of columns carrying on in
-			// the columns after it breaks between its rows of columns
-			// (CSS Multi-column 1 section 8).
-			if !(st.isMulticol() && f.pagedRows) {
-				return true
-			}
-		}
-	}
 	scroll := func(o Overflow) bool {
 		return o != OverflowVisible && o != OverflowClip && (kind != FragmentPages || o != OverflowHidden)
 	}
@@ -323,6 +313,23 @@ func edgeBreakValue(f *Fragment, first bool, kind FragmentationKind, frame Writi
 		if next == nil {
 			break
 		}
+		if flex {
+			// A reversed flex container, or one that reorders its items,
+			// begins and ends with the items that come first and last on
+			// screen, whatever their order in the source (CSS Flexbox 1
+			// section 12).
+			if edge := visualEdgeItems(f, first); len(edge) > 0 {
+				if v := unitEdgeValue(edge, first != lineSwap(f), kind, frame); isForcedBreak(v, kind) {
+					return v, depth + 1
+				}
+				next = edge[0]
+				if lineSwap(f) {
+					// The item's own value counts on the side that faces
+					// the container's edge on screen.
+					first = !first
+				}
+			}
+		}
 		if fx := flexRowOf(f); fx != nil && kind == FragmentPages {
 			// A forced break on any item of the first or last flex line is a
 			// break before or after the line: breaks do not fall between
@@ -334,7 +341,7 @@ func edgeBreakValue(f *Fragment, first bool, kind FragmentationKind, frame Writi
 					blocks = append(blocks, c)
 				}
 			}
-			if units := blockUnits(blocks, kind, true, fx); len(units) > 0 {
+			if units := blockUnits(blocks, kind, true, fx, false); len(units) > 0 {
 				u := units[len(units)-1]
 				if first {
 					u = units[0]
@@ -363,7 +370,7 @@ func CollectBreaks(root *Fragment, kind FragmentationKind, maxDepth int) *Fragme
 // gives the used page name of a box, and a change of name between two
 // blocks forces a break (CSS Paged Media 3 section 7.2).
 func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names func(*Box) string, wm WritingMode, hoisted map[*Fragment]bool) *Fragmenter {
-	fr := &Fragmenter{kind: kind, length: root.H}
+	fr := &Fragmenter{kind: kind, length: root.H, root: root, maxDepth: maxDepth}
 	type frame struct {
 		f     *Fragment
 		y0    float64
@@ -508,7 +515,7 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 			sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].Y < sorted[j].Y })
 			blocks = sorted
 		}
-		units := blockUnits(blocks, kind, isTrackContainer(f), flexRowOf(f))
+		units := blockUnits(blocks, kind, isTrackContainer(f), flexRowOf(f), kind == FragmentColumns && isColumnFlex(f))
 		if fx := flexRowOf(f); fx != nil && kind == FragmentPages && !cur.abs {
 			for _, u := range units {
 				if len(u.frags) > 1 {
@@ -531,8 +538,8 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 				// last.
 				p.Level = BreakLevelAvoid
 			}
-			va := unitEdgeValue(a.frags, false, kind, wm)
-			vb := unitEdgeValue(b.frags, true, kind, wm)
+			va := unitEdgeValue(a.frags, lineSwap(f), kind, wm)
+			vb := unitEdgeValue(b.frags, !lineSwap(f), kind, wm)
 			nameChange := false
 			if names != nil {
 				p.name, p.next = edgeName(b.frags[0], true, names), b.frags[0].Box
@@ -580,7 +587,17 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 		}
 		// Room below the last child (class C) and empty boxes.
 		if len(blocks) == 0 && len(lines) == 0 && f != root && f.H > 0 && !cur.abs {
-			fr.rooms = append(fr.rooms, room{y0, y0 + f.H, cur.avoid})
+			lo, hi := y0, y0+f.H
+			if kind == FragmentColumns && !f.Box.Style.BoxDecorationClone {
+				// A break never falls inside a border (CSS Fragmentation 3
+				// section 5.1; observed in browsers).
+				bt, _ := fragBlockBorder(f, true, wm)
+				bb, _ := fragBlockBorder(f, false, wm)
+				lo, hi = lo+bt, hi-bb
+			}
+			if hi > lo {
+				fr.rooms = append(fr.rooms, room{lo, hi, cur.avoid})
+			}
 		} else {
 			bottom := math.Inf(-1)
 			for _, c := range blocks {
@@ -605,12 +622,20 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 				}
 			}
 			if !math.IsInf(bottom, -1) && f.H-bottom > fragEps && f != root {
-				fr.rooms = append(fr.rooms, room{y0 + bottom, y0 + f.H, cur.avoid})
+				hi := y0 + f.H
+				if kind == FragmentColumns && !f.Box.Style.BoxDecorationClone {
+					bb, _ := fragBlockBorder(f, false, wm)
+					hi -= bb
+				}
+				if hi > y0+bottom {
+					fr.rooms = append(fr.rooms, room{y0 + bottom, hi, cur.avoid})
+				}
 			}
 		}
+		lineAvoid := rowLineAvoid(f, blocks, kind)
 		for i := len(blocks) - 1; i >= 0; i-- {
 			c := blocks[i]
-			stack = append(stack, frame{c, y0 + c.Y, cur.avoid || isAvoidInside(c, kind), cur.depth + 1, cur.abs})
+			stack = append(stack, frame{c, y0 + c.Y, cur.avoid || isAvoidInside(c, kind) || lineAvoid != nil && lineAvoid[i], cur.depth + 1, cur.abs})
 		}
 		if kind == FragmentPages {
 			// An absolutely positioned box is fragmented along with the pages
@@ -678,6 +703,146 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 	return fr
 }
 
+// maxConsumedShifts bounds how often one strip is cut anew because boxes
+// with a set size use up the room a break leaves.
+const maxConsumedShifts = 48
+
+// SliceConsumed is Slice for columns, with the block size that a box
+// broken early has used up: a box with a set block size that a break cuts
+// before the end of the fragmentainer fills that fragmentainer, so what is
+// left of its size is what it had less everything up to the fragmentainer's
+// end, and the content below it moves up by the room the break left unused
+// (CSS Fragmentation 3 section 4.4). It returns the cuts and the strip they
+// cut, which is fr unless such a box was found.
+func (fr *Fragmenter) SliceConsumed(size func(i int) float64, maxN int) ([]Cut, *Fragmenter) {
+	if maxN <= 0 || maxN > maxFragmentainers {
+		maxN = maxFragmentainers
+	}
+	cur, root := fr, fr.root
+	var cuts []Cut
+	start := 0.0
+	shifts := 0
+	for i := 0; ; i++ {
+		h := size(i)
+		cut, next, done := cur.Next(start, h, i >= maxN-1)
+		cuts = append(cuts, cut)
+		if done {
+			return cuts, cur
+		}
+		if shifts < maxConsumedShifts && !cut.Forced && !cut.Overflow && cur.kind == FragmentColumns && root != nil && !math.IsInf(h, 1) {
+			if d := start + math.Max(h, 1) - cut.End; d > fragEps {
+				if nr, ok := consumedShift(root, cut.End, d, cur.maxDepth); ok {
+					shifts++
+					nf := collectBreaks(nr, cur.kind, cur.maxDepth, nil, WritingModeHorizontalTb, nil)
+					nf.collectFloats(nr, cur.maxDepth)
+					nf.length, nf.trail = math.Max(nr.H, flowReach(nr, cur.maxDepth)), cur.trail
+					cur, root = nf, nr
+				}
+			}
+		}
+		start = next
+	}
+}
+
+// setBlockSize reports whether a box's block size comes from its style rather
+// than its content: a height, or a max-height that the content ran into.
+func setBlockSize(c *Fragment) bool {
+	st := c.Box.Style
+	if st.Height.Kind != LengthAuto {
+		return true
+	}
+	return st.MaxHeight.Kind == LengthPx && c.H >= st.MaxHeight.Px-fragEps
+}
+
+// consumedShift cuts a strip anew for a break at y that leaves d of its
+// fragmentainer unused inside a box with a set block size: that box ends
+// where it has room left and everything below moves up. It reports false
+// when no box with a set size holds y.
+func consumedShift(root *Fragment, y, d float64, maxDepth int) (*Fragment, bool) {
+	type step struct {
+		f   *Fragment
+		idx int // the child that holds y
+	}
+	var path []step
+	f, top := root, 0.0
+	var best *Fragment
+	bestDepth := -1
+	for depth := 0; depth < maxDepth; depth++ {
+		next := -1
+		for i, c := range f.Children {
+			if c.Kind != FragBox || c.Box == nil || c.Box.OutOfFlow {
+				continue
+			}
+			if ct := top + c.Y; ct < y-fragEps && ct+c.H > y+fragEps {
+				next = i
+				break
+			}
+		}
+		if next < 0 {
+			break
+		}
+		c := f.Children[next]
+		if c.Box.Style.BoxDecorationClone {
+			// A cloned edge takes room at the break itself.
+			return nil, false
+		}
+		path = append(path, step{f, next})
+		top += c.Y
+		f = c
+		if setBlockSize(c) && !isMonolithicIn(c, FragmentColumns) {
+			best, bestDepth = c, len(path)
+		}
+	}
+	if best == nil {
+		return nil, false
+	}
+	// The box cannot end above the break.
+	bt := 0.0
+	for _, st := range path[:bestDepth] {
+		bt += st.f.Children[st.idx].Y
+	}
+	if room := bt + best.H - y; room < d {
+		d = room
+	}
+	if d <= fragEps {
+		return nil, false
+	}
+	// Copy the path from the root down to the box; later siblings at each
+	// level move up, and each box on the path gets shorter.
+	newRoot := new(Fragment)
+	*newRoot = *root
+	root.shared = true
+	newRoot.H -= d
+	newRoot.contH = math.Max(0, newRoot.contH-d)
+	cur := newRoot
+	for k := 0; k < bestDepth; k++ {
+		st := path[k]
+		kids := make([]*Fragment, len(cur.Children))
+		copy(kids, cur.Children)
+		for j := st.idx + 1; j < len(kids); j++ {
+			c := kids[j]
+			if c.Box != nil && c.Box.Style.Position == PositionAbsolute || c.Box != nil && c.Box.Style.Position == PositionFixed {
+				continue
+			}
+			cc := new(Fragment)
+			*cc = *c
+			c.shared = true
+			cc.Y -= d
+			kids[j] = cc
+		}
+		old := kids[st.idx]
+		nc := new(Fragment)
+		*nc = *old
+		old.shared = true
+		nc.H -= d
+		nc.contH = math.Max(0, nc.contH-d)
+		kids[st.idx] = nc
+		cur.Children = kids
+		cur = nc
+	}
+	return newRoot, true
+}
+
 // carryEnd is where the monolithic box that a fragmentainer starting at y
 // is in the middle of ends, or 0 when it starts clear of any: that box's
 // overflow carries on at the top of the fragmentainer (CSS Fragmentation 3
@@ -729,7 +894,7 @@ type blockUnit struct {
 
 // blockUnits groups block children: one unit per child, except in track
 // containers where children that overlap along the block axis share one.
-func blockUnits(blocks []*Fragment, kind FragmentationKind, tracks bool, flexRow *Fragment) []blockUnit {
+func blockUnits(blocks []*Fragment, kind FragmentationKind, tracks bool, flexRow *Fragment, columnFlex bool) []blockUnit {
 	units := make([]blockUnit, 0, len(blocks))
 	mtop := func(c *Fragment) float64 { return c.Y }
 	mbot := func(c *Fragment) float64 { return c.Y + c.H }
@@ -744,9 +909,12 @@ func blockUnits(blocks []*Fragment, kind FragmentationKind, tracks bool, flexRow
 	}
 	mb := 0.0
 	for _, c := range blocks {
-		if tracks && kind == FragmentPages && len(units) > 0 {
+		if tracks && (kind == FragmentPages || columnFlex) && len(units) > 0 {
 			u := &units[len(units)-1]
-			if mtop(c) < math.Max(u.bottom, mb)-fragEps {
+			// Lines of a column flex container share a unit only where their
+			// items line up exactly; staggered lines break independently.
+			if columnFlex && (math.Abs(c.Y-u.top) > fragEps || math.Abs(c.Y+c.H-u.bottom) > fragEps) {
+			} else if mtop(c) < math.Max(u.bottom, mb)-fragEps {
 				u.frags = append(u.frags, c)
 				u.bottom = math.Max(u.bottom, c.Y+c.H)
 				u.top = math.Min(u.top, c.Y)
@@ -791,6 +959,66 @@ func unitEdgeValue(frags []*Fragment, first bool, kind FragmentationKind, frame 
 		}
 	}
 	return val
+}
+
+// rowLineAvoid says, for each item of a row flex container that columns
+// break, whether its line must not be broken: a line moves as a whole when any
+// item on it may not break inside (CSS Flexbox 1 section 12). It is nil for
+// anything else.
+func rowLineAvoid(f *Fragment, blocks []*Fragment, kind FragmentationKind) []bool {
+	if kind != FragmentColumns || len(blocks) < 2 || flexRowOf(f) == nil {
+		return nil
+	}
+	var out []bool
+	for _, c := range blocks {
+		if !isAvoidInside(c, kind) {
+			continue
+		}
+		if out == nil {
+			out = make([]bool, len(blocks))
+		}
+		for j, o := range blocks {
+			if math.Abs(o.Y-c.Y) < fragEps {
+				out[j] = true
+			}
+		}
+	}
+	return out
+}
+
+// lineSwap reports whether the lines of a row flex container stack bottom to
+// top (wrap-reverse), so a break value on an item that starts its line applies
+// at the bottom edge of the line on screen (CSS Flexbox 1 section 12).
+func lineSwap(f *Fragment) bool {
+	return flexRowOf(f) != nil && f.Box.Style.Flex.Wrap == FlexWrapWrapReverse
+}
+
+// visualEdgeItems returns the in-flow items of a flex container that lie on
+// its first (or last) row of the block axis, or nil when the items are in
+// visual order already, so the source order is the edge order.
+func visualEdgeItems(f *Fragment, first bool) []*Fragment {
+	var blocks []*Fragment
+	for _, c := range f.Children {
+		if isInFlowBlock(c) {
+			blocks = append(blocks, c)
+		}
+	}
+	if len(blocks) < 2 || blocksInOrder(blocks) {
+		return nil
+	}
+	best := blocks[0]
+	for _, c := range blocks[1:] {
+		if first && c.Y < best.Y || !first && c.Y+c.H > best.Y+best.H {
+			best = c
+		}
+	}
+	var edge []*Fragment
+	for _, c := range blocks {
+		if first && c.Y < best.Y+fragEps || !first && c.Y+c.H > best.Y+best.H-fragEps {
+			edge = append(edge, c)
+		}
+	}
+	return edge
 }
 
 // edgeLeaf returns the box at the very start or end of a box, the last or
@@ -907,6 +1135,75 @@ type sliceEnv struct {
 	// pages are the fragmentainers of the strip, by start, so a float can be
 	// placed on the one its top falls in.
 	pages []pageRange
+	// cols and col place absolutely positioned boxes in columns: cols is
+	// the column space of the strip and col the index of the column being
+	// cut. inAbs says top and lo are already column-space offsets, inside
+	// an absolutely positioned box.
+	cols  *colSpace
+	col   int
+	inAbs bool
+	// clip is the column-space offset where a box that clips its overflow
+	// ends, which the absolutely positioned boxes below it do not pass;
+	// clipped says there is one.
+	clip    float64
+	clipped bool
+}
+
+// colSpace is the block axis of a run of columns laid end to end, each as
+// tall as it is, with nothing between them and no part of a column left
+// unused: the space an absolutely positioned box is placed in when its
+// containing block breaks across the columns (CSS Fragmentation 3 section
+// 5.1: a fragmentainer that is broken is filled to its end by the box).
+type colSpace struct {
+	cuts []Cut
+	// base[i] is the offset where column i starts in the column space and
+	// base[len(cuts)] where the last ends.
+	base []float64
+	// holds memoizes hasAbs: whether an absolutely positioned box lies in a
+	// fragment's subtree.
+	holds map[*Fragment]bool
+}
+
+// hasAbs reports whether an absolutely positioned box lies below f, looking
+// no deeper than maxDepth.
+func (cs *colSpace) hasAbs(f *Fragment, maxDepth int) bool {
+	if v, ok := cs.holds[f]; ok {
+		return v
+	}
+	v := false
+	if maxDepth > 0 {
+		for _, c := range f.Children {
+			if c.Kind != FragBox || c.Box == nil {
+				continue
+			}
+			if c.Box.Style.Position == PositionAbsolute || cs.hasAbs(c, maxDepth-1) {
+				v = true
+				break
+			}
+		}
+	}
+	if cs.holds == nil {
+		cs.holds = make(map[*Fragment]bool)
+	}
+	cs.holds[f] = v
+	return v
+}
+
+func newColSpace(cuts []Cut, size func(i int) float64) *colSpace {
+	cs := &colSpace{cuts: cuts, base: make([]float64, len(cuts)+1)}
+	for i := range cuts {
+		cs.base[i+1] = cs.base[i] + math.Max(size(i), 1)
+	}
+	return cs
+}
+
+// at converts a strip offset into the column space.
+func (cs *colSpace) at(y float64) float64 {
+	j := sort.Search(len(cs.cuts), func(i int) bool { return cs.cuts[i].Start > y+fragEps }) - 1
+	if j < 0 {
+		j = 0
+	}
+	return cs.base[j] + y - cs.cuts[j].Start
 }
 
 // pageRange is where a fragmentainer of a strip starts and the end of the
@@ -1364,6 +1661,18 @@ func (fr *Fragmenter) balanceFrom(start float64, n int, limit float64, rulesFirs
 		}
 		return fr.stretchPastPushed(lo*unit, n, limit)
 	}
+	// Forced breaks alone make more columns than there are: the columns are
+	// as tall as the tallest stretch between forced breaks (CSS Multi-column
+	// 1 section 7: the overflow columns are as tall as the others).
+	if cuts := fr.sliceFrom(start, func(int) float64 { return math.Inf(1) }, maxColumns); len(cuts) > n {
+		h := 0.0
+		for _, c := range cuts {
+			h = math.Max(h, c.End-c.Start)
+		}
+		if h > 0 {
+			return math.Min(h, limit)
+		}
+	}
 	return math.Min(hiU*unit, limit)
 }
 
@@ -1430,6 +1739,7 @@ func ApplyCuts(root *Fragment, cuts []Cut, size func(i int) float64, maxDepth in
 // boxes at the break; observed in browsers).
 func applyCuts(root *Fragment, cuts []Cut, size func(i int) float64, maxDepth int, stretch bool) [][]*Fragment {
 	out := make([][]*Fragment, len(cuts))
+	cs := newColSpace(cuts, size)
 	for i, c := range cuts {
 		hi := math.Inf(1)
 		if i+1 < len(cuts) {
@@ -1448,34 +1758,42 @@ func applyCuts(root *Fragment, cuts []Cut, size func(i int) float64, maxDepth in
 			// Fragmentation 3 section 5.1; observed in browsers).
 			fill = c.End
 		}
-		out[i] = sliceChildren(root, 0, lo, hi, fill, maxDepth, 0, FragmentColumns)
+		out[i], _ = sliceChildrenGrow(root, 0, lo, hi, fill, maxDepth, 0, FragmentColumns, nil, sliceEnv{cols: cs, col: i})
 	}
 	return out
 }
 
-// sliceChildren returns the children of f clipped to the window [lo, hi) of
-// the strip, positioned relative to the top of the clipped f. top is the
-// strip offset of f's top.
-func sliceChildren(f *Fragment, top, lo, hi, fill float64, maxDepth, depth int, kind FragmentationKind) []*Fragment {
-	out, _ := sliceChildrenGrow(f, top, lo, hi, fill, maxDepth, depth, kind, nil, sliceEnv{})
-	return out
-}
-
-// sliceChildrenGrow is sliceChildren that also returns how far the content
+// sliceChildrenGrow returns the children of f clipped to the window [lo, hi)
+// of the strip, positioned relative to the top of the clipped f, and how far the content
 // grew because repeated table headers were drawn above it; boxes after the
 // header move down by that much and the pieces that contain it grow.
 func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth int, kind FragmentationKind, ends []float64, carry sliceEnv) ([]*Fragment, float64) {
 	var out []*Fragment
 	cloneTop := math.Max(top, lo)
 	acc := 0.0
+	if carry.cols != nil && f.Box != nil && f.Box.Style.OverflowY != OverflowVisible {
+		// What a box that clips its overflow holds is cut off at its end,
+		// absolutely positioned boxes included.
+		e := top + f.H
+		if !carry.inAbs {
+			e = carry.cols.at(top+f.H-2*fragEps) + 2*fragEps
+		}
+		if !carry.clipped || e < carry.clip {
+			carry.clip, carry.clipped = e, true
+		}
+	}
 	kids, sorted := f.Children, false
 	if len(kids) >= childIndexMin {
 		// A long list is cut once per fragmentainer: skip the children that
 		// ended well above this one, and stop at the first that starts below
 		// it, instead of looking at every child every time.
-		ix := f.childIndex(maxDepth)
-		start := sort.Search(len(kids), func(i int) bool { return top+ix.reach[i] >= lo-fragEps })
-		kids, sorted = kids[start:], ix.sorted
+		if ix := f.childIndex(maxDepth); carry.cols == nil || !ix.hasAbs {
+			// Absolutely positioned children of columns are placed by
+			// column space, not by where the strip has them, so a box
+			// with such children is always walked whole.
+			start := sort.Search(len(kids), func(i int) bool { return top+ix.reach[i] >= lo-fragEps })
+			kids, sorted = kids[start:], ix.sorted
+		}
 	}
 	for _, c := range kids {
 		ct := top + c.Y
@@ -1483,6 +1801,16 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 			break
 		}
 		cb := ct + c.H
+		if carry.cols != nil && c.Kind == FragBox && c.Box != nil && c.Box.Style.Position == PositionAbsolute && depth < maxDepth && (c.H > 0 || carry.cols.hasAbs(c, maxDepth-depth)) {
+			// An absolutely positioned box keeps its offset from the
+			// containing block in the column space, so it lands in the
+			// column that offset falls in whatever the in-flow breaks left
+			// unused above it (CSS Position 3 section 3.1).
+			if p := sliceAbs(c, f.H, top, cloneTop, fill, maxDepth, depth, kind, ends, carry); p != nil {
+				out = append(out, p)
+			}
+			continue
+		}
 		in := ct >= lo-fragEps && ct < hi-fragEps
 		if kind == FragmentPages && c.Kind == FragBox && c.Box != nil && (c.Box.Style.Position == PositionFixed || carry.hoisted[c]) {
 			continue // fixed boxes repeat on every page and the page layer places positioned ones
@@ -1490,7 +1818,7 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 		if !in && ct < lo-fragEps && cb <= lo+fragEps && ct < hi-fragEps &&
 			c.Kind == FragBox && c.Box != nil &&
 			(!c.Box.OutOfFlow || c.Box.Style.Position == PositionAbsolute) && depth < maxDepth && !isMonolithicIn(c, kind) && ct+subtreeReach(c, maxDepth) > lo+fragEps &&
-			(cb < lo-fragEps || cb <= lo+fragEps && cb >= lo-fragEps && hasFloatBelow(c, lo-ct)) {
+			(cb < lo-fragEps || cb <= lo+fragEps && cb >= lo-fragEps && (kind == FragmentColumns || hasFloatBelow(c, lo-ct))) {
 			// The box ended on an earlier page but something of it hangs
 			// below its end: that carries on here without the box itself
 			// (CSS Fragmentation 3 section 4.1, overflow; observed in
@@ -1506,6 +1834,29 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 			}
 			out = append(out, g)
 			continue
+		}
+		if carry.cols != nil && c.Kind == FragBox && c.Box != nil && c.Box.Style.Position != PositionAbsolute && depth < maxDepth &&
+			(c.H <= 0 && len(c.Children) > 0 || cb <= lo+fragEps || ct >= hi-fragEps) && (c.H <= 0 || carry.cols.hasAbs(c, maxDepth-depth)) {
+			// A box that does not reach this column still stands in it for
+			// the absolutely positioned boxes below it that do: it has no
+			// extent here and paints nothing.
+			g := new(Fragment)
+			*g = *c
+			c.shared = true
+			g.Y, g.H, g.contH, g.padT = math.Max(math.Min(ct, hi), lo)-cloneTop+acc, 0, 0, 0
+			g.Resumed, g.Continued, g.ghost = true, false, true
+			g.Children, _ = sliceChildrenGrow(c, ct, lo, hi, fill, maxDepth, depth+1, kind, ends, carry)
+			if len(g.Children) > 0 {
+				for _, k := range g.Children {
+					k.parent = g
+				}
+				out = append(out, g)
+				continue
+			}
+			if ct < lo-fragEps || ct >= hi-fragEps || c.H > 0 || carry.cols.hasAbs(c, maxDepth-depth) {
+				continue
+			}
+			// An empty box in this column shows as it is.
 		}
 		floatPiece := c.Kind == FragBox && c.Box != nil && c.Box.Style.Float != FloatNone && c.Box.Style.Position != PositionAbsolute
 		if floatPiece && kind == FragmentColumns && c.H <= fill-math.Max(lo, 0)+fragEps {
@@ -1812,6 +2163,8 @@ type childIndex struct {
 	// with its index and given other children fails the check in childIndex
 	// and gets a new one.
 	first *Fragment
+	// hasAbs is set when a child is absolutely positioned.
+	hasAbs bool
 }
 
 // childIndex returns the index of f's children, built on first use. The
@@ -1830,6 +2183,9 @@ func (f *Fragment) childIndex(maxDepth int) *childIndex {
 		}
 		r = math.Max(r, c.Y+reach)
 		ix.reach[i] = r
+		if c.Kind == FragBox && c.Box != nil && c.Box.Style.Position == PositionAbsolute {
+			ix.hasAbs = true
+		}
 		if i > 0 && c.Y < f.Children[i-1].Y {
 			ix.sorted = false
 		}
@@ -1861,4 +2217,155 @@ func hasAtomic(line *Fragment) bool {
 		}
 	}
 	return false
+}
+
+// sliceAbs returns the piece of the absolutely positioned box c that shows in
+// the column carry.col, or nil. top is the strip offset of c's parent (its
+// containing block) and cloneTop the strip offset where that parent's piece
+// in this column starts. The box is placed in the column space at the offset
+// its parent starts in plus its own, and cut by the columns' extents.
+func sliceAbs(c *Fragment, parentH, top, cloneTop, fill float64, maxDepth, depth int, kind FragmentationKind, ends []float64, carry sliceEnv) *Fragment {
+	cs := carry.cols
+	at, end := absSpan(c, parentH, top, cs, carry.inAbs)
+	if carry.clipped && end > carry.clip {
+		end = math.Max(carry.clip, at)
+	}
+	lo, hi := cs.base[carry.col], cs.base[carry.col+1]
+	if carry.col+1 == len(cs.cuts) {
+		hi = math.Inf(1) // what the last column holds runs on below it
+	}
+	if c.H <= 0 || end <= lo+fragEps && at < hi && cs.hasAbs(c, maxDepth-depth) {
+		// A box with no extent, or one that ended in an earlier column,
+		// stands in each column that holds an absolutely positioned box
+		// below it.
+		g := new(Fragment)
+		*g = *c
+		c.shared = true
+		g.Y, g.H, g.contH, g.padT = math.Max(math.Min(at, hi), lo)-absParentTop(top, lo, hi, cs, carry), 0, 0, 0
+		g.Resumed, g.Continued, g.ghost = at < lo, false, true
+		env := carry
+		env.inAbs = true
+		g.Children, _ = sliceChildrenGrow(c, at, lo, hi, math.Min(hi, cs.base[carry.col+1]), maxDepth, depth+1, kind, ends, env)
+		if len(g.Children) == 0 {
+			return nil
+		}
+		for _, k := range g.Children {
+			k.parent = g
+		}
+		return g
+	}
+	if end <= lo+fragEps && !(carry.col == 0 && end <= lo+fragEps && at < hi) || at >= hi-fragEps {
+		return nil
+	}
+	parentTop := absParentTop(top, lo, hi, cs, carry)
+	p := new(Fragment)
+	*p = *c
+	c.shared = true
+	pt, pb := math.Max(at, lo), math.Min(end, hi)
+	p.Y = pt - parentTop
+	p.H = pb - pt
+	p.Continued = end > hi+fragEps
+	if p.Continued {
+		p.H = math.Max(lo+(cs.base[carry.col+1]-lo)-pt, p.H)
+	}
+	p.Resumed = at < lo-fragEps
+	if p.Resumed {
+		p.padT, p.capT = 0, 0
+	}
+	if p.Continued {
+		p.capB = 0
+	}
+	p.contH = math.Max(0, p.H-p.padT)
+	env := carry
+	env.inAbs = true
+	p.Children, _ = sliceChildrenGrow(c, at, lo, hi, math.Min(hi, cs.base[carry.col+1]), maxDepth, depth+1, kind, ends, env)
+	for _, k := range p.Children {
+		k.parent = p
+	}
+	return p
+}
+
+// absSpan is where the absolutely positioned box c, a child of a box that is
+// parentH tall and starts at strip offset top (a column-space offset when
+// inAbs), lies in the column space.
+func absSpan(c *Fragment, parentH, top float64, cs *colSpace, inAbs bool) (at, end float64) {
+	colTop := top
+	if !inAbs {
+		colTop = cs.at(top)
+	}
+	at = colTop + c.Y
+	if st := c.Box.Style; st.Inset[EdgeTop].Kind == LengthAuto && st.Inset[EdgeBottom].Kind != LengthAuto {
+		// A box placed from the bottom edge keeps its distance from where
+		// the containing block ends in the column space.
+		colEnd := top + parentH
+		if !inAbs {
+			colEnd = cs.at(top+parentH-2*fragEps) + 2*fragEps
+		}
+		at = colEnd - (parentH - c.Y - c.H) - c.H
+	}
+	return at, at + c.H
+}
+
+// absReach returns how far below the top of the column space the absolutely
+// positioned boxes of a strip reach, which may be past the columns the
+// in-flow content fills: boxes that start in or past an overflow column make
+// columns of their own. The walk is bounded by maxDepth.
+func absReach(root *Fragment, cs *colSpace, maxDepth int) float64 {
+	type item struct {
+		f     *Fragment
+		top   float64
+		inAbs bool
+		depth int
+		clip  float64
+	}
+	reach := 0.0
+	stack := []item{{root, 0, false, 0, math.Inf(1)}}
+	for len(stack) > 0 {
+		it := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if it.depth >= maxDepth {
+			continue
+		}
+		clip := it.clip
+		if st := it.f.Box; st != nil && st.Style.OverflowY != OverflowVisible {
+			e := it.top + it.f.H
+			if !it.inAbs {
+				e = cs.at(it.top+it.f.H-2*fragEps) + 2*fragEps
+			}
+			clip = math.Min(clip, e)
+		}
+		for _, c := range it.f.Children {
+			if c.Kind != FragBox || c.Box == nil {
+				continue
+			}
+			if c.Box.Style.Position == PositionAbsolute {
+				at, end := absSpan(c, it.f.H, it.top, cs, it.inAbs)
+				if c.H > 0 {
+					reach = math.Max(reach, math.Min(end, math.Max(clip, at)))
+				}
+				stack = append(stack, item{c, at, true, it.depth + 1, clip})
+				continue
+			}
+			stack = append(stack, item{c, it.top + c.Y, it.inAbs, it.depth + 1, clip})
+		}
+	}
+	return reach
+}
+
+// absParentTop is the column-space offset where the piece of an absolutely
+// positioned box's parent starts in the column that starts at lo.
+func absParentTop(top, lo, hi float64, cs *colSpace, carry sliceEnv) float64 {
+	if carry.inAbs {
+		return math.Min(math.Max(top, lo), hi)
+	}
+	// The parent's piece starts at the column's top when the parent starts
+	// before or after the column's share of the strip.
+	s0, s1 := cs.cuts[carry.col].Start, math.Inf(1)
+	if carry.col+1 < len(cs.cuts) {
+		s1 = cs.cuts[carry.col+1].Start
+	}
+	if top >= s0-fragEps && top < s1-fragEps {
+		return lo + math.Max(top-s0, 0)
+	}
+	return lo
 }

@@ -342,7 +342,7 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 		out := c.layoutBlock(seg, flowIn{bfc: &bfcState{}, cbX: 0, cbW: g.w, cbH: 0, hasFixedW: true, fixedW: g.w, dir: dir, forceNewBFC: true})
 		c.inCols--
 		root := out.frag
-		if len(root.Children) == 0 || root.H <= 0 && !hasAbsEntries(c, before) {
+		if len(root.Children) == 0 || root.H <= 0 && !hasAbsEntries(c, before) && flowReach(root, c.lim.MaxBoxDepth) <= 0 && !new(colSpace).hasAbs(root, c.lim.MaxBoxDepth) {
 			continue
 		}
 		fr := CollectBreaks(root, FragmentColumns, c.lim.MaxBoxDepth)
@@ -350,14 +350,12 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 		if r := subtreeReach(root, c.lim.MaxBoxDepth); r > fr.length+fragEps && i == lastStrip {
 			boxFrag.overReach = y + r
 		}
-		if hinted {
-			// The in-flow content of a box with a set height runs on past its
-			// end, into the columns the outer container gives next (CSS
-			// Fragmentation 3 section 4.1: fragmentation continues until the
-			// content is laid out).
-			if r := subtreeReach(root, c.lim.MaxBoxDepth); r > fr.length {
-				fr.length = r
-			}
+		// The in-flow content of a box with a set height runs on past its end,
+		// into the columns that follow, overflow columns included (CSS
+		// Fragmentation 3 section 4.1: fragmentation continues until the
+		// content is laid out).
+		if r := flowReach(root, c.lim.MaxBoxDepth); r > fr.length {
+			fr.length = r
 		}
 		// The margin below the last child sits at the end of the last column,
 		// where a margin next to a fragmentainer edge is truncated (CSS
@@ -407,10 +405,15 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 			// container's own height ends (CSS Multi-column 2 section 3).
 			h = st.ColumnHeight
 		}
-		cuts := fr.Slice(func(int) float64 { return h }, maxColumns)
+		cuts, fr2 := fr.SliceConsumed(func(int) float64 { return h }, maxColumns)
+		if fr2 != fr {
+			// Boxes with a set height that a break cut early left less of it
+			// for the columns after.
+			fr, root = fr2, fr2.root
+		}
 		perRow := len(cuts) // columns on one row; one row unless the page makes more
 		rowH := []float64{h}
-		if final && st.ColumnWrap == ColumnWrapWrap {
+		if final && (st.ColumnWrap == ColumnWrapWrap || st.ColumnWrap == ColumnWrapAuto && st.ColumnHeightSet) {
 			// Rows of g.n columns, a row gap apart (CSS Multi-column 2
 			// section 4).
 			if rg := st.Flex.RowGap; rg.Kind != LengthAuto {
@@ -479,6 +482,21 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 			res.retry = true
 			return res
 		}
+		if !breakRows && !wrapRows && len(cuts) < maxColumns {
+			// Absolutely positioned boxes placed past the last column make
+			// columns of their own (CSS Multi-column 1 section 5.1).
+			cs := newColSpace(cuts, heightOf)
+			if r := absReach(root, cs, c.lim.MaxBoxDepth); r > cs.base[len(cuts)]+fragEps {
+				// These columns hold no in-flow content, so they start well past the
+				// end of the strip.
+				end := math.Max(cuts[len(cuts)-1].End, fr.length) + 1e6
+				for len(cuts) < maxColumns && r > cs.base[len(cuts)]+fragEps {
+					cs.base = append(cs.base, cs.base[len(cuts)]+math.Max(h, 1))
+					cuts = append(cuts, Cut{Start: end, End: end})
+				}
+				perRow = len(cuts)
+			}
+		}
 		pieces := applyCuts(root, cuts, heightOf, c.lim.MaxBoxDepth, definite || hinted)
 		rowTop := make([]float64, len(rowH))
 		yy := y
@@ -486,7 +504,7 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 			rowTop[i] = yy
 			yy += rowH[i] + rowGap
 		}
-		c.retargetPending(before, root, boxFrag, cuts, g, e, contentW, rowTop, perRow, dir)
+		c.retargetPending(before, root, boxFrag, cuts, g, e, contentW, rowTop, perRow, h, dir)
 		for k := range cuts {
 			ch := heightOf(k)
 			col := &Fragment{Kind: FragColumn, Box: b, Node: NoNode, W: g.w, H: ch}
@@ -538,7 +556,7 @@ func hasAbsEntries(c *layoutCtx, before []int) bool {
 // waiting for a containing block outside the container onto the container:
 // their static position becomes the place in the column their strip offset
 // falls in.
-func (c *layoutCtx) retargetPending(before []int, root, holder *Fragment, cuts []Cut, g colGeom, e *edgeSet, contentW float64, rowTop []float64, perRow int, dir Direction) {
+func (c *layoutCtx) retargetPending(before []int, root, holder *Fragment, cuts []Cut, g colGeom, e *edgeSet, contentW float64, rowTop []float64, perRow int, colH float64, dir Direction) {
 	for li := range c.pend {
 		if li >= len(before) {
 			continue
@@ -553,6 +571,12 @@ func (c *layoutCtx) retargetPending(before []int, root, holder *Fragment, cuts [
 				if sy >= cuts[j].Start-fragEps {
 					ci = j
 				}
+			}
+			if ci > 0 && sy < cuts[ci].Start+fragEps && cuts[ci-1].End-cuts[ci-1].Start < colH-fragEps {
+				// A box whose static position is a break that ended its
+				// column early stays at the end of that column: only what
+				// follows moves on (CSS Fragmentation 3 section 4.4).
+				ci--
 			}
 			off := round64(float64(ci%perRow) * g.stride)
 			colX := off
@@ -746,4 +770,24 @@ func roomFor(n, root *Fragment, cuts []Cut, heightOf func(int) float64, old mcHi
 		return old, true
 	}
 	return mcHint{first: first, rest: rest}, true
+}
+
+// flowReach is how far the content of a strip extends below its top edge,
+// overflow of boxes with a set height included. A box with no extent of its
+// own and nothing visible below it reaches nowhere, so an empty positioned
+// box sitting far below does not make columns of its own.
+func flowReach(f *Fragment, maxDepth int) float64 {
+	r := math.Max(f.H, 0)
+	if maxDepth <= 0 || f.Box != nil && f.Box.Style.OverflowY != OverflowVisible {
+		return r
+	}
+	for _, c := range f.Children {
+		if c.Kind != FragBox && c.Kind != FragLine || c.Box != nil && c.Box.Style.Position == PositionFixed {
+			continue
+		}
+		if cr := flowReach(c, maxDepth-1); cr > 0 {
+			r = math.Max(r, c.Y+cr)
+		}
+	}
+	return r
 }

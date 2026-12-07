@@ -187,10 +187,10 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 	st := b.Style
 	isRoot := b == c.p.rootBox
 	bfcRoot := isBFCRoot(b, isRoot) || in.forceNewBFC
-	e := resolveEdges(st, in.pct())
+	e := resolveEdges(st, in.pctE())
 	c.tableCellEdges(b, &e)
 
-	key := cacheKey{cbW: in.cbW, cbH: in.cbH, cbHDef: in.cbHDef, fixedW: in.fixedW, fixedH: in.fixedH, hasFixedW: in.hasFixedW, hasFixedH: in.hasFixedH, shrink: in.shrink, indef: in.cbWIndef, strut: in.strut, dir: in.dir, pctW: in.pct(), bars: bars, autoH: in.autoH, first: in.first, trim: in.trim, sub: c.subSig(b), wa: parentWebkit(b), hg: c.hintGen}
+	key := cacheKey{cbW: in.cbW, cbH: in.cbH, cbHDef: in.cbHDef, fixedW: in.fixedW, fixedH: in.fixedH, hasFixedW: in.hasFixedW, hasFixedH: in.hasFixedH, shrink: in.shrink, indef: in.cbWIndef, strut: in.strut, dir: in.dir, pctW: in.pct(), pctE: in.pctE(), bars: bars, autoH: in.autoH, first: in.first, trim: in.trim, sub: c.subSig(b), wa: parentWebkit(b), hg: c.hintGen}
 	if in.hasPrevLine {
 		key.hasPrev, key.prevRel = true, in.y-in.prevLine
 	}
@@ -970,6 +970,11 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 		cb := Rect{e.bl + room.l, e.bt, math.Max(0, bw-e.bl-e.br-room.l-room.r), math.Max(0, bh-e.bt-e.bb-room.bottom)}
 		if isRoot {
 			cb = Rect{c.vl - bx, -by, c.vw, c.vh}
+			if c.frame.Vertical() {
+				// The root is laid out in the frame of its writing mode, whose
+				// lines run along the viewport's height (section 8.1).
+				cb = Rect{-bx, -by, c.vh, c.vw}
+			}
 		}
 		// The level stays on the stack while its boxes are placed: a fixed
 		// box inside one of them belongs to the nearest level that contains

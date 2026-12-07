@@ -104,13 +104,16 @@ type Page struct {
 	// islandVP says a box of the other axis took its room from the viewport,
 	// so a resize has to lay such boxes out again.
 	islandVP bool
-	boxOf    []*Box
-	rebuilds []*Box
-	limits   Limits
-	fonts    *fontSet
-	ts       *textState
-	root     *Fragment
-	bag      diagBag
+	// islandStack is the working stack of markIslandsBelow, kept so an edit
+	// that changes an ancestor's size limit allocates nothing.
+	islandStack []*Box
+	boxOf       []*Box
+	rebuilds    []*Box
+	limits      Limits
+	fonts       *fontSet
+	ts          *textState
+	root        *Fragment
+	bag         diagBag
 	// fetched holds the resolver's answers for the loaded document; see fetch.
 	fetched      map[string]fetchResult
 	fetchedBytes int

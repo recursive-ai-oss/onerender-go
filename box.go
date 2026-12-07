@@ -248,7 +248,30 @@ func (p *Page) rootStyle() *Style {
 		}
 	}
 	c.Float, c.Position = FloatNone, PositionStatic
+	// The principal writing mode is the first body child's, not the root's
+	// own: only the used values of the root change, so what inherits from its
+	// computed values is untouched (CSS Writing Modes 4 section 8).
+	// Size, layout, paint or style containment on the root or on the body
+	// stops the propagation (CSS Containment 2, the contain property).
+	const stops = ContainSize | ContainLayout | ContainPaint | ContainStyle
+	if bn := p.rootBodyChild(); bn != NoNode && st.Contain&stops == 0 {
+		if bs := p.tree.nodes[bn].style; bs != nil && bs.Contain&stops == 0 {
+			c.WritingMode, c.Direction, c.TextOrientation = bs.WritingMode, bs.Direction, bs.TextOrientation
+		}
+	}
 	return &c
+}
+
+// rootBodyChild returns the first body element child of the root element, or
+// NoNode.
+func (p *Page) rootBodyChild() NodeID {
+	t := p.tree
+	for c := t.FirstChild(t.root); c != NoNode; c = t.NextSibling(c) {
+		if t.Kind(c) == NodeElement && t.Tag(c) == "body" {
+			return c
+		}
+	}
+	return NoNode
 }
 
 // noteDirty records what a dirty styled node needs: an in-place restyle of
@@ -278,6 +301,10 @@ func (p *Page) noteDirty(id NodeID, f uint8) {
 		}
 	}
 	if f&(dirtyStyle|dirtyAttrs) != 0 {
+		if n.tag == "body" && id != t.root && t.Parent(id) == t.root {
+			// The root takes its writing mode and direction from the body.
+			defer p.noteDirty(t.root, dirtyStyle)
+		}
 		if box != nil && id == t.root {
 			ns := p.rootStyle()
 			if !styleEq(box.Style, ns) {
@@ -302,8 +329,12 @@ func (p *Page) noteDirty(id NodeID, f uint8) {
 				// The children of a grid or flex container are blockified items.
 				p.queueRebuild(box)
 			}
+			oldStyle := box.Style
 			box.Style = n.style
 			box.markDirty()
+			if orthogonalLimitChanged(oldStyle, n.style) {
+				p.markIslandsBelow(box)
+			}
 			// Text boxes and anonymous boxes below take their style from this
 			// one (CSS 2.2 section 9.2.1.1, and section 6.2 for inheritance),
 			// so they are made again.
@@ -683,7 +714,7 @@ func (p *Page) buildChildren(a *Box) {
 		} else if cn.tag == "br" && st.Display == DisplayInline {
 			kind = BoxBreak
 		}
-		if cn.tag == "embed" || cn.tag == "audio" && !p.hasAttr(cid, "controls") {
+		if cn.tag == "embed" && !p.embeddedImage(cid) || cn.tag == "audio" && !p.hasAttr(cid, "controls") {
 			p.dropBoxes(cid)
 			continue
 		}

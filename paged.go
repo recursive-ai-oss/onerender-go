@@ -848,7 +848,7 @@ func (pg *paginator) run() {
 		sh.Children = nil
 		if !pc.blank {
 			var grow float64
-			sh.Children, grow = sliceChildrenGrow(pc.strip, 0, pc.cut.Start, pc.cut.End, pc.cut.Start+pg.blockSize(pc.pb.Area), p.limits.MaxBoxDepth, 0, FragmentPages, cutEnds[:i], sliceEnv{pc.cut.Carry, pc.cut.CarryOut, pg.absOf[pc.strip].set(), ranges[pc.strip]})
+			sh.Children, grow = sliceChildrenGrow(pc.strip, 0, pc.cut.Start, pc.cut.End, pc.cut.Start+pg.blockSize(pc.pb.Area), p.limits.MaxBoxDepth, 0, FragmentPages, cutEnds[:i], sliceEnv{in: pc.cut.Carry, out: pc.cut.CarryOut, hoisted: pg.absOf[pc.strip].set(), pages: ranges[pc.strip]})
 			sh.H = math.Max(0, math.Min(pc.cut.End, pc.strip.H)-pc.cut.Start) + grow
 			sh.Continued = pc.cut.End < pc.strip.H-fragEps
 			sh.Resumed = pc.cut.Start > fragEps

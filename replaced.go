@@ -3,7 +3,6 @@ package onerender
 import (
 	"encoding/base64"
 	"math"
-	"strconv"
 
 	"recursiveai.org/go/oneimage"
 )
@@ -88,28 +87,23 @@ func (p *Page) resource(u string) (data []byte, mime string, ok bool) {
 	return nil, "", false
 }
 
-// imageSize returns the natural size of an image file in CSS px.
-func imageSize(data []byte, mime string, stored bool) (w, h float64, ok bool) {
+// imageNatural returns the natural dimensions of an image file in CSS px.
+func imageNatural(data []byte, mime string, stored bool) (naturalDims, bool) {
 	if len(data) > 0 && (mime == "image/svg+xml" || svgLike(data)) {
-		if w, h, ok = svgSize(data); !ok {
-			// With no width, height or viewBox the image takes the default
-			// object size (CSS Images 3 section 5.1).
-			return 300, 150, true
-		}
-		return w, h, true
+		return svgNatural(data), true
 	}
 	info, err := oneimage.IdentifyBytes(data)
 	if err != nil || info.Width <= 0 || info.Height <= 0 {
-		return 0, 0, false
+		return naturalDims{}, false
 	}
-	w, h = float64(info.Width), float64(info.Height)
+	w, h := float64(info.Width), float64(info.Height)
 	// The natural size is the upright one unless image-orientation: none
 	// asks for the stored pixels (CSS Images 3 section 5.2): the Exif
 	// orientations 5 to 8 turn the image a quarter.
 	if o := info.Metadata.EffectiveOrientation(); !stored && o >= 5 && o <= 8 {
 		w, h = h, w
 	}
-	return w, h, true
+	return rasterNatural(w, h), true
 }
 
 func svgLike(d []byte) bool {
@@ -126,126 +120,6 @@ func svgLike(d []byte) bool {
 	return false
 }
 
-// svgSize reads width, height and viewBox of the root svg element.
-func svgSize(d []byte) (w, h float64, ok bool) {
-	w, h, _, ok = svgDims(d)
-	return
-}
-
-// svgRatioOnly reports whether an svg document has no natural size, only the
-// ratio of its viewBox: its width and height are percentages, which are not a
-// natural size (CSS Images 3 section 5.1; SVG 2 section 8.2).
-func svgRatioOnly(d []byte) (ratio float64, ok bool) {
-	w, h, pct, _ := svgDims(d)
-	if !pct || w <= 0 || h <= 0 {
-		return 0, false
-	}
-	return w / h, true
-}
-
-// svgDims reads the root svg element's size. With no absolute width or
-// height, w and h are the viewBox's and pct says a percentage was given.
-func svgDims(d []byte) (w, h float64, pct, ok bool) {
-	s := string(d)
-	i := indexOf(s, "<svg")
-	if i < 0 {
-		return 0, 0, false, false
-	}
-	j := i
-	for j < len(s) && s[j] != '>' {
-		j++
-	}
-	tag := s[i:j]
-	attr := func(name string) (string, bool) {
-		k := 0
-		for {
-			p := indexOf(tag[k:], name)
-			if p < 0 {
-				return "", false
-			}
-			p += k
-			k = p + len(name)
-			if p > 0 && tag[p-1] != ' ' && tag[p-1] != '\n' && tag[p-1] != '\t' {
-				continue
-			}
-			q := k
-			for q < len(tag) && (tag[q] == ' ') {
-				q++
-			}
-			if q >= len(tag) || tag[q] != '=' {
-				continue
-			}
-			q++
-			for q < len(tag) && tag[q] == ' ' {
-				q++
-			}
-			if q >= len(tag) || (tag[q] != '"' && tag[q] != '\'') {
-				continue
-			}
-			quote := tag[q]
-			q++
-			e := q
-			for e < len(tag) && tag[e] != quote {
-				e++
-			}
-			return tag[q:e], true
-		}
-	}
-	num := func(v string) (float64, bool) {
-		l, ok := ParseLength(v)
-		if ok && l.Kind == LengthPx {
-			return l.Px, true
-		}
-		f, err := strconv.ParseFloat(trimSpace(v), 64)
-		return f, err == nil
-	}
-	var vw, vh float64
-	if vb, ok := attr("viewBox"); ok {
-		var nums [4]float64
-		n := 0
-		cur := ""
-		for _, r := range vb + " " {
-			if r == ' ' || r == ',' {
-				if cur != "" && n < 4 {
-					nums[n], _ = strconv.ParseFloat(cur, 64)
-					n++
-				}
-				cur = ""
-				continue
-			}
-			cur += string(r)
-		}
-		if n == 4 {
-			vw, vh = nums[2], nums[3]
-		}
-	}
-	if ws, ok := attr("width"); ok {
-		if ws != "" && ws[len(ws)-1] == '%' {
-			pct = true
-		} else if v, ok := num(ws); ok {
-			w = v
-		}
-	}
-	if hs, ok := attr("height"); ok {
-		if hs != "" && hs[len(hs)-1] == '%' {
-			pct = true
-		} else if v, ok := num(hs); ok {
-			h = v
-		}
-	}
-	if w != 0 || h != 0 {
-		pct = false
-	}
-	if w == 0 && h == 0 {
-		w, h = vw, vh
-	} else if w == 0 && vw > 0 && vh > 0 {
-		w = h * vw / vh
-	} else if h == 0 && vw > 0 && vh > 0 {
-		h = w * vh / vw
-	}
-	return w, h, pct, w > 0 || h > 0
-}
-
 func indexOf(s, sub string) int {
 	for i := 0; i+len(sub) <= len(s); i++ {
 		if s[i:i+len(sub)] == sub {
@@ -258,16 +132,42 @@ func indexOf(s, sub string) int {
 func (c *layoutCtx) replacedIntrinsicWidth(b *Box) float64 {
 	info := c.replacedInfo(b)
 	st := b.Style
-	if st.Width.Kind == LengthPx {
-		return contentFromSpecified(st.Width.Px, st, edgeSetNoPercent(st).bpH())
+	w, h := c.p.replacedSpecified(b, c.frame.Vertical())
+	if w.Kind == LengthPx {
+		return contentFromSpecified(w.Px, st, edgeSetNoPercent(st).bpH())
 	}
 	if info.hasW {
 		return info.w
 	}
-	if st.Height.Kind == LengthPx && info.ratio > 0 {
-		return contentFromSpecified(st.Height.Px, st, edgeSetNoPercent(st).bpV()) * info.ratio
+	ratio := info.ratio
+	if st.AspectRatio > 0 && (ratio == 0 || !st.AspectAuto) {
+		ratio = st.AspectRatio
+	}
+	switch {
+	case h.Kind == LengthPx && ratio > 0:
+		return contentFromSpecified(h.Px, st, edgeSetNoPercent(st).bpV()) * ratio
+	case info.hasH && ratio > 0:
+		return info.h * ratio
+	case ratio > 0:
+		// A ratio and no natural width contributes nothing, unless a
+		// percentage width stands in for it: then the default object width
+		// does (CSS Sizing 3 section 5.2.2).
+		if w.HasPercent() {
+			return 300
+		}
+		return 0
+	case !info.broken:
+		// No natural width and no ratio: the default object size (CSS 2.2
+		// section 10.3.2).
+		return 300
 	}
 	return 0
+}
+
+// hidesSVGOverflow reports whether the box is an inline svg element that has
+// the default hidden overflow: no author rule left an axis visible.
+func (c *layoutCtx) hidesSVGOverflow(b *Box) bool {
+	return b.Node != NoNode && c.p.tree.nodes[b.Node].tag == "svg" && !b.Style.SVGOverflowShown
 }
 
 func (c *layoutCtx) replacedWidth(b *Box, e *edgeSet, in *flowIn) float64 {
@@ -343,8 +243,8 @@ func (c *layoutCtx) replacedSize(b *Box, e *edgeSet, cbW, cbH float64, cbHDef bo
 			w, h = 0, 0
 			if ratio > 0 && !info.broken {
 				// No natural size but a ratio: as wide as the containing block
-				// (CSS 2.2 section 10.3.2).
-				w = math.Max(cbW-bpH, 0)
+				// leaves room for, margins included (CSS 2.2 section 10.3.3).
+				w = math.Max(cbW-bpH-e.ml-e.mr, 0)
 				h = w / ratio
 			} else if !info.broken {
 				w, h = 300, 150
@@ -360,11 +260,30 @@ func (c *layoutCtx) replacedSize(b *Box, e *edgeSet, cbW, cbH float64, cbHDef bo
 	if v, ok := c.specifiedSizeW(st.MaxWidth, cbW, true); ok {
 		maxW = contentFromSpecified(v, st, bpH)
 	}
+	// A content keyword on a replaced element's height is its natural
+	// height (CSS Sizing 3 section 5.1: the intrinsic size of a replaced
+	// element is its natural size).
+	natH := func(l Length) (float64, bool) {
+		switch l.Kind {
+		case LengthMinContent, LengthMaxContent, LengthFitContent:
+			if info.hasH {
+				return info.h, true
+			}
+			if ratio > 0 && w > 0 {
+				return w / ratio, true
+			}
+		}
+		return 0, false
+	}
 	if v, ok := c.specifiedSize(st.MinHeight, cbH, cbHDef); ok {
 		minH = contentFromSpecified(v, st, bpV)
+	} else if v, ok := natH(st.MinHeight); ok {
+		minH = v
 	}
 	if v, ok := c.specifiedSize(st.MaxHeight, cbH, cbHDef); ok {
 		maxH = contentFromSpecified(v, st, bpV)
+	} else if v, ok := natH(st.MaxHeight); ok {
+		maxH = v
 	}
 	if maxW < minW {
 		maxW = minW
