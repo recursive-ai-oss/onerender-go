@@ -775,7 +775,7 @@ func (c *layoutCtx) shapePieces(ps []byte, s, e int, st *Style, levels []onefont
 		shapeRange(s, e)
 	}
 	if st.TextAutospace != 0 {
-		autospacePieces(ps, s, e, out[firstOut:], st.TextAutospace, size)
+		autospacePieces(ps, s, e, out[firstOut:], st.TextAutospace, size, !st.WritingMode.Vertical())
 	}
 	return out
 }

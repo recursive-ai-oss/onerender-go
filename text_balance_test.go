@@ -33,3 +33,15 @@ func TestGradientStopCalcEm(t *testing.T) {
 		t.Errorf("stop position = %+v, want 60px", l)
 	}
 }
+
+// The space between an ideograph and a letter belongs to the ideograph even
+// when the letter is in a neighbouring inline box (CSS Text 4 section 8.3).
+func TestAutospaceAcrossInlineBoxes(t *testing.T) {
+	w := func(mode string) float64 {
+		p := newTestPage(t, `<meta charset=utf-8><body style="margin:0;font:20px monospace;text-autospace:`+mode+`"><div><b id=a>永</b><i>abc</i></div>`, 800, 600)
+		return rectOf(t, p, "a").W
+	}
+	if d := w("normal") - w("no-autospace"); !near(d, 2.5) {
+		t.Errorf("the ideograph box grew by %v, want 2.5", d)
+	}
+}

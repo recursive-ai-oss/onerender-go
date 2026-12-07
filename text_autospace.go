@@ -68,14 +68,43 @@ func autospaceClass(r rune) uint8 {
 // non-ideographic letter or numeral to the pieces that shaped ps[s:e]. The
 // space belongs to the ideograph: after it when the other character follows,
 // before it when the other precedes, so that it falls between the two on the
-// line whatever the direction of either run (observed in browsers).
-func autospacePieces(ps []byte, s, e int, pieces []*piece, mode TextAutospace, size float64) {
+// line whatever the direction of either run (observed in browsers). With
+// neighbours, the text of an adjacent inline box counts as adjacent too; it is
+// off in vertical text, where the neighbour may be a combined upright cell.
+func autospacePieces(ps []byte, s, e int, pieces []*piece, mode TextAutospace, size float64, neighbours bool) {
 	if mode == 0 || len(pieces) == 0 {
 		return
 	}
 	add := float64(size * autospaceSize)
 	touched := map[*piece]bool{}
 	prevStart, prevClass := -1, uint8(0)
+	// The text of a neighbouring inline box counts as adjacent: the space
+	// belongs to the ideograph, so an ideograph at either end of this run
+	// takes it when a letter or numeral of the neighbour touches it.
+	wants := func(non uint8) bool {
+		return neighbours && (non == 2 && mode&AutospaceIdeographAlpha != 0 || non == 3 && mode&AutospaceIdeographNumeric != 0)
+	}
+	outside := func(o int, back bool) uint8 {
+		for o > 0 && back || o < len(ps) && !back {
+			var r rune
+			var n int
+			if back {
+				r, n = utf8.DecodeLastRune(ps[:o])
+				o -= n
+			} else {
+				r, n = utf8.DecodeRune(ps[o:])
+				o += n
+			}
+			if r == 0x200D || r >= 0x202A && r <= 0x202E || r >= 0x2066 && r <= 0x2069 {
+				continue
+			}
+			if unicode.In(r, unicode.Mn, unicode.Me, unicode.Mc) {
+				return 0
+			}
+			return autospaceClass(r)
+		}
+		return 0
+	}
 	for o := s; o < e; {
 		r, n := utf8.DecodeRune(ps[o:e])
 		if unicode.In(r, unicode.Mn, unicode.Me, unicode.Mc) && prevStart >= 0 || r == 0x200D {
@@ -83,6 +112,11 @@ func autospacePieces(ps []byte, s, e int, pieces []*piece, mode TextAutospace, s
 			continue
 		}
 		cl := autospaceClass(r)
+		if prevStart < 0 && cl == 1 && wants(outside(s, true)) {
+			if p := widenGlyph(pieces, o, add, false); p != nil {
+				touched[p] = true
+			}
+		}
 		if prevStart >= 0 && prevClass != 0 && cl != 0 && (prevClass == 1) != (cl == 1) {
 			non := cl
 			if prevClass != 1 {
@@ -102,6 +136,11 @@ func autospacePieces(ps []byte, s, e int, pieces []*piece, mode TextAutospace, s
 		}
 		prevStart, prevClass = o, cl
 		o += n
+	}
+	if prevClass == 1 && wants(outside(e, false)) {
+		if p := widenGlyph(pieces, prevStart, add, true); p != nil {
+			touched[p] = true
+		}
 	}
 	for p := range touched {
 		buildCuts(p)
