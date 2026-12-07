@@ -173,7 +173,9 @@ func isMonolithicIn(f *Fragment, kind FragmentationKind) bool {
 	scroll := func(o Overflow) bool {
 		return o != OverflowVisible && o != OverflowClip && (kind != FragmentPages || o != OverflowHidden)
 	}
-	if scroll(st.OverflowX) || scroll(st.OverflowY) {
+	// overflow does not apply to table rows and row groups (CSS 2.2 section
+	// 11.1.1), so they stay breakable whatever it says.
+	if d := st.Display; (scroll(st.OverflowX) || scroll(st.OverflowY)) && d != DisplayTableRow && !isTableRowGroup(d) {
 		return true
 	}
 	if st.isMulticol() {

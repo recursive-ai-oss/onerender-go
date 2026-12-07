@@ -575,6 +575,27 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 			spreadRows(rowH, rows, need-sum)
 		}
 	}
+	// A row group's specified height is a minimum for its rows, which share
+	// what they lack (observed in browsers; CSS Tables 3 section 4.1).
+	for gi := range m.groups {
+		g := &m.groups[gi]
+		if g.collapsed || g.box == nil || g.box.Style.Height.Kind != LengthPx {
+			continue
+		}
+		var rows []int
+		sum := 0.0
+		for r := g.r0; r < g.r1 && r < len(m.rows); r++ {
+			if !m.rows[r].collapsed {
+				rows = append(rows, r)
+				sum += rowH[r]
+			}
+		}
+		if len(rows) > 0 {
+			if need := g.box.Style.Height.Px - sV*float64(len(rows)-1); need > sum {
+				spreadRows(rowH, rows, need-sum)
+			}
+		}
+	}
 	// Table height.
 	liveRows := m.liveRows()
 	spaceV := 0.0

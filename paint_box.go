@@ -27,6 +27,10 @@ type boxGeom struct {
 	// shp is the shaped outline of a box with border-shape or corner-shape,
 	// nil for a plain box.
 	shp *shapeGeom
+	// cut is set for a box cut by a column or page that slices its
+	// decoration: the edge at the cut (start, end) paints no shadow.
+	cutStart, cutEnd     bool
+	blockStart, blockEnd Edge
 }
 
 // collapsedBorders reports whether a table, row group, row or column box
@@ -107,6 +111,7 @@ func (q *painter) geomOf(f *Fragment, x, y float64) boxGeom {
 		// collapses borders (CSS 2.2 section 17.6.1).
 		g.bw = [4]float64{}
 	}
+	sliceCut := false
 	if f.Kind == FragBox && (!st.BoxDecorationClone || f.carried) {
 		// A box cut by a page or column has no border where it was cut or
 		// where it resumes (box-decoration-break: slice, CSS Fragmentation 3
@@ -118,11 +123,30 @@ func (q *painter) geomOf(f *Fragment, x, y float64) boxGeom {
 		if f.Continued {
 			g.bw[be] = 0
 		}
+		sliceCut = f.Resumed || f.Continued
+		g.cutStart, g.cutEnd, g.blockStart, g.blockEnd = f.Resumed, f.Continued, bs, be
 	}
 	g.pb = Rect{g.bb.X + g.bw[EdgeLeft], g.bb.Y + g.bw[EdgeTop], g.bb.W - g.bw[EdgeLeft] - g.bw[EdgeRight], g.bb.H - g.bw[EdgeTop] - g.bw[EdgeBottom]}
 	g.cb = q.snapRect(x+f.padL, y+f.padT, f.contW, f.contH)
 	g.pad = [4]float64{g.cb.Y - g.pb.Y, g.pb.X + g.pb.W - g.cb.X - g.cb.W, g.pb.Y + g.pb.H - g.cb.Y - g.cb.H, g.cb.X - g.pb.X}
 	g.rb = outerRadii(st, f.W, f.H)
+	if sliceCut && !g.rb.IsZero() {
+		// The corners at a cut are square; the others keep the radii of the
+		// unfragmented box (CSS Fragmentation 3 section 5.3).
+		var r Radii
+		for i := 0; i < 4; i++ {
+			r[2*i] = st.BorderRadius[i][0].Resolve(f.W)
+			r[2*i+1] = st.BorderRadius[i][1].Resolve(f.H)
+		}
+		bs, be := blockEdges(st.WritingMode)
+		if f.Resumed {
+			zeroEdgeCorners(&r, bs)
+		}
+		if f.Continued {
+			zeroEdgeCorners(&r, be)
+		}
+		g.rb = r.Limit(f.W, f.H)
+	}
 	g.rp = shrinkRadii(g.rb, g.bw[EdgeTop], g.bw[EdgeRight], g.bw[EdgeBottom], g.bw[EdgeLeft])
 	g.rc = shrinkRadii(g.rp, g.pad[EdgeTop], g.pad[EdgeRight], g.pad[EdgeBottom], g.pad[EdgeLeft])
 	if shapedBox(st) {
@@ -260,10 +284,14 @@ func (q *painter) paintDecor(node NodeID, st *Style, g *boxGeom, skipBG bool, cb
 	if len(ps.Backdrop) > 0 && node != q.rootFrag().Node {
 		l.DrawBackdropFilter(q.uid(node, partBackdrop, 0), g.bb, g.rb, ps.Backdrop)
 	}
+	poppable := q.pushCutShadowClip(node, g)
 	for i := len(ps.BoxShadow) - 1; i >= 0; i-- {
 		if s := ps.BoxShadow[i]; !s.Inset {
 			l.DrawShadow(q.uid(node, partShadow, i), g.bb, g.rb, ShadowData{Color: s.Color, Offset: [2]float64{s.X, s.Y}, Blur: s.Blur, Spread: s.Spread})
 		}
+	}
+	if poppable {
+		l.PopClip()
 	}
 	if !skipBG {
 		q.paintBackground(node, st, g, false)
@@ -276,11 +304,45 @@ func (q *painter) paintDecor(node NodeID, st *Style, g *boxGeom, skipBG bool, cb
 	q.paintBorder(node, st, g, cb)
 }
 
+// pushCutShadowClip clips the outer shadows of a box cut by a column or page
+// so none reaches past the cut (CSS Backgrounds 3 section 7.1: a slice paints
+// as one box), and reports whether it pushed a clip.
+func (q *painter) pushCutShadowClip(node NodeID, g *boxGeom) bool {
+	if !g.cutStart && !g.cutEnd {
+		return false
+	}
+	const reach = 1 << 14
+	r := Rect{X: g.bb.X - reach, Y: g.bb.Y - reach, W: g.bb.W + 2*reach, H: g.bb.H + 2*reach}
+	cut := func(e Edge, at bool) {
+		if !at {
+			return
+		}
+		switch e {
+		case EdgeTop:
+			r.H -= g.bb.Y - r.Y
+			r.Y = g.bb.Y
+		case EdgeBottom:
+			r.H = g.bb.Y + g.bb.H - r.Y
+		case EdgeLeft:
+			r.W -= g.bb.X - r.X
+			r.X = g.bb.X
+		case EdgeRight:
+			r.W = g.bb.X + g.bb.W - r.X
+		}
+	}
+	cut(g.blockStart, g.cutStart)
+	cut(g.blockEnd, g.cutEnd)
+	return q.l.PushClipRect(q.uid(node, partClip, 161), r) == nil
+}
+
 // paintShadows paints the outer box shadows only; a native control face
 // replaces the rest of the decoration.
 func (q *painter) paintShadows(node NodeID, st *Style, g *boxGeom) {
 	ps := &st.Paint
 	q.l.SetNode(node)
+	if q.pushCutShadowClip(node, g) {
+		defer q.l.PopClip()
+	}
 	for i := len(ps.BoxShadow) - 1; i >= 0; i-- {
 		if s := ps.BoxShadow[i]; !s.Inset {
 			q.l.DrawShadow(q.uid(node, partShadow, i), g.bb, g.rb, ShadowData{Color: s.Color, Offset: [2]float64{s.X, s.Y}, Blur: s.Blur, Spread: s.Spread})
