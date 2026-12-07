@@ -71,7 +71,7 @@ func containmentIgnored(t *testing.T, d string) {
 	}
 }
 
-func TestLayoutContainmentMakesStackingContextWithoutBaseline(t *testing.T) {
+func TestLayoutContainmentMakesStackingContext(t *testing.T) {
 	// A child at z-index -1 stays inside the contained box's stacking context,
 	// so it paints over the box's own background (CSS Containment 2 section 3.3).
 	p, l := paintPage(t, `<style>body{margin:0}div{contain:layout;background:white;width:50px;height:20px}span{position:relative;z-index:-1;display:block;background:red;height:5px}</style><div id=d><span id=s></span></div>`)
