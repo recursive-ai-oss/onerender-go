@@ -430,8 +430,7 @@ func (c *layoutCtx) resolveInlineSize(b *Box, e *edgeSet, in *flowIn, shrink boo
 					if st.MinWidth.Kind == LengthAuto && st.OverflowX == OverflowVisible && st.OverflowY == OverflowVisible {
 						// The automatic minimum width of a box with a ratio is
 						// its content size (CSS Sizing 4 section 5.1).
-						mn, _ := c.intrinsicBox(b)
-						cw = math.Max(cw, mn)
+						cw = math.Max(cw, c.contentMinWidth(b))
 					}
 					break
 				}
@@ -472,8 +471,7 @@ func (c *layoutCtx) resolveInlineSize(b *Box, e *edgeSet, in *flowIn, shrink boo
 						// The automatic minimum width of such a box is its
 						// min-content width (CSS Sizing 4 section 5.1); a
 						// form control clips its overflow but still counts.
-						mn, _ := c.intrinsicBox(b)
-						cw = math.Max(cw, mn)
+						cw = math.Max(cw, c.contentMinWidth(b))
 					}
 				} else if (shrink || c.p.ctlShrinks(b)) && w.Kind != LengthStretch {
 					mn, mx := c.intrinsicBox(b)

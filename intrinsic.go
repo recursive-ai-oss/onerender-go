@@ -90,6 +90,18 @@ func (c *layoutCtx) intrinsicBox(b *Box) (min, max float64) {
 	return
 }
 
+// contentMinWidth is the content-based automatic minimum width of a box: its
+// min-content width, which for a box with a preferred ratio leaves out the
+// limits its heights transfer through the ratio (CSS Sizing 4 section 5.1: a
+// transferred maximum does not clamp the automatic minimum).
+func (c *layoutCtx) contentMinWidth(b *Box) float64 {
+	mn, _ := c.intrinsicBox(b)
+	if b.Style.AspectRatio > 0 && b.Kind != BoxReplaced && !isTableBox(b) && !c.isIsland(b) && b.intr.valid {
+		mn = b.intr.rawMin + c.intrinsicBarWidth(b)
+	}
+	return mn
+}
+
 // intrinsicBoxBase is intrinsicBox without the minimum height's transfer
 // through a preferred aspect ratio, which a flex item's base size leaves out
 // (CSS Flexbox 1 section 9.2 step 3).
