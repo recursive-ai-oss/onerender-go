@@ -76,3 +76,15 @@ func TestMulticolForcedBreakKeepsMarginAfter(t *testing.T) {
 		`<div id=b style="display:flow-root;margin-top:30px;height:70px"></div></div>`, 400, 300)
 	wantPieces(t, p, "b", [][]colPiece{{}, {{30, 70}}})
 }
+
+// A multi-column container whose text sits straight in it has the baseline
+// of its first line, so a flex item aligned to it by baseline lines up
+// (CSS Align 3 section 9.1).
+func TestMulticolBaselineOfDirectText(t *testing.T) {
+	p := regressPage(t, `<div style="display:flex;align-items:baseline"><div id=a>PA</div>`+
+		`<div id=m style="columns:2;column-fill:auto;height:80px">SS</div></div>`, 400, 300)
+	ra, rm := rectOf(t, p, "a"), rectOf(t, p, "m")
+	if !near(ra.Y, rm.Y) {
+		t.Errorf("item top %v, columns top %v, want equal", ra.Y, rm.Y)
+	}
+}
