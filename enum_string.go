@@ -774,7 +774,7 @@ func (v WhiteSpaceCollapse) String() string {
 	return "WhiteSpaceCollapse(" + strconv.FormatInt(int64(v), 10) + ")"
 }
 
-var wordBreakNames = [...]string{"normal", "break-all", "keep-all", "break-word"}
+var wordBreakNames = [...]string{"normal", "break-all", "keep-all", "break-word", "manual"}
 
 // String returns the keyword the value stands for, as CSS or the DOM spells it,
 // or WordBreak(n) for a value outside the enumeration.

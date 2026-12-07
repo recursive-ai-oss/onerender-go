@@ -138,6 +138,7 @@ func parseComputedWith(st *Style, cs *onehtml.ComputedStyle, get func(string) st
 	st.FontSizeAdjust = parseSizeAdjust(get("font-size-adjust"))
 	st.FontCaps = parseFontCaps(vget("font-variant-caps"))
 	st.TextSpacingTrim = parseSpacingTrim(get("text-spacing-trim"))
+	st.HangingPunctuation = parseHangingPunctuation(get("hanging-punctuation"))
 	st.Emph = emphasisFromLonghands(get, st.WritingMode.Vertical())
 	// Browsers draw annotations under the base only for plain under:
 	// alternate and inter-character fall back to over.
@@ -220,6 +221,8 @@ func parseComputedWith(st *Style, cs *onehtml.ComputedStyle, get func(string) st
 		st.WordBreak = WordBreakKeepAll
 	case "break-word":
 		st.WordBreak = WordBreakBreakWord
+	case "manual":
+		st.WordBreak = WordBreakManual
 	}
 	st.LineBreakAnywhere = get("line-break") == "anywhere"
 	st.LineBreak = parseLineBreak(get("line-break"))

@@ -500,10 +500,12 @@ func collapseTextMap(dst []byte, s string, mode WhiteSpaceCollapse, prevSpace *b
 		for i := 0; i < len(s); i++ {
 			c := s[i]
 			if c == '\r' {
+				// A carriage return is a space in every respect; one that
+				// belongs to a CRLF pair is part of the segment break.
 				if i+1 < len(s) && s[i+1] == '\n' {
 					continue
 				}
-				c = '\n'
+				c = ' '
 			}
 			put(c, i)
 		}
@@ -511,19 +513,20 @@ func collapseTextMap(dst []byte, s string, mode WhiteSpaceCollapse, prevSpace *b
 			// A preserved line break starts a line, where collapsible spaces
 			// that follow are removed (CSS Text 3 section 4.1.2).
 			last := s[len(s)-1]
-			*prevSpace = last == '\n' || last == '\r'
+			*prevSpace = last == '\n'
 		}
 		return dst
 	case WhiteSpaceCollapsePreserveBreaks:
 		base := len(dst)
 		for i := 0; i < len(s); i++ {
 			c := s[i]
-			switch c {
-			case '\r':
+			if c == '\r' {
 				if i+1 < len(s) && s[i+1] == '\n' {
 					continue
 				}
-				fallthrough
+				c = ' '
+			}
+			switch c {
 			case '\n':
 				// Collapsible spaces before a preserved line break are
 				// removed (CSS Text 3 section 4.1.1).
@@ -547,11 +550,14 @@ func collapseTextMap(dst []byte, s string, mode WhiteSpaceCollapse, prevSpace *b
 	base := len(dst)
 	for i := 0; i < len(s); i++ {
 		c := s[i]
-		switch c {
-		case '\n', '\r':
-			if c == '\r' && i+1 < len(s) && s[i+1] == '\n' {
+		if c == '\r' {
+			if i+1 < len(s) && s[i+1] == '\n' {
 				continue
 			}
+			c = ' '
+		}
+		switch c {
+		case '\n':
 			if segmentBreakRemoved(dst, s[i+1:]) {
 				// CSS Text 3 section 4.1.2: a segment break between two
 				// wide characters, or next to a zero width space, leaves

@@ -158,6 +158,9 @@ const (
 	WordBreakBreakAll
 	WordBreakKeepAll
 	WordBreakBreakWord
+	// WordBreakManual turns off the detection of word boundaries in scripts
+	// written without spaces (Thai, Lao, Khmer, Myanmar).
+	WordBreakManual
 )
 
 // TextTransform is the computed text-transform (the case part).
@@ -515,6 +518,8 @@ type Style struct {
 	RubyOverhangNone bool
 	// TextSpacingTrim is text-spacing-trim (inherited).
 	TextSpacingTrim TextSpacingTrim
+	// HangingPunctuation is hanging-punctuation (inherited).
+	HangingPunctuation HangingPunctuation
 	// TextBoxTrim is text-box-trim (not inherited); TextBoxEdge is
 	// text-box-edge (inherited).
 	TextBoxTrim TextBoxTrim
@@ -729,6 +734,7 @@ func (s *Style) InheritFrom(p *Style) {
 	s.FontSizeAdjust = p.FontSizeAdjust
 	s.FontCaps, s.FontNoSynthSmallCaps = p.FontCaps, p.FontNoSynthSmallCaps
 	s.TextSpacingTrim = p.TextSpacingTrim
+	s.HangingPunctuation = p.HangingPunctuation
 	s.Emph = p.Emph
 	s.MathDepth, s.MathCompact = p.MathDepth, p.MathCompact
 	s.RubyUnder = p.RubyUnder

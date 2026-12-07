@@ -4,6 +4,7 @@ import (
 	"image"
 	"image/color"
 	"math"
+	"unicode/utf8"
 
 	"recursiveai.org/go/onefont"
 	"recursiveai.org/go/oneimage"
@@ -44,7 +45,7 @@ func (r *renderer) drawRun(i int, it *onerender.Item) {
 	if rd.Face == nil || rd.Face.Face == nil || !(rd.Size > 0) {
 		return
 	}
-	ids, xs, ys, _ := r.l.GlyphsOf(i)
+	ids, xs, ys, cls := r.l.GlyphsOf(i)
 	if len(ids) == 0 {
 		return
 	}
@@ -59,7 +60,8 @@ func (r *renderer) drawRun(i int, it *onerender.Item) {
 	any := false
 	slant := rd.SynthSlant
 	for gi, g := range ids {
-		if g == 0 {
+		ctl := controlGlyph(rd.Text, cls, gi)
+		if g == 0 && !ctl {
 			continue
 		}
 		px, py := rd.Origin[0]+xs[gi], rd.Origin[1]+ys[gi]
@@ -71,6 +73,12 @@ func (r *renderer) drawRun(i int, it *onerender.Item) {
 		}
 		o := r.outlineOf(rd.Face, g)
 		if len(o.segs) == 0 {
+			if ctl {
+				// The face has no shape for it (a blank glyph, or none): draw
+				// a plain hollow box so the character still shows.
+				hollowBox(&b, px, py, rd.Size)
+				any = true
+			}
 			continue
 		}
 		any = true
@@ -154,4 +162,39 @@ func embolden(p oneimage.Path, size float64) oneimage.Path {
 func boldGrowth(size float64) float64 {
 	t := math.Min(1, math.Max(0, (size-9)/27))
 	return size * (1.0/24 + t*(1.0/32-1.0/24))
+}
+
+// controlGlyph reports whether glyph gi of a run stands for a control
+// character, which is drawn with the face's missing-glyph shape so that it
+// stays visible (CSS Text 3 section 4.1.3 asks for control characters other
+// than segment breaks, tabs and spaces to be rendered), as is U+FFFD. Other
+// missing glyphs draw nothing.
+func controlGlyph(text string, cls []int32, gi int) bool {
+	if gi >= len(cls) {
+		return false
+	}
+	c := int(cls[gi])
+	if c < 0 || c >= len(text) {
+		return false
+	}
+	r, _ := utf8.DecodeRuneInString(text[c:])
+	return r < 0x20 && r != '\t' && r != '\n' && r != '\f' && r != '\r' || r >= 0x7f && r < 0xa0 || r == utf8.RuneError
+}
+
+// hollowBox adds a box outline of about half an em wide and seven tenths of
+// an em high, standing on the baseline at (x, y); the inner edge runs the
+// other way round so that a non-zero fill leaves it hollow.
+func hollowBox(b *oneimage.PathBuilder, x, y, size float64) {
+	x0, x1, top := x+0.06*size, x+0.44*size, y-0.7*size
+	t := 0.05 * size
+	b.MoveTo(x0, y)
+	b.LineTo(x0, top)
+	b.LineTo(x1, top)
+	b.LineTo(x1, y)
+	b.Close()
+	b.MoveTo(x0+t, y-t)
+	b.LineTo(x1-t, y-t)
+	b.LineTo(x1-t, top+t)
+	b.LineTo(x0+t, top+t)
+	b.Close()
 }
