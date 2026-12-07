@@ -1625,8 +1625,17 @@ func (c *layoutCtx) flexClampContribution(it *flexItem, cmin, cmax float64) (flo
 	outer := base + bp + e.ml + e.mr
 	if st.MinWidth.Kind == LengthAuto && !isScrollContainer(st) {
 		// The item cannot get smaller than its automatic minimum size,
-		// which is its min-content size (CSS Flexbox 1 section 4.5).
-		outer = math.Max(outer, cmin)
+		// which is its min-content size, or its specified width when that is
+		// smaller (CSS Flexbox 1 section 4.5).
+		am := cmin
+		if it.box.Kind != BoxReplaced {
+			mn, _ := c.intrinsicBox(it.box)
+			am = mn + bp + e.ml + e.mr
+			if st.Width.Kind == LengthPx || st.Width.Kind == LengthCalc && !st.Width.HasPercent() {
+				am = math.Min(am, contentFromSpecified(st.Width.Resolve(0), st, bp)+bp+e.ml+e.mr)
+			}
+		}
+		outer = math.Max(outer, am)
 	}
 	if st.Flex.Grow == 0 {
 		cmin, cmax = math.Min(cmin, outer), math.Min(cmax, outer)

@@ -191,3 +191,13 @@ func TestRootPercentHeightIsDefiniteForIntrinsicWidth(t *testing.T) {
 		t.Errorf("#a = %v, want 300 by 300", r)
 	}
 }
+
+// A flex item with a specified width and a smaller flex basis contributes the
+// basis to the container's max-content width: its automatic minimum is its
+// content, not the width it was given.
+func TestFlexMaxContentWithBasisAndWidth(t *testing.T) {
+	p := newTestPage(t, `<!DOCTYPE html><body style="margin:0;font:16px Liberation Sans"><div id=a style="display:flex;width:max-content"><div style="flex-basis:100px">b</div><div style="flex-basis:50px;width:300px">c</div></div></body>`, 800, 600)
+	if r := rectOf(t, p, "a"); r.W > 60 {
+		t.Errorf("#a = %v, want a width near 59", r)
+	}
+}
