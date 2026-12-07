@@ -22,6 +22,10 @@ type lanesRun struct {
 	availW float64
 	// auto counts the items without a definite grid axis position.
 	auto int
+	// stretch lets an item with align-self: stretch fill its alignment
+	// container along the stacking axis; it is set only while that final
+	// layout runs.
+	stretch bool
 }
 
 // lanesFor returns the lanes state for a container, or nil when it is an
@@ -218,9 +222,14 @@ func (g *gridRun) lanesTolerance(basis float64, def bool) (tol float64, inf bool
 	return math.Max(v, 0), false
 }
 
-// laneStack is the outcome of the stacking pass.
-type laneStack struct {
-	extent float64
+// lanePlaced is an item the stacking pass has placed: where its margin box
+// starts along the stacking axis, its outer size there, the offset of its
+// border box inside the margin box, and the tracks it lies in.
+type lanePlaced struct {
+	it         *gItem
+	pos, outer float64
+	x, y       float64
+	start, n   int
 }
 
 // stack places the items along the stacking axis (CSS Grid 3 section 4.4)
@@ -244,20 +253,18 @@ func (g *gridRun) lanesStack(w float64, hDef bool, h float64) float64 {
 	tol, inf := g.lanesTolerance(basis, bdef)
 	rp := make([]float64, n)
 	has := make([]bool, n)
-	type placed struct {
-		it         *gItem
-		pos, outer float64
-		x, y       float64 // grid axis offset of the border box
-	}
-	var done []placed
+	var done []lanePlaced
 	cursor := 0
+	occ := make([][]laneIvl, n)
 	work := 0
 	win := make([]float64, 0)
 	var dq []int
 	for _, it := range g.items {
 		span := min(it.span[a], max(n, 1))
 		start := it.pos[a]
-		if !it.def[a] {
+		auto := !it.def[a]
+		savedCursor := cursor
+		if auto {
 			// Find the line that puts the item as high as possible, with
 			// those within the tie threshold counted as equal.
 			cnt := n - span + 1
@@ -323,32 +330,47 @@ func (g *gridRun) lanesStack(w float64, hDef bool, h float64) float64 {
 		// Lay the item out in its area and measure it along the stacking
 		// axis.
 		var outer float64
-		pd := placed{it: it, pos: pos0}
+		pd := lanePlaced{it: it}
+		var out blockOut
+		var e0 edgeSet
+		var aw, ah float64
 		if a == gCol {
-			aw := g.areaSize(it, gCol)
-			out := g.layoutItem(it, aw, h, hDef, false)
-			f := out.frag
-			e0 := resolveEdges(it.st, aw)
-			outer = f.H + e0.mt + e0.mb
-			it.frag = f
-			g.lanesPlaceGridX(it, f, out, e0, aw)
+			aw = g.areaSize(it, gCol)
+			out = g.layoutItem(it, aw, h, hDef, false)
+			e0 = resolveEdges(it.st, aw)
+			outer = out.frag.H + e0.mt + e0.mb
 			pd.y = e0.mt
 		} else {
-			ah := g.areaSize(it, gRow)
-			out := g.layoutItem(it, L.availW, ah, true, true)
-			f := out.frag
-			e0 := resolveEdges(it.st, L.availW)
-			outer = f.W + e0.ml + e0.mr
-			it.frag = f
-			g.lanesPlaceGridY(it, f, e0, ah)
+			ah = g.areaSize(it, gRow)
+			out = g.layoutItem(it, L.availW, ah, true, true)
+			e0 = resolveEdges(it.st, L.availW)
+			outer = out.frag.W + e0.ml + e0.mr
 			pd.x = e0.ml
 		}
-		pd.outer = outer
+		if L.dense && auto && work < 60_000_000 {
+			// Dense packing moves the item into an earlier gap of the same
+			// width, and leaves the auto-placement cursor where it was.
+			if ns, np, ok := g.lanesBackfill(occ, start, span, pos0, math.Max(outer, 0), gapS, tol, inf, &work); ok {
+				start, pos0 = ns, np
+				it.pos[a] = ns
+				cursor = savedCursor
+			}
+		}
+		f := out.frag
+		it.frag = f
+		if a == gCol {
+			g.lanesPlaceGridX(it, f, out, e0, aw)
+		} else {
+			g.lanesPlaceGridY(it, f, e0, ah)
+		}
+		pd.pos, pd.outer = pos0, outer
+		pd.start, pd.n = start, span
 		done = append(done, pd)
 		np := pos0 + math.Max(outer, 0) + gapS
 		for t := start; t < start+span && t < n; t++ {
-			rp[t] = np
+			rp[t] = math.Max(rp[t], np)
 			has[t] = true
+			occ[t] = append(occ[t], laneIvl{pos0, pos0 + math.Max(outer, 0)})
 		}
 	}
 	extent := 0.0
@@ -365,13 +387,54 @@ func (g *gridRun) lanesStack(w float64, hDef bool, h float64) float64 {
 		size = w
 	}
 	shift := g.lanesContentShift(size - extent)
-	for _, p := range done {
-		f := p.it.frag
+	// The alignment container of an item is its margin box plus the gap
+	// that follows it in its tracks: up to the next item there, or to the end
+	// of the stacking range for the last one (CSS Grid 3 section 6.4).
+	bound := make([]float64, len(done))
+	for i := range bound {
+		bound[i] = math.Inf(1)
+	}
+	lists := make([][]int, n)
+	for i, p := range done {
+		for t := p.start; t < p.start+p.n && t < n; t++ {
+			lists[t] = append(lists[t], i)
+		}
+	}
+	for t := range lists {
+		l := lists[t]
+		sort.SliceStable(l, func(i, j int) bool { return done[l[i]].pos < done[l[j]].pos })
+		for k, idx := range l {
+			b := math.Max(extent, size)
+			if k+1 < len(l) {
+				b = done[l[k+1]].pos - gapS
+			}
+			bound[idx] = math.Min(bound[idx], b)
+		}
+	}
+	for i, p := range done {
+		free := bound[i] - p.pos - p.outer
+		if free < 0 || math.IsInf(free, 0) || math.IsNaN(free) {
+			free = 0
+		}
+		al := g.itemAlign(p.it, s)
+		self := 0.0
+		if al.Kind == AlignStretch && free > 0 {
+			L.stretch = true
+			g.lanesRestretch(&p, free)
+			L.stretch = false
+		} else if al.Kind == AlignNormal || al.Kind == AlignAuto || al.Kind == AlignStretch {
+			if L.frev {
+				self = free
+			}
+		} else {
+			self = alignShift(al, free, s == gCol && g.rtl, false, s == gCol)
+		}
 		off := p.pos
 		if L.frev {
-			off = extent - p.pos - p.outer
+			off = extent - p.pos - p.outer - free
 		}
-		off += shift
+		off += shift + self
+		f := p.it.frag
 		if s == gRow {
 			f.absY = off + p.y
 		} else if g.rtl {
@@ -405,6 +468,9 @@ func (g *gridRun) lanesContentShift(free float64) float64 {
 	}
 	end := false
 	switch al.Kind {
+	case AlignNormal, AlignAuto, AlignStretch, AlignSpaceBetween, AlignSpaceAround, AlignSpaceEvenly, AlignBaseline, AlignLastBaseline:
+		// These act as flow-start: the end edge when items fill in reverse.
+		end = g.lanes.frev
 	case AlignEnd:
 		end = true
 	case AlignCenter:
@@ -430,9 +496,9 @@ func (g *gridRun) lanesContentShift(free float64) float64 {
 // and its justify-self alignment inside it.
 func (g *gridRun) lanesPlaceGridX(it *gItem, f *Fragment, out blockOut, e0 edgeSet, aw float64) {
 	cols := g.ax[gCol].tracks
-	cs, ce := it.pos[gCol], it.pos[gCol]+it.span[gCol]-1
-	lx := unit64(cols[cs].pos)
-	lw := unit64(cols[ce].pos+cols[ce].size) - lx
+	lo, hi := laneExtent(cols, it.pos[gCol], it.span[gCol])
+	lx := unit64(lo)
+	lw := unit64(hi) - lx
 	x := lx
 	if g.rtl {
 		x = g.colW - (lx + lw)
@@ -453,8 +519,7 @@ func (g *gridRun) lanesPlaceGridX(it *gItem, f *Fragment, out blockOut, e0 edgeS
 // lanesPlaceGridY gives a row-lane item its y inside the area of its rows.
 func (g *gridRun) lanesPlaceGridY(it *gItem, f *Fragment, e0 edgeSet, ah float64) {
 	rows := g.ax[gRow].tracks
-	rs := it.pos[gRow]
-	y := rows[rs].pos
+	y, _ := laneExtent(rows, it.pos[gRow], it.span[gRow])
 	alY := g.itemAlign(it, gRow)
 	free := ah - f.H - e0.mt - e0.mb
 	var py float64
@@ -472,14 +537,22 @@ func (g *gridRun) lanesPlaceGridY(it *gItem, f *Fragment, e0 edgeSet, ah float64
 }
 
 // lanesReverseTracks mirrors the positions of the tracks of the grid axis
-// inside the container (grid-lanes-direction: track-reverse).
+// within the space they take up (grid-lanes-direction: track-reverse).
 func (g *gridRun) lanesReverseTracks(inner float64) {
 	if !g.lanes.trev {
 		return
 	}
-	for i := range g.ax[g.lanes.a].tracks {
-		t := &g.ax[g.lanes.a].tracks[i]
-		t.pos = inner - t.pos - t.size
+	tr := g.ax[g.lanes.a].tracks
+	lo, hi := math.Inf(1), math.Inf(-1)
+	for i := range tr {
+		if tr[i].collapsed {
+			continue
+		}
+		lo, hi = math.Min(lo, tr[i].pos), math.Max(hi, tr[i].pos+tr[i].size)
+	}
+	for i := range tr {
+		t := &tr[i]
+		t.pos = lo + hi - t.pos - t.size
 	}
 }
 
@@ -598,4 +671,104 @@ func (g *gridRun) lanesInlineExtent(mode int) float64 {
 	g.colW = L.availW
 	ext := g.lanesStack(L.availW, true, h)
 	return ext
+}
+
+// lanesRestretch lays an item out again so that it fills its alignment
+// container: the margin box plus the free space after it.
+func (g *gridRun) lanesRestretch(p *lanePlaced, free float64) {
+	it := p.it
+	if g.lanes.a == gCol {
+		aw := g.areaSize(it, gCol)
+		out := g.layoutItem(it, aw, p.outer+free, true, true)
+		it.frag = out.frag
+		g.lanesPlaceGridX(it, out.frag, out, resolveEdges(it.st, aw), aw)
+		return
+	}
+	ah := g.areaSize(it, gRow)
+	out := g.layoutItem(it, p.outer+free, ah, true, true)
+	it.frag = out.frag
+	g.lanesPlaceGridY(it, out.frag, resolveEdges(it.st, p.outer+free), ah)
+}
+
+// laneExtent returns the start and end of the tracks an item spans, which
+// need not be in order when the tracks are reversed.
+func laneExtent(tr []gTrack, start, span int) (lo, hi float64) {
+	lo, hi = math.Inf(1), math.Inf(-1)
+	for t := start; t < start+span && t < len(tr); t++ {
+		lo = math.Min(lo, tr[t].pos)
+		hi = math.Max(hi, tr[t].pos+tr[t].size)
+	}
+	if math.IsInf(lo, 1) {
+		return 0, 0
+	}
+	return lo, hi
+}
+
+// laneIvl is the stretch of a track an item's margin box takes.
+type laneIvl struct{ s, e float64 }
+
+// lanesBackfill looks for room above the running positions for an item of
+// outer size o that normal placement would put at pos0 (CSS Grid 3 section
+// 4.4, dense packing). Only lines whose tracks add up to the size of the
+// item's current area qualify; the highest space wins, and among those
+// within the tie threshold of it the start-most line.
+func (g *gridRun) lanesBackfill(occ [][]laneIvl, start, span int, pos0, o, gap, tol float64, inf bool, work *int) (int, float64, bool) {
+	L := g.lanes
+	a := L.a
+	tr := g.ax[a].tracks
+	n := len(tr)
+	sum := func(l int) float64 {
+		t := 0.0
+		for i := l; i < l+span; i++ {
+			t += tr[i].size
+		}
+		return t
+	}
+	want := sum(start)
+	nl := n - span + 1
+	bestP := math.Inf(1)
+	ps := make([]float64, 0, 8)
+	ls := make([]int, 0, 8)
+	var cand []float64
+	for l := 0; l < nl; l++ {
+		if g.laneBlocked(l, span) || math.Abs(sum(l)-want) > 1e-6 {
+			continue
+		}
+		cand = append(cand[:0], 0)
+		for t := l; t < l+span; t++ {
+			for _, iv := range occ[t] {
+				if iv.e+gap < pos0-1e-6 {
+					cand = append(cand, iv.e+gap)
+				}
+			}
+		}
+		*work += len(cand) * span
+		sort.Float64s(cand)
+		for _, c := range cand {
+			if c >= pos0-1e-6 {
+				break
+			}
+			fits := true
+			for t := l; t < l+span && fits; t++ {
+				for _, iv := range occ[t] {
+					if c < iv.e+gap-1e-6 && iv.s < c+o+gap-1e-6 {
+						fits = false
+						break
+					}
+				}
+			}
+			if fits {
+				ps = append(ps, c)
+				ls = append(ls, l)
+				bestP = math.Min(bestP, c)
+				break
+			}
+		}
+	}
+	for i, p := range ps {
+		if inf || p <= bestP+tol+1e-6 {
+			return ls[i], p, true
+		}
+	}
+	return 0, 0, false
 }

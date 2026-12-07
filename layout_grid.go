@@ -197,9 +197,9 @@ func (g *gridRun) itemAlignOf(st *Style, a int) Alignment {
 // a preferred aspect ratio (CSS Grid 2 section 6.2).
 func (g *gridRun) stretches(it *gItem, a int, e *edgeSet) bool {
 	st := it.st
-	if g.lanes != nil && a == g.lanes.s {
-		// Items take their own size in the stacking axis (CSS Grid 3
-		// section 6.4).
+	if g.lanes != nil && a == g.lanes.s && !g.lanes.stretch {
+		// Items take their own size in the stacking axis, and only stretch
+		// into the gap after them (CSS Grid 3 section 6.4).
 		return false
 	}
 	al := g.itemAlign(it, a)
