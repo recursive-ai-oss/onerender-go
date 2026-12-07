@@ -89,12 +89,6 @@ func makesFixedContainingBlock(st *Style, get func(string) string) bool {
 			return true
 		}
 	}
-	for _, w := range splitWords(get("contain")) {
-		switch w {
-		case "layout", "paint", "strict", "content":
-			return true
-		}
-	}
 	switch get("container-type") {
 	case "size", "inline-size":
 		return true
@@ -136,7 +130,26 @@ func splitWords(s string) []string {
 
 // isFixedContainingBlock reports whether a box is the containing block of
 // fixed-position descendants other than the viewport.
-func isFixedContainingBlock(st *Style) bool { return st.ContainsFixed || st.Transform != "" }
+func isFixedContainingBlock(st *Style) bool {
+	return st.ContainsFixed || st.Transform != "" || st.Contain&(ContainLayout|ContainPaint) != 0
+}
+
+// inlineIsContainingBlock reports whether an inline box is the containing
+// block of its absolutely positioned (or, when fixed is set, fixed)
+// descendants. A non-atomic inline box ignores layout and paint containment
+// (CSS Containment 2 sections 3.2 and 3.3), so only positioning and the
+// other properties that contain fixed boxes count for it.
+func inlineIsContainingBlock(b *Box, fixed bool) bool {
+	st := b.Style
+	if b.Kind != BoxInline {
+		if fixed {
+			return isFixedContainingBlock(st)
+		}
+		return isAbsContainingBlock(st)
+	}
+	other := st.ContainsFixed || st.Transform != ""
+	return other || !fixed && st.Position != PositionStatic
+}
 
 // fixOriginalDisplay records whether an out-of-flow box was written as an
 // inline-level box before its display computed to block: its static position
