@@ -426,27 +426,42 @@ func (c *layoutCtx) replacedSize(b *Box, e *edgeSet, cbW, cbH float64, cbHDef bo
 	}
 	if !(hasW && hasH) && ratio > 0 && (!hasW && !hasH || hasW != hasH) {
 		w0, h0 := w, h
+		// A size of zero in either direction carries no proportion, so the
+		// ratio itself gives the scale (CSS 2.2 section 10.4 reads the
+		// proportion off the box's ratio).
+		scaleH := func(x float64) float64 {
+			if w0 > 0 && h0 > 0 {
+				return x * h0 / w0
+			}
+			return toH(x)
+		}
+		scaleW := func(y float64) float64 {
+			if w0 > 0 && h0 > 0 {
+				return y * w0 / h0
+			}
+			return toW(y)
+		}
 		switch {
 		case w0 > maxW && h0 > maxH:
-			if maxW/w0 <= maxH/h0 {
-				w, h = maxW, math.Max(minH, maxW*h0/w0)
+			if maxW*h0 <= maxH*w0 {
+				w, h = maxW, math.Max(minH, scaleH(maxW))
 			} else {
-				w, h = math.Max(minW, maxH*w0/h0), maxH
+				w, h = math.Max(minW, scaleW(maxH)), maxH
 			}
 		case w0 < minW && h0 < minH:
-			if minW/w0 <= minH/h0 {
-				w, h = math.Min(maxW, minH*w0/h0), minH
+			if minW*h0 <= minH*w0 {
+				w, h = math.Min(maxW, scaleW(minH)), minH
 			} else {
-				w, h = minW, math.Min(maxH, minW*h0/w0)
+				w, h = minW, math.Min(maxH, scaleH(minW))
 			}
 		case w0 > maxW:
-			w, h = maxW, math.Max(maxW*h0/w0, minH)
+			w, h = maxW, math.Max(scaleH(maxW), minH)
 		case w0 < minW:
-			w, h = minW, math.Min(minW*h0/w0, maxH)
+			w, h = minW, math.Min(scaleH(minW), maxH)
 		case h0 > maxH:
-			w, h = math.Max(maxH*w0/h0, minW), maxH
+			w, h = math.Max(scaleW(maxH), minW), maxH
 		case h0 < minH:
-			w, h = math.Min(minH*w0/h0, maxW), minH
+			w, h = math.Min(scaleW(minH), maxW), minH
 		}
 	} else {
 		w, h = clampSize(w, minW, maxW), clampSize(h, minH, maxH)

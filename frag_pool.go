@@ -356,6 +356,12 @@ type queuedFloat struct {
 	box    *Box
 	in     floatIn
 	holder *Fragment
+	// y is where the float goes when nothing moves it, set once the block it
+	// was queued in has collapsed through; stamped tells whether it is set.
+	y       float64
+	stamped bool
+	// closed marks a float whose holder has finished its own layout.
+	closed bool
 }
 
 // placeFloat lays a float out at y and adds it to the holder's children.

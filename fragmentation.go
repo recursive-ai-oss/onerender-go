@@ -134,6 +134,9 @@ type Fragmenter struct {
 	// unbreakable is the block size of the tallest line or monolithic box of
 	// a columns strip, which no column can be shorter than.
 	unbreakable float64
+	// balanced says the columns are balanced, whose heights ignore the margins
+	// below floats.
+	balanced bool
 
 	// root and maxDepth say what the strip is, so a break that makes a
 	// box's remaining size shorter can cut a new strip from it.
@@ -364,7 +367,7 @@ func edgeBreakValue(f *Fragment, first bool, kind FragmentationKind, frame Writi
 				}
 			}
 		}
-		if fx := flexRowOf(f); fx != nil && kind == FragmentPages {
+		if fx, gridCols := flexRowOf(f), kind == FragmentColumns && f.Box.Style.IsGridContainer(); fx != nil || gridCols {
 			// A forced break on any item of the first or last flex line is a
 			// break before or after the line: breaks do not fall between
 			// items that share one (CSS Flexbox 1 section 12; observed in
@@ -375,7 +378,7 @@ func edgeBreakValue(f *Fragment, first bool, kind FragmentationKind, frame Writi
 					blocks = append(blocks, c)
 				}
 			}
-			if units := blockUnits(blocks, kind, true, fx, false); len(units) > 0 {
+			if units := blockUnits(blocks, kind, true, fx, false, gridCols); len(units) > 0 {
 				u := units[len(units)-1]
 				if first {
 					u = units[0]
@@ -583,14 +586,14 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 		// Between blocks (class A). Children that share a line, row or
 		// track of a flex, grid or table box form one unit that only breaks
 		// as a whole.
-		if f.Box != nil && (f.Box.Style.Display == DisplayFlex || f.Box.Style.Display == DisplayInlineFlex) && !blocksInOrder(blocks) {
+		if f.Box != nil && (f.Box.Style.Display == DisplayFlex || f.Box.Style.Display == DisplayInlineFlex || f.Box.Style.IsGridContainer()) && !blocksInOrder(blocks) {
 			// A reversed flex container (or one that reorders its items)
 			// breaks in visual order (CSS Flexbox 1 section 12).
 			sorted := append([]*Fragment(nil), blocks...)
 			sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].Y < sorted[j].Y })
 			blocks = sorted
 		}
-		units := blockUnits(blocks, kind, isTrackContainer(f), flexRowOf(f), kind == FragmentColumns && (isColumnFlex(f) || f.Box != nil && f.Box.Style.Display == DisplayTableRow))
+		units := blockUnits(blocks, kind, isTrackContainer(f), flexRowOf(f), kind == FragmentColumns && (isColumnFlex(f) || f.Box != nil && f.Box.Style.Display == DisplayTableRow), f.Box != nil && f.Box.Style.IsGridContainer())
 		if fx := flexRowOf(f); fx != nil && kind == FragmentPages && !cur.abs {
 			for _, u := range units {
 				if len(u.frags) > 1 {
@@ -845,7 +848,7 @@ func (fr *Fragmenter) SliceConsumed(size func(i int) float64, maxN int) ([]Cut, 
 					shifts++
 					nf := collectBreaks(nr, cur.kind, cur.maxDepth, nil, WritingModeHorizontalTb, nil)
 					nf.collectFloats(nr, cur.maxDepth)
-					nf.length, nf.trail = math.Max(nr.H, flowReach(nr, cur.maxDepth)), cur.trail
+					nf.length, nf.trail, nf.balanced = math.Max(nr.H, flowReach(nr, cur.maxDepth)), cur.trail, cur.balanced
 					cur, root = nf, nr
 				}
 			}
@@ -855,7 +858,7 @@ func (fr *Fragmenter) SliceConsumed(size func(i int) float64, maxN int) ([]Cut, 
 				shifts++
 				nf := collectBreaks(nr, cur.kind, cur.maxDepth, nil, WritingModeHorizontalTb, nil)
 				nf.collectFloats(nr, cur.maxDepth)
-				nf.length, nf.trail = math.Max(nr.H, flowReach(nr, cur.maxDepth)), cur.trail
+				nf.length, nf.trail, nf.balanced = math.Max(nr.H, flowReach(nr, cur.maxDepth)), cur.trail, cur.balanced
 				cur, root = nf, nr
 			}
 		}
@@ -1114,11 +1117,22 @@ type blockUnit struct {
 
 // blockUnits groups block children: one unit per child, except in track
 // containers where children that overlap along the block axis share one.
-func blockUnits(blocks []*Fragment, kind FragmentationKind, tracks bool, flexRow *Fragment, columnFlex bool) []blockUnit {
+func blockUnits(blocks []*Fragment, kind FragmentationKind, tracks bool, flexRow *Fragment, columnFlex, grid bool) []blockUnit {
+	if flexRow != nil && kind != FragmentPages {
+		// Items with vertical margins sit at different places in their line, so
+		// their margins decide where each breaks; only lines of plain items are
+		// treated as units in columns.
+		for _, c := range blocks {
+			if boxMargin(c, flexRow.W, EdgeTop) != 0 || boxMargin(c, flexRow.W, EdgeBottom) != 0 {
+				flexRow = nil
+				break
+			}
+		}
+	}
 	units := make([]blockUnit, 0, len(blocks))
 	mtop := func(c *Fragment) float64 { return c.Y }
 	mbot := func(c *Fragment) float64 { return c.Y + c.H }
-	if flexRow != nil && kind == FragmentPages {
+	if flexRow != nil {
 		// The items of a flex line share it by their margin boxes: an item
 		// pushed down by a margin still belongs to the line its neighbours are
 		// in (CSS Flexbox 1 section 9.3).
@@ -1129,7 +1143,7 @@ func blockUnits(blocks []*Fragment, kind FragmentationKind, tracks bool, flexRow
 	}
 	mb := 0.0
 	for _, c := range blocks {
-		if tracks && (kind == FragmentPages || columnFlex) && len(units) > 0 {
+		if tracks && (kind == FragmentPages || columnFlex || flexRow != nil || grid) && len(units) > 0 {
 			u := &units[len(units)-1]
 			// Lines of a column flex container share a unit only where their
 			// items line up exactly; staggered lines break independently.
@@ -1492,6 +1506,13 @@ func (fr *Fragmenter) nextFrom(start, h float64, last bool, from int) (cut Cut, 
 				cut.End, cut.Level = limit, BreakLevelNone
 				return cut, limit, false, -1
 			}
+		}
+	}
+	if len(fr.floats) > 0 && fr.kind == FragmentColumns && !fr.balanced {
+		// A float whose border box fits but whose margin box does not
+		// starts the next column as well.
+		if c2, n2 := fr.pushMarginFloat(cut, next, start, start+math.Max(h, 1), done); c2.Pushed && !last {
+			cut, next, done = c2, n2, false
 		}
 	}
 	if !done && !last && len(fr.floats) > 0 && fr.kind == FragmentColumns {
