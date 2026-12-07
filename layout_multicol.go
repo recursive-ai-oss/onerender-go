@@ -328,11 +328,17 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 		}
 	}
 
+	// Percentage heights of what the columns hold resolve against the height
+	// of the container when it has one (CSS Multi-column 1 section 4).
+	pctH, pctDef := 0.0, false
+	if definite && !math.IsInf(avail, 1) {
+		pctH, pctDef = avail, true
+	}
 	y := 0.0
 	segStyle := anonStyle(st, DisplayBlock)
 	for i, r := range rows {
 		if r.spanner != nil {
-			out := c.layoutBlock(r.spanner, flowIn{bfc: &bfcState{}, cbX: 0, cbW: contentW, cbH: 0, y: y, dir: dir})
+			out := c.layoutBlock(r.spanner, flowIn{bfc: &bfcState{}, cbX: 0, cbW: contentW, cbH: pctH, cbHDef: pctDef, y: y, dir: dir})
 			out.frag.absX, out.frag.absY = out.x, out.topY
 			res.kids = append(res.kids, out.frag)
 			res.any = true
@@ -351,7 +357,7 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 		seg := &Box{Kind: BoxBlock, Anonymous: true, Style: segStyle, Children: r.kids, built: true}
 		before := c.pendLens()
 		c.inCols++
-		out := c.layoutBlock(seg, flowIn{bfc: &bfcState{}, cbX: 0, cbW: g.w, cbH: 0, hasFixedW: true, fixedW: g.w, dir: dir, forceNewBFC: true})
+		out := c.layoutBlock(seg, flowIn{bfc: &bfcState{}, cbX: 0, cbW: g.w, cbH: pctH, cbHDef: pctDef, hasFixedW: true, fixedW: g.w, dir: dir, forceNewBFC: true})
 		c.inCols--
 		root := out.frag
 		if len(root.Children) == 0 || root.H <= 0 && !hasAbsEntries(c, before) && flowReach(root, c.lim.MaxBoxDepth) <= 0 && !new(colSpace).hasAbs(root, c.lim.MaxBoxDepth) {
@@ -393,7 +399,13 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 			limit = math.Max(avail-y, 0)
 		}
 		var h float64
-		if final && st.ColumnFill == ColumnFillAuto {
+		spanAfter := false
+		for _, later := range rows[i+1:] {
+			spanAfter = spanAfter || later.spanner != nil
+		}
+		if final && st.ColumnFill == ColumnFillAuto && !spanAfter {
+			// Columns before a spanner balance whatever column-fill says
+			// (CSS Multi-column 1 section 7.1).
 			if definite {
 				h = limit
 			} else {
@@ -434,7 +446,9 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 			if !st.ColumnHeightSet && math.IsInf(avail, 1) {
 				// No height constrains the rows, so forced breaks alone make
 				// them, each as tall as its tallest column.
-				cuts = fr.Slice(func(int) float64 { return math.Inf(1) }, maxColumns)
+				if forced := fr.Slice(func(int) float64 { return math.Inf(1) }, maxColumns); len(forced) > g.n {
+					cuts = forced
+				}
 			}
 			if len(cuts) > g.n {
 				wrapRows = true

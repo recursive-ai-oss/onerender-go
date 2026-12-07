@@ -564,8 +564,9 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 				p.Forced = true
 				p.Side = pageSide(va, vb)
 				p.la, p.lb = edgeLeaf(a.frags[len(a.frags)-1], false), edgeLeaf(b.frags[0], true)
-				if kind == FragmentPages {
-					// Margins at a forced page break are kept (observed in
+				if kind == FragmentPages || kind == FragmentColumns && f.Box != nil && !f.Box.Style.IsFlexContainer() && !f.Box.Style.IsGridContainer() {
+					// Margins at a forced break are kept (gaps of flex and grid
+					// containers are not margins and are dropped in columns) (observed in
 					// browsers; they are truncated only at unforced breaks).
 					// What the margin above the break contributed stays
 					// above it: the next page begins with the margin of the

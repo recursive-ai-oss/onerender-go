@@ -44,3 +44,35 @@ func TestMulticolNestedAvoidBreakBeforeStays(t *testing.T) {
 		t.Errorf("u has no piece in the first column: %v", got)
 	}
 }
+
+// Columns before a spanner balance even when column-fill is auto (CSS
+// Multi-column 1 section 7.1).
+func TestMulticolFillAutoBalancesBeforeSpanner(t *testing.T) {
+	p := regressPage(t, `<div style="width:100px;columns:2;column-gap:0;column-fill:auto">`+
+		`<div id=a style="height:200px"></div><div style="column-span:all"></div></div>`, 400, 300)
+	wantPieces(t, p, "a", [][]colPiece{{{0, 100}}, {{0, 100}}})
+}
+
+// Rows that may wrap make one row when nothing limits their height.
+func TestMulticolWrapWithoutConstraintsIsOneRow(t *testing.T) {
+	p := regressPage(t, `<div style="width:100px;columns:2;column-gap:0;column-wrap:wrap">`+
+		`<div id=a style="height:200px"></div></div>`, 400, 300)
+	wantPieces(t, p, "a", [][]colPiece{{{0, 100}}, {{0, 100}}})
+}
+
+// Percentage heights inside columns resolve against the container's height
+// when it has one (CSS Multi-column 1 section 4).
+func TestMulticolPercentHeightUsesContainerHeight(t *testing.T) {
+	p := regressPage(t, `<div style="width:100px;height:200px;columns:2;column-gap:0">`+
+		`<div id=a style="height:50%"></div></div>`, 400, 300)
+	wantPieces(t, p, "a", [][]colPiece{{{0, 50}}, {{0, 50}}})
+}
+
+// The margin after a forced column break is kept: the next column starts
+// with it (CSS Fragmentation 3 section 5.2).
+func TestMulticolForcedBreakKeepsMarginAfter(t *testing.T) {
+	p := regressPage(t, `<div style="width:100px;height:100px;columns:2;column-gap:0;column-fill:auto">`+
+		`<div style="break-after:column;height:50px"></div>`+
+		`<div id=b style="display:flow-root;margin-top:30px;height:70px"></div></div>`, 400, 300)
+	wantPieces(t, p, "b", [][]colPiece{{}, {{30, 70}}})
+}
