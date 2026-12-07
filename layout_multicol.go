@@ -420,6 +420,19 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 				boxFrag.pagedRows = true
 			}
 			y = out.botY + out.endStrut.sum()
+			tail := true
+			for _, later := range rows[i+1:] {
+				for _, k := range later.kids {
+					tail = tail && (k.OutOfFlow || k.Style.Display == DisplayNone)
+				}
+				tail = tail && later.spanner == nil
+			}
+			if tail {
+				// A spanner that ends the container has its bottom margin
+				// collapse through the end of the container (observed in
+				// browsers).
+				y = out.botY
+			}
 			continue
 		}
 		if len(r.kids) == 0 {
