@@ -126,3 +126,12 @@ func TestMulticolRowsSnapAfterSpanner(t *testing.T) {
 		t.Errorf("content starts at y=%v, want 60", y)
 	}
 }
+
+// Balanced columns are no shorter than a float that cannot or should not be
+// broken.
+func TestMulticolBalanceKeepsFloatWhole(t *testing.T) {
+	p := newTestPage(t, `<style>`+mcCSS+`</style><div id=m style="columns:2;column-gap:0;width:100px"><div style="float:left;width:100%;height:100px;break-inside:avoid"></div></div>`, 600, 600)
+	if h := rectOf(t, p, "m").H; h != 100 {
+		t.Errorf("balanced height %v, want 100", h)
+	}
+}

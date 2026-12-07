@@ -1523,6 +1523,11 @@ func (fr *Fragmenter) collectFloats(root *Fragment, maxDepth int) {
 			budget--
 			ct := it.top + c.Y
 			if c.Kind == FragBox && c.Box != nil && c.Box.Style.Float != FloatNone && c.Box.Style.Position != PositionAbsolute && c.H > 0 {
+				if fr.kind == FragmentColumns && (isMonolithicIn(c, fr.kind) || isAvoidInside(c, fr.kind)) {
+					// Balanced columns are no shorter than a float that
+					// cannot or should not be broken.
+					fr.unbreakable = math.Max(fr.unbreakable, c.H)
+				}
 				fr.floats = append(fr.floats, floatSpan{ct, ct + c.H, ct + c.H + math.Max(0, c.Box.Style.Margin[EdgeBottom].Resolve(it.f.W))})
 				continue
 			}
