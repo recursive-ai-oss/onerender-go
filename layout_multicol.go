@@ -367,7 +367,27 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 	y := 0.0
 	adjacent, adjBot, adjStrut := false, 0.0, marginStrut{}
 	segStyle := anonStyle(st, DisplayBlock)
+	// With a column height that wraps, rows lie on a grid a row height plus a
+	// row gap apart; what follows a spanner starts on the next row it has not
+	// reached into (CSS Multi-column 2 section 4).
+	period := 0.0
+	if st.ColumnHeightSet && st.ColumnHeight > 0 && (st.ColumnWrap == ColumnWrapWrap || st.ColumnWrap == ColumnWrapAuto) {
+		period = st.ColumnHeight
+		if rg := st.Flex.RowGap; rg.Kind != LengthAuto {
+			period += math.Max(0, rg.Resolve(0))
+		}
+	}
+	snap := func(v float64) float64 {
+		if period <= 0 || v <= fragEps {
+			return v
+		}
+		return math.Ceil(v/period-1e-9) * period
+	}
+	spannerSeen := false
 	for i, r := range rows {
+		if r.spanner == nil && spannerSeen && len(r.kids) > 0 {
+			y = snap(y)
+		}
 		if r.spanner != nil {
 			in := flowIn{bfc: &bfcState{}, cbX: 0, cbW: contentW, cbH: pctH, cbHDef: pctDef, y: y, dir: dir}
 			if adjacent {
@@ -376,6 +396,7 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 				in.y, in.strut = adjBot, adjStrut
 			}
 			out := c.layoutBlock(r.spanner, in)
+			spannerSeen = true
 			adjacent, adjBot, adjStrut = true, out.botY, out.endStrut
 			out.frag.absX, out.frag.absY = out.x, out.topY
 			res.kids = append(res.kids, out.frag)

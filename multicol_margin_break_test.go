@@ -112,3 +112,17 @@ func TestMulticolBalanceKeepsAvoidInsideWhole(t *testing.T) {
 		t.Errorf("balanced height %v, want 100", h)
 	}
 }
+
+// With a wrapping column height, the content after a spanner starts on the
+// next row the spanner has not reached into (CSS Multi-column 2 section 4).
+func TestMulticolRowsSnapAfterSpanner(t *testing.T) {
+	p := newTestPage(t, `<style>`+mcCSS+`</style><div style="columns:2;column-height:40px;column-wrap:wrap;column-gap:0;row-gap:20px;width:100px">`+
+		`<div style="column-span:all;height:50px"></div><div id=a style="height:80px"></div></div>`, 600, 600)
+	cols := columnPieces(t, p, "a")
+	if len(cols) == 0 || len(cols[0]) == 0 {
+		t.Fatalf("pieces = %v", cols)
+	}
+	if y := rectOf(t, p, "a").Y; y != 60 {
+		t.Errorf("content starts at y=%v, want 60", y)
+	}
+}
