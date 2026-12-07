@@ -617,6 +617,12 @@ func (fx *flexRun) baseSize(it *flexItem) {
 			if fx.ax.row {
 				if h, ok := fx.stretchedCross(it); ok && it.replaced {
 					suggest = fx.widthFromHeight(it, h)
+				} else if ok {
+					// A definite cross size transfers through the ratio, and
+					// the content can only widen what it gives (CSS Sizing 4
+					// section 5.1).
+					mn, _ := c.intrinsicBox(it.box)
+					suggest = math.Max(mn, fx.widthFromHeight(it, h))
 				} else if it.replaced {
 					w, _ := c.replacedSize(it.box, &it.e, fx.in.contentW, fx.in.cbH, fx.in.cbHDef)
 					suggest = w
@@ -626,10 +632,14 @@ func (fx *flexRun) baseSize(it *flexItem) {
 					// already counts the ratio (CSS Flexbox 1 section 4.5).
 					suggest, _ = c.intrinsicBox(it.box)
 				}
-			} else if it.replaced && it.ratio > 0 && (it.okC || it.stretch) {
+			} else if it.ratio > 0 && (it.okC || it.stretch) {
 				// The cross size is definite, so the ratio transfers it
-				// (CSS Flexbox 1 section 4.5).
+				// (CSS Flexbox 1 section 4.5); the content of a box that is
+				// not replaced can only make it taller.
 				suggest = fx.heightFromWidth(it, crossW-it.pbC)
+				if !it.replaced {
+					suggest = math.Max(suggest, fx.contentHeight(it, crossW))
+				}
 			} else if it.replaced {
 				_, h := c.replacedSize(it.box, &it.e, fx.in.contentW, fx.in.cbH, fx.in.cbHDef)
 				suggest = h

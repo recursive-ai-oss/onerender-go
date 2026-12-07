@@ -80,7 +80,13 @@ func (c *layoutCtx) intrinsicBox(b *Box) (min, max float64) {
 	var rawMin, rawMax float64
 	if st := b.Style; st.AspectRatio > 0 && b.Kind != BoxReplaced && !isTableBox(b) {
 		rawMin, rawMax = min, max
+		rmin := min
 		min, max = c.ratioContribution(b, min, max, true)
+		if isScrollContainer(st) {
+			// A scroll container has no content-based minimum, and the
+			// size its ratio transfers is not a minimum either.
+			min = rmin
+		}
 	}
 	if w := c.intrinsicBarWidth(b); w > 0 {
 		min += w
@@ -181,7 +187,7 @@ func (c *layoutCtx) inlineIntrinsic(b *Box) (min, max float64) {
 	// narrower than that chunk plus the indent (CSS Text 3 section 7.1;
 	// browsers count it in min-content too). A percentage counts as zero
 	// while sizing (CSS Sizing 3 section 5.2.1).
-	firstIndent := 0.0
+	firstIndent, indentInMin := 0.0, 0.0
 	if ind := b.Style.TextIndent; ind.IsLengthPercentage() && !b.Style.TextIndentHanging {
 		firstIndent = math.Max(ind.Resolve(0), 0)
 	}
@@ -189,7 +195,7 @@ func (c *layoutCtx) inlineIntrinsic(b *Box) (min, max float64) {
 		if w := chunk - chunkTrail; w > 0 || chunk > 0 {
 			if firstIndent != 0 {
 				w += firstIndent
-				firstIndent = 0
+				indentInMin, firstIndent = firstIndent, 0
 			}
 			if w > min {
 				min = w
@@ -265,9 +271,10 @@ func (c *layoutCtx) inlineIntrinsic(b *Box) (min, max float64) {
 	flushLine()
 	// Negative margins can make the widest line narrower than the widest
 	// chunk; the max-content size is never below the min-content size (CSS
-	// Sizing 3 section 4.1).
-	if max < min {
-		max = min
+	// Sizing 3 section 4.1). The indent is not part of that comparison: it
+	// moves both sizes by the same amount.
+	if mn := min - indentInMin; max < mn {
+		max = mn
 	}
 	// text-indent adds to the first line of max-content
 	// A percentage in the indent counts as zero while sizing (CSS Sizing 3

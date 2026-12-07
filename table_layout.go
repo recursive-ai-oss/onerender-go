@@ -649,10 +649,18 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 			gridH = target
 		}
 	}
-	if min, ok := c.specifiedSize(st.MinHeight, in.cbH, in.cbHDef); ok {
-		if st.BoxSizing != BoxSizingBorder {
-			min += bpV
+	min, ok := c.specifiedSize(st.MinHeight, in.cbH, in.cbHDef)
+	if ok && st.BoxSizing != BoxSizingBorder {
+		min += bpV
+	}
+	if st.AspectRatio > 0 && st.Height.Kind == LengthAuto && !in.hasFixedH && W > 0 {
+		// The table box takes its preferred ratio from its width, with the
+		// content able to make it taller (CSS Sizing 4 section 5.1).
+		if r := W / st.AspectRatio; !ok || r > min {
+			min, ok = r, true
 		}
+	}
+	if ok {
 		if gridH < min {
 			var rows []int
 			for r := range m.rows {

@@ -96,3 +96,88 @@ func TestCanvasNeedsScripting(t *testing.T) {
 		t.Errorf("scripting on: #c = %v, want 300 by 150", r)
 	}
 }
+
+// A transferred maximum width does not clamp the automatic minimum width,
+// which is the content's.
+func TestTransferredMaxKeepsContentMinimum(t *testing.T) {
+	p := newTestPage(t, `<!DOCTYPE html><body style="margin:0"><div id=a style="height:200px;aspect-ratio:1/2;max-height:100px"><div style="width:100px;height:1px"></div></div></body>`, 800, 600)
+	if r := rectOf(t, p, "a"); !near(r.W, 100) || !near(r.H, 100) {
+		t.Errorf("#a = %v, want 100 by 100", r)
+	}
+}
+
+// A multi-line column flex container with a ratio keeps the height the ratio
+// gives when its items fit in that height by wrapping.
+func TestColumnWrapFlexRatioHeight(t *testing.T) {
+	p := newTestPage(t, `<!DOCTYPE html><body style="margin:0"><div id=a style="display:flex;flex-flow:column wrap;width:100px;aspect-ratio:1"><div style="width:50px;height:100px"></div><div style="width:50px;height:100px"></div></div></body>`, 800, 600)
+	wantRect(t, p, "a", 0, 0, 100, 100)
+}
+
+// A flex item with a ratio takes the width its stretched height gives, and its
+// content can only widen it.
+func TestFlexRatioItemTransfersStretchedHeight(t *testing.T) {
+	p := newTestPage(t, `<!DOCTYPE html><body style="margin:0"><div style="display:flex;width:0;height:100px"><div id=a style="aspect-ratio:1"></div><div id=b style="aspect-ratio:1/2"><div style="width:130px"></div></div></div></body>`, 800, 600)
+	wantRect(t, p, "a", 0, 0, 100, 100)
+	if r := rectOf(t, p, "b"); !near(r.W, 130) {
+		t.Errorf("#b = %v, want width 130", r)
+	}
+}
+
+// aspect-ratio does not apply to table cells but does to the table box.
+func TestRatioOnTables(t *testing.T) {
+	p := newTestPage(t, `<!DOCTYPE html><body style="margin:0"><table style="border-collapse:collapse"><tr><td id=c style="width:30px;height:20px;padding:0;aspect-ratio:4"></td></tr></table><table id=t style="width:100px;aspect-ratio:2/1"></table></body>`, 800, 600)
+	wantRect(t, p, "c", 0, 0, 30, 20)
+	wantRect(t, p, "t", 0, 20, 100, 50)
+}
+
+// A scroll container has no content-based minimum, so a grid track does not
+// grow to the width its ratio transfers.
+func TestScrollContainerRatioContributesNoMinimum(t *testing.T) {
+	p := newTestPage(t, `<!DOCTYPE html><body style="margin:0"><div id=g style="display:grid;grid-auto-flow:column;width:min-content"><div style="height:100px;aspect-ratio:2;overflow:auto"></div><div style="height:100px;min-width:60px;overflow:auto"></div></div></body>`, 800, 600)
+	wantRect(t, p, "g", 0, 0, 60, 100)
+}
+
+// A percentage height of a positioned box refers to the padding box of its
+// containing block, so a replaced box under it has a definite height while the
+// widths are sized.
+func TestAbsolutePercentHeightIsDefiniteForIntrinsicWidth(t *testing.T) {
+	p := newScriptPage(t, `<!DOCTYPE html><body style="margin:0"><div style="width:100px"><div style="position:relative;height:0;padding-top:50%;box-sizing:border-box"><div style="position:absolute;top:0;left:0;width:100%;height:100%"><div id=w style="display:inline-block;height:100%"><canvas width=10 height=10 style="height:100%"></canvas></div></div></div></div></body>`, 800, 600)
+	if r := rectOf(t, p, "w"); !near(r.W, 50) {
+		t.Errorf("#w = %v, want width 50", r)
+	}
+}
+
+// Both sizes of a block with a text indent move by the indent, and a
+// negative indent can make it narrower than its content.
+func TestIndentedBlockWidths(t *testing.T) {
+	p := newTestPage(t, `<!DOCTYPE html><body style="margin:0;font-size:0"><div id=a style="float:left;text-indent:50px"><span style="display:inline-block;width:10px"></span></div><div id=b style="clear:both;float:left;text-indent:-3px"><span style="display:inline-block;width:10px"></span></div></body>`, 800, 600)
+	if r := rectOf(t, p, "a"); !near(r.W, 60) {
+		t.Errorf("#a = %v, want width 60", r)
+	}
+	if r := rectOf(t, p, "b"); !near(r.W, 7) {
+		t.Errorf("#b = %v, want width 7", r)
+	}
+}
+
+// A block-level replaced box that clears a float goes below it.
+func TestClearOnReplaced(t *testing.T) {
+	p := newScriptPage(t, `<!DOCTYPE html><body style="margin:0"><div style="border:1px solid"><div style="float:left;height:20px;width:5px"></div><canvas id=c width=10 height=10 style="display:block;clear:both;margin:10px 0"></canvas></div></body>`, 800, 600)
+	wantRect(t, p, "c", 1, 21, 10, 10)
+}
+
+// In quirks mode a child of a table cell does not pass the cell's height on
+// to a percentage height below it.
+func TestQuirksCellChildPercent(t *testing.T) {
+	p := newTestPage(t, `<div style="display:table-cell;height:100px"><div style="width:100px"><div id=a style="height:100%"></div></div></div>`, 800, 600)
+	wantRect(t, p, "a", 8, 8, 100, 0)
+}
+
+// A space that ends the paragraph after an atomic inline that overflowed the
+// line does not hang: it wraps to a line of its own.
+func TestTrailingSpaceAfterOverflowingAtomicWraps(t *testing.T) {
+	p := newTestPage(t, `<!DOCTYPE html><body style="margin:0;font:16px Liberation Sans"><div id=a style="width:200px;text-indent:200px;text-align:right"><div style="display:inline-block;width:50px;height:20px"></div>
+</div></body>`, 800, 600)
+	if r := rectOf(t, p, "a"); r.H <= 30 {
+		t.Errorf("#a = %v, want a second line for the space", r)
+	}
+}

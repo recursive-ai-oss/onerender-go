@@ -472,7 +472,8 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 		// their own answer.
 		switch st.Display {
 		case DisplayBlock, DisplayFlowRoot, DisplayListItem, DisplayInlineBlock:
-			if st.Position != PositionAbsolute && st.Position != PositionFixed {
+			// A child of a table cell does not pass the cell's height on.
+			if st.Position != PositionAbsolute && st.Position != PositionFixed && !in.cbCell {
 				childCBH, childCBHDef = in.cbH, in.cbHDef
 			}
 		}
@@ -598,8 +599,20 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 			// The automatic minimum height of a box with a ratio is its
 			// content height, which a flex container only knows by laying
 			// its items out at an automatic height (CSS Sizing 4 section 5.1).
-			probe := c.layoutFlex(b, flexIn{contentW: contentW, minH: minH, maxH: maxH, cbH: childCBH, cbHDef: childCBHDef, dir: childDir})
-			hSpec = math.Max(hSpec, probe.height)
+			if !c.flexAxesOf(st).row && st.Flex.Wrap != FlexWrapNowrap {
+				// A multi-line column container can break into as many
+				// columns as it needs, so its minimum block size is the
+				// tallest of them, which is how far the items reach when
+				// laid out at the height the ratio gives (CSS Flexbox 1
+				// section 9.9.1).
+				probe := c.layoutFlex(b, flexIn{contentW: contentW, hDef: true, h: hSpec, minH: minH, maxH: maxH, cbH: childCBH, cbHDef: childCBHDef, dir: childDir})
+				for _, k := range probe.kids {
+					hSpec = math.Max(hSpec, k.Y+k.H)
+				}
+			} else {
+				probe := c.layoutFlex(b, flexIn{contentW: contentW, minH: minH, maxH: maxH, cbH: childCBH, cbHDef: childCBHDef, dir: childDir})
+				hSpec = math.Max(hSpec, probe.height)
+			}
 		}
 		if (minContentH || maxContentH) && hDef {
 			// A content keyword on the minimum or maximum height names the
@@ -1599,6 +1612,14 @@ func (c *layoutCtx) layoutReplacedBlock(b *Box, in flowIn) blockOut {
 	_ = mr
 	s0 := in.strut.add(e.mt)
 	by := in.y + s0.sum()
+	if st.Clear != ClearNone && st.Float == FloatNone && !b.OutOfFlow && in.bfc != nil {
+		// A block-level replaced box that clears floats goes below them; the
+		// clearance replaces its top margin (CSS 2.2 section 9.5.2).
+		c.flushFloats(by)
+		if fy := in.bfc.clearY(st.Clear); !math.IsInf(fy, -1) && fy > by {
+			by = fy
+		}
+	}
 	f := &Fragment{Kind: FragBox, Node: b.Node, Box: b, W: bw, H: ch + e.bpV()}
 	f.padL, f.padT = e.bl+e.pl, e.bt+e.pt
 	f.contW, f.contH = cw, ch

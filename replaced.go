@@ -509,6 +509,27 @@ func (c *layoutCtx) definiteHeightOf(p *Box, depth int) (float64, bool) {
 		// A cell's height is resolved after its row; percentages below it
 		// have no basis while sizing (CSS Tables 3 section 3.10.2).
 		return 0, false
+	case st.Height.HasPercent() && p.OutOfFlow && st.Float == FloatNone && (st.Position == PositionAbsolute || st.Position == PositionFixed):
+		// A percentage height of a positioned box refers to the padding box
+		// of its containing block (CSS 2.2 section 10.5).
+		cb := p.Parent
+		for cb != nil && cb.Style != nil && cb.Style.Position == PositionStatic {
+			cb = cb.Parent
+		}
+		if cb == nil || cb.Style == nil {
+			return 0, false
+		}
+		ch, ok := c.definiteHeightOf(cb, depth+1)
+		if !ok {
+			return 0, false
+		}
+		ce := edgeSetNoPercent(cb.Style)
+		if pw := cb.Parent; pw != nil && pw.Style != nil && (cb.Style.Padding[EdgeTop].HasPercent() || cb.Style.Padding[EdgeBottom].HasPercent()) {
+			if w, ok := definiteWidthOf(pw); ok {
+				ce = resolveEdges(cb.Style, w)
+			}
+		}
+		return contentFromSpecified(st.Height.Resolve(ch+ce.pt+ce.pb), st, e.bpV()), true
 	case st.Height.HasPercent() || st.Height.Kind == LengthAuto && p.Parent != nil:
 		// A block with an automatic height passes the question up: for an
 		// intrinsic width, a percentage looks for the nearest definite
