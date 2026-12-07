@@ -1,6 +1,9 @@
 package onerender
 
-import "testing"
+import (
+	"fmt"
+	"testing"
+)
 
 func TestSubgridInheritsLineNamesOfItsParent(t *testing.T) {
 	// CSS Grid 2 section 9: a subgrid's lines also carry the names of the
@@ -36,4 +39,16 @@ func TestGridWithARatioIsAsHighAsItsTracks(t *testing.T) {
 	p := gridPage(t, `<div id=g style="display:grid;width:100px;aspect-ratio:2;max-width:50px;align-content:center"><div id=a style="width:100px;height:100px"></div></div>`, 800)
 	wantRect(t, p, "g", 0, 0, 50, 100)
 	wantRect(t, p, "a", 0, 0, 100, 100)
+}
+
+func TestMaxContentTrackDoesNotWrapItsText(t *testing.T) {
+	// A track sized to its item's max-content width must keep the text on one
+	// line whatever fraction the width has: areas round up to 1/64 px.
+	for size := 11.0; size < 20; size += 0.37 {
+		p := gridPage(t, fmt.Sprintf(`<div style="display:grid;grid-auto-flow:column;gap:16px;grid-template-columns:minmax(0,auto) 1fr;width:382px;font:%vpx Arial;word-break:break-word">`+
+			`<div id=a><div id=t>Fix timezone bug in exports</div><div style="font-size:12px">Support</div></div><span>Done</span><i></i></div>`, size), 800)
+		if r := rectOf(t, p, "t"); r.H > size*1.5 {
+			t.Fatalf("font size %v: the text wrapped, height %v", size, r.H)
+		}
+	}
 }

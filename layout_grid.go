@@ -250,7 +250,9 @@ func (g *gridRun) colContribs(it *gItem) {
 		}
 		minC = math.Min(used+bp+mm, mn)
 	}
-	it.minC[gCol], it.minContent[gCol], it.maxContent[gCol] = minC, mn, mx
+	// Layout units are 1/64 px and text widths round up to one, so a track
+	// sized to its item always leaves room for the text that sized it.
+	it.minC[gCol], it.minContent[gCol], it.maxContent[gCol] = ceil64(minC), ceil64(mn), ceil64(mx)
 	it.autoMin[gCol] = st.MinWidth.Kind == LengthAuto && !gridScrollContainer(st, gCol) && (st.Width.Kind == LengthAuto || st.Width.Kind == LengthStretch || st.Width.HasPercent())
 }
 
@@ -657,6 +659,9 @@ func (g *gridRun) areaRect(it *gItem) (x, y, w, h float64) {
 	ry := unit64(rows[rs].pos)
 	return x, ry, lw, unit64(rows[re].pos+rows[re].size) - ry
 }
+
+// ceil64 rounds a length up to the next 1/64 px.
+func ceil64(v float64) float64 { return math.Ceil(float64(v*64)-1e-6) / 64 }
 
 // unit64 rounds a length to the nearest 1/64 px.
 func unit64(v float64) float64 { return math.Floor(float64(v*64)+0.5) / 64 }
