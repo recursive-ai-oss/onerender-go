@@ -905,9 +905,19 @@ func (g *gridRun) baselines(out *gridOut) {
 			lastIt = it
 		}
 	}
-	if best != nil && best.frag.hasBase {
-		out.hasBase = true
+	if best == nil {
+		return
+	}
+	out.hasBase = true
+	// An item without a baseline of its own has one synthesized from its
+	// border box: the alphabetic baseline lies on the bottom edge (CSS Box
+	// Alignment 3 section 9.1).
+	out.first = best.frag.absY + best.frag.H
+	if best.frag.hasBase {
 		out.first = best.frag.absY + best.frag.baseline
+	}
+	out.last = lastIt.frag.absY + lastIt.frag.H
+	if lastIt.frag.hasBase {
 		out.last = lastIt.frag.absY + lastIt.frag.lastBase
 	}
 }

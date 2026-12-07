@@ -2,6 +2,7 @@ package onerender
 
 import (
 	"fmt"
+	"math"
 	"testing"
 )
 
@@ -116,4 +117,31 @@ func TestAbsoluteBoxWithANamedSpanEndsAtThatLine(t *testing.T) {
 	p := gridPage(t, `<div style="display:grid;position:relative;width:300px;grid-template-columns:30px [a] 30px 30px [a] 30px">`+
 		`<b id=x style="position:absolute;left:0;right:0;top:0;height:5px;grid-column:a/span a"></b></div>`, 800)
 	wantRect(t, p, "x", 30, 0, 60, 5)
+}
+
+func TestGridBaselineIsSynthesizedFromAnItemWithoutText(t *testing.T) {
+	// CSS Box Alignment 3 section 9.1: an item with no baseline of its own
+	// gets one on the bottom edge of its border box, so an inline-grid of
+	// such items sits on the line with that edge on the text's baseline, not
+	// with its own bottom margin edge there.
+	p := gridPage(t, `<div style="font:16px/20px Ahem"><span id=s>XX</span><div id=g style="display:inline-grid;padding:10px 0 30px">`+
+		`<div id=i style="width:20px;height:40px"></div></div></div>`, 800)
+	s, i := rectOf(t, p, "s"), rectOf(t, p, "i")
+	// Ahem's ascent is 0.8em, so the baseline is 12.8px below the span's top.
+	if got, want := i.Y+i.H, s.Y+12.8; math.Abs(got-want) > 1 {
+		t.Errorf("item bottom = %v, want the baseline at %v", got, want)
+	}
+}
+
+func TestGridRowsIgnoreTheContainersMaxHeight(t *testing.T) {
+	// An auto row keeps the height its item's content asks for even when the
+	// container's max-height is smaller; the item overflows the container.
+	p := gridPage(t, `<div id=g style="display:grid;width:100px;max-height:10px">`+
+		`<div id=i style="min-height:0;height:auto;font:100px/1 Ahem">X</div></div>`, 800)
+	if r := rectOf(t, p, "g"); !near(r.H, 10) {
+		t.Errorf("container height = %v, want 10", r.H)
+	}
+	if r := rectOf(t, p, "i"); !near(r.H, 100) {
+		t.Errorf("item height = %v, want 100", r.H)
+	}
 }
