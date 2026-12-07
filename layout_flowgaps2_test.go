@@ -20,6 +20,15 @@ func TestFloatInMinHeightParentOfCollapsedThroughChildren(t *testing.T) {
 	if r := rectOf(t, p, "f"); r.Y != 80 {
 		t.Fatalf("float at y=%v, want 80", r.Y)
 	}
+	// With white space around the float the block has no line either.
+	p = newTestPage(t, `<!DOCTYPE html><body style="margin:0"><div style="min-height:32px;margin:16px 0">
+ <div style="margin-bottom:80px">
+  <div id=f style="float:left">x</div>
+ </div>
+</div></body>`, 400, 400)
+	if r := rectOf(t, p, "f"); r.Y != 80 {
+		t.Fatalf("float at y=%v, want 80", r.Y)
+	}
 }
 
 // Clearance on a block counts the top margin of a table that is its first
@@ -47,3 +56,37 @@ func TestEmFillingFontKeepsUnroundedBaseline(t *testing.T) {
 	}
 	t.Fatal("no glyph run")
 }
+
+// The over-constrained rule is for in-flow boxes: an absolutely positioned
+// box solves an auto margin to a negative value (CSS 2.2 section 10.3.7).
+func TestAbsoluteAutoLeftMarginMayBeNegative(t *testing.T) {
+	p := newTestPage(t, `<!DOCTYPE html><body style="margin:0"><div style="position:relative;width:300px;height:50px"><div id=i style="position:absolute;left:100px;right:100px;width:100px;margin-left:auto;margin-right:100px;height:10px"></div></div></body>`, 400, 100)
+	if r := rectOf(t, p, "i"); r.X != 0 {
+		t.Fatalf("box at x=%v, want 0", r.X)
+	}
+}
+
+// A block that clears a float adjoining its top margin goes just below the
+// float, however large the margin: the margin would otherwise pull the float
+// down with it, so clearance is negative (CSS 2.2 section 8.3.1).
+func TestClearanceBelowAdjoiningFloatIgnoresLargeMargin(t *testing.T) {
+	cases := map[string]string{
+		"sibling":      `<div style="float:left;width:100px;height:50px"></div><div id=c style="clear:left;margin-top:200px;height:20px"></div>`,
+		"throughbox":   `<div><div style="float:left;width:100px;height:50px"></div></div><div id=c style="clear:left;margin-top:400px;height:20px"></div>`,
+		"formatting":   `<div><div style="float:left;width:100px;height:50px"></div><div id=c style="margin-top:300px;clear:left;overflow:hidden;width:100px;height:20px"></div></div>`,
+		"nonadjoining": `<div style="float:left;width:100px;height:50px"></div><p style="margin:0;height:10px"></p><div id=c style="clear:left;margin-top:200px;height:20px"></div>`,
+	}
+	want := map[string]float64{"sibling": 50, "throughbox": 50, "formatting": 50}
+	for name, body := range cases {
+		p := newTestPage(t, `<!DOCTYPE html><body style="margin:0;width:200px;line-height:0;font-size:0">`+body+`</body>`, 400, 800)
+		got := rectOf(t, p, "c").Y
+		if w, ok := want[name]; ok && got != w {
+			t.Errorf("%s: block at y=%v, want %v", name, got, w)
+		}
+		if !ok2(want, name) && got < 200 {
+			t.Errorf("%s: block at y=%v, a margin that does not adjoin the float still applies", name, got)
+		}
+	}
+}
+
+func ok2(m map[string]float64, k string) bool { _, ok := m[k]; return ok }

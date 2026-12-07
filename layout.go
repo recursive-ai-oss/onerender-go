@@ -38,6 +38,9 @@ type flowIn struct {
 	// absorbTop drops the box's top margin: clearance on an ancestor already
 	// accounted for it (CSS 2.2 section 8.3.1, margins adjoining a cleared box).
 	absorbTop bool
+	// adjFloats says the floats placed just before this box, by boxes whose
+	// margins all collapsed through them, are adjoining its top margin.
+	adjFloats bool
 	// ratioFromH makes a replaced box with auto sizes take the height
 	// fixedH and the width its ratio gives (a grid item stretched in the
 	// block axis only; CSS Grid 2 section 6.2).
@@ -529,7 +532,7 @@ func (c *layoutCtx) resolveInlineSize(b *Box, e *edgeSet, in *flowIn, shrink boo
 		}
 	case e.mlAuto:
 		ml = free
-		if free < 0 && in.dir != DirectionRTL {
+		if free < 0 && in.dir != DirectionRTL && !b.OutOfFlow {
 			// Over-constrained: auto margins count as zero and the right
 			// margin takes the difference (CSS 2.2 section 10.3.3).
 			ml = 0
