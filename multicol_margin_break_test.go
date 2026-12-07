@@ -103,3 +103,12 @@ func TestMulticolTableCellBreakPropagates(t *testing.T) {
 		t.Errorf("table pieces per column = %v, want none in the first of two columns", got)
 	}
 }
+
+// Balanced columns are no shorter than a box that asks not to be broken.
+func TestMulticolBalanceKeepsAvoidInsideWhole(t *testing.T) {
+	p := newTestPage(t, `<style>`+mcCSS+`</style><div id=m style="columns:2;column-gap:0;width:100px"><div style="height:50px"><div style="height:100px"></div></div>`+
+		`<div style="height:100px;break-inside:avoid"></div></div>`, 600, 600)
+	if h := rectOf(t, p, "m").H; h != 100 {
+		t.Errorf("balanced height %v, want 100", h)
+	}
+}

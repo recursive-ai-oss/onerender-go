@@ -423,6 +423,12 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 				blocks = append(blocks, c)
 			}
 		}
+		if kind == FragmentColumns && !cur.abs && f != root && f.H > 0 && isAvoidInside(f, kind) && !f.Box.OutOfFlow {
+			// Balanced columns are not made shorter than a box that asks not
+			// to be broken (CSS Multi-column 1 section 7.1, CSS Fragmentation 3
+			// section 3.2).
+			fr.unbreakable = math.Max(fr.unbreakable, f.H)
+		}
 		if !cur.abs {
 			for _, c := range blocks {
 				inflowEnd = math.Max(inflowEnd, y0+c.Y+c.H)
