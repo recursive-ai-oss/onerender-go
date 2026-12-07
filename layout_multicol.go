@@ -450,6 +450,9 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 		if len(root.Children) == 0 && !hasAbsEntries(c, before) || root.H <= 0 && !hasAbsEntries(c, before) && flowReach(root, c.lim.MaxBoxDepth) <= 0 && !new(colSpace).hasAbs(root, c.lim.MaxBoxDepth) && !hasPaintedExtent(root, c.lim.MaxBoxDepth) {
 			continue
 		}
+		if i == lastStrip && definite && st.ColumnFill == ColumnFillAuto && !math.IsInf(avail, 1) && c.inCols == 0 {
+			c.parallelFlows(root, math.Max(avail-y, 0))
+		}
 		fr := CollectBreaks(root, FragmentColumns, c.lim.MaxBoxDepth)
 		fr.collectFloats(root, c.lim.MaxBoxDepth)
 		if r := subtreeReach(root, c.lim.MaxBoxDepth); r > fr.length+fragEps && i == lastStrip {

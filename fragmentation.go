@@ -430,6 +430,14 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 			}
 			continue
 		}
+		if f.parFlows && f != root && kind == FragmentColumns {
+			// The lines of this container were cut apart already: the strip
+			// may be cut anywhere inside it, at the ends of its columns.
+			if f.H > 0 && !cur.abs {
+				fr.rooms = append(fr.rooms, room{y0, y0 + f.H, cur.avoid, false})
+			}
+			continue
+		}
 		var blocks, lines []*Fragment
 		for _, c := range f.Children {
 			switch {
@@ -2252,12 +2260,12 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 		p.Y = pt - cloneTop + acc
 		p.settleRel()
 		p.H = pb - pt
-		p.Continued = cb > hi+fragEps
+		p.Continued = cb > hi+fragEps || c.cutPre && c.Continued
 		if p.Continued && !(kind == FragmentPages && isTableSection(c)) {
 			// A piece that carries on fills the rest of its fragmentainer.
 			p.H = math.Max(fill-pt, p.H)
 		}
-		p.Resumed = ct < lo-fragEps
+		p.Resumed = ct < lo-fragEps || c.cutPre && c.Resumed
 		if p.Resumed {
 			p.padT = 0
 		}

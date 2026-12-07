@@ -48,3 +48,20 @@ func TestMulticolAbsoluteBoxAboveParentBelowColumn(t *testing.T) {
 		`<div id=o style="position:absolute;top:-200px;height:200px;width:50px"></div></span></div>`, 400, 300)
 	wantPieces(t, p, "o", [][]colPiece{{{0, 100}}, {{0, 100}}})
 }
+
+// The lines of a wrapping column flex container break on their own: an item
+// that a column end would cut starts the next column, and the items after it
+// in its line follow, while the other lines are not moved (CSS Flexbox 1
+// section 12; CSS Fragmentation 3 section 4).
+func TestMulticolWrappedColumnFlexLinesBreakApart(t *testing.T) {
+	p := regressPage(t, `<div style="width:100px;height:100px;columns:2;column-gap:0;column-fill:auto">`+
+		`<div style="display:flex;flex-direction:column;flex-wrap:wrap;height:200px">`+
+		`<div style="line-height:0;width:25px"><div style="display:inline-block;width:25px;height:80px"></div><div style="display:inline-block;width:25px;height:30px"></div></div>`+
+		`<div id=b style="width:25px;height:50px"></div><div id=c style="width:25px;height:20px"></div>`+
+		`<div style="line-height:0;width:25px"><div style="display:inline-block;width:25px;height:30px"></div><div style="display:inline-block;width:25px;height:80px"></div></div>`+
+		`<div id=d style="width:25px;height:10px"></div><div id=e style="width:25px;height:10px"></div></div></div>`, 400, 300)
+	wantPieces(t, p, "b", [][]colPiece{{}, {{30, 50}}})
+	wantPieces(t, p, "c", [][]colPiece{{}, {{80, 20}}})
+	wantPieces(t, p, "d", [][]colPiece{{}, {{80, 10}}})
+	wantPieces(t, p, "e", [][]colPiece{{}, {{90, 10}}})
+}
