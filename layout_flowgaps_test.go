@@ -183,3 +183,18 @@ func TestFloatsInNestedCollapsedThroughBoxes(t *testing.T) {
 		t.Fatalf("float at y=%v, want 16", r.Y)
 	}
 }
+
+// A multi-column container that is a block formatting root still lays its
+// spanning headings out against each other: the margin that collapses through
+// a nested wrapper belongs to the columns' flow, not to the container's end
+// (CSS Multi-column 1 section 6.1).
+func TestMulticolSpannerMarginsBesideNestedWrapper(t *testing.T) {
+	p := newTestPage(t, `<!DOCTYPE html><html><head><style>
+ #m{border:solid 1em gray;font:20px/1 serif;overflow:hidden;width:160px;column-count:4;column-gap:0}
+ h4,#c{font:inherit;margin:1em 0}
+ #c{margin:1em 0 0} h4{width:220px;column-span:all}
+ </style></head><body><div id=m>na vy na vy na vy na vy <h4 id=f>black</h4><div id=c><h4 id=n>black</h4></div>na vy na vy na vy na vy</div></body></html>`, 800, 600)
+	if r := rectOf(t, p, "m"); r.H != 240 {
+		t.Fatalf("container height %v, want 240", r.H)
+	}
+}
