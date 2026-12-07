@@ -408,7 +408,7 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 	// Standard section 15.5.12, the fieldset and legend elements).
 	var legend *Box
 	var legendFrag *Fragment
-	var legendX, legendY float64
+	var legendX, legendY, legendOver float64
 	if c.p.tree.Tag(b.Node) == "fieldset" {
 		if legend = renderedLegend(b, c.p.tree); legend != nil {
 			le := resolveEdges(legend.Style, contentW)
@@ -438,10 +438,14 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 			legendY = 0
 			if lh < e.bt {
 				legendY += (e.bt - lh) / 2
-			} else if st.Contain&ContainSize == 0 {
-				// Under size containment the legend adds nothing: the
-				// fieldset is sized as if it had no contents (CSS
-				// Containment 2 section 3.1).
+			} else {
+				if st.Contain&ContainSize != 0 && st.ContainIntrinsicH == 0 {
+					// Under size containment the legend still pushes the
+					// content down, but adds nothing to the size: the fieldset
+					// is sized as if it had no contents (CSS Containment 2
+					// section 3.1).
+					legendOver = lh - e.bt
+				}
 				e.bt = lh
 			}
 		}
@@ -650,7 +654,10 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 		cursor = top + res.height
 		// Lines of no height (an empty inline box alone) leave the block empty
 		// for margin collapsing (CSS 2.2 section 8.3.1).
-		if nLines > 0 && (res.height > 0 || nLines > 1 || res.edges) {
+		// A box holding nothing but several floats still keeps its margins
+		// from collapsing through it (observed in browsers).
+		onlyFloats := nLines == 0 && len(res.lines) > 1
+		if nLines > 0 && (res.height > 0 || nLines > 1 || res.edges) || onlyFloats {
 			hasContent = true
 			endY, endKind = cursor, endLine
 			if res.hasBase {
@@ -1174,7 +1181,7 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 	if b.rubyCol {
 		contentBottom -= c.placeRubyColumn(boxFrag)
 	}
-	bh := contentBottom - contentTop + e.bpV()
+	bh := contentBottom - contentTop + e.bpV() - legendOver
 	if through {
 		bh = 0
 	}
