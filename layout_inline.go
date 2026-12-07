@@ -1069,6 +1069,10 @@ func (c *layoutCtx) breakLines(b *Box, pa *para, in inlineIn, pf *para) inlineOu
 		}
 		out.lines = c.p.fpool.appendKid(out.lines, ff)
 	}
+	shrink := 0.0
+	if st.TextWrapBalance && !st.NoWrap && in.bfc != nil {
+		shrink = c.balanceShrink(pa, st, in)
+	}
 	for i < len(pa.atoms) {
 		n := len(pa.atoms)
 		// Floats and absolutely positioned boxes at the start of a line take
@@ -1125,6 +1129,9 @@ func (c *layoutCtx) breakLines(b *Box, pa *para, in inlineIn, pf *para) inlineOu
 					indent -= firstHangWidth(pa, i)
 				}
 				avail = r - l - indent - cloneStartW(pa, openStack)
+				if shrink > 0 && l == in.x && r == in.x+in.w {
+					avail -= shrink
+				}
 				pa.tabOrigin = indent
 				end, forced, lineW = c.fillLine(pa, i, avail, openStack)
 				if in.bfc != nil && !in.measure && c.placeLineFloats(pa, i, end, lineTop, avail, in, &out) {

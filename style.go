@@ -562,6 +562,7 @@ type Style struct {
 	TextJustifyNone   bool // text-justify: none turns justification off (inherited)
 	Collapse          WhiteSpaceCollapse
 	NoWrap            bool // text-wrap-mode: nowrap
+	TextWrapBalance   bool // text-wrap-style: balance (inherited)
 	OverflowWrap      OverflowWrap
 	WordBreak         WordBreak
 	LineBreakAnywhere bool
@@ -755,6 +756,7 @@ func (s *Style) InheritFrom(p *Style) {
 	s.TextAlign, s.TextAlignLast, s.TextJustifyNone = p.TextAlign, p.TextAlignLast, p.TextJustifyNone
 	s.Collapse, s.NoWrap, s.OverflowWrap, s.WordBreak, s.LineBreakAnywhere = p.Collapse, p.NoWrap, p.OverflowWrap, p.WordBreak, p.LineBreakAnywhere
 	s.LineBreak = p.LineBreak
+	s.TextWrapBalance = p.TextWrapBalance
 	s.HyphenateChar, s.HyphenateCharAuto = p.HyphenateChar, p.HyphenateCharAuto
 	s.WordSpaceTransform = p.WordSpaceTransform
 	s.Hyphens, s.TextTransform, s.TextFullWidth, s.TextFullSizeKana, s.TabSize, s.TabSizeIsLength = p.Hyphens, p.TextTransform, p.TextFullWidth, p.TextFullSizeKana, p.TabSize, p.TabSizeIsLength

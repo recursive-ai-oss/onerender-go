@@ -208,6 +208,7 @@ func parseComputedWith(st *Style, cs *onehtml.ComputedStyle, get func(string) st
 		st.Collapse = WhiteSpaceCollapseBreakSpaces
 	}
 	st.NoWrap = get("text-wrap-mode") == "nowrap"
+	st.TextWrapBalance = get("text-wrap-style") == "balance"
 	switch get("overflow-wrap") {
 	case "break-word":
 		st.OverflowWrap = OverflowWrapBreakWord
