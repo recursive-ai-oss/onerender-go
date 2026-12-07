@@ -394,3 +394,30 @@ func xmlAttrEscape(v string) string {
 	}
 	return string(b)
 }
+
+// svgPctWidth returns the percentage of its container's width an SVG
+// document's root width asks for: 100 when the width is missing (SVG 2
+// section 8.2), the number of a percentage width, and 0 for an absolute or
+// unreadable one.
+func svgPctWidth(d []byte) float64 {
+	if len(d) > 1<<16 {
+		d = d[:1<<16]
+	}
+	tag, ok := svgRootTag(d)
+	if !ok {
+		return 0
+	}
+	for _, a := range tagAttrs(tag) {
+		if a.name != "width" {
+			continue
+		}
+		v := trimSpace(a.value)
+		if len(v) > 1 && v[len(v)-1] == '%' {
+			if f, err := strconv.ParseFloat(trimSpace(v[:len(v)-1]), 64); err == nil && f > 0 && f < 1e6 {
+				return f
+			}
+		}
+		return 0
+	}
+	return 100
+}

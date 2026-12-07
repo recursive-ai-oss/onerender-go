@@ -215,7 +215,7 @@ func inRoundedRect(r Rect, rad [4][2]float64, x, y float64) bool {
 // a stacking context even when it is not positioned (CSS Flexbox 1 section
 // 4.3, CSS Grid 2 section 6.1).
 func boxEstablishesStackingContext(b *Box) bool {
-	if establishesStackingContext(b.Style, false) {
+	if establishesStackingContextC(b.Style, false, b.Kind != BoxInline) {
 		return true
 	}
 	if b.Style.ZIndexSet && b.Parent != nil && b.Parent.Style != nil {
@@ -230,6 +230,12 @@ func boxEstablishesStackingContext(b *Box) bool {
 // establishesStackingContext reports whether an element makes a stacking
 // context (CSS 2.2 section 9.9.1; Compositing 1; Transforms 1).
 func establishesStackingContext(st *Style, isRoot bool) bool {
+	return establishesStackingContextC(st, isRoot, true)
+}
+
+// establishesStackingContextC is establishesStackingContext with the choice
+// of letting containment count: it does not apply to a non-atomic inline box.
+func establishesStackingContextC(st *Style, isRoot, contain bool) bool {
 	if isRoot {
 		return true
 	}
@@ -237,6 +243,11 @@ func establishesStackingContext(st *Style, isRoot bool) bool {
 		return true
 	}
 	if st.Position != PositionStatic && st.ZIndexSet {
+		return true
+	}
+	// Layout and paint containment make a stacking context (CSS Containment 2
+	// sections 3.2 and 3.3).
+	if contain && st.Contain&(ContainLayout|ContainPaint) != 0 {
 		return true
 	}
 	// will-change naming a property that makes a stacking context makes one

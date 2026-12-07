@@ -1003,12 +1003,21 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 				c.pend[idx] = append(c.pend[idx], pendingPos{box: ch, holder: frag, relX: te.bl, relY: gridY + te.bt, fixed: fixed, rtl: st.Direction == DirectionRTL})
 			}
 		}
+		// Those of a row group or a row are not part of the grid either.
+		addRowKids := func(row *Box) {
+			if !row.OutOfFlow && row.Style.Display == DisplayTableRow && !rowIsCB(row) {
+				for _, r := range row.Children {
+					add(r)
+				}
+			}
+		}
 		for _, ch := range b.Children {
 			add(ch)
+			addRowKids(ch)
 			if !ch.OutOfFlow && isTableRowGroup(ch.Style.Display) {
-				// Those of a row group are not part of its rows either.
 				for _, k := range ch.Children {
 					add(k)
+					addRowKids(k)
 				}
 			}
 		}
