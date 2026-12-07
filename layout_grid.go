@@ -245,6 +245,11 @@ func (g *gridRun) colContribs(it *gItem) {
 		c.sub[b] = d
 		defer delete(c.sub, b)
 	}
+	if room, ok := g.rowRoom(it); ok && c.isIsland(b) {
+		c.islandRoom, c.hasIslandRoom = room, true
+		defer func() { c.hasIslandRoom = false }()
+	}
+	defer g.withRowArea(it)()
 	mn, mx := c.contribution(b)
 	bp := e.bpH()
 	mm := e.ml + e.mr

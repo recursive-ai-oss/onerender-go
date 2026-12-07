@@ -382,7 +382,9 @@ func (g *gridRun) afterCols() {
 func (g *gridRun) colContribsAll() {
 	for _, it := range g.items {
 		if it.sub != nil && it.subAx[gCol] {
+			done := g.withRowArea(it)
 			g.inSub(it, func() { it.sub.contribsAll(it.sax(gCol)) })
+			done()
 			continue
 		}
 		g.colContribs(it)
@@ -715,6 +717,25 @@ func (g *gridRun) pendingSub(it *gItem) *[2]subAxis {
 		for i := range sizes {
 			sizes[i], pos[i] = room, float64(i)*room
 		}
+		gap := 0.0
+		if rs, base, ok := g.definiteRows(); ok && !it.orth && sa == gRow {
+			// Rows the parent already knows are the room the subgrid's own
+			// items measure against.
+			gap = g.rowGap()
+			end := 0.0
+			for i := range sizes {
+				j := it.pos[gRow] + i - base
+				if j < 0 || j >= len(rs) {
+					continue
+				}
+				sizes[i], pos[i] = rs[j], end
+				end += rs[j] + gap
+			}
+			room = end - gap
+			d[sa] = subAxis{on: true, sizes: sizes, pos: pos, gap: gap, endLine: room, hasEndLine: true, names: ax.names}
+			any = true
+			continue
+		}
 		d[sa] = subAxis{on: true, sizes: sizes, pos: pos, endLine: float64(n) * room, hasEndLine: true, names: ax.names}
 		any = true
 	}
@@ -722,4 +743,145 @@ func (g *gridRun) pendingSub(it *gItem) *[2]subAxis {
 		return nil
 	}
 	return d
+}
+
+// rowRoom returns the size of the rows an item lies in when they are known
+// before the columns are sized: a box of the other writing mode measures its
+// column contribution against it, since its inline axis runs along the rows
+// (CSS Grid 2 section 9, standalone axis; CSS Writing Modes 4 section 7.3.1).
+func (g *gridRun) rowRoom(it *gItem) (float64, bool) {
+	if it.pos[gRow] < 0 || it.span[gRow] < 1 {
+		return 0, false
+	}
+	if l := g.link[gRow]; l != nil {
+		// A subgrid being measured inside the grid that owns its rows.
+		if l.ra != gRow || l.relRev || l.root == nil {
+			return 0, false
+		}
+		rs, base, ok := l.root.definiteRows()
+		if !ok {
+			return 0, false
+		}
+		t0 := it.pos[gRow] - g.ax[gRow].offset - l.i0
+		t1 := t0 + it.span[gRow]
+		if t0 < 0 || t1 > l.valid {
+			return 0, false
+		}
+		j0, j1 := l.off+t0-base, l.off+t1-base
+		if j0 < 0 || j1 > len(rs) {
+			return 0, false
+		}
+		sum := 0.0
+		for _, v := range rs[j0:j1] {
+			sum += v
+		}
+		return sum + float64(j1-j0-1)*l.root.rowGap(), true
+	}
+	sizes, base, ok := g.definiteRows()
+	if !ok {
+		return 0, false
+	}
+	j0, j1 := it.pos[gRow]-base, it.pos[gRow]+it.span[gRow]-base
+	if j0 < 0 || j1 > len(sizes) {
+		return 0, false
+	}
+	sum := 0.0
+	for _, v := range sizes[j0:j1] {
+		sum += v
+	}
+	return sum + float64(j1-j0-1)*g.rowGap(), true
+}
+
+// rowGap is the gap between the rows of the run, as the run itself or its
+// parent resolves it.
+func (g *gridRun) rowGap() float64 {
+	if d := g.fixed[gRow]; d != nil {
+		return d.gap
+	}
+	return g.ax[gRow].gap
+}
+
+// definiteRows returns the sizes of the row tracks of a run, the first being
+// track base, when they are known before the columns are sized: the tracks a
+// parent gives a subgrid, or fixed lengths and flexible tracks in a container
+// with a definite height.
+func (g *gridRun) definiteRows() (sizes []float64, base int, ok bool) {
+	tr := g.ax[gRow].tracks
+	if d := g.fixed[gRow]; d != nil {
+		if !d.on {
+			return nil, 0, false
+		}
+		return d.sizes, g.ax[gRow].offset, true
+	}
+	if g.link[gRow] != nil {
+		return nil, 0, false
+	}
+	hl := g.st.Height
+	e := edgeSetNoPercent(g.st)
+	var h float64
+	if ah, has := g.c.rowArea[g.b]; has && hl.Kind == LengthAuto {
+		h = math.Max(0, ah-e.bpV())
+	} else if hl.Kind != LengthPx && !(hl.Kind == LengthCalc && !hl.HasPercent()) {
+		return nil, 0, false
+	} else {
+		h = contentFromSpecified(hl.Resolve(0), g.st, e.bpV())
+	}
+	fixed, frs := 0.0, 0.0
+	n := 0
+	for i := range tr {
+		t := &tr[i]
+		if t.collapsed {
+			continue
+		}
+		n++
+		switch {
+		case t.minK == kFixed && t.maxK == kFixed && t.minPx == t.maxPx:
+			fixed += t.maxPx
+		case t.maxK == kFlex && t.minK != kFlex:
+			frs += t.fr
+		default:
+			return nil, 0, false
+		}
+	}
+	fixed += float64(max(n-1, 0)) * g.ax[gRow].gap
+	per := 0.0
+	if frs > 0 {
+		per = math.Max(0, h-fixed) / math.Max(1, frs)
+	}
+	sizes = make([]float64, len(tr))
+	for i := range tr {
+		t := &tr[i]
+		switch {
+		case t.collapsed:
+		case t.maxK == kFlex:
+			sizes[i] = t.fr * per
+		default:
+			sizes[i] = t.maxPx
+		}
+	}
+	return sizes, 0, true
+}
+
+// withRowArea tells a grid item that stretches into rows of a known size
+// what height that gives it, which its own rows may divide, and returns the
+// function that takes it back.
+func (g *gridRun) withRowArea(it *gItem) func() {
+	b := it.box
+	if b.Kind != BoxBlock || !it.st.IsGridContainer() || it.st.Height.Kind != LengthAuto {
+		return func() {}
+	}
+	e := edgeSetNoPercent(it.st)
+	if !g.stretches(it, gRow, &e) {
+		return func() {}
+	}
+	room, ok := g.rowRoom(it)
+	if !ok {
+		return func() {}
+	}
+	c := g.c
+	if c.rowArea == nil {
+		c.rowArea = map[*Box]float64{}
+	}
+	c.rowArea[b] = math.Max(0, room-e.mt-e.mb)
+	return func() { delete(c.rowArea, b) }
 }

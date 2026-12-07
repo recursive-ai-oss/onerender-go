@@ -192,10 +192,18 @@ type layoutCtx struct {
 	lastLine    float64
 	hasLastLine bool
 	// frame is the writing mode of the logical frame the layout is in.
-	frame  WritingMode
-	fonts  *fontSet
-	vw, vh float64
-	depth  int
+	frame WritingMode
+	// islandRoom is the block-axis room a grid gives a box of the other
+	// writing mode while it measures the box, when the rows it lies in are
+	// definite; hasIslandRoom says it applies.
+	islandRoom float64
+	// rowArea is the height of the area a grid stretches into while its
+	// parent measures it, where the parent's rows are known.
+	rowArea       map[*Box]float64
+	hasIslandRoom bool
+	fonts         *fontSet
+	vw, vh        float64
+	depth         int
 	// inCols counts the column strips being laid out.
 	inCols int
 	pend   [][]pendingPos // one list per open containing block, outermost first

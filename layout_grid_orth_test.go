@@ -82,3 +82,23 @@ func TestAbsoluteChildOfVerticalGridUsesItsOwnStartForSelfStart(t *testing.T) {
 		}
 	}
 }
+
+func TestOrthogonalItemMeasuresAgainstTheRowsItLiesIn(t *testing.T) {
+	// A box of the other writing mode contributes its width, which depends on
+	// how many lines its text takes in the room along the rows. With four
+	// rows of 25px in a 100px grid, each Ahem word is on a line of its own
+	// (CSS Grid 2 section 9, standalone axis), so the min-content grid is 100px
+	// wide, also when the subgrids pass the rows down.
+	for _, inner := range []string{
+		`<div style="display:grid;grid-template-columns:subgrid;height:100px;grid-template-rows:repeat(4,1fr)"><div style="writing-mode:vertical-lr">X X X X</div></div>`,
+		`<div style="display:grid;grid-template-columns:subgrid;height:100px;grid-template-rows:repeat(4,1fr)">` +
+			`<div style="display:grid;grid-template-columns:subgrid;grid-template-rows:subgrid"><div style="writing-mode:vertical-lr">X X X X</div></div></div>`,
+		`<div style="display:grid;grid-template-columns:subgrid;height:100px;grid-template-rows:100px">` +
+			`<div style="display:grid;grid-template-columns:subgrid;grid-template-rows:repeat(4,1fr)"><div style="writing-mode:vertical-lr">X X X X</div></div></div>`,
+	} {
+		p := newTestPage(t, `<style>body{margin:0;font:25px/1 Ahem}</style><div id=g style="display:grid;width:min-content">`+inner+`</div>`, 800, 600)
+		if r := rectOf(t, p, "g"); !near(r.W, 100) {
+			t.Errorf("grid width = %v, want 100 for %s", r.W, inner)
+		}
+	}
+}

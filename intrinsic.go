@@ -9,6 +9,10 @@ import (
 // box's content box (CSS Sizing 3 section 4).
 func (c *layoutCtx) intrinsicBox(b *Box) (min, max float64) {
 	if c.isIsland(b) {
+		if c.hasIslandRoom {
+			w := c.islandIntrinsic(b)
+			return w, w
+		}
 		if c.sub[b] != nil {
 			// Measured with tracks a parent gives it: not kept with the box.
 			w := c.islandIntrinsic(b)
