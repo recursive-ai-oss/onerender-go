@@ -69,6 +69,12 @@ func parseComputedWith(st *Style, cs *onehtml.ComputedStyle, get func(string) st
 	st.WritingMode = parseWritingMode(get("writing-mode"))
 	st.TextOrientation = TextOrientation(enumIndex(get("text-orientation"), "mixed", "upright", "sideways"))
 	st.TextCombine = parseTextCombine(get("text-combine-upright"))
+	if st.WritingMode == WritingModeSidewaysRl || st.WritingMode == WritingModeSidewaysLr {
+		// text-orientation and text-combine-upright have no effect in the
+		// sideways modes, which set every character sideways (CSS Writing
+		// Modes 4 sections 5.1 and 9.1).
+		st.TextOrientation, st.TextCombine = TextOrientationSideways, TextCombineUprightNone
+	}
 	st.Bidi = UnicodeBidi(enumIndex(get("unicode-bidi"), "normal", "embed", "isolate", "bidi-override", "isolate-override", "plaintext"))
 	st.Visible = Visibility(enumIndex(get("visibility"), "visible", "hidden", "collapse"))
 	if get("pointer-events") == "none" {

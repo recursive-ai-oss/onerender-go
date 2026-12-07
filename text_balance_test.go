@@ -55,3 +55,14 @@ func TestRubyContainerNormalLineHeight(t *testing.T) {
 		t.Errorf("block %v high, ruby container %v", b.H, r.H)
 	}
 }
+
+// In the sideways writing modes text-orientation and text-combine-upright have
+// no effect: characters stay sideways and nothing is combined (CSS Writing
+// Modes 4 sections 5.1 and 9.1).
+func TestSidewaysIgnoresOrientationAndCombine(t *testing.T) {
+	p := newTestPage(t, `<body style="writing-mode:sideways-lr"><div id=a style="text-orientation:upright;text-combine-upright:all">12</div>`, 800, 600)
+	st := p.Tree().Style(byID(t, p, "a"))
+	if st.TextOrientation != TextOrientationSideways || st.TextCombine != TextCombineUprightNone {
+		t.Errorf("orientation %v, combine %v", st.TextOrientation, st.TextCombine)
+	}
+}
