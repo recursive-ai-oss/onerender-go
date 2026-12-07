@@ -198,3 +198,15 @@ func TestMulticolSpannerMarginsBesideNestedWrapper(t *testing.T) {
 		t.Fatalf("container height %v, want 240", r.H)
 	}
 }
+
+// An outside marker of a list item with block children sits against the
+// border edge, not the padding edge, so padding moves the content and not the
+// marker; with a first line of text it follows the line (CSS Lists 3 section
+// 3.1).
+func TestOutsideMarkerAgainstBorderEdgeWithBlockChildren(t *testing.T) {
+	p := regressPage(t, `<ul style="margin:0;padding:0"><li id=a style="padding-left:50px;border-left:10px solid"><div style="height:20px">x</div></li><li id=b style="padding-left:50px">x</li></ul>`, 400, 300)
+	a, b := firstChildBox(t, p, "a"), firstChildBox(t, p, "b")
+	if !near(b.X-a.X, 50) {
+		t.Errorf("marker offsets differ by %v, want 50 (block children: border edge; text: content edge)", b.X-a.X)
+	}
+}

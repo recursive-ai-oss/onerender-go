@@ -877,7 +877,14 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 		if inlineMode && !st.TextIndentHanging && st.TextIndent.IsLengthPercentage() {
 			indent = st.TextIndent.Resolve(contentW)
 		}
-		if mf := c.layoutOutsideMarker(b, cx0, contentW, indent, cy, originY+firstBase, haveBase); mf != nil {
+		mx, mw := cx0, contentW
+		if !inlineMode {
+			// With block children there is no first line to follow, so the
+			// marker stays fixed against the border edge of the list item
+			// (CSS Lists 3 section 3.1, marker box of an outside marker).
+			mx, mw = cx0-(e.bl+e.pl), contentW+e.bpH()
+		}
+		if mf := c.layoutOutsideMarker(b, mx, mw, indent, cy, originY+firstBase, haveBase); mf != nil {
 			c.p.fpool.addKidFirst(boxFrag, mf)
 		}
 	}
