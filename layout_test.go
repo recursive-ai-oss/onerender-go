@@ -235,7 +235,7 @@ func TestWhiteSpacePre(t *testing.T) {
 }
 
 func TestHitTesting(t *testing.T) {
-	p := newTestPage(t, zero+`
+	p := newTestPage(t, `<!DOCTYPE html>`+zero+`
 <div id=back style="position:absolute;left:0;top:0;width:100px;height:100px;z-index:1"></div>
 <div id=front style="position:absolute;left:50px;top:50px;width:100px;height:100px;z-index:2"></div>
 <div id=ghost style="position:absolute;left:200px;top:0;width:50px;height:50px;z-index:5;pointer-events:none"></div>
@@ -542,7 +542,7 @@ func TestInsertBeforeItself(t *testing.T) {
 // part when the containing block's height depends on its content (CSS 2.2
 // section 10.7).
 func TestMinHeightCalcPercentOfAutoHeight(t *testing.T) {
-	p := newTestPage(t, `<body style="margin:0"><div><div><div id=a style="min-height:calc(25px + 50%)"><div style="height:10px"></div></div></div></div>
+	p := newTestPage(t, `<!DOCTYPE html>`+`<body style="margin:0"><div><div><div id=a style="min-height:calc(25px + 50%)"><div style="height:10px"></div></div></div></div>
 <div><div id=b style="min-height:calc(50% - 30px)"><div style="height:10px"></div></div></div></body>`, 400, 300)
 	if h := p.Rects(byID(t, p, "a"))[0].H; h != 25 {
 		t.Errorf("a is %v tall, want 25", h)

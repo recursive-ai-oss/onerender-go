@@ -60,6 +60,18 @@ func newTestPage(tb testing.TB, src string, w, h float64) *Page {
 	return p
 }
 
+// newScriptPage is newTestPage with scripting on, so a canvas is a replaced
+// element of its bitmap size.
+func newScriptPage(tb testing.TB, src string, w, h float64) *Page {
+	tb.Helper()
+	p := NewPage(Options{Width: w, Height: h, Fonts: loadTestFonts(tb), Scripting: true})
+	if err := p.LoadDocument(parseHTML(tb, src)); err != nil {
+		tb.Fatal(err)
+	}
+	p.Layout()
+	return p
+}
+
 // byID finds the element with the given id attribute.
 func byID(tb testing.TB, p *Page, id string) NodeID {
 	tb.Helper()

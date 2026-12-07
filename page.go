@@ -61,6 +61,12 @@ type Options struct {
 	// Scrollbars chooses whether scrollbars take room in layout (default
 	// [ScrollbarsHidden]).
 	Scrollbars ScrollbarMode
+	// Scripting says the host runs scripts. A canvas is then a replaced
+	// element with the bitmap's size (300 by 150 unless its width and height
+	// attributes say otherwise). The default, off, renders the canvas's
+	// fallback content in its place, as a browser with scripting disabled
+	// does (HTML Standard section 15.4.1).
+	Scripting bool
 }
 
 // Resolver returns the bytes a url names: an image, a style sheet or a web
@@ -138,6 +144,8 @@ type Page struct {
 	dropRules []droppedRule // rules with a clip rectangle the cascade drops
 	dropDep   bool          // some declaration is one the cascade drops and the typed style re-reads
 	exch      bool          // the document writes lengths in ex or ch somewhere
+	quirks    bool          // the document is in quirks mode
+	lineQuirk bool          // quirks or limited-quirks mode: no strut for lines without text
 	paged     *pagedState   // set while the document is paginated
 	// unitVP, set while paginating, is the size viewport units resolve against.
 	unitVP  *[2]float64

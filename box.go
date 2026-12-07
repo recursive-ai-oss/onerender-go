@@ -67,6 +67,10 @@ type Box struct {
 	built      bool
 	dirty, sub bool
 	intr       intrinsicCache
+	// pctDesc is set once an intrinsic size under this box has used a
+	// definite height through a percentage, which makes the cached intrinsic
+	// sizes of the whole subtree depend on this box's own height.
+	pctDesc bool
 	// iintr is the intrinsic width of a box that has its own frame, as its
 	// container sees it; intr is the one in the box's own frame.
 	iintr    islandCache
@@ -136,6 +140,9 @@ func (b *Box) markDirtyFlags() {
 	b.intr.valid = false
 	b.iintr.valid = false
 	b.dropCaches()
+	if b.pctDesc {
+		b.dropIntrinsicBelow()
+	}
 	for p := b.Parent; p != nil; p = p.Parent {
 		// Stop at an ancestor that is already marked and whose mark has not been
 		// consumed by a layout. Inline boxes are never laid out as a unit, so
@@ -147,6 +154,18 @@ func (b *Box) markDirtyFlags() {
 		p.sub = true
 		p.intr.valid = false
 		p.iintr.valid = false
+	}
+}
+
+// dropIntrinsicBelow forgets the cached intrinsic sizes of every box under b.
+func (b *Box) dropIntrinsicBelow() {
+	stack := append(make([]*Box, 0, 16), b.Children...)
+	for len(stack) > 0 {
+		d := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		d.intr.valid = false
+		d.iintr.valid = false
+		stack = append(stack, d.Children...)
 	}
 }
 
@@ -167,6 +186,9 @@ type islandCache struct {
 type intrinsicCache struct {
 	valid    bool
 	min, max float64
+	// rawMin and rawMax are the widths before a preferred aspect ratio
+	// adjusted them; they are set only for a box that has one.
+	rawMin, rawMax float64
 }
 
 type replacedInfo struct {
