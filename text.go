@@ -1436,68 +1436,6 @@ func (c *layoutCtx) shapeItems(pa *para, runeAt func(int) int) {
 		}
 		i = last + 1
 	}
-	fitItemEndSpacing(pa)
-}
-
-// fitItemEndSpacing settles the letter-spacing of the last character of each
-// text item. None follows the last character of the paragraph, and where the
-// next text has another letter-spacing the gap is the smaller of the two, so
-// an element does not push its neighbours apart by more than they ask
-// (CSS Text 4 section 8.2: spacing is not applied at the end of a line, and
-// differs between inlines by their own values).
-func fitItemEndSpacing(pa *para) {
-	for i := range pa.items {
-		it := &pa.items[i]
-		if it.kind != itText || it.st == nil || it.st.LetterSpacing == 0 || it.wbr || len(it.pieces) == 0 {
-			continue
-		}
-		next := -1
-		for j := i + 1; j < len(pa.items); j++ {
-			if k := pa.items[j].kind; k == itText && !pa.items[j].wbr {
-				next = j
-				break
-			} else if k != itOpen && k != itClose {
-				break
-			}
-		}
-		ls, want := it.st.LetterSpacing, 0.0
-		if next >= 0 {
-			other := pa.items[next].st.LetterSpacing
-			if pa.items[next].s < len(pa.ps) && pa.ps[pa.items[next].s] == '\n' {
-				other = 0
-			}
-			if other == ls {
-				continue
-			}
-			if (other > 0) == (ls > 0) && other != 0 {
-				want = ls
-				if math.Abs(other) < math.Abs(ls) {
-					want = other
-				}
-			}
-		}
-		last := it.pieces[0]
-		for _, p := range it.pieces {
-			if p.e > last.e {
-				last = p
-			}
-		}
-		maxCl := int32(-1)
-		for _, cl := range last.cl {
-			maxCl = max(maxCl, cl)
-		}
-		for g, cl := range last.cl {
-			if cl == maxCl {
-				r, _ := utf8.DecodeRune(pa.ps[cl:])
-				if isCursive(r) || r == '\n' {
-					break // it took no spacing (see spacePiece)
-				}
-				last.adv[g] += want - ls
-				buildCuts(last)
-				break
-			}
-		}
-	}
 }
 
 // sameShift reports whether text items a and b sit at the same baseline shift:
