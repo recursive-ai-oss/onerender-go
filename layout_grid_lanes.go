@@ -174,12 +174,29 @@ func (g *gridRun) lanesSizeItems() []sizeItem {
 func (g *gridRun) lanesSizeItemsN(n int) []sizeItem {
 	a := g.lanes.a
 	out := make([]sizeItem, 0, len(g.items))
+	// An auto-placed item is folded by its span and, for the pieces a subgrid
+	// hands to the tracks it spans, by the tracks they cover relative to its
+	// first one.
 	type grp struct {
-		span int
-		it   sizeItem
+		span, rs, re int
+		it           sizeItem
 	}
 	var groups []grp
-	idx := map[int]int{}
+	idx := map[[3]int]int{}
+	fold := func(span int, si sizeItem) {
+		key := [3]int{span, si.s, si.e}
+		k, ok := idx[key]
+		if !ok {
+			idx[key] = len(groups)
+			groups = append(groups, grp{span: span, rs: si.s, re: si.e, it: si})
+			return
+		}
+		o := &groups[k].it
+		o.minC = math.Max(o.minC, si.minC)
+		o.minContent = math.Max(o.minContent, si.minContent)
+		o.maxContent = math.Max(o.maxContent, si.maxContent)
+		o.autoMin = o.autoMin || si.autoMin
+	}
 	for _, it := range g.items {
 		si := sizeItem{autoMin: it.autoMin[a], minC: it.minC[a], minContent: it.minContent[a], maxContent: it.maxContent[a]}
 		if it.def[a] {
@@ -191,25 +208,31 @@ func (g *gridRun) lanesSizeItemsN(n int) []sizeItem {
 			out = append(out, si)
 			continue
 		}
-		k, ok := idx[it.span[a]]
-		if !ok {
-			idx[it.span[a]] = len(groups)
-			groups = append(groups, grp{span: it.span[a], it: si})
+		if it.sub != nil && it.subAx[a] {
+			for _, p := range g.lanesSubSizes(it, nil) {
+				fold(it.span[a], p)
+			}
 			continue
 		}
-		o := &groups[k].it
-		o.minC = math.Max(o.minC, si.minC)
-		o.minContent = math.Max(o.minContent, si.minContent)
-		o.maxContent = math.Max(o.maxContent, si.maxContent)
-		o.autoMin = o.autoMin || si.autoMin
+		si.s, si.e = 0, it.span[a]
+		fold(it.span[a], si)
 	}
-	sort.Slice(groups, func(i, j int) bool { return groups[i].span < groups[j].span })
+	sort.SliceStable(groups, func(i, j int) bool {
+		x, y := groups[i], groups[j]
+		if x.span != y.span {
+			return x.span < y.span
+		}
+		if x.rs != y.rs {
+			return x.rs < y.rs
+		}
+		return x.re < y.re
+	})
 	// Bound the copies so a hostile track count cannot make this quadratic.
 	budget := 200000
 	for _, gr := range groups {
 		for s := 0; s+gr.span <= n && budget > 0; s++ {
 			si := gr.it
-			si.s, si.e = s, s+gr.span
+			si.s, si.e = s+gr.rs, s+gr.re
 			out = append(out, si)
 			budget--
 		}
@@ -237,6 +260,27 @@ func (g *gridRun) lanesSubSizes(it *gItem, out []sizeItem) []sizeItem {
 	}
 	it.sub.collectSizes(it.sax(a), &out)
 	return out
+}
+
+// lanesRelink points the link of an auto-placed subgrid at the tracks the
+// stacking pass chose for it and hands those tracks down again.
+func (g *gridRun) lanesRelink(it *gItem) {
+	pa := g.lanes.a
+	sa := it.sax(pa)
+	ln := it.sub.link[sa]
+	ln.q = it.pos[pa] - g.ax[pa].offset
+	ln.off, ln.valid, ln.i0 = 0, 0, 0
+	if rs, re, skip, ok := g.rootSpan(pa, it.pos[pa], it.span[pa]); ok {
+		ln.off, ln.valid = rs, re-rs
+		if !ln.relRev {
+			ln.i0 = skip
+		}
+	}
+	it.sub.imposeFrom(sa)
+	it.sub.imposeSubs(sa)
+	if sa == gCol {
+		g.inSub(it, it.sub.lateSetups)
+	}
 }
 
 // lanesTolerance resolves flow-tolerance against the grid axis size.
@@ -359,6 +403,10 @@ func (g *gridRun) lanesStack(w float64, hDef bool, h float64) float64 {
 		pos0 := 0.0
 		for t := start; t < start+span && t < n; t++ {
 			pos0 = math.Max(pos0, rp[t])
+		}
+		it.pos[a] = start
+		if auto && it.sub != nil && it.subAx[a] {
+			g.lanesRelink(it)
 		}
 		// Lay the item out in its area and measure it along the stacking
 		// axis.
@@ -627,11 +675,13 @@ func (c *layoutCtx) layoutLanes(g *gridRun, in gridIn) gridOut {
 			height = in.h
 		}
 	} else {
+		// Subgrids that share only the rows take the width of the stacking
+		// axis, and their own columns are sized to it, before the rows are.
+		g.lateSetups()
 		height = g.sizeRows(in)
 		g.positionAxis(gRow, height, true)
 		g.lanesReverseTracks(height)
 		g.imposeSubs(gRow)
-		g.lateSetups()
 		g.lanesStack(in.contentW, true, height)
 	}
 	var out gridOut

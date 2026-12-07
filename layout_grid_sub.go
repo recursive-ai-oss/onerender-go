@@ -257,11 +257,7 @@ func (g *gridRun) setupSubs() {
 		own := [2]bool{st.Grid.Columns.Subgrid, st.Grid.Rows.Subgrid}
 		if g.lanes != nil {
 			// Only the grid axis is subgridded; the stacking axis of a grid
-			// lanes parent has no tracks to share, and items the stacking pass
-			// places are laid out as ordinary grids.
-			if !it.def[g.lanes.a] {
-				continue
-			}
+			// lanes parent has no tracks to share.
 			own[g.lanes.s] = false
 		}
 		if !own[gCol] && !own[gRow] {
