@@ -69,6 +69,12 @@ func parseComputedWith(st *Style, cs *onehtml.ComputedStyle, get func(string) st
 	st.WritingMode = parseWritingMode(get("writing-mode"))
 	st.TextOrientation = TextOrientation(enumIndex(get("text-orientation"), "mixed", "upright", "sideways"))
 	st.TextCombine = parseTextCombine(get("text-combine-upright"))
+	if st.WritingMode == WritingModeSidewaysRl || st.WritingMode == WritingModeSidewaysLr {
+		// text-orientation and text-combine-upright have no effect in the
+		// sideways modes, which set every character sideways (CSS Writing
+		// Modes 4 sections 5.1 and 9.1).
+		st.TextOrientation, st.TextCombine = TextOrientationSideways, TextCombineUprightNone
+	}
 	st.Bidi = UnicodeBidi(enumIndex(get("unicode-bidi"), "normal", "embed", "isolate", "bidi-override", "isolate-override", "plaintext"))
 	st.Visible = Visibility(enumIndex(get("visibility"), "visible", "hidden", "collapse"))
 	if get("pointer-events") == "none" {
@@ -140,6 +146,7 @@ func parseComputedWith(st *Style, cs *onehtml.ComputedStyle, get func(string) st
 	st.FontSizeAdjust = parseSizeAdjust(get("font-size-adjust"))
 	st.FontCaps = parseFontCaps(vget("font-variant-caps"))
 	st.TextSpacingTrim = parseSpacingTrim(get("text-spacing-trim"))
+	st.HangingPunctuation = parseHangingPunctuation(get("hanging-punctuation"))
 	st.Emph = emphasisFromLonghands(get, st.WritingMode.Vertical())
 	// Browsers draw annotations under the base only for plain under:
 	// alternate and inter-character fall back to over.
@@ -209,6 +216,7 @@ func parseComputedWith(st *Style, cs *onehtml.ComputedStyle, get func(string) st
 		st.Collapse = WhiteSpaceCollapseBreakSpaces
 	}
 	st.NoWrap = get("text-wrap-mode") == "nowrap"
+	st.TextWrapBalance = get("text-wrap-style") == "balance"
 	switch get("overflow-wrap") {
 	case "break-word":
 		st.OverflowWrap = OverflowWrapBreakWord
@@ -222,6 +230,8 @@ func parseComputedWith(st *Style, cs *onehtml.ComputedStyle, get func(string) st
 		st.WordBreak = WordBreakKeepAll
 	case "break-word":
 		st.WordBreak = WordBreakBreakWord
+	case "manual":
+		st.WordBreak = WordBreakManual
 	}
 	st.LineBreakAnywhere = get("line-break") == "anywhere"
 	st.LineBreak = parseLineBreak(get("line-break"))
