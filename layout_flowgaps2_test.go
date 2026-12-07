@@ -232,3 +232,35 @@ func TestReplacedMinSizeFromZeroKeepsRatio(t *testing.T) {
 		}
 	}
 }
+
+// A float waiting in a container whose first descendant has clearance sits at
+// the start of the margin chain: clearance keeps the margins from collapsing
+// with the container's.
+func TestClearanceKeepsQueuedFloatAtChainStart(t *testing.T) {
+	p := newTestPage(t, `<!DOCTYPE html><body style="margin:0"><div id=o style="width:100px;overflow:hidden"><div style="float:right;height:20px;width:50%"></div><div><div id=f style="float:left;height:100px;width:50%"></div><div><div id=c style="clear:right;height:80px;margin-top:16px"></div></div></div></div></body>`, 400, 400)
+	wantRect(t, p, "f", 0, 0, 50, 100)
+	wantRect(t, p, "c", 0, 20, 100, 80)
+	wantRect(t, p, "o", 0, 0, 100, 100)
+}
+
+// A child that clears floats the margin chain carries it past has no
+// clearance, so its margin collapses with its parent's.
+func TestClearedChildPastFloatsCollapsesMargins(t *testing.T) {
+	p := newTestPage(t, `<!DOCTYPE html><body style="margin:0"><div style="border-top:1px solid;width:100px"><div style="float:left;width:100px;height:50px"></div><div id=c style="clear:left;margin-top:25px"><div id=d style="height:50px;margin-top:150px"></div></div></div></body>`, 400, 400)
+	wantRect(t, p, "c", 0, 151, 100, 50)
+}
+
+// The same through nested boxes that each clear a different side.
+func TestNestedClearingBoxesPastFloatsKeepLargeMargin(t *testing.T) {
+	p := newTestPage(t, `<!DOCTYPE html><body style="margin:0"><div style="float:left;width:50px;height:50px"></div><div style="float:right;width:50px;height:100px"></div><div style="width:100px;height:100px"><div style="height:15px;margin-bottom:20px"></div><div><div style="clear:left"><div style="clear:right"><div id=d style="margin-top:185px"></div></div></div></div></div></body>`, 400, 400)
+	if r := rectOf(t, p, "d"); r.Y != 200 {
+		t.Fatalf("d at y=%v, want 200", r.Y)
+	}
+}
+
+// An empty cleared last child ends its parent at its own border edge.
+func TestEmptyClearedLastChildEndsParentAtBorderEdge(t *testing.T) {
+	p := newTestPage(t, `<!DOCTYPE html><body style="margin:0"><div style="padding-top:1px"><div style="float:left;width:50px;height:50px;border-top:50px solid"></div><div id=g style="width:100px"><div style="margin-bottom:49px"></div><div id=c style="clear:left;margin-top:98px"></div></div><div id=h style="width:100px;height:50px"></div></div></body>`, 400, 400)
+	wantRect(t, p, "g", 0, 50, 100, 51)
+	wantRect(t, p, "h", 0, 101, 100, 50)
+}

@@ -296,6 +296,9 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 	absorbIn := in.absorbTop && topAdjoin
 	by := 0.0
 	byKnown := false
+	var deferFlush bool
+	trick := 0.0
+	var deferAt float64
 	if st.Clear != ClearNone {
 		// Floats waiting for the top margin must be in place before the
 		// clearance is measured.
@@ -319,18 +322,24 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 		} else if len(c.fq) > 0 && topAdjoin {
 			// Waiting floats sit where the box's margin chain starts when the
 			// box is then moved by clearance rather than by that margin.
-			if p1 := in.y + in.strut.sum(); in.y+c.chainStrut(b, s0, bw-e.bpH()).sum() <= p1 {
+			if p1 := in.y + in.strut.sum(); in.y+c.chainStrut(b, s0, bw-e.bpH(), in.bfc, in.y).sum() <= p1 {
 				flushAt = p1
 			}
 		}
-		c.flushFloats(flushAt)
+		// Floats this box does not clear need not be placed before the
+		// clearance is measured; they wait to learn whether clearance keeps
+		// the margins from collapsing with the container's.
+		deferFlush, deferAt = !adjFloat && !in.adjFloats && len(c.fq) > 0, flushAt
+		if !deferFlush {
+			c.flushFloats(flushAt)
+		}
 		if fy := in.bfc.clearY(st.Clear); !math.IsInf(fy, -1) {
 			clearRule = true
 			hyp := in.y + s0.sum()
 			if topAdjoin {
 				// The margins of first children that collapse with this one
 				// count toward the position clearance is measured from.
-				hyp = in.y + c.chainStrut(b, s0, bw-e.bpH()).sum()
+				hyp = in.y + c.chainStrut(b, s0, bw-e.bpH(), in.bfc, in.y).sum()
 			}
 			if adjFloat && fy > in.y+in.strut.sum()-1e-9 {
 				// Clearance absorbs the margin whatever its size.
@@ -344,12 +353,18 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 					by = fy
 					absorb = topAdjoin
 					byKnown, cleared, topAdjoin = true, true, false
-				} else if len(in.bfc.floats) > 0 {
-					// Chrome applies no-collapse when floats are on that side
-					// even when not reached (observed in browsers).
-					topAdjoin = false
 				}
 			}
+		}
+	}
+	if deferFlush {
+		// Clearance puts the margin chain's end below the floats and the
+		// margins no longer collapse with the container's, so floats waiting
+		// for the chain's start sit there (CSS 2.2 section 8.3.1).
+		if cleared {
+			c.flushFloats(in.y + in.strut.sum())
+		} else {
+			c.flushFloats(deferAt)
 		}
 	}
 	if !topAdjoin && !byKnown {
@@ -887,6 +902,12 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 			nfl0 := len(cbfc.floats)
 			out := c.layoutBlock(ch, cin)
 			adjFl = out.through && (adjFl || len(cbfc.floats) > nfl0)
+			trick = 0
+			if out.cleared && !out.through && out.topY > out.botY {
+				// An empty cleared child reports the top margin edge as its
+				// bottom (see below); how far that is above its border edge.
+				trick = out.topY - out.botY
+			}
 			if !out.through && len(c.pulls) > pl0 {
 				c.pulls = c.pulls[:pl0]
 			}
@@ -927,6 +948,13 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 			}
 			_ = sa
 		}
+	}
+	if trick > 0 && hasContent {
+		// As the last child it ends the box at its own border edge; only the
+		// margin beyond its top margin goes on to collapse with the box's
+		// bottom margin.
+		cursor += trick
+		strut = marginStrut{}.add(math.Max(strut.sum()-trick, 0))
 	}
 	if st.LineClamp > 0 && !inlineModeVertical(st) {
 		if y, ok := c.clampLines(boxFrag, st); ok {
@@ -1972,8 +2000,14 @@ func inlineCBRect(holder *Fragment, box *Box) (Rect, bool) {
 // collapse with the top margin of b: a chain of blocks with no border or
 // padding at the top and no clearance of their own (CSS 2.2 section 8.3.1).
 // The walk is iterative and stops at the first box that ends the chain.
-func (c *layoutCtx) chainStrut(b *Box, s marginStrut, w float64) marginStrut {
+func (c *layoutCtx) chainStrut(b *Box, s marginStrut, w float64, bfc *bfcState, y float64) marginStrut {
 	cur := b
+	// A box with clearance does not collapse with the chain, but one the
+	// floats do not reach has none: it joins when the whole chain's margins
+	// carry it past the floats it clears (CSS 2.2 section 8.3.1).
+	var clearing []Clear
+	var before marginStrut
+	hasBefore := false
 	for steps := 0; steps < 64; steps++ {
 		var next *Box
 		for _, ch := range cur.Children {
@@ -1983,15 +2017,31 @@ func (c *layoutCtx) chainStrut(b *Box, s marginStrut, w float64) marginStrut {
 			next = ch
 			break
 		}
-		if next == nil || isInlineLevelBox(next) || next.Style.Clear != ClearNone || next.Style.Display != DisplayBlock || isBFCRoot(next, false) {
-			return s
+		if next == nil || isInlineLevelBox(next) || next.Style.Display != DisplayBlock || isBFCRoot(next, false) {
+			break
+		}
+		if next.Style.Clear != ClearNone {
+			if bfc == nil {
+				break
+			}
+			if !hasBefore {
+				before, hasBefore = s, true
+			}
+			clearing = append(clearing, next.Style.Clear)
 		}
 		ne := resolveEdges(next.Style, w)
 		s = s.add(ne.mt)
 		if ne.bt != 0 || ne.pt != 0 {
-			return s
+			break
 		}
 		cur = next
+	}
+	for _, cl := range clearing {
+		if fy := bfc.clearY(cl); !math.IsInf(fy, -1) && y+s.sum() < fy {
+			// Clearance happens after all, which ends the chain at the first
+			// box that clears.
+			return before
+		}
 	}
 	return s
 }
