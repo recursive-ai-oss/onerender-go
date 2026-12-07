@@ -97,3 +97,16 @@ func TestMulticolFlexColumnBreaksInSpaceAboveFirstItem(t *testing.T) {
 		`<div id=a style="height:100px;margin-top:auto"></div></div></div>`, 400, 300)
 	wantPieces(t, p, "a", [][]colPiece{{}, {{0, 100}}})
 }
+
+// A forced break on a spanner at the start of a nested multi-column box moves
+// the whole box to the next column, borders and all (CSS Fragmentation 3
+// section 3.1), and one on a spanner that is followed by columns breaks
+// between them.
+func TestNestedSpannerBreaksPropagate(t *testing.T) {
+	p := newTestPage(t, `<style>`+mcCSS+`</style><div style="columns:2;column-fill:auto;column-gap:0;width:100px;height:300px">`+
+		`<div style="height:100px"></div><div id=n style="columns:2;border:20px solid"><div style="column-span:all;break-before:column;height:60px"></div></div></div>`, 600, 600)
+	wantPieces(t, p, "n", [][]colPiece{nil, {{0, 100}}})
+	q := newTestPage(t, `<style>`+mcCSS+`</style><div style="columns:2;column-fill:auto;column-gap:0;width:100px;height:300px">`+
+		`<div style="height:50px"></div><div id=m style="columns:2;column-gap:0"><div id=s style="column-span:all;break-after:column;height:50px"></div><div style="height:200px"></div></div></div>`, 600, 600)
+	wantPieces(t, q, "s", [][]colPiece{{{50, 50}}})
+}
