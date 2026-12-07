@@ -1060,9 +1060,17 @@ func (ax *gridAxis) absEdges(s, e GridLine) (l0 int, ok0 bool, l1 int, ok1 bool)
 	l1, ok1 = line(e, true)
 	if s.Kind == GridLineSpan && ok1 {
 		l0, ok0 = l1-s.Num, true
+		if s.Name != "" {
+			// A named span runs to the n-th line of that name (CSS Grid 2
+			// section 8.3.1).
+			l0 = ax.spanNamed(s.Name, s.Num, l1, -1)
+		}
 	}
 	if e.Kind == GridLineSpan && ok0 {
 		l1, ok1 = l0+e.Num, true
+		if e.Name != "" {
+			l1 = ax.spanNamed(e.Name, e.Num, l0, 1)
+		}
 	}
 	if ok0 && ok1 && l1 < l0 {
 		l0, l1 = l1, l0

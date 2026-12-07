@@ -316,7 +316,12 @@ func parseTrackList(s string) (GridTemplate, bool) {
 			lead := pending
 			pending = nil
 			flush()
-			rp, ok := parseRepeat(tk[7:len(tk)-1], lead)
+			if len(lead) > 0 {
+				// Names before a repeat sit on its first line only, not on the
+				// first line of every repetition: they get a part of their own.
+				t.Parts = append(t.Parts, GridTrackPart{Names: [][]string{lead}})
+			}
+			rp, ok := parseRepeat(tk[7:len(tk)-1], nil)
 			if !ok {
 				return GridTemplate{SubAutoAt: -1}, false
 			}

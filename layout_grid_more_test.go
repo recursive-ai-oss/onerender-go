@@ -101,3 +101,19 @@ func TestRowsKeepExactEdgesForFragmentation(t *testing.T) {
 		t.Errorf("second row starts at %v, want 115.2", r.Y)
 	}
 }
+
+func TestNamesBeforeARepeatSitOnItsFirstLineOnly(t *testing.T) {
+	// CSS Grid 2 section 7.2.3.1: a name list before repeat() merges with the
+	// first line of the first repetition, not of every one.
+	p := gridPage(t, `<div style="display:grid;grid-template-columns:30px [a] repeat(2,30px) [a] 30px">`+
+		`<i id=x style="grid-column:a 2/span 1;height:5px"></i></div>`, 800)
+	wantRect(t, p, "x", 90, 0, 30, 5)
+}
+
+func TestAbsoluteBoxWithANamedSpanEndsAtThatLine(t *testing.T) {
+	// CSS Grid 2 section 8.3.1: span <name> runs to the next line with the
+	// name, for an absolutely positioned box too.
+	p := gridPage(t, `<div style="display:grid;position:relative;width:300px;grid-template-columns:30px [a] 30px 30px [a] 30px">`+
+		`<b id=x style="position:absolute;left:0;right:0;top:0;height:5px;grid-column:a/span a"></b></div>`, 800)
+	wantRect(t, p, "x", 30, 0, 60, 5)
+}
