@@ -4,6 +4,15 @@ All notable changes to this module are documented here. The format follows [Keep
 
 ## Unreleased
 
+## 1.0.1 - 2026-12-07
+
+### Fixed
+- `pdf`: the root of the page tree now records its page count. Files written by `render.PDF` and `pdf.Writer` had `/Count 0` there, which PDF tools reject as an invalid page count (ISO 32000-1 section 7.7.3.2). Tests re-open every shape of file, empty, one page and many, and check `/Type`, `/Kids`, `/Parent` and `/Count` on each node.
+- The font modules `fonts/noto`, `fonts/cjk` and `fonts/emoji` required `recursiveai.org/go/onerender v0.0.0`, so `go get` of them failed. They now require a released version of the engine, with a complete `go.sum`, and install from the module proxy.
+
+### Changed
+- Documentation: the README names the font modules' install lines, sizes and contents exactly.
+
 ## 1.0.0 - 2026-12-07
 
 First release. onerender is a pure-Go HTML and CSS layout and rendering engine with zero third-party dependencies: no cgo, no browser, and only the standard library and the sibling modules onehtml, onefont, oneimage and onepdf.
