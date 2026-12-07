@@ -53,7 +53,7 @@ func inheritedStyle(parent *Style) *Style {
 	s.TextIndent, s.TextAlign, s.Collapse, s.NoWrap = parent.TextIndent, parent.TextAlign, parent.Collapse, parent.NoWrap
 	s.OverflowWrap, s.WordBreak, s.LineBreakAnywhere, s.Hyphens = parent.OverflowWrap, parent.WordBreak, parent.LineBreakAnywhere, parent.Hyphens
 	s.LineBreak = parent.LineBreak
-	s.TextTransform, s.TabSize, s.TabSizeIsLength = parent.TextTransform, parent.TabSize, parent.TabSizeIsLength
+	s.TextTransform, s.TextFullWidth, s.TextFullSizeKana, s.TabSize, s.TabSizeIsLength = parent.TextTransform, parent.TextFullWidth, parent.TextFullSizeKana, parent.TabSize, parent.TabSizeIsLength
 	s.Visible, s.Pointer = parent.Visible, parent.Pointer
 	return s
 }

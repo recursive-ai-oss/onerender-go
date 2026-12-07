@@ -15,13 +15,17 @@ import (
 // textState holds the reusable text machinery of a layout: the shaper,
 // segmenter and bidi resolver. Not safe for concurrent use.
 type textState struct {
-	runs   []onefont.FontRun
-	carry  string // the script before the text being shaped (see shapeSpan)
-	shaper *onefont.Shaper
-	seg    onefont.Segmenter
-	bidi   onefont.Bidi
-	breaks []onefont.LineBreak
-	graphs []int
+	runs  []onefont.FontRun
+	carry string // the script before the text being shaped (see shapeSpan)
+	// joinBefore and joinAfter ask for a joiner at the start or end of the
+	// text being shaped, so that a cursive letter joins the one in the
+	// neighbouring element (see shapeItems).
+	joinBefore, joinAfter bool
+	shaper                *onefont.Shaper
+	seg                   onefont.Segmenter
+	bidi                  onefont.Bidi
+	breaks                []onefont.LineBreak
+	graphs                []int
 	// ranges are feature ranges for the text being shaped (see shapeFractions).
 	ranges []onefont.FeatureRange
 	// memo keeps shaped text (see shapeChain); glyphBuf is scratch for text
@@ -91,17 +95,91 @@ func asciiLower(s string) string {
 	return s
 }
 
-// applyTransform applies text-transform (CSS Text 3 section 2.1); every
-// output byte range maps back to its source character by the caller only
-// through the transformed string.
-func applyTransform(s string, t TextTransform, prevLetter *bool) string {
-	return applyTransformMap(s, t, prevLetter, nil)
+// applyTransform applies text-transform (CSS Text 3 section 2.1) of a style
+// to s; every output byte range maps back to its source character by the
+// caller only through the transformed string.
+func applyTransform(s string, st *Style, prevLetter *bool) string {
+	if st.WordSpaceTransform != 0 && strings.Contains(s, "\u200b") {
+		s = strings.ReplaceAll(s, "\u200b", wordSpaceOf(st))
+	}
+	return transformText(s, xformOf(st), prevLetter, nil)
 }
 
-// applyTransformMap is applyTransform that also appends, for every output
-// byte, the byte offset in s of the character it came from.
+// wordSpaceOf is the character word-space-transform puts where a zero width
+// space or <wbr> stands.
+func wordSpaceOf(st *Style) string {
+	if st.WordSpaceTransform == 2 {
+		return "\u3000"
+	}
+	return " "
+}
+
+// applyTransformMap is applyTransform with a case transform alone; it also
+// appends, for every output byte, the byte offset in s of the character it
+// came from.
 func applyTransformMap(s string, t TextTransform, prevLetter *bool, m *[]int32) string {
-	if t == TextTransformNone {
+	return transformText(s, xform{t: t}, prevLetter, m)
+}
+
+// xform is what text-transform asks of a text: the case change, the width
+// forms and the language whose casing rules apply.
+type xform struct {
+	t     TextTransform
+	forms uint8
+	lang  uint8
+}
+
+const (
+	formFullWidth uint8 = 1 << iota
+	formFullSizeKana
+)
+
+// The languages whose casing differs from the default (Unicode
+// SpecialCasing.txt and CSS Text 3 section 2.1).
+const (
+	xlangNone uint8 = iota
+	xlangTurkic
+	xlangDutch
+	xlangGreek
+)
+
+func xformOf(st *Style) xform {
+	x := xform{t: st.TextTransform}
+	if st.TextFullWidth {
+		x.forms |= formFullWidth
+	}
+	if st.TextFullSizeKana {
+		x.forms |= formFullSizeKana
+	}
+	if x.t != TextTransformNone {
+		l := asciiLower(st.Lang)
+		if i := strings.IndexAny(l, "-_"); i >= 0 {
+			rest := l[i+1:]
+			l = l[:i]
+			// An explicit script other than the language's own switches
+			// the language's casing rules off (CSS Text 3 section 2.1).
+			if j := strings.IndexAny(rest, "-_"); j >= 0 {
+				rest = rest[:j]
+			}
+			if len(rest) == 4 && rest != "latn" && rest != "grek" {
+				l = ""
+			}
+		}
+		switch l {
+		case "tr", "az":
+			x.lang = xlangTurkic
+		case "nl":
+			x.lang = xlangDutch
+		case "el":
+			x.lang = xlangGreek
+		}
+	}
+	return x
+}
+
+func transformText(s string, x xform, prevLetter *bool, m *[]int32) string {
+	t := x.t
+	if t == TextTransformNone && x.forms == 0 {
 		if len(s) > 0 {
 			r, _ := utf8.DecodeLastRuneInString(s)
 			*prevLetter = isWordChar(r)
@@ -116,24 +194,77 @@ func applyTransformMap(s string, t TextTransform, prevLetter *bool, m *[]int32) 
 	out := make([]byte, 0, len(s)+4)
 	for si, r := range s {
 		before := len(out)
+		rn := utf8.RuneLen(r)
+		if rn < 1 {
+			rn = 1
+		}
+		next, _ := utf8.DecodeRuneInString(s[min(si+rn, len(s)):])
 		switch t {
 		case TextTransformUppercase:
-			if sp, ok := specialUpper[r]; ok {
-				out = append(out, sp...)
-			} else {
-				out = utf8.AppendRune(out, unicode.ToUpper(r))
+			switch {
+			case x.lang == xlangTurkic && r == 'i':
+				out = utf8.AppendRune(out, 'İ')
+			case x.lang == xlangGreek && r == 'ή' && !*prevLetter && !isWordChar(next):
+				// A lone eta that stands for "or" keeps its accent.
+				out = utf8.AppendRune(out, 'Ή')
+			case x.lang == xlangGreek && greekUpper(r) != r:
+				out = utf8.AppendRune(out, greekUpper(r))
+			case x.lang == xlangGreek && (r == 'ι' || r == 'υ') && greekAccentedBefore(s, si):
+				if r == 'ι' {
+					out = utf8.AppendRune(out, 'Ϊ')
+				} else {
+					out = utf8.AppendRune(out, 'Ϋ')
+				}
+			default:
+				if sp, ok := specialUpper[r]; ok {
+					out = append(out, sp...)
+				} else {
+					out = utf8.AppendRune(out, unicode.ToUpper(r))
+				}
 			}
 			*prevLetter = isWordChar(r)
 		case TextTransformLowercase:
-			out = utf8.AppendRune(out, unicode.ToLower(r))
+			switch {
+			case x.lang == xlangTurkic && r == 'I':
+				if next == 0x307 {
+					out = utf8.AppendRune(out, 'i')
+				} else {
+					out = utf8.AppendRune(out, 'ı')
+				}
+			case x.lang == xlangTurkic && r == 'İ':
+				out = utf8.AppendRune(out, 'i')
+			case r == 'İ':
+				out = append(out, 'i', 0xCC, 0x87) // i + combining dot above
+			case x.lang == xlangTurkic && r == 0x307 && si >= 1 && s[si-1] == 'I':
+				// consumed with the I before it
+			case r == 'Σ':
+				// Final sigma: after a letter and not before one (Unicode
+				// SpecialCasing.txt).
+				if *prevLetter && !unicode.IsLetter(next) {
+					out = utf8.AppendRune(out, 'ς')
+				} else {
+					out = utf8.AppendRune(out, 'σ')
+				}
+			default:
+				out = utf8.AppendRune(out, unicode.ToLower(r))
+			}
 			*prevLetter = isWordChar(r)
 		case TextTransformCapitalize:
-			if !*prevLetter && unicode.IsLetter(r) {
-				if sp, ok := specialTitle[r]; ok {
-					out = append(out, sp...)
-				} else {
-					out = utf8.AppendRune(out, unicode.ToTitle(r))
+			if !*prevLetter && isCaseLetter(r) {
+				switch {
+				case x.lang == xlangDutch && (r == 'i' || r == 'I') && (next == 'j' || next == 'J'):
+					out = utf8.AppendRune(out, 'I')
+				case x.lang == xlangTurkic && r == 'i':
+					out = utf8.AppendRune(out, 'İ')
+				default:
+					if sp, ok := specialTitle[r]; ok {
+						out = append(out, sp...)
+					} else {
+						out = utf8.AppendRune(out, unicode.ToTitle(r))
+					}
 				}
+			} else if x.lang == xlangDutch && (r == 'j' || r == 'J') && si > 0 && (s[si-1] == 'i' || s[si-1] == 'I') && ijTitled(s, si-1, false) {
+				out = utf8.AppendRune(out, 'J')
 			} else {
 				out = utf8.AppendRune(out, r)
 			}
@@ -141,6 +272,9 @@ func applyTransformMap(s string, t TextTransform, prevLetter *bool, m *[]int32) 
 		default:
 			out = utf8.AppendRune(out, r)
 			*prevLetter = isWordChar(r)
+		}
+		if x.forms != 0 {
+			out = applyForms(out, before, x.forms)
 		}
 		if m != nil {
 			for k := before; k < len(out); k++ {
@@ -151,7 +285,191 @@ func applyTransformMap(s string, t TextTransform, prevLetter *bool, m *[]int32) 
 	return string(out)
 }
 
-func isWordChar(r rune) bool { return unicode.IsLetter(r) || unicode.IsDigit(r) || unicode.IsMark(r) }
+// ijTitled reports whether the i at s[i] started a word, so that the j after
+// it is titlecased with it (Dutch "ij" digraph).
+func ijTitled(s string, i int, _ bool) bool {
+	if i == 0 {
+		return true
+	}
+	r, _ := utf8.DecodeLastRuneInString(s[:i])
+	return !isWordChar(r)
+}
+
+// isCaseLetter reports the characters capitalize may titlecase: letters and
+// the letter-like numerals (Number Forms such as the small roman numerals).
+func isCaseLetter(r rune) bool { return unicode.IsLetter(r) || unicode.Is(unicode.Nl, r) }
+
+// greekUpper uppercases a Greek letter the way Greek does: the accents on
+// vowels are dropped (CSS Text 3 section 2.1, Unicode SpecialCasing).
+func greekUpper(r rune) rune {
+	switch r {
+	case 'ά', 'Ά':
+		return 'Α'
+	case 'έ', 'Έ':
+		return 'Ε'
+	case 'ή', 'Ή':
+		return 'Η'
+	case 'ί', 'Ί':
+		return 'Ι'
+	case 'ό', 'Ό':
+		return 'Ο'
+	case 'ύ', 'Ύ':
+		return 'Υ'
+	case 'ώ', 'Ώ':
+		return 'Ω'
+	case 'ΐ':
+		return 'Ϊ'
+	case 'ΰ':
+		return 'Ϋ'
+	case 'ϊ':
+		return 'Ϊ'
+	case 'ϋ':
+		return 'Ϋ'
+	}
+	return r
+}
+
+// greekDiphthongFirst reports whether r, accented, followed by next forms a
+// diphthong whose second letter takes the dialytika when uppercased.
+func greekDiphthongFirst(r, next rune) bool {
+	switch r {
+	case 'ά', 'έ', 'ό', 'ύ':
+		return next == 'ι' || next == 'υ' && r != 'ύ'
+	}
+	return false
+}
+
+// greekAccentedBefore reports whether the letter before s[i] is an accented
+// first vowel of a diphthong that ends at s[i].
+func greekAccentedBefore(s string, i int) bool {
+	p, _ := utf8.DecodeLastRuneInString(s[:i])
+	n, _ := utf8.DecodeRuneInString(s[i:])
+	return greekDiphthongFirst(p, n)
+}
+
+// applyForms converts the character just appended to out (from before) to
+// its full-width or full-size-kana form (CSS Text 3 section 2.1).
+func applyForms(out []byte, before int, f uint8) []byte {
+	tmp := string(out[before:])
+	out = out[:before]
+	for _, r := range tmp {
+		if f&formFullSizeKana != 0 {
+			r = fullSizeKana(r)
+		}
+		if f&formFullWidth != 0 {
+			out = append(out, fullWidthOf(r)...)
+		} else {
+			out = utf8.AppendRune(out, r)
+		}
+	}
+	return out
+}
+
+// fullWidthOf returns the fullwidth form of r as a string (the halfwidth
+// voicing marks stay combining marks), or r itself when it has none.
+func fullWidthOf(r rune) string {
+	switch {
+	case r == ' ':
+		return "\u3000"
+	case r >= '!' && r <= '~':
+		return string(r - '!' + 0xFF01)
+	}
+	switch r {
+	case 0xA2:
+		return "\uFFE0"
+	case 0xA3:
+		return "\uFFE1"
+	case 0xA5:
+		return "\uFFE5"
+	case 0xA6:
+		return "\uFFE4"
+	case 0xAC:
+		return "\uFFE2"
+	case 0xAF:
+		return "\uFFE3"
+	case 0x20A9:
+		return "\uFFE6"
+	case 0xFF9E:
+		return "\u3099"
+	case 0xFF9F:
+		return "\u309A"
+	}
+	if r >= 0xFF61 && r <= 0xFF9D {
+		return string(halfKatakana[r-0xFF61])
+	}
+	if r >= 0xFFE8 && r <= 0xFFEE {
+		return string([]rune{0x2502, 0x2190, 0x2191, 0x2192, 0x2193, 0x25A0, 0x25CB}[r-0xFFE8])
+	}
+	return string(r)
+}
+
+// halfKatakana lists the fullwidth forms of U+FF61 to U+FF9D.
+var halfKatakana = [...]rune{
+	0x3002, 0x300C, 0x300D, 0x3001, 0x30FB, 0x30F2, 0x30A1, 0x30A3, 0x30A5, 0x30A7, 0x30A9, 0x30E3, 0x30E5, 0x30E7, 0x30C3,
+	0x30FC, 0x30A2, 0x30A4, 0x30A6, 0x30A8, 0x30AA, 0x30AB, 0x30AD, 0x30AF, 0x30B1, 0x30B3, 0x30B5, 0x30B7, 0x30B9, 0x30BB,
+	0x30BD, 0x30BF, 0x30C1, 0x30C4, 0x30C6, 0x30C8, 0x30CA, 0x30CB, 0x30CC, 0x30CD, 0x30CE, 0x30CF, 0x30D2, 0x30D5, 0x30D8,
+	0x30DB, 0x30DE, 0x30DF, 0x30E0, 0x30E1, 0x30E2, 0x30E4, 0x30E6, 0x30E8, 0x30E9, 0x30EA, 0x30EB, 0x30EC, 0x30ED, 0x30EF,
+	0x30F3,
+}
+
+// fullSizeKana returns the full-size kana of a small one (CSS Text 3 section
+// 2.1, full-size-kana).
+func fullSizeKana(r rune) rune {
+	switch {
+	case r >= 0x3041 && r <= 0x3049 && r%2 == 1, r == 0x3083 || r == 0x3085 || r == 0x3087,
+		r >= 0x30A1 && r <= 0x30A9 && r%2 == 1, r == 0x30E3 || r == 0x30E5 || r == 0x30E7:
+		return r + 1
+	case r == 0x3063:
+		return 0x3064
+	case r == 0x308E:
+		return 0x308F
+	case r == 0x3095:
+		return 0x304B
+	case r == 0x3096:
+		return 0x3051
+	case r == 0x30C3:
+		return 0x30C4
+	case r == 0x30EE:
+		return 0x30EF
+	case r == 0x30F5:
+		return 0x30AB
+	case r == 0x30F6:
+		return 0x30B1
+	case r >= 0x31F0 && r <= 0x31FF:
+		return []rune{0x30AF, 0x30B7, 0x30B9, 0x30C8, 0x30CC, 0x30CF, 0x30D2, 0x30D5, 0x30D8, 0x30DB, 0x30E0, 0x30E9, 0x30EA, 0x30EB, 0x30EC, 0x30ED}[r-0x31F0]
+	case r >= 0xFF67 && r <= 0xFF6B:
+		return r + 10
+	case r == 0xFF6C:
+		return 0xFF94
+	case r == 0xFF6D:
+		return 0xFF95
+	case r == 0xFF6E:
+		return 0xFF96
+	case r == 0xFF6F:
+		return 0xFF82
+	case r == 0x1B132:
+		return 0x3053
+	case r == 0x1B150:
+		return 0x3090
+	case r == 0x1B151:
+		return 0x3091
+	case r == 0x1B152:
+		return 0x3092
+	case r == 0x1B155:
+		return 0x30B3
+	case r == 0x1B164:
+		return 0x30F0
+	case r == 0x1B165:
+		return 0x30F1
+	case r == 0x1B166:
+		return 0x30F2
+	}
+	return r
+}
+
+func isWordChar(r rune) bool {
+	return unicode.IsLetter(r) || unicode.IsDigit(r) || unicode.IsMark(r) || unicode.Is(unicode.Nl, r)
+}
 
 // collapseText applies white-space-collapse (CSS Text 3 section 4.1.1) to one
 // text node's data and appends the result to dst. prevSpace says whether the
@@ -226,10 +544,27 @@ func collapseTextMap(dst []byte, s string, mode WhiteSpaceCollapse, prevSpace *b
 		}
 		return dst
 	}
+	base := len(dst)
 	for i := 0; i < len(s); i++ {
 		c := s[i]
 		switch c {
-		case ' ', '\t', '\n', '\r', '\f':
+		case '\n', '\r':
+			if c == '\r' && i+1 < len(s) && s[i+1] == '\n' {
+				continue
+			}
+			if segmentBreakRemoved(dst, s[i+1:]) {
+				// CSS Text 3 section 4.1.2: a segment break between two
+				// wide characters, or next to a zero width space, leaves
+				// nothing, and the spaces around it go too.
+				for len(dst) > base && dst[len(dst)-1] == ' ' {
+					unput()
+				}
+				*prevSpace = true
+			} else if !*prevSpace {
+				put(' ', i)
+				*prevSpace = true
+			}
+		case ' ', '\t', '\f':
 			if !*prevSpace {
 				put(' ', i)
 				*prevSpace = true
@@ -240,6 +575,74 @@ func collapseTextMap(dst []byte, s string, mode WhiteSpaceCollapse, prevSpace *b
 		}
 	}
 	return dst
+}
+
+// segmentBreakRemoved reports whether a segment break that follows done and
+// precedes rest is removed rather than turned into a space: a zero width
+// space on either side, or East Asian wide, fullwidth or halfwidth characters
+// (other than Hangul) on both (CSS Text 3 section 4.1.2). Default ignorable
+// characters are looked through; with nothing known on a side the break
+// stays a space.
+func segmentBreakRemoved(done []byte, rest string) bool {
+	var before rune = -1
+	for j := len(done); j > 0; {
+		r, n := utf8.DecodeLastRune(done[:j])
+		j -= n
+		if r == ' ' || isIgnorableForBreak(r) {
+			continue
+		}
+		before = r
+		break
+	}
+	var after rune = -1
+	for j := 0; j < len(rest); {
+		r, n := utf8.DecodeRuneInString(rest[j:])
+		j += n
+		if r == ' ' || r == '\t' || r == '\n' || r == '\r' || r == '\f' || isIgnorableForBreak(r) {
+			continue
+		}
+		after = r
+		break
+	}
+	if before < 0 || after < 0 {
+		return false
+	}
+	if before == 0x200B || after == 0x200B {
+		return true
+	}
+	return isEastAsianWide(before) && isEastAsianWide(after)
+}
+
+// isIgnorableForBreak reports the default ignorable characters that sit
+// beside a letter without being one: soft hyphen, direction marks, variation
+// selectors. A zero width space is not among them.
+func isIgnorableForBreak(r rune) bool {
+	return r == 0xAD || r == 0x200C || r == 0x200D || r == 0x200E || r == 0x200F || r == 0x2060 ||
+		r >= 0xFE00 && r <= 0xFE0F || r >= 0xE0100 && r <= 0xE01EF || r >= 0x202A && r <= 0x202E || r >= 0x2066 && r <= 0x2069
+}
+
+// isEastAsianWide reports East_Asian_Width F, W or H, without the Hangul
+// that the segment break rule excludes (UAX 11).
+func isEastAsianWide(r rune) bool {
+	for _, rg := range eastAsianWideRanges {
+		if r < rg[0] {
+			return false
+		}
+		if r <= rg[1] {
+			return true
+		}
+	}
+	return false
+}
+
+var eastAsianWideRanges = [...][2]rune{
+	{0x2E80, 0x2FFB}, {0x3000, 0x303E}, {0x3041, 0x3129}, {0x3190, 0x31E5}, {0x31EF, 0x321E},
+	{0x3220, 0x3247}, {0x3250, 0x4DBF}, {0x4E00, 0xA48C}, {0xA490, 0xA4C6},
+	{0xF900, 0xFAFF}, {0xFE10, 0xFE19}, {0xFE30, 0xFE52}, {0xFE54, 0xFE66}, {0xFE68, 0xFE6B},
+	{0xFF01, 0xFF60}, {0xFF61, 0xFF9F}, {0xFFE0, 0xFFE6}, {0xFFE8, 0xFFEE},
+	{0x16FE0, 0x16FE4}, {0x16FF0, 0x16FF1}, {0x17000, 0x187F7}, {0x18800, 0x18CD5}, {0x18D00, 0x18D08},
+	{0x1AFF0, 0x1B16F}, {0x1B170, 0x1B2FB}, {0x1F200, 0x1F202}, {0x1F210, 0x1F23B}, {0x1F240, 0x1F248},
+	{0x1F250, 0x1F251}, {0x1F260, 0x1F265}, {0x20000, 0x2FFFD}, {0x30000, 0x3FFFD},
 }
 
 // adjustBreaks changes UAX 14 opportunities where browsers differ (observed
@@ -306,7 +709,28 @@ func (c *layoutCtx) shapePieces(ps []byte, s, e int, st *Style, levels []onefont
 				b += n
 			}
 			if caps == CapsNormal {
-				out = c.shapeSpan(out, chain, ps, a, b, c.p.fpool.str(ps[a:b]), nil, size, feats, st, lv)
+				jb, ja := c.ts.joinBefore && a == s, c.ts.joinAfter && b == e
+				if jb || ja {
+					// The joiner is a character of the shaper's text only: its
+					// bytes map to the edge of the span.
+					const zwj = "\u200d"
+					text, m := "", make([]int32, 0, b-a+6)
+					if jb {
+						text = zwj
+						m = append(m, 0, 0, 0)
+					}
+					text += string(ps[a:b])
+					for i := 0; i < b-a; i++ {
+						m = append(m, int32(i))
+					}
+					if ja {
+						text += zwj
+						m = append(m, int32(b-a), int32(b-a), int32(b-a))
+					}
+					out = c.shapeSpan(out, chain, ps, a, b, text, m, size, feats, st, lv)
+				} else {
+					out = c.shapeSpan(out, chain, ps, a, b, c.p.fpool.str(ps[a:b]), nil, size, feats, st, lv)
+				}
 			} else {
 				// Synthetic small capitals (CSS Fonts 4 section 6.3, font-variant-caps):
 				// each lowercase letter (every character for all-small-caps) is
@@ -434,6 +858,10 @@ func (c *layoutCtx) shapeSpanRaw(out []*piece, chain *fontChain, ps []byte, x, y
 			p.glyphs[i] = uint16(g.Glyph)
 			p.adv[i] = float64(g.AdvanceX) * k
 			p.cl[i] = int32(orig(base + g.Cluster))
+			if cl := int(p.cl[i]); c.ts.para != nil && cl >= 0 && cl < len(ps) && ps[cl] == '\n' {
+				// A preserved line break takes no room, wherever bidi puts it.
+				p.adv[i] = 0
+			}
 			// Pair kerning and mark placement move a glyph without
 			// changing the pen (GPOS), so they travel beside the advances.
 			if g.OffsetX != 0 || g.OffsetY != 0 {
@@ -606,7 +1034,14 @@ func (c *layoutCtx) spacePiece(p *piece, ps []byte, st *Style) {
 		first := !seen[cl]
 		seen[cl] = true
 		if st.LetterSpacing != 0 && first {
-			p.adv[i] += st.LetterSpacing
+			// Cursive letters keep their connections, so they take no
+			// spacing between them (CSS Text 4 section 8.2.1).
+			// A preserved line break and the character before it end a
+			// line, where no spacing is added (section 8.2).
+			r, _ := utf8.DecodeRune(ps[min(int(cl), len(ps)):])
+			if !isCursive(r) && r != '\n' {
+				p.adv[i] += st.LetterSpacing
+			}
 		}
 		if st.WordSpacing != 0 && first && int(cl) < len(ps) && (ps[cl] == ' ' || ps[cl] == 0xC2 && int(cl)+1 < len(ps) && ps[cl+1] == 0xA0) {
 			p.adv[i] += st.WordSpacing
@@ -726,7 +1161,7 @@ func textFlags(prevLetter, prevSpace bool) uint8 {
 func textSourceMap(data string, st *Style, flags uint8) []int32 {
 	prevLetter, prevSpace := flags&1 != 0, flags&2 != 0
 	var tm []int32
-	tx := applyTransformMap(data, st.TextTransform, &prevLetter, &tm)
+	tx := transformText(data, xformOf(st), &prevLetter, &tm)
 	var cm []int32
 	collapseTextMap(nil, tx, st.Collapse, &prevSpace, &cm)
 	// UTF-16 offset of every byte offset of data
@@ -943,7 +1378,7 @@ func (c *layoutCtx) shapeItems(pa *para, runeAt func(int) int) {
 		for ; k < len(pa.items); k++ {
 			n := &pa.items[k]
 			if n.kind == itText {
-				if n.s != pa.items[last].e || !c.shapingStyle(it.st, n.st) || combineActive(it.st) || combineActive(n.st) {
+				if n.s != pa.items[last].e || !c.shapingStyle(it.st, n.st) || !sameShift(pa, i, k) || combineActive(it.st) || combineActive(n.st) {
 					break
 				}
 				last = k
@@ -952,13 +1387,23 @@ func (c *layoutCtx) shapeItems(pa *para, runeAt func(int) int) {
 			if n.kind != itOpen && n.kind != itClose {
 				break
 			}
+			// Margin, border or padding between two texts keeps them from
+			// shaping as one: letters do not join across the gap (CSS Text 3
+			// section 4.4).
+			if n.kind == itOpen && n.startW != 0 || n.kind == itClose && n.endW != 0 {
+				break
+			}
 		}
+		c.ts.joinBefore = joinsAcross(pa, i, -1, runeAt)
+		c.ts.joinAfter = joinsAcross(pa, last, 1, runeAt)
 		if last == i {
 			it.pieces = c.shapePieces(pa.ps, it.s, it.e, it.st, pa.levels, runeAt, nil)
+			c.ts.joinBefore, c.ts.joinAfter = false, false
 			i++
 			continue
 		}
 		whole := c.shapePieces(pa.ps, it.s, pa.items[last].e, it.st, pa.levels, runeAt, nil)
+		c.ts.joinBefore, c.ts.joinAfter = false, false
 		ok := true
 		parts := make(map[int][]*piece)
 		for j := i; j <= last && ok; j++ {
@@ -991,6 +1436,80 @@ func (c *layoutCtx) shapeItems(pa *para, runeAt func(int) int) {
 		}
 		i = last + 1
 	}
+}
+
+// sameShift reports whether text items a and b sit at the same baseline shift:
+// the elements around them have the same vertical-align other than baseline.
+// Text shaped across a raised or lowered box would be set apart, so it is
+// shaped in separate runs (CSS Text 3 section 4.4).
+func sameShift(pa *para, a, b int) bool {
+	for a != b {
+		x, y := &pa.items[a], &pa.items[b]
+		if x.parent == y.parent {
+			return true
+		}
+		// Climb from the deeper element: parents precede their children.
+		up := &a
+		p := x.parent
+		if y.parent > x.parent {
+			up, p = &b, y.parent
+		}
+		if pa.items[p].st.VerticalAlign.Kind != VerticalAlignBaseline {
+			return false
+		}
+		*up = p
+	}
+	return true
+}
+
+// joinsAcross reports whether the text item at index i continues, in direction
+// dir (-1 before it, 1 after it), into a text item of another style without
+// anything between them, where both edge letters are of a cursive script and
+// share a bidi level. Such letters join although the elements are shaped
+// apart (CSS Text 3 section 4.4: font changes do not break cursive joining).
+func joinsAcross(pa *para, i, dir int, runeAt func(int) int) bool {
+	it := &pa.items[i]
+	j := i + dir
+	for ; j >= 0 && j < len(pa.items); j += dir {
+		n := &pa.items[j]
+		if n.kind == itText {
+			break
+		}
+		if n.kind != itOpen && n.kind != itClose || n.kind == itOpen && n.startW != 0 || n.kind == itClose && n.endW != 0 {
+			return false
+		}
+	}
+	if j < 0 || j >= len(pa.items) {
+		return false
+	}
+	n := &pa.items[j]
+	left, right := it, n
+	if dir < 0 {
+		left, right = n, it
+	}
+	if left.e != right.s || left.e <= left.s || right.e <= right.s || n.wbr || it.wbr {
+		return false
+	}
+	l, _ := utf8.DecodeLastRune(pa.ps[left.s:left.e])
+	r, _ := utf8.DecodeRune(pa.ps[right.s:right.e])
+	if !isCursive(l) || !isCursive(r) {
+		return false
+	}
+	_, ln := utf8.DecodeLastRune(pa.ps[left.s:left.e])
+	return pa.levels[runeAt(left.e-ln)] == pa.levels[runeAt(right.s)]
+}
+
+// isCursive reports whether r belongs to a script whose letters join their
+// neighbours: Arabic, Syriac, N'Ko, Mandaic and Mongolian.
+func isCursive(r rune) bool {
+	switch {
+	case r >= 0x0620 && r <= 0x06D3, r >= 0x06FA && r <= 0x06FF,
+		r >= 0x0700 && r <= 0x074F, r >= 0x0750 && r <= 0x077F, r >= 0x07C0 && r <= 0x07FF,
+		r >= 0x0840 && r <= 0x085F, r >= 0x08A0 && r <= 0x08FF, r >= 0x1800 && r <= 0x18AF,
+		r >= 0xFB50 && r <= 0xFDFF, r >= 0xFE70 && r <= 0xFEFF:
+		return true
+	}
+	return false
 }
 
 // zeroMarkAdvances gives nonspacing marks no advance when the shaper has not

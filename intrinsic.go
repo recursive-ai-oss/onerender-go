@@ -247,12 +247,45 @@ func (c *layoutCtx) inlineIntrinsic(b *Box) (min, max float64) {
 			continue
 		}
 		prevChunkTrail, prevLineTrail := chunkTrail, lineTrail
-		chunk += w
+		if st := pa.items[a.item].st; a.kind == aText && a.p != nil && st != nil && !st.NoWrap && (st.OverflowWrap == OverflowWrapAnywhere || st.WordBreak == WordBreakBreakWord) {
+			// Every character boundary is a soft wrap opportunity for
+			// overflow-wrap: anywhere, and for word-break: break-word, which
+			// acts as it, so the widest cluster is the min-content width of
+			// the atom (CSS Text 3 section 5.5).
+			flushChunk()
+			// Spaces that hang at the end of a line are not part of any cluster
+			// that has to fit.
+			end := a.e
+			for end > a.s && pa.ps[end-1] == ' ' && (a.trail > 0 || a.hang > 0) {
+				end--
+			}
+			prev := a.p.xAt(a.s)
+			widest := 0.0
+			for _, ct := range a.p.cuts {
+				if off := int(ct.off); off > a.s && off < end {
+					widest, prev = math.Max(widest, ct.x-prev), ct.x
+				}
+			}
+			if end > a.s {
+				widest = math.Max(widest, a.p.xAt(end)-prev)
+			}
+			min = math.Max(min, widest)
+		} else {
+			chunk += w
+		}
 		line += w
 		if a.kind == aText {
 			chunkTrail, lineTrail = a.trail, a.trail
 			if a.hang > 0 {
 				chunkTrail = a.hang
+			}
+			if a.hangIdeo {
+				// Ideographic spaces at the end of a line hang, so they do
+				// not widen the box (CSS Text 3 section 4.1.3).
+				chunkTrail, lineTrail = a.hang+a.trail, a.hang+a.trail
+				if a.hang+a.trail >= a.w-1e-9 {
+					chunkTrail, lineTrail = chunkTrail+prevChunkTrail, lineTrail+prevLineTrail
+				}
 			}
 			if a.allSpace {
 				// Spaces after text hang with whatever hung before them; the

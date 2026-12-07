@@ -283,10 +283,16 @@ func eqStyle(a, b *Style) bool {
 	if a.LineBreak != b.LineBreak {
 		return false
 	}
+	if a.HyphenateChar != b.HyphenateChar || a.HyphenateCharAuto != b.HyphenateCharAuto {
+		return false
+	}
+	if a.WordSpaceTransform != b.WordSpaceTransform {
+		return false
+	}
 	if a.Hyphens != b.Hyphens {
 		return false
 	}
-	if a.TextTransform != b.TextTransform {
+	if a.TextTransform != b.TextTransform || a.TextFullWidth != b.TextFullWidth || a.TextFullSizeKana != b.TextFullSizeKana {
 		return false
 	}
 	if a.TabSize != b.TabSize {

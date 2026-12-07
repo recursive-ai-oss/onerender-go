@@ -3,6 +3,7 @@ package onerender
 import (
 	"math"
 	"slices"
+	"unicode"
 	"unicode/utf8"
 
 	"recursiveai.org/go/onefont"
@@ -75,6 +76,7 @@ type atom struct {
 	w           float64
 	trail       float64
 	hang        float64 // preserved spaces that hang at a wrap and do not count toward min-content
+	hangIdeo    bool    // the hanging part is ideographic spaces of a collapsing text
 	hangSp      int     // how many spaces hang
 	spaces      int
 	nbsp        int // no-break spaces, which justification stretches like spaces
@@ -327,7 +329,7 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 		case ch.Kind == BoxText:
 			st := styleOf(ch.Style)
 			pl0, ps0 := prevLetter, prevSpace
-			txt := applyTransform(ch.Text, st.TextTransform, &prevLetter)
+			txt := applyTransform(ch.Text, st, &prevLetter)
 			start := len(pa.ps)
 			pa.ps = collapseText(pa.ps, txt, st.Collapse, &prevSpace)
 			if len(pa.ps) > start {
@@ -360,10 +362,22 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 				// <wbr> is a line break opportunity (HTML Standard section
 				// 15.3.1): a zero width space inside the element.
 				start := len(pa.ps)
-				pa.ps = append(pa.ps, 0xE2, 0x80, 0x8B)
-				tb := &Box{Kind: BoxText, Text: "\u200b", Style: ch.Style, Node: NoNode, Parent: ch}
-				pa.items = append(pa.items, item{kind: itText, box: tb, st: st, s: start, e: len(pa.ps), prevLetter: prevLetter, prevSpace: prevSpace, parent: parentItem(), wbr: true})
-				prevSpace = false
+				if st.WordSpaceTransform != 0 {
+					// word-space-transform turns it into a real space, which
+					// collapses with the spaces beside it (CSS Text 4 section 2.2).
+					coll := st.Collapse == WhiteSpaceCollapseCollapse || st.Collapse == WhiteSpaceCollapsePreserveBreaks
+					pl0, ps0 := prevLetter, prevSpace
+					pa.ps = collapseText(pa.ps, wordSpaceOf(st), st.Collapse, &prevSpace)
+					if len(pa.ps) > start {
+						tb := &Box{Kind: BoxText, Text: wordSpaceOf(st), Style: ch.Style, Node: NoNode, Parent: ch}
+						pa.items = append(pa.items, item{kind: itText, box: tb, st: st, s: start, e: len(pa.ps), collapsible: coll, prevLetter: pl0, prevSpace: ps0, parent: parentItem()})
+					}
+				} else {
+					pa.ps = append(pa.ps, 0xE2, 0x80, 0x8B)
+					tb := &Box{Kind: BoxText, Text: "\u200b", Style: ch.Style, Node: NoNode, Parent: ch}
+					pa.items = append(pa.items, item{kind: itText, box: tb, st: st, s: start, e: len(pa.ps), prevLetter: prevLetter, prevSpace: prevSpace, parent: parentItem(), wbr: true})
+					prevSpace = false
+				}
 			}
 			if len(stack) < c.lim.MaxBoxDepth {
 				stack = append(stack, frame{box: ch})
@@ -465,6 +479,16 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 					pa.brk[o] &^= 1
 				}
 			}
+			if st.Collapse == WhiteSpaceCollapsePreserve && !st.NoWrap {
+				// A run of preserved spaces and tabs can only be broken
+				// after its end, not between or after each tab (CSS Text 3
+				// section 5.1).
+				for o := it.s + 1; o < it.e && o < len(pa.ps); o++ {
+					if (pa.ps[o-1] == '\t' || pa.ps[o-1] == ' ') && (pa.ps[o] == ' ' || pa.ps[o] == '\t') && pa.brk[o]&2 == 0 {
+						pa.brk[o] &^= 1
+					}
+				}
+			}
 			if st.Collapse == WhiteSpaceCollapseBreakSpaces && !st.NoWrap {
 				// A soft wrap opportunity follows every preserved space, even
 				// between spaces (CSS Text 3 section 5.1, break-spaces).
@@ -503,8 +527,19 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 				nowrap = pa.items[it.parent].st.NoWrap
 			}
 			if !nowrap {
-				pa.brk[it.s] |= 1
-				pa.brk[it.e] |= 1
+				// Except next to glue: no opportunity lies between an atomic
+				// inline and an adjacent GL, WJ or ZWJ character, but U+00A0
+				// does not hold it (CSS Text 3 section 5.1).
+				if r, _ := utf8.DecodeLastRune(pa.ps[:it.s]); it.s > 0 && glueAroundAtomic(r) {
+					pa.brk[it.s] &^= 1
+				} else {
+					pa.brk[it.s] |= 1
+				}
+				if r, _ := utf8.DecodeRune(pa.ps[it.e:]); it.e < len(pa.ps) && glueAroundAtomic(r) {
+					pa.brk[it.e] &^= 1
+				} else {
+					pa.brk[it.e] |= 1
+				}
 			} else {
 				// the line breaker's own opportunities around the object go too
 				for _, o := range [2]int{it.s, it.e} {
@@ -839,8 +874,14 @@ func (c *layoutCtx) trailInfo(pa *para, it *item, a *atom) {
 			o--
 		}
 		end := o
-		for o > a.s && pa.ps[o-1] == ' ' {
-			o--
+		for o > a.s {
+			if pa.ps[o-1] == ' ' {
+				o--
+			} else if n := spaceSeparatorLen(pa.ps[a.s:o]); n > 0 {
+				o -= n
+			} else {
+				break
+			}
 		}
 		if o < end {
 			a.hang = a.p.xAt(end) - a.p.xAt(o)
@@ -858,6 +899,44 @@ func (c *layoutCtx) trailInfo(pa *para, it *item, a *atom) {
 			a.trail = a.w
 		}
 	}
+	// An ideographic space at the end of a line hangs whatever the
+	// white-space value, and so do the spaces between such characters (CSS
+	// Text 3 section 4.1.3); the plain spaces after the last one are removed.
+	if !it.st.NoWrap && o > a.s && endsIdeographicSpace(pa.ps[:o]) {
+		h := o
+		for h > a.s && (pa.ps[h-1] == ' ' || endsIdeographicSpace(pa.ps[:h])) {
+			if pa.ps[h-1] == ' ' {
+				h--
+			} else {
+				h -= 3
+			}
+		}
+		a.hang = a.p.xAt(o) - a.p.xAt(h)
+		a.hangSp = 0
+		for x := h; x < o; x++ {
+			if pa.ps[x] == ' ' {
+				a.hangSp++
+			}
+		}
+		a.hangIdeo = true
+	}
+}
+
+// spaceSeparatorLen returns the byte length of the space separator (Unicode
+// category Zs) that ends b, other than the no-break space, or 0. Preserved
+// white space of this kind hangs at a soft wrap like U+0020 does.
+func spaceSeparatorLen(b []byte) int {
+	r, n := utf8.DecodeLastRune(b)
+	if n > 1 && r != 0xA0 && unicode.Is(unicode.Zs, r) {
+		return n
+	}
+	return 0
+}
+
+// endsIdeographicSpace reports whether b ends with U+3000.
+func endsIdeographicSpace(b []byte) bool {
+	n := len(b)
+	return n >= 3 && b[n-3] == 0xE3 && b[n-2] == 0x80 && b[n-1] == 0x80
 }
 
 // layoutInline lays out the inline content of a block container into line
@@ -1156,14 +1235,35 @@ func (c *layoutCtx) fillLine(pa *para, i int, avail float64, openStack []int) (e
 	commitW := 0.0
 	pendW := 0.0
 	pendTrail := 0.0
+	// commitTrail is the hanging part at the end of what is committed. A
+	// chunk that only hangs (ideographic spaces after the line's text) adds
+	// nothing to the width however many of them follow (CSS Text 3 section
+	// 4.1.3).
+	commitTrail := 0.0
 	k := i
-	fits := func(w float64) bool { return w <= avail+1e-6 }
+	// Lengths reach layout rounded to three decimals, so a line that exactly
+	// fills its box (10ch of a monospace face) may measure a little over.
+	fits := func(w float64) bool { return w <= avail+1e-3 }
+	need := func() float64 {
+		if pendW > 0 && pendTrail >= pendW-1e-9 && commitIdx > i {
+			return commitW - commitTrail
+		}
+		return commitW + pendW - pendTrail
+	}
+	commit := func() {
+		if pendW > 0 && pendTrail >= pendW-1e-9 {
+			commitTrail += pendTrail
+		} else {
+			commitTrail = pendTrail
+		}
+	}
 	lineHas := func() bool { return commitIdx > i }
 	for k < n {
 		a := &pa.atoms[k]
 		if a.breakBefore && k > commitIdx {
 			// chunk [commitIdx, k) is complete
-			if fits(commitW + pendW - pendTrail) {
+			if fits(need()) {
+				commit()
 				commitIdx = k
 				commitW += pendW
 				pendW, pendTrail = 0, 0
@@ -1185,12 +1285,14 @@ func (c *layoutCtx) fillLine(pa *para, i int, avail float64, openStack []int) (e
 		tabHang := 0.0
 		if a.tabs {
 			ww := c.tabbedWidth(pa, a, commitW+pendW)
-			if a.kind == aText && a.e > a.s && pa.ps[a.e-1] == '\t' {
+			if a.kind == aText && a.e > a.s && (pa.ps[a.e-1] == '\t' || pa.ps[a.e-1] == ' ') {
 				if st := pa.items[a.item].st; !st.NoWrap && (st.Collapse == WhiteSpaceCollapsePreserve || st.Collapse == WhiteSpaceCollapsePreserveSpaces) {
 					// A preserved tab before a line end hangs like the spaces
 					// do (CSS Text 3 section 4.1.3; observed in browsers).
 					before := *a
-					before.e--
+					for before.e > before.s && (pa.ps[before.e-1] == '\t' || pa.ps[before.e-1] == ' ') {
+						before.e--
+					}
 					tabHang = ww - c.tabbedWidth(pa, &before, commitW+pendW)
 				}
 			}
@@ -1198,7 +1300,9 @@ func (c *layoutCtx) fillLine(pa *para, i int, avail float64, openStack []int) (e
 		} else {
 			pendW += a.w
 		}
-		if a.kind == aText {
+		if a.kind == aText && pa.items[a.item].wbr {
+			// A <wbr> is no content: the spaces before it still hang.
+		} else if a.kind == aText {
 			pendTrail = a.trail
 			if a.allSpace {
 				// spaces after spaces (or after a word's own trailing space)
@@ -1209,7 +1313,10 @@ func (c *layoutCtx) fillLine(pa *para, i int, avail float64, openStack []int) (e
 				// Preserved spaces at the end of a line hang and never make
 				// it overflow (CSS Text 3 section 4.1.3).
 				pendTrail = a.hang
-				if a.hang >= a.w-1e-9 {
+				if a.hangIdeo {
+					pendTrail += a.trail
+				}
+				if a.hang >= a.w-1e-9 || a.hangIdeo && pendTrail >= a.w-1e-9 {
 					pendTrail += prevTrail
 				}
 			}
@@ -1223,14 +1330,14 @@ func (c *layoutCtx) fillLine(pa *para, i int, avail float64, openStack []int) (e
 		if a.kind == aBreak {
 			// The words before a forced break still have to fit: those after
 			// the last break opportunity move to the next line.
-			if lineHas() && !fits(commitW+pendW-pendTrail) {
+			if lineHas() && !fits(need()) {
 				return commitIdx, false, c.trimmed(pa, i, commitIdx, commitW)
 			}
 			return k, true, c.trimmed(pa, i, k, commitW+pendW)
 		}
 		if a.kind == aText && a.e <= len(pa.ps) && a.e > a.s && pa.ps[a.e-1] == '\n' && pa.brk[a.e]&2 != 0 {
 			// The word before a preserved line break still has to fit.
-			if lineHas() && !fits(commitW+pendW-pendTrail) {
+			if lineHas() && !fits(need()) {
 				return commitIdx, false, c.trimmed(pa, i, commitIdx, commitW)
 			}
 			return k, true, c.trimmed(pa, i, k, commitW+pendW)
@@ -1238,7 +1345,7 @@ func (c *layoutCtx) fillLine(pa *para, i int, avail float64, openStack []int) (e
 	}
 	// the last chunk
 	if commitIdx < n {
-		if fits(commitW+pendW-pendTrail) || !lineHas() && !c.allowOverflowBreak(pa, commitIdx, n) {
+		if fits(need()) || !lineHas() && !c.allowOverflowBreak(pa, commitIdx, n) {
 			return n, false, c.trimmed(pa, i, n, commitW+pendW)
 		}
 		if lineHas() {
@@ -1296,6 +1403,18 @@ func (c *layoutCtx) trimmed(pa *para, a, b int, w float64) float64 {
 			if at.allSpace {
 				w -= at.w
 				continue
+			}
+			if at.hang > 0 {
+				// Spaces that hang are no part of the line's width.
+				if at.hangIdeo && at.hang+at.trail >= at.w-1e-6 {
+					w -= at.w
+					continue
+				}
+				if at.hang >= at.w-1e-6 {
+					w -= at.hang
+					continue
+				}
+				return w - at.trail - at.hang
 			}
 			return w - at.trail
 		case aClose:
@@ -1528,7 +1647,8 @@ func breakAllKeeps(ps []byte, o int) bool {
 		return true
 	}
 	switch prev {
-	case '(', '[', '{', '\u00a0', '\u2060', '\u200d', '\ufeff', '\u3008', '\u300c', '\uff08':
+	case '(', '[', '{', '\u00a0', '\u2060', '\u200d', '\ufeff', '\u3008', '\u300c', '\uff08',
+		'$', '\\', '+', '\u00a3', '\u00a5', '\u00b1', '\u20ac': // prefixes keep what follows them (LB24, LB23a)
 		return true
 	}
 	return false
@@ -1756,4 +1876,14 @@ func rubyColumnWidths(col *Fragment) (rtW, baseW, fs float64) {
 		}
 	}
 	return
+}
+
+// glueAroundAtomic reports the characters of the line breaking classes GL,
+// WJ and ZWJ, other than U+00A0, that keep an atomic inline beside them.
+func glueAroundAtomic(r rune) bool {
+	switch r {
+	case 0x034F, 0x0F08, 0x0F0C, 0x0F12, 0x0FD9, 0x0FDA, 0x180E, 0x2007, 0x2011, 0x202F, 0x2060, 0xFEFF, 0x200D:
+		return true
+	}
+	return r >= 0x035C && r <= 0x0362
 }
