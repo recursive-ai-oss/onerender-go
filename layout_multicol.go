@@ -503,6 +503,7 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 				h = math.Min(h, limit)
 			}
 		} else {
+			fr.balanced = true
 			h = fr.Balance(g.n, limit)
 		}
 		if h < 1 {
