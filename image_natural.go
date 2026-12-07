@@ -21,10 +21,6 @@ type naturalDims struct {
 	// vbW and vbH are the size of a valid viewBox, the unit the vector
 	// document's own coordinates are in.
 	vbW, vbH float64
-	// pctW is the percentage an SVG's root width asks for when it has no
-	// absolute width (100 when the width is missing); 0 when not an SVG
-	// or the width is absolute.
-	pctW float64
 }
 
 // complete reports whether the image has both a natural width and height.
@@ -90,17 +86,10 @@ func svgNatural(d []byte) naturalDims {
 		return n
 	}
 	var vbw, vbh float64
-	sawW := false
 	for _, a := range tagAttrs(tag) {
 		switch a.name {
 		case "width":
-			sawW = true
 			n.w, n.hasW = svgLengthPx(a.value)
-			if v := trimSpace(a.value); !n.hasW && len(v) > 1 && v[len(v)-1] == '%' {
-				if f, err := strconv.ParseFloat(trimSpace(v[:len(v)-1]), 64); err == nil && f > 0 && f < 1e6 {
-					n.pctW = f
-				}
-			}
 		case "height":
 			n.h, n.hasH = svgLengthPx(a.value)
 		case "viewBox":
@@ -112,9 +101,6 @@ func svgNatural(d []byte) naturalDims {
 				}
 			}
 		}
-	}
-	if !sawW {
-		n.pctW = 100 // a missing width is 100% (SVG 2 section 8.2)
 	}
 	// A zero or negative size is an error that leaves the dimension absent.
 	if n.hasW && !(n.w > 0) {
@@ -407,4 +393,31 @@ func xmlAttrEscape(v string) string {
 		}
 	}
 	return string(b)
+}
+
+// svgPctWidth returns the percentage of its container's width an SVG
+// document's root width asks for: 100 when the width is missing (SVG 2
+// section 8.2), the number of a percentage width, and 0 for an absolute or
+// unreadable one.
+func svgPctWidth(d []byte) float64 {
+	if len(d) > 1<<16 {
+		d = d[:1<<16]
+	}
+	tag, ok := svgRootTag(d)
+	if !ok {
+		return 0
+	}
+	for _, a := range tagAttrs(tag) {
+		if a.name != "width" {
+			continue
+		}
+		v := trimSpace(a.value)
+		if len(v) > 1 && v[len(v)-1] == '%' {
+			if f, err := strconv.ParseFloat(trimSpace(v[:len(v)-1]), 64); err == nil && f > 0 && f < 1e6 {
+				return f
+			}
+		}
+		return 0
+	}
+	return 100
 }
