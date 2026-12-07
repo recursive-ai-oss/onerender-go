@@ -110,10 +110,10 @@ func (c *layoutCtx) addFirstLetter(pa *para, block *Box, ch *Box, st *Style, sty
 		return
 	}
 	ib := &Box{Kind: BoxInline, Style: ls}
-	pa.items = append(pa.items, item{kind: itOpen, box: ib, st: ls, startW: edgeStart(ls), parent: parent})
+	pa.items = append(pa.items, item{kind: itOpen, box: ib, st: ls, startW: edgeStart(ls, pa.cbW), parent: parent})
 	open := len(pa.items) - 1
 	pa.items = append(pa.items, item{kind: itText, box: ch, st: ls, s: start, e: start + n, collapsible: collapsible, prevLetter: prevLetter, prevSpace: prevSpace, parent: open})
-	pa.items = append(pa.items, item{kind: itClose, box: ib, st: ls, endW: edgeEnd(ls), parent: parent})
+	pa.items = append(pa.items, item{kind: itClose, box: ib, st: ls, endW: edgeEnd(ls, pa.cbW), parent: parent})
 	if end > start+n {
 		pa.items = append(pa.items, item{kind: itText, box: ch, st: st, s: start + n, e: end, skip: n, collapsible: collapsible, prevLetter: prevLetter, prevSpace: prevSpace, parent: parent})
 	}

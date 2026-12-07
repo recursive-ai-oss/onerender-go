@@ -48,6 +48,10 @@ func parseLineClamp(st *Style, get func(string) string) {
 	}
 	if n > 0 {
 		st.LineClamp, st.LineClampEllipsis = n, ell
+	} else if ell != "\u2026" {
+		// A clamp that lets the height decide still records its ellipsis; it
+		// marks the block as clamped for text balancing.
+		st.LineClampEllipsis = ell
 	}
 }
 
