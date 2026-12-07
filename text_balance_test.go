@@ -45,3 +45,13 @@ func TestAutospaceAcrossInlineBoxes(t *testing.T) {
 		t.Errorf("the ideograph box grew by %v, want 2.5", d)
 	}
 }
+
+// A ruby container with line-height: normal is as tall as its lines, which
+// hold the content areas of every font the text fell back to, so it matches a
+// block holding the same text (CSS Ruby 1 section 3.1).
+func TestRubyContainerNormalLineHeight(t *testing.T) {
+	p := newTestPage(t, `<meta charset=utf-8><body style="margin:0;font:22px sans-serif"><div id=b>abc永</div><div id=r style="display:ruby">abc永</div>`, 800, 600)
+	if b, r := rectOf(t, p, "b"), rectOf(t, p, "r"); !near(b.H, r.H) {
+		t.Errorf("block %v high, ruby container %v", b.H, r.H)
+	}
+}
