@@ -619,48 +619,33 @@ func (g *gridRun) lanesBaselines(out *gridOut) {
 	if g.lanes.s == gRow {
 		un = g.lanes.shift
 	}
-	fb := func(it *gItem) float64 {
-		if it.frag.hasBase {
-			return it.frag.absY - un + it.frag.baseline
-		}
-		return it.frag.absY - un + it.frag.H
+	// The first baseline comes from the item placed first in the first track
+	// and the last from the item placed last in the last track, which is how
+	// browsers resolve the sets of the spec (CSS Grid 3 section 6.5).
+	var bf, bl *gItem
+	for t := 0; t < n && bf == nil; t++ {
+		bf = first[t]
 	}
-	lb := func(it *gItem) float64 {
-		if it.frag.hasBase {
-			return it.frag.absY - un + it.frag.lastBase
-		}
-		return it.frag.absY - un + it.frag.H
-	}
-	have := false
-	var f, l float64
-	for t := 0; t < n; t++ {
-		if first[t] == nil {
-			continue
-		}
-		if have && a == gRow {
-			break
-		}
-		if !have || fb(first[t]) > f {
-			f = fb(first[t])
-		}
-		have = true
-	}
-	if !have {
+	if bf == nil {
 		return
 	}
-	lastSeen := false
-	for t := n - 1; t >= 0; t-- {
-		if last[t] == nil {
-			continue
-		}
-		if lastSeen && a == gRow {
-			break
-		}
-		if !lastSeen || lb(last[t]) > l {
-			l = lb(last[t])
-		}
-		lastSeen = true
+	for t := n - 1; t >= 0 && bl == nil; t-- {
+		bl = last[t]
 	}
+	fOff := func(it *gItem) float64 {
+		if it.frag.hasBase {
+			return it.frag.baseline
+		}
+		return it.frag.H
+	}
+	lOff := func(it *gItem) float64 {
+		if it.frag.hasBase {
+			return it.frag.H - it.frag.lastBase
+		}
+		return 0
+	}
+	f := bf.frag.absY - un + fOff(bf)
+	l := bl.frag.absY - un + bl.frag.H - lOff(bl)
 	out.hasBase, out.first, out.last = true, f, l
 }
 
