@@ -273,6 +273,8 @@ func TestFirstLetterLenPunctuation(t *testing.T) {
 	// letter, but an opening bracket or a dash after it starts the next word.
 	for in, want := range map[string]string{
 		"T)est": "T)", ")T)est": ")T)", "\"Hi.\" x": "\"H", "T est": "T", "A.": "A.",
+		// Punctuation with no letter after it in the text is the letter itself.
+		"\"(": "\"(", "“": "“",
 		"T(rail": "T", "T–rail": "T", "–Test": "–T", "_T_est": "_T_",
 		"« T »est": "« T", "T .est": "T .", "T est": "T",
 	} {

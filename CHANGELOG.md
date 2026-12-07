@@ -2,7 +2,9 @@
 
 All notable changes to this module are documented here. The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and the module follows [Semantic Versioning](https://semver.org/).
 
-## 1.0.0 - unreleased
+## Unreleased
+
+## 1.0.0 - 2026-12-07
 
 First release. onerender is a pure-Go HTML and CSS layout and rendering engine with zero third-party dependencies: no cgo, no browser, and only the standard library and the sibling modules onehtml, onefont, oneimage and onepdf.
 
