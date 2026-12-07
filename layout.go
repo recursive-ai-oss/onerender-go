@@ -116,6 +116,9 @@ type layoutCache struct {
 	// zeroPct marks a layout in which a percentage height inside a table cell
 	// counted as 0 until the cell's final height is known.
 	zeroPct bool
+	// softPct marks a layout that left a percentage height unresolved; a
+	// table cell with a height of its own lays out again to resolve it.
+	softPct bool
 	floats  []floatRec // floats added to the shared formatting context, relative to (cbX, y)
 	pending []pendingPos
 }
@@ -140,6 +143,8 @@ type cacheKey struct {
 	prevRel float64
 	// hg is the pass of hints the layout was made in (0 for none).
 	hg uint64
+	// qfill is the height the quirks-mode fill gave the box (0 for none).
+	qfill float64
 }
 
 // pendingPos is an absolutely positioned box waiting for its containing
@@ -230,6 +235,9 @@ type layoutCtx struct {
 	// zeroPct counts the percentage heights taken as 0 for a table cell's
 	// first layout.
 	zeroPct int
+	// softPct counts the percentage heights left unresolved for lack of a
+	// basis, which a table cell with a height of its own resolves.
+	softPct int
 	// hints are the rooms outer columns leave nested multi-column containers
 	// (see mcHint); hintGen names the pass that uses them, so a layout made
 	// under other hints is not taken from the cache.
@@ -416,12 +424,33 @@ func (c *layoutCtx) resolveInlineSize(b *Box, e *edgeSet, in *flowIn, shrink boo
 			cw = contentFromSpecified(v, st, bp)
 		} else {
 			switch w.Kind {
-			case LengthMinContent:
-				cw, _ = c.intrinsicBox(b)
-			case LengthMaxContent:
-				_, cw = c.intrinsicBox(b)
-			case LengthFitContent:
+			case LengthMinContent, LengthMaxContent, LengthFitContent:
+				if t, ok := c.ratioTransferred(b); ok && !(w.Kind == LengthFitContent && w.HasArg) {
+					cw = t
+					if st.MinWidth.Kind == LengthAuto && st.OverflowX == OverflowVisible && st.OverflowY == OverflowVisible {
+						// The automatic minimum width of a box with a ratio is
+						// its content size (CSS Sizing 4 section 5.1).
+						cw = math.Max(cw, c.contentMinWidth(b))
+					}
+					break
+				}
 				mn, mx := c.intrinsicBox(b)
+				if cc := c.p.control(b.Node); cc != nil && (cc.kind == ckText || cc.kind == ckTextarea) && b.Kind == BoxBlock && hasInlineContent(b) {
+					// A text field sized by a content keyword is as wide as
+					// its text, not as wide as its default columns.
+					mn, mx = c.inlineIntrinsic(b)
+					if cc.kind == ckTextarea && (st.OverflowY == OverflowAuto || st.OverflowY == OverflowScroll) {
+						mn, mx = mn+15, mx+15 // room for a scrollbar, as for its default width
+					}
+				}
+				if w.Kind == LengthMinContent {
+					cw = mn
+					break
+				}
+				if w.Kind == LengthMaxContent {
+					cw = mx
+					break
+				}
 				avail := math.Max(0, fixedCB-ml-mr-bp)
 				if w.HasArg {
 					avail = math.Max(0, contentFromSpecified(w.Resolve(fixedCB), st, bp))
@@ -433,7 +462,17 @@ func (c *layoutCtx) resolveInlineSize(b *Box, e *edgeSet, in *flowIn, shrink boo
 				} else if hv, ok := c.ratioDefiniteHeight(b, e, in); ok && w.Kind == LengthAuto {
 					// A definite height gives an automatic width through the
 					// preferred aspect ratio (CSS Sizing 4 section 5.1).
-					cw = aspectWidth(st, hv, e)
+					// The min and max heights transfer through the ratio, so
+					// the height it starts from is the one the box will have
+					// (CSS Sizing 4 section 5.1).
+					minH, maxH := c.heightLimits(b, e, in)
+					cw = aspectWidth(st, clampSize(hv, minH, maxH), e)
+					if st.MinWidth.Kind == LengthAuto && (st.OverflowX == OverflowVisible && st.OverflowY == OverflowVisible || c.p.ctlAutoW(b) > 0) {
+						// The automatic minimum width of such a box is its
+						// min-content width (CSS Sizing 4 section 5.1); a
+						// form control clips its overflow but still counts.
+						cw = math.Max(cw, c.contentMinWidth(b))
+					}
 				} else if (shrink || c.p.ctlShrinks(b)) && w.Kind != LengthStretch {
 					mn, mx := c.intrinsicBox(b)
 					avail := math.Max(0, fixedCB-ml-mr-bp)
@@ -443,7 +482,7 @@ func (c *layoutCtx) resolveInlineSize(b *Box, e *edgeSet, in *flowIn, shrink boo
 				}
 			}
 		}
-		if st.AspectRatio > 0 && w.Kind == LengthAuto && !replacedLike(b) {
+		if st.AspectRatio > 0 && (w.Kind == LengthAuto || w.Kind == LengthMinContent || w.Kind == LengthMaxContent || w.Kind == LengthFitContent) && !replacedLike(b) {
 			// An automatic width takes the height limits through the ratio
 			// (CSS Sizing 4 section 5.1; observed in browsers for blocks).
 			if _, ok := c.ratioDefiniteHeight(b, e, in); !ok {
@@ -457,10 +496,19 @@ func (c *layoutCtx) resolveInlineSize(b *Box, e *edgeSet, in *flowIn, shrink boo
 			}
 		}
 		// min and max (CSS 2.2 section 10.4): max first, then min wins.
-		if mx, ok := c.limitSize(st.MaxWidth, cbW, cbWDef, st, bp, b, true); ok {
+		// stretch fills the room the containing block leaves, which beside
+		// floats is less than its width (CSS Sizing 4 section 4.1).
+		maxBasis, minBasis := cbW, cbW
+		if st.MaxWidth.Kind == LengthStretch {
+			maxBasis = fixedCB
+		}
+		if st.MinWidth.Kind == LengthStretch {
+			minBasis = fixedCB
+		}
+		if mx, ok := c.limitSize(st.MaxWidth, maxBasis, cbWDef, st, bp, b, true); ok {
 			cw = math.Min(cw, mx)
 		}
-		if mn, ok := c.limitSize(st.MinWidth, cbW, cbWDef, st, bp, b, false); ok {
+		if mn, ok := c.limitSize(st.MinWidth, minBasis, cbWDef, st, bp, b, false); ok {
 			cw = math.Max(cw, mn)
 		}
 	}
@@ -497,10 +545,24 @@ func (c *layoutCtx) limitSize(l Length, basis float64, def bool, st *Style, bp f
 	switch l.Kind {
 	case LengthNone, LengthAuto:
 		return 0, false
+	case LengthMinContent, LengthMaxContent, LengthFitContent:
+		if t, ok := c.ratioTransferred(b); ok {
+			return t, true
+		}
+	}
+	switch l.Kind {
 	case LengthMinContent:
 		mn, _ := c.intrinsicBox(b)
 		return mn, true
-	case LengthMaxContent, LengthFitContent, LengthStretch:
+	case LengthStretch:
+		if !def {
+			return 0, false
+		}
+		// The margin box fills the containing block (CSS Sizing 4 section
+		// 4.1).
+		e := resolveEdges(st, basis)
+		return math.Max(0, basis-e.ml-e.mr-bp), true
+	case LengthMaxContent, LengthFitContent:
 		_, mx := c.intrinsicBox(b)
 		return mx, true
 	}

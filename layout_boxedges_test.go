@@ -272,7 +272,7 @@ func TestImageInputWithAltTakesItsBaselineFromTheAltText(t *testing.T) {
 		{`<input type=image alt=img width=30 height=20 style="box-sizing:border-box;border:3px solid;padding:2px">`, 37},
 	}
 	for _, r := range rows {
-		p := newTestPage(t, `<body style="margin:0;font:16px/normal Arial,sans-serif"><div id=d>`+r.input+`</div>`, 400, 300)
+		p := newTestPage(t, `<!DOCTYPE html>`+`<body style="margin:0;font:16px/normal Arial,sans-serif"><div id=d>`+r.input+`</div>`, 400, 300)
 		if d := rectOf(t, p, "d"); math.Abs(d.H-r.line) > 0.5 {
 			t.Errorf("%s: line is %v tall, want %v", r.input, d.H, r.line)
 		}

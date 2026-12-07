@@ -586,12 +586,12 @@ func edgeWidth(st *Style, side Edge) float64 {
 	if m.Kind == LengthPx {
 		v += m.Px
 	} else if m.Kind == LengthCalc {
-		v += m.Px
+		v += m.Resolve(0)
 	}
 	if pm.Kind == LengthPx {
 		v += pm.Px
 	} else if pm.Kind == LengthCalc {
-		v += pm.Px
+		v += math.Max(pm.Resolve(0), 0)
 	}
 	return v
 }
@@ -785,6 +785,12 @@ func (c *layoutCtx) buildAtoms(pa *para) {
 		a := &pa.atoms[k]
 		if a.kind == aText || a.kind == aAtomic {
 			a.breakBefore = a.breakBefore && pa.brk[a.s]&1 != 0
+			if a.kind == aText && a.allSpace && k > 0 && k+1 < len(pa.atoms) && pa.atoms[k-1].kind == aAtomic && !pa.items[a.item].wbr {
+				// A space never starts a line of its own: after an atomic
+				// inline it hangs at the end of the line (UAX #14 rule LB7).
+				// The space that ends the paragraph is left to wrap.
+				a.breakBefore = false
+			}
 		}
 	}
 	// The start edges of inline boxes belong to the content that follows them:

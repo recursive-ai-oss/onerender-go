@@ -166,7 +166,7 @@ func TestRubyBoxAndOverhang(t *testing.T) {
 
 // A second annotation after a base's own gets a column with an empty base.
 func TestRubySecondAnnotationHasEmptyBase(t *testing.T) {
-	p := newTestPage(t, `<style>body{margin:0;font:20px/24px Liberation Sans}</style><div><ruby id=r>ab<rt id=t1>x</rt><rt id=t2>y</rt></ruby></div>`, 400, 200)
+	p := newTestPage(t, `<!DOCTYPE html>`+`<style>body{margin:0;font:20px/24px Liberation Sans}</style><div><ruby id=r>ab<rt id=t1>x</rt><rt id=t2>y</rt></ruby></div>`, 400, 200)
 	t1, t2 := rectOf(t, p, "t1"), rectOf(t, p, "t2")
 	if t2.X < t1.X+t1.W-0.01 || t1.Y != t2.Y {
 		t.Errorf("annotations %v and %v, want side by side on one row", t1, t2)
@@ -240,7 +240,7 @@ func TestRubyAbsorbedBySpaceAboveLine(t *testing.T) {
 		{"box with its own text above", `<div style="height:20px">q</div><p id=d><ruby>base<rt>rt</rt></ruby></p>`, 23},
 	}
 	for _, tc := range cases {
-		p := newTestPage(t, sty+tc.html, 400, 300)
+		p := newTestPage(t, `<!DOCTYPE html>`+sty+tc.html, 400, 300)
 		if got := rectOf(t, p, "d").H; got != tc.h {
 			t.Errorf("%s: height %v, want %v", tc.name, got, tc.h)
 		}

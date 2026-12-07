@@ -90,6 +90,10 @@ type Options struct {
 	// prefers-reduced-motion, which pages use to switch their transitions
 	// and animations off.
 	ReducedMotion bool
+	// Scripting says the host runs scripts, so a canvas is a replaced
+	// element of its bitmap size; off (the default) it renders its fallback
+	// content.
+	Scripting bool
 	// Time is the animation clock in ms at which the page is drawn (default
 	// 0): transitions and animations the document declares have run for that
 	// long. Negative, infinite and NaN values mean 0.
@@ -259,7 +263,7 @@ func loadDoc(ctx context.Context, html, css string, o Options) (*onerender.Page,
 		Width: o.Width, Height: o.Height, DevicePixelRatio: o.dpr(),
 		Fonts: fonts, Resources: o.Resources, BaseURL: o.BaseURL, Images: o.Images,
 		Print: o.Print, DarkScheme: o.DarkScheme, ReducedMotion: o.ReducedMotion,
-		ImageSource: o.ImageSource, Limits: o.Limits,
+		Scripting: o.Scripting, ImageSource: o.ImageSource, Limits: o.Limits,
 		Scrollbars: scrollbarMode(o.ClassicScrollbars),
 	})
 	if err := p.LoadDocument(doc); err != nil {
