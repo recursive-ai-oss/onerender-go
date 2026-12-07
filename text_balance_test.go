@@ -20,3 +20,16 @@ func TestTextWrapBalanceEvensLines(t *testing.T) {
 		t.Errorf("ccc and ddd are on different lines: %v %v", c.Y, d.Y)
 	}
 }
+
+// A colour stop given as calc() in em is measured with the element's own font
+// size (CSS Images 3 section 3.4, Values 4 section 6.1).
+func TestGradientStopCalcEm(t *testing.T) {
+	p := newTestPage(t, `<body><div id=a style="font-size:30px;width:100px;height:100px;background:linear-gradient(blue calc(2em), yellow)"></div>`, 800, 600)
+	g := p.Tree().Style(byID(t, p, "a")).Paint.Layers[0].Image.Gradient
+	if g == nil || len(g.Stops) != 2 || !g.Stops[0].HasPos {
+		t.Fatalf("gradient = %+v", g)
+	}
+	if l := g.Stops[0].Pos; l.Kind != LengthPx || !near(l.Px, 60) {
+		t.Errorf("stop position = %+v, want 60px", l)
+	}
+}

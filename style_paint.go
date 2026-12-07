@@ -1629,7 +1629,18 @@ func parseBIQuad(f []string, dst *[4]Length, num *[4]bool) {
 func parsePaintStyle(st *Style, get func(string) string, getPx func(string) string, dpr float64) {
 	ps := &st.Paint
 	cur := st.Color
-	parseBackgrounds(ps, get, cur, dpr)
+	bgGet := get
+	if v := get("background-image"); strings.Contains(v, "calc(") && !strings.Contains(v, "url(") {
+		// A calc() colour-stop position in em or another font-relative unit
+		// is measured with the element's font (CSS Images 3 section 3.4).
+		bgGet = func(n string) string {
+			if n == "background-image" {
+				return getPx(n)
+			}
+			return get(n)
+		}
+	}
+	parseBackgrounds(ps, bgGet, cur, dpr)
 	ps.BoxShadow = parseShadows(getPx("box-shadow"), cur, false)
 	ps.TextShadow = parseShadows(getPx("text-shadow"), cur, true)
 	if s := get("outline-style"); s != "" && s != "none" {
