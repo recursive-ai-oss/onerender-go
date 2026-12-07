@@ -686,12 +686,13 @@ func (c *layoutCtx) frameRoom() float64 {
 	return c.vw
 }
 
-// pendingSub returns the tracks to impose on an orthogonal subgrid that is
-// measured before its parent has sized the tracks it shares: as many as it
-// spans, each as long as the initial containing block, so that its items
-// take the room they would have on their own.
+// pendingSub returns the tracks to impose on a subgrid that is measured
+// before its parent has sized the tracks it shares: as many as it spans, so
+// that its items are placed as they will be. Those of an orthogonal subgrid
+// are as long as the initial containing block, so that its items take the
+// room they would have on their own; the others have no size yet.
 func (g *gridRun) pendingSub(it *gItem) *[2]subAxis {
-	if it.sub == nil || !it.orth {
+	if it.sub == nil {
 		return nil
 	}
 	d := g.subData(it)
@@ -704,11 +705,11 @@ func (g *gridRun) pendingSub(it *gItem) *[2]subAxis {
 			continue
 		}
 		ax := &it.sub.ax[sa]
-		n := len(ax.tracks) - ax.offset
-		if n < 0 {
-			n = 0
+		n := min(it.span[it.sax(sa)], maxGridTracks)
+		room := 0.0
+		if it.orth {
+			room = g.c.frameRoom()
 		}
-		room := g.c.frameRoom()
 		sizes := make([]float64, n)
 		pos := make([]float64, n)
 		for i := range sizes {
