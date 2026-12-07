@@ -1442,6 +1442,18 @@ func (fr *Fragmenter) firstCursor(start float64) int {
 // returns for the following call (-1 when the cut was not at a forced break).
 func (fr *Fragmenter) nextFrom(start, h float64, last bool, from int) (cut Cut, next float64, done bool, cursor int) {
 	cut, next, done, cursor = fr.nextCursor(start, h, last, from)
+	if done && !last && fr.kind == FragmentColumns {
+		// A float that starts where the flow ends, below the room of this
+		// column, is not part of it: it gets a column of its own (CSS
+		// Fragmentation 3 section 3.2).
+		limit := start + math.Max(h, 1)
+		for _, f := range fr.floats {
+			if f.top >= limit-fragEps && f.top < cut.End-fragEps && f.top > start+fragEps {
+				cut.End, cut.Level = limit, BreakLevelNone
+				return cut, limit, false, -1
+			}
+		}
+	}
 	if !done && !last && len(fr.floats) > 0 && fr.kind == FragmentColumns {
 		cut, next = fr.pushFloat(cut, next, start, start+math.Max(h, 1))
 	}

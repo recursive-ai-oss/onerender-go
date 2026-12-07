@@ -17,3 +17,11 @@ func TestMulticolFloatAtColumnEndBalances(t *testing.T) {
 		t.Errorf("float y = %v, want 140", r.Y)
 	}
 }
+
+// A float that starts where the flow of a full column ends gets the next
+// column, not room below the first one (CSS Fragmentation 3 section 3.2).
+func TestMulticolFloatAfterFullColumnStartsNextColumn(t *testing.T) {
+	p := newTestPage(t, `<style>`+mcCSS+`</style><div style="columns:2;column-gap:0;column-fill:auto;width:100px;height:50px">`+
+		`<div style="height:50px"></div><div id=f style="float:right;width:20px;height:20px"></div></div>`, 600, 600)
+	wantPieces(t, p, "f", [][]colPiece{nil, {{0, 20}}})
+}
