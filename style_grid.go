@@ -119,6 +119,19 @@ type GridStyle struct {
 	JustifyItems, AlignItems, JustifySelf, AlignSelf, JustifyContent, AlignContent Alignment
 	// RowGap and ColumnGap are the gutters; auto stands for normal.
 	RowGap, ColumnGap Length
+	// Lanes marks a grid lanes container (display: grid-lanes or
+	// inline-grid-lanes, CSS Grid 3). LanesAxis picks the grid axis: 0 from the
+	// templates, 1 rows, 2 columns. TrackReverse lays the tracks out from the
+	// end of the grid axis, FillReverse stacks items from the end of the
+	// stacking axis, LanesDense is grid-lanes-pack: dense.
+	Lanes                     bool
+	LanesAxis                 uint8
+	TrackReverse, FillReverse bool
+	LanesDense                bool
+	// FlowTolerance is flow-tolerance (fit-tolerance): a length or percentage,
+	// or auto for normal; FlowInfinite is the keyword infinite.
+	FlowTolerance Length
+	FlowInfinite  bool
 }
 
 // GridAreas is a parsed grid-template-areas value.
@@ -971,6 +984,7 @@ func parseGridStyle(st *Style, cs *onehtml.ComputedStyle, styles *onehtml.Styles
 				g.Dense = true
 			}
 		}
+		parseLanes(g, get, u)
 		g.RowGap = parseGridGap(raw.rowGap, u)
 		g.ColumnGap = parseGridGap(raw.colGap, u)
 		if a, ok := parseGridAlign(get("justify-content"), true, true, false); ok {
@@ -1026,4 +1040,59 @@ func parseAutoFlowPrefix(ts []string) (ok, dense bool, rest []string) {
 		}
 	}
 	return ok, dense, ts[i:]
+}
+
+// isLanesDisplay reports whether a computed display value makes a grid lanes
+// container.
+func isLanesDisplay(s string) bool {
+	switch s {
+	case "grid-lanes", "block grid-lanes", "inline-grid-lanes", "inline grid-lanes", "grid-lanes inline", "grid-lanes block":
+		return true
+	}
+	return false
+}
+
+// parseLanes reads the grid lanes properties of a container: the display
+// value, grid-lanes-direction, grid-lanes-pack and the placement tolerance
+// (CSS Grid 3 sections 2.3 and 4.2). Invalid values keep the initial one.
+func parseLanes(g *GridStyle, get func(string) string, u unitCtx) {
+	if !isLanesDisplay(asciiLower(trimSpace(get("display")))) {
+		return
+	}
+	g.Lanes = true
+	var axis uint8
+	var trev, frev, ok bool = false, false, true
+	for _, w := range strings.Fields(asciiLower(get("grid-lanes-direction"))) {
+		switch w {
+		case "row":
+			axis = 1
+		case "column":
+			axis = 2
+		case "track-reverse":
+			trev = true
+		case "fill-reverse":
+			frev = true
+		case "normal":
+		default:
+			ok = false
+		}
+	}
+	if ok {
+		g.LanesAxis, g.TrackReverse, g.FillReverse = axis, trev, frev
+	}
+	g.LanesDense = asciiLower(trimSpace(get("grid-lanes-pack"))) == "dense"
+	t := trimSpace(get("flow-tolerance"))
+	if t == "" || asciiLower(t) == "normal" {
+		t = trimSpace(get("fit-tolerance"))
+	}
+	switch asciiLower(t) {
+	case "", "normal":
+		return
+	case "infinite":
+		g.FlowInfinite = true
+		return
+	}
+	if l, ok := ParseLength(pxify(t, u, true)); ok && l.IsLengthPercentage() && !(l.Kind == LengthPx && l.Px < 0) {
+		g.FlowTolerance = l
+	}
 }

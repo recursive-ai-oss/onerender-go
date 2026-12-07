@@ -189,7 +189,10 @@ func eqStyle(a, b *Style) bool {
 	if a.RubyOverhangNone != b.RubyOverhangNone {
 		return false
 	}
-	if a.TextSpacingTrim != b.TextSpacingTrim || a.HangingPunctuation != b.HangingPunctuation {
+	if a.TextSpacingTrim != b.TextSpacingTrim {
+		return false
+	}
+	if a.HangingPunctuation != b.HangingPunctuation {
 		return false
 	}
 	if a.TextBoxTrim != b.TextBoxTrim {
@@ -268,7 +271,10 @@ func eqStyle(a, b *Style) bool {
 	if a.Collapse != b.Collapse {
 		return false
 	}
-	if a.NoWrap != b.NoWrap || a.TextWrapBalance != b.TextWrapBalance {
+	if a.NoWrap != b.NoWrap {
+		return false
+	}
+	if a.TextWrapBalance != b.TextWrapBalance {
 		return false
 	}
 	if a.OverflowWrap != b.OverflowWrap {
@@ -283,16 +289,25 @@ func eqStyle(a, b *Style) bool {
 	if a.LineBreak != b.LineBreak {
 		return false
 	}
-	if a.HyphenateChar != b.HyphenateChar || a.HyphenateCharAuto != b.HyphenateCharAuto {
+	if a.Hyphens != b.Hyphens {
 		return false
 	}
 	if a.WordSpaceTransform != b.WordSpaceTransform {
 		return false
 	}
-	if a.Hyphens != b.Hyphens {
+	if a.HyphenateChar != b.HyphenateChar {
 		return false
 	}
-	if a.TextTransform != b.TextTransform || a.TextFullWidth != b.TextFullWidth || a.TextFullSizeKana != b.TextFullSizeKana {
+	if a.HyphenateCharAuto != b.HyphenateCharAuto {
+		return false
+	}
+	if a.TextTransform != b.TextTransform {
+		return false
+	}
+	if a.TextFullWidth != b.TextFullWidth {
+		return false
+	}
+	if a.TextFullSizeKana != b.TextFullSizeKana {
 		return false
 	}
 	if a.TabSize != b.TabSize {
@@ -343,7 +358,10 @@ func eqStyle(a, b *Style) bool {
 	if a.ClipPath != b.ClipPath {
 		return false
 	}
-	if a.Contain != b.Contain || a.ContentHidden != b.ContentHidden {
+	if a.Contain != b.Contain {
+		return false
+	}
+	if a.ContentHidden != b.ContentHidden {
 		return false
 	}
 	if a.ContainIntrinsicW != b.ContainIntrinsicW {
@@ -585,6 +603,27 @@ func eqGridStyle(a, b *GridStyle) bool {
 		return false
 	}
 	if !eqLength(&a.ColumnGap, &b.ColumnGap) {
+		return false
+	}
+	if a.Lanes != b.Lanes {
+		return false
+	}
+	if a.LanesAxis != b.LanesAxis {
+		return false
+	}
+	if a.TrackReverse != b.TrackReverse {
+		return false
+	}
+	if a.FillReverse != b.FillReverse {
+		return false
+	}
+	if a.LanesDense != b.LanesDense {
+		return false
+	}
+	if !eqLength(&a.FlowTolerance, &b.FlowTolerance) {
+		return false
+	}
+	if a.FlowInfinite != b.FlowInfinite {
 		return false
 	}
 	return true

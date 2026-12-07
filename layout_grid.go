@@ -71,10 +71,12 @@ type gridRun struct {
 	// are not its parent's: their size is not known before the parent's rows
 	// are.
 	colsPending bool
+	// lanes is set for a grid lanes container (CSS Grid 3).
+	lanes *lanesRun
 }
 
 func (c *layoutCtx) newGridRun(b *Box) *gridRun {
-	g := &gridRun{c: c, b: b, st: b.Style, rtl: b.Style.Direction == DirectionRTL}
+	g := &gridRun{c: c, b: b, st: b.Style, rtl: b.Style.Direction == DirectionRTL, lanes: lanesFor(b.Style)}
 	n := 0
 	// A fieldset's rendered legend sits in its border, not in the grid.
 	var legend *Box
@@ -98,6 +100,10 @@ func (c *layoutCtx) newGridRun(b *Box) *gridRun {
 
 // setup expands the templates, places the items and builds the tracks.
 func (g *gridRun) setup(cols, rows availInfo) {
+	if g.lanes != nil {
+		g.setupLanes(cols, rows)
+		return
+	}
 	gs := &g.st.Grid
 	g.ax[gCol].auto, g.ax[gRow].auto = gs.AutoColumns, gs.AutoRows
 	g.ax[gCol].gapL, g.ax[gRow].gapL = gs.ColumnGap, gs.RowGap
@@ -191,6 +197,11 @@ func (g *gridRun) itemAlignOf(st *Style, a int) Alignment {
 // a preferred aspect ratio (CSS Grid 2 section 6.2).
 func (g *gridRun) stretches(it *gItem, a int, e *edgeSet) bool {
 	st := it.st
+	if g.lanes != nil && a == g.lanes.s {
+		// Items take their own size in the stacking axis (CSS Grid 3
+		// section 6.4).
+		return false
+	}
 	al := g.itemAlign(it, a)
 	if it.subAx[a] {
 		// A subgrid fills its area in the axis it shares.
@@ -436,6 +447,11 @@ func (g *gridRun) rowContribs(it *gItem) {
 		// section 7.3.1).
 		aw = g.c.frameRoom()
 	}
+	if g.lanes != nil {
+		// The stacking axis is the inline axis: items see the container's
+		// content width, not an area.
+		aw = g.lanes.availW
+	}
 	e := resolveEdges(it.st, aw)
 	out := g.layoutItem(it, aw, 0, false, false)
 	h := out.frag.H + e.mt + e.mb
@@ -459,6 +475,9 @@ func (g *gridRun) rowContribs(it *gItem) {
 }
 
 func (g *gridRun) sizeItems(a int) []sizeItem {
+	if g.lanes != nil {
+		return g.lanesSizeItems()
+	}
 	out := make([]sizeItem, 0, len(g.items))
 	g.collectSizes(a, &out)
 	return out
@@ -525,6 +544,12 @@ func (g *gridRun) sizeRows(in gridIn) float64 {
 }
 
 func (g *gridRun) rowContribsAll() {
+	if g.lanes != nil {
+		for _, it := range g.items {
+			g.rowContribs(it)
+		}
+		return
+	}
 	for _, it := range g.items {
 		switch {
 		case it.sub != nil && it.subAx[gRow]:
@@ -947,6 +972,9 @@ func (c *layoutCtx) layoutGrid(b *Box, in gridIn) gridOut {
 			}
 		}
 	}
+	if g.lanes != nil {
+		return c.layoutLanes(g, in)
+	}
 	g.setup(availFor(true, in.contentW, 0, math.Inf(1)), availFor(in.hDef, in.h, in.minH, in.maxH))
 	if g.fixed[gCol] != nil {
 		g.resolveLinks(gCol, 0, 0, g.ax[gCol].gap, g.ax[gCol].gap, in.contentW, true)
@@ -1179,6 +1207,8 @@ func (c *layoutCtx) gridIntrinsic(b *Box) (min, max float64) {
 		var w float64
 		if g.fixed[gCol] != nil {
 			w = g.fixedExtent(gCol)
+		} else if g.lanes != nil && g.lanes.a == gRow {
+			w = g.lanesInlineExtent(mode)
 		} else {
 			w = g.sizeColumns(0, false, mode)
 		}
