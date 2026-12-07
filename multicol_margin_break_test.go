@@ -91,3 +91,15 @@ func TestMulticolForcedBreakAtStart(t *testing.T) {
 		`<div id=b style="break-before:column;height:40px"></div></div>`, 600, 600)
 	wantPieces(t, p, "b", [][]colPiece{{{0, 40}}})
 }
+
+// A forced break before a cell of the first row is a break before the table,
+// and one after a cell of the last row a break after it (CSS Fragmentation 3
+// section 3.1); the cells of a row make no break between them.
+func TestMulticolTableCellBreakPropagates(t *testing.T) {
+	p := newTestPage(t, `<style>`+mcCSS+`</style><div style="columns:2;column-fill:auto;column-gap:0;width:100px;height:200px"><div style="height:100px"></div>`+
+		`<div id=t style="display:table;width:100%;height:100px"><div style="display:table-cell"></div><div style="display:table-cell;break-before:column"></div></div></div>`, 600, 600)
+	got := columnPieces(t, p, "t")
+	if len(got) != 2 || len(got[0]) != 0 || len(got[1]) != 1 {
+		t.Errorf("table pieces per column = %v, want none in the first of two columns", got)
+	}
+}

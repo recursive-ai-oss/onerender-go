@@ -291,6 +291,18 @@ func edgeBreakValue(f *Fragment, first bool, kind FragmentationKind, frame Writi
 		if isForcedBreak(val, kind) {
 			return val, depth
 		}
+		if f.Box.Style.Display == DisplayTableRow {
+			// The cells of a row share its edges: a forced break before or
+			// after any of them is one before or after the row (CSS
+			// Fragmentation 3 section 3.1).
+			for _, c := range f.Children {
+				if c.Kind == FragBox && c.Box != nil {
+					if v, d := edgeBreakValue(c, first, kind, frame); isForcedBreak(v, kind) {
+						return v, depth + 1 + d
+					}
+				}
+			}
+		}
 		// Descend only when the box's edge touches the child's.
 		// A flex container passes the break values of its items on whatever
 		// its own border and padding (CSS Flexbox 1 section 12; observed in
@@ -530,7 +542,7 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 			sort.SliceStable(sorted, func(i, j int) bool { return sorted[i].Y < sorted[j].Y })
 			blocks = sorted
 		}
-		units := blockUnits(blocks, kind, isTrackContainer(f), flexRowOf(f), kind == FragmentColumns && isColumnFlex(f))
+		units := blockUnits(blocks, kind, isTrackContainer(f), flexRowOf(f), kind == FragmentColumns && (isColumnFlex(f) || f.Box != nil && f.Box.Style.Display == DisplayTableRow))
 		if fx := flexRowOf(f); fx != nil && kind == FragmentPages && !cur.abs {
 			for _, u := range units {
 				if len(u.frags) > 1 {
