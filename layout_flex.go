@@ -244,6 +244,19 @@ func (c *layoutCtx) layoutFlex(b *Box, in flexIn) flexOut {
 	return out
 }
 
+// sizeSet reports whether the item has a specified size on its main axis, as
+// opposed to one that only its ratio supplies: the specified size suggestion
+// of the automatic minimum size needs the former (CSS Flexbox 1 section 4.5).
+func (it *flexItem) sizeSet(row bool) bool {
+	if !it.okM {
+		return false
+	}
+	if row {
+		return it.st.Width.Kind != LengthAuto
+	}
+	return it.st.Height.Kind != LengthAuto
+}
+
 // prepare resolves an item's margins, paddings, and specified sizes.
 func (fx *flexRun) prepare(it *flexItem) {
 	st := it.st
@@ -290,7 +303,9 @@ func (fx *flexRun) widthIsAuto(st *Style) bool {
 
 // itemRatio returns the preferred aspect ratio of an item.
 func (fx *flexRun) itemRatio(it *flexItem) float64 {
-	if it.replaced {
+	// A natural ratio yields to a ratio set without auto (CSS Sizing 4
+	// section 5.1).
+	if it.replaced && (it.st.AspectRatio == 0 || it.st.AspectAuto) {
 		if r := fx.c.replacedInfo(it.box).ratio; r > 0 {
 			return r
 		}
@@ -306,7 +321,11 @@ func (fx *flexRun) itemRatio(it *flexItem) float64 {
 func (fx *flexRun) specWidth(it *flexItem) (float64, bool) {
 	st, c := it.st, fx.c
 	bp := it.e.bpH()
-	switch st.Width.Kind {
+	wl := st.Width
+	if it.replaced {
+		wl, _ = c.p.replacedSpecified(it.box, c.frame.Vertical())
+	}
+	switch wl.Kind {
 	case LengthMinContent:
 		mn, _ := c.intrinsicBox(it.box)
 		return mn, true
@@ -316,14 +335,14 @@ func (fx *flexRun) specWidth(it *flexItem) (float64, bool) {
 	case LengthFitContent:
 		mn, mx := c.intrinsicBox(it.box)
 		avail := math.Max(0, fx.in.contentW-it.e.ml-it.e.mr-bp)
-		if st.Width.HasArg {
-			avail = math.Max(0, contentFromSpecified(st.Width.Resolve(fx.in.contentW), st, bp))
+		if wl.HasArg {
+			avail = math.Max(0, contentFromSpecified(wl.Resolve(fx.in.contentW), st, bp))
 		}
 		return math.Min(mx, math.Max(mn, avail)), true
 	case LengthStretch:
 		return math.Max(0, fx.in.contentW-it.e.ml-it.e.mr-bp), true
 	}
-	if v, ok := c.specifiedSizeW(st.Width, fx.in.contentW, true); ok {
+	if v, ok := c.specifiedSizeW(wl, fx.in.contentW, true); ok {
 		return contentFromSpecified(v, st, bp), true
 	}
 	if it.replaced {
@@ -343,7 +362,12 @@ func (fx *flexRun) specWidth(it *flexItem) (float64, bool) {
 
 func (fx *flexRun) specHeight(it *flexItem) (float64, bool) {
 	st, c := it.st, fx.c
-	if v, ok := c.specifiedSize(st.Height, fx.in.cbH, fx.in.cbHDef); ok {
+	hl := st.Height
+	if it.replaced {
+		// A canvas's size attributes are its natural size, not a CSS size.
+		_, hl = c.p.replacedSpecified(it.box, c.frame.Vertical())
+	}
+	if v, ok := c.specifiedSize(hl, fx.in.cbH, fx.in.cbHDef); ok {
 		return contentFromSpecified(v, st, it.e.bpV()), true
 	}
 	if st.AspectRatio > 0 && !it.replaced && st.Height.Kind == LengthAuto {
@@ -384,7 +408,7 @@ func (fx *flexRun) widthFromHeight(it *flexItem, h float64) float64 {
 	if r <= 0 {
 		return 0
 	}
-	if it.st.BoxSizing == BoxSizingBorder {
+	if it.st.ratioInBorderBox() {
 		return math.Max(0, float64((h+it.e.bpV())*r)-it.e.bpH())
 	}
 	return h * r
@@ -395,7 +419,7 @@ func (fx *flexRun) heightFromWidth(it *flexItem, w float64) float64 {
 	if r <= 0 {
 		return 0
 	}
-	if it.st.BoxSizing == BoxSizingBorder {
+	if it.st.ratioInBorderBox() {
 		return math.Max(0, (w+it.e.bpH())/r-it.e.bpV())
 	}
 	return w / r
@@ -466,7 +490,7 @@ func (fx *flexRun) crossWidthOf(it *flexItem) float64 {
 	case it.replaced:
 		w, _ = c.replacedSize(it.box, &it.e, fx.in.contentW, fx.in.cbH, fx.in.cbHDef)
 	default:
-		mn, mx := c.intrinsicBox(it.box)
+		mn, mx := c.intrinsicBoxBase(it.box)
 		w = math.Min(mx, math.Max(mn, avail))
 	}
 	if v, ok := c.limitSize(st.MaxWidth, fx.in.contentW, true, st, bp, it.box, true); ok {
@@ -591,22 +615,35 @@ func (fx *flexRun) baseSize(it *flexItem) {
 		default:
 			var suggest float64
 			if fx.ax.row {
-				if h, ok := fx.stretchedCross(it); ok {
+				if h, ok := fx.stretchedCross(it); ok && it.replaced {
 					suggest = fx.widthFromHeight(it, h)
+				} else if ok {
+					// A definite cross size transfers through the ratio, and
+					// the content can only widen what it gives (CSS Sizing 4
+					// section 5.1).
+					mn, _ := c.intrinsicBox(it.box)
+					suggest = math.Max(mn, fx.widthFromHeight(it, h))
 				} else if it.replaced {
 					w, _ := c.replacedSize(it.box, &it.e, fx.in.contentW, fx.in.cbH, fx.in.cbHDef)
 					suggest = w
-				} else if it.ratio > 0 && it.okC {
-					suggest = fx.widthFromHeight(it, it.specC)
 				} else {
+					// Only a replaced item gets a transferred size
+					// suggestion; the content size suggestion of the others
+					// already counts the ratio (CSS Flexbox 1 section 4.5).
 					suggest, _ = c.intrinsicBox(it.box)
+				}
+			} else if it.ratio > 0 && (it.okC || it.stretch) {
+				// The cross size is definite, so the ratio transfers it
+				// (CSS Flexbox 1 section 4.5); the content of a box that is
+				// not replaced can only make it taller.
+				suggest = fx.heightFromWidth(it, crossW-it.pbC)
+				if !it.replaced {
+					suggest = math.Max(suggest, fx.contentHeight(it, crossW))
 				}
 			} else if it.replaced {
 				_, h := c.replacedSize(it.box, &it.e, fx.in.contentW, fx.in.cbH, fx.in.cbHDef)
 				suggest = h
-			} else if it.ratio > 0 && (it.okC || it.stretch) {
-				suggest = fx.heightFromWidth(it, crossW-it.pbC)
-			} else if it.okM && fl.Basis.Kind == LengthAuto && !fl.BasisContent {
+			} else if it.sizeSet(fx.ax.row) && fl.Basis.Kind == LengthAuto && !fl.BasisContent {
 				// The base size is the specified size and the automatic
 				// minimum is never above it, so the content height is only
 				// needed if the item is asked to shrink.
@@ -615,7 +652,22 @@ func (fx *flexRun) baseSize(it *flexItem) {
 			} else {
 				suggest = fx.contentHeight(it, crossW)
 			}
-			if it.okM {
+			if it.ratio > 0 && !it.replaced {
+				// The content size suggestion stays within the cross-size
+				// limits, converted through the ratio.
+				crossMin, _, crossMax := fx.flexLimits(it, !fx.ax.row)
+				conv := fx.heightFromWidth
+				if fx.ax.row {
+					conv = fx.widthFromHeight
+				}
+				if !math.IsInf(crossMax, 1) {
+					suggest = math.Min(suggest, conv(it, crossMax))
+				}
+				if crossMin > 0 {
+					suggest = math.Max(suggest, conv(it, crossMin))
+				}
+			}
+			if it.sizeSet(fx.ax.row) {
 				suggest = math.Min(suggest, it.specM)
 			}
 			minM = math.Min(suggest, maxM)
@@ -801,6 +853,22 @@ func (fx *flexRun) hypoCross(it *flexItem) {
 		f := fx.layoutItem(it, w, 0, true, false, false)
 		it.frag = f
 		it.crossHypo = f.H
+		return
+	}
+	if it.ratio > 0 && !it.okC && !it.stretch {
+		// With the main size settled, an item with a ratio and an automatic
+		// cross size takes it through the ratio (CSS Flexbox 1 section 9.4
+		// step 7, Sizing 4 section 5.1).
+		st, c := it.st, fx.c
+		bp := it.pbC
+		w := fx.widthFromHeight(it, it.target)
+		if v, ok := c.limitSize(st.MaxWidth, fx.in.contentW, true, st, bp, it.box, true); ok {
+			w = math.Min(w, v)
+		}
+		if v, ok := c.limitSize(st.MinWidth, fx.in.contentW, true, st, bp, it.box, false); ok {
+			w = math.Max(w, v)
+		}
+		it.crossHypo = w + bp
 		return
 	}
 	it.crossHypo = fx.crossWidthOf(it)
@@ -1469,12 +1537,17 @@ func (c *layoutCtx) flexColumnWrapIntrinsic(b *Box, items []*flexItem) (min, max
 		cmin, cmax := c.contribution(it.box)
 		ie := edgeSetNoPercent(it.st)
 		var h float64
-		if v, ok := c.specifiedSize(it.st.Height, 0, false); ok {
+		if fl := &it.st.Flex; fl.Basis.Kind == LengthPx && !fl.BasisContent {
+			h = contentFromSpecified(fl.Basis.Px, it.st, ie.bpV()) + ie.bpV()
+		} else if v, ok := c.specifiedSize(it.st.Height, 0, false); ok {
 			h = contentFromSpecified(v, it.st, ie.bpV()) + ie.bpV()
 		} else {
 			bw := math.Max(0, cmax-ie.ml-ie.mr)
 			out := c.layoutBlock(it.box, flowIn{bfc: bfc, cbW: bw, fixedW: bw, hasFixedW: true, forceNewBFC: true, autoH: true, dir: st.Direction})
 			h = out.frag.H
+		}
+		if w, ok := c.flexGrownRatioWidth(it, &ie, h, limit, len(items) == 1); ok {
+			cmin, cmax = w+ie.ml+ie.mr, w+ie.ml+ie.mr
 		}
 		h += ie.mt + ie.mb
 		if count > 0 && lineH+rowGap+h > limit+1e-9 {
@@ -1492,6 +1565,36 @@ func (c *layoutCtx) flexColumnWrapIntrinsic(b *Box, items []*flexItem) (min, max
 		flush()
 	}
 	return
+}
+
+// flexGrownRatioWidth is the border-box width an item with a preferred aspect
+// ratio and an automatic width gets in a column container when it alone
+// fills a line and grows to the container's height: its main size, converted
+// through the ratio (CSS Flexbox 1 section 9.4 step 7 and Sizing 4 section
+// 5.1).
+func (c *layoutCtx) flexGrownRatioWidth(it *flexItem, ie *edgeSet, baseH, limit float64, alone bool) (float64, bool) {
+	st := it.st
+	if !alone || st.Width.Kind != LengthAuto || st.Flex.Grow <= 0 {
+		return 0, false
+	}
+	ratio := st.AspectRatio
+	if it.replaced {
+		info := c.replacedInfo(it.box)
+		if r := info.ratio; r > 0 && (ratio == 0 || st.AspectAuto) {
+			ratio = r
+		}
+	}
+	if ratio <= 0 {
+		return 0, false
+	}
+	h := math.Max(baseH, limit-ie.mt-ie.mb)
+	h = math.Max(0, h-ie.bpV())
+	if v, ok := pxLength(st.MaxHeight); ok {
+		h = math.Min(h, contentFromSpecified(v, st, ie.bpV()))
+	}
+	cp := *st
+	cp.AspectRatio = ratio
+	return aspectWidth(&cp, h, ie) + ie.bpH(), true
 }
 
 // flexClampContribution applies the flex base size to the contributions of
@@ -1520,6 +1623,20 @@ func (c *layoutCtx) flexClampContribution(it *flexItem, cmin, cmax float64) (flo
 		base = math.Max(base, v)
 	}
 	outer := base + bp + e.ml + e.mr
+	if st.MinWidth.Kind == LengthAuto && !isScrollContainer(st) {
+		// The item cannot get smaller than its automatic minimum size,
+		// which is its min-content size, or its specified width when that is
+		// smaller (CSS Flexbox 1 section 4.5).
+		am := cmin
+		if it.box.Kind != BoxReplaced {
+			mn, _ := c.intrinsicBox(it.box)
+			am = mn + bp + e.ml + e.mr
+			if st.Width.Kind == LengthPx || st.Width.Kind == LengthCalc && !st.Width.HasPercent() {
+				am = math.Min(am, contentFromSpecified(st.Width.Resolve(0), st, bp)+bp+e.ml+e.mr)
+			}
+		}
+		outer = math.Max(outer, am)
+	}
 	if st.Flex.Grow == 0 {
 		cmin, cmax = math.Min(cmin, outer), math.Min(cmax, outer)
 	}

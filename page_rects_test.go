@@ -91,7 +91,7 @@ func TestLayoutContainmentBaselineAndMinHeightKeywords(t *testing.T) {
 func TestRubyAnnotationSitsAboveBase(t *testing.T) {
 	// The annotation is half the base's size, as wide as the base, above it,
 	// and adds nothing to the line (CSS Ruby 1 section 3).
-	p := newTestPage(t, `<body style="margin:0;font:16px 'Liberation Sans'"><p id=p style="margin:20px 0 0"><ruby id=r>base<rt id=t>rt</rt></ruby></p>`, 400, 300)
+	p := newTestPage(t, `<!DOCTYPE html>`+`<body style="margin:0;font:16px 'Liberation Sans'"><p id=p style="margin:20px 0 0"><ruby id=r>base<rt id=t>rt</rt></ruby></p>`, 400, 300)
 	r, tt, pp := rectOf(t, p, "r"), rectOf(t, p, "t"), rectOf(t, p, "p")
 	if !near(pp.H, 18) {
 		t.Errorf("paragraph %v tall, want one 18px line", pp.H)

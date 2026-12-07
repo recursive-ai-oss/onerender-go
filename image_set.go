@@ -146,6 +146,11 @@ func (p *Page) imgSource(id NodeID) (string, float64) {
 	}
 	src, _ := t.Attr(id, srcAttr)
 	ss, ok := t.Attr(id, "srcset")
+	if t.nodes[id].tag == "img" {
+		if ps := p.pictureSrcset(id); ps != "" {
+			ss, ok = ps, true
+		}
+	}
 	if !ok || trimSpace(ss) == "" {
 		return src, 1
 	}
@@ -220,4 +225,38 @@ func parseSrcset(s string) []srcsetCand {
 		out = append(out, srcsetCand{u, d})
 	}
 	return out
+}
+
+// pictureSrcset returns the srcset of the first source sibling before an img
+// inside a picture that applies (HTML Standard section 4.8.3, "update the
+// source set"): it must name candidates, carry no media condition other than
+// all, and have no type or a type that names an image format.
+func (p *Page) pictureSrcset(id NodeID) string {
+	t := p.tree
+	par := t.Parent(id)
+	if par == NoNode || t.nodes[par].tag != "picture" {
+		return ""
+	}
+	for c := t.FirstChild(par); c != NoNode && c != id; c = t.NextSibling(c) {
+		if t.nodes[c].tag != "source" {
+			continue
+		}
+		ss, _ := t.Attr(c, "srcset")
+		if trimSpace(ss) == "" {
+			continue
+		}
+		if m, ok := t.Attr(c, "media"); ok {
+			if m = trimSpace(m); m != "" && asciiLower(m) != "all" {
+				continue
+			}
+		}
+		if ty, ok := t.Attr(c, "type"); ok {
+			ty = trimSpace(ty)
+			if ty != "" && !hasPrefixFold(ty, "image/") {
+				continue
+			}
+		}
+		return ss
+	}
+	return ""
 }

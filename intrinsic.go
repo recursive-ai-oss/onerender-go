@@ -77,6 +77,17 @@ func (c *layoutCtx) intrinsicBox(b *Box) (min, max float64) {
 			max = math.Max(max, cmax)
 		}
 	}
+	var rawMin, rawMax float64
+	if st := b.Style; st.AspectRatio > 0 && b.Kind != BoxReplaced && !isTableBox(b) {
+		rawMin, rawMax = min, max
+		rmin := min
+		min, max = c.ratioContribution(b, min, max, true)
+		if isScrollContainer(st) {
+			// A scroll container has no content-based minimum, and the
+			// size its ratio transfers is not a minimum either.
+			min = rmin
+		}
+	}
 	if b.Kind == BoxBlock && b.Style.isMulticol() {
 		min, max = multicolIntrinsic(b.Style, min, max)
 	}
@@ -84,7 +95,33 @@ func (c *layoutCtx) intrinsicBox(b *Box) (min, max float64) {
 		min += w
 		max += w
 	}
-	b.intr = intrinsicCache{valid: true, min: min, max: max}
+	b.intr = intrinsicCache{valid: true, min: min, max: max, rawMin: rawMin, rawMax: rawMax}
+	return
+}
+
+// contentMinWidth is the content-based automatic minimum width of a box: its
+// min-content width, which for a box with a preferred ratio leaves out the
+// limits its heights transfer through the ratio (CSS Sizing 4 section 5.1: a
+// transferred maximum does not clamp the automatic minimum).
+func (c *layoutCtx) contentMinWidth(b *Box) float64 {
+	mn, _ := c.intrinsicBox(b)
+	if b.Style.AspectRatio > 0 && b.Kind != BoxReplaced && !isTableBox(b) && !c.isIsland(b) && b.intr.valid {
+		mn = b.intr.rawMin + c.intrinsicBarWidth(b)
+	}
+	return mn
+}
+
+// intrinsicBoxBase is intrinsicBox without the minimum height's transfer
+// through a preferred aspect ratio, which a flex item's base size leaves out
+// (CSS Flexbox 1 section 9.2 step 3).
+func (c *layoutCtx) intrinsicBoxBase(b *Box) (min, max float64) {
+	min, max = c.intrinsicBox(b)
+	st := b.Style
+	if st.AspectRatio > 0 && b.Kind != BoxReplaced && !isTableBox(b) && !c.isIsland(b) && b.intr.valid {
+		bar := c.intrinsicBarWidth(b)
+		min, max = c.ratioContribution(b, b.intr.rawMin-bar, b.intr.rawMax-bar, false)
+		min, max = min+bar, max+bar
+	}
 	return
 }
 
@@ -100,12 +137,16 @@ func (c *layoutCtx) contribution(b *Box) (min, max float64) {
 	bp := e.bpH()
 	mm := e.ml + e.mr
 	mn, mx := c.intrinsicBox(b)
-	if st.Width.Kind == LengthPx || st.Width.Kind == LengthCalc && !st.Width.HasPercent() {
-		w := contentFromSpecified(st.Width.Resolve(0), st, bp)
+	wl := st.Width
+	if b.Kind == BoxReplaced {
+		wl, _ = c.p.replacedSpecified(b, c.frame.Vertical())
+	}
+	if wl.Kind == LengthPx || wl.Kind == LengthCalc && !wl.HasPercent() {
+		w := contentFromSpecified(wl.Resolve(0), st, bp)
 		mn, mx = w, w
-	} else if st.Width.Kind == LengthMinContent {
+	} else if wl.Kind == LengthMinContent {
 		mx = mn
-	} else if st.Width.Kind == LengthMaxContent {
+	} else if wl.Kind == LengthMaxContent {
 		mn = mx
 	}
 	if sw, _ := c.p.replacedSpecified(b, c.frame.Vertical()); b.Kind == BoxReplaced && sw.HasPercent() {
@@ -129,6 +170,14 @@ func edgeSetNoPercent(st *Style) edgeSet {
 // chunk for min-content, the widest line without soft wraps for max-content.
 func (c *layoutCtx) inlineIntrinsic(b *Box) (min, max float64) {
 	in := inlineIn{w: 1e7, dir: b.Style.Direction, measure: true}
+	if h, ok := c.definiteHeightOf(b, 0); ok {
+		// Percentage heights of atomic content resolve against a height the
+		// style sheet fixes (CSS Sizing 3 section 5.2.1).
+		in.cbH, in.cbHDef = h, true
+		for a := b; a != nil; a = a.Parent {
+			a.pctDesc = true
+		}
+	}
 	defer c.p.fpool.releasePieces(c.p.fpool.markPieces())
 	pa := c.buildPara(b, in, true)
 	c.buildAtoms(pa)
@@ -141,7 +190,7 @@ func (c *layoutCtx) inlineIntrinsic(b *Box) (min, max float64) {
 	// narrower than that chunk plus the indent (CSS Text 3 section 7.1;
 	// browsers count it in min-content too). A percentage counts as zero
 	// while sizing (CSS Sizing 3 section 5.2.1).
-	firstIndent := 0.0
+	firstIndent, indentInMin := 0.0, 0.0
 	if ind := b.Style.TextIndent; ind.IsLengthPercentage() && !b.Style.TextIndentHanging {
 		firstIndent = math.Max(ind.Resolve(0), 0)
 	}
@@ -149,7 +198,7 @@ func (c *layoutCtx) inlineIntrinsic(b *Box) (min, max float64) {
 		if w := chunk - chunkTrail; w > 0 || chunk > 0 {
 			if firstIndent != 0 {
 				w += firstIndent
-				firstIndent = 0
+				indentInMin, firstIndent = firstIndent, 0
 			}
 			if w > min {
 				min = w
@@ -256,6 +305,13 @@ func (c *layoutCtx) inlineIntrinsic(b *Box) (min, max float64) {
 	}
 	flushChunk()
 	flushLine()
+	// Negative margins can make the widest line narrower than the widest
+	// chunk; the max-content size is never below the min-content size (CSS
+	// Sizing 3 section 4.1). The indent is not part of that comparison: it
+	// moves both sizes by the same amount.
+	if mn := min - indentInMin; max < mn {
+		max = mn
+	}
 	// text-indent adds to the first line of max-content
 	// A percentage in the indent counts as zero while sizing (CSS Sizing 3
 	// section 5.2.1).
@@ -279,6 +335,97 @@ func (c *layoutCtx) intrinsicBarWidth(b *Box) float64 {
 	bars := barSet{v: st.OverflowY == OverflowScroll || st.OverflowY == OverflowAuto && b.bars.v}
 	rm := barRoomFor(st, st.OverflowY, bars, c.p.opts.Scrollbars)
 	return rm.l + rm.r
+}
+
+// pxLength resolves a length that needs no containing block.
+func pxLength(l Length) (float64, bool) {
+	switch l.Kind {
+	case LengthPx:
+		return l.Px, true
+	case LengthCalc:
+		if !l.HasPercent() {
+			return l.Resolve(0), true
+		}
+	}
+	return 0, false
+}
+
+// ratioContribution adjusts the content-box intrinsic widths of a box with a
+// preferred aspect ratio: a definite height gives the width it transfers
+// through the ratio, which the content can only widen, and the maximum height
+// bounds the width the same way (CSS Sizing 4 section 5.1). The minimum height
+// does too, unless minHeight is false.
+func (c *layoutCtx) ratioContribution(b *Box, min, max float64, minHeight bool) (float64, float64) {
+	st := b.Style
+	e := edgeSetNoPercent(st)
+	var minH, maxH float64
+	hasMax := false
+	if v, ok := c.ratioLength(b, st.MaxHeight); ok {
+		maxH, hasMax = contentFromSpecified(v, st, e.bpV()), true
+	}
+	if v, ok := c.ratioLength(b, st.MinHeight); ok {
+		minH = contentFromSpecified(v, st, e.bpV())
+	}
+	if v, ok := c.ratioLength(b, st.Height); ok {
+		h := contentFromSpecified(v, st, e.bpV())
+		if hasMax {
+			h = math.Min(h, maxH)
+		}
+		t := aspectWidth(st, math.Max(h, minH), &e)
+		min, max = math.Max(min, t), math.Max(max, t)
+	}
+	if hasMax {
+		m := aspectWidth(st, maxH, &e)
+		min, max = math.Min(min, m), math.Min(max, m)
+	}
+	if minHeight && minH > 0 {
+		m := aspectWidth(st, minH, &e)
+		min, max = math.Max(min, m), math.Max(max, m)
+	}
+	return min, max
+}
+
+// ratioTransferred is the content width a box with a preferred aspect ratio
+// and a definite height has as a content keyword (min-content, max-content,
+// fit-content): the height, limited by its maximum and minimum, converted
+// through the ratio, whatever the content is (CSS Sizing 4 section 5.1).
+func (c *layoutCtx) ratioTransferred(b *Box) (float64, bool) {
+	st := b.Style
+	if st.AspectRatio <= 0 || b.Kind == BoxReplaced || isTableBox(b) {
+		return 0, false
+	}
+	v, ok := c.ratioLength(b, st.Height)
+	if !ok {
+		return 0, false
+	}
+	e := edgeSetNoPercent(st)
+	h := contentFromSpecified(v, st, e.bpV())
+	if m, ok := c.ratioLength(b, st.MaxHeight); ok {
+		h = math.Min(h, contentFromSpecified(m, st, e.bpV()))
+	}
+	if m, ok := c.ratioLength(b, st.MinHeight); ok {
+		h = math.Max(h, contentFromSpecified(m, st, e.bpV()))
+	}
+	return aspectWidth(st, h, &e), true
+}
+
+// ratioLength resolves a height of a box with a preferred ratio to a length
+// for transfer through the ratio: a length as it is, a percentage when the
+// style sheet makes the height it refers to definite (CSS Sizing 3 section
+// 5.2.1).
+func (c *layoutCtx) ratioLength(b *Box, l Length) (float64, bool) {
+	if v, ok := pxLength(l); ok {
+		return v, true
+	}
+	if l.HasPercent() {
+		if cbh, ok := c.definiteHeightAbove(b); ok {
+			for a := b; a != nil; a = a.Parent {
+				a.pctDesc = true
+			}
+			return l.Resolve(cbh), true
+		}
+	}
+	return 0, false
 }
 
 // multicolIntrinsic turns the intrinsic sizes of a multi-column container's

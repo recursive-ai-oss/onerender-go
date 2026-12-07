@@ -25,6 +25,8 @@ func (p *Page) isReplacedNode(id NodeID) bool {
 		return !n.altMode
 	case "svg", "video", "iframe", "object":
 		return true
+	case "canvas":
+		return p.opts.Scripting
 	case "embed":
 		return p.embeddedImage(id)
 	case "audio":
@@ -142,6 +144,17 @@ func (p *Page) replacedInfoOf(id NodeID) *replacedInfo {
 		return p.svgInfo(id)
 	case "audio":
 		return &replacedInfo{w: 300, h: 54, hasW: true, hasH: true}
+	case "canvas":
+		// The bitmap's size, from the width and height attributes: valid
+		// non-negative integers, else 300 by 150 (HTML Standard section
+		// 4.12.5). Its ratio is that size's; there is no drawing, so the
+		// bitmap is transparent.
+		w, h := p.canvasAttr(id, "width", 300), p.canvasAttr(id, "height", 150)
+		info := &replacedInfo{w: w, h: h, hasW: true, hasH: true}
+		if w > 0 && h > 0 {
+			info.ratio = w / h
+		}
+		return info
 	case "input", "progress", "meter":
 		// A control's natural size (HTML Standard section 15.5, form
 		// controls; observed in browsers).
@@ -170,6 +183,29 @@ func (p *Page) replacedInfoOf(id NodeID) *replacedInfo {
 		info.ratio = 2
 	}
 	return info
+}
+
+// canvasAttr reads a canvas size attribute: the integer it holds, or def
+// when it is missing, malformed or negative.
+func (p *Page) canvasAttr(id NodeID, name string, def float64) float64 {
+	v, ok := p.tree.Attr(id, name)
+	if !ok {
+		return def
+	}
+	n := 0
+	i := 0
+	for i < len(v) && (v[i] == ' ' || v[i] == '\t' || v[i] == '\n' || v[i] == '\r' || v[i] == '\f') {
+		i++
+	}
+	start := i
+	for i < len(v) && v[i] >= '0' && v[i] <= '9' && n < 1<<30 {
+		n = n*10 + int(v[i]-'0')
+		i++
+	}
+	if i == start {
+		return def
+	}
+	return float64(n)
 }
 
 func (p *Page) svgInfo(id NodeID) *replacedInfo {
@@ -238,6 +274,19 @@ func parseNumbers(s string, max int) []float64 {
 func (p *Page) replacedSpecified(b *Box, vertical bool) (w, h Length) {
 	st := b.Style
 	w, h = st.Width, st.Height
+	if b.Node != NoNode && p.tree.nodes[b.Node].tag == "canvas" {
+		// The width and height attributes of a canvas give the size of its
+		// bitmap, which is its natural size, not a CSS size (HTML Standard
+		// section 4.12.5). The cascade turns them into lengths, so a length
+		// equal to the attribute is taken to be that and left out.
+		if w.Kind == LengthPx && w.Px == p.canvasAttr(b.Node, "width", 300) {
+			w = Length{}
+		}
+		if h.Kind == LengthPx && h.Px == p.canvasAttr(b.Node, "height", 150) {
+			h = Length{}
+		}
+		return
+	}
 	if b.Node != NoNode {
 		if cc := p.control(b.Node); cc != nil && cc.kind == ckImage {
 			// The width and height attributes of an image input are

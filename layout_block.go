@@ -38,6 +38,11 @@ func (c *layoutCtx) heightSpec(b *Box, e *edgeSet, in *flowIn) (h float64, ok bo
 	if b.Style.Display == DisplayTableCell {
 		return 0, false // a cell's height is a minimum for its row
 	}
+	if b.Style.Height.Kind == LengthStretch && in.cbHDef && b.Kind != BoxReplaced {
+		// stretch fills the containing block's height; the margins on the
+		// block axis are left out, as browsers do (CSS Sizing 4 section 4.1).
+		return math.Max(0, in.cbH-e.bpV()), true
+	}
 	if v, ok := c.specifiedSize(b.Style.Height, in.cbH, in.cbHDef); ok {
 		return contentFromSpecified(v, b.Style, e.bpV()), true
 	}
@@ -49,6 +54,12 @@ func (c *layoutCtx) heightSpec(b *Box, e *edgeSet, in *flowIn) (h float64, ok bo
 		// cell resolves it.
 		c.zeroPct++
 		return 0, true
+	}
+	if b.Style.Height.HasPercent() && !in.cbHDef {
+		// The percentage has no basis yet: a table cell with a height of its
+		// own lays out again once its row gives it a height (CSS Tables 3
+		// section 3.10.6).
+		c.softPct++
 	}
 	if h := c.p.ctlAutoH(b); h > 0 && b.Style.Height.Kind == LengthAuto {
 		return h, true // a control's own content height (HTML Standard section 15.5)
@@ -62,10 +73,14 @@ func (c *layoutCtx) heightLimits(b *Box, e *edgeSet, in *flowIn) (min, max float
 	if st.Display == DisplayTableCell {
 		return
 	}
-	if v, ok := c.specifiedSize(st.MaxHeight, in.cbH, in.cbHDef); ok {
+	if st.MaxHeight.Kind == LengthStretch && in.cbHDef {
+		max = math.Max(0, in.cbH-e.bpV())
+	} else if v, ok := c.specifiedSize(st.MaxHeight, in.cbH, in.cbHDef); ok {
 		max = contentFromSpecified(v, st, e.bpV())
 	}
-	if v, ok := c.specifiedSize(st.MinHeight, in.cbH, in.cbHDef); ok {
+	if st.MinHeight.Kind == LengthStretch && in.cbHDef {
+		min = math.Max(0, in.cbH-e.bpV())
+	} else if v, ok := c.specifiedSize(st.MinHeight, in.cbH, in.cbHDef); ok {
 		min = contentFromSpecified(v, st, e.bpV())
 	} else if st.MinHeight.Kind == LengthCalc {
 		// CSS 2.2 section 10.7: a percentage min-height against a height
@@ -194,8 +209,9 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 	bfcRoot := isBFCRoot(b, isRoot) || in.forceNewBFC
 	e := resolveEdges(st, in.pctE())
 	c.tableCellEdges(b, &e)
+	qfill, quirkFill := c.quirksFill(b, &e, in)
 
-	key := cacheKey{cbW: in.cbW, cbH: in.cbH, cbHDef: in.cbHDef, fixedW: in.fixedW, fixedH: in.fixedH, hasFixedW: in.hasFixedW, hasFixedH: in.hasFixedH, shrink: in.shrink, indef: in.cbWIndef, strut: in.strut, dir: in.dir, pctW: in.pct(), pctE: in.pctE(), bars: bars, autoH: in.autoH, first: in.first, trim: in.trim, sub: c.subSig(b), wa: parentWebkit(b), hg: c.hintGen}
+	key := cacheKey{cbW: in.cbW, cbH: in.cbH, cbHDef: in.cbHDef, fixedW: in.fixedW, fixedH: in.fixedH, hasFixedW: in.hasFixedW, hasFixedH: in.hasFixedH, shrink: in.shrink, indef: in.cbWIndef, strut: in.strut, dir: in.dir, pctW: in.pct(), pctE: in.pctE(), bars: bars, autoH: in.autoH, first: in.first, trim: in.trim, sub: c.subSig(b), wa: parentWebkit(b), hg: c.hintGen, qfill: qfill}
 	if in.hasPrevLine {
 		key.hasPrev, key.prevRel = true, in.y-in.prevLine
 	}
@@ -233,7 +249,7 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 	}
 	c.depth++
 	defer func() { c.depth-- }()
-	indefBefore, hUseBefore, zeroBefore := c.indef, c.hUse, c.zeroPct
+	indefBefore, hUseBefore, zeroBefore, softBefore := c.indef, c.hUse, c.zeroPct, c.softPct
 	var endY float64
 	var endKind uint8
 
@@ -416,14 +432,29 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 		hSpec, hDef = st.ContainIntrinsicH, true
 	}
 	aspectH := false
-	if !hDef && st.AspectRatio > 0 && st.Height.Kind == LengthAuto && !in.hasFixedH && !in.autoH {
+	measuring := in.autoH && st.AspectRatio > 0
+	if !hDef && st.AspectRatio > 0 && (st.Height.Kind == LengthAuto || st.Height.HasPercent() || st.Height.Kind == LengthMinContent || st.Height.Kind == LengthMaxContent || st.Height.Kind == LengthFitContent || in.autoH) && !in.hasFixedH {
 		// aspect-ratio supplies the height when the width is definite (CSS
 		// Sizing 4 section 5.1).
-		hSpec, hDef = contentFromAspect(st, contentW, &e), true
+		// The ratio relates the box with its scrollbar gutters, which are
+		// part of the content box (CSS Overflow 3 section 3.4).
+		hSpec, hDef = contentFromAspect(st, contentW+room.l+room.r, &e), true
 		aspectH = st.MinHeight.Kind == LengthAuto && ovx == OverflowVisible && ovy == OverflowVisible
 	}
 	minH, maxH := c.heightLimits(b, &e, &in)
-	minContentH := st.MinHeight.Kind == LengthMinContent || st.MinHeight.Kind == LengthMaxContent || st.MinHeight.Kind == LengthFitContent
+	minH0 := minH
+	if quirkFill && !hDef {
+		minH = math.Max(minH, qfill-e.bpV())
+	}
+	if measuring {
+		// A flex base size ignores the minimum and maximum heights (CSS
+		// Flexbox 1 section 9.2 step 3).
+		minH, maxH = 0, math.Inf(1)
+	}
+	// A box with a preferred ratio takes the block size its ratio gives for a
+	// content keyword on the minimum height (CSS Sizing 4 section 5.1).
+	minContentH := (st.MinHeight.Kind == LengthMinContent || st.MinHeight.Kind == LengthMaxContent || st.MinHeight.Kind == LengthFitContent) && st.AspectRatio == 0
+	maxContentH := st.MaxHeight.Kind == LengthMinContent || st.MaxHeight.Kind == LengthMaxContent || st.MaxHeight.Kind == LengthFitContent
 
 	// Containing block of the children for percentage heights.
 	childCBH, childCBHDef := 0.0, false
@@ -438,11 +469,31 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 		// closest non-anonymous ancestor's height is used (CSS 2.2 section
 		// 10.5 and the containing-block rules of section 10.1).
 		childCBH, childCBHDef = in.cbH, in.cbHDef
+	} else if c.p.quirks && !isRoot && !b.OutOfFlow || c.p.quirks && b.OutOfFlow && st.Float != FloatNone {
+		// Quirks mode: a percentage height looks past block containers whose
+		// height is auto to the nearest one that has a height, so the
+		// offer of the parent is passed on (Quirks Mode Standard section
+		// 3.5). Cells, flex and grid containers and positioned boxes keep
+		// their own answer.
+		switch st.Display {
+		case DisplayBlock, DisplayFlowRoot, DisplayListItem, DisplayInlineBlock:
+			// A child of a table cell does not pass the cell's height on.
+			if st.Position != PositionAbsolute && st.Position != PositionFixed && !in.cbCell {
+				childCBH, childCBHDef = in.cbH, in.cbHDef
+			}
+		}
 	} else if isRoot {
 		childCBH, childCBHDef = c.vh-e.bpV(), false
 	}
 	if isRoot && !hDef {
 		childCBHDef = false
+	}
+	if quirkFill && !hDef {
+		// In quirks mode the automatic height of html and body is definite:
+		// they fill the viewport (HTML Standard section 15.3.1, "the html
+		// and body elements fill the viewport", and the Quirks Mode
+		// Standard's percentage height calculation).
+		childCBH, childCBHDef = math.Max(0, qfill-e.bpV()), true
 	}
 
 	hasContent := false
@@ -553,6 +604,37 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 			cy = in.y
 		}
 	} else if st.IsFlexContainer() {
+		if aspectH && hDef {
+			// The automatic minimum height of a box with a ratio is its
+			// content height, which a flex container only knows by laying
+			// its items out at an automatic height (CSS Sizing 4 section 5.1).
+			if !c.flexAxesOf(st).row && st.Flex.Wrap != FlexWrapNowrap {
+				// A multi-line column container can break into as many
+				// columns as it needs, so its minimum block size is the
+				// tallest of them, which is how far the items reach when
+				// laid out at the height the ratio gives (CSS Flexbox 1
+				// section 9.9.1).
+				probe := c.layoutFlex(b, flexIn{contentW: contentW, hDef: true, h: hSpec, minH: minH, maxH: maxH, cbH: childCBH, cbHDef: childCBHDef, dir: childDir})
+				for _, k := range probe.kids {
+					hSpec = math.Max(hSpec, k.Y+k.H)
+				}
+			} else {
+				probe := c.layoutFlex(b, flexIn{contentW: contentW, minH: minH, maxH: maxH, cbH: childCBH, cbHDef: childCBHDef, dir: childDir})
+				hSpec = math.Max(hSpec, probe.height)
+			}
+		}
+		if (minContentH || maxContentH) && hDef {
+			// A content keyword on the minimum or maximum height names the
+			// height the items give at an automatic height (CSS Sizing 3
+			// section 5.1).
+			probe := c.layoutFlex(b, flexIn{contentW: contentW, minH: minH, maxH: maxH, cbH: childCBH, cbHDef: childCBHDef, dir: childDir})
+			if minContentH {
+				hSpec = math.Max(hSpec, probe.height)
+			}
+			if maxContentH {
+				hSpec = math.Min(hSpec, probe.height)
+			}
+		}
 		fo := c.layoutFlex(b, flexIn{contentW: contentW, hDef: hDef, h: clampSize(hSpec, minH, maxH), minH: minH, maxH: maxH,
 			cbH: childCBH, cbHDef: childCBHDef, dir: childDir})
 		c.p.fpool.addKids(boxFrag, fo.kids)
@@ -581,14 +663,21 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 			gh = math.Max(0, clampSize(hSpec, minH, maxH)-room.bottom)
 			gminH, gmaxH = math.Max(0, minH-room.bottom), maxH-room.bottom
 		}
-		go_ := c.layoutGrid(b, gridIn{contentW: contentW, hDef: ghDef, h: gh, minH: gminH, maxH: gmaxH, dir: childDir})
-		if aspectH && ghDef && b.gridSpan[gRow] > gh+0.01 {
-			// The automatic minimum height of a box with a ratio is its content
-			// height, so the tracks that overflow it give the grid that height
-			// (CSS Sizing 4 section 5.1).
-			gh = b.gridSpan[gRow]
-			go_ = c.layoutGrid(b, gridIn{contentW: contentW, hDef: ghDef, h: gh, minH: gminH, maxH: gmaxH, dir: childDir})
+		if aspectH && hDef {
+			probe := c.layoutGrid(b, gridIn{contentW: contentW, minH: gminH, maxH: gmaxH, dir: childDir})
+			gh = math.Max(gh, probe.height)
 		}
+		if (minContentH || maxContentH) && hDef {
+			// As for flex containers: the keyword names the content height.
+			probe := c.layoutGrid(b, gridIn{contentW: contentW, minH: gminH, maxH: gmaxH, dir: childDir})
+			if minContentH {
+				gh = math.Max(gh, probe.height)
+			}
+			if maxContentH {
+				gh = math.Min(gh, probe.height)
+			}
+		}
+		go_ := c.layoutGrid(b, gridIn{contentW: contentW, hDef: ghDef, h: gh, minH: gminH, maxH: gmaxH, dir: childDir})
 		if room.l != 0 {
 			// A scrollbar on the left (right-to-left) pushes the tracks right.
 			for _, k := range go_.kids {
@@ -702,7 +791,7 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 					cin.trim |= lineTrim & TextBoxTrimEnd
 				}
 			}
-			if isBFCRoot(ch, false) && ch.Kind != BoxReplaced && !ch.OutOfFlow {
+			if (isBFCRoot(ch, false) && ch.Kind != BoxReplaced || ch.Kind == BoxReplaced && hasStretchWidth(ch.Style)) && !ch.OutOfFlow {
 				if len(c.fq) > 0 {
 					ce := resolveEdges(ch.Style, contentW)
 					c.flushFloats(cursor + strut.add(ce.mt).sum())
@@ -879,6 +968,13 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 				}
 			}
 		}
+		if quirkFill && !isRoot && byKnown {
+			// A margin of the first child that collapsed into the body's
+			// own pushes it down, and the fill leaves room for it.
+			if extra := (by - in.y) - e.mt; extra > 0 {
+				minH = math.Max(minH0, qfill-e.bpV()-extra)
+			}
+		}
 		h := clampSize(contentBottom-contentTop+room.bottom, minH, maxH)
 		contentBottom = contentTop + h
 		if h > contentBottom-contentTop {
@@ -922,6 +1018,11 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 		}
 		if len(boxFrag.Children) > 0 || cc.autoH > 0 {
 			centerDY = ((contentBottom - contentTop) - room.bottom - used) / 2
+			if cc.kind == ckButton && centerDY < 0 {
+				// The content of a button that is too tall for it overflows
+				// at the bottom only (observed in browsers).
+				centerDY = 0
+			}
 		}
 		if cc.autoH > 0 {
 			line, m, _ := c.p.lineBox(st)
@@ -1082,7 +1183,7 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 	if b.cache == nil {
 		b.cache = new(layoutCache)
 	}
-	*b.cache = layoutCache{valid: true, key: key, frag: boxFrag, dx: bx - in.cbX, dTop: by - in.y, dBot: by + bh - in.y, endStrut: endStrut, through: through, cleared: cleared, endKind: out.endKind, dEnd: out.endY - in.y, hFree: !hDef, hSpec: hDef && st.AspectRatio == 0, pctDep: c.indef != indefBefore, hUse: c.hUse != hUseBefore, zeroPct: c.zeroPct != zeroBefore, pending: escaped}
+	*b.cache = layoutCache{valid: true, key: key, frag: boxFrag, dx: bx - in.cbX, dTop: by - in.y, dBot: by + bh - in.y, endStrut: endStrut, through: through, cleared: cleared, endKind: out.endKind, dEnd: out.endY - in.y, hFree: !hDef, hSpec: hDef && st.AspectRatio == 0, pctDep: c.indef != indefBefore, hUse: c.hUse != hUseBefore, zeroPct: c.zeroPct != zeroBefore, softPct: c.softPct != softBefore, pending: escaped}
 	if !bfcRoot {
 		if floatsBefore == 0 && len(in.bfc.floats) > 0 {
 			b.cache.floats = append([]floatRec(nil), in.bfc.floats...)
@@ -1143,17 +1244,25 @@ func (c *layoutCtx) ratioDefiniteHeight(b *Box, e *edgeSet, in *flowIn) (float64
 	return c.heightSpec(b, e, in)
 }
 
+// ratioInBorderBox reports whether a preferred aspect ratio applies to the
+// border box. A plain ratio follows box-sizing; one written with the auto
+// keyword on a box that has no natural ratio of its own applies to the
+// content box (CSS Sizing 4 section 5.1; observed in browsers).
+func (st *Style) ratioInBorderBox() bool {
+	return st.BoxSizing == BoxSizingBorder && !st.AspectAuto
+}
+
 // aspectWidth converts a content height to the content width the
 // preferred aspect ratio gives.
 func aspectWidth(st *Style, contentH float64, e *edgeSet) float64 {
-	if st.BoxSizing == BoxSizingBorder {
+	if st.ratioInBorderBox() {
 		return math.Max(0, (contentH+e.bpV())*st.AspectRatio-e.bpH())
 	}
 	return contentH * st.AspectRatio
 }
 
 func contentFromAspect(st *Style, contentW float64, e *edgeSet) float64 {
-	if st.BoxSizing == BoxSizingBorder {
+	if st.ratioInBorderBox() {
 		return math.Max(0, (contentW+e.bpH())/st.AspectRatio-e.bpV())
 	}
 	return contentW / st.AspectRatio
@@ -1211,6 +1320,9 @@ func (c *layoutCtx) fromCache(ca *layoutCache, in flowIn) blockOut {
 	}
 	if ca.zeroPct {
 		c.zeroPct++
+	}
+	if ca.softPct {
+		c.softPct++
 	}
 	out := blockOut{frag: ca.frag, x: in.cbX + ca.dx, topY: in.y + ca.dTop, botY: in.y + ca.dBot, endStrut: ca.endStrut, through: ca.through, cleared: ca.cleared, endKind: ca.endKind, endY: in.y + ca.dEnd}
 	out.frag.absX, out.frag.absY = out.x, out.topY
@@ -1344,13 +1456,44 @@ func (c *layoutCtx) avoidFloats(ch *Box, in flowIn) flowIn {
 	if st.Height.Kind == LengthPx {
 		span = contentFromSpecified(st.Height.Px, st, e.bpV()) + e.bpV()
 	}
+	// A box whose height follows from its width through a ratio has to find
+	// room for the whole box: the height it would get at the width left
+	// beside the floats decides which floats it must clear.
+	ratioBox := st.AspectRatio > 0 && ch.Kind != BoxReplaced && st.Width.Kind == LengthAuto && st.Height.Kind == LengthAuto && !isTableBox(ch)
 	for iter := 0; iter < 64; iter++ {
 		l, r := in.bfc.edges(cbL, cbR, y, y+span)
 		if l == cbL && r == cbR {
 			return in
 		}
+		if ratioBox {
+			room := r - l - e.ml - e.mr - e.bpH()
+			if room <= 0 {
+				nb := in.bfc.nextBottom(y)
+				if math.IsInf(nb, 1) {
+					return in
+				}
+				y, span = nb, 0
+				in.y = y - e.mt
+				in.strut = marginStrut{}
+				continue
+			}
+			if h := contentFromAspect(st, room, &e) + e.bpV(); h > span+1e-6 {
+				span = h
+				continue
+			}
+		}
 		test := in
-		test.cbX, test.cbW = l, r-l
+		// Margins are measured from the containing block's edges, so a float
+		// that intrudes further than the margin absorbs it: the border box
+		// starts at the float's edge, not a margin beyond it.
+		ml, mr := 0.0, 0.0
+		if !e.mlAuto {
+			ml = math.Min(math.Max(e.ml, 0), l-cbL)
+		}
+		if !e.mrAuto {
+			mr = math.Min(math.Max(e.mr, 0), cbR-r)
+		}
+		test.cbX, test.cbW = l-ml, r-l+ml+mr
 		// Percentages still resolve against the containing block, not the
 		// room the floats leave (CSS 2.2 section 10.2).
 		test.pctW, test.hasPct = in.pct(), true
@@ -1375,7 +1518,7 @@ func (c *layoutCtx) avoidFloats(ch *Box, in flowIn) flowIn {
 			}
 			return test // auto width fills the space beside the floats
 		}
-		if need <= r-l+1e-9 {
+		if need <= test.cbW+1e-9 {
 			return test
 		}
 		nb := in.bfc.nextBottom(y)
@@ -1510,6 +1653,14 @@ func (c *layoutCtx) layoutReplacedBlock(b *Box, in flowIn) blockOut {
 	_ = mr
 	s0 := in.strut.add(e.mt)
 	by := in.y + s0.sum()
+	if st.Clear != ClearNone && st.Float == FloatNone && !b.OutOfFlow && in.bfc != nil {
+		// A block-level replaced box that clears floats goes below them; the
+		// clearance replaces its top margin (CSS 2.2 section 9.5.2).
+		c.flushFloats(by)
+		if fy := in.bfc.clearY(st.Clear); !math.IsInf(fy, -1) && fy > by {
+			by = fy
+		}
+	}
 	f := &Fragment{Kind: FragBox, Node: b.Node, Box: b, W: bw, H: ch + e.bpV()}
 	f.padL, f.padT = e.bl+e.pl, e.bt+e.pt
 	f.contW, f.contH = cw, ch
@@ -1726,4 +1877,28 @@ func multicolBaselines(kids []*Fragment) (first, last float64, ok bool) {
 		}
 	}
 	return
+}
+
+// hasStretchWidth reports whether the width, minimum width or maximum width
+// is stretch, which takes the room beside floats.
+func hasStretchWidth(st *Style) bool {
+	return st.Width.Kind == LengthStretch || st.MinWidth.Kind == LengthStretch || st.MaxWidth.Kind == LengthStretch
+}
+
+// quirksFill returns the border-box height html or body takes in quirks mode
+// when its height is auto: what the viewport leaves after the margins,
+// borders and padding around it. The second result is false for any other
+// box and outside quirks mode.
+func (c *layoutCtx) quirksFill(b *Box, e *edgeSet, in flowIn) (float64, bool) {
+	if !c.p.quirks || b.Node == NoNode || b.Style.Height.Kind != LengthAuto || in.hasFixedH || c.frame.Vertical() {
+		return 0, false
+	}
+	switch {
+	case b == c.p.rootBox:
+		return math.Max(0, c.vh-e.mt-e.mb), true
+	case b.Parent == c.p.rootBox && c.p.tree.nodes[b.Node].tag == "body" && b.Parent.Style != nil:
+		pe := edgeSetNoPercent(b.Parent.Style)
+		return math.Max(0, c.vh-pe.mt-pe.mb-pe.bpV()-e.mt-e.mb), true
+	}
+	return 0, false
 }
