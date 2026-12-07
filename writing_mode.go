@@ -779,3 +779,40 @@ func logicalSizeName(name string, mode WritingMode) (string, bool) {
 	}
 	return pre + "height", true
 }
+
+// orthogonalLimitChanged reports whether a change of style moves the limits
+// orthogonalRoom reads from an ancestor: its block size limit, the limit it
+// gives as a scroll container, or whether it is one.
+func orthogonalLimitChanged(a, b *Style) bool {
+	if a == nil || b == nil {
+		return true
+	}
+	if a.OverflowY != b.OverflowY || a.WritingMode != b.WritingMode {
+		return true
+	}
+	for _, h := range [2]bool{false, true} {
+		v1, ok1 := innerBlockLimit(a, h)
+		v2, ok2 := innerBlockLimit(b, h)
+		if ok1 != ok2 || v1 != v2 {
+			return true
+		}
+	}
+	return false
+}
+
+// markIslandsBelow marks the boxes below b whose writing mode differs in flow
+// from their container's. Their room along the container's block axis comes
+// from the ancestors' sizes (section 7.3.1), and the layout of the boxes
+// between is kept by caches that do not see those sizes.
+func (p *Page) markIslandsBelow(b *Box) {
+	stack := append(p.islandStack[:0], b.Children...)
+	for len(stack) > 0 {
+		x := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if x.Parent != nil && x.Style != nil && x.Parent.Style != nil && x.Style.WritingMode.flow() != x.Parent.Style.WritingMode.flow() {
+			x.markDirty()
+		}
+		stack = append(stack, x.Children...)
+	}
+	p.islandStack = stack[:0]
+}

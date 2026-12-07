@@ -85,3 +85,17 @@ func TestTextIndentInMinContent(t *testing.T) {
 		t.Errorf("flex item narrower than word plus indent: %v", r)
 	}
 }
+
+// The room a vertical box takes along its container's block axis comes from
+// the nearest scroll container above it (Writing Modes 4 section 7.3.1), so
+// dropping that container's height must lay the box out again even though the
+// boxes between are unchanged.
+func TestVerticalIslandFollowsAncestorLimit(t *testing.T) {
+	src := `<body>a<ul style="overflow:hidden;height:25px">a<li><div>a<div style="width:120px;writing-mode:vertical-lr">epsilon zeta eta</div></div></li></ul></body>`
+	remove := func(ed *onehtml.Editor, d *onehtml.Document) {
+		_ = ed.RemoveAttribute(nodeAt(d, []int{1, 1}), "style")
+	}
+	if diff := editDiff(t, src, remove); diff != "" {
+		t.Fatal(diff)
+	}
+}
