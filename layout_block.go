@@ -539,6 +539,9 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 		// section 9.1, applied to fragmentation containers; observed in
 		// browsers).
 		first, last, ok := multicolBaselines(res.kids)
+		if !ok && res.hasBase {
+			first, last, ok = res.base0, res.base1, true
+		}
 		if ok {
 			firstBase, lastBase, haveBase = first+(cy-originY), last+(cy-originY), true
 		}

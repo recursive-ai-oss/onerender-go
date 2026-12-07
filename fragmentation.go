@@ -84,6 +84,9 @@ type span struct{ top, bottom float64 }
 type room struct {
 	lo, hi float64
 	avoid  bool
+	// closed says a cut may also fall at hi: the content that follows
+	// starts there and nothing is cut off it.
+	closed bool
 }
 
 // Fragmenter holds the break points of one strip.
@@ -125,6 +128,9 @@ type Fragmenter struct {
 	nextForced []int32   // index of the first forced point at or after i
 	prevL0     []int32   // index of the last level-0 point at or before i
 	prevL1     []int32   // index of the last level 0 or 1 point at or before i
+	// unbreakable is the block size of the tallest line or monolithic box of
+	// a columns strip, which no column can be shorter than.
+	unbreakable float64
 
 	// root and maxDepth say what the strip is, so a break that makes a
 	// box's remaining size shorter can cut a new strip from it.
@@ -385,6 +391,9 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 		stack = stack[:len(stack)-1]
 		f, y0 := cur.f, cur.y0
 		if cur.depth >= maxDepth || isMonolithicIn(f, kind) && f != root {
+			if kind == FragmentColumns && !cur.abs && f.H > 0 && f.Box != nil && !f.Box.OutOfFlow && !f.Box.Style.isMulticol() {
+				fr.unbreakable = math.Max(fr.unbreakable, f.H)
+			}
 			if kind == FragmentPages && !cur.abs && f.H > 0 && f != root {
 				fr.spans = append(fr.spans, span{y0, y0 + math.Max(f.H, subtreeReach(f, maxDepth))})
 			}
@@ -405,6 +414,9 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 			}
 			for _, c := range lines {
 				inflowEnd = math.Max(inflowEnd, y0+c.Y+c.H)
+				if kind == FragmentColumns {
+					fr.unbreakable = math.Max(fr.unbreakable, c.H)
+				}
 			}
 		}
 		if f.pagedRows {
@@ -415,7 +427,7 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 				if c.Kind != FragColumn {
 					continue
 				}
-				if prev != nil && c.rowBreak && c.Y > prev.Y+fragEps {
+				if prev != nil && c.rowBreak && (c.Y > prev.Y+fragEps || prev.H <= 0) {
 					p := BreakPoint{End: y0 + prev.Y + prev.H, Start: y0 + c.Y, Forced: true}
 					if names != nil {
 						p.name = names(f.Box)
@@ -525,6 +537,11 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 		}
 		for k := 1; k < len(units); k++ {
 			a, b := units[k-1], units[k]
+			// What hangs below a box of a set height is overflow, a poor place
+			// to break when the flow has better ones, once a monolithic box has been
+			// passed.
+			overflowBreak := kind == FragmentColumns && f != root && f.H > 0 && b.top >= f.H-fragEps && f.Box != nil && f.Box.Style.Height.Kind != LengthAuto && isMonolithicIn(a.frags[len(a.frags)-1], kind)
+
 			p := BreakPoint{End: y0 + a.bottom, Start: y0 + b.top}
 			if repHead != nil && a.frags[0] == repHead {
 				// Breaking right after a repeated header only helps if the
@@ -550,8 +567,9 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 				p.Forced = true
 				p.Side = pageSide(va, vb)
 				p.la, p.lb = edgeLeaf(a.frags[len(a.frags)-1], false), edgeLeaf(b.frags[0], true)
-				if kind == FragmentPages {
-					// Margins at a forced page break are kept (observed in
+				if kind == FragmentPages || kind == FragmentColumns && f.Box != nil && !f.Box.Style.IsFlexContainer() && !f.Box.Style.IsGridContainer() {
+					// Margins at a forced break are kept (gaps of flex and grid
+					// containers are not margins and are dropped in columns) (observed in
 					// browsers; they are truncated only at unforced breaks).
 					// What the margin above the break contributed stays
 					// above it: the next page begins with the margin of the
@@ -565,6 +583,9 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 					}
 				}
 			case cur.avoid || isAvoidBreak(va, kind) || isAvoidBreak(vb, kind):
+				p.Level = BreakLevelAvoid
+			}
+			if overflowBreak && !p.Forced {
 				p.Level = BreakLevelAvoid
 			}
 			if kind == FragmentPages && !p.Forced && b.frags[0].Box != nil && b.frags[0].Box.Style.IsGridContainer() {
@@ -582,7 +603,7 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 				// container are not dropped at a break: what the page has no
 				// room for starts the next one (CSS Flexbox 1 section 12;
 				// observed in browsers).
-				fr.rooms = append(fr.rooms, room{p.End, p.Start, cur.avoid})
+				fr.rooms = append(fr.rooms, room{p.End, p.Start, cur.avoid, false})
 			}
 		}
 		// Room below the last child (class C) and empty boxes.
@@ -596,7 +617,7 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 				lo, hi = lo+bt, hi-bb
 			}
 			if hi > lo {
-				fr.rooms = append(fr.rooms, room{lo, hi, cur.avoid})
+				fr.rooms = append(fr.rooms, room{lo, hi, cur.avoid, false})
 			}
 		} else {
 			bottom := math.Inf(-1)
@@ -628,8 +649,20 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 					hi -= bb
 				}
 				if hi > y0+bottom {
-					fr.rooms = append(fr.rooms, room{y0 + bottom, hi, cur.avoid})
+					fr.rooms = append(fr.rooms, room{y0 + bottom, hi, cur.avoid, false})
 				}
+			}
+		}
+		if kind == FragmentColumns && len(blocks) > 0 && isColumnFlex(f) && f != root && !cur.abs {
+			// Space a column flex container leaves above its first item (an
+			// auto margin, justify-content) is free to cut, like the space
+			// between items (CSS Flexbox 1 section 12).
+			top := math.Inf(1)
+			for _, c := range blocks {
+				top = math.Min(top, c.Y-math.Max(0, boxMargin(c, f.W, EdgeTop)))
+			}
+			if lo := y0 + f.padT; y0+top > lo+fragEps {
+				fr.rooms = append(fr.rooms, room{lo, y0 + top, cur.avoid, true})
 			}
 		}
 		lineAvoid := rowLineAvoid(f, blocks, kind)
@@ -682,7 +715,11 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 	fr.reach = make([]float64, len(fr.rooms))
 	m := math.Inf(-1)
 	for i, r := range fr.rooms {
-		m = math.Max(m, r.hi)
+		if r.closed {
+			m = math.Max(m, r.hi+2*fragEps)
+		} else {
+			m = math.Max(m, r.hi)
+		}
 		fr.reach[i] = m
 	}
 	sort.SliceStable(fr.spans, func(i, j int) bool { return fr.spans[i].top < fr.spans[j].top })
@@ -1147,6 +1184,8 @@ type sliceEnv struct {
 	// clipped says there is one.
 	clip    float64
 	clipped bool
+	// inClone says the box being cut lies inside one that clones its edges.
+	inClone bool
 }
 
 // colSpace is the block axis of a run of columns laid end to end, each as
@@ -1573,7 +1612,7 @@ func (fr *Fragmenter) roomAt(y, start float64) (bool, BreakLevel) {
 	found, level := false, BreakLevelAvoid
 	for ; k >= 0 && fr.reach[k] > y+fragEps; k-- {
 		r := fr.rooms[k]
-		if y > r.lo+fragEps && y < r.hi-fragEps && y > start+fragEps {
+		if y > r.lo+fragEps && (y < r.hi-fragEps || r.closed && y < r.hi+fragEps) && y > start+fragEps {
 			found = true
 			if !r.avoid {
 				level = 0
@@ -1603,6 +1642,8 @@ func (fr *Fragmenter) balanceFrom(start float64, n int, limit float64, rulesFirs
 	// The first guess shares the whole strip, trailing margin included, among
 	// the columns (observed in browsers); the fit test ignores that margin.
 	loU := math.Ceil((length + fr.trail) / float64(n) / unit)
+	// No column is shorter than the tallest line or monolithic box.
+	loU = math.Max(loU, math.Ceil(math.Min(fr.unbreakable, limit)/unit))
 	if loU*unit > limit {
 		return limit
 	}
@@ -1960,7 +2001,13 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 				childFill -= c.padT // the top edge drawn again pushes them down
 			}
 		}
-		p.Children, g = sliceChildrenGrow(c, ct, lo, hi, childFill, maxDepth, depth+1, kind, ends, carry)
+		childCarry := carry
+		if clone {
+			// The room a cloned box leaves its content is not where the
+			// column ends, so what hangs below it is not clamped there.
+			childCarry.inClone = true
+		}
+		p.Children, g = sliceChildrenGrow(c, ct, lo, hi, childFill, maxDepth, depth+1, kind, ends, childCarry)
 		if kind == FragmentPages && (c.Box.Style.Display == DisplayTable || c.Box.Style.Display == DisplayInlineTable) {
 			g += repeatTableParts(p, c, math.Max(0, carry.in-lo), fill-pt)
 		}
@@ -1972,6 +2019,19 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 				}
 				g += c.padT
 				p.padT = c.padT
+			}
+		}
+		if p.Continued && kind == FragmentColumns && !carry.inAbs && !carry.inClone && p.H > fill-pt+fragEps && hi > fill+fragEps && !clone {
+			// A margin at the break may have put the next box below the end of
+			// the column: the box that carries on still ends where the column
+			// does, unless something of it hangs lower.
+			low := 0.0
+			for _, k := range p.Children {
+				low = math.Max(low, k.Y+k.H)
+			}
+			if low <= fill-pt+fragEps {
+				p.H = math.Max(fill-pt, 0)
+				p.contH = math.Max(0, p.H-p.padT)
 			}
 		}
 		if g > 0 && !p.Continued {
@@ -2234,10 +2294,17 @@ func sliceAbs(c *Fragment, parentH, top, cloneTop, fill float64, maxDepth, depth
 	if carry.col+1 == len(cs.cuts) {
 		hi = math.Inf(1) // what the last column holds runs on below it
 	}
-	if c.H <= 0 || end <= lo+fragEps && at < hi && cs.hasAbs(c, maxDepth-depth) {
+	// What hangs out of the box below its end carries on in the columns that
+	// follow, as it does for a box in the flow (CSS Fragmentation 3
+	// section 4.1, overflow).
+	over := at + subtreeReach(c, maxDepth-depth)
+	if carry.clipped {
+		over = math.Min(over, math.Max(carry.clip, at))
+	}
+	if c.H <= 0 || end <= lo+fragEps && at < hi && (cs.hasAbs(c, maxDepth-depth) || over > lo+fragEps) {
 		// A box with no extent, or one that ended in an earlier column,
 		// stands in each column that holds an absolutely positioned box
-		// below it.
+		// or overflow of it.
 		g := new(Fragment)
 		*g = *c
 		c.shared = true
@@ -2341,7 +2408,8 @@ func absReach(root *Fragment, cs *colSpace, maxDepth int) float64 {
 			if c.Box.Style.Position == PositionAbsolute {
 				at, end := absSpan(c, it.f.H, it.top, cs, it.inAbs)
 				if c.H > 0 {
-					reach = math.Max(reach, math.Min(end, math.Max(clip, at)))
+					over := math.Max(end, at+subtreeReach(c, maxDepth-it.depth))
+					reach = math.Max(reach, math.Min(over, math.Max(clip, at)))
 				}
 				stack = append(stack, item{c, at, true, it.depth + 1, clip})
 				continue
