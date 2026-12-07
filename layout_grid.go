@@ -33,6 +33,10 @@ type gridAbs struct {
 	box    *Box
 	area   gridAbsArea
 	sx, sy Alignment
+	// xStartIsEnd and yStartIsEnd are set once the alignments are mapped to
+	// the physical axes of a container in a vertical writing mode: whether
+	// the start of the axis is its high end (right or bottom).
+	xStartIsEnd, yStartIsEnd bool
 }
 
 // gridAbsArea gives the edges of an area in content-box coordinates; an edge
@@ -1184,4 +1188,65 @@ func (c *layoutCtx) emptyGridHeight(b *Box, contentW float64) float64 {
 	g.sizeColumns(contentW, true, sizeDefinite)
 	g.afterCols()
 	return g.sizeRows(gridIn{contentW: contentW, minH: 0, maxH: math.Inf(1)})
+}
+
+// gridBoxOf returns the grid container a pending box is aligned in, if any.
+func gridBoxOf(pd pendingPos, cbFrag *Fragment) *Box {
+	if pd.grid != nil && pd.holder != nil {
+		return pd.holder.Box
+	}
+	if cbFrag.Box != nil && cbFrag.Box.gridLast != nil && cbFrag.Box.Style.IsGridContainer() {
+		return cbFrag.Box
+	}
+	return nil
+}
+
+// physGridArea maps the lines of a grid area, which are measured in the
+// logical frame of a container in a vertical writing mode, to the physical
+// sides of its content box (CSS Writing Modes 4 section 6.3).
+func physGridArea(a gridAbsArea, gb *Box, f *Fragment) gridAbsArea {
+	m := gb.Style.WritingMode
+	cw, ch := f.contH, f.contW // inline and block size of the content box
+	out := a
+	// The logical inline axis runs along y, the block axis along x.
+	out.hasY0, out.hasY1, out.y0, out.y1 = a.hasX0, a.hasX1, a.x0, a.x1
+	if m.flow() == flowSLR {
+		out.hasY0, out.hasY1 = a.hasX1, a.hasX0
+		out.y0, out.y1 = cw-a.x1, cw-a.x0
+	}
+	out.hasX0, out.hasX1, out.x0, out.x1 = a.hasY0, a.hasY1, a.y0, a.y1
+	if m.flow() == flowVRL {
+		out.hasX0, out.hasX1 = a.hasY1, a.hasY0
+		out.x0, out.x1 = ch-a.y1, ch-a.y0
+	}
+	return out
+}
+
+// physGridAbs maps the area and the alignments of an absolutely positioned
+// child of a grid container in a vertical writing mode to physical axes: the
+// inline alignment acts along y and the block alignment along x.
+func physGridAbs(g gridAbs, gb *Box, f *Fragment) gridAbs {
+	m := gb.Style.WritingMode
+	out := g
+	out.area = physGridArea(g.area, gb, f)
+	out.sx, out.sy = g.sy, g.sx
+	out.xStartIsEnd = m.flow() == flowVRL
+	out.yStartIsEnd = !axisForward(m, gb.Style.Direction, gCol)
+	return out
+}
+
+// ownAxisReversed reports whether the start of a box's own writing mode lies
+// at the high end (right or bottom) of the physical x or y axis.
+func ownAxisReversed(st *Style, x bool) bool {
+	m := st.WritingMode
+	if x {
+		if m.Vertical() {
+			return m.flow() == flowVRL
+		}
+		return st.Direction == DirectionRTL
+	}
+	if m.Vertical() {
+		return !axisForward(m, st.Direction, gCol)
+	}
+	return false
 }

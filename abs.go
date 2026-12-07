@@ -65,6 +65,20 @@ func (c *layoutCtx) placeAbs(pd pendingPos, cbFrag *Fragment, cb Rect, cbDir Dir
 		deepArea = cbFrag.Box.gridLast.absAreaOf(b)
 		deep = deepArea.set
 	}
+	// A box placed outside the frame of its grid container, which is in a
+	// vertical writing mode, has the container's lines and alignments mapped
+	// to physical sides first.
+	var phys gridAbs
+	hasPhys := false
+	if gb := gridBoxOf(pd, cbFrag); gb != nil && gb.Style.WritingMode.Vertical() && !c.frame.Vertical() {
+		if pd.grid != nil {
+			phys, hasPhys = physGridAbs(*pd.grid, gb, pd.holder), true
+			pd.grid = &phys
+		}
+		if deep {
+			deepArea = physGridArea(deepArea, gb, cbFrag)
+		}
+	}
 	if g := pd.grid; deep || g != nil && g.area.set && pd.holder == cbFrag {
 		if deep {
 			g = &gridAbs{area: deepArea}
@@ -249,7 +263,11 @@ func (c *layoutCtx) placeAbs(pd pendingPos, cbFrag *Fragment, cb Rect, cbDir Dir
 		x = staticX + pd.sx.offset(f.W+e.ml+e.mr) + e.ml
 	case pd.grid != nil && gridRect.W >= 0 && pd.holder != nil:
 		free := gridRect.W - f.W - e.ml - e.mr
-		x = gridRect.X + e.ml + alignShift(pd.grid.sx, free, rtl, st.Direction == DirectionRTL, true)
+		startIsEnd, selfIsEnd := rtl, st.Direction == DirectionRTL
+		if hasPhys {
+			startIsEnd, selfIsEnd = phys.xStartIsEnd, ownAxisReversed(st, true)
+		}
+		x = gridRect.X + e.ml + alignShift(pd.grid.sx, free, startIsEnd, selfIsEnd, true)
 	default:
 		if rtl {
 			x = staticX - e.mr - f.W
@@ -282,7 +300,11 @@ func (c *layoutCtx) placeAbs(pd pendingPos, cbFrag *Fragment, cb Rect, cbDir Dir
 		y = staticY + pd.sy.offset(totalH+e.mt+e.mb) + e.mt
 	case pd.grid != nil && pd.holder != nil:
 		free := gridRect.H - totalH - e.mt - e.mb
-		y = gridRect.Y + e.mt + alignShift(pd.grid.sy, free, false, false, false)
+		if hasPhys {
+			y = gridRect.Y + e.mt + alignShift(pd.grid.sy, free, phys.yStartIsEnd, ownAxisReversed(st, false), true)
+		} else {
+			y = gridRect.Y + e.mt + alignShift(pd.grid.sy, free, false, false, false)
+		}
 	case pd.sbottom:
 		y = staticY - e.mb - totalH
 	default:
