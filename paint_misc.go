@@ -11,19 +11,29 @@ import (
 // ---- images the painter refers to ----
 
 type pageImage struct {
-	url   string
-	w, h  float64
-	data  []byte
-	mime  string
-	px    []byte
-	pw    int
-	ph    int
-	tried bool
+	url string
+	// w and h are the natural size when the image has both dimensions, else 0;
+	// for a fitted SVG they are the concrete size it is drawn at.
+	w, h float64
+	// nat is everything the image says about its own size.
+	nat naturalDims
+	// fit marks an SVG entry drawn at a concrete object size of w by h that
+	// differs from its natural one (CSS Images 3 section 5.3).
+	fit bool
+	// stretch marks a fitted entry whose viewBox has the shape of its size.
+	stretch bool
+	data    []byte
+	mime    string
+	px      []byte
+	pw      int
+	ph      int
+	tried   bool
+	// loaded says the image could be read.
+	loaded bool
 	// stored keeps the pixels as stored, ignoring the Exif orientation.
 	stored bool
-	// unsized marks an SVG with no width, height or viewBox: it has no
-	// natural size and takes the size of the box it is shown in.
-	unsized bool
+	// svg marks an SVG document.
+	svg bool
 	// host is what the host's image source answered, when it did.
 	host *hostImageInfo
 }
@@ -35,67 +45,108 @@ type imageTable struct {
 
 const maxPageImages = 4096
 
-// imageNamed returns the handle and natural size of the image a url names,
-// resolving it through the host's resolver (data: URLs decode in place). The
-// handle is stable for a url for the life of the page.
-func (p *Page) imageNamed(url string, stored bool) (h ImageHandle, w, hh float64, ok bool) {
+// maxFitSide is the longest side, in CSS px, at which a vector image is laid
+// out afresh for the size it is shown at; past it the picture is scaled.
+const maxFitSide = 4096
+
+// imageNamed returns the handle and natural dimensions of the image a url
+// names, resolving it through the host's resolver (data: URLs decode in
+// place). The handle is stable for a url for the life of the page. ok is
+// false when the image cannot be read.
+func (p *Page) imageNamed(url string, stored bool) (h ImageHandle, nat naturalDims, ok bool) {
 	key := url
 	if stored {
 		key += "\x00stored"
 	}
 	if hd, found := p.imgs.byURL[key]; found {
 		im := &p.imgs.list[hd-1]
-		return hd, im.w, im.h, im.w > 0 && im.h > 0
+		return hd, im.nat, im.loaded
 	}
 	if p.imgs.byURL == nil {
 		p.imgs.byURL = map[string]ImageHandle{}
 	}
 	if len(p.imgs.list) >= maxPageImages {
-		return 0, 0, 0, false
+		return 0, naturalDims{}, false
 	}
 	im := pageImage{url: url, stored: stored}
 	if hi, found := p.hostImage(url); found {
-		im.w, im.h, im.host = hi.w, hi.h, hi
+		im.nat, im.host, im.loaded = rasterNatural(hi.w, hi.h), hi, true
 	} else if data, mime, found := p.resource(url); found {
-		if iw, ih, good := imageSize(data, mime, stored); good {
-			im.w, im.h, im.data, im.mime = iw, ih, data, mime
-			if mime == "image/svg+xml" || svgLike(data) {
-				_, _, sized := svgSize(data)
-				im.unsized = !sized
-			}
+		if nat, good := imageNatural(data, mime, stored); good {
+			im.nat, im.data, im.mime, im.loaded = nat, data, mime, true
+			im.svg = mime == "image/svg+xml" || svgLike(data)
 		} else {
 			p.noteUnreadableImage(url)
 		}
 	} else {
 		p.noteMissing(url)
 	}
+	if im.nat.complete() {
+		im.w, im.h = im.nat.w, im.nat.h
+	}
 	p.imgs.list = append(p.imgs.list, im)
 	hd := ImageHandle(len(p.imgs.list))
 	p.imgs.byURL[key] = hd
-	return hd, im.w, im.h, im.w > 0 && im.h > 0
+	return hd, im.nat, im.loaded
 }
 
-// imageFitted returns the handle of an image that has no natural size (an SVG
-// with no width, height or viewBox) drawn at w by h: CSS Images 3 section
-// 5.3 gives such an image the size of the box it fills, so each size is its
-// own image. It reports false for any other image.
-func (p *Page) imageFitted(h ImageHandle, w, hgt float64) (ImageHandle, bool) {
-	if h < 1 || int(h) > len(p.imgs.list) || !p.imgs.list[h-1].unsized || !(w > 0 && hgt > 0) {
-		return 0, false
+// imageFitted returns the handle of an SVG image drawn at the concrete object
+// size w by h, with the size sw by sh its source rectangles are measured in;
+// ok is false when the image keeps its own handle and natural size. A vector
+// image is laid out afresh at that size, so its preserveAspectRatio places the
+// picture and an image with no natural size (or only one dimension, or only
+// a ratio) fills the size it was given (CSS Images 3 section 5.3). An image
+// whose natural size already has that shape keeps its handle, as does any
+// raster image; one with only a viewBox of the right shape is scaled from the
+// viewBox size.
+func (p *Page) imageFitted(h ImageHandle, w, hgt float64) (hd ImageHandle, sw, sh float64, ok bool) {
+	if h < 1 || int(h) > len(p.imgs.list) || !p.imgs.list[h-1].svg || !(w > 0 && hgt > 0) {
+		return h, 0, 0, false
 	}
 	base := p.imgs.list[h-1]
+	// Rounding a box to device pixels moves its shape by up to a pixel, which
+	// is not a different shape.
+	same := func(nw, nh float64) bool { return math.Abs(w*nh/nw-hgt) <= 1 }
+	if base.nat.complete() && same(base.nat.w, base.nat.h) {
+		return h, 0, 0, false
+	}
+	// The shape of the viewBox is the shape of the size: nothing to place, so
+	// the picture fills the (device pixel rounded) rendering exactly.
+	stretch := base.nat.vbW > 0 && same(base.nat.vbW, base.nat.vbH)
+	// Too big to render afresh: scale the picture the vector document draws
+	// at its own size when it fills the shape, else render it smaller, in the
+	// same shape, and let the source rectangles scale it up.
+	if m := math.Max(w, hgt); m > maxFitSide {
+		if stretch {
+			nat := base.nat
+			switch {
+			case nat.hasW:
+				return h, nat.w, nat.w * nat.vbH / nat.vbW, true
+			case nat.hasH:
+				return h, nat.h * nat.vbW / nat.vbH, nat.h, true
+			}
+			return h, nat.vbW, nat.vbH, true
+		}
+		w, hgt = w*maxFitSide/m, hgt*maxFitSide/m
+	}
 	key := base.url + "\x00fit" + strconv.FormatFloat(w, 'g', -1, 64) + "x" + strconv.FormatFloat(hgt, 'g', -1, 64)
-	if hd, ok := p.imgs.byURL[key]; ok {
-		return hd, true
+	if base.stored {
+		key += "\x00stored"
+	}
+	if stretch {
+		key += "\x00s"
+	}
+	if hd, found := p.imgs.byURL[key]; found {
+		return hd, w, hgt, true
 	}
 	if len(p.imgs.list) >= maxPageImages {
-		return 0, false
+		return h, 0, 0, false
 	}
-	base.w, base.h, base.unsized = w, hgt, false
+	base.w, base.h, base.fit, base.stretch = w, hgt, true, stretch
 	p.imgs.list = append(p.imgs.list, base)
-	hd := ImageHandle(len(p.imgs.list))
+	hd = ImageHandle(len(p.imgs.list))
 	p.imgs.byURL[key] = hd
-	return hd, true
+	return hd, w, hgt, true
 }
 
 // ImagePixels decodes the image behind a handle of the last paint to
@@ -345,10 +396,19 @@ func (q *painter) paintBorderImage(node NodeID, st *Style, g *boxGeom, bi *Borde
 			return false
 		}
 	} else {
-		var ok bool
-		h, iw, ih, ok = q.p.imageNamed(bi.Source.URL, st.ImageOrientationNone)
-		if !ok || !(iw > 0 && ih > 0) {
+		bh, nat, ok := q.p.imageNamed(bi.Source.URL, st.ImageOrientationNone)
+		if !ok || nat.empty {
 			return false
+		}
+		// An image with no natural size is as big as the border image area
+		// (CSS Backgrounds 3 section 6.1, CSS Images 3 section 5.3).
+		h = bh
+		iw, ih = nat.defaultSize(area.W, area.H)
+		if !(iw > 0 && ih > 0) {
+			return false
+		}
+		if fh, sw, sh, fitted := q.p.imageFitted(bh, iw, ih); fitted {
+			h, iw, ih = fh, sw, sh
 		}
 	}
 	var sl [4]float64
@@ -880,18 +940,20 @@ func (p *Page) ImageSVG(h ImageHandle) (markup []byte, ok bool) {
 	}
 	im := &p.imgs.list[h-1]
 	if len(im.data) > 0 && (im.mime == "image/svg+xml" || svgLike(im.data)) {
-		return svgForDrawing(im.data, im.w, im.h), true
+		data := im.data
+		if im.fit {
+			data = svgAtSize(data, im.w, im.h, im.nat, im.stretch)
+		}
+		return svgForDrawing(data), true
 	}
 	return nil, false
 }
 
 // svgForDrawing prepares an svg document for a rasterizer that renders the
-// SVG elements and nothing else. A root element with no width, height or
-// viewBox takes the natural size the page gave the image (CSS Images 3
-// section 5.1), and a background colour in the root's style attribute
-// becomes a rectangle behind the content, since the style of the root paints
-// the whole image in browsers.
-func svgForDrawing(data []byte, w, h float64) []byte {
+// SVG elements and nothing else: a background colour in the root's style
+// attribute becomes a rectangle behind the content, since the style of the
+// root paints the whole image in browsers.
+func svgForDrawing(data []byte) []byte {
 	const scan = 1 << 16
 	head := data
 	if len(head) > scan {
@@ -909,22 +971,13 @@ func svgForDrawing(data []byte, w, h float64) []byte {
 	if j >= len(s) || s[j-1] == '/' {
 		return data
 	}
-	tag := s[i:j]
-	var ins string
-	if _, _, ok := svgSize(data); !ok && w > 0 && h > 0 {
-		ins = " width=\"" + strconv.FormatFloat(w, 'f', -1, 64) + "\" height=\"" + strconv.FormatFloat(h, 'f', -1, 64) + "\""
-	}
-	var rect string
-	if bg, ok := svgRootBackground(tag); ok {
-		rect = `<rect width="100%" height="100%" fill="` + bg + `"/>`
-	}
-	if ins == "" && rect == "" {
+	bg, ok := svgRootBackground(s[i:j])
+	if !ok {
 		return data
 	}
-	out := make([]byte, 0, len(data)+len(ins)+len(rect))
-	out = append(out, data[:j]...)
-	out = append(out, ins...)
-	out = append(out, '>')
+	rect := `<rect width="100%" height="100%" fill="` + bg + `"/>`
+	out := make([]byte, 0, len(data)+len(rect))
+	out = append(out, data[:j+1]...)
 	out = append(out, rect...)
 	return append(out, data[j+1:]...)
 }

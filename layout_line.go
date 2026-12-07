@@ -485,6 +485,12 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		p.off = parentOff
 		switch bst.VerticalAlign.Kind {
 		case VerticalAlignBaseline:
+			if (c.frame == WritingModeVerticalRl || c.frame == WritingModeVerticalLr) && bst.TextOrientation != TextOrientationSideways {
+				// The dominant baseline of a vertical line is central: boxes
+				// of another font size line up by their centres, not by their
+				// alphabetic baselines (Writing Modes 4 section 4.1).
+				p.off = parentOff + ((p.m.ascent-p.m.descent)-(pm.ascent-pm.descent))/2
+			}
 		case VerticalAlignSub:
 			// sub and super shift by a fraction of the parent's font size
 			// (observed in browsers; the CSS leaves the amount to the UA).

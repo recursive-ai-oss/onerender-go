@@ -363,6 +363,7 @@ func (c *layoutCtx) islandLayout(b *Box, in flowIn) *Fragment {
 			room = in.cbH
 		} else {
 			c.p.islandVP = true
+			room = c.orthogonalRoom(b, room)
 		}
 		in2 = flowIn{cbX: 0, cbW: room, cbH: in.cbW, forceNewBFC: true, shrink: true, dir: in.dir,
 			fixedW: in.fixedH, hasFixedW: in.hasFixedH, fixedH: in.fixedW, hasFixedH: in.hasFixedW}
@@ -373,7 +374,11 @@ func (c *layoutCtx) islandLayout(b *Box, in flowIn) *Fragment {
 		if q.Vertical() {
 			inl = sp.Height
 		}
-		in2.cbWIndef = !in.cbHDef && inl.HasPercent()
+		in2.pctEdge, in2.hasPctEdge = in.pctE(), true
+		// A block container's auto height leaves the percentage a fallback
+		// size to resolve against (section 7.3.1); a flex or grid item in an
+		// area not yet known has none.
+		in2.cbWIndef = !in.cbHDef && inl.HasPercent() && (b.Parent == nil || b.Parent.Style.IsGridContainer() || b.Parent.Style.IsFlexContainer())
 		// Its block size is a percentage of the container's inline size.
 		in2.cbHDef = !in.cbWIndef
 	}
@@ -395,6 +400,64 @@ func (c *layoutCtx) islandLayout(b *Box, in flowIn) *Fragment {
 	leaveFrame(list)
 	b.Style = sp
 	return f
+}
+
+// fixedLength returns the px value of a length that needs no basis.
+func fixedLength(l Length) (float64, bool) {
+	if l.Kind == LengthPx || l.Kind == LengthCalc && !l.HasPercent() {
+		return l.Resolve(0), true
+	}
+	return 0, false
+}
+
+// innerBlockLimit returns the content-box block size an ancestor's own
+// height gives: the fixed height, else the fixed maximum floored by the
+// fixed minimum. ok is false when neither is fixed. The ancestor's style is
+// read in the frame the layout is in.
+func innerBlockLimit(st *Style, useHeight bool) (float64, bool) {
+	adj := 0.0
+	if st.BoxSizing == BoxSizingBorder {
+		e := edgeSetNoPercent(st)
+		adj = e.bpV()
+	}
+	if useHeight {
+		if v, ok := fixedLength(st.Height); ok {
+			return math.Max(0, v-adj), true
+		}
+	}
+	mx, ok := fixedLength(st.MaxHeight)
+	if !ok {
+		return 0, false
+	}
+	if mn, ok := fixedLength(st.MinHeight); ok && mn > mx {
+		mx = mn
+	}
+	return math.Max(0, mx-adj), true
+}
+
+// orthogonalRoom narrows the room a box of the other writing mode has along
+// the container's block axis when that size is not known: the container's own
+// maximum size, and the size of the nearest scroll container above it, count
+// as well as the initial containing block (Writing Modes 4 section 7.3.1).
+func (c *layoutCtx) orthogonalRoom(b *Box, room float64) float64 {
+	p := b.Parent
+	if p == nil {
+		return room
+	}
+	if v, ok := innerBlockLimit(p.Style, false); ok {
+		room = math.Min(room, v)
+	}
+	for a, n := p, 0; a != nil && n < 64; a, n = a.Parent, n+1 {
+		st := a.Style
+		if st.OverflowY == OverflowVisible || st.OverflowY == OverflowClip {
+			continue
+		}
+		if v, ok := innerBlockLimit(st, true); ok {
+			room = math.Min(room, v)
+		}
+		break
+	}
+	return room
 }
 
 // retargetIslandPending moves the absolutely positioned boxes the island left
@@ -715,4 +778,41 @@ func logicalSizeName(name string, mode WritingMode) (string, bool) {
 		return pre + "width", true
 	}
 	return pre + "height", true
+}
+
+// orthogonalLimitChanged reports whether a change of style moves the limits
+// orthogonalRoom reads from an ancestor: its block size limit, the limit it
+// gives as a scroll container, or whether it is one.
+func orthogonalLimitChanged(a, b *Style) bool {
+	if a == nil || b == nil {
+		return true
+	}
+	if a.OverflowY != b.OverflowY || a.WritingMode != b.WritingMode {
+		return true
+	}
+	for _, h := range [2]bool{false, true} {
+		v1, ok1 := innerBlockLimit(a, h)
+		v2, ok2 := innerBlockLimit(b, h)
+		if ok1 != ok2 || v1 != v2 {
+			return true
+		}
+	}
+	return false
+}
+
+// markIslandsBelow marks the boxes below b whose writing mode differs in flow
+// from their container's. Their room along the container's block axis comes
+// from the ancestors' sizes (section 7.3.1), and the layout of the boxes
+// between is kept by caches that do not see those sizes.
+func (p *Page) markIslandsBelow(b *Box) {
+	stack := append(p.islandStack[:0], b.Children...)
+	for len(stack) > 0 {
+		x := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if x.Parent != nil && x.Style != nil && x.Parent.Style != nil && x.Style.WritingMode.flow() != x.Parent.Style.WritingMode.flow() {
+			x.markDirty()
+		}
+		stack = append(stack, x.Children...)
+	}
+	p.islandStack = stack[:0]
 }

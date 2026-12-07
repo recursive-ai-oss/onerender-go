@@ -149,9 +149,35 @@ func hintBorderAttr(t onehtml.Node) (w int, present bool) {
 	return 1, true
 }
 
+// svgSizeHint reads the width or height attribute of an svg element: a
+// non-negative length or percentage, auto when it is anything else.
+func svgSizeHint(v string) Length {
+	v = trimSpace(v)
+	if l, ok := ParseLength(v); ok && (l.Kind == LengthPx || l.Kind == LengthPercent) && l.Px >= 0 && l.Pct >= 0 {
+		return l
+	}
+	if px, ok := svgLengthPx(v); ok && px >= 0 {
+		return PxLength(px)
+	}
+	return Length{}
+}
+
 // applyHints applies the presentational attributes of an element.
 func applyHints(st *Style, n onehtml.Node, styles *onehtml.Styles, dpr float64) {
 	switch name := n.Name(); name {
+	case "svg":
+		// The width and height attributes of an svg element are presentational
+		// hints for the width and height properties (SVG 2 section 8.2): any
+		// declaration of the author, even auto, wins over them.
+		if par := n.Parent(); par.Valid() && par.Kind() == onehtml.ElementNode && par.Name() == "svg" {
+			return
+		}
+		if v, ok := n.Get("width"); ok && st.Width.Kind == LengthAuto && !authorSets(styles, n, propIs("width")) {
+			st.Width = svgSizeHint(v)
+		}
+		if v, ok := n.Get("height"); ok && st.Height.Kind == LengthAuto && !authorSets(styles, n, propIs("height")) {
+			st.Height = svgSizeHint(v)
+		}
 	case "marquee":
 		// A marquee fills the line it is on when it has no width of its own
 		// (observed in browsers: the default sheet gives it the stretch size).

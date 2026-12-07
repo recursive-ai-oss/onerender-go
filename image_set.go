@@ -128,13 +128,23 @@ func pickImageSet(c []BgImage, dpr float64) BgImage {
 // 4.8.4.3, width descriptors and sizes are not used).
 func (p *Page) imgSource(id NodeID) (string, float64) {
 	t := p.tree
+	srcAttr := "src"
 	if t.nodes[id].tag != "img" {
 		// An element whose content is an image draws that image.
 		if u, d, ok := p.elementContentImage(id); ok {
 			return u, d
 		}
+		// Embedded content that is an image resource shows the image: an
+		// object names it in data, a video that has no frames yet shows its
+		// poster (HTML Standard sections 4.8.7, 4.8.8 and 4.8.9).
+		switch t.nodes[id].tag {
+		case "object":
+			srcAttr = "data"
+		case "video":
+			srcAttr = "poster"
+		}
 	}
-	src, _ := t.Attr(id, "src")
+	src, _ := t.Attr(id, srcAttr)
 	ss, ok := t.Attr(id, "srcset")
 	if !ok || trimSpace(ss) == "" {
 		return src, 1

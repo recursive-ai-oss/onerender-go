@@ -235,6 +235,14 @@ func (p *Page) styleFrom(n onehtml.Node, cs *onehtml.ComputedStyle, parent NodeI
 			st.SVGOverflowShown = true
 		}
 	}
+	switch n.Name() {
+	case "img", "embed", "object", "video":
+		sx, okx := cs.Source("overflow-x")
+		sy, oky := cs.Source("overflow-y")
+		if okx && !sx.Initial && oky && !sy.Initial && st.OverflowX == OverflowVisible && st.OverflowY == OverflowVisible {
+			st.SVGOverflowShown = true
+		}
+	}
 	st.Emph = emphasisOf(cs, ps, st.WritingMode.Vertical())
 	if st.WritingMode.Vertical() {
 		// With vertical lines the marks go to the side that left or right

@@ -168,6 +168,13 @@ func (c *layoutCtx) placeAbs(pd pendingPos, cbFrag *Fragment, cb Rect, cbDir Dir
 		fixed := math.Max(availW-e.ml-e.mr, 0)
 		fin.hasFixedW, fin.fixedW = true, fixed
 	}
+	if b.Kind != BoxReplaced && both && st.Width.Kind == LengthAuto && !fin.hasFixedW && c.isIsland(b) {
+		// The width of a box of the other writing mode is its block size, which
+		// the nested layout cannot know: with both insets set it stretches to
+		// fill the space between them (CSS 2.2 section 10.3.7; Writing Modes 4
+		// section 7.3).
+		fin.hasFixedW, fin.fixedW = true, math.Max(availW-e.ml-e.mr, 0)
+	}
 	if tAuto && bAuto && pd.sy.set && pd.sy.frac == 0.5 && b.Kind != BoxReplaced && b.Style.WritingMode.Vertical() != c.frame.Vertical() {
 		// The inline axis of a box in the other writing mode runs along the
 		// container's block axis. Centred on a static position it can use

@@ -592,7 +592,10 @@ type Style struct {
 	Isolation         bool
 	// SVGOverflowShown is set on an svg element whose author style says
 	// overflow: visible; without one the element clips to its viewport
-	// (SVG 2 section 8.8.2), which the cascade's sheet does not state.
+	// (SVG 2 section 8.8.2), which the cascade's sheet does not state. It is
+	// set the same way on an img, embed, object or video element, whose
+	// picture is cut at the content box unless the author says otherwise
+	// (CSS Overflow 3 section 3, replaced elements).
 	SVGOverflowShown bool
 	ClipPath         string
 	Contain          Containment
