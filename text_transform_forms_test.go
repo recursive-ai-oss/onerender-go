@@ -83,7 +83,7 @@ func TestMarkerIgnoresListItemTextTransform(t *testing.T) {
 
 // capitalize starts a new word after a forced line break.
 func TestCapitalizeAfterLineBreak(t *testing.T) {
-	p := newTestPage(t, `<body style="margin:0;font:20px/1 Arial"><div id=a style="width:max-content;text-transform:capitalize">i<br>mm</div><div id=b style="width:max-content">I<br>Mm</div>`, 800, 600)
+	p := newTestPage(t, `<body style="margin:0;font:20px/1 Arial;letter-spacing:2px"><div id=a style="width:max-content"><span style="text-transform:capitalize">i ask<br />questions</span></div><div id=b style="width:max-content">I Ask<br />Questions</div>`, 800, 600)
 	if a, b := rectOf(t, p, "a").W, rectOf(t, p, "b").W; !near(a, b) {
 		t.Errorf("capitalized text is %v wide, the same text typed capitalized %v", a, b)
 	}
