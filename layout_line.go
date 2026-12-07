@@ -113,6 +113,36 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 	for k := range A {
 		used += w[k]
 	}
+	hangOut := 0.0 // the hanging width left out of used
+	if st.TextAlign != TextAlignJustify || forced || end >= len(pa.atoms) {
+		// Spaces that hang at the end of a line are left out when the line
+		// is aligned. At a soft wrap they hang unconditionally; before a
+		// forced break or at the end of the block they hang only for the
+		// part that does not fit (CSS Text 3 section 4.1.3).
+		hang := 0.0
+		for k := len(A) - 1; k >= 0; k-- {
+			at := &A[k]
+			if at.kind == aText && at.hang > 0 && !at.allSpace {
+				if at.hangIdeo && at.hang+at.trail >= at.w-1e-6 {
+					hang += w[k]
+					continue
+				}
+				hang += at.hang
+				if at.hang < w[k]-1e-6 {
+					break
+				}
+				continue
+			}
+			if at.kind == aText && w[k] != 0 || at.kind == aAtomic {
+				break
+			}
+		}
+		if forced || end >= len(pa.atoms) {
+			hang = min(hang, max(used-math.Max(r-l-indent, 0), 0))
+		}
+		used -= hang
+		hangOut = hang
+	}
 
 	// Alignment.
 	indentL, indentR := indent, 0.0
@@ -257,6 +287,20 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		}
 	}
 	placeBoxEdges(pa, A, order)
+	if hangOut > 0 && rtl {
+		// Hanging spaces that sit at the left edge of the line (the end of
+		// a right-to-left line) stick out past the aligned text.
+		for _, k := range order {
+			at := &A[k]
+			if at.kind != aText || at.hang <= 0 || !(at.hang >= w[k]-1e-6 || at.hangIdeo && at.hang+at.trail >= at.w-1e-6) {
+				if at.kind == aText && w[k] == 0 || at.kind != aText && w[k] == 0 {
+					continue
+				}
+				break
+			}
+			x0 -= w[k]
+		}
+	}
 	xs := zeroF(&ls.xs, len(A))
 	cur := x0
 	for _, k := range order {
@@ -721,7 +765,7 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		}
 		f.absY = baseY + pOff - tm.ascent
 		f.H = tm.ascent + tm.descent
-		c.addRun(f, a, aS, aE, false, hyphen, justifyOf(pa.ps, a, extraPerSpace, trimSp[k]+hangSp[k]))
+		c.addRun(f, a, aS, aE, false, hyphen, it.st, justifyOf(pa.ps, a, extraPerSpace, trimSp[k]+hangSp[k]))
 		return f
 	}
 	// addWord adds the stretch [aS, aE) of atom k to the open text box when it
@@ -733,7 +777,7 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 			textFrag.Text = c.p.fpool.cat(textFrag.Text, pa.ps[aS:aE])
 			textEnd = aE
 			textFrag.W += wd
-			c.addRun(textFrag, a, aS, aE, false, false, justifyOf(pa.ps, a, extraPerSpace, trimSp[k]+hangSp[k]))
+			c.addRun(textFrag, a, aS, aE, false, false, nil, justifyOf(pa.ps, a, extraPerSpace, trimSp[k]+hangSp[k]))
 			return
 		}
 		f := newText(k, aS, aE, x, wd, false)
@@ -776,6 +820,17 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 			// spaces that start a line, and those that hang at a soft wrap,
 			// text boxes of their own (observed in browsers).
 			wrapPreserve := !it.collapsible && !it.st.NoWrap && it.st.Collapse != WhiteSpaceCollapsePreserveBreaks
+			if a.trail < 0 && ww > a.w+1e-9 && aE-aS == 2 && a.level&1 == 0 && pa.ps[aE-2] == 0xC2 && pa.ps[aE-1] == 0xAD {
+				// A soft hyphen with no letters of its own in this atom (it
+				// starts the text of an inline box, or is the whole of it)
+				// still shows its hyphen at the wrap.
+				if lineStart {
+					lineStart = false
+				}
+				attach(it.parent, newText(k, aS, aE, xs[k], ww, true))
+				textFrag = nil
+				continue
+			}
 			if hy := a.trail < 0 && ww > a.w+1e-9 && aE-aS > 2 && a.level&1 == 0 && pa.ps[aE-2] == 0xC2 && pa.ps[aE-1] == 0xAD; hy {
 				// The hyphen a soft hyphen shows at a wrap is a text box of
 				// its own (observed in browsers).
@@ -841,7 +896,7 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 					textFrag.psOff = aS - it.s + it.skip
 				}
 				textFrag.W += ww
-				c.addRun(textFrag, a, aS, aE, a.level&1 != 0, a.trail < 0 && ww > a.w+1e-9, justifyOf(pa.ps, a, extraPerSpace, trimSp[k]+hangSp[k]))
+				c.addRun(textFrag, a, aS, aE, a.level&1 != 0, a.trail < 0 && ww > a.w+1e-9, pa.items[a.item].st, justifyOf(pa.ps, a, extraPerSpace, trimSp[k]+hangSp[k]))
 				continue
 			}
 			f := newText(k, aS, aE, xs[k], ww, false)
@@ -1050,7 +1105,7 @@ func justifyOf(ps []byte, a *atom, extra float64, excluded int) justSpec {
 // addRun appends the glyphs of atom a, clipped to [s,e), to a text fragment;
 // with hyphen set the atom's final soft hyphen is shown as a hyphen glyph,
 // because the line breaks there.
-func (c *layoutCtx) addRun(f *Fragment, a *atom, s, e int, prepended, hyphen bool, just justSpec) {
+func (c *layoutCtx) addRun(f *Fragment, a *atom, s, e int, prepended, hyphen bool, hst *Style, just justSpec) {
 	p := a.p
 	if p == nil {
 		return
@@ -1077,13 +1132,15 @@ func (c *layoutCtx) addRun(f *Fragment, a *atom, s, e int, prepended, hyphen boo
 		cl := int(p.cl[gi])
 		if cl >= s && cl < e {
 			if hyphen && cl == e-2 && cl >= s {
-				if g, adv := p.face.hyphenGlyph(p.size); adv > 0 {
-					run.Glyphs = append(run.Glyphs, g)
-					run.Advances = append(run.Advances, adv)
-					run.Clusters = append(run.Clusters, base+(cl-s))
-					if p.offX != nil {
-						run.OffsetX = append(run.OffsetX, 0)
-						run.OffsetY = append(run.OffsetY, 0)
+				if gs, advs := p.face.hyphenGlyphs(p.size, hst); len(advs) > 0 {
+					for hi, g := range gs {
+						run.Glyphs = append(run.Glyphs, g)
+						run.Advances = append(run.Advances, advs[hi])
+						run.Clusters = append(run.Clusters, base+(cl-s))
+						if p.offX != nil {
+							run.OffsetX = append(run.OffsetX, 0)
+							run.OffsetY = append(run.OffsetY, 0)
+						}
 					}
 					continue
 				}

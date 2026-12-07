@@ -11,16 +11,20 @@ import (
 // marks that combine with it and the punctuation right after it (CSS Pseudo-Elements 4 section 3.2). It is
 // zero when the text has no such character at its start.
 func firstLetterLen(b []byte) int {
-	i := 0
+	i, punctEnd := 0, 0
 	for i < len(b) {
 		r, n := utf8.DecodeRune(b[i:])
-		if !isFirstLetterPunct(r) && !(i > 0 && isFirstLetterSpace(r)) {
+		if isFirstLetterPunct(r) {
+			punctEnd = i + n
+		} else if !(i > 0 && isFirstLetterSpace(r)) {
 			break
 		}
 		i += n
 	}
 	if i >= len(b) {
-		return 0
+		// Punctuation with no letter after it in this text is the first
+		// letter by itself.
+		return punctEnd
 	}
 	r, n := utf8.DecodeRune(b[i:])
 	if unicode.IsSpace(r) || r == utf8.RuneError || r == 0xFFFC || isBidiControlRune(r) {

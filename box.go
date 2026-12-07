@@ -329,8 +329,12 @@ func (p *Page) noteDirty(id NodeID, f uint8) {
 				// The children of a grid or flex container are blockified items.
 				p.queueRebuild(box)
 			}
+			oldStyle := box.Style
 			box.Style = n.style
 			box.markDirty()
+			if orthogonalLimitChanged(oldStyle, n.style) {
+				p.markIslandsBelow(box)
+			}
 			// Text boxes and anonymous boxes below take their style from this
 			// one (CSS 2.2 section 9.2.1.1, and section 6.2 for inheritance),
 			// so they are made again.
