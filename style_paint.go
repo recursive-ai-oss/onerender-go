@@ -3,6 +3,7 @@ package onerender
 import (
 	"math"
 	"strconv"
+	"strings"
 
 	"recursiveai.org/go/onehtml/css"
 )
@@ -1628,7 +1629,18 @@ func parseBIQuad(f []string, dst *[4]Length, num *[4]bool) {
 func parsePaintStyle(st *Style, get func(string) string, getPx func(string) string, dpr float64) {
 	ps := &st.Paint
 	cur := st.Color
-	parseBackgrounds(ps, get, cur, dpr)
+	bgGet := get
+	if v := get("background-image"); strings.Contains(v, "calc(") && !strings.Contains(v, "url(") {
+		// A calc() colour-stop position in em or another font-relative unit
+		// is measured with the element's font (CSS Images 3 section 3.4).
+		bgGet = func(n string) string {
+			if n == "background-image" {
+				return getPx(n)
+			}
+			return get(n)
+		}
+	}
+	parseBackgrounds(ps, bgGet, cur, dpr)
 	ps.BoxShadow = parseShadows(getPx("box-shadow"), cur, false)
 	ps.TextShadow = parseShadows(getPx("text-shadow"), cur, true)
 	if s := get("outline-style"); s != "" && s != "none" {
@@ -1780,7 +1792,7 @@ func parseTextOverflow(v string) string {
 			if !ok {
 				return ""
 			}
-			out, v = str, trimSpace(v[n:])
+			out, v = collapseOverflowString(str), trimSpace(v[n:])
 		case hasPrefix(v, "ellipsis"):
 			out, v = "\u2026", trimSpace(v[len("ellipsis"):])
 		case hasPrefix(v, "clip"):
@@ -1790,6 +1802,19 @@ func parseTextOverflow(v string) string {
 		}
 	}
 	return out
+}
+
+// collapseOverflowString turns the tab, line feed, line tabulation, form feed,
+// carriage return and next line of a text-overflow string into spaces, as a forced
+// break collapses in white space processing (CSS Overflow 4, text-overflow
+// <string>), so they never draw as control characters.
+func collapseOverflowString(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r >= '\t' && r <= '\r' || r == 0x85 {
+			return ' '
+		}
+		return r
+	}, s)
 }
 
 // spaceSlashes puts spaces around the slashes outside parentheses and

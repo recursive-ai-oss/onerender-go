@@ -190,6 +190,10 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 }
 
 func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
+	if b.Style.LineClamp > 0 {
+		c.clamped++
+		defer func() { c.clamped-- }()
+	}
 	var bars barSet
 	if c.barBox == b {
 		bars = c.barSt
@@ -1039,8 +1043,10 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 		// A ruby container or annotation is an inline box: its box is the content area of
 		// its font, not the line height around it (CSS Ruby 1 section 3.1;
 		// observed in browsers: 22 high for 20px text at line-height 1.2).
+		// With line-height: normal the lines already hold the content areas
+		// of every font the text used, which may be taller than the first's.
 		m := c.metricsFor(st)
-		if ca := m.ascent + m.descent; math.Abs(boxFrag.H-ca) > 0.01 && e.bpV() == 0 {
+		if ca := m.ascent + m.descent; math.Abs(boxFrag.H-ca) > 0.01 && e.bpV() == 0 && !(st.Display == DisplayRuby && st.LineHeightNormal && boxFrag.H > ca) {
 			// Half-leading rounds down (22px content area in a 23px line
 			// starts at the line's top).
 			hl := math.Floor((boxFrag.H - ca) / 2)

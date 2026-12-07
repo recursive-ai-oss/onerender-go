@@ -303,6 +303,12 @@ func (p *Page) styleFrom(n onehtml.Node, cs *onehtml.ComputedStyle, parent NodeI
 			st.LineHeightNormal, st.LineHeightNumber, st.LineHeight = true, 0, 0
 		}
 	}
+	if st.TabSizeIsLength && ps != nil && !authorSets(p.styles, n, propIs("tab-size")) {
+		// A tab-size length computes to an absolute length where it is
+		// declared and inherits as that length, not as the em it was written
+		// in (CSS Text 3 section 4.2).
+		st.TabSize, st.TabSizeIsLength = ps.TabSize, ps.TabSizeIsLength
+	}
 	fixWebkitAlign(st, cs, ps, p.styles, n)
 	if st.TextAlign == TextAlignMatchParent {
 		// match-parent is the parent's alignment; start and end are resolved

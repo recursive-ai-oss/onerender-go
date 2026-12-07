@@ -741,6 +741,20 @@ func (c *fontChain) anyCovers(r rune) bool {
 	return false
 }
 
+// spaceAdvanceOf returns the advance of U+0020 in the first face of the chain
+// that has the character, at size px: a number given as tab-size counts that
+// space, and a primary face without one does not make it zero or a missing
+// glyph's width (CSS Text 3 section 4.2).
+func (c *fontChain) spaceAdvanceOf(size float64) (float64, bool) {
+	for i := 0; i < c.chain.Len() && i < len(c.faces); i++ {
+		if g := c.chain.Font(i).GlyphIndex(' '); g != 0 {
+			f := c.faces[i]
+			return float64(c.chain.Font(i).Advance(g)) * f.scale(c.sizeFor(f, size)), true
+		}
+	}
+	return 0, false
+}
+
 // synthesis reports whether a run set in face for style st stands in for a
 // bold or an italic the face lacks, and the slant to give it (the tangent of
 // the angle; zero for none). CSS Fonts 4 section 5.1: bold is synthesised for
