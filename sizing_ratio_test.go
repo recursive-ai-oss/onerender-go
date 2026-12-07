@@ -181,3 +181,13 @@ func TestTrailingSpaceAfterOverflowingAtomicWraps(t *testing.T) {
 		t.Errorf("#a = %v, want a second line for the space", r)
 	}
 }
+
+// The root element's percentage height is a share of the viewport, so a
+// replaced box with a percentage height below it has a definite height while
+// the widths are sized.
+func TestRootPercentHeightIsDefiniteForIntrinsicWidth(t *testing.T) {
+	p := newScriptPage(t, `<!DOCTYPE html><html style="height:100%"><body style="margin:0;height:100%;position:relative"><div id=a style="position:absolute;height:50%;box-sizing:border-box;border:3px solid"><canvas width=10 height=10 style="height:100%"></canvas></div></body>`, 800, 600)
+	if r := rectOf(t, p, "a"); !near(r.W, 300) || !near(r.H, 300) {
+		t.Errorf("#a = %v, want 300 by 300", r)
+	}
+}

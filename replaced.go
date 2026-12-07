@@ -530,6 +530,10 @@ func (c *layoutCtx) definiteHeightOf(p *Box, depth int) (float64, bool) {
 			}
 		}
 		return contentFromSpecified(st.Height.Resolve(ch+ce.pt+ce.pb), st, e.bpV()), true
+	case st.Height.HasPercent() && p == c.p.rootBox:
+		// The root element's percentage height is a share of the viewport
+		// (CSS 2.2 section 10.5).
+		return contentFromSpecified(st.Height.Resolve(c.vh), st, e.bpV()), true
 	case st.Height.HasPercent() || st.Height.Kind == LengthAuto && p.Parent != nil:
 		// A block with an automatic height passes the question up: for an
 		// intrinsic width, a percentage looks for the nearest definite
