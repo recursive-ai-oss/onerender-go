@@ -90,7 +90,9 @@ func firstHangWidth(pa *para, i int) float64 {
 				continue
 			}
 			r, n := utf8.DecodeRune(pa.ps[a.s:a.e])
-			if !isOpeningHang(r) || a.s+n > a.e {
+			// An ideographic space is set with the opening marks (the first value
+			// hangs it as well).
+			if !(isOpeningHang(r) || r == 0x3000) || a.s+n > a.e {
 				return 0
 			}
 			return a.p.xAt(a.s+n) - a.p.xAt(a.s)

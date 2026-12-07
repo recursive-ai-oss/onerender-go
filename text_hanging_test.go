@@ -44,3 +44,12 @@ func TestBreakBetweenAtomicsUsesCommonAncestor(t *testing.T) {
 		t.Errorf("height %v, want two lines of images", h)
 	}
 }
+
+// An ideographic space at the start of the first line hangs with the first
+// value, so the text after it starts at the line's edge.
+func TestHangingPunctuationFirstIdeographicSpace(t *testing.T) {
+	p := newTestPage(t, "<meta charset=utf-8><body style='margin:0;font:16px/1 Ahem'><div style='hanging-punctuation:first'><span>\u3000</span><span id=t>x</span></div>", 400, 200)
+	if x := rectOf(t, p, "t").X; !near(x, 0) {
+		t.Errorf("text after a hanging ideographic space starts at %v, want 0", x)
+	}
+}
