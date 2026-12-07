@@ -55,3 +55,20 @@ func TestMulticolSpannerMargins(t *testing.T) {
 		t.Errorf("spanners with a box between them: height %v, want 150", h)
 	}
 }
+
+// A relative offset applies after the box has been cut into columns: each
+// piece moves, and the box still fills both columns.
+func TestMulticolRelativeOffsetAfterFragmentation(t *testing.T) {
+	p := newTestPage(t, `<style>`+mcCSS+`</style><div style="columns:2;column-gap:0;column-fill:auto;width:100px;height:100px">`+
+		`<div id=r style="position:relative;top:50px;height:200px"><div id=a style="position:absolute;top:0;left:0;width:100%;height:200px"></div></div></div>`, 600, 600)
+	wantPieces(t, p, "r", [][]colPiece{{{50, 100}}, {{50, 100}}})
+	wantPieces(t, p, "a", [][]colPiece{{{50, 100}}, {{50, 100}}})
+}
+
+// An absolutely positioned box that starts above the first column is not cut
+// at that column's top.
+func TestMulticolAbsAboveFirstColumn(t *testing.T) {
+	p := newTestPage(t, `<style>`+mcCSS+`</style><div style="columns:2;column-gap:0;column-fill:auto;width:100px;height:100px">`+
+		`<div style="position:relative;top:25px;height:75px"><div id=a style="position:absolute;top:-25px;width:100%;height:100px"></div></div></div>`, 600, 600)
+	wantPieces(t, p, "a", [][]colPiece{{{0, 100}}})
+}

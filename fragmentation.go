@@ -1978,6 +1978,7 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 			*g = *c
 			c.shared = true
 			g.Y, g.H, g.contH, g.padT = lo-cloneTop+acc, 0, 0, 0
+			g.settleRel()
 			g.Resumed, g.Continued, g.ghost = true, false, true
 			g.Children, _ = sliceChildrenGrow(c, ct, lo, hi, fill, maxDepth, depth+1, kind, ends, carry)
 			for _, k := range g.Children {
@@ -1995,6 +1996,7 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 			*g = *c
 			c.shared = true
 			g.Y, g.H, g.contH, g.padT = math.Max(math.Min(ct, hi), lo)-cloneTop+acc, 0, 0, 0
+			g.settleRel()
 			g.Resumed, g.Continued, g.ghost = true, false, true
 			g.Children, _ = sliceChildrenGrow(c, ct, lo, hi, fill, maxDepth, depth+1, kind, ends, carry)
 			if len(g.Children) > 0 {
@@ -2036,6 +2038,7 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 				if math.Abs(carry.pages[k].lo-lo) < fragEps {
 					cc := copyFragment(c)
 					cc.Y = ct - cloneTop + acc
+					cc.settleRel()
 					out = append(out, cc)
 				}
 				continue
@@ -2063,6 +2066,7 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 			if in {
 				cc := copyFragmentSkip(c, carry.hoisted)
 				cc.Y = ct - cloneTop + acc
+				cc.settleRel()
 				out = append(out, cc)
 			}
 			continue
@@ -2075,6 +2079,7 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 		c.shared = true
 		pt, pb := math.Max(ct, lo), math.Min(cb, hi)
 		p.Y = pt - cloneTop + acc
+		p.settleRel()
 		p.H = pb - pt
 		p.Continued = cb > hi+fragEps
 		if p.Continued && !(kind == FragmentPages && isTableSection(c)) {
@@ -2181,6 +2186,7 @@ func copyFragmentSkip(f *Fragment, skip map[*Fragment]bool) *Fragment {
 			}
 			d := new(Fragment)
 			*d = *c
+			d.settleRel()
 			c.shared = true
 			d.parent = p.dst
 			kids = append(kids, d)
@@ -2419,6 +2425,7 @@ func sliceAbs(c *Fragment, parentH, top, cloneTop, fill float64, maxDepth, depth
 		*g = *c
 		c.shared = true
 		g.Y, g.H, g.contH, g.padT = math.Max(math.Min(at, hi), lo)-absParentTop(top, lo, hi, cs, carry), 0, 0, 0
+		g.settleRel()
 		g.Resumed, g.Continued, g.ghost = at < lo, false, true
 		env := carry
 		env.inAbs = true
@@ -2435,11 +2442,17 @@ func sliceAbs(c *Fragment, parentH, top, cloneTop, fill float64, maxDepth, depth
 		return nil
 	}
 	parentTop := absParentTop(top, lo, hi, cs, carry)
+	if carry.col == 0 && at < lo-fragEps {
+		// Nothing comes before the first column: what hangs out above it is
+		// not the carried-over part of a box from an earlier one.
+		lo = at
+	}
 	p := new(Fragment)
 	*p = *c
 	c.shared = true
 	pt, pb := math.Max(at, lo), math.Min(end, hi)
 	p.Y = pt - parentTop
+	p.settleRel()
 	p.H = pb - pt
 	p.Continued = end > hi+fragEps
 	if p.Continued {
