@@ -871,10 +871,13 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 		hasContent = true
 	}
 	if b.marker != nil {
-		// The marker sits outside the border edge of the list item, not at the
-		// start of its content and not where a text indent moves the first
-		// line (observed in browsers).
-		if mf := c.layoutOutsideMarker(b, cx0-e.bl-e.pl, contentW+e.bpH(), cy, originY+firstBase, haveBase); mf != nil {
+		// The marker sits before the first line's text, so a text indent
+		// moves it along with the text.
+		indent := 0.0
+		if inlineMode && !st.TextIndentHanging && st.TextIndent.IsLengthPercentage() {
+			indent = st.TextIndent.Resolve(contentW)
+		}
+		if mf := c.layoutOutsideMarker(b, cx0, contentW, indent, cy, originY+firstBase, haveBase); mf != nil {
 			c.p.fpool.addKidFirst(boxFrag, mf)
 		}
 	}

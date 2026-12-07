@@ -59,11 +59,10 @@ func (p *Page) markerStyle(item *Box, mn *node) (ms *Style, outside, ok bool) {
 }
 
 // layoutOutsideMarker lays out the outside marker of a list item and places
-// it just before the start edge of the item's border box, its baseline on the
+// it just before the start edge of the item's content, its baseline on the
 // first line's baseline (CSS Lists 3 section 3.1.1: list-style-position
-// outside). contentX and contentW span the border box; contentX and baseY are
-// in the item's formatting context coordinates.
-func (c *layoutCtx) layoutOutsideMarker(item *Box, contentX, contentW, top, baseY float64, haveBase bool) *Fragment {
+// outside). x0 and baseY are in the item's formatting context coordinates.
+func (c *layoutCtx) layoutOutsideMarker(item *Box, contentX, contentW, indent, top, baseY float64, haveBase bool) *Fragment {
 	m := item.marker
 	if m == nil || m.Style.Display == DisplayNone {
 		return nil
@@ -78,9 +77,9 @@ func (c *layoutCtx) layoutOutsideMarker(item *Box, contentX, contentW, top, base
 	c.fq = fq
 	f := out.frag
 	if item.Style.Direction == DirectionRTL {
-		f.absX = contentX + contentW
+		f.absX = contentX + contentW - indent
 	} else {
-		f.absX = contentX - f.W
+		f.absX = contentX + indent - f.W
 	}
 	if haveBase && f.hasBase {
 		f.absY = baseY - f.baseline

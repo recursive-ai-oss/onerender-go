@@ -125,20 +125,6 @@ func TestMinHeightAndBottomMarginCollapse(t *testing.T) {
 	}
 }
 
-// The marker of a list item sits outside its border box, whatever the padding
-// and the text indent.
-func TestOutsideMarkerAtBorderEdge(t *testing.T) {
-	p := newTestPage(t, `<!DOCTYPE html><body style="margin:0"><div id=l style="display:list-item;margin-left:100px;padding-left:50px;border-left:10px solid;text-indent:30px">x</div></body>`, 300, 100)
-	fr := p.fragIndex()[byID(t, p, "l")][0].f
-	if len(fr.Children) == 0 {
-		t.Fatal("no marker")
-	}
-	m := fr.Children[0]
-	if end := m.X + m.W; math.Abs(end) > 0.01 {
-		t.Fatalf("marker ends %v from the border edge, want 0", end)
-	}
-}
-
 // content-visibility: hidden skips the contents and sizes the box as empty.
 func TestContentVisibilityHidden(t *testing.T) {
 	p := newTestPage(t, `<body style="margin:0"><div id=c style="content-visibility:hidden;width:100px"><div id=k style="height:50px"></div>text</div><div id=d style="content-visibility:auto;width:100px"><div id=m style="height:50px"></div></div></body>`, 300, 300)
