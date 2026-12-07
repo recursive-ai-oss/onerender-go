@@ -52,3 +52,52 @@ func TestMaxContentTrackDoesNotWrapItsText(t *testing.T) {
 		}
 	}
 }
+
+func TestSubgridScrollContainerDoesNotOverflowItself(t *testing.T) {
+	// The tracks of a subgrid belong to its parent: with a classic scrollbar
+	// taking room from the subgrid, its content must not become scrollable
+	// sideways just because the parent's track is wider than its content box.
+	p := NewPage(Options{Width: 800, Height: 600, Fonts: loadTestFonts(t), Scrollbars: ScrollbarsClassic})
+	if err := p.LoadDocument(parseHTML(t, `<style>body{margin:0}</style><div style="display:inline-grid;width:75px">`+
+		`<div id=s style="display:grid;grid:auto/subgrid;height:75px;overflow:scroll"><div style="width:50px;height:50px"></div></div></div>`)); err != nil {
+		t.Fatal(err)
+	}
+	p.Layout()
+	m, ok := p.ScrollMetrics(byID(t, p, "s"))
+	if !ok || m.ScrollWidth != m.ClientWidth {
+		t.Errorf("subgrid scrolls sideways: %+v", m)
+	}
+}
+
+func TestNestedSubgridPaddingFollowsTheRootsDirection(t *testing.T) {
+	// An outer subgrid against the root's direction and an inner one back
+	// along it: the inner one's left padding still sits at the left, and the
+	// item keeps to its track.
+	p := gridPage(t, `<div style="display:grid;width:300px;grid-template-columns:repeat(3,100px)">`+
+		`<div style="display:grid;direction:rtl;grid-column:1/span 3;grid-template-columns:subgrid">`+
+		`<div style="display:grid;direction:ltr;grid-column:1/span 3;grid-template-columns:subgrid;padding-left:10px">`+
+		`<i id=x style="grid-column:1;height:5px"></i></div></div></div>`, 800)
+	wantRect(t, p, "x", 10, 0, 90, 5)
+}
+
+func TestQueryContainerKeepsItsBaseline(t *testing.T) {
+	// A query container is an independent formatting context but, unlike
+	// layout containment, does not stop its baseline from lining up with the
+	// text beside it.
+	page := func(extra string) float64 {
+		p := gridPage(t, `<div><span id=t>baseline</span> <div style="display:inline-block;width:100px;height:100px;`+extra+`">aligned</div></div>`, 800)
+		return rectOf(t, p, "t").Y
+	}
+	if a, b := page(""), page("container-type:inline-size"); a != b {
+		t.Errorf("text beside a query container at y=%v, want %v", b, a)
+	}
+}
+
+func TestRowsKeepExactEdgesForFragmentation(t *testing.T) {
+	// Row areas are not rounded to layout units: fragmentation compares their
+	// edges with the space left on the page.
+	p := gridPage(t, `<div style="display:grid;grid-template-rows:115.2px 115.2px"><div id=a></div><div id=b></div></div>`, 800)
+	if r := rectOf(t, p, "b"); r.Y != 115.2 {
+		t.Errorf("second row starts at %v, want 115.2", r.Y)
+	}
+}

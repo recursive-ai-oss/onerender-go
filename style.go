@@ -375,6 +375,10 @@ const (
 	// ContainInlineSize is inline-size containment: the box sizes its
 	// inline axis as if it had no content.
 	ContainInlineSize
+	// containQuery marks a query container (container-type size or
+	// inline-size). It forms an independent formatting context, which is not
+	// all that layout containment does: baselines still pass through it.
+	containQuery
 )
 
 // WebkitAlign is the -webkit-left, -webkit-center or -webkit-right keyword of

@@ -251,8 +251,9 @@ func parseComputedWith(st *Style, cs *onehtml.ComputedStyle, get func(string) st
 	st.Contain = containBits(get("contain"))
 	switch get("container-type") {
 	case "size", "inline-size":
-		// CSS Containment 3 section 2: a query container has layout containment.
-		st.Contain |= ContainLayout
+		// CSS Containment 3 section 2: a query container is an independent
+		// formatting context.
+		st.Contain |= containQuery
 	}
 	if st.Contain&(ContainSize|ContainInlineSize) != 0 {
 		st.ContainIntrinsicW = containIntrinsicPx(getPx("contain-intrinsic-width"))

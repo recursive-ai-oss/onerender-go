@@ -195,7 +195,7 @@ func (g *gridRun) setupSubs() {
 		// CSS Grid 2 section 9: an item that establishes an independent
 		// formatting context cannot be a subgrid; it lays out as an ordinary
 		// grid.
-		if st.Contain&(ContainLayout|ContainPaint) != 0 {
+		if st.Contain&(ContainLayout|ContainPaint|containQuery) != 0 {
 			continue
 		}
 		cs, rs := st.Grid.Columns.Subgrid, st.Grid.Rows.Subgrid
@@ -215,6 +215,10 @@ func (g *gridRun) setupSubs() {
 			m0, m1 := e.ml+e.bl+e.pl, e.mr+e.br+e.pr
 			if a == gRow {
 				m0, m1 = e.mt+e.bt+e.pt, e.mb+e.bb+e.pb
+			} else if g.rootOf(a).rtl {
+				// The root's tracks run right to left, so its low edge is
+				// the physical right one.
+				m0, m1 = m1, m0
 			}
 			rev := g.reversed(a)
 			if a == gCol && st.Direction != g.st.Direction {

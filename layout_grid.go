@@ -646,9 +646,10 @@ func (g *gridRun) areaRect(it *gItem) (x, y, w, h float64) {
 	cols, rows := g.ax[gCol].tracks, g.ax[gRow].tracks
 	cs, ce := it.pos[gCol], it.pos[gCol]+it.span[gCol]-1
 	rs, re := it.pos[gRow], it.pos[gRow]+it.span[gRow]-1
-	// Areas sit on 1/64 px steps, as layout units do, so that the areas of
-	// neighbouring tracks share their edges exactly after painting rounds
-	// the origin and the size separately.
+	// Column areas sit on 1/64 px steps, as layout units do, so that the
+	// areas of neighbouring tracks share their edges exactly after painting
+	// rounds the origin and the size separately. Rows keep their exact edges:
+	// fragmentation compares them with the page's remaining space.
 	lx := unit64(cols[cs].pos)
 	lw := unit64(cols[ce].pos+cols[ce].size) - lx
 	if g.rtl {
@@ -656,8 +657,8 @@ func (g *gridRun) areaRect(it *gItem) (x, y, w, h float64) {
 	} else {
 		x = lx
 	}
-	ry := unit64(rows[rs].pos)
-	return x, ry, lw, unit64(rows[re].pos+rows[re].size) - ry
+	ry := rows[rs].pos
+	return x, ry, lw, rows[re].pos + rows[re].size - ry
 }
 
 // ceil64 rounds a length up to the next 1/64 px.
@@ -929,6 +930,11 @@ func (g *gridRun) recordTracks(b *Box) {
 		}
 		b.gridUsed[a] = u
 		b.gridEnd[a] = end
+		if g.fixed[a] != nil {
+			// The tracks of a subgrid belong to its parent; only its items
+			// can overflow it (CSS Grid 2 section 9).
+			b.gridEnd[a] = 0
+		}
 		b.gridSpan[a] = 0
 		if !math.IsInf(start, 1) {
 			b.gridSpan[a] = end - start
