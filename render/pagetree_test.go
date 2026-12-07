@@ -47,6 +47,7 @@ func TestPDFPageTreeCount(t *testing.T) {
 	}{
 		{"one", `<html lang="en"><title>Invoice</title><h1>Invoice</h1><p>Total</p>`, "", render.PDFOptions{File: pdf.Options{Page: pdf.Letter}}, 1},
 		{"many", tall, "", render.PDFOptions{File: pdf.Options{Page: pdf.A4}}, 3},
+		{"empty", "", "", render.PDFOptions{}, 1},
 		{"untagged", tall, "", render.PDFOptions{File: pdf.Options{Untagged: true, Uncompressed: true}}, 2},
 	}
 	for _, c := range cases {

@@ -70,6 +70,10 @@ func asciiURI(s string) string {
 
 // Finish completes the file and writes it to out. It checks the requested
 // conformance profile first. The writer cannot be used afterwards.
+//
+// A file with no pages is refused, after the profile check, with an error
+// matching [onerender.ErrInvalidArgument]: readers reject a document whose page
+// tree is empty.
 func (w *Writer) Finish(out io.Writer) (Result, error) {
 	if w.finished {
 		return Result{}, ErrFinished
@@ -77,6 +81,9 @@ func (w *Writer) Finish(out io.Writer) (Result, error) {
 	w.finished = true
 	if err := w.checkProfile(); err != nil {
 		return Result{}, err
+	}
+	if len(w.pages) == 0 {
+		return Result{}, invalid("the file has no pages")
 	}
 	if w.ctx != nil {
 		if err := w.ctx.Err(); err != nil {

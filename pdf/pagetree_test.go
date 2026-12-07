@@ -2,12 +2,14 @@ package pdf
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"recursiveai.org/go/onepdf"
+	"recursiveai.org/go/onerender"
 )
 
 // checkPageTree walks the page tree of a finished file with the reader and
@@ -81,8 +83,8 @@ func dumpPDF(t *testing.T, name string, b []byte) {
 	}
 }
 
-// The root of the page tree counts its pages, for an empty file, one page and
-// many, compressed or not, with and without destinations and bookmarks.
+// The root of the page tree counts its pages, for one page and many; an
+// empty file is refused, compressed or not, with and without destinations and bookmarks.
 func TestPageTreeCount(t *testing.T) {
 	for _, n := range []int{0, 1, 2, 7} {
 		for _, unc := range []bool{false, true} {
@@ -109,6 +111,13 @@ func TestPageTreeCount(t *testing.T) {
 					}
 				}
 				var out bytes.Buffer
+				if n == 0 {
+					// A page tree with no pages is refused rather than written.
+					if _, err := w.Finish(&out); !errors.Is(err, onerender.ErrInvalidArgument) || out.Len() != 0 {
+						t.Fatalf("empty file: err %v, %d bytes written", err, out.Len())
+					}
+					return
+				}
 				if _, err := w.Finish(&out); err != nil {
 					t.Fatal(err)
 				}
