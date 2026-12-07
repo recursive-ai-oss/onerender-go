@@ -67,6 +67,9 @@ type BreakPoint struct {
 	// la and lb are the innermost boxes on either side of a forced break
 	// between blocks; two forced breaks between the same pair are one.
 	la, lb *Box
+	// afterBox marks a forced break the box above it asks for (break-after),
+	// as opposed to one only the box below asks for.
+	afterBox bool
 	// abs marks a break inside an absolutely positioned box.
 	abs bool
 	// need is set on the break right after a table's repeated header: the
@@ -567,6 +570,7 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 				p.Forced = true
 				p.Side = pageSide(va, vb)
 				p.la, p.lb = edgeLeaf(a.frags[len(a.frags)-1], false), edgeLeaf(b.frags[0], true)
+				p.afterBox = isForcedBreak(va, kind)
 				if kind == FragmentPages || kind == FragmentColumns && f.Box != nil && !f.Box.Style.IsFlexContainer() && !f.Box.Style.IsGridContainer() {
 					// Margins at a forced break are kept (gaps of flex and grid
 					// containers are not margins and are dropped in columns) (observed in
@@ -766,9 +770,11 @@ func (fr *Fragmenter) SliceConsumed(size func(i int) float64, maxN int) ([]Cut, 
 	var cuts []Cut
 	start := 0.0
 	shifts := 0
+	cursor := cur.firstCursor(0)
 	for i := 0; ; i++ {
 		h := size(i)
-		cut, next, done := cur.Next(start, h, i >= maxN-1)
+		cut, next, done, c := cur.nextFrom(start, h, i >= maxN-1, cursor)
+		cursor = c
 		cuts = append(cuts, cut)
 		if done {
 			return cuts, cur
@@ -1379,8 +1385,10 @@ func (fr *Fragmenter) sliceFrom(start float64, size func(i int) float64, maxN in
 		maxN = maxFragmentainers
 	}
 	var cuts []Cut
+	cursor := fr.firstCursor(start)
 	for i := 0; ; i++ {
-		cut, next, done := fr.Next(start, size(i), i >= maxN-1)
+		cut, next, done, c := fr.nextFrom(start, size(i), i >= maxN-1, cursor)
+		cursor = c
 		cuts = append(cuts, cut)
 		if done {
 			return cuts
@@ -1396,12 +1404,32 @@ func (fr *Fragmenter) sliceFrom(start float64, size func(i int) float64, maxN in
 // fragmentainer. Slice is Next in a loop; paged media calls it directly
 // because the size of a page depends on how many pages came before.
 func (fr *Fragmenter) Next(start, h float64, last bool) (cut Cut, next float64, done bool) {
-	cut, next, done, _ = fr.nextCursor(start, h, last, -1)
+	cut, next, done, _ = fr.nextFrom(start, h, last, -1)
+	return
+}
+
+// firstCursor is the point a loop over Next starts with at offset start: a
+// forced break at the very start of the strip (an empty box with a break after
+// it) still ends the first fragmentainer.
+func (fr *Fragmenter) firstCursor(start float64) int {
+	if start <= fragEps && len(fr.points) > 0 && fr.points[0].Forced && fr.points[0].afterBox && fr.points[0].End <= fragEps {
+		return 0
+	}
+	return -1
+}
+
+// nextFrom is Next resuming after the forced break the cursor names, which it
+// returns for the following call (-1 when the cut was not at a forced break).
+func (fr *Fragmenter) nextFrom(start, h float64, last bool, from int) (cut Cut, next float64, done bool, cursor int) {
+	cut, next, done, cursor = fr.nextCursor(start, h, last, from)
 	if !done && !last && len(fr.floats) > 0 && fr.kind == FragmentColumns {
 		cut, next = fr.pushFloat(cut, next, start, start+math.Max(h, 1))
 	}
 	if cut.Overflow && len(fr.floats) > 0 && fr.kind == FragmentColumns {
 		cut, next, done = fr.cutTallFloat(cut, next, done, start, math.Max(h, 1))
+	}
+	if !cut.Forced {
+		cursor = -1
 	}
 	return
 }

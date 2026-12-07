@@ -80,3 +80,14 @@ func TestMulticolNoBreakBeforeBottomPadding(t *testing.T) {
 		`<div id=b style="padding-bottom:70px"><div style="height:30px"></div><div style="height:30px"></div><div id=l style="height:30px"></div></div></div>`, 600, 600)
 	wantPieces(t, p, "l", [][]colPiece{nil, {{0, 30}}})
 }
+
+// A break after an empty box at the very start of the columns still ends the
+// first column; a break before the first box does not.
+func TestMulticolForcedBreakAtStart(t *testing.T) {
+	p := newTestPage(t, `<style>`+mcCSS+`</style><div style="columns:1;column-fill:auto;width:100px;height:100px">`+
+		`<div style="break-after:column"></div><div id=a style="height:40px"></div></div>`, 600, 600)
+	wantPieces(t, p, "a", [][]colPiece{nil, {{0, 40}}})
+	p = newTestPage(t, `<style>`+mcCSS+`</style><div style="columns:1;column-fill:auto;width:100px;height:100px">`+
+		`<div id=b style="break-before:column;height:40px"></div></div>`, 600, 600)
+	wantPieces(t, p, "b", [][]colPiece{{{0, 40}}})
+}
