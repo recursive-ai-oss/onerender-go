@@ -922,8 +922,10 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 		if bottomAdjoin && topAdjoin && !hasContent {
 			through = true
 			by = in.y + s0.sum()
-			// Floats queued inside land at the collapsed margin position.
-			c.flushFloats(by)
+			// Floats queued inside land at the collapsed margin position,
+			// which includes the margins of the children that collapsed
+			// through.
+			c.flushFloats(math.Max(by, in.y+strut.add(e.mb).sum()))
 		} else {
 			by = cursor + strut.sum()
 			c.flushFloats(by)

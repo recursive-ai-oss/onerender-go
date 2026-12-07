@@ -529,6 +529,11 @@ func (c *layoutCtx) resolveInlineSize(b *Box, e *edgeSet, in *flowIn, shrink boo
 		}
 	case e.mlAuto:
 		ml = free
+		if free < 0 && in.dir != DirectionRTL {
+			// Over-constrained: auto margins count as zero and the right
+			// margin takes the difference (CSS 2.2 section 10.3.3).
+			ml = 0
+		}
 	case e.mrAuto:
 		mr = free
 	default:

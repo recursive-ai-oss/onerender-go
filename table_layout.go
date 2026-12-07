@@ -370,6 +370,10 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 
 	// Vertical position of the top margin edge: the table makes a block
 	// formatting context, so its margins collapse with its siblings' only.
+	if in.absorbTop {
+		// Clearance on an ancestor already counted this margin.
+		e.mt = 0
+	}
 	by := in.y + in.strut.add(e.mt).sum()
 	cleared := false
 	if st.Clear != ClearNone {
