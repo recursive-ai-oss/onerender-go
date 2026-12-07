@@ -210,8 +210,25 @@ func (c *layoutCtx) replacedSize(b *Box, e *edgeSet, cbW, cbH float64, cbHDef bo
 		sh, hasH = contentFromSpecified(v, st, bpV), true
 	}
 	ratio := info.ratio
+	ratioBB := false
 	if st.AspectRatio > 0 && (ratio == 0 || !st.AspectAuto) {
 		ratio = st.AspectRatio
+		// A declared ratio relates border boxes under box-sizing: border-box
+		// (CSS Sizing 4 section 5.1), so padding and borders are taken out
+		// of the converted size.
+		ratioBB = st.ratioInBorderBox()
+	}
+	toH := func(cw float64) float64 {
+		if ratioBB {
+			return math.Max(0, (cw+bpH)/ratio-bpV)
+		}
+		return cw / ratio
+	}
+	toW := func(ch float64) float64 {
+		if ratioBB {
+			return math.Max(0, (ch+bpV)*ratio-bpH)
+		}
+		return ch * ratio
 	}
 	nw, nh := info.w, info.h
 	switch {
@@ -220,7 +237,7 @@ func (c *layoutCtx) replacedSize(b *Box, e *edgeSet, cbW, cbH float64, cbHDef bo
 	case hasW:
 		w = sw
 		if ratio > 0 {
-			h = w / ratio
+			h = toH(w)
 		} else if info.hasH {
 			h = nh
 		} else if info.broken {
@@ -231,7 +248,7 @@ func (c *layoutCtx) replacedSize(b *Box, e *edgeSet, cbW, cbH float64, cbHDef bo
 	case hasH:
 		h = sh
 		if ratio > 0 {
-			w = h * ratio
+			w = toW(h)
 		} else if info.hasW {
 			w = nw
 		} else if info.broken {
@@ -244,13 +261,13 @@ func (c *layoutCtx) replacedSize(b *Box, e *edgeSet, cbW, cbH float64, cbHDef bo
 		case info.hasW && info.hasH && ratio > 0 && info.ratio > 0 && ratio != info.ratio:
 			// A declared ratio replaces the natural one; the natural width
 			// stays (CSS Sizing 4 section 5.1).
-			w, h = nw, nw/ratio
+			w, h = nw, toH(nw)
 		case info.hasW && info.hasH:
 			w, h = nw, nh
 		case info.hasW && ratio > 0:
-			w, h = nw, nw/ratio
+			w, h = nw, toH(nw)
 		case info.hasH && ratio > 0:
-			w, h = nh*ratio, nh
+			w, h = toW(nh), nh
 		case info.hasW:
 			w, h = nw, 150
 		case info.hasH:
@@ -261,7 +278,7 @@ func (c *layoutCtx) replacedSize(b *Box, e *edgeSet, cbW, cbH float64, cbHDef bo
 				// No natural size but a ratio: as wide as the containing block
 				// leaves room for, margins included (CSS 2.2 section 10.3.3).
 				w = math.Max(cbW-bpH-e.ml-e.mr, 0)
-				h = w / ratio
+				h = toH(w)
 			} else if !info.broken {
 				w, h = 300, 150
 			}
@@ -286,7 +303,7 @@ func (c *layoutCtx) replacedSize(b *Box, e *edgeSet, cbW, cbH float64, cbHDef bo
 				return info.h, true
 			}
 			if ratio > 0 && w > 0 {
-				return w / ratio, true
+				return toH(w), true
 			}
 		}
 		return 0, false
