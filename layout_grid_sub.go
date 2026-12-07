@@ -24,6 +24,9 @@ type subAxis struct {
 	// endLine is the position of the last line, see gridAxis.endLine.
 	endLine    float64
 	hasEndLine bool
+	// names are the line names of the subgrid, those it inherits from its
+	// parent included.
+	names map[string][]int
 }
 
 // subLink ties a run that is only measuring a subgrid to the grid whose
@@ -36,6 +39,11 @@ type subLink struct {
 	root      *gridRun
 	off, span int
 	i0, valid int
+	// parent is the grid the subgrid is an item of; the subgrid's first line
+	// is that grid's line q+1, counted from the other end when relRev is set.
+	parent *gridRun
+	q      int
+	relRev bool
 	// rev is set when the subgrid's lines run against the root's: its start
 	// edge is where the root's tracks end (CSS Grid 2 section 9, a subgrid in
 	// the opposite writing direction).
@@ -212,7 +220,7 @@ func (g *gridRun) setupSubs() {
 			if a == gCol && st.Direction != g.st.Direction {
 				rev = !rev
 			}
-			ln := &subLink{root: g.rootOf(a), span: it.span[a], rev: rev, mbp0: m0, mbp1: m1}
+			ln := &subLink{root: g.rootOf(a), span: it.span[a], rev: rev, mbp0: m0, mbp1: m1, parent: g, q: it.pos[a] - g.ax[a].offset, relRev: a == gCol && st.Direction != g.st.Direction}
 			if rs, re, skip, ok := g.rootSpan(a, it.pos[a], it.span[a]); ok {
 				ln.off, ln.valid = rs, re-rs
 				// Against its parent the subgrid's first tracks are the ones
@@ -471,7 +479,7 @@ func (g *gridRun) subData(it *gItem) *[2]subAxis {
 			sizes = append(sizes, ax.tracks[j].size)
 			pos = append(pos, ax.tracks[j].pos)
 		}
-		d[a] = subAxis{on: true, sizes: sizes, pos: pos, gap: ax.gap, endLine: ax.endLine, hasEndLine: ax.hasEndLine}
+		d[a] = subAxis{on: true, sizes: sizes, pos: pos, gap: ax.gap, endLine: ax.endLine, hasEndLine: ax.hasEndLine, names: ax.names}
 		any = true
 	}
 	if !any {
@@ -503,4 +511,52 @@ func (c *layoutCtx) subSig(b *Box) uint64 {
 		}
 	}
 	return h | 1
+}
+
+// inheritNames gives the lines of an imposed axis the names of the parent's
+// lines they coincide with, besides the ones the subgrid declares (CSS Grid 2
+// section 9).
+func (g *gridRun) inheritNames(a int) {
+	ax := &g.ax[a]
+	if f := g.fixed[a]; f != nil {
+		for n, lines := range f.names {
+			for _, l := range lines {
+				ax.addName(n, l)
+			}
+		}
+		return
+	}
+	l := g.link[a]
+	if l == nil || l.parent == nil {
+		return
+	}
+	for n, lines := range l.parent.ax[a].names {
+		for _, pl := range lines {
+			i := pl - 1 - l.q // the subgrid's line index, from 0
+			if i < 0 || i > l.span {
+				continue
+			}
+			if l.relRev {
+				i = l.span - i
+			}
+			ax.addName(n, i+1)
+		}
+	}
+}
+
+// addName adds a line number to a name, keeping the numbers sorted and
+// unique.
+func (ax *gridAxis) addName(name string, line int) {
+	l := ax.names[name]
+	i := 0
+	for i < len(l) && l[i] < line {
+		i++
+	}
+	if i < len(l) && l[i] == line {
+		return
+	}
+	l = append(l, 0)
+	copy(l[i+1:], l[i:])
+	l[i] = line
+	ax.names[name] = l
 }

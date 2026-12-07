@@ -37,6 +37,8 @@ type Box struct {
 	// gridEnd is how far the tracks of a grid container reach from the start of
 	// its content box in each axis; they are part of its scrollable overflow.
 	gridEnd [2]float64
+	// gridSpan is the distance from the first track's start to the last's end.
+	gridSpan [2]float64
 	// gridLast is the run of the last layout of a grid container, which
 	// resolves the grid areas of the positioned boxes it contains.
 	gridLast *gridRun

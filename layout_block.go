@@ -573,6 +573,13 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 			gminH, gmaxH = math.Max(0, minH-room.bottom), maxH-room.bottom
 		}
 		go_ := c.layoutGrid(b, gridIn{contentW: contentW, hDef: ghDef, h: gh, minH: gminH, maxH: gmaxH, dir: childDir})
+		if aspectH && ghDef && b.gridSpan[gRow] > gh+0.01 {
+			// The automatic minimum height of a box with a ratio is its content
+			// height, so the tracks that overflow it give the grid that height
+			// (CSS Sizing 4 section 5.1).
+			gh = b.gridSpan[gRow]
+			go_ = c.layoutGrid(b, gridIn{contentW: contentW, hDef: ghDef, h: gh, minH: gminH, maxH: gmaxH, dir: childDir})
+		}
 		if room.l != 0 {
 			// A scrollbar on the left (right-to-left) pushes the tracks right.
 			for _, k := range go_.kids {
@@ -581,6 +588,11 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 		}
 		c.p.fpool.addKids(boxFrag, go_.kids)
 		cursor = cy + go_.height
+		if aspectH {
+			// The automatic minimum height of a box with a ratio is its
+			// content height, which for a grid is where its tracks end.
+			cursor = math.Max(cursor, cy+b.gridSpan[gRow])
+		}
 		hasContent = true
 		if go_.hasBase {
 			firstBase, lastBase, haveBase = go_.first+(cy-originY), go_.last+(cy-originY), true
@@ -1251,6 +1263,14 @@ func (c *layoutCtx) applyRelativeH(f *Fragment, cbW, cbH float64) {
 		dx = l.Resolve(cbW)
 	case !r.IsAuto():
 		dx = -r.Resolve(cbW)
+	}
+	if t.HasPercent() && !t.IsAuto() || bt.HasPercent() && !bt.IsAuto() {
+		// A percentage offset depends on the containing block's height, which
+		// a cached layout of the parent must know.
+		c.hUse++
+		if cbH < 0 {
+			c.indef++
+		}
 	}
 	switch {
 	case !t.IsAuto():
