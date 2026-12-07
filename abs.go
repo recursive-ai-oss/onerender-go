@@ -263,9 +263,9 @@ func (c *layoutCtx) placeAbs(pd pendingPos, cbFrag *Fragment, cb Rect, cbDir Dir
 		x = staticX + pd.sx.offset(f.W+e.ml+e.mr) + e.ml
 	case pd.grid != nil && gridRect.W >= 0 && pd.holder != nil:
 		free := gridRect.W - f.W - e.ml - e.mr
-		startIsEnd, selfIsEnd := rtl, st.Direction == DirectionRTL
+		startIsEnd, selfIsEnd := rtl, selfStartIsEnd(c.frame, st, gCol)
 		if hasPhys {
-			startIsEnd, selfIsEnd = phys.xStartIsEnd, ownAxisReversed(st, true)
+			startIsEnd = phys.xStartIsEnd
 		}
 		x = gridRect.X + e.ml + alignShift(pd.grid.sx, free, startIsEnd, selfIsEnd, true)
 	default:
@@ -300,11 +300,8 @@ func (c *layoutCtx) placeAbs(pd pendingPos, cbFrag *Fragment, cb Rect, cbDir Dir
 		y = staticY + pd.sy.offset(totalH+e.mt+e.mb) + e.mt
 	case pd.grid != nil && pd.holder != nil:
 		free := gridRect.H - totalH - e.mt - e.mb
-		if hasPhys {
-			y = gridRect.Y + e.mt + alignShift(pd.grid.sy, free, phys.yStartIsEnd, ownAxisReversed(st, false), true)
-		} else {
-			y = gridRect.Y + e.mt + alignShift(pd.grid.sy, free, false, false, false)
-		}
+		yStartIsEnd := hasPhys && phys.yStartIsEnd
+		y = gridRect.Y + e.mt + alignShift(pd.grid.sy, free, yStartIsEnd, selfStartIsEnd(c.frame, st, gRow), true)
 	case pd.sbottom:
 		y = staticY - e.mb - totalH
 	default:

@@ -1235,18 +1235,17 @@ func physGridAbs(g gridAbs, gb *Box, f *Fragment) gridAbs {
 	return out
 }
 
-// ownAxisReversed reports whether the start of a box's own writing mode lies
-// at the high end (right or bottom) of the physical x or y axis.
-func ownAxisReversed(st *Style, x bool) bool {
-	m := st.WritingMode
-	if x {
-		if m.Vertical() {
-			return m.flow() == flowVRL
-		}
-		return st.Direction == DirectionRTL
+// selfStartIsEnd reports whether the start side of a box's own writing mode
+// lies at the high end of an axis of the frame the box is placed in: the
+// inline axis (gCol) or the block axis (gRow) of that frame. The frame's
+// coordinates grow along its lines and blocks (CSS Box Alignment 3 section 6.1
+// for self-start and self-end).
+func selfStartIsEnd(frame WritingMode, st *Style, a int) bool {
+	cm := st.WritingMode
+	// The axis of the box that lies along the one asked for.
+	ca := a
+	if frame.Vertical() != cm.Vertical() {
+		ca = 1 - a
 	}
-	if m.Vertical() {
-		return !axisForward(m, st.Direction, gCol)
-	}
-	return false
+	return axisForward(cm, st.Direction, ca) != axisForward(frame, DirectionLTR, a)
 }
