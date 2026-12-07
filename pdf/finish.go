@@ -70,6 +70,10 @@ func asciiURI(s string) string {
 
 // Finish completes the file and writes it to out. It checks the requested
 // conformance profile first. The writer cannot be used afterwards.
+//
+// A file with no pages is refused, after the profile check, with an error
+// matching [onerender.ErrInvalidArgument]: readers reject a document whose page
+// tree is empty.
 func (w *Writer) Finish(out io.Writer) (Result, error) {
 	if w.finished {
 		return Result{}, ErrFinished
@@ -78,12 +82,20 @@ func (w *Writer) Finish(out io.Writer) (Result, error) {
 	if err := w.checkProfile(); err != nil {
 		return Result{}, err
 	}
+	if len(w.pages) == 0 {
+		return Result{}, invalid("the file has no pages")
+	}
 	if w.ctx != nil {
 		if err := w.ctx.Err(); err != nil {
 			return Result{}, err
 		}
 	}
 	doc := w.doc
+	// ISO 32000-1 section 7.7.3.2: /Count of the root page tree node is the number
+	// of leaf pages below it. The root's Kids are flat, so it is the page count.
+	if err := w.root.Set("Count", onepdf.Int(len(w.pages))); err != nil {
+		return Result{}, err
+	}
 	compress := !w.opt.Uncompressed
 	// Fonts.
 	refs, err := w.fonts.finish(doc, compress)
