@@ -59,6 +59,9 @@ type gridAxis struct {
 	// track itself is then zero sized (CSS Grid 2 section 9).
 	endLine    float64
 	hasEndLine bool
+	// forceReps, when positive, is the number of repetitions of the auto
+	// repeat, instead of what fits (grid lanes with intrinsic tracks).
+	forceReps int
 }
 
 // gItem is a grid item.
@@ -231,6 +234,9 @@ func (ax *gridAxis) expandTemplate(tpl *GridTemplate, areaCount int, av availInf
 			reps = 1
 		}
 		break
+	}
+	if ax.forceReps > 0 {
+		reps = ax.forceReps
 	}
 	if reps*1 > maxGridTracks {
 		reps = maxGridTracks

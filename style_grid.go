@@ -295,7 +295,12 @@ func (t GridTrackSize) fixedSize() bool {
 
 // parseTrackList reads a grid-template-columns or -rows value. ok is false
 // for a malformed value, which a browser drops.
-func parseTrackList(s string) (GridTemplate, bool) {
+func parseTrackList(s string) (GridTemplate, bool) { return parseTrackListIn(s, false) }
+
+// parseTrackListIn is parseTrackList for a grid lanes container when lanes is
+// set: auto repeats may then hold intrinsic tracks (CSS Grid 3 section
+// 3.1.1).
+func parseTrackListIn(s string, lanes bool) (GridTemplate, bool) {
 	s = strings.TrimSpace(s)
 	t := GridTemplate{SubAutoAt: -1}
 	if s == "" || asciiLower(s) == "none" {
@@ -334,7 +339,7 @@ func parseTrackList(s string) (GridTemplate, bool) {
 				// first line of every repetition: they get a part of their own.
 				t.Parts = append(t.Parts, GridTrackPart{Names: [][]string{lead}})
 			}
-			rp, ok := parseRepeat(tk[7:len(tk)-1], nil)
+			rp, ok := parseRepeat(tk[7:len(tk)-1], nil, lanes)
 			if !ok {
 				return GridTemplate{SubAutoAt: -1}, false
 			}
@@ -365,7 +370,7 @@ func parseTrackList(s string) (GridTemplate, bool) {
 		// Trailing names after a repeat belong to its last line.
 		t.Parts = append(t.Parts, GridTrackPart{Names: [][]string{pending}})
 	}
-	if hasAuto {
+	if hasAuto && !lanes {
 		// An auto repeat needs every other track to be fixed-size.
 		for _, p := range t.Parts {
 			if p.Repeat == GridRepeatAutoFill || p.Repeat == GridRepeatAutoFit {
@@ -382,7 +387,7 @@ func parseTrackList(s string) (GridTemplate, bool) {
 	return t, true
 }
 
-func parseRepeat(args string, lead []string) (GridTrackPart, bool) {
+func parseRepeat(args string, lead []string, lanes bool) (GridTrackPart, bool) {
 	parts := splitTopCommas(args)
 	if len(parts) != 2 {
 		return GridTrackPart{}, false
@@ -417,7 +422,7 @@ func parseRepeat(args string, lead []string) (GridTrackPart, bool) {
 		if !ok {
 			return GridTrackPart{}, false
 		}
-		if p.Repeat != GridRepeatCount && !ts.fixedSize() {
+		if p.Repeat != GridRepeatCount && !ts.fixedSize() && !lanes {
 			return GridTrackPart{}, false
 		}
 		p.Names = append(p.Names, pending)
@@ -965,10 +970,11 @@ func parseGridStyle(st *Style, cs *onehtml.ComputedStyle, styles *onehtml.Styles
 	}
 	g := &st.Grid
 	if st.IsGridContainer() {
-		if t, ok := parseTrackList(pxify(raw.cols, u, true)); ok {
+		lanes := isLanesDisplay(asciiLower(trimSpace(get("display"))))
+		if t, ok := parseTrackListIn(pxify(raw.cols, u, true), lanes); ok {
 			g.Columns = t
 		}
-		if t, ok := parseTrackList(pxify(raw.rows, u, true)); ok {
+		if t, ok := parseTrackListIn(pxify(raw.rows, u, true), lanes); ok {
 			g.Rows = t
 		}
 		if a, ok := parseGridAreas(raw.areas); ok {

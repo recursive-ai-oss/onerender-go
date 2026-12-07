@@ -62,14 +62,16 @@ func (g *gridRun) setupLanes(cols, rows availInfo) {
 	g.ax[gCol].gapL, g.ax[gRow].gapL = gs.ColumnGap, gs.RowGap
 	ax := &g.ax[a]
 	av := cols
-	if a == gCol {
-		ax.auto = gs.AutoColumns
-		ax.expandTemplate(&gs.Columns, gs.Areas.Cols, av)
-	} else {
+	tpl, areas := &gs.Columns, gs.Areas.Cols
+	ax.auto = gs.AutoColumns
+	if a == gRow {
 		av = rows
+		tpl, areas = &gs.Rows, gs.Areas.Rows
 		ax.auto = gs.AutoRows
-		ax.expandTemplate(&gs.Rows, gs.Areas.Rows, av)
 	}
+	ax.forceReps = g.lanesRepeats(tpl, av)
+	ax.expandTemplate(tpl, areas, av)
+	ax.forceReps = 0
 	for _, ar := range gs.Areas.Areas {
 		if a == gCol {
 			addAreaName(ax, ar.Name, ar.Col0+1, ar.Col1+1)
@@ -165,9 +167,11 @@ func (g *gridRun) setupLanes(cols, rows availInfo) {
 // of the same span are folded into one that carries their largest
 // contributions (section 3.4.2).
 func (g *gridRun) lanesSizeItems() []sizeItem {
-	L := g.lanes
-	a := L.a
-	n := len(g.ax[a].tracks)
+	return g.lanesSizeItemsN(len(g.ax[g.lanes.a].tracks))
+}
+
+func (g *gridRun) lanesSizeItemsN(n int) []sizeItem {
+	a := g.lanes.a
 	out := make([]sizeItem, 0, len(g.items))
 	type grp struct {
 		span int
@@ -562,8 +566,8 @@ func (g *gridRun) lanesReverseTracks(inner float64) {
 // layoutLanes lays out the items of a grid lanes container.
 func (c *layoutCtx) layoutLanes(g *gridRun, in gridIn) gridOut {
 	L := g.lanes
-	g.setup(availFor(true, in.contentW, 0, math.Inf(1)), availFor(in.hDef, in.h, in.minH, in.maxH))
 	L.availW = in.contentW
+	g.setup(availFor(true, in.contentW, 0, math.Inf(1)), availFor(in.hDef, in.h, in.minH, in.maxH))
 	var height float64
 	if L.a == gCol {
 		g.sizeColumns(in.contentW, true, sizeDefinite)
@@ -655,11 +659,6 @@ func (g *gridRun) lanesBaselines(out *gridOut) {
 // (CSS Grid 3 section 5).
 func (g *gridRun) lanesInlineExtent(mode int) float64 {
 	L := g.lanes
-	if mode == sizeMinContent {
-		L.availW = 0
-	} else {
-		L.availW = 1e7
-	}
 	in := gridIn{contentW: L.availW, minH: 0, maxH: math.Inf(1)}
 	h := g.sizeRows(in)
 	g.positionAxis(gRow, h, true)
@@ -769,4 +768,133 @@ func (g *gridRun) lanesBackfill(occ [][]laneIvl, start, span int, pos0, o, gap, 
 		}
 	}
 	return 0, 0, false
+}
+
+// lanesPrepare sets the width items are measured against when the run only
+// measures the container under a min-content or max-content constraint.
+func (g *gridRun) lanesPrepare(mode int) {
+	g.lanes.availW = 0
+	if mode != sizeMinContent {
+		g.lanes.availW = 1e7
+	}
+}
+
+// lanesRepeats works out how many times an auto repeat with intrinsic tracks
+// repeats (CSS Grid 3 section 3.1.1): the tracks are sized with every item
+// taken as auto-placed and the listing repeated enough to hold the largest
+// span twice over; the largest size at each position of the repetition then
+// stands for it when counting how many fit. It returns 0 when the template
+// needs no such work.
+func (g *gridRun) lanesRepeats(tpl *GridTemplate, av availInfo) int {
+	L := g.lanes
+	a := L.a
+	pi := -1
+	for i := range tpl.Parts {
+		if r := tpl.Parts[i].Repeat; r == GridRepeatAutoFill || r == GridRepeatAutoFit {
+			pi = i
+			break
+		}
+	}
+	if pi < 0 || len(g.items) == 0 {
+		return 0
+	}
+	part := tpl.Parts[pi]
+	intr := false
+	for _, t := range part.Tracks {
+		if !t.fixedSize() {
+			intr = true
+		}
+	}
+	k := len(part.Tracks)
+	if !intr || k == 0 {
+		return 0
+	}
+	gapL := g.st.Grid.ColumnGap
+	if a == gRow {
+		gapL = g.st.Grid.RowGap
+	}
+	gap := gridGapPx(gapL, av.pctBasis, av.def)
+	pre := 0
+	for i := 0; i < pi; i++ {
+		p := tpl.Parts[i]
+		c := 1
+		if p.Repeat == GridRepeatCount {
+			c = p.Count
+		}
+		pre += len(p.Tracks) * c
+	}
+	expand := func(copies int) *gridAxis {
+		parts := append([]GridTrackPart(nil), tpl.Parts...)
+		parts[pi].Repeat, parts[pi].Count = GridRepeatCount, copies
+		ht := GridTemplate{Parts: parts, SubAutoAt: -1}
+		hx := &gridAxis{gapL: gapL}
+		hx.expandTemplate(&ht, 0, av)
+		return hx
+	}
+	spanOf := func(hx *gridAxis, it *gItem) int {
+		s, e := it.st.Grid.ColStart, it.st.Grid.ColEnd
+		if a == gRow {
+			s, e = it.st.Grid.RowStart, it.st.Grid.RowEnd
+		}
+		_, sp, _ := hx.resolvePlacement(s, e)
+		return min(max(sp, 1), maxGridTracks)
+	}
+	hx := expand(2)
+	maxSpan := 1
+	for _, it := range g.items {
+		maxSpan = max(maxSpan, spanOf(hx, it))
+	}
+	copies := 2 + (maxSpan-2)/k
+	if copies < 2 {
+		copies = 2
+	}
+	if copies > 2 {
+		hx = expand(copies)
+	}
+	n := len(hx.tpl)
+	tracks := make([]gTrack, n)
+	for i, ts := range hx.tpl {
+		tracks[i] = gTrack{min: ts.Min, max: ts.Max}
+	}
+	// Every item counts as auto-placed, at each position it could take.
+	saved := make([][3]int, len(g.items))
+	for i, it := range g.items {
+		saved[i] = [3]int{it.pos[a], it.span[a], 0}
+		if it.def[a] {
+			saved[i][2] = 1
+		}
+		it.span[a], it.def[a] = spanOf(hx, it), false
+	}
+	if a == gCol {
+		g.colContribsAll()
+	} else {
+		g.rowContribsAll()
+	}
+	items := g.lanesSizeItemsN(n)
+	for i, it := range g.items {
+		it.pos[a], it.span[a], it.def[a] = saved[i][0], saved[i][1], saved[i][2] == 1
+	}
+	ts := trackSolver{tracks: tracks, gap: gap}
+	ts.resolveKinds(av.pctBasis, av.def)
+	ts.solve(items, av.size, false, sizeMaxContent, 0, math.Inf(1))
+	parts := append([]GridTrackPart(nil), tpl.Parts...)
+	fixed := make([]GridTrackSize, k)
+	for j := 0; j < k; j++ {
+		v := 0.0
+		for c := 0; c < copies; c++ {
+			if i := pre + c*k + j; i < n {
+				v = math.Max(v, tracks[i].base)
+			}
+		}
+		b := GridBreadth{Kind: GridLength, Len: PxLength(v)}
+		fixed[j] = GridTrackSize{Min: b, Max: b}
+	}
+	parts[pi].Tracks = fixed
+	ct := GridTemplate{Parts: parts, SubAutoAt: -1}
+	cx := &gridAxis{gapL: gapL}
+	cx.expandTemplate(&ct, 0, av)
+	if cx.autoLen < k {
+		return 1
+	}
+	return cx.autoLen / k
 }

@@ -1203,6 +1203,9 @@ func (c *layoutCtx) gridIntrinsic(b *Box) (min, max float64) {
 				}
 			}
 		}
+		if g.lanes != nil {
+			g.lanesPrepare(mode)
+		}
 		g.setup(availFor(false, 0, lo, hi), availInfo{})
 		var w float64
 		if g.fixed[gCol] != nil {
