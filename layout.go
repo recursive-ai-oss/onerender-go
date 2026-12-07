@@ -321,7 +321,7 @@ func isBFCRoot(b *Box, isRoot bool) bool {
 	if multicolApplies(b) {
 		return true
 	}
-	if st.Contain&(ContainLayout|ContainPaint) != 0 {
+	if st.Contain&(ContainLayout|ContainPaint|containQuery) != 0 {
 		// Layout and paint containment make the box an independent formatting
 		// context (CSS Containment 2 sections 3.2 and 3.3).
 		return true
