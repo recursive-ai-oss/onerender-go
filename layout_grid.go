@@ -63,6 +63,10 @@ type gridRun struct {
 	fixed [2]*subAxis
 	ready [2]bool
 	nest  int
+	// colsPending is set on the run of an orthogonal subgrid whose columns
+	// are not its parent's: their size is not known before the parent's rows
+	// are.
+	colsPending bool
 }
 
 func (c *layoutCtx) newGridRun(b *Box) *gridRun {
@@ -298,6 +302,20 @@ func (g *gridRun) layoutItem(it *gItem, aw, ah float64, ahDef, final bool) block
 		orig := it.box.Style
 		it.box.Style = &cp
 		defer func() { it.box.Style = orig }()
+		if ph := it.box.phys; ph != nil {
+			// A box of another frame is laid out from its physical style, so
+			// the cleared axes are named in physical terms there.
+			pc := *ph
+			vert := g.c.frame.Vertical()
+			if it.subAx[gCol] && !vert || it.subAx[gRow] && vert {
+				pc.Width, pc.MinWidth, pc.MaxWidth = Length{}, Length{}, Length{Kind: LengthNone}
+			}
+			if it.subAx[gCol] && vert || it.subAx[gRow] && !vert {
+				pc.Height, pc.MinHeight, pc.MaxHeight = Length{}, Length{}, Length{Kind: LengthNone}
+			}
+			it.box.phys = &pc
+			defer func() { it.box.phys = ph }()
+		}
 	}
 	e := resolveEdges(st, aw)
 	if d := g.subData(it); d != nil {
@@ -393,6 +411,13 @@ func (g *gridRun) rowContribs(it *gItem) {
 		return
 	}
 	aw := g.areaSize(it, gCol)
+	if g.imposed(gCol) && !g.ready[gCol] || g.colsPending {
+		// The columns of an orthogonal subgrid lie on its parent's rows,
+		// which are sized after the parent's columns: until then the items
+		// have the room the initial containing block gives (Writing Modes 4
+		// section 7.3.1).
+		aw = g.c.frameRoom()
+	}
 	e := resolveEdges(it.st, aw)
 	out := g.layoutItem(it, aw, 0, false, false)
 	h := out.frag.H + e.mt + e.mb
@@ -486,7 +511,7 @@ func (g *gridRun) rowContribsAll() {
 		switch {
 		case it.sub != nil && it.subAx[gRow]:
 			// The subgrid's items size the parent's rows themselves.
-			it.sub.rowContribsAll()
+			g.inSub(it, func() { it.sub.contribsAll(it.sax(gRow)) })
 		default:
 			g.rowContribs(it)
 		}
@@ -1115,8 +1140,20 @@ func (c *layoutCtx) gridIntrinsic(b *Box) (min, max float64) {
 			// 3.1).
 			g.items, g.abs = nil, nil
 		}
+		if d := c.sub[b]; d != nil {
+			for a := range d {
+				if d[a].on {
+					g.fixed[a] = &d[a]
+				}
+			}
+		}
 		g.setup(availFor(false, 0, lo, hi), availInfo{})
-		w := g.sizeColumns(0, false, mode)
+		var w float64
+		if g.fixed[gCol] != nil {
+			w = g.fixedExtent(gCol)
+		} else {
+			w = g.sizeColumns(0, false, mode)
+		}
 		if k == 0 {
 			min = w
 		} else {

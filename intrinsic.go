@@ -15,6 +15,11 @@ func (c *layoutCtx) intrinsicBox(b *Box) (min, max float64) {
 		}
 		return b.iintr.min, b.iintr.max
 	}
+	if c.sub[b] != nil && b.Style.IsGridContainer() && b.Kind == BoxBlock && b.Style.Contain&(ContainSize|ContainInlineSize) == 0 {
+		// A subgrid sizes its tracks by the ones its parent gives it, so its
+		// size is not cached with the box.
+		return c.gridIntrinsic(b)
+	}
 	if b.intr.valid {
 		return b.intr.min, b.intr.max
 	}
