@@ -287,7 +287,7 @@ func (r *renderer) drawBorder(i int, it *onerender.Item) {
 			r.fillBorderRegion(g, it.Rect, k, k, 0, 0.5, o)
 			r.fillBorderRegion(g, it.Rect, k, k, 0.5, 1, in)
 		case onerender.BorderDashed, onerender.BorderDotted:
-			r.strokeBorderSide(g, it.Rect, it.Radii, k, s, c)
+			r.strokeBorderSide(g, it.Rect, it.Radii, k, s, c, all)
 		}
 	}
 }
@@ -309,8 +309,12 @@ func (r *renderer) fillBorderRegion(g *bgeo, rc onerender.Rect, a, b int, fa, fb
 
 // strokeBorderSide draws a dashed or dotted side as a stroke along the middle
 // of the ring, cut to the side's part of it.
-func (r *renderer) strokeBorderSide(g *bgeo, rc onerender.Rect, ra onerender.Radii, k int, s onerender.BorderSide, c color.NRGBA) {
+func (r *renderer) strokeBorderSide(g *bgeo, rc onerender.Rect, ra onerender.Radii, k int, s onerender.BorderSide, c color.NRGBA, all [4]float64) {
 	w := s.Width
+	if ra.IsZero() && all[(k+1)%4] == 0 && all[(k+2)%4] == 0 && all[(k+3)%4] == 0 {
+		r.strokeLoneSide(rc, k, s, c)
+		return
+	}
 	ug := newBGeo(rc, ra, [4]float64{w, w, w, w})
 	mid, mra, ok := ug.inset(0.5)
 	if !ok {
@@ -335,6 +339,47 @@ func (r *renderer) strokeBorderSide(g *bgeo, rc onerender.Rect, ra onerender.Rad
 		return
 	}
 	opts := append(co, oneimage.WithTransform(r.devM()))
+	if err := r.cur.pm.StrokePath(pen, path, opts...); err != nil {
+		r.fail(err)
+	}
+}
+
+// strokeLoneSide draws a dashed or dotted side that has no neighbours as a
+// straight line along its middle, from its start (top to bottom, or left to
+// right), so the pattern does not depend on which side of a box carries it
+// and a box as thin as its border still shows the line.
+func (r *renderer) strokeLoneSide(rc onerender.Rect, k int, s onerender.BorderSide, c color.NRGBA) {
+	w := s.Width
+	var x0, y0, x1, y1 float64
+	switch k {
+	case 0:
+		x0, y0, x1, y1 = rc.X, rc.Y+w/2, rc.X+rc.W, rc.Y+w/2
+	case 1:
+		x0, y0, x1, y1 = rc.X+rc.W-w/2, rc.Y, rc.X+rc.W-w/2, rc.Y+rc.H
+	case 2:
+		x0, y0, x1, y1 = rc.X, rc.Y+rc.H-w/2, rc.X+rc.W, rc.Y+rc.H-w/2
+	default:
+		x0, y0, x1, y1 = rc.X+w/2, rc.Y, rc.X+w/2, rc.Y+rc.H
+	}
+	var pb oneimage.PathBuilder
+	pb.MoveTo(x0, y0)
+	pb.LineTo(x1, y1)
+	pen := oneimage.SolidPen(c, w)
+	if s.Style == onerender.BorderDotted {
+		pen = pen.WithCap(oneimage.CapRound).WithDash([]float64{0.001, 2 * w}, 0)
+	} else {
+		pen = pen.WithDash([]float64{2 * w, w}, 0)
+	}
+	db := r.localBounds(onerender.Rect{X: rc.X - 1, Y: rc.Y - 1, W: rc.W + 2, H: rc.H + 2})
+	co, ok := r.clipFor(db, nil)
+	if !ok {
+		return
+	}
+	opts := append(co, oneimage.WithTransform(r.devM()))
+	path, err := pb.Path()
+	if err != nil {
+		return
+	}
 	if err := r.cur.pm.StrokePath(pen, path, opts...); err != nil {
 		r.fail(err)
 	}

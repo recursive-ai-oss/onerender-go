@@ -189,7 +189,7 @@ func eqStyle(a, b *Style) bool {
 	if a.RubyOverhangNone != b.RubyOverhangNone {
 		return false
 	}
-	if a.TextSpacingTrim != b.TextSpacingTrim {
+	if a.TextSpacingTrim != b.TextSpacingTrim || a.HangingPunctuation != b.HangingPunctuation {
 		return false
 	}
 	if a.TextBoxTrim != b.TextBoxTrim {
@@ -268,7 +268,7 @@ func eqStyle(a, b *Style) bool {
 	if a.Collapse != b.Collapse {
 		return false
 	}
-	if a.NoWrap != b.NoWrap {
+	if a.NoWrap != b.NoWrap || a.TextWrapBalance != b.TextWrapBalance {
 		return false
 	}
 	if a.OverflowWrap != b.OverflowWrap {

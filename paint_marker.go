@@ -105,7 +105,8 @@ func firstLineBaseline(item, skip *Fragment) (float64, bool) {
 		if c.Kind == FragLine {
 			return fr.off + c.baseline, true
 		}
-		if c != item && (c.Kind != FragBox || c.Box == nil || c.Box.Style.Position != PositionStatic || c.Box.Style.Float != FloatNone) {
+		// The columns of a multi-column item hold its lines.
+		if c != item && c.Kind != FragColumn && (c.Kind != FragBox || c.Box == nil || c.Box.Style.Position != PositionStatic || c.Box.Style.Float != FloatNone) {
 			continue
 		}
 		for i := len(c.Children) - 1; i >= 0; i-- {
@@ -159,7 +160,16 @@ func (q *painter) paintColumnRules(f *Fragment, ox, oy float64) {
 			if st.ColumnRuleStyle == BorderSolid {
 				q.l.FillRect(q.uid(f.Node, partColumnRule, n), r, SolidPaint(col))
 			} else {
-				side := BorderSide{Style: st.ColumnRuleStyle, Width: w, Color: col}
+				// Rules follow the collapsing border model, where inset draws
+				// as ridge and outset as groove (CSS Multi-column 1 section 4.2).
+				style := st.ColumnRuleStyle
+				switch style {
+				case BorderInset:
+					style = BorderRidge
+				case BorderOutset:
+					style = BorderGroove
+				}
+				side := BorderSide{Style: style, Width: w, Color: col}
 				q.l.DrawBorder(q.uid(f.Node, partColumnRule, n), r, Radii{}, [4]BorderSide{{}, {}, {}, side})
 			}
 			n++

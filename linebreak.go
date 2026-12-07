@@ -34,11 +34,12 @@ func parseLineBreak(v string) LineBreak {
 // the break opportunities of a text item.
 type breakKey struct {
 	keepAll bool
+	manual  bool
 	mode    LineBreak
 }
 
 func breakKeyOf(st *Style) breakKey {
-	return breakKey{keepAll: st.WordBreak == WordBreakKeepAll, mode: st.LineBreak}
+	return breakKey{keepAll: st.WordBreak == WordBreakKeepAll, manual: st.WordBreak == WordBreakManual, mode: st.LineBreak}
 }
 
 // Stand-ins of the classes the tailoring moves characters to, with the same
@@ -49,6 +50,12 @@ const (
 	subAL4 = "\U00010000" // Linear B syllable: class AL
 	subID3 = "\u3042"     // hiragana a: class ID
 )
+
+// isDictionaryScript reports whether r is in Thai, Lao, Myanmar or Khmer, the
+// scripts whose words are found by dictionary (UAX #14 class SA).
+func isDictionaryScript(r rune) bool {
+	return r >= 0x0E01 && r <= 0x0EDF || r >= 0x1000 && r <= 0x109F || r >= 0x1780 && r <= 0x17FF || r >= 0x19E0 && r <= 0x19FF
+}
 
 // isCJ reports whether r is in the line breaking class CJ: the small kana and
 // the prolonged sound mark.
@@ -115,6 +122,9 @@ func tailorFor(text string, k breakKey) string {
 			if n == 4 {
 				sub = subAL4
 			}
+		case k.manual && n == 3 && isDictionaryScript(r):
+			// No dictionary: the letters of such a script keep together.
+			sub = subAL3
 		case k.mode == LineBreakStrict:
 		case isCJ(r) || hyphenLikeCJK(r):
 			sub = subID3

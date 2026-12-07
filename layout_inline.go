@@ -78,6 +78,9 @@ type atom struct {
 	hang        float64 // preserved spaces that hang at a wrap and do not count toward min-content
 	hangIdeo    bool    // the hanging part is ideographic spaces of a collapsing text
 	hangSp      int     // how many spaces hang
+	punctW      float64 // the width of the punctuation mark that ends the text, which may hang
+	punctKind   uint8   // what kind of mark that is (hangClosing, hangStop)
+	punctTrim   float64 // how much of the mark text-spacing-trim already takes off the line end
 	spaces      int
 	nbsp        int // no-break spaces, which justification stretches like spaces
 	breakBefore bool
@@ -88,14 +91,16 @@ type atom struct {
 }
 
 type para struct {
-	ps      []byte
-	items   []item
-	brk     []uint8
-	atoms   []atom
-	placed  map[int]bool // float atoms already placed
-	levels  []onefont.BidiLevel
-	runeIdx []int32 // byte offset -> rune index
-	dir     Direction
+	tabOrigin float64 // how far the line being filled starts from the container edge tab stops count from (its text-indent)
+	cbW       float64 // the containing block width percentages of inline edges resolve against
+	ps        []byte
+	items     []item
+	brk       []uint8
+	atoms     []atom
+	placed    map[int]bool // float atoms already placed
+	levels    []onefont.BidiLevel
+	runeIdx   []int32 // byte offset -> rune index
+	dir       Direction
 	// blockSt is the block's style as the first line sees it, nil when
 	// the block's own style applies.
 	blockSt *Style
@@ -181,6 +186,7 @@ func (c *layoutCtx) buildPara(b *Box, in inlineIn, measureOnly bool) *para {
 // the plain paragraph, whose atomic inline boxes the variant reuses.
 func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay *Style, ref *para) *para {
 	pa := c.p.getPara(in.dir)
+	pa.cbW = edgeBasis(in.w)
 	styled := map[*Style]*Style(nil)
 	styleOf := func(s *Style) *Style {
 		if overlay == nil {
@@ -298,7 +304,7 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 				closeCtl(st)
 				endW := 0.0
 				if !ob.splitAfterFlag() {
-					endW = edgeEnd(st)
+					endW = edgeEnd(st, pa.cbW)
 				}
 				pa.items = append(pa.items, item{kind: itClose, box: ob, st: styleOf(st), endW: endW, parent: parentItem()})
 				openItems = openItems[:len(openItems)-1]
@@ -349,7 +355,7 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 			st := styleOf(ch.Style)
 			startW := 0.0
 			if !ch.Continuation {
-				startW = edgeStart(st)
+				startW = edgeStart(st, pa.cbW)
 			}
 			pa.items = append(pa.items, item{kind: itOpen, box: ch, st: st, startW: startW, parent: parentItem()})
 			openItems = append(openItems, len(pa.items)-1)
@@ -401,7 +407,7 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 	// close boxes left open by a depth cut
 	for len(openItems) > 0 {
 		ob := pa.items[openItems[len(openItems)-1]].box
-		pa.items = append(pa.items, item{kind: itClose, box: ob, st: ob.Style, endW: edgeEnd(ob.Style), parent: -1})
+		pa.items = append(pa.items, item{kind: itClose, box: ob, st: ob.Style, endW: edgeEnd(ob.Style, pa.cbW), parent: -1})
 		openItems = openItems[:len(openItems)-1]
 	}
 
@@ -522,27 +528,36 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 			if it.parent >= 0 {
 				nowrap = pa.items[it.parent].st.NoWrap
 			}
-			if !nowrap {
-				// Except next to glue: no opportunity lies between an atomic
-				// inline and an adjacent GL, WJ or ZWJ character, but U+00A0
-				// does not hold it (CSS Text 3 section 5.1).
-				if r, _ := utf8.DecodeLastRune(pa.ps[:it.s]); it.s > 0 && glueAroundAtomic(r) {
+			// Next to other content it is the white-space of the nearest
+			// common ancestor of the two that decides.
+			nowrapBefore, nowrapAfter := nowrap, nowrap
+			if j := neighbourAtomic(pa, i, -1); j >= 0 {
+				nowrapBefore = pa.commonNoWrap(b, i, j)
+			}
+			if j := neighbourAtomic(pa, i, 1); j >= 0 {
+				nowrapAfter = pa.commonNoWrap(b, i, j)
+			}
+			// Except next to glue: no opportunity lies between an atomic
+			// inline and an adjacent GL, WJ or ZWJ character, but U+00A0 does
+			// not hold it (CSS Text 3 section 5.1).
+			if nowrapBefore {
+				// the line breaker's own opportunity before the object goes too
+				if it.s < len(pa.brk) && pa.brk[it.s]&2 == 0 {
 					pa.brk[it.s] &^= 1
-				} else {
-					pa.brk[it.s] |= 1
 				}
-				if r, _ := utf8.DecodeRune(pa.ps[it.e:]); it.e < len(pa.ps) && glueAroundAtomic(r) {
-					pa.brk[it.e] &^= 1
-				} else {
-					pa.brk[it.e] |= 1
-				}
+			} else if r, _ := utf8.DecodeLastRune(pa.ps[:it.s]); it.s > 0 && glueAroundAtomic(r) {
+				pa.brk[it.s] &^= 1
 			} else {
-				// the line breaker's own opportunities around the object go too
-				for _, o := range [2]int{it.s, it.e} {
-					if o < len(pa.brk) && pa.brk[o]&2 == 0 {
-						pa.brk[o] &^= 1
-					}
+				pa.brk[it.s] |= 1
+			}
+			if nowrapAfter {
+				if it.e < len(pa.brk) && pa.brk[it.e]&2 == 0 {
+					pa.brk[it.e] &^= 1
 				}
+			} else if r, _ := utf8.DecodeRune(pa.ps[it.e:]); it.e < len(pa.ps) && glueAroundAtomic(r) {
+				pa.brk[it.e] &^= 1
+			} else {
+				pa.brk[it.e] |= 1
 			}
 		}
 		if it.kind == itText || it.kind == itBreak {
@@ -563,37 +578,34 @@ func (b *Box) splitAfterFlag() bool { return b.splitAfter }
 
 // edgeStart and edgeEnd are the margin, border and padding widths at the
 // inline-start and inline-end side of an inline box (CSS 2.2 section 8, 10.3.1).
-func edgeStart(st *Style) float64 {
+func edgeStart(st *Style, cbW float64) float64 {
 	s := EdgeLeft
 	if st.Direction == DirectionRTL {
 		s = EdgeRight
 	}
-	return edgeWidth(st, s)
+	return edgeWidth(st, s, cbW)
 }
 
-func edgeEnd(st *Style) float64 {
+func edgeEnd(st *Style, cbW float64) float64 {
 	s := EdgeRight
 	if st.Direction == DirectionRTL {
 		s = EdgeLeft
 	}
-	return edgeWidth(st, s)
+	return edgeWidth(st, s, cbW)
 }
 
-func edgeWidth(st *Style, side Edge) float64 {
-	m := st.Margin[side]
-	pm := st.Padding[side]
-	v := borderUsed(st, side)
-	if m.Kind == LengthPx {
-		v += m.Px
-	} else if m.Kind == LengthCalc {
-		v += m.Resolve(0)
+// edgeBasis is the width percentages of an inline box's margins and padding
+// resolve against (CSS 2.2 section 8.1: the containing block's width); a
+// width that is not a finite size gives 0.
+func edgeBasis(w float64) float64 {
+	if w < 0 || math.IsNaN(w) || math.IsInf(w, 0) {
+		return 0
 	}
-	if pm.Kind == LengthPx {
-		v += pm.Px
-	} else if pm.Kind == LengthCalc {
-		v += math.Max(pm.Resolve(0), 0)
-	}
-	return v
+	return w
+}
+
+func edgeWidth(st *Style, side Edge, cbW float64) float64 {
+	return borderUsed(st, side) + st.Margin[side].Resolve(cbW) + max(st.Padding[side].Resolve(cbW), 0)
 }
 
 // layoutAtomic lays out an atomic inline-level box (inline-block, image) as
@@ -727,6 +739,9 @@ func (c *layoutCtx) buildAtoms(pa *para) {
 						}
 					}
 					c.trailInfo(pa, it, &a)
+					if it.st.HangingPunctuation&^HangFirst != 0 {
+						trailInfoPunct(pa, &a)
+					}
 					pa.atoms = append(pa.atoms, a)
 					start, xs = off, p.cuts[k].x
 				}
@@ -800,11 +815,16 @@ func (c *layoutCtx) buildAtoms(pa *para) {
 		if !a.breakBefore || a.kind == aOpen {
 			continue
 		}
-		j := k
-		for j > 0 && pa.atoms[j-1].kind == aOpen {
+		// An inline-level out-of-flow box beside the edge adds no opportunity
+		// of its own (CSS Text 3 section 5.1); one written as a block does.
+		j, edges := k, 0
+		for j > 0 && (pa.atoms[j-1].kind == aOpen || pa.atoms[j-1].kind == aAbs && pa.items[pa.atoms[j-1].item].st.OriginalInline) {
 			j--
+			if pa.atoms[j].kind == aOpen {
+				edges++
+			}
 		}
-		if j < k {
+		if edges > 0 {
 			pa.atoms[j].breakBefore = true
 			a.breakBefore = false
 		}
@@ -858,6 +878,7 @@ func (c *layoutCtx) trailInfo(pa *para, it *item, a *atom) {
 	}
 	a.allSpace = allSpace && it.collapsible
 	c.closingTrail(pa, it, a)
+	autospaceTrail(pa, it, a)
 	c.softHyphenTrail(pa, it, a)
 	if !it.collapsible {
 		if it.st.NoWrap || it.st.Collapse != WhiteSpaceCollapsePreserve && it.st.Collapse != WhiteSpaceCollapsePreserveSpaces {
@@ -886,8 +907,16 @@ func (c *layoutCtx) trailInfo(pa *para, it *item, a *atom) {
 		return
 	}
 	o := a.e
-	for o > a.s && pa.ps[o-1] == ' ' {
-		o--
+	for o > a.s {
+		if pa.ps[o-1] == ' ' {
+			o--
+		} else if endsOghamSpace(pa.ps[:o]) {
+			// U+1680 collapses away at the end of a line like a space
+			// (CSS Text 3 section 4.1.3).
+			o -= 3
+		} else {
+			break
+		}
 	}
 	if o < a.e {
 		a.trail = a.w - (a.p.xAt(o) - a.p.xAt(a.s))
@@ -927,6 +956,12 @@ func spaceSeparatorLen(b []byte) int {
 		return n
 	}
 	return 0
+}
+
+// endsOghamSpace reports whether b ends with U+1680.
+func endsOghamSpace(b []byte) bool {
+	n := len(b)
+	return n >= 3 && b[n-3] == 0xE1 && b[n-2] == 0x9A && b[n-1] == 0x80
 }
 
 // endsIdeographicSpace reports whether b ends with U+3000.
@@ -1037,6 +1072,10 @@ func (c *layoutCtx) breakLines(b *Box, pa *para, in inlineIn, pf *para) inlineOu
 		}
 		out.lines = c.p.fpool.appendKid(out.lines, ff)
 	}
+	shrink := 0.0
+	if st.TextWrapBalance && !st.NoWrap && in.bfc != nil && b.Style.LineClamp == 0 && b.Style.LineClampEllipsis == "" && c.clamped == 0 {
+		shrink = c.balanceShrink(pa, st, in)
+	}
 	for i < len(pa.atoms) {
 		n := len(pa.atoms)
 		// Floats and absolutely positioned boxes at the start of a line take
@@ -1088,7 +1127,15 @@ func (c *layoutCtx) breakLines(b *Box, pa *para, in inlineIn, pf *para) inlineOu
 				if indented != st.TextIndentHanging {
 					indent = st.TextIndent.Resolve(in.w)
 				}
+				if first && st.HangingPunctuation&HangFirst != 0 {
+					// An opening bracket or quote at the start hangs in the indent.
+					indent -= firstHangWidth(pa, i)
+				}
 				avail = r - l - indent - cloneStartW(pa, openStack)
+				if shrink > 0 && l == in.x && r == in.x+in.w {
+					avail -= shrink
+				}
+				pa.tabOrigin = indent
 				end, forced, lineW = c.fillLine(pa, i, avail, openStack)
 				if in.bfc != nil && !in.measure && c.placeLineFloats(pa, i, end, lineTop, avail, in, &out) {
 					// A float that fits on the line sits at its top and narrows it:
@@ -1280,7 +1327,7 @@ func (c *layoutCtx) fillLine(pa *para, i int, avail float64, openStack []int) (e
 		prevTrail := pendTrail
 		tabHang := 0.0
 		if a.tabs {
-			ww := c.tabbedWidth(pa, a, commitW+pendW)
+			ww := c.tabbedWidth(pa, a, pa.tabOrigin+commitW+pendW)
 			if a.kind == aText && a.e > a.s && (pa.ps[a.e-1] == '\t' || pa.ps[a.e-1] == ' ') {
 				if st := pa.items[a.item].st; !st.NoWrap && (st.Collapse == WhiteSpaceCollapsePreserve || st.Collapse == WhiteSpaceCollapsePreserveSpaces) {
 					// A preserved tab before a line end hangs like the spaces
@@ -1289,7 +1336,12 @@ func (c *layoutCtx) fillLine(pa *para, i int, avail float64, openStack []int) (e
 					for before.e > before.s && (pa.ps[before.e-1] == '\t' || pa.ps[before.e-1] == ' ') {
 						before.e--
 					}
-					tabHang = ww - c.tabbedWidth(pa, &before, commitW+pendW)
+					tabHang = ww - c.tabbedWidth(pa, &before, pa.tabOrigin+commitW+pendW)
+					if before.e == before.s && tabHang > 0 {
+						// Nothing but white space: it hangs together with what
+						// hung before it.
+						tabHang += prevTrail
+					}
 				}
 			}
 			pendW += ww
@@ -1321,6 +1373,12 @@ func (c *layoutCtx) fillLine(pa *para, i int, avail float64, openStack []int) (e
 		}
 		if tabHang > 0 && tabHang > pendTrail {
 			pendTrail = tabHang
+		}
+		if a.punctW > 0 {
+			// A stop or closing mark that ends the line may hang.
+			if hw, _ := endHang(pa.atoms, k, pa, k == lastTextAtom(pa.atoms)); hw > 0 {
+				pendTrail += hw - a.punctTrim
+			}
 		}
 		k++
 		if a.kind == aBreak {
@@ -1530,7 +1588,11 @@ func (c *layoutCtx) tabbedWidth(pa *para, a *atom, x float64) float64 {
 	stop := st.TabSize
 	if !st.TabSizeIsLength {
 		m := c.metricsFor(st)
-		stop = float64(st.TabSize * (m.spaceAdvance + st.LetterSpacing + st.WordSpacing))
+		sp := m.spaceAdvance
+		if w, ok := c.fonts.resolve(st).spaceAdvanceOf(st.FontSize); ok {
+			sp = w
+		}
+		stop = float64(st.TabSize * (sp + st.LetterSpacing + st.WordSpacing))
 	}
 	cur := x
 	prev := a.s
@@ -1543,10 +1605,11 @@ func (c *layoutCtx) tabbedWidth(pa *para, a *atom, x float64) float64 {
 		if stop > 0 {
 			next := (math.Floor(cur/stop+1e-9) + 1) * stop
 			// A tab that would be only a sliver ends at the stop after the
-			// next. CSS Text 3 section 4.2 puts the limit at half a ch;
-			// browsers were observed to bump a 0.87px tab but not a 4.4px
-			// one beside a 8.9px ch, so the limit here is half a space.
-			if next-cur < 0.5*c.metricsFor(st).spaceAdvance {
+			// next. CSS Text 3 section 4.2 puts the limit at half a ch; a
+			// tab that comes out within a 64th of a pixel of it is not bumped,
+			// since browsers lay out in units of that size (observed: one
+			// space wide beside a 8.9px ch stays).
+			if next-cur < 0.5*c.metricsFor(st).zeroAdvance-1.0/64 {
 				next += stop
 			}
 			cur = next
@@ -1882,4 +1945,53 @@ func glueAroundAtomic(r rune) bool {
 		return true
 	}
 	return r >= 0x035C && r <= 0x0362
+}
+
+// neighbourAtomic returns the index of the nearest content item (an atomic
+// inline or non-empty text) before (dir -1) or after (dir 1) item i, with
+// only box edges between them, or -1 when nothing else comes first.
+func neighbourAtomic(pa *para, i, dir int) int {
+	for j := i + dir; j >= 0 && j < len(pa.items); j += dir {
+		switch pa.items[j].kind {
+		case itOpen, itClose:
+			continue
+		case itAtomic:
+			return j
+		case itText:
+			if pa.items[j].e > pa.items[j].s {
+				return j
+			}
+			continue
+		}
+		return -1
+	}
+	return -1
+}
+
+// commonNoWrap reports whether the nearest common ancestor of items i and j
+// does not wrap (block is the paragraph's own box, the ancestor of items at
+// the top).
+func (pa *para) commonNoWrap(block *Box, i, j int) bool {
+	depth := func(k int) int {
+		n := 0
+		for p := pa.items[k].parent; p >= 0 && n < 1<<16; p = pa.items[p].parent {
+			n++
+		}
+		return n
+	}
+	a, b := pa.items[i].parent, pa.items[j].parent
+	da, db := depth(i), depth(j)
+	for da > db {
+		a, da = pa.items[a].parent, da-1
+	}
+	for db > da {
+		b, db = pa.items[b].parent, db-1
+	}
+	for a != b && a >= 0 && b >= 0 {
+		a, b = pa.items[a].parent, pa.items[b].parent
+	}
+	if a < 0 || a != b {
+		return block.Style.NoWrap
+	}
+	return pa.items[a].st.NoWrap
 }

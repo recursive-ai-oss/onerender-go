@@ -206,8 +206,27 @@ func (c *layoutCtx) inlineIntrinsic(b *Box) (min, max float64) {
 		}
 		chunk, chunkTrail = 0, 0
 	}
-	flushLine := func() {
-		if w := line - lineTrail; w > max {
+	// Hanging punctuation lies outside the line, so it does not widen the
+	// box: an opening mark on the first line, and a closing mark or stop that
+	// hangs even when it fits on the last (CSS Text 3 section 8.1).
+	firstHang, lastText, firstLine := 0.0, -1, true
+	endHung := 0.0
+	if b.Style.HangingPunctuation&HangFirst != 0 {
+		firstHang = firstHangWidth(pa, 0)
+	}
+	flushLine := func(last bool) {
+		w := line - lineTrail
+		if firstLine {
+			w -= firstHang
+			firstLine = false
+		}
+		if last && lastText >= 0 {
+			if hw, always := endHang(pa.atoms, lastText, pa, true); always {
+				w -= hw
+				endHung = hw
+			}
+		}
+		if w > max {
 			max = w
 		}
 		line, lineTrail, lineFloats = 0, 0, 0
@@ -222,7 +241,7 @@ func (c *layoutCtx) inlineIntrinsic(b *Box) (min, max float64) {
 			}
 			if pa.items[a.item].box.Style.Clear != ClearNone && lineFloats > 0 {
 				// A cleared float starts a new row once floats precede it.
-				flushLine()
+				flushLine(false)
 			}
 			lineFloats++
 			// A float shares its line with the text around it (CSS 2.2
@@ -300,16 +319,20 @@ func (c *layoutCtx) inlineIntrinsic(b *Box) (min, max float64) {
 		}
 		if a.kind == aBreak || a.kind == aText && a.e > a.s && pa.ps[a.e-1] == '\n' && pa.brk[a.e]&2 != 0 {
 			flushChunk()
-			flushLine()
+			flushLine(false)
+		}
+		if a.kind == aText && a.e > a.s {
+			lastText = k
 		}
 	}
 	flushChunk()
-	flushLine()
+	flushLine(true)
 	// Negative margins can make the widest line narrower than the widest
 	// chunk; the max-content size is never below the min-content size (CSS
 	// Sizing 3 section 4.1). The indent is not part of that comparison: it
 	// moves both sizes by the same amount.
-	if mn := min - indentInMin; max < mn {
+	// The hanging marks are outside the minimum as well.
+	if mn := min - indentInMin - firstHang - endHung; max < mn {
 		max = mn
 	}
 	// text-indent adds to the first line of max-content

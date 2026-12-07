@@ -190,6 +190,10 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 }
 
 func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
+	if b.Style.LineClamp > 0 {
+		c.clamped++
+		defer func() { c.clamped-- }()
+	}
 	var bars barSet
 	if c.barBox == b {
 		bars = c.barSt
@@ -662,16 +666,19 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 		}
 		strut = marginStrut{}
 		gh, ghDef := 0.0, hDef
+		gminH, gmaxH := minH, maxH
 		if hDef {
-			gh = clampSize(hSpec, minH, maxH)
+			// A horizontal scrollbar takes room from the tracks' height.
+			gh = math.Max(0, clampSize(hSpec, minH, maxH)-room.bottom)
+			gminH, gmaxH = math.Max(0, minH-room.bottom), maxH-room.bottom
 		}
 		if aspectH && hDef {
-			probe := c.layoutGrid(b, gridIn{contentW: contentW, minH: minH, maxH: maxH, dir: childDir})
+			probe := c.layoutGrid(b, gridIn{contentW: contentW, minH: gminH, maxH: gmaxH, dir: childDir})
 			gh = math.Max(gh, probe.height)
 		}
 		if (minContentH || maxContentH) && hDef {
 			// As for flex containers: the keyword names the content height.
-			probe := c.layoutGrid(b, gridIn{contentW: contentW, minH: minH, maxH: maxH, dir: childDir})
+			probe := c.layoutGrid(b, gridIn{contentW: contentW, minH: gminH, maxH: gmaxH, dir: childDir})
 			if minContentH {
 				gh = math.Max(gh, probe.height)
 			}
@@ -679,9 +686,20 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 				gh = math.Min(gh, probe.height)
 			}
 		}
-		go_ := c.layoutGrid(b, gridIn{contentW: contentW, hDef: ghDef, h: gh, minH: minH, maxH: maxH, dir: childDir})
+		go_ := c.layoutGrid(b, gridIn{contentW: contentW, hDef: ghDef, h: gh, minH: gminH, maxH: gmaxH, dir: childDir})
+		if room.l != 0 {
+			// A scrollbar on the left (right-to-left) pushes the tracks right.
+			for _, k := range go_.kids {
+				k.absX += room.l
+			}
+		}
 		c.p.fpool.addKids(boxFrag, go_.kids)
 		cursor = cy + go_.height
+		if aspectH {
+			// The automatic minimum height of a box with a ratio is its
+			// content height, which for a grid is where its tracks end.
+			cursor = math.Max(cursor, cy+b.gridSpan[gRow])
+		}
 		hasContent = true
 		if go_.hasBase {
 			firstBase, lastBase, haveBase = go_.first+(cy-originY), go_.last+(cy-originY), true
@@ -1066,8 +1084,10 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 		// A ruby container or annotation is an inline box: its box is the content area of
 		// its font, not the line height around it (CSS Ruby 1 section 3.1;
 		// observed in browsers: 22 high for 20px text at line-height 1.2).
+		// With line-height: normal the lines already hold the content areas
+		// of every font the text used, which may be taller than the first's.
 		m := c.metricsFor(st)
-		if ca := m.ascent + m.descent; math.Abs(boxFrag.H-ca) > 0.01 && e.bpV() == 0 {
+		if ca := m.ascent + m.descent; math.Abs(boxFrag.H-ca) > 0.01 && e.bpV() == 0 && !(st.Display == DisplayRuby && st.LineHeightNormal && boxFrag.H > ca) {
 			// Half-leading rounds down (22px content area in a 23px line
 			// starts at the line's top).
 			hl := math.Floor((boxFrag.H - ca) / 2)
@@ -1417,6 +1437,14 @@ func (c *layoutCtx) applyRelativeH(f *Fragment, cbW, cbH float64) {
 		dx = l.Resolve(cbW)
 	case !r.IsAuto():
 		dx = -r.Resolve(cbW)
+	}
+	if t.HasPercent() && !t.IsAuto() || bt.HasPercent() && !bt.IsAuto() {
+		// A percentage offset depends on the containing block's height, which
+		// a cached layout of the parent must know.
+		c.hUse++
+		if cbH < 0 {
+			c.indef++
+		}
 	}
 	switch {
 	case !t.IsAuto():

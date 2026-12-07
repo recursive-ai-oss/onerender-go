@@ -1,6 +1,7 @@
 package onerender
 
 import (
+	"bytes"
 	"math"
 	"slices"
 	"sort"
@@ -72,6 +73,23 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		// character, and start alignment follows it (CSS Writing Modes 4
 		// section 2.2).
 		rtl = pa.dirLevel() == 1
+		// Each preserved line break starts a paragraph of its own, with a
+		// direction of its own (UAX #9 rule P1).
+		for _, a := range orig {
+			if a.kind != aText && a.kind != aAtomic && a.kind != aBreak {
+				continue
+			}
+			ps := a.s
+			if ps > len(pa.ps) {
+				ps = len(pa.ps)
+			}
+			if k := bytes.LastIndexByte(pa.ps[:ps], '\n'); k >= 0 && k+1 < len(pa.runeIdx) {
+				if r := int(pa.runeIdx[k+1]); r < len(pa.levels) {
+					rtl = pa.levels[r]&1 == 1
+				}
+			}
+			break
+		}
 	}
 
 	var belowLine []int // block-level absolute boxes that sit under this line
@@ -94,7 +112,9 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 	}
 	// Per-atom effective widths (trailing spaces trimmed from the end).
 	w := zeroF(&ls.w, len(A))
-	tabX := 0.0
+	// Tab stops count from the container edge, so the indent shifts them
+	// (CSS Text 3 section 4.2).
+	tabX := indent
 	for k := range A {
 		w[k] = A[k].w
 		if A[k].tabs {
@@ -171,6 +191,20 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		indentL, indentR = 0, indent
 	}
 	availW := r - l - indentL - indentR
+	// A stop or closing mark that ends the line hangs outside it
+	// (hanging-punctuation); how much depends on the keyword.
+	punctHung := 0.0
+	if kk := lastTextAtom(A); kk >= 0 && A[kk].punctW > 0 {
+		if hw, always := endHang(A, kk, pa, end >= len(pa.atoms)); hw > 0 {
+			// The line's end already leaves out what the halt trim took.
+			hw = math.Max(hw-A[kk].punctTrim, 0)
+			punctHung = hw
+			if !always {
+				punctHung = math.Min(hw, math.Max(used-availW, 0))
+			}
+			used -= punctHung
+		}
+	}
 	free := availW - used
 	align := st.TextAlign
 	lastLine := end >= len(pa.atoms) || forced
@@ -322,6 +356,9 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 			x0 -= w[k]
 		}
 	}
+	if rtl && punctHung > 0 {
+		x0 -= punctHung // the mark that ends a right-to-left line is on its left
+	}
 	xs := zeroF(&ls.xs, len(A))
 	cur := x0
 	for _, k := range order {
@@ -389,9 +426,9 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 			x0b, x1b := xs[k], xs[k]+w[k]
 			if it.st != nil && it.st.Direction == DirectionRTL {
 				// The start edge of a right-to-left box is on its right.
-				x1b -= it.startMargin()
+				x1b -= it.startMargin(pa.cbW)
 			} else {
-				x0b += it.startMargin()
+				x0b += it.startMargin(pa.cbW)
 			}
 			note(a.item, x0b, x1b)
 		case aClose:
@@ -400,9 +437,9 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 			}
 			x0b, x1b := xs[k], xs[k]+w[k]
 			if it.st != nil && it.st.Direction == DirectionRTL {
-				x0b += it.endMargin()
+				x0b += it.endMargin(pa.cbW)
 			} else {
-				x1b -= it.endMargin()
+				x1b -= it.endMargin(pa.cbW)
 			}
 			if w[k] == 0 {
 				// A box that ended right after a line break, with no edge
@@ -1330,7 +1367,7 @@ func (c *layoutCtx) addRun(f *Fragment, a *atom, s, e int, prepended, hyphen boo
 	f.Runs = append(f.Runs, run)
 }
 
-func (it *item) startMargin() float64 {
+func (it *item) startMargin(cbW float64) float64 {
 	if it.st == nil {
 		return 0
 	}
@@ -1341,14 +1378,10 @@ func (it *item) startMargin() float64 {
 	if it.box != nil && it.box.Continuation {
 		return 0
 	}
-	m := it.st.Margin[s]
-	if m.Kind == LengthPx || m.Kind == LengthCalc {
-		return m.Px
-	}
-	return 0
+	return it.st.Margin[s].Resolve(cbW)
 }
 
-func (it *item) endMargin() float64 {
+func (it *item) endMargin(cbW float64) float64 {
 	if it.st == nil || it.box != nil && it.box.splitAfter {
 		return 0
 	}
@@ -1356,11 +1389,7 @@ func (it *item) endMargin() float64 {
 	if it.st.Direction == DirectionRTL {
 		s = EdgeLeft
 	}
-	m := it.st.Margin[s]
-	if m.Kind == LengthPx || m.Kind == LengthCalc {
-		return m.Px
-	}
-	return 0
+	return it.st.Margin[s].Resolve(cbW)
 }
 
 // maxEdgeFixes bounds the inline boxes per line whose edges are moved, so a

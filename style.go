@@ -158,6 +158,9 @@ const (
 	WordBreakBreakAll
 	WordBreakKeepAll
 	WordBreakBreakWord
+	// WordBreakManual turns off the detection of word boundaries in scripts
+	// written without spaces (Thai, Lao, Khmer, Myanmar).
+	WordBreakManual
 )
 
 // TextTransform is the computed text-transform (the case part).
@@ -375,6 +378,10 @@ const (
 	// ContainInlineSize is inline-size containment: the box sizes its
 	// inline axis as if it had no content.
 	ContainInlineSize
+	// containQuery marks a query container (container-type size or
+	// inline-size). It forms an independent formatting context, which is not
+	// all that layout containment does: baselines still pass through it.
+	containQuery
 )
 
 // WebkitAlign is the -webkit-left, -webkit-center or -webkit-right keyword of
@@ -515,6 +522,8 @@ type Style struct {
 	RubyOverhangNone bool
 	// TextSpacingTrim is text-spacing-trim (inherited).
 	TextSpacingTrim TextSpacingTrim
+	// HangingPunctuation is hanging-punctuation (inherited).
+	HangingPunctuation HangingPunctuation
 	// TextBoxTrim is text-box-trim (not inherited); TextBoxEdge is
 	// text-box-edge (inherited).
 	TextBoxTrim TextBoxTrim
@@ -557,6 +566,7 @@ type Style struct {
 	TextJustifyNone   bool // text-justify: none turns justification off (inherited)
 	Collapse          WhiteSpaceCollapse
 	NoWrap            bool // text-wrap-mode: nowrap
+	TextWrapBalance   bool // text-wrap-style: balance (inherited)
 	OverflowWrap      OverflowWrap
 	WordBreak         WordBreak
 	LineBreakAnywhere bool
@@ -734,6 +744,7 @@ func (s *Style) InheritFrom(p *Style) {
 	s.FontSizeAdjust = p.FontSizeAdjust
 	s.FontCaps, s.FontNoSynthSmallCaps = p.FontCaps, p.FontNoSynthSmallCaps
 	s.TextSpacingTrim = p.TextSpacingTrim
+	s.HangingPunctuation = p.HangingPunctuation
 	s.Emph = p.Emph
 	s.MathDepth, s.MathCompact = p.MathDepth, p.MathCompact
 	s.RubyUnder = p.RubyUnder
@@ -751,6 +762,7 @@ func (s *Style) InheritFrom(p *Style) {
 	s.TextAlign, s.TextAlignLast, s.TextJustifyNone = p.TextAlign, p.TextAlignLast, p.TextJustifyNone
 	s.Collapse, s.NoWrap, s.OverflowWrap, s.WordBreak, s.LineBreakAnywhere = p.Collapse, p.NoWrap, p.OverflowWrap, p.WordBreak, p.LineBreakAnywhere
 	s.LineBreak = p.LineBreak
+	s.TextWrapBalance = p.TextWrapBalance
 	s.HyphenateChar, s.HyphenateCharAuto = p.HyphenateChar, p.HyphenateCharAuto
 	s.WordSpaceTransform = p.WordSpaceTransform
 	s.Hyphens, s.TextTransform, s.TextFullWidth, s.TextFullSizeKana, s.TabSize, s.TabSizeIsLength = p.Hyphens, p.TextTransform, p.TextFullWidth, p.TextFullSizeKana, p.TabSize, p.TabSizeIsLength

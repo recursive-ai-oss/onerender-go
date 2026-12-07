@@ -173,7 +173,9 @@ func isMonolithicIn(f *Fragment, kind FragmentationKind) bool {
 	scroll := func(o Overflow) bool {
 		return o != OverflowVisible && o != OverflowClip && (kind != FragmentPages || o != OverflowHidden)
 	}
-	if scroll(st.OverflowX) || scroll(st.OverflowY) {
+	// overflow does not apply to table rows and row groups (CSS 2.2 section
+	// 11.1.1), so they stay breakable whatever it says.
+	if d := st.Display; (scroll(st.OverflowX) || scroll(st.OverflowY)) && d != DisplayTableRow && !isTableRowGroup(d) {
 		return true
 	}
 	if st.isMulticol() {
@@ -1440,6 +1442,18 @@ func (fr *Fragmenter) firstCursor(start float64) int {
 // returns for the following call (-1 when the cut was not at a forced break).
 func (fr *Fragmenter) nextFrom(start, h float64, last bool, from int) (cut Cut, next float64, done bool, cursor int) {
 	cut, next, done, cursor = fr.nextCursor(start, h, last, from)
+	if done && !last && fr.kind == FragmentColumns {
+		// A float that starts where the flow ends, below the room of this
+		// column, is not part of it: it gets a column of its own (CSS
+		// Fragmentation 3 section 3.2).
+		limit := start + math.Max(h, 1)
+		for _, f := range fr.floats {
+			if f.top >= limit-fragEps && f.top < cut.End-fragEps && f.top > start+fragEps {
+				cut.End, cut.Level = limit, BreakLevelNone
+				return cut, limit, false, -1
+			}
+		}
+	}
 	if !done && !last && len(fr.floats) > 0 && fr.kind == FragmentColumns {
 		cut, next = fr.pushFloat(cut, next, start, start+math.Max(h, 1))
 	}
@@ -1528,6 +1542,11 @@ func (fr *Fragmenter) collectFloats(root *Fragment, maxDepth int) {
 					// cannot or should not be broken.
 					fr.unbreakable = math.Max(fr.unbreakable, c.H)
 				}
+				if fr.kind == FragmentColumns {
+					// No column is shorter than the tallest line a float holds:
+					// lines do not break.
+					fr.unbreakable = math.Max(fr.unbreakable, tallestLine(c, maxDepth))
+				}
 				fr.floats = append(fr.floats, floatSpan{ct, ct + c.H, ct + c.H + math.Max(0, c.Box.Style.Margin[EdgeBottom].Resolve(it.f.W))})
 				continue
 			}
@@ -1537,6 +1556,31 @@ func (fr *Fragmenter) collectFloats(root *Fragment, maxDepth int) {
 		}
 	}
 	sort.SliceStable(fr.floats, func(i, j int) bool { return fr.floats[i].top < fr.floats[j].top })
+}
+
+// tallestLine returns the height of the tallest line box under f, looking at
+// most maxDepth levels down and a bounded number of fragments.
+func tallestLine(f *Fragment, maxDepth int) float64 {
+	type item struct {
+		f     *Fragment
+		depth int
+	}
+	stack := []item{{f, 0}}
+	best := 0.0
+	for budget := 1 << 14; len(stack) > 0 && budget > 0; budget-- {
+		it := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if it.f.Kind == FragLine {
+			best = math.Max(best, it.f.H)
+			continue
+		}
+		if it.depth < maxDepth {
+			for _, c := range it.f.Children {
+				stack = append(stack, item{c, it.depth + 1})
+			}
+		}
+	}
+	return best
 }
 
 // nextCursor is Next with a cursor: points before index from have already ended a
