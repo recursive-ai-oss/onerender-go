@@ -258,7 +258,7 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 	var endKind uint8
 
 	floatsBefore := len(in.bfc.floats)
-	fqBefore := len(c.fq)
+	fqBefore, pullsBefore := len(c.fq), len(c.pulls)
 	// Absolutely positioned boxes that this block leaves pending for an outer
 	// containing block are recorded in its cache, so that reusing the cache
 	// registers them again. pendTop is the open containing block they join
@@ -615,6 +615,7 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 			}
 		}
 		strut = marginStrut{}
+		kids0 := len(boxFrag.Children)
 		res := c.layoutInline(b, inlineIn{absorb: absorb, bfc: cbfc, x: cx0, w: contentW, y: top, dir: childDir, cbH: childCBH, cbHDef: childCBHDef, holder: boxFrag, originX: originX, originY: originY, pendIdx: len(c.pend) - 1, first: firstOf(st, in.first), trim: lineTrim})
 		c.p.fpool.addKids(boxFrag, res.lines)
 		c.p.fpool.putKids(res.lines)
@@ -636,6 +637,17 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 			// to collapse through it, as for a block without inline content.
 			byKnown, strut, cursor = false, strut0, cursor0
 			cy = in.y
+			if len(cbfc.floats) > nfl && !c.frame.Vertical() {
+				// A box that makes a formatting context may still pull these
+				// floats along with its own margin (see pullShifted).
+				rec := pullRec{holder: boxFrag, bfc: cbfc, k0: nfl, k1: len(cbfc.floats)}
+				for _, k := range boxFrag.Children[kids0:] {
+					if k.Kind == FragBox && k.Box != nil && k.Box.OutOfFlow && k.Box.Style.Float != FloatNone {
+						rec.kids = append(rec.kids, k)
+					}
+				}
+				c.pulls = append(c.pulls, rec)
+			}
 			if end := in.y + strut0.add(e.mb).sum(); end > by && len(cbfc.floats) > nfl && !c.frame.Vertical() {
 				// Floats that were set while the first line was assumed sit
 				// where the collapsed margin ends, as when they are queued
@@ -766,6 +778,7 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 		breaksAfter := false
 		var prevFlow *Box
 		adjFl := false
+		pl0 := len(c.pulls)
 		for ci, ch := range b.Children {
 			if ch.Style.Display == DisplayNone || ch == legend {
 				continue
@@ -842,6 +855,9 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 				}
 			}
 			if (isBFCRoot(ch, false) && ch.Kind != BoxReplaced || ch.Kind == BoxReplaced && hasStretchWidth(ch.Style)) && !ch.OutOfFlow {
+				if len(c.pulls) > pl0 && ch.Style.Clear == ClearNone {
+					c.pullShifted(ch, cin, cursor+strut.add(resolveEdges(ch.Style, contentW).mt).sum(), pl0)
+				}
 				if len(c.fq) > 0 {
 					ce := resolveEdges(ch.Style, contentW)
 					at := cursor + strut.add(ce.mt).sum()
@@ -854,7 +870,13 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 							break
 						}
 					}
-					c.flushFloats(at)
+					pulled := false
+					if !adjFl {
+						pulled = c.pullFloatsBeside(ch, cin, at)
+					}
+					if !pulled {
+						c.flushFloats(at)
+					}
 				}
 				if len(cbfc.floats) > 0 {
 					cin = c.avoidFloats(ch, cin)
@@ -865,6 +887,9 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 			nfl0 := len(cbfc.floats)
 			out := c.layoutBlock(ch, cin)
 			adjFl = out.through && (adjFl || len(cbfc.floats) > nfl0)
+			if !out.through && len(c.pulls) > pl0 {
+				c.pulls = c.pulls[:pl0]
+			}
 			out.frag.absX, out.frag.absY = out.x, out.topY
 			if rel := ch.Style.Position; rel == PositionRelative || rel == PositionSticky {
 				// applied when converting offsets below
@@ -909,7 +934,8 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 			boxFrag.clampY -= originY
 		}
 	}
-	if bfcRoot {
+	if bfcRoot || byKnown {
+		// Floats left waiting by a collapsed-through child go where it put them.
 		c.flushFloats(cursor + strut.sum())
 	}
 
@@ -979,7 +1005,15 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 			// Floats queued inside land at the collapsed margin position,
 			// which includes the margins of the children that collapsed
 			// through.
-			c.flushFloats(math.Max(by, in.y+strut.add(e.mb).sum()))
+			// A box that makes a formatting context and fits beside them may
+			// still pull them down with its own margin (CSS 2.2 section 9.5),
+			// so they stay queued with this position.
+			at := math.Max(by, in.y+strut.add(e.mb).sum())
+			for i := range c.fq {
+				if !c.fq[i].stamped {
+					c.fq[i].y, c.fq[i].stamped, c.fq[i].closed = at, true, true
+				}
+			}
 		} else {
 			by = cursor + strut.sum()
 			c.flushFloats(by)
@@ -1305,6 +1339,16 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 			b.cache.valid = false
 		}
 	}
+	if fqBefore > 0 && floatsBefore == 0 && len(in.bfc.floats) > 0 {
+		// Floats queued by earlier boxes may have been placed while this one
+		// was laid out; they are not its own and must not be replayed.
+		b.cache.valid = false
+	}
+	if len(c.pulls) > pullsBefore {
+		// Floats this block set may yet be moved by a later sibling, which a
+		// replay would not repeat.
+		b.cache.valid = false
+	}
 	if len(c.fq) > fqBefore {
 		// A float of this block is still waiting for a top edge that a later
 		// sibling settles; replaying the cache would not queue it again.
@@ -1619,7 +1663,8 @@ func (c *layoutCtx) avoidFloats(ch *Box, in flowIn) flowIn {
 		bw, ml, mr := c.resolveInlineSize(ch, &e, &test, false)
 		// A margin on a side with no float beside the box does not take room
 		// from the border box next to the floats (observed in browsers).
-		need := bw
+		// A negative margin always shrinks the margin box that has to fit.
+		need := bw + math.Min(ml, 0) + math.Min(mr, 0)
 		if l > cbL {
 			need += math.Max(ml, 0)
 		}
@@ -1657,6 +1702,68 @@ func (c *layoutCtx) avoidFloats(ch *Box, in flowIn) flowIn {
 		in.strut = marginStrut{}
 	}
 	return in
+}
+
+// pullFloatsBeside places the queued floats that sit where a collapsed-through
+// block left them at y, the border edge of ch, when ch still fits beside them
+// there: a float adjoining a box that makes a formatting context follows the
+// margin of that box (CSS 2.2 section 9.5). It reports whether it did; when
+// the box would not fit it leaves everything as it found it.
+func (c *layoutCtx) pullFloatsBeside(ch *Box, in flowIn, y float64) bool {
+	any := false
+	for i := range c.fq {
+		if c.fq[i].stamped && c.fq[i].y != y {
+			any = true
+			break
+		}
+	}
+	if !any {
+		return false
+	}
+	q := append([]queuedFloat(nil), c.fq...)
+	nf, held := len(in.bfc.floats), make([]int, len(q))
+	for i := range q {
+		held[i] = len(q[i].holder.Children)
+	}
+	for i := range c.fq {
+		c.fq[i].stamped = false
+	}
+	c.flushFloats(y)
+	res := c.avoidFloats(ch, in)
+	if res.y == in.y && res.strut == in.strut {
+		return true
+	}
+	// Below the floats after all: put them back where they were.
+	in.bfc.floats = in.bfc.floats[:nf]
+	for i := range q {
+		q[i].holder.Children = q[i].holder.Children[:held[i]]
+	}
+	c.fq = append(c.fq[:0], q...)
+	return false
+}
+
+// pullShifted moves the floats that collapsed-through blocks set since pl0 to
+// y, the border edge of ch, when ch fits beside them there; otherwise it
+// leaves them where they were (CSS 2.2 section 9.5).
+func (c *layoutCtx) pullShifted(ch *Box, in flowIn, y float64, pl0 int) {
+	recs := c.pulls[pl0:]
+	var moved []float64
+	for i := range recs {
+		d := 0.0
+		if r := &recs[i]; r.k0 < len(r.bfc.floats) {
+			d = y - r.bfc.floats[r.k0].y0
+		}
+		moved = append(moved, d)
+		recs[i].shift(d)
+	}
+	res := c.avoidFloats(ch, in)
+	if res.y == in.y && res.strut == in.strut {
+		c.pulls = c.pulls[:pl0]
+		return
+	}
+	for i := range recs {
+		recs[i].shift(-moved[i])
+	}
 }
 
 // narrowTableBesideFloats narrows an auto-width table to the room that the

@@ -1184,6 +1184,7 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 	conv(lineFrag, lineFrag.absX, lineFrag.absY)
 
 	// Floats on the line: beside the content when they fit, else below.
+	pushed := false
 	for _, k := range pendingFloats {
 		it := &pa.items[A[k].item]
 		fb := it.box
@@ -1191,7 +1192,7 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		remaining := (r - l) - (xs[k] - l) // rough room: line's free width
 		_ = remaining
 		fits := used+floatMarginW(fb, fe, c, in) <= r-l-indent+1e-6
-		if fits && in.bfc != nil {
+		if fits && in.bfc != nil && !pushed {
 			ff := c.layoutFloat(fb, floatIn{bfc: in.bfc, cbL: in.x, cbR: in.x + in.w, y: lineTop, cbW: in.w, dir: in.dir, cbH: in.cbH, cbHDef: in.cbHDef, lineTop: lineTop})
 			if ff.absY < lineTop+lineH+1e-6 && fe.mt == 0 || ff.absY-fe.mt <= lineTop+1e-6 {
 				out.lines = c.p.fpool.appendKid(out.lines, ff)
@@ -1200,6 +1201,9 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 			out.lines = c.p.fpool.appendKid(out.lines, ff)
 			continue
 		}
+		// Floats after one that goes below the line stay below it (CSS 2.2
+		// section 9.5.1 rule 5).
+		pushed = true
 		res.deferred = append(res.deferred, k-pre+i)
 	}
 	// Open boxes carried to the next line.

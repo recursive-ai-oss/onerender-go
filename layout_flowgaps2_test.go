@@ -136,3 +136,67 @@ func TestFormattingContextBesideFloatIgnoresFarMargin(t *testing.T) {
 		t.Fatalf("box at %v,%v, want 50,0", r.X, r.Y)
 	}
 }
+
+// A box that makes a formatting context and fits beside a float in a block
+// the margins collapsed through pulls the float down with its margin.
+func TestFormattingContextPullsAdjoiningFloat(t *testing.T) {
+	p := newTestPage(t, `<!DOCTYPE html><body style="margin:0"><div style="overflow:hidden;width:200px"><div style="width:300px;margin-top:50px"><div><div id=f style="float:left;width:200px;height:10px"></div></div><div id=b style="margin-top:190px;overflow:hidden;width:100px;height:10px"></div></div></div></body>`, 400, 400)
+	if r := rectOf(t, p, "f"); r.Y != 190 {
+		t.Fatalf("float at y=%v, want 190", r.Y)
+	}
+	p = newTestPage(t, `<!DOCTYPE html><body style="margin:0"><div style="overflow:hidden;width:200px"><div style="margin-top:190px"><div><div id=f style="float:left;width:100px;height:200px"></div></div><div id=b style="margin-top:-190px;overflow:hidden;width:100px;height:200px"></div></div></div></body>`, 400, 400)
+	if r := rectOf(t, p, "f"); r.Y != 0 {
+		t.Fatalf("float at y=%v, want 0", r.Y)
+	}
+}
+
+// When the box does not fit beside the float it stays below it and the float
+// keeps the position where the margins before it collapsed to.
+func TestFormattingContextBelowAdjoiningFloatLeavesIt(t *testing.T) {
+	p := newTestPage(t, `<!DOCTYPE html><body style="margin:0"><div style="overflow:hidden;width:200px"><div style="margin-top:50px"><div><div id=f style="float:left;width:150px;height:10px"></div></div><div id=b style="margin-top:20px;overflow:hidden;width:100px;height:10px"></div></div></div></body>`, 400, 400)
+	if r := rectOf(t, p, "f"); r.Y != 50 {
+		t.Fatalf("float at y=%v, want 50", r.Y)
+	}
+}
+
+// A negative margin shrinks the margin box that has to fit beside a float, so
+// a box pulled wider than its container by a negative margin still sits next
+// to the float below an earlier one.
+func TestNegativeMarginLetsFormattingContextFitBesideFloat(t *testing.T) {
+	p := newTestPage(t, `<!DOCTYPE html><body style="margin:0"><div style="width:50px;margin-left:50px"><div style="float:right;clear:right;width:25px;height:50px"></div><div style="overflow:hidden;height:50px;margin-left:-50px"></div><div style="float:right;clear:right;width:25px;height:50px"></div><div id=b style="overflow:hidden;height:50px;margin-left:-50px;width:75px"></div></div></body>`, 400, 400)
+	wantRect(t, p, "b", 0, 50, 75, 50)
+}
+
+// A float that lies outside the containing block does not push a wider float
+// down (CSS 2.2 section 9.5.1 rule 3).
+func TestFloatBesideForeignFloatOutsideContainingBlock(t *testing.T) {
+	p := newTestPage(t, `<!DOCTYPE html><body style="margin:0"><div style="float:left;width:500px;height:500px"><div style="float:right;width:50px;height:300px"></div><div style="margin-right:100px"><div id=f style="float:left;width:425px;height:10px"></div></div></div></body>`, 800, 800)
+	wantRect(t, p, "f", 0, 0, 425, 10)
+}
+
+// Floats that follow a float pushed below the line stay below it.
+func TestLaterFloatsFollowFloatPushedBelowLine(t *testing.T) {
+	p := newTestPage(t, `<!DOCTYPE html><body style="margin:0;width:100px;font-size:5px">H<div id=a style="width:100px;height:100px;float:left"></div><div id=b style="width:30px;height:30px;float:left"></div><div id=c style="width:30px;height:30px;float:right"></div></body>`, 800, 800)
+	if r := rectOf(t, p, "a"); r.Y != 5 {
+		t.Fatalf("a at y=%v, want 5", r.Y)
+	}
+	if r := rectOf(t, p, "b"); r.Y != 105 {
+		t.Fatalf("b at y=%v, want 105", r.Y)
+	}
+	if r := rectOf(t, p, "c"); r.Y != 105 {
+		t.Fatalf("c at y=%v, want 105", r.Y)
+	}
+}
+
+// The same pull happens when the block the float sits in holds only white
+// space, so its float was set by a line.
+func TestFormattingContextPullsFloatInBlankBlock(t *testing.T) {
+	p := newTestPage(t, `<!DOCTYPE html><body style="margin:0"> <div style="overflow:hidden;width:200px"> <div style="width:300px;margin-top:50px"> <div> <div id=f style="float:left;width:200px;height:10px"></div> </div> <div id=b style="margin-top:190px;overflow:hidden;width:100px;height:10px"></div> </div> </div></body>`, 400, 400)
+	if r := rectOf(t, p, "f"); r.Y != 190 {
+		t.Fatalf("float at y=%v, want 190", r.Y)
+	}
+	p = newTestPage(t, `<!DOCTYPE html><body style="margin:0"> <div style="overflow:hidden;width:200px"> <div style="margin-top:190px"> <div> <div id=f style="float:left;width:100px;height:200px"></div> </div> <div id=b style="margin-top:-190px;overflow:hidden;width:100px;height:200px"></div> </div> </div></body>`, 400, 400)
+	if r := rectOf(t, p, "f"); r.Y != 0 {
+		t.Fatalf("float at y=%v, want 0", r.Y)
+	}
+}
