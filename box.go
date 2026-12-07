@@ -78,6 +78,10 @@ type Box struct {
 	// it, made from replacedVSrc.
 	replacedV    *replacedInfo
 	replacedVSrc *replacedInfo
+	// replacedC is the natural size of a replaced box with size containment,
+	// made from replacedCSrc.
+	replacedC    *replacedInfo
+	replacedCSrc *replacedInfo
 	queued       bool
 	splitAfter   bool   // an inline box continued after a block it contains
 	control      bool   // a form control, which a grid stretches in its area like a non-replaced box
@@ -171,6 +175,9 @@ type replacedInfo struct {
 	hasW   bool
 	hasH   bool
 	broken bool
+	// pctW is the percentage of the containing block's width an embedded
+	// SVG document's width asks for when it has no absolute one.
+	pctW float64
 }
 
 // ensureBoxes brings the box tree in line with the styled tree.

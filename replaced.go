@@ -3,6 +3,7 @@ package onerender
 import (
 	"encoding/base64"
 	"math"
+	"strconv"
 
 	"recursiveai.org/go/oneimage"
 )
@@ -10,6 +11,42 @@ import (
 // loadReplaced reads the natural size of a replaced element (CSS Images 3
 // section 5; HTML Standard section 4.8.4 img).
 func (c *layoutCtx) replacedInfo(b *Box) *replacedInfo {
+	info := c.replacedInfoRaw(b)
+	if b.Style.Contain&ContainSize == 0 {
+		return info
+	}
+	// Size containment on a replaced element suppresses its natural size and
+	// aspect ratio: the natural size is zero, or what contain-intrinsic-size
+	// gives (CSS Containment 2 section 3.1).
+	w, h := b.Style.ContainIntrinsicW, b.Style.ContainIntrinsicH
+	if c.frame.Vertical() {
+		w, h = h, w
+	}
+	if b.replacedC == nil || b.replacedCSrc != info || b.replacedC.w != w || b.replacedC.h != h {
+		// The width and height attributes of an image still give it an
+		// aspect ratio (HTML Standard section 15.4.3).
+		ratio := 0.0
+		if b.Node != NoNode && c.p.tree.nodes[b.Node].tag == "img" {
+			aw, okw := c.p.tree.Attr(b.Node, "width")
+			ah, okh := c.p.tree.Attr(b.Node, "height")
+			if okw && okh {
+				fw, errw := strconv.ParseFloat(trimSpace(aw), 64)
+				fh, errh := strconv.ParseFloat(trimSpace(ah), 64)
+				if errw == nil && errh == nil && fw > 0 && fh > 0 && !math.IsInf(fw/fh, 0) {
+					ratio = fw / fh
+					if c.frame.Vertical() {
+						ratio = 1 / ratio
+					}
+				}
+			}
+		}
+		b.replacedC = &replacedInfo{w: w, h: h, hasW: true, hasH: true, ratio: ratio}
+		b.replacedCSrc = info
+	}
+	return b.replacedC
+}
+
+func (c *layoutCtx) replacedInfoRaw(b *Box) *replacedInfo {
 	if b.replaced == nil {
 		b.replaced = c.p.replacedInfoOf(b.Node)
 	}
@@ -239,6 +276,11 @@ func (c *layoutCtx) replacedSize(b *Box, e *edgeSet, cbW, cbH float64, cbHDef bo
 			w, h = nw, 150
 		case info.hasH:
 			w, h = 300, nh
+		case info.pctW > 0 && ratio == 0 && !info.broken && cbW >= 0:
+			// An embedded document asking for a percentage of the containing
+			// block's width, with no ratio to derive a height from, gets that
+			// width and the default object height (CSS 2.2 section 10.3.2).
+			w, h = math.Max((cbW-e.ml-e.mr)*info.pctW/100, 0), 150
 		default:
 			w, h = 0, 0
 			if ratio > 0 && !info.broken {

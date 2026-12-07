@@ -80,3 +80,47 @@ func TestLayoutContainmentMakesStackingContextWithoutBaseline(t *testing.T) {
 		t.Errorf("child fill %v is not painted after the box's own %v", s, d)
 	}
 }
+
+func TestSizeContainmentSuppressesReplacedNaturalSize(t *testing.T) {
+	// CSS Containment 2 section 3.1: a replaced element with size containment
+	// has no natural size; only padding and declared sizes give it one. The
+	// width and height attributes still give an aspect ratio.
+	png := `data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='60' height='60'/>`
+	p := newTestPage(t, `<style>body{margin:0}img{padding:50px;contain:size}</style><img id=a src="`+png+`"><br><img id=b src="`+png+`" width=60 height=60 style="width:100px;height:auto">`, 800, 600)
+	if r := rectOf(t, p, "a"); r.W != 100 || r.H != 100 {
+		t.Errorf("contained image is %vx%v, want 100x100", r.W, r.H)
+	}
+	if r := rectOf(t, p, "b"); r.W != 200 || r.H != 200 {
+		t.Errorf("image with attribute ratio is %vx%v, want 200x200", r.W, r.H)
+	}
+}
+
+func TestSizeContainmentIgnoredOnTableCells(t *testing.T) {
+	// CSS Containment 2 section 3.1: size containment has no effect on an
+	// internal table box, a cell included.
+	p := newTestPage(t, `<style>body{margin:0;font:20px/20px Ahem}td{contain:size;padding:0}</style><table><tr><td id=c>XXXX</td></table>`, 800, 600)
+	if r := rectOf(t, p, "c"); r.W < 40 {
+		t.Errorf("cell is %v wide, want its content's width", r.W)
+	}
+}
+
+func TestLayoutContainmentOverflowIsInkOnly(t *testing.T) {
+	// CSS Containment 2 section 3.3: overflow of a layout containment box that
+	// does not scroll is ink overflow, so it adds nothing to the scrollable
+	// overflow of the scroll container around it.
+	p := newTestPage(t, `<style>body{margin:0}#s{width:100px;height:100px;overflow:auto}#c{contain:layout;width:50px;height:50px}#o{width:300px;height:300px}</style><div id=s><div id=c><div id=o></div></div></div>`, 800, 600)
+	m, _ := p.ScrollMetrics(byID(t, p, "s"))
+	if m.ScrollWidth > 100 || m.ScrollHeight > 100 {
+		t.Errorf("scrollable overflow is %vx%v, want no more than the box's 100x100", m.ScrollWidth, m.ScrollHeight)
+	}
+}
+
+func TestObjectSvgWithoutSizeTakesContainingBlockWidth(t *testing.T) {
+	// An embedded SVG whose root has no width asks for 100% of the containing
+	// block's width, and gets the default object height (CSS 2.2 section 10.3.2).
+	svg := `data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg'><rect width='3' height='2'/></svg>`
+	p := newTestPage(t, `<style>body{margin:0}#w{width:150px}</style><div id=w><object id=o data="`+svg+`" type="image/svg+xml"></object></div>`, 800, 600)
+	if r := rectOf(t, p, "o"); r.W != 150 || r.H != 150 {
+		t.Errorf("object is %vx%v, want 150x150", r.W, r.H)
+	}
+}

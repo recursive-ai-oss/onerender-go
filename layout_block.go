@@ -473,6 +473,7 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 		ga     *gridAbs
 	}
 	var deferred []deferredPos
+	var unplaced []int // deferred boxes whose static position waits for this box's top edge
 
 	childDir := st.Direction
 	inlineMode := hasInlineContent(b) && !st.IsGridContainer()
@@ -640,6 +641,12 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 						}
 					}
 					deferred = append(deferred, deferredPos{box: ch, x: sx, y: cursor + strut.sum(), fixed: ch.Style.Position == PositionFixed, rtl: childDir == DirectionRTL})
+					if !byKnown && !ch.Style.OriginalInline && !ch.Style.Display.IsInlineLevel() {
+						// The margins still open above it settle later: its
+						// static position follows the top edge they give this box
+						// (CSS 2.2 section 10.6.4).
+						unplaced = append(unplaced, len(deferred)-1)
+					}
 				}
 				continue
 			}
@@ -701,6 +708,10 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 					by = out.topY
 				}
 				byKnown = true
+				for _, di := range unplaced {
+					deferred[di].y = by
+				}
+				unplaced = nil
 				originY = by
 				if !bfcRoot {
 					cy = by + e.bt + e.pt

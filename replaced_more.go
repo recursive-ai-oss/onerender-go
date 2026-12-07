@@ -123,6 +123,9 @@ func (p *Page) imageInfo(id NodeID) *replacedInfo {
 	// object size (CSS Images 3 section 5.1, CSS 2.2 section 10.3.2).
 	info.w, info.h = nat.w/density, nat.h/density
 	info.hasW, info.hasH, info.ratio = nat.hasW, nat.hasH, nat.ratio
+	if t.nodes[id].tag == "object" && !nat.hasW {
+		info.pctW = nat.pctW
+	}
 	return info
 }
 
