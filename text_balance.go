@@ -9,7 +9,9 @@ const balanceLines = 6
 // text-wrap-style: balance paragraph are broken, so that they keep the line
 // count greedy breaking gives but come out as even as that allows. It is 0
 // when the paragraph is a single line, longer than balanceLines, or shares its
-// lines with floats or tab stops (CSS Text 4 section 5.2).
+// lines with floats or tab stops (CSS Text 4 section 5.2). A line-clamped
+// block is left to greedy breaking: balancing applies to the lines the clamp
+// keeps, which the caller does not know.
 func (c *layoutCtx) balanceShrink(pa *para, st *Style, in inlineIn) float64 {
 	for k := range pa.atoms {
 		if a := &pa.atoms[k]; a.kind == aFloat || a.tabs {

@@ -1071,7 +1071,7 @@ func (c *layoutCtx) breakLines(b *Box, pa *para, in inlineIn, pf *para) inlineOu
 		out.lines = c.p.fpool.appendKid(out.lines, ff)
 	}
 	shrink := 0.0
-	if st.TextWrapBalance && !st.NoWrap && in.bfc != nil {
+	if st.TextWrapBalance && !st.NoWrap && in.bfc != nil && b.Style.LineClamp == 0 {
 		shrink = c.balanceShrink(pa, st, in)
 	}
 	for i < len(pa.atoms) {
