@@ -552,21 +552,33 @@ type Style struct {
 	// WebkitOwn is set when the box itself sets that keyword; only then does
 	// it move its block-level children (observed in browsers: a table inside
 	// a centred cell is centred, an image inside a table nested in it is not).
-	WebkitOwn            bool
-	TextAlignLast        TextAlign
-	TextJustifyNone      bool // text-justify: none turns justification off (inherited)
-	Collapse             WhiteSpaceCollapse
-	NoWrap               bool // text-wrap-mode: nowrap
-	OverflowWrap         OverflowWrap
-	WordBreak            WordBreak
-	LineBreakAnywhere    bool
-	LineBreak            LineBreak
-	Hyphens              Hyphens
-	TextTransform        TextTransform
-	TabSize              float64 // px per tab stop when TabSizeIsLength, else spaces
-	TabSizeIsLength      bool
-	VerticalAlign        VerticalAlign
-	TextOverflowEllipsis bool
+	WebkitOwn         bool
+	TextAlignLast     TextAlign
+	TextJustifyNone   bool // text-justify: none turns justification off (inherited)
+	Collapse          WhiteSpaceCollapse
+	NoWrap            bool // text-wrap-mode: nowrap
+	OverflowWrap      OverflowWrap
+	WordBreak         WordBreak
+	LineBreakAnywhere bool
+	LineBreak         LineBreak
+	Hyphens           Hyphens
+	// WordSpaceTransform replaces zero width spaces and <wbr> with a space
+	// (1) or an ideographic space (2); zero leaves them (CSS Text 4 section
+	// 2.2, inherited).
+	WordSpaceTransform uint8
+	// HyphenateChar is the string shown where a line breaks at a hyphenation
+	// opportunity (CSS Text 4 section 5.4, inherited). HyphenateCharAuto means
+	// the font's hyphen.
+	HyphenateChar     string
+	HyphenateCharAuto bool
+	TextTransform     TextTransform
+	// TextFullWidth and TextFullSizeKana are the full-width and
+	// full-size-kana parts of text-transform.
+	TextFullWidth, TextFullSizeKana bool
+	TabSize                         float64 // px per tab stop when TabSizeIsLength, else spaces
+	TabSizeIsLength                 bool
+	VerticalAlign                   VerticalAlign
+	TextOverflowEllipsis            bool
 
 	// Transform is the specified transform list text, "none" as "". Origin
 	// holds transform-origin.
@@ -675,14 +687,15 @@ func (s *Style) setInitial() {
 		MaxWidth: Length{Kind: LengthNone}, MaxHeight: Length{Kind: LengthNone},
 		Opacity: 1, FontSize: 16, FontWeight: 400, FontStretch: 100,
 		FontFamily: []string{"serif"}, LineHeightNormal: true,
-		Color:           Color{0, 0, 0, 1},
-		TabSize:         8,
-		Orphans:         2,
-		Widows:          2,
-		ObjectPosition:  [2]Length{PercentLength(50), PercentLength(50)},
-		TextAlign:       TextAlignStart,
-		TextAlignLast:   TextAlignAuto,
-		TransformOrigin: [2]Length{PercentLength(50), PercentLength(50)},
+		Color:             Color{0, 0, 0, 1},
+		TabSize:           8,
+		Orphans:           2,
+		Widows:            2,
+		ObjectPosition:    [2]Length{PercentLength(50), PercentLength(50)},
+		TextAlign:         TextAlignStart,
+		TextAlignLast:     TextAlignAuto,
+		HyphenateCharAuto: true,
+		TransformOrigin:   [2]Length{PercentLength(50), PercentLength(50)},
 	}
 	s.setFlexInitial()
 	s.Grid.JustifySelf, s.Grid.AlignSelf = Alignment{Kind: AlignAuto}, Alignment{Kind: AlignAuto}
@@ -733,7 +746,9 @@ func (s *Style) InheritFrom(p *Style) {
 	s.TextAlign, s.TextAlignLast, s.TextJustifyNone = p.TextAlign, p.TextAlignLast, p.TextJustifyNone
 	s.Collapse, s.NoWrap, s.OverflowWrap, s.WordBreak, s.LineBreakAnywhere = p.Collapse, p.NoWrap, p.OverflowWrap, p.WordBreak, p.LineBreakAnywhere
 	s.LineBreak = p.LineBreak
-	s.Hyphens, s.TextTransform, s.TabSize, s.TabSizeIsLength = p.Hyphens, p.TextTransform, p.TabSize, p.TabSizeIsLength
+	s.HyphenateChar, s.HyphenateCharAuto = p.HyphenateChar, p.HyphenateCharAuto
+	s.WordSpaceTransform = p.WordSpaceTransform
+	s.Hyphens, s.TextTransform, s.TextFullWidth, s.TextFullSizeKana, s.TabSize, s.TabSizeIsLength = p.Hyphens, p.TextTransform, p.TextFullWidth, p.TextFullSizeKana, p.TabSize, p.TabSizeIsLength
 	s.ListStylePosition, s.ListStyleType = p.ListStylePosition, p.ListStyleType
 	s.ListStyleImage, s.Quotes = p.ListStyleImage, p.Quotes
 	s.Orphans, s.Widows = p.Orphans, p.Widows
