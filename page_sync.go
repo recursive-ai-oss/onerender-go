@@ -49,6 +49,8 @@ func (p *Page) loadDocument(doc *onehtml.Document, opts ...onehtml.StyleOption) 
 	p.anim = nil
 	p.doc = doc
 	p.exch = docUsesExCh(doc)
+	p.quirks = doc.QuirksMode() == onehtml.Quirks
+	p.lineQuirk = doc.QuirksMode() != onehtml.NoQuirks
 	p.vpDep, p.vpStale = docViewportDependent(doc), false
 	p.invDep = len(opts) > 0 || docMayInvalidate(doc)
 	p.dropDep = docDropsMath(doc)

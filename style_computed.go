@@ -99,7 +99,9 @@ func parseComputedWith(st *Style, cs *onehtml.ComputedStyle, get func(string) st
 	for i, c := range cornerProps {
 		st.BorderRadius[i] = parseRadius(get(c))
 	}
-	if r, ok := parseRatio(get("aspect-ratio")); ok {
+	// A preferred aspect ratio does not apply to internal table boxes (CSS
+	// Sizing 4 section 5.1).
+	if r, ok := parseRatio(get("aspect-ratio")); ok && !isTableInternal(st.Display) {
 		st.AspectRatio = r
 	}
 	st.AspectAuto = hasPrefix(get("aspect-ratio"), "auto")

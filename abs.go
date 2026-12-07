@@ -154,12 +154,32 @@ func (c *layoutCtx) placeAbs(pd pendingPos, cbFrag *Fragment, cb Rect, cbDir Dir
 	fin.shrink = widthAuto && !both && st.Width.Kind != LengthStretch
 	fin.cbWIndef = false
 	// Vertical stretch.
-	if st.Height.Kind == LengthAuto && !tAuto && !bAuto && b.Kind != BoxReplaced {
+	if st.Height.Kind == LengthStretch && b.Kind != BoxReplaced {
+		// stretch fills the containing block between the insets that are set.
+		top := tv
+		if tAuto && bAuto {
+			top = staticY - cb.Y // the space starts at the static position
+		}
+		fixed := cbH - top - bv - e.mt - e.mb
+		fin.hasFixedH, fin.fixedH = true, math.Max(0, fixed)
+	} else if st.Height.Kind == LengthAuto && !tAuto && !bAuto && b.Kind != BoxReplaced {
 		fixed := cbH - tv - bv - e.mt - e.mb
 		if fixed < 0 {
 			fixed = 0
 		}
-		fin.hasFixedH, fin.fixedH = true, fixed
+		switch {
+		case st.AspectRatio <= 0:
+			fin.hasFixedH, fin.fixedH = true, fixed
+		case widthAuto && !both:
+			// Only the block axis stretches: the width follows from the
+			// preferred aspect ratio (CSS Position 3 section 5.3).
+			fin.hasFixedH, fin.fixedH = true, fixed
+			if st.Width.Kind == LengthAuto {
+				fin.hasFixedW = true
+				fin.fixedW = aspectWidth(st, math.Max(0, fixed-e.bpV()), &e) + e.bpH()
+			}
+		}
+		// With a width that is set or stretched, the ratio gives the height.
 	}
 	if b.Kind != BoxReplaced && widthAuto && both && st.Width.Kind == LengthAuto && b.Node != NoNode && c.p.tree.Tag(b.Node) == "button" {
 		// A button with both insets set stretches like a block, though its
@@ -174,6 +194,12 @@ func (c *layoutCtx) placeAbs(pd pendingPos, cbFrag *Fragment, cb Rect, cbDir Dir
 		// fill the space between them (CSS 2.2 section 10.3.7; Writing Modes 4
 		// section 7.3).
 		fin.hasFixedW, fin.fixedW = true, math.Max(availW-e.ml-e.mr, 0)
+		if st.AspectRatio > 0 && st.Height.Kind == LengthAuto && !fin.hasFixedH {
+			// The nested layout cannot tell the block size the ratio gives
+			// from the width it is handed, so it is handed that as well.
+			fin.hasFixedH = true
+			fin.fixedH = math.Max(0, contentFromAspect(st, math.Max(0, fin.fixedW-e.bpH()), &e)) + e.bpV()
+		}
 	}
 	if tAuto && bAuto && pd.sy.set && pd.sy.frac == 0.5 && b.Kind != BoxReplaced && b.Style.WritingMode.Vertical() != c.frame.Vertical() {
 		// The inline axis of a box in the other writing mode runs along the
@@ -182,6 +208,13 @@ func (c *layoutCtx) placeAbs(pd pendingPos, cbFrag *Fragment, cb Rect, cbDir Dir
 		// smaller side (observed in browsers).
 		mid := staticY + pd.sy.size/2 - cb.Y
 		fin.cbH = math.Max(0, 2*math.Min(mid, cbH-mid))
+	}
+	if b.Kind == BoxReplaced && st.Height.Kind == LengthStretch {
+		top := tv
+		if tAuto && bAuto {
+			top = staticY - cb.Y
+		}
+		fin.cbH = math.Max(0, cbH-top-bv-e.mt-e.mb)
 	}
 	var out blockOut
 	if b.Kind == BoxReplaced {

@@ -68,7 +68,7 @@ func TestOrthogonalPercentageMargins(t *testing.T) {
 // own, the maximum height of the scroll container above it limits the room
 // along the box's inline axis, so its text wraps into columns.
 func TestOrthogonalRoomFromScrollerMaxHeight(t *testing.T) {
-	p := newTestPage(t, `<body style="margin:0"><div style="max-height:160px;overflow:hidden;font:20px/1 Ahem"><div><div id=a style="writing-mode:vertical-rl">0 0 0 0 0 0 0 0</div></div></div></body>`, 800, 600)
+	p := newTestPage(t, `<!DOCTYPE html>`+`<body style="margin:0"><div style="max-height:160px;overflow:hidden;font:20px/1 Ahem"><div><div id=a style="writing-mode:vertical-rl">0 0 0 0 0 0 0 0</div></div></div></body>`, 800, 600)
 	if r := rectOf(t, p, "a"); r.H > 160 || r.H < 100 {
 		t.Errorf("a height %v, want it wrapped within 160", r.H)
 	}

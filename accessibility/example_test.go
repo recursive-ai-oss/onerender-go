@@ -40,7 +40,7 @@ func ExampleFromPage() {
 
 // FromHTML is the shortest route from markup to facts.
 func ExampleFromHTML() {
-	facts, err := accessibility.FromHTML(`<body style="margin:0"><div style="width:120px;height:30px;position:relative;background:#eee"></div>`, "",
+	facts, err := accessibility.FromHTML(`<!DOCTYPE html><body style="margin:0"><div style="width:120px;height:30px;position:relative;background:#eee"></div>`, "",
 		accessibility.Options{Page: onerender.Options{Width: 300, Height: 100}})
 	if err != nil {
 		panic(err)
