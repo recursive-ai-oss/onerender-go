@@ -996,6 +996,20 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 				}
 			}
 		}
+		if st.Height.Kind == LengthCalcSize && st.Height.basis != nil && !b.OutOfFlow {
+			// calc-size() on an automatic-height box: the content height is
+			// what size stands for (CSS Values 5 section 10.1).
+			switch st.Height.basis.Kind {
+			case LengthAuto, LengthMinContent, LengthMaxContent, LengthFitContent:
+				size := contentBottom - contentTop
+				if st.BoxSizing == BoxSizingBorder {
+					size += e.bpV()
+				}
+				v := contentFromSpecified(st.Height.calcSizeValue(size, in.cbH), st, e.bpV())
+				contentBottom = contentTop + clampSize(v, minH, maxH)
+				endStrut = marginStrut{}.add(e.mb)
+			}
+		}
 		if quirkFill && !isRoot && byKnown {
 			// A margin of the first child that collapsed into the body's
 			// own pushes it down, and the fill leaves room for it.

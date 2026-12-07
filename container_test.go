@@ -55,3 +55,16 @@ func TestContainerQueryAndUnitsFollowLayout(t *testing.T) {
 }
 
 func attrOf(p *Page, id NodeID, name string) string { v, _ := p.tree.Attr(id, name); return v }
+
+// A size container sizes without its content (size containment), so a unit
+// that measures it settles on the box's own size; and it is not a containing
+// block for absolutely positioned descendants (no layout containment).
+func TestSizeContainerIgnoresContentAndKeepsContainingBlock(t *testing.T) {
+	p := newTestPage(t, `<body style="margin:0"><div style="display:flex;flex-direction:column;width:100px">
+<div id=c style="aspect-ratio:1;container-type:size"><div id=i style="width:100%;height:100cqh"></div></div></div>
+<div style="position:relative;width:100px;height:100px"><div style="container-type:inline-size;height:0">
+<div id=a style="position:absolute;inset:0"></div></div></div>`, 800, 600)
+	wantRect(t, p, "c", 0, 0, 100, 100)
+	wantRect(t, p, "i", 0, 0, 100, 100)
+	wantRect(t, p, "a", 0, 100, 100, 100)
+}
