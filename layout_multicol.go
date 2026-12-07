@@ -220,7 +220,13 @@ type mcResult struct {
 // content top, rest the block size of the outer columns that follow (CSS
 // Multi-column 1 section 8; CSS Fragmentation 3 section 4: a fragmented box
 // takes the space left in its fragmentainer and carries on in the next).
-type mcHint struct{ first, rest float64 }
+type mcHint struct {
+	first, rest float64
+	// push says the container's first row is empty because its content
+	// cannot break and does not fit the room first: the container starts
+	// the next fragmentainer, which is not a change of the room.
+	push bool
+}
 
 // maxMulticolPasses bounds how often a container lays out its columns again
 // for the hints of nested containers, and maxMulticolRetries how many such
@@ -330,6 +336,12 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 			out.frag.absX, out.frag.absY = out.x, out.topY
 			res.kids = append(res.kids, out.frag)
 			res.any = true
+			if c.inCols > 0 {
+				// What a spanner of a container inside columns holds breaks
+				// across the outer columns like any block (CSS Multi-column 1
+				// section 8).
+				boxFrag.pagedRows = true
+			}
 			y = out.botY + out.endStrut.sum()
 			continue
 		}
@@ -485,9 +497,13 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 			if definite {
 				total = math.Max(avail-y, 0)
 			}
-			if rc, rh, ok := c.fragRows(fr, g.n, first, hint.rest, total, st.ColumnFill == ColumnFillAuto, h, len(cuts)); ok {
+			if rc, rh, ok := c.fragRows(fr, g.n, first, hint.rest, total, st.ColumnFill == ColumnFillAuto, h, len(cuts), !avoidsBreakBefore(b)); ok {
 				cuts, rowH, perRow = rc, rh, g.n
 				breakRows = true
+				if len(rh) > 1 && rh[0] == 0 && !hint.push {
+					hint.push = true
+					c.hints[b] = hint
+				}
 			}
 		}
 		if wrapRows {
@@ -641,7 +657,7 @@ func (c *layoutCtx) pageRows(fr *Fragmenter, n int, top, balanced float64, cols 
 	if room < 1 {
 		room = c.vh
 	}
-	return c.fragRows(fr, n, room, c.vh, math.Inf(1), false, balanced, cols)
+	return c.fragRows(fr, n, room, c.vh, math.Inf(1), false, balanced, cols, false)
 }
 
 // fragRows cuts the columns of a container into rows, one per fragmentainer
@@ -652,13 +668,27 @@ func (c *layoutCtx) pageRows(fr *Fragmenter, n int, top, balanced float64, cols 
 // columns overflow sideways. balanced is the height the columns come to
 // without rows and cols their number; ok is false when they fit the first
 // room as one row.
-func (c *layoutCtx) fragRows(fr *Fragmenter, n int, room, rest, total float64, fillAuto bool, balanced float64, cols int) (cuts []Cut, heights []float64, ok bool) {
+func (c *layoutCtx) fragRows(fr *Fragmenter, n int, room, rest, total float64, fillAuto bool, balanced float64, cols int, mayPush bool) (cuts []Cut, heights []float64, ok bool) {
 	if cols <= n && balanced <= room+fragEps {
 		return nil, nil, false
 	}
 	start, consumed := 0.0, 0.0
 	limit := maxFragmentainers/n - 1
 	for len(heights) < limit {
+		if mayPush && len(heights) == 0 && room < rest-fragEps && room < total-fragEps {
+			// Content that cannot break and does not fit what the first
+			// fragmentainer has left starts the next one instead, where it
+			// fits (CSS Fragmentation 3 section 4.4: avoid overflowing a
+			// fragmentainer when the next has room).
+			first := fr.sliceFrom(0, func(int) float64 { return room }, 2)
+			if len(first) >= 1 && (first[0].Overflow || first[0].Level >= BreakLevelAvoid) && first[0].End-first[0].Start <= rest+fragEps {
+				for range n {
+					cuts = append(cuts, Cut{})
+				}
+				heights = append(heights, 0)
+				room = rest
+			}
+		}
 		rh := math.Min(room, total-consumed)
 		last := total-consumed <= room+fragEps
 		all := fr.sliceFrom(start, func(int) float64 { return rh }, n+1)
@@ -766,6 +796,9 @@ func roomFor(n, root *Fragment, cuts []Cut, heightOf func(int) float64, old mcHi
 			j = k
 		}
 	}
+	if old.push && j > 0 && math.Abs(cuts[j].Start-ny) <= fragEps && cuts[j-1].Forced {
+		return old, true
+	}
 	if j > 0 && math.Abs(cuts[j].Start-ny) <= fragEps && !cuts[j-1].Forced &&
 		cuts[j-1].End <= ny+fragEps && cuts[j-1].End+fragEps < cuts[j-1].Start+heightOf(j-1) {
 		// The container did not fit the room left in the column before and
@@ -806,4 +839,26 @@ func flowReach(f *Fragment, maxDepth int) float64 {
 		}
 	}
 	return r
+}
+
+// avoidsBreakBefore reports whether the box asks that no column break fall
+// before it, by its own break-before or the break-after of the sibling above
+// (CSS Fragmentation 3 section 3.1).
+func avoidsBreakBefore(b *Box) bool {
+	if isAvoidBreak(b.Style.BreakBefore, FragmentColumns) {
+		return true
+	}
+	if p := b.Parent; p != nil {
+		var prev *Box
+		for _, ch := range p.Children {
+			if ch == b {
+				break
+			}
+			if ch.Style.Display != DisplayNone {
+				prev = ch
+			}
+		}
+		return prev != nil && isAvoidBreak(prev.Style.BreakAfter, FragmentColumns)
+	}
+	return false
 }

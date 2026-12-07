@@ -424,7 +424,7 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 				if c.Kind != FragColumn {
 					continue
 				}
-				if prev != nil && c.rowBreak && c.Y > prev.Y+fragEps {
+				if prev != nil && c.rowBreak && (c.Y > prev.Y+fragEps || prev.H <= 0) {
 					p := BreakPoint{End: y0 + prev.Y + prev.H, Start: y0 + c.Y, Forced: true}
 					if names != nil {
 						p.name = names(f.Box)
@@ -2274,10 +2274,17 @@ func sliceAbs(c *Fragment, parentH, top, cloneTop, fill float64, maxDepth, depth
 	if carry.col+1 == len(cs.cuts) {
 		hi = math.Inf(1) // what the last column holds runs on below it
 	}
-	if c.H <= 0 || end <= lo+fragEps && at < hi && cs.hasAbs(c, maxDepth-depth) {
+	// What hangs out of the box below its end carries on in the columns that
+	// follow, as it does for a box in the flow (CSS Fragmentation 3
+	// section 4.1, overflow).
+	over := at + subtreeReach(c, maxDepth-depth)
+	if carry.clipped {
+		over = math.Min(over, math.Max(carry.clip, at))
+	}
+	if c.H <= 0 || end <= lo+fragEps && at < hi && (cs.hasAbs(c, maxDepth-depth) || over > lo+fragEps) {
 		// A box with no extent, or one that ended in an earlier column,
 		// stands in each column that holds an absolutely positioned box
-		// below it.
+		// or overflow of it.
 		g := new(Fragment)
 		*g = *c
 		c.shared = true
@@ -2381,7 +2388,8 @@ func absReach(root *Fragment, cs *colSpace, maxDepth int) float64 {
 			if c.Box.Style.Position == PositionAbsolute {
 				at, end := absSpan(c, it.f.H, it.top, cs, it.inAbs)
 				if c.H > 0 {
-					reach = math.Max(reach, math.Min(end, math.Max(clip, at)))
+					over := math.Max(end, at+subtreeReach(c, maxDepth-it.depth))
+					reach = math.Max(reach, math.Min(over, math.Max(clip, at)))
 				}
 				stack = append(stack, item{c, at, true, it.depth + 1, clip})
 				continue
