@@ -55,6 +55,12 @@ func (c *layoutCtx) heightSpec(b *Box, e *edgeSet, in *flowIn) (h float64, ok bo
 		c.zeroPct++
 		return 0, true
 	}
+	if b.Style.Height.HasPercent() && !in.cbHDef {
+		// The percentage has no basis yet: a table cell around this box lays
+		// out again once its row gives it a height (CSS Tables 3 section
+		// 3.10.6).
+		c.zeroPct++
+	}
 	if h := c.p.ctlAutoH(b); h > 0 && b.Style.Height.Kind == LengthAuto {
 		return h, true // a control's own content height (HTML Standard section 15.5)
 	}
@@ -438,6 +444,7 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 	// A box with a preferred ratio takes the block size its ratio gives for a
 	// content keyword on the minimum height (CSS Sizing 4 section 5.1).
 	minContentH := (st.MinHeight.Kind == LengthMinContent || st.MinHeight.Kind == LengthMaxContent || st.MinHeight.Kind == LengthFitContent) && st.AspectRatio == 0
+	maxContentH := st.MaxHeight.Kind == LengthMinContent || st.MaxHeight.Kind == LengthMaxContent || st.MaxHeight.Kind == LengthFitContent
 
 	// Containing block of the children for percentage heights.
 	childCBH, childCBHDef := 0.0, false
@@ -570,6 +577,18 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 			probe := c.layoutFlex(b, flexIn{contentW: contentW, minH: minH, maxH: maxH, cbH: childCBH, cbHDef: childCBHDef, dir: childDir})
 			hSpec = math.Max(hSpec, probe.height)
 		}
+		if (minContentH || maxContentH) && hDef {
+			// A content keyword on the minimum or maximum height names the
+			// height the items give at an automatic height (CSS Sizing 3
+			// section 5.1).
+			probe := c.layoutFlex(b, flexIn{contentW: contentW, minH: minH, maxH: maxH, cbH: childCBH, cbHDef: childCBHDef, dir: childDir})
+			if minContentH {
+				hSpec = math.Max(hSpec, probe.height)
+			}
+			if maxContentH {
+				hSpec = math.Min(hSpec, probe.height)
+			}
+		}
 		fo := c.layoutFlex(b, flexIn{contentW: contentW, hDef: hDef, h: clampSize(hSpec, minH, maxH), minH: minH, maxH: maxH,
 			cbH: childCBH, cbHDef: childCBHDef, dir: childDir})
 		c.p.fpool.addKids(boxFrag, fo.kids)
@@ -598,6 +617,16 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 		if aspectH && hDef {
 			probe := c.layoutGrid(b, gridIn{contentW: contentW, minH: minH, maxH: maxH, dir: childDir})
 			gh = math.Max(gh, probe.height)
+		}
+		if (minContentH || maxContentH) && hDef {
+			// As for flex containers: the keyword names the content height.
+			probe := c.layoutGrid(b, gridIn{contentW: contentW, minH: minH, maxH: maxH, dir: childDir})
+			if minContentH {
+				gh = math.Max(gh, probe.height)
+			}
+			if maxContentH {
+				gh = math.Min(gh, probe.height)
+			}
 		}
 		go_ := c.layoutGrid(b, gridIn{contentW: contentW, hDef: ghDef, h: gh, minH: minH, maxH: maxH, dir: childDir})
 		c.p.fpool.addKids(boxFrag, go_.kids)

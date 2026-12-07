@@ -259,6 +259,12 @@ func (c *layoutCtx) inlineIntrinsic(b *Box) (min, max float64) {
 			max = math.Max(max+v, 0)
 		}
 	}
+	// Negative margins can make the widest line narrower than the widest
+	// chunk; the max-content size is never below the min-content size (CSS
+	// Sizing 3 section 4.1).
+	if max < min {
+		max = min
+	}
 	return
 }
 

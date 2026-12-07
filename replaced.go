@@ -130,6 +130,41 @@ func indexOf(s, sub string) int {
 }
 
 func (c *layoutCtx) replacedIntrinsicWidth(b *Box) float64 {
+	w := c.replacedIntrinsicWidthBase(b)
+	st := b.Style
+	info := c.replacedInfo(b)
+	sw, _ := c.p.replacedSpecified(b, c.frame.Vertical())
+	ratio := info.ratio
+	if st.AspectRatio > 0 && (ratio == 0 || !st.AspectAuto) {
+		ratio = st.AspectRatio
+	}
+	if ratio <= 0 || sw.Kind == LengthPx || c.frame.Vertical() {
+		return w
+	}
+	// A maximum or minimum height that resolves limits the width through the
+	// ratio (CSS Sizing 4 section 5.1).
+	bpV := edgeSetNoPercent(st).bpV()
+	limit := func(l Length) (float64, bool) {
+		switch {
+		case isFixedLength(l):
+			return contentFromSpecified(l.Resolve(0), st, bpV), true
+		case l.HasPercent():
+			if cbh, ok := c.definiteHeightAbove(b); ok {
+				return contentFromSpecified(l.Resolve(cbh), st, bpV), true
+			}
+		}
+		return 0, false
+	}
+	if v, ok := limit(st.MaxHeight); ok {
+		w = math.Min(w, v*ratio)
+	}
+	if v, ok := limit(st.MinHeight); ok {
+		w = math.Max(w, v*ratio)
+	}
+	return w
+}
+
+func (c *layoutCtx) replacedIntrinsicWidthBase(b *Box) float64 {
 	info := c.replacedInfo(b)
 	st := b.Style
 	w, h := c.p.replacedSpecified(b, c.frame.Vertical())
@@ -203,6 +238,9 @@ func (c *layoutCtx) replacedSize(b *Box, e *edgeSet, cbW, cbH float64, cbHDef bo
 		sw, hasW = math.Max(0, cbW-e.ml-e.mr-bpH), true
 	} else if v, ok := c.specifiedSizeW(swl, cbW, cbW >= 0); ok {
 		sw, hasW = contentFromSpecified(v, st, bpH), true
+	}
+	if shl.HasPercent() && !cbHDef {
+		c.zeroPct++ // a table cell around it lays out again at its final height
 	}
 	if shl.Kind == LengthStretch && cbHDef {
 		sh, hasH = math.Max(0, cbH-bpV), true
@@ -299,11 +337,13 @@ func (c *layoutCtx) replacedSize(b *Box, e *edgeSet, cbW, cbH float64, cbHDef bo
 	natH := func(l Length) (float64, bool) {
 		switch l.Kind {
 		case LengthMinContent, LengthMaxContent, LengthFitContent:
-			if info.hasH {
-				return info.h, true
-			}
+			// With a ratio the block size follows the used width (CSS
+			// Sizing 4 section 5.1: a size transferred through the ratio).
 			if ratio > 0 && w > 0 {
 				return toH(w), true
+			}
+			if info.hasH {
+				return info.h, true
 			}
 		}
 		return 0, false
@@ -414,9 +454,43 @@ func (c *layoutCtx) definiteHeightOf(p *Box, depth int) (float64, bool) {
 	}
 	st := p.Style
 	e := edgeSetNoPercent(st)
+	if pw := p.Parent; pw != nil && pw.Style != nil && (st.Padding[EdgeTop].HasPercent() || st.Padding[EdgeBottom].HasPercent()) {
+		// A percentage padding resolves against the containing block's
+		// width, which is known when the style sheet fixes it.
+		if w, ok := definiteWidthOf(pw); ok {
+			e = resolveEdges(st, w)
+		}
+	}
 	switch {
 	case st.Height.Kind == LengthPx || st.Height.Kind == LengthCalc && !st.Height.HasPercent():
 		return contentFromSpecified(st.Height.Resolve(0), st, e.bpV()), true
+	case st.Height.Kind == LengthAuto && st.AspectRatio > 0 && p.Kind != BoxReplaced && isFixedLength(st.Width):
+		// A width and a preferred ratio fix the height (CSS Sizing 4
+		// section 5.1), which percentages below can resolve against.
+		return contentFromAspect(st, contentFromSpecified(st.Width.Resolve(0), st, e.bpH()), &e), true
+	case p.OutOfFlow && st.Float == FloatNone && (st.Position == PositionAbsolute || st.Position == PositionFixed) && st.Height.Kind == LengthAuto &&
+		isFixedLength(st.Inset[EdgeTop]) && isFixedLength(st.Inset[EdgeBottom]):
+		// Both offsets given: the height fills what they leave in a
+		// containing block whose height is definite (CSS 2.2 section
+		// 10.6.4), which makes it definite itself.
+		cb := p.Parent
+		for cb != nil && cb.Style != nil && cb.Style.Position == PositionStatic {
+			cb = cb.Parent
+		}
+		if cb == nil || cb.Style == nil {
+			return 0, false
+		}
+		ch, ok := c.definiteHeightOf(cb, depth+1)
+		if !ok {
+			return 0, false
+		}
+		ce := edgeSetNoPercent(cb.Style)
+		h := ch + ce.pt + ce.pb - st.Inset[EdgeTop].Resolve(0) - st.Inset[EdgeBottom].Resolve(0) - e.mt - e.mb
+		return contentFromSpecified(h, st, e.bpV()), true
+	case st.Display == DisplayTableCell:
+		// A cell's height is resolved after its row; percentages below it
+		// have no basis while sizing (CSS Tables 3 section 3.10.2).
+		return 0, false
 	case st.Height.HasPercent() || st.Height.Kind == LengthAuto && p.Parent != nil:
 		// A block with an automatic height passes the question up: for an
 		// intrinsic width, a percentage looks for the nearest definite
@@ -435,4 +509,22 @@ func (c *layoutCtx) definiteHeightOf(p *Box, depth int) (float64, bool) {
 		return contentFromSpecified(st.Height.Resolve(up), st, e.bpV()), true
 	}
 	return 0, false
+}
+
+// isFixedLength reports whether l is a length that needs no percentage basis.
+func isFixedLength(l Length) bool {
+	return l.Kind == LengthPx || l.Kind == LengthCalc && !l.HasPercent()
+}
+
+// definiteWidthOf is the content width of block p when a length in its style
+// fixes it.
+func definiteWidthOf(p *Box) (float64, bool) {
+	if p == nil || p.Style == nil || p.Kind == BoxInline {
+		return 0, false
+	}
+	st := p.Style
+	if !isFixedLength(st.Width) {
+		return 0, false
+	}
+	return contentFromSpecified(st.Width.Resolve(0), st, edgeSetNoPercent(st).bpH()), true
 }
