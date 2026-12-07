@@ -90,3 +90,30 @@ func TestClearanceBelowAdjoiningFloatIgnoresLargeMargin(t *testing.T) {
 }
 
 func ok2(m map[string]float64, k string) bool { _, ok := m[k]; return ok }
+
+// The margin of an empty block that clears an adjoining float is absorbed by
+// the clearance, so the box that holds both ends at the float's bottom.
+func TestEmptyClearedBlockBesideAdjoiningFloat(t *testing.T) {
+	p := newTestPage(t, `<!DOCTYPE html><body style="margin:0"><div style="width:100px"><div style="height:20px"></div><div id=w style="margin-bottom:20px"><div style="float:left;height:60px"></div><div id=c style="clear:both;margin-top:20px"></div></div><div id=n style="height:20px"></div></div></body>`, 400, 400)
+	if w, n := rectOf(t, p, "w"), rectOf(t, p, "n"); w.H != 60 || n.Y != 100 {
+		t.Fatalf("container height %v and next at %v, want 60 and 100", w.H, n.Y)
+	}
+}
+
+// A block inside a relatively positioned inline box moves with it (CSS 2.2
+// section 9.4.3).
+func TestBlockInRelativeInlineMovesWithIt(t *testing.T) {
+	p := newTestPage(t, `<!DOCTYPE html><body style="margin:0;font:10px/10px sans-serif"><div><span style="position:relative;top:30px">a<div id=d style="height:10px">b</div>c</span></div></body>`, 200, 200)
+	if r := rectOf(t, p, "d"); r.Y != 40 {
+		t.Fatalf("block at y=%v, want 40 (line 10 plus offset 30)", r.Y)
+	}
+}
+
+// A float on an absolutely positioned box is ignored: its static position is
+// that of an unfloated box (CSS 2.2 section 9.7).
+func TestFloatIgnoredOnAbsoluteBox(t *testing.T) {
+	p := newTestPage(t, `<!DOCTYPE html><body style="margin:0"><div id=a style="position:absolute;float:right;width:50px;height:20px"></div></body>`, 400, 100)
+	if r := rectOf(t, p, "a"); r.X != 0 {
+		t.Fatalf("box at x=%v, want 0", r.X)
+	}
+}

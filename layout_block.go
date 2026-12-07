@@ -291,6 +291,9 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 	s0 := in.strut.add(mt)
 	topAdjoin := !bfcRoot && e.bt == 0 && e.pt == 0
 	var cleared, clearRule, absorb, negClear bool
+	// What clearance on an ancestor absorbed includes the margins of the
+	// first children that collapse with the ancestor's.
+	absorb = in.absorbTop && topAdjoin
 	by := 0.0
 	byKnown := false
 	if st.Clear != ClearNone {
@@ -330,9 +333,8 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 				hyp = in.y + c.chainStrut(b, s0, bw-e.bpH()).sum()
 			}
 			if adjFloat && fy > in.y+in.strut.sum()-1e-9 {
-				if hyp > fy {
-					negClear = true
-				}
+				// Clearance absorbs the margin whatever its size.
+				negClear = true
 				hyp = math.Min(hyp, fy-1e-9)
 			}
 			if fy > hyp || e.mt != 0 || true {
@@ -1130,6 +1132,15 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 		k.X = k.absX - originX
 		k.Y = k.absY - originY + centerDY
 		c.applyRelative(k, contentW)
+		if k.Kind == FragBox && k.Box != nil {
+			// A block inside inline boxes moves with each relatively
+			// positioned one (CSS 2.2 section 9.4.3).
+			for _, id := range k.Box.around {
+				if ist := c.p.tree.nodes[id].style; ist != nil && ist.Position == PositionRelative {
+					c.applyRelativeStyle(k, ist, contentW, c.relCBH(k))
+				}
+			}
+		}
 	}
 	if haveBase {
 		boxFrag.hasBase, boxFrag.baseline, boxFrag.lastBase = true, firstBase, lastBase
@@ -1467,7 +1478,12 @@ func (c *layoutCtx) applyRelativeH(f *Fragment, cbW, cbH float64) {
 	if f.Box == nil || f.Box.Style.Position != PositionRelative || (f.Kind != FragBox && f.Kind != FragInline) {
 		return
 	}
-	st := f.Box.Style
+	c.applyRelativeStyle(f, f.Box.Style, cbW, cbH)
+}
+
+// applyRelativeStyle shifts a fragment by the relative offsets of st, which
+// is its own style or that of an inline box the fragment sits inside.
+func (c *layoutCtx) applyRelativeStyle(f *Fragment, st *Style, cbW, cbH float64) {
 	dx, dy := 0.0, 0.0
 	l, r, t, bt := st.Inset[EdgeLeft], st.Inset[EdgeRight], st.Inset[EdgeTop], st.Inset[EdgeBottom]
 	// When both offsets are given, the start side wins: left in a
