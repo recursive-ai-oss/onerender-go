@@ -284,7 +284,7 @@ func (q *painter) paintDecor(node NodeID, st *Style, g *boxGeom, skipBG bool, cb
 	if len(ps.Backdrop) > 0 && node != q.rootFrag().Node {
 		l.DrawBackdropFilter(q.uid(node, partBackdrop, 0), g.bb, g.rb, ps.Backdrop)
 	}
-	poppable := q.pushCutShadowClip(node, g)
+	poppable := q.pushCutShadowClip(node, st, g)
 	for i := len(ps.BoxShadow) - 1; i >= 0; i-- {
 		if s := ps.BoxShadow[i]; !s.Inset {
 			l.DrawShadow(q.uid(node, partShadow, i), g.bb, g.rb, ShadowData{Color: s.Color, Offset: [2]float64{s.X, s.Y}, Blur: s.Blur, Spread: s.Spread})
@@ -307,8 +307,15 @@ func (q *painter) paintDecor(node NodeID, st *Style, g *boxGeom, skipBG bool, cb
 // pushCutShadowClip clips the outer shadows of a box cut by a column or page
 // so none reaches past the cut (CSS Backgrounds 3 section 7.1: a slice paints
 // as one box), and reports whether it pushed a clip.
-func (q *painter) pushCutShadowClip(node NodeID, g *boxGeom) bool {
+func (q *painter) pushCutShadowClip(node NodeID, st *Style, g *boxGeom) bool {
 	if !g.cutStart && !g.cutEnd {
+		return false
+	}
+	has := false
+	for _, s := range st.Paint.BoxShadow {
+		has = has || !s.Inset
+	}
+	if !has {
 		return false
 	}
 	const reach = 1 << 14
@@ -340,7 +347,7 @@ func (q *painter) pushCutShadowClip(node NodeID, g *boxGeom) bool {
 func (q *painter) paintShadows(node NodeID, st *Style, g *boxGeom) {
 	ps := &st.Paint
 	q.l.SetNode(node)
-	if q.pushCutShadowClip(node, g) {
+	if q.pushCutShadowClip(node, st, g) {
 		defer q.l.PopClip()
 	}
 	for i := len(ps.BoxShadow) - 1; i >= 0; i-- {
