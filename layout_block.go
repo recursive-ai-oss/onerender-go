@@ -429,7 +429,12 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 		// An automatic height under size containment is the height of an empty
 		// box (CSS Containment 2 section 3.1), or contain-intrinsic-height
 		// when one is set (CSS Sizing 4 section 5.2).
-		hSpec, hDef = st.ContainIntrinsicH, true
+		// The scrollbar gutters of a scroll container are part of the empty
+		// box (CSS Overflow 3 section 3.4).
+		hSpec, hDef = st.ContainIntrinsicH+room.bottom, true
+		if st.ContainIntrinsicH == 0 && st.IsGridContainer() && b.Kind == BoxBlock && !c.frame.Vertical() {
+			hSpec += c.emptyGridHeight(b, contentW)
+		}
 	}
 	aspectH := false
 	measuring := in.autoH && st.AspectRatio > 0
@@ -866,21 +871,21 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 		hasContent = true
 	}
 	if b.marker != nil {
-		// The marker sits before the first line's text, so a text indent
-		// moves it along with the text.
-		indent := 0.0
-		if inlineMode && !st.TextIndentHanging && st.TextIndent.IsLengthPercentage() {
-			indent = st.TextIndent.Resolve(contentW)
-		}
-		if mf := c.layoutOutsideMarker(b, cx0, contentW, indent, cy, originY+firstBase, haveBase); mf != nil {
+		// The marker sits outside the border edge of the list item, not at the
+		// start of its content and not where a text indent moves the first
+		// line (observed in browsers).
+		if mf := c.layoutOutsideMarker(b, cx0-e.bl-e.pl, contentW+e.bpH(), cy, originY+firstBase, haveBase); mf != nil {
 			c.p.fpool.addKidFirst(boxFrag, mf)
 		}
 	}
 
 	// Height.
 	heightAuto := !hDef
-	// A zero height collapses through like auto (CSS 2.2 section 8.3.1).
-	bottomAdjoin := !bfcRoot && e.bb == 0 && e.pb == 0 && (heightAuto || (hSpec == 0 && maxH >= 0)) && minH <= 0
+	// A zero height collapses through like auto (CSS 2.2 section 8.3.1). A
+	// non-zero min-height stops the last child's bottom margin from collapsing
+	// only when the box's own top margin collapsed with it, that is, when no
+	// in-flow content fixed the top edge (section 8.3.1, change c).
+	bottomAdjoin := !bfcRoot && e.bb == 0 && e.pb == 0 && (heightAuto || (hSpec == 0 && maxH >= 0)) && (minH <= 0 || byKnown)
 	through := false
 	var endStrut marginStrut
 	var contentBottom float64
@@ -942,7 +947,11 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 			endStrut = strut.add(e.mb)
 		} else {
 			contentBottom = cursor + strut.sum()
-			if !hasContent {
+			if !hasContent && !(bfcRoot && strut.sum() != 0) {
+				// A block formatting context root contains the margin of an
+				// empty child that collapsed through itself: its height runs
+				// to the bottom margin edge of the last child (CSS 2.2
+				// section 10.6.7).
 				contentBottom = contentTop
 			}
 			endStrut = marginStrut{}.add(e.mb)
@@ -961,9 +970,12 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 				minH = math.Max(minH0, qfill-e.bpV()-extra)
 			}
 		}
-		h := clampSize(contentBottom-contentTop+room.bottom, minH, maxH)
+		natural := contentBottom - contentTop + room.bottom
+		h := clampSize(natural, minH, maxH)
 		contentBottom = contentTop + h
-		if h > contentBottom-contentTop {
+		if h > natural+1e-9 {
+			// A min-height that makes the box taller keeps the last child's
+			// bottom margin inside it (CSS 2.2 section 8.3.1, change c).
 			endStrut = marginStrut{}.add(e.mb)
 		}
 	}
@@ -1120,8 +1132,17 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 		boxFrag.scr = makeScrollData(&c.p.fpool, boxFrag, &e, room, bars, ovx, ovy)
 	}
 
-	boxFrag.absX, boxFrag.absY = bx, by
-	out := blockOut{frag: boxFrag, x: bx, topY: by, botY: by + bh, endStrut: endStrut, through: through, cleared: cleared}
+	topY := by
+	if through && !c.frame.Vertical() {
+		// A box whose margins all collapse through it sits where the
+		// collapsed margin ends, so the boxes positioned inside it start
+		// where the next sibling will (observed in browsers).
+		if end := in.y + endStrut.sum(); end > topY {
+			topY = end
+		}
+	}
+	boxFrag.absX, boxFrag.absY = bx, topY
+	out := blockOut{frag: boxFrag, x: bx, topY: topY, botY: by + bh, endStrut: endStrut, through: through, cleared: cleared}
 	if !inlineMode && c.hasLastLine {
 		endY, endKind = c.lastLine, endLine
 	} else if !inlineMode && len(boxFrag.Children) == 0 && bh > 0 && !through {
@@ -1169,7 +1190,7 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 	if b.cache == nil {
 		b.cache = new(layoutCache)
 	}
-	*b.cache = layoutCache{valid: true, key: key, frag: boxFrag, dx: bx - in.cbX, dTop: by - in.y, dBot: by + bh - in.y, endStrut: endStrut, through: through, cleared: cleared, endKind: out.endKind, dEnd: out.endY - in.y, hFree: !hDef, hSpec: hDef && st.AspectRatio == 0, pctDep: c.indef != indefBefore, hUse: c.hUse != hUseBefore, zeroPct: c.zeroPct != zeroBefore, softPct: c.softPct != softBefore, pending: escaped}
+	*b.cache = layoutCache{valid: true, key: key, frag: boxFrag, dx: bx - in.cbX, dTop: topY - in.y, dBot: by + bh - in.y, endStrut: endStrut, through: through, cleared: cleared, endKind: out.endKind, dEnd: out.endY - in.y, hFree: !hDef, hSpec: hDef && st.AspectRatio == 0, pctDep: c.indef != indefBefore, hUse: c.hUse != hUseBefore, zeroPct: c.zeroPct != zeroBefore, softPct: c.softPct != softBefore, pending: escaped}
 	if !bfcRoot {
 		if floatsBefore == 0 && len(in.bfc.floats) > 0 {
 			b.cache.floats = append([]floatRec(nil), in.bfc.floats...)

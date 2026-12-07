@@ -551,6 +551,12 @@ func isBlankText(s string) bool {
 func (p *Page) buildChildren(a *Box) {
 	t := p.tree
 	a.marker = nil
+	if a.Style != nil && a.Style.ContentHidden && a.Style.Contain&ContainSize != 0 && a.Style.Display != DisplayInline {
+		// content-visibility: hidden skips the contents: nothing below the
+		// element is laid out, painted or hit (CSS Containment 2 section 4.1).
+		a.Children = nil
+		return
+	}
 	var out []*Box
 	var run []*Box
 	var open []*Box

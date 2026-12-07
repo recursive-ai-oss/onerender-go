@@ -523,6 +523,11 @@ func reResolveLengths(st *Style, cs *onehtml.ComputedStyle, styles *onehtml.Styl
 	redo("row-gap", &st.Flex.RowGap)
 	redo("column-gap", &st.Flex.ColumnGap)
 	redo("flex-basis", &st.Flex.Basis)
+	if st.VerticalAlign.Kind == VerticalAlignLength {
+		// A raised or lowered length in the font's ex or ch counts with the
+		// element's own font, not the cascade's estimate.
+		redo("vertical-align", &st.VerticalAlign.Length)
+	}
 }
 
 // hasExChUnit reports whether text holds a length in a font-measured unit

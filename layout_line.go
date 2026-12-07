@@ -16,6 +16,27 @@ type boxPiece struct {
 	hasOff  bool
 	valign  VerticalAlign
 	aligned int // 0 none, 1 top, 2 bottom
+	// segs are the stretches of the line the box occupies when bidi
+	// reordering has put text of other boxes between its parts (CSS 2.2
+	// section 9.10; UAX 9): one fragment each.
+	segs []boxSeg
+}
+
+// boxSeg is one visually contiguous stretch of an inline box on a line.
+type boxSeg struct {
+	x0, x1     float64
+	vis        int  // the wide-atom count at which the next atom still continues it
+	start, end bool // holds the box's own start or end edge
+}
+
+// edgeEv records what a box-edge or content atom adds to the inline boxes
+// that enclose it, so a second pass in visual order can cut each box into
+// its contiguous stretches.
+type edgeEv struct {
+	item       int
+	x0, x1     float64
+	ok         bool
+	start, end bool
 }
 
 // halfLeading splits the leading of a line-height around a font's content
@@ -326,6 +347,7 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		order2 = append(order2, idx)
 		return p
 	}
+	ev := zeroEv(&ls.ev, len(A))
 	note := func(boxItem int, x0, x1 float64) {
 		for idx := boxItem; idx >= 0; idx = pa.items[idx].parent {
 			p := getPiece(idx)
@@ -341,7 +363,20 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 			}
 		}
 	}
+	curK := 0
+	note0 := note
+	note = func(boxItem int, x0, x1 float64) {
+		note0(boxItem, x0, x1)
+		ev[curK].item, ev[curK].x0, ev[curK].x1, ev[curK].ok = boxItem, x0, x1, true
+		switch A[curK].kind {
+		case aOpen:
+			ev[curK].start = !A[curK].synth
+		case aClose:
+			ev[curK].end = !A[curK].synth
+		}
+	}
 	for k := range A {
+		curK = k
 		a := &A[k]
 		it := &pa.items[a.item]
 		switch a.kind {
@@ -382,6 +417,44 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		}
 	}
 	// carried boxes with no atoms still need no piece.
+
+	// Cut each box into the stretches that are visually contiguous: bidi
+	// reordering can leave text of other boxes between two parts of one box,
+	// and the box's edges and background belong to its own parts only.
+	vis := 0
+	for _, k := range order {
+		e := &ev[k]
+		if !e.ok {
+			continue
+		}
+		wide := w[k] > 0
+		n := 0
+		for idx := e.item; idx >= 0 && n < maxInlineNest; idx = pa.items[idx].parent {
+			n++
+			p := pieces[idx]
+			var sg *boxSeg
+			if m := len(p.segs); m > 0 && (p.segs[m-1].vis == vis || !wide) {
+				sg = &p.segs[m-1]
+				sg.x0, sg.x1 = math.Min(sg.x0, e.x0), math.Max(sg.x1, e.x1)
+			} else if wide || m == 0 {
+				p.segs = append(p.segs, boxSeg{x0: e.x0, x1: e.x1, vis: vis})
+				sg = &p.segs[m]
+			}
+			if sg == nil {
+				continue
+			}
+			if wide {
+				sg.vis = vis + 1
+			}
+			if idx == e.item {
+				sg.start = sg.start || e.start
+				sg.end = sg.end || e.end
+			}
+		}
+		if wide {
+			vis++
+		}
+	}
 
 	// Vertical metrics. Offsets are from the root baseline, y down.
 	rootA, rootD := leadingAD(strutM, lineHeightOf(st, strutM))
@@ -703,6 +776,7 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 	defer c.p.fpool.putKids(frags)
 	boxOrder := c.p.fpool.getInts()
 	defer func() { c.p.fpool.putInts(boxOrder) }()
+	var multi map[int][]*Fragment // boxes cut into several stretches, first stretch first
 	for _, idx := range order2 {
 		p := pieces[idx]
 		if !p.have {
@@ -714,26 +788,50 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		pt := bst.Padding[EdgeTop].Resolve(cbw)
 		pb := bst.Padding[EdgeBottom].Resolve(cbw)
 		bt, bb := borderUsed(bst, EdgeTop), borderUsed(bst, EdgeBottom)
-		f := c.p.fpool.newFrag()
-		f.Kind, f.Node, f.Box = FragInline, it.box.Node, it.box
-		if bst != it.box.Style && bst.Color != it.box.Style.Color {
-			f.lineSt = bst
+		segs := p.segs
+		if len(segs) < 2 {
+			segs = nil
 		}
-		f.absX = p.x0
-		f.W = math.Max(0, p.x1-p.x0)
-		ba, bd := p.m.ascent, p.m.descent
-		f.absY = baseY + p.off - ba - pt - bt
-		f.H = ba + bd + pt + pb + bt + bb
-		if !hasContent && f.W == 0 && pt+pb+bt+bb == 0 {
-			// An empty inline box on a line that makes no line box sits at the
-			// top of its container with no extent (observed in browsers).
-			f.absY, f.H = lineTop, 0
-		}
-		frags[idx] = f
-		boxOrder = append(boxOrder, idx)
-		if bstEnd := it.box; bstEnd != nil {
+		n := max(len(segs), 1)
+		for si := 0; si < n; si++ {
+			f := c.p.fpool.newFrag()
+			f.Kind, f.Node, f.Box = FragInline, it.box.Node, it.box
+			if bst != it.box.Style && bst.Color != it.box.Style.Color {
+				f.lineSt = bst
+			}
+			x0, x1 := p.x0, p.x1
+			if segs != nil {
+				x0, x1 = segs[si].x0, segs[si].x1
+				f.edgeOwn = edgeOwnSet
+				if segs[si].start {
+					f.edgeOwn |= edgeOwnStart
+				}
+				if segs[si].end {
+					f.edgeOwn |= edgeOwnEnd
+				}
+			}
+			f.absX = x0
+			f.W = math.Max(0, x1-x0)
+			ba, bd := p.m.ascent, p.m.descent
+			f.absY = baseY + p.off - ba - pt - bt
+			f.H = ba + bd + pt + pb + bt + bb
+			if !hasContent && f.W == 0 && pt+pb+bt+bb == 0 {
+				// An empty inline box on a line that makes no line box sits at the
+				// top of its container with no extent (observed in browsers).
+				f.absY, f.H = lineTop, 0
+			}
 			// The box goes on to a later line unless it closes on this one.
 			f.Continued = it.box.splitAfter || !closedHere[it.box]
+			if segs != nil {
+				if multi == nil {
+					multi = map[int][]*Fragment{}
+				}
+				multi[idx] = append(multi[idx], f)
+			}
+			if si == 0 {
+				frags[idx] = f
+				boxOrder = append(boxOrder, idx)
+			}
 		}
 	}
 	attach := func(boxItem int, f *Fragment) {
@@ -741,12 +839,21 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		if boxItem >= 0 {
 			if pf := frags[boxItem]; pf != nil {
 				parent = pf
+				if list := multi[boxItem]; list != nil {
+					parent = nearestStretch(list, f.absX)
+				}
 			}
 		}
 		f.parent = parent
 		c.p.fpool.addKid(parent, f)
 	}
 	for _, idx := range boxOrder {
+		if list := multi[idx]; list != nil {
+			for _, f := range list {
+				attach(pa.items[idx].parent, f)
+			}
+			continue
+		}
 		attach(pa.items[idx].parent, frags[idx])
 	}
 	// Leaves in visual order.
@@ -989,6 +1096,12 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 	}
 	slices.SortStableFunc(lineFrag.Children, byX)
 	for _, idx := range boxOrder {
+		if list := multi[idx]; list != nil {
+			for _, f := range list {
+				slices.SortStableFunc(f.Children, byX)
+			}
+			continue
+		}
 		slices.SortStableFunc(frags[idx].Children, byX)
 	}
 	// Convert absolute positions to relative ones, innermost first.
@@ -1247,15 +1360,25 @@ func (it *item) endMargin() float64 {
 const maxEdgeFixes = 256
 
 // placeBoxEdges puts the start and end edges (margin, border, padding) of
-// each inline box on the side its own direction names: the start edge on the
-// left of a left-to-right box and on the right of a right-to-left one, whatever
-// direction the text inside runs in (CSS Writing Modes 4 section 2.1; observed
-// in browsers). Bidi reordering alone puts them by the text's level, so a
-// right-to-left box around Latin text would keep its start edge on the left.
-// order is the visual order of the line's atoms and is rearranged in place
-// when the box's atoms are contiguous.
+// each inline box on the outer sides of the box's parts on the line: the
+// start edge at the left end of a left-to-right box and at the right end of a
+// right-to-left one, whatever direction the text inside runs in (CSS Writing
+// Modes 4 section 2.1; observed in browsers). When bidi reordering leaves
+// text of other boxes between the parts of one box, the edges go to the
+// visually first and last part (CSS 2.2 section 9.10). Bidi reordering alone
+// puts them by the text's level, so a right-to-left box around Latin text
+// would keep its start edge on the left. order is the visual order of the
+// line's atoms and is rearranged in place.
 func placeBoxEdges(pa *para, A []atom, order []int) {
+	bidi := pa.dirLevel() == 1
+	for k := range A {
+		if A[k].level != 0 {
+			bidi = true
+			break
+		}
+	}
 	fixes := 0
+	var done map[int]bool
 	for k := range A {
 		a := &A[k]
 		if a.kind != aOpen && a.kind != aClose {
@@ -1277,12 +1400,19 @@ func placeBoxEdges(pa *para, A []atom, order []int) {
 		if a.kind == aClose {
 			actualRight, wantRight = !actualRight, !rtlBox
 		}
-		if actualRight == wantRight {
+		if actualRight == wantRight && !bidi {
+			continue
+		}
+		if done[box] {
 			continue
 		}
 		if fixes++; fixes > maxEdgeFixes {
 			return
 		}
+		if done == nil {
+			done = map[int]bool{}
+		}
+		done[box] = true
 		// The box's atoms are those whose innermost box is it or nested in it.
 		inBox := func(j int) bool {
 			b := A[j].item
@@ -1297,46 +1427,82 @@ func placeBoxEdges(pa *para, A []atom, order []int) {
 			}
 			return false
 		}
-		lo, hi, n := -1, -1, 0
-		for pos, j := range order {
-			if inBox(j) {
-				if lo < 0 {
-					lo = pos
-				}
-				hi = pos
-				n++
-			}
-		}
-		if n == 0 || hi-lo+1 != n {
-			continue
-		}
 		open, closeAt := -1, -1
-		rest := make([]int, 0, n)
-		for _, j := range order[lo : hi+1] {
+		first, last := -1, -1 // positions of the first and last atom that is not an edge of the box
+		n := 0
+		for pos, j := range order {
+			if !inBox(j) {
+				continue
+			}
 			switch {
 			case A[j].kind == aOpen && A[j].item == box:
 				open = j
 			case A[j].kind == aClose && pa.items[A[j].item].parent == box:
 				closeAt = j
 			default:
-				rest = append(rest, j)
+				if first < 0 {
+					first = pos
+				}
+				last = pos
 			}
+			n++
+		}
+		if open < 0 && closeAt < 0 {
+			continue
 		}
 		left, right := open, closeAt
 		if rtlBox {
 			left, right = closeAt, open
 		}
-		// Write the box's own edges back around its contents, in place.
-		pos := lo
-		if left >= 0 {
-			order[pos] = left
-			pos++
+		if first < 0 {
+			// Nothing but the edges: they sit together, start side first.
+			at := -1
+			for pos, j := range order {
+				if j == open || j == closeAt {
+					if at < 0 {
+						at = pos
+					}
+				}
+			}
+			if at >= 0 && at+1 < len(order) && (order[at] == open || order[at] == closeAt) {
+				if left >= 0 && right >= 0 && order[at+1] == right {
+					order[at], order[at+1] = left, right
+				}
+			}
+			continue
 		}
-		pos += copy(order[pos:], rest)
-		if right >= 0 {
-			order[pos] = right
+		out := make([]int, 0, len(order))
+		for pos, j := range order {
+			if j == left || j == right {
+				continue
+			}
+			if pos == first && left >= 0 {
+				out = append(out, left)
+			}
+			out = append(out, j)
+			if pos == last && right >= 0 {
+				out = append(out, right)
+			}
+		}
+		copy(order, out)
+	}
+}
+
+// nearestStretch picks the stretch of a split inline box that holds x.
+func nearestStretch(list []*Fragment, x float64) *Fragment {
+	best, bd := list[0], math.Inf(1)
+	for _, f := range list {
+		d := 0.0
+		if x < f.absX {
+			d = f.absX - x
+		} else if x > f.absX+f.W {
+			d = x - f.absX - f.W
+		}
+		if d < bd {
+			best, bd = f, d
 		}
 	}
+	return best
 }
 
 // maxInlineNest stops a walk up the chain of enclosing inline boxes.

@@ -926,6 +926,64 @@ type shapeEntry struct {
 	runs  []shapedRun
 }
 
+// mirrorForLTRScript returns text with its paired characters (brackets and the
+// like) replaced by their mirror images when the text is set right to left
+// but is written in a script that reads left to right, as under
+// unicode-bidi: bidi-override. The shaper mirrors only the text of
+// right-to-left scripts and of no script at all, so for Latin text set
+// backwards the substitution is made here (UAX 9 rule L4). A mirror image
+// that takes more bytes than the character keeps the original, so cluster
+// offsets stay the same.
+func mirrorForLTRScript(text string) string {
+	// The first letter names the script, as the shaper picks it.
+	ltr := false
+	for _, r := range text {
+		if r < 0x80 {
+			if r|0x20 >= 'a' && r|0x20 <= 'z' {
+				ltr = true
+				break
+			}
+			continue
+		}
+		if isRTLNativeRune(r) {
+			return text
+		}
+		if unicode.IsLetter(r) {
+			ltr = true
+			break
+		}
+	}
+	if !ltr {
+		return text
+	}
+	var out []byte
+	for i, r := range text {
+		m, ok := onefont.BidiMirror(r)
+		if !ok || utf8.RuneLen(m) != utf8.RuneLen(r) {
+			continue
+		}
+		if out == nil {
+			out = []byte(text)
+		}
+		utf8.EncodeRune(out[i:], m)
+	}
+	if out == nil {
+		return text
+	}
+	return string(out)
+}
+
+// isRTLNativeRune reports whether r belongs to a script that reads right to
+// left.
+func isRTLNativeRune(r rune) bool {
+	switch {
+	case r >= 0x0590 && r <= 0x08FF, r >= 0xFB1D && r <= 0xFDFF, r >= 0xFE70 && r <= 0xFEFF,
+		r >= 0x10800 && r <= 0x10FFF, r >= 0x1E800 && r <= 0x1EFFF:
+		return true
+	}
+	return false
+}
+
 const maxShapeMemoGlyphs = 1 << 16
 
 // shapeChain shapes text with the chain (or with one font of it) and calls
@@ -934,6 +992,9 @@ const maxShapeMemoGlyphs = 1 << 16
 // same whenever the chain, text, direction and features are.
 func (c *layoutCtx) shapeChain(chain *fontChain, font int, ch *onefont.FallbackChain, text string, rtl bool, feats []onefont.Feature, ranges []onefont.FeatureRange, emit func(start, end, fidx int, gl []onefont.GlyphInfo)) {
 	ts := c.ts
+	if rtl {
+		text = mirrorForLTRScript(text)
+	}
 	memo := len(ranges) == 0 && len(text) <= 512
 	var key shapeKey
 	if memo {
@@ -1039,7 +1100,7 @@ func (c *layoutCtx) spacePiece(p *piece, ps []byte, st *Style) {
 			// A preserved line break and the character before it end a
 			// line, where no spacing is added (section 8.2).
 			r, _ := utf8.DecodeRune(ps[min(int(cl), len(ps)):])
-			if !isCursive(r) && r != '\n' {
+			if !isCursive(r) && r != '\n' && !isBidiControlRune(r) {
 				p.adv[i] += st.LetterSpacing
 			}
 		}

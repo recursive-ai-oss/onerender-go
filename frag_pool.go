@@ -471,6 +471,7 @@ func (pl *fragPool) appendKid(s []*Fragment, k *Fragment) []*Fragment {
 type lineScratch struct {
 	w, xs, atomTop, alignedH         []float64
 	trimSp, hangSp, order, atomAlign []int
+	ev                               []edgeEv
 }
 
 func (pl *fragPool) getLine() *lineScratch {
@@ -492,6 +493,16 @@ func (pl *fragPool) putLine(s *lineScratch) {
 func zeroF(buf *[]float64, n int) []float64 {
 	if cap(*buf) < n {
 		*buf = make([]float64, n, n+n/2+8)
+	}
+	s := (*buf)[:n]
+	clear(s)
+	return s
+}
+
+// zeroEv is zeroF for edge events.
+func zeroEv(buf *[]edgeEv, n int) []edgeEv {
+	if cap(*buf) < n {
+		*buf = make([]edgeEv, n, n+n/2+8)
 	}
 	s := (*buf)[:n]
 	clear(s)

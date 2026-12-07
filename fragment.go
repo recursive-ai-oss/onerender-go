@@ -34,6 +34,10 @@ type Fragment struct {
 	// this one: it carries on from a column or page break, so its start
 	// has no border or padding (box-decoration-break: slice).
 	Resumed bool
+	// edgeOwn says which logical edges of an inline box a fragment holds when
+	// bidi reordering cut the box into several stretches on one line (zero
+	// otherwise: the box's pieces then follow their order across lines).
+	edgeOwn uint8
 	// Runs holds the shaped glyphs of a text fragment, one run per font.
 	Runs []*GlyphRun
 
@@ -296,3 +300,10 @@ func (f *bfcState) place(side Float, w, h, y, cbL, cbR float64) (x, py float64) 
 	}
 	return r - w, y
 }
+
+// Bits of [Fragment.edgeOwn].
+const (
+	edgeOwnSet   = 1 << 0 // the stretch is one of several on its line
+	edgeOwnStart = 1 << 1 // holds the box's start edge
+	edgeOwnEnd   = 1 << 2 // holds the box's end edge
+)

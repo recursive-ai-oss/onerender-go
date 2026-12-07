@@ -221,18 +221,29 @@ func (q *painter) paintInlineBox(op *paintOp) {
 	// the last the end edge (box-decoration-break: slice). The corners of a
 	// removed edge are square before the radii are scaled to the piece, as if
 	// the box had been written without them.
-	if !st.BoxDecorationClone && (!op.first || !op.last) {
+	first, last := op.first, op.last
+	if f.edgeOwn&edgeOwnSet != 0 {
+		// Bidi reordering cut the box on this line: the edges belong to the
+		// stretches that hold the box's logical start and end (CSS 2.2
+		// section 9.10).
+		first, last = f.edgeOwn&edgeOwnStart != 0, f.edgeOwn&edgeOwnEnd != 0
+	}
+	if !st.BoxDecorationClone && (!first || !last) {
 		is, ie := inlineEdges(st.WritingMode)
+		if is == EdgeLeft && st.Direction == DirectionRTL {
+			// The start of a right-to-left box is its right side.
+			is, ie = ie, is
+		}
 		var r Radii
 		for i := 0; i < 4; i++ {
 			r[2*i] = st.BorderRadius[i][0].Resolve(f.W)
 			r[2*i+1] = st.BorderRadius[i][1].Resolve(f.H)
 		}
-		if !op.first {
+		if !first {
 			g.bw[is] = 0
 			zeroEdgeCorners(&r, is)
 		}
-		if !op.last {
+		if !last {
 			g.bw[ie] = 0
 			zeroEdgeCorners(&r, ie)
 		}

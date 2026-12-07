@@ -1003,6 +1003,7 @@ func (ax *gridAxis) absEdges(s, e GridLine) (l0 int, ok0 bool, l1 int, ok1 bool)
 // max-content constraints).
 func (c *layoutCtx) gridIntrinsic(b *Box) (min, max float64) {
 	st := b.Style
+	contained := st.Contain&(ContainSize|ContainInlineSize) != 0
 	e := edgeSetNoPercent(st)
 	lo, hi := 0.0, math.Inf(1)
 	// A min-width or max-width in intrinsic keywords (a fieldset's UA
@@ -1023,6 +1024,12 @@ func (c *layoutCtx) gridIntrinsic(b *Box) (min, max float64) {
 	}
 	for k, mode := range [2]int{sizeMinContent, sizeMaxContent} {
 		g := c.newGridRun(b)
+		if contained {
+			// Size containment sizes the grid as if it had no items: the
+			// tracks it declares are all it has (CSS Containment 2 section
+			// 3.1).
+			g.items, g.abs = nil, nil
+		}
 		g.setup(availFor(false, 0, lo, hi), availInfo{})
 		w := g.sizeColumns(0, false, mode)
 		if k == 0 {
@@ -1032,4 +1039,18 @@ func (c *layoutCtx) gridIntrinsic(b *Box) (min, max float64) {
 		}
 	}
 	return
+}
+
+// emptyGridHeight is the content height of a grid container laid out as if
+// it had no items, which is what size containment gives it: its declared row
+// tracks and gaps (CSS Containment 2 section 3.1).
+func (c *layoutCtx) emptyGridHeight(b *Box, contentW float64) float64 {
+	g := c.newGridRun(b)
+	g.items, g.abs = nil, nil
+	g.in = gridIn{contentW: contentW}
+	g.colW = contentW
+	g.setup(availFor(true, contentW, 0, math.Inf(1)), availFor(false, 0, 0, math.Inf(1)))
+	g.sizeColumns(contentW, true, sizeDefinite)
+	g.afterCols()
+	return g.sizeRows(gridIn{contentW: contentW, minH: 0, maxH: math.Inf(1)})
 }

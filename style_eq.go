@@ -343,7 +343,7 @@ func eqStyle(a, b *Style) bool {
 	if a.ClipPath != b.ClipPath {
 		return false
 	}
-	if a.Contain != b.Contain {
+	if a.Contain != b.Contain || a.ContentHidden != b.ContentHidden {
 		return false
 	}
 	if a.ContainIntrinsicW != b.ContainIntrinsicW {

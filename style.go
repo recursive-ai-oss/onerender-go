@@ -599,6 +599,8 @@ type Style struct {
 	SVGOverflowShown bool
 	ClipPath         string
 	Contain          Containment
+	// ContentHidden is content-visibility: hidden, whose contents make no boxes.
+	ContentHidden bool
 	// ContainIntrinsicW and ContainIntrinsicH are the lengths of
 	// contain-intrinsic-width and -height in px, the size a box with size
 	// containment has in place of its content's (zero for none).
