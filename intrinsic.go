@@ -95,7 +95,15 @@ func (c *layoutCtx) intrinsicBox(b *Box) (min, max float64) {
 	if st := b.Style; st.AspectRatio > 0 && b.Kind != BoxReplaced && !isTableBox(b) {
 		rawMin, rawMax = min, max
 		rmin := min
-		min, max = c.ratioContribution(b, min, max, true)
+		if _, ok := c.ratioLength(b, st.Height); ok && isCalcSizeAuto(st.MinWidth) {
+			// calc-size(auto, ...) replaces the content-based automatic
+			// minimum, so the content width does not hold the box open; the
+			// minimum is applied from the style afterwards (CSS Values 5
+			// section 10.1).
+			min, max = c.ratioContribution(b, 0, 0, true)
+		} else {
+			min, max = c.ratioContribution(b, min, max, true)
+		}
 		if isScrollContainer(st) {
 			// A scroll container has no content-based minimum, and the
 			// size its ratio transfers is not a minimum either.

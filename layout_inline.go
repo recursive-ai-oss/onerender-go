@@ -358,6 +358,9 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 			start := len(pa.ps)
 			pa.ps = append(pa.ps, '\n')
 			prevSpace = true
+			// A forced break ends the word before it for capitalize (CSS Text 3
+			// section 2.1).
+			prevLetter = false
 			letterPending = false
 			pa.items = append(pa.items, item{kind: itBreak, box: ch, st: styleOf(ch.Style), s: start, e: len(pa.ps), parent: parentItem()})
 		case ch.Kind == BoxInline || emptyRubyBox(ch):

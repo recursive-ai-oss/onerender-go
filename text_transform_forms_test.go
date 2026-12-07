@@ -66,3 +66,25 @@ func TestFullWidthLeavesCollapsedSpacesAlone(t *testing.T) {
 		t.Errorf("collapsed spaces give %v wide, one ideographic space gives %v", a, b)
 	}
 }
+
+// The marker of a list item does not inherit the item's text-transform (CSS
+// Lists 3 section 3.1.2); an author rule on ::marker still applies.
+func TestMarkerIgnoresListItemTextTransform(t *testing.T) {
+	p := newTestPage(t, `<style>li{text-transform:uppercase;list-style-position:inside}#b::marker{text-transform:uppercase}</style><ol><li id=a style="list-style-type:lower-roman">x</li><li id=b style="list-style-type:lower-roman">x</li></ol>`, 800, 600)
+	var words [2]string
+	for i, id := range []string{"a", "b"} {
+		v, _ := p.ResolvedValue(byID(t, p, id), "::marker", "text-transform")
+		words[i] = v
+	}
+	if words[0] != "none" || words[1] != "uppercase" {
+		t.Errorf("marker text-transform = %q and %q, want none and uppercase", words[0], words[1])
+	}
+}
+
+// capitalize starts a new word after a forced line break.
+func TestCapitalizeAfterLineBreak(t *testing.T) {
+	p := newTestPage(t, `<body style="margin:0;font:20px/1 Arial"><div id=a style="width:max-content;text-transform:capitalize">i<br>mm</div><div id=b style="width:max-content">I<br>Mm</div>`, 800, 600)
+	if a, b := rectOf(t, p, "a").W, rectOf(t, p, "b").W; !near(a, b) {
+		t.Errorf("capitalized text is %v wide, the same text typed capitalized %v", a, b)
+	}
+}

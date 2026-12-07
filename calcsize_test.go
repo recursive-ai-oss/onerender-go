@@ -81,7 +81,7 @@ func TestCalcSizeAutoMinimumWithRatio(t *testing.T) {
 	p := newTestPage(t, `<body style="margin:0">
 <div id=h style="aspect-ratio:2/1;width:100px;min-height:calc-size(auto, size - 50px)"><div style="height:150px"></div></div>
 <div id=w style="aspect-ratio:1/2;height:100px;min-width:calc-size(auto, size - 50px)"><div style="width:150px"></div></div>
-<div style="width:fit-content"><div id=f style="aspect-ratio:1/2;height:100px;min-width:calc-size(auto, size - 50px)"><div style="width:150px"></div></div></div>
+<div id=p style="width:fit-content"><div id=f style="aspect-ratio:1/2;height:100px;min-width:calc-size(auto, size - 50px)"><div style="width:150px"></div></div></div>
 </body>`, 800, 600)
 	if r := rectOf(t, p, "h"); !near(r.W, 100) || !near(r.H, 100) {
 		t.Errorf("min-height box = %v, want 100 x 100", r)
@@ -91,6 +91,9 @@ func TestCalcSizeAutoMinimumWithRatio(t *testing.T) {
 	}
 	if r := rectOf(t, p, "f"); !near(r.W, 100) || !near(r.H, 100) {
 		t.Errorf("min-width box in fit-content = %v, want 100 x 100", r)
+	}
+	if r := rectOf(t, p, "p"); !near(r.W, 100) {
+		t.Errorf("fit-content parent is %v wide, want 100", r.W)
 	}
 }
 
