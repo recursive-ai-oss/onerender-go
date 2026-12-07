@@ -483,8 +483,15 @@ func (g *gridRun) placeItems(items []*gItem) {
 			if !it.def[a] {
 				continue
 			}
-			it.pos[a] = min(max(it.pos[a], 1), n)
-			it.span[a] = min(it.span[a], n+1-it.pos[a])
+			// Both lines are clamped; an item left without a track takes the
+			// nearest one.
+			start := min(max(it.pos[a], 1), n+1)
+			end := min(max(it.pos[a]+it.span[a], 1), n+1)
+			if end <= start {
+				start = min(start, n)
+				end = start + 1
+			}
+			it.pos[a], it.span[a] = start, end-start
 		}
 	}
 	// Lines below the explicit grid make implicit tracks before it.
