@@ -132,34 +132,34 @@ It prints `before: b` and `after: a b` (`ExamplePage_Update` in the root package
 
 ## Parity with the reference library
 
-onerender is written for Go from the specifications. It is judged by an internal conformance suite, a language-neutral set of cases with Chrome-derived expectations that the reference .NET library ([onerender-csharp](https://github.com/recursive-ai-oss/onerender-csharp)) is judged by too. onerender passes every case the reference library passes, measured against RecursiveAI.OneRender 1.7.0-preview.10. The table lists, per suite, the cases the reference passes, how many of them onerender passes, and onerender's deviations on those cases, which is 0 in every suite.
+onerender is written for Go from the specifications. It is judged by an internal conformance suite, a language-neutral set of cases with Chrome-derived expectations that the reference .NET library ([onerender-csharp](https://github.com/recursive-ai-oss/onerender-csharp)) is judged by too. Measured against RecursiveAI.OneRender 1.7.0, the reference passes 3,248 of the suite's cases and onerender passes 3,219 of those. The other 29 are recorded deviations, none a failure: the table lists, per suite, the cases the reference passes, how many of them onerender passes, and onerender's deviations on them. Cases the reference does not pass are not counted.
 
 | Suite | Reference passes | onerender passes them | onerender deviations on them |
 |---|--:|--:|--:|
-| accessibility | 15 | 15 | 0 |
-| animation | 94 | 94 | 0 |
+| accessibility | 16 | 16 | 0 |
+| animation | 97 | 97 | 0 |
 | builder | 72 | 72 | 0 |
 | displaylist | 46 | 46 | 0 |
 | events | 87 | 87 | 0 |
-| flex | 79 | 79 | 0 |
-| fonts | 2 | 2 | 0 |
-| forms | 148 | 148 | 0 |
+| flex | 80 | 80 | 0 |
+| fonts | 5 | 5 | 0 |
+| forms | 157 | 156 | 1 |
 | grid | 70 | 70 | 0 |
-| hit | 36 | 36 | 0 |
+| hit | 37 | 37 | 0 |
 | interaction | 44 | 44 | 0 |
-| layout | 270 | 270 | 0 |
+| layout | 291 | 291 | 0 |
 | mutation | 28 | 28 | 0 |
-| paged | 354 | 354 | 0 |
+| paged | 392 | 392 | 0 |
 | paint | 86 | 86 | 0 |
-| pdf | 106 | 106 | 0 |
-| raster | 747 | 747 | 0 |
+| pdf | 111 | 111 | 0 |
+| raster | 887 | 866 | 21 |
 | safety | 276 | 276 | 0 |
-| style | 184 | 184 | 0 |
-| tables | 165 | 165 | 0 |
-| text | 85 | 85 | 0 |
-| **Total** | **2994** | **2994** | **0** |
+| style | 199 | 192 | 7 |
+| tables | 172 | 172 | 0 |
+| text | 95 | 95 | 0 |
+| **Total** | **3248** | **3219** | **29** |
 
-The rows are counted from the suite's results for both libraries at each release.
+Nineteen of the 29 are recorded as waiting on the style layer: container queries, `@supports`, math functions, container units, typed `attr()`, `calc-size()`, a media-query resolution case, `image-light-dark()` and `grid-lanes`. Nine are rare layouts (`initial-letter`, `text-box-trim` across columns, balanced multi-column fill, scroll buttons, an inline list with a table child, and right-to-left vertical text in columns), and one is the `::selection` background shorthand.
 
 ## Speed
 

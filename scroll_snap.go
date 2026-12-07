@@ -159,7 +159,7 @@ func (p *Page) snapPositions(id NodeID, f *Fragment, t snapType) (xs, ys []float
 // (a key press) takes the position closest to where it would have ended
 // among those ahead of where it began; any other scroll takes the closest of
 // all. A container that does not require snapping (proximity) only snaps
-// when a position is near: within a third of the snapport (an agent choice,
+// when a position is near: within a third of the snapport (an implementation choice,
 // as the specification leaves the distance to the user agent).
 func snapPick(positions []float64, cur, from, size float64, directional, mandatory bool) (float64, bool) {
 	best, bestD, found := cur, math.Inf(1), false
