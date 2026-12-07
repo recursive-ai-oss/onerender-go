@@ -284,7 +284,7 @@ func (f *bfcState) place(side Float, w, h, y, cbL, cbR float64) (x, py float64) 
 	}
 	for iter := 0; iter < len(f.floats)+2; iter++ {
 		l, r := f.edges(cbL, cbR, y, y+math.Max(h, 0.0001))
-		if r-l >= w-1e-9 || len(f.floats) == 0 {
+		if f.fits(side, w, y, y+math.Max(h, 0.0001), cbL, cbR) || len(f.floats) == 0 {
 			if side == FloatLeft {
 				return l, y
 			}
@@ -304,6 +304,63 @@ func (f *bfcState) place(side Float, w, h, y, cbL, cbR float64) (x, py float64) 
 		return l, y
 	}
 	return r - w, y
+}
+
+// fits reports whether a float of outer width w fits over [y0, y1) next to
+// the floats there (CSS 2.2 section 9.5.1). A left float may not reach past
+// the left edge of a right float, wherever that float is; and when another
+// left float is beside it, it may not reach past the containing block's right
+// edge either (rules 3 and 7). Right floats are the mirror image. With no
+// float over the span it always fits: it overflows a narrow block as it must.
+func (f *bfcState) fits(side Float, w, y0, y1, cbL, cbR float64) bool {
+	l, r := cbL, cbR
+	other, same := math.Inf(1), false
+	if side != FloatLeft {
+		other = math.Inf(-1)
+	}
+	over := false
+	for i := range f.floats {
+		fl := &f.floats[i]
+		if fl.y1 <= y0 || fl.y0 >= y1 {
+			continue
+		}
+		over = true
+		switch {
+		case fl.side == FloatLeft && side == FloatLeft:
+			same = true
+			if fl.x1 > l {
+				l = fl.x1
+			}
+		case fl.side == FloatLeft:
+			if fl.x1 > other {
+				other = fl.x1
+			}
+		case side == FloatLeft:
+			if fl.x0 < other {
+				other = fl.x0
+			}
+		default:
+			same = true
+			if fl.x0 < r {
+				r = fl.x0
+			}
+		}
+	}
+	if !over {
+		return true
+	}
+	if side == FloatLeft {
+		limit := other
+		if same && cbR < limit {
+			limit = cbR
+		}
+		return l+w <= limit+1e-9
+	}
+	limit := other
+	if same && cbL > limit {
+		limit = cbL
+	}
+	return r-w >= limit-1e-9
 }
 
 // Bits of [Fragment.edgeOwn].

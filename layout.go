@@ -222,6 +222,10 @@ type layoutCtx struct {
 	// settled; flushFloats places them once a box fixes that edge.
 	fq    []queuedFloat
 	fqAlt []queuedFloat
+	// pulls lists the floats set in blocks that margins collapsed through,
+	// which a box making a formatting context may still move (see
+	// pullShifted).
+	pulls []pullRec
 	// barBox and barSt hand the scrollbars to show to the layout of one box.
 	barBox *Box
 	barSt  barSet
@@ -261,6 +265,27 @@ type layoutCtx struct {
 	retries int
 }
 
+// pullRec names the floats floats[k0:k1] of bfc and their fragments, which
+// sit in the children of holder.
+type pullRec struct {
+	holder *Fragment
+	bfc    *bfcState
+	k0, k1 int
+	kids   []*Fragment
+}
+
+// shift moves the floats of r down by d.
+func (r *pullRec) shift(d float64) {
+	for k := r.k0; k < r.k1 && k < len(r.bfc.floats); k++ {
+		r.bfc.floats[k].y0 += d
+		r.bfc.floats[k].y1 += d
+	}
+	for _, f := range r.kids {
+		f.absY += d
+		f.Y += d
+	}
+}
+
 // flushFloats places the floats waiting for a settled top edge at y.
 func (c *layoutCtx) flushFloats(y float64) {
 	if len(c.fq) == 0 {
@@ -269,7 +294,19 @@ func (c *layoutCtx) flushFloats(y float64) {
 	q := c.fq
 	c.fq, c.fqAlt = c.fqAlt[:0], nil
 	for i := range q {
-		c.placeFloat(q[i].holder, q[i].box, q[i].in, y)
+		at := y
+		if q[i].stamped {
+			at = q[i].y
+		}
+		c.placeFloat(q[i].holder, q[i].box, q[i].in, at)
+		if q[i].closed {
+			// The block that held it is finished and has converted its
+			// children already, so the float's offsets are made here.
+			h := q[i].holder
+			k := h.Children[len(h.Children)-1]
+			k.parent = h
+			k.X, k.Y = k.absX-h.absX, k.absY-h.absY
+		}
 	}
 	c.fqAlt = q[:0]
 }
