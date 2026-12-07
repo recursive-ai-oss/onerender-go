@@ -455,6 +455,17 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 		}
 		fr := CollectBreaks(root, FragmentColumns, c.lim.MaxBoxDepth)
 		fr.collectFloats(root, c.lim.MaxBoxDepth)
+		if c.inCols > 0 {
+			// Columns inside columns have fragmentainers of differing sizes, which
+			// the repeated table sections do not follow.
+			kept := fr.repeats[:0]
+			for _, r := range fr.repeats {
+				if !r.table {
+					kept = append(kept, r)
+				}
+			}
+			fr.repeats = kept
+		}
 		if r := subtreeReach(root, c.lim.MaxBoxDepth); r > fr.length+fragEps && i == lastStrip {
 			boxFrag.overReach = y + r
 		}

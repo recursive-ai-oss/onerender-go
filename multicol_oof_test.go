@@ -65,3 +65,13 @@ func TestMulticolWrappedColumnFlexLinesBreakApart(t *testing.T) {
 	wantPieces(t, p, "d", [][]colPiece{{}, {{80, 10}}})
 	wantPieces(t, p, "e", [][]colPiece{{}, {{90, 10}}})
 }
+
+// A table header that avoids breaking inside is drawn again at the top of
+// each column the table carries on in, and takes room from the rows below it
+// (CSS Tables 3 section 3.2).
+func TestMulticolTableHeaderRepeatsInColumns(t *testing.T) {
+	p := regressPage(t, `<div style="columns:4;column-fill:auto;column-gap:0;width:100px;height:100px">`+
+		`<div style="display:table"><div style="display:table-header-group;break-inside:avoid"><div style="height:20px"></div></div>`+
+		`<div id=b style="width:25px;height:320px"></div></div></div>`, 400, 300)
+	wantPieces(t, p, "b", [][]colPiece{{{20, 80}}, {{20, 80}}, {{20, 80}}, {{20, 80}}})
+}
