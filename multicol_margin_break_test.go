@@ -38,3 +38,20 @@ func TestMulticolZeroHeightSegmentKeepsOverflow(t *testing.T) {
 		t.Error("no 100px piece of the overflowing box")
 	}
 }
+
+// The margins of two spanners with nothing between them collapse; a segment
+// between them, even an empty box, keeps them apart (CSS Multi-column 1
+// section 6.1).
+func TestMulticolSpannerMargins(t *testing.T) {
+	p := newTestPage(t, `<style>`+mcCSS+`</style><div id=m style="columns:3;width:300px"><div>`+
+		`<div style="column-span:all;height:10px;margin-bottom:50px"></div>`+
+		`<div style="column-span:all;height:10px;margin-top:80px"></div></div></div>`+
+		`<div id=n style="columns:3;width:300px"><div style="column-span:all;height:10px;margin-bottom:50px"></div>`+
+		`<div style="background:#000"><div style="column-span:all;height:10px;margin-top:80px"></div></div></div>`, 600, 600)
+	if h := rectOf(t, p, "m").H; h != 100 {
+		t.Errorf("adjacent spanners: height %v, want 100", h)
+	}
+	if h := rectOf(t, p, "n").H; h != 150 {
+		t.Errorf("spanners with a box between them: height %v, want 150", h)
+	}
+}

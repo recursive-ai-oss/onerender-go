@@ -365,10 +365,18 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 		pctH, pctDef = avail, true
 	}
 	y := 0.0
+	adjacent, adjBot, adjStrut := false, 0.0, marginStrut{}
 	segStyle := anonStyle(st, DisplayBlock)
 	for i, r := range rows {
 		if r.spanner != nil {
-			out := c.layoutBlock(r.spanner, flowIn{bfc: &bfcState{}, cbX: 0, cbW: contentW, cbH: pctH, cbHDef: pctDef, y: y, dir: dir})
+			in := flowIn{bfc: &bfcState{}, cbX: 0, cbW: contentW, cbH: pctH, cbHDef: pctDef, y: y, dir: dir}
+			if adjacent {
+				// The margins of spanners with nothing between them collapse
+				// (CSS Multi-column 1 section 6.1).
+				in.y, in.strut = adjBot, adjStrut
+			}
+			out := c.layoutBlock(r.spanner, in)
+			adjacent, adjBot, adjStrut = true, out.botY, out.endStrut
 			out.frag.absX, out.frag.absY = out.x, out.topY
 			res.kids = append(res.kids, out.frag)
 			res.any = true
@@ -384,6 +392,9 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 		if len(r.kids) == 0 {
 			continue
 		}
+		// A segment between two spanners, however short, keeps their margins
+		// apart.
+		adjacent = false
 		seg := &Box{Kind: BoxBlock, Anonymous: true, Style: segStyle, Children: r.kids, built: true}
 		before := c.pendLens()
 		c.inCols++
