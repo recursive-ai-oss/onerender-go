@@ -30,13 +30,13 @@ select {
   color: FieldText; background-color: light-dark(Field, #6b6b6b); border: 1px solid light-dark(#767676, #858585);
   padding: 0; cursor: default; display: inline-block; box-sizing: border-box; white-space: nowrap;
   overflow: clip;
-  /* The standard sheet's customizable-select look is not this look. */
-  border-radius: 0; min-inline-size: 0; min-block-size: 0; block-size: auto; gap: normal;
+  /* The standard sheet sizes a list box from its size attribute; the list box is sized from its rows here. */
+  block-size: auto;
 }
 select[multiple], select[size]:not([size="0"]):not([size="1"]) { padding: 0; overflow: auto; }
 select[multiple][size="1"] { padding: 0; overflow: auto; }
 select[size="1"][multiple] { padding: 0; }
-option { display: block; padding: 0 2px 1px; min-height: 1.2em; min-inline-size: 0; white-space: pre; gap: 0; align-items: normal; }
+option { display: block; padding: 0 2px 1px; min-height: 1.2em; min-block-size: 0; min-inline-size: 0; white-space: pre; gap: 0; align-items: normal; }
 select[multiple][size="1"] option, select[multiple][size="1"] optgroup,
 select:not([multiple]):not([size]) option, select[size="0"]:not([multiple]) option, select[size="1"]:not([multiple]) option { display: none; }
 select:not([multiple]):not([size]) optgroup, select[size="0"]:not([multiple]) optgroup, select[size="1"]:not([multiple]) optgroup { display: none; }

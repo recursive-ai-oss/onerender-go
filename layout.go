@@ -671,6 +671,11 @@ func (c *layoutCtx) limitSize(l Length, basis float64, def bool, st *Style, bp f
 				if isMax {
 					return 0, false
 				}
+				if st.AspectRatio > 0 && st.OverflowX == OverflowVisible && st.OverflowY == OverflowVisible && !replacedLike(b) {
+					// The automatic minimum width of a box with a ratio is
+					// its content size (CSS Sizing 4 section 5.1).
+					size = c.contentMinWidth(b)
+				}
 			}
 			if st.BoxSizing == BoxSizingBorder {
 				size += bp

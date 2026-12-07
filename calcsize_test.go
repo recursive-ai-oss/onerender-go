@@ -73,3 +73,42 @@ func TestCalcSizeOnFlexAutoMinimum(t *testing.T) {
 		t.Errorf("column item height = %v, want 100", r.H)
 	}
 }
+
+// calc-size(auto, ...) as the minimum size of a box with an aspect ratio
+// starts from the automatic minimum, which is the content size (CSS Sizing 4
+// section 5.1, CSS Values 5 section 10.1).
+func TestCalcSizeAutoMinimumWithRatio(t *testing.T) {
+	p := newTestPage(t, `<body style="margin:0">
+<div id=h style="aspect-ratio:2/1;width:100px;min-height:calc-size(auto, size - 50px)"><div style="height:150px"></div></div>
+<div id=w style="aspect-ratio:1/2;height:100px;min-width:calc-size(auto, size - 50px)"><div style="width:150px"></div></div>
+<div style="width:fit-content"><div id=f style="aspect-ratio:1/2;height:100px;min-width:calc-size(auto, size - 50px)"><div style="width:150px"></div></div></div>
+</body>`, 800, 600)
+	if r := rectOf(t, p, "h"); !near(r.W, 100) || !near(r.H, 100) {
+		t.Errorf("min-height box = %v, want 100 x 100", r)
+	}
+	if r := rectOf(t, p, "w"); !near(r.W, 100) || !near(r.H, 100) {
+		t.Errorf("min-width box = %v, want 100 x 100", r)
+	}
+	if r := rectOf(t, p, "f"); !near(r.W, 100) || !near(r.H, 100) {
+		t.Errorf("min-width box in fit-content = %v, want 100 x 100", r)
+	}
+}
+
+// A column flex container whose height is calc-size() over its content
+// collects its lines as if the height were indefinite, then flexes the items
+// in the height calc-size() gives.
+func TestCalcSizeHeightOfColumnWrapFlex(t *testing.T) {
+	p := newTestPage(t, `<body style="margin:0"><div id=f style="display:flex;flex-direction:column;flex-wrap:wrap;width:100px;height:calc-size(auto, min(size, 100px))">
+<div id=a style="width:100px;height:60px"></div><div id=b style="width:100px;height:60px"></div></div></body>`, 800, 600)
+	wantRect(t, p, "f", 0, 0, 100, 100)
+	wantRect(t, p, "a", 0, 0, 100, 50)
+	wantRect(t, p, "b", 0, 50, 100, 50)
+}
+
+func TestCalcSizeGridRepeatInFitContent(t *testing.T) {
+	for _, mw := range []string{"none", "calc-size(min-content, size * 1000)"} {
+		p := newTestPage(t, `<body style="margin:0"><div id=o style="width:fit-content;height:100px">
+<div id=g style="box-sizing:border-box;padding:5px;display:grid;grid-template-columns:repeat(auto-fill,90px);min-width:60px;max-width:`+mw+`"></div></div></body>`, 800, 600)
+		wantRect(t, p, "o", 0, 0, 100, 100)
+	}
+}

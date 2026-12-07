@@ -67,6 +67,9 @@ func (l Length) HasPercent() bool {
 	if l.Kind == LengthCalcSize {
 		return l.expr.usesPercent() || l.basis != nil && l.basis.HasPercent()
 	}
+	if l.Kind == LengthFitContent {
+		return l.HasArg && (l.Pct != 0 || l.expr != nil && l.expr.usesPercent())
+	}
 	return l.Kind == LengthPercent || (l.Kind == LengthCalc && (l.Pct != 0 || l.expr != nil && l.expr.usesPercent()))
 }
 

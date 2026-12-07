@@ -486,7 +486,7 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 			hSpec += c.emptyGridHeight(b, contentW)
 		}
 	}
-	aspectH := false
+	aspectH, aspectCalcMin := false, false
 	measuring := in.autoH && st.AspectRatio > 0
 	if !hDef && st.AspectRatio > 0 && (st.Height.Kind == LengthAuto || st.Height.Kind == LengthCalcSize || st.Height.HasPercent() || st.Height.Kind == LengthMinContent || st.Height.Kind == LengthMaxContent || st.Height.Kind == LengthFitContent || in.autoH) && !in.hasFixedH {
 		// aspect-ratio supplies the height when the width is definite (CSS
@@ -503,6 +503,7 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 			hSpec = contentFromSpecified(st.Height.calcSizeValue(size, in.cbH), st, e.bpV())
 		}
 		aspectH = st.MinHeight.Kind == LengthAuto && ovx == OverflowVisible && ovy == OverflowVisible
+		aspectCalcMin = isCalcSizeAuto(st.MinHeight) && ovx == OverflowVisible && ovy == OverflowVisible
 	}
 	minH, maxH := c.heightLimits(b, &e, &in)
 	minH0 := minH
@@ -739,8 +740,25 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 				hSpec = math.Min(hSpec, probe.height)
 			}
 		}
+		calcFlexH := false
+		if !hDef && !b.OutOfFlow && st.Height.Kind == LengthCalcSize && st.Height.basis != nil && !c.flexAxesOf(st).row {
+			switch st.Height.basis.Kind {
+			case LengthAuto, LengthMinContent, LengthMaxContent, LengthFitContent:
+				// The lines are collected as if the height were indefinite, then
+				// the height calc-size() gives from the content is the main size
+				// the items flex in (CSS Flexbox 1 section 9.2, CSS Values 5
+				// section 10.1).
+				probe := c.layoutFlex(b, flexIn{contentW: contentW, minH: minH, maxH: maxH, cbH: childCBH, cbHDef: childCBHDef, dir: childDir})
+				size := probe.height
+				if st.BoxSizing == BoxSizingBorder {
+					size += e.bpV()
+				}
+				hSpec, hDef = contentFromSpecified(st.Height.calcSizeValue(size, in.cbH), st, e.bpV()), true
+				calcFlexH = true
+			}
+		}
 		fo := c.layoutFlex(b, flexIn{contentW: contentW, hDef: hDef, h: clampSize(hSpec, minH, maxH), minH: minH, maxH: maxH,
-			cbH: childCBH, cbHDef: childCBHDef, dir: childDir})
+			cbH: childCBH, cbHDef: childCBHDef, dir: childDir, linesIndef: calcFlexH})
 		c.p.fpool.addKids(boxFrag, fo.kids)
 		cursor = cy + fo.height
 		hasContent = len(fo.kids) > 0 || fo.height > 0
@@ -1124,6 +1142,15 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 			// The automatic minimum height of a box with a preferred aspect
 			// ratio is its content height (CSS Sizing 4 section 5.1).
 			hSpec = math.Max(hSpec, cursor+strut.sum()-contentTop)
+		}
+		if aspectCalcMin && hasContent {
+			// calc-size(auto, ...) as a minimum starts from that same content
+			// height (CSS Values 5 section 10.1).
+			size := cursor + strut.sum() - contentTop
+			if st.BoxSizing == BoxSizingBorder {
+				size += e.bpV()
+			}
+			hSpec = math.Max(hSpec, contentFromSpecified(st.MinHeight.calcSizeValue(size, in.cbH), st, e.bpV()))
 		}
 		contentBottom = contentTop + clampSize(hSpec, minH, maxH)
 		endStrut = marginStrut{}.add(e.mb)

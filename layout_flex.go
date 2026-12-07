@@ -95,6 +95,10 @@ type flexIn struct {
 	cbH        float64 // the height percentages inside resolve against, when cbHDef
 	cbHDef     bool
 	dir        Direction
+	// linesIndef collects the lines as if the main size were indefinite while
+	// the items flex in the definite one: a main size that calc-size() works
+	// out from the content is not available when the lines are collected.
+	linesIndef bool
 }
 
 // flexOut is the result of laying out a flex container's content.
@@ -211,6 +215,12 @@ func (c *layoutCtx) layoutFlex(b *Box, in flexIn) flexOut {
 		}
 		fx.mainSize = clampSize(longest, in.minH, in.maxH)
 		fx.mainDef = true
+	} else if in.linesIndef {
+		limit := math.Inf(1)
+		if !math.IsInf(in.maxH, 1) {
+			limit = in.maxH
+		}
+		lines = fx.breakLines(items, limit)
 	} else {
 		lines = fx.breakLines(items, fx.mainSize)
 	}

@@ -141,6 +141,7 @@ const (
 	xlangTurkic
 	xlangDutch
 	xlangGreek
+	xlangLithuanian
 )
 
 func xformOf(st *Style) xform {
@@ -172,6 +173,8 @@ func xformOf(st *Style) xform {
 			x.lang = xlangDutch
 		case "el":
 			x.lang = xlangGreek
+		case "lt":
+			x.lang = xlangLithuanian
 		}
 	}
 	return x
@@ -215,6 +218,8 @@ func transformText(s string, x xform, prevLetter *bool, m *[]int32) string {
 				} else {
 					out = utf8.AppendRune(out, 'Ϋ')
 				}
+			case x.lang == xlangLithuanian && r == 0x307 && afterSoftDotted(s, si):
+				// consumed: the dot above an i or j is implied by the capital
 			default:
 				if sp, ok := specialUpper[r]; ok {
 					out = append(out, sp...)
@@ -233,6 +238,13 @@ func transformText(s string, x xform, prevLetter *bool, m *[]int32) string {
 				}
 			case x.lang == xlangTurkic && r == 'İ':
 				out = utf8.AppendRune(out, 'i')
+			case x.lang == xlangLithuanian && ltLower(r) != "":
+				out = append(out, ltLower(r)...)
+			case x.lang == xlangLithuanian && (r == 'I' || r == 'J' || r == 'Į') && moreAbove(next):
+				// An accent above would hide the dot of a lowercased i or j, so
+				// the dot is kept as a character (Unicode SpecialCasing.txt).
+				out = utf8.AppendRune(out, unicode.ToLower(r))
+				out = utf8.AppendRune(out, 0x307)
 			case r == 'İ':
 				out = append(out, 'i', 0xCC, 0x87) // i + combining dot above
 			case x.lang == xlangTurkic && r == 0x307 && si >= 1 && s[si-1] == 'I':
@@ -463,6 +475,8 @@ func fullSizeKana(r rune) rune {
 		return 0x30F1
 	case r == 0x1B166:
 		return 0x30F2
+	case r == 0x1B167:
+		return 0x30F3
 	}
 	return r
 }
@@ -1833,4 +1847,38 @@ var specialUpper = map[rune]string{
 var specialTitle = map[rune]string{
 	'ß': "Ss", 'ﬀ': "Ff", 'ﬁ': "Fi", 'ﬂ': "Fl", 'ﬃ': "Ffi", 'ﬄ': "Ffl", 'ﬅ': "St", 'ﬆ': "St",
 	'և': "Եւ", 'ŉ': "ʼN",
+}
+
+// ltLower is the Lithuanian lowercase of a capital vowel with an accent
+// built in: the dot above is spelled out so the accent sits on it (Unicode
+// SpecialCasing.txt). It is empty for any other character.
+func ltLower(r rune) string {
+	switch r {
+	case 0xCC:
+		return "i̇̀"
+	case 0xCD:
+		return "i̇́"
+	case 0x128:
+		return "i̇̃"
+	}
+	return ""
+}
+
+// moreAbove reports whether r is a combining mark that sits above its base
+// (canonical combining class 230), the condition of the Lithuanian rules.
+func moreAbove(r rune) bool {
+	switch {
+	case r >= 0x300 && r <= 0x314, r >= 0x33D && r <= 0x344, r == 0x346,
+		r >= 0x34A && r <= 0x34C, r >= 0x350 && r <= 0x352, r == 0x357,
+		r == 0x35B, r >= 0x363 && r <= 0x36F:
+		return true
+	}
+	return false
+}
+
+// afterSoftDotted reports whether the character before s[i] is a letter whose
+// dot a following U+0307 repeats.
+func afterSoftDotted(s string, i int) bool {
+	r, _ := utf8.DecodeLastRuneInString(s[:i])
+	return r == 'i' || r == 'j' || r == 0x12F
 }

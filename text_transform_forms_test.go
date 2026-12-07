@@ -14,6 +14,10 @@ func TestTransformTextLanguagesAndForms(t *testing.T) {
 		{"dotted capital I", "İI", "i\u0307i", xform{t: TextTransformLowercase}},
 		{"full-width", "A b~ ｶﾞ¥", "Ａ\u3000ｂ～\u3000カ\u3099￥", xform{forms: formFullWidth}},
 		{"full-size-kana", "ぁっゃァヵｯ", "あつやアカﾂ", xform{forms: formFullSizeKana}},
+		{"full case mapping", "Straße ǆ ﬁsh", "STRASSE Ǆ FISH", xform{t: TextTransformUppercase}},
+		{"lithuanian lower", "\u00CC \u00CD \u0128 I\u0300 J\u0301 \u012E\u0303 IX", "i\u0307\u0300 i\u0307\u0301 i\u0307\u0303 i\u0307\u0300 j\u0307\u0301 \u012F\u0307\u0303 ix", xform{t: TextTransformLowercase, lang: xlangLithuanian}},
+		{"lithuanian upper", "i\u0307\u0301", "I\u0301", xform{t: TextTransformUppercase, lang: xlangLithuanian}},
+		{"unicode 15 kana", "\U0001B132\U0001B167", "\u3053\u30F3", xform{forms: formFullSizeKana}},
 		{"roman numerals", "ⅰⅰⅰ ⅰⅰ", "Ⅰⅰⅰ Ⅰⅰ", xform{t: TextTransformCapitalize}},
 	} {
 		p := false
@@ -50,5 +54,15 @@ func TestHangingSpacesAreLeftOutOfAlignment(t *testing.T) {
 	r := p.TextRects(textChild(t, p, "a"))
 	if len(r) < 2 || r[0].X < 11.9 || r[0].X > 12.1 {
 		t.Errorf("first line text at %v, want it to start at 12 (the space hangs)", r)
+	}
+}
+
+// full-width converts the spaces that remain after white space processing,
+// not the ones that collapse away (CSS Text 3 section 2.1).
+func TestFullWidthLeavesCollapsedSpacesAlone(t *testing.T) {
+	p := newTestPage(t, `<body style="margin:0;font:20px/1 Arial"><div id=d style="width:max-content">x<span style="text-transform:full-width">   </span>x</div>`, 800, 600)
+	q := newTestPage(t, `<body style="margin:0;font:20px/1 Arial"><div id=d style="width:max-content">x<span style="text-transform:full-width">&#x3000;</span>x</div>`, 800, 600)
+	if a, b := rectOf(t, p, "d").W, rectOf(t, q, "d").W; !near(a, b) {
+		t.Errorf("collapsed spaces give %v wide, one ideographic space gives %v", a, b)
 	}
 }
