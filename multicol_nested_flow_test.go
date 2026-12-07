@@ -88,3 +88,12 @@ func TestMulticolBaselineOfDirectText(t *testing.T) {
 		t.Errorf("item top %v, columns top %v, want equal", ra.Y, rm.Y)
 	}
 }
+
+// Space above the first item of a column flex container (an auto margin)
+// is free to cut: the item that sits below it starts the next column.
+func TestMulticolFlexColumnBreaksInSpaceAboveFirstItem(t *testing.T) {
+	p := regressPage(t, `<div style="width:100px;height:100px;columns:2;column-gap:0">`+
+		`<div style="display:flex;flex-direction:column;width:50px;height:200px">`+
+		`<div id=a style="height:100px;margin-top:auto"></div></div></div>`, 400, 300)
+	wantPieces(t, p, "a", [][]colPiece{{}, {{0, 100}}})
+}

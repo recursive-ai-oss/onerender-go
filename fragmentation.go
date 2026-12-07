@@ -84,6 +84,9 @@ type span struct{ top, bottom float64 }
 type room struct {
 	lo, hi float64
 	avoid  bool
+	// closed says a cut may also fall at hi: the content that follows
+	// starts there and nothing is cut off it.
+	closed bool
 }
 
 // Fragmenter holds the break points of one strip.
@@ -600,7 +603,7 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 				// container are not dropped at a break: what the page has no
 				// room for starts the next one (CSS Flexbox 1 section 12;
 				// observed in browsers).
-				fr.rooms = append(fr.rooms, room{p.End, p.Start, cur.avoid})
+				fr.rooms = append(fr.rooms, room{p.End, p.Start, cur.avoid, false})
 			}
 		}
 		// Room below the last child (class C) and empty boxes.
@@ -614,7 +617,7 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 				lo, hi = lo+bt, hi-bb
 			}
 			if hi > lo {
-				fr.rooms = append(fr.rooms, room{lo, hi, cur.avoid})
+				fr.rooms = append(fr.rooms, room{lo, hi, cur.avoid, false})
 			}
 		} else {
 			bottom := math.Inf(-1)
@@ -646,8 +649,20 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 					hi -= bb
 				}
 				if hi > y0+bottom {
-					fr.rooms = append(fr.rooms, room{y0 + bottom, hi, cur.avoid})
+					fr.rooms = append(fr.rooms, room{y0 + bottom, hi, cur.avoid, false})
 				}
+			}
+		}
+		if kind == FragmentColumns && len(blocks) > 0 && isColumnFlex(f) && f != root && !cur.abs {
+			// Space a column flex container leaves above its first item (an
+			// auto margin, justify-content) is free to cut, like the space
+			// between items (CSS Flexbox 1 section 12).
+			top := math.Inf(1)
+			for _, c := range blocks {
+				top = math.Min(top, c.Y-math.Max(0, boxMargin(c, f.W, EdgeTop)))
+			}
+			if lo := y0 + f.padT; y0+top > lo+fragEps {
+				fr.rooms = append(fr.rooms, room{lo, y0 + top, cur.avoid, true})
 			}
 		}
 		lineAvoid := rowLineAvoid(f, blocks, kind)
@@ -700,7 +715,11 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 	fr.reach = make([]float64, len(fr.rooms))
 	m := math.Inf(-1)
 	for i, r := range fr.rooms {
-		m = math.Max(m, r.hi)
+		if r.closed {
+			m = math.Max(m, r.hi+2*fragEps)
+		} else {
+			m = math.Max(m, r.hi)
+		}
 		fr.reach[i] = m
 	}
 	sort.SliceStable(fr.spans, func(i, j int) bool { return fr.spans[i].top < fr.spans[j].top })
@@ -1593,7 +1612,7 @@ func (fr *Fragmenter) roomAt(y, start float64) (bool, BreakLevel) {
 	found, level := false, BreakLevelAvoid
 	for ; k >= 0 && fr.reach[k] > y+fragEps; k-- {
 		r := fr.rooms[k]
-		if y > r.lo+fragEps && y < r.hi-fragEps && y > start+fragEps {
+		if y > r.lo+fragEps && (y < r.hi-fragEps || r.closed && y < r.hi+fragEps) && y > start+fragEps {
 			found = true
 			if !r.avoid {
 				level = 0

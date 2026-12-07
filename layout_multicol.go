@@ -213,6 +213,10 @@ type mcResult struct {
 	// it, which only the cuts of this pass tell; the container lays out again
 	// with those hints.
 	retry bool
+	// hasBase says the content has baselines: base0 is the first and base1
+	// the last, from the top of the container's content box.
+	hasBase      bool
+	base0, base1 float64
 }
 
 // mcHint is the room an outer fragmentainer leaves a nested multi-column
@@ -551,6 +555,24 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 			yy += rowH[i] + rowGap
 		}
 		c.retargetPending(before, root, boxFrag, cuts, g, e, contentW, rowTop, perRow, h, dir)
+		if root.hasBase {
+			// Lines placed straight in the container have no box of their
+			// own in a column to carry their baseline: it follows from where
+			// the strip is cut.
+			mapBase := func(v float64) float64 {
+				k := 0
+				for j := range cuts {
+					if cuts[j].Start <= v+fragEps {
+						k = j
+					}
+				}
+				return rowTop[k/perRow] + v - cuts[k].Start
+			}
+			if !res.hasBase {
+				res.base0 = mapBase(root.baseline)
+			}
+			res.hasBase, res.base1 = true, mapBase(root.lastBase)
+		}
 		for k := range cuts {
 			ch := heightOf(k)
 			col := &Fragment{Kind: FragColumn, Box: b, Node: NoNode, W: g.w, H: ch}
