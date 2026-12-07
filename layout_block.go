@@ -442,12 +442,20 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 	}
 	aspectH := false
 	measuring := in.autoH && st.AspectRatio > 0
-	if !hDef && st.AspectRatio > 0 && (st.Height.Kind == LengthAuto || st.Height.HasPercent() || st.Height.Kind == LengthMinContent || st.Height.Kind == LengthMaxContent || st.Height.Kind == LengthFitContent || in.autoH) && !in.hasFixedH {
+	if !hDef && st.AspectRatio > 0 && (st.Height.Kind == LengthAuto || st.Height.Kind == LengthCalcSize || st.Height.HasPercent() || st.Height.Kind == LengthMinContent || st.Height.Kind == LengthMaxContent || st.Height.Kind == LengthFitContent || in.autoH) && !in.hasFixedH {
 		// aspect-ratio supplies the height when the width is definite (CSS
 		// Sizing 4 section 5.1).
 		// The ratio relates the box with its scrollbar gutters, which are
 		// part of the content box (CSS Overflow 3 section 3.4).
 		hSpec, hDef = contentFromAspect(st, contentW+room.l+room.r, &e), true
+		if st.Height.Kind == LengthCalcSize && st.Height.basis != nil {
+			// The ratio gives the automatic height calc-size() starts from.
+			size := hSpec
+			if st.BoxSizing == BoxSizingBorder {
+				size += e.bpV()
+			}
+			hSpec = contentFromSpecified(st.Height.calcSizeValue(size, in.cbH), st, e.bpV())
+		}
 		aspectH = st.MinHeight.Kind == LengthAuto && ovx == OverflowVisible && ovy == OverflowVisible
 	}
 	minH, maxH := c.heightLimits(b, &e, &in)

@@ -148,6 +148,34 @@ func (c *layoutCtx) contribution(b *Box) (min, max float64) {
 		mx = mn
 	} else if wl.Kind == LengthMaxContent {
 		mn = mx
+	} else if wl.Kind == LengthFitContent && wl.HasArg && !wl.HasPercent() {
+		// fit-content(<length>) clamps the length between the content sizes; a
+		// percentage is cyclic here and counts as auto (CSS Sizing 3 section
+		// 5.2.1).
+		w := math.Min(mx, math.Max(mn, contentFromSpecified(wl.Resolve(0), st, bp)))
+		mn, mx = w, w
+	} else if wl.Kind == LengthCalcSize {
+		// calc-size() maps the content sizes through its expression, the min
+		// and the max separately (CSS Values 5 section 10.1).
+		if v, ok := wl.calcSizeFixed(0, false); ok {
+			w := contentFromSpecified(v, st, bp)
+			mn, mx = w, w
+		} else if wl.basis != nil && !wl.HasPercent() {
+			at := func(size float64) float64 {
+				if st.BoxSizing == BoxSizingBorder {
+					size += bp
+				}
+				return contentFromSpecified(wl.calcSizeValue(size, 0), st, bp)
+			}
+			smn, smx := mn, mx
+			switch wl.basis.Kind {
+			case LengthMinContent:
+				smx = mn
+			case LengthMaxContent:
+				smn = mx
+			}
+			mn, mx = at(smn), at(smx)
+		}
 	}
 	if sw, _ := c.p.replacedSpecified(b, c.frame.Vertical()); b.Kind == BoxReplaced && sw.HasPercent() {
 		mn = 0
