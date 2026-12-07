@@ -1416,6 +1416,11 @@ func (c *layoutCtx) applyRelativeH(f *Fragment, cbW, cbH float64) {
 			dy = -bt.Resolve(cbH)
 		}
 	}
+	if c.inCols > 0 && f.Kind == FragBox {
+		// Inside column strips the offset waits until the strip is cut.
+		f.relDX, f.relDY = dx, dy
+		return
+	}
 	f.X += dx
 	f.Y += dy
 }

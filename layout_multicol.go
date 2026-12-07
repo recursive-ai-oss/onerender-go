@@ -38,9 +38,35 @@ func isSpanner(ch *Box) bool {
 
 // splittable reports whether a column spanner inside the box still belongs to
 // the columns: the box is a plain block that does not make a formatting
-// context of its own, is not floated and does not itself lay out in columns.
+// context of its own, is not floated, does not itself lay out in columns and
+// is no containing block for fixed boxes (a transform, for one): a spanner
+// inside such a box is not created (CSS Multi-column 2 section 6.1).
 func splittable(b *Box) bool {
-	return b.Kind == BoxBlock && b.Style.Display != DisplayNone && b.Style.Float == FloatNone && !isBFCRoot(b, false) && !b.Style.isMulticol()
+	return b.Kind == BoxBlock && b.Style.Display != DisplayNone && b.Style.Float == FloatNone && !isBFCRoot(b, false) && !b.Style.isMulticol() && !isFixedContainingBlock(b.Style)
+}
+
+// hasPaintedExtent reports whether anything inside f has a size: content of
+// a segment with no height of its own still shows where it hangs out above
+// its start (a negative margin, say).
+func hasPaintedExtent(f *Fragment, maxDepth int) bool {
+	type item struct {
+		f *Fragment
+		d int
+	}
+	st := []item{{f, 0}}
+	for n := 0; len(st) > 0 && n < maxSpannerScan*4; n++ {
+		it := st[len(st)-1]
+		st = st[:len(st)-1]
+		if it.f != f && it.f.Kind == FragBox && it.f.H > 0 && it.f.W > 0 {
+			return true
+		}
+		if it.d < maxDepth {
+			for _, k := range it.f.Children {
+				st = append(st, item{k, it.d + 1})
+			}
+		}
+	}
+	return false
 }
 
 // hasNestedSpanner reports whether a spanner lies inside b through plain
@@ -339,10 +365,39 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 		pctH, pctDef = avail, true
 	}
 	y := 0.0
+	adjacent, adjBot, adjStrut := false, 0.0, marginStrut{}
 	segStyle := anonStyle(st, DisplayBlock)
+	// With a column height that wraps, rows lie on a grid a row height plus a
+	// row gap apart; what follows a spanner starts on the next row it has not
+	// reached into (CSS Multi-column 2 section 4).
+	period := 0.0
+	if st.ColumnHeightSet && st.ColumnHeight > 0 && (st.ColumnWrap == ColumnWrapWrap || st.ColumnWrap == ColumnWrapAuto) {
+		period = st.ColumnHeight
+		if rg := st.Flex.RowGap; rg.Kind != LengthAuto {
+			period += math.Max(0, rg.Resolve(0))
+		}
+	}
+	snap := func(v float64) float64 {
+		if period <= 0 || v <= fragEps {
+			return v
+		}
+		return math.Ceil(v/period-1e-9) * period
+	}
+	spannerSeen := false
 	for i, r := range rows {
+		if r.spanner == nil && spannerSeen && len(r.kids) > 0 {
+			y = snap(y)
+		}
 		if r.spanner != nil {
-			out := c.layoutBlock(r.spanner, flowIn{bfc: &bfcState{}, cbX: 0, cbW: contentW, cbH: pctH, cbHDef: pctDef, y: y, dir: dir})
+			in := flowIn{bfc: &bfcState{}, cbX: 0, cbW: contentW, cbH: pctH, cbHDef: pctDef, y: y, dir: dir}
+			if adjacent {
+				// The margins of spanners with nothing between them collapse
+				// (CSS Multi-column 1 section 6.1).
+				in.y, in.strut = adjBot, adjStrut
+			}
+			out := c.layoutBlock(r.spanner, in)
+			spannerSeen = true
+			adjacent, adjBot, adjStrut = true, out.botY, out.endStrut
 			out.frag.absX, out.frag.absY = out.x, out.topY
 			res.kids = append(res.kids, out.frag)
 			res.any = true
@@ -358,13 +413,16 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 		if len(r.kids) == 0 {
 			continue
 		}
+		// A segment between two spanners, however short, keeps their margins
+		// apart.
+		adjacent = false
 		seg := &Box{Kind: BoxBlock, Anonymous: true, Style: segStyle, Children: r.kids, built: true}
 		before := c.pendLens()
 		c.inCols++
 		out := c.layoutBlock(seg, flowIn{bfc: &bfcState{}, cbX: 0, cbW: g.w, cbH: pctH, cbHDef: pctDef, hasFixedW: true, fixedW: g.w, dir: dir, forceNewBFC: true})
 		c.inCols--
 		root := out.frag
-		if len(root.Children) == 0 || root.H <= 0 && !hasAbsEntries(c, before) && flowReach(root, c.lim.MaxBoxDepth) <= 0 && !new(colSpace).hasAbs(root, c.lim.MaxBoxDepth) {
+		if len(root.Children) == 0 || root.H <= 0 && !hasAbsEntries(c, before) && flowReach(root, c.lim.MaxBoxDepth) <= 0 && !new(colSpace).hasAbs(root, c.lim.MaxBoxDepth) && !hasPaintedExtent(root, c.lim.MaxBoxDepth) {
 			continue
 		}
 		fr := CollectBreaks(root, FragmentColumns, c.lim.MaxBoxDepth)
@@ -547,7 +605,7 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 				perRow = len(cuts)
 			}
 		}
-		pieces := applyCuts(root, cuts, heightOf, c.lim.MaxBoxDepth, definite || hinted)
+		pieces := applyCuts(root, cuts, heightOf, c.lim.MaxBoxDepth, definite || hinted || st.ColumnFill == ColumnFillAuto && final)
 		rowTop := make([]float64, len(rowH))
 		yy := y
 		for i := range rowH {

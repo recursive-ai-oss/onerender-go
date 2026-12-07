@@ -96,6 +96,11 @@ type Fragment struct {
 	reach   float64
 	reachOK bool
 	ghost   bool
+	// relDX and relDY are the offset of a relatively positioned box inside a
+	// column strip. Fragmentation cuts the strip first and the pieces move
+	// afterwards (CSS Positioned Layout 3 section 3.1: the offset applies
+	// after the box has been fragmented).
+	relDX, relDY float64
 	// carried marks a piece of a box that cloned its edges, cut only because
 	// a monolithic box inside it runs on: it is painted as an ordinary slice.
 	carried bool
@@ -307,3 +312,11 @@ const (
 	edgeOwnStart = 1 << 1 // holds the box's start edge
 	edgeOwnEnd   = 1 << 2 // holds the box's end edge
 )
+
+// settleRel moves a fragmented piece by the relative offset its box was
+// given in the column strip and clears it.
+func (f *Fragment) settleRel() {
+	f.X += f.relDX
+	f.Y += f.relDY
+	f.relDX, f.relDY = 0, 0
+}
