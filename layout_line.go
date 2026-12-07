@@ -1,6 +1,7 @@
 package onerender
 
 import (
+	"bytes"
 	"math"
 	"slices"
 	"sort"
@@ -51,6 +52,23 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		// character, and start alignment follows it (CSS Writing Modes 4
 		// section 2.2).
 		rtl = pa.dirLevel() == 1
+		// Each preserved line break starts a paragraph of its own, with a
+		// direction of its own (UAX #9 rule P1).
+		for _, a := range orig {
+			if a.kind != aText && a.kind != aAtomic && a.kind != aBreak {
+				continue
+			}
+			ps := a.s
+			if ps > len(pa.ps) {
+				ps = len(pa.ps)
+			}
+			if k := bytes.LastIndexByte(pa.ps[:ps], '\n'); k >= 0 && k+1 < len(pa.runeIdx) {
+				if r := int(pa.runeIdx[k+1]); r < len(pa.levels) {
+					rtl = pa.levels[r]&1 == 1
+				}
+			}
+			break
+		}
 	}
 
 	var belowLine []int // block-level absolute boxes that sit under this line

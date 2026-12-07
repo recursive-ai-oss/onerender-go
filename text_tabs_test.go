@@ -89,3 +89,18 @@ func TestAbsoluteBesideInlineEdgeKeepsEdgeWithText(t *testing.T) {
 		t.Errorf("block-written box: the edge moved to the second line (y=%v)", r.Y)
 	}
 }
+
+// With dir=auto a preformatted block takes the direction of each line from
+// that line's first strong character, so start alignment puts a line that
+// begins with a right-to-left character at the right edge (UAX #9 rule P1,
+// HTML rendering of pre[dir=auto]).
+func TestPreAutoDirectionPerLine(t *testing.T) {
+	p := newTestPage(t, "<meta charset=utf-8><body style=\"margin:0;font:10px/10px monospace\"><pre dir=auto id=p style=\"width:200px;margin:0;text-align:start\"><span id=a>abc</span>\n<span id=b>\u05d0\u05d1\u05d2</span></pre>", 800, 600)
+	a, b := rectOf(t, p, "a"), rectOf(t, p, "b")
+	if a.X > 1 {
+		t.Errorf("first line starts at %v, want the left edge", a.X)
+	}
+	if b.X+b.W < 199 {
+		t.Errorf("Hebrew line ends at %v, want the right edge", b.X+b.W)
+	}
+}
