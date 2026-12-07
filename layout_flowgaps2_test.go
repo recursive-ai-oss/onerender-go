@@ -264,3 +264,22 @@ func TestEmptyClearedLastChildEndsParentAtBorderEdge(t *testing.T) {
 	wantRect(t, p, "g", 0, 50, 100, 51)
 	wantRect(t, p, "h", 0, 101, 100, 50)
 }
+
+// A cell with a height of its own aligns its content inside that height.
+func TestCellWithHeightAlignsContentToBottom(t *testing.T) {
+	p := newTestPage(t, `<!DOCTYPE html><body style="margin:0"><div style="font:20px/20px sans-serif"><div style="display:table"><div style="display:table-row"><div style="display:table-cell;height:96px;vertical-align:bottom;width:96px"><b id=x>X</b></div></div></div></div></body>`, 400, 400)
+	if r := rectOf(t, p, "x"); r.Y < 70 {
+		t.Fatalf("content at y=%v, want near the bottom of the 96px cell", r.Y)
+	}
+}
+
+// Floats and out-of-flow boxes do not make a line of no height count as
+// content for margin collapsing.
+func TestOutOfFlowDoesNotStopCollapsingThroughZeroHeightLine(t *testing.T) {
+	p := newTestPage(t, `<!DOCTYPE html><body style="margin:0;font-size:20px;line-height:0"><p id=a><span style="position:absolute"></span>Some</p><p id=b><span style="float:left"></span>Some</p><p id=c>Some</p></body>`, 400, 400)
+	for _, id := range []string{"a", "b", "c"} {
+		if r := rectOf(t, p, id); r.Y != 20 {
+			t.Fatalf("%s at y=%v, want 20", id, r.Y)
+		}
+	}
+}

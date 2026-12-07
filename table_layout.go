@@ -833,9 +833,11 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 				dy = rowBase[cl.row] - cl.base
 			}
 		case 2:
-			dy = (H - cl.h) / 2
+			// A cell with a height of its own is as tall as that, but its
+			// content is what moves (CSS 2.2 section 17.5.3).
+			dy = (H - cl.nat.H) / 2
 		case 3:
-			dy = H - cl.h
+			dy = H - cl.nat.H
 		}
 		if cl.h > cl.nat.H && cl.valign == 0 {
 			dy = math.Max(dy, 0)

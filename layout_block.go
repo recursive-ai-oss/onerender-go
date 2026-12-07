@@ -632,12 +632,22 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 		strut = marginStrut{}
 		kids0 := len(boxFrag.Children)
 		res := c.layoutInline(b, inlineIn{absorb: absorb, bfc: cbfc, x: cx0, w: contentW, y: top, dir: childDir, cbH: childCBH, cbHDef: childCBHDef, holder: boxFrag, originX: originX, originY: originY, pendIdx: len(c.pend) - 1, first: firstOf(st, in.first), trim: lineTrim})
+		// Floats and out-of-flow boxes make no line, so a box with only a
+		// line of no height and such boxes still collapses through (CSS 2.2
+		// section 8.3.1).
+		nLines := 0
+		for _, k := range res.lines {
+			if k.Kind == FragBox && k.Box != nil && k.Box.OutOfFlow {
+				continue
+			}
+			nLines++
+		}
 		c.p.fpool.addKids(boxFrag, res.lines)
 		c.p.fpool.putKids(res.lines)
 		cursor = top + res.height
 		// Lines of no height (an empty inline box alone) leave the block empty
 		// for margin collapsing (CSS 2.2 section 8.3.1).
-		if len(res.lines) > 0 && (res.height > 0 || len(res.abs) > 0 || len(res.lines) > 1 || res.edges) {
+		if nLines > 0 && (res.height > 0 || nLines > 1 || res.edges) {
 			hasContent = true
 			endY, endKind = cursor, endLine
 			if res.hasBase {
@@ -850,6 +860,8 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 			}
 			breaksAfter, prevFlow = isForcedBreak(ch.Style.BreakAfter, FragmentPages), ch
 			sa := cursor
+			pushed := false
+			var pushedAt float64
 			// A block that makes a formatting context beside floats must
 			// not overlap them (CSS 2.2 section 9.5).
 			cin := flowIn{bfc: cbfc, cbX: cx0, cbW: contentW, cbH: childCBH, cbHDef: childCBHDef, cbCell: st.Display == DisplayTableCell, y: sa, strut: strut, dir: childDir, prevLine: c.lastLine, hasPrevLine: c.hasLastLine}
@@ -894,7 +906,15 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 					}
 				}
 				if len(cbfc.floats) > 0 {
-					cin = c.avoidFloats(ch, cin)
+					moved := c.avoidFloats(ch, cin)
+					if moved.y != cin.y && ch.Style.Clear == ClearNone {
+						// Floats push the box down, not its margins, so the
+						// edge it shares with this box stays where they put it
+						// (CSS 2.2 section 9.5).
+						pushedAt = cursor + strut.add(resolveEdges(ch.Style, contentW).mt).sum()
+						pushed = true
+					}
+					cin = moved
 				}
 			}
 			candidateBy := cursor + strut.sum()
@@ -923,6 +943,8 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 			if !byKnown {
 				if out.cleared {
 					by = candidateBy
+				} else if pushed {
+					by = pushedAt
 				} else {
 					by = out.topY
 				}
