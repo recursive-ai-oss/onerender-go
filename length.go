@@ -73,7 +73,11 @@ func (l Length) Resolve(basis float64) float64 {
 		return l.Px
 	case LengthPercent:
 		return float64(l.Pct*basis) / 100
-	case LengthCalc:
+	case LengthCalc, LengthFitContent:
+		// fit-content(<length-percentage>) resolves its argument.
+		if l.Kind == LengthFitContent && !l.HasArg {
+			return 0
+		}
 		if l.expr != nil {
 			return l.expr.eval(basis)
 		}

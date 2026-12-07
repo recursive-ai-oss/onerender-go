@@ -16,6 +16,14 @@ func (p *Page) resolvedValue(id NodeID, pseudo, name string, cs0 *onehtml.Comput
 	if !n.Valid() || p.styles == nil {
 		return "", false
 	}
+	if used && cs0 == nil && p.cqSeen && !p.inLayout {
+		// A container query reads the size layout gives its container, so a
+		// computed value is only settled after the page has been laid out.
+		p.Layout()
+		if p.styles == nil {
+			return "", false
+		}
+	}
 	cs := cs0
 	if cs == nil {
 		if pseudo == "" {
