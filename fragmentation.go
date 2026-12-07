@@ -1118,6 +1118,17 @@ type blockUnit struct {
 // blockUnits groups block children: one unit per child, except in track
 // containers where children that overlap along the block axis share one.
 func blockUnits(blocks []*Fragment, kind FragmentationKind, tracks bool, flexRow *Fragment, columnFlex, grid bool) []blockUnit {
+	if flexRow != nil && kind != FragmentPages {
+		// Items with vertical margins sit at different places in their line, so
+		// their margins decide where each breaks; only lines of plain items are
+		// treated as units in columns.
+		for _, c := range blocks {
+			if boxMargin(c, flexRow.W, EdgeTop) != 0 || boxMargin(c, flexRow.W, EdgeBottom) != 0 {
+				flexRow = nil
+				break
+			}
+		}
+	}
 	units := make([]blockUnit, 0, len(blocks))
 	mtop := func(c *Fragment) float64 { return c.Y }
 	mbot := func(c *Fragment) float64 { return c.Y + c.H }
