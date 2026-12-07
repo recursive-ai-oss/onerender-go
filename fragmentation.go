@@ -1400,6 +1400,14 @@ type colSpace struct {
 	holds map[*Fragment]bool
 }
 
+// absLike reports whether a box is placed by an absolute-position offset
+// from its containing block: absolutely positioned boxes, and fixed ones,
+// whose containing block inside a strip is a transformed or contained
+// ancestor rather than the viewport (CSS Position 3 sections 3.1 and 3.2).
+func absLike(st *Style) bool {
+	return st.Position == PositionAbsolute || st.Position == PositionFixed
+}
+
 // hasAbs reports whether an absolutely positioned box lies below f, looking
 // no deeper than maxDepth.
 func (cs *colSpace) hasAbs(f *Fragment, maxDepth int) bool {
@@ -1412,7 +1420,7 @@ func (cs *colSpace) hasAbs(f *Fragment, maxDepth int) bool {
 			if c.Kind != FragBox || c.Box == nil {
 				continue
 			}
-			if c.Box.Style.Position == PositionAbsolute || cs.hasAbs(c, maxDepth-1) {
+			if absLike(c.Box.Style) || cs.hasAbs(c, maxDepth-1) {
 				v = true
 				break
 			}
@@ -2083,7 +2091,7 @@ func applyCuts(root *Fragment, cuts []Cut, size func(i int) float64, maxDepth in
 // header move down by that much and the pieces that contain it grow.
 func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth int, kind FragmentationKind, ends []float64, carry sliceEnv) ([]*Fragment, float64) {
 	var out []*Fragment
-	cloneTop := math.Max(top, lo)
+	cloneTop := math.Min(math.Max(top, lo), math.Max(hi, lo))
 	acc := 0.0
 	if carry.cols != nil && f.Box != nil && f.Box.Style.OverflowY != OverflowVisible {
 		// What a box that clips its overflow holds is cut off at its end,
@@ -2115,7 +2123,7 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 			break
 		}
 		cb := ct + c.H
-		if carry.cols != nil && c.Kind == FragBox && c.Box != nil && c.Box.Style.Position == PositionAbsolute && depth < maxDepth && (c.H > 0 || carry.cols.hasAbs(c, maxDepth-depth)) {
+		if carry.cols != nil && c.Kind == FragBox && c.Box != nil && absLike(c.Box.Style) && depth < maxDepth && (c.H > 0 || carry.cols.hasAbs(c, maxDepth-depth)) {
 			// An absolutely positioned box keeps its offset from the
 			// containing block in the column space, so it lands in the
 			// column that offset falls in whatever the in-flow breaks left
@@ -2131,7 +2139,7 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 		}
 		if !in && ct < lo-fragEps && cb <= lo+fragEps && ct < hi-fragEps &&
 			c.Kind == FragBox && c.Box != nil &&
-			(!c.Box.OutOfFlow || c.Box.Style.Position == PositionAbsolute) && depth < maxDepth && !isMonolithicIn(c, kind) && ct+subtreeReach(c, maxDepth) > lo+fragEps &&
+			(!c.Box.OutOfFlow || absLike(c.Box.Style)) && depth < maxDepth && !isMonolithicIn(c, kind) && ct+subtreeReach(c, maxDepth) > lo+fragEps &&
 			(cb < lo-fragEps || cb <= lo+fragEps && cb >= lo-fragEps && (kind == FragmentColumns || hasFloatBelow(c, lo-ct))) {
 			// The box ended on an earlier page but something of it hangs
 			// below its end: that carries on here without the box itself
@@ -2150,7 +2158,7 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 			out = append(out, g)
 			continue
 		}
-		if carry.cols != nil && c.Kind == FragBox && c.Box != nil && c.Box.Style.Position != PositionAbsolute && depth < maxDepth &&
+		if carry.cols != nil && c.Kind == FragBox && c.Box != nil && !absLike(c.Box.Style) && depth < maxDepth &&
 			(c.H <= 0 && len(c.Children) > 0 || cb <= lo+fragEps || ct >= hi-fragEps) && (c.H <= 0 || carry.cols.hasAbs(c, maxDepth-depth)) {
 			// A box that does not reach this column still stands in it for
 			// the absolutely positioned boxes below it that do: it has no
@@ -2210,7 +2218,7 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 		// An absolutely positioned box whose containing block is inside the
 		// columns is fragmented with them (CSS Position 3 section 3.1 in a
 		// fragmented context; CSS Multicol 1 section 4).
-		absPiece := c.Kind == FragBox && c.Box != nil && c.Box.Style.Position == PositionAbsolute
+		absPiece := c.Kind == FragBox && c.Box != nil && absLike(c.Box.Style)
 		if c.Kind != FragBox || c.Box == nil || c.Box.OutOfFlow && !floatPiece && !absPiece || c.H <= 0 || depth >= maxDepth || isMonolithicIn(c, kind) {
 			// A monolithic box taller than a fragmentainer shows on every
 			// one it reaches: it is whole, and the fragmentainer's clip
@@ -2522,7 +2530,7 @@ func (f *Fragment) childIndex(maxDepth int) *childIndex {
 		}
 		r = math.Max(r, c.Y+reach)
 		ix.reach[i] = r
-		if c.Kind == FragBox && c.Box != nil && c.Box.Style.Position == PositionAbsolute {
+		if c.Kind == FragBox && c.Box != nil && absLike(c.Box.Style) {
 			ix.hasAbs = true
 		}
 		if i > 0 && c.Y < f.Children[i-1].Y {
@@ -2691,7 +2699,7 @@ func absReach(root *Fragment, cs *colSpace, maxDepth int) float64 {
 			if c.Kind != FragBox || c.Box == nil {
 				continue
 			}
-			if c.Box.Style.Position == PositionAbsolute {
+			if absLike(c.Box.Style) {
 				at, end := absSpan(c, it.f.H, it.top, cs, it.inAbs)
 				if c.H > 0 {
 					over := math.Max(end, at+subtreeReach(c, maxDepth-it.depth))
@@ -2720,6 +2728,10 @@ func absParentTop(top, lo, hi float64, cs *colSpace, carry sliceEnv) float64 {
 	}
 	if top >= s0-fragEps && top < s1-fragEps {
 		return lo + math.Max(top-s0, 0)
+	}
+	if top >= s1-fragEps && !math.IsInf(s1, 1) {
+		// A parent below the column stands in it at the column's end.
+		return lo + math.Max(s1-s0, 0)
 	}
 	return lo
 }
