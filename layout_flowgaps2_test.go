@@ -309,3 +309,14 @@ func TestSizeContainedSelectSizesAsEmpty(t *testing.T) {
 		t.Fatalf("contained select %vx%v, empty select %vx%v", a.W, a.H, b.W, b.H)
 	}
 }
+
+// Paint containment on a table clips its content at its padding edge.
+func TestPaintContainmentClipsTable(t *testing.T) {
+	p := newTestPage(t, `<div style="display:table;table-layout:fixed;width:50px;contain:paint"><div style="display:table-cell"><div style="width:200px;height:20px;background:red"></div></div></div>`, 800, 600)
+	for _, it := range paintKinds(t, p) {
+		if it.Kind == ItemPushClipRect && near(it.Rect.W, 50) {
+			return
+		}
+	}
+	t.Error("no 50px wide clip around the contained table's content")
+}

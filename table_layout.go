@@ -1021,6 +1021,11 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 	frag.capT, frag.capB = gridY, math.Max(0, H-gridBottom)
 	frag.contW, frag.contH = math.Max(0, W-bpH), math.Max(0, gridH-bpV)
 	frag.Children = kids
+	if st.Contain&ContainPaint != 0 {
+		// The content of a table with paint containment is clipped at its
+		// padding edge (CSS Containment 2 section 3.3).
+		frag.clipX, frag.clipY = true, true
+	}
 	for _, k := range kids {
 		k.parent = frag
 		c.applyRelative(k, W)
