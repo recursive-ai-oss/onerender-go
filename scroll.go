@@ -254,9 +254,17 @@ func fragOverflow(f *Fragment) Rect {
 			sc.walk = walk[:0]
 			continue
 		}
-		in, oof, _ := collectOverflow(cur, false)
 		var r rectSet
 		r.add(0, 0, cur.W, cur.H)
+		if bs := cur.boxStyle(); bs != nil && bs.Contain&ContainLayout != 0 && (bs.OverflowX == OverflowVisible || bs.OverflowX == OverflowClip) && (bs.OverflowY == OverflowVisible || bs.OverflowY == OverflowClip) {
+			// Layout containment makes the overflow of a box that does not
+			// scroll ink overflow only: it adds nothing to the scrollable
+			// overflow of its ancestors (CSS Containment 2 section 3.3).
+			cur.ovf, cur.ovfOK = r.rect(), true
+			stack = stack[:i]
+			continue
+		}
+		in, oof, _ := collectOverflow(cur, false)
 		r.addSet(in)
 		r.addSet(oof)
 		cur.ovf, cur.ovfOK = r.rect(), true
@@ -629,4 +637,13 @@ func (p *Page) fragShift(f *Fragment) (dx, dy float64) {
 		dy += py
 	}
 	return
+}
+
+// boxStyle returns the style of the box a fragment was made for, nil for a
+// fragment with no box.
+func (f *Fragment) boxStyle() *Style {
+	if f.Box == nil {
+		return nil
+	}
+	return f.Box.Style
 }

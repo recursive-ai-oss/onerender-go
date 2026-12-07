@@ -90,6 +90,7 @@ type Page struct {
 	ppool                *paintPool // working memory of Paint, kept between paints
 	paras                []*para    // paragraphs laid out, kept for their storage
 	lastGen, lastTextGen uint64     // the tree's counters when generated content was last resolved
+	genBarrier           int        // counters below this index are outside the style containment subtree being generated
 	lctx                 *layoutCtx // the layout context of the last pass, kept for its storage
 	mcGen                uint64     // counts the passes that lay columns out under hints (see mcHint)
 	fpool                fragPool   // fragments of the layouts, reused once nothing reaches them
@@ -382,6 +383,13 @@ func (p *Page) layout(ctx context.Context) error {
 	return nil
 }
 
+// stopsBodyPropagation reports whether a style has a containment that keeps
+// the body's overflow and background from reaching the viewport and canvas
+// (CSS Containment 2, the contain property).
+func stopsBodyPropagation(st *Style) bool {
+	return st.Contain&(ContainSize|ContainLayout|ContainPaint|ContainStyle) != 0
+}
+
 // propagateOverflow decides whose overflow the viewport uses: the root
 // element's when it is not visible on both axes, else the body's (CSS
 // Overflow 3 section 3.3). The element whose value moves to the viewport
@@ -400,8 +408,10 @@ func (p *Page) propagateOverflow() (ox, oy Overflow) {
 	// handing it to the viewport (CSS Overflow 3 section 3.3, CSS
 	// Containment 2 section 3.3).
 	rootOv := rs.OverflowX != OverflowVisible || rs.OverflowY != OverflowVisible
+	// Any containment on the root or the body stops the body's values from
+	// reaching the viewport (CSS Containment 2 section 2).
 	rootProp := rootOv && rs.Contain&ContainPaint == 0
-	bodyProp := !rootOv && body != nil && body.Style.Contain&ContainPaint == 0 && (body.Style.OverflowX != OverflowVisible || body.Style.OverflowY != OverflowVisible)
+	bodyProp := !rootOv && body != nil && !stopsBodyPropagation(rs) && !stopsBodyPropagation(body.Style) && (body.Style.OverflowX != OverflowVisible || body.Style.OverflowY != OverflowVisible)
 	if root.ovProp != rootProp {
 		root.ovProp = rootProp
 		root.markDirty()
