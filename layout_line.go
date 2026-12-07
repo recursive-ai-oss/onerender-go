@@ -433,13 +433,16 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 			n++
 			p := pieces[idx]
 			var sg *boxSeg
-			if m := len(p.segs); m > 0 && (p.segs[m-1].vis == vis || !wide) {
+			if m := len(p.segs); m > 0 && (p.segs[m-1].vis == vis || !wide && e.x1 >= p.segs[m-1].x0-0.01 && e.x0 <= p.segs[m-1].x1+0.01) {
 				sg = &p.segs[m-1]
 				sg.x0, sg.x1 = math.Min(sg.x0, e.x0), math.Max(sg.x1, e.x1)
-			} else if wide || m == 0 {
+			} else if wide {
 				p.segs = append(p.segs, boxSeg{x0: e.x0, x1: e.x1, vis: vis})
 				sg = &p.segs[m]
 			}
+			// A zero-width event that comes before any extent (a box
+			// opening that reordering put away from its text) makes no
+			// stretch of its own.
 			if sg == nil {
 				continue
 			}
@@ -789,6 +792,11 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		pb := bst.Padding[EdgeBottom].Resolve(cbw)
 		bt, bb := borderUsed(bst, EdgeTop), borderUsed(bst, EdgeBottom)
 		segs := p.segs
+		if len(segs) == 1 {
+			// One stretch: its extent excludes a zero-width opening that
+			// reordering put away from the text.
+			p.x0, p.x1 = segs[0].x0, segs[0].x1
+		}
 		if len(segs) < 2 {
 			segs = nil
 		}

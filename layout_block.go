@@ -910,6 +910,11 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 		}
 		if through {
 			endStrut = strut.add(e.mb)
+			if end := in.y + endStrut.sum(); end > by && !c.frame.Vertical() {
+				// The fragment sits where the collapsed margin ends (below),
+				// so the children measure from there.
+				originY = end
+			}
 		}
 	}
 	contentTop := cy
@@ -950,7 +955,7 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 			endStrut = strut.add(e.mb)
 		} else {
 			contentBottom = cursor + strut.sum()
-			if !hasContent && !(bfcRoot && strut.sum() != 0) {
+			if !hasContent && !(bfcRoot && !isRoot && strut.sum() != 0) {
 				// A block formatting context root contains the margin of an
 				// empty child that collapsed through itself: its height runs
 				// to the bottom margin edge of the last child (CSS 2.2

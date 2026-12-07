@@ -160,3 +160,26 @@ func TestSizeContainedGridUsesDeclaredTracks(t *testing.T) {
 		t.Fatalf("grid is %vx%v, want 100x100", r.W, r.H)
 	}
 }
+
+// An inline box that opens before reordering moves its text away makes one
+// stretch around its text, not one spanning the text in between (CSS Writing
+// Modes 4 section 2.1 on inline boxes split by bidi reordering).
+func TestReorderedOpeningDoesNotWidenInlineBox(t *testing.T) {
+	p := newTestPage(t, `<body style="margin:0;font:20px/1 serif"><div style="width:160px;direction:rtl">XX <span id=r>XXXX<br>XXXXX</span></div></body>`, 600, 300)
+	rs := inlineRects(p, byID(t, p, "r"))
+	plain := newTestPage(t, `<body style="margin:0;font:20px/1 serif"><div style="width:300px"><span id=r>XXXX</span></div></body>`, 600, 300)
+	want := rectOf(t, plain, "r").W
+	if len(rs) != 2 || math.Abs(rs[0].W-want) > 0.01 {
+		t.Fatalf("span rects %v, want two, the first of width %.2f", rs, want)
+	}
+}
+
+// Floats inside a box whose margins collapse through it, itself inside such
+// a box, start at the end of the collapsed margin and not below it (CSS 2.2
+// section 8.3.1).
+func TestFloatsInNestedCollapsedThroughBoxes(t *testing.T) {
+	p := newTestPage(t, `<!DOCTYPE html><body style="margin:8px;font:16px serif"><p style="margin:16px 0"><span id=l style="position:relative;float:left">Lorem</span></p></body>`, 800, 600)
+	if r := rectOf(t, p, "l"); r.Y != 16 {
+		t.Fatalf("float at y=%v, want 16", r.Y)
+	}
+}
