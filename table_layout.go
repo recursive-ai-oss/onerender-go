@@ -530,7 +530,7 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 			}
 			if cl.valign == 0 {
 				rowBase[r] = math.Max(rowBase[r], cl.base)
-				hasBase[r] = true
+				hasBase[r] = hasBase[r] || cl.nat.HasBase
 			}
 		}
 	}
@@ -630,6 +630,17 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 	case st.Height.HasPercent():
 		c.hUse++
 		c.indef++
+	}
+	if hDef && !in.hasFixedH {
+		// A maximum height caps the specified one; the rows still keep the
+		// height their content needs (CSS 2.2 section 17.5.3: the height of
+		// a table is at least what its rows need).
+		if mx, ok := c.specifiedSize(st.MaxHeight, in.cbH, in.cbHDef); ok {
+			if st.BoxSizing != BoxSizingBorder {
+				mx += bpV
+			}
+			hSpec = math.Min(hSpec, mx)
+		}
 	}
 	if hDef {
 		// The specified height is the grid's; captions come on top

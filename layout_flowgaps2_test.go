@@ -200,3 +200,35 @@ func TestFormattingContextPullsFloatInBlankBlock(t *testing.T) {
 		t.Fatalf("float at y=%v, want 0", r.Y)
 	}
 }
+
+// A max-height that clips the content keeps the last child's bottom margin
+// from collapsing with the box's own.
+func TestMaxHeightSeparatesBottomMargin(t *testing.T) {
+	p := newTestPage(t, `<!DOCTYPE html><body style="margin:0"><div style="width:100px;max-height:50px"><div style="height:51px;margin-bottom:10px"></div></div><div id=n style="height:50px"></div></body>`, 400, 400)
+	wantRect(t, p, "n", 0, 50, 400, 50)
+}
+
+// A table's maximum height caps its specified height.
+func TestTableMaxHeightCapsSpecifiedHeight(t *testing.T) {
+	p := newTestPage(t, `<!DOCTYPE html><body style="margin:0"><div id=t style="display:table;height:288px;max-height:96px;width:96px;table-layout:fixed"><div style="display:table-row"><div style="display:table-cell"></div></div></div></body>`, 400, 400)
+	wantRect(t, p, "t", 0, 0, 96, 96)
+}
+
+// An inline table whose cells hold no line boxes sits on the baseline with
+// its bottom edge, however tall a minimum height made it.
+func TestInlineTableMinHeightSitsOnBaseline(t *testing.T) {
+	p := newTestPage(t, `<!DOCTYPE html><body style="margin:0"><div style="display:inline-table;min-height:96px;table-layout:fixed"><div style="display:table-row"><div id=c style="display:table-cell;width:96px"></div></div></div></body>`, 400, 400)
+	wantRect(t, p, "c", 0, 0, 96, 96)
+}
+
+// A replaced element squeezed to zero in one direction still takes its
+// proportions from its ratio when a minimum size stretches it.
+func TestReplacedMinSizeFromZeroKeepsRatio(t *testing.T) {
+	img := `data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='100' height='100'/>`
+	p := newTestPage(t, `<!DOCTYPE html><body style="margin:0"><div><img id=a src="`+img+`" style="height:auto;min-width:100px;width:0"></div><div><img id=b src="`+img+`" style="min-height:100px;height:0;width:auto"></div></body>`, 800, 800)
+	for _, id := range []string{"a", "b"} {
+		if r := rectOf(t, p, id); r.W != 100 || r.H != 100 {
+			t.Fatalf("%s is %vx%v, want 100x100", id, r.W, r.H)
+		}
+	}
+}

@@ -1096,6 +1096,12 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 		natural := contentBottom - contentTop + room.bottom
 		h := clampSize(natural, minH, maxH)
 		contentBottom = contentTop + h
+		if h < natural-1e-9 {
+			// A max-height that cuts the content short leaves the last child's
+			// bottom margin outside the box's own, as the child overflows
+			// (observed in browsers).
+			endStrut = marginStrut{}.add(e.mb)
+		}
 		if h > natural+1e-9 {
 			// A min-height that makes the box taller keeps the last child's
 			// bottom margin inside it (CSS 2.2 section 8.3.1, change c).
