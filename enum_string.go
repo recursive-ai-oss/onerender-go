@@ -4,7 +4,7 @@ package onerender
 
 import "strconv"
 
-var alignKindNames = [...]string{"normal", "auto", "stretch", "start", "end", "flex-start", "flex-end", "self-start", "self-end", "center", "left", "right", "baseline", "last-baseline", "space-between", "space-around", "space-evenly"}
+var alignKindNames = [...]string{"normal", "auto", "stretch", "start", "end", "flex-start", "flex-end", "self-start", "self-end", "center", "left", "right", "baseline", "last-baseline", "space-between", "space-around", "space-evenly", "flow-start", "flow-end"}
 
 // String returns the keyword the value stands for, as CSS or the DOM spells it,
 // or AlignKind(n) for a value outside the enumeration.

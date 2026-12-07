@@ -49,6 +49,11 @@ const (
 	AlignSpaceBetween
 	AlignSpaceAround
 	AlignSpaceEvenly
+	// AlignFlowStart and AlignFlowEnd are the grid lanes keywords for the start
+	// and end of the stacking direction, which fill-reverse flips (CSS Grid 3
+	// section 6). Outside grid lanes they act as start and end.
+	AlignFlowStart
+	AlignFlowEnd
 )
 
 // Alignment is an alignment keyword with its overflow position.

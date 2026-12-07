@@ -433,6 +433,11 @@ func (g *gridRun) lanesStack(w float64, hDef bool, h float64) float64 {
 			if L.frev {
 				self = free
 			}
+		} else if al.Kind == AlignFlowStart || al.Kind == AlignFlowEnd {
+			// Flow keywords follow the stacking direction.
+			if (al.Kind == AlignFlowEnd) != L.frev {
+				self = free
+			}
 		} else {
 			self = alignShift(al, free, s == gCol && g.rtl, false, s == gCol)
 		}
@@ -480,6 +485,8 @@ func (g *gridRun) lanesContentShift(free float64) float64 {
 		end = g.lanes.frev
 	case AlignEnd:
 		end = true
+	case AlignFlowStart, AlignFlowEnd:
+		end = (al.Kind == AlignFlowEnd) != g.lanes.frev
 	case AlignCenter:
 		if al.Safe && free < 0 {
 			return 0
@@ -499,6 +506,19 @@ func (g *gridRun) lanesContentShift(free float64) float64 {
 	return 0
 }
 
+// lanesGridAxisAlign resolves the flow keywords along the grid axis: the
+// direction of the tracks, which track-reverse flips (CSS Grid 3 section 6).
+func (g *gridRun) lanesGridAxisAlign(al Alignment) Alignment {
+	if (al.Kind == AlignFlowStart || al.Kind == AlignFlowEnd) && g.lanes != nil && g.lanes.trev {
+		if al.Kind == AlignFlowStart {
+			al.Kind = AlignFlowEnd
+		} else {
+			al.Kind = AlignFlowStart
+		}
+	}
+	return al
+}
+
 // lanesPlaceGridX gives a column-lane item its x: its area in the grid axis
 // and its justify-self alignment inside it.
 func (g *gridRun) lanesPlaceGridX(it *gItem, f *Fragment, out blockOut, e0 edgeSet, aw float64) {
@@ -510,7 +530,7 @@ func (g *gridRun) lanesPlaceGridX(it *gItem, f *Fragment, out blockOut, e0 edgeS
 	if g.rtl {
 		x = g.colW - (lx + lw)
 	}
-	alX := g.itemAlign(it, gCol)
+	alX := g.lanesGridAxisAlign(g.itemAlign(it, gCol))
 	var px float64
 	if (e0.mlAuto || e0.mrAuto) && aw-f.W-math.Max(e0.ml, 0)-math.Max(e0.mr, 0) >= 0 {
 		px = x + out.x
@@ -527,7 +547,7 @@ func (g *gridRun) lanesPlaceGridX(it *gItem, f *Fragment, out blockOut, e0 edgeS
 func (g *gridRun) lanesPlaceGridY(it *gItem, f *Fragment, e0 edgeSet, ah float64) {
 	rows := g.ax[gRow].tracks
 	y, _ := laneExtent(rows, it.pos[gRow], it.span[gRow])
-	alY := g.itemAlign(it, gRow)
+	alY := g.lanesGridAxisAlign(g.itemAlign(it, gRow))
 	free := ah - f.H - e0.mt - e0.mb
 	var py float64
 	switch {

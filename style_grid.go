@@ -670,6 +670,10 @@ func parseGridAlign(s string, inline bool, content bool, self bool) (Alignment, 
 		a.Kind = AlignStart
 	case "end", "flex-end":
 		a.Kind = AlignEnd
+	case "flow-start":
+		a.Kind = AlignFlowStart
+	case "flow-end":
+		a.Kind = AlignFlowEnd
 	case "self-start":
 		a.Kind = AlignSelfStart
 	case "self-end":

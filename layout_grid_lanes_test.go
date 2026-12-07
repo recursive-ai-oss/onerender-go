@@ -87,3 +87,19 @@ func FuzzLanes(f *testing.F) {
 		gridPage(t, doc, 300)
 	})
 }
+
+// flow-start and flow-end follow the stacking direction, which fill-reverse
+// flips, and in the grid axis the track direction, which track-reverse flips.
+func TestLanesFlowKeywords(t *testing.T) {
+	item := `<div id=a style="width:40px;height:20px"></div>`
+	box := func(extra string) *Page {
+		return gridPage(t, `<div style="display:grid-lanes;width:100px;height:100px;grid-template-columns:100px;`+extra+`">`+item+`</div>`, 800)
+	}
+	wantRect(t, box("align-items:flow-start"), "a", 0, 0, 40, 20)
+	wantRect(t, box("align-items:flow-end"), "a", 0, 80, 40, 20)
+	wantRect(t, box("grid-lanes-direction:column fill-reverse;align-items:flow-end"), "a", 0, 0, 40, 20)
+	wantRect(t, box("grid-lanes-direction:column fill-reverse;align-items:flow-start"), "a", 0, 80, 40, 20)
+	wantRect(t, box("justify-items:flow-start"), "a", 0, 0, 40, 20)
+	wantRect(t, box("grid-lanes-direction:column track-reverse;justify-items:flow-start"), "a", 60, 0, 40, 20)
+	wantRect(t, box("grid-lanes-direction:column track-reverse;justify-items:flow-end"), "a", 0, 0, 40, 20)
+}

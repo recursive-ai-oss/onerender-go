@@ -678,6 +678,14 @@ func (g *gridRun) positionAxis(a int, inner float64, innerDef bool) {
 			kind = AlignStart
 		}
 	}
+	if kind == AlignFlowStart || kind == AlignFlowEnd {
+		kind = g.lanesGridAxisAlign(al).Kind
+		if kind == AlignFlowStart {
+			kind = AlignStart
+		} else {
+			kind = AlignEnd
+		}
+	}
 	safe := al.Safe
 	switch kind {
 	case AlignEnd:
@@ -759,11 +767,11 @@ func unit64(v float64) float64 { return math.Floor(float64(v*64)+0.5) / 64 }
 func alignShift(al Alignment, free float64, startIsEnd, selfRTL, inline bool) float64 {
 	var v float64
 	switch al.Kind {
-	case AlignStart:
+	case AlignStart, AlignFlowStart:
 		if startIsEnd {
 			v = free
 		}
-	case AlignEnd:
+	case AlignEnd, AlignFlowEnd:
 		if !startIsEnd {
 			v = free
 		}
