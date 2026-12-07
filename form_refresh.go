@@ -455,6 +455,11 @@ func (p *Page) refreshControl(id NodeID, c *ctl) {
 				maxw = w
 			}
 		}
+		if st.Contain&ContainSize != 0 {
+			// Size containment sizes it as a select with no options (CSS
+			// Containment 2 section 3.1).
+			maxw = 0
+		}
 		bare := p.appearanceNone(id)
 		c.autoW = math.Ceil(maxw) + 20
 		if bare {
@@ -479,7 +484,7 @@ func (p *Page) refreshControl(id NodeID, c *ctl) {
 		p.syncSelect(id, c)
 		rows := listRows(t, id)
 		oh := math.Max(line, optMinHeight(st.FontSize)) + 1
-		if len(p.selectOptions(id)) == 0 {
+		if len(p.selectOptions(id)) == 0 || st.Contain&ContainSize != 0 {
 			// The padding below each option is theirs: a listbox with no
 			// options reserves rows without it (observed in browsers).
 			oh--
@@ -492,7 +497,9 @@ func (p *Page) refreshControl(id NodeID, c *ctl) {
 			// and its options draw no boxes of their own.
 			maxw := 0.0
 			for _, o := range p.selectOptions(id) {
-				maxw = math.Max(maxw, p.measureString(st, p.optionLabel(o)))
+				if st.Contain&ContainSize == 0 {
+					maxw = math.Max(maxw, p.measureString(st, p.optionLabel(o)))
+				}
 			}
 			c.autoW = math.Max(math.Ceil(maxw)+20, math.Round(20+55.0/12*st.FontSize))
 		}

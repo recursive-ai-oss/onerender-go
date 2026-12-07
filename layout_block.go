@@ -438,7 +438,10 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 			legendY = 0
 			if lh < e.bt {
 				legendY += (e.bt - lh) / 2
-			} else {
+			} else if st.Contain&ContainSize == 0 {
+				// Under size containment the legend adds nothing: the
+				// fieldset is sized as if it had no contents (CSS
+				// Containment 2 section 3.1).
 				e.bt = lh
 			}
 		}

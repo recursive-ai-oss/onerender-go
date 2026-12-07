@@ -291,3 +291,21 @@ func TestBlockPushedBelowFloatsKeepsContainerTop(t *testing.T) {
 	wantRect(t, p, "b", 0, 0, 300, 300)
 	wantRect(t, p, "v", 0, 150, 200, 150)
 }
+
+// Size containment sizes a fieldset as if it had no contents, its legend
+// included.
+func TestSizeContainedFieldsetIgnoresLegend(t *testing.T) {
+	p := newTestPage(t, `<!DOCTYPE html><body style="margin:0"><fieldset id=f style="contain:size;display:inline-block;border:none;padding:0"><legend>legend</legend>text</fieldset></body>`, 400, 400)
+	if r := rectOf(t, p, "f"); r.W != 0 || r.H != 0 {
+		t.Fatalf("fieldset is %vx%v, want 0x0", r.W, r.H)
+	}
+}
+
+// A size-contained drop-down is as wide as one with no options.
+func TestSizeContainedSelectSizesAsEmpty(t *testing.T) {
+	p := newTestPage(t, `<!DOCTYPE html><body style="margin:0"><select id=a style="contain:size"><option>A very long option label</option></select><br><select id=b></select></body>`, 400, 400)
+	a, b := rectOf(t, p, "a"), rectOf(t, p, "b")
+	if a.W != b.W || a.H != b.H {
+		t.Fatalf("contained select %vx%v, empty select %vx%v", a.W, a.H, b.W, b.H)
+	}
+}
