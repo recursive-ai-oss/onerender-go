@@ -87,7 +87,9 @@ func looseOnlyID(r rune) bool {
 	switch r {
 	case 0x3005, 0x303B, 0x309D, 0x309E, 0x30FD, 0x30FE, // iteration marks
 		0x2025, 0x2026, // class IN
-		0x30FB, 0xFF1A, 0xFF1B, 0xFF65, 0x203C, 0x2047, 0x2048, 0x2049, 0xFF01, 0xFF1F: // centered punctuation
+		0x30FB, 0xFF1A, 0xFF1B, 0xFF65, 0x203C, 0x2047, 0x2048, 0x2049, 0xFF01, 0xFF1F, // centered punctuation
+		0x00A2, 0x00B0, 0x2030, 0x2032, 0x2033, 0x2103, 0x2109, 0xFE6A, 0xFF05, 0xFFE0, // suffixes: class PO, wide or ambiguous
+		0x00A3, 0x00A4, 0x00A5, 0x00B1, 0x20AC, 0x2116, 0xFE69, 0xFF04, 0xFFE1, 0xFFE5, 0xFFE6: // prefixes: class PR, wide or ambiguous
 		return true
 	}
 	return false
@@ -141,9 +143,10 @@ func tailorFor(text string, k breakKey) string {
 // of a stand-in text for every distinct setting that changes some character.
 func (c *layoutCtx) tailorBreaks(pa *para, ps string) {
 	var done map[breakKey][]onefont.LineBreak
+	defer looseSignBreaks(pa, ps)
 	for i := range pa.items {
 		it := &pa.items[i]
-		if it.kind != itText || it.e-it.s < 2 || it.st == nil {
+		if it.kind != itText || it.e-it.s < 1 || it.st == nil {
 			continue
 		}
 		if it.st.Hyphens == HyphensNone {
@@ -155,7 +158,16 @@ func (c *layoutCtx) tailorBreaks(pa *para, ps string) {
 			}
 		}
 		k := breakKeyOf(it.st)
-		if tailorFor(ps[it.s:it.e], k) == ps[it.s:it.e] {
+		// The character before the item matters too: a break between it and
+		// the item's first character is the item's to settle.
+		ctx := it.s
+		if ctx > 0 {
+			ctx--
+			for ctx > 0 && !utf8.RuneStart(ps[ctx]) {
+				ctx--
+			}
+		}
+		if tailorFor(ps[ctx:it.e], k) == ps[ctx:it.e] {
 			continue
 		}
 		brs, ok := done[k]
@@ -167,12 +179,18 @@ func (c *layoutCtx) tailorBreaks(pa *para, ps string) {
 			}
 			done[k] = brs
 		}
-		// Replace the opportunities strictly inside the item.
-		for o := it.s + 1; o < it.e && o < len(pa.brk); o++ {
+		// Replace the opportunities inside the item and the one before it, so
+		// a break before the first character follows the setting of the text
+		// that starts the next line.
+		from := it.s
+		if from == 0 {
+			from = 1
+		}
+		for o := from; o < it.e && o < len(pa.brk); o++ {
 			pa.brk[o] &^= 1
 		}
 		for _, lb := range brs {
-			if lb.Pos > it.s && lb.Pos < it.e && lb.Pos < len(pa.brk) {
+			if lb.Pos >= from && lb.Pos < it.e && lb.Pos < len(pa.brk) {
 				pa.brk[lb.Pos] |= 1
 			}
 		}
@@ -191,9 +209,76 @@ func (c *layoutCtx) softHyphenTrail(pa *para, it *item, a *atom) {
 	if a.kind != aText || a.p == nil || a.trail != 0 || it.st == nil || it.st.Hyphens == HyphensNone || !endsWithSoftHyphen(pa, a) {
 		return
 	}
-	if _, adv := a.p.face.hyphenGlyph(a.p.size); adv > 0 {
-		a.trail = -adv
+	if _, advs := a.p.face.hyphenGlyphs(a.p.size, it.st); len(advs) > 0 {
+		total := 0.0
+		for _, adv := range advs {
+			total += adv
+		}
+		if total > 0 {
+			a.trail = -total
+		}
 	}
+}
+
+// hyphenGlyphs returns the glyphs and advances a hyphenation break shows at
+// size: the string of hyphenate-character when st sets one (CSS Text 4
+// section 5.4; characters the face lacks are skipped), else the hyphen.
+func (ff *FontFace) hyphenGlyphs(size float64, st *Style) ([]uint16, []float64) {
+	if st == nil || st.HyphenateCharAuto {
+		if g, adv := ff.hyphenGlyph(size); adv > 0 {
+			return []uint16{g}, []float64{adv}
+		}
+		return nil, nil
+	}
+	var gs []uint16
+	var advs []float64
+	for _, r := range st.HyphenateChar {
+		if g := ff.Face.GlyphIndex(r); g != 0 {
+			gs = append(gs, uint16(g))
+			advs = append(advs, float64(ff.Face.Advance(g))*ff.scale(size))
+		}
+	}
+	return gs, advs
+}
+
+// parseHyphenateChar reads hyphenate-character: auto, or a string with CSS
+// escapes. Anything else keeps the initial auto.
+func parseHyphenateChar(v string) (string, bool) {
+	v = trimSpace(v)
+	if len(v) < 2 || (v[0] != '"' && v[0] != '\'') || v[len(v)-1] != v[0] {
+		return "", true
+	}
+	in := v[1 : len(v)-1]
+	var out []rune
+	for i := 0; i < len(in); i++ {
+		if in[i] != '\\' || i+1 >= len(in) {
+			r, n := utf8.DecodeRuneInString(in[i:])
+			out = append(out, r)
+			i += n - 1
+			continue
+		}
+		i++
+		j, val := i, 0
+		for j < len(in) && j < i+6 && isHexByte(in[j]) {
+			val = val*16 + hexVal(in[j])
+			j++
+		}
+		if j == i {
+			r, n := utf8.DecodeRuneInString(in[i:])
+			out = append(out, r)
+			i += n - 1
+			continue
+		}
+		if val == 0 || val > 0x10FFFF || val >= 0xD800 && val < 0xE000 {
+			val = 0xFFFD
+		}
+		out = append(out, rune(val))
+		if j < len(in) && (in[j] == ' ' || in[j] == '\t' || in[j] == '\n') {
+			j++
+		}
+		i = j - 1
+	}
+	return string(out), false
 }
 
 // hyphenGlyph returns the glyph a soft hyphen shows when a line breaks at
@@ -207,4 +292,30 @@ func (ff *FontFace) hyphenGlyph(size float64) (uint16, float64) {
 		return 0, 0
 	}
 	return uint16(g), float64(ff.Face.Advance(g)) * ff.scale(size)
+}
+
+// looseSignBreaks adds the breaks loose line-break allows before the suffixes
+// and after the prefixes whose UTF-8 form is too short for a stand-in
+// (CSS Text 3 section 5.3): a suffix after an ideograph, a prefix before one.
+func looseSignBreaks(pa *para, ps string) {
+	for i := range pa.items {
+		it := &pa.items[i]
+		if it.kind != itText || it.st == nil || it.st.LineBreak != LineBreakLoose {
+			continue
+		}
+		for o := it.s; o < it.e && o < len(ps); {
+			r, n := utf8.DecodeRuneInString(ps[o:])
+			switch r {
+			case 0xA2, 0xB0: // suffixes
+				if p, _ := utf8.DecodeLastRuneInString(ps[:o]); o > 0 && o < len(pa.brk) && isIdeographicLetter(p) {
+					pa.brk[o] |= 1
+				}
+			case 0xA3, 0xA4, 0xA5, 0xB1: // prefixes
+				if nx, _ := utf8.DecodeRuneInString(ps[o+n:]); o+n < len(ps) && o+n < len(pa.brk) && isIdeographicLetter(nx) {
+					pa.brk[o+n] |= 1
+				}
+			}
+			o += n
+		}
+	}
 }

@@ -3,6 +3,7 @@ package onerender
 import (
 	"math"
 	"strconv"
+	"strings"
 
 	"recursiveai.org/go/onehtml"
 )
@@ -188,6 +189,11 @@ func parseComputedWith(st *Style, cs *onehtml.ComputedStyle, get func(string) st
 	st.TextIndent = lengthOr(firstWord(ti), PxLength(0))
 	st.TextAlign = parseTextAlign(get("text-align"), st.Direction)
 	st.TextAlignLast = parseTextAlign(get("text-align-last"), st.Direction)
+	if get("text-align") == "justify-all" {
+		// justify-all justifies every line, the last one too (CSS Text 3
+		// section 7.1: it sets text-align-last to justify as well).
+		st.TextAlign, st.TextAlignLast = TextAlignJustify, TextAlignJustify
+	}
 	st.TextJustifyNone = get("text-justify") == "none"
 	switch get("white-space-collapse") {
 	case "preserve":
@@ -217,8 +223,15 @@ func parseComputedWith(st *Style, cs *onehtml.ComputedStyle, get func(string) st
 	}
 	st.LineBreakAnywhere = get("line-break") == "anywhere"
 	st.LineBreak = parseLineBreak(get("line-break"))
+	st.HyphenateChar, st.HyphenateCharAuto = parseHyphenateChar(get("hyphenate-character"))
+	switch w := get("word-space-transform"); {
+	case hasWord(w, "space"):
+		st.WordSpaceTransform = 1
+	case hasWord(w, "ideographic-space"):
+		st.WordSpaceTransform = 2
+	}
 	st.Hyphens = Hyphens(enumIndex(get("hyphens"), "manual", "none", "auto"))
-	st.TextTransform = TextTransform(enumIndex(get("text-transform"), "none", "capitalize", "uppercase", "lowercase"))
+	st.TextTransform, st.TextFullWidth, st.TextFullSizeKana = parseTextTransform(get("text-transform"))
 	if ts := getPx("tab-size"); ts != "" {
 		if v, err := strconv.ParseFloat(ts, 64); err == nil {
 			st.TabSize, st.TabSizeIsLength = v, false
@@ -375,8 +388,7 @@ func parseTextAlign(s string, dir Direction) TextAlign {
 	case "justify":
 		return TextAlignJustify
 	case "justify-all":
-		// Browsers do not know this keyword and ignore the declaration.
-		return TextAlignStart
+		return TextAlignJustify
 	case "start":
 		return TextAlignStart
 	case "end":
@@ -749,3 +761,23 @@ var edgeProps = [4]struct{ side, margin, padding, width, style, color string }{
 }
 
 var cornerProps = [4]string{"border-top-left-radius", "border-top-right-radius", "border-bottom-right-radius", "border-bottom-left-radius"}
+
+// parseTextTransform reads a computed text-transform: one case keyword and
+// the width keywords full-width and full-size-kana, in any order.
+func parseTextTransform(v string) (t TextTransform, fullWidth, kana bool) {
+	for _, w := range strings.Fields(v) {
+		switch w {
+		case "capitalize":
+			t = TextTransformCapitalize
+		case "uppercase":
+			t = TextTransformUppercase
+		case "lowercase":
+			t = TextTransformLowercase
+		case "full-width":
+			fullWidth = true
+		case "full-size-kana":
+			kana = true
+		}
+	}
+	return
+}

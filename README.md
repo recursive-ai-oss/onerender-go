@@ -6,6 +6,7 @@
 
 ```
 go get recursiveai.org/go/onerender
+go mod tidy
 CGO_ENABLED=0 go build -o invoice .
 ```
 
@@ -131,7 +132,7 @@ It prints `before: b` and `after: a b` (`ExamplePage_Update` in the root package
 
 ## Parity with the reference library
 
-onerender is written for Go from the specifications. It is checked against the same conformance kit as the reference .NET library ([onerender-csharp](https://github.com/recursive-ai-oss/onerender-csharp)): onerender-kit holds language-neutral cases with Chrome-derived expectations, and every library runs them through its own adapter. onerender passes every case the reference library passes, measured against RecursiveAI.OneRender 1.7.0-preview.10. It also passes every case of the latest published release, 1.6.5 (2,443 of 2,443). The table lists, per suite, the cases the reference passes, how many of them onerender passes, and onerender's deviations on those cases, which is 0 in every suite.
+onerender is written for Go from the specifications. It is judged by an internal conformance suite, a language-neutral set of cases with Chrome-derived expectations that the reference .NET library ([onerender-csharp](https://github.com/recursive-ai-oss/onerender-csharp)) is judged by too. onerender passes every case the reference library passes, measured against RecursiveAI.OneRender 1.7.0-preview.10. The table lists, per suite, the cases the reference passes, how many of them onerender passes, and onerender's deviations on those cases, which is 0 in every suite.
 
 | Suite | Reference passes | onerender passes them | onerender deviations on them |
 |---|--:|--:|--:|
@@ -158,7 +159,7 @@ onerender is written for Go from the specifications. It is checked against the s
 | text | 85 | 85 | 0 |
 | **Total** | **2994** | **2994** | **0** |
 
-The rows are filled in by `tools/parity_table.py` from the kit's result files at each release (`bin/kit run --adapter onerender-go` for onerender, and the reference library's results file).
+The rows are counted from the suite's results for both libraries at each release.
 
 ## Speed
 
@@ -187,7 +188,7 @@ HTML, CSS, fonts, images and options are untrusted input. Layout, paint, hit tes
 
 ## What it does not do
 
-No JavaScript and no networking. Date, time and colour pickers, the file input, `datalist`, CSS footnotes, scroll-driven animations, view transitions, `@starting-style`, `@property`-registered animation, MathML, `contenteditable`, video, audio and `<canvas>` are not implemented. GPU drawing of the display list belongs to the host. The reference library's pluggable layout-engine interfaces and layout explanation tracing have no Go API.
+No JavaScript and no networking. Date, time and colour pickers, the file input, `datalist`, CSS footnotes, scroll-driven animations, view transitions, `@starting-style`, MathML, `contenteditable`, video, audio and `<canvas>` are not implemented. GPU drawing of the display list belongs to the host. The reference library's pluggable layout-engine interfaces and layout explanation tracing have no Go API.
 
 ## Requirements and licence
 

@@ -153,9 +153,6 @@ func (p *Page) cssomValue(id NodeID, pseudo, name, v string) string {
 	case "background-repeat", "mask-repeat":
 		return repeatListText(v)
 	case "text-align":
-		if v == "justify-all" {
-			return "start"
-		}
 		if v == "match-parent" {
 			return p.matchParentAlign(id)
 		}
