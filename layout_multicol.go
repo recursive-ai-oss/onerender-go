@@ -38,9 +38,35 @@ func isSpanner(ch *Box) bool {
 
 // splittable reports whether a column spanner inside the box still belongs to
 // the columns: the box is a plain block that does not make a formatting
-// context of its own, is not floated and does not itself lay out in columns.
+// context of its own, is not floated, does not itself lay out in columns and
+// is no containing block for fixed boxes (a transform, for one): a spanner
+// inside such a box is not created (CSS Multi-column 2 section 6.1).
 func splittable(b *Box) bool {
-	return b.Kind == BoxBlock && b.Style.Display != DisplayNone && b.Style.Float == FloatNone && !isBFCRoot(b, false) && !b.Style.isMulticol()
+	return b.Kind == BoxBlock && b.Style.Display != DisplayNone && b.Style.Float == FloatNone && !isBFCRoot(b, false) && !b.Style.isMulticol() && !isFixedContainingBlock(b.Style)
+}
+
+// hasPaintedExtent reports whether anything inside f has a size: content of
+// a segment with no height of its own still shows where it hangs out above
+// its start (a negative margin, say).
+func hasPaintedExtent(f *Fragment, maxDepth int) bool {
+	type item struct {
+		f *Fragment
+		d int
+	}
+	st := []item{{f, 0}}
+	for n := 0; len(st) > 0 && n < maxSpannerScan*4; n++ {
+		it := st[len(st)-1]
+		st = st[:len(st)-1]
+		if it.f != f && it.f.Kind == FragBox && it.f.H > 0 && it.f.W > 0 {
+			return true
+		}
+		if it.d < maxDepth {
+			for _, k := range it.f.Children {
+				st = append(st, item{k, it.d + 1})
+			}
+		}
+	}
+	return false
 }
 
 // hasNestedSpanner reports whether a spanner lies inside b through plain
@@ -364,7 +390,7 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 		out := c.layoutBlock(seg, flowIn{bfc: &bfcState{}, cbX: 0, cbW: g.w, cbH: pctH, cbHDef: pctDef, hasFixedW: true, fixedW: g.w, dir: dir, forceNewBFC: true})
 		c.inCols--
 		root := out.frag
-		if len(root.Children) == 0 || root.H <= 0 && !hasAbsEntries(c, before) && flowReach(root, c.lim.MaxBoxDepth) <= 0 && !new(colSpace).hasAbs(root, c.lim.MaxBoxDepth) {
+		if len(root.Children) == 0 || root.H <= 0 && !hasAbsEntries(c, before) && flowReach(root, c.lim.MaxBoxDepth) <= 0 && !new(colSpace).hasAbs(root, c.lim.MaxBoxDepth) && !hasPaintedExtent(root, c.lim.MaxBoxDepth) {
 			continue
 		}
 		fr := CollectBreaks(root, FragmentColumns, c.lim.MaxBoxDepth)

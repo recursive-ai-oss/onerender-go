@@ -11,3 +11,30 @@ func TestMulticolMarginTruncatedAtBreak(t *testing.T) {
 		`<div id=b style="margin-top:60px;height:40px"></div></div>`, 600, 600)
 	wantPieces(t, p, "b", [][]colPiece{nil, {{0, 40}}})
 }
+
+// A spanner inside a box that contains fixed boxes (a transform) is not a
+// spanner: the box stays in the columns (CSS Multi-column 2 section 6.1).
+func TestMulticolSpannerInsideTransformStaysInColumns(t *testing.T) {
+	p := newTestPage(t, `<style>`+mcCSS+`</style><div style="columns:2;column-gap:0;column-fill:auto;width:100px;height:100px">`+
+		`<div style="transform:scale(1)"><div id=s style="column-span:all;width:50px;height:200px"></div></div></div>`, 600, 600)
+	wantPieces(t, p, "s", [][]colPiece{{{0, 100}}, {{0, 100}}})
+}
+
+// What hangs out above a segment of no height after a spanner is kept.
+func TestMulticolZeroHeightSegmentKeepsOverflow(t *testing.T) {
+	p := newTestPage(t, `<style>`+mcCSS+`</style><div style="columns:2;column-gap:0;width:100px">`+
+		`<div style="height:100px"></div><div style="column-span:all;height:50px"></div>`+
+		`<div style="display:flow-root;height:0"><div id=g style="width:100px;height:100px;margin-top:-100px"></div></div></div>`, 600, 600)
+	if got := columnPieces(t, p, "g"); len(got) == 0 {
+		t.Fatal("the box hanging above the empty segment is gone")
+	}
+	found := false
+	for _, c := range columnPieces(t, p, "g") {
+		for _, pc := range c {
+			found = found || pc.h == 100
+		}
+	}
+	if !found {
+		t.Error("no 100px piece of the overflowing box")
+	}
+}
