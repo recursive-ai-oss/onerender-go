@@ -126,7 +126,16 @@ func autospacePieces(ps []byte, s, e int, pieces []*piece, mode TextAutospace, s
 				var p *piece
 				if prevClass == 1 {
 					p = widenGlyph(pieces, prevStart, add, true)
-				} else {
+				} else if ltrAt(pieces, prevStart) {
+					// In a left-to-right run the space goes after the letter,
+					// where a line that breaks here drops it with the letter's
+					// trailing edge rather than keeping it at the next line's start.
+					p = widenGlyph(pieces, prevStart, add, true)
+				}
+				if p == nil {
+					// No glyph of its own (the letter is inside a ligature, or
+					// the run reads right to left): the space sits before the
+					// ideograph.
 					p = widenGlyph(pieces, o, add, false)
 				}
 				if p != nil {
@@ -145,6 +154,16 @@ func autospacePieces(ps []byte, s, e int, pieces []*piece, mode TextAutospace, s
 	for p := range touched {
 		buildCuts(p)
 	}
+}
+
+// ltrAt reports whether the character at offset from is in a left-to-right piece.
+func ltrAt(pieces []*piece, from int) bool {
+	for _, p := range pieces {
+		if from >= p.s && from < p.e {
+			return !p.rtl
+		}
+	}
+	return false
 }
 
 // widenGlyph adds extra to the advance of the glyph of the character that
@@ -191,4 +210,31 @@ func widenGlyph(pieces []*piece, from int, extra float64, after bool) *piece {
 		return p
 	}
 	return nil
+}
+
+// autospaceTrail records the space text-autospace added after an ideograph
+// that ends the atom: it sits at a break opportunity, so a line that ends
+// there drops it (CSS Text 4 section 8.3: the space is not applied at a line
+// break).
+func autospaceTrail(pa *para, it *item, a *atom) {
+	mode := it.st.TextAutospace
+	if mode == 0 || a.kind != aText || a.e <= a.s || a.e >= len(pa.ps) || a.level&1 != 0 || it.st.WritingMode.Vertical() {
+		return
+	}
+	r, _ := utf8.DecodeLastRune(pa.ps[a.s:a.e])
+	nr, _ := utf8.DecodeRune(pa.ps[a.e:])
+	cl, ncl := autospaceClass(r), autospaceClass(nr)
+	non := ncl
+	if cl == 1 {
+		// The space after an ideograph belongs to its trailing edge.
+	} else if ncl == 1 && a.e < it.e {
+		// A letter or numeral before an ideograph of the same run keeps it
+		// on its own trailing edge.
+		non = cl
+	} else {
+		return
+	}
+	if non == 2 && mode&AutospaceIdeographAlpha != 0 || non == 3 && mode&AutospaceIdeographNumeric != 0 {
+		a.trail += float64(it.st.FontSize * autospaceSize)
+	}
 }

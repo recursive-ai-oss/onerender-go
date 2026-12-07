@@ -66,3 +66,13 @@ func TestSidewaysIgnoresOrientationAndCombine(t *testing.T) {
 		t.Errorf("orientation %v, combine %v", st.TextOrientation, st.TextCombine)
 	}
 }
+
+// The space text-autospace puts between an ideograph and a letter is dropped
+// when the line breaks there, so four ideographs of 40px fit a 164px line
+// although the space after the fourth would not.
+func TestAutospaceDroppedAtLineBreak(t *testing.T) {
+	p := newTestPage(t, `<meta charset=utf-8><body style="margin:0;font:40px/40px Ahem;text-autospace:normal"><div style="width:164px"><span id=a>国国国国</span><span id=b>X</span>国</div>`, 800, 600)
+	if a, b := rectOf(t, p, "a"), rectOf(t, p, "b"); a.Y != 0 || b.Y < 39 {
+		t.Errorf("ideographs at y=%v, letter at y=%v; want one line and the letter on the next", a.Y, b.Y)
+	}
+}

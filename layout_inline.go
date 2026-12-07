@@ -876,6 +876,7 @@ func (c *layoutCtx) trailInfo(pa *para, it *item, a *atom) {
 	}
 	a.allSpace = allSpace && it.collapsible
 	c.closingTrail(pa, it, a)
+	autospaceTrail(pa, it, a)
 	c.softHyphenTrail(pa, it, a)
 	if !it.collapsible {
 		if it.st.NoWrap || it.st.Collapse != WhiteSpaceCollapsePreserve && it.st.Collapse != WhiteSpaceCollapsePreserveSpaces {
