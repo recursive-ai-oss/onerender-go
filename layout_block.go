@@ -293,7 +293,7 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 	var cleared, clearRule, absorb, negClear bool
 	// What clearance on an ancestor absorbed includes the margins of the
 	// first children that collapse with the ancestor's.
-	absorb = in.absorbTop && topAdjoin
+	absorbIn := in.absorbTop && topAdjoin
 	by := 0.0
 	byKnown := false
 	if st.Clear != ClearNone {
@@ -825,7 +825,7 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 			// A block that makes a formatting context beside floats must
 			// not overlap them (CSS 2.2 section 9.5).
 			cin := flowIn{bfc: cbfc, cbX: cx0, cbW: contentW, cbH: childCBH, cbHDef: childCBHDef, cbCell: st.Display == DisplayTableCell, y: sa, strut: strut, dir: childDir, prevLine: c.lastLine, hasPrevLine: c.hasLastLine}
-			if absorb && !hasContent {
+			if (absorb || absorbIn && resolveEdges(ch.Style, contentW).mt >= 0) && !hasContent {
 				// Clearance placed this box; the first child's top margin that
 				// would have collapsed with it was already counted.
 				cin.absorbTop = true
@@ -1617,7 +1617,15 @@ func (c *layoutCtx) avoidFloats(ch *Box, in flowIn) flowIn {
 		test.pctW, test.hasPct = in.pct(), true
 		// width the box needs: its specified or shrink-to-fit width
 		bw, ml, mr := c.resolveInlineSize(ch, &e, &test, false)
-		need := bw + math.Max(ml, 0) + math.Max(mr, 0)
+		// A margin on a side with no float beside the box does not take room
+		// from the border box next to the floats (observed in browsers).
+		need := bw
+		if l > cbL {
+			need += math.Max(ml, 0)
+		}
+		if r < cbR {
+			need += math.Max(mr, 0)
+		}
 		if st.Width.Kind == LengthAuto || st.Width.Kind == LengthStretch {
 			if st.Display == DisplayTable && c.narrowTableBesideFloats(ch, &test, y, in) {
 				return test

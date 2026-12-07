@@ -117,3 +117,22 @@ func TestFloatIgnoredOnAbsoluteBox(t *testing.T) {
 		t.Fatalf("box at x=%v, want 0", r.X)
 	}
 }
+
+// The margins of first children nested under a cleared block collapse with
+// its own before clearance is measured, so none of them shows below the float.
+func TestClearanceAbsorbsNestedFirstChildMargins(t *testing.T) {
+	p := newTestPage(t, `<!DOCTYPE html><body style="margin:0"><div style="float:left;width:50px;height:50px"></div><div id=c style="clear:left"><div style="margin-top:50px"><div style="margin-top:40px"><div id=d style="height:10px;margin-top:30px"></div></div></div></div></body>`, 400, 400)
+	if r := rectOf(t, p, "d"); r.Y != 50 {
+		t.Fatalf("innermost box at y=%v, want 50", r.Y)
+	}
+}
+
+// A box that makes its own formatting context fits beside a float when its
+// border box does: a margin on the side away from the float does not push it
+// down.
+func TestFormattingContextBesideFloatIgnoresFarMargin(t *testing.T) {
+	p := newTestPage(t, `<!DOCTYPE html><body style="margin:0;width:100px"><div style="float:left;width:50px;height:100px"></div><div id=b style="overflow:hidden;margin-right:1px;width:50px;height:100px"></div></body>`, 400, 400)
+	if r := rectOf(t, p, "b"); r.Y != 0 || r.X != 50 {
+		t.Fatalf("box at %v,%v, want 50,0", r.X, r.Y)
+	}
+}
