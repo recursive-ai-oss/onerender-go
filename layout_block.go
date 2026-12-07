@@ -566,10 +566,19 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 		}
 		strut = marginStrut{}
 		gh, ghDef := 0.0, hDef
+		gminH, gmaxH := minH, maxH
 		if hDef {
-			gh = clampSize(hSpec, minH, maxH)
+			// A horizontal scrollbar takes room from the tracks' height.
+			gh = math.Max(0, clampSize(hSpec, minH, maxH)-room.bottom)
+			gminH, gmaxH = math.Max(0, minH-room.bottom), maxH-room.bottom
 		}
-		go_ := c.layoutGrid(b, gridIn{contentW: contentW, hDef: ghDef, h: gh, minH: minH, maxH: maxH, dir: childDir})
+		go_ := c.layoutGrid(b, gridIn{contentW: contentW, hDef: ghDef, h: gh, minH: gminH, maxH: gmaxH, dir: childDir})
+		if room.l != 0 {
+			// A scrollbar on the left (right-to-left) pushes the tracks right.
+			for _, k := range go_.kids {
+				k.absX += room.l
+			}
+		}
 		c.p.fpool.addKids(boxFrag, go_.kids)
 		cursor = cy + go_.height
 		hasContent = true

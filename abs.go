@@ -57,7 +57,18 @@ func (c *layoutCtx) placeAbs(pd pendingPos, cbFrag *Fragment, cb Rect, cbDir Dir
 	b := pd.box
 	st := b.Style
 	var gridArea *gridAbsArea
-	if g := pd.grid; g != nil && g.area.set && pd.holder == cbFrag {
+	var deepArea gridAbsArea
+	deep := false
+	if pd.grid == nil && pd.holder != cbFrag && cbFrag.Box != nil && cbFrag.Box.gridLast != nil && cbFrag.Box.Style.IsGridContainer() {
+		// A deeper descendant whose containing block is a grid container is
+		// placed in its grid area too (CSS Grid 2 section 9.4).
+		deepArea = cbFrag.Box.gridLast.absAreaOf(b)
+		deep = deepArea.set
+	}
+	if g := pd.grid; deep || g != nil && g.area.set && pd.holder == cbFrag {
+		if deep {
+			g = &gridAbs{area: deepArea}
+		}
 		// The grid container is the containing block: the grid area bounds
 		// the box, and an edge without a line is the padding edge (CSS Grid
 		// 2 section 9.4).
@@ -80,7 +91,7 @@ func (c *layoutCtx) placeAbs(pd pendingPos, cbFrag *Fragment, cb Rect, cbDir Dir
 	}
 	hx, hy := fragOffsetWithin(pd.holder, cbFrag)
 	staticX, staticY := hx+pd.relX, hy+pd.relY
-	if gridArea != nil {
+	if gridArea != nil && !deep {
 		// The static-position rectangle is the grid area; an axis without
 		// lines uses the padding edges (observed in browsers).
 		staticX = cb.X

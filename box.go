@@ -34,6 +34,12 @@ type Box struct {
 	// last layout (columns, then rows), for the used value of
 	// grid-template-columns and -rows.
 	gridUsed *[2][]float64
+	// gridEnd is how far the tracks of a grid container reach from the start of
+	// its content box in each axis; they are part of its scrollable overflow.
+	gridEnd [2]float64
+	// gridLast is the run of the last layout of a grid container, which
+	// resolves the grid areas of the positioned boxes it contains.
+	gridLast *gridRun
 	// tmodel is the grid model of a table box, kept while no box it was
 	// built from has changed.
 	tmodel *tblModel

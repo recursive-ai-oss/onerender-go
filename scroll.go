@@ -312,6 +312,16 @@ func makeScrollDataDir(pl *fragPool, f *Fragment, e *edgeSet, room barRoom, bars
 		bottom = math.Max(bottom, inM.y1+e.pb)
 	}
 	_ = in
+	if b := f.Box; b != nil && b.gridUsed != nil && b.Style.IsGridContainer() && !b.Style.WritingMode.Vertical() {
+		// The tracks of a grid container are scrollable overflow even when
+		// no item reaches them (CSS Grid 2 section 12.1, as the grid area
+		// is the item's containing block); the end padding follows them.
+		right = math.Max(right, sd.cx+e.pl+b.gridEnd[gCol]+e.pr)
+		bottom = math.Max(bottom, sd.cy+e.pt+b.gridEnd[gRow]+e.pb)
+		if rtl {
+			left = math.Min(left, sd.cx+sd.cw-e.pr-b.gridEnd[gCol]-e.pl)
+		}
+	}
 	if oof.ok {
 		right = math.Max(right, oof.x1)
 		left = math.Min(left, oof.x0)

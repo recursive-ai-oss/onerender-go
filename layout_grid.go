@@ -618,15 +618,22 @@ func (g *gridRun) areaRect(it *gItem) (x, y, w, h float64) {
 	cols, rows := g.ax[gCol].tracks, g.ax[gRow].tracks
 	cs, ce := it.pos[gCol], it.pos[gCol]+it.span[gCol]-1
 	rs, re := it.pos[gRow], it.pos[gRow]+it.span[gRow]-1
-	lx := cols[cs].pos
-	lw := cols[ce].pos + cols[ce].size - lx
+	// Areas sit on 1/64 px steps, as layout units do, so that the areas of
+	// neighbouring tracks share their edges exactly after painting rounds
+	// the origin and the size separately.
+	lx := unit64(cols[cs].pos)
+	lw := unit64(cols[ce].pos+cols[ce].size) - lx
 	if g.rtl {
 		x = g.colW - (lx + lw)
 	} else {
 		x = lx
 	}
-	return x, rows[rs].pos, lw, rows[re].pos + rows[re].size - rows[rs].pos
+	ry := unit64(rows[rs].pos)
+	return x, ry, lw, unit64(rows[re].pos+rows[re].size) - ry
 }
+
+// unit64 rounds a length to the nearest 1/64 px.
+func unit64(v float64) float64 { return math.Floor(float64(v*64)+0.5) / 64 }
 
 // alignShift returns the offset of a box inside the free space left in its
 // area for an alignment keyword. startIsEnd is true when start is the
@@ -876,10 +883,16 @@ func (g *gridRun) recordTracks(b *Box) {
 	}
 	for a := 0; a < 2; a++ {
 		u := b.gridUsed[a][:0]
+		end := 0.0
 		for i := range g.ax[a].tracks {
-			u = append(u, g.ax[a].tracks[i].size)
+			t := &g.ax[a].tracks[i]
+			u = append(u, t.size)
+			if !t.collapsed {
+				end = math.Max(end, t.pos+t.size)
+			}
 		}
 		b.gridUsed[a] = u
+		b.gridEnd[a] = end
 	}
 }
 
@@ -887,6 +900,18 @@ func (g *gridRun) recordTracks(b *Box) {
 func (g *gridRun) collectAbs(out *gridOut) {
 	for _, b := range g.abs {
 		ga := gridAbs{box: b}
+		ga.area = g.absAreaOf(b)
+		ga.sx, ga.sy = g.itemAlignOf(b.Style, gCol), g.itemAlignOf(b.Style, gRow)
+		out.abs = append(out.abs, ga)
+	}
+	g.b.gridLast = g
+}
+
+// absAreaOf resolves the grid area of an absolutely positioned box whose
+// containing block is this grid container: its grid-placement properties pick
+// the lines, whether it is a child or a deeper descendant.
+func (g *gridRun) absAreaOf(b *Box) gridAbsArea {
+	{
 		gs := &b.Style.Grid
 		area := gridAbsArea{}
 		for a := 0; a < 2; a++ {
@@ -938,9 +963,7 @@ func (g *gridRun) collectAbs(out *gridOut) {
 				area.set = true
 			}
 		}
-		ga.area = area
-		ga.sx, ga.sy = g.itemAlignOf(b.Style, gCol), g.itemAlignOf(b.Style, gRow)
-		out.abs = append(out.abs, ga)
+		return area
 	}
 }
 
@@ -980,6 +1003,11 @@ func (ax *gridAxis) absEdges(s, e GridLine) (l0 int, ok0 bool, l1 int, ok1 bool)
 	}
 	if ok0 && ok1 && l1 < l0 {
 		l0, l1 = l1, l0
+	}
+	if ok0 && ok1 && l0 == l1 && s.Kind != GridLineSpan && e.Kind != GridLineSpan {
+		// Equal start and end lines drop the end line, which then is the
+		// padding edge (CSS Grid 2 section 8.3 and 9.4).
+		ok1 = false
 	}
 	return
 }
