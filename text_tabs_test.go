@@ -1,6 +1,9 @@
 package onerender
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // Tab stops count from the container's content edge, so a text-indent moves
 // the text but not the stops (CSS Text 3 section 4.2).
@@ -58,5 +61,31 @@ func TestTabSizeChUsesFontAdvance(t *testing.T) {
 	zero := rectOf(t, p, "z").W
 	if a := rectOf(t, p, "a"); !near(a.W, 5*zero) {
 		t.Errorf("tab is %v wide, want %v", a.W, 5*zero)
+	}
+}
+
+// A text-overflow string holding a line tabulation or a next-line character
+// reads them as spaces, so no control box is drawn for them.
+func TestTextOverflowStringCollapsesControls(t *testing.T) {
+	if got := parseTextOverflow("\"Hi\\0BHi\""); got != "Hi Hi" {
+		t.Errorf("line tabulation: %q", got)
+	}
+	if got := parseTextOverflow("\"Hi\\85 Hi\""); got != "Hi Hi" {
+		t.Errorf("next line: %q", got)
+	}
+}
+
+// An out-of-flow box written inline beside an inline box's start edge adds no
+// soft wrap opportunity, so the edge stays with the text that follows it; one
+// written as a block leaves the edge on the line before the opportunity.
+func TestAbsoluteBesideInlineEdgeKeepsEdgeWithText(t *testing.T) {
+	const page = `<body style="margin:0;font:10px/10px monospace"><div style="width:70px">aaaaaaa <b id=b style="position:relative"><%s style="position:absolute"></%s>target</b></div>`
+	in := newTestPage(t, strings.ReplaceAll(page, "%s", "span"), 800, 600)
+	if r := rectOf(t, in, "b"); r.Y < 9 {
+		t.Errorf("inline-written box: the edge stayed on the first line (y=%v)", r.Y)
+	}
+	blk := newTestPage(t, strings.ReplaceAll(page, "%s", "div"), 800, 600)
+	if r := rectOf(t, blk, "b"); r.Y > 1 {
+		t.Errorf("block-written box: the edge moved to the second line (y=%v)", r.Y)
 	}
 }

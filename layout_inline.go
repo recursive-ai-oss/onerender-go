@@ -813,10 +813,10 @@ func (c *layoutCtx) buildAtoms(pa *para) {
 		if !a.breakBefore || a.kind == aOpen {
 			continue
 		}
-		// An out-of-flow box beside the edge adds no opportunity of its own
-		// (CSS Text 3 section 5.1).
+		// An inline-level out-of-flow box beside the edge adds no opportunity
+		// of its own (CSS Text 3 section 5.1); one written as a block does.
 		j, edges := k, 0
-		for j > 0 && (pa.atoms[j-1].kind == aOpen || pa.atoms[j-1].kind == aAbs) {
+		for j > 0 && (pa.atoms[j-1].kind == aOpen || pa.atoms[j-1].kind == aAbs && pa.items[pa.atoms[j-1].item].st.OriginalInline) {
 			j--
 			if pa.atoms[j].kind == aOpen {
 				edges++

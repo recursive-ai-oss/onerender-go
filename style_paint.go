@@ -3,6 +3,7 @@ package onerender
 import (
 	"math"
 	"strconv"
+	"strings"
 
 	"recursiveai.org/go/onehtml/css"
 )
@@ -1780,7 +1781,7 @@ func parseTextOverflow(v string) string {
 			if !ok {
 				return ""
 			}
-			out, v = str, trimSpace(v[n:])
+			out, v = collapseOverflowString(str), trimSpace(v[n:])
 		case hasPrefix(v, "ellipsis"):
 			out, v = "\u2026", trimSpace(v[len("ellipsis"):])
 		case hasPrefix(v, "clip"):
@@ -1790,6 +1791,19 @@ func parseTextOverflow(v string) string {
 		}
 	}
 	return out
+}
+
+// collapseOverflowString turns the tab, line feed, line tabulation, form feed,
+// carriage return and next line of a text-overflow string into spaces, as a forced
+// break collapses in white space processing (CSS Overflow 4, text-overflow
+// <string>), so they never draw as control characters.
+func collapseOverflowString(s string) string {
+	return strings.Map(func(r rune) rune {
+		if r >= '\t' && r <= '\r' || r == 0x85 {
+			return ' '
+		}
+		return r
+	}, s)
 }
 
 // spaceSlashes puts spaces around the slashes outside parentheses and
