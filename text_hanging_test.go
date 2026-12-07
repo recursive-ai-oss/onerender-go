@@ -53,3 +53,12 @@ func TestHangingPunctuationFirstIdeographicSpace(t *testing.T) {
 		t.Errorf("text after a hanging ideographic space starts at %v, want 0", x)
 	}
 }
+
+// Hanging marks lie outside the line, so a shrink-to-fit box does not grow for
+// them (CSS Text 3 section 8.1).
+func TestHangingPunctuationShrinkToFit(t *testing.T) {
+	p := newTestPage(t, `<meta charset=utf-8><body style="margin:0;font:16px/1 Ahem"><div id=a style="float:left;hanging-punctuation:first last">(abc)</div><div id=b style="float:left;clear:left">(abc)</div>`, 400, 200)
+	if a, b := rectOf(t, p, "a").W, rectOf(t, p, "b").W; !near(a, 48) || !near(b, 80) {
+		t.Errorf("widths %v and %v, want 48 and 80", a, b)
+	}
+}
