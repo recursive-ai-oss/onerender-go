@@ -50,3 +50,13 @@ func TestInlineEdgePercentages(t *testing.T) {
 		t.Errorf("padding-left:10%% box is %v wide, want %v", b.W, 40+9.6)
 	}
 }
+
+// A tab-size in ch is measured with the element's own font: 20px monospace
+// has a 12px zero, so 5ch is 60px.
+func TestTabSizeChUsesFontAdvance(t *testing.T) {
+	p := newTestPage(t, `<body style="margin:0;font:20px monospace"><div style="white-space:pre;tab-size:5ch"><span id=a>	</span></div><span id=z>0</span>`, 800, 600)
+	zero := rectOf(t, p, "z").W
+	if a := rectOf(t, p, "a"); !near(a.W, 5*zero) {
+		t.Errorf("tab is %v wide, want %v", a.W, 5*zero)
+	}
+}

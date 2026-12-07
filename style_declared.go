@@ -265,6 +265,7 @@ func fixDeclared(st *Style, cs *onehtml.ComputedStyle, parent *Style, styles *on
 		fillFontUnits(&u, fonts, rootSt, true)
 		reResolveLengths(st, cs, styles, n, u, hasExChUnit)
 		fixBackgroundExCh(st, cs, styles, n, u, dpr)
+		fixTabSizeExCh(st, styles, cs, n, u)
 	}
 	fixBorderWidths(st, cs, styles, n, u, dpr)
 	fixRelativeUnits(st, cs, u)
@@ -281,6 +282,22 @@ func fixDeclared(st *Style, cs *onehtml.ComputedStyle, parent *Style, styles *on
 			m := fonts.resolve(st).metrics(st.FontSize)
 			st.WordSpacing = float64(f*m.spaceAdvance) / 100
 		}
+	}
+}
+
+// fixTabSizeExCh reads a tab-size written in a font-measured unit again with
+// the element's own font (CSS Values 4 section 6.1.1), which the cascade can
+// only estimate.
+func fixTabSizeExCh(st *Style, styles *onehtml.Styles, cs *onehtml.ComputedStyle, n onehtml.Node, u unitCtx) {
+	if !st.TabSizeIsLength {
+		return
+	}
+	text, ok := declaredValue(styles, n, cs, "tab-size")
+	if !ok || !hasExChUnit(text) {
+		return
+	}
+	if l, ok := ParseLength(pxify(text, u, true)); ok && l.Kind == LengthPx {
+		st.TabSize = l.Px
 	}
 }
 
