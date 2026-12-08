@@ -391,7 +391,13 @@ func (c *layoutCtx) inlineIntrinsic(b *Box) (min, max float64) {
 	// chunk; the max-content size is never below the min-content size (CSS
 	// Sizing 3 section 4.1). Both sizes carry the first-line indent.
 	// The hanging marks are outside the minimum as well.
-	if mn := min - firstHang - endHung; max < mn {
+	mn := min - firstHang - endHung
+	if lineIndent < 0 && !b.Style.TextIndentHanging {
+		// The minimum counts only a positive indent; a negative one still
+		// pulls the first line in.
+		mn = math.Max(mn+lineIndent, 0)
+	}
+	if max < mn {
 		max = mn
 	}
 	// text-indent adds to the first line of max-content
