@@ -353,6 +353,11 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 					by = fy
 					absorb = topAdjoin
 					byKnown, cleared, topAdjoin = true, true, false
+				} else if len(in.bfc.floats) > 0 && len(b.Children) == 0 {
+					// An empty box with floats on its side does not let the margin
+					// before it collapse with the one after it, even when clearance
+					// is not needed (observed in browsers).
+					topAdjoin = false
 				}
 			}
 		}
