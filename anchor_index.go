@@ -67,19 +67,39 @@ func boxRectIn(frags []*Fragment, b *Box, cbFrag *Fragment) *anchorRect {
 	var r anchorRect
 	have := false
 	for _, f := range frags {
-		x, y, ok := 0.0, 0.0, false
+		// The anchor box is the bounding box of the border box after the
+		// transforms of the box and of the ancestors up to the containing
+		// block (CSS Anchor Positioning 1 section 2.2).
+		xs := [4]float64{0, f.W, 0, f.W}
+		ys := [4]float64{0, 0, f.H, f.H}
+		ok, unbounded := false, false
 		for cur := f; cur != nil; cur = cur.parent {
 			if cur == cbFrag {
 				ok = true
 				break
 			}
-			x += cur.X
-			y += cur.Y
+			for i := range xs {
+				xs[i] += cur.X
+				ys[i] += cur.Y
+			}
+			if cur.Box != nil && cur.Kind == FragBox && cur.Box.Style != nil {
+				if st := cur.Box.Style; st.Transform != "" && st.Transform != "none" || cur.parent != nil && cur.parent.Box != nil && cur.parent.Kind == FragBox && cur.parent.Box.Style.Paint.Perspective > 0 {
+					if m, tok := boxMatrix(cur, cur.X, cur.Y); tok {
+						for i := range xs {
+							px, py, pok := m.point(xs[i], ys[i])
+							if !pok {
+								unbounded = true
+							}
+							xs[i], ys[i] = px, py
+						}
+					}
+				}
+			}
 		}
-		if !ok {
+		if !ok || unbounded {
 			continue
 		}
-		fr := anchorRect{x, y, x + f.W, y + f.H}
+		fr := anchorRect{min(xs[0], xs[1], xs[2], xs[3]), min(ys[0], ys[1], ys[2], ys[3]), max(xs[0], xs[1], xs[2], xs[3]), max(ys[0], ys[1], ys[2], ys[3])}
 		if !have {
 			r, have = fr, true
 			continue
