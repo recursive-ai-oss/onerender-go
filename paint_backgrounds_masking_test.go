@@ -200,3 +200,17 @@ func TestClipPathReferenceAcceptsPxLengths(t *testing.T) {
 		t.Errorf("%d clip paths, want 1", n)
 	}
 }
+
+// clip-path: margin-box on a rounded box curves the margin edge: each radius
+// grows by the margins beside it.
+func TestClipPathMarginBoxGrowsRadii(t *testing.T) {
+	p, l := paintPage(t, `<div id=d style="float:left;width:50px;height:50px;margin:25px;border-radius:50px;background:green;clip-path:margin-box"></div>`)
+	cl := itemsOf(p, l, "d", ItemPushClipRRect)
+	if len(cl) != 1 {
+		t.Fatalf("%d rounded clips", len(cl))
+	}
+	it := l.Item(cl[0])
+	if it.Rect.W != 100 || it.Radii[0] != 50 || it.Radii[1] != 50 {
+		t.Errorf("clip %v radii %v, want a 100 px box with 50 px radii", it.Rect, it.Radii)
+	}
+}

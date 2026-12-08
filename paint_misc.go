@@ -677,7 +677,22 @@ func (q *painter) pushClipShape(f *Fragment, st *Style, x, y float64) bool {
 		if g.rb.IsZero() {
 			return l.PushClipRect(id, ref) == nil
 		}
-		return l.PushClipRoundedRect(id, ref, g.rb) == nil
+		rb := g.rb
+		if c.Box == AreaMargin {
+			// The margin edge curves like the border edge, pushed out by the
+			// margins: each radius grows by the margin on its sides (CSS
+			// Borders 4 section 3.9, as for outline offsets).
+			m := func(e Edge) float64 { return marginPx(st, e) }
+			sides := [4][2]Edge{{EdgeLeft, EdgeTop}, {EdgeRight, EdgeTop}, {EdgeRight, EdgeBottom}, {EdgeLeft, EdgeBottom}}
+			for i, sd := range sides {
+				if rb[2*i] > 0 && rb[2*i+1] > 0 {
+					rb[2*i] += m(sd[0])
+					rb[2*i+1] += m(sd[1])
+				}
+			}
+			rb = rb.Limit(ref.W, ref.H)
+		}
+		return l.PushClipRoundedRect(id, ref, rb) == nil
 	case ClipShapeURL:
 		p, ok := q.svgClipPath(c.Ref, g.bb)
 		if !ok {
@@ -1061,4 +1076,12 @@ func svgRootBackground(tag string) (string, bool) {
 		}
 	}
 	return col, true
+}
+
+// marginPx is the margin on one side when it is a length in px, else 0.
+func marginPx(st *Style, e Edge) float64 {
+	if l := st.Margin[e]; l.Kind == LengthPx {
+		return l.Px
+	}
+	return 0
 }
