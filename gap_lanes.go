@@ -234,7 +234,7 @@ func laneCells(items []lanePlaced, gutters [][]laneGutter, lanes [][]*lanePlaced
 	}
 	covers := func(p *lanePlaced, t int) bool { return p.start <= t && t < p.start+p.n }
 	// An item spanning both lanes ends the gutter's decoration from the gap
-	// before it to the next item after it, in any lane.
+	// before it to the next item after it in either lane, or to the gap after it.
 	var blocks []blockIvl
 	for i := range items {
 		p := &items[i]
@@ -242,11 +242,14 @@ func laneCells(items []lanePlaced, gutters [][]laneGutter, lanes [][]*lanePlaced
 			continue
 		}
 		end := p.pos + p.outer
-		next := hi
+		next := math.Inf(1)
 		for k := range items {
-			if q := &items[k]; k != i && q.pos >= end-gapLanesEps && q.pos < next && !(q.pos == p.pos && q.outer == p.outer && covers(q, t0) && covers(q, t1)) {
+			if q := &items[k]; k != i && (covers(q, t0) || covers(q, t1)) && q.pos >= end-gapLanesEps && q.pos < next {
 				next = q.pos
 			}
+		}
+		if math.IsInf(next, 1) {
+			next = math.Min(end+gap, hi)
 		}
 		blocks = append(blocks, blockIvl{a: math.Max(p.pos-gap, lo), b: math.Max(next, end), loIdx: -1, hiIdx: -1})
 	}
@@ -390,9 +393,10 @@ func laneCells(items []lanePlaced, gutters [][]laneGutter, lanes [][]*lanePlaced
 	for _, e := range els {
 		addCell(cur, math.Max(e.a, cur), false)
 		if e.span {
-			addJoin(e.a, e.a, e.lo, e.loIdx, e.loN)
+			// the gaps either side of a spanner are what cross the rule
+			addJoin(e.a, e.a+gap, e.lo, e.loIdx, e.loN)
 			addCell(e.a, e.b, true)
-			addJoin(e.b, e.b, e.hi, e.hiIdx, e.hiN)
+			addJoin(e.b-gap, e.b, e.hi, e.hiIdx, e.hiN)
 		} else {
 			addJoin(e.a, e.b, e.cross, e.idx, e.n)
 		}

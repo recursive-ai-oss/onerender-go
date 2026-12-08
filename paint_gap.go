@@ -193,6 +193,12 @@ func gapSegments(gs *gapStyle, geo *gapGeom, a int, s *gapStrip, win [2]float64)
 	}
 	brk, vis := gapBehaviour(ax, geo, a)
 	painted := func(c *gapCell) bool { return gapCellPainted(brk, vis, c) }
+	// In a grid lanes container the visibility of the items is judged over
+	// a whole segment unless the rule breaks at every intersection.
+	wholeSeg := geo.kind == gapLanes && brk != gapBreakIntersection && vis != gapVisAll && vis != gapVisNormal
+	if wholeSeg {
+		painted = func(c *gapCell) bool { return gapCellPainted(brk, gapVisAll, c) }
+	}
 	// crossed says another decoration segment is present at a join: the
 	// crossing gutter has a painted cell next to it.
 	crossed := func(j *gapJoin) bool {
@@ -230,6 +236,15 @@ func gapSegments(gs *gapStyle, geo *gapGeom, a int, s *gapStrip, win [2]float64)
 		// painted cells.
 		for i+1 < n && painted(&s.cells[i+1]) && !(brk == gapBreakIntersection && (s.joins[i].cross[0] || s.joins[i].cross[1])) {
 			i++
+		}
+		if wholeSeg {
+			shown := false
+			for k := start; k <= i; k++ {
+				shown = shown || gapCellPainted(brk, vis, &s.cells[k])
+			}
+			if !shown {
+				continue
+			}
 		}
 		sj, ej := s.edge[0], s.edge[1]
 		if start > 0 {
