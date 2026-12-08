@@ -101,3 +101,23 @@ func TestGradientStopInLineHeightUnits(t *testing.T) {
 		t.Errorf("gradient stops %+v, want both inner stops at 25px", g)
 	}
 }
+
+// overflow-clip-margin: content-box on the last piece of a box that a column
+// break cut ends at that piece's content edge, above its bottom padding and
+// border (CSS Overflow 4 section 3.2).
+func TestClipMarginContentBoxInLastColumn(t *testing.T) {
+	_, l := paintPage(t, `<body style="margin:0;width:200px;height:50px;column-count:2;column-gap:0"><div style="height:50px;border:5px solid grey;padding:5px;overflow:clip;overflow-clip-margin:content-box"><div style="width:100px;height:50px;background:blue"></div></div>`)
+	found := false
+	for i := 0; i < l.Len(); i++ {
+		it := l.Item(i)
+		if it.Kind == ItemPushClipRect && it.Local.X >= 100 {
+			found = true
+			if it.Local.H != 25 {
+				t.Errorf("clip %v in the second column, want a height of 25", it.Local)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("no clip in the second column")
+	}
+}

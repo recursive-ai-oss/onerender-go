@@ -2632,6 +2632,11 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 				p.sliceS, p.sliceE, p.origPad = c.sliceS+pt-ct, c.sliceE+pt-ct, c.origPad
 			}
 		}
+		if c.endEdge != 0 {
+			p.endEdge = c.endEdge
+		} else {
+			p.endEdge = math.Max(0, c.H-c.padT-c.contH)
+		}
 		if p.Resumed {
 			p.padT = 0
 		}
