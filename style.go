@@ -608,7 +608,13 @@ type Style struct {
 	// (CSS Overflow 3 section 3, replaced elements).
 	SVGOverflowShown bool
 	ClipPath         string
-	Contain          Containment
+	// ShapeOutside is the computed shape-outside text ("" for none); it is
+	// read when a float is placed (see shapes.go). ShapeMargin is shape-margin
+	// and ShapeThreshold shape-image-threshold, clamped to 0..1.
+	ShapeOutside   string
+	ShapeMargin    Length
+	ShapeThreshold float64
+	Contain        Containment
 	// ContentHidden is content-visibility: hidden, whose contents make no boxes.
 	ContentHidden bool
 	// ContainIntrinsicW and ContainIntrinsicH are the lengths of

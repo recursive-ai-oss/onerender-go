@@ -246,6 +246,9 @@ type ClipShape struct {
 	PosX      Length
 	PosY      Length
 	Pts       []Length // polygon x, y pairs
+	// PolyRound is the corner radius of polygon(round <length>, ...); zero
+	// leaves the corners sharp.
+	PolyRound Length
 	EvenOdd   bool
 	PathData  string
 }
@@ -1308,9 +1311,29 @@ func parseClipPath(s string) *ClipShape {
 		case "polygon":
 			c.Kind = ClipShapePolygon
 			parts := paintSplit(arg, ',')
-			if len(parts) > 0 && (parts[0] == "evenodd" || parts[0] == "nonzero") {
-				c.EvenOdd = parts[0] == "evenodd"
-				parts = parts[1:]
+			if len(parts) > 0 {
+				// CSS Shapes 1 section 3.1.5: [<fill-rule> || round <length>]?
+				// leads the points.
+				head := fieldsTop(parts[0])
+				lead, n := false, 0
+				for n < len(head) {
+					if head[n] == "evenodd" || head[n] == "nonzero" {
+						c.EvenOdd = head[n] == "evenodd"
+						lead = true
+						n++
+					} else if head[n] == "round" && n+1 < len(head) {
+						if l, ok := ParseLength(head[n+1]); ok && l.IsLengthPercentage() && l.expr == nil && !l.HasPercent() {
+							c.PolyRound = l
+						}
+						lead = true
+						n += 2
+					} else {
+						break
+					}
+				}
+				if lead && n == len(head) {
+					parts = parts[1:]
+				}
 			}
 			if len(parts) > maxPolygonPoints {
 				// An absurd point count is dropped as invalid instead of

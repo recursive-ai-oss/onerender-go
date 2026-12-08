@@ -331,9 +331,18 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 		case ch.Kind == BoxText:
 			st := styleOf(ch.Style)
 			pl0, ps0 := prevLetter, prevSpace
-			txt := applyTransform(ch.Text, st, &prevLetter)
 			start := len(pa.ps)
-			pa.ps = collapseText(pa.ps, txt, st.Collapse, &prevSpace)
+			if st.TextFullWidth {
+				// full-width acts on the text white space processing leaves, so
+				// spaces that collapse away never become ideographic spaces (CSS
+				// Text 3 section 2.1).
+				pa.ps = collapseText(pa.ps, ch.Text, st.Collapse, &prevSpace)
+				txt := applyTransform(string(pa.ps[start:]), st, &prevLetter)
+				pa.ps = append(pa.ps[:start], txt...)
+			} else {
+				txt := applyTransform(ch.Text, st, &prevLetter)
+				pa.ps = collapseText(pa.ps, txt, st.Collapse, &prevSpace)
+			}
 			if len(pa.ps) > start {
 				coll := st.Collapse == WhiteSpaceCollapseCollapse || st.Collapse == WhiteSpaceCollapsePreserveBreaks
 				if letterPending {
@@ -349,6 +358,9 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 			start := len(pa.ps)
 			pa.ps = append(pa.ps, '\n')
 			prevSpace = true
+			// A forced break ends the word before it for capitalize (CSS Text 3
+			// section 2.1).
+			prevLetter = false
 			letterPending = false
 			pa.items = append(pa.items, item{kind: itBreak, box: ch, st: styleOf(ch.Style), s: start, e: len(pa.ps), parent: parentItem()})
 		case ch.Kind == BoxInline || emptyRubyBox(ch):
@@ -670,6 +682,14 @@ func (c *layoutCtx) layoutAtomic(b *Box, it *item, in inlineIn) {
 			altAscent, _ := leadingAD(m, lineHeightOf(st, m))
 			base = e.bt + e.pt + imageInputBaseline(c.p.measureString(st, alt), f.W-e.bpH(), altAscent)
 		}
+	}
+	if synth && c.frame.flow() == flowVLR && b.Kind != BoxReplaced && cc2 == nil && !st.LineHeightNormal && st.LineHeight == 0 {
+		// The alphabetic baseline of a vertical-lr line is on its left, the
+		// frame's top, where the font's under side is: a box with no line box
+		// of its own hangs from it rather than sitting on its far margin
+		// edge (CSS Writing Modes 4 section 4.1; CSS Inline 3 section 4). With a
+		// strut of normal height the box keeps sitting on its far edge.
+		base = -e.mt
 	}
 	it.abase = e.mt + base
 	// In vertical lines with mixed or upright text the dominant baseline is
@@ -1105,18 +1125,19 @@ func (c *layoutCtx) breakLines(b *Box, pa *para, in inlineIn, pf *para) inlineOu
 		var forced bool
 		var line lineResult
 		retryH := 0.0
+		shrinks := 0
 		var openSave []int
 		for {
 			openSave = append(openSave[:0], openStack...)
 			for attempt := 0; attempt < 256; attempt++ {
 				l, r = in.x, in.x+in.w
 				if in.bfc != nil {
-					l, r = in.bfc.edges(in.x, in.x+in.w, lineTop, lineTop+estH)
+					l, r = in.bfc.lineEdges(in.x, in.x+in.w, lineTop, lineTop+estH)
 				}
-				if retryH > estH {
+				if retryH > 0 && retryH != estH {
 					estH = retryH
 					if in.bfc != nil {
-						l, r = in.bfc.edges(in.x, in.x+in.w, lineTop, lineTop+estH)
+						l, r = in.bfc.lineEdges(in.x, in.x+in.w, lineTop, lineTop+estH)
 					}
 				}
 				// CSS Text 3 section 7.1: the first line is indented, and with
@@ -1144,7 +1165,7 @@ func (c *layoutCtx) breakLines(b *Box, pa *para, in inlineIn, pf *para) inlineOu
 				}
 				if in.bfc != nil && (l > in.x || r < in.x+in.w) && end > i && lineW > avail+1e-6 {
 					// the content does not fit beside the floats: below the next one
-					if nb := in.bfc.nextBottom(lineTop); !math.IsInf(nb, 1) {
+					if nb := in.bfc.lineRetry(in.x, in.x+in.w, lineTop, estH, lineW+(r-l-avail)); !math.IsInf(nb, 1) {
 						lineTop = nb
 						continue
 					}
@@ -1160,10 +1181,24 @@ func (c *layoutCtx) breakLines(b *Box, pa *para, in inlineIn, pf *para) inlineOu
 				// its first estimate but within its real height narrow it too, so
 				// it is laid out again beside them (CSS 2.2 section 9.5.1: a line
 				// box next to a float is shortened for its whole height).
-				if l2, r2 := in.bfc.edges(in.x, in.x+in.w, lineTop, lineTop+line.height); l2 != l || r2 != r {
+				if l2, r2 := in.bfc.lineEdges(in.x, in.x+in.w, lineTop, lineTop+line.height); l2 != l || r2 != r {
 					retryH = line.height
 					openStack = append(openStack[:0], openSave...)
 					continue
+				}
+			}
+			if in.bfc != nil && !in.measure && in.bfc.shaped > 0 && line.height < estH-1e-6 && shrinks < 3 && lineHasNoFloats(pa, i, end) {
+				// The shape reaches further into a tall band than into the
+				// line that came out shorter than the estimate: the line is
+				// laid out again against its own height (CSS Shapes 1 section
+				// 6.1: a line box is shortened for its whole height).
+				if h := math.Max(line.height, 1e-3); h != estH {
+					if l2, r2 := in.bfc.lineEdges(in.x, in.x+in.w, lineTop, lineTop+h); l2 != l || r2 != r {
+						shrinks++
+						retryH = h
+						openStack = append(openStack[:0], openSave...)
+						continue
+					}
 				}
 			}
 			if first && !trimmedTop && in.trim&TextBoxTrimStart != 0 && line.hasContent {
