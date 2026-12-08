@@ -70,7 +70,7 @@ type anchorPlace struct {
 	zero bool
 }
 
-func baseOpt(st *Style) optSet {
+func baseOpt(st *Style, fr WritingMode) optSet {
 	as := st.anchor
 	var o optSet
 	for i := apTop; i <= apLeft; i++ {
@@ -88,7 +88,7 @@ func baseOpt(st *Style) optSet {
 	}
 	for i := apTop; i < apAlignSelf; i++ {
 		if as.decl[i] != "" {
-			o.v[i] = optVal{raw: as.decl[i]}
+			o.v[frameProp(fr, i)] = optVal{raw: frameRaw(as.decl[i], fr)}
 		}
 	}
 	if as.decl[apAlignSelf] != "" {
@@ -102,7 +102,7 @@ func baseOpt(st *Style) optSet {
 }
 
 // overlay applies the declarations of a @position-try rule.
-func (o *optSet) overlay(ds []tryDecl, st *Style, u unitCtx) {
+func (o *optSet) overlay(ds []tryDecl, st *Style, u unitCtx, fr WritingMode) {
 	rtl, mode := st.Direction == DirectionRTL, st.WritingMode
 	for _, d := range ds {
 		val := trimSpace(d.value)
@@ -125,12 +125,24 @@ func (o *optSet) overlay(ds []tryDecl, st *Style, u unitCtx) {
 				continue
 			}
 			v = trimSpace(v)
+			fi := frameProp(fr, i)
 			switch {
 			case i < apAlignSelf:
-				if hasAnchorFn(v) {
-					o.v[i] = optVal{raw: v}
+				if lv := asciiLower(v); lv == "unset" || lv == "initial" {
+					// The property takes its initial value, whatever the base
+					// style said (CSS Anchor Positioning 1 section 6.4).
+					switch {
+					case fi == apMaxW || fi == apMaxH:
+						o.v[fi] = optVal{l: Length{Kind: LengthNone}}
+					case fi >= apMarginT || fi == apMinW || fi == apMinH:
+						o.v[fi] = optVal{l: PxLength(0)}
+					default:
+						o.v[fi] = optVal{l: Length{}}
+					}
+				} else if hasAnchorFn(v) {
+					o.v[fi] = optVal{raw: frameRaw(v, fr)}
 				} else if l, ok := ParseLength(pxify(v, u, true)); ok {
-					o.v[i] = optVal{l: l}
+					o.v[fi] = optVal{l: l}
 				}
 			case i == apAlignSelf:
 				o.self[0] = parseAlignment(asciiLower(v))
@@ -148,7 +160,7 @@ func (o *optSet) overlay(ds []tryDecl, st *Style, u unitCtx) {
 // edgeMap maps each physical edge to the one a flip moves it to.
 type edgeMap [4]Edge
 
-func tacticMap(t uint8, m WritingMode, d Direction) edgeMap {
+func tacticMap(t uint8, m WritingMode, d Direction, fr WritingMode) edgeMap {
 	id := edgeMap{EdgeTop, EdgeRight, EdgeBottom, EdgeLeft}
 	swap := func(a, b Edge) { id[a], id[b] = b, a }
 	bs, be := blockEdges(m)
@@ -158,9 +170,9 @@ func tacticMap(t uint8, m WritingMode, d Direction) edgeMap {
 	}
 	switch t {
 	case tacX:
-		swap(EdgeLeft, EdgeRight)
+		swap(frameEdge(fr, EdgeLeft), frameEdge(fr, EdgeRight))
 	case tacY:
-		swap(EdgeTop, EdgeBottom)
+		swap(frameEdge(fr, EdgeTop), frameEdge(fr, EdgeBottom))
 	case tacBlock:
 		swap(bs, be)
 	case tacInline:
@@ -280,8 +292,8 @@ func rewriteFn(raw string, from, to Edge, m edgeMap, swapAxes bool) string {
 }
 
 // flip applies one try tactic to a position option.
-func (o *optSet) flip(t uint8, cbMode WritingMode, cbDir Direction) {
-	m := tacticMap(t, cbMode, cbDir)
+func (o *optSet) flip(t uint8, cbMode WritingMode, cbDir Direction, fr WritingMode) {
+	m := tacticMap(t, cbMode, cbDir, fr)
 	old := *o
 	swapAxes := edgeAxisX(m[EdgeTop])
 	val := func(src optVal, from, to Edge) optVal {
@@ -312,9 +324,9 @@ func (o *optSet) flip(t uint8, cbMode WritingMode, cbDir Direction) {
 }
 
 // anchorTracks applies the flips of an option to the tracks of its area.
-func flipTracks(t areaTracks, ops []uint8, cbMode WritingMode, cbDir Direction) areaTracks {
+func flipTracks(t areaTracks, ops []uint8, cbMode WritingMode, cbDir Direction, fr WritingMode) areaTracks {
 	for _, op := range ops {
-		m := tacticMap(op, cbMode, cbDir)
+		m := tacticMap(op, cbMode, cbDir, fr)
 		mir := func(a, b int) (int, int) { return 3 - b, 3 - a }
 		switch {
 		case m[EdgeLeft] == EdgeRight:
@@ -399,7 +411,7 @@ func (e *anchorEnv) prepare(o optSet, orig Rect) prepared {
 	areaOn := false
 	if o.area.set {
 		if d := e.defaultAnchor(); d != nil {
-			tr = flipTracks(o.area.tracks(e.cbMode, e.cbDir, base.WritingMode, base.Direction), o.ops, e.cbMode, e.cbDir)
+			tr = flipTracks(o.area.tracks(e.cbMode, e.cbDir, e.ownMode, base.Direction, e.fr), o.ops, e.cbMode, e.cbDir, e.fr)
 			xs := [4]float64{math.Min(orig.X, d.x0), d.x0, d.x1, math.Max(orig.X+orig.W, d.x1)}
 			ys := [4]float64{math.Min(orig.Y, d.y0), d.y0, d.y1, math.Max(orig.Y+orig.H, d.y1)}
 			cb = Rect{xs[tr.x0], ys[tr.y0], math.Max(0, xs[tr.x1]-xs[tr.x0]), math.Max(0, ys[tr.y1]-ys[tr.y0])}
@@ -547,9 +559,23 @@ func (c *layoutCtx) placeAnchored(pd pendingPos, cbFrag *Fragment, cb Rect, cbDi
 	if cbFrag.Box != nil && cbFrag.Box.Style != nil {
 		cbMode = cbFrag.Box.Style.WritingMode
 	}
-	e := &anchorEnv{c: c, b: b, own: base, cbFrag: cbFrag, cbMode: cbMode, cbDir: cbDir, idx: c.anchorsOf(cbFrag), u: base.anchor.u}
+	// Inside a vertical frame the boxes are in the frame's logical
+	// coordinates, where every mode of that flow reads as horizontal-tb; only
+	// the physical keywords of the style still name physical sides.
+	fr, ownMode := c.frame, base.WritingMode
+	if fr.Vertical() {
+		if cbMode.flow() == fr.flow() {
+			cbMode = WritingModeHorizontalTb
+		}
+		if ownMode.flow() == fr.flow() {
+			ownMode = WritingModeHorizontalTb
+		}
+	} else {
+		fr = WritingModeHorizontalTb
+	}
+	e := &anchorEnv{c: c, b: b, own: base, cbFrag: cbFrag, cbMode: cbMode, cbDir: cbDir, fr: fr, ownMode: ownMode, idx: c.anchorsOf(cbFrag), u: base.anchor.u}
 	e.scrollX, e.scrollY = c.scrollSafety(cbFrag, base, cbMode, cbDir)
-	baseOpt0 := baseOpt(base)
+	baseOpt0 := baseOpt(base, fr)
 	opts := []optSet{baseOpt0}
 	for _, t := range base.anchor.tries {
 		o := baseOpt0
@@ -559,13 +585,13 @@ func (c *layoutCtx) placeAnchored(pd pendingPos, cbFrag *Fragment, cb Rect, cbDi
 			if !ok {
 				continue
 			}
-			o.overlay(ds, base, base.anchor.u)
+			o.overlay(ds, base, base.anchor.u, fr)
 		}
 		if t.hasArea {
 			o.area, o.ops = t.area, nil
 		}
 		for _, tac := range t.tactics {
-			o.flip(tac, cbMode, cbDir)
+			o.flip(tac, cbMode, cbDir, fr)
 		}
 		opts = append(opts, o)
 		if len(opts) > 16 {
@@ -659,11 +685,18 @@ func (c *layoutCtx) placeWith(pd pendingPos, cbFrag *Fragment, p prepared, cbDir
 
 // anchorTries finds a @position-try rule by name.
 func (p *Page) anchorTries(name string) ([]tryDecl, bool) {
-	if p.anchorSheets == nil {
+	if p.styles == nil {
 		return nil, false
 	}
-	ds, ok := p.anchorSheets.tries[name]
-	return ds, ok
+	r, ok := p.styles.PositionTry(name)
+	if !ok {
+		return nil, false
+	}
+	ds := make([]tryDecl, 0, len(r.Declarations))
+	for _, d := range r.Declarations {
+		ds = append(ds, tryDecl{d.Property, d.Value})
+	}
+	return ds, true
 }
 
 // finishAnchored applies what anchoring adds after the ordinary placement:
@@ -701,11 +734,23 @@ func (ap *anchorPlace) finish(x, y float64, f *Fragment, ml, mr, mt, mb float64,
 		}
 		return fit(pos, size, lo, hi, startHi)
 	}
+	// A box centred on its anchor is kept inside the inset-modified
+	// containing block, the alignment container of an absolutely positioned
+	// box (CSS Box Alignment 3 section 4.4); a box too big for it, and
+	// other alignments, keep to the containing block itself.
 	if ap.clampX {
-		x = fitSide(x-ml, mw, ap.orig.X, ap.orig.X+ap.orig.W, ap.scrollX, ap.startHiX) + ml
+		lo, hi := ap.orig.X, ap.orig.X+ap.orig.W
+		if ap.hasX && mw <= ap.imcb.W {
+			lo, hi = ap.imcb.X, ap.imcb.X+ap.imcb.W
+		}
+		x = fitSide(x-ml, mw, lo, hi, ap.scrollX, ap.startHiX) + ml
 	}
 	if ap.clampY {
-		y = fitSide(y-mt, mh, ap.orig.Y, ap.orig.Y+ap.orig.H, ap.scrollY, ap.startHiY) + mt
+		lo, hi := ap.orig.Y, ap.orig.Y+ap.orig.H
+		if ap.hasY && mh <= ap.imcb.H {
+			lo, hi = ap.imcb.Y, ap.imcb.Y+ap.imcb.H
+		}
+		y = fitSide(y-mt, mh, lo, hi, ap.scrollY, ap.startHiY) + mt
 	}
 	ap.mbox = Rect{x - ml, y - mt, mw, mh}
 	return x, y

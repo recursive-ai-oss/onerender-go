@@ -25,8 +25,8 @@ func FuzzAnchorValues(f *testing.F) {
 			t.Fatalf("parsePositionArea(%q) is not deterministic", area)
 		}
 		if a1.set {
-			_ = a1.tracks(WritingModeHorizontalTb, DirectionLTR, WritingModeHorizontalTb, DirectionRTL)
-			_ = a1.tracks(WritingModeVerticalRl, DirectionRTL, WritingModeVerticalLr, DirectionLTR)
+			_ = a1.tracks(WritingModeHorizontalTb, DirectionLTR, WritingModeHorizontalTb, DirectionRTL, WritingModeHorizontalTb)
+			_ = a1.tracks(WritingModeVerticalRl, DirectionRTL, WritingModeVerticalLr, DirectionLTR, WritingModeVerticalRl)
 		}
 		if n1, n2 := len(parseTryFallbacks(try)), len(parseTryFallbacks(try)); n1 != n2 || n1 > 65 {
 			t.Fatalf("parseTryFallbacks(%q): %d then %d entries", try, n1, n2)
