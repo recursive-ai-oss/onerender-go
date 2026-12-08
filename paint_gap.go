@@ -68,12 +68,16 @@ func (q *painter) paintGapDecorations(f *Fragment, geo *gapGeom, ox, oy float64)
 				// (observed in browsers).
 				continue
 			}
-			w := ax.widthAt(s.idx, geo.total[a])
-			style := ax.styleAt(s.idx, geo.total[a])
+			tot := geo.total[a]
+			if s.total > 0 {
+				tot = s.total
+			}
+			w := ax.widthAt(s.idx, tot)
+			style := ax.styleAt(s.idx, tot)
 			if style == BorderNone || style == BorderHidden || !(w > 0) {
 				continue
 			}
-			col := ax.colorAt(s.idx, geo.total[a])
+			col := ax.colorAt(s.idx, tot)
 			for _, seg := range gapSegments(gs, geo, a, s, win) {
 				if !(seg.e > seg.s) || n >= 1<<16 {
 					continue
@@ -318,6 +322,9 @@ func apply(ax, cross *gapAxis, crossN int, rev bool, e gapEnd, junction, isLow b
 func crossRuleWidth(cross *gapAxis, j *gapJoin, n int) float64 {
 	if j == nil || j.idx < 0 {
 		return 0
+	}
+	if j.n > 0 {
+		n = j.n
 	}
 	return cross.widthAt(j.idx, n)
 }

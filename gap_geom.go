@@ -32,8 +32,9 @@ type gapJoin struct {
 	// cross says a crossing gutter is visible on the low side of the strip
 	// and on its high side.
 	cross [2]bool
-	// idx is the index of the crossing gutter in the other axis, or -1.
-	idx int
+	// idx is the index of the crossing gutter in the other axis, or -1; n,
+	// when set, is the count its list values are counted over.
+	idx, n int
 }
 
 type gapStrip struct {
@@ -49,6 +50,10 @@ type gapStrip struct {
 	// free says the strip is room that align-content left between flex lines
 	// with no gap set.
 	free bool
+	// total, when set, is how many gutters the list values of this strip's
+	// axis are counted over, where the strip's neighbours are counted apart
+	// (the gaps between the items of one lane).
+	total int
 }
 
 // Kinds of container for the defaults of rule-break and rule-visibility-items.
@@ -56,6 +61,7 @@ const (
 	gapGrid uint8 = iota
 	gapFlex
 	gapMulticol
+	gapLanes
 )
 
 type gapGeom struct {

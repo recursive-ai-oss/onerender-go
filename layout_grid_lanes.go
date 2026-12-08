@@ -28,6 +28,11 @@ type lanesRun struct {
 	stretch bool
 	// shift is the offset align-content gave the stacking range.
 	shift float64
+	// placed, extent, gapS and w keep what the stacking pass settled, for the
+	// gap decorations: the items with their margin-box positions, the length
+	// of the stacking range, the gap between items and the content width.
+	placed                []lanePlaced
+	extent, gapS, w, size float64
 }
 
 // lanesFor returns the lanes state for a container, or nil when it is an
@@ -501,6 +506,7 @@ func (g *gridRun) lanesStack(w float64, hDef bool, h float64) float64 {
 	}
 	shift := g.lanesContentShift(free)
 	L.shift = shift
+	L.placed, L.extent, L.gapS, L.w, L.size = done, extent, gapS, w, size
 	// The alignment container of an item is its margin box plus the gap
 	// that follows it in its tracks: up to the next item there, or to the end
 	// of the stacking range for the last one (CSS Grid 3 section 6.4).
@@ -754,6 +760,7 @@ func (c *layoutCtx) layoutLanes(g *gridRun, in gridIn) gridOut {
 	g.lanesBaselines(&out)
 	g.collectAbs(&out)
 	g.recordTracks(g.b)
+	g.lanesRecordGaps(g.b)
 	return out
 }
 
