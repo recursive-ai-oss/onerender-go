@@ -94,3 +94,75 @@ func TestShapeOutsideRetryPushesALineDownTheShape(t *testing.T) {
 		t.Errorf("box at (%.3f, %.3f), want (50, 50)", r.X, r.Y)
 	}
 }
+
+func TestShapeOutsideImageAlphaWrapsLines(t *testing.T) {
+	// CSS Shapes 1 section 4: the float area is where the image's alpha is
+	// above the threshold, here the left half of a vector picture.
+	got := shapeXs(t, `#f{float:left;width:100px;height:100px;shape-outside:url('data:image/svg+xml;utf8,<svg width="100px" height="100px" xmlns="http://www.w3.org/2000/svg"><rect width="50" height="100" fill="%23006400"/></svg>')}`)
+	wantXs(t, got, [6]float64{50, 50, 50, 50, 50, 0})
+	got = shapeXs(t, `#f{float:left;width:100px;height:100px;shape-image-threshold:0.5;shape-outside:url('data:image/svg+xml;utf8,<svg width="100px" height="100px" xmlns="http://www.w3.org/2000/svg"><rect width="50" height="100" fill="%23006400" fill-opacity="0.4"/></svg>')}`)
+	// Nothing is above the threshold: an empty float area leaves the lines whole.
+	wantXs(t, got, [6]float64{0, 150, 0, 150, 0, 150})
+}
+
+func TestPolygonRoundClampsTheRadius(t *testing.T) {
+	// CSS Shapes 1 section 3.1.5: a radius larger than the edges allow is
+	// clamped to tan(angle/2) * edge / 2, so on a square the rounding starts
+	// at the middle of each edge and stays inside the square.
+	c := parseClipPath("polygon(round 500px, 0 0, 100% 0, 100% 100%, 0 100%)")
+	if c == nil || c.PolyRound.Px != 500 || len(c.Pts) != 8 {
+		t.Fatalf("parsed %+v", c)
+	}
+	var pb PathBuilder
+	clipShapePath(&pb, c, Rect{0, 0, 100, 100})
+	co := pb.P.Coords
+	if len(co) < 2 || co[0] != 0 || math.Abs(co[1]-50) > 1e-9 {
+		t.Errorf("path starts at %v, want (0, 50)", co[:2])
+	}
+	for i := 0; i+1 < len(co); i += 2 {
+		if co[i] < -1e-9 || co[i] > 100+1e-9 || co[i+1] < -1e-9 || co[i+1] > 100+1e-9 {
+			t.Errorf("point (%v, %v) is outside the square", co[i], co[i+1])
+		}
+	}
+}
+
+// FuzzShapeOutside lays text out beside a float whose shape-outside,
+// shape-margin and shape-image-threshold come from arbitrary text: nothing
+// may panic or hang, and the same text gives the same lines.
+func FuzzShapeOutside(f *testing.F) {
+	for _, s := range []string{
+		"circle(50% at 10px 20px)", "ellipse(closest-side farthest-side)", "inset(10px 20px round 5px/9px) content-box",
+		"polygon(round 40px, 0 0, 100% 0, 50% 100%)", "path('M0 0 L50 0 L50 80 Z') padding-box", "margin-box",
+		"shape(from 0 0, line to 50px 0, arc to 0 50px of 40px)", "linear-gradient(red, transparent)",
+		"url(\"data:image/svg+xml;utf8,<svg width='9' height='9' xmlns='http://www.w3.org/2000/svg'><rect width='4' height='9'/></svg>\")",
+		"polygon(1e308px 0, -1e308px 1e308px, 0 0)", "circle(1e9px)",
+	} {
+		f.Add(s, "10px", "0.3")
+	}
+	f.Fuzz(func(t *testing.T, shape, margin, thr string) {
+		if len(shape) > 4096 {
+			return
+		}
+		doc := `<style>body{margin:0;width:300px;font-size:10px}#f{float:left;width:100px;height:100px;shape-outside:` + shape + `;shape-margin:` + margin + `;shape-image-threshold:` + thr + `}</style><div id=f></div>x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x x`
+		a := newTestPage(t, doc, 400, 400)
+		b := newTestPage(t, doc, 400, 400)
+		if ra, rb := a.TextRects(a.Tree().LastChild(a.Tree().Root())), b.TextRects(b.Tree().LastChild(b.Tree().Root())); len(ra) != len(rb) {
+			t.Fatalf("the same document gave %d and %d text boxes", len(ra), len(rb))
+		}
+	})
+}
+
+func TestShapeOutsideAdversarialStaysBounded(t *testing.T) {
+	// A shape with a huge outline, many floats and a huge margin cannot make
+	// layout walk without a bound.
+	var sb strings.Builder
+	sb.WriteString(`<style>body{margin:0;width:300px;font-size:10px}.f{float:left;width:50px;height:50px;shape-margin:1e9px;shape-outside:circle(1e9px)}</style>`)
+	for i := 0; i < 400; i++ {
+		sb.WriteString(`<div class=f></div>`)
+	}
+	sb.WriteString(strings.Repeat("word ", 400))
+	p := newTestPage(t, sb.String(), 400, 400)
+	if p == nil {
+		t.Fatal("no page")
+	}
+}

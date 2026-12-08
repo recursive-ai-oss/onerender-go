@@ -157,6 +157,10 @@ func clipShapePath(pb *PathBuilder, c *ClipShape, ref Rect) bool {
 		shapeContour(pb, rect, Radii{rx, ry, rx, ry, rx, ry, rx, ry}, round, [4]float64{})
 		return true
 	case ClipShapePolygon:
+		if c.PolyRound.Px > 0 && len(c.Pts) >= 6 {
+			roundedPolygon(pb, c, ref)
+			return true
+		}
 		for i := 0; i+1 < len(c.Pts); i += 2 {
 			px, py := ref.X+c.Pts[i].Resolve(W), ref.Y+c.Pts[i+1].Resolve(H)
 			if i == 0 {
@@ -776,4 +780,64 @@ func (sg *shapeGeom) rrectEdge(inner bool) (Rect, Radii, bool) {
 		return Rect{}, Radii{}, false
 	}
 	return sg.oRect, sg.oRad, sg.oR
+}
+
+// roundedPolygon appends polygon(round r, ...) (CSS Shapes 1 section 3.1.5):
+// every corner is rounded by an arc tangent to both edges. The radius at a
+// corner never exceeds tan(angle/2) * edge / 2 for either edge, so the arcs
+// of neighbouring corners never overlap along an edge.
+func roundedPolygon(pb *PathBuilder, c *ClipShape, ref Rect) {
+	n := len(c.Pts) / 2
+	pts := make([]shapePt, n)
+	for i := range pts {
+		pts[i] = shapePt{ref.X + c.Pts[2*i].Resolve(ref.W), ref.Y + c.Pts[2*i+1].Resolve(ref.H)}
+	}
+	r0 := c.PolyRound.Px
+	type corner struct {
+		a, b, v shapePt
+		r       float64
+	}
+	cs := make([]corner, n)
+	for i := range pts {
+		v, p, q := pts[i], pts[(i+n-1)%n], pts[(i+1)%n]
+		d1, d2 := p.sub(v), q.sub(v)
+		l1, l2 := math.Hypot(d1.x, d1.y), math.Hypot(d2.x, d2.y)
+		cs[i] = corner{a: v, b: v, v: v}
+		if l1 == 0 || l2 == 0 {
+			continue
+		}
+		u1, u2 := d1.scale(1/l1), d2.scale(1/l2)
+		cos := math.Max(-1, math.Min(1, u1.dot(u2)))
+		ang := math.Acos(cos)
+		if ang < 1e-6 || math.Pi-ang < 1e-6 {
+			continue // a degenerate or straight corner
+		}
+		half := math.Tan(ang / 2)
+		r := math.Min(r0, half*math.Min(l1, l2)/2)
+		t := r / half
+		cs[i] = corner{a: v.add(u1.scale(t)), b: v.add(u2.scale(t)), v: v, r: r}
+	}
+	for i, k := range cs {
+		if i == 0 {
+			pb.MoveTo(k.a.x, k.a.y)
+		} else {
+			pb.LineTo(k.a.x, k.a.y)
+		}
+		if k.r > 0 {
+			// A cubic arc: the control points sit 4/3 tan(sweep/4) radii out
+			// along the tangents, and the sweep is pi minus the corner angle.
+			u1, u2 := k.a.sub(k.v), k.b.sub(k.v)
+			t := math.Hypot(u1.x, u1.y)
+			ang := 2 * math.Atan2(k.r, t) // interior angle at the corner
+			sweep := math.Pi - ang
+			h := 4.0 / 3 * math.Tan(sweep/4) * k.r
+			d1, d2 := u1.scale(1/t), u2.scale(1/t)
+			c1 := k.a.add(d1.scale(-1).scale(h))
+			c2 := k.b.add(d2.scale(-1).scale(h))
+			pb.CubicTo(c1.x, c1.y, c2.x, c2.y, k.b.x, k.b.y)
+		} else {
+			pb.LineTo(k.b.x, k.b.y)
+		}
+	}
+	pb.Close()
 }

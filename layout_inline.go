@@ -671,6 +671,13 @@ func (c *layoutCtx) layoutAtomic(b *Box, it *item, in inlineIn) {
 			base = e.bt + e.pt + imageInputBaseline(c.p.measureString(st, alt), f.W-e.bpH(), altAscent)
 		}
 	}
+	if synth && c.frame.flow() == flowVLR && b.Kind != BoxReplaced && cc2 == nil {
+		// The alphabetic baseline of a vertical-lr line is on its left, the
+		// frame's top, where the font's under side is: a box with no line box
+		// of its own hangs from it rather than sitting on its far margin
+		// edge (CSS Writing Modes 4 section 4.1; CSS Inline 3 section 4).
+		base = -e.mt
+	}
 	it.abase = e.mt + base
 	// In vertical lines with mixed or upright text the dominant baseline is
 	// central, and a control that has no baseline of its own is aligned by the

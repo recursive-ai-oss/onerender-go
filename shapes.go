@@ -433,7 +433,7 @@ func (c *layoutCtx) buildFloatShape(b *Box, e *edgeSet, margin, border Rect, cbW
 	pst, pe := st, *e
 	pm, pbd := margin, border
 	if c.frame.Vertical() {
-		if b.phys == nil || b.phys.WritingMode != c.frame || sv.image != "" {
+		if b.phys == nil || b.phys.WritingMode != c.frame {
 			return nil
 		}
 		pst, pe = b.phys, physEdges(c.frame, e)
@@ -466,7 +466,7 @@ func (c *layoutCtx) buildFloatShape(b *Box, e *edgeSet, margin, border Rect, cbW
 		}
 		s.fromPath(pb.P, to)
 	case sv.image != "":
-		if !c.imageShape(s, sv.image, content, st.ShapeThreshold) {
+		if !c.imageShape(s, sv.image, content, st.ShapeThreshold, to) {
 			return nil
 		}
 	default:
@@ -530,7 +530,7 @@ type shapeImgRows struct {
 // over the content box, stretched to it (CSS Shapes 1 section 4: sized as a
 // replaced element whose width and height are the content box's). An image
 // that cannot be read gives no shape.
-func (c *layoutCtx) imageShape(s *floatShape, val string, content Rect, thr float64) bool {
+func (c *layoutCtx) imageShape(s *floatShape, val string, content Rect, thr float64, to func(x, y float64) shapePt) bool {
 	if !(content.W > 0 && content.H > 0) {
 		return true
 	}
@@ -538,7 +538,7 @@ func (c *layoutCtx) imageShape(s *floatShape, val string, content Rect, thr floa
 	im := parseImageValue(val, Color{})
 	switch {
 	case im.URL != "":
-		rows = c.p.shapeRowsFor(im.URL, thr, content.W, content.H)
+		rows = c.p.shapeRowsFor(cssUnescape(im.URL), thr, content.W, content.H)
 	case im.Gradient != nil:
 		rows = gradientAlphaRows(im.Gradient, content.W, content.H, thr)
 	}
@@ -546,18 +546,39 @@ func (c *layoutCtx) imageShape(s *floatShape, val string, content Rect, thr floa
 		return false
 	}
 	nr := int(math.Ceil(content.H))
-	if nr > maxShapeSegments {
+	if nr > maxShapeSegments || to != nil && nr > maxShapeSegments/4 {
 		return false
 	}
-	s.rowTop, s.rowH = content.Y, content.H/float64(nr)
-	s.rows = make([]shRow, nr)
-	for j := range s.rows {
+	rowTop, rowH := content.Y, content.H/float64(nr)
+	rect := func(j int) (x0, x1 float64, ok bool) {
 		sy := int((float64(j) + 0.5) * float64(rows.h) / float64(nr))
 		if sy >= rows.h {
 			sy = rows.h - 1
 		}
 		if rows.l[sy] < rows.r[sy] {
-			s.rows[j] = shRow{content.X + float64(rows.l[sy])*content.W/float64(rows.w), content.X + float64(rows.r[sy])*content.W/float64(rows.w), true}
+			return content.X + float64(rows.l[sy])*content.W/float64(rows.w), content.X + float64(rows.r[sy])*content.W/float64(rows.w), true
+		}
+		return 0, 0, false
+	}
+	if to != nil {
+		// In a vertical frame the rows run across the lines, so the shape is
+		// kept as outlines of one rectangle per row, mapped into the frame.
+		for j := 0; j < nr; j++ {
+			if x0, x1, ok := rect(j); ok {
+				y0, y1 := rowTop+float64(j)*rowH, rowTop+float64(j+1)*rowH
+				q := [4]shapePt{to(x0, y0), to(x1, y0), to(x1, y1), to(x0, y1)}
+				for i := 0; i < 4; i++ {
+					s.segs = append(s.segs, shSeg{q[i].x, q[i].y, q[(i+1)&3].x, q[(i+1)&3].y})
+				}
+			}
+		}
+		return true
+	}
+	s.rowTop, s.rowH = rowTop, rowH
+	s.rows = make([]shRow, nr)
+	for j := range s.rows {
+		if x0, x1, ok := rect(j); ok {
+			s.rows[j] = shRow{x0, x1, true}
 		}
 	}
 	return true
