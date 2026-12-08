@@ -1650,6 +1650,12 @@ func (c *layoutCtx) fillLine(pa *para, i int, avail float64, openStack []int) (e
 		} else if a.w != 0 || a.kind == aAtomic {
 			pendTrail = 0
 		}
+		if a.kind == aClose && a.w < 0 {
+			// A negative end margin pulls what follows closer but does not
+			// make room: the box must still fit before the margin applies
+			// (observed in browsers), while its width counts the margin.
+			pendTrail = a.w
+		}
 		if tabHang > 0 && tabHang > pendTrail {
 			pendTrail = tabHang
 		}
