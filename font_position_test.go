@@ -85,12 +85,11 @@ func TestDecorationThicknessFromFont(t *testing.T) {
 	}
 }
 
-// Only text with letters is shaped for a language; a quote mark or a digit
-// is not.
-func TestHasLetter(t *testing.T) {
-	for s, want := range map[string]bool{"\u201d": false, "12 .": false, "a": true, "\u0995": true, "\u201c\u0995": true, "": false} {
-		if got := hasLetter(s); got != want {
-			t.Errorf("hasLetter(%q) = %v", s, got)
+// Only ideographic text is shaped for the element's language.
+func TestHasIdeographs(t *testing.T) {
+	for s, want := range map[string]bool{"abc": false, "\u0995": false, "\u201d": false, "\u65e5": true, "a\u3042": true, "\ud55c": true, "": false} {
+		if got := hasIdeographs(s); got != want {
+			t.Errorf("hasIdeographs(%q) = %v", s, got)
 		}
 	}
 }

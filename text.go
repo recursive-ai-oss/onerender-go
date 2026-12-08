@@ -19,6 +19,8 @@ type textState struct {
 	carry string // the script before the text being shaped (see shapeSpan)
 	// lang is the language the text being shaped is set in (see shapeLanguage).
 	lang string
+	// langForced says the language comes from font-language-override.
+	langForced bool
 	// joinBefore and joinAfter ask for a joiner at the start or end of the
 	// text being shaped, so that a cursive letter joins the one in the
 	// neighbouring element (see shapeItems).
@@ -713,6 +715,7 @@ func (c *layoutCtx) shapePieces(ps []byte, s, e int, st *Style, levels []onefont
 	caps := c.syntheticCaps(chain, st)
 	c.ts.carry = scriptBefore(ps, s)
 	c.ts.lang = shapeLanguage(st)
+	c.ts.langForced = st.FontLangOverride != ""
 	firstOut := len(out)
 	size := st.FontSize
 	if size <= 0 {
@@ -1035,11 +1038,14 @@ func (c *layoutCtx) shapeChain(chain *fontChain, font int, ch *onefont.FallbackC
 		text = mirrorForLTRScript(text)
 	}
 	memo := len(ranges) == 0 && len(text) <= 512
-	// The language selects a font's language system for letters; text with
-	// none (punctuation, digits, spaces) is shaped without it, so a quote
-	// mark stands the same wherever it comes from.
+	// The element's language reaches the shaper for ideographic text, where
+	// fonts pick regional forms by it, and for an explicit
+	// font-language-override. For other scripts it is left out: with it the
+	// pieces of one paragraph measure differently from the same text shaped
+	// in one run, which moves generated content (quotation marks) against
+	// literal text.
 	lang := ts.lang
-	if lang != "" && !hasLetter(text) {
+	if lang != "" && !ts.langForced && !hasIdeographs(text) {
 		lang = ""
 	}
 	var key shapeKey
@@ -1381,7 +1387,11 @@ func (c *layoutCtx) shapingStyle(a, b *Style) bool {
 	if a == b {
 		return true
 	}
-	if shapeLanguage(a) != shapeLanguage(b) {
+	// Only a language that can reach the shaper splits a run: a font-language-
+	// override, or a regional ideographic language (see shapeChain). Other
+	// language changes (a generated quotation mark beside literal text) must
+	// not break kerning and fallback across the boundary.
+	if a.FontLangOverride != b.FontLangOverride || (a.FontLangOverride == "" && cjkRegion(a.Lang) != cjkRegion(b.Lang)) {
 		return false
 	}
 	if a.FontSize != b.FontSize || a.LetterSpacing != b.LetterSpacing || a.WordSpacing != b.WordSpacing ||
@@ -1931,16 +1941,10 @@ func afterSoftDotted(s string, i int) bool {
 	return r == 'i' || r == 'j' || r == 0x12F
 }
 
-// hasLetter reports whether text holds a letter or a combining mark.
-func hasLetter(text string) bool {
+// hasIdeographs reports whether text holds a Han, kana or Hangul character.
+func hasIdeographs(text string) bool {
 	for _, r := range text {
-		if r < 0x80 {
-			if r|0x20 >= 'a' && r|0x20 <= 'z' {
-				return true
-			}
-			continue
-		}
-		if unicode.IsLetter(r) || unicode.IsMark(r) {
+		if r >= 0x1100 && (r <= 0x11FF || r >= 0x2E80 && r <= 0xD7AF || r >= 0xF900 && r <= 0xFAFF || r >= 0xFF00 && r <= 0xFFEF || r >= 0x20000 && r <= 0x3FFFF) {
 			return true
 		}
 	}
