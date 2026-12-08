@@ -254,6 +254,9 @@ func (g *gridRun) lanesSubSizes(it *gItem, out []sizeItem) []sizeItem {
 		// An auto-placed subgrid has to fit its edge space in every track it
 		// could land on, as the first or as the last one of its span.
 		x := math.Max(sl.es, sl.ee)
+		if it.sub.hasSubChild(it.sax(a)) {
+			x = math.Max(x, it.sub.chainTotal(it.sax(a), it.span[a]))
+		}
 		for t := s; t < e && x > 0; t++ {
 			out = append(out, sizeItem{s: t, e: t + 1, minC: x, minContent: x, maxContent: x})
 		}
@@ -1132,4 +1135,116 @@ func (g *gridRun) settleGhosts(a int) {
 		t.base, t.limit, t.size = 0, 0, 0
 		t.minPx, t.maxPx = 0, 0
 	}
+}
+
+// chainEdge is what the innermost subgrids of a nested chain ask of a track,
+// as gathered up to one subgrid of the chain. The index of a table of four is
+// 2 when the start side still reaches the subgrid's outer edge and 1 when the
+// end side does. sum is the largest start plus end space of an innermost
+// subgrid that spans one track, and s and e the largest start and end space
+// of one that spans more (which asks for the larger side). A negative value
+// stands for none.
+type chainEdge struct{ sum, s, e float64 }
+
+var noChainEdge = chainEdge{-1, -1, -1}
+
+// chainMargin gathers the edge space a nested subgrid chain asks of one track
+// when its outermost subgrid lands anywhere in a grid-lanes container: the
+// padding of every level that still reaches the edge on a side, plus half the
+// gap on a side where a level has a sibling track next to it. A level that
+// spans every track of its parent keeps both sides open. Explicit positions of
+// the nested subgrids do not matter, as they count as auto-placed (CSS Grid 3
+// section 3.2). k is the span of g in its parent.
+func (g *gridRun) chainMargin(a, k, depth int) (res [4]chainEdge) {
+	l := g.link[a]
+	if l == nil || depth > maxSubgridNest {
+		return [4]chainEdge{noChainEdge, noChainEdge, noChainEdge, noChainEdge}
+	}
+	res = [4]chainEdge{noChainEdge, noChainEdge, noChainEdge, noChainEdge}
+	half := math.Max(l.gapX, 0)
+	n := l.span
+	found := false
+	add := func(v, d float64) float64 {
+		if v < 0 {
+			return v
+		}
+		return v + d
+	}
+	max := func(x, y float64) float64 { return math.Max(x, y) }
+	for _, c := range g.items {
+		if c.sub == nil || !c.subAx[a] || n < 1 || c.span[a] < 1 {
+			continue
+		}
+		found = true
+		ck := c.span[a]
+		cr := c.sub.chainMargin(c.sax(a), ck, depth+1)
+		for f := 0; f < 4; f++ {
+			r := cr[f]
+			if r.sum < 0 && r.s < 0 && r.e < 0 {
+				continue
+			}
+			openS, openE := f&2 != 0, f&1 != 0
+			apply := func(first, last bool) {
+				var dS, dE float64
+				nf := 0
+				if openS {
+					if first {
+						dS, nf = l.mbp0, nf|2
+					} else {
+						dS = half
+					}
+				}
+				if openE {
+					if last {
+						dE, nf = l.mbp1, nf|1
+					} else {
+						dE = half
+					}
+				}
+				o := &res[nf]
+				o.sum = max(o.sum, add(r.sum, dS+dE))
+				o.s = max(o.s, add(r.s, dS))
+				o.e = max(o.e, add(r.e, dE))
+			}
+			if ck >= n {
+				apply(true, true)
+				continue
+			}
+			apply(true, false)
+			apply(false, true)
+			if n-ck >= 2 {
+				apply(false, false)
+			}
+		}
+	}
+	if found {
+		return res
+	}
+	// An innermost subgrid: both sides reach its own edges.
+	if k == 1 {
+		res[3] = chainEdge{sum: l.mbp0 + l.mbp1, s: -1, e: -1}
+	} else {
+		res[3] = chainEdge{sum: -1, s: l.mbp0, e: l.mbp1}
+	}
+	return res
+}
+
+// chainTotal is the extra space the nested chain below an auto-placed
+// subgrid asks of every track it could land on.
+func (g *gridRun) chainTotal(a, k int) float64 {
+	best := 0.0
+	for _, r := range g.chainMargin(a, k, 0) {
+		best = math.Max(best, math.Max(r.sum, math.Max(r.s, r.e)))
+	}
+	return best
+}
+
+// hasSubChild reports whether a subgrid nests another one in an axis.
+func (g *gridRun) hasSubChild(a int) bool {
+	for _, c := range g.items {
+		if c.sub != nil && c.subAx[a] {
+			return true
+		}
+	}
+	return false
 }

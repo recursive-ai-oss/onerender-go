@@ -708,6 +708,12 @@ func (g *gridRun) positionAxis(a int, inner float64, innerDef bool) {
 			kind = AlignEnd
 		}
 	}
+	if g.lanes != nil && g.lanes.trev && a == gCol && g.lanes.a == gCol && g.rtl && free < 0 && (kind == AlignNormal || kind == AlignStart) {
+		// Reversed tracks of a right-to-left lanes container that do not fit
+		// run from the left edge and overflow on the right (CSS Grid 3
+		// section 6).
+		kind = AlignEnd
+	}
 	safe := al.Safe
 	switch kind {
 	case AlignEnd:

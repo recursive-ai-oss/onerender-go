@@ -320,13 +320,17 @@ func makeScrollDataDir(pl *fragPool, f *Fragment, e *edgeSet, room barRoom, bars
 		bottom = math.Max(bottom, inM.y1+e.pb)
 	}
 	_ = in
+	lanesLTR := false
+	if b := f.Box; rtl && b != nil && b.Style.Grid.Lanes && (b.Style.Grid.TrackReverse || b.Style.Grid.FillReverse) {
+		lanesLTR = true
+	}
 	if b := f.Box; b != nil && b.gridUsed != nil && b.Style.IsGridContainer() && !b.Style.WritingMode.Vertical() {
 		// The tracks of a grid container are scrollable overflow even when
 		// no item reaches them (CSS Grid 2 section 12.1, as the grid area
 		// is the item's containing block); the end padding follows them.
 		right = math.Max(right, sd.cx+e.pl+b.gridEnd[gCol]+e.pr)
 		bottom = math.Max(bottom, sd.cy+e.pt+b.gridEnd[gRow]+e.pb)
-		if rtl {
+		if rtl && !lanesLTR {
 			left = math.Min(left, sd.cx+sd.cw-e.pr-b.gridEnd[gCol]-e.pl)
 		}
 	}
@@ -334,6 +338,13 @@ func makeScrollDataDir(pl *fragPool, f *Fragment, e *edgeSet, room barRoom, bars
 		right = math.Max(right, oof.x1)
 		left = math.Min(left, oof.x0)
 		bottom = math.Max(bottom, oof.y1)
+	}
+	if lanesLTR && right > sd.cx+sd.cw+scrollEps {
+		// A grid lanes container whose tracks or lanes are filled against the
+		// inline direction overflows past its inline-start edge; that side is
+		// scrollable too, from the left edge, instead of being lost (CSS Grid
+		// 3 section 6.4).
+		rtl = false
 	}
 	if rtl {
 		sd.sw = sd.cx + sd.cw - left
