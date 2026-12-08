@@ -2270,10 +2270,21 @@ func (c *layoutCtx) layoutReplacedBlock(b *Box, in flowIn) blockOut {
 			ch = math.Max(0, in.fixedH-e.bpV())
 		}
 	}
-	if in.ratioFromH && in.hasFixedH && !b.control && st.Height.Kind == LengthAuto && st.Width.Kind == LengthAuto {
+	sw, sh := st.Width, st.Height
+	if b.Node != NoNode && c.p.tree.nodes[b.Node].tag == "canvas" {
+		// The size attributes of a canvas are not CSS sizes.
+		sw, sh = c.p.replacedSpecified(b, false)
+	}
+	if in.ratioFromH && in.hasFixedH && !b.control && sh.Kind == LengthAuto && sw.Kind == LengthAuto {
 		if r := c.replacedInfo(b).ratio; r > 0 {
 			ch = math.Max(0, in.fixedH-e.bpV())
 			cw = ch * r
+		}
+	}
+	if in.ratioFromW && in.hasFixedW && !b.control && sh.Kind == LengthAuto && sw.Kind == LengthAuto {
+		if r := c.replacedInfo(b).ratio; r > 0 {
+			cw = math.Max(0, in.fixedW-e.bpH())
+			ch = cw / r
 		}
 	}
 	bw := cw + e.bpH()

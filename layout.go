@@ -45,6 +45,9 @@ type flowIn struct {
 	// fixedH and the width its ratio gives (a grid item stretched in the
 	// block axis only; CSS Grid 2 section 6.2).
 	ratioFromH bool
+	// ratioFromW is the same for a box stretched in the inline axis only: it
+	// takes the width fixedW and the height its ratio gives.
+	ratioFromW bool
 	// first carries the ::first-line and ::first-letter styles a parent
 	// hands to its first in-flow block child.
 	first firstStyles

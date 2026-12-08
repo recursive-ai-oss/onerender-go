@@ -246,6 +246,16 @@ func (g *gridRun) stretches(it *gItem, a int, e *edgeSet) bool {
 		// properties do not apply there (CSS Grid 2 section 9).
 		size = Length{}
 	}
+	if it.box.Kind == BoxReplaced && it.box.Node != NoNode && g.c.p.tree.nodes[it.box.Node].tag == "canvas" {
+		// The size attributes of a canvas are its natural size, not a CSS
+		// size that would stop the item from stretching.
+		w, h := g.c.p.replacedSpecified(it.box, false)
+		if a == gCol {
+			size = w
+		} else {
+			size = h
+		}
+	}
 	if autoM || size.Kind != LengthAuto && size.Kind != LengthStretch {
 		return false
 	}
@@ -407,7 +417,12 @@ func (g *gridRun) layoutItem(it *gItem, aw, ah float64, ahDef, final bool) block
 	if explicitCol || explicitRow {
 		// sized above
 	} else if g.stretches(it, gCol, &e) {
-		if isTableBox(it.box) || it.box.control {
+		if it.box.Kind == BoxReplaced && !it.box.control && g.itemAlign(it, gCol).Kind == AlignStretch {
+			// Stretch written out fills the area along the line; the other
+			// axis follows the ratio (CSS Grid 2 section 6.2).
+			in.hasFixedW, in.fixedW = true, math.Max(0, aw-e.ml-e.mr)
+			in.ratioFromW = !g.stretches(it, gRow, &e)
+		} else if isTableBox(it.box) || it.box.control {
 			// A table never fills its container by itself; stretching gives
 			// it the area's width.
 			in.hasFixedW, in.fixedW = true, math.Max(0, aw-e.ml-e.mr)

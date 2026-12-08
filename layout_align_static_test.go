@@ -134,3 +134,30 @@ func TestAlignContentOnBlockContainsFloats(t *testing.T) {
 		t.Errorf("height %v, want 30", r.H)
 	}
 }
+
+func TestCanvasIsReplacedWithItsAttributeSize(t *testing.T) {
+	// HTML Standard section 15.4.1: a canvas is a replaced element whose
+	// natural size comes from its width and height attributes, 300x150 when
+	// absent, so it has a preferred aspect ratio.
+	p := newScriptPage(t, `<style>body{margin:0}</style><canvas id=a width=10 height=20></canvas><br><canvas id=b></canvas>
+<div style="display:grid;grid-template:100px/200px;width:100px;height:100px"><canvas id=g width=10 height=10 style="align-self:stretch"></canvas></div>`, 800, 600)
+	if r := rectOf(t, p, "a"); !near(r.W, 10) || !near(r.H, 20) {
+		t.Errorf("a is %vx%v, want 10x20", r.W, r.H)
+	}
+	if r := rectOf(t, p, "b"); !near(r.W, 300) || !near(r.H, 150) {
+		t.Errorf("b is %vx%v, want 300x150", r.W, r.H)
+	}
+	if r := rectOf(t, p, "g"); !near(r.W, 100) || !near(r.H, 100) {
+		t.Errorf("g is %vx%v, want 100x100", r.W, r.H)
+	}
+}
+
+func TestGridStretchInOneAxisKeepsReplacedRatio(t *testing.T) {
+	// CSS Grid 2 section 6.2: a replaced item stretched in the inline axis
+	// only takes its height from its ratio.
+	p := newScriptPage(t, `<style>body{margin:0}</style>
+<div style="display:grid;grid-template:200px/100px;width:100px;height:200px"><canvas id=g width=10 height=10 style="justify-self:stretch"></canvas></div>`, 800, 600)
+	if r := rectOf(t, p, "g"); !near(r.W, 100) || !near(r.H, 100) {
+		t.Errorf("g is %vx%v, want 100x100", r.W, r.H)
+	}
+}
