@@ -127,6 +127,12 @@ func (c *layoutCtx) applyBlockEllipsis(b *Box, pa *para, i, end int, avail float
 			for o > at.s && pa.ps[o-1] == ' ' {
 				o--
 			}
+			if o == at.s && at.e > at.s {
+				// Preserved spaces that hang at a wrap leave with the rest.
+				pa.atoms = append(pa.atoms[:j], pa.atoms[j+1:]...)
+				k--
+				continue
+			}
 			if o < at.e && o > at.s {
 				c.splitAtom(pa, j, o)
 				pa.atoms = append(pa.atoms[:j+1], pa.atoms[j+2:]...)

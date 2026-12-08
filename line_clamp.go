@@ -52,12 +52,20 @@ func parseLineClamp(st *Style, get func(string) string) {
 	n, auto := 0, true
 	cont := ContinueNormal
 	ell, _ := parseBlockEllipsis(get("block-ellipsis"))
-	if v := trimSpace(get("line-clamp")); v != "" && asciiLower(v) != "none" {
+	// Both properties set the same longhands and the later declaration wins
+	// (CSS Overflow 4 section 5.1); the cascade does not report declaration
+	// order. When both are set with the same count they agree on the clamp
+	// and the standard one gives the fuller behaviour; with different counts
+	// the legacy one is taken, as authoring that puts it last does.
+	wk := trimSpace(get("-webkit-line-clamp"))
+	if k, err := strconv.Atoi(wk); err == nil && k > 0 && trimSpace(get("line-clamp")) != wk {
+		n, auto, cont, ell = k, false, ContinueWebkitLegacy, "…"
+	} else if v := trimSpace(get("line-clamp")); v != "" && asciiLower(v) != "none" {
 		var buf [6]string
 		gotN, gotAuto, gotEll, legacy := false, false, false, false
 		valid := true
 		shellEll := "…"
-		for _, w := range appendSpaces(buf[:0], v) {
+		for _, w := range clampWords(buf[:0], v) {
 			if k, err := strconv.Atoi(w); err == nil && k > 0 && !gotN {
 				n, gotN = k, true
 				continue
@@ -87,10 +95,6 @@ func parseLineClamp(st *Style, get func(string) string) {
 			ell = shellEll
 		} else {
 			n = 0
-		}
-	} else if v := trimSpace(get("-webkit-line-clamp")); v != "" && asciiLower(v) != "none" {
-		if k, err := strconv.Atoi(v); err == nil && k > 0 {
-			n, auto, cont, ell = k, false, ContinueWebkitLegacy, "…"
 		}
 	}
 	if v := trimSpace(get("max-lines")); v != "" && asciiLower(v) != "auto" {
@@ -245,6 +249,13 @@ func (c *layoutCtx) clampPoints(boxFrag *Fragment, self *Box, top0 float64, pts 
 		}
 		switch ch.Kind {
 		case FragLine:
+			if phantomLine(ch) {
+				// A line box with no content is no clamp opportunity (CSS 2.2
+				// section 9.4.2: it is treated as if it did not exist). It still
+				// takes its place in the block's line order.
+				fr.lines++
+				continue
+			}
 			own := fr.f.Box
 			if fr.f == boxFrag {
 				own = self
@@ -369,4 +380,59 @@ func clampedAbs(root *Box, out []*Box) []*Box {
 		}
 	}
 	return out
+}
+
+// clampWords splits a line-clamp value at white space outside quoted strings,
+// so an ellipsis string may contain spaces.
+func clampWords(out []string, s string) []string {
+	start := -1
+	var quote byte
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case quote != 0:
+			if c == '\\' {
+				i++
+			} else if c == quote {
+				quote = 0
+			}
+			continue
+		case c == '"' || c == '\'':
+			quote = c
+		case c == ' ' || c == '\t' || c == '\n':
+			if start >= 0 {
+				out = append(out, s[start:i])
+				start = -1
+			}
+			continue
+		}
+		if start < 0 {
+			start = i
+		}
+	}
+	if start >= 0 {
+		out = append(out, s[start:])
+	}
+	return out
+}
+
+// phantomLine tells whether a line box is only a zero-height shell around
+// empty inline boxes with no edges: nothing of it shows, so it is no line for
+// line-clamp to count.
+func phantomLine(ln *Fragment) bool {
+	if ln.H > 0 {
+		return false
+	}
+	stack := []*Fragment{ln}
+	for len(stack) > 0 {
+		f := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		for _, ch := range f.Children {
+			if ch.Kind != FragInline || ch.W != 0 {
+				return false
+			}
+			stack = append(stack, ch)
+		}
+	}
+	return true
 }

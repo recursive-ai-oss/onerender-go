@@ -218,3 +218,39 @@ xx</div>`, "…", false},
 		}
 	}
 }
+
+// Line boxes with no content are no lines for line-clamp to count (CSS 2.2
+// section 9.4.2), and the ellipsis string may hold spaces.
+func TestLineClampSkipsEmptyLines(t *testing.T) {
+	p := regressPage(t, `<div id=a style="line-clamp:2;font:16px/20px monospace;white-space:pre">one
+two
+<span></span></div>
+<div id=b style="line-clamp:2 ' more';font:16px/20px monospace;white-space:pre">one
+two
+three</div>
+<div id=c style="line-clamp:1;font:16px/20px monospace"><span><div>one</div><div>two</div></span></div>`, 400, 300)
+	if h := rectOf(t, p, "a").H; !near(h, 40) {
+		t.Errorf("a is %v tall, want 40", h)
+	}
+	found := false
+	for _, l := range lineTexts(p) {
+		found = found || strings.HasSuffix(strings.ReplaceAll(l, "\n", ""), "two more")
+	}
+	if !found {
+		t.Errorf("lines %q: the second line of b should end with the string ' more'", lineTexts(p))
+	}
+	if h := rectOf(t, p, "c").H; !near(h, 20) {
+		t.Errorf("c is %v tall, want 20", h)
+	}
+}
+
+// With both properties set and different counts the legacy one is taken.
+func TestLineClampLegacyCountWins(t *testing.T) {
+	p := regressPage(t, `<div id=a style="line-clamp:2;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:3;font:16px/20px monospace;white-space:pre">1
+2
+3
+4</div>`, 400, 200)
+	if h := rectOf(t, p, "a").H; !near(h, 60) {
+		t.Errorf("a is %v tall, want 60", h)
+	}
+}
