@@ -86,3 +86,16 @@ func TestVerticalMiddleCentralBaseline(t *testing.T) {
 		t.Errorf("span = %v, want its right edge at 200", r)
 	}
 }
+
+// A text-orientation the sideways root mode overrode applies again when the
+// root's generated content is set in the body's vertical mode.
+func TestRootPseudoKeepsDeclaredOrientation(t *testing.T) {
+	p := newTestPage(t, `<!DOCTYPE html><style>html{writing-mode:sideways-rl}html::after{content:"abc";text-orientation:upright}body{writing-mode:vertical-rl}</style><body></body>`, 400, 300)
+	for c := p.tree.FirstChild(p.tree.root); c != NoNode; c = p.tree.NextSibling(c) {
+		if p.tree.nodes[c].pseudo == PseudoAfter {
+			if st := p.tree.nodes[c].style; st.WritingMode != WritingModeVerticalRl || st.TextOrientation != TextOrientationUpright {
+				t.Errorf("::after mode %v orientation %v, want vertical-rl upright", st.WritingMode, st.TextOrientation)
+			}
+		}
+	}
+}

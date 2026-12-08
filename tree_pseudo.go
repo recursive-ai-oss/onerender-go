@@ -183,6 +183,10 @@ func (t *Tree) propagatedForRootPseudo(st *Style) *Style {
 	}
 	if st.TextOrientation == rs.TextOrientation {
 		c.TextOrientation = bs.TextOrientation
+		if st.CascadedTextOrientation != st.TextOrientation && bs.TextOrientation != TextOrientationSideways {
+			// The sideways mode overrode what the style cascaded.
+			c.TextOrientation = st.CascadedTextOrientation
+		}
 	}
 	if c.WritingMode == st.WritingMode && c.Direction == st.Direction && c.TextOrientation == st.TextOrientation {
 		return st
