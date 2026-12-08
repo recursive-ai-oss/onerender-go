@@ -1,0 +1,71 @@
+package onerender
+
+import (
+	"fmt"
+	"testing"
+)
+
+// A forced break in a one-column container makes an overflow column, and the
+// columns are as tall as the tallest stretch between forced breaks (CSS
+// Multi-column 1 section 7).
+func TestMulticolOneColumnForcedBreakHeight(t *testing.T) {
+	p := newTestPage(t, `<body style="margin:0"><div id=m style="width:50px;columns:1;column-gap:0">`+
+		`<div style="height:100px;break-after:column"></div><div style="height:100px"></div></div></body>`, 400, 400)
+	wantRect(t, p, "m", 0, 0, 50, 100)
+}
+
+// The height of a block that a spanner splits is shared among its pieces: each
+// takes the room its content needs and the last one what is left, which may be
+// less than its content needs.
+func TestMulticolSpannerSharesBlockHeight(t *testing.T) {
+	p := newTestPage(t, `<body style="margin:0"><div style="width:200px;columns:1;column-fill:auto">`+
+		`<div id=c style="height:250px"><div style="height:100px"></div><div style="column-span:all;height:50px"></div>`+
+		`<div style="height:100px"></div><div style="column-span:all;height:50px"></div><div style="height:100px"></div></div></div></body>`, 400, 600)
+	rs := p.Rects(byID(t, p, "c"))
+	if len(rs) != 3 {
+		t.Fatalf("pieces = %v, want 3", rs)
+	}
+	for i, h := range []float64{100, 100, 50} {
+		if !near(rs[i].H, h) {
+			t.Errorf("piece %d height %v, want %v", i, rs[i].H, h)
+		}
+	}
+}
+
+// Columns before a spanner are no taller than the container's height leaves
+// room for.
+func TestMulticolSpannerSegmentLimitedByHeight(t *testing.T) {
+	p := newTestPage(t, `<body style="margin:0"><div id=m style="width:200px;height:100px;columns:2;column-gap:0">`+
+		`<div id=a style="height:300px"></div><div id=s style="column-span:all;height:10px"></div></div></body>`, 400, 600)
+	if y := rectOf(t, p, "s").Y; !near(y, 100) {
+		t.Errorf("spanner y = %v, want 100", y)
+	}
+}
+
+// The last part of a nested container that carries on in later outer columns
+// balances its own columns.
+func TestMulticolNestedLastFragmentBalances(t *testing.T) {
+	var lines string
+	for i := 0; i < 17; i++ {
+		lines += fmt.Sprintf(`<div id=b%d style="height:20px"></div>`, i)
+	}
+	p := newTestPage(t, `<body style="margin:0"><div style="width:800px;height:100px;columns:4;column-fill:auto;column-gap:0">`+
+		`<div style="height:300px;columns:2;column-gap:0">`+lines+`</div></div></body>`, 900, 600)
+	// 17 lines: five and five in the first outer column, then seven balanced as
+	// four and three in the second; the fifteenth starts the second inner column.
+	if r := rectOf(t, p, "b13"); !near(r.X, 200) {
+		t.Errorf("b13 x = %v, want 200 (first inner column of the second outer column)", r.X)
+	}
+	if r := rectOf(t, p, "b14"); !near(r.X, 300) {
+		t.Errorf("b14 x = %v, want 300 (second inner column of the second outer column)", r.X)
+	}
+}
+
+// A box a column flex container aligns at its end has its static position in
+// the column where that is, not in the first.
+func TestMulticolFlexEndStaticPositionColumn(t *testing.T) {
+	p := newTestPage(t, `<body style="margin:0"><div style="width:100px;height:100px;columns:4;column-gap:0;position:relative">`+
+		`<div style="width:50px;height:400px;display:flex;flex-direction:column;justify-content:flex-end">`+
+		`<div id=a style="position:absolute;width:25px;height:100px"></div><div style="height:100px"></div></div></div></body>`, 400, 400)
+	wantRect(t, p, "a", 75, 0, 25, 100)
+}

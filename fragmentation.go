@@ -1961,8 +1961,22 @@ func (fr *Fragmenter) Balance(n int, limit float64) float64 {
 // balanceFrom is Balance for the part of the strip from offset start on.
 func (fr *Fragmenter) balanceFrom(start float64, n int, limit float64, rulesFirst bool) float64 {
 	length := fr.length - start
-	if n <= 1 || length <= 0 {
-		return math.Min(math.Max(length, 0), limit)
+	if length <= 0 {
+		return 0
+	}
+	if n <= 1 {
+		// Forced breaks make overflow columns even for one column; they are
+		// as tall as the tallest stretch between forced breaks.
+		if cuts := fr.sliceFrom(start, func(int) float64 { return math.Inf(1) }, maxColumns); len(cuts) > 1 {
+			h := 0.0
+			for _, c := range cuts {
+				h = math.Max(h, c.End-c.Start)
+			}
+			if h > 0 {
+				return math.Min(h, limit)
+			}
+		}
+		return math.Min(length, limit)
 	}
 	unit := 1.0 / 64
 	// The first guess shares the whole strip, trailing margin included, among
