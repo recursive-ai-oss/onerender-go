@@ -17,22 +17,19 @@ func TestNegativeEndMarginDoesNotMakeRoomOnTheLine(t *testing.T) {
 }
 
 // The last baseline of a grid lanes container comes from the item placed last
-// in a lane that has a single-lane item with a baseline of its own, the lowest
-// of those; an item spanning several lanes does not take part while a
-// single-lane one does (CSS Grid 3 section 6.5, as browsers resolve it).
-func TestLanesLastBaselineSkipsSpanningItems(t *testing.T) {
+// in the last lane; when that item has no baseline of its own the nearest
+// earlier lane's last item with one gives it (CSS Grid 3 section 6.5, as
+// browsers resolve it).
+func TestLanesLastBaselineSkipsItemsWithoutOne(t *testing.T) {
 	p := gridPage(t, `<div style="display:flex;align-items:last baseline;font:10px/10px monospace;width:600px">`+
 		`<div id=r>Ref</div>`+
-		`<div style="display:grid-lanes;grid-template-columns:repeat(3,100px)">`+
-		`<div style="grid-column:1/3;height:45px">1</div>`+
-		`<div style="grid-column:3;height:30px">2</div>`+
-		`<div style="grid-column:1/4;height:50px">3</div>`+
-		`<div style="grid-column:1;height:20px">4</div>`+
-		`<div style="grid-column:2/4;height:100px;display:flex;align-items:end">5</div>`+
+		`<div style="display:grid-lanes;grid-template-columns:repeat(2,100px)">`+
+		`<div style="grid-column:1;height:20px">a</div>`+
+		`<div style="grid-column:2;height:40px"></div>`+
 		`</div></div>`, 800)
-	// Item 4 starts at 95 and carries the baseline; item 5, which spans two
-	// lanes and has its text at the bottom, would put the reference text at 187.
-	wantRect(t, p, "r", 0, 95, 18, 10)
+	// The text of the first item is the baseline, so the reference text sits at
+	// the top; the empty item would have put it by the bottom edge.
+	wantRect(t, p, "r", 0, 0, 18, 10)
 }
 
 // A box stretched into a grid lanes track of no width keeps its natural height

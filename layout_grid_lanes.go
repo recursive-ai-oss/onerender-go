@@ -853,7 +853,6 @@ func (g *gridRun) lanesBaselines(out *gridOut) {
 	n := len(g.ax[a].tracks)
 	first := make([]*gItem, n)
 	last := make([]*gItem, n)
-	lastOne := make([]*gItem, n)
 	for _, it := range g.items {
 		if it.frag == nil {
 			continue
@@ -863,9 +862,6 @@ func (g *gridRun) lanesBaselines(out *gridOut) {
 				first[t] = it
 			}
 			last[t] = it
-			if it.span[a] == 1 {
-				lastOne[t] = it
-			}
 		}
 	}
 	// The offset align-content gives the stacking range moves the baselines
@@ -881,7 +877,7 @@ func (g *gridRun) lanesBaselines(out *gridOut) {
 	if bf == nil {
 		return
 	}
-	bl = lowestLastBaseline(lastOne, last)
+	bl = lastBaselineItem(last)
 	if bl == nil {
 		return
 	}
@@ -1356,32 +1352,23 @@ func (c *layoutCtx) lanesHeightLimits(b *Box, e *edgeSet) gridIn {
 	return in
 }
 
-// lowestLastBaseline picks the item whose last baseline sits lowest among the
-// items placed last in each track. Items with a baseline of their own count// before those that only have a synthesized one, and items spanning several
-// tracks only when nothing else does, as browsers resolve the last baseline
-// set of CSS Grid 3 section 6.5 (observed behaviour).
-func lowestLastBaseline(one, all []*gItem) *gItem {
-	var best *gItem
-	bestY := 0.0
-	for _, tier := range [4]struct {
-		list []*gItem
-		own  bool
-	}{{one, true}, {all, true}, {one, false}, {all, false}} {
-		for _, it := range tier.list {
-			if it == nil || it.frag.hasBase != tier.own {
-				continue
-			}
-			y := it.frag.absY + it.frag.H
-			if it.frag.hasBase {
-				y = it.frag.absY + it.frag.lastBase
-			}
-			if best == nil || y > bestY {
-				best, bestY = it, y
-			}
+// lastBaselineItem picks the item the last baseline set comes from: the one
+// placed last in the last track, or, when that one has no baseline of its own,
+// the last one of the nearest earlier track that has one (observed browser
+// behaviour for CSS Grid 3 section 6.5).
+func lastBaselineItem(last []*gItem) *gItem {
+	var fallback *gItem
+	for t := len(last) - 1; t >= 0; t-- {
+		it := last[t]
+		if it == nil {
+			continue
 		}
-		if best != nil {
-			break
+		if it.frag.hasBase {
+			return it
+		}
+		if fallback == nil {
+			fallback = it
 		}
 	}
-	return best
+	return fallback
 }
