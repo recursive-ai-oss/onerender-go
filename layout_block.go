@@ -755,7 +755,7 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 		// A box holding nothing but several floats still keeps its margins
 		// from collapsing through it (observed in browsers).
 		onlyFloats := nLines == 0 && len(res.lines) > 1
-		if nLines > 0 && (res.height > 0 || nLines > 1 || res.edges) || onlyFloats {
+		if nLines > 0 && (res.height > 0 || nLines > 1 || res.edges || res.text) || onlyFloats {
 			hasContent = true
 			endY, endKind = cursor, endLine
 			if res.hasBase {
@@ -1051,7 +1051,7 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 					cin.trim |= lineTrim & TextBoxTrimEnd
 				}
 			}
-			if (isBFCRoot(ch, false) || ch.Kind == BoxReplaced) && !ch.OutOfFlow {
+			if (isBFCRoot(ch, false) || ch.Kind == BoxReplaced || c.isIsland(ch)) && !ch.OutOfFlow {
 				if len(c.pulls) > pl0 && ch.Style.Clear == ClearNone {
 					c.pullShifted(ch, cin, cursor+strut.add(resolveEdges(ch.Style, contentW).mt).sum(), pl0)
 				}
@@ -2091,7 +2091,7 @@ func (c *layoutCtx) avoidFloats(ch *Box, in flowIn) flowIn {
 			return test // auto width fills the space beside the floats
 		}
 		if need <= test.cbW+1e-9 {
-			if ch.Kind != BoxReplaced && !ch.OutOfFlow && st.Display != DisplayTable && c.beside < 3 && isBFCRoot(ch, false) {
+			if ch.Kind != BoxReplaced && !ch.OutOfFlow && st.Display != DisplayTable && c.beside < 3 && (isBFCRoot(ch, false) || c.isIsland(ch)) {
 				if c.fitBesideFloats(ch, &test, &e, y, in, need) {
 					return test
 				}

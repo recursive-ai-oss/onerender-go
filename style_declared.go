@@ -2,6 +2,7 @@ package onerender
 
 import (
 	"strconv"
+	"strings"
 
 	"recursiveai.org/go/onehtml"
 )
@@ -94,6 +95,9 @@ func declValueFor(name, value, longhand string, rtl bool, mode WritingMode) (str
 	if physical, ok := logicalSizeName(name, mode); ok && physical == longhand {
 		return value, true
 	}
+	if (longhand == "background-position-x" || longhand == "background-position-y") && (name == "background" || name == "background-position") {
+		return backgroundPositionAxes(name == "background", value, longhand == "background-position-y")
+	}
 	if name == "font" && longhand == "font-size" {
 		return fontShorthandSize(value)
 	}
@@ -134,6 +138,67 @@ func declValueFor(name, value, longhand string, rtl bool, mode WritingMode) (str
 	return "", false
 }
 
+// backgroundPositionAxes reads the position of each layer of a background or
+// background-position declaration and returns one axis of them, comma
+// separated, as the longhand would be written. It reports false for a layer
+// whose position uses the four-value edge form. The cascade drops a calc()
+// position written inside the background shorthand, so a declaration that
+// holds one is read again here (CSS Backgrounds 3 section 3.6).
+func backgroundPositionAxes(shorthand bool, value string, y bool) (string, bool) {
+	var out []string
+	for _, layer := range paintSplit(value, ',') {
+		var pos []string
+		inSize := false
+		for _, w := range fieldsTop(layer) {
+			lw := asciiLower(w)
+			if !shorthand {
+				pos = append(pos, lw)
+				continue
+			}
+			if w == "/" || w[0] == '/' {
+				inSize = true
+				continue
+			}
+			switch lw {
+			case "left", "right", "top", "bottom", "center":
+				pos, inSize = append(pos, lw), false
+			default:
+				if _, ok := ParseLength(w); ok && !inSize {
+					pos = append(pos, w)
+				} else if !(inSize && (lw == "auto" || lw == "cover" || lw == "contain" || ok)) {
+					inSize = false
+				}
+			}
+		}
+		if len(pos) == 0 || len(pos) > 2 {
+			if len(pos) == 0 && shorthand {
+				out = append(out, "0%")
+				continue
+			}
+			return "", false
+		}
+		var xs, ys string
+		isY := func(w string) bool { return w == "top" || w == "bottom" }
+		isX := func(w string) bool { return w == "left" || w == "right" }
+		switch {
+		case len(pos) == 1 && isY(pos[0]):
+			xs, ys = "center", pos[0]
+		case len(pos) == 1:
+			xs, ys = pos[0], "center"
+		case isY(pos[0]) || isX(pos[1]):
+			xs, ys = pos[1], pos[0]
+		default:
+			xs, ys = pos[0], pos[1]
+		}
+		if y {
+			out = append(out, ys)
+		} else {
+			out = append(out, xs)
+		}
+	}
+	return strings.Join(out, ", "), len(out) > 0
+}
+
 // stripImportant removes a trailing !important.
 func stripImportant(v string) string {
 	v = trimSpace(v)
@@ -148,7 +213,14 @@ func stripImportant(v string) string {
 // the matched rules. ok is false when nothing declared it (inherited or
 // initial) or when the declaration cannot be found.
 func declaredValue(styles *onehtml.Styles, n onehtml.Node, cs *onehtml.ComputedStyle, longhand string) (string, bool) {
-	src, ok := cs.Source(longhand)
+	return declaredValueFrom(styles, n, cs, longhand, longhand)
+}
+
+// declaredValueFrom is declaredValue for a longhand whose own source the
+// cascade lost: the winning declaration is the one that set srcProp, which a
+// shorthand shares with its other longhands.
+func declaredValueFrom(styles *onehtml.Styles, n onehtml.Node, cs *onehtml.ComputedStyle, srcProp, longhand string) (string, bool) {
+	src, ok := cs.Source(srcProp)
 	if !ok || src.Initial || src.Inherited {
 		return "", false
 	}
@@ -336,12 +408,25 @@ func fixBackgroundExCh(st *Style, cs *onehtml.ComputedStyle, styles *onehtml.Sty
 	names := [...]string{"background-size", "background-position-x", "background-position-y"}
 	var vals [len(names)]string
 	found := false
+	var texts [len(names)]string
+	var has [len(names)]bool
+	posCalc := false
 	for i, name := range names {
 		vals[i] = cs.Get(name)
-		if text, ok := declaredValue(styles, n, cs, name); ok && hasExChUnit(text) {
-			vals[i] = text
+		texts[i], has[i] = declaredValue(styles, n, cs, name)
+		if !has[i] && name == "background-position-y" {
+			// The cascade can drop one axis of a position it cannot read.
+			texts[i], has[i] = declaredValueFrom(styles, n, cs, "background-position-x", name)
 		}
-		if hasExChUnit(vals[i]) {
+		if has[i] && name != "background-size" && indexOf(texts[i], "calc(") >= 0 {
+			posCalc = true
+		}
+	}
+	for i, name := range names {
+		if has[i] && (hasExChUnit(texts[i]) || posCalc && name != "background-size") {
+			vals[i] = texts[i]
+		}
+		if hasExChUnit(vals[i]) || posCalc && i > 0 {
 			found = true
 		}
 	}
@@ -681,4 +766,12 @@ func cssWideKeyword(v string) bool {
 		return true
 	}
 	return false
+}
+
+// needsDeclaredText reports whether a stylesheet or style attribute holds
+// something the cascade reports wrongly, so the declared text must be read
+// again: a length in a font-measured unit, or a calc() inside the background
+// shorthand.
+func needsDeclaredText(s string) bool {
+	return hasExChUnit(s) || indexOf(s, "calc(") >= 0 && indexOf(s, "background") >= 0
 }

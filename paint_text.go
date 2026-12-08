@@ -109,6 +109,7 @@ func (q *painter) paintTextLine(op *paintOp) {
 				part = partTextShadow
 			}
 			sb, ss := r.Face.synthesis(st)
+			drawFace := q.p.runFace(r.Face, mst)
 			if r.upright && r.tcy == 0 {
 				// Upright characters are turned back one by one, each about
 				// the centre of its own cell along the line, and centred in
@@ -133,7 +134,7 @@ func (q *painter) paintTextLine(op *paintOp) {
 						gy = ys[i : i+1]
 					}
 					l.DrawGlyphRun(q.uid(node, part, id), GlyphRunSpec{
-						Face: r.Face, Size: r.Face.drawSize(r.Size), Origin: [2]float64{cx - w/2, base + dy}, Color: col,
+						Face: drawFace, Size: r.Face.drawSize(r.Size), Origin: [2]float64{cx - w/2, base + dy}, Color: col,
 						Glyphs: r.Glyphs[i : i+1], X: []float64{0}, Y: gy, Clusters: cl[i : i+1], Text: runText, RTL: r.RTL, Blur: blur, SynthBold: sb, SynthSlant: ss,
 						Bounds: Rect{cx - w/2, base + dy - met.ascent, w, met.ascent + met.descent},
 					})
@@ -160,7 +161,7 @@ func (q *painter) paintTextLine(op *paintOp) {
 				squeezed = l.PushTransform(q.uid(node, partTextTurn, 1<<20+seq*8+ri+shadow*2048), Matrix{r.tcy, 0, 0, 1, pen - pen*r.tcy, 0}) == nil
 			}
 			l.DrawGlyphRun(q.uid(node, part, seq*8+ri+shadow*2048), GlyphRunSpec{
-				Face: r.Face, Size: r.Face.drawSize(r.Size), Origin: [2]float64{pen, base + dy}, Color: col,
+				Face: drawFace, Size: r.Face.drawSize(r.Size), Origin: [2]float64{pen, base + dy}, Color: col,
 				Glyphs: r.Glyphs, X: xs, Y: ys, Clusters: cl, Text: runText, RTL: r.RTL, Blur: blur, SynthBold: sb, SynthSlant: ss,
 				Bounds: Rect{pen, base + dy - met.ascent, bw, met.ascent + met.descent},
 			})
@@ -178,8 +179,10 @@ func (q *painter) paintTextLine(op *paintOp) {
 			// container, not from the inline box it replaces text of (CSS
 			// Overflow 4 section 3.3).
 			ebase, ecol, emet := base, col, met
+			est := st
 			if line, off := lineAbove(f); line != nil && line.parent != nil && line.parent.Box != nil {
 				cst := line.parent.Box.Style
+				est = cst
 				emet = q.p.fonts.resolve(cst).metrics(cst.FontSize)
 				if !q.vcutSet {
 					// In a vertical line the fragment is painted in a turned
@@ -202,7 +205,7 @@ func (q *painter) paintTextLine(op *paintOp) {
 				part = partTextShadow
 			}
 			l.DrawGlyphRun(q.uid(node, part, seq*8+7+shadow*2048), GlyphRunSpec{
-				Face: er.Face, Size: er.Face.drawSize(er.Size), Origin: [2]float64{pen, ebase + dy}, Color: ecol,
+				Face: q.p.runFace(er.Face, est), Size: er.Face.drawSize(er.Size), Origin: [2]float64{pen, ebase + dy}, Color: ecol,
 				Glyphs: er.Glyphs, X: xs, Clusters: cl, Text: cut.ellText, Blur: blur,
 				Bounds: Rect{pen, ebase + dy - emet.ascent, w, emet.ascent + emet.descent},
 			})
@@ -329,7 +332,12 @@ func (q *painter) paintDecoLines(owner NodeID, d decoRef, op *paintOp, base floa
 	shift := q.decoShift(op.f, d, met.ascent)
 	lbase, ly := base-shift, op.y-shift
 	thick := s.Thickness
-	if thick <= 0 {
+	if ut := q.fromFontThickness(d, met); s.FromFont && ut > 0 {
+		// from-font takes the thickness the font file recommends (CSS Text
+		// Decoration 3 section 2.2); it scales with the font's size-adjust
+		// and follows the design a variable font is set at.
+		thick = math.Round(ut*q.dpr) / q.dpr
+	} else if thick <= 0 {
 		// text-decoration-thickness: auto (CSS Text Decoration 3 section 2.2)
 		// is left to the UA; observed in browsers, it is a tenth of the font
 		// size cut to whole device pixels, and one pixel at least.
@@ -715,4 +723,22 @@ func earlierPiece(p *Fragment, b *Box) bool {
 		}
 	}
 	return false
+}
+
+// fromFontThickness is the underline thickness the font of the decorating box
+// recommends, at the variation instance the box selects (the MVAR table moves
+// it), or the text's own when the box has no variable font.
+func (q *painter) fromFontThickness(d decoRef, met fontMetrics) float64 {
+	if !d.spec.FromFont {
+		return 0
+	}
+	if d.box != nil {
+		st := d.box.Style
+		if pf := q.p.fonts.resolve(st).primary; pf != nil && pf.Face != nil && len(pf.varAxes) > 0 {
+			if in, _ := pf.instance(st); in != nil {
+				return float64(in.Metrics().UnderlineThickness) * pf.scale(st.FontSize)
+			}
+		}
+	}
+	return met.underlineThick
 }

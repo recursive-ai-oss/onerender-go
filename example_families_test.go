@@ -237,3 +237,21 @@ func ExampleDisplayList_FillRoundedRectBleed() {
 	fmt.Println(it.Kind, it.Rect, it.Bleed)
 	// Output: FillRoundedRect {0 0 40 40} 1
 }
+
+// A host that draws glyph runs itself asks the run face for colour layers
+// and the outline font; an ordinary text face has no layers and draws its
+// outlines from the font file.
+func ExampleFontFace_ColorLayers() {
+	page := examplePage(`<body style="font:16px Liberation Sans">Hi`, 100, 40)
+	var l onerender.DisplayList
+	_ = page.Paint(&l, onerender.PaintOptions{})
+	for i, it := range l.All() {
+		if it.Kind == onerender.ItemGlyphRun {
+			run := l.RunOf(i)
+			ids, _, _, _ := l.GlyphsOf(i)
+			_, ok := run.Face.PaletteColor(0)
+			fmt.Println(run.Face.ColorLayers(ids[0]) == nil, ok, run.Face.OutlineFont() != nil)
+		}
+	}
+	// Output: true false true
+}

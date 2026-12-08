@@ -50,12 +50,17 @@ type fontSet struct {
 	lim    FontLimits // what a web font may take
 	diag   func(DiagnosticKind, string)
 	// dpr is the device pixel ratio vertical metrics are rounded to (at least 1).
-	dpr    float64
-	sig    string          // the @font-face rules, to tell whether they changed
-	sigEnv css.Environment // the media environment they were chosen under
-	memo   [8]chainMemo    // the chains asked for last, so a repeat lookup builds no key
-	memoAt int
-	root   *Style // the root element's style, for rex, rch, rcap, ric and rlh
+	dpr      float64
+	sig      string          // the @font-face rules, to tell whether they changed
+	sigEnv   css.Environment // the media environment they were chosen under
+	memo     [8]chainMemo    // the chains asked for last, so a repeat lookup builds no key
+	memoAt   int
+	pals     map[string]*palRule          // @font-palette-values rules, see palKey
+	variants map[faceVariantKey]*FontFace // faces made for a run, see runFace
+	ffv      map[string]featureValue      // @font-feature-values names, see ffvKey
+	ffvSeq   int
+	posCover map[positionKey]bool // whether a font has sub/superscript forms, see positionCovered
+	root     *Style               // the root element's style, for rex, rch, rcap, ric and rlh
 }
 
 // chainMemo remembers the chain resolved for one set of font properties.
@@ -537,11 +542,29 @@ func (ff *FontFace) instance(st *Style) (onefont.Font, bool) {
 		case "wdth":
 			vars = append(vars, onefont.Variation{Tag: ax.Tag, Value: float32(clampF(st.FontStretch, ff.sMin, ff.sMax))})
 		case "ital":
-			if st.FontStyle == FontStyleItalic && ff.style == FontStyleNormal {
+			// A face from an @font-face rule uses an axis only when its
+			// font-style descriptor says so (CSS Fonts 4 section 4.4); a
+			// registered font is judged by the request alone.
+			if ff.webFont {
+				if ff.style == FontStyleItalic && st.FontStyle == FontStyleItalic {
+					vars = append(vars, onefont.Variation{Tag: ax.Tag, Value: 1})
+				}
+			} else if st.FontStyle == FontStyleItalic && ff.style == FontStyleNormal {
 				vars = append(vars, onefont.Variation{Tag: ax.Tag, Value: 1})
 			}
 		case "slnt":
-			if st.FontStyle != FontStyleNormal && ff.style == FontStyleNormal && !hasAxis(ff.varAxes, "ital") {
+			if ff.webFont {
+				if ff.style == FontStyleOblique {
+					angle := 0.0
+					switch st.FontStyle {
+					case FontStyleItalic:
+						angle = 14
+					case FontStyleOblique:
+						angle = st.FontObliqueAngle
+					}
+					vars = append(vars, onefont.Variation{Tag: ax.Tag, Value: float32(-clampF(angle, ff.oMin, ff.oMax))})
+				}
+			} else if st.FontStyle != FontStyleNormal && ff.style == FontStyleNormal && !hasAxis(ff.varAxes, "ital") {
 				vars = append(vars, onefont.Variation{Tag: ax.Tag, Value: -14})
 			}
 		case "opsz":
@@ -551,10 +574,12 @@ func (ff *FontFace) instance(st *Style) (onefont.Font, bool) {
 			}
 		}
 	}
-	for _, v := range st.FontVariations {
-		vars = append(vars, onefont.Variation{Tag: onefont.MakeTag(v.Tag), Value: float32(v.Value)})
-		if v.Tag == "opsz" {
-			sized = false
+	for _, list := range [2][]FontVariation{ff.vars, st.FontVariations} {
+		for _, v := range list {
+			vars = append(vars, onefont.Variation{Tag: onefont.MakeTag(v.Tag), Value: float32(v.Value)})
+			if v.Tag == "opsz" {
+				sized = false
+			}
 		}
 	}
 	if len(vars) == 0 {
@@ -775,13 +800,15 @@ func (ff *FontFace) synthesis(st *Style) (bold bool, slant float64) {
 	if ff == nil {
 		return false, 0
 	}
-	if !st.FontNoSynthWeight && st.FontWeight >= 600 && ff.wMax < 600 {
+	if !st.FontNoSynthWeight && st.FontWeight >= 600 && ff.wMax < 600 && !ff.fileBold && !ff.autoWeight {
 		bold = true
 	}
 	if !st.FontNoSynthStyle && ff.style == FontStyleNormal {
 		switch st.FontStyle {
 		case FontStyleItalic:
-			slant = 0.25
+			// An italic request stands for the default oblique angle, 14 degrees
+			// (CSS Fonts 4 section 2.4, font-style: oblique).
+			slant = math.Tan(14 * math.Pi / 180)
 		case FontStyleOblique:
 			slant = math.Tan(st.FontObliqueAngle * math.Pi / 180)
 		}
