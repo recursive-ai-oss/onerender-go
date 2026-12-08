@@ -540,6 +540,9 @@ func percentDecode(s string) string {
 // b when the style sheet alone makes it definite: a length, or a percentage
 // of a definite height further up.
 func (c *layoutCtx) definiteHeightAbove(b *Box) (float64, bool) {
+	if b == c.basisBox {
+		return c.basisH, true
+	}
 	p := b.Parent
 	for p != nil && p.Kind == BoxInline {
 		p = p.Parent
@@ -626,6 +629,9 @@ func (c *layoutCtx) definiteHeightOf(p *Box, depth int) (float64, bool) {
 			q = q.Parent
 		}
 		up, ok := c.definiteHeightOf(q, depth+1)
+		if p == c.basisBox {
+			up, ok = c.basisH, true
+		}
 		if !ok {
 			return 0, false
 		}

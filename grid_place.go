@@ -82,8 +82,11 @@ type gItem struct {
 	// autoMin marks an axis in which the item's minimum size is the automatic
 	// one, which a fixed maximum track size caps.
 	autoMin [2]bool
-	order   int
-	idx     int
+	// extra is what the item adds to a size of its content in an axis: its
+	// borders, padding and margins.
+	extra [2]float64
+	order int
+	idx   int
 	// sub is the item's own run when it is a subgrid in an axis.
 	sub *gridRun
 	// subAx marks the axes in which the item is a subgrid, and late that its

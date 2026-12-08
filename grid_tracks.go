@@ -9,6 +9,8 @@ type sizeItem struct {
 	minC, minContent, maxContent float64
 	flex                         bool
 	autoMin                      bool
+	extra                        float64
+	hasExtra                     bool
 }
 
 // Sizing modes: the grid container is sized to a definite size, or under a
@@ -255,7 +257,7 @@ func (ts *trackSolver) intrinsic(items []sizeItem, mode int) {
 			v := it.minC
 			if mode == sizeDefinite && it.autoMin {
 				if t.maxK == kFixed {
-					v = math.Min(v, t.maxPx)
+					v = math.Min(v, t.maxPx+it.extra)
 				}
 			}
 			if mode != sizeDefinite {
@@ -268,7 +270,14 @@ func (ts *trackSolver) intrinsic(items []sizeItem, mode int) {
 				} else if t.maxK == kFit {
 					lim = math.Min(lim, t.fitPx)
 				}
-				v = math.Max(lim, it.minC)
+				mc := it.minC
+				if it.autoMin && it.hasExtra && t.maxK == kFixed {
+					// An automatic minimum is capped by a fixed maximum, the
+					// item's own borders and padding stay (CSS Grid 2 section
+					// 6.6).
+					mc = math.Min(mc, t.maxPx+it.extra)
+				}
+				v = math.Max(lim, mc)
 			}
 			if v > minContribBase {
 				minContribBase = v
@@ -347,6 +356,10 @@ func (ts *trackSolver) contribution(it *sizeItem, k contribKind, mode int) float
 	switch k {
 	case cMin:
 		if mode != sizeDefinite {
+			if it.autoMin && ts.spansFlexSeveral(it) {
+				// No automatic minimum: the item asks for nothing here.
+				return 0
+			}
 			return math.Max(ts.limited(it, it.minContent), it.minC)
 		}
 		return ts.autoMinCapped(it)
@@ -366,14 +379,10 @@ func (ts *trackSolver) autoMinCapped(it *sizeItem) float64 {
 	if !it.autoMin {
 		return it.minC
 	}
-	if it.e-it.s > 1 {
+	if ts.spansFlexSeveral(it) {
 		// An item that spans several tracks, one of them flexible, has an
 		// automatic minimum size of zero (CSS Grid 2 section 6.6).
-		for i := it.s; i < it.e; i++ {
-			if ts.tracks[i].maxK == kFlex {
-				return 0
-			}
-		}
+		return 0
 	}
 	sum := 0.0
 	for i := it.s; i < it.e; i++ {
@@ -383,7 +392,7 @@ func (ts *trackSolver) autoMinCapped(it *sizeItem) float64 {
 		}
 		sum += t.maxPx
 	}
-	return math.Min(it.minC, sum+ts.gapSpan(it.s, it.e))
+	return math.Min(it.minC, sum+ts.gapSpan(it.s, it.e)+it.extra)
 }
 
 // limited caps a contribution by the fixed maximums of the tracks the item
@@ -740,4 +749,18 @@ func (ts *trackSolver) stretchAuto(avail float64) {
 	for _, i := range idx {
 		tr[i].base += share
 	}
+}
+
+// spansFlexSeveral reports whether an item spans more than one track and one
+// of them is flexible.
+func (ts *trackSolver) spansFlexSeveral(it *sizeItem) bool {
+	if it.e-it.s < 2 {
+		return false
+	}
+	for i := it.s; i < it.e; i++ {
+		if ts.tracks[i].maxK == kFlex {
+			return true
+		}
+	}
+	return false
 }

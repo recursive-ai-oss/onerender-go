@@ -2,7 +2,9 @@ package onerender
 
 import (
 	"math"
+	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"recursiveai.org/go/onefont"
 )
@@ -11,10 +13,14 @@ import (
 // shortens: hidden entirely, or cut to room px of glyphs with the ellipsis
 // run following.
 type ellCut struct {
-	hide    bool
-	room    float64
-	ell     *GlyphRun
-	ellText string
+	hide bool
+	room float64
+	ell  []ellRun
+	// rtl cuts the visual start of the fragment instead of its end: skip px
+	// of glyphs are hidden and the string is drawn against what is kept (the
+	// end-edge ellipsis of a right-to-left line).
+	rtl  bool
+	skip float64
 }
 
 // ellipsisCut returns the cut of a text fragment, ok false when its line is
@@ -53,22 +59,29 @@ func (q *painter) ellipsisCut(f *Fragment) (ellCut, bool) {
 					}
 				}
 			}
-			return ellCut{room: room + 1e-4, ell: q.shapeEllipsis(text, cont.Box.Style), ellText: text}, true
+			return ellCut{room: room + 1e-4, ell: q.shapeEllipsisRuns(text, cont.Box.Style)}, true
 		}
 		return ellCut{}, false
 	}
-	if vertical := cont.Box.Style.WritingMode.Vertical(); vertical && !cont.clipY || !vertical && !cont.clipX {
+	// An anonymous block box inherits neither overflow nor text-overflow: the
+	// block container it sits in clips and shortens its lines (observed in
+	// browsers).
+	sc := cont
+	for sc.Box.Anonymous && sc.parent != nil && sc.parent.Kind == FragBox && sc.parent.Box != nil {
+		sc = sc.parent
+	}
+	if vertical := sc.Box.Style.WritingMode.Vertical(); vertical && !sc.clipY || !vertical && !sc.clipX {
 		return ellCut{}, false
 	}
-	cs := cont.Box.Style
-	if cs.Paint.TextOverflow == "" || cs.Direction == DirectionRTL {
+	cs := sc.Box.Style
+	if cs.Paint.TextOverflow == "" || cs.Direction == DirectionRTL && cs.WritingMode.Vertical() {
 		return ellCut{}, false
 	}
 	if c, ok := q.ell[line]; ok {
 		cut, ok := c[f]
 		return cut, ok
 	}
-	cuts := q.lineEllipsis(line, cont)
+	cuts := q.lineEllipsis(line, cont, cs)
 	if q.ell == nil {
 		q.ell = map[*Fragment]map[*Fragment]ellCut{}
 	}
@@ -78,10 +91,11 @@ func (q *painter) ellipsisCut(f *Fragment) (ellCut, bool) {
 }
 
 // lineEllipsis works out the cuts of every text fragment on a line.
-func (q *painter) lineEllipsis(line, cont *Fragment) map[*Fragment]ellCut {
+func (q *painter) lineEllipsis(line, cont *Fragment, cs *Style) map[*Fragment]ellCut {
 	type leaf struct {
 		f         *Fragment
 		left, top float64
+		atom      bool // an atomic inline-level box, shown or hidden whole
 	}
 	var leaves []leaf
 	type frame struct {
@@ -93,7 +107,14 @@ func (q *painter) lineEllipsis(line, cont *Fragment) map[*Fragment]ellCut {
 		fr := stack[len(stack)-1]
 		stack = stack[:len(stack)-1]
 		if fr.f.Kind == FragText {
-			leaves = append(leaves, leaf{fr.f, fr.off, fr.top})
+			leaves = append(leaves, leaf{fr.f, fr.off, fr.top, false})
+			continue
+		}
+		if fr.f != line && fr.f.Kind == FragBox && fr.f.Box != nil && fr.f.Box.Atomic && !fr.f.Box.OutOfFlow {
+			// An inline-block or replaced box is hidden whole when the string
+			// needs its room (CSS Overflow 4 section 3.3); what it holds is
+			// no part of the line.
+			leaves = append(leaves, leaf{fr.f, fr.off, fr.top, true})
 			continue
 		}
 		for i := len(fr.f.Children) - 1; i >= 0; i-- {
@@ -103,7 +124,7 @@ func (q *painter) lineEllipsis(line, cont *Fragment) map[*Fragment]ellCut {
 	}
 	// Along the line: the horizontal axis, or the vertical one in a vertical
 	// mode, measured from where the line starts.
-	mode := cont.Box.Style.WritingMode
+	mode := cs.WritingMode
 	vertical := mode.Vertical()
 	bottomUp := mode.flow() == flowSLR
 	limit := cont.padL + cont.contW - line.X
@@ -122,6 +143,15 @@ func (q *painter) lineEllipsis(line, cont *Fragment) map[*Fragment]ellCut {
 		}
 		return l.left, l.f.W
 	}
+	if cs.Direction == DirectionRTL && !vertical {
+		var text []ellLeaf
+		for _, l := range leaves {
+			if !l.atom {
+				text = append(text, ellLeaf{l.f, l.left})
+			}
+		}
+		return q.rtlEllipsis(line, cont, cs, text)
+	}
 	end := 0.0
 	for _, l := range leaves {
 		s, n := along(l)
@@ -130,31 +160,154 @@ func (q *painter) lineEllipsis(line, cont *Fragment) map[*Fragment]ellCut {
 	if len(leaves) == 0 || end <= limit+1e-6 {
 		return nil
 	}
-	cs := cont.Box.Style
 	text := cs.Paint.TextOverflow
-	ell := q.shapeEllipsis(text, cs)
-	ew := 0.0
-	if ell != nil {
-		for _, a := range ell.Advances {
-			ew += a
-		}
-	}
+	ell := q.shapeEllipsisRuns(text, cs)
+	ew := ellWidth(ell)
 	budget := limit - ew
 	cuts := map[*Fragment]ellCut{}
 	done := false
-	for _, l := range leaves {
+	var prevText *Fragment // the last text kept whole
+	for li, l := range leaves {
 		start, length := along(l)
 		switch {
 		case done:
 			cuts[l.f] = ellCut{hide: true}
 		case start+length <= budget+1e-6:
 			// kept whole
+			if !l.atom {
+				prevText = l.f
+			}
+		case l.atom && li == 0:
+			// The first atomic inline of a line is clipped, not ellipsed.
+		case l.atom:
+			cuts[l.f] = ellCut{hide: true}
+			if prevText != nil {
+				cuts[prevText] = ellCut{room: math.Inf(1), ell: ell}
+			}
+			done = true
 		default:
-			cuts[l.f] = ellCut{room: math.Max(budget-start, 0), ell: ell, ellText: text}
+			room := math.Max(budget-start, 0)
+			if li == 0 {
+				// The first character of a line is clipped, never ellipsed
+				// (CSS Overflow 4 section 3.3), so it stays even when the
+				// string leaves it no room.
+				room = math.Max(room, firstCluster(l.f))
+			}
+			cuts[l.f] = ellCut{room: room, ell: ell}
 			done = true
 		}
 	}
 	return cuts
+}
+
+// ellRun is one font run of a shaped ellipsis string, with the part of the
+// string its clusters index.
+type ellRun struct {
+	run  *GlyphRun
+	text string
+}
+
+// ellWidth is the advance of a shaped ellipsis string.
+func ellWidth(runs []ellRun) float64 {
+	w := 0.0
+	for _, r := range runs {
+		for _, a := range r.run.Advances {
+			w += a
+		}
+	}
+	return w
+}
+
+// shapeEllipsisRuns shapes the replacement string with the container's font, one
+// run per font and bidi level, in visual order: the string is bidi text in its
+// own right (CSS Overflow 4 section 3.3).
+func (q *painter) shapeEllipsisRuns(text string, st *Style) []ellRun {
+	if text == "" {
+		return nil
+	}
+	lc := &layoutCtx{p: q.p, fonts: q.p.fonts, ts: q.p.ts, lim: q.p.limits}
+	defer q.p.fpool.releasePieces(q.p.fpool.markPieces())
+	ps := []byte(text)
+	dir := onefont.DirectionLTR
+	if st.Direction == DirectionRTL {
+		dir = onefont.DirectionRTL
+	}
+	lc.ts.bidi.Resolve(text, dir)
+	levels := append([]onefont.BidiLevel(nil), lc.ts.bidi.Levels()...)
+	for i, lv := range levels {
+		if lv == onefont.BidiRemoved {
+			levels[i] = 0
+		}
+	}
+	runes := make([]int, len(ps)+1)
+	ri := 0
+	for i := 0; i < len(ps); {
+		_, n := utf8.DecodeRune(ps[i:])
+		for k := 0; k < n; k++ {
+			runes[i+k] = ri
+		}
+		i += n
+		ri++
+	}
+	if len(levels) < ri {
+		levels = append(levels, make([]onefont.BidiLevel, ri-len(levels))...)
+	}
+	ps2 := lc.shapePieces(ps, 0, len(ps), st, levels, func(b int) int { return runes[b] }, nil)
+	// Rule L2: reverse each run of pieces at or above a level, from the
+	// highest level down to the lowest odd one.
+	max, minOdd := uint8(0), uint8(255)
+	for _, p := range ps2 {
+		if p.level > max {
+			max = p.level
+		}
+		if p.level&1 == 1 && p.level < minOdd {
+			minOdd = p.level
+		}
+	}
+	for lv := max; lv >= minOdd && lv > 0; lv-- {
+		for a := 0; a < len(ps2); {
+			if ps2[a].level < lv {
+				a++
+				continue
+			}
+			b := a
+			for b < len(ps2) && ps2[b].level >= lv {
+				b++
+			}
+			slices.Reverse(ps2[a:b])
+			a = b
+		}
+	}
+	var out []ellRun
+	for _, p := range ps2 {
+		r := &GlyphRun{Face: p.face, Size: p.size, RTL: p.rtl}
+		r.Glyphs = append(r.Glyphs, p.glyphs...)
+		r.Advances = append(r.Advances, p.adv...)
+		for _, c := range p.cl {
+			r.Clusters = append(r.Clusters, int(c)-p.s)
+		}
+		out = append(out, ellRun{r, text[p.s:p.e]})
+	}
+	return out
+}
+
+// firstCluster is the advance of the first character (cluster) of a text
+// fragment.
+func firstCluster(f *Fragment) float64 {
+	for _, r := range f.Runs {
+		if len(r.Advances) == 0 {
+			continue
+		}
+		w := 0.0
+		for i, a := range r.Advances {
+			if i > 0 && i < len(r.Clusters) && r.Clusters[i] != r.Clusters[0] {
+				break
+			}
+			w += a
+		}
+		return w
+	}
+	return 0
 }
 
 // shapeEllipsis shapes the replacement string with the container's font.
@@ -182,4 +335,76 @@ func (q *painter) shapeEllipsis(text string, st *Style) *GlyphRun {
 		}
 	}
 	return r
+}
+
+// ellLeaf is a text fragment of a line and its offset along it.
+type ellLeaf struct {
+	f    *Fragment
+	left float64
+}
+
+// rtlEllipsis works out the cuts of a right-to-left line whose content runs
+// out past the left edge of the container: the string goes at that edge and
+// the characters it covers are hidden, the first character of the line (at
+// the right) being clipped rather than ellipsed (CSS Overflow 4 section 3.3).
+func (q *painter) rtlEllipsis(line, cont *Fragment, cs *Style, leaves []ellLeaf) map[*Fragment]ellCut {
+	slices.SortStableFunc(leaves, func(a, b ellLeaf) int {
+		switch {
+		case a.left < b.left:
+			return -1
+		case a.left > b.left:
+			return 1
+		}
+		return 0
+	})
+	leftEdge := cont.padL - line.X
+	begin := math.Inf(1)
+	for _, l := range leaves {
+		begin = math.Min(begin, l.left)
+	}
+	if len(leaves) == 0 || begin >= leftEdge-1e-6 {
+		return nil
+	}
+	ell := q.shapeEllipsisRuns(cs.Paint.TextOverflow, cs)
+	budget := leftEdge + ellWidth(ell)
+	cuts := map[*Fragment]ellCut{}
+	done := false
+	for i := len(leaves) - 1; i >= 0; i-- {
+		l := leaves[i]
+		switch {
+		case done:
+			cuts[l.f] = ellCut{hide: true}
+		case l.left >= budget-1e-6:
+			// kept whole
+		default:
+			skip := math.Max(budget-l.left, 0)
+			if i == len(leaves)-1 {
+				skip = math.Min(skip, math.Max(l.f.W-lastCluster(l.f), 0))
+			}
+			cuts[l.f] = ellCut{rtl: true, skip: skip, room: math.Inf(1), ell: ell}
+			done = true
+		}
+	}
+	return cuts
+}
+
+// lastCluster is the advance of the last character (cluster) of a text
+// fragment in its visual order.
+func lastCluster(f *Fragment) float64 {
+	for i := len(f.Runs) - 1; i >= 0; i-- {
+		r := f.Runs[i]
+		if len(r.Advances) == 0 {
+			continue
+		}
+		w := 0.0
+		last := len(r.Advances) - 1
+		for k := last; k >= 0; k-- {
+			if k < last && k < len(r.Clusters) && r.Clusters[k] != r.Clusters[last] {
+				break
+			}
+			w += r.Advances[k]
+		}
+		return w
+	}
+	return 0
 }

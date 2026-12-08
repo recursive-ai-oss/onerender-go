@@ -148,10 +148,10 @@ func (r rectSet) rect() Rect { return Rect{r.x0, r.y0, r.x1 - r.x0, r.y1 - r.y0}
 func childOverflow(ch *Fragment) Rect {
 	r := fragOverflow(ch)
 	if ch.clipX {
-		r.X, r.W = 0, ch.W
+		r.X, r.W = clipAxisOverflow(r.X, r.W, ch.W, ch.padL, ch.W-ch.padL-ch.contW, ch.Box, false)
 	}
 	if ch.clipY {
-		r.Y, r.H = 0, ch.H
+		r.Y, r.H = clipAxisOverflow(r.Y, r.H, ch.H, ch.padT, ch.H-ch.padT-ch.contH, ch.Box, true)
 	}
 	r.X += ch.X
 	r.Y += ch.Y
@@ -159,6 +159,41 @@ func childOverflow(ch *Fragment) Rect {
 		r = boxTransform(ch, ch.X, ch.Y).bounds(r)
 	}
 	return r
+}
+
+// clipAxisOverflow cuts the overflow of a clipping box on one axis, from lo
+// and extent n, to its border box of size size. Where overflow: clip has an
+// overflow-clip-margin the content shown out to the clip edge counts too
+// (CSS Overflow 4 section 3.2); startPad and endPad are the distances from
+// the border edge to the content edge.
+func clipAxisOverflow(lo, n, size, startPad, endPad float64, b *Box, vert bool) (float64, float64) {
+	if b == nil || b.Style.Paint.ClipMargin <= 0 {
+		return 0, size
+	}
+	o := b.Style.OverflowX
+	if vert {
+		o = b.Style.OverflowY
+	}
+	if !clipsLikeClip(b.Style, o) {
+		return 0, size
+	}
+	var bs, be float64 // border edges to the origin box edges
+	switch b.Style.Paint.ClipMarginBox {
+	case AreaBorder:
+	case AreaContent:
+		bs, be = startPad, endPad
+	default:
+		if vert {
+			bs, be = borderUsed(b.Style, EdgeTop), borderUsed(b.Style, EdgeBottom)
+		} else {
+			bs, be = borderUsed(b.Style, EdgeLeft), borderUsed(b.Style, EdgeRight)
+		}
+	}
+	m := b.Style.Paint.ClipMargin
+	e0, e1 := bs-m, size-be+m
+	hi := math.Min(lo+n, e1)
+	lo = math.Max(lo, e0)
+	return math.Min(lo, 0), math.Max(hi, size) - math.Min(lo, 0)
 }
 
 // collectOverflow gathers what the children of f add to its scrollable
