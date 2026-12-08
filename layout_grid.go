@@ -237,6 +237,17 @@ func (g *gridRun) stretches(it *gItem, a int, e *edgeSet) bool {
 	return false
 }
 
+// stretchesLater is stretches for an item of a grid lanes container that is
+// stretched along the stacking axis only after the stacking pass: it asks
+// as if that stretch had already been applied.
+func (g *gridRun) stretchesLater(it *gItem, a int, e *edgeSet) bool {
+	if g.lanes != nil && !g.lanes.stretch {
+		g.lanes.stretch = true
+		defer func() { g.lanes.stretch = false }()
+	}
+	return g.stretches(it, a, e)
+}
+
 func gridScrollContainer(st *Style, a int) bool {
 	o := st.OverflowX
 	if a == gRow {
@@ -425,7 +436,7 @@ func (g *gridRun) layoutItem(it *gItem, aw, ah float64, ahDef, final bool) block
 		in.hasFixedH, in.fixedH = true, h
 		// Stretching a replaced box in one axis keeps its ratio; only
 		// stretching in both ignores it (CSS Grid 2 section 6.2).
-		in.ratioFromH = it.box.Kind == BoxReplaced && !g.stretches(it, gCol, &e)
+		in.ratioFromH = it.box.Kind == BoxReplaced && !g.stretchesLater(it, gCol, &e)
 	}
 	return g.c.layoutBlock(it.box, in)
 }
@@ -1280,7 +1291,14 @@ func (c *layoutCtx) gridIntrinsic(b *Box) (min, max float64) {
 		if g.lanes != nil {
 			g.lanesPrepare(mode)
 		}
-		g.setup(availFor(false, 0, lo, hi), availInfo{})
+		rowsAv := availInfo{}
+		if g.lanes != nil && g.lanes.a == gRow {
+			// With the lanes along the block axis the number of auto-repeated
+			// rows depends on the height the container may take.
+			g.lanes.hIn = c.lanesHeightLimits(b, &e)
+			rowsAv = availFor(g.lanes.hIn.hDef, g.lanes.hIn.h, g.lanes.hIn.minH, g.lanes.hIn.maxH)
+		}
+		g.setup(availFor(false, 0, lo, hi), rowsAv)
 		var w float64
 		if g.fixed[gCol] != nil {
 			w = g.fixedExtent(gCol)

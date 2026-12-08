@@ -366,6 +366,15 @@ func (ts *trackSolver) autoMinCapped(it *sizeItem) float64 {
 	if !it.autoMin {
 		return it.minC
 	}
+	if it.e-it.s > 1 {
+		// An item that spans several tracks, one of them flexible, has an
+		// automatic minimum size of zero (CSS Grid 2 section 6.6).
+		for i := it.s; i < it.e; i++ {
+			if ts.tracks[i].maxK == kFlex {
+				return 0
+			}
+		}
+	}
 	sum := 0.0
 	for i := it.s; i < it.e; i++ {
 		t := &ts.tracks[i]
