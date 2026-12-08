@@ -123,3 +123,13 @@ func TestAbsSemiReplacedStretch(t *testing.T) {
 		}
 	}
 }
+
+// An inline box split around a block is the containing block through its
+// first piece to its last, wherever the pieces are (CSS 2.2 section 10.1).
+func TestAbsInPositionedInlineSplitByBlock(t *testing.T) {
+	p := newTestPage(t, `<body style="margin:0;font:20px/1 Ahem"><div id=c style="height:100px;width:100px"><div style="height:60px"></div> B <span style="position:relative"> <div></div> AA <div id=a style="position:absolute;top:-60px;width:100px;height:100px"></div></span></div></body>`, 400, 300)
+	r := rectOf(t, p, "a")
+	if !near(r.Y, 0) || !near(r.H, 100) {
+		t.Errorf("#a = %v, want its top at the first piece's top minus 60, which is 0", r)
+	}
+}

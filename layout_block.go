@@ -1610,7 +1610,12 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 			if !d.fixed {
 				pd.inl = c.atomCB
 			}
-			if d.cb != nil {
+			if d.cb != nil && (d.cb.Continuation || d.cb.splitAfter) {
+				// The inline box is split around a block: its other pieces
+				// are in sibling blocks, so the box waits for the block that
+				// holds them all.
+				pd.inl = d.cb
+			} else if d.cb != nil {
 				// The containing block is a positioned inline box: its
 				// fragments are all in this block's lines, so the box can
 				// be placed now.
@@ -2498,7 +2503,9 @@ func inlineCBRect(holder *Fragment, box *Box) (Rect, bool) {
 					last, lastF = &rr, ch
 				}
 			}
-			if ch.Kind == FragLine || ch.Kind == FragInline {
+			if ch.Kind == FragLine || ch.Kind == FragInline || ch.Kind == FragBox && ch.Box != nil && ch.Box.Anonymous && ch.Box.Kind == BoxBlock {
+				// The anonymous blocks a block inside the inline box makes
+				// hold the other pieces of the inline box.
 				stack = append(stack, fr{ch, x, y})
 			}
 		}
