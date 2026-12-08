@@ -45,6 +45,9 @@ type EmphasisSpec struct {
 	// Skip is text-emphasis-skip, which characters get no mark. Its zero
 	// value skips nothing; the computed default is spaces and punctuation.
 	Skip EmphasisSkip
+	// auto is text-emphasis-position: auto, which resolveAuto settles once
+	// the element's language is known.
+	auto bool
 }
 
 // emphasisShapes are the marks of the shape keywords in horizontal text
@@ -185,7 +188,9 @@ func emphasisFromLonghands(get func(string) string, vertical bool) EmphasisSpec 
 			e.Color, e.HasColor = col, true
 		}
 	}
-	e.Under, e.Left = parseEmphasisPosition(get("text-emphasis-position"))
+	pos := get("text-emphasis-position")
+	e.Under, e.Left = parseEmphasisPosition(pos)
+	e.auto = hasWord(asciiLower(pos), "auto")
 	e.Skip = parseEmphasisSkip(get("text-emphasis-skip"))
 	return e
 }
@@ -249,27 +254,63 @@ func canTakeEmphasis(s string, skip EmphasisSkip) bool {
 	return true
 }
 
-// emphasisExtent is how far a style's marks reach beyond the text's content
-// area on the side they are drawn: the height of the mark's line at half the
-// font size (CSS Text Decoration 3 section 3.3: marks take the space a ruby
-// annotation would).
-func (p *Page) emphasisExtent(st *Style) float64 {
+// emphasisReach is how far a style's marks reach beyond the inline box on the
+// side they are drawn, for text whose font has metrics m: what an annotation
+// of the same text at half the size would reach (CSS Text Decoration 3
+// section 3.3). Over the text it reaches into the box by as much as a ruby
+// annotation does, and a content area taller than the em leaves part of its
+// height free; under the text it reaches into the box by a pixel when the
+// base's content area is taller than its em.
+func (c *layoutCtx) emphasisReach(st *Style, m fontMetrics, under bool) float64 {
 	if st.Emph.Mark == "" {
 		return 0
 	}
-	m := p.fonts.resolve(st).metrics(st.FontSize / 2)
-	return m.ascent + m.descent
+	mm := c.p.fonts.resolve(st).metrics(st.FontSize / 2)
+	ho := mm.ascent + mm.descent
+	if under {
+		if m.ascent+m.descent > st.FontSize+0.01 {
+			ho--
+		}
+		return math.Max(0, ho)
+	}
+	overlap := math.Max(1, math.Round(m.ascent-0.8*st.FontSize))
+	free := 0.0
+	if d := ho - st.FontSize/2; d > 1 {
+		free = d + 2
+	}
+	return math.Max(0, ho-overlap-free)
 }
 
-// emphasisRoom grows an inline box's ascent a (or descent d, for marks under
-// the text) to hold its marks: they sit outside the font's content area and
-// take the line's leading first, so only what the leading cannot hold makes
-// the line taller (CSS Text Decoration 3 section 3.3).
-func emphasisRoom(a, d float64, m fontMetrics, under bool, extent float64) (float64, float64) {
+// emphasisRoom grows an inline box's leaded ascent a (or descent d, for marks
+// under the text) to hold its marks. They sit outside the inline box with its
+// half-leading, where a ruby annotation would, so the room they need is added
+// to the leaded box and the leading does not absorb it. A box whose font's
+// content area is taller than its leaded box also keeps room for the marks
+// beyond that content area (CSS Text Decoration 3 section 3.3).
+func emphasisRoom(a, d float64, m fontMetrics, under bool, extent, outside float64) (float64, float64) {
 	if under {
-		return a, math.Max(d, m.descent+extent)
+		return a, math.Max(d+extent, m.descent+outside)
 	}
-	return math.Max(a, m.ascent+extent), d
+	return math.Max(a+extent, m.ascent+outside), d
+}
+
+// emphasisOutside is how far marks reach beyond the font's content area, for
+// boxes whose leading is smaller than that area: one pixel less than the
+// marks' height over the text of the block itself, and one more in vertical
+// text (heights observed in browsers).
+func (c *layoutCtx) emphasisOutside(st *Style, under bool) float64 {
+	if st.Emph.Mark == "" {
+		return 0
+	}
+	mm := c.p.fonts.resolve(st).metrics(st.FontSize / 2)
+	ext := mm.ascent + mm.descent
+	if (!under || c.frame.Vertical()) && ext >= 1 {
+		ext--
+	}
+	if c.frame.Vertical() && ext >= 1 {
+		ext--
+	}
+	return ext
 }
 
 // paintEmphasis draws the emphasis marks of a text fragment whose line runs
@@ -292,9 +333,18 @@ func (q *painter) paintEmphasis(op *paintOp, base float64, met fontMetrics, text
 	for _, a := range mr.Advances {
 		markW += a
 	}
-	baseline := base - met.ascent - mm.descent
+	// CSS Text Decoration 3 section 3.2: marks are placed as ruby
+	// annotations would be, outside the inline box with its half-leading, and
+	// reaching into it as far as an annotation does.
+	lead, trail := leadingAD(met, lineHeightOf(st, met))
+	overlap := math.Max(1, math.Round(met.ascent-0.8*st.FontSize))
+	baseline := base - lead + overlap - mm.descent
 	if e.Under {
-		baseline = base + met.descent + mm.ascent
+		underOverlap := 0.0
+		if met.ascent+met.descent > st.FontSize+0.01 {
+			underOverlap = 1
+		}
+		baseline = base + trail - underOverlap + mm.ascent
 	}
 	col := textColor
 	if e.HasColor {
@@ -302,6 +352,7 @@ func (q *painter) paintEmphasis(op *paintOp, base float64, met fontMetrics, text
 	}
 	node := f.Node
 	l := q.l
+	vertical := st.WritingMode.Vertical() && !(st.WritingMode.flow() == flowSLR) && emphasisUpright(e.Mark, st.TextOrientation)
 	n := 0
 	pen := op.x
 	for _, r := range f.Runs {
@@ -330,13 +381,51 @@ func (q *painter) paintEmphasis(op *paintOp, base float64, met fontMetrics, text
 				cl[k] = int32(mr.Clusters[k])
 			}
 			ox := pen + at + w/2 - markW/2
+			turned := false
+			if vertical {
+				// Marks in a vertical line stand upright whatever
+				// text-orientation says (CSS Text Decoration 3 section
+				// 3.2): the line is turned, so each mark is turned back
+				// about the middle of its em box.
+				turned = l.PushTransform(q.uid(node, partTextTurn, 1<<24+n), uprightMatrix(ox+markW/2, baseline-(mm.ascent-mm.descent)/2)) == nil
+			}
 			l.DrawGlyphRun(q.uid(node, partEmphasis, n), GlyphRunSpec{
 				Face: mr.Face, Size: mr.Face.drawSize(mr.Size), Origin: [2]float64{ox, baseline}, Color: col,
 				Glyphs: mr.Glyphs, X: xs, Clusters: cl, Text: e.Mark,
 				Bounds: Rect{ox, baseline - mm.ascent, markW, mm.ascent + mm.descent},
 			})
+			if turned {
+				_ = l.PopTransform()
+			}
 			n++
 		}
 		pen += x
 	}
+}
+
+// emphasisUpright reports whether the marks of a vertical line stand upright.
+// A string a style gives always does; the shape keywords' characters turn
+// with the line unless orientation puts them upright, as text of their kind
+// would (CSS Text Decoration 3 section 3.2).
+func emphasisUpright(mark string, o TextOrientation) bool {
+	for _, shapes := range emphasisShapes {
+		for _, m := range shapes {
+			if m == mark {
+				r, _ := utf8.DecodeRuneInString(mark)
+				return uprightRune(r, o)
+			}
+		}
+	}
+	return true
+}
+
+// resolveAuto settles text-emphasis-position: auto for an element of the given
+// language: marks go under the line in Chinese and over it elsewhere, on the
+// right in vertical text (CSS Text Decoration 4 section 3.2).
+func (e *EmphasisSpec) resolveAuto(lang string) {
+	if !e.auto {
+		return
+	}
+	e.Left = false
+	e.Under = len(lang) >= 2 && asciiLower(lang[:2]) == "zh" && (len(lang) == 2 || lang[2] == '-')
 }

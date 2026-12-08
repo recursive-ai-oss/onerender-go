@@ -254,6 +254,7 @@ func (p *Page) styleFrom(n onehtml.Node, cs *onehtml.ComputedStyle, parent NodeI
 		}
 	}
 	st.Emph = emphasisOf(cs, ps, st.WritingMode.Vertical())
+	st.Emph.resolveAuto(st.Lang)
 	if st.WritingMode.Vertical() {
 		// With vertical lines the marks go to the side that left or right
 		// names (right by default), whichever of over and under is written
