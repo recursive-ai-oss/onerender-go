@@ -85,15 +85,16 @@ func (sp *shapePen) target(by bool, f []string) (x, y float64, ok bool) {
 }
 
 // control reads one control point. In a "by" command it is an offset from
-// the start of the command (first point), its end (second) or the box origin
-// as "from" says; in a "to" command it is a position in the box.
-func (sp *shapePen) control(by bool, text string, second bool, ex, ey float64) (x, y float64, ok bool) {
+// the start of the command, from its end or from the box origin as "from"
+// says; in a "to" command it is a position in the box.
+func (sp *shapePen) control(by bool, text string, ex, ey float64) (x, y float64, ok bool) {
 	f := fieldsTop(text)
+	// Without a "from" clause an offset is from the start of the command, for
+	// the second control point as for the first.
 	base := 0 // 0 start, 1 end, 2 origin
-	if second {
-		base = 1
-	}
 	if n := len(f); n >= 2 && f[n-2] == "from" {
+		// A "from" clause makes the point an offset even in a "to" command.
+		by = true
 		switch f[n-1] {
 		case "start":
 			base = 0
@@ -260,7 +261,7 @@ func (sp *shapePen) curve(smooth, by bool, args []string) bool {
 			c1x, c1y = 2*sx-sp.lx, 2*sy-sp.ly
 		}
 		if len(cps) == 1 {
-			c2x, c2y, ok := sp.control(by, cps[0], true, ex, ey)
+			c2x, c2y, ok := sp.control(by, cps[0], ex, ey)
 			if !ok {
 				return false
 			}
@@ -271,15 +272,15 @@ func (sp *shapePen) curve(smooth, by bool, args []string) bool {
 			sp.lx, sp.ly, sp.lastKind = c1x, c1y, 1
 		}
 	case len(cps) == 1:
-		c1x, c1y, ok := sp.control(by, cps[0], false, ex, ey)
+		c1x, c1y, ok := sp.control(by, cps[0], ex, ey)
 		if !ok {
 			return false
 		}
 		sp.pb.QuadTo(c1x, c1y, ex, ey)
 		sp.lx, sp.ly, sp.lastKind = c1x, c1y, 1
 	case len(cps) == 2:
-		c1x, c1y, ok1 := sp.control(by, cps[0], false, ex, ey)
-		c2x, c2y, ok2 := sp.control(by, cps[1], true, ex, ey)
+		c1x, c1y, ok1 := sp.control(by, cps[0], ex, ey)
+		c2x, c2y, ok2 := sp.control(by, cps[1], ex, ey)
 		if !ok1 || !ok2 {
 			return false
 		}

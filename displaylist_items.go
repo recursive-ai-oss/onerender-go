@@ -312,7 +312,7 @@ func (l *DisplayList) filterCheck(ops []FilterOp) error {
 		return l.errf("%w: a filter chain has at most %d operations", ErrLimit, ListMaxFilterOps)
 	}
 	for _, o := range ops {
-		if !okCoord(o.A) || !okCoord(o.B) || !okCoord(o.C) || o.Kind > FilterDropShadow {
+		if !okCoord(o.A) || !okCoord(o.B) || !okCoord(o.C) || o.Kind > FilterSVG || !okRect(o.Box) || !okRect(o.Region) {
 			return l.errf("%w: filter operation", ErrListRange)
 		}
 		if (o.Kind == FilterBlur && o.A > ListMaxBlur) || o.C > ListMaxBlur {
@@ -329,6 +329,12 @@ func filterHash(h *hasher, ops []FilterOp) {
 		h.f(o.B)
 		h.f(o.C)
 		h.col(o.Color)
+		if o.Kind == FilterSVG {
+			h.str(o.Ref)
+			h.str(o.Defs)
+			h.rect(o.Box)
+			h.rect(o.Region)
+		}
 	}
 }
 
@@ -418,7 +424,9 @@ func (l *DisplayList) pushItem(it Item, local Rect, content uint64) error {
 		t.layers++
 	}
 	idx := int32(len(l.items))
-	l.append(it, st, local, false)
+	// A filter scope can paint outside its content, so it keeps its own
+	// bounds.
+	l.append(it, st, local, it.Kind == ItemPushFilter && local.W > 0 && local.H > 0)
 	l.stack = append(l.stack, l.scopeFor(st, idx, &l.items[idx]))
 	return nil
 }
@@ -639,7 +647,14 @@ func (l *DisplayList) PushFilter(id ItemID, ops []FilterOp) error {
 	h := newHasher(ItemPushFilter)
 	filterHash(&h, ops)
 	aux := l.addFilter(ops)
-	return l.pushItem(Item{Kind: ItemPushFilter, ID: id, aux: aux}, Rect{}, uint64(h))
+	var local Rect
+	for _, o := range ops {
+		if o.Kind == FilterSVG {
+			// The filter region can paint where the content does not.
+			local = unionRect(local, o.Region)
+		}
+	}
+	return l.pushItem(Item{Kind: ItemPushFilter, ID: id, aux: aux}, local, uint64(h))
 }
 
 // PopFilter closes the innermost filter.

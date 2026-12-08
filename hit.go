@@ -391,6 +391,9 @@ func (w *hitWalk) buildContext(f *Fragment, ox, oy float64, mat affine, clips []
 			continue
 		}
 		st := cb.Style
+		if c.anchorHidden {
+			continue
+		}
 		sc := boxEstablishesStackingContext(cb)
 		if sc || st.Position != PositionStatic {
 			e := scEntry{f: c, ox: fr.x, oy: fr.y, z: st.ZIndex, order: w.order, clips: fr.clips, pseudo: !sc}
@@ -1130,3 +1133,8 @@ func inShape(figs [][]shapePt, evenOdd bool, x, y float64) bool {
 	}
 	return wind != 0
 }
+
+// clipPathStacks reports whether the clipping a style records is the
+// clip-path property rather than the clip property, which carries a "clip "
+// prefix.
+func clipPathStacks(cp string) bool { return cp != "" && !hasPrefix(cp, "clip ") }

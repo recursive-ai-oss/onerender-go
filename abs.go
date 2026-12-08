@@ -54,6 +54,16 @@ func fragOffsetWithin(f, anchor *Fragment) (x, y float64) {
 // width are given, the inset on the end side is the one that gives way (CSS
 // 2.2 section 10.3.7).
 func (c *layoutCtx) placeAbs(pd pendingPos, cbFrag *Fragment, cb Rect, cbDir Direction) {
+	if a := pd.box.Style.anchor; a != nil && pd.ap == nil && a.active(pd.box.Style) {
+		c.placeAnchored(pd, cbFrag, cb, cbDir)
+		return
+	}
+	c.placeAbsAt(pd, cbFrag, cb, cbDir, false)
+}
+
+// placeAbsAt places an absolutely positioned box. A trial placement lays the
+// box out and returns its fragment without adding it to the containing block.
+func (c *layoutCtx) placeAbsAt(pd pendingPos, cbFrag *Fragment, cb Rect, cbDir Direction, trial bool) *Fragment {
 	b := pd.box
 	if b.phys == nil && c.frame.Vertical() {
 		// A box that waited in a nested frame for its containing block comes
@@ -295,6 +305,12 @@ func (c *layoutCtx) placeAbs(pd pendingPos, cbFrag *Fragment, cb Rect, cbDir Dir
 	case both:
 		x = cb.X + lv + mlOut
 		if alignAbsX && !e.mlAuto && !e.mrAuto {
+			if pd.ap != nil {
+				// A shrink-to-fit box was placed by the container's
+				// direction; alignment in a position-area starts from the
+				// margin edge instead.
+				x = cb.X + lv + e.ml
+			}
 			x += alignShift(selfX, cbW-lv-rv-f.W-e.ml-e.mr, xStartEnd, selfStartIsEnd(c.frame, st, gCol), true)
 		}
 	case !lAuto:
@@ -360,7 +376,13 @@ func (c *layoutCtx) placeAbs(pd pendingPos, cbFrag *Fragment, cb Rect, cbDir Dir
 	default:
 		y = staticY + e.mt
 	}
+	if pd.ap != nil {
+		x, y = pd.ap.finish(x, y, f, e.ml, e.mr, e.mt, e.mb, st, cb)
+	}
 	f.X, f.Y = x, y
 	f.parent = cbFrag
-	cbFrag.Children = append(cbFrag.Children, f)
+	if !trial {
+		cbFrag.Children = append(cbFrag.Children, f)
+	}
+	return f
 }

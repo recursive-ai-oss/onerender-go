@@ -698,16 +698,29 @@ const (
 	FilterSepia
 	FilterHueRotate
 	FilterDropShadow
+	// FilterSVG runs the SVG filter element named by Ref, whose markup is in
+	// Defs, over the content (Filter Effects 1 section 4).
+	FilterSVG
 )
 
 // FilterOp is one operation of a filter chain. A is the standard deviation in
 // CSS px for blur (at most 4096), the amount for the colour functions, the
 // angle in radians for hue-rotate and the x offset for drop-shadow; B is the y
 // offset and C the standard deviation of a drop-shadow, whose colour is Color.
+//
+// A FilterSVG operation uses the other fields: Ref is the filter element's id,
+// Defs the markup of the element and what it references, Box the reference
+// box (the element's border box, which objectBoundingBox units refer to) and
+// Region a rectangle that holds the filter region, both in the local space of
+// the scope.
 type FilterOp struct {
 	Kind    FilterKind
 	A, B, C float64
 	Color   Color
+	Ref     string
+	Defs    string
+	Box     Rect
+	Region  Rect
 }
 
 // outset returns how far the operation reaches beyond its input, in px.

@@ -1,6 +1,7 @@
 package onerender
 
 import (
+	"errors"
 	"math"
 	"sort"
 )
@@ -563,9 +564,9 @@ func (q *painter) paintBackground(node NodeID, st *Style, g *boxGeom, canvas boo
 		switch {
 		case ly.Image.IsNone():
 		case ly.Clip.isShapeClip() && !canvas:
-			q.withShapeClip(node, st, g, i, ly.Clip, func() { q.paintLayer(node, st, g, ly, i, canvas) })
+			q.withShapeClip(node, st, g, i, ly.Clip, func() { q.paintFadedLayer(node, st, g, ly, i, canvas) })
 		default:
-			q.paintLayer(node, st, g, ly, i, canvas)
+			q.paintFadedLayer(node, st, g, ly, i, canvas)
 		}
 	}
 	if grouped {
@@ -631,6 +632,46 @@ func tileAxis(origin, avail, size float64, pos BgPos, rep Repeat) (start, sz, ga
 		}
 	}
 	return origin + float64(avail-sz)*pos.Pct/100 + pos.Px, sz, 0
+}
+
+// paintFadedLayer paints a layer, mixing the images of a cross-fade() into one:
+// each is drawn over the ones before it with the share it adds to the running
+// total, so the result is their weighted mean; the group as a whole takes the
+// total share, which is below one when the percentages leave room for what is
+// beneath (CSS Images 4 section 2.6.1).
+func (q *painter) paintFadedLayer(node NodeID, st *Style, g *boxGeom, ly *BgLayer, idx int, canvas bool) {
+	cf := ly.Image.Fade
+	if cf == nil {
+		q.paintLayer(node, st, g, ly, idx, canvas)
+		return
+	}
+	var total float64
+	for _, w := range cf.Weights {
+		total += w
+	}
+	if !(total > 0) {
+		return
+	}
+	l := q.l
+	outer := l.PushGroup(q.uid(node, partLayer, 160+min(idx, 100)), math.Min(total, 1), BlendNormal) == nil
+	var cum float64
+	for k := range cf.Images {
+		w := cf.Weights[k]
+		if !(w > 0) {
+			continue
+		}
+		cum += w
+		sub := *ly
+		sub.Image = cf.Images[k]
+		inner := l.PushGroup(q.uid(node, partLayer, 280+min(k, 15)*8+min(idx, 7)), w/cum, BlendNormal) == nil
+		q.paintLayer(node, st, g, &sub, idx, canvas)
+		if inner {
+			l.PopGroup()
+		}
+	}
+	if outer {
+		l.PopGroup()
+	}
 }
 
 func (q *painter) paintLayer(node NodeID, st *Style, g *boxGeom, ly *BgLayer, idx int, canvas bool) {
@@ -784,6 +825,16 @@ func (q *painter) gradientPaint(g *GradientSpec, box Rect, st *Style) (Paint, bo
 		return Paint{}, false
 	}
 	p, err := q.l.AddGradient(gd, stops)
+	if errors.Is(err, ErrListRange) && len(stops) > 0 {
+		// A centre or radius too far away to name leaves the box at one
+		// position of the colour line: the start of a repeating gradient
+		// and the end of any other.
+		c := stops[len(stops)-1].Color
+		if gd.Repeating {
+			c = stops[0].Color
+		}
+		return SolidPaint(c), true
+	}
 	return p, err == nil
 }
 

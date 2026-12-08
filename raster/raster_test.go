@@ -256,3 +256,134 @@ func TestBackdropFilterUnderGroupOpacity(t *testing.T) {
 		t.Errorf("outside = %v, want the green kept", out)
 	}
 }
+
+// A filter element reached through url() on an HTML element runs over the
+// element's pixels: a colour matrix turns red into blue, and a flood fills
+// the region even where the box paints nothing.
+func TestSVGFilterOnHTMLElement(t *testing.T) {
+	img, err := render.HTML(`<body style="margin:0"><svg width="0" height="0"><filter id="m" color-interpolation-filters="sRGB"><feColorMatrix values="0 0 0 0 0, 0 0 0 0 0, 1 0 0 0 0, 0 0 0 1 0"/></filter>
+<filter id="f" x="0" y="0" width="1" height="1" color-interpolation-filters="sRGB"><feFlood flood-color="green"/></filter></svg>
+<div style="position:absolute;left:0;top:0;width:20px;height:20px;background:red;filter:url(#m)"></div>
+<div style="position:absolute;left:40px;top:0;width:20px;height:20px;visibility:hidden;filter:url(#f)"></div>`, "", render.Options{Width: 80, Height: 30})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := px(img, 10, 10); c.R != 0 || c.G != 0 || c.B != 255 || c.A != 255 {
+		t.Errorf("matrix filter pixel = %v, want blue", c)
+	}
+	if c := px(img, 50, 10); c.R != 0 || c.G != 128 || c.B != 0 || c.A != 255 {
+		t.Errorf("flood pixel = %v, want green", c)
+	}
+	if c := px(img, 70, 10); c != (color.NRGBA{255, 255, 255, 255}) {
+		t.Errorf("pixel outside = %v, want the white page", c)
+	}
+}
+
+// cross-fade() mixes its images by their shares: equal shares of red and blue
+// make purple, an unnamed share takes what is left, and shares that leave
+// room let the page show through.
+func TestCrossFadeBackground(t *testing.T) {
+	img, err := render.HTML(`<body style="margin:0"><div style="width:10px;height:10px;background-image:cross-fade(50% #f00, 50% #00f)"></div>
+<div style="width:10px;height:10px;background-image:cross-fade(50% #f00, #00f)"></div>
+<div style="width:10px;height:10px;background-image:cross-fade(30% #f00, 30% #f00)"></div>`, "", render.Options{Width: 10, Height: 30})
+	if err != nil {
+		t.Fatal(err)
+	}
+	near := func(c color.NRGBA, r, g, b uint8) bool {
+		d := func(a, b uint8) int {
+			if a > b {
+				return int(a - b)
+			}
+			return int(b - a)
+		}
+		return d(c.R, r) <= 2 && d(c.G, g) <= 2 && d(c.B, b) <= 2
+	}
+	if c := px(img, 5, 5); !near(c, 128, 0, 128) {
+		t.Errorf("equal shares: %v, want purple", c)
+	}
+	if c := px(img, 5, 15); !near(c, 128, 0, 128) {
+		t.Errorf("unnamed share: %v, want purple", c)
+	}
+	if c := px(img, 5, 25); !near(c, 255, 102, 102) {
+		t.Errorf("partial shares: %v, want 60%% red over white", c)
+	}
+}
+
+// A filtered element whose content lies outside its own (empty) box still
+// filters that content, and the filter region is a share of the content's
+// extent.
+func TestSVGFilterOnContentOutsideBox(t *testing.T) {
+	img, err := render.HTML(`<body style="margin:0"><svg width="0" height="0"><filter id="f" x="0" y="0" width="50%" height="100%" color-interpolation-filters="sRGB"><feComponentTransfer><feFuncG type="linear" slope="0"/><feFuncB type="linear" slope="0"/></feComponentTransfer></filter></svg>
+<div style="position:absolute;left:0;top:20px;filter:url(#f)"><div style="position:absolute;width:20px;height:20px;background:#808080"></div></div>`, "", render.Options{Width: 40, Height: 50})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := px(img, 5, 25); c != (color.NRGBA{128, 0, 0, 255}) {
+		t.Errorf("left half = %v, want the red channel kept", c)
+	}
+	if c := px(img, 15, 25); c != (color.NRGBA{255, 255, 255, 255}) {
+		t.Errorf("right half = %v, want outside the filter region", c)
+	}
+}
+
+// The filter region of an element with a CSS box takes its numbers in
+// objectBoundingBox units: a length or calc() adds its px value to the
+// fraction, and a font unit counts as its px value (Filter Effects 1 section
+// 4.3).
+func TestSVGFilterRegionUnits(t *testing.T) {
+	img, err := render.HTML(`<body style="margin:0"><svg width="0" height="0"><filter id="c" x="0" y="0" width="calc(25% + 0.25px)" height="1" color-interpolation-filters="sRGB"><feFlood flood-color="green"/></filter>
+<filter id="e" x="0" y="0" width="1em" height="1" font-size="10px" color-interpolation-filters="sRGB"><feFlood flood-color="green"/></filter></svg>
+<div style="width:200px;height:10px;background:red;filter:url(#c)"></div>
+<div style="width:10px;height:10px;background:red;filter:url(#e)"></div>`, "", render.Options{Width: 220, Height: 30})
+	if err != nil {
+		t.Fatal(err)
+	}
+	green := color.NRGBA{0, 128, 0, 255}
+	if a, b := px(img, 99, 5), px(img, 101, 5); a != green || b == green {
+		t.Errorf("calc region edge: %v then %v, want green up to x=100", a, b)
+	}
+	if a, b := px(img, 99, 15), px(img, 101, 15); a != green || b == green {
+		t.Errorf("em region edge: %v then %v, want green up to x=100", a, b)
+	}
+}
+
+// A backdrop filter is composited over the backdrop, so one that lowers alpha
+// leaves the backdrop's colour; a blur so large that it mixes the whole box
+// gives the box's mean colour and takes nothing from outside it; and an
+// element's own filter runs over its backdrop filter's result.
+func TestBackdropFilterRules(t *testing.T) {
+	img, err := render.HTML(`<body style="margin:0"><div style="position:absolute;left:0;top:0;width:10px;height:10px;background:#f00"></div>
+<div style="position:absolute;left:10px;top:0;width:10px;height:10px;background:#0f0"></div>
+<div style="position:absolute;left:0;top:0;width:20px;height:10px;backdrop-filter:blur(100000px)"></div>
+<div style="position:absolute;left:0;top:20px;width:10px;height:10px;background:#00f"></div>
+<div style="position:absolute;left:0;top:20px;width:10px;height:10px;backdrop-filter:opacity(50%)"></div>
+<div style="position:absolute;left:0;top:40px;width:20px;height:10px;background:#008000"></div>
+<div style="position:absolute;left:0;top:40px;width:20px;height:10px;filter:invert(1);backdrop-filter:blur(1px)"></div>`, "", render.Options{Width: 30, Height: 60})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := px(img, 2, 5); c != (color.NRGBA{128, 128, 0, 255}) {
+		t.Errorf("large blur = %v, want the mean of the box", c)
+	}
+	if c := px(img, 25, 5); c != (color.NRGBA{255, 255, 255, 255}) {
+		t.Errorf("outside the box = %v, want the page", c)
+	}
+	if c := px(img, 5, 25); c != (color.NRGBA{0, 0, 255, 255}) {
+		t.Errorf("opacity backdrop filter = %v, want the backdrop kept", c)
+	}
+	if c := px(img, 10, 45); c != (color.NRGBA{255, 127, 255, 255}) {
+		t.Errorf("filter over backdrop = %v, want the inverted backdrop", c)
+	}
+}
+
+// An element with a backdrop filter is a backdrop root: a descendant's
+// backdrop filter sees only what the root holds, not the page behind it.
+func TestBackdropRootHidesPage(t *testing.T) {
+	img, err := render.HTML(`<body style="margin:0;background:#0ff"><div style="position:relative;width:10px;height:10px;background:green;backdrop-filter:invert(0)"><div style="position:relative;left:10px;width:10px;height:10px;backdrop-filter:invert(1)"></div></div>`, "", render.Options{Width: 30, Height: 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := px(img, 15, 5); c != (color.NRGBA{0, 255, 255, 255}) {
+		t.Errorf("pixel behind the child = %v, want the page colour unfiltered", c)
+	}
+}

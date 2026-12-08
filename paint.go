@@ -637,7 +637,11 @@ func (q *painter) paintCtx(f *Fragment, ox, oy float64, sc *scopeNode, pl *plane
 	}
 	ps := &st.Paint
 	gOther := ps.Blend != BlendNormal || (st.Isolation && !isRoot) || hostScopeIsNew(f)
-	needGroup := st.Opacity < 1 || gOther || (st.BackdropRoot && !isRoot) || (!isRoot && q.blendsInside(f.Node))
+	// Filter Effects 2 section 3.1: clip-path, mask and backdrop-filter, like
+	// opacity and filter, make the element a backdrop root, so what it contains
+	// does not see the page behind it.
+	formsRoot := !isRoot && (st.BackdropRoot || ps.Clip != nil && clipPathStacks(st.ClipPath) || len(ps.Masks) > 0 || len(ps.Backdrop) > 0)
+	needGroup := st.Opacity < 1 || gOther || formsRoot || (!isRoot && q.blendsInside(f.Node))
 	if q.p.anim != nil {
 		q.p.anim.recordPaint(f, x, y, cPlain, cHasT, needGroup, gOther)
 	}
@@ -654,6 +658,11 @@ func (q *painter) paintCtx(f *Fragment, ox, oy float64, sc *scopeNode, pl *plane
 	if ps.Clip != nil {
 		if ok := q.pushClipShape(f, st, x, y); ok {
 			push(ItemPushClipPath, true)
+		}
+	}
+	if ps.FilterRef != "" && len(ps.Filter) == 0 && (f.W > 0 && f.H > 0 || len(f.Children) > 0) && !q.p.tree.insideSVG(f.Node) {
+		if op, ok := q.svgFilterOp(ps.FilterRef, border); ok {
+			push(ItemPushFilter, l.PushFilter(q.uid(f.Node, partEffect, 2), []FilterOp{op}) == nil)
 		}
 	}
 	if len(ps.Filter) > 0 {
@@ -1376,6 +1385,10 @@ func (q *painter) deeperContext(b *Box) NodeID {
 // addEnt files a positioned or stacking box of the context being collected
 // into the lists of its z-index tier (CSS 2.2 Appendix E steps 3, 8 and 9).
 func (q *painter) addEnt(c *Fragment, px, py float64, sc *scopeNode, ls *scLists2) {
+	if c.anchorHidden {
+		// position-visibility hid the box and everything in it.
+		return
+	}
 	st := c.Box.Style
 	isSC := boxEstablishesStackingContext(c.Box)
 	if p3 := q.p3; p3 != nil && isSC && p3.count < maxPlanes3D && q.participant(c) {

@@ -93,7 +93,7 @@ func fixRelativeUnits(st *Style, cs *onehtml.ComputedStyle, u unitCtx) {
 		}
 	}
 	// CSS Shapes 1 section 3 and CSS Masking 1 section 5.1: basic shapes.
-	if ps.Clip != nil && st.ClipPath != "" && !hasPrefix(st.ClipPath, "clip ") {
+	if st.ClipPath != "" && !hasPrefix(st.ClipPath, "clip ") {
 		if v := cs.Get("clip-path"); hasScaledUnit(v) {
 			ps.Clip = parseClipPath(get("clip-path"))
 		}
