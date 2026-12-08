@@ -328,9 +328,9 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 	}
 
 	// Inline size.
-	bw, ml, mr := c.resolveInlineSize(b, &e, &in, in.shrink)
+	bw, ml, _ := c.resolveInlineSize(b, &e, &in, in.shrink)
 	if !in.shrink && !in.forceNewBFC && !in.hasFixedW && !isRoot && !b.OutOfFlow && !e.mlAuto && !e.mrAuto {
-		ml += justifySelfShift(st, in.cbW-bw-ml-mr, in.dir)
+		ml += justifySelfShift(st, in.cbW-bw-e.ml-e.mr, in.dir)
 	}
 	bx := in.cbX + ml
 	if isRoot {
@@ -1205,6 +1205,9 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 	through := false
 	var endStrut marginStrut
 	var contentBottom float64
+	// naturalBottom is where the content ends when the height is automatic,
+	// floats of a formatting context root included.
+	naturalBottom, haveNatural := 0.0, false
 	if !byKnown {
 		// Nothing in flow resolved the top edge.
 		if bottomAdjoin && topAdjoin && !hasContent {
@@ -1305,6 +1308,7 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 				}
 			}
 		}
+		naturalBottom, haveNatural = contentBottom, true
 		if st.Height.Kind == LengthCalcSize && st.Height.basis != nil && !b.OutOfFlow {
 			// calc-size() on an automatic-height box: the content height is
 			// what size stands for (CSS Values 5 section 10.1).
@@ -1412,6 +1416,9 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 			used := cursor + strut.sum() - contentTop
 			if inlineMode {
 				used = cursor - contentTop
+			}
+			if haveNatural {
+				used = math.Max(used, naturalBottom-contentTop-room.bottom)
 			}
 			free := (contentBottom - contentTop) - room.bottom - used
 			if free < 0 && (al.Safe || ovy != OverflowVisible) {

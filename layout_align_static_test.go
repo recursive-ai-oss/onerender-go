@@ -105,3 +105,32 @@ func TestInlineBlockWithOnlyAbsoluteContentSitsOnItsMarginEdge(t *testing.T) {
 		}
 	}
 }
+
+func TestJustifySelfPlacesBlockLevelBoxInBlockContainer(t *testing.T) {
+	// CSS Box Alignment 3 section 6.1: justify-self applies to block-level
+	// boxes, and a value other than normal gives an auto width its fit-content
+	// size.
+	p := newTestPage(t, `<style>body{margin:0}#c{width:300px}#c>div{height:10px}</style>
+<div id=c><div id=e style="width:100px;justify-self:end"></div>
+<div id=m style="width:100px;justify-self:center"></div>
+<div id=a style="justify-self:center"><div style="width:60px;height:10px"></div></div>
+<div id=n style="width:100px"></div></div>`, 800, 600)
+	for _, w := range []struct {
+		id   string
+		x, w float64
+	}{{"e", 200, 100}, {"m", 100, 100}, {"a", 120, 60}, {"n", 0, 100}} {
+		if r := rectOf(t, p, w.id); !near(r.X, w.x) || !near(r.W, w.w) {
+			t.Errorf("%s at x=%v w=%v, want x=%v w=%v", w.id, r.X, r.W, w.x, w.w)
+		}
+	}
+}
+
+func TestAlignContentOnBlockContainsFloats(t *testing.T) {
+	// CSS Box Alignment 3 section 5.1: a block container with a non-normal
+	// align-content is a formatting context root, so it contains its floats.
+	p := newTestPage(t, `<style>body{margin:0}#c{align-content:start}</style>
+<div id=c><div style="float:left;height:30px;width:10px"></div></div>`, 800, 600)
+	if r := rectOf(t, p, "c"); !near(r.H, 30) {
+		t.Errorf("height %v, want 30", r.H)
+	}
+}
