@@ -90,7 +90,7 @@ func (q *painter) borderShapeRRect(c *ClipShape, box Area, f *Fragment, st *Styl
 		rect := Rect{ref.X + l, ref.Y + t, W - l - r, H - t - b}
 		var rad Radii
 		for i := 0; i < 4; i++ {
-			rad[2*i], rad[2*i+1] = c.Round[2*i].Resolve(rect.W), c.Round[2*i+1].Resolve(rect.H)
+			rad[2*i], rad[2*i+1] = c.Round[2*i].Resolve(W), c.Round[2*i+1].Resolve(H)
 		}
 		return rect, rad.Limit(rect.W, rect.H), rect.W > 0 && rect.H > 0
 	}
@@ -147,7 +147,7 @@ func clipShapePath(pb *PathBuilder, c *ClipShape, ref Rect) bool {
 		}
 		var rad Radii
 		for i := 0; i < 4; i++ {
-			rad[2*i], rad[2*i+1] = c.Round[2*i].Resolve(rect.W), c.Round[2*i+1].Resolve(rect.H)
+			rad[2*i], rad[2*i+1] = c.Round[2*i].Resolve(W), c.Round[2*i+1].Resolve(H)
 		}
 		shapeContour(pb, rect, rad.Limit(rect.W, rect.H), round, [4]float64{})
 		return true

@@ -136,9 +136,21 @@ func fillFontUnits(c *unitCtx, fonts *fontSet, st *Style, root bool) {
 		return
 	}
 	c.ex, c.ch, c.cap, c.ic, c.lh = m.xHeight, m.zeroAdvance, m.capHeight, ic, lh
-	if m.zeroMissing && st.WritingMode.Vertical() && st.TextOrientation == TextOrientationUpright {
-		// The fallback is a full em for text set upright.
-		c.ch = st.FontSize
+	if st.WritingMode.Vertical() && verticalFeatures(st) && uprightRune('0', st.TextOrientation) {
+		// The zero is set upright, so its measure is the room it takes along
+		// the vertical line (CSS Values 4 section 6.1.1; Writing Modes 4
+		// section 5.1).
+		switch pf := chain.primary; {
+		case m.zeroMissing:
+			// The fallback is a full em for text set upright.
+			c.ch = st.FontSize
+		case pf != nil && pf.Face != nil:
+			if u, ok := pf.vertical().verticalAdvance(uint16(pf.Face.GlyphIndex('0'))); ok {
+				c.ch = u * pf.scale(chain.sizeFor(pf, st.FontSize))
+			} else {
+				c.ch = m.ascent + m.descent
+			}
+		}
 	}
 }
 

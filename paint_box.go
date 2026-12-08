@@ -98,9 +98,10 @@ func (q *painter) geomOf(f *Fragment, x, y float64) boxGeom {
 	case f.Box.collB != nil:
 		// A cell of a collapsing table paints the inner half of the border
 		// that won along each side (CSS 2.2 section 17.6.2).
+		cb := f.Box.collB.physical()
 		for i := 0; i < 4; i++ {
 			g.bw[i] = 0
-			if cb := f.Box.collB; cb.style[i] != BorderNone && cb.style[i] != BorderHidden {
+			if cb.style[i] != BorderNone && cb.style[i] != BorderHidden {
 				g.bw[i] = math.Max(math.Floor(float64(cb.half[i]*q.dpr)+0.5), 0) / q.dpr
 			}
 		}
@@ -199,7 +200,16 @@ func (q *painter) paintBoxOp(op *paintOp) {
 	if cells, ok := q.tablePartCells(f, op.x, op.y); ok {
 		// Rows, row groups and columns paint their background through the
 		// cells they hold, so the spacing between cells shows what is behind
-		// the table (CSS 2.2 section 17.5.1).
+		// the table (CSS 2.2 section 17.5.1). A row's own outer shadows
+		// follow its box, not its cells (CSS Backgrounds 3 section 7.1).
+		if st.Display == DisplayTableRow {
+			q.l.SetNode(f.Node)
+			for i := len(st.Paint.BoxShadow) - 1; i >= 0; i-- {
+				if s := st.Paint.BoxShadow[i]; !s.Inset {
+					q.l.DrawShadow(q.uid(f.Node, partShadow, i), g.bb, g.rb, ShadowData{Color: s.Color, Offset: [2]float64{s.X, s.Y}, Blur: s.Blur, Spread: s.Spread})
+				}
+			}
+		}
 		for _, c := range cells {
 			q.l.SetNode(f.Node)
 			if pushed := q.l.PushClipRect(q.uid(f.Node, partClip, 160), c) == nil; pushed {
@@ -532,7 +542,7 @@ func (q *painter) paintBackground(node NodeID, st *Style, g *boxGeom, canvas boo
 	grouped := blend && l.PushGroup(q.uid(node, partBackground, 1), 1, BlendNormal) == nil
 	if st.BackgroundColor.A > 0 {
 		clip := AreaBorder
-		if n := len(ps.Layers); n > 0 && !ps.Layers[n-1].Clip.isShapeClip() {
+		if n := len(ps.Layers); n > 0 && (canvas || !ps.Layers[n-1].Clip.isShapeClip()) {
 			clip = ps.Layers[n-1].Clip
 		}
 		r, rr := q.areaRect(g, clip)
@@ -542,7 +552,7 @@ func (q *painter) paintBackground(node NodeID, st *Style, g *boxGeom, canvas boo
 		} else if clip == AreaBorder {
 			bleed = q.bleedAmount(st, g, r, rr)
 		}
-		if n := len(ps.Layers); n > 0 && ps.Layers[n-1].Clip.isShapeClip() {
+		if n := len(ps.Layers); n > 0 && !canvas && ps.Layers[n-1].Clip.isShapeClip() {
 			q.withShapeClip(node, st, g, 90, ps.Layers[n-1].Clip, func() { q.fillBox(node, partBackground, 0, r, rr, SolidPaint(st.BackgroundColor)) })
 		} else {
 			q.fillBoxBleed(node, partBackground, 0, r, rr, bleed, SolidPaint(st.BackgroundColor))
@@ -552,7 +562,7 @@ func (q *painter) paintBackground(node NodeID, st *Style, g *boxGeom, canvas boo
 		ly := &ps.Layers[i]
 		switch {
 		case ly.Image.IsNone():
-		case ly.Clip.isShapeClip():
+		case ly.Clip.isShapeClip() && !canvas:
 			q.withShapeClip(node, st, g, i, ly.Clip, func() { q.paintLayer(node, st, g, ly, i, canvas) })
 		default:
 			q.paintLayer(node, st, g, ly, i, canvas)
@@ -685,11 +695,24 @@ func (q *painter) paintLayer(node NodeID, st *Style, g *boxGeom, ly *BgLayer, id
 			handle, nw, nh = fh, sw, sh
 		}
 	}
+	// Round in one axis only, with the other size auto: the other axis
+	// follows so the image keeps its proportions (CSS Backgrounds 3 section
+	// 3.5).
+	if ly.SizeKw != SizeCover && ly.SizeKw != SizeContain {
+		if ly.RepeatX == RepeatRound && ly.RepeatY != RepeatRound && ly.SizeH.IsAuto() && tw > 0 {
+			th *= (orgR.W / math.Max(1, math.Round(orgR.W/tw))) / tw
+		} else if ly.RepeatY == RepeatRound && ly.RepeatX != RepeatRound && ly.SizeW.IsAuto() && th > 0 {
+			tw *= (orgR.H / math.Max(1, math.Round(orgR.H/th))) / th
+		}
+	}
 	x0, tw, gx := tileAxis(orgR.X, orgR.W, tw, ly.PosX, ly.RepeatX)
 	y0, th, gy := tileAxis(orgR.Y, orgR.H, th, ly.PosY, ly.RepeatY)
 	pushed := !clipRad.IsZero() && l.PushClipRoundedRect(q.uid(node, partClip, 100+idx), clipR, clipRad) == nil
 	blendG := ly.Blend != BlendNormal && l.PushGroup(q.uid(node, partLayer, 120+idx), 1, ly.Blend) == nil
-	repX, repY := ly.RepeatX != RepeatNone, ly.RepeatY != RepeatNone
+	// With room for fewer than two whole tiles, space draws a single tile
+	// where background-position puts it (CSS Backgrounds 3 section 3.4).
+	repX := ly.RepeatX != RepeatNone && !(ly.RepeatX == RepeatSpace && gx == 0 && math.Floor(orgR.W/tw) < 2)
+	repY := ly.RepeatY != RepeatNone && !(ly.RepeatY == RepeatSpace && gy == 0 && math.Floor(orgR.H/th) < 2)
 	part := partLayer
 	if ly.Image.URL != "" {
 		smooth := SampleSmooth
@@ -873,6 +896,7 @@ func (q *painter) paintReplaced(op *paintOp) {
 // from the other side, and a border of one device pixel stays one pixel
 // wide instead of growing to two.
 func (q *painter) paintCollapsedBorder(node NodeID, g *boxGeom, cb *collBorders) {
+	cb = cb.physical()
 	var in [4]BorderSide
 	var hv [4]float64
 	var anyIn bool

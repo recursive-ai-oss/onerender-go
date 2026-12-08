@@ -8,8 +8,12 @@ import (
 
 // gradientSteps is how many pieces a colour-stop interval is cut into when a
 // gradient interpolates in a space other than sRGB: the list carries only
-// straight sRGB stops, so the curve through the other space is sampled.
-const gradientSteps = 32
+// straight sRGB stops, so the curve through the other space is sampled. Fine
+// cuts keep the sampling error under a level of an 8-bit channel; many
+// intervals get fewer so the whole list stays inside the stop limit.
+func gradientSteps(intervals int) int {
+	return max(1, min(128, (ListMaxGradientStops-1)/max(intervals, 1)))
+}
 
 // gradientSpace maps the word after "in" to a colour space and says where its
 // hue coordinate is (-1 for none). The words of the rectangular and polar
@@ -90,7 +94,8 @@ func interpolateStops(stops []GradientStop, space, hueMethod string) []GradientS
 		a, _ := cc.Alpha()
 		return clampColor(Color{float32(r), float32(g), float32(b), float32(a)}), true
 	}
-	out := make([]GradientStop, 0, len(stops)*gradientSteps)
+	steps := gradientSteps(len(stops) - 1)
+	out := make([]GradientStop, 0, len(stops)*steps)
 	out = append(out, stops[0])
 	for i := 0; i+1 < len(stops); i++ {
 		a, b := stops[i], stops[i+1]
@@ -133,8 +138,8 @@ func interpolateStops(stops []GradientStop, space, hueMethod string) []GradientS
 				}
 			}
 		}
-		for k := 1; k < gradientSteps; k++ {
-			t := float64(k) / gradientSteps
+		for k := 1; k < steps; k++ {
+			t := float64(k) / float64(steps)
 			var m comp
 			al := ca[3] + (cb[3]-ca[3])*t
 			for j := 0; j < 3; j++ {

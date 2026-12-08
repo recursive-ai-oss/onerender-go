@@ -518,10 +518,25 @@ func (q *painter) paintBorderImage(node NodeID, st *Style, g *boxGeom, bi *Borde
 			}
 		case BorderImageRepeatSpace:
 			k := math.Floor(span / tile)
-			if k >= 2 {
-				gap = (span - k*tile) / (k - 1)
-			} else {
-				start = (span - tile) / 2
+			if k < 1 {
+				// CSS Backgrounds 3 section 6.5: with room for no whole
+				// image nothing is drawn.
+				return
+			}
+			// The extra space goes around the tiles as well as between
+			// them: k tiles leave k+1 equal spaces.
+			gap = (span - k*tile) / (k + 1)
+			start = gap
+			if k < 2 {
+				r := Rect{dst.X, dst.Y, tw, th}
+				if horiz {
+					r.X += start
+				} else {
+					r.Y += start
+				}
+				l.DrawImage(q.uid(node, partBorderImg, n), ImageData{Image: h, Host: q.p.hostHandle(h), Src: src, Sampling: smooth}, r)
+				n++
+				return
 			}
 		default:
 			start = (span - tile) / 2
@@ -609,7 +624,9 @@ func (q *painter) pushClipShape(f *Fragment, st *Style, x, y float64) bool {
 		rect := Rect{ref.X + lf, ref.Y + t, W - lf - r, H - t - b}
 		var rad Radii
 		for i := 0; i < 4; i++ {
-			rad[2*i], rad[2*i+1] = c.Round[2*i].Resolve(rect.W), c.Round[2*i+1].Resolve(rect.H)
+			// Percentages of the corner radii are of the reference box, not of
+			// the inset rectangle (CSS Shapes 1 section 3.1.1).
+			rad[2*i], rad[2*i+1] = c.Round[2*i].Resolve(W), c.Round[2*i+1].Resolve(H)
 		}
 		rad = rad.Limit(rect.W, rect.H)
 		if rad.IsZero() {
@@ -660,7 +677,22 @@ func (q *painter) pushClipShape(f *Fragment, st *Style, x, y float64) bool {
 		if g.rb.IsZero() {
 			return l.PushClipRect(id, ref) == nil
 		}
-		return l.PushClipRoundedRect(id, ref, g.rb) == nil
+		rb := g.rb
+		if c.Box == AreaMargin {
+			// The margin edge curves like the border edge, pushed out by the
+			// margins: each radius grows by the margin on its sides (CSS
+			// Borders 4 section 3.9, as for outline offsets).
+			m := func(e Edge) float64 { return marginPx(st, e) }
+			sides := [4][2]Edge{{EdgeLeft, EdgeTop}, {EdgeRight, EdgeTop}, {EdgeRight, EdgeBottom}, {EdgeLeft, EdgeBottom}}
+			for i, sd := range sides {
+				if rb[2*i] > 0 && rb[2*i+1] > 0 {
+					rb[2*i] += m(sd[0])
+					rb[2*i+1] += m(sd[1])
+				}
+			}
+			rb = rb.Limit(ref.W, ref.H)
+		}
+		return l.PushClipRoundedRect(id, ref, rb) == nil
 	case ClipShapeURL:
 		p, ok := q.svgClipPath(c.Ref, g.bb)
 		if !ok {
@@ -679,8 +711,16 @@ func clipEllipse(c *ClipShape, ref Rect) (cx, cy, rx, ry float64) {
 	W, H := ref.W, ref.H
 	cx, cy = ref.X+c.PosX.Resolve(W), ref.Y+c.PosY.Resolve(H)
 	dl, dr, dt, db := math.Abs(cx-ref.X), math.Abs(ref.X+W-cx), math.Abs(cy-ref.Y), math.Abs(ref.Y+H-cy)
+	// The corner keywords reach the nearest or the farthest corner of the
+	// reference box (CSS Masking 1 section 5.1.2, as for radial gradients).
+	corners := [4]float64{math.Hypot(dl, dt), math.Hypot(dr, dt), math.Hypot(dl, db), math.Hypot(dr, db)}
+	near, far := math.Min(math.Min(corners[0], corners[1]), math.Min(corners[2], corners[3])), math.Max(math.Max(corners[0], corners[1]), math.Max(corners[2], corners[3]))
 	side := func(kw RadialExtent, a, b float64, ln Length, basis float64) float64 {
 		switch kw {
+		case ExtentClosestCorner:
+			return near
+		case ExtentFarthestCorner:
+			return far
 		case ExtentClosestSide:
 			return math.Min(a, b)
 		case ExtentFarthestSide:
@@ -695,6 +735,10 @@ func clipEllipse(c *ClipShape, ref Rect) (cx, cy, rx, ry float64) {
 			rx = math.Min(math.Min(dl, dr), math.Min(dt, db))
 		case ExtentFarthestSide:
 			rx = math.Max(math.Max(dl, dr), math.Max(dt, db))
+		case ExtentClosestCorner:
+			rx = near
+		case ExtentFarthestCorner:
+			rx = far
 		default:
 			rx = c.Args[0].Resolve(basis)
 		}
@@ -1032,4 +1076,12 @@ func svgRootBackground(tag string) (string, bool) {
 		}
 	}
 	return col, true
+}
+
+// marginPx is the margin on one side when it is a length in px, else 0.
+func marginPx(st *Style, e Edge) float64 {
+	if l := st.Margin[e]; l.Kind == LengthPx {
+		return l.Px
+	}
+	return 0
 }

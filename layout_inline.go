@@ -499,7 +499,7 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 	if len(ps) == 0 {
 		return pa
 	}
-	c.ts.bidi.Resolve(ps, dir)
+	c.ts.bidi.Resolve(uprightBidiText(pa, ps), dir)
 	pa.levels = append(pa.levels[:0], c.ts.bidi.Levels()...)
 	// Characters rule X9 removes (joiners, soft hyphens, other format
 	// controls) have no level of their own; they take the level of the

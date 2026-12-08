@@ -440,7 +440,12 @@ func (q *painter) svgClipPath(id string, box Rect) (svgClip, bool) {
 func svgShapePath(t *Tree, n NodeID) string {
 	num := func(name string) float64 {
 		v, _ := t.Attr(n, name)
-		f, err := strconv.ParseFloat(trimSpace(v), 64)
+		v = trimSpace(v)
+		// A length in px is the same number of user units (SVG 2 section 4.2).
+		if len(v) > 2 && asciiLower(v[len(v)-2:]) == "px" {
+			v = v[:len(v)-2]
+		}
+		f, err := strconv.ParseFloat(v, 64)
 		if err != nil {
 			return 0
 		}

@@ -230,3 +230,29 @@ func pageFor(tb testing.TB, html string) *onerender.Page {
 	p.Layout()
 	return p
 }
+
+// A translucent element with a backdrop filter shows the filtered backdrop at
+// its opacity: inverting white at one half over green gives the mean of the
+// two.
+func TestBackdropFilterUnderGroupOpacity(t *testing.T) {
+	l := onerender.NewDisplayList()
+	l.FillRect(1, onerender.Rect{W: 20, H: 20}, onerender.SolidPaint(onerender.Color{G: 0.5, A: 1}))
+	l.SetNode(7)
+	l.PushGroup(2, 0.5, onerender.BlendNormal)
+	if err := l.DrawBackdropFilter(3, onerender.Rect{X: 5, Y: 5, W: 10, H: 10}, onerender.Radii{}, []onerender.FilterOp{{Kind: onerender.FilterInvert, A: 1}}); err != nil {
+		t.Fatal(err)
+	}
+	l.PopGroup()
+	img, err := raster.Render(l, 20, 20, raster.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// inverted green (255,127,255) at half over green (0,127,0)
+	in, out := px(img, 10, 10), px(img, 2, 2)
+	if in.R < 120 || in.R > 135 || in.B < 120 || in.B > 135 || in.G < 120 || in.G > 135 {
+		t.Errorf("inside = %v, want about (128,128,128)", in)
+	}
+	if out != (color.NRGBA{0, 127, 0, 255}) && (out.G < 126 || out.G > 128 || out.R != 0 || out.B != 0) {
+		t.Errorf("outside = %v, want the green kept", out)
+	}
+}
