@@ -54,10 +54,11 @@ func (t *Tree) SetPseudo(owner NodeID, which Pseudo, style *Style) {
 		return
 	}
 	if cur != NoNode && t.valid(cur) {
+		t.nodes[cur].raw = style
 		t.SetStyle(cur, style)
 		return
 	}
-	id := t.alloc(node{kind: NodeElement, tag: pseudoTags[which], style: style, pseudo: which, owner: owner})
+	id := t.alloc(node{kind: NodeElement, tag: pseudoTags[which], style: style, raw: style, pseudo: which, owner: owner})
 	// alloc may have grown the node slice, so the slot is looked up again.
 	*t.pseudoSlot(owner, which) = id
 	switch which {
@@ -143,4 +144,65 @@ func (t *Tree) wantWithPseudos(owner NodeID, kids []NodeID) []NodeID {
 		out = append(out, n.pa)
 	}
 	return out
+}
+
+// propagatedForRootPseudo gives a pseudo-element of the root element the
+// principal writing mode its parent is laid out in, where the style inherited
+// the root's own: the root takes the mode of its body child, and inline content
+// beside the body is set in it as well (CSS Writing Modes 4 section 8;
+// observed in browsers). A mode the pseudo-element declared itself differs
+// from the root's and stays.
+func (t *Tree) propagatedForRootPseudo(st *Style) *Style {
+	if st.Display != DisplayInline {
+		return st // a block keeps the mode it inherited and is its own frame
+	}
+	rs := t.nodes[t.root].style
+	if rs == nil {
+		return st
+	}
+	const stops = ContainSize | ContainLayout | ContainPaint | ContainStyle
+	if rs.Contain&stops != 0 {
+		return st
+	}
+	var bs *Style
+	for c := t.FirstChild(t.root); c != NoNode; c = t.NextSibling(c) {
+		if t.Kind(c) == NodeElement && t.Tag(c) == "body" {
+			bs = t.nodes[c].style
+			break
+		}
+	}
+	if bs == nil || bs.Contain&stops != 0 {
+		return st
+	}
+	c := *st
+	if st.WritingMode == rs.WritingMode {
+		c.WritingMode = bs.WritingMode
+	}
+	if st.Direction == rs.Direction {
+		c.Direction = bs.Direction
+	}
+	if st.TextOrientation == rs.TextOrientation {
+		c.TextOrientation = bs.TextOrientation
+		if st.CascadedTextOrientation != st.TextOrientation && bs.TextOrientation != TextOrientationSideways {
+			// The sideways mode overrode what the style cascaded.
+			c.TextOrientation = st.CascadedTextOrientation
+		}
+	}
+	if c.WritingMode == st.WritingMode && c.Direction == st.Direction && c.TextOrientation == st.TextOrientation {
+		return st
+	}
+	return &c
+}
+
+// refreshRootPseudos sets the generated content of the root element in the
+// principal writing mode again, after the root or the body changed.
+func (t *Tree) refreshRootPseudos() {
+	if !t.valid(t.root) {
+		return
+	}
+	for _, id := range [2]NodeID{t.nodes[t.root].pb, t.nodes[t.root].pa} {
+		if id != NoNode && t.valid(id) && t.nodes[id].raw != nil {
+			t.SetStyle(id, t.propagatedForRootPseudo(t.nodes[id].raw))
+		}
+	}
 }

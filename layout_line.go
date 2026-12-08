@@ -615,7 +615,7 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		p.off = parentOff
 		switch bst.VerticalAlign.Kind {
 		case VerticalAlignBaseline:
-			if (c.frame == WritingModeVerticalRl || c.frame == WritingModeVerticalLr) && bst.TextOrientation != TextOrientationSideways {
+			if c.centralDominant(bst) {
 				// The dominant baseline of a vertical line is central: boxes
 				// of another font size line up by their centres, not by their
 				// alphabetic baselines (Writing Modes 4 section 4.1).
@@ -633,6 +633,17 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 			p.off = parentOff + pm.descent - p.d
 		case VerticalAlignMiddle:
 			p.off = parentOff - pxh/2 - (p.d-p.a)/2
+			if c.centralDominant(bst) {
+				raise := pxh / 2
+				if c.frame.flow() == flowVLR {
+					raise = -raise // the over side is the frame's block end
+				}
+				// The box's midpoint is its central baseline, which is lined up
+				// with the parent's as for baseline alignment and then raised half
+				// an x-height of the parent (CSS Inline 3 section 4.2, Writing
+				// Modes 4 section 4.1).
+				p.off = parentOff + ((p.m.ascent-p.m.descent)-(pm.ascent-pm.descent))/2 - raise
+			}
 		case VerticalAlignBaselineMiddle:
 			p.off = parentOff - (p.d-p.a)/2
 		case VerticalAlignLength:
@@ -716,6 +727,12 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 			baseOff = parentOff + pm.descent - (it.ah - abase)
 		case VerticalAlignMiddle:
 			baseOff = parentOff - pxh/2 - it.ah/2 + abase
+			if it.central {
+				baseOff = parentOff - pxh/2
+				if c.frame.flow() == flowVLR {
+					baseOff = parentOff + pxh/2
+				}
+			}
 		case VerticalAlignBaselineMiddle:
 			baseOff = parentOff - it.ah/2 + abase
 		case VerticalAlignLength:
@@ -1664,4 +1681,11 @@ func endsWithEllipsis(A []atom) bool {
 		}
 	}
 	return false
+}
+
+// centralDominant reports whether the line the box sits in has the central
+// baseline as its dominant one: vertical lines of text that is not set
+// sideways (Writing Modes 4 section 4.1).
+func (c *layoutCtx) centralDominant(st *Style) bool {
+	return (c.frame == WritingModeVerticalRl || c.frame == WritingModeVerticalLr) && st.TextOrientation != TextOrientationSideways
 }

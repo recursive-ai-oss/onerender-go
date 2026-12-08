@@ -220,7 +220,7 @@ type areaTracks struct{ x0, x1, y0, y1 int }
 
 // tracks resolves the keywords against the writing modes of the containing
 // block and of the box.
-func (a areaSpec) tracks(cbMode WritingMode, cbDir Direction, own WritingMode, ownDir Direction) areaTracks {
+func (a areaSpec) tracks(cbMode WritingMode, cbDir Direction, own WritingMode, ownDir Direction, fr WritingMode) areaTracks {
 	t := areaTracks{0, 3, 0, 3}
 	for _, k := range a.k {
 		m, d := cbMode, cbDir
@@ -238,7 +238,23 @@ func (a areaSpec) tracks(cbMode WritingMode, cbDir Direction, own WritingMode, o
 			isX = !m.Vertical()
 		}
 		low := true
-		if !k.phys {
+		switch {
+		case fr.Vertical() && (k.axis == areaAxisX || k.axis == areaAxisY):
+			// A physical axis in a vertical frame: the frame's axes are the
+			// physical ones swapped, and the start side of the keyword is the
+			// left or top edge, which the frame names differently.
+			start := EdgeTop
+			if isX {
+				start = EdgeLeft
+			}
+			fe := frameEdge(fr, start)
+			isX = fe == EdgeLeft || fe == EdgeRight
+			if k.phys {
+				low = fe == EdgeTop || fe == EdgeLeft
+			} else {
+				low = axisLow(m, d, isX)
+			}
+		case !k.phys:
 			low = axisLow(m, d, isX)
 		}
 		lo, hi := 0, 3

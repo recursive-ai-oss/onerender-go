@@ -25,8 +25,12 @@ type anchorEnv struct {
 	cbFrag *Fragment
 	cbMode WritingMode
 	cbDir  Direction
-	idx    *anchorIndex
-	u      unitCtx
+	// fr is the logical frame the layout runs in; the box's own writing mode
+	// reads as horizontal in it when it has the frame's flow (ownMode).
+	fr      WritingMode
+	ownMode WritingMode
+	idx     *anchorIndex
+	u       unitCtx
 	// cb is the containing block anchor() offsets are measured from: the
 	// area of position-area when there is one.
 	cb Rect
@@ -45,6 +49,85 @@ type anchorEnv struct {
 	// scrollX and scrollY are the scroll safety sides of the containing
 	// block, per axis.
 	scrollX, scrollY uint8
+}
+
+// frameEdge maps a physical edge to the edge of the logical frame fr the
+// layout runs in (CSS Writing Modes 4 section 6.2): in a vertical frame the
+// boxes and the anchor rectangles are in frame coordinates, so physical
+// sides and axes named by the style are renamed to the frame's.
+func frameEdge(fr WritingMode, ed Edge) Edge {
+	if !fr.Vertical() {
+		return ed
+	}
+	le := &logicalEdge[fr.flow()]
+	for i := range le {
+		if le[i] == ed {
+			return Edge(i)
+		}
+	}
+	return ed
+}
+
+// frameProp is frameEdge for the properties of a position option: insets and
+// margins follow their edge, and the sizes swap axes.
+func frameProp(fr WritingMode, p anchorProp) anchorProp {
+	if !fr.Vertical() {
+		return p
+	}
+	switch {
+	case p <= apLeft:
+		return anchorProp(frameEdge(fr, Edge(p)))
+	case p >= apMarginT && p <= apMarginL:
+		return apMarginT + anchorProp(frameEdge(fr, Edge(p-apMarginT)))
+	case p >= apWidth && p <= apMaxH:
+		return apWidth + (p - apWidth) ^ 1
+	}
+	return p
+}
+
+// frameRaw renames the physical keywords of the anchor functions in a value
+// to the frame's: the sides of anchor() and width and height in anchor-size().
+func frameRaw(raw string, fr WritingMode) string {
+	if !fr.Vertical() {
+		return raw
+	}
+	var out strings.Builder
+	pos := 0
+	for n := 0; n < 64; n++ {
+		_, open, size, ok := anchorFnAt(raw, pos)
+		if !ok {
+			break
+		}
+		end := anchorParenEnd(raw, open)
+		if end < 0 {
+			break
+		}
+		out.WriteString(raw[pos:open])
+		args := raw[open:end]
+		first, rest := args, ""
+		if i := strings.IndexByte(args, ','); i >= 0 {
+			first, rest = args[:i], args[i:]
+		}
+		ws := splitTokens(strings.TrimSpace(first))
+		for i, w := range ws {
+			lw := asciiLower(w)
+			switch {
+			case isDashedIdent(w):
+			case size && lw == "width":
+				ws[i] = "height"
+			case size && lw == "height":
+				ws[i] = "width"
+			case !size && isSide(lw):
+				ws[i] = edgeSide[frameEdge(fr, sideEdge[lw])]
+			}
+		}
+		out.WriteString(strings.Join(ws, " "))
+		out.WriteString(rest)
+		out.WriteString(")")
+		pos = end + 1
+	}
+	out.WriteString(raw[pos:])
+	return out.String()
 }
 
 // lookup finds the target anchor element of a name and returns its box.
@@ -239,9 +322,9 @@ func (e *anchorEnv) sizeOf(prop anchorProp, kw string, t *anchorRect) (float64, 
 	case "inline":
 		horiz = !e.cbMode.Vertical()
 	case "self-block":
-		horiz = e.own.WritingMode.Vertical()
+		horiz = e.ownMode.Vertical()
 	case "self-inline":
-		horiz = !e.own.WritingMode.Vertical()
+		horiz = !e.ownMode.Vertical()
 	default:
 		return 0, false
 	}
@@ -299,7 +382,7 @@ func (e *anchorEnv) sideOf(edge Edge, kw string, t *anchorRect) (float64, bool) 
 			c = a0
 		}
 	case "self-start", "self-end":
-		low := axisLow(e.own.WritingMode, e.own.Direction, isX) == (kw == "self-start")
+		low := axisLow(e.ownMode, e.own.Direction, isX) == (kw == "self-start")
 		c = a1
 		if low {
 			c = a0
