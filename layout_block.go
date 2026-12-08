@@ -1351,7 +1351,7 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 		// With line-height: normal the lines already hold the content areas
 		// of every font the text used, which may be taller than the first's.
 		m := c.metricsFor(st)
-		if ca := m.ascent + m.descent; math.Abs(boxFrag.H-ca) > 0.01 && e.bpV() == 0 && !(st.Display == DisplayRuby && st.LineHeightNormal && boxFrag.H > ca) {
+		if ca := m.ascent + m.descent; math.Abs(boxFrag.H-ca) > 0.01 && e.bpV() == 0 && !holdsAtomicInline(boxFrag) && !(st.Display == DisplayRuby && st.LineHeightNormal && boxFrag.H > ca) {
 			// Half-leading rounds down (22px content area in a 23px line
 			// starts at the line's top).
 			hl := math.Floor((boxFrag.H - ca) / 2)
@@ -2096,7 +2096,18 @@ func (c *layoutCtx) layoutFloat(b *Box, in floatIn) *Fragment {
 	if b.initialLetter {
 		in.bfc.hasLastTop = false
 	}
-	x, py := in.bfc.place(st.Float, mw, mh, y, in.cbL, in.cbR)
+	anchor := c.parFloats[b]
+	var x, py float64
+	if anchor != nil {
+		// A float that flows apart from the content stacks only with the
+		// floats of its own group, which start the column it is pushed to.
+		if anchor == b || in.bfc.aside == nil {
+			in.bfc.aside = &bfcState{}
+		}
+		x, py = in.bfc.aside.place(st.Float, mw, mh, y, in.cbL, in.cbR)
+	} else {
+		x, py = in.bfc.place(st.Float, mw, mh, y, in.cbL, in.cbR)
+	}
 	rec := floatRec{side: st.Float, x0: x, x1: x + mw, y0: py, y1: py + mh, initial: b.initialLetter}
 	if st.ShapeOutside != "" && in.bfc.shapeSegs < maxBFCShapeSegments {
 		// CSS Shapes 1 section 6.1: line boxes wrap by the float area.
@@ -2104,7 +2115,9 @@ func (c *layoutCtx) layoutFloat(b *Box, in floatIn) *Fragment {
 			rec.shape = sh
 		}
 	}
-	if !c.parFloats[b] {
+	if anchor != nil {
+		in.bfc.aside.add(rec)
+	} else {
 		in.bfc.add(rec)
 	}
 	if b.initialLetter {
@@ -2332,6 +2345,12 @@ func (c *layoutCtx) placeRubyColumn(f *Fragment) float64 {
 	if bm := c.metricsFor(f.Children[nOver].Box.Style); f.Children[nOver].Box != nil {
 		overlap = math.Max(1, math.Round(bm.ascent-0.8*f.Children[nOver].Box.Style.FontSize))
 	}
+	for _, k := range f.Children[:nOver] {
+		if holdsAtomicInline(k) {
+			// An annotation made of boxes sits right on top of the base.
+			overlap = 0
+		}
+	}
 	cur := f.Children[nOver].absY + overlap
 	for i := nOver - 1; i >= 0; i-- {
 		cur -= f.Children[i].H
@@ -2345,7 +2364,7 @@ func (c *layoutCtx) placeRubyColumn(f *Fragment) float64 {
 		// 40px ones, 44px high).
 		free := 0.0
 		for _, k := range f.Children[:nOver] {
-			if d := k.H - k.Box.Style.FontSize; d > 1 {
+			if d := k.H - k.Box.Style.FontSize; d > 1 && !holdsAtomicInline(k) {
 				free += d + 2
 			}
 		}
@@ -2454,4 +2473,22 @@ func (c *layoutCtx) sizeContainedListbox(b *Box) bool {
 	}
 	cc := c.p.control(b.Node)
 	return cc != nil && cc.kind == ckSelectList
+}
+
+// holdsAtomicInline reports whether a line of f holds an atomic inline-level
+// box such as an inline-block: the box then is as tall as its lines, which
+// those boxes make taller than the font's content area (CSS Ruby 1 section
+// 3.1).
+func holdsAtomicInline(f *Fragment) bool {
+	for _, l := range f.Children {
+		if l.Kind != FragLine {
+			continue
+		}
+		for _, k := range l.Children {
+			if k.Kind == FragBox && k.Box != nil && k.Box.Atomic && !k.Box.rubyCol && k.Box.Style.Display != DisplayRuby && k.H > 0 {
+				return true
+			}
+		}
+	}
+	return false
 }

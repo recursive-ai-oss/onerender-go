@@ -700,33 +700,41 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 			// there, and the float starts the next column (CSS Fragmentation 3
 			// section 3.2).
 			if mayRetry {
-				var add []*Box
+				var add []floatSpan
 				for k := 0; k+1 < len(cuts); k++ {
 					if !cuts[k].Pushed {
 						continue
 					}
 					// Floats that start the same column go together: if the content
 					// after them has to clear one, none flows apart.
-					var group []*Box
+					// The floats that follow in the column they are pushed to stay
+					// behind the first: a float is never placed above an earlier one
+					// (CSS 2.2 section 9.5.1 rule 5).
+					var group []floatSpan
 					ok := true
 					for _, f := range fr.floats {
-						if f.box == nil || math.Abs(f.top-cuts[k].End) >= fragEps {
+						if f.box == nil || f.top < cuts[k].End-fragEps || f.top >= cuts[k].End+heightOf(k+1)-fragEps && math.Abs(f.top-cuts[k].End) >= fragEps {
 							continue
 						}
-						group = append(group, f.box)
-						ok = ok && !f.held && fr.flowEnd > f.top+fragEps && !c.parFloats[f.box] && !clearsAfter(fr.clearTops, f.top, f.box.Style.Float)
+						if len(group) > 0 {
+							f.anchor = group[0].box
+						} else {
+							f.anchor = f.box
+						}
+						group = append(group, f)
+						ok = ok && !f.held && fr.flowEnd > f.top+fragEps && c.parFloats[f.box] == nil && !clearsAfter(fr.clearTops, f.top, f.box.Style.Float)
 					}
 					if ok {
 						add = append(add, group...)
 					}
 				}
 				if len(add) > 0 {
-					m := make(map[*Box]bool, len(c.parFloats)+len(add))
-					for k := range c.parFloats {
-						m[k] = true
+					m := make(map[*Box]*Box, len(c.parFloats)+len(add))
+					for k, a := range c.parFloats {
+						m[k] = a
 					}
 					for _, k := range add {
-						m[k] = true
+						m[k.box] = k.anchor
 					}
 					c.parFloats = m
 					res.retry = true
@@ -734,9 +742,18 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 				}
 			}
 			for _, pf := range fr.par {
+				// The floats of a group keep their offsets from its first float,
+				// which starts the column.
+				at, off := pf.top, 0.0
+				for _, a := range fr.par {
+					if a.box == pf.anchor {
+						at, off = a.top, pf.top-a.top
+						break
+					}
+				}
 				j := 0
 				for k := range cuts {
-					if cuts[k].Start <= pf.top+fragEps {
+					if cuts[k].Start <= at+fragEps {
 						j = k
 					}
 				}
@@ -751,7 +768,7 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 					if moved == nil {
 						moved = make(map[*Box]float64)
 					}
-					moved[pf.box] = cuts[j+1].Start
+					moved[pf.box] = cuts[j+1].Start + off
 				}
 			}
 		}
