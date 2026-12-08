@@ -317,7 +317,10 @@ func TestDetailsWithoutSummaryPaintsDefaultSummary(t *testing.T) {
 // for a closed details element and open for an open one.
 func TestDefaultSummaryPaintsDisclosureMarker(t *testing.T) {
 	for _, c := range []struct{ attr string }{{""}, {" open"}} {
-		p := newTestPage(t, `<body style="margin:0"><details`+c.attr+`>`, 400, 300)
+		p := newTestPage(t, `<body style="margin:0"><details id=d`+c.attr+`>`, 400, 300)
+		if r := rectOf(t, p, "d"); r.X != 0 || r.W != 400 {
+			t.Errorf("details%s: marker moved the box to %v", c.attr, r)
+		}
 		l := &DisplayList{}
 		if err := p.Paint(l, PaintOptions{}); err != nil {
 			t.Fatal(err)

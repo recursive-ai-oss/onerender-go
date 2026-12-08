@@ -20,8 +20,8 @@ func (q *painter) paintMarkerShape(f *Fragment, x, y float64) {
 		return
 	}
 	// The default summary of a details element has no ::marker node: its
-	// marker box is the one its anonymous item holds.
-	if it := f.parent.Box; it == nil || !it.Anonymous || it.marker != f.Box {
+	// marker box says what it is.
+	if !f.Box.summaryMarker {
 		owner, which := t.PseudoOf(f.Node)
 		if which != PseudoMarker || f.Node != t.PseudoNode(owner, PseudoMarker) {
 			return
