@@ -318,7 +318,7 @@ func (c *layoutCtx) emphasisOutside(st *Style, under bool) float64 {
 // the font's content area, over it or under it (CSS Text Decoration 3
 // section 3.2). textColor is the colour the text itself is drawn in, which
 // marks without a colour of their own take.
-func (q *painter) paintEmphasis(op *paintOp, base float64, met fontMetrics, textColor Color) {
+func (q *painter) paintEmphasis(op *paintOp, base float64, met fontMetrics, textColor Color, keepLo, keepHi float64) {
 	f := op.f
 	st := f.Box.Style
 	e := &st.Emph
@@ -367,10 +367,13 @@ func (q *painter) paintEmphasis(op *paintOp, base float64, met fontMetrics, text
 			if r.OffsetX != nil {
 				at += r.OffsetX[i]
 			}
+			// Characters that text-overflow cut away carry no marks, and the
+			// string that replaces them none either.
+			cut := x < keepLo-1e-6 || x+w > keepHi+1e-6
 			x += w
 			c := r.Clusters[i]
 			i = j
-			if w <= 0 || c < 0 || c >= len(f.Text) || !canTakeEmphasis(f.Text[c:], e.Skip) {
+			if cut || w <= 0 || c < 0 || c >= len(f.Text) || !canTakeEmphasis(f.Text[c:], e.Skip) {
 				continue
 			}
 			xs, cl := q.pool.glyphBufs(len(mr.Glyphs))

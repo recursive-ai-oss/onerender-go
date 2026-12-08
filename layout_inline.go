@@ -556,7 +556,14 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 				// A <wbr> still breaks text that collapses its white space and
 				// does not wrap; where spaces are preserved too (pre) the line
 				// has no break opportunity at all.
-				for o := it.s + 1; o <= it.e && o < len(pa.brk); o++ {
+				// The start of text that follows bidi controls (an inline box with
+				// a direction of its own) is cleared too: the opportunity before
+				// the controls was carried to it.
+				lo := it.s + 1
+				if it.s >= 3 && isBidiControl(pa.ps, it.s-3) {
+					lo = it.s
+				}
+				for o := lo; o <= it.e && o < len(pa.brk); o++ {
 					pa.brk[o] &^= 1
 				}
 			}

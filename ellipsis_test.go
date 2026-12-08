@@ -121,3 +121,19 @@ func TestClipMarginScrollableOverflow(t *testing.T) {
 		t.Errorf("scroller without a clip margin: %+v, want no overflow", m)
 	}
 }
+
+// Preserved white space does not wrap before an inline box that sets its own
+// direction, and the string replaces the end of the line (CSS Text 3 section
+// 5.1; CSS Overflow 4 section 3.3).
+func TestEllipsisNoWrapBeforeBidiOverride(t *testing.T) {
+	_, l := paintPage(t, `<body style="margin:0"><div style="font-family:monospace;width:10ch;overflow:hidden;text-overflow:ellipsis;white-space:pre">123456 <bdo dir=rtl>ABCDEF</bdo></div>`)
+	texts, boxes := glyphRunTexts(l)
+	if len(texts) != 3 || texts[2] != "\u2026" {
+		t.Fatalf("runs %q, want the text, the cut bdo text and the ellipsis", texts)
+	}
+	for _, b := range boxes {
+		if b.Y != boxes[0].Y {
+			t.Errorf("a run is on another line: %v", boxes)
+		}
+	}
+}
