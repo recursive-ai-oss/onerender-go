@@ -600,6 +600,9 @@ type Style struct {
 	ListStylePosition ListStylePosition
 	ListStyleType     string
 	Isolation         bool
+	// RunIn marks an inline-level box with display: run-in, which merges into
+	// the block that follows it (CSS Display 3 section 5). Display holds inline.
+	RunIn bool
 	// SVGOverflowShown is set on an svg element whose author style says
 	// overflow: visible; without one the element clips to its viewport
 	// (SVG 2 section 8.8.2), which the cascade's sheet does not state. It is

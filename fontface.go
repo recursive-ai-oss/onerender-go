@@ -85,7 +85,7 @@ func (p *Page) collectFontFaces() {
 					if cstyles.by == nil {
 						cstyles.by = map[string]*userCounterStyle{}
 					}
-					cstyles.by[name] = u
+					cstyles.by[canonicalCounterName(name)] = u
 					sig.WriteString(base + sel)
 					for d := range r.Declarations() {
 						sig.WriteString(d.Name + ":" + d.Value + ";")

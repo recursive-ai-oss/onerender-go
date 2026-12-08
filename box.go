@@ -26,6 +26,9 @@ const (
 // read-only for callers: the engine does not detect a write. A *Box is valid
 // until the next [Page.Layout] or [Page.Update].
 type Box struct {
+	// runIns are the run-in boxes merged into this block when its children
+	// were last built.
+	runIns []NodeID
 	// rubyCol marks the anonymous inline-block that holds one base and its
 	// annotations inside a ruby container.
 	rubyCol bool
@@ -475,7 +478,16 @@ func (p *Page) queueRebuild(b *Box) {
 // holds the boxes of node id.
 func (p *Page) rebuildOwner(id NodeID) {
 	t := p.tree
-	for a := t.nodes[id].parent; a != NoNode; a = t.nodes[a].parent {
+	for a := id; a != NoNode; a = t.nodes[a].parent {
+		if h, ok := p.runInHostOf[a]; ok && p.boxOf[a] == nil {
+			// A run-in box lives in the block it merged into.
+			if b := p.boxOf[h]; b != nil && b.Kind == BoxBlock {
+				p.queueRebuild(b)
+			}
+		}
+		if a == id {
+			continue
+		}
 		if b := p.boxOf[a]; b != nil && b.Kind == BoxBlock {
 			p.queueRebuild(b)
 			return
@@ -642,6 +654,10 @@ func (p *Page) buildChildren(a *Box) {
 		cur NodeID
 		// kind: 0 contents/transparent, 1 inline element
 		inline bool
+		// list, when isList, holds run-in boxes merged into this container,
+		// taken one by one as if they were its first children.
+		list   []NodeID
+		isList bool
 	}
 	var stack []frame
 	stack = append(stack, frame{id: a.Node, cur: NoNode})
@@ -691,9 +707,37 @@ func (p *Page) buildChildren(a *Box) {
 	count := 0
 	flexParent := a.Style != nil && a.Style.IsFlexContainer()
 
+	// Run-in boxes that merge into this block come first, after its marker.
+	var runIns []NodeID
+	if p.runInSeen && a.Style != nil && a.Node != NoNode && p.runInHost(a.Node) {
+		runIns = p.pendingRunIns(a.Node)
+		if len(runIns) > 0 && p.runInTarget(stack[0].cur) != NoNode {
+			// The first content is a block of its own: the run-ins go on into it.
+			runIns = nil
+		}
+	}
+
 	for len(stack) > 0 {
 		f := &stack[len(stack)-1]
-		if f.cur == NoNode {
+		if len(runIns) > 0 && len(stack) == 1 && (f.cur == NoNode || t.nodes[f.cur].pseudo != PseudoMarker) {
+			stack = append(stack, frame{id: a.Node, cur: NoNode, list: runIns, isList: true})
+			runIns = nil
+			continue
+		}
+		var cid NodeID
+		switch {
+		case f.isList:
+			if len(f.list) == 0 {
+				stack = stack[:len(stack)-1]
+				continue
+			}
+			cid = f.list[0]
+			f.list = f.list[1:]
+			if p.runInHostOf == nil {
+				p.runInHostOf = map[NodeID]NodeID{}
+			}
+			p.runInHostOf[cid] = a.Node
+		case f.cur == NoNode:
 			endAnon()
 			if f.inline {
 				open = open[:len(open)-1]
@@ -701,10 +745,11 @@ func (p *Page) buildChildren(a *Box) {
 			}
 			stack = stack[:len(stack)-1]
 			continue
+		default:
+			cid = f.cur
+			f.cur = t.nodes[cid].next
 		}
-		cid := f.cur
 		cn := &t.nodes[cid]
-		f.cur = cn.next
 		if p.hiddenByDetails(f.id, cid) {
 			continue
 		}
@@ -767,6 +812,19 @@ func (p *Page) buildChildren(a *Box) {
 			}
 			continue
 		}
+		if st.RunIn {
+			p.runInSeen = true
+			if !f.isList && f.id == a.Node && len(open) == 0 && p.isRunIn(cid) {
+				if p.runInTarget(cn.next) != NoNode {
+					// It merges into the block that follows (section 5): that
+					// block's own build puts it first.
+					p.dropBoxes(cid)
+					continue
+				}
+				// Otherwise it starts an anonymous block of its own.
+				flush()
+			}
+		}
 		kind, atomic, oof := kindFor(st)
 		if flexParent {
 			if cn.tag == "br" && (st.Display == DisplayInline || st.Display == DisplayBlock) {
@@ -823,6 +881,14 @@ func (p *Page) buildChildren(a *Box) {
 		}
 		b.Continuation = false
 		b.Parent = nil
+		if p.runInSeen && kind == BoxBlock && !atomic && !oof && p.runInHost(cid) {
+			// The run-in boxes that merge into a block are part of its
+			// children: a change in them makes it build them again.
+			if pr := p.pendingRunIns(cid); !sameNodeIDs(pr, b.runIns) {
+				b.runIns = pr
+				p.queueRebuild(b)
+			}
+		}
 		blockLevel := !atomic && kind != BoxInline && kind != BoxBreak && !oof && b.Kind != BoxReplaced ||
 			!atomic && !oof && b.Kind == BoxReplaced && st.IsBlockLevel() || flexParent
 		b.around = nil
@@ -1046,4 +1112,16 @@ func emptyRubyBase(a *Box) *Box {
 	t := &Box{Kind: BoxText, Style: anonStyle(a.Style, DisplayInline), Text: "\u200b", Parent: b}
 	b.Children = []*Box{t}
 	return b
+}
+
+func sameNodeIDs(a, b []NodeID) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
 }

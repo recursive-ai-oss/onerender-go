@@ -18,6 +18,9 @@ func parseComputed(st *Style, cs *onehtml.ComputedStyle, dpr float64) {
 // caller can substitute some of them (animated values).
 func parseComputedWith(st *Style, cs *onehtml.ComputedStyle, get func(string) string, dpr float64) {
 	st.Display = parseDisplay(get("display"))
+	if isRunInDisplay(get("display")) {
+		st.RunIn = true
+	}
 	parseLineClamp(st, get)
 	st.Position = Position(enumIndex(get("position"), "static", "relative", "absolute", "fixed", "sticky", "-webkit-sticky"))
 	if st.Position == 5 {
@@ -349,6 +352,19 @@ func originLength(s string, axis int) Length {
 		return PercentLength(50)
 	}
 	return lengthOr(s, PercentLength(50))
+}
+
+// isRunInDisplay reports whether a display value is run-in, with or without
+// the flow keyword (CSS Display 3 section 2.1).
+func isRunInDisplay(s string) bool {
+	f := strings.Fields(asciiLower(s))
+	switch len(f) {
+	case 1:
+		return f[0] == "run-in"
+	case 2:
+		return f[0] == "run-in" && f[1] == "flow" || f[0] == "flow" && f[1] == "run-in"
+	}
+	return false
 }
 
 func parseDisplay(s string) Display {

@@ -53,6 +53,7 @@ func (p *Page) resolveGenerated() {
 	// subtree do not find them and make fresh counters instead (CSS
 	// Containment 2 section 4).
 	p.genBarrier = 0
+	p.genScanBudget = 1 << 22
 	defer func() { p.genBarrier = 0 }()
 	maxDepth := p.limits.MaxBoxDepth
 	stack := make([]genFrame, 0, 32)
@@ -64,7 +65,12 @@ func (p *Page) resolveGenerated() {
 		if st == nil || st.Display == DisplayNone {
 			return false
 		}
+		// An element with display: contents makes no box, so counters its
+		// children create belong to the nearest ancestor that does.
 		parent := n.parent
+		for k := 0; k < maxDepth && parent != NoNode && t.nodes[parent].style != nil && t.nodes[parent].style.Display == DisplayContents; k++ {
+			parent = t.nodes[parent].parent
+		}
 		if n.pseudo == PseudoNone {
 			p.syncMarker(id)
 			if n.tag == "img" {
@@ -101,7 +107,9 @@ func (p *Page) resolveGenerated() {
 			if f.contained {
 				p.genBarrier, quoteDepth = f.savedBarrier, f.savedQuote
 			}
-			insts = insts[:f.ownEnd]
+			if t.nodes[f.id].style.Display != DisplayContents {
+				insts = insts[:f.ownEnd]
+			}
 			insts = dropShadowedCounters(insts, f.base, p.genBarrier)
 			stack = stack[:len(stack)-1]
 			continue
@@ -177,7 +185,7 @@ func (p *Page) applyCounters(insts []counterInst, id NodeID, st *Style, parent N
 	resets := parseCounterOps(st.CounterReset)
 	if n.pseudo == PseudoNone && n.tag == "ol" {
 		for i := range resets {
-			if resets[i].name == "list-item" {
+			if resets[i].name == "list-item" && !resets[i].reversed {
 				resets[i] = p.olReset(id)
 			}
 		}
@@ -191,6 +199,8 @@ func (p *Page) applyCounters(insts []counterInst, id NodeID, st *Style, parent N
 		v := 0
 		if r.hasVal {
 			v = r.val
+		} else if r.reversed {
+			v = p.reversedStart(id, r.name)
 		}
 		insts = counterReset(insts, r.name, v, parent, r.reversed, p.genBarrier)
 	}
@@ -211,7 +221,7 @@ func (p *Page) applyCounters(insts []counterInst, id NodeID, st *Style, parent N
 				by = -1
 			}
 		}
-		insts[i].val = clampInt(insts[i].val + by)
+		insts[i].val = addCounter(insts[i].val, by)
 	}
 	if isItem && !itemIncd {
 		i := counterFindFrom(insts, "list-item", p.genBarrier)
@@ -223,7 +233,7 @@ func (p *Page) applyCounters(insts []counterInst, id NodeID, st *Style, parent N
 		if insts[i].reversed {
 			by = -1
 		}
-		insts[i].val = clampInt(insts[i].val + by)
+		insts[i].val = addCounter(insts[i].val, by)
 	}
 	for _, s := range sets {
 		i := counterFindFrom(insts, s.name, p.genBarrier)
@@ -265,14 +275,9 @@ func (p *Page) olReset(id NodeID) counterOp {
 		return counterOp{name: "list-item", val: start - 1, hasVal: true}
 	}
 	if !hasStart {
-		count := 0
-		for c := t.nodes[id].first; c != NoNode; c = t.nodes[c].next {
-			cn := &t.nodes[c]
-			if cn.kind == NodeElement && cn.pseudo == PseudoNone && cn.tag == "li" {
-				count++
-			}
-		}
-		start = count
+		// No start: the counter has no initial value and is worked out from
+		// the items that follow (CSS Lists 3 section 4.4.2).
+		return counterOp{name: "list-item", reversed: true}
 	}
 	return counterOp{name: "list-item", val: start + 1, hasVal: true, reversed: true}
 }
@@ -610,4 +615,15 @@ func gradientMarkerStyle(parent *Style, grad string) *Style {
 		Clip: areaOf("border-box"), Origin: areaOf("padding-box"),
 	}}
 	return st
+}
+
+// addCounter adds an increment to a counter value. A sum outside the 32-bit
+// range leaves the value as it was rather than wrapping or saturating; browsers agree
+// on this, and the web-platform tests expect it.
+func addCounter(v, by int) int {
+	const lim = 1<<31 - 1
+	if s := v + by; s <= lim && s >= -lim {
+		return s
+	}
+	return v
 }
