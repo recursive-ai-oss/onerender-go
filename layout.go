@@ -27,6 +27,10 @@ type flowIn struct {
 	shrink      bool // size an auto width to fit its content
 	cbWIndef    bool // the containing block width is being measured (percentages act as auto)
 	forceNewBFC bool
+	// semiStretch marks a form control or gauge whose absolutely positioned
+	// box fills the space between its insets on an axis whose size is auto,
+	// as a block would (CSS Position 3 section 5.5).
+	semiStretch bool
 	// pctW is the width percentages resolve against when it differs from the
 	// room available (an absolutely positioned box between two offsets).
 	pctW   float64
@@ -185,6 +189,10 @@ type pendingPos struct {
 	// ap is set while an anchored box is placed in one of its position
 	// options.
 	ap *anchorPlace
+	// inl is the positioned inline box that is the containing block of the
+	// box when it sits inside an atomic inline that the inline box encloses;
+	// the box is placed once the lines holding that inline box are known.
+	inl *Box
 }
 
 // staticAlign positions a box inside a static-position rectangle of the
@@ -220,6 +228,11 @@ func (s staticAlign) offset(boxSize float64) float64 {
 
 type layoutCtx struct {
 	p *Page
+	// atomCB is the positioned inline box around the atomic inline being
+	// laid out, which absolutely positioned boxes inside it have as their
+	// containing block (CSS 2.2 section 10.1, item 4). A positioned block
+	// inside the atomic inline ends it.
+	atomCB *Box
 	// aidx indexes the anchors of the containing block whose positioned
 	// boxes are being placed.
 	aidx *anchorIndex

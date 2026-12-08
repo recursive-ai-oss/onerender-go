@@ -362,6 +362,8 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 	if cbForAbs {
 		c.pend = append(c.pend, nil)
 		c.pendFix = append(c.pendFix, isRoot || isFixedContainingBlock(st))
+		defer func(prev *Box) { c.atomCB = prev }(c.atomCB)
+		c.atomCB = nil
 	}
 
 	// Inline size.
@@ -1605,6 +1607,9 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 		inlineCBs := map[*Box]Rect{}
 		for _, d := range deferred {
 			pd := pendingPos{box: d.box, holder: boxFrag, relX: d.x - originX, relY: d.y - originY, fixed: d.fixed, rtl: d.rtl, sx: d.sx, sy: d.sy, grid: d.ga}
+			if !d.fixed {
+				pd.inl = c.atomCB
+			}
 			if d.cb != nil {
 				// The containing block is a positioned inline box: its
 				// fragments are all in this block's lines, so the box can
@@ -2367,20 +2372,28 @@ func (c *layoutCtx) layoutFloat(b *Box, in floatIn) *Fragment {
 // floated.
 func (c *layoutCtx) layoutReplacedBlock(b *Box, in flowIn) blockOut {
 	st := b.Style
-	e := resolveEdges(st, in.cbW)
+	// Percentages resolve against the containing block's width, which an
+	// absolutely positioned box's available width (between its insets) is not
+	// (CSS 2.2 section 10.3.8). A width that stretches fills that available
+	// width.
+	pw := in.cbW
+	if in.hasPct && st.Width.Kind != LengthStretch {
+		pw = in.pctW
+	}
+	e := resolveEdges(st, pw)
 	if in.mtrim&sideTop != 0 {
 		e.mt = 0
 	}
 	if in.mtrim&sideBottom != 0 {
 		e.mb = 0
 	}
-	cw, ch := c.replacedSize(b, &e, in.cbW, in.cbH, in.cbHDef)
+	cw, ch := c.replacedSize(b, &e, pw, in.cbH, in.cbHDef)
 	if in.cbCell && !in.cbHDef && st.Height.HasPercent() {
 		// Sized as auto for now; the cell lays out again at its final height
 		// (CSS Tables 3 section 3.10.2).
 		c.zeroPct++
 	}
-	if b.control {
+	if b.control || in.semiStretch {
 		// A grid stretches a form control in its area like a non-replaced
 		// box (CSS Grid 2 section 6.2, as browsers do for controls).
 		if in.hasFixedW {
