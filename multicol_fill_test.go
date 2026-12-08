@@ -35,10 +35,13 @@ func TestMulticolSpannerSharesBlockHeight(t *testing.T) {
 // Columns before a spanner are no taller than the container's height leaves
 // room for.
 func TestMulticolSpannerSegmentLimitedByHeight(t *testing.T) {
-	p := newTestPage(t, `<body style="margin:0"><div id=m style="width:200px;height:100px;columns:2;column-gap:0">`+
-		`<div id=a style="height:300px"></div><div id=s style="column-span:all;height:10px"></div></div></body>`, 400, 600)
-	if y := rectOf(t, p, "s").Y; !near(y, 100) {
-		t.Errorf("spanner y = %v, want 100", y)
+	p := newTestPage(t, `<body style="margin:0"><article id=m style="column-count:2;width:400px;height:200px;border:5px solid">`+
+		`<div id=a style="height:300%">a</div><div id=s style="column-span:all;height:25%">s</div><div style="height:100%">b</div></article></body>`, 800, 800)
+	// The columns before the spanner are as tall as the container is, so 600px
+	// of content fill three of them.
+	rs := p.Rects(byID(t, p, "a"))
+	if len(rs) != 3 || !near(rs[0].H, 200) {
+		t.Errorf("pieces of a = %v, want three columns 200px tall", rs)
 	}
 }
 
