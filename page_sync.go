@@ -201,7 +201,9 @@ func cs2copy(t *Style) *Style {
 
 // styleFrom applies the adjustments that follow the class template to st.
 func (p *Page) styleFrom(n onehtml.Node, cs *onehtml.ComputedStyle, parent NodeID, st *Style) *Style {
-	ps := p.parentStyle(parent)
+	realParent := p.parentStyle(parent)
+	// Inherited lengths are read unzoomed; the effective zoom applies at the end.
+	ps := realParent.unzoomed()
 	if a, ok := n.Attribute("lang"); ok {
 		st.Lang = trimSpace(a.Value())
 	} else if ps != nil {
@@ -331,6 +333,14 @@ func (p *Page) styleFrom(n onehtml.Node, cs *onehtml.ComputedStyle, parent NodeI
 		}
 	}
 	p.attachFirstStyles(st, n)
+	z := float64(zoomOf(cs.Get("zoom")) * realParent.effZoom())
+	applyZoom(st, z, p.opts.DevicePixelRatio)
+	if st.firstLine != nil {
+		applyZoom(st.firstLine, z, p.opts.DevicePixelRatio)
+	}
+	if st.firstLetter != nil {
+		applyZoom(st.firstLetter, z, p.opts.DevicePixelRatio)
+	}
 	if p.opts.NoUserAgentStyles && n.Is("head") {
 		// The document head makes no box even without the user-agent sheet
 		// (HTML Standard section 15.3.1, hidden elements).

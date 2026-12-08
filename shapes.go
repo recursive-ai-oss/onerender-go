@@ -297,15 +297,12 @@ func parseShapeOutside(st *Style, get, getPx func(string) string) {
 	}
 	if !containsByte(v, '#') && indexOf(v, "url(") < 0 {
 		v = trimSpace(getPx("shape-outside"))
-		if z := zoomFactor(get("zoom")); z != 1 {
-			v = scalePxLengths(v, z)
-		}
 	}
 	if _, ok := parseShapeValue(v); !ok {
 		return
 	}
 	st.ShapeOutside = v
-	if l, ok := ParseLength(trimSpace(scalePxLengths(getPx("shape-margin"), zoomFactor(get("zoom"))))); ok && l.IsLengthPercentage() {
+	if l, ok := ParseLength(trimSpace(getPx("shape-margin"))); ok && l.IsLengthPercentage() {
 		st.ShapeMargin = l
 	}
 	if f, ok := parseNumberText(get("shape-image-threshold")); ok {
@@ -313,24 +310,8 @@ func parseShapeOutside(st *Style, get, getPx func(string) string) {
 	}
 }
 
-// zoomFactor reads a zoom value: a positive number or a percentage. Anything
-// else, including normal, is 1.
-func zoomFactor(v string) float64 {
-	v = trimSpace(v)
-	if n := len(v); n > 1 && v[n-1] == '%' {
-		if f, ok := parseNumberText(v[:n-1]); ok && f > 0 {
-			return f / 100
-		}
-		return 1
-	}
-	if f, ok := parseNumberText(v); ok && f > 0 && f <= 1e4 {
-		return f
-	}
-	return 1
-}
-
 // scalePxLengths multiplies every px length in a serialized value by f, so a
-// shape follows the zoom of the element it belongs to (CSS Viewport zoom).
+// value follows the zoom of the element it belongs to (CSS Viewport zoom).
 func scalePxLengths(s string, f float64) string {
 	var b strings.Builder
 	for i := 0; i < len(s); {

@@ -657,6 +657,11 @@ func (q *painter) paintLayer(node NodeID, st *Style, g *boxGeom, ly *BgLayer, id
 			// An image-set() option of density d has d image pixels per CSS px.
 			nat.w, nat.h = nat.w/d, nat.h/d
 		}
+		if z := st.effZoom(); z != 1 {
+			// The natural size of an image is zoomed with its element (CSS
+			// Viewport zoom).
+			nat.w, nat.h = float64(nat.w*z), float64(nat.h*z)
+		}
 	}
 	tw, th := layerSize(ly, orgR, nat)
 	if !(tw > 0 && th > 0) {

@@ -491,6 +491,18 @@ func parsePx(s string) (float64, bool) {
 	return 0, false
 }
 
+// parsePxCalc is parsePx that also reads a calc() or math function that
+// reduces to one px length.
+func parsePxCalc(s string) (float64, bool) {
+	if v, ok := parsePx(s); ok {
+		return v, true
+	}
+	if l, ok := ParseLength(trimSpace(s)); ok && l.Kind == LengthPx {
+		return l.Px, true
+	}
+	return 0, false
+}
+
 // ---- gradients ----
 
 func parseGradient(s string, cur Color) (*GradientSpec, bool) {
@@ -1675,6 +1687,11 @@ func parsePaintStyle(st *Style, get func(string) string, getPx func(string) stri
 		ps.Outline.Width = pxOr(getPx("outline-width"), 3)
 		ps.Outline.Color = parseColor(get("outline-color"))
 		ps.Outline.Offset = pxOr(getPx("outline-offset"), 0)
+		if trimSpace(get("outline-offset")) == "inset" {
+			// CSS UI 4 section 3.3: inset pulls the outline inside by its own
+			// width, as the negative of the width does.
+			ps.Outline.Offset = -ps.Outline.Width
+		}
 	}
 	parseShapeStyle(ps, get)
 	parseInitialLetter(ps, get)
@@ -1739,13 +1756,13 @@ func parsePaintStyle(st *Style, get func(string) string, getPx func(string) stri
 		}
 		d.Color = parseColor(get("text-decoration-color"))
 		if t := get("text-decoration-thickness"); t != "" && t != "auto" && t != "from-font" {
-			if v, ok := parsePx(getPx("text-decoration-thickness")); ok {
+			if v, ok := parsePxCalc(getPx("text-decoration-thickness")); ok {
 				d.Thickness = v
 			}
 		}
 		d.Offset = math.NaN()
 		if o := get("text-underline-offset"); o != "" && o != "auto" {
-			if v, ok := parsePx(getPx("text-underline-offset")); ok {
+			if v, ok := parsePxCalc(getPx("text-underline-offset")); ok {
 				d.Offset = v
 			} else if n := len(o); n > 1 && o[n-1] == '%' {
 				// A percentage is of the font size (CSS Text Decoration 4

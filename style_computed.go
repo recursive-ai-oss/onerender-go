@@ -179,7 +179,7 @@ func parseComputedWith(st *Style, cs *onehtml.ComputedStyle, get func(string) st
 	// Lengths the cascade leaves in font-relative units become px against this
 	// element's font size.
 	fu := unitCtx{fs: st.FontSize, rootFs: 16}
-	getPx := func(name string) string { return pxify(get(name), fu, false) }
+	getPx := func(name string) string { return foldPxCalcs(pxify(get(name), fu, false)) }
 	if lh := getPx("line-height"); lh == "normal" || lh == "" {
 		st.LineHeightNormal = true
 	} else {

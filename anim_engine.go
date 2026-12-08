@@ -924,6 +924,9 @@ func (e *animEngine) derive(an *animNode, vals map[string]string) *Style {
 	if an.base0 == nil {
 		an.base0 = NewStyle()
 		parseComputedWith(an.base0, an.cs, sheetRelative(an.cs), dpr)
+		// Both reads are scaled by the element's effective zoom so that only
+		// the animated values differ between them.
+		applyZoom(an.base0, an.base.effZoom(), dpr)
 	}
 	over := NewStyle()
 	rel := sheetRelative(an.cs)
@@ -933,6 +936,7 @@ func (e *animEngine) derive(an *animNode, vals map[string]string) *Style {
 		}
 		return rel(name)
 	}, dpr)
+	applyZoom(over, an.base.effZoom(), dpr)
 	d := new(Style)
 	*d = *an.base
 	dv, ov, bv := reflect.ValueOf(d).Elem(), reflect.ValueOf(over).Elem(), reflect.ValueOf(an.base0).Elem()

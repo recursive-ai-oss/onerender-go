@@ -43,6 +43,12 @@ func fixRelativeUnits(st *Style, cs *onehtml.ComputedStyle, u unitCtx) {
 			ps.Outline.Offset = pxOr(get("outline-offset"), 0)
 		}
 	}
+	if v := cs.Get("contain-intrinsic-width"); hasScaledUnit(v) {
+		st.ContainIntrinsicW = containIntrinsicPx(get("contain-intrinsic-width"))
+	}
+	if v := cs.Get("contain-intrinsic-height"); hasScaledUnit(v) {
+		st.ContainIntrinsicH = containIntrinsicPx(get("contain-intrinsic-height"))
+	}
 	if v := cs.Get("perspective"); hasScaledUnit(v) {
 		ps.Perspective = 0
 		if l, ok := ParseLength(get("perspective")); ok && l.Kind == LengthPx && l.Px >= 0 {

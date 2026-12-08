@@ -72,6 +72,9 @@ func overlayFirstLine(st, block, fl *Style) *Style {
 			fu := unitCtx{fs: c.FontSize, rootFs: 16}
 			c.Paint = PaintStyle{}
 			parsePaintStyle(&c, get, func(n string) string { return pxify(get(n), fu, false) }, st.srcDPR)
+			if c.zoom != 0 {
+				zoomPaint(&c.Paint, c.zoom)
+			}
 		}
 	}
 	if own {
