@@ -772,6 +772,10 @@ func parseSVGPath(d string, ox, oy float64, pb *PathBuilder) bool {
 		return v, true
 	}
 	var cx, cy, sx, sy float64
+	// lx, ly is the last control point of a curve and last its kind (1
+	// quadratic, 2 cubic), which the smooth commands reflect.
+	var lx, ly float64
+	last := 0
 	var cmd byte
 	started := false
 	for steps := 0; steps < 100000; steps++ {
@@ -796,17 +800,19 @@ func parseSVGPath(d string, ox, oy float64, pb *PathBuilder) bool {
 			return false
 		}
 		rel := cmd >= 'a'
-		var v [6]float64
+		var v [7]float64
 		var cnt int
 		switch cmd | 0x20 {
-		case 'm', 'l':
+		case 'm', 'l', 't':
 			cnt = 2
 		case 'h', 'v':
 			cnt = 1
-		case 'q':
+		case 'q', 's':
 			cnt = 4
 		case 'c':
 			cnt = 6
+		case 'a':
+			cnt = 7
 		default:
 			return false
 		}
@@ -821,6 +827,7 @@ func parseSVGPath(d string, ox, oy float64, pb *PathBuilder) bool {
 		if rel {
 			bx, by = cx, cy
 		}
+		kind := 0
 		switch cmd | 0x20 {
 		case 'm':
 			cx, cy = bx+v[0], by+v[1]
@@ -839,11 +846,38 @@ func parseSVGPath(d string, ox, oy float64, pb *PathBuilder) bool {
 			pb.LineTo(ox+cx, oy+cy)
 		case 'q':
 			pb.QuadTo(ox+bx+v[0], oy+by+v[1], ox+bx+v[2], oy+by+v[3])
+			lx, ly, kind = bx+v[0], by+v[1], 1
 			cx, cy = bx+v[2], by+v[3]
+		case 't':
+			// The control point is the last one mirrored through the current
+			// point, or the current point itself after anything but a quadratic.
+			qx, qy := cx, cy
+			if last == 1 {
+				qx, qy = 2*cx-lx, 2*cy-ly
+			}
+			pb.QuadTo(ox+qx, oy+qy, ox+bx+v[0], oy+by+v[1])
+			lx, ly, kind = qx, qy, 1
+			cx, cy = bx+v[0], by+v[1]
 		case 'c':
 			pb.CubicTo(ox+bx+v[0], oy+by+v[1], ox+bx+v[2], oy+by+v[3], ox+bx+v[4], oy+by+v[5])
+			lx, ly, kind = bx+v[2], by+v[3], 2
 			cx, cy = bx+v[4], by+v[5]
+		case 's':
+			c1x, c1y := cx, cy
+			if last == 2 {
+				c1x, c1y = 2*cx-lx, 2*cy-ly
+			}
+			pb.CubicTo(ox+c1x, oy+c1y, ox+bx+v[0], oy+by+v[1], ox+bx+v[2], oy+by+v[3])
+			lx, ly, kind = bx+v[0], by+v[1], 2
+			cx, cy = bx+v[2], by+v[3]
+		case 'a':
+			// SVG 1.1 appendix F.6: the flags are 0 or 1 and an endpoint equal
+			// to the start leaves the arc out.
+			ex, ey := bx+v[5], by+v[6]
+			arcToCubics(pb, ox+cx, oy+cy, ox+ex, oy+ey, v[0], v[1], v[2], v[3] != 0, v[4] != 0)
+			cx, cy = ex, ey
 		}
+		last = kind
 	}
 	return len(pb.P.Verbs) > 0
 }

@@ -169,10 +169,15 @@ type Page struct {
 	flipped   []*Box
 	dropRules []droppedRule // rules with a clip rectangle the cascade drops
 	dropDep   bool          // some declaration is one the cascade drops and the typed style re-reads
-	exch      bool          // the document writes lengths in ex or ch somewhere
-	quirks    bool          // the document is in quirks mode
-	lineQuirk bool          // quirks or limited-quirks mode: no strut for lines without text
-	paged     *pagedState   // set while the document is paginated
+	// anchorDep says the document uses anchor positioning; anchorSheets are
+	// its @position-try rules and the rules whose anchor functions the
+	// cascade drops.
+	anchorDep    bool
+	anchorSheets *anchorSheets
+	exch         bool        // the document writes lengths in ex or ch somewhere
+	quirks       bool        // the document is in quirks mode
+	lineQuirk    bool        // quirks or limited-quirks mode: no strut for lines without text
+	paged        *pagedState // set while the document is paginated
 	// unitVP, set while paginating, is the size viewport units resolve against.
 	unitVP *[2]float64
 	// mediaVP, set by a pagination and kept until the viewport is set again, is
@@ -403,7 +408,7 @@ func (p *Page) layoutPass(ctx context.Context) error {
 				c.hintGen = p.paged.hintGen
 			}
 			rb := p.fpool.getBFC()
-			in := flowIn{bfc: rb, cbX: 0, cbW: c.vw, cbH: c.vh, cbHDef: true, y: 0}
+			in := flowIn{bfc: rb, cbX: 0, cbW: c.vw, cbH: c.vh, cbHDef: true, y: 0, dir: vst.Direction}
 			var out blockOut
 			if rm := vst.WritingMode; rm.Vertical() {
 				out = c.layoutVerticalRoot(rm)
@@ -828,6 +833,9 @@ func (p *Page) syncPseudos(id NodeID, n onehtml.Node) {
 			// the computed values are used.
 			parseGridStyle(ps, cs, nil, onehtml.Node{}, unitCtx{fs: ps.FontSize, rootFs: 16, vw: p.opts.Width, vh: p.opts.Height})
 			applyZoom(ps, float64(zoomOf(cs.Get("zoom"))*ost.effZoom()), p.opts.DevicePixelRatio)
+			if p.anchorDep && k.which != PseudoMarker {
+				p.fixAnchorPseudo(ps, cs, n, k.name)
+			}
 			switch k.which {
 			case PseudoMarker:
 				ps.Collapse, ps.NoWrap = WhiteSpaceCollapsePreserve, true
