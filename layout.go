@@ -194,6 +194,14 @@ type layoutCtx struct {
 	// clamped counts the line-clamped blocks being laid out around the
 	// current one.
 	clamped int
+	// clampBuf is scratch for the clamp points of a container.
+	clampBuf []clampPoint
+	// ell is the block overflow ellipsis the line-clamp container being laid
+	// out a second time asks for, ellAsk the request its first pass made, and
+	// inClamp counts the clamp containers around the current block.
+	ell     *ellDirective
+	ellAsk  ellDirective
+	inClamp int
 	// lastLine is where the last line laid out ends in the flow of the block
 	// being laid out, when space alone separates it from the next sibling.
 	lastLine    float64
@@ -377,6 +385,14 @@ func isBFCRoot(b *Box, isRoot bool) bool {
 	}
 	if multicolApplies(b) {
 		return true
+	}
+	if st.Clamp {
+		// A line-clamp container is an independent formatting context (CSS
+		// Overflow 4 section 5.3).
+		switch st.Display {
+		case DisplayBlock, DisplayListItem:
+			return true
+		}
 	}
 	if st.Contain&(ContainLayout|ContainPaint|containQuery) != 0 {
 		// Layout and paint containment make the box an independent formatting

@@ -1,65 +1,137 @@
 package onerender
 
 import (
+	"math"
 	"strconv"
 	"strings"
 )
 
-// parseLineClamp reads line-clamp and -webkit-line-clamp (CSS Overflow 4
-// section 3.1): none, or a positive integer with an optional block-ellipsis
-// (auto, none or a string). An absent ellipsis is auto, the horizontal
-// ellipsis character.
+// ContinueMode is the continue property (CSS Overflow 4 section 5.3).
+type ContinueMode uint8
+
+// The values of continue. ContinueWebkitLegacy is -webkit-legacy, which
+// collapses only on a vertical -webkit-box.
+const (
+	ContinueNormal ContinueMode = iota
+	ContinueDiscard
+	ContinueCollapse
+	ContinueWebkitLegacy
+)
+
+// parseBlockEllipsis reads a block-ellipsis value: no-ellipsis (and the empty
+// string) give no ellipsis, ellipsis the horizontal ellipsis character and a
+// string itself (CSS Overflow 4 section 4.2). ok is false for anything else.
+func parseBlockEllipsis(v string) (text string, ok bool) {
+	v = trimSpace(v)
+	switch asciiLower(v) {
+	case "no-ellipsis", "none":
+		return "", true
+	case "ellipsis", "auto":
+		return "…", true
+	}
+	if len(v) >= 2 && (v[0] == '"' || v[0] == '\'') && v[len(v)-1] == v[0] {
+		return collapseBreaks(v[1 : len(v)-1]), true
+	}
+	return "", false
+}
+
+// collapseBreaks turns the forced line breaks of an ellipsis string into
+// spaces (CSS Overflow 4 section 4.2: they are collapsed as segment breaks).
+func collapseBreaks(s string) string {
+	if !strings.ContainsAny(s, "\n\r") {
+		return s
+	}
+	return strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ").Replace(s)
+}
+
+// parseLineClamp reads the line-clamp shorthand, -webkit-line-clamp and the
+// longhands max-lines, block-ellipsis and continue (CSS Overflow 4 sections
+// 4.2 and 5). A longhand that is not at its initial value wins over the
+// shorthand, whose text the cascade keeps as written.
 func parseLineClamp(st *Style, get func(string) string) {
-	v := trimSpace(get("max-lines"))
-	if v == "" || v == "none" || v == "auto" {
-		v = ""
-		for _, name := range [...]string{"line-clamp", "-webkit-line-clamp"} {
-			if lv := trimSpace(get(name)); lv != "" && lv != "none" {
-				v = lv
-				break
+	n, auto := 0, true
+	cont := ContinueNormal
+	ell, _ := parseBlockEllipsis(get("block-ellipsis"))
+	// Both properties set the same longhands and the later declaration wins
+	// (CSS Overflow 4 section 5.1); the cascade does not report declaration
+	// order. When both are set with the same count on a legacy flexible box
+	// they agree and the standard one gives the fuller behaviour; otherwise
+	// the legacy one is taken, as authoring that puts it last does.
+	wk := trimSpace(get("-webkit-line-clamp"))
+	if k, err := strconv.Atoi(wk); err == nil && k > 0 && (trimSpace(get("line-clamp")) != wk || !isLegacyBoxDisplay(get("display"))) {
+		n, auto, cont, ell = k, false, ContinueWebkitLegacy, "…"
+	} else if v := trimSpace(get("line-clamp")); v != "" && asciiLower(v) != "none" {
+		var buf [6]string
+		gotN, gotAuto, gotEll, legacy := false, false, false, false
+		valid := true
+		shellEll := "…"
+		for _, w := range clampWords(buf[:0], v) {
+			if k, err := strconv.Atoi(w); err == nil && k > 0 && !gotN {
+				n, gotN = k, true
+				continue
+			}
+			switch lw := asciiLower(w); lw {
+			case "auto":
+				if gotAuto {
+					valid = false
+				}
+				gotAuto = true
+			case "-webkit-legacy":
+				legacy = true
+			default:
+				if t, ok := parseBlockEllipsis(w); ok && !gotEll && lw != "auto" {
+					shellEll, gotEll = t, true
+				} else {
+					valid = false
+				}
 			}
 		}
-	}
-	if v == "" || v == "none" {
-		return
-	}
-	var buf [4]string
-	n := 0
-	ell := "\u2026"
-	for _, w := range appendSpaces(buf[:0], v) {
-		if k, err := strconv.Atoi(w); err == nil && n == 0 {
-			n = k
-			continue
+		if valid {
+			auto = gotAuto || !gotN
+			cont = ContinueCollapse
+			if legacy {
+				cont = ContinueWebkitLegacy
+			}
+			ell = shellEll
+		} else {
+			n = 0
 		}
-		switch asciiLower(w) {
-		case "none":
-			ell = ""
-		case "auto":
-		default:
-			if len(w) >= 2 && (w[0] == '"' || w[0] == '\'') && w[len(w)-1] == w[0] {
-				ell = w[1 : len(w)-1]
+	}
+	if v := trimSpace(get("max-lines")); v != "" && asciiLower(v) != "auto" {
+		n, auto = 0, false
+		for _, w := range appendSpaces(make([]string, 0, 2), v) {
+			if k, err := strconv.Atoi(w); err == nil && k > 0 {
+				n = k
+			} else if asciiLower(w) == "auto" {
+				auto = true
 			}
 		}
+		if n == 0 && !auto {
+			auto = true
+		}
 	}
-	if b := trimSpace(get("block-ellipsis")); b == "none" {
-		ell = ""
-	} else if len(b) >= 2 && (b[0] == '"' || b[0] == '\'') && b[len(b)-1] == b[0] {
-		ell = b[1 : len(b)-1]
+	if v := asciiLower(trimSpace(get("continue"))); v != "" && v != "normal" {
+		switch v {
+		case "collapse":
+			cont = ContinueCollapse
+		case "discard":
+			cont = ContinueDiscard
+		case "-webkit-legacy":
+			cont = ContinueWebkitLegacy
+		}
 	}
-	if n > 0 {
-		st.LineClamp, st.LineClampEllipsis = n, ell
-	} else if ell != "\u2026" {
-		// A clamp that lets the height decide still records its ellipsis; it
-		// marks the block as clamped for text balancing.
-		st.LineClampEllipsis = ell
+	if t, ok := parseBlockEllipsis(get("block-ellipsis")); ok && asciiLower(trimSpace(get("block-ellipsis"))) != "no-ellipsis" {
+		ell = t
 	}
+	st.LineClamp, st.LineClampAuto, st.Continue, st.LineClampEllipsis = n, auto, cont, ell
 }
 
 // legacyBox maps the legacy flexible box (display: -webkit-box and
 // -webkit-inline-box with -webkit-box-orient, -pack, -align and -flex) onto
 // the flex container and item properties, as browsers do. A -webkit-box
-// with a vertical orient and a line clamp is a block container that
-// establishes a formatting context instead (CSS Overflow 4 section 3.1).
+// with a vertical orient and a continue other than normal is a block
+// container that establishes a formatting context instead (CSS Overflow 4
+// section 5.3). It also decides whether the box is a line-clamp container.
 func legacyBox(st *Style, get func(string) string) {
 	if g := get("-webkit-box-flex"); g != "" && st.Flex.Grow == 0 {
 		if n := numOr(g, 0); n > 0 {
@@ -67,15 +139,22 @@ func legacyBox(st *Style, get func(string) string) {
 		}
 	}
 	d := asciiLower(trimSpace(get("display")))
-	if d != "-webkit-box" && d != "-webkit-inline-box" {
-		return
-	}
+	legacy := d == "-webkit-box" || d == "-webkit-inline-box"
 	vertical := false
 	switch asciiLower(trimSpace(get("-webkit-box-orient"))) {
 	case "vertical", "block-axis":
 		vertical = true
 	}
-	if vertical && st.LineClamp > 0 {
+	switch st.Continue {
+	case ContinueCollapse:
+		st.Clamp = !legacy || vertical
+	case ContinueWebkitLegacy:
+		st.Clamp = legacy && vertical
+	}
+	if !legacy {
+		return
+	}
+	if vertical && st.Continue != ContinueNormal {
 		st.Display = DisplayFlowRoot
 		if d == "-webkit-inline-box" {
 			st.Display = DisplayInlineBlock
@@ -121,33 +200,73 @@ func legacyBox(st *Style, get func(string) string) {
 
 func inlineModeVertical(st *Style) bool { return st.WritingMode.Vertical() }
 
-// clampLines applies line-clamp to a block container whose children are laid
-// out (CSS Overflow 4 section 3.1). It counts the line boxes of the container
-// and of its descendant blocks that share its formatting context, in order;
-// when more than st.LineClamp lines exist, the container ends after the
-// LineClamp-th one, which gets the block ellipsis. It returns that line's
-// bottom in the coordinates children still hold (formatting-context
-// positions) and records the line on boxFrag. Blocks that make an
-// independent formatting context, such as a fieldset or a table, are skipped
-// whole: their lines are not counted and they are never cut.
-func (c *layoutCtx) clampLines(boxFrag *Fragment, st *Style) (bottom float64, ok bool) {
-	if !c.clampable(boxFrag.Box) {
-		return 0, false
-	}
+// clampPoint is a place a line-clamp container may be cut: the start of the
+// container, the bottom of an in-flow line box, or the bottom of a block-level
+// box that has no lines of its own to show (CSS Overflow 4 section 5.3.1).
+type clampPoint struct {
+	y     float64   // block-axis position, in the coordinates the children hold
+	line  *Fragment // the line box the point follows, nil for the other kinds
+	owner *Box      // the block that holds that line
+	leaf  *Box      // the block-level box a point without a line follows
+	start bool      // the point is the start of the container
+	ord   int       // the line's place among the owner's line boxes
+	tail  float64   // the bottom margin, border and padding of the open blocks around it
+	cap   float64   // the content bottom of the lowest-ending open block around it
+}
+
+// clampPoints lists the clamp opportunities of a line-clamp container in
+// document order. Lines are taken from the container's own formatting
+// context and from descendant blocks that share it; a block that makes an
+// independent formatting context, such as a table, is one opportunity after
+// it and none inside it.
+func (c *layoutCtx) clampPoints(boxFrag *Fragment, self *Box, top0 float64, pts []clampPoint) []clampPoint {
 	type frame struct {
-		f    *Fragment
-		top  float64
-		next int
+		f     *Fragment
+		top   float64
+		next  int
+		lines int
+		mark  int     // len(pts) when the frame was opened
+		bp    float64 // bottom border and padding
+		mb    float64 // bottom margin
+		cap   float64 // content bottom of the open block that ends highest
 	}
+	// closing is what the open blocks, innermost first, add below a point:
+	// their bottom border and padding, and bottom margins that collapse while
+	// no border or padding separates them (CSS 2.2 section 8.3.1). The
+	// container itself is a formatting context root, so its child margins
+	// stay inside it.
+	closing := func(st []frame) float64 {
+		t, m := 0.0, 0.0
+		for k := len(st) - 1; k >= 1; k-- {
+			fr := &st[k]
+			if fr.bp > 0 {
+				t += m + fr.bp
+				m = fr.mb
+			} else {
+				m = collapseMargins(m, fr.mb)
+			}
+		}
+		return t + m
+	}
+	pts = append(pts[:0], clampPoint{y: top0, start: true, cap: math.Inf(1)})
 	stack := make([]frame, 0, 16)
-	stack = append(stack, frame{f: boxFrag})
-	count := 0
-	var line *Fragment
-	var lineBottom float64
+	stack = append(stack, frame{f: boxFrag, mark: 1, cap: math.Inf(1)})
 	for len(stack) > 0 {
 		fr := &stack[len(stack)-1]
 		if fr.next >= len(fr.f.Children) {
-			stack = stack[:len(stack)-1]
+			n := len(stack)
+			mark, f, top, nlines := fr.mark, fr.f, fr.top, fr.lines
+			fr.bp = 0
+			if f.H <= 0 {
+				fr.mb = 0
+			}
+			tl := closing(stack)
+			stack = stack[:n-1]
+			if n > 1 && len(pts) == mark && nlines == 0 {
+				// A block with nothing to cut inside is an opportunity at its
+				// bottom.
+				pts = append(pts, clampPoint{y: top + f.H, leaf: f.Box, tail: tl, cap: stack[n-2].cap})
+			}
 			continue
 		}
 		ch := fr.f.Children[fr.next]
@@ -158,20 +277,69 @@ func (c *layoutCtx) clampLines(boxFrag *Fragment, st *Style) (bottom float64, ok
 		}
 		switch ch.Kind {
 		case FragLine:
-			count++
-			if count == st.LineClamp {
-				line, lineBottom = ch, top+ch.H
-			} else if count > st.LineClamp {
-				boxFrag.clampLine, boxFrag.clampY, boxFrag.clampText = line, lineBottom, st.LineClampEllipsis
-				return lineBottom, true
+			if phantomLine(ch) {
+				// A line box with no content is no clamp opportunity (CSS 2.2
+				// section 9.4.2: it is treated as if it did not exist). It still
+				// takes its place in the block's line order.
+				fr.lines++
+				continue
 			}
+			own := fr.f.Box
+			if fr.f == boxFrag {
+				own = self
+			}
+			pts = append(pts, clampPoint{y: top + ch.H, line: ch, owner: own, ord: fr.lines, tail: closing(stack), cap: fr.cap})
+			fr.lines++
 		case FragBox:
-			if ch.Box != nil && ch.Box.Kind == BoxBlock && !ch.Box.OutOfFlow && !isBFCRoot(ch.Box, false) && len(stack) < 256 {
-				stack = append(stack, frame{f: ch, top: top})
+			if ch.Box == nil || ch.Box.OutOfFlow {
+				continue
+			}
+			if ch.Box.Kind == BoxBlock && !isBFCRoot(ch.Box, false) && len(stack) < 256 {
+				stack = append(stack, frame{f: ch, top: top, mark: len(pts), bp: math.Max(0, ch.H-ch.padT-ch.contH), mb: resolveEdges(ch.Box.Style, fr.f.contW).mb, cap: math.Min(fr.cap, top+ch.padT+ch.contH)})
+			} else {
+				pts = append(pts, clampPoint{y: top + ch.H, leaf: ch.Box, tail: closing(stack) + leafMargin(ch, fr.f.contW), cap: fr.cap})
 			}
 		}
 	}
-	return 0, false
+	return pts
+}
+
+// chooseClamp picks the clamp point of a container with n lines to show
+// (0 for none) and, with auto, the last opportunity that keeps the content
+// within limit (CSS Overflow 4 section 5.2). The earlier of the two wins. ok
+// is false when the container has no clamp point. Points without anything
+// after them are not opportunities.
+func chooseClamp(pts []clampPoint, n int, auto bool, limit, contentBottom float64) (pt clampPoint, ok bool) {
+	idx := -1
+	if n > 0 {
+		seen := 0
+		for i := range pts {
+			if pts[i].line == nil {
+				continue
+			}
+			seen++
+			if seen == n {
+				if i+1 < len(pts) {
+					idx = i
+				}
+				break
+			}
+		}
+	}
+	if auto && !math.IsInf(limit, 1) && contentBottom > limit+1e-6 {
+		for i := len(pts) - 2; i >= 0; i-- {
+			if math.Min(pts[i].y, pts[i].cap)+pts[i].tail <= limit+1e-6 {
+				if idx < 0 || i < idx {
+					idx = i
+				}
+				break
+			}
+		}
+	}
+	if idx < 0 {
+		return clampPoint{}, false
+	}
+	return pts[idx], true
 }
 
 // clampable reports whether a box is a block container that line-clamp
@@ -207,4 +375,109 @@ func lastTextLeaf(line *Fragment) *Fragment {
 		stack = append(stack, f.Children...)
 	}
 	return last
+}
+
+// clampedAbs appends the absolutely positioned boxes inside the hidden
+// subtree root whose containing block is not inside it. The walk keeps its
+// own stack, so a deep subtree costs no recursion.
+func clampedAbs(root *Box, out []*Box) []*Box {
+	type frame struct {
+		b          *Box
+		absIn, fix bool // a box on the way down contains absolute or fixed boxes
+	}
+	stack := []frame{{root, inlineIsContainingBlock(root, false), inlineIsContainingBlock(root, true)}}
+	for len(stack) > 0 {
+		f := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		for _, ch := range f.b.Children {
+			if ch.Style.Display == DisplayNone {
+				continue
+			}
+			if ch.OutOfFlow && ch.Style.Float == FloatNone {
+				if ch.Style.Position == PositionFixed && !f.fix || ch.Style.Position != PositionFixed && !f.absIn {
+					out = append(out, ch)
+				}
+				continue
+			}
+			stack = append(stack, frame{ch, f.absIn || inlineIsContainingBlock(ch, false), f.fix || inlineIsContainingBlock(ch, true)})
+		}
+	}
+	return out
+}
+
+// clampWords splits a line-clamp value at white space outside quoted strings,
+// so an ellipsis string may contain spaces.
+func clampWords(out []string, s string) []string {
+	start := -1
+	var quote byte
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case quote != 0:
+			if c == '\\' {
+				i++
+			} else if c == quote {
+				quote = 0
+			}
+			continue
+		case c == '"' || c == '\'':
+			quote = c
+		case c == ' ' || c == '\t' || c == '\n':
+			if start >= 0 {
+				out = append(out, s[start:i])
+				start = -1
+			}
+			continue
+		}
+		if start < 0 {
+			start = i
+		}
+	}
+	if start >= 0 {
+		out = append(out, s[start:])
+	}
+	return out
+}
+
+// phantomLine tells whether a line box is only a zero-height shell around
+// empty inline boxes with no edges: nothing of it shows, so it is no line for
+// line-clamp to count.
+func phantomLine(ln *Fragment) bool {
+	if ln.H > 0 {
+		return false
+	}
+	stack := []*Fragment{ln}
+	for len(stack) > 0 {
+		f := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		for _, ch := range f.Children {
+			if ch.Kind != FragInline || ch.W != 0 {
+				return false
+			}
+			stack = append(stack, ch)
+		}
+	}
+	return true
+}
+
+// collapseMargins is the margin two adjoining margins make: the larger of the
+// positive ones plus the most negative (CSS 2.2 section 8.3.1).
+func collapseMargins(a, b float64) float64 {
+	return math.Max(a, math.Max(b, 0)) + math.Min(a, math.Min(b, 0))
+}
+
+// leafMargin is the bottom margin a block-level box closes with below its
+// clamp point. A box with no height of its own has its margins collapsed
+// into the position it already sits at (CSS 2.2 section 8.3.1).
+func leafMargin(ch *Fragment, w float64) float64 {
+	if ch.H <= 0 {
+		return 0
+	}
+	return resolveEdges(ch.Box.Style, w).mb
+}
+
+// isLegacyBoxDisplay tells whether a display value is the legacy flexible box.
+func isLegacyBoxDisplay(v string) bool {
+	d := asciiLower(trimSpace(v))
+	return d == "-webkit-box" || d == "-webkit-inline-box"
 }

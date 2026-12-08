@@ -147,6 +147,17 @@ func (v ColumnWrap) String() string {
 	return "ColumnWrap(" + strconv.FormatInt(int64(v), 10) + ")"
 }
 
+var continueModeNames = [...]string{"continue-normal", "continue-discard", "continue-collapse", "continue-webkit-legacy"}
+
+// String returns the keyword the value stands for, as CSS or the DOM spells it,
+// or ContinueMode(n) for a value outside the enumeration.
+func (v ContinueMode) String() string {
+	if int64(v) >= 0 && int64(v) < int64(len(continueModeNames)) {
+		return continueModeNames[v]
+	}
+	return "ContinueMode(" + strconv.FormatInt(int64(v), 10) + ")"
+}
+
 var directionNames = [...]string{"ltr", "rtl"}
 
 // String returns the keyword the value stands for, as CSS or the DOM spells it,

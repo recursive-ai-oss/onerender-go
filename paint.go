@@ -991,8 +991,8 @@ func (q *painter) clipScope(parent *scopeNode, f *Fragment, x, y float64) *scope
 	if !f.clipY {
 		r.Y, r.H = -ListMaxCoordinate/2, ListMaxCoordinate
 	}
-	if f.clampLine != nil {
-		if f.clampText != "" {
+	if f.clampSet {
+		if f.clampLine != nil && f.clampText != "" {
 			if q.clampEll == nil {
 				q.clampEll, q.clampLast = map[*Fragment]string{}, map[*Fragment]*Fragment{}
 			}
@@ -1149,7 +1149,7 @@ func (q *painter) buildContext(f *Fragment, ox, oy float64, sc *scopeNode, dst *
 		inlines = append(inlines, paintOp{kind: opReplaced, f: f, x: x, y: y, sc: frameTag})
 	}
 	ownScope := frameTag
-	if f.Box != nil && (clipsContent(f) || f.clampLine != nil) && f != q.rootFrag() {
+	if f.Box != nil && (clipsContent(f) || f.clampSet) && f != q.rootFrag() {
 		ownScope = q.clipScope(frameTag, f, x, y)
 	}
 	stack := pl.getFrames()
@@ -1274,7 +1274,7 @@ func (q *painter) buildContext(f *Fragment, ox, oy float64, sc *scopeNode, dst *
 			inlines = append(inlines, paintOp{kind: opReplaced, f: c, x: cx, y: cy, sc: tg})
 		}
 		cc := tg
-		if clipsContent(c) || c.clampLine != nil {
+		if clipsContent(c) || c.clampSet {
 			cc = q.clipScope(tg, c, cx, cy)
 		}
 		if c.scr != nil && c.scr.bars != (barSet{}) {

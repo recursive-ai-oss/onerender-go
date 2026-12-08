@@ -192,8 +192,53 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 	return out
 }
 
+// layoutBlockBox0 lays out a block. A line-clamp container whose last shown
+// line takes the block overflow ellipsis lays out a second time with the
+// line told to make room for it (CSS Overflow 4 section 4.2).
 func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
-	if b.Style.LineClamp > 0 {
+	if !b.Style.Clamp {
+		return c.layoutBlockBox1(b, in)
+	}
+	saved := c.ell
+	pend, fq := c.pendLens(), len(c.fq)
+	c.ellAsk = ellDirective{}
+	out := c.layoutBlockBox1(b, in)
+	if ask := c.ellAsk; ask.cont == b && out.frag != nil {
+		c.ellAsk = ellDirective{}
+		rewind := func() {
+			for i, n := range pend {
+				if i < len(c.pend) && len(c.pend[i]) > n {
+					c.pend[i] = c.pend[i][:n]
+				}
+			}
+			if len(c.fq) > fq {
+				c.fq = c.fq[:fq]
+			}
+		}
+		// The container lays out again, this time ending where the first
+		// pass found its clamp point: what follows is never laid out, so the
+		// blocks around the point close there with their own padding and
+		// borders (CSS Overflow 4 section 5.3.1).
+		rewind()
+		ask.reached = ask.start
+		c.ell = &ask
+		out = c.layoutBlockBox1(b, in)
+		if !ask.reached {
+			// The point was not met: keep the first pass's way of cutting.
+			rewind()
+			c.ell = &ellDirective{cont: b, off: true}
+			out = c.layoutBlockBox1(b, in)
+			if out.frag != nil && out.frag.clampSet {
+				out.frag.clampText = ask.text
+			}
+		}
+		c.ell = saved
+	}
+	return out
+}
+
+func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
+	if b.Style.Clamp {
 		c.clamped++
 		defer func() { c.clamped-- }()
 	}
@@ -234,7 +279,7 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 		lineTrim |= TextBoxTrimEnd
 	}
 	wasClean := b.clean()
-	if wasClean && (bfcRoot || len(in.bfc.floats) == 0) && st.Clear == ClearNone && len(c.fq) == 0 {
+	if wasClean && c.inClamp == 0 && (c.ell == nil || c.ell.cont != b) && (bfcRoot || len(in.bfc.floats) == 0) && st.Clear == ClearNone && len(c.fq) == 0 {
 		for _, ca := range [2]*layoutCache{b.cache, b.cache2} {
 			if ca != nil && ca.valid && ca.key == key {
 				return c.fromCache(ca, in)
@@ -245,6 +290,12 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 				return c.fromCache(ca, in)
 			}
 		}
+	}
+	if st.Clamp {
+		// What a clamp container holds is laid out again with an ellipsis, so
+		// results cached for one layout do not serve the other.
+		c.inClamp++
+		defer func() { c.inClamp-- }()
 	}
 	if c.depth >= c.lim.MaxBoxDepth {
 		c.p.limitHit("depth")
@@ -864,6 +915,16 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 			if ch.Style.Display == DisplayNone || ch == legend {
 				continue
 			}
+			if d := c.ell; d != nil && d.reached && !(ch.OutOfFlow && ch.Style.Float == FloatNone) {
+				// Past a line-clamp container's clamp point nothing in flow is
+				// laid out. A positioned box inside it whose containing block lies
+				// outside stays, as it is not visually suppressed with the
+				// content (CSS Overflow 4 section 5.3.1).
+				for _, ab := range clampedAbs(ch, nil) {
+					deferred = append(deferred, deferredPos{box: ab, x: cx0, y: cursor + strut.sum(), fixed: ab.Style.Position == PositionFixed, rtl: childDir == DirectionRTL})
+				}
+				continue
+			}
 			if ch.OutOfFlow {
 				if ch.Style.Float != FloatNone {
 					// A float before the first resolved position waits for the
@@ -977,6 +1038,9 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 			cin.adjFloats = adjFl
 			nfl0 := len(cbfc.floats)
 			out := c.layoutBlock(ch, cin)
+			if d := c.ell; d != nil && d.leaf == ch {
+				d.reached = true
+			}
 			adjFl = out.through && (adjFl || len(cbfc.floats) > nfl0)
 			trick = 0
 			if out.cleared && !out.through && out.topY > out.botY {
@@ -1034,10 +1098,43 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 		cursor += trick
 		strut = marginStrut{}.add(math.Max(strut.sum()-trick, 0))
 	}
-	if st.LineClamp > 0 && !inlineModeVertical(st) {
-		if y, ok := c.clampLines(boxFrag, st); ok {
-			cursor, strut, hasContent = y, marginStrut{}, true
-			boxFrag.clampY -= originY
+	if st.Clamp && !inlineModeVertical(st) && c.clampable(b) && !multicolApplies(b) {
+		second := c.ell != nil && c.ell.cont == b
+		if second && !c.ell.off {
+			// Laid out up to the clamp point already. Floats that reach past the
+			// content edge are clipped to it (CSS Overflow 4 section 5.3.1).
+			boxFrag.clampSet = len(cbfc.floats) > 0
+		} else {
+			ctop := cy
+			if bfcRoot {
+				ctop = 0
+			}
+			limit := math.Inf(1)
+			if hDef {
+				limit = clampSize(hSpec, minH, maxH)
+			} else if !math.IsInf(maxH, 1) {
+				limit = math.Max(maxH, minH)
+			}
+			pts := c.clampPoints(boxFrag, b, ctop, c.clampBuf[:0])
+			c.clampBuf = pts[:0]
+			if pt, ok := chooseClamp(pts, st.LineClamp, st.LineClampAuto, ctop+limit, cursor+strut.sum()); ok {
+				cursor, strut, hasContent = pt.y, marginStrut{}, true
+				text := ""
+				if pt.line != nil && pt.owner != nil {
+					text = st.LineClampEllipsis
+					if pt.owner.Style.LineClampEllipsis != "" {
+						text = pt.owner.Style.LineClampEllipsis
+					}
+					if text != "" {
+						boxFrag.clampLine, boxFrag.clampText = pt.line, text
+					}
+				}
+				if !second {
+					c.ellAsk = ellDirective{cont: b, box: pt.owner, ord: pt.ord, leaf: pt.leaf, start: pt.start, text: text}
+				}
+				boxFrag.clampY = pt.y - originY
+				boxFrag.clampSet = true
+			}
 		}
 	}
 	if bfcRoot || byKnown {
@@ -1194,7 +1291,9 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 			}
 			endStrut = marginStrut{}.add(e.mb)
 		}
-		if bfcRoot {
+		if bfcRoot && !(st.Clamp && c.clampable(b)) {
+			// A line-clamp container does not grow to hold its floats (CSS
+			// Overflow 4 section 5.3.1).
 			for i := range cbfc.floats {
 				if y1 := cbfc.floats[i].y1; y1 > contentBottom {
 					contentBottom = y1
@@ -1257,6 +1356,9 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 
 	// Convert child offsets and finish the fragment.
 	boxFrag.W, boxFrag.H = bw, bh
+	if boxFrag.clampSet && c.ell != nil && c.ell.cont == b && !c.ell.off {
+		boxFrag.clampY = bh - e.bb - e.pb - room.bottom
+	}
 	boxFrag.padL, boxFrag.padT = e.bl+e.pl+room.l, e.bt+e.pt
 	boxFrag.contW, boxFrag.contH = contentW, math.Max(0, bh-e.bpV()-room.bottom)
 	boxFrag.clipX, boxFrag.clipY = ovx != OverflowVisible, ovy != OverflowVisible
