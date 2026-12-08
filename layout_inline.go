@@ -617,7 +617,7 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 						if !st.LineBreakAnywhere && breakAllKeeps(pa.ps, o) {
 							continue
 						}
-						if pa.ps[o] == ' ' && o > it.s && pa.ps[o-1] != ' ' {
+						if pa.ps[o] == ' ' && o > it.s && pa.ps[o-1] != ' ' && c.inMarker(it.box, nil) {
 							// A space stays with the character before it, where
 							// it hangs at the end of the line, instead of
 							// starting a line of its own (observed behaviour).
@@ -1814,7 +1814,7 @@ func (c *layoutCtx) splitChunk(pa *para, a, b int, avail float64) int {
 			w += at.w
 			continue
 		}
-		if at.kind == aText && k > a && onlySpaces(pa.ps[at.s:at.e]) {
+		if at.kind == aText && k > a && onlySpaces(pa.ps[at.s:at.e]) && c.inMarker(pa.items[at.item].box, nil) {
 			// Preserved spaces at the end of a line hang past its edge.
 			continue
 		}
@@ -1824,7 +1824,7 @@ func (c *layoutCtx) splitChunk(pa *para, a, b int, avail float64) int {
 			cut := -1
 			for _, ct := range p.cuts {
 				off := int(ct.off)
-				if off <= at.s || off >= at.e || pa.ps[off] == ' ' {
+				if off <= at.s || off >= at.e || pa.ps[off] == ' ' && c.inMarker(pa.items[at.item].box, nil) {
 					// A space stays with the character before it and hangs.
 					continue
 				}
@@ -1834,7 +1834,7 @@ func (c *layoutCtx) splitChunk(pa *para, a, b int, avail float64) int {
 					break
 				}
 			}
-			if cut < 0 && k == a {
+			if cut < 0 && k == a && c.inMarker(pa.items[at.item].box, nil) {
 				// Not even the first cluster fits: it still takes a line of its
 				// own, so the text cannot stay in one piece (CSS Text 3
 				// section 5.5: a line holds at least one character unit).
@@ -1853,7 +1853,7 @@ func (c *layoutCtx) splitChunk(pa *para, a, b int, avail float64) int {
 		if k == a {
 			// The spaces that follow hang at the end of this line.
 			j := a + 1
-			for j < b && pa.atoms[j].kind == aText && onlySpaces(pa.ps[pa.atoms[j].s:pa.atoms[j].e]) {
+			for j < b && pa.atoms[j].kind == aText && c.inMarker(pa.items[pa.atoms[j].item].box, nil) && onlySpaces(pa.ps[pa.atoms[j].s:pa.atoms[j].e]) {
 				j++
 			}
 			return j

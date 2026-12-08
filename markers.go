@@ -64,6 +64,11 @@ func (p *Page) markerStyle(item *Box, mn *node) (ms *Style, outside, ok bool) {
 	}
 	if outside {
 		ms.Display = blockLevelMarker(ms.Display)
+		if ms.Display == DisplayFlex && ms.Flex.JustifyContent == (Alignment{}) {
+			// The marker's text sits at the end of its box, and a flex marker
+			// puts its items there too (observed in browsers).
+			ms.Flex.JustifyContent = parseAlignment("flex-end")
+		}
 		ms.Position, ms.Float = PositionStatic, FloatNone
 		return ms, true, true
 	}
