@@ -249,7 +249,7 @@ func (c *layoutCtx) inlineIntrinsic(b *Box) (min, max float64) {
 	// narrower than that chunk plus the indent (CSS Text 3 section 7.1;
 	// browsers count it in min-content too). A percentage counts as zero
 	// while sizing (CSS Sizing 3 section 5.2.1).
-	firstIndent, indentInMin := 0.0, 0.0
+	firstIndent := 0.0
 	if ind := b.Style.TextIndent; ind.IsLengthPercentage() && !b.Style.TextIndentHanging {
 		firstIndent = math.Max(ind.Resolve(0), 0)
 	}
@@ -257,7 +257,7 @@ func (c *layoutCtx) inlineIntrinsic(b *Box) (min, max float64) {
 		if w := chunk - chunkTrail; w > 0 || chunk > 0 {
 			if firstIndent != 0 {
 				w += firstIndent
-				indentInMin, firstIndent = firstIndent, 0
+				firstIndent = 0
 			}
 			if w > min {
 				min = w
@@ -273,10 +273,19 @@ func (c *layoutCtx) inlineIntrinsic(b *Box) (min, max float64) {
 	if b.Style.HangingPunctuation&HangFirst != 0 {
 		firstHang = firstHangWidth(pa, 0)
 	}
+	lineIndent := 0.0
+	if ind := b.Style.TextIndent; ind.IsLengthPercentage() {
+		lineIndent = ind.Resolve(0)
+	}
 	flushLine := func(last bool) {
 		w := line - lineTrail
 		if firstLine {
 			w -= firstHang
+			// The indent belongs to the first line only: a later line after
+			// a forced break starts at the edge (CSS Text 3 section 7.1).
+			if !b.Style.TextIndentHanging {
+				w = math.Max(w+lineIndent, 0)
+			}
 			firstLine = false
 		}
 		if last && lastText >= 0 {
@@ -388,16 +397,21 @@ func (c *layoutCtx) inlineIntrinsic(b *Box) (min, max float64) {
 	flushLine(true)
 	// Negative margins can make the widest line narrower than the widest
 	// chunk; the max-content size is never below the min-content size (CSS
-	// Sizing 3 section 4.1). The indent is not part of that comparison: it
-	// moves both sizes by the same amount.
+	// Sizing 3 section 4.1). Both sizes carry the first-line indent.
 	// The hanging marks are outside the minimum as well.
-	if mn := min - indentInMin - firstHang - endHung; max < mn {
+	mn := min - firstHang - endHung
+	if lineIndent < 0 && !b.Style.TextIndentHanging {
+		// The minimum counts only a positive indent; a negative one still
+		// pulls the first line in.
+		mn = math.Max(mn+lineIndent, 0)
+	}
+	if max < mn {
 		max = mn
 	}
 	// text-indent adds to the first line of max-content
 	// A percentage in the indent counts as zero while sizing (CSS Sizing 3
 	// section 5.2.1).
-	if ind := b.Style.TextIndent; ind.IsLengthPercentage() {
+	if ind := b.Style.TextIndent; ind.IsLengthPercentage() && b.Style.TextIndentHanging {
 		if v := ind.Resolve(0); v != 0 {
 			max = math.Max(max+v, 0)
 		}
