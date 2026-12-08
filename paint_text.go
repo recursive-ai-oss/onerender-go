@@ -227,6 +227,7 @@ func (q *painter) paintTextLine(op *paintOp) {
 
 type decoRef struct {
 	node NodeID
+	box  *Box
 	spec *DecorationSpec
 }
 
@@ -237,7 +238,7 @@ func (q *painter) decorationsOf(b *Box) []decoRef {
 	out := q.pool.decos[:0]
 	for a := b; a != nil; a = a.Parent {
 		if a.Style != nil && a.Style.Paint.Deco.Lines != 0 {
-			out = append(out, decoRef{a.Node, &a.Style.Paint.Deco})
+			out = append(out, decoRef{a.Node, a, &a.Style.Paint.Deco})
 		}
 		// CSS Text Decoration 3 section 2: a decoration reaches the in-flow
 		// block children of the decorating box too (its EXAMPLE 1); floats,
@@ -262,11 +263,41 @@ func decoFontSize(b *Box) float64 {
 	return b.Style.FontSize
 }
 
+// decoShift is how far the baseline of the text of f lies below the baseline
+// of the box d belongs to: the baseline of its line when that box is a block
+// container, its own when it is an inline box. A decoration is drawn along
+// that baseline whatever vertical-align the boxes between them have (CSS 2.2
+// section 16.3.1: the lines of all the descendants are at the same position).
+func (q *painter) decoShift(f *Fragment, d decoRef, textAscent float64) float64 {
+	if d.box == nil || f.Box == nil || f.Box.Style.WritingMode.Vertical() || d.box.Style.WritingMode.Vertical() {
+		return 0
+	}
+	rel := textAscent
+	for c, depth := f, 0; c != nil && depth < 4096; c, depth = c.parent, depth+1 {
+		switch {
+		case c.Kind == FragLine:
+			if d.box.Style.Display.IsInlineLevel() {
+				return 0
+			}
+			return rel - c.baseline
+		case c.Kind == FragInline && c.Box == d.box:
+			st := d.box.Style
+			m := q.p.fonts.resolve(st).metrics(st.FontSize)
+			return rel - (st.BorderWidth[EdgeTop] + st.Padding[EdgeTop].Resolve(0) + m.ascent)
+		}
+		rel += c.Y
+	}
+	return 0
+}
+
 func (q *painter) paintDecoLines(owner NodeID, d decoRef, op *paintOp, base float64, met fontMetrics, over bool) {
 	s := d.spec
 	if owner == NoNode {
 		return
 	}
+	// The lines follow the decorating box's baseline; the glyphs keep theirs.
+	shift := q.decoShift(op.f, d, met.ascent)
+	lbase, ly := base-shift, op.y-shift
 	thick := s.Thickness
 	if thick <= 0 {
 		// text-decoration-thickness: auto (CSS Text Decoration 3 section 2.2)
@@ -309,25 +340,25 @@ func (q *painter) paintDecoLines(owner NodeID, d decoRef, op *paintOp, base floa
 	if !over {
 		if s.Lines&DecoUnderline != 0 {
 			if !math.IsNaN(s.Offset) {
-				line(1, math.Floor(base)+s.Offset)
+				line(1, math.Floor(lbase)+s.Offset)
 			} else if s.Under {
 				// under: below the font's descent, observed in browsers to
 				// leave half the line's thickness beyond it
-				line(1, math.Floor(base)+met.descent+thick/2)
+				line(1, math.Floor(lbase)+met.descent+thick/2)
 			} else {
 				// observed in browsers: the underline sits about size/14 below the baseline
-				line(1, math.Floor(base)+math.Round(decoFontSize(op.f.Box)/14))
+				line(1, math.Floor(lbase)+math.Round(decoFontSize(op.f.Box)/14))
 			}
 		}
 		if s.Lines&DecoOverline != 0 {
 			// observed in browsers: the overline sits just above the top of the
 			// font's ascent, its whole thickness outside it
-			line(2, math.Floor(op.y)-thick)
+			line(2, math.Floor(ly)-thick)
 		}
 		return
 	}
 	if s.Lines&DecoLineThrough != 0 {
-		line(3, math.Floor(base)-op.f.Box.Style.FontSize*0.3-thick/2)
+		line(3, math.Floor(lbase)-op.f.Box.Style.FontSize*0.3-thick/2)
 	}
 }
 

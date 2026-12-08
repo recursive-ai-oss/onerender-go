@@ -958,7 +958,16 @@ func (p *Page) applyViewport() {
 	p.vpStale = false
 	p.finals = nil
 	p.refreshFontFaces()
-	p.styles = p.styles.WithContext(p.styleContext(), p.styleOpts...)
+	if p.mediaVP != nil || p.freshEngine {
+		p.freshEngine = false
+		// With a media size of its own the cascade's engine would be reused as
+		// long as that size stays put, keeping viewport units made for the
+		// old viewport; build it again.
+		opts := append(p.styleOpts[:len(p.styleOpts):len(p.styleOpts)], onehtml.WithStyleContext(p.styleContext()))
+		p.styles = p.doc.Style(opts...)
+	} else {
+		p.styles = p.styles.WithContext(p.styleContext(), p.styleOpts...)
+	}
 	p.restyleChanged(false, p.viewportTargets())
 }
 

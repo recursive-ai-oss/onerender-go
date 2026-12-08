@@ -72,6 +72,59 @@ type absPlacement struct {
 	lo, size, rootY, base []float64
 	// limit is the most pages the strip's group may grow to.
 	limit int
+	// breaks are the break points of the strip.
+	breaks []BreakPoint
+}
+
+// precedesBreak reports whether box a sits, in the document, between the
+// two in-flow blocks of the forced break that starts page m.
+func (ap *absPlacement) precedesBreak(a *Fragment, m int) bool {
+	if a.Box == nil || a.Box.Parent == nil {
+		return false
+	}
+	var pt *BreakPoint
+	for i := range ap.breaks {
+		if b := &ap.breaks[i]; b.Forced && b.la != nil && b.lb != nil && math.Abs(b.Start-ap.lo[m]) < fragEps {
+			pt = b
+			break
+		}
+	}
+	if pt == nil {
+		return false
+	}
+	sibs := a.Box.Parent.Children
+	idx := -1
+	for i, c := range sibs {
+		if c == a.Box {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		return false
+	}
+	var prev, next *Box
+	for i := idx - 1; i >= 0 && prev == nil; i-- {
+		if !sibs[i].OutOfFlow {
+			prev = sibs[i]
+		}
+	}
+	for i := idx + 1; i < len(sibs) && next == nil; i++ {
+		if !sibs[i].OutOfFlow {
+			next = sibs[i]
+		}
+	}
+	return prev != nil && next != nil && boxWithin(pt.la, prev) && boxWithin(pt.lb, next)
+}
+
+// boxWithin reports whether b is box anc or lies inside it.
+func boxWithin(b, anc *Box) bool {
+	for depth := 0; b != nil && depth < 4096; depth, b = depth+1, b.Parent {
+		if b == anc {
+			return true
+		}
+	}
+	return false
 }
 
 // sizeAt, baseAt and rootAt give the block size, stacked offset and root
@@ -140,6 +193,13 @@ func (pg *paginator) absPieces(boxes []absBox, ap *absPlacement, shX float64) []
 		}
 		reach := math.Max(a.H, subtreeReach(a, maxDepth))
 		m0 := ap.pageAt(v)
+		if m0 > 0 && m0 < len(ap.lo) && v == ap.virtual(ab.top+a.Y) && ap.precedesBreak(a, m0) {
+			// Between the two blocks a forced break parts, the box stays with the
+			// block above: its static position is where that page's flow ends,
+			// not where the next page's flow begins.
+			m0--
+			v = ap.base[m0] + ap.rootY[m0] + ab.top + a.Y - ap.lo[m0]
+		}
 		if m0 < 0 {
 			// Starts above the first page: only what reaches into it shows.
 			if v+reach <= ap.base[0]+fragEps {
