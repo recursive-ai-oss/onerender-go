@@ -836,6 +836,10 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 		}
 		if len(rowH) > 1 || hinted {
 			boxFrag.pagedRows = true
+			// Rows that column-wrap makes in a container inside columns are
+			// breakable between rows, not page ends: they stay together while
+			// the outer column has room.
+			boxFrag.softRows = wrapRows && c.inCols > 0
 		}
 		res.any = true
 		y = rowTop[len(rowTop)-1] + rowH[len(rowH)-1]
@@ -1160,7 +1164,7 @@ func roomFor(n, root *Fragment, cuts []Cut, heightOf func(int) float64, old mcHi
 	if first < 1 || rest < 1 {
 		return h, false
 	}
-	if !n.pagedRows && y+n.H <= end+fragEps && (n.overReach == 0 || ny+n.overReach <= end+fragEps) {
+	if (!n.pagedRows || n.softRows) && y+n.H <= end+fragEps && (n.overReach == 0 || ny+n.overReach <= end+fragEps) {
 		// It fits where it is.
 		return h, false
 	}

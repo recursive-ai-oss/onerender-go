@@ -41,3 +41,17 @@ column-rule:10px solid red;row-rule:10px solid blue}p{height:60px;margin:0}h2{co
 	want := []string{"60 0 10 40", "130 0 10 40", "60 58 10 2", "60 70 10 60", "60 140 10 60", "130 58 10 2", "130 70 10 60", "130 140 10 60"}
 	sameStrings(t, "column rules", got, want)
 }
+
+// Rows that column-wrap makes inside an outer column stay in it while it has
+// room: the row boundary is a place to break, not a page end.
+func TestWrappedRowsStayInTheOuterColumn(t *testing.T) {
+	src := `<style>body{margin:0}.o{column-count:2;column-gap:10px;column-rule:10px solid blue;width:210px;height:50px}
+.n{column-count:2;column-gap:10px;width:100px;column-rule:10px solid red;row-gap:10px;row-rule:10px solid purple;column-wrap:wrap;column-fill:auto;column-height:20px}
+.c1{width:100px;height:50px}.nc{width:45px;height:20px}</style>
+<div class=o><div class=c1></div><div><div class=n><div class=nc></div><div class=nc></div><div class=nc></div><div class=nc></div></div></div></div>`
+	var got []string
+	for _, r := range gapRects(t, src, Color{1, 0, 0, 1}) {
+		got = append(got, fmt.Sprintf("%g %g %g %g", r.X, r.Y, r.W, r.H))
+	}
+	sameStrings(t, "inner column rules", got, []string{"155 0 10 20", "155 30 10 20"})
+}

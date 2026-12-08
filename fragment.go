@@ -111,6 +111,9 @@ type Fragment struct {
 	// pagedRows is set on a multi-column container in paged media whose
 	// columns make several rows, one or more per page.
 	pagedRows bool
+	// softRows makes the row boundaries of pagedRows opportunities to break
+	// rather than forced breaks.
+	softRows bool
 	// overReach is, on a multi-column container, how far in-flow content runs
 	// past the end of its columns' flow (a box with a set height holding more
 	// than it), relative to the content top; 0 when nothing does.
