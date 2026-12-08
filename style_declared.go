@@ -582,6 +582,13 @@ func fixBorderImageOrder(st *Style, cs *onehtml.ComputedStyle, styles *onehtml.S
 		return
 	}
 	decls := declaredWhere(styles, n, func(name string) bool { return hasPrefix(name, "border-image") })
+	for _, d := range decls {
+		if indexOf(d.value, "var(") >= 0 {
+			// The cascade has substituted these; the written text cannot be
+			// read again.
+			return
+		}
+	}
 	var b *BorderImageSpec
 	for _, d := range decls {
 		v := trimSpace(pxify(d.value, u, true))

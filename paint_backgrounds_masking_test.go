@@ -192,3 +192,11 @@ func TestRootOpacityLeavesViewportScrollbars(t *testing.T) {
 		t.Error("no scrollbar track")
 	}
 }
+
+// A clipPath rectangle may give its size in px.
+func TestClipPathReferenceAcceptsPxLengths(t *testing.T) {
+	p, l := paintPage(t, `<div id=d style="width:50px;height:50px;background:green;clip-path:url(#c)"></div><svg><clipPath id=c><rect width="30px" height="20"/></clipPath></svg>`)
+	if n := len(itemsOf(p, l, "d", ItemPushClipPath)); n != 1 {
+		t.Errorf("%d clip paths, want 1", n)
+	}
+}
