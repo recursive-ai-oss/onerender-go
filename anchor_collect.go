@@ -372,13 +372,13 @@ func (p *Page) recoverAnchorDecls(a *anchorStyle, st *Style, cs *onehtml.Compute
 		if i >= apAlignSelf {
 			// The cascade keeps the value it knows for the alignments, so the
 			// declaration only matters when it wins over what it reports.
-			if src, ok := cs.Source(anchorPropNames[i]); ok && !src.Initial && !src.Inherited && !p.candWins(c, src, n, anchorPropNames[i]) {
+			if src, ok := cs.Source(anchorPropNames[i]); ok && !src.Initial && !src.Inherited && !p.candWins(c, src, n, anchorPropNames[i], pseudo) {
 				continue
 			}
 			a.decl[i] = c.value
 			continue
 		}
-		if src, ok := cs.Source(anchorPropNames[i]); ok && !src.Initial && !src.Inherited && !p.candWins(c, src, n, anchorPropNames[i]) {
+		if src, ok := cs.Source(anchorPropNames[i]); ok && !src.Initial && !src.Inherited && !p.candWins(c, src, n, anchorPropNames[i], pseudo) {
 			continue
 		}
 		a.decl[i] = c.value
@@ -387,7 +387,7 @@ func (p *Page) recoverAnchorDecls(a *anchorStyle, st *Style, cs *onehtml.Compute
 
 // candWins reports whether a recovered declaration beats the one that won the
 // cascade for a longhand.
-func (p *Page) candWins(c anchorCand, src onehtml.Source, n onehtml.Node, name string) bool {
+func (p *Page) candWins(c anchorCand, src onehtml.Source, n onehtml.Node, name, pseudo string) bool {
 	switch {
 	case src.Kind == onehtml.SourceHint || src.Origin != onehtml.OriginAuthor:
 		return true
@@ -397,6 +397,30 @@ func (p *Page) candWins(c anchorCand, src onehtml.Source, n onehtml.Node, name s
 		return c.inline
 	case c.inline:
 		return true
+	}
+	if pseudo != "" {
+		// The cascade lists matched rules per element only: find the winning
+		// rule's specificity from its selector list.
+		var best onehtml.Specificity
+		found := false
+		for _, part := range splitTopCommas(src.Selector) {
+			s, err := onehtml.CompileSelector(trimSpace(part))
+			if err != nil || s.PseudoElement(0) != pseudo {
+				continue
+			}
+			stripped, ok := stripPseudoElement(trimSpace(part), pseudo)
+			if !ok {
+				continue
+			}
+			s2, err := onehtml.CompileSelector(stripped)
+			if err != nil || !s2.Matches(n) {
+				continue
+			}
+			if sp := s.Specificity(0); !found || sp.Compare(best) > 0 {
+				best, found = sp, true
+			}
+		}
+		return !found || c.spec.Compare(best) >= 0
 	}
 	for _, r := range p.styles.MatchedRules(n) {
 		if r.Origin == src.Origin && r.Sheet == src.Sheet && r.Selector == src.Selector && r.Layer == src.Layer {
