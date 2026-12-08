@@ -165,6 +165,7 @@ func parseComputedWith(st *Style, cs *onehtml.ComputedStyle, get func(string) st
 	st.TextSpacingTrim = parseSpacingTrim(get("text-spacing-trim"))
 	st.HangingPunctuation = parseHangingPunctuation(get("hanging-punctuation"))
 	st.Emph = emphasisFromLonghands(get, st.WritingMode.Vertical())
+	st.Emph.resolveAuto(st.Lang)
 	// Browsers draw annotations under the base only for plain under:
 	// alternate and inter-character fall back to over.
 	rp := asciiLower(get("ruby-position"))

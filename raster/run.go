@@ -96,7 +96,14 @@ func (r *renderer) open(i int, it *onerender.Item) bool {
 			r.push(f)
 			return true
 		}
-		return r.openLayer(f, r.groupRegion(i))
+		parent := r.cur
+		if !r.openLayer(f, r.groupRegion(i)) {
+			return false
+		}
+		if it.Blend == onerender.BlendNormal && r.seeded[i] {
+			r.seedFrom(parent)
+		}
+		return true
 	case onerender.ItemPushFilter:
 		ops := r.l.FilterOf(i)
 		f.ops = ops
@@ -461,5 +468,26 @@ func (b *layerBrush) FillRow(x, y int, rgba []float32) {
 		p := row[4*lx : 4*lx+4]
 		const k = 1.0 / 255
 		rgba[4*i], rgba[4*i+1], rgba[4*i+2], rgba[4*i+3] = float32(p[0])*k, float32(p[1])*k, float32(p[2])*k, float32(p[3])*k
+	}
+}
+
+// seedFrom starts the current layer with the pixels of the layer beneath it.
+// A translucent group holding a backdrop filter must see what lies behind it;
+// compositing the seeded layer at the group's opacity gives the same result
+// as compositing the group alone, because the seed shows through unchanged
+// wherever nothing was drawn.
+func (r *renderer) seedFrom(parent *layer) {
+	ly := r.cur
+	if parent == nil || ly == nil || parent == ly {
+		return
+	}
+	reg := image.Rect(ly.x0, ly.y0, ly.x0+ly.w, ly.y0+ly.h).Intersect(parent.rect())
+	if reg.Empty() {
+		return
+	}
+	for y := reg.Min.Y; y < reg.Max.Y; y++ {
+		src := parent.pm.Pix8[(y-parent.y0)*parent.pm.Stride+(reg.Min.X-parent.x0)*4:]
+		dst := ly.pm.Pix8[(y-ly.y0)*ly.pm.Stride+(reg.Min.X-ly.x0)*4:]
+		copy(dst[:reg.Dx()*4], src[:reg.Dx()*4])
 	}
 }

@@ -103,6 +103,10 @@ type renderer struct {
 	// (blend modes, backdrop filters); an isolated group needs its own
 	// layer only when one of them sits inside it.
 	blenders []int32
+	// seeded marks the translucent groups of an element that has a backdrop
+	// filter: they start from the pixels beneath them. A group of an
+	// ancestor is a backdrop root and stays isolated.
+	seeded map[int]bool
 	// anyBlend is set when a group has a blend mode.
 	anyBlend bool
 
@@ -236,9 +240,27 @@ func (r *renderer) prepare() {
 	r.bounds = make([]onerender.Rect, len(items))
 	r.layerB = make([]onerender.Rect, len(items))
 	r.blenders = make([]int32, len(items)+1)
+	r.seeded = nil
 	for i := range items {
 		it := &items[i]
 		r.blenders[i+1] = r.blenders[i]
+		if it.Kind == onerender.ItemBackdropFilter {
+			for p, n := int(it.Parent), 0; p >= 0 && p < len(items) && n < 300; p, n = int(items[p].Parent), n+1 {
+				k := items[p].Kind
+				if k == onerender.ItemPushFilter || k == onerender.ItemPushMask || k == onerender.ItemPushMaskLayer {
+					break
+				}
+				if k == onerender.ItemPushGroup {
+					if items[p].Node == it.Node {
+						if r.seeded == nil {
+							r.seeded = map[int]bool{}
+						}
+						r.seeded[p] = true
+					}
+					break
+				}
+			}
+		}
 		if (it.Kind == onerender.ItemPushGroup && it.Blend != onerender.BlendNormal) || it.Kind == onerender.ItemBackdropFilter {
 			r.blenders[i+1]++
 			if it.Kind == onerender.ItemPushGroup {
