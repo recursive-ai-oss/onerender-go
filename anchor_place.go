@@ -127,7 +127,18 @@ func (o *optSet) overlay(ds []tryDecl, st *Style, u unitCtx) {
 			v = trimSpace(v)
 			switch {
 			case i < apAlignSelf:
-				if hasAnchorFn(v) {
+				if lv := asciiLower(v); lv == "unset" || lv == "initial" {
+					// The property takes its initial value, whatever the base
+					// style said (CSS Anchor Positioning 1 section 6.4).
+					switch {
+					case i == apMaxW || i == apMaxH:
+						o.v[i] = optVal{l: Length{Kind: LengthNone}}
+					case i >= apMarginT || i == apMinW || i == apMinH:
+						o.v[i] = optVal{l: PxLength(0)}
+					default:
+						o.v[i] = optVal{l: Length{}}
+					}
+				} else if hasAnchorFn(v) {
 					o.v[i] = optVal{raw: v}
 				} else if l, ok := ParseLength(pxify(v, u, true)); ok {
 					o.v[i] = optVal{l: l}
@@ -659,11 +670,18 @@ func (c *layoutCtx) placeWith(pd pendingPos, cbFrag *Fragment, p prepared, cbDir
 
 // anchorTries finds a @position-try rule by name.
 func (p *Page) anchorTries(name string) ([]tryDecl, bool) {
-	if p.anchorSheets == nil {
+	if p.styles == nil {
 		return nil, false
 	}
-	ds, ok := p.anchorSheets.tries[name]
-	return ds, ok
+	r, ok := p.styles.PositionTry(name)
+	if !ok {
+		return nil, false
+	}
+	ds := make([]tryDecl, 0, len(r.Declarations))
+	for _, d := range r.Declarations {
+		ds = append(ds, tryDecl{d.Property, d.Value})
+	}
+	return ds, true
 }
 
 // finishAnchored applies what anchoring adds after the ordinary placement:

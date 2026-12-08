@@ -127,3 +127,12 @@ func TestAnchorShorthandOrder(t *testing.T) {
 <div id=t></div></div></body>`, 500, 400)
 	wantRect(t, p, "t", 7, 50, 10, 10)
 }
+
+// A @position-try rule that unsets an inset gives the property its initial
+// value instead of keeping the base style's anchor() (section 6.4); with
+// position-try-order the option with the most height wins.
+func TestPositionTryUnsetAndOrder(t *testing.T) {
+	p := newTestPage(t, `<style>@position-try --below{top:anchor(bottom);bottom:unset}</style>`+anchorPage+`<div style="position:absolute;left:100px;top:50px;width:40px;height:20px;anchor-name:--a"></div>
+<div id=t style="position:absolute;position-anchor:--a;bottom:anchor(top);left:anchor(left);width:10px;height:10px;position-try:most-height --below"></div></div></body>`, 500, 400)
+	wantRect(t, p, "t", 100, 70, 10, 10)
+}
