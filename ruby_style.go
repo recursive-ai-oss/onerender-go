@@ -12,7 +12,7 @@ import "recursiveai.org/go/onehtml"
 // A ruby text container with no annotation element in it holds the text of a
 // single annotation that spans every base (section 2.4); it is read as one
 // annotation box.
-func fixRubyDisplay(st, ps *Style, n onehtml.Node) {
+func fixRubyDisplay(st, ps *Style, n onehtml.Node, styles *onehtml.Styles) {
 	parent := DisplayInline
 	if ps != nil {
 		parent = ps.Display
@@ -54,7 +54,7 @@ func fixRubyDisplay(st, ps *Style, n onehtml.Node) {
 			st.Display = DisplayInline
 		}
 	}
-	if st.Display == DisplayRubyTextContainer && !holdsRubyText(n) {
+	if st.Display == DisplayRubyTextContainer && !holdsRubyText(n, styles) {
 		st.Display = DisplayRubyText
 		st.rubySpan = true
 	}
@@ -71,11 +71,32 @@ func fixRubyDisplay(st, ps *Style, n onehtml.Node) {
 	}
 }
 
-// holdsRubyText reports whether an element has a child rt element.
-func holdsRubyText(n onehtml.Node) bool {
+// holdsRubyText reports whether an element has a child that is an annotation:
+// an rt element, or one an author rule gives display: ruby-text.
+func holdsRubyText(n onehtml.Node, styles *onehtml.Styles) bool {
 	for c := range n.Children() {
-		if c.Kind() == onehtml.ElementNode && c.Name() == "rt" {
+		if c.Kind() != onehtml.ElementNode {
+			continue
+		}
+		if c.Name() == "rt" {
 			return true
+		}
+		for _, r := range styles.MatchedRules(c) {
+			if r.Origin == onehtml.OriginUserAgent {
+				continue
+			}
+			for _, d := range r.Declarations {
+				if asciiLower(d.Name) == "display" && asciiLower(trimSpace(d.Value)) == "ruby-text" {
+					return true
+				}
+			}
+		}
+		if a, has := c.Attribute("style"); has {
+			for _, d := range splitDeclarations(a.Value()) {
+				if d.name == "display" && asciiLower(trimSpace(d.value)) == "ruby-text" {
+					return true
+				}
+			}
 		}
 	}
 	return false
@@ -108,4 +129,21 @@ func rubyAnnotated(p *Page, a *Box) bool {
 		scan(a.Node, 0)
 	}
 	return found
+}
+
+// betweenRubyBoxes reports whether a text node lies between two elements of
+// ruby markup (or at the edge of a ruby container's content) so that the white
+// space in it is discarded.
+func betweenRubyBoxes(t *Tree, id NodeID) bool {
+	internal := func(n NodeID) bool {
+		if n == NoNode || t.nodes[n].kind != NodeElement || t.nodes[n].style == nil {
+			return false
+		}
+		return t.nodes[n].style.rubyInternal && t.nodes[n].style.Display != DisplayRuby
+	}
+	n := &t.nodes[id]
+	if n.prev == NoNode || n.next == NoNode {
+		return false
+	}
+	return internal(n.prev) && internal(n.next)
 }

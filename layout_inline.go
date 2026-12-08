@@ -2029,6 +2029,7 @@ func emptyRubyBox(ch *Box) bool {
 			}
 			switch {
 			case k.OutOfFlow:
+			case k.Kind == BoxText && isBlankText(k.Text) && k.Style.Collapse == WhiteSpaceCollapseCollapse:
 			case k.Kind == BoxInline:
 				if !inert(k.Children, depth+1) {
 					return false

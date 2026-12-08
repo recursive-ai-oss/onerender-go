@@ -792,6 +792,11 @@ func (p *Page) buildChildren(a *Box) {
 			if cn.text == "" {
 				continue
 			}
+			if isBlankText(cn.text) && betweenRubyBoxes(t, cid) && t.nodes[p.styleOwner(cid)].style.Collapse == WhiteSpaceCollapseCollapse {
+				// White space between the elements of ruby markup is discarded
+				// (CSS Ruby 1 section 2.5).
+				continue
+			}
 			st := t.nodes[p.styleOwner(cid)].style
 			tb := &Box{Kind: BoxText, Node: cid, Style: st, Text: cn.text}
 			if anonT != nil {
@@ -1138,6 +1143,36 @@ func rubyColumns(a *Box, kids []*Box, empty func(*Box) bool, text func(*Box) str
 	isRT := func(k *Box) bool {
 		return k.Kind == BoxBlock && !k.Anonymous && k.Style != nil && k.Style.Display == DisplayRubyText
 	}
+	// An annotation written straight in a base container annotates an empty
+	// base of a ruby of its own, set after the text before it.
+	var kept []*Box
+	for _, k := range kids {
+		if !isRT(k) || !k.rtImproper {
+			kept = append(kept, k)
+			continue
+		}
+		inner := &Box{Kind: BoxBlock, Atomic: true, Anonymous: true, Style: anonStyle(a.Style, DisplayRuby), built: true}
+		var col *Box
+		if a.Style.RubyUnder {
+			col = &Box{Kind: BoxBlock, Atomic: true, Anonymous: true, Style: anonStyle(a.Style, DisplayInlineBlock), Parent: inner, rubyCol: true, built: true, Children: []*Box{emptyRubyBase(a), k}}
+		} else {
+			col = &Box{Kind: BoxBlock, Atomic: true, Anonymous: true, Style: anonStyle(a.Style, DisplayInlineBlock), Parent: inner, rubyCol: true, built: true, Children: []*Box{k, emptyRubyBase(a)}}
+		}
+		for _, c := range col.Children {
+			c.Parent = col
+		}
+		inner.Children = []*Box{col}
+		if n := len(kept); n > 0 && kept[n-1].Anonymous && kept[n-1].Kind == BoxBlock && !kept[n-1].Atomic {
+			last := kept[n-1]
+			last.Children = append(last.Children, inner)
+			inner.Parent = last
+		} else {
+			base := &Box{Kind: BoxBlock, Anonymous: true, Style: anonStyle(a.Style, DisplayBlock), Parent: a, Children: []*Box{inner}, built: true}
+			inner.Parent = base
+			kept = append(kept, base)
+		}
+	}
+	kids = kept
 	any := false
 	for _, k := range kids {
 		if isRT(k) {
@@ -1285,13 +1320,6 @@ func rubyColumns(a *Box, kids []*Box, empty func(*Box) bool, text func(*Box) str
 		switch {
 		case k.OutOfFlow:
 			floats = append(floats, k)
-		case isRT(k) && k.rtImproper:
-			if len(levels) > 0 || len(bases) > 0 {
-				flush()
-			}
-			bases = []*Box{emptyRubyBase(a)}
-			levels = []level{{lvl: 1, list: []*Box{k}}}
-			flush()
 		case isRT(k):
 			li := -1
 			for j := range levels {
