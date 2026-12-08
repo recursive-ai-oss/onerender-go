@@ -473,7 +473,11 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 		// into the columns that follow, overflow columns included (CSS
 		// Fragmentation 3 section 4.1: fragmentation continues until the
 		// content is laid out).
-		reach := flowReachAbs(root, c.lim.MaxBoxDepth, !definite)
+		spannerBelow := false
+		for _, later := range rows[i+1:] {
+			spannerBelow = spannerBelow || later.spanner != nil
+		}
+		reach := flowReachAbs(root, c.lim.MaxBoxDepth, !definite || spannerBelow)
 		if reach <= 0 {
 			// With no in-flow extent the positioned boxes are all there is to size
 			// the columns by.
