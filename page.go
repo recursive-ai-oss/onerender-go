@@ -782,12 +782,12 @@ func docUsesExCh(doc *onehtml.Document) bool {
 		if n.Kind() != onehtml.ElementNode {
 			continue
 		}
-		if a, ok := n.Attribute("style"); ok && hasExChUnit(a.Value()) {
+		if a, ok := n.Attribute("style"); ok && needsDeclaredText(a.Value()) {
 			return true
 		}
 		if n.Is("style") {
 			for c := range n.Children() {
-				if c.Kind() == onehtml.TextNode && hasExChUnit(c.Data()) {
+				if c.Kind() == onehtml.TextNode && needsDeclaredText(c.Data()) {
 					return true
 				}
 			}

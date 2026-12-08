@@ -657,13 +657,13 @@ func (p *Page) noteExCh(cs *onehtml.ChangeSet) bool {
 	for _, ch := range cs.Changes {
 		if ch.Kind&onehtml.ChangeAttributes != 0 {
 			for _, a := range ch.Attrs {
-				if a.HasNew && a.Name == "style" && hasExChUnit(a.New) {
+				if a.HasNew && a.Name == "style" && needsDeclaredText(a.New) {
 					p.exch = true
 				}
 			}
 		}
 		if ch.Kind&onehtml.ChangeText != 0 {
-			if par := ch.Node.Parent(); par.Valid() && par.Is("style") && hasExChUnit(ch.Node.Data()) {
+			if par := ch.Node.Parent(); par.Valid() && par.Is("style") && needsDeclaredText(ch.Node.Data()) {
 				p.exch = true
 			}
 		}
@@ -678,14 +678,14 @@ func subtreeUsesExCh(n onehtml.Node) bool {
 	for d := range n.Descendants() {
 		switch {
 		case d.Kind() == onehtml.ElementNode:
-			if a, ok := d.Attribute("style"); ok && hasExChUnit(a.Value()) {
+			if a, ok := d.Attribute("style"); ok && needsDeclaredText(a.Value()) {
 				return true
 			}
-		case d.Kind() == onehtml.TextNode && d.Parent().Is("style") && hasExChUnit(d.Data()):
+		case d.Kind() == onehtml.TextNode && d.Parent().Is("style") && needsDeclaredText(d.Data()):
 			return true
 		}
 	}
-	if a, ok := n.Attribute("style"); ok && hasExChUnit(a.Value()) {
+	if a, ok := n.Attribute("style"); ok && needsDeclaredText(a.Value()) {
 		return true
 	}
 	return false
