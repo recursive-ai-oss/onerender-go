@@ -271,6 +271,13 @@ func gapSegments(gs *gapStyle, geo *gapGeom, a int, s *gapStrip, win [2]float64)
 			}
 			if highE.at > win[1] {
 				highE, highX = gapEnd{at: win[1]}, false
+			} else if geo.kind == gapGrid && ej != nil && ej.a <= win[1]+1e-6 && ej.b > win[1]+1e-6 && !math.IsInf(win[1], 1) {
+				// The break falls inside the gap that ends the segment: the
+				// segment runs on to the break.
+				highE, highX = gapEnd{at: win[1]}, false
+			}
+			if geo.kind == gapGrid && lowE.at >= win[0] && sj != nil && sj.b >= win[0]-1e-6 && sj.a < win[0]-1e-6 && !math.IsInf(win[0], -1) {
+				lowE, lowX = gapEnd{at: win[0]}, false
 			}
 		}
 		low := apply(ax, cross, geo.total[1-a], geo.rev[a], lowE, lowX, true)

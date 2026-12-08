@@ -55,3 +55,43 @@ func TestWrappedRowsStayInTheOuterColumn(t *testing.T) {
 	}
 	sameStrings(t, "inner column rules", got, []string{"155 0 10 20", "155 30 10 20"})
 }
+
+// Column rules of a grid lanes container run the whole stacking range between
+// two lanes; the gaps between the items of a lane carry row rules the width of
+// that lane, each counted in its lane (CSS Gap Decorations 1 section 3).
+func TestLanesRulesPerLaneAndContinuousBetweenLanes(t *testing.T) {
+	cols, rows := lanesRects(t, `grid-template-columns:repeat(2,60px);gap:10px;column-rule:4px solid red;row-rule:4px solid blue`,
+		`<div style="height:30px"></div><div style="height:50px"></div><div style="height:30px"></div><div style="height:20px"></div>`)
+	// lane 1: 30, 30 (starting at 40); lane 2: 50, 20 (starting at 60)
+	sameStrings(t, "column rules", cols, []string{"63 0 4 80"})
+	sameStrings(t, "row rules", rows, []string{"0 33 60 4", "70 53 60 4"})
+}
+
+// A spanning item ends the column rule from the gap above it to the next item
+// in either lane, or to the gap below it when there is none.
+func TestLanesSpannerBreaksTheColumnRule(t *testing.T) {
+	cols, _ := lanesRects(t, `grid-template-columns:repeat(3,80px);gap:20px;column-rule:4px solid red;rule-break:normal`,
+		`<div style="grid-column:1;height:60px"></div><div style="grid-column:1/-1;height:60px"></div><div style="grid-column:1;height:60px"></div>`)
+	sameStrings(t, "column rules", cols, []string{"88 0 4 60", "88 160 4 60", "188 0 4 60", "188 160 4 60"})
+}
+
+// rule-visibility-items: between judges a segment as a whole; a lane stays
+// occupied past its last item to the end of the range, but a lane holding no
+// item shows nothing beside it.
+func TestLanesBetweenVisibility(t *testing.T) {
+	cols, _ := lanesRects(t, `grid-template-columns:repeat(3,60px);gap:20px;column-rule:4px solid red;column-rule-visibility-items:between`,
+		`<div style="grid-column:1;height:40px"></div><div style="grid-column:1;height:40px"></div><div style="grid-column:2;height:30px"></div>`)
+	sameStrings(t, "column rules", cols, []string{"68 0 4 100"})
+}
+
+// Counting the gutters between lanes starts at the last lane with
+// track-reverse.
+func TestLanesTrackReverseCountsGuttersFromTheEnd(t *testing.T) {
+	src := `<style>body{margin:0}.l{display:grid-lanes;grid-lanes-direction:column track-reverse;grid-template-columns:repeat(3,60px);gap:10px;width:max-content;column-rule-style:solid;column-rule-width:4px;column-rule-color:red,blue}</style>
+<div class=l><div style="grid-column:1;height:20px"></div><div style="grid-column:2;height:20px"></div><div style="grid-column:3;height:20px"></div></div>`
+	red := gapRects(t, src, Color{1, 0, 0, 1})
+	blue := gapRects(t, src, Color{0, 0, 1, 1})
+	if len(red) != 1 || len(blue) != 1 || red[0].X != 133 || blue[0].X != 63 {
+		t.Errorf("red %v blue %v: want red at 133 and blue at 63", red, blue)
+	}
+}
