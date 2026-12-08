@@ -124,3 +124,13 @@ func TestAvoidBreakOnFlexItemMovesPreviousBlock(t *testing.T) {
 		t.Errorf("block before the flex container stayed in the first column at x=%v", r.X)
 	}
 }
+
+// A forced break on the last child of a size-contained box does not reach the
+// box's own edge: the box lays out as if empty (CSS Containment 2 section 3.1).
+func TestSizeContainmentStopsBreakPropagation(t *testing.T) {
+	p := newTestPage(t, `<body style="margin:0"><div style="width:100px;columns:2;column-gap:0;column-fill:auto;height:100px">`+
+		`<div style="contain:size;height:50px;width:50px"><div style="height:50px;break-after:column"></div></div><div id=t style="height:20px"></div></div>`, 400, 300)
+	if r := rectOf(t, p, "t"); r.X != 0 {
+		t.Errorf("block after a size-contained box starts at x=%v: the break inside it was honoured", r.X)
+	}
+}

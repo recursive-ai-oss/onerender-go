@@ -311,6 +311,12 @@ func edgeBreakValue(f *Fragment, first bool, kind FragmentationKind, frame Writi
 				}
 			}
 		}
+		// A box with size containment lays out as if it were empty: what it
+		// holds has no say at its edges (CSS Containment 2 section 3.1;
+		// observed in browsers).
+		if f.Box.Style.Contain&ContainSize != 0 {
+			break
+		}
 		// Descend only when the box's edge touches the child's.
 		// A flex container passes the break values of its items on whatever
 		// its own border and padding (CSS Flexbox 1 section 12; observed in
