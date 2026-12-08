@@ -531,7 +531,15 @@ func (q *painter) paintLineBG(op *paintOp) {
 	if !found {
 		return
 	}
-	node := op.f.Box.Node
+	// An anonymous block made around inline content before a block-in-inline
+	// has no element: the background belongs to the nearest one above it.
+	node := NoNode
+	for b := op.f.Box; b != nil; b = b.Parent {
+		if b.Node != NoNode {
+			node = b.Node
+			break
+		}
+	}
 	if node == NoNode {
 		return
 	}

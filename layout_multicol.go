@@ -635,7 +635,19 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 			}
 			return h
 		}
-		cuts, fr2 := fr.SliceConsumed(colHeight, maxColumns)
+		var cuts []Cut
+		var fr2 *Fragmenter
+		var trimTop, trimBottom []float64
+		var tlines []colTrimLine
+		if final && !spanAfter && definite && st.ColumnFill == ColumnFillAuto && c.inCols == 0 && !hinted && firstH == 0 && !st.ColumnHeightSet && !math.IsInf(h, 1) && !st.WritingMode.Vertical() {
+			tlines = c.trimLines(root, st)
+		}
+		if len(tlines) > 0 {
+			cuts, trimTop, trimBottom = c.sliceTrimmed(fr, tlines, h, maxColumns)
+			fr2 = fr
+		} else {
+			cuts, fr2 = fr.SliceConsumed(colHeight, maxColumns)
+		}
 		if fr2 != fr {
 			// Boxes with a set height that a break cut early left less of it
 			// for the columns after.
@@ -830,6 +842,11 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 			}
 		}
 		pieces := applyCutsMoved(root, cuts, heightOf, c.lim.MaxBoxDepth, definite || hinted || st.ColumnFill == ColumnFillAuto && final, moved)
+		if len(trimTop) == len(cuts) && !breakRows && !wrapRows {
+			for k := range cuts {
+				trimColumn(pieces[k], trimTop[k], trimBottom[k], c.lim.MaxBoxDepth)
+			}
+		}
 		rowTop := make([]float64, len(rowH))
 		yy := y
 		for i := range rowH {

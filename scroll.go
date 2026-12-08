@@ -150,7 +150,9 @@ func childOverflow(ch *Fragment) Rect {
 	if ch.clipX {
 		r.X, r.W = 0, ch.W
 	}
-	if ch.clipY {
+	if ch.clipY || ch.clampLine != nil {
+		// A line-clamped box shows nothing past its last line, so what lies
+		// beyond adds no scrollable overflow (CSS Overflow 4 section 3.1).
 		r.Y, r.H = 0, ch.H
 	}
 	r.X += ch.X

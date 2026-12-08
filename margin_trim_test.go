@@ -10,7 +10,7 @@ func trimPage(t testing.TB, body string) *Page {
 }
 
 func TestMarginTrimGridInlineEnd(t *testing.T) {
-	p := trimPage(t, `<div style="display:inline-grid;grid-template-columns:auto auto;margin-trim:inline-end">`+
+	p := trimPage(t, `<div id=g style="display:inline-grid;grid-template-columns:auto auto;margin-trim:inline-end">`+
 		`<div id=a style="grid-column:span 2;height:50px;margin-right:10px"></div>`+
 		`<div id=b style="width:50px;height:50px;margin-right:10px"></div>`+
 		`<div id=c style="width:50px;height:50px;margin-right:10px"></div></div>`)
@@ -19,6 +19,8 @@ func TestMarginTrimGridInlineEnd(t *testing.T) {
 	wantRect(t, p, "b", 0, 50, 50, 50)
 	wantRect(t, p, "c", 60, 50, 50, 50)
 	wantRect(t, p, "a", 0, 0, 110, 50)
+	// With the trailing margin gone the grid is as wide as its tracks.
+	wantRect(t, p, "g", 0, 0, 110, 100)
 }
 
 func TestMarginTrimBlockEdges(t *testing.T) {
