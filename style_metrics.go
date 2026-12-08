@@ -39,9 +39,43 @@ func (p *Page) fontMetrics(q onehtml.FontQuery) onehtml.FontMetrics {
 		ZeroAdvance: m.zeroAdvance / probe,
 		CapHeight:   m.capHeight / probe,
 	}
+	if adv, ok := uprightZeroAdvance(chain, q, probe, m); ok {
+		out.ZeroAdvance = adv / probe
+	}
 	if pf := chain.primary; pf.Face.GlyphIndex(0x6C34) != 0 {
 		g := pf.Face.GlyphIndex(0x6C34)
 		out.IdeographAdvance = float64(pf.Face.Advance(g)) * pf.scale(chain.sizeFor(pf, probe)) / probe
 	}
 	return out
+}
+
+// uprightZeroAdvance returns the advance of "0" along the column when the
+// query names a vertical writing mode with upright glyphs: ch is measured
+// there, so it is the glyph's vertical advance, or the font height when the
+// face has no vertical metrics (CSS Values 4 section 6.1.1; the same advance
+// the line layout gives upright text).
+func uprightZeroAdvance(chain *fontChain, q onehtml.FontQuery, size float64, m fontMetrics) (float64, bool) {
+	st := NewStyle()
+	st.WritingMode = parseWritingMode(q.WritingMode)
+	switch q.TextOrientation {
+	case "upright":
+		st.TextOrientation = TextOrientationUpright
+	case "sideways":
+		st.TextOrientation = TextOrientationSideways
+	}
+	if !verticalFeatures(st) || !uprightRune('0', st.TextOrientation) {
+		return 0, false
+	}
+	pf := chain.primary
+	if pf == nil || pf.Face == nil {
+		return 0, false
+	}
+	g := pf.Face.GlyphIndex('0')
+	if g == 0 {
+		return 0, false
+	}
+	if u, ok := pf.vertical().verticalAdvance(uint16(g)); ok {
+		return u * pf.scale(chain.sizeFor(pf, size)), true
+	}
+	return m.ascent + m.descent, true
 }
