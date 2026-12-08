@@ -158,17 +158,18 @@ func TestGapRulesInVerticalWritingModes(t *testing.T) {
 	}
 }
 
-// Room that align-content leaves between flex lines is not a gap, so a row
-// rule has nothing to decorate there; with a gap it does.
-func TestGapRuleNeedsAGap(t *testing.T) {
-	page := func(extra string) []Rect {
-		return gapRects(t, `<style>body{margin:0}#f{display:flex;flex-wrap:wrap;width:100px;height:100px;align-content:space-between;row-rule:5px solid red;`+extra+`}.i{width:50px;height:20px}</style><div id=f><div class=i></div><div class=i></div><div class=i></div><div class=i></div></div>`, Color{1, 0, 0, 1})
+// Room that align-content leaves between the lines of a flex container is
+// decorated in one piece, but not once the container is cut by column breaks.
+func TestGapRuleInFreeSpaceOfFlexLines(t *testing.T) {
+	page := func(wrap string) []Rect {
+		return gapRects(t, `<style>body{margin:0}.m{columns:2;column-width:100px;height:60px;width:210px;column-gap:10px}#f{display:flex;flex-wrap:wrap;width:100px;height:100px;align-content:space-between;row-rule:5px solid red}.i{width:50px;height:20px}</style>`+wrap, Color{1, 0, 0, 1})
 	}
-	if got := page(""); len(got) != 0 {
-		t.Errorf("rule without a gap: %v", got)
+	items := `<div id=f><div class=i></div><div class=i></div><div class=i></div><div class=i></div></div>`
+	if got := page(items); len(got) != 1 {
+		t.Errorf("whole container: %v", got)
 	}
-	if got := page("row-gap:10px"); len(got) != 1 {
-		t.Errorf("rule with a gap: %v", got)
+	if got := page(`<div class=m>` + items + `</div>`); len(got) != 0 {
+		t.Errorf("cut container: %v", got)
 	}
 }
 

@@ -46,6 +46,9 @@ type gapStrip struct {
 	// edge is the join at the low and at the high end of the run when the
 	// run ends against a crossing gutter, nil at the edge of the container.
 	edge [2]*gapJoin
+	// free says the strip is room that align-content left between flex lines
+	// with no gap set.
+	free bool
 }
 
 // Kinds of container for the defaults of rule-break and rule-visibility-items.
@@ -282,11 +285,7 @@ func (fx *flexRun) recordGaps(b *Box, lines []*flexLine, crossUsed float64) {
 		if ax.crossRev {
 			below, above = above, below
 		}
-		if fx.gapC <= 0 && hi-lo > 1e-6 {
-			// Room that align-content leaves between lines is not a gap.
-			continue
-		}
-		st := gapStrip{idx: i, lo: lo, hi: hi}
+		st := gapStrip{idx: i, lo: lo, hi: hi, free: fx.gapC <= 0 && hi-lo > 1e-6}
 		// joins: where a gap between items of either neighbouring line lies
 		type ev struct {
 			a, b float64

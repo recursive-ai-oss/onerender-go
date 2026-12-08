@@ -15,7 +15,7 @@ func (q *painter) paintGapDecorations(f *Fragment, geo *gapGeom, ox, oy float64)
 		g.vert, g.cw, g.ch = fl, f.contH, f.contW
 		geo = &g
 	}
-	if gs == nil || geo == nil {
+	if gs == nil || geo == nil || f.ghost {
 		return
 	}
 	// rule-overlap: the later axis paints over the earlier one.
@@ -61,6 +61,11 @@ func (q *painter) paintGapDecorations(f *Fragment, geo *gapGeom, ox, oy float64)
 		for si := range geo.strips[a] {
 			s := &geo.strips[a][si]
 			if a == gapRow && (s.lo+s.hi)/2 < win[0] || a == gapRow && (s.lo+s.hi)/2 >= win[1] {
+				continue
+			}
+			if s.free && f.sliced {
+				// A fragmented flex container decorates only gaps that were set
+				// (observed in browsers).
 				continue
 			}
 			w := ax.widthAt(s.idx, geo.total[a])
