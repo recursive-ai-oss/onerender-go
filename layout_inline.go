@@ -389,7 +389,7 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 			}
 			if len(pa.ps) > start {
 				coll := st.Collapse == WhiteSpaceCollapseCollapse || st.Collapse == WhiteSpaceCollapsePreserveBreaks
-				if letterPending {
+				if letterPending && !c.inMarker(ch, b) {
 					letterPending = false
 					lead := 0
 					if !coll {
@@ -398,7 +398,7 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 							lead++
 						}
 					}
-					if n := firstLetterLen(pa.ps[start+lead:]); n > 0 {
+					if n := firstLetterLen(pa.ps[start+lead:], b.Style.Lang); n > 0 {
 						n += lead
 						c.addFirstLetter(pa, b, ch, st, styleOf, letter, start, n, coll, pl0, ps0, parentItem())
 						break
@@ -457,7 +457,9 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 			start := len(pa.ps)
 			pa.ps = append(pa.ps, 0xEF, 0xBF, 0xBC) // U+FFFC
 			prevSpace = false
-			letterPending = false
+			if !c.inMarker(ch, b) {
+				letterPending = false
+			}
 			it := item{kind: itAtomic, box: ch, st: ch.Style, s: start, e: len(pa.ps), parent: parentItem()}
 			if ref != nil && len(pa.items) < len(ref.items) {
 				r := &ref.items[len(pa.items)]
@@ -613,6 +615,12 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 				for _, g := range c.ts.graphs {
 					if o := it.s + g; o < it.e {
 						if !st.LineBreakAnywhere && breakAllKeeps(pa.ps, o) {
+							continue
+						}
+						if pa.ps[o] == ' ' && o > it.s && pa.ps[o-1] != ' ' {
+							// A space stays with the character before it, where
+							// it hangs at the end of the line, instead of
+							// starting a line of its own (observed behaviour).
 							continue
 						}
 						pa.brk[o] |= 1
@@ -1806,13 +1814,18 @@ func (c *layoutCtx) splitChunk(pa *para, a, b int, avail float64) int {
 			w += at.w
 			continue
 		}
+		if at.kind == aText && k > a && onlySpaces(pa.ps[at.s:at.e]) {
+			// Preserved spaces at the end of a line hang past its edge.
+			continue
+		}
 		if at.kind == aText {
 			p := at.p
 			x0 := p.xAt(at.s)
 			cut := -1
 			for _, ct := range p.cuts {
 				off := int(ct.off)
-				if off <= at.s || off >= at.e {
+				if off <= at.s || off >= at.e || pa.ps[off] == ' ' {
+					// A space stays with the character before it and hangs.
 					continue
 				}
 				if w+(ct.x-x0) <= avail+1e-6 {
@@ -1821,13 +1834,29 @@ func (c *layoutCtx) splitChunk(pa *para, a, b int, avail float64) int {
 					break
 				}
 			}
+			if cut < 0 && k == a {
+				// Not even the first cluster fits: it still takes a line of its
+				// own, so the text cannot stay in one piece (CSS Text 3
+				// section 5.5: a line holds at least one character unit).
+				for _, ct := range p.cuts {
+					if off := int(ct.off); off > at.s && off < at.e && pa.ps[off] != ' ' {
+						cut = off
+						break
+					}
+				}
+			}
 			if cut > 0 {
 				c.splitAtom(pa, k, cut)
 				return k + 1
 			}
 		}
 		if k == a {
-			return a + 1
+			// The spaces that follow hang at the end of this line.
+			j := a + 1
+			for j < b && pa.atoms[j].kind == aText && onlySpaces(pa.ps[pa.atoms[j].s:pa.atoms[j].e]) {
+				j++
+			}
+			return j
 		}
 		return k
 	}

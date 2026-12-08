@@ -14,6 +14,12 @@ type firstStyles struct {
 // attachFirstStyles gives a block container its ::first-line and
 // ::first-letter styles. Elements that make no block container have none.
 func (p *Page) attachFirstStyles(st *Style, n onehtml.Node) {
+	switch n.Name() {
+	case "input", "textarea", "select":
+		// The text of a form control is not content of its own formatted
+		// lines (CSS Pseudo-Elements 4 section 3).
+		return
+	}
 	switch st.Display {
 	case DisplayBlock, DisplayListItem, DisplayInlineBlock, DisplayFlowRoot, DisplayTableCell, DisplayTableCaption:
 	default:
@@ -79,6 +85,13 @@ func overlayFirstLine(st, block, fl *Style) *Style {
 	}
 	if own {
 		c.TextTransform = fl.TextTransform
+	}
+	if fl.Opacity < 1 {
+		// The first line is faded as a whole (CSS Pseudo-Elements 4 section
+		// 3.1: opacity applies to ::first-line). The text of the line takes the
+		// share through its colour, which gives the same result for text that
+		// does not overlap.
+		c.Color.A *= float32(fl.Opacity)
 	}
 	// The block's own background is not the first line's: the line gets the
 	// ::first-line one, behind its text (CSS Pseudo-Elements 4 section 3.1).
