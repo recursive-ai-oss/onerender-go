@@ -637,7 +637,11 @@ func (q *painter) paintCtx(f *Fragment, ox, oy float64, sc *scopeNode, pl *plane
 	}
 	ps := &st.Paint
 	gOther := ps.Blend != BlendNormal || (st.Isolation && !isRoot) || hostScopeIsNew(f)
-	needGroup := st.Opacity < 1 || gOther || (st.BackdropRoot && !isRoot) || (!isRoot && q.blendsInside(f.Node))
+	// Filter Effects 2 section 3.1: clip-path, mask and backdrop-filter, like
+	// opacity and filter, make the element a backdrop root, so what it contains
+	// does not see the page behind it.
+	formsRoot := !isRoot && (st.BackdropRoot || ps.Clip != nil && clipPathStacks(st.ClipPath) || len(ps.Masks) > 0 || len(ps.Backdrop) > 0)
+	needGroup := st.Opacity < 1 || gOther || formsRoot || (!isRoot && q.blendsInside(f.Node))
 	if q.p.anim != nil {
 		q.p.anim.recordPaint(f, x, y, cPlain, cHasT, needGroup, gOther)
 	}

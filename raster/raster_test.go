@@ -375,3 +375,15 @@ func TestBackdropFilterRules(t *testing.T) {
 		t.Errorf("filter over backdrop = %v, want the inverted backdrop", c)
 	}
 }
+
+// An element with a backdrop filter is a backdrop root: a descendant's
+// backdrop filter sees only what the root holds, not the page behind it.
+func TestBackdropRootHidesPage(t *testing.T) {
+	img, err := render.HTML(`<body style="margin:0;background:#0ff"><div style="position:relative;width:10px;height:10px;background:green;backdrop-filter:invert(0)"><div style="position:relative;left:10px;width:10px;height:10px;backdrop-filter:invert(1)"></div></div>`, "", render.Options{Width: 30, Height: 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := px(img, 15, 5); c != (color.NRGBA{0, 255, 255, 255}) {
+		t.Errorf("pixel behind the child = %v, want the page colour unfiltered", c)
+	}
+}

@@ -263,7 +263,8 @@ func (r *renderer) drawBackdrop(i int, it *onerender.Item) {
 		}
 		return
 	}
-	reg := r.localBounds(it.Rect).Intersect(r.st.clip.rect).Intersect(r.cur.rect())
+	src := r.backdropSource(it.Node)
+	reg := r.localBounds(it.Rect).Intersect(r.st.clip.rect).Intersect(r.cur.rect()).Intersect(src.rect())
 	if reg.Empty() {
 		return
 	}
@@ -281,8 +282,8 @@ func (r *renderer) drawBackdrop(i int, it *onerender.Item) {
 	}
 	tmp := oneimage.NewPixmap(image.Rect(0, 0, ext.Dx(), ext.Dy()), oneimage.NRGBA8)
 	for y := 0; y < ext.Dy(); y++ {
-		src := r.cur.pm.Pix8[(ext.Min.Y-r.cur.y0+y)*r.cur.pm.Stride+(ext.Min.X-r.cur.x0)*4:]
-		copy(tmp.Pix8[y*tmp.Stride:y*tmp.Stride+ext.Dx()*4], src[:ext.Dx()*4])
+		row := src.pm.Pix8[(ext.Min.Y-src.y0+y)*src.pm.Stride+(ext.Min.X-src.x0)*4:]
+		copy(tmp.Pix8[y*tmp.Stride:y*tmp.Stride+ext.Dx()*4], row[:ext.Dx()*4])
 	}
 	ly := &layer{pm: tmp, x0: ext.Min.X, y0: ext.Min.Y, w: ext.Dx(), h: ext.Dy()}
 	r.applyFiltersEdge(ly, ops, true)
@@ -298,4 +299,26 @@ func (r *renderer) drawBackdrop(i int, it *onerender.Item) {
 	// original with source-over, so a filter that lowers alpha lets the
 	// unfiltered backdrop show through.
 	r.fill(shape, onerender.FillNonZero, br, it.Rect, nil)
+}
+
+// backdropSource is the layer a backdrop filter reads its backdrop from: the
+// current one, unless the element's own group or filter opened it, which
+// makes the element a backdrop root for what it contains but not for its own
+// backdrop filter (Filter Effects 2 section 3.1); that reads the layer
+// beneath the element.
+func (r *renderer) backdropSource(node onerender.NodeID) *layer {
+	src := r.cur
+	for k := len(r.stack) - 1; k >= 0; k-- {
+		f := &r.stack[k]
+		if f.lay == nil {
+			continue
+		}
+		if (f.kind != onerender.ItemPushGroup && f.kind != onerender.ItemPushFilter) || r.l.Item(f.idx).Node != node {
+			break
+		}
+		if f.parent != nil {
+			src = f.parent
+		}
+	}
+	return src
 }
