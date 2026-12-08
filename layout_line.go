@@ -592,7 +592,12 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 			p.a, p.d = math.Max(p.a, fbA[idx]), math.Max(p.d, fbD[idx])
 		}
 		if bst.Emph.Mark != "" {
-			p.a, p.d = emphasisRoom(p.a, p.d, p.m, c.emphasisUnder(bst), c.emphasisReach(bst, p.m, c.emphasisUnder(bst)), c.emphasisOutside(bst, c.emphasisUnder(bst)))
+			bu := c.emphasisUnder(bst)
+			ext, outside := c.emphasisReach(bst, p.m, bu), c.emphasisOutside(bst, bu)
+			if !bu && first {
+				ext, outside = math.Max(0, ext-in.absorb), math.Max(0, outside-in.absorb)
+			}
+			p.a, p.d = emphasisRoom(p.a, p.d, p.m, bu, ext, outside)
 		}
 		parentOff, pm, pA, _ := 0.0, strutM, rootA, rootD
 		pxh := strutM.xHeight

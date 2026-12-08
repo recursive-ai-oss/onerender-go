@@ -45,6 +45,9 @@ type EmphasisSpec struct {
 	// Skip is text-emphasis-skip, which characters get no mark. Its zero
 	// value skips nothing; the computed default is spaces and punctuation.
 	Skip EmphasisSkip
+	// auto is text-emphasis-position: auto, which resolveAuto settles once
+	// the element's language is known.
+	auto bool
 }
 
 // emphasisShapes are the marks of the shape keywords in horizontal text
@@ -185,7 +188,9 @@ func emphasisFromLonghands(get func(string) string, vertical bool) EmphasisSpec 
 			e.Color, e.HasColor = col, true
 		}
 	}
-	e.Under, e.Left = parseEmphasisPosition(get("text-emphasis-position"))
+	pos := get("text-emphasis-position")
+	e.Under, e.Left = parseEmphasisPosition(pos)
+	e.auto = hasWord(asciiLower(pos), "auto")
 	e.Skip = parseEmphasisSkip(get("text-emphasis-skip"))
 	return e
 }
@@ -347,6 +352,7 @@ func (q *painter) paintEmphasis(op *paintOp, base float64, met fontMetrics, text
 	}
 	node := f.Node
 	l := q.l
+	vertical := st.WritingMode.Vertical() && !(st.WritingMode.flow() == flowSLR) && emphasisUpright(e.Mark, st.TextOrientation)
 	n := 0
 	pen := op.x
 	for _, r := range f.Runs {
@@ -375,13 +381,51 @@ func (q *painter) paintEmphasis(op *paintOp, base float64, met fontMetrics, text
 				cl[k] = int32(mr.Clusters[k])
 			}
 			ox := pen + at + w/2 - markW/2
+			turned := false
+			if vertical {
+				// Marks in a vertical line stand upright whatever
+				// text-orientation says (CSS Text Decoration 3 section
+				// 3.2): the line is turned, so each mark is turned back
+				// about the middle of its em box.
+				turned = l.PushTransform(q.uid(node, partTextTurn, 1<<24+n), uprightMatrix(ox+markW/2, baseline-(mm.ascent-mm.descent)/2)) == nil
+			}
 			l.DrawGlyphRun(q.uid(node, partEmphasis, n), GlyphRunSpec{
 				Face: mr.Face, Size: mr.Face.drawSize(mr.Size), Origin: [2]float64{ox, baseline}, Color: col,
 				Glyphs: mr.Glyphs, X: xs, Clusters: cl, Text: e.Mark,
 				Bounds: Rect{ox, baseline - mm.ascent, markW, mm.ascent + mm.descent},
 			})
+			if turned {
+				_ = l.PopTransform()
+			}
 			n++
 		}
 		pen += x
 	}
+}
+
+// emphasisUpright reports whether the marks of a vertical line stand upright.
+// A string a style gives always does; the shape keywords' characters turn
+// with the line unless orientation puts them upright, as text of their kind
+// would (CSS Text Decoration 3 section 3.2).
+func emphasisUpright(mark string, o TextOrientation) bool {
+	for _, shapes := range emphasisShapes {
+		for _, m := range shapes {
+			if m == mark {
+				r, _ := utf8.DecodeRuneInString(mark)
+				return uprightRune(r, o)
+			}
+		}
+	}
+	return true
+}
+
+// resolveAuto settles text-emphasis-position: auto for an element of the given
+// language: marks go under the line in Chinese and over it elsewhere, on the
+// right in vertical text (CSS Text Decoration 4 section 3.2).
+func (e *EmphasisSpec) resolveAuto(lang string) {
+	if !e.auto {
+		return
+	}
+	e.Left = false
+	e.Under = len(lang) >= 2 && asciiLower(lang[:2]) == "zh" && (len(lang) == 2 || lang[2] == '-')
 }
