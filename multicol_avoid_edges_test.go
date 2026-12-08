@@ -44,3 +44,16 @@ func TestGridAbsEndAlignedLandsInLastColumn(t *testing.T) {
 		t.Errorf("box at (%v, %v), want the fourth column (75, 0)", r.X, r.Y)
 	}
 }
+
+// A column flex container with a set height carries on through the columns
+// the space between its items spans, and an item that holds nothing but its
+// own size breaks across a column end like an empty box (CSS Flexbox 1
+// section 12; CSS Fragmentation 3 section 4.1).
+func TestColumnFlexSpaceBetweenItemsSpansColumns(t *testing.T) {
+	p := newTestPage(t, `<style>`+mcCSS+`</style><div style="columns:4;column-gap:0;column-fill:auto;width:100px;height:100px">`+
+		`<div style="height:50px"></div>`+
+		`<div id=fx style="display:flex;flex-direction:column;height:280px;justify-content:space-between;border:5px solid">`+
+		`<div style="contain:size;width:15px;height:40px"></div><div style="contain:size;width:15px;height:40px"></div></div>`+
+		`<div style="height:60px"></div></div>`, 400, 300)
+	wantPieces(t, p, "fx", [][]colPiece{{{50, 50}}, {{0, 100}}, {{0, 100}}, {{0, 40}}})
+}
