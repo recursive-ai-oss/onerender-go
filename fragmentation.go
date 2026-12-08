@@ -126,10 +126,13 @@ type Fragmenter struct {
 	lineReach     []float64
 	dynamic       bool // some point's level depends on where the cut starts
 
-	repeats    []tableRepeat
-	fullH      float64 // the full block size of the fragmentainer being filled
-	spans      []span  // strip extents of the monolithic boxes, by top
-	spanReach  []float64
+	repeats   []tableRepeat
+	fullH     float64 // the full block size of the fragmentainer being filled
+	spans     []span  // strip extents of the monolithic boxes, by top
+	spanReach []float64
+	// monos are the strip extents of the boxes in columns that cannot break:
+	// a cut through empty room beside one of them would cut it.
+	monos      []span
 	reach      []float64 // reach[i] is the largest hi among rooms[0..i]
 	nextForced []int32   // index of the first forced point at or after i
 	prevL0     []int32   // index of the last level-0 point at or before i
@@ -443,6 +446,7 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 		if cur.depth >= maxDepth || isMonolithicIn(f, kind) && f != root {
 			if kind == FragmentColumns && !cur.abs && f.H > 0 && f.Box != nil && !f.Box.OutOfFlow && !f.Box.Style.isMulticol() {
 				fr.unbreakable = math.Max(fr.unbreakable, f.H)
+				fr.monos = append(fr.monos, span{y0, y0 + f.H})
 			}
 			if kind == FragmentPages && !cur.abs && f.H > 0 && f != root {
 				fr.spans = append(fr.spans, span{y0, y0 + math.Max(f.H, subtreeReach(f, maxDepth))})
@@ -754,7 +758,7 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 				}
 			}
 		}
-		if kind == FragmentColumns && len(blocks) > 0 && isColumnFlex(f) && f != root && !cur.abs {
+		if kind == FragmentColumns && len(blocks) > 0 && (isColumnFlex(f) || flexRowOf(f) != nil) && f != root && !cur.abs {
 			// Space a column flex container leaves above its first item (an
 			// auto margin, justify-content) is free to cut, like the space
 			// between items (CSS Flexbox 1 section 12).
@@ -1580,8 +1584,13 @@ func (fr *Fragmenter) nextFrom(start, h float64, last bool, from int) (cut Cut, 
 			cut, next, done = c2, n2, false
 		}
 	}
-	if !done && !last && len(fr.floats) > 0 && fr.kind == FragmentColumns {
-		cut, next = fr.pushFloat(cut, next, start, start+math.Max(h, 1))
+	if !last && len(fr.floats) > 0 && fr.kind == FragmentColumns {
+		// A float that starts after the flow has ended but does not fit in the
+		// room left moves to the next column as well, while the flow before it
+		// stays where it is.
+		if c2, n2 := fr.pushFloat(cut, next, start, start+math.Max(h, 1)); c2.Pushed {
+			cut, next, done = c2, n2, false
+		}
 	}
 	if cut.Overflow && len(fr.floats) > 0 && fr.kind == FragmentColumns {
 		cut, next, done = fr.cutTallFloat(cut, next, done, start, math.Max(h, 1))
@@ -1975,6 +1984,15 @@ func (fr *Fragmenter) roomAt(y, start float64) (bool, BreakLevel) {
 			found = true
 			if !r.avoid {
 				level = 0
+			}
+		}
+	}
+	if found || overFound {
+		// Room beside a box that cannot break is no place to cut while the
+		// box fits a fragmentainer: it would be cut in two.
+		for _, m := range fr.monos {
+			if m.top < y-fragEps && m.bottom > y+fragEps && m.bottom-m.top <= fr.fullH+fragEps {
+				return false, BreakLevelAvoid
 			}
 		}
 	}
@@ -2743,7 +2761,19 @@ func absSpan(c *Fragment, parentH, top float64, cs *colSpace, inAbs bool) (at, e
 		colTop = cs.at(top)
 	}
 	at = colTop + c.Y
-	if st := c.Box.Style; st.Inset[EdgeTop].Kind == LengthAuto && st.Inset[EdgeBottom].Kind != LengthAuto {
+	st := c.Box.Style
+	anchoredBottom := st.Inset[EdgeTop].Kind == LengthAuto && st.Inset[EdgeBottom].Kind != LengthAuto
+	if !anchoredBottom && st.Inset[EdgeTop].Kind == LengthAuto && st.Inset[EdgeBottom].Kind == LengthAuto {
+		// The static position inside a flex container whose alignment puts
+		// the box at the container's end follows that end, not the start
+		// (CSS Flexbox 1 section 4.1), so it keeps its distance from where the
+		// container ends in the column space.
+		if p := c.parent; p != nil && p.Box != nil && p.Box.Style.IsFlexContainer() {
+			contEnd := parentH - math.Max(0, p.H-p.padT-p.contH)
+			anchoredBottom = c.Y > p.padT+fragEps && math.Abs(c.Y+c.H-contEnd) < fragEps
+		}
+	}
+	if anchoredBottom {
 		// A box placed from the bottom edge keeps its distance from where
 		// the containing block ends in the column space.
 		colEnd := top + parentH
