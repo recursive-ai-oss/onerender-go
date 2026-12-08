@@ -833,7 +833,7 @@ func (p *Page) syncPseudos(id NodeID, n onehtml.Node) {
 			// the computed values are used.
 			parseGridStyle(ps, cs, nil, onehtml.Node{}, unitCtx{fs: ps.FontSize, rootFs: 16, vw: p.opts.Width, vh: p.opts.Height})
 			applyZoom(ps, float64(zoomOf(cs.Get("zoom"))*ost.effZoom()), p.opts.DevicePixelRatio)
-			if p.anchorDep {
+			if p.anchorDep && k.which != PseudoMarker {
 				p.fixAnchorPseudo(ps, cs, n, k.name)
 			}
 			switch k.which {
