@@ -4,6 +4,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"recursiveai.org/go/onehtml/css"
 )
@@ -1893,25 +1894,29 @@ func parseTextOverflow(v string) string {
 // (CSS Text 3 section 4.1.2), so a line feed never draws as a control
 // character.
 func collapseOverflowString(s string) string {
-	isWS := func(r byte) bool { return r == ' ' || r >= '\t' && r <= '\r' }
+	// ws reports a white space or segment break character; brk the ones that
+	// are segment breaks (line feed, carriage return, next line, line and
+	// paragraph separators).
+	ws := func(r rune) bool {
+		return r == ' ' || r >= '\t' && r <= '\r' || r == 0x85 || r == 0x2028 || r == 0x2029
+	}
+	brk := func(r rune) bool { return r == '\n' || r == '\r' || r == 0x85 || r == 0x2028 || r == 0x2029 }
 	out := make([]byte, 0, len(s))
 	for i := 0; i < len(s); {
-		if !isWS(s[i]) && !(s[i] == 0xC2 && i+1 < len(s) && s[i+1] == 0x85) {
-			out = append(out, s[i])
-			i++
+		r, n := utf8.DecodeRuneInString(s[i:])
+		if !ws(r) {
+			out = append(out, s[i:i+n]...)
+			i += n
 			continue
 		}
 		breaks := false
 		for i < len(s) {
-			if isWS(s[i]) {
-				breaks = breaks || s[i] == '\n' || s[i] == '\r'
-				i++
-			} else if s[i] == 0xC2 && i+1 < len(s) && s[i+1] == 0x85 {
-				breaks = true
-				i += 2
-			} else {
+			r, n := utf8.DecodeRuneInString(s[i:])
+			if !ws(r) {
 				break
 			}
+			breaks = breaks || brk(r)
+			i += n
 		}
 		if breaks && segmentBreakRemoved(out, s[i:]) {
 			continue
