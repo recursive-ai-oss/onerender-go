@@ -35,6 +35,28 @@ var styleClassVerify bool
 // styleClassSame, set by tests, compares two styles deeply (NaN equals NaN).
 var styleClassSame func(a, b *Style) bool
 
+// elementStyle is ComputedFrom for an element of the document. A border colour
+// taken with inherit is the parent's computed colour (CSS 2.2 section 6.2.1):
+// a currentcolor border that the cascade resolved against the child's own
+// color is read again from the parent, so border: inherit does not pick up
+// the child's text colour.
+func (p *Page) elementStyle(n onehtml.Node, cs *onehtml.ComputedStyle) *Style {
+	st := ComputedFrom(cs, p.opts.DevicePixelRatio)
+	if cs == nil || p.styles == nil {
+		return st
+	}
+	for i, e := range edgeProps {
+		if src, ok := cs.Source(e.color); ok && src.Inherited {
+			if pn := n.Parent(); pn.Valid() && pn.Kind() == onehtml.ElementNode {
+				if pcs := p.styles.ComputedStyle(pn); pcs != nil {
+					st.BorderColor[i] = parseColor(pcs.Get(e.color))
+				}
+			}
+		}
+	}
+	return st
+}
+
 // classOf finds the class of element n. It returns the class id and the
 // shared template to copy, or, when the element has no class or no template
 // yet, own: a style parsed in full for this element alone.
@@ -56,7 +78,7 @@ func (p *Page) classOf(n onehtml.Node, cs *onehtml.ComputedStyle) (id uint32, tm
 	// than one (fixBorderWidths), which the class key cannot see.
 	if parent == styleClassNone || p.dropDep || p.opts.DevicePixelRatio != 1 {
 		p.clsOf[idx] = styleClassNone
-		return styleClassNone, nil, ComputedFrom(cs, p.opts.DevicePixelRatio)
+		return styleClassNone, nil, p.elementStyle(n, cs)
 	}
 	// The key is built in a reused buffer; a lookup converts it without
 	// copying, and only a new class keeps a string.
@@ -88,18 +110,18 @@ func (p *Page) classOf(n onehtml.Node, cs *onehtml.ComputedStyle) (id uint32, tm
 	p.keyBuf = kb
 	if sheetRel {
 		p.clsOf[idx] = p.nextClass()
-		return styleClassNone, nil, ComputedFrom(cs, p.opts.DevicePixelRatio)
+		return styleClassNone, nil, p.elementStyle(n, cs)
 	}
 	if c, ok := p.classes[string(kb)]; ok {
 		p.clsOf[idx] = c.id
 		if styleClassVerify {
-			if full := ComputedFrom(cs, p.opts.DevicePixelRatio); styleClassSame != nil && !styleClassSame(full, c.st) {
+			if full := p.elementStyle(n, cs); styleClassSame != nil && !styleClassSame(full, c.st) {
 				panic("style class copy differs from a full parse: " + strings.ReplaceAll(string(kb), "\x00", "|"))
 			}
 		}
 		return c.id, c.st, nil
 	}
-	st := ComputedFrom(cs, p.opts.DevicePixelRatio)
+	st := p.elementStyle(n, cs)
 	id = p.nextClass()
 	p.clsOf[idx] = id
 	if len(p.classes) < styleClassMax {

@@ -187,7 +187,7 @@ func (p *Page) applyCounters(insts []counterInst, id NodeID, st *Style, parent N
 	n := &t.nodes[id]
 	isItem := st.isListItem()
 	resets := parseCounterOps(st.CounterReset)
-	if n.pseudo == PseudoNone && n.tag == "ol" {
+	if n.pseudo == PseudoNone && n.tag == "ol" && st.CounterResetUA {
 		for i := range resets {
 			if resets[i].name == "list-item" && !resets[i].reversed && !resets[i].hasVal {
 				resets[i] = p.olReset(id)
