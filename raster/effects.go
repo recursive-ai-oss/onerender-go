@@ -273,7 +273,8 @@ func (r *renderer) drawBackdrop(i int, it *onerender.Item) {
 			out += 3 * o.A
 		}
 	}
-	ext := inflate(reg, int(math.Ceil(out*r.dpr))+1).Intersect(r.cur.rect())
+	ext := reg // the backdrop image is the pixels inside the border box alone (Filter Effects 2 section 2)
+	_ = out
 	if ext.Dx()*ext.Dy() > r.maxLive {
 		r.fail(errLayer)
 		return
@@ -293,5 +294,8 @@ func (r *renderer) drawBackdrop(i int, it *onerender.Item) {
 	} else {
 		shape = rrectPath(it.Rect, it.Radii)
 	}
-	r.fill(shape, onerender.FillNonZero, br, it.Rect, nil, oneimage.WithDrawComposition(oneimage.CompSrc))
+	// Filter Effects 2 section 2: the filtered backdrop is composited over the
+	// original with source-over, so a filter that lowers alpha lets the
+	// unfiltered backdrop show through.
+	r.fill(shape, onerender.FillNonZero, br, it.Rect, nil)
 }

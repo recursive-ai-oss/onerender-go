@@ -247,6 +247,16 @@ func (r *renderer) prepare() {
 		if it.Kind == onerender.ItemBackdropFilter {
 			for p, n := int(it.Parent), 0; p >= 0 && p < len(items) && n < 300; p, n = int(items[p].Parent), n+1 {
 				k := items[p].Kind
+				if k == onerender.ItemPushFilter && items[p].Node == it.Node {
+					// An element's own filter runs over its backdrop filter's
+					// result, so the filter's layer starts from what lies
+					// beneath (Filter Effects 2 section 2).
+					if r.seeded == nil {
+						r.seeded = map[int]bool{}
+					}
+					r.seeded[p] = true
+					break
+				}
 				if k == onerender.ItemPushFilter || k == onerender.ItemPushMask || k == onerender.ItemPushMaskLayer {
 					break
 				}

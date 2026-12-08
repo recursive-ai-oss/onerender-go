@@ -346,3 +346,32 @@ func TestSVGFilterRegionUnits(t *testing.T) {
 		t.Errorf("em region edge: %v then %v, want green up to x=100", a, b)
 	}
 }
+
+// A backdrop filter is composited over the backdrop, so one that lowers alpha
+// leaves the backdrop's colour; a blur so large that it mixes the whole box
+// gives the box's mean colour and takes nothing from outside it; and an
+// element's own filter runs over its backdrop filter's result.
+func TestBackdropFilterRules(t *testing.T) {
+	img, err := render.HTML(`<body style="margin:0"><div style="position:absolute;left:0;top:0;width:10px;height:10px;background:#f00"></div>
+<div style="position:absolute;left:10px;top:0;width:10px;height:10px;background:#0f0"></div>
+<div style="position:absolute;left:0;top:0;width:20px;height:10px;backdrop-filter:blur(100000px)"></div>
+<div style="position:absolute;left:0;top:20px;width:10px;height:10px;background:#00f"></div>
+<div style="position:absolute;left:0;top:20px;width:10px;height:10px;backdrop-filter:opacity(50%)"></div>
+<div style="position:absolute;left:0;top:40px;width:20px;height:10px;background:#008000"></div>
+<div style="position:absolute;left:0;top:40px;width:20px;height:10px;filter:invert(1);backdrop-filter:blur(1px)"></div>`, "", render.Options{Width: 30, Height: 60})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if c := px(img, 2, 5); c != (color.NRGBA{128, 128, 0, 255}) {
+		t.Errorf("large blur = %v, want the mean of the box", c)
+	}
+	if c := px(img, 25, 5); c != (color.NRGBA{255, 255, 255, 255}) {
+		t.Errorf("outside the box = %v, want the page", c)
+	}
+	if c := px(img, 5, 25); c != (color.NRGBA{0, 0, 255, 255}) {
+		t.Errorf("opacity backdrop filter = %v, want the backdrop kept", c)
+	}
+	if c := px(img, 10, 45); c != (color.NRGBA{255, 127, 255, 255}) {
+		t.Errorf("filter over backdrop = %v, want the inverted backdrop", c)
+	}
+}

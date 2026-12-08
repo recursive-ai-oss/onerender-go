@@ -107,7 +107,14 @@ func (r *renderer) open(i int, it *onerender.Item) bool {
 	case onerender.ItemPushFilter:
 		ops := r.l.FilterOf(i)
 		f.ops = ops
-		return r.openLayer(f, r.filterRegion(i, ops))
+		parent := r.cur
+		if !r.openLayer(f, r.filterRegion(i, ops)) {
+			return false
+		}
+		if r.seeded[i] {
+			r.seedFrom(parent)
+		}
+		return true
 	case onerender.ItemPushMask:
 		reg := r.groupRegion(i)
 		if !r.openLayer(f, reg) {

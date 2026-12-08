@@ -1145,7 +1145,7 @@ func parseFilterList(s string, cur Color) []FilterOp {
 		switch name {
 		case "blur":
 			v, _ := parsePx(arg)
-			out = append(out, FilterOp{Kind: FilterBlur, A: math.Max(v, 0)})
+			out = append(out, FilterOp{Kind: FilterBlur, A: math.Min(math.Max(v, 0), ListMaxBlur)})
 		case "brightness":
 			out = append(out, FilterOp{Kind: FilterBrightness, A: math.Max(amount(1), 0)})
 		case "contrast":
@@ -1165,7 +1165,7 @@ func parseFilterList(s string, cur Color) []FilterOp {
 			out = append(out, FilterOp{Kind: FilterHueRotate, A: a})
 		case "drop-shadow":
 			if sp := parseShadows(arg, cur, true); len(sp) > 0 {
-				out = append(out, FilterOp{Kind: FilterDropShadow, A: sp[0].X, B: sp[0].Y, C: sp[0].Blur, Color: sp[0].Color})
+				out = append(out, FilterOp{Kind: FilterDropShadow, A: sp[0].X, B: sp[0].Y, C: math.Min(sp[0].Blur, ListMaxBlur), Color: sp[0].Color})
 			}
 		}
 	}
