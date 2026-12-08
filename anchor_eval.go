@@ -39,6 +39,9 @@ type anchorEnv struct {
 	// used records that a function resolved to an anchor; missed that one
 	// found no anchor and had no fallback.
 	used, missed bool
+	// invalid is set when a function or the position-area named an anchor
+	// that does not exist, even if a fallback value made up for it.
+	invalid bool
 	// scrollX and scrollY are the scroll safety sides of the containing
 	// block, per axis.
 	scrollX, scrollY uint8
@@ -158,6 +161,9 @@ func (e *anchorEnv) subst(prop anchorProp, s string, depth int) (string, bool) {
 			hasFb = true
 		}
 		v, ok := e.evalFn(prop, strings.TrimSpace(first), size)
+		if !ok {
+			e.invalid = true
+		}
 		switch {
 		case ok:
 			e.used = true

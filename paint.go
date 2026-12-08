@@ -1342,6 +1342,10 @@ func (q *painter) deeperContext(b *Box) NodeID {
 // addEnt files a positioned or stacking box of the context being collected
 // into the lists of its z-index tier (CSS 2.2 Appendix E steps 3, 8 and 9).
 func (q *painter) addEnt(c *Fragment, px, py float64, sc *scopeNode, ls *scLists2) {
+	if c.anchorHidden {
+		// position-visibility hid the box and everything in it.
+		return
+	}
 	st := c.Box.Style
 	isSC := boxEstablishesStackingContext(c.Box)
 	if p3 := q.p3; p3 != nil && isSC && p3.count < maxPlanes3D && q.participant(c) {

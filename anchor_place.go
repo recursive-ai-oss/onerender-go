@@ -63,6 +63,8 @@ type anchorPlace struct {
 	hasX, hasY bool
 	// The results: the inset-modified containing block and the margin box.
 	imcb, mbox Rect
+	// invalid says an anchor reference found no anchor.
+	invalid bool
 	// zero is set when the containing block had a negative size, which a
 	// box cannot be inside.
 	zero bool
@@ -389,6 +391,7 @@ func (e *anchorEnv) prepare(o optSet, orig Rect) prepared {
 	*ac = *base.anchor
 	eff.anchor = ac
 	e.pos, e.defDone, e.def, e.look = o.anchor, false, nil, nil
+	e.invalid = false
 	cb := orig
 	e.cb = orig
 	ap := &anchorPlace{orig: orig}
@@ -521,6 +524,7 @@ func (e *anchorEnv) prepare(o optSet, orig Rect) prepared {
 		ap.clampX, ap.clampY = ap.clampX && ap.hasX, ap.clampY && ap.hasY
 	}
 	eff.Flex.AlignSelf, eff.Flex.JustifySelf = eff.Grid.AlignSelf, eff.Grid.JustifySelf
+	ap.invalid = e.invalid || o.area.set && !areaOn
 	return prepared{eff: eff, cb: cb, ap: ap, imcb: imcbOf(eff, cb)}
 }
 
@@ -624,8 +628,15 @@ func (c *layoutCtx) placeAnchored(pd pendingPos, cbFrag *Fragment, cb Rect, cbDi
 		cd.p = e.prepare(cd.o, cb)
 	}
 	f, ap := c.placeWith(pd, cbFrag, cd.p, cbDir, e, false)
-	_ = f
-	_ = ap
+	if f != nil && ap != nil {
+		// position-visibility (section 6): hide the box when the option in
+		// use overflows its inset-modified containing block, or when an
+		// anchor it refers to is missing.
+		fits := !ap.zero && ap.mbox.X >= ap.imcb.X-0.01 && ap.mbox.Y >= ap.imcb.Y-0.01 &&
+			ap.mbox.X+ap.mbox.W <= ap.imcb.X+ap.imcb.W+0.01 && ap.mbox.Y+ap.mbox.H <= ap.imcb.Y+ap.imcb.H+0.01
+		vis := base.anchor.vis
+		f.anchorHidden = vis&pvNoOverflow != 0 && !fits || vis&pvAnchorValid != 0 && ap.invalid
+	}
 }
 
 // placeWith lays the box out in a prepared option and returns its fragment;
