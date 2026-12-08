@@ -293,9 +293,13 @@ func frameSwap(a, b WritingMode, w, h float64) (float64, float64) {
 }
 
 // copyFrag copies a fragment without its tree links, caches and pool state.
+// The copy points at the glyph runs of the source, so the source is marked
+// shared: when the pool frees it, the runs stay out of the pool and the copy
+// keeps them.
 func copyFrag(s *Fragment) *Fragment {
 	d := new(Fragment)
 	*d = *s
+	s.shared = true
 	d.Children, d.kids, d.parent = nil, nil, nil
 	d.pooled, d.shared, d.ownKids, d.mk, d.spareRuns = false, false, false, 0, nil
 	d.ovfOK, d.reachOK = false, false

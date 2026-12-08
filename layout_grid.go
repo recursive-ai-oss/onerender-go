@@ -551,6 +551,15 @@ func (g *gridRun) rowContribs(it *gItem) {
 		aw = g.lanes.availW
 	}
 	e := g.edgesFor(it, aw)
+	mnH := -1.0
+	// A box of the other writing mode lies along the rows with its inline
+	// axis: its min-content contribution is its size with no room at all,
+	// unless a percentage of the unknown area is involved, which measures
+	// as the content does (CSS Grid 2 section 6.2).
+	if g.c.isIsland(it.box) && !it.st.Height.HasPercent() && !it.st.MinHeight.HasPercent() && !it.st.MaxHeight.HasPercent() {
+		mo := g.layoutItem(it, aw, 0, true, false)
+		mnH = mo.frag.H + e.mt + e.mb
+	}
 	out := g.layoutItem(it, aw, 0, false, false)
 	h := out.frag.H + e.mt + e.mb
 	minC := h
@@ -567,7 +576,12 @@ func (g *gridRun) rowContribs(it *gItem) {
 			minC = math.Min(e.bpV()+e.mt+e.mb, h)
 		}
 	}
-	it.minC[gRow], it.minContent[gRow], it.maxContent[gRow] = minC, h, h
+	mn := h
+	if mnH >= 0 {
+		mn = math.Min(mnH, h)
+		minC = math.Min(minC, mn)
+	}
+	it.minC[gRow], it.minContent[gRow], it.maxContent[gRow] = minC, mn, h
 	it.extra[gRow] = e.bpV() + e.mt + e.mb
 	it.autoMin[gRow] = it.st.MinHeight.Kind == LengthAuto && !gridScrollContainer(it.st, gRow) && (it.st.Height.Kind == LengthAuto || it.st.Height.HasPercent())
 	it.frag = out.frag
@@ -1634,7 +1648,10 @@ func (g *gridRun) rerunColumns() bool {
 		if it.sub != nil {
 			return false
 		}
-		if g.lanes == nil && g.basisApplies(it) {
+		// A box of the other writing mode measures its columns against the
+		// rows it lies in, which are known only now (CSS Grid 2 section 12.7
+		// and Writing Modes 4 section 7.3.1).
+		if g.lanes == nil && (g.basisApplies(it) || g.c.isIsland(it.box)) {
 			cand = true
 		}
 	}

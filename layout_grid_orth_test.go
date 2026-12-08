@@ -102,3 +102,13 @@ func TestOrthogonalItemMeasuresAgainstTheRowsItLiesIn(t *testing.T) {
 		}
 	}
 }
+
+func TestOrthogonalItemWrapsToRowsSizedFromItsContent(t *testing.T) {
+	// The row is fit-content(40px) of an item whose inline axis runs down the
+	// page, so its text is 42px long and wraps in 40px. The column is sized
+	// again once the row is known, and fits the two lines (CSS Grid 2 section
+	// 12.7; Writing Modes 4 section 7.3.1).
+	p := gridPage(t, `<div style="display:grid;width:40px;height:100px;justify-content:start;align-content:start;grid-template-rows:fit-content(40px)">`+
+		`<div id=i style="writing-mode:vertical-lr;font:10px/1 monospace;padding-left:2px">XXX XXX</div></div>`, 800)
+	wantRect(t, p, "i", 0, 0, 22, 40)
+}
