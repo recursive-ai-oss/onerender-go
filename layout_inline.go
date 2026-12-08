@@ -771,6 +771,13 @@ func (c *layoutCtx) layoutAtomic(b *Box, it *item, in inlineIn) {
 		// strut of normal height the box keeps sitting on its far edge.
 		base = -e.mt
 	}
+	if synth && cc2 != nil && c.frame == WritingModeVerticalLr && st.TextOrientation == TextOrientationSideways {
+		// A control with no baseline of its own sits on its under edge, which
+		// in vertical-lr is the left one, where sideways text has its
+		// alphabetic baseline (CSS Inline 3 section 4: synthesized from the
+		// border box; observed in browsers).
+		base = 0
+	}
 	it.abase = e.mt + base
 	// In vertical lines with mixed or upright text the dominant baseline is
 	// central, and a control that has no baseline of its own is aligned by the

@@ -169,3 +169,14 @@ func TestLaterInlineBoxPaintsOverEarlierControl(t *testing.T) {
 		}
 	}
 }
+
+// A radio button in sideways vertical-lr text sits on its left border edge,
+// where the text has its baseline: the label starts about the font's descent
+// to the left of it (observed in browsers: 3px at 16px).
+func TestRadioSitsOnSidewaysBaseline(t *testing.T) {
+	p := newTestPage(t, `<body style="margin:8px"><div style="writing-mode:vertical-lr;text-orientation:sideways"><input type=radio id=r checked> <label id=l>Baseline</label></div></body>`, 400, 400)
+	r, l := rectOf(t, p, "r"), rectOf(t, p, "l")
+	if d := r.X - l.X; d < 2 || d > 4.5 {
+		t.Errorf("radio %v, label %v: the radio starts %.1f right of the label, want about 3", r, l, d)
+	}
+}
