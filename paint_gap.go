@@ -63,6 +63,11 @@ func (q *painter) paintGapDecorations(f *Fragment, geo *gapGeom, ox, oy float64)
 			if a == gapRow && (s.lo+s.hi)/2 < win[0] || a == gapRow && (s.lo+s.hi)/2 >= win[1] {
 				continue
 			}
+			if a == gapRow && f.sliced && (f.Continued && s.hi >= win[1]-1e-6 || f.Resumed && s.lo <= win[0]+1e-6) {
+				// A gap that ends where the box breaks is cut off by the break
+				// (CSS Fragmentation 3 section 5.2) and carries no rule.
+				continue
+			}
 			if s.free && f.sliced {
 				// A fragmented flex container decorates only gaps that were set
 				// (observed in browsers).
