@@ -1121,6 +1121,11 @@ func (fr *Fragmenter) carryEnd(y float64) float64 {
 func edgeName(f *Fragment, first bool, names func(*Box) string) string {
 	for depth := 0; depth < 64; depth++ {
 		var next *Fragment
+		if st := f.Box; st != nil && st.Style != nil && (st.Style.IsFlexContainer() || st.Style.IsGridContainer()) {
+			// The name of a flex or grid container is its own: its items are not
+			// blocks of the page flow (CSS Paged Media 3 section 7.1).
+			break
+		}
 		if first {
 			for _, c := range f.Children {
 				if isInFlowBlock(c) {

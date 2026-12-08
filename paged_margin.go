@@ -398,6 +398,10 @@ func (pg *paginator) buildMarginBoxes(pb *PageBox, ev *pageEval) {
 		// declarations come after and win (CSS Paged Media 3 section 5.2).
 		var all []pageDecl
 		for _, d := range pb.style.decls {
+			if d.name == "font" || d.name == "white-space" {
+				all = append(all, d)
+				continue
+			}
 			for _, ip := range inheritedRootProps {
 				if d.name == ip {
 					all = append(all, d)
