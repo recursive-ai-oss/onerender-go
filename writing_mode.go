@@ -165,7 +165,7 @@ func enterFrame(root *Box, m WritingMode, list []swapRec) []swapRec {
 			list = append(list, b)
 		}
 		b.Style = b.phys.frameView(m)
-		if b != root && b.phys.WritingMode != m {
+		if b != root && b.phys.WritingMode.flow() != m.flow() {
 			continue
 		}
 		stack = append(stack, b.Children...)
@@ -420,8 +420,14 @@ func innerBlockLimit(st *Style, useHeight bool) (float64, bool) {
 		e := edgeSetNoPercent(st)
 		adj = e.bpV()
 	}
+	mn, hasMin := fixedLength(st.MinHeight)
 	if useHeight {
 		if v, ok := fixedLength(st.Height); ok {
+			// A minimum height larger than the height raises the size the
+			// box has (CSS Sizing 3 section 5.1).
+			if hasMin && mn > v {
+				v = mn
+			}
 			return math.Max(0, v-adj), true
 		}
 	}
@@ -429,7 +435,7 @@ func innerBlockLimit(st *Style, useHeight bool) (float64, bool) {
 	if !ok {
 		return 0, false
 	}
-	if mn, ok := fixedLength(st.MinHeight); ok && mn > mx {
+	if hasMin && mn > mx {
 		mx = mn
 	}
 	return math.Max(0, mx-adj), true

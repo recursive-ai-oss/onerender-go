@@ -55,6 +55,13 @@ func fragOffsetWithin(f, anchor *Fragment) (x, y float64) {
 // 2.2 section 10.3.7).
 func (c *layoutCtx) placeAbs(pd pendingPos, cbFrag *Fragment, cb Rect, cbDir Direction) {
 	b := pd.box
+	if b.phys == nil && c.frame.Vertical() {
+		// A box that waited in a nested frame for its containing block comes
+		// back with its computed style; it is read in the frame of the
+		// containing block like the boxes laid out there directly (Writing
+		// Modes 4 section 7.3).
+		defer leaveFrame(enterFrame(b, c.frame, nil))
+	}
 	st := b.Style
 	var gridArea *gridAbsArea
 	var deepArea gridAbsArea
