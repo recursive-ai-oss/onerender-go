@@ -349,7 +349,7 @@ func (c *layoutCtx) islandLayout(b *Box, in flowIn) *Fragment {
 	q, p := b.Style.WritingMode, c.frame
 	sp := b.Style
 	orth := !sameAxes(p, q)
-	in2 := flowIn{cbX: 0, cbW: in.cbW, cbH: in.cbH, cbHDef: in.cbHDef, forceNewBFC: true, dir: in.dir,
+	in2 := flowIn{cbX: 0, cbW: in.cbW, pctW: in.pct(), hasPct: true, cbH: in.cbH, cbHDef: in.cbHDef, forceNewBFC: true, dir: in.dir,
 		shrink: in.shrink, fixedW: in.fixedW, hasFixedW: in.hasFixedW, fixedH: in.fixedH, hasFixedH: in.hasFixedH}
 	if orth {
 		// The inline axis of the box is the container's block axis, whose room

@@ -180,3 +180,26 @@ func TestRadioSitsOnSidewaysBaseline(t *testing.T) {
 		t.Errorf("radio %v, label %v: the radio starts %.1f right of the label, want about 3", r, l, d)
 	}
 }
+
+// A block of another flow beside floats of a vertical container keeps its
+// column and starts below the float along the container's inline axis; it
+// does not move on to the next column when it is too long to fit there
+// (observed in browsers).
+func TestOrthogonalBlockSitsBesideFloat(t *testing.T) {
+	p := newTestPage(t, `<html style="writing-mode:vertical-rl"><body style="margin:8px"><p><img width=300 height=36></p><div id=a style="width:100px;background:blue;float:left;height:25%">&nbsp;</div><div id=b style="width:100px;clear:left;float:left;height:50%">&nbsp;</div><div id=c style="width:100px;height:75%;writing-mode:horizontal-tb">&nbsp;</div></body></html>`, 800, 600)
+	a, c := rectOf(t, p, "a"), rectOf(t, p, "c")
+	if c.X != a.X || c.Y != a.Y+a.H {
+		t.Errorf("block %v, float %v: want it in the float's column, below the float", c, a)
+	}
+}
+
+// A percentage inline size of a box in a flow of its own resolves against the
+// container, not against the room the floats beside it leave (CSS Writing
+// Modes 4 section 7.3; CSS 2.2 section 10.2).
+func TestSidewaysBlockPercentIgnoresFloatRoom(t *testing.T) {
+	p := newTestPage(t, `<html style="writing-mode:vertical-lr"><head><style>div{block-size:100px}</style></head><body style="margin:8px"><p><img width=300 height=36></p><div id=a style="float:left;inline-size:50%">&nbsp;</div><div id=b style="clear:left;float:left;inline-size:25%">&nbsp;</div><div id=c style="inline-size:75%;writing-mode:sideways-lr">&nbsp;</div></body></html>`, 800, 600)
+	b, c := rectOf(t, p, "b"), rectOf(t, p, "c")
+	if c.H != 438 || c.Y != b.Y+b.H {
+		t.Errorf("block %v, float %v: want 438 tall, below the float", c, b)
+	}
+}
