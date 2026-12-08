@@ -578,7 +578,8 @@ func fixBoxShadowList(st *Style, cs *onehtml.ComputedStyle, styles *onehtml.Styl
 // so a longhand counts only when it comes after the last shorthand
 // (CSS Backgrounds 3 section 6.5).
 func fixBorderImageOrder(st *Style, cs *onehtml.ComputedStyle, styles *onehtml.Styles, n onehtml.Node, u unitCtx) {
-	if styles == nil || cs.Get("border-image") == "" {
+	if styles == nil || cs.Get("border-image") == "" || st.effZoom() != 1 {
+		// A zoomed element keeps the cascade's scaled lengths.
 		return
 	}
 	decls := declaredWhere(styles, n, func(name string) bool { return hasPrefix(name, "border-image") })
