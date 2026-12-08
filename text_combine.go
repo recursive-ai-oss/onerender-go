@@ -82,11 +82,15 @@ func (ts *textState) combineCells(ps []byte, s, e int, st *Style) []combineCell 
 	}
 	if limit == 0 {
 		a, b := s, e
-		for a < b && ps[a] == ' ' {
-			a++
-		}
-		for b > a && ps[b-1] == ' ' {
-			b--
+		// Only white space that collapses is trimmed; preserved spaces are
+		// part of the cell (CSS Text 3 section 4.1.1).
+		if st.Collapse == WhiteSpaceCollapseCollapse || st.Collapse == WhiteSpaceCollapsePreserveBreaks {
+			for a < b && ps[a] == ' ' {
+				a++
+			}
+			for b > a && ps[b-1] == ' ' {
+				b--
+			}
 		}
 		if a == b || a == s && ts.continuesRun(ps, s, true, st) || b == e && ts.continuesRun(ps, e, false, st) {
 			return append(out, combineCell{s: s, e: e})
