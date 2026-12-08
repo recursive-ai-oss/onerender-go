@@ -10,7 +10,7 @@ import (
 // font-variant-position).
 func TestSyntheticSubAndSuper(t *testing.T) {
 	w := func(style string) (float64, float64) {
-		p := newTestPage(t, `<body style="margin:0;font:32px 'Liberation Sans'"><p style="margin:0" id=p><span id=s style="`+style+`">abcd</span></p>`, 400, 200)
+		p := newTestPage(t, `<body style="margin:0;font:32px Ahem"><p style="margin:0" id=p><span id=s style="`+style+`">abcd</span></p>`, 400, 200)
 		r := p.TextRects(p.Tree().FirstChild(byID(t, p, "s")))[0]
 		l := NewDisplayList()
 		if err := p.Paint(l, PaintOptions{}); err != nil {

@@ -98,6 +98,9 @@ func syntheticPosition(f *FontFace, sub bool) (scale, shift float64) {
 	return
 }
 
+// Fonts that list the feature at all are left to it: only a font with no subs
+// or sups feature gets synthesised glyphs, as browsers do.
+//
 // shapePositioned shapes text[x:y] of the paragraph with font-variant-position
 // on: characters the font has no subscript or superscript form for are set
 // smaller and shifted, and the others use the font's own glyphs. It reports
