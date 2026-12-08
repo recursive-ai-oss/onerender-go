@@ -2232,6 +2232,14 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 		if sorted && ct >= hi-fragEps {
 			break
 		}
+		if c.Kind == FragBox && c.Box != nil && c.H <= 0 && len(c.Children) == 0 && f.Box != nil && f.Box.marker == c.Box {
+			// The shape of an outside marker is painted at the item's first
+			// line, so it belongs to the fragmentainer that line is in
+			// (CSS Lists 3 section 3.1; CSS Fragmentation 3 section 4.1).
+			if base, ok := firstLineBaseline(f, c); ok {
+				ct = top + base
+			}
+		}
 		cb := ct + c.H
 		if carry.cols != nil && c.Kind == FragBox && c.Box != nil && absLike(c.Box.Style) && depth < maxDepth && (c.H > 0 || carry.cols.hasAbs(c, maxDepth-depth)) {
 			// An absolutely positioned box keeps its offset from the
@@ -2728,6 +2736,11 @@ func sliceAbs(c *Fragment, parentH, top, cloneTop, fill float64, maxDepth, depth
 	*p = *c
 	c.shared = true
 	pt, pb := math.Max(at, lo), math.Min(end, hi)
+	if end > hi+fragEps && pb-pt <= 1.0/64+fragEps && at >= lo-fragEps && c.H > 1 {
+		// A box that starts one layout unit above the end of a column shows
+		// nothing there: the unit is below what a browser keeps as a piece.
+		return nil
+	}
 	p.Y = pt - parentTop
 	p.settleRel()
 	p.H = pb - pt
