@@ -470,7 +470,9 @@ func (g *gridRun) layoutItem(it *gItem, aw, ah float64, ahDef, final bool) block
 			// Stretch written out fills the area along the line; the other
 			// axis follows the ratio (CSS Grid 2 section 6.2).
 			in.hasFixedW, in.fixedW = true, math.Max(0, aw-e.ml-e.mr)
-			in.ratioFromW = !g.stretches(it, gRow, &e)
+			// The stacking axis of grid lanes never stretches, and the box
+			// keeps its natural size there (observed behaviour).
+			in.ratioFromW = !g.stretches(it, gRow, &e) && g.lanes == nil
 		} else if isTableBox(it.box) || it.box.control {
 			// A table never fills its container by itself; stretching gives
 			// it the area's width.
