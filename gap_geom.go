@@ -62,6 +62,25 @@ type gapGeom struct {
 	// strip here; rev says the run of the axis starts at its high end.
 	total [2]int
 	rev   [2]bool
+	// vert is the flow of a container in a vertical writing mode, whose
+	// gutters were recorded in its logical frame (the inline axis along x);
+	// cw and ch are the inline and block size of its content box.
+	vert   physicalFlow
+	cw, ch float64
+}
+
+// physical maps a rectangle of the logical frame of a vertical container to
+// the physical one (CSS Writing Modes 4 section 6.3): the inline axis runs
+// along y, the block axis along x.
+func (g *gapGeom) physical(x, y, w, h float64) (float64, float64, float64, float64) {
+	px, py := y, x
+	if g.vert == flowVRL {
+		px = g.ch - y - h
+	}
+	if g.vert == flowSLR {
+		py = g.cw - x - w
+	}
+	return px, py, h, w
 }
 
 // maxGapCells bounds the grid cells a decoration looks at; a grid with more
@@ -230,28 +249,64 @@ func (fx *flexRun) recordGaps(b *Box, lines []*flexLine, crossUsed float64) {
 			ls[i].gaps = append(ls[i].gaps, [2]float64{lo, hi})
 		}
 	}
-	// Gaps between items, numbered across the lines in order.
+	// Gaps between items, numbered across the lines in flex order. Lines are
+	// visited from the low side; where a gap of one line lies exactly where
+	// the previous line has one, the two are one strip with the gap between
+	// the lines as the join between its cells, so a decoration that does not
+	// break at intersections runs through (CSS Gap Decorations 1 section 3.1).
 	n := 0
 	for i := range ls {
-		r0, r1 := ls[i].c0, ls[i].c1
-		lo, hi := i-1, i+1
-		if ax.crossRev {
-			lo, hi = hi, lo
-		}
-		for _, gp := range ls[i].gaps {
+		for range ls[i].gaps {
 			ls[i].idx = append(ls[i].idx, n)
-			st := gapStrip{idx: n, lo: gp[0], hi: gp[1]}
-			st.cells = []gapCell{{a: r0, b: r1, occ: [2]bool{true, true}}}
-			// the run ends against the gap to the neighbouring line
-			if lo >= 0 && lo < len(ls) {
-				st.edge[0] = &gapJoin{a: ls[lo].c1, b: r0, cross: [2]bool{true, true}, idx: min(i, lo)}
-			}
-			if hi >= 0 && hi < len(ls) {
-				st.edge[1] = &gapJoin{a: r1, b: ls[hi].c0, cross: [2]bool{true, true}, idx: min(i, hi)}
-			}
-			geo.strips[mainAxis] = append(geo.strips[mainAxis], st)
 			n++
 		}
+	}
+	phys := make([]int, len(ls))
+	for i := range phys {
+		phys[i] = i
+		if ax.crossRev {
+			phys[i] = len(ls) - 1 - i
+		}
+	}
+	type openGap struct {
+		lo, hi float64
+		strip  int
+	}
+	var prev []openGap
+	for pi, i := range phys {
+		r0, r1 := ls[i].c0, ls[i].c1
+		var before, after *gapJoin
+		if pi > 0 {
+			j := phys[pi-1]
+			before = &gapJoin{a: ls[j].c1, b: r0, cross: [2]bool{true, true}, idx: min(i, j)}
+		}
+		if pi+1 < len(phys) {
+			j := phys[pi+1]
+			after = &gapJoin{a: r1, b: ls[j].c0, cross: [2]bool{true, true}, idx: min(i, j)}
+		}
+		var cur []openGap
+		for k, gp := range ls[i].gaps {
+			si := -1
+			for _, o := range prev {
+				if math.Abs(o.lo-gp[0]) < 1e-6 && math.Abs(o.hi-gp[1]) < 1e-6 {
+					si = o.strip
+					break
+				}
+			}
+			cell := gapCell{a: r0, b: r1, occ: [2]bool{true, true}}
+			if si >= 0 {
+				st := &geo.strips[mainAxis][si]
+				st.joins = append(st.joins, *before)
+				st.cells = append(st.cells, cell)
+				st.edge[1] = after
+			} else {
+				st := gapStrip{idx: ls[i].idx[k], lo: gp[0], hi: gp[1], cells: []gapCell{cell}, edge: [2]*gapJoin{before, after}}
+				geo.strips[mainAxis] = append(geo.strips[mainAxis], st)
+				si = len(geo.strips[mainAxis]) - 1
+			}
+			cur = append(cur, openGap{gp[0], gp[1], si})
+		}
+		prev = cur
 	}
 	geo.total[mainAxis] = n
 	// Gaps between lines, numbered in flex order.
@@ -310,17 +365,36 @@ func (fx *flexRun) recordGaps(b *Box, lines []*flexLine, crossUsed float64) {
 
 // multicolGaps builds the gutters of a laid-out multi-column container from
 // its column fragments (CSS Gap Decorations 1 section 3.1; CSS Multi-column 2
-// section 3). Columns of one row share a top; a spanning box ends a stretch of
-// rows, so the gutters of the rows above and below it are separate strips.
-// Coordinates are those of the content box.
-func multicolGaps(f *Fragment, rtl bool) *gapGeom {
+// section 3). Columns of one row share a block position; a spanning box ends
+// a stretch of rows, so the gutters of the rows above and below it are
+// separate strips. Coordinates are those of the logical frame of the content
+// box, as the other containers record theirs: the inline axis along x.
+func multicolGaps(f *Fragment) *gapGeom {
 	gs := f.Box.Style.gap
 	if gs == nil {
 		return nil
 	}
+	fl := f.Box.Style.WritingMode.flow()
+	// span of a column along the inline and the block axis, logical
+	type span struct{ i0, i1, b0, b1 float64 }
+	spanOf := func(c *Fragment) span {
+		x, y := c.X-f.padL, c.Y-f.padT
+		if fl == flowHorizontal {
+			return span{x, x + c.W, y, y + c.H}
+		}
+		s := span{i0: y, i1: y + c.H, b0: x, b1: x + c.W}
+		if fl == flowSLR {
+			s.i0, s.i1 = f.contH-s.i1, f.contH-s.i0
+		}
+		if fl == flowVRL {
+			s.b0, s.b1 = f.contW-s.b1, f.contW-s.b0
+		}
+		return s
+	}
 	type row struct {
 		y, h float64
 		cols []*Fragment
+		sp   []span
 	}
 	var segs [][]row
 	var cur []row
@@ -333,12 +407,14 @@ func multicolGaps(f *Fragment, rtl bool) *gapGeom {
 			}
 			continue
 		}
-		if len(cur) == 0 || cur[len(cur)-1].y != c.Y-f.padT {
-			cur = append(cur, row{y: c.Y - f.padT, h: c.H})
+		sp := spanOf(c)
+		if len(cur) == 0 || math.Abs(cur[len(cur)-1].y-sp.b0) > 1e-6 {
+			cur = append(cur, row{y: sp.b0, h: sp.b1 - sp.b0})
 			nrows++
 		}
 		r := &cur[len(cur)-1]
 		r.cols = append(r.cols, c)
+		r.sp = append(r.sp, sp)
 		ncols = max(ncols, len(r.cols))
 		if nrows > 1<<16 {
 			break
@@ -351,13 +427,23 @@ func multicolGaps(f *Fragment, rtl bool) *gapGeom {
 		return nil
 	}
 	geo := &gapGeom{kind: gapMulticol}
-	geo.rev[gapRow] = rtl
+	// Columns are listed in their order; where that runs towards the low end
+	// of the axis, the strips are listed from the other end.
+	rev := false
+	for _, rows := range segs {
+		for _, r := range rows {
+			if len(r.sp) > 1 {
+				rev = r.sp[0].i0 > r.sp[1].i0
+			}
+		}
+	}
+	geo.rev[gapRow] = rev
 	geo.total[gapCol] = ncols - 1
 	// The last row of a container with a definite height reaches the bottom of
 	// its content box, however far balancing filled.
-	if f.contHDef && len(segs) > 0 {
-		last := &segs[len(segs)-1]
-		r := &(*last)[len(*last)-1]
+	if f.contHDef && fl == flowHorizontal && len(segs) > 0 {
+		last := segs[len(segs)-1]
+		r := &last[len(last)-1]
 		r.h = math.Max(r.h, f.contH-r.y)
 	}
 	has := func(r *row, k int) bool { return k < len(r.cols) && len(r.cols[k].Children) > 0 }
@@ -372,10 +458,10 @@ func multicolGaps(f *Fragment, rtl bool) *gapGeom {
 			for ri := range rows {
 				r := &rows[ri]
 				if gi+1 < len(r.cols) && !found {
-					a, b := r.cols[gi], r.cols[gi+1]
-					x0, x1 := a.X+a.W-f.padL, b.X-f.padL
+					a, b := r.sp[gi], r.sp[gi+1]
+					x0, x1 := a.i1, b.i0
 					if x0 > x1 {
-						x0, x1 = b.X+b.W-f.padL, a.X-f.padL
+						x0, x1 = b.i1, a.i0
 					}
 					st.lo, st.hi = x0, x1
 					found = true
@@ -394,31 +480,27 @@ func multicolGaps(f *Fragment, rtl bool) *gapGeom {
 			u, d := &rows[ri], &rows[ri+1]
 			st := gapStrip{idx: nrg + ri, lo: u.y + u.h, hi: d.y}
 			cols := max(len(u.cols), len(d.cols))
-			for k := 0; k < cols; k++ {
-				var c *Fragment
-				if k < len(d.cols) {
-					c = d.cols[k]
-				} else {
-					c = u.cols[k]
+			spanAt := func(k int) span {
+				if k < len(d.sp) {
+					return d.sp[k]
 				}
-				st.cells = append(st.cells, gapCell{a: c.X - f.padL, b: c.X + c.W - f.padL, occ: [2]bool{has(u, k), has(d, k)}})
+				return u.sp[k]
+			}
+			for k := 0; k < cols; k++ {
+				c := spanAt(k)
+				st.cells = append(st.cells, gapCell{a: c.i0, b: c.i1, occ: [2]bool{has(u, k), has(d, k)}})
 				if k+1 < cols {
 					both := func(r *row) bool { return has(r, k) && has(r, k+1) }
 					j := gapJoin{idx: k, cross: [2]bool{colVis && both(u), colVis && both(d)}}
-					var n *Fragment
-					if k+1 < len(d.cols) {
-						n = d.cols[k+1]
-					} else {
-						n = u.cols[k+1]
-					}
-					j.a, j.b = c.X+c.W-f.padL, n.X-f.padL
+					n := spanAt(k + 1)
+					j.a, j.b = c.i1, n.i0
 					if j.a > j.b {
-						j.a, j.b = n.X+n.W-f.padL, c.X-f.padL
+						j.a, j.b = n.i1, c.i0
 					}
 					st.joins = append(st.joins, j)
 				}
 			}
-			if rtl {
+			if rev {
 				reverseStrip(&st)
 			}
 			geo.strips[gapRow] = append(geo.strips[gapRow], st)

@@ -225,7 +225,7 @@ func (q *painter) paintBoxOp(op *paintOp) {
 	q.paintNativeAfter(f, &g, st)
 	if len(f.Children) > 0 && f.Children[0].Kind == FragColumn {
 		if st.gap != nil {
-			q.paintGapDecorations(f, multicolGaps(f, st.Direction == DirectionRTL), op.x, op.y)
+			q.paintGapDecorations(f, multicolGaps(f), op.x, op.y)
 		} else {
 			q.paintColumnRules(f, op.x, op.y)
 		}

@@ -126,3 +126,30 @@ p{height:60px;margin:0}</style>
 	check("column", Color{0, 0, 1, 1}, []Rect{{65, 2, 4, 60}, {65, 72, 4, 60}, {135, 2, 4, 60}, {135, 72, 4, 60}})
 	check("row", Color{1, 215.0 / 255, 0, 1}, []Rect{{2, 65, 200, 4}})
 }
+
+// In a vertical writing mode the column gaps (along the inline axis) run
+// across the page and the row gaps run down it, whatever the container.
+func TestGapRulesInVerticalWritingModes(t *testing.T) {
+	red := Color{1, 0, 0, 1}
+	items := `<div class=i></div><div class=i></div><div class=i></div><div class=i></div><div class=i></div><div class=i></div>`
+	cases := map[string]string{
+		"grid":     `.g{display:grid;grid-template:repeat(2,50px)/repeat(3,50px);gap:10px}.i{}`,
+		"flex":     `.g{display:flex;flex-wrap:wrap;gap:10px}.i{width:50px;height:50px}`,
+		"multicol": `.g{column-count:3;column-width:50px;column-height:50px;gap:10px;column-wrap:wrap}.i{width:50px;height:50px}`,
+	}
+	for name, css := range cases {
+		for _, m := range []string{"vertical-rl", "vertical-lr", "sideways-rl", "sideways-lr"} {
+			got := gapRects(t, `<style>body{margin:0}`+css+`.g{column-rule:10px solid red;row-rule:10px solid red;width:110px;height:170px;writing-mode:`+m+`}</style><div class=g>`+items+`</div>`, red)
+			want := map[Rect]bool{{0, 50, 110, 10}: true, {0, 110, 110, 10}: true, {50, 0, 10, 170}: true}
+			if len(got) != len(want) {
+				t.Errorf("%s %s: got %v", name, m, got)
+				continue
+			}
+			for _, r := range got {
+				if !want[r] {
+					t.Errorf("%s %s: unexpected rule %v in %v", name, m, r, got)
+				}
+			}
+		}
+	}
+}

@@ -10,6 +10,11 @@ import (
 // container's background and border, below its content.
 func (q *painter) paintGapDecorations(f *Fragment, geo *gapGeom, ox, oy float64) {
 	gs := f.Box.Style.gap
+	if fl := f.Box.Style.WritingMode.flow(); geo != nil && fl != flowHorizontal {
+		g := *geo
+		g.vert, g.cw, g.ch = fl, f.contH, f.contW
+		geo = &g
+	}
 	if gs == nil || geo == nil {
 		return
 	}
@@ -69,12 +74,22 @@ func (q *painter) paintGapDecorations(f *Fragment, geo *gapGeom, ox, oy float64)
 					continue
 				}
 				mid := (s.lo + s.hi) / 2
-				var r Rect
+				// the rule in the frame the geometry was recorded in
+				var lx, ly, lw, lh float64
 				if a == gapCol {
-					r = q.snapRect(cx+mid-w/2, cy+seg.s, w, seg.e-seg.s)
+					lx, ly, lw, lh = mid-w/2, seg.s, w, seg.e-seg.s
+				} else {
+					lx, ly, lw, lh = seg.s, mid-w/2, seg.e-seg.s, w
+				}
+				tall := a == gapCol
+				if geo.vert != flowHorizontal {
+					lx, ly, lw, lh = geo.physical(lx, ly, lw, lh)
+					tall = !tall
+				}
+				r := q.snapRect(cx+lx, cy+ly, lw, lh)
+				if tall {
 					r.W = w
 				} else {
-					r = q.snapRect(cx+seg.s, cy+mid-w/2, seg.e-seg.s, w)
 					r.H = w
 				}
 				q.l.SetNode(f.Node)
@@ -93,7 +108,7 @@ func (q *painter) paintGapDecorations(f *Fragment, geo *gapGeom, ox, oy float64)
 					style = BorderGroove
 				}
 				side := BorderSide{Style: style, Width: w, Color: col}
-				if a == gapCol {
+				if tall {
 					q.l.DrawBorder(id, r, Radii{}, [4]BorderSide{{}, {}, {}, side})
 				} else {
 					q.l.DrawBorder(id, r, Radii{}, [4]BorderSide{{}, {}, side, {}})
@@ -112,7 +127,8 @@ type gapEnd struct {
 
 // gapBehaviour resolves rule-break and rule-visibility-items for the axis of a
 // container of the given kind (CSS Gap Decorations 1 sections 3.2 and 3.4).
-func gapBehaviour(ax *gapAxis, kind uint8, a int) (brk, vis uint8) {
+func gapBehaviour(ax *gapAxis, geo *gapGeom, a int) (brk, vis uint8) {
+	kind := geo.kind
 	brk, vis = ax.brk, ax.vis
 	switch kind {
 	case gapFlex:
@@ -123,7 +139,9 @@ func gapBehaviour(ax *gapAxis, kind uint8, a int) (brk, vis uint8) {
 	case gapMulticol:
 		if brk == gapBreakNormal {
 			brk = gapBreakNone
-			if a == gapCol {
+			// Columns of a vertical container are not cut at the gutters between
+			// their rows (observed in browsers).
+			if a == gapCol && geo.vert == flowHorizontal {
 				brk = gapBreakIntersection
 			}
 		}
@@ -166,7 +184,7 @@ func gapSegments(gs *gapStyle, geo *gapGeom, a int, s *gapStrip, win [2]float64)
 	if len(s.cells) == 0 {
 		return nil
 	}
-	brk, vis := gapBehaviour(ax, geo.kind, a)
+	brk, vis := gapBehaviour(ax, geo, a)
 	painted := func(c *gapCell) bool { return gapCellPainted(brk, vis, c) }
 	// crossed says another decoration segment is present at a join: the
 	// crossing gutter has a painted cell next to it.
@@ -182,7 +200,7 @@ func gapSegments(gs *gapStyle, geo *gapGeom, a int, s *gapStrip, win [2]float64)
 			return false
 		}
 		cs := &strips[j.idx]
-		cb, cv := gapBehaviour(cross, geo.kind, 1-a)
+		cb, cv := gapBehaviour(cross, geo, 1-a)
 		k := s.idx
 		if geo.rev[1-a] {
 			k = len(cs.cells) - 2 - k
