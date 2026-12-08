@@ -119,3 +119,11 @@ func TestRootWiderThanViewportRTL(t *testing.T) {
 	p := newTestPage(t, `<html dir=rtl id=r style="width:1200px"><body style="margin:0"></body></html>`, 800, 600)
 	wantRect(t, p, "r", -400, 0, 1200, 600)
 }
+
+// A later plain declaration of a longhand wins over an earlier shorthand
+// that holds anchor(), as the cascade orders them.
+func TestAnchorShorthandOrder(t *testing.T) {
+	p := newTestPage(t, `<style>#t{position:absolute;position-anchor:--a;inset:anchor(inside);left:7px;width:10px;height:10px}</style>`+anchorPage+`<div style="position:absolute;left:100px;top:50px;width:40px;height:20px;anchor-name:--a"></div>
+<div id=t></div></div></body>`, 500, 400)
+	wantRect(t, p, "t", 7, 50, 10, 10)
+}

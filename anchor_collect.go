@@ -32,6 +32,26 @@ type anchorRule struct {
 type droppedDecl struct {
 	name, value string
 	important   bool
+	// later names the declarations after this one in the same rule: one that
+	// sets the same property wins over it, as the cascade orders them.
+	later []string
+}
+
+// laterCovers reports whether a later declaration named n sets the longhand.
+func laterCovers(later []string, longhand string) bool {
+	for _, n := range later {
+		switch {
+		case n == longhand:
+			return true
+		case n == "inset" && (longhand == "top" || longhand == "right" || longhand == "bottom" || longhand == "left"):
+			return true
+		case n == "margin" && strings.HasPrefix(longhand, "margin-"):
+			return true
+		case n == "place-self" && (longhand == "align-self" || longhand == "justify-self"):
+			return true
+		}
+	}
+	return false
 }
 
 // tryDecl is one declaration of a @position-try rule.
@@ -180,9 +200,21 @@ func (p *Page) collectAnchorSheets() *anchorSheets {
 				continue
 			}
 			var ds []droppedDecl
+			var names []string
 			for d := range r.Declarations() {
+				if len(names) < 4096 {
+					names = append(names, asciiLower(d.Name))
+				}
+			}
+			idx := -1
+			for d := range r.Declarations() {
+				idx++
 				if hasAnchorFn(d.Value) || asciiLower(d.Name) == "align-self" || asciiLower(d.Name) == "justify-self" || asciiLower(d.Name) == "place-self" {
-					ds = append(ds, droppedDecl{asciiLower(d.Name), d.Value, d.Important})
+					var later []string
+					if idx+1 < len(names) {
+						later = names[idx+1:]
+					}
+					ds = append(ds, droppedDecl{asciiLower(d.Name), d.Value, d.Important, later})
 				}
 			}
 			if len(ds) == 0 || !atRulesApply(r.AtRules(), env) {
@@ -303,8 +335,11 @@ func (p *Page) recoverAnchorDecls(a *anchorStyle, st *Style, cs *onehtml.Compute
 	rtl := st.Direction == DirectionRTL
 	mode := st.WritingMode
 	var cands [nAnchorProps]anchorCand
-	consider := func(name, value string, c anchorCand) {
+	consider := func(name, value string, c anchorCand, later []string) {
 		for i := anchorProp(0); i < apArea; i++ {
+			if laterCovers(later, anchorPropNames[i]) {
+				continue
+			}
 			v, ok := declValueFor(name, value, anchorPropNames[i], rtl, mode)
 			if !ok && i >= apAlignSelf {
 				if name == "place-self" {
@@ -353,7 +388,7 @@ func (p *Page) recoverAnchorDecls(a *anchorStyle, st *Style, cs *onehtml.Compute
 				continue
 			}
 			for _, d := range r.decls {
-				consider(d.name, stripImportant(d.value), anchorCand{important: d.important || strings.HasSuffix(trimSpace(d.value), "!important"), spec: r.specs[best], pos: r.pos})
+				consider(d.name, stripImportant(d.value), anchorCand{important: d.important || strings.HasSuffix(trimSpace(d.value), "!important"), spec: r.specs[best], pos: r.pos}, d.later)
 			}
 		}
 	}
@@ -361,7 +396,7 @@ func (p *Page) recoverAnchorDecls(a *anchorStyle, st *Style, cs *onehtml.Compute
 		for _, d := range splitDeclarations(at.Value()) {
 			v := trimSpace(d.value)
 			imp := len(v) > 10 && asciiLower(v[len(v)-10:]) == "!important"
-			consider(asciiLower(d.name), stripImportant(v), anchorCand{important: imp, inline: true})
+			consider(asciiLower(d.name), stripImportant(v), anchorCand{important: imp, inline: true}, nil)
 		}
 	}
 	for i := anchorProp(0); i < apArea; i++ {
