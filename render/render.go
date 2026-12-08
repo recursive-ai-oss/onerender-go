@@ -218,7 +218,7 @@ func PagesContext(ctx context.Context, html, css string, o Options, po onerender
 		if err := doc.PaintPage(l, i, onerender.PaintOptions{}); err != nil {
 			return nil, err
 		}
-		img, err := raster.RenderContext(ctx, l, int(math.Ceil(pb.Size[0]*dpr)), int(math.Ceil(pb.Size[1]*dpr)), ro)
+		img, err := raster.RenderContext(ctx, l, int(math.Ceil(pb.PrintSize()[0]*dpr)), int(math.Ceil(pb.PrintSize()[1]*dpr)), ro)
 		if err != nil {
 			return nil, err
 		}

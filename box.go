@@ -103,6 +103,9 @@ type Box struct {
 	// marker is the outside ::marker box of a list item; it sits outside the
 	// content box and takes no part in the flow.
 	marker *Box
+	// summaryMarker marks the disclosure marker of the default summary of a
+	// details element, which has no ::marker node of its own.
+	summaryMarker bool
 	// around lists the inline elements this block sits inside of: each
 	// reports a rectangle for the anonymous block that holds it (CSS 2.2
 	// section 9.2.1.1).
@@ -652,10 +655,23 @@ func (p *Page) buildChildren(a *Box) {
 	if p.lacksSummary(a.Node) {
 		// A details element without a summary child shows a default one
 		// (HTML Standard section 15.5.4).
-		st := anonStyle(a.Style, DisplayBlock)
-		tb := &Box{Kind: BoxText, Node: NoNode, Style: st, Text: "Details"}
+		st := anonStyle(a.Style, DisplayListItem)
+		st.ListStyleType = "disclosure-closed"
+		if p.hasAttr(a.Node, "open") {
+			st.ListStyleType = "disclosure-open"
+		}
+		// A summary's marker sits inside, at the start of its first line.
+		st.ListStylePosition = ListStylePositionInside
+		tb := &Box{Kind: BoxText, Node: a.Node, Style: anonStyle(st, DisplayInline), Text: "Details"}
 		blk := &Box{Kind: BoxBlock, Anonymous: true, Style: st, Parent: a, Children: []*Box{tb}, built: true}
 		tb.Parent = blk
+		// Its marker comes from the same rules as the ::marker of a summary
+		// element, so the two cannot drift apart.
+		mst := anonStyle(st, DisplayInline)
+		if ms, outside, ok := p.markerStyle(blk, &node{style: mst}); ok && !outside && ms.Display != DisplayNone {
+			mk := &Box{Kind: BoxBlock, Atomic: true, Node: a.Node, Style: ms, Parent: blk, built: true, summaryMarker: true}
+			blk.Children = []*Box{mk, tb}
+		}
 		out = append(out, blk)
 	}
 	stack[0].cur = t.nodes[a.Node].first

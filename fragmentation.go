@@ -311,6 +311,12 @@ func edgeBreakValue(f *Fragment, first bool, kind FragmentationKind, frame Writi
 				}
 			}
 		}
+		// A box with size containment lays out as if it were empty: what it
+		// holds has no say at its edges (CSS Containment 2 section 3.1;
+		// observed in browsers).
+		if f.Box.Style.Contain&ContainSize != 0 {
+			break
+		}
 		// Descend only when the box's edge touches the child's.
 		// A flex container passes the break values of its items on whatever
 		// its own border and padding (CSS Flexbox 1 section 12; observed in
@@ -389,6 +395,9 @@ func edgeBreakValue(f *Fragment, first bool, kind FragmentationKind, frame Writi
 				if len(u.frags) > 1 {
 					if v := unitEdgeValue(u.frags, first, kind, frame); isForcedBreak(v, kind) {
 						return v, depth + 1
+					} else if val == BreakAuto && isAvoidBreak(v, kind) {
+						// An avoid on any item of the line is one on the line.
+						val = v
 					}
 				}
 			}
@@ -1121,6 +1130,11 @@ func (fr *Fragmenter) carryEnd(y float64) float64 {
 func edgeName(f *Fragment, first bool, names func(*Box) string) string {
 	for depth := 0; depth < 64; depth++ {
 		var next *Fragment
+		if st := f.Box; st != nil && st.Style != nil && (st.Style.IsFlexContainer() || st.Style.IsGridContainer()) {
+			// The name of a flex or grid container is its own: its items are not
+			// blocks of the page flow (CSS Paged Media 3 section 7.1).
+			break
+		}
 		if first {
 			for _, c := range f.Children {
 				if isInFlowBlock(c) {
@@ -2307,9 +2321,10 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 				// continues in the pages after it, too.
 				in = true
 			}
-			// A line whose inline-block is taller than the pages carries it on
-			// the same way.
-			if !in && kind == FragmentPages && c.Kind == FragLine && c.H > 0 && ct < lo-fragEps && cb > lo+fragEps && hasAtomic(c) {
+			// A line taller than the pages is not broken: what it holds,
+			// inline-blocks and glyphs alike, carries on in the pages after
+			// the one it starts on, cut by their clip.
+			if !in && kind == FragmentPages && c.Kind == FragLine && c.H > 0 && ct < lo-fragEps && cb > lo+fragEps {
 				in = true
 			}
 			if in {
@@ -2633,19 +2648,6 @@ func (f *Fragment) childIndex(maxDepth int) *childIndex {
 func hasFloatBelow(f *Fragment, y float64) bool {
 	for _, c := range f.Children {
 		if c.Kind == FragBox && c.Box != nil && c.Box.Style.Float != FloatNone && c.Box.Style.Position != PositionAbsolute && c.Y >= y-fragEps {
-			return true
-		}
-	}
-	return false
-}
-
-// hasAtomic reports whether a line holds an inline-level box that cannot
-// break (an inline-block): when the line is taller than the pages because of
-// it, the box carries on in the pages that follow (CSS Fragmentation 3
-// section 4.1; observed in browsers).
-func hasAtomic(line *Fragment) bool {
-	for _, c := range line.Children {
-		if c.Kind == FragBox && c.Box != nil && c.Box.Atomic && c.H > 0 {
 			return true
 		}
 	}

@@ -22,6 +22,9 @@ func (d *PagedDocument) PaintPage(l *DisplayList, i int, opts PaintOptions) erro
 	}
 	p := d.p
 	pb := d.Pages[i]
+	// Print media shows no scrollbars.
+	defer func(m ScrollbarMode) { p.opts.Scrollbars = m }(p.opts.Scrollbars)
+	p.opts.Scrollbars = ScrollbarsHidden
 	if p.root == nil || p.root.Box == nil || p.root.Box.Style.Display == DisplayNone {
 		// A document whose root generates no box prints blank pages.
 		return nil
@@ -38,6 +41,17 @@ func (d *PagedDocument) PaintPage(l *DisplayList, i int, opts PaintOptions) erro
 	q.pool.begin(q, p.tree.Len()+1)
 	q.vpW, q.vpH = pb.Size[0], pb.Size[1]
 	q.pageRoot = pb.Content
+	q.pageBox = pb
+	turned := false
+	if pb.Rotation == 90 || pb.Rotation == 270 {
+		// The page is drawn upright and the sheet turned: a quarter turn about
+		// the page box's corner, then moved back onto the sheet.
+		m := Matrix{0, 1, -1, 0, pb.Size[1], 0}
+		if pb.Rotation == 270 {
+			m = Matrix{0, -1, 1, 0, 0, pb.Size[0]}
+		}
+		turned = l.PushTransform(q.uid(NoNode, partClip, 1<<24+i), m) == nil
+	}
 	box := Rect{0, 0, pb.Size[0], pb.Size[1]}
 	// visibility on the page context hides its own background and border,
 	// not the content (CSS Paged Media 3 section 3.3).
@@ -103,6 +117,9 @@ func (d *PagedDocument) PaintPage(l *DisplayList, i int, opts PaintOptions) erro
 		q.paintContext(pb.Content, pb.Area.X, pb.Area.Y, nil)
 		q.settle()
 		l.PopClip()
+	}
+	if turned {
+		l.PopTransform()
 	}
 	return l.settleErr()
 }

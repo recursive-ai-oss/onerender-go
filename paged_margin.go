@@ -116,8 +116,10 @@ func (pg *paginator) rootInherit() string {
 
 // layoutBox lays one margin box out as a border box: decls are the author's
 // declarations, text the generated text. width is the used border-box width,
-// or -1 for max-content. height is the used border-box height, or -1 for the
-// content's own height; with a height the content sits in the box as
+// or -1 for max-content and -2 for min-content. height is the used border-box
+// height, or -1 for the content's own height, -2 for its max-content and -3
+// for its min-content height (which differ from it only when the box runs its
+// lines vertically); with a height the content sits in the box as
 // valign (top, middle or bottom) says. Margins are the caller's business.
 func (pg *paginator) layoutBox(name string, decls []pageDecl, text string, width, height float64, valign string) mbDoc {
 	var st strings.Builder
@@ -130,9 +132,14 @@ func (pg *paginator) layoutBox(name string, decls []pageDecl, text string, width
 		st.WriteString(d.name + ":" + d.value + ";")
 	}
 	st.WriteString("margin:0!important;box-sizing:border-box!important;")
-	if height < 0 {
+	switch {
+	case height == -2:
+		st.WriteString("display:block!important;height:max-content!important;")
+	case height == -3:
+		st.WriteString("display:block!important;height:min-content!important;")
+	case height < 0:
 		st.WriteString("display:block!important;height:auto!important;")
-	} else {
+	default:
 		just := "center"
 		switch valign {
 		case "top":
@@ -143,10 +150,14 @@ func (pg *paginator) layoutBox(name string, decls []pageDecl, text string, width
 		st.WriteString("display:flex!important;flex-direction:column!important;justify-content:" + just + "!important;height:" + formatPx(height) + "!important;")
 	}
 	w := width
-	if width < 0 {
+	switch {
+	case width == -2:
+		st.WriteString("width:min-content!important;")
+		w = 1e5
+	case width < 0:
 		st.WriteString("width:max-content!important;")
 		w = 1e5
-	} else {
+	default:
 		st.WriteString("width:" + formatPx(width) + "!important;")
 	}
 	key := st.String() + "\x00" + text
@@ -209,16 +220,43 @@ func findFragment(root *Fragment, id NodeID) *Fragment {
 	return nil
 }
 
-// boxSpec describes one margin box along the axis a side is shared on.
+// boxSpec describes one margin box along the axis a side is shared on. The
+// sizes are outer sizes: margins included.
 type boxSpec struct {
 	gen    bool
 	fixed  bool
 	fixedV float64
+	minC   float64
 	maxC   float64
 }
 
+// flexAuto shares total between two boxes that both have an auto size (CSS
+// Paged Media 3 section 5.3.2.2): when both fit at their max-content sizes
+// the spare room goes in proportion to those sizes; when only their
+// min-content sizes fit, in proportion to how much more room each could use;
+// otherwise the boxes start at their min-content sizes and give up room in
+// proportion to them. Both factors count as 1 when they sum to zero.
+func flexAuto(total float64, a, c [2]float64) (float64, float64) {
+	minA, maxA, minC, maxC := a[0], a[1], c[0], c[1]
+	var base [2]float64
+	var f [2]float64
+	switch {
+	case maxA+maxC < total:
+		base, f = [2]float64{maxA, maxC}, [2]float64{maxA, maxC}
+	case minA+minC < total:
+		base, f = [2]float64{minA, minC}, [2]float64{maxA - minA, maxC - minC}
+	default:
+		base, f = [2]float64{minA, minC}, [2]float64{minA, minC}
+	}
+	if f[0]+f[1] == 0 {
+		f = [2]float64{1, 1}
+	}
+	space := total - base[0] - base[1]
+	return base[0] + space*f[0]/(f[0]+f[1]), base[1] + space*f[1]/(f[0]+f[1])
+}
+
 // distribute shares total among the start, centre and end boxes of a side
-// (CSS Paged Media 3 section 5.3.1). The centre box stays centred, so the
+// (CSS Paged Media 3 section 5.3.2). The centre box stays centred, so the
 // outer two take equal room unless one of them has a size of its own.
 func distribute(total float64, s [3]boxSpec) [3]float64 {
 	var out [3]float64
@@ -251,12 +289,16 @@ func distribute(total float64, s [3]boxSpec) [3]float64 {
 		case a.gen && a.fixed || c.gen && c.fixed:
 			b = math.Max(0, total-2*m)
 		default:
-			bm := s[1].maxC
-			if sum := bm + 2*m; sum > 0 {
-				b = total * bm / sum
-			} else {
-				b = total
+			// The two sides count as one imaginary box twice the larger of
+			// them, which keeps the centre box centred.
+			mn, mx := 0.0, 0.0
+			if a.gen {
+				mn, mx = a.minC, a.maxC
 			}
+			if c.gen {
+				mn, mx = math.Max(mn, c.minC), math.Max(mx, c.maxC)
+			}
+			b, _ = flexAuto(total, [2]float64{s[1].minC, s[1].maxC}, [2]float64{2 * mn, 2 * mx})
 		}
 		out[1] = b
 		side := math.Max(0, (total-b)/2)
@@ -275,12 +317,7 @@ func distribute(total float64, s [3]boxSpec) [3]float64 {
 		case c.fixed:
 			out[2], out[0] = c.fixedV, math.Max(0, total-c.fixedV)
 		default:
-			if sum := a.maxC + c.maxC; sum > 0 {
-				out[0] = total * a.maxC / sum
-			} else {
-				out[0] = total / 2
-			}
-			out[2] = total - out[0]
+			out[0], out[2] = flexAuto(total, [2]float64{a.minC, a.maxC}, [2]float64{c.minC, c.maxC})
 		}
 	case a.gen:
 		fill(0, total)
@@ -398,6 +435,10 @@ func (pg *paginator) buildMarginBoxes(pb *PageBox, ev *pageEval) {
 		// declarations come after and win (CSS Paged Media 3 section 5.2).
 		var all []pageDecl
 		for _, d := range pb.style.decls {
+			if d.name == "font" || d.name == "white-space" {
+				all = append(all, d)
+				continue
+			}
 			for _, ip := range inheritedRootProps {
 				if d.name == ip {
 					all = append(all, d)
@@ -469,6 +510,7 @@ func (pg *paginator) buildMarginBoxes(pb *PageBox, ev *pageEval) {
 				specs[k].fixed, specs[k].fixedV = true, bw+ml[k][0]+ml[k][1]
 			}
 			specs[k].maxC = nat[n].rect.W + ml[k][0] + ml[k][1]
+			specs[k].minC = pg.layoutBox(n, mi.decls, mi.text, -2, -1, mi.valign).rect.W + ml[k][0] + ml[k][1]
 		}
 		ws := distribute(aw, specs)
 		xs := [3]float64{ax, ax + (aw-ws[1])/2, ax + aw - ws[2]}
@@ -505,7 +547,14 @@ func (pg *paginator) buildMarginBoxes(pb *PageBox, ev *pageEval) {
 			if bh, ok := mi.declSize(nat[n], "height", ah); ok {
 				specs[k].fixed, specs[k].fixedV = true, bh+mt[k][0]+mt[k][1]
 			}
-			specs[k].maxC = pg.layoutBox(n, mi.decls, mi.text, bws[k], -1, mi.valign).rect.H + mt[k][0] + mt[k][1]
+			// A box that runs its lines down the page has its content size
+			// along the side; otherwise its height is the same for both.
+			hmax, hmin := -1.0, -1.0
+			if mbVertical(mi.decls) {
+				hmax, hmin = -2, -3
+			}
+			specs[k].maxC = pg.layoutBox(n, mi.decls, mi.text, bws[k], hmax, mi.valign).rect.H + mt[k][0] + mt[k][1]
+			specs[k].minC = pg.layoutBox(n, mi.decls, mi.text, bws[k], hmin, mi.valign).rect.H + mt[k][0] + mt[k][1]
 		}
 		hs := distribute(ah, specs)
 		ys := [3]float64{ay, ay + (ah-hs[1])/2, ay + ah - hs[2]}
@@ -813,4 +862,11 @@ func (m *mbPage) measure() mbDoc {
 		out.frag = copyFragment(f)
 	}
 	return out
+}
+
+// mbVertical reports whether a margin box's own declarations set a vertical
+// writing mode.
+func mbVertical(decls []pageDecl) bool {
+	v, ok := lastDecl(decls, "writing-mode")
+	return ok && parseWritingMode(asciiLower(trimSpace(v))).Vertical()
 }

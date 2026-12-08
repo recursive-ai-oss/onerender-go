@@ -58,6 +58,11 @@ type PageBox struct {
 	// padding) in the page's own coordinates, origin at the page box's
 	// top-left corner.
 	Area Rect
+	// Rotation is the angle in degrees, clockwise, the printed page is turned
+	// by page-orientation: 0 (upright), 90 (rotate-right) or 270
+	// (rotate-left). Size and Area stay in the page's own upright
+	// coordinates; PrintSize is the size of the sheet as it comes out.
+	Rotation int
 	// Blank is true for a page inserted so that a forced left, right, recto
 	// or verso break lands on the right side (CSS Paged Media 3 section 4.4).
 	Blank bool
@@ -75,6 +80,21 @@ type PageBox struct {
 	Content *Fragment
 
 	style pageStyleSet
+	// canvasBox is the root element's box over the whole document in this
+	// page's coordinates: the area a background propagated to the canvas
+	// positions against, so that it runs on from page to page (CSS Paged
+	// Media 3 section 3.3; CSS Backgrounds 3 section 2.11.2).
+	canvasBox    Rect
+	hasCanvasBox bool
+}
+
+// PrintSize returns the width and height of the printed sheet: Size, with the
+// two swapped when the page is turned by a quarter.
+func (pb *PageBox) PrintSize() [2]float64 {
+	if pb.Rotation == 90 || pb.Rotation == 270 {
+		return [2]float64{pb.Size[1], pb.Size[0]}
+	}
+	return pb.Size
 }
 
 // MarginBox is a margin box that shows on a page.
@@ -142,7 +162,18 @@ func (p *Page) PaginateContext(ctx context.Context, opts PagedOptions) (*PagedDo
 	doc := &PagedDocument{p: p}
 	ps := newPagedState()
 	p.paged = ps
+	// Print media has no viewport to scroll: pages carry no scrollbars and
+	// the page area is not narrowed by one (CSS Paged Media 3 section 3).
+	sbMode := p.opts.Scrollbars
+	if sbMode != ScrollbarsHidden {
+		p.opts.Scrollbars = ScrollbarsHidden
+		p.tree.dirty = true
+		if p.rootBox != nil {
+			p.rootBox.markDirty()
+		}
+	}
 	defer func() {
+		p.opts.Scrollbars = sbMode
 		p.paged, p.unitVP = nil, nil
 		if p.rootBox != nil {
 			p.tree.dirty = true
@@ -228,9 +259,11 @@ type paginator struct {
 	pushed []float64
 	err    error
 
-	names     map[*Box]string
-	nameFn    func(*Box) string
-	hasNames  bool
+	names    map[*Box]string
+	nameFn   func(*Box) string
+	hasNames bool
+	// oofOf remembers, per box, the outermost positioned box holding it.
+	oofOf     map[*Box]*Box
 	rootProps string
 	mbCache   map[string]mbDoc
 }
@@ -245,8 +278,8 @@ func (pg *paginator) context(i int, name string, blank bool) *PageBox {
 	facts := pageFacts{name: name, index: i, first: i == 0, blank: blank, right: pg.rightPage(n), recto: n%2 == 1, rtl: pg.rtl}
 	set := pg.rules.match(facts)
 	pb := &PageBox{Index: i, Name: name, Blank: blank, Right: facts.right, style: set}
-	decls := pg.physicalDecls(set.decls)
 	def := [2]float64{pg.opts.Width, pg.opts.Height}
+	decls := pageViewportDecls(pg.physicalDecls(set.decls), def)
 	size := def
 	margin := [4]float64{pg.opts.Margin[0], pg.opts.Margin[1], pg.opts.Margin[2], pg.opts.Margin[3]}
 	var marginSet, marginAuto [4]bool
@@ -269,7 +302,7 @@ func (pg *paginator) context(i int, name string, blank bool) *PageBox {
 				}
 			} else if e, ok := expandEdges(d.value); ok {
 				for k := 0; k < 4; k++ {
-					if v, ok := pageMarginValue(e[k], size, Edge(k)); ok {
+					if v, ok := pageSignedValue(e[k], size, Edge(k)); ok {
 						margin[k], marginSet[k], marginAuto[k] = v, true, false
 					} else if trimSpace(e[k]) == "auto" {
 						margin[k], marginSet[k], marginAuto[k] = 0, true, true
@@ -284,7 +317,7 @@ func (pg *paginator) context(i int, name string, blank bool) *PageBox {
 						if v, ok := pg.rootMargin(Edge(j), size); ok {
 							margin[j], marginSet[j] = v, true
 						}
-					} else if v, ok := pageMarginValue(trimSpace(d.value), size, Edge(j)); ok {
+					} else if v, ok := pageSignedValue(trimSpace(d.value), size, Edge(j)); ok {
 						margin[j], marginSet[j], marginAuto[j] = v, true, false
 					} else if trimSpace(d.value) == "auto" {
 						margin[j], marginSet[j], marginAuto[j] = 0, true, true
@@ -294,6 +327,17 @@ func (pg *paginator) context(i int, name string, blank bool) *PageBox {
 		case "background", "background-color":
 			if c, ok := pageBackgroundColor(d.value); ok {
 				pb.Background = c
+			}
+		case "page-orientation":
+			// CSS Paged Media 4 section 4.2: the sheet is turned a quarter
+			// clockwise or counter-clockwise; anything else leaves it upright.
+			switch asciiLower(trimSpace(d.value)) {
+			case "rotate-right":
+				pb.Rotation = 90
+			case "rotate-left":
+				pb.Rotation = 270
+			case "upright":
+				pb.Rotation = 0
 			}
 		}
 	}
@@ -325,11 +369,11 @@ func (pg *paginator) context(i int, name string, blank bool) *PageBox {
 		rest := avail - used
 		switch {
 		case marginAuto[first] && marginAuto[second]:
-			margin[first], margin[second] = math.Max(0, rest/2), math.Max(0, rest/2)
+			margin[first], margin[second] = rest/2, rest/2
 		case marginAuto[first]:
-			margin[first] = math.Max(0, rest-margin[second])
+			margin[first] = rest - margin[second]
 		case marginAuto[second]:
-			margin[second] = math.Max(0, rest-margin[first])
+			margin[second] = rest - margin[first]
 		default:
 			// Over-constrained: the page box is resized to fit its content
 			// box and margins (the containing block of the page is "resized").
@@ -527,6 +571,13 @@ func (pg *paginator) rootMargin(side Edge, size [2]float64) (float64, bool) {
 // (observed in browsers; CSS Paged Media 3 section 7.3 leaves the basis to
 // the box model).
 func pageMarginValue(v string, size [2]float64, side Edge) (float64, bool) {
+	n, ok := pageSignedValue(v, size, side)
+	return math.Max(0, n), ok
+}
+
+// pageSignedValue is pageMarginValue without the floor at zero, for the
+// margins, which may be negative (CSS Box 3 section 4.1).
+func pageSignedValue(v string, size [2]float64, side Edge) (float64, bool) {
 	if trimSpace(v) == "auto" {
 		return 0, false
 	}
@@ -540,7 +591,7 @@ func pageMarginValue(v string, size [2]float64, side Edge) (float64, bool) {
 	}
 	switch l.Kind {
 	case LengthPx, LengthPercent, LengthCalc:
-		return math.Max(0, l.Resolve(basis)), true
+		return l.Resolve(basis), true
 	}
 	return 0, false
 }
@@ -583,6 +634,15 @@ func (pg *paginator) usedPageName(b *Box) string {
 	if !pg.hasNames {
 		return ""
 	}
+	if o := pg.positionedAncestor(b); o != nil {
+		// A positioned box and what it holds are not in the page flow:
+		// they take the name of the box they sit in, whatever page values
+		// they carry (observed in browsers).
+		if o.Parent == nil {
+			return ""
+		}
+		return pg.usedPageName(o.Parent)
+	}
 	var chain []*Box
 	name := ""
 	for x := b; x != nil; x = x.Parent {
@@ -592,9 +652,18 @@ func (pg *paginator) usedPageName(b *Box) string {
 		}
 		chain = append(chain, x)
 		if x.Node != NoNode && !pg.orthogonal(x) {
-			if v := pg.declaredPageName(x.Node); v != "" {
-				name = v
-				break
+			if flexItemOrZero := pageNameIgnored(x); flexItemOrZero == 2 {
+				// A box of zero height takes the name of the block before it, so
+				// it neither starts nor ends a run of pages.
+				if prev := previousSibling(x); prev != nil {
+					name = pg.usedPageName(prev)
+					break
+				}
+			} else if flexItemOrZero == 0 {
+				if v := pg.declaredPageName(x.Node); v != "" {
+					name = v
+					break
+				}
 			}
 		}
 	}
@@ -602,6 +671,65 @@ func (pg *paginator) usedPageName(b *Box) string {
 		pg.names[x] = name
 	}
 	return name
+}
+
+// positionedAncestor returns the outermost absolutely or fixed positioned box
+// with a top offset of its own (so its place does not follow the flow) that is
+// b or holds it, remembering the answer for every box on the way up.
+func (pg *paginator) positionedAncestor(b *Box) *Box {
+	if pg.oofOf == nil {
+		pg.oofOf = map[*Box]*Box{}
+	}
+	var chain []*Box
+	var found *Box
+	for x := b; x != nil; x = x.Parent {
+		if v, ok := pg.oofOf[x]; ok {
+			found = v
+			break
+		}
+		chain = append(chain, x)
+	}
+	// The chain runs from b upwards: the last positioned box in it is the
+	// outermost.
+	for i := len(chain) - 1; i >= 0; i-- {
+		x := chain[i]
+		if found == nil && x.Node != NoNode && x.Style != nil && (x.Style.Position == PositionAbsolute || x.Style.Position == PositionFixed) && !x.Style.Inset[EdgeTop].IsAuto() {
+			found = x
+		}
+		pg.oofOf[x] = found
+	}
+	return found
+}
+
+// pageNameIgnored says whether a box's own page property is left out of the
+// page flow (CSS Paged Media 3 section 7.1; observed in browsers): it returns
+// 1 for a flex or grid item, which is not an in-flow block, 2 for a box of
+// zero height, which has no place on a page of its own, and 0 otherwise.
+func pageNameIgnored(b *Box) int {
+	if b.Parent != nil && b.Parent.Style != nil && (b.Parent.Style.IsFlexContainer() || b.Parent.Style.IsGridContainer()) {
+		return 1
+	}
+	if h := b.Style.Height; h.Kind == LengthPx && h.Px == 0 {
+		return 2
+	}
+	return 0
+}
+
+// previousSibling returns the box before b in its parent's list, or nil when
+// there is none or the list is too long to search.
+func previousSibling(b *Box) *Box {
+	if b.Parent == nil || len(b.Parent.Children) > 4096 {
+		return nil
+	}
+	for i, c := range b.Parent.Children {
+		if c == b {
+			if i > 0 {
+				return b.Parent.Children[i-1]
+			}
+			return nil
+		}
+	}
+	return nil
 }
 
 func (pg *paginator) declaredPageName(id NodeID) string {
@@ -840,6 +968,20 @@ func (pg *paginator) run() {
 		}
 		a = b
 	}
+	docOff := 0.0
+	// The root box ends where the last page's content does: a block pushed
+	// to the next page leaves the space it did not fit in as part of the
+	// box it was pushed out of, so the canvas background runs through it.
+	docEnd := 0.0
+	{
+		off := 0.0
+		for i := range pages {
+			if !pages[i].blank {
+				docEnd = off + pages[i].cut.End - pages[i].cut.Start
+			}
+			off += pg.blockSize(pages[i].pb.Area)
+		}
+	}
 	for i := range pages {
 		pc := pages[i]
 		sh := new(Fragment)
@@ -869,6 +1011,23 @@ func (pg *paginator) run() {
 		if pg.mode.Vertical() {
 			sh = pg.physicalPage(sh, pc.pb)
 		}
+		if !pc.blank {
+			// The root box in the page's physical coordinates: in a vertical
+			// mode the logical frame is turned onto the page area first.
+			// Pages follow each other left to right on the canvas even when
+			// the block direction runs right to left, so the background
+			// runs on from the first page rightwards.
+			cm := pg.mode
+			if cm.flow() == flowVRL {
+				cm = WritingModeVerticalLr
+			}
+			x, y, w, h := toPhysical(cm, pc.strip.X, pc.strip.Y-docOff, pc.strip.W, math.Max(pc.strip.H, docEnd-pc.strip.Y), pc.pb.Area.H, pc.pb.Area.W)
+			pc.pb.canvasBox = Rect{pc.pb.Area.X + x, pc.pb.Area.Y + y, w, h}
+			pc.pb.hasCanvasBox = true
+		}
+		// Pages follow each other in the document by whole page areas, so a
+		// forced break leaves the rest of its page empty.
+		docOff += pg.blockSize(pc.pb.Area)
 		pc.pb.Content = sh
 		pg.doc.Pages = append(pg.doc.Pages, pc.pb)
 	}
@@ -1277,7 +1436,7 @@ func (pg *paginator) collect(strip *Fragment) *Fragmenter {
 		}
 	}
 	fr := collectBreaks(strip, FragmentPages, pg.p.limits.MaxBoxDepth, pg.nameFn, pg.mode, hoisted)
-	ext, content := fragmentExtents(strip, pg.p.limits.MaxBoxDepth)
+	ext, content := fragmentExtents(strip, pg.p.limits.MaxBoxDepth, hoisted)
 	fr.contentEnd, fr.sliceOverflow = math.Max(content, ext), true
 	fr.collectFloats(strip, pg.p.limits.MaxBoxDepth)
 	bsize, bmin := pg.blockProps(strip.Box)
@@ -1293,8 +1452,9 @@ func (pg *paginator) collect(strip *Fragment) *Fragmenter {
 
 // fragmentExtents measures a strip: abs is the lowest bottom edge of any
 // absolutely positioned box that no ancestor clips, and content the lowest
-// bottom edge of any box or line, both relative to the strip's top.
-func fragmentExtents(strip *Fragment, maxDepth int) (abs, content float64) {
+// bottom edge of any box or line, both relative to the strip's top. Unbreakable
+// boxes in hoisted are left out.
+func fragmentExtents(strip *Fragment, maxDepth int, hoisted map[*Fragment]bool) (abs, content float64) {
 	type item struct {
 		f     *Fragment
 		y     float64
@@ -1306,6 +1466,12 @@ func fragmentExtents(strip *Fragment, maxDepth int) (abs, content float64) {
 		it := stack[len(stack)-1]
 		stack = stack[:len(stack)-1]
 		for _, c := range it.f.Children {
+			if hoisted[c] && c.Box != nil && isMonolithicIn(c, FragmentPages) {
+				// A positioned box that does not break and that the pages place
+				// themselves makes pages of its own where it reaches; it does not
+				// stretch the flow.
+				continue
+			}
 			y := it.y + c.Y
 			if c.H > 0 && y+c.H > content && c.Kind != FragText && !it.clip {
 				content = y + c.H
@@ -1566,4 +1732,84 @@ func (pg *paginator) hintColumns(strip *Fragment, fr *Fragmenter, pb *PageBox) b
 		ps.hintGen = pg.p.mcGen
 	}
 	return changed
+}
+
+// pageViewportDecls resolves viewport units in a page context's declarations
+// against the default page box, the only size a page context can know before
+// its own size is settled (CSS Paged Media 3 section 3.1). The slice it is
+// given is left as it was.
+func pageViewportDecls(decls []pageDecl, vp [2]float64) []pageDecl {
+	var out []pageDecl
+	for i, d := range decls {
+		v := pageViewportUnits(d.value, vp)
+		if v == d.value {
+			continue
+		}
+		if out == nil {
+			out = make([]pageDecl, len(decls))
+			copy(out, decls)
+		}
+		out[i].value = v
+	}
+	if out == nil {
+		return decls
+	}
+	return out
+}
+
+// pageViewportUnits replaces every number written with vw, vh, vi, vb, vmin
+// or vmax in v by the same length in px.
+func pageViewportUnits(v string, vp [2]float64) string {
+	if !strings.ContainsAny(v, "vV") {
+		return v
+	}
+	var sb strings.Builder
+	i, changed := 0, false
+	for i < len(v) {
+		c := v[i]
+		if !(c >= '0' && c <= '9' || c == '.' || (c == '-' || c == '+') && i+1 < len(v) && (v[i+1] >= '0' && v[i+1] <= '9' || v[i+1] == '.')) || i > 0 && isIdentByte(v[i-1]) {
+			sb.WriteByte(c)
+			i++
+			continue
+		}
+		j := i + 1
+		for j < len(v) && (v[j] >= '0' && v[j] <= '9' || v[j] == '.') {
+			j++
+		}
+		k := j
+		for k < len(v) && isIdentByte(v[k]) {
+			k++
+		}
+		n, err := strconv.ParseFloat(v[i:j], 64)
+		basis := 0.0
+		switch asciiLower(v[j:k]) {
+		case "vw", "vi":
+			basis = vp[0]
+		case "vh", "vb":
+			basis = vp[1]
+		case "vmin":
+			basis = math.Min(vp[0], vp[1])
+		case "vmax":
+			basis = math.Max(vp[0], vp[1])
+		default:
+			err = strconv.ErrSyntax
+		}
+		if err != nil {
+			sb.WriteString(v[i:k])
+			i = k
+			continue
+		}
+		sb.WriteString(strconv.FormatFloat(n*basis/100, 'f', -1, 64))
+		sb.WriteString("px")
+		changed = true
+		i = k
+	}
+	if !changed {
+		return v
+	}
+	return sb.String()
+}
+
+func isIdentByte(c byte) bool {
+	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_'
 }

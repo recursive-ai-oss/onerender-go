@@ -151,12 +151,14 @@ type painter struct {
 	pool *paintPool
 	// bgNode is the element whose background paints on the canvas.
 	canvasFrom NodeID
-	rank       []int32
-	blendIn    []bool
-	blendDone  bool
-	sv         *selView // the document selection, resolved once per paint
-	svDone     bool
-	ell        map[*Fragment]map[*Fragment]ellCut
+	// pageBox is the page being painted, nil outside paged output.
+	pageBox   *PageBox
+	rank      []int32
+	blendIn   []bool
+	blendDone bool
+	sv        *selView // the document selection, resolved once per paint
+	svDone    bool
+	ell       map[*Fragment]map[*Fragment]ellCut
 	// clampEll maps the last line a line-clamped container shows to the
 	// ellipsis that ends it; clampLast maps it to its last text fragment.
 	clampEll  map[*Fragment]string
@@ -509,7 +511,13 @@ func (q *painter) paintCanvasIn(area Rect) {
 	q.l.SetNode(src)
 	g := boxGeom{bb: area, pb: area, cb: area}
 	q.hasCanvasRoot = p.paged == nil
-	if q.hasCanvasRoot {
+	if q.pageBox != nil && q.pageBox.hasCanvasBox {
+		cb := q.pageBox.canvasBox
+		cp := *root
+		cp.W, cp.H = cb.W, cb.H
+		q.hasCanvasRoot = true
+		q.canvasRoot = q.geomOf(&cp, cb.X, cb.Y)
+	} else if q.hasCanvasRoot {
 		q.canvasRoot = q.geomOf(root, root.X-q.sx, root.Y-q.sy)
 	}
 	q.paintBackground(src, cst, &g, true)

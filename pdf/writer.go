@@ -321,7 +321,7 @@ func (w *Writer) AddPaged(pd *onerender.PagedDocument) error {
 		if err := pd.PaintPage(l, i, onerender.PaintOptions{Tags: w.tagged()}); err != nil {
 			return err
 		}
-		if err := w.AddPage(l, pb.Size[0], pb.Size[1]); err != nil {
+		if err := w.AddPage(l, pb.PrintSize()[0], pb.PrintSize()[1]); err != nil {
 			return err
 		}
 	}
