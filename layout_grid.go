@@ -289,7 +289,13 @@ func (g *gridRun) colContribs(it *gItem) {
 	}
 	// Layout units are 1/64 px and text widths round up to one, so a track
 	// sized to its item always leaves room for the text that sized it.
-	it.minC[gCol], it.minContent[gCol], it.maxContent[gCol] = ceil64(minC), ceil64(mn), ceil64(mx)
+	round := ceil64
+	if _, ok := c.specifiedSize(st.Width, 0, false); ok && st.Width.Kind != LengthStretch {
+		// A length given in the style is not text that was measured, so
+		// there is no sliver to round up for.
+		round = func(v float64) float64 { return v }
+	}
+	it.minC[gCol], it.minContent[gCol], it.maxContent[gCol] = round(minC), round(mn), round(mx)
 	it.autoMin[gCol] = st.MinWidth.Kind == LengthAuto && !gridScrollContainer(st, gCol) && (st.Width.Kind == LengthAuto || st.Width.Kind == LengthStretch || st.Width.HasPercent())
 }
 
@@ -503,6 +509,7 @@ func (g *gridRun) sizeColumns(w float64, def bool, mode int) float64 {
 	ts := trackSolver{tracks: ax.tracks, gap: ax.gap}
 	ts.resolveKinds(w, def)
 	ts.solve(g.sizeItems(gCol), w, def, mode, 0, math.Inf(1))
+	g.settleGhosts(gCol)
 	if def && mode == sizeDefinite && contentStretches(g.st.Grid.JustifyContent) {
 		ts.stretchAuto(w)
 	}
@@ -518,6 +525,7 @@ func (g *gridRun) sizeRows(in gridIn) float64 {
 	ts := trackSolver{tracks: ax.tracks, gap: ax.gap}
 	ts.resolveKinds(in.h, in.hDef)
 	ts.solve(g.sizeItems(gRow), in.h, in.hDef, sizeDefinite, in.minH, in.maxH)
+	g.settleGhosts(gRow)
 	if in.hDef {
 		if contentStretches(g.st.Grid.AlignContent) {
 			ts.stretchAuto(in.h)
@@ -1238,6 +1246,14 @@ func (c *layoutCtx) gridIntrinsic(b *Box) (min, max float64) {
 	if !selfRef(st.MinWidth) {
 		if v, ok := c.limitSize(st.MinWidth, 0, false, st, e.bpH(), b, false); ok {
 			lo = v
+		}
+	}
+	if st.AspectRatio > 0 && st.Width.Kind == LengthAuto {
+		// A minimum height reaches the width through the ratio, so it is also
+		// the least room the tracks may count repetitions in (CSS Sizing 4
+		// section 5.1).
+		if v, ok := c.specifiedSize(st.MinHeight, 0, false); ok {
+			lo = math.Max(lo, aspectWidth(st, contentFromSpecified(v, st, e.bpV()), &e))
 		}
 	}
 	for k, mode := range [2]int{sizeMinContent, sizeMaxContent} {

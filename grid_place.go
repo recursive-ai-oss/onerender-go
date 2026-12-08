@@ -25,7 +25,10 @@ type gTrack struct {
 	infGrowable  bool
 	planned      float64
 	collapsed    bool
-	size, pos    float64 // final size, and offset from the content edge
+	// ghost marks a track an auto-fit repetition leaves empty in a grid
+	// lanes container: it is sized like the others, then collapses.
+	ghost     bool
+	size, pos float64 // final size, and offset from the content edge
 }
 
 // gKind classifies a sizing function once percentages are resolved.

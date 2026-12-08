@@ -370,7 +370,7 @@ func parseTrackListIn(s string, lanes bool) (GridTemplate, bool) {
 		// Trailing names after a repeat belong to its last line.
 		t.Parts = append(t.Parts, GridTrackPart{Names: [][]string{pending}})
 	}
-	if hasAuto && !lanes {
+	if hasAuto {
 		// An auto repeat needs every other track to be fixed-size.
 		for _, p := range t.Parts {
 			if p.Repeat == GridRepeatAutoFill || p.Repeat == GridRepeatAutoFit {

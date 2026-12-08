@@ -445,7 +445,7 @@ func (ts *trackSolver) distribute(group []*sizeItem, affected func(*gTrack) bool
 	}
 	for _, it := range group {
 		contrib := ts.contribution(it, kind, mode)
-		var aff, non []int
+		var aff []int
 		sum := 0.0
 		for i := it.s; i < it.e; i++ {
 			t := &tr[i]
@@ -459,8 +459,6 @@ func (ts *trackSolver) distribute(group []*sizeItem, affected func(*gTrack) bool
 			}
 			if isAff {
 				aff = append(aff, i)
-			} else {
-				non = append(non, i)
 			}
 		}
 		if len(aff) == 0 {
@@ -470,7 +468,7 @@ func (ts *trackSolver) distribute(group []*sizeItem, affected func(*gTrack) bool
 		if space <= 0 {
 			continue
 		}
-		inc := make(map[int]float64, len(aff)+len(non))
+		inc := make(map[int]float64, len(aff))
 		if flexOnly {
 			fsum := 0.0
 			for _, i := range aff {
@@ -502,9 +500,6 @@ func (ts *trackSolver) distribute(group []*sizeItem, affected func(*gTrack) bool
 				return math.Inf(1)
 			}
 			rem := ts.fill(aff, space, inc, limit)
-			if rem > 1e-9 && len(non) > 0 {
-				rem = ts.fill(non, rem, inc, limit)
-			}
 			if rem > 1e-9 {
 				// Beyond limits.
 				var pick []int

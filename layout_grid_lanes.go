@@ -145,18 +145,13 @@ func (g *gridRun) setupLanes(cols, rows availInfo) {
 				sum += it.span[a]
 			}
 		}
-		for t := 0; t < n && sum > 0; t++ {
-			if !used[t] {
-				used[t] = true
-				sum--
-			}
+		for t := 0; t < n && t < sum; t++ {
+			used[t] = true
 		}
 		for i := 0; i < ax.autoLen; i++ {
 			t := ax.offset + ax.autoStart + i
 			if t < n && !used[t] {
-				ax.tracks[t].collapsed = true
-				ax.tracks[t].min = GridBreadth{Kind: GridLength, Len: PxLength(0)}
-				ax.tracks[t].max = ax.tracks[t].min
+				ax.tracks[t].ghost = true
 			}
 		}
 	}
@@ -250,6 +245,13 @@ func (g *gridRun) lanesSubSizes(it *gItem, out []sizeItem) []sizeItem {
 	if e-s == 1 {
 		x := sl.es + sl.ee
 		out = append(out, sizeItem{s: s, e: e, minC: x, minContent: x, maxContent: x})
+	} else if !it.def[a] {
+		// An auto-placed subgrid has to fit its edge space in every track it
+		// could land on, as the first or as the last one of its span.
+		x := math.Max(sl.es, sl.ee)
+		for t := s; t < e && x > 0; t++ {
+			out = append(out, sizeItem{s: t, e: t + 1, minC: x, minContent: x, maxContent: x})
+		}
 	} else {
 		if sl.es > 0 {
 			out = append(out, sizeItem{s: s, e: s + 1, minC: sl.es, minContent: sl.es, maxContent: sl.es})
@@ -1104,4 +1106,23 @@ func lanesFlexKeyword(al Alignment) Alignment {
 		}
 	}
 	return al
+}
+
+// settleGhosts collapses the tracks an auto-fit repetition left empty. Items
+// without a position still count towards their size while the tracks are
+// sized (CSS Grid 3 section 3.4), so the collapse comes after sizing.
+func (g *gridRun) settleGhosts(a int) {
+	if g.lanes == nil {
+		return
+	}
+	tr := g.ax[a].tracks
+	for i := range tr {
+		t := &tr[i]
+		if !t.ghost {
+			continue
+		}
+		t.ghost, t.collapsed = false, true
+		t.base, t.limit, t.size = 0, 0, 0
+		t.minPx, t.maxPx = 0, 0
+	}
 }
