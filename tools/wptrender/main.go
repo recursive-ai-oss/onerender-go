@@ -309,7 +309,8 @@ func (r *renderer) render(ctx context.Context, p string, print bool) (map[string
 	opts := render.Options{
 		Width: winW, Height: winH, DevicePixelRatio: 1,
 		Fonts: fonts, ClassicScrollbars: true, Scripting: true,
-		BaseURL: "https://" + docHost + urlPath,
+		BaseURL:   "https://" + docHost + urlPath,
+		Documents: func(u string) (string, bool) { return r.document(u) },
 		Resources: func(u string) ([]byte, bool) {
 			pu, err := parseURL(u)
 			if err != nil {
@@ -557,4 +558,26 @@ func linkCharsetMap(html, dir string) map[string]encoding.Encoding {
 		out[p] = e
 	}
 	return out
+}
+
+// document answers the library's request for the source of a nested document:
+// a served file that is HTML or XHTML. Images, SVG and everything else stay
+// resources.
+func (r *renderer) document(u string) (string, bool) {
+	pu, err := parseURL(u)
+	if err != nil {
+		return "", false
+	}
+	b, h, ok := r.env.serve(pu.path, pu.query)
+	if !ok {
+		return "", false
+	}
+	ext := asciiFold(path.Ext(pu.path))
+	xml := ext == ".xht" || ext == ".xhtml" || strings.Contains(h["content-type"], "xhtml")
+	html := ext == ".html" || ext == ".htm" || ext == ".shtml" || strings.HasPrefix(h["content-type"], "text/html")
+	if !xml && !html {
+		return "", false
+	}
+	text, _ := decodeDocument(b, h, xml)
+	return text, true
 }

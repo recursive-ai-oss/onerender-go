@@ -69,7 +69,7 @@ func (p *Page) buildGridChildren(a *Box) {
 			continue
 		case DisplayContents:
 			p.dropBoxes(cid)
-			if len(stack) < depthLimit {
+			if !unboxedByContents(cn.tag) && len(stack) < depthLimit {
 				stack = append(stack, frame{cur: cn.first})
 			}
 			continue

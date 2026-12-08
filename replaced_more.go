@@ -23,12 +23,18 @@ func (p *Page) isReplacedNode(id NodeID) bool {
 	switch n.tag {
 	case "img":
 		return !n.altMode
-	case "svg", "video", "iframe", "object":
+	case "svg", "video", "iframe":
 		return true
+	case "object":
+		// An object with no resource shows its fallback content like any
+		// other element (HTML Standard section 4.8.7); with neither, it is an
+		// empty replaced box of the default size.
+		v, _ := p.tree.Attr(id, "data")
+		return trimSpace(v) != "" || n.first == NoNode
 	case "canvas":
 		return p.opts.Scripting
 	case "embed":
-		return p.embeddedImage(id)
+		return p.embeddedImage(id) || p.hasFrameDoc(id)
 	case "audio":
 		return p.hasAttr(id, "controls")
 	case "input":
@@ -61,7 +67,7 @@ func (p *Page) imageInfo(id NodeID) *replacedInfo {
 	t := p.tree
 	n := &t.nodes[id]
 	src, density := p.imgSource(id)
-	stored := n.style != nil && n.style.ImageOrientationNone
+	stored := n.style != nil && n.style.ImageOrientationNone && !isFrameTag(n.tag)
 	key := src
 	if density != 1 {
 		key += "\x00" + strconv.FormatFloat(density, 'g', -1, 64)
@@ -179,6 +185,11 @@ func (p *Page) replacedInfoOf(id NodeID) *replacedInfo {
 	// keeps that shape when one side is set; frames and objects have no
 	// intrinsic ratio (observed in browsers).
 	info := &replacedInfo{w: 300, h: 150, hasW: true, hasH: true}
+	if t.nodes[id].tag == "iframe" {
+		if h, ok := p.responsiveFrameHeight(id); ok {
+			info.h = h
+		}
+	}
 	if t.nodes[id].tag == "video" {
 		info.ratio = 2
 	}
@@ -443,4 +454,16 @@ func (c *layoutCtx) svgShapes(b *Box, f *Fragment) {
 			visit(ch, 1)
 		}
 	}
+}
+
+// unboxedByContents reports whether display: contents on the element makes
+// it generate nothing, content included, as display: none does: elements
+// that are replaced or have a widget of their own (CSS Display 3 section
+// 2.5.1, "unbox-html").
+func unboxedByContents(tag string) bool {
+	switch tag {
+	case "br", "wbr", "meter", "progress", "canvas", "embed", "object", "audio", "iframe", "img", "video", "input", "textarea", "select":
+		return true
+	}
+	return false
 }

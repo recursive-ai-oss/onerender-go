@@ -309,6 +309,15 @@ func applyHints(st *Style, n onehtml.Node, styles *onehtml.Styles, dpr float64) 
 				st.Margin[EdgeTop], st.Margin[EdgeBottom] = px, px
 			}
 		}
+	case "iframe":
+		// frameborder=0 (or no) takes the border the user agent sheet gives
+		// a frame away; an author border stays.
+		if v, ok := n.Get("frameborder"); ok && !authorSets(styles, n, propPrefix("border")) {
+			switch asciiLower(trimSpace(v)) {
+			case "0", "no":
+				setBorderAll(st, 0, BorderNone, nil)
+			}
+		}
 	case "img":
 		if v, ok := n.Get("hspace"); ok && !authorSets(styles, n, propPrefix("margin")) {
 			if px, _, ok := hintDimension(v); ok {

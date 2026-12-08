@@ -253,6 +253,11 @@ func (c *layoutCtx) placeAbs(pd pendingPos, cbFrag *Fragment, cb Rect, cbDir Dir
 	// X position of the border box relative to cbFrag's origin.
 	var x float64
 	switch {
+	case both && rtl && b.Kind != BoxReplaced && st.Width.Kind != LengthAuto && !e.mlAuto && !e.mrAuto && c.isIsland(b):
+		// Over-constrained in a right-to-left containing block, the left
+		// inset is the one ignored (CSS 2.2 section 10.3.7); the box of the
+		// other writing mode is placed by its mapped size.
+		x = cb.X + cbW - rv - e.mr - f.W
 	case both:
 		x = cb.X + lv + mlOut
 	case !lAuto:

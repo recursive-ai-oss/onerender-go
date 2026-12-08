@@ -770,11 +770,16 @@ func (q *painter) paintReplaced(op *paintOp) {
 		q.paintSVG(f, op)
 		return
 	}
+	if isFrameTag(t.nodes[f.Node].tag) && q.paintFrame(f, op) {
+		return
+	}
 	src, density := q.p.imgSource(f.Node)
 	if src == "" {
 		return
 	}
-	h, nat, ok := q.p.imageNamed(src, st.ImageOrientationNone)
+	// An image document in a frame always follows its orientation data,
+	// whatever image-orientation says (CSS Images 3 section 5.2).
+	h, nat, ok := q.p.imageNamed(src, st.ImageOrientationNone && !isFrameTag(t.nodes[f.Node].tag))
 	if !ok || nat.empty {
 		return
 	}

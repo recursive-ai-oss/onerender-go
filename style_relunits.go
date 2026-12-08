@@ -53,6 +53,15 @@ func fixRelativeUnits(st *Style, cs *onehtml.ComputedStyle, u unitCtx) {
 		var buf [4]string
 		ps.PerspectiveOrigin[0], ps.PerspectiveOrigin[1] = parseOriginPair(appendSpaces(buf[:0], get("perspective-origin")), PercentLength(50), PercentLength(50))
 	}
+	// CSS Transforms 1 section 2: lengths in transform and translate may use
+	// any unit, the viewport's included.
+	if hasScaledUnit(cs.Get("transform")) || hasScaledUnit(cs.Get("translate")) {
+		mo := ""
+		if indexOf(st.Transform, motionToken) >= 0 {
+			mo = motionToken
+		}
+		st.Transform = composeTransform(get("translate"), cs.Get("rotate"), cs.Get("scale"), mo, get("transform"))
+	}
 	if v := cs.Get("transform-origin"); hasScaledUnit(v) {
 		var buf [4]string
 		st.TransformOrigin[0], st.TransformOrigin[1] = parseOriginPair(appendSpaces(buf[:0], get("transform-origin")), st.TransformOrigin[0], st.TransformOrigin[1])

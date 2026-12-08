@@ -74,6 +74,10 @@ type Options struct {
 	// fonts); nil resolves only data: URLs. Nothing is fetched. Each address
 	// is asked for as an absolute URL once BaseURL is set.
 	Resources onerender.Resolver
+	// Documents returns the HTML source of the document an iframe, object or
+	// embed names, by absolute address; see [onerender.DocumentResolver]. Nil
+	// shows only srcdoc and data: documents.
+	Documents onerender.DocumentResolver
 	// BaseURL is the address relative references resolve against; a base
 	// element with an href in the document changes it. Empty means
 	// references go to Resources as written.
@@ -267,7 +271,7 @@ func loadDoc(ctx context.Context, html, css string, o Options) (*onerender.Page,
 	// every route (style sheets, images, fonts), so they are given once here.
 	p := onerender.NewPage(onerender.Options{
 		Width: o.Width, Height: o.Height, DevicePixelRatio: o.dpr(),
-		Fonts: fonts, Resources: o.Resources, BaseURL: o.BaseURL, Images: o.Images,
+		Fonts: fonts, Resources: o.Resources, Documents: o.Documents, BaseURL: o.BaseURL, Images: o.Images,
 		Print: o.Print, DarkScheme: o.DarkScheme, ReducedMotion: o.ReducedMotion,
 		Scripting: o.Scripting, ImageSource: o.ImageSource, Limits: o.Limits,
 		Scrollbars: scrollbarMode(o.ClassicScrollbars),

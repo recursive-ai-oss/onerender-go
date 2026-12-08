@@ -112,6 +112,12 @@ func (p *Page) hostHandle(h ImageHandle) uint64 {
 // behind a page [ImageHandle] of the last paint. ok is false for an image the
 // host did not supply, or one it gave no handle for.
 func (p *Page) HostImage(h ImageHandle) (handle uint64, ok bool) {
+	if h > 0xffff {
+		if np, nh := p.frameHandle(h); np != p {
+			return np.HostImage(nh)
+		}
+		return 0, false
+	}
 	v := p.hostHandle(h)
 	return v, v != 0
 }

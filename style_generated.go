@@ -32,6 +32,7 @@ func parseGeneratedStyle(st *Style, cs *onehtml.ComputedStyle, get func(string) 
 		st.ListStyleImage = v
 	}
 	st.ColorScheme = get("color-scheme")
+	st.FrameSizing = get("frame-sizing")
 	st.ImageOrientationNone = get("image-orientation") == "none"
 	st.ObjectFit = ObjectFit(enumIndex(get("object-fit"), "fill", "contain", "cover", "none", "scale-down"))
 	var opBuf [6]string

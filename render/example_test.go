@@ -123,3 +123,17 @@ func ExamplePDF_outline() {
 	fmt.Println("pages:", res.Pages, "bookmarks:", len(doc.Outline()), "links:", links)
 	// Output: pages: 2 bookmarks: 2 links: 1
 }
+
+// An iframe, object or embed shows the HTML document the host supplies for
+// its address; srcdoc and data: documents need no resolver. The nested page
+// is laid out with the frame's content box as its viewport.
+func ExampleOptions_documents() {
+	docs := map[string]string{
+		"https://example.test/card.html": `<body style="margin:0;background:#36c">`,
+	}
+	o := render.Options{Width: 8, Height: 8, BaseURL: "https://example.test/index.html",
+		Documents: func(address string) (string, bool) { h, ok := docs[address]; return h, ok }}
+	img, err := render.HTML(`<body style="margin:0"><iframe src="card.html" style="display:block;border:0;width:4px;height:4px"></iframe>`, "", o)
+	fmt.Println(err, img.NRGBAAt(1, 1), img.NRGBAAt(6, 6))
+	// Output: <nil> {51 102 204 255} {255 255 255 255}
+}
