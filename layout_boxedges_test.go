@@ -293,3 +293,22 @@ func TestMultipleSelectOfOneRowSizesLikeADropDown(t *testing.T) {
 		t.Error("an option of a one-row multiple select has a box")
 	}
 }
+
+// The default summary of a details element with no summary child paints its
+// text, not only takes up room (HTML Standard section 15.5.4).
+func TestDetailsWithoutSummaryPaintsDefaultSummary(t *testing.T) {
+	p := newTestPage(t, `<body style="margin:0;font:16px/20px 'Liberation Sans'"><details id=d>`, 400, 300)
+	l := &DisplayList{}
+	if err := p.Paint(l, PaintOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	runs := 0
+	for _, it := range l.Items() {
+		if it.Kind == ItemGlyphRun {
+			runs++
+		}
+	}
+	if runs != 1 {
+		t.Errorf("a details element with no children painted %d glyph runs, want the one of its default summary", runs)
+	}
+}

@@ -653,7 +653,7 @@ func (p *Page) buildChildren(a *Box) {
 		// A details element without a summary child shows a default one
 		// (HTML Standard section 15.5.4).
 		st := anonStyle(a.Style, DisplayBlock)
-		tb := &Box{Kind: BoxText, Node: NoNode, Style: st, Text: "Details"}
+		tb := &Box{Kind: BoxText, Node: a.Node, Style: st, Text: "Details"}
 		blk := &Box{Kind: BoxBlock, Anonymous: true, Style: st, Parent: a, Children: []*Box{tb}, built: true}
 		tb.Parent = blk
 		out = append(out, blk)
