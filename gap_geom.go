@@ -1,0 +1,306 @@
+package onerender
+
+import "sort"
+
+// Gap decoration geometry (CSS Gap Decorations 1 section 3.1). A container
+// records, when it has a decoration, where its gutters are and what sits next
+// to them, in the physical coordinates of its content box. Painting turns that
+// into segments.
+//
+// A gutter is a strip. Along its run it is cut into cells, the stretches
+// between the gutters that cross it, and the crossings are joins:
+//
+//	cell | join | cell | join | cell
+//
+// Each cell knows whether an item sits on either side of the strip and
+// whether one spans across it; each join knows which sides a crossing gutter
+// is visible on.
+
+type gapCell struct {
+	a, b float64 // extent along the run, ascending
+	// occ says an item lies against the strip on its low side and on its
+	// high side; span says one item crosses the strip here.
+	occ  [2]bool
+	span bool
+}
+
+type gapJoin struct {
+	a, b float64
+	// cross says a crossing gutter is visible on the low side of the strip
+	// and on its high side.
+	cross [2]bool
+	// idx is the index of the crossing gutter in the other axis, or -1.
+	idx int
+}
+
+type gapStrip struct {
+	lo, hi float64 // extent across the run, ascending
+	cells  []gapCell
+	joins  []gapJoin // len(cells)-1
+	// idx is the gutter's position in the container's order of gutters of
+	// its axis, which picks its decoration from the lists.
+	idx int
+	// edge is the join at the low and at the high end of the run when the
+	// run ends against a crossing gutter, nil at the edge of the container.
+	edge [2]*gapJoin
+}
+
+// Kinds of container for the defaults of rule-break and rule-visibility-items.
+const (
+	gapGrid uint8 = iota
+	gapFlex
+	gapMulticol
+)
+
+type gapGeom struct {
+	kind   uint8
+	strips [2][]gapStrip
+	// total is how many gutters each axis has, whether or not they have a
+	// strip here; rev says the run of the axis starts at its high end.
+	total [2]int
+	rev   [2]bool
+}
+
+// maxGapCells bounds the grid cells a decoration looks at; a grid with more
+// tracks than that gets none.
+const maxGapCells = 1 << 20
+
+// recordGaps keeps the gutters of a laid-out grid for painting.
+func (g *gridRun) recordGaps(b *Box) {
+	b.gapGeo = nil
+	if g.st.gap == nil {
+		return
+	}
+	nc, nr := len(g.ax[gCol].tracks), len(g.ax[gRow].tracks)
+	if nc == 0 || nr == 0 || nc*nr > maxGapCells {
+		return
+	}
+	// occupancy by item (1-based), in track coordinates
+	occ := make([]int32, nc*nr)
+	for k, it := range g.items {
+		for r := max(it.pos[gRow], 0); r < it.pos[gRow]+it.span[gRow] && r < nr; r++ {
+			for c := max(it.pos[gCol], 0); c < it.pos[gCol]+it.span[gCol] && c < nc; c++ {
+				occ[r*nc+c] = int32(k + 1)
+			}
+		}
+	}
+	// item returns what sits on track t of axis a at position p of the other axis
+	item := func(a, t, p int) int32 {
+		if a == gapCol {
+			return occ[p*nc+t]
+		}
+		return occ[t*nc+p]
+	}
+	geo := &gapGeom{kind: gapGrid}
+	geo.rev[gapRow] = g.rtl
+	var live [2][]int
+	for a := 0; a < 2; a++ {
+		for i := range g.ax[a].tracks {
+			if !g.ax[a].tracks[i].collapsed {
+				live[a] = append(live[a], i)
+			}
+		}
+		if n := len(live[a]); n > 1 {
+			geo.total[a] = n - 1
+		}
+	}
+	if len(live[gapCol]) == 0 || len(live[gapRow]) == 0 {
+		return
+	}
+	// start and end of a track along its axis, logical; columns sit on 1/64 px
+	// steps as their areas do
+	ends := func(a, i int) (float64, float64) {
+		t := &g.ax[a].tracks[i]
+		if a == gapCol {
+			return unit64(t.pos), unit64(t.pos + t.size)
+		}
+		return t.pos, t.pos + t.size
+	}
+	// phys maps a logical interval of axis a to physical coordinates
+	phys := func(a int, l, h float64) (float64, float64) {
+		if a == gapCol && g.rtl {
+			return g.colW - h, g.colW - l
+		}
+		return l, h
+	}
+	for a := 0; a < 2; a++ {
+		o := 1 - a
+		lv, ov := live[a], live[o]
+		lowIsFirst := !(a == gapCol && g.rtl)
+		for gi := 0; gi+1 < len(lv); gi++ {
+			t0, t1 := lv[gi], lv[gi+1]
+			_, e0 := ends(a, t0)
+			s1, _ := ends(a, t1)
+			st := gapStrip{idx: gi}
+			st.lo, st.hi = phys(a, e0, s1)
+			for k, p := range ov {
+				c0, c1 := ends(o, p)
+				cell := gapCell{}
+				cell.a, cell.b = phys(o, c0, c1)
+				first, second := item(a, t0, p), item(a, t1, p)
+				cell.span = first != 0 && first == second
+				cell.occ = [2]bool{first != 0, second != 0}
+				if !lowIsFirst {
+					cell.occ[0], cell.occ[1] = cell.occ[1], cell.occ[0]
+				}
+				st.cells = append(st.cells, cell)
+				if k+1 < len(ov) {
+					q := ov[k+1]
+					_, je := ends(o, p)
+					js, _ := ends(o, q)
+					j := gapJoin{idx: k}
+					j.a, j.b = phys(o, je, js)
+					// the crossing gutter shows on a side unless one item spans
+					// over it there
+					firstX := !(first != 0 && first == item(a, t0, q))
+					secondX := !(second != 0 && second == item(a, t1, q))
+					j.cross = [2]bool{firstX, secondX}
+					if !lowIsFirst {
+						j.cross[0], j.cross[1] = j.cross[1], j.cross[0]
+					}
+					st.joins = append(st.joins, j)
+				}
+			}
+			// the run is listed in physical order
+			if o == gapCol && g.rtl {
+				reverseStrip(&st)
+			}
+			geo.strips[a] = append(geo.strips[a], st)
+		}
+	}
+	b.gapGeo = geo
+}
+
+// reverseStrip lists a strip's cells and joins from the other end.
+func reverseStrip(s *gapStrip) {
+	for i, j := 0, len(s.cells)-1; i < j; i, j = i+1, j-1 {
+		s.cells[i], s.cells[j] = s.cells[j], s.cells[i]
+	}
+	for i, j := 0, len(s.joins)-1; i < j; i, j = i+1, j-1 {
+		s.joins[i], s.joins[j] = s.joins[j], s.joins[i]
+	}
+	// the crossing gutters keep their logical index
+}
+
+// gapSegment is one painted piece of a strip: its extent along the run.
+type gapSegment struct{ s, e float64 }
+
+// recordGaps keeps the gutters of a laid-out flex container for painting: the
+// gaps between the items of each line, which run the height of the line, and
+// the gaps between lines, which run the width of the container (CSS Gap Decorations 1 section 3.1).
+func (fx *flexRun) recordGaps(b *Box, lines []*flexLine, crossUsed float64) {
+	b.gapGeo = nil
+	if fx.st.gap == nil || len(lines) == 0 {
+		return
+	}
+	ax := fx.ax
+	geo := &gapGeom{kind: gapFlex}
+	// The axis a gap belongs to: gaps between items are in the main axis.
+	mainAxis, crossAxis := gapRow, gapCol
+	if ax.row {
+		mainAxis, crossAxis = gapCol, gapRow
+	}
+	geo.rev[gapRow] = fx.rtl
+	// logical to physical interval along an axis of size n
+	flip := func(rev bool, n, l, h float64) (float64, float64) {
+		if rev {
+			return n - h, n - l
+		}
+		return l, h
+	}
+	mainP := func(l, h float64) (float64, float64) { return flip(ax.mainRev, fx.mainSize, l, h) }
+	crossP := func(l, h float64) (float64, float64) { return flip(ax.crossRev, crossUsed, l, h) }
+	// per line: cross extent, and the gaps between its items
+	type lineGaps struct {
+		c0, c1 float64 // physical cross extent
+		gaps   [][2]float64
+		idx    []int // the number of each gap in the order of the container
+	}
+	ls := make([]lineGaps, len(lines))
+	for i, ln := range lines {
+		ls[i].c0, ls[i].c1 = crossP(ln.pos, ln.pos+ln.cross)
+		items := ln.items
+		for k := 0; k+1 < len(items); k++ {
+			a, c := items[k], items[k+1]
+			end := a.posMain + a.target + a.pbM + a.mMS + a.mME
+			lo, hi := mainP(end, c.posMain)
+			ls[i].gaps = append(ls[i].gaps, [2]float64{lo, hi})
+		}
+	}
+	// Gaps between items, numbered across the lines in order.
+	n := 0
+	for i := range ls {
+		r0, r1 := ls[i].c0, ls[i].c1
+		lo, hi := i-1, i+1
+		if ax.crossRev {
+			lo, hi = hi, lo
+		}
+		for _, gp := range ls[i].gaps {
+			ls[i].idx = append(ls[i].idx, n)
+			st := gapStrip{idx: n, lo: gp[0], hi: gp[1]}
+			st.cells = []gapCell{{a: r0, b: r1, occ: [2]bool{true, true}}}
+			// the run ends against the gap to the neighbouring line
+			if lo >= 0 && lo < len(ls) {
+				st.edge[0] = &gapJoin{a: ls[lo].c1, b: r0, cross: [2]bool{true, true}, idx: min(i, lo)}
+			}
+			if hi >= 0 && hi < len(ls) {
+				st.edge[1] = &gapJoin{a: r1, b: ls[hi].c0, cross: [2]bool{true, true}, idx: min(i, hi)}
+			}
+			geo.strips[mainAxis] = append(geo.strips[mainAxis], st)
+			n++
+		}
+	}
+	geo.total[mainAxis] = n
+	// Gaps between lines, numbered in flex order.
+	for i := 0; i+1 < len(lines); i++ {
+		a, c := lines[i], lines[i+1]
+		lo, hi := crossP(a.pos+a.cross, c.pos)
+		// the lines on the low and the high side of the strip
+		below, above := i, i+1
+		if ax.crossRev {
+			below, above = above, below
+		}
+		st := gapStrip{idx: i, lo: lo, hi: hi}
+		// joins: where a gap between items of either neighbouring line lies
+		type ev struct {
+			a, b float64
+			side int
+			idx  int
+		}
+		var evs []ev
+		for side, li := range [2]int{below, above} {
+			for k, gp := range ls[li].gaps {
+				evs = append(evs, ev{gp[0], gp[1], side, ls[li].idx[k]})
+			}
+		}
+		sort.SliceStable(evs, func(x, y int) bool { return evs[x].a < evs[y].a })
+		// merge overlapping intervals into joins
+		var joins []gapJoin
+		for _, e := range evs {
+			if k := len(joins) - 1; k >= 0 && e.a <= joins[k].b {
+				if e.b > joins[k].b {
+					joins[k].b = e.b
+				}
+				joins[k].cross[e.side] = true
+				if joins[k].idx < 0 {
+					joins[k].idx = e.idx
+				}
+				continue
+			}
+			j := gapJoin{a: e.a, b: e.b, idx: e.idx}
+			j.cross[e.side] = true
+			joins = append(joins, j)
+		}
+		// cells between the joins, from 0 to the main size
+		pos := 0.0
+		for _, j := range joins {
+			st.cells = append(st.cells, gapCell{a: pos, b: j.a, occ: [2]bool{true, true}})
+			st.joins = append(st.joins, j)
+			pos = j.b
+		}
+		st.cells = append(st.cells, gapCell{a: pos, b: fx.mainSize, occ: [2]bool{true, true}})
+		geo.strips[crossAxis] = append(geo.strips[crossAxis], st)
+	}
+	geo.total[crossAxis] = max(len(lines)-1, 0)
+	b.gapGeo = geo
+}

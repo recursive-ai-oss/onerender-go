@@ -433,6 +433,9 @@ func eqStyle(a, b *Style) bool {
 	if a.ColumnRuleColor != b.ColumnRuleColor {
 		return false
 	}
+	if !gapStyleEqual(a.gap, b.gap) {
+		return false
+	}
 	if a.BreakBefore != b.BreakBefore {
 		return false
 	}

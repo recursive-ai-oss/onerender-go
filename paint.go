@@ -49,6 +49,7 @@ const (
 	partMask       = 310
 	partMarker     = 320
 	partColumnRule = 330
+	partGapRule    = 331
 )
 
 type scopeKind uint8

@@ -135,6 +135,9 @@ func mathArgsText(text string, u unitCtx) (string, bool) {
 // package re-reads from its text: a font-size or text-indent that is a math
 // function with a percentage, or a letter-spacing percentage.
 func dropsMath(name, value string) bool {
+	if isGapProp(name) {
+		return true
+	}
 	switch asciiLower(name) {
 	case "math-depth", "math-style":
 		return true
@@ -203,6 +206,7 @@ func attrDropsMath(s string) bool {
 func (p *Page) noteDropDep(cs *onehtml.ChangeSet) {
 	if cs.Impact()&onehtml.ImpactStyleSheets != 0 {
 		p.dropRules = collectDroppedClips(p.doc)
+		p.gapRules = collectGapRules(p.doc)
 	}
 	if p.dropDep {
 		return

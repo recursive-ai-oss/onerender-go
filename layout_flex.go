@@ -245,6 +245,7 @@ func (c *layoutCtx) layoutFlex(b *Box, in flexIn) flexOut {
 	}
 	out := flexOut{}
 	fx.place(lines, &out)
+	fx.recordGaps(b, lines, crossUsed)
 	if ax.row {
 		out.height = crossUsed
 	} else {
