@@ -54,11 +54,11 @@ func parseLineClamp(st *Style, get func(string) string) {
 	ell, _ := parseBlockEllipsis(get("block-ellipsis"))
 	// Both properties set the same longhands and the later declaration wins
 	// (CSS Overflow 4 section 5.1); the cascade does not report declaration
-	// order. When both are set with the same count they agree on the clamp
-	// and the standard one gives the fuller behaviour; with different counts
+	// order. When both are set with the same count on a legacy flexible box
+	// they agree and the standard one gives the fuller behaviour; otherwise
 	// the legacy one is taken, as authoring that puts it last does.
 	wk := trimSpace(get("-webkit-line-clamp"))
-	if k, err := strconv.Atoi(wk); err == nil && k > 0 && trimSpace(get("line-clamp")) != wk {
+	if k, err := strconv.Atoi(wk); err == nil && k > 0 && (trimSpace(get("line-clamp")) != wk || !isLegacyBoxDisplay(get("display"))) {
 		n, auto, cont, ell = k, false, ContinueWebkitLegacy, "…"
 	} else if v := trimSpace(get("line-clamp")); v != "" && asciiLower(v) != "none" {
 		var buf [6]string
@@ -255,11 +255,14 @@ func (c *layoutCtx) clampPoints(boxFrag *Fragment, self *Box, top0 float64, pts 
 		fr := &stack[len(stack)-1]
 		if fr.next >= len(fr.f.Children) {
 			n := len(stack)
-			mark, f, top := fr.mark, fr.f, fr.top
+			mark, f, top, nlines := fr.mark, fr.f, fr.top, fr.lines
 			fr.bp = 0
+			if f.H <= 0 {
+				fr.mb = 0
+			}
 			tl := closing(stack)
 			stack = stack[:n-1]
-			if n > 1 && len(pts) == mark {
+			if n > 1 && len(pts) == mark && nlines == 0 {
 				// A block with nothing to cut inside is an opportunity at its
 				// bottom.
 				pts = append(pts, clampPoint{y: top + f.H, leaf: f.Box, tail: tl, cap: stack[n-2].cap})
@@ -294,7 +297,7 @@ func (c *layoutCtx) clampPoints(boxFrag *Fragment, self *Box, top0 float64, pts 
 			if ch.Box.Kind == BoxBlock && !isBFCRoot(ch.Box, false) && len(stack) < 256 {
 				stack = append(stack, frame{f: ch, top: top, mark: len(pts), bp: math.Max(0, ch.H-ch.padT-ch.contH), mb: resolveEdges(ch.Box.Style, fr.f.contW).mb, cap: math.Min(fr.cap, top+ch.padT+ch.contH)})
 			} else {
-				pts = append(pts, clampPoint{y: top + ch.H, leaf: ch.Box, tail: closing(stack) + resolveEdges(ch.Box.Style, fr.f.contW).mb, cap: fr.cap})
+				pts = append(pts, clampPoint{y: top + ch.H, leaf: ch.Box, tail: closing(stack) + leafMargin(ch, fr.f.contW), cap: fr.cap})
 			}
 		}
 	}
@@ -466,4 +469,20 @@ func phantomLine(ln *Fragment) bool {
 // positive ones plus the most negative (CSS 2.2 section 8.3.1).
 func collapseMargins(a, b float64) float64 {
 	return math.Max(a, math.Max(b, 0)) + math.Min(a, math.Min(b, 0))
+}
+
+// leafMargin is the bottom margin a block-level box closes with below its
+// clamp point. A box with no height of its own has its margins collapsed
+// into the position it already sits at (CSS 2.2 section 8.3.1).
+func leafMargin(ch *Fragment, w float64) float64 {
+	if ch.H <= 0 {
+		return 0
+	}
+	return resolveEdges(ch.Box.Style, w).mb
+}
+
+// isLegacyBoxDisplay tells whether a display value is the legacy flexible box.
+func isLegacyBoxDisplay(v string) bool {
+	d := asciiLower(trimSpace(v))
+	return d == "-webkit-box" || d == "-webkit-inline-box"
 }

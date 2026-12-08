@@ -281,3 +281,48 @@ func TestLineClampAutoCountsClosingEdges(t *testing.T) {
 		}
 	}
 }
+
+// A line-clamp container whose last line is followed only by a line box with
+// no content has nothing to clamp, and the legacy property wins on a box that
+// is not a legacy flexible box (CSS Overflow 4 section 5.3.1).
+func TestLineClampTrailingEmptyBlock(t *testing.T) {
+	p := regressPage(t, `<div id=a style="line-clamp:2;font:16px/20px monospace"><span><div style="margin:0">one</div><div>two</div></span></div>
+<div id=b style="line-clamp:2;-webkit-line-clamp:2;font:16px/20px monospace;white-space:pre">1
+2
+3</div>`, 400, 300)
+	if h := rectOf(t, p, "a").H; !near(h, 40) {
+		t.Errorf("a is %v tall, want 40", h)
+	}
+	for _, l := range lineTexts(p) {
+		if strings.Contains(l, "…") {
+			t.Errorf("a line has an ellipsis: %q", l)
+		}
+	}
+	if h := rectOf(t, p, "b").H; !near(h, 60) {
+		t.Errorf("b is %v tall, want 60 (no clamp)", h)
+	}
+}
+
+// In a right-to-left paragraph the ellipsis takes the paragraph's direction,
+// so it stands visually left of the text it follows (CSS Overflow 4 section
+// 4.2).
+func TestBlockEllipsisFollowsParagraphDirection(t *testing.T) {
+	p := regressPage(t, `<div style="direction:rtl;line-clamp:1;font:16px/20px monospace;width:200px;white-space:pre">one
+two</div>`, 400, 100)
+	var ellX, textX float64
+	stack := []*Fragment{p.Root()}
+	for len(stack) > 0 {
+		f := stack[len(stack)-1]
+		stack = append(stack[:len(stack)-1], f.Children...)
+		if f.Kind == FragText {
+			if strings.Contains(f.Text, "…") {
+				ellX = f.X
+			} else if strings.Contains(f.Text, "one") {
+				textX = f.X
+			}
+		}
+	}
+	if !(ellX < textX) {
+		t.Errorf("ellipsis at x=%v, text at x=%v: want the ellipsis to the left", ellX, textX)
+	}
+}

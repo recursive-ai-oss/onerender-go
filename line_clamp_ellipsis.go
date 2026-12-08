@@ -39,7 +39,7 @@ func (c *layoutCtx) ellipsisAtoms(b *Box, pa *para, text string) ([]atom, float6
 	s := len(pa.ps)
 	pa.ps = append(pa.ps, text...)
 	e := len(pa.ps)
-	level := onefont.BidiLevel(pa.dirLevel())
+	level := onefont.BidiLevel(ellipsisLevel(pa))
 	// The rune index keeps one entry per byte and a last one for the end.
 	n := int32(0)
 	if len(pa.runeIdx) > 0 {
@@ -157,7 +157,7 @@ func (c *layoutCtx) applyBlockEllipsis(b *Box, pa *para, i, end int, avail float
 			}
 		}
 	}
-	level := uint8(pa.dirLevel())
+	level := uint8(ellipsisLevel(pa))
 	keep := append([]atom(nil), pa.atoms[:k]...)
 	for n := len(stack) - 1; n >= 0; n-- {
 		it := pa.items[stack[n]]
@@ -246,4 +246,14 @@ func (c *layoutCtx) cutAfter(pa *para, i, end int, openStack []int) int {
 	}
 	pa.atoms = keep
 	return len(keep)
+}
+
+// ellipsisLevel is the embedding level of the block overflow ellipsis: the
+// paragraph's own direction, whatever the first character of the text
+// resolved to.
+func ellipsisLevel(pa *para) int {
+	if pa.dir == DirectionRTL {
+		return 1
+	}
+	return 0
 }
