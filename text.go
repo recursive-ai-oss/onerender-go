@@ -781,6 +781,13 @@ func (c *layoutCtx) shapePieces(ps []byte, s, e int, st *Style, levels []onefont
 		for _, cell := range c.ts.combineCells(ps, s, e, st) {
 			if cell.combined {
 				out = c.shapeCombined(out, chain, ps, cell.s, cell.e, st, levels[runeAt(cell.s)], feats, size)
+			} else if cell.trimmed {
+				n0 := len(out)
+				shapeRange(cell.s, cell.e)
+				for _, p := range out[n0:] {
+					clear(p.adv)
+					buildCuts(p)
+				}
 			} else {
 				shapeRange(cell.s, cell.e)
 			}
