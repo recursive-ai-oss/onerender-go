@@ -80,6 +80,12 @@ func overlayFirstLine(st, block, fl *Style) *Style {
 	if own {
 		c.TextTransform = fl.TextTransform
 	}
+	// The block's own background is not the first line's: the line gets the
+	// ::first-line one, behind its text (CSS Pseudo-Elements 4 section 3.1).
+	c.firstLineBG = Color{}
+	if own && fl.BackgroundColor.A > 0 {
+		c.firstLineBG = fl.BackgroundColor
+	}
 	return &c
 }
 

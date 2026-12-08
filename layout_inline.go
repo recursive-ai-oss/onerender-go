@@ -1139,9 +1139,16 @@ func (c *layoutCtx) breakLines(b *Box, pa *para, in inlineIn, pf *para) inlineOu
 	linesCount := 0
 	trimmedTop, haveLast := false, false
 	var lastBase, lastH float64
+	// lastClearY is where the clearance of a br clear on the last line puts
+	// what follows, minus infinity when it has none.
+	lastClearY := math.Inf(-1)
 	var openStack []int
 	var initFrag *Fragment
 	letterAdj := false
+	floats0, afterFl, afterLn := 0, 0, 0
+	if in.bfc != nil {
+		floats0 = len(in.bfc.floats)
+	}
 	placeFloat := func(box *Box, fy float64) {
 		if in.bfc == nil {
 			return
@@ -1296,6 +1303,18 @@ func (c *layoutCtx) breakLines(b *Box, pa *para, in inlineIn, pf *para) inlineOu
 				if d, ok := st.TextBoxEdge.over(strutM); ok {
 					if amt := line.baseline - d; amt != 0 {
 						lineTop -= amt
+						// Floats set before the line sit at the line's top, so they
+						// move up with it.
+						if in.bfc != nil {
+							for k := floats0; k < len(in.bfc.floats); k++ {
+								in.bfc.floats[k].move(0, -amt)
+							}
+						}
+						for _, lf := range out.lines {
+							if lf.Box != nil && lf.Box.Style.Float != FloatNone {
+								lf.absY -= amt
+							}
+						}
 						openStack = append(openStack[:0], openSave...)
 						continue
 					}
@@ -1334,12 +1353,21 @@ func (c *layoutCtx) breakLines(b *Box, pa *para, in inlineIn, pf *para) inlineOu
 			out.lastBase = line.baseline + (lineTop - in.y)
 		}
 		y = lineTop + line.height
+		// What is placed from here on comes after the line.
+		afterLn = len(out.lines)
+		if in.bfc != nil {
+			afterFl = len(in.bfc.floats)
+		}
+		lastClearY = math.Inf(-1)
 		if forced && end > i && end <= len(pa.atoms) && pa.atoms[end-1].kind == aBreak && in.bfc != nil && !in.measure {
 			// A br with clear moves what follows below the floats it clears
 			// (HTML Standard, Rendering: the clear attribute of br).
 			if cl := pa.items[pa.atoms[end-1].item].st.Clear; cl != ClearNone {
-				if fy := in.bfc.clearY(cl); !math.IsInf(fy, -1) && fy > y {
-					y = fy
+				if fy := in.bfc.clearY(cl); !math.IsInf(fy, -1) {
+					lastClearY = fy
+					if fy > y {
+						y = fy
+					}
 				}
 			}
 		}
@@ -1377,7 +1405,23 @@ func (c *layoutCtx) breakLines(b *Box, pa *para, in inlineIn, pf *para) inlineOu
 			st = real.blockSt
 		}
 		if d, ok := st.TextBoxEdge.under(c.metricsFor(st)); ok {
-			y -= lastH - lastBase - d
+			// Trimming never lifts the end above the clearance of a br clear
+			// on the last line, which the floats it clears set.
+			moved := y
+			y = math.Max(y-(lastH-lastBase-d), lastClearY)
+			if moved -= y; moved != 0 {
+				// Floats after the last line sit at the end the trim gives.
+				if in.bfc != nil {
+					for k := afterFl; k < len(in.bfc.floats); k++ {
+						in.bfc.floats[k].move(0, -moved)
+					}
+				}
+				for k := afterLn; k < len(out.lines); k++ {
+					if lf := out.lines[k]; lf.Box != nil && lf.Box.Style.Float != FloatNone {
+						lf.absY -= moved
+					}
+				}
+			}
 		}
 	}
 	out.height = y - in.y

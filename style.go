@@ -476,6 +476,9 @@ type Style struct {
 
 	Color           Color
 	BackgroundColor Color
+	// firstLineBG is the background of the ::first-line pseudo-element on a
+	// style made for text on the first line; transparent elsewhere.
+	firstLineBG Color
 
 	// Font properties. FontFamily lists family names with generic keywords
 	// lower-cased, quotes removed.
@@ -528,6 +531,8 @@ type Style struct {
 	// text-box-edge (inherited).
 	TextBoxTrim TextBoxTrim
 	TextBoxEdge TextBoxEdge
+	// MarginTrim is margin-trim (not inherited).
+	MarginTrim MarginTrim
 	// LineClamp is line-clamp or -webkit-line-clamp: the number of lines a
 	// block container shows before the rest is cut off (0 for none).
 	// LineClampEllipsis is the text that ends the last shown line (empty
