@@ -162,7 +162,7 @@ func (c *layoutCtx) applyBlockEllipsis(b *Box, pa *para, i, end int, avail float
 	// position at the line end; they are not suppressed unless their
 	// containing block is.
 	for _, a := range pa.atoms[k:] {
-		if a.kind == aAbs && pa.inlineCB(a.item, pa.items[a.item].box.Style.Position == PositionFixed) == nil {
+		if keepsAbs(pa, a, stack) {
 			keep = append(keep, a)
 		}
 	}
@@ -191,13 +191,44 @@ func (c *layoutCtx) displaceFor(pa *para, i, end int, room float64) int {
 	return i
 }
 
+// keepsAbs tells whether an atom after the clamp point stays: an absolutely
+// positioned box rests on the block itself or on an inline box still open at
+// the point, and is not visually suppressed with the content (CSS Overflow 4
+// section 5.3.1).
+func keepsAbs(pa *para, a atom, open []int) bool {
+	if a.kind != aAbs {
+		return false
+	}
+	cb := pa.inlineCB(a.item, pa.items[a.item].box.Style.Position == PositionFixed)
+	if cb == nil {
+		return true
+	}
+	for _, it := range open {
+		if pa.items[it].box == cb {
+			return true
+		}
+	}
+	return false
+}
+
 // cutAfter drops the atoms after the line that ends at end, which a clamp
 // point hides. Absolutely positioned boxes that rest on the block itself
 // stay, as they are not visually suppressed with the content.
-func (c *layoutCtx) cutAfter(pa *para, end int) int {
+func (c *layoutCtx) cutAfter(pa *para, i, end int, openStack []int) int {
+	stack := append([]int(nil), openStack...)
+	for j := i; j < end; j++ {
+		switch pa.atoms[j].kind {
+		case aOpen:
+			stack = append(stack, pa.atoms[j].item)
+		case aClose:
+			if n := len(stack); n > 0 {
+				stack = stack[:n-1]
+			}
+		}
+	}
 	keep := pa.atoms[:end:end]
 	for _, a := range pa.atoms[end:] {
-		if a.kind == aAbs && pa.inlineCB(a.item, pa.items[a.item].box.Style.Position == PositionFixed) == nil {
+		if keepsAbs(pa, a, stack) {
 			keep = append(keep, a)
 		}
 	}

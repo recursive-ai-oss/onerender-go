@@ -917,7 +917,12 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 			}
 			if d := c.ell; d != nil && d.reached && !(ch.OutOfFlow && ch.Style.Float == FloatNone) {
 				// Past a line-clamp container's clamp point nothing in flow is
-				// laid out.
+				// laid out. A positioned box inside it whose containing block lies
+				// outside stays, as it is not visually suppressed with the
+				// content (CSS Overflow 4 section 5.3.1).
+				for _, ab := range clampedAbs(ch, nil) {
+					deferred = append(deferred, deferredPos{box: ab, x: cx0, y: cursor + strut.sum(), fixed: ab.Style.Position == PositionFixed, rtl: childDir == DirectionRTL})
+				}
 				continue
 			}
 			if ch.OutOfFlow {

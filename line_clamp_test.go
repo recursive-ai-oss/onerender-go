@@ -1,6 +1,9 @@
 package onerender
 
-import "testing"
+import (
+	"strings"
+	"testing"
+)
 
 // A line-clamped container ends after the clamped line when more lines
 // follow, and is left alone when they fit (CSS Overflow 4 section 3.1).
@@ -137,6 +140,37 @@ func TestBlockEllipsisDisplacesContent(t *testing.T) {
 				t.Errorf("%s: lines %q, want %q", c.css, got, c.want)
 				break
 			}
+		}
+	}
+}
+
+// A ::first-line rule on the clamp container's own first line does not stop the
+// clamp from hiding what follows (CSS Overflow 4 section 5.3.1), and the
+// ellipsis keeps the container's style (section 4.2).
+func TestLineClampWithFirstLine(t *testing.T) {
+	p := regressPage(t, `<style>#a::first-line{color:purple;font-weight:bold}</style><div id=a style="font:16px/20px monospace;line-clamp:1;white-space:pre">one
+two
+three</div>`, 400, 200)
+	if h := rectOf(t, p, "a").H; !near(h, 20) {
+		t.Errorf("clamped box is %v tall, want 20", h)
+	}
+	if got := lineTexts(p); len(got) != 1 || strings.ReplaceAll(got[0], "\n", "") != "one…" {
+		t.Errorf("lines %q, want [one…]", got)
+	}
+}
+
+// A positioned box inside hidden content stays when its containing block lies
+// outside the hidden content: an inline box open at the clamp point, or a
+// block around the container (CSS Overflow 4 section 5.3.1).
+func TestLineClampKeepsOutsideAbsolute(t *testing.T) {
+	p := regressPage(t, `<div id=a style="line-clamp:1;font:16px/20px monospace;white-space:pre;position:relative">one
+<div>two<div id=x style="position:absolute;top:0;left:0;width:10px;height:10px"></div></div></div>
+<div id=b style="line-clamp:2;font:16px/20px monospace;white-space:pre">one
+<span style="position:relative">two
+<div id=y style="position:absolute;top:0;left:0;width:10px;height:10px"></div>three</span></div>`, 400, 200)
+	for _, id := range []string{"x", "y"} {
+		if r := rectOf(t, p, id); !near(r.W, 10) || !near(r.H, 10) {
+			t.Errorf("%s is %vx%v, want 10x10", id, r.W, r.H)
 		}
 	}
 }

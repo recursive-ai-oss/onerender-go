@@ -1273,7 +1273,7 @@ func (c *layoutCtx) breakLines(b *Box, pa *para, in inlineIn, pf *para) inlineOu
 						end, forced, lineW = e2, false, w2
 					}
 				} else {
-					end = c.cutAfter(pa, end)
+					end = c.cutAfter(pa, i, end, openStack)
 				}
 				d.reached = true
 			}
@@ -1371,6 +1371,11 @@ func (c *layoutCtx) breakLines(b *Box, pa *para, in inlineIn, pf *para) inlineOu
 			// Later lines use the plain styles: carry on from where the first
 			// line ended.
 			j := c.firstLineResume(real, pf, end)
+			if d := c.ell; d != nil && d.reached && d.box == b {
+				// The clamp ended the paragraph on its first line: nothing
+				// of the plain paragraph follows.
+				j = len(real.atoms)
+			}
 			for k := range pf.placed {
 				for jj := range real.atoms {
 					if real.atoms[jj].kind == aFloat && real.atoms[jj].item == pf.atoms[k].item {

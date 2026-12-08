@@ -342,3 +342,31 @@ func lastTextLeaf(line *Fragment) *Fragment {
 	}
 	return last
 }
+
+// clampedAbs appends the absolutely positioned boxes inside the hidden
+// subtree root whose containing block is not inside it. The walk keeps its
+// own stack, so a deep subtree costs no recursion.
+func clampedAbs(root *Box, out []*Box) []*Box {
+	type frame struct {
+		b          *Box
+		absIn, fix bool // a box on the way down contains absolute or fixed boxes
+	}
+	stack := []frame{{root, inlineIsContainingBlock(root, false), inlineIsContainingBlock(root, true)}}
+	for len(stack) > 0 {
+		f := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		for _, ch := range f.b.Children {
+			if ch.Style.Display == DisplayNone {
+				continue
+			}
+			if ch.OutOfFlow && ch.Style.Float == FloatNone {
+				if ch.Style.Position == PositionFixed && !f.fix || ch.Style.Position != PositionFixed && !f.absIn {
+					out = append(out, ch)
+				}
+				continue
+			}
+			stack = append(stack, frame{ch, f.absIn || inlineIsContainingBlock(ch, false), f.fix || inlineIsContainingBlock(ch, true)})
+		}
+	}
+	return out
+}
