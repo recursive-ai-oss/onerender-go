@@ -630,8 +630,10 @@ func (p *Page) buildChildren(a *Box) {
 			}
 			// Inside a table part, white space alone makes no box even where
 			// white-space preserves it (CSS 2.2 section 17.2.1, observed in
-			// browsers).
-			if r.Kind == BoxText && isBlankText(r.Text) && (tableOwner || r.Style.Collapse != WhiteSpaceCollapsePreserve && r.Style.Collapse != WhiteSpaceCollapseBreakSpaces) {
+			// browsers). The same holds in a flex container: a run of text that
+			// is only white space is not rendered whatever white-space says (CSS
+			// Flexbox 1 section 4).
+			if r.Kind == BoxText && isBlankText(r.Text) && (tableOwner || a.Style.IsFlexContainer() || r.Style.Collapse != WhiteSpaceCollapsePreserve && r.Style.Collapse != WhiteSpaceCollapseBreakSpaces) {
 				continue
 			}
 			nonBlank = true

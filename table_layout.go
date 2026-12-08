@@ -616,7 +616,13 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 	gridH := bpV + spaceV + rowsSum
 	var hSpec float64
 	hDef := false
+	// A flex container measuring the content height of a table item (its flex
+	// base size or content size suggestion) wants the height the rows need,
+	// not the height and minimum height the table was given (CSS Flexbox 1
+	// section 9.2 step 3).
+	measuring := in.autoH && !in.hasFixedH
 	switch {
+	case measuring:
 	case in.hasFixedH:
 		hSpec, hDef = in.fixedH, true
 	case st.Height.Kind == LengthPx || st.Height.Kind == LengthCalc && !st.Height.HasPercent():
@@ -691,6 +697,9 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 	min, ok := c.specifiedSize(st.MinHeight, in.cbH, in.cbHDef)
 	if ok && st.BoxSizing != BoxSizingBorder {
 		min += bpV
+	}
+	if measuring {
+		min, ok = 0, false
 	}
 	if st.AspectRatio > 0 && st.Height.Kind == LengthAuto && !in.hasFixedH && W > 0 {
 		// The table box takes its preferred ratio from its width, with the
@@ -902,6 +911,10 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 					k.Y += dy
 				}
 			}
+			if cf.scr != nil {
+				// A cell that scrolls or clips shows the height its row gave it.
+				cf.scr.growBlock(H - cf.H)
+			}
 			cf.X, cf.Y, cf.W, cf.H = cx-rowsX0, 0, cw, H
 			cf.contH = math.Max(0, H-(cl.nat.H-cl.nat.ContH))
 			cl.placed = false
@@ -1046,9 +1059,10 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 		k.parent = frag
 		c.applyRelative(k, W)
 	}
-	if fbaseOK && b.Atomic {
+	if fbaseOK && (b.Atomic || b.Parent != nil && b.Parent.Style.IsFlexContainer()) {
 		// Only an inline table has a baseline; a block-level table gives its
-		// container none (observed in browsers).
+		// container none (observed in browsers), except a table that is a flex
+		// item, which aligns on the baseline of its first row.
 		frag.hasBase, frag.baseline, frag.lastBase = true, fbase, fbase
 	}
 	// Absolutely positioned children of the table box take no part in the

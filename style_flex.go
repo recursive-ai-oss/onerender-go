@@ -119,11 +119,26 @@ func parseFlexComputed(st *Style, get func(string) string) {
 	}
 	f.Grow = factorOr(get("flex-grow"), 0)
 	f.Shrink = factorOr(get("flex-shrink"), 1)
+	if bareNonZeroNumber(get("flex-basis")) {
+		// A number with no unit is not a flex-basis (Flexbox 1 section 7.1.1 allows
+		// only a unitless zero), so a flex shorthand that ends in one is invalid
+		// as a whole and leaves every flex longhand at its initial value.
+		f.Grow, f.Shrink = 0, 1
+		orig := get
+		get = func(p string) string {
+			if p == "flex-basis" {
+				return "auto"
+			}
+			return orig(p)
+		}
+	}
+	// A negative factor is invalid (Flexbox 1 sections 7.2.1 and 7.2.2), which
+	// leaves the initial value.
 	if f.Grow < 0 {
 		f.Grow = 0
 	}
 	if f.Shrink < 0 {
-		f.Shrink = 0
+		f.Shrink = 1
 	}
 	// Absurd factors would overflow the sums of the algorithm.
 	f.Grow, f.Shrink = math.Min(f.Grow, flexHuge), math.Min(f.Shrink, flexHuge)
@@ -132,6 +147,10 @@ func parseFlexComputed(st *Style, get func(string) string) {
 	} else {
 		f.Basis = lengthOr(b, Length{})
 		if f.Basis.Kind != LengthAuto && !f.Basis.IsLengthPercentage() && f.Basis.Kind != LengthMinContent && f.Basis.Kind != LengthMaxContent && f.Basis.Kind != LengthFitContent {
+			f.Basis = Length{}
+		}
+		if negativeLength(f.Basis) {
+			// A negative flex-basis is invalid (Flexbox 1 section 7.2.3).
 			f.Basis = Length{}
 		}
 	}
@@ -154,6 +173,16 @@ func parseFlexComputed(st *Style, get func(string) string) {
 	}
 	f.RowGap = parseGap(get("row-gap"))
 	f.ColumnGap = parseGap(get("column-gap"))
+}
+
+// bareNonZeroNumber reports whether s is a plain number other than zero, a
+// value no length-percentage accepts.
+func bareNonZeroNumber(s string) bool {
+	if s == "" || (s[len(s)-1] < '0' || s[len(s)-1] > '9') && s[len(s)-1] != '.' {
+		return false
+	}
+	v, ok := parseNumberText(s)
+	return ok && v != 0
 }
 
 func parseGap(s string) Length {
@@ -222,9 +251,11 @@ func parseAlignment(s string) Alignment {
 		a.Kind = AlignStart
 	case "end":
 		a.Kind = AlignEnd
-	case "flex-start":
+	case "flex-start", "flow-start":
+		// In a flex container flow-start and flow-end act as flex-start and
+		// flex-end (CSS Box Alignment 3 section 5).
 		a.Kind = AlignFlexStart
-	case "flex-end":
+	case "flex-end", "flow-end":
 		a.Kind = AlignFlexEnd
 	case "self-start":
 		a.Kind = AlignSelfStart
@@ -256,11 +287,11 @@ func parseAlignment(s string) Alignment {
 // viewport units to px.
 func fixFlexBasis(st *Style, cs interface{ Get(string) string }, vw, vh float64) {
 	b := cs.Get("flex-basis")
-	if b == "" || b == "auto" || b == "content" {
+	if b == "" || b == "auto" || b == "content" || bareNonZeroNumber(b) {
 		return
 	}
 	u := unitCtx{fs: st.FontSize, rootFs: 16, vw: vw, vh: vh}
-	if l, ok := ParseLength(pxify(b, u, true)); ok && l.IsLengthPercentage() {
+	if l, ok := ParseLength(pxify(b, u, true)); ok && l.IsLengthPercentage() && !negativeLength(l) {
 		st.Flex.Basis = l
 	}
 }
@@ -312,4 +343,9 @@ func justifySelfShift(st *Style, free float64, dir Direction) float64 {
 		}
 	}
 	return target - base
+}
+
+// negativeLength reports whether l is a plain length or percentage below zero.
+func negativeLength(l Length) bool {
+	return l.Kind == LengthPx && l.Px < 0 || l.Kind == LengthPercent && l.Pct < 0
 }
