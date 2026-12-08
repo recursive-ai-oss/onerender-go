@@ -401,3 +401,24 @@ two
 		t.Errorf("x is %vx%v, want 20x20", r.W, r.H)
 	}
 }
+
+// The later of line-clamp and -webkit-line-clamp in cascade order decides the
+// clamp, whichever order the declarations are written in (CSS Overflow 4
+// section 5.1).
+func TestLineClampLaterDeclarationWins(t *testing.T) {
+	body := `<style>div{line-height:20px;white-space:pre;display:-webkit-box;-webkit-box-orient:vertical}</style>
+<div id=a style="line-clamp:2;-webkit-line-clamp:3">1
+2
+3
+4</div>
+<div id=b style="-webkit-line-clamp:3;line-clamp:2">1
+2
+3
+4</div>`
+	p := regressPage(t, body, 300, 400)
+	for id, want := range map[string]float64{"a": 60, "b": 40} {
+		if h := rectOf(t, p, id).H; !near(h, want) {
+			t.Errorf("%s is %v tall, want %v", id, h, want)
+		}
+	}
+}

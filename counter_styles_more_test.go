@@ -239,3 +239,13 @@ func TestMarkerKeepsAuthorUnicodeBidi(t *testing.T) {
 		}
 	}
 }
+
+// An author's own counter-reset: list-item on an ol replaces the default
+// sheet's, so the reversed attribute no longer sets the start (HTML section
+// 15.3.8; CSS Lists 3 section 4.4).
+func TestOlAuthorResetIgnoresReversed(t *testing.T) {
+	p := newTestPage(t, `<ol reversed style="counter-reset: list-item"><li>a<li>b</ol>`, 400, 300)
+	if got := pageText(p); !strings.Contains(got, "1. a") || !strings.Contains(got, "2. b") {
+		t.Errorf("text = %q, want 1. a and 2. b", got)
+	}
+}

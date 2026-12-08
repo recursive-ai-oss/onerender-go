@@ -44,61 +44,15 @@ func collapseBreaks(s string) string {
 	return collapseOverflowString(s)
 }
 
-// parseLineClamp reads the line-clamp shorthand, -webkit-line-clamp and the
-// longhands max-lines, block-ellipsis and continue (CSS Overflow 4 sections
-// 4.2 and 5). A longhand that is not at its initial value wins over the
-// shorthand, whose text the cascade keeps as written.
+// parseLineClamp reads the longhands max-lines, block-ellipsis and continue
+// (CSS Overflow 4 sections 4.2 and 5). The cascade expands line-clamp and
+// -webkit-line-clamp into them, so the declaration that comes last in cascade
+// order has already decided all three.
 func parseLineClamp(st *Style, get func(string) string) {
 	n, auto := 0, true
 	cont := ContinueNormal
-	ell, _ := parseBlockEllipsis(get("block-ellipsis"))
-	// Both properties set the same longhands and the later declaration wins
-	// (CSS Overflow 4 section 5.1); the cascade does not report declaration
-	// order. When both are set with the same count on a legacy flexible box
-	// they agree and the standard one gives the fuller behaviour; otherwise
-	// the legacy one is taken, as authoring that puts it last does.
-	wk := trimSpace(get("-webkit-line-clamp"))
-	if k, err := strconv.Atoi(wk); err == nil && k > 0 && (trimSpace(get("line-clamp")) != wk || !isLegacyBoxDisplay(get("display"))) {
-		n, auto, cont, ell = k, false, ContinueWebkitLegacy, "…"
-	} else if v := trimSpace(get("line-clamp")); v != "" && asciiLower(v) != "none" {
-		var buf [6]string
-		gotN, gotAuto, gotEll, legacy := false, false, false, false
-		valid := true
-		shellEll := "…"
-		for _, w := range clampWords(buf[:0], v) {
-			if k, err := strconv.Atoi(w); err == nil && k > 0 && !gotN {
-				n, gotN = k, true
-				continue
-			}
-			switch lw := asciiLower(w); lw {
-			case "auto":
-				if gotAuto {
-					valid = false
-				}
-				gotAuto = true
-			case "-webkit-legacy":
-				legacy = true
-			default:
-				if t, ok := parseBlockEllipsis(w); ok && !gotEll && lw != "auto" {
-					shellEll, gotEll = t, true
-				} else {
-					valid = false
-				}
-			}
-		}
-		if valid {
-			auto = gotAuto || !gotN
-			cont = ContinueCollapse
-			if legacy {
-				cont = ContinueWebkitLegacy
-			}
-			ell = shellEll
-		} else {
-			n = 0
-		}
-	}
-	if v := trimSpace(get("max-lines")); v != "" && asciiLower(v) != "auto" {
-		n, auto = 0, false
+	if v := trimSpace(get("max-lines")); v != "" && asciiLower(v) != "auto" && asciiLower(v) != "none" {
+		auto = false
 		for _, w := range appendSpaces(make([]string, 0, 2), v) {
 			if k, err := strconv.Atoi(w); err == nil && k > 0 {
 				n = k
@@ -106,23 +60,19 @@ func parseLineClamp(st *Style, get func(string) string) {
 				auto = true
 			}
 		}
-		if n == 0 && !auto {
+		if n == 0 {
 			auto = true
 		}
 	}
-	if v := asciiLower(trimSpace(get("continue"))); v != "" && v != "normal" {
-		switch v {
-		case "collapse":
-			cont = ContinueCollapse
-		case "discard":
-			cont = ContinueDiscard
-		case "-webkit-legacy":
-			cont = ContinueWebkitLegacy
-		}
+	switch asciiLower(trimSpace(get("continue"))) {
+	case "collapse":
+		cont = ContinueCollapse
+	case "discard":
+		cont = ContinueDiscard
+	case "-webkit-legacy":
+		cont = ContinueWebkitLegacy
 	}
-	if t, ok := parseBlockEllipsis(get("block-ellipsis")); ok && asciiLower(trimSpace(get("block-ellipsis"))) != "no-ellipsis" {
-		ell = t
-	}
+	ell, _ := parseBlockEllipsis(get("block-ellipsis"))
 	st.LineClamp, st.LineClampAuto, st.Continue, st.LineClampEllipsis = n, auto, cont, ell
 }
 
@@ -474,10 +424,4 @@ func leafMargin(ch *Fragment, w float64) float64 {
 		return 0
 	}
 	return resolveEdges(ch.Box.Style, w).mb
-}
-
-// isLegacyBoxDisplay tells whether a display value is the legacy flexible box.
-func isLegacyBoxDisplay(v string) bool {
-	d := asciiLower(trimSpace(v))
-	return d == "-webkit-box" || d == "-webkit-inline-box"
 }
