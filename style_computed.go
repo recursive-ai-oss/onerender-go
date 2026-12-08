@@ -18,6 +18,10 @@ func parseComputed(st *Style, cs *onehtml.ComputedStyle, dpr float64) {
 // caller can substitute some of them (animated values).
 func parseComputedWith(st *Style, cs *onehtml.ComputedStyle, get func(string) string, dpr float64) {
 	st.Display = parseDisplay(get("display"))
+	st.InlineBlockItem = isInlineBlockItemDisplay(get("display"))
+	if isRunInDisplay(get("display")) {
+		st.RunIn = true
+	}
 	parseLineClamp(st, get)
 	st.Position = Position(enumIndex(get("position"), "static", "relative", "absolute", "fixed", "sticky", "-webkit-sticky"))
 	if st.Position == 5 {
@@ -120,6 +124,9 @@ func parseComputedWith(st *Style, cs *onehtml.ComputedStyle, get func(string) st
 		st.Opacity = o
 	}
 	st.Color = parseColor(get("color"))
+	if v := get("-webkit-text-fill-color"); v != "" && asciiLower(v) != "currentcolor" {
+		st.TextFill, st.HasTextFill = parseColor(v), true
+	}
 	st.BackgroundColor = parseColor(get("background-color"))
 
 	st.FontFamily = parseFamilyList(get("font-family"))
@@ -352,6 +359,40 @@ func originLength(s string, axis int) Length {
 	return lengthOr(s, PercentLength(50))
 }
 
+// isRunInDisplay reports whether a display value is run-in, with or without
+// the flow keyword (CSS Display 3 section 2.1).
+func isRunInDisplay(s string) bool {
+	f := strings.Fields(asciiLower(s))
+	switch len(f) {
+	case 1:
+		return f[0] == "run-in"
+	case 2:
+		return f[0] == "run-in" && f[1] == "flow" || f[0] == "flow" && f[1] == "run-in"
+	}
+	return false
+}
+
+// isInlineBlockItemDisplay reports whether a display value is an inline
+// flow-root list item, in any keyword order (CSS Display 3 section 2.1).
+func isInlineBlockItemDisplay(s string) bool {
+	f := strings.Fields(asciiLower(s))
+	if len(f) != 3 {
+		return false
+	}
+	var inline, root, item bool
+	for _, k := range f {
+		switch k {
+		case "inline":
+			inline = true
+		case "flow-root":
+			root = true
+		case "list-item":
+			item = true
+		}
+	}
+	return inline && root && item
+}
+
 func parseDisplay(s string) Display {
 	switch s {
 	case "none":
@@ -402,7 +443,7 @@ func parseDisplay(s string) Display {
 		return DisplayRuby
 	case "ruby-text":
 		return DisplayRubyText
-	case "inline flow-root":
+	case "inline flow-root", "inline flow-root list-item", "inline list-item flow-root", "flow-root inline list-item", "flow-root list-item inline", "list-item inline flow-root", "list-item flow-root inline":
 		return DisplayInlineBlock
 	case "block flow":
 		return DisplayBlock

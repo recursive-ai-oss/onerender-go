@@ -150,9 +150,7 @@ func childOverflow(ch *Fragment) Rect {
 	if ch.clipX {
 		r.X, r.W = 0, ch.W
 	}
-	if ch.clipY || ch.clampLine != nil {
-		// A line-clamped box shows nothing past its last line, so what lies
-		// beyond adds no scrollable overflow (CSS Overflow 4 section 3.1).
+	if ch.clipY {
 		r.Y, r.H = 0, ch.H
 	}
 	r.X += ch.X
@@ -188,6 +186,11 @@ func collectOverflow(f *Fragment, wantM bool) (in, oof, inM rectSet) {
 				r.Y += cur.oy
 				if ch.Box != nil && ch.Box.OutOfFlow && ch.Box.Style.Float == FloatNone {
 					oof.add(r.X, r.Y, r.X+r.W, r.Y+r.H)
+					continue
+				}
+				if r.W <= 0 || r.H <= 0 {
+					// A box with no area, shifted or not, adds nothing to the
+					// scrollable overflow (observed in browsers).
 					continue
 				}
 				in.add(r.X, r.Y, r.X+r.W, r.Y+r.H)

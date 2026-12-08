@@ -69,6 +69,9 @@ type Fragment struct {
 	clampLine        *Fragment
 	clampY           float64
 	clampText        string
+	// clampSet marks a container that is cut at clampY even when no line ends
+	// there.
+	clampSet bool
 
 	parent     *Fragment
 	absX, absY float64 // scratch used while laying out: position in the formatting context

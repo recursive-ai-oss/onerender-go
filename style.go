@@ -474,7 +474,10 @@ type Style struct {
 	// style_grid.go).
 	Grid GridStyle
 
-	Color           Color
+	Color Color
+	// TextFill is the -webkit-text-fill-color, when it is not currentcolor.
+	TextFill        Color
+	HasTextFill     bool
 	BackgroundColor Color
 	// firstLineBG is the background of the ::first-line pseudo-element on a
 	// style made for text on the first line; transparent elsewhere.
@@ -533,11 +536,19 @@ type Style struct {
 	TextBoxEdge TextBoxEdge
 	// MarginTrim is margin-trim (not inherited).
 	MarginTrim MarginTrim
-	// LineClamp is line-clamp or -webkit-line-clamp: the number of lines a
-	// block container shows before the rest is cut off (0 for none).
-	// LineClampEllipsis is the text that ends the last shown line (empty
-	// for none).
+	// LineClamp is max-lines: the number of lines a line-clamp container
+	// shows before the rest is cut off (0 when max-lines names none).
+	// LineClampAuto is the auto part of max-lines, which clamps where the
+	// content would overflow the container's block size. Continue is the
+	// continue property, and Clamp is set when this box is a line-clamp
+	// container: a block container whose continue is collapse (or the
+	// legacy value on a vertical -webkit-box). LineClampEllipsis is the
+	// block overflow ellipsis that ends the last shown line (empty for
+	// none).
 	LineClamp         int
+	LineClampAuto     bool
+	Continue          ContinueMode
+	Clamp             bool
 	LineClampEllipsis string
 	// TextAutospace is text-autospace (inherited). Browsers apply it only when
 	// a style sheet or style attribute asks for it, so the initial value is
@@ -605,6 +616,15 @@ type Style struct {
 	ListStylePosition ListStylePosition
 	ListStyleType     string
 	Isolation         bool
+	// RunIn marks an inline-level box with display: run-in, which merges into
+	// the block that follows it (CSS Display 3 section 5). Display holds inline.
+	RunIn bool
+	// InlineBlockItem marks an inline-block box that is also a list item
+	// (display: inline flow-root list-item): it keeps its outside marker.
+	InlineBlockItem bool
+	// BidiDeclared marks a ::marker style whose unicode-bidi a rule set, so
+	// the default isolation of markers does not replace it.
+	BidiDeclared bool
 	// SVGOverflowShown is set on an svg element whose author style says
 	// overflow: visible; without one the element clips to its viewport
 	// (SVG 2 section 8.8.2), which the cascade's sheet does not state. It is
@@ -762,6 +782,7 @@ func (s *Style) InheritFrom(p *Style) {
 	s.Visible = p.Visible
 	s.Pointer = p.Pointer
 	s.Color = p.Color
+	s.TextFill, s.HasTextFill = p.TextFill, p.HasTextFill
 	s.FontFamily = p.FontFamily
 	s.Lang = p.Lang
 	s.FontSize, s.FontWeight, s.FontStyle, s.FontStretch = p.FontSize, p.FontWeight, p.FontStyle, p.FontStretch
@@ -825,4 +846,10 @@ func ComputedFrom(cs *onehtml.ComputedStyle, dpr float64) *Style {
 		parseComputed(st, cs, dpr)
 	}
 	return st
+}
+
+// isListItem reports whether the box generates a ::marker: a list item of any
+// outer display type.
+func (s *Style) isListItem() bool {
+	return s.Display == DisplayListItem || s.Display == DisplayInlineListItem || s.InlineBlockItem && s.Display == DisplayInlineBlock
 }

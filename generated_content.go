@@ -40,6 +40,40 @@ type contentItem struct {
 	set []BgImage
 }
 
+// contentNamesReservedCounter reports whether a content value calls counter()
+// or counters() with a name that is not a valid <counter-name>: the CSS-wide
+// keywords and none (CSS Lists 3 section 4). Such a value is invalid, so the
+// declaration is ignored and content stays normal.
+func contentNamesReservedCounter(s string) bool {
+	l := asciiLower(s)
+	for _, fn := range [2]string{"counter(", "counters("} {
+		for from := 0; ; {
+			k := strings.Index(l[from:], fn)
+			if k < 0 {
+				break
+			}
+			k += from + len(fn)
+			from = k
+			if k-len(fn) > 0 && isCSSIdentChar(l[k-len(fn)-1]) {
+				continue // the tail of a longer name such as target-counter(
+			}
+			end := k
+			for end < len(l) && l[end] != ',' && l[end] != ')' {
+				end++
+			}
+			switch trimSpace(l[k:end]) {
+			case "none", "inherit", "initial", "unset", "revert", "revert-layer", "default":
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func isCSSIdentChar(c byte) bool {
+	return c == '-' || c == '_' || c >= '0' && c <= '9' || c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z'
+}
+
 // parseContent reads a computed content value into its items. ok is false
 // for none, normal and values it cannot read. The alternative text after a
 // slash is dropped.
@@ -419,9 +453,10 @@ func parseCounterOps(s string) []counterOp {
 		t := toks[i]
 		op := counterOp{}
 		if strings.HasPrefix(t, "reversed(") && strings.HasSuffix(t, ")") {
-			// Not honoured: browsers drop the function and start at the
-			// given value, counting up.
+			// A reversed counter (CSS Lists 3 section 4.1) with no value
+			// gets its start from the increments that follow it.
 			t = strings.TrimSpace(t[len("reversed(") : len(t)-1])
+			op.reversed = true
 		}
 		if t == "" || t == "none" || t == "inherit" || t == "initial" || t == "unset" || t == "revert" || t == "default" {
 			continue
@@ -442,7 +477,7 @@ func parseCounterOps(s string) []counterOp {
 }
 
 func clampInt(v int) int {
-	const lim = 1 << 40
+	const lim = 1 << 56
 	if v > lim {
 		return lim
 	}

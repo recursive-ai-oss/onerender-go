@@ -213,6 +213,10 @@ func (q *painter) paintTextLine(op *paintOp) {
 		emit(i+1, sh[i].Color, sh[i].X, sh[i].Y, sh[i].Blur)
 	}
 	textColor := st.Color
+	if st.HasTextFill {
+		// -webkit-text-fill-color paints the glyphs in place of color.
+		textColor = st.TextFill
+	}
 	if f.hasTextColor {
 		textColor = f.textColor
 	}

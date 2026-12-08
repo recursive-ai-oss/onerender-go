@@ -98,6 +98,7 @@ type atom struct {
 	allSpace    bool
 	level       uint8
 	tabs        bool // the text holds tab characters, whose width depends on where they fall
+	ell         bool // the block overflow ellipsis of a line-clamp container
 	synth       bool // an edge repeated on a later line by box-decoration-break: clone
 }
 
@@ -551,7 +552,10 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 		switch it.kind {
 		case itText:
 			st := it.st
-			if st.NoWrap && !it.wbr {
+			if st.NoWrap && !(it.wbr && st.Collapse != WhiteSpaceCollapsePreserve) {
+				// A <wbr> still breaks text that collapses its white space and
+				// does not wrap; where spaces are preserved too (pre) the line
+				// has no break opportunity at all.
 				for o := it.s + 1; o <= it.e && o < len(pa.brk); o++ {
 					pa.brk[o] &^= 1
 				}
@@ -1075,6 +1079,10 @@ func endsIdeographicSpace(b []byte) bool {
 // layoutInline lays out the inline content of a block container into line
 // boxes (CSS 2.2 section 9.4.2 and 10.8; CSS Text 3 section 5, 7).
 func (c *layoutCtx) layoutInline(b *Box, in inlineIn) inlineOut {
+	if d := c.ell; d != nil && d.reached && !in.measure {
+		// Past a line-clamp container's clamp point nothing is laid out.
+		return inlineOut{}
+	}
 	// The pieces of the paragraph live until its lines are made.
 	defer c.p.fpool.releasePieces(c.p.fpool.markPieces())
 	pa := c.buildPara(b, in, false)
@@ -1205,7 +1213,7 @@ func (c *layoutCtx) breakLines(b *Box, pa *para, in inlineIn, pf *para) inlineOu
 		out.lines = c.p.fpool.appendKid(out.lines, ff)
 	}
 	shrink := 0.0
-	if st.TextWrapBalance && !st.NoWrap && in.bfc != nil && b.Style.LineClamp == 0 && b.Style.LineClampEllipsis == "" && c.clamped == 0 {
+	if st.TextWrapBalance && !st.NoWrap && in.bfc != nil && !b.Style.Clamp && c.clamped == 0 {
 		shrink = c.balanceShrink(pa, st, in)
 	}
 	for i < len(pa.atoms) {
@@ -1290,6 +1298,18 @@ func (c *layoutCtx) breakLines(b *Box, pa *para, in inlineIn, pf *para) inlineOu
 			}
 			if end <= i {
 				end = i + 1
+			}
+			if d := c.ell; d != nil && d.box == b && d.ord == linesCount && !d.reached && d.leaf == nil && !d.start && !d.off && !in.measure {
+				// This is the last line before the clamp point: it gets the block
+				// overflow ellipsis and what follows is dropped.
+				if d.text != "" {
+					if e2, w2, ok := c.applyBlockEllipsis(b, pa, i, end, avail, openStack, d.text); ok {
+						end, forced, lineW = e2, false, w2
+					}
+				} else {
+					end = c.cutAfter(pa, i, end, openStack)
+				}
+				d.reached = true
 			}
 			line = c.buildLine(b, pa, i, end, forced, lineTop, l, r, indent, lineW, first, &openStack, in, &out, strutM)
 			if in.bfc != nil && !in.measure && line.height > estH+1e-6 && retryH < line.height && (lineHasNoFloats(pa, i, end) || in.bfc.shaped > 0 && lineRepeatable(pa, i, end)) {
@@ -1406,6 +1426,11 @@ func (c *layoutCtx) breakLines(b *Box, pa *para, in inlineIn, pf *para) inlineOu
 			// Later lines use the plain styles: carry on from where the first
 			// line ended.
 			j := c.firstLineResume(real, pf, end)
+			if d := c.ell; d != nil && d.reached && d.box == b {
+				// The clamp ended the paragraph on its first line: nothing
+				// of the plain paragraph follows.
+				j = len(real.atoms)
+			}
 			for k := range pf.placed {
 				for jj := range real.atoms {
 					if real.atoms[jj].kind == aFloat && real.atoms[jj].item == pf.atoms[k].item {
@@ -1648,7 +1673,7 @@ func (c *layoutCtx) trimmed(pa *para, a, b int, w float64) float64 {
 		at := &pa.atoms[k]
 		switch at.kind {
 		case aText:
-			if pa.items[at.item].wbr {
+			if pa.items[at.item].wbr || at.ell {
 				continue
 			}
 			if at.allSpace {
@@ -1756,6 +1781,8 @@ func (c *layoutCtx) splitAtom(pa *para, k, off int) {
 	right.w = x1 - xo
 	right.breakBefore = true
 	it := &pa.items[at.item]
+	// trailInfo counts spaces afresh for each half.
+	left.spaces, left.nbsp, right.spaces, right.nbsp = 0, 0, 0, 0
 	c.trailInfo(pa, it, &left)
 	c.trailInfo(pa, it, &right)
 	left.trail = 0

@@ -271,6 +271,7 @@ func fixDeclared(st *Style, cs *onehtml.ComputedStyle, parent *Style, styles *on
 	fixRelativeUnits(st, cs, u)
 	parseGridStyle(st, cs, styles, n, u)
 	fixClipSyntax(st, cs, styles, n)
+	fixListStyleSymbols(st, styles, n)
 	if dropDep {
 		fixDroppedClip(st, cs, n, dropped, u)
 	}
@@ -506,5 +507,33 @@ func fixBorderWidths(st *Style, cs *onehtml.ComputedStyle, styles *onehtml.Style
 		if m, ok := evalMath(v, u); ok && m.dim == dimLength && m.v >= 0 {
 			st.BorderWidth[i] = snapBorder(m.v, dpr)
 		}
+	}
+}
+
+// fixListStyleSymbols replaces a list-style-type that is an invalid symbols()
+// function with the last earlier declaration that is valid: the cascade keeps
+// the text of a value it cannot judge, but an invalid declaration is dropped
+// (CSS Counter Styles 3 section 4).
+func fixListStyleSymbols(st *Style, styles *onehtml.Styles, n onehtml.Node) {
+	v := trimSpace(st.ListStyleType)
+	if len(v) < 8 || asciiLower(v[:8]) != "symbols(" {
+		return
+	}
+	if _, ok := parseSymbolsFunction(v); ok {
+		return
+	}
+	if styles == nil {
+		return
+	}
+	decls := declaredWhere(styles, n, func(name string) bool { return name == "list-style-type" })
+	for i := len(decls) - 1; i >= 0; i-- {
+		t := trimSpace(decls[i].value)
+		if len(t) >= 8 && asciiLower(t[:8]) == "symbols(" {
+			if _, ok := parseSymbolsFunction(t); !ok {
+				continue
+			}
+		}
+		st.ListStyleType = t
+		return
 	}
 }
