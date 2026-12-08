@@ -4,12 +4,28 @@ All notable changes to this module are documented here. The format follows [Keep
 
 ## Unreleased
 
+## 1.3.0 - 2026-12-08
+
+A release of new CSS features and further conformance work: 18,583 of 20,928 cases of the public web-platform layout and rendering tests pass on our full run (1.2.0: 17,487). This release requires onehtml 1.4.0.
+
 ### Added
-- CSS anchor positioning: `anchor-name`, `anchor-scope`, `position-anchor`, `anchor()` and `anchor-size()` in insets, margins and sizes, `position-area`, `position-try-fallbacks` with `@position-try` rules and the try tactics, `position-try-order`, `position-visibility`, `anchor-center` alignment, the implicit anchor of `::before` and `::after`, anchors under transforms, and scroll-safe alignment in a root or scroll container.
+- CSS anchor positioning: `anchor-name`, `anchor-scope`, `position-anchor`, `anchor()` and `anchor-size()` in insets, margins and sizes, `position-area`, `position-try-fallbacks` with `@position-try` rules and the try tactics, `position-try-order`, `position-visibility`, `anchor-center` alignment (`AlignAnchorCenter`), the implicit anchor of `::before` and `::after`, anchors under transforms, and scroll-safe alignment in a root or scroll container.
 - Nested documents are interactive. `Page.HitTest` enters the document an iframe, object or embed shows (`HitResult.Document` and `HitResult.Frame` say where the result lives); `Pointer`, `Wheel`, key input and text input go to the nested document under the pointer or holding focus, whose listeners see the events and whose scrollers move first, with wheel scrolling chaining to the embedder; focus moves into a frame by a press, by `Focus` on the frame element or by Tab, and back out at either end (`Page.Focused` names the frame element while focus is inside). New: `Page.FrameDocument`, `Page.Embedder`, `Page.ClientToRoot`.
 - The `zoom` of an iframe, object or embed scales the document it shows. `ScrollIntoView` in a nested document scrolls the frame into view in its embedder too.
 - Colour fonts and font variants: `font-palette` with `@font-palette-values` (base palette, `override-colors`) over COLR version 0 layers and CPAL palettes; `font-variant-alternates` with `@font-feature-values`; `font-language-override`; and synthesised subscripts and superscripts for the characters a font has no form of (`font-variant-position`, switched off by `font-synthesis-position: none`). A host drawing display-list glyph runs itself reads colour layers through `FontFace.ColorLayers` and `FontFace.PaletteColor`, and outlines at the run's variation instance through `FontFace.OutlineFont`.
 - `text-decoration-thickness: from-font` uses the thickness the font recommends, scaled by `size-adjust`.
+- Writing modes: absolutely positioned boxes, vertical tables (collapsed borders on page edges, vertical cell alignment), upright text as strong left-to-right, `text-combine-upright` cells that keep their spaces and take no line break inside, vertical form controls (sliders and progress bars follow the inline axis, controls sit on the left edge in sideways `vertical-lr` lines), boxes of another flow beside floats, and `ch` and `line-height` that follow upright text.
+- Text decoration and emphasis: `text-decoration-inset`, percentages and `calc()` of the font size in decoration thickness and offset, a decoration that follows its decorating box, emphasis marks that stand upright in vertical lines, `text-emphasis-position: auto`, and marks that sit outside the leaded inline box and reach as far as a ruby annotation. `-webkit-text-fill-color` paints glyphs and marker shapes.
+- `margin-trim` on block, flex, grid and multi-column containers, and `text-box-trim` on inline boxes, floats and in columns. New: `MarginTrim` (with `MarginTrimBlockStart`, `MarginTrimBlockEnd`, `MarginTrimInlineStart`, `MarginTrimInlineEnd`) and `Style.MarginTrim`.
+- Line clamping on `max-lines` and `continue` (`ContinueNormal`, `ContinueDiscard`, `ContinueCollapse`, `ContinueWebkitLegacy`; `Style.Continue`, `Style.Clamp`, `Style.LineClampAuto`): `auto` and line-count clamp points, the block overflow ellipsis laid out in the line, and clamping through nested blocks.
+- Self-alignment: `justify-self` and `align-self` place absolutely positioned boxes with static positions, shrink auto-width blocks (also in right-to-left containers) and stretch block-level controls and flex items under `normal`; `safe` overflow falls back to the far start edge; `align-content` makes block containers formatting contexts.
+- Grid lanes: subgrid contributions, ratio-derived minimum widths, height limits on row lanes, gap decorations (lane gutters, per-lane gaps, spanner breaks), and reversed lanes in right-to-left containers.
+- Fragmentation: flex row items break at their own places, grid boxes keep their offset from the area across breaks, and gap decorations follow breaks (a gap that ends at a break carries no rule). Multi-column rows made by `column-wrap` break between rows only when the column is full.
+- Masking, gradients, shadows and `border-image`: boxless body backgrounds, `border-image` `space` and `round` tiling and order, shadows on table rows, `oklab` as the default interpolation space, corner-keyword shapes, backdrops under opacity, infinite gradient stops, and `clip-path` and margin-box clips that curve like the border edge.
+- SVG filters on boxes: `filter: url(#id)` runs the SVG filter element over any box, with Filter Effects units for the filter region (new display-list operation `FilterSVG`). `cross-fade()` backgrounds (`BgImage.Fade`, `CrossFade`). `backdrop-filter` reads beneath the element, composites over the backdrop and runs under the element's own filter; `clip-path`, `mask` and `backdrop-filter` form backdrop roots.
+- `shape()` and path commands: smooth and arc commands, control points and font units.
+- Lists and counters: reversed counters, predefined counter styles from their rules, `symbols()`, CJK numbering as longhands, `display: run-in`, inline `flow-root` list items that keep their marker, and counters up to 2^56.
+
 
 ### Fixed
 - Variable fonts draw their outlines at the instance a run selects (`font-weight`, `font-stretch`, `font-style`, `font-variation-settings`) in the raster, PDF and emphasis-mark paths, not only the default design; `@font-face` rules without a weight, stretch or style take them from the font's axes. In PDF, variable instances and colour layers are written as outlines.
@@ -17,6 +33,15 @@ All notable changes to this module are documented here. The format follows [Keep
 - A root element wider than the viewport in a right-to-left document sits against the right edge instead of the left.
 - Navigating a frame to an address with a fragment honours the target's `scroll-snap-align` in the block axis and the container's `scroll-padding`, and `scroll-padding` and `scroll-margin` in `em`, `rem`, `ex` and `ch` resolve to lengths.
 - A nested document keeps its scroll position while the embedder scrolls: its viewport is the content box rounded to device pixels, not a size that changed with the embedder's scroll offset.
+- A gap at a column break carries no rule, and gutters between column flex items follow items a break moved.
+- Static positions follow relatively positioned inline boxes and the block container's direction; positioned boxes inside hidden floats and closed inlines stay under their inline boxes.
+- Justified ellipsis lines spread over the spaces they keep; a hanging closing ellipsis takes no room; a soft hyphen before an ellipsis is shown.
+- First-line backgrounds before a block inside an inline.
+- Rows of a wrapped multi-column container that do not fit their outer column end it like page rows.
+
+
+### Changed
+- Requires `recursiveai.org/go/onehtml` v1.4.0. The page reads `line-clamp` from its longhands, tells the default sheet's `counter-reset` from the author's, and keeps inherited border colours.
 
 ## 1.2.0 - 2026-12-08
 

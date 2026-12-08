@@ -166,7 +166,7 @@ It prints `before: b` and `after: a b` (`ExamplePage_Update` in the root package
 
 ## Parity with the reference library
 
-onerender is written for Go from the specifications. It is judged by an internal conformance suite, a language-neutral set of cases with Chrome-derived expectations that the reference .NET library ([onerender-csharp](https://github.com/recursive-ai-oss/onerender-csharp)) is judged by too. Measured against RecursiveAI.OneRender 1.7.0, the reference passes 3,248 of the suite's cases and onerender passes 3,240 of those. The other 8 are recorded deviations, none a failure: the table lists, per suite, the cases the reference passes, how many of them onerender passes, and onerender's deviations on them. Cases the reference does not pass are not counted.
+onerender is written for Go from the specifications. It is judged by an internal conformance suite, a language-neutral set of cases with Chrome-derived expectations that the reference .NET library ([onerender-csharp](https://github.com/recursive-ai-oss/onerender-csharp)) is judged by too. Measured against RecursiveAI.OneRender 1.7.0, the reference passes 3,248 of the suite's cases and onerender passes 3,244 of those. The other 4 are recorded deviations, none a failure: the table lists, per suite, the cases the reference passes, how many of them onerender passes, and onerender's deviations on them. Cases the reference does not pass are not counted.
 
 | Suite | Reference passes | onerender passes them | onerender deviations on them |
 |---|--:|--:|--:|
@@ -186,18 +186,18 @@ onerender is written for Go from the specifications. It is judged by an internal
 | paged | 392 | 392 | 0 |
 | paint | 86 | 86 | 0 |
 | pdf | 111 | 111 | 0 |
-| raster | 887 | 880 | 7 |
+| raster | 887 | 884 | 3 |
 | safety | 276 | 276 | 0 |
 | style | 199 | 199 | 0 |
 | tables | 172 | 172 | 0 |
 | text | 95 | 95 | 0 |
-| **Total** | **3248** | **3240** | **8** |
+| **Total** | **3248** | **3244** | **4** |
 
-The 8 are rare layouts and one pseudo-element: `text-box-trim` across columns (3), balanced multi-column fill (1), scroll buttons (1), an inline list with a table child (1), right-to-left vertical text in columns (1), and the `::selection` background of a placeholder (1).
+The 4 are rare layouts and one pseudo-element: balanced multi-column fill (1), scroll buttons (1), right-to-left vertical text in columns (1), and the `::selection` background of a placeholder (1).
 
 ## Speed
 
-Absolute floors, because no pure-Go engine does this to compare against. Measured with `testing.B -benchmem` on a bench-class run of this release (the whole machine, load 1.9 before and at most 2.4 during), after a correctness run of the same tree: AMD Ryzen 9 7950X3D (16 cores, 32 threads, `GOMAXPROCS` 24), 124 GB, go1.26.8 linux/amd64, `-count 3`; the ranges are the three runs.
+Absolute floors, because no pure-Go engine does this to compare against. Measured with `testing.B -benchmem` on a bench-class run on 5 December 2026, for 1.0.0, and not repeated since (the whole machine, load 1.9 before and at most 2.4 during), after a correctness run of the same tree: AMD Ryzen 9 7950X3D (16 cores, 32 threads, `GOMAXPROCS` 24), 124 GB, go1.26.8 linux/amd64, `-count 3`; the ranges are the three runs.
 
 | Row | Floor | Result |
 |---|---|---|
