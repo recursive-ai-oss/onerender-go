@@ -6,6 +6,7 @@ import (
 	"math"
 	"sort"
 	"strconv"
+	"strings"
 
 	"recursiveai.org/go/oneimage"
 	"recursiveai.org/go/oneimage/svg"
@@ -296,17 +297,68 @@ func parseShapeOutside(st *Style, get, getPx func(string) string) {
 	}
 	if !containsByte(v, '#') && indexOf(v, "url(") < 0 {
 		v = trimSpace(getPx("shape-outside"))
+		if z := zoomFactor(get("zoom")); z != 1 {
+			v = scalePxLengths(v, z)
+		}
 	}
 	if _, ok := parseShapeValue(v); !ok {
 		return
 	}
 	st.ShapeOutside = v
-	if l, ok := ParseLength(trimSpace(getPx("shape-margin"))); ok && l.IsLengthPercentage() {
+	if l, ok := ParseLength(trimSpace(scalePxLengths(getPx("shape-margin"), zoomFactor(get("zoom"))))); ok && l.IsLengthPercentage() {
 		st.ShapeMargin = l
 	}
 	if f, ok := parseNumberText(get("shape-image-threshold")); ok {
 		st.ShapeThreshold = math.Min(math.Max(f, 0), 1)
 	}
+}
+
+// zoomFactor reads a zoom value: a positive number or a percentage. Anything
+// else, including normal, is 1.
+func zoomFactor(v string) float64 {
+	v = trimSpace(v)
+	if n := len(v); n > 1 && v[n-1] == '%' {
+		if f, ok := parseNumberText(v[:n-1]); ok && f > 0 {
+			return f / 100
+		}
+		return 1
+	}
+	if f, ok := parseNumberText(v); ok && f > 0 && f <= 1e4 {
+		return f
+	}
+	return 1
+}
+
+// scalePxLengths multiplies every px length in a serialized value by f, so a
+// shape follows the zoom of the element it belongs to (CSS Viewport zoom).
+func scalePxLengths(s string, f float64) string {
+	var b strings.Builder
+	for i := 0; i < len(s); {
+		ch := s[i]
+		isNum := ch >= '0' && ch <= '9' || ch == '.' || (ch == '-' || ch == '+') && i+1 < len(s) && (s[i+1] >= '0' && s[i+1] <= '9' || s[i+1] == '.')
+		if !isNum || i > 0 && (isAlpha(s[i-1]) || s[i-1] == '-' || s[i-1] == '_' || s[i-1] >= '0' && s[i-1] <= '9') {
+			b.WriteByte(ch)
+			i++
+			continue
+		}
+		j := i + 1
+		for j < len(s) && (s[j] >= '0' && s[j] <= '9' || s[j] == '.') {
+			j++
+		}
+		k := j
+		for k < len(s) && isAlpha(s[k]) {
+			k++
+		}
+		v, err := strconv.ParseFloat(s[i:j], 64)
+		if err != nil || s[j:k] != "px" {
+			b.WriteString(s[i:k])
+			i = k
+			continue
+		}
+		b.WriteString(formatPx(v * f))
+		i = k
+	}
+	return b.String()
 }
 
 func parseNumberText(s string) (float64, bool) {

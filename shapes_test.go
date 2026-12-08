@@ -166,3 +166,26 @@ func TestShapeOutsideAdversarialStaysBounded(t *testing.T) {
 		t.Fatal("no page")
 	}
 }
+
+func TestShapeOutsideFollowsZoom(t *testing.T) {
+	// A shape's lengths scale with the element's zoom: a circle of radius 25px
+	// at 25px 25px under zoom 2 wraps the way radius 50px at 50px 50px does.
+	plain := shapeXs(t, `#f{float:left;width:100px;height:100px;shape-outside:circle(50px at 50px 50px)}`)
+	zoomed := shapeXs(t, `#f{float:left;width:100px;height:100px;zoom:2;shape-outside:circle(25px at 25px 25px)}`)
+	wantXs(t, zoomed, plain)
+	if plain == shapeXs(t, `#f{float:left;width:100px;height:100px;shape-outside:circle(25px at 25px 25px)}`) {
+		t.Error("test would pass without zoom scaling")
+	}
+}
+
+func TestScalePxLengths(t *testing.T) {
+	for _, c := range []struct{ in, want string }{
+		{"circle(25px at 50% 10px)", "circle(50px at 50% 20px)"},
+		{"polygon(0px 0px, 3.5px -2px)", "polygon(0px 0px, 7px -4px)"},
+		{"inset(2em)", "inset(2em)"},
+	} {
+		if got := scalePxLengths(c.in, 2); got != c.want {
+			t.Errorf("%q: got %q, want %q", c.in, got, c.want)
+		}
+	}
+}

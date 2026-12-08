@@ -683,11 +683,12 @@ func (c *layoutCtx) layoutAtomic(b *Box, it *item, in inlineIn) {
 			base = e.bt + e.pt + imageInputBaseline(c.p.measureString(st, alt), f.W-e.bpH(), altAscent)
 		}
 	}
-	if synth && c.frame.flow() == flowVLR && b.Kind != BoxReplaced && cc2 == nil {
+	if synth && c.frame.flow() == flowVLR && b.Kind != BoxReplaced && cc2 == nil && !st.LineHeightNormal && st.LineHeight == 0 {
 		// The alphabetic baseline of a vertical-lr line is on its left, the
 		// frame's top, where the font's under side is: a box with no line box
 		// of its own hangs from it rather than sitting on its far margin
-		// edge (CSS Writing Modes 4 section 4.1; CSS Inline 3 section 4).
+		// edge (CSS Writing Modes 4 section 4.1; CSS Inline 3 section 4). With a
+		// strut of normal height the box keeps sitting on its far edge.
 		base = -e.mt
 	}
 	it.abase = e.mt + base

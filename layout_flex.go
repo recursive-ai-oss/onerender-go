@@ -991,7 +991,7 @@ func (fx *flexRun) itemBaselines(it *flexItem) (first, last float64) {
 	if f.hasBase {
 		return f.baseline, f.lastBase
 	}
-	if fx.c.frame.flow() == flowVLR && it.st.TextOrientation == TextOrientationSideways {
+	if fx.c.frame.flow() == flowVLR {
 		// An item with no baseline takes its line-under edge, which is the
 		// left side in vertical-lr: the block start of the frame (CSS Writing
 		// Modes 4 section 4.1, CSS Box Alignment 3 section 9.1).
