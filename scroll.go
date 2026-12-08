@@ -115,6 +115,24 @@ type scrollData struct {
 	room               barRoom
 }
 
+// growBlock changes the height of the scrollport by d after the box was
+// stretched, and with it the scroll range: content that filled the old
+// scrollport fills the new one.
+func (s *scrollData) growBlock(d float64) {
+	if d == 0 {
+		return
+	}
+	fit := s.sh <= s.ch+scrollEps
+	s.ch = math.Max(0, s.ch+d)
+	if fit || s.sh < s.ch {
+		s.sh = s.ch
+	}
+	if s.canY {
+		s.hiY = math.Max(0, s.sh-s.ch)
+	}
+	s.needV = s.sh > s.ch+scrollEps
+}
+
 func (s *scrollData) clampX(v float64) float64 { return math.Min(math.Max(v, s.loX), s.hiX) }
 func (s *scrollData) clampY(v float64) float64 { return math.Min(math.Max(v, s.loY), s.hiY) }
 
@@ -239,6 +257,13 @@ func collectOverflow(f *Fragment, wantM bool) (in, oof, inM rectSet) {
 						} else {
 							x1 = math.Max(x1, x+ch.W+math.Max(me.mr, 0))
 						}
+					}
+					if cur.f == f && f.Box != nil && f.Box.Style.IsFlexContainer() && (ch.relShiftX != 0 || ch.relShiftY != 0) {
+						// The end padding follows the item where layout put it, not
+						// where position: relative moved it, which extends the
+						// overflow by itself (observed in browsers).
+						oof.add(r.X, r.Y, r.X+r.W, r.Y+r.H)
+						x0, y0, x1, y1 = x0-ch.relShiftX, y0-ch.relShiftY, x1-ch.relShiftX, y1-ch.relShiftY
 					}
 					inM.add(x0, y0, x1, y1)
 				}

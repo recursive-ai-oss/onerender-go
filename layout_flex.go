@@ -67,6 +67,7 @@ type flexItem struct {
 	self                   Alignment
 	stretch                bool
 	frag                   *Fragment
+	mainIndef              bool    // the flexed main size is not definite for percentages (section 9.8)
 	posMain, posCross      float64 // flex-start offsets of the outer margin box
 	minLazy                bool    // minM is not measured yet
 	minCrossW              float64 // the cross size to measure it at
@@ -414,6 +415,17 @@ func (fx *flexRun) stretchedCross(it *flexItem) (float64, bool) {
 	return h, true
 }
 
+// mainContentWidth returns the content size of an item in a row container.
+// For a box of the other writing mode that is its block size, which its
+// specified width must not decide.
+func (fx *flexRun) mainContentWidth(it *flexItem) (mn, mx float64) {
+	if fx.c.isIsland(it.box) && !sameAxes(fx.c.frame, it.st.WritingMode) {
+		w := fx.c.islandContentWidth(it.box)
+		return w, w
+	}
+	return fx.c.intrinsicBox(it.box)
+}
+
 func (fx *flexRun) widthFromHeight(it *flexItem, h float64) float64 {
 	r := it.ratio
 	if r <= 0 {
@@ -531,6 +543,7 @@ func (fx *flexRun) itemIn(fixedW, fixedH float64, hasW, hasH, autoH bool) flowIn
 // fragment.
 func (fx *flexRun) layoutItem(it *flexItem, fixedW, fixedH float64, hasW, hasH, autoH bool) *Fragment {
 	in := fx.itemIn(fixedW, fixedH, hasW, hasH, autoH)
+	in.fixedHIndef = hasH && !fx.ax.row && it.mainIndef
 	if it.replaced {
 		out := fx.c.layoutReplacedBlock(it.box, in)
 		return out.frag
@@ -579,7 +592,7 @@ func (fx *flexRun) baseSize(it *flexItem) {
 			if it.ratio > 0 && it.okC {
 				return fx.widthFromHeight(it, it.specC)
 			}
-			_, mx := c.intrinsicBox(it.box)
+			_, mx := fx.mainContentWidth(it)
 			return mx
 		}
 		if it.ratio > 0 && (it.okC || it.stretch) {
@@ -589,6 +602,10 @@ func (fx *flexRun) baseSize(it *flexItem) {
 		return fx.contentHeight(it, crossW)
 	}
 	fl := &st.Flex
+	// In a column container of indefinite height an item sized by its content
+	// has no definite height, though the flexed result is a number (section
+	// 9.8); a percentage in the basis then counts as content as well.
+	it.mainIndef = !fx.ax.row && !fx.mainDef && (fl.BasisContent || fl.Basis.HasPercent() || fl.Basis.Kind == LengthAuto && !it.okM)
 	var base float64
 	switch {
 	case fl.BasisContent:
@@ -653,7 +670,7 @@ func (fx *flexRun) baseSize(it *flexItem) {
 					// Only a replaced item gets a transferred size
 					// suggestion; the content size suggestion of the others
 					// already counts the ratio (CSS Flexbox 1 section 4.5).
-					suggest, _ = c.intrinsicBox(it.box)
+					suggest, _ = fx.mainContentWidth(it)
 				}
 			} else if it.ratio > 0 && (it.okC || it.stretch) {
 				// The cross size is definite, so the ratio transfers it
@@ -1329,9 +1346,13 @@ func (fx *flexRun) alignCross(ln *flexLine) {
 		if kind == AlignStretch {
 			target := ln.cross - it.mCS - it.mCE
 			if fx.ax.row {
-				// the used height is clamped by min-height and max-height
-				// inside the item's layout
-				it.cross = math.Max(target, it.pbC)
+				// The stretched height obeys min-height and max-height (section
+				// 9.4 step 11).
+				h := math.Max(target-it.pbC, 0)
+				if mn, _, mx := fx.flexLimits(it, false); !math.IsInf(mx, 1) || mn > 0 {
+					h = clampSize(h, mn, mx)
+				}
+				it.cross = h + it.pbC
 			} else {
 				w := target - it.pbC
 				if v, ok := fx.c.limitSize(st.MaxWidth, fx.in.contentW, true, st, it.e.bpH(), it.box, true); ok {
@@ -1531,6 +1552,9 @@ func (c *layoutCtx) flexIntrinsic(b *Box) (min, max float64) {
 	ms, me, cs, ce := flexTrimSides(st, ax)
 	for ii, it := range items {
 		cmin, cmax := c.contribution(it.box)
+		if w, ok := c.stretchedRatioWidth(b, it, ax.row && !wrap); ok {
+			cmin, cmax = w, w
+		}
 		// Margins trimmed at the container's edges do not add to its width.
 		var tm float64
 		if ms|me|cs|ce != 0 {
@@ -1570,6 +1594,46 @@ func (c *layoutCtx) flexIntrinsic(b *Box) (min, max float64) {
 		}
 	}
 	return
+}
+
+// stretchedRatioWidth returns the outer width of an item with a preferred
+// aspect ratio that a single-line row container of a specified height
+// stretches: the stretched height is definite, so the ratio turns it into the
+// width the item contributes (CSS Flexbox 1 section 9.8 and CSS Sizing 4
+// section 5.1).
+func (c *layoutCtx) stretchedRatioWidth(b *Box, it *flexItem, singleRow bool) (float64, bool) {
+	st, cs := it.st, b.Style
+	if !singleRow || st.Height.Kind != LengthAuto || !(cs.Height.Kind == LengthPx || cs.Height.Kind == LengthCalc && !cs.Height.HasPercent()) {
+		return 0, false
+	}
+	self := st.Flex.AlignSelf
+	if self.Kind == AlignAuto {
+		self = cs.Flex.AlignItems
+	}
+	if self.Kind != AlignStretch && self.Kind != AlignNormal && self.Kind != AlignAuto {
+		return 0, false
+	}
+	ratio := 0.0
+	if it.box.Kind == BoxReplaced && (st.AspectRatio == 0 || st.AspectAuto) {
+		ratio = c.replacedInfo(it.box).ratio
+	}
+	if ratio <= 0 {
+		ratio = st.AspectRatio
+	}
+	if ratio <= 0 {
+		return 0, false
+	}
+	ce := edgeSetNoPercent(cs)
+	H := contentFromSpecified(cs.Height.Resolve(0), cs, ce.bpV())
+	e := edgeSetNoPercent(st)
+	h := math.Max(0, H-e.mt-e.mb-e.bpV())
+	var w float64
+	if st.ratioInBorderBox() {
+		w = math.Max(0, (h+e.bpV())*ratio-e.bpH())
+	} else {
+		w = h * ratio
+	}
+	return w + e.bpH() + e.ml + e.mr, true
 }
 
 // flexColumnWrapIntrinsic sizes a wrapping column container with a specified

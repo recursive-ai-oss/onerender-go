@@ -774,7 +774,9 @@ func (q *painter) blendsInside(n NodeID) bool {
 }
 
 // treeRank numbers the nodes of the styled tree in document order (1 for the
-// first), once per paint.
+// first), once per paint. The children of a flex or grid container come in
+// order-modified document order, the order its items paint in (CSS Flexbox 1
+// section 4.1, CSS Grid 2 section 6.2 on order).
 func (q *painter) treeRank() []int32 {
 	if q.rank != nil {
 		return q.rank
@@ -782,6 +784,7 @@ func (q *painter) treeRank() []int32 {
 	t := q.p.tree
 	q.rank = q.pool.rankBuf(t.Len() + 1)
 	var next int32
+	var kids []NodeID
 	stack := []NodeID{t.root}
 	for len(stack) > 0 {
 		n := stack[len(stack)-1]
@@ -791,11 +794,64 @@ func (q *painter) treeRank() []int32 {
 		}
 		next++
 		q.rank[n] = next
+		if kids = q.orderedKids(n, kids[:0]); kids != nil {
+			for i := len(kids) - 1; i >= 0; i-- {
+				stack = append(stack, kids[i])
+			}
+			continue
+		}
 		for c := t.LastChild(n); c != NoNode; c = t.PrevSibling(c) {
 			stack = append(stack, c)
 		}
 	}
 	return q.rank
+}
+
+// orderedKids returns the children of a flex or grid container sorted by their
+// order property, or nil when the node is neither or no child has an order.
+func (q *painter) orderedKids(n NodeID, buf []NodeID) []NodeID {
+	t := q.p.tree
+	st := t.nodes[n].style
+	if st == nil || !st.IsFlexContainer() && !st.IsGridContainer() {
+		return nil
+	}
+	ordOf := func(c NodeID) int {
+		cs := t.nodes[c].style
+		if cs == nil {
+			return 0
+		}
+		if st.IsFlexContainer() {
+			return cs.Flex.Order
+		}
+		return cs.Grid.Order
+	}
+	// Absolutely positioned children are not items: order does not move them,
+	// so only the items are permuted among their own places.
+	item := func(c NodeID) bool {
+		cs := t.nodes[c].style
+		return cs == nil || cs.Position != PositionAbsolute && cs.Position != PositionFixed
+	}
+	any := false
+	var slots []int
+	for c := t.FirstChild(n); c != NoNode; c = t.NextSibling(c) {
+		if item(c) {
+			slots = append(slots, len(buf))
+			any = any || ordOf(c) != 0
+		}
+		buf = append(buf, c)
+	}
+	if !any {
+		return nil
+	}
+	items := make([]NodeID, len(slots))
+	for i, s := range slots {
+		items[i] = buf[s]
+	}
+	sort.SliceStable(items, func(i, j int) bool { return ordOf(items[i]) < ordOf(items[j]) })
+	for i, s := range slots {
+		buf[s] = items[i]
+	}
+	return buf
 }
 
 // emitContext paints the lists of a real context in Appendix E order.

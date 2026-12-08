@@ -41,9 +41,23 @@ func (c *layoutCtx) replacedInfo(b *Box) *replacedInfo {
 		// The width and height attributes of an image still give it an
 		// aspect ratio (HTML Standard section 15.4.3).
 		ratio := 0.0
-		if b.Node != NoNode && c.p.tree.nodes[b.Node].tag == "img" {
+		tag := ""
+		if b.Node != NoNode {
+			tag = c.p.tree.nodes[b.Node].tag
+		}
+		if tag == "img" || tag == "canvas" {
 			aw, okw := c.p.tree.Attr(b.Node, "width")
 			ah, okh := c.p.tree.Attr(b.Node, "height")
+			if tag == "canvas" {
+				// A canvas is 300 by 150 where an attribute is missing (HTML
+				// Standard section 4.12.5), and its bitmap gives the ratio.
+				if !okw {
+					aw, okw = "300", true
+				}
+				if !okh {
+					ah, okh = "150", true
+				}
+			}
 			if okw && okh {
 				fw, errw := strconv.ParseFloat(trimSpace(aw), 64)
 				fh, errh := strconv.ParseFloat(trimSpace(ah), 64)
