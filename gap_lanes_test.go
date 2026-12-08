@@ -27,8 +27,17 @@ func sameStrings(t *testing.T, what string, got, want []string) {
 	}
 }
 
-func TestLanesDebug(t *testing.T) {
-	c, r := lanesRects(t, `grid-template-columns:repeat(2,80px);gap:20px;column-rule:8px solid red;row-rule:12px solid blue;column-rule-break:intersection;column-rule-inset-junction-end:overlap-join;row-rule-inset-junction-start:overlap-join;row-rule-inset-junction-end:overlap-join;rule-overlap:column-over-row`,
-		`<div style="grid-column:1;height:60px"></div><div style="grid-column:2;height:60px"></div><div style="grid-column:1/-1"></div>`)
-	t.Log(c, r)
+// The first row of columns below a spanner is what the column height leaves
+// after the rows and spanners above it, however thin; the rows after it are as
+// tall as the column height (CSS Multi-column 2 section 4).
+func TestMulticolRowsBelowSpannerStartInTheColumnHeight(t *testing.T) {
+	src := `<style>body{margin:0}.c{width:200px;height:200px;column-height:60px;column-gap:10px;row-gap:10px;column-wrap:wrap;column-width:60px;column-count:3;column-fill:auto;
+column-rule:10px solid red;row-rule:10px solid blue}p{height:60px;margin:0}h2{column-span:all;margin:0;height:18px}</style>
+<div class=c><p></p><p></p><h2></h2><p></p><p></p><p></p><p></p><p></p><p></p></div>`
+	var got []string
+	for _, r := range gapRects(t, src, Color{1, 0, 0, 1}) {
+		got = append(got, fmt.Sprintf("%g %g %g %g", r.X, r.Y, r.W, r.H))
+	}
+	want := []string{"60 0 10 40", "130 0 10 40", "60 58 10 2", "60 70 10 60", "60 140 10 60", "130 58 10 2", "130 70 10 60", "130 140 10 60"}
+	sameStrings(t, "column rules", got, want)
 }
