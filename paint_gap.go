@@ -74,14 +74,21 @@ func (q *painter) paintGapDecorations(f *Fragment, geo *gapGeom, ox, oy float64)
 				// A break may have moved the item below the strip (a gap that
 				// meets the end of a fragmentainer is truncated): the strip
 				// stays against it.
+				found := false
 				for _, k := range f.Children {
 					if k.Box == s.after && k.Kind == FragBox {
+						found = true
 						moved := *s
 						d := k.Y - boxMargin(k, f.W, EdgeTop) + f.sliceS - f.origPad - s.hi
 						moved.lo, moved.hi = s.lo+d, s.hi+d
 						s = &moved
 						break
 					}
+				}
+				if !found && f.Continued {
+					// The item below is in the next fragmentainer: the gap lies
+					// at the break and carries no rule.
+					continue
 				}
 			}
 			if a == gapRow && (s.lo+s.hi)/2 < win[0] || a == gapRow && (s.lo+s.hi)/2 >= win[1] {

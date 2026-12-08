@@ -64,3 +64,16 @@ func TestFlexLineGutterRunsFromColumnEdge(t *testing.T) {
 		t.Errorf("column rules = %v, want %v", got, want)
 	}
 }
+
+// A gap that falls at a column break carries no rule: the item after it
+// starts the next column (CSS Fragmentation 3 section 5.2).
+func TestFlexGapAtColumnBreakHasNoRule(t *testing.T) {
+	p := newTestPage(t, `<!DOCTYPE html><body style="margin:0"><div style="columns:2;height:90px;column-width:100px;width:330px">
+<div style="border:2px solid gray;display:flex;column-gap:10px;row-gap:10px;width:90px;flex-wrap:wrap;height:170px;column-rule:10px solid blue;row-rule:10px solid rgb(255,215,0);flex-direction:column">
+<div style="width:30px;height:30px;break-before:avoid-column">1</div><div style="width:30px;height:30px;break-before:avoid-column">2</div><div style="width:30px;height:30px;break-before:avoid-column">3</div><div style="width:30px;height:30px;break-before:avoid-column">4</div>
+</div></div></body>`, 400, 300)
+	got := listRects(t, p, 1, 215.0/255, 0)
+	if len(got) != 2 {
+		t.Errorf("row rules = %v, want one in each column", got)
+	}
+}
