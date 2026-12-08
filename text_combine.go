@@ -28,6 +28,9 @@ func combineLimit(v TextCombineUpright) int {
 type combineCell struct {
 	s, e     int
 	combined bool
+	// trimmed marks the white space at the ends of an all cell: it is set
+	// with no advance, as at the ends of a line.
+	trimmed bool
 }
 
 // continuesRun reports whether the text item next to the stretch [s, e) of the
@@ -74,23 +77,31 @@ func (ts *textState) combineCells(ps []byte, s, e int, st *Style) []combineCell 
 	var out []combineCell
 	add := func(a, b int, comb bool) {
 		if a < b {
-			out = append(out, combineCell{a, b, comb})
+			out = append(out, combineCell{s: a, e: b, combined: comb})
 		}
 	}
 	if limit == 0 {
 		a, b := s, e
-		for a < b && ps[a] == ' ' {
-			a++
-		}
-		for b > a && ps[b-1] == ' ' {
-			b--
+		// Only white space that collapses is trimmed; preserved spaces are
+		// part of the cell (CSS Text 3 section 4.1.1).
+		if st.Collapse == WhiteSpaceCollapseCollapse || st.Collapse == WhiteSpaceCollapsePreserveBreaks {
+			for a < b && ps[a] == ' ' {
+				a++
+			}
+			for b > a && ps[b-1] == ' ' {
+				b--
+			}
 		}
 		if a == b || a == s && ts.continuesRun(ps, s, true, st) || b == e && ts.continuesRun(ps, e, false, st) {
-			return append(out, combineCell{s, e, false})
+			return append(out, combineCell{s: s, e: e})
 		}
-		add(s, a, false)
+		if s < a {
+			out = append(out, combineCell{s: s, e: a, trimmed: true})
+		}
 		add(a, b, true)
-		add(b, e, false)
+		if b < e {
+			out = append(out, combineCell{s: b, e: e, trimmed: true})
+		}
 		return out
 	}
 	pos := s
@@ -116,7 +127,7 @@ func (ts *textState) combineCells(ps []byte, s, e int, st *Style) []combineCell 
 	}
 	add(pos, e, false)
 	if len(out) == 0 {
-		out = append(out, combineCell{s, e, false})
+		out = append(out, combineCell{s: s, e: e})
 	}
 	return out
 }
@@ -168,4 +179,27 @@ func (c *layoutCtx) shapeCombined(out []*piece, chain *fontChain, ps []byte, s, 
 		buildCuts(p)
 	}
 	return out
+}
+
+// noBreaksInCombined removes the line break opportunities inside a combined
+// cell: it is set as a single upright character, so a space within it does not
+// let the line end there (CSS Writing Modes 4 section 9.1).
+func (c *layoutCtx) noBreaksInCombined(pa *para) {
+	for i := range pa.items {
+		it := &pa.items[i]
+		if it.kind != itText || it.st == nil || !combineActive(it.st) {
+			continue
+		}
+		c.ts.para = pa
+		cells := c.ts.combineCells(pa.ps, it.s, it.e, it.st)
+		c.ts.para = nil
+		for _, cell := range cells {
+			if !cell.combined {
+				continue
+			}
+			for o := cell.s + 1; o < cell.e && o < len(pa.brk); o++ {
+				pa.brk[o] &^= 1
+			}
+		}
+	}
 }

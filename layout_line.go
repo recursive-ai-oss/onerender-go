@@ -894,7 +894,18 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 			}
 		}
 	}
+	// Paint order inside a line follows the order of its leaves, which is
+	// visual order after bidi reordering, not their horizontal positions: a
+	// negative margin can put a later box left of an earlier one without
+	// changing which is painted first (CSS 2.2 appendix E, 7.2.1.4).
+	leafMode, leafN := false, int32(0)
+	leafFrags := ls.leaves[:0]
 	attach := func(boxItem int, f *Fragment) {
+		if leafMode {
+			leafN++
+			f.seq = 2*leafN + 1
+			leafFrags = append(leafFrags, f)
+		}
 		parent := lineFrag
 		if boxItem >= 0 {
 			if pf := frags[boxItem]; pf != nil {
@@ -916,6 +927,7 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		}
 		attach(pa.items[idx].parent, frags[idx])
 	}
+	leafMode = true
 	// Leaves in visual order.
 	var pendingFloats []int
 	var textFrag *Fragment
@@ -1143,18 +1155,48 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 			flushText()
 		}
 	}
-	// Inline boxes were attached ahead of the leaves; paint order follows the
-	// order across the line (CSS 2.2 appendix E, 7.2.1.4), so each parent's
-	// children go left to right. The sort is stable, so pieces at one
-	// position keep their order.
+	// Inline boxes were attached ahead of the leaves: each takes the position
+	// of its first leaf, ahead of it, and a box with no leaf of its own goes
+	// by its horizontal position among the leaves. Children are then ordered
+	// by that key; the sort is stable, so pieces at one position keep their
+	// order.
 	byX := func(a, b *Fragment) int {
 		switch {
-		case a.absX < b.absX:
+		case a.seq < b.seq:
 			return -1
-		case a.absX > b.absX:
+		case a.seq > b.seq:
 			return 1
 		}
 		return 0
+	}
+	keyBox := func(f *Fragment) {
+		best := int32(math.MaxInt32)
+		for _, k := range f.Children {
+			if k.seq != 0 && k.seq < best {
+				best = k.seq
+			}
+		}
+		if best != math.MaxInt32 {
+			f.seq = best - 1
+			return
+		}
+		f.seq = 2*leafN + 2
+		for _, l := range leafFrags {
+			if l.absX >= f.absX {
+				f.seq = l.seq - 1
+				break
+			}
+		}
+	}
+	for bi := len(boxOrder) - 1; bi >= 0; bi-- {
+		idx := boxOrder[bi]
+		if list := multi[idx]; list != nil {
+			for _, f := range list {
+				keyBox(f)
+			}
+			continue
+		}
+		keyBox(frags[idx])
 	}
 	slices.SortStableFunc(lineFrag.Children, byX)
 	for _, idx := range boxOrder {
@@ -1166,6 +1208,8 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		}
 		slices.SortStableFunc(frags[idx].Children, byX)
 	}
+	clear(leafFrags)
+	ls.leaves = leafFrags[:0]
 	// Convert absolute positions to relative ones, innermost first.
 	conv := func(f *Fragment, ox, oy float64) {
 		stack := append(c.p.fpool.getKids(8), f)
