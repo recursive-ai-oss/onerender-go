@@ -23,7 +23,6 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime/debug"
-	"strconv"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -379,17 +378,6 @@ func (r *renderer) render(ctx context.Context, p string, print bool) (map[string
 			if err != nil {
 				return err
 			}
-			// A document that names the pages to compare is judged on those
-			// pages only, numbered from 1 in the order they are listed.
-			if sel := reftestPages(html); len(sel) > 0 {
-				var kept []*image.NRGBA
-				for _, n := range sel {
-					if n >= 1 && n <= len(pages) {
-						kept = append(kept, pages[n-1])
-					}
-				}
-				pages = kept
-			}
 			for i, img := range pages {
 				if files[fmt.Sprintf(".p%d.png", i+1)], err = encodePNG(img); err != nil {
 					return err
@@ -567,36 +555,6 @@ func linkCharsetMap(html, dir string) map[string]encoding.Encoding {
 			out = map[string]encoding.Encoding{}
 		}
 		out[p] = e
-	}
-	return out
-}
-
-var reftestPagesRe = regexp.MustCompile(`(?i)<meta\s+name\s*=\s*["']?reftest-pages["']?\s+content\s*=\s*["']?([0-9,\-\s]+)`)
-
-// reftestPages reads the page numbers of a reftest-pages meta element: a
-// comma-separated list of numbers and ranges (WPT print reftests).
-func reftestPages(html string) []int {
-	m := reftestPagesRe.FindStringSubmatch(html)
-	if m == nil {
-		return nil
-	}
-	var out []int
-	for _, part := range strings.Split(m[1], ",") {
-		part = strings.TrimSpace(part)
-		lo, hi, isRange := strings.Cut(part, "-")
-		a, err := strconv.Atoi(strings.TrimSpace(lo))
-		if err != nil {
-			continue
-		}
-		b := a
-		if isRange {
-			if b, err = strconv.Atoi(strings.TrimSpace(hi)); err != nil || b < a || b-a > maxPages {
-				continue
-			}
-		}
-		for n := a; n <= b; n++ {
-			out = append(out, n)
-		}
 	}
 	return out
 }
