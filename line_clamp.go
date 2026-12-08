@@ -41,7 +41,7 @@ func collapseBreaks(s string) string {
 	if !strings.ContainsAny(s, "\n\r") {
 		return s
 	}
-	return strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ").Replace(s)
+	return collapseOverflowString(s)
 }
 
 // parseLineClamp reads the line-clamp shorthand, -webkit-line-clamp and the

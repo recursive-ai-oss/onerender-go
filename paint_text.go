@@ -57,30 +57,41 @@ func (q *painter) paintTextLine(op *paintOp) {
 		if hasCut {
 			room = cut.room
 		}
+		skip := 0.0
+		if hasCut && cut.rtl {
+			skip = cut.skip
+		}
 		for ri, r := range f.Runs {
 			if len(r.Glyphs) == 0 {
 				continue
 			}
 			used := 0.0
-			n := len(r.Glyphs)
+			n, lo := len(r.Glyphs), 0
 			if hasCut {
-				n = 0
+				// A right-to-left line hides the characters its string covers
+				// at the start of the fragment.
+				for lo < len(r.Glyphs) && skip > 1e-6 {
+					skip -= r.Advances[lo]
+					pen += r.Advances[lo]
+					lo++
+				}
+				n = lo
 				for n < len(r.Glyphs) && used+r.Advances[n] <= room+1e-6 {
 					used += r.Advances[n]
 					n++
 				}
 				room -= used
-				if n == 0 {
+				if n == lo {
 					continue
 				}
 			}
 			r := r
-			if n < len(r.Glyphs) {
+			if n < len(r.Glyphs) || lo > 0 {
 				// the line ends inside this run: the ellipsis follows the glyphs kept
 				t := *r
-				t.Glyphs, t.Advances, t.Clusters = r.Glyphs[:n], r.Advances[:n], r.Clusters[:n]
+				t.Glyphs, t.Advances, t.Clusters = r.Glyphs[lo:n], r.Advances[lo:n], r.Clusters[lo:n]
 				if r.OffsetX != nil {
-					t.OffsetX, t.OffsetY = r.OffsetX[:n], r.OffsetY[:n]
+					t.OffsetX, t.OffsetY = r.OffsetX[lo:n], r.OffsetY[lo:n]
 				}
 				r = &t
 			}
@@ -173,7 +184,6 @@ func (q *painter) paintTextLine(op *paintOp) {
 			pen += x
 		}
 		if hasCut && cut.ell != nil {
-			er := cut.ell
 			// The ellipsis takes its baseline and colour from the block
 			// container, not from the inline box it replaces text of (CSS
 			// Overflow 4 section 3.3).
@@ -190,22 +200,34 @@ func (q *painter) paintTextLine(op *paintOp) {
 					ecol = cst.Color
 				}
 			}
-			xs, cl := q.pool.glyphBufs(len(er.Glyphs))
-			w := 0.0
-			for i := range er.Glyphs {
-				xs[i] = w
-				w += er.Advances[i]
-				cl[i] = int32(er.Clusters[i])
-			}
 			part := partText
 			if shadow > 0 {
 				part = partTextShadow
 			}
-			l.DrawGlyphRun(q.uid(node, part, seq*8+7+shadow*2048), GlyphRunSpec{
-				Face: er.Face, Size: er.Face.drawSize(er.Size), Origin: [2]float64{pen, ebase + dy}, Color: ecol,
-				Glyphs: er.Glyphs, X: xs, Clusters: cl, Text: cut.ellText, Blur: blur,
-				Bounds: Rect{pen, ebase + dy - emet.ascent, w, emet.ascent + emet.descent},
-			})
+			epen := pen
+			if cut.rtl {
+				epen = op.x + dx + cut.ellX
+			}
+			for k, er := range cut.ell {
+				run := er.run
+				xs, cl := q.pool.glyphBufs(len(run.Glyphs))
+				w := 0.0
+				for i := range run.Glyphs {
+					xs[i] = w
+					w += run.Advances[i]
+					cl[i] = int32(run.Clusters[i])
+				}
+				id := seq*8 + 7 + shadow*2048
+				if k > 0 {
+					id = 1<<26 + (seq*64+k)*4096 + shadow
+				}
+				l.DrawGlyphRun(q.uid(node, part, id), GlyphRunSpec{
+					Face: run.Face, Size: run.Face.drawSize(run.Size), Origin: [2]float64{epen, ebase + dy}, Color: ecol,
+					Glyphs: run.Glyphs, X: xs, Clusters: cl, Text: er.text, RTL: run.RTL, Blur: blur,
+					Bounds: Rect{epen, ebase + dy - emet.ascent, w, emet.ascent + emet.descent},
+				})
+				epen += w
+			}
 		}
 	}
 	sh := st.Paint.TextShadow
