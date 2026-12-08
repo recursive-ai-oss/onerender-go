@@ -476,6 +476,62 @@ func (g *gridRun) settleIslandBaselines() {
 	}
 }
 
+// alignLanesIslandBaselines is applyColShims for a grid lanes container, whose
+// items only have their lanes once they are stacked: the boxes of the other
+// writing mode that share a lane and a block direction line up by their
+// baselines, within the lane.
+func (g *gridRun) alignLanesIslandBaselines() {
+	if g.lanes == nil || g.lanes.a != gCol || g.lanes.frev || g.lanes.trev || g.rtl || g.st.WritingMode.Vertical() {
+		return
+	}
+	type key struct{ col, dir int }
+	groups := map[key][]*gItem{}
+	var order []key
+	for _, it := range g.items {
+		it.cdir, it.cshim = 0, 0
+		if it.frag == nil || it.sub != nil || !g.c.isIsland(it.box) || g.itemAlign(it, gCol).Kind != AlignBaseline {
+			continue
+		}
+		dir := 1
+		if it.st.WritingMode.blocksLeftward() {
+			dir = 2
+		}
+		b, ok := g.islandBase(it)
+		if !ok {
+			continue
+		}
+		k := key{it.pos[gCol], dir}
+		if _, seen := groups[k]; !seen {
+			order = append(order, k)
+		}
+		groups[k] = append(groups[k], it)
+		it.cshim, it.cdir = b, dir
+	}
+	for _, k := range order {
+		grp := groups[k]
+		if len(grp) < 2 {
+			grp[0].cdir, grp[0].cshim = 0, 0
+			continue
+		}
+		far := 0.0
+		for _, it := range grp {
+			far = math.Max(far, it.cshim+g.startMargin(it))
+		}
+		for _, it := range grp {
+			it.cshim = far - it.cshim - g.startMargin(it)
+			lo, hi := laneExtent(g.ax[gCol].tracks, it.pos[gCol], it.span[gCol])
+			x := unit64(lo)
+			aw := unit64(hi) - x
+			e := edgeSetNoPercent(it.st)
+			if it.cdir == 2 {
+				it.frag.absX = x + aw - e.mr - it.cshim - it.frag.W
+			} else {
+				it.frag.absX = x + e.ml + it.cshim
+			}
+		}
+	}
+}
+
 // startMargin returns the margin at the side the blocks of an item of the
 // other writing mode start at.
 func (g *gridRun) startMargin(it *gItem) float64 {
