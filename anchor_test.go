@@ -64,3 +64,51 @@ func TestAnchorCenter(t *testing.T) {
 <div id=t style="position:absolute;position-anchor:--a;left:0;right:0;top:0;bottom:0;justify-self:anchor-center;align-self:anchor-center;width:10px;height:6px"></div></div></body>`, 500, 400)
 	wantRect(t, p, "t", 115, 107, 10, 6)
 }
+
+// The implicit anchor of a ::after box is its originating element, and anchor()
+// declared in a rule for the pseudo-element resolves against it (section 2.4).
+func TestAnchorImplicitPseudoElement(t *testing.T) {
+	p := newTestPage(t, `<style>.a::after{content:"";position:absolute;position-anchor:auto;width:10px;height:10px;left:anchor(right);top:anchor(bottom)}</style>`+anchorPage+`<div class=a id=a style="margin:20px 0 0 30px;width:40px;height:20px"></div></div></body>`, 500, 400)
+	r := rectOf(t, p, "a")
+	if r.X != 30 || r.Y != 20 {
+		t.Fatalf("anchor at %v", r)
+	}
+	pid := p.Tree().PseudoNode(byID(t, p, "a"), PseudoAfter)
+	if pid == NoNode {
+		t.Fatal("no ::after node")
+	}
+	pr, ok := p.BoundingClientRect(pid)
+	if !ok || pr.X != 70 || pr.Y != 40 {
+		t.Fatalf("::after at %v ok=%v, want (70,40)", pr, ok)
+	}
+}
+
+// no-overflow hides a box that overflows its inset-modified containing block,
+// and anchors-valid one whose default anchor is missing (section 6); a hidden
+// box leaves no ink and takes no hits.
+func TestPositionVisibilityHidesBox(t *testing.T) {
+	p := newTestPage(t, anchorPage+`<div style="position:absolute;left:100px;top:10px;width:40px;height:20px;anchor-name:--a"></div>
+<div id=t style="position:absolute;position-anchor:--a;position-area:bottom;width:10px;height:400px;background:red;position-visibility:no-overflow"></div>
+<div id=u style="position:absolute;position-anchor:--none;left:0;top:200px;width:10px;height:10px;background:red;position-visibility:anchors-valid;justify-self:anchor-center"></div></div></body>`, 500, 400)
+	for _, pt := range [][2]float64{{120, 100}, {5, 205}} {
+		if el := p.ElementFromPoint(pt[0], pt[1]); el == byID(t, p, "t") || el == byID(t, p, "u") {
+			t.Fatalf("hidden box hit at %v", pt)
+		}
+	}
+}
+
+// A transformed anchor is as big as the bounding box of its transformed
+// border box (section 2.2).
+func TestAnchorFollowsTransform(t *testing.T) {
+	p := newTestPage(t, anchorPage+`<div style="position:absolute;left:100px;top:50px;width:40px;height:20px;anchor-name:--a;transform:scale(2);transform-origin:0 0"></div>
+<div id=t style="position:absolute;position-anchor:--a;left:anchor(right);top:anchor(bottom);width:anchor-size(width);height:10px"></div></div></body>`, 500, 400)
+	wantRect(t, p, "t", 180, 90, 80, 10)
+}
+
+// A box in a right-to-left root may overflow the left, scrollable side but is
+// held back at the right edge (scroll safety, Box Alignment 3 section 4.4).
+func TestPositionAreaScrollSafetyRTLRoot(t *testing.T) {
+	p := newTestPage(t, `<html dir=rtl><body style="margin:0"><div style="position:absolute;left:300px;top:100px;width:40px;height:40px;anchor-name:--a"></div>
+<div id=t style="position:absolute;position-anchor:--a;position-area:left center;width:500px;height:10px"></div></body></html>`, 800, 600)
+	wantRect(t, p, "t", -200, 115, 500, 10)
+}
