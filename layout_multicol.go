@@ -425,7 +425,7 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 		}
 		return math.Ceil(v/period-1e-9) * period
 	}
-	spannerSeen := false
+	spannerSeen, contentSeen := false, false
 	for i, r := range rows {
 		// firstH is the room a row that starts below a spanner has left of the
 		// column height; the rows after it have the full height.
@@ -443,6 +443,24 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 		}
 		if r.spanner != nil {
 			in := flowIn{bfc: &bfcState{}, cbX: 0, cbW: contentW, cbH: pctH, cbHDef: pctDef, y: y, dir: dir}
+			// margin-trim on the container removes the margin of a spanner at
+			// its first or last edge (CSS Box 4 section 3.3).
+			if mt := st.MarginTrim.sides(st); mt&(sideTop|sideBottom) != 0 && !st.WritingMode.Vertical() {
+				if !contentSeen {
+					in.mtrim |= mt & sideTop
+				}
+				end := true
+				for _, later := range rows[i+1:] {
+					for _, k := range later.kids {
+						end = end && (k.OutOfFlow || k.Style.Display == DisplayNone)
+					}
+					end = end && later.spanner == nil
+				}
+				if end {
+					in.mtrim |= mt & sideBottom
+				}
+			}
+			contentSeen = true
 			if adjacent {
 				// The margins of spanners with nothing between them collapse
 				// (CSS Multi-column 1 section 6.1).
@@ -482,6 +500,7 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 		// A segment between two spanners, however short, keeps their margins
 		// apart.
 		adjacent = false
+		contentSeen = true
 		for _, k := range r.kids {
 			if d := c.splitDist[k]; d != nil && d.last {
 				// The last piece takes what the others left of the height.
@@ -616,7 +635,19 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 			}
 			return h
 		}
-		cuts, fr2 := fr.SliceConsumed(colHeight, maxColumns)
+		var cuts []Cut
+		var fr2 *Fragmenter
+		var trimTop, trimBottom []float64
+		var tlines []colTrimLine
+		if final && !spanAfter && definite && st.ColumnFill == ColumnFillAuto && c.inCols == 0 && !hinted && firstH == 0 && !st.ColumnHeightSet && !math.IsInf(h, 1) && !st.WritingMode.Vertical() {
+			tlines = c.trimLines(root, st)
+		}
+		if len(tlines) > 0 {
+			cuts, trimTop, trimBottom = c.sliceTrimmed(fr, tlines, h, maxColumns)
+			fr2 = fr
+		} else {
+			cuts, fr2 = fr.SliceConsumed(colHeight, maxColumns)
+		}
 		if fr2 != fr {
 			// Boxes with a set height that a break cut early left less of it
 			// for the columns after.
@@ -811,6 +842,11 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 			}
 		}
 		pieces := applyCutsMoved(root, cuts, heightOf, c.lim.MaxBoxDepth, definite || hinted || st.ColumnFill == ColumnFillAuto && final, moved)
+		if len(trimTop) == len(cuts) && !breakRows && !wrapRows {
+			for k := range cuts {
+				trimColumn(pieces[k], trimTop[k], trimBottom[k], c.lim.MaxBoxDepth)
+			}
+		}
 		rowTop := make([]float64, len(rowH))
 		yy := y
 		for i := range rowH {

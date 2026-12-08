@@ -95,6 +95,7 @@ const (
 	opReplaced
 	opOutline
 	opScrollbars
+	opLineBG // the ::first-line background behind a first line
 	opMarker
 	opCollBorder // the collapsed borders of a table cell, painted after the table's blocks
 )
@@ -836,6 +837,8 @@ func (q *painter) emitOps(ops []paintOp) {
 			q.paintInlineBox(op)
 		case opText:
 			q.paintText(op)
+		case opLineBG:
+			q.paintLineBG(op)
 		case opReplaced:
 			q.paintReplaced(op)
 		case opOutline:
@@ -1226,6 +1229,9 @@ func (q *painter) buildContext(f *Fragment, ox, oy float64, sc *scopeNode, dst *
 		q.order++
 		switch c.Kind {
 		case FragLine:
+			if c.firstBG.A > 0 {
+				inlines = append(inlines, paintOp{kind: opLineBG, f: c, x: cx, y: cy, sc: fr.sc})
+			}
 			pushKids(c, cx, cy, fr.sc)
 			continue
 		case FragText:

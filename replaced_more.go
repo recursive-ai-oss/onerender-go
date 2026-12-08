@@ -324,12 +324,14 @@ func (p *Page) syncImageFallback(id NodeID) {
 	t := p.tree
 	n := &t.nodes[id]
 	info := p.imageInfo(id)
-	alt, _ := t.Attr(id, "alt")
+	alt, hasAlt := t.Attr(id, "alt")
 	mode, empty := false, false
 	if info.broken {
 		st := n.style
 		mode = alt != ""
-		empty = !mode && !(st.Width.Kind != LengthAuto && st.Height.Kind != LengthAuto)
+		// Width and height attributes count as dimensions the element
+		// already has (HTML Standard section 15.4.4).
+		empty = !mode && !(st.Width.Kind != LengthAuto && st.Height.Kind != LengthAuto) && (hasAlt || p.attrRatio(id) == 0)
 	}
 	if mode != n.altMode || empty != n.emptyImg {
 		n.altMode, n.emptyImg = mode, empty

@@ -31,7 +31,10 @@ type lanesRun struct {
 	// placed, extent, gapS and w keep what the stacking pass settled, for the
 	// gap decorations: the items with their margin-box positions, the length
 	// of the stacking range, the gap between items and the content width.
-	placed                []lanePlaced
+	placed []lanePlaced
+	// hIn is the height the container may take, for a measurement of its
+	// width when the lanes run along the block axis.
+	hIn                   gridIn
 	extent, gapS, w, size float64
 }
 
@@ -209,8 +212,26 @@ func (g *gridRun) lanesSizeItemsN(n int) []sizeItem {
 			continue
 		}
 		if it.sub != nil && it.subAx[a] {
+			// The subgrid may land anywhere, so what it asks of one track is
+			// the most any of its tracks asks, for every track of the
+			// container (CSS Grid 3 section 3.4). What spans several of its
+			// tracks keeps its place relative to the subgrid.
+			var m sizeItem
+			one := false
 			for _, p := range g.lanesSubSizes(it, nil) {
-				fold(it.span[a], p)
+				if p.e-p.s != 1 {
+					fold(it.span[a], p)
+					continue
+				}
+				m.minC = math.Max(m.minC, p.minC)
+				m.minContent = math.Max(m.minContent, p.minContent)
+				m.maxContent = math.Max(m.maxContent, p.maxContent)
+				m.autoMin = m.autoMin || p.autoMin
+				one = true
+			}
+			if one {
+				m.s, m.e = 0, 1
+				fold(1, m)
 			}
 			continue
 		}
@@ -254,6 +275,19 @@ func (g *gridRun) lanesSubSizes(it *gItem, out []sizeItem) []sizeItem {
 		// An auto-placed subgrid has to fit its edge space in every track it
 		// could land on, as the first or as the last one of its span.
 		x := math.Max(sl.es, sl.ee)
+		// A track inside the subgrid has half the gap difference on each side
+		// that faces another of its tracks, and the edge space on the sides
+		// that face its edges.
+		for j := 0; j < it.span[a]; j++ {
+			l, r := sl.gapX, sl.gapX
+			if j == 0 {
+				l = sl.es
+			}
+			if j == it.span[a]-1 {
+				r = sl.ee
+			}
+			x = math.Max(x, math.Max(l, 0)+math.Max(r, 0))
+		}
 		if it.sub.hasSubChild(it.sax(a)) {
 			x = math.Max(x, it.sub.chainTotal(it.sax(a), it.span[a]))
 		}
@@ -453,6 +487,13 @@ func (g *gridRun) lanesStack(w float64, hDef bool, h float64) float64 {
 			out = g.layoutItem(it, L.availW, ah, true, true)
 			e0 = resolveEdges(it.st, L.availW)
 			outer = out.frag.W + e0.ml + e0.mr
+			if hDef && (it.st.Height.HasPercent() || it.st.MinHeight.HasPercent() || it.st.MaxHeight.HasPercent()) {
+				// Where the next item may start is settled while a height in
+				// percent still stands for the height of the container, as when
+				// the lanes were sized; the item is then drawn in its area.
+				m := g.layoutItem(it, L.availW, h, true, false)
+				outer = m.frag.W + e0.ml + e0.mr
+			}
 			pd.x = e0.ml
 		}
 		if L.dense && work < 60_000_000 {
@@ -834,7 +875,11 @@ func (g *gridRun) lanesBaselines(out *gridOut) {
 // (CSS Grid 3 section 5).
 func (g *gridRun) lanesInlineExtent(mode int) float64 {
 	L := g.lanes
-	in := gridIn{contentW: L.availW, minH: 0, maxH: math.Inf(1)}
+	in := L.hIn
+	in.contentW = L.availW
+	// Subgrids that share only the rows take their own columns from the width
+	// the stacking axis gives them, as in the layout itself.
+	g.lateSetups()
 	h := g.sizeRows(in)
 	g.positionAxis(gRow, h, true)
 	g.colW = L.availW
@@ -1247,4 +1292,25 @@ func (g *gridRun) hasSubChild(a int) bool {
 		}
 	}
 	return false
+}
+
+// lanesHeightLimits is the content height of a container whose width is being
+// measured: the fixed height, or the fixed minimum and maximum around an
+// automatic one. Sizes that need a basis count as automatic.
+func (c *layoutCtx) lanesHeightLimits(b *Box, e *edgeSet) gridIn {
+	st := b.Style
+	in := gridIn{minH: 0, maxH: math.Inf(1)}
+	if v, ok := c.specifiedSize(st.Height, 0, false); ok {
+		h := contentFromSpecified(v, st, e.bpV())
+		in.hDef, in.h, in.minH, in.maxH = true, h, h, h
+		return in
+	}
+	if v, ok := c.specifiedSize(st.MaxHeight, 0, false); ok {
+		in.maxH = contentFromSpecified(v, st, e.bpV())
+	}
+	if v, ok := c.specifiedSize(st.MinHeight, 0, false); ok {
+		in.minH = math.Max(0, contentFromSpecified(v, st, e.bpV()))
+		in.maxH = math.Max(in.maxH, in.minH)
+	}
+	return in
 }

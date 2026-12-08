@@ -97,6 +97,10 @@ type room struct {
 	// beside an unbreakable box makes it grow, so the room is no place to cut
 	// there. A box with a set block size carries on across the break instead.
 	auto bool
+	// row says the room is inside an item of a row flex container: the items
+	// of a line break together, so a cut through an avoid box in one of them
+	// is no cleaner for the room another item has there.
+	row bool
 }
 
 // Fragmenter holds the break points of one strip.
@@ -161,6 +165,12 @@ type Fragmenter struct {
 	// box's remaining size shorter can cut a new strip from it.
 	root     *Fragment
 	maxDepth int
+	// hangs says some box of a columns strip has an in-flow child that
+	// reaches below the box's own end.
+	hangs bool
+	// flexLines says a row flex container with several items is in a columns
+	// strip.
+	flexLines bool
 }
 
 // Limits of the engine on hostile input.
@@ -449,8 +459,10 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 		// what hangs out below it is overflow, which is no place to break while
 		// the flow has one.
 		end float64
+		// row says the box is inside an item of a row flex container.
+		row bool
 	}
-	stack := []frame{{root, 0, isAvoidInside(root, kind), 0, false, false, math.Inf(1)}}
+	stack := []frame{{root, 0, isAvoidInside(root, kind), 0, false, false, math.Inf(1), false}}
 	inflowEnd := 0.0
 	for len(stack) > 0 {
 		cur := stack[len(stack)-1]
@@ -470,7 +482,7 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 			// The lines of this container were cut apart already: the strip
 			// may be cut anywhere inside it, at the ends of its columns.
 			if f.H > 0 && !cur.abs {
-				fr.rooms = append(fr.rooms, room{y0, y0 + f.H, cur.avoid, false, false, false})
+				fr.rooms = append(fr.rooms, room{y0, y0 + f.H, cur.avoid, false, false, false, false})
 			}
 			continue
 		}
@@ -481,6 +493,14 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 				lines = append(lines, c)
 			case isInFlowBlock(c):
 				blocks = append(blocks, c)
+			}
+		}
+		if kind == FragmentColumns && !cur.abs && !fr.hangs && f != root && f.H > 0 && f.Box != nil && f.Box.Style.OverflowY == OverflowVisible {
+			for _, c := range blocks {
+				if c.Y+c.H > f.H+fragEps {
+					fr.hangs = true
+					break
+				}
 			}
 		}
 		if kind == FragmentColumns && !cur.abs && f != root && f.H > 0 && isAvoidInside(f, kind) && !f.Box.OutOfFlow {
@@ -638,6 +658,9 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 			blocks = sorted
 		}
 		units := blockUnits(blocks, kind, isTrackContainer(f), flexRowOf(f), kind == FragmentColumns && (isColumnFlex(f) || f.Box != nil && f.Box.Style.Display == DisplayTableRow), f.Box != nil && f.Box.Style.IsGridContainer())
+		if kind == FragmentColumns && !cur.abs && len(blocks) > 1 && flexRowOf(f) != nil {
+			fr.flexLines = true
+		}
 		if fx := flexRowOf(f); fx != nil && kind == FragmentPages && !cur.abs {
 			for _, u := range units {
 				if len(u.frags) > 1 {
@@ -660,7 +683,7 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 				// The gap itself may be cut anywhere: what is left of it in the
 				// next fragmentainer is dropped with the break.
 				if y0+b0.Y > y0+f.padT+fragEps {
-					fr.rooms = append(fr.rooms, room{y0 + f.padT, y0 + b0.Y, cur.avoid, false, false, false})
+					fr.rooms = append(fr.rooms, room{y0 + f.padT, y0 + b0.Y, cur.avoid, false, false, false, false})
 				}
 			}
 		}
@@ -733,7 +756,7 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 				// container are not dropped at a break: what the page has no
 				// room for starts the next one (CSS Flexbox 1 section 12;
 				// observed in browsers).
-				fr.rooms = append(fr.rooms, room{p.End, p.Start, cur.avoid, false, false, false})
+				fr.rooms = append(fr.rooms, room{p.End, p.Start, cur.avoid, false, false, false, false})
 			}
 		}
 		// Room below the last child (class C) and empty boxes.
@@ -747,7 +770,7 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 				lo, hi = lo+bt, hi-bb
 			}
 			if hi > lo {
-				fr.rooms = append(fr.rooms, room{lo, hi, cur.avoid, false, hi > cur.end+fragEps, f.Box.Style.Height.Kind == LengthAuto})
+				fr.rooms = append(fr.rooms, room{lo, hi, cur.avoid, false, hi > cur.end+fragEps, f.Box.Style.Height.Kind == LengthAuto, cur.row})
 			}
 		} else {
 			bottom := math.Inf(-1)
@@ -786,7 +809,7 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 					}
 				}
 				if hi > y0+bottom {
-					fr.rooms = append(fr.rooms, room{y0 + bottom, hi, cur.avoid, false, false, false})
+					fr.rooms = append(fr.rooms, room{y0 + bottom, hi, cur.avoid, false, false, false, false})
 				}
 			}
 		}
@@ -799,7 +822,7 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 				top = math.Min(top, c.Y-math.Max(0, boxMargin(c, f.W, EdgeTop)))
 			}
 			if lo := y0 + f.padT; y0+top > lo+fragEps {
-				fr.rooms = append(fr.rooms, room{lo, y0 + top, cur.avoid, true, false, false})
+				fr.rooms = append(fr.rooms, room{lo, y0 + top, cur.avoid, true, false, false, false})
 			}
 		}
 		lineAvoid := rowLineAvoid(f, blocks, kind)
@@ -809,7 +832,7 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 			if f != root && f.Box != nil && setBlockSize(f) {
 				end = math.Min(end, y0+f.H)
 			}
-			stack = append(stack, frame{c, y0 + c.Y, cur.avoid || isAvoidInside(c, kind) || lineAvoid != nil && lineAvoid[i], cur.depth + 1, cur.abs, cur.sized || f != root && f.Box != nil && setBlockSize(f), end})
+			stack = append(stack, frame{c, y0 + c.Y, cur.avoid || isAvoidInside(c, kind) || lineAvoid != nil && lineAvoid[i], cur.depth + 1, cur.abs, cur.sized || f != root && f.Box != nil && setBlockSize(f), end, cur.row || flexRowOf(f) != nil})
 		}
 		if kind == FragmentPages {
 			// An absolutely positioned box is fragmented along with the pages
@@ -818,7 +841,7 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 			// context; CSS Fragmentation 3 section 3).
 			for i := len(f.Children) - 1; i >= 0; i-- {
 				if c := f.Children[i]; c.Kind == FragBox && c.Box != nil && c.Box.Style.Position == PositionAbsolute && !hoisted[c] {
-					stack = append(stack, frame{c, y0 + c.Y, isAvoidInside(c, kind), cur.depth + 1, true, true, math.Inf(1)})
+					stack = append(stack, frame{c, y0 + c.Y, isAvoidInside(c, kind), cur.depth + 1, true, true, math.Inf(1), false})
 				}
 			}
 		}
@@ -902,8 +925,32 @@ func (fr *Fragmenter) SliceConsumed(size func(i int) float64, maxN int) ([]Cut, 
 	start := 0.0
 	shifts := 0
 	cursor := cur.firstCursor(0)
+	rebuild := func(nr *Fragment) {
+		nf := collectBreaks(nr, cur.kind, cur.maxDepth, nil, WritingModeHorizontalTb, nil)
+		nf.parSkip = cur.parSkip
+		nf.collectFloats(nr, cur.maxDepth)
+		nf.length, nf.trail, nf.balanced = math.Max(nr.H, flowReach(nr, cur.maxDepth)), cur.trail, cur.balanced
+		cur, root = nf, nr
+	}
 	for i := 0; ; i++ {
 		h := size(i)
+		if cur.flexLines && cur.kind == FragmentColumns && root != nil && !math.IsInf(h, 1) {
+			// The items of a flex line break each at their own place, with
+			// the same cut in all of them (CSS Flexbox 1 section 12).
+			limit := start + math.Max(h, 1)
+			for n := 0; n < 4 && shifts < maxConsumedShifts; n++ {
+				hit, ok := findFlexLine(root, limit, cur.maxDepth)
+				if !ok {
+					break
+				}
+				nr, ok := alignFlexLine(root, hit, start, limit, cur.maxDepth)
+				if !ok {
+					break
+				}
+				shifts++
+				rebuild(nr)
+			}
+		}
 		cut, next, done, c := cur.nextFrom(start, h, i >= maxN-1, cursor)
 		cursor = c
 		cuts = append(cuts, cut)
@@ -916,7 +963,11 @@ func (fr *Fragmenter) SliceConsumed(size func(i int) float64, maxN int) ([]Cut, 
 				if cut.Head+cut.Foot > fragEps && d <= fragEps {
 					d, stop = cut.Head+cut.Foot, true
 				}
-				if nr, ok := consumedShift(root, cut.End, d, cur.maxDepth, stop); ok {
+				nr, ok := consumedShift(root, cut.End, d, cur.maxDepth, stop)
+				if !ok && cur.hangs && !stop {
+					nr, ok = hangingShift(root, cut.End, d, cur.maxDepth)
+				}
+				if ok {
 					shifts++
 					nf := collectBreaks(nr, cur.kind, cur.maxDepth, nil, WritingModeHorizontalTb, nil)
 					nf.parSkip = cur.parSkip
@@ -1146,6 +1197,89 @@ func consumedShift(root *Fragment, y, d float64, maxDepth int, stopTable bool) (
 		cur.Children = kids
 		cur = nc
 	}
+	return newRoot, true
+}
+
+// hangingShift is consumedShift for a box with a set block size that hangs
+// out below its parent: a break above the box's end leaves d of the
+// fragmentainer unused, and the box, which fills the fragmentainer it is cut
+// in, has that much less left for the next one. Nothing around it moves,
+// because its parent does not hold it (CSS Fragmentation 3 section 4.4).
+func hangingShift(root *Fragment, y, d float64, maxDepth int) (*Fragment, bool) {
+	type step struct {
+		f   *Fragment
+		idx int
+	}
+	var path []step
+	f, top := root, 0.0
+	for depth := 0; depth < maxDepth; depth++ {
+		next := -1
+		for i, c := range f.Children {
+			if c.Kind != FragBox || c.Box == nil || c.Box.OutOfFlow {
+				continue
+			}
+			ct := top + c.Y
+			if ct >= y-fragEps || ct+subtreeReach(c, maxDepth-depth) <= y+fragEps {
+				continue
+			}
+			if ct+c.H > y+fragEps && f != root && top+f.H <= y+fragEps && setBlockSize(c) && !isMonolithicIn(c, FragmentColumns) && !c.Box.Style.BoxDecorationClone {
+				// c holds y but its parent ended above it.
+				room := ct + c.H - y
+				if room < d {
+					d = room
+				}
+				parents := make([]*Fragment, len(path))
+				idxs := make([]int, len(path))
+				for k, st := range path {
+					parents[k], idxs[k] = st.f, st.idx
+				}
+				return copyHanging(root, parents, idxs, i, d)
+			}
+			next = i
+			break
+		}
+		if next < 0 {
+			break
+		}
+		path = append(path, step{f, next})
+		top += f.Children[next].Y
+		f = f.Children[next]
+	}
+	return nil, false
+}
+
+// copyHanging copies the path from root through parents (taking child idxs)
+// down to the last parent, and shortens that box's child i by d.
+func copyHanging(root *Fragment, parents []*Fragment, idxs []int, i int, d float64) (*Fragment, bool) {
+	if d <= fragEps {
+		return nil, false
+	}
+	newRoot := new(Fragment)
+	*newRoot = *root
+	root.shared = true
+	cur := newRoot
+	for k := range parents {
+		kids := make([]*Fragment, len(cur.Children))
+		copy(kids, cur.Children)
+		old := kids[idxs[k]]
+		nc := new(Fragment)
+		*nc = *old
+		old.shared = true
+		kids[idxs[k]] = nc
+		cur.Children = kids
+		cur = nc
+	}
+	kids := make([]*Fragment, len(cur.Children))
+	copy(kids, cur.Children)
+	old := kids[i]
+	nc := new(Fragment)
+	*nc = *old
+	old.shared = true
+	nc.H -= d
+	nc.contH = math.Max(0, nc.contH-d)
+	nc.fillCut = true
+	kids[i] = nc
+	cur.Children = kids
 	return newRoot, true
 }
 
@@ -2050,6 +2184,7 @@ func (fr *Fragmenter) roomAt(y, start float64) (bool, BreakLevel) {
 	found, level := false, BreakLevelAvoid
 	allAuto := true
 	overFound, overLevel := false, BreakLevelAvoid
+	sawAvoid := false
 	for ; k >= 0 && fr.reach[k] > y+fragEps; k-- {
 		r := fr.rooms[k]
 		if y > r.lo+fragEps && (y < r.hi-fragEps || r.closed && y < r.hi+fragEps) && y > start+fragEps {
@@ -2062,8 +2197,11 @@ func (fr *Fragmenter) roomAt(y, start float64) (bool, BreakLevel) {
 			}
 			found = true
 			allAuto = allAuto && r.auto
-			if !r.avoid {
+			if !r.avoid && !sawAvoid {
 				level = 0
+			}
+			if r.avoid && r.row {
+				sawAvoid, level = true, BreakLevelAvoid
 			}
 		}
 	}
@@ -2339,6 +2477,8 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 			}
 		}
 		cb := ct + c.H
+		if c.Kind == FragBox && c.Box != nil && absLike(c.Box.Style) {
+		}
 		if carry.cols != nil && c.Kind == FragBox && c.Box != nil && absLike(c.Box.Style) && depth < maxDepth && (c.H > 0 || carry.cols.hasAbs(c, maxDepth-depth)) {
 			// An absolutely positioned box keeps its offset from the
 			// containing block in the column space, so it lands in the
@@ -2385,6 +2525,10 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 			g.Y, g.H, g.contH, g.padT = math.Max(math.Min(ct, hi), lo)-cloneTop+acc, 0, 0, 0
 			g.settleRel()
 			g.Resumed, g.Continued, g.ghost = true, false, true
+			// A box with no piece in this column clips nothing here: its
+			// positioned descendants reach the column through the column
+			// space, not through the box.
+			g.clipX, g.clipY = false, false
 			g.Children, _ = sliceChildrenGrow(c, ct, lo, hi, fill, maxDepth, depth+1, kind, ends, carry)
 			if len(g.Children) > 0 {
 				for _, k := range g.Children {
@@ -2470,7 +2614,7 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 		p.settleRel()
 		p.H = pb - pt
 		p.Continued = cb > hi+fragEps || c.cutPre && c.Continued
-		if p.Continued && !(kind == FragmentPages && isTableSection(c)) {
+		if (p.Continued || c.fillCut && cb <= hi+fragEps) && !(kind == FragmentPages && isTableSection(c)) {
 			// A piece that carries on fills the rest of its fragmentainer.
 			p.H = math.Max(fill-pt, p.H)
 		}
@@ -2901,13 +3045,22 @@ func absSpan(c *Fragment, parentH, top float64, cs *colSpace, inAbs bool) (at, e
 	st := c.Box.Style
 	anchoredBottom := st.Inset[EdgeTop].Kind == LengthAuto && st.Inset[EdgeBottom].Kind != LengthAuto
 	if !anchoredBottom && st.Inset[EdgeTop].Kind == LengthAuto && st.Inset[EdgeBottom].Kind == LengthAuto {
-		// The static position inside a flex container whose alignment puts
-		// the box at the container's end follows that end, not the start
-		// (CSS Flexbox 1 section 4.1), so it keeps its distance from where the
-		// container ends in the column space.
-		if p := c.parent; p != nil && p.Box != nil && p.Box.Style.IsFlexContainer() {
+		// The static position inside a flex or grid container whose alignment
+		// puts the box at the container's end follows that end, not the start
+		// (CSS Flexbox 1 section 4.1; CSS Grid 2 section 9), so it keeps its
+		// distance from where the container ends in the column space.
+		if p := c.parent; p != nil && p.Box != nil && (p.Box.Style.IsFlexContainer() || p.Box.Style.IsGridContainer()) {
 			contEnd := parentH - math.Max(0, p.H-p.padT-p.contH)
 			anchoredBottom = c.Y > p.padT+fragEps && math.Abs(c.Y+c.H-contEnd) < fragEps
+		}
+	}
+	if !anchoredBottom && !inAbs {
+		if p := c.parent; p != nil && p.Box != nil && p.Box.Style.IsGridContainer() && (st.Grid.RowStart.Kind != GridLineAuto || st.Grid.RowEnd.Kind != GridLineAuto) {
+			// A box placed in a grid area has the area for its containing
+			// block, which breaks with the rows: its offset from the area
+			// is kept below wherever the breaks put the area (CSS Grid 2
+			// section 9; CSS Fragmentation 3 section 5.1).
+			at = cs.at(top + c.Y)
 		}
 	}
 	if anchoredBottom {
