@@ -584,9 +584,10 @@ func fixBorderImageOrder(st *Style, cs *onehtml.ComputedStyle, styles *onehtml.S
 	}
 	decls := declaredWhere(styles, n, func(name string) bool { return hasPrefix(name, "border-image") })
 	for _, d := range decls {
-		if indexOf(d.value, "var(") >= 0 {
-			// The cascade has substituted these; the written text cannot be
-			// read again.
+		if indexOf(d.value, "var(") >= 0 || cssWideKeyword(d.value) {
+			// The cascade has substituted these, or resolved a CSS-wide
+			// keyword against the parent; the written text cannot be read
+			// again.
 			return
 		}
 	}
@@ -646,4 +647,14 @@ func fixBorderImageOrder(st *Style, cs *onehtml.ComputedStyle, styles *onehtml.S
 		return
 	}
 	st.Paint.BorderImage = b
+}
+
+// cssWideKeyword reports whether a declared value is one of the CSS-wide
+// keywords (CSS Cascade 5 section 7.3).
+func cssWideKeyword(v string) bool {
+	switch asciiLower(trimSpace(v)) {
+	case "inherit", "initial", "unset", "revert", "revert-layer":
+		return true
+	}
+	return false
 }

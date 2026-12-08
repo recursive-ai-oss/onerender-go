@@ -214,3 +214,19 @@ func TestClipPathMarginBoxGrowsRadii(t *testing.T) {
 		t.Errorf("clip %v radii %v, want a 100 px box with 50 px radii", it.Rect, it.Radii)
 	}
 }
+
+// A CSS-wide keyword on a border-image longhand takes the parent's value; the
+// replay of declarations in source order must not read it as a length.
+func TestBorderImageOutsetInherit(t *testing.T) {
+	p := newTestPage(t, `<style>
+#o{border-image-outset:5px;padding:10px}
+#c{border:10px solid;border-image:`+png3+` 2}
+</style><div id=o><div id=c style="border-image-outset:inherit"></div></div>`, 800, 600)
+	b := p.tree.Style(byIDNoFail(p, "c")).Paint.BorderImage
+	if b == nil {
+		t.Fatal("no border image")
+	}
+	if b.Outset[0].Kind != LengthPx || b.Outset[0].Px != 5 {
+		t.Errorf("inherited outset %+v, want 5px", b.Outset[0])
+	}
+}
