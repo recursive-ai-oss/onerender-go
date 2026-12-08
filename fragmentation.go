@@ -218,12 +218,7 @@ func isMonolithicIn(f *Fragment, kind FragmentationKind) bool {
 	// A box with size containment lays out as if empty, so its pieces cannot
 	// be told apart across a break (observed in browsers; CSS Containment 2
 	// section 3.1).
-	if st.Contain&ContainSize == 0 {
-		return false
-	}
-	// A flex item keeps its block size across a break as an empty box does;
-	// elsewhere the box stays whole (observed in browsers).
-	return f.parent == nil || f.parent.Box == nil || !f.parent.Box.Style.IsFlexContainer()
+	return st.Contain&ContainSize != 0
 }
 
 // blocksInOrder reports whether fragments are in top-to-bottom order.
@@ -763,7 +758,7 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 			}
 			p.abs = cur.abs
 			fr.points = append(fr.points, p)
-			if p.Start > p.End+fragEps && !p.Forced && isColumnFlex(f) {
+			if kind == FragmentPages && p.Start > p.End+fragEps && !p.Forced && isColumnFlex(f) {
 				// The gap and margins between the items of a column flex
 				// container are not dropped at a break: what the page has no
 				// room for starts the next one (CSS Flexbox 1 section 12;
@@ -1958,9 +1953,6 @@ func (fr *Fragmenter) nextRaw(start, h float64, last bool, from int) (cut Cut, n
 		limit := start + h
 		// First point that makes progress, and last one that fits.
 		lo := sort.Search(n, func(k int) bool { return fr.points[k].Start > start+fragEps })
-		// A break whose gap was already passed (the fragmentainer began inside
-		// it) is behind the start, whatever lies after the gap.
-		lo = max(lo, sort.Search(n, func(k int) bool { return fr.points[k].End >= start-fragEps }))
 		if from >= 0 && from < lo && from < n && fr.points[from].End >= start-fragEps {
 			lo = from
 		}
