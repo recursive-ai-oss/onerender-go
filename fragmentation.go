@@ -645,6 +645,25 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 				}
 			}
 		}
+		if len(blocks) > 0 && f != root && !cur.abs {
+			// Clearance leaves a gap above the first in-flow child that a
+			// float fills: the end of the float is a class C break point
+			// there, between the floats and the box that clears them (CSS
+			// Fragmentation 3 section 4.1).
+			if b0 := blocks[0]; b0.Box != nil && b0.Box.Style.Clear != ClearNone && !b0.Box.OutOfFlow &&
+				b0.Y > f.padT+math.Max(0, boxMargin(b0, f.W, EdgeTop))+fragEps {
+				p := BreakPoint{End: y0 + b0.Y, Start: y0 + b0.Y, abs: cur.abs}
+				if cur.avoid || isAvoidBreak(unitEdgeValue([]*Fragment{b0}, true, kind, wm), kind) {
+					p.Level = BreakLevelAvoid
+				}
+				fr.points = append(fr.points, p)
+				// The gap itself may be cut anywhere: what is left of it in the
+				// next fragmentainer is dropped with the break.
+				if y0+b0.Y > y0+f.padT+fragEps {
+					fr.rooms = append(fr.rooms, room{y0 + f.padT, y0 + b0.Y, cur.avoid, false, false, false})
+				}
+			}
+		}
 		for k := 1; k < len(units); k++ {
 			a, b := units[k-1], units[k]
 			// What hangs below a box of a set height is overflow, a poor place
@@ -1663,7 +1682,9 @@ func (fr *Fragmenter) pushFloat(cut Cut, next, start, limit float64) (Cut, float
 	reach := math.Max(cut.End, next)
 	for ; i < len(fr.floats) && fr.floats[i].top < reach-fragEps; i++ {
 		f := fr.floats[i]
-		if f.bottom > limit+fragEps && f.top < limit-fragEps {
+		if f.bottom > limit+fragEps && f.top < limit-fragEps && f.bottom-f.top <= limit-start+fragEps {
+			// A float taller than the fragmentainer would not fit the next one
+			// either, so it breaks where it stands instead.
 			cut.End, cut.Pushed, cut.Forced, cut.Overflow = f.top, true, false, false
 			return cut, f.top
 		}
