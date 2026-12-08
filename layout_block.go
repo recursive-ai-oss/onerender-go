@@ -102,6 +102,9 @@ func (c *layoutCtx) layoutBlock(b *Box, in flowIn) blockOut {
 		return c.layoutBlockBox(b, in)
 	}
 	ox, oy := b.Style.OverflowX, b.Style.OverflowY
+	if c.sizeContainedListbox(b) {
+		ox, oy = OverflowClip, OverflowClip
+	}
 	forced, auto := forcedBars(ox, oy)
 	if (forced == barSet{}) && (auto == barSet{}) {
 		b.bars = barSet{}
@@ -386,6 +389,12 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 	ovx, ovy := st.OverflowX, st.OverflowY
 	if b.ovProp {
 		ovx, ovy = OverflowVisible, OverflowVisible
+	}
+	if c.sizeContainedListbox(b) {
+		// A listbox with size containment is sized and scrolls as if it had
+		// no options (CSS Containment 2 section 3.1), so its options are
+		// clipped and give it no scrollbars.
+		ovx, ovy = OverflowClip, OverflowClip
 	}
 	if st.Contain&ContainPaint != 0 {
 		// CSS Containment 2 section 3.3: the contents of a box with paint
@@ -1376,9 +1385,35 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 		// fixed boxes, which may be this one, and is placed in the next
 		// round (CSS Positioned Layout 3 section 3.2).
 		top := len(c.pend) - 1
+		// A positioned root is the containing block of its absolutely
+		// positioned descendants through its padding box, not the initial
+		// containing block; fixed boxes keep the viewport (CSS 2.2 section
+		// 10.1).
+		padCB := Rect{e.bl + room.l, e.bt, math.Max(0, bw-e.bl-e.br-room.l-room.r), math.Max(0, bh-e.bt-e.bb-room.bottom)}
+		// The root's own style is forced static for painting, so the
+		// declared position is read from the tree.
+		rootPadded := false
+		if isRoot {
+			if rs := c.p.tree.nodes[b.Node].style; rs != nil {
+				rootPadded = rs.Position != PositionStatic && !isFixedContainingBlock(rs)
+			}
+		}
 		for len(c.pend[top]) > 0 {
 			list := c.pend[top]
 			c.pend[top] = nil
+			if rootPadded {
+				var abs, fix []pendingPos
+				for _, pd := range list {
+					if pd.fixed {
+						fix = append(fix, pd)
+					} else {
+						abs = append(abs, pd)
+					}
+				}
+				c.resolveAbs(abs, b, boxFrag, padCB)
+				c.resolveAbs(fix, b, boxFrag, cb)
+				continue
+			}
 			c.resolveAbs(list, b, boxFrag, cb)
 		}
 		c.pend = c.pend[:top]
@@ -2352,4 +2387,14 @@ func hasPositionedKids(b *Box) bool {
 		}
 	}
 	return false
+}
+
+// sizeContainedListbox reports whether b is a listbox select under size
+// containment.
+func (c *layoutCtx) sizeContainedListbox(b *Box) bool {
+	if b.Style.Contain&ContainSize == 0 || b.Node == NoNode {
+		return false
+	}
+	cc := c.p.control(b.Node)
+	return cc != nil && cc.kind == ckSelectList
 }
