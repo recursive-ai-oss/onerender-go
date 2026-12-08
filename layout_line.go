@@ -126,8 +126,10 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 	trimSp := zeroI(&ls.trimSp, len(A)) // spaces trimmed from the end of a text atom
 	for k := len(A) - 1; k >= 0; k-- {
 		at := &A[k]
-		if at.kind == aText && pa.items[at.item].wbr {
-			// A <wbr> is not content: spaces before it still end the line.
+		if at.kind == aText && (pa.items[at.item].wbr || at.ell) {
+			// A <wbr> is not content: spaces before it still end the line. The
+			// block overflow ellipsis is not text the line trims either: what
+			// precedes it ends the line, so a soft hyphen there shows.
 			continue
 		}
 		if at.kind == aText {
@@ -208,6 +210,12 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 	free := availW - used
 	align := st.TextAlign
 	lastLine := end >= len(pa.atoms) || forced
+	if lastLine && endsWithEllipsis(A) {
+		// A line the block overflow ellipsis ends is not the last line of
+		// its paragraph: what follows is only hidden, so it justifies
+		// (CSS Overflow 4 section 4.2).
+		lastLine = false
+	}
 	if lastLine {
 		switch st.TextAlignLast {
 		case TextAlignAuto:
@@ -1083,8 +1091,10 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 			f.Kind, f.Node, f.Box = FragInline, it.box.Node, it.box
 			tm := c.metricsFor(it.st)
 			pOff := 0.0
-			if it.parent >= 0 {
-				pOff = pieces[it.parent].off
+			// A line a clamp cuts can leave out the opening of the box the
+			// break sits in.
+			if pc := pieces[it.parent]; it.parent >= 0 && pc != nil {
+				pOff = pc.off
 			}
 			f.absX = xs[k]
 			f.absY = baseY + pOff - tm.ascent
@@ -1095,11 +1105,6 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 				pendingFloats = append(pendingFloats, k)
 			}
 		case aAbs:
-			pOff := 0.0
-			if it.parent >= 0 {
-				pOff = pieces[it.parent].off
-			}
-			_ = pOff
 			fx := it.box.Style.Position == PositionFixed
 			ax := xs[k]
 			blockRTL := a.level&1 == 1
@@ -1593,4 +1598,15 @@ func (c *layoutCtx) emphasisUnder(st *Style) bool {
 		return !st.Emph.Under
 	}
 	return st.Emph.Under
+}
+
+// endsWithEllipsis tells whether the block overflow ellipsis stands among the
+// atoms of a line.
+func endsWithEllipsis(A []atom) bool {
+	for k := len(A) - 1; k >= 0; k-- {
+		if A[k].ell {
+			return true
+		}
+	}
+	return false
 }
