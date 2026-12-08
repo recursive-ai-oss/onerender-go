@@ -405,7 +405,7 @@ func fixTabSizeExCh(st *Style, styles *onehtml.Styles, cs *onehtml.ComputedStyle
 // element's font, since the cascade turns them into px from its own estimate
 // (CSS Values 4 section 6.1.1).
 func fixBackgroundExCh(st *Style, cs *onehtml.ComputedStyle, styles *onehtml.Styles, n onehtml.Node, u unitCtx, dpr float64) {
-	names := [...]string{"background-size", "background-position-x", "background-position-y"}
+	names := [...]string{"background-size", "background-position-x", "background-position-y", "background-image"}
 	var vals [len(names)]string
 	found := false
 	var texts [len(names)]string
@@ -423,10 +423,11 @@ func fixBackgroundExCh(st *Style, cs *onehtml.ComputedStyle, styles *onehtml.Sty
 		}
 	}
 	for i, name := range names {
-		if has[i] && (hasExChUnit(texts[i]) || posCalc && name != "background-size") {
+		img := name == "background-image"
+		if has[i] && (hasExChUnit(texts[i]) || posCalc && name != "background-size" && !img) {
 			vals[i] = texts[i]
 		}
-		if hasExChUnit(vals[i]) || posCalc && i > 0 {
+		if hasExChUnit(vals[i]) || posCalc && i > 0 && !img {
 			found = true
 		}
 	}

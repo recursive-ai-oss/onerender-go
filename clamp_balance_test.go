@@ -47,3 +47,57 @@ func TestLineClampClipsFloatsAtContentEdge(t *testing.T) {
 		t.Fatal("no clip around the floats")
 	}
 }
+
+// The end padding follows the margin edge of the last block, so a negative
+// end margin that pulls it inside the border box makes no scrollbar.
+func TestScrollNegativeEndMarginNoOverflow(t *testing.T) {
+	p := newTestPage(t, `<body style="margin:0"><div id=s style="width:100px;height:100px;box-sizing:border-box;overflow:auto;padding-bottom:10px"><div style="height:100px;margin-bottom:-10px;background:green"></div></div>`, 400, 400)
+	m, ok := p.ScrollMetrics(byID(t, p, "s"))
+	if !ok || m.VerticalBar || m.ScrollHeight != m.ClientHeight {
+		t.Errorf("metrics %+v, want no overflow", m)
+	}
+}
+
+// A box that is visibility: hidden draws no scrollbars, but its visible
+// content still shows.
+func TestHiddenScrollerDrawsNoScrollbars(t *testing.T) {
+	_, l := paintPage(t, `<body style="margin:0"><div style="overflow:scroll;width:100px;height:100px;visibility:hidden"><div style="width:1000px;height:1000px;background:green;visibility:visible"></div></div>`)
+	var rects int
+	for i := 0; i < l.Len(); i++ {
+		if l.Item(i).Kind == ItemFillRect {
+			rects++
+		}
+	}
+	if rects != 1 {
+		t.Errorf("%d filled rects, want only the content's", rects)
+	}
+}
+
+// continue: discard on a multi-column container drops the content that would
+// make overflow columns.
+func TestContinueDiscardDropsOverflowColumns(t *testing.T) {
+	p := newTestPage(t, `<body style="margin:0"><div id=m style="columns:3;gap:0;width:300px;height:40px;font:20px/20px Liberation Sans;continue:discard">a<br>b<br>c<br>d<br>e<br>f<br>g<br>h</div>`, 400, 400)
+	n := 0
+	stack := []*Fragment{p.Root()}
+	for len(stack) > 0 {
+		f := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if f.Kind == FragColumn {
+			n++
+			continue
+		}
+		stack = append(stack, f.Children...)
+	}
+	if n != 3 {
+		t.Errorf("%d columns, want 3", n)
+	}
+}
+
+// A colour stop measured in lh uses the element's own line height.
+func TestGradientStopInLineHeightUnits(t *testing.T) {
+	p := newTestPage(t, `<body style="margin:0"><div id=c style="width:100px;height:25px;font:25px Ahem;background:linear-gradient(to top, green 0, green 1lh, red 1lh)"></div>`, 400, 400)
+	g := p.tree.nodes[byID(t, p, "c")].style.Paint.Layers[0].Image.Gradient
+	if g == nil || len(g.Stops) != 3 || g.Stops[1].Pos.Px != 25 || g.Stops[2].Pos.Px != 25 {
+		t.Errorf("gradient stops %+v, want both inner stops at 25px", g)
+	}
+}

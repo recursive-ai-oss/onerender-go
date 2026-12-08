@@ -426,7 +426,13 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 		return math.Ceil(v/period-1e-9) * period
 	}
 	spannerSeen, contentSeen := false, false
+	// discarded is set once a row of a continue: discard container has
+	// overflowed its columns; nothing after that point is shown.
+	discarded := false
 	for i, r := range rows {
+		if discarded {
+			break
+		}
 		// firstH is the room a row that starts below a spanner has left of the
 		// column height; the rows after it have the full height.
 		firstH := 0.0
@@ -872,7 +878,27 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 			}
 			res.hasBase, res.base1 = true, mapBase(root.lastBase)
 		}
+		if st.Continue == ContinueDiscard && !definite && !breakRows && !wrapRows && len(cuts) > g.n && len(rowH) > 0 {
+			// Without a height of its own the container ends where the columns
+			// that stay do, not where the discarded content would have gone.
+			kept := 0.0
+			for k := 0; k < g.n; k++ {
+				for _, pc := range pieces[k] {
+					kept = math.Max(kept, pc.Y+pc.H)
+				}
+			}
+			if last := len(rowH) - 1; kept > 0 && kept < rowH[last] {
+				rowH[last] = kept
+			}
+		}
 		for k := range cuts {
+			if st.Continue == ContinueDiscard && !breakRows && !wrapRows && k >= g.n {
+				// Content that would make overflow columns is discarded, and so
+				// is everything after it (CSS Overflow 4 section 5.3: continue:
+				// discard).
+				discarded = true
+				break
+			}
 			ch := heightOf(k)
 			col := &Fragment{Kind: FragColumn, Box: b, Node: NoNode, W: g.w, H: ch}
 			col.Children = pieces[k]
