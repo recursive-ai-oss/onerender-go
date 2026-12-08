@@ -55,6 +55,12 @@ type frameMark struct {
 }
 
 func (p *Page) markFrame() frameMark {
+	p.childChange = ChangeNone
+	return p.snapFrame()
+}
+
+// snapFrame reads the marks without forgetting what nested documents changed.
+func (p *Page) snapFrame() frameMark {
 	m := frameMark{layouts: p.layouts, scrollGen: p.scrollGen}
 	if p.forms != nil && p.forms.in != nil {
 		in := p.forms.in
@@ -77,10 +83,20 @@ func (p *Page) layoutPending() bool {
 
 // changeSince reports what a call did since m was taken. It does no layout.
 func (p *Page) changeSince(m frameMark) Change {
+	c := p.changeSelf(m)
+	if p.childChange > c {
+		// A nested document changed what shows inside the frame: the display
+		// list of this page holds it, so it needs a paint.
+		c = p.childChange
+	}
+	return c
+}
+
+func (p *Page) changeSelf(m frameMark) Change {
 	if p.layouts != m.layouts || p.layoutPending() {
 		return ChangeRelayout
 	}
-	n := p.markFrame()
+	n := p.snapFrame()
 	n.now = m.now
 	if n != m {
 		return ChangeRepaint

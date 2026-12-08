@@ -95,6 +95,10 @@ func (p *Page) InsertText(s string) Change {
 }
 
 func (p *Page) insertText(s string) {
+	if c := p.focusedFrame(); c != nil {
+		p.routeToChild(c, func() { c.insertText(s) })
+		return
+	}
 	id := p.in().focus
 	c := p.control(id)
 	if !p.editable(c, id) {
@@ -606,6 +610,10 @@ func (p *Page) CompositionUpdate(text string, caret int) Change {
 }
 
 func (p *Page) compositionUpdate(text string, caret int) {
+	if c := p.focusedFrame(); c != nil {
+		p.routeToChild(c, func() { c.compositionUpdate(text, caret) })
+		return
+	}
 	id := p.in().focus
 	c := p.control(id)
 	if !p.editable(c, id) {
@@ -640,6 +648,10 @@ func (p *Page) CompositionCommit(text string) Change {
 }
 
 func (p *Page) compositionCommit(text string) {
+	if c := p.focusedFrame(); c != nil {
+		p.routeToChild(c, func() { c.compositionCommit(text) })
+		return
+	}
 	id := p.in().focus
 	c := p.control(id)
 	if c == nil || c.comp == nil {

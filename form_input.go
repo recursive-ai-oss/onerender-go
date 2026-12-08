@@ -22,13 +22,16 @@ func (m *memClipboard) WriteText(s string) { m.s = s }
 // interaction is the page's live interaction state: focus, hover, the
 // pointer, the open drop-down and the clock.
 type interaction struct {
-	focus         NodeID
-	focusKeyboard bool // focus-visible by the way the element got focus
-	hover, active NodeID
-	now           float64
-	caretT        float64 // when the caret last became visible
-	lastKey       bool    // the last input was from the keyboard
-	clip          Clipboard
+	focus NodeID
+	// pframe is the frame element whose document the pointer is in, fframe the
+	// one whose document holds focus.
+	pframe, fframe NodeID
+	focusKeyboard  bool // focus-visible by the way the element got focus
+	hover, active  NodeID
+	now            float64
+	caretT         float64 // when the caret last became visible
+	lastKey        bool    // the last input was from the keyboard
+	clip           Clipboard
 	// pointer
 	buttons        int
 	downT          float64
@@ -90,6 +93,7 @@ func (p *Page) SetTime(ms float64) {
 		in.now = ms
 	}
 	p.animAdvance()
+	p.advanceFrames(in.now)
 }
 
 // Time returns the host time in ms.
@@ -110,12 +114,22 @@ func (p *Page) advance(ms float64) {
 		p.in().now += ms
 	}
 	p.animAdvance()
+	p.advanceFrames(p.in().now)
 }
 
-// Focused returns the focused element, or NoNode.
+// Focused returns the focused element, or NoNode. While focus is inside the
+// document of an iframe, object or embed, it is that frame element, as
+// document.activeElement is; the nested page's own Focused names the element
+// inside. Sequential navigation ([Page.KeyDown] with Tab) passes through the
+// focusable elements of a nested document at the frame element's place in
+// the order.
 func (p *Page) Focused() NodeID {
 	if p.forms == nil || p.forms.in == nil {
 		return NoNode
+	}
+	if f := p.forms.in.fframe; f != NoNode {
+		// The frame element stands for the focus inside its document.
+		return f
 	}
 	return p.forms.in.focus
 }
@@ -354,7 +368,11 @@ func tabIndexOf(t *Tree, id NodeID) int {
 // TabOrder returns the elements in sequential focus order (HTML Standard
 // section 6.6.3): positive tabindex values ascending, then the rest in tree
 // order; a radio button group is one stop, at its checked button.
-func (p *Page) TabOrder() []NodeID {
+func (p *Page) TabOrder() []NodeID { return p.tabOrder(false) }
+
+// tabOrder is TabOrder, with the frame elements that lead into nested
+// documents as stops when frames is set.
+func (p *Page) tabOrder(frames bool) []NodeID {
 	p.Layout()
 	t := p.tree
 	var pos, zero []NodeID
@@ -366,7 +384,7 @@ func (p *Page) TabOrder() []NodeID {
 		if !t.valid(n) {
 			continue
 		}
-		if t.nodes[n].kind == NodeElement && !t.nodes[n].synth && p.Focusable(n) {
+		if t.nodes[n].kind == NodeElement && !t.nodes[n].synth && (p.Focusable(n) || frames && p.isFrameStop(n)) {
 			ti := tabIndexOf(t, n)
 			if ti >= 0 {
 				if ti > 0 {
@@ -493,13 +511,22 @@ type FocusOptions struct {
 // controls, and on others only after a key press.
 func (p *Page) Focus(id NodeID, opt FocusOptions) bool {
 	p.refreshControls()
+	if p.tree.valid(id) && isFrameTag(p.tree.nodes[id].tag) && p.hasFrameDoc(id) && !p.Focusable(id) {
+		// Focusing a frame element focuses its document.
+		if child := p.FrameDocument(id); child != nil {
+			p.focusFrame(id, child)
+			return true
+		}
+		return false
+	}
 	if !p.Focusable(id) {
 		return false
 	}
 	in := p.in()
-	if in.focus == id {
+	if in.focus == id && in.fframe == NoNode {
 		return true
 	}
+	p.blurFrames()
 	old := in.focus
 	if old != NoNode {
 		p.blurNode(old, id)
@@ -557,6 +584,7 @@ func (p *Page) blurNode(old, next NodeID) {
 // Blur removes focus from the focused element.
 func (p *Page) Blur() {
 	in := p.in()
+	p.blurFrames()
 	if in.focus == NoNode {
 		return
 	}

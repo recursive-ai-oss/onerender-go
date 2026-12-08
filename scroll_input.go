@@ -38,6 +38,11 @@ type WheelInput struct {
 // delta, or the viewport (UI Events section 3.4; CSS Overflow 3 section 3).
 // The user scrolls only axes whose overflow is scroll or auto.
 //
+// A turn over an iframe, object or embed that shows a document goes to that
+// document: its listeners see the event (the embedder's never do) and its
+// scrollers move first. What the document cannot scroll further chains to
+// the embedder's scrollers from the frame element.
+//
 // It returns what the call changed, so a host loop can skip painting after a
 // [ChangeNone].
 func (p *Page) Wheel(in WheelInput) Change {
@@ -46,13 +51,21 @@ func (p *Page) Wheel(in WheelInput) Change {
 	return p.changeSince(m)
 }
 
-func (p *Page) wheel(in WheelInput) {
+// wheel handles a wheel turn and reports whether it was used up: a listener
+// cancelled it or a scroller moved. A frame under the pointer gets the turn
+// first; one it cannot use chains to the embedder's scrollers from the frame
+// element, with no wheel event of the embedder's own (the event belongs to the
+// document under the pointer).
+func (p *Page) wheel(in WheelInput) bool {
 	st := p.in()
-	t := p.hitElement(in.X, in.Y)
 	dx, dy := in.DX, in.DY
 	if in.Modifiers&ModShift != 0 && dx == 0 {
 		dx, dy = dy, 0 // shift turns a vertical wheel into a horizontal one
 	}
+	if handled, consumed, el := p.wheelFrames(in); handled {
+		return consumed || p.wheelChain(el, dx, dy, in.Mode)
+	}
+	t := p.hitElement(in.X, in.Y)
 	fire := func(cancelable bool) bool {
 		target := orBody(p, p.hitElement(in.X, in.Y))
 		return p.dispatchTrusted(target, "wheel", true, cancelable, func(e *Event) {
@@ -63,27 +76,30 @@ func (p *Page) wheel(in WheelInput) {
 			e.PointerType = "mouse"
 		})
 	}
-	scroll := func() {
-		// Scroll from the element under the pointer outwards.
-		for n := t; n != NoNode && p.tree.valid(n); n = p.tree.nodes[n].parent {
-			if p.wheelScroll(n, dx, dy, in.Mode) {
-				return
-			}
-		}
-		p.wheelScroll(p.tree.root, dx, dy, in.Mode)
-	}
 	if p.hasBlockingListener("wheel", p.eventPath(orBody(p, t))) {
 		// A listener that may cancel the wheel sees it before the page scrolls.
 		if fire(true) {
-			scroll()
+			return p.wheelChain(t, dx, dy, in.Mode)
 		}
-		return
+		return true
 	}
 	// Otherwise the scroll does not wait for the page: the event follows it,
 	// can no longer cancel anything, and is hit-tested at the scrolled page
 	// (observed in browsers).
-	scroll()
+	scrolled := p.wheelChain(t, dx, dy, in.Mode)
 	fire(false)
+	return scrolled
+}
+
+// wheelChain scrolls from an element outwards: the nearest ancestor scroller
+// that can still move that way, else the viewport.
+func (p *Page) wheelChain(t NodeID, dx, dy float64, mode WheelMode) bool {
+	for n := t; n != NoNode && p.tree.valid(n); n = p.tree.nodes[n].parent {
+		if p.wheelScroll(n, dx, dy, mode) {
+			return true
+		}
+	}
+	return p.wheelScroll(p.tree.root, dx, dy, mode)
 }
 
 // wheelScroll scrolls one scroller by a wheel delta when it can move that
@@ -130,6 +146,22 @@ func (p *Page) wheelScroll(id NodeID, dx, dy float64, mode WheelMode) bool {
 // element and scroll-padding on the container apply (CSS Scroll Snap 1
 // section 5).
 func (p *Page) ScrollIntoView(id NodeID) {
+	p.scrollIntoView(id, false)
+	// The frame that shows this document scrolls to show it too (CSSOM View:
+	// scrolling into view goes on through the ancestor navigables).
+	if h := p.host; h != nil && p.fdepth <= maxFrameDepth {
+		h.parent.ScrollIntoView(h.el)
+	}
+}
+
+// scrollToFragment scrolls to an element a fragment navigates to. It is a
+// scroll into view that also honours the block-axis scroll-snap-align of the
+// target, so a target that asks for the center or end of the scrollport
+// lands there even when the container does not snap (CSS Scroll Snap 1
+// section 5.1; HTML Standard section 7.4.2.3.3).
+func (p *Page) scrollToFragment(id NodeID) { p.scrollIntoView(id, true) }
+
+func (p *Page) scrollIntoView(id NodeID, honourAlign bool) {
 	p.Layout()
 	if p.tree.Kind(id) != NodeElement {
 		return
@@ -160,8 +192,8 @@ func (p *Page) ScrollIntoView(id NodeID) {
 		}
 		mt, mr, mb, ml := p.scrollEdges(id, "scroll-margin", 0)
 		pt, pr, pb, pl := p.scrollEdges(n, "scroll-padding", port.W)
-		_, _ = pr, pb
-		_, _ = mr, mb
+		_ = pr
+		_ = mr
 		// the element's margin box against the padded scrollport
 		top := er.Y - mt
 		left, right := er.X-ml, er.X+er.W+mr
@@ -169,6 +201,17 @@ func (p *Page) ScrollIntoView(id NodeID) {
 		portRight := port.X + port.W - pr
 		ox, oy := p.scrollOf(n, sd)
 		ny := oy + (top - portTop)
+		if honourAlign {
+			if v, _ := p.computedValue(id, "", "scroll-snap-align"); v != "" && v != "none" {
+				bottom := er.Y + er.H + mb
+				switch parseSnapAlign(v).y {
+				case "center":
+					ny = oy + (top+bottom)/2 - (portTop + (port.H-pt-pb)/2)
+				case "end":
+					ny = oy + bottom - (port.Y + port.H - pb)
+				}
+			}
+		}
 		nx := ox
 		switch {
 		case left >= portLeft && right <= portRight:
