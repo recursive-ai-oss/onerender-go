@@ -711,7 +711,11 @@ type Style struct {
 	// counter-set, and of list-style-image.
 	Quotes                                     string
 	CounterReset, CounterIncrement, CounterSet string
-	ListStyleImage                             string
+	// CounterResetUA is set when counter-reset comes from the default style
+	// sheet, so an ol's start and reversed attributes still apply (HTML
+	// section 15.3.8); an author's own counter-reset overrides them.
+	CounterResetUA bool
+	ListStyleImage string
 
 	// Replaced content (CSS Images 3): object-fit and object-position.
 	ObjectFit ObjectFit
