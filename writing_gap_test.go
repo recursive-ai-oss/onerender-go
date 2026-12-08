@@ -63,7 +63,7 @@ func TestEmptyChildMarginJoinsOwnWithoutTopBorder(t *testing.T) {
 // Generated content of the root element is set in the principal writing mode
 // the body gives, not in the root's own.
 func TestRootPseudoTakesPrincipalMode(t *testing.T) {
-	p := newTestPage(t, `<!DOCTYPE html><style>html{writing-mode:vertical-lr}body{writing-mode:sideways-lr;margin:0}html::after{content:"abc def ghi";font:20px Liberation Sans;display:block}</style><body></body>`, 400, 300)
+	p := newTestPage(t, `<!DOCTYPE html><style>html{writing-mode:vertical-lr}body{writing-mode:sideways-lr;margin:0}html::after{content:"abc def ghi";font:20px Liberation Sans}</style><body></body>`, 400, 300)
 	var after NodeID = NoNode
 	for c := p.tree.FirstChild(p.tree.root); c != NoNode; c = p.tree.NextSibling(c) {
 		if p.tree.nodes[c].pseudo == PseudoAfter {
@@ -75,5 +75,14 @@ func TestRootPseudoTakesPrincipalMode(t *testing.T) {
 	}
 	if m := p.tree.nodes[after].style.WritingMode; m != WritingModeSidewaysLr {
 		t.Errorf("::after writing mode %v, want sideways-lr", m)
+	}
+}
+
+// vertical-align: middle in a vertical line centres a small box half an
+// x-height above the line's central baseline, toward the line's over side.
+func TestVerticalMiddleCentralBaseline(t *testing.T) {
+	p := newTestPage(t, `<!DOCTYPE html><body style="margin:0"><div id=d style="writing-mode:vertical-lr;font:100px/3 Ahem;text-orientation:mixed">X<span id=s style="font-size:20px;vertical-align:middle">X</span></div></body>`, 400, 300)
+	if r := rectOf(t, p, "s"); !near(r.X+r.W, 200) {
+		t.Errorf("span = %v, want its right edge at 200", r)
 	}
 }

@@ -148,11 +148,14 @@ func (t *Tree) wantWithPseudos(owner NodeID, kids []NodeID) []NodeID {
 
 // propagatedForRootPseudo gives a pseudo-element of the root element the
 // principal writing mode its parent is laid out in, where the style inherited
-// the root's own: the root takes the mode of its body child, and what lies
+// the root's own: the root takes the mode of its body child, and inline content
 // beside the body is set in it as well (CSS Writing Modes 4 section 8;
 // observed in browsers). A mode the pseudo-element declared itself differs
 // from the root's and stays.
 func (t *Tree) propagatedForRootPseudo(st *Style) *Style {
+	if st.Display != DisplayInline {
+		return st // a block keeps the mode it inherited and is its own frame
+	}
 	rs := t.nodes[t.root].style
 	if rs == nil {
 		return st
