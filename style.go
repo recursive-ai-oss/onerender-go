@@ -474,7 +474,10 @@ type Style struct {
 	// style_grid.go).
 	Grid GridStyle
 
-	Color           Color
+	Color Color
+	// TextFill is the -webkit-text-fill-color, when it is not currentcolor.
+	TextFill        Color
+	HasTextFill     bool
 	BackgroundColor Color
 
 	// Font properties. FontFamily lists family names with generic keywords
@@ -608,6 +611,15 @@ type Style struct {
 	ListStylePosition ListStylePosition
 	ListStyleType     string
 	Isolation         bool
+	// RunIn marks an inline-level box with display: run-in, which merges into
+	// the block that follows it (CSS Display 3 section 5). Display holds inline.
+	RunIn bool
+	// InlineBlockItem marks an inline-block box that is also a list item
+	// (display: inline flow-root list-item): it keeps its outside marker.
+	InlineBlockItem bool
+	// BidiDeclared marks a ::marker style whose unicode-bidi a rule set, so
+	// the default isolation of markers does not replace it.
+	BidiDeclared bool
 	// SVGOverflowShown is set on an svg element whose author style says
 	// overflow: visible; without one the element clips to its viewport
 	// (SVG 2 section 8.8.2), which the cascade's sheet does not state. It is
@@ -765,6 +777,7 @@ func (s *Style) InheritFrom(p *Style) {
 	s.Visible = p.Visible
 	s.Pointer = p.Pointer
 	s.Color = p.Color
+	s.TextFill, s.HasTextFill = p.TextFill, p.HasTextFill
 	s.FontFamily = p.FontFamily
 	s.Lang = p.Lang
 	s.FontSize, s.FontWeight, s.FontStyle, s.FontStretch = p.FontSize, p.FontWeight, p.FontStyle, p.FontStretch
@@ -828,4 +841,10 @@ func ComputedFrom(cs *onehtml.ComputedStyle, dpr float64) *Style {
 		parseComputed(st, cs, dpr)
 	}
 	return st
+}
+
+// isListItem reports whether the box generates a ::marker: a list item of any
+// outer display type.
+func (s *Style) isListItem() bool {
+	return s.Display == DisplayListItem || s.Display == DisplayInlineListItem || s.InlineBlockItem && s.Display == DisplayInlineBlock
 }

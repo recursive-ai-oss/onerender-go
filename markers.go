@@ -6,13 +6,18 @@ package onerender
 // box that needs no change.
 func (p *Page) markerStyle(item *Box, mn *node) (ms *Style, outside, ok bool) {
 	ist := item.Style
-	if ist.Display != DisplayListItem && ist.Display != DisplayInlineListItem {
+	if !ist.isListItem() {
 		return nil, false, false
 	}
 	c := *mn.style
 	ms = &c
+	// ::marker isolates its text from the item's content for the bidi
+	// algorithm (CSS Lists 3 section 3.1, the user agent style sheet).
+	if ms.Bidi == UnicodeBidiNormal && !ms.BidiDeclared {
+		ms.Bidi = UnicodeBidiIsolate
+	}
 	// An inline list item has no block to hang the marker outside of.
-	outside = ist.ListStylePosition == ListStylePositionOutside && ist.Display == DisplayListItem
+	outside = ist.ListStylePosition == ListStylePositionOutside && (ist.Display == DisplayListItem || ist.InlineBlockItem)
 	content := trimSpace(c.Content)
 	typ := ist.ListStyleType
 	isImg := false

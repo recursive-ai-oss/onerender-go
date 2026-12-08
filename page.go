@@ -100,6 +100,9 @@ type Page struct {
 	ppool                *paintPool               // working memory of Paint, kept between paints
 	paras                []*para                  // paragraphs laid out, kept for their storage
 	lastGen, lastTextGen uint64                   // the tree's counters when generated content was last resolved
+	runInSeen            bool                     // some element has display: run-in
+	runInHostOf          map[NodeID]NodeID        // run-in box to the block it was merged into
+	genScanBudget        int                      // nodes the reversed-counter start scans may still visit in this generated-content pass
 	genBarrier           int                      // counters below this index are outside the style containment subtree being generated
 	lctx                 *layoutCtx               // the layout context of the last pass, kept for its storage
 	mcGen                uint64                   // counts the passes that lay columns out under hints (see mcHint)
@@ -828,11 +831,16 @@ func (p *Page) syncPseudos(id NodeID, n onehtml.Node) {
 			switch k.which {
 			case PseudoMarker:
 				ps.Collapse, ps.NoWrap = WhiteSpaceCollapsePreserve, true
-				if ost == nil || (ost.Display != DisplayListItem && ost.Display != DisplayInlineListItem) {
+				for _, d := range cs.DeclaredProperties() {
+					if d == "unicode-bidi" {
+						ps.BidiDeclared = true
+					}
+				}
+				if ost == nil || !ost.isListItem() {
 					ps = nil
 				}
 			default:
-				if c := trimSpace(ps.Content); c == "none" || c == "normal" || c == "" {
+				if c := trimSpace(ps.Content); c == "none" || c == "normal" || c == "" || contentNamesReservedCounter(c) {
 					ps = nil
 				}
 			}

@@ -115,7 +115,7 @@ func eqStyle(a, b *Style) bool {
 	if !eqGridStyle(&a.Grid, &b.Grid) {
 		return false
 	}
-	if a.Color != b.Color {
+	if a.Color != b.Color || a.TextFill != b.TextFill || a.HasTextFill != b.HasTextFill {
 		return false
 	}
 	if a.BackgroundColor != b.BackgroundColor {
@@ -347,6 +347,12 @@ func eqStyle(a, b *Style) bool {
 		return false
 	}
 	if a.ListStyleType != b.ListStyleType {
+		return false
+	}
+	if a.InlineBlockItem != b.InlineBlockItem || a.BidiDeclared != b.BidiDeclared {
+		return false
+	}
+	if a.RunIn != b.RunIn {
 		return false
 	}
 	if a.Isolation != b.Isolation {
