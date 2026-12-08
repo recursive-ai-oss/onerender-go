@@ -64,10 +64,7 @@ func (c *layoutCtx) parallelFlows(root *Fragment, h float64) {
 // wrapsColumnFlex reports whether f is a flex container whose items run
 // down the block axis in lines that wrap.
 func wrapsColumnFlex(f *Fragment) bool {
-	if !isColumnFlex(f) || f.Box.Style.Flex.Direction != FlexColumn {
-		return false
-	}
-	return f.Box.Style.Flex.Wrap == FlexWrapWrap
+	return isColumnFlex(f) && f.Box.Style.Flex.Wrap != FlexWrapNowrap
 }
 
 // cutFlexLines cuts the lines of the flex container f apart and returns a copy of it
