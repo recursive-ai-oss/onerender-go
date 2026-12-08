@@ -259,9 +259,11 @@ type paginator struct {
 	pushed []float64
 	err    error
 
-	names     map[*Box]string
-	nameFn    func(*Box) string
-	hasNames  bool
+	names    map[*Box]string
+	nameFn   func(*Box) string
+	hasNames bool
+	// oofOf remembers, per box, the outermost positioned box holding it.
+	oofOf     map[*Box]*Box
 	rootProps string
 	mbCache   map[string]mbDoc
 }
@@ -632,6 +634,15 @@ func (pg *paginator) usedPageName(b *Box) string {
 	if !pg.hasNames {
 		return ""
 	}
+	if o := pg.positionedAncestor(b); o != nil {
+		// A positioned box and what it holds are not in the page flow:
+		// they take the name of the box they sit in, whatever page values
+		// they carry (observed in browsers).
+		if o.Parent == nil {
+			return ""
+		}
+		return pg.usedPageName(o.Parent)
+	}
 	var chain []*Box
 	name := ""
 	for x := b; x != nil; x = x.Parent {
@@ -660,6 +671,34 @@ func (pg *paginator) usedPageName(b *Box) string {
 		pg.names[x] = name
 	}
 	return name
+}
+
+// positionedAncestor returns the outermost absolutely or fixed positioned box
+// with a top offset of its own (so its place does not follow the flow) that is
+// b or holds it, remembering the answer for every box on the way up.
+func (pg *paginator) positionedAncestor(b *Box) *Box {
+	if pg.oofOf == nil {
+		pg.oofOf = map[*Box]*Box{}
+	}
+	var chain []*Box
+	var found *Box
+	for x := b; x != nil; x = x.Parent {
+		if v, ok := pg.oofOf[x]; ok {
+			found = v
+			break
+		}
+		chain = append(chain, x)
+	}
+	// The chain runs from b upwards: the last positioned box in it is the
+	// outermost.
+	for i := len(chain) - 1; i >= 0; i-- {
+		x := chain[i]
+		if found == nil && x.Node != NoNode && x.Style != nil && (x.Style.Position == PositionAbsolute || x.Style.Position == PositionFixed) && !x.Style.Inset[EdgeTop].IsAuto() {
+			found = x
+		}
+		pg.oofOf[x] = found
+	}
+	return found
 }
 
 // pageNameIgnored says whether a box's own page property is left out of the

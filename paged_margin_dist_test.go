@@ -1,6 +1,9 @@
 package onerender
 
-import "testing"
+import (
+	"fmt"
+	"testing"
+)
 
 // Auto widths of margin boxes share the room by CSS Paged Media 3 section
 // 5.3.2.2: past the max-content sizes in proportion to them, between the
@@ -44,5 +47,46 @@ func TestCanvasBoxRunsAcrossPagesInVerticalMode(t *testing.T) {
 				t.Errorf("%s page %d: canvas box %v (set %v), want 600 wide starting at %v", mode, i, pb.canvasBox, pb.hasCanvasBox, -300*i)
 			}
 		}
+	}
+}
+
+// A positioned box with a top offset of its own does not take part in the
+// page flow, so the page names inside it add no pages; one that sits where
+// the flow puts it follows its names.
+func TestPageNamesInsidePositionedBoxes(t *testing.T) {
+	const body = `<div style="position:absolute;%s"><div style="page:a">a</div><div style="page:b">b</div></div>`
+	_, d := paginate(t, `<style>html,body{margin:0}@page{size:300px 200px;margin:0}</style>`+fmt.Sprintf(body, "left:0;top:0"), PagedOptions{})
+	if len(d.Pages) != 1 {
+		t.Errorf("box with offsets: %d pages, want 1", len(d.Pages))
+	}
+	_, d = paginate(t, `<style>html,body{margin:0}@page{size:300px 200px;margin:0}</style>`+fmt.Sprintf(body, ""), PagedOptions{})
+	if len(d.Pages) != 2 {
+		t.Errorf("box at its static position: %d pages, want 2", len(d.Pages))
+	}
+}
+
+func countKind(f *Fragment, k FragmentKind) int {
+	n := 0
+	stack := []*Fragment{f}
+	for len(stack) > 0 {
+		x := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if x.Kind == k {
+			n++
+		}
+		stack = append(stack, x.Children...)
+	}
+	return n
+}
+
+// A line taller than the page is not broken: the next page shows the rest of
+// it, text included (CSS Fragmentation 3 section 4.1).
+func TestTallLineCarriesOnInNextPage(t *testing.T) {
+	_, d := paginate(t, `<style>html,body{margin:0}body{font:30px/200px "Liberation Sans"}@page{size:100px;margin:0}</style>x`, PagedOptions{Width: 100, Height: 100})
+	if len(d.Pages) != 2 {
+		t.Fatalf("%d pages, want 2", len(d.Pages))
+	}
+	if n := countKind(d.Pages[1].Content, FragLine); n == 0 {
+		t.Error("the second page holds no part of the line")
 	}
 }

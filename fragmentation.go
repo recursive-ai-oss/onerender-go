@@ -2312,9 +2312,10 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 				// continues in the pages after it, too.
 				in = true
 			}
-			// A line whose inline-block is taller than the pages carries it on
-			// the same way.
-			if !in && kind == FragmentPages && c.Kind == FragLine && c.H > 0 && ct < lo-fragEps && cb > lo+fragEps && hasAtomic(c) {
+			// A line taller than the pages is not broken: what it holds,
+			// inline-blocks and glyphs alike, carries on in the pages after
+			// the one it starts on, cut by their clip.
+			if !in && kind == FragmentPages && c.Kind == FragLine && c.H > 0 && ct < lo-fragEps && cb > lo+fragEps {
 				in = true
 			}
 			if in {
@@ -2638,19 +2639,6 @@ func (f *Fragment) childIndex(maxDepth int) *childIndex {
 func hasFloatBelow(f *Fragment, y float64) bool {
 	for _, c := range f.Children {
 		if c.Kind == FragBox && c.Box != nil && c.Box.Style.Float != FloatNone && c.Box.Style.Position != PositionAbsolute && c.Y >= y-fragEps {
-			return true
-		}
-	}
-	return false
-}
-
-// hasAtomic reports whether a line holds an inline-level box that cannot
-// break (an inline-block): when the line is taller than the pages because of
-// it, the box carries on in the pages that follow (CSS Fragmentation 3
-// section 4.1; observed in browsers).
-func hasAtomic(line *Fragment) bool {
-	for _, c := range line.Children {
-		if c.Kind == FragBox && c.Box != nil && c.Box.Atomic && c.H > 0 {
 			return true
 		}
 	}
