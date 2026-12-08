@@ -83,8 +83,7 @@ type PageBox struct {
 	// canvasBox is the root element's box over the whole document in this
 	// page's coordinates: the area a background propagated to the canvas
 	// positions against, so that it runs on from page to page (CSS Paged
-	// Media 3 section 3.3; CSS Backgrounds 3 section 2.11.2). Unset in
-	// vertical writing modes.
+	// Media 3 section 3.3; CSS Backgrounds 3 section 2.11.2).
 	canvasBox    Rect
 	hasCanvasBox bool
 }
@@ -931,6 +930,19 @@ func (pg *paginator) run() {
 		a = b
 	}
 	docOff := 0.0
+	// The root box ends where the last page's content does: a block pushed
+	// to the next page leaves the space it did not fit in as part of the
+	// box it was pushed out of, so the canvas background runs through it.
+	docEnd := 0.0
+	{
+		off := 0.0
+		for i := range pages {
+			if !pages[i].blank {
+				docEnd = off + pages[i].cut.End - pages[i].cut.Start
+			}
+			off += pg.blockSize(pages[i].pb.Area)
+		}
+	}
 	for i := range pages {
 		pc := pages[i]
 		sh := new(Fragment)
@@ -960,8 +972,18 @@ func (pg *paginator) run() {
 		if pg.mode.Vertical() {
 			sh = pg.physicalPage(sh, pc.pb)
 		}
-		if !pg.mode.Vertical() && !pc.blank {
-			pc.pb.canvasBox = Rect{pc.pb.Area.X + pc.strip.X, pc.pb.Area.Y + pc.strip.Y - docOff, pc.strip.W, pc.strip.H}
+		if !pc.blank {
+			// The root box in the page's physical coordinates: in a vertical
+			// mode the logical frame is turned onto the page area first.
+			// Pages follow each other left to right on the canvas even when
+			// the block direction runs right to left, so the background
+			// runs on from the first page rightwards.
+			cm := pg.mode
+			if cm.flow() == flowVRL {
+				cm = WritingModeVerticalLr
+			}
+			x, y, w, h := toPhysical(cm, pc.strip.X, pc.strip.Y-docOff, pc.strip.W, math.Max(pc.strip.H, docEnd-pc.strip.Y), pc.pb.Area.H, pc.pb.Area.W)
+			pc.pb.canvasBox = Rect{pc.pb.Area.X + x, pc.pb.Area.Y + y, w, h}
 			pc.pb.hasCanvasBox = true
 		}
 		// Pages follow each other in the document by whole page areas, so a
