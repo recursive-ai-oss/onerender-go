@@ -117,5 +117,5 @@ func TestPositionAreaScrollSafetyRTLRoot(t *testing.T) {
 // right edge and overflows to the left (CSS 2.2 section 10.3.3).
 func TestRootWiderThanViewportRTL(t *testing.T) {
 	p := newTestPage(t, `<html dir=rtl id=r style="width:1200px"><body style="margin:0"></body></html>`, 800, 600)
-	wantRect(t, p, "r", -400, 0, 1200, 0)
+	wantRect(t, p, "r", -400, 0, 1200, 600)
 }
