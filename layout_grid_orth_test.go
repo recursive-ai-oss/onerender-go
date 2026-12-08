@@ -112,3 +112,28 @@ func TestOrthogonalItemWrapsToRowsSizedFromItsContent(t *testing.T) {
 		`<div id=i style="writing-mode:vertical-lr;font:10px/1 monospace;padding-left:2px">XXX XXX</div></div>`, 800)
 	wantRect(t, p, "i", 0, 0, 22, 40)
 }
+
+func TestJustifyBaselineAlignsOrthogonalItemsByTheirCentralBaseline(t *testing.T) {
+	// Vertical text has its baseline in the middle of the line, so along the
+	// row axis the items of a column line up where their first lines are
+	// centred. The 10px line centres 5px in and the 20px line 10px in: the
+	// first item moves 5px right, and its column grows to hold it (CSS Box
+	// Alignment 3 section 9; CSS Grid 2 section 6.6).
+	p := gridPage(t, `<div style="display:grid;width:100px;grid-auto-rows:50px;justify-items:baseline;justify-content:start;font:10px/1 Ahem">`+
+		`<div id=a style="writing-mode:vertical-lr;grid-row:1;grid-column:1">XX XXXX XX</div>`+
+		`<div id=b style="writing-mode:vertical-lr;grid-row:2;grid-column:1;font-size:20px">X</div>`+
+		`<div id=c style="writing-mode:vertical-lr;grid-row:1;grid-column:2">XX X</div></div>`, 800)
+	wantRect(t, p, "a", 5, 0, 30, 50)
+	wantRect(t, p, "b", 0, 50, 20, 50)
+	wantRect(t, p, "c", 35, 0, 10, 50)
+}
+
+func TestJustifyBaselineAlignsLeftwardBlocksFromTheRight(t *testing.T) {
+	// The first baseline of a box whose blocks stack leftward is measured from
+	// its right side, and the group lies against the right of the column.
+	p := gridPage(t, `<div style="display:grid;width:100px;grid-auto-rows:50px;justify-items:baseline;justify-content:start;font:10px/1 Ahem">`+
+		`<div id=a style="writing-mode:vertical-rl;grid-row:1">XX XXXX XX</div>`+
+		`<div id=b style="writing-mode:vertical-rl;grid-row:2;font-size:20px">X</div></div>`, 800)
+	wantRect(t, p, "a", 0, 0, 30, 50)
+	wantRect(t, p, "b", 15, 50, 20, 50)
+}

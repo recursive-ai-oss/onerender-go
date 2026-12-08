@@ -81,6 +81,13 @@ type Fragment struct {
 	seq        int32   // scratch: paint order among the children of a line
 	baseline   float64 // distance of the first baseline below the border-box top
 	lastBase   float64
+	// islBase is, on a box of the other writing mode mapped into its
+	// container's frame, how far its first baseline lies from the side its
+	// blocks start at (left in vertical-lr, right in vertical-rl); hasIslBase
+	// says it is set. Along the container's inline axis that is the baseline
+	// the box aligns by.
+	islBase    float64
+	hasIslBase bool
 	// inlBase is the baseline an inline-level grid lanes container sits on
 	// when hasInl is set.
 	inlBase float64

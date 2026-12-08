@@ -987,6 +987,12 @@ func (g *gridRun) placeItem(it *gItem) {
 	} else {
 		free := aw - f.W - e0.ml - e0.mr
 		px = x + e0.ml + alignShift(alX, free, g.rtl, st.Direction == DirectionRTL, true)
+		switch it.cdir {
+		case 1:
+			px = x + e0.ml + it.cshim
+		case 2:
+			px = x + aw - e0.mr - it.cshim - f.W
+		}
 	}
 	alY := g.itemAlign(it, gRow)
 	free := ah - f.H - e0.mt - e0.mb
@@ -1020,6 +1026,7 @@ func (g *gridRun) placeItem(it *gItem) {
 // baseline, leaving room for the widest start margin) or against its end (last
 // baseline, leaving room for the widest end extent). Observed in browsers.
 func (g *gridRun) alignInlineBaselines() {
+	g.settleIslandBaselines()
 	if g.rtl || g.st.WritingMode.Vertical() {
 		return
 	}
