@@ -325,3 +325,24 @@ func TestSVGFilterOnContentOutsideBox(t *testing.T) {
 		t.Errorf("right half = %v, want outside the filter region", c)
 	}
 }
+
+// The filter region of an element with a CSS box takes its numbers in
+// objectBoundingBox units: a length or calc() adds its px value to the
+// fraction, and a font unit counts as its px value (Filter Effects 1 section
+// 4.3).
+func TestSVGFilterRegionUnits(t *testing.T) {
+	img, err := render.HTML(`<body style="margin:0"><svg width="0" height="0"><filter id="c" x="0" y="0" width="calc(25% + 0.25px)" height="1" color-interpolation-filters="sRGB"><feFlood flood-color="green"/></filter>
+<filter id="e" x="0" y="0" width="1em" height="1" font-size="10px" color-interpolation-filters="sRGB"><feFlood flood-color="green"/></filter></svg>
+<div style="width:200px;height:10px;background:red;filter:url(#c)"></div>
+<div style="width:10px;height:10px;background:red;filter:url(#e)"></div>`, "", render.Options{Width: 220, Height: 30})
+	if err != nil {
+		t.Fatal(err)
+	}
+	green := color.NRGBA{0, 128, 0, 255}
+	if a, b := px(img, 99, 5), px(img, 101, 5); a != green || b == green {
+		t.Errorf("calc region edge: %v then %v, want green up to x=100", a, b)
+	}
+	if a, b := px(img, 99, 15), px(img, 101, 15); a != green || b == green {
+		t.Errorf("em region edge: %v then %v, want green up to x=100", a, b)
+	}
+}

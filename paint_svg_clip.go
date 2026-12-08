@@ -1,6 +1,7 @@
 package onerender
 
 import (
+	"math"
 	"strconv"
 	"strings"
 
@@ -170,31 +171,49 @@ func (q *painter) svgFilterOp(id string, box Rect) (FilterOp, bool) {
 		return FilterOp{}, false
 	}
 	reg := Rect{box.X - 0.1*box.W, box.Y - 0.1*box.H, 1.2 * box.W, 1.2 * box.H}
-	var v [4]float64
-	parsed := true
 	user, _ := t.Attr(fe, "filterUnits")
-	user = trimSpace(user)
+	userSpace := trimSpace(user) == "userSpaceOnUse"
+	fs := 16.0
+	if v, ok := t.Attr(fe, "font-size"); ok {
+		if l, ok := ParseLength(trimSpace(v)); ok && l.Kind == LengthPx && l.Px > 0 {
+			fs = l.Px
+		}
+	}
+	// The filter region's numbers are read here, so that percentages, font
+	// units and calc() mean what Filter Effects 1 section 4.3 says for an
+	// element with a CSS box: objectBoundingBox values are fractions of the
+	// box (a length counts as its px value, unitless), and userSpaceOnUse
+	// percentages are of the reference box.
+	var v [4]float64
+	var have [4]bool
+	vals := map[string]string{}
 	for i, name := range [...]string{"x", "y", "width", "height"} {
 		s, has := t.Attr(fe, name)
-		s = trimSpace(s)
 		if !has {
-			parsed = false
-			break
+			continue
 		}
-		pct := strings.HasSuffix(s, "%")
-		n, ok := parseNum(strings.TrimSuffix(s, "%"))
-		if !ok || (pct && user == "userSpaceOnUse") {
-			parsed = false
-			break
+		basis := 1.0
+		if userSpace {
+			basis = box.W
+			if i&1 == 1 {
+				basis = box.H
+			}
 		}
-		if pct {
-			n /= 100
+		m, ok := evalMathPct(trimSpace(s), unitCtx{fs: fs, rootFs: 16}, basis, true)
+		if !ok && strings.HasSuffix(trimSpace(s), "%") {
+			continue
 		}
-		v[i] = n
+		if ok && (m.dim == dimNumber || m.dim == dimLength) && !math.IsInf(m.v, 0) {
+			v[i], have[i] = m.v, true
+			vals[name] = strconv.FormatFloat(m.v, 'f', -1, 64)
+		}
 	}
-	if parsed {
+	if len(vals) > 0 {
+		body = setFilterAttrs(body, vals)
+	}
+	if have[0] && have[1] && have[2] && have[3] {
 		var r Rect
-		if user == "userSpaceOnUse" {
+		if userSpace {
 			r = Rect{box.X + v[0], box.Y + v[1], v[2], v[3]}
 		} else {
 			r = Rect{box.X + v[0]*box.W, box.Y + v[1]*box.H, v[2] * box.W, v[3] * box.H}
@@ -264,4 +283,60 @@ func (t *Tree) insideSVG(id NodeID) bool {
 		}
 	}
 	return false
+}
+
+// setFilterAttrs replaces the named attributes on the first element of an SVG
+// markup string with the given values, adding those it does not have.
+func setFilterAttrs(markup string, vals map[string]string) string {
+	end := strings.IndexByte(markup, '>')
+	if end < 0 {
+		return markup
+	}
+	tag := markup[:end]
+	self := strings.HasSuffix(tag, "/")
+	if self {
+		tag = tag[:len(tag)-1]
+	}
+	// Drop the attributes being replaced.
+	var out strings.Builder
+	i := strings.IndexAny(tag, " \t\r\n")
+	if i < 0 {
+		return markup
+	}
+	out.WriteString(tag[:i])
+	rest := tag[i:]
+	for len(rest) > 0 {
+		j := 0
+		for j < len(rest) && (rest[j] == ' ' || rest[j] == '\t' || rest[j] == '\r' || rest[j] == '\n') {
+			j++
+		}
+		k := j
+		for k < len(rest) && rest[k] != '=' {
+			k++
+		}
+		if k >= len(rest) || k+1 >= len(rest) {
+			break
+		}
+		name := rest[j:k]
+		q := rest[k+1]
+		m := strings.IndexByte(rest[k+2:], q)
+		if (q != '"' && q != '\'') || m < 0 {
+			break
+		}
+		attr := rest[j : k+2+m+1]
+		if _, replaced := vals[name]; !replaced {
+			out.WriteByte(' ')
+			out.WriteString(attr)
+		}
+		rest = rest[k+2+m+1:]
+	}
+	for _, name := range [...]string{"x", "y", "width", "height"} {
+		if v, ok := vals[name]; ok {
+			out.WriteString(" " + name + `="` + v + `"`)
+		}
+	}
+	if self {
+		out.WriteByte('/')
+	}
+	return out.String() + markup[end:]
 }
