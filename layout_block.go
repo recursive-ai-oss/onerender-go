@@ -1287,7 +1287,7 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 			lastBase += centerDY
 		}
 	}
-	if centerDY == 0 && !through && !b.rubyCol {
+	if centerDY == 0 && !through && !b.rubyCol && c.p.control(b.Node) == nil {
 		// align-content places the in-flow content of a block container in
 		// the free space of its block size (CSS Box Alignment 3 section 5).
 		if al := st.Flex.AlignContent; blockAlignContentApplies(st, al) {
