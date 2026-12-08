@@ -338,6 +338,9 @@ func (c *layoutCtx) inlineIntrinsic(b *Box) (min, max float64) {
 		}
 		if a.kind == aAtomic {
 			cmin, cmax := c.contribution(pa.items[a.item].box)
+			if cut := pa.items[a.item].ovCut; cut > 0 {
+				cmin, cmax = math.Max(cmin-cut, 0), math.Max(cmax-cut, 0)
+			}
 			w = cmax
 			if cmin > min {
 				min = math.Max(min, cmin)

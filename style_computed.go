@@ -179,6 +179,7 @@ func parseComputedWith(st *Style, cs *onehtml.ComputedStyle, get func(string) st
 	st.RubyStart = asciiLower(trimSpace(get("ruby-align"))) == "start"
 	st.RubyBetween = asciiLower(trimSpace(get("ruby-align"))) == "space-between"
 	st.RubyOverhangNone = asciiLower(trimSpace(get("ruby-overhang"))) == "none"
+	st.RubyOverhangSpaces = asciiLower(trimSpace(get("ruby-overhang"))) == "spaces"
 	{
 		// The text-box shorthand reaches us unexpanded.
 		sht, she := parseTextBox(get("text-box"))
@@ -455,6 +456,12 @@ func parseDisplay(s string) Display {
 		return DisplayRuby
 	case "ruby-text":
 		return DisplayRubyText
+	case "ruby-base":
+		return DisplayRubyBase
+	case "ruby-base-container":
+		return DisplayRubyBaseContainer
+	case "ruby-text-container":
+		return DisplayRubyTextContainer
 	case "inline flow-root", "inline flow-root list-item", "inline list-item flow-root", "flow-root inline list-item", "flow-root list-item inline", "list-item inline flow-root", "list-item flow-root inline":
 		return DisplayInlineBlock
 	case "block flow":
@@ -805,7 +812,7 @@ func containIntrinsicPx(v string) float64 {
 // element, so the code that reads containment checks the box kind.
 func containApplies(d Display) Containment {
 	switch d {
-	case DisplayRuby, DisplayRubyText,
+	case DisplayRuby, DisplayRubyText, DisplayRubyBase, DisplayRubyBaseContainer, DisplayRubyTextContainer,
 		DisplayTableRow, DisplayTableRowGroup, DisplayTableHeaderGroup, DisplayTableFooterGroup,
 		DisplayTableColumn, DisplayTableColumnGroup:
 		return ContainStyle

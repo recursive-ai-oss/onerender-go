@@ -406,6 +406,9 @@ func isBFCRoot(b *Box, isRoot bool) bool {
 	if isRoot || b.Atomic || b.OutOfFlow {
 		return true
 	}
+	if b.Anonymous && b.Parent != nil && b.Parent.rubyCol {
+		return true
+	}
 	if b.Node != NoNode && b.Kind == BoxBlock && isFieldsetTag(b) {
 		return true
 	}
@@ -431,6 +434,10 @@ func isBFCRoot(b *Box, isRoot bool) bool {
 		return true
 	}
 	switch st.Display {
+	case DisplayRubyText, DisplayRubyBase:
+		// Ruby bases and annotations are independent formatting contexts (CSS
+		// Ruby 1 section 3.1).
+		return true
 	case DisplayFlowRoot, DisplayInlineBlock, DisplayFlex, DisplayInlineFlex, DisplayGrid, DisplayInlineGrid, DisplayTable, DisplayInlineTable, DisplayTableCell, DisplayTableCaption:
 		return true
 	}

@@ -169,7 +169,7 @@ func (v Direction) String() string {
 	return "Direction(" + strconv.FormatInt(int64(v), 10) + ")"
 }
 
-var displayNames = [...]string{"inline", "block", "inline-block", "flow-root", "list-item", "inline-list-item", "flex", "inline-flex", "grid", "inline-grid", "table", "inline-table", "table-row-group", "table-header-group", "table-footer-group", "table-row", "table-cell", "table-column", "table-column-group", "table-caption", "contents", "none", "ruby", "ruby-text"}
+var displayNames = [...]string{"inline", "block", "inline-block", "flow-root", "list-item", "inline-list-item", "flex", "inline-flex", "grid", "inline-grid", "table", "inline-table", "table-row-group", "table-header-group", "table-footer-group", "table-row", "table-cell", "table-column", "table-column-group", "table-caption", "contents", "none", "ruby", "ruby-text", "ruby-base", "ruby-base-container", "ruby-text-container"}
 
 // String returns the keyword the value stands for, as CSS or the DOM spells it,
 // or Display(n) for a value outside the enumeration.

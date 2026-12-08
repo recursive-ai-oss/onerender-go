@@ -1,0 +1,111 @@
+package onerender
+
+import "recursiveai.org/go/onehtml"
+
+// fixRubyDisplay settles the display of the internal ruby elements. The
+// default style gives rb and rtc their ruby display only inside a ruby
+// container (HTML Standard section 15.5.5 lists them as the elements of
+// ruby markup); an internal ruby display outside the parent it needs makes an
+// ordinary inline box (CSS Ruby 1 section 2.1: such boxes generate only where
+// their parent is the matching ruby box).
+//
+// A ruby text container with no annotation element in it holds the text of a
+// single annotation that spans every base (section 2.4); it is read as one
+// annotation box.
+func fixRubyDisplay(st, ps *Style, n onehtml.Node) {
+	parent := DisplayInline
+	if ps != nil {
+		parent = ps.Display
+	}
+	if ps != nil && ps.rubyInternal && !st.IsOutOfFlow() {
+		// The children of ruby boxes are inline-level: a block-level child
+		// becomes the inline-level box of the same kind (CSS Ruby 1
+		// section 4.2).
+		switch st.Display {
+		case DisplayBlock, DisplayFlowRoot:
+			st.Display = DisplayInlineBlock
+		case DisplayListItem:
+			st.Display = DisplayInlineListItem
+		case DisplayFlex:
+			st.Display = DisplayInlineFlex
+		case DisplayGrid:
+			st.Display = DisplayInlineGrid
+		case DisplayTable:
+			st.Display = DisplayInlineTable
+		}
+	}
+	if st.Display == DisplayInline && parent == DisplayRuby || st.Display == DisplayInline && parent == DisplayRubyBaseContainer {
+		switch n.Name() {
+		case "rb":
+			st.Display = DisplayRubyBase
+		case "rtc":
+			if parent == DisplayRuby {
+				st.Display = DisplayRubyTextContainer
+			}
+		}
+	}
+	switch st.Display {
+	case DisplayRubyBase:
+		if parent != DisplayRuby && parent != DisplayRubyBaseContainer {
+			st.Display = DisplayInline
+		}
+	case DisplayRubyBaseContainer, DisplayRubyTextContainer:
+		if parent != DisplayRuby {
+			st.Display = DisplayInline
+		}
+	}
+	if st.Display == DisplayRubyTextContainer && !holdsRubyText(n) {
+		st.Display = DisplayRubyText
+		st.rubySpan = true
+	}
+	switch st.Display {
+	case DisplayRuby, DisplayRubyBase, DisplayRubyBaseContainer, DisplayRubyText, DisplayRubyTextContainer:
+		st.rubyInternal = true
+	default:
+		switch n.Name() {
+		case "ruby", "rb", "rbc", "rt", "rtc":
+			// A ruby element with no ruby parent makes an inline box but
+			// its children are still read as the content of a ruby box.
+			st.rubyInternal = st.Display == DisplayInline
+		}
+	}
+}
+
+// holdsRubyText reports whether an element has a child rt element.
+func holdsRubyText(n onehtml.Node) bool {
+	for c := range n.Children() {
+		if c.Kind() == onehtml.ElementNode && c.Name() == "rt" {
+			return true
+		}
+	}
+	return false
+}
+
+// rubyAnnotated reports whether a ruby container has an annotation box: an
+// annotation element, or a text container, among its children or the children
+// of its base and annotation containers.
+func rubyAnnotated(p *Page, a *Box) bool {
+	t := p.tree
+	found := false
+	var scan func(id NodeID, depth int)
+	scan = func(id NodeID, depth int) {
+		for c := t.nodes[id].first; c != NoNode && !found; c = t.nodes[c].next {
+			cs := t.nodes[c].style
+			if cs == nil {
+				continue
+			}
+			switch cs.Display {
+			case DisplayRubyText, DisplayRubyTextContainer:
+				found = true
+			case DisplayRubyBaseContainer:
+				if depth == 0 {
+					scan(c, 1)
+				}
+			}
+		}
+	}
+	if a.Node != NoNode {
+		scan(a.Node, 0)
+	}
+	return found
+}
