@@ -141,6 +141,10 @@ func TestGapRulesInVerticalWritingModes(t *testing.T) {
 		for _, m := range []string{"vertical-rl", "vertical-lr", "sideways-rl", "sideways-lr"} {
 			got := gapRects(t, `<style>body{margin:0}`+css+`.g{column-rule:10px solid red;row-rule:10px solid red;width:110px;height:170px;writing-mode:`+m+`}</style><div class=g>`+items+`</div>`, red)
 			want := map[Rect]bool{{0, 50, 110, 10}: true, {0, 110, 110, 10}: true, {50, 0, 10, 170}: true}
+			if name != "grid" {
+				// each line or row has gutters of its own
+				want = map[Rect]bool{{0, 50, 50, 10}: true, {60, 50, 50, 10}: true, {0, 110, 50, 10}: true, {60, 110, 50, 10}: true, {50, 0, 10, 170}: true}
+			}
 			if len(got) != len(want) {
 				t.Errorf("%s %s: got %v", name, m, got)
 				continue

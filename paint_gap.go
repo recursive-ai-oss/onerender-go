@@ -139,9 +139,7 @@ func gapBehaviour(ax *gapAxis, geo *gapGeom, a int) (brk, vis uint8) {
 	case gapMulticol:
 		if brk == gapBreakNormal {
 			brk = gapBreakNone
-			// Columns of a vertical container are not cut at the gutters between
-			// their rows (observed in browsers).
-			if a == gapCol && geo.vert == flowHorizontal {
+			if a == gapCol {
 				brk = gapBreakIntersection
 			}
 		}

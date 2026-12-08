@@ -249,64 +249,28 @@ func (fx *flexRun) recordGaps(b *Box, lines []*flexLine, crossUsed float64) {
 			ls[i].gaps = append(ls[i].gaps, [2]float64{lo, hi})
 		}
 	}
-	// Gaps between items, numbered across the lines in flex order. Lines are
-	// visited from the low side; where a gap of one line lies exactly where
-	// the previous line has one, the two are one strip with the gap between
-	// the lines as the join between its cells, so a decoration that does not
-	// break at intersections runs through (CSS Gap Decorations 1 section 3.1).
+	// Gaps between items, numbered across the lines in order.
 	n := 0
 	for i := range ls {
-		for range ls[i].gaps {
+		r0, r1 := ls[i].c0, ls[i].c1
+		lo, hi := i-1, i+1
+		if ax.crossRev {
+			lo, hi = hi, lo
+		}
+		for _, gp := range ls[i].gaps {
 			ls[i].idx = append(ls[i].idx, n)
+			st := gapStrip{idx: n, lo: gp[0], hi: gp[1]}
+			st.cells = []gapCell{{a: r0, b: r1, occ: [2]bool{true, true}}}
+			// the run ends against the gap to the neighbouring line
+			if lo >= 0 && lo < len(ls) {
+				st.edge[0] = &gapJoin{a: ls[lo].c1, b: r0, cross: [2]bool{true, true}, idx: min(i, lo)}
+			}
+			if hi >= 0 && hi < len(ls) {
+				st.edge[1] = &gapJoin{a: r1, b: ls[hi].c0, cross: [2]bool{true, true}, idx: min(i, hi)}
+			}
+			geo.strips[mainAxis] = append(geo.strips[mainAxis], st)
 			n++
 		}
-	}
-	phys := make([]int, len(ls))
-	for i := range phys {
-		phys[i] = i
-		if ax.crossRev {
-			phys[i] = len(ls) - 1 - i
-		}
-	}
-	type openGap struct {
-		lo, hi float64
-		strip  int
-	}
-	var prev []openGap
-	for pi, i := range phys {
-		r0, r1 := ls[i].c0, ls[i].c1
-		var before, after *gapJoin
-		if pi > 0 {
-			j := phys[pi-1]
-			before = &gapJoin{a: ls[j].c1, b: r0, cross: [2]bool{true, true}, idx: min(i, j)}
-		}
-		if pi+1 < len(phys) {
-			j := phys[pi+1]
-			after = &gapJoin{a: r1, b: ls[j].c0, cross: [2]bool{true, true}, idx: min(i, j)}
-		}
-		var cur []openGap
-		for k, gp := range ls[i].gaps {
-			si := -1
-			for _, o := range prev {
-				if math.Abs(o.lo-gp[0]) < 1e-6 && math.Abs(o.hi-gp[1]) < 1e-6 {
-					si = o.strip
-					break
-				}
-			}
-			cell := gapCell{a: r0, b: r1, occ: [2]bool{true, true}}
-			if si >= 0 {
-				st := &geo.strips[mainAxis][si]
-				st.joins = append(st.joins, *before)
-				st.cells = append(st.cells, cell)
-				st.edge[1] = after
-			} else {
-				st := gapStrip{idx: ls[i].idx[k], lo: gp[0], hi: gp[1], cells: []gapCell{cell}, edge: [2]*gapJoin{before, after}}
-				geo.strips[mainAxis] = append(geo.strips[mainAxis], st)
-				si = len(geo.strips[mainAxis]) - 1
-			}
-			cur = append(cur, openGap{gp[0], gp[1], si})
-		}
-		prev = cur
 	}
 	geo.total[mainAxis] = n
 	// Gaps between lines, numbered in flex order.
@@ -447,8 +411,6 @@ func multicolGaps(f *Fragment) *gapGeom {
 		r.h = math.Max(r.h, f.contH-r.y)
 	}
 	has := func(r *row, k int) bool { return k < len(r.cols) && len(r.cols[k].Children) > 0 }
-	rowVis := gs.axis[gapRow].visible()
-	colVis := gs.axis[gapCol].visible()
 	nrg := 0
 	for _, rows := range segs {
 		// column gutters: one strip per gutter and stretch of rows
@@ -468,7 +430,7 @@ func multicolGaps(f *Fragment) *gapGeom {
 				}
 				st.cells = append(st.cells, gapCell{a: r.y, b: r.y + r.h, occ: [2]bool{has(r, gi), has(r, gi+1)}})
 				if ri+1 < len(rows) {
-					st.joins = append(st.joins, gapJoin{a: r.y + r.h, b: rows[ri+1].y, cross: [2]bool{rowVis, rowVis}, idx: nrg + ri})
+					st.joins = append(st.joins, gapJoin{a: r.y + r.h, b: rows[ri+1].y, cross: [2]bool{true, true}, idx: nrg + ri})
 				}
 			}
 			if found {
@@ -491,7 +453,7 @@ func multicolGaps(f *Fragment) *gapGeom {
 				st.cells = append(st.cells, gapCell{a: c.i0, b: c.i1, occ: [2]bool{has(u, k), has(d, k)}})
 				if k+1 < cols {
 					both := func(r *row) bool { return has(r, k) && has(r, k+1) }
-					j := gapJoin{idx: k, cross: [2]bool{colVis && both(u), colVis && both(d)}}
+					j := gapJoin{idx: k, cross: [2]bool{both(u), both(d)}}
 					n := spanAt(k + 1)
 					j.a, j.b = c.i1, n.i0
 					if j.a > j.b {
