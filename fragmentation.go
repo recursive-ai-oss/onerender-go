@@ -333,6 +333,10 @@ func edgeBreakValue(f *Fragment, first bool, kind FragmentationKind, frame Writi
 				if c.Kind == FragBox && c.Box != nil {
 					if v, d := edgeBreakValue(c, first, kind, frame); isForcedBreak(v, kind) {
 						return v, depth + 1 + d
+					} else if val == BreakAuto && isAvoidBreak(v, kind) {
+						// An avoid in any cell asks the row not to be broken
+						// from its neighbour (observed in browsers).
+						val = v
 					}
 				}
 			}
@@ -348,7 +352,10 @@ func edgeBreakValue(f *Fragment, first bool, kind FragmentationKind, frame Writi
 		// its own border and padding (CSS Flexbox 1 section 12; observed in
 		// browsers).
 		flex := f.Box.Style.Display == DisplayFlex || f.Box.Style.Display == DisplayInlineFlex
-		bw0, _ := fragBlockBorder(f, true, frame)
+		bw0, bs0 := fragBlockBorder(f, true, frame)
+		if bs0 == BorderNone {
+			bw0 = 0 // a border with no style is no border (CSS Backgrounds 3 section 4.2)
+		}
 		// The edge of a multi-column container does not stop a spanner's
 		// break value: the container moves as a whole (observed in browsers).
 		mcEdge := first && f.Box.Style.isMulticol()
@@ -1427,7 +1434,10 @@ func rowLineAvoid(f *Fragment, blocks []*Fragment, kind FragmentationKind) []boo
 	}
 	var out []bool
 	for _, c := range blocks {
-		if !isAvoidInside(c, kind) {
+		// An avoid on the start of any item is one on the start of its line,
+		// which a cut through the line's items would only get around
+		// (observed in browsers).
+		if v, _ := edgeBreakValue(c, true, kind, 0); !isAvoidInside(c, kind) && !isAvoidBreak(v, kind) {
 			continue
 		}
 		if out == nil {
