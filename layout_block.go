@@ -1395,11 +1395,13 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 			endStrut = strut.add(e.mb)
 		} else {
 			contentBottom = cursor + strut.sum()
-			if !hasContent && !(bfcRoot && !isRoot && !in.forceNewBFC && strut.sum() != 0) {
-				// A block formatting context root contains the margin of an
-				// empty child that collapsed through itself: its height runs
-				// to the bottom margin edge of the last child (CSS 2.2
-				// section 10.6.7).
+			if !hasContent && strut.sum() != 0 && !(bfcRoot && !isRoot && !in.forceNewBFC) && !((e.bb != 0 || e.pb != 0) && (e.bt != 0 || e.pt != 0)) {
+				// The margin of an empty child that collapsed through itself is
+				// contained only between a border or padding at the start and
+				// one at the end, and in a block formatting context root; there
+				// the height runs to the bottom margin edge of the last child
+				// (CSS 2.2 section 10.6.3). Otherwise it joins the box's own
+				// margins.
 				contentBottom = contentTop
 			}
 			endStrut = marginStrut{}.add(e.mb)

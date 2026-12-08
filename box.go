@@ -241,6 +241,7 @@ type replacedInfo struct {
 // ensureBoxes brings the box tree in line with the styled tree.
 func (p *Page) ensureBoxes() {
 	t := p.tree
+	t.refreshRootPseudos()
 	// Only an element can be the root; a text node set as root lays out nothing.
 	if !t.valid(t.root) || t.nodes[t.root].kind != NodeElement {
 		p.rootBox = nil

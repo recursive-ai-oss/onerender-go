@@ -56,10 +56,6 @@ func (p *Page) loadDocument(doc *onehtml.Document, opts ...onehtml.StyleOption) 
 	p.dropDep = docDropsMath(doc)
 	p.dropRules = collectDroppedClips(doc)
 	p.anchorDep = docUsesAnchor(doc)
-	p.anchorSheets = nil
-	if p.anchorDep {
-		p.anchorSheets = p.collectAnchorSheets()
-	}
 	p.pseudoRules = docHasPseudoRules(doc)
 	p.fetched, p.fetchedBytes = nil, 0
 	p.styleOpts = p.styleOpts[:0]

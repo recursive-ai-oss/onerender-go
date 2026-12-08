@@ -83,6 +83,7 @@ func parseComputedWith(st *Style, cs *onehtml.ComputedStyle, get func(string) st
 	st.WritingMode = parseWritingMode(get("writing-mode"))
 	st.TextOrientation = TextOrientation(enumIndex(get("text-orientation"), "mixed", "upright", "sideways"))
 	st.TextCombine = parseTextCombine(get("text-combine-upright"))
+	st.CascadedTextOrientation = st.TextOrientation
 	if st.WritingMode == WritingModeSidewaysRl || st.WritingMode == WritingModeSidewaysLr {
 		// text-orientation and text-combine-upright have no effect in the
 		// sideways modes, which set every character sideways (CSS Writing

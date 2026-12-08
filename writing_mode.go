@@ -397,7 +397,7 @@ func (c *layoutCtx) islandLayout(b *Box, in flowIn) *Fragment {
 		if p.Vertical() {
 			room = c.vw
 		}
-		if in.cbHDef {
+		if in.cbHDef && !autoContainedParent(b) {
 			room = in.cbH
 		} else {
 			c.p.islandVP = true
@@ -431,7 +431,7 @@ func (c *layoutCtx) islandLayout(b *Box, in flowIn) *Fragment {
 	before := c.pendLens()
 	out := c.layoutBlock(b, in2)
 	if orth && in2.hasFixedH && b.Style.Display == DisplayTableCell {
-		alignIslandCell(out.frag, b.phys.VerticalAlign.Kind, q.flow())
+		alignIslandCell(out.frag, b.phys.VerticalAlign.Kind)
 	}
 	c.p.fpool.putBFC(in2.bfc)
 	c.frame = saved
@@ -450,30 +450,18 @@ func (c *layoutCtx) islandLayout(b *Box, in flowIn) *Fragment {
 // alignIslandCell moves the content of a table cell of the other writing mode
 // within the cell's block size, which the table gave it: the cell is laid out
 // as a unit in its own frame, where the table cannot reach its content. Its
-// vertical-align applies along its own block axis, and top and bottom mean the
-// page's top and bottom, or its left and right in a vertical cell, whichever
-// the direction the blocks stack in (CSS Tables 3 section 3.10.4; observed in
-// browsers). Baseline alignment leaves the content at the block start.
-func alignIslandCell(f *Fragment, kind VerticalAlignKind, flow physicalFlow) {
-	// The first side, top or left, is the block start except where blocks
-	// stack leftward.
-	firstIsStart := flow != flowVRL
+// vertical-align applies along its own block axis: top is the block start and
+// bottom the block end, whichever way the blocks stack (CSS Tables 3 section
+// 3.10.4; observed in browsers for every vertical and sideways mode).
+// Baseline alignment leaves the content at the block start.
+func alignIslandCell(f *Fragment, kind VerticalAlignKind) {
 	var frac float64
 	switch kind {
 	case VerticalAlignMiddle:
 		frac = 0.5
-	case VerticalAlignTop:
-		if !firstIsStart {
-			frac = 1
-		}
 	case VerticalAlignBottom:
-		if firstIsStart {
-			frac = 1
-		}
+		frac = 1
 	default:
-		return
-	}
-	if frac == 0 {
 		return
 	}
 	end := 0.0
@@ -530,6 +518,16 @@ func innerBlockLimit(st *Style, useHeight bool) (float64, bool) {
 		mx = mn
 	}
 	return math.Max(0, mx-adj), true
+}
+
+// autoContainedParent reports whether the box's parent has an automatic
+// block size under size containment. That height is the one of an empty box,
+// but a box of the other writing mode inside it is still sized against the
+// parent's limits and the initial containing block, as if the height were
+// unknown (Writing Modes 4 section 7.3.1; observed in browsers).
+func autoContainedParent(b *Box) bool {
+	p := b.Parent
+	return p != nil && p.Style.Contain&ContainSize != 0 && p.Style.Height.Kind == LengthAuto
 }
 
 // orthogonalRoom narrows the room a box of the other writing mode has along

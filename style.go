@@ -444,7 +444,11 @@ type Style struct {
 	// afterwards, so every geometry a caller sees is physical.
 	WritingMode     WritingMode
 	TextOrientation TextOrientation
-	TextCombine     TextCombineUpright
+	// CascadedTextOrientation is the text-orientation before the sideways
+	// modes override it, for an inline box set in another mode than its own
+	// (the root's generated content, Writing Modes 4 section 8).
+	CascadedTextOrientation TextOrientation
+	TextCombine             TextCombineUpright
 
 	Width, Height       Length
 	MinWidth, MinHeight Length // auto or a length
