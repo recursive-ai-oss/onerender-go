@@ -9,10 +9,11 @@ const balanceLines = 6
 // text-wrap-style: balance paragraph are broken, so that they keep the line
 // count greedy breaking gives but come out as even as that allows. It is 0
 // when the paragraph is a single line, longer than balanceLines, or shares its
-// lines with floats or tab stops (CSS Text 4 section 5.2). A line-clamped
-// block is left to greedy breaking: balancing applies to the lines the clamp
-// keeps, which the caller does not know.
-func (c *layoutCtx) balanceShrink(pa *para, st *Style, in inlineIn) float64 {
+// lines with floats or tab stops (CSS Text 4 section 5.2). A positive prefix
+// balances only the first prefix lines of greedy breaking, which is what a
+// line-clamp container keeps of the paragraph; the narrower width still
+// applies to all of it.
+func (c *layoutCtx) balanceShrink(pa *para, st *Style, in inlineIn, prefix int) float64 {
 	for k := range pa.atoms {
 		if a := &pa.atoms[k]; a.kind == aFloat || a.tabs {
 			return 0
@@ -28,13 +29,14 @@ func (c *layoutCtx) balanceShrink(pa *para, st *Style, in inlineIn) float64 {
 		return 0
 	}
 	full := in.w
+	stop := len(pa.atoms)
 	count := func(w float64) int {
 		n, i := 0, 0
-		for i < len(pa.atoms) && n <= balanceLines {
-			for i < len(pa.atoms) && (pa.atoms[i].kind == aAbs) {
+		for i < stop && n <= balanceLines {
+			for i < stop && (pa.atoms[i].kind == aAbs) {
 				i++
 			}
-			if i >= len(pa.atoms) {
+			if i >= stop {
 				break
 			}
 			avail := w
@@ -51,6 +53,23 @@ func (c *layoutCtx) balanceShrink(pa *para, st *Style, in inlineIn) float64 {
 		}
 		return n
 	}
+	if prefix > 0 {
+		for k, i := 0, 0; k < prefix && i < stop; k++ {
+			avail := full
+			if k == 0 {
+				avail -= indent
+			}
+			pa.tabOrigin = 0
+			end, _, _ := c.fillLine(pa, i, avail, nil)
+			if end <= i {
+				end = i + 1
+			}
+			i = end
+			if k == prefix-1 {
+				stop = i
+			}
+		}
+	}
 	n := count(full)
 	if n < 2 || n > balanceLines {
 		return 0
@@ -66,3 +85,6 @@ func (c *layoutCtx) balanceShrink(pa *para, st *Style, in inlineIn) float64 {
 	}
 	return full - hi
 }
+
+// balanceMemo is the balancing result of one paragraph at one width.
+type balanceMemo struct{ w, shrink float64 }

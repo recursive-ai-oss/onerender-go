@@ -215,6 +215,15 @@ type layoutCtx struct {
 	ell     *ellDirective
 	ellAsk  ellDirective
 	inClamp int
+	// balSeen notes that a text-wrap: balance paragraph met a line-clamp
+	// container's first pass; balOn then lays the container out again with
+	// balancing on. balOwner and balLines say which paragraph the first pass
+	// cut and after how many lines, and balMemo keeps each paragraph's result
+	// so that every later pass of the container breaks it the same way.
+	balSeen, balOn bool
+	balOwner       *Box
+	balLines       int
+	balMemo        map[*Box]balanceMemo
 	// lastLine is where the last line laid out ends in the flow of the block
 	// being laid out, when space alone separates it from the next sibling.
 	lastLine    float64
