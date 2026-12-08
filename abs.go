@@ -54,6 +54,16 @@ func fragOffsetWithin(f, anchor *Fragment) (x, y float64) {
 // width are given, the inset on the end side is the one that gives way (CSS
 // 2.2 section 10.3.7).
 func (c *layoutCtx) placeAbs(pd pendingPos, cbFrag *Fragment, cb Rect, cbDir Direction) {
+	if a := pd.box.Style.anchor; a != nil && pd.ap == nil && a.active(pd.box.Style) && !c.frame.Vertical() && !pd.box.Style.WritingMode.Vertical() {
+		c.placeAnchored(pd, cbFrag, cb, cbDir)
+		return
+	}
+	c.placeAbsAt(pd, cbFrag, cb, cbDir, false)
+}
+
+// placeAbsAt places an absolutely positioned box. A trial placement lays the
+// box out and returns its fragment without adding it to the containing block.
+func (c *layoutCtx) placeAbsAt(pd pendingPos, cbFrag *Fragment, cb Rect, cbDir Direction, trial bool) *Fragment {
 	b := pd.box
 	st := b.Style
 	var gridArea *gridAbsArea
@@ -353,7 +363,13 @@ func (c *layoutCtx) placeAbs(pd pendingPos, cbFrag *Fragment, cb Rect, cbDir Dir
 	default:
 		y = staticY + e.mt
 	}
+	if pd.ap != nil {
+		x, y = pd.ap.finish(x, y, f, e.ml, e.mr, e.mt, e.mb, st, cb)
+	}
 	f.X, f.Y = x, y
 	f.parent = cbFrag
-	cbFrag.Children = append(cbFrag.Children, f)
+	if !trial {
+		cbFrag.Children = append(cbFrag.Children, f)
+	}
+	return f
 }

@@ -54,6 +54,10 @@ const (
 	// section 6). Outside grid lanes they act as start and end.
 	AlignFlowStart
 	AlignFlowEnd
+	// AlignAnchorCenter is anchor-center (CSS Anchor Positioning 1 section
+	// 4.2): an absolutely positioned box with a default anchor centres on it.
+	// Without one it behaves as center.
+	AlignAnchorCenter
 )
 
 // Alignment is an alignment keyword with its overflow position.
@@ -137,6 +141,9 @@ func parseFlexComputed(st *Style, get func(string) string) {
 	f.AlignItems = parseAlignment(get("align-items"))
 	f.AlignSelf = parseAlignment(get("align-self"))
 	f.JustifySelf = parseAlignment(get("justify-self"))
+	if st.Position != PositionAbsolute && st.Position != PositionFixed {
+		f.AlignSelf, f.JustifySelf = demoteAnchorCenter(f.AlignSelf), demoteAnchorCenter(f.JustifySelf)
+	}
 	if f.AlignSelf.Kind == AlignNormal && asciiLower(trimSpace(get("align-self"))) != "normal" {
 		// Only an explicit normal differs from auto: it stretches a flex item
 		// whatever align-items says (CSS Box Alignment 3 section 6.2).
@@ -225,6 +232,8 @@ func parseAlignment(s string) Alignment {
 		a.Kind = AlignSelfEnd
 	case "center":
 		a.Kind = AlignCenter
+	case "anchor-center":
+		a.Kind = AlignAnchorCenter
 	case "left":
 		a.Kind = AlignLeft
 	case "right":

@@ -683,12 +683,13 @@ func parseGridAlign(s string, inline bool, content bool, self bool) (Alignment, 
 	case "center":
 		a.Kind = AlignCenter
 	case "anchor-center":
-		// Without an anchor it behaves as center (CSS Anchor Positioning 1
-		// section 5.3); self-alignment only.
+		// Self-alignment only. Outside absolute positioning, and without a
+		// default anchor, it behaves as center (CSS Anchor Positioning 1
+		// section 4.2); the style demotes it where that applies.
 		if !self {
 			return Alignment{}, false
 		}
-		a.Kind = AlignCenter
+		a.Kind = AlignAnchorCenter
 	case "left", "right":
 		if !inline {
 			return Alignment{}, false
@@ -1039,6 +1040,9 @@ func parseGridStyle(st *Style, cs *onehtml.ComputedStyle, styles *onehtml.Styles
 	}
 	if a, ok := parseGridAlign(get("align-self"), false, false, true); ok {
 		g.AlignSelf = a
+	}
+	if st.Position != PositionAbsolute && st.Position != PositionFixed {
+		g.JustifySelf, g.AlignSelf = demoteAnchorCenter(g.JustifySelf), demoteAnchorCenter(g.AlignSelf)
 	}
 	if v, err := strconv.Atoi(strings.TrimSpace(get("order"))); err == nil {
 		g.Order = v
