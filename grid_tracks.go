@@ -528,7 +528,7 @@ func (ts *trackSolver) distribute(group []*sizeItem, affected func(*gTrack) bool
 						pick = append(pick, i)
 					case !limits && (kind == cMaxContent || kind == cLimitedMaxContent) && (t.maxK == kMaxC || t.maxK == kAuto || t.maxK == kFit):
 						pick = append(pick, i)
-					case limits && t.maxIntrinsic():
+					case limits && t.maxIntrinsic() && t.maxK != kFit:
 						pick = append(pick, i)
 					}
 				}

@@ -78,9 +78,16 @@ func (g *gridRun) setupLanes(cols, rows availInfo) {
 		tpl, areas = &gs.Rows, gs.Areas.Rows
 		ax.auto = gs.AutoRows
 	}
-	ax.forceReps = g.lanesRepeats(tpl, av)
-	ax.expandTemplate(tpl, areas, av)
-	ax.forceReps = 0
+	if g.imposed(a) {
+		// A lanes container that is a subgrid in its grid axis has the tracks
+		// of the parent it spans.
+		ax.expandSub(tpl, g.spanOf(a))
+		g.inheritNames(a)
+	} else {
+		ax.forceReps = g.lanesRepeats(tpl, av)
+		ax.expandTemplate(tpl, areas, av)
+		ax.forceReps = 0
+	}
 	for _, ar := range gs.Areas.Areas {
 		if a == gCol {
 			addAreaName(ax, ar.Name, ar.Col0+1, ar.Col1+1)
@@ -98,6 +105,20 @@ func (g *gridRun) setupLanes(cols, rows availInfo) {
 		l, sp, d := ax.resolvePlacement(s, e)
 		if sp < 1 {
 			sp = 1
+		}
+		if d && g.imposed(a) && ax.explicit > 0 {
+			// A lanes subgrid has no tracks but the ones it shares, so a line
+			// outside them puts the item in the nearest one (observed in
+			// browsers).
+			lo, hi := max(l-1, 0), min(l-1+sp, ax.explicit)
+			if hi <= lo {
+				if l-1 < 0 {
+					lo, hi = 0, 1
+				} else {
+					lo, hi = ax.explicit-1, ax.explicit
+				}
+			}
+			l, sp = lo+1, hi-lo
 		}
 		if sp > maxGridTracks {
 			sp = maxGridTracks
@@ -138,6 +159,7 @@ func (g *gridRun) setupLanes(cols, rows availInfo) {
 	ax.autoFit = false
 	g.buildTracks(nil)
 	ax.autoFit = fit
+	g.applyFixed()
 	if fit && ax.autoLen > 0 {
 		// An auto-fit track counts as occupied when an explicit item lies in
 		// it, or when it is among the first unoccupied tracks as many as the
@@ -777,8 +799,12 @@ func (c *layoutCtx) layoutLanes(g *gridRun, in gridIn) gridOut {
 	g.setup(availFor(true, in.contentW, 0, math.Inf(1)), availFor(in.hDef, in.h, in.minH, in.maxH))
 	var height float64
 	if L.a == gCol {
-		g.sizeColumns(in.contentW, true, sizeDefinite)
-		g.positionAxis(gCol, in.contentW, true)
+		if g.fixed[gCol] != nil {
+			g.resolveLinks(gCol, 0, 0, g.ax[gCol].gap, g.ax[gCol].gap, in.contentW, true)
+		} else {
+			g.sizeColumns(in.contentW, true, sizeDefinite)
+			g.positionAxis(gCol, in.contentW, true)
+		}
 		g.lanesReverseTracks(in.contentW)
 		g.imposeSubs(gCol)
 		ext := g.lanesStack(in.contentW, in.hDef, in.h)
@@ -791,8 +817,16 @@ func (c *layoutCtx) layoutLanes(g *gridRun, in gridIn) gridOut {
 		// Subgrids that share only the rows take the width of the stacking
 		// axis, and their own columns are sized to it, before the rows are.
 		g.lateSetups()
-		height = g.sizeRows(in)
-		g.positionAxis(gRow, height, true)
+		if g.fixed[gRow] != nil {
+			g.resolveLinks(gRow, 0, 0, g.ax[gRow].gap, g.ax[gRow].gap, in.h, in.hDef)
+			height = g.fixedExtent(gRow)
+			if in.hDef {
+				height = in.h
+			}
+		} else {
+			height = g.sizeRows(in)
+			g.positionAxis(gRow, height, true)
+		}
 		g.lanesReverseTracks(height)
 		g.imposeSubs(gRow)
 		g.lanesStack(in.contentW, true, height)
@@ -883,6 +917,7 @@ func (g *gridRun) lanesInlineExtent(mode int) float64 {
 	g.lateSetups()
 	h := g.sizeRows(in)
 	g.positionAxis(gRow, h, true)
+	g.imposeSubs(gRow)
 	g.colW = L.availW
 	ext := g.lanesStack(L.availW, true, h)
 	return ext
