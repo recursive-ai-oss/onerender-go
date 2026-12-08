@@ -249,27 +249,63 @@ func canTakeEmphasis(s string, skip EmphasisSkip) bool {
 	return true
 }
 
-// emphasisExtent is how far a style's marks reach beyond the text's content
-// area on the side they are drawn: the height of the mark's line at half the
-// font size (CSS Text Decoration 3 section 3.3: marks take the space a ruby
-// annotation would).
-func (p *Page) emphasisExtent(st *Style) float64 {
+// emphasisReach is how far a style's marks reach beyond the inline box on the
+// side they are drawn, for text whose font has metrics m: what an annotation
+// of the same text at half the size would reach (CSS Text Decoration 3
+// section 3.3). Over the text it reaches into the box by as much as a ruby
+// annotation does, and a content area taller than the em leaves part of its
+// height free; under the text it reaches into the box by a pixel when the
+// base's content area is taller than its em.
+func (c *layoutCtx) emphasisReach(st *Style, m fontMetrics, under bool) float64 {
 	if st.Emph.Mark == "" {
 		return 0
 	}
-	m := p.fonts.resolve(st).metrics(st.FontSize / 2)
-	return m.ascent + m.descent
+	mm := c.p.fonts.resolve(st).metrics(st.FontSize / 2)
+	ho := mm.ascent + mm.descent
+	if under {
+		if m.ascent+m.descent > st.FontSize+0.01 {
+			ho--
+		}
+		return math.Max(0, ho)
+	}
+	overlap := math.Max(1, math.Round(m.ascent-0.8*st.FontSize))
+	free := 0.0
+	if d := ho - st.FontSize/2; d > 1 {
+		free = d + 2
+	}
+	return math.Max(0, ho-overlap-free)
 }
 
-// emphasisRoom grows an inline box's ascent a (or descent d, for marks under
-// the text) to hold its marks: they sit outside the font's content area and
-// take the line's leading first, so only what the leading cannot hold makes
-// the line taller (CSS Text Decoration 3 section 3.3).
-func emphasisRoom(a, d float64, m fontMetrics, under bool, extent float64) (float64, float64) {
+// emphasisRoom grows an inline box's leaded ascent a (or descent d, for marks
+// under the text) to hold its marks. They sit outside the inline box with its
+// half-leading, where a ruby annotation would, so the room they need is added
+// to the leaded box and the leading does not absorb it. A box whose font's
+// content area is taller than its leaded box also keeps room for the marks
+// beyond that content area (CSS Text Decoration 3 section 3.3).
+func emphasisRoom(a, d float64, m fontMetrics, under bool, extent, outside float64) (float64, float64) {
 	if under {
-		return a, math.Max(d, m.descent+extent)
+		return a, math.Max(d+extent, m.descent+outside)
 	}
-	return math.Max(a, m.ascent+extent), d
+	return math.Max(a+extent, m.ascent+outside), d
+}
+
+// emphasisOutside is how far marks reach beyond the font's content area, for
+// boxes whose leading is smaller than that area: one pixel less than the
+// marks' height over the text of the block itself, and one more in vertical
+// text (heights observed in browsers).
+func (c *layoutCtx) emphasisOutside(st *Style, under bool) float64 {
+	if st.Emph.Mark == "" {
+		return 0
+	}
+	mm := c.p.fonts.resolve(st).metrics(st.FontSize / 2)
+	ext := mm.ascent + mm.descent
+	if (!under || c.frame.Vertical()) && ext >= 1 {
+		ext--
+	}
+	if c.frame.Vertical() && ext >= 1 {
+		ext--
+	}
+	return ext
 }
 
 // paintEmphasis draws the emphasis marks of a text fragment whose line runs
@@ -292,9 +328,18 @@ func (q *painter) paintEmphasis(op *paintOp, base float64, met fontMetrics, text
 	for _, a := range mr.Advances {
 		markW += a
 	}
-	baseline := base - met.ascent - mm.descent
+	// CSS Text Decoration 3 section 3.2: marks are placed as ruby
+	// annotations would be, outside the inline box with its half-leading, and
+	// reaching into it as far as an annotation does.
+	lead, trail := leadingAD(met, lineHeightOf(st, met))
+	overlap := math.Max(1, math.Round(met.ascent-0.8*st.FontSize))
+	baseline := base - lead + overlap - mm.descent
 	if e.Under {
-		baseline = base + met.descent + mm.ascent
+		underOverlap := 0.0
+		if met.ascent+met.descent > st.FontSize+0.01 {
+			underOverlap = 1
+		}
+		baseline = base + trail - underOverlap + mm.ascent
 	}
 	col := textColor
 	if e.HasColor {

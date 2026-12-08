@@ -564,25 +564,13 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		rootA, rootD = math.Max(rootA, fbA[-1]), math.Max(rootD, fbD[-1])
 	}
 	if st.Emph.Mark != "" && hasContent {
-		// Over the text of the block itself the marks reach one pixel less
-		// than a ruby annotation (observed in browsers: 59 against 60 for
-		// 40px text with 20px marks); under the text and on inline boxes
-		// they reach the full height.
-		ext := c.p.emphasisExtent(st)
 		under := c.emphasisUnder(st)
-		// In vertical text the marks reach one pixel less on either side
-		// (observed in browsers: 30px wide for 20px Liberation Sans with 10px
-		// marks, where horizontal text takes 31 under the text).
-		if (!under || c.frame.Vertical()) && ext >= 1 {
-			ext--
-		}
-		if c.frame.Vertical() && ext >= 1 {
-			ext--
-		}
+		ext, outside := c.emphasisReach(st, strutM, under), c.emphasisOutside(st, under)
 		if !under && first {
 			ext = math.Max(0, ext-in.absorb)
+			outside = math.Max(0, outside-in.absorb)
 		}
-		rootA, rootD = emphasisRoom(rootA, rootD, strutM, under, ext)
+		rootA, rootD = emphasisRoom(rootA, rootD, strutM, under, ext, outside)
 	}
 	minTop, maxBot := -rootA, rootD
 	rubyTop := false
@@ -604,7 +592,7 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 			p.a, p.d = math.Max(p.a, fbA[idx]), math.Max(p.d, fbD[idx])
 		}
 		if bst.Emph.Mark != "" {
-			p.a, p.d = emphasisRoom(p.a, p.d, p.m, c.emphasisUnder(bst), c.p.emphasisExtent(bst))
+			p.a, p.d = emphasisRoom(p.a, p.d, p.m, c.emphasisUnder(bst), c.emphasisReach(bst, p.m, c.emphasisUnder(bst)), c.emphasisOutside(bst, c.emphasisUnder(bst)))
 		}
 		parentOff, pm, pA, _ := 0.0, strutM, rootA, rootD
 		pxh := strutM.xHeight
