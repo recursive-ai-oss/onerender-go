@@ -478,6 +478,7 @@ type lineScratch struct {
 	w, xs, atomTop, alignedH         []float64
 	trimSp, hangSp, order, atomAlign []int
 	ev                               []edgeEv
+	leaves                           []*Fragment
 }
 
 func (pl *fragPool) getLine() *lineScratch {

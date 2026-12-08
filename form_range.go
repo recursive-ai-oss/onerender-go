@@ -58,7 +58,15 @@ func (p *Page) syncRangeParts(id NodeID, c *ctl) {
 	// onehtml-go has no ::-webkit-slider-container, so the container takes
 	// the user-agent look directly: a flex box filling the input.
 	cst := inheritedStyle(parent)
-	cst.Display, cst.BoxSizing, cst.MinWidth = DisplayFlex, BoxSizingBorder, PxLength(0)
+	cst.Display, cst.BoxSizing = DisplayFlex, BoxSizingBorder
+	cst.WritingMode, cst.TextOrientation = parent.WritingMode, parent.TextOrientation
+	vert := parent.WritingMode.Vertical()
+	if vert {
+		// The slider runs along the inline axis, which is vertical here.
+		cst.MinHeight = PxLength(0)
+	} else {
+		cst.MinWidth = PxLength(0)
+	}
 	cst.Flex.Grow, cst.Flex.Basis = 1, PercentLength(0)
 	tst, _ := style(ControlPartSliderTrack)
 	hst, app := style(ControlPartSliderThumb)
@@ -77,8 +85,16 @@ func (p *Page) syncRangeParts(id NodeID, c *ctl) {
 	}
 	hst.Position = PositionRelative
 	hst.Inset[EdgeTop], hst.Inset[EdgeBottom] = Length{}, Length{}
-	hst.Inset[EdgeLeft] = thumbOffset(hst, rangeFraction(t, id, c), parent.Direction == DirectionRTL)
-	hst.Inset[EdgeRight] = Length{}
+	hst.Inset[EdgeLeft], hst.Inset[EdgeRight] = Length{}, Length{}
+	if vert {
+		// The value counts from the inline-start end: the top, the bottom for
+		// right-to-left lines and sideways-lr, and the top again for both
+		// together (CSS Writing Modes 4 section 3.1).
+		reverse := (parent.Direction == DirectionRTL) != (parent.WritingMode.flow() == flowSLR)
+		hst.Inset[EdgeTop] = thumbOffset(hst, rangeFraction(t, id, c), reverse, true)
+	} else {
+		hst.Inset[EdgeLeft] = thumbOffset(hst, rangeFraction(t, id, c), parent.Direction == DirectionRTL, false)
+	}
 
 	ensure := func(kid *NodeID, st *Style, parentNode NodeID) {
 		if *kid == NoNode || !t.valid(*kid) {
@@ -100,20 +116,24 @@ func (p *Page) syncRangeParts(id NodeID, c *ctl) {
 // thumbOffset is the left offset of the thumb: the value's share of the
 // track's width less the thumb's own width, negated in a right-to-left
 // slider where the value counts from the right.
-func thumbOffset(th *Style, frac float64, rtl bool) Length {
+func thumbOffset(th *Style, frac float64, rtl, vert bool) Length {
 	var px, pct float64
-	switch th.Width.Kind {
+	size, edges := th.Width, [...]Edge{EdgeLeft, EdgeRight}
+	if vert {
+		size, edges = th.Height, [...]Edge{EdgeTop, EdgeBottom}
+	}
+	switch size.Kind {
 	case LengthPx:
-		px = th.Width.Px
+		px = size.Px
 	case LengthPercent:
-		pct = th.Width.Pct
+		pct = size.Pct
 	case LengthCalc:
-		if th.Width.expr == nil {
-			px, pct = th.Width.Px, th.Width.Pct
+		if size.expr == nil {
+			px, pct = size.Px, size.Pct
 		}
 	}
 	bp := 0.0
-	for _, i := range [...]Edge{EdgeLeft, EdgeRight} {
+	for _, i := range edges {
 		bp += th.BorderWidth[i]
 		if th.Padding[i].Kind == LengthPx {
 			bp += th.Padding[i].Px

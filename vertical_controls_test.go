@@ -90,3 +90,82 @@ func TestBoxDecorationBreakCloneVertical(t *testing.T) {
 		t.Errorf("middle piece is %v longer cloned than sliced, want both 10 px edges (20)", d)
 	}
 }
+
+// A slider's thumb starts at the inline-start end of its track: the top of a
+// vertical line, the bottom of a sideways-lr line or a right-to-left vertical
+// one (CSS Writing Modes 4 section 3.1).
+func TestVerticalRangeThumbFollowsInlineAxis(t *testing.T) {
+	for _, c := range []struct {
+		style string
+		atTop bool
+	}{
+		{"writing-mode:vertical-lr", true},
+		{"writing-mode:vertical-rl", true},
+		{"writing-mode:vertical-lr;direction:rtl", false},
+		{"writing-mode:sideways-lr", false},
+		{"writing-mode:sideways-lr;direction:rtl", true},
+	} {
+		p := newTestPage(t, `<body style="margin:8px"><input id=i type=range min=0 max=100 value=10 style="`+c.style+`"></body>`, 400, 400)
+		box := rectOf(t, p, "i")
+		th, ok := p.ControlPart(byIDNoFail(p, "i"), ControlPartSliderThumb)
+		if !ok {
+			t.Fatalf("%s: no thumb", c.style)
+		}
+		if box.H < 100 || th.W != 16 {
+			t.Fatalf("%s: slider %v thumb %v, want a tall slider", c.style, box, th)
+		}
+		if top := th.Y-box.Y < 0.2*box.H; top != c.atTop {
+			t.Errorf("%s: thumb %v in %v, at top = %v, want %v", c.style, th, box, top, c.atTop)
+		}
+	}
+}
+
+// With appearance: none a progress bar still paints its track and value, and
+// the value fills from the inline-start side of the bar.
+func TestProgressWithoutAppearanceFills(t *testing.T) {
+	fill := func(style string) Rect {
+		p, l := paintPage(t, `<body style="margin:8px"><progress id=g value=70 max=100 style="appearance:none;`+style+`"></progress></body>`)
+		var last Rect
+		n := 0
+		for i := 0; i < l.Len(); i++ {
+			if it := l.Item(i); it.Node == byIDNoFail(p, "g") && it.Kind == ItemFillRoundedRect {
+				last, n = it.Rect, n+1
+			}
+		}
+		if n != 2 {
+			t.Fatalf("%s: %d fills, want a track and a value", style, n)
+		}
+		return last
+	}
+	ltr, rtl := fill(""), fill("direction:rtl")
+	if ltr.X >= rtl.X || ltr.W != rtl.W {
+		t.Errorf("value ltr %v, rtl %v: want it on the left, then on the right", ltr, rtl)
+	}
+	up, down := fill("writing-mode:vertical-lr"), fill("writing-mode:vertical-lr;direction:rtl")
+	// A vertical bar is painted turned, so its inline axis is the x axis of
+	// the items.
+	if up.X >= down.X {
+		t.Errorf("value vertical %v, rtl %v: want it at the start, then at the end", up, down)
+	}
+}
+
+// Inline boxes and atomic boxes paint in the order of the line, not of their
+// positions: a negative margin that moves a later label over an earlier box
+// leaves the label on top (CSS 2.2 appendix E, 7.2.1.4).
+func TestLaterInlineBoxPaintsOverEarlierControl(t *testing.T) {
+	for _, mode := range []string{"horizontal-tb", "vertical-lr"} {
+		margin := "margin-left:-30px"
+		if mode != "horizontal-tb" {
+			margin = "margin-top:-30px"
+		}
+		p, l := paintPage(t, `<body style="margin:8px"><div style="writing-mode:`+mode+`"><input type=radio id=r checked> <label id=l style="background:red;`+margin+`">hello</label></div></body>`)
+		radio := itemsOf(p, l, "r", ItemFillRoundedRect)
+		label := itemsOf(p, l, "l", ItemFillRect)
+		if len(radio) == 0 || len(label) == 0 {
+			t.Fatalf("%s: radio items %v, label items %v", mode, radio, label)
+		}
+		if label[0] < radio[len(radio)-1] {
+			t.Errorf("%s: label background painted at %d, before the radio at %v", mode, label[0], radio)
+		}
+	}
+}

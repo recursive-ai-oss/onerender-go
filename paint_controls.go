@@ -261,11 +261,27 @@ func (c *faceCtx) stroke(pts [][2]float64, w float64, col Color) {
 // reports whether it replaced the box's own background and border.
 func (q *painter) paintNative(f *Fragment, g *boxGeom, st *Style) bool {
 	node := f.Node
-	if node == NoNode || st.nat.off {
+	if node == NoNode {
 		return false
 	}
 	p := q.p
 	t := p.tree
+	if st.nat.off {
+		// appearance: none removes the native look but not the parts a
+		// progress bar and a slider are made of: the track and value of a
+		// bar, the thumb of a slider (HTML Standard section 15.5.7 and 15.5.9).
+		if t.Kind(node) == NodeElement {
+			if c := p.control(node); c != nil && (c.kind == ckProgress || c.kind == ckRange) {
+				fc := &faceCtx{q: q, node: node, st: st, g: g, off: p.Disabled(node), dark: usedDarkScheme(st.ColorScheme, p.opts.DarkScheme)}
+				if c.kind == ckProgress {
+					fc.turnedFace(g.bb, fc.plainProgress)
+				} else {
+					fc.turnedFace(g.bb, func(r Rect) { fc.rangeThumb(r, accentOf(st, fc.dark)) })
+				}
+			}
+		}
+		return false
+	}
 	if t.Kind(node) != NodeElement {
 		return false
 	}
@@ -521,6 +537,31 @@ func (c *faceCtx) rangeFace(bb Rect) {
 	}
 	d := th.W
 	c.rrect(Rect{cx - d/2, cy - d/2, d, d}, d/2, fill)
+}
+
+// rangeThumb paints only the thumb of a slider, in the frame of the control.
+func (c *faceCtx) rangeThumb(bb Rect, fill Color) {
+	th, ok := c.partRel(ControlPartSliderThumb, bb)
+	if !ok {
+		return
+	}
+	c.rrect(th, th.W/2, fill)
+}
+
+// plainProgress paints the track and value of a progress bar whose native
+// look is off, filling from the inline-start side.
+func (c *faceCtx) plainProgress(bb Rect) {
+	frac := progressFraction(c.q.p.tree, c.node)
+	c.rrect(bb, 0, rgb8(128, 128, 128))
+	if frac <= 0 {
+		return
+	}
+	w := bb.W * frac
+	x := bb.X
+	if c.st.Direction == DirectionRTL {
+		x = bb.X + bb.W - w
+	}
+	c.rrect(Rect{x, bb.Y, w, bb.H}, 0, rgb8(0, 128, 0))
 }
 
 func (c *faceCtx) progress(bb Rect) {
