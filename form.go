@@ -69,7 +69,7 @@ type ctl struct {
 	kidPHT  NodeID // its text node
 	shown   string // the text last put in kidText
 	// the synthetic parts of a range input
-	kidRC, kidRT, kidRTh NodeID
+	kidRC, kidRT, kidRTh, kidRF NodeID
 }
 
 // controlKind classifies an element by tag and attributes.

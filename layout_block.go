@@ -1060,8 +1060,14 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 				// would have collapsed with it was already counted.
 				cin.absorbTop = true
 			}
-			if !firstGiven {
-				cin.first, firstGiven = blockFirst, true
+			if !firstGiven && !c.holdsOnlyMarker(ch) {
+				// A form control's text is not part of the formatted lines
+				// ::first-line and ::first-letter look at, so they go no
+				// further than the control.
+				if !c.isFormControl(ch) {
+					cin.first = blockFirst
+				}
+				firstGiven = true
 			}
 			// Children before the first one that has a height collapse their
 			// margins with it, so they lose theirs too.
@@ -1286,7 +1292,9 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 		// moves it along with the text.
 		indent := 0.0
 		if inlineMode && !st.TextIndentHanging && st.TextIndent.IsLengthPercentage() {
-			indent = st.TextIndent.Resolve(contentW)
+			// A negative indent pulls the first line outwards without taking
+			// the marker along: it stays at the content edge, under the line.
+			indent = math.Max(st.TextIndent.Resolve(contentW), 0)
 		}
 		mx, mw := cx0, contentW
 		if !inlineMode {

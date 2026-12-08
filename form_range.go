@@ -2,6 +2,9 @@ package onerender
 
 import (
 	"math"
+	"strings"
+
+	"recursiveai.org/go/onehtml"
 )
 
 // The parts of a range input. Browsers build a slider from a container, a
@@ -47,8 +50,14 @@ func (p *Page) syncRangeParts(id NodeID, c *ctl) {
 	t := p.tree
 	parent := t.nodes[id].style
 	n := p.DOMNode(id)
+	// style reads the style of a part: the standard pseudo-element (::slider-
+	// track, ::slider-thumb) wins when an author rule sets it, the prefixed
+	// one otherwise (CSS Pseudo-Elements 4 section 4.5).
 	style := func(name string) (*Style, string) {
 		if n.Valid() && p.styles != nil {
+			if std := p.styles.PseudoStyle(n, strings.TrimPrefix(strings.Replace(name, "runnable-", "", 1), "-webkit-")); std != nil && hasAuthorDecl(std) {
+				return ComputedFrom(std, p.opts.DevicePixelRatio), std.Get("appearance")
+			}
 			if cs := p.styles.PseudoStyle(n, name); cs != nil {
 				return ComputedFrom(cs, p.opts.DevicePixelRatio), cs.Get("appearance")
 			}
@@ -108,9 +117,52 @@ func (p *Page) syncRangeParts(id NodeID, c *ctl) {
 			t.AppendChild(parentNode, *kid)
 		}
 	}
+	var fst *Style
+	if n.Valid() && p.styles != nil && !vert {
+		if cs := p.styles.PseudoStyle(n, "slider-fill"); cs != nil && hasAuthorDecl(cs) {
+			// ::slider-fill covers the track from its start to the middle of
+			// the thumb (CSS Pseudo-Elements 4 section 4.5).
+			fst = ComputedFrom(cs, p.opts.DevicePixelRatio)
+			fst.Display, fst.Position = DisplayBlock, PositionAbsolute
+			fst.Inset[EdgeTop], fst.Inset[EdgeBottom], fst.Inset[EdgeLeft] = PxLength(0), PxLength(0), PxLength(0)
+			fst.Inset[EdgeRight] = Length{}
+			fst.Width = Length{}
+			if hst.Width.Kind == LengthPx {
+				w, f := hst.Width.Px, rangeFraction(t, id, c)
+				fst.Width = Length{Kind: LengthCalc, Px: w/2 - f*w, Pct: f * 100}
+			} else {
+				fst.Width = PercentLength(rangeFraction(t, id, c) * 100)
+			}
+			tst.Position = PositionRelative
+		}
+	}
 	ensure(&c.kidRC, cst, id)
 	ensure(&c.kidRT, tst, c.kidRC)
+	if fst != nil {
+		if c.kidRF == NoNode || !t.valid(c.kidRF) {
+			c.kidRF = t.newElem("div", fst)
+			t.nodes[c.kidRF].synth = true
+			t.InsertBefore(c.kidRT, c.kidRF, t.nodes[c.kidRT].first)
+		} else {
+			t.SetStyle(c.kidRF, fst)
+		}
+	} else if c.kidRF != NoNode && t.valid(c.kidRF) {
+		t.Remove(c.kidRF)
+		t.Free(c.kidRF)
+		c.kidRF = NoNode
+	}
 	ensure(&c.kidRTh, hst, c.kidRT)
+}
+
+// hasAuthorDecl reports whether an author rule sets a property of a
+// pseudo-element's style.
+func hasAuthorDecl(cs *onehtml.ComputedStyle) bool {
+	for _, d := range cs.DeclaredProperties() {
+		if src, ok := cs.Source(d); ok && src.Origin == onehtml.OriginAuthor {
+			return true
+		}
+	}
+	return false
 }
 
 // thumbOffset is the left offset of the thumb: the value's share of the

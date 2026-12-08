@@ -830,16 +830,28 @@ func (p *Page) syncPseudos(id NodeID, n onehtml.Node) {
 			// the computed values are used.
 			parseGridStyle(ps, cs, nil, onehtml.Node{}, unitCtx{fs: ps.FontSize, rootFs: 16, vw: p.opts.Width, vh: p.opts.Height})
 			applyZoom(ps, float64(zoomOf(cs.Get("zoom"))*ost.effZoom()), p.opts.DevicePixelRatio)
+			ps.Emph = emphasisOf(cs, ost, ps.WritingMode.Vertical())
+			ps.Emph.resolveAuto(ps.Lang)
 			if p.anchorDep && k.which != PseudoMarker {
 				p.fixAnchorPseudo(ps, cs, n, k.name)
 			}
 			switch k.which {
 			case PseudoMarker:
-				ps.Collapse, ps.NoWrap = WhiteSpaceCollapsePreserve, true
+				spaceDeclared := false
 				for _, d := range cs.DeclaredProperties() {
-					if d == "unicode-bidi" {
+					switch d {
+					case "unicode-bidi":
 						ps.BidiDeclared = true
+					case "white-space", "white-space-collapse", "text-wrap-mode", "text-wrap":
+						spaceDeclared = true
 					}
+				}
+				if !spaceDeclared {
+					// The marker keeps its spaces and may still wrap where
+					// line-break, word-break, overflow-wrap or hyphens allow it
+					// (CSS Pseudo-Elements 4 section 4.1: these apply to
+					// ::marker).
+					ps.Collapse, ps.NoWrap = WhiteSpaceCollapsePreserve, !markerWraps(ps)
 				}
 				if ost == nil || !ost.isListItem() {
 					ps = nil
