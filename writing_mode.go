@@ -165,7 +165,7 @@ func enterFrame(root *Box, m WritingMode, list []swapRec) []swapRec {
 			list = append(list, b)
 		}
 		b.Style = b.phys.frameView(m)
-		if b != root && b.phys.WritingMode != m {
+		if b != root && b.phys.WritingMode.flow() != m.flow() {
 			continue
 		}
 		stack = append(stack, b.Children...)
@@ -388,6 +388,9 @@ func (c *layoutCtx) islandLayout(b *Box, in flowIn) *Fragment {
 	in2.bfc = c.p.fpool.getBFC()
 	before := c.pendLens()
 	out := c.layoutBlock(b, in2)
+	if orth && in2.hasFixedH && b.Style.Display == DisplayTableCell {
+		alignIslandCell(out.frag, b.phys.VerticalAlign.Kind, q.flow())
+	}
 	c.p.fpool.putBFC(in2.bfc)
 	c.frame = saved
 	f := c.mapFragments(out.frag, q, p)
@@ -400,6 +403,52 @@ func (c *layoutCtx) islandLayout(b *Box, in flowIn) *Fragment {
 	leaveFrame(list)
 	b.Style = sp
 	return f
+}
+
+// alignIslandCell moves the content of a table cell of the other writing mode
+// within the cell's block size, which the table gave it: the cell is laid out
+// as a unit in its own frame, where the table cannot reach its content. Its
+// vertical-align applies along its own block axis, and top and bottom mean the
+// page's top and bottom, or its left and right in a vertical cell, whichever
+// the direction the blocks stack in (CSS Tables 3 section 3.10.4; observed in
+// browsers). Baseline alignment leaves the content at the block start.
+func alignIslandCell(f *Fragment, kind VerticalAlignKind, flow physicalFlow) {
+	// The first side, top or left, is the block start except where blocks
+	// stack leftward.
+	firstIsStart := flow != flowVRL
+	var frac float64
+	switch kind {
+	case VerticalAlignMiddle:
+		frac = 0.5
+	case VerticalAlignTop:
+		if !firstIsStart {
+			frac = 1
+		}
+	case VerticalAlignBottom:
+		if firstIsStart {
+			frac = 1
+		}
+	default:
+		return
+	}
+	if frac == 0 {
+		return
+	}
+	end := 0.0
+	for _, k := range f.Children {
+		if k != nil {
+			end = math.Max(end, k.Y+k.H)
+		}
+	}
+	free := f.padT + f.contH - end
+	if free <= 0 {
+		return
+	}
+	for _, k := range f.Children {
+		if k != nil {
+			k.Y += free * frac
+		}
+	}
 }
 
 // fixedLength returns the px value of a length that needs no basis.
@@ -420,8 +469,14 @@ func innerBlockLimit(st *Style, useHeight bool) (float64, bool) {
 		e := edgeSetNoPercent(st)
 		adj = e.bpV()
 	}
+	mn, hasMin := fixedLength(st.MinHeight)
 	if useHeight {
 		if v, ok := fixedLength(st.Height); ok {
+			// A minimum height larger than the height raises the size the
+			// box has (CSS Sizing 3 section 5.1).
+			if hasMin && mn > v {
+				v = mn
+			}
 			return math.Max(0, v-adj), true
 		}
 	}
@@ -429,7 +484,7 @@ func innerBlockLimit(st *Style, useHeight bool) (float64, bool) {
 	if !ok {
 		return 0, false
 	}
-	if mn, ok := fixedLength(st.MinHeight); ok && mn > mx {
+	if hasMin && mn > mx {
 		mx = mn
 	}
 	return math.Max(0, mx-adj), true
@@ -818,4 +873,39 @@ func (p *Page) markIslandsBelow(b *Box) {
 		stack = append(stack, x.Children...)
 	}
 	p.islandStack = stack[:0]
+}
+
+// uprightBidiText returns the paragraph text as the bidirectional algorithm
+// reads it: the characters of upright text in a vertical mode are all strong
+// left to right (CSS Writing Modes 4 section 5.1), so each is replaced by a
+// left-to-right letter of the same encoded length, and the neutrals between
+// two such runs resolve to left to right too. Offsets stay those of ps.
+func uprightBidiText(pa *para, ps string) string {
+	var b []byte
+	for i := range pa.items {
+		it := &pa.items[i]
+		if it.kind != itText || it.st == nil || !it.st.WritingMode.Vertical() || it.st.TextOrientation != TextOrientationUpright {
+			continue
+		}
+		if b == nil {
+			b = []byte(ps)
+		}
+		for j := it.s; j < it.e && j < len(b); {
+			_, n := utf8.DecodeRuneInString(ps[j:])
+			if n == 1 && (b[j] < 0x20 || b[j] == 0x7F) {
+				j++
+				continue
+			}
+			letter := [...][]byte{1: {'a'}, 2: {0xC3, 0xA9}, 3: {0xE4, 0xB8, 0x80}, 4: {0xF0, 0x90, 0x80, 0x80}}[n]
+			if j+n > len(b) {
+				break
+			}
+			copy(b[j:], letter)
+			j += n
+		}
+	}
+	if b == nil {
+		return ps
+	}
+	return string(b)
 }
