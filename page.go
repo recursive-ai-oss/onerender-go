@@ -161,12 +161,18 @@ type Page struct {
 	lineQuirk bool          // quirks or limited-quirks mode: no strut for lines without text
 	paged     *pagedState   // set while the document is paginated
 	// unitVP, set while paginating, is the size viewport units resolve against.
-	unitVP  *[2]float64
-	styles  *onehtml.Styles
-	forms   *formsState
-	evt     *eventTable
-	domNode []NodeID // onehtml node index -> NodeID
-	nodeDOM []int32  // NodeID -> onehtml node index
+	unitVP *[2]float64
+	// mediaVP, set by a pagination and kept until the viewport is set again, is
+	// the size media features see.
+	mediaVP *[2]float64
+	// freshEngine says the next viewport restyle must build the cascade's
+	// engine again (see applyViewport).
+	freshEngine bool
+	styles      *onehtml.Styles
+	forms       *formsState
+	evt         *eventTable
+	domNode     []NodeID // onehtml node index -> NodeID
+	nodeDOM     []int32  // NodeID -> onehtml node index
 	// csOf is the computed style last applied to each element, by onehtml
 	// node index; styleOpts are the options the cascade was built with.
 	csOf []*onehtml.ComputedStyle
@@ -270,6 +276,9 @@ func (p *Page) styleContext() onehtml.StyleContext {
 		// document of pages of different sizes is laid out page by page
 		// (observed in browsers).
 		ctx.ViewportWidth, ctx.ViewportHeight = p.unitVP[0], p.unitVP[1]
+	}
+	if p.mediaVP != nil {
+		ctx.MediaWidth, ctx.MediaHeight = p.mediaVP[0], p.mediaVP[1]
 	}
 	if ctx.Print && ctx.DevicePixelRatio < printResolution {
 		// Print media is evaluated at the printer's resolution, not the
