@@ -2471,13 +2471,26 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 		if p.Resumed {
 			p.padT = 0
 		}
-		if p.Resumed {
-			// The captions of a table lie above its first piece and below
-			// its last (CSS 2.2 section 17.4).
-			p.capT = 0
-		}
-		if p.Continued {
-			p.capB = 0
+		if c.capT != 0 || c.capB != 0 {
+			// The captions of a table lie above and below its grid (CSS 2.2
+			// section 17.4), which is what the table's borders and
+			// background surround; each piece keeps the part of the captions
+			// it holds, and a piece with only captions holds no grid.
+			gridTop, gridBottom := ct+c.capT, cb-c.capB
+			p.capT, p.capB = 0, 0
+			switch {
+			case gridTop >= pb-fragEps && c.capT > 0:
+				p.capT = p.H
+			case gridBottom <= pt+fragEps && c.capB > 0:
+				p.capB = p.H
+			default:
+				if gridTop > pt+fragEps {
+					p.capT = gridTop - pt
+				}
+				if gridBottom < pb-fragEps {
+					p.capB = p.H - (gridBottom - pt)
+				}
+			}
 		}
 		p.contH = math.Max(0, p.H-p.padT)
 		var g float64

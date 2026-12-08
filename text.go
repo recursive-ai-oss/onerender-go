@@ -785,6 +785,12 @@ func (c *layoutCtx) shapePieces(ps []byte, s, e int, st *Style, levels []onefont
 				shapeRange(cell.s, cell.e)
 			}
 		}
+	} else if e == len(ps) && e-s >= 2 && ps[e-1] == ' ' && (st.Collapse == WhiteSpaceCollapseCollapse || st.Collapse == WhiteSpaceCollapsePreserveBreaks) {
+		// A collapsible space that ends the paragraph is removed before
+		// the text is shaped, so a kerning pair with it does not narrow
+		// the last letter (CSS Text 3 section 4.1.2).
+		shapeRange(s, e-1)
+		shapeRange(e-1, e)
 	} else {
 		shapeRange(s, e)
 	}
