@@ -658,6 +658,9 @@ type Style struct {
 	ColumnRuleWidth float64
 	ColumnRuleStyle BorderStyle
 	ColumnRuleColor Color
+	// gap is the gap decoration (CSS Gap Decorations 1); nil when the element
+	// declares none that paints.
+	gap *gapStyle
 	// Fragmentation (CSS Fragmentation 3). Orphans and Widows are inherited.
 	BreakBefore, BreakAfter, BreakInside BreakValue
 	Orphans, Widows                      int

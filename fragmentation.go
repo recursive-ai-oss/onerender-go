@@ -2351,6 +2351,12 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 			p.H = math.Max(fill-pt, p.H)
 		}
 		p.Resumed = ct < lo-fragEps || c.cutPre && c.Resumed
+		if c.Box.gapGeo != nil {
+			p.sliced, p.sliceS, p.origPad = true, pt-ct, c.padT
+			if c.sliced {
+				p.sliceS, p.origPad = c.sliceS+pt-ct, c.origPad
+			}
+		}
 		if p.Resumed {
 			p.padT = 0
 		}

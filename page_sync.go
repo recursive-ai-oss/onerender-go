@@ -274,6 +274,7 @@ func (p *Page) styleFrom(n onehtml.Node, cs *onehtml.ComputedStyle, parent NodeI
 	if p.dropDep {
 		fixDroppedSpacing(st, cs, p.styles, n)
 	}
+	fixGapDecorations(st, cs, p.opts.DevicePixelRatio)
 	fixFlexBasis(st, cs, p.opts.Width, p.opts.Height)
 	applyHints(st, n, p.styles, p.opts.DevicePixelRatio)
 	applyNative(st, cs, n, p.styles)

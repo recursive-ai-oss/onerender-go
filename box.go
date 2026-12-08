@@ -42,6 +42,9 @@ type Box struct {
 	// gridLast is the run of the last layout of a grid container, which
 	// resolves the grid areas of the positioned boxes it contains.
 	gridLast *gridRun
+	// gapGeo is where the gutters of a container with gap decorations lie, from
+	// its last layout.
+	gapGeo *gapGeom
 	// tmodel is the grid model of a table box, kept while no box it was
 	// built from has changed.
 	tmodel *tblModel

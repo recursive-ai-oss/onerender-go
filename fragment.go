@@ -119,6 +119,11 @@ type Fragment struct {
 	// in the next fragmentainer of the flow around the container: a break
 	// falls before it.
 	rowBreak bool
+	// sliced marks a piece of a box with gap decorations; sliceS is how far
+	// into the whole box the piece begins and origPad the whole box's top
+	// padding offset, which place the decoration in the piece.
+	sliced          bool
+	sliceS, origPad float64
 	// kids indexes a long child list for slicing (see childIndex); it is
 	// only ever read on the fragments a layout made, never on the pieces a
 	// slice makes of them.

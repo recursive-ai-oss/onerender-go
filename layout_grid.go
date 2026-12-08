@@ -1040,6 +1040,7 @@ func (c *layoutCtx) layoutGrid(b *Box, in gridIn) gridOut {
 	g.baselines(&out)
 	g.collectAbs(&out)
 	g.recordTracks(b)
+	g.recordGaps(b)
 	return out
 }
 
