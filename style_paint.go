@@ -54,10 +54,21 @@ type BgImage struct {
 	// Density is the image pixels per CSS px an image-set() chose for the
 	// url; 0 means 1.
 	Density float64
+	// Fade is the list of images a cross-fade() mixes; the image has no URL
+	// or gradient of its own then.
+	Fade *CrossFade
+}
+
+// CrossFade is the image of a cross-fade() function (CSS Images 4 section
+// 2.6): its images with the shares they contribute, which add up to at most
+// one.
+type CrossFade struct {
+	Images  []BgImage
+	Weights []float64
 }
 
 // IsNone reports whether the layer has no image.
-func (b BgImage) IsNone() bool { return b.URL == "" && b.Gradient == nil }
+func (b BgImage) IsNone() bool { return b.URL == "" && b.Gradient == nil && b.Fade == nil }
 
 // BgPos is one axis of a background position: avail*Pct/100 + Px, where
 // avail is the positioning area minus the image size.
@@ -672,6 +683,12 @@ func parseGradient(s string, cur Color) (*GradientSpec, bool) {
 		for _, w := range fs {
 			if isNumStart(w) {
 				l, ok := ParseLength(w)
+				if inf, isInf := infiniteLength(w); isInf {
+					// CSS Values 4 section 10.9: a division by zero or the
+					// infinity constant is an infinite length, which a stop
+					// position clamps to a very distant one.
+					l, ok = PxLength(inf), true
+				}
 				if !ok {
 					if ang, ok2 := parseAngle(w); ok2 {
 						l, ok = PercentLength(float64(ang/(2*math.Pi))*100), true
@@ -909,6 +926,9 @@ func parseImageValue(s string, cur Color) BgImage { return parseImageValueDPR(s,
 // that suits a display of dpr device pixels per CSS px.
 func parseImageValueDPR(s string, cur Color, dpr float64) BgImage {
 	s = trimSpace(s)
+	if len(s) > 11 && asciiLower(s[:11]) == "cross-fade(" && s[len(s)-1] == ')' {
+		return parseCrossFade(s[11:len(s)-1], cur, dpr)
+	}
 	if hasPrefix(s, "url(") && s[len(s)-1] == ')' {
 		u := trimSpace(s[4 : len(s)-1])
 		if len(u) >= 2 && (u[0] == '"' || u[0] == '\'') && u[len(u)-1] == u[0] {
@@ -1137,7 +1157,7 @@ func parseFilterList(s string, cur Color) []FilterOp {
 		switch name {
 		case "blur":
 			v, _ := parsePx(arg)
-			out = append(out, FilterOp{Kind: FilterBlur, A: math.Max(v, 0)})
+			out = append(out, FilterOp{Kind: FilterBlur, A: math.Min(math.Max(v, 0), ListMaxBlur)})
 		case "brightness":
 			out = append(out, FilterOp{Kind: FilterBrightness, A: math.Max(amount(1), 0)})
 		case "contrast":
@@ -1157,7 +1177,7 @@ func parseFilterList(s string, cur Color) []FilterOp {
 			out = append(out, FilterOp{Kind: FilterHueRotate, A: a})
 		case "drop-shadow":
 			if sp := parseShadows(arg, cur, true); len(sp) > 0 {
-				out = append(out, FilterOp{Kind: FilterDropShadow, A: sp[0].X, B: sp[0].Y, C: sp[0].Blur, Color: sp[0].Color})
+				out = append(out, FilterOp{Kind: FilterDropShadow, A: sp[0].X, B: sp[0].Y, C: math.Min(sp[0].Blur, ListMaxBlur), Color: sp[0].Color})
 			}
 		}
 	}
@@ -1989,6 +2009,89 @@ func parseSkipInk(v string) SkipInk {
 		return SkipInkAll
 	}
 	return SkipInkAuto
+}
+
+// infiniteLength reports whether a calc() word evaluates to an infinite
+// length, and the finite stand-in used for it.
+func infiniteLength(w string) (float64, bool) {
+	if !hasPrefix(asciiLower(w), "calc(") {
+		return 0, false
+	}
+	v, ok := evalMath(w, unitCtx{})
+	if !ok || v.dim != dimLength || !math.IsInf(v.v, 0) {
+		return 0, false
+	}
+	if v.v < 0 {
+		return -1e9, true
+	}
+	return 1e9, true
+}
+
+// maxCrossFadeImages bounds the images of one cross-fade().
+const maxCrossFadeImages = 16
+
+// parseCrossFade reads the arguments of a cross-fade(): images, each with an
+// optional percentage, which may come before or after it. A colour stands for
+// a solid image. Images without a percentage share what the others leave of
+// 100%; shares that add up to more than 100% are scaled down to fit (CSS
+// Images 4 section 2.6.1).
+func parseCrossFade(args string, cur Color, dpr float64) BgImage {
+	parts := paintSplit(args, ',')
+	if len(parts) == 0 || len(parts) > maxCrossFadeImages {
+		return BgImage{}
+	}
+	cf := &CrossFade{}
+	var sum float64
+	unset := 0
+	for _, p := range parts {
+		w := -1.0
+		var rest []string
+		for _, f := range fieldsTop(p) {
+			if n := len(f); n > 1 && f[n-1] == '%' && w < 0 {
+				v, ok := parseNum(f[:n-1])
+				if !ok || v < 0 || v > 100 {
+					return BgImage{}
+				}
+				w = v / 100
+				continue
+			}
+			rest = append(rest, f)
+		}
+		txt := strings.Join(rest, " ")
+		im := parseImageValueDPR(txt, cur, dpr)
+		if im.IsNone() {
+			c, ok := cssColor(txt, cur)
+			if !ok {
+				return BgImage{}
+			}
+			im = BgImage{Gradient: &GradientSpec{Kind: PaintLinear, Angle: math.Pi, Stops: []StopSpec{{Color: c}, {Color: c}}}}
+		}
+		if w < 0 {
+			unset++
+		} else {
+			sum += w
+		}
+		cf.Images = append(cf.Images, im)
+		cf.Weights = append(cf.Weights, w)
+	}
+	share := 0.0
+	if unset > 0 && sum < 1 {
+		share = (1 - sum) / float64(unset)
+	}
+	sum = 0
+	for i, w := range cf.Weights {
+		if w < 0 {
+			w = share
+		}
+		cf.Weights[i] = w
+		sum += w
+	}
+	if sum > 1 {
+		for i := range cf.Weights {
+			cf.Weights[i] /= sum
+		}
+	}
+	return BgImage{Fade: cf}
 }
 
 // decoLength reads a length, a percentage or a calc() of both, resolving a

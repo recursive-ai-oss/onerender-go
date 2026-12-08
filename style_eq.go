@@ -198,6 +198,9 @@ func eqStyle(a, b *Style) bool {
 	if a.HangingPunctuation != b.HangingPunctuation {
 		return false
 	}
+	if a.anchor != b.anchor && (a.anchor == nil || b.anchor == nil || !eqanchorStyle(a.anchor, b.anchor)) {
+		return false
+	}
 	if a.TextBoxTrim != b.TextBoxTrim || a.MarginTrim != b.MarginTrim {
 		return false
 	}
@@ -990,6 +993,16 @@ func eqBgImage(a, b *BgImage) bool {
 	}
 	if a.Density != b.Density {
 		return false
+	}
+	if a.Fade != b.Fade {
+		if a.Fade == nil || b.Fade == nil || len(a.Fade.Images) != len(b.Fade.Images) {
+			return false
+		}
+		for i := range a.Fade.Images {
+			if a.Fade.Weights[i] != b.Fade.Weights[i] || !eqBgImage(&a.Fade.Images[i], &b.Fade.Images[i]) {
+				return false
+			}
+		}
 	}
 	return true
 }

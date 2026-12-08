@@ -42,6 +42,21 @@ func blurLine(line, out, tmp []float32, n, ch int, sigma float64, clamp bool) {
 	if sigma <= 0 {
 		return
 	}
+	if sigma > float64(4*n) && n > 0 {
+		// A deviation this far beyond the line spreads every pixel over all
+		// the others: the line becomes its mean.
+		for c := 0; c < ch; c++ {
+			var sum float64
+			for i := 0; i < n; i++ {
+				sum += float64(line[i*ch+c])
+			}
+			m := float32(sum / float64(n))
+			for i := 0; i < n; i++ {
+				line[i*ch+c] = m
+			}
+		}
+		return
+	}
 	if sigma > 6 {
 		d := int(math.Floor(sigma*3*math.Sqrt(2*math.Pi)/4 + 0.5))
 		if d < 1 {

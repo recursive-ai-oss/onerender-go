@@ -5,6 +5,7 @@ All notable changes to this module are documented here. The format follows [Keep
 ## Unreleased
 
 ### Added
+- CSS anchor positioning: `anchor-name`, `anchor-scope`, `position-anchor`, `anchor()` and `anchor-size()` in insets, margins and sizes, `position-area`, `position-try-fallbacks` with `@position-try` rules and the try tactics, `position-try-order`, `position-visibility`, `anchor-center` alignment, the implicit anchor of `::before` and `::after`, anchors under transforms, and scroll-safe alignment in a root or scroll container.
 - Nested documents are interactive. `Page.HitTest` enters the document an iframe, object or embed shows (`HitResult.Document` and `HitResult.Frame` say where the result lives); `Pointer`, `Wheel`, key input and text input go to the nested document under the pointer or holding focus, whose listeners see the events and whose scrollers move first, with wheel scrolling chaining to the embedder; focus moves into a frame by a press, by `Focus` on the frame element or by Tab, and back out at either end (`Page.Focused` names the frame element while focus is inside). New: `Page.FrameDocument`, `Page.Embedder`, `Page.ClientToRoot`.
 - The `zoom` of an iframe, object or embed scales the document it shows. `ScrollIntoView` in a nested document scrolls the frame into view in its embedder too.
 - Colour fonts and font variants: `font-palette` with `@font-palette-values` (base palette, `override-colors`) over COLR version 0 layers and CPAL palettes; `font-variant-alternates` with `@font-feature-values`; `font-language-override`; and synthesised subscripts and superscripts for the characters a font has no form of (`font-variant-position`, switched off by `font-synthesis-position: none`). A host drawing display-list glyph runs itself reads colour layers through `FontFace.ColorLayers` and `FontFace.PaletteColor`, and outlines at the run's variation instance through `FontFace.OutlineFont`.
@@ -13,6 +14,7 @@ All notable changes to this module are documented here. The format follows [Keep
 ### Fixed
 - Variable fonts draw their outlines at the instance a run selects (`font-weight`, `font-stretch`, `font-style`, `font-variation-settings`) in the raster, PDF and emphasis-mark paths, not only the default design; `@font-face` rules without a weight, stretch or style take them from the font's axes. In PDF, variable instances and colour layers are written as outlines.
 - An `@font-face` rule may name the empty string as its family; an italic request on an upright face leans by 14 degrees; text set in a font of size zero keeps the margins around it apart.
+- A root element wider than the viewport in a right-to-left document sits against the right edge instead of the left.
 - Navigating a frame to an address with a fragment honours the target's `scroll-snap-align` in the block axis and the container's `scroll-padding`, and `scroll-padding` and `scroll-margin` in `em`, `rem`, `ex` and `ch` resolve to lengths.
 - A nested document keeps its scroll position while the embedder scrolls: its viewport is the content box rounded to device pixels, not a size that changed with the embedder's scroll offset.
 

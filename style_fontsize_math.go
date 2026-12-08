@@ -135,6 +135,9 @@ func mathArgsText(text string, u unitCtx) (string, bool) {
 // package re-reads from its text: a font-size or text-indent that is a math
 // function with a percentage, or a letter-spacing percentage.
 func dropsMath(name, value string) bool {
+	if anchorDecl(name, value) {
+		return true
+	}
 	switch asciiLower(name) {
 	case "math-depth", "math-style":
 		return true
@@ -201,6 +204,7 @@ func attrDropsMath(s string) bool {
 // noteDropDep records whether an edit can add a declaration dropsMath names.
 // Once a document has one it stays marked.
 func (p *Page) noteDropDep(cs *onehtml.ChangeSet) {
+	p.noteAnchorDep(cs)
 	if cs.Impact()&onehtml.ImpactStyleSheets != 0 {
 		p.dropRules = collectDroppedClips(p.doc)
 	}
