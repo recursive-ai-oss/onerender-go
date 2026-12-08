@@ -129,3 +129,12 @@ func TestClipMarginContentBoxInLastColumn(t *testing.T) {
 		t.Fatal("no clip in the second column")
 	}
 }
+
+// Balancing a paragraph that may break inside a word still counts the lines
+// the broken words make: the long word stays whole while it fits one line.
+func TestBalanceKeepsWordsWhole(t *testing.T) {
+	_, l := paintPage(t, `<body style="margin:0"><div style="font:20px monospace;width:15ch;overflow-wrap:break-word;text-wrap:balance">CONTROLLING YOUR BU</div>`)
+	if got := allText(l); !strings.Contains(got, "CONTROLLING") {
+		t.Errorf("runs %q, want CONTROLLING on one line", got)
+	}
+}

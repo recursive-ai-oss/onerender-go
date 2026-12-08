@@ -29,14 +29,22 @@ func (c *layoutCtx) balanceShrink(pa *para, st *Style, in inlineIn, prefix int) 
 		return 0
 	}
 	full := in.w
-	stop := len(pa.atoms)
+	// stop ends the atoms balanced when only a prefix of the lines is; with
+	// none it follows the paragraph, which breaking inside a word grows.
+	stop := -1
+	limit := func() int {
+		if stop >= 0 {
+			return stop
+		}
+		return len(pa.atoms)
+	}
 	count := func(w float64) int {
 		n, i := 0, 0
-		for i < stop && n <= balanceLines {
-			for i < stop && (pa.atoms[i].kind == aAbs) {
+		for i < limit() && n <= balanceLines {
+			for i < limit() && (pa.atoms[i].kind == aAbs) {
 				i++
 			}
-			if i >= stop {
+			if i >= limit() {
 				break
 			}
 			avail := w
@@ -54,17 +62,17 @@ func (c *layoutCtx) balanceShrink(pa *para, st *Style, in inlineIn, prefix int) 
 		return n
 	}
 	if prefix > 0 {
-		for k, i := 0, 0; k < prefix && i < stop; k++ {
+		for k, i := 0, 0; k < prefix && i < len(pa.atoms); k++ {
 			avail := full
 			if k == 0 {
 				avail -= indent
 			}
 			pa.tabOrigin = 0
-			end, _, _ := c.fillLine(pa, i, avail, nil)
-			if end <= i {
-				end = i + 1
+			e, _, _ := c.fillLine(pa, i, avail, nil)
+			if e <= i {
+				e = i + 1
 			}
-			i = end
+			i = e
 			if k == prefix-1 {
 				stop = i
 			}
