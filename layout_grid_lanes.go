@@ -275,6 +275,19 @@ func (g *gridRun) lanesSubSizes(it *gItem, out []sizeItem) []sizeItem {
 		// An auto-placed subgrid has to fit its edge space in every track it
 		// could land on, as the first or as the last one of its span.
 		x := math.Max(sl.es, sl.ee)
+		// A track inside the subgrid has half the gap difference on each side
+		// that faces another of its tracks, and the edge space on the sides
+		// that face its edges.
+		for j := 0; j < it.span[a]; j++ {
+			l, r := sl.gapX, sl.gapX
+			if j == 0 {
+				l = sl.es
+			}
+			if j == it.span[a]-1 {
+				r = sl.ee
+			}
+			x = math.Max(x, math.Max(l, 0)+math.Max(r, 0))
+		}
 		if it.sub.hasSubChild(it.sax(a)) {
 			x = math.Max(x, it.sub.chainTotal(it.sax(a), it.span[a]))
 		}
@@ -864,6 +877,9 @@ func (g *gridRun) lanesInlineExtent(mode int) float64 {
 	L := g.lanes
 	in := L.hIn
 	in.contentW = L.availW
+	// Subgrids that share only the rows take their own columns from the width
+	// the stacking axis gives them, as in the layout itself.
+	g.lateSetups()
 	h := g.sizeRows(in)
 	g.positionAxis(gRow, h, true)
 	g.colW = L.availW
