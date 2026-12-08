@@ -1078,7 +1078,10 @@ func (g *gridRun) absAreaOf(b *Box) gridAbsArea {
 			}
 			l0, ok0, l1, ok1 := ax.absEdges(s, e)
 			edge := func(line int) (float64, bool) {
-				if line < 1 || line > ax.explicit+1 {
+				// A line of the implicit grid that exists counts; only a line
+				// beyond the existing tracks is treated as auto (CSS Grid 2
+				// section 8.3).
+				if ax.offset+line-1 < 0 || ax.offset+line-1 > len(ax.tracks) {
 					return 0, false
 				}
 				if line == ax.explicit+1 && ax.hasEndLine {
@@ -1089,7 +1092,13 @@ func (g *gridRun) absAreaOf(b *Box) gridAbsArea {
 					return ax.tracks[i].pos, true
 				}
 				if i == len(ax.tracks) && i > 0 {
-					return ax.tracks[i-1].pos + ax.tracks[i-1].size, true
+					end := ax.tracks[i-1].pos + ax.tracks[i-1].size
+					if g.lanes != nil && line > ax.explicit+1 {
+						// A line past the explicit grid of a lanes grid sits after the gap that
+						// would follow its last track.
+						end += ax.gap
+					}
+					return end, true
 				}
 				if len(ax.tracks) == 0 && line == 1 {
 					// A grid without tracks has one line, at the start of the

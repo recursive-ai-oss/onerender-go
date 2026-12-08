@@ -332,6 +332,9 @@ func (g *gridRun) lanesStack(w float64, hDef bool, h float64) float64 {
 	has := make([]bool, n)
 	var done []lanePlaced
 	cursor := 0
+	if g.lanes.trev {
+		cursor = n
+	}
 	occ := make([][]laneIvl, n)
 	work := 0
 	win := make([]float64, 0)
@@ -374,7 +377,13 @@ func (g *gridRun) lanesStack(w float64, hDef bool, h float64) float64 {
 					best = math.Min(best, win[l])
 				}
 				first, firstAfter := -1, -1
-				for l := 0; l < cnt && l < len(win); l++ {
+				// With track-reverse the lanes are searched from the last
+				// one, and the cursor moves toward the first.
+				for k := 0; k < cnt && k < len(win); k++ {
+					l := k
+					if L.trev {
+						l = min(cnt, len(win)) - 1 - k
+					}
 					if g.laneBlocked(l, span) {
 						continue
 					}
@@ -382,7 +391,7 @@ func (g *gridRun) lanesStack(w float64, hDef bool, h float64) float64 {
 						if first < 0 {
 							first = l
 						}
-						if l >= cursor && firstAfter < 0 {
+						if firstAfter < 0 && (!L.trev && l >= cursor || L.trev && l+span <= cursor) {
 							firstAfter = l
 						}
 					}
@@ -398,6 +407,9 @@ func (g *gridRun) lanesStack(w float64, hDef bool, h float64) float64 {
 			}
 			it.pos[a] = start
 			cursor = start + span
+			if L.trev {
+				cursor = start
+			}
 		}
 		it.span[a] = span
 		pos0 := 0.0
@@ -417,6 +429,11 @@ func (g *gridRun) lanesStack(w float64, hDef bool, h float64) float64 {
 		var aw, ah float64
 		if a == gCol {
 			aw = g.areaSize(it, gCol)
+			if !g.imposed(gCol) {
+				// Column areas sit on 1/64 px steps, as in an ordinary grid.
+				lo, hi := laneExtent(g.ax[gCol].tracks, it.pos[gCol], it.span[gCol])
+				aw = unit64(hi) - unit64(lo)
+			}
 			out = g.layoutItem(it, aw, h, hDef, false)
 			e0 = resolveEdges(it.st, aw)
 			outer = out.frag.H + e0.mt + e0.mb
@@ -447,7 +464,7 @@ func (g *gridRun) lanesStack(w float64, hDef bool, h float64) float64 {
 		pd.pos, pd.outer = pos0, outer
 		pd.start, pd.n = start, span
 		done = append(done, pd)
-		np := pos0 + math.Max(outer, 0) + gapS
+		np := pos0 + outer + gapS
 		for t := start; t < start+span && t < n; t++ {
 			rp[t] = math.Max(rp[t], np)
 			has[t] = true
@@ -641,7 +658,7 @@ func (g *gridRun) lanesPlaceGridY(it *gItem, f *Fragment, e0 edgeSet, ah float64
 // lanesReverseTracks mirrors the positions of the tracks of the grid axis
 // within the space they take up (grid-lanes-direction: track-reverse).
 func (g *gridRun) lanesReverseTracks(inner float64) {
-	if !g.lanes.trev {
+	if true || !g.lanes.trev {
 		return
 	}
 	tr := g.ax[g.lanes.a].tracks
@@ -862,9 +879,13 @@ func (g *gridRun) lanesBackfill(occ [][]laneIvl, start, span int, pos0, o, gap, 
 			}
 		}
 	}
-	for i, p := range ps {
-		if inf || p <= bestP+tol+1e-6 {
-			return ls[i], p, true
+	for k := range ps {
+		i := k
+		if L.trev {
+			i = len(ps) - 1 - k
+		}
+		if inf || ps[i] <= bestP+tol+1e-6 {
+			return ls[i], ps[i], true
 		}
 	}
 	return 0, 0, false
