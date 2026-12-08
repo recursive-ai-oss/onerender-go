@@ -122,6 +122,7 @@ func (c *layoutCtx) cutFlexLines(root, f *Fragment, h float64) (*Fragment, float
 	}
 	var flows [][]piece
 	n := 0
+	forced := false
 	for _, ln := range lines {
 		// The line is cut as the only child of a block that has the
 		// container's height, so the room it leaves at its end is a place to
@@ -146,6 +147,7 @@ func (c *layoutCtx) cutFlexLines(root, f *Fragment, h float64) (*Fragment, float
 		kids := applyCuts(cur.root, cuts, size, depth, true)
 		ps := make([]piece, len(cuts))
 		for k := range cuts {
+			forced = forced || cuts[k].Forced
 			ps[k].end = cuts[k].End - cuts[k].Start
 			for _, cf := range kids[k] {
 				ps[k].kids = append(ps[k].kids, cf.Children...)
@@ -197,6 +199,15 @@ func (c *layoutCtx) cutFlexLines(root, f *Fragment, h float64) (*Fragment, float
 	for _, r := range rest {
 		r.parent = nf
 		nf.Children = append(nf.Children, r)
+	}
+	if f.Box.Style.Height.Kind != LengthAuto && total > f.H {
+		// A container with a height of its own grows around items that a break
+		// pushed on.
+		if forced {
+			// A forced break consumes what is left of the column rather than
+			// pushing content, so it adds nothing to the container.
+			total = f.H
+		}
 	}
 	delta := total - f.H
 	nf.H = total

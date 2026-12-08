@@ -69,3 +69,20 @@ func TestMulticolFlexEndStaticPositionColumn(t *testing.T) {
 		`<div id=a style="position:absolute;width:25px;height:100px"></div><div style="height:100px"></div></div></div></body>`, 400, 400)
 	wantRect(t, p, "a", 75, 0, 25, 100)
 }
+
+// Forced breaks between the items of a wrapping column flex container with a
+// height of its own do not make it taller: what runs past the last column
+// overflows it.
+func TestMulticolParallelForcedBreaksKeepContainerHeight(t *testing.T) {
+	p := newTestPage(t, `<body style="margin:0"><div style="width:100px;height:100px;columns:2;column-gap:0;column-fill:auto">`+
+		`<div id=f style="display:flex;flex-direction:column;flex-wrap:wrap;width:50px;height:200px">`+
+		`<div style="height:10px;width:25px"></div><div style="height:100px;width:25px;break-before:column"></div>`+
+		`<div style="height:50px;width:25px"></div><div style="height:100px;width:25px;break-before:column"></div></div></div></body>`, 400, 400)
+	sum := 0.0
+	for _, r := range p.Rects(byID(t, p, "f")) {
+		sum += r.H
+	}
+	if !near(sum, 200) {
+		t.Errorf("container fragments total %v, want 200", sum)
+	}
+}
