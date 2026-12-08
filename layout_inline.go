@@ -1714,6 +1714,8 @@ func (c *layoutCtx) splitAtom(pa *para, k, off int) {
 	right.w = x1 - xo
 	right.breakBefore = true
 	it := &pa.items[at.item]
+	// trailInfo counts spaces afresh for each half.
+	left.spaces, left.nbsp, right.spaces, right.nbsp = 0, 0, 0, 0
 	c.trailInfo(pa, it, &left)
 	c.trailInfo(pa, it, &right)
 	left.trail = 0

@@ -326,3 +326,37 @@ two</div>`, 400, 100)
 		t.Errorf("ellipsis at x=%v, text at x=%v: want the ellipsis to the left", ellX, textX)
 	}
 }
+
+// A justified line the ellipsis ends spreads the free room over the spaces
+// that remain, not over ones the ellipsis displaced.
+func TestBlockEllipsisJustifiesRemainingSpaces(t *testing.T) {
+	p := regressPage(t, `<div style="display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;width:8ch;font:16px monospace;text-align:justify">
+  XXX XXX XX XX XXXXX
+</div>`, 400, 200)
+	var ell, text *Fragment
+	stack := []*Fragment{p.Root()}
+	for len(stack) > 0 {
+		f := stack[len(stack)-1]
+		stack = append(stack[:len(stack)-1], f.Children...)
+		if f.Kind == FragText && f.Text == "…" {
+			ell = f
+		} else if f.Kind == FragText && f.Text == "XX XX" {
+			text = f
+		}
+	}
+	if ell == nil || text == nil {
+		t.Fatalf("lines %q: want a line XX XX and an ellipsis", lineTexts(p))
+	}
+	// The one space between the words takes all the free room: with 4 letters
+	// of ch each and an ellipsis of ch, 8ch leaves 3ch for the space.
+	var adv []float64
+	for _, r := range text.Runs {
+		adv = append(adv, r.Advances...)
+	}
+	if len(adv) != 5 {
+		t.Fatalf("%d glyphs, want 5", len(adv))
+	}
+	if ch := adv[0]; !near(adv[2], 3*ch) || !near(adv[4], ch) {
+		t.Errorf("advances %v: want the space to be 3 letters wide", adv)
+	}
+}
