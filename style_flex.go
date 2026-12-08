@@ -49,6 +49,11 @@ const (
 	AlignSpaceBetween
 	AlignSpaceAround
 	AlignSpaceEvenly
+	// AlignFlowStart and AlignFlowEnd are the grid lanes keywords for the start
+	// and end of the stacking direction, which fill-reverse flips (CSS Grid 3
+	// section 6). Outside grid lanes they act as start and end.
+	AlignFlowStart
+	AlignFlowEnd
 )
 
 // Alignment is an alignment keyword with its overflow position.
@@ -57,6 +62,9 @@ type Alignment struct {
 	// Safe and Unsafe record an explicit overflow position: a safe
 	// alignment falls back to start alignment when the box overflows.
 	Safe, Unsafe bool
+	// FlexKw records that start or end was written flex-start or flex-end,
+	// which a grid lanes container reads as the flow keywords.
+	FlexKw bool
 }
 
 // FlexStyle holds the flex container and flex item properties.

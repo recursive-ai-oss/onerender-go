@@ -373,9 +373,9 @@ func parseDisplay(s string) Display {
 		return DisplayFlex
 	case "inline-flex", "inline flex", "-webkit-inline-box":
 		return DisplayInlineFlex
-	case "grid", "block grid":
+	case "grid", "block grid", "grid-lanes", "block grid-lanes", "grid-lanes block":
 		return DisplayGrid
-	case "inline-grid", "inline grid":
+	case "inline-grid", "inline grid", "inline-grid-lanes", "inline grid-lanes", "grid-lanes inline":
 		return DisplayInlineGrid
 	case "table":
 		return DisplayTable

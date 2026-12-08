@@ -617,6 +617,27 @@ func eqGridStyle(a, b *GridStyle) bool {
 	if !eqLength(&a.ColumnGap, &b.ColumnGap) {
 		return false
 	}
+	if a.Lanes != b.Lanes {
+		return false
+	}
+	if a.LanesAxis != b.LanesAxis {
+		return false
+	}
+	if a.TrackReverse != b.TrackReverse {
+		return false
+	}
+	if a.FillReverse != b.FillReverse {
+		return false
+	}
+	if a.LanesDense != b.LanesDense {
+		return false
+	}
+	if !eqLength(&a.FlowTolerance, &b.FlowTolerance) {
+		return false
+	}
+	if a.FlowInfinite != b.FlowInfinite {
+		return false
+	}
 	return true
 }
 

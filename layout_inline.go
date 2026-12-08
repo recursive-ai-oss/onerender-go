@@ -653,7 +653,12 @@ func (c *layoutCtx) layoutAtomic(b *Box, it *item, in inlineIn) {
 	if f.hasBase && st.Contain&ContainLayout == 0 && (st.OverflowX == OverflowVisible && st.OverflowY == OverflowVisible || st.IsFlexContainer() || st.IsGridContainer() || isCtl) && b.Kind != BoxReplaced {
 		base = f.lastBase
 		synth = false
-		if st.IsFlexContainer() || isCtl {
+		if st.Grid.Lanes && f.hasInl && !st.WritingMode.Vertical() {
+			// An inline-level grid lanes container sits on the highest of
+			// the baselines of the items placed first in each track (CSS
+			// Grid 3 section 6.5).
+			base = f.inlBase
+		} else if st.IsFlexContainer() || isCtl || st.IsGridContainer() {
 			// A flex container takes its first baseline (CSS Flexible Box
 			// Layout 1 section 8.5).
 			base = f.baseline

@@ -23,7 +23,11 @@ type gridOut struct {
 	height      float64
 	hasBase     bool
 	first, last float64
-	abs         []gridAbs
+	// inl is the baseline an inline-level grid lanes container sits on in
+	// its line, when it has one (see lanesBaselines).
+	inl    float64
+	hasInl bool
+	abs    []gridAbs
 }
 
 // gridAbs is an absolutely positioned child of a grid container: its grid
@@ -71,10 +75,12 @@ type gridRun struct {
 	// are not its parent's: their size is not known before the parent's rows
 	// are.
 	colsPending bool
+	// lanes is set for a grid lanes container (CSS Grid 3).
+	lanes *lanesRun
 }
 
 func (c *layoutCtx) newGridRun(b *Box) *gridRun {
-	g := &gridRun{c: c, b: b, st: b.Style, rtl: b.Style.Direction == DirectionRTL}
+	g := &gridRun{c: c, b: b, st: b.Style, rtl: b.Style.Direction == DirectionRTL, lanes: lanesFor(b.Style)}
 	n := 0
 	// A fieldset's rendered legend sits in its border, not in the grid.
 	var legend *Box
@@ -98,6 +104,10 @@ func (c *layoutCtx) newGridRun(b *Box) *gridRun {
 
 // setup expands the templates, places the items and builds the tracks.
 func (g *gridRun) setup(cols, rows availInfo) {
+	if g.lanes != nil {
+		g.setupLanes(cols, rows)
+		return
+	}
 	gs := &g.st.Grid
 	g.ax[gCol].auto, g.ax[gRow].auto = gs.AutoColumns, gs.AutoRows
 	g.ax[gCol].gapL, g.ax[gRow].gapL = gs.ColumnGap, gs.RowGap
@@ -191,6 +201,11 @@ func (g *gridRun) itemAlignOf(st *Style, a int) Alignment {
 // a preferred aspect ratio (CSS Grid 2 section 6.2).
 func (g *gridRun) stretches(it *gItem, a int, e *edgeSet) bool {
 	st := it.st
+	if g.lanes != nil && a == g.lanes.s && !g.lanes.stretch {
+		// Items take their own size in the stacking axis, and only stretch
+		// into the gap after them (CSS Grid 3 section 6.4).
+		return false
+	}
 	al := g.itemAlign(it, a)
 	if it.subAx[a] {
 		// A subgrid fills its area in the axis it shares.
@@ -436,6 +451,11 @@ func (g *gridRun) rowContribs(it *gItem) {
 		// section 7.3.1).
 		aw = g.c.frameRoom()
 	}
+	if g.lanes != nil {
+		// The stacking axis is the inline axis: items see the container's
+		// content width, not an area.
+		aw = g.lanes.availW
+	}
 	e := resolveEdges(it.st, aw)
 	out := g.layoutItem(it, aw, 0, false, false)
 	h := out.frag.H + e.mt + e.mb
@@ -459,6 +479,9 @@ func (g *gridRun) rowContribs(it *gItem) {
 }
 
 func (g *gridRun) sizeItems(a int) []sizeItem {
+	if g.lanes != nil {
+		return g.lanesSizeItems()
+	}
 	out := make([]sizeItem, 0, len(g.items))
 	g.collectSizes(a, &out)
 	return out
@@ -525,6 +548,19 @@ func (g *gridRun) sizeRows(in gridIn) float64 {
 }
 
 func (g *gridRun) rowContribsAll() {
+	if g.lanes != nil {
+		for _, it := range g.items {
+			if it.sub != nil && it.subAx[gRow] {
+				g.inSub(it, func() { it.sub.contribsAll(it.sax(gRow)) })
+				continue
+			}
+			g.rowContribs(it)
+		}
+		if g.lanes.a == gRow {
+			g.applyShims()
+		}
+		return
+	}
 	for _, it := range g.items {
 		switch {
 		case it.sub != nil && it.subAx[gRow]:
@@ -547,6 +583,9 @@ func (g *gridRun) applyShims() {
 	var order []int
 	for _, it := range g.items {
 		it.shim = 0
+		if g.lanes != nil && !it.def[gRow] {
+			continue
+		}
 		al := g.itemAlign(it, gRow)
 		e := resolveEdges(it.st, g.areaSize(it, gCol))
 		if e.mtAuto || e.mbAuto {
@@ -653,6 +692,14 @@ func (g *gridRun) positionAxis(a int, inner float64, innerDef bool) {
 			kind = AlignStart
 		}
 	}
+	if kind == AlignFlowStart || kind == AlignFlowEnd {
+		kind = g.lanesGridAxisAlign(al).Kind
+		if kind == AlignFlowStart {
+			kind = AlignStart
+		} else {
+			kind = AlignEnd
+		}
+	}
 	safe := al.Safe
 	switch kind {
 	case AlignEnd:
@@ -710,6 +757,11 @@ func (g *gridRun) areaRect(it *gItem) (x, y, w, h float64) {
 	// areas of neighbouring tracks share their edges exactly after painting
 	// rounds the origin and the size separately. Rows keep their exact edges:
 	// fragmentation compares them with the page's remaining space.
+	if len(rows) == 0 || len(cols) == 0 {
+		// A subgrid whose tracks are not handed down yet has no area.
+		return 0, 0, 0, 0
+	}
+	cs, ce = min(max(cs, 0), len(cols)-1), min(max(ce, 0), len(cols)-1)
 	lx := unit64(cols[cs].pos)
 	lw := unit64(cols[ce].pos+cols[ce].size) - lx
 	if g.rtl {
@@ -717,6 +769,7 @@ func (g *gridRun) areaRect(it *gItem) (x, y, w, h float64) {
 	} else {
 		x = lx
 	}
+	rs, re = min(max(rs, 0), len(rows)-1), min(max(re, 0), len(rows)-1)
 	ry := rows[rs].pos
 	return x, ry, lw, rows[re].pos + rows[re].size - ry
 }
@@ -734,11 +787,11 @@ func unit64(v float64) float64 { return math.Floor(float64(v*64)+0.5) / 64 }
 func alignShift(al Alignment, free float64, startIsEnd, selfRTL, inline bool) float64 {
 	var v float64
 	switch al.Kind {
-	case AlignStart:
+	case AlignStart, AlignFlowStart:
 		if startIsEnd {
 			v = free
 		}
-	case AlignEnd:
+	case AlignEnd, AlignFlowEnd:
 		if !startIsEnd {
 			v = free
 		}
@@ -860,7 +913,14 @@ func (g *gridRun) alignInlineBaselines() {
 			if !ok {
 				continue
 			}
-			x, _, aw, _ := g.areaRect(it)
+			var x, aw float64
+			if g.lanes != nil {
+				lo, hi := laneExtent(g.ax[gCol].tracks, it.pos[gCol], it.span[gCol])
+				x = unit64(lo)
+				aw = unit64(hi) - x
+			} else {
+				x, _, aw, _ = g.areaRect(it)
+			}
 			if pass == 0 {
 				it.frag.absX = x + ext[k]
 			} else {
@@ -947,6 +1007,9 @@ func (c *layoutCtx) layoutGrid(b *Box, in gridIn) gridOut {
 			}
 		}
 	}
+	if g.lanes != nil {
+		return c.layoutLanes(g, in)
+	}
 	g.setup(availFor(true, in.contentW, 0, math.Inf(1)), availFor(in.hDef, in.h, in.minH, in.maxH))
 	if g.fixed[gCol] != nil {
 		g.resolveLinks(gCol, 0, 0, g.ax[gCol].gap, g.ax[gCol].gap, in.contentW, true)
@@ -1018,6 +1081,9 @@ func (g *gridRun) collectAbs(out *gridOut) {
 		ga := gridAbs{box: b}
 		ga.area = g.absAreaOf(b)
 		ga.sx, ga.sy = g.itemAlignOf(b.Style, gCol), g.itemAlignOf(b.Style, gRow)
+		if g.lanes != nil {
+			g.lanesAbsAlign(&ga)
+		}
 		out.abs = append(out.abs, ga)
 	}
 	g.b.gridLast = g
@@ -1038,7 +1104,10 @@ func (g *gridRun) absAreaOf(b *Box) gridAbsArea {
 			}
 			l0, ok0, l1, ok1 := ax.absEdges(s, e)
 			edge := func(line int) (float64, bool) {
-				if line < 1 || line > ax.explicit+1 {
+				// A line of the implicit grid that exists counts; only a line
+				// beyond the existing tracks is treated as auto (CSS Grid 2
+				// section 8.3).
+				if ax.offset+line-1 < 0 || ax.offset+line-1 > len(ax.tracks) {
 					return 0, false
 				}
 				if line == ax.explicit+1 && ax.hasEndLine {
@@ -1049,7 +1118,13 @@ func (g *gridRun) absAreaOf(b *Box) gridAbsArea {
 					return ax.tracks[i].pos, true
 				}
 				if i == len(ax.tracks) && i > 0 {
-					return ax.tracks[i-1].pos + ax.tracks[i-1].size, true
+					end := ax.tracks[i-1].pos + ax.tracks[i-1].size
+					if g.lanes != nil && line > ax.explicit+1 {
+						// A line past the explicit grid of a lanes grid sits after the gap that
+						// would follow its last track.
+						end += ax.gap
+					}
+					return end, true
 				}
 				if len(ax.tracks) == 0 && line == 1 {
 					// A grid without tracks has one line, at the start of the
@@ -1179,10 +1254,15 @@ func (c *layoutCtx) gridIntrinsic(b *Box) (min, max float64) {
 				}
 			}
 		}
+		if g.lanes != nil {
+			g.lanesPrepare(mode)
+		}
 		g.setup(availFor(false, 0, lo, hi), availInfo{})
 		var w float64
 		if g.fixed[gCol] != nil {
 			w = g.fixedExtent(gCol)
+		} else if g.lanes != nil && g.lanes.a == gRow {
+			w = g.lanesInlineExtent(mode)
 		} else {
 			w = g.sizeColumns(0, false, mode)
 		}
