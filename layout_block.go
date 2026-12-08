@@ -743,7 +743,11 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 			}
 		}
 		for _, p := range res.abs {
-			deferred = append(deferred, deferredPos{box: p.box, x: p.x, y: p.y, fixed: p.fixed, rtl: p.rtl, cb: p.cb})
+			dp := deferredPos{box: p.box, x: p.x, y: p.y, fixed: p.fixed, rtl: p.rtl, cb: p.cb}
+			if p.box.Parent == b {
+				dp.ga = blockStaticAlign(st, p.box)
+			}
+			deferred = append(deferred, dp)
 		}
 		if wasUnknown && !hasContent && topAdjoin && !bfcRoot {
 			// An empty line leaves the block empty: its margins stay open
@@ -955,7 +959,8 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 							sx = emptyLineAlignX(st, childDir == DirectionRTL, l, r-l)
 						}
 					}
-					deferred = append(deferred, deferredPos{box: ch, x: sx, y: cursor + strut.sum(), fixed: ch.Style.Position == PositionFixed, rtl: childDir == DirectionRTL})
+					dp := deferredPos{box: ch, x: sx, y: cursor + strut.sum(), fixed: ch.Style.Position == PositionFixed, rtl: childDir == DirectionRTL, ga: blockStaticAlign(st, ch)}
+					deferred = append(deferred, dp)
 					if !byKnown && !ch.Style.OriginalInline && !ch.Style.Display.IsInlineLevel() {
 						// The margins still open above it settle later: its
 						// static position follows the top edge they give this box
@@ -2550,6 +2555,25 @@ func (c *layoutCtx) quirksFill(b *Box, e *edgeSet, in flowIn) (float64, bool) {
 		return math.Max(0, c.vh-pe.mt-pe.mb-pe.bpV()-e.mt-e.mb), true
 	}
 	return 0, false
+}
+
+// blockStaticAlign gives the alignment of an out-of-flow child of a block
+// container: the self-alignment of a box without insets places it in the
+// content box of its container (CSS Position 3 section 4.1). It is nil when
+// the container is a flex or grid container, which place their own children,
+// or when no axis moves the box off its flow position.
+func blockStaticAlign(cst *Style, ch *Box) *gridAbs {
+	gs := ch.Style.Grid
+	js := gs.JustifySelf
+	if js.Kind == AlignAuto {
+		// The container's justify-items gives the inline axis its default;
+		// align-items does not reach the block axis of a block container.
+		js = cst.Grid.JustifyItems
+	}
+	if cst.IsFlexContainer() || cst.IsGridContainer() || !js.activeStatic() && !gs.AlignSelf.activeStatic() {
+		return nil
+	}
+	return &gridAbs{sx: js, sy: gs.AlignSelf, flow: true}
 }
 
 // hasPositionedKids reports whether a box has a floated or out-of-flow child.

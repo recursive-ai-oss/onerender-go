@@ -41,6 +41,30 @@ type gridAbs struct {
 	// the physical axes of a container in a vertical writing mode: whether
 	// the start of the axis is its high end (right or bottom).
 	xStartIsEnd, yStartIsEnd bool
+	// flow marks the alignments of a box in a block container: only an axis
+	// whose alignment is not the default moves the box off its flow position.
+	flow bool
+}
+
+// sizesToContent reports whether the alignment keeps an auto-sized box that
+// has both insets set from stretching: anything but normal and stretch does.
+func (a Alignment) sizesToContent() bool {
+	switch a.Kind {
+	case AlignAuto, AlignNormal, AlignStretch:
+		return false
+	}
+	return true
+}
+
+// activeStatic reports whether the alignment moves a statically positioned
+// box of a block container away from its flow position: the default,
+// stretch and start keep it there (CSS Box Alignment 3 section 6).
+func (a Alignment) activeStatic() bool {
+	switch a.Kind {
+	case AlignAuto, AlignNormal, AlignStretch, AlignStart, AlignFlowStart:
+		return false
+	}
+	return true
 }
 
 // gridAbsArea gives the edges of an area in content-box coordinates; an edge
