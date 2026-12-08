@@ -2477,6 +2477,8 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 			}
 		}
 		cb := ct + c.H
+		if c.Kind == FragBox && c.Box != nil && absLike(c.Box.Style) {
+		}
 		if carry.cols != nil && c.Kind == FragBox && c.Box != nil && absLike(c.Box.Style) && depth < maxDepth && (c.H > 0 || carry.cols.hasAbs(c, maxDepth-depth)) {
 			// An absolutely positioned box keeps its offset from the
 			// containing block in the column space, so it lands in the
@@ -3050,6 +3052,15 @@ func absSpan(c *Fragment, parentH, top float64, cs *colSpace, inAbs bool) (at, e
 		if p := c.parent; p != nil && p.Box != nil && (p.Box.Style.IsFlexContainer() || p.Box.Style.IsGridContainer()) {
 			contEnd := parentH - math.Max(0, p.H-p.padT-p.contH)
 			anchoredBottom = c.Y > p.padT+fragEps && math.Abs(c.Y+c.H-contEnd) < fragEps
+		}
+	}
+	if !anchoredBottom && !inAbs {
+		if p := c.parent; p != nil && p.Box != nil && p.Box.Style.IsGridContainer() && (st.Grid.RowStart.Kind != GridLineAuto || st.Grid.RowEnd.Kind != GridLineAuto) {
+			// A box placed in a grid area has the area for its containing
+			// block, which breaks with the rows: its offset from the area
+			// is kept below wherever the breaks put the area (CSS Grid 2
+			// section 9; CSS Fragmentation 3 section 5.1).
+			at = cs.at(top + c.Y)
 		}
 	}
 	if anchoredBottom {

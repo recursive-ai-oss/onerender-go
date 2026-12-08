@@ -100,3 +100,16 @@ func TestGridAbsAtAreaEndAcrossBreak(t *testing.T) {
 		t.Errorf("%d pixels of the square are not green", n)
 	}
 }
+
+// A box placed in a grid area keeps its offset from the area, which a break
+// before the row moves down along with the row (CSS Grid 2 section 9).
+func TestGridAbsInAreaFollowsRowAcrossBreak(t *testing.T) {
+	html := `<!DOCTYPE html><body style="margin:0"><div style="width:100px;column-fill:auto;height:100px;columns:2;column-gap:0">
+<div style="display:grid;position:relative;grid-template:auto 30px / auto;background:red">
+<div style="background:green"><div style="height:70px;break-inside:avoid"></div><div style="height:70px;break-inside:avoid"></div></div>
+<div style="position:absolute;top:0;left:0;width:50px;height:30px;grid-row-start:2;background:green"></div>
+</div></div></body>`
+	if n := greenGaps(t, html, 100, 100); n != 0 {
+		t.Errorf("%d pixels of the square are not green", n)
+	}
+}
