@@ -535,7 +535,7 @@ func (g *gridRun) imposeFrom(a int) {
 	// subgrid's own start edge, which is the root's end when it runs against
 	// it.
 	x0, x1 := 0.0, 0.0
-	if l.valid > 0 && l.off+l.valid <= len(T) {
+	if l.valid > 0 && l.off >= 0 && l.off+l.valid <= len(T) {
 		x0 = T[l.off].pos + l.es
 		x1 = T[l.off+l.valid-1].pos + T[l.off+l.valid-1].size - l.ee
 	}
@@ -547,7 +547,7 @@ func (g *gridRun) imposeFrom(a int) {
 		t := &ax.tracks[j]
 		i := j - ax.offset
 		k := i - l.i0
-		if k < 0 || k >= l.valid || l.off+l.valid > len(T) {
+		if k < 0 || k >= l.valid || l.off < 0 || l.off+l.valid > len(T) {
 			t.base, t.size = 0, 0
 			if k >= l.valid {
 				t.pos = x1 - x0

@@ -751,6 +751,11 @@ func (g *gridRun) areaRect(it *gItem) (x, y, w, h float64) {
 	// areas of neighbouring tracks share their edges exactly after painting
 	// rounds the origin and the size separately. Rows keep their exact edges:
 	// fragmentation compares them with the page's remaining space.
+	if len(rows) == 0 || len(cols) == 0 {
+		// A subgrid whose tracks are not handed down yet has no area.
+		return 0, 0, 0, 0
+	}
+	cs, ce = min(max(cs, 0), len(cols)-1), min(max(ce, 0), len(cols)-1)
 	lx := unit64(cols[cs].pos)
 	lw := unit64(cols[ce].pos+cols[ce].size) - lx
 	if g.rtl {
@@ -758,6 +763,7 @@ func (g *gridRun) areaRect(it *gItem) (x, y, w, h float64) {
 	} else {
 		x = lx
 	}
+	rs, re = min(max(rs, 0), len(rows)-1), min(max(re, 0), len(rows)-1)
 	ry := rows[rs].pos
 	return x, ry, lw, rows[re].pos + rows[re].size - ry
 }
