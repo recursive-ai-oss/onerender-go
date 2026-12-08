@@ -605,7 +605,10 @@ func (fx *flexRun) baseSize(it *flexItem) {
 	// In a column container of indefinite height an item sized by its content
 	// has no definite height, though the flexed result is a number (section
 	// 9.8); a percentage in the basis then counts as content as well.
-	it.mainIndef = !fx.ax.row && !fx.mainDef && (fl.BasisContent || fl.Basis.HasPercent() || fl.Basis.Kind == LengthAuto && !it.okM)
+	// A size that follows from the ratio and a definite cross size is definite
+	// (section 9.8, CSS Sizing 4 section 5.1).
+	fromRatio := it.ratio > 0 && (it.okC || it.stretch)
+	it.mainIndef = !fx.ax.row && !fx.mainDef && !fromRatio && (fl.BasisContent || fl.Basis.HasPercent() || fl.Basis.Kind == LengthAuto && !it.okM)
 	var base float64
 	switch {
 	case fl.BasisContent:

@@ -178,3 +178,18 @@ func TestFlexTableItemBaseline(t *testing.T) {
 		t.Errorf("table at y=%v, a block with the same text at y=%v", rb.Y, rc.Y)
 	}
 }
+
+// A canvas without width and height attributes has no ratio under size
+// containment, so its minimum sizes decide its box.
+func TestContainedCanvasWithoutAttributesHasNoRatio(t *testing.T) {
+	p := newScriptPage(t, `<!doctype html><body style="margin:0"><canvas id=i style="contain:size;min-width:25px;min-height:35px;width:min-content;height:min-content;float:left"></canvas>`, 800, 600)
+	wantRect(t, p, "i", 0, 0, 25, 35)
+}
+
+// A column item whose height follows from its ratio and the container's
+// width has a definite height for its children's percentages.
+func TestColumnItemWithRatioHasDefiniteHeight(t *testing.T) {
+	p := flexPage(t, `<div style="display:flex;flex-direction:column;width:100px"><div id=a style="aspect-ratio:1/1"><div id=b style="height:100%"></div></div></div>`, 800)
+	wantRect(t, p, "a", 0, 0, 100, 100)
+	wantRect(t, p, "b", 0, 0, 100, 100)
+}
