@@ -227,6 +227,9 @@ type bfcState struct {
 	shapeSegs  int // outline segments of those shapes
 	lastTop    float64
 	hasLastTop bool
+	// aside holds the floats that flow apart from the content (see
+	// layoutCtx.parFloats); the content does not wrap around them.
+	aside *bfcState
 }
 
 const maxFloatsPerBFC = 4096

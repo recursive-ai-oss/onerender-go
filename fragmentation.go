@@ -122,7 +122,7 @@ type Fragmenter struct {
 	floats []floatSpan
 	// parSkip names the floats that flow in parallel with the content around
 	// them: they are no part of the cuts, and par lists their strip extents.
-	parSkip map[*Box]bool
+	parSkip map[*Box]*Box
 	// flowEnd is where the in-flow content of the strip ends, floats left out.
 	flowEnd float64
 	// clearTops are the strip offsets of the boxes that clear floats, with
@@ -1671,6 +1671,9 @@ type floatSpan struct {
 	// held says a box around the float reaches below it, so the float is part
 	// of what that box contains.
 	held bool
+	// anchor is the first float of the group a float flowing apart belongs
+	// to; nil for floats that flow with the content.
+	anchor *Box
 }
 
 // pushFloat moves the cut up to the first float that starts inside the
@@ -1732,8 +1735,8 @@ func (fr *Fragmenter) collectFloats(root *Fragment, maxDepth int) {
 				fr.clearTops = append(fr.clearTops, clearAt{ct, c.Box.Style.Clear})
 			}
 			if c.Kind == FragBox && c.Box != nil && c.Box.Style.Float != FloatNone && c.Box.Style.Position != PositionAbsolute && c.H > 0 {
-				if fr.parSkip[c.Box] {
-					fr.par = append(fr.par, floatSpan{ct, ct + c.H, ct + c.H, c.Box, it.reach >= ct+c.H-fragEps})
+				if a := fr.parSkip[c.Box]; a != nil {
+					fr.par = append(fr.par, floatSpan{ct, ct + c.H, ct + c.H, c.Box, it.reach >= ct+c.H-fragEps, a})
 					continue
 				}
 				if fr.kind == FragmentColumns && (isMonolithicIn(c, fr.kind) || isAvoidInside(c, fr.kind)) {
@@ -1746,12 +1749,15 @@ func (fr *Fragmenter) collectFloats(root *Fragment, maxDepth int) {
 					// lines do not break.
 					fr.unbreakable = math.Max(fr.unbreakable, tallestLine(c, maxDepth))
 				}
-				fr.floats = append(fr.floats, floatSpan{ct, ct + c.H, ct + c.H + math.Max(0, c.Box.Style.Margin[EdgeBottom].Resolve(it.f.W)), c.Box, it.reach >= ct+c.H-fragEps})
+				fr.floats = append(fr.floats, floatSpan{ct, ct + c.H, ct + c.H + math.Max(0, c.Box.Style.Margin[EdgeBottom].Resolve(it.f.W)), c.Box, it.reach >= ct+c.H-fragEps, nil})
 				continue
 			}
 			if it.depth < maxDepth && len(c.Children) > 0 {
 				reach := it.reach
-				if c.Box != nil && c.Box.Style.Height.Kind == LengthAuto {
+				if c.Box != nil && c.Box.Style.Height.Kind == LengthAuto && (c.Box.Style.Float != FloatNone || isBFCRoot(c.Box, false)) {
+					// Only a formatting context root contains a float; any other
+					// box reaching below one is held open by the content after it
+					// (CSS 2.2 section 10.6.7).
 					reach = math.Max(reach, ct+c.H)
 				}
 				stack = append(stack, item{c, ct, it.depth + 1, reach})

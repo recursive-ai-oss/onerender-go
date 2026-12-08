@@ -2096,7 +2096,18 @@ func (c *layoutCtx) layoutFloat(b *Box, in floatIn) *Fragment {
 	if b.initialLetter {
 		in.bfc.hasLastTop = false
 	}
-	x, py := in.bfc.place(st.Float, mw, mh, y, in.cbL, in.cbR)
+	anchor := c.parFloats[b]
+	var x, py float64
+	if anchor != nil {
+		// A float that flows apart from the content stacks only with the
+		// floats of its own group, which start the column it is pushed to.
+		if anchor == b || in.bfc.aside == nil {
+			in.bfc.aside = &bfcState{}
+		}
+		x, py = in.bfc.aside.place(st.Float, mw, mh, y, in.cbL, in.cbR)
+	} else {
+		x, py = in.bfc.place(st.Float, mw, mh, y, in.cbL, in.cbR)
+	}
 	rec := floatRec{side: st.Float, x0: x, x1: x + mw, y0: py, y1: py + mh, initial: b.initialLetter}
 	if st.ShapeOutside != "" && in.bfc.shapeSegs < maxBFCShapeSegments {
 		// CSS Shapes 1 section 6.1: line boxes wrap by the float area.
@@ -2104,7 +2115,9 @@ func (c *layoutCtx) layoutFloat(b *Box, in floatIn) *Fragment {
 			rec.shape = sh
 		}
 	}
-	if !c.parFloats[b] {
+	if anchor != nil {
+		in.bfc.aside.add(rec)
+	} else {
 		in.bfc.add(rec)
 	}
 	if b.initialLetter {

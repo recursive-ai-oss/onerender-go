@@ -47,3 +47,18 @@ func TestMulticolFloatTallerThanColumnIsNotPushed(t *testing.T) {
 	wantPieces(t, p, "n", [][]colPiece{{{30, 30}}})
 	wantPieces(t, p, "m", [][]colPiece{{{60, 40}}})
 }
+
+// A float that does not fit what is left of a column starts the next one,
+// and the floats after it follow it there, stacked below it, while the
+// content that comes later still fills the column the float left (CSS
+// Fragmentation 3 section 3.2; CSS 2.2 section 9.5.1 rule 5).
+func TestMulticolPushedFloatsStayTogether(t *testing.T) {
+	p := regressPage(t, `<div style="width:150px;height:100px;columns:3;column-gap:0;column-fill:auto"><div>`+
+		`<div style="width:50px;height:50px"></div>`+
+		`<div id=a style="float:left;width:50px;height:70px"></div>`+
+		`<div id=b style="float:left;width:50px;height:30px"></div>`+
+		`<div id=r style="width:50px;height:50px;display:flow-root"></div></div></div>`, 400, 300)
+	wantPieces(t, p, "r", [][]colPiece{{{50, 50}}})
+	wantPieces(t, p, "a", [][]colPiece{nil, {{0, 70}}})
+	wantPieces(t, p, "b", [][]colPiece{nil, {{70, 30}}})
+}
