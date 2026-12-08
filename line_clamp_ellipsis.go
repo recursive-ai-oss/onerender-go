@@ -15,7 +15,14 @@ type ellDirective struct {
 	box  *Box   // the block whose line gets the ellipsis
 	ord  int    // the line's place among the block's lines
 	text string // the ellipsis
-	used bool   // the block's inline layout applied it
+	// leaf is the block-level box after which the container is cut when the
+	// point follows no line, and start says it is cut before anything. off
+	// asks for no cut at all from the second pass. reached is set once the
+	// layout has gone past the clamp point.
+	leaf    *Box
+	start   bool
+	off     bool
+	reached bool
 }
 
 // ellipsisAtoms shapes the block overflow ellipsis as an unbreakable text atom
@@ -25,11 +32,9 @@ type ellDirective struct {
 // the paragraph, so a line that wants it moves it next to the content it
 // keeps.
 func (c *layoutCtx) ellipsisAtoms(b *Box, pa *para, text string) ([]atom, float64) {
-	base := b.Style
-	if pa.blockSt != nil {
-		base = pa.blockSt
-	}
-	es := *base
+	// The ::first-line style does not reach the ellipsis (CSS Overflow 4
+	// section 4.2).
+	es := *b.Style
 	es.LineHeightNormal, es.LineHeight = false, 0
 	s := len(pa.ps)
 	pa.ps = append(pa.ps, text...)
@@ -84,8 +89,8 @@ func (c *layoutCtx) ellipsisAtoms(b *Box, pa *para, text string) ([]atom, float6
 
 // applyBlockEllipsis ends the line made of atoms [i, end) with the block
 // overflow ellipsis: content is displaced from the end of the line, at the
-// last soft wrap opportunity that leaves room for the ellipsis, or between
-// characters when even the first chunk is too wide; trailing white space goes;
+// last soft wrap opportunity that leaves room for the ellipsis, all of it
+// when none does; trailing white space goes;
 // inline boxes still open close before the ellipsis, which is a direct child
 // of the root inline box. The atoms after the line are dropped, which the
 // clamp has hidden anyway. It returns the new end and the width of the line,
@@ -145,21 +150,31 @@ func (c *layoutCtx) applyBlockEllipsis(b *Box, pa *para, i, end int, avail float
 	for n := len(stack) - 1; n >= 0; n-- {
 		it := pa.items[stack[n]]
 		pa.items = append(pa.items, item{kind: itClose, box: it.box, st: it.st, parent: it.parent})
-		keep = append(keep, atom{kind: aClose, item: len(pa.items) - 1, level: level})
+		keep = append(keep, atom{kind: aClose, item: len(pa.items) - 1, level: level, synth: true})
 	}
 	for _, a := range ells {
 		a.level = level
 		a.breakBefore = false
 		keep = append(keep, a)
 	}
+	newEnd0 := len(keep)
+	// Absolutely positioned boxes after the clamp point keep their static
+	// position at the line end; they are not suppressed unless their
+	// containing block is.
+	for _, a := range pa.atoms[k:] {
+		if a.kind == aAbs && pa.inlineCB(a.item, pa.items[a.item].box.Style.Position == PositionFixed) == nil {
+			keep = append(keep, a)
+		}
+	}
 	pa.atoms = keep
 	newEnd := len(keep)
-	return newEnd, c.trimmed(pa, i, newEnd, c.widthOf(pa, i, newEnd)), true
+	return newEnd, c.trimmed(pa, i, newEnd0, c.widthOf(pa, i, newEnd0)), true
 }
 
 // displaceFor returns the index of the atom at which the line made of atoms
-// [i, end) is cut so that what stays is no wider than room. Atoms are split
-// when the cut falls between characters.
+// [i, end) is cut so that what stays is no wider than room: at the last soft
+// wrap opportunity that leaves it so. The opportunities overflow-wrap and
+// word-break add are not used, and none exists in text that does not wrap.
 func (c *layoutCtx) displaceFor(pa *para, i, end int, room float64) int {
 	fits := func(k int) bool { return c.trimmed(pa, i, k, c.widthOf(pa, i, k)) <= room+1e-3 }
 	if fits(end) {
@@ -170,39 +185,22 @@ func (c *layoutCtx) displaceFor(pa *para, i, end int, room float64) int {
 			return k
 		}
 	}
-	// Not even the first chunk fits: the line breaks between characters,
-	// whatever white-space and word-break say (CSS Overflow 4 section 4.2).
-	w := 0.0
-	for k := i; k < end; k++ {
-		at := &pa.atoms[k]
-		if at.kind == aText && !pa.items[at.item].wbr && at.p != nil {
-			if w+at.w <= room+1e-3 {
-				w += at.w
-				continue
-			}
-			p := at.p
-			x0 := p.xAt(at.s)
-			cut := -1
-			for _, ct := range p.cuts {
-				off := int(ct.off)
-				if off <= at.s || off >= at.e {
-					continue
-				}
-				if w+(ct.x-x0) > room+1e-3 {
-					break
-				}
-				cut = off
-			}
-			if cut > 0 {
-				c.splitAtom(pa, k, cut)
-				return k + 1
-			}
-			return k
-		}
-		w += at.w
-		if w > room+1e-3 {
-			return k
+	// Nothing but the start of the line leaves room: all the content goes. The
+	// ellipsis keeps a strut of the container's own font on the line (CSS
+	// Overflow 4 section 4.2).
+	return i
+}
+
+// cutAfter drops the atoms after the line that ends at end, which a clamp
+// point hides. Absolutely positioned boxes that rest on the block itself
+// stay, as they are not visually suppressed with the content.
+func (c *layoutCtx) cutAfter(pa *para, end int) int {
+	keep := pa.atoms[:end:end]
+	for _, a := range pa.atoms[end:] {
+		if a.kind == aAbs && pa.inlineCB(a.item, pa.items[a.item].box.Style.Position == PositionFixed) == nil {
+			keep = append(keep, a)
 		}
 	}
-	return end
+	pa.atoms = keep
+	return len(keep)
 }

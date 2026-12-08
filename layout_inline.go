@@ -1053,6 +1053,10 @@ func endsIdeographicSpace(b []byte) bool {
 // layoutInline lays out the inline content of a block container into line
 // boxes (CSS 2.2 section 9.4.2 and 10.8; CSS Text 3 section 5, 7).
 func (c *layoutCtx) layoutInline(b *Box, in inlineIn) inlineOut {
+	if d := c.ell; d != nil && d.reached && !in.measure {
+		// Past a line-clamp container's clamp point nothing is laid out.
+		return inlineOut{}
+	}
 	// The pieces of the paragraph live until its lines are made.
 	defer c.p.fpool.releasePieces(c.p.fpool.markPieces())
 	pa := c.buildPara(b, in, false)
@@ -1261,10 +1265,17 @@ func (c *layoutCtx) breakLines(b *Box, pa *para, in inlineIn, pf *para) inlineOu
 			if end <= i {
 				end = i + 1
 			}
-			if d := c.ell; d != nil && d.box == b && d.ord == linesCount && !d.used && !in.measure {
-				if e2, w2, ok := c.applyBlockEllipsis(b, pa, i, end, avail, openStack, d.text); ok {
-					end, forced, lineW, d.used = e2, false, w2, true
+			if d := c.ell; d != nil && d.box == b && d.ord == linesCount && !d.reached && d.leaf == nil && !d.start && !d.off && !in.measure {
+				// This is the last line before the clamp point: it gets the block
+				// overflow ellipsis and what follows is dropped.
+				if d.text != "" {
+					if e2, w2, ok := c.applyBlockEllipsis(b, pa, i, end, avail, openStack, d.text); ok {
+						end, forced, lineW = e2, false, w2
+					}
+				} else {
+					end = c.cutAfter(pa, end)
 				}
+				d.reached = true
 			}
 			line = c.buildLine(b, pa, i, end, forced, lineTop, l, r, indent, lineW, first, &openStack, in, &out, strutM)
 			if in.bfc != nil && !in.measure && line.height > estH+1e-6 && retryH < line.height && (lineHasNoFloats(pa, i, end) || in.bfc.shaped > 0 && lineRepeatable(pa, i, end)) {

@@ -203,6 +203,8 @@ type clampPoint struct {
 	y     float64   // block-axis position, in the coordinates the children hold
 	line  *Fragment // the line box the point follows, nil for the other kinds
 	owner *Box      // the block that holds that line
+	leaf  *Box      // the block-level box a point without a line follows
+	start bool      // the point is the start of the container
 	ord   int       // the line's place among the owner's line boxes
 }
 
@@ -219,7 +221,7 @@ func (c *layoutCtx) clampPoints(boxFrag *Fragment, self *Box, top0 float64, pts 
 		lines int
 		mark  int // len(pts) when the frame was opened
 	}
-	pts = append(pts[:0], clampPoint{y: top0})
+	pts = append(pts[:0], clampPoint{y: top0, start: true})
 	stack := make([]frame, 0, 16)
 	stack = append(stack, frame{f: boxFrag, mark: 1})
 	for len(stack) > 0 {
@@ -231,7 +233,7 @@ func (c *layoutCtx) clampPoints(boxFrag *Fragment, self *Box, top0 float64, pts 
 			if n > 1 && len(pts) == mark {
 				// A block with nothing to cut inside is an opportunity at its
 				// bottom.
-				pts = append(pts, clampPoint{y: top + f.H})
+				pts = append(pts, clampPoint{y: top + f.H, leaf: f.Box})
 			}
 			continue
 		}
@@ -256,7 +258,7 @@ func (c *layoutCtx) clampPoints(boxFrag *Fragment, self *Box, top0 float64, pts 
 			if ch.Box.Kind == BoxBlock && !isBFCRoot(ch.Box, false) && len(stack) < 256 {
 				stack = append(stack, frame{f: ch, top: top, mark: len(pts)})
 			} else {
-				pts = append(pts, clampPoint{y: top + ch.H})
+				pts = append(pts, clampPoint{y: top + ch.H, leaf: ch.Box})
 			}
 		}
 	}
