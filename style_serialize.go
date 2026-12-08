@@ -230,6 +230,8 @@ var fontStretchKeywords = map[string]string{
 var lengthProps = map[string]bool{
 	"column-width": true, "flex-basis": true, "text-decoration-thickness": true, "text-underline-offset": true,
 	"vertical-align": true, "column-gap": true, "row-gap": true, "outline-offset": true, "scroll-margin-top": true,
+	"scroll-margin-right": true, "scroll-margin-bottom": true, "scroll-margin-left": true, "scroll-padding-top": true,
+	"scroll-padding-right": true, "scroll-padding-bottom": true, "scroll-padding-left": true,
 }
 
 // resolveText maps the cascade's serialization of one property to the

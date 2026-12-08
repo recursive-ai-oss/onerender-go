@@ -337,7 +337,13 @@ func (p *Page) styleFrom(n onehtml.Node, cs *onehtml.ComputedStyle, parent NodeI
 		}
 	}
 	p.attachFirstStyles(st, n)
-	z := float64(zoomOf(cs.Get("zoom")) * realParent.effZoom())
+	pz := realParent.effZoom()
+	if realParent == nil && p.baseZoom > 0 {
+		// The root of a nested document inherits the zoom of the element that
+		// embeds it (CSS Viewport zoom: the effective zoom of a frame's content).
+		pz = p.baseZoom
+	}
+	z := float64(zoomOf(cs.Get("zoom")) * pz)
 	applyZoom(st, z, p.opts.DevicePixelRatio)
 	if st.firstLine != nil {
 		applyZoom(st.firstLine, z, p.opts.DevicePixelRatio)

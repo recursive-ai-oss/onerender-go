@@ -49,6 +49,7 @@ type frameDoc struct {
 	w, h       float64
 	dark       bool
 	noScroll   bool
+	zoom       float64
 	frag       string // the fragment of the address, scrolled to once
 	scrolled   bool
 }
@@ -171,7 +172,7 @@ func dataDocument(u string) (string, bool) {
 // w by h, making it when the inputs changed since it was made. nil means the
 // element shows no document: none was given, a limit stopped it, or the
 // document could not be loaded.
-func (p *Page) frameFor(id NodeID, html, addr, frag string, w, h float64, dark, noScroll bool) *frameDoc {
+func (p *Page) frameFor(id NodeID, html, addr, frag string, w, h float64, dark, noScroll bool, zoom float64) *frameDoc {
 	if p.fdepth >= maxFrameDepth {
 		p.bag.once(DiagLimitExceeded, "nested documents are cut off at a depth of 4")
 		return nil
@@ -189,7 +190,7 @@ func (p *Page) frameFor(id NodeID, html, addr, frag string, w, h float64, dark, 
 		h = maxFrameSide
 	}
 	if fd := p.frames[id]; fd != nil {
-		if fd.addr == addr && fd.frag == frag && fd.html == html && fd.w == w && fd.h == h && fd.dark == dark && fd.noScroll == noScroll {
+		if fd.addr == addr && fd.frag == frag && fd.html == html && fd.w == w && fd.h == h && fd.dark == dark && fd.noScroll == noScroll && fd.zoom == zoom {
 			return fd
 		}
 	}
@@ -214,11 +215,12 @@ func (p *Page) frameFor(id NodeID, html, addr, frag string, w, h float64, dark, 
 	fd.page = nil
 	reg.pages[fd.slot] = nil
 	fd.html, fd.addr, fd.frag, fd.scrolled = html, addr, frag, false
-	fd.w, fd.h, fd.dark, fd.noScroll = w, h, dark, noScroll
-	child := p.newFramePage(reg, html, addr, w, h, dark, noScroll)
+	fd.w, fd.h, fd.dark, fd.noScroll, fd.zoom = w, h, dark, noScroll, zoom
+	child := p.newFramePage(reg, html, addr, w, h, dark, noScroll, zoom)
 	if child == nil {
 		return nil
 	}
+	child.host = &frameHost{parent: p, el: id}
 	fd.page = child
 	reg.pages[fd.slot] = child
 	return fd
@@ -244,8 +246,7 @@ func (p *Page) frameHandle(h ImageHandle) (*Page, ImageHandle) {
 // whether the element shows a document.
 func (q *painter) paintFrame(f *Fragment, op *paintOp) bool {
 	p := q.p
-	html, addr, ok := p.frameSource(f.Node)
-	if !ok {
+	if _, _, ok := p.frameSource(f.Node); !ok {
 		return false
 	}
 	g := q.geomOf(f, op.x, op.y)
@@ -253,37 +254,11 @@ func (q *painter) paintFrame(f *Fragment, op *paintOp) bool {
 	if !(cb.W > 0 && cb.H > 0) {
 		return true
 	}
-	st := f.Box.Style
-	noScroll := false
-	if f.Box != nil && p.tree.nodes[f.Node].tag == "iframe" {
-		if v, has := p.tree.Attr(f.Node, "scrolling"); has {
-			switch asciiLower(trimSpace(v)) {
-			case "no", "off", "0":
-				noScroll = true
-			}
-		}
-	}
-	fd := p.frameFor(f.Node, html, addr, p.frameFragment(f.Node), cb.W, cb.H, p.frameDark(st), noScroll)
-	if fd == nil || fd.page == nil {
+	fd := p.frameDocOf(f, q.ctx)
+	if fd == nil {
 		return true
 	}
 	child := fd.page
-	if err := child.LayoutContext(q.ctx); err != nil {
-		return true
-	}
-	if child.root == nil || child.root.Box == nil {
-		return true
-	}
-	if !fd.scrolled {
-		// Navigating to an address with a fragment scrolls the element it
-		// names into view (HTML Standard section 7.4.2.3.3).
-		fd.scrolled = true
-		if fd.frag != "" && child.doc != nil {
-			if n := child.doc.ElementByID(fd.frag); n.Valid() {
-				child.ScrollIntoView(child.NodeOf(n))
-			}
-		}
-	}
 	l := q.l
 	l.SetNode(f.Node)
 	var pushed int
@@ -336,6 +311,62 @@ func (q *painter) paintFrame(f *Fragment, op *paintOp) bool {
 	return true
 }
 
+// frameDocOf returns the nested document of a frame element's fragment, made
+// and laid out when it does not exist yet or its inputs changed. Its
+// viewport is the content box rounded to device pixels, which does not depend
+// on where the box lies, so painting, hit testing and input find the same
+// document and its scroll and focus state survive a scroll of the embedder.
+// nil means the element shows no document.
+func (p *Page) frameDocOf(f *Fragment, ctx context.Context) *frameDoc {
+	if f == nil || f.Box == nil || p.tree == nil {
+		return nil
+	}
+	html, addr, ok := p.frameSource(f.Node)
+	if !ok {
+		return nil
+	}
+	dpr := p.opts.DevicePixelRatio
+	if dpr <= 0 {
+		dpr = 1
+	}
+	w, h := math.Round(f.contW*dpr)/dpr, math.Round(f.contH*dpr)/dpr
+	if !(w > 0 && h > 0) {
+		return nil
+	}
+	noScroll := false
+	if p.tree.nodes[f.Node].tag == "iframe" {
+		if v, has := p.tree.Attr(f.Node, "scrolling"); has {
+			switch asciiLower(trimSpace(v)) {
+			case "no", "off", "0":
+				noScroll = true
+			}
+		}
+	}
+	st := f.Box.Style
+	fd := p.frameFor(f.Node, html, addr, p.frameFragment(f.Node), w, h, p.frameDark(st), noScroll, st.effZoom())
+	if fd == nil || fd.page == nil {
+		return nil
+	}
+	child := fd.page
+	if err := child.LayoutContext(ctx); err != nil {
+		return nil
+	}
+	if child.root == nil || child.root.Box == nil {
+		return nil
+	}
+	if !fd.scrolled {
+		// Navigating to an address with a fragment scrolls the element it
+		// names into view (HTML Standard section 7.4.2.3.3).
+		fd.scrolled = true
+		if fd.frag != "" && child.doc != nil {
+			if n := child.doc.ElementByID(fd.frag); n.Valid() {
+				child.scrollToFragment(child.NodeOf(n))
+			}
+		}
+	}
+	return fd
+}
+
 // frameDark says whether the nested document prefers the dark scheme: the
 // scheme of the embedding element, or of the embedding document's root when
 // the element's color-scheme is normal (CSS Color Adjust 1 section 2.2).
@@ -373,7 +404,7 @@ func metaColorScheme(st *Style, root onehtml.Node) {
 }
 
 // newFramePage makes the page of a nested document and loads its source.
-func (p *Page) newFramePage(reg *frameReg, html, addr string, w, h float64, dark, noScroll bool) *Page {
+func (p *Page) newFramePage(reg *frameReg, html, addr string, w, h float64, dark, noScroll bool, zoom float64) *Page {
 	doc, err := onehtml.ParseBytes([]byte(html), onehtml.WithEncoding("utf-8"))
 	if err != nil {
 		return nil
@@ -387,6 +418,9 @@ func (p *Page) newFramePage(reg *frameReg, html, addr string, w, h float64, dark
 	}
 	child := NewPage(o)
 	child.freg, child.fdepth = reg, p.fdepth+1
+	if zoom != 1 {
+		child.baseZoom = zoom
+	}
 	if err := child.LoadDocument(doc); err != nil {
 		return nil
 	}
@@ -436,7 +470,7 @@ func (p *Page) responsiveFrameHeight(id NodeID) (float64, bool) {
 	}
 	fs := frameSize{key: key}
 	if len(p.frameSizes) < maxPageFrames {
-		if child := p.newFramePage(p.freg, html, addr, w, 1, false, true); child != nil && child.responsiveEmbedded(p.opts.BaseURL, addr) {
+		if child := p.newFramePage(p.freg, html, addr, w, 1, false, true, 1); child != nil && child.responsiveEmbedded(p.opts.BaseURL, addr) {
 			if err := child.LayoutContext(context.Background()); err == nil {
 				child.fragIndex()
 				fs.h, fs.ok = math.Max(child.docH, 0), true

@@ -214,6 +214,14 @@ func (p *Page) crossing(from, to NodeID, e ptrEvent, kinds int) {
 // which activates checkboxes, radio buttons and buttons. A touch pointer
 // makes its mouse events when it lifts.
 //
+// Input over an iframe, object or embed that shows a document belongs to that
+// document (see [Page.FrameDocument]): its elements get the events with
+// coordinates in its own viewport and a press focuses it. The embedder sees
+// the pointer enter, leave and hover the frame element, and no other pointer
+// event for input inside the frame, as in the DOM an event does not propagate
+// out of its document. A press that began inside a frame stays with it until
+// the buttons are released.
+//
 // It returns what the call changed, so a host loop can skip painting after a
 // [ChangeNone].
 func (p *Page) Pointer(in PointerInput) Change {
@@ -223,6 +231,9 @@ func (p *Page) Pointer(in PointerInput) Change {
 }
 
 func (p *Page) pointer(in PointerInput) {
+	if p.pointerFrames(in) {
+		return
+	}
 	st := p.in()
 	st.lastKey = false
 	touch := in.PointerType != PointerMouse
@@ -320,6 +331,8 @@ func (p *Page) touchLeave(from NodeID, e ptrEvent) {
 
 func (p *Page) pointerDown(in PointerInput, e ptrEvent, touch bool) {
 	st := p.in()
+	// A press outside every frame takes focus back from a nested document.
+	p.blurFrames()
 	// an open drop-down takes the press first
 	if st.open != NoNode && !touch {
 		if row, ok := p.popupAt(in.X, in.Y); ok {
