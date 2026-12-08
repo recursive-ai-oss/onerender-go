@@ -245,6 +245,20 @@ func gridScrollContainer(st *Style, a int) bool {
 	return o != OverflowVisible && o != OverflowClip
 }
 
+// stacksColumns reports whether the run is, or is a subgrid inside, a grid
+// lanes container whose items stack along the columns.
+func (g *gridRun) stacksColumns() bool {
+	if g.lanes != nil {
+		return g.lanes.a == gRow
+	}
+	for a := range g.link {
+		if l := g.link[a]; l != nil && l.root != nil && l.root.lanes != nil && l.root.lanes.a == gRow {
+			return true
+		}
+	}
+	return false
+}
+
 // colContribs computes the size contributions of an item in the column axis.
 func (g *gridRun) colContribs(it *gItem) {
 	c := g.c
@@ -289,7 +303,13 @@ func (g *gridRun) colContribs(it *gItem) {
 	}
 	// Layout units are 1/64 px and text widths round up to one, so a track
 	// sized to its item always leaves room for the text that sized it.
-	it.minC[gCol], it.minContent[gCol], it.maxContent[gCol] = ceil64(minC), ceil64(mn), ceil64(mx)
+	round := ceil64
+	if _, ok := c.specifiedSize(st.Width, 0, false); ok && st.Width.Kind != LengthStretch {
+		// A length given in the style is a layout unit already: it rounds
+		// down, not up like text that has been measured.
+		round = floor64
+	}
+	it.minC[gCol], it.minContent[gCol], it.maxContent[gCol] = round(minC), round(mn), round(mx)
 	it.autoMin[gCol] = st.MinWidth.Kind == LengthAuto && !gridScrollContainer(st, gCol) && (st.Width.Kind == LengthAuto || st.Width.Kind == LengthStretch || st.Width.HasPercent())
 }
 
@@ -503,6 +523,7 @@ func (g *gridRun) sizeColumns(w float64, def bool, mode int) float64 {
 	ts := trackSolver{tracks: ax.tracks, gap: ax.gap}
 	ts.resolveKinds(w, def)
 	ts.solve(g.sizeItems(gCol), w, def, mode, 0, math.Inf(1))
+	g.settleGhosts(gCol)
 	if def && mode == sizeDefinite && contentStretches(g.st.Grid.JustifyContent) {
 		ts.stretchAuto(w)
 	}
@@ -518,6 +539,7 @@ func (g *gridRun) sizeRows(in gridIn) float64 {
 	ts := trackSolver{tracks: ax.tracks, gap: ax.gap}
 	ts.resolveKinds(in.h, in.hDef)
 	ts.solve(g.sizeItems(gRow), in.h, in.hDef, sizeDefinite, in.minH, in.maxH)
+	g.settleGhosts(gRow)
 	if in.hDef {
 		if contentStretches(g.st.Grid.AlignContent) {
 			ts.stretchAuto(in.h)
@@ -1237,6 +1259,14 @@ func (c *layoutCtx) gridIntrinsic(b *Box) (min, max float64) {
 	if !selfRef(st.MinWidth) {
 		if v, ok := c.limitSize(st.MinWidth, 0, false, st, e.bpH(), b, false); ok {
 			lo = v
+		}
+	}
+	if st.AspectRatio > 0 && st.Width.Kind == LengthAuto {
+		// A minimum height reaches the width through the ratio, so it is also
+		// the least room the tracks may count repetitions in (CSS Sizing 4
+		// section 5.1).
+		if v, ok := c.specifiedSize(st.MinHeight, 0, false); ok {
+			lo = math.Max(lo, aspectWidth(st, contentFromSpecified(v, st, e.bpV()), &e))
 		}
 	}
 	for k, mode := range [2]int{sizeMinContent, sizeMaxContent} {

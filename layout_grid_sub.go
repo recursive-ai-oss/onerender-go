@@ -827,7 +827,10 @@ func (g *gridRun) definiteRows() (sizes []float64, base int, ok bool) {
 	if ah, has := g.c.rowArea[g.b]; has && hl.Kind == LengthAuto {
 		h = math.Max(0, ah-e.bpV())
 	} else if hl.Kind != LengthPx && !(hl.Kind == LengthCalc && !hl.HasPercent()) {
-		return nil, 0, false
+		// Without a definite height only tracks of fixed length are known.
+		if hl.Kind != LengthAuto || !g.fixedRows() {
+			return nil, 0, false
+		}
 	} else {
 		h = contentFromSpecified(hl.Resolve(0), g.st, e.bpV())
 	}
@@ -865,6 +868,23 @@ func (g *gridRun) definiteRows() (sizes []float64, base int, ok bool) {
 		}
 	}
 	return sizes, 0, true
+}
+
+// fixedRows reports whether every row track has a fixed length, so that the
+// rows have their sizes whatever the height of the container is.
+func (g *gridRun) fixedRows() bool {
+	if len(g.ax[gRow].tracks) == 0 || g.link[gCol] == nil {
+		// Only a subgrid has its rows measured ahead of the columns it
+		// shares with its parent.
+		return false
+	}
+	for i := range g.ax[gRow].tracks {
+		t := &g.ax[gRow].tracks[i]
+		if !t.collapsed && !(t.minK == kFixed && t.maxK == kFixed && t.minPx == t.maxPx) {
+			return false
+		}
+	}
+	return true
 }
 
 // withRowArea tells a grid item that stretches into rows of a known size
