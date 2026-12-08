@@ -264,6 +264,7 @@ func fixDeclared(st *Style, cs *onehtml.ComputedStyle, parent *Style, styles *on
 		fillFontUnits(&u, fonts, st, false)
 		fillFontUnits(&u, fonts, rootSt, true)
 		reResolveLengths(st, cs, styles, n, u, hasExChUnit)
+		fixLineHeightExCh(st, cs, parent, styles, n, u)
 		fixBackgroundExCh(st, cs, styles, n, u, dpr)
 		fixTabSizeExCh(st, styles, cs, n, u)
 	}
@@ -285,6 +286,29 @@ func fixDeclared(st *Style, cs *onehtml.ComputedStyle, parent *Style, styles *on
 			m := fonts.resolve(st).metrics(st.FontSize)
 			st.WordSpacing = float64(f*m.spaceAdvance) / 100
 		}
+	}
+}
+
+// fixLineHeightExCh reads a line-height written in a font-measured unit again
+// with the element's own font (CSS Values 4 section 6.1.1; CSS Inline 3
+// section 2.1), which the cascade can only estimate. Descendants inherit the
+// length that gave, not the estimate.
+func fixLineHeightExCh(st *Style, cs *onehtml.ComputedStyle, parent *Style, styles *onehtml.Styles, n onehtml.Node, u unitCtx) {
+	if st.LineHeightNormal || st.LineHeightNumber > 0 {
+		return
+	}
+	if src, ok := cs.Source("line-height"); ok && src.Inherited {
+		if parent != nil && !parent.LineHeightNormal && parent.LineHeightNumber == 0 {
+			st.LineHeight = parent.LineHeight
+		}
+		return
+	}
+	text, ok := declaredValue(styles, n, cs, "line-height")
+	if !ok || !hasExChUnit(text) {
+		return
+	}
+	if l, ok := ParseLength(pxify(text, u, true)); ok && l.Kind == LengthPx {
+		st.LineHeight = l.Px
 	}
 }
 

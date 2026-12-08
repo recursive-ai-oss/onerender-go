@@ -845,6 +845,12 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 		if cl.h > cl.nat.H && cl.valign == 0 {
 			dy = math.Max(dy, 0)
 		}
+		// A cell of the other writing mode aligns its content along its own
+		// block axis, inside its layout (see alignIslandCell).
+		orthAlign := cl.valign != 0 && c.isIsland(cb0)
+		if orthAlign {
+			dy = 0
+		}
 		if dy < 0 {
 			dy = 0
 		}
@@ -876,7 +882,14 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 				cl.frag = cf
 				cb0.dropCaches()
 			}
-			if (cl.pctDep && cellHeightIsSpecified(st, cb0.Style) || cl.softDep && cellOwnHeightIsSpecified(cb0.Style) || cellAbsReach(cb0, cl.nat.H, H)) && !cl.reused {
+			if orthAlign && !cl.reused && math.Abs(cw-cellW(cl)) > 1e-6 {
+				// The cell was laid out at its natural width; its content aligns
+				// within the width the column gives it.
+				cellIn := flowIn{bfc: &bfcState{}, cbX: 0, cbW: cw, y: 0, hasFixedW: true, fixedW: cw, hasFixedH: true, fixedH: H, dir: st.Direction, pctW: W, hasPct: true}
+				cf = c.layoutCell(m, cl, cellIn).frag
+				cl.frag = cf
+				cb0.dropCaches()
+			} else if (cl.pctDep && cellHeightIsSpecified(st, cb0.Style) || cl.softDep && cellOwnHeightIsSpecified(cb0.Style) || cellAbsReach(cb0, cl.nat.H, H)) && !cl.reused {
 				// CSS Tables 3 section 3.10.6: percentage heights ignored in
 				// the first layout resolve against the cell's used height.
 				cellIn := flowIn{bfc: &bfcState{}, cbX: 0, cbW: cw, y: 0, hasFixedW: true, fixedW: cw, hasFixedH: true, fixedH: H, dir: st.Direction, pctW: W, hasPct: true}

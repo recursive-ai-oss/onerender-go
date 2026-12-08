@@ -3,8 +3,9 @@ package onerender
 import "testing"
 
 func TestEmphasisGrowsTightLine(t *testing.T) {
-	// CSS Text Decoration 3 section 3.3: marks take the leading first, so a
-	// line with no leading grows and one with plenty does not.
+	// CSS Text Decoration 3 section 3.3: marks sit outside the leaded inline
+	// box as ruby annotations do, so a line grows by the marks' height
+	// however much leading it has.
 	h := func(css string) float64 {
 		p := newTestPage(t, `<style>body{margin:0}div{font:40px/1 Liberation Sans;`+css+`}</style><div id=d>ABC</div>`, 400, 300)
 		return rectOf(t, p, "d").H
@@ -13,8 +14,8 @@ func TestEmphasisGrowsTightLine(t *testing.T) {
 	if got := h("text-emphasis:filled circle"); got <= plain {
 		t.Errorf("height with marks = %v, want more than %v", got, plain)
 	}
-	if got := h("line-height:5;text-emphasis:filled circle"); got != 200 {
-		t.Errorf("height with ample leading = %v, want 200", got)
+	if got := h("line-height:5;text-emphasis:filled circle"); got != 214 {
+		t.Errorf("height with ample leading = %v, want 214", got)
 	}
 }
 
@@ -273,5 +274,62 @@ func TestEmphasisVerticalLineWidth(t *testing.T) {
 				t.Errorf("%s %s: width %v, want 30", wm, pos, w)
 			}
 		}
+	}
+}
+
+// text-emphasis-position: auto puts the marks under the line in Chinese and
+// over it elsewhere (CSS Text Decoration 4 section 3.2).
+func TestEmphasisPositionAutoFollowsLanguage(t *testing.T) {
+	markSide := func(lang string) string {
+		p := newTestPage(t, `<style>body{margin:0;font:20px/2 "Liberation Sans"}div{text-emphasis:dot;text-emphasis-position:auto}</style><div lang="`+lang+`">ab</div>`, 300, 200)
+		var text, mark Rect
+		for _, it := range paintKinds(t, p) {
+			if it.Kind != ItemGlyphRun {
+				continue
+			}
+			if text.H == 0 || it.Rect.H > text.H {
+				if text.H != 0 {
+					mark = text
+				}
+				text = it.Rect
+			} else {
+				mark = it.Rect
+			}
+		}
+		if mark.H == 0 {
+			t.Fatalf("%s: no mark drawn", lang)
+		}
+		if mark.Y < text.Y {
+			return "over"
+		}
+		return "under"
+	}
+	if got := markSide("zh"); got != "under" {
+		t.Errorf("zh: marks %s the text, want under", got)
+	}
+	if got := markSide("zh-Hant"); got != "under" {
+		t.Errorf("zh-Hant: marks %s the text, want under", got)
+	}
+	if got := markSide("ja"); got != "over" {
+		t.Errorf("ja: marks %s the text, want over", got)
+	}
+}
+
+// The marks of a vertical line given as a string stand upright: each is
+// turned back about its own centre, which a mark set sideways with the line
+// is not (CSS Text Decoration 3 section 3.2).
+func TestEmphasisStringMarksUprightInVerticalLine(t *testing.T) {
+	turns := func(style string) int {
+		p := newTestPage(t, `<style>body{margin:0;font:20px/2 "Liberation Sans"}div{writing-mode:vertical-rl;`+style+`}</style><div>abc</div>`, 300, 300)
+		n := 0
+		for _, it := range paintKinds(t, p) {
+			if it.Kind == ItemPushTransform {
+				n++
+			}
+		}
+		return n
+	}
+	if plain, marked := turns(""), turns("text-emphasis-style:'V'"); marked-plain != 3 {
+		t.Errorf("turned-back marks: %d more transforms than without marks, want 3", marked-plain)
 	}
 }
