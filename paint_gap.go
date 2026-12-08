@@ -63,10 +63,6 @@ func (q *painter) paintGapDecorations(f *Fragment, geo *gapGeom, ox, oy float64)
 			if a == gapRow && (s.lo+s.hi)/2 < win[0] || a == gapRow && (s.lo+s.hi)/2 >= win[1] {
 				continue
 			}
-			if geo.kind != gapMulticol && !(s.hi > s.lo) {
-				// no gap, no decoration (observed in browsers)
-				continue
-			}
 			w := ax.widthAt(s.idx, geo.total[a])
 			style := ax.styleAt(s.idx, geo.total[a])
 			if style == BorderNone || style == BorderHidden || !(w > 0) {

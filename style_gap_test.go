@@ -158,11 +158,17 @@ func TestGapRulesInVerticalWritingModes(t *testing.T) {
 	}
 }
 
-// A flex container without a gap between its lines has nothing to decorate.
+// Room that align-content leaves between flex lines is not a gap, so a row
+// rule has nothing to decorate there; with a gap it does.
 func TestGapRuleNeedsAGap(t *testing.T) {
-	got := gapRects(t, `<style>body{margin:0}#f{display:flex;flex-wrap:wrap;width:100px;row-rule:5px solid red;column-rule:5px solid red}.i{width:50px;height:20px}</style><div id=f><div class=i></div><div class=i></div><div class=i></div><div class=i></div></div>`, Color{1, 0, 0, 1})
-	if len(got) != 0 {
-		t.Errorf("rules without a gap: %v", got)
+	page := func(extra string) []Rect {
+		return gapRects(t, `<style>body{margin:0}#f{display:flex;flex-wrap:wrap;width:100px;height:100px;align-content:space-between;row-rule:5px solid red;`+extra+`}.i{width:50px;height:20px}</style><div id=f><div class=i></div><div class=i></div><div class=i></div><div class=i></div></div>`, Color{1, 0, 0, 1})
+	}
+	if got := page(""); len(got) != 0 {
+		t.Errorf("rule without a gap: %v", got)
+	}
+	if got := page("row-gap:10px"); len(got) != 1 {
+		t.Errorf("rule with a gap: %v", got)
 	}
 }
 

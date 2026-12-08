@@ -282,6 +282,10 @@ func (fx *flexRun) recordGaps(b *Box, lines []*flexLine, crossUsed float64) {
 		if ax.crossRev {
 			below, above = above, below
 		}
+		if fx.gapC <= 0 && hi-lo > 1e-6 {
+			// Room that align-content leaves between lines is not a gap.
+			continue
+		}
 		st := gapStrip{idx: i, lo: lo, hi: hi}
 		// joins: where a gap between items of either neighbouring line lies
 		type ev struct {
