@@ -627,6 +627,10 @@ type Style struct {
 	// a backdrop root (Filter Effects 2 section 3.1), so that a backdrop-filter
 	// inside it sees only what is painted inside the box.
 	BackdropRoot bool
+	// WillChangeContain marks a box whose will-change names contain, which
+	// makes a stacking context as layout or paint containment would (CSS Will
+	// Change 1 section 3).
+	WillChangeContain bool
 	// OriginalInline is set on an out-of-flow box whose display was
 	// inline-level before it was blockified.
 	OriginalInline bool

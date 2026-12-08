@@ -135,17 +135,18 @@ func TestPaintEllipsisReplacesTheEnd(t *testing.T) {
 
 func TestPaintCollapsedBordersCenterOnTheGridLine(t *testing.T) {
 	p, l := paintPage(t, `<body style="margin:0"><table id=t style="position:absolute;left:20px;top:20px;border-collapse:collapse"><tr><td id=c style="width:60px;height:30px;border:6px solid #090"></td></tr></table>`)
-	// the cell paints 3 px inside its box and, on the table's edge, 3 px outside
+	// the cell paints the whole border as one ring centred on the edges of
+	// its box: 3 px inside it and, on the table's edge, 3 px outside
 	bs := itemsOf(p, l, "c", ItemBorder)
-	if len(bs) != 2 {
-		t.Fatalf("%d border items for the cell, want 2 (inner and outer halves)", len(bs))
+	if len(bs) != 1 {
+		t.Fatalf("%d border items for the cell, want 1 (the ring centred on its box)", len(bs))
 	}
-	inner, outer := l.Item(bs[0]), l.Item(bs[1])
-	if w := l.BorderOf(bs[0]).Sides[EdgeLeft].Width; !near(w, 3) {
-		t.Errorf("inner half is %v wide, want 3", w)
+	ring := l.Item(bs[0])
+	if w := l.BorderOf(bs[0]).Sides[EdgeLeft].Width; !near(w, 6) {
+		t.Errorf("ring is %v wide, want the whole 6", w)
 	}
-	if outer.Rect.X >= inner.Rect.X || !near(outer.Rect.X, inner.Rect.X-3) {
-		t.Errorf("outer ring at x %v, inner at %v: want 3 px further out", outer.Rect.X, inner.Rect.X)
+	if !near(ring.Rect.X, 20) || !near(ring.Rect.Y, 20) {
+		t.Errorf("ring starts at %v,%v, want the table's corner 20,20", ring.Rect.X, ring.Rect.Y)
 	}
 	if got := itemsOf(p, l, "t", ItemBorder); len(got) != 0 {
 		t.Errorf("the table paints %d borders of its own in the collapsing model", len(got))

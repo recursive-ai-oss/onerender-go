@@ -207,6 +207,9 @@ type layoutCtx struct {
 	fonts         *fontSet
 	vw, vh        float64
 	depth         int
+	// beside counts the boxes whose width is being retried beside floats, so
+	// nested retries stay bounded.
+	beside int
 	// inCols counts the column strips being laid out.
 	inCols int
 	pend   [][]pendingPos // one list per open containing block, outermost first

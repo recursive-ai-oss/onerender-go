@@ -364,6 +364,9 @@ func eqStyle(a, b *Style) bool {
 	if a.BackdropRoot != b.BackdropRoot {
 		return false
 	}
+	if a.WillChangeContain != b.WillChangeContain {
+		return false
+	}
 	if a.OriginalInline != b.OriginalInline {
 		return false
 	}
