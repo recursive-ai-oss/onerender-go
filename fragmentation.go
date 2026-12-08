@@ -389,6 +389,9 @@ func edgeBreakValue(f *Fragment, first bool, kind FragmentationKind, frame Writi
 				if len(u.frags) > 1 {
 					if v := unitEdgeValue(u.frags, first, kind, frame); isForcedBreak(v, kind) {
 						return v, depth + 1
+					} else if val == BreakAuto && isAvoidBreak(v, kind) {
+						// An avoid on any item of the line is one on the line.
+						val = v
 					}
 				}
 			}

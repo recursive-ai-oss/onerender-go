@@ -90,3 +90,37 @@ func TestTallLineCarriesOnInNextPage(t *testing.T) {
 		t.Error("the second page holds no part of the line")
 	}
 }
+
+// The min-content width of a multi-column container is one column when a
+// column width is given, a column of content for each column of the count
+// otherwise, and a spanner has to fit as well, wherever it sits among the
+// blocks (CSS Multi-column 1 section 3.4).
+func TestMulticolMinContentWidth(t *testing.T) {
+	cases := []struct {
+		name, style, inner string
+		want               float64
+	}{
+		{"column width wins over fixed content", "column-width:80px", `<div style="width:100px">a</div>`, 80},
+		{"spanner wider than a column", "column-width:80px", `<div style="width:100px">a</div><div style="column-span:all;width:150px">s</div>`, 150},
+		{"count of columns", "column-count:2;column-gap:10px", `<div style="width:100px">a</div>`, 210},
+		{"nested spanner counts once", "column-count:3;column-gap:0", `<div><div style="column-span:all"><div style="width:90px;height:5px"></div></div></div>`, 90},
+	}
+	for _, c := range cases {
+		p := newTestPage(t, `<body style="margin:0"><div id=m style="width:min-content;`+c.style+`">`+c.inner+`</div>`, 800, 300)
+		if r := rectOf(t, p, "m"); !near(r.W, c.want) {
+			t.Errorf("%s: width %v, want %v", c.name, r.W, c.want)
+		}
+	}
+}
+
+// An avoid on the first flex line's items is an avoid before the flex
+// container, so the break falls before the block above it instead (CSS
+// Fragmentation 3 section 3.1, CSS Flexbox 1 section 12).
+func TestAvoidBreakOnFlexItemMovesPreviousBlock(t *testing.T) {
+	p := newTestPage(t, `<body style="margin:0"><div style="width:100px;height:100px;columns:2;column-gap:0;column-fill:auto">`+
+		`<div style="height:50px"></div><div id=t style="height:50px"></div>`+
+		`<div style="display:flex"><div style="height:50px;width:25px"></div><div style="break-before:avoid;width:25px"></div></div></div>`, 400, 300)
+	if r := rectOf(t, p, "t"); r.X < 50 {
+		t.Errorf("block before the flex container stayed in the first column at x=%v", r.X)
+	}
+}

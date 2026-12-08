@@ -8,6 +8,7 @@ import (
 // intrinsicBox returns the min-content and max-content inline sizes of a
 // box's content box (CSS Sizing 3 section 4).
 func (c *layoutCtx) intrinsicBox(b *Box) (min, max float64) {
+	var spanMin float64 // the widest spanner of a multi-column container
 	if c.isIsland(b) {
 		if c.hasIslandRoom {
 			w := c.islandIntrinsic(b)
@@ -68,6 +69,7 @@ func (c *layoutCtx) intrinsicBox(b *Box) (min, max float64) {
 		min, max = c.inlineIntrinsic(b)
 	default:
 		var floatRun float64
+		mc := b.Kind == BoxBlock && b.Style.isMulticol()
 		for _, ch := range b.Children {
 			if ch.Style.Display == DisplayNone {
 				continue
@@ -87,6 +89,12 @@ func (c *layoutCtx) intrinsicBox(b *Box) (min, max float64) {
 			}
 			floatRun = 0
 			cmin, cmax := c.contribution(ch)
+			if mc && holdsSpanner(ch) {
+				// A spanner is as wide as the container, not as wide as a
+				// column, so it does not set the width of the columns.
+				spanMin = math.Max(spanMin, cmin)
+				cmin = 0
+			}
 			min = math.Max(min, cmin)
 			max = math.Max(max, cmax)
 		}
@@ -103,7 +111,7 @@ func (c *layoutCtx) intrinsicBox(b *Box) (min, max float64) {
 		}
 	}
 	if b.Kind == BoxBlock && b.Style.isMulticol() {
-		min, max = multicolIntrinsic(b.Style, min, max)
+		min, max = multicolIntrinsic(b.Style, min, max, spanMin)
 	}
 	if w := c.intrinsicBarWidth(b); w > 0 {
 		min += w
@@ -465,23 +473,52 @@ func (c *layoutCtx) ratioLength(b *Box, l Length) (float64, bool) {
 	return 0, false
 }
 
+// holdsSpanner reports whether a box is a column spanner or has one among the
+// blocks inside it (a spanner may sit in nested blocks as long as none of them
+// starts a formatting context; the walk is bounded and leaves nested
+// multi-column containers alone).
+func holdsSpanner(b *Box) bool {
+	stack := []*Box{b}
+	for budget := 0; len(stack) > 0 && budget < 4096; budget++ {
+		x := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if x.Style == nil {
+			continue
+		}
+		if x.Style.ColumnSpanAll {
+			return true
+		}
+		if x.Kind == BoxBlock && !x.Style.isMulticol() && !x.Atomic {
+			stack = append(stack, x.Children...)
+		}
+	}
+	return false
+}
+
 // multicolIntrinsic turns the intrinsic sizes of a multi-column container's
-// content into the container's: its max-content holds every column side by
-// side, and no column is narrower than column-width (CSS Multi-column 1
-// section 3.4).
-func multicolIntrinsic(st *Style, min, max float64) (float64, float64) {
+// content into the container's. Its max-content holds every column side by
+// side, and no column is narrower than column-width. Its min-content is one
+// column when a column width is given, else one column of content for each
+// column of the count; a spanner has to fit too (CSS Multi-column 1 section
+// 3.4; observed in browsers). spanMin is the widest min-content of a spanner.
+func multicolIntrinsic(st *Style, min, max, spanMin float64) (float64, float64) {
 	gap := st.FontSize
 	if st.ColumnGap.Kind != LengthAuto {
 		gap = math.Max(0, st.ColumnGap.Resolve(0))
 	}
-	if st.ColumnWidthSet {
-		min = math.Max(min, st.ColumnWidth)
+	switch {
+	case st.ColumnWidthSet:
+		min = st.ColumnWidth
 		max = math.Max(max, st.ColumnWidth)
+	case st.ColumnCount > 1:
+		n := float64(min64i(st.ColumnCount, maxColumns))
+		min = n*min + (n-1)*gap
 	}
 	if st.ColumnCount > 1 {
 		n := float64(min64i(st.ColumnCount, maxColumns))
 		max = n*max + (n-1)*gap
 	}
+	min = math.Max(min, spanMin)
 	return min, math.Max(min, max)
 }
 
