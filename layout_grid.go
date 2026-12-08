@@ -556,6 +556,9 @@ func (g *gridRun) rowContribsAll() {
 			}
 			g.rowContribs(it)
 		}
+		if g.lanes.a == gRow {
+			g.applyShims()
+		}
 		return
 	}
 	for _, it := range g.items {
@@ -580,6 +583,9 @@ func (g *gridRun) applyShims() {
 	var order []int
 	for _, it := range g.items {
 		it.shim = 0
+		if g.lanes != nil && !it.def[gRow] {
+			continue
+		}
 		al := g.itemAlign(it, gRow)
 		e := resolveEdges(it.st, g.areaSize(it, gCol))
 		if e.mtAuto || e.mbAuto {

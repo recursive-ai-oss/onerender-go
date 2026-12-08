@@ -685,7 +685,14 @@ func (g *gridRun) lanesPlaceGridY(it *gItem, f *Fragment, e0 edgeSet, ah float64
 	case e0.mbAuto:
 		py = y + e0.mt
 	default:
-		py = y + e0.mt + alignShift(alY, free, false, false, false)
+		switch alY.Kind {
+		case AlignBaseline:
+			py = y + e0.mt + it.shim
+		case AlignLastBaseline:
+			py = y + ah - f.H - e0.mb - it.shim
+		default:
+			py = y + e0.mt + alignShift(alY, free, false, false, false)
+		}
 	}
 	f.absY = py
 }
