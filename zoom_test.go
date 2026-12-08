@@ -186,3 +186,18 @@ func TestFoldPxCalcs(t *testing.T) {
 		}
 	}
 }
+
+// A resolved value is the computed, unzoomed length, while the box is laid out
+// zoomed.
+func TestZoomResolvedValuesAreUnzoomed(t *testing.T) {
+	p := newTestPage(t, `<body style="margin:0"><div id="a" style="zoom:2;width:100px;height:50px;margin-left:7px;padding:3px;font-size:10px;border:4px solid red"></div>`, 800, 600)
+	id := byID(t, p, "a")
+	if r := rectOf(t, p, "a"); r.W != 2*(100+6+8) {
+		t.Fatalf("border box width %v", r.W)
+	}
+	for name, want := range map[string]string{"width": "100px", "height": "50px", "margin-left": "7px", "padding-top": "3px", "font-size": "10px", "border-top-width": "4px"} {
+		if got, _ := p.ResolvedValue(id, "", name); got != want {
+			t.Errorf("%s = %q, want %q", name, got, want)
+		}
+	}
+}

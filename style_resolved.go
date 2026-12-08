@@ -72,7 +72,7 @@ func (p *Page) resolvedValue(id NodeID, pseudo, name string, cs0 *onehtml.Comput
 				// a box whose own style is not none).
 				for i, e := range [...]string{"top", "right", "bottom", "left"} {
 					if name == "border-"+e+"-width" && st.BorderWidth[i] > 0 {
-						v = formatPx(st.BorderWidth[i])
+						v = formatPx(st.BorderWidth[i] / st.effZoom())
 					}
 				}
 			}
@@ -105,19 +105,28 @@ func (p *Page) resolvedValue(id NodeID, pseudo, name string, cs0 *onehtml.Comput
 	}
 	if v != "" && pseudo == "" && p.tree.Kind(id) == NodeElement {
 		if st := p.tree.styleOr(id, st0); st != nil {
+			// The typed style holds zoomed lengths; a resolved value is the
+			// computed one (CSS Viewport zoom).
+			z := st.effZoom()
+			unz := func(s string) string {
+				if z == 1 {
+					return s
+				}
+				return scalePxLengths(s, 1/z)
+			}
 			root := p.tree.Style(p.tree.root)
 			rfs := 16.0
 			if root != nil {
-				rfs = root.FontSize
+				rfs = root.FontSize / root.effZoom()
 			}
 			switch name {
 			case "font-size":
-				v = formatPx(st.FontSize)
+				v = formatPx(st.FontSize / z)
 			case "text-indent":
-				v = lengthText(serializeLength(st.TextIndent), unitCtx{})
+				v = lengthText(unz(serializeLength(st.TextIndent)), unitCtx{})
 				if v == "" && st.TextIndent.Kind == LengthCalc {
 					if ds := declaredWhere(p.styles, n, func(x string) bool { return x == "text-indent" }); len(ds) > 0 {
-						v, _ = mathArgsText(ds[len(ds)-1].value, unitCtx{fs: st.FontSize, rootFs: rfs})
+						v, _ = mathArgsText(ds[len(ds)-1].value, unitCtx{fs: st.FontSize / z, rootFs: rfs})
 					}
 				}
 				if st.TextIndentHanging {
@@ -130,11 +139,11 @@ func (p *Page) resolvedValue(id NodeID, pseudo, name string, cs0 *onehtml.Comput
 				if len(v) > 5 && v[:5] == "calc(" {
 					l := map[string]Length{"width": st.Width, "height": st.Height, "min-width": st.MinWidth, "min-height": st.MinHeight, "max-width": st.MaxWidth, "max-height": st.MaxHeight}[name]
 					if s := serializeLength(l); s != "" {
-						v = s
+						v = unz(s)
 					}
 				}
 			}
-			v = resolveText(name, v, unitCtx{fs: st.FontSize, rootFs: rfs, vw: p.opts.Width, vh: p.opts.Height})
+			v = resolveText(name, v, unitCtx{fs: st.FontSize / z, rootFs: rfs, vw: p.opts.Width, vh: p.opts.Height})
 		}
 	}
 	return v, v != ""
@@ -153,7 +162,20 @@ func formatPx(v float64) string {
 // usedValue answers the layout-dependent properties from the fragment tree
 // (CSSOM section 7.1.2: width, height, margins and paddings give used values
 // for an element with a box; offsets only for positioned boxes).
+//
+// The layout works in zoomed lengths; a resolved value is reported in the
+// unzoomed lengths of the computed style (CSS Viewport zoom).
 func (p *Page) usedValue(id NodeID, name, computed string) (string, bool) {
+	v, ok := p.usedValueZoomed(id, name, computed)
+	if ok && p.tree.Kind(id) == NodeElement {
+		if z := p.tree.Style(id).effZoom(); z != 1 {
+			v = scalePxLengths(v, 1/z)
+		}
+	}
+	return v, ok
+}
+
+func (p *Page) usedValueZoomed(id NodeID, name, computed string) (string, bool) {
 	switch name {
 	case "width", "height", "margin-top", "margin-right", "margin-bottom", "margin-left",
 		"padding-top", "padding-right", "padding-bottom", "padding-left",
