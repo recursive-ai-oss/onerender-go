@@ -1287,6 +1287,33 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 			lastBase += centerDY
 		}
 	}
+	if centerDY == 0 && !through && !b.rubyCol {
+		// align-content places the in-flow content of a block container in
+		// the free space of its block size (CSS Box Alignment 3 section 5).
+		if al := st.Flex.AlignContent; blockAlignContentApplies(st, al) {
+			used := cursor + strut.sum() - contentTop
+			if inlineMode {
+				used = cursor - contentTop
+			}
+			free := (contentBottom - contentTop) - room.bottom - used
+			if free < 0 && (al.Safe || ovy != OverflowVisible) {
+				free = 0
+			}
+			switch al.Kind {
+			case AlignCenter:
+				centerDY = free / 2
+			default:
+				centerDY = free
+			}
+			if haveBase {
+				firstBase += centerDY
+				lastBase += centerDY
+				if haveInl {
+					inlBase += centerDY
+				}
+			}
+		}
+	}
 	for _, k := range boxFrag.Children {
 		k.parent = boxFrag
 		k.X = k.absX - originX
@@ -2357,4 +2384,16 @@ func hasPositionedKids(b *Box) bool {
 		}
 	}
 	return false
+}
+
+// blockAlignContentApplies reports whether align-content moves the content
+// of a block container: it must be centred or end-aligned, and the box must
+// not be a multi-column container.
+func blockAlignContentApplies(st *Style, al Alignment) bool {
+	switch al.Kind {
+	case AlignCenter, AlignEnd, AlignFlexEnd, AlignFlowEnd:
+	default:
+		return false
+	}
+	return st.ColumnCount == 0 && !st.ColumnWidthSet
 }

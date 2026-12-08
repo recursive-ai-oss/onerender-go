@@ -1062,6 +1062,9 @@ func (g *gridRun) collectAbs(out *gridOut) {
 		ga := gridAbs{box: b}
 		ga.area = g.absAreaOf(b)
 		ga.sx, ga.sy = g.itemAlignOf(b.Style, gCol), g.itemAlignOf(b.Style, gRow)
+		if g.lanes != nil {
+			g.lanesAbsAlign(&ga)
+		}
 		out.abs = append(out.abs, ga)
 	}
 	g.b.gridLast = g

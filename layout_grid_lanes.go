@@ -551,7 +551,13 @@ func (g *gridRun) lanesStack(w float64, hDef bool, h float64) float64 {
 		} else if g.rtl {
 			f.absX = w - off - p.outer + p.x
 		} else {
-			f.absX = off + p.x
+			// Offsets along a row of columns separated by a gap sit on 1/64 px
+			// steps, as the columns of an ordinary grid do.
+			if L.frev || gapS == 0 {
+				f.absX = off + p.x
+			} else {
+				f.absX = unit64(off) + p.x
+			}
 		}
 	}
 	return extent
@@ -579,7 +585,14 @@ func (g *gridRun) lanesContentShift(free float64) float64 {
 	}
 	end := false
 	switch al.Kind {
-	case AlignNormal, AlignAuto, AlignStretch, AlignSpaceBetween, AlignSpaceAround, AlignSpaceEvenly, AlignBaseline, AlignLastBaseline:
+	case AlignSpaceAround, AlignSpaceEvenly:
+		// Their fallback alignment is safe center (CSS Box Alignment 3
+		// section 5.3).
+		if free < 0 {
+			return 0
+		}
+		return free / 2
+	case AlignNormal, AlignAuto, AlignStretch, AlignSpaceBetween, AlignBaseline, AlignLastBaseline:
 		// These act as flow-start: the end edge when items fill in reverse.
 		end = g.lanes.frev
 	case AlignEnd:
@@ -740,13 +753,9 @@ func (g *gridRun) lanesBaselines(out *gridOut) {
 			last[t] = it
 		}
 	}
-	// The offset align-content gives the stacking range does not move the
-	// baselines (the references of the tests place the container by its
-	// unshifted ones).
+	// The offset align-content gives the stacking range moves the baselines
+	// with it.
 	un := 0.0
-	if g.lanes.s == gRow {
-		un = g.lanes.shift
-	}
 	// The first baseline comes from the item placed first in the first track
 	// and the last from the item placed last in the last track, which is how
 	// browsers resolve the sets of the spec (CSS Grid 3 section 6.5).
@@ -1032,4 +1041,29 @@ func (g *gridRun) lanesRepeats(tpl *GridTemplate, av availInfo) int {
 		return 1
 	}
 	return cx.autoLen / k
+}
+
+// lanesAbsAlign resolves the flow keywords of an absolutely positioned child
+// along the stacking axis, where fill-reverse makes the flow start at the end
+// edge of the container (CSS Grid 3 section 6.4), and along the grid axis,
+// where track-reverse flips them.
+func (g *gridRun) lanesAbsAlign(ga *gridAbs) {
+	L := g.lanes
+	st, gr := &ga.sx, &ga.sy
+	if L.s == gRow {
+		st, gr = &ga.sy, &ga.sx
+	}
+	k := st.Kind
+	switch k {
+	case AlignNormal, AlignAuto, AlignStretch:
+		if L.frev {
+			st.Kind = AlignEnd
+		}
+	case AlignFlowStart, AlignFlowEnd:
+		st.Kind = AlignStart
+		if (k == AlignFlowEnd) != L.frev {
+			st.Kind = AlignEnd
+		}
+	}
+	*gr = g.lanesGridAxisAlign(*gr)
 }
