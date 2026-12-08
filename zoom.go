@@ -292,6 +292,7 @@ func applyZoom(st *Style, z, dpr float64) {
 	st.ColumnGap = st.ColumnGap.zoomed(z)
 	st.ColumnHeight = float64(st.ColumnHeight * z)
 	st.ColumnRuleWidth = float64(st.ColumnRuleWidth * z)
+	st.gap = st.gap.zoomed(z, dpr)
 
 	f := &st.Flex
 	f.Basis = f.Basis.zoomed(z)
@@ -307,6 +308,37 @@ func applyZoom(st *Style, z, dpr float64) {
 	st.Table.SpacingV = float64(st.Table.SpacingV * z)
 
 	zoomPaint(&st.Paint, z)
+}
+
+// zoomed returns a copy of the gap decoration with rule widths scaled and
+// snapped to whole device pixels as border widths are, and the length parts
+// of rule insets scaled (percentages stay). Style values may be shared, so
+// the receiver is never changed.
+func (g *gapStyle) zoomed(z, dpr float64) *gapStyle {
+	if g == nil {
+		return nil
+	}
+	c := *g
+	for a := range c.axis {
+		ax := &c.axis[a]
+		w := ax.width
+		scale := func(s []float64) []float64 {
+			if s == nil {
+				return nil
+			}
+			o := make([]float64, len(s))
+			for i, v := range s {
+				o[i] = snapBorder(float64(v*z), dpr)
+			}
+			return o
+		}
+		w.lead, w.rep, w.trail = scale(w.lead), scale(w.rep), scale(w.trail)
+		ax.width = w
+		for i := range ax.inset {
+			ax.inset[i].l = ax.inset[i].l.zoomed(z)
+		}
+	}
+	return &c
 }
 
 func zoomPaint(ps *PaintStyle, z float64) {

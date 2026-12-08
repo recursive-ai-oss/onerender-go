@@ -45,6 +45,7 @@ func TestZoomScalesEveryLengthProperty(t *testing.T) {
 		{"clip-path", "clip-path:path('M 10 10 L 50 20 A 5 5 30 0 1 20 20 Z')", "clip-path:path('M 20 20 L 100 40 A 10 10 30 0 1 40 40 Z')"},
 		{"shape-outside", "float:left;shape-outside:circle(10px at 5px 5px);shape-margin:4px", ""},
 		{"columns", "column-width:50px;column-gap:7px;column-rule:3px solid red", ""},
+		{"gap-rules", "display:grid;gap:5px;column-rule:3px solid red;row-rule:2px dashed blue;column-rule-width:1px 5px;column-rule-inset:4px 25%;row-rule-inset:3px", ""},
 		{"flex", "display:flex;flex-basis:30px;row-gap:3px;column-gap:4px", ""},
 		{"grid", "display:grid;grid-template-columns:10px minmax(5px,1fr) repeat(2,20px);grid-template-rows:fit-content(30px) 12px;grid-auto-rows:15px;gap:3px 4px", ""},
 		{"shadows", "box-shadow:1px 2px 3px 4px red, inset 2px 2px 0 1px blue;text-shadow:1px 2px 3px green", ""},
