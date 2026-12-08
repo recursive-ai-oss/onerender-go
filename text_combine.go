@@ -169,3 +169,26 @@ func (c *layoutCtx) shapeCombined(out []*piece, chain *fontChain, ps []byte, s, 
 	}
 	return out
 }
+
+// noBreaksInCombined removes the line break opportunities inside a combined
+// cell: it is set as a single upright character, so a space within it does not
+// let the line end there (CSS Writing Modes 4 section 9.1).
+func (c *layoutCtx) noBreaksInCombined(pa *para) {
+	for i := range pa.items {
+		it := &pa.items[i]
+		if it.kind != itText || it.st == nil || !combineActive(it.st) {
+			continue
+		}
+		c.ts.para = pa
+		cells := c.ts.combineCells(pa.ps, it.s, it.e, it.st)
+		c.ts.para = nil
+		for _, cell := range cells {
+			if !cell.combined {
+				continue
+			}
+			for o := cell.s + 1; o < cell.e && o < len(pa.brk); o++ {
+				pa.brk[o] &^= 1
+			}
+		}
+	}
+}

@@ -547,6 +547,7 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 	c.tailorBreaks(pa, ps)
 	adjustBreaks(pa.ps, pa.brk)
 	carryBreaksPastControls(pa.ps, pa.brk)
+	c.noBreaksInCombined(pa)
 	for i := range pa.items {
 		it := &pa.items[i]
 		switch it.kind {
