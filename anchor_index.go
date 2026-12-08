@@ -131,7 +131,7 @@ func (ix *anchorIndex) find(q *Box, name string) *Box {
 	cand := map[*Box]bool{}
 	qroot := scopeRoot(q, name)
 	for _, a := range ix.boxes {
-		if a == q || !a.Style.anchor.hasName(name) || scopeRoot(a, name) != qroot {
+		if a == q || !a.Style.anchor.hasName(name) || scopeRoot(a, name) != qroot || descendantOf(a, q) {
 			continue
 		}
 		cand[a] = true
@@ -187,4 +187,16 @@ func (ix *anchorIndex) implicitOf(b *Box) *Box {
 		return nil
 	}
 	return owner
+}
+
+// descendantOf reports whether b is inside q: a box cannot anchor to something
+// it contains (CSS Anchor Positioning 1 section 2.3, the anchor must precede
+// the positioned box in layout).
+func descendantOf(b, q *Box) bool {
+	for p, n := b.Parent, 0; p != nil && n < 1<<16; p, n = p.Parent, n+1 {
+		if p == q {
+			return true
+		}
+	}
+	return false
 }

@@ -80,7 +80,7 @@ func (c *layoutCtx) placeAbsAt(pd pendingPos, cbFrag *Fragment, cb Rect, cbDir D
 	// to physical sides first.
 	var phys gridAbs
 	hasPhys := false
-	if gb := gridBoxOf(pd, cbFrag); gb != nil && gb.Style.WritingMode.Vertical() {
+	if gb := gridBoxOf(pd, cbFrag); gb != nil && gb.Style.WritingMode.Vertical() && !c.frame.Vertical() {
 		if pd.grid != nil {
 			phys, hasPhys = physGridAbs(*pd.grid, gb, pd.holder), true
 			pd.grid = &phys
@@ -173,7 +173,7 @@ func (c *layoutCtx) placeAbsAt(pd pendingPos, cbFrag *Fragment, cb Rect, cbDir D
 	alignAbsX, alignAbsY := false, false
 	selfX, selfY := st.Grid.JustifySelf, st.Grid.AlignSelf
 	xStartEnd, yStartEnd := rtl, false
-	if st.WritingMode.Vertical() {
+	if st.WritingMode.Vertical() && !c.frame.Vertical() {
 		// The inline axis of a vertical box runs down the page.
 		selfX, selfY = selfY, selfX
 		xStartEnd = st.WritingMode.flow() == flowVRL
@@ -298,9 +298,12 @@ func (c *layoutCtx) placeAbsAt(pd pendingPos, cbFrag *Fragment, cb Rect, cbDir D
 	case both:
 		x = cb.X + lv + mlOut
 		if alignAbsX && !e.mlAuto && !e.mrAuto {
-			// A shrink-to-fit box was placed by the container's direction;
-			// alignment starts from the margin edge instead.
-			x = cb.X + lv + e.ml
+			if pd.ap != nil {
+				// A shrink-to-fit box was placed by the container's
+				// direction; alignment in a position-area starts from the
+				// margin edge instead.
+				x = cb.X + lv + e.ml
+			}
 			x += alignShift(selfX, cbW-lv-rv-f.W-e.ml-e.mr, xStartEnd, selfStartIsEnd(c.frame, st, gCol), true)
 		}
 	case !lAuto:
