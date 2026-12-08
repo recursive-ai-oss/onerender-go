@@ -90,6 +90,9 @@ type room struct {
 	// closed says a cut may also fall at hi: the content that follows
 	// starts there and nothing is cut off it.
 	closed bool
+	// over says the room is overflow of a box with a block size of its own: a
+	// cut falls in it only where no room of the flow does.
+	over bool
 }
 
 // Fragmenter holds the break points of one strip.
@@ -417,8 +420,12 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 		// sized says a box above has a block size of its own, which a repeated
 		// table header or footer below it would have to share.
 		sized bool
+		// end is where the nearest box above with a block size of its own ends:
+		// what hangs out below it is overflow, which is no place to break while
+		// the flow has one.
+		end float64
 	}
-	stack := []frame{{root, 0, isAvoidInside(root, kind), 0, false, false}}
+	stack := []frame{{root, 0, isAvoidInside(root, kind), 0, false, false, math.Inf(1)}}
 	inflowEnd := 0.0
 	for len(stack) > 0 {
 		cur := stack[len(stack)-1]
@@ -437,7 +444,7 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 			// The lines of this container were cut apart already: the strip
 			// may be cut anywhere inside it, at the ends of its columns.
 			if f.H > 0 && !cur.abs {
-				fr.rooms = append(fr.rooms, room{y0, y0 + f.H, cur.avoid, false})
+				fr.rooms = append(fr.rooms, room{y0, y0 + f.H, cur.avoid, false, false})
 			}
 			continue
 		}
@@ -681,7 +688,7 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 				// container are not dropped at a break: what the page has no
 				// room for starts the next one (CSS Flexbox 1 section 12;
 				// observed in browsers).
-				fr.rooms = append(fr.rooms, room{p.End, p.Start, cur.avoid, false})
+				fr.rooms = append(fr.rooms, room{p.End, p.Start, cur.avoid, false, false})
 			}
 		}
 		// Room below the last child (class C) and empty boxes.
@@ -695,7 +702,7 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 				lo, hi = lo+bt, hi-bb
 			}
 			if hi > lo {
-				fr.rooms = append(fr.rooms, room{lo, hi, cur.avoid, false})
+				fr.rooms = append(fr.rooms, room{lo, hi, cur.avoid, false, hi > cur.end+fragEps})
 			}
 		} else {
 			bottom := math.Inf(-1)
@@ -734,7 +741,7 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 					}
 				}
 				if hi > y0+bottom {
-					fr.rooms = append(fr.rooms, room{y0 + bottom, hi, cur.avoid, false})
+					fr.rooms = append(fr.rooms, room{y0 + bottom, hi, cur.avoid, false, false})
 				}
 			}
 		}
@@ -747,13 +754,17 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 				top = math.Min(top, c.Y-math.Max(0, boxMargin(c, f.W, EdgeTop)))
 			}
 			if lo := y0 + f.padT; y0+top > lo+fragEps {
-				fr.rooms = append(fr.rooms, room{lo, y0 + top, cur.avoid, true})
+				fr.rooms = append(fr.rooms, room{lo, y0 + top, cur.avoid, true, false})
 			}
 		}
 		lineAvoid := rowLineAvoid(f, blocks, kind)
 		for i := len(blocks) - 1; i >= 0; i-- {
 			c := blocks[i]
-			stack = append(stack, frame{c, y0 + c.Y, cur.avoid || isAvoidInside(c, kind) || lineAvoid != nil && lineAvoid[i], cur.depth + 1, cur.abs, cur.sized || f != root && f.Box != nil && setBlockSize(f)})
+			end := cur.end
+			if f != root && f.Box != nil && setBlockSize(f) {
+				end = math.Min(end, y0+f.H)
+			}
+			stack = append(stack, frame{c, y0 + c.Y, cur.avoid || isAvoidInside(c, kind) || lineAvoid != nil && lineAvoid[i], cur.depth + 1, cur.abs, cur.sized || f != root && f.Box != nil && setBlockSize(f), end})
 		}
 		if kind == FragmentPages {
 			// An absolutely positioned box is fragmented along with the pages
@@ -762,7 +773,7 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 			// context; CSS Fragmentation 3 section 3).
 			for i := len(f.Children) - 1; i >= 0; i-- {
 				if c := f.Children[i]; c.Kind == FragBox && c.Box != nil && c.Box.Style.Position == PositionAbsolute && !hoisted[c] {
-					stack = append(stack, frame{c, y0 + c.Y, isAvoidInside(c, kind), cur.depth + 1, true, true})
+					stack = append(stack, frame{c, y0 + c.Y, isAvoidInside(c, kind), cur.depth + 1, true, true, math.Inf(1)})
 				}
 			}
 		}
@@ -1936,9 +1947,17 @@ func (fr *Fragmenter) roomAt(y, start float64) (bool, BreakLevel) {
 	// Rooms of side-by-side boxes overlap; walk back while an earlier room
 	// can still reach y.
 	found, level := false, BreakLevelAvoid
+	overFound, overLevel := false, BreakLevelAvoid
 	for ; k >= 0 && fr.reach[k] > y+fragEps; k-- {
 		r := fr.rooms[k]
 		if y > r.lo+fragEps && (y < r.hi-fragEps || r.closed && y < r.hi+fragEps) && y > start+fragEps {
+			if r.over {
+				overFound = true
+				if !r.avoid {
+					overLevel = 0
+				}
+				continue
+			}
 			found = true
 			if !r.avoid {
 				level = 0
@@ -1946,7 +1965,7 @@ func (fr *Fragmenter) roomAt(y, start float64) (bool, BreakLevel) {
 		}
 	}
 	if !found {
-		return false, 0
+		return overFound, overLevel
 	}
 	return true, level
 }
@@ -1961,8 +1980,22 @@ func (fr *Fragmenter) Balance(n int, limit float64) float64 {
 // balanceFrom is Balance for the part of the strip from offset start on.
 func (fr *Fragmenter) balanceFrom(start float64, n int, limit float64, rulesFirst bool) float64 {
 	length := fr.length - start
-	if n <= 1 || length <= 0 {
-		return math.Min(math.Max(length, 0), limit)
+	if length <= 0 {
+		return 0
+	}
+	if n <= 1 {
+		// Forced breaks make overflow columns even for one column; they are
+		// as tall as the tallest stretch between forced breaks.
+		if cuts := fr.sliceFrom(start, func(int) float64 { return math.Inf(1) }, maxColumns); len(cuts) > 1 {
+			h := 0.0
+			for _, c := range cuts {
+				h = math.Max(h, c.End-c.Start)
+			}
+			if h > 0 {
+				return math.Min(h, limit)
+			}
+		}
+		return math.Min(length, limit)
 	}
 	unit := 1.0 / 64
 	// The first guess shares the whole strip, trailing margin included, among

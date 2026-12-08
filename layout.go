@@ -214,6 +214,9 @@ type layoutCtx struct {
 	// spanners while in a logical frame; they take their computed style back
 	// when the layout of the columns is done.
 	pieceBoxes []*Box
+	// splitDist holds, for the pieces of a block with a height that a column
+	// spanner splits, what the pieces share of it.
+	splitDist map[*Box]*pieceDist
 	// pendFix marks the lists whose box also contains fixed boxes.
 	pendFix []bool
 	ts      *textState
