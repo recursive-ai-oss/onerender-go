@@ -4,6 +4,35 @@ All notable changes to this module are documented here. The format follows [Keep
 
 ## Unreleased
 
+## 1.2.0 - 2026-12-08
+
+More conformance work and a few new features: 17,487 of 20,928 cases of the public web-platform layout and rendering tests pass on our full run (1.1.0: 15,564). This release requires onehtml 1.3.0.
+
+### Added
+- Nested documents: an `iframe`, `object` or `embed` shows an HTML document, laid out as a page of its own in the element's content box. The host supplies documents through the new `Options.Documents` field, a `DocumentResolver` (`func(address string) (html string, ok bool)`) that receives the absolute address; `srcdoc` and `data:` documents need no resolver, and nesting depth, frame count and document size are bounded. The library still never fetches.
+- The `zoom` property: the effective zoom scales used lengths, natural image sizes, SVG user units, gap decorations and container queries, and computed values stay unzoomed.
+- Gap decorations (`column-rule-*`, `row-rule-*`, `rule-break`, `rule-inset`, `rule-visibility-items`, `rule-overlap`) in grid, flex and multi-column containers, across writing modes and fragments.
+- Grid lanes: placement, alignment, baselines, subgrids, absolutely positioned items, `auto-fit` collapse and the other repeat rules.
+- Container queries and container units, `calc-size()` and `fit-content()` sizing with length-percentages.
+- CSS Shapes for floats: `shape-outside`, `shape-margin` and `shape-image-threshold`.
+- Initial letters (`initial-letter`): indentation, clearance, floats, cap-height alignment, vertical centring, tabs and decorations.
+- Paged media: print without scrollbars, page backgrounds, `page-orientation`, margin box sizing, page names, and media queries that see the page area; fixed boxes repeat on every page and positioned boxes work in vertical pages.
+- Multi-column fragmentation: floats pushed to the next column stack there, flex items and static positions across columns, breaks after floats before clearing boxes, and table captions in columns.
+- The default `<details>` summary, with its disclosure marker inside the first line.
+- Ruby annotations made of inline-level boxes, bidi isolate edges that keep their level, and full-width text transforms.
+
+### Fixed
+- A collapsible space that ends a block is removed before shaping, so it no longer kerns with the last letter and narrows the word.
+- `text-indent` in intrinsic widths, beside floats and when negative; positioned roots as containing blocks; size-contained list boxes and selects.
+- Clearance and margins: clearance below floats, margins that collapse through nested wrappers in columns, and far-side margins beside floats.
+- Bidi splits of inline boxes, `content-visibility`, size containment of scroll gutters and grids, and the position of outside list markers.
+- Grid: subgrids measured by the tracks they span, orthogonal subgrids, items clamped to shared tracks, and spanning items that raise only the tracks they reach.
+- Text decorations ignore a descendant's `vertical-align`, and pages keep the styles chosen by their media after pagination.
+- Table borders and backgrounds stay on the grid across caption-only pieces.
+
+### Changed
+- Requires `recursiveai.org/go/onehtml` v1.3.0.
+
 ## 1.1.0 - 2026-12-07
 
 This release is mostly conformance work: about two thousand more cases of the public web-platform layout and rendering tests now pass than at 1.0.0 (13,572 to 15,564 of 20,928 on our full run), with no change to the public API beyond the additions below.
@@ -38,7 +67,7 @@ This release is mostly conformance work: about two thousand more cases of the pu
 ### Changed
 - Documentation: the README names the font modules' install lines, sizes and contents exactly.
 
-## 1.0.0 - 2026-12-07
+## 1.0.0 - 2026-12-06
 
 First release. onerender is a pure-Go HTML and CSS layout and rendering engine with zero third-party dependencies: no cgo, no browser, and only the standard library and the sibling modules onehtml, onefont, oneimage and onepdf.
 
