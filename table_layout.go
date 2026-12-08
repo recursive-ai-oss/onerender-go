@@ -361,8 +361,11 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 		default:
 			if in.dir == DirectionRTL {
 				ml += free
-			} else {
+			} else if !st.Flex.JustifySelf.sizesToContent() {
 				ml += webkitShift(b.Parent, &e, free)
+			}
+			if !in.forceNewBFC && !in.hasFixedW && !b.OutOfFlow && !e.mlAuto && !e.mrAuto {
+				ml += justifySelfShift(st, free, in.dir)
 			}
 		}
 	}

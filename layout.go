@@ -45,6 +45,9 @@ type flowIn struct {
 	// fixedH and the width its ratio gives (a grid item stretched in the
 	// block axis only; CSS Grid 2 section 6.2).
 	ratioFromH bool
+	// ratioFromW is the same for a box stretched in the inline axis only: it
+	// takes the width fixedW and the height its ratio gives.
+	ratioFromW bool
 	// first carries the ::first-line and ::first-letter styles a parent
 	// hands to its first in-flow block child.
 	first firstStyles
@@ -398,6 +401,11 @@ func isBFCRoot(b *Box, isRoot bool) bool {
 			return true
 		}
 	}
+	if st.Flex.AlignContent.Kind != AlignNormal && (st.Display == DisplayBlock || st.Display == DisplayListItem) {
+		// A block container whose align-content is not normal lays its content
+		// out in its own formatting context (CSS Box Alignment 3 section 5.1).
+		return true
+	}
 	if st.Contain&(ContainLayout|ContainPaint|containQuery) != 0 {
 		// Layout and paint containment make the box an independent formatting
 		// context (CSS Containment 2 sections 3.2 and 3.3).
@@ -586,7 +594,7 @@ func (c *layoutCtx) resolveInlineSize(b *Box, e *edgeSet, in *flowIn, shrink boo
 						// form control clips its overflow but still counts.
 						cw = math.Max(cw, c.contentMinWidth(b))
 					}
-				} else if (shrink || c.p.ctlShrinks(b)) && w.Kind != LengthStretch {
+				} else if (shrink || c.p.ctlShrinks(b) && !c.blockStretched(b, in) || c.blockSelfAligned(b, in) && w.Kind == LengthAuto) && w.Kind != LengthStretch {
 					mn, mx := c.intrinsicBox(b)
 					avail := math.Max(0, fixedCB-ml-mr-bp)
 					cw = math.Min(mx, math.Max(mn, avail))
@@ -651,11 +659,44 @@ func (c *layoutCtx) resolveInlineSize(b *Box, e *edgeSet, in *flowIn, shrink boo
 		// absorbs the difference (CSS 2.2 section 10.3.3).
 		if in.dir == DirectionRTL {
 			ml += free
-		} else if !in.shrink {
+		} else if !in.shrink && !st.Flex.JustifySelf.sizesToContent() {
+			// justify-self takes over from a -webkit- text-align keyword.
 			ml += webkitShift(b.Parent, e, free)
 		}
 	}
 	return bw, ml, mr
+}
+
+// blockStretched reports whether an explicit justify-self: stretch makes a
+// block-level form control fill its container, as it does any block (CSS Box
+// Alignment 3 section 6.1; a control's normal alignment is start).
+func (c *layoutCtx) blockStretched(b *Box, in *flowIn) bool {
+	if in.shrink || b.OutOfFlow || b.Style.Float != FloatNone || b.Style.Flex.JustifySelf.Kind != AlignStretch || b.Parent == nil || b.Parent.Style == nil {
+		return false
+	}
+	p := b.Parent.Style
+	return !p.IsFlexContainer() && !p.IsGridContainer() && b.Style.Display == DisplayBlock
+}
+
+// blockSelfAligned reports whether justify-self moves a block-level box in
+// the normal flow of a block container: the box must be a block-level box of
+// the container's own writing mode, and the keyword neither the default nor
+// stretch, which fill the line like an auto width does.
+func (c *layoutCtx) blockSelfAligned(b *Box, in *flowIn) bool {
+	st := b.Style
+	if in.shrink || in.forceNewBFC || in.hasFixedW || b.OutOfFlow || b.Atomic || st.Float != FloatNone || b.Parent == nil || b.Parent.Style == nil {
+		return false
+	}
+	if !st.Flex.JustifySelf.sizesToContent() || c.frame.Vertical() || st.WritingMode.Vertical() {
+		return false
+	}
+	switch st.Display {
+	case DisplayBlock, DisplayListItem, DisplayFlowRoot, DisplayTable, DisplayFlex, DisplayGrid:
+	default:
+		return false
+	}
+	p := b.Parent.Style
+	return !p.IsFlexContainer() && !p.IsGridContainer()
 }
 
 // limitSize resolves min-width/max-width style limits to a content-box size.

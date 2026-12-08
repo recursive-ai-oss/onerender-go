@@ -122,9 +122,19 @@ func (c *layoutCtx) placeAbs(pd pendingPos, cbFrag *Fragment, cb Rect, cbDir Dir
 			gridRect = cb
 		} else if h := pd.holder; h != nil {
 			gridRect = Rect{hx + h.padL, hy + h.padT, h.contW, h.contH}
-			staticX, staticY = gridRect.X, gridRect.Y
-			if pd.rtl {
-				staticX = gridRect.X + gridRect.W
+			// In a block container the block axis has no extent: a box
+			// there keeps its flow position and aligns around it (CSS
+			// Position 3 section 4.1).
+			zeroX := pd.grid.flow && hasPhys
+			zeroY := pd.grid.flow && !hasPhys
+			if !zeroX && (!pd.grid.flow || pd.grid.sx.activeStatic()) {
+				staticX = gridRect.X
+				if pd.rtl {
+					staticX = gridRect.X + gridRect.W
+				}
+			}
+			if !zeroY && (!pd.grid.flow || pd.grid.sy.activeStatic()) {
+				staticY = gridRect.Y
 			}
 		}
 	}
@@ -146,6 +156,23 @@ func (c *layoutCtx) placeAbs(pd pendingPos, cbFrag *Fragment, cb Rect, cbDir Dir
 		bv = bottom.Resolve(cbH)
 	}
 	rtl := pd.rtl
+	// With both insets set, the box's own alignment places it in the space
+	// they leave, and a value other than normal and stretch sizes an auto
+	// extent to the content (CSS Box Alignment 3 section 6.1.1, Position 3
+	// section 4.2). Only boxes in the frame's writing mode are handled.
+	alignAbsX, alignAbsY := false, false
+	selfX, selfY := st.Grid.JustifySelf, st.Grid.AlignSelf
+	xStartEnd, yStartEnd := rtl, false
+	if st.WritingMode.Vertical() && !c.frame.Vertical() {
+		// The inline axis of a vertical box runs down the page.
+		selfX, selfY = selfY, selfX
+		xStartEnd = st.WritingMode.flow() == flowVRL
+		yStartEnd = !axisForward(st.WritingMode, st.Direction, gCol)
+	}
+	if st.WritingMode.Vertical() == c.frame.Vertical() || st.WritingMode.Vertical() {
+		alignAbsX = !lAuto && !rAuto && selfX.sizesToContent()
+		alignAbsY = !tAuto && !bAuto && selfY.sizesToContent()
+	}
 	// Horizontal.
 	widthAuto := st.Width.Kind == LengthAuto || st.Width.Kind == LengthStretch || (st.Width.HasPercent() && false)
 	fin := flowIn{bfc: &bfcState{}, cbH: cbH, cbHDef: true, dir: cbDir}
@@ -176,7 +203,7 @@ func (c *layoutCtx) placeAbs(pd pendingPos, cbFrag *Fragment, cb Rect, cbDir Dir
 	}
 	fin.cbW = availW
 	fin.pctW, fin.hasPct = cbW, true
-	fin.shrink = widthAuto && !both && st.Width.Kind != LengthStretch
+	fin.shrink = widthAuto && (!both || alignAbsX) && st.Width.Kind != LengthStretch
 	fin.cbWIndef = false
 	// Vertical stretch.
 	if st.Height.Kind == LengthStretch && b.Kind != BoxReplaced {
@@ -187,7 +214,7 @@ func (c *layoutCtx) placeAbs(pd pendingPos, cbFrag *Fragment, cb Rect, cbDir Dir
 		}
 		fixed := cbH - top - bv - e.mt - e.mb
 		fin.hasFixedH, fin.fixedH = true, math.Max(0, fixed)
-	} else if st.Height.Kind == LengthAuto && !tAuto && !bAuto && b.Kind != BoxReplaced {
+	} else if st.Height.Kind == LengthAuto && !tAuto && !bAuto && b.Kind != BoxReplaced && !alignAbsY {
 		fixed := cbH - tv - bv - e.mt - e.mb
 		if fixed < 0 {
 			fixed = 0
@@ -260,17 +287,24 @@ func (c *layoutCtx) placeAbs(pd pendingPos, cbFrag *Fragment, cb Rect, cbDir Dir
 		x = cb.X + cbW - rv - e.mr - f.W
 	case both:
 		x = cb.X + lv + mlOut
+		if alignAbsX && !e.mlAuto && !e.mrAuto {
+			x += alignShift(selfX, cbW-lv-rv-f.W-e.ml-e.mr, xStartEnd, selfStartIsEnd(c.frame, st, gCol), true)
+		}
 	case !lAuto:
 		x = cb.X + lv + e.ml
 	case !rAuto:
 		x = cb.X + cbW - rv - e.mr - f.W
 	case pd.sx.set:
 		x = staticX + pd.sx.offset(f.W+e.ml+e.mr) + e.ml
-	case pd.grid != nil && gridRect.W >= 0 && pd.holder != nil:
+	case pd.grid != nil && gridRect.W >= 0 && pd.holder != nil && (!pd.grid.flow || pd.grid.sx.activeStatic()):
 		free := gridRect.W - f.W - e.ml - e.mr
 		startIsEnd, selfIsEnd := rtl, selfStartIsEnd(c.frame, st, gCol)
 		if hasPhys {
 			startIsEnd = phys.xStartIsEnd
+		}
+		if pd.grid.flow && hasPhys {
+			free = -f.W - e.ml - e.mr
+			gridRect.X = staticX
 		}
 		x = gridRect.X + e.ml + alignShift(pd.grid.sx, free, startIsEnd, selfIsEnd, true)
 	default:
@@ -296,6 +330,9 @@ func (c *layoutCtx) placeAbs(pd pendingPos, cbFrag *Fragment, cb Rect, cbDir Dir
 			y = cb.Y + tv + free
 		default:
 			y = cb.Y + tv + e.mt
+			if alignAbsY && !e.mtAuto && !e.mbAuto {
+				y += alignShift(selfY, free, yStartEnd, selfStartIsEnd(c.frame, st, gRow), false)
+			}
 		}
 	case !tAuto:
 		y = cb.Y + tv + e.mt
@@ -303,8 +340,12 @@ func (c *layoutCtx) placeAbs(pd pendingPos, cbFrag *Fragment, cb Rect, cbDir Dir
 		y = cb.Y + cbH - bv - e.mb - totalH
 	case pd.sy.set:
 		y = staticY + pd.sy.offset(totalH+e.mt+e.mb) + e.mt
-	case pd.grid != nil && pd.holder != nil:
+	case pd.grid != nil && pd.holder != nil && (!pd.grid.flow || pd.grid.sy.activeStatic()):
 		free := gridRect.H - totalH - e.mt - e.mb
+		if pd.grid.flow && !hasPhys {
+			free = -totalH - e.mt - e.mb
+			gridRect.Y = staticY
+		}
 		yStartIsEnd := hasPhys && phys.yStartIsEnd
 		y = gridRect.Y + e.mt + alignShift(pd.grid.sy, free, yStartIsEnd, selfStartIsEnd(c.frame, st, gRow), true)
 	case pd.sbottom:

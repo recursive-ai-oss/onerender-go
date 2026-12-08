@@ -340,9 +340,9 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 	}
 
 	// Inline size.
-	bw, ml, mr := c.resolveInlineSize(b, &e, &in, in.shrink)
+	bw, ml, _ := c.resolveInlineSize(b, &e, &in, in.shrink)
 	if !in.shrink && !in.forceNewBFC && !in.hasFixedW && !isRoot && !b.OutOfFlow && !e.mlAuto && !e.mrAuto {
-		ml += justifySelfShift(st, in.cbW-bw-ml-mr, in.dir)
+		ml += justifySelfShift(st, in.cbW-bw-e.ml-e.mr, in.dir)
 	}
 	bx := in.cbX + ml
 	if isRoot {
@@ -763,7 +763,11 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 			}
 		}
 		for _, p := range res.abs {
-			deferred = append(deferred, deferredPos{box: p.box, x: p.x, y: p.y, fixed: p.fixed, rtl: p.rtl, cb: p.cb})
+			dp := deferredPos{box: p.box, x: p.x, y: p.y, fixed: p.fixed, rtl: p.rtl, cb: p.cb}
+			if p.box.Parent == b {
+				dp.ga = blockStaticAlign(st, p.box)
+			}
+			deferred = append(deferred, dp)
 		}
 		if wasUnknown && !hasContent && topAdjoin && !bfcRoot {
 			// An empty line leaves the block empty: its margins stay open
@@ -992,7 +996,8 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 							sx = emptyLineAlignX(st, childDir == DirectionRTL, l, r-l)
 						}
 					}
-					deferred = append(deferred, deferredPos{box: ch, x: sx, y: cursor + strut.sum(), fixed: ch.Style.Position == PositionFixed, rtl: childDir == DirectionRTL})
+					dp := deferredPos{box: ch, x: sx, y: cursor + strut.sum(), fixed: ch.Style.Position == PositionFixed, rtl: childDir == DirectionRTL, ga: blockStaticAlign(st, ch)}
+					deferred = append(deferred, dp)
 					if !byKnown && !ch.Style.OriginalInline && !ch.Style.Display.IsInlineLevel() {
 						// The margins still open above it settle later: its
 						// static position follows the top edge they give this box
@@ -1268,6 +1273,9 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 	through := false
 	var endStrut marginStrut
 	var contentBottom float64
+	// naturalBottom is where the content ends when the height is automatic,
+	// floats of a formatting context root included.
+	naturalBottom, haveNatural := 0.0, false
 	if !byKnown {
 		// Nothing in flow resolved the top edge.
 		if bottomAdjoin && topAdjoin && !hasContent {
@@ -1368,6 +1376,7 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 				}
 			}
 		}
+		naturalBottom, haveNatural = contentBottom, true
 		if st.Height.Kind == LengthCalcSize && st.Height.basis != nil && !b.OutOfFlow {
 			// calc-size() on an automatic-height box: the content height is
 			// what size stands for (CSS Values 5 section 10.1).
@@ -1475,6 +1484,9 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 			used := cursor + strut.sum() - contentTop
 			if inlineMode {
 				used = cursor - contentTop
+			}
+			if haveNatural {
+				used = math.Max(used, naturalBottom-contentTop-room.bottom)
 			}
 			free := (contentBottom - contentTop) - room.bottom - used
 			if free < 0 && (al.Safe || ovy != OverflowVisible) {
@@ -2338,10 +2350,21 @@ func (c *layoutCtx) layoutReplacedBlock(b *Box, in flowIn) blockOut {
 			ch = math.Max(0, in.fixedH-e.bpV())
 		}
 	}
-	if in.ratioFromH && in.hasFixedH && !b.control && st.Height.Kind == LengthAuto && st.Width.Kind == LengthAuto {
+	sw, sh := st.Width, st.Height
+	if b.Node != NoNode && c.p.tree.nodes[b.Node].tag == "canvas" {
+		// The size attributes of a canvas are not CSS sizes.
+		sw, sh = c.p.replacedSpecified(b, false)
+	}
+	if in.ratioFromH && in.hasFixedH && !b.control && sh.Kind == LengthAuto && sw.Kind == LengthAuto {
 		if r := c.replacedInfo(b).ratio; r > 0 {
 			ch = math.Max(0, in.fixedH-e.bpV())
 			cw = ch * r
+		}
+	}
+	if in.ratioFromW && in.hasFixedW && !b.control && sh.Kind == LengthAuto && sw.Kind == LengthAuto {
+		if r := c.replacedInfo(b).ratio; r > 0 {
+			cw = math.Max(0, in.fixedW-e.bpH())
+			ch = cw / r
 		}
 	}
 	bw := cw + e.bpH()
@@ -2630,6 +2653,25 @@ func (c *layoutCtx) quirksFill(b *Box, e *edgeSet, in flowIn) (float64, bool) {
 		return math.Max(0, c.vh-pe.mt-pe.mb-pe.bpV()-e.mt-e.mb), true
 	}
 	return 0, false
+}
+
+// blockStaticAlign gives the alignment of an out-of-flow child of a block
+// container: the self-alignment of a box without insets places it in the
+// content box of its container (CSS Position 3 section 4.1). It is nil when
+// the container is a flex or grid container, which place their own children,
+// or when no axis moves the box off its flow position.
+func blockStaticAlign(cst *Style, ch *Box) *gridAbs {
+	gs := ch.Style.Grid
+	js := gs.JustifySelf
+	if js.Kind == AlignAuto {
+		// The container's justify-items gives the inline axis its default;
+		// align-items does not reach the block axis of a block container.
+		js = cst.Grid.JustifyItems
+	}
+	if cst.IsFlexContainer() || cst.IsGridContainer() || !js.activeStatic() && !gs.AlignSelf.activeStatic() {
+		return nil
+	}
+	return &gridAbs{sx: js, sy: gs.AlignSelf, flow: true}
 }
 
 // hasPositionedKids reports whether a box has a floated or out-of-flow child.

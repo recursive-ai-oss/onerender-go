@@ -731,6 +731,12 @@ func (c *layoutCtx) layoutAtomic(b *Box, it *item, in inlineIn) {
 			base = f.baseline
 		}
 	}
+	if c.isIsland(b) && !synth && b.Kind != BoxReplaced && cc2 == nil {
+		// A box of the other writing mode has no baseline in this line's axis:
+		// it sits on its bottom margin edge like an empty inline-block (CSS 2.2
+		// section 10.8.1; CSS Writing Modes 4 section 7.3).
+		base = f.H + e.mb
+	}
 	if cc2 != nil && (cc2.kind == ckButton || cc2.kind == ckSelectMenu) && synth {
 		// A button is a flex container, and one whose content has no baseline
 		// takes it from the bottom of its content box, not its border box

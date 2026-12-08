@@ -41,6 +41,30 @@ type gridAbs struct {
 	// the physical axes of a container in a vertical writing mode: whether
 	// the start of the axis is its high end (right or bottom).
 	xStartIsEnd, yStartIsEnd bool
+	// flow marks the alignments of a box in a block container: only an axis
+	// whose alignment is not the default moves the box off its flow position.
+	flow bool
+}
+
+// sizesToContent reports whether the alignment keeps an auto-sized box that
+// has both insets set from stretching: anything but normal and stretch does.
+func (a Alignment) sizesToContent() bool {
+	switch a.Kind {
+	case AlignAuto, AlignNormal, AlignStretch:
+		return false
+	}
+	return true
+}
+
+// activeStatic reports whether the alignment moves a statically positioned
+// box of a block container away from its flow position: the default,
+// stretch and start keep it there (CSS Box Alignment 3 section 6).
+func (a Alignment) activeStatic() bool {
+	switch a.Kind {
+	case AlignAuto, AlignNormal, AlignStretch, AlignStart, AlignFlowStart:
+		return false
+	}
+	return true
 }
 
 // gridAbsArea gives the edges of an area in content-box coordinates; an edge
@@ -222,6 +246,16 @@ func (g *gridRun) stretches(it *gItem, a int, e *edgeSet) bool {
 		// properties do not apply there (CSS Grid 2 section 9).
 		size = Length{}
 	}
+	if it.box.Kind == BoxReplaced && it.box.Node != NoNode && g.c.p.tree.nodes[it.box.Node].tag == "canvas" {
+		// The size attributes of a canvas are its natural size, not a CSS
+		// size that would stop the item from stretching.
+		w, h := g.c.p.replacedSpecified(it.box, false)
+		if a == gCol {
+			size = w
+		} else {
+			size = h
+		}
+	}
 	if autoM || size.Kind != LengthAuto && size.Kind != LengthStretch {
 		return false
 	}
@@ -398,7 +432,12 @@ func (g *gridRun) layoutItem(it *gItem, aw, ah float64, ahDef, final bool) block
 	if explicitCol || explicitRow {
 		// sized above
 	} else if g.stretches(it, gCol, &e) {
-		if isTableBox(it.box) || it.box.control {
+		if it.box.Kind == BoxReplaced && !it.box.control && g.itemAlign(it, gCol).Kind == AlignStretch {
+			// Stretch written out fills the area along the line; the other
+			// axis follows the ratio (CSS Grid 2 section 6.2).
+			in.hasFixedW, in.fixedW = true, math.Max(0, aw-e.ml-e.mr)
+			in.ratioFromW = !g.stretches(it, gRow, &e)
+		} else if isTableBox(it.box) || it.box.control {
 			// A table never fills its container by itself; stretching gives
 			// it the area's width.
 			in.hasFixedW, in.fixedW = true, math.Max(0, aw-e.ml-e.mr)
@@ -851,6 +890,11 @@ func alignShift(al Alignment, free float64, startIsEnd, selfRTL, inline bool) fl
 		}
 	}
 	if al.Safe && free < 0 {
+		// An overflowing box falls back to start alignment (CSS Box Alignment
+		// 3 section 4.4), which is the far edge when the axis runs backwards.
+		if startIsEnd {
+			return free
+		}
 		return 0
 	}
 	return v
