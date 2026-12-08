@@ -187,6 +187,10 @@ func (s staticAlign) offset(boxSize float64) float64 {
 
 type layoutCtx struct {
 	p *Page
+	// parFloats names the floats of the multi-column container being laid out
+	// that a column end pushed on while the content around them kept its
+	// column: they sit where they would, but nothing flows around them.
+	parFloats map[*Box]bool
 	// clamped counts the line-clamped blocks being laid out around the
 	// current one.
 	clamped int

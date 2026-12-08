@@ -306,6 +306,8 @@ const (
 // nested container then breaks across the outer columns row by row.
 func (c *layoutCtx) layoutMulticol(b *Box, boxFrag *Fragment, e *edgeSet, contentW, avail float64, definite bool, dir Direction, top float64) mcResult {
 	saved := c.hintGen
+	savedPar := c.parFloats
+	defer func() { c.parFloats = savedPar }()
 	var own []*Box
 	pend0 := c.pendLens()
 	var res mcResult
@@ -496,6 +498,7 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 			c.parallelFlows(root, math.Max(avail-y, 0))
 		}
 		fr := CollectBreaks(root, FragmentColumns, c.lim.MaxBoxDepth)
+		fr.parSkip = c.parFloats
 		fr.collectFloats(root, c.lim.MaxBoxDepth)
 		if c.inCols > 0 {
 			// Columns inside columns have fragmentainers of differing sizes, which
@@ -545,6 +548,10 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 		if trail := root.H - bottom; trail > 0 && bottom > 0 && trail < fr.length {
 			fr.length -= trail
 			fr.trail = trail
+		}
+		if len(fr.par) > 0 && fr.length > fr.flowEnd+fragEps {
+			// Floats that flow apart from the content take no room in its columns.
+			fr.length = fr.flowEnd
 		}
 		final := i == lastStrip
 		limit := math.Inf(1)
@@ -685,6 +692,69 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 			res.retry = true
 			return res
 		}
+		var moved map[*Box]float64
+		if final && !fr.balanced && !breakRows && !wrapRows && c.inCols == 0 {
+			// A float that a column end pushed to the next column while content
+			// after it carries on in the column it was in flows in parallel with
+			// that content: the content is laid out as if the float were not
+			// there, and the float starts the next column (CSS Fragmentation 3
+			// section 3.2).
+			if mayRetry {
+				var add []*Box
+				for k := 0; k+1 < len(cuts); k++ {
+					if !cuts[k].Pushed {
+						continue
+					}
+					// Floats that start the same column go together: if the content
+					// after them has to clear one, none flows apart.
+					var group []*Box
+					ok := true
+					for _, f := range fr.floats {
+						if f.box == nil || math.Abs(f.top-cuts[k].End) >= fragEps {
+							continue
+						}
+						group = append(group, f.box)
+						ok = ok && !f.held && fr.flowEnd > f.top+fragEps && !c.parFloats[f.box] && !clearsAfter(fr.clearTops, f.top, f.box.Style.Float)
+					}
+					if ok {
+						add = append(add, group...)
+					}
+				}
+				if len(add) > 0 {
+					m := make(map[*Box]bool, len(c.parFloats)+len(add))
+					for k := range c.parFloats {
+						m[k] = true
+					}
+					for _, k := range add {
+						m[k] = true
+					}
+					c.parFloats = m
+					res.retry = true
+					return res
+				}
+			}
+			for _, pf := range fr.par {
+				j := 0
+				for k := range cuts {
+					if cuts[k].Start <= pf.top+fragEps {
+						j = k
+					}
+				}
+				if j+1 == len(cuts) && len(cuts) < maxColumns {
+					// The column the float starts begins where the flow ends.
+					end := math.Max(cuts[len(cuts)-1].End, fr.flowEnd)
+					cuts[len(cuts)-1].End = end
+					cuts = append(cuts, Cut{Start: end, End: end})
+					perRow = len(cuts)
+				}
+				if j+1 < len(cuts) {
+					if moved == nil {
+						moved = make(map[*Box]float64)
+					}
+					moved[pf.box] = cuts[j+1].Start
+				}
+			}
+		}
 		if !breakRows && !wrapRows && len(cuts) < maxColumns {
 			// Absolutely positioned boxes placed past the last column make
 			// columns of their own (CSS Multi-column 1 section 5.1).
@@ -700,7 +770,7 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 				perRow = len(cuts)
 			}
 		}
-		pieces := applyCuts(root, cuts, heightOf, c.lim.MaxBoxDepth, definite || hinted || st.ColumnFill == ColumnFillAuto && final)
+		pieces := applyCutsMoved(root, cuts, heightOf, c.lim.MaxBoxDepth, definite || hinted || st.ColumnFill == ColumnFillAuto && final, moved)
 		rowTop := make([]float64, len(rowH))
 		yy := y
 		for i := range rowH {
@@ -1124,6 +1194,18 @@ func avoidsBreakBefore(b *Box) bool {
 			}
 		}
 		return prev != nil && isAvoidBreak(prev.Style.BreakAfter, FragmentColumns)
+	}
+	return false
+}
+
+// clearsAfter reports whether a box that clears the side of a float starts at
+// or below y: it has to be placed below that float, which a float flowing apart
+// from the content would not give it.
+func clearsAfter(tops []clearAt, y float64, side Float) bool {
+	for _, t := range tops {
+		if t.top >= y-fragEps && (t.clear == ClearBoth || t.clear == ClearLeft && side == FloatLeft || t.clear == ClearRight && side == FloatRight) {
+			return true
+		}
 	}
 	return false
 }
