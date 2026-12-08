@@ -117,14 +117,18 @@ func (q *painter) geomOf(f *Fragment, x, y float64) boxGeom {
 		// where it resumes (box-decoration-break: slice, CSS Fragmentation 3
 		// section 5.3).
 		bs, be := blockEdges(st.WritingMode)
-		if f.Resumed {
+		// A table's piece that holds the start or the end of its grid keeps
+		// that border even where the table as a whole continues, because the
+		// captions are what carries on.
+		resumed, continued := f.Resumed && f.capT == 0, f.Continued && f.capB == 0
+		if resumed {
 			g.bw[bs] = 0
 		}
-		if f.Continued {
+		if continued {
 			g.bw[be] = 0
 		}
-		sliceCut = f.Resumed || f.Continued
-		g.cutStart, g.cutEnd, g.blockStart, g.blockEnd = f.Resumed, f.Continued, bs, be
+		sliceCut = resumed || continued
+		g.cutStart, g.cutEnd, g.blockStart, g.blockEnd = resumed, continued, bs, be
 	}
 	g.pb = Rect{g.bb.X + g.bw[EdgeLeft], g.bb.Y + g.bw[EdgeTop], g.bb.W - g.bw[EdgeLeft] - g.bw[EdgeRight], g.bb.H - g.bw[EdgeTop] - g.bw[EdgeBottom]}
 	g.cb = q.snapRect(x+f.padL, y+f.padT, f.contW, f.contH)

@@ -122,7 +122,7 @@ type Fragmenter struct {
 	floats []floatSpan
 	// parSkip names the floats that flow in parallel with the content around
 	// them: they are no part of the cuts, and par lists their strip extents.
-	parSkip map[*Box]bool
+	parSkip map[*Box]*Box
 	// flowEnd is where the in-flow content of the strip ends, floats left out.
 	flowEnd float64
 	// clearTops are the strip offsets of the boxes that clear floats, with
@@ -642,6 +642,25 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 			for _, u := range units {
 				if len(u.frags) > 1 {
 					fr.pageFlexLines = append(fr.pageFlexLines, newFlexLine(fx, y0, u.frags))
+				}
+			}
+		}
+		if len(blocks) > 0 && f != root && !cur.abs {
+			// Clearance leaves a gap above the first in-flow child that a
+			// float fills: the end of the float is a class C break point
+			// there, between the floats and the box that clears them (CSS
+			// Fragmentation 3 section 4.1).
+			if b0 := blocks[0]; b0.Box != nil && b0.Box.Style.Clear != ClearNone && !b0.Box.OutOfFlow &&
+				b0.Y > f.padT+math.Max(0, boxMargin(b0, f.W, EdgeTop))+fragEps {
+				p := BreakPoint{End: y0 + b0.Y, Start: y0 + b0.Y, abs: cur.abs}
+				if cur.avoid || isAvoidBreak(unitEdgeValue([]*Fragment{b0}, true, kind, wm), kind) {
+					p.Level = BreakLevelAvoid
+				}
+				fr.points = append(fr.points, p)
+				// The gap itself may be cut anywhere: what is left of it in the
+				// next fragmentainer is dropped with the break.
+				if y0+b0.Y > y0+f.padT+fragEps {
+					fr.rooms = append(fr.rooms, room{y0 + f.padT, y0 + b0.Y, cur.avoid, false, false, false})
 				}
 			}
 		}
@@ -1652,6 +1671,9 @@ type floatSpan struct {
 	// held says a box around the float reaches below it, so the float is part
 	// of what that box contains.
 	held bool
+	// anchor is the first float of the group a float flowing apart belongs
+	// to; nil for floats that flow with the content.
+	anchor *Box
 }
 
 // pushFloat moves the cut up to the first float that starts inside the
@@ -1663,7 +1685,9 @@ func (fr *Fragmenter) pushFloat(cut Cut, next, start, limit float64) (Cut, float
 	reach := math.Max(cut.End, next)
 	for ; i < len(fr.floats) && fr.floats[i].top < reach-fragEps; i++ {
 		f := fr.floats[i]
-		if f.bottom > limit+fragEps && f.top < limit-fragEps {
+		if f.bottom > limit+fragEps && f.top < limit-fragEps && f.bottom-f.top <= limit-start+fragEps {
+			// A float taller than the fragmentainer would not fit the next one
+			// either, so it breaks where it stands instead.
 			cut.End, cut.Pushed, cut.Forced, cut.Overflow = f.top, true, false, false
 			return cut, f.top
 		}
@@ -1711,8 +1735,8 @@ func (fr *Fragmenter) collectFloats(root *Fragment, maxDepth int) {
 				fr.clearTops = append(fr.clearTops, clearAt{ct, c.Box.Style.Clear})
 			}
 			if c.Kind == FragBox && c.Box != nil && c.Box.Style.Float != FloatNone && c.Box.Style.Position != PositionAbsolute && c.H > 0 {
-				if fr.parSkip[c.Box] {
-					fr.par = append(fr.par, floatSpan{ct, ct + c.H, ct + c.H, c.Box, it.reach >= ct+c.H-fragEps})
+				if a := fr.parSkip[c.Box]; a != nil {
+					fr.par = append(fr.par, floatSpan{ct, ct + c.H, ct + c.H, c.Box, it.reach >= ct+c.H-fragEps, a})
 					continue
 				}
 				if fr.kind == FragmentColumns && (isMonolithicIn(c, fr.kind) || isAvoidInside(c, fr.kind)) {
@@ -1725,12 +1749,15 @@ func (fr *Fragmenter) collectFloats(root *Fragment, maxDepth int) {
 					// lines do not break.
 					fr.unbreakable = math.Max(fr.unbreakable, tallestLine(c, maxDepth))
 				}
-				fr.floats = append(fr.floats, floatSpan{ct, ct + c.H, ct + c.H + math.Max(0, c.Box.Style.Margin[EdgeBottom].Resolve(it.f.W)), c.Box, it.reach >= ct+c.H-fragEps})
+				fr.floats = append(fr.floats, floatSpan{ct, ct + c.H, ct + c.H + math.Max(0, c.Box.Style.Margin[EdgeBottom].Resolve(it.f.W)), c.Box, it.reach >= ct+c.H-fragEps, nil})
 				continue
 			}
 			if it.depth < maxDepth && len(c.Children) > 0 {
 				reach := it.reach
-				if c.Box != nil && c.Box.Style.Height.Kind == LengthAuto {
+				if c.Box != nil && c.Box.Style.Height.Kind == LengthAuto && (c.Box.Style.Float != FloatNone || isBFCRoot(c.Box, false)) {
+					// Only a formatting context root contains a float; any other
+					// box reaching below one is held open by the content after it
+					// (CSS 2.2 section 10.6.7).
 					reach = math.Max(reach, ct+c.H)
 				}
 				stack = append(stack, item{c, ct, it.depth + 1, reach})
@@ -2444,13 +2471,26 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 		if p.Resumed {
 			p.padT = 0
 		}
-		if p.Resumed {
-			// The captions of a table lie above its first piece and below
-			// its last (CSS 2.2 section 17.4).
-			p.capT = 0
-		}
-		if p.Continued {
-			p.capB = 0
+		if c.capT != 0 || c.capB != 0 {
+			// The captions of a table lie above and below its grid (CSS 2.2
+			// section 17.4), which is what the table's borders and
+			// background surround; each piece keeps the part of the captions
+			// it holds, and a piece with only captions holds no grid.
+			gridTop, gridBottom := ct+c.capT, cb-c.capB
+			p.capT, p.capB = 0, 0
+			switch {
+			case gridTop >= pb-fragEps && c.capT > 0:
+				p.capT = p.H
+			case gridBottom <= pt+fragEps && c.capB > 0:
+				p.capB = p.H
+			default:
+				if gridTop > pt+fragEps {
+					p.capT = gridTop - pt
+				}
+				if gridBottom < pb-fragEps {
+					p.capB = p.H - (gridBottom - pt)
+				}
+			}
 		}
 		p.contH = math.Max(0, p.H-p.padT)
 		var g float64
