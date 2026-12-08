@@ -62,6 +62,9 @@ type Alignment struct {
 	// Safe and Unsafe record an explicit overflow position: a safe
 	// alignment falls back to start alignment when the box overflows.
 	Safe, Unsafe bool
+	// FlexKw records that start or end was written flex-start or flex-end,
+	// which a grid lanes container reads as the flow keywords.
+	FlexKw bool
 }
 
 // FlexStyle holds the flex container and flex item properties.

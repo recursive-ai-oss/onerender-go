@@ -528,7 +528,7 @@ func (g *gridRun) lanesStack(w float64, hDef bool, h float64) float64 {
 		if free < 0 || math.IsInf(free, 0) || math.IsNaN(free) {
 			free = 0
 		}
-		al := g.itemAlign(p.it, s)
+		al := lanesFlexKeyword(g.itemAlign(p.it, s))
 		self := 0.0
 		if al.Kind == AlignStretch && free > 0 {
 			L.stretch = true
@@ -588,6 +588,15 @@ func (g *gridRun) lanesContentShift(free float64) float64 {
 	al := g.st.Grid.AlignContent
 	if g.lanes.s == gCol {
 		al = g.st.Grid.JustifyContent
+	}
+	al = lanesFlexKeyword(al)
+	if al.Safe && free < 0 {
+		// Safe alignment falls back to the start of the flow, which is the
+		// end edge when items fill in reverse.
+		if g.lanes.frev {
+			return free
+		}
+		return 0
 	}
 	end := false
 	switch al.Kind {
@@ -1072,4 +1081,19 @@ func (g *gridRun) lanesAbsAlign(ga *gridAbs) {
 		}
 	}
 	*gr = g.lanesGridAxisAlign(*gr)
+}
+
+// lanesFlexKeyword turns flex-start and flex-end into the flow keywords: in a
+// grid lanes container they follow the placement direction, which fill-reverse
+// flips (CSS Grid 3 section 6).
+func lanesFlexKeyword(al Alignment) Alignment {
+	if al.FlexKw {
+		switch al.Kind {
+		case AlignStart:
+			al.Kind = AlignFlowStart
+		case AlignEnd:
+			al.Kind = AlignFlowEnd
+		}
+	}
+	return al
 }
