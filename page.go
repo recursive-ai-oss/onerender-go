@@ -92,15 +92,16 @@ type Rect struct{ X, Y, W, H float64 }
 // when it is dirty, as the CSSOM View queries do; [Page.Layout] stays for a
 // host that wants the cost at a moment of its choosing.
 type Page struct {
-	owned                bool       // a Builder drives the page: see ErrOwned
-	ppool                *paintPool // working memory of Paint, kept between paints
-	paras                []*para    // paragraphs laid out, kept for their storage
-	lastGen, lastTextGen uint64     // the tree's counters when generated content was last resolved
-	genBarrier           int        // counters below this index are outside the style containment subtree being generated
-	lctx                 *layoutCtx // the layout context of the last pass, kept for its storage
-	mcGen                uint64     // counts the passes that lay columns out under hints (see mcHint)
-	fpool                fragPool   // fragments of the layouts, reused once nothing reaches them
-	hit                  hitPool    // working memory of hit testing
+	owned                bool                     // a Builder drives the page: see ErrOwned
+	ppool                *paintPool               // working memory of Paint, kept between paints
+	paras                []*para                  // paragraphs laid out, kept for their storage
+	lastGen, lastTextGen uint64                   // the tree's counters when generated content was last resolved
+	genBarrier           int                      // counters below this index are outside the style containment subtree being generated
+	lctx                 *layoutCtx               // the layout context of the last pass, kept for its storage
+	mcGen                uint64                   // counts the passes that lay columns out under hints (see mcHint)
+	shapeRows            map[string]*shapeImgRows // alpha spans of shape-outside images, by url and threshold
+	fpool                fragPool                 // fragments of the layouts, reused once nothing reaches them
+	hit                  hitPool                  // working memory of hit testing
 	opts                 Options
 	cstyles              *counterStyleSet // the document's @counter-style rules; nil defines none
 	tree                 *Tree

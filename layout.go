@@ -283,8 +283,7 @@ type pullRec struct {
 // shift moves the floats of r down by d.
 func (r *pullRec) shift(d float64) {
 	for k := r.k0; k < r.k1 && k < len(r.bfc.floats); k++ {
-		r.bfc.floats[k].y0 += d
-		r.bfc.floats[k].y1 += d
+		r.bfc.floats[k].move(0, d)
 	}
 	for _, f := range r.kids {
 		f.absY += d
