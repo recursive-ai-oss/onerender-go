@@ -28,6 +28,11 @@ func hasInlineContent(b *Box) bool {
 
 func (c *layoutCtx) heightSpec(b *Box, e *edgeSet, in *flowIn) (h float64, ok bool) {
 	if in.autoH && !in.hasFixedH {
+		// Measuring the content size: a control's content is its own height
+		// (HTML Standard section 15.5).
+		if h := c.p.ctlAutoH(b); h > 0 {
+			return h, true
+		}
 		return 0, false
 	}
 	if in.hasFixedH {

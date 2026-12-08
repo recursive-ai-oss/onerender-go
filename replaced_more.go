@@ -289,11 +289,12 @@ func (p *Page) replacedSpecified(b *Box, vertical bool) (w, h Length) {
 		// The width and height attributes of a canvas give the size of its
 		// bitmap, which is its natural size, not a CSS size (HTML Standard
 		// section 4.12.5). The cascade turns them into lengths, so a length
-		// equal to the attribute is taken to be that and left out.
-		if w.Kind == LengthPx && w.Px == p.canvasAttr(b.Node, "width", 300) {
+		// equal to the attribute is taken to be that and left out; with no
+		// attribute there is nothing to leave out, whatever a rule declares.
+		if _, has := p.tree.Attr(b.Node, "width"); has && w.Kind == LengthPx && w.Px == p.canvasAttr(b.Node, "width", 300) {
 			w = Length{}
 		}
-		if h.Kind == LengthPx && h.Px == p.canvasAttr(b.Node, "height", 150) {
+		if _, has := p.tree.Attr(b.Node, "height"); has && h.Kind == LengthPx && h.Px == p.canvasAttr(b.Node, "height", 150) {
 			h = Length{}
 		}
 		return

@@ -195,6 +195,21 @@ type staticAlign struct {
 	frac, size float64
 }
 
+// offsetIn is offset for a box whose containing block spans lo to hi along
+// the axis, starting from origin. A safe alignment only falls back to the start
+// where the box would overflow what it is aligned within; when that is the
+// containing block, not the flex container the static position comes from, a
+// box that stays inside the block keeps its alignment (CSS Box Alignment 3
+// section 4.4; CSS Flexbox 1 section 4.1).
+func (s staticAlign) offsetIn(boxSize, origin, lo, hi float64) float64 {
+	if free := s.size - boxSize; free < 0 && s.safe && s.frac != 0 {
+		if at := origin + float64(free*s.frac); at >= lo && at+boxSize <= hi {
+			return float64(free * s.frac)
+		}
+	}
+	return s.offset(boxSize)
+}
+
 func (s staticAlign) offset(boxSize float64) float64 {
 	free := s.size - boxSize
 	if free < 0 && s.safe {

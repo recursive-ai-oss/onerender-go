@@ -193,3 +193,85 @@ func TestColumnItemWithRatioHasDefiniteHeight(t *testing.T) {
 	wantRect(t, p, "a", 0, 0, 100, 100)
 	wantRect(t, p, "b", 0, 0, 100, 100)
 }
+
+// Off the left-right axis, justify-content: right acts as end of the
+// container's writing mode, not as start (CSS Box Alignment 3 section 6.1).
+func TestJustifyRightInVerticalRowReverseActsAsEnd(t *testing.T) {
+	p := newScriptPage(t, `<!doctype html><body style="margin:0"><div style="display:flex;flex-direction:row-reverse;writing-mode:vertical-lr;height:200px;justify-content:right"><div id=a style="width:20px;flex:0 10px"></div></div>`, 800, 600)
+	wantRect(t, p, "a", 0, 190, 20, 10)
+}
+
+// In a right-to-left column container a box of the opposite block flow keeps
+// to the start of the frame's own inline axis, as in a block container.
+func TestFlexIslandItemIgnoresContainerDirectionOnCrossAxis(t *testing.T) {
+	p := newScriptPage(t, `<!doctype html><body style="margin:0"><div style="display:flex;flex-direction:column;writing-mode:vertical-lr;direction:rtl;height:100px;width:100px"><span id=a style="display:block;writing-mode:vertical-rl;direction:ltr;width:10px;height:6px"></span><span id=b style="display:block;writing-mode:vertical-lr;direction:rtl;width:10px;height:6px"></span></div>`, 800, 600)
+	ra := rectOf(t, p, "a")
+	rb := rectOf(t, p, "b")
+	if ra.Y != 0 || rb.Y+rb.H != 100 {
+		t.Errorf("a=%+v b=%+v", ra, rb)
+	}
+}
+
+// A canvas with no size attributes takes a CSS size that happens to equal
+// the default bitmap size as a CSS size.
+func TestCanvasCSSSizeEqualToDefaultBitmapSize(t *testing.T) {
+	p := newScriptPage(t, `<!doctype html><body style="margin:0"><div style="display:flex;flex-direction:column;height:200px;float:left"><canvas id=a style="width:20px;min-height:0;border:1px solid;height:150px;flex:1 4 auto"></canvas><canvas id=b style="width:20px;min-height:0;border:1px solid;height:100px;flex:1 3 auto"></canvas></div>`, 800, 600)
+	wantRect(t, p, "a", 0, 0, 22, 116)
+	wantRect(t, p, "b", 0, 116, 22, 84)
+}
+
+// The baseline of a column container with several lines comes from the
+// border edge of its first item, not from the text inside it.
+func TestMultiLineColumnBaselineIsItemBorderEdge(t *testing.T) {
+	p := newScriptPage(t, `<!doctype html><body style="margin:0;font:12px/12px serif"><span id=m style="display:inline-block;width:1px;height:0"></span><div id=c style="display:inline-flex;flex-direction:column;flex-wrap:wrap;width:40px;height:40px"><div style="height:20px">b</div><div style="height:20px">c</div><div style="height:20px">d</div></div>`, 800, 600)
+	m, c := rectOf(t, p, "m"), rectOf(t, p, "c")
+	if !near(c.Y+20, m.Y) {
+		t.Errorf("container top %v, marker baseline %v: want the first item's bottom edge on the baseline", c.Y, m.Y)
+	}
+}
+
+// An editable flex container with no items still reserves one line along its
+// block axis, in a vertical writing mode as in a horizontal one.
+func TestEmptyEditableFlexContainerHasALine(t *testing.T) {
+	p := newScriptPage(t, `<!doctype html><body style="margin:0"><div id=a contenteditable style="display:flex;writing-mode:vertical-rl;height:100px;font:20px/1 serif"></div><div id=b style="display:flex;writing-mode:vertical-rl;height:100px;font:20px/1 serif"></div>`, 800, 600)
+	wantRect(t, p, "a", 0, 0, 20, 100)
+	wantRect(t, p, "b", 0, 100, 0, 100)
+}
+
+// Items aligned by their first baseline and items aligned by their last
+// baseline form two groups that do not influence each other: the first group
+// sits at the cross start, the second at the cross end.
+func TestFirstAndLastBaselineItemsShareNoBaseline(t *testing.T) {
+	p := newScriptPage(t, `<!doctype html><body style="margin:0;font:14px/16px serif"><div style="display:flex;height:50px"><div id=a style="align-self:baseline">one</div><div id=b style="align-self:last baseline">two<br>lines</div></div>`, 800, 600)
+	ra, rb := rectOf(t, p, "a"), rectOf(t, p, "b")
+	if !near(ra.Y, 0) || !near(rb.Y+rb.H, 50) {
+		t.Errorf("a=%v b=%v, want a at the top and b at the bottom", ra, rb)
+	}
+}
+
+// A text field in a column container brings its own content height to the
+// container, as it does in a row.
+func TestColumnContainerSizesToTextField(t *testing.T) {
+	p := newScriptPage(t, `<!doctype html><body style="margin:0"><div id=c style="display:flex;flex-direction:column"><input id=i></div><div id=r style="display:flex"><input id=j></div>`, 800, 600)
+	c, r := rectOf(t, p, "c"), rectOf(t, p, "r")
+	if c.H < 10 || !near(c.H, r.H) {
+		t.Errorf("column container is %v high, row container %v", c.H, r.H)
+	}
+}
+
+// A listbox select in a column container is as tall as in a block container.
+func TestColumnContainerSizesToListbox(t *testing.T) {
+	p := newScriptPage(t, `<!doctype html><body style="margin:0"><div style="display:flex;flex-direction:column;width:100px"><select id=s multiple><option>test</option></select></div><div style="width:100px"><select id=r multiple style="width:100%"><option>test</option></select></div>`, 800, 600)
+	s, r := rectOf(t, p, "s"), rectOf(t, p, "r")
+	if s.H < 40 || !near(s.H, r.H) {
+		t.Errorf("column item is %v high, block item %v", s.H, r.H)
+	}
+}
+
+// A positioned child of a flex container with a safe alignment is only moved
+// to the start where it would leave its containing block; when that block is
+// an ancestor wider than the container, the child stays centred on it.
+func TestSafeCenterStaticPositionChecksContainingBlock(t *testing.T) {
+	p := newScriptPage(t, `<!doctype html><body style="margin:0"><div style="position:relative;width:200px"><div style="display:flex;flex-direction:column;height:50px;width:50px;margin-left:100px"><div id=a style="position:absolute;align-self:safe center;width:60px;height:40px"></div></div></div>`, 800, 600)
+	wantRect(t, p, "a", 95, 0, 60, 40)
+}

@@ -955,27 +955,33 @@ func (fx *flexRun) sizeLines(lines []*flexLine) {
 		minC, maxC = fx.in.minH, fx.in.maxH
 	}
 	for _, ln := range lines {
-		var maxOuter, maxAsc, maxDesc float64
-		haveBase := false
+		var maxOuter float64
+		// The first-baseline and the last-baseline items each share a
+		// baseline of their own (CSS Box Alignment 3 section 9.3).
+		var maxAsc, maxDesc [2]float64
+		var haveBase [2]bool
 		for _, it := range ln.items {
 			outer := it.crossHypo + it.mCS + it.mCE
 			if fx.baselineAligned(it) {
 				asc, desc := fx.baselineMetrics(it)
-				if asc+it.mCS > maxAsc {
-					maxAsc = asc + it.mCS
+				g := baselineGroup(it)
+				if asc+it.mCS > maxAsc[g] {
+					maxAsc[g] = asc + it.mCS
 				}
-				if desc+it.mCE > maxDesc {
-					maxDesc = desc + it.mCE
+				if desc+it.mCE > maxDesc[g] {
+					maxDesc[g] = desc + it.mCE
 				}
-				haveBase = true
+				haveBase[g] = true
 				continue
 			}
 			if outer > maxOuter {
 				maxOuter = outer
 			}
 		}
-		if haveBase && maxAsc+maxDesc > maxOuter {
-			maxOuter = maxAsc + maxDesc
+		for g := range maxAsc {
+			if haveBase[g] && maxAsc[g]+maxDesc[g] > maxOuter {
+				maxOuter = maxAsc[g] + maxDesc[g]
+			}
 		}
 		ln.cross = maxOuter
 	}
@@ -996,7 +1002,13 @@ func (fx *flexRun) sizeLines(lines []*flexLine) {
 		fx.crossSz = clampSize(sum, minC, maxC)
 	}
 	if len(lines) == 0 && !fx.crossDef {
-		fx.crossSz = clampSize(0, minC, maxC)
+		// An editable container with no items still has a line (HTML Standard
+		// section 6.8: an editing host "has a line if empty").
+		empty := 0.0
+		if fx.b.Node != NoNode && fx.c.isEditingHost(fx.b.Node) {
+			empty = lineHeightOf(fx.st, fx.c.metricsFor(fx.st))
+		}
+		fx.crossSz = clampSize(empty, minC, maxC)
 	}
 }
 
@@ -1119,7 +1131,12 @@ func (fx *flexRun) resolveContentKind(a Alignment, free float64, n int, mainAxis
 		}
 	case AlignLeft, AlignRight:
 		if !fx.physicallyHorizontal(mainAxis) {
+			// Off the left-right axis left acts as start and right as end
+			// (CSS Box Alignment 3 section 6.1).
 			k = fx.startToFlex(mainAxis)
+			if a.Kind == AlignRight {
+				k = flipFlexSide(k)
+			}
 		} else if (k == AlignLeft) == physicalLeftIsFlexStart {
 			k = AlignFlexStart
 		} else {
@@ -1289,6 +1306,9 @@ func (fx *flexRun) selfKind(it *flexItem, free float64) AlignKind {
 	case AlignLeft, AlignRight:
 		if !fx.physicallyHorizontal(false) {
 			k = fx.startToFlex(false)
+			if a.Kind == AlignRight {
+				k = flipFlexSide(k)
+			}
 		} else if (k == AlignLeft) == fx.leftIsFlexStart(false) {
 			k = AlignFlexStart
 		} else {
@@ -1314,12 +1334,13 @@ func (fx *flexRun) selfKind(it *flexItem, free float64) AlignKind {
 // alignCross finishes cross sizes and offsets of a line's items (section
 // 9.6).
 func (fx *flexRun) alignCross(ln *flexLine) {
-	var maxAsc, maxDesc float64
+	var maxAsc, maxDesc [2]float64
 	for _, it := range ln.items {
 		if fx.baselineAligned(it) {
 			asc, desc := fx.baselineMetrics(it)
-			maxAsc = math.Max(maxAsc, asc+it.mCS)
-			maxDesc = math.Max(maxDesc, desc+it.mCE)
+			g := baselineGroup(it)
+			maxAsc[g] = math.Max(maxAsc[g], asc+it.mCS)
+			maxDesc[g] = math.Max(maxDesc[g], desc+it.mCE)
 		}
 	}
 	for _, it := range ln.items {
@@ -1371,13 +1392,19 @@ func (fx *flexRun) alignCross(ln *flexLine) {
 			continue
 		}
 		outer = it.crossHypo + it.mCS + it.mCE
+		if !fx.ax.row && fx.rtl && fx.c.isIsland(it.box) && (kind == AlignFlexStart || kind == AlignFlexEnd) {
+			// A box of another flow is placed from the frame's own inline start
+			// whatever the direction of its container is, as it is in a block
+			// container (CSS Writing Modes 4 section 7.3; observed behaviour).
+			kind = flipFlexSide(kind)
+		}
 		switch {
 		case fx.baselineAligned(it):
 			asc, desc := fx.baselineMetrics(it)
-			if it.self.Kind == AlignLastBaseline {
-				it.posCross = ln.pos + ln.cross - (maxDesc - desc - it.mCE) - outer
+			if g := baselineGroup(it); g == 1 {
+				it.posCross = ln.pos + ln.cross - (maxDesc[g] - desc - it.mCE) - outer
 			} else {
-				it.posCross = ln.pos + (maxAsc - asc - it.mCS)
+				it.posCross = ln.pos + (maxAsc[g] - asc - it.mCS)
 			}
 		case kind == AlignFlexEnd:
 			it.posCross = ln.pos + ln.cross - outer
@@ -1468,6 +1495,16 @@ func (fx *flexRun) place(lines []*flexLine, out *flexOut) {
 	}
 	if baseItem != nil {
 		first, _ := fx.itemBaselines(baseItem)
+		if !ax.row && len(lines) > 1 {
+			// A column container of several lines has no line of items sharing
+			// a baseline across its main axis: the baseline of its first item
+			// does not run along that axis, so it is made from the item's
+			// border edge (CSS Flexbox 1 section 8.5; observed behaviour).
+			first = baseItem.frag.H
+			if fx.c.frame.flow() == flowVLR {
+				first = 0
+			}
+		}
 		out.hasBase = true
 		out.first = baseItem.frag.absY + first
 	}
@@ -1911,4 +1948,32 @@ func (fx *flexRun) trimLines(lines []*flexLine) {
 			}
 		}
 	}
+}
+
+// flipFlexSide swaps flex-start and flex-end.
+func flipFlexSide(k AlignKind) AlignKind {
+	if k == AlignFlexStart {
+		return AlignFlexEnd
+	}
+	return AlignFlexStart
+}
+
+// isEditingHost reports whether the element has a contenteditable attribute
+// that makes its content editable: empty, true or plaintext-only.
+func (c *layoutCtx) isEditingHost(n NodeID) bool {
+	v, ok := c.p.tree.Attr(n, "contenteditable")
+	if !ok {
+		return false
+	}
+	v = asciiLower(trimSpace(v))
+	return v == "" || v == "true" || v == "plaintext-only"
+}
+
+// baselineGroup returns 0 for an item aligned by its first baseline and 1 for
+// one aligned by its last baseline.
+func baselineGroup(it *flexItem) int {
+	if it.self.Kind == AlignLastBaseline {
+		return 1
+	}
+	return 0
 }
