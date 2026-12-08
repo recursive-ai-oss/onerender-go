@@ -628,6 +628,10 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 			// the object sits in, not the object's own: a text field's
 			// white-space: pre does not stop a line from breaking before it
 			// (CSS Text 3 section 5.1).
+			// A ruby is laid out as the atomic it is but keeps the line breaking
+			// rules of its base text: no break after an opening bracket or
+			// before a closing one (UAX #14 rules LB13 and LB14).
+			ruby := it.box != nil && it.box.Style.Display == DisplayRuby
 			nowrap := b.Style.NoWrap
 			if it.parent >= 0 {
 				nowrap = pa.items[it.parent].st.NoWrap
@@ -649,7 +653,7 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 				if it.s < len(pa.brk) && pa.brk[it.s]&2 == 0 {
 					pa.brk[it.s] &^= 1
 				}
-			} else if r, _ := utf8.DecodeLastRune(pa.ps[:it.s]); it.s > 0 && glueAroundAtomic(r) {
+			} else if r, _ := utf8.DecodeLastRune(pa.ps[:it.s]); it.s > 0 && (glueAroundAtomic(r) || ruby && unicode.Is(unicode.Ps, r)) {
 				pa.brk[it.s] &^= 1
 			} else {
 				pa.brk[it.s] |= 1
@@ -658,7 +662,7 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 				if it.e < len(pa.brk) && pa.brk[it.e]&2 == 0 {
 					pa.brk[it.e] &^= 1
 				}
-			} else if r, _ := utf8.DecodeRune(pa.ps[it.e:]); it.e < len(pa.ps) && glueAroundAtomic(r) {
+			} else if r, _ := utf8.DecodeRune(pa.ps[it.e:]); it.e < len(pa.ps) && (glueAroundAtomic(r) || ruby && noBreakBefore(r)) {
 				pa.brk[it.e] &^= 1
 			} else {
 				pa.brk[it.e] |= 1
@@ -2404,4 +2408,15 @@ func fullwidthBracket(r rune, closing bool) bool {
 		return unicode.Is(unicode.Pe, r)
 	}
 	return unicode.Is(unicode.Ps, r)
+}
+
+// noBreakBefore reports whether no line break may come before r: closing
+// brackets and quotes, and the punctuation that ends a clause (UAX #14 rule
+// LB13: classes CL, CP, EX, IS and SY).
+func noBreakBefore(r rune) bool {
+	switch r {
+	case ',', '.', ':', ';', '!', '?', '/', 0x3001, 0x3002, 0xFF0C, 0xFF0E, 0xFF01, 0xFF1F, 0xFF1A, 0xFF1B:
+		return true
+	}
+	return unicode.Is(unicode.Pe, r)
 }

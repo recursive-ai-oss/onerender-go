@@ -1559,7 +1559,7 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 		// With line-height: normal the lines already hold the content areas
 		// of every font the text used, which may be taller than the first's.
 		m := c.metricsFor(st)
-		if ca := m.ascent + m.descent; math.Abs(boxFrag.H-ca) > 0.01 && e.bpV() == 0 && !holdsAtomicInline(boxFrag) && !(st.Display == DisplayRuby && st.LineHeightNormal && boxFrag.H > ca) {
+		if ca := m.ascent + m.descent; math.Abs(boxFrag.H-ca) > 0.01 && e.bpV() == 0 && !holdsAtomicInline(boxFrag) && !rubyColTaller(boxFrag, ca) && !(st.Display == DisplayRuby && st.LineHeightNormal && boxFrag.H > ca) {
 			// Half-leading rounds down (22px content area in a 23px line
 			// starts at the line's top).
 			hl := math.Floor((boxFrag.H - ca) / 2)
@@ -2801,4 +2801,18 @@ func (c *layoutCtx) collapsesThrough(b *Box) bool {
 		}
 	}
 	return true
+}
+
+// rubyColTaller reports whether a column of a ruby container is taller than
+// h, which the container's own font would make it: a base set in a larger font
+// makes the container as tall as its column.
+func rubyColTaller(f *Fragment, h float64) bool {
+	for _, l := range f.Children {
+		for _, k := range l.Children {
+			if k.Box != nil && k.Box.rubyCol && k.H > h+0.01 {
+				return true
+			}
+		}
+	}
+	return false
 }

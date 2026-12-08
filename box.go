@@ -35,7 +35,10 @@ type Box struct {
 	// rtLevel is the annotation level of a ruby annotation box: the order, in
 	// the ruby container, of the text container it belongs to.
 	rtLevel int
-	tmemo   *cellMemo // the last layout of a table cell
+	// rtImproper marks an annotation written straight in a ruby base container:
+	// it pairs with a base of its own, not with the text before it.
+	rtImproper bool
+	tmemo      *cellMemo // the last layout of a table cell
 	// gridUsed holds the sizes of the tracks of a grid container from its
 	// last layout (columns, then rows), for the used value of
 	// grid-template-columns and -rows.
@@ -941,6 +944,8 @@ func (p *Page) buildChildren(a *Box) {
 				b.rtLevel = rubyLvls
 			case f.lvl > 0:
 				b.rtLevel = f.lvl
+			case f.id != a.Node && t.nodes[f.id].style != nil && t.nodes[f.id].style.Display == DisplayRubyBaseContainer:
+				b.rtLevel, b.rtImproper = 1, true
 			default:
 				if rubyDirect == 0 {
 					rubyLvls++
@@ -1050,7 +1055,7 @@ func (p *Page) buildChildren(a *Box) {
 				return true
 			}
 			return len(k.Children) == 0
-		})
+		}, func(k *Box) string { return p.boxText(k) })
 	}
 	if needsTableFix(a, a.Children) {
 		a.Children = p.fixTableChildren(a, a.Children)
@@ -1129,7 +1134,7 @@ func (p *Page) lacksSummary(id NodeID) bool {
 // text only is one annotation over (or under) all the bases of the segment,
 // which a column around a nested ruby of the segment makes. A container with
 // no annotation keeps its children as they are.
-func rubyColumns(a *Box, kids []*Box, empty func(*Box) bool) []*Box {
+func rubyColumns(a *Box, kids []*Box, empty func(*Box) bool, text func(*Box) string) []*Box {
 	isRT := func(k *Box) bool {
 		return k.Kind == BoxBlock && !k.Anonymous && k.Style != nil && k.Style.Display == DisplayRubyText
 	}
@@ -1237,6 +1242,11 @@ func rubyColumns(a *Box, kids []*Box, empty func(*Box) bool) []*Box {
 				if l.span || i >= len(l.list) {
 					continue
 				}
+				if i < len(bases) && sameText(text(l.list[i]), text(bases[i])) {
+					// An annotation with the text of its base is hidden but still
+					// takes its place in the pairing (section 2.4, auto-hiding).
+					continue
+				}
 				// The first level lies nearest the base. Only the container's
 				// ruby-position counts: an annotation's own value is ignored
 				// (observed in browsers).
@@ -1275,6 +1285,13 @@ func rubyColumns(a *Box, kids []*Box, empty func(*Box) bool) []*Box {
 		switch {
 		case k.OutOfFlow:
 			floats = append(floats, k)
+		case isRT(k) && k.rtImproper:
+			if len(levels) > 0 || len(bases) > 0 {
+				flush()
+			}
+			bases = []*Box{emptyRubyBase(a)}
+			levels = []level{{lvl: 1, list: []*Box{k}}}
+			flush()
 		case isRT(k):
 			li := -1
 			for j := range levels {
@@ -1323,4 +1340,48 @@ func sameNodeIDs(a, b []NodeID) bool {
 		}
 	}
 	return true
+}
+
+// sameText reports whether two box texts are equal and not empty.
+func sameText(a, b string) bool { return a != "" && a == b }
+
+// boxText returns the text content of a ruby base or annotation, before any
+// white space collapsing or text transformation, in at most a bounded number
+// of nodes (CSS Ruby 1 section 2.4: the comparison for auto-hiding reads the
+// textContent of the boxes).
+func (p *Page) boxText(b *Box) string {
+	t := p.tree
+	var sb []byte
+	budget := 256
+	if b.Node != NoNode && !b.Anonymous {
+		var walk func(id NodeID)
+		walk = func(id NodeID) {
+			for c := t.nodes[id].first; c != NoNode && budget > 0; c = t.nodes[c].next {
+				budget--
+				if t.nodes[c].kind == NodeText {
+					sb = append(sb, t.nodes[c].text...)
+				} else if t.nodes[c].kind == NodeElement && budget > 0 {
+					walk(c)
+				}
+			}
+		}
+		walk(b.Node)
+		return string(sb)
+	}
+	var walk func(k *Box)
+	walk = func(k *Box) {
+		for _, c := range k.Children {
+			budget--
+			if budget <= 0 {
+				return
+			}
+			if c.Kind == BoxText {
+				sb = append(sb, c.Text...)
+			} else {
+				walk(c)
+			}
+		}
+	}
+	walk(b)
+	return string(sb)
 }
