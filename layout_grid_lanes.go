@@ -31,10 +31,10 @@ type lanesRun struct {
 	// placed, extent, gapS and w keep what the stacking pass settled, for the
 	// gap decorations: the items with their margin-box positions, the length
 	// of the stacking range, the gap between items and the content width.
-	placed                []lanePlaced
+	placed []lanePlaced
 	// hIn is the height the container may take, for a measurement of its
 	// width when the lanes run along the block axis.
-	hIn gridIn
+	hIn                   gridIn
 	extent, gapS, w, size float64
 }
 
@@ -474,6 +474,13 @@ func (g *gridRun) lanesStack(w float64, hDef bool, h float64) float64 {
 			out = g.layoutItem(it, L.availW, ah, true, true)
 			e0 = resolveEdges(it.st, L.availW)
 			outer = out.frag.W + e0.ml + e0.mr
+			if hDef && (it.st.Height.HasPercent() || it.st.MinHeight.HasPercent() || it.st.MaxHeight.HasPercent()) {
+				// Where the next item may start is settled while a height in
+				// percent still stands for the height of the container, as when
+				// the lanes were sized; the item is then drawn in its area.
+				m := g.layoutItem(it, L.availW, h, true, false)
+				outer = m.frag.W + e0.ml + e0.mr
+			}
 			pd.x = e0.ml
 		}
 		if L.dense && work < 60_000_000 {

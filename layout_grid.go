@@ -1269,7 +1269,12 @@ func (c *layoutCtx) gridIntrinsic(b *Box) (min, max float64) {
 		// A minimum height reaches the width through the ratio, so it is also
 		// the least room the tracks may count repetitions in (CSS Sizing 4
 		// section 5.1).
-		if v, ok := c.specifiedSize(st.MinHeight, 0, false); ok {
+		basis, bdef := 0.0, false
+		if st.MinHeight.HasPercent() {
+			// A percentage of a height the style sheet fixes above the box.
+			basis, bdef = c.definiteHeightAbove(b)
+		}
+		if v, ok := c.specifiedSize(st.MinHeight, basis, bdef); ok {
 			lo = math.Max(lo, aspectWidth(st, contentFromSpecified(v, st, e.bpV()), &e))
 		}
 	}
