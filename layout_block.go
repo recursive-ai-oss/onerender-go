@@ -1823,11 +1823,7 @@ func (c *layoutCtx) applyRelativeH(f *Fragment, cbW, cbH float64) {
 // applyRelativeStyle shifts a fragment by the relative offsets of st, which
 // is its own style or that of an inline box the fragment sits inside.
 func (c *layoutCtx) applyRelativeStyle(f *Fragment, st *Style, cbW, cbH float64) {
-	dx, dy := 0.0, 0.0
-	l, r, t, bt := st.Inset[EdgeLeft], st.Inset[EdgeRight], st.Inset[EdgeTop], st.Inset[EdgeBottom]
-	// When both offsets are given, the start side wins: left in a
-	// left-to-right containing block, right in a right-to-left one (CSS 2.2
-	// section 9.4.3). The containing block's direction is the parent's.
+	// The containing block's direction is the parent's.
 	rtl := false
 	for a := f.parent; a != nil; a = a.parent {
 		if a.Kind == FragBox && a.Box != nil {
@@ -1835,6 +1831,23 @@ func (c *layoutCtx) applyRelativeStyle(f *Fragment, st *Style, cbW, cbH float64)
 			break
 		}
 	}
+	dx, dy := c.relativeOffset(st, cbW, cbH, rtl)
+	if c.inCols > 0 && f.Kind == FragBox {
+		// Inside column strips the offset waits until the strip is cut.
+		f.relDX, f.relDY = dx, dy
+		return
+	}
+	f.X += dx
+	f.Y += dy
+}
+
+// relativeOffset is the shift position: relative gives a box with style st
+// inside a containing block of width cbW and height cbH.
+func (c *layoutCtx) relativeOffset(st *Style, cbW, cbH float64, rtl bool) (dx, dy float64) {
+	l, r, t, bt := st.Inset[EdgeLeft], st.Inset[EdgeRight], st.Inset[EdgeTop], st.Inset[EdgeBottom]
+	// When both offsets are given, the start side wins: left in a
+	// left-to-right containing block, right in a right-to-left one (CSS 2.2
+	// section 9.4.3).
 	switch {
 	case !l.IsAuto() && !r.IsAuto():
 		if rtl {
@@ -1869,13 +1882,7 @@ func (c *layoutCtx) applyRelativeStyle(f *Fragment, st *Style, cbW, cbH float64)
 			dy = -bt.Resolve(cbH)
 		}
 	}
-	if c.inCols > 0 && f.Kind == FragBox {
-		// Inside column strips the offset waits until the strip is cut.
-		f.relDX, f.relDY = dx, dy
-		return
-	}
-	f.X += dx
-	f.Y += dy
+	return dx, dy
 }
 
 // relCBH is the height percentage offsets of a relatively positioned

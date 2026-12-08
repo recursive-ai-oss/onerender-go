@@ -146,8 +146,11 @@ type inlineIn struct {
 }
 
 type absRec struct {
-	box   *Box
-	x, y  float64
+	box  *Box
+	x, y float64
+	// relDY is the vertical part of the shift of the relatively positioned
+	// inline boxes around the box, already in y.
+	relDY float64
 	fixed bool
 	// rtl marks a static position measured from the box's right edge: the
 	// box extends leftwards from x.
@@ -171,6 +174,25 @@ func (pa *para) inlineCB(item int, fixed bool) *Box {
 		}
 	}
 	return nil
+}
+
+// relShift is the sum of the offsets of the relatively positioned inline
+// boxes around an item: an absolutely positioned box whose static position
+// is inside them moves with them (CSS 2.2 section 9.4.3).
+func (c *layoutCtx) relShift(pa *para, item int, in inlineIn) (dx, dy float64) {
+	for i := pa.items[item].parent; i >= 0; i = pa.items[i].parent {
+		b := pa.items[i].box
+		if b == nil || b.Style.Position != PositionRelative {
+			continue
+		}
+		cbH := -1.0
+		if in.cbHDef {
+			cbH = in.cbH
+		}
+		x, y := c.relativeOffset(b.Style, in.w, cbH, in.dir == DirectionRTL)
+		dx, dy = dx+x, dy+y
+	}
+	return dx, dy
 }
 
 type inlineOut struct {
@@ -1199,7 +1221,8 @@ func (c *layoutCtx) breakLines(b *Box, pa *para, in inlineIn, pf *para) inlineOu
 				}
 			} else {
 				fx := it.box.Style.Position == PositionFixed
-				out.abs = append(out.abs, absRec{box: it.box, x: c.emptyLineX(st, in, pa, i), y: y, fixed: fx, rtl: pa.atoms[i].level&1 == 1, cb: pa.inlineCB(pa.atoms[i].item, fx)})
+				rx, ry := c.relShift(pa, pa.atoms[i].item, in)
+				out.abs = append(out.abs, absRec{box: it.box, x: c.emptyLineX(st, in, pa, i) + rx, y: y + ry, fixed: fx, rtl: pa.atoms[i].level&1 == 1, cb: pa.inlineCB(pa.atoms[i].item, fx)})
 			}
 			i++
 		}

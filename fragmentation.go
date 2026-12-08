@@ -1479,6 +1479,10 @@ type sliceEnv struct {
 	clipped bool
 	// inClone says the box being cut lies inside one that clones its edges.
 	inClone bool
+	// prevEnd is the strip offset where the fragmentainer before this one
+	// ended when that was short of the offset this one's content starts at.
+	prevEnd float64
+	hasPrev bool
 	// moved places floats that flow apart from the content around them: the
 	// strip offset where such a float starts, which is the top of the column
 	// it was pushed to.
@@ -2272,7 +2276,16 @@ func applyCutsMoved(root *Fragment, cuts []Cut, size func(i int) float64, maxDep
 			// Fragmentation 3 section 5.1; observed in browsers).
 			fill = c.End
 		}
-		out[i], _ = sliceChildrenGrow(root, 0, lo, hi, fill, maxDepth, 0, FragmentColumns, nil, sliceEnv{cols: cs, col: i, head: c.Head, foot: c.Foot, moved: moved})
+		env := sliceEnv{cols: cs, col: i, head: c.Head, foot: c.Foot, moved: moved}
+		if i > 0 {
+			// The fragmentainer before ended at its own bottom edge, short of
+			// where this one's content starts when the break dropped a gap:
+			// gap decorations run on from that edge.
+			if e := cuts[i-1].Start + math.Max(size(i-1), 1); e < c.Start && e >= cuts[i-1].End {
+				env.prevEnd, env.hasPrev = e, true
+			}
+		}
+		out[i], _ = sliceChildrenGrow(root, 0, lo, hi, fill, maxDepth, 0, FragmentColumns, nil, env)
 	}
 	return out
 }
@@ -2464,8 +2477,15 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 		p.Resumed = ct < lo-fragEps || c.cutPre && c.Resumed
 		if c.Box.gapGeo != nil {
 			p.sliced, p.sliceS, p.origPad = true, pt-ct, c.padT
+			p.sliceE = p.sliceS
+			if carry.hasPrev && p.Resumed && carry.prevEnd < pt && carry.prevEnd > ct {
+				// A gutter that runs the whole length of the container carries
+				// on from the edge the fragmentainer before ended at, not
+				// from the content that the break left for this one.
+				p.sliceE = carry.prevEnd - ct
+			}
 			if c.sliced {
-				p.sliceS, p.origPad = c.sliceS+pt-ct, c.origPad
+				p.sliceS, p.sliceE, p.origPad = c.sliceS+pt-ct, c.sliceE+pt-ct, c.origPad
 			}
 		}
 		if p.Resumed {
