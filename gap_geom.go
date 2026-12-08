@@ -54,6 +54,13 @@ type gapStrip struct {
 	// axis are counted over, where the strip's neighbours are counted apart
 	// (the gaps between the items of one lane).
 	total int
+	// after is the box of the item the strip lies just above, when the strip
+	// separates the items of a column flex container: where a fragmentation
+	// break moved that item shows where the strip went.
+	after *Box
+	// span marks a gutter whose cells run the whole main extent of the
+	// container, not the extent of a line.
+	span bool
 }
 
 // Kinds of container for the defaults of rule-break and rule-visibility-items.
@@ -245,7 +252,8 @@ func (fx *flexRun) recordGaps(b *Box, lines []*flexLine, crossUsed float64) {
 	type lineGaps struct {
 		c0, c1 float64 // physical cross extent
 		gaps   [][2]float64
-		idx    []int // the number of each gap in the order of the container
+		nexts  []*Box // the item below each gap
+		idx    []int  // the number of each gap in the order of the container
 	}
 	ls := make([]lineGaps, len(lines))
 	for i, ln := range lines {
@@ -256,6 +264,7 @@ func (fx *flexRun) recordGaps(b *Box, lines []*flexLine, crossUsed float64) {
 			end := a.posMain + a.target + a.pbM + a.mMS + a.mME
 			lo, hi := mainP(end, c.posMain)
 			ls[i].gaps = append(ls[i].gaps, [2]float64{lo, hi})
+			ls[i].nexts = append(ls[i].nexts, c.box)
 		}
 	}
 	// Gaps between items, numbered across the lines in order.
@@ -266,9 +275,12 @@ func (fx *flexRun) recordGaps(b *Box, lines []*flexLine, crossUsed float64) {
 		if ax.crossRev {
 			lo, hi = hi, lo
 		}
-		for _, gp := range ls[i].gaps {
+		for gi, gp := range ls[i].gaps {
 			ls[i].idx = append(ls[i].idx, n)
 			st := gapStrip{idx: n, lo: gp[0], hi: gp[1]}
+			if !ax.row && !ax.mainRev {
+				st.after = ls[i].nexts[gi]
+			}
 			st.cells = []gapCell{{a: r0, b: r1, occ: [2]bool{true, true}}}
 			// the run ends against the gap to the neighbouring line
 			if lo >= 0 && lo < len(ls) {
@@ -291,7 +303,7 @@ func (fx *flexRun) recordGaps(b *Box, lines []*flexLine, crossUsed float64) {
 		if ax.crossRev {
 			below, above = above, below
 		}
-		st := gapStrip{idx: i, lo: lo, hi: hi, free: fx.gapC <= 0 && hi-lo > 1e-6}
+		st := gapStrip{idx: i, lo: lo, hi: hi, free: fx.gapC <= 0 && hi-lo > 1e-6, span: !ax.row}
 		// joins: where a gap between items of either neighbouring line lies
 		type ev struct {
 			a, b float64

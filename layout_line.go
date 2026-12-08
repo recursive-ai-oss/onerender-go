@@ -1116,12 +1116,16 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 			_ = pOff
 			fx := it.box.Style.Position == PositionFixed
 			ax := xs[k]
+			blockRTL := a.level&1 == 1
 			if !it.box.Style.OriginalInline && !it.box.Style.Display.IsInlineLevel() {
 				// A block-level box would have started its own line: its
 				// static position is the line's start edge, not the point
 				// in the text (CSS 2.2 section 10.6.4; observed in browsers).
+				// The edge is the block container's, whatever the embedding
+				// level the neutral box got between runs of text.
+				blockRTL = in.dir == DirectionRTL
 				ax = l
-				if a.level&1 == 1 {
+				if blockRTL {
 					ax = r
 				}
 				// ... and below the text that came before it on the line.
@@ -1132,7 +1136,8 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 					}
 				}
 			}
-			out.abs = append(out.abs, absRec{box: it.box, x: ax, y: lineTop, fixed: fx, rtl: a.level&1 == 1, cb: pa.inlineCB(a.item, fx)})
+			rx, ry := c.relShift(pa, a.item, in)
+			out.abs = append(out.abs, absRec{box: it.box, x: ax + rx, y: lineTop + ry, relDY: ry, fixed: fx, rtl: blockRTL, cb: pa.inlineCB(a.item, fx)})
 		default:
 			flushText()
 		}
@@ -1238,7 +1243,7 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		}
 	}
 	for _, idx := range belowLine {
-		out.abs[idx].y = lineTop + lineH
+		out.abs[idx].y = lineTop + lineH + out.abs[idx].relDY
 	}
 	lineFrag.baseline = base // a list marker aligns with the first line's
 	if lineFrag.firstBG.A > 0 {

@@ -133,6 +133,10 @@ type Fragment struct {
 	// padding offset, which place the decoration in the piece.
 	sliced          bool
 	sliceS, origPad float64
+	// sliceE is sliceS for the gutters that run the whole length of the
+	// container: it is where the fragmentainer before ended when the break
+	// dropped a gap.
+	sliceE float64
 	// kids indexes a long child list for slicing (see childIndex); it is
 	// only ever read on the fragments a layout made, never on the pieces a
 	// slice makes of them.
