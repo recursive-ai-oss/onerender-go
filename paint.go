@@ -1050,6 +1050,11 @@ func (q *painter) clipScope(parent *scopeNode, f *Fragment, x, y float64) *scope
 			box = Rect{x, y, f.W, f.H}
 		case AreaContent:
 			box = Rect{x + f.padL, y + f.padT, f.contW, f.contH}
+			if f.endEdge > 0 && !f.Continued {
+				// The last piece of a box cut by a break ends with its bottom
+				// border and padding, which the content box leaves out.
+				box.H = math.Max(0, f.H-f.padT-f.endEdge)
+			}
 		default:
 			box = pb
 		}

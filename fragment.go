@@ -144,6 +144,9 @@ type Fragment struct {
 	// padding offset, which place the decoration in the piece.
 	sliced          bool
 	sliceS, origPad float64
+	// endEdge is the border and padding below the content of the whole box a
+	// piece was cut from, which the last piece ends with; 0 for a whole box.
+	endEdge float64
 	// sliceE is sliceS for the gutters that run the whole length of the
 	// container: it is where the fragmentainer before ended when the break
 	// dropped a gap.

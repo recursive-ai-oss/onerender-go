@@ -233,7 +233,16 @@ func collectOverflow(f *Fragment, wantM bool) (in, oof, inM rectSet) {
 					x0, y0, x1, y1 := r.X, r.Y, r.X+r.W, r.Y+r.H
 					if cur.f == f && ch.Box != nil && !ch.Box.Atomic {
 						me := resolveEdges(ch.Box.Style, f.contW)
-						y1 = math.Max(y1, y+ch.H+math.Max(me.mb, 0))
+						if me.mb < 0 && y1 <= y+ch.H+scrollEps {
+							// The end padding follows the margin edge of the
+							// last block, which a negative margin pulls
+							// inside its border box; the border box itself
+							// still counts without that padding (observed
+							// in browsers).
+							y1 = y + ch.H + me.mb
+						} else {
+							y1 = math.Max(y1, y+ch.H+math.Max(me.mb, 0))
+						}
 						if rtl {
 							x0 = math.Min(x0, x-math.Max(me.ml, 0))
 						} else {
@@ -359,7 +368,9 @@ func makeScrollDataDir(pl *fragPool, f *Fragment, e *edgeSet, room barRoom, bars
 		left = math.Min(left, inM.x0-e.pl)
 		bottom = math.Max(bottom, inM.y1+e.pb)
 	}
-	_ = in
+	if in.ok {
+		bottom = math.Max(bottom, in.y1)
+	}
 	lanesLTR := false
 	if b := f.Box; rtl && b != nil && b.Style.Grid.Lanes && (b.Style.Grid.TrackReverse || b.Style.Grid.FillReverse) {
 		lanesLTR = true

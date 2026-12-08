@@ -1248,8 +1248,31 @@ func (c *layoutCtx) breakLines(b *Box, pa *para, in inlineIn, pf *para) inlineOu
 		out.lines = c.p.fpool.appendKid(out.lines, ff)
 	}
 	shrink := 0.0
-	if st.TextWrapBalance && !st.NoWrap && in.bfc != nil && !b.Style.Clamp && c.clamped == 0 {
-		shrink = c.balanceShrink(pa, st, in)
+	if st.TextWrapBalance && !st.NoWrap && in.bfc != nil {
+		switch {
+		case c.clamped == 0 && !b.Style.Clamp:
+			shrink = c.balanceShrink(pa, st, in, 0)
+		case !c.balOn:
+			c.balSeen = true
+		case !in.measure:
+			// Inside a line-clamp container, balancing applies to the lines
+			// the clamp keeps: all of a paragraph the clamp leaves whole, and
+			// the lines before the cut of the one it cuts (CSS Overflow 4
+			// section 5; CSS Text 4 section 5.2).
+			if m, ok := c.balMemo[b]; ok && m.w == in.w {
+				shrink = m.shrink
+			} else {
+				limit := 0
+				if b == c.balOwner {
+					limit = c.balLines
+				}
+				shrink = c.balanceShrink(pa, st, in, limit)
+				if c.balMemo == nil {
+					c.balMemo = map[*Box]balanceMemo{}
+				}
+				c.balMemo[b] = balanceMemo{in.w, shrink}
+			}
+		}
 	}
 	for i < len(pa.atoms) {
 		n := len(pa.atoms)
@@ -1282,6 +1305,9 @@ func (c *layoutCtx) breakLines(b *Box, pa *para, in inlineIn, pf *para) inlineOu
 		var line lineResult
 		retryH := 0.0
 		shrinks := 0
+		// lineShrink is how much balancing narrowed this line; the block
+		// ellipsis still has the full line to fit in.
+		lineShrink := 0.0
 		var openSave []int
 		for {
 			openSave = append(openSave[:0], openStack...)
@@ -1312,8 +1338,10 @@ func (c *layoutCtx) breakLines(b *Box, pa *para, in inlineIn, pf *para) inlineOu
 					indent -= firstHangWidth(pa, i)
 				}
 				avail = r - l - indent - cloneStartW(pa, openStack)
+				lineShrink = 0
 				if shrink > 0 && l == in.x && r == in.x+in.w {
 					avail -= shrink
+					lineShrink = shrink
 				}
 				pa.tabOrigin = indent
 				end, forced, lineW = c.fillLine(pa, i, avail, openStack)
@@ -1338,7 +1366,7 @@ func (c *layoutCtx) breakLines(b *Box, pa *para, in inlineIn, pf *para) inlineOu
 				// This is the last line before the clamp point: it gets the block
 				// overflow ellipsis and what follows is dropped.
 				if d.text != "" {
-					if e2, w2, ok := c.applyBlockEllipsis(b, pa, i, end, avail, openStack, d.text); ok {
+					if e2, w2, ok := c.applyBlockEllipsis(b, pa, i, end, avail+lineShrink, openStack, d.text); ok {
 						end, forced, lineW = e2, false, w2
 					}
 				} else {

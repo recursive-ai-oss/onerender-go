@@ -893,6 +893,11 @@ func (q *painter) paintScrollbars(op *paintOp) {
 		return
 	}
 	st := f.Box.Style
+	if skipVisible(st) {
+		// Scrollbars belong to the box and are hidden with it, while
+		// visible descendants still draw (CSS 2.2 section 11.2).
+		return
+	}
 	thick := barThickness(st, q.p.opts.Scrollbars)
 	if thick <= 0 {
 		return

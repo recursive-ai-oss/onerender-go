@@ -77,11 +77,11 @@ func TestAutospaceDroppedAtLineBreak(t *testing.T) {
 	}
 }
 
-// Balancing applies to the lines a clamp keeps, so a block inside a clamped
-// one is left to greedy breaking.
-func TestTextWrapBalanceSkipsClampedBlocks(t *testing.T) {
+// Balancing applies to the lines a clamp keeps: a block inside a clamped one
+// that the clamp leaves whole is balanced like any other.
+func TestTextWrapBalanceInsideClampedBlock(t *testing.T) {
 	p := newTestPage(t, `<body style="margin:0;font:10px/10px monospace"><div style="line-clamp:3;width:70px"><div style="text-wrap:balance">aaa bbb <span id=c>ccc</span> ddd</div></div>`, 800, 600)
-	if c := rectOf(t, p, "c"); c.Y > 1 {
-		t.Errorf("ccc moved to line 2 (y=%v): the block was balanced", c.Y)
+	if c := rectOf(t, p, "c"); c.Y < 1 {
+		t.Errorf("ccc stayed on line 1 (y=%v): the block was not balanced", c.Y)
 	}
 }

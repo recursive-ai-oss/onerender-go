@@ -201,20 +201,39 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 	}
 	saved := c.ell
 	pend, fq := c.pendLens(), len(c.fq)
+	outer := c.clamped == 0
 	c.ellAsk = ellDirective{}
+	if outer {
+		c.balSeen = false
+	}
 	out := c.layoutBlockBox1(b, in)
-	if ask := c.ellAsk; ask.cont == b && out.frag != nil {
-		c.ellAsk = ellDirective{}
-		rewind := func() {
-			for i, n := range pend {
-				if i < len(c.pend) && len(c.pend[i]) > n {
-					c.pend[i] = c.pend[i][:n]
-				}
-			}
-			if len(c.fq) > fq {
-				c.fq = c.fq[:fq]
+	rewind := func() {
+		for i, n := range pend {
+			if i < len(c.pend) && len(c.pend[i]) > n {
+				c.pend[i] = c.pend[i][:n]
 			}
 		}
+		if len(c.fq) > fq {
+			c.fq = c.fq[:fq]
+		}
+	}
+	if outer && c.balSeen {
+		// A balanced paragraph inside: its lines depend on where the clamp
+		// cuts, so the container lays out again with balancing on, and the
+		// clamp point is looked for in the balanced lines.
+		c.balSeen = false
+		first := c.ellAsk
+		rewind()
+		c.ellAsk = ellDirective{}
+		c.balOn, c.balMemo, c.balOwner, c.balLines = true, nil, nil, 0
+		if first.cont == b && first.box != nil && !first.start {
+			c.balOwner, c.balLines = first.box, first.ord+1
+		}
+		defer func() { c.balOn, c.balMemo, c.balOwner = false, nil, nil }()
+		out = c.layoutBlockBox1(b, in)
+	}
+	if ask := c.ellAsk; ask.cont == b && out.frag != nil {
+		c.ellAsk = ellDirective{}
 		// The container lays out again, this time ending where the first
 		// pass found its clamp point: what follows is never laid out, so the
 		// blocks around the point close there with their own padding and
@@ -291,7 +310,7 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 		lineTrim |= TextBoxTrimEnd
 	}
 	wasClean := b.clean()
-	if wasClean && c.inClamp == 0 && (c.ell == nil || c.ell.cont != b) && (bfcRoot || len(in.bfc.floats) == 0) && st.Clear == ClearNone && len(c.fq) == 0 {
+	if wasClean && c.inClamp == 0 && !c.balOn && (c.ell == nil || c.ell.cont != b) && (bfcRoot || len(in.bfc.floats) == 0) && st.Clear == ClearNone && len(c.fq) == 0 {
 		for _, ca := range [2]*layoutCache{b.cache, b.cache2} {
 			if ca != nil && ca.valid && ca.key == key {
 				return c.fromCache(ca, in)
@@ -322,6 +341,7 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 	indefBefore, hUseBefore, zeroBefore, softBefore := c.indef, c.hUse, c.zeroPct, c.softPct
 	var endY float64
 	var endKind uint8
+	floatClip := false
 
 	floatsBefore := len(in.bfc.floats)
 	fqBefore, pullsBefore := len(c.fq), len(c.pulls)
@@ -1183,7 +1203,13 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 			}
 			pts := c.clampPoints(boxFrag, b, ctop, c.clampBuf[:0])
 			c.clampBuf = pts[:0]
-			if pt, ok := chooseClamp(pts, st.LineClamp, st.LineClampAuto, ctop+limit, cursor+strut.sum()); ok {
+			pt, ok := chooseClamp(pts, st.LineClamp, st.LineClampAuto, ctop+limit, cursor+strut.sum())
+			if !ok && !second && !math.IsInf(limit, 1) && len(cbfc.floats) > 0 {
+				// Nothing to cut, but floats still hang past a limited
+				// block-end content edge and are clipped to it.
+				boxFrag.clampSet, floatClip = true, true
+			}
+			if ok {
 				cursor, strut, hasContent = pt.y, marginStrut{}, true
 				text := ""
 				if pt.line != nil && pt.owner != nil {
@@ -1433,7 +1459,7 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 
 	// Convert child offsets and finish the fragment.
 	boxFrag.W, boxFrag.H = bw, bh
-	if boxFrag.clampSet && c.ell != nil && c.ell.cont == b && !c.ell.off {
+	if boxFrag.clampSet && (floatClip || c.ell != nil && c.ell.cont == b && !c.ell.off) {
 		boxFrag.clampY = bh - e.bb - e.pb - room.bottom
 	}
 	boxFrag.padL, boxFrag.padT = e.bl+e.pl+room.l, e.bt+e.pt
