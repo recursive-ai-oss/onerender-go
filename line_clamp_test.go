@@ -88,3 +88,55 @@ func TestDrawSizeFollowsSizeAdjust(t *testing.T) {
 		t.Errorf("drawSize of no face = %v, want 40", got)
 	}
 }
+
+// lineTexts returns the text of each line box under the root, in order.
+func lineTexts(p *Page) []string {
+	var out []string
+	var walk func(f *Fragment, inLine bool)
+	walk = func(f *Fragment, inLine bool) {
+		if f.Kind == FragLine {
+			out = append(out, "")
+			inLine = true
+		}
+		if f.Kind == FragText && inLine && len(out) > 0 {
+			out[len(out)-1] += f.Text
+		}
+		for _, ch := range f.Children {
+			walk(ch, inLine)
+		}
+	}
+	walk(p.Root(), false)
+	return out
+}
+
+// The block overflow ellipsis takes room on the last line: content is
+// displaced from its end until the ellipsis fits (CSS Overflow 4 section
+// 4.2).
+func TestBlockEllipsisDisplacesContent(t *testing.T) {
+	for _, c := range []struct {
+		css  string
+		want []string
+	}{
+		{"width:9ch;line-clamp:2", []string{"aaaa bbbb", "cccc…"}},
+		{"width:10ch;line-clamp:2", []string{"aaaa bbbb", "cccc dddd…"}},
+		{"width:10ch;line-clamp:2 '[more]'", []string{"aaaa bbbb", "cccc[more]"}},
+		{"width:9ch;line-clamp:2 no-ellipsis", []string{"aaaa bbbb", "cccc dddd"}},
+		{"width:9ch;white-space:pre-wrap;line-clamp:2", []string{"aaaa bbbb ", "cccc…"}},
+	} {
+		p := regressPage(t, `<div id=a style="font:16px monospace;`+c.css+`">aaaa bbbb cccc dddd eeee</div>`, 400, 200)
+		got := lineTexts(p)
+		if len(got) > len(c.want) {
+			got = got[:len(c.want)]
+		}
+		if len(got) != len(c.want) {
+			t.Errorf("%s: lines %q, want %q", c.css, got, c.want)
+			continue
+		}
+		for i := range got {
+			if got[i] != c.want[i] {
+				t.Errorf("%s: lines %q, want %q", c.css, got, c.want)
+				break
+			}
+		}
+	}
+}

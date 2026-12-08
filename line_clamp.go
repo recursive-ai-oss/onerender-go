@@ -202,7 +202,7 @@ func inlineModeVertical(st *Style) bool { return st.WritingMode.Vertical() }
 type clampPoint struct {
 	y     float64   // block-axis position, in the coordinates the children hold
 	line  *Fragment // the line box the point follows, nil for the other kinds
-	owner *Fragment // the fragment that holds that line
+	owner *Box      // the block that holds that line
 	ord   int       // the line's place among the owner's line boxes
 }
 
@@ -211,7 +211,7 @@ type clampPoint struct {
 // context and from descendant blocks that share it; a block that makes an
 // independent formatting context, such as a table, is one opportunity after
 // it and none inside it.
-func (c *layoutCtx) clampPoints(boxFrag *Fragment, top0 float64, pts []clampPoint) []clampPoint {
+func (c *layoutCtx) clampPoints(boxFrag *Fragment, self *Box, top0 float64, pts []clampPoint) []clampPoint {
 	type frame struct {
 		f     *Fragment
 		top   float64
@@ -243,7 +243,11 @@ func (c *layoutCtx) clampPoints(boxFrag *Fragment, top0 float64, pts []clampPoin
 		}
 		switch ch.Kind {
 		case FragLine:
-			pts = append(pts, clampPoint{y: top + ch.H, line: ch, owner: fr.f, ord: fr.lines})
+			own := fr.f.Box
+			if fr.f == boxFrag {
+				own = self
+			}
+			pts = append(pts, clampPoint{y: top + ch.H, line: ch, owner: own, ord: fr.lines})
 			fr.lines++
 		case FragBox:
 			if ch.Box == nil || ch.Box.OutOfFlow {

@@ -54,7 +54,13 @@ func (c *layoutCtx) ellipsisAtoms(b *Box, pa *para, text string) ([]atom, float6
 	for len(pa.brk) < e+1 {
 		pa.brk = append(pa.brk, 0)
 	}
-	tb := &Box{Kind: BoxText, Text: text, Style: &es, Node: NoNode, Parent: b}
+	// The ellipsis paints as text of the block that owns the line, so it has
+	// that block's node (an anonymous block lends its parent's).
+	node := NoNode
+	for a := b; a != nil && node == NoNode; a = a.Parent {
+		node = a.Node
+	}
+	tb := &Box{Kind: BoxText, Text: text, Style: &es, Node: node, Parent: b}
 	pa.items = append(pa.items, item{kind: itText, box: tb, st: &es, s: s, e: e, parent: -1})
 	idx := len(pa.items) - 1
 	runeAt := func(o int) int { return int(pa.runeIdx[o]) }

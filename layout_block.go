@@ -265,7 +265,7 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 		lineTrim |= TextBoxTrimEnd
 	}
 	wasClean := b.clean()
-	if wasClean && c.inClamp == 0 && (bfcRoot || len(in.bfc.floats) == 0) && st.Clear == ClearNone && len(c.fq) == 0 {
+	if wasClean && c.inClamp == 0 && (c.ell == nil || c.ell.cont != b) && (bfcRoot || len(in.bfc.floats) == 0) && st.Clear == ClearNone && len(c.fq) == 0 {
 		for _, ca := range [2]*layoutCache{b.cache, b.cache2} {
 			if ca != nil && ca.valid && ca.key == key {
 				return c.fromCache(ca, in)
@@ -1082,7 +1082,7 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 		} else if !math.IsInf(maxH, 1) {
 			limit = math.Max(maxH, minH)
 		}
-		pts := c.clampPoints(boxFrag, ctop, c.clampBuf[:0])
+		pts := c.clampPoints(boxFrag, b, ctop, c.clampBuf[:0])
 		c.clampBuf = pts[:0]
 		pt, ok := chooseClamp(pts, st.LineClamp, st.LineClampAuto, ctop+limit, cursor+strut.sum())
 		second := c.ell != nil && c.ell.cont == b
@@ -1090,7 +1090,7 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 			// The second pass cuts at the line the first one chose, however the
 			// ellipsis changed the heights.
 			for i := range pts {
-				if pts[i].line != nil && pts[i].owner.Box == c.ell.box && pts[i].ord == c.ell.ord {
+				if pts[i].line != nil && pts[i].owner == c.ell.box && pts[i].ord == c.ell.ord {
 					pt, ok = pts[i], true
 					break
 				}
@@ -1100,15 +1100,15 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 			cursor, strut, hasContent = pt.y, marginStrut{}, true
 			if pt.line != nil {
 				text := st.LineClampEllipsis
-				if pt.owner != nil && pt.owner.Box != nil && pt.owner.Box.Style.LineClampEllipsis != "" {
-					text = pt.owner.Box.Style.LineClampEllipsis
+				if pt.owner != nil && pt.owner.Style.LineClampEllipsis != "" {
+					text = pt.owner.Style.LineClampEllipsis
 				}
-				if text != "" && pt.owner != nil && pt.owner.Box != nil {
+				if text != "" && pt.owner != nil {
 					boxFrag.clampLine, boxFrag.clampText = pt.line, text
 					if second {
 						boxFrag.clampText = ""
 					} else {
-						c.ellAsk = ellDirective{cont: b, box: pt.owner.Box, ord: pt.ord, text: text}
+						c.ellAsk = ellDirective{cont: b, box: pt.owner, ord: pt.ord, text: text}
 					}
 				}
 			}
