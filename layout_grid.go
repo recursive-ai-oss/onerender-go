@@ -23,7 +23,11 @@ type gridOut struct {
 	height      float64
 	hasBase     bool
 	first, last float64
-	abs         []gridAbs
+	// inl is the baseline an inline-level grid lanes container sits on in
+	// its line, when it has one (see lanesBaselines).
+	inl    float64
+	hasInl bool
+	abs    []gridAbs
 }
 
 // gridAbs is an absolutely positioned child of a grid container: its grid

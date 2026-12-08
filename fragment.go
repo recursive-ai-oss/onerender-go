@@ -68,6 +68,10 @@ type Fragment struct {
 	absX, absY float64 // scratch used while laying out: position in the formatting context
 	baseline   float64 // distance of the first baseline below the border-box top
 	lastBase   float64
+	// inlBase is the baseline an inline-level grid lanes container sits on
+	// when hasInl is set.
+	inlBase float64
+	hasInl  bool
 	// rubyOver and rubyUnder are how far ruby annotations reach above and
 	// below the box, which adds to the height of the line it sits in.
 	rubyOver, rubyUnder float64

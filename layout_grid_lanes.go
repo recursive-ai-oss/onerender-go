@@ -464,11 +464,18 @@ func (g *gridRun) lanesStack(w float64, hDef bool, h float64) float64 {
 		pd.pos, pd.outer = pos0, outer
 		pd.start, pd.n = start, span
 		done = append(done, pd)
-		np := pos0 + outer + gapS
+		// An item whose margin box has a negative size adds nothing to its lanes,
+		// not even the gap after it.
+		np := pos0
+		if outer >= 0 {
+			np += outer + gapS
+		}
 		for t := start; t < start+span && t < n; t++ {
 			rp[t] = math.Max(rp[t], np)
 			has[t] = true
-			occ[t] = append(occ[t], laneIvl{pos0, pos0 + math.Max(outer, 0)})
+			if outer >= 0 {
+				occ[t] = append(occ[t], laneIvl{pos0, pos0 + outer})
+			}
 		}
 	}
 	extent := 0.0
@@ -768,6 +775,13 @@ func (g *gridRun) lanesBaselines(out *gridOut) {
 	f := bf.frag.absY - un + fOff(bf)
 	l := bl.frag.absY - un + bl.frag.H - lOff(bl)
 	out.hasBase, out.first, out.last = true, f, l
+	inl := math.Inf(1)
+	for t := 0; t < n; t++ {
+		if it := first[t]; it != nil {
+			inl = math.Min(inl, it.frag.absY-un+fOff(it))
+		}
+	}
+	out.inl, out.hasInl = inl, !math.IsInf(inl, 1)
 }
 
 // lanesInlineExtent measures a container whose grid axis is the block axis
@@ -851,7 +865,7 @@ func (g *gridRun) lanesBackfill(occ [][]laneIvl, start, span int, pos0, o, gap, 
 		cand = append(cand[:0], 0)
 		for t := l; t < l+span; t++ {
 			for _, iv := range occ[t] {
-				if iv.e+gap < pos0-1e-6 {
+				if iv.e+gap < pos0+1e-6 {
 					cand = append(cand, iv.e+gap)
 				}
 			}
@@ -859,7 +873,7 @@ func (g *gridRun) lanesBackfill(occ [][]laneIvl, start, span int, pos0, o, gap, 
 		*work += len(cand) * span
 		sort.Float64s(cand)
 		for _, c := range cand {
-			if c >= pos0-1e-6 {
+			if c >= pos0+1e-6 {
 				break
 			}
 			fits := true

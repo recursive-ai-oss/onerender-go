@@ -569,7 +569,8 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 	}
 
 	hasContent := false
-	var firstBase, lastBase float64
+	var firstBase, lastBase, inlBase float64
+	haveInl := false
 	haveBase := false
 	cursor := cy
 	var startOfFlow float64 = cy
@@ -823,6 +824,9 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 		hasContent = true
 		if go_.hasBase {
 			firstBase, lastBase, haveBase = go_.first+(cy-originY), go_.last+(cy-originY), true
+			if go_.hasInl {
+				inlBase, haveInl = go_.inl+(cy-originY), true
+			}
 		}
 		for i := range go_.abs {
 			a := &go_.abs[i]
@@ -1300,6 +1304,7 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 	}
 	if haveBase {
 		boxFrag.hasBase, boxFrag.baseline, boxFrag.lastBase = true, firstBase, lastBase
+		boxFrag.hasInl, boxFrag.inlBase = haveInl, inlBase
 	}
 	if (st.Display == DisplayRuby || st.Display == DisplayRubyText) && !st.WritingMode.Vertical() {
 		// A ruby container or annotation is an inline box: its box is the content area of
