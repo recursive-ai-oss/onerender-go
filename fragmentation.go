@@ -116,6 +116,12 @@ type Fragmenter struct {
 	// floats holds the strip extents of the floats in a columns strip, by
 	// top, so a cut can move a float that crosses a column end to the next.
 	floats []floatSpan
+	// parSkip names the floats that flow in parallel with the content around
+	// them: they are no part of the cuts, and par lists their strip extents.
+	parSkip map[*Box]bool
+	// flowEnd is where the in-flow content of the strip ends, floats left out.
+	flowEnd float64
+	par     []floatSpan
 
 	// groups holds the top offsets of the lines of each block that has
 	// break points between its lines.
@@ -801,6 +807,7 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 		}
 	}
 	fr.points = kept
+	fr.flowEnd = inflowEnd
 	sort.SliceStable(fr.points, func(i, j int) bool {
 		if fr.points[i].End != fr.points[j].End {
 			return fr.points[i].End < fr.points[j].End
@@ -886,6 +893,7 @@ func (fr *Fragmenter) SliceConsumed(size func(i int) float64, maxN int) ([]Cut, 
 				if nr, ok := consumedShift(root, cut.End, d, cur.maxDepth, stop); ok {
 					shifts++
 					nf := collectBreaks(nr, cur.kind, cur.maxDepth, nil, WritingModeHorizontalTb, nil)
+					nf.parSkip = cur.parSkip
 					nf.collectFloats(nr, cur.maxDepth)
 					nf.length, nf.trail, nf.balanced = math.Max(nr.H, flowReach(nr, cur.maxDepth)), cur.trail, cur.balanced
 					cur, root = nf, nr
@@ -900,6 +908,7 @@ func (fr *Fragmenter) SliceConsumed(size func(i int) float64, maxN int) ([]Cut, 
 			if nr, ok := marginShift(root, cut.End, cur.maxDepth); ok {
 				shifts++
 				nf := collectBreaks(nr, cur.kind, cur.maxDepth, nil, WritingModeHorizontalTb, nil)
+				nf.parSkip = cur.parSkip
 				nf.collectFloats(nr, cur.maxDepth)
 				nf.length, nf.trail, nf.balanced = math.Max(nr.H, flowReach(nr, cur.maxDepth)), cur.trail, cur.balanced
 				cur, root = nf, nr
@@ -1444,6 +1453,10 @@ type sliceEnv struct {
 	clipped bool
 	// inClone says the box being cut lies inside one that clones its edges.
 	inClone bool
+	// moved places floats that flow apart from the content around them: the
+	// strip offset where such a float starts, which is the top of the column
+	// it was pushed to.
+	moved map[*Box]float64
 }
 
 // colSpace is the block axis of a run of columns laid end to end, each as
@@ -1620,7 +1633,10 @@ func (fr *Fragmenter) cutTallFloat(cut Cut, next float64, done bool, start, h fl
 }
 
 // floatSpan is the strip extent of one float.
-type floatSpan struct{ top, bottom, margin float64 }
+type floatSpan struct {
+	top, bottom, margin float64
+	box                 *Box
+}
 
 // pushFloat moves the cut up to the first float that starts inside the
 // fragmentainer but reaches past its end: the float does not fit in the
@@ -1672,6 +1688,10 @@ func (fr *Fragmenter) collectFloats(root *Fragment, maxDepth int) {
 			budget--
 			ct := it.top + c.Y
 			if c.Kind == FragBox && c.Box != nil && c.Box.Style.Float != FloatNone && c.Box.Style.Position != PositionAbsolute && c.H > 0 {
+				if fr.parSkip[c.Box] {
+					fr.par = append(fr.par, floatSpan{ct, ct + c.H, ct + c.H, c.Box})
+					continue
+				}
 				if fr.kind == FragmentColumns && (isMonolithicIn(c, fr.kind) || isAvoidInside(c, fr.kind)) {
 					// Balanced columns are no shorter than a float that
 					// cannot or should not be broken.
@@ -1682,7 +1702,7 @@ func (fr *Fragmenter) collectFloats(root *Fragment, maxDepth int) {
 					// lines do not break.
 					fr.unbreakable = math.Max(fr.unbreakable, tallestLine(c, maxDepth))
 				}
-				fr.floats = append(fr.floats, floatSpan{ct, ct + c.H, ct + c.H + math.Max(0, c.Box.Style.Margin[EdgeBottom].Resolve(it.f.W))})
+				fr.floats = append(fr.floats, floatSpan{ct, ct + c.H, ct + c.H + math.Max(0, c.Box.Style.Margin[EdgeBottom].Resolve(it.f.W)), c.Box})
 				continue
 			}
 			if it.depth < maxDepth && len(c.Children) > 0 {
@@ -2170,6 +2190,12 @@ func ApplyCuts(root *Fragment, cuts []Cut, size func(i int) float64, maxDepth in
 // fragmentainer is as tall as its content, so a forced break ends the
 // boxes at the break; observed in browsers).
 func applyCuts(root *Fragment, cuts []Cut, size func(i int) float64, maxDepth int, stretch bool) [][]*Fragment {
+	return applyCutsMoved(root, cuts, size, maxDepth, stretch, nil)
+}
+
+// applyCutsMoved is applyCuts with the floats of moved placed at the strip
+// offsets it gives.
+func applyCutsMoved(root *Fragment, cuts []Cut, size func(i int) float64, maxDepth int, stretch bool, moved map[*Box]float64) [][]*Fragment {
 	out := make([][]*Fragment, len(cuts))
 	cs := newColSpace(cuts, size)
 	for i, c := range cuts {
@@ -2190,7 +2216,7 @@ func applyCuts(root *Fragment, cuts []Cut, size func(i int) float64, maxDepth in
 			// Fragmentation 3 section 5.1; observed in browsers).
 			fill = c.End
 		}
-		out[i], _ = sliceChildrenGrow(root, 0, lo, hi, fill, maxDepth, 0, FragmentColumns, nil, sliceEnv{cols: cs, col: i, head: c.Head, foot: c.Foot})
+		out[i], _ = sliceChildrenGrow(root, 0, lo, hi, fill, maxDepth, 0, FragmentColumns, nil, sliceEnv{cols: cs, col: i, head: c.Head, foot: c.Foot, moved: moved})
 	}
 	return out
 }
@@ -2219,7 +2245,7 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 		// A long list is cut once per fragmentainer: skip the children that
 		// ended well above this one, and stop at the first that starts below
 		// it, instead of looking at every child every time.
-		if ix := f.childIndex(maxDepth); carry.cols == nil || !ix.hasAbs {
+		if ix := f.childIndex(maxDepth); (carry.cols == nil || !ix.hasAbs) && len(carry.moved) == 0 {
 			// Absolutely positioned children of columns are placed by
 			// column space, not by where the strip has them, so a box
 			// with such children is always walked whole.
@@ -2229,6 +2255,9 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 	}
 	for _, c := range kids {
 		ct := top + c.Y
+		if v, ok := carry.moved[c.Box]; ok && c.Box != nil && c.Kind == FragBox {
+			ct = v
+		}
 		if sorted && ct >= hi-fragEps {
 			break
 		}

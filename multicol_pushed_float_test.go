@@ -15,3 +15,19 @@ func TestMulticolPushedFloatsKeepFlowInPlace(t *testing.T) {
 	wantPieces(t, p, "f", [][]colPiece{{}, {{0, 100}}})
 	wantPieces(t, p, "d", [][]colPiece{{}, {{60, 40}}})
 }
+
+// A float pushed to the next column does not take the content after it along:
+// a block that makes its own formatting context stays in its column, beside
+// nothing, while the float starts the next column (CSS Fragmentation 3
+// section 3.2).
+func TestMulticolPushedFloatFlowStaysInColumn(t *testing.T) {
+	p := newTestPage(t, `<style>`+mcCSS+`</style><div style="columns:3;column-fill:auto;height:100px;width:900px">`+
+		`<div style="width:200px"><div id=a style="width:100px;height:50px"></div>`+
+		`<div id=f style="float:left;width:50px;line-height:60px"><br></div>`+
+		`<div id=b style="width:100px;height:50px;display:flow-root"></div></div></div>`, 1000, 600)
+	wantPieces(t, p, "b", [][]colPiece{{{50, 50}}, {}})
+	wantPieces(t, p, "f", [][]colPiece{{}, {{0, 60}}})
+	if r := rectOf(t, p, "b"); !near(r.X, 0) {
+		t.Errorf("block x = %v, want 0: nothing is beside it in its column", r.X)
+	}
+}

@@ -2104,7 +2104,9 @@ func (c *layoutCtx) layoutFloat(b *Box, in floatIn) *Fragment {
 			rec.shape = sh
 		}
 	}
-	in.bfc.add(rec)
+	if !c.parFloats[b] {
+		in.bfc.add(rec)
+	}
 	if b.initialLetter {
 		in.bfc.lastTop, in.bfc.hasLastTop = lastTop, hasLast
 	}
