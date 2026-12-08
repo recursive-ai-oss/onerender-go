@@ -4,6 +4,31 @@ All notable changes to this module are documented here. The format follows [Keep
 
 ## Unreleased
 
+## 1.1.0 - 2026-12-07
+
+This release is mostly conformance work: about two thousand more cases of the public web-platform layout and rendering tests now pass than at 1.0.0 (13,572 to 15,564 of 20,928 on our full run), with no change to the public API beyond the additions below.
+
+### Added
+- Multi-column layout: `column-height` and `column-wrap` (rows of columns), forced breaks beyond the column count, spanners with collapsing margins, absolutely positioned boxes placed in the columns of their containing block, overflow columns, and flex containers, grid containers, table cells and floats that break across columns.
+- Text: `text-wrap-style: balance`, `word-space-transform`, `hyphenate-character`, `hanging-punctuation`, `text-autospace` across neighbouring inline boxes, `word-break: manual` and `break-all` prefixes, `tab-size` in `ch` and `ex`, visible control characters, `text-overflow` strings, loose line breaking around small kana, `justify-all`, and `match-parent` alignment.
+- Vertical writing modes: orthogonal boxes sized from their container and scroller limits, central baselines for mixed fonts and inline blocks, positioned and grid items of the other mode, and body propagation of the root writing mode (stopped by containment).
+- Layout containment, size containment on replaced boxes, and inline boxes that ignore containment.
+- Grid: subgrids in both axes, inherited line names, opposite-direction subgrids, subgrid tracks past the parent's, independent formatting contexts, and `max-content` tracks that keep their text on one line.
+- Sizing: `stretch` for width, height and their limits, aspect-ratio in absolutely positioned boxes, content keywords on boxes with a ratio, and canvas as a replaced element when the host runs scripts.
+- SVG and images: natural size and ratio of SVG images by width, height and viewBox, bounded rendering of oversized vector images, `transform-box: view-box`, and keyframes of unregistered custom properties.
+- `::first-letter` takes the punctuation and spaces around the letter as the specification lists them.
+
+### Fixed
+- Non-ASCII HTML without a `<meta charset>` was read as windows-1252, so `render.HTML`, `render.PNG`, `render.PDF` and `accessibility.FromHTML` turned `é` into `Ã©`. A Go string is UTF-8, so these functions now parse it as UTF-8 whatever the document declares, and their documentation says so.
+- PDF text extraction: a line whose characters come from more than one font (a check mark or an emoji among Latin text) wrote the whole line as the replacement text of every font run, so extraction returned it two or three times. Each run now carries only its own part of the text, which the display list also reports as the run's source text.
+- Layout: flex items' automatic minimum in `max-content`, percentage heights in intrinsic widths and table cells, quirks-mode viewport fill and strut, stretch beside floats, margin absorption by floats, clearance on replaced boxes, `text-indent` widths, and orthogonal boxes laid out again when an ancestor changes their size limit.
+- `letter-spacing` applies after every character again, as browsers do, with cursive letters and preserved breaks exempt; cursive letters join across elements of other styles.
+- Fragmentation paint: square corners and no shadow at cuts, lone dashed sides, a column break never falls inside a border, and a shadow clip is pushed only for boxes with outer shadows.
+- Gradient colour stops written as `calc()` in `em` use the element's font size.
+
+### Changed
+- Continuous integration builds, vets and tests on Linux for pushes and pull requests, with `-short`.
+
 ## 1.0.1 - 2026-12-07
 
 ### Fixed

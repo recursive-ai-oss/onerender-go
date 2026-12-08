@@ -27,6 +27,12 @@
 // images and fonts. Anything left out or approximated (a missing image, a
 // character no font has) is reported through [Options.Diagnose].
 //
+// # Text encoding
+//
+// The html argument is a Go string, so it is UTF-8: it is parsed as UTF-8
+// whatever a <meta charset> says, and a document with no charset is not
+// guessed to be windows-1252.
+//
 // # Concurrency
 //
 // The functions share no state and may be called from many goroutines.
@@ -246,7 +252,7 @@ func loadDoc(ctx context.Context, html, css string, o Options) (*onerender.Page,
 	if css != "" {
 		html += "<style>" + strings.ReplaceAll(css, "</", `<\/`) + "</style>"
 	}
-	doc, err := onehtml.ParseBytes([]byte(html))
+	doc, err := onehtml.ParseBytes([]byte(html), onehtml.WithEncoding("utf-8"))
 	if err != nil {
 		return nil, nil, fmt.Errorf("render: %w", err)
 	}
