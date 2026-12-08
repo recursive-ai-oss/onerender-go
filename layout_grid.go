@@ -305,9 +305,9 @@ func (g *gridRun) colContribs(it *gItem) {
 	// sized to its item always leaves room for the text that sized it.
 	round := ceil64
 	if _, ok := c.specifiedSize(st.Width, 0, false); ok && st.Width.Kind != LengthStretch {
-		// A length given in the style is a layout unit already: it rounds
-		// down, not up like text that has been measured.
-		round = floor64
+		// A length given in the style is not text that was measured, so
+		// there is no sliver to round up for.
+		round = func(v float64) float64 { return v }
 	}
 	it.minC[gCol], it.minContent[gCol], it.maxContent[gCol] = round(minC), round(mn), round(mx)
 	it.autoMin[gCol] = st.MinWidth.Kind == LengthAuto && !gridScrollContainer(st, gCol) && (st.Width.Kind == LengthAuto || st.Width.Kind == LengthStretch || st.Width.HasPercent())

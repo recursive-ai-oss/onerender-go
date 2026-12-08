@@ -445,11 +445,6 @@ func (g *gridRun) lanesStack(w float64, hDef bool, h float64) float64 {
 			out = g.layoutItem(it, L.availW, ah, true, true)
 			e0 = resolveEdges(it.st, L.availW)
 			outer = out.frag.W + e0.ml + e0.mr
-			if _, ok := g.c.specifiedSize(it.st.Width, L.availW, true); ok && it.st.Width.Kind != LengthStretch {
-				// A width written in the style is a layout unit of 1/64 px,
-				// rounded down, and the offsets after it sit on those steps.
-				outer = floor64(out.frag.W) + e0.ml + e0.mr
-			}
 			pd.x = e0.ml
 		}
 		if L.dense && work < 60_000_000 {

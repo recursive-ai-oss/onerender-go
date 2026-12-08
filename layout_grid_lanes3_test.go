@@ -84,3 +84,14 @@ func TestLanesTrackFromSpecifiedWidthRoundsDown(t *testing.T) {
 		`<div style="width:18.004px;height:10px"></div><div id=b style="height:10px"></div></div>`, 800)
 	wantRect(t, p, "b", 18, 0, 20, 10)
 }
+
+// A spanning item crossing a max-content track raises that track's base size
+// by what it needs beyond the base sizes of the tracks it spans; a neighbour
+// track with a fixed minimum takes none of it, even where the max-content
+// track has no room left under its own growth limit.
+func TestGridSpanningItemRaisesOnlyContentMinimumTracks(t *testing.T) {
+	p := gridPage(t, `<div style="display:grid;width:100px;font:10px/1 Ahem;grid-template-columns:minmax(15px,min-content) max-content auto">`+
+		`<div style="grid-column:1">XXX XXX</div><div id=s style="grid-column:1/3">X XX X</div>`+
+		`<div style="grid-column:2;width:100%;height:1em"></div></div>`, 800)
+	wantRect(t, p, "s", 0, 20, 75, 10)
+}
