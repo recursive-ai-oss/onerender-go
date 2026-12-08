@@ -509,11 +509,6 @@ func (g *gridRun) lanesStack(w float64, hDef bool, h float64) float64 {
 			ah = g.areaSize(it, gRow)
 			out = g.layoutItem(it, L.availW, ah, true, true)
 			e0 = resolveEdges(it.st, L.availW)
-			if it.st.Width.Kind == LengthAuto && it.box.Kind != BoxReplaced && !it.subAx[gCol] {
-				// A width taken from text is a whole number of 1/64 px, rounded
-				// up, as the columns of an ordinary grid are.
-				out.frag.W = ceil64(out.frag.W)
-			}
 			outer = out.frag.W + e0.ml + e0.mr
 			if hDef && (it.st.Height.HasPercent() || it.st.MinHeight.HasPercent() || it.st.MaxHeight.HasPercent()) {
 				// Where the next item may start is settled while a height in

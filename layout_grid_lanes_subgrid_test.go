@@ -35,14 +35,3 @@ func TestLanesSubgridClampsLines(t *testing.T) {
 	wantRect(t, p, "a", 108, 0, 100, 10)
 	wantRect(t, p, "b", 44, 0, 60, 10)
 }
-
-// A width that comes from text is rounded up to 1/64 px in a row of items
-// stacked along the inline axis of a lanes container.
-func TestLanesStackedAutoWidthRoundsUp(t *testing.T) {
-	p := gridPage(t, `<div style="display:grid-lanes;grid-template-rows:20px;gap:10px;width:300px">`+
-		`<div id=a style="font:16px/1 monospace">A</div><div id=b>B</div></div>`, 800)
-	r := rectOf(t, p, "a")
-	if r.W*64 != float64(int64(r.W*64)) {
-		t.Errorf("width %v is not a multiple of 1/64", r.W)
-	}
-}
