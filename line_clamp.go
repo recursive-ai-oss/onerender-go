@@ -38,10 +38,10 @@ func parseBlockEllipsis(v string) (text string, ok bool) {
 // collapseBreaks turns the forced line breaks of an ellipsis string into
 // spaces (CSS Overflow 4 section 4.2: they are collapsed as segment breaks).
 func collapseBreaks(s string) string {
-	if !strings.ContainsAny(s, "\n\r") {
+	if !strings.ContainsAny(s, "\n\r\u0085\u2028\u2029") {
 		return s
 	}
-	return strings.NewReplacer("\r\n", " ", "\n", " ", "\r", " ").Replace(s)
+	return collapseOverflowString(s)
 }
 
 // parseLineClamp reads the longhands max-lines, block-ellipsis and continue

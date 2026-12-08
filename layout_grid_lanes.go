@@ -199,9 +199,10 @@ func (g *gridRun) lanesSizeItemsN(n int) []sizeItem {
 		o.minContent = math.Max(o.minContent, si.minContent)
 		o.maxContent = math.Max(o.maxContent, si.maxContent)
 		o.autoMin = o.autoMin || si.autoMin
+		o.extra = math.Max(o.extra, si.extra)
 	}
 	for _, it := range g.items {
-		si := sizeItem{autoMin: it.autoMin[a], minC: it.minC[a], minContent: it.minContent[a], maxContent: it.maxContent[a]}
+		si := sizeItem{autoMin: it.autoMin[a], extra: it.extra[a], hasExtra: true, minC: it.minC[a], minContent: it.minContent[a], maxContent: it.maxContent[a]}
 		if it.def[a] {
 			si.s, si.e = it.pos[a], it.pos[a]+it.span[a]
 			if it.sub != nil && it.subAx[a] {

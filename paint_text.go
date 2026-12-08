@@ -57,30 +57,42 @@ func (q *painter) paintTextLine(op *paintOp) {
 		if hasCut {
 			room = cut.room
 		}
+		skip, skipW := 0.0, 0.0
+		if hasCut && cut.rtl {
+			skip = cut.skip
+		}
 		for ri, r := range f.Runs {
 			if len(r.Glyphs) == 0 {
 				continue
 			}
 			used := 0.0
-			n := len(r.Glyphs)
+			n, lo := len(r.Glyphs), 0
 			if hasCut {
-				n = 0
+				// A right-to-left line hides the characters its string covers
+				// at the start of the fragment.
+				for lo < len(r.Glyphs) && skip > 1e-6 {
+					skip -= r.Advances[lo]
+					skipW += r.Advances[lo]
+					pen += r.Advances[lo]
+					lo++
+				}
+				n = lo
 				for n < len(r.Glyphs) && used+r.Advances[n] <= room+1e-6 {
 					used += r.Advances[n]
 					n++
 				}
 				room -= used
-				if n == 0 {
+				if n == lo {
 					continue
 				}
 			}
 			r := r
-			if n < len(r.Glyphs) {
+			if n < len(r.Glyphs) || lo > 0 {
 				// the line ends inside this run: the ellipsis follows the glyphs kept
 				t := *r
-				t.Glyphs, t.Advances, t.Clusters = r.Glyphs[:n], r.Advances[:n], r.Clusters[:n]
+				t.Glyphs, t.Advances, t.Clusters = r.Glyphs[lo:n], r.Advances[lo:n], r.Clusters[lo:n]
 				if r.OffsetX != nil {
-					t.OffsetX, t.OffsetY = r.OffsetX[:n], r.OffsetY[:n]
+					t.OffsetX, t.OffsetY = r.OffsetX[lo:n], r.OffsetY[lo:n]
 				}
 				r = &t
 			}
@@ -174,16 +186,21 @@ func (q *painter) paintTextLine(op *paintOp) {
 			pen += x
 		}
 		if hasCut && cut.ell != nil {
-			er := cut.ell
 			// The ellipsis takes its baseline and colour from the block
 			// container, not from the inline box it replaces text of (CSS
 			// Overflow 4 section 3.3).
 			ebase, ecol, emet := base, col, met
+			ells := cut.ell
 			est := st
 			if line, off := lineAbove(f); line != nil && line.parent != nil && line.parent.Box != nil {
 				cst := line.parent.Box.Style
 				est = cst
 				emet = q.p.fonts.resolve(cst).metrics(cst.FontSize)
+				if skipVisible(cst) {
+					// The string takes the container's visibility, not that of
+					// the text it replaces.
+					ells = nil
+				}
 				if !q.vcutSet {
 					// In a vertical line the fragment is painted in a turned
 					// frame where the ellipsis keeps the text's own baseline.
@@ -191,24 +208,42 @@ func (q *painter) paintTextLine(op *paintOp) {
 				}
 				if shadow == 0 {
 					ecol = cst.Color
+					if f.hasTextColor && f.Box.Style.Color == cst.Color {
+						// The first line of the block is styled by ::first-line,
+						// ellipsis included.
+						ecol = f.textColor
+					}
 				}
-			}
-			xs, cl := q.pool.glyphBufs(len(er.Glyphs))
-			w := 0.0
-			for i := range er.Glyphs {
-				xs[i] = w
-				w += er.Advances[i]
-				cl[i] = int32(er.Clusters[i])
 			}
 			part := partText
 			if shadow > 0 {
 				part = partTextShadow
 			}
-			l.DrawGlyphRun(q.uid(node, part, seq*8+7+shadow*2048), GlyphRunSpec{
-				Face: q.p.runFace(er.Face, est), Size: er.Face.drawSize(er.Size), Origin: [2]float64{pen, ebase + dy}, Color: ecol,
-				Glyphs: er.Glyphs, X: xs, Clusters: cl, Text: cut.ellText, Blur: blur,
-				Bounds: Rect{pen, ebase + dy - emet.ascent, w, emet.ascent + emet.descent},
-			})
+			epen := pen
+			if cut.rtl {
+				// Right against the characters kept.
+				epen = op.x + dx + skipW - ellWidth(cut.ell)
+			}
+			for k, er := range ells {
+				run := er.run
+				xs, cl := q.pool.glyphBufs(len(run.Glyphs))
+				w := 0.0
+				for i := range run.Glyphs {
+					xs[i] = w
+					w += run.Advances[i]
+					cl[i] = int32(run.Clusters[i])
+				}
+				id := seq*8 + 7 + shadow*2048
+				if k > 0 {
+					id = 1<<26 + (seq*64+k)*4096 + shadow
+				}
+				l.DrawGlyphRun(q.uid(node, part, id), GlyphRunSpec{
+					Face: q.p.runFace(run.Face, est), Size: run.Face.drawSize(run.Size), Origin: [2]float64{epen, ebase + dy}, Color: ecol,
+					Glyphs: run.Glyphs, X: xs, Clusters: cl, Text: er.text, RTL: run.RTL, Blur: blur,
+					Bounds: Rect{epen, ebase + dy - emet.ascent, w, emet.ascent + emet.descent},
+				})
+				epen += w
+			}
 		}
 	}
 	sh := st.Paint.TextShadow
@@ -224,8 +259,16 @@ func (q *painter) paintTextLine(op *paintOp) {
 		textColor = f.textColor
 	}
 	emit(0, textColor, 0, 0, 0)
+	emphLo, emphHi := 0.0, math.Inf(1)
+	if hasCut {
+		if cut.rtl {
+			emphLo = cut.skip
+		} else {
+			emphHi = cut.room
+		}
+	}
 	if st.Emph.Mark != "" && !(hasCut && cut.hide) {
-		q.paintEmphasis(op, base, met, textColor)
+		q.paintEmphasis(op, base, met, textColor, emphLo, emphHi)
 	}
 	for _, d := range decos {
 		q.paintDecoLines(node, d, op, base, met, true)

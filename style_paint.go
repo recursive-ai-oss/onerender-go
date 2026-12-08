@@ -4,6 +4,7 @@ import (
 	"math"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"recursiveai.org/go/onehtml/css"
 )
@@ -1792,7 +1793,7 @@ func parsePaintStyle(st *Style, get func(string) string, getPx func(string) stri
 		case "border-box":
 			ps.ClipMarginBox = AreaBorder
 		default:
-			if l, ok := ParseLength(w); ok && l.Kind == LengthPx && l.Px > 0 {
+			if l, ok := ParseLength(w); ok && l.Kind == LengthPx {
 				ps.ClipMargin = l.Px
 			}
 		}
@@ -1910,17 +1911,43 @@ func parseTextOverflow(v string) string {
 	return out
 }
 
-// collapseOverflowString turns the tab, line feed, line tabulation, form feed,
-// carriage return and next line of a text-overflow string into spaces, as a forced
-// break collapses in white space processing (CSS Overflow 4, text-overflow
-// <string>), so they never draw as control characters.
+// collapseOverflowString applies white space collapsing to a text-overflow or
+// block-ellipsis string, as the string is processed like text (CSS Overflow 4,
+// text-overflow <string>): a run of spaces, tabs and segment breaks becomes one
+// space, and a segment break between wide East Asian characters is removed
+// (CSS Text 3 section 4.1.2), so a line feed never draws as a control
+// character.
 func collapseOverflowString(s string) string {
-	return strings.Map(func(r rune) rune {
-		if r >= '\t' && r <= '\r' || r == 0x85 {
-			return ' '
+	// ws reports a white space or segment break character; brk the ones that
+	// are segment breaks (line feed, carriage return, next line, line and
+	// paragraph separators).
+	ws := func(r rune) bool {
+		return r == ' ' || r >= '\t' && r <= '\r' || r == 0x85 || r == 0x2028 || r == 0x2029
+	}
+	brk := func(r rune) bool { return r == '\n' || r == '\r' || r == 0x85 || r == 0x2028 || r == 0x2029 }
+	out := make([]byte, 0, len(s))
+	for i := 0; i < len(s); {
+		r, n := utf8.DecodeRuneInString(s[i:])
+		if !ws(r) {
+			out = append(out, s[i:i+n]...)
+			i += n
+			continue
 		}
-		return r
-	}, s)
+		breaks := false
+		for i < len(s) {
+			r, n := utf8.DecodeRuneInString(s[i:])
+			if !ws(r) {
+				break
+			}
+			breaks = breaks || brk(r)
+			i += n
+		}
+		if breaks && segmentBreakRemoved(out, s[i:]) {
+			continue
+		}
+		out = append(out, ' ')
+	}
+	return string(out)
 }
 
 // spaceSlashes puts spaces around the slashes outside parentheses and
