@@ -2503,7 +2503,7 @@ func inlineCBRect(holder *Fragment, box *Box) (Rect, bool) {
 					last, lastF = &rr, ch
 				}
 			}
-			if ch.Kind == FragLine || ch.Kind == FragInline || ch.Kind == FragBox && ch.Box != nil && ch.Box.Anonymous && ch.Box.Kind == BoxBlock {
+			if ch.Kind == FragLine || ch.Kind == FragInline || ch.Kind == FragColumn || ch.Kind == FragBox && ch.Box != nil && ch.Box.Anonymous && ch.Box.Kind == BoxBlock {
 				// The anonymous blocks a block inside the inline box makes
 				// hold the other pieces of the inline box.
 				stack = append(stack, fr{ch, x, y})
