@@ -54,6 +54,17 @@ type item struct {
 	// opportunity survives white-space: nowrap (observed in browsers).
 	wbr    bool
 	parent int // item index of the innermost open inline box, -1 for none
+	// ctl is one more than the offset in the paragraph of the isolate
+	// control an edge's box writes (0 for none): the edge has that control's
+	// bidi level, not its neighbours', so an isolate keeps what is outside it
+	// from running together with what is inside (UAX #9 rules X5a to X6a).
+	ctl int
+}
+
+// isIsolateStyle reports whether a box with the style is bidi-isolated from
+// its surroundings.
+func isIsolateStyle(st *Style) bool {
+	return st.Bidi == UnicodeBidiIsolate || st.Bidi == UnicodeBidiIsolateOverride || st.Bidi == UnicodeBidiPlaintext
 }
 
 type atomKind uint8
@@ -306,7 +317,12 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 				if !ob.splitAfterFlag() {
 					endW = edgeEnd(st, pa.cbW)
 				}
-				pa.items = append(pa.items, item{kind: itClose, box: ob, st: styleOf(st), endW: endW, parent: parentItem()})
+				cl := item{kind: itClose, box: ob, st: styleOf(st), endW: endW, parent: parentItem()}
+				if isIsolateStyle(st) {
+					// The terminating PDI is the last control closeCtl wrote.
+					cl.ctl = len(pa.ps) - 3 + 1
+				}
+				pa.items = append(pa.items, cl)
 				openItems = openItems[:len(openItems)-1]
 			}
 			stack = stack[:len(stack)-1]
@@ -379,6 +395,9 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 			}
 			pa.items = append(pa.items, item{kind: itOpen, box: ch, st: st, startW: startW, parent: parentItem()})
 			openItems = append(openItems, len(pa.items)-1)
+			if isIsolateStyle(st) {
+				pa.items[len(pa.items)-1].ctl = len(pa.ps) + 1
+			}
 			openCtl(st)
 			if len(ch.Children) == 0 && ch.Node != NoNode && c.p.tree.Tag(ch.Node) == "wbr" {
 				// <wbr> is a line break opportunity (HTML Standard section
@@ -420,6 +439,20 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 			}
 			pa.items = append(pa.items, it)
 		}
+	}
+	// A collapsible space that ends the block is removed before shaping, so
+	// kerning with it does not narrow the last word (CSS Text 3 section
+	// 4.1.3: it is removed at the end of the line; browsers shape what is left).
+	for i := len(pa.items) - 1; i >= 0; i-- {
+		it := &pa.items[i]
+		if it.kind == itOpen || it.kind == itClose {
+			continue
+		}
+		if it.kind == itText && it.collapsible && !it.wbr && it.e == len(pa.ps) && it.e-it.s > 1 && pa.ps[it.e-1] == ' ' {
+			pa.ps = pa.ps[:it.e-1]
+			it.e--
+		}
+		break
 	}
 	if blockOverride {
 		addCtl('\u202C')
@@ -672,16 +705,18 @@ func (c *layoutCtx) layoutAtomic(b *Box, it *item, in inlineIn) {
 			base = f.baseline
 		}
 	}
-	if cc2 != nil && cc2.kind == ckButton && synth {
+	if cc2 != nil && (cc2.kind == ckButton || cc2.kind == ckSelectMenu) && synth {
 		// A button is a flex container, and one whose content has no baseline
 		// takes it from the bottom of its content box, not its border box
-		// (CSS Flexible Box Layout 1 section 8.5, observed in browsers).
+		// (CSS Flexible Box Layout 1 section 8.5, observed in browsers). A drop
+		// down list laid out with containment sits like a button then.
 		base = f.H - e.bb - e.pb
 		synth = false
 	}
-	if cc2 != nil && cc2.kind == ckSelectList {
+	if cc2 != nil && cc2.kind == ckSelectList && st.Contain&ContainLayout == 0 {
 		// A listbox sits 3px above its bottom margin edge on the line, whatever
-		// it holds (observed in browsers).
+		// it holds (observed in browsers); with layout containment it has no
+		// baseline to offer.
 		base = f.H - 3
 		synth = false
 	}
@@ -862,7 +897,8 @@ func (c *layoutCtx) buildAtoms(pa *para) {
 			a.breakBefore = false
 		}
 	}
-	// Levels of edges follow their neighbours.
+	// Levels of edges follow their neighbours, except an isolate's, which
+	// have the level of its initiator and terminator.
 	last := uint8(pa.dirLevel())
 	for k := range pa.atoms {
 		a := &pa.atoms[k]
@@ -881,6 +917,17 @@ func (c *layoutCtx) buildAtoms(pa *para) {
 			next = a.level
 		} else if a.kind == aOpen {
 			a.level = next
+		}
+	}
+	for k := range pa.atoms {
+		a := &pa.atoms[k]
+		if a.kind != aOpen && a.kind != aClose {
+			continue
+		}
+		if ctl := pa.items[a.item].ctl; ctl > 0 && ctl-1 < len(pa.runeIdx) {
+			if r := int(pa.runeIdx[ctl-1]); r < len(pa.levels) {
+				a.level = uint8(pa.levels[r])
+			}
 		}
 	}
 }
