@@ -1,6 +1,9 @@
 package onerender
 
-import "sort"
+import (
+	"math"
+	"sort"
+)
 
 // Gap decoration geometry (CSS Gap Decorations 1 section 3.1). A container
 // records, when it has a decoration, where its gutters are and what sits next
@@ -303,4 +306,125 @@ func (fx *flexRun) recordGaps(b *Box, lines []*flexLine, crossUsed float64) {
 	}
 	geo.total[crossAxis] = max(len(lines)-1, 0)
 	b.gapGeo = geo
+}
+
+// multicolGaps builds the gutters of a laid-out multi-column container from
+// its column fragments (CSS Gap Decorations 1 section 3.1; CSS Multi-column 2
+// section 3). Columns of one row share a top; a spanning box ends a stretch of
+// rows, so the gutters of the rows above and below it are separate strips.
+// Coordinates are those of the content box.
+func multicolGaps(f *Fragment, rtl bool) *gapGeom {
+	gs := f.Box.Style.gap
+	if gs == nil {
+		return nil
+	}
+	type row struct {
+		y, h float64
+		cols []*Fragment
+	}
+	var segs [][]row
+	var cur []row
+	ncols, nrows := 0, 0
+	for _, c := range f.Children {
+		if c.Kind != FragColumn {
+			if c.Box != nil && c.Box.Style.ColumnSpanAll && len(cur) > 0 {
+				segs = append(segs, cur)
+				cur = nil
+			}
+			continue
+		}
+		if len(cur) == 0 || cur[len(cur)-1].y != c.Y-f.padT {
+			cur = append(cur, row{y: c.Y - f.padT, h: c.H})
+			nrows++
+		}
+		r := &cur[len(cur)-1]
+		r.cols = append(r.cols, c)
+		ncols = max(ncols, len(r.cols))
+		if nrows > 1<<16 {
+			break
+		}
+	}
+	if len(cur) > 0 {
+		segs = append(segs, cur)
+	}
+	if ncols == 0 {
+		return nil
+	}
+	geo := &gapGeom{kind: gapMulticol}
+	geo.rev[gapRow] = rtl
+	geo.total[gapCol] = ncols - 1
+	// The last row of a container with a definite height reaches the bottom of
+	// its content box, however far balancing filled.
+	if f.contHDef && len(segs) > 0 {
+		last := &segs[len(segs)-1]
+		r := &(*last)[len(*last)-1]
+		r.h = math.Max(r.h, f.contH-r.y)
+	}
+	has := func(r *row, k int) bool { return k < len(r.cols) && len(r.cols[k].Children) > 0 }
+	rowVis := gs.axis[gapRow].visible()
+	colVis := gs.axis[gapCol].visible()
+	nrg := 0
+	for _, rows := range segs {
+		// column gutters: one strip per gutter and stretch of rows
+		for gi := 0; gi+1 < ncols; gi++ {
+			st := gapStrip{idx: gi}
+			found := false
+			for ri := range rows {
+				r := &rows[ri]
+				if gi+1 < len(r.cols) && !found {
+					a, b := r.cols[gi], r.cols[gi+1]
+					x0, x1 := a.X+a.W-f.padL, b.X-f.padL
+					if x0 > x1 {
+						x0, x1 = b.X+b.W-f.padL, a.X-f.padL
+					}
+					st.lo, st.hi = x0, x1
+					found = true
+				}
+				st.cells = append(st.cells, gapCell{a: r.y, b: r.y + r.h, occ: [2]bool{has(r, gi), has(r, gi+1)}})
+				if ri+1 < len(rows) {
+					st.joins = append(st.joins, gapJoin{a: r.y + r.h, b: rows[ri+1].y, cross: [2]bool{rowVis, rowVis}, idx: nrg + ri})
+				}
+			}
+			if found {
+				geo.strips[gapCol] = append(geo.strips[gapCol], st)
+			}
+		}
+		// row gutters between the rows of the stretch
+		for ri := 0; ri+1 < len(rows); ri++ {
+			u, d := &rows[ri], &rows[ri+1]
+			st := gapStrip{idx: nrg + ri, lo: u.y + u.h, hi: d.y}
+			cols := max(len(u.cols), len(d.cols))
+			for k := 0; k < cols; k++ {
+				var c *Fragment
+				if k < len(d.cols) {
+					c = d.cols[k]
+				} else {
+					c = u.cols[k]
+				}
+				st.cells = append(st.cells, gapCell{a: c.X - f.padL, b: c.X + c.W - f.padL, occ: [2]bool{has(u, k), has(d, k)}})
+				if k+1 < cols {
+					both := func(r *row) bool { return has(r, k) && has(r, k+1) }
+					j := gapJoin{idx: k, cross: [2]bool{colVis && both(u), colVis && both(d)}}
+					var n *Fragment
+					if k+1 < len(d.cols) {
+						n = d.cols[k+1]
+					} else {
+						n = u.cols[k+1]
+					}
+					j.a, j.b = c.X+c.W-f.padL, n.X-f.padL
+					if j.a > j.b {
+						j.a, j.b = n.X+n.W-f.padL, c.X-f.padL
+					}
+					st.joins = append(st.joins, j)
+				}
+			}
+			if rtl {
+				reverseStrip(&st)
+			}
+			geo.strips[gapRow] = append(geo.strips[gapRow], st)
+		}
+		nrg += max(len(rows)-1, 0)
+	}
+	geo.total[gapRow] = nrg
+	return geo
 }

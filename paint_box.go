@@ -224,10 +224,13 @@ func (q *painter) paintBoxOp(op *paintOp) {
 	}
 	q.paintNativeAfter(f, &g, st)
 	if len(f.Children) > 0 && f.Children[0].Kind == FragColumn {
-		q.paintColumnRules(f, op.x, op.y)
-	}
-	if st.gap != nil && f.Box.gapGeo != nil {
-		q.paintGapDecorations(f, op.x, op.y)
+		if st.gap != nil {
+			q.paintGapDecorations(f, multicolGaps(f, st.Direction == DirectionRTL), op.x, op.y)
+		} else {
+			q.paintColumnRules(f, op.x, op.y)
+		}
+	} else if st.gap != nil && f.Box.gapGeo != nil {
+		q.paintGapDecorations(f, f.Box.gapGeo, op.x, op.y)
 	}
 	if f.Node != NoNode && q.p.tree.nodes[f.Node].pseudo == PseudoMarker {
 		q.paintMarkerShape(f, op.x, op.y)

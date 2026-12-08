@@ -143,7 +143,6 @@ type Page struct {
 	// layout pass under way.
 	flipped   []*Box
 	dropRules []droppedRule // rules with a clip rectangle the cascade drops
-	gapRules  []gapRule     // rules that declare gap decoration properties
 	dropDep   bool          // some declaration is one the cascade drops and the typed style re-reads
 	exch      bool          // the document writes lengths in ex or ch somewhere
 	quirks    bool          // the document is in quirks mode

@@ -8,9 +8,8 @@ import (
 // paintGapDecorations draws the decoration of the gutters of a grid or flex
 // container (CSS Gap Decorations 1). It is painted like a border: above the
 // container's background and border, below its content.
-func (q *painter) paintGapDecorations(f *Fragment, ox, oy float64) {
+func (q *painter) paintGapDecorations(f *Fragment, geo *gapGeom, ox, oy float64) {
 	gs := f.Box.Style.gap
-	geo := f.Box.gapGeo
 	if gs == nil || geo == nil {
 		return
 	}
@@ -20,6 +19,19 @@ func (q *painter) paintGapDecorations(f *Fragment, ox, oy float64) {
 		order = [2]int{gapRow, gapCol}
 	}
 	cx, cy := ox+f.padL, oy+f.padT
+	// A piece of a container cut by a column or page break shows the part of
+	// the decoration inside it; the cut ends a segment like the edge of the
+	// container does.
+	win := [2]float64{math.Inf(-1), math.Inf(1)}
+	if f.sliced {
+		cy = oy + f.origPad - f.sliceS
+		if f.Resumed {
+			win[0] = f.sliceS - f.origPad
+		}
+		if f.Continued {
+			win[1] = f.sliceS + f.H - f.origPad
+		}
+	}
 	n := 0
 	if f.clipX || f.clipY {
 		// A container that clips shows the decoration only inside its padding box.
@@ -43,13 +55,16 @@ func (q *painter) paintGapDecorations(f *Fragment, ox, oy float64) {
 		}
 		for si := range geo.strips[a] {
 			s := &geo.strips[a][si]
+			if a == gapRow && (s.lo+s.hi)/2 < win[0] || a == gapRow && (s.lo+s.hi)/2 >= win[1] {
+				continue
+			}
 			w := ax.widthAt(s.idx, geo.total[a])
 			style := ax.styleAt(s.idx, geo.total[a])
 			if style == BorderNone || style == BorderHidden || !(w > 0) {
 				continue
 			}
 			col := ax.colorAt(s.idx, geo.total[a])
-			for _, seg := range gapSegments(gs, geo, a, s) {
+			for _, seg := range gapSegments(gs, geo, a, s, win) {
 				if !(seg.e > seg.s) || n >= 1<<16 {
 					continue
 				}
@@ -145,7 +160,7 @@ func gapCellPainted(brk, vis uint8, c *gapCell) bool {
 // gapSegments forms the decoration segments of a strip (CSS Gap Decorations 1
 // section 3.1.2): runs of painted cells, cut at joins where the break
 // behaviour says so, then moved by the insets.
-func gapSegments(gs *gapStyle, geo *gapGeom, a int, s *gapStrip) []gapSegment {
+func gapSegments(gs *gapStyle, geo *gapGeom, a int, s *gapStrip, win [2]float64) []gapSegment {
 	ax := &gs.axis[a]
 	cross := &gs.axis[1-a]
 	if len(s.cells) == 0 {
@@ -198,8 +213,23 @@ func gapSegments(gs *gapStyle, geo *gapGeom, a int, s *gapStrip) []gapSegment {
 		if i+1 < n {
 			ej = &s.joins[i]
 		}
-		low := apply(ax, cross, geo.total[1-a], geo.rev[a], gapEnd{at: s.cells[start].a, join: sj}, crossed(sj), true)
-		high := apply(ax, cross, geo.total[1-a], geo.rev[a], gapEnd{at: s.cells[i].b, join: ej}, crossed(ej), false)
+		lowE := gapEnd{at: s.cells[start].a, join: sj}
+		highE := gapEnd{at: s.cells[i].b, join: ej}
+		lowX, highX := crossed(sj), crossed(ej)
+		if a == gapCol {
+			if lowE.at >= win[1] || highE.at <= win[0] {
+				continue
+			}
+			// a cut ends the segment as a cap
+			if lowE.at < win[0] {
+				lowE, lowX = gapEnd{at: win[0]}, false
+			}
+			if highE.at > win[1] {
+				highE, highX = gapEnd{at: win[1]}, false
+			}
+		}
+		low := apply(ax, cross, geo.total[1-a], geo.rev[a], lowE, lowX, true)
+		high := apply(ax, cross, geo.total[1-a], geo.rev[a], highE, highX, false)
 		out = append(out, gapSegment{low, high})
 	}
 	if geo.kind == gapFlex && len(out) > 1 {
