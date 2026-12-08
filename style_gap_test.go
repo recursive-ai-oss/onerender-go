@@ -165,3 +165,37 @@ func TestGapRuleNeedsAGap(t *testing.T) {
 		t.Errorf("rules without a gap: %v", got)
 	}
 }
+
+// A tree built in Go sets gap decorations through its declarations like any
+// other property.
+func TestBuilderGapDecorations(t *testing.T) {
+	b := NewBuilder(Options{Width: 300, Height: 200, Fonts: loadTestFonts(t)})
+	body := shell(t, b)
+	g, _ := b.AddElement(body, "div")
+	for k, v := range map[string]string{"display": "grid", "grid-template-columns": "50px 50px", "column-gap": "10px", "column-rule": "2px solid red", "row-rule-inset": "1px"} {
+		if !b.SetProperty(g, k, v) {
+			t.Fatalf("%s refused", k)
+		}
+	}
+	for i := 0; i < 2; i++ {
+		c, _ := b.AddElement(g, "div")
+		b.SetProperty(c, "height", "20px")
+	}
+	if _, err := b.Flush(); err != nil {
+		t.Fatal(err)
+	}
+	var dl DisplayList
+	b.Page().Paint(&dl, PaintOptions{})
+	n := 0
+	for _, it := range dl.Items() {
+		if it.Kind == ItemFillRect && it.Paint.Color == (Color{1, 0, 0, 1}) {
+			n++
+			if it.Rect != (Rect{54, 0, 2, 20}) {
+				t.Errorf("rule %v, want {54 0 2 20}", it.Rect)
+			}
+		}
+	}
+	if n != 1 {
+		t.Errorf("%d rules, want 1", n)
+	}
+}
