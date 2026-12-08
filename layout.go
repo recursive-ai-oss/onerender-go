@@ -221,7 +221,11 @@ type layoutCtx struct {
 	islandRoom float64
 	// rowArea is the height of the area a grid stretches into while its
 	// parent measures it, where the parent's rows are known.
-	rowArea       map[*Box]float64
+	rowArea map[*Box]float64
+	// basisBox is a grid item whose percentage heights resolve against the
+	// definite height basisH of its grid area while the columns are measured.
+	basisBox      *Box
+	basisH        float64
 	hasIslandRoom bool
 	fonts         *fontSet
 	vw, vh        float64

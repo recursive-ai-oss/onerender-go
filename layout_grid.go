@@ -101,6 +101,9 @@ type gridRun struct {
 	colsPending bool
 	// lanes is set for a grid lanes container (CSS Grid 3).
 	lanes *lanesRun
+	// rowsDone is set once the rows have their final sizes, which the
+	// columns are then sized against again (CSS Grid 2 section 12.7 step 2).
+	rowsDone bool
 }
 
 func (c *layoutCtx) newGridRun(b *Box) *gridRun {
@@ -306,9 +309,26 @@ func (g *gridRun) colContribs(it *gItem) {
 		c.sub[b] = d
 		defer delete(c.sub, b)
 	}
-	if room, ok := g.rowRoom(it); ok && c.isIsland(b) {
-		c.islandRoom, c.hasIslandRoom = room, true
-		defer func() { c.hasIslandRoom = false }()
+	if room, ok := g.rowRoom(it); ok {
+		if c.isIsland(b) {
+			c.islandRoom, c.hasIslandRoom = room, true
+			defer func() { c.hasIslandRoom = false }()
+		}
+		if g.lanes == nil && g.basisApplies(it) {
+			// Rows of known size give the item's percentage heights a basis
+			// while the columns are sized: the area the item lies in (observed
+			// in browsers). What was measured against it is not kept with the
+			// boxes, since the next layout may find other rows.
+			pb, ph := c.basisBox, c.basisH
+			c.basisBox, c.basisH = b, room
+			b.intr.valid = false
+			b.dropIntrinsicBelow()
+			defer func() {
+				c.basisBox, c.basisH = pb, ph
+				b.intr.valid = false
+				b.dropIntrinsicBelow()
+			}()
+		}
 	}
 	defer g.withRowArea(it)()
 	mn, mx := c.contribution(b)
@@ -317,6 +337,19 @@ func (g *gridRun) colContribs(it *gItem) {
 	}
 	bp := e.bpH()
 	mm := e.ml + e.mr
+	if sw, sh := c.p.replacedSpecified(b, c.frame.Vertical()); b.Kind == BoxReplaced && !b.control && sh.Kind == LengthAuto && sw.Kind == LengthAuto && g.itemAlign(it, gRow).Kind == AlignStretch && g.stretches(it, gRow, &e) {
+		// A replaced box stretched into rows of known size takes its width
+		// from that height through its ratio (CSS Grid 2 section 6.2;
+		// observed in browsers).
+		ratio := c.replacedInfo(b).ratio
+		if st.AspectRatio > 0 && (ratio == 0 || !st.AspectAuto) {
+			ratio = st.AspectRatio
+		}
+		if room, ok := g.rowRoom(it); ok && ratio > 0 && g.lanes == nil {
+			w := math.Max(0, room-e.mt-e.mb-e.bpV()) * ratio
+			mn, mx = w+bp+mm, w+bp+mm
+		}
+	}
 	minC := mn
 	if st.Width.Kind == LengthAuto || st.Width.Kind == LengthStretch || st.Width.HasPercent() {
 		var used float64
@@ -559,6 +592,15 @@ func (g *gridRun) sizeColumns(w float64, def bool, mode int) float64 {
 	ax := &g.ax[gCol]
 	ax.gap = gridGapPx(ax.gapL, w, def)
 	g.resolveLinks(gCol, 0, 0, ax.gap, ax.gap, w, def)
+	if g.link[gRow] == nil && g.lanes == nil && !g.rowsDone {
+		// Rows of fixed length have their sizes before the columns are sized,
+		// which gives percentage heights of the items a basis (observed in
+		// browsers); sizeRows classifies them again with the real basis.
+		rax := &g.ax[gRow]
+		rax.gap = gridGapPx(rax.gapL, 0, false)
+		rts := trackSolver{tracks: rax.tracks}
+		rts.resolveKinds(0, false)
+	}
 	g.colContribsAll()
 	ts := trackSolver{tracks: ax.tracks, gap: ax.gap}
 	ts.resolveKinds(w, def)
@@ -590,11 +632,21 @@ func (g *gridRun) sizeRows(in gridIn) float64 {
 	// Percentages of an indefinite size resolve against the size the content
 	// gave (CSS Grid 2 section 7.2.1).
 	pct := ax.gapL.HasPercent()
+	flexSum := 0.0
 	for i := range ax.tracks {
 		t := &ax.tracks[i]
+		if !t.collapsed && t.maxK == kFlex {
+			flexSum += t.fr
+		}
 		if t.min.Kind == GridLength && t.min.Len.HasPercent() || (t.max.Kind == GridLength || t.max.Kind == GridFitContent) && t.max.Len.HasPercent() {
 			pct = true
 		}
+	}
+	if flexSum > 0 && flexSum < 1 {
+		// Flexible tracks that sum to less than one take a share of the space
+		// once the height they gave the container is known (CSS Grid 2
+		// section 12.7.1, find the size of an fr; observed in browsers).
+		pct = true
 	}
 	if pct {
 		g.c.indef++
@@ -1100,6 +1152,9 @@ func (c *layoutCtx) layoutGrid(b *Box, in gridIn) gridOut {
 		}
 	} else {
 		height = g.sizeRows(in)
+		if g.link[gRow] == nil && g.rerunColumns() {
+			height = g.sizeRows(in)
+		}
 		g.positionAxis(gRow, height, true)
 	}
 	g.imposeSubs(gRow)
@@ -1523,4 +1578,88 @@ func (g *gridRun) edgesFor(it *gItem, aw float64) edgeSet {
 	e := resolveEdges(it.st, aw)
 	g.trimEdges(it, &e)
 	return e
+}
+
+// basisApplies reports whether percentage heights of the item, or of what it
+// holds, resolve against the area it lies in while its column contribution
+// is measured: a percentage height of the item itself, or an automatic one
+// that stretches into the area (observed in browsers).
+func (g *gridRun) basisApplies(it *gItem) bool {
+	st := it.st
+	if g.rowsDone && it.box.Kind == BoxReplaced {
+		// A replaced item's own percentage height does not move the columns
+		// again once the rows are sized (observed in browsers).
+		return false
+	}
+	if st.Height.HasPercent() || st.MaxHeight.HasPercent() || st.MinHeight.HasPercent() {
+		return true
+	}
+	if st.Height.Kind != LengthAuto || it.box.Kind != BoxBlock {
+		return false
+	}
+	e := edgeSetNoPercent(st)
+	return g.stretches(it, gRow, &e) && holdsPercentHeight(it.box)
+}
+
+// holdsPercentHeight reports whether a percentage height lies under the box,
+// looking at a bounded number of descendants: a larger subtree counts as
+// holding one.
+func holdsPercentHeight(b *Box) bool {
+	stack := append(make([]*Box, 0, 8), b.Children...)
+	for n := 0; len(stack) > 0; n++ {
+		if n > 64 {
+			return true
+		}
+		d := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if d.Style != nil && (d.Style.Height.HasPercent() || d.Style.MaxHeight.HasPercent() || d.Style.MinHeight.HasPercent()) {
+			return true
+		}
+		stack = append(stack, d.Children...)
+	}
+	return false
+}
+
+// rerunColumns sizes the columns again once the rows are sized when the
+// contribution of an item changed with the row sizes (CSS Grid 2 section
+// 12.7: re-resolve the columns once only). It reports whether it did.
+func (g *gridRun) rerunColumns() bool {
+	if g.fixed[gCol] != nil || g.fixed[gRow] != nil || g.lanes != nil {
+		return false
+	}
+	cand := false
+	for _, it := range g.items {
+		if it.sub != nil {
+			return false
+		}
+		if g.lanes == nil && g.basisApplies(it) {
+			cand = true
+		}
+	}
+	if !cand {
+		return false
+	}
+	type contrib struct{ minC, mn, mx float64 }
+	old := make([]contrib, len(g.items))
+	for i, it := range g.items {
+		old[i] = contrib{it.minC[gCol], it.minContent[gCol], it.maxContent[gCol]}
+	}
+	g.rowsDone = true
+	for _, it := range g.items {
+		g.colContribs(it)
+	}
+	changed := false
+	for i, it := range g.items {
+		if old[i] != (contrib{it.minC[gCol], it.minContent[gCol], it.maxContent[gCol]}) {
+			changed = true
+			break
+		}
+	}
+	if !changed {
+		return false
+	}
+	g.sizeColumns(g.colW, true, sizeDefinite)
+	g.positionAxis(gCol, g.colW, true)
+	g.afterCols()
+	return true
 }

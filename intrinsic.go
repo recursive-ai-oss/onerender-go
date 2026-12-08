@@ -208,7 +208,10 @@ func (c *layoutCtx) contribution(b *Box) (min, max float64) {
 			mn, mx = at(smn), at(smx)
 		}
 	}
-	if sw, _ := c.p.replacedSpecified(b, c.frame.Vertical()); b.Kind == BoxReplaced && sw.HasPercent() {
+	if sw, _ := c.p.replacedSpecified(b, c.frame.Vertical()); b.Kind == BoxReplaced && (sw.HasPercent() || st.MaxWidth.HasPercent()) {
+		// A replaced box with a percentage width or maximum width is
+		// compressible: it contributes no least width (CSS Sizing 3 section
+		// 5.2.2).
 		mn = 0
 	}
 	if v, ok := c.limitSize(st.MaxWidth, 0, false, st, bp, b, true); ok {

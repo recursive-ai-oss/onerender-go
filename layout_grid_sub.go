@@ -758,6 +758,9 @@ func (g *gridRun) rowRoom(it *gItem) (float64, bool) {
 	if it.pos[gRow] < 0 || it.span[gRow] < 1 {
 		return 0, false
 	}
+	if g.rowsDone && g.link[gRow] == nil {
+		return g.areaSize(it, gRow), true
+	}
 	if l := g.link[gRow]; l != nil {
 		// A subgrid being measured inside the grid that owns its rows.
 		if l.ra != gRow || l.relRev || l.root == nil {
@@ -873,7 +876,7 @@ func (g *gridRun) definiteRows() (sizes []float64, base int, ok bool) {
 // fixedRows reports whether every row track has a fixed length, so that the
 // rows have their sizes whatever the height of the container is.
 func (g *gridRun) fixedRows() bool {
-	if len(g.ax[gRow].tracks) == 0 || g.link[gCol] == nil {
+	if len(g.ax[gRow].tracks) == 0 || g.link[gCol] == nil && g.lanes != nil {
 		// Only a subgrid has its rows measured ahead of the columns it
 		// shares with its parent.
 		return false
