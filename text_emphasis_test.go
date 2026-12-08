@@ -276,3 +276,60 @@ func TestEmphasisVerticalLineWidth(t *testing.T) {
 		}
 	}
 }
+
+// text-emphasis-position: auto puts the marks under the line in Chinese and
+// over it elsewhere (CSS Text Decoration 4 section 3.2).
+func TestEmphasisPositionAutoFollowsLanguage(t *testing.T) {
+	markSide := func(lang string) string {
+		p := newTestPage(t, `<style>body{margin:0;font:20px/2 "Liberation Sans"}div{text-emphasis:dot;text-emphasis-position:auto}</style><div lang="`+lang+`">ab</div>`, 300, 200)
+		var text, mark Rect
+		for _, it := range paintKinds(t, p) {
+			if it.Kind != ItemGlyphRun {
+				continue
+			}
+			if text.H == 0 || it.Rect.H > text.H {
+				if text.H != 0 {
+					mark = text
+				}
+				text = it.Rect
+			} else {
+				mark = it.Rect
+			}
+		}
+		if mark.H == 0 {
+			t.Fatalf("%s: no mark drawn", lang)
+		}
+		if mark.Y < text.Y {
+			return "over"
+		}
+		return "under"
+	}
+	if got := markSide("zh"); got != "under" {
+		t.Errorf("zh: marks %s the text, want under", got)
+	}
+	if got := markSide("zh-Hant"); got != "under" {
+		t.Errorf("zh-Hant: marks %s the text, want under", got)
+	}
+	if got := markSide("ja"); got != "over" {
+		t.Errorf("ja: marks %s the text, want over", got)
+	}
+}
+
+// The marks of a vertical line given as a string stand upright: each is
+// turned back about its own centre, which a mark set sideways with the line
+// is not (CSS Text Decoration 3 section 3.2).
+func TestEmphasisStringMarksUprightInVerticalLine(t *testing.T) {
+	turns := func(style string) int {
+		p := newTestPage(t, `<style>body{margin:0;font:20px/2 "Liberation Sans"}div{writing-mode:vertical-rl;`+style+`}</style><div>abc</div>`, 300, 300)
+		n := 0
+		for _, it := range paintKinds(t, p) {
+			if it.Kind == ItemPushTransform {
+				n++
+			}
+		}
+		return n
+	}
+	if plain, marked := turns(""), turns("text-emphasis-style:'V'"); marked-plain != 3 {
+		t.Errorf("turned-back marks: %d more transforms than without marks, want 3", marked-plain)
+	}
+}
