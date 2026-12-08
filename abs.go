@@ -54,7 +54,7 @@ func fragOffsetWithin(f, anchor *Fragment) (x, y float64) {
 // width are given, the inset on the end side is the one that gives way (CSS
 // 2.2 section 10.3.7).
 func (c *layoutCtx) placeAbs(pd pendingPos, cbFrag *Fragment, cb Rect, cbDir Direction) {
-	if a := pd.box.Style.anchor; a != nil && pd.ap == nil && a.active(pd.box.Style) && !c.frame.Vertical() && !pd.box.Style.WritingMode.Vertical() {
+	if a := pd.box.Style.anchor; a != nil && pd.ap == nil && a.active(pd.box.Style) {
 		c.placeAnchored(pd, cbFrag, cb, cbDir)
 		return
 	}
@@ -80,7 +80,7 @@ func (c *layoutCtx) placeAbsAt(pd pendingPos, cbFrag *Fragment, cb Rect, cbDir D
 	// to physical sides first.
 	var phys gridAbs
 	hasPhys := false
-	if gb := gridBoxOf(pd, cbFrag); gb != nil && gb.Style.WritingMode.Vertical() && !c.frame.Vertical() {
+	if gb := gridBoxOf(pd, cbFrag); gb != nil && gb.Style.WritingMode.Vertical() {
 		if pd.grid != nil {
 			phys, hasPhys = physGridAbs(*pd.grid, gb, pd.holder), true
 			pd.grid = &phys
@@ -173,7 +173,7 @@ func (c *layoutCtx) placeAbsAt(pd pendingPos, cbFrag *Fragment, cb Rect, cbDir D
 	alignAbsX, alignAbsY := false, false
 	selfX, selfY := st.Grid.JustifySelf, st.Grid.AlignSelf
 	xStartEnd, yStartEnd := rtl, false
-	if st.WritingMode.Vertical() && !c.frame.Vertical() {
+	if st.WritingMode.Vertical() {
 		// The inline axis of a vertical box runs down the page.
 		selfX, selfY = selfY, selfX
 		xStartEnd = st.WritingMode.flow() == flowVRL

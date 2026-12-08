@@ -53,6 +53,10 @@ type anchorPlace struct {
 	// containing block scrolls: content cannot scroll past its start edges,
 	// so only those are limits (0 both sides, 1 the low side, 2 the high side).
 	scrollX, scrollY uint8
+	// startHiX and startHiY say that the start side of the containing
+	// block's writing mode is the high side (right or bottom) on that axis:
+	// a box too big to fit falls back to start alignment there.
+	startHiX, startHiY bool
 	// cx and cy are the centre the box takes along an axis in anchor-center
 	// alignment.
 	cx, cy     float64
@@ -500,6 +504,11 @@ func (e *anchorEnv) prepare(o optSet, orig Rect) prepared {
 		}
 	}
 	ap.scrollX, ap.scrollY = e.scrollX, e.scrollY
+	inlineHi, blockHi := e.cbDir == DirectionRTL, e.cbMode == WritingModeVerticalRl
+	ap.startHiX, ap.startHiY = inlineHi, blockHi
+	if e.cbMode.Vertical() {
+		ap.startHiX, ap.startHiY = blockHi, inlineHi
+	}
 	d := e.defaultAnchor()
 	var dx0, dx1, dy0, dy1 float64
 	if d != nil {
@@ -653,8 +662,11 @@ func (ap *anchorPlace) finish(x, y float64, f *Fragment, ml, mr, mt, mb float64,
 	imcb := imcbOf(st, cb)
 	ap.zero = imcb.W < 0 || imcb.H < 0
 	ap.imcb = Rect{imcb.X, imcb.Y, math.Max(imcb.W, 0), math.Max(imcb.H, 0)}
-	fit := func(pos, size, lo, hi float64) float64 {
+	fit := func(pos, size, lo, hi float64, startHi bool) float64 {
 		if size > hi-lo {
+			if startHi {
+				return hi - size
+			}
 			return lo
 		}
 		return math.Min(math.Max(pos, lo), hi-size)
@@ -668,20 +680,20 @@ func (ap *anchorPlace) finish(x, y float64, f *Fragment, ml, mr, mt, mb float64,
 	}
 	// fitSide limits one side only: a scrolling containing block lets the
 	// box overflow towards the end of its scrollable area.
-	fitSide := func(pos, size, lo, hi float64, side uint8) float64 {
+	fitSide := func(pos, size, lo, hi float64, side uint8, startHi bool) float64 {
 		switch side {
 		case 1:
 			return math.Max(pos, lo)
 		case 2:
 			return math.Min(pos, hi-size)
 		}
-		return fit(pos, size, lo, hi)
+		return fit(pos, size, lo, hi, startHi)
 	}
 	if ap.clampX {
-		x = fitSide(x-ml, mw, ap.orig.X, ap.orig.X+ap.orig.W, ap.scrollX) + ml
+		x = fitSide(x-ml, mw, ap.orig.X, ap.orig.X+ap.orig.W, ap.scrollX, ap.startHiX) + ml
 	}
 	if ap.clampY {
-		y = fitSide(y-mt, mh, ap.orig.Y, ap.orig.Y+ap.orig.H, ap.scrollY) + mt
+		y = fitSide(y-mt, mh, ap.orig.Y, ap.orig.Y+ap.orig.H, ap.scrollY, ap.startHiY) + mt
 	}
 	ap.mbox = Rect{x - ml, y - mt, mw, mh}
 	return x, y
