@@ -31,7 +31,7 @@ func (r *renderer) outlineOf(f *onerender.FontFace, g uint16) *glyphOutline {
 	}
 	var p onefont.Path
 	o := &glyphOutline{}
-	if err := f.Face.Outline(onefont.GlyphID(g), &p); err == nil {
+	if err := f.OutlineFont().Outline(onefont.GlyphID(g), &p); err == nil {
 		o.segs = append(o.segs, p.Segments...)
 	}
 	r.glyphs[k] = o
@@ -68,6 +68,12 @@ func (r *renderer) drawRun(i int, it *onerender.Item) {
 		if bm != nil {
 			if bg := bm.glyph(r, g); bg != nil {
 				r.drawBitmapGlyph(bg, px, py, rd.Size, rd.SynthSlant)
+				continue
+			}
+		}
+		if rd.Blur == 0 && rd.Face != nil {
+			if layers := rd.Face.ColorLayers(g); layers != nil {
+				r.drawColorGlyph(rd, layers, px, py, s, it.Rect)
 				continue
 			}
 		}

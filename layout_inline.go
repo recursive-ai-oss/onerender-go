@@ -205,6 +205,11 @@ type inlineOut struct {
 	// padding along the line: its line is not a phantom line box (CSS 2.2
 	// section 8.3.1).
 	edges bool
+	// text is set when the lines hold text other than white space set in a
+	// font of size zero: such a line has no height from its font but still
+	// counts as content for margin collapsing; a line that is only short
+	// through its line-height still collapses.
+	text bool
 }
 
 // buildPara flattens the inline content of a block container into items and
@@ -1488,9 +1493,12 @@ func (c *layoutCtx) breakLines(b *Box, pa *para, in inlineIn, pf *para) inlineOu
 	}
 	out.height = y - in.y
 	for k := range real.atoms {
-		if a := &real.atoms[k]; (a.kind == aOpen || a.kind == aClose) && a.w != 0 {
+		a := &real.atoms[k]
+		if (a.kind == aOpen || a.kind == aClose) && a.w != 0 {
 			out.edges = true
-			break
+		}
+		if a.kind == aText && !a.allSpace && a.p != nil && a.p.size < 0.01 {
+			out.text = true
 		}
 	}
 	return out

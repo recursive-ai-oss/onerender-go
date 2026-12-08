@@ -511,6 +511,15 @@ type Style struct {
 	// FontCaps is font-variant-caps; FontNoSynthSmallCaps is
 	// font-synthesis-small-caps: none.
 	FontCaps FontCaps
+	// FontPalette is font-palette (inherited): "" or "normal", "light", "dark"
+	// or a dashed name of an @font-palette-values rule.
+	FontPalette string
+	// FontAlternates is font-variant-alternates as written (inherited); "" is
+	// normal. The names it uses resolve against the font's @font-feature-values.
+	FontAlternates string
+	// FontLangOverride is font-language-override (inherited): the OpenType
+	// language system tag as written; "" is normal.
+	FontLangOverride string
 	// Emph is text-emphasis and its longhands (all inherited).
 	Emph EmphasisSpec
 	// MathDepth and MathCompact are math-depth and math-style (both inherited).
@@ -558,6 +567,9 @@ type Style struct {
 	// none here.
 	TextAutospace        TextAutospace
 	FontNoSynthSmallCaps bool
+	// FontNoSynthPosition is font-synthesis-position: none, which forbids
+	// synthesised subscripts and superscripts (CSS Fonts 4 section 5.1).
+	FontNoSynthPosition bool
 	// FontFeatures is the OpenType feature list the font-kerning,
 	// font-variant-* and font-feature-settings properties give, in order;
 	// a later entry for a tag overrides an earlier one.
@@ -798,6 +810,8 @@ func (s *Style) InheritFrom(p *Style) {
 	s.FontOpticalNone, s.FontVariations, s.FontFeatures = p.FontOpticalNone, p.FontVariations, p.FontFeatures
 	s.FontSizeAdjust = p.FontSizeAdjust
 	s.FontCaps, s.FontNoSynthSmallCaps = p.FontCaps, p.FontNoSynthSmallCaps
+	s.FontNoSynthPosition = p.FontNoSynthPosition
+	s.FontPalette, s.FontAlternates, s.FontLangOverride = p.FontPalette, p.FontAlternates, p.FontLangOverride
 	s.TextSpacingTrim = p.TextSpacingTrim
 	s.HangingPunctuation = p.HangingPunctuation
 	s.Emph = p.Emph

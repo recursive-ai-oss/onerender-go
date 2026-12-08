@@ -688,7 +688,7 @@ func (q *painter) paintPopup() {
 		base := row.Y + (rowH-(met.ascent+met.descent))/2 + met.ascent
 		pen := row.X + 4
 		l.DrawGlyphRun(q.uid(o, partPopup, 1), GlyphRunSpec{
-			Face: run.Face, Size: run.Size, Origin: [2]float64{pen, base}, Color: col,
+			Face: p.runFace(run.Face, st), Size: run.Size, Origin: [2]float64{pen, base}, Color: col,
 			Glyphs: run.Glyphs, X: xs, Clusters: cl, Text: label,
 			Bounds: Rect{pen, base - met.ascent, w, met.ascent + met.descent},
 		})

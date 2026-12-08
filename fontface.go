@@ -15,7 +15,9 @@ type docFace struct {
 	srcs     []fontSrc
 	wMin     float64
 	wMax     float64
-	wSet     bool // the rule has a font-weight descriptor
+	wSet     bool // the rule has a font-weight descriptor other than auto
+	sSet     bool // likewise font-stretch
+	stSet    bool // likewise font-style
 	sMin     float64
 	sMax     float64
 	style    FontStyle
@@ -24,6 +26,7 @@ type docFace struct {
 	ranges   []uniRange
 	over     metricOverrides
 	features []FontFeature
+	vars     []FontVariation
 	display  string
 	state    uint8 // 0 not tried, 1 loaded, 2 failed
 	face     *FontFace
@@ -69,6 +72,7 @@ func (p *Page) collectFontFaces() {
 	// addSheet takes the @font-face rules of one sheet; base is the address
 	// the sheet's relative urls resolve against (empty for a style element,
 	// whose urls follow the document).
+	lo := layerOrder{}
 	addSheet := func(sh *onehtml.Stylesheet, base string) {
 		for r := range sh.Rules() {
 			if sel := r.Selector(); strings.HasPrefix(sel, "@counter-style ") && atRulesApply(r.AtRules(), env) {
@@ -92,6 +96,33 @@ func (p *Page) collectFontFaces() {
 					}
 					sig.WriteByte('\n')
 				}
+				continue
+			}
+			if sel := r.Selector(); strings.HasPrefix(sel, "@layer") {
+				for _, n := range layerNames(sel) {
+					lo.note(n)
+				}
+			}
+			if fs.addFeatureValues(r, env, lo) {
+				sig.WriteString(base + r.Selector() + strings.Join(r.AtRules(), "|"))
+				for d := range r.Declarations() {
+					sig.WriteString(d.Name + ":" + d.Value + ";")
+				}
+				sig.WriteByte('\n')
+				continue
+			}
+			if sel := r.Selector(); strings.HasPrefix(sel, "@font-palette-values ") && atRulesApply(r.AtRules(), env) {
+				if fs.pals == nil {
+					fs.pals = map[string]*palRule{}
+				}
+				if len(fs.pals) < 1024 {
+					parsePaletteRule(trimSpace(sel[len("@font-palette-values "):]), r, fs.pals)
+				}
+				sig.WriteString(base + sel)
+				for d := range r.Declarations() {
+					sig.WriteString(d.Name + ":" + d.Value + ";")
+				}
+				sig.WriteByte('\n')
 				continue
 			}
 			if full || r.Selector() != "@font-face" || !atRulesApply(r.AtRules(), env) {
@@ -177,29 +208,35 @@ func atRulesApply(rules []string, env css.Environment) bool {
 // an invalid value is ignored and takes its initial value.
 func parseFontFaceRule(r onehtml.Rule) (*docFace, bool) {
 	d := &docFace{wMin: 400, wMax: 400, sMin: 100, sMax: 100, style: FontStyleNormal, oMin: 14, oMax: 14, over: noOverrides}
-	haveSrc := false
+	haveSrc, haveFam := false, false
 	for decl := range r.Declarations() {
 		name, v := asciiLower(decl.Name), trimSpace(decl.Value)
 		switch name {
 		case "font-family":
 			if fam, ok := parseFaceFamily(v); ok {
-				d.family = asciiLower(fam)
+				d.family, haveFam = asciiLower(fam), true
 			}
 		case "src":
 			if s, ok := parseFaceSrc(v); ok {
 				d.srcs, haveSrc = s, true
 			}
 		case "font-weight":
-			if lo, hi, ok := parseWeightRange(v); ok {
+			if asciiLower(v) == "auto" {
+				d.wMin, d.wMax, d.wSet = 400, 400, false
+			} else if lo, hi, ok := parseWeightRange(v); ok {
 				d.wMin, d.wMax, d.wSet = lo, hi, true
 			}
 		case "font-style":
-			if st, lo, hi, ok := parseFaceStyle(v); ok {
-				d.style, d.oMin, d.oMax = st, lo, hi
+			if asciiLower(v) == "auto" {
+				d.style, d.stSet = FontStyleNormal, false
+			} else if st, lo, hi, ok := parseFaceStyle(v); ok {
+				d.style, d.oMin, d.oMax, d.stSet = st, lo, hi, true
 			}
 		case "font-stretch", "font-width":
-			if lo, hi, ok := parseStretchRange(v); ok {
-				d.sMin, d.sMax = lo, hi
+			if asciiLower(v) == "auto" {
+				d.sMin, d.sMax, d.sSet = 100, 100, false
+			} else if lo, hi, ok := parseStretchRange(v); ok {
+				d.sMin, d.sMax, d.sSet = lo, hi, true
 			}
 		case "unicode-range":
 			if rs, ok := parseUnicodeRange(v); ok {
@@ -209,6 +246,8 @@ func parseFontFaceRule(r onehtml.Rule) (*docFace, bool) {
 			d.display = asciiLower(v)
 		case "font-feature-settings":
 			d.features = parseFeatureSettings(v)
+		case "font-variation-settings":
+			d.vars = parseVariationSettings(v)
 		case "ascent-override":
 			d.over.ascent = parseOverride(v, d.over.ascent)
 		case "descent-override":
@@ -221,7 +260,9 @@ func parseFontFaceRule(r onehtml.Rule) (*docFace, bool) {
 			}
 		}
 	}
-	if d.family == "" || !haveSrc {
+	// An empty string is a family name like any other (CSS Fonts 4 section
+	// 4.1.1).
+	if !haveFam || !haveSrc {
 		return nil, false
 	}
 	return d, true
@@ -269,17 +310,33 @@ func (d *docFace) load(s *fontSet) *FontFace {
 		ff.style, ff.oMin, ff.oMax = d.style, d.oMin, d.oMax
 		ff.ranges, ff.over, ff.order = d.ranges, d.over, d.order
 		ff.features = d.features
+		ff.vars = d.vars
 		ff.insts = nil
 		ff.fallback, ff.webFont = false, true
-		if !d.wSet {
-			// Without a font-weight descriptor a variable font keeps its own
-			// weight range (observed in browsers), so a bold request sets the
-			// wght axis instead of being clamped to normal.
-			for _, ax := range ff.varAxes {
-				if ax.Tag.String() == "wght" {
-					ff.wMin, ff.wMax = float64(ax.Min), float64(ax.Max)
+		// A descriptor that is missing or auto takes its range from the
+		// font's own axes (CSS Fonts 4 section 4.4): a bold request sets the
+		// wght axis instead of being clamped to normal, a stretch request
+		// the wdth axis, and a slnt axis makes the face oblique over its
+		// angles (the axis runs opposite to the CSS angle) or an ital axis
+		// makes it italic.
+		for _, ax := range ff.varAxes {
+			switch ax.Tag.String() {
+			case "wght":
+				if !d.wSet {
+					ff.wMin, ff.wMax, ff.autoWeight = float64(ax.Min), float64(ax.Max), true
+				}
+			case "wdth":
+				if !d.sSet {
+					ff.sMin, ff.sMax = float64(ax.Min), float64(ax.Max)
+				}
+			case "slnt":
+				if !d.stSet {
+					ff.style, ff.oMin, ff.oMax = FontStyleOblique, float64(-ax.Max), float64(-ax.Min)
 				}
 			}
+		}
+		if !d.stSet && ff.style == FontStyleNormal && hasAxis(ff.varAxes, "ital") {
+			ff.style = FontStyleItalic
 		}
 		ff.sync()
 		d.face, d.state = &ff, 1

@@ -86,6 +86,12 @@ func (a FontSizeAdjust) key() string {
 // (with the face's size-adjust descriptor applied), or 0 when the face has no
 // such value. Measured values are cached on the face.
 func (ff *FontFace) aspect(metric FontSizeAdjustMetric) float64 {
+	return ff.aspectRaw(metric) * ff.over.sizeAdjust
+}
+
+// aspectRaw is aspect without the size-adjust descriptor, so that sizes
+// computed from it do not pick up rounding of a factor that cancels out.
+func (ff *FontFace) aspectRaw(metric FontSizeAdjustMetric) float64 {
 	if metric == FontSizeAdjustNone || int(metric) >= len(ff.aspects) {
 		return 0
 	}
@@ -119,18 +125,19 @@ func (ff *FontFace) measureAspect(metric FontSizeAdjustMetric) float64 {
 			units = float64(ff.Face.Advance(g))
 		}
 	case FontSizeAdjustIcWidth:
+		// A font without the water ideograph measures ic as 1em (CSS Values 4
+		// section 6.1.1).
+		units = em
 		if g := ff.Face.GlyphIndex(0x6C34); g != 0 {
 			units = float64(ff.Face.Advance(g))
 		}
 	case FontSizeAdjustIcHeight:
-		if ff.Face.GlyphIndex(0x6C34) != 0 {
-			units = em
-		}
+		units = em
 	}
 	if units <= 0 {
 		return 0
 	}
-	return units / em * ff.over.sizeAdjust
+	return units / em
 }
 
 // glyphTop returns the top of a character's outline in font units, or 0.
@@ -168,18 +175,20 @@ func (c *fontChain) sizeFor(ff *FontFace, size float64) float64 {
 	if want == 0 {
 		return 0
 	}
-	have := ff.aspect(a.Metric)
+	have := ff.aspectRaw(a.Metric)
 	if have == 0 {
 		return size
 	}
 	// Observed in browsers: the adjusted size is cut to 1/64 px, which
-	// decides rounding of ascent and descent at the boundary.
+	// decides rounding of ascent and descent at the boundary. The cut
+	// applies to the size the face is drawn at, size-adjust included; the
+	// descriptor itself cancels out, because font-size-adjust overrides it
+	// (CSS Fonts 5 section 2.2).
 	sa := ff.over.sizeAdjust
 	if sa <= 0 {
 		sa = 1
 	}
-	// The cut applies to the size the face is drawn at, size-adjust included.
-	return math.Floor(float64(size*want)/have*sa*64) / 64 / sa
+	return math.Floor(float64(size*want)/have*64) / 64 / sa
 }
 
 // drawSize is the size glyph outlines are drawn at for a run measured at
