@@ -275,3 +275,10 @@ func TestSafeCenterStaticPositionChecksContainingBlock(t *testing.T) {
 	p := newScriptPage(t, `<!doctype html><body style="margin:0"><div style="position:relative;width:200px"><div style="display:flex;flex-direction:column;height:50px;width:50px;margin-left:100px"><div id=a style="position:absolute;align-self:safe center;width:60px;height:40px"></div></div></div>`, 800, 600)
 	wantRect(t, p, "a", 95, 0, 60, 40)
 }
+
+// In a column container, justify-content: right is not on the left-right
+// axis and acts as start, like left.
+func TestJustifyRightInColumnActsAsStart(t *testing.T) {
+	p := flexPage(t, `<div style="display:flex;flex-direction:column;height:100px;justify-content:right"><div id=a style="height:10px"></div></div>`, 800)
+	wantRect(t, p, "a", 0, 0, 800, 10)
+}

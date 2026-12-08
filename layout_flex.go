@@ -1131,10 +1131,12 @@ func (fx *flexRun) resolveContentKind(a Alignment, free float64, n int, mainAxis
 		}
 	case AlignLeft, AlignRight:
 		if !fx.physicallyHorizontal(mainAxis) {
-			// Off the left-right axis left acts as start and right as end
-			// (CSS Box Alignment 3 section 6.1).
+			// Off the left-right axis left acts as start (CSS Box Alignment 3
+			// section 6.1). Along the container's inline axis, as in a row of a
+			// vertical writing mode, right acts as end; along its block axis
+			// as start too (observed behaviour).
 			k = fx.startToFlex(mainAxis)
-			if a.Kind == AlignRight {
+			if a.Kind == AlignRight && mainAxis == fx.ax.row {
 				k = flipFlexSide(k)
 			}
 		} else if (k == AlignLeft) == physicalLeftIsFlexStart {
@@ -1306,7 +1308,7 @@ func (fx *flexRun) selfKind(it *flexItem, free float64) AlignKind {
 	case AlignLeft, AlignRight:
 		if !fx.physicallyHorizontal(false) {
 			k = fx.startToFlex(false)
-			if a.Kind == AlignRight {
+			if a.Kind == AlignRight && !fx.ax.row {
 				k = flipFlexSide(k)
 			}
 		} else if (k == AlignLeft) == fx.leftIsFlexStart(false) {
