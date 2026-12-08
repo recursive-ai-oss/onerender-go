@@ -226,7 +226,7 @@ func (q *painter) paintBoxOp(op *paintOp) {
 	if len(f.Children) > 0 && f.Children[0].Kind == FragColumn {
 		q.paintColumnRules(f, op.x, op.y)
 	}
-	if f.Node != NoNode && q.p.tree.nodes[f.Node].pseudo == PseudoMarker {
+	if f.Node != NoNode && q.p.tree.nodes[f.Node].pseudo == PseudoMarker || f.parent != nil && f.parent.Box != nil && f.parent.Box.Anonymous && f.parent.Box.marker == f.Box {
 		q.paintMarkerShape(f, op.x, op.y)
 	}
 }

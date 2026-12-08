@@ -652,10 +652,20 @@ func (p *Page) buildChildren(a *Box) {
 	if p.lacksSummary(a.Node) {
 		// A details element without a summary child shows a default one
 		// (HTML Standard section 15.5.4).
-		st := anonStyle(a.Style, DisplayBlock)
-		tb := &Box{Kind: BoxText, Node: a.Node, Style: st, Text: "Details"}
+		st := anonStyle(a.Style, DisplayListItem)
+		st.ListStyleType = "disclosure-closed"
+		if p.hasAttr(a.Node, "open") {
+			st.ListStyleType = "disclosure-open"
+		}
+		tb := &Box{Kind: BoxText, Node: a.Node, Style: anonStyle(st, DisplayInline), Text: "Details"}
 		blk := &Box{Kind: BoxBlock, Anonymous: true, Style: st, Parent: a, Children: []*Box{tb}, built: true}
 		tb.Parent = blk
+		// Its marker comes from the same rules as the ::marker of a summary
+		// element, so the two cannot drift apart.
+		mst := anonStyle(st, DisplayInline)
+		if ms, outside, ok := p.markerStyle(blk, &node{style: mst}); ok && outside {
+			blk.marker = &Box{Kind: BoxBlock, Node: a.Node, Style: ms, Parent: blk, built: true}
+		}
 		out = append(out, blk)
 	}
 	stack[0].cur = t.nodes[a.Node].first

@@ -312,3 +312,24 @@ func TestDetailsWithoutSummaryPaintsDefaultSummary(t *testing.T) {
 		t.Errorf("a details element with no children painted %d glyph runs, want the one of its default summary", runs)
 	}
 }
+
+// The default summary shows the disclosure marker a summary element has, shut
+// for a closed details element and open for an open one.
+func TestDefaultSummaryPaintsDisclosureMarker(t *testing.T) {
+	for _, c := range []struct{ attr string }{{""}, {" open"}} {
+		p := newTestPage(t, `<body style="margin:0"><details`+c.attr+`>`, 400, 300)
+		l := &DisplayList{}
+		if err := p.Paint(l, PaintOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		paths := 0
+		for _, it := range l.Items() {
+			if it.Kind == ItemFillPath {
+				paths++
+			}
+		}
+		if paths != 1 {
+			t.Errorf("details%s: %d path items, want the one disclosure triangle", c.attr, paths)
+		}
+	}
+}

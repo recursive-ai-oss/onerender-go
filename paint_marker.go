@@ -16,9 +16,16 @@ import (
 // baseline, all in whole device pixels.
 func (q *painter) paintMarkerShape(f *Fragment, x, y float64) {
 	t := q.p.tree
-	owner, which := t.PseudoOf(f.Node)
-	if which != PseudoMarker || f.Node != t.PseudoNode(owner, PseudoMarker) || f.parent == nil {
+	if f.parent == nil {
 		return
+	}
+	// The default summary of a details element has no ::marker node: its
+	// marker box is the one its anonymous item holds.
+	if it := f.parent.Box; it == nil || !it.Anonymous || it.marker != f.Box {
+		owner, which := t.PseudoOf(f.Node)
+		if which != PseudoMarker || f.Node != t.PseudoNode(owner, PseudoMarker) {
+			return
+		}
 	}
 	item := f.parent
 	if item.Box == nil || len(f.Children) > 0 {
