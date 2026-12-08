@@ -115,3 +115,37 @@ func TestRubyBaseKeepsBlockChildren(t *testing.T) {
 		t.Errorf("block %v and the text after it %v: want the text below the block", d, c)
 	}
 }
+
+// The hyphen of a soft hyphen shows only where a line breaks, not at the end
+// of the last line (CSS Text 3 section 6.1).
+func TestSoftHyphenAtEndOfBlockIsNotPainted(t *testing.T) {
+	p := newTestPage(t, rubyTestCSS+`<div>abc&shy;</div><div style="width:50px">abcdef&shy;ghi</div>`, 600, 200)
+	l := NewDisplayList()
+	if err := p.Paint(l, PaintOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	shy := 0
+	for i := 0; i < l.Len(); i++ {
+		if l.Item(i).Kind == ItemGlyphRun && l.RunOf(i).Text == "\u00ad" {
+			shy++
+		}
+	}
+	if shy > 1 {
+		t.Errorf("%d soft hyphens painted, want at most the one at the break", shy)
+	}
+}
+
+// An annotation written straight in a base container hangs over its text
+// without growing the line (one pixel of overlap aside).
+func TestRubyImproperAnnotationDoesNotGrowLine(t *testing.T) {
+	h := func(body string) float64 {
+		p := newTestPage(t, `<!DOCTYPE html><style>ruby{font-size:40px} rbc{display:ruby-base-container}</style><div id=d>`+body+`</div>`, 600, 200)
+		return rectOf(t, p, "d").H
+	}
+	if a, b := h(`<ruby><rbc>B<rt>A</rt></rbc></ruby>`), h(`<ruby><rbc>B</rbc></ruby>`); a > b+2 {
+		t.Errorf("improper: height with the annotation %v, without %v", a, b)
+	}
+	if a, b := h(`<ruby>B<rt>A</rt></ruby>`), h(`<ruby>B</ruby>`); a <= b {
+		t.Errorf("a proper annotation: height %v with, %v without; want it to grow the line", a, b)
+	}
+}

@@ -2618,7 +2618,16 @@ func (c *layoutCtx) placeRubyColumn(f *Fragment) float64 {
 		cur -= f.Children[i].H
 		f.Children[i].absY = cur
 	}
-	if ho > 0 {
+	grows := true
+	for _, k := range f.Children[:nOver] {
+		// An annotation written straight in a base container sits in a ruby
+		// of its own inside that base, where it does not grow the line
+		// (observed in browsers).
+		if k.Box.rtImproper {
+			grows = false
+		}
+	}
+	if ho > 0 && grows {
 		// The line is grown by the annotation's em height, not its content
 		// area, when the font's content area is more than a pixel taller
 		// than the em (observed in browsers: 17px of growth for 20px
