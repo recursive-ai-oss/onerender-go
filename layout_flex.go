@@ -95,6 +95,10 @@ type flexIn struct {
 	cbH        float64 // the height percentages inside resolve against, when cbHDef
 	cbHDef     bool
 	dir        Direction
+	// linesIndef collects the lines as if the main size were indefinite while
+	// the items flex in the definite one: a main size that calc-size() works
+	// out from the content is not available when the lines are collected.
+	linesIndef bool
 }
 
 // flexOut is the result of laying out a flex container's content.
@@ -211,6 +215,12 @@ func (c *layoutCtx) layoutFlex(b *Box, in flexIn) flexOut {
 		}
 		fx.mainSize = clampSize(longest, in.minH, in.maxH)
 		fx.mainDef = true
+	} else if in.linesIndef {
+		limit := math.Inf(1)
+		if !math.IsInf(in.maxH, 1) {
+			limit = in.maxH
+		}
+		lines = fx.breakLines(items, limit)
 	} else {
 		lines = fx.breakLines(items, fx.mainSize)
 	}
@@ -456,7 +466,7 @@ func (fx *flexRun) flexLimits(it *flexItem, horizontal bool) (mn float64, minAut
 	if v, ok := lim(maxL, true); ok {
 		mx = v
 	}
-	if minL.Kind == LengthAuto {
+	if minL.Kind == LengthAuto || isCalcSizeAuto(minL) {
 		minAuto = true
 		return
 	}
@@ -464,6 +474,13 @@ func (fx *flexRun) flexLimits(it *flexItem, horizontal bool) (mn float64, minAut
 		mn = v
 	}
 	return
+}
+
+// isCalcSizeAuto reports whether l is a calc-size() whose basis is auto: as a
+// minimum it starts from the automatic minimum size (CSS Values 5 section
+// 10.1, CSS Flexbox 1 section 4.5).
+func isCalcSizeAuto(l Length) bool {
+	return l.Kind == LengthCalcSize && l.basis != nil && l.basis.Kind == LengthAuto
 }
 
 func isScrollContainer(st *Style) bool {
@@ -539,6 +556,11 @@ func (fx *flexRun) baseSize(it *flexItem) {
 	st := it.st
 	horizontalMain := fx.ax.row
 	minM, minAuto, maxM := fx.flexLimits(it, horizontalMain)
+	minLen := st.MinHeight
+	if horizontalMain {
+		minLen = st.MinWidth
+	}
+	minCalc := minAuto && isCalcSizeAuto(minLen)
 	it.maxM = maxM
 	var crossW float64
 	if !fx.ax.row {
@@ -643,7 +665,7 @@ func (fx *flexRun) baseSize(it *flexItem) {
 			} else if it.replaced {
 				_, h := c.replacedSize(it.box, &it.e, fx.in.contentW, fx.in.cbH, fx.in.cbHDef)
 				suggest = h
-			} else if it.sizeSet(fx.ax.row) && fl.Basis.Kind == LengthAuto && !fl.BasisContent {
+			} else if it.sizeSet(fx.ax.row) && fl.Basis.Kind == LengthAuto && !fl.BasisContent && !minCalc {
 				// The base size is the specified size and the automatic
 				// minimum is never above it, so the content height is only
 				// needed if the item is asked to shrink.
@@ -671,6 +693,17 @@ func (fx *flexRun) baseSize(it *flexItem) {
 				suggest = math.Min(suggest, it.specM)
 			}
 			minM = math.Min(suggest, maxM)
+		}
+		if minCalc && !isScrollContainer(st) {
+			size := minM
+			bp := it.e.bpH()
+			if !fx.ax.row {
+				bp = it.e.bpV()
+			}
+			if st.BoxSizing == BoxSizingBorder {
+				size += bp
+			}
+			minM = contentFromSpecified(minLen.calcSizeValue(size, fx.in.contentW), st, bp)
 		}
 	}
 	it.minM = flexFinite(math.Max(0, minM))

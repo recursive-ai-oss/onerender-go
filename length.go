@@ -29,6 +29,12 @@ const (
 	LengthFitContent
 	// LengthStretch is stretch (also -webkit-fill-available).
 	LengthStretch
+	// LengthCalcSize is calc-size(<basis>, <expression>) (CSS Values 5
+	// section 10.1): the expression is evaluated with the keyword size
+	// standing for the basis, which is a length-percentage, another
+	// calc-size() or one of the sizing keywords; any (no basis) is a nil
+	// basis.
+	LengthCalcSize
 )
 
 // Length is a computed length-percentage or sizing keyword. The zero value
@@ -44,6 +50,7 @@ type Length struct {
 	Px, Pct float64
 	HasArg  bool
 	expr    *calcNode
+	basis   *Length // LengthCalcSize: what size stands for; nil for any
 }
 
 // PxLength returns an absolute length.
@@ -57,6 +64,12 @@ func (l Length) IsAuto() bool { return l.Kind == LengthAuto }
 
 // HasPercent reports whether resolving l needs a percentage basis.
 func (l Length) HasPercent() bool {
+	if l.Kind == LengthCalcSize {
+		return l.expr.usesPercent() || l.basis != nil && l.basis.HasPercent()
+	}
+	if l.Kind == LengthFitContent {
+		return l.HasArg && (l.Pct != 0 || l.expr != nil && l.expr.usesPercent())
+	}
 	return l.Kind == LengthPercent || (l.Kind == LengthCalc && (l.Pct != 0 || l.expr != nil && l.expr.usesPercent()))
 }
 
@@ -73,7 +86,11 @@ func (l Length) Resolve(basis float64) float64 {
 		return l.Px
 	case LengthPercent:
 		return float64(l.Pct*basis) / 100
-	case LengthCalc:
+	case LengthCalc, LengthFitContent:
+		// fit-content(<length-percentage>) resolves its argument.
+		if l.Kind == LengthFitContent && !l.HasArg {
+			return 0
+		}
 		if l.expr != nil {
 			return l.expr.eval(basis)
 		}
@@ -111,33 +128,39 @@ func (n *calcNode) usesPercent() bool {
 	return false
 }
 
-func (n *calcNode) eval(basis float64) float64 {
+func (n *calcNode) eval(basis float64) float64 { return n.evalS(basis, 0) }
+
+// evalS evaluates the expression with size standing for the basis of a
+// calc-size() (zero elsewhere).
+func (n *calcNode) evalS(basis, size float64) float64 {
 	switch n.op {
 	case 'n':
 		return n.px + float64(n.pct*basis)/100
+	case 'S':
+		return size
 	case '+':
-		return n.a.eval(basis) + n.b.eval(basis)
+		return n.a.evalS(basis, size) + n.b.evalS(basis, size)
 	case '-':
-		return n.a.eval(basis) - n.b.eval(basis)
+		return n.a.evalS(basis, size) - n.b.evalS(basis, size)
 	case '*':
-		return float64(n.a.eval(basis) * n.b.eval(basis))
+		return float64(n.a.evalS(basis, size) * n.b.evalS(basis, size))
 	case '/':
-		d := n.b.eval(basis)
+		d := n.b.evalS(basis, size)
 		if d == 0 {
 			return 0
 		}
-		return n.a.eval(basis) / d
+		return n.a.evalS(basis, size) / d
 	case 'm', 'M':
 		var r float64
 		for i, e := range n.list {
-			v := e.eval(basis)
+			v := e.evalS(basis, size)
 			if i == 0 || (n.op == 'm' && v < r) || (n.op == 'M' && v > r) {
 				r = v
 			}
 		}
 		return r
 	case 'c':
-		lo, v, hi := n.list[0].eval(basis), n.list[1].eval(basis), n.list[2].eval(basis)
+		lo, v, hi := n.list[0].evalS(basis, size), n.list[1].evalS(basis, size), n.list[2].evalS(basis, size)
 		return math.Max(lo, math.Min(v, hi))
 	}
 	return 0
@@ -212,6 +235,9 @@ func ParseLength(s string) (Length, bool) {
 		return Length{Kind: LengthFitContent}, true
 	case "stretch", "-webkit-fill-available":
 		return Length{Kind: LengthStretch}, true
+	}
+	if len(s) > 10 && s[:10] == "calc-size(" && s[len(s)-1] == ')' {
+		return parseCalcSize(s[10 : len(s)-1])
 	}
 	if len(s) > 12 && s[:12] == "fit-content(" && s[len(s)-1] == ')' {
 		a, ok := ParseLength(s[12 : len(s)-1])
@@ -288,8 +314,9 @@ func lengthFromNode(n *calcNode) Length {
 
 // calcParser reads a bare dimension or a math function.
 type calcParser struct {
-	s string
-	i int
+	s         string
+	i         int
+	allowSize bool // the keyword size is a value (inside calc-size())
 }
 
 func (p *calcParser) skip() {
@@ -374,6 +401,11 @@ func (p *calcParser) parseAtom(depth int) (*calcNode, bool) {
 		name := p.s[p.i:j]
 		if j >= len(p.s) || p.s[j] != '(' {
 			switch name {
+			case "size":
+				if p.allowSize {
+					p.i = j
+					return &calcNode{op: 'S'}, true
+				}
 			case "pi":
 				p.i = j
 				return &calcNode{op: 'n', px: math.Pi, isNum: true}, true
@@ -478,4 +510,38 @@ func trimSpace(s string) string {
 		j--
 	}
 	return s[i:j]
+}
+
+// parseCalcSize reads the inside of calc-size(): a basis, a comma and an
+// expression over size.
+func parseCalcSize(in string) (Length, bool) {
+	args := splitTopCommas(in)
+	if len(args) != 2 {
+		return Length{}, false
+	}
+	var basis *Length
+	switch b := trimSpace(args[0]); b {
+	case "any":
+	default:
+		l, ok := ParseLength(b)
+		if !ok || l.Kind == LengthNone {
+			return Length{}, false
+		}
+		basis = &l
+	}
+	p := calcParser{s: args[1], allowSize: true}
+	n, ok := p.parseTop()
+	if !ok {
+		return Length{}, false
+	}
+	return Length{Kind: LengthCalcSize, expr: n, basis: basis}, true
+}
+
+// sizeFor evaluates a calc-size() length given the basis size in px (ignored
+// for any) and the percentage basis.
+func (l Length) calcSizeValue(size, pctBasis float64) float64 {
+	if l.expr == nil {
+		return 0
+	}
+	return l.expr.evalS(pctBasis, size)
 }

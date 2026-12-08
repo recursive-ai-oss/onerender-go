@@ -734,6 +734,9 @@ func eqLength(a, b *Length) bool {
 	if a.expr != b.expr && (a.expr == nil || b.expr == nil || !eqcalcNode(a.expr, b.expr)) {
 		return false
 	}
+	if a.basis != b.basis && (a.basis == nil || b.basis == nil || !eqLength(a.basis, b.basis)) {
+		return false
+	}
 	return true
 }
 

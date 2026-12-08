@@ -1148,7 +1148,11 @@ func (c *layoutCtx) gridIntrinsic(b *Box) (min, max float64) {
 	// min-width: min-content) measures the box itself, so it cannot bound
 	// the measurement.
 	selfRef := func(l Length) bool {
-		return l.Kind == LengthMinContent || l.Kind == LengthMaxContent || l.Kind == LengthFitContent
+		if l.Kind == LengthCalcSize && l.basis != nil {
+			// calc-size() over a content size is as cyclic as the keyword.
+			return selfRefKind(l.basis.Kind)
+		}
+		return selfRefKind(l.Kind)
 	}
 	if !selfRef(st.MaxWidth) {
 		if v, ok := c.limitSize(st.MaxWidth, 0, false, st, e.bpH(), b, true); ok {
@@ -1263,4 +1267,8 @@ func selfStartIsEnd(frame WritingMode, st *Style, a int) bool {
 		ca = 1 - a
 	}
 	return axisForward(cm, st.Direction, ca) != axisForward(frame, DirectionLTR, a)
+}
+
+func selfRefKind(k LengthKind) bool {
+	return k == LengthMinContent || k == LengthMaxContent || k == LengthFitContent
 }

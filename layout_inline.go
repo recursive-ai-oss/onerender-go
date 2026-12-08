@@ -331,9 +331,18 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 		case ch.Kind == BoxText:
 			st := styleOf(ch.Style)
 			pl0, ps0 := prevLetter, prevSpace
-			txt := applyTransform(ch.Text, st, &prevLetter)
 			start := len(pa.ps)
-			pa.ps = collapseText(pa.ps, txt, st.Collapse, &prevSpace)
+			if st.TextFullWidth {
+				// full-width acts on the text white space processing leaves, so
+				// spaces that collapse away never become ideographic spaces (CSS
+				// Text 3 section 2.1).
+				pa.ps = collapseText(pa.ps, ch.Text, st.Collapse, &prevSpace)
+				txt := applyTransform(string(pa.ps[start:]), st, &prevLetter)
+				pa.ps = append(pa.ps[:start], txt...)
+			} else {
+				txt := applyTransform(ch.Text, st, &prevLetter)
+				pa.ps = collapseText(pa.ps, txt, st.Collapse, &prevSpace)
+			}
 			if len(pa.ps) > start {
 				coll := st.Collapse == WhiteSpaceCollapseCollapse || st.Collapse == WhiteSpaceCollapsePreserveBreaks
 				if letterPending {
@@ -349,6 +358,9 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 			start := len(pa.ps)
 			pa.ps = append(pa.ps, '\n')
 			prevSpace = true
+			// A forced break ends the word before it for capitalize (CSS Text 3
+			// section 2.1).
+			prevLetter = false
 			letterPending = false
 			pa.items = append(pa.items, item{kind: itBreak, box: ch, st: styleOf(ch.Style), s: start, e: len(pa.ps), parent: parentItem()})
 		case ch.Kind == BoxInline || emptyRubyBox(ch):

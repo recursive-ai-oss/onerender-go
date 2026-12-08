@@ -170,9 +170,15 @@ type Page struct {
 	keyBuf    []byte
 	styleOpts []onehtml.StyleOption
 
-	nodeFrags        [][]fragRect
-	indexed          bool // nodeFrags describes the current fragment tree
-	laidOut          bool
+	nodeFrags [][]fragRect
+	indexed   bool // nodeFrags describes the current fragment tree
+	laidOut   bool
+	// cqSeen is set once the page has a query container (container-type size
+	// or inline-size); cqSnap holds the container sizes the cascade was last
+	// given, so a cascade run again under the same layout keeps them.
+	cqSeen           bool
+	inLayout         bool
+	cqSnap           onehtml.ContainerSizer
 	scrollGroups     []NodeID // live ::scroll-marker-group nodes, see scrollmarker.go
 	scrollX, scrollY float64  // the viewport offsets, also in scrolls
 	scrolls          [][2]float64
@@ -258,6 +264,9 @@ func (p *Page) styleContext() onehtml.StyleContext {
 		ctx.DevicePixelRatio = printResolution
 	}
 	p.styleInteraction(&ctx)
+	if p.cqSnap != nil {
+		ctx.Containers = p.cqSnap
+	}
 	return ctx
 }
 
@@ -292,6 +301,24 @@ func (p *Page) Layout() { _ = p.layout(context.Background()) }
 func (p *Page) LayoutContext(ctx context.Context) error { return p.layout(ctx) }
 
 func (p *Page) layout(ctx context.Context) error {
+	if p.inLayout {
+		return nil
+	}
+	p.inLayout = true
+	defer func() { p.inLayout = false }()
+	for pass := 0; ; pass++ {
+		if err := p.layoutPass(ctx); err != nil {
+			return err
+		}
+		if pass >= maxContainerPasses || !p.settleContainers() {
+			return nil
+		}
+	}
+}
+
+// layoutPass lays the page out once under the container sizes the cascade
+// currently holds.
+func (p *Page) layoutPass(ctx context.Context) error {
 	if ctx != nil {
 		if err := ctx.Err(); err != nil {
 			return err
