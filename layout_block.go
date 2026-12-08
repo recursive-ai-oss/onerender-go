@@ -1296,9 +1296,11 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 			lastBase += centerDY
 		}
 	}
-	if centerDY == 0 && !through && !b.rubyCol && c.p.control(b.Node) == nil {
+	if centerDY == 0 && !through && !b.rubyCol && c.inCols == 0 && c.p.control(b.Node) == nil {
 		// align-content places the in-flow content of a block container in
 		// the free space of its block size (CSS Box Alignment 3 section 5).
+		// Inside columns the content is left unaligned: how alignment splits
+		// across fragments is undefined (section 5.3).
 		if al := st.Flex.AlignContent; blockAlignContentApplies(st, al) {
 			used := cursor + strut.sum() - contentTop
 			if inlineMode {
