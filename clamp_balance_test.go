@@ -61,7 +61,15 @@ func TestScrollNegativeEndMarginNoOverflow(t *testing.T) {
 // A box that is visibility: hidden draws no scrollbars, but its visible
 // content still shows.
 func TestHiddenScrollerDrawsNoScrollbars(t *testing.T) {
-	_, l := paintPage(t, `<body style="margin:0"><div style="overflow:scroll;width:100px;height:100px;visibility:hidden"><div style="width:1000px;height:1000px;background:green;visibility:visible"></div></div>`)
+	p := NewPage(Options{Width: 400, Height: 300, Fonts: loadTestFonts(t), Scrollbars: ScrollbarsClassic})
+	if err := p.LoadDocument(parseHTML(t, `<body style="margin:0"><div style="overflow:scroll;width:100px;height:100px;visibility:hidden"><div style="width:1000px;height:1000px;background:green;visibility:visible"></div></div>`)); err != nil {
+		t.Fatal(err)
+	}
+	p.Layout()
+	l := NewDisplayList()
+	if err := p.Paint(l, PaintOptions{}); err != nil {
+		t.Fatal(err)
+	}
 	var rects int
 	for i := 0; i < l.Len(); i++ {
 		if l.Item(i).Kind == ItemFillRect {
