@@ -491,7 +491,13 @@ func (g *gridRun) lanesStack(w float64, hDef bool, h float64) float64 {
 	} else if s == gCol {
 		size = w
 	}
-	shift := g.lanesContentShift(size - extent)
+	// Tracks are sized in whole 1/64 px units, rounded up, so the free space
+	// is what is left after the extent rounded up.
+	free := size - extent
+	if free > 0 && !L.frev {
+		free = math.Max(size-ceil64(extent), 0)
+	}
+	shift := g.lanesContentShift(free)
 	L.shift = shift
 	// The alignment container of an item is its margin box plus the gap
 	// that follows it in its tracks: up to the next item there, or to the end
