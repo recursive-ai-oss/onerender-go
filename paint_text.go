@@ -270,6 +270,17 @@ func decoFontSize(b *Box) float64 {
 	return b.Style.FontSize
 }
 
+// decoFontSizeFor is the font size the decoration of box d follows for the
+// text of box b: the decorating box's own, so that the line is uniform across
+// the descendants that set other sizes (CSS Text Decoration 3 section 2.2).
+// The text of an initial letter keeps the size it is given.
+func decoFontSizeFor(b, d *Box) float64 {
+	if b.decoSize > 0 || d == nil {
+		return decoFontSize(b)
+	}
+	return decoFontSize(d)
+}
+
 // decoShift is how far the baseline of the text of f lies below the baseline
 // of the box d belongs to: the baseline of its line when that box is a block
 // container, its own when it is an inline box. A decoration is drawn along
@@ -310,7 +321,7 @@ func (q *painter) paintDecoLines(owner NodeID, d decoRef, op *paintOp, base floa
 		// text-decoration-thickness: auto (CSS Text Decoration 3 section 2.2)
 		// is left to the UA; observed in browsers, it is a tenth of the font
 		// size cut to whole device pixels, and one pixel at least.
-		thick = math.Floor(decoFontSize(op.f.Box)/10*q.dpr) / q.dpr
+		thick = math.Floor(decoFontSizeFor(op.f.Box, d.box)/10*q.dpr) / q.dpr
 	} else {
 		thick = math.Round(thick*q.dpr) / q.dpr
 	}
@@ -374,7 +385,7 @@ func (q *painter) paintDecoLines(owner NodeID, d decoRef, op *paintOp, base floa
 				line(1, math.Floor(lbase)+met.descent+thick/2)
 			} else {
 				// observed in browsers: the underline sits about size/14 below the baseline
-				line(1, math.Floor(lbase)+math.Round(decoFontSize(op.f.Box)/14))
+				line(1, math.Floor(lbase)+math.Round(decoFontSizeFor(op.f.Box, d.box)/14))
 			}
 		}
 		if s.Lines&DecoOverline != 0 {
@@ -580,7 +591,8 @@ func (q *painter) paintLineBG(op *paintOp) {
 func (q *painter) decoInset(op *paintOp, d decoRef, x0, w, thick float64) (lo, hi float64) {
 	lo, hi = x0, x0+w
 	s := d.spec
-	if d.box == nil || !s.InsetAuto && s.InsetStart == 0 && s.InsetEnd == 0 && s.InsetStartPct == 0 && s.InsetEndPct == 0 {
+	inset := s.InsetAuto || s.InsetStart != 0 || s.InsetEnd != 0 || s.InsetStartPct != 0 || s.InsetEndPct != 0
+	if d.box == nil || !inset {
 		return
 	}
 	if op.f.Box != nil && op.f.Box.Style.WritingMode.Vertical() || d.box.Style.WritingMode.Vertical() {

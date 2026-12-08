@@ -1764,21 +1764,17 @@ func parsePaintStyle(st *Style, get func(string) string, getPx func(string) stri
 			d.Style = BorderSolid
 		}
 		d.Color = parseColor(get("text-decoration-color"))
+		// Percentages, also inside calc(), are of the font size (CSS Text
+		// Decoration 4 sections 2.3 and 3.3).
 		if t := get("text-decoration-thickness"); t != "" && t != "auto" && t != "from-font" {
-			if v, ok := parsePxCalc(getPx("text-decoration-thickness")); ok {
+			if v, ok := decoLength(getPx("text-decoration-thickness"), st.FontSize); ok {
 				d.Thickness = v
 			}
 		}
 		d.Offset = math.NaN()
 		if o := get("text-underline-offset"); o != "" && o != "auto" {
-			if v, ok := parsePxCalc(getPx("text-underline-offset")); ok {
+			if v, ok := decoLength(getPx("text-underline-offset"), st.FontSize); ok {
 				d.Offset = v
-			} else if n := len(o); n > 1 && o[n-1] == '%' {
-				// A percentage is of the font size (CSS Text Decoration 4
-				// section 3.3).
-				if f, err := strconv.ParseFloat(o[:n-1], 64); err == nil {
-					d.Offset = float64(f*st.FontSize) / 100
-				}
 			}
 		}
 		d.Under = hasWord(get("text-underline-position"), "under")
@@ -1948,6 +1944,18 @@ func parseSkipInk(v string) SkipInk {
 		return SkipInkAll
 	}
 	return SkipInkAuto
+}
+
+// decoLength reads a length, a percentage or a calc() of both, resolving a
+// percentage against basis.
+func decoLength(s string, basis float64) (float64, bool) {
+	if v, ok := parsePxCalc(s); ok {
+		return v, true
+	}
+	if l, ok := ParseLength(trimSpace(s)); ok && l.IsLengthPercentage() {
+		return l.Resolve(basis), true
+	}
+	return 0, false
 }
 
 // parseDecoInset reads text-decoration-inset: one or two lengths or

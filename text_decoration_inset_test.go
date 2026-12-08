@@ -74,3 +74,47 @@ func TestDecorationInsetSkipsLineBreak(t *testing.T) {
 		t.Errorf("last piece %v, want it extended only at its end from %v", inset[last], base[last])
 	}
 }
+
+// Percentages in text-decoration-thickness and text-underline-offset, also
+// inside calc(), are of the font size (CSS Text Decoration 4 sections 2.3
+// and 3.3).
+func TestDecorationLengthPercentages(t *testing.T) {
+	const sty = `<style>body{margin:0;font:20px/1 "Liberation Serif"}u{text-decoration-skip-ink:none;%s}</style><div><u>brown</u></div>`
+	fill := func(css string) Rect {
+		p := newTestPage(t, fmt.Sprintf(sty, css), 600, 200)
+		for _, it := range paintKinds(t, p) {
+			if it.Kind == ItemFillRect && it.Rect.H < 12 && it.Rect.W > 1 {
+				return it.Rect
+			}
+		}
+		t.Fatalf("%s: no underline", css)
+		return Rect{}
+	}
+	if a, b := fill("text-decoration-thickness:50%"), fill("text-decoration-thickness:10px"); a.H != b.H {
+		t.Errorf("thickness 50%% is %v high, want the %v of 10px", a.H, b.H)
+	}
+	if a, b := fill("text-underline-offset:calc(50% + 1px)"), fill("text-underline-offset:11px"); a.Y != b.Y {
+		t.Errorf("offset calc(50%% + 1px) at %v, want %v of 11px", a.Y, b.Y)
+	}
+}
+
+// The underline of a decorating box has one thickness and position along the
+// whole line, whatever sizes the text inside it has (CSS Text Decoration 3
+// section 2.2).
+func TestDecorationUniformAcrossFontSizes(t *testing.T) {
+	p := newTestPage(t, `<style>body{margin:0;font:40px/1 "Liberation Serif"}u{text-decoration-skip-ink:none}small{font-size:10px}</style><div><u>aa<small>bb</small>cc</u></div>`, 600, 200)
+	var hs, ys []float64
+	for _, it := range paintKinds(t, p) {
+		if it.Kind == ItemFillRect && it.Rect.H < 12 && it.Rect.W > 1 {
+			hs, ys = append(hs, it.Rect.H), append(ys, it.Rect.Y)
+		}
+	}
+	if len(hs) < 3 {
+		t.Fatalf("%d underline pieces, want 3", len(hs))
+	}
+	for i := range hs {
+		if hs[i] != hs[0] || ys[i] != ys[0] {
+			t.Fatalf("pieces %v high at %v: want one thickness and position", hs, ys)
+		}
+	}
+}
