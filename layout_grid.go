@@ -907,7 +907,14 @@ func (g *gridRun) alignInlineBaselines() {
 			if !ok {
 				continue
 			}
-			x, _, aw, _ := g.areaRect(it)
+			var x, aw float64
+			if g.lanes != nil {
+				lo, hi := laneExtent(g.ax[gCol].tracks, it.pos[gCol], it.span[gCol])
+				x = unit64(lo)
+				aw = unit64(hi) - x
+			} else {
+				x, _, aw, _ = g.areaRect(it)
+			}
 			if pass == 0 {
 				it.frag.absX = x + ext[k]
 			} else {

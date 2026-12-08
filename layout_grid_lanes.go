@@ -722,6 +722,7 @@ func (c *layoutCtx) layoutLanes(g *gridRun, in gridIn) gridOut {
 		g.lanesReverseTracks(in.contentW)
 		g.imposeSubs(gCol)
 		ext := g.lanesStack(in.contentW, in.hDef, in.h)
+		g.alignInlineBaselines()
 		height = clampSize(ext, in.minH, in.maxH)
 		if in.hDef {
 			height = in.h
