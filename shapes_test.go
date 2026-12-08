@@ -189,3 +189,21 @@ func TestScalePxLengths(t *testing.T) {
 		}
 	}
 }
+
+func TestShapeOutsideLineWithFloatInsideInlineWrapper(t *testing.T) {
+	// A float inside an inline box is placed while its line is being filled,
+	// yet the line is still fitted to the shape over its own height, so the
+	// boxes start where they do when the float is a direct child
+	// (CSS Shapes 1 section 6.1).
+	html := func(float string) string {
+		return `<style>body{margin:8px;width:200px;line-height:0}.shape{float:left;shape-outside:margin-box;border-top-right-radius:50%;box-sizing:content-box;height:20px;width:20px;padding:20px;border:20px solid lightgreen;margin:10px}.box{display:inline-block;width:60px;background:blue}</style><body>` +
+			float + `<div id=b0 class=box style="height:12px"></div> <div id=b1 class=box style="height:12px"></div>`
+	}
+	plain := newTestPage(t, html(`<div class=shape></div>`), 800, 600)
+	wrapped := newTestPage(t, html(`<span style="unicode-bidi:bidi-override"><div class=shape></div></span>`), 800, 600)
+	for _, id := range []string{"b0", "b1"} {
+		if a, b := rectOf(t, plain, id), rectOf(t, wrapped, id); a != b {
+			t.Errorf("%s: %v beside a wrapped float, want %v", id, b, a)
+		}
+	}
+}
