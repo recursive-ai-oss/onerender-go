@@ -93,6 +93,10 @@ type room struct {
 	// over says the room is overflow of a box with a block size of its own: a
 	// cut falls in it only where no room of the flow does.
 	over bool
+	// auto says the box the room is in has no block size of its own: a break
+	// beside an unbreakable box makes it grow, so the room is no place to cut
+	// there. A box with a set block size carries on across the break instead.
+	auto bool
 }
 
 // Fragmenter holds the break points of one strip.
@@ -121,7 +125,10 @@ type Fragmenter struct {
 	parSkip map[*Box]bool
 	// flowEnd is where the in-flow content of the strip ends, floats left out.
 	flowEnd float64
-	par     []floatSpan
+	// clearTops are the strip offsets of the boxes that clear floats, with
+	// the sides they clear.
+	clearTops []clearAt
+	par       []floatSpan
 
 	// groups holds the top offsets of the lines of each block that has
 	// break points between its lines.
@@ -463,7 +470,7 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 			// The lines of this container were cut apart already: the strip
 			// may be cut anywhere inside it, at the ends of its columns.
 			if f.H > 0 && !cur.abs {
-				fr.rooms = append(fr.rooms, room{y0, y0 + f.H, cur.avoid, false, false})
+				fr.rooms = append(fr.rooms, room{y0, y0 + f.H, cur.avoid, false, false, false})
 			}
 			continue
 		}
@@ -707,7 +714,7 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 				// container are not dropped at a break: what the page has no
 				// room for starts the next one (CSS Flexbox 1 section 12;
 				// observed in browsers).
-				fr.rooms = append(fr.rooms, room{p.End, p.Start, cur.avoid, false, false})
+				fr.rooms = append(fr.rooms, room{p.End, p.Start, cur.avoid, false, false, false})
 			}
 		}
 		// Room below the last child (class C) and empty boxes.
@@ -721,7 +728,7 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 				lo, hi = lo+bt, hi-bb
 			}
 			if hi > lo {
-				fr.rooms = append(fr.rooms, room{lo, hi, cur.avoid, false, hi > cur.end+fragEps})
+				fr.rooms = append(fr.rooms, room{lo, hi, cur.avoid, false, hi > cur.end+fragEps, f.Box.Style.Height.Kind == LengthAuto})
 			}
 		} else {
 			bottom := math.Inf(-1)
@@ -760,7 +767,7 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 					}
 				}
 				if hi > y0+bottom {
-					fr.rooms = append(fr.rooms, room{y0 + bottom, hi, cur.avoid, false, false})
+					fr.rooms = append(fr.rooms, room{y0 + bottom, hi, cur.avoid, false, false, false})
 				}
 			}
 		}
@@ -773,7 +780,7 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 				top = math.Min(top, c.Y-math.Max(0, boxMargin(c, f.W, EdgeTop)))
 			}
 			if lo := y0 + f.padT; y0+top > lo+fragEps {
-				fr.rooms = append(fr.rooms, room{lo, y0 + top, cur.avoid, true, false})
+				fr.rooms = append(fr.rooms, room{lo, y0 + top, cur.avoid, true, false, false})
 			}
 		}
 		lineAvoid := rowLineAvoid(f, blocks, kind)
@@ -1632,10 +1639,19 @@ func (fr *Fragmenter) cutTallFloat(cut Cut, next float64, done bool, start, h fl
 	return cut, next, done
 }
 
+// clearAt is a box that clears floats, at a strip offset.
+type clearAt struct {
+	top   float64
+	clear Clear
+}
+
 // floatSpan is the strip extent of one float.
 type floatSpan struct {
 	top, bottom, margin float64
 	box                 *Box
+	// held says a box around the float reaches below it, so the float is part
+	// of what that box contains.
+	held bool
 }
 
 // pushFloat moves the cut up to the first float that starts inside the
@@ -1678,8 +1694,12 @@ func (fr *Fragmenter) collectFloats(root *Fragment, maxDepth int) {
 		f     *Fragment
 		top   float64
 		depth int
+		// reach is the lowest bottom edge among the boxes between the strip
+		// and f, f included unless it is the strip: a box that reaches below a
+		// float it holds is a formatting context root that contains the float.
+		reach float64
 	}
-	stack := []item{{root, 0, 0}}
+	stack := []item{{root, 0, 0, math.Inf(-1)}}
 	budget := 1 << 20
 	for len(stack) > 0 && budget > 0 {
 		it := stack[len(stack)-1]
@@ -1687,9 +1707,12 @@ func (fr *Fragmenter) collectFloats(root *Fragment, maxDepth int) {
 		for _, c := range it.f.Children {
 			budget--
 			ct := it.top + c.Y
+			if c.Kind == FragBox && c.Box != nil && c.Box.Style.Clear != ClearNone {
+				fr.clearTops = append(fr.clearTops, clearAt{ct, c.Box.Style.Clear})
+			}
 			if c.Kind == FragBox && c.Box != nil && c.Box.Style.Float != FloatNone && c.Box.Style.Position != PositionAbsolute && c.H > 0 {
 				if fr.parSkip[c.Box] {
-					fr.par = append(fr.par, floatSpan{ct, ct + c.H, ct + c.H, c.Box})
+					fr.par = append(fr.par, floatSpan{ct, ct + c.H, ct + c.H, c.Box, it.reach >= ct+c.H-fragEps})
 					continue
 				}
 				if fr.kind == FragmentColumns && (isMonolithicIn(c, fr.kind) || isAvoidInside(c, fr.kind)) {
@@ -1702,11 +1725,15 @@ func (fr *Fragmenter) collectFloats(root *Fragment, maxDepth int) {
 					// lines do not break.
 					fr.unbreakable = math.Max(fr.unbreakable, tallestLine(c, maxDepth))
 				}
-				fr.floats = append(fr.floats, floatSpan{ct, ct + c.H, ct + c.H + math.Max(0, c.Box.Style.Margin[EdgeBottom].Resolve(it.f.W)), c.Box})
+				fr.floats = append(fr.floats, floatSpan{ct, ct + c.H, ct + c.H + math.Max(0, c.Box.Style.Margin[EdgeBottom].Resolve(it.f.W)), c.Box, it.reach >= ct+c.H-fragEps})
 				continue
 			}
 			if it.depth < maxDepth && len(c.Children) > 0 {
-				stack = append(stack, item{c, ct, it.depth + 1})
+				reach := it.reach
+				if c.Box != nil && c.Box.Style.Height.Kind == LengthAuto {
+					reach = math.Max(reach, ct+c.H)
+				}
+				stack = append(stack, item{c, ct, it.depth + 1, reach})
 			}
 		}
 	}
@@ -1990,6 +2017,7 @@ func (fr *Fragmenter) roomAt(y, start float64) (bool, BreakLevel) {
 	// Rooms of side-by-side boxes overlap; walk back while an earlier room
 	// can still reach y.
 	found, level := false, BreakLevelAvoid
+	allAuto := true
 	overFound, overLevel := false, BreakLevelAvoid
 	for ; k >= 0 && fr.reach[k] > y+fragEps; k-- {
 		r := fr.rooms[k]
@@ -2002,12 +2030,13 @@ func (fr *Fragmenter) roomAt(y, start float64) (bool, BreakLevel) {
 				continue
 			}
 			found = true
+			allAuto = allAuto && r.auto
 			if !r.avoid {
 				level = 0
 			}
 		}
 	}
-	if found || overFound {
+	if found && allAuto {
 		// Room beside a box that cannot break is no place to cut while the
 		// box fits a fragmentainer: it would be cut in two.
 		for _, m := range fr.monos {

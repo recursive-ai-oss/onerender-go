@@ -705,10 +705,19 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 					if !cuts[k].Pushed {
 						continue
 					}
+					// Floats that start the same column go together: if the content
+					// after them has to clear one, none flows apart.
+					var group []*Box
+					ok := true
 					for _, f := range fr.floats {
-						if f.box != nil && math.Abs(f.top-cuts[k].End) < fragEps && fr.flowEnd > f.top+fragEps && !c.parFloats[f.box] {
-							add = append(add, f.box)
+						if f.box == nil || math.Abs(f.top-cuts[k].End) >= fragEps {
+							continue
 						}
+						group = append(group, f.box)
+						ok = ok && !f.held && fr.flowEnd > f.top+fragEps && !c.parFloats[f.box] && !clearsAfter(fr.clearTops, f.top, f.box.Style.Float)
+					}
+					if ok {
+						add = append(add, group...)
 					}
 				}
 				if len(add) > 0 {
@@ -1185,6 +1194,18 @@ func avoidsBreakBefore(b *Box) bool {
 			}
 		}
 		return prev != nil && isAvoidBreak(prev.Style.BreakAfter, FragmentColumns)
+	}
+	return false
+}
+
+// clearsAfter reports whether a box that clears the side of a float starts at
+// or below y: it has to be placed below that float, which a float flowing apart
+// from the content would not give it.
+func clearsAfter(tops []clearAt, y float64, side Float) bool {
+	for _, t := range tops {
+		if t.top >= y-fragEps && (t.clear == ClearBoth || t.clear == ClearLeft && side == FloatLeft || t.clear == ClearRight && side == FloatRight) {
+			return true
+		}
 	}
 	return false
 }

@@ -31,3 +31,13 @@ func TestMulticolPushedFloatFlowStaysInColumn(t *testing.T) {
 		t.Errorf("block x = %v, want 0: nothing is beside it in its column", r.X)
 	}
 }
+
+// Content that clears a pushed float stays below it: the float then does not
+// flow apart from that content, and both start the next column.
+func TestMulticolPushedFloatClearedStaysAbove(t *testing.T) {
+	p := newTestPage(t, `<style>`+mcCSS+`</style><div style="columns:2;column-fill:auto;column-gap:0;width:100px;height:150px">`+
+		`<div style="height:100px"></div><div id=f style="float:left;break-inside:avoid;width:100%;height:100px"></div>`+
+		`<div style="clear:both;display:flow-root;height:0"><div id=d style="height:40px;margin-top:-40px"></div></div></div>`, 600, 600)
+	wantPieces(t, p, "f", [][]colPiece{{}, {{0, 100}}})
+	wantPieces(t, p, "d", [][]colPiece{{}, {{60, 40}}})
+}
