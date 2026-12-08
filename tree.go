@@ -40,12 +40,15 @@ type node struct {
 	tag                             string
 	text                            string
 	style                           *Style
-	attrs                           []Attr
-	flags                           uint8
-	domIndex                        int32 // index of the onehtml node, -1 for none
-	depth                           int32 // nesting below the topmost ancestor, kept for the depth limit
-	removed                         bool
-	synth                           bool // made by the page for a control's inner content, not by the document
+	// raw is the cascaded style of a ::before or ::after, before the root
+	// element's principal writing mode is applied to it.
+	raw      *Style
+	attrs    []Attr
+	flags    uint8
+	domIndex int32 // index of the onehtml node, -1 for none
+	depth    int32 // nesting below the topmost ancestor, kept for the depth limit
+	removed  bool
+	synth    bool // made by the page for a control's inner content, not by the document
 
 	// pseudo is set on the node of a generated pseudo-element; owner links
 	// back to the element it belongs to. pb, pa and pm are the generated

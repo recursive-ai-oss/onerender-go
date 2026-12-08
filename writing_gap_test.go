@@ -59,3 +59,21 @@ func TestEmptyChildMarginJoinsOwnWithoutTopBorder(t *testing.T) {
 		t.Errorf("#w = %v, want height 40", r)
 	}
 }
+
+// Generated content of the root element is set in the principal writing mode
+// the body gives, not in the root's own.
+func TestRootPseudoTakesPrincipalMode(t *testing.T) {
+	p := newTestPage(t, `<!DOCTYPE html><style>html{writing-mode:vertical-lr}body{writing-mode:sideways-lr;margin:0}html::after{content:"abc def ghi";font:20px Liberation Sans;display:block}</style><body></body>`, 400, 300)
+	var after NodeID = NoNode
+	for c := p.tree.FirstChild(p.tree.root); c != NoNode; c = p.tree.NextSibling(c) {
+		if p.tree.nodes[c].pseudo == PseudoAfter {
+			after = c
+		}
+	}
+	if after == NoNode {
+		t.Fatal("no ::after")
+	}
+	if m := p.tree.nodes[after].style.WritingMode; m != WritingModeSidewaysLr {
+		t.Errorf("::after writing mode %v, want sideways-lr", m)
+	}
+}
