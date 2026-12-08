@@ -391,6 +391,9 @@ func (w *hitWalk) buildContext(f *Fragment, ox, oy float64, mat affine, clips []
 			continue
 		}
 		st := cb.Style
+		if c.anchorHidden {
+			continue
+		}
 		sc := boxEstablishesStackingContext(cb)
 		if sc || st.Position != PositionStatic {
 			e := scEntry{f: c, ox: fr.x, oy: fr.y, z: st.ZIndex, order: w.order, clips: fr.clips, pseudo: !sc}

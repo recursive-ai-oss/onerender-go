@@ -195,6 +195,9 @@ func eqStyle(a, b *Style) bool {
 	if a.HangingPunctuation != b.HangingPunctuation {
 		return false
 	}
+	if a.anchor != b.anchor && (a.anchor == nil || b.anchor == nil || !eqanchorStyle(a.anchor, b.anchor)) {
+		return false
+	}
 	if a.TextBoxTrim != b.TextBoxTrim || a.MarginTrim != b.MarginTrim {
 		return false
 	}

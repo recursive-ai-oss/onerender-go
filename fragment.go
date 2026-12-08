@@ -72,6 +72,9 @@ type Fragment struct {
 	// clampSet marks a container that is cut at clampY even when no line ends
 	// there.
 	clampSet bool
+	// anchorHidden is set on an anchor-positioned box that position-visibility
+	// hides: neither it nor anything inside it paints or takes hits.
+	anchorHidden bool
 
 	parent     *Fragment
 	absX, absY float64 // scratch used while laying out: position in the formatting context
