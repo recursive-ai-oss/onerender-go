@@ -5,6 +5,7 @@ package onerender
 // block are resolved.
 
 type anchorIndex struct {
+	p     *Page
 	frag  *Fragment
 	kids  int // how many children of frag were walked
 	boxes []*Box
@@ -16,7 +17,7 @@ type anchorIndex struct {
 func (c *layoutCtx) anchorsOf(cbFrag *Fragment) *anchorIndex {
 	ix := c.aidx
 	if ix == nil || ix.frag != cbFrag {
-		ix = &anchorIndex{frag: cbFrag, frags: map[*Box][]*Fragment{}}
+		ix = &anchorIndex{p: c.p, frag: cbFrag, frags: map[*Box][]*Fragment{}}
 		c.aidx = ix
 		ix.register(cbFrag)
 	}
@@ -128,5 +129,42 @@ func (ix *anchorIndex) find(q *Box, name string) *Box {
 }
 
 // implicitOf returns the implicit anchor element of a box: a pseudo-element's
-// originating element.
-func (ix *anchorIndex) implicitOf(b *Box) *Box { return nil }
+// originating element (CSS Anchor Positioning 1 section 2.4). It is nil for a
+// box that is not a generated pseudo-element, or whose originating element has
+// no fragment inside the containing block.
+func (ix *anchorIndex) implicitOf(b *Box) *Box {
+	if ix.p == nil || b == nil || b.Node == NoNode || int(b.Node) >= len(ix.p.tree.nodes) {
+		return nil
+	}
+	n := &ix.p.tree.nodes[b.Node]
+	if n.pseudo == PseudoNone || n.owner == NoNode || int(n.owner) >= len(ix.p.boxOf) {
+		return nil
+	}
+	owner := ix.p.boxOf[n.owner]
+	if owner == nil {
+		return nil
+	}
+	if _, ok := ix.frags[owner]; !ok {
+		// The owner has no anchor-name, so the walk of the block did not
+		// keep its fragments: collect them now, within the walk's bound.
+		var stack []*Fragment
+		stack = append(stack, ix.frag)
+		for k := 0; len(stack) > 0 && k < 1<<20; k++ {
+			f := stack[len(stack)-1]
+			stack = stack[:len(stack)-1]
+			if f.Box == owner && (f.Kind == FragBox || f.Kind == FragInline) {
+				ix.frags[owner] = append(ix.frags[owner], f)
+			}
+			for j := len(f.Children) - 1; j >= 0; j-- {
+				stack = append(stack, f.Children[j])
+			}
+		}
+		if _, ok := ix.frags[owner]; !ok {
+			ix.frags[owner] = nil
+		}
+	}
+	if len(ix.frags[owner]) == 0 {
+		return nil
+	}
+	return owner
+}

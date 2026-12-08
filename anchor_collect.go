@@ -22,8 +22,11 @@ const maxAnchorRules = 4096
 type anchorRule struct {
 	sels  []*onehtml.Selector
 	specs []onehtml.Specificity
-	pos   int
-	decls []droppedDecl
+	// pseudos holds, per selector, the pseudo-element it ends in ("" for
+	// none); the selector itself matches the originating element.
+	pseudos []string
+	pos     int
+	decls   []droppedDecl
 }
 
 type droppedDecl struct {
@@ -191,7 +194,27 @@ func (p *Page) collectAnchorSheets() *anchorSheets {
 				if err != nil {
 					continue
 				}
+				pseudo := ""
+				if pe := s.PseudoElement(0); pe != "" {
+					// A selector with a pseudo-element never matches an
+					// element, so the rule is kept for the originating element
+					// without its last compound's pseudo-element.
+					stripped, ok := stripPseudoElement(trimSpace(part), pe)
+					if !ok {
+						continue
+					}
+					s2, err := onehtml.CompileSelector(stripped)
+					if err != nil {
+						continue
+					}
+					spec := s.Specificity(0)
+					ar.sels = append(ar.sels, s2)
+					ar.specs = append(ar.specs, spec)
+					ar.pseudos = append(ar.pseudos, pe)
+					continue
+				}
 				ar.sels = append(ar.sels, s)
+				ar.pseudos = append(ar.pseudos, pseudo)
 				ar.specs = append(ar.specs, s.Specificity(0))
 			}
 			if len(ar.sels) > 0 {
@@ -242,7 +265,7 @@ func (p *Page) fixAnchor(st *Style, cs *onehtml.ComputedStyle, n onehtml.Node) {
 		return
 	}
 	if st.Position == PositionAbsolute || st.Position == PositionFixed {
-		p.recoverAnchorDecls(a, st, cs, n)
+		p.recoverAnchorDecls(a, st, cs, n, "")
 	}
 	center := st.Grid.AlignSelf.Kind == AlignAnchorCenter || st.Grid.JustifySelf.Kind == AlignAnchorCenter
 	if !center && a.decl.empty() && len(a.names) == 0 && !a.scopeAll && len(a.scope) == 0 && a.pos.kind == paNormal && !a.area.set && len(a.tries) == 0 && a.vis == pvAnchorVisible {
@@ -251,10 +274,31 @@ func (p *Page) fixAnchor(st *Style, cs *onehtml.ComputedStyle, n onehtml.Node) {
 	st.anchor = a
 }
 
+// fixAnchorPseudo fills in the anchor positioning part of the style of a
+// generated pseudo-element: the same as for an element, with the rules whose
+// selector ends in that pseudo-element.
+func (p *Page) fixAnchorPseudo(st *Style, cs *onehtml.ComputedStyle, n onehtml.Node, name string) {
+	u := unitCtx{fs: st.FontSize, rootFs: 16, vw: p.opts.Width, vh: p.opts.Height}
+	if p.fonts != nil && p.fonts.root != nil {
+		u.rootFs = p.fonts.root.FontSize / p.fonts.root.effZoom()
+	}
+	a := parseAnchorStyle(cs.Get, u)
+	if a == nil && (st.Position == PositionAbsolute || st.Position == PositionFixed) {
+		a = &anchorStyle{u: u, vis: pvAnchorVisible}
+	}
+	if a == nil {
+		return
+	}
+	if st.Position == PositionAbsolute || st.Position == PositionFixed {
+		p.recoverAnchorDecls(a, st, cs, n, name)
+	}
+	st.anchor = a
+}
+
 // recoverAnchorDecls finds the declarations with anchor functions (and the
 // alignments naming anchor-center, which the cascade also drops) that win for
 // element n.
-func (p *Page) recoverAnchorDecls(a *anchorStyle, st *Style, cs *onehtml.ComputedStyle, n onehtml.Node) {
+func (p *Page) recoverAnchorDecls(a *anchorStyle, st *Style, cs *onehtml.ComputedStyle, n onehtml.Node, pseudo string) {
 	sh := p.anchorSheets
 	rtl := st.Direction == DirectionRTL
 	mode := st.WritingMode
@@ -301,7 +345,7 @@ func (p *Page) recoverAnchorDecls(a *anchorStyle, st *Style, cs *onehtml.Compute
 			r := &sh.rules[ri]
 			best := -1
 			for si, s := range r.sels {
-				if s.Matches(n) && (best < 0 || r.specs[si].Compare(r.specs[best]) > 0) {
+				if r.pseudos[si] == pseudo && s.Matches(n) && (best < 0 || r.specs[si].Compare(r.specs[best]) > 0) {
 					best = si
 				}
 			}
@@ -313,7 +357,7 @@ func (p *Page) recoverAnchorDecls(a *anchorStyle, st *Style, cs *onehtml.Compute
 			}
 		}
 	}
-	if at, ok := n.Attribute("style"); ok && attrUsesAnchor(at.Value()) {
+	if at, ok := n.Attribute("style"); ok && pseudo == "" && attrUsesAnchor(at.Value()) {
 		for _, d := range splitDeclarations(at.Value()) {
 			v := trimSpace(d.value)
 			imp := len(v) > 10 && asciiLower(v[len(v)-10:]) == "!important"
@@ -402,4 +446,18 @@ func (p *Page) noteAnchorDep(cs *onehtml.ChangeSet) {
 			}
 		}
 	}
+}
+
+// stripPseudoElement removes a trailing ::name (or the legacy :name) from a
+// selector, so the rest can be matched against the originating element. It
+// reports false when the selector does not end in that pseudo-element.
+func stripPseudoElement(sel, name string) (string, bool) {
+	n := len(name)
+	if len(sel) > n+2 && sel[len(sel)-n-2:len(sel)-n] == "::" && asciiLower(sel[len(sel)-n:]) == name {
+		return trimSpace(sel[:len(sel)-n-2]), true
+	}
+	if len(sel) > n+1 && sel[len(sel)-n-1] == ':' && asciiLower(sel[len(sel)-n:]) == name {
+		return trimSpace(sel[:len(sel)-n-1]), true
+	}
+	return "", false
 }
