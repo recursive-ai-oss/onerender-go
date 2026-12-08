@@ -169,3 +169,23 @@ func TestInlineFlowRootListItemHasMarker(t *testing.T) {
 		t.Errorf("text = %q, want both markers", got)
 	}
 }
+
+func TestTextFillColorPaintsGlyphsAndMarkers(t *testing.T) {
+	p := newTestPage(t, `<style>:root{color:red;-webkit-text-fill-color:rgb(0,128,0)}</style><ol><li>hello</li></ol>`, 400, 300)
+	l := NewDisplayList()
+	if err := p.Paint(l, PaintOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for i := 0; i < l.Len(); i++ {
+		if run := l.RunOf(i); run != nil {
+			n++
+			if run.Color.G < 0.5 || run.Color.G > 0.51 || run.Color.R != 0 {
+				t.Errorf("glyph run color = %+v, want the fill color", run.Color)
+			}
+		}
+	}
+	if n == 0 {
+		t.Fatal("no glyph runs")
+	}
+}

@@ -68,6 +68,9 @@ func (q *painter) paintMarkerShape(f *Fragment, x, y float64) {
 	top := itemY + base - float64(a/2)
 	r := Rect{X: q.snap(left), Y: q.snap(top), W: d, H: d}
 	col := f.Box.Style.Color
+	if f.Box.Style.HasTextFill {
+		col = f.Box.Style.TextFill
+	}
 	p := SolidPaint(col)
 	node := f.Node
 	q.l.SetNode(node)

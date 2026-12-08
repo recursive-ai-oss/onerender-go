@@ -474,7 +474,10 @@ type Style struct {
 	// style_grid.go).
 	Grid GridStyle
 
-	Color           Color
+	Color Color
+	// TextFill is the -webkit-text-fill-color, when it is not currentcolor.
+	TextFill        Color
+	HasTextFill     bool
 	BackgroundColor Color
 
 	// Font properties. FontFamily lists family names with generic keywords
@@ -763,6 +766,7 @@ func (s *Style) InheritFrom(p *Style) {
 	s.Visible = p.Visible
 	s.Pointer = p.Pointer
 	s.Color = p.Color
+	s.TextFill, s.HasTextFill = p.TextFill, p.HasTextFill
 	s.FontFamily = p.FontFamily
 	s.Lang = p.Lang
 	s.FontSize, s.FontWeight, s.FontStyle, s.FontStretch = p.FontSize, p.FontWeight, p.FontStyle, p.FontStretch

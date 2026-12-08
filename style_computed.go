@@ -124,6 +124,9 @@ func parseComputedWith(st *Style, cs *onehtml.ComputedStyle, get func(string) st
 		st.Opacity = o
 	}
 	st.Color = parseColor(get("color"))
+	if v := get("-webkit-text-fill-color"); v != "" && asciiLower(v) != "currentcolor" {
+		st.TextFill, st.HasTextFill = parseColor(v), true
+	}
 	st.BackgroundColor = parseColor(get("background-color"))
 
 	st.FontFamily = parseFamilyList(get("font-family"))
