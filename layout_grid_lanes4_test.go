@@ -26,3 +26,25 @@ func TestLanesNestedSubgridSpanningLeafAsksLargerSide(t *testing.T) {
 	// Both levels reach each edge: 13+13 and 7+7; the larger, 26, fills each track.
 	wantRect(t, p, "l", 0, 15, 130, 0)
 }
+
+// In a right-to-left container whose lanes run against the inline direction,
+// the overflow lies on the right and the scroll range starts at the left
+// edge, and reversed tracks that do not fit start at the left edge too.
+func TestLanesRTLReverseOverflowScrollsFromLeft(t *testing.T) {
+	p := gridPage(t, `<div id=s style="display:grid-lanes;direction:rtl;overflow:auto;width:100px;height:100px;flow-tolerance:0;`+
+		`grid-template-columns:40px 40px 40px;grid-lanes-direction:column track-reverse">`+
+		`<div id=a style="width:40px;height:30px"></div><div id=b style="width:40px;height:30px"></div><div id=c style="width:40px;height:30px"></div></div>`, 800)
+	// The first item takes the last track, which lies at the left edge.
+	wantRect(t, p, "a", 0, 0, 40, 30)
+	m, ok := p.ScrollMetrics(byID(t, p, "s"))
+	if !ok || m.MinScrollLeft != 0 || m.MaxScrollLeft != 20 {
+		t.Fatalf("scroll range = [%v, %v], want [0, 20]", m.MinScrollLeft, m.MaxScrollLeft)
+	}
+	p = gridPage(t, `<div id=s style="display:grid-lanes;direction:rtl;overflow:auto;width:100px;height:100px;grid-lanes-direction:row fill-reverse;`+
+		`grid-template-rows:40px 40px"><div style="width:60px;height:30px"></div><div style="width:60px;height:30px"></div>`+
+		`<div style="width:60px;height:30px"></div><div style="width:60px;height:30px"></div></div>`, 800)
+	m, ok = p.ScrollMetrics(byID(t, p, "s"))
+	if !ok || m.MinScrollLeft != 0 || m.MaxScrollLeft != 20 {
+		t.Fatalf("fill-reverse scroll range = [%v, %v], want [0, 20]", m.MinScrollLeft, m.MaxScrollLeft)
+	}
+}
