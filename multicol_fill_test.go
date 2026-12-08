@@ -86,3 +86,14 @@ func TestMulticolParallelForcedBreaksKeepContainerHeight(t *testing.T) {
 		t.Errorf("container fragments total %v, want 200", sum)
 	}
 }
+
+// What a box with a height of its own overflows is no place to cut the flow
+// while the flow itself has one: the item that may not break inside moves on.
+func TestMulticolOverflowOfSizedBoxIsNotABreak(t *testing.T) {
+	p := newTestPage(t, `<body style="margin:0"><div style="width:100px;height:150px;columns:2;column-gap:0;column-fill:auto">`+
+		`<div style="width:50px;height:75px"></div><div style="width:50px;height:25px"></div>`+
+		`<div id=c style="width:50px;height:25px"><div style="height:100px"></div></div>`+
+		`<div id=d style="height:55px;break-before:avoid;break-inside:avoid"></div></div></body>`, 400, 400)
+	// D may not break and may not leave C behind, so both start the second column.
+	wantRect(t, p, "d", 50, 25, 50, 55)
+}
