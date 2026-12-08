@@ -112,3 +112,10 @@ func TestPositionAreaScrollSafetyRTLRoot(t *testing.T) {
 <div id=t style="position:absolute;position-anchor:--a;position-area:left center;width:500px;height:10px"></div></body></html>`, 800, 600)
 	wantRect(t, p, "t", -200, 115, 500, 10)
 }
+
+// A root wider than the viewport in a right-to-left document sits against the
+// right edge and overflows to the left (CSS 2.2 section 10.3.3).
+func TestRootWiderThanViewportRTL(t *testing.T) {
+	p := newTestPage(t, `<html dir=rtl id=r style="width:1200px"><body style="margin:0"></body></html>`, 800, 600)
+	wantRect(t, p, "r", -400, 0, 1200, 0)
+}
