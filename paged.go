@@ -780,14 +780,28 @@ func (pg *paginator) run() {
 
 	first := pg.context(0, "", false)
 	oldW, oldH := p.Viewport()
+	// Media features see the default page area, not an @page size (CSS Paged
+	// Media 3 section 6): the paged options' size less their margins.
+	p.mediaVP = &[2]float64{
+		math.Max(pg.opts.Width-pg.opts.Margin[1]-pg.opts.Margin[3], 1),
+		math.Max(pg.opts.Height-pg.opts.Margin[0]-pg.opts.Margin[2], 1),
+	}
+	if m := p.mediaVP; m[0] != oldW || m[1] != oldH {
+		// The styles so far were made for the plain viewport.
+		// layoutStrip brings the cascade up to date before laying out.
+		p.vpStale = true
+	}
 	defer func() {
 		p.paged.hints, p.paged.hintGen, p.paged.columns = nil, 0, nil
-		uv := p.unitVP
+		uv, mv := p.unitVP, p.mediaVP
+		// The media size stays, so that the pages keep the styles they were
+		// laid out with when they are painted; SetViewport ends it.
+		p.freshEngine = p.freshEngine || mv != nil
 		p.unitVP = nil
 		if cw, ch := p.Viewport(); cw != oldW || ch != oldH {
 			p.SetViewport(oldW, oldH)
 			p.restyleForViewport()
-		} else if uv != nil && (uv[0] != oldW || uv[1] != oldH) {
+		} else if uv != nil && (uv[0] != oldW || uv[1] != oldH) || mv != nil && (mv[0] != oldW || mv[1] != oldH) {
 			// The styles were made for the first page's size.
 			p.vpStale = true
 			p.restyleForViewport()
@@ -929,7 +943,7 @@ func (pg *paginator) run() {
 			b++
 		}
 		if sa := pg.absOf[pages[a].strip]; sa != nil {
-			ap := &absPlacement{}
+			ap := &absPlacement{breaks: fr.Points()}
 			base := 0.0
 			for _, pc := range pages[:a] {
 				base += pg.blockSize(pc.pb.Area)
@@ -1139,6 +1153,8 @@ func (pg *paginator) layoutStrip(w, h float64) *Fragment {
 	// laid out (CSS Paged Media 3 section 3.1; observed in browsers).
 	if ow, oh := p.Viewport(); ow != math.Max(w, 1) || oh != math.Max(h, 1) {
 		p.SetViewport(math.Max(w, 1), math.Max(h, 1))
+		p.restyleForViewport()
+	} else if p.mediaVP != nil {
 		p.restyleForViewport()
 	}
 	p.Layout()
@@ -1422,7 +1438,7 @@ func (pg *paginator) collectStrings() []strAssign {
 // containing block).
 func (pg *paginator) collect(strip *Fragment) *Fragmenter {
 	var hoisted map[*Fragment]bool
-	if !pg.mode.Vertical() {
+	{
 		list := findAbs(strip, pg.p.limits.MaxBoxDepth)
 		if len(list) > 0 {
 			hoisted = make(map[*Fragment]bool, len(list))

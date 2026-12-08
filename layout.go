@@ -190,7 +190,7 @@ type layoutCtx struct {
 	// parFloats names the floats of the multi-column container being laid out
 	// that a column end pushed on while the content around them kept its
 	// column: they sit where they would, but nothing flows around them.
-	parFloats map[*Box]bool
+	parFloats map[*Box]*Box
 	// clamped counts the line-clamped blocks being laid out around the
 	// current one.
 	clamped int

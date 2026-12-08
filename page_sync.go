@@ -116,6 +116,12 @@ func (p *Page) SetViewport(w, h float64) {
 	if math.IsNaN(w) || math.IsNaN(h) || w <= 0 || h <= 0 {
 		return
 	}
+	if p.paged == nil && p.mediaVP != nil {
+		// The media size a pagination left behind (so that pages painted
+		// afterwards keep the styles they were laid out with) gives way to
+		// the viewport again.
+		p.mediaVP, p.vpStale, p.freshEngine = nil, true, true
+	}
 	w, h = clampViewport(w, p.opts.Width), clampViewport(h, p.opts.Height)
 	if w == p.opts.Width && h == p.opts.Height {
 		return
@@ -974,7 +980,16 @@ func (p *Page) applyViewport() {
 	p.vpStale = false
 	p.finals = nil
 	p.refreshFontFaces()
-	p.styles = p.styles.WithContext(p.styleContext(), p.styleOpts...)
+	if p.mediaVP != nil || p.freshEngine {
+		p.freshEngine = false
+		// With a media size of its own the cascade's engine would be reused as
+		// long as that size stays put, keeping viewport units made for the
+		// old viewport; build it again.
+		opts := append(p.styleOpts[:len(p.styleOpts):len(p.styleOpts)], onehtml.WithStyleContext(p.styleContext()))
+		p.styles = p.doc.Style(opts...)
+	} else {
+		p.styles = p.styles.WithContext(p.styleContext(), p.styleOpts...)
+	}
 	p.restyleChanged(false, p.viewportTargets())
 }
 
