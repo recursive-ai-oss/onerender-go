@@ -155,3 +155,27 @@ func TestFirstLetterPunctuationKeepsMarks(t *testing.T) {
 		t.Fatalf("text rects %v, want the letter and the rest", tr)
 	}
 }
+
+func TestFlexMarkerItemsSitAtTheEnd(t *testing.T) {
+	// An outside marker's content sits at the end of its box; a flex marker
+	// puts its item there too.
+	_, l := paintPage(t, `<body style="margin:0;font:16px Liberation Serif"><style>ol{margin:0;padding:0 0 0 100px}li::marker{content:"X";display:flex;width:100px}</style><ol><li>B</li></ol>`)
+	for i := 0; i < l.Len(); i++ {
+		if l.Item(i).Kind == ItemGlyphRun && l.RunOf(i).Text == "X" {
+			if x := l.RunOf(i).Origin[0]; x < 85 {
+				t.Errorf("X starts at %v, want it at the end of the 100px marker box", x)
+			}
+			return
+		}
+	}
+	t.Error("no glyph run for the marker text")
+}
+
+func TestInsideMarkerStaysInOnePiece(t *testing.T) {
+	// A marker with no white-space of its own keeps its spaces and does not
+	// wrap unless line-break, word-break, overflow-wrap or hyphens ask it to.
+	p := newTestPage(t, pseudoBase+`ol{margin:0;padding:0;width:50px;float:left}li{list-style-position:inside;width:0;list-style-type:"ab cd"}</style><ol><li id=a></li></ol>`, 400, 200)
+	if h := rectOf(t, p, "a").H; h > 20 {
+		t.Errorf("li = %v high, want one line", h)
+	}
+}
