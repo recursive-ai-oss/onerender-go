@@ -39,9 +39,15 @@ func (c *layoutCtx) replacedInfo(b *Box) *replacedInfo {
 	}
 	if b.replacedC == nil || b.replacedCSrc != info || b.replacedC.w != w || b.replacedC.h != h {
 		// The width and height attributes of an image still give it an
-		// aspect ratio (HTML Standard section 15.4.3).
+		// aspect ratio (HTML Standard section 15.4.3), and so do those of a canvas.
+		// Without both attributes there is no ratio: a canvas that only has the
+		// default bitmap size must let min-width and min-height decide.
 		ratio := 0.0
-		if b.Node != NoNode && c.p.tree.nodes[b.Node].tag == "img" {
+		tag := ""
+		if b.Node != NoNode {
+			tag = c.p.tree.nodes[b.Node].tag
+		}
+		if tag == "img" || tag == "canvas" {
 			aw, okw := c.p.tree.Attr(b.Node, "width")
 			ah, okh := c.p.tree.Attr(b.Node, "height")
 			if okw && okh {

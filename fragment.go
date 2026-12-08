@@ -129,6 +129,10 @@ type Fragment struct {
 	// afterwards (CSS Positioned Layout 3 section 3.1: the offset applies
 	// after the box has been fragmented).
 	relDX, relDY float64
+	// relShiftX and relShiftY are the offset position: relative moved the box
+	// by, which the end padding of a flex container's scrollable overflow
+	// does not follow.
+	relShiftX, relShiftY float64
 	// carried marks a piece of a box that cloned its edges, cut only because
 	// a monolithic box inside it runs on: it is painted as an ordinary slice.
 	carried bool
