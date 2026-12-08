@@ -414,8 +414,11 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 		avoid bool
 		depth int
 		abs   bool
+		// sized says a box above has a block size of its own, which a repeated
+		// table header or footer below it would have to share.
+		sized bool
 	}
-	stack := []frame{{root, 0, isAvoidInside(root, kind), 0, false}}
+	stack := []frame{{root, 0, isAvoidInside(root, kind), 0, false, false}}
 	inflowEnd := 0.0
 	for len(stack) > 0 {
 		cur := stack[len(stack)-1]
@@ -427,6 +430,14 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 			}
 			if kind == FragmentPages && !cur.abs && f.H > 0 && f != root {
 				fr.spans = append(fr.spans, span{y0, y0 + math.Max(f.H, subtreeReach(f, maxDepth))})
+			}
+			continue
+		}
+		if f.parFlows && f != root && kind == FragmentColumns {
+			// The lines of this container were cut apart already: the strip
+			// may be cut anywhere inside it, at the ends of its columns.
+			if f.H > 0 && !cur.abs {
+				fr.rooms = append(fr.rooms, room{y0, y0 + f.H, cur.avoid, false})
 			}
 			continue
 		}
@@ -552,7 +563,7 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 		}
 		var repHead *Fragment
 		var repFoot float64
-		if kind == FragmentPages && f.Box != nil && (f.Box.Style.Display == DisplayTable || f.Box.Style.Display == DisplayInlineTable) {
+		if (kind == FragmentPages || kind == FragmentColumns && !cur.sized) && f.Box != nil && (f.Box.Style.Display == DisplayTable || f.Box.Style.Display == DisplayInlineTable) {
 			var hd, ft *Fragment
 			for _, c := range blocks {
 				switch c.Box.Style.Display {
@@ -567,7 +578,7 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 				}
 			}
 			if hd != nil || ft != nil {
-				r := tableRepeat{t0: y0, t1: y0 + f.H}
+				r := tableRepeat{t0: y0, t1: y0 + f.H, table: true}
 				if hd != nil {
 					repHead, repFoot = hd, 0
 				}
@@ -616,7 +627,7 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 				// browsers).
 				p.need = repHead.H + (b.bottom - b.top) + repFoot
 			}
-			if kind == FragmentPages && (isHeaderOrFooter(a.frags[0]) || isHeaderOrFooter(b.frags[0])) {
+			if (kind == FragmentPages || kind == FragmentColumns && !cur.sized) && (isHeaderOrFooter(a.frags[0]) || isHeaderOrFooter(b.frags[0])) {
 				// A header stays with the first row and a footer with the
 				// last.
 				p.Level = BreakLevelAvoid
@@ -742,7 +753,7 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 		lineAvoid := rowLineAvoid(f, blocks, kind)
 		for i := len(blocks) - 1; i >= 0; i-- {
 			c := blocks[i]
-			stack = append(stack, frame{c, y0 + c.Y, cur.avoid || isAvoidInside(c, kind) || lineAvoid != nil && lineAvoid[i], cur.depth + 1, cur.abs})
+			stack = append(stack, frame{c, y0 + c.Y, cur.avoid || isAvoidInside(c, kind) || lineAvoid != nil && lineAvoid[i], cur.depth + 1, cur.abs, cur.sized || f != root && f.Box != nil && setBlockSize(f)})
 		}
 		if kind == FragmentPages {
 			// An absolutely positioned box is fragmented along with the pages
@@ -751,7 +762,7 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 			// context; CSS Fragmentation 3 section 3).
 			for i := len(f.Children) - 1; i >= 0; i-- {
 				if c := f.Children[i]; c.Kind == FragBox && c.Box != nil && c.Box.Style.Position == PositionAbsolute && !hoisted[c] {
-					stack = append(stack, frame{c, y0 + c.Y, isAvoidInside(c, kind), cur.depth + 1, true})
+					stack = append(stack, frame{c, y0 + c.Y, isAvoidInside(c, kind), cur.depth + 1, true, true})
 				}
 			}
 		}
@@ -843,13 +854,21 @@ func (fr *Fragmenter) SliceConsumed(size func(i int) float64, maxN int) ([]Cut, 
 			return cuts, cur
 		}
 		if shifts < maxConsumedShifts && !cut.Forced && !cut.Overflow && cur.kind == FragmentColumns && root != nil && !math.IsInf(h, 1) {
-			if d := start + math.Max(h, 1) - cut.End; d > fragEps {
-				if nr, ok := consumedShift(root, cut.End, d, cur.maxDepth); ok {
+			if d := start + math.Max(h, 1) - cut.Head - cut.Foot - cut.End; d > fragEps || cut.Head+cut.Foot > fragEps {
+				stop := false
+				if cut.Head+cut.Foot > fragEps && d <= fragEps {
+					d, stop = cut.Head+cut.Foot, true
+				}
+				if nr, ok := consumedShift(root, cut.End, d, cur.maxDepth, stop); ok {
 					shifts++
 					nf := collectBreaks(nr, cur.kind, cur.maxDepth, nil, WritingModeHorizontalTb, nil)
 					nf.collectFloats(nr, cur.maxDepth)
 					nf.length, nf.trail, nf.balanced = math.Max(nr.H, flowReach(nr, cur.maxDepth)), cur.trail, cur.balanced
 					cur, root = nf, nr
+					if cut.Head+cut.Foot > fragEps && nf.length <= cut.End+fragEps {
+						// What the repeated header used up was the last of the box.
+						return cuts, cur
+					}
 				}
 			}
 		}
@@ -981,7 +1000,7 @@ func setBlockSize(c *Fragment) bool {
 // fragmentainer unused inside a box with a set block size: that box ends
 // where it has room left and everything below moves up. It reports false
 // when no box with a set size holds y.
-func consumedShift(root *Fragment, y, d float64, maxDepth int) (*Fragment, bool) {
+func consumedShift(root *Fragment, y, d float64, maxDepth int, stopTable bool) (*Fragment, bool) {
 	type step struct {
 		f   *Fragment
 		idx int // the child that holds y
@@ -1014,6 +1033,11 @@ func consumedShift(root *Fragment, y, d float64, maxDepth int) (*Fragment, bool)
 		f = c
 		if setBlockSize(c) && !isMonolithicIn(c, FragmentColumns) {
 			best, bestDepth = c, len(path)
+		}
+		if stopTable && c.Box.Style.Display == DisplayTable {
+			// A repeated header is room inside the table: only the boxes around
+			// the table use it up, not what lies below the header.
+			break
 		}
 	}
 	if best == nil {
@@ -1357,6 +1381,11 @@ type Cut struct {
 	// middle of ends, or 0; CarryOut is the same for the one its end cuts
 	// through.
 	Carry, CarryOut float64
+	// Head is the height of the table header that the fragmentainer shows
+	// again above what carries on in it, which takes room from the content.
+	Head float64
+	// Foot is the same for a repeated table footer below it.
+	Foot float64
 }
 
 // sliceEnv says where the fragmentainer being cut meets monolithic boxes:
@@ -1364,8 +1393,11 @@ type Cut struct {
 // same for the box its end cuts through, 0 for none. hoisted holds the
 // absolutely positioned boxes that the pages place themselves.
 type sliceEnv struct {
-	in, out float64
-	hoisted map[*Fragment]bool
+	// head is the height of the repeated table header the fragmentainer shows
+	// above a table that carries on in it.
+	head, foot float64
+	in, out    float64
+	hoisted    map[*Fragment]bool
 	// pages are the fragmentainers of the strip, by start, so a float can be
 	// placed on the one its top falls in.
 	pages []pageRange
@@ -1400,6 +1432,14 @@ type colSpace struct {
 	holds map[*Fragment]bool
 }
 
+// absLike reports whether a box is placed by an absolute-position offset
+// from its containing block: absolutely positioned boxes, and fixed ones,
+// whose containing block inside a strip is a transformed or contained
+// ancestor rather than the viewport (CSS Position 3 sections 3.1 and 3.2).
+func absLike(st *Style) bool {
+	return st.Position == PositionAbsolute || st.Position == PositionFixed
+}
+
 // hasAbs reports whether an absolutely positioned box lies below f, looking
 // no deeper than maxDepth.
 func (cs *colSpace) hasAbs(f *Fragment, maxDepth int) bool {
@@ -1412,7 +1452,7 @@ func (cs *colSpace) hasAbs(f *Fragment, maxDepth int) bool {
 			if c.Kind != FragBox || c.Box == nil {
 				continue
 			}
-			if c.Box.Style.Position == PositionAbsolute || cs.hasAbs(c, maxDepth-1) {
+			if absLike(c.Box.Style) || cs.hasAbs(c, maxDepth-1) {
 				v = true
 				break
 			}
@@ -1782,14 +1822,22 @@ func (fr *Fragmenter) nextCursor(start, h float64, last bool, from int) (Cut, fl
 		hh = math.Max(0, rep.hh-math.Max(0, carry-start))
 	}
 	fr.fullH = h
+	foot := 0.0
 	cut, next, done, cur := fr.nextRaw(start, h-hh, last, from)
 	if !done && !(cut.Overflow && cut.End >= start+h-hh-fragEps) {
 		// A page that a box carried over from the page before fills to its
 		// end shows the footer over it, which takes no room.
 		if rep := fr.tableAround(cut.End); rep != nil && rep.hf > 0 {
 			cut, next, done, cur = fr.nextRaw(start, h-hh-rep.hf, last, from)
+			if !done && rep.table {
+				foot = rep.hf
+			}
 		}
 	}
+	if rep := fr.repeatAt(start); rep != nil && rep.table {
+		cut.Head = hh
+	}
+	cut.Foot = foot
 	if carry > start+fragEps {
 		cut.Carry = carry
 	}
@@ -1832,7 +1880,12 @@ func repeatsOnPages(c *Fragment) bool {
 // it spans (CSS Tables 3 section 3.2, HTML Standard rendering: thead and
 // tfoot repeat when a table is paginated). t0 is where the table starts, t1
 // where its footer would sit, hh and hf the heights of header and footer.
-type tableRepeat struct{ t0, t1, hh, hf float64 }
+type tableRepeat struct {
+	t0, t1, hh, hf float64
+	// table is set for the repeated sections of a table, not for the edges
+	// a cloned box draws again.
+	table bool
+}
 
 // repeatAt returns the table, if any, that a fragmentainer starting at y
 // continues, so its header is drawn again.
@@ -2072,7 +2125,7 @@ func applyCuts(root *Fragment, cuts []Cut, size func(i int) float64, maxDepth in
 			// Fragmentation 3 section 5.1; observed in browsers).
 			fill = c.End
 		}
-		out[i], _ = sliceChildrenGrow(root, 0, lo, hi, fill, maxDepth, 0, FragmentColumns, nil, sliceEnv{cols: cs, col: i})
+		out[i], _ = sliceChildrenGrow(root, 0, lo, hi, fill, maxDepth, 0, FragmentColumns, nil, sliceEnv{cols: cs, col: i, head: c.Head, foot: c.Foot})
 	}
 	return out
 }
@@ -2083,7 +2136,7 @@ func applyCuts(root *Fragment, cuts []Cut, size func(i int) float64, maxDepth in
 // header move down by that much and the pieces that contain it grow.
 func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth int, kind FragmentationKind, ends []float64, carry sliceEnv) ([]*Fragment, float64) {
 	var out []*Fragment
-	cloneTop := math.Max(top, lo)
+	cloneTop := math.Min(math.Max(top, lo), math.Max(hi, lo))
 	acc := 0.0
 	if carry.cols != nil && f.Box != nil && f.Box.Style.OverflowY != OverflowVisible {
 		// What a box that clips its overflow holds is cut off at its end,
@@ -2115,7 +2168,7 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 			break
 		}
 		cb := ct + c.H
-		if carry.cols != nil && c.Kind == FragBox && c.Box != nil && c.Box.Style.Position == PositionAbsolute && depth < maxDepth && (c.H > 0 || carry.cols.hasAbs(c, maxDepth-depth)) {
+		if carry.cols != nil && c.Kind == FragBox && c.Box != nil && absLike(c.Box.Style) && depth < maxDepth && (c.H > 0 || carry.cols.hasAbs(c, maxDepth-depth)) {
 			// An absolutely positioned box keeps its offset from the
 			// containing block in the column space, so it lands in the
 			// column that offset falls in whatever the in-flow breaks left
@@ -2131,7 +2184,7 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 		}
 		if !in && ct < lo-fragEps && cb <= lo+fragEps && ct < hi-fragEps &&
 			c.Kind == FragBox && c.Box != nil &&
-			(!c.Box.OutOfFlow || c.Box.Style.Position == PositionAbsolute) && depth < maxDepth && !isMonolithicIn(c, kind) && ct+subtreeReach(c, maxDepth) > lo+fragEps &&
+			(!c.Box.OutOfFlow || absLike(c.Box.Style)) && depth < maxDepth && !isMonolithicIn(c, kind) && ct+subtreeReach(c, maxDepth) > lo+fragEps &&
 			(cb < lo-fragEps || cb <= lo+fragEps && cb >= lo-fragEps && (kind == FragmentColumns || hasFloatBelow(c, lo-ct))) {
 			// The box ended on an earlier page but something of it hangs
 			// below its end: that carries on here without the box itself
@@ -2150,7 +2203,7 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 			out = append(out, g)
 			continue
 		}
-		if carry.cols != nil && c.Kind == FragBox && c.Box != nil && c.Box.Style.Position != PositionAbsolute && depth < maxDepth &&
+		if carry.cols != nil && c.Kind == FragBox && c.Box != nil && !absLike(c.Box.Style) && depth < maxDepth &&
 			(c.H <= 0 && len(c.Children) > 0 || cb <= lo+fragEps || ct >= hi-fragEps) && (c.H <= 0 || carry.cols.hasAbs(c, maxDepth-depth)) {
 			// A box that does not reach this column still stands in it for
 			// the absolutely positioned boxes below it that do: it has no
@@ -2210,7 +2263,7 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 		// An absolutely positioned box whose containing block is inside the
 		// columns is fragmented with them (CSS Position 3 section 3.1 in a
 		// fragmented context; CSS Multicol 1 section 4).
-		absPiece := c.Kind == FragBox && c.Box != nil && c.Box.Style.Position == PositionAbsolute
+		absPiece := c.Kind == FragBox && c.Box != nil && absLike(c.Box.Style)
 		if c.Kind != FragBox || c.Box == nil || c.Box.OutOfFlow && !floatPiece && !absPiece || c.H <= 0 || depth >= maxDepth || isMonolithicIn(c, kind) {
 			// A monolithic box taller than a fragmentainer shows on every
 			// one it reaches: it is whole, and the fragmentainer's clip
@@ -2244,12 +2297,12 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 		p.Y = pt - cloneTop + acc
 		p.settleRel()
 		p.H = pb - pt
-		p.Continued = cb > hi+fragEps
+		p.Continued = cb > hi+fragEps || c.cutPre && c.Continued
 		if p.Continued && !(kind == FragmentPages && isTableSection(c)) {
 			// A piece that carries on fills the rest of its fragmentainer.
 			p.H = math.Max(fill-pt, p.H)
 		}
-		p.Resumed = ct < lo-fragEps
+		p.Resumed = ct < lo-fragEps || c.cutPre && c.Resumed
 		if p.Resumed {
 			p.padT = 0
 		}
@@ -2264,6 +2317,14 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 		p.contH = math.Max(0, p.H-p.padT)
 		var g float64
 		childFill := fill
+		if (c.Box.Style.Display == DisplayTable || c.Box.Style.Display == DisplayInlineTable) && p.Continued {
+			if p.Resumed {
+				childFill -= carry.head
+			}
+			childFill -= carry.foot
+		} else if carry.head > 0 && p.Resumed && (c.Box.Style.Display == DisplayTable || c.Box.Style.Display == DisplayInlineTable) {
+			childFill -= carry.head
+		}
 		// A box that the pages cut only because a monolithic box inside it
 		// runs on is not broken between its parts, so it keeps no copy of its
 		// edges (CSS Fragmentation 3 section 5.3; observed in browsers).
@@ -2286,7 +2347,7 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 			childCarry.inClone = true
 		}
 		p.Children, g = sliceChildrenGrow(c, ct, lo, hi, childFill, maxDepth, depth+1, kind, ends, childCarry)
-		if kind == FragmentPages && (c.Box.Style.Display == DisplayTable || c.Box.Style.Display == DisplayInlineTable) {
+		if (kind == FragmentPages || kind == FragmentColumns && (carry.head > 0 || carry.foot > 0)) && (c.Box.Style.Display == DisplayTable || c.Box.Style.Display == DisplayInlineTable) {
 			g += repeatTableParts(p, c, math.Max(0, carry.in-lo), fill-pt)
 		}
 		if clone {
@@ -2522,7 +2583,7 @@ func (f *Fragment) childIndex(maxDepth int) *childIndex {
 		}
 		r = math.Max(r, c.Y+reach)
 		ix.reach[i] = r
-		if c.Kind == FragBox && c.Box != nil && c.Box.Style.Position == PositionAbsolute {
+		if c.Kind == FragBox && c.Box != nil && absLike(c.Box.Style) {
 			ix.hasAbs = true
 		}
 		if i > 0 && c.Y < f.Children[i-1].Y {
@@ -2691,7 +2752,7 @@ func absReach(root *Fragment, cs *colSpace, maxDepth int) float64 {
 			if c.Kind != FragBox || c.Box == nil {
 				continue
 			}
-			if c.Box.Style.Position == PositionAbsolute {
+			if absLike(c.Box.Style) {
 				at, end := absSpan(c, it.f.H, it.top, cs, it.inAbs)
 				if c.H > 0 {
 					over := math.Max(end, at+subtreeReach(c, maxDepth-it.depth))
@@ -2720,6 +2781,10 @@ func absParentTop(top, lo, hi float64, cs *colSpace, carry sliceEnv) float64 {
 	}
 	if top >= s0-fragEps && top < s1-fragEps {
 		return lo + math.Max(top-s0, 0)
+	}
+	if top >= s1-fragEps && !math.IsInf(s1, 1) {
+		// A parent below the column stands in it at the column's end.
+		return lo + math.Max(s1-s0, 0)
 	}
 	return lo
 }

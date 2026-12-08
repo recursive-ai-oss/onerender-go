@@ -124,6 +124,11 @@ type Fragment struct {
 	// that last reached it; ownKids says Children is a list of the pool that
 	// no other fragment shares; spareRuns keeps the run list of a freed
 	// fragment for the next one.
+	// parFlows marks a flex container whose lines were cut apart and set one
+	// column after the other, and cutPre a piece of such a line that already
+	// is the part of its box in one column.
+	parFlows, cutPre bool
+
 	pooled    bool
 	shared    bool // a copy points at this fragment's lists, which stay out of the pool
 	ownKids   bool
