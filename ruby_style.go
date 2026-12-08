@@ -17,10 +17,11 @@ func fixRubyDisplay(st, ps *Style, n onehtml.Node, styles *onehtml.Styles) {
 	if ps != nil {
 		parent = ps.Display
 	}
-	if ps != nil && ps.rubyInternal && !st.IsOutOfFlow() {
-		// The children of ruby boxes are inline-level: a block-level child
-		// becomes the inline-level box of the same kind (CSS Ruby 1
-		// section 4.2).
+	if ps != nil && ps.rubyInternal && (ps.Display == DisplayRuby || ps.Display == DisplayInline) && !st.IsOutOfFlow() {
+		// A block-level child of a ruby container, or of ruby markup with no
+		// ruby parent, becomes the inline-level box of the same kind (CSS Ruby 1
+		// section 4.2). Inside real bases and annotations, which are block
+		// containers, browsers leave blocks alone (observed in browsers).
 		switch st.Display {
 		case DisplayBlock, DisplayFlowRoot:
 			st.Display = DisplayInlineBlock
@@ -51,6 +52,10 @@ func fixRubyDisplay(st, ps *Style, n onehtml.Node, styles *onehtml.Styles) {
 		}
 	case DisplayRubyBaseContainer, DisplayRubyTextContainer:
 		if parent != DisplayRuby {
+			st.Display = DisplayInline
+		}
+	case DisplayRubyText:
+		if parent == DisplayRubyBase || parent == DisplayRubyText {
 			st.Display = DisplayInline
 		}
 	}

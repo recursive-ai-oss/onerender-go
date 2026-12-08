@@ -1062,7 +1062,16 @@ func (p *Page) buildChildren(a *Box) {
 				return true
 			}
 			return len(k.Children) == 0
-		}, func(k *Box) string { return p.boxText(k) })
+		}, func(k *Box) string { return p.boxText(k) }, func(k *Box) []*Box {
+			// A dropped annotation box still holds the boxes it generated out
+			// of flow; build them now and give up the box itself.
+			if k.Node == NoNode {
+				return appendOutOfFlow(nil, k.Children, 0)
+			}
+			p.buildChildren(k)
+			p.dropBoxes(k.Node)
+			return appendOutOfFlow(nil, k.Children, 0)
+		})
 	}
 	if needsTableFix(a, a.Children) {
 		a.Children = p.fixTableChildren(a, a.Children)
@@ -1141,7 +1150,7 @@ func (p *Page) lacksSummary(id NodeID) bool {
 // text only is one annotation over (or under) all the bases of the segment,
 // which a column around a nested ruby of the segment makes. A container with
 // no annotation keeps its children as they are.
-func rubyColumns(a *Box, kids []*Box, empty func(*Box) bool, text func(*Box) string) []*Box {
+func rubyColumns(a *Box, kids []*Box, empty func(*Box) bool, text func(*Box) string, outOfFlow func(*Box) []*Box) []*Box {
 	isRT := func(k *Box) bool {
 		return k.Kind == BoxBlock && !k.Anonymous && k.Style != nil && k.Style.Display == DisplayRubyText
 	}
@@ -1230,17 +1239,6 @@ func rubyColumns(a *Box, kids []*Box, empty func(*Box) bool, text func(*Box) str
 			floats = nil
 			return
 		}
-		if len(floats) > 0 {
-			if len(bases) == 0 {
-				bases = append(bases, emptyRubyBase(a))
-			}
-			last := bases[len(bases)-1]
-			last.Children = append(last.Children, floats...)
-			for _, f := range floats {
-				f.Parent = last
-			}
-			floats = nil
-		}
 		// A level whose annotations are all empty takes no room, so it
 		// leaves the others where they would be without it.
 		keep := levels[:0:0]
@@ -1253,9 +1251,26 @@ func rubyColumns(a *Box, kids []*Box, empty func(*Box) bool, text func(*Box) str
 			}
 			if full {
 				keep = append(keep, l)
+			} else {
+				// What a dropped level generated out of flow (an absolutely
+				// positioned pseudo-element) still belongs to the ruby.
+				for _, k := range l.list {
+					floats = append(floats, outOfFlow(k)...)
+				}
 			}
 		}
 		levels = keep
+		if len(floats) > 0 {
+			if len(bases) == 0 {
+				bases = append(bases, emptyRubyBase(a))
+			}
+			last := bases[len(bases)-1]
+			last.Children = append(last.Children, floats...)
+			for _, f := range floats {
+				f.Parent = last
+			}
+			floats = nil
+		}
 		n := len(bases)
 		for _, l := range levels {
 			if !l.span && len(l.list) > n {
@@ -1414,4 +1429,17 @@ func (p *Page) boxText(b *Box) string {
 	}
 	walk(b)
 	return string(sb)
+}
+
+// appendOutOfFlow adds the out-of-flow boxes among kids, and among the kids of
+// the anonymous and inline boxes around them, to dst.
+func appendOutOfFlow(dst, kids []*Box, depth int) []*Box {
+	for _, k := range kids {
+		if k.OutOfFlow {
+			dst = append(dst, k)
+		} else if depth < 8 && (k.Kind == BoxInline || k.Anonymous) {
+			dst = appendOutOfFlow(dst, k.Children, depth+1)
+		}
+	}
+	return dst
 }
