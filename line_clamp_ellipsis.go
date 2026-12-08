@@ -1,0 +1,202 @@
+package onerender
+
+import (
+	"unicode/utf8"
+
+	"recursiveai.org/go/onefont"
+)
+
+// ellDirective asks the inline layout of one block to end one of its lines
+// with the block overflow ellipsis of a line-clamp container (CSS Overflow 4
+// section 4.2). The container lays out once to find its clamp point, then
+// again with the directive set.
+type ellDirective struct {
+	cont *Box   // the line-clamp container
+	box  *Box   // the block whose line gets the ellipsis
+	ord  int    // the line's place among the block's lines
+	text string // the ellipsis
+	used bool   // the block's inline layout applied it
+}
+
+// ellipsisAtoms shapes the block overflow ellipsis as an unbreakable text atom
+// at the end of the paragraph and returns it with its width. The ellipsis is
+// an anonymous inline with line-height 0 that takes the paragraph's
+// direction (CSS Overflow 4 section 4.2). The atom lives past the content of
+// the paragraph, so a line that wants it moves it next to the content it
+// keeps.
+func (c *layoutCtx) ellipsisAtoms(b *Box, pa *para, text string) ([]atom, float64) {
+	base := b.Style
+	if pa.blockSt != nil {
+		base = pa.blockSt
+	}
+	es := *base
+	es.LineHeightNormal, es.LineHeight = false, 0
+	s := len(pa.ps)
+	pa.ps = append(pa.ps, text...)
+	e := len(pa.ps)
+	level := onefont.BidiLevel(pa.dirLevel())
+	// The rune index keeps one entry per byte and a last one for the end.
+	n := int32(0)
+	if len(pa.runeIdx) > 0 {
+		n = pa.runeIdx[len(pa.runeIdx)-1]
+		pa.runeIdx = pa.runeIdx[:len(pa.runeIdx)-1]
+	}
+	for o := s; o < e; {
+		_, w := utf8.DecodeRune(pa.ps[o:])
+		for k := 0; k < w; k++ {
+			pa.runeIdx = append(pa.runeIdx, n)
+		}
+		pa.levels = append(pa.levels, level)
+		n++
+		o += w
+	}
+	pa.runeIdx = append(pa.runeIdx, n)
+	for len(pa.brk) < e+1 {
+		pa.brk = append(pa.brk, 0)
+	}
+	tb := &Box{Kind: BoxText, Text: text, Style: &es, Node: NoNode, Parent: b}
+	pa.items = append(pa.items, item{kind: itText, box: tb, st: &es, s: s, e: e, parent: -1})
+	idx := len(pa.items) - 1
+	runeAt := func(o int) int { return int(pa.runeIdx[o]) }
+	c.ts.para = pa
+	pieces := c.shapePieces(pa.ps, s, e, &es, pa.levels, runeAt, nil)
+	c.ts.para = nil
+	pa.items[idx].pieces = pieces
+	var out []atom
+	w := 0.0
+	for _, p := range pieces {
+		a := atom{kind: aText, item: idx, s: p.s, e: p.e, p: p, level: p.level, w: p.width}
+		if n := len(p.cuts); n > 0 {
+			a.w = p.cuts[n-1].x
+		}
+		c.trailInfo(pa, &pa.items[idx], &a)
+		w += a.w
+		out = append(out, a)
+	}
+	return out, w
+}
+
+// applyBlockEllipsis ends the line made of atoms [i, end) with the block
+// overflow ellipsis: content is displaced from the end of the line, at the
+// last soft wrap opportunity that leaves room for the ellipsis, or between
+// characters when even the first chunk is too wide; trailing white space goes;
+// inline boxes still open close before the ellipsis, which is a direct child
+// of the root inline box. The atoms after the line are dropped, which the
+// clamp has hidden anyway. It returns the new end and the width of the line,
+// and false when nothing could be shaped.
+func (c *layoutCtx) applyBlockEllipsis(b *Box, pa *para, i, end int, avail float64, openStack []int, text string) (int, float64, bool) {
+	ells, ellW := c.ellipsisAtoms(b, pa, text)
+	if len(ells) == 0 {
+		return end, 0, false
+	}
+	// A forced break ends the line, but the ellipsis stands before it.
+	for end > i && pa.atoms[end-1].kind == aBreak {
+		end--
+	}
+	k := c.displaceFor(pa, i, end, avail-ellW)
+	// White space at the end of what stays would hang; it is removed.
+	for j := k - 1; j >= i; j-- {
+		at := &pa.atoms[j]
+		if at.kind == aText && pa.items[at.item].wbr {
+			continue
+		}
+		if at.kind == aText {
+			if at.allSpace {
+				pa.atoms = append(pa.atoms[:j], pa.atoms[j+1:]...)
+				k--
+				continue
+			}
+			o := at.e
+			for o > at.s && pa.ps[o-1] == ' ' {
+				o--
+			}
+			if o < at.e && o > at.s {
+				c.splitAtom(pa, j, o)
+				pa.atoms = append(pa.atoms[:j+1], pa.atoms[j+2:]...)
+				l := &pa.atoms[j]
+				l.trail, l.hang, l.hangIdeo, l.punctW = 0, 0, false, 0
+			}
+			break
+		}
+		if at.kind == aClose || at.kind == aFloat || at.kind == aAbs || at.kind == aOpen && at.w == 0 {
+			continue
+		}
+		break
+	}
+	stack := append([]int(nil), openStack...)
+	for j := i; j < k; j++ {
+		switch pa.atoms[j].kind {
+		case aOpen:
+			stack = append(stack, pa.atoms[j].item)
+		case aClose:
+			if n := len(stack); n > 0 {
+				stack = stack[:n-1]
+			}
+		}
+	}
+	level := uint8(pa.dirLevel())
+	keep := append([]atom(nil), pa.atoms[:k]...)
+	for n := len(stack) - 1; n >= 0; n-- {
+		it := pa.items[stack[n]]
+		pa.items = append(pa.items, item{kind: itClose, box: it.box, st: it.st, parent: it.parent})
+		keep = append(keep, atom{kind: aClose, item: len(pa.items) - 1, level: level})
+	}
+	for _, a := range ells {
+		a.level = level
+		a.breakBefore = false
+		keep = append(keep, a)
+	}
+	pa.atoms = keep
+	newEnd := len(keep)
+	return newEnd, c.trimmed(pa, i, newEnd, c.widthOf(pa, i, newEnd)), true
+}
+
+// displaceFor returns the index of the atom at which the line made of atoms
+// [i, end) is cut so that what stays is no wider than room. Atoms are split
+// when the cut falls between characters.
+func (c *layoutCtx) displaceFor(pa *para, i, end int, room float64) int {
+	fits := func(k int) bool { return c.trimmed(pa, i, k, c.widthOf(pa, i, k)) <= room+1e-3 }
+	if fits(end) {
+		return end
+	}
+	for k := end - 1; k > i; k-- {
+		if pa.atoms[k].breakBefore && fits(k) {
+			return k
+		}
+	}
+	// Not even the first chunk fits: the line breaks between characters,
+	// whatever white-space and word-break say (CSS Overflow 4 section 4.2).
+	w := 0.0
+	for k := i; k < end; k++ {
+		at := &pa.atoms[k]
+		if at.kind == aText && !pa.items[at.item].wbr && at.p != nil {
+			if w+at.w <= room+1e-3 {
+				w += at.w
+				continue
+			}
+			p := at.p
+			x0 := p.xAt(at.s)
+			cut := -1
+			for _, ct := range p.cuts {
+				off := int(ct.off)
+				if off <= at.s || off >= at.e {
+					continue
+				}
+				if w+(ct.x-x0) > room+1e-3 {
+					break
+				}
+				cut = off
+			}
+			if cut > 0 {
+				c.splitAtom(pa, k, cut)
+				return k + 1
+			}
+			return k
+		}
+		w += at.w
+		if w > room+1e-3 {
+			return k
+		}
+	}
+	return end
+}

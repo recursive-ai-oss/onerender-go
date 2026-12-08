@@ -528,11 +528,19 @@ type Style struct {
 	// text-box-edge (inherited).
 	TextBoxTrim TextBoxTrim
 	TextBoxEdge TextBoxEdge
-	// LineClamp is line-clamp or -webkit-line-clamp: the number of lines a
-	// block container shows before the rest is cut off (0 for none).
-	// LineClampEllipsis is the text that ends the last shown line (empty
-	// for none).
+	// LineClamp is max-lines: the number of lines a line-clamp container
+	// shows before the rest is cut off (0 when max-lines names none).
+	// LineClampAuto is the auto part of max-lines, which clamps where the
+	// content would overflow the container's block size. Continue is the
+	// continue property, and Clamp is set when this box is a line-clamp
+	// container: a block container whose continue is collapse (or the
+	// legacy value on a vertical -webkit-box). LineClampEllipsis is the
+	// block overflow ellipsis that ends the last shown line (empty for
+	// none).
 	LineClamp         int
+	LineClampAuto     bool
+	Continue          ContinueMode
+	Clamp             bool
 	LineClampEllipsis string
 	// TextAutospace is text-autospace (inherited). Browsers apply it only when
 	// a style sheet or style attribute asks for it, so the initial value is

@@ -201,7 +201,7 @@ func eqStyle(a, b *Style) bool {
 	if a.TextBoxEdge != b.TextBoxEdge {
 		return false
 	}
-	if a.LineClamp != b.LineClamp {
+	if a.LineClamp != b.LineClamp || a.LineClampAuto != b.LineClampAuto || a.Continue != b.Continue || a.Clamp != b.Clamp {
 		return false
 	}
 	if a.LineClampEllipsis != b.LineClampEllipsis {

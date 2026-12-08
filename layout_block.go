@@ -192,8 +192,39 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 	return out
 }
 
+// layoutBlockBox0 lays out a block. A line-clamp container whose last shown
+// line takes the block overflow ellipsis lays out a second time with the
+// line told to make room for it (CSS Overflow 4 section 4.2).
 func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
-	if b.Style.LineClamp > 0 {
+	if !b.Style.Clamp {
+		return c.layoutBlockBox1(b, in)
+	}
+	saved := c.ell
+	pend, fq := c.pendLens(), len(c.fq)
+	c.ellAsk = ellDirective{}
+	out := c.layoutBlockBox1(b, in)
+	if ask := c.ellAsk; ask.cont == b && out.frag != nil {
+		c.ellAsk = ellDirective{}
+		for i, n := range pend {
+			if i < len(c.pend) && len(c.pend[i]) > n {
+				c.pend[i] = c.pend[i][:n]
+			}
+		}
+		if len(c.fq) > fq {
+			c.fq = c.fq[:fq]
+		}
+		c.ell = &ask
+		out = c.layoutBlockBox1(b, in)
+		if out.frag != nil && out.frag.clampSet && !ask.used {
+			out.frag.clampText = ask.text
+		}
+		c.ell = saved
+	}
+	return out
+}
+
+func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
+	if b.Style.Clamp {
 		c.clamped++
 		defer func() { c.clamped-- }()
 	}
@@ -234,7 +265,7 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 		lineTrim |= TextBoxTrimEnd
 	}
 	wasClean := b.clean()
-	if wasClean && (bfcRoot || len(in.bfc.floats) == 0) && st.Clear == ClearNone && len(c.fq) == 0 {
+	if wasClean && c.inClamp == 0 && (bfcRoot || len(in.bfc.floats) == 0) && st.Clear == ClearNone && len(c.fq) == 0 {
 		for _, ca := range [2]*layoutCache{b.cache, b.cache2} {
 			if ca != nil && ca.valid && ca.key == key {
 				return c.fromCache(ca, in)
@@ -245,6 +276,12 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 				return c.fromCache(ca, in)
 			}
 		}
+	}
+	if st.Clamp {
+		// What a clamp container holds is laid out again with an ellipsis, so
+		// results cached for one layout do not serve the other.
+		c.inClamp++
+		defer func() { c.inClamp-- }()
 	}
 	if c.depth >= c.lim.MaxBoxDepth {
 		c.p.limitHit("depth")
@@ -1034,10 +1071,49 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 		cursor += trick
 		strut = marginStrut{}.add(math.Max(strut.sum()-trick, 0))
 	}
-	if st.LineClamp > 0 && !inlineModeVertical(st) {
-		if y, ok := c.clampLines(boxFrag, st); ok {
-			cursor, strut, hasContent = y, marginStrut{}, true
-			boxFrag.clampY -= originY
+	if st.Clamp && !inlineModeVertical(st) && c.clampable(b) && !multicolApplies(b) {
+		ctop := cy
+		if bfcRoot {
+			ctop = 0
+		}
+		limit := math.Inf(1)
+		if hDef {
+			limit = clampSize(hSpec, minH, maxH)
+		} else if !math.IsInf(maxH, 1) {
+			limit = math.Max(maxH, minH)
+		}
+		pts := c.clampPoints(boxFrag, ctop, c.clampBuf[:0])
+		c.clampBuf = pts[:0]
+		pt, ok := chooseClamp(pts, st.LineClamp, st.LineClampAuto, ctop+limit, cursor+strut.sum())
+		second := c.ell != nil && c.ell.cont == b
+		if second {
+			// The second pass cuts at the line the first one chose, however the
+			// ellipsis changed the heights.
+			for i := range pts {
+				if pts[i].line != nil && pts[i].owner.Box == c.ell.box && pts[i].ord == c.ell.ord {
+					pt, ok = pts[i], true
+					break
+				}
+			}
+		}
+		if ok {
+			cursor, strut, hasContent = pt.y, marginStrut{}, true
+			if pt.line != nil {
+				text := st.LineClampEllipsis
+				if pt.owner != nil && pt.owner.Box != nil && pt.owner.Box.Style.LineClampEllipsis != "" {
+					text = pt.owner.Box.Style.LineClampEllipsis
+				}
+				if text != "" && pt.owner != nil && pt.owner.Box != nil {
+					boxFrag.clampLine, boxFrag.clampText = pt.line, text
+					if second {
+						boxFrag.clampText = ""
+					} else {
+						c.ellAsk = ellDirective{cont: b, box: pt.owner.Box, ord: pt.ord, text: text}
+					}
+				}
+			}
+			boxFrag.clampY = pt.y - originY
+			boxFrag.clampSet = true
 		}
 	}
 	if bfcRoot || byKnown {
@@ -1194,7 +1270,9 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 			}
 			endStrut = marginStrut{}.add(e.mb)
 		}
-		if bfcRoot {
+		if bfcRoot && !(st.Clamp && c.clampable(b)) {
+			// A line-clamp container does not grow to hold its floats (CSS
+			// Overflow 4 section 5.3.1).
 			for i := range cbfc.floats {
 				if y1 := cbfc.floats[i].y1; y1 > contentBottom {
 					contentBottom = y1

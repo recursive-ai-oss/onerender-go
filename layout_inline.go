@@ -1176,7 +1176,7 @@ func (c *layoutCtx) breakLines(b *Box, pa *para, in inlineIn, pf *para) inlineOu
 		out.lines = c.p.fpool.appendKid(out.lines, ff)
 	}
 	shrink := 0.0
-	if st.TextWrapBalance && !st.NoWrap && in.bfc != nil && b.Style.LineClamp == 0 && b.Style.LineClampEllipsis == "" && c.clamped == 0 {
+	if st.TextWrapBalance && !st.NoWrap && in.bfc != nil && !b.Style.Clamp && c.clamped == 0 {
 		shrink = c.balanceShrink(pa, st, in)
 	}
 	for i < len(pa.atoms) {
@@ -1260,6 +1260,11 @@ func (c *layoutCtx) breakLines(b *Box, pa *para, in inlineIn, pf *para) inlineOu
 			}
 			if end <= i {
 				end = i + 1
+			}
+			if d := c.ell; d != nil && d.box == b && d.ord == linesCount && !d.used && !in.measure {
+				if e2, w2, ok := c.applyBlockEllipsis(b, pa, i, end, avail, openStack, d.text); ok {
+					end, forced, lineW, d.used = e2, false, w2, true
+				}
 			}
 			line = c.buildLine(b, pa, i, end, forced, lineTop, l, r, indent, lineW, first, &openStack, in, &out, strutM)
 			if in.bfc != nil && !in.measure && line.height > estH+1e-6 && retryH < line.height && (lineHasNoFloats(pa, i, end) || in.bfc.shaped > 0 && lineRepeatable(pa, i, end)) {
