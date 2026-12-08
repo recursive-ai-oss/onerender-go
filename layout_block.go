@@ -2083,6 +2083,15 @@ func (c *layoutCtx) layoutFloat(b *Box, in floatIn) *Fragment {
 			y = cy
 		}
 	}
+	if !b.initialLetter {
+		// A float does not sit beside an initial letter on its own side: it
+		// moves below the letter's exclusion (CSS Inline 3 section 7.9.3).
+		for i := range in.bfc.floats {
+			if r := &in.bfc.floats[i]; r.initial && r.side == st.Float && y < r.y1 && y+mh > r.y0 {
+				y = r.y1
+			}
+		}
+	}
 	lastTop, hasLast := in.bfc.lastTop, in.bfc.hasLastTop
 	if b.initialLetter {
 		in.bfc.hasLastTop = false

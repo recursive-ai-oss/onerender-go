@@ -347,7 +347,15 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 				coll := st.Collapse == WhiteSpaceCollapseCollapse || st.Collapse == WhiteSpaceCollapsePreserveBreaks
 				if letterPending {
 					letterPending = false
-					if n := firstLetterLen(pa.ps[start:]); n > 0 {
+					lead := 0
+					if !coll {
+						// Preserved tabs before the letter belong to it.
+						for start+lead < len(pa.ps) && pa.ps[start+lead] == '\t' {
+							lead++
+						}
+					}
+					if n := firstLetterLen(pa.ps[start+lead:]); n > 0 {
+						n += lead
 						c.addFirstLetter(pa, b, ch, st, styleOf, letter, start, n, coll, pl0, ps0, parentItem())
 						break
 					}
@@ -1091,7 +1099,30 @@ func (c *layoutCtx) breakLines(b *Box, pa *para, in inlineIn, pf *para) inlineOu
 		if in.bfc == nil {
 			return
 		}
-		ff := c.layoutFloat(box, floatIn{bfc: in.bfc, cbL: in.x, cbR: in.x + in.w, y: fy, cbW: in.w, dir: in.dir, cbH: in.cbH, cbHDef: in.cbHDef})
+		cbL, cbR := in.x, in.x+in.w
+		if box.initialLetter && !st.TextIndentHanging {
+			// CSS Inline 3 section 7.8.2: text-indent moves the start of the
+			// originating line, the initial letter with it.
+			if ind := st.TextIndent.Resolve(in.w); box.Style.Float == FloatRight {
+				cbR -= ind
+			} else {
+				cbL += ind
+			}
+		}
+		if box.initialLetter {
+			// An initial letter keeps clear of the letters before it, and its
+			// line moves down with it (CSS Inline 3 section 7.9.2).
+			// A letter that rises above its margin box (a negative top
+			// margin aligns it) must clear with the part that shows.
+			above := math.Max(-box.Style.Margin[EdgeTop].Resolve(0), 0)
+			for k := range in.bfc.floats {
+				if r := &in.bfc.floats[k]; r.initial && r.y1+above > fy {
+					y += r.y1 + above - fy
+					fy = r.y1 + above
+				}
+			}
+		}
+		ff := c.layoutFloat(box, floatIn{bfc: in.bfc, cbL: cbL, cbR: cbR, y: fy, cbW: in.w, dir: in.dir, cbH: in.cbH, cbHDef: in.cbHDef})
 		if box.initialLetter {
 			initFrag = ff
 		}
@@ -1150,7 +1181,10 @@ func (c *layoutCtx) breakLines(b *Box, pa *para, in inlineIn, pf *para) inlineOu
 				// inverts which lines those are.
 				indent = 0
 				indented := first || (st.TextIndentEachLine && i > 0 && pa.atoms[i-1].kind == aBreak)
-				if indented != st.TextIndentHanging {
+				if indented != st.TextIndentHanging && !(first && initFrag != nil) {
+					// The indent of a line that starts with an initial letter is
+					// already spent on the letter's position (CSS Inline 3
+					// section 7.8.2).
 					indent = st.TextIndent.Resolve(in.w)
 				}
 				if first && st.HangingPunctuation&HangFirst != 0 {

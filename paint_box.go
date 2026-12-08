@@ -219,7 +219,7 @@ func (q *painter) paintBoxOp(op *paintOp) {
 	}
 	if !q.paintNative(f, &g, st) {
 		q.skipCollBorder = op.late
-		q.paintDecor(f.Node, st, &g, f.Node == q.canvasFrom, f.Box.collB)
+		q.paintDecor(f.Node, st, &g, f.Node != NoNode && f.Node == q.canvasFrom, f.Box.collB)
 		q.skipCollBorder = false
 	}
 	q.paintNativeAfter(f, &g, st)

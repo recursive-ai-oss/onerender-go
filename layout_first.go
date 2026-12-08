@@ -98,6 +98,13 @@ func (c *layoutCtx) addFirstLetter(pa *para, block *Box, ch *Box, st *Style, sty
 		tb := &Box{Kind: BoxText, Style: &ts, Text: txt, Node: ch.Node}
 		fb := &Box{Kind: BoxBlock, Style: &fs, OutOfFlow: true, Children: []*Box{tb}, built: true}
 		tb.Parent = fb
+		if initial {
+			bs := block.Style
+			if pa.blockSt != nil {
+				bs = pa.blockSt
+			}
+			tb.decoSize = bs.FontSize
+		}
 		// The letter leaves the paragraph; the rest of the text keeps its
 		// place in the node's data through skip.
 		copy(pa.ps[start:], pa.ps[start+n:])
@@ -153,19 +160,37 @@ func (c *layoutCtx) initialLetterStyle(pa *para, block *Box, ls *Style) (*Style,
 	is.LineHeightNormal, is.LineHeightNumber = false, 0
 	lm := c.metricsFor(&is)
 	is.LineHeight = lm.ascent + lm.descent
+	if !is.TabSizeIsLength {
+		// A tab in the letter advances by the text's tab stops, not by the
+		// letter's own, much wider, spaces.
+		sp := bm.spaceAdvance
+		if w, ok := c.fonts.resolve(bst).spaceAdvanceOf(bst.FontSize); ok {
+			sp = w
+		}
+		is.TabSize, is.TabSizeIsLength = is.TabSize*(sp+bst.LetterSpacing+bst.WordSpacing), true
+	}
 	is.Float = FloatLeft
 	if bst.Direction == DirectionRTL {
 		is.Float = FloatRight
 	}
 	bA, _ := leadingAD(bm, lh)
 	shift := math.Max(size-sink, 0) * lh
-	base := shift + bA + (sink-1)*lh
+	// A letter that is smaller than its sink aligns its top with the first
+	// line's capital height instead of sinking its baseline (CSS Inline 3
+	// section 7.6.1), which is the baseline of the size-th line.
+	base := shift + bA + (math.Min(size, sink)-1)*lh
 	top := base - lm.ascent
 	if bst.WritingMode == WritingModeVerticalRl || bst.WritingMode == WritingModeVerticalLr {
 		// A vertical line aligns on its central baseline: the middle of the
-		// letter's em box sits on the middle of the sink-th line
-		// (CSS Inline 3 section 5.1; observed in browsers).
-		top = (sink-1)*lh + lh/2 - (lm.ascent+lm.descent)/2
+		// letter's em box sits on the middle of the size lines it spans from
+		// the first line (CSS Inline 3 section 7.6.1; observed in browsers).
+		top = size*lh/2 - (lm.ascent+lm.descent)/2
+	}
+	if sink > size {
+		// Its exclusion still runs down to the end of the sink-th line.
+		if extra := sink*lh - (ls.Margin[EdgeTop].Resolve(0) + top + lm.ascent + lm.descent); extra > 0 {
+			is.Margin[EdgeBottom] = PxLength(ls.Margin[EdgeBottom].Resolve(0) + extra)
+		}
 	}
 	// the letter's own margins add to what places its baseline
 	is.Margin[EdgeTop] = PxLength(ls.Margin[EdgeTop].Resolve(0) + top)

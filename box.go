@@ -122,6 +122,11 @@ type Box struct {
 	// initialLetter marks the float made for an initial letter, which may
 	// sit higher than floats before it (CSS Inline 3 section 5.4).
 	initialLetter bool
+	// decoSize, when set on the text of an initial letter, is the font size
+	// that places and sizes its text decoration: the letter's own used size
+	// is derived from the lines it spans, so the decoration follows the
+	// text beside it instead.
+	decoSize float64
 }
 
 // dropCaches marks the cached layouts of the box stale.
