@@ -1191,7 +1191,13 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		fe := resolveEdges(fb.Style, in.w)
 		remaining := (r - l) - (xs[k] - l) // rough room: line's free width
 		_ = remaining
-		fits := used+floatMarginW(fb, fe, c, in) <= r-l-indent+1e-6
+		// The indent is room the line's own content takes; a line with none
+		// has nothing to indent beside the float (CSS Text 3 section 7.1).
+		room := r - l - indent
+		if !hasContent {
+			room = r - l
+		}
+		fits := used+floatMarginW(fb, fe, c, in) <= room+1e-6
 		if fits && in.bfc != nil && !pushed {
 			ff := c.layoutFloat(fb, floatIn{bfc: in.bfc, cbL: in.x, cbR: in.x + in.w, y: lineTop, cbW: in.w, dir: in.dir, cbH: in.cbH, cbHDef: in.cbHDef, lineTop: lineTop})
 			if ff.absY < lineTop+lineH+1e-6 && fe.mt == 0 || ff.absY-fe.mt <= lineTop+1e-6 {

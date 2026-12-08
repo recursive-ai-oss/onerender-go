@@ -1210,7 +1210,7 @@ func (c *layoutCtx) breakLines(b *Box, pa *para, in inlineIn, pf *para) inlineOu
 				end = i + 1
 			}
 			line = c.buildLine(b, pa, i, end, forced, lineTop, l, r, indent, lineW, first, &openStack, in, &out, strutM)
-			if in.bfc != nil && !in.measure && line.height > estH+1e-6 && retryH < line.height && lineHasNoFloats(pa, i, end) {
+			if in.bfc != nil && !in.measure && line.height > estH+1e-6 && retryH < line.height && (lineHasNoFloats(pa, i, end) || in.bfc.shaped > 0 && lineRepeatable(pa, i, end)) {
 				// The line came out taller than the strut: floats that start below
 				// its first estimate but within its real height narrow it too, so
 				// it is laid out again beside them (CSS 2.2 section 9.5.1: a line
@@ -1221,7 +1221,7 @@ func (c *layoutCtx) breakLines(b *Box, pa *para, in inlineIn, pf *para) inlineOu
 					continue
 				}
 			}
-			if in.bfc != nil && !in.measure && in.bfc.shaped > 0 && line.height < estH-1e-6 && shrinks < 3 && lineHasNoFloats(pa, i, end) {
+			if in.bfc != nil && !in.measure && in.bfc.shaped > 0 && line.height < estH-1e-6 && shrinks < 3 && lineRepeatable(pa, i, end) {
 				// The shape reaches further into a tall band than into the
 				// line that came out shorter than the estimate: the line is
 				// laid out again against its own height (CSS Shapes 1 section
@@ -1491,7 +1491,14 @@ func (c *layoutCtx) placeLineFloats(pa *para, i, end int, lineTop, avail float64
 		}
 		fb := pa.items[pa.atoms[k].item].box
 		fe := resolveEdges(fb.Style, in.w)
-		if c.widthOf(pa, i, k)+floatMarginW(fb, fe, c, in) > avail+1e-6 {
+		before := c.widthOf(pa, i, k)
+		room := avail
+		if before <= 1e-6 {
+			// Nothing precedes the float on the line, so the indent has
+			// nothing to sit beside it (CSS Text 3 section 7.1).
+			room += pa.tabOrigin
+		}
+		if before+floatMarginW(fb, fe, c, in) > room+1e-6 {
 			// A later float may not sit higher than one that is pushed down
 			// (CSS 2.2 section 9.5.1 rule 5).
 			break
@@ -1887,6 +1894,23 @@ func (pa *para) closeItem(idx int) int {
 		return ci
 	}
 	return -1
+}
+
+// lineRepeatable reports whether laying the atoms [i, end) out again has no
+// side effect: they hold no absolutely positioned box and every float in them
+// is already placed, which a repeat skips.
+func lineRepeatable(pa *para, i, end int) bool {
+	for k := i; k < end && k < len(pa.atoms); k++ {
+		switch pa.atoms[k].kind {
+		case aAbs:
+			return false
+		case aFloat:
+			if !pa.placed[k] {
+				return false
+			}
+		}
+	}
+	return true
 }
 
 // lineHasNoFloats reports whether the atoms [i, end) hold no float or

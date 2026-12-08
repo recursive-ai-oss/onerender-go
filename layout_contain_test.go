@@ -124,3 +124,16 @@ func TestObjectSvgWithoutSizeTakesContainingBlockWidth(t *testing.T) {
 		t.Errorf("object is %vx%v, want 150x150", r.W, r.H)
 	}
 }
+
+func TestSizeContainedListboxShowsNoScrollbars(t *testing.T) {
+	// A listbox under size containment is sized as if it had no options, and
+	// its options give it no scrollbars (CSS Containment 2 section 3.1).
+	p := NewPage(Options{Width: 400, Height: 300, Fonts: loadTestFonts(t), Scrollbars: ScrollbarsClassic})
+	if err := p.LoadDocument(parseHTML(t, `<body style="margin:0"><select id=a multiple style="contain:size;width:100px"><option>a very long option label that overflows the listbox sideways</option><option>b</option></select></body>`)); err != nil {
+		t.Fatal(err)
+	}
+	m, ok := p.ScrollMetrics(byID(t, p, "a"))
+	if !ok || m.VerticalBar || m.HorizontalBar {
+		t.Fatalf("scrollbars shown: %+v", m)
+	}
+}
