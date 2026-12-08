@@ -1105,18 +1105,19 @@ func (c *layoutCtx) breakLines(b *Box, pa *para, in inlineIn, pf *para) inlineOu
 		var forced bool
 		var line lineResult
 		retryH := 0.0
+		shrinks := 0
 		var openSave []int
 		for {
 			openSave = append(openSave[:0], openStack...)
 			for attempt := 0; attempt < 256; attempt++ {
 				l, r = in.x, in.x+in.w
 				if in.bfc != nil {
-					l, r = in.bfc.edges(in.x, in.x+in.w, lineTop, lineTop+estH)
+					l, r = in.bfc.lineEdges(in.x, in.x+in.w, lineTop, lineTop+estH)
 				}
-				if retryH > estH {
+				if retryH > 0 && retryH != estH {
 					estH = retryH
 					if in.bfc != nil {
-						l, r = in.bfc.edges(in.x, in.x+in.w, lineTop, lineTop+estH)
+						l, r = in.bfc.lineEdges(in.x, in.x+in.w, lineTop, lineTop+estH)
 					}
 				}
 				// CSS Text 3 section 7.1: the first line is indented, and with
@@ -1144,7 +1145,7 @@ func (c *layoutCtx) breakLines(b *Box, pa *para, in inlineIn, pf *para) inlineOu
 				}
 				if in.bfc != nil && (l > in.x || r < in.x+in.w) && end > i && lineW > avail+1e-6 {
 					// the content does not fit beside the floats: below the next one
-					if nb := in.bfc.nextBottom(lineTop); !math.IsInf(nb, 1) {
+					if nb := in.bfc.lineRetry(in.x, in.x+in.w, lineTop, estH, lineW+(r-l-avail)); !math.IsInf(nb, 1) {
 						lineTop = nb
 						continue
 					}
@@ -1160,10 +1161,24 @@ func (c *layoutCtx) breakLines(b *Box, pa *para, in inlineIn, pf *para) inlineOu
 				// its first estimate but within its real height narrow it too, so
 				// it is laid out again beside them (CSS 2.2 section 9.5.1: a line
 				// box next to a float is shortened for its whole height).
-				if l2, r2 := in.bfc.edges(in.x, in.x+in.w, lineTop, lineTop+line.height); l2 != l || r2 != r {
+				if l2, r2 := in.bfc.lineEdges(in.x, in.x+in.w, lineTop, lineTop+line.height); l2 != l || r2 != r {
 					retryH = line.height
 					openStack = append(openStack[:0], openSave...)
 					continue
+				}
+			}
+			if in.bfc != nil && !in.measure && in.bfc.shaped > 0 && line.height < estH-1e-6 && shrinks < 3 && lineHasNoFloats(pa, i, end) {
+				// The shape reaches further into a tall band than into the
+				// line that came out shorter than the estimate: the line is
+				// laid out again against its own height (CSS Shapes 1 section
+				// 6.1: a line box is shortened for its whole height).
+				if h := math.Max(line.height, 1e-3); h != estH {
+					if l2, r2 := in.bfc.lineEdges(in.x, in.x+in.w, lineTop, lineTop+h); l2 != l || r2 != r {
+						shrinks++
+						retryH = h
+						openStack = append(openStack[:0], openSave...)
+						continue
+					}
 				}
 			}
 			if first && !trimmedTop && in.trim&TextBoxTrimStart != 0 && line.hasContent {

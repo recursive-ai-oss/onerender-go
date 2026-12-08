@@ -694,8 +694,7 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 				// (CSS 2.2 section 8.3.1; observed in browsers).
 				d := end - by
 				for k := nfl; k < len(cbfc.floats); k++ {
-					cbfc.floats[k].y0 += d
-					cbfc.floats[k].y1 += d
+					cbfc.floats[k].move(0, d)
 				}
 				for _, k := range boxFrag.Children {
 					if k.Kind == FragBox && k.Box != nil && k.Box.OutOfFlow && k.Box.Style.Float != FloatNone {
@@ -1401,10 +1400,7 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 		if floatsBefore == 0 && len(in.bfc.floats) > 0 {
 			b.cache.floats = append([]floatRec(nil), in.bfc.floats...)
 			for i := range b.cache.floats {
-				b.cache.floats[i].x0 -= in.cbX
-				b.cache.floats[i].x1 -= in.cbX
-				b.cache.floats[i].y0 -= in.y
-				b.cache.floats[i].y1 -= in.y
+				b.cache.floats[i].move(-in.cbX, -in.y)
 			}
 		} else if floatsBefore > 0 {
 			b.cache.valid = false
@@ -1560,10 +1556,7 @@ func (c *layoutCtx) fromCache(ca *layoutCache, in flowIn) blockOut {
 		c.pend[idx] = append(c.pend[idx], pd)
 	}
 	for _, f := range ca.floats {
-		f.x0 += in.cbX
-		f.x1 += in.cbX
-		f.y0 += in.y
-		f.y1 += in.y
+		f.move(in.cbX, in.y)
 		in.bfc.add(f)
 	}
 	return out
@@ -1905,7 +1898,14 @@ func (c *layoutCtx) layoutFloat(b *Box, in floatIn) *Fragment {
 		in.bfc.hasLastTop = false
 	}
 	x, py := in.bfc.place(st.Float, mw, mh, y, in.cbL, in.cbR)
-	in.bfc.add(floatRec{side: st.Float, x0: x, x1: x + mw, y0: py, y1: py + mh, initial: b.initialLetter})
+	rec := floatRec{side: st.Float, x0: x, x1: x + mw, y0: py, y1: py + mh, initial: b.initialLetter}
+	if st.ShapeOutside != "" && in.bfc.shapeSegs < maxBFCShapeSegments {
+		// CSS Shapes 1 section 6.1: line boxes wrap by the float area.
+		if sh := c.buildFloatShape(b, &e, Rect{x, py, mw, mh}, Rect{x + e.ml, py + e.mt, f.W, f.H}, in.cbW); sh != nil {
+			rec.shape = sh
+		}
+	}
+	in.bfc.add(rec)
 	if b.initialLetter {
 		in.bfc.lastTop, in.bfc.hasLastTop = lastTop, hasLast
 	}
