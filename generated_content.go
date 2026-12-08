@@ -477,7 +477,7 @@ func parseCounterOps(s string) []counterOp {
 }
 
 func clampInt(v int) int {
-	const lim = 1 << 40
+	const lim = 1 << 56
 	if v > lim {
 		return lim
 	}

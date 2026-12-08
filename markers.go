@@ -6,7 +6,7 @@ package onerender
 // box that needs no change.
 func (p *Page) markerStyle(item *Box, mn *node) (ms *Style, outside, ok bool) {
 	ist := item.Style
-	if ist.Display != DisplayListItem && ist.Display != DisplayInlineListItem {
+	if !ist.isListItem() {
 		return nil, false, false
 	}
 	c := *mn.style
@@ -17,7 +17,7 @@ func (p *Page) markerStyle(item *Box, mn *node) (ms *Style, outside, ok bool) {
 		ms.Bidi = UnicodeBidiIsolate
 	}
 	// An inline list item has no block to hang the marker outside of.
-	outside = ist.ListStylePosition == ListStylePositionOutside && ist.Display == DisplayListItem
+	outside = ist.ListStylePosition == ListStylePositionOutside && (ist.Display == DisplayListItem || ist.InlineBlockItem)
 	content := trimSpace(c.Content)
 	typ := ist.ListStyleType
 	isImg := false

@@ -603,6 +603,9 @@ type Style struct {
 	// RunIn marks an inline-level box with display: run-in, which merges into
 	// the block that follows it (CSS Display 3 section 5). Display holds inline.
 	RunIn bool
+	// InlineBlockItem marks an inline-block box that is also a list item
+	// (display: inline flow-root list-item): it keeps its outside marker.
+	InlineBlockItem bool
 	// SVGOverflowShown is set on an svg element whose author style says
 	// overflow: visible; without one the element clips to its viewport
 	// (SVG 2 section 8.8.2), which the cascade's sheet does not state. It is
@@ -823,4 +826,10 @@ func ComputedFrom(cs *onehtml.ComputedStyle, dpr float64) *Style {
 		parseComputed(st, cs, dpr)
 	}
 	return st
+}
+
+// isListItem reports whether the box generates a ::marker: a list item of any
+// outer display type.
+func (s *Style) isListItem() bool {
+	return s.Display == DisplayListItem || s.Display == DisplayInlineListItem || s.InlineBlockItem && s.Display == DisplayInlineBlock
 }

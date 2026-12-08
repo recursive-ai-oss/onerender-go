@@ -80,7 +80,7 @@ func (p *Page) reversedStart(id NodeID, name string, shadowed bool) int {
 					mentioned = true
 				}
 			}
-			isItem := st.Display == DisplayListItem || st.Display == DisplayInlineListItem
+			isItem := st.isListItem()
 			if name == "list-item" && isItem && !mentioned {
 				inc = -1
 			}

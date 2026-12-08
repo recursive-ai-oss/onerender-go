@@ -167,7 +167,7 @@ func (p *Page) syncMarker(id NodeID) {
 	t := p.tree
 	n := &t.nodes[id]
 	has := n.pm != NoNode && t.valid(n.pm)
-	isItem := n.style.Display == DisplayListItem || n.style.Display == DisplayInlineListItem
+	isItem := n.style.isListItem()
 	switch {
 	case isItem && !has:
 		ms := NewStyle()
@@ -185,7 +185,7 @@ func (p *Page) syncMarker(id NodeID) {
 func (p *Page) applyCounters(insts []counterInst, id NodeID, st *Style, parent NodeID) []counterInst {
 	t := p.tree
 	n := &t.nodes[id]
-	isItem := st.Display == DisplayListItem || st.Display == DisplayInlineListItem
+	isItem := st.isListItem()
 	resets := parseCounterOps(st.CounterReset)
 	if n.pseudo == PseudoNone && n.tag == "ol" {
 		for i := range resets {

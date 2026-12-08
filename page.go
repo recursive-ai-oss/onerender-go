@@ -831,7 +831,7 @@ func (p *Page) syncPseudos(id NodeID, n onehtml.Node) {
 			switch k.which {
 			case PseudoMarker:
 				ps.Collapse, ps.NoWrap = WhiteSpaceCollapsePreserve, true
-				if ost == nil || (ost.Display != DisplayListItem && ost.Display != DisplayInlineListItem) {
+				if ost == nil || !ost.isListItem() {
 					ps = nil
 				}
 			default:

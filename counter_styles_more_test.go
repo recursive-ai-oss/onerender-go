@@ -160,3 +160,12 @@ func TestEmptyShiftedBoxAddsNoScrollOverflow(t *testing.T) {
 		t.Errorf("ScrollWidth = %d, want at most the viewport width", m.ScrollWidth)
 	}
 }
+
+func TestInlineFlowRootListItemHasMarker(t *testing.T) {
+	// display: inline flow-root list-item is an inline-block list item.
+	p := newTestPage(t, `<style>li{display:inline flow-root list-item;border:1px solid}</style><ol><li>B</li><li>C</li></ol>`, 400, 300)
+	got := pageText(p)
+	if !strings.Contains(got, "1. ") || !strings.Contains(got, "2. ") {
+		t.Errorf("text = %q, want both markers", got)
+	}
+}
