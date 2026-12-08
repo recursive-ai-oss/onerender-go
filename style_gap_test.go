@@ -157,3 +157,11 @@ func TestGapRulesInVerticalWritingModes(t *testing.T) {
 		}
 	}
 }
+
+// A flex container without a gap between its lines has nothing to decorate.
+func TestGapRuleNeedsAGap(t *testing.T) {
+	got := gapRects(t, `<style>body{margin:0}#f{display:flex;flex-wrap:wrap;width:100px;row-rule:5px solid red;column-rule:5px solid red}.i{width:50px;height:20px}</style><div id=f><div class=i></div><div class=i></div><div class=i></div><div class=i></div></div>`, Color{1, 0, 0, 1})
+	if len(got) != 0 {
+		t.Errorf("rules without a gap: %v", got)
+	}
+}
