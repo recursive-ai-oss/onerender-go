@@ -55,9 +55,9 @@ type fontSet struct {
 	sigEnv   css.Environment // the media environment they were chosen under
 	memo     [8]chainMemo    // the chains asked for last, so a repeat lookup builds no key
 	memoAt   int
-	pals     map[string]*palRule // @font-palette-values rules, see palKey
-	palFaces map[faceKeyPair]*FontFace
-	ffv      map[string]featureValue // @font-feature-values names, see ffvKey
+	pals     map[string]*palRule          // @font-palette-values rules, see palKey
+	variants map[faceVariantKey]*FontFace // faces made for a run, see runFace
+	ffv      map[string]featureValue      // @font-feature-values names, see ffvKey
 	ffvSeq   int
 	root     *Style // the root element's style, for rex, rch, rcap, ric and rlh
 }
@@ -541,11 +541,29 @@ func (ff *FontFace) instance(st *Style) (onefont.Font, bool) {
 		case "wdth":
 			vars = append(vars, onefont.Variation{Tag: ax.Tag, Value: float32(clampF(st.FontStretch, ff.sMin, ff.sMax))})
 		case "ital":
-			if st.FontStyle == FontStyleItalic && ff.style == FontStyleNormal {
+			// A face from an @font-face rule uses an axis only when its
+			// font-style descriptor says so (CSS Fonts 4 section 4.4); a
+			// registered font is judged by the request alone.
+			if ff.webFont {
+				if ff.style == FontStyleItalic && st.FontStyle == FontStyleItalic {
+					vars = append(vars, onefont.Variation{Tag: ax.Tag, Value: 1})
+				}
+			} else if st.FontStyle == FontStyleItalic && ff.style == FontStyleNormal {
 				vars = append(vars, onefont.Variation{Tag: ax.Tag, Value: 1})
 			}
 		case "slnt":
-			if st.FontStyle != FontStyleNormal && ff.style == FontStyleNormal && !hasAxis(ff.varAxes, "ital") {
+			if ff.webFont {
+				if ff.style == FontStyleOblique {
+					angle := 0.0
+					switch st.FontStyle {
+					case FontStyleItalic:
+						angle = 14
+					case FontStyleOblique:
+						angle = st.FontObliqueAngle
+					}
+					vars = append(vars, onefont.Variation{Tag: ax.Tag, Value: float32(-clampF(angle, ff.oMin, ff.oMax))})
+				}
+			} else if st.FontStyle != FontStyleNormal && ff.style == FontStyleNormal && !hasAxis(ff.varAxes, "ital") {
 				vars = append(vars, onefont.Variation{Tag: ax.Tag, Value: -14})
 			}
 		case "opsz":
@@ -555,10 +573,12 @@ func (ff *FontFace) instance(st *Style) (onefont.Font, bool) {
 			}
 		}
 	}
-	for _, v := range st.FontVariations {
-		vars = append(vars, onefont.Variation{Tag: onefont.MakeTag(v.Tag), Value: float32(v.Value)})
-		if v.Tag == "opsz" {
-			sized = false
+	for _, list := range [2][]FontVariation{ff.vars, st.FontVariations} {
+		for _, v := range list {
+			vars = append(vars, onefont.Variation{Tag: onefont.MakeTag(v.Tag), Value: float32(v.Value)})
+			if v.Tag == "opsz" {
+				sized = false
+			}
 		}
 	}
 	if len(vars) == 0 {

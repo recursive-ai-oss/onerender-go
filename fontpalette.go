@@ -115,72 +115,106 @@ func splitPaletteEntry(s string) (string, string) {
 	return s, ""
 }
 
-// paletteFace returns the face a run of style st draws with: f itself, or a
-// copy that carries the palette font-palette selects (CSS Fonts 4 section
-// 9). Only fonts with colour layers and palettes are touched.
-func (p *Page) paletteFace(f *FontFace, st *Style) *FontFace {
-	if f == nil || f.Face == nil || st.FontPalette == "" || p.fonts == nil || !f.Face.HasTable(onefont.MakeTag("CPAL")) {
+// runFace returns the face a run of style st draws with: f itself, or a copy
+// that carries what the outlines depend on beyond the font file: the
+// variation instance the style selects (CSS Fonts 4 section 7) and the
+// palette font-palette selects (section 9). Shaping already measures with
+// the instance; this makes the pixels agree with the advances.
+func (p *Page) runFace(f *FontFace, st *Style) *FontFace {
+	if f == nil || f.Face == nil || p.fonts == nil {
+		return f
+	}
+	var inst onefont.Font
+	if len(f.varAxes) > 0 {
+		if in, _ := f.instance(st); in != onefont.Font(f.Face) {
+			inst = in
+		}
+	}
+	hasPal := st.FontPalette != "" && f.Face.HasTable(onefont.MakeTag("CPAL"))
+	if inst == nil && !hasPal {
 		return f
 	}
 	fs := p.fonts
-	key := st.FontPalette + "\x00" + f.Family
-	if v, ok := fs.palFaces[faceKeyPair{f, key}]; ok {
+	k := faceVariantKey{f, st.FontPalette, inst}
+	if !hasPal {
+		k.pal = ""
+	} else {
+		k.pal += "\x00" + f.Family
+	}
+	if v, ok := fs.variants[k]; ok {
 		return v
 	}
-	t := ParseColorTables(f.Face)
-	var out *FontFace = f
-	if n := t.NumPalettes(); n > 0 {
-		base, over := 0, []palOverride(nil)
-		choose := func(b string) int {
-			switch b {
-			case "light":
-				if i := t.LightPalette(); i >= 0 {
-					return i
-				}
-			case "dark":
-				if i := t.DarkPalette(); i >= 0 {
-					return i
-				}
-			case "":
-			default:
-				if i, err := strconv.Atoi(b); err == nil && i < n {
-					return i
-				}
-			}
-			return 0
-		}
-		switch st.FontPalette {
-		case "light", "dark":
-			base = choose(st.FontPalette)
-		default:
-			if strings.HasPrefix(st.FontPalette, "--") {
-				if r := fs.pals[palKey(st.FontPalette, f.Family)]; r != nil {
-					base, over = choose(r.base), r.overrides
-				}
-			}
-		}
-		if base != 0 || len(over) > 0 {
-			cols := append([]Color(nil), t.Palette(base)...)
-			for _, o := range over {
-				if o.index < len(cols) {
-					cols[o.index] = o.color
-				}
-			}
-			v := *f
-			v.palette, v.keySet = cols, false
-			out = &v
-		}
+	out := f
+	var cols []Color
+	if hasPal {
+		cols = p.paletteColors(f, st)
 	}
-	if fs.palFaces == nil {
-		fs.palFaces = map[faceKeyPair]*FontFace{}
+	if inst != nil || cols != nil {
+		v := *f
+		v.palette, v.inst, v.keySet = cols, inst, false
+		out = &v
 	}
-	if len(fs.palFaces) < 1024 {
-		fs.palFaces[faceKeyPair{f, key}] = out
+	if fs.variants == nil {
+		fs.variants = map[faceVariantKey]*FontFace{}
+	}
+	if len(fs.variants) < 2048 {
+		fs.variants[k] = out
 	}
 	return out
 }
 
-type faceKeyPair struct {
-	f   *FontFace
-	key string
+type faceVariantKey struct {
+	f    *FontFace
+	pal  string
+	inst onefont.Font
+}
+
+// paletteColors resolves font-palette for one face: the colours of the chosen
+// palette with the rule's overrides applied, or nil for the font's first.
+func (p *Page) paletteColors(f *FontFace, st *Style) []Color {
+	fs := p.fonts
+	t := ParseColorTables(f.Face)
+	n := t.NumPalettes()
+	if n == 0 {
+		return nil
+	}
+	base, over := 0, []palOverride(nil)
+	choose := func(b string) int {
+		switch b {
+		case "light":
+			if i := t.LightPalette(); i >= 0 {
+				return i
+			}
+		case "dark":
+			if i := t.DarkPalette(); i >= 0 {
+				return i
+			}
+		case "":
+		default:
+			if i, err := strconv.Atoi(b); err == nil && i < n {
+				return i
+			}
+		}
+		return 0
+	}
+	switch st.FontPalette {
+	case "light", "dark":
+		base = choose(st.FontPalette)
+	default:
+		if strings.HasPrefix(st.FontPalette, "--") {
+			if r := fs.pals[palKey(st.FontPalette, f.Family)]; r != nil {
+				base, over = choose(r.base), r.overrides
+			}
+		}
+	}
+	if base == 0 && len(over) == 0 {
+		return nil
+	}
+	cols := append([]Color(nil), t.Palette(base)...)
+	for _, o := range over {
+		if o.index < len(cols) {
+			cols[o.index] = o.color
+		}
+	}
+	return cols
 }

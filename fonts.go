@@ -45,6 +45,9 @@ type FontFace struct {
 	// palette is the colour palette of a variant made for font-palette; nil
 	// draws the font's first palette.
 	palette []Color
+	// inst is the variation instance a run draws its outlines with; nil for
+	// the font file's default design.
+	inst onefont.Font
 
 	key    uint64 // FaceKey, computed on first use
 	keySet bool
@@ -64,6 +67,9 @@ type FontFace struct {
 	// features are the default feature settings of an @font-face rule (its
 	// font-feature-settings descriptor); the style's own settings win.
 	features []FontFeature
+	// vars are the default variation settings of an @font-face rule; the
+	// style's own settings win.
+	vars     []FontVariation
 	order    int
 	upem     float64
 	aspects  [6]float64 // see aspect

@@ -149,6 +149,15 @@ func (t *ColorTables) Layers(g uint16) []ColorLayer {
 	return out
 }
 
+// OutlineFont returns the font whose outlines the face draws: the variation
+// instance a run selected, or the font file itself.
+func (f *FontFace) OutlineFont() onefont.Font {
+	if f.inst != nil {
+		return f.inst
+	}
+	return f.Face
+}
+
 // PaletteColors returns the palette this face draws colour glyphs with, or
 // nil for the font's first palette.
 func (f *FontFace) PaletteColors() []Color { return f.palette }

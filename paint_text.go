@@ -109,7 +109,7 @@ func (q *painter) paintTextLine(op *paintOp) {
 				part = partTextShadow
 			}
 			sb, ss := r.Face.synthesis(st)
-			drawFace := q.p.paletteFace(r.Face, st)
+			drawFace := q.p.runFace(r.Face, mst)
 			if r.upright && r.tcy == 0 {
 				// Upright characters are turned back one by one, each about
 				// the centre of its own cell along the line, and centred in

@@ -31,7 +31,7 @@ func (r *renderer) outlineOf(f *onerender.FontFace, g uint16) *glyphOutline {
 	}
 	var p onefont.Path
 	o := &glyphOutline{}
-	if err := f.Face.Outline(onefont.GlyphID(g), &p); err == nil {
+	if err := f.OutlineFont().Outline(onefont.GlyphID(g), &p); err == nil {
 		o.segs = append(o.segs, p.Segments...)
 	}
 	r.glyphs[k] = o
