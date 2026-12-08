@@ -188,9 +188,15 @@ func (q *painter) paintTextLine(op *paintOp) {
 			// container, not from the inline box it replaces text of (CSS
 			// Overflow 4 section 3.3).
 			ebase, ecol, emet := base, col, met
+			ells := cut.ell
 			if line, off := lineAbove(f); line != nil && line.parent != nil && line.parent.Box != nil {
 				cst := line.parent.Box.Style
 				emet = q.p.fonts.resolve(cst).metrics(cst.FontSize)
+				if skipVisible(cst) {
+					// The string takes the container's visibility, not that of
+					// the text it replaces.
+					ells = nil
+				}
 				if !q.vcutSet {
 					// In a vertical line the fragment is painted in a turned
 					// frame where the ellipsis keeps the text's own baseline.
@@ -198,6 +204,11 @@ func (q *painter) paintTextLine(op *paintOp) {
 				}
 				if shadow == 0 {
 					ecol = cst.Color
+					if f.hasTextColor && f.Box.Style.Color == cst.Color {
+						// The first line of the block is styled by ::first-line,
+						// ellipsis included.
+						ecol = f.textColor
+					}
 				}
 			}
 			part := partText
@@ -208,7 +219,7 @@ func (q *painter) paintTextLine(op *paintOp) {
 			if cut.rtl {
 				epen = op.x + dx + cut.ellX
 			}
-			for k, er := range cut.ell {
+			for k, er := range ells {
 				run := er.run
 				xs, cl := q.pool.glyphBufs(len(run.Glyphs))
 				w := 0.0

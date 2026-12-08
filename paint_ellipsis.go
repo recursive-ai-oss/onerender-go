@@ -64,10 +64,17 @@ func (q *painter) ellipsisCut(f *Fragment) (ellCut, bool) {
 		}
 		return ellCut{}, false
 	}
-	if vertical := cont.Box.Style.WritingMode.Vertical(); vertical && !cont.clipY || !vertical && !cont.clipX {
+	// An anonymous block box inherits neither overflow nor text-overflow: the
+	// block container it sits in clips and shortens its lines (observed in
+	// browsers).
+	sc := cont
+	for sc.Box.Anonymous && sc.parent != nil && sc.parent.Kind == FragBox && sc.parent.Box != nil {
+		sc = sc.parent
+	}
+	if vertical := sc.Box.Style.WritingMode.Vertical(); vertical && !sc.clipY || !vertical && !sc.clipX {
 		return ellCut{}, false
 	}
-	cs := cont.Box.Style
+	cs := sc.Box.Style
 	if cs.Paint.TextOverflow == "" || cs.Direction == DirectionRTL && cs.WritingMode.Vertical() {
 		return ellCut{}, false
 	}
@@ -75,7 +82,7 @@ func (q *painter) ellipsisCut(f *Fragment) (ellCut, bool) {
 		cut, ok := c[f]
 		return cut, ok
 	}
-	cuts := q.lineEllipsis(line, cont)
+	cuts := q.lineEllipsis(line, cont, cs)
 	if q.ell == nil {
 		q.ell = map[*Fragment]map[*Fragment]ellCut{}
 	}
@@ -85,10 +92,11 @@ func (q *painter) ellipsisCut(f *Fragment) (ellCut, bool) {
 }
 
 // lineEllipsis works out the cuts of every text fragment on a line.
-func (q *painter) lineEllipsis(line, cont *Fragment) map[*Fragment]ellCut {
+func (q *painter) lineEllipsis(line, cont *Fragment, cs *Style) map[*Fragment]ellCut {
 	type leaf struct {
 		f         *Fragment
 		left, top float64
+		atom      bool // an atomic inline-level box, shown or hidden whole
 	}
 	var leaves []leaf
 	type frame struct {
@@ -100,7 +108,14 @@ func (q *painter) lineEllipsis(line, cont *Fragment) map[*Fragment]ellCut {
 		fr := stack[len(stack)-1]
 		stack = stack[:len(stack)-1]
 		if fr.f.Kind == FragText {
-			leaves = append(leaves, leaf{fr.f, fr.off, fr.top})
+			leaves = append(leaves, leaf{fr.f, fr.off, fr.top, false})
+			continue
+		}
+		if fr.f != line && fr.f.Kind == FragBox && fr.f.Box != nil && fr.f.Box.Atomic && !fr.f.Box.OutOfFlow {
+			// An inline-block or replaced box is hidden whole when the string
+			// needs its room (CSS Overflow 4 section 3.3); what it holds is
+			// no part of the line.
+			leaves = append(leaves, leaf{fr.f, fr.off, fr.top, true})
 			continue
 		}
 		for i := len(fr.f.Children) - 1; i >= 0; i-- {
@@ -110,7 +125,7 @@ func (q *painter) lineEllipsis(line, cont *Fragment) map[*Fragment]ellCut {
 	}
 	// Along the line: the horizontal axis, or the vertical one in a vertical
 	// mode, measured from where the line starts.
-	mode := cont.Box.Style.WritingMode
+	mode := cs.WritingMode
 	vertical := mode.Vertical()
 	bottomUp := mode.flow() == flowSLR
 	limit := cont.padL + cont.contW - line.X
@@ -129,8 +144,14 @@ func (q *painter) lineEllipsis(line, cont *Fragment) map[*Fragment]ellCut {
 		}
 		return l.left, l.f.W
 	}
-	if cont.Box.Style.Direction == DirectionRTL && !vertical {
-		return q.rtlEllipsis(line, cont, leaves2(leaves, func(l leaf) (*Fragment, float64) { return l.f, l.left }))
+	if cs.Direction == DirectionRTL && !vertical {
+		var text []ellLeaf
+		for _, l := range leaves {
+			if !l.atom {
+				text = append(text, ellLeaf{l.f, l.left})
+			}
+		}
+		return q.rtlEllipsis(line, cont, cs, text)
 	}
 	end := 0.0
 	for _, l := range leaves {
@@ -140,13 +161,13 @@ func (q *painter) lineEllipsis(line, cont *Fragment) map[*Fragment]ellCut {
 	if len(leaves) == 0 || end <= limit+1e-6 {
 		return nil
 	}
-	cs := cont.Box.Style
 	text := cs.Paint.TextOverflow
 	ell := q.shapeEllipsisRuns(text, cs)
 	ew := ellWidth(ell)
 	budget := limit - ew
 	cuts := map[*Fragment]ellCut{}
 	done := false
+	var prevText *Fragment // the last text kept whole
 	for li, l := range leaves {
 		start, length := along(l)
 		switch {
@@ -154,6 +175,17 @@ func (q *painter) lineEllipsis(line, cont *Fragment) map[*Fragment]ellCut {
 			cuts[l.f] = ellCut{hide: true}
 		case start+length <= budget+1e-6:
 			// kept whole
+			if !l.atom {
+				prevText = l.f
+			}
+		case l.atom && li == 0:
+			// The first atomic inline of a line is clipped, not ellipsed.
+		case l.atom:
+			cuts[l.f] = ellCut{hide: true}
+			if prevText != nil {
+				cuts[prevText] = ellCut{room: math.Inf(1), ell: ell}
+			}
+			done = true
 		default:
 			room := math.Max(budget-start, 0)
 			if li == 0 {
@@ -312,19 +344,11 @@ type ellLeaf struct {
 	left float64
 }
 
-func leaves2[T any](in []T, get func(T) (*Fragment, float64)) []ellLeaf {
-	out := make([]ellLeaf, len(in))
-	for i, l := range in {
-		out[i].f, out[i].left = get(l)
-	}
-	return out
-}
-
 // rtlEllipsis works out the cuts of a right-to-left line whose content runs
 // out past the left edge of the container: the string goes at that edge and
 // the characters it covers are hidden, the first character of the line (at
 // the right) being clipped rather than ellipsed (CSS Overflow 4 section 3.3).
-func (q *painter) rtlEllipsis(line, cont *Fragment, leaves []ellLeaf) map[*Fragment]ellCut {
+func (q *painter) rtlEllipsis(line, cont *Fragment, cs *Style, leaves []ellLeaf) map[*Fragment]ellCut {
 	slices.SortStableFunc(leaves, func(a, b ellLeaf) int {
 		switch {
 		case a.left < b.left:
@@ -342,7 +366,6 @@ func (q *painter) rtlEllipsis(line, cont *Fragment, leaves []ellLeaf) map[*Fragm
 	if len(leaves) == 0 || begin >= leftEdge-1e-6 {
 		return nil
 	}
-	cs := cont.Box.Style
 	ell := q.shapeEllipsisRuns(cs.Paint.TextOverflow, cs)
 	budget := leftEdge + ellWidth(ell)
 	cuts := map[*Fragment]ellCut{}

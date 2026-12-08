@@ -1254,6 +1254,11 @@ func (q *painter) buildContext(f *Fragment, ox, oy float64, sc *scopeNode, dst *
 			continue
 		}
 		st := cb.Style
+		if cb.Atomic && c.Kind == FragBox {
+			if cut, ok := q.ellipsisCut(c); ok && cut.hide {
+				continue // hidden to make room for the text-overflow string
+			}
+		}
 		isSC := boxEstablishesStackingContext(cb)
 		// A column fragment shares its container's box, so a positioned
 		// container does not make each of its columns a context of its own
