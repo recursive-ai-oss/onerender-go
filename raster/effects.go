@@ -77,6 +77,10 @@ func (r *renderer) applyFiltersEdge(ly *layer, ops []onerender.FilterOp, clamp b
 	m := r.st.m
 	for _, op := range ops {
 		switch op.Kind {
+		case onerender.FilterSVG:
+			fromPlane(ly, p)
+			r.applySVGFilter(ly, op)
+			p = toPlane(ly)
 		case onerender.FilterBlur:
 			blurPlane(p, w, h, 4, op.A*sx, op.A*sy, clamp)
 		case onerender.FilterDropShadow:

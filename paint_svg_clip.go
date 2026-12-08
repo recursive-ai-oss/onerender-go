@@ -139,6 +139,74 @@ func withoutDecl(style, name string) string {
 	return b.String()
 }
 
+// filterElement finds the filter element with the given id, or NoNode.
+func (q *painter) filterElement(id string) NodeID {
+	t := q.p.tree
+	for i := range t.nodes {
+		n := &t.nodes[i]
+		if n.removed || n.kind != NodeElement || n.tag != "filter" {
+			continue
+		}
+		if v, ok := t.Attr(NodeID(i), "id"); ok && v == id {
+			return NodeID(i)
+		}
+	}
+	return NoNode
+}
+
+// svgFilterOp makes the filter operation that runs the SVG filter element
+// named id over the content of an element whose border box is box. The
+// region it reports holds the filter region (Filter Effects 1 section 4.3:
+// the default is 10% beyond the box on each side), so an element that paints
+// nothing still gets a layer to draw the filter's output in.
+func (q *painter) svgFilterOp(id string, box Rect) (FilterOp, bool) {
+	t := q.p.tree
+	fe := q.filterElement(id)
+	if fe == NoNode {
+		return FilterOp{}, false
+	}
+	body, ok := svgMarkupStyled(t, fe, q.p.svgCascade, nil)
+	if !ok {
+		return FilterOp{}, false
+	}
+	reg := Rect{box.X - 0.1*box.W, box.Y - 0.1*box.H, 1.2 * box.W, 1.2 * box.H}
+	var v [4]float64
+	parsed := true
+	user, _ := t.Attr(fe, "filterUnits")
+	user = trimSpace(user)
+	for i, name := range [...]string{"x", "y", "width", "height"} {
+		s, has := t.Attr(fe, name)
+		s = trimSpace(s)
+		if !has {
+			parsed = false
+			break
+		}
+		pct := strings.HasSuffix(s, "%")
+		n, ok := parseNum(strings.TrimSuffix(s, "%"))
+		if !ok || (pct && user == "userSpaceOnUse") {
+			parsed = false
+			break
+		}
+		if pct {
+			n /= 100
+		}
+		v[i] = n
+	}
+	if parsed {
+		var r Rect
+		if user == "userSpaceOnUse" {
+			r = Rect{box.X + v[0], box.Y + v[1], v[2], v[3]}
+		} else {
+			r = Rect{box.X + v[0]*box.W, box.Y + v[1]*box.H, v[2] * box.W, v[3] * box.H}
+		}
+		reg = unionRect(reg, r)
+	}
+	if !(reg.W > 0 && reg.H > 0) || reg.W > 1<<14 || reg.H > 1<<14 {
+		reg = box
+	}
+	return FilterOp{Kind: FilterSVG, Ref: id, Defs: body, Box: box, Region: reg}, true
+}
+
 // paintEmptyFilter draws what a filter element makes of an element that paints
 // nothing, such as a box with no size: with filterUnits="userSpaceOnUse" and
 // a region in numbers, the filter still produces output there, with the
@@ -147,17 +215,7 @@ func withoutDecl(style, name string) string {
 // over its pixels, which the display list has no operation for.
 func (q *painter) paintEmptyFilter(f *Fragment, id string, x, y float64) {
 	t := q.p.tree
-	fe := NoNode
-	for i := range t.nodes {
-		n := &t.nodes[i]
-		if n.removed || n.kind != NodeElement || n.tag != "filter" {
-			continue
-		}
-		if v, ok := t.Attr(NodeID(i), "id"); ok && v == id {
-			fe = NodeID(i)
-			break
-		}
-	}
+	fe := q.filterElement(id)
 	if fe == NoNode {
 		return
 	}
@@ -192,4 +250,18 @@ func (q *painter) paintEmptyFilter(f *Fragment, id string, x, y float64) {
 	b.WriteString(`)"/></svg>`)
 	q.l.SetNode(f.Node)
 	q.l.DrawSVG(q.uid(f.Node, partImage, 2), Rect{x + r[0], y + r[1], r[2], r[3]}, Color{}, b.String())
+}
+
+// insideSVG reports whether an element is a descendant of an svg element. The
+// SVG drawing handles the filters of those itself.
+func (t *Tree) insideSVG(id NodeID) bool {
+	if id == NoNode {
+		return false
+	}
+	for p, n := t.Parent(id), 0; p != NoNode && n < 4096; p, n = t.Parent(p), n+1 {
+		if t.nodes[p].kind == NodeElement && t.nodes[p].tag == "svg" {
+			return true
+		}
+	}
+	return false
 }

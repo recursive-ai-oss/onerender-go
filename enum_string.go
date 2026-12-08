@@ -213,7 +213,7 @@ func (v FillRule) String() string {
 	return "FillRule(" + strconv.FormatInt(int64(v), 10) + ")"
 }
 
-var filterKindNames = [...]string{"blur", "brightness", "contrast", "grayscale", "invert", "opacity", "saturate", "sepia", "hue-rotate", "drop-shadow"}
+var filterKindNames = [...]string{"blur", "brightness", "contrast", "grayscale", "invert", "opacity", "saturate", "sepia", "hue-rotate", "drop-shadow", "svg"}
 
 // String returns the keyword the value stands for, as CSS or the DOM spells it,
 // or FilterKind(n) for a value outside the enumeration.

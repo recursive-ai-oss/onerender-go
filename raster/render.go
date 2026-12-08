@@ -269,6 +269,10 @@ func (r *renderer) prepare() {
 		}
 		switch {
 		case it.Kind.IsPush():
+			if it.Kind == onerender.ItemPushFilter {
+				r.bounds[i] = unionR(r.bounds[i], it.Root)
+				r.layerB[i] = unionR(r.layerB[i], it.Layer)
+			}
 		case it.Kind.IsPop():
 			if p := int(it.Match); p >= 0 && p < len(items) {
 				if q := int(items[p].Parent); q >= 0 {

@@ -988,6 +988,16 @@ func eqBgImage(a, b *BgImage) bool {
 	if a.Density != b.Density {
 		return false
 	}
+	if a.Fade != b.Fade {
+		if a.Fade == nil || b.Fade == nil || len(a.Fade.Images) != len(b.Fade.Images) {
+			return false
+		}
+		for i := range a.Fade.Images {
+			if a.Fade.Weights[i] != b.Fade.Weights[i] || !eqBgImage(&a.Fade.Images[i], &b.Fade.Images[i]) {
+				return false
+			}
+		}
+	}
 	return true
 }
 

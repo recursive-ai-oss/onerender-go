@@ -230,3 +230,26 @@ func TestBorderImageOutsetInherit(t *testing.T) {
 		t.Errorf("inherited outset %+v, want 5px", b.Outset[0])
 	}
 }
+
+// A stop at an infinite position (division by zero, the infinity constant)
+// is a very distant stop, not an automatic one (CSS Values 4 section 10.9).
+func TestGradientInfiniteStopPosition(t *testing.T) {
+	for _, s := range []string{"calc(1px / 0)", "calc(Infinity * 1px)", "calc(infinity*1px)"} {
+		g, ok := parseGradient("linear-gradient(to right in srgb, lime 100px, red "+s+")", Color{})
+		if !ok || len(g.Stops) != 2 {
+			t.Fatalf("%s: no gradient", s)
+		}
+		if p := g.Stops[1].Pos; !g.Stops[1].HasPos || p.Kind != LengthPx || p.Px < 1e6 {
+			t.Errorf("%s: stop position %+v, want a distant px length", s, p)
+		}
+	}
+}
+
+// A repeating radial gradient whose centre is astronomically far away still
+// paints its single colour.
+func TestPaintHugeRadialGradientCentre(t *testing.T) {
+	p, l := paintPage(t, `<div id=d style="width:30px;height:30px;background-image:repeating-radial-gradient(closest-corner circle at 99999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999999%, green, green)"></div>`)
+	if n := len(itemsOf(p, l, "d", ItemFillRect)); n == 0 {
+		t.Errorf("no background painted")
+	}
+}
