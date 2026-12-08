@@ -235,7 +235,7 @@ func fixDeclared(st *Style, cs *onehtml.ComputedStyle, parent *Style, styles *on
 	fixOriginalDisplay(st, cs)
 	rootSt, rootSize := st, st.FontSize
 	if parent != nil && fonts != nil && fonts.root != nil {
-		rootSt, rootSize = fonts.root, fonts.root.FontSize
+		rootSt, rootSize = fonts.root, fonts.root.FontSize/fonts.root.effZoom()
 	} else if parent != nil {
 		rootSt, rootSize = nil, 16
 	}

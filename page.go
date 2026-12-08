@@ -805,6 +805,7 @@ func (p *Page) syncPseudos(id NodeID, n onehtml.Node) {
 			// cascade's text for it has no matched rules to re-read, so only
 			// the computed values are used.
 			parseGridStyle(ps, cs, nil, onehtml.Node{}, unitCtx{fs: ps.FontSize, rootFs: 16, vw: p.opts.Width, vh: p.opts.Height})
+			applyZoom(ps, float64(zoomOf(cs.Get("zoom"))*ost.effZoom()), p.opts.DevicePixelRatio)
 			switch k.which {
 			case PseudoMarker:
 				ps.Collapse, ps.NoWrap = WhiteSpaceCollapsePreserve, true

@@ -696,6 +696,9 @@ type Style struct {
 	// styles them.
 	firstLine, firstLetter *Style
 
+	// zoom is the effective zoom (CSS Viewport zoom); zero is no zoom.
+	zoom float64
+
 	fontKw int8 // font-size keyword index + 1 when the size came from a keyword
 
 	// src and srcDPR let a style be read again with another colour for
@@ -747,6 +750,9 @@ func (s *Style) InheritFrom(p *Style) {
 		return
 	}
 	s.Direction = p.Direction
+	// An anonymous box has the zoom of the box it belongs to, since the sizes
+	// it inherits are already zoomed.
+	s.zoom = p.zoom
 	s.WritingMode, s.TextOrientation, s.TextCombine = p.WritingMode, p.TextOrientation, p.TextCombine
 	s.Visible = p.Visible
 	s.Pointer = p.Pointer

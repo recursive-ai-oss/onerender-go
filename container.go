@@ -32,7 +32,9 @@ func (p *Page) settleContainers() bool {
 				continue
 			}
 			if dom := int(p.nodeDOM[id]); dom > 0 || id == 0 {
-				snap[dom] = [2]float64{fr.f.contW, fr.f.contH}
+				// A query reads the container's computed size, not its zoomed one.
+				z := fr.f.Box.Style.effZoom()
+				snap[dom] = [2]float64{fr.f.contW / z, fr.f.contH / z}
 			}
 			break
 		}

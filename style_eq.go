@@ -361,6 +361,9 @@ func eqStyle(a, b *Style) bool {
 	if a.ShapeOutside != b.ShapeOutside {
 		return false
 	}
+	if a.zoom != b.zoom {
+		return false
+	}
 	if !eqLength(&a.ShapeMargin, &b.ShapeMargin) {
 		return false
 	}

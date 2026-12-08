@@ -184,6 +184,14 @@ func (q *painter) paintSVG(f *Fragment, op *paintOp) {
 	}
 	q.l.SetNode(f.Node)
 	rect := g.cb
+	if z := st.effZoom(); z != 1 && !strings.Contains(asciiLower(markup[:min(len(markup), 1024)]), "viewbox=") {
+		// Under zoom the drawing's user units are zoomed too (CSS Viewport
+		// zoom): a view box of the unzoomed size maps them onto the zoomed box
+		// and leaves percentages and viewport units at the size the author
+		// wrote them for.
+		vb := ` viewBox="0 0 ` + strconv.FormatFloat(rect.W/z, 'g', 8, 64) + ` ` + strconv.FormatFloat(rect.H/z, 'g', 8, 64) + `"`
+		markup = strings.Replace(markup, "<svg", "<svg"+vb, 1)
+	}
 	if st.SVGOverflowShown {
 		// overflow: visible lets the drawing spill past the viewport (SVG 2
 		// section 8.8.2), so the item gets a canvas that reaches past the

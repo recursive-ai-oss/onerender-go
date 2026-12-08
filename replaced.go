@@ -50,13 +50,24 @@ func (c *layoutCtx) replacedInfoRaw(b *Box) *replacedInfo {
 	if b.replaced == nil {
 		b.replaced = c.p.replacedInfoOf(b.Node)
 	}
+	info := b.replaced
+	if z := b.Style.effZoom(); z != 1 && info != nil {
+		// A natural size is zoomed with the rest of the element (CSS Viewport
+		// zoom).
+		if b.replacedZ == nil || b.replacedZSrc != info || b.replacedZk != z {
+			v := *info
+			v.w, v.h = float64(v.w*z), float64(v.h*z)
+			b.replacedZ, b.replacedZSrc, b.replacedZk = &v, info, z
+		}
+		info = b.replacedZ
+	}
 	if !c.frame.Vertical() {
-		return b.replaced
+		return info
 	}
 	// A picture is not turned by a vertical writing mode, so in the logical
 	// frame its natural width is its natural height.
-	if b.replacedV == nil || b.replacedVSrc != b.replaced {
-		src := b.replaced
+	if b.replacedV == nil || b.replacedVSrc != info {
+		src := info
 		v := *src
 		v.w, v.h = src.h, src.w
 		v.hasW, v.hasH = src.hasH, src.hasW

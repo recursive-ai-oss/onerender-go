@@ -97,6 +97,10 @@ type Box struct {
 	// made from replacedCSrc.
 	replacedC    *replacedInfo
 	replacedCSrc *replacedInfo
+	// replacedZ is the natural size zoomed by replacedZk, made from replacedZSrc.
+	replacedZ    *replacedInfo
+	replacedZSrc *replacedInfo
+	replacedZk   float64
 	queued       bool
 	splitAfter   bool   // an inline box continued after a block it contains
 	control      bool   // a form control, which a grid stretches in its area like a non-replaced box
