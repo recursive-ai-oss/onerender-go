@@ -715,7 +715,7 @@ func (c *layoutCtx) shapePieces(ps []byte, s, e int, st *Style, levels []onefont
 	if size <= 0 {
 		size = 1e-6
 	}
-	feats := fontFeatures(st, chain.primary)
+	feats := fontFeaturesIn(st, chain.primary, c.fonts)
 	// split by bidi level
 	shapeRange := func(s, e int) {
 		for a := s; a < e; {
@@ -1269,12 +1269,18 @@ func textSourceMap(data string, st *Style, flags uint8) []int32 {
 // later settings of a tag replacing earlier ones, and common ligatures off
 // while letter-spacing is not zero (CSS Text 3 section 8.2).
 func fontFeatures(st *Style, primary *FontFace) []onefont.Feature {
+	return fontFeaturesIn(st, primary, nil)
+}
+
+// fontFeaturesIn is fontFeatures with the page's font set, which holds the
+// names font-variant-alternates refers to.
+func fontFeaturesIn(st *Style, primary *FontFace, fs *fontSet) []onefont.Feature {
 	var defaults []FontFeature
 	if primary != nil {
 		defaults = primary.features
 	}
 	vert := verticalFeatures(st)
-	if len(defaults) == 0 && len(st.FontFeatures) == 0 && st.LetterSpacing == 0 && !st.FontNoKerning && !st.FontNoLigatures && !vert {
+	if len(defaults) == 0 && len(st.FontFeatures) == 0 && st.FontAlternates == "" && st.LetterSpacing == 0 && !st.FontNoKerning && !st.FontNoLigatures && !vert {
 		return nil
 	}
 	var feats []onefont.Feature
@@ -1306,6 +1312,11 @@ func fontFeatures(st *Style, primary *FontFace) []onefont.Feature {
 	// 4.7).
 	for _, f := range defaults {
 		set(f.Tag, f.Value)
+	}
+	if st.FontAlternates != "" && primary != nil {
+		for _, f := range fs.alternateFeatures(st.FontAlternates, primary.Family) {
+			set(f.Tag, f.Value)
+		}
 	}
 	for _, f := range st.FontFeatures {
 		set(f.Tag, f.Value)
@@ -1352,7 +1363,7 @@ func (c *layoutCtx) shapingStyle(a, b *Style) bool {
 	if c.syntheticCaps(ca, a) != CapsNormal || c.syntheticCaps(cb, b) != CapsNormal {
 		return false
 	}
-	return slices.Equal(fontFeatures(a, ca.primary), fontFeatures(b, cb.primary))
+	return slices.Equal(fontFeaturesIn(a, ca.primary, c.fonts), fontFeaturesIn(b, cb.primary, c.fonts))
 }
 
 // slicePiece returns the part of a shaped piece that covers [a, b) of the

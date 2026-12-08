@@ -162,6 +162,10 @@ func parseComputedWith(st *Style, cs *onehtml.ComputedStyle, get func(string) st
 	st.FontOpticalNone = get("font-optical-sizing") == "none"
 	st.FontSizeAdjust = parseSizeAdjust(get("font-size-adjust"))
 	st.FontCaps = parseFontCaps(vget("font-variant-caps"))
+	st.FontAlternates = alternatesValue(get)
+	if fp := trimSpace(get("font-palette")); fp != "normal" && fp != "" {
+		st.FontPalette = fp
+	}
 	st.TextSpacingTrim = parseSpacingTrim(get("text-spacing-trim"))
 	st.HangingPunctuation = parseHangingPunctuation(get("hanging-punctuation"))
 	st.Emph = emphasisFromLonghands(get, st.WritingMode.Vertical())

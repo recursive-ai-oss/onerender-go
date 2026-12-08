@@ -69,6 +69,7 @@ func (p *Page) collectFontFaces() {
 	// addSheet takes the @font-face rules of one sheet; base is the address
 	// the sheet's relative urls resolve against (empty for a style element,
 	// whose urls follow the document).
+	lo := layerOrder{}
 	addSheet := func(sh *onehtml.Stylesheet, base string) {
 		for r := range sh.Rules() {
 			if sel := r.Selector(); strings.HasPrefix(sel, "@counter-style ") && atRulesApply(r.AtRules(), env) {
@@ -92,6 +93,33 @@ func (p *Page) collectFontFaces() {
 					}
 					sig.WriteByte('\n')
 				}
+				continue
+			}
+			if sel := r.Selector(); strings.HasPrefix(sel, "@layer") {
+				for _, n := range layerNames(sel) {
+					lo.note(n)
+				}
+			}
+			if fs.addFeatureValues(r, env, lo) {
+				sig.WriteString(base + r.Selector() + strings.Join(r.AtRules(), "|"))
+				for d := range r.Declarations() {
+					sig.WriteString(d.Name + ":" + d.Value + ";")
+				}
+				sig.WriteByte('\n')
+				continue
+			}
+			if sel := r.Selector(); strings.HasPrefix(sel, "@font-palette-values ") && atRulesApply(r.AtRules(), env) {
+				if fs.pals == nil {
+					fs.pals = map[string]*palRule{}
+				}
+				if len(fs.pals) < 1024 {
+					parsePaletteRule(trimSpace(sel[len("@font-palette-values "):]), r, fs.pals)
+				}
+				sig.WriteString(base + sel)
+				for d := range r.Declarations() {
+					sig.WriteString(d.Name + ":" + d.Value + ";")
+				}
+				sig.WriteByte('\n')
 				continue
 			}
 			if full || r.Selector() != "@font-face" || !atRulesApply(r.AtRules(), env) {

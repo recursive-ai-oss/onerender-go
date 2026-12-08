@@ -511,6 +511,12 @@ type Style struct {
 	// FontCaps is font-variant-caps; FontNoSynthSmallCaps is
 	// font-synthesis-small-caps: none.
 	FontCaps FontCaps
+	// FontPalette is font-palette (inherited): "" or "normal", "light", "dark"
+	// or a dashed name of an @font-palette-values rule.
+	FontPalette string
+	// FontAlternates is font-variant-alternates as written (inherited); "" is
+	// normal. The names it uses resolve against the font's @font-feature-values.
+	FontAlternates string
 	// Emph is text-emphasis and its longhands (all inherited).
 	Emph EmphasisSpec
 	// MathDepth and MathCompact are math-depth and math-style (both inherited).
@@ -791,6 +797,7 @@ func (s *Style) InheritFrom(p *Style) {
 	s.FontOpticalNone, s.FontVariations, s.FontFeatures = p.FontOpticalNone, p.FontVariations, p.FontFeatures
 	s.FontSizeAdjust = p.FontSizeAdjust
 	s.FontCaps, s.FontNoSynthSmallCaps = p.FontCaps, p.FontNoSynthSmallCaps
+	s.FontPalette, s.FontAlternates = p.FontPalette, p.FontAlternates
 	s.TextSpacingTrim = p.TextSpacingTrim
 	s.HangingPunctuation = p.HangingPunctuation
 	s.Emph = p.Emph

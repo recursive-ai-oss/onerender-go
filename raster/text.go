@@ -71,6 +71,12 @@ func (r *renderer) drawRun(i int, it *onerender.Item) {
 				continue
 			}
 		}
+		if ct := r.colorTablesOf(rd.Face); ct != nil && rd.Blur == 0 {
+			if layers := ct.Layers(g); layers != nil {
+				r.drawColorGlyph(rd, ct, layers, px, py, s, it.Rect)
+				continue
+			}
+		}
 		o := r.outlineOf(rd.Face, g)
 		if len(o.segs) == 0 {
 			if ctl {

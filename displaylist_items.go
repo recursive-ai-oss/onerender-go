@@ -175,6 +175,9 @@ func FaceKey(f *FontFace) uint64 {
 		h.str(f.Face.Family())
 		h.u64(uint64(f.Face.NumGlyphs()))
 	}
+	for _, c := range f.palette {
+		h.col(c)
+	}
 	f.key, f.keySet = uint64(h), true
 	return f.key
 }

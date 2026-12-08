@@ -50,12 +50,16 @@ type fontSet struct {
 	lim    FontLimits // what a web font may take
 	diag   func(DiagnosticKind, string)
 	// dpr is the device pixel ratio vertical metrics are rounded to (at least 1).
-	dpr    float64
-	sig    string          // the @font-face rules, to tell whether they changed
-	sigEnv css.Environment // the media environment they were chosen under
-	memo   [8]chainMemo    // the chains asked for last, so a repeat lookup builds no key
-	memoAt int
-	root   *Style // the root element's style, for rex, rch, rcap, ric and rlh
+	dpr      float64
+	sig      string          // the @font-face rules, to tell whether they changed
+	sigEnv   css.Environment // the media environment they were chosen under
+	memo     [8]chainMemo    // the chains asked for last, so a repeat lookup builds no key
+	memoAt   int
+	pals     map[string]*palRule // @font-palette-values rules, see palKey
+	palFaces map[faceKeyPair]*FontFace
+	ffv      map[string]featureValue // @font-feature-values names, see ffvKey
+	ffvSeq   int
+	root     *Style // the root element's style, for rex, rch, rcap, ric and rlh
 }
 
 // chainMemo remembers the chain resolved for one set of font properties.

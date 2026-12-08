@@ -42,6 +42,10 @@ type FontFace struct {
 	Italic  bool
 	Stretch float64
 
+	// palette is the colour palette of a variant made for font-palette; nil
+	// draws the font's first palette.
+	palette []Color
+
 	key    uint64 // FaceKey, computed on first use
 	keySet bool
 
