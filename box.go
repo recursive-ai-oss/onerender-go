@@ -32,7 +32,13 @@ type Box struct {
 	// rubyCol marks the anonymous inline-block that holds one base and its
 	// annotations inside a ruby container.
 	rubyCol bool
-	tmemo   *cellMemo // the last layout of a table cell
+	// rtLevel is the annotation level of a ruby annotation box: the order, in
+	// the ruby container, of the text container it belongs to.
+	rtLevel int
+	// rtImproper marks an annotation written straight in a ruby base container:
+	// it pairs with a base of its own, not with the text before it.
+	rtImproper bool
+	tmemo      *cellMemo // the last layout of a table cell
 	// gridUsed holds the sizes of the tracks of a grid container from its
 	// last layout (columns, then rows), for the used value of
 	// grid-template-columns and -rows.
@@ -665,6 +671,23 @@ func (p *Page) buildChildren(a *Box) {
 		// taken one by one as if they were its first children.
 		list   []NodeID
 		isList bool
+		// lvl is the annotation level of the ruby text container the frame
+		// stands for, 0 outside one.
+		lvl int
+	}
+	// rubyLvls counts the annotation levels met in a ruby container, and
+	// rubyDirect is the level of the run of annotations written straight in
+	// it (CSS Ruby 1 section 2.4: they make an anonymous text container).
+	var rubyLvls, rubyDirect int
+	annot := 0 // 1 once known to have annotations, -1 once known to have none
+	annotated := func() bool {
+		if annot == 0 {
+			annot = -1
+			if rubyAnnotated(p, a) {
+				annot = 1
+			}
+		}
+		return annot > 0
 	}
 	var stack []frame
 	stack = append(stack, frame{id: a.Node, cur: NoNode})
@@ -772,6 +795,11 @@ func (p *Page) buildChildren(a *Box) {
 			if cn.text == "" {
 				continue
 			}
+			if isBlankText(cn.text) && betweenRubyBoxes(t, cid) && t.nodes[p.styleOwner(cid)].style.Collapse == WhiteSpaceCollapseCollapse {
+				// White space between the elements of ruby markup is discarded
+				// (CSS Ruby 1 section 2.5).
+				continue
+			}
 			st := t.nodes[p.styleOwner(cid)].style
 			tb := &Box{Kind: BoxText, Node: cid, Style: st, Text: cn.text}
 			if anonT != nil {
@@ -784,6 +812,13 @@ func (p *Page) buildChildren(a *Box) {
 		st := cn.style
 		if st == nil {
 			continue
+		}
+		if (st.Display == DisplayRubyBase || st.Display == DisplayRubyBaseContainer || st.Display == DisplayRubyTextContainer) && !annotated() {
+			// Bases pair with annotations; with none in the container they are
+			// ordinary inline content of its one base (CSS Ruby 1 section 2.2).
+			c := *st
+			c.Display = DisplayInline
+			st = &c
 		}
 		if cn.altMode && st.Display == DisplayInline {
 			// A broken image showing its alternative text is an atomic box
@@ -826,6 +861,22 @@ func (p *Page) buildChildren(a *Box) {
 			}
 			continue
 		}
+		if (st.Display == DisplayRubyBaseContainer || st.Display == DisplayRubyTextContainer) && a.Style != nil && a.Style.Display == DisplayRuby && f.id == a.Node {
+			// The internal containers make no box of their own here: their
+			// bases and annotations pair up in the ruby container's columns
+			// (CSS Ruby 1 section 4).
+			p.dropBoxes(cid)
+			fr := frame{id: cid, cur: cn.first}
+			if st.Display == DisplayRubyTextContainer && len(stack) < depthLimit {
+				rubyLvls++
+				rubyDirect = 0
+				fr.lvl = rubyLvls
+			}
+			if len(stack) < depthLimit {
+				stack = append(stack, fr)
+			}
+			continue
+		}
 		if st.RunIn {
 			p.runInSeen = true
 			if !f.isList && f.id == a.Node && len(open) == 0 && p.isRunIn(cid) {
@@ -838,6 +889,11 @@ func (p *Page) buildChildren(a *Box) {
 				// Otherwise it starts an anonymous block of its own.
 				flush()
 			}
+		}
+		if st.rubySpan && cn.first == NoNode {
+			// A text container with nothing in it makes no annotation.
+			p.dropBoxes(cid)
+			continue
 		}
 		kind, atomic, oof := kindFor(st)
 		if flexParent {
@@ -888,6 +944,24 @@ func (p *Page) buildChildren(a *Box) {
 			b.markDirty()
 		}
 		b.fieldset = cn.tag == "fieldset"
+		if st.Display == DisplayRubyText {
+			switch {
+			case st.rubySpan:
+				rubyLvls++
+				rubyDirect = 0
+				b.rtLevel = rubyLvls
+			case f.lvl > 0:
+				b.rtLevel = f.lvl
+			case f.id != a.Node && t.nodes[f.id].style != nil && t.nodes[f.id].style.Display == DisplayRubyBaseContainer:
+				b.rtLevel, b.rtImproper = 1, true
+			default:
+				if rubyDirect == 0 {
+					rubyLvls++
+					rubyDirect = rubyLvls
+				}
+				b.rtLevel = rubyDirect
+			}
+		}
 		if p.isReplacedNode(cid) && st.Display != DisplayNone {
 			b.Kind = BoxReplaced
 			b.built = true
@@ -973,7 +1047,32 @@ func (p *Page) buildChildren(a *Box) {
 		a.Children = out
 	}
 	if a.Style != nil && a.Style.Display == DisplayRuby {
-		a.Children = rubyColumns(a, a.Children)
+		a.Children = rubyColumns(a, a.Children, func(k *Box) bool {
+			if k.Node != NoNode {
+				// Nothing but out-of-flow boxes and blank text shows.
+				for c := t.nodes[k.Node].first; c != NoNode; c = t.nodes[c].next {
+					cn := &t.nodes[c]
+					if cn.kind == NodeText {
+						if !isBlankText(cn.text) {
+							return false
+						}
+					} else if cn.style == nil || !cn.style.IsOutOfFlow() {
+						return false
+					}
+				}
+				return true
+			}
+			return len(k.Children) == 0
+		}, func(k *Box) string { return p.boxText(k) }, func(k *Box) []*Box {
+			// A dropped annotation box still holds the boxes it generated out
+			// of flow; build them now and give up the box itself.
+			if k.Node == NoNode {
+				return appendOutOfFlow(nil, k.Children, 0)
+			}
+			p.buildChildren(k)
+			p.dropBoxes(k.Node)
+			return appendOutOfFlow(nil, k.Children, 0)
+		})
 	}
 	if needsTableFix(a, a.Children) {
 		a.Children = p.fixTableChildren(a, a.Children)
@@ -1043,15 +1142,49 @@ func (p *Page) lacksSummary(id NodeID) bool {
 }
 
 // rubyColumns groups the children of a ruby container into columns, each an
-// atomic box holding one base with the annotations that follow it: the
+// atomic box holding one base with the annotations paired with it: the
 // annotations placed over the base come first, then the base, then those
-// placed under it (CSS Ruby 1 section 2: a ruby segment pairs each run of
-// base text with the annotation boxes after it). A container with no
-// annotation keeps its children as they are.
-func rubyColumns(a *Box, kids []*Box) []*Box {
+// placed under it (CSS Ruby 1 section 2: a ruby segment pairs the bases of a
+// base container with the annotations of each annotation container, one by
+// one in order). A base is a ruby base element, or a run of text; a segment
+// ends where a base follows annotations. An annotation container that holds
+// text only is one annotation over (or under) all the bases of the segment,
+// which a column around a nested ruby of the segment makes. A container with
+// no annotation keeps its children as they are.
+func rubyColumns(a *Box, kids []*Box, empty func(*Box) bool, text func(*Box) string, outOfFlow func(*Box) []*Box) []*Box {
 	isRT := func(k *Box) bool {
 		return k.Kind == BoxBlock && !k.Anonymous && k.Style != nil && k.Style.Display == DisplayRubyText
 	}
+	// An annotation written straight in a base container annotates an empty
+	// base of a ruby of its own, set after the text before it.
+	var kept []*Box
+	for _, k := range kids {
+		if !isRT(k) || !k.rtImproper {
+			kept = append(kept, k)
+			continue
+		}
+		inner := &Box{Kind: BoxBlock, Atomic: true, Anonymous: true, Style: anonStyle(a.Style, DisplayRuby), built: true}
+		var col *Box
+		if a.Style.RubyUnder {
+			col = &Box{Kind: BoxBlock, Atomic: true, Anonymous: true, Style: anonStyle(a.Style, DisplayInlineBlock), Parent: inner, rubyCol: true, built: true, Children: []*Box{emptyRubyBase(a), k}}
+		} else {
+			col = &Box{Kind: BoxBlock, Atomic: true, Anonymous: true, Style: anonStyle(a.Style, DisplayInlineBlock), Parent: inner, rubyCol: true, built: true, Children: []*Box{k, emptyRubyBase(a)}}
+		}
+		for _, c := range col.Children {
+			c.Parent = col
+		}
+		inner.Children = []*Box{col}
+		if n := len(kept); n > 0 && kept[n-1].Anonymous && kept[n-1].Kind == BoxBlock && !kept[n-1].Atomic {
+			last := kept[n-1]
+			last.Children = append(last.Children, inner)
+			inner.Parent = last
+		} else {
+			base := &Box{Kind: BoxBlock, Anonymous: true, Style: anonStyle(a.Style, DisplayBlock), Parent: a, Children: []*Box{inner}, built: true}
+			inner.Parent = base
+			kept = append(kept, base)
+		}
+	}
+	kids = kept
 	any := false
 	for _, k := range kids {
 		if isRT(k) {
@@ -1062,57 +1195,172 @@ func rubyColumns(a *Box, kids []*Box) []*Box {
 	if !any {
 		return kids
 	}
+	type level struct {
+		lvl  int
+		list []*Box
+		span bool
+	}
 	var out []*Box
-	var overs, bases, unders []*Box
-	flush := func() {
-		if len(overs)+len(bases)+len(unders) == 0 {
-			return
-		}
+	var bases []*Box
+	var levels []level
+	// floats holds the out-of-flow boxes met since the last base; they go
+	// into the next base, or the last one when none follows.
+	var floats []*Box
+	makeCol := func(parts ...*Box) *Box {
 		col := &Box{Kind: BoxBlock, Atomic: true, Anonymous: true, Style: anonStyle(a.Style, DisplayInlineBlock), Parent: a, rubyCol: true, built: true}
-		col.Children = append(col.Children, overs...)
-		col.Children = append(col.Children, bases...)
-		col.Children = append(col.Children, unders...)
+		col.Children = append(col.Children, parts...)
 		for _, k := range col.Children {
 			k.Parent = col
 		}
-		out = append(out, col)
-		overs, bases, unders = nil, nil, nil
+		return col
 	}
-	lastRT := false
-	for _, k := range kids {
-		if isRT(k) {
-			if lastRT {
-				// A second annotation after one with no base of its own
-				// gets a column with an empty base: annotations pair with
-				// bases one by one (CSS Ruby 1 section 2.1; observed in
-				// browsers).
-				flush()
+	align := func(k *Box) {
+		// A base narrower than its annotation is centred, or starts at the
+		// column's start with ruby-align: start (browsers treat space-around
+		// and space-between like center).
+		if k.Style == nil || !k.Anonymous && k.Style.Display != DisplayRubyBase {
+			return
+		}
+		c := *k.Style
+		c.TextAlign = TextAlignCenter
+		if c.RubyStart {
+			c.TextAlign = TextAlignStart
+		}
+		if c.RubyBetween {
+			// space-between spreads the content over the column, the last line
+			// too (CSS Ruby 1 section 4.4).
+			c.TextAlign, c.TextAlignLast = TextAlignJustify, TextAlignJustify
+		}
+		k.Style = &c
+	}
+	flush := func() {
+		defer func() { bases, levels = nil, nil }()
+		if len(bases) == 0 && len(levels) == 0 {
+			out = append(out, floats...)
+			floats = nil
+			return
+		}
+		// A level whose annotations are all empty takes no room, so it
+		// leaves the others where they would be without it.
+		keep := levels[:0:0]
+		for _, l := range levels {
+			full := false
+			for _, k := range l.list {
+				if !empty(k) {
+					full = true
+				}
+			}
+			if full {
+				keep = append(keep, l)
+			} else {
+				// What a dropped level generated out of flow (an absolutely
+				// positioned pseudo-element) still belongs to the ruby.
+				for _, k := range l.list {
+					floats = append(floats, outOfFlow(k)...)
+				}
+			}
+		}
+		levels = keep
+		if len(floats) > 0 {
+			if len(bases) == 0 {
 				bases = append(bases, emptyRubyBase(a))
 			}
-			lastRT = true
-			// Only the container's ruby-position counts: an annotation's own
-			// value is ignored (observed in browsers).
-			if a.Style.RubyUnder {
-				unders = append(unders, k)
+			last := bases[len(bases)-1]
+			last.Children = append(last.Children, floats...)
+			for _, f := range floats {
+				f.Parent = last
+			}
+			floats = nil
+		}
+		n := len(bases)
+		for _, l := range levels {
+			if !l.span && len(l.list) > n {
+				n = len(l.list)
+			}
+		}
+		var cols []*Box
+		for i := 0; i < n; i++ {
+			var base *Box
+			if i < len(bases) {
+				base = bases[i]
+				align(base)
 			} else {
-				overs = append(overs, k)
+				// Annotations pair with bases one by one: one without a base
+				// of its own gets an empty one (observed in browsers).
+				base = emptyRubyBase(a)
 			}
-			continue
-		}
-		lastRT = false
-		if len(overs)+len(unders) > 0 {
-			flush()
-		}
-		if k.Anonymous && k.Style != nil {
-			// A base narrower than its annotation is centred, or starts at
-			// the column's start with ruby-align: start (browsers treat
-			// space-around and space-between like center).
-			k.Style.TextAlign = TextAlignCenter
-			if a.Style.RubyStart {
-				k.Style.TextAlign = TextAlignStart
+			var overs, unders []*Box
+			for li := len(levels) - 1; li >= 0; li-- {
+				l := levels[li]
+				if l.span || i >= len(l.list) {
+					continue
+				}
+				if i < len(bases) && sameText(text(l.list[i]), text(bases[i])) {
+					// An annotation with the text of its base is hidden but still
+					// takes its place in the pairing (section 2.4, auto-hiding).
+					continue
+				}
+				// The first level lies nearest the base. Only the container's
+				// ruby-position counts: an annotation's own value is ignored
+				// (observed in browsers).
+				if a.Style.RubyUnder {
+					unders = append([]*Box{l.list[i]}, unders...)
+				} else {
+					overs = append(overs, l.list[i])
+				}
 			}
+			parts := append(append(overs, base), unders...)
+			cols = append(cols, makeCol(parts...))
 		}
-		bases = append(bases, k)
+		for _, l := range levels {
+			if !l.span || len(cols) == 0 {
+				continue
+			}
+			inner := &Box{Kind: BoxBlock, Atomic: true, Anonymous: true, Style: anonStyle(a.Style, DisplayRuby), Parent: nil, built: true}
+			inner.Children = cols
+			for _, k := range cols {
+				k.Parent = inner
+			}
+			base := &Box{Kind: BoxBlock, Anonymous: true, Style: anonStyle(a.Style, DisplayBlock), Children: []*Box{inner}, built: true}
+			inner.Parent = base
+			align(base)
+			parts := []*Box{base}
+			if a.Style.RubyUnder {
+				parts = append(parts, l.list...)
+			} else {
+				parts = append(append([]*Box(nil), l.list...), base)
+			}
+			cols = []*Box{makeCol(parts...)}
+		}
+		out = append(out, cols...)
+	}
+	for _, k := range kids {
+		switch {
+		case k.OutOfFlow:
+			floats = append(floats, k)
+		case isRT(k):
+			li := -1
+			for j := range levels {
+				if levels[j].lvl == k.rtLevel {
+					li = j
+				}
+			}
+			if li < 0 {
+				// Levels keep the order of the text containers.
+				levels = append(levels, level{lvl: k.rtLevel, span: k.Style.rubySpan})
+				li = len(levels) - 1
+				for li > 0 && levels[li-1].lvl > levels[li].lvl {
+					levels[li-1], levels[li] = levels[li], levels[li-1]
+					li--
+				}
+			}
+			levels[li].list = append(levels[li].list, k)
+		default:
+			if len(levels) > 0 {
+				flush()
+			}
+			bases = append(bases, k)
+		}
 	}
 	flush()
 	return out
@@ -1138,4 +1386,61 @@ func sameNodeIDs(a, b []NodeID) bool {
 		}
 	}
 	return true
+}
+
+// sameText reports whether two box texts are equal and not empty.
+func sameText(a, b string) bool { return a != "" && a == b }
+
+// boxText returns the text content of a ruby base or annotation, before any
+// white space collapsing or text transformation, in at most a bounded number
+// of nodes (CSS Ruby 1 section 2.4: the comparison for auto-hiding reads the
+// textContent of the boxes).
+func (p *Page) boxText(b *Box) string {
+	t := p.tree
+	var sb []byte
+	budget := 256
+	if b.Node != NoNode && !b.Anonymous {
+		var walk func(id NodeID)
+		walk = func(id NodeID) {
+			for c := t.nodes[id].first; c != NoNode && budget > 0; c = t.nodes[c].next {
+				budget--
+				if t.nodes[c].kind == NodeText {
+					sb = append(sb, t.nodes[c].text...)
+				} else if t.nodes[c].kind == NodeElement && budget > 0 {
+					walk(c)
+				}
+			}
+		}
+		walk(b.Node)
+		return string(sb)
+	}
+	var walk func(k *Box)
+	walk = func(k *Box) {
+		for _, c := range k.Children {
+			budget--
+			if budget <= 0 {
+				return
+			}
+			if c.Kind == BoxText {
+				sb = append(sb, c.Text...)
+			} else {
+				walk(c)
+			}
+		}
+	}
+	walk(b)
+	return string(sb)
+}
+
+// appendOutOfFlow adds the out-of-flow boxes among kids, and among the kids of
+// the anonymous and inline boxes around them, to dst.
+func appendOutOfFlow(dst, kids []*Box, depth int) []*Box {
+	for _, k := range kids {
+		if k.OutOfFlow {
+			dst = append(dst, k)
+		} else if depth < 8 && (k.Kind == BoxInline || k.Anonymous) {
+			dst = appendOutOfFlow(dst, k.Children, depth+1)
+		}
+	}
+	return dst
 }

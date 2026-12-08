@@ -137,7 +137,7 @@ func TestRubyAlignAndPosition(t *testing.T) {
 
 // An annotation outside a ruby container, as in an rtc, is plain inline text.
 func TestRubyTextOutsideRuby(t *testing.T) {
-	p := newTestPage(t, `<style>body{margin:0;font:20px Liberation Sans}</style><div id=d><ruby>a<rtc><rt id=t>x</rt></rtc></ruby></div>`, 400, 200)
+	p := newTestPage(t, `<style>body{margin:0;font:20px Liberation Sans}</style><div id=d><ruby>a</ruby><rt id=t>x</rt></div>`, 400, 200)
 	if h := rectOf(t, p, "t").H; h < 20 {
 		t.Errorf("annotation in rtc is %v tall, want full-size inline text", h)
 	}
