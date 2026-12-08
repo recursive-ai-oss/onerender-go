@@ -185,6 +185,10 @@ type painter struct {
 	// canvasInRoot says the root's own effects apply to the canvas, which the
 	// root's context then paints.
 	canvasInRoot bool
+	// rootBars holds the viewport's scrollbars while the root's effects are
+	// open: they belong to the viewport, not to the root element, so opacity,
+	// filters and the like leave them alone.
+	rootBars []paintOp
 	// canvasRoot is the root element's own box: the background positioning
 	// area of the canvas background is that box, while the painting area is
 	// the whole canvas (CSS Backgrounds 3 section 2.11.2).
@@ -489,6 +493,10 @@ func (q *painter) paintCanvasIn(area Rect) {
 	rn := root.Node
 	src := rn
 	st := root.Box.Style
+	if st.Display == DisplayNone {
+		// A root that generates no box propagates nothing.
+		return
+	}
 	if !hasBackground(st) {
 		// The body's background paints on the canvas when the root has none
 		// (CSS Backgrounds 3 section 2.11.2).
@@ -496,7 +504,7 @@ func (q *painter) paintCanvasIn(area Rect) {
 			if p.tree.Kind(c) == NodeElement && p.tree.Tag(c) == "body" {
 				// Containment on the root or the body disables this
 				// (CSS Containment 2 section 2).
-				if bs := p.tree.Style(c); bs != nil && hasBackground(bs) && !stopsBodyPropagation(st) && !stopsBodyPropagation(bs) {
+				if bs := p.tree.Style(c); bs != nil && hasBackground(bs) && bs.Display != DisplayNone && bs.Display != DisplayContents && !stopsBodyPropagation(st) && !stopsBodyPropagation(bs) {
 					src = c
 				}
 				break
@@ -695,6 +703,12 @@ func (q *painter) paintCtx(f *Fragment, ox, oy float64, sc *scopeNode, pl *plane
 			l.PopHost()
 		}
 	}
+	if isRoot && len(q.rootBars) > 0 {
+		for i := range q.rootBars {
+			q.paintScrollbars(&q.rootBars[i])
+		}
+		q.rootBars = q.rootBars[:0]
+	}
 }
 
 // sortEnts orders the contexts and positioned boxes of one tier by z-index and
@@ -830,6 +844,10 @@ func (q *painter) emitOps(ops []paintOp) {
 		case opOutline:
 			q.paintOutline(op)
 		case opScrollbars:
+			if q.canvasInRoot && op.f == q.rootFrag() {
+				q.rootBars = append(q.rootBars, *op)
+				continue
+			}
 			q.paintScrollbars(op)
 		case opCollBorder:
 			q.paintCollBorderOp(op)
