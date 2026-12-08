@@ -50,6 +50,12 @@ func (q *painter) paintMarkerShape(f *Fragment, x, y float64) {
 	// The first baseline of the item, in the item's own coordinates.
 	itemY := y - f.Y
 	base, ok := firstLineBaseline(item, f)
+	if ist.Display == DisplayInlineListItem {
+		// An inline list item's marker is an inline-block with no lines of
+		// its own: its bottom margin edge sits on the baseline of the line
+		// it is in (CSS 2.2 section 10.8.1).
+		base, ok = f.Y+f.H, true
+	}
 	if !ok {
 		lh := lineHeightOf(ist, ms)
 		up, _ := leadingAD(ms, lh)

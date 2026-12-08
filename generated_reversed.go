@@ -8,13 +8,20 @@ import "strconv"
 // until one sets the counter, and finally the last non-zero negated
 // increment, so that the first increment lands on the number of items.
 //
-// The scope is the instantiating element, its later siblings and everything
+// The scope is the instantiating element, its later siblings (unless an
+// enclosing counter of the name covers them) and everything
 // below them, minus the parts a nested counter of the same name takes over.
 // The walk shares a per-pass visit budget so nested lists cannot make it
 // quadratic.
-func (p *Page) reversedStart(id NodeID, name string) int {
+func (p *Page) reversedStart(id NodeID, name string, shadowed bool) int {
 	t := p.tree
 	stopAt := t.nodes[id].parent
+	siblings := true
+	if shadowed {
+		// An enclosing counter of the same name covers this element's later
+		// siblings (section 4.4.1), so only its own subtree is in scope.
+		stopAt, siblings = id, false
+	}
 	num, lastNZ := 0, 0
 	cur := id
 	// ascend finds the next node after n's whole subtree that is still in
@@ -49,13 +56,14 @@ func (p *Page) reversedStart(id NodeID, name string) int {
 					}
 				}
 				if nested {
-					if n.parent == stopAt {
+					if siblings && n.parent == stopAt {
 						// A later sibling's counter replaces this one.
 						break
 					}
-					// Its later siblings and descendants see the nested
-					// counter instead.
-					cur = ascend(n.parent)
+					// Its descendants see the nested counter instead. The
+					// counter ends with its parent, so its later siblings
+					// still belong to this list.
+					cur = ascend(cur)
 					continue
 				}
 			}

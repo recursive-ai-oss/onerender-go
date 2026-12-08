@@ -60,7 +60,7 @@ func cjkNumber(n int, s *cjkStyle) (string, bool) {
 	for k := top; k >= 0; k-- {
 		gv := g[k]
 		if gv == 0 {
-			pendingZero = pendingZero || b.Len() > 0
+			pendingZero = pendingZero || s.chinese && b.Len() > 0
 			continue
 		}
 		if s.korean && !firstPart {
@@ -90,6 +90,10 @@ func cjkNumber(n int, s *cjkStyle) (string, bool) {
 			switch {
 			case s.chinese:
 				drop = s.informal && p == 1 && gv >= 10 && gv <= 19
+			case s.korean && s.digits[0] == "영" && p == 3 && k == 3 && gv == 1000:
+				// Hangul writes a group of exactly one thousand at the
+				// 10^12 place without its one (observed in browsers).
+				drop = true
 			case s.informal && d == 1:
 				// A one before a digit marker is dropped; the Japanese style
 				// keeps it for the thousands of the leading group.

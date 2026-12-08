@@ -27,15 +27,49 @@ func isSymbolStyle(name string) bool {
 // Styles 3 section 2: fallback). ok is false for the style none. Styles the
 // document defines with @counter-style go through [counterStyleSet.text].
 func counterValueText(n int, style string) (text string, ok bool) {
+	return counterValueTextFor(n, style, orientHoriz)
+}
+
+// orient is the direction and writing mode of the element a counter is
+// written for. The disclosure styles' triangles point along it.
+type orient uint8
+
+const (
+	orientHoriz orient = 0
+	orientRTL   orient = 1
+	orientVLR   orient = 2 // vertical-lr
+	orientVRL   orient = 4 // vertical-rl
+)
+
+// orientOf reads the orientation off a computed style.
+func orientOf(st *Style) orient {
+	var o orient
+	if st == nil {
+		return o
+	}
+	if st.Direction == DirectionRTL {
+		o |= orientRTL
+	}
+	switch st.WritingMode {
+	case WritingModeVerticalLr:
+		o |= orientVLR
+	case WritingModeVerticalRl:
+		o |= orientVRL
+	}
+	return o
+}
+
+// counterValueTextFor is counterValueText for an element with orientation o.
+func counterValueTextFor(n int, style string, o orient) (text string, ok bool) {
 	style = asciiLower(style)
 	if style == "none" {
 		return "", false
 	}
-	if t, ok := symbolRepr(n, style); ok && isSymbolStyle(style) {
+	if t, ok := symbolRepr(n, style, o); ok && isSymbolStyle(style) {
 		return t, true
 	}
 	if b := builtinCounterStyles(); b.lookup(style) != nil {
-		return b.textDepth(n, style, 0)
+		return b.textDepth(n, style, 0, o)
 	}
 	return decimalText(n), true
 }
@@ -43,7 +77,7 @@ func counterValueText(n int, style string) (text string, ok bool) {
 // symbolRepr writes n in the bullet styles, and in decimal, which a style
 // extending a cycle or an unknown name ends in. ok is false for any other
 // style.
-func symbolRepr(n int, style string) (text string, ok bool) {
+func symbolRepr(n int, style string, o orient) (text string, ok bool) {
 	switch style {
 	case "disc":
 		return "\u2022", true
@@ -52,8 +86,26 @@ func symbolRepr(n int, style string) (text string, ok bool) {
 	case "square":
 		return "\u25AA", true
 	case "disclosure-open":
+		// Open points along the block direction: down in horizontal text,
+		// across to where the next line goes in vertical text.
+		switch {
+		case o&orientVLR != 0:
+			return "\u25B8", true
+		case o&orientVRL != 0:
+			return "\u25C2", true
+		}
 		return "\u25BE", true
 	case "disclosure-closed":
+		// Closed points along the inline direction.
+		vertical := o&(orientVLR|orientVRL) != 0
+		switch {
+		case vertical && o&orientRTL != 0:
+			return "\u25B4", true
+		case vertical:
+			return "\u25BE", true
+		case o&orientRTL != 0:
+			return "\u25C2", true
+		}
 		return "\u25B8", true
 	case "decimal":
 		return decimalText(n), true

@@ -1,8 +1,9 @@
 package onerender
 
 import (
-	"strconv"
 	"strings"
+
+	"recursiveai.org/go/onefont"
 )
 
 // Author-defined counter styles (CSS Counter Styles 3 section 3): the
@@ -170,13 +171,17 @@ func (cs *counterStyleSet) resolve(u *userCounterStyle) effectiveCounterStyle {
 		if nx == nil {
 			break
 		}
-		cycle := false
-		for _, c := range chain {
+		cycle := -1
+		for i, c := range chain {
 			if c == nx {
-				cycle = true
+				cycle = i
 			}
 		}
-		if cycle {
+		if cycle >= 0 {
+			// Every style in a cycle extends decimal (section 3.1.7), so
+			// the cycle adds none of its descriptors to the styles that
+			// lead into it.
+			chain = chain[:cycle+1]
 			base = "decimal"
 			break
 		}
@@ -223,30 +228,36 @@ func (cs *counterStyleSet) resolve(u *userCounterStyle) effectiveCounterStyle {
 // style's own algorithm, then its fallback when it cannot represent n. ok is
 // false for none.
 func (cs *counterStyleSet) text(n int, name string) (string, bool) {
-	return cs.textDepth(n, name, 0)
+	return cs.textDepth(n, name, 0, orientHoriz)
 }
 
-func (cs *counterStyleSet) textDepth(n int, name string, depth int) (string, bool) {
+// textFor is text for an element with the given direction and writing mode,
+// which the disclosure styles' triangles follow.
+func (cs *counterStyleSet) textFor(n int, name string, o orient) (string, bool) {
+	return cs.textDepth(n, name, 0, o)
+}
+
+func (cs *counterStyleSet) textDepth(n int, name string, depth int, o orient) (string, bool) {
 	if u := cs.lookup(name); u != nil {
 		if depth > 16 {
 			return decimalText(n), true
 		}
 		e := cs.resolve(u)
-		if t, ok := e.represent(n); ok {
+		if t, ok := e.represent(n, o); ok {
 			return t, true
 		}
 		fb := "decimal"
 		if e.u.hasFall {
 			fb = e.u.fallback
 		}
-		return cs.textDepth(n, fb, depth+1)
+		return cs.textDepth(n, fb, depth+1, o)
 	}
-	return counterValueText(n, name)
+	return counterValueTextFor(n, name, o)
 }
 
 // marker writes the text of a list marker: prefix, the counter and suffix.
-func (cs *counterStyleSet) marker(n int, name string) (string, bool) {
-	t, ok := cs.text(n, name)
+func (cs *counterStyleSet) marker(n int, name string, o orient) (string, bool) {
+	t, ok := cs.textDepth(n, name, 0, o)
 	if !ok {
 		return "", false
 	}
@@ -300,14 +311,14 @@ func (e *effectiveCounterStyle) inRange(n int) bool {
 // represent builds the representation of n with the style's algorithm, its
 // padding and negative sign. ok is false when the style cannot represent n,
 // which sends it to the fallback style.
-func (e *effectiveCounterStyle) represent(n int) (string, bool) {
+func (e *effectiveCounterStyle) represent(n int, o orient) (string, bool) {
 	if !e.inRange(n) {
 		return "", false
 	}
 	var body string
 	neg := false
 	if e.base != "" && e.u.sys == cskExtends {
-		t, ok := symbolRepr(n, e.base)
+		t, ok := symbolRepr(n, e.base, o)
 		if !ok {
 			return "", false
 		}
@@ -410,22 +421,42 @@ func (e *effectiveCounterStyle) represent(n int) (string, bool) {
 			pre, post = e.u.negPre, e.u.negPost
 		}
 		if e.u.hasPad && e.u.padN > 0 {
-			have := len([]rune(pre)) + len([]rune(body)) + len([]rune(post))
+			have := graphemeCount(pre) + graphemeCount(body) + graphemeCount(post)
 			body = padCounter(body, e.u.padS, e.u.padN-have)
 		}
 		return pre + body + post, true
 	}
 	if e.u.hasPad && e.u.padN > 0 {
-		body = padCounter(body, e.u.padS, e.u.padN-len([]rune(body)))
+		body = padCounter(body, e.u.padS, e.u.padN-graphemeCount(body))
 	}
 	return body, true
+}
+
+// graphemeCount is the length of s in extended grapheme clusters, the unit
+// padding is measured in (CSS Counter Styles 3 section 3.5).
+func graphemeCount(s string) int {
+	ascii := true
+	for i := 0; i < len(s); i++ {
+		if s[i] >= 0x80 || s[i] == '\r' {
+			ascii = false
+			break
+		}
+	}
+	if ascii {
+		return len(s)
+	}
+	n := 0
+	for range onefont.Graphemes(s) {
+		n++
+	}
+	return n
 }
 
 func padCounter(body, sym string, missing int) string {
 	if missing <= 0 || sym == "" {
 		return body
 	}
-	k := len([]rune(sym))
+	k := graphemeCount(sym)
 	n := (missing + k - 1) / k
 	if n*k > maxCounterRepr {
 		n = maxCounterRepr / k
@@ -564,9 +595,19 @@ func fields(s string) []string {
 			}
 			i += n
 		} else {
-			for i < len(s) && !isCSSSpace(s[i]) {
-				if s[i] == '\\' && i+1 < len(s) {
-					i++
+			depth := 0
+			for i < len(s) && (depth > 0 || !isCSSSpace(s[i])) {
+				switch s[i] {
+				case '\\':
+					if i+1 < len(s) {
+						i++
+					}
+				case '(':
+					depth++
+				case ')':
+					if depth > 0 {
+						depth--
+					}
 				}
 				i++
 			}
@@ -604,8 +645,8 @@ func parseCounterSystem(u *userCounterStyle, v string, builtin bool) {
 	case "fixed":
 		first := 1
 		if len(f) == 2 {
-			n, err := strconv.Atoi(f[1])
-			if err != nil {
+			n, ok := counterInt(f[1])
+			if !ok {
 				return
 			}
 			first = n
@@ -655,11 +696,11 @@ func parseAdditiveSymbols(v string) ([]additiveTerm, bool) {
 			return nil, false
 		}
 		ws, ss := f[0], f[1]
-		if _, err := strconv.Atoi(ws); err != nil {
+		if _, ok := counterInt(ws); !ok {
 			ws, ss = f[1], f[0]
 		}
-		w, err := strconv.Atoi(ws)
-		if err != nil || w < 0 {
+		w, ok := counterInt(ws)
+		if !ok || w < 0 {
 			return nil, false
 		}
 		sy, ok := parseCounterSymbols(ss)
@@ -688,8 +729,8 @@ func parseCounterRange(u *userCounterStyle, v string) {
 		if asciiLower(s) == "infinite" {
 			return counterBound{inf: true}, true
 		}
-		n, err := strconv.Atoi(s)
-		return counterBound{v: n}, err == nil
+		n, ok := counterInt(s)
+		return counterBound{v: n}, ok
 	}
 	for _, part := range splitTop(v) {
 		f := fields(part)
@@ -712,11 +753,11 @@ func parseCounterPad(u *userCounterStyle, v string) {
 		return
 	}
 	ns, ss := f[0], f[1]
-	if _, err := strconv.Atoi(ns); err != nil {
+	if _, ok := counterInt(ns); !ok {
 		ns, ss = f[1], f[0]
 	}
-	n, err := strconv.Atoi(ns)
-	if err != nil || n < 0 {
+	n, ok := counterInt(ns)
+	if !ok || n < 0 {
 		return
 	}
 	sy, ok := parseCounterSymbols(ss)

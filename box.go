@@ -785,6 +785,13 @@ func (p *Page) buildChildren(a *Box) {
 			c.Display, c.Width, c.Height = DisplayInlineBlock, Length{}, Length{}
 			st = &c
 		}
+		if p.runInSeen && st.Display == DisplayTableCaption && f.inline && f.id != NoNode && t.nodes[f.id].style != nil && t.nodes[f.id].style.RunIn {
+			// A caption has no table to belong to inside a run-in box, which
+			// runs in as inline content, so it is read as inline too.
+			c := *st
+			c.Display = DisplayInline
+			st = &c
+		}
 		if cn.pseudo == PseudoMarker {
 			item := a
 			if f.inline && len(open) > 0 {

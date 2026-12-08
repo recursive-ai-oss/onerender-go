@@ -169,11 +169,13 @@ const predefinedCounterCSS = `@counter-style decimal {
   system: fixed;
   symbols: "\5B50" "\4E11" "\5BC5" "\536F" "\8FB0" "\5DF3" "\5348" "\672A" "\7533" "\9149" "\620C" "\4EA5";
   suffix: "、";
+  fallback: cjk-decimal;
 }
 @counter-style cjk-heavenly-stem {
   system: fixed;
   symbols: "\7532" "\4E59" "\4E19" "\4E01" "\620A" "\5DF1" "\5E9A" "\8F9B" "\58EC" "\7678";
   suffix: "、";
+  fallback: cjk-decimal;
 }
 @counter-style japanese-informal {
   system: -x-cjk-japanese-informal;
@@ -345,10 +347,14 @@ func ethiopicNumber(n int) (string, bool) {
 			}
 		}
 		switch {
-		case g == 0:
 		case i%2 == 1:
-			b.WriteString("\u137B")
+			// Odd groups end with the hundred sign unless they were zero.
+			if g != 0 {
+				b.WriteString("\u137B")
+			}
 		case i > 0:
+			// Every even group but the last ends with the ten-thousand
+			// sign, a zero group included (section 7.2).
 			b.WriteString("\u137C")
 		}
 	}

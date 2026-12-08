@@ -188,6 +188,11 @@ func collectOverflow(f *Fragment, wantM bool) (in, oof, inM rectSet) {
 					oof.add(r.X, r.Y, r.X+r.W, r.Y+r.H)
 					continue
 				}
+				if r.W <= 0 || r.H <= 0 {
+					// A box with no area, shifted or not, adds nothing to the
+					// scrollable overflow (observed in browsers).
+					continue
+				}
 				in.add(r.X, r.Y, r.X+r.W, r.Y+r.H)
 				if wantM {
 					x0, y0, x1, y1 := r.X, r.Y, r.X+r.W, r.Y+r.H

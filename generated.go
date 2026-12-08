@@ -110,7 +110,11 @@ func (p *Page) resolveGenerated() {
 			if t.nodes[f.id].style.Display != DisplayContents {
 				insts = insts[:f.ownEnd]
 			}
-			insts = dropShadowedCounters(insts, f.base, p.genBarrier)
+			if t.nodes[f.id].pseudo != PseudoMarker {
+				// A counter a ::marker makes stays in scope for the rest of
+				// its list item, shadowed or not, and ends with the item.
+				insts = dropShadowedCounters(insts, f.base, p.genBarrier)
+			}
 			stack = stack[:len(stack)-1]
 			continue
 		}
@@ -185,7 +189,7 @@ func (p *Page) applyCounters(insts []counterInst, id NodeID, st *Style, parent N
 	resets := parseCounterOps(st.CounterReset)
 	if n.pseudo == PseudoNone && n.tag == "ol" {
 		for i := range resets {
-			if resets[i].name == "list-item" && !resets[i].reversed {
+			if resets[i].name == "list-item" && !resets[i].reversed && !resets[i].hasVal {
 				resets[i] = p.olReset(id)
 			}
 		}
@@ -200,7 +204,8 @@ func (p *Page) applyCounters(insts []counterInst, id NodeID, st *Style, parent N
 		if r.hasVal {
 			v = r.val
 		} else if r.reversed {
-			v = p.reversedStart(id, r.name)
+			j := counterFindFrom(insts, r.name, p.genBarrier)
+			v = p.reversedStart(id, r.name, j >= 0 && insts[j].creator != parent)
 		}
 		insts = counterReset(insts, r.name, v, parent, r.reversed, p.genBarrier)
 	}
@@ -393,7 +398,7 @@ func (p *Page) contentParts(items []contentItem, owner NodeID, st *Style, insts 
 				i = len(insts) - 1
 			}
 			if it.kind == contentCounter {
-				txt, _ := p.cstyles.text(insts[i].val, it.style)
+				txt, _ := p.cstyles.textFor(insts[i].val, it.style, orientOf(st))
 				add(txt)
 				break
 			}
@@ -406,7 +411,7 @@ func (p *Page) contentParts(items []contentItem, owner NodeID, st *Style, insts 
 					add(it.sep)
 				}
 				first = false
-				txt, _ := p.cstyles.text(insts[k].val, it.style)
+				txt, _ := p.cstyles.textFor(insts[k].val, it.style, orientOf(st))
 				add(txt)
 			}
 		case contentOpenQuote, contentNoOpenQuote:
@@ -498,7 +503,7 @@ func (p *Page) markerParts(id, owner NodeID, st *Style, insts []counterInst, par
 	if i >= 0 {
 		val = insts[i].val
 	}
-	txt, ok := p.cstyles.marker(val, typ)
+	txt, ok := p.cstyles.marker(val, typ, orientOf(st))
 	if !ok {
 		return nil, insts
 	}
