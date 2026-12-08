@@ -278,6 +278,18 @@ func decoFontSizeFor(b, d *Box) float64 {
 	if b.decoSize > 0 || d == nil {
 		return decoFontSize(b)
 	}
+	if d.Kind != BoxInline {
+		// A decoration that reached the text through in-flow block
+		// children belongs, for its metrics, to the block that holds the
+		// text's lines (section 2's EXAMPLE 1).
+		cb := b.Parent
+		for depth := 0; cb != nil && (cb.Kind == BoxInline || cb.Kind == BoxText) && depth < 4096; depth++ {
+			cb = cb.Parent
+		}
+		if cb != nil && cb != d {
+			return decoFontSize(cb)
+		}
+	}
 	return decoFontSize(d)
 }
 
