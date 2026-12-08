@@ -611,6 +611,18 @@ func (c *layoutCtx) definiteHeightOf(p *Box, depth int) (float64, bool) {
 		if cb == nil || cb.Style == nil {
 			return 0, false
 		}
+		if cb.phys == nil && cb.Style.WritingMode.Vertical() != c.frame.Vertical() {
+			// The containing block lies outside the frame the box is measured
+			// in and runs the other way: the box's block size is a share of
+			// the block's width, not of its height (CSS Writing Modes 4
+			// section 7.3; CSS 2.2 section 10.5).
+			cw, ok := definiteWidthOf(cb)
+			if !ok {
+				return 0, false
+			}
+			ce := edgeSetNoPercent(cb.Style)
+			return contentFromSpecified(st.Height.Resolve(cw+ce.pl+ce.pr), st, e.bpV()), true
+		}
 		ch, ok := c.definiteHeightOf(cb, depth+1)
 		if !ok {
 			return 0, false

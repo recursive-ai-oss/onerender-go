@@ -34,7 +34,7 @@ func eqStyle(a, b *Style) bool {
 	if a.WritingMode != b.WritingMode {
 		return false
 	}
-	if a.TextOrientation != b.TextOrientation {
+	if a.TextOrientation != b.TextOrientation || a.CascadedTextOrientation != b.CascadedTextOrientation {
 		return false
 	}
 	if a.TextCombine != b.TextCombine {

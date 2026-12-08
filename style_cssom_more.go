@@ -108,7 +108,7 @@ func (p *Page) fontSizeAdjustText(id NodeID, v string) string {
 		if st == nil {
 			return v
 		}
-		m := p.fontMetrics(onehtml.FontQuery{Families: st.FontFamily, Weight: st.FontWeight, Stretch: st.FontStretch})
+		m := p.fontMetrics(onehtml.FontQuery{Families: st.FontFamily, Weight: st.FontWeight, Stretch: st.FontStretch, WritingMode: st.WritingMode.String(), TextOrientation: st.TextOrientation.String()})
 		r := m.XHeight
 		if metric == "cap-height" {
 			r = m.CapHeight
