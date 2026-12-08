@@ -831,6 +831,11 @@ func (p *Page) syncPseudos(id NodeID, n onehtml.Node) {
 			switch k.which {
 			case PseudoMarker:
 				ps.Collapse, ps.NoWrap = WhiteSpaceCollapsePreserve, true
+				for _, d := range cs.DeclaredProperties() {
+					if d == "unicode-bidi" {
+						ps.BidiDeclared = true
+					}
+				}
 				if ost == nil || !ost.isListItem() {
 					ps = nil
 				}

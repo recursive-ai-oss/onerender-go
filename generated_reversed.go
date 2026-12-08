@@ -107,7 +107,9 @@ func (p *Page) reversedStart(id NodeID, name string, shadowed bool) int {
 			}
 			num = clampInt(num - inc)
 		}
-		if n.first != NoNode {
+		// Counters made inside a style containment subtree belong to it
+		// (CSS Containment 2 section 4), so its content adds nothing here.
+		if n.first != NoNode && st.Contain&ContainStyle == 0 {
 			cur = n.first
 		} else {
 			cur = ascend(cur)

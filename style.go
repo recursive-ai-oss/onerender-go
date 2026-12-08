@@ -609,6 +609,9 @@ type Style struct {
 	// InlineBlockItem marks an inline-block box that is also a list item
 	// (display: inline flow-root list-item): it keeps its outside marker.
 	InlineBlockItem bool
+	// BidiDeclared marks a ::marker style whose unicode-bidi a rule set, so
+	// the default isolation of markers does not replace it.
+	BidiDeclared bool
 	// SVGOverflowShown is set on an svg element whose author style says
 	// overflow: visible; without one the element clips to its viewport
 	// (SVG 2 section 8.8.2), which the cascade's sheet does not state. It is

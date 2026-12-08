@@ -189,3 +189,53 @@ func TestTextFillColorPaintsGlyphsAndMarkers(t *testing.T) {
 		t.Fatal("no glyph runs")
 	}
 }
+
+func TestRunInStaysApartWithBlockOrRunInChildren(t *testing.T) {
+	const css = `<style>div{display:block}.r{display:run-in}.r div.k{display:run-in}#t{border:2px solid}</style>`
+	for _, c := range []struct {
+		name, body string
+		merged     bool
+	}{
+		{"inline child", `<div class=r id=h>Head<span>x</span></div><div id=t>Body text</div>`, true},
+		{"block child", `<div class=r id=h>Head<div></div></div><div id=t>Body text</div>`, false},
+		{"block in inline child", `<div class=r id=h>Head<span><div></div></span></div><div id=t>Body text</div>`, false},
+		{"run-in child", `<div class=r id=h>Head<div class=k></div></div><div id=t>Body text</div>`, false},
+	} {
+		p := newTestPage(t, css+c.body, 400, 300)
+		h, tb := rectOf(t, p, "h"), rectOf(t, p, "t")
+		inside := h.Y >= tb.Y
+		if inside != c.merged {
+			t.Errorf("%s: run-in merged = %v, want %v (head %+v, target %+v)", c.name, inside, c.merged, h, tb)
+		}
+	}
+}
+
+func TestMarkerKeepsAuthorUnicodeBidi(t *testing.T) {
+	// A ::marker is isolated from its item unless a rule sets unicode-bidi.
+	for _, c := range []struct {
+		css  string
+		want UnicodeBidi
+	}{
+		{``, UnicodeBidiIsolate},
+		{`li::marker{unicode-bidi:normal}`, UnicodeBidiNormal},
+	} {
+		p := newTestPage(t, `<style>`+c.css+`</style><ol><li id=i>x</li></ol>`, 400, 300)
+		p.Layout()
+		m := p.tree.PseudoNode(byID(t, p, "i"), PseudoMarker)
+		if m == NoNode {
+			t.Fatalf("%q: no marker", c.css)
+		}
+		b := p.boxOf[m]
+		if b == nil || b.Style == nil {
+			// An outside marker lives on the item's marker box.
+			ib := p.boxOf[byID(t, p, "i")]
+			if ib == nil || ib.marker == nil {
+				t.Fatalf("%q: no marker box", c.css)
+			}
+			b = ib.marker
+		}
+		if b.Style.Bidi != c.want {
+			t.Errorf("%q: marker unicode-bidi = %v, want %v", c.css, b.Style.Bidi, c.want)
+		}
+	}
+}

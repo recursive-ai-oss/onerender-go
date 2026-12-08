@@ -33,7 +33,49 @@ func (p *Page) isRunIn(id NodeID) bool {
 	n := &p.tree.nodes[id]
 	st := n.style
 	return n.kind == NodeElement && st != nil && st.RunIn && st.Display == DisplayInline &&
-		st.Position != PositionAbsolute && st.Position != PositionFixed && st.Float == FloatNone
+		st.Position != PositionAbsolute && st.Position != PositionFixed && st.Float == FloatNone &&
+		p.runInContentFits(id)
+}
+
+// runInContentFits reports whether a run-in box holds only inline-level
+// content: one with an in-flow block-level descendant (reached through inline
+// boxes) or a run-in descendant stays a block of its own (CSS Display 3
+// section 5). The scan is bounded, and gives up in favour of running in.
+func (p *Page) runInContentFits(id NodeID) bool {
+	t := p.tree
+	budget := 512
+	for x := t.nodes[id].first; x != NoNode; {
+		n := &t.nodes[x]
+		descend := false
+		if n.kind == NodeElement && n.style != nil {
+			st := n.style
+			if st.Display != DisplayNone && st.Display != DisplayContents && st.Position != PositionAbsolute && st.Position != PositionFixed && st.Float == FloatNone {
+				switch st.Display {
+				case DisplayBlock, DisplayListItem, DisplayFlowRoot, DisplayFlex, DisplayGrid, DisplayTable:
+					return false
+				}
+				if st.RunIn {
+					return false
+				}
+				descend = st.Display == DisplayInline || st.Display == DisplayInlineListItem
+			}
+		}
+		if budget--; budget < 0 {
+			return true
+		}
+		if descend && n.first != NoNode {
+			x = n.first
+			continue
+		}
+		for x != NoNode && x != id && t.nodes[x].next == NoNode {
+			x = t.nodes[x].parent
+		}
+		if x == NoNode || x == id {
+			break
+		}
+		x = t.nodes[x].next
+	}
+	return true
 }
 
 // runInHost reports whether a node is a block that can take a run-in sequence

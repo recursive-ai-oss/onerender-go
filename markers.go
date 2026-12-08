@@ -13,7 +13,7 @@ func (p *Page) markerStyle(item *Box, mn *node) (ms *Style, outside, ok bool) {
 	ms = &c
 	// ::marker isolates its text from the item's content for the bidi
 	// algorithm (CSS Lists 3 section 3.1, the user agent style sheet).
-	if ms.Bidi == UnicodeBidiNormal {
+	if ms.Bidi == UnicodeBidiNormal && !ms.BidiDeclared {
 		ms.Bidi = UnicodeBidiIsolate
 	}
 	// An inline list item has no block to hang the marker outside of.

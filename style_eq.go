@@ -349,7 +349,7 @@ func eqStyle(a, b *Style) bool {
 	if a.ListStyleType != b.ListStyleType {
 		return false
 	}
-	if a.InlineBlockItem != b.InlineBlockItem {
+	if a.InlineBlockItem != b.InlineBlockItem || a.BidiDeclared != b.BidiDeclared {
 		return false
 	}
 	if a.RunIn != b.RunIn {
