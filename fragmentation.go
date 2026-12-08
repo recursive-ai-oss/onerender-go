@@ -535,7 +535,7 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 					lastBlock = nil
 				}
 				if prev != nil && c.rowBreak && (c.Y > prev.Y+fragEps || prev.H <= 0) {
-					p := BreakPoint{End: y0 + prev.Y + prev.H, Start: y0 + c.Y, Forced: true}
+					p := BreakPoint{End: y0 + prev.Y + prev.H, Start: y0 + c.Y, Forced: !f.softRows}
 					if names != nil {
 						p.name = names(f.Box)
 					}

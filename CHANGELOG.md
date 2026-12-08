@@ -4,6 +4,14 @@ All notable changes to this module are documented here. The format follows [Keep
 
 ## Unreleased
 
+### Added
+- Nested documents are interactive. `Page.HitTest` enters the document an iframe, object or embed shows (`HitResult.Document` and `HitResult.Frame` say where the result lives); `Pointer`, `Wheel`, key input and text input go to the nested document under the pointer or holding focus, whose listeners see the events and whose scrollers move first, with wheel scrolling chaining to the embedder; focus moves into a frame by a press, by `Focus` on the frame element or by Tab, and back out at either end (`Page.Focused` names the frame element while focus is inside). New: `Page.FrameDocument`, `Page.Embedder`, `Page.ClientToRoot`.
+- The `zoom` of an iframe, object or embed scales the document it shows. `ScrollIntoView` in a nested document scrolls the frame into view in its embedder too.
+
+### Fixed
+- Navigating a frame to an address with a fragment honours the target's `scroll-snap-align` in the block axis and the container's `scroll-padding`, and `scroll-padding` and `scroll-margin` in `em`, `rem`, `ex` and `ch` resolve to lengths.
+- A nested document keeps its scroll position while the embedder scrolls: its viewport is the content box rounded to device pixels, not a size that changed with the embedder's scroll offset.
+
 ## 1.2.0 - 2026-12-08
 
 More conformance work and a few new features: 17,487 of 20,928 cases of the public web-platform layout and rendering tests pass on our full run (1.1.0: 15,564). This release requires onehtml 1.3.0.

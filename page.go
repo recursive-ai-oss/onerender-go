@@ -130,13 +130,23 @@ type Page struct {
 	// frames are the nested documents of the frame elements, docAnswers the
 	// host's answers for their addresses; freg and fdepth place a nested
 	// page below its top-level page.
-	frames       map[NodeID]*frameDoc
-	docAnswers   map[string]frameLoad
-	freg         *frameReg
-	fdepth       int
-	frameSizes   map[NodeID]frameSize
-	fetched      map[string]fetchResult
-	fetchedBytes int
+	frames     map[NodeID]*frameDoc
+	docAnswers map[string]frameLoad
+	freg       *frameReg
+	fdepth     int
+	// host places a nested page in its embedder; baseZoom is the effective
+	// zoom of the embedding element, which the nested document inherits.
+	host     *frameHost
+	baseZoom float64
+	// childChange is the largest change that input routed into a nested
+	// document made since the last markFrame.
+	childChange Change
+	// fscan caches hasFrameElements.
+	fscanOK, fscanHas bool
+	fscanLayouts      int
+	frameSizes        map[NodeID]frameSize
+	fetched           map[string]fetchResult
+	fetchedBytes      int
 	// work counts the box layouts and intrinsic measurements of the last
 	// Layout call that were not served from a cache; tests bound it.
 	work int

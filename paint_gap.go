@@ -63,17 +63,26 @@ func (q *painter) paintGapDecorations(f *Fragment, geo *gapGeom, ox, oy float64)
 			if a == gapRow && (s.lo+s.hi)/2 < win[0] || a == gapRow && (s.lo+s.hi)/2 >= win[1] {
 				continue
 			}
+			if a == gapRow && f.sliced && (f.Continued && s.hi >= win[1]-1e-6 || f.Resumed && s.lo <= win[0]+1e-6) {
+				// A gap that ends where the box breaks is cut off by the break
+				// (CSS Fragmentation 3 section 5.2) and carries no rule.
+				continue
+			}
 			if s.free && f.sliced {
 				// A fragmented flex container decorates only gaps that were set
 				// (observed in browsers).
 				continue
 			}
-			w := ax.widthAt(s.idx, geo.total[a])
-			style := ax.styleAt(s.idx, geo.total[a])
+			tot := geo.total[a]
+			if s.total > 0 {
+				tot = s.total
+			}
+			w := ax.widthAt(s.idx, tot)
+			style := ax.styleAt(s.idx, tot)
 			if style == BorderNone || style == BorderHidden || !(w > 0) {
 				continue
 			}
-			col := ax.colorAt(s.idx, geo.total[a])
+			col := ax.colorAt(s.idx, tot)
 			for _, seg := range gapSegments(gs, geo, a, s, win) {
 				if !(seg.e > seg.s) || n >= 1<<16 {
 					continue
@@ -189,6 +198,12 @@ func gapSegments(gs *gapStyle, geo *gapGeom, a int, s *gapStrip, win [2]float64)
 	}
 	brk, vis := gapBehaviour(ax, geo, a)
 	painted := func(c *gapCell) bool { return gapCellPainted(brk, vis, c) }
+	// In a grid lanes container the visibility of the items is judged over
+	// a whole segment unless the rule breaks at every intersection.
+	wholeSeg := geo.kind == gapLanes && brk != gapBreakIntersection && vis != gapVisAll && vis != gapVisNormal
+	if wholeSeg {
+		painted = func(c *gapCell) bool { return gapCellPainted(brk, gapVisAll, c) }
+	}
 	// crossed says another decoration segment is present at a join: the
 	// crossing gutter has a painted cell next to it.
 	crossed := func(j *gapJoin) bool {
@@ -227,6 +242,15 @@ func gapSegments(gs *gapStyle, geo *gapGeom, a int, s *gapStrip, win [2]float64)
 		for i+1 < n && painted(&s.cells[i+1]) && !(brk == gapBreakIntersection && (s.joins[i].cross[0] || s.joins[i].cross[1])) {
 			i++
 		}
+		if wholeSeg {
+			shown := false
+			for k := start; k <= i; k++ {
+				shown = shown || gapCellPainted(brk, vis, &s.cells[k])
+			}
+			if !shown {
+				continue
+			}
+		}
 		sj, ej := s.edge[0], s.edge[1]
 		if start > 0 {
 			sj = &s.joins[start-1]
@@ -247,6 +271,13 @@ func gapSegments(gs *gapStyle, geo *gapGeom, a int, s *gapStrip, win [2]float64)
 			}
 			if highE.at > win[1] {
 				highE, highX = gapEnd{at: win[1]}, false
+			} else if geo.kind == gapGrid && ej != nil && ej.a <= win[1]+1e-6 && ej.b > win[1]+1e-6 && !math.IsInf(win[1], 1) {
+				// The break falls inside the gap that ends the segment: the
+				// segment runs on to the break.
+				highE, highX = gapEnd{at: win[1]}, false
+			}
+			if geo.kind == gapGrid && lowE.at >= win[0] && sj != nil && sj.b >= win[0]-1e-6 && sj.a < win[0]-1e-6 && !math.IsInf(win[0], -1) {
+				lowE, lowX = gapEnd{at: win[0]}, false
 			}
 		}
 		low := apply(ax, cross, geo.total[1-a], geo.rev[a], lowE, lowX, true)
@@ -318,6 +349,9 @@ func apply(ax, cross *gapAxis, crossN int, rev bool, e gapEnd, junction, isLow b
 func crossRuleWidth(cross *gapAxis, j *gapJoin, n int) float64 {
 	if j == nil || j.idx < 0 {
 		return 0
+	}
+	if j.n > 0 {
+		n = j.n
 	}
 	return cross.widthAt(j.idx, n)
 }

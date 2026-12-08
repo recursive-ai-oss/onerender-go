@@ -290,13 +290,16 @@ type mcHint struct {
 	// cannot break and does not fit the room first: the container starts
 	// the next fragmentainer, which is not a change of the room.
 	push bool
+	// hardRows says the rows of a column-wrap container do not fit the room,
+	// so they end fragmentainers like the rows of a page-bound container.
+	hardRows bool
 }
 
 // maxMulticolPasses bounds how often a container lays out its columns again
 // for the hints of nested containers, and maxMulticolRetries how many such
 // extra passes one layout makes in all, so that nesting cannot multiply them.
 const (
-	maxMulticolPasses  = 3
+	maxMulticolPasses  = 4
 	maxMulticolRetries = 48
 )
 
@@ -424,8 +427,19 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 	}
 	spannerSeen := false
 	for i, r := range rows {
+		// firstH is the room a row that starts below a spanner has left of the
+		// column height; the rows after it have the full height.
+		firstH := 0.0
 		if r.spanner == nil && spannerSeen && len(r.kids) > 0 {
-			y = snap(y)
+			if next := snap(y); period > 0 && next-y > fragEps {
+				rg := period - st.ColumnHeight
+				if rest := next - rg - y; rest > fragEps {
+					firstH = rest
+				}
+			}
+			if firstH <= 0 {
+				y = snap(y)
+			}
 		}
 		if r.spanner != nil {
 			in := flowIn{bfc: &bfcState{}, cbX: 0, cbW: contentW, cbH: pctH, cbHDef: pctDef, y: y, dir: dir}
@@ -593,14 +607,23 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 			// container's own height ends (CSS Multi-column 2 section 3).
 			h = st.ColumnHeight
 		}
-		cuts, fr2 := fr.SliceConsumed(func(int) float64 { return h }, maxColumns)
+		if !(final && st.ColumnHeightSet && (st.ColumnWrap == ColumnWrapWrap || st.ColumnWrap == ColumnWrapAuto)) {
+			firstH = 0
+		}
+		colHeight := func(k int) float64 {
+			if firstH > 0 && k < g.n {
+				return firstH
+			}
+			return h
+		}
+		cuts, fr2 := fr.SliceConsumed(colHeight, maxColumns)
 		if fr2 != fr {
 			// Boxes with a set height that a break cut early left less of it
 			// for the columns after.
 			fr, root = fr2, fr2.root
 		}
 		perRow := len(cuts) // columns on one row; one row unless the page makes more
-		rowH := []float64{h}
+		rowH := []float64{colHeight(0)}
 		if final && (st.ColumnWrap == ColumnWrapWrap || st.ColumnWrap == ColumnWrapAuto && st.ColumnHeightSet) {
 			// Rows of g.n columns, a row gap apart (CSS Multi-column 2
 			// section 4).
@@ -632,7 +655,7 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 				}
 				rowH = rowH[:0]
 				for k := 0; k < len(cuts); k += perRow {
-					rh := h
+					rh := colHeight(k)
 					if lastH > 0 && k+perRow >= len(cuts) {
 						rh = lastH
 					}
@@ -833,6 +856,10 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 		}
 		if len(rowH) > 1 || hinted {
 			boxFrag.pagedRows = true
+			// Rows that column-wrap makes in a container inside columns are
+			// breakable between rows, not page ends: they stay together while
+			// the outer column has room.
+			boxFrag.softRows = wrapRows && c.inCols > 0 && !hint.hardRows
 		}
 		res.any = true
 		y = rowTop[len(rowTop)-1] + rowH[len(rowH)-1]
@@ -1157,14 +1184,14 @@ func roomFor(n, root *Fragment, cuts []Cut, heightOf func(int) float64, old mcHi
 	if first < 1 || rest < 1 {
 		return h, false
 	}
-	if !n.pagedRows && y+n.H <= end+fragEps && (n.overReach == 0 || ny+n.overReach <= end+fragEps) {
+	if (!n.pagedRows || n.softRows) && y+n.H <= end+fragEps && (n.overReach == 0 || ny+n.overReach <= end+fragEps) {
 		// It fits where it is.
 		return h, false
 	}
 	if old.first != 0 && math.Abs(old.first-first) < 0.01 && math.Abs(old.rest-rest) < 0.01 {
 		return old, true
 	}
-	return mcHint{first: first, rest: rest}, true
+	return mcHint{first: first, rest: rest, hardRows: n.softRows || old.hardRows}, true
 }
 
 // flowReach is how far the content of a strip extends below its top edge,

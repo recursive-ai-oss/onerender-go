@@ -49,6 +49,11 @@ func (p *Page) KeyDown(k KeyInput) Change {
 }
 
 func (p *Page) keyDown(k KeyInput) {
+	if c := p.focusedFrame(); c != nil {
+		// Keys go to the document that holds focus.
+		p.routeToChild(c, func() { c.keyDown(k) })
+		return
+	}
 	st := p.in()
 	st.lastKey = true
 	if k.Code == "" {
@@ -100,6 +105,10 @@ func (p *Page) KeyUp(k KeyInput) Change {
 }
 
 func (p *Page) keyUp(k KeyInput) {
+	if c := p.focusedFrame(); c != nil {
+		p.routeToChild(c, func() { c.keyUp(k) })
+		return
+	}
 	st := p.in()
 	if k.Code == "" {
 		k.Code = defaultCode(k.Key)
@@ -253,54 +262,68 @@ func (p *Page) keyScrollRoot(dxLine, dyLine, dyPage float64, toEnd int, opt Inpu
 // first or last stop takes focus out of the page, which the window sees as a
 // blur; the next Tab comes back in. With InputOptions.WrapTabNavigation the
 // ends wrap round instead.
-func (p *Page) tabFocus(back bool) {
+func (p *Page) tabFocus(back bool) { p.tabStepFrom(p.in().focus, back) }
+
+// tabStepFrom moves focus to the next stop after an element (or the previous
+// one when back is set), going through the nested documents of frame elements
+// on the way. A nested document that runs out of stops hands the step to its
+// embedder.
+func (p *Page) tabStepFrom(from NodeID, back bool) {
 	st := p.in()
-	order := p.TabOrder()
+	order := p.tabOrder(true)
 	if len(order) == 0 {
+		if p.host != nil {
+			p.exitToEmbedder(back)
+		}
 		return
 	}
 	cur := -1
 	for i, n := range order {
-		if n == st.focus {
+		if n == from {
 			cur = i
 		}
 	}
-	if cur < 0 && st.focus != NoNode {
+	if cur < 0 && from != NoNode {
 		// a focus outside the order (a radio group member): continue from its
 		// position in tree order
-		cur = p.insertionIndex(order, st.focus, back)
+		cur = p.insertionIndex(order, from, back)
 	}
-	var next int
-	switch {
-	case cur < 0 && !back:
-		next = 0
-	case cur < 0:
-		next = len(order) - 1
-	case back:
-		next = cur - 1
-	default:
-		next = cur + 1
-	}
-	if next < 0 || next >= len(order) {
-		if st.opts.WrapTabNavigation {
-			next = (next + len(order)) % len(order)
-		} else {
-			p.leavePage()
-			if !back {
-				return
-			}
-			// Backwards, the browser's own controls hand focus straight back
-			// to the last stop (observed in headless browsers).
+	for steps := 0; steps <= len(order); steps++ {
+		var next int
+		switch {
+		case cur < 0 && !back:
+			next = 0
+		case cur < 0:
 			next = len(order) - 1
+		case back:
+			next = cur - 1
+		default:
+			next = cur + 1
 		}
+		if next < 0 || next >= len(order) {
+			if st.opts.WrapTabNavigation {
+				next = (next + len(order)) % len(order)
+			} else {
+				if p.host != nil {
+					p.exitToEmbedder(back)
+					return
+				}
+				p.leavePage()
+				if !back {
+					return
+				}
+				// Backwards, the browser's own controls hand focus straight back
+				// to the last stop (observed in headless browsers).
+				next = len(order) - 1
+			}
+		}
+		p.enterPage()
+		if p.focusStop(order[next], back) {
+			return
+		}
+		// A frame with nothing to focus is passed over.
+		cur = next
 	}
-	p.enterPage()
-	n := order[next]
-	sel := false
-	if c := p.control(n); c != nil && c.kind == ckText {
-		sel = true
-	}
-	p.Focus(n, FocusOptions{FromKeyboard: true, SelectAll: sel})
 }
 
 // leavePage takes focus out of the page: the focused element blurs and the
