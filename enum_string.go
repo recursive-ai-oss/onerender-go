@@ -4,7 +4,7 @@ package onerender
 
 import "strconv"
 
-var alignKindNames = [...]string{"normal", "auto", "stretch", "start", "end", "flex-start", "flex-end", "self-start", "self-end", "center", "left", "right", "baseline", "last-baseline", "space-between", "space-around", "space-evenly", "flow-start", "flow-end"}
+var alignKindNames = [...]string{"normal", "auto", "stretch", "start", "end", "flex-start", "flex-end", "self-start", "self-end", "center", "left", "right", "baseline", "last-baseline", "space-between", "space-around", "space-evenly", "flow-start", "flow-end", "anchor-center"}
 
 // String returns the keyword the value stands for, as CSS or the DOM spells it,
 // or AlignKind(n) for a value outside the enumeration.
@@ -213,7 +213,7 @@ func (v FillRule) String() string {
 	return "FillRule(" + strconv.FormatInt(int64(v), 10) + ")"
 }
 
-var filterKindNames = [...]string{"blur", "brightness", "contrast", "grayscale", "invert", "opacity", "saturate", "sepia", "hue-rotate", "drop-shadow"}
+var filterKindNames = [...]string{"blur", "brightness", "contrast", "grayscale", "invert", "opacity", "saturate", "sepia", "hue-rotate", "drop-shadow", "svg"}
 
 // String returns the keyword the value stands for, as CSS or the DOM spells it,
 // or FilterKind(n) for a value outside the enumeration.

@@ -536,6 +536,9 @@ type Style struct {
 	TextBoxEdge TextBoxEdge
 	// MarginTrim is margin-trim (not inherited).
 	MarginTrim MarginTrim
+	// anchor is the anchor positioning part of the style (CSS Anchor
+	// Positioning 1); nil when the box uses none of it.
+	anchor *anchorStyle
 	// LineClamp is max-lines: the number of lines a line-clamp container
 	// shows before the rest is cut off (0 when max-lines names none).
 	// LineClampAuto is the auto part of max-lines, which clamps where the

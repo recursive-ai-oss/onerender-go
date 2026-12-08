@@ -174,6 +174,9 @@ type pendingPos struct {
 	sx, sy staticAlign
 	// grid carries the grid area of a child of a grid container.
 	grid *gridAbs
+	// ap is set while an anchored box is placed in one of its position
+	// options.
+	ap *anchorPlace
 }
 
 // staticAlign positions a box inside a static-position rectangle of the
@@ -194,6 +197,9 @@ func (s staticAlign) offset(boxSize float64) float64 {
 
 type layoutCtx struct {
 	p *Page
+	// aidx indexes the anchors of the containing block whose positioned
+	// boxes are being placed.
+	aidx *anchorIndex
 	// parFloats names the floats of the multi-column container being laid out
 	// that a column end pushed on while the content around them kept its
 	// column: they sit where they would, but nothing flows around them.
