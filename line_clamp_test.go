@@ -174,3 +174,47 @@ func TestLineClampKeepsOutsideAbsolute(t *testing.T) {
 		}
 	}
 }
+
+// The ellipsis shows a soft hyphen the displaced content ends with, keeps
+// preserved spaces that cannot hang, and does not take a <wbr> in text that
+// does not wrap for a break opportunity (CSS Overflow 4 section 4.2).
+func TestBlockEllipsisAtSoftBreaks(t *testing.T) {
+	for _, c := range []struct {
+		html, want string
+		hyphen     bool
+	}{
+		{`<div style="font:16px monospace;width:12ch;line-clamp:1;hyphens:manual">aaaaaaa&shy;bbbbbbb cc</div>`, "aaaaaaa…", true},
+		{`<div style="font:16px monospace;width:12ch;line-clamp:1">abc <span style="white-space:pre">de  </span> fghijklmnop</div>`, "abc de  …", false},
+		{`<div style="font:16px monospace;width:12ch;line-clamp:1;white-space:pre">abcdefgh<wbr>ijklmnop
+xx</div>`, "…", false},
+	} {
+		p := regressPage(t, c.html, 400, 200)
+		got := lineTexts(p)
+		if len(got) != 1 || strings.NewReplacer("\u00ad", "", "\u200b", "").Replace(got[0]) != c.want {
+			t.Errorf("%s: lines %q, want %q", c.html, got, c.want)
+			continue
+		}
+		// The shown hyphen takes a character's room before the ellipsis.
+		var w, ell float64
+		var walk func(f *Fragment)
+		walk = func(f *Fragment) {
+			if f.Kind == FragText {
+				w += f.W
+				if f.Text == "…" {
+					ell = f.W
+				}
+			}
+			for _, ch := range f.Children {
+				walk(ch)
+			}
+		}
+		walk(p.Root())
+		n := float64(len([]rune(c.want)))
+		if c.hyphen {
+			n++
+		}
+		if ell == 0 || !near(w, n*ell) {
+			t.Errorf("%s: text is %v wide, want %v characters of %v", c.html, w, n, ell)
+		}
+	}
+}

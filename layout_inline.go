@@ -98,6 +98,7 @@ type atom struct {
 	allSpace    bool
 	level       uint8
 	tabs        bool // the text holds tab characters, whose width depends on where they fall
+	ell         bool // the block overflow ellipsis of a line-clamp container
 	synth       bool // an edge repeated on a later line by box-decoration-break: clone
 }
 
@@ -529,7 +530,10 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 		switch it.kind {
 		case itText:
 			st := it.st
-			if st.NoWrap && !it.wbr {
+			if st.NoWrap && !(it.wbr && st.Collapse != WhiteSpaceCollapsePreserve) {
+				// A <wbr> still breaks text that collapses its white space and
+				// does not wrap; where spaces are preserved too (pre) the line
+				// has no break opportunity at all.
 				for o := it.s + 1; o <= it.e && o < len(pa.brk); o++ {
 					pa.brk[o] &^= 1
 				}
@@ -1602,7 +1606,7 @@ func (c *layoutCtx) trimmed(pa *para, a, b int, w float64) float64 {
 		at := &pa.atoms[k]
 		switch at.kind {
 		case aText:
-			if pa.items[at.item].wbr {
+			if pa.items[at.item].wbr || at.ell {
 				continue
 			}
 			if at.allSpace {

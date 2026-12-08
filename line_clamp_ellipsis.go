@@ -76,7 +76,7 @@ func (c *layoutCtx) ellipsisAtoms(b *Box, pa *para, text string) ([]atom, float6
 	var out []atom
 	w := 0.0
 	for _, p := range pieces {
-		a := atom{kind: aText, item: idx, s: p.s, e: p.e, p: p, level: p.level, w: p.width}
+		a := atom{kind: aText, item: idx, s: p.s, e: p.e, p: p, level: p.level, w: p.width, ell: true}
 		if n := len(p.cuts); n > 0 {
 			a.w = p.cuts[n-1].x
 		}
@@ -108,8 +108,14 @@ func (c *layoutCtx) applyBlockEllipsis(b *Box, pa *para, i, end int, avail float
 	// White space at the end of what stays would hang; it is removed.
 	for j := k - 1; j >= i; j-- {
 		at := &pa.atoms[j]
-		if at.kind == aText && pa.items[at.item].wbr {
+		it := &pa.items[at.item]
+		if at.kind == aText && it.wbr {
 			continue
+		}
+		if at.kind == aText && it.st != nil && it.st.NoWrap && !it.collapsible {
+			// Preserved spaces of text that does not wrap do not hang: they
+			// stay before the ellipsis (CSS Text 3 section 4.1.3).
+			break
 		}
 		if at.kind == aText {
 			if at.allSpace {
