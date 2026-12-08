@@ -253,3 +253,41 @@ func TestPaintHugeRadialGradientCentre(t *testing.T) {
 		t.Errorf("no background painted")
 	}
 }
+
+// The smooth and arc commands of a path draw, and a shape() with the same
+// geometry has the same extent: control points of a "by" command are offsets
+// from the start of the command unless "from" says otherwise, and a "from"
+// clause makes a point an offset in a "to" command too.
+func TestPathAndShapeFunctionAgree(t *testing.T) {
+	box := Rect{W: 100, H: 100}
+	for _, c := range []struct{ name, d, shape string }{
+		{"smooth", "M 10 10 Q 40 0 60 20 T 90 0 c 10 40 20 20 -20 60 s -10 70 -40 -10",
+			"from 10px 10px, curve to 60px 20% with 40px 0, smooth to 90px 0, curve by -20px 60% with 10% 40px / 20% 20px, smooth by -40% -10px with -10px 70px"},
+		{"arc", "M 20 20 A 25 12 0 0 1 80 20 a 33 33 120 1 1 -40 50 A 20 25 0 0 0 20 20",
+			"from 20px 20px, arc to 80px 20px of 25px 12px cw, arc by -40px 50px of 33px cw large rotate 120deg, arc to 20% 20% of 20px 25px ccw"},
+		{"from", "M 0 50 C 50 0 50 0 100 50 C 50 100 50 100 0 50 z",
+			"from center left, curve to center right with 50% -50% from start / -50% -50% from end, curve to center left with 50% 50% from end / -50% 50% from start, close"},
+	} {
+		var a, b PathBuilder
+		if !parseSVGPath(c.d, 0, 0, &a) {
+			t.Errorf("%s: path does not parse", c.name)
+			continue
+		}
+		if !shapeFunctionPath(&b, c.shape, box) {
+			t.Errorf("%s: shape does not parse", c.name)
+			continue
+		}
+		pa, pb := a.P.Bounds(), b.P.Bounds()
+		if math.Abs(pa.X-pb.X) > 0.01 || math.Abs(pa.Y-pb.Y) > 0.01 || math.Abs(pa.W-pb.W) > 0.01 || math.Abs(pa.H-pb.H) > 0.01 {
+			t.Errorf("%s: path bounds %v, shape bounds %v", c.name, pa, pb)
+		}
+	}
+}
+
+// Font-relative units in a shape() resolve like any other length.
+func TestShapeFunctionFontUnits(t *testing.T) {
+	p := newTestPage(t, `<div id=d style="font-size:10px;width:100px;height:100px;clip-path:shape(from 0px 1em, hline by 2em, vline by 3em, close)"></div>`, 400, 300)
+	if c := p.tree.Style(byIDNoFail(p, "d")).Paint.Clip; c == nil || c.Kind != ClipShapeShape {
+		t.Fatalf("clip = %+v, want a shape()", c)
+	}
+}
