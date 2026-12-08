@@ -1,0 +1,51 @@
+package onerender
+
+import "testing"
+
+// A box of the other writing mode inside a size-contained parent with an
+// automatic height is sized against the parent's maximum height, else the
+// initial containing block, not against the empty box height.
+func TestOrthogonalInAutoContainedParent(t *testing.T) {
+	p := newTestPage(t, `<body style="margin:0"><div id=d style="contain:size;width:60px;min-height:30px;max-height:150px;writing-mode:horizontal-tb"><aside id=a style="writing-mode:vertical-rl;overflow:hidden;font:20px/20px Liberation Sans;word-break:break-all">abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyz</aside></div></body>`, 400, 300)
+	wantRect(t, p, "d", 0, 0, 60, 30)
+	wantRect(t, p, "a", 0, 0, 80, 150)
+}
+
+// Margins of an empty box in a vertical-lr container collapse through it and
+// stay between the container's borders.
+func TestVlrEmptyBoxMarginsInsideBorders(t *testing.T) {
+	p := newTestPage(t, `<body style="margin:0"><div id=w style="writing-mode:vertical-lr;border-left:25px solid green;border-right:25px solid green"><div style="height:100px;margin-right:50px"></div><div style="height:100px;margin-right:50px"></div></div></body>`, 400, 300)
+	wantRect(t, p, "w", 0, 0, 100, 100)
+}
+
+func TestHtbEmptyBoxMarginsInsideBorders(t *testing.T) {
+	p := newTestPage(t, `<body style="margin:0"><div id=w style="border-top:25px solid green;border-bottom:25px solid green"><div style="width:100px;margin-bottom:50px"></div><div style="width:100px;margin-bottom:50px"></div></div></body>`, 400, 300)
+	wantRect(t, p, "w", 0, 0, 400, 100)
+}
+
+func TestHtbEmptyBoxMarginsInsideBordersOne(t *testing.T) {
+	p := newTestPage(t, `<body style="margin:0"><div id=w style="border-top:25px solid green;border-bottom:25px solid green"><div style="width:100px;margin-bottom:50px"></div></div><div id=v style="border-top:25px solid green;border-bottom:25px solid green"><div style="width:100px;margin-bottom:50px"></div><div style="height:10px;margin-bottom:50px"></div></div></body>`, 400, 300)
+	wantRect(t, p, "w", 0, 0, 400, 100)
+	wantRect(t, p, "v", 0, 100, 400, 160)
+}
+
+func TestAbsVerticalReplacedPercentChild(t *testing.T) {
+	p := newScriptPage(t, `<!DOCTYPE html><body style="margin:0"><div style="position:relative;width:200px;height:100px"><div id=a style="position:absolute;background:green;writing-mode:vertical-rl;width:50%"><canvas id=c style="width:100%" width=1 height=1></canvas></div></div></body>`, 400, 300)
+	wantRect(t, p, "a", 0, 0, 100, 100)
+	wantRect(t, p, "c", 0, 0, 100, 100)
+}
+
+// vertical-align on a cell of the other writing mode puts content at the
+// block start for top and the block end for bottom, in both stacking
+// directions.
+func TestOrthogonalCellVerticalAlign(t *testing.T) {
+	for _, c := range []struct {
+		mode, va string
+		x        float64
+	}{{"vertical-rl", "top", 50}, {"vertical-rl", "bottom", 0}, {"vertical-lr", "top", 0}, {"vertical-lr", "bottom", 50}} {
+		p := newTestPage(t, `<!DOCTYPE html><body style="margin:0"><table style="border-spacing:0;font:50px/1 Liberation Sans"><tr><td style="writing-mode:`+c.mode+`;block-size:100px;padding:0;vertical-align:`+c.va+`"><span id=s>X</span></td></tr></table></body>`, 400, 300)
+		if r := rectOf(t, p, "s"); (c.x == 50) != (r.X+r.W/2 > 50) {
+			t.Errorf("%s %s: span at %v, want at x %v", c.mode, c.va, r, c.x)
+		}
+	}
+}
