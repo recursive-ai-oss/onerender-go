@@ -483,6 +483,7 @@ func (e *anchorEnv) prepare(o optSet, orig Rect) prepared {
 		if anchorCenter {
 			d := e.defaultAnchor()
 			if d == nil {
+				e.invalid = true
 				*self = Alignment{Kind: AlignCenter, Safe: self.Safe, Unsafe: self.Unsafe}
 				return
 			}

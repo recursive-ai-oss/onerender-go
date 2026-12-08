@@ -161,7 +161,10 @@ func (e *anchorEnv) subst(prop anchorProp, s string, depth int) (string, bool) {
 			hasFb = true
 		}
 		v, ok := e.evalFn(prop, strings.TrimSpace(first), size)
-		if !ok {
+		if !ok && !strings.Contains(first, "--") {
+			// Only a reference to the default anchor makes the box invalid
+			// (section 6, anchors-valid); a named anchor that is missing
+			// just uses the fallback.
 			e.invalid = true
 		}
 		switch {
