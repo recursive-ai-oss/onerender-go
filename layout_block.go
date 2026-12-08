@@ -2356,15 +2356,27 @@ func (c *layoutCtx) layoutReplacedBlock(b *Box, in flowIn) blockOut {
 		sw, sh = c.p.replacedSpecified(b, false)
 	}
 	if in.ratioFromH && in.hasFixedH && !b.control && sh.Kind == LengthAuto && sw.Kind == LengthAuto {
+		// Without a ratio the other axis keeps its own size.
+		ch = math.Max(0, in.fixedH-e.bpV())
 		if r := c.replacedInfo(b).ratio; r > 0 {
-			ch = math.Max(0, in.fixedH-e.bpV())
 			cw = ch * r
 		}
 	}
 	if in.ratioFromW && in.hasFixedW && !b.control && sh.Kind == LengthAuto && sw.Kind == LengthAuto {
+		cw = math.Max(0, in.fixedW-e.bpH())
 		if r := c.replacedInfo(b).ratio; r > 0 {
-			cw = math.Max(0, in.fixedW-e.bpH())
 			ch = cw / r
+		}
+	}
+	if !b.control && !b.OutOfFlow && b.Parent != nil && b.Parent.Style != nil && b.Parent.Style.IsGridContainer() && sh.Kind == LengthAuto && sw.Kind == LengthAuto {
+		// An axis the grid stretches without the ratio following takes the
+		// area's size: stretching in both axes ignores the ratio (CSS Grid 2
+		// section 6.2).
+		if in.hasFixedW && !in.ratioFromW {
+			cw = math.Max(0, in.fixedW-e.bpH())
+		}
+		if in.hasFixedH && !in.ratioFromH {
+			ch = math.Max(0, in.fixedH-e.bpV())
 		}
 	}
 	bw := cw + e.bpH()

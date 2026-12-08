@@ -498,7 +498,7 @@ func (g *gridRun) collectSizes(a int, out *[]sizeItem) {
 				x += l.gapX
 			}
 		}
-		*out = append(*out, sizeItem{s: s, e: e, autoMin: it.autoMin[a], minC: it.minC[a] + x, minContent: it.minContent[a] + x, maxContent: it.maxContent[a] + x})
+		*out = append(*out, sizeItem{s: s, e: e, autoMin: it.autoMin[a], extra: it.extra[a], hasExtra: true, minC: it.minC[a] + x, minContent: it.minContent[a] + x, maxContent: it.maxContent[a] + x})
 	}
 }
 

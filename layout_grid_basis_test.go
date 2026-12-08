@@ -83,3 +83,39 @@ func TestGridFlexRowsUnderOneShareContentHeight(t *testing.T) {
 		t.Fatalf("second row starts at %v, want 40", y)
 	}
 }
+
+func TestGridPreservedWhiteSpaceMakesNoItem(t *testing.T) {
+	got := gridSizes(t, `<div id=g style="display:grid;white-space:pre">
+  <div id=i style="width:30px;height:10px"></div> 	
+</div>`, "g", "i")
+	if got["i"][3] != got["g"][3] || got["g"][1] != 10 {
+		t.Fatalf("grid %v item %v: white space only text made an item", got["g"], got["i"])
+	}
+}
+
+func TestGridMinContentSpanningFlexTrackNeedsNoMinimum(t *testing.T) {
+	// An item that spans a flexible track has no automatic minimum, so it
+	// asks nothing of a min-content container (CSS Grid 2 section 6.6).
+	got := gridSizes(t, `<div id=g style="display:grid;width:min-content;grid-template-columns:1fr 30px"><div style="grid-column:1/span 2"><div style="width:300px;height:5px"></div></div></div>`, "g")
+	if got["g"][0] != 30 {
+		t.Fatalf("grid is %v wide, want 30", got["g"][0])
+	}
+}
+
+func TestGridAutoMinimumCapKeepsBorders(t *testing.T) {
+	// A fixed maximum caps the automatic minimum of the content, not of the
+	// item's border and padding (CSS Grid 2 section 6.6).
+	got := gridSizes(t, `<div id=g style="display:inline-grid;grid-template-columns:minmax(auto,0)"><div style="border:2px solid"><div style="width:100px;height:5px"></div></div></div>`, "g")
+	if got["g"][0] != 4 {
+		t.Fatalf("grid is %v wide, want 4", got["g"][0])
+	}
+}
+
+func TestGridStretchOneAxisKeepsNaturalOtherAxis(t *testing.T) {
+	// A replaced item with no ratio that stretches in one axis only keeps its
+	// natural size in the other.
+	got := gridSizes(t, `<div style="display:grid;height:250px;width:350px"><svg id=s style="align-self:stretch"></svg></div>`, "s")
+	if got["s"][0] != 300 || got["s"][1] != 250 {
+		t.Fatalf("svg %v, want 300x250", got["s"])
+	}
+}

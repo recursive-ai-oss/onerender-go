@@ -378,6 +378,7 @@ func (g *gridRun) colContribs(it *gItem) {
 		round = func(v float64) float64 { return v }
 	}
 	it.minC[gCol], it.minContent[gCol], it.maxContent[gCol] = round(minC), round(mn), round(mx)
+	it.extra[gCol] = bp + mm
 	it.autoMin[gCol] = st.MinWidth.Kind == LengthAuto && !gridScrollContainer(st, gCol) && (st.Width.Kind == LengthAuto || st.Width.Kind == LengthStretch || st.Width.HasPercent())
 }
 
@@ -567,6 +568,7 @@ func (g *gridRun) rowContribs(it *gItem) {
 		}
 	}
 	it.minC[gRow], it.minContent[gRow], it.maxContent[gRow] = minC, h, h
+	it.extra[gRow] = e.bpV() + e.mt + e.mb
 	it.autoMin[gRow] = it.st.MinHeight.Kind == LengthAuto && !gridScrollContainer(it.st, gRow) && (it.st.Height.Kind == LengthAuto || it.st.Height.HasPercent())
 	it.frag = out.frag
 }
