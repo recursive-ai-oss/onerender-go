@@ -100,6 +100,10 @@ type Box struct {
 	// made from replacedCSrc.
 	replacedC    *replacedInfo
 	replacedCSrc *replacedInfo
+	// replacedA is a broken image's size with the ratio its attributes give,
+	// made from replacedASrc.
+	replacedA    *replacedInfo
+	replacedASrc *replacedInfo
 	// replacedZ is the natural size zoomed by replacedZk, made from replacedZSrc.
 	replacedZ    *replacedInfo
 	replacedZSrc *replacedInfo

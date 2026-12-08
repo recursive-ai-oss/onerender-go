@@ -179,6 +179,7 @@ func parseComputedWith(st *Style, cs *onehtml.ComputedStyle, get func(string) st
 		}
 		st.TextBoxTrim, st.TextBoxEdge = parseTextBoxTrim(trim), parseTextBoxEdge(edge)
 	}
+	st.MarginTrim = parseMarginTrim(get("margin-trim"))
 	st.FontVariations = parseVariationSettings(get("font-variation-settings"))
 	st.FontFeatures = fontFeatureList(vget)
 	st.FontNoLigatures = hasWord(vget("font-variant-ligatures"), "none") || hasWord(vget("font-variant-ligatures"), "no-common-ligatures")

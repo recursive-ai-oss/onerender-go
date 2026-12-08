@@ -819,6 +819,9 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 	lineFrag.absX, lineFrag.absY = l, lineTop
 	lineFrag.W, lineFrag.H = math.Max(r-l, 0), lineH
 	lineFrag.contW = used
+	if pa.blockSt != nil {
+		lineFrag.firstBG = pa.blockSt.firstLineBG
+	}
 	frags := c.p.fpool.getKids(len(pa.items))
 	frags = frags[:len(pa.items)]
 	defer c.p.fpool.putKids(frags)
@@ -866,6 +869,17 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 			f.absX = x0
 			f.W = math.Max(0, x1-x0)
 			ba, bd := p.m.ascent, p.m.descent
+			// text-box-trim on an inline box moves the edges of its content
+			// area, on every fragment, to the text-box-edge metrics; padding
+			// and border stay outside it (CSS Inline 3 section 6.2).
+			if bst.TextBoxTrim != 0 {
+				if d, ok := bst.TextBoxEdge.over(p.m); ok && bst.TextBoxTrim&TextBoxTrimStart != 0 {
+					ba = d
+				}
+				if d, ok := bst.TextBoxEdge.under(p.m); ok && bst.TextBoxTrim&TextBoxTrimEnd != 0 {
+					bd = d
+				}
+			}
 			f.absY = baseY + p.off - ba - pt - bt
 			f.H = ba + bd + pt + pb + bt + bb
 			if !hasContent && f.W == 0 && pt+pb+bt+bb == 0 {
@@ -1237,6 +1251,10 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		out.abs[idx].y = lineTop + lineH + out.abs[idx].relDY
 	}
 	lineFrag.baseline = base // a list marker aligns with the first line's
+	if lineFrag.firstBG.A > 0 {
+		m := c.metricsFor(pa.blockSt)
+		lineFrag.firstTop, lineFrag.firstH = base-m.ascent, m.ascent+m.descent
+	}
 	res.frag = lineFrag
 	res.height = lineH
 	res.baseline = base

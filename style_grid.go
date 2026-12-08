@@ -682,6 +682,13 @@ func parseGridAlign(s string, inline bool, content bool, self bool) (Alignment, 
 		a.Kind = AlignSelfEnd
 	case "center":
 		a.Kind = AlignCenter
+	case "anchor-center":
+		// Without an anchor it behaves as center (CSS Anchor Positioning 1
+		// section 5.3); self-alignment only.
+		if !self {
+			return Alignment{}, false
+		}
+		a.Kind = AlignCenter
 	case "left", "right":
 		if !inline {
 			return Alignment{}, false
@@ -1017,6 +1024,13 @@ func parseGridStyle(st *Style, cs *onehtml.ComputedStyle, styles *onehtml.Styles
 		dst  *GridLine
 	}{{"grid-row-start", &g.RowStart}, {"grid-row-end", &g.RowEnd}, {"grid-column-start", &g.ColStart}, {"grid-column-end", &g.ColEnd}} {
 		*f.dst = parseGridLine(get(f.name))
+	}
+	if !st.IsGridContainer() {
+		// A block container keeps justify-items for the boxes it places
+		// statically (CSS Position 3 section 4.1).
+		if a, ok := parseGridAlign(get("justify-items"), true, false, false); ok {
+			g.JustifyItems = a
+		}
 	}
 	g.JustifySelf = Alignment{Kind: AlignAuto}
 	g.AlignSelf = Alignment{Kind: AlignAuto}

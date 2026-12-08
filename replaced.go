@@ -13,6 +13,21 @@ import (
 func (c *layoutCtx) replacedInfo(b *Box) *replacedInfo {
 	info := c.replacedInfoRaw(b)
 	if b.Style.Contain&ContainSize == 0 {
+		if info.broken && info.ratio == 0 && b.Node != NoNode {
+			// An image that cannot be shown still has the aspect ratio its
+			// width and height attributes give (HTML Standard section 15.4.3).
+			if r := c.p.attrRatio(b.Node); r > 0 {
+				if c.frame.Vertical() {
+					r = 1 / r
+				}
+				if b.replacedA == nil || b.replacedASrc != info || b.replacedA.ratio != r {
+					v := *info
+					v.ratio = r
+					b.replacedA, b.replacedASrc = &v, info
+				}
+				return b.replacedA
+			}
+		}
 		return info
 	}
 	// Size containment on a replaced element suppresses its natural size and
@@ -638,4 +653,24 @@ func definiteWidthOf(p *Box) (float64, bool) {
 		return 0, false
 	}
 	return contentFromSpecified(st.Width.Resolve(0), st, edgeSetNoPercent(st).bpH()), true
+}
+
+// attrRatio is the aspect ratio the width and height attributes of an img
+// element give, or 0 when either is missing or not a positive number
+// (HTML Standard section 15.4.3).
+func (p *Page) attrRatio(id NodeID) float64 {
+	if p.tree.nodes[id].tag != "img" {
+		return 0
+	}
+	aw, okw := p.tree.Attr(id, "width")
+	ah, okh := p.tree.Attr(id, "height")
+	if !okw || !okh {
+		return 0
+	}
+	fw, errw := strconv.ParseFloat(trimSpace(aw), 64)
+	fh, errh := strconv.ParseFloat(trimSpace(ah), 64)
+	if errw != nil || errh != nil || !(fw > 0) || !(fh > 0) || math.IsInf(fw/fh, 0) {
+		return 0
+	}
+	return fw / fh
 }

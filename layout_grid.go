@@ -41,6 +41,30 @@ type gridAbs struct {
 	// the physical axes of a container in a vertical writing mode: whether
 	// the start of the axis is its high end (right or bottom).
 	xStartIsEnd, yStartIsEnd bool
+	// flow marks the alignments of a box in a block container: only an axis
+	// whose alignment is not the default moves the box off its flow position.
+	flow bool
+}
+
+// sizesToContent reports whether the alignment keeps an auto-sized box that
+// has both insets set from stretching: anything but normal and stretch does.
+func (a Alignment) sizesToContent() bool {
+	switch a.Kind {
+	case AlignAuto, AlignNormal, AlignStretch:
+		return false
+	}
+	return true
+}
+
+// activeStatic reports whether the alignment moves a statically positioned
+// box of a block container away from its flow position: the default,
+// stretch and start keep it there (CSS Box Alignment 3 section 6).
+func (a Alignment) activeStatic() bool {
+	switch a.Kind {
+	case AlignAuto, AlignNormal, AlignStretch, AlignStart, AlignFlowStart:
+		return false
+	}
+	return true
 }
 
 // gridAbsArea gives the edges of an area in content-box coordinates; an edge
@@ -222,6 +246,16 @@ func (g *gridRun) stretches(it *gItem, a int, e *edgeSet) bool {
 		// properties do not apply there (CSS Grid 2 section 9).
 		size = Length{}
 	}
+	if it.box.Kind == BoxReplaced && it.box.Node != NoNode && g.c.p.tree.nodes[it.box.Node].tag == "canvas" {
+		// The size attributes of a canvas are its natural size, not a CSS
+		// size that would stop the item from stretching.
+		w, h := g.c.p.replacedSpecified(it.box, false)
+		if a == gCol {
+			size = w
+		} else {
+			size = h
+		}
+	}
 	if autoM || size.Kind != LengthAuto && size.Kind != LengthStretch {
 		return false
 	}
@@ -235,6 +269,17 @@ func (g *gridRun) stretches(it *gItem, a int, e *edgeSet) bool {
 		return (it.box.Kind != BoxReplaced || it.box.control) && (a == gCol || st.AspectRatio == 0)
 	}
 	return false
+}
+
+// stretchesLater is stretches for an item of a grid lanes container that is
+// stretched along the stacking axis only after the stacking pass: it asks
+// as if that stretch had already been applied.
+func (g *gridRun) stretchesLater(it *gItem, a int, e *edgeSet) bool {
+	if g.lanes != nil && !g.lanes.stretch {
+		g.lanes.stretch = true
+		defer func() { g.lanes.stretch = false }()
+	}
+	return g.stretches(it, a, e)
 }
 
 func gridScrollContainer(st *Style, a int) bool {
@@ -251,6 +296,7 @@ func (g *gridRun) colContribs(it *gItem) {
 	st := it.st
 	b := it.box
 	e := edgeSetNoPercent(st)
+	tm := g.trimEdges(it, &e)
 	if d := g.pendingSub(it); d != nil {
 		// The tracks an orthogonal subgrid will share are not sized yet, but
 		// their number places its items.
@@ -266,6 +312,9 @@ func (g *gridRun) colContribs(it *gItem) {
 	}
 	defer g.withRowArea(it)()
 	mn, mx := c.contribution(b)
+	if tm != 0 {
+		mn, mx = math.Max(0, mn-tm), math.Max(0, mx-tm)
+	}
 	bp := e.bpH()
 	mm := e.ml + e.mr
 	minC := mn
@@ -356,7 +405,7 @@ func (g *gridRun) layoutItem(it *gItem, aw, ah float64, ahDef, final bool) block
 			defer func() { it.box.phys = ph }()
 		}
 	}
-	e := resolveEdges(st, aw)
+	e := g.edgesFor(it, aw)
 	if d := g.subData(it); d != nil {
 		if g.c.sub == nil {
 			g.c.sub = map[*Box]*[2]subAxis{}
@@ -364,7 +413,7 @@ func (g *gridRun) layoutItem(it *gItem, aw, ah float64, ahDef, final bool) block
 		g.c.sub[it.box] = d
 		defer delete(g.c.sub, it.box)
 	}
-	in := flowIn{bfc: &bfcState{}, cbX: 0, cbW: aw, cbH: ah, cbHDef: ahDef, forceNewBFC: true, dir: DirectionLTR}
+	in := flowIn{bfc: &bfcState{}, cbX: 0, cbW: aw, cbH: ah, cbHDef: ahDef, forceNewBFC: true, dir: DirectionLTR, mtrim: g.trimSides(it)}
 	explicitCol, explicitRow := false, false
 	if st.AspectRatio > 0 && it.box.Kind != BoxReplaced && !it.box.control && !g.c.isIsland(it.box) {
 		// Stretch written out fills the area even where a preferred aspect
@@ -383,7 +432,12 @@ func (g *gridRun) layoutItem(it *gItem, aw, ah float64, ahDef, final bool) block
 	if explicitCol || explicitRow {
 		// sized above
 	} else if g.stretches(it, gCol, &e) {
-		if isTableBox(it.box) || it.box.control {
+		if it.box.Kind == BoxReplaced && !it.box.control && g.itemAlign(it, gCol).Kind == AlignStretch {
+			// Stretch written out fills the area along the line; the other
+			// axis follows the ratio (CSS Grid 2 section 6.2).
+			in.hasFixedW, in.fixedW = true, math.Max(0, aw-e.ml-e.mr)
+			in.ratioFromW = !g.stretches(it, gRow, &e)
+		} else if isTableBox(it.box) || it.box.control {
 			// A table never fills its container by itself; stretching gives
 			// it the area's width.
 			in.hasFixedW, in.fixedW = true, math.Max(0, aw-e.ml-e.mr)
@@ -425,7 +479,7 @@ func (g *gridRun) layoutItem(it *gItem, aw, ah float64, ahDef, final bool) block
 		in.hasFixedH, in.fixedH = true, h
 		// Stretching a replaced box in one axis keeps its ratio; only
 		// stretching in both ignores it (CSS Grid 2 section 6.2).
-		in.ratioFromH = it.box.Kind == BoxReplaced && !g.stretches(it, gCol, &e)
+		in.ratioFromH = it.box.Kind == BoxReplaced && !g.stretchesLater(it, gCol, &e)
 	}
 	return g.c.layoutBlock(it.box, in)
 }
@@ -462,7 +516,7 @@ func (g *gridRun) rowContribs(it *gItem) {
 		// content width, not an area.
 		aw = g.lanes.availW
 	}
-	e := resolveEdges(it.st, aw)
+	e := g.edgesFor(it, aw)
 	out := g.layoutItem(it, aw, 0, false, false)
 	h := out.frag.H + e.mt + e.mb
 	minC := h
@@ -595,7 +649,7 @@ func (g *gridRun) applyShims() {
 			continue
 		}
 		al := g.itemAlign(it, gRow)
-		e := resolveEdges(it.st, g.areaSize(it, gCol))
+		e := g.edgesFor(it, g.areaSize(it, gCol))
 		if e.mtAuto || e.mbAuto {
 			continue
 		}
@@ -612,7 +666,7 @@ func (g *gridRun) applyShims() {
 		}
 	}
 	asc := func(it *gItem, lastB bool) (a, d float64) {
-		e := resolveEdges(it.st, g.areaSize(it, gCol))
+		e := g.edgesFor(it, g.areaSize(it, gCol))
 		f := it.frag
 		if f == nil {
 			return 0, 0
@@ -836,6 +890,11 @@ func alignShift(al Alignment, free float64, startIsEnd, selfRTL, inline bool) fl
 		}
 	}
 	if al.Safe && free < 0 {
+		// An overflowing box falls back to start alignment (CSS Box Alignment
+		// 3 section 4.4), which is the far edge when the axis runs backwards.
+		if startIsEnd {
+			return free
+		}
 		return 0
 	}
 	return v
@@ -846,7 +905,7 @@ func alignShift(al Alignment, free float64, startIsEnd, selfRTL, inline bool) fl
 func (g *gridRun) placeItem(it *gItem) {
 	x, y, aw, ah := g.areaRect(it)
 	st := it.st
-	e0 := resolveEdges(st, aw)
+	e0 := g.edgesFor(it, aw)
 	out := g.layoutItem(it, aw, ah, true, true)
 	f := out.frag
 	alX := g.itemAlign(it, gCol)
@@ -957,7 +1016,7 @@ func (g *gridRun) inlineBaselineItem(it *gItem, kind AlignKind, last bool, n int
 	if k < 0 || k >= n {
 		return 0, edgeSet{}, false
 	}
-	e := resolveEdges(it.st, g.areaSize(it, gCol))
+	e := g.edgesFor(it, g.areaSize(it, gCol))
 	if e.mlAuto || e.mrAuto {
 		return 0, edgeSet{}, false
 	}
@@ -1258,7 +1317,12 @@ func (c *layoutCtx) gridIntrinsic(b *Box) (min, max float64) {
 		// A minimum height reaches the width through the ratio, so it is also
 		// the least room the tracks may count repetitions in (CSS Sizing 4
 		// section 5.1).
-		if v, ok := c.specifiedSize(st.MinHeight, 0, false); ok {
+		basis, bdef := 0.0, false
+		if st.MinHeight.HasPercent() {
+			// A percentage of a height the style sheet fixes above the box.
+			basis, bdef = c.definiteHeightAbove(b)
+		}
+		if v, ok := c.specifiedSize(st.MinHeight, basis, bdef); ok {
 			lo = math.Max(lo, aspectWidth(st, contentFromSpecified(v, st, e.bpV()), &e))
 		}
 	}
@@ -1280,7 +1344,14 @@ func (c *layoutCtx) gridIntrinsic(b *Box) (min, max float64) {
 		if g.lanes != nil {
 			g.lanesPrepare(mode)
 		}
-		g.setup(availFor(false, 0, lo, hi), availInfo{})
+		rowsAv := availInfo{}
+		if g.lanes != nil && g.lanes.a == gRow {
+			// With the lanes along the block axis the number of auto-repeated
+			// rows depends on the height the container may take.
+			g.lanes.hIn = c.lanesHeightLimits(b, &e)
+			rowsAv = availFor(g.lanes.hIn.hDef, g.lanes.hIn.h, g.lanes.hIn.minH, g.lanes.hIn.maxH)
+		}
+		g.setup(availFor(false, 0, lo, hi), rowsAv)
 		var w float64
 		if g.fixed[gCol] != nil {
 			w = g.fixedExtent(gCol)
@@ -1374,4 +1445,82 @@ func selfStartIsEnd(frame WritingMode, st *Style, a int) bool {
 
 func selfRefKind(k LengthKind) bool {
 	return k == LengthMinContent || k == LengthMaxContent || k == LengthFitContent
+}
+
+// trimSides returns the physical sides (sideTop and so on) of the item's
+// margins that margin-trim removes: those on the edges of the container it
+// adjoins. An item adjoins an edge when every track between it and the edge
+// is collapsed (CSS Box 4 section 3.3; CSS Grid 2 section 7.2.3.2).
+func (g *gridRun) trimSides(it *gItem) uint8 {
+	t := g.st.MarginTrim
+	if t == 0 || g.lanes != nil || g.st.WritingMode.Vertical() || it.pos[gCol] < 0 || it.pos[gRow] < 0 {
+		return 0
+	}
+	edge := func(a int, atStart bool) bool {
+		tr := g.ax[a].tracks
+		if atStart {
+			for i := 0; i < it.pos[a] && i < len(tr); i++ {
+				if !tr[i].collapsed {
+					return false
+				}
+			}
+			return true
+		}
+		for i := it.pos[a] + it.span[a]; i < len(tr); i++ {
+			if !tr[i].collapsed {
+				return false
+			}
+		}
+		return true
+	}
+	var s uint8
+	if t&MarginTrimBlockStart != 0 && edge(gRow, true) {
+		s |= sideTop
+	}
+	if t&MarginTrimBlockEnd != 0 && edge(gRow, false) {
+		s |= sideBottom
+	}
+	// Inline-start is where the first column is: the right edge when the
+	// container's direction is right to left.
+	first, last := sideLeft, sideRight
+	if g.rtl {
+		first, last = sideRight, sideLeft
+	}
+	if t&MarginTrimInlineStart != 0 && edge(gCol, true) {
+		s |= first
+	}
+	if t&MarginTrimInlineEnd != 0 && edge(gCol, false) {
+		s |= last
+	}
+	return s
+}
+
+// trimEdges discards the margins of the item that margin-trim removes and
+// returns the inline size they took from the item's contributions. Auto
+// margins stay.
+func (g *gridRun) trimEdges(it *gItem, e *edgeSet) (inline float64) {
+	s := g.trimSides(it)
+	if s&sideTop != 0 && !e.mtAuto {
+		e.mt = 0
+	}
+	if s&sideBottom != 0 && !e.mbAuto {
+		e.mb = 0
+	}
+	if s&sideLeft != 0 && !e.mlAuto {
+		inline += e.ml
+		e.ml = 0
+	}
+	if s&sideRight != 0 && !e.mrAuto {
+		inline += e.mr
+		e.mr = 0
+	}
+	return inline
+}
+
+// edgesFor resolves the item's margins, paddings and borders with the
+// margin-trim of the grid container applied.
+func (g *gridRun) edgesFor(it *gItem, aw float64) edgeSet {
+	e := resolveEdges(it.st, aw)
+	g.trimEdges(it, &e)
+	return e
 }
