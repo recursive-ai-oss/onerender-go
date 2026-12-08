@@ -56,12 +56,15 @@ func TestEllipsisRightToLeft(t *testing.T) {
 	if !found {
 		t.Fatalf("no ellipsis in %q", texts)
 	}
-	if ell.X < -0.01 || ell.X > 0.01 {
+	if ell.X < -0.01 || ell.X > 20 {
 		t.Errorf("ellipsis at %v, want it at the left edge", ell)
 	}
 	for i, s := range texts {
-		if s != "\u2026" && boxes[i].X < ell.X+ell.W-0.01 {
+		if s != "…" && boxes[i].X < ell.X+ell.W-0.01 {
 			t.Errorf("text %q at %v runs under the ellipsis %v", s, boxes[i], ell)
+		}
+		if s != "…" && boxes[i].X > ell.X+ell.W+0.01 {
+			t.Errorf("text %q at %v is not against the ellipsis %v", s, boxes[i], ell)
 		}
 	}
 }

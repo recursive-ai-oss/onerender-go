@@ -17,11 +17,10 @@ type ellCut struct {
 	room float64
 	ell  []ellRun
 	// rtl cuts the visual start of the fragment instead of its end: skip px
-	// of glyphs are hidden and the string is drawn ellX px from the
-	// fragment's origin, at the line's left edge (the end-edge ellipsis of a
-	// right-to-left line).
-	rtl        bool
-	skip, ellX float64
+	// of glyphs are hidden and the string is drawn against what is kept (the
+	// end-edge ellipsis of a right-to-left line).
+	rtl  bool
+	skip float64
 }
 
 // ellipsisCut returns the cut of a text fragment, ok false when its line is
@@ -382,7 +381,7 @@ func (q *painter) rtlEllipsis(line, cont *Fragment, cs *Style, leaves []ellLeaf)
 			if i == len(leaves)-1 {
 				skip = math.Min(skip, math.Max(l.f.W-lastCluster(l.f), 0))
 			}
-			cuts[l.f] = ellCut{rtl: true, skip: skip, ellX: leftEdge - l.left, room: math.Inf(1), ell: ell}
+			cuts[l.f] = ellCut{rtl: true, skip: skip, room: math.Inf(1), ell: ell}
 			done = true
 		}
 	}

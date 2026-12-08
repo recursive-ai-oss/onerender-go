@@ -57,7 +57,7 @@ func (q *painter) paintTextLine(op *paintOp) {
 		if hasCut {
 			room = cut.room
 		}
-		skip := 0.0
+		skip, skipW := 0.0, 0.0
 		if hasCut && cut.rtl {
 			skip = cut.skip
 		}
@@ -72,6 +72,7 @@ func (q *painter) paintTextLine(op *paintOp) {
 				// at the start of the fragment.
 				for lo < len(r.Glyphs) && skip > 1e-6 {
 					skip -= r.Advances[lo]
+					skipW += r.Advances[lo]
 					pen += r.Advances[lo]
 					lo++
 				}
@@ -217,7 +218,8 @@ func (q *painter) paintTextLine(op *paintOp) {
 			}
 			epen := pen
 			if cut.rtl {
-				epen = op.x + dx + cut.ellX
+				// Right against the characters kept.
+				epen = op.x + dx + skipW - ellWidth(cut.ell)
 			}
 			for k, er := range ells {
 				run := er.run
