@@ -137,7 +137,9 @@ func parseFlexComputed(st *Style, get func(string) string) {
 	f.AlignItems = parseAlignment(get("align-items"))
 	f.AlignSelf = parseAlignment(get("align-self"))
 	f.JustifySelf = parseAlignment(get("justify-self"))
-	if f.AlignSelf.Kind == AlignNormal {
+	if f.AlignSelf.Kind == AlignNormal && asciiLower(trimSpace(get("align-self"))) != "normal" {
+		// Only an explicit normal differs from auto: it stretches a flex item
+		// whatever align-items says (CSS Box Alignment 3 section 6.2).
 		f.AlignSelf.Kind = AlignAuto
 	}
 	if f.JustifySelf.Kind == AlignNormal {

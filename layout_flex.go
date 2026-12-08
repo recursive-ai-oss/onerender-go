@@ -297,7 +297,7 @@ func (fx *flexRun) prepare(it *flexItem) {
 	it.specM, it.specC = flexFinite(it.specM), flexFinite(it.specC)
 	// Resolve the alignment of the item.
 	self := st.Flex.AlignSelf
-	if self.Kind == AlignAuto || self.Kind == AlignNormal {
+	if self.Kind == AlignAuto {
 		self = fx.st.Flex.AlignItems
 	}
 	if self.Kind == AlignNormal || self.Kind == AlignAuto {

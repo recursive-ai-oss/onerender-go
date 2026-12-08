@@ -587,7 +587,7 @@ func (c *layoutCtx) resolveInlineSize(b *Box, e *edgeSet, in *flowIn, shrink boo
 						// form control clips its overflow but still counts.
 						cw = math.Max(cw, c.contentMinWidth(b))
 					}
-				} else if (shrink || c.p.ctlShrinks(b) || c.blockSelfAligned(b, in) && w.Kind == LengthAuto) && w.Kind != LengthStretch {
+				} else if (shrink || c.p.ctlShrinks(b) && !c.blockStretched(b, in) || c.blockSelfAligned(b, in) && w.Kind == LengthAuto) && w.Kind != LengthStretch {
 					mn, mx := c.intrinsicBox(b)
 					avail := math.Max(0, fixedCB-ml-mr-bp)
 					cw = math.Min(mx, math.Max(mn, avail))
@@ -658,6 +658,17 @@ func (c *layoutCtx) resolveInlineSize(b *Box, e *edgeSet, in *flowIn, shrink boo
 		}
 	}
 	return bw, ml, mr
+}
+
+// blockStretched reports whether an explicit justify-self: stretch makes a
+// block-level form control fill its container, as it does any block (CSS Box
+// Alignment 3 section 6.1; a control's normal alignment is start).
+func (c *layoutCtx) blockStretched(b *Box, in *flowIn) bool {
+	if in.shrink || b.OutOfFlow || b.Style.Float != FloatNone || b.Style.Flex.JustifySelf.Kind != AlignStretch || b.Parent == nil || b.Parent.Style == nil {
+		return false
+	}
+	p := b.Parent.Style
+	return !p.IsFlexContainer() && !p.IsGridContainer() && b.Style.Display == DisplayBlock
 }
 
 // blockSelfAligned reports whether justify-self moves a block-level box in

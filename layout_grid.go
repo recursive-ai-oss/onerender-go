@@ -860,6 +860,11 @@ func alignShift(al Alignment, free float64, startIsEnd, selfRTL, inline bool) fl
 		}
 	}
 	if al.Safe && free < 0 {
+		// An overflowing box falls back to start alignment (CSS Box Alignment
+		// 3 section 4.4), which is the far edge when the axis runs backwards.
+		if startIsEnd {
+			return free
+		}
 		return 0
 	}
 	return v
