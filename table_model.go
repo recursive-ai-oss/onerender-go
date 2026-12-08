@@ -683,6 +683,7 @@ func (c *layoutCtx) resolveCollapsedBorders(m *tblModel) bool {
 			}
 		}
 		cb.half = ov
+		cb.mode = ts.WritingMode
 		cl.box.collB = cb
 		if cl.box.bordOv == nil || *cl.box.bordOv != ov {
 			o := ov
@@ -724,6 +725,25 @@ func (m *tblModel) sortedSpanning() []int {
 	return idx
 }
 
+// physical returns the borders with each side named by the page edge it lies
+// on: a table in a vertical writing mode resolves its borders in its own
+// frame, whose top, right, bottom and left are other edges of the page
+// (CSS Writing Modes 4 section 6.2).
+func (cb *collBorders) physical() *collBorders {
+	if !cb.mode.Vertical() {
+		return cb
+	}
+	p := *cb
+	le := &logicalEdge[cb.mode.flow()]
+	for i := range le {
+		j := le[i]
+		p.style[j], p.color[j], p.half[j], p.outer[j] = cb.style[i], cb.color[i], cb.half[i], cb.outer[i]
+	}
+	// The empty rows below a cell run down the page only in a horizontal table.
+	p.gapBelow = 0
+	return &p
+}
+
 // collBorders is what painting a cell of a collapsing table needs of the
 // borders that won along its sides (CSS 2.2 section 17.6.2): the style and
 // colour of each, half its width (the part inside the cell), and whether the
@@ -734,6 +754,9 @@ type collBorders struct {
 	color [4]Color
 	half  [4]float64
 	outer [4]bool
+	// mode is the writing mode of the table, whose frame the sides above are
+	// named in: top, right, bottom and left of the frame, not of the page.
+	mode WritingMode
 	// gapBelow is the height of the empty rows between this cell and the next
 	// row that has cells. Browsers paint the bottom border across them (CSS 2.2
 	// section 17.6.2 leaves an empty row's borders open; observed in browsers).

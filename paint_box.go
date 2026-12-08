@@ -98,9 +98,10 @@ func (q *painter) geomOf(f *Fragment, x, y float64) boxGeom {
 	case f.Box.collB != nil:
 		// A cell of a collapsing table paints the inner half of the border
 		// that won along each side (CSS 2.2 section 17.6.2).
+		cb := f.Box.collB.physical()
 		for i := 0; i < 4; i++ {
 			g.bw[i] = 0
-			if cb := f.Box.collB; cb.style[i] != BorderNone && cb.style[i] != BorderHidden {
+			if cb.style[i] != BorderNone && cb.style[i] != BorderHidden {
 				g.bw[i] = math.Max(math.Floor(float64(cb.half[i]*q.dpr)+0.5), 0) / q.dpr
 			}
 		}
@@ -873,6 +874,7 @@ func (q *painter) paintReplaced(op *paintOp) {
 // from the other side, and a border of one device pixel stays one pixel
 // wide instead of growing to two.
 func (q *painter) paintCollapsedBorder(node NodeID, g *boxGeom, cb *collBorders) {
+	cb = cb.physical()
 	var in [4]BorderSide
 	var hv [4]float64
 	var anyIn bool
