@@ -118,7 +118,7 @@ func eqStyle(a, b *Style) bool {
 	if a.Color != b.Color || a.TextFill != b.TextFill || a.HasTextFill != b.HasTextFill {
 		return false
 	}
-	if a.BackgroundColor != b.BackgroundColor {
+	if a.BackgroundColor != b.BackgroundColor || a.firstLineBG != b.firstLineBG {
 		return false
 	}
 	if len(a.FontFamily) != len(b.FontFamily) {
@@ -195,7 +195,7 @@ func eqStyle(a, b *Style) bool {
 	if a.HangingPunctuation != b.HangingPunctuation {
 		return false
 	}
-	if a.TextBoxTrim != b.TextBoxTrim {
+	if a.TextBoxTrim != b.TextBoxTrim || a.MarginTrim != b.MarginTrim {
 		return false
 	}
 	if a.TextBoxEdge != b.TextBoxEdge {

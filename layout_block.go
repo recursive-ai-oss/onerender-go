@@ -261,9 +261,21 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 	bfcRoot := isBFCRoot(b, isRoot) || in.forceNewBFC
 	e := resolveEdges(st, in.pctE())
 	c.tableCellEdges(b, &e)
+	if in.mtrim&sideTop != 0 {
+		e.mt = 0
+	}
+	if in.mtrim&sideBottom != 0 {
+		e.mb = 0
+	}
+	if in.mtrim&sideLeft != 0 {
+		e.ml = 0
+	}
+	if in.mtrim&sideRight != 0 {
+		e.mr = 0
+	}
 	qfill, quirkFill := c.quirksFill(b, &e, in)
 
-	key := cacheKey{cbW: in.cbW, cbH: in.cbH, cbHDef: in.cbHDef, fixedW: in.fixedW, fixedH: in.fixedH, hasFixedW: in.hasFixedW, hasFixedH: in.hasFixedH, shrink: in.shrink, indef: in.cbWIndef, strut: in.strut, dir: in.dir, pctW: in.pct(), pctE: in.pctE(), bars: bars, autoH: in.autoH, first: in.first, trim: in.trim, sub: c.subSig(b), wa: parentWebkit(b), hg: c.hintGen, qfill: qfill}
+	key := cacheKey{cbW: in.cbW, cbH: in.cbH, cbHDef: in.cbHDef, fixedW: in.fixedW, fixedH: in.fixedH, hasFixedW: in.hasFixedW, hasFixedH: in.hasFixedH, shrink: in.shrink, indef: in.cbWIndef, strut: in.strut, dir: in.dir, pctW: in.pct(), pctE: in.pctE(), bars: bars, autoH: in.autoH, first: in.first, trim: in.trim, mtrim: in.mtrim, sub: c.subSig(b), wa: parentWebkit(b), hg: c.hintGen, qfill: qfill}
 	if in.hasPrevLine {
 		key.hasPrev, key.prevRel = true, in.y-in.prevLine
 	}
@@ -540,6 +552,14 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 	if !byKnown {
 		strut = s0
 	}
+	strutInit := strut
+	// margin-trim: the box's own value trims its first and last in-flow
+	// children whatever lies between; one passed down from an ancestor
+	// reaches only the children whose margins collapse with this box's own
+	// (CSS Box 4 section 3.3.1).
+	ownTrim := st.MarginTrim.sides(st)
+	trimTop := ownTrim&sideTop != 0 || in.mtrim&sideTop != 0 && topAdjoin
+	trimBottom := ownTrim&sideBottom != 0 || in.mtrim&sideBottom != 0 && !bfcRoot && e.bb == 0 && e.pb == 0
 
 	hSpec, hDef := c.heightSpec(b, &e, &in)
 	if !hDef && st.Contain&ContainSize != 0 && b.Kind != BoxReplaced && !isTableBox(b) {
@@ -897,7 +917,8 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 		firstGiven := blockFirst == (firstStyles{})
 		fin := floatIn{bfc: cbfc, cbL: cx0, cbR: cx0 + contentW, cbW: contentW, dir: childDir, cbH: childCBH, cbHDef: childCBHDef}
 		firstFlow, lastFlow := -1, -1
-		if lineTrim != 0 {
+		tailFrom, beforeTail := len(b.Children), -1
+		if lineTrim != 0 || trimTop || trimBottom {
 			for k, ch := range b.Children {
 				if ch.Style.Display != DisplayNone && ch != legend && !ch.OutOfFlow && !blankBlock(ch, 0) {
 					if firstFlow < 0 {
@@ -905,6 +926,22 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 					}
 					lastFlow = k
 				}
+			}
+		}
+		if trimBottom && lastFlow >= 0 {
+			// The last children that collapse through themselves share their
+			// margins with the last box that has a height, and all go.
+			tailFrom = lastFlow + 1
+			for k := lastFlow; k >= 0; k-- {
+				ch := b.Children[k]
+				if ch.Style.Display == DisplayNone || ch == legend || ch.OutOfFlow || blankBlock(ch, 0) {
+					continue
+				}
+				if !c.collapsesThrough(ch) {
+					beforeTail = k
+					break
+				}
+				tailFrom = k
 			}
 		}
 		breaksAfter := false
@@ -990,6 +1027,17 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 			if !firstGiven {
 				cin.first, firstGiven = blockFirst, true
 			}
+			// Children before the first one that has a height collapse their
+			// margins with it, so they lose theirs too.
+			if trimTop && !hasContent && ci >= firstFlow {
+				cin.mtrim |= sideTop
+			}
+			if trimBottom && (ci == lastFlow || ci == beforeTail) {
+				cin.mtrim |= sideBottom
+			}
+			if trimBottom && ci >= tailFrom {
+				cin.mtrim |= sideTop | sideBottom
+			}
 			if lineTrim != 0 {
 				if ci == firstFlow {
 					cin.trim |= lineTrim & TextBoxTrimStart
@@ -1058,6 +1106,9 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 			c.p.fpool.addKid(boxFrag, out.frag)
 			if out.through {
 				strut = out.endStrut
+				if trimTop && !hasContent && ci >= firstFlow {
+					strut = strutInit
+				}
 				continue
 			}
 			if !byKnown {
@@ -1089,6 +1140,16 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 				lastBase = out.topY - originY + fb.lastBase
 			}
 			_ = sa
+		}
+	}
+	if trimBottom {
+		// What collapsed with the last child's bottom margin goes with it;
+		// the margins that were open above all content stay (they belong to
+		// the box itself).
+		if hasContent {
+			strut = marginStrut{}
+		} else {
+			strut = strutInit
 		}
 	}
 	if trick > 0 && hasContent {
@@ -1134,6 +1195,13 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 				}
 				boxFrag.clampY = pt.y - originY
 				boxFrag.clampSet = true
+				if ln := pt.line; ln != nil && lineTrim&TextBoxTrimEnd != 0 {
+					// The clamped line is the last one, so it is where the end of
+					// the block is trimmed (CSS Inline 3 section 6.1).
+					if d, ok := st.TextBoxEdge.under(c.metricsFor(st)); ok {
+						cursor -= ln.H - ln.baseline - d
+					}
+				}
 			}
 		}
 	}
@@ -1905,6 +1973,12 @@ func (c *layoutCtx) relCBH(f *Fragment) float64 {
 func (c *layoutCtx) avoidFloats(ch *Box, in flowIn) flowIn {
 	st := ch.Style
 	e := resolveEdges(st, in.cbW)
+	if in.mtrim&sideTop != 0 {
+		e.mt = 0
+	}
+	if in.mtrim&sideBottom != 0 {
+		e.mb = 0
+	}
 	y := in.y + in.strut.add(e.mt).sum()
 	if st.Clear != ClearNone {
 		// A box that clears floats sits below them, so only the floats it
@@ -2242,6 +2316,12 @@ func (c *layoutCtx) layoutFloat(b *Box, in floatIn) *Fragment {
 func (c *layoutCtx) layoutReplacedBlock(b *Box, in flowIn) blockOut {
 	st := b.Style
 	e := resolveEdges(st, in.cbW)
+	if in.mtrim&sideTop != 0 {
+		e.mt = 0
+	}
+	if in.mtrim&sideBottom != 0 {
+		e.mb = 0
+	}
 	cw, ch := c.replacedSize(b, &e, in.cbW, in.cbH, in.cbHDef)
 	if in.cbCell && !in.cbHDef && st.Height.HasPercent() {
 		// Sized as auto for now; the cell lays out again at its final height
@@ -2600,4 +2680,42 @@ func holdsAtomicInline(f *Fragment) bool {
 		}
 	}
 	return false
+}
+
+// collapsesThrough reports whether a block's own margins and those of its
+// descendants all collapse through it: no border, padding, height or inline
+// content, and no box that makes a formatting context (CSS 2.2 section 8.3.1).
+// The walk is bounded in depth; a deeper tree counts as not collapsing.
+func (c *layoutCtx) collapsesThrough(b *Box) bool {
+	var stack [32]*Box
+	n := 1
+	stack[0] = b
+	for n > 0 {
+		n--
+		x := stack[n]
+		st := x.Style
+		if x.Kind == BoxReplaced || st.Display != DisplayBlock || isBFCRoot(x, false) || st.Clear != ClearNone {
+			return false
+		}
+		if e := resolveEdges(st, 0); e.bt != 0 || e.pt != 0 || e.bb != 0 || e.pb != 0 {
+			return false
+		}
+		if st.Height.Kind != LengthAuto && !(st.Height.Kind == LengthPx && st.Height.Px == 0) {
+			return false
+		}
+		if st.MinHeight.Kind != LengthAuto && !(st.MinHeight.Kind == LengthPx && st.MinHeight.Px == 0) {
+			return false
+		}
+		for _, ch := range x.Children {
+			if ch.Style.Display == DisplayNone || ch.OutOfFlow || blankBlock(ch, 0) {
+				continue
+			}
+			if isInlineLevelBox(ch) || n >= len(stack) {
+				return false
+			}
+			stack[n] = ch
+			n++
+		}
+	}
+	return true
 }

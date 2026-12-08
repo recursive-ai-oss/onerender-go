@@ -511,3 +511,41 @@ func (f *Fragment) runSource(r *GlyphRun) (string, int) {
 	}
 	return f.Text[lo:hi], lo
 }
+
+// paintLineBG paints the background of ::first-line behind the content of a
+// first line: the span from the first to the last piece of text or inline box
+// on it, at the height of their content areas (CSS Pseudo-Elements 4 section
+// 3.1: the pseudo-element acts as an inline box wrapped around the line).
+func (q *painter) paintLineBG(op *paintOp) {
+	var u Rect
+	found := false
+	for _, k := range op.f.Children {
+		if k.Kind != FragText && k.Kind != FragInline {
+			continue
+		}
+		r := Rect{X: op.x + k.X, Y: op.y + op.f.firstTop, W: k.W, H: op.f.firstH}
+		if !found {
+			u, found = r, true
+			continue
+		}
+		x0, y0 := math.Min(u.X, r.X), math.Min(u.Y, r.Y)
+		x1, y1 := math.Max(u.X+u.W, r.X+r.W), math.Max(u.Y+u.H, r.Y+r.H)
+		u = Rect{X: x0, Y: y0, W: x1 - x0, H: y1 - y0}
+	}
+	if !found {
+		return
+	}
+	// An anonymous block made around inline content before a block-in-inline
+	// has no element: the background belongs to the nearest one above it.
+	node := NoNode
+	for b := op.f.Box; b != nil; b = b.Parent {
+		if b.Node != NoNode {
+			node = b.Node
+			break
+		}
+	}
+	if node == NoNode {
+		return
+	}
+	q.fillBox(node, partBackground, 1, q.snapRect(u.X, u.Y, u.W, u.H), Radii{}, SolidPaint(op.f.firstBG))
+}

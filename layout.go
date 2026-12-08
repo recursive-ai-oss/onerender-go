@@ -51,6 +51,9 @@ type flowIn struct {
 	// trim says which sides of this box's first and last formatted lines an
 	// ancestor's text-box-trim reaches (CSS Inline 3 section 6.1).
 	trim TextBoxTrim
+	// mtrim says which of the box's top and bottom margins an ancestor's
+	// margin-trim discards (sideTop and sideBottom; CSS Box 4 section 3.3).
+	mtrim uint8
 	// prevLine is where the last line before this box ends, when the block
 	// above ends with one and nothing but empty space lies between.
 	prevLine    float64
@@ -140,6 +143,7 @@ type cacheKey struct {
 	wa    WebkitAlign
 	first firstStyles
 	trim  TextBoxTrim
+	mtrim uint8
 	// prevRel is the distance from the box's start to the end of the line
 	// above it (see flowIn.prevLine).
 	hasPrev bool

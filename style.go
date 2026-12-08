@@ -479,6 +479,9 @@ type Style struct {
 	TextFill        Color
 	HasTextFill     bool
 	BackgroundColor Color
+	// firstLineBG is the background of the ::first-line pseudo-element on a
+	// style made for text on the first line; transparent elsewhere.
+	firstLineBG Color
 
 	// Font properties. FontFamily lists family names with generic keywords
 	// lower-cased, quotes removed.
@@ -531,6 +534,8 @@ type Style struct {
 	// text-box-edge (inherited).
 	TextBoxTrim TextBoxTrim
 	TextBoxEdge TextBoxEdge
+	// MarginTrim is margin-trim (not inherited).
+	MarginTrim MarginTrim
 	// LineClamp is max-lines: the number of lines a line-clamp container
 	// shows before the rest is cut off (0 when max-lines names none).
 	// LineClampAuto is the auto part of max-lines, which clamps where the

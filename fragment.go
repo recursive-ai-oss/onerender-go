@@ -59,10 +59,16 @@ type Fragment struct {
 	hasTextColor bool
 	// lineSt is the style an inline box has on the first line when the
 	// ::first-line style changed what its paint reads; nil otherwise.
-	lineSt    *Style
-	clampLine *Fragment
-	clampY    float64
-	clampText string
+	lineSt *Style
+	// firstBG is the ::first-line background of a first line box; transparent
+	// for any other fragment.
+	firstBG Color
+	// firstTop and firstH place that background vertically: the content area
+	// of the ::first-line font, from the line's top.
+	firstTop, firstH float64
+	clampLine        *Fragment
+	clampY           float64
+	clampText        string
 	// clampSet marks a container that is cut at clampY even when no line ends
 	// there.
 	clampSet bool

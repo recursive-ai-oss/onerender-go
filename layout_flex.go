@@ -730,24 +730,37 @@ func (fx *flexRun) minFor(it *flexItem, v float64) float64 {
 
 // breakLines collects items into flex lines (section 9.3).
 func (fx *flexRun) breakLines(items []*flexItem, limit float64) []*flexLine {
+	lines := fx.breakLines0(items, limit)
+	fx.trimLines(lines)
+	return lines
+}
+
+func (fx *flexRun) breakLines0(items []*flexItem, limit float64) []*flexLine {
 	if len(items) == 0 {
 		return nil
 	}
 	if fx.st.Flex.Wrap == FlexWrapNowrap {
 		return []*flexLine{{items: items}}
 	}
+	ms, me, _, _ := flexTrimSides(fx.st, fx.ax)
 	var lines []*flexLine
 	cur := &flexLine{}
 	sum := 0.0
 	for _, it := range items {
 		w := it.hypo + it.outerExtraMain()
-		if len(cur.items) > 0 && sum+fx.gapM+w > limit+1e-9 {
+		// The margin that ends the line is trimmed, so the item fits when
+		// it would be the last one; the start margin of a line's first item
+		// is trimmed too (CSS Box 4 section 3.3).
+		fit := w - it.mainSideMargin(me)
+		if len(cur.items) > 0 && sum+fx.gapM+fit > limit+1e-9 {
 			lines = append(lines, cur)
 			cur = &flexLine{}
 			sum = 0
 		}
 		if len(cur.items) > 0 {
 			sum += fx.gapM
+		} else {
+			w -= it.mainSideMargin(ms)
 		}
 		sum += w
 		cur.items = append(cur.items, it)
@@ -1515,18 +1528,37 @@ func (c *layoutCtx) flexIntrinsic(b *Box) (min, max float64) {
 		return c.flexColumnWrapIntrinsic(b, items)
 	}
 	n := 0
-	for _, it := range items {
+	ms, me, cs, ce := flexTrimSides(st, ax)
+	for ii, it := range items {
 		cmin, cmax := c.contribution(it.box)
+		// Margins trimmed at the container's edges do not add to its width.
+		var tm float64
+		if ms|me|cs|ce != 0 {
+			ie := edgeSetNoPercent(it.st)
+			it.e = ie
+			if ax.row != st.WritingMode.Vertical() {
+				if ii == 0 {
+					tm += it.mainSideMargin(ms)
+				}
+				if ii == len(items)-1 {
+					tm += it.mainSideMargin(me)
+				}
+			} else {
+				tm += it.mainSideMargin(cs) + it.mainSideMargin(ce)
+			}
+		}
 		if ax.row {
 			cmin, cmax = c.flexClampContribution(it, cmin, cmax)
+			cmax -= tm
 			if wrap {
 				min = math.Max(min, cmin)
 			} else {
-				min += cmin
+				min += cmin - tm
 			}
 			max += cmax
 			n++
 		} else {
+			cmin, cmax = cmin-tm, cmax-tm
 			min = math.Max(min, cmin)
 			max = math.Max(max, cmax)
 		}
@@ -1556,7 +1588,8 @@ func (c *layoutCtx) flexColumnWrapIntrinsic(b *Box, items []*flexItem) (min, max
 	}
 	bfc := &bfcState{}
 	lineH, lineW, lineMin := 0.0, 0.0, 0.0
-	lines := 0
+	lines, lineN := 0, 0
+	ms, me, _, _ := flexTrimSides(st, c.flexAxesOf(st))
 	flush := func() {
 		if lines > 0 {
 			max += colGap
@@ -1564,7 +1597,7 @@ func (c *layoutCtx) flexColumnWrapIntrinsic(b *Box, items []*flexItem) (min, max
 		max += lineW
 		min = math.Max(min, lineMin)
 		lines++
-		lineH, lineW, lineMin = 0, 0, 0
+		lineH, lineW, lineMin, lineN = 0, 0, 0, 0
 	}
 	count := 0
 	for _, it := range items {
@@ -1583,14 +1616,21 @@ func (c *layoutCtx) flexColumnWrapIntrinsic(b *Box, items []*flexItem) (min, max
 		if w, ok := c.flexGrownRatioWidth(it, &ie, h, limit, len(items) == 1); ok {
 			cmin, cmax = w+ie.ml+ie.mr, w+ie.ml+ie.mr
 		}
+		it.e = ie
 		h += ie.mt + ie.mb
-		if count > 0 && lineH+rowGap+h > limit+1e-9 {
+		// A margin that ends a column is trimmed, so the item fits when it
+		// would be the last in it; the first item loses its start margin.
+		if count > 0 && lineH+rowGap+h-it.mainSideMargin(me) > limit+1e-9 {
 			flush()
+		}
+		if lineN == 0 {
+			h -= it.mainSideMargin(ms)
 		}
 		if count > 0 && lineH > 0 {
 			lineH += rowGap
 		}
 		count = 1
+		lineN++
 		lineH += h
 		lineW = math.Max(lineW, cmax)
 		lineMin = math.Max(lineMin, cmin)
@@ -1705,4 +1745,103 @@ func (c *layoutCtx) fieldsetLegend(b *Box) *Box {
 		return renderedLegend(b, c.p.tree)
 	}
 	return nil
+}
+
+// flexTrimSides returns the physical edges (sideTop and so on) of the
+// container that margin-trim reaches, as the ones on the main-start,
+// main-end, cross-start and cross-end sides of its flex axes; zero for a side
+// that is not trimmed.
+func flexTrimSides(st *Style, ax flexAxes) (ms, me, cs, ce uint8) {
+	t := st.MarginTrim.sides(st)
+	if t == 0 {
+		return
+	}
+	pair := func(a, b uint8, rev bool) (uint8, uint8) {
+		if rev {
+			return b, a
+		}
+		return a, b
+	}
+	horizMain := ax.row != st.WritingMode.Vertical()
+	if horizMain {
+		ms, me = pair(sideLeft, sideRight, ax.mainRev)
+		cs, ce = pair(sideTop, sideBottom, ax.crossRev)
+	} else {
+		ms, me = pair(sideTop, sideBottom, ax.mainRev)
+		cs, ce = pair(sideLeft, sideRight, ax.crossRev)
+	}
+	return ms & t, me & t, cs & t, ce & t
+}
+
+// sideMargin returns the item's margin on a physical side, zero for none.
+func (it *flexItem) sideMargin(side uint8) float64 {
+	switch side {
+	case sideTop:
+		return it.e.mt
+	case sideRight:
+		return it.e.mr
+	case sideBottom:
+		return it.e.mb
+	case sideLeft:
+		return it.e.ml
+	}
+	return 0
+}
+
+// mainSideMargin is sideMargin for a side on the main axis.
+func (it *flexItem) mainSideMargin(side uint8) float64 {
+	if side == 0 {
+		return 0
+	}
+	return flexFinite(it.sideMargin(side))
+}
+
+// trimMargin discards the item's margin on a physical side; an auto margin
+// stays, as it takes free space rather than being a margin to discard.
+func (it *flexItem) trimMargin(side uint8) bool {
+	switch {
+	case side == sideTop && !it.e.mtAuto && it.e.mt != 0:
+		it.e.mt = 0
+	case side == sideRight && !it.e.mrAuto && it.e.mr != 0:
+		it.e.mr = 0
+	case side == sideBottom && !it.e.mbAuto && it.e.mb != 0:
+		it.e.mb = 0
+	case side == sideLeft && !it.e.mlAuto && it.e.ml != 0:
+		it.e.ml = 0
+	default:
+		return false
+	}
+	return true
+}
+
+// trimLines applies margin-trim to the items that touch the container's
+// edges: the first and last item of every line on the main axis, and every
+// item of the first and last line on the cross axis (CSS Box 4 section 3.3).
+func (fx *flexRun) trimLines(lines []*flexLine) {
+	ms, me, cs, ce := flexTrimSides(fx.st, fx.ax)
+	if ms|me|cs|ce == 0 {
+		return
+	}
+	for li, ln := range lines {
+		for ii, it := range ln.items {
+			changed := false
+			if ii == 0 {
+				changed = it.trimMargin(ms) || changed
+			}
+			if ii == len(ln.items)-1 {
+				changed = it.trimMargin(me) || changed
+			}
+			if li == 0 {
+				changed = it.trimMargin(cs) || changed
+			}
+			if li == len(lines)-1 {
+				changed = it.trimMargin(ce) || changed
+			}
+			if changed {
+				it.mMS, it.mME, it.aMS, it.aME = fx.ax.mainMargins(&it.e)
+				it.mCS, it.mCE, it.aCS, it.aCE = fx.ax.crossMargins(&it.e)
+				it.mMS, it.mME, it.mCS, it.mCE = flexFinite(it.mMS), flexFinite(it.mME), flexFinite(it.mCS), flexFinite(it.mCE)
+			}
+		}
+	}
 }
