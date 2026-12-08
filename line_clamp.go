@@ -304,11 +304,6 @@ func (c *layoutCtx) clampPoints(boxFrag *Fragment, self *Box, top0 float64, pts 
 	return pts
 }
 
-type clampChoice struct {
-	pt   clampPoint
-	last bool // the point is the last one: nothing follows, so nothing is cut
-}
-
 // chooseClamp picks the clamp point of a container with n lines to show
 // (0 for none) and, with auto, the last opportunity that keeps the content
 // within limit (CSS Overflow 4 section 5.2). The earlier of the two wins. ok
