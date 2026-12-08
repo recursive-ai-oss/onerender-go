@@ -253,6 +253,15 @@ func (q *painter) decorationsOf(b *Box) []decoRef {
 	return out
 }
 
+// decoFontSize is the font size that decoration offsets and thickness
+// follow for the text of box b.
+func decoFontSize(b *Box) float64 {
+	if b.decoSize > 0 {
+		return b.decoSize
+	}
+	return b.Style.FontSize
+}
+
 func (q *painter) paintDecoLines(owner NodeID, d decoRef, op *paintOp, base float64, met fontMetrics, over bool) {
 	s := d.spec
 	if owner == NoNode {
@@ -263,7 +272,7 @@ func (q *painter) paintDecoLines(owner NodeID, d decoRef, op *paintOp, base floa
 		// text-decoration-thickness: auto (CSS Text Decoration 3 section 2.2)
 		// is left to the UA; observed in browsers, it is a tenth of the font
 		// size cut to whole device pixels, and one pixel at least.
-		thick = math.Floor(op.f.Box.Style.FontSize/10*q.dpr) / q.dpr
+		thick = math.Floor(decoFontSize(op.f.Box)/10*q.dpr) / q.dpr
 	} else {
 		thick = math.Round(thick*q.dpr) / q.dpr
 	}
@@ -307,7 +316,7 @@ func (q *painter) paintDecoLines(owner NodeID, d decoRef, op *paintOp, base floa
 				line(1, math.Floor(base)+met.descent+thick/2)
 			} else {
 				// observed in browsers: the underline sits about size/14 below the baseline
-				line(1, math.Floor(base)+math.Round(op.f.Box.Style.FontSize/14))
+				line(1, math.Floor(base)+math.Round(decoFontSize(op.f.Box)/14))
 			}
 		}
 		if s.Lines&DecoOverline != 0 {

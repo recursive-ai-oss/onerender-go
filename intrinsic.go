@@ -307,6 +307,15 @@ func (c *layoutCtx) inlineIntrinsic(b *Box) (min, max float64) {
 			flushChunk()
 		}
 		w := a.w
+		if a.tabs {
+			// A tab advances to the next tab stop, counted from the line's
+			// start (CSS Text 3 section 4.2).
+			x := line
+			if firstLine && b.Style.TextIndent.IsLengthPercentage() && !b.Style.TextIndentHanging {
+				x += math.Max(b.Style.TextIndent.Resolve(0), 0)
+			}
+			w = c.tabbedWidth(pa, a, x)
+		}
 		if a.kind == aAtomic {
 			cmin, cmax := c.contribution(pa.items[a.item].box)
 			w = cmax
