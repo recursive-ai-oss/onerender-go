@@ -517,6 +517,9 @@ type Style struct {
 	// FontAlternates is font-variant-alternates as written (inherited); "" is
 	// normal. The names it uses resolve against the font's @font-feature-values.
 	FontAlternates string
+	// FontLangOverride is font-language-override (inherited): the OpenType
+	// language system tag as written; "" is normal.
+	FontLangOverride string
 	// Emph is text-emphasis and its longhands (all inherited).
 	Emph EmphasisSpec
 	// MathDepth and MathCompact are math-depth and math-style (both inherited).
@@ -797,7 +800,7 @@ func (s *Style) InheritFrom(p *Style) {
 	s.FontOpticalNone, s.FontVariations, s.FontFeatures = p.FontOpticalNone, p.FontVariations, p.FontFeatures
 	s.FontSizeAdjust = p.FontSizeAdjust
 	s.FontCaps, s.FontNoSynthSmallCaps = p.FontCaps, p.FontNoSynthSmallCaps
-	s.FontPalette, s.FontAlternates = p.FontPalette, p.FontAlternates
+	s.FontPalette, s.FontAlternates, s.FontLangOverride = p.FontPalette, p.FontAlternates, p.FontLangOverride
 	s.TextSpacingTrim = p.TextSpacingTrim
 	s.HangingPunctuation = p.HangingPunctuation
 	s.Emph = p.Emph

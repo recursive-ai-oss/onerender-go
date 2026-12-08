@@ -48,6 +48,13 @@ type FontFace struct {
 	// inst is the variation instance a run draws its outlines with; nil for
 	// the font file's default design.
 	inst onefont.Font
+	// fileBold says the font file itself is bold: a request for bold never
+	// emboldens it again, whatever the @font-face rule declares.
+	fileBold bool
+	// autoWeight says the weight range comes from the font's wght axis (an
+	// @font-face rule without a font-weight, or auto): a request beyond the
+	// range is clamped, never synthesised.
+	autoWeight bool
 
 	key    uint64 // FaceKey, computed on first use
 	keySet bool
@@ -245,6 +252,7 @@ func newFontFace(face *onefont.Face, o FaceOptions) *FontFace {
 		}
 	}
 	ff.wMin, ff.wMax = w, w
+	ff.fileBold = m.IsBold || m.Weight >= 600
 	s := o.Stretch
 	if s <= 0 {
 		s = widthClassPercent(m.Width)

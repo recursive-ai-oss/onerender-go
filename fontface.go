@@ -321,7 +321,7 @@ func (d *docFace) load(s *fontSet) *FontFace {
 			switch ax.Tag.String() {
 			case "wght":
 				if !d.wSet {
-					ff.wMin, ff.wMax = float64(ax.Min), float64(ax.Max)
+					ff.wMin, ff.wMax, ff.autoWeight = float64(ax.Min), float64(ax.Max), true
 				}
 			case "wdth":
 				if !d.sSet {

@@ -17,6 +17,8 @@ import (
 type textState struct {
 	runs  []onefont.FontRun
 	carry string // the script before the text being shaped (see shapeSpan)
+	// lang is the language the text being shaped is set in (see shapeLanguage).
+	lang string
 	// joinBefore and joinAfter ask for a joiner at the start or end of the
 	// text being shaped, so that a cursive letter joins the one in the
 	// neighbouring element (see shapeItems).
@@ -710,6 +712,7 @@ func (c *layoutCtx) shapePieces(ps []byte, s, e int, st *Style, levels []onefont
 	}
 	caps := c.syntheticCaps(chain, st)
 	c.ts.carry = scriptBefore(ps, s)
+	c.ts.lang = shapeLanguage(st)
 	firstOut := len(out)
 	size := st.FontSize
 	if size <= 0 {
@@ -882,6 +885,16 @@ func (c *layoutCtx) shapeSpanRaw(out []*piece, chain *fontChain, ps []byte, x, y
 				// A preserved line break takes no room, wherever bidi puts it.
 				p.adv[i] = 0
 			}
+			if cl := int(p.cl[i]); cl >= 0 && cl+2 < len(ps) && ps[cl] == 0xE2 && ps[cl+1] == 0x80 && (ps[cl+2] == 0xA8 || ps[cl+2] == 0xA9) {
+				// The line and paragraph separators are not drawn as the glyphs a
+				// font may carry for them: they show as a space (observed in
+				// browsers; they are not segment breaks in HTML, CSS Text 3
+				// section 4.1.1).
+				if sg := face.Face.GlyphIndex(' '); sg != 0 {
+					p.glyphs[i] = uint16(sg)
+					p.adv[i] = float64(face.Face.Advance(sg)) * k
+				}
+			}
 			// Pair kerning and mark placement move a glyph without
 			// changing the pen (GPOS), so they travel beside the advances.
 			if g.OffsetX != 0 || g.OffsetY != 0 {
@@ -934,6 +947,7 @@ type shapeKey struct {
 	rtl   bool
 	fh    uint64
 	text  string
+	lang  string
 }
 
 type shapedRun struct {
@@ -1023,7 +1037,7 @@ func (c *layoutCtx) shapeChain(chain *fontChain, font int, ch *onefont.FallbackC
 			h = (h ^ uint64(f.Tag)) * 1099511628211
 			h = (h ^ uint64(f.Value)) * 1099511628211
 		}
-		key = shapeKey{chain: ch, font: font, rtl: rtl, fh: h, text: text}
+		key = shapeKey{chain: ch, font: font, rtl: rtl, fh: h, text: text, lang: ts.lang}
 		if e, ok := ts.memo[key]; ok && slices.Equal(e.feats, feats) {
 			for i := range e.runs {
 				r := &e.runs[i]
@@ -1037,6 +1051,9 @@ func (c *layoutCtx) shapeChain(chain *fontChain, font int, ch *onefont.FallbackC
 		dir = onefont.DirectionRTL
 	}
 	opts := []onefont.ShapeOption{onefont.WithDirection(dir)}
+	if ts.lang != "" {
+		opts = append(opts, onefont.WithLanguage(ts.lang))
+	}
 	if len(feats) > 0 {
 		opts = append(opts, onefont.WithFeatures(feats...))
 	}
@@ -1351,6 +1368,9 @@ func clusterOrder(cl []int32) int8 {
 func (c *layoutCtx) shapingStyle(a, b *Style) bool {
 	if a == b {
 		return true
+	}
+	if shapeLanguage(a) != shapeLanguage(b) {
+		return false
 	}
 	if a.FontSize != b.FontSize || a.LetterSpacing != b.LetterSpacing || a.WordSpacing != b.WordSpacing ||
 		a.TextSpacingTrim != b.TextSpacingTrim || a.TextAutospace != b.TextAutospace || a.TextOrientation != b.TextOrientation {
@@ -1821,6 +1841,11 @@ func scriptOf(r rune) string {
 			continue
 		}
 		if unicode.Is(t, r) {
+			if name == "Katakana" {
+				// Hiragana and Katakana share one OpenType script (kana), so
+				// kerning works across them.
+				return "Hiragana"
+			}
 			return name
 		}
 	}

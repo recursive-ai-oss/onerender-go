@@ -755,7 +755,7 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 		// A box holding nothing but several floats still keeps its margins
 		// from collapsing through it (observed in browsers).
 		onlyFloats := nLines == 0 && len(res.lines) > 1
-		if nLines > 0 && (res.height > 0 || nLines > 1 || res.edges) || onlyFloats {
+		if nLines > 0 && (res.height > 0 || nLines > 1 || res.edges || res.text) || onlyFloats {
 			hasContent = true
 			endY, endKind = cursor, endLine
 			if res.hasBase {

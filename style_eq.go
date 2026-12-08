@@ -165,7 +165,7 @@ func eqStyle(a, b *Style) bool {
 	if a.FontSizeAdjust != b.FontSizeAdjust {
 		return false
 	}
-	if a.FontPalette != b.FontPalette || a.FontAlternates != b.FontAlternates {
+	if a.FontPalette != b.FontPalette || a.FontAlternates != b.FontAlternates || a.FontLangOverride != b.FontLangOverride {
 		return false
 	}
 	if a.FontCaps != b.FontCaps {

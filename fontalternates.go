@@ -109,7 +109,7 @@ func (fs *fontSet) addFeatureValues(r onehtml.Rule, env css.Environment, lo laye
 			if len(fs.ffv) >= 4096 {
 				return true
 			}
-			k := ffvKey(f, kind, d.Name)
+			k := ffvKey(f, kind, cssUnescape(d.Name))
 			if old, have := fs.ffv[k]; have && old.rank > rank {
 				continue
 			}
@@ -142,7 +142,7 @@ func (fs *fontSet) alternateFeatures(value, family string) []FontFeature {
 		}
 		var names []string
 		for _, a := range strings.Split(args, ",") {
-			names = append(names, trimSpace(a))
+			names = append(names, cssUnescape(trimSpace(a)))
 		}
 		lookup := func(kind, n string) []int {
 			if fs == nil {

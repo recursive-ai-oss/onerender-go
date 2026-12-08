@@ -799,7 +799,7 @@ func (ff *FontFace) synthesis(st *Style) (bold bool, slant float64) {
 	if ff == nil {
 		return false, 0
 	}
-	if !st.FontNoSynthWeight && st.FontWeight >= 600 && ff.wMax < 600 {
+	if !st.FontNoSynthWeight && st.FontWeight >= 600 && ff.wMax < 600 && !ff.fileBold && !ff.autoWeight {
 		bold = true
 	}
 	if !st.FontNoSynthStyle && ff.style == FontStyleNormal {
