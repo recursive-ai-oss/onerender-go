@@ -318,7 +318,7 @@ func (c *layoutCtx) placeAbsAt(pd pendingPos, cbFrag *Fragment, cb Rect, cbDir D
 	case !rAuto:
 		x = cb.X + cbW - rv - e.mr - f.W
 	case pd.sx.set:
-		x = staticX + pd.sx.offset(f.W+e.ml+e.mr) + e.ml
+		x = staticX + pd.sx.offsetIn(f.W+e.ml+e.mr, staticX, cb.X, cb.X+cbW) + e.ml
 	case pd.grid != nil && gridRect.W >= 0 && pd.holder != nil && (!pd.grid.flow || pd.grid.sx.activeStatic()):
 		free := gridRect.W - f.W - e.ml - e.mr
 		startIsEnd, selfIsEnd := rtl, selfStartIsEnd(c.frame, st, gCol)
@@ -362,7 +362,7 @@ func (c *layoutCtx) placeAbsAt(pd pendingPos, cbFrag *Fragment, cb Rect, cbDir D
 	case !bAuto:
 		y = cb.Y + cbH - bv - e.mb - totalH
 	case pd.sy.set:
-		y = staticY + pd.sy.offset(totalH+e.mt+e.mb) + e.mt
+		y = staticY + pd.sy.offsetIn(totalH+e.mt+e.mb, staticY, cb.Y, cb.Y+cbH) + e.mt
 	case pd.grid != nil && pd.holder != nil && (!pd.grid.flow || pd.grid.sy.activeStatic()):
 		free := gridRect.H - totalH - e.mt - e.mb
 		if pd.grid.flow && !hasPhys {

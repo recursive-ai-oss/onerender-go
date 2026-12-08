@@ -67,6 +67,7 @@ type flexItem struct {
 	self                   Alignment
 	stretch                bool
 	frag                   *Fragment
+	mainIndef              bool    // the flexed main size is not definite for percentages (section 9.8)
 	posMain, posCross      float64 // flex-start offsets of the outer margin box
 	minLazy                bool    // minM is not measured yet
 	minCrossW              float64 // the cross size to measure it at
@@ -414,6 +415,17 @@ func (fx *flexRun) stretchedCross(it *flexItem) (float64, bool) {
 	return h, true
 }
 
+// mainContentWidth returns the content size of an item in a row container.
+// For a box of the other writing mode that is its block size, which its
+// specified width must not decide.
+func (fx *flexRun) mainContentWidth(it *flexItem) (mn, mx float64) {
+	if fx.c.isIsland(it.box) && !sameAxes(fx.c.frame, it.st.WritingMode) {
+		w := fx.c.islandContentWidth(it.box)
+		return w, w
+	}
+	return fx.c.intrinsicBox(it.box)
+}
+
 func (fx *flexRun) widthFromHeight(it *flexItem, h float64) float64 {
 	r := it.ratio
 	if r <= 0 {
@@ -531,6 +543,7 @@ func (fx *flexRun) itemIn(fixedW, fixedH float64, hasW, hasH, autoH bool) flowIn
 // fragment.
 func (fx *flexRun) layoutItem(it *flexItem, fixedW, fixedH float64, hasW, hasH, autoH bool) *Fragment {
 	in := fx.itemIn(fixedW, fixedH, hasW, hasH, autoH)
+	in.fixedHIndef = hasH && !fx.ax.row && it.mainIndef
 	if it.replaced {
 		out := fx.c.layoutReplacedBlock(it.box, in)
 		return out.frag
@@ -579,7 +592,7 @@ func (fx *flexRun) baseSize(it *flexItem) {
 			if it.ratio > 0 && it.okC {
 				return fx.widthFromHeight(it, it.specC)
 			}
-			_, mx := c.intrinsicBox(it.box)
+			_, mx := fx.mainContentWidth(it)
 			return mx
 		}
 		if it.ratio > 0 && (it.okC || it.stretch) {
@@ -589,6 +602,13 @@ func (fx *flexRun) baseSize(it *flexItem) {
 		return fx.contentHeight(it, crossW)
 	}
 	fl := &st.Flex
+	// In a column container of indefinite height an item sized by its content
+	// has no definite height, though the flexed result is a number (section
+	// 9.8); a percentage in the basis then counts as content as well.
+	// A size that follows from the ratio and a definite cross size is definite
+	// (section 9.8, CSS Sizing 4 section 5.1).
+	fromRatio := it.ratio > 0 && (it.okC || it.stretch)
+	it.mainIndef = !fx.ax.row && !fx.mainDef && !fromRatio && (fl.BasisContent || fl.Basis.HasPercent() || fl.Basis.Kind == LengthAuto && !it.okM)
 	var base float64
 	switch {
 	case fl.BasisContent:
@@ -653,7 +673,7 @@ func (fx *flexRun) baseSize(it *flexItem) {
 					// Only a replaced item gets a transferred size
 					// suggestion; the content size suggestion of the others
 					// already counts the ratio (CSS Flexbox 1 section 4.5).
-					suggest, _ = c.intrinsicBox(it.box)
+					suggest, _ = fx.mainContentWidth(it)
 				}
 			} else if it.ratio > 0 && (it.okC || it.stretch) {
 				// The cross size is definite, so the ratio transfers it
@@ -935,27 +955,33 @@ func (fx *flexRun) sizeLines(lines []*flexLine) {
 		minC, maxC = fx.in.minH, fx.in.maxH
 	}
 	for _, ln := range lines {
-		var maxOuter, maxAsc, maxDesc float64
-		haveBase := false
+		var maxOuter float64
+		// The first-baseline and the last-baseline items each share a
+		// baseline of their own (CSS Box Alignment 3 section 9.3).
+		var maxAsc, maxDesc [2]float64
+		var haveBase [2]bool
 		for _, it := range ln.items {
 			outer := it.crossHypo + it.mCS + it.mCE
 			if fx.baselineAligned(it) {
 				asc, desc := fx.baselineMetrics(it)
-				if asc+it.mCS > maxAsc {
-					maxAsc = asc + it.mCS
+				g := baselineGroup(it)
+				if asc+it.mCS > maxAsc[g] {
+					maxAsc[g] = asc + it.mCS
 				}
-				if desc+it.mCE > maxDesc {
-					maxDesc = desc + it.mCE
+				if desc+it.mCE > maxDesc[g] {
+					maxDesc[g] = desc + it.mCE
 				}
-				haveBase = true
+				haveBase[g] = true
 				continue
 			}
 			if outer > maxOuter {
 				maxOuter = outer
 			}
 		}
-		if haveBase && maxAsc+maxDesc > maxOuter {
-			maxOuter = maxAsc + maxDesc
+		for g := range maxAsc {
+			if haveBase[g] && maxAsc[g]+maxDesc[g] > maxOuter {
+				maxOuter = maxAsc[g] + maxDesc[g]
+			}
 		}
 		ln.cross = maxOuter
 	}
@@ -976,7 +1002,13 @@ func (fx *flexRun) sizeLines(lines []*flexLine) {
 		fx.crossSz = clampSize(sum, minC, maxC)
 	}
 	if len(lines) == 0 && !fx.crossDef {
-		fx.crossSz = clampSize(0, minC, maxC)
+		// An editable container with no items still has a line (HTML Standard
+		// section 6.8: an editing host "has a line if empty").
+		empty := 0.0
+		if fx.b.Node != NoNode && fx.c.isEditingHost(fx.b.Node) {
+			empty = lineHeightOf(fx.st, fx.c.metricsFor(fx.st))
+		}
+		fx.crossSz = clampSize(empty, minC, maxC)
 	}
 }
 
@@ -1099,7 +1131,14 @@ func (fx *flexRun) resolveContentKind(a Alignment, free float64, n int, mainAxis
 		}
 	case AlignLeft, AlignRight:
 		if !fx.physicallyHorizontal(mainAxis) {
+			// Off the left-right axis left acts as start (CSS Box Alignment 3
+			// section 6.1). Along the container's inline axis, as in a row of a
+			// vertical writing mode, right acts as end; along its block axis
+			// as start too (observed behaviour).
 			k = fx.startToFlex(mainAxis)
+			if a.Kind == AlignRight && mainAxis == fx.ax.row {
+				k = flipFlexSide(k)
+			}
 		} else if (k == AlignLeft) == physicalLeftIsFlexStart {
 			k = AlignFlexStart
 		} else {
@@ -1269,6 +1308,9 @@ func (fx *flexRun) selfKind(it *flexItem, free float64) AlignKind {
 	case AlignLeft, AlignRight:
 		if !fx.physicallyHorizontal(false) {
 			k = fx.startToFlex(false)
+			if a.Kind == AlignRight && !fx.ax.row {
+				k = flipFlexSide(k)
+			}
 		} else if (k == AlignLeft) == fx.leftIsFlexStart(false) {
 			k = AlignFlexStart
 		} else {
@@ -1294,12 +1336,13 @@ func (fx *flexRun) selfKind(it *flexItem, free float64) AlignKind {
 // alignCross finishes cross sizes and offsets of a line's items (section
 // 9.6).
 func (fx *flexRun) alignCross(ln *flexLine) {
-	var maxAsc, maxDesc float64
+	var maxAsc, maxDesc [2]float64
 	for _, it := range ln.items {
 		if fx.baselineAligned(it) {
 			asc, desc := fx.baselineMetrics(it)
-			maxAsc = math.Max(maxAsc, asc+it.mCS)
-			maxDesc = math.Max(maxDesc, desc+it.mCE)
+			g := baselineGroup(it)
+			maxAsc[g] = math.Max(maxAsc[g], asc+it.mCS)
+			maxDesc[g] = math.Max(maxDesc[g], desc+it.mCE)
 		}
 	}
 	for _, it := range ln.items {
@@ -1329,9 +1372,13 @@ func (fx *flexRun) alignCross(ln *flexLine) {
 		if kind == AlignStretch {
 			target := ln.cross - it.mCS - it.mCE
 			if fx.ax.row {
-				// the used height is clamped by min-height and max-height
-				// inside the item's layout
-				it.cross = math.Max(target, it.pbC)
+				// The stretched height obeys min-height and max-height (section
+				// 9.4 step 11).
+				h := math.Max(target-it.pbC, 0)
+				if mn, _, mx := fx.flexLimits(it, false); !math.IsInf(mx, 1) || mn > 0 {
+					h = clampSize(h, mn, mx)
+				}
+				it.cross = h + it.pbC
 			} else {
 				w := target - it.pbC
 				if v, ok := fx.c.limitSize(st.MaxWidth, fx.in.contentW, true, st, it.e.bpH(), it.box, true); ok {
@@ -1347,13 +1394,19 @@ func (fx *flexRun) alignCross(ln *flexLine) {
 			continue
 		}
 		outer = it.crossHypo + it.mCS + it.mCE
+		if !fx.ax.row && fx.rtl && fx.c.isIsland(it.box) && (kind == AlignFlexStart || kind == AlignFlexEnd) {
+			// A box of another flow is placed from the frame's own inline start
+			// whatever the direction of its container is, as it is in a block
+			// container (CSS Writing Modes 4 section 7.3; observed behaviour).
+			kind = flipFlexSide(kind)
+		}
 		switch {
 		case fx.baselineAligned(it):
 			asc, desc := fx.baselineMetrics(it)
-			if it.self.Kind == AlignLastBaseline {
-				it.posCross = ln.pos + ln.cross - (maxDesc - desc - it.mCE) - outer
+			if g := baselineGroup(it); g == 1 {
+				it.posCross = ln.pos + ln.cross - (maxDesc[g] - desc - it.mCE) - outer
 			} else {
-				it.posCross = ln.pos + (maxAsc - asc - it.mCS)
+				it.posCross = ln.pos + (maxAsc[g] - asc - it.mCS)
 			}
 		case kind == AlignFlexEnd:
 			it.posCross = ln.pos + ln.cross - outer
@@ -1444,6 +1497,16 @@ func (fx *flexRun) place(lines []*flexLine, out *flexOut) {
 	}
 	if baseItem != nil {
 		first, _ := fx.itemBaselines(baseItem)
+		if !ax.row && len(lines) > 1 {
+			// A column container of several lines has no line of items sharing
+			// a baseline across its main axis: the baseline of its first item
+			// does not run along that axis, so it is made from the item's
+			// border edge (CSS Flexbox 1 section 8.5; observed behaviour).
+			first = baseItem.frag.H
+			if fx.c.frame.flow() == flowVLR {
+				first = 0
+			}
+		}
 		out.hasBase = true
 		out.first = baseItem.frag.absY + first
 	}
@@ -1531,6 +1594,9 @@ func (c *layoutCtx) flexIntrinsic(b *Box) (min, max float64) {
 	ms, me, cs, ce := flexTrimSides(st, ax)
 	for ii, it := range items {
 		cmin, cmax := c.contribution(it.box)
+		if w, ok := c.stretchedRatioWidth(b, it, ax.row && !wrap); ok {
+			cmin, cmax = w, w
+		}
 		// Margins trimmed at the container's edges do not add to its width.
 		var tm float64
 		if ms|me|cs|ce != 0 {
@@ -1570,6 +1636,46 @@ func (c *layoutCtx) flexIntrinsic(b *Box) (min, max float64) {
 		}
 	}
 	return
+}
+
+// stretchedRatioWidth returns the outer width of an item with a preferred
+// aspect ratio that a single-line row container of a specified height
+// stretches: the stretched height is definite, so the ratio turns it into the
+// width the item contributes (CSS Flexbox 1 section 9.8 and CSS Sizing 4
+// section 5.1).
+func (c *layoutCtx) stretchedRatioWidth(b *Box, it *flexItem, singleRow bool) (float64, bool) {
+	st, cs := it.st, b.Style
+	if !singleRow || st.Height.Kind != LengthAuto || !(cs.Height.Kind == LengthPx || cs.Height.Kind == LengthCalc && !cs.Height.HasPercent()) {
+		return 0, false
+	}
+	self := st.Flex.AlignSelf
+	if self.Kind == AlignAuto {
+		self = cs.Flex.AlignItems
+	}
+	if self.Kind != AlignStretch && self.Kind != AlignNormal && self.Kind != AlignAuto {
+		return 0, false
+	}
+	ratio := 0.0
+	if it.box.Kind == BoxReplaced && (st.AspectRatio == 0 || st.AspectAuto) {
+		ratio = c.replacedInfo(it.box).ratio
+	}
+	if ratio <= 0 {
+		ratio = st.AspectRatio
+	}
+	if ratio <= 0 {
+		return 0, false
+	}
+	ce := edgeSetNoPercent(cs)
+	H := contentFromSpecified(cs.Height.Resolve(0), cs, ce.bpV())
+	e := edgeSetNoPercent(st)
+	h := math.Max(0, H-e.mt-e.mb-e.bpV())
+	var w float64
+	if st.ratioInBorderBox() {
+		w = math.Max(0, (h+e.bpV())*ratio-e.bpH())
+	} else {
+		w = h * ratio
+	}
+	return w + e.bpH() + e.ml + e.mr, true
 }
 
 // flexColumnWrapIntrinsic sizes a wrapping column container with a specified
@@ -1844,4 +1950,32 @@ func (fx *flexRun) trimLines(lines []*flexLine) {
 			}
 		}
 	}
+}
+
+// flipFlexSide swaps flex-start and flex-end.
+func flipFlexSide(k AlignKind) AlignKind {
+	if k == AlignFlexStart {
+		return AlignFlexEnd
+	}
+	return AlignFlexStart
+}
+
+// isEditingHost reports whether the element has a contenteditable attribute
+// that makes its content editable: empty, true or plaintext-only.
+func (c *layoutCtx) isEditingHost(n NodeID) bool {
+	v, ok := c.p.tree.Attr(n, "contenteditable")
+	if !ok {
+		return false
+	}
+	v = asciiLower(trimSpace(v))
+	return v == "" || v == "true" || v == "plaintext-only"
+}
+
+// baselineGroup returns 0 for an item aligned by its first baseline and 1 for
+// one aligned by its last baseline.
+func baselineGroup(it *flexItem) int {
+	if it.self.Kind == AlignLastBaseline {
+		return 1
+	}
+	return 0
 }

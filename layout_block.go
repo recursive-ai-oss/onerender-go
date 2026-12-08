@@ -28,6 +28,11 @@ func hasInlineContent(b *Box) bool {
 
 func (c *layoutCtx) heightSpec(b *Box, e *edgeSet, in *flowIn) (h float64, ok bool) {
 	if in.autoH && !in.hasFixedH {
+		// Measuring the content size: a control's content is its own height
+		// (HTML Standard section 15.5).
+		if h := c.p.ctlAutoH(b); h > 0 {
+			return h, true
+		}
 		return 0, false
 	}
 	if in.hasFixedH {
@@ -294,7 +299,7 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 	}
 	qfill, quirkFill := c.quirksFill(b, &e, in)
 
-	key := cacheKey{cbW: in.cbW, cbH: in.cbH, cbHDef: in.cbHDef, fixedW: in.fixedW, fixedH: in.fixedH, hasFixedW: in.hasFixedW, hasFixedH: in.hasFixedH, shrink: in.shrink, indef: in.cbWIndef, strut: in.strut, dir: in.dir, pctW: in.pct(), pctE: in.pctE(), bars: bars, autoH: in.autoH, first: in.first, trim: in.trim, mtrim: in.mtrim, sub: c.subSig(b), wa: parentWebkit(b), hg: c.hintGen, qfill: qfill}
+	key := cacheKey{cbW: in.cbW, cbH: in.cbH, cbHDef: in.cbHDef, fixedW: in.fixedW, fixedH: in.fixedH, hasFixedW: in.hasFixedW, hasFixedH: in.hasFixedH, fixedHIndef: in.hasFixedH && in.fixedHIndef, shrink: in.shrink, indef: in.cbWIndef, strut: in.strut, dir: in.dir, pctW: in.pct(), pctE: in.pctE(), bars: bars, autoH: in.autoH, first: in.first, trim: in.trim, mtrim: in.mtrim, sub: c.subSig(b), wa: parentWebkit(b), hg: c.hintGen, qfill: qfill}
 	if in.hasPrevLine {
 		key.hasPrev, key.prevRel = true, in.y-in.prevLine
 	}
@@ -595,7 +600,7 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 		}
 	}
 	aspectH, aspectCalcMin := false, false
-	measuring := in.autoH && st.AspectRatio > 0
+	measuring := in.autoH && !in.hasFixedH
 	if !hDef && st.AspectRatio > 0 && (st.Height.Kind == LengthAuto || st.Height.Kind == LengthCalcSize || st.Height.HasPercent() || st.Height.Kind == LengthMinContent || st.Height.Kind == LengthMaxContent || st.Height.Kind == LengthFitContent || in.autoH) && !in.hasFixedH {
 		// aspect-ratio supplies the height when the width is definite (CSS
 		// Sizing 4 section 5.1).
@@ -657,7 +662,7 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 	} else if isRoot {
 		childCBH, childCBHDef = c.vh-e.bpV(), false
 	}
-	if isRoot && !hDef {
+	if isRoot && !hDef || in.hasFixedH && in.fixedHIndef {
 		childCBHDef = false
 	}
 	if quirkFill && !hDef {
@@ -869,7 +874,13 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 				calcFlexH = true
 			}
 		}
-		fo := c.layoutFlex(b, flexIn{contentW: contentW, hDef: hDef, h: clampSize(hSpec, minH, maxH), minH: minH, maxH: maxH,
+		// A horizontal scrollbar takes its room from the padding box, so the
+		// items flex in what is left (CSS Overflow 3 section 3.4).
+		fh, fminH, fmaxH := clampSize(hSpec, minH, maxH), minH, maxH
+		if room.bottom > 0 {
+			fh, fminH, fmaxH = math.Max(0, fh-room.bottom), math.Max(0, fminH-room.bottom), math.Max(0, fmaxH-room.bottom)
+		}
+		fo := c.layoutFlex(b, flexIn{contentW: contentW, hDef: hDef, h: fh, minH: fminH, maxH: fmaxH,
 			cbH: childCBH, cbHDef: childCBHDef, dir: childDir, linesIndef: calcFlexH})
 		c.p.fpool.addKids(boxFrag, fo.kids)
 		cursor = cy + fo.height
@@ -1945,6 +1956,7 @@ func (c *layoutCtx) applyRelativeStyle(f *Fragment, st *Style, cbW, cbH float64)
 	}
 	f.X += dx
 	f.Y += dy
+	f.relShiftX, f.relShiftY = dx, dy
 }
 
 // relativeOffset is the shift position: relative gives a box with style st

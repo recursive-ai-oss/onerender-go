@@ -405,6 +405,10 @@ func (c *layoutCtx) islandLayout(b *Box, in flowIn) *Fragment {
 		}
 		in2 = flowIn{cbX: 0, cbW: room, cbH: in.pct(), forceNewBFC: true, shrink: true, dir: in.dir,
 			fixedW: in.fixedH, hasFixedW: in.hasFixedH, fixedH: in.fixedW, hasFixedH: in.hasFixedW}
+		// A flex container measuring the content size of an item in a row asks
+		// for the box's block size, the container's width, without the width the
+		// box was given.
+		in2.autoH = in.autoW
 		// A percentage inline size of the box is a percentage of the
 		// container's block size, which acts as auto while that is unknown
 		// (CSS Sizing 3 section 5.2.1).
@@ -643,6 +647,24 @@ func (c *layoutCtx) islandMeasure(b *Box) (w, base float64, hasBase bool) {
 	c.p.fpool.putBFC(in.bfc)
 	e := edgeSetNoPercent(b.Style)
 	return math.Max(0, f.W-e.bpH()), f.islBase, f.hasIslBase
+}
+
+// islandContentWidth returns the physical width the content of an orthogonal
+// box needs when its own width is left out: the content size of a flex item
+// whose main axis is the box's block axis (CSS Flexbox 1 section 9.2 step 3).
+func (c *layoutCtx) islandContentWidth(b *Box) float64 {
+	c.p.islandVP = true
+	in := flowIn{bfc: c.p.fpool.getBFC(), cbW: c.vw, cbH: c.vh, shrink: true, cbWIndef: true, autoW: true}
+	if c.frame.Vertical() {
+		in.cbW, in.cbH = c.vh, c.vw
+	}
+	if c.hasIslandRoom {
+		in.cbH, in.cbHDef = c.islandRoom, true
+	}
+	f := c.islandLayout(b, in)
+	c.p.fpool.putBFC(in.bfc)
+	e := edgeSetNoPercent(b.Style)
+	return math.Max(0, f.W-e.bpH())
 }
 
 // scrollsLeftward reports whether the content of a scroll container in

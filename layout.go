@@ -7,18 +7,23 @@ import (
 
 // flowIn is what a block gets from the formatting context it sits in.
 type flowIn struct {
-	bfc         *bfcState
-	cbX, cbW    float64 // containing block content box, inline axis, in bfc coordinates
-	cbH         float64
-	cbHDef      bool
-	cbCell      bool    // the containing block is a table cell
-	y           float64 // flow cursor: where the previous sibling ended
-	strut       marginStrut
-	dir         Direction // direction of the containing block
-	fixedW      float64
-	hasFixedW   bool
-	fixedH      float64
-	hasFixedH   bool
+	bfc       *bfcState
+	cbX, cbW  float64 // containing block content box, inline axis, in bfc coordinates
+	cbH       float64
+	cbHDef    bool
+	cbCell    bool    // the containing block is a table cell
+	y         float64 // flow cursor: where the previous sibling ended
+	strut     marginStrut
+	dir       Direction // direction of the containing block
+	fixedW    float64
+	hasFixedW bool
+	fixedH    float64
+	hasFixedH bool
+	// fixedHIndef says the fixed height is not definite for the percentage
+	// heights of the descendants: a flex item whose main size comes from
+	// content in a column container of indefinite height (CSS Flexbox 1
+	// section 9.8).
+	fixedHIndef bool
 	shrink      bool // size an auto width to fit its content
 	cbWIndef    bool // the containing block width is being measured (percentages act as auto)
 	forceNewBFC bool
@@ -35,6 +40,9 @@ type flowIn struct {
 	// autoH makes the block lay out as if its height were auto, so a flex
 	// container can measure the content height of an item.
 	autoH bool
+	// autoW is autoH for the width: an orthogonal box measured for the size of
+	// its block axis.
+	autoW bool
 	// absorbTop drops the box's top margin: clearance on an ancestor already
 	// accounted for it (CSS 2.2 section 8.3.1, margins adjoining a cleared box).
 	absorbTop bool
@@ -133,13 +141,13 @@ type layoutCache struct {
 }
 
 type cacheKey struct {
-	cbW, cbH, fixedW, fixedH                    float64
-	cbHDef, hasFixedW, hasFixedH, shrink, indef bool
-	strut                                       marginStrut
-	dir                                         Direction
-	pctW, pctE                                  float64
-	autoH                                       bool
-	bars                                        barSet
+	cbW, cbH, fixedW, fixedH                                 float64
+	cbHDef, hasFixedW, hasFixedH, fixedHIndef, shrink, indef bool
+	strut                                                    marginStrut
+	dir                                                      Direction
+	pctW, pctE                                               float64
+	autoH                                                    bool
+	bars                                                     barSet
 	// sub hashes the tracks a parent grid imposes on a subgrid.
 	sub uint64
 	// wa is the parent's -webkit- text-align, which moves block children.
@@ -185,6 +193,21 @@ type pendingPos struct {
 type staticAlign struct {
 	set, safe  bool
 	frac, size float64
+}
+
+// offsetIn is offset for a box whose containing block spans lo to hi along
+// the axis, starting from origin. A safe alignment only falls back to the start
+// where the box would overflow what it is aligned within; when that is the
+// containing block, not the flex container the static position comes from, a
+// box that stays inside the block keeps its alignment (CSS Box Alignment 3
+// section 4.4; CSS Flexbox 1 section 4.1).
+func (s staticAlign) offsetIn(boxSize, origin, lo, hi float64) float64 {
+	if free := s.size - boxSize; free < 0 && s.safe && s.frac != 0 {
+		if at := origin + float64(free*s.frac); at >= lo && at+boxSize <= hi {
+			return float64(free * s.frac)
+		}
+	}
+	return s.offset(boxSize)
 }
 
 func (s staticAlign) offset(boxSize float64) float64 {
