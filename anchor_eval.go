@@ -39,6 +39,9 @@ type anchorEnv struct {
 	// used records that a function resolved to an anchor; missed that one
 	// found no anchor and had no fallback.
 	used, missed bool
+	// scrollX and scrollY are the scroll safety sides of the containing
+	// block, per axis.
+	scrollX, scrollY uint8
 }
 
 // lookup finds the target anchor element of a name and returns its box.

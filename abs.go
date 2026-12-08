@@ -298,6 +298,9 @@ func (c *layoutCtx) placeAbsAt(pd pendingPos, cbFrag *Fragment, cb Rect, cbDir D
 	case both:
 		x = cb.X + lv + mlOut
 		if alignAbsX && !e.mlAuto && !e.mrAuto {
+			// A shrink-to-fit box was placed by the container's direction;
+			// alignment starts from the margin edge instead.
+			x = cb.X + lv + e.ml
 			x += alignShift(selfX, cbW-lv-rv-f.W-e.ml-e.mr, xStartEnd, selfStartIsEnd(c.frame, st, gCol), true)
 		}
 	case !lAuto:

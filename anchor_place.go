@@ -49,6 +49,10 @@ type anchorPlace struct {
 	// (the scroll safety limit of the default alignment, CSS Box Alignment
 	// 3 section 4.4).
 	clampX, clampY bool
+	// scrollX and scrollY say which sides of orig the clamp holds when the
+	// containing block scrolls: content cannot scroll past its start edges,
+	// so only those are limits (0 both sides, 1 the low side, 2 the high side).
+	scrollX, scrollY uint8
 	// cx and cy are the centre the box takes along an axis in anchor-center
 	// alignment.
 	cx, cy     float64
@@ -431,11 +435,17 @@ func (e *anchorEnv) prepare(o optSet, orig Rect) prepared {
 	eff.Grid.AlignSelf, eff.Grid.JustifySelf = o.self[0], o.self[1]
 	// Alignment, per axis: x is justify-self over left and right, y is
 	// align-self over top and bottom.
-	axis := func(self *Alignment, e0, e1 Edge, lo, hi int, center *float64, has *bool, clamp *bool, c0, c1 float64) {
+	axis := func(self *Alignment, e0, e1 Edge, lo, hi int, center *float64, has *bool, clamp *bool, scroll *uint8, c0, c1 float64) {
 		k := self.Kind
 		auto0, auto1 := eff.Inset[e0].IsAuto(), eff.Inset[e1].IsAuto()
 		anchorCenter := k == AlignAnchorCenter
 		if areaOn && (k == AlignNormal || k == AlignAuto) {
+			explicitUnsafe := self.Unsafe
+			if self.Safe {
+				// Explicit safe keeps the box inside the whole containing
+				// block, not just its unscrollable sides.
+				*scroll = 0
+			}
 			switch {
 			case auto0 != auto1:
 				if auto1 {
@@ -453,6 +463,9 @@ func (e *anchorEnv) prepare(o optSet, orig Rect) prepared {
 			default:
 				*self = Alignment{Kind: AlignLeft}
 			}
+			// An explicit unsafe keyword keeps the alignment as given even
+			// when the box overflows (CSS Box Alignment 3 section 4.4).
+			self.Unsafe = self.Unsafe || explicitUnsafe
 			if self.Kind != AlignAnchorCenter && !self.Unsafe {
 				*clamp = true
 			}
@@ -486,13 +499,14 @@ func (e *anchorEnv) prepare(o optSet, orig Rect) prepared {
 			}
 		}
 	}
+	ap.scrollX, ap.scrollY = e.scrollX, e.scrollY
 	d := e.defaultAnchor()
 	var dx0, dx1, dy0, dy1 float64
 	if d != nil {
 		dx0, dx1, dy0, dy1 = d.x0, d.x1, d.y0, d.y1
 	}
-	axis(&eff.Grid.JustifySelf, EdgeLeft, EdgeRight, tr.x0, tr.x1, &ap.cx, &ap.hasX, &ap.clampX, dx0, dx1)
-	axis(&eff.Grid.AlignSelf, EdgeTop, EdgeBottom, tr.y0, tr.y1, &ap.cy, &ap.hasY, &ap.clampY, dy0, dy1)
+	axis(&eff.Grid.JustifySelf, EdgeLeft, EdgeRight, tr.x0, tr.x1, &ap.cx, &ap.hasX, &ap.clampX, &ap.scrollX, dx0, dx1)
+	axis(&eff.Grid.AlignSelf, EdgeTop, EdgeBottom, tr.y0, tr.y1, &ap.cy, &ap.hasY, &ap.clampY, &ap.scrollY, dy0, dy1)
 	if !areaOn {
 		// Without a region, the tracks only matter to the alignment above.
 		ap.clampX, ap.clampY = ap.clampX && ap.hasX, ap.clampY && ap.hasY
@@ -520,6 +534,7 @@ func (c *layoutCtx) placeAnchored(pd pendingPos, cbFrag *Fragment, cb Rect, cbDi
 		cbMode = cbFrag.Box.Style.WritingMode
 	}
 	e := &anchorEnv{c: c, b: b, own: base, cbFrag: cbFrag, cbMode: cbMode, cbDir: cbDir, idx: c.anchorsOf(cbFrag), u: base.anchor.u}
+	e.scrollX, e.scrollY = c.scrollSafety(cbFrag, base, cbMode, cbDir)
 	baseOpt0 := baseOpt(base)
 	opts := []optSet{baseOpt0}
 	for _, t := range base.anchor.tries {
@@ -651,12 +666,69 @@ func (ap *anchorPlace) finish(x, y float64, f *Fragment, ml, mr, mt, mb float64,
 	if ap.hasY {
 		y = ap.cy - mh/2 + mt
 	}
+	// fitSide limits one side only: a scrolling containing block lets the
+	// box overflow towards the end of its scrollable area.
+	fitSide := func(pos, size, lo, hi float64, side uint8) float64 {
+		switch side {
+		case 1:
+			return math.Max(pos, lo)
+		case 2:
+			return math.Min(pos, hi-size)
+		}
+		return fit(pos, size, lo, hi)
+	}
 	if ap.clampX {
-		x = fit(x-ml, mw, ap.orig.X, ap.orig.X+ap.orig.W) + ml
+		x = fitSide(x-ml, mw, ap.orig.X, ap.orig.X+ap.orig.W, ap.scrollX) + ml
 	}
 	if ap.clampY {
-		y = fit(y-mt, mh, ap.orig.Y, ap.orig.Y+ap.orig.H) + mt
+		y = fitSide(y-mt, mh, ap.orig.Y, ap.orig.Y+ap.orig.H, ap.scrollY) + mt
 	}
 	ap.mbox = Rect{x - ml, y - mt, mw, mh}
 	return x, y
+}
+
+// scrollSafety says which sides of the containing block the scroll safety
+// limit holds (CSS Box Alignment 3 section 4.4): a root or scroll container
+// can scroll towards its end sides only, so a box may overflow there but not
+// past the start sides. Boxes in the root's own area add scrollable overflow
+// themselves, so for them the root always scrolls; a fixed box does not, so
+// the viewport scrolls under it only when the page content is larger than the
+// viewport in that axis. The result is per axis, x then y: 0 both sides, 1
+// the low side, 2 the high side.
+func (c *layoutCtx) scrollSafety(cbFrag *Fragment, st *Style, mode WritingMode, dir Direction) (x, y uint8) {
+	if cbFrag == nil {
+		return 0, 0
+	}
+	isRoot := cbFrag.Box != nil && cbFrag.Box == c.p.rootBox
+	scrollsX, scrollsY := isRoot, isRoot
+	if isRoot && st.Position == PositionFixed {
+		right, bottom := cbFrag.W, cbFrag.H
+		for _, ch := range cbFrag.Children {
+			right, bottom = math.Max(right, ch.X+ch.W), math.Max(bottom, ch.Y+ch.H)
+		}
+		scrollsX, scrollsY = right > c.vw+0.01, bottom > c.vh+0.01
+	}
+	if cb := cbFrag.Box; cb != nil && cb.Style != nil {
+		scrollsX = scrollsX || cb.Style.OverflowX != OverflowVisible
+		scrollsY = scrollsY || cb.Style.OverflowY != OverflowVisible
+	}
+	// Start side of the inline axis, then of the block axis.
+	inline, block := uint8(1), uint8(1)
+	if dir == DirectionRTL {
+		inline = 2
+	}
+	if mode == WritingModeVerticalRl {
+		block = 2
+	}
+	sx, sy := inline, block
+	if mode.Vertical() {
+		sx, sy = block, inline
+	}
+	if !scrollsX {
+		sx = 0
+	}
+	if !scrollsY {
+		sy = 0
+	}
+	return sx, sy
 }

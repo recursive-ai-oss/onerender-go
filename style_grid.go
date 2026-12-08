@@ -645,6 +645,12 @@ func parseGridAlign(s string, inline bool, content bool, self bool) (Alignment, 
 	case len(f) == 2 && (f[0] == "safe" || f[0] == "unsafe"):
 		a.Safe, a.Unsafe = f[0] == "safe", f[0] == "unsafe"
 		f = f[1:]
+		// "safe normal" and "unsafe normal" are accepted on self properties:
+		// with position-area, normal resolves to a position that the overflow
+		// keyword then governs (CSS Anchor Positioning 1 section 4.1).
+		if f[0] == "normal" && self {
+			return Alignment{Kind: AlignNormal, Safe: a.Safe, Unsafe: a.Unsafe}, true
+		}
 		if f[0] == "normal" || f[0] == "stretch" || f[0] == "baseline" || f[0] == "auto" || strings.HasPrefix(f[0], "space-") {
 			return Alignment{}, false
 		}

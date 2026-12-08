@@ -408,7 +408,7 @@ func (p *Page) layoutPass(ctx context.Context) error {
 				c.hintGen = p.paged.hintGen
 			}
 			rb := p.fpool.getBFC()
-			in := flowIn{bfc: rb, cbX: 0, cbW: c.vw, cbH: c.vh, cbHDef: true, y: 0}
+			in := flowIn{bfc: rb, cbX: 0, cbW: c.vw, cbH: c.vh, cbHDef: true, y: 0, dir: vst.Direction}
 			var out blockOut
 			if rm := vst.WritingMode; rm.Vertical() {
 				out = c.layoutVerticalRoot(rm)
