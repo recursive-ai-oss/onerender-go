@@ -26,6 +26,10 @@ const (
 func parseGeneratedStyle(st *Style, cs *onehtml.ComputedStyle, get func(string) string) {
 	st.Quotes = get("quotes")
 	st.CounterReset = get("counter-reset")
+	st.CounterResetUA = false
+	if src, ok := cs.Source("counter-reset"); ok && !src.Initial && !src.Inherited && src.Origin == onehtml.OriginUserAgent {
+		st.CounterResetUA = true
+	}
 	st.CounterIncrement = get("counter-increment")
 	st.CounterSet = get("counter-set")
 	if v := get("list-style-image"); v != "none" {

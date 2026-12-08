@@ -466,7 +466,7 @@ func eqStyle(a, b *Style) bool {
 	if a.Quotes != b.Quotes {
 		return false
 	}
-	if a.CounterReset != b.CounterReset {
+	if a.CounterReset != b.CounterReset || a.CounterResetUA != b.CounterResetUA {
 		return false
 	}
 	if a.CounterIncrement != b.CounterIncrement {
