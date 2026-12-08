@@ -17,6 +17,10 @@ import (
 type textState struct {
 	runs  []onefont.FontRun
 	carry string // the script before the text being shaped (see shapeSpan)
+	// lang is the language the text being shaped is set in (see shapeLanguage).
+	lang string
+	// langForced says the language comes from font-language-override.
+	langForced bool
 	// joinBefore and joinAfter ask for a joiner at the start or end of the
 	// text being shaped, so that a cursive letter joins the one in the
 	// neighbouring element (see shapeItems).
@@ -710,12 +714,14 @@ func (c *layoutCtx) shapePieces(ps []byte, s, e int, st *Style, levels []onefont
 	}
 	caps := c.syntheticCaps(chain, st)
 	c.ts.carry = scriptBefore(ps, s)
+	c.ts.lang = shapeLanguage(st)
+	c.ts.langForced = st.FontLangOverride != ""
 	firstOut := len(out)
 	size := st.FontSize
 	if size <= 0 {
 		size = 1e-6
 	}
-	feats := fontFeatures(st, chain.primary)
+	feats := fontFeaturesIn(st, chain.primary, c.fonts)
 	// split by bidi level
 	shapeRange := func(s, e int) {
 		for a := s; a < e; {
@@ -781,6 +787,13 @@ func (c *layoutCtx) shapePieces(ps []byte, s, e int, st *Style, levels []onefont
 		for _, cell := range c.ts.combineCells(ps, s, e, st) {
 			if cell.combined {
 				out = c.shapeCombined(out, chain, ps, cell.s, cell.e, st, levels[runeAt(cell.s)], feats, size)
+			} else if cell.trimmed {
+				n0 := len(out)
+				shapeRange(cell.s, cell.e)
+				for _, p := range out[n0:] {
+					clear(p.adv)
+					buildCuts(p)
+				}
 			} else {
 				shapeRange(cell.s, cell.e)
 			}
@@ -799,6 +812,11 @@ func (c *layoutCtx) shapePieces(ps []byte, s, e int, st *Style, levels []onefont
 // came from), at size, and appends its pieces. Clusters and ranges of the
 // pieces are offsets in ps.
 func (c *layoutCtx) shapeSpanScript(out []*piece, chain *fontChain, ps []byte, x, y int, text string, m []int32, size float64, feats []onefont.Feature, st *Style, lv onefont.BidiLevel) []*piece {
+	if m == nil && chain.primary != nil && chain.primary.Face != nil {
+		if tag := positionFeature(feats); tag != 0 && !st.FontNoSynthPosition && text == string(ps[x:y]) && !chain.primary.hasGSUBFeature(tag.String()) {
+			return c.shapePositioned(out, chain, ps, x, y, size, feats, st, lv, tag)
+		}
+	}
 	if m == nil && strings.Contains(text, "\u2044") && chain.primary != nil && chain.primary.hasGSUBFeature("frac") {
 		return c.shapeFractions(out, chain, ps, x, y, text, size, feats, st, lv)
 	}
@@ -882,6 +900,16 @@ func (c *layoutCtx) shapeSpanRaw(out []*piece, chain *fontChain, ps []byte, x, y
 				// A preserved line break takes no room, wherever bidi puts it.
 				p.adv[i] = 0
 			}
+			if cl := int(p.cl[i]); cl >= 0 && cl+2 < len(ps) && ps[cl] == 0xE2 && ps[cl+1] == 0x80 && (ps[cl+2] == 0xA8 || ps[cl+2] == 0xA9) {
+				// The line and paragraph separators are not drawn as the glyphs a
+				// font may carry for them: they show as a space (observed in
+				// browsers; they are not segment breaks in HTML, CSS Text 3
+				// section 4.1.1).
+				if sg := face.Face.GlyphIndex(' '); sg != 0 {
+					p.glyphs[i] = uint16(sg)
+					p.adv[i] = float64(face.Face.Advance(sg)) * k
+				}
+			}
 			// Pair kerning and mark placement move a glyph without
 			// changing the pen (GPOS), so they travel beside the advances.
 			if g.OffsetX != 0 || g.OffsetY != 0 {
@@ -934,6 +962,7 @@ type shapeKey struct {
 	rtl   bool
 	fh    uint64
 	text  string
+	lang  string
 }
 
 type shapedRun struct {
@@ -1016,6 +1045,16 @@ func (c *layoutCtx) shapeChain(chain *fontChain, font int, ch *onefont.FallbackC
 		text = mirrorForLTRScript(text)
 	}
 	memo := len(ranges) == 0 && len(text) <= 512
+	// The element's language reaches the shaper for ideographic text, where
+	// fonts pick regional forms by it, and for an explicit
+	// font-language-override. For other scripts it is left out: with it the
+	// pieces of one paragraph measure differently from the same text shaped
+	// in one run, which moves generated content (quotation marks) against
+	// literal text.
+	lang := ts.lang
+	if lang != "" && !ts.langForced && !hasIdeographs(text) {
+		lang = ""
+	}
 	var key shapeKey
 	if memo {
 		h := uint64(14695981039346656037)
@@ -1023,7 +1062,7 @@ func (c *layoutCtx) shapeChain(chain *fontChain, font int, ch *onefont.FallbackC
 			h = (h ^ uint64(f.Tag)) * 1099511628211
 			h = (h ^ uint64(f.Value)) * 1099511628211
 		}
-		key = shapeKey{chain: ch, font: font, rtl: rtl, fh: h, text: text}
+		key = shapeKey{chain: ch, font: font, rtl: rtl, fh: h, text: text, lang: lang}
 		if e, ok := ts.memo[key]; ok && slices.Equal(e.feats, feats) {
 			for i := range e.runs {
 				r := &e.runs[i]
@@ -1037,6 +1076,9 @@ func (c *layoutCtx) shapeChain(chain *fontChain, font int, ch *onefont.FallbackC
 		dir = onefont.DirectionRTL
 	}
 	opts := []onefont.ShapeOption{onefont.WithDirection(dir)}
+	if lang != "" {
+		opts = append(opts, onefont.WithLanguage(lang))
+	}
 	if len(feats) > 0 {
 		opts = append(opts, onefont.WithFeatures(feats...))
 	}
@@ -1269,12 +1311,18 @@ func textSourceMap(data string, st *Style, flags uint8) []int32 {
 // later settings of a tag replacing earlier ones, and common ligatures off
 // while letter-spacing is not zero (CSS Text 3 section 8.2).
 func fontFeatures(st *Style, primary *FontFace) []onefont.Feature {
+	return fontFeaturesIn(st, primary, nil)
+}
+
+// fontFeaturesIn is fontFeatures with the page's font set, which holds the
+// names font-variant-alternates refers to.
+func fontFeaturesIn(st *Style, primary *FontFace, fs *fontSet) []onefont.Feature {
 	var defaults []FontFeature
 	if primary != nil {
 		defaults = primary.features
 	}
 	vert := verticalFeatures(st)
-	if len(defaults) == 0 && len(st.FontFeatures) == 0 && st.LetterSpacing == 0 && !st.FontNoKerning && !st.FontNoLigatures && !vert {
+	if len(defaults) == 0 && len(st.FontFeatures) == 0 && st.FontAlternates == "" && st.LetterSpacing == 0 && !st.FontNoKerning && !st.FontNoLigatures && !vert {
 		return nil
 	}
 	var feats []onefont.Feature
@@ -1306,6 +1354,11 @@ func fontFeatures(st *Style, primary *FontFace) []onefont.Feature {
 	// 4.7).
 	for _, f := range defaults {
 		set(f.Tag, f.Value)
+	}
+	if st.FontAlternates != "" && primary != nil {
+		for _, f := range fs.alternateFeatures(st.FontAlternates, primary.Family) {
+			set(f.Tag, f.Value)
+		}
 	}
 	for _, f := range st.FontFeatures {
 		set(f.Tag, f.Value)
@@ -1341,6 +1394,13 @@ func (c *layoutCtx) shapingStyle(a, b *Style) bool {
 	if a == b {
 		return true
 	}
+	// Only a language that can reach the shaper splits a run: a font-language-
+	// override, or a regional ideographic language (see shapeChain). Other
+	// language changes (a generated quotation mark beside literal text) must
+	// not break kerning and fallback across the boundary.
+	if a.FontLangOverride != b.FontLangOverride || (a.FontLangOverride == "" && cjkRegion(a.Lang) != cjkRegion(b.Lang)) {
+		return false
+	}
 	if a.FontSize != b.FontSize || a.LetterSpacing != b.LetterSpacing || a.WordSpacing != b.WordSpacing ||
 		a.TextSpacingTrim != b.TextSpacingTrim || a.TextAutospace != b.TextAutospace || a.TextOrientation != b.TextOrientation {
 		return false
@@ -1352,7 +1412,7 @@ func (c *layoutCtx) shapingStyle(a, b *Style) bool {
 	if c.syntheticCaps(ca, a) != CapsNormal || c.syntheticCaps(cb, b) != CapsNormal {
 		return false
 	}
-	return slices.Equal(fontFeatures(a, ca.primary), fontFeatures(b, cb.primary))
+	return slices.Equal(fontFeaturesIn(a, ca.primary, c.fonts), fontFeaturesIn(b, cb.primary, c.fonts))
 }
 
 // slicePiece returns the part of a shaped piece that covers [a, b) of the
@@ -1810,6 +1870,11 @@ func scriptOf(r rune) string {
 			continue
 		}
 		if unicode.Is(t, r) {
+			if name == "Katakana" {
+				// Hiragana and Katakana share one OpenType script (kana), so
+				// kerning works across them.
+				return "Hiragana"
+			}
 			return name
 		}
 	}
@@ -1881,4 +1946,14 @@ func moreAbove(r rune) bool {
 func afterSoftDotted(s string, i int) bool {
 	r, _ := utf8.DecodeLastRuneInString(s[:i])
 	return r == 'i' || r == 'j' || r == 0x12F
+}
+
+// hasIdeographs reports whether text holds a Han, kana or Hangul character.
+func hasIdeographs(text string) bool {
+	for _, r := range text {
+		if r >= 0x1100 && (r <= 0x11FF || r >= 0x2E80 && r <= 0xD7AF || r >= 0xF900 && r <= 0xFAFF || r >= 0xFF00 && r <= 0xFFEF || r >= 0x20000 && r <= 0x3FFFF) {
+			return true
+		}
+	}
+	return false
 }

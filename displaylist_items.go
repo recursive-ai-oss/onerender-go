@@ -3,6 +3,8 @@ package onerender
 import (
 	"fmt"
 	"math"
+
+	"recursiveai.org/go/onefont"
 )
 
 // ---- more leaf items ----
@@ -174,6 +176,14 @@ func FaceKey(f *FontFace) uint64 {
 	if f.Face != nil {
 		h.str(f.Face.Family())
 		h.u64(uint64(f.Face.NumGlyphs()))
+	}
+	if in, ok := f.inst.(*onefont.Instance); ok {
+		for _, c := range in.Coords() {
+			h.u64(uint64(uint16(c)))
+		}
+	}
+	for _, c := range f.palette {
+		h.col(c)
 	}
 	f.key, f.keySet = uint64(h), true
 	return f.key

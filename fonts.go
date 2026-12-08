@@ -42,6 +42,24 @@ type FontFace struct {
 	Italic  bool
 	Stretch float64
 
+	// palette is the colour palette of a variant made for font-palette; nil
+	// draws the font's first palette.
+	palette []Color
+	// inst is the variation instance a run draws its outlines with; nil for
+	// the font file's default design.
+	inst onefont.Font
+	// fileBold says the font file itself is bold: a request for bold never
+	// emboldens it again, whatever the @font-face rule declares.
+	fileBold bool
+	// autoWeight says the weight range comes from the font's wght axis (an
+	// @font-face rule without a font-weight, or auto): a request beyond the
+	// range is clamped, never synthesised.
+	autoWeight bool
+
+	// color holds the colour glyph layers and palettes of the font file; nil
+	// for a font without them. Variants of a face share it.
+	color *colorTables
+
 	key    uint64 // FaceKey, computed on first use
 	keySet bool
 
@@ -60,6 +78,9 @@ type FontFace struct {
 	// features are the default feature settings of an @font-face rule (its
 	// font-feature-settings descriptor); the style's own settings win.
 	features []FontFeature
+	// vars are the default variation settings of an @font-face rule; the
+	// style's own settings win.
+	vars     []FontVariation
 	order    int
 	upem     float64
 	aspects  [6]float64 // see aspect
@@ -217,7 +238,7 @@ func (f *Fonts) insert(ff *FontFace) {
 // newFontFace fills a FontFace from the font and the options.
 func newFontFace(face *onefont.Face, o FaceOptions) *FontFace {
 	m := face.Metrics()
-	ff := &FontFace{Face: face, upem: float64(m.UnitsPerEm), m: m, over: noOverrides, vm: newVertMetrics(face)}
+	ff := &FontFace{Face: face, upem: float64(m.UnitsPerEm), m: m, over: noOverrides, vm: newVertMetrics(face), color: parseColorTables(face)}
 	name := o.Family
 	if name == "" {
 		name = face.Family()
@@ -235,6 +256,7 @@ func newFontFace(face *onefont.Face, o FaceOptions) *FontFace {
 		}
 	}
 	ff.wMin, ff.wMax = w, w
+	ff.fileBold = m.IsBold || m.Weight >= 600
 	s := o.Stretch
 	if s <= 0 {
 		s = widthClassPercent(m.Width)

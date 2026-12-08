@@ -420,7 +420,7 @@ func TestSyntheticStylesInContent(t *testing.T) {
 	if strings.Contains(page("font-weight:bold;font-synthesis:none"), " Tr\n") {
 		t.Error("font-synthesis: none still stroked the text")
 	}
-	if !strings.Contains(page("font-style:italic"), "1 0 0.25 -1 ") {
+	if !strings.Contains(page("font-style:italic"), "1 0 0.2493 -1 ") {
 		t.Error("synthetic italic does not lean the text matrix")
 	}
 }

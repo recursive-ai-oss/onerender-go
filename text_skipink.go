@@ -75,7 +75,7 @@ func (q *painter) inkOf(f *FontFace, gid uint16) *glyphInk {
 	g := &glyphInk{ymin: math.MaxFloat32, ymax: -math.MaxFloat32}
 	if f.Face != nil {
 		s := &inkSink{g: g}
-		_ = f.Face.Outline(onefont.GlyphID(gid), s)
+		_ = f.OutlineFont().Outline(onefont.GlyphID(gid), s)
 		s.end()
 	}
 	q.ink[k] = g
