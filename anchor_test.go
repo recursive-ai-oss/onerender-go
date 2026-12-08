@@ -136,3 +136,29 @@ func TestPositionTryUnsetAndOrder(t *testing.T) {
 <div id=t style="position:absolute;position-anchor:--a;bottom:anchor(top);left:anchor(left);width:10px;height:10px;position-try:most-height --below"></div></div></body>`, 500, 400)
 	wantRect(t, p, "t", 100, 70, 10, 10)
 }
+
+// Inside a vertical writing mode the layout runs in a logical frame, and the
+// physical keywords of position-area still name physical sides (CSS Anchor
+// Positioning 1 section 3.1): the area above the anchor is above it on the
+// page, whichever way blocks stack.
+func TestPositionAreaPhysicalInVerticalFrame(t *testing.T) {
+	p := newTestPage(t, `<style>body{margin:0}.c{position:relative;width:100px;height:120px;writing-mode:vertical-rl}
+.a{border:solid blue 10px;anchor-name:--foo;inset:0;place-self:center;position:absolute}
+.t{border:solid 5px;position:absolute;position-anchor:--foo;place-self:center}</style>
+<div class=c><div class=a></div><div class=t id=t style="position-area:top"></div><div class=t id=u style="position-area:left"></div></div>`, 400, 300)
+	wantRect(t, p, "t", 45, 20, 10, 10)
+	wantRect(t, p, "u", 15, 55, 10, 10)
+}
+
+// A box centred on its anchor stays inside the inset-modified containing
+// block, which can be smaller or larger than the containing block (CSS Box
+// Alignment 3 section 4.4).
+func TestAnchorCenterKeepsToInsetModifiedBlock(t *testing.T) {
+	p := newTestPage(t, anchorPage+`<div style="position:absolute;left:0;top:0;width:6px;height:6px;margin:16px;anchor-name:--a"></div>
+<div id=s style="position:absolute;position-anchor:--a;place-self:anchor-center;width:40px;height:40px;inset:6px"></div>
+<div id=l style="position:absolute;position-anchor:--a;place-self:anchor-center;width:40px;height:40px;inset:-10px"></div></div></body>`, 500, 400)
+	// Centred on (19,19) the 40px box would start at -1: the small block
+	// pushes it to its start edge at 6, the enlarged one lets it stay.
+	wantRect(t, p, "s", 6, 6, 40, 40)
+	wantRect(t, p, "l", -1, -1, 40, 40)
+}
