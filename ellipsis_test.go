@@ -140,3 +140,13 @@ func TestEllipsisNoWrapBeforeBidiOverride(t *testing.T) {
 		}
 	}
 }
+
+// Text that wraps may still break before a non-wrapping inline box with a
+// direction of its own.
+func TestWrapBeforeNoWrapDirectionOverride(t *testing.T) {
+	_, l := paintPage(t, `<body style="margin:0"><div style="font-family:monospace;width:10ch">123456 <span style="white-space:pre;unicode-bidi:bidi-override;direction:rtl">ABCDEF</span></div>`)
+	_, boxes := glyphRunTexts(l)
+	if len(boxes) != 2 || boxes[1].Y <= boxes[0].Y {
+		t.Errorf("runs at %v, want the second on a line of its own", boxes)
+	}
+}

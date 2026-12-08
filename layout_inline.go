@@ -557,11 +557,20 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 				// does not wrap; where spaces are preserved too (pre) the line
 				// has no break opportunity at all.
 				// The start of text that follows bidi controls (an inline box with
-				// a direction of its own) is cleared too: the opportunity before
-				// the controls was carried to it.
+				// a direction of its own) is cleared too when the text before it
+				// does not wrap either: the opportunity before the controls was
+				// carried to it.
 				lo := it.s + 1
 				if it.s >= 3 && isBidiControl(pa.ps, it.s-3) {
-					lo = it.s
+					for j := i - 1; j >= 0; j-- {
+						if k := pa.items[j].kind; k == itText || k == itAtomic {
+							// Only when the text before does not wrap either.
+							if k == itText && pa.items[j].st.NoWrap {
+								lo = it.s
+							}
+							break
+						}
+					}
 				}
 				for o := lo; o <= it.e && o < len(pa.brk); o++ {
 					pa.brk[o] &^= 1
