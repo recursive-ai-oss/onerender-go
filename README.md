@@ -76,6 +76,40 @@ func main() {
 
 `render.HTML` returns the `*image.NRGBA` instead, and `render.Pages` paginates into one image per page.
 
+## Nested documents
+
+An `iframe`, `object` or `embed` that names an HTML document shows it, laid out as a page of its own with the element's content box as its viewport. The library never fetches: the host answers with `Options.Documents`, a `DocumentResolver` that maps an absolute address (the `src` or `data`, resolved against `Options.BaseURL`) to the document's source. `srcdoc` and `data:` documents need no resolver, and nesting depth and frame count are bounded.
+
+```go
+package main
+
+import (
+	"log"
+	"os"
+
+	"recursiveai.org/go/onerender/render"
+)
+
+func main() {
+	docs := map[string]string{
+		"https://example.test/card.html": `<body style="margin:0;background:#36c"><h1 style="color:white">Card</h1>`,
+	}
+	f, err := os.Create("frame.png")
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer f.Close()
+	err = render.PNG(f, `<body style="margin:0"><iframe src="card.html" style="border:0;width:120px;height:60px"></iframe>`, "",
+		render.Options{Width: 160, Height: 80, BaseURL: "https://example.test/index.html",
+			Documents: func(address string) (string, bool) { h, ok := docs[address]; return h, ok }})
+	if err != nil {
+		log.Fatal(err)
+	}
+}
+```
+
+The 120 by 60 frame is filled with the nested document's blue background (`ExampleOptions_documents` in package `render` checks the pixels).
+
 ## The page API: change sets and layout queries
 
 The happy paths sit on `onerender.Page`, which keeps its box and fragment trees between changes. Edit the document through onehtml, hand the page the change set, and only what the change reached is restyled and laid out. Geometry queries answer synchronously.
@@ -132,7 +166,7 @@ It prints `before: b` and `after: a b` (`ExamplePage_Update` in the root package
 
 ## Parity with the reference library
 
-onerender is written for Go from the specifications. It is judged by an internal conformance suite, a language-neutral set of cases with Chrome-derived expectations that the reference .NET library ([onerender-csharp](https://github.com/recursive-ai-oss/onerender-csharp)) is judged by too. Measured against RecursiveAI.OneRender 1.7.0, the reference passes 3,248 of the suite's cases and onerender passes 3,219 of those. The other 29 are recorded deviations, none a failure: the table lists, per suite, the cases the reference passes, how many of them onerender passes, and onerender's deviations on them. Cases the reference does not pass are not counted.
+onerender is written for Go from the specifications. It is judged by an internal conformance suite, a language-neutral set of cases with Chrome-derived expectations that the reference .NET library ([onerender-csharp](https://github.com/recursive-ai-oss/onerender-csharp)) is judged by too. Measured against RecursiveAI.OneRender 1.7.0, the reference passes 3,248 of the suite's cases and onerender passes 3,240 of those. The other 8 are recorded deviations, none a failure: the table lists, per suite, the cases the reference passes, how many of them onerender passes, and onerender's deviations on them. Cases the reference does not pass are not counted.
 
 | Suite | Reference passes | onerender passes them | onerender deviations on them |
 |---|--:|--:|--:|
@@ -152,14 +186,14 @@ onerender is written for Go from the specifications. It is judged by an internal
 | paged | 392 | 392 | 0 |
 | paint | 86 | 86 | 0 |
 | pdf | 111 | 111 | 0 |
-| raster | 887 | 866 | 21 |
+| raster | 887 | 880 | 7 |
 | safety | 276 | 276 | 0 |
-| style | 199 | 192 | 7 |
+| style | 199 | 199 | 0 |
 | tables | 172 | 172 | 0 |
 | text | 95 | 95 | 0 |
-| **Total** | **3248** | **3219** | **29** |
+| **Total** | **3248** | **3240** | **8** |
 
-Nineteen of the 29 are recorded as waiting on the style layer: container queries, `@supports`, math functions, container units, typed `attr()`, `calc-size()`, a media-query resolution case, `image-light-dark()` and `grid-lanes`. Nine are rare layouts (`initial-letter`, `text-box-trim` across columns, balanced multi-column fill, scroll buttons, an inline list with a table child, and right-to-left vertical text in columns), and one is the `::selection` background shorthand.
+The 8 are rare layouts and one pseudo-element: `text-box-trim` across columns (3), balanced multi-column fill (1), scroll buttons (1), an inline list with a table child (1), right-to-left vertical text in columns (1), and the `::selection` background of a placeholder (1).
 
 ## Speed
 
