@@ -44,6 +44,11 @@ type gridAbs struct {
 	// flow marks the alignments of a box in a block container: only an axis
 	// whose alignment is not the default moves the box off its flow position.
 	flow bool
+	// yDone says the block-axis alignment was applied to the static position
+	// already, where a multi-column container moved the box into a column.
+	yDone bool
+	// xDone is yDone for the inline axis.
+	xDone bool
 }
 
 // sizesToContent reports whether the alignment keeps an auto-sized box that
