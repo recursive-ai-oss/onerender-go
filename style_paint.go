@@ -212,6 +212,15 @@ type DecorationSpec struct {
 	// SkipInk is text-decoration-skip-ink; the zero value, auto, leaves gaps
 	// where glyph ink crosses an underline or overline.
 	SkipInk SkipInk
+	// InsetStart and InsetEnd are text-decoration-inset (CSS Text Decoration
+	// 4 section 2.9.1) in px: how far the line's start and end move inward;
+	// negative values extend it. InsetStartPct and InsetEndPct are the
+	// percentage parts, of the decorating box's inline size. InsetAuto is the
+	// keyword auto, which trims a little at each end so that neighbouring
+	// decorated boxes do not join.
+	InsetStart, InsetEnd       float64
+	InsetStartPct, InsetEndPct float64
+	InsetAuto                  bool
 }
 
 // SkipInk is the computed text-decoration-skip-ink (CSS Text Decoration 4
@@ -1774,6 +1783,7 @@ func parsePaintStyle(st *Style, get func(string) string, getPx func(string) stri
 		}
 		d.Under = hasWord(get("text-underline-position"), "under")
 		d.SkipInk = parseSkipInk(get("text-decoration-skip-ink"))
+		parseDecoInset(d, getPx("text-decoration-inset"))
 	}
 	ps.Filter = parseFilterList(getPx("filter"), cur)
 	ps.FilterRef = filterURLRef(get("filter"))
@@ -1938,4 +1948,36 @@ func parseSkipInk(v string) SkipInk {
 		return SkipInkAll
 	}
 	return SkipInkAuto
+}
+
+// parseDecoInset reads text-decoration-inset: one or two lengths or
+// percentages (the second defaults to the first), or auto. A value it cannot
+// read leaves the initial zero.
+func parseDecoInset(d *DecorationSpec, v string) {
+	w := fieldsTop(trimSpace(v))
+	if len(w) == 1 && asciiLower(w[0]) == "auto" {
+		d.InsetAuto = true
+		return
+	}
+	if len(w) == 0 || len(w) > 2 {
+		return
+	}
+	var px, pct [2]float64
+	for i, t := range w {
+		if n := len(t); n > 1 && t[n-1] == '%' {
+			f, err := strconv.ParseFloat(t[:n-1], 64)
+			if err != nil {
+				return
+			}
+			pct[i] = f
+		} else if f, ok := parsePx(t); ok {
+			px[i] = f
+		} else {
+			return
+		}
+	}
+	if len(w) == 1 {
+		px[1], pct[1] = px[0], pct[0]
+	}
+	d.InsetStart, d.InsetEnd, d.InsetStartPct, d.InsetEndPct = px[0], px[1], pct[0], pct[1]
 }

@@ -241,7 +241,10 @@ type decoRef struct {
 func (q *painter) decorationsOf(b *Box) []decoRef {
 	out := q.pool.decos[:0]
 	for a := b; a != nil; a = a.Parent {
-		if a.Style != nil && a.Style.Paint.Deco.Lines != 0 {
+		// A text box carries a copy of its parent's decoration: the parent
+		// is the decorating box and draws the line once.
+		copied := a.Kind == BoxText && a.Parent != nil && a.Parent.Style != nil && a.Parent.Style.Paint.Deco.Lines != 0
+		if a.Style != nil && a.Style.Paint.Deco.Lines != 0 && !copied {
 			out = append(out, decoRef{a.Node, a, &a.Style.Paint.Deco})
 		}
 		// CSS Text Decoration 3 section 2: a decoration reaches the in-flow
@@ -317,12 +320,30 @@ func (q *painter) paintDecoLines(owner NodeID, d decoRef, op *paintOp, base floa
 		return
 	}
 	x0, w := op.x, op.f.W
+	// text-decoration-inset moves the ends of the line of the decorating box
+	// (CSS Text Decoration 4 section 2.9.1); lo and hi bound what is drawn.
+	lo, hi := q.decoInset(op, d, x0, w, thick)
+	if hi <= lo {
+		return
+	}
+	emit := func(kind uint8, a, b, top float64) {
+		a, b = math.Max(a, lo), math.Min(b, hi)
+		if b > a {
+			q.decoLine(owner, s, kind, a, top, b-a, thick, col)
+		}
+	}
 	line := func(kind uint8, top float64) {
 		// A line carried to another box's baseline does not sit beside this
 		// text's ink to skip it.
 		if s.SkipInk == SkipInkNone || s.Wavy || kind == 3 || shift != 0 {
-			q.decoLine(owner, s, kind, x0, top, w, thick, col)
+			emit(kind, lo, hi, top)
 			return
+		}
+		if lo < x0 {
+			emit(kind, lo, x0, top)
+		}
+		if hi > x0+w {
+			emit(kind, x0+w, hi, top)
 		}
 		// Underlines and overlines leave gaps around glyph ink (CSS Text
 		// Decoration 4 section 3.4).
@@ -334,14 +355,14 @@ func (q *painter) paintDecoLines(owner NodeID, d decoRef, op *paintOp, base floa
 		at := 0.0
 		for _, sp := range spans {
 			if sp[0] > at+1e-6 {
-				q.decoLine(owner, s, kind, x0+at, top, math.Min(sp[0], w)-at, thick, col)
+				emit(kind, x0+at, x0+math.Min(sp[0], w), top)
 			}
 			at = math.Max(at, sp[1])
 			if at >= w {
 				return
 			}
 		}
-		q.decoLine(owner, s, kind, x0+at, top, w-at, thick, col)
+		emit(kind, x0+at, x0+w, top)
 	}
 	if !over {
 		if s.Lines&DecoUnderline != 0 {
@@ -548,4 +569,126 @@ func (q *painter) paintLineBG(op *paintOp) {
 		return
 	}
 	q.fillBox(node, partBackground, 1, q.snapRect(u.X, u.Y, u.W, u.H), Radii{}, SolidPaint(op.f.firstBG))
+}
+
+// decoInset returns the extent along the line, in the painter's space, of the
+// decoration d on the text fragment of op, whose own extent is x0 to x0+w:
+// text-decoration-inset trims or extends the start of the decorating box's
+// first fragment and the end of its last (every fragment's with
+// box-decoration-break: clone). The box's fragment is its stretch of an inline
+// box, or the line of a block container.
+func (q *painter) decoInset(op *paintOp, d decoRef, x0, w, thick float64) (lo, hi float64) {
+	lo, hi = x0, x0+w
+	s := d.spec
+	if d.box == nil || !s.InsetAuto && s.InsetStart == 0 && s.InsetEnd == 0 && s.InsetStartPct == 0 && s.InsetEndPct == 0 {
+		return
+	}
+	if op.f.Box != nil && op.f.Box.Style.WritingMode.Vertical() || d.box.Style.WritingMode.Vertical() {
+		return
+	}
+	// Find the fragment of the decorating box that holds the text, and its
+	// extent along the line.
+	var sx, sw float64
+	first, last := true, true
+	found := false
+	acc := 0.0
+	for cur, p, depth := op.f, op.f.parent, 0; p != nil && depth < 4096; cur, p, depth = p, p.parent, depth+1 {
+		acc += cur.X
+		if p.Kind == FragInline && p.Box == d.box {
+			sx, sw = op.x-acc, p.W
+			first, last = !p.Resumed && !earlierPiece(p, d.box), !p.Continued
+			if p.edgeOwn&edgeOwnSet != 0 {
+				first, last = p.edgeOwn&edgeOwnStart != 0, p.edgeOwn&edgeOwnEnd != 0
+			}
+			found = true
+			break
+		}
+		if p.Kind == FragLine && !d.box.Style.Display.IsInlineLevel() {
+			// The line's text: from its first piece to the end of its last.
+			min, max := math.Inf(1), math.Inf(-1)
+			for _, c := range p.Children {
+				min, max = math.Min(min, c.X), math.Max(max, c.X+c.W)
+			}
+			if min > max {
+				return
+			}
+			sx, sw = op.x-acc+min, max-min
+			if h := p.parent; h != nil {
+				for _, sib := range h.Children {
+					if sib.Kind == FragLine && sib != p {
+						if sib.Y < p.Y {
+							first = false
+						} else {
+							last = false
+						}
+					}
+				}
+			}
+			found = true
+			break
+		}
+	}
+	if !found {
+		return
+	}
+	start, end := s.InsetStart+s.InsetStartPct*sw/100, s.InsetEnd+s.InsetEndPct*sw/100
+	if s.InsetAuto {
+		start, end = thick, thick
+	}
+	// The start is the left end in left-to-right text.
+	left, right, hasLeft, hasRight := start, end, first, last
+	if d.box.Style.Direction == DirectionRTL {
+		left, right, hasLeft, hasRight = end, start, last, first
+	}
+	if d.box.Style.BoxDecorationClone {
+		hasLeft, hasRight = true, true
+	}
+	const eps = 1e-3
+	if hasLeft {
+		if x0 <= sx+eps {
+			lo = sx + left
+		} else if sx+left > lo {
+			lo = sx + left
+		}
+	}
+	if hasRight {
+		if x0+w >= sx+sw-eps {
+			hi = sx + sw - right
+		} else if sx+sw-right < hi {
+			hi = sx + sw - right
+		}
+	}
+	return
+}
+
+// earlierPiece reports whether an earlier line of the block holds a piece of
+// box b, so that the stretch p is not the box's first.
+func earlierPiece(p *Fragment, b *Box) bool {
+	ln := p
+	for ln != nil && ln.Kind != FragLine {
+		ln = ln.parent
+	}
+	if ln == nil || ln.parent == nil {
+		return false
+	}
+	var stack []*Fragment
+	for _, sib := range ln.parent.Children {
+		if sib == ln {
+			break
+		}
+		if sib.Kind == FragLine {
+			stack = append(stack, sib)
+		}
+	}
+	for n := 0; len(stack) > 0 && n < 100000; n++ {
+		f := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if f.Kind == FragInline && f.Box == b {
+			return true
+		}
+		if f.Kind == FragLine || f.Kind == FragInline {
+			stack = append(stack, f.Children...)
+		}
+	}
+	return false
 }
