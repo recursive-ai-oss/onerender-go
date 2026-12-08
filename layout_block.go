@@ -2674,7 +2674,10 @@ func (c *layoutCtx) quirksFill(b *Box, e *edgeSet, in flowIn) (float64, bool) {
 // or when no axis moves the box off its flow position.
 func blockStaticAlign(cst *Style, ch *Box) *gridAbs {
 	gs := ch.Style.Grid
-	js := gs.JustifySelf
+	// At its static position a box has no anchor to centre on: anchor-center
+	// behaves as center (CSS Anchor Positioning 1 section 4.2).
+	gs.AlignSelf = demoteAnchorCenter(gs.AlignSelf)
+	js := demoteAnchorCenter(gs.JustifySelf)
 	if js.Kind == AlignAuto {
 		// The container's justify-items gives the inline axis its default;
 		// align-items does not reach the block axis of a block container.

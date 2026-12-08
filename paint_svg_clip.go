@@ -1,6 +1,7 @@
 package onerender
 
 import (
+	"math"
 	"strconv"
 	"strings"
 
@@ -139,6 +140,92 @@ func withoutDecl(style, name string) string {
 	return b.String()
 }
 
+// filterElement finds the filter element with the given id, or NoNode.
+func (q *painter) filterElement(id string) NodeID {
+	t := q.p.tree
+	for i := range t.nodes {
+		n := &t.nodes[i]
+		if n.removed || n.kind != NodeElement || n.tag != "filter" {
+			continue
+		}
+		if v, ok := t.Attr(NodeID(i), "id"); ok && v == id {
+			return NodeID(i)
+		}
+	}
+	return NoNode
+}
+
+// svgFilterOp makes the filter operation that runs the SVG filter element
+// named id over the content of an element whose border box is box. The
+// region it reports holds the filter region (Filter Effects 1 section 4.3:
+// the default is 10% beyond the box on each side), so an element that paints
+// nothing still gets a layer to draw the filter's output in.
+func (q *painter) svgFilterOp(id string, box Rect) (FilterOp, bool) {
+	t := q.p.tree
+	fe := q.filterElement(id)
+	if fe == NoNode {
+		return FilterOp{}, false
+	}
+	body, ok := svgMarkupStyled(t, fe, q.p.svgCascade, nil)
+	if !ok {
+		return FilterOp{}, false
+	}
+	reg := Rect{box.X - 0.1*box.W, box.Y - 0.1*box.H, 1.2 * box.W, 1.2 * box.H}
+	user, _ := t.Attr(fe, "filterUnits")
+	userSpace := trimSpace(user) == "userSpaceOnUse"
+	fs := 16.0
+	if v, ok := t.Attr(fe, "font-size"); ok {
+		if l, ok := ParseLength(trimSpace(v)); ok && l.Kind == LengthPx && l.Px > 0 {
+			fs = l.Px
+		}
+	}
+	// The filter region's numbers are read here, so that percentages, font
+	// units and calc() mean what Filter Effects 1 section 4.3 says for an
+	// element with a CSS box: objectBoundingBox values are fractions of the
+	// box (a length counts as its px value, unitless), and userSpaceOnUse
+	// percentages are of the reference box.
+	var v [4]float64
+	var have [4]bool
+	vals := map[string]string{}
+	for i, name := range [...]string{"x", "y", "width", "height"} {
+		s, has := t.Attr(fe, name)
+		if !has {
+			continue
+		}
+		basis := 1.0
+		if userSpace {
+			basis = box.W
+			if i&1 == 1 {
+				basis = box.H
+			}
+		}
+		m, ok := evalMathPct(trimSpace(s), unitCtx{fs: fs, rootFs: 16}, basis, true)
+		if !ok && strings.HasSuffix(trimSpace(s), "%") {
+			continue
+		}
+		if ok && (m.dim == dimNumber || m.dim == dimLength) && !math.IsInf(m.v, 0) {
+			v[i], have[i] = m.v, true
+			vals[name] = strconv.FormatFloat(m.v, 'f', -1, 64)
+		}
+	}
+	if len(vals) > 0 {
+		body = setFilterAttrs(body, vals)
+	}
+	if have[0] && have[1] && have[2] && have[3] {
+		var r Rect
+		if userSpace {
+			r = Rect{box.X + v[0], box.Y + v[1], v[2], v[3]}
+		} else {
+			r = Rect{box.X + v[0]*box.W, box.Y + v[1]*box.H, v[2] * box.W, v[3] * box.H}
+		}
+		reg = unionRect(reg, r)
+	}
+	if !(reg.W > 0 && reg.H > 0) || reg.W > 1<<14 || reg.H > 1<<14 {
+		reg = box
+	}
+	return FilterOp{Kind: FilterSVG, Ref: id, Defs: body, Box: box, Region: reg}, true
+}
+
 // paintEmptyFilter draws what a filter element makes of an element that paints
 // nothing, such as a box with no size: with filterUnits="userSpaceOnUse" and
 // a region in numbers, the filter still produces output there, with the
@@ -147,17 +234,7 @@ func withoutDecl(style, name string) string {
 // over its pixels, which the display list has no operation for.
 func (q *painter) paintEmptyFilter(f *Fragment, id string, x, y float64) {
 	t := q.p.tree
-	fe := NoNode
-	for i := range t.nodes {
-		n := &t.nodes[i]
-		if n.removed || n.kind != NodeElement || n.tag != "filter" {
-			continue
-		}
-		if v, ok := t.Attr(NodeID(i), "id"); ok && v == id {
-			fe = NodeID(i)
-			break
-		}
-	}
+	fe := q.filterElement(id)
 	if fe == NoNode {
 		return
 	}
@@ -192,4 +269,74 @@ func (q *painter) paintEmptyFilter(f *Fragment, id string, x, y float64) {
 	b.WriteString(`)"/></svg>`)
 	q.l.SetNode(f.Node)
 	q.l.DrawSVG(q.uid(f.Node, partImage, 2), Rect{x + r[0], y + r[1], r[2], r[3]}, Color{}, b.String())
+}
+
+// insideSVG reports whether an element is a descendant of an svg element. The
+// SVG drawing handles the filters of those itself.
+func (t *Tree) insideSVG(id NodeID) bool {
+	if id == NoNode {
+		return false
+	}
+	for p, n := t.Parent(id), 0; p != NoNode && n < 4096; p, n = t.Parent(p), n+1 {
+		if t.nodes[p].kind == NodeElement && t.nodes[p].tag == "svg" {
+			return true
+		}
+	}
+	return false
+}
+
+// setFilterAttrs replaces the named attributes on the first element of an SVG
+// markup string with the given values, adding those it does not have.
+func setFilterAttrs(markup string, vals map[string]string) string {
+	end := strings.IndexByte(markup, '>')
+	if end < 0 {
+		return markup
+	}
+	tag := markup[:end]
+	self := strings.HasSuffix(tag, "/")
+	if self {
+		tag = tag[:len(tag)-1]
+	}
+	// Drop the attributes being replaced.
+	var out strings.Builder
+	i := strings.IndexAny(tag, " \t\r\n")
+	if i < 0 {
+		return markup
+	}
+	out.WriteString(tag[:i])
+	rest := tag[i:]
+	for len(rest) > 0 {
+		j := 0
+		for j < len(rest) && (rest[j] == ' ' || rest[j] == '\t' || rest[j] == '\r' || rest[j] == '\n') {
+			j++
+		}
+		k := j
+		for k < len(rest) && rest[k] != '=' {
+			k++
+		}
+		if k >= len(rest) || k+1 >= len(rest) {
+			break
+		}
+		name := rest[j:k]
+		q := rest[k+1]
+		m := strings.IndexByte(rest[k+2:], q)
+		if (q != '"' && q != '\'') || m < 0 {
+			break
+		}
+		attr := rest[j : k+2+m+1]
+		if _, replaced := vals[name]; !replaced {
+			out.WriteByte(' ')
+			out.WriteString(attr)
+		}
+		rest = rest[k+2+m+1:]
+	}
+	for _, name := range [...]string{"x", "y", "width", "height"} {
+		if v, ok := vals[name]; ok {
+			out.WriteString(" " + name + `="` + v + `"`)
+		}
+	}
+	if self {
+		out.WriteByte('/')
+	}
+	return out.String() + markup[end:]
 }
