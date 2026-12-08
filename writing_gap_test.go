@@ -49,3 +49,13 @@ func TestOrthogonalCellVerticalAlign(t *testing.T) {
 		}
 	}
 }
+
+// Without a border or padding at its start, a box does not contain the margin
+// of an empty child that collapsed through itself, even with a border at its
+// end: the margin joins the box's own.
+func TestEmptyChildMarginJoinsOwnWithoutTopBorder(t *testing.T) {
+	p := newTestPage(t, `<!DOCTYPE html><body style="margin:0"><div id=w style="border-bottom:40px solid green"><div style="margin:10px 0"></div></div></body>`, 400, 300)
+	if r := rectOf(t, p, "w"); r.H != 40 {
+		t.Errorf("#w = %v, want height 40", r)
+	}
+}
