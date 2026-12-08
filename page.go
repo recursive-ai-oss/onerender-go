@@ -162,7 +162,8 @@ type Page struct {
 	paged     *pagedState   // set while the document is paginated
 	// unitVP, set while paginating, is the size viewport units resolve against.
 	unitVP *[2]float64
-	// mediaVP, set while paginating, is the size media features see.
+	// mediaVP, set by a pagination and kept until the viewport is set again, is
+	// the size media features see.
 	mediaVP *[2]float64
 	// freshEngine says the next viewport restyle must build the cascade's
 	// engine again (see applyViewport).

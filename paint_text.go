@@ -314,7 +314,9 @@ func (q *painter) paintDecoLines(owner NodeID, d decoRef, op *paintOp, base floa
 	}
 	x0, w := op.x, op.f.W
 	line := func(kind uint8, top float64) {
-		if s.SkipInk == SkipInkNone || s.Wavy || kind == 3 {
+		// A line carried to another box's baseline does not sit beside this
+		// text's ink to skip it.
+		if s.SkipInk == SkipInkNone || s.Wavy || kind == 3 || shift != 0 {
 			q.decoLine(owner, s, kind, x0, top, w, thick, col)
 			return
 		}

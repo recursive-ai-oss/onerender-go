@@ -6,7 +6,7 @@ import "testing"
 // baseline of its line, whatever vertical-align the inline boxes inside have
 // (CSS 2.2 section 16.3.1): all the underlines join into one.
 func TestDecorationIgnoresDescendantVerticalAlign(t *testing.T) {
-	p := newTestPage(t, `<style>body{margin:0}div{font:40px/1 "Liberation Serif";text-decoration:underline;text-decoration-skip-ink:none}
+	p := newTestPage(t, `<style>body{margin:0}div{font:40px/1 "Liberation Serif";text-decoration:underline;}
 span{font-size:16px}#up{vertical-align:12px}#down{vertical-align:-12px}</style>
 <div><span><span id=up>aaaa</span><span>bbbb</span><span id=down>cccc</span></span></div>`, 400, 200)
 	var ys []float64
@@ -28,7 +28,7 @@ span{font-size:16px}#up{vertical-align:12px}#down{vertical-align:-12px}</style>
 // An inline box that sets the decoration itself carries it along when it is
 // raised: the line belongs to that box.
 func TestDecorationFollowsOwnVerticalAlign(t *testing.T) {
-	p := newTestPage(t, `<style>body{margin:0;font:20px/1 "Liberation Serif"}span{text-decoration:underline;text-decoration-skip-ink:none}</style>
+	p := newTestPage(t, `<style>body{margin:0;font:20px/1 "Liberation Serif"}span{text-decoration:underline;}</style>
 <p style="margin:0"><span>aaaa</span><span style="vertical-align:10px">bbbb</span></p>`, 400, 200)
 	var ys []float64
 	for _, it := range paintKinds(t, p) {

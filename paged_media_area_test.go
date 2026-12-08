@@ -102,3 +102,30 @@ func TestPaginateVerticalAbsoluteBoxOnFirstPage(t *testing.T) {
 		t.Error("the positioned box is missing from the first page")
 	}
 }
+
+// A page painted after pagination shows the styles it was laid out with: the
+// canvas takes the background a media query chose for the default page area,
+// even though the page itself was created with another viewport.
+func TestPaginatedCanvasKeepsMediaChosenBackground(t *testing.T) {
+	const src = `<!DOCTYPE html><style>@page{size:10in;margin:2in}
+body{margin:0;width:4in;height:3in;background:red}
+@media (min-width:4in) and (max-width:5in) and (min-height:2in) and (max-height:3in){body{background:green}}</style>text`
+	p := NewPage(Options{Width: 800, Height: 600, Print: true, Fonts: loadTestFonts(t)})
+	if err := p.LoadDocument(parseHTML(t, src)); err != nil {
+		t.Fatal(err)
+	}
+	pd := p.Paginate(PagedOptions{Width: 480, Height: 288, Margin: [4]float64{48, 48, 48, 48}})
+	l := NewDisplayList()
+	if err := pd.PaintPage(l, 0, PaintOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, it := range l.Items() {
+		if it.Kind == ItemFillRect {
+			if c := it.Paint.Color; c.R != 0 || c.G < 0.4 {
+				t.Fatalf("canvas fill %v, want green", c)
+			}
+			return
+		}
+	}
+	t.Fatal("no canvas fill")
+}

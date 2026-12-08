@@ -116,6 +116,12 @@ func (p *Page) SetViewport(w, h float64) {
 	if math.IsNaN(w) || math.IsNaN(h) || w <= 0 || h <= 0 {
 		return
 	}
+	if p.paged == nil && p.mediaVP != nil {
+		// The media size a pagination left behind (so that pages painted
+		// afterwards keep the styles they were laid out with) gives way to
+		// the viewport again.
+		p.mediaVP, p.vpStale, p.freshEngine = nil, true, true
+	}
 	w, h = clampViewport(w, p.opts.Width), clampViewport(h, p.opts.Height)
 	if w == p.opts.Width && h == p.opts.Height {
 		return

@@ -174,7 +174,7 @@ func (p *Page) PaginateContext(ctx context.Context, opts PagedOptions) (*PagedDo
 	}
 	defer func() {
 		p.opts.Scrollbars = sbMode
-		p.paged, p.unitVP, p.mediaVP = nil, nil, nil
+		p.paged, p.unitVP = nil, nil
 		if p.rootBox != nil {
 			p.tree.dirty = true
 			p.rootBox.markDirty()
@@ -794,8 +794,10 @@ func (pg *paginator) run() {
 	defer func() {
 		p.paged.hints, p.paged.hintGen, p.paged.columns = nil, 0, nil
 		uv, mv := p.unitVP, p.mediaVP
+		// The media size stays, so that the pages keep the styles they were
+		// laid out with when they are painted; SetViewport ends it.
 		p.freshEngine = p.freshEngine || mv != nil
-		p.unitVP, p.mediaVP = nil, nil
+		p.unitVP = nil
 		if cw, ch := p.Viewport(); cw != oldW || ch != oldH {
 			p.SetViewport(oldW, oldH)
 			p.restyleForViewport()
