@@ -436,6 +436,11 @@ func (e *animEngine) buildFrames(x *effect, rk *onehtml.ResolvedKeyframes, id No
 				// The cascade's name for font-stretch.
 				pn = "font-stretch"
 			}
+			if pn == "contain" {
+				// Containment is not animatable: it changes what the box is,
+				// not how it looks (CSS Containment 2 lists no animation).
+				continue
+			}
 			c := ctx
 			if v.Property == "font-size" {
 				c.u.fs = e.parentFont(id)

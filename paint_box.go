@@ -846,12 +846,16 @@ func (q *painter) paintReplaced(op *paintOp) {
 	q.l.DrawImage(q.uid(f.Node, partImage, 0), ImageData{Image: h, Host: q.p.hostHandle(h), Src: srcR, Sampling: smooth}, vis)
 }
 
-// paintCollapsedBorder draws the borders of a cell in a collapsing table: the
-// half of each winning border inside the cell, and on the table's outer edge
-// the half outside it, which the cell owns too.
+// paintCollapsedBorder draws the borders of a cell in a collapsing table. A
+// collapsed border lies centred on the grid line between two cells (CSS 2.2
+// section 17.6.2), so the cell draws the whole border along each side as a
+// ring centred on the edges of its box; its neighbour draws the same pixels
+// from the other side, and a border of one device pixel stays one pixel
+// wide instead of growing to two.
 func (q *painter) paintCollapsedBorder(node NodeID, g *boxGeom, cb *collBorders) {
-	var in, out [4]BorderSide
-	var anyIn, anyOut bool
+	var in [4]BorderSide
+	var hv [4]float64
+	var anyIn bool
 	var grow [4]float64
 	for i := 0; i < 4; i++ {
 		if cb.style[i] == BorderNone || cb.style[i] == BorderHidden || cb.half[i] <= 0 {
@@ -881,32 +885,28 @@ func (q *painter) paintCollapsedBorder(node NodeID, g *boxGeom, cb *collBorders)
 			}
 			continue
 		}
-		if w := g.bw[i]; w > 0 {
-			in[i] = BorderSide{Style: cb.style[i], Width: w, Color: cb.color[i]}
-			anyIn = true
+		w := math.Floor(float64(2*cb.half[i]*q.dpr)+1e-6) / q.dpr
+		if w <= 0 {
+			w = 1 / q.dpr
 		}
+		in[i] = BorderSide{Style: cb.style[i], Width: w, Color: cb.color[i]}
+		hv[i] = cb.half[i]
+		anyIn = true
 		if cb.outer[i] {
-			w := math.Max(math.Floor(float64(cb.half[i]*q.dpr)+0.5), 0) / q.dpr
-			if w > 0 {
-				out[i] = BorderSide{Style: cb.style[i], Width: w, Color: cb.color[i]}
-				grow[i] = w
-				anyOut = true
-			}
+			grow[i] = math.Max(math.Floor(float64(cb.half[i]*q.dpr)+0.5), 0) / q.dpr
 		}
 	}
 	q.l.SetNode(node)
-	if anyIn {
-		q.l.DrawBorder(q.uid(node, partBorder, 0), g.bb, Radii{}, in)
+	if anyIn && g.frag != nil {
+		f := g.frag
+		r := q.snapRect(g.fx-hv[EdgeLeft], g.fy-hv[EdgeTop], f.W+hv[EdgeLeft]+hv[EdgeRight], f.H+hv[EdgeTop]+hv[EdgeBottom])
+		q.l.DrawBorder(q.uid(node, partBorder, 0), r, Radii{}, in)
 	}
 	if cb.gapBelow > 0 {
 		gap := Rect{g.bb.X - grow[EdgeLeft], g.bb.Y + g.bb.H, g.bb.W + grow[EdgeLeft] + grow[EdgeRight], cb.gapBelow}
 		var one [4]BorderSide
 		one[EdgeBottom] = BorderSide{Style: BorderSolid, Width: cb.gapBelow, Color: cb.color[EdgeBottom]}
 		q.l.DrawBorder(q.uid(node, partBorder, 6), gap, Radii{}, one)
-	}
-	if anyOut {
-		r := Rect{g.bb.X - grow[EdgeLeft], g.bb.Y - grow[EdgeTop], g.bb.W + grow[EdgeLeft] + grow[EdgeRight], g.bb.H + grow[EdgeTop] + grow[EdgeBottom]}
-		q.l.DrawBorder(q.uid(node, partBorder, 1), r, Radii{}, out)
 	}
 }
 

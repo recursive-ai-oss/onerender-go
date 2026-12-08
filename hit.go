@@ -247,7 +247,7 @@ func establishesStackingContextC(st *Style, isRoot, contain bool) bool {
 	}
 	// Layout and paint containment make a stacking context (CSS Containment 2
 	// sections 3.2 and 3.3).
-	if contain && st.Contain&(ContainLayout|ContainPaint) != 0 {
+	if contain && (st.Contain&(ContainLayout|ContainPaint) != 0 || st.WillChangeContain) {
 		return true
 	}
 	// will-change naming a property that makes a stacking context makes one

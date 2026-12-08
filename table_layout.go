@@ -873,7 +873,7 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 				cl.frag = cf
 				cb0.dropCaches()
 			}
-			if (cl.pctDep && cellHeightIsSpecified(st, cb0.Style) || cl.softDep && cellOwnHeightIsSpecified(cb0.Style)) && !cl.reused {
+			if (cl.pctDep && cellHeightIsSpecified(st, cb0.Style) || cl.softDep && cellOwnHeightIsSpecified(cb0.Style) || cellAbsReach(cb0, cl.nat.H, H)) && !cl.reused {
 				// CSS Tables 3 section 3.10.6: percentage heights ignored in
 				// the first layout resolve against the cell's used height.
 				cellIn := flowIn{bfc: &bfcState{}, cbX: 0, cbW: cw, y: 0, hasFixedW: true, fixedW: cw, hasFixedH: true, fixedH: H, dir: st.Direction, pctW: W, hasPct: true}
@@ -1290,6 +1290,29 @@ func (c *layoutCtx) placeRowAbs(m *tblModel, row *Box, cells []int, rf *Fragment
 	}
 	c.pend = c.pend[:top]
 	c.pendFix = c.pendFix[:top]
+}
+
+// cellAbsReach reports whether a cell that the row stretches from its natural
+// height nat to h holds absolutely positioned boxes that resolve against it,
+// so they are placed again against the height the row gives it (CSS Tables 3
+// section 3.10.5: the cell's used height is its block size).
+func cellAbsReach(cell *Box, nat, h float64) bool {
+	if math.Abs(nat-h) < 1e-6 || cell.Style.Position == PositionStatic && !isFixedContainingBlock(cell.Style) {
+		return false
+	}
+	stack := append(make([]*Box, 0, 16), cell.Children...)
+	for n := 0; len(stack) > 0 && n < 4096; n++ {
+		b := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if b.OutOfFlow && b.Style.Float == FloatNone {
+			return true
+		}
+		if b.Style.Position != PositionStatic || isFixedContainingBlock(b.Style) {
+			continue
+		}
+		stack = append(stack, b.Children...)
+	}
+	return false
 }
 
 // cellHeightIsSpecified reports whether percentage heights of a cell's

@@ -44,7 +44,8 @@ func (c *layoutCtx) intrinsicBox(b *Box) (min, max float64) {
 		// Containment 2 section 3.1); a table keeps its own columns. The
 		// content's size is contain-intrinsic-width instead (CSS Sizing 4
 		// section 5.2).
-		min, max = b.Style.ContainIntrinsicW, b.Style.ContainIntrinsicW
+		ciw, _ := c.containIntrinsic(b)
+		min, max = ciw, ciw
 	case c.p.ctlAutoW(b) > 0:
 		min, max = c.p.ctlAutoW(b), c.p.ctlAutoW(b)
 		if b.Style.Width.HasPercent() {
@@ -490,4 +491,15 @@ func min64i(a, b int) int {
 		return a
 	}
 	return b
+}
+
+// containIntrinsic returns the inline and block sizes a size-contained box
+// takes for its contents: contain-intrinsic-width and -height, exchanged in a
+// vertical frame, where the width is the block size (CSS Sizing 4 section
+// 5.2). A replaced box keeps them physical.
+func (c *layoutCtx) containIntrinsic(b *Box) (inline, block float64) {
+	if c.frame.Vertical() && b.Kind != BoxReplaced {
+		return b.Style.ContainIntrinsicH, b.Style.ContainIntrinsicW
+	}
+	return b.Style.ContainIntrinsicW, b.Style.ContainIntrinsicH
 }
