@@ -320,3 +320,12 @@ func TestPaintContainmentClipsTable(t *testing.T) {
 	}
 	t.Error("no 50px wide clip around the contained table's content")
 }
+
+// An empty block that clears floats it does not reach still keeps the
+// margin before it from collapsing with the margin after it.
+func TestEmptyClearingBlockNotReachedKeepsMarginsApart(t *testing.T) {
+	p := newTestPage(t, `<!DOCTYPE html><body style="margin:0;font:16px/20px sans-serif"><div style="float:left;width:20px;height:20px"></div><p style="margin:17px 0">one</p><p style="margin:17px 0">two</p><div style="clear:both"></div><div id=n style="margin-top:20px;height:5px"></div></body>`, 400, 400)
+	if r := rectOf(t, p, "n"); r.Y != 111 {
+		t.Fatalf("n at y=%v, want 111", r.Y)
+	}
+}

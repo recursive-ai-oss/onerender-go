@@ -304,6 +304,7 @@ func parseComputedWith(st *Style, cs *onehtml.ComputedStyle, get func(string) st
 		// descendants' stacking order can differ).
 		st.ClipPath = "clip " + c
 	}
+	parseShapeOutside(st, get, getPx)
 	parseFragmentStyle(st, cs, get)
 	parseGeneratedStyle(st, cs, get)
 	parseFlexComputed(st, get)
@@ -777,9 +778,9 @@ func containBits(v string) Containment {
 		case "inline-size":
 			b |= ContainInlineSize
 		case "strict":
-			b |= ContainSize | ContainLayout | ContainPaint
+			b |= ContainSize | ContainLayout | ContainPaint | ContainStyle
 		case "content":
-			b |= ContainLayout | ContainPaint
+			b |= ContainLayout | ContainPaint | ContainStyle
 		}
 	}
 	return b

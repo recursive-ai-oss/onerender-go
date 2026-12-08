@@ -85,6 +85,7 @@ func (q *painter) paintTextLine(op *paintOp) {
 				r = &t
 			}
 			xs, cl := q.pool.glyphBufs(len(r.Glyphs))
+			runText, runLo := f.runSource(f.Runs[ri])
 			var ys []float64
 			if r.OffsetY != nil {
 				ys = r.OffsetY
@@ -101,7 +102,7 @@ func (q *painter) paintTextLine(op *paintOp) {
 					xs[i] += r.OffsetX[i]
 				}
 				x += r.Advances[i]
-				cl[i] = int32(r.Clusters[i])
+				cl[i] = int32(r.Clusters[i] - runLo)
 			}
 			part := partText
 			if shadow > 0 {
@@ -133,7 +134,7 @@ func (q *painter) paintTextLine(op *paintOp) {
 					}
 					l.DrawGlyphRun(q.uid(node, part, id), GlyphRunSpec{
 						Face: r.Face, Size: r.Face.drawSize(r.Size), Origin: [2]float64{cx - w/2, base + dy}, Color: col,
-						Glyphs: r.Glyphs[i : i+1], X: []float64{0}, Y: gy, Clusters: cl[i : i+1], Text: f.Text, RTL: r.RTL, Blur: blur, SynthBold: sb, SynthSlant: ss,
+						Glyphs: r.Glyphs[i : i+1], X: []float64{0}, Y: gy, Clusters: cl[i : i+1], Text: runText, RTL: r.RTL, Blur: blur, SynthBold: sb, SynthSlant: ss,
 						Bounds: Rect{cx - w/2, base + dy - met.ascent, w, met.ascent + met.descent},
 					})
 					if turnedG {
@@ -160,7 +161,7 @@ func (q *painter) paintTextLine(op *paintOp) {
 			}
 			l.DrawGlyphRun(q.uid(node, part, seq*8+ri+shadow*2048), GlyphRunSpec{
 				Face: r.Face, Size: r.Face.drawSize(r.Size), Origin: [2]float64{pen, base + dy}, Color: col,
-				Glyphs: r.Glyphs, X: xs, Y: ys, Clusters: cl, Text: f.Text, RTL: r.RTL, Blur: blur, SynthBold: sb, SynthSlant: ss,
+				Glyphs: r.Glyphs, X: xs, Y: ys, Clusters: cl, Text: runText, RTL: r.RTL, Blur: blur, SynthBold: sb, SynthSlant: ss,
 				Bounds: Rect{pen, base + dy - met.ascent, bw, met.ascent + met.descent},
 			})
 			if squeezed {
@@ -434,3 +435,33 @@ func (q *painter) paintSelection(op *paintOp, node NodeID) {
 
 // selectionFill is the highlight of selected text.
 var selectionFill = rgb8(0x33, 0x90, 0xff)
+
+// runSource returns the part of the fragment's text a shaped run stands for,
+// and its byte offset in the text. A fragment that mixes fonts or directions
+// has several runs over one text; each run's source text must be its own
+// part, or a consumer that reads the text back (text extraction from a PDF)
+// would get the whole text once per run. The part runs from the run's first
+// cluster to the next cluster start of any run. A single run, or a fragment
+// with so many runs that the search is not worth its cost, keeps the whole text.
+func (f *Fragment) runSource(r *GlyphRun) (string, int) {
+	const maxRuns = 64
+	if len(f.Runs) < 2 || len(f.Runs) > maxRuns || len(r.Clusters) == 0 {
+		return f.Text, 0
+	}
+	lo, mx := len(f.Text), 0
+	for _, c := range r.Clusters {
+		lo, mx = min(lo, c), max(mx, c)
+	}
+	hi := len(f.Text)
+	for _, o := range f.Runs {
+		for _, c := range o.Clusters {
+			if c > mx && c < hi {
+				hi = c
+			}
+		}
+	}
+	if lo < 0 || lo >= hi || hi > len(f.Text) {
+		return f.Text, 0
+	}
+	return f.Text[lo:hi], lo
+}

@@ -207,6 +207,9 @@ type layoutCtx struct {
 	fonts         *fontSet
 	vw, vh        float64
 	depth         int
+	// beside counts the boxes whose width is being retried beside floats, so
+	// nested retries stay bounded.
+	beside int
 	// inCols counts the column strips being laid out.
 	inCols int
 	pend   [][]pendingPos // one list per open containing block, outermost first
@@ -214,6 +217,9 @@ type layoutCtx struct {
 	// spanners while in a logical frame; they take their computed style back
 	// when the layout of the columns is done.
 	pieceBoxes []*Box
+	// splitDist holds, for the pieces of a block with a height that a column
+	// spanner splits, what the pieces share of it.
+	splitDist map[*Box]*pieceDist
 	// pendFix marks the lists whose box also contains fixed boxes.
 	pendFix []bool
 	ts      *textState
@@ -277,8 +283,7 @@ type pullRec struct {
 // shift moves the floats of r down by d.
 func (r *pullRec) shift(d float64) {
 	for k := r.k0; k < r.k1 && k < len(r.bfc.floats); k++ {
-		r.bfc.floats[k].y0 += d
-		r.bfc.floats[k].y1 += d
+		r.bfc.floats[k].move(0, d)
 	}
 	for _, f := range r.kids {
 		f.absY += d

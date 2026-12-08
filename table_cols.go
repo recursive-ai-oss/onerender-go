@@ -109,7 +109,14 @@ func (c *layoutCtx) tableColumns(m *tblModel, spacing float64) []colCons {
 			continue
 		}
 		k.min = math.Max(k.min, cl.mn)
-		k.max = math.Max(k.max, cl.mx)
+		mx := cl.mx
+		if cc := m.cols[cl.col]; cc.fixed >= 0 && cl.fixedW < 0 {
+			// A column with a width of its own sets the preferred width of
+			// the cells that give none (CSS 2.2 section 17.5.2.2), whatever
+			// their content would take on one line.
+			mx = math.Max(cl.mn, cc.fixed)
+		}
+		k.max = math.Max(k.max, mx)
 		if cl.fixedW >= 0 {
 			k.fixed = math.Max(k.fixed, cl.fixedW)
 		}

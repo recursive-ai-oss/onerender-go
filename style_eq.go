@@ -358,6 +358,15 @@ func eqStyle(a, b *Style) bool {
 	if a.ClipPath != b.ClipPath {
 		return false
 	}
+	if a.ShapeOutside != b.ShapeOutside {
+		return false
+	}
+	if !eqLength(&a.ShapeMargin, &b.ShapeMargin) {
+		return false
+	}
+	if a.ShapeThreshold != b.ShapeThreshold {
+		return false
+	}
 	if a.Contain != b.Contain {
 		return false
 	}
@@ -380,6 +389,9 @@ func eqStyle(a, b *Style) bool {
 		return false
 	}
 	if a.BackdropRoot != b.BackdropRoot {
+		return false
+	}
+	if a.WillChangeContain != b.WillChangeContain {
 		return false
 	}
 	if a.OriginalInline != b.OriginalInline {
@@ -1062,6 +1074,9 @@ func eqClipShape(a, b *ClipShape) bool {
 		if !eqLength(&a.Pts[i34], &b.Pts[i34]) {
 			return false
 		}
+	}
+	if !eqLength(&a.PolyRound, &b.PolyRound) {
+		return false
 	}
 	if a.EvenOdd != b.EvenOdd {
 		return false

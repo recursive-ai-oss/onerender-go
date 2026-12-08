@@ -124,6 +124,11 @@ type Fragment struct {
 	// that last reached it; ownKids says Children is a list of the pool that
 	// no other fragment shares; spareRuns keeps the run list of a freed
 	// fragment for the next one.
+	// parFlows marks a flex container whose lines were cut apart and set one
+	// column after the other, and cutPre a piece of such a line that already
+	// is the part of its box in one column.
+	parFlows, cutPre bool
+
 	pooled    bool
 	shared    bool // a copy points at this fragment's lists, which stay out of the pool
 	ownKids   bool
@@ -192,11 +197,25 @@ type floatRec struct {
 	// initial marks the exclusion of an initial letter, which clear does not
 	// reach.
 	initial bool
+	// shape is the float area of a float with shape-outside; nil means the
+	// margin box. Only line boxes wrap by it (see bfcState.lineEdges).
+	shape *floatShape
+}
+
+// move translates the float, and its shape, by (dx, dy). A shape is shared by
+// the copies of a cached float, so it is copied rather than changed.
+func (r *floatRec) move(dx, dy float64) {
+	r.x0, r.x1, r.y0, r.y1 = r.x0+dx, r.x1+dx, r.y0+dy, r.y1+dy
+	if r.shape != nil {
+		r.shape = r.shape.translated(dx, dy)
+	}
 }
 
 // bfcState holds the floats of one block formatting context.
 type bfcState struct {
 	floats     []floatRec
+	shaped     int // floats with a shape
+	shapeSegs  int // outline segments of those shapes
 	lastTop    float64
 	hasLastTop bool
 }
@@ -204,6 +223,10 @@ type bfcState struct {
 const maxFloatsPerBFC = 4096
 
 func (f *bfcState) add(r floatRec) {
+	if r.shape != nil {
+		f.shaped++
+		f.shapeSegs += r.shape.size()
+	}
 	f.floats = append(f.floats, r)
 	f.lastTop, f.hasLastTop = r.y0, true
 }
@@ -234,8 +257,7 @@ func (f *bfcState) edges(cbL, cbR, y0, y1 float64) (l, r float64) {
 func (f *bfcState) shiftInitial(dy float64) {
 	for i := range f.floats {
 		if f.floats[i].initial {
-			f.floats[i].y0 += dy
-			f.floats[i].y1 += dy
+			f.floats[i].move(0, dy)
 		}
 	}
 }

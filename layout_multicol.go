@@ -141,6 +141,7 @@ func (c *layoutCtx) splitAroundSpanners(b *Box, depth int) []*Box {
 	} else {
 		flush(false)
 	}
+	share := &distShare{total: b.Style.Height.Px}
 	for k, i := range pieces {
 		st := *b.Style
 		clearEdge := func(st *Style, e Edge) {
@@ -181,6 +182,14 @@ func (c *layoutCtx) splitAroundSpanners(b *Box, depth int) []*Box {
 		} else {
 			st.Height, st.MinHeight = Length{Kind: LengthAuto}, Length{Kind: LengthAuto}
 		}
+		if b.Style.Height.Kind == LengthPx && b.Style.BoxSizing == BoxSizingContent && len(pieces) > 1 {
+			if c.splitDist == nil {
+				c.splitDist = map[*Box]*pieceDist{}
+			}
+			if len(c.splitDist) < maxSpannerScan {
+				c.splitDist[out[i]] = &pieceDist{share: share, last: k == len(pieces)-1}
+			}
+		}
 		out[i].Style, out[i].phys = &st, ph
 		if ph != nil {
 			ph.Height, ph.MinHeight = st.Height, st.MinHeight
@@ -193,6 +202,19 @@ func (c *layoutCtx) splitAroundSpanners(b *Box, depth int) []*Box {
 	b.dirty, b.sub = false, false
 	return out
 }
+
+// pieceDist is the height a block with a set height shares among the pieces a
+// column spanner cuts it into: each piece takes the room its content needs,
+// and the last one what is left (CSS Multi-column 1 section 6.1: the height
+// is distributed to hold the content of the pieces in turn).
+type pieceDist struct {
+	share *distShare
+	last  bool
+}
+
+// distShare is what the pieces of one block share: its height and what the
+// pieces laid out so far took.
+type distShare struct{ total, used float64 }
 
 func containsSpanner(b *Box, depth int) bool {
 	budget := maxSpannerScan
@@ -321,7 +343,10 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 	}
 	g := multicolGeometry(st, contentW)
 	mark := len(c.pieceBoxes)
+	oldDist := c.splitDist
+	c.splitDist = nil
 	defer func() {
+		c.splitDist = oldDist
 		for _, pb := range c.pieceBoxes[mark:] {
 			pb.Style, pb.phys = pb.phys, nil
 		}
@@ -441,17 +466,48 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 		// A segment between two spanners, however short, keeps their margins
 		// apart.
 		adjacent = false
+		for _, k := range r.kids {
+			if d := c.splitDist[k]; d != nil && d.last {
+				// The last piece takes what the others left of the height.
+				rem := math.Max(d.share.total-d.share.used, 0)
+				k.Style.Height, k.Style.MinHeight = PxLength(rem), Length{Kind: LengthAuto}
+				if k.phys != nil {
+					k.phys.Height, k.phys.MinHeight = k.Style.Height, k.Style.MinHeight
+				}
+			}
+		}
 		seg := &Box{Kind: BoxBlock, Anonymous: true, Style: segStyle, Children: r.kids, built: true}
 		before := c.pendLens()
 		c.inCols++
 		out := c.layoutBlock(seg, flowIn{bfc: &bfcState{}, cbX: 0, cbW: g.w, cbH: pctH, cbHDef: pctDef, hasFixedW: true, fixedW: g.w, dir: dir, forceNewBFC: true})
 		c.inCols--
 		root := out.frag
-		if len(root.Children) == 0 || root.H <= 0 && !hasAbsEntries(c, before) && flowReach(root, c.lim.MaxBoxDepth) <= 0 && !new(colSpace).hasAbs(root, c.lim.MaxBoxDepth) && !hasPaintedExtent(root, c.lim.MaxBoxDepth) {
+		if len(c.splitDist) > 0 {
+			for _, f := range root.Children {
+				if d := c.splitDist[f.Box]; d != nil && f.Box != nil {
+					d.share.used += math.Max(f.H-resolveEdges(f.Box.Style, g.w).bpV(), 0)
+				}
+			}
+		}
+		if len(root.Children) == 0 && !hasAbsEntries(c, before) || root.H <= 0 && !hasAbsEntries(c, before) && flowReach(root, c.lim.MaxBoxDepth) <= 0 && !new(colSpace).hasAbs(root, c.lim.MaxBoxDepth) && !hasPaintedExtent(root, c.lim.MaxBoxDepth) {
 			continue
+		}
+		if i == lastStrip && definite && st.ColumnFill == ColumnFillAuto && !math.IsInf(avail, 1) && c.inCols == 0 {
+			c.parallelFlows(root, math.Max(avail-y, 0))
 		}
 		fr := CollectBreaks(root, FragmentColumns, c.lim.MaxBoxDepth)
 		fr.collectFloats(root, c.lim.MaxBoxDepth)
+		if c.inCols > 0 {
+			// Columns inside columns have fragmentainers of differing sizes, which
+			// the repeated table sections do not follow.
+			kept := fr.repeats[:0]
+			for _, r := range fr.repeats {
+				if !r.table {
+					kept = append(kept, r)
+				}
+			}
+			fr.repeats = kept
+		}
 		if r := subtreeReach(root, c.lim.MaxBoxDepth); r > fr.length+fragEps && i == lastStrip {
 			boxFrag.overReach = y + r
 		}
@@ -459,8 +515,18 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 		// into the columns that follow, overflow columns included (CSS
 		// Fragmentation 3 section 4.1: fragmentation continues until the
 		// content is laid out).
-		if r := flowReach(root, c.lim.MaxBoxDepth); r > fr.length {
-			fr.length = r
+		spannerBelow := false
+		for _, later := range rows[i+1:] {
+			spannerBelow = spannerBelow || later.spanner != nil
+		}
+		reach := flowReachAbs(root, c.lim.MaxBoxDepth, !definite || spannerBelow)
+		if reach <= 0 {
+			// With no in-flow extent the positioned boxes are all there is to size
+			// the columns by.
+			reach = flowReach(root, c.lim.MaxBoxDepth)
+		}
+		if reach > fr.length {
+			fr.length = reach
 		}
 		// The margin below the last child sits at the end of the last column,
 		// where a margin next to a fragmentainer edge is truncated (CSS
@@ -482,7 +548,10 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 		}
 		final := i == lastStrip
 		limit := math.Inf(1)
-		if final {
+		if final || definite {
+			// Columns before a spanner are no taller than the container's
+			// height leaves room for; what does not fit makes more columns
+			// (CSS Multi-column 1 section 7).
 			limit = math.Max(avail-y, 0)
 		}
 		var h float64
@@ -638,7 +707,7 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 			rowTop[i] = yy
 			yy += rowH[i] + rowGap
 		}
-		c.retargetPending(before, root, boxFrag, cuts, g, e, contentW, rowTop, perRow, h, dir)
+		c.retargetPending(before, root, boxFrag, cuts, g, e, contentW, rowTop, perRow, h, dir, newColSpace(cuts, heightOf))
 		if root.hasBase {
 			// Lines placed straight in the container have no box of their
 			// own in a column to carry their baseline: it follows from where
@@ -708,7 +777,7 @@ func hasAbsEntries(c *layoutCtx, before []int) bool {
 // waiting for a containing block outside the container onto the container:
 // their static position becomes the place in the column their strip offset
 // falls in.
-func (c *layoutCtx) retargetPending(before []int, root, holder *Fragment, cuts []Cut, g colGeom, e *edgeSet, contentW float64, rowTop []float64, perRow int, colH float64, dir Direction) {
+func (c *layoutCtx) retargetPending(before []int, root, holder *Fragment, cuts []Cut, g colGeom, e *edgeSet, contentW float64, rowTop []float64, perRow int, colH float64, dir Direction, cs *colSpace) {
 	for li := range c.pend {
 		if li >= len(before) {
 			continue
@@ -718,6 +787,34 @@ func (c *layoutCtx) retargetPending(before []int, root, holder *Fragment, cuts [
 			pd := &list[k]
 			hx, hy := fragOffsetWithin(pd.holder, root)
 			sx, sy := hx+pd.relX, hy+pd.relY
+			if h := pd.box.Style.Height; pd.sy.set && h.Kind == LengthPx && pd.box.Style.BoxSizing == BoxSizingContent {
+				// A box a flex container aligns at the end of its main axis has
+				// its static position where that puts it, which decides the
+				// column it stands in.
+				sy += pd.sy.offset(h.Px + resolveEdges(pd.box.Style, g.w).bpV())
+				pd.sy = staticAlign{}
+			}
+			if ay, ok := c.absColumnPos(pd, root, cs); ok {
+				// The static position lies inside an absolutely positioned box,
+				// which the columns fragment by column-space offsets, not by
+				// where the strip has it (CSS Position 3 section 3.1).
+				k := 0
+				for k+1 < len(cs.cuts) && cs.base[k+1] <= ay.y+fragEps {
+					k++
+				}
+				if ay.atEnd && k > 0 && cs.base[k] >= ay.y-fragEps {
+					k--
+				}
+				off := round64(float64(k%perRow) * g.stride)
+				colX := off
+				if dir == DirectionRTL {
+					colX = contentW - g.w - off
+				}
+				pd.relX = colX + sx + e.bl + e.pl
+				pd.relY = rowTop[k/perRow] + (ay.y - cs.base[k]) + e.bt + e.pt
+				pd.holder = holder
+				continue
+			}
 			ci := 0
 			for j := range cuts {
 				if sy >= cuts[j].Start-fragEps {
@@ -740,6 +837,48 @@ func (c *layoutCtx) retargetPending(before []int, root, holder *Fragment, cuts [
 			pd.holder = holder
 		}
 	}
+}
+
+// absColumnY is a static position in the column space; atEnd says it was
+// clamped to where the absolutely positioned box ends.
+type absColumnY struct {
+	y     float64
+	atEnd bool
+}
+
+// absColumnPos finds the column-space offset of a pending box's static
+// position when an absolutely positioned box lies between the strip's root
+// and the position's holder. Such a box is placed in the column space, and
+// its static position is the same point of it, clamped to where the box's
+// last fragment ends (CSS Position 3 section 3.1; CSS Fragmentation 3
+// section 4.1). ok is false when no such box is above the holder.
+func (c *layoutCtx) absColumnPos(pd *pendingPos, root *Fragment, cs *colSpace) (res absColumnY, ok bool) {
+	var chain []*Fragment
+	for cur := pd.holder; cur != nil && cur != root; cur = cur.parent {
+		if len(chain) > c.lim.MaxBoxDepth {
+			return res, false
+		}
+		chain = append(chain, cur)
+	}
+	top, parentH, inAbs, end := 0.0, root.H, false, 0.0
+	for i := len(chain) - 1; i >= 0; i-- {
+		a := chain[i]
+		if a.Kind == FragBox && a.Box != nil && absLike(a.Box.Style) {
+			at, e := absSpan(a, parentH, top, cs, inAbs)
+			top, end, inAbs = at, e, true
+		} else {
+			top += a.Y
+		}
+		parentH = a.H
+	}
+	if !inAbs {
+		return res, false
+	}
+	res.y = top + pd.relY
+	if res.y >= end-fragEps {
+		res.y, res.atEnd = end, true
+	}
+	return res, true
 }
 
 // pagedColumns reports whether a multi-column container lays its columns out
@@ -815,7 +954,7 @@ func (c *layoutCtx) fragRows(fr *Fragmenter, n int, room, rest, total float64, f
 		if len(all) <= n || last && len(heights) > 0 {
 			var h float64
 			switch {
-			case !math.IsInf(total, 1):
+			case !math.IsInf(total, 1) && fillAuto:
 				h = rh
 			case fillAuto:
 				for _, ct := range all[:min(len(all), n)] {
@@ -945,16 +1084,22 @@ func roomFor(n, root *Fragment, cuts []Cut, heightOf func(int) float64, old mcHi
 // overflow of boxes with a set height included. A box with no extent of its
 // own and nothing visible below it reaches nowhere, so an empty positioned
 // box sitting far below does not make columns of its own.
-func flowReach(f *Fragment, maxDepth int) float64 {
+func flowReach(f *Fragment, maxDepth int) float64 { return flowReachAbs(f, maxDepth, true) }
+
+// flowReachAbs is flowReach with the absolutely positioned boxes counted only
+// when withAbs is set. Such a box carries on in the columns after the flow's
+// own end on its own account (CSS Position 3 section 3.1 in a fragmented
+// context), so it gives the flow no break of its own.
+func flowReachAbs(f *Fragment, maxDepth int, withAbs bool) float64 {
 	r := math.Max(f.H, 0)
 	if maxDepth <= 0 || f.Box != nil && f.Box.Style.OverflowY != OverflowVisible {
 		return r
 	}
 	for _, c := range f.Children {
-		if c.Kind != FragBox && c.Kind != FragLine || c.Box != nil && c.Box.Style.Position == PositionFixed {
+		if c.Kind != FragBox && c.Kind != FragLine || c.Box != nil && (c.Box.Style.Position == PositionFixed || !withAbs && c.Box.Style.Position == PositionAbsolute) {
 			continue
 		}
-		if cr := flowReach(c, maxDepth-1); cr > 0 {
+		if cr := flowReachAbs(c, maxDepth-1, withAbs); cr > 0 {
 			r = math.Max(r, c.Y+cr)
 		}
 	}
