@@ -100,6 +100,10 @@ type Fragment struct {
 	reach   float64
 	reachOK bool
 	ghost   bool
+	// fillCut says a box whose size a break shortened (it hung out of its
+	// parent and the fragmentainer it started in had room left) still fills
+	// that fragmentainer to its end where it is cut.
+	fillCut bool
 	// relDX and relDY are the offset of a relatively positioned box inside a
 	// column strip. Fragmentation cuts the strip first and the pieces move
 	// afterwards (CSS Positioned Layout 3 section 3.1: the offset applies
