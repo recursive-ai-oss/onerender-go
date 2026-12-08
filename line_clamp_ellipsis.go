@@ -81,6 +81,9 @@ func (c *layoutCtx) ellipsisAtoms(b *Box, pa *para, text string) ([]atom, float6
 			a.w = p.cuts[n-1].x
 		}
 		c.trailInfo(pa, &pa.items[idx], &a)
+		if es.HangingPunctuation&^HangFirst != 0 {
+			trailInfoPunct(pa, &a)
+		}
 		w += a.w
 		out = append(out, a)
 	}
@@ -104,7 +107,10 @@ func (c *layoutCtx) applyBlockEllipsis(b *Box, pa *para, i, end int, avail float
 	for end > i && pa.atoms[end-1].kind == aBreak {
 		end--
 	}
-	k := c.displaceFor(pa, i, end, avail-ellW)
+	// An ellipsis that is a closing mark hangs under hanging-punctuation, so it
+	// takes no room (CSS Text 3 section 8.2).
+	hw, _ := endHang(ells, len(ells)-1, pa, true)
+	k := c.displaceFor(pa, i, end, avail-ellW+hw)
 	// White space at the end of what stays would hang; it is removed.
 	for j := k - 1; j >= i; j-- {
 		at := &pa.atoms[j]
@@ -173,11 +179,7 @@ func (c *layoutCtx) applyBlockEllipsis(b *Box, pa *para, i, end int, avail float
 	// Absolutely positioned boxes after the clamp point keep their static
 	// position at the line end; they are not suppressed unless their
 	// containing block is.
-	for _, a := range pa.atoms[k:] {
-		if keepsAbs(pa, a, stack) {
-			keep = append(keep, a)
-		}
-	}
+	keep = survivors(pa, keep, pa.atoms[k:], stack)
 	pa.atoms = keep
 	newEnd := len(keep)
 	return newEnd, c.trimmed(pa, i, newEnd0, c.widthOf(pa, i, newEnd0)), true
@@ -238,12 +240,7 @@ func (c *layoutCtx) cutAfter(pa *para, i, end int, openStack []int) int {
 			}
 		}
 	}
-	keep := pa.atoms[:end:end]
-	for _, a := range pa.atoms[end:] {
-		if keepsAbs(pa, a, stack) {
-			keep = append(keep, a)
-		}
-	}
+	keep := survivors(pa, pa.atoms[:end:end], pa.atoms[end:], stack)
 	pa.atoms = keep
 	return len(keep)
 }
@@ -256,4 +253,53 @@ func ellipsisLevel(pa *para) int {
 		return 1
 	}
 	return 0
+}
+
+// survivors appends to keep the atoms of rest, which a clamp point hides, that
+// stay: absolutely positioned boxes (see keepsAbs) and those inside a hidden
+// float whose containing block lies outside it. A box that stays is painted
+// inside the inline boxes around it that the clamp closed, as their opacity,
+// filters and the like still apply, so they reopen around it.
+func survivors(pa *para, keep, rest []atom, open []int) []atom {
+	add := func(a atom) {
+		var chain []int
+		for p := pa.items[a.item].parent; p >= 0 && !containsInt(open, p); p = pa.items[p].parent {
+			chain = append(chain, p)
+		}
+		level := uint8(ellipsisLevel(pa))
+		for n := len(chain) - 1; n >= 0; n-- {
+			keep = append(keep, atom{kind: aOpen, item: chain[n], level: level, synth: true})
+		}
+		keep = append(keep, a)
+		for _, p := range chain {
+			it := pa.items[p]
+			pa.items = append(pa.items, item{kind: itClose, box: it.box, st: it.st, parent: it.parent})
+			keep = append(keep, atom{kind: aClose, item: len(pa.items) - 1, level: level, synth: true})
+		}
+	}
+	for _, a := range rest {
+		switch {
+		case a.kind == aAbs && keepsAbs(pa, a, open):
+			add(a)
+		case a.kind == aFloat:
+			fl := pa.items[a.item]
+			for _, ab := range clampedAbs(fl.box, nil) {
+				pa.items = append(pa.items, item{kind: itAbs, box: ab, st: ab.Style, parent: fl.parent})
+				na := atom{kind: aAbs, item: len(pa.items) - 1}
+				if keepsAbs(pa, na, open) {
+					add(na)
+				}
+			}
+		}
+	}
+	return keep
+}
+
+func containsInt(s []int, v int) bool {
+	for _, x := range s {
+		if x == v {
+			return true
+		}
+	}
+	return false
 }

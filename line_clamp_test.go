@@ -360,3 +360,44 @@ func TestBlockEllipsisJustifiesRemainingSpaces(t *testing.T) {
 		t.Errorf("advances %v: want the space to be 3 letters wide", adv)
 	}
 }
+
+// A positioned box inside an inline box that opens after the clamp point
+// stays, and laying its line out does not need the inline box's own pieces.
+func TestLineClampAbsoluteInClosedInline(t *testing.T) {
+	p := regressPage(t, `<div id=a style="line-clamp:2;font:16px/32px serif;white-space:pre;position:relative">one
+two
+<span style="opacity:.5"><span id=x style="position:absolute;top:0;left:0;width:20px;height:20px"></span>three</span></div>`, 400, 400)
+	if r := rectOf(t, p, "x"); !near(r.W, 20) || !near(r.H, 20) {
+		t.Errorf("x is %vx%v, want 20x20", r.W, r.H)
+	}
+}
+
+// A closing mark as the block overflow ellipsis hangs under
+// hanging-punctuation: last, so it takes no room from the text (CSS Text 3
+// section 8.2).
+func TestBlockEllipsisHangs(t *testing.T) {
+	for hang, want := range map[string]string{"none": "aaaa…", "last": "aaaa bbbb)"} {
+		p := regressPage(t, `<div style="font:16px monospace;width:9ch;line-clamp:1 ')';hanging-punctuation:`+hang+`">aaaa bbbb cccc</div>`, 400, 100)
+		got := lineTexts(p)
+		if len(got) != 1 {
+			t.Fatalf("%s: lines %q", hang, got)
+		}
+		if hang == "none" {
+			want = "aaaa)"
+		}
+		if got[0] != want {
+			t.Errorf("hanging-punctuation %s: line %q, want %q", hang, got[0], want)
+		}
+	}
+}
+
+// A positioned box inside a float the clamp hides stays when its containing
+// block lies outside the float (CSS Overflow 4 section 5.3.1).
+func TestLineClampKeepsAbsoluteInHiddenFloat(t *testing.T) {
+	p := regressPage(t, `<div id=a style="line-clamp:2;font:16px/32px serif;white-space:pre;position:relative">one
+two
+<div style="float:left;width:50px;height:50px"><div id=x style="position:absolute;top:0;left:0;width:20px;height:20px"></div></div>three</div>`, 400, 400)
+	if r := rectOf(t, p, "x"); !near(r.W, 20) || !near(r.H, 20) {
+		t.Errorf("x is %vx%v, want 20x20", r.W, r.H)
+	}
+}

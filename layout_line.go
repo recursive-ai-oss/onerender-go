@@ -1091,8 +1091,10 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 			f.Kind, f.Node, f.Box = FragInline, it.box.Node, it.box
 			tm := c.metricsFor(it.st)
 			pOff := 0.0
-			if it.parent >= 0 {
-				pOff = pieces[it.parent].off
+			// A line a clamp cuts can leave out the opening of the box the
+			// break sits in.
+			if pc := pieces[it.parent]; it.parent >= 0 && pc != nil {
+				pOff = pc.off
 			}
 			f.absX = xs[k]
 			f.absY = baseY + pOff - tm.ascent
@@ -1103,11 +1105,6 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 				pendingFloats = append(pendingFloats, k)
 			}
 		case aAbs:
-			pOff := 0.0
-			if it.parent >= 0 {
-				pOff = pieces[it.parent].off
-			}
-			_ = pOff
 			fx := it.box.Style.Position == PositionFixed
 			ax := xs[k]
 			if !it.box.Style.OriginalInline && !it.box.Style.Display.IsInlineLevel() {
