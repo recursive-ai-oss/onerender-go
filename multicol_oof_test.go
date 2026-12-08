@@ -1,0 +1,77 @@
+package onerender
+
+import "testing"
+
+// An absolutely positioned box at the very end of the flow starts in the
+// column the flow ended in, not the one after it, and carries on in the next
+// (CSS Position 3 section 3.1 in a fragmented context).
+func TestMulticolAbsoluteBoxAtEndOfFlowStartsInLastColumn(t *testing.T) {
+	p := regressPage(t, `<div style="width:100px;height:40px;columns:2;column-gap:0;column-fill:auto">`+
+		`<div style="height:20px"></div><div style="position:relative">`+
+		`<div id=o style="position:absolute;width:40px;height:30px"></div></div></div>`, 400, 300)
+	wantPieces(t, p, "o", [][]colPiece{{{20, 20}}, {{0, 10}}})
+}
+
+// A fixed box whose containing block is the viewport has the static position
+// of the same point in an absolutely positioned box that the columns
+// fragment: the end of the box's last piece when it falls past it.
+func TestMulticolFixedStaticPositionInFragmentedAbsolute(t *testing.T) {
+	p := regressPage(t, `<div style="width:50px;height:100px;columns:2;column-gap:0;column-fill:auto">`+
+		`<div style="position:relative"><div style="height:400px"></div>`+
+		`<div style="position:absolute;width:25px;height:400px"><div style="height:400px"></div>`+
+		`<div id=f style="position:fixed;width:10px;height:10px"></div></div></div></div>`, 400, 300)
+	m := p.Rects(byID(t, p, "f"))
+	if len(m) != 1 || !near(m[0].X, 175) {
+		t.Fatalf("fixed box = %v, want one at the last column (x = 175)", m)
+	}
+	if !near(m[0].Y, 100) {
+		t.Errorf("fixed box y = %v, want the column's end (100)", m[0].Y)
+	}
+}
+
+// A strip holding only a positioned box still gives it the static position
+// of the column it would have started in.
+func TestMulticolOnlyPositionedChildKeepsStaticPosition(t *testing.T) {
+	p := regressPage(t, `<div style="height:30px"></div><div style="columns:2;width:100px;height:100px">`+
+		`<div style="position:absolute"><div style="columns:2"><div id=g style="position:absolute;width:20px;height:20px"></div></div></div></div>`, 400, 300)
+	m := p.Rects(byID(t, p, "g"))
+	if len(m) != 1 || !near(m[0].Y, 30) {
+		t.Fatalf("box = %v, want it at y = 30 where the columns start", m)
+	}
+}
+
+// A positioned box whose parent lies below the column it shows in is placed
+// from the column's end, so a box above its parent reaches into it.
+func TestMulticolAbsoluteBoxAboveParentBelowColumn(t *testing.T) {
+	p := regressPage(t, `<div style="width:100px;height:100px;columns:2;column-gap:0;column-fill:auto">`+
+		`<div style="height:200px;width:50px"></div><span style="position:relative">`+
+		`<div id=o style="position:absolute;top:-200px;height:200px;width:50px"></div></span></div>`, 400, 300)
+	wantPieces(t, p, "o", [][]colPiece{{{0, 100}}, {{0, 100}}})
+}
+
+// The lines of a wrapping column flex container break on their own: an item
+// that a column end would cut starts the next column, and the items after it
+// in its line follow, while the other lines are not moved (CSS Flexbox 1
+// section 12; CSS Fragmentation 3 section 4).
+func TestMulticolWrappedColumnFlexLinesBreakApart(t *testing.T) {
+	p := regressPage(t, `<div style="width:100px;height:100px;columns:2;column-gap:0;column-fill:auto">`+
+		`<div style="display:flex;flex-direction:column;flex-wrap:wrap;height:200px">`+
+		`<div style="line-height:0;width:25px"><div style="display:inline-block;width:25px;height:80px"></div><div style="display:inline-block;width:25px;height:30px"></div></div>`+
+		`<div id=b style="width:25px;height:50px"></div><div id=c style="width:25px;height:20px"></div>`+
+		`<div style="line-height:0;width:25px"><div style="display:inline-block;width:25px;height:30px"></div><div style="display:inline-block;width:25px;height:80px"></div></div>`+
+		`<div id=d style="width:25px;height:10px"></div><div id=e style="width:25px;height:10px"></div></div></div>`, 400, 300)
+	wantPieces(t, p, "b", [][]colPiece{{}, {{30, 50}}})
+	wantPieces(t, p, "c", [][]colPiece{{}, {{80, 20}}})
+	wantPieces(t, p, "d", [][]colPiece{{}, {{80, 10}}})
+	wantPieces(t, p, "e", [][]colPiece{{}, {{90, 10}}})
+}
+
+// A table header that avoids breaking inside is drawn again at the top of
+// each column the table carries on in, and takes room from the rows below it
+// (CSS Tables 3 section 3.2).
+func TestMulticolTableHeaderRepeatsInColumns(t *testing.T) {
+	p := regressPage(t, `<div style="columns:4;column-fill:auto;column-gap:0;width:100px;height:100px">`+
+		`<div style="display:table"><div style="display:table-header-group;break-inside:avoid"><div style="height:20px"></div></div>`+
+		`<div id=b style="width:25px;height:320px"></div></div></div>`, 400, 300)
+	wantPieces(t, p, "b", [][]colPiece{{{20, 80}}, {{20, 80}}, {{20, 80}}, {{20, 80}}})
+}
