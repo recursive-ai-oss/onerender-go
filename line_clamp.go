@@ -210,6 +210,8 @@ type clampPoint struct {
 	leaf  *Box      // the block-level box a point without a line follows
 	start bool      // the point is the start of the container
 	ord   int       // the line's place among the owner's line boxes
+	tail  float64   // the bottom margin, border and padding of the open blocks around it
+	cap   float64   // the content bottom of the lowest-ending open block around it
 }
 
 // clampPoints lists the clamp opportunities of a line-clamp container in
@@ -223,21 +225,44 @@ func (c *layoutCtx) clampPoints(boxFrag *Fragment, self *Box, top0 float64, pts 
 		top   float64
 		next  int
 		lines int
-		mark  int // len(pts) when the frame was opened
+		mark  int     // len(pts) when the frame was opened
+		bp    float64 // bottom border and padding
+		mb    float64 // bottom margin
+		cap   float64 // content bottom of the open block that ends highest
 	}
-	pts = append(pts[:0], clampPoint{y: top0, start: true})
+	// closing is what the open blocks, innermost first, add below a point:
+	// their bottom border and padding, and bottom margins that collapse while
+	// no border or padding separates them (CSS 2.2 section 8.3.1). The
+	// container itself is a formatting context root, so its child margins
+	// stay inside it.
+	closing := func(st []frame) float64 {
+		t, m := 0.0, 0.0
+		for k := len(st) - 1; k >= 1; k-- {
+			fr := &st[k]
+			if fr.bp > 0 {
+				t += m + fr.bp
+				m = fr.mb
+			} else {
+				m = collapseMargins(m, fr.mb)
+			}
+		}
+		return t + m
+	}
+	pts = append(pts[:0], clampPoint{y: top0, start: true, cap: math.Inf(1)})
 	stack := make([]frame, 0, 16)
-	stack = append(stack, frame{f: boxFrag, mark: 1})
+	stack = append(stack, frame{f: boxFrag, mark: 1, cap: math.Inf(1)})
 	for len(stack) > 0 {
 		fr := &stack[len(stack)-1]
 		if fr.next >= len(fr.f.Children) {
 			n := len(stack)
 			mark, f, top := fr.mark, fr.f, fr.top
+			fr.bp = 0
+			tl := closing(stack)
 			stack = stack[:n-1]
 			if n > 1 && len(pts) == mark {
 				// A block with nothing to cut inside is an opportunity at its
 				// bottom.
-				pts = append(pts, clampPoint{y: top + f.H, leaf: f.Box})
+				pts = append(pts, clampPoint{y: top + f.H, leaf: f.Box, tail: tl, cap: stack[n-2].cap})
 			}
 			continue
 		}
@@ -260,16 +285,16 @@ func (c *layoutCtx) clampPoints(boxFrag *Fragment, self *Box, top0 float64, pts 
 			if fr.f == boxFrag {
 				own = self
 			}
-			pts = append(pts, clampPoint{y: top + ch.H, line: ch, owner: own, ord: fr.lines})
+			pts = append(pts, clampPoint{y: top + ch.H, line: ch, owner: own, ord: fr.lines, tail: closing(stack), cap: fr.cap})
 			fr.lines++
 		case FragBox:
 			if ch.Box == nil || ch.Box.OutOfFlow {
 				continue
 			}
 			if ch.Box.Kind == BoxBlock && !isBFCRoot(ch.Box, false) && len(stack) < 256 {
-				stack = append(stack, frame{f: ch, top: top, mark: len(pts)})
+				stack = append(stack, frame{f: ch, top: top, mark: len(pts), bp: math.Max(0, ch.H-ch.padT-ch.contH), mb: resolveEdges(ch.Box.Style, fr.f.contW).mb, cap: math.Min(fr.cap, top+ch.padT+ch.contH)})
 			} else {
-				pts = append(pts, clampPoint{y: top + ch.H, leaf: ch.Box})
+				pts = append(pts, clampPoint{y: top + ch.H, leaf: ch.Box, tail: closing(stack) + resolveEdges(ch.Box.Style, fr.f.contW).mb, cap: fr.cap})
 			}
 		}
 	}
@@ -305,7 +330,7 @@ func chooseClamp(pts []clampPoint, n int, auto bool, limit, contentBottom float6
 	}
 	if auto && !math.IsInf(limit, 1) && contentBottom > limit+1e-6 {
 		for i := len(pts) - 2; i >= 0; i-- {
-			if pts[i].y <= limit+1e-6 {
+			if math.Min(pts[i].y, pts[i].cap)+pts[i].tail <= limit+1e-6 {
 				if idx < 0 || i < idx {
 					idx = i
 				}
@@ -435,4 +460,10 @@ func phantomLine(ln *Fragment) bool {
 		}
 	}
 	return true
+}
+
+// collapseMargins is the margin two adjoining margins make: the larger of the
+// positive ones plus the most negative (CSS 2.2 section 8.3.1).
+func collapseMargins(a, b float64) float64 {
+	return math.Max(a, math.Max(b, 0)) + math.Min(a, math.Min(b, 0))
 }

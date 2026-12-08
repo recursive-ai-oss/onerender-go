@@ -254,3 +254,30 @@ func TestLineClampLegacyCountWins(t *testing.T) {
 		t.Errorf("a is %v tall, want 60", h)
 	}
 }
+
+// With auto, a clamp point inside a descendant counts the bottom margin,
+// border and padding the blocks around it close with (CSS Overflow 4 section
+// 5.2).
+func TestLineClampAutoCountsClosingEdges(t *testing.T) {
+	for _, edge := range []string{"padding:15px;border:2px solid", "margin:17px"} {
+		p := regressPage(t, `<div id=a style="line-clamp:auto;max-height:192px;font:16px/32px monospace;white-space:pre"><div style="`+edge+`">1
+2
+3
+4
+5
+6</div></div>`, 400, 400)
+		// Four lines and the edges around them are 162 tall; a fifth would not fit.
+		if h := rectOf(t, p, "a").H; h > 192+1e-6 || h < 162-1e-6 {
+			t.Errorf("%s: container is %v tall, want 162..192", edge, h)
+		}
+		got := 0
+		for _, l := range lineTexts(p) {
+			if l != "" {
+				got++
+			}
+		}
+		if got != 4 {
+			t.Errorf("%s: %d lines, want 4", edge, got)
+		}
+	}
+}

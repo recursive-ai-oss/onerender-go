@@ -210,6 +210,12 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 	free := availW - used
 	align := st.TextAlign
 	lastLine := end >= len(pa.atoms) || forced
+	if lastLine && endsWithEllipsis(A) {
+		// A line the block overflow ellipsis ends is not the last line of
+		// its paragraph: what follows is only hidden, so it justifies
+		// (CSS Overflow 4 section 4.2).
+		lastLine = false
+	}
 	if lastLine {
 		switch st.TextAlignLast {
 		case TextAlignAuto:
@@ -1590,4 +1596,15 @@ func (c *layoutCtx) emphasisUnder(st *Style) bool {
 		return !st.Emph.Under
 	}
 	return st.Emph.Under
+}
+
+// endsWithEllipsis tells whether the block overflow ellipsis stands among the
+// atoms of a line.
+func endsWithEllipsis(A []atom) bool {
+	for k := len(A) - 1; k >= 0; k-- {
+		if A[k].ell {
+			return true
+		}
+	}
+	return false
 }
