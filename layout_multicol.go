@@ -290,13 +290,16 @@ type mcHint struct {
 	// cannot break and does not fit the room first: the container starts
 	// the next fragmentainer, which is not a change of the room.
 	push bool
+	// hardRows says the rows of a column-wrap container do not fit the room,
+	// so they end fragmentainers like the rows of a page-bound container.
+	hardRows bool
 }
 
 // maxMulticolPasses bounds how often a container lays out its columns again
 // for the hints of nested containers, and maxMulticolRetries how many such
 // extra passes one layout makes in all, so that nesting cannot multiply them.
 const (
-	maxMulticolPasses  = 3
+	maxMulticolPasses  = 4
 	maxMulticolRetries = 48
 )
 
@@ -839,7 +842,7 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 			// Rows that column-wrap makes in a container inside columns are
 			// breakable between rows, not page ends: they stay together while
 			// the outer column has room.
-			boxFrag.softRows = wrapRows && c.inCols > 0
+			boxFrag.softRows = wrapRows && c.inCols > 0 && !hint.hardRows
 		}
 		res.any = true
 		y = rowTop[len(rowTop)-1] + rowH[len(rowH)-1]
@@ -1171,7 +1174,7 @@ func roomFor(n, root *Fragment, cuts []Cut, heightOf func(int) float64, old mcHi
 	if old.first != 0 && math.Abs(old.first-first) < 0.01 && math.Abs(old.rest-rest) < 0.01 {
 		return old, true
 	}
-	return mcHint{first: first, rest: rest}, true
+	return mcHint{first: first, rest: rest, hardRows: n.softRows || old.hardRows}, true
 }
 
 // flowReach is how far the content of a strip extends below its top edge,
