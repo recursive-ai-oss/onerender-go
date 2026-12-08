@@ -649,6 +649,7 @@ func parseGradient(s string, cur Color) (*GradientSpec, bool) {
 	} else if g.Kind == PaintLinear {
 		g.Angle = math.Pi
 	}
+	modern := false
 	for _, a := range args {
 		fs := fieldsTop(a)
 		if len(fs) == 0 {
@@ -674,6 +675,7 @@ func parseGradient(s string, cur Color) (*GradientSpec, bool) {
 			}
 			if c, ok := cssColorIn(w, cur, true); ok {
 				st.Color, have = c, true
+				modern = modern || nonLegacyColorWord(w)
 			}
 		}
 		st.Hint = !have
@@ -682,7 +684,30 @@ func parseGradient(s string, cur Color) (*GradientSpec, bool) {
 	if len(g.Stops) == 0 {
 		return nil, false
 	}
+	if modern && g.Interp == "" {
+		// CSS Images 4 section 3.5.1 and CSS Color 4 section 12.2: with no
+		// space named, colours written in the newer syntaxes interpolate in
+		// Oklab.
+		g.Interp = "oklab"
+	}
 	return g, true
+}
+
+// nonLegacyColorWord reports whether a colour is written in one of the
+// functions that are not CSS Color 4's legacy syntax (hex, names, rgb() and
+// hsl()).
+func nonLegacyColorWord(w string) bool {
+	l := asciiLower(w)
+	for _, p := range [...]string{"color(", "lab(", "lch(", "oklab(", "oklch(", "hwb("} {
+		if hasPrefix(l, p) {
+			return true
+		}
+	}
+	// A missing component (none) exists only in the modern syntax.
+	if hasPrefix(l, "rgb(") || hasPrefix(l, "rgba(") || hasPrefix(l, "hsl(") || hasPrefix(l, "hsla(") {
+		return indexOf(l, "none") >= 0
+	}
+	return false
 }
 
 func isColorWord(w string, cur Color) bool {
@@ -1305,6 +1330,10 @@ func parseClipPath(s string) *ClipShape {
 					return ExtentClosestSide
 				case "farthest-side":
 					return ExtentFarthestSide
+				case "closest-corner":
+					return ExtentClosestCorner
+				case "farthest-corner":
+					return ExtentFarthestCorner
 				}
 				return ExtentExplicit
 			}
@@ -1532,18 +1561,25 @@ func repeatWord(w string) (BorderImageRepeat, bool) {
 	return 0, false
 }
 
-func parseBorderImage(get func(string) string, cur Color) *BorderImageSpec {
-	src := get("border-image-source")
-	raw := get("border-image")
-	if (src == "" || src == "none") && (raw == "" || raw == "none") {
-		return nil // no image: the common case builds nothing
-	}
+// newBorderImageSpec is a border image with the initial slice, width and
+// outset and no source.
+func newBorderImageSpec() *BorderImageSpec {
 	b := &BorderImageSpec{}
 	for i := range b.Slice {
 		b.Slice[i] = PercentLength(100)
 		b.Width[i] = PxLength(1)
 		b.WidthNum[i] = true
 	}
+	return b
+}
+
+func parseBorderImage(get func(string) string, cur Color) *BorderImageSpec {
+	src := get("border-image-source")
+	raw := get("border-image")
+	if (src == "" || src == "none") && (raw == "" || raw == "none") {
+		return nil // no image: the common case builds nothing
+	}
+	b := newBorderImageSpec()
 	var reps []BorderImageRepeat
 	if (src == "" || src == "none") && raw != "" && raw != "none" {
 		// the shorthand: <source> || <slice> [/ <width> [/ <outset>]] || <repeat>
@@ -1926,6 +1962,11 @@ func parseClipProperty(v string) *ClipShape {
 		l[i] = x
 	}
 	top, right, bottom, left := l[0], l[1], l[2], l[3]
+	if right.Kind == LengthPx && left.Kind == LengthPx && right.Px <= left.Px || bottom.Kind == LengthPx && top.Kind == LengthPx && bottom.Px <= top.Px {
+		// CSS Masking 1 section 5.2: an edge before its opposite leaves
+		// nothing visible.
+		return &ClipShape{Kind: ClipShapePolygon, Box: AreaBorder, Pts: []Length{{}, {}, {}, {}, {}, {}, {}, {}}}
+	}
 	return &ClipShape{Kind: ClipShapePolygon, Box: AreaBorder, Pts: []Length{left, top, right, top, right, bottom, left, bottom}}
 }
 

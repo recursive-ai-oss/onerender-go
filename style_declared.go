@@ -272,6 +272,8 @@ func fixDeclared(st *Style, cs *onehtml.ComputedStyle, parent *Style, styles *on
 	parseGridStyle(st, cs, styles, n, u)
 	fixClipSyntax(st, cs, styles, n)
 	fixListStyleSymbols(st, styles, n)
+	fixBoxShadowList(st, cs, styles, n, u)
+	fixBorderImageOrder(st, cs, styles, n, u)
 	if dropDep {
 		fixDroppedClip(st, cs, n, dropped, u)
 	}
@@ -536,4 +538,104 @@ func fixListStyleSymbols(st *Style, styles *onehtml.Styles, n onehtml.Node) {
 		st.ListStyleType = t
 		return
 	}
+}
+
+// shadowListValid reports whether a box-shadow value is none or a list of
+// shadows with no none among them (CSS Backgrounds 3 section 7.1).
+func shadowListValid(v string) bool {
+	parts := paintSplit(trimSpace(v), ',')
+	if len(parts) < 2 {
+		return true
+	}
+	for _, p := range parts {
+		if t := asciiLower(trimSpace(p)); t == "none" || t == "" {
+			return false
+		}
+	}
+	return true
+}
+
+// fixBoxShadowList replaces a box-shadow list that mixes none with shadows
+// by the last earlier declaration that is valid: the cascade keeps the text
+// of a value it cannot judge, but an invalid declaration is dropped.
+func fixBoxShadowList(st *Style, cs *onehtml.ComputedStyle, styles *onehtml.Styles, n onehtml.Node, u unitCtx) {
+	if len(st.Paint.BoxShadow) == 0 || styles == nil || shadowListValid(cs.Get("box-shadow")) {
+		return
+	}
+	decls := declaredWhere(styles, n, func(name string) bool { return name == "box-shadow" })
+	st.Paint.BoxShadow = nil
+	for i := len(decls) - 1; i >= 0; i-- {
+		if shadowListValid(decls[i].value) {
+			st.Paint.BoxShadow = parseShadows(pxify(decls[i].value, u, true), st.Color, false)
+			return
+		}
+	}
+}
+
+// fixBorderImageOrder replays the border-image declarations of an element in
+// source order when the border-image shorthand is among them: the cascade
+// keeps the shorthand as written, but it resets every longhand it leaves out,
+// so a longhand counts only when it comes after the last shorthand
+// (CSS Backgrounds 3 section 6.5).
+func fixBorderImageOrder(st *Style, cs *onehtml.ComputedStyle, styles *onehtml.Styles, n onehtml.Node, u unitCtx) {
+	if styles == nil || cs.Get("border-image") == "" {
+		return
+	}
+	decls := declaredWhere(styles, n, func(name string) bool { return hasPrefix(name, "border-image") })
+	var b *BorderImageSpec
+	for _, d := range decls {
+		v := trimSpace(pxify(d.value, u, true))
+		if d.name == "border-image" {
+			b = parseBorderImage(func(name string) string {
+				if name == "border-image" {
+					return v
+				}
+				return ""
+			}, st.Color)
+			if b == nil {
+				b = newBorderImageSpec()
+			}
+			continue
+		}
+		if b == nil {
+			b = newBorderImageSpec()
+		}
+		switch d.name {
+		case "border-image-source":
+			b.Source = parseImageValue(v, st.Color)
+		case "border-image-slice":
+			var sl []string
+			b.SliceFill = false
+			for _, w := range fieldsTop(v) {
+				if w == "fill" {
+					b.SliceFill = true
+				} else {
+					sl = append(sl, w)
+				}
+			}
+			parseBISlice(b, sl)
+		case "border-image-width":
+			parseBIQuad(fieldsTop(v), &b.Width, &b.WidthNum)
+		case "border-image-outset":
+			parseBIQuad(fieldsTop(v), &b.Outset, &b.OutsetNum)
+		case "border-image-repeat":
+			var reps []BorderImageRepeat
+			for _, w := range fieldsTop(v) {
+				if r, ok := repeatWord(w); ok {
+					reps = append(reps, r)
+				}
+			}
+			if len(reps) > 0 {
+				b.RepeatX, b.RepeatY = reps[0], reps[0]
+				if len(reps) > 1 {
+					b.RepeatY = reps[1]
+				}
+			}
+		}
+	}
+	if b == nil || b.Source.IsNone() {
+		st.Paint.BorderImage = nil
+		return
+	}
+	st.Paint.BorderImage = b
 }
