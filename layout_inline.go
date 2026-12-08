@@ -1834,7 +1834,7 @@ func (c *layoutCtx) splitChunk(pa *para, a, b int, avail float64) int {
 					break
 				}
 			}
-			if cut < 0 && k == a && c.inMarker(pa.items[at.item].box, nil) {
+			if cut < 0 && k == a {
 				// Not even the first cluster fits: it still takes a line of its
 				// own, so the text cannot stay in one piece (CSS Text 3
 				// section 5.5: a line holds at least one character unit).

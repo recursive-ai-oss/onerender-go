@@ -851,8 +851,7 @@ func (p *Page) syncPseudos(id NodeID, n onehtml.Node) {
 					// line-break, word-break, overflow-wrap or hyphens allow it
 					// (CSS Pseudo-Elements 4 section 4.1: these apply to
 					// ::marker).
-					// An inside marker is part of its item's line and stays in one piece.
-					ps.Collapse, ps.NoWrap = WhiteSpaceCollapsePreserve, ost == nil || ost.ListStylePosition != ListStylePositionOutside
+					ps.Collapse, ps.NoWrap = WhiteSpaceCollapsePreserve, !markerWraps(ps)
 				}
 				if ost == nil || !ost.isListItem() {
 					ps = nil

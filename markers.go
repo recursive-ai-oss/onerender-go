@@ -122,3 +122,11 @@ func blockLevelMarker(d Display) Display {
 	}
 	return DisplayBlock
 }
+
+// markerWraps reports whether a marker whose style sheet gives it no
+// white-space may wrap: it stays in one piece, as preserved text, unless
+// line-break, word-break, overflow-wrap or hyphens ask for breaks inside it
+// (CSS Pseudo-Elements 4 section 4.1).
+func markerWraps(s *Style) bool {
+	return s.LineBreakAnywhere || s.WordBreak != WordBreakNormal || s.OverflowWrap != OverflowWrapNormal || s.Hyphens != HyphensManual
+}
