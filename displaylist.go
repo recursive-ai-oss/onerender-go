@@ -861,6 +861,11 @@ type DisplayList struct {
 	mats3     []Matrix3D
 	faces     []*FontFace
 
+	// hbias is added to the image handles stored while a nested document is
+	// painted, and frames says the list holds such documents.
+	hbias  ImageHandle
+	frames bool
+
 	textUnits int
 	strings   int // alternative texts, link targets and languages of tags
 	minor     int
@@ -883,6 +888,7 @@ func NewDisplayList() *DisplayList {
 func (l *DisplayList) Clear() {
 	l.stamp++
 	l.paintedBy = nil
+	l.hbias, l.frames = 0, false
 	l.items = l.items[:0]
 	l.stack = l.stack[:0]
 	clear(l.ids)

@@ -365,7 +365,7 @@ func (c *layoutCtx) islandLayout(b *Box, in flowIn) *Fragment {
 			c.p.islandVP = true
 			room = c.orthogonalRoom(b, room)
 		}
-		in2 = flowIn{cbX: 0, cbW: room, cbH: in.cbW, forceNewBFC: true, shrink: true, dir: in.dir,
+		in2 = flowIn{cbX: 0, cbW: room, cbH: in.pct(), forceNewBFC: true, shrink: true, dir: in.dir,
 			fixedW: in.fixedH, hasFixedW: in.hasFixedH, fixedH: in.fixedW, hasFixedH: in.hasFixedW}
 		// A percentage inline size of the box is a percentage of the
 		// container's block size, which acts as auto while that is unknown

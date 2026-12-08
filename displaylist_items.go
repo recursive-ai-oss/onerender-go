@@ -70,6 +70,9 @@ func (l *DisplayList) DrawShadow(id ItemID, r Rect, radii Radii, s ShadowData) e
 // DrawImage adds part of a host-resolved image scaled to fill dst. An empty
 // src means the whole image.
 func (l *DisplayList) DrawImage(id ItemID, d ImageData, dst Rect) error {
+	if l.hbias != 0 && d.Image > 0 {
+		d.Image += l.hbias
+	}
 	if err := l.precheck(id, false); err != nil {
 		return err
 	}

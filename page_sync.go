@@ -276,6 +276,9 @@ func (p *Page) styleFrom(n onehtml.Node, cs *onehtml.ComputedStyle, parent NodeI
 	}
 	fixFlexBasis(st, cs, p.opts.Width, p.opts.Height)
 	applyHints(st, n, p.styles, p.opts.DevicePixelRatio)
+	if n.Name() == "html" {
+		metaColorScheme(st, n)
+	}
 	applyNative(st, cs, n, p.styles)
 	if st.Display == DisplayRubyText && (ps == nil || ps.Display != DisplayRuby) {
 		// An annotation outside a ruby container, in an rtc for one, is

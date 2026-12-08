@@ -676,7 +676,10 @@ type Style struct {
 	// stored instead of turning them by their Exif orientation.
 	ImageOrientationNone bool
 	// ColorScheme is the computed color-scheme, as written.
-	ColorScheme    string
+	ColorScheme string
+	// FrameSizing is the computed frame-sizing of a frame: auto,
+	// content-width, content-height and the like (CSS Sizing 4).
+	FrameSizing    string
 	ObjectPosition [2]Length
 
 	// Table holds the table properties.

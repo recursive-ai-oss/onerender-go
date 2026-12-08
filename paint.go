@@ -127,6 +127,9 @@ type scLists2 struct {
 }
 
 type painter struct {
+	// salt is mixed into every item id: the ids of a nested document differ
+	// from the embedder's.
+	salt           ItemID
 	skipCollBorder bool // paintBorder draws nothing: a cell's collapsed borders paint later
 	p              *Page
 	ink            map[inkKey]*glyphInk // outlines of glyphs met by skip-ink, see text_skipink.go
@@ -272,6 +275,24 @@ func (p *Page) PaintContext(ctx context.Context, l *DisplayList, opts PaintOptio
 	if p.root == nil || p.root.Box == nil {
 		return nil
 	}
+	p.paintBody(q, true)
+	if p.anim != nil {
+		p.anim.endPaint()
+	}
+	if q.err != nil {
+		l.Clear()
+		return q.err
+	}
+	err := l.settleErr()
+	if mk, ok := p.paintMarkFor(l, opts); ok && err == nil {
+		l.paintedBy, l.mark = p, mk
+	}
+	return err
+}
+
+// paintBody paints the page's canvas and stacking contexts through q into
+// q's list. The top-level paint and a nested document's both come here.
+func (p *Page) paintBody(q *painter, popup bool) {
 	n := p.tree.Len() + 1
 	q.pool.begin(q, n)
 	q.vpW, q.vpH = p.opts.Width, p.opts.Height
@@ -288,19 +309,9 @@ func (p *Page) PaintContext(ctx context.Context, l *DisplayList, opts PaintOptio
 	for len(q.open) > 0 {
 		q.popOpen()
 	}
-	q.paintPopup()
-	if p.anim != nil {
-		p.anim.endPaint()
+	if popup {
+		q.paintPopup()
 	}
-	if q.err != nil {
-		l.Clear()
-		return q.err
-	}
-	err := l.settleErr()
-	if mk, ok := p.paintMarkFor(l, opts); ok && err == nil {
-		l.paintedBy, l.mark = p, mk
-	}
-	return err
 }
 
 // paintMark is what a paint reads besides the fragment tree and the list.
@@ -333,14 +344,14 @@ func (p *Page) paintMarkFor(l *DisplayList, opts PaintOptions) (paintMark, bool)
 // uid makes an item id for an owner and part, bumping the sub-index when the
 // id is taken so an id is never used twice in a list.
 func (q *painter) uid(owner NodeID, part int, sub int) ItemID {
-	id := MakeItemID(uint32(owner), uint16(part), uint16(sub))
+	id := MakeItemID(uint32(owner), uint16(part), uint16(sub)) ^ q.salt
 	for {
-		if _, dup := q.used[id]; !dup {
+		if _, dup := q.used[id]; !dup && !(q.l.frames && q.l.Find(id) >= 0) {
 			q.used[id] = struct{}{}
 			return id
 		}
 		sub++
-		id = MakeItemID(uint32(owner), uint16(part), uint16(sub))
+		id = MakeItemID(uint32(owner), uint16(part), uint16(sub)) ^ q.salt
 	}
 }
 
@@ -491,7 +502,9 @@ func (q *painter) paintCanvasIn(area Rect) {
 		}
 	}
 	q.canvasFrom = NoNode
-	if usedDarkScheme(st.ColorScheme, p.opts.DarkScheme) && !hasBackground(st) {
+	// A nested document whose scheme is the one of its embedding element
+	// leaves the canvas transparent (CSS Color Adjust 1 section 2.2).
+	if usedDarkScheme(st.ColorScheme, p.opts.DarkScheme) && !hasBackground(st) && !(p.fdepth > 0 && p.opts.DarkScheme) {
 		// A dark root with no background of its own paints the dark canvas
 		// colour over the whole canvas (CSS Color Adjust 1 section 2.2;
 		// Canvas is #121212 in the browser's dark scheme).

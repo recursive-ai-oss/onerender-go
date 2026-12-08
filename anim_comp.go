@@ -506,6 +506,10 @@ func (p *Page) PatchAnimations(l *DisplayList, d *DamageRegion) (needPaint bool)
 	if e == nil {
 		return false
 	}
+	if l.frames {
+		// A list that holds nested documents is painted afresh.
+		return true
+	}
 	if !e.painted || e.paintLayouts != p.layouts || e.paintScroll != p.scrollGen || p.tree.dirty || !p.laidOut {
 		return true
 	}

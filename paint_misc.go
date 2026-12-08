@@ -154,6 +154,13 @@ func (p *Page) imageFitted(h ImageHandle, w, hgt float64) (hd ImageHandle, sw, s
 // image could not be decoded (SVG images are not rasterized here). The
 // result is cached.
 func (p *Page) ImagePixels(h ImageHandle) (w, hgt int, rgba []byte, ok bool) {
+	if h > 0xffff {
+		// An image of a nested document.
+		if np, nh := p.frameHandle(h); np != p {
+			return np.ImagePixels(nh)
+		}
+		return 0, 0, nil, false
+	}
 	if h < 1 || int(h) > len(p.imgs.list) {
 		return 0, 0, nil, false
 	}
@@ -935,6 +942,12 @@ func (q *painter) scrollArrows(node NodeID, vertical bool, bx, by, n, thick floa
 // ImageSVG returns the markup of the image behind a handle when it is an SVG
 // document, for a rasterizer that draws it at the size it is shown.
 func (p *Page) ImageSVG(h ImageHandle) (markup []byte, ok bool) {
+	if h > 0xffff {
+		if np, nh := p.frameHandle(h); np != p {
+			return np.ImageSVG(nh)
+		}
+		return nil, false
+	}
 	if h < 1 || int(h) > len(p.imgs.list) {
 		return nil, false
 	}

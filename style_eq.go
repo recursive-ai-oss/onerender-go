@@ -475,6 +475,9 @@ func eqStyle(a, b *Style) bool {
 	if a.ColorScheme != b.ColorScheme {
 		return false
 	}
+	if a.FrameSizing != b.FrameSizing {
+		return false
+	}
 	for i10 := range a.ObjectPosition {
 		if !eqLength(&a.ObjectPosition[i10], &b.ObjectPosition[i10]) {
 			return false

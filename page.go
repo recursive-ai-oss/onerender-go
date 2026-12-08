@@ -32,6 +32,10 @@ type Options struct {
 	// recorded but never delays or swaps text, so a font that loads always
 	// applies, optional included.
 	Resources Resolver
+	// Documents returns the source text of an HTML document by absolute
+	// address, for an iframe, object or embed that names one (see
+	// [DocumentResolver]). Nil means only srcdoc and data: documents show.
+	Documents DocumentResolver
 	// Print evaluates media queries for print instead of screen.
 	Print bool
 	// DarkScheme, ReducedMotion select the matching media preferences.
@@ -123,6 +127,14 @@ type Page struct {
 	root        *Fragment
 	bag         diagBag
 	// fetched holds the resolver's answers for the loaded document; see fetch.
+	// frames are the nested documents of the frame elements, docAnswers the
+	// host's answers for their addresses; freg and fdepth place a nested
+	// page below its top-level page.
+	frames       map[NodeID]*frameDoc
+	docAnswers   map[string]frameLoad
+	freg         *frameReg
+	fdepth       int
+	frameSizes   map[NodeID]frameSize
 	fetched      map[string]fetchResult
 	fetchedBytes int
 	// work counts the box layouts and intrinsic measurements of the last
