@@ -208,13 +208,13 @@ func atRulesApply(rules []string, env css.Environment) bool {
 // an invalid value is ignored and takes its initial value.
 func parseFontFaceRule(r onehtml.Rule) (*docFace, bool) {
 	d := &docFace{wMin: 400, wMax: 400, sMin: 100, sMax: 100, style: FontStyleNormal, oMin: 14, oMax: 14, over: noOverrides}
-	haveSrc := false
+	haveSrc, haveFam := false, false
 	for decl := range r.Declarations() {
 		name, v := asciiLower(decl.Name), trimSpace(decl.Value)
 		switch name {
 		case "font-family":
 			if fam, ok := parseFaceFamily(v); ok {
-				d.family = asciiLower(fam)
+				d.family, haveFam = asciiLower(fam), true
 			}
 		case "src":
 			if s, ok := parseFaceSrc(v); ok {
@@ -260,7 +260,9 @@ func parseFontFaceRule(r onehtml.Rule) (*docFace, bool) {
 			}
 		}
 	}
-	if d.family == "" || !haveSrc {
+	// An empty string is a family name like any other (CSS Fonts 4 section
+	// 4.1.1).
+	if !haveFam || !haveSrc {
 		return nil, false
 	}
 	return d, true

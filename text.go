@@ -802,6 +802,11 @@ func (c *layoutCtx) shapePieces(ps []byte, s, e int, st *Style, levels []onefont
 // came from), at size, and appends its pieces. Clusters and ranges of the
 // pieces are offsets in ps.
 func (c *layoutCtx) shapeSpanScript(out []*piece, chain *fontChain, ps []byte, x, y int, text string, m []int32, size float64, feats []onefont.Feature, st *Style, lv onefont.BidiLevel) []*piece {
+	if m == nil && chain.primary != nil && chain.primary.Face != nil {
+		if tag := positionFeature(feats); tag != 0 && !st.FontNoSynthPosition && text == string(ps[x:y]) {
+			return c.shapePositioned(out, chain, ps, x, y, size, feats, st, lv, tag)
+		}
+	}
 	if m == nil && strings.Contains(text, "\u2044") && chain.primary != nil && chain.primary.hasGSUBFeature("frac") {
 		return c.shapeFractions(out, chain, ps, x, y, text, size, feats, st, lv)
 	}
@@ -1030,6 +1035,13 @@ func (c *layoutCtx) shapeChain(chain *fontChain, font int, ch *onefont.FallbackC
 		text = mirrorForLTRScript(text)
 	}
 	memo := len(ranges) == 0 && len(text) <= 512
+	// The language selects a font's language system for letters; text with
+	// none (punctuation, digits, spaces) is shaped without it, so a quote
+	// mark stands the same wherever it comes from.
+	lang := ts.lang
+	if lang != "" && !hasLetter(text) {
+		lang = ""
+	}
 	var key shapeKey
 	if memo {
 		h := uint64(14695981039346656037)
@@ -1037,7 +1049,7 @@ func (c *layoutCtx) shapeChain(chain *fontChain, font int, ch *onefont.FallbackC
 			h = (h ^ uint64(f.Tag)) * 1099511628211
 			h = (h ^ uint64(f.Value)) * 1099511628211
 		}
-		key = shapeKey{chain: ch, font: font, rtl: rtl, fh: h, text: text, lang: ts.lang}
+		key = shapeKey{chain: ch, font: font, rtl: rtl, fh: h, text: text, lang: lang}
 		if e, ok := ts.memo[key]; ok && slices.Equal(e.feats, feats) {
 			for i := range e.runs {
 				r := &e.runs[i]
@@ -1051,8 +1063,8 @@ func (c *layoutCtx) shapeChain(chain *fontChain, font int, ch *onefont.FallbackC
 		dir = onefont.DirectionRTL
 	}
 	opts := []onefont.ShapeOption{onefont.WithDirection(dir)}
-	if ts.lang != "" {
-		opts = append(opts, onefont.WithLanguage(ts.lang))
+	if lang != "" {
+		opts = append(opts, onefont.WithLanguage(lang))
 	}
 	if len(feats) > 0 {
 		opts = append(opts, onefont.WithFeatures(feats...))
@@ -1917,4 +1929,20 @@ func moreAbove(r rune) bool {
 func afterSoftDotted(s string, i int) bool {
 	r, _ := utf8.DecodeLastRuneInString(s[:i])
 	return r == 'i' || r == 'j' || r == 0x12F
+}
+
+// hasLetter reports whether text holds a letter or a combining mark.
+func hasLetter(text string) bool {
+	for _, r := range text {
+		if r < 0x80 {
+			if r|0x20 >= 'a' && r|0x20 <= 'z' {
+				return true
+			}
+			continue
+		}
+		if unicode.IsLetter(r) || unicode.IsMark(r) {
+			return true
+		}
+	}
+	return false
 }

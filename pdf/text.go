@@ -86,6 +86,10 @@ func (e *emitter) text(i int, it *onerender.Item) {
 		return
 	}
 	f := r.Face
+	if drawnAsPaths(f, ids) {
+		e.textPaths(it, r, ids, xs, ys)
+		return
+	}
 	texts := e.w.clusters.clusterTexts(r.Text, cl, len(ids))
 	hasY := false
 	for _, y := range ys {

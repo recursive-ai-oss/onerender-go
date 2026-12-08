@@ -71,9 +71,9 @@ func (r *renderer) drawRun(i int, it *onerender.Item) {
 				continue
 			}
 		}
-		if ct := r.colorTablesOf(rd.Face); ct != nil && rd.Blur == 0 {
-			if layers := ct.Layers(g); layers != nil {
-				r.drawColorGlyph(rd, ct, layers, px, py, s, it.Rect)
+		if rd.Blur == 0 && rd.Face != nil {
+			if layers := rd.Face.ColorLayers(g); layers != nil {
+				r.drawColorGlyph(rd, layers, px, py, s, it.Rect)
 				continue
 			}
 		}

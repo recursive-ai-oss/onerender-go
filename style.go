@@ -564,6 +564,9 @@ type Style struct {
 	// none here.
 	TextAutospace        TextAutospace
 	FontNoSynthSmallCaps bool
+	// FontNoSynthPosition is font-synthesis-position: none, which forbids
+	// synthesised subscripts and superscripts (CSS Fonts 4 section 5.1).
+	FontNoSynthPosition bool
 	// FontFeatures is the OpenType feature list the font-kerning,
 	// font-variant-* and font-feature-settings properties give, in order;
 	// a later entry for a tag overrides an earlier one.
@@ -800,6 +803,7 @@ func (s *Style) InheritFrom(p *Style) {
 	s.FontOpticalNone, s.FontVariations, s.FontFeatures = p.FontOpticalNone, p.FontVariations, p.FontFeatures
 	s.FontSizeAdjust = p.FontSizeAdjust
 	s.FontCaps, s.FontNoSynthSmallCaps = p.FontCaps, p.FontNoSynthSmallCaps
+	s.FontNoSynthPosition = p.FontNoSynthPosition
 	s.FontPalette, s.FontAlternates, s.FontLangOverride = p.FontPalette, p.FontAlternates, p.FontLangOverride
 	s.TextSpacingTrim = p.TextSpacingTrim
 	s.HangingPunctuation = p.HangingPunctuation

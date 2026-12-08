@@ -56,6 +56,10 @@ type FontFace struct {
 	// range is clamped, never synthesised.
 	autoWeight bool
 
+	// color holds the colour glyph layers and palettes of the font file; nil
+	// for a font without them. Variants of a face share it.
+	color *colorTables
+
 	key    uint64 // FaceKey, computed on first use
 	keySet bool
 
@@ -234,7 +238,7 @@ func (f *Fonts) insert(ff *FontFace) {
 // newFontFace fills a FontFace from the font and the options.
 func newFontFace(face *onefont.Face, o FaceOptions) *FontFace {
 	m := face.Metrics()
-	ff := &FontFace{Face: face, upem: float64(m.UnitsPerEm), m: m, over: noOverrides, vm: newVertMetrics(face)}
+	ff := &FontFace{Face: face, upem: float64(m.UnitsPerEm), m: m, over: noOverrides, vm: newVertMetrics(face), color: parseColorTables(face)}
 	name := o.Family
 	if name == "" {
 		name = face.Family()

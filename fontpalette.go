@@ -173,8 +173,8 @@ type faceVariantKey struct {
 // palette with the rule's overrides applied, or nil for the font's first.
 func (p *Page) paletteColors(f *FontFace, st *Style) []Color {
 	fs := p.fonts
-	t := ParseColorTables(f.Face)
-	n := t.NumPalettes()
+	t := f.color
+	n := t.numPalettes()
 	if n == 0 {
 		return nil
 	}
@@ -182,11 +182,11 @@ func (p *Page) paletteColors(f *FontFace, st *Style) []Color {
 	choose := func(b string) int {
 		switch b {
 		case "light":
-			if i := t.LightPalette(); i >= 0 {
+			if i := t.lightPalette(); i >= 0 {
 				return i
 			}
 		case "dark":
-			if i := t.DarkPalette(); i >= 0 {
+			if i := t.darkPalette(); i >= 0 {
 				return i
 			}
 		case "":
@@ -210,7 +210,7 @@ func (p *Page) paletteColors(f *FontFace, st *Style) []Color {
 	if base == 0 && len(over) == 0 {
 		return nil
 	}
-	cols := append([]Color(nil), t.Palette(base)...)
+	cols := append([]Color(nil), t.palette(base)...)
 	for _, o := range over {
 		if o.index < len(cols) {
 			cols[o.index] = o.color

@@ -7,7 +7,6 @@ import (
 	"image/color"
 	"math"
 
-	"recursiveai.org/go/onefont"
 	"recursiveai.org/go/oneimage"
 	"recursiveai.org/go/onerender"
 )
@@ -97,8 +96,6 @@ type renderer struct {
 	cur   *layer
 	st    state
 	stack []frame
-
-	ctabs map[*onefont.Face]*onerender.ColorTables // colour glyph tables by font, nil entries for none
 
 	bounds []onerender.Rect // union of descendants' root bounds per push item
 	layerB []onerender.Rect // union of descendants' layer bounds per push item

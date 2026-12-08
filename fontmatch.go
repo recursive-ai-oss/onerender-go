@@ -59,7 +59,8 @@ type fontSet struct {
 	variants map[faceVariantKey]*FontFace // faces made for a run, see runFace
 	ffv      map[string]featureValue      // @font-feature-values names, see ffvKey
 	ffvSeq   int
-	root     *Style // the root element's style, for rex, rch, rcap, ric and rlh
+	posCover map[positionKey]bool // whether a font has sub/superscript forms, see positionCovered
+	root     *Style               // the root element's style, for rex, rch, rcap, ric and rlh
 }
 
 // chainMemo remembers the chain resolved for one set of font properties.
@@ -805,7 +806,9 @@ func (ff *FontFace) synthesis(st *Style) (bold bool, slant float64) {
 	if !st.FontNoSynthStyle && ff.style == FontStyleNormal {
 		switch st.FontStyle {
 		case FontStyleItalic:
-			slant = 0.25
+			// An italic request stands for the default oblique angle, 14 degrees
+			// (CSS Fonts 4 section 2.4, font-style: oblique).
+			slant = math.Tan(14 * math.Pi / 180)
 		case FontStyleOblique:
 			slant = math.Tan(st.FontObliqueAngle * math.Pi / 180)
 		}

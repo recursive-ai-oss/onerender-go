@@ -1146,7 +1146,7 @@ func (q *painter) textOutline(f *Fragment, x, y float64) (Path, bool) {
 				}
 				k := r.Face.scale(r.Size)
 				for i, gid := range r.Glyphs {
-					gp, err := r.Face.Face.GlyphPath(onefontGlyph(gid))
+					gp, err := r.Face.OutlineFont().GlyphPath(onefontGlyph(gid))
 					if err != nil {
 						pen += r.Advances[i]
 						continue

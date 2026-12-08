@@ -207,8 +207,11 @@ type DecorationSpec struct {
 	Wavy      bool
 	Color     Color
 	Thickness float64 // px; 0 for auto
-	Offset    float64 // text-underline-offset in px, NaN for auto
-	Under     bool    // text-underline-position: under
+	// FromFont says text-decoration-thickness is from-font: the thickness the
+	// font file recommends, scaled with the size-adjust of the font.
+	FromFont bool
+	Offset   float64 // text-underline-offset in px, NaN for auto
+	Under    bool    // text-underline-position: under
 	// SkipInk is text-decoration-skip-ink; the zero value, auto, leaves gaps
 	// where glyph ink crosses an underline or overline.
 	SkipInk SkipInk
@@ -1802,6 +1805,7 @@ func parsePaintStyle(st *Style, get func(string) string, getPx func(string) stri
 		d.Color = parseColor(get("text-decoration-color"))
 		// Percentages, also inside calc(), are of the font size (CSS Text
 		// Decoration 4 sections 2.3 and 3.3).
+		d.FromFont = asciiLower(trimSpace(get("text-decoration-thickness"))) == "from-font"
 		if t := get("text-decoration-thickness"); t != "" && t != "auto" && t != "from-font" {
 			if v, ok := decoLength(getPx("text-decoration-thickness"), st.FontSize); ok {
 				d.Thickness = v

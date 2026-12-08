@@ -213,7 +213,7 @@ func eqStyle(a, b *Style) bool {
 	if a.TextAutospace != b.TextAutospace {
 		return false
 	}
-	if a.FontNoSynthSmallCaps != b.FontNoSynthSmallCaps {
+	if a.FontNoSynthSmallCaps != b.FontNoSynthSmallCaps || a.FontNoSynthPosition != b.FontNoSynthPosition {
 		return false
 	}
 	if len(a.FontFeatures) != len(b.FontFeatures) {

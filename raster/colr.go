@@ -6,38 +6,17 @@ import (
 	"recursiveai.org/go/onerender"
 )
 
-// colorTablesOf returns the colour glyph tables of a face, or nil when it
-// has none; they are read once per render.
-func (r *renderer) colorTablesOf(f *onerender.FontFace) *onerender.ColorTables {
-	if f == nil || f.Face == nil {
-		return nil
-	}
-	if t, ok := r.ctabs[f.Face]; ok {
-		return t
-	}
-	if r.ctabs == nil {
-		r.ctabs = map[*onefont.Face]*onerender.ColorTables{}
-	}
-	t := onerender.ParseColorTables(f.Face)
-	r.ctabs[f.Face] = t
-	return t
-}
-
 // drawColorGlyph fills the layers of a colour glyph bottom to top, each with
 // its palette colour (the run's colour for the foreground entry).
-func (r *renderer) drawColorGlyph(rd *onerender.RunData, ct *onerender.ColorTables, layers []onerender.ColorLayer, px, py, s float64, bounds onerender.Rect) {
-	pal := rd.Face.PaletteColors()
-	if pal == nil {
-		pal = ct.Palette(0)
-	}
+func (r *renderer) drawColorGlyph(rd *onerender.RunData, layers []onerender.ColorLayer, px, py, s float64, bounds onerender.Rect) {
 	slant := rd.SynthSlant
 	for _, ly := range layers {
 		c := toNRGBA(rd.Color)
 		if !ly.Foreground {
-			if int(ly.Index) >= len(pal) {
+			pc, ok := rd.Face.PaletteColor(ly.Index)
+			if !ok {
 				continue
 			}
-			pc := pal[ly.Index]
 			pc.A *= rd.Color.A
 			c = toNRGBA(pc)
 		}
