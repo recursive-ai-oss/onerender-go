@@ -1039,8 +1039,8 @@ func (q *painter) clipScope(parent *scopeNode, f *Fragment, x, y float64) *scope
 	// Paint containment clips an overflow: visible axis like overflow: clip, and
 	// overflow-clip-margin applies to that edge too (CSS Overflow 4 section
 	// 3.2).
-	cx, cy := clipsLikeClip(st, st.OverflowX), clipsLikeClip(st, st.OverflowY)
-	if ps := &st.Paint; (ps.ClipMargin > 0 || ps.ClipMarginBox != AreaPadding) && (cx || cy) {
+	cx, cy := clipsLikeClip(st, st.OverflowX) || st.OverflowX == OverflowHidden, clipsLikeClip(st, st.OverflowY) || st.OverflowY == OverflowHidden
+	if ps := &st.Paint; (ps.ClipMargin != 0 || ps.ClipMarginBox != AreaPadding) && (cx || cy) {
 		// overflow-clip-margin moves the clip edge out from the chosen box,
 		// on the axes that clip (CSS Overflow 4 section 3.2).
 		pb := r
@@ -1054,6 +1054,17 @@ func (q *painter) clipScope(parent *scopeNode, f *Fragment, x, y float64) *scope
 			box = pb
 		}
 		m := ps.ClipMargin
+		// On overflow: hidden the edge can only move in from the padding box
+		// (observed behaviour): a border-box origin is ignored with its
+		// offset, and an outset is dropped.
+		hidden := !clipsLikeClip(st, st.OverflowX) || !clipsLikeClip(st, st.OverflowY)
+		if hidden {
+			if ps.ClipMarginBox == AreaBorder {
+				box, m = pb, 0
+			} else {
+				m = math.Min(m, 0)
+			}
+		}
 		if cx && f.clipX {
 			r.X, r.W = box.X-m, box.W+2*m
 		}
@@ -1116,7 +1127,7 @@ func (q *painter) clipScope(parent *scopeNode, f *Fragment, x, y float64) *scope
 	if f.clipX && f.clipY && shapedBox(st) {
 		if g := q.geomOf(f, x, y); g.shp != nil {
 			p := g.shp.clipPath(true)
-			if ps := &st.Paint; g.shp.corners && (ps.ClipMargin > 0 || ps.ClipMarginBox != AreaPadding) && st.OverflowX == OverflowClip && st.OverflowY == OverflowClip {
+			if ps := &st.Paint; g.shp.corners && (ps.ClipMargin != 0 || ps.ClipMarginBox != AreaPadding) && st.OverflowX == OverflowClip && st.OverflowY == OverflowClip {
 				// overflow-clip-margin: the clip edge is the contour at the
 				// inset from the border edge to the clip edge (CSS Borders 4
 				// section 3.9.4).
@@ -1252,6 +1263,11 @@ func (q *painter) buildContext(f *Fragment, ox, oy float64, sc *scopeNode, dst *
 			continue
 		}
 		st := cb.Style
+		if cb.Atomic && c.Kind == FragBox {
+			if cut, ok := q.ellipsisCut(c); ok && cut.hide {
+				continue // hidden to make room for the text-overflow string
+			}
+		}
 		isSC := boxEstablishesStackingContext(cb)
 		// A column fragment shares its container's box, so a positioned
 		// container does not make each of its columns a context of its own
