@@ -101,6 +101,12 @@ type gItem struct {
 	// results
 	frag *Fragment
 	shim float64 // baseline shim (start side, or end side for last baseline)
+	// cdir is 1 or 2 when the item of the other writing mode is aligned by a
+	// baseline along the rows' perpendicular axis (justify-self: baseline) with
+	// blocks stacking rightward or leftward, and cshim how far that moves it
+	// from the side the blocks start at.
+	cdir  int
+	cshim float64
 }
 
 // availInfo describes the space an axis has when auto repeats are counted.

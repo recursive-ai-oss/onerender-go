@@ -496,11 +496,12 @@ func printDocuments(wpt string, paths []string) map[string]bool {
 	return set
 }
 
-// panicSite names the file and line where a panic came from: the first frame
-// of the stack outside the runtime and the recover that caught it.
+// panicSite names where a panic came from: up to ten frames of the stack
+// outside the runtime and the recover that caught it, innermost first.
 func panicSite(stack []byte) string {
 	lines := strings.Split(string(stack), "\n")
-	for i := 1; i+1 < len(lines); i += 2 {
+	var frames []string
+	for i := 1; i+1 < len(lines) && len(frames) < 10; i += 2 {
 		fn := lines[i]
 		if strings.HasPrefix(fn, "runtime.") || strings.HasPrefix(fn, "panic(") || strings.Contains(fn, "debug.Stack") || strings.Contains(fn, "main.(*renderer).draw.") {
 			continue
@@ -509,9 +510,15 @@ func panicSite(stack []byte) string {
 		if j := strings.LastIndex(loc, " +0x"); j > 0 {
 			loc = loc[:j]
 		}
-		return loc
+		if k := strings.LastIndex(fn, "("); k > 0 {
+			fn = fn[:k]
+		}
+		frames = append(frames, fn+" "+loc)
 	}
-	return "unknown"
+	if len(frames) == 0 {
+		return "unknown"
+	}
+	return strings.Join(frames, " <- ")
 }
 
 var (

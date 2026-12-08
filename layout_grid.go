@@ -551,6 +551,15 @@ func (g *gridRun) rowContribs(it *gItem) {
 		aw = g.lanes.availW
 	}
 	e := g.edgesFor(it, aw)
+	mnH := -1.0
+	// A box of the other writing mode lies along the rows with its inline
+	// axis: its min-content contribution is its size with no room at all,
+	// unless a percentage of the unknown area is involved, which measures
+	// as the content does (CSS Grid 2 section 6.2).
+	if g.c.isIsland(it.box) && !it.st.Height.HasPercent() && !it.st.MinHeight.HasPercent() && !it.st.MaxHeight.HasPercent() {
+		mo := g.layoutItem(it, aw, 0, true, false)
+		mnH = mo.frag.H + e.mt + e.mb
+	}
 	out := g.layoutItem(it, aw, 0, false, false)
 	h := out.frag.H + e.mt + e.mb
 	minC := h
@@ -567,7 +576,12 @@ func (g *gridRun) rowContribs(it *gItem) {
 			minC = math.Min(e.bpV()+e.mt+e.mb, h)
 		}
 	}
-	it.minC[gRow], it.minContent[gRow], it.maxContent[gRow] = minC, h, h
+	mn := h
+	if mnH >= 0 {
+		mn = math.Min(mnH, h)
+		minC = math.Min(minC, mn)
+	}
+	it.minC[gRow], it.minContent[gRow], it.maxContent[gRow] = minC, mn, h
 	it.extra[gRow] = e.bpV() + e.mt + e.mb
 	it.autoMin[gRow] = it.st.MinHeight.Kind == LengthAuto && !gridScrollContainer(it.st, gRow) && (it.st.Height.Kind == LengthAuto || it.st.Height.HasPercent())
 	it.frag = out.frag
@@ -973,6 +987,12 @@ func (g *gridRun) placeItem(it *gItem) {
 	} else {
 		free := aw - f.W - e0.ml - e0.mr
 		px = x + e0.ml + alignShift(alX, free, g.rtl, st.Direction == DirectionRTL, true)
+		switch it.cdir {
+		case 1:
+			px = x + e0.ml + it.cshim
+		case 2:
+			px = x + aw - e0.mr - it.cshim - f.W
+		}
 	}
 	alY := g.itemAlign(it, gRow)
 	free := ah - f.H - e0.mt - e0.mb
@@ -1006,6 +1026,8 @@ func (g *gridRun) placeItem(it *gItem) {
 // baseline, leaving room for the widest start margin) or against its end (last
 // baseline, leaving room for the widest end extent). Observed in browsers.
 func (g *gridRun) alignInlineBaselines() {
+	g.settleIslandBaselines()
+	g.alignLanesIslandBaselines()
 	if g.rtl || g.st.WritingMode.Vertical() {
 		return
 	}
@@ -1634,7 +1656,10 @@ func (g *gridRun) rerunColumns() bool {
 		if it.sub != nil {
 			return false
 		}
-		if g.lanes == nil && g.basisApplies(it) {
+		// A box of the other writing mode measures its columns against the
+		// rows it lies in, which are known only now (CSS Grid 2 section 12.7
+		// and Writing Modes 4 section 7.3.1).
+		if g.lanes == nil && (g.basisApplies(it) || g.c.isIsland(it.box)) {
 			cand = true
 		}
 	}

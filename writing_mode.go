@@ -245,6 +245,9 @@ func (c *layoutCtx) mapFragments(src *Fragment, a, b WritingMode) *Fragment {
 	root := copyFrag(src)
 	root.W, root.H = frameSwap(a, b, src.W, src.H)
 	mapContent(root, src, a, b)
+	if a.Vertical() != b.Vertical() {
+		root.islBase, root.hasIslBase = islandFirstBaseline(src, a)
+	}
 	stack := []pair{{src, root}}
 	for len(stack) > 0 {
 		pr := stack[len(stack)-1]
@@ -283,6 +286,37 @@ func (c *layoutCtx) mapFragments(src *Fragment, a, b WritingMode) *Fragment {
 	return root
 }
 
+// islandFirstBaseline returns how far the first baseline of a box laid out in
+// the vertical frame q lies from the side its blocks start at: the middle of
+// the first line's block extent, which is the central baseline vertical text
+// sits on, or the line's alphabetic baseline when the text is sideways (CSS
+// Writing Modes 4 section 4.3). A box without a line has its baseline on the
+// edge its blocks start at (CSS Box Alignment 3 section 9.1; observed in
+// browsers).
+func islandFirstBaseline(src *Fragment, q WritingMode) (float64, bool) {
+	type ent struct {
+		f *Fragment
+		y float64
+	}
+	stack := []ent{{src, 0}}
+	for n := 0; len(stack) > 0 && n < 512; n++ {
+		e := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if e.f.Kind == FragLine {
+			if e.f.Box != nil && e.f.Box.Style.TextOrientation == TextOrientationSideways {
+				return e.y + e.f.baseline, true
+			}
+			return e.y + e.f.H/2, true
+		}
+		for i := len(e.f.Children) - 1; i >= 0; i-- {
+			if k := e.f.Children[i]; k != nil {
+				stack = append(stack, ent{k, e.y + k.Y})
+			}
+		}
+	}
+	return 0, true
+}
+
 // frameSwap returns the size of a box of logical size w by h in frame a, in
 // frame b.
 func frameSwap(a, b WritingMode, w, h float64) (float64, float64) {
@@ -293,9 +327,13 @@ func frameSwap(a, b WritingMode, w, h float64) (float64, float64) {
 }
 
 // copyFrag copies a fragment without its tree links, caches and pool state.
+// The copy points at the glyph runs of the source, so the source is marked
+// shared: when the pool frees it, the runs stay out of the pool and the copy
+// keeps them.
 func copyFrag(s *Fragment) *Fragment {
 	d := new(Fragment)
 	*d = *s
+	s.shared = true
 	d.Children, d.kids, d.parent = nil, nil, nil
 	d.pooled, d.shared, d.ownKids, d.mk, d.spareRuns = false, false, false, 0, nil
 	d.ovfOK, d.reachOK = false, false
@@ -569,6 +607,12 @@ func (c *layoutCtx) layoutIsland(b *Box, in flowIn) blockOut {
 	by := in.y + in.strut.add(e.mt).sum()
 	bx := in.cbX + ml
 	f.hasBase, f.baseline, f.lastBase = true, f.H, f.H
+	if c.frame.flow() == flowVLR && !b.Style.WritingMode.Vertical() {
+		// A box without a baseline along this axis has one synthesized on its
+		// line-under edge, which is the left side where blocks stack rightward
+		// (CSS Box Alignment 3 section 9.1; observed in browsers).
+		f.baseline = 0
+	}
 	f.absX, f.absY = bx, by
 	b.dirty, b.sub = false, false
 	return blockOut{frag: f, x: bx, topY: by, botY: by + f.H, endStrut: marginStrut{}.add(e.mb)}
@@ -578,6 +622,14 @@ func (c *layoutCtx) layoutIsland(b *Box, in flowIn) blockOut {
 // another frame: its physical width does not depend on the room it is given
 // in the container's inline direction.
 func (c *layoutCtx) islandIntrinsic(b *Box) float64 {
+	w, _, _ := c.islandMeasure(b)
+	return w
+}
+
+// islandMeasure lays a box of another frame out as islandIntrinsic does and
+// returns the inline size of its content box and where its first baseline lies
+// (see Fragment.islBase).
+func (c *layoutCtx) islandMeasure(b *Box) (w, base float64, hasBase bool) {
 	c.p.islandVP = true
 	// Measuring: percentages of the container's size act as auto.
 	in := flowIn{bfc: c.p.fpool.getBFC(), cbW: c.vw, cbH: c.vh, shrink: true, cbWIndef: true}
@@ -590,7 +642,7 @@ func (c *layoutCtx) islandIntrinsic(b *Box) float64 {
 	f := c.islandLayout(b, in)
 	c.p.fpool.putBFC(in.bfc)
 	e := edgeSetNoPercent(b.Style)
-	return math.Max(0, f.W-e.bpH())
+	return math.Max(0, f.W-e.bpH()), f.islBase, f.hasIslBase
 }
 
 // scrollsLeftward reports whether the content of a scroll container in

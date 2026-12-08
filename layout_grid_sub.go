@@ -394,6 +394,164 @@ func (g *gridRun) colContribsAll() {
 		}
 		g.colContribs(it)
 	}
+	g.applyColShims()
+}
+
+// applyColShims implements justify-self: baseline for boxes of the other
+// writing mode (CSS Grid 2 section 6.6, CSS Box Alignment 3 section 9). Their
+// text has a baseline along the container's inline axis, the central baseline
+// of the first line of vertical text. The boxes of a column whose blocks stack
+// the same way share a baseline; each gets a shim on the side its blocks start
+// at that brings its baseline to the farthest one, which also widens its
+// contribution to the column.  Boxes whose blocks stack leftward lie against the
+// right side of the column, the others against the left.
+func (g *gridRun) applyColShims() {
+	if g.lanes != nil || g.rtl || g.st.WritingMode.Vertical() {
+		return
+	}
+	type key struct{ col, dir int }
+	groups := map[key][]*gItem{}
+	var order []key
+	for _, it := range g.items {
+		it.cdir, it.cshim = 0, 0
+		if it.sub != nil || !g.c.isIsland(it.box) || g.itemAlign(it, gCol).Kind != AlignBaseline {
+			continue
+		}
+		dir := 1
+		if it.st.WritingMode.blocksLeftward() {
+			dir = 2
+		}
+		b, ok := g.islandBase(it)
+		if !ok {
+			continue
+		}
+		k := key{it.pos[gCol], dir}
+		if _, seen := groups[k]; !seen {
+			order = append(order, k)
+		}
+		groups[k] = append(groups[k], it)
+		it.cshim = b // the baseline offset until the group is known
+		it.cdir = dir
+	}
+	for _, k := range order {
+		grp := groups[k]
+		if len(grp) < 2 {
+			grp[0].cdir, grp[0].cshim = 0, 0
+			continue
+		}
+		far := 0.0
+		for _, it := range grp {
+			far = math.Max(far, it.cshim+g.startMargin(it))
+		}
+		for _, it := range grp {
+			it.cshim = far - it.cshim - g.startMargin(it)
+			it.minC[gCol] += it.cshim
+			it.minContent[gCol] += it.cshim
+			it.maxContent[gCol] += it.cshim
+		}
+	}
+}
+
+// settleIslandBaselines closes the gap that rounding a track up to a layout
+// unit leaves between a group flush against the right side and the track's
+// edge: the group is as wide as its widest member, which is what the track was
+// sized to.
+func (g *gridRun) settleIslandBaselines() {
+	for _, it := range g.items {
+		if it.cdir != 2 || it.frag == nil {
+			continue
+		}
+		ext := 0.0
+		for _, o := range g.items {
+			if o.cdir == 2 && o.frag != nil && o.pos[gCol] == it.pos[gCol] && o.span[gCol] == 1 && it.span[gCol] == 1 {
+				e := edgeSetNoPercent(o.st)
+				ext = math.Max(ext, e.ml+o.frag.W+e.mr+o.cshim)
+			}
+		}
+		x, _, aw, _ := g.areaRect(it)
+		if aw-ext >= 0 && aw-ext < 1.0/32 {
+			e := edgeSetNoPercent(it.st)
+			it.frag.absX = x + ext - e.mr - it.cshim - it.frag.W
+		}
+	}
+}
+
+// alignLanesIslandBaselines is applyColShims for a grid lanes container, whose
+// items only have their lanes once they are stacked: the boxes of the other
+// writing mode that share a lane and a block direction line up by their
+// baselines, within the lane.
+func (g *gridRun) alignLanesIslandBaselines() {
+	if g.lanes == nil || g.lanes.a != gCol || g.lanes.frev || g.lanes.trev || g.rtl || g.st.WritingMode.Vertical() {
+		return
+	}
+	type key struct{ col, dir int }
+	groups := map[key][]*gItem{}
+	var order []key
+	for _, it := range g.items {
+		it.cdir, it.cshim = 0, 0
+		if it.frag == nil || it.sub != nil || !g.c.isIsland(it.box) || g.itemAlign(it, gCol).Kind != AlignBaseline {
+			continue
+		}
+		dir := 1
+		if it.st.WritingMode.blocksLeftward() {
+			dir = 2
+		}
+		b, ok := g.islandBase(it)
+		if !ok {
+			continue
+		}
+		k := key{it.pos[gCol], dir}
+		if _, seen := groups[k]; !seen {
+			order = append(order, k)
+		}
+		groups[k] = append(groups[k], it)
+		it.cshim, it.cdir = b, dir
+	}
+	for _, k := range order {
+		grp := groups[k]
+		if len(grp) < 2 {
+			grp[0].cdir, grp[0].cshim = 0, 0
+			continue
+		}
+		far := 0.0
+		for _, it := range grp {
+			far = math.Max(far, it.cshim+g.startMargin(it))
+		}
+		for _, it := range grp {
+			it.cshim = far - it.cshim - g.startMargin(it)
+			lo, hi := laneExtent(g.ax[gCol].tracks, it.pos[gCol], it.span[gCol])
+			x := unit64(lo)
+			aw := unit64(hi) - x
+			e := edgeSetNoPercent(it.st)
+			if it.cdir == 2 {
+				it.frag.absX = x + aw - e.mr - it.cshim - it.frag.W
+			} else {
+				it.frag.absX = x + e.ml + it.cshim
+			}
+		}
+	}
+}
+
+// startMargin returns the margin at the side the blocks of an item of the
+// other writing mode start at.
+func (g *gridRun) startMargin(it *gItem) float64 {
+	e := edgeSetNoPercent(it.st)
+	if it.cdir == 2 {
+		return e.mr
+	}
+	return e.ml
+}
+
+// islandBase measures an item of the other writing mode and returns where its
+// first baseline lies from the side its blocks start at.
+func (g *gridRun) islandBase(it *gItem) (float64, bool) {
+	c := g.c
+	if room, ok := g.rowRoom(it); ok {
+		c.islandRoom, c.hasIslandRoom = room, true
+		defer func() { c.hasIslandRoom = false }()
+	}
+	_, b, ok := c.islandMeasure(it.box)
+	return b, ok
 }
 
 // contribsAll computes the contributions of the items in an axis.
