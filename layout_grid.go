@@ -245,20 +245,6 @@ func gridScrollContainer(st *Style, a int) bool {
 	return o != OverflowVisible && o != OverflowClip
 }
 
-// stacksColumns reports whether the run is, or is a subgrid inside, a grid
-// lanes container whose items stack along the columns.
-func (g *gridRun) stacksColumns() bool {
-	if g.lanes != nil {
-		return g.lanes.a == gRow
-	}
-	for a := range g.link {
-		if l := g.link[a]; l != nil && l.root != nil && l.root.lanes != nil && l.root.lanes.a == gRow {
-			return true
-		}
-	}
-	return false
-}
-
 // colContribs computes the size contributions of an item in the column axis.
 func (g *gridRun) colContribs(it *gItem) {
 	c := g.c

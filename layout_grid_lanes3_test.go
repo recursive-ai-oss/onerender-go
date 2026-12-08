@@ -77,9 +77,9 @@ func TestLanesAutoPlacedSubgridExtraMarginEveryTrack(t *testing.T) {
 	wantRect(t, p, "g", 0, 0, 200, 40)
 }
 
-// A width given as a length is a layout unit of 1/64 px rounded down, so a
-// track sized to it is not wider than the length.
-func TestLanesTrackFromSpecifiedWidthRoundsDown(t *testing.T) {
+// A width given as a length is not text that was measured, so a track sized
+// to it is not rounded up to the next 1/64 px.
+func TestLanesTrackFromSpecifiedWidthNotRoundedUp(t *testing.T) {
 	p := gridPage(t, `<div style="display:grid-lanes;width:100px;justify-content:start;grid-template-columns:auto 20px">`+
 		`<div style="width:18.004px;height:10px"></div><div id=b style="height:10px"></div></div>`, 800)
 	wantRect(t, p, "b", 18, 0, 20, 10)
