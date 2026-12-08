@@ -52,7 +52,9 @@ func TestMenulistButtonSelect(t *testing.T) {
 }
 
 // attr() with a fallback gives the attribute when it is present, even empty,
-// and the fallback string when it is missing (CSS Values 5 section 7.1).
+// and the fallback string when it is missing (CSS Values 5 section 7.1). A
+// fallback that is not a string makes the whole value invalid when the
+// attribute is missing, so the pseudo-element gets no content (#c).
 func TestContentAttrFallback(t *testing.T) {
 	p := newTestPage(t, `<style>
 #a::after { content: attr(missing, "fallback") }
@@ -60,7 +62,7 @@ func TestContentAttrFallback(t *testing.T) {
 #c::after { content: "[" attr(missing, invalid) "]" }
 #d::after { content: "<" attr(empty, "fallback") ">" }
 </style><div id=a></div><div id=b here="value"></div><div id=c></div><div id=d empty></div>`, 400, 300)
-	if got, want := pageText(p), "fallbackvalue[]<>"; got != want {
+	if got, want := pageText(p), "fallbackvalue<>"; got != want {
 		t.Errorf("text = %q, want %q", got, want)
 	}
 }

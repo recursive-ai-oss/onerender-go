@@ -345,7 +345,7 @@ func (v Hyphens) String() string {
 	return "Hyphens(" + strconv.FormatInt(int64(v), 10) + ")"
 }
 
-var lengthKindNames = [...]string{"auto", "px", "percent", "calc", "none", "min-content", "max-content", "fit-content", "stretch"}
+var lengthKindNames = [...]string{"auto", "px", "percent", "calc", "none", "min-content", "max-content", "fit-content", "stretch", "calc-size"}
 
 // String returns the keyword the value stands for, as CSS or the DOM spells it,
 // or LengthKind(n) for a value outside the enumeration.

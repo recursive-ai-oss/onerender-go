@@ -232,7 +232,8 @@ func ctxErr(ctx context.Context) error {
 // FromHTML parses an HTML document with the extra author style sheet css
 // (either may be empty), loads it into a new page made with [Options].Page and
 // returns the facts of the laid-out result. Strings and options match the
-// one-call render in package render. A caller who wants to query the page
+// one-call render in package render. html is a Go string, so it is read as
+// UTF-8 whatever a <meta charset> says. A caller who wants to query the page
 // further loads the document into a page and calls [FromPage].
 func FromHTML(html, css string, o Options) (*Facts, error) {
 	return FromHTMLContext(context.Background(), html, css, o)
@@ -244,7 +245,7 @@ func FromHTMLContext(ctx context.Context, html, css string, o Options) (*Facts, 
 	if css != "" {
 		html += "<style>" + strings.ReplaceAll(css, "</", `<\/`) + "</style>"
 	}
-	doc, err := onehtml.ParseBytes([]byte(html))
+	doc, err := onehtml.ParseBytes([]byte(html), onehtml.WithEncoding("utf-8"))
 	if err != nil {
 		return nil, fmt.Errorf("accessibility: parse: %w", err)
 	}

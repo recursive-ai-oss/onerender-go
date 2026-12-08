@@ -291,6 +291,7 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 	s0 := in.strut.add(mt)
 	topAdjoin := !bfcRoot && e.bt == 0 && e.pt == 0
 	var cleared, clearRule, absorb, negClear bool
+	var clearFy float64
 	// What clearance on an ancestor absorbed includes the margins of the
 	// first children that collapse with the ancestor's.
 	absorbIn := in.absorbTop && topAdjoin
@@ -335,6 +336,7 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 		}
 		if fy := in.bfc.clearY(st.Clear); !math.IsInf(fy, -1) {
 			clearRule = true
+			clearFy = fy
 			hyp := in.y + s0.sum()
 			if topAdjoin {
 				// The margins of first children that collapse with this one
@@ -444,7 +446,7 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 			if lh < e.bt {
 				legendY += (e.bt - lh) / 2
 			} else {
-				if st.Contain&ContainSize != 0 && st.ContainIntrinsicH == 0 {
+				if _, cih := c.containIntrinsic(b); st.Contain&ContainSize != 0 && cih == 0 {
 					// Under size containment the legend still pushes the
 					// content down, but adds nothing to the size: the fieldset
 					// is sized as if it had no contents (CSS Containment 2
@@ -486,20 +488,30 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 		// when one is set (CSS Sizing 4 section 5.2).
 		// The scrollbar gutters of a scroll container are part of the empty
 		// box (CSS Overflow 3 section 3.4).
-		hSpec, hDef = st.ContainIntrinsicH+room.bottom, true
-		if st.ContainIntrinsicH == 0 && st.IsGridContainer() && b.Kind == BoxBlock && !c.frame.Vertical() {
+		_, cih := c.containIntrinsic(b)
+		hSpec, hDef = cih+room.bottom, true
+		if cih == 0 && st.IsGridContainer() && b.Kind == BoxBlock && !c.frame.Vertical() {
 			hSpec += c.emptyGridHeight(b, contentW)
 		}
 	}
-	aspectH := false
+	aspectH, aspectCalcMin := false, false
 	measuring := in.autoH && st.AspectRatio > 0
-	if !hDef && st.AspectRatio > 0 && (st.Height.Kind == LengthAuto || st.Height.HasPercent() || st.Height.Kind == LengthMinContent || st.Height.Kind == LengthMaxContent || st.Height.Kind == LengthFitContent || in.autoH) && !in.hasFixedH {
+	if !hDef && st.AspectRatio > 0 && (st.Height.Kind == LengthAuto || st.Height.Kind == LengthCalcSize || st.Height.HasPercent() || st.Height.Kind == LengthMinContent || st.Height.Kind == LengthMaxContent || st.Height.Kind == LengthFitContent || in.autoH) && !in.hasFixedH {
 		// aspect-ratio supplies the height when the width is definite (CSS
 		// Sizing 4 section 5.1).
 		// The ratio relates the box with its scrollbar gutters, which are
 		// part of the content box (CSS Overflow 3 section 3.4).
 		hSpec, hDef = contentFromAspect(st, contentW+room.l+room.r, &e), true
+		if st.Height.Kind == LengthCalcSize && st.Height.basis != nil {
+			// The ratio gives the automatic height calc-size() starts from.
+			size := hSpec
+			if st.BoxSizing == BoxSizingBorder {
+				size += e.bpV()
+			}
+			hSpec = contentFromSpecified(st.Height.calcSizeValue(size, in.cbH), st, e.bpV())
+		}
 		aspectH = st.MinHeight.Kind == LengthAuto && ovx == OverflowVisible && ovy == OverflowVisible
+		aspectCalcMin = isCalcSizeAuto(st.MinHeight) && ovx == OverflowVisible && ovy == OverflowVisible
 	}
 	minH, maxH := c.heightLimits(b, &e, &in)
 	minH0 := minH
@@ -694,8 +706,7 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 				// (CSS 2.2 section 8.3.1; observed in browsers).
 				d := end - by
 				for k := nfl; k < len(cbfc.floats); k++ {
-					cbfc.floats[k].y0 += d
-					cbfc.floats[k].y1 += d
+					cbfc.floats[k].move(0, d)
 				}
 				for _, k := range boxFrag.Children {
 					if k.Kind == FragBox && k.Box != nil && k.Box.OutOfFlow && k.Box.Style.Float != FloatNone {
@@ -736,8 +747,25 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 				hSpec = math.Min(hSpec, probe.height)
 			}
 		}
+		calcFlexH := false
+		if !hDef && !b.OutOfFlow && st.Height.Kind == LengthCalcSize && st.Height.basis != nil && !c.flexAxesOf(st).row {
+			switch st.Height.basis.Kind {
+			case LengthAuto, LengthMinContent, LengthMaxContent, LengthFitContent:
+				// The lines are collected as if the height were indefinite, then
+				// the height calc-size() gives from the content is the main size
+				// the items flex in (CSS Flexbox 1 section 9.2, CSS Values 5
+				// section 10.1).
+				probe := c.layoutFlex(b, flexIn{contentW: contentW, minH: minH, maxH: maxH, cbH: childCBH, cbHDef: childCBHDef, dir: childDir})
+				size := probe.height
+				if st.BoxSizing == BoxSizingBorder {
+					size += e.bpV()
+				}
+				hSpec, hDef = contentFromSpecified(st.Height.calcSizeValue(size, in.cbH), st, e.bpV()), true
+				calcFlexH = true
+			}
+		}
 		fo := c.layoutFlex(b, flexIn{contentW: contentW, hDef: hDef, h: clampSize(hSpec, minH, maxH), minH: minH, maxH: maxH,
-			cbH: childCBH, cbHDef: childCBHDef, dir: childDir})
+			cbH: childCBH, cbHDef: childCBHDef, dir: childDir, linesIndef: calcFlexH})
 		c.p.fpool.addKids(boxFrag, fo.kids)
 		cursor = cy + fo.height
 		hasContent = len(fo.kids) > 0 || fo.height > 0
@@ -896,7 +924,7 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 					cin.trim |= lineTrim & TextBoxTrimEnd
 				}
 			}
-			if (isBFCRoot(ch, false) && ch.Kind != BoxReplaced || ch.Kind == BoxReplaced && hasStretchWidth(ch.Style)) && !ch.OutOfFlow {
+			if (isBFCRoot(ch, false) || ch.Kind == BoxReplaced) && !ch.OutOfFlow {
 				if len(c.pulls) > pl0 && ch.Style.Clear == ClearNone {
 					c.pullShifted(ch, cin, cursor+strut.add(resolveEdges(ch.Style, contentW).mt).sum(), pl0)
 				}
@@ -1122,6 +1150,15 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 			// ratio is its content height (CSS Sizing 4 section 5.1).
 			hSpec = math.Max(hSpec, cursor+strut.sum()-contentTop)
 		}
+		if aspectCalcMin && hasContent {
+			// calc-size(auto, ...) as a minimum starts from that same content
+			// height (CSS Values 5 section 10.1).
+			size := cursor + strut.sum() - contentTop
+			if st.BoxSizing == BoxSizingBorder {
+				size += e.bpV()
+			}
+			hSpec = math.Max(hSpec, contentFromSpecified(st.MinHeight.calcSizeValue(size, in.cbH), st, e.bpV()))
+		}
 		contentBottom = contentTop + clampSize(hSpec, minH, maxH)
 		endStrut = marginStrut{}.add(e.mb)
 	} else if through {
@@ -1149,6 +1186,20 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 				if y1 := cbfc.floats[i].y1; y1 > contentBottom {
 					contentBottom = y1
 				}
+			}
+		}
+		if st.Height.Kind == LengthCalcSize && st.Height.basis != nil && !b.OutOfFlow {
+			// calc-size() on an automatic-height box: the content height is
+			// what size stands for (CSS Values 5 section 10.1).
+			switch st.Height.basis.Kind {
+			case LengthAuto, LengthMinContent, LengthMaxContent, LengthFitContent:
+				size := contentBottom - contentTop
+				if st.BoxSizing == BoxSizingBorder {
+					size += e.bpV()
+				}
+				v := contentFromSpecified(st.Height.calcSizeValue(size, in.cbH), st, e.bpV())
+				contentBottom = contentTop + clampSize(v, minH, maxH)
+				endStrut = marginStrut{}.add(e.mb)
 			}
 		}
 		if quirkFill && !isRoot && byKnown {
@@ -1366,6 +1417,14 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 		out.botY = by - e.mt
 		out.endStrut = marginStrut{}.add(e.mt).add(e.mb)
 	}
+	if clearRule && negClear && !hasContent && bh == 0 && !through && clearFy > in.y {
+		// Clearance absorbs the top margin of an empty block, whose bottom
+		// margin then collapses with what follows; the next box sits at the
+		// larger of the floats' bottom edge and that margin (CSS 2.2 section
+		// 8.3.1; observed in browsers).
+		out.botY = in.y
+		out.endStrut = in.strut.add(e.mb).add(clearFy - in.y)
+	}
 	if isRoot {
 		out.x = c.vl + ml
 	}
@@ -1401,10 +1460,7 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 		if floatsBefore == 0 && len(in.bfc.floats) > 0 {
 			b.cache.floats = append([]floatRec(nil), in.bfc.floats...)
 			for i := range b.cache.floats {
-				b.cache.floats[i].x0 -= in.cbX
-				b.cache.floats[i].x1 -= in.cbX
-				b.cache.floats[i].y0 -= in.y
-				b.cache.floats[i].y1 -= in.y
+				b.cache.floats[i].move(-in.cbX, -in.y)
 			}
 		} else if floatsBefore > 0 {
 			b.cache.valid = false
@@ -1560,10 +1616,7 @@ func (c *layoutCtx) fromCache(ca *layoutCache, in flowIn) blockOut {
 		c.pend[idx] = append(c.pend[idx], pd)
 	}
 	for _, f := range ca.floats {
-		f.x0 += in.cbX
-		f.x1 += in.cbX
-		f.y0 += in.y
-		f.y1 += in.y
+		f.move(in.cbX, in.y)
 		in.bfc.add(f)
 	}
 	return out
@@ -1758,10 +1811,29 @@ func (c *layoutCtx) avoidFloats(ch *Box, in flowIn) flowIn {
 				in.strut = marginStrut{}
 				continue
 			}
+			if ch.Kind != BoxReplaced && c.beside < 3 && !ch.OutOfFlow {
+				if c.fitBesideFloats(ch, &test, &e, y, in, -1) {
+					return test
+				}
+				nb := in.bfc.nextBottom(y)
+				if math.IsInf(nb, 1) {
+					return test
+				}
+				y = nb
+				in.y = y - e.mt
+				in.strut = marginStrut{}
+				continue
+			}
 			return test // auto width fills the space beside the floats
 		}
 		if need <= test.cbW+1e-9 {
-			return test
+			if ch.Kind != BoxReplaced && !ch.OutOfFlow && st.Display != DisplayTable && c.beside < 3 && isBFCRoot(ch, false) {
+				if c.fitBesideFloats(ch, &test, &e, y, in, need) {
+					return test
+				}
+			} else {
+				return test
+			}
 		}
 		nb := in.bfc.nextBottom(y)
 		if math.IsInf(nb, 1) {
@@ -1837,6 +1909,48 @@ func (c *layoutCtx) pullShifted(ch *Box, in flowIn, y float64, pl0 int) {
 	}
 }
 
+// fitBesideFloats settles where a box that makes a formatting context sits
+// beside floats when its height decides which floats it meets. The box first
+// takes the room at its top edge; if, at the height that gives it, it would
+// overlap a float that starts lower, it is laid out again in the room left
+// over its whole height (CSS 2.2 section 9.5: the border box must not
+// overlap the margin box of any float in the same formatting context). A
+// box of auto width shrinks to that room; a box of another width needs room
+// for its margin box, given as need. It reports false when the box has no
+// room beside the floats at y, so it belongs below them.
+func (c *layoutCtx) fitBesideFloats(ch *Box, test *flowIn, e *edgeSet, y float64, in flowIn, need float64) bool {
+	cbL, cbR := in.cbX, in.cbX+in.cbW
+	l, r := in.bfc.edges(cbL, cbR, y, y)
+	if l2, r2 := in.bfc.edges(cbL, cbR, y, math.Inf(1)); l2 == l && r2 == r {
+		return true
+	}
+	c.beside++
+	defer func() { c.beside-- }()
+	for iter := 0; iter < 8; iter++ {
+		out := c.layoutBlock(ch, *test)
+		l2, r2 := in.bfc.edges(cbL, cbR, y, y+out.frag.H)
+		if l2 <= l && r2 >= r {
+			return true
+		}
+		if need < 0 && r2-l2 <= 0 {
+			return false
+		}
+		l, r = math.Max(l, l2), math.Min(r, r2)
+		ml, mr := 0.0, 0.0
+		if !e.mlAuto {
+			ml = math.Min(math.Max(e.ml, 0), l-cbL)
+		}
+		if !e.mrAuto {
+			mr = math.Min(math.Max(e.mr, 0), cbR-r)
+		}
+		test.cbX, test.cbW = l-ml, r-l+ml+mr
+		if need >= 0 && need > test.cbW+1e-9 {
+			return false
+		}
+	}
+	return true
+}
+
 // narrowTableBesideFloats narrows an auto-width table to the room that the
 // floats leave over the table's whole height, not only at its top edge, as
 // long as the table stays at least as wide as its minimum content width
@@ -1905,7 +2019,14 @@ func (c *layoutCtx) layoutFloat(b *Box, in floatIn) *Fragment {
 		in.bfc.hasLastTop = false
 	}
 	x, py := in.bfc.place(st.Float, mw, mh, y, in.cbL, in.cbR)
-	in.bfc.add(floatRec{side: st.Float, x0: x, x1: x + mw, y0: py, y1: py + mh, initial: b.initialLetter})
+	rec := floatRec{side: st.Float, x0: x, x1: x + mw, y0: py, y1: py + mh, initial: b.initialLetter}
+	if st.ShapeOutside != "" && in.bfc.shapeSegs < maxBFCShapeSegments {
+		// CSS Shapes 1 section 6.1: line boxes wrap by the float area.
+		if sh := c.buildFloatShape(b, &e, Rect{x, py, mw, mh}, Rect{x + e.ml, py + e.mt, f.W, f.H}, in.cbW); sh != nil {
+			rec.shape = sh
+		}
+	}
+	in.bfc.add(rec)
 	if b.initialLetter {
 		in.bfc.lastTop, in.bfc.hasLastTop = lastTop, hasLast
 	}
@@ -2203,12 +2324,6 @@ func multicolBaselines(kids []*Fragment) (first, last float64, ok bool) {
 		}
 	}
 	return
-}
-
-// hasStretchWidth reports whether the width, minimum width or maximum width
-// is stretch, which takes the room beside floats.
-func hasStretchWidth(st *Style) bool {
-	return st.Width.Kind == LengthStretch || st.MinWidth.Kind == LengthStretch || st.MaxWidth.Kind == LengthStretch
 }
 
 // quirksFill returns the border-box height html or body takes in quirks mode

@@ -207,6 +207,9 @@ type layoutCtx struct {
 	fonts         *fontSet
 	vw, vh        float64
 	depth         int
+	// beside counts the boxes whose width is being retried beside floats, so
+	// nested retries stay bounded.
+	beside int
 	// inCols counts the column strips being laid out.
 	inCols int
 	pend   [][]pendingPos // one list per open containing block, outermost first
@@ -280,8 +283,7 @@ type pullRec struct {
 // shift moves the floats of r down by d.
 func (r *pullRec) shift(d float64) {
 	for k := r.k0; k < r.k1 && k < len(r.bfc.floats); k++ {
-		r.bfc.floats[k].y0 += d
-		r.bfc.floats[k].y1 += d
+		r.bfc.floats[k].move(0, d)
 	}
 	for _, f := range r.kids {
 		f.absY += d
@@ -434,8 +436,36 @@ func (c *layoutCtx) specifiedSizeW(l Length, basis float64, basisDef bool) (floa
 			return 0, false
 		}
 		return l.Resolve(basis), true
+	case LengthCalcSize:
+		return l.calcSizeFixed(basis, basisDef)
 	}
 	return 0, false
+}
+
+// calcSizeFixed evaluates a calc-size() whose basis needs no layout: a
+// length-percentage, no basis at all (any), or another such calc-size()
+// (CSS Values 5 section 10.1). Content keywords as the basis need a box and
+// are handled where the box is laid out.
+func (l Length) calcSizeFixed(pct float64, pctDef bool) (float64, bool) {
+	if l.HasPercent() && !pctDef {
+		return 0, false
+	}
+	size := 0.0
+	if b := l.basis; b != nil {
+		switch b.Kind {
+		case LengthPx, LengthPercent, LengthCalc:
+			size = b.Resolve(pct)
+		case LengthCalcSize:
+			v, ok := b.calcSizeFixed(pct, pctDef)
+			if !ok {
+				return 0, false
+			}
+			size = v
+		default:
+			return 0, false
+		}
+	}
+	return l.calcSizeValue(size, pct), true
 }
 
 // contentFromSpecified converts a specified box-sizing-box size to a
@@ -454,6 +484,11 @@ func contentFromSpecified(v float64, st *Style, bp float64) float64 {
 // horizontal margins (CSS 2.2 sections 10.3.3 and 10.3.5; CSS Sizing 3).
 func (c *layoutCtx) resolveInlineSize(b *Box, e *edgeSet, in *flowIn, shrink bool) (bw, ml, mr float64) {
 	st := b.Style
+	if st.Width.Kind == LengthCalcSize && !in.hasFixedW {
+		if _, ok := st.Width.calcSizeFixed(in.pct(), !in.cbWIndef); !ok {
+			return c.resolveCalcSizeWidth(b, e, in, shrink)
+		}
+	}
 	bp := e.bpH()
 	cbW := in.pct()
 	cbWDef := !in.cbWIndef
@@ -605,7 +640,7 @@ func (c *layoutCtx) limitSize(l Length, basis float64, def bool, st *Style, bp f
 	case LengthNone, LengthAuto:
 		return 0, false
 	case LengthMinContent, LengthMaxContent, LengthFitContent:
-		if t, ok := c.ratioTransferred(b); ok {
+		if t, ok := c.ratioTransferred(b); ok && !(l.Kind == LengthFitContent && l.HasArg) {
 			return t, true
 		}
 	}
@@ -621,9 +656,52 @@ func (c *layoutCtx) limitSize(l Length, basis float64, def bool, st *Style, bp f
 		// 4.1).
 		e := resolveEdges(st, basis)
 		return math.Max(0, basis-e.ml-e.mr-bp), true
-	case LengthMaxContent, LengthFitContent:
+	case LengthMaxContent:
 		_, mx := c.intrinsicBox(b)
 		return mx, true
+	case LengthCalcSize:
+		if _, ok := l.calcSizeFixed(basis, def); !ok && l.basis != nil {
+			mn, mx := c.intrinsicBox(b)
+			size := 0.0
+			switch l.basis.Kind {
+			case LengthMinContent:
+				size = mn
+			case LengthMaxContent:
+				size = mx
+			case LengthFitContent:
+				size = math.Min(mx, math.Max(mn, basis))
+			case LengthStretch:
+				size = basis
+			default: // auto is the initial value of a minimum and no limit for a maximum
+				if isMax {
+					return 0, false
+				}
+				if st.AspectRatio > 0 && st.OverflowX == OverflowVisible && st.OverflowY == OverflowVisible && !replacedLike(b) {
+					// The automatic minimum width of a box with a ratio is
+					// its content size (CSS Sizing 4 section 5.1).
+					size = c.contentMinWidth(b)
+				}
+			}
+			if st.BoxSizing == BoxSizingBorder {
+				size += bp
+			}
+			return contentFromSpecified(l.calcSizeValue(size, basis), st, bp), true
+		}
+	case LengthFitContent:
+		mn, mx := c.intrinsicBox(b)
+		if !l.HasArg {
+			return mx, true
+		}
+		// fit-content(<length-percentage>) is min(max-content, max(min-content,
+		// argument)) (CSS Sizing 3 section 5.1). A percentage that cannot be
+		// resolved counts as 0 for a minimum and as unbounded for a maximum.
+		arg := math.Inf(1)
+		if !l.HasPercent() || def {
+			arg = contentFromSpecified(l.Resolve(basis), st, bp)
+		} else if !isMax {
+			arg = 0
+		}
+		return math.Min(mx, math.Max(mn, arg)), true
 	}
 	v, ok := c.specifiedSizeW(l, basis, def)
 	if !ok {
@@ -675,4 +753,40 @@ func layoutUnitFloor(v float64) float64 {
 		return v
 	}
 	return math.Floor(v*64) / 64
+}
+
+// resolveCalcSizeWidth lays out the width of a box whose width is a
+// calc-size() with an intrinsic basis: the box is sized as if its width were
+// the basis, and the expression then gives the width it takes (CSS Values 5
+// section 10.1). The size keyword stands for the basis in the units of the
+// box-sizing property.
+func (c *layoutCtx) resolveCalcSizeWidth(b *Box, e *edgeSet, in *flowIn, shrink bool) (bw, ml, mr float64) {
+	st := b.Style
+	w := st.Width
+	bp := e.bpH()
+	pct := in.pct()
+	basis := Length{}
+	if w.basis != nil {
+		basis = *w.basis
+	}
+	if basis.Kind == LengthCalcSize {
+		// The inner calc-size() sizes the box first.
+		basis = Length{Kind: LengthCalcSize, expr: basis.expr, basis: basis.basis}
+	}
+	st2 := *st
+	st2.Width = basis
+	b.Style = &st2
+	bw0, _, _ := c.resolveInlineSize(b, e, in, shrink)
+	size := bw0
+	if st.BoxSizing != BoxSizingBorder {
+		size -= bp
+	}
+	b.Style = st
+	v := w.calcSizeValue(size, pct)
+	st3 := *st
+	st3.Width = PxLength(v)
+	b.Style = &st3
+	bw, ml, mr = c.resolveInlineSize(b, e, in, shrink)
+	b.Style = st
+	return bw, ml, mr
 }

@@ -365,6 +365,9 @@ func (p *Page) setElementStyle(id NodeID, st *Style, n onehtml.Node) {
 	}
 	old := t.nodes[id].style
 	t.SetStyle(id, st)
+	if st.Contain&containQuery != 0 {
+		p.cqSeen = true
+	}
 	if cs := p.styles.ComputedStyle(n); cs != nil {
 		p.animStyle(id, n, cs, st, old)
 	}
@@ -458,6 +461,9 @@ func (p *Page) newStyledElement(n onehtml.Node, parent NodeID) NodeID {
 		p.csOf[idx] = cs
 	} else {
 		st = NewStyle()
+	}
+	if st.Contain&containQuery != 0 {
+		p.cqSeen = true
 	}
 	id := t.newElem(asciiLower(n.Name()), st)
 	t.nodes[id].attrs = domAttrs(n)

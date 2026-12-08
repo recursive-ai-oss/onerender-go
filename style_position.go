@@ -68,6 +68,11 @@ func parseComputedPosition(st *Style, get func(string) string) {
 	}
 	st.ContainsFixed = makesFixedContainingBlock(st, get)
 	st.BackdropRoot = willChangeBackdropRoot(get)
+	for _, w := range splitWords(get("will-change")) {
+		if w == "contain" {
+			st.WillChangeContain = true
+		}
+	}
 }
 
 // makesFixedContainingBlock reports whether the style makes the box the
@@ -89,10 +94,8 @@ func makesFixedContainingBlock(st *Style, get func(string) string) bool {
 			return true
 		}
 	}
-	switch get("container-type") {
-	case "size", "inline-size":
-		return true
-	}
+	// container-type applies no layout containment (CSS Containment 3 section
+	// 3), so a query container is not a containing block for descendants.
 	return false
 }
 

@@ -45,7 +45,8 @@ func (c *layoutCtx) intrinsicBox(b *Box) (min, max float64) {
 		// Containment 2 section 3.1); a table keeps its own columns. The
 		// content's size is contain-intrinsic-width instead (CSS Sizing 4
 		// section 5.2).
-		min, max = b.Style.ContainIntrinsicW, b.Style.ContainIntrinsicW
+		ciw, _ := c.containIntrinsic(b)
+		min, max = ciw, ciw
 	case c.p.ctlAutoW(b) > 0:
 		min, max = c.p.ctlAutoW(b), c.p.ctlAutoW(b)
 		if b.Style.Width.HasPercent() {
@@ -103,7 +104,15 @@ func (c *layoutCtx) intrinsicBox(b *Box) (min, max float64) {
 	if st := b.Style; st.AspectRatio > 0 && b.Kind != BoxReplaced && !isTableBox(b) {
 		rawMin, rawMax = min, max
 		rmin := min
-		min, max = c.ratioContribution(b, min, max, true)
+		if _, ok := c.ratioLength(b, st.Height); ok && isCalcSizeAuto(st.MinWidth) {
+			// calc-size(auto, ...) replaces the content-based automatic
+			// minimum, so the content width does not hold the box open; the
+			// minimum is applied from the style afterwards (CSS Values 5
+			// section 10.1).
+			min, max = c.ratioContribution(b, 0, 0, true)
+		} else {
+			min, max = c.ratioContribution(b, min, max, true)
+		}
 		if isScrollContainer(st) {
 			// A scroll container has no content-based minimum, and the
 			// size its ratio transfers is not a minimum either.
@@ -170,6 +179,34 @@ func (c *layoutCtx) contribution(b *Box) (min, max float64) {
 		mx = mn
 	} else if wl.Kind == LengthMaxContent {
 		mn = mx
+	} else if wl.Kind == LengthFitContent && wl.HasArg && !wl.HasPercent() {
+		// fit-content(<length>) clamps the length between the content sizes; a
+		// percentage is cyclic here and counts as auto (CSS Sizing 3 section
+		// 5.2.1).
+		w := math.Min(mx, math.Max(mn, contentFromSpecified(wl.Resolve(0), st, bp)))
+		mn, mx = w, w
+	} else if wl.Kind == LengthCalcSize {
+		// calc-size() maps the content sizes through its expression, the min
+		// and the max separately (CSS Values 5 section 10.1).
+		if v, ok := wl.calcSizeFixed(0, false); ok {
+			w := contentFromSpecified(v, st, bp)
+			mn, mx = w, w
+		} else if wl.basis != nil && !wl.HasPercent() {
+			at := func(size float64) float64 {
+				if st.BoxSizing == BoxSizingBorder {
+					size += bp
+				}
+				return contentFromSpecified(wl.calcSizeValue(size, 0), st, bp)
+			}
+			smn, smx := mn, mx
+			switch wl.basis.Kind {
+			case LengthMinContent:
+				smx = mn
+			case LengthMaxContent:
+				smn = mx
+			}
+			mn, mx = at(smn), at(smx)
+		}
 	}
 	if sw, _ := c.p.replacedSpecified(b, c.frame.Vertical()); b.Kind == BoxReplaced && sw.HasPercent() {
 		mn = 0
@@ -527,4 +564,15 @@ func min64i(a, b int) int {
 		return a
 	}
 	return b
+}
+
+// containIntrinsic returns the inline and block sizes a size-contained box
+// takes for its contents: contain-intrinsic-width and -height, exchanged in a
+// vertical frame, where the width is the block size (CSS Sizing 4 section
+// 5.2). A replaced box keeps them physical.
+func (c *layoutCtx) containIntrinsic(b *Box) (inline, block float64) {
+	if c.frame.Vertical() && b.Kind != BoxReplaced {
+		return b.Style.ContainIntrinsicH, b.Style.ContainIntrinsicW
+	}
+	return b.Style.ContainIntrinsicW, b.Style.ContainIntrinsicH
 }
