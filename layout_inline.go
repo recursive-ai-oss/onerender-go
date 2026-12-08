@@ -38,6 +38,7 @@ type item struct {
 	// atomic
 	afrag    *Fragment
 	ovDone   bool    // ruby overhang already applied
+	ovCut    float64 // how much narrower the ruby's overhang makes it
 	aw, ah   float64 // margin box
 	aml, amt float64
 	abase    float64 // baseline distance from the margin box top
@@ -468,7 +469,9 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 			if ref != nil && len(pa.items) < len(ref.items) {
 				r := &ref.items[len(pa.items)]
 				it.afrag, it.aw, it.ah, it.aml, it.amt, it.abase, it.central, it.ownCentral = r.afrag, r.aw, r.ah, r.aml, r.amt, r.abase, r.central, r.ownCentral
-			} else if !measureOnly {
+			} else if !measureOnly || ch.Style.Display == DisplayRuby {
+				// A ruby is laid out even to measure: how far its annotations
+				// overhang the text beside it makes it narrower.
 				prevCB := c.atomCB
 				if cb := pa.inlineCBOf(it.parent, false); cb != nil {
 					c.atomCB = cb
@@ -636,6 +639,10 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 			// the object sits in, not the object's own: a text field's
 			// white-space: pre does not stop a line from breaking before it
 			// (CSS Text 3 section 5.1).
+			// A ruby is laid out as the atomic it is but keeps the line breaking
+			// rules of its base text: no break after an opening bracket or
+			// before a closing one (UAX #14 rules LB13 and LB14).
+			ruby := it.box != nil && it.box.Style.Display == DisplayRuby
 			nowrap := b.Style.NoWrap
 			if it.parent >= 0 {
 				nowrap = pa.items[it.parent].st.NoWrap
@@ -657,7 +664,7 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 				if it.s < len(pa.brk) && pa.brk[it.s]&2 == 0 {
 					pa.brk[it.s] &^= 1
 				}
-			} else if r, _ := utf8.DecodeLastRune(pa.ps[:it.s]); it.s > 0 && glueAroundAtomic(r) {
+			} else if r, _ := utf8.DecodeLastRune(pa.ps[:it.s]); it.s > 0 && (glueAroundAtomic(r) || ruby && unicode.Is(unicode.Ps, r)) {
 				pa.brk[it.s] &^= 1
 			} else {
 				pa.brk[it.s] |= 1
@@ -666,7 +673,7 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 				if it.e < len(pa.brk) && pa.brk[it.e]&2 == 0 {
 					pa.brk[it.e] &^= 1
 				}
-			} else if r, _ := utf8.DecodeRune(pa.ps[it.e:]); it.e < len(pa.ps) && glueAroundAtomic(r) {
+			} else if r, _ := utf8.DecodeRune(pa.ps[it.e:]); it.e < len(pa.ps) && (glueAroundAtomic(r) || ruby && noBreakBefore(r)) {
 				pa.brk[it.e] &^= 1
 			} else {
 				pa.brk[it.e] |= 1
@@ -1661,6 +1668,12 @@ func (c *layoutCtx) fillLine(pa *para, i int, avail float64, openStack []int) (e
 		} else if a.w != 0 || a.kind == aAtomic {
 			pendTrail = 0
 		}
+		if a.kind == aClose && a.w < 0 {
+			// A negative end margin pulls what follows closer but does not
+			// make room: the box must still fit before the margin applies
+			// (observed in browsers), while its width counts the margin.
+			pendTrail = a.w
+		}
 		if tabHang > 0 && tabHang > pendTrail {
 			pendTrail = tabHang
 		}
@@ -2014,11 +2027,37 @@ func breakAllKeeps(ps []byte, o int) bool {
 	return false
 }
 
-// emptyRubyBox reports whether ch is a ruby container with no content. It
-// takes part in the line as an inline box, so an empty line stays empty
-// (CSS Inline 3 section 3, empty inline boxes; observed in browsers).
+// emptyRubyBox reports whether ch is a ruby container with nothing to show: no
+// content, or only out-of-flow boxes and inline boxes that hold nothing
+// themselves. It takes part in the line as an inline box, so an empty line
+// stays empty and the boxes in it have it for their containing block (CSS
+// Inline 3 section 3, empty inline boxes; observed in browsers).
 func emptyRubyBox(ch *Box) bool {
-	return ch.Kind == BoxBlock && ch.Atomic && !ch.OutOfFlow && ch.Style.Display == DisplayRuby && len(ch.Children) == 0
+	if ch.Kind != BoxBlock || !ch.Atomic || ch.OutOfFlow || ch.Style.Display != DisplayRuby {
+		return false
+	}
+	budget := 64
+	var inert func(kids []*Box, depth int) bool
+	inert = func(kids []*Box, depth int) bool {
+		for _, k := range kids {
+			budget--
+			if budget < 0 || depth > 8 {
+				return false
+			}
+			switch {
+			case k.OutOfFlow:
+			case k.Kind == BoxText && isBlankText(k.Text) && k.Style.Collapse == WhiteSpaceCollapseCollapse:
+			case k.Kind == BoxInline:
+				if !inert(k.Children, depth+1) {
+					return false
+				}
+			default:
+				return false
+			}
+		}
+		return true
+	}
+	return inert(ch.Children, 0)
 }
 
 // cloneStartW is the room a wrapped line reserves for the start edges that
@@ -2170,8 +2209,15 @@ func (c *layoutCtx) rubyOverhang(pa *para) {
 			continue
 		}
 		none := it.box.Style.RubyOverhangNone
+		spaces := it.box.Style.RubyOverhangSpaces
 		side := func(col *Fragment, dir int) float64 {
 			rtW, baseW, fs := rubyColumnWidths(col)
+			if spaces {
+				if rtW <= baseW || baseW <= 1e-6 {
+					return 0
+				}
+				return math.Min((rtW-baseW)/2, c.overhangSpace(pa, k, dir))
+			}
 			if rtW <= baseW || baseW <= 1e-6 || fs <= 0 {
 				return 0
 			}
@@ -2205,6 +2251,7 @@ func (c *layoutCtx) rubyOverhang(pa *para) {
 			continue
 		}
 		it.ovDone = true
+		it.ovCut = l + r
 		f.W -= l + r
 		it.aw -= l + r
 		a.w -= l + r
@@ -2312,4 +2359,82 @@ func (pa *para) commonNoWrap(block *Box, i, j int) bool {
 		return block.Style.NoWrap
 	}
 	return pa.items[a].st.NoWrap
+}
+
+// overhangSpace measures the spaces beside atom k on the side dir (-1 before,
+// 1 after) that an annotation may overhang with ruby-overhang: spaces (CSS
+// Ruby 1 section 4.3): space characters whole, then half of the advance of a
+// fullwidth bracket on the side facing the ruby that is empty, or a quarter of
+// a fullwidth middle dot, where the run of spaces ends.
+func (c *layoutCtx) overhangSpace(pa *para, k, dir int) float64 {
+	total := 0.0
+	for j := k + dir; j >= 0 && j < len(pa.atoms); j += dir {
+		b := &pa.atoms[j]
+		if b.kind == aOpen || b.kind == aClose {
+			continue
+		}
+		if b.kind != aText {
+			return total
+		}
+		st := pa.items[b.item].st
+		fs := st.FontSize
+		spaceW := c.metricsFor(st).spaceAdvance
+		text := pa.ps[b.s:b.e]
+		for len(text) > 0 {
+			var r rune
+			var n int
+			if dir < 0 {
+				r, n = utf8.DecodeLastRune(text)
+				text = text[:len(text)-n]
+			} else {
+				r, n = utf8.DecodeRune(text)
+				text = text[n:]
+			}
+			switch {
+			case r == ' ':
+				if st.Collapse != WhiteSpaceCollapsePreserve && st.Collapse != WhiteSpaceCollapseBreakSpaces {
+					return total
+				}
+				total += spaceW
+			case r == 0xA0:
+				total += spaceW
+			case r == 0x3000 || r == 0x2003:
+				total += fs
+			case r == 0x2002:
+				total += fs / 2
+			case unicode.Is(unicode.Zs, r):
+				total += spaceW
+			case r == 0x30FB:
+				return total + fs/4
+			case fullwidthBracket(r, dir < 0):
+				return total + fs/2
+			default:
+				return total
+			}
+		}
+	}
+	return total
+}
+
+// fullwidthBracket reports whether r is a fullwidth closing bracket (when
+// closing is set) or opening bracket, whose empty half faces the ruby.
+func fullwidthBracket(r rune, closing bool) bool {
+	if !(r >= 0x3000 && r <= 0x30FF || r >= 0xFF00 && r <= 0xFFEF) {
+		return false
+	}
+	if closing {
+		return unicode.Is(unicode.Pe, r)
+	}
+	return unicode.Is(unicode.Ps, r)
+}
+
+// noBreakBefore reports whether no line break may come before r: closing
+// brackets and quotes, and the punctuation that ends a clause (UAX #14 rule
+// LB13: classes CL, CP, EX, IS and SY).
+func noBreakBefore(r rune) bool {
+	switch r {
+	case ',', '.', ':', ';', '!', '?', '/', 0x3001, 0x3002, 0xFF0C, 0xFF0E, 0xFF01, 0xFF1F, 0xFF1A, 0xFF1B:
+		return true
+	}
+	return unicode.Is(unicode.Pe, r)
 }

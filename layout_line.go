@@ -124,8 +124,12 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 	}
 	trim := 0.0
 	trimSp := zeroI(&ls.trimSp, len(A)) // spaces trimmed from the end of a text atom
+	paraEnds := end == len(pa.atoms)
 	for k := len(A) - 1; k >= 0; k-- {
 		at := &A[k]
+		if at.kind == aText && at.ell {
+			paraEnds = false
+		}
 		if at.kind == aText && (pa.items[at.item].wbr || at.ell) {
 			// A <wbr> is not content: spaces before it still end the line. The
 			// block overflow ellipsis is not text the line trims either: what
@@ -137,6 +141,11 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 				trim += w[k]
 				w[k] = 0
 				continue
+			}
+			if at.trail < 0 && paraEnds {
+				// A soft hyphen shows only where a line breaks; the end of the
+				// paragraph is not a break (CSS Text 3 section 6.1).
+				break
 			}
 			w[k] -= at.trail
 			trim += at.trail

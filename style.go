@@ -44,6 +44,9 @@ const (
 	DisplayNone
 	DisplayRuby
 	DisplayRubyText
+	DisplayRubyBase
+	DisplayRubyBaseContainer
+	DisplayRubyTextContainer
 )
 
 // IsInlineLevel reports whether the display makes an inline-level box.
@@ -539,6 +542,16 @@ type Style struct {
 	RubyBetween bool
 	// RubyOverhangNone is ruby-overhang: none (inherited).
 	RubyOverhangNone bool
+	// RubyOverhangSpaces is ruby-overhang: spaces (inherited): annotations
+	// overhang adjacent spaces only.
+	RubyOverhangSpaces bool
+	// rubySpan marks a ruby text container that holds no annotation element: its
+	// content is one annotation over or under all the bases (CSS Ruby 1
+	// section 2.4).
+	rubySpan bool
+	// rubyInternal marks the elements of ruby markup: their children are
+	// inline-level.
+	rubyInternal bool
 	// TextSpacingTrim is text-spacing-trim (inherited).
 	TextSpacingTrim TextSpacingTrim
 	// HangingPunctuation is hanging-punctuation (inherited).
@@ -824,6 +837,7 @@ func (s *Style) InheritFrom(p *Style) {
 	s.RubyStart = p.RubyStart
 	s.RubyBetween = p.RubyBetween
 	s.RubyOverhangNone = p.RubyOverhangNone
+	s.RubyOverhangSpaces = p.RubyOverhangSpaces
 	s.TextBoxEdge = p.TextBoxEdge
 	s.TextAutospace = p.TextAutospace
 	s.LineHeightNormal, s.LineHeight, s.LineHeightNumber = p.LineHeightNormal, p.LineHeight, p.LineHeightNumber

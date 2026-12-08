@@ -281,6 +281,11 @@ func (c *layoutCtx) inlineIntrinsic(b *Box) (min, max float64) {
 		lineIndent = ind.Resolve(0)
 	}
 	flushLine := func(last bool) {
+		if lineTrail < 0 {
+			// A line of max-content width never wraps, so the hyphen of a
+			// soft hyphen at its end is not shown (CSS Text 3 section 6.1).
+			lineTrail = 0
+		}
 		w := line - lineTrail
 		if firstLine {
 			w -= firstHang
@@ -338,6 +343,9 @@ func (c *layoutCtx) inlineIntrinsic(b *Box) (min, max float64) {
 		}
 		if a.kind == aAtomic {
 			cmin, cmax := c.contribution(pa.items[a.item].box)
+			if cut := pa.items[a.item].ovCut; cut > 0 {
+				cmin, cmax = math.Max(cmin-cut, 0), math.Max(cmax-cut, 0)
+			}
 			w = cmax
 			if cmin > min {
 				min = math.Max(min, cmin)
@@ -404,6 +412,10 @@ func (c *layoutCtx) inlineIntrinsic(b *Box) (min, max float64) {
 		if a.kind == aText && a.e > a.s {
 			lastText = k
 		}
+	}
+	if chunkTrail < 0 {
+		// Nothing wraps after the last chunk, so no hyphen is shown there.
+		chunkTrail = 0
 	}
 	flushChunk()
 	flushLine(true)

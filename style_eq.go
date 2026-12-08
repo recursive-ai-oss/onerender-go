@@ -189,6 +189,15 @@ func eqStyle(a, b *Style) bool {
 	if a.RubyBetween != b.RubyBetween {
 		return false
 	}
+	if a.rubyInternal != b.rubyInternal {
+		return false
+	}
+	if a.rubySpan != b.rubySpan {
+		return false
+	}
+	if a.RubyOverhangSpaces != b.RubyOverhangSpaces {
+		return false
+	}
 	if a.RubyOverhangNone != b.RubyOverhangNone {
 		return false
 	}

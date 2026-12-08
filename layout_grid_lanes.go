@@ -877,8 +877,9 @@ func (g *gridRun) lanesBaselines(out *gridOut) {
 	if bf == nil {
 		return
 	}
-	for t := n - 1; t >= 0 && bl == nil; t-- {
-		bl = last[t]
+	bl = lastBaselineItem(last)
+	if bl == nil {
+		return
 	}
 	fOff := func(it *gItem) float64 {
 		if it.frag.hasBase {
@@ -1349,4 +1350,25 @@ func (c *layoutCtx) lanesHeightLimits(b *Box, e *edgeSet) gridIn {
 		in.maxH = math.Max(in.maxH, in.minH)
 	}
 	return in
+}
+
+// lastBaselineItem picks the item the last baseline set comes from: the one
+// placed last in the last track, or, when that one has no baseline of its own,
+// the last one of the nearest earlier track that has one (observed browser
+// behaviour for CSS Grid 3 section 6.5).
+func lastBaselineItem(last []*gItem) *gItem {
+	var fallback *gItem
+	for t := len(last) - 1; t >= 0; t-- {
+		it := last[t]
+		if it == nil {
+			continue
+		}
+		if it.frag.hasBase {
+			return it
+		}
+		if fallback == nil {
+			fallback = it
+		}
+	}
+	return fallback
 }
