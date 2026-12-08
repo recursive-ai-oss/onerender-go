@@ -26,8 +26,8 @@ func TestChUnitOfUprightTextIsTheVerticalAdvance(t *testing.T) {
 }
 
 func TestVerticalCellAlignsContentAlongItsOwnBlockAxis(t *testing.T) {
-	// A vertical cell in a horizontal table moves its content across the cell
-	// for vertical-align: top is the left side, bottom the right side.
+	// A vertical cell in a horizontal table aligns its content across the
+	// cell: top is the left side, bottom the right side.
 	p := newTestPage(t, `<!doctype html><style>body{margin:0}table{border-spacing:0}td{padding:0;width:100px;height:100px;writing-mode:vertical-lr}i{display:block;width:30px;height:20px}</style><table><tr><td style="vertical-align:top"><i id=a></i></td><td style="vertical-align:middle"><i id=b></i></td><td style="vertical-align:bottom"><i id=c></i></td></tr></table>`, 800, 600)
 	wantRect(t, p, "a", 0, 0, 30, 20)
 	wantRect(t, p, "b", 135, 0, 30, 20)
