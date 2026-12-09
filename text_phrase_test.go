@@ -46,3 +46,15 @@ func TestAutospaceSkipsUprightText(t *testing.T) {
 		t.Errorf("upright column height %v, want 60", h)
 	}
 }
+
+// The spacing after the last letter of a line is not applied there, so a line
+// whose letters fit once it is left out does not wrap (CSS Text 4 section 8.2).
+func TestLetterSpacingAtLineEndDoesNotForceWrap(t *testing.T) {
+	p := newTestPage(t, "<meta charset=utf-8><body style='margin:0;font:20px/1 Ahem'><div id=a style='width:100px;letter-spacing:20px'>1 2</div><div id=b style='width:100px;letter-spacing:20px;white-space:pre-wrap'>1 2\n3 4</div>", 400, 400)
+	if h := rectOf(t, p, "a").H; !near(h, 20) {
+		t.Errorf("wrapping text height %v, want one line", h)
+	}
+	if h := rectOf(t, p, "b").H; !near(h, 40) {
+		t.Errorf("text before a preserved line feed: height %v, want two lines", h)
+	}
+}

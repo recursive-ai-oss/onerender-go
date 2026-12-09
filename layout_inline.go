@@ -1690,12 +1690,30 @@ func (c *layoutCtx) fillLine(pa *para, i int, avail float64, openStack []int) (e
 		}
 		if a.kind == aText && pa.items[a.item].wbr {
 			// A <wbr> is no content: the spaces before it still hang.
+		} else if a.kind == aText && a.e-a.s == 1 && pa.ps[a.s] == '\n' && a.w == 0 {
+			// A preserved line feed alone is no content: what hangs before it
+			// still does.
 		} else if a.kind == aText {
 			pendTrail = a.trail
 			if a.allSpace {
 				// spaces after spaces (or after a word's own trailing space)
 				// hang together at the line end
 				pendTrail = prevTrail + a.w
+			}
+			if ls := pa.items[a.item].st.LetterSpacing; ls > 0 && !a.allSpace && a.hang == 0 {
+				// The spacing after the last letter of a line is not applied
+				// there, so it does not count when the line is fitted (CSS Text
+				// 4 section 8.2); the glyph advances keep it.
+				o := a.e
+				for o > a.s && (pa.ps[o-1] == ' ' || pa.ps[o-1] == '\n') {
+					o--
+				}
+				if o > a.s {
+					_, n := utf8.DecodeLastRune(pa.ps[a.s:o])
+					if letterSpaced(pa.ps, o-n) {
+						pendTrail += ls
+					}
+				}
 			}
 			if a.hang > 0 {
 				// Preserved spaces at the end of a line hang and never make
