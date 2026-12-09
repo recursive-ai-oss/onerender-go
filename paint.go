@@ -497,9 +497,10 @@ func (q *painter) paintCanvasIn(area Rect) {
 		// A root that generates no box propagates nothing.
 		return
 	}
-	if !hasBackground(st) {
+	if !hasBackground(st) && root.Box.Kind != BoxReplaced {
 		// The body's background paints on the canvas when the root has none
-		// (CSS Backgrounds 3 section 2.11.2).
+		// (CSS Backgrounds 3 section 2.11.2); a root replaced by its content
+		// makes no body box to take it from (CSS Generated Content 3 section 2).
 		for c := p.tree.FirstChild(rn); c != NoNode; c = p.tree.NextSibling(c) {
 			if p.tree.Kind(c) == NodeElement && p.tree.Tag(c) == "body" {
 				// Containment on the root or the body disables this

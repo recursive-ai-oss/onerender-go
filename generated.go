@@ -395,7 +395,14 @@ func (p *Page) contentParts(items []contentItem, owner NodeID, st *Style, insts 
 		var auto bool
 		pairs, qNone, auto = parseQuotes(st.Quotes)
 		if auto {
-			pairs = defaultQuotes(p.langOf(owner))
+			// quotes: auto follows the language of the parent, so a q with its
+			// own lang still takes its marks from the surrounding text
+			// (observed behaviour).
+			langFrom := owner
+			if pr := t.nodes[owner].parent; pr != NoNode && t.valid(pr) {
+				langFrom = pr
+			}
+			pairs = defaultQuotes(p.langOf(langFrom))
 		}
 	}
 	for _, it := range items {

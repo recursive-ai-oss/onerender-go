@@ -42,8 +42,10 @@ func (p *Page) isReplacedNode(id NodeID) bool {
 	case "progress", "meter":
 		return true
 	}
-	_, _, ok := p.elementContentImage(id)
-	return ok
+	if _, _, ok := p.elementContentImage(id); ok {
+		return true
+	}
+	return p.elementContentGradient(id)
 }
 
 // embeddedImage reports whether an embed, object or video element shows an
