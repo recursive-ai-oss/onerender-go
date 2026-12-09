@@ -154,9 +154,10 @@ func (c *layoutCtx) markerLineExtent(item *Box, mf *Fragment) (a, d float64) {
 	if m == nil || m.Style.Display == DisplayNone {
 		return 0, 0
 	}
-	if mf == nil && item.Style.WritingMode.Vertical() {
-		// Vertical lines are measured from the central baseline: the inside
-		// marker, an ordinary inline box there, sizes the line by itself.
+	if item.Style.WritingMode.Vertical() {
+		// Vertical lines are measured from the central or flipped baseline, not
+		// the alphabetic one these extents are taken from: the marker, an
+		// ordinary inline box there, sizes the line by itself.
 		return 0, 0
 	}
 	fm := c.metricsFor(m.Style)
