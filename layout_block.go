@@ -514,7 +514,7 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 	// Standard section 15.5.12, the fieldset and legend elements).
 	var legend *Box
 	var legendFrag *Fragment
-	var legendX, legendY, legendOver float64
+	var legendX, legendY, legendOver, legendExtra float64
 	if c.p.tree.Tag(b.Node) == "fieldset" {
 		if legend = renderedLegend(b, c.p.tree); legend != nil {
 			le := resolveEdges(legend.Style, contentW)
@@ -552,6 +552,7 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 					// section 3.1).
 					legendOver = lh - e.bt
 				}
+				legendExtra = lh - e.bt
 				e.bt = lh
 			}
 		}
@@ -1527,6 +1528,7 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 		boxFrag.clampY = bh - e.bb - e.pb - room.bottom
 	}
 	boxFrag.padL, boxFrag.padT = e.bl+e.pl+room.l, e.bt+e.pt
+	boxFrag.legendExtra = legendExtra
 	boxFrag.contW, boxFrag.contH = contentW, math.Max(0, bh-e.bpV()-room.bottom)
 	boxFrag.clipX, boxFrag.clipY = ovx != OverflowVisible, ovy != OverflowVisible
 	boxFrag.contHDef = hDef
@@ -2027,8 +2029,11 @@ func (c *layoutCtx) applyRelativeStyle(f *Fragment, st *Style, cbW, cbH float64)
 	}
 	dx, dy := c.relativeOffset(st, cbW, cbH, rtl)
 	if c.inCols > 0 && f.Kind == FragBox {
-		// Inside column strips the offset waits until the strip is cut.
-		f.relDX, f.relDY = dx, dy
+		// Inside column strips the offset waits until the strip is cut. A
+		// block inside a relatively positioned inline box has that box's
+		// offset as well as its own.
+		f.relDX += dx
+		f.relDY += dy
 		return
 	}
 	f.X += dx
@@ -2539,6 +2544,18 @@ func (c *layoutCtx) layoutReplacedBlock(b *Box, in flowIn) blockOut {
 	return blockOut{frag: f, x: bx, topY: by, botY: by + f.H, endStrut: marginStrut{}.add(e.mb)}
 }
 
+// boxEncloses reports whether outer is box or one of its ancestors. The walk
+// is bounded so a corrupt parent chain cannot loop.
+func boxEncloses(outer, box *Box) bool {
+	for i := 0; box != nil && i < 1<<12; i++ {
+		if box == outer {
+			return true
+		}
+		box = box.Parent
+	}
+	return false
+}
+
 // inlineCBRect returns the containing block an inline box makes for
 // absolutely positioned descendants, in the coordinates of the block
 // fragment holding its lines: from the padding-box top-left corner of its
@@ -2571,7 +2588,7 @@ func inlineCBRect(holder *Fragment, box *Box, firstAt *Rect) (Rect, bool) {
 					last, lastF = &rr, ch
 				}
 			}
-			if ch.Kind == FragLine || ch.Kind == FragInline || ch.Kind == FragColumn || ch.Kind == FragBox && ch.Box != nil && ch.Box.Anonymous && ch.Box.Kind == BoxBlock {
+			if ch.Kind == FragLine || ch.Kind == FragInline || ch.Kind == FragColumn || ch.Kind == FragBox && ch.Box != nil && (ch.Box.Anonymous && ch.Box.Kind == BoxBlock || boxEncloses(ch.Box, box)) {
 				// The anonymous blocks a block inside the inline box makes
 				// hold the other pieces of the inline box.
 				stack = append(stack, fr{ch, x, y})
