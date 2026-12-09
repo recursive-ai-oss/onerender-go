@@ -96,3 +96,19 @@ func TestMaskImageFilterFunction(t *testing.T) {
 		t.Errorf("mask through opacity(0.5) pixel = %v, want blue at half strength", c)
 	}
 }
+
+// background-attachment: fixed positions against the viewport, except inside
+// a transformed box where it paints as scroll (CSS Transforms 1 section 2).
+func TestFixedBackgroundInsideTransformPaintsAsScroll(t *testing.T) {
+	page := func(extra string) string {
+		return `<div style="margin-left:30px;width:100px;height:40px;` + extra + `background:linear-gradient(90deg,red 50%,blue 50%) fixed;background-size:40px 40px"></div>`
+	}
+	img := renderMask(t, page(""), 200, 100, nil)
+	if c := px(img, 35, 10); c.B != 255 || c.R != 0 {
+		t.Errorf("fixed background at x=35 = %v, want blue (viewport origin)", c)
+	}
+	img = renderMask(t, page("transform:translateX(0);"), 200, 100, nil)
+	if c := px(img, 35, 10); c.R != 255 || c.B != 0 {
+		t.Errorf("fixed background inside transform at x=35 = %v, want red (box origin)", c)
+	}
+}
