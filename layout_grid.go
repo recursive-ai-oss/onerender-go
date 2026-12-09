@@ -1864,18 +1864,38 @@ func (g *gridRun) shimOf(it *gItem) float64 {
 }
 
 // lanesActsAsGrid reports whether a grid lanes container lays out as a
-// regular grid: it sits in a regular grid container and takes that grid's
-// tracks in its grid axis. Its other axis then has implicit rows that stretch
-// like a grid's, which is how the page's author sees such a subgrid (observed
-// behaviour; CSS Grid 3 section 3.2 leaves the stacking axis of a lanes
-// subgrid in a grid parent open).
+// regular grid: it sits in a regular grid container, takes that grid's tracks
+// in its grid axis and places every item on a line of them itself. Its other
+// axis then has implicit rows that stretch like a grid's. Items that are
+// auto-placed still stack by lane (observed behaviour; CSS Grid 3 section 3.2
+// leaves the stacking axis of a lanes subgrid in a grid parent open).
 func lanesActsAsGrid(b *Box, l *lanesRun) bool {
 	p := b.Parent
 	if p == nil || p.Style == nil || b.OutOfFlow || !p.Style.IsGridContainer() || p.Style.Grid.Lanes {
 		return false
 	}
+	sub := b.Style.Grid.Columns.Subgrid
 	if l.a == gRow {
-		return b.Style.Grid.Rows.Subgrid
+		sub = b.Style.Grid.Rows.Subgrid
 	}
-	return b.Style.Grid.Columns.Subgrid
+	if !sub {
+		return false
+	}
+	n := 0
+	for _, ch := range b.Children {
+		if ch.Style.Display == DisplayNone || ch.OutOfFlow {
+			continue
+		}
+		s, e := ch.Style.Grid.ColStart, ch.Style.Grid.ColEnd
+		if l.a == gRow {
+			s, e = ch.Style.Grid.RowStart, ch.Style.Grid.RowEnd
+		}
+		if !lineDefinite(s) && !lineDefinite(e) {
+			return false
+		}
+		n++
+	}
+	return n > 0
 }
+
+func lineDefinite(l GridLine) bool { return l.Kind == GridLineNumber || l.Kind == GridLineName }

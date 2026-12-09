@@ -41,3 +41,12 @@ func TestInvalidTemplateLonghandKeepsGridShorthand(t *testing.T) {
 	wantRect(t, p, "s", 0, 0, 60, 18)
 	wantRect(t, p, "i", 0, 0, 30, 18)
 }
+
+// Auto-placed items of a lanes container in a grid keep stacking by lane:
+// the third item goes under the shorter lane, not into a new grid row.
+func TestLanesSubgridInGridKeepsLaneStackingForAutoPlacedItems(t *testing.T) {
+	p := gridPage(t, `<div style="display:grid;grid-template-columns:50px 50px">`+
+		`<div style="display:grid-lanes;grid-template-columns:subgrid;grid-column:1/3">`+
+		`<div style="height:10px"></div><div style="height:30px"></div><div id=c style="height:10px"></div></div></div>`, 800)
+	wantRect(t, p, "c", 0, 10, 50, 10)
+}
