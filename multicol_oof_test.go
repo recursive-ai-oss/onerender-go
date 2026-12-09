@@ -97,3 +97,13 @@ func TestMulticolZeroHeightKeepsLineInFirstColumn(t *testing.T) {
 		t.Errorf("child has %d pieces, want 1", len(m))
 	}
 }
+
+// A positioned box with size containment is monolithic: balancing around
+// positioned boxes does not cut it (CSS Containment 1 section 3.1).
+func TestMulticolMonolithicAbsoluteIsNotBalancedAround(t *testing.T) {
+	p := regressPage(t, `<div style="width:300px;columns:3"><div style="position:relative">`+
+		`<div id=o style="position:absolute;contain:size;width:100px;height:100px"></div></div></div>`, 400, 300)
+	if m := p.Rects(byID(t, p, "o")); len(m) != 1 {
+		t.Errorf("box has %d pieces, want 1", len(m))
+	}
+}

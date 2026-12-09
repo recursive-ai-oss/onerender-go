@@ -168,6 +168,9 @@ type Fragmenter struct {
 	// unbreakable is the block size of the tallest line or monolithic box of
 	// a columns strip, which no column can be shorter than.
 	unbreakable float64
+	// monoSeen says the strip holds a monolithic box of any size, positioned
+	// or not.
+	monoSeen bool
 	// balanced says the columns are balanced, whose heights ignore the margins
 	// below floats.
 	balanced bool
@@ -495,6 +498,7 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 		stack = stack[:len(stack)-1]
 		f, y0 := cur.f, cur.y0
 		if cur.depth >= maxDepth || isMonolithicIn(f, kind) && f != root {
+			fr.monoSeen = true
 			if kind == FragmentColumns && !cur.abs && f.H > 0 && f.Box != nil && !f.Box.OutOfFlow && !f.Box.Style.isMulticol() {
 				fr.unbreakable = math.Max(fr.unbreakable, f.H)
 				fr.monos = append(fr.monos, span{y0, y0 + f.H})
@@ -519,6 +523,8 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 				lines = append(lines, c)
 			case isInFlowBlock(c):
 				blocks = append(blocks, c)
+			case c.Kind == FragBox && c.Box != nil && c.Box.OutOfFlow && isMonolithicIn(c, kind):
+				fr.monoSeen = true
 			}
 		}
 		if kind == FragmentColumns && !cur.abs && !fr.hangs && f != root && f.H > 0 && f.Box != nil && f.Box.Style.OverflowY == OverflowVisible {
@@ -2241,7 +2247,7 @@ func (fr *Fragmenter) nextRaw(start, h float64, last bool, from int) (cut Cut, n
 					for k < n && fr.points[k].Start <= start+fragEps {
 						k++
 					}
-					if n == 0 && len(fr.rooms) == 0 && len(fr.monos) == 0 && len(fr.floats) == 0 && fr.unbreakable == 0 && fr.kind == FragmentColumns && fr.balanced {
+					if n == 0 && len(fr.rooms) == 0 && len(fr.monos) == 0 && !fr.monoSeen && len(fr.floats) == 0 && fr.unbreakable == 0 && fr.kind == FragmentColumns && fr.balanced {
 						// Nothing in the flow can overflow: what reaches below is
 						// positioned boxes, which fragment wherever a column ends and
 						// so count toward the height the columns balance to.
