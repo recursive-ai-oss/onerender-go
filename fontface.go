@@ -321,6 +321,8 @@ func (d *docFace) load(s *fontSet) *FontFace {
 				continue
 			}
 			face = newFontFace(f, FaceOptions{})
+			// Kept for the text of inline SVG, which reads font files itself.
+			face.src = data
 		}
 		if face == nil {
 			continue

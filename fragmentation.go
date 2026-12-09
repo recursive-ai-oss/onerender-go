@@ -168,6 +168,9 @@ type Fragmenter struct {
 	// unbreakable is the block size of the tallest line or monolithic box of
 	// a columns strip, which no column can be shorter than.
 	unbreakable float64
+	// monoSeen says the strip holds a monolithic box of any size, positioned
+	// or not.
+	monoSeen bool
 	// balanced says the columns are balanced, whose heights ignore the margins
 	// below floats.
 	balanced bool
@@ -495,6 +498,7 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 		stack = stack[:len(stack)-1]
 		f, y0 := cur.f, cur.y0
 		if cur.depth >= maxDepth || isMonolithicIn(f, kind) && f != root {
+			fr.monoSeen = true
 			if kind == FragmentColumns && !cur.abs && f.H > 0 && f.Box != nil && !f.Box.OutOfFlow && !f.Box.Style.isMulticol() {
 				fr.unbreakable = math.Max(fr.unbreakable, f.H)
 				fr.monos = append(fr.monos, span{y0, y0 + f.H})
@@ -519,6 +523,8 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 				lines = append(lines, c)
 			case isInFlowBlock(c):
 				blocks = append(blocks, c)
+			case c.Kind == FragBox && c.Box != nil && c.Box.OutOfFlow && isMonolithicIn(c, kind):
+				fr.monoSeen = true
 			}
 		}
 		if kind == FragmentColumns && !cur.abs && !fr.hangs && f != root && f.H > 0 && f.Box != nil && f.Box.Style.OverflowY == OverflowVisible {
@@ -855,7 +861,7 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 				}
 			}
 		}
-		if kind == FragmentColumns && len(blocks) > 0 && (isColumnFlex(f) || flexRowOf(f) != nil) && f != root && !cur.abs {
+		if kind == FragmentColumns && len(blocks) > 0 && (isColumnFlex(f) || flexRowOf(f) != nil || f.Box != nil && (f.Box.Style.Display == DisplayTable || f.Box.Style.Display == DisplayInlineTable)) && f != root && !cur.abs {
 			// Space a column flex container leaves above its first item (an
 			// auto margin, justify-content) is free to cut, like the space
 			// between items (CSS Flexbox 1 section 12).
@@ -1164,7 +1170,11 @@ func marginShift(root *Fragment, y float64, maxDepth int) (*Fragment, bool) {
 				continue
 			}
 			ct := top + c.Y
-			if prev != nil && prevBottom < y-fragEps && ct > y+fragEps {
+			if prev == nil && f == root {
+				// A first child's margin meets the start of the strip.
+				prevBottom = top + f.padT
+			}
+			if (prev != nil || f == root) && prevBottom < y-fragEps && ct > y+fragEps {
 				// The margin of c (or of its first descendants, collapsed
 				// through) spans y.
 				m, g := 0.0, c
@@ -2223,6 +2233,11 @@ func (fr *Fragmenter) nextRaw(start, h float64, last bool, from int) (cut Cut, n
 			case bestIdx >= 0:
 				p := fr.points[bestIdx]
 				cut.End, next, cut.Level = p.End, p.Start, bestLevel
+			case fr.roomTopAt(limit, start):
+				// Margin alone fills the fragmentainer and a box with room of its
+				// own starts at its end: the box starts the next one, and the
+				// margin is cut off at the break (CSS Fragmentation 3 section 5.2).
+				cut.End, next = limit, limit
 			default:
 				// Nothing fits.
 				if !fr.sliceOverflow {
@@ -2231,6 +2246,13 @@ func (fr *Fragmenter) nextRaw(start, h float64, last bool, from int) (cut Cut, n
 					k := hi + 1
 					for k < n && fr.points[k].Start <= start+fragEps {
 						k++
+					}
+					if n == 0 && len(fr.rooms) == 0 && len(fr.monos) == 0 && !fr.monoSeen && len(fr.floats) == 0 && fr.unbreakable == 0 && fr.kind == FragmentColumns && fr.balanced {
+						// Nothing in the flow can overflow: what reaches below is
+						// positioned boxes, which fragment wherever a column ends and
+						// so count toward the height the columns balance to.
+						cut.End, next = limit, limit
+						return cut, next, false, cursor
 					}
 					if k >= n {
 						return Cut{Start: start, End: fr.length, Overflow: fr.length > limit+fragEps}, 0, true, 0
@@ -2378,6 +2400,30 @@ func (fr *Fragmenter) levelAt(k int, start float64) BreakLevel {
 		return 1
 	}
 	return 0
+}
+
+// roomTopAt reports whether a box with cuttable room inside starts at y, below
+// the start of the fragmentainer, or is the first thing in the strip and starts
+// below y behind margin alone: a cut at y then falls in that margin.
+func (fr *Fragmenter) roomTopAt(y, start float64) bool {
+	if y <= start+fragEps {
+		return false
+	}
+	k := sort.Search(len(fr.rooms), func(i int) bool { return fr.rooms[i].lo >= y-fragEps })
+	for i := k; i < len(fr.rooms) && fr.rooms[i].lo <= y+fragEps; i++ {
+		if r := fr.rooms[i]; !r.over && r.hi > y+fragEps {
+			return true
+		}
+	}
+	if len(fr.floats) > 0 || fr.unbreakable > 0 || len(fr.monos) > 0 || len(fr.points) > 0 || k >= len(fr.rooms) {
+		return false
+	}
+	for _, q := range fr.rooms[:k] {
+		if !q.over && q.hi > start+fragEps {
+			return false
+		}
+	}
+	return !fr.rooms[k].over
 }
 
 // roomAt reports whether the strip may be cut at y inside empty space, and

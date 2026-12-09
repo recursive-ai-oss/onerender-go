@@ -65,6 +65,7 @@ func (r *renderer) drawRun(i int, it *onerender.Item) {
 			continue
 		}
 		px, py := rd.Origin[0]+xs[gi], rd.Origin[1]+ys[gi]
+		px = r.quarterPixel(px)
 		if bm != nil {
 			if bg := bm.glyph(r, g); bg != nil {
 				r.drawBitmapGlyph(bg, px, py, rd.Size, rd.SynthSlant)
@@ -129,6 +130,21 @@ func (r *renderer) drawRun(i int, it *onerender.Item) {
 		return
 	}
 	r.fill(path, onerender.FillNonZero, oneimage.SolidBrush(c), it.Rect, nil)
+}
+
+// quarterPixel moves a glyph origin to the nearest quarter of a device pixel
+// across the line. Browsers place glyphs at four sub-pixel positions, so an
+// origin that differs from another by a sliver of a layout unit still draws
+// the same shape.
+func (r *renderer) quarterPixel(x float64) float64 {
+	m := r.st.m
+	if math.Abs(m[1]) > 1e-9 || math.Abs(m[2]) > 1e-9 || math.Abs(m[0]-1) > 1e-9 || math.Abs(m[3]-1) > 1e-9 {
+		return x // a turned, flipped or scaled run keeps its exact origin
+	}
+	k := m[0] * r.dpr
+	d := float64(x*k) + m[4]*r.dpr
+	d = math.Floor(float64(d*4)+0.5) / 4
+	return (d - m[4]*r.dpr) / k
 }
 
 // blurredPath draws a shape blurred by a Gaussian of deviation blur/2 CSS px.

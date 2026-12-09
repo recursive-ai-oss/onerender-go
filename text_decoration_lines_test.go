@@ -145,3 +145,14 @@ func TestEmphasisLeftOfVerticalLrAhem(t *testing.T) {
 		t.Errorf("width %v, want 60", w)
 	}
 }
+
+// text-decoration-thickness: from-font scales with the font size, so text of
+// size zero gets a line of no thickness: nothing is painted for it.
+func TestFromFontThicknessOfZeroSizedTextPaintsNothing(t *testing.T) {
+	p := newTestPage(t, `<body style="margin:0"><span style="font:0/0 Ahem;text-decoration:line-through;text-decoration-thickness:from-font">zero sized</span>`, 400, 100)
+	for _, it := range paintKinds(t, p) {
+		if it.Kind == ItemFillRect {
+			t.Errorf("painted %v for zero-sized text", it.Rect)
+		}
+	}
+}

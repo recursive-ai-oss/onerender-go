@@ -4,6 +4,7 @@ import (
 	"errors"
 	"math"
 	"sort"
+	"strings"
 )
 
 // boxGeom is the geometry of a painted box: the border, padding and content
@@ -1317,6 +1318,39 @@ func (q *painter) withTextClip(node NodeID, g *boxGeom, idx int, paint func()) {
 	q.l.PopClip()
 }
 
+// quarterPixel moves a glyph origin to the nearest quarter of a device pixel
+// across the line, where browsers place glyphs and the rasterizer places the
+// glyph runs it draws, so a clip made of glyph outlines lines up with text.
+func quarterPixel(x, dpr float64) float64 {
+	if !(dpr > 0) {
+		return x
+	}
+	return math.Floor(float64(x*dpr*4)+0.5) / float64(4*dpr)
+}
+
+// underTransform reports whether a box or an ancestor has a transform other
+// than a translation; the rasterizer places glyph origins in the transformed
+// space itself, so outlines built here would not agree with it.
+func underTransform(b *Box) bool {
+	for ; b != nil; b = b.Parent {
+		if st := b.Style; st != nil && st.Transform != "" && !translationOnly(st.Transform) {
+			return true
+		}
+	}
+	return false
+}
+
+// translationOnly reports whether a computed transform list holds only
+// translate functions.
+func translationOnly(t string) bool {
+	for _, f := range [...]string{"scale", "rotate", "skew", "matrix", "perspective"} {
+		if strings.Contains(t, f) {
+			return false
+		}
+	}
+	return true
+}
+
 // textOutline collects the outlines of all glyphs of the text fragments under
 // f, in the space the fragment is painted in. ok is false when the outline
 // would be larger than the bound.
@@ -1336,6 +1370,7 @@ func (q *painter) textOutline(f *Fragment, x, y float64) (Path, bool) {
 			met := q.p.fonts.resolve(c.Box.Style).metrics(c.Box.Style.FontSize)
 			base := fr.y + met.ascent
 			pen := fr.x
+			turned := underTransform(c.Box)
 			for _, r := range c.Runs {
 				if r.Face == nil {
 					continue
@@ -1351,6 +1386,9 @@ func (q *painter) textOutline(f *Fragment, x, y float64) (Path, bool) {
 					if r.OffsetX != nil {
 						gx += r.OffsetX[i]
 						gy += r.OffsetY[i]
+					}
+					if !turned {
+						gx = quarterPixel(gx, q.dpr)
 					}
 					appendGlyphPath(&pb, gp, gx, gy, k)
 					pen += r.Advances[i]
