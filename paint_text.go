@@ -506,11 +506,11 @@ func (q *painter) paintDecoLines(owner NodeID, d decoRef, op *paintOp, base floa
 	// follows the language (the UA style sheet of that section: Japanese,
 	// Korean and Mongolian right, Chinese left).
 	side := decoUnderSide(d)
-	// Without a language that sets a side, the left of vertical text is its
-	// natural under side: an underline asked for there keeps the usual place
+	// For upright text with no language that sets a side, the left of vertical
+	// text is its natural under side: an underline asked for there keeps the usual place
 	// beside the baseline, and an overline sent there by right takes the
 	// underline's place (observed in browsers).
-	naturalUnder := side != 0 && d.spec.UnderSide != 0 && decoLangSide(d) == 0
+	naturalUnder := side != 0 && d.spec.UnderSide != 0 && decoLangSide(d) == 0 && fragmentHasUpright(op.f)
 	if naturalUnder && side == 1 {
 		side = 0
 	}
@@ -633,7 +633,7 @@ func (q *painter) decoLine(owner NodeID, s *DecorationSpec, kind uint8, x, top, 
 			if !up {
 				y = top + 2*amp
 			}
-			pb.QuadTo(px+step/2, y, px+step, top+amp)
+			pb.QuadTo(px+step/2, y, math.Min(px+step, x+w), top+amp)
 			up = !up
 			cnt++
 		}
@@ -1022,6 +1022,17 @@ func fragmentHasRTL(f *Fragment) bool {
 	}
 	for _, c := range f.Text {
 		if c >= 0x590 && c <= 0x8FF || c >= 0xFB1D && c <= 0xFDFF || c >= 0xFE70 && c <= 0xFEFF {
+			return true
+		}
+	}
+	return false
+}
+
+// fragmentHasUpright reports whether a run of the fragment stands upright in a
+// vertical line.
+func fragmentHasUpright(f *Fragment) bool {
+	for _, r := range f.Runs {
+		if r.upright {
 			return true
 		}
 	}
