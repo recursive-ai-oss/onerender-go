@@ -172,9 +172,21 @@ func newRenderer(c config) (*renderer, error) {
 				if err != nil {
 					continue
 				}
-				// A family is every file that names it, by either of its family names.
+				// A family is every file that names it, by any of its family names
+				// in any language (localized names match too).
+				seen := map[string]bool{}
 				for _, n := range []string{face.Family(), face.Name(onefont.NameID(16))} {
-					if n = asciiFold(n); n != "" {
+					if n = asciiFold(n); n != "" && !seen[n] {
+						seen[n] = true
+						r.extra[n] = append(r.extra[n], b)
+					}
+				}
+				for rec := range face.NameRecords() {
+					if rec.ID != onefont.NameID(1) && rec.ID != 16 {
+						continue
+					}
+					if n := asciiFold(rec.Value); n != "" && !seen[n] {
+						seen[n] = true
 						r.extra[n] = append(r.extra[n], b)
 					}
 				}

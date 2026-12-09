@@ -75,6 +75,7 @@ type chainMemo struct {
 	region  string // cjkRegion of the language
 	vars    []FontVariation
 	noOpsz  bool
+	oblOnly bool // font-synthesis-style: oblique-only
 	chain   *fontChain
 }
 
@@ -174,7 +175,7 @@ func rangeSig(rs []uniRange) string {
 // to the face registered last, as a later @font-face rule overrides an
 // earlier one.
 func matchFace(faces []*FontFace, weight float64, style FontStyle, stretch float64) *FontFace {
-	return matchFaceAngle(faces, weight, style, defaultOblique, stretch)
+	return matchFaceAngle(faces, weight, style, defaultOblique, stretch, false)
 }
 
 // defaultOblique is the angle of font-style: oblique written without one
@@ -183,7 +184,7 @@ const defaultOblique = 14
 
 // matchFaceAngle is matchFace for a style that may be an oblique of a given
 // angle in degrees.
-func matchFaceAngle(faces []*FontFace, weight float64, style FontStyle, angle, stretch float64) *FontFace {
+func matchFaceAngle(faces []*FontFace, weight float64, style FontStyle, angle, stretch float64, noObliqueForItalic bool) *FontFace {
 	switch len(faces) {
 	case 0:
 		return nil
@@ -193,7 +194,7 @@ func matchFaceAngle(faces []*FontFace, weight float64, style FontStyle, angle, s
 	set := make([]*FontFace, len(faces))
 	copy(set, faces)
 	set = narrow(set, func(f *FontFace) [2]float64 { return stretchRank(f, stretch) })
-	set = narrow(set, func(f *FontFace) [2]float64 { return styleRank(f, style, angle) })
+	set = narrow(set, func(f *FontFace) [2]float64 { return styleRank(f, style, angle, noObliqueForItalic) })
 	set = narrow(set, func(f *FontFace) [2]float64 { return weightRank(f, weight) })
 	return set[len(set)-1]
 }
@@ -236,27 +237,37 @@ func stretchRank(f *FontFace, s float64) [2]float64 {
 	}
 }
 
-func styleRank(f *FontFace, st FontStyle, angle float64) [2]float64 {
+func styleRank(f *FontFace, st FontStyle, angle float64, noObliqueForItalic bool) [2]float64 {
 	switch st {
 	case FontStyleItalic:
 		switch f.style {
 		case FontStyleItalic:
 			return [2]float64{0, 0}
 		case FontStyleOblique:
+			if noObliqueForItalic {
+				// font-synthesis-style: oblique-only keeps an italic request
+				// off oblique faces (CSS Fonts 5 section 5.1.2): an upright
+				// face, to be slanted, comes first.
+				return [2]float64{2, 0}
+			}
+			return [2]float64{1, 0}
+		}
+		if noObliqueForItalic {
 			return [2]float64{1, 0}
 		}
 		return [2]float64{2, 0}
 	case FontStyleOblique:
 		if f.webFont {
-			// Web fonts are matched on one slope scale: normal at 0, italic at
-			// 14 degrees, oblique at its angle range, against the wanted angle
-			// (observed in browsers; CSS Fonts 4 section 5.2 gives the
-			// direction of preference).
+			// Web fonts are matched on one slope scale: normal at 0 and oblique
+			// at its angle range, against the wanted angle (observed in
+			// browsers; CSS Fonts 4 section 5.2 gives the direction of
+			// preference). A face labelled italic is never taken for an
+			// oblique request while another face exists.
 			switch f.style {
 			case FontStyleOblique:
 				return obliqueRank(f.oMin, f.oMax, angle)
 			case FontStyleItalic:
-				return obliqueRank(defaultOblique, defaultOblique, angle)
+				return [2]float64{3, 0}
 			}
 			return obliqueRank(0, 0, angle)
 		}
@@ -351,13 +362,13 @@ func (s *fontSet) resolve(st *Style) *fontChain {
 	region := cjkRegion(st.Lang)
 	for i := range s.memo {
 		m := &s.memo[(s.memoAt+len(s.memo)-i)%len(s.memo)]
-		if m.chain != nil && m.weight == st.FontWeight && m.style == st.FontStyle && m.stretch == st.FontStretch && m.size == st.FontSize && m.angle == st.FontObliqueAngle && m.adjust == st.FontSizeAdjust && m.noOpsz == st.FontOpticalNone && m.region == region && slices.Equal(m.fam, st.FontFamily) && slices.Equal(m.vars, st.FontVariations) {
+		if m.chain != nil && m.weight == st.FontWeight && m.style == st.FontStyle && m.stretch == st.FontStretch && m.size == st.FontSize && m.angle == st.FontObliqueAngle && m.adjust == st.FontSizeAdjust && m.noOpsz == st.FontOpticalNone && m.oblOnly == st.FontSynthObliqueOnly && m.region == region && slices.Equal(m.fam, st.FontFamily) && slices.Equal(m.vars, st.FontVariations) {
 			return m.chain
 		}
 	}
 	c := s.resolveSlow(st)
 	s.memoAt = (s.memoAt + 1) % len(s.memo)
-	s.memo[s.memoAt] = chainMemo{slices.Clone(st.FontFamily), st.FontWeight, st.FontStyle, st.FontStretch, st.FontSize, st.FontObliqueAngle, st.FontSizeAdjust, region, slices.Clone(st.FontVariations), st.FontOpticalNone, c}
+	s.memo[s.memoAt] = chainMemo{slices.Clone(st.FontFamily), st.FontWeight, st.FontStyle, st.FontStretch, st.FontSize, st.FontObliqueAngle, st.FontSizeAdjust, region, slices.Clone(st.FontVariations), st.FontOpticalNone, st.FontSynthObliqueOnly, c}
 	return c
 }
 
@@ -376,6 +387,9 @@ func (s *fontSet) resolveSlow(st *Style) *fontChain {
 	kb.WriteByte('|')
 	kb.WriteString(strconv.FormatFloat(st.FontStretch, 'f', -1, 64))
 	kb.WriteString(st.FontSizeAdjust.key())
+	if st.FontSynthObliqueOnly {
+		kb.WriteString("|oo")
+	}
 	kb.WriteString(cjkRegion(st.Lang)) // the regional face of an unlisted family
 	for _, v := range st.FontVariations {
 		kb.WriteString("|" + v.Tag + "=" + strconv.FormatFloat(v.Value, 'f', -1, 64))
@@ -437,14 +451,14 @@ func (s *fontSet) build(st *Style) (*fontChain, bool) {
 	}
 	for _, n := range st.FontFamily {
 		for _, g := range s.familyGroups(n) {
-			add(matchFaceAngle(g, st.FontWeight, st.FontStyle, st.FontObliqueAngle, st.FontStretch), true)
+			add(matchFaceAngle(g, st.FontWeight, st.FontStyle, st.FontObliqueAngle, st.FontStretch, st.FontSynthObliqueOnly), true)
 		}
 		// system-ui is the platform's interface font, which follows the
 		// language: for Japanese, Korean and Chinese the regional CJK face
 		// supplies the ideographs the Latin face lacks (CSS Fonts 4 section 2.1.1).
 		if asciiLower(n) == "system-ui" {
 			if reg := cjkRegion(st.Lang); reg != "" {
-				add(matchFaceAngle(s.host.byName["noto sans cjk "+reg], st.FontWeight, st.FontStyle, st.FontObliqueAngle, st.FontStretch), true)
+				add(matchFaceAngle(s.host.byName["noto sans cjk "+reg], st.FontWeight, st.FontStyle, st.FontObliqueAngle, st.FontStretch, st.FontSynthObliqueOnly), true)
 			}
 		}
 	}
@@ -456,7 +470,7 @@ func (s *fontSet) build(st *Style) (*fontChain, bool) {
 	for _, fam := range s.host.registeredOrder() {
 		fs := s.host.byName[fam]
 		if len(fs) > 0 && fs[0].optional {
-			if ff := matchFaceAngle(fs, 400, st.FontStyle, st.FontObliqueAngle, st.FontStretch); ff != nil && !seen[ff] {
+			if ff := matchFaceAngle(fs, 400, st.FontStyle, st.FontObliqueAngle, st.FontStretch, st.FontSynthObliqueOnly); ff != nil && !seen[ff] {
 				var font onefont.Font = ff.Face
 				if len(ff.varAxes) > 0 {
 					font, _ = ff.instance(st)
@@ -469,7 +483,7 @@ func (s *fontSet) build(st *Style) (*fontChain, bool) {
 	// then every other registered family in registration order.
 	for _, g := range []string{"serif", "sans-serif", "monospace"} {
 		if fs := s.host.hostFaces(g); len(fs) > 0 {
-			add(matchFaceAngle(fs, st.FontWeight, st.FontStyle, st.FontObliqueAngle, st.FontStretch), false)
+			add(matchFaceAngle(fs, st.FontWeight, st.FontStyle, st.FontObliqueAngle, st.FontStretch, st.FontSynthObliqueOnly), false)
 		}
 	}
 	// A symbol font meant as a fallback is asked before the remaining families:
@@ -482,7 +496,7 @@ func (s *fontSet) build(st *Style) (*fontChain, bool) {
 		add(ff, false)
 	}
 	for _, fam := range s.host.registeredOrder() {
-		add(matchFaceAngle(s.host.byName[fam], 400, st.FontStyle, st.FontObliqueAngle, st.FontStretch), false)
+		add(matchFaceAngle(s.host.byName[fam], 400, st.FontStyle, st.FontObliqueAngle, st.FontStretch, st.FontSynthObliqueOnly), false)
 	}
 	if reg := cjkRegion(st.Lang); reg != "" {
 		listed := false
@@ -493,7 +507,7 @@ func (s *fontSet) build(st *Style) (*fontChain, bool) {
 			// With no family of the list installed, browsers set the
 			// language's standard font, which for Japanese, Korean and
 			// Chinese is the regional CJK face (observed in browsers).
-			if ff := matchFaceAngle(s.host.byName["noto sans cjk "+reg], st.FontWeight, st.FontStyle, st.FontObliqueAngle, st.FontStretch); ff != nil {
+			if ff := matchFaceAngle(s.host.byName["noto sans cjk "+reg], st.FontWeight, st.FontStyle, st.FontObliqueAngle, st.FontStretch, st.FontSynthObliqueOnly); ff != nil {
 				ents = append([]chainEntry{{ff: ff, font: ff.Face, list: true}}, ents...)
 			}
 		}
@@ -554,9 +568,13 @@ func (ff *FontFace) instance(st *Style) (onefont.Font, bool) {
 			// font-style descriptor says so (CSS Fonts 4 section 4.4); a
 			// registered font is judged by the request alone.
 			if ff.webFont {
+				// Anything but italic asks for the upright end, whatever the
+				// axis default is (it may sit between the two).
+				v := float32(0)
 				if ff.style == FontStyleItalic && st.FontStyle == FontStyleItalic {
-					vars = append(vars, onefont.Variation{Tag: ax.Tag, Value: 1})
+					v = 1
 				}
+				vars = append(vars, onefont.Variation{Tag: ax.Tag, Value: v})
 			} else if st.FontStyle == FontStyleItalic && ff.style == FontStyleNormal {
 				vars = append(vars, onefont.Variation{Tag: ax.Tag, Value: 1})
 			}
@@ -815,8 +833,12 @@ func (ff *FontFace) synthesis(st *Style) (bold bool, slant float64) {
 		switch st.FontStyle {
 		case FontStyleItalic:
 			// An italic request stands for the default oblique angle, 14 degrees
-			// (CSS Fonts 4 section 2.4, font-style: oblique).
-			slant = math.Tan(14 * math.Pi / 180)
+			// (CSS Fonts 4 section 2.4, font-style: oblique); with
+			// font-synthesis-style: oblique-only only an oblique request is
+			// slanted (CSS Fonts 5 section 5.1.2).
+			if !st.FontSynthObliqueOnly {
+				slant = math.Tan(14 * math.Pi / 180)
+			}
 		case FontStyleOblique:
 			slant = math.Tan(st.FontObliqueAngle * math.Pi / 180)
 		}

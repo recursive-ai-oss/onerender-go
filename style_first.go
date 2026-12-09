@@ -138,6 +138,7 @@ func overlayFirstLine(st, block, fl *Style) *Style {
 	if own || fontGroupEqual(st, block) {
 		c.FontFamily, c.FontSize, c.FontWeight, c.FontStyle, c.FontStretch = fl.FontFamily, fl.FontSize, fl.FontWeight, fl.FontStyle, fl.FontStretch
 		c.FontNoSynthWeight, c.FontNoSynthStyle, c.FontNoKerning, c.FontNoLigatures = fl.FontNoSynthWeight, fl.FontNoSynthStyle, fl.FontNoKerning, fl.FontNoLigatures
+		c.FontSynthObliqueOnly = fl.FontSynthObliqueOnly
 		c.fontKw = fl.fontKw
 	}
 	if own || lineHeightEqual(st, block) {

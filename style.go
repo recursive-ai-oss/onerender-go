@@ -516,7 +516,10 @@ type Style struct {
 	// disables kerning and FontNoLigatures disables common ligatures. The
 	// flags are negated so that the zero value is the initial value.
 	FontNoSynthWeight, FontNoSynthStyle bool
-	FontNoKerning, FontNoLigatures      bool
+	// FontSynthObliqueOnly is font-synthesis-style: oblique-only, which keeps
+	// an italic request from taking an oblique face.
+	FontSynthObliqueOnly           bool
+	FontNoKerning, FontNoLigatures bool
 	// FontOpticalNone is font-optical-sizing: none. FontVariations are the
 	// font-variation-settings pairs, in order, later ones winning.
 	FontOpticalNone bool
@@ -858,6 +861,7 @@ func (s *Style) InheritFrom(p *Style) {
 	s.FontSize, s.FontWeight, s.FontStyle, s.FontStretch = p.FontSize, p.FontWeight, p.FontStyle, p.FontStretch
 	s.FontObliqueAngle = p.FontObliqueAngle
 	s.FontNoSynthWeight, s.FontNoSynthStyle, s.FontNoKerning, s.FontNoLigatures = p.FontNoSynthWeight, p.FontNoSynthStyle, p.FontNoKerning, p.FontNoLigatures
+	s.FontSynthObliqueOnly = p.FontSynthObliqueOnly
 	s.FontOpticalNone, s.FontVariations, s.FontFeatures = p.FontOpticalNone, p.FontVariations, p.FontFeatures
 	s.FontSizeAdjust = p.FontSizeAdjust
 	s.FontCaps, s.FontNoSynthSmallCaps = p.FontCaps, p.FontNoSynthSmallCaps

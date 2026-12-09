@@ -150,7 +150,7 @@ func eqStyle(a, b *Style) bool {
 	if a.FontNoSynthWeight != b.FontNoSynthWeight {
 		return false
 	}
-	if a.FontNoSynthStyle != b.FontNoSynthStyle {
+	if a.FontNoSynthStyle != b.FontNoSynthStyle || a.FontSynthObliqueOnly != b.FontSynthObliqueOnly {
 		return false
 	}
 	if a.FontNoKerning != b.FontNoKerning {

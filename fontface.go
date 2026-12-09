@@ -386,6 +386,13 @@ func (f *Fonts) localFace(name string) *FontFace {
 			return ff
 		}
 	}
+	// The user-interface generics name the platform's face for that role, so
+	// local() reaches the host's mapping of them (CSS Fonts 4 section 2.1.1).
+	if genericKeywords[k] {
+		if fs := f.hostFaces(k); len(fs) > 0 {
+			return matchFace(fs, 400, FontStyleNormal, 100)
+		}
+	}
 	return nil
 }
 
