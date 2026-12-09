@@ -2396,33 +2396,28 @@ func (fr *Fragmenter) levelAt(k int, start float64) BreakLevel {
 	return 0
 }
 
-// roomTopAt reports whether the first box with cuttable room inside starts at
-// y or below it, with nothing between the start of the fragmentainer and it
-// but margin: a cut at y then falls in that margin.
+// roomTopAt reports whether a box with cuttable room inside starts at y, below
+// the start of the fragmentainer, or is the first thing in the strip and starts
+// below y behind margin alone: a cut at y then falls in that margin.
 func (fr *Fragmenter) roomTopAt(y, start float64) bool {
-	if y <= start+fragEps || len(fr.floats) > 0 || fr.unbreakable > 0 || len(fr.monos) > 0 {
+	if y <= start+fragEps {
 		return false
 	}
 	k := sort.Search(len(fr.rooms), func(i int) bool { return fr.rooms[i].lo >= y-fragEps })
-	for ; k < len(fr.rooms); k++ {
-		r := fr.rooms[k]
-		if r.over || r.hi <= y+fragEps {
-			continue
+	for i := k; i < len(fr.rooms) && fr.rooms[i].lo <= y+fragEps; i++ {
+		if r := fr.rooms[i]; !r.over && r.hi > y+fragEps {
+			return true
 		}
-		// A break point or an earlier room before it means content to
-		// cut at instead.
-		j := sort.Search(len(fr.points), func(i int) bool { return fr.points[i].End > start+fragEps })
-		if j < len(fr.points) && fr.points[j].End < r.lo-fragEps {
+	}
+	if len(fr.floats) > 0 || fr.unbreakable > 0 || len(fr.monos) > 0 || len(fr.points) > 0 || k >= len(fr.rooms) {
+		return false
+	}
+	for _, q := range fr.rooms[:k] {
+		if !q.over && q.hi > start+fragEps {
 			return false
 		}
-		for _, q := range fr.rooms[:k] {
-			if !q.over && q.hi > start+fragEps {
-				return false
-			}
-		}
-		return true
 	}
-	return false
+	return !fr.rooms[k].over
 }
 
 // roomAt reports whether the strip may be cut at y inside empty space, and
