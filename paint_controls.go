@@ -30,7 +30,9 @@ type nativeLook struct {
 	// paints from its style.
 	css bool
 	// off is set by appearance: none: no native drawing at all.
-	off       bool
+	off bool
+	// base is set by appearance: base (see form_base.go).
+	base      bool
 	accent    Color
 	hasAccent bool
 }
@@ -90,24 +92,31 @@ func selectIsListbox(n onehtml.Node) bool {
 // authorOnlySets is like authorSets but ignores the user origin too: the
 // form look the page itself supplies must not count as the author's.
 func authorOnlySets(styles *onehtml.Styles, n onehtml.Node, match func(prop, value string) bool) bool {
+	// Declarations are visited in cascade order. `all: revert` rolls every
+	// author declaration back (CSS Cascade 5 section 7.3.2), so what was
+	// seen before it no longer counts.
+	found := false
+	visit := func(name, value string) {
+		if name == "all" && asciiLower(value) == "revert" {
+			found = false
+		} else if match(name, value) {
+			found = true
+		}
+	}
 	for _, r := range styles.MatchedRules(n) {
 		if r.Origin != onehtml.OriginAuthor {
 			continue
 		}
 		for _, d := range r.Declarations {
-			if match(asciiLower(d.Name), trimSpace(d.Value)) {
-				return true
-			}
+			visit(asciiLower(d.Name), trimSpace(d.Value))
 		}
 	}
 	if a, has := n.Attribute("style"); has {
 		for _, d := range splitDeclarations(a.Value()) {
-			if match(d.name, trimSpace(d.value)) {
-				return true
-			}
+			visit(d.name, trimSpace(d.value))
 		}
 	}
-	return false
+	return found
 }
 
 func rgb8(r, g, b int) Color {
@@ -271,7 +280,9 @@ func (q *painter) paintNative(f *Fragment, g *boxGeom, st *Style) bool {
 		// progress bar and a slider are made of: the track and value of a
 		// bar, the thumb of a slider (HTML Standard section 15.5.7 and 15.5.9).
 		if t.Kind(node) == NodeElement {
-			if c := p.control(node); c != nil && (c.kind == ckProgress || c.kind == ckRange) {
+			if c := p.control(node); c != nil && st.nat.base {
+				q.paintBaseFace(c, f, g, st)
+			} else if c != nil && (c.kind == ckProgress || c.kind == ckRange) {
 				fc := &faceCtx{q: q, node: node, st: st, g: g, off: p.Disabled(node), dark: usedDarkScheme(st.ColorScheme, p.opts.DarkScheme)}
 				if c.kind == ckProgress {
 					fc.turnedFace(g.bb, fc.plainProgress)

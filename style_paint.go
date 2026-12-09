@@ -1680,6 +1680,10 @@ func parseBorderImage(get func(string) string, cur Color) *BorderImageSpec {
 		parseBISlice(b, words(sections[0]))
 		if len(sections) > 1 {
 			parseBIQuad(words(sections[1]), &b.Width, &b.WidthNum)
+		} else if w := get("border-image-width"); w != "" && w != "1" {
+			// A longhand written after the shorthand, or one whose value the
+			// cascade substituted later, sets the width the shorthand left out.
+			parseBIQuad(fieldsTop(w), &b.Width, &b.WidthNum)
 		}
 		if len(sections) > 2 {
 			parseBIQuad(words(sections[2]), &b.Outset, &b.OutsetNum)
@@ -1794,6 +1798,11 @@ func parsePaintStyle(st *Style, get func(string) string, getPx func(string) stri
 		}
 		ps.Outline.Width = pxOr(getPx("outline-width"), 3)
 		ps.Outline.Color = parseColor(get("outline-color"))
+		if ps.Outline.Auto && ps.Outline.Width <= 0 {
+			// CSS UI 4 section 3.1: outline-width is ignored for an auto
+			// outline, which is drawn at its own width even when 0.
+			ps.Outline.Width = 3
+		}
 		ps.Outline.Offset = pxOr(getPx("outline-offset"), 0)
 		if trimSpace(get("outline-offset")) == "inset" {
 			// CSS UI 4 section 3.3: inset pulls the outline inside by its own

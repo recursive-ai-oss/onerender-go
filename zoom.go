@@ -305,6 +305,7 @@ func applyZoom(st *Style, z, dpr float64) {
 	g.RowGap, g.ColumnGap = g.RowGap.zoomed(z), g.ColumnGap.zoomed(z)
 	g.FlowTolerance = g.FlowTolerance.zoomed(z)
 
+	st.BlockStep.Size = float64(st.BlockStep.Size * z)
 	st.Table.SpacingH = float64(st.Table.SpacingH * z)
 	st.Table.SpacingV = float64(st.Table.SpacingV * z)
 
