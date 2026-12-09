@@ -23,7 +23,7 @@ const (
 	motionRay
 	motionShape // a basic shape, path() or shape()
 	motionBox   // a coord-box alone: the box edge of the containing block
-	motionURL   // a url() reference: an empty path
+	motionURL   // a url() reference to an SVG shape; an empty path when it names none
 )
 
 type rayExtent uint8
@@ -50,6 +50,11 @@ type motionSpec struct {
 	rayContain bool
 	rayAt      bool
 	rayX, rayY Length
+
+	// urlID is the id a url() path names. urlSubs is the outline of the SVG
+	// shape with that id in its user space, read when the style is built.
+	urlID   string
+	urlSubs []mpSub
 
 	dist Length
 
@@ -250,6 +255,7 @@ func parseOffsetPath(m *motionSpec, s string) bool {
 		// A url() that names no SVG shape behaves as path("m 0 0") (Motion
 		// Path 1 section 2.1).
 		m.kind = motionURL
+		m.urlID = urlFragmentID(rest[0])
 		return true
 	}
 	c := parseClipPath(joinSpace(rest))
@@ -542,7 +548,20 @@ func motionPathOf(m *motionSpec, cb *Fragment, bx, by float64, ref Rect, ins [4]
 		subs[0].closed = true
 		return subs, false, 0, shapePt{}, true
 	case motionURL:
-		return []mpSub{{pts: []shapePt{{bx, by}}}}, false, 0, shapePt{}, true
+		if len(m.urlSubs) == 0 {
+			return []mpSub{{pts: []shapePt{{bx, by}}}}, false, 0, shapePt{}, true
+		}
+		// The outline is in the user space of the SVG element, whose origin is
+		// the corner of the coord-box (Motion Path 1 section 2.1).
+		subs = make([]mpSub, len(m.urlSubs))
+		for i, s := range m.urlSubs {
+			pts := make([]shapePt, len(s.pts))
+			for k, q := range s.pts {
+				pts[k] = shapePt{q.x + ref.X, q.y + ref.Y}
+			}
+			subs[i] = mpSub{pts: pts, closed: s.closed}
+		}
+		return subs, false, 0, shapePt{}, true
 	}
 	c := *m.shape
 	switch c.Kind {

@@ -1314,6 +1314,20 @@ func eqmotionSpec(a, b *motionSpec) bool {
 	if a.hasAt != b.hasAt {
 		return false
 	}
+	if a.urlID != b.urlID || len(a.urlSubs) != len(b.urlSubs) {
+		return false
+	}
+	for i := range a.urlSubs {
+		x, y := &a.urlSubs[i], &b.urlSubs[i]
+		if x.closed != y.closed || len(x.pts) != len(y.pts) {
+			return false
+		}
+		for k := range x.pts {
+			if x.pts[k] != y.pts[k] {
+				return false
+			}
+		}
+	}
 	if a.rayDeg != b.rayDeg {
 		return false
 	}
