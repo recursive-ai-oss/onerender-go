@@ -76,11 +76,11 @@ type Fragment struct {
 	// hides: neither it nor anything inside it paints or takes hits.
 	anchorHidden bool
 
-	parent     *Fragment
+	parent *Fragment
 	// lineRTL is set on a line fragment whose paragraph resolved to
 	// right-to-left, which for unicode-bidi: plaintext need not be the box's
 	// direction.
-	lineRTL bool
+	lineRTL    bool
 	absX, absY float64 // scratch used while laying out: position in the formatting context
 	seq        int32   // scratch: paint order among the children of a line
 	baseline   float64 // distance of the first baseline below the border-box top
