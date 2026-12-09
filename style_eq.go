@@ -150,7 +150,7 @@ func eqStyle(a, b *Style) bool {
 	if a.FontNoSynthWeight != b.FontNoSynthWeight {
 		return false
 	}
-	if a.FontNoSynthStyle != b.FontNoSynthStyle {
+	if a.FontNoSynthStyle != b.FontNoSynthStyle || a.FontSynthObliqueOnly != b.FontSynthObliqueOnly {
 		return false
 	}
 	if a.FontNoKerning != b.FontNoKerning {
@@ -283,7 +283,7 @@ func eqStyle(a, b *Style) bool {
 	if a.TextAlignLast != b.TextAlignLast {
 		return false
 	}
-	if a.TextJustifyNone != b.TextJustifyNone {
+	if a.TextJustifyNone != b.TextJustifyNone || a.TextJustifyChars != b.TextJustifyChars {
 		return false
 	}
 	if a.Collapse != b.Collapse {

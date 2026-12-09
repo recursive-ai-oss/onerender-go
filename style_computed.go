@@ -161,6 +161,7 @@ func parseComputedWith(st *Style, cs *onehtml.ComputedStyle, get func(string) st
 	}
 	st.FontNoSynthWeight, st.FontNoSynthStyle, st.FontNoSynthSmallCaps = get("font-synthesis-weight") == "none", get("font-synthesis-style") == "none", get("font-synthesis-small-caps") == "none"
 	st.FontNoSynthPosition = get("font-synthesis-position") == "none"
+	st.FontSynthObliqueOnly = get("font-synthesis-style") == "oblique-only"
 	st.FontNoKerning = get("font-kerning") == "none"
 	st.FontOpticalNone = get("font-optical-sizing") == "none"
 	st.FontSizeAdjust = parseSizeAdjust(get("font-size-adjust"))
@@ -237,6 +238,7 @@ func parseComputedWith(st *Style, cs *onehtml.ComputedStyle, get func(string) st
 		st.TextAlign, st.TextAlignLast = TextAlignJustify, TextAlignJustify
 	}
 	st.TextJustifyNone = get("text-justify") == "none"
+	st.TextJustifyChars = get("text-justify") == "inter-character" || get("text-justify") == "distribute"
 	switch get("white-space-collapse") {
 	case "preserve":
 		st.Collapse = WhiteSpaceCollapsePreserve

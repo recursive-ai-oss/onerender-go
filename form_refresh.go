@@ -44,6 +44,7 @@ func inheritedStyle(parent *Style) *Style {
 	s.Color = parent.Color
 	s.FontFamily, s.FontSize, s.FontWeight, s.FontStyle, s.FontStretch = parent.FontFamily, parent.FontSize, parent.FontWeight, parent.FontStyle, parent.FontStretch
 	s.FontNoSynthWeight, s.FontNoSynthStyle, s.FontNoKerning, s.FontNoLigatures = parent.FontNoSynthWeight, parent.FontNoSynthStyle, parent.FontNoKerning, parent.FontNoLigatures
+	s.FontSynthObliqueOnly = parent.FontSynthObliqueOnly
 	s.FontOpticalNone, s.FontFeatures, s.FontVariations = parent.FontOpticalNone, parent.FontFeatures, parent.FontVariations
 	s.FontSizeAdjust = parent.FontSizeAdjust
 	s.FontCaps, s.FontNoSynthSmallCaps = parent.FontCaps, parent.FontNoSynthSmallCaps

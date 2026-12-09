@@ -138,6 +138,50 @@ func (q *painter) paintTextLine(op *paintOp) {
 				// 4 section 5.1).
 				cy := base + dy - (met.ascent-met.descent)/2
 				k := r.Face.scale(r.Size)
+				if ss != 0 {
+					// Synthetic italic in upright text leans along the line: the
+					// run is sheared vertically about its centre line (css-fonts
+					// issue 2869). Seen from one turned frame the cells line up
+					// down the line, so the run is a single path and abutting
+					// cells leave no seams.
+					n := len(r.Glyphs)
+					gx, gyv := make([]float64, n), make([]float64, n)
+					var cx0, w0 float64
+					for i := 0; i < n; i++ {
+						cell := r.Advances[i] - st.LetterSpacing
+						ci := pen + xs[i] + cell/2
+						wi := cell
+						if r.Face.Face != nil {
+							if a := float64(r.Face.Face.Advance(onefont.GlyphID(r.Glyphs[i]))) * k; a > 0 {
+								wi = a
+							}
+						}
+						if i == 0 {
+							cx0, w0 = ci, wi
+						}
+						gx[i] = (w0 - wi) / 2
+						gyv[i] = ci - cx0
+						if ys != nil {
+							gyv[i] += ys[i]
+						}
+					}
+					id := 1<<22 + (seq*8+ri)*1024*2 + shadow
+					turnedG := l.PushTransform(q.uid(node, partTextTurn, id), uprightMatrix(cx0, cy)) == nil
+					skewed := l.PushTransform(q.uid(node, partTextTurn, id+1<<21), Matrix{1, ss, 0, 1, 0, -ss * cx0}) == nil
+					l.DrawGlyphRun(q.uid(node, part, id), GlyphRunSpec{
+						Face: drawFace, Size: r.Face.drawSize(r.Size), Origin: [2]float64{cx0 - w0/2, base + dy}, Color: col,
+						Glyphs: r.Glyphs, X: gx, Y: gyv, Clusters: cl, Text: runText, RTL: r.RTL, Blur: blur, SynthBold: sb, SynthSlant: 0,
+						Bounds: Rect{cx0 - w0/2, base + dy - met.ascent, w0, met.ascent + met.descent + gyv[n-1]},
+					})
+					if skewed {
+						_ = l.PopTransform()
+					}
+					if turnedG {
+						_ = l.PopTransform()
+					}
+					pen += x
+					continue
+				}
 				for i := range r.Glyphs {
 					cell := r.Advances[i]
 					cell -= st.LetterSpacing
