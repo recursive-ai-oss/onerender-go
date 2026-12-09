@@ -2,6 +2,7 @@ package onerender
 
 import (
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -97,6 +98,8 @@ func svgMarkupStyled(t *Tree, id NodeID, styler func(NodeID) (string, string), c
 				continue
 			}
 		}
+		var geom map[string]string
+		extra, geom = splitSVGGeometry(extra)
 		b.WriteByte('<')
 		b.WriteString(svgTagName(n.tag))
 		if fr.n == id {
@@ -107,6 +110,9 @@ func svgMarkupStyled(t *Tree, id NodeID, styler func(NodeID) (string, string), c
 				continue
 			}
 			if a.Name == "transform" && xform != "" {
+				continue
+			}
+			if _, ok := geom[a.Name]; ok {
 				continue
 			}
 			if clipRef != "" && a.Name == "clip-path" {
@@ -144,6 +150,18 @@ func svgMarkupStyled(t *Tree, id NodeID, styler func(NodeID) (string, string), c
 			}
 			b.WriteByte('"')
 		}
+		if len(geom) > 0 {
+			names := make([]string, 0, len(geom))
+			for name := range geom {
+				names = append(names, name)
+			}
+			slices.Sort(names)
+			for _, name := range names {
+				b.WriteString(" " + name + `="`)
+				svgEscape(&b, geom[name], true)
+				b.WriteByte('"')
+			}
+		}
 		if clipRef != "" {
 			b.WriteString(` clip-path="`)
 			svgEscape(&b, clipRef, true)
@@ -170,6 +188,45 @@ func svgMarkupStyled(t *Tree, id NodeID, styler func(NodeID) (string, string), c
 		kids = kids[:0]
 	}
 	return b.String(), true
+}
+
+// svgGeomPrefix marks a geometry declaration in the styler's output.
+const svgGeomPrefix = "geom-"
+
+// svgGeometryProps lists the geometry properties that apply to a shape (SVG 2
+// section 4.2).
+func svgGeometryProps(tag string) []string {
+	switch tag {
+	case "rect":
+		return []string{"x", "y", "width", "height", "rx", "ry"}
+	case "circle":
+		return []string{"cx", "cy", "r"}
+	case "ellipse":
+		return []string{"cx", "cy", "rx", "ry"}
+	case "image", "foreignobject":
+		return []string{"x", "y", "width", "height"}
+	}
+	return nil
+}
+
+// splitSVGGeometry separates the geometry declarations the styler marked from
+// the rest of its style text.
+func splitSVGGeometry(extra string) (style string, geom map[string]string) {
+	if !strings.Contains(extra, svgGeomPrefix) {
+		return extra, nil
+	}
+	var rest []string
+	for _, d := range strings.Split(extra, ";") {
+		if name, v, ok := strings.Cut(d, ":"); ok && strings.HasPrefix(name, svgGeomPrefix) {
+			if geom == nil {
+				geom = map[string]string{}
+			}
+			geom[name[len(svgGeomPrefix):]] = v
+			continue
+		}
+		rest = append(rest, d)
+	}
+	return strings.Join(rest, ";"), geom
 }
 
 func svgTagName(tag string) string {
@@ -576,11 +633,42 @@ func svgShapePathIn(t *Tree, n NodeID, vw, vh float64) string {
 var svgInherited = []string{"fill", "fill-opacity", "fill-rule", "stroke", "stroke-width", "stroke-opacity", "stroke-linecap",
 	"stroke-linejoin", "stroke-miterlimit", "stroke-dasharray", "stroke-dashoffset", "clip-rule", "visibility"}
 
+// svgFontProps are the font properties handed on to the text of an svg.
+var svgFontProps = []string{"font-family", "font-size", "font-weight", "font-style"}
+
 var svgOwn = [][2]string{{"opacity", "1"}, {"stop-color", "black"}, {"stop-opacity", "1"}}
 
 // svgCascade returns the declarations the cascade gave an element inside an
 // inline svg that differ from what it would get without the style sheets.
 func (p *Page) svgCascade(id NodeID) (string, string) {
+	style, xf := p.svgCascadeBase(id)
+	n := &p.tree.nodes[id]
+	if n.domIndex < 0 || int(n.domIndex) >= len(p.csOf) || p.csOf[n.domIndex] == nil {
+		return style, xf
+	}
+	mot := p.svgMotionMatrix(id, p.csOf[n.domIndex])
+	if mot == "" {
+		return style, xf
+	}
+	// The offset transform comes before the transform property (CSS Motion
+	// Path 1 section 2: it sits between the individual transforms and
+	// transform).
+	if xf == "" {
+		if v, ok := p.tree.Attr(id, "transform"); ok && validTransformAttr(v) {
+			xf = v
+		}
+	}
+	if src, ok := p.csOf[n.domIndex].Source("transform-origin"); !ok || src.Initial || src.Inherited {
+		// The matrix assumes the SVG default, the corner of the reference box.
+		if style != "" {
+			style += ";"
+		}
+		style += "transform-origin:0 0"
+	}
+	return style, mot + " " + xf
+}
+
+func (p *Page) svgCascadeBase(id NodeID) (string, string) {
 	t := p.tree
 	n := &t.nodes[id]
 	if n.domIndex < 0 || int(n.domIndex) >= len(p.csOf) {
@@ -591,7 +679,10 @@ func (p *Page) svgCascade(id NodeID) (string, string) {
 		return "", ""
 	}
 	var par *onehtml.ComputedStyle
-	if n.parent != NoNode {
+	// The outermost svg inherits from the HTML around it, which the markup
+	// handed on does not carry: compare it with the initial values, so what
+	// it inherits is written on it.
+	if n.parent != NoNode && !svgOutermost(t, id) {
 		if pi := t.nodes[n.parent].domIndex; pi >= 0 && int(pi) < len(p.csOf) {
 			par = p.csOf[pi]
 		}
@@ -616,6 +707,22 @@ func (p *Page) svgCascade(id NodeID) (string, string) {
 		if par == nil && (v == "black" && name == "fill" || v == "none" && name == "stroke") {
 			continue
 		}
+		add(name, p.svgResolveMath(cs, v))
+	}
+	for _, name := range svgFontProps {
+		v := trimSpace(cs.Get(name))
+		if v == "" {
+			continue
+		}
+		if par == nil {
+			// Only what a rule gave the HTML around the svg: the initial
+			// font is the renderer's own.
+			if src, ok := cs.Source(name); !ok || src.Initial {
+				continue
+			}
+		} else if par.Get(name) == v {
+			continue
+		}
 		add(name, v)
 	}
 	for _, o := range svgOwn {
@@ -625,6 +732,27 @@ func (p *Page) svgCascade(id NodeID) (string, string) {
 	}
 	if d := cs.Get("display"); d == "none" || d == "contents" {
 		add("display", d)
+	}
+	var uc *unitCtx
+	for _, a := range n.attrs {
+		if !svgLengthAttr(a.Name) || !svgHasRelativeUnit(a.Value) {
+			continue
+		}
+		if uc == nil {
+			uc = p.svgUnitCtx(id, cs)
+		}
+		if px := pxify(a.Value, *uc, false); px != a.Value {
+			add(svgGeomPrefix+a.Name, px)
+		}
+	}
+	for _, name := range svgGeometryProps(n.tag) {
+		// Geometry properties (SVG 2 section 4.2) set by a rule stand for the
+		// attribute of the same name; svgMarkupStyled writes them as such.
+		if src, ok := cs.Source(name); ok && (src.Kind == onehtml.SourceSheet || src.Kind == onehtml.SourceInline) {
+			if v := trimSpace(cs.Get(name)); v != "" && v != "auto" && v != "none" {
+				add(svgGeomPrefix+name, v)
+			}
+		}
 	}
 	xf := trimSpace(cs.Get("transform"))
 	for _, a := range n.attrs {
@@ -970,4 +1098,119 @@ func (q *painter) withExternalClipDefs(markup string) string {
 		return markup
 	}
 	return markup[:end+1] + "<defs>" + add.String() + "</defs>" + markup[end+1:]
+}
+
+// svgOutermost reports whether the svg element id has no svg element above
+// it.
+func svgOutermost(t *Tree, id NodeID) bool {
+	if t.nodes[id].tag != "svg" {
+		return false
+	}
+	for a, d := t.nodes[id].parent, 0; a != NoNode && d < 1<<12; a, d = t.nodes[a].parent, d+1 {
+		if t.nodes[a].tag == "svg" {
+			return false
+		}
+	}
+	return true
+}
+
+// svgResolveMath turns the math functions in a stroke length or length list
+// into px, as the cascade leaves them unresolved and the markup handed on
+// knows only plain lengths (CSS Values 4 section 10).
+func (p *Page) svgResolveMath(cs *onehtml.ComputedStyle, v string) string {
+	if !strings.Contains(v, "(") || !strings.Contains(v, "calc(") && !strings.Contains(v, "min(") && !strings.Contains(v, "max(") && !strings.Contains(v, "clamp(") {
+		return v
+	}
+	fs := 16.0
+	if l, ok := ParseLength(trimSpace(cs.Get("font-size"))); ok && l.Kind == LengthPx {
+		fs = l.Px
+	}
+	u := unitCtx{fs: fs, rootFs: 16, vw: p.opts.Width, vh: p.opts.Height}
+	parts := paintSplit(v, ',')
+	for i, part := range parts {
+		ws := fieldsTop(part)
+		for k, w := range ws {
+			if m, ok := evalMath(w, u); ok && m.dim == dimLength {
+				ws[k] = strconv.FormatFloat(m.v, 'g', -1, 64) + "px"
+			}
+		}
+		parts[i] = strings.Join(ws, " ")
+	}
+	return strings.Join(parts, ",")
+}
+
+// svgLengthAttr reports whether an SVG attribute is a length or a list of
+// them that may use units the markup handed on cannot resolve.
+func svgLengthAttr(name string) bool {
+	switch name {
+	case "x", "y", "x1", "y1", "x2", "y2", "cx", "cy", "r", "rx", "ry", "width", "height", "dx", "dy", "fx", "fy":
+		return true
+	}
+	return false
+}
+
+// svgHasRelativeUnit reports whether v has a length in a font-relative or
+// viewport-relative unit.
+func svgHasRelativeUnit(v string) bool {
+	for i := 1; i < len(v); i++ {
+		if v[i-1] < '0' || v[i-1] > '9' && v[i-1] != '.' || !isAlpha(v[i]) {
+			continue
+		}
+		j := i
+		for j < len(v) && isAlpha(v[j]) {
+			j++
+		}
+		switch asciiLower(v[i:j]) {
+		case "em", "ex", "cap", "ch", "ic", "lh", "rem", "rex", "rcap", "rch", "ric", "rlh",
+			"vw", "vh", "vmin", "vmax", "vi", "vb":
+			return true
+		}
+		i = j
+	}
+	return false
+}
+
+// svgUnitCtx is the context font-relative and viewport units of an SVG
+// element's attributes resolve in: the element's own font and the root's.
+func (p *Page) svgUnitCtx(id NodeID, cs *onehtml.ComputedStyle) *unitCtx {
+	t := p.tree
+	fs := 16.0
+	if l, ok := ParseLength(trimSpace(cs.Get("font-size"))); ok && l.Kind == LengthPx {
+		fs = l.Px
+	}
+	rootFs := 16.0
+	if r := t.root; r != NoNode {
+		if di := t.nodes[r].domIndex; di >= 0 && int(di) < len(p.csOf) && p.csOf[di] != nil {
+			if l, ok := ParseLength(trimSpace(p.csOf[di].Get("font-size"))); ok && l.Kind == LengthPx {
+				rootFs = l.Px
+			}
+		}
+	}
+	u := &unitCtx{fs: fs, rootFs: rootFs, vw: p.opts.Width, vh: p.opts.Height}
+	var st *Style
+	for a, d := id, 0; a != NoNode && d < 1<<12; a, d = t.nodes[a].parent, d+1 {
+		if t.nodes[a].style != nil {
+			c := *t.nodes[a].style
+			st = &c
+			break
+		}
+	}
+	if st != nil && p.fonts != nil {
+		// The style's lengths are zoomed and the unit context is not: scale
+		// the line height with the font size the cascade gave.
+		if st.FontSize > 0 {
+			st.LineHeight *= fs / st.FontSize
+		}
+		st.FontSize = fs
+		fillFontUnits(u, p.fonts, st, false)
+		if r := t.root; r != NoNode && t.nodes[r].style != nil {
+			rs := *t.nodes[r].style
+			if rs.FontSize > 0 {
+				rs.LineHeight *= rootFs / rs.FontSize
+			}
+			rs.FontSize = rootFs
+			fillFontUnits(u, p.fonts, &rs, true)
+		}
+	}
+	return u
 }
