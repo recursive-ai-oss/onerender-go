@@ -65,7 +65,10 @@ func (g *bgeo) inset(f float64) (onerender.Rect, onerender.Radii, bool) {
 		sub(g.ra[4], g.w[1]), sub(g.ra[5], g.w[2]),
 		sub(g.ra[6], g.w[3]), sub(g.ra[7], g.w[2]),
 	}
-	return r, ra, true
+	// Radii that no longer fit the inset box are scaled down together, as for
+	// any rounded rectangle (CSS Backgrounds 3 section 5.5); otherwise the
+	// inner edge of a thick border runs outside its own box.
+	return r, ra.Limit(r.W, r.H), true
 }
 
 func (g *bgeo) shape(f float64) (oneimage.Path, bool) {

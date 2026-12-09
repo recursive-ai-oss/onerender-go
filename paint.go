@@ -139,11 +139,14 @@ type painter struct {
 	dpr            float64
 	tags           bool
 	seen           []bool
-	seq            []uint16
-	order          int
-	depth          int
-	open           []openScope
-	floor          int
+	// inlineClipRef holds the clip-path reference box of the first fragment
+	// of each inline box that has been cut so far, see pushClipShape.
+	inlineClipRef map[NodeID]Rect
+	seq           []uint16
+	order         int
+	depth         int
+	open          []openScope
+	floor         int
 	// base is the scope chain open at the floor: scopes of the enclosing
 	// contexts, already pushed outside any transform or group this context
 	// opened, so ops inside never push them again.

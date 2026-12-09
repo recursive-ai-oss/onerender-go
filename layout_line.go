@@ -517,7 +517,9 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		if !e.ok {
 			continue
 		}
-		wide := w[k] > 0
+		// A box edge whose negative margin eats all of its advance still has
+		// extent: its border and padding reach back over what came before.
+		wide := w[k] > 0 || e.x1 > e.x0+1e-9
 		n := 0
 		for idx := e.item; idx >= 0 && n < maxInlineNest; idx = pa.items[idx].parent {
 			n++
