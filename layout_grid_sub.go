@@ -48,6 +48,10 @@ type subLink struct {
 	parent *gridRun
 	q      int
 	relRev bool
+	// noNames is set for a subgrid that a grid lanes container places by
+	// itself along its grid axis: it takes no line names from the container
+	// (CSS Grid 3 section 6.5, subgrids in grid lanes).
+	noNames bool
 	// rev is set when the subgrid's lines run against the root's: its start
 	// edge is where the root's tracks end (CSS Grid 2 section 9, a subgrid in
 	// the opposite writing direction).
@@ -293,7 +297,7 @@ func (g *gridRun) setupSubs() {
 					m0, m1 = m1, m0
 				}
 				local := axisForward(g.st.WritingMode, g.st.Direction, pa) != axisForward(it.st.WritingMode, it.st.Direction, sa)
-				ln := &subLink{root: g.rootOf(pa), ra: g.rootAxOf(pa), pa: pa, span: it.span[pa], rev: g.reversed(pa) != local, mbp0: m0, mbp1: m1, parent: g, q: it.pos[pa] - g.ax[pa].offset, relRev: local}
+				ln := &subLink{root: g.rootOf(pa), ra: g.rootAxOf(pa), pa: pa, span: it.span[pa], rev: g.reversed(pa) != local, mbp0: m0, mbp1: m1, parent: g, q: it.pos[pa] - g.ax[pa].offset, relRev: local, noNames: g.lanes != nil && g.lanes.a == pa && !it.def[pa]}
 				if rs, re, skip, ok := g.rootSpan(pa, it.pos[pa], it.span[pa]); ok {
 					ln.off, ln.valid = rs, re-rs
 					// Against its parent the subgrid's first tracks are the ones
@@ -808,7 +812,7 @@ func (g *gridRun) inheritNames(a int) {
 		return
 	}
 	l := g.link[a]
-	if l == nil || l.parent == nil {
+	if l == nil || l.parent == nil || l.noNames {
 		return
 	}
 	for n, lines := range l.parent.ax[l.pa].names {

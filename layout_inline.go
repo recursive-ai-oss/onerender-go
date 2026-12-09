@@ -860,10 +860,12 @@ func (c *layoutCtx) layoutAtomic(b *Box, it *item, in inlineIn) {
 	// centred on the central baseline too (CSS Writing Modes 4 section 4.1;
 	// observed in browsers for images).
 	// An atomic inline with no text anywhere in it has no baseline of its own
-	// to offer: in a vertical-rl line it is centred on the central baseline
+	// to offer: in a vertical-rl line, or a vertical-lr one with a strut of
+	// some height (a zero line height hangs it from the left edge above), it is centred on the central baseline
 	// (CSS Writing Modes 4 section 4.1; observed in browsers), a flex
 	// container of empty items included.
-	emptyBlock := b.Kind != BoxReplaced && cc2 == nil && c.frame == WritingModeVerticalRl && st.TextOrientation != TextOrientationSideways && !holdsText(b)
+	vlrStrut := c.frame == WritingModeVerticalLr && (st.LineHeightNormal || st.LineHeight != 0)
+	emptyBlock := b.Kind != BoxReplaced && cc2 == nil && (c.frame == WritingModeVerticalRl || vlrStrut) && st.TextOrientation != TextOrientationSideways && !holdsText(b)
 	it.central = synth && mixed && (cc2 != nil || b.Kind == BoxReplaced) || emptyBlock
 	it.ownCentral = !synth && mixed && b.Kind != BoxReplaced && !emptyBlock
 }
