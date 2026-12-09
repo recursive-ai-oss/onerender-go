@@ -30,3 +30,14 @@ func TestLanesInLanesKeepsStacking(t *testing.T) {
 		`<div id=i style="grid-column:2"></div></div></div>`, 800)
 	wantRect(t, p, "i", 0, 0, 100, 0)
 }
+
+// A template longhand that does not parse is dropped, so the subgrid that the
+// grid shorthand declared still applies: the item sits in the first track
+// of the parent it shares, not in a track of its own.
+func TestInvalidTemplateLonghandKeepsGridShorthand(t *testing.T) {
+	p := gridPage(t, `<style>.s{display:grid;grid:auto / subgrid;grid-column:1 / span 2}</style>`+
+		`<div style="display:grid;grid-template-columns:30px 30px 30px">`+
+		`<div id=s class=s style="grid-template-columns:subgrid [a][a] 30px"><div id=i style="line-height:18px">x</div></div></div>`, 800)
+	wantRect(t, p, "s", 0, 0, 60, 18)
+	wantRect(t, p, "i", 0, 0, 30, 18)
+}
