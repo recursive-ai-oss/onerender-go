@@ -1,5 +1,7 @@
 package onerender
 
+import "math"
+
 // markerStyle derives the style a list item's marker box lays out with
 // (CSS Lists 3 section 3). outside says whether the box sits outside the
 // item's content box; ok is false when the marker is an ordinary inline
@@ -54,7 +56,7 @@ func (p *Page) markerStyle(item *Box, mn *node) (ms *Style, outside, ok bool) {
 	if symbol {
 		// As observed in browsers, a symbol marker is a box one ascent plus
 		// eight px wide; the shape is drawn inside it.
-		w := p.fonts.resolve(ist).metrics(ist.FontSize).ascent + 8
+		w := p.fonts.resolve(ms).metrics(ms.FontSize).ascent + 8
 		ms.Width, ms.Height = PxLength(w), PxLength(0)
 		ms.BoxSizing = BoxSizingContent
 		if !outside {
@@ -75,11 +77,9 @@ func (p *Page) markerStyle(item *Box, mn *node) (ms *Style, outside, ok bool) {
 	return ms, false, true
 }
 
-// layoutOutsideMarker lays out the outside marker of a list item and places
-// it just before the start edge of the item's content, its baseline on the
-// first line's baseline (CSS Lists 3 section 3.1.1: list-style-position
-// outside). x0 and baseY are in the item's formatting context coordinates.
-func (c *layoutCtx) layoutOutsideMarker(item *Box, contentX, contentW, indent, top, baseY float64, haveBase bool) *Fragment {
+// layoutMarkerBox lays out the box of an outside marker, apart from its
+// position; nil when the item has none to show.
+func (c *layoutCtx) layoutMarkerBox(item *Box) *Fragment {
 	m := item.marker
 	if m == nil || m.Style.Display == DisplayNone {
 		return nil
@@ -92,7 +92,15 @@ func (c *layoutCtx) layoutOutsideMarker(item *Box, contentX, contentW, indent, t
 	out := c.layoutBlock(m, flowIn{bfc: mb, cbW: 1e6, cbH: 0, shrink: true, dir: item.Style.Direction})
 	c.p.fpool.putBFC(mb)
 	c.fq = fq
-	f := out.frag
+	return out.frag
+}
+
+// placeOutsideMarker puts a laid out marker box before the start edge of the
+// item's content.
+func (c *layoutCtx) placeOutsideMarker(item *Box, f *Fragment, contentX, contentW, indent, top, baseY float64, haveBase bool) *Fragment {
+	if f == nil {
+		return nil
+	}
 	if item.Style.Direction == DirectionRTL {
 		f.absX = contentX + contentW - indent
 	} else {
@@ -131,14 +139,27 @@ func markerWraps(s *Style) bool {
 	return s.LineBreakAnywhere || s.WordBreak != WordBreakNormal || s.OverflowWrap != OverflowWrapNormal || s.Hyphens != HyphensManual
 }
 
-// markerLineExtent returns the ascent and descent, with leading, of the outside
-// marker of a list item whose first line holds it: its own font and line
-// height make the line taller when they are larger than the item's.
-func (c *layoutCtx) markerLineExtent(item *Box) (a, d float64) {
+// markerLineExtent returns the ascent and descent, with leading, of the marker
+// of a list item whose first line holds it: its own font, line height and
+// content make the line taller when they are larger than the item's. mf is the
+// laid out box of an outside marker, nil for an inside one.
+func (c *layoutCtx) markerLineExtent(item *Box, mf *Fragment) (a, d float64) {
 	m := item.marker
+	if m == nil && len(item.Children) > 0 {
+		// An inside marker is the first inline box of the item.
+		if k := item.Children[0]; k.Node != NoNode && c.p.tree.nodes[k.Node].pseudo == PseudoMarker {
+			m = k
+		}
+	}
 	if m == nil || m.Style.Display == DisplayNone {
 		return 0, 0
 	}
 	fm := c.metricsFor(m.Style)
-	return leadingAD(fm, lineHeightOf(m.Style, fm))
+	a, d = leadingAD(fm, lineHeightOf(m.Style, fm))
+	if mf != nil && mf.hasBase {
+		// A marker that holds more than text, an image, reaches as far as it
+		// does from its baseline.
+		a, d = math.Max(a, mf.baseline), math.Max(d, mf.H-mf.baseline)
+	}
+	return a, d
 }

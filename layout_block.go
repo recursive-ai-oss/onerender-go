@@ -557,6 +557,10 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 			}
 		}
 	}
+	// The laid out box of an outside marker, made once when the first line or
+	// the marker itself needs it.
+	var mkBox *Fragment
+	mkDone := false
 	if bfcRoot {
 		cbfc = c.p.fpool.getBFC()
 		originX, originY = -(e.bl + e.pl), -(e.bt + e.pt)
@@ -754,7 +758,10 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 		} else {
 			top = cursor + strut.sum()
 		}
-		mkA, mkD := c.markerLineExtent(b)
+		if !mkDone {
+			mkDone, mkBox = true, c.layoutMarkerBox(b)
+		}
+		mkA, mkD := c.markerLineExtent(b, mkBox)
 		absorb := 0.0
 		if wasUnknown && e.bt+e.pt == 0 {
 			absorb = strut.sum()
@@ -1330,7 +1337,10 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 		// The line's baseline is placed as in a line with text: the upper
 		// half of the leading is rounded down.
 		base, below := leadingAD(m, lh)
-		if mkA, mkD := c.markerLineExtent(b); mkA > 0 || mkD > 0 {
+		if !mkDone {
+			mkDone, mkBox = true, c.layoutMarkerBox(b)
+		}
+		if mkA, mkD := c.markerLineExtent(b, mkBox); mkA > 0 || mkD > 0 {
 			base, below = math.Max(base, mkA), math.Max(below, mkD)
 			lh = base + below
 		}
@@ -1362,7 +1372,10 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 				mx, mw = l, r-l
 			}
 		}
-		if mf := c.layoutOutsideMarker(b, mx, mw, indent, cy, originY+firstBase, haveBase); mf != nil {
+		if !mkDone {
+			mkDone, mkBox = true, c.layoutMarkerBox(b)
+		}
+		if mf := c.placeOutsideMarker(b, mkBox, mx, mw, indent, cy, originY+firstBase, haveBase); mf != nil {
 			c.p.fpool.addKidFirst(boxFrag, mf)
 		}
 	}
