@@ -765,7 +765,7 @@ func (q *painter) paintLayer(node NodeID, st *Style, g *boxGeom, ly *BgLayer, id
 	} else if ly.Clip == AreaBorder {
 		clipR, clipRad = q.bleedAvoid(st, g, clipR, clipRad)
 	}
-	if ly.AttachFixed {
+	if ly.AttachFixed && (q.xform == 0 || canvas) {
 		orgR = Rect{0, 0, q.vpW, q.vpH}
 	} else if ly.AttachLocal && g.hasLoc && !canvas {
 		orgR = g.loc
