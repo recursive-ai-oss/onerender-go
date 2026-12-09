@@ -1173,9 +1173,10 @@ func (c *layoutCtx) pageRows(fr *Fragmenter, n int, top, balanced float64, cols 
 // without rows and cols their number; ok is false when they fit the first
 // room as one row.
 func (c *layoutCtx) fragRows(fr *Fragmenter, n int, room, rest, total float64, fillAuto bool, balanced float64, cols int, mayPush bool) (cuts []Cut, heights []float64, ok bool) {
-	if cols <= n && balanced <= room+fragEps && !(fillAuto && fr.length > room+fragEps) {
-		// Filled in order, content longer than the room runs into the next
-		// column even when balancing would have fitted it in the first row.
+	if cols <= n && balanced <= room+fragEps && !(fillAuto && math.IsInf(total, 1) && fr.length > room+fragEps) {
+		// Filled in order, content of a container with no height of its own
+		// that is longer than the room runs into the next column even when
+		// balancing would have fitted it in the first row.
 		return nil, nil, false
 	}
 	start, consumed := 0.0, 0.0
