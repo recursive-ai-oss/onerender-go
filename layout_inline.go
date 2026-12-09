@@ -288,6 +288,19 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 		}
 		return openItems[len(openItems)-1]
 	}
+	if overlay != nil && (overlay.VerticalAlign.Kind != VerticalAlignBaseline || overlay.VerticalAlign.Length.Px != 0 || overlay.VerticalAlign.Length.Pct != 0) {
+		// ::first-line acts as an inline box around the first line's content
+		// (CSS Pseudo-Elements 4 section 3.1), so its vertical-align moves
+		// everything on that line together. The box has no edges of its own.
+		vs := *pa.blockSt
+		vs.Display, vs.Float, vs.Position = DisplayInline, FloatNone, PositionStatic
+		vs.Margin, vs.Padding, vs.BorderWidth = [4]Length{}, [4]Length{}, [4]float64{}
+		vs.VerticalAlign = overlay.VerticalAlign
+		vs.Paint, vs.BackgroundColor = PaintStyle{}, Color{}
+		vb := &Box{Kind: BoxInline, Style: &vs, Node: NoNode, firstWrap: true}
+		pa.items = append(pa.items, item{kind: itOpen, box: vb, st: &vs, parent: -1})
+		openItems = append(openItems, len(pa.items)-1)
+	}
 	if b.Style.Bidi == UnicodeBidiPlaintext {
 		pa.dir = DirectionLTR
 	}

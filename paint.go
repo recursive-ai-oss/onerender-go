@@ -1082,7 +1082,16 @@ func (q *painter) clipScope(parent *scopeNode, f *Fragment, x, y float64) *scope
 	if f.Continued && f.capB == 0 {
 		bw[be] = 0
 	}
-	r := Rect{x + bw[EdgeLeft], y + bw[EdgeTop], f.W - bw[EdgeLeft] - bw[EdgeRight], f.H - bw[EdgeTop] - bw[EdgeBottom]}
+	top, height := y, f.H
+	if (f.capT != 0 || f.capB != 0) && st.Contain&ContainPaint == 0 {
+		// A table's overflow clips at the edge of the table box that holds
+		// the grid, not the wrapper that also holds the captions (observed
+		// in browsers; CSS Tables 3 section 3). Paint containment clips the
+		// whole principal box, captions included (CSS Containment 2
+		// section 3.4).
+		top, height = y+f.capT, math.Max(0, f.H-f.capT-f.capB)
+	}
+	r := Rect{x + bw[EdgeLeft], top + bw[EdgeTop], f.W - bw[EdgeLeft] - bw[EdgeRight], height - bw[EdgeTop] - bw[EdgeBottom]}
 	if f.scr != nil {
 		if f.clipX {
 			r.X, r.W = x+f.scr.cx, f.scr.cw

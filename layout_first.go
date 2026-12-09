@@ -39,6 +39,13 @@ func firstLetterLen(b []byte, lang string) int {
 		return 0
 	}
 	i += n
+	if isRegionalIndicator(r) && i < len(b) {
+		// Two regional indicators make one flag, a single typographic
+		// letter unit (Unicode UAX #29 rule GB12).
+		if r2, n2 := utf8.DecodeRune(b[i:]); isRegionalIndicator(r2) {
+			i += n2
+		}
+	}
 	i += letterTail(b[i:])
 	if isDigraphStart(lang, r) && i < len(b) {
 		// The Dutch "ij" counts as one letter when both halves have the same
@@ -322,3 +329,7 @@ func (c *layoutCtx) isFormControl(b *Box) bool {
 	}
 	return false
 }
+
+// isRegionalIndicator reports whether r is one of the regional indicator
+// symbols that pair up into flags.
+func isRegionalIndicator(r rune) bool { return r >= 0x1F1E6 && r <= 0x1F1FF }

@@ -75,9 +75,9 @@ func (p *Page) loadDocument(doc *onehtml.Document, opts ...onehtml.StyleOption) 
 	if p.opts.BaseURL != "" {
 		p.styleOpts = append(p.styleOpts, onehtml.WithBaseURL(p.opts.BaseURL))
 	}
-	if p.opts.Resources != nil {
-		p.styleOpts = append(p.styleOpts, onehtml.WithStylesheetResolver(p.fetch))
-	}
+	// Linked and imported style sheets come through fetch, which decodes
+	// data: addresses itself and asks the host for the rest.
+	p.styleOpts = append(p.styleOpts, onehtml.WithStylesheetResolver(p.fetch))
 	if css := registeredInitials(doc); css != "" {
 		p.styleOpts = append(p.styleOpts, onehtml.WithUserStylesheet(css))
 		p.userFrom++
