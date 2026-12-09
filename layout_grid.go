@@ -444,6 +444,21 @@ func (g *gridRun) layoutItem(it *gItem, aw, ah float64, ahDef, final bool) block
 			defer func() { it.box.phys = ph }()
 		}
 	}
+	if it.cpad != 0 {
+		// Content aligned by a baseline gets the shim as padding on the side
+		// the baseline lies towards.
+		cp := *it.box.Style
+		e0 := g.edgesFor(it, aw)
+		if it.cbase == 2 {
+			cp.Padding[EdgeBottom] = PxLength(e0.pb + it.cpad)
+		} else {
+			cp.Padding[EdgeTop] = PxLength(e0.pt + it.cpad)
+		}
+		orig, ost := it.box.Style, it.st
+		it.box.Style, it.st = &cp, &cp
+		st = &cp
+		defer func() { it.box.Style, it.st = orig, ost }()
+	}
 	e := g.edgesFor(it, aw)
 	if d := g.subData(it); d != nil {
 		if g.c.sub == nil {
@@ -695,6 +710,9 @@ func (g *gridRun) sizeRows(in gridIn) float64 {
 }
 
 func (g *gridRun) rowContribsAll() {
+	for _, it := range g.items {
+		it.cpad = 0
+	}
 	if g.lanes != nil {
 		for _, it := range g.items {
 			if it.sub != nil && it.subAx[gRow] {
@@ -725,33 +743,73 @@ func (g *gridRun) rowContribsAll() {
 // start (first baseline) or end (last baseline) side so their baselines line
 // up.
 func (g *gridRun) applyShims() {
-	first := map[int][]*gItem{}
-	last := map[int][]*gItem{}
+	type ent struct {
+		it *gItem
+		g  *gridRun // the run the item belongs to: a subgrid's items count in their parent's groups
+	}
+	first := map[int][]ent{}
+	last := map[int][]ent{}
 	var order []int
-	for _, it := range g.items {
-		it.shim, it.shimEnd = 0, false
-		if g.lanes != nil && !it.def[gRow] {
-			continue
-		}
-		al := g.itemAlign(it, gRow)
-		e := g.edgesFor(it, g.areaSize(it, gCol))
-		if e.mtAuto || e.mbAuto {
-			continue
-		}
-		switch al.Kind {
-		case AlignBaseline:
-			k := it.pos[gRow]
-			if _, ok := first[k]; !ok {
-				order = append(order, k)
+	var subItems []*gItem
+	// Only the grid that owns its rows, not a subgrid,
+	// groups the baselines of the items of its subgrids with its own.
+	owns := g.fixed[gRow] == nil && g.link[gRow] == nil
+	var add func(o *gridRun, base, depth int)
+	add = func(o *gridRun, base, depth int) {
+		for _, it := range o.items {
+			if o == g {
+				// A subgrid's items keep what its own groups gave them.
+				it.shim, it.shimEnd = 0, false
 			}
-			first[k] = append(first[k], it)
-		case AlignLastBaseline:
-			k := it.pos[gRow] + it.span[gRow] - 1
-			last[k] = append(last[k], it)
+			if it.sub != nil && it.subAx[gRow] && !it.orth && depth < maxSubgridNest && owns && it.sub.lanes == nil {
+				add(it.sub, base+it.pos[gRow]-it.sub.ax[gRow].offset, depth+1)
+				// The subgrid's items stand for it.
+				continue
+			}
+			if o.lanes != nil && !it.def[gRow] {
+				continue
+			}
+			pos := it.pos[gRow]
+			if o != g {
+				subItems = append(subItems, it)
+				pos = base + it.pos[gRow] - o.ax[gRow].offset
+			}
+			al := o.itemAlign(it, gRow)
+			e := o.edgesFor(it, o.areaSize(it, gCol))
+			if e.mtAuto || e.mbAuto {
+				continue
+			}
+			it.cbase = 0
+			kind := al.Kind
+			if kind != AlignBaseline && kind != AlignLastBaseline && !o.c.isIsland(it.box) && it.sub == nil && o.lanes == nil {
+				// A block container whose own content is aligned by a baseline
+				// shares the baselines of its row, moving its content and not
+				// its box (CSS Box Alignment 3 section 9.1).
+				switch ac := it.st.Flex.AlignContent.Kind; ac {
+				case AlignBaseline, AlignLastBaseline:
+					kind = ac
+					it.cbase = 1
+					if ac == AlignLastBaseline {
+						it.cbase = 2
+					}
+				}
+			}
+			switch kind {
+			case AlignBaseline:
+				if _, ok := first[pos]; !ok {
+					order = append(order, pos)
+				}
+				first[pos] = append(first[pos], ent{it, o})
+			case AlignLastBaseline:
+				k := pos + it.span[gRow] - 1
+				last[k] = append(last[k], ent{it, o})
+			}
 		}
 	}
-	asc := func(it *gItem, lastB, endRule bool) (a, d float64) {
-		e := g.edgesFor(it, g.areaSize(it, gCol))
+	add(g, 0, 0)
+	asc := func(en ent, lastB, endRule bool) (a, d float64) {
+		it := en.it
+		e := en.g.edgesFor(it, en.g.areaSize(it, gCol))
 		f := it.frag
 		if f == nil {
 			return 0, 0
@@ -769,9 +827,14 @@ func (g *gridRun) applyShims() {
 		} else if f.hasBase {
 			base = f.lastBase
 		}
-		return e.mt + base, h - e.mt - base
+		// A shim a subgrid already gave the item moves its baseline.
+		sh := it.shim
+		if lastB {
+			return e.mt + base + sh, h - e.mt - base + sh
+		}
+		return e.mt + base + sh, h - e.mt - base
 	}
-	shim := func(grp []*gItem, lastB bool) {
+	shim := func(grp []ent, lastB bool) {
 		if len(grp) < 2 {
 			return
 		}
@@ -779,30 +842,36 @@ func (g *gridRun) applyShims() {
 		// the grid's own mode; among themselves they stay at their start.
 		endRule := false
 		if !lastB && g.st.WritingMode.Vertical() && !g.st.WritingMode.blocksLeftward() {
-			for _, it := range grp {
-				if !g.c.isIsland(it.box) {
+			for _, en := range grp {
+				if !g.c.isIsland(en.it.box) {
 					endRule = true
 				}
 			}
 		}
 		m := 0.0
-		for _, it := range grp {
-			a, d := asc(it, lastB, endRule)
+		for _, en := range grp {
+			a, d := asc(en, lastB, endRule)
 			if lastB {
 				a = d
 			}
 			m = math.Max(m, a)
 		}
-		for _, it := range grp {
-			a, d := asc(it, lastB, endRule)
+		for _, en := range grp {
+			it := en.it
+			a, d := asc(en, lastB, endRule)
 			if lastB {
 				a = d
 			}
-			it.shim = m - a
-			it.shimEnd = endRule && g.c.isIsland(it.box)
-			it.minC[gRow] += it.shim
-			it.minContent[gRow] += it.shim
-			it.maxContent[gRow] += it.shim
+			sh := m - a
+			if it.cbase != 0 {
+				it.cpad = sh
+			} else {
+				it.shim += sh
+				it.shimEnd = endRule && g.c.isIsland(it.box)
+			}
+			it.minC[gRow] += sh
+			it.minContent[gRow] += sh
+			it.maxContent[gRow] += sh
 		}
 	}
 	for _, k := range order {
@@ -812,6 +881,16 @@ func (g *gridRun) applyShims() {
 		if grp, ok := last[k]; ok {
 			shim(grp, true)
 		}
+	}
+	for _, it := range subItems {
+		if it.shim == 0 {
+			delete(g.c.subShim, it.box)
+			continue
+		}
+		if g.c.subShim == nil {
+			g.c.subShim = map[*Box]float64{}
+		}
+		g.c.subShim[it.box] = it.shim
 	}
 }
 
@@ -1041,12 +1120,12 @@ func (g *gridRun) placeItem(it *gItem) {
 	default:
 		switch alY.Kind {
 		case AlignBaseline:
-			py = y + e0.mt + it.shim
+			py = y + e0.mt + g.shimOf(it)
 			if it.shimEnd {
 				py = y + it.shim
 			}
 		case AlignLastBaseline:
-			py = y + ah - f.H - e0.mb - it.shim
+			py = y + ah - f.H - e0.mb - g.shimOf(it)
 		default:
 			py = y + e0.mt + alignShift(alY, free, false, false, false)
 		}
@@ -1751,4 +1830,16 @@ func (g *gridRun) fixedTracks(it *gItem, a int) bool {
 		}
 	}
 	return true
+}
+
+// shimOf returns the baseline shim of an item: that its own run worked out,
+// or, for an item of a subgrid sharing its parent's rows, the one the parent
+// gave it (the subgrid's items share baseline groups with the parent's).
+func (g *gridRun) shimOf(it *gItem) float64 {
+	if g.fixed[gRow] != nil {
+		if v, ok := g.c.subShim[it.box]; ok {
+			return v
+		}
+	}
+	return it.shim
 }
