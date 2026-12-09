@@ -181,6 +181,9 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 	saved, savedOK := c.lastLine, c.hasLastLine
 	c.hasLastLine = false
 	out := c.layoutBlockBox0(b, in)
+	if b.stepped() {
+		out = c.applyBlockStep(b, in, out)
+	}
 	if out.frag != nil && b.Style.Contain&ContainLayout != 0 {
 		// A layout containment box has no baseline: the parent synthesizes
 		// one from its border box (CSS Containment 2 section 3.3).
@@ -2759,7 +2762,8 @@ func rubyReach(f *Fragment) {
 }
 
 // multicolBaselines finds the baselines of the first and the last child
-// fragment of the columns (and spanners) that has one, in the coordinates of
+// fragment of the columns (and spanners) that has one (the first is the
+// topmost over all of them), in the coordinates of
 // the container's content box.
 func multicolBaselines(kids []*Fragment) (first, last float64, ok bool) {
 	for _, k := range kids {
@@ -2769,7 +2773,7 @@ func multicolBaselines(kids []*Fragment) (first, last float64, ok bool) {
 			// a spanner: its own baseline
 			if k.hasBase {
 				v := k.absY + k.baseline
-				if !ok {
+				if !ok || v < first {
 					first = v
 				}
 				last, ok = k.absY+k.lastBase, true
@@ -2780,8 +2784,11 @@ func multicolBaselines(kids []*Fragment) (first, last float64, ok bool) {
 			if !c.hasBase {
 				continue
 			}
-			if !ok {
-				first = y + c.Y + c.baseline
+			// The first baseline is the highest first line of any column: a
+			// column that starts with a box that has no line does not hide the
+			// lines that open the columns beside it.
+			if v := y + c.Y + c.baseline; !ok || v < first {
+				first = v
 			}
 			last, ok = y+c.Y+c.lastBase, true
 		}

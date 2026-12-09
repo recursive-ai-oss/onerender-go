@@ -23,6 +23,7 @@ func parseComputedWith(st *Style, cs *onehtml.ComputedStyle, get func(string) st
 		st.RunIn = true
 	}
 	parseLineClamp(st, get)
+	parseBlockStep(st, get)
 	st.Position = Position(enumIndex(get("position"), "static", "relative", "absolute", "fixed", "sticky", "-webkit-sticky"))
 	if st.Position == 5 {
 		st.Position = PositionSticky

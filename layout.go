@@ -469,6 +469,11 @@ func isBFCRoot(b *Box, isRoot bool) bool {
 	if multicolApplies(b) {
 		return true
 	}
+	if b.stepped() {
+		// A box with a block-step-size establishes an independent formatting
+		// context (CSS Rhythmic Sizing 1 section 3.1).
+		return true
+	}
 	if st.Clamp {
 		// A line-clamp container is an independent formatting context (CSS
 		// Overflow 4 section 5.3).

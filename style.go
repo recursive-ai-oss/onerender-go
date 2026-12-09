@@ -577,10 +577,12 @@ type Style struct {
 	// legacy value on a vertical -webkit-box). LineClampEllipsis is the
 	// block overflow ellipsis that ends the last shown line (empty for
 	// none).
-	LineClamp         int
-	LineClampAuto     bool
-	Continue          ContinueMode
-	Clamp             bool
+	LineClamp     int
+	LineClampAuto bool
+	Continue      ContinueMode
+	Clamp         bool
+	// BlockStep is the block-step properties (CSS Rhythmic Sizing 1).
+	BlockStep         BlockStep
 	LineClampEllipsis string
 	// TextAutospace is text-autospace (inherited). Browsers apply it only when
 	// a style sheet or style attribute asks for it, so the initial value is
