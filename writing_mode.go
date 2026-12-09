@@ -280,7 +280,7 @@ func (c *layoutCtx) mapFragments(src *Fragment, a, b WritingMode) *Fragment {
 			}
 		}
 		if pr.s.scr != nil && pr.d != root {
-			c.remeasureScroll(pr.d, pr.s.scr)
+			c.remeasureScroll(pr.d, pr.s.scr, a, b)
 		}
 	}
 	return root
@@ -353,23 +353,71 @@ func mapContent(d, s *Fragment, a, b WritingMode) {
 
 // remeasureScroll makes the scroll data of a mapped scroll container from its
 // mapped geometry.
-func (c *layoutCtx) remeasureScroll(f *Fragment, old *scrollData) {
+func (c *layoutCtx) remeasureScroll(f *Fragment, old *scrollData, a, b WritingMode) {
 	cb := f.W
 	if f.parent != nil {
 		cb = f.parent.W
 	}
-	c.remeasureScrollIn(f, old, cb)
+	c.remeasureScrollIn(f, old, cb, a, b)
 }
 
 // remeasureScrollIn makes the scroll data of a mapped scroll container again;
 // cb is the width percentages of its padding resolve against.
-func (c *layoutCtx) remeasureScrollIn(f *Fragment, old *scrollData, cb float64) {
+func (c *layoutCtx) remeasureScrollIn(f *Fragment, old *scrollData, cb float64, a, b WritingMode) {
 	st := f.Box.Style
 	if f.Box.phys != nil {
 		st = f.Box.phys
 	}
 	e := resolveEdges(st, cb)
-	f.scr = makeScrollDataDir(&c.p.fpool, f, &e, barRoom{}, old.bars, st.OverflowX, st.OverflowY, scrollsLeftward(st))
+	room, bars := mapBarRoom(old, a, b)
+	if a.flow() == flowVRL && b.flow() == flowHorizontal && room.l > 0 && old.room.l == 0 {
+		// The vertical bar of a box whose blocks stack leftward is on the
+		// right, as in every mode, while the frame reserved its room at the
+		// frame's block end, the physical left. The blocks start at the edge
+		// of the scrollport, so the content moves over by the bar's width
+		// (CSS Overflow 3 section 3.4; observed in browsers).
+		for _, k := range f.Children {
+			if k != nil {
+				k.X -= room.l
+			}
+		}
+		room.r, room.l = room.l, 0
+	}
+	f.scr = makeScrollDataDir(&c.p.fpool, f, &e, room, bars, st.OverflowX, st.OverflowY, scrollsLeftward(st))
+}
+
+// mapBarRoom returns the room and the bars of a scroll container laid out in
+// frame a as frame b sees them. A bar takes its room from the physical edge it
+// sits on, which is not the edge of the frame it was made in: in a vertical
+// mode the bar along the frame's right is the horizontal bar at the bottom
+// (CSS Overflow 3 section 3.4; CSS Writing Modes 4 section 6.2). A bar that
+// maps to the top, where classic scrollbars never sit, takes no room.
+func mapBarRoom(old *scrollData, a, b WritingMode) (barRoom, barSet) {
+	if a.flow() == b.flow() {
+		return old.room, old.bars
+	}
+	var amt [4]float64 // frame edges: top, right, bottom, left
+	var on [4]bool
+	amt[1], amt[2], amt[3] = old.room.r, old.room.bottom, old.room.l
+	if old.bars.v {
+		switch {
+		case old.room.r > 0 || old.room.l == 0:
+			on[1] = true
+		}
+		if old.room.l > 0 {
+			on[3] = true
+		}
+	}
+	on[2] = old.bars.h
+	var phys [4]float64
+	var physOn [4]bool
+	for i, e := range logicalEdge[a.flow()] {
+		phys[e], physOn[e] = amt[i], on[i]
+	}
+	lb := &logicalEdge[b.flow()]
+	room := barRoom{r: phys[lb[1]], bottom: phys[lb[2]], l: phys[lb[3]]}
+	bars := barSet{v: physOn[lb[1]] || physOn[lb[3]], h: physOn[lb[2]]}
+	return room, bars
 }
 
 // isIsland reports whether the box has its own frame: its writing mode runs
@@ -439,7 +487,7 @@ func (c *layoutCtx) islandLayout(b *Box, in flowIn) *Fragment {
 	if old := out.frag.scr; old != nil && f != out.frag {
 		// The island's own scroll container: its content is measured again
 		// in the container's frame like those of the boxes inside it.
-		c.remeasureScrollIn(f, old, in.cbW)
+		c.remeasureScrollIn(f, old, in.cbW, q, p)
 	}
 	c.retargetIslandPending(before, out.frag, f, q, p)
 	leaveFrame(list)

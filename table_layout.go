@@ -863,6 +863,9 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 		// A cell of the other writing mode aligns its content along its own
 		// block axis, inside its layout (see alignIslandCell).
 		orthAlign := cl.valign != 0 && c.isIsland(cb0)
+		// Its inline size is the row's height, so its lines align within that
+		// whatever its vertical-align says (CSS Tables 3 section 3.10.4).
+		orthCell := c.isIsland(cb0) && !sameAxes(cb0.Style.WritingMode, c.frame)
 		if orthAlign {
 			dy = 0
 		}
@@ -911,7 +914,7 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 				cl.frag = cf
 				cb0.dropCaches()
 			}
-			if orthAlign && !cl.reused && math.Abs(cw-cellW(cl)) > 1e-6 {
+			if (orthAlign || orthCell) && !cl.reused && (math.Abs(cw-cellW(cl)) > 1e-6 || math.Abs(H-cl.nat.H) > 1e-6) {
 				// The cell was laid out at its natural width; its content aligns
 				// within the width the column gives it.
 				cellIn := flowIn{bfc: &bfcState{}, cbX: 0, cbW: cw, y: 0, hasFixedW: true, fixedW: cw, hasFixedH: true, fixedH: H, dir: st.Direction, pctW: W, hasPct: true}
