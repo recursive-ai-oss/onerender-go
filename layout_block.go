@@ -2762,6 +2762,22 @@ func (c *layoutCtx) placeRubyColumn(f *Fragment) float64 {
 		hu -= underOverlap
 	}
 	f.rubyUnder = hu
+	// Emphasis marks on the base stand outside its annotations, as one more
+	// annotation on that side would (CSS Text Decoration 3 section 3.2): the
+	// line grows by their reach beyond the annotations.
+	if bs := f.Children[nOver].Box.Style; bs != nil && bs.Emph.Mark != "" && !bs.WritingMode.Vertical() {
+		mm := c.p.fonts.resolve(bs).metrics(bs.FontSize / 2)
+		// Observed in browsers: the line grows by a mark, and by another
+		// annotation height less the overlap, beyond the annotations.
+		reach := 2*(mm.ascent+mm.descent) - overlap
+		if c.emphasisUnder(bs) {
+			if hu > 0 {
+				f.rubyUnder += reach
+			}
+		} else if ho > 0 {
+			f.rubyOver += reach
+		}
+	}
 	return flowH
 }
 
