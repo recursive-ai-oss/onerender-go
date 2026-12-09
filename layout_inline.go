@@ -692,7 +692,10 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 		}
 		if it.kind == itText || it.kind == itBreak {
 			for o := it.s; o < it.e; o++ {
-				if pa.ps[o] == '\n' && it.st.Collapse != WhiteSpaceCollapseCollapse {
+				if pa.ps[o] == '\n' && it.st.Collapse != WhiteSpaceCollapseCollapse && !c.combinedCellHolds(pa, it, o, o+1) {
+					// A preserved line break inside a combined cell does not end
+					// the line: the cell is one character (CSS Writing Modes 4
+					// section 9.1; observed in browsers).
 					pa.brk[o+1] |= 3
 				}
 			}
@@ -1073,6 +1076,12 @@ func (c *layoutCtx) trailInfo(pa *para, it *item, a *atom) {
 		}
 	}
 	a.allSpace = allSpace && it.collapsible
+	if a.allSpace && c.inCombinedCell(pa, it, a) {
+		// A one-em cell of combined text is a single upright character, so
+		// the space it holds is not trailing white space of the line.
+		a.allSpace = false
+		return
+	}
 	c.closingTrail(pa, it, a)
 	autospaceTrail(pa, it, a)
 	c.softHyphenTrail(pa, it, a)

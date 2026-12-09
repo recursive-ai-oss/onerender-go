@@ -469,6 +469,12 @@ func isBFCRoot(b *Box, isRoot bool) bool {
 	if multicolApplies(b) {
 		return true
 	}
+	if b.Parent != nil && b.Kind == BoxBlock && st.WritingMode != b.Parent.Style.WritingMode {
+		// A block container whose writing mode differs from its parent's is an
+		// independent formatting context, even when both stack blocks the same
+		// way (CSS Writing Modes 4 section 3.1).
+		return true
+	}
 	if st.Clamp {
 		// A line-clamp container is an independent formatting context (CSS
 		// Overflow 4 section 5.3).

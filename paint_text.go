@@ -257,7 +257,18 @@ func (q *painter) paintTextLine(op *paintOp) {
 	}
 	sh := st.Paint.TextShadow
 	for i := len(sh) - 1; i >= 0; i-- {
-		emit(i+1, sh[i].Color, sh[i].X, sh[i].Y, sh[i].Blur)
+		dx, dy := sh[i].X, sh[i].Y
+		if q.vcutSet && st.WritingMode.Vertical() {
+			// Shadow offsets are physical: the turned frame of a vertical line
+			// takes them back through the turn (CSS Text Decoration 3 section
+			// 4.2).
+			if st.WritingMode.flow() == flowSLR {
+				dx, dy = -dy, dx
+			} else {
+				dx, dy = dy, -dx
+			}
+		}
+		emit(i+1, sh[i].Color, dx, dy, sh[i].Blur)
 	}
 	textColor := st.Color
 	if st.HasTextFill {

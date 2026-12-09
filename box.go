@@ -653,7 +653,17 @@ func (p *Page) buildChildren(a *Box) {
 				}
 			}
 		} else {
-			anon := &Box{Kind: BoxBlock, Anonymous: true, Style: anonStyle(a.Style, DisplayBlock), Parent: a, Children: run, built: true}
+			ast := anonStyle(a.Style, DisplayBlock)
+			// The inline content around a block child is still content of the
+			// block, so its override and plaintext paragraphs carry on into the
+			// anonymous block (CSS Writing Modes 4 section 2.4.1).
+			switch a.Style.Bidi {
+			case UnicodeBidiOverride, UnicodeBidiIsolateOverride:
+				ast.Bidi = UnicodeBidiOverride
+			case UnicodeBidiPlaintext:
+				ast.Bidi = UnicodeBidiPlaintext
+			}
+			anon := &Box{Kind: BoxBlock, Anonymous: true, Style: ast, Parent: a, Children: run, built: true}
 			for _, r := range run {
 				r.Parent = anon
 			}

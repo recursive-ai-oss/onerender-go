@@ -92,6 +92,11 @@ func (ts *textState) combineCells(ps []byte, s, e int, st *Style) []combineCell 
 				b--
 			}
 		}
+		if a == b && s < e && !ts.continuesRun(ps, s, true, st) && !ts.continuesRun(ps, e, false, st) {
+			// Collapsible white space alone still makes the one-em cell: the
+			// box is there whatever its text collapses to (observed in browsers).
+			return append(out, combineCell{s: s, e: e, combined: true})
+		}
 		if a == b || a == s && ts.continuesRun(ps, s, true, st) || b == e && ts.continuesRun(ps, e, false, st) {
 			return append(out, combineCell{s: s, e: e})
 		}
@@ -198,8 +203,31 @@ func (c *layoutCtx) noBreaksInCombined(pa *para) {
 				continue
 			}
 			for o := cell.s + 1; o < cell.e && o < len(pa.brk); o++ {
-				pa.brk[o] &^= 1
+				pa.brk[o] &^= 3
 			}
 		}
 	}
+}
+
+// inCombinedCell reports whether the atom lies inside a cell that
+// text-combine-upright sets as one character.
+func (c *layoutCtx) inCombinedCell(pa *para, it *item, a *atom) bool {
+	return c.combinedCellHolds(pa, it, a.s, a.e)
+}
+
+// combinedCellHolds reports whether [s, e) of the item's text lies inside one
+// cell that text-combine-upright sets as one character.
+func (c *layoutCtx) combinedCellHolds(pa *para, it *item, s, e int) bool {
+	if it.st == nil || !combineActive(it.st) {
+		return false
+	}
+	c.ts.para = pa
+	cells := c.ts.combineCells(pa.ps, it.s, it.e, it.st)
+	c.ts.para = nil
+	for _, cell := range cells {
+		if cell.combined && cell.s <= s && e <= cell.e {
+			return true
+		}
+	}
+	return false
 }
