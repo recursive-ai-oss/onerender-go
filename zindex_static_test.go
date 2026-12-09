@@ -115,3 +115,17 @@ func TestTransformOriginZ(t *testing.T) {
 		}
 	}
 }
+
+// A block inside an inline child of a preserve-3d box does not join the 3D
+// context: the inline flattens it, so the two quarter turns do not cancel.
+func TestInlineParentFlattens3D(t *testing.T) {
+	p, l := paintPage(t, `<body style="margin:0"><div style="width:100px;height:100px;transform-style:preserve-3d;transform:rotateX(90deg)">
+<span><div id=i style="width:100px;height:100px;transform:rotateX(-90deg);background:red"></div></span></div>`)
+	ts := itemsOf(p, l, "i", ItemPushTransform)
+	if len(ts) != 1 {
+		t.Fatalf("%d transforms for the inner block, want 1", len(ts))
+	}
+	if m := l.Item(ts[0]).Matrix; !near(m[3], 0) {
+		t.Errorf("the inner block stands edge-on in its own plane, got %v", m)
+	}
+}
