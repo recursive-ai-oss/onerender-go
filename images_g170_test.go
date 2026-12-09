@@ -20,3 +20,15 @@ func TestCellWithBlockTableAlignsOnItsFirstRow(t *testing.T) {
 		t.Fatalf("inner table at y=%v, want 10 (the other cell's top padding)", r.Y)
 	}
 }
+
+// A table stretched to its grid area still obeys max-width and min-width,
+// which count the padding and border when the table is content-box.
+func TestGridStretchedTableKeepsWidthLimits(t *testing.T) {
+	p := newTestPage(t, `<body style="margin:0"><div style="display:grid;width:150px"><table id=a style="box-sizing:content-box;padding:5px;border:3px solid;max-width:50px"><td></td></table></div><div style="display:grid;width:150px"><table id=b style="min-width:80px;width:10px"><td></td></table></div></body>`, 400, 200)
+	if r := rectOf(t, p, "a"); r.W != 66 {
+		t.Errorf("max-width table is %v wide, want 66", r.W)
+	}
+	if r := rectOf(t, p, "b"); r.W != 80 {
+		t.Errorf("min-width table is %v wide, want 80", r.W)
+	}
+}

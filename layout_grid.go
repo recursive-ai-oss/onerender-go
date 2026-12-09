@@ -507,6 +507,21 @@ func (g *gridRun) layoutItem(it *gItem, aw, ah float64, ahDef, final bool) block
 			// A table never fills its container by itself; stretching gives
 			// it the area's width.
 			in.hasFixedW, in.fixedW = true, math.Max(0, aw-e.ml-e.mr)
+			if isTableBox(it.box) {
+				// The table keeps its min-width and max-width (CSS Grid 2
+				// section 6.2: stretching respects the size limits); they
+				// follow box-sizing like its width does.
+				add := 0.0
+				if st.BoxSizing != BoxSizingBorder {
+					add = e.bpH()
+				}
+				if v, ok := g.c.specifiedSizeW(st.MaxWidth, aw, true); ok {
+					in.fixedW = math.Min(in.fixedW, v+add)
+				}
+				if v, ok := g.c.specifiedSizeW(st.MinWidth, aw, true); ok {
+					in.fixedW = math.Max(in.fixedW, v+add)
+				}
+			}
 		} else if it.subAx[gCol] {
 			in.hasFixedW, in.fixedW = true, math.Max(0, aw-e.ml-e.mr)
 		} else if g.c.isIsland(it.box) && st.Width.Kind == LengthAuto && st.AspectRatio == 0 {
