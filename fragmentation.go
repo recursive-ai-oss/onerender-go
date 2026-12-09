@@ -403,14 +403,22 @@ func edgeBreakValue(f *Fragment, first bool, kind FragmentationKind, frame Writi
 			// screen, whatever their order in the source (CSS Flexbox 1
 			// section 12).
 			if edge := visualEdgeItems(f, first); len(edge) > 0 {
-				if v := unitEdgeValue(edge, first != lineSwap(f), kind, frame); isForcedBreak(v, kind) {
+				if v := unitEdgeValue(edge, first, kind, frame); isForcedBreak(v, kind) {
 					return v, depth + 1
 				}
 				next = edge[0]
-				if lineSwap(f) {
-					// The item's own value counts on the side that faces
-					// the container's edge on screen.
-					first = !first
+			}
+		}
+		if first && flex && val == BreakAuto && isColumnFlex(f) && f.Box.Style.Flex.Wrap != FlexWrapNowrap {
+			// The first item of every line of a multi-line column flex container
+			// starts the container's flow in its own stack: an avoid on it is
+			// one on the container's start (observed in browsers).
+			for _, c := range f.Children {
+				if isInFlowBlock(c) && math.Abs(c.Y-next.Y) < fragEps {
+					if v, _ := edgeBreakValue(c, true, kind, frame); isAvoidBreak(v, kind) {
+						val = v
+						break
+					}
 				}
 			}
 		}
@@ -721,8 +729,8 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 				// last.
 				p.Level = BreakLevelAvoid
 			}
-			va := unitEdgeValue(a.frags, lineSwap(f), kind, wm)
-			vb := unitEdgeValue(b.frags, !lineSwap(f), kind, wm)
+			va := unitEdgeValue(a.frags, false, kind, wm)
+			vb := unitEdgeValue(b.frags, true, kind, wm)
 			nameChange := false
 			if names != nil {
 				p.name, p.next = edgeName(b.frags[0], true, names), b.frags[0].Box
@@ -1508,13 +1516,6 @@ func rowLineAvoid(f *Fragment, blocks []*Fragment, kind FragmentationKind) []boo
 	return out
 }
 
-// lineSwap reports whether the lines of a row flex container stack bottom to
-// top (wrap-reverse), so a break value on an item that starts its line applies
-// at the bottom edge of the line on screen (CSS Flexbox 1 section 12).
-func lineSwap(f *Fragment) bool {
-	return flexRowOf(f) != nil && f.Box.Style.Flex.Wrap == FlexWrapWrapReverse
-}
-
 // visualEdgeItems returns the in-flow items of a flex container that lie on
 // its first (or last) row of the block axis, or nil when the items are in
 // visual order already, so the source order is the edge order.
@@ -2107,9 +2108,12 @@ func (fr *Fragmenter) nextRaw(start, h float64, last bool, from int) (cut Cut, n
 				}
 				break
 			}
-			inside, insideLevel := fr.roomAt(limit, start)
+			inside, insideLevel, _ := fr.roomAt(limit, start)
 			switch {
-			case inside && insideLevel <= bestLevel:
+			case inside && (insideLevel <= bestLevel):
+				// What overflows a box with a block size of its own does not
+				// fragment with it: a clean break point in the flow is preferred
+				// to a cut through that overflow (observed in browsers).
 				cut.End, next, cut.Level = limit, limit, insideLevel
 			case bestIdx >= 0:
 				p := fr.points[bestIdx]
@@ -2273,11 +2277,12 @@ func (fr *Fragmenter) levelAt(k int, start float64) BreakLevel {
 
 // roomAt reports whether the strip may be cut at y inside empty space, and
 // how bad that is (0 clean, 2 inside an avoid box).
-func (fr *Fragmenter) roomAt(y, start float64) (bool, BreakLevel) {
+func (fr *Fragmenter) roomAt(y, start float64) (inside bool, level BreakLevel, overOnly bool) {
 	k := sort.Search(len(fr.rooms), func(i int) bool { return fr.rooms[i].lo >= y }) - 1
 	// Rooms of side-by-side boxes overlap; walk back while an earlier room
 	// can still reach y.
-	found, level := false, BreakLevelAvoid
+	found := false
+	level = BreakLevelAvoid
 	allAuto := true
 	overFound, overLevel := false, BreakLevelAvoid
 	sawAvoid := false
@@ -2306,14 +2311,14 @@ func (fr *Fragmenter) roomAt(y, start float64) (bool, BreakLevel) {
 		// box fits a fragmentainer: it would be cut in two.
 		for _, m := range fr.monos {
 			if m.top < y-fragEps && m.bottom > y+fragEps && m.bottom-m.top <= fr.fullH+fragEps {
-				return false, BreakLevelAvoid
+				return false, BreakLevelAvoid, false
 			}
 		}
 	}
 	if !found {
-		return overFound, overLevel
+		return overFound, overLevel, true
 	}
-	return true, level
+	return true, level, false
 }
 
 // roomEndingBefore returns the start of the first room of a box with a block
