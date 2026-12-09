@@ -56,7 +56,7 @@ func (p *Page) loadDocument(doc *onehtml.Document, opts ...onehtml.StyleOption) 
 	p.dropDep = docDropsMath(doc)
 	p.dropRules = collectDroppedClips(doc)
 	p.anchorDep = docUsesAnchor(doc)
-	p.pseudoRules = docHasPseudoRules(doc)
+	p.pseudoRules = docHasPseudoRules(doc) || doc.HasShadowRoots()
 	p.fetched, p.fetchedBytes = nil, 0
 	p.styleOpts = p.styleOpts[:0]
 	p.userFrom = 1
@@ -366,6 +366,7 @@ func (p *Page) styleFrom(n onehtml.Node, cs *onehtml.ComputedStyle, parent NodeI
 	if st.firstLetter != nil {
 		applyZoom(st.firstLetter, z, p.opts.DevicePixelRatio)
 	}
+	p.attachFirstLineAlt(st, n, cs, z)
 	if p.opts.NoUserAgentStyles && n.Is("head") {
 		// The document head makes no box even without the user-agent sheet
 		// (HTML Standard section 15.3.1, hidden elements).
@@ -468,7 +469,9 @@ func (p *Page) syncNodes(root onehtml.Node) {
 // styledKids lists the children of an element that have styled nodes.
 func (p *Page) styledKids(n onehtml.Node) []onehtml.Node {
 	var kids []onehtml.Node
-	for c := range n.Children() {
+	// The flat tree (CSS Scoping 1, section 3.1): a host shows its shadow
+	// tree instead of its light children, and a slot shows what it takes.
+	for c := range n.FlatChildren() {
 		if c.Kind() == onehtml.ElementNode || c.Kind() == onehtml.TextNode {
 			kids = append(kids, c)
 		}
@@ -570,6 +573,9 @@ func (p *Page) reconcileChildren(id NodeID, kids []onehtml.Node) (created []oneh
 // document loads newDoc afresh. The [Change] says what a host loop has to
 // redo; it is [ChangeNone] when the edit did not reach anything that shows.
 //
+// A document that has shadow roots is loaded afresh instead, so styled node
+// handles do not survive an edit of it.
+//
 // A page that a [Builder] drives returns [ErrOwned].
 func (p *Page) Update(newDoc *onehtml.Document, cs *onehtml.ChangeSet) (Change, error) {
 	if p.owned {
@@ -586,6 +592,12 @@ func (p *Page) update(newDoc *onehtml.Document, cs *onehtml.ChangeSet) error {
 	}
 	if cs.Empty() && cs.New == p.doc {
 		return nil
+	}
+	// A document with shadow roots is loaded afresh: the flat tree (slot
+	// assignment, a host's shadow children) can change with any edit under a
+	// host, and the change set does not name those moves.
+	if newDoc.HasShadowRoots() || p.doc.HasShadowRoots() {
+		return p.loadDocument(newDoc, p.userOpts()...)
 	}
 	ns, err := p.styles.Restyle(cs)
 	if err != nil {
@@ -616,7 +628,7 @@ func (p *Page) update(newDoc *onehtml.Document, cs *onehtml.ChangeSet) error {
 	// Existing elements first, so that elements the edit adds find their
 	// parents already carrying the new style.
 	if cs.Impact()&onehtml.ImpactStyleSheets != 0 {
-		p.pseudoRules = docHasPseudoRules(p.doc)
+		p.pseudoRules = docHasPseudoRules(p.doc) || p.doc.HasShadowRoots()
 	}
 	extra := p.hintTargets(cs)
 	if p.pseudoRules && pseudoAffecting(cs) {
@@ -1066,7 +1078,7 @@ func subtreeViewportDependent(root onehtml.Node) bool {
 	if check(root) {
 		return true
 	}
-	for n := range root.Descendants() {
+	for n := range scanNodes(root) {
 		if check(n) {
 			return true
 		}
@@ -1207,7 +1219,7 @@ func subtreeMayInvalidate(root onehtml.Node) bool {
 	if check(root) {
 		return true
 	}
-	for n := range root.Descendants() {
+	for n := range scanNodes(root) {
 		if check(n) {
 			return true
 		}

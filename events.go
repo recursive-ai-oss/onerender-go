@@ -245,6 +245,10 @@ func (p *Page) DispatchEvent(target NodeID, ev *Event) bool {
 	}
 	ev.Target = target
 	ev.Path = p.eventPath(target)
+	shadow := p.shadowEvents() && target != NodeDocument && target != NodeWindow
+	if shadow && !ev.Composed {
+		ev.Path = p.trimNotComposed(ev.Path)
+	}
 	ev.DefaultPrevented, ev.stopped, ev.stoppedImmediate = false, false, false
 	tab := p.events()
 	if tab.observer != nil {
@@ -252,6 +256,17 @@ func (p *Page) DispatchEvent(target NodeID, ev *Event) bool {
 		tab.observer(ev)
 	}
 	path := ev.Path
+	// In a page with shadow trees a listener sees the target retargeted to
+	// its own tree, and a node the retargeted target is runs it at target
+	// (DOM Standard section 2.9, dispatch).
+	atTarget := func(i int) bool {
+		if !shadow {
+			return false
+		}
+		rt := p.retargetFor(target, path[i])
+		ev.Target = rt
+		return rt == path[i]
+	}
 	run := func(node NodeID, phase EventPhase, capture bool) {
 		if ev.stopped {
 			return
@@ -294,16 +309,24 @@ func (p *Page) DispatchEvent(target NodeID, ev *Event) bool {
 	}
 	// capture phase: window down to the target's parent
 	for i := len(path) - 1; i >= 1; i-- {
-		run(path[i], PhaseCapturing, true)
+		if atTarget(i) {
+			run(path[i], PhaseAtTarget, true)
+		} else {
+			run(path[i], PhaseCapturing, true)
+		}
 	}
 	// at the target: capture listeners first, then the others
+	ev.Target = target
 	run(path[0], PhaseAtTarget, true)
 	run(path[0], PhaseAtTarget, false)
-	if ev.Bubbles {
-		for i := 1; i < len(path); i++ {
+	for i := 1; i < len(path); i++ {
+		if atTarget(i) {
+			run(path[i], PhaseAtTarget, false)
+		} else if ev.Bubbles {
 			run(path[i], PhaseBubbling, false)
 		}
 	}
+	ev.Target = target
 	ev.CurrentTarget, ev.Phase = NoNode, PhaseNone
 	return !ev.DefaultPrevented
 }
