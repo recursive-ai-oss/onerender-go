@@ -221,22 +221,25 @@ type Page struct {
 	buttonOwners     []NodeID // elements with ::scroll-button() boxes, see scrollbutton.go
 	scrollX, scrollY float64  // the viewport offsets, also in scrolls
 	scrolls          [][2]float64
-	scrollGen        uint64
-	clickFrom        *ptrEvent             // the pointer click being delivered, for a click a label forwards
-	scrollQueue      []NodeID              // scrollers whose offsets changed since the last frame
-	scrollSeen       map[NodeID][2]float64 // the offsets each scroller had at its last scroll event
-	vpBars           barSet
-	imgs             imageTable
-	store            map[string][]byte
-	hostImgs         map[string]*hostImageInfo
-	sel              *docSelection // the selection of document text, nil for none
-	baseDoc          *onehtml.Document
-	baseSet          bool
-	baseURL          string
-	anim             *animEngine // transitions and animations; nil until the page has any
-	layouts          int         // how many times Layout did work
-	docW             float64
-	docH             float64
+	// snapDue lists the scroll containers with a snap type that were laid out
+	// in the current pass; each settles on a snap position when it ends.
+	snapDue     []NodeID
+	scrollGen   uint64
+	clickFrom   *ptrEvent             // the pointer click being delivered, for a click a label forwards
+	scrollQueue []NodeID              // scrollers whose offsets changed since the last frame
+	scrollSeen  map[NodeID][2]float64 // the offsets each scroller had at its last scroll event
+	vpBars      barSet
+	imgs        imageTable
+	store       map[string][]byte
+	hostImgs    map[string]*hostImageInfo
+	sel         *docSelection // the selection of document text, nil for none
+	baseDoc     *onehtml.Document
+	baseSet     bool
+	baseURL     string
+	anim        *animEngine // transitions and animations; nil until the page has any
+	layouts     int         // how many times Layout did work
+	docW        float64
+	docH        float64
 }
 
 type fragRect struct {
@@ -432,6 +435,7 @@ func (p *Page) layoutPass(ctx context.Context) error {
 			f.X, f.Y = out.x, out.topY
 			f.parent = nil
 			f.scr = p.viewportScroll(f, room, bars, ox, oy)
+			p.noteSnapper(p.tree.root)
 			want := barSet{v: forced.v || auto.v && f.scr.needV, h: forced.h || auto.h && f.scr.needH}
 			if want == bars || iter >= 3 {
 				break
@@ -456,6 +460,7 @@ func (p *Page) layoutPass(ctx context.Context) error {
 	p.indexed = false
 	p.sweepFrags()
 	p.clampScrolls()
+	p.resnap()
 	p.applyAutofocus()
 	return nil
 }
