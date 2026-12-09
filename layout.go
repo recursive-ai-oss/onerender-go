@@ -5,6 +5,13 @@ import (
 	"math"
 )
 
+// splitPt is the top-left corner, in formatting context coordinates, of the
+// first block laid out inside an inline box that the block splits.
+type splitPt struct {
+	node NodeID
+	x, y float64
+}
+
 // flowIn is what a block gets from the formatting context it sits in.
 type flowIn struct {
 	bfc       *bfcState
@@ -27,6 +34,10 @@ type flowIn struct {
 	shrink      bool // size an auto width to fit its content
 	cbWIndef    bool // the containing block width is being measured (percentages act as auto)
 	forceNewBFC bool
+	// split holds where the blocks before this one, that sit inside inline
+	// boxes, started: the first piece of such a box ends up there when
+	// nothing before the block shares its line (CSS 2.2 section 9.2.1.1).
+	split []splitPt
 	// pctW is the width percentages resolve against when it differs from the
 	// room available (an absolutely positioned box between two offsets).
 	pctW   float64

@@ -149,11 +149,13 @@ type Fragmenter struct {
 	spanReach []float64
 	// monos are the strip extents of the boxes in columns that cannot break:
 	// a cut through empty room beside one of them would cut it.
-	monos      []span
-	reach      []float64 // reach[i] is the largest hi among rooms[0..i]
-	nextForced []int32   // index of the first forced point at or after i
-	prevL0     []int32   // index of the last level-0 point at or before i
-	prevL1     []int32   // index of the last level 0 or 1 point at or before i
+	monos []span
+	reach []float64 // reach[i] is the largest hi among rooms[0..i]
+	// shifts lists the moves of content that SliceConsumed made, in order.
+	shifts     []shiftRec
+	nextForced []int32 // index of the first forced point at or after i
+	prevL0     []int32 // index of the last level-0 point at or before i
+	prevL1     []int32 // index of the last level 0 or 1 point at or before i
 	// unbreakable is the block size of the tallest line or monolithic box of
 	// a columns strip, which no column can be shorter than.
 	unbreakable float64
@@ -727,7 +729,21 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 				p.Side = pageSide(va, vb)
 				p.la, p.lb = edgeLeaf(a.frags[len(a.frags)-1], false), edgeLeaf(b.frags[0], true)
 				p.afterBox = isForcedBreak(va, kind)
-				if kind == FragmentPages || kind == FragmentColumns && f.Box != nil && !f.Box.Style.IsFlexContainer() && !f.Box.Style.IsGridContainer() {
+				if kind == FragmentColumns && isColumnFlex(f) && f.Box != nil && !cur.abs {
+					// Margins of flex items do not collapse: the margin after a
+					// forced break stays and the item's own margin above it and the
+					// gap between items are dropped (CSS Fragmentation 3 section 5.2).
+					p.Start = p.End
+					if bb := b.frags[0].Box; bb != nil && !bb.Style.IsGridContainer() {
+						mt := math.Max(0, bb.Style.Margin[EdgeTop].Resolve(b.frags[0].W))
+						p.Start = math.Max(p.End, y0+b.top-mt)
+						if y0+b.top > p.Start+fragEps {
+							// The margin that stays is empty room: it fills fragmentainers
+							// of its own when it is taller than one.
+							fr.rooms = append(fr.rooms, room{lo: p.Start, hi: y0 + b.top, closed: true})
+						}
+					}
+				} else if kind == FragmentPages || kind == FragmentColumns && f.Box != nil && !f.Box.Style.IsFlexContainer() && !f.Box.Style.IsGridContainer() {
 					// Margins at a forced break are kept (gaps of flex and grid
 					// containers are not margins and are dropped in columns) (observed in
 					// browsers; they are truncated only at unforced breaks).
@@ -912,6 +928,10 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 	return fr
 }
 
+// shiftRec says that content below y moved up by d when a strip was cut
+// anew for a box that a break left room in.
+type shiftRec struct{ at, d float64 }
+
 // maxConsumedShifts bounds how often one strip is cut anew because boxes
 // with a set size use up the room a break leaves.
 const maxConsumedShifts = 48
@@ -964,13 +984,18 @@ func (fr *Fragmenter) SliceConsumed(size func(i int) float64, maxN int) ([]Cut, 
 		if done {
 			return cuts, cur
 		}
-		if shifts < maxConsumedShifts && !cut.Forced && !cut.Overflow && cur.kind == FragmentColumns && root != nil && !math.IsInf(h, 1) {
+		if shifts < maxConsumedShifts && !cut.Overflow && cur.kind == FragmentColumns && root != nil && !math.IsInf(h, 1) {
 			if d := start + math.Max(h, 1) - cut.Head - cut.Foot - cut.End; d > fragEps || cut.Head+cut.Foot > fragEps {
+				if cut.Forced && next > cut.End {
+					// What the break drops between the cut and the next fragmentainer
+					// (a margin, a gap) is not content that moves up.
+					d -= next - cut.End
+				}
 				stop := false
 				if cut.Head+cut.Foot > fragEps && d <= fragEps {
 					d, stop = cut.Head+cut.Foot, true
 				}
-				nr, ok := consumedShift(root, cut.End, d, cur.maxDepth, stop)
+				nr, ok, used := consumedShift(root, cut.End, d, cur.maxDepth, stop, cut.Forced)
 				if !ok && cur.hangs && !stop {
 					nr, ok = hangingShift(root, cut.End, d, cur.maxDepth)
 				}
@@ -980,6 +1005,11 @@ func (fr *Fragmenter) SliceConsumed(size func(i int) float64, maxN int) ([]Cut, 
 					nf.parSkip = cur.parSkip
 					nf.collectFloats(nr, cur.maxDepth)
 					nf.length, nf.trail, nf.balanced = math.Max(nr.H, flowReach(nr, cur.maxDepth)), cur.trail, cur.balanced
+					if ok && used > fragEps && len(cur.shifts) < maxConsumedShifts {
+						nf.shifts = append(append([]shiftRec(nil), cur.shifts...), shiftRec{cut.End, used})
+					} else {
+						nf.shifts = cur.shifts
+					}
 					cur, root = nf, nr
 					if cut.Head+cut.Foot > fragEps && nf.length <= cut.End+fragEps {
 						// What the repeated header used up was the last of the box.
@@ -1113,11 +1143,19 @@ func setBlockSize(c *Fragment) bool {
 	return st.MaxHeight.Kind == LengthPx && c.H >= st.MaxHeight.Px-fragEps
 }
 
+// staticBlockPos reports whether an out-of-flow box sits where it would have
+// in the flow along the block axis: neither block-axis inset is set, so it
+// moves with the content around it.
+func staticBlockPos(st *Style) bool {
+	return st.Position == PositionAbsolute && st.Inset[EdgeTop].Kind == LengthAuto && st.Inset[EdgeBottom].Kind == LengthAuto
+}
+
 // consumedShift cuts a strip anew for a break at y that leaves d of its
 // fragmentainer unused inside a box with a set block size: that box ends
-// where it has room left and everything below moves up. It reports false
+// where it has room left and everything below moves up (forced says a forced
+// break made the cut). It reports false
 // when no box with a set size holds y.
-func consumedShift(root *Fragment, y, d float64, maxDepth int, stopTable bool) (*Fragment, bool) {
+func consumedShift(root *Fragment, y, d float64, maxDepth int, stopTable, forced bool) (*Fragment, bool, float64) {
 	type step struct {
 		f   *Fragment
 		idx int // the child that holds y
@@ -1143,7 +1181,7 @@ func consumedShift(root *Fragment, y, d float64, maxDepth int, stopTable bool) (
 		c := f.Children[next]
 		if c.Box.Style.BoxDecorationClone {
 			// A cloned edge takes room at the break itself.
-			return nil, false
+			return nil, false, 0
 		}
 		path = append(path, step{f, next})
 		top += c.Y
@@ -1157,8 +1195,11 @@ func consumedShift(root *Fragment, y, d float64, maxDepth int, stopTable bool) (
 			break
 		}
 	}
-	if best == nil {
-		return nil, false
+	if best == nil || forced && (isColumnFlex(best) || len(best.Children) == 0) {
+		// The items of a column flex container place themselves by lines
+		// across the forced breaks, and a forced break only falls inside a box
+		// that has content to break between.
+		return nil, false, 0
 	}
 	// The box cannot end above the break.
 	bt := 0.0
@@ -1166,10 +1207,16 @@ func consumedShift(root *Fragment, y, d float64, maxDepth int, stopTable bool) (
 		bt += st.f.Children[st.idx].Y
 	}
 	if room := bt + best.H - y; room < d {
+		if forced {
+			// A box that a forced break cuts keeps what is left of its size for
+			// the next fragmentainer only when it would fill this one; one that
+			// ends inside it is used up here.
+			return nil, false, 0
+		}
 		d = room
 	}
 	if d <= fragEps {
-		return nil, false
+		return nil, false, 0
 	}
 	// Copy the path from the root down to the box; later siblings at each
 	// level move up, and each box on the path gets shorter.
@@ -1185,7 +1232,7 @@ func consumedShift(root *Fragment, y, d float64, maxDepth int, stopTable bool) (
 		copy(kids, cur.Children)
 		for j := st.idx + 1; j < len(kids); j++ {
 			c := kids[j]
-			if c.Box != nil && c.Box.Style.Position == PositionAbsolute || c.Box != nil && c.Box.Style.Position == PositionFixed {
+			if c.Box != nil && (c.Box.Style.Position == PositionAbsolute || c.Box.Style.Position == PositionFixed) && !staticBlockPos(c.Box.Style) {
 				continue
 			}
 			cc := new(Fragment)
@@ -1200,11 +1247,15 @@ func consumedShift(root *Fragment, y, d float64, maxDepth int, stopTable bool) (
 		old.shared = true
 		nc.H -= d
 		nc.contH = math.Max(0, nc.contH-d)
+		if forced && k == bestDepth-1 {
+			// It ends at the break but fills the fragmentainer the break ends.
+			nc.fillCut = true
+		}
 		kids[st.idx] = nc
 		cur.Children = kids
 		cur = nc
 	}
-	return newRoot, true
+	return newRoot, true, d
 }
 
 // hangingShift is consumedShift for a box with a set block size that hangs
@@ -1639,7 +1690,9 @@ type sliceEnv struct {
 // containing block breaks across the columns (CSS Fragmentation 3 section
 // 5.1: a fragmentainer that is broken is filled to its end by the box).
 type colSpace struct {
-	cuts []Cut
+	// shifts are the moves of content the strip went through, in order.
+	shifts []shiftRec
+	cuts   []Cut
 	// base[i] is the offset where column i starts in the column space and
 	// base[len(cuts)] where the last ends.
 	base []float64
@@ -1951,6 +2004,11 @@ func (fr *Fragmenter) nextRaw(start, h float64, last bool, from int) (cut Cut, n
 	{
 		h = math.Max(h, 1)
 		limit := start + h
+		// A forced break before a box that already starts the fragmentainer
+		// breaks nothing (CSS Fragmentation 3 section 3.1).
+		for from >= 0 && from < n && fr.points[from].Forced && !fr.points[from].afterBox && fr.points[from].End <= start+fragEps {
+			from++
+		}
 		// First point that makes progress, and last one that fits.
 		lo := sort.Search(n, func(k int) bool { return fr.points[k].Start > start+fragEps })
 		if from >= 0 && from < lo && from < n && fr.points[from].End >= start-fragEps {
@@ -2049,6 +2107,12 @@ func (fr *Fragmenter) nextRaw(start, h float64, last bool, from int) (cut Cut, n
 					}
 					p := fr.points[k]
 					cut.End, next, cut.Level, cut.Overflow = p.End, p.Start, BreakLevelAvoid, true
+					if y, ok := fr.roomEndingBefore(limit, p.Start, start); ok {
+						// An unbreakable box sticks out and the block holding it has
+						// block size left below it: the fragmentainer ends where the
+						// box does and the block carries on in the next one.
+						cut.End, next = y, y
+					}
 					return cut, next, false, cursor
 				}
 				if limit >= fr.contentEnd-fragEps {
@@ -2228,6 +2292,23 @@ func (fr *Fragmenter) roomAt(y, start float64) (bool, BreakLevel) {
 		return overFound, overLevel
 	}
 	return true, level
+}
+
+// roomEndingBefore returns the start of the first room of a box with a block
+// size of its own that begins past limit and before stop: where the content
+// that overflows a fragmentainer ends, with empty block size below it.
+func (fr *Fragmenter) roomEndingBefore(limit, stop, start float64) (float64, bool) {
+	best, found := 0.0, false
+	k := sort.Search(len(fr.rooms), func(i int) bool { return fr.rooms[i].lo > math.Max(limit, start)+fragEps })
+	for ; k < len(fr.rooms) && fr.rooms[k].lo < stop-fragEps; k++ {
+		r := fr.rooms[k]
+		if r.over || r.auto || r.avoid || r.row {
+			continue
+		}
+		// Rooms are ordered by their top, so the first one that qualifies is the nearest.
+		return r.lo, true
+	}
+	return best, found
 }
 
 // Balance finds the smallest column height, in steps of 1/64 px, at which
@@ -2624,7 +2705,7 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 		p.settleRel()
 		p.H = pb - pt
 		p.Continued = cb > hi+fragEps || c.cutPre && c.Continued
-		if (p.Continued || c.fillCut && cb <= hi+fragEps) && !(kind == FragmentPages && isTableSection(c)) {
+		if (p.Continued || c.fillCut && cb <= hi+fragEps && !math.IsInf(hi, 1)) && !(kind == FragmentPages && isTableSection(c)) {
 			// A piece that carries on fills the rest of its fragmentainer.
 			p.H = math.Max(fill-pt, p.H)
 		}
