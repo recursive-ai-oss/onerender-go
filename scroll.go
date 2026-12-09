@@ -223,7 +223,7 @@ func collectOverflow(f *Fragment, wantM bool) (in, oof, inM rectSet) {
 	root := f.parent == nil
 	rtl := f.Box != nil && f.Box.Style.Direction == DirectionRTL
 	sp := ovfFrPool.Get().(*[]ovfFr)
-	stack := append((*sp)[:0], fr{f, 0, 0})
+	stack := append((*sp)[:0], fr{f, 0, 0, 0, false})
 	defer func() { *sp = stack[:0]; ovfFrPool.Put(sp) }()
 	for len(stack) > 0 {
 		cur := stack[len(stack)-1]
@@ -278,12 +278,20 @@ func collectOverflow(f *Fragment, wantM bool) (in, oof, inM rectSet) {
 				}
 				continue
 			}
-			in.add(x, y, x+ch.W, y+ch.H)
+			capX, hasCap := cur.capX, cur.hasCap
+			if ch.hangs {
+				capX, hasCap = x+ch.hangEnd, true
+			}
+			x1 := x + ch.W
+			if hasCap {
+				x1 = math.Max(math.Min(x1, capX), x)
+			}
+			in.add(x, y, x1, y+ch.H)
 			if wantM {
-				inM.add(x, y, x+ch.W, y+ch.H)
+				inM.add(x, y, x1, y+ch.H)
 			}
 			if len(ch.Children) > 0 {
-				stack = append(stack, fr{ch, x, y})
+				stack = append(stack, fr{ch, x, y, capX, hasCap})
 			}
 		}
 	}
@@ -351,6 +359,10 @@ func fragOverflow(f *Fragment) Rect {
 type ovfFr struct {
 	f      *Fragment
 	ox, oy float64
+	// capX limits the right edge the fragment's text adds to scrollable
+	// overflow where spaces hang past the end of a line (hasCap).
+	capX   float64
+	hasCap bool
 }
 
 var ovfFrPool = sync.Pool{New: func() any { s := make([]ovfFr, 0, 64); return &s }}

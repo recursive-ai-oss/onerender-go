@@ -54,10 +54,14 @@ func (p *Page) syncScrollMarkerPseudos(id NodeID, n onehtml.Node, ost *Style) {
 			gs = NewStyle()
 			gs.InheritFrom(ost)
 		}
+		// The group never takes its size from its markers: the user-agent
+		// sheet gives it size containment, important (CSS Overflow 5
+		// section 3.1.4).
 		if gs.Display == DisplayInline {
 			// The default group is a row of its markers.
 			gs.Display = DisplayFlex
 		}
+		gs.Contain |= ContainSize & containApplies(gs.Display)
 	}
 	t.SetPseudo(id, PseudoScrollMarkerGroup, gs)
 	if made {
@@ -100,10 +104,18 @@ func (p *Page) placeScrollGroup(id NodeID) {
 	}
 	gn := &t.nodes[g]
 	if n.grpAfter {
-		if gn.parent == parent && gn.prev == id {
+		// A group after its container follows the container's scroll
+		// buttons too.
+		anchor := id
+		for _, b := range n.psb {
+			if b != NoNode && t.valid(b) && t.nodes[b].parent == parent {
+				anchor = b
+			}
+		}
+		if gn.parent == parent && gn.prev == anchor {
 			return
 		}
-		t.InsertBefore(parent, g, n.next)
+		t.InsertBefore(parent, g, t.nodes[anchor].next)
 		return
 	}
 	if gn.parent == parent && gn.next == id {
@@ -116,6 +128,7 @@ func (p *Page) placeScrollGroup(id NodeID) {
 // elements it serves, in document order, and drops groups whose container is
 // gone.
 func (p *Page) syncScrollMarkers() {
+	p.placeScrollButtonOwners()
 	if len(p.scrollGroups) == 0 {
 		return
 	}

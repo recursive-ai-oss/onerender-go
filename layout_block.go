@@ -1188,7 +1188,10 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 			hasContent = true
 			cursor = out.botY
 			strut = out.endStrut
-			if fb := out.frag; fb.hasBase {
+			// A box of the other writing mode has no baseline in this axis
+			// to offer its container (CSS Writing Modes 4 section 4.1; CSS
+			// Align 3 section 9.1).
+			if fb := out.frag; fb.hasBase && !c.isIsland(ch) {
 				if !haveBase {
 					firstBase = out.topY - originY + fb.baseline
 					haveBase = true

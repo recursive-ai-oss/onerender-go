@@ -59,7 +59,7 @@ func (q *painter) ellipsisCut(f *Fragment) (ellCut, bool) {
 					}
 				}
 			}
-			return ellCut{room: room + 1e-4, ell: q.shapeEllipsisRuns(text, cont.Box.Style)}, true
+			return ellCut{room: room + 1e-4, ell: q.shapeEllipsisRuns(text, lineStyle(cont.Box.Style, line))}, true
 		}
 		return ellCut{}, false
 	}
@@ -92,6 +92,7 @@ func (q *painter) ellipsisCut(f *Fragment) (ellCut, bool) {
 
 // lineEllipsis works out the cuts of every text fragment on a line.
 func (q *painter) lineEllipsis(line, cont *Fragment, cs *Style) map[*Fragment]ellCut {
+	cs = lineStyle(cs, line)
 	type leaf struct {
 		f         *Fragment
 		left, top float64
@@ -407,4 +408,47 @@ func lastCluster(f *Fragment) float64 {
 		return w
 	}
 	return 0
+}
+
+// graphemeStart returns the glyph index, not below lo, from which the glyphs
+// up to n belong to the extended grapheme cluster that glyph n continues, so
+// that they are hidden together with it. clusters are byte offsets into text,
+// one per glyph. It is n when glyph n starts a character.
+func graphemeStart(text string, clusters []int, lo, n int) int {
+	var breaks []int
+	for b := range onefont.GraphemeBreaks(text) {
+		breaks = append(breaks, b)
+	}
+	starts := func(m int) bool {
+		if m <= 0 || clusters[m-1] == clusters[m] {
+			return m <= 0
+		}
+		c := clusters[m]
+		if c == 0 {
+			return true
+		}
+		_, ok := slices.BinarySearch(breaks, c)
+		return ok
+	}
+	for n > lo && !starts(n) {
+		n--
+	}
+	return n
+}
+
+// lineStyle returns the style of a container as its line sees it: the line's
+// resolved paragraph direction, which for unicode-bidi: plaintext comes from
+// the text and not from direction. The ellipsis string takes its base
+// direction from the line, not from its own first strong character (observed
+// behaviour).
+func lineStyle(cs *Style, line *Fragment) *Style {
+	if cs.WritingMode.Vertical() || line == nil || line.lineRTL == (cs.Direction == DirectionRTL) {
+		return cs
+	}
+	c := *cs
+	c.Direction = DirectionLTR
+	if line.lineRTL {
+		c.Direction = DirectionRTL
+	}
+	return &c
 }

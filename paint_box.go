@@ -1060,6 +1060,12 @@ func (q *painter) tablePartCells(f *Fragment, x, y float64) (cells []Rect, ok bo
 					// to left.
 					rtl := table.Box.Style.Direction == DirectionRTL
 					if table.Box.Style.WritingMode.Vertical() {
+						// sideways-lr runs its inline axis upward, so its
+						// inline start is the bottom (CSS Writing Modes 4
+						// section 3.1).
+						if table.Box.Style.WritingMode == WritingModeSidewaysLr {
+							rtl = !rtl
+						}
 						edge := r.Y
 						if rtl {
 							edge = r.Y + r.H

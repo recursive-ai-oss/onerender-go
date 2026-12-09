@@ -634,7 +634,9 @@ func (c *layoutCtx) islandIntrinsic(b *Box) float64 {
 func (c *layoutCtx) islandMeasure(b *Box) (w, base float64, hasBase bool) {
 	c.p.islandVP = true
 	// Measuring: percentages of the container's size act as auto.
-	in := flowIn{bfc: c.p.fpool.getBFC(), cbW: c.vw, cbH: c.vh, shrink: true, cbWIndef: true}
+	// A percentage margin or padding is cyclic with the size measured here and
+	// counts as zero (CSS Sizing 3 section 5.2.1).
+	in := flowIn{bfc: c.p.fpool.getBFC(), cbW: c.vw, cbH: c.vh, shrink: true, cbWIndef: true, hasPct: true}
 	if c.frame.Vertical() {
 		in.cbW, in.cbH = c.vh, c.vw
 	}
@@ -652,7 +654,7 @@ func (c *layoutCtx) islandMeasure(b *Box) (w, base float64, hasBase bool) {
 // whose main axis is the box's block axis (CSS Flexbox 1 section 9.2 step 3).
 func (c *layoutCtx) islandContentWidth(b *Box) float64 {
 	c.p.islandVP = true
-	in := flowIn{bfc: c.p.fpool.getBFC(), cbW: c.vw, cbH: c.vh, shrink: true, cbWIndef: true, autoW: true}
+	in := flowIn{bfc: c.p.fpool.getBFC(), cbW: c.vw, cbH: c.vh, shrink: true, cbWIndef: true, autoW: true, hasPct: true}
 	if c.frame.Vertical() {
 		in.cbW, in.cbH = c.vh, c.vw
 	}
