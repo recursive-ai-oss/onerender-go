@@ -10,6 +10,11 @@ type anchorIndex struct {
 	kids  int // how many children of frag were walked
 	boxes []*Box
 	frags map[*Box][]*Fragment
+	// split marks inline anchor boxes that blocks split.
+	split map[*Box]bool
+	// prim is the first box met for an inline element: the one anchor name
+	// queries answer with, whatever piece of it they meet.
+	prim map[NodeID]*Box
 }
 
 // anchorsOf returns the index of the anchors under a containing block
@@ -26,6 +31,49 @@ func (c *layoutCtx) anchorsOf(cbFrag *Fragment) *anchorIndex {
 }
 
 func (ix *anchorIndex) register(f *Fragment) {
+	if f.Box == nil || f.Box.Style == nil {
+		return
+	}
+	box := f.Box
+	// An inline box split around a block is several boxes; the anchor is the
+	// first, and its anchor box takes the fragments of all of them and of the
+	// blocks it is split around (CSS 2.2 section 9.2.1.1; CSS Anchor
+	// Positioning 1 section 2.2: all the fragments of the element).
+	if f.Kind == FragInline && box.Node != NoNode {
+		if ix.prim == nil {
+			ix.prim = map[NodeID]*Box{}
+		}
+		if pb := ix.prim[box.Node]; pb != nil {
+			box = pb
+		} else {
+			ix.prim[box.Node] = box
+		}
+	} else if f.Kind == FragBox && !box.Anonymous && len(box.around) > 0 {
+		for _, n := range box.around {
+			if pb := ix.prim[n]; pb != nil {
+				if pb.Style != nil && pb.Style.anchor != nil && len(pb.Style.anchor.names) > 0 {
+					if _, ok := ix.frags[pb]; !ok {
+						ix.boxes = append(ix.boxes, pb)
+					}
+					ix.frags[pb] = append(ix.frags[pb], f)
+					if ix.split == nil {
+						ix.split = map[*Box]bool{}
+					}
+					ix.split[pb] = true
+				}
+			}
+		}
+	}
+	if box != f.Box && f.Kind == FragInline {
+		if a := box.Style.anchor; a == nil || len(a.names) == 0 {
+			return
+		}
+		if _, ok := ix.frags[box]; !ok {
+			ix.boxes = append(ix.boxes, box)
+		}
+		ix.frags[box] = append(ix.frags[box], f)
+		return
+	}
 	if f.Box == nil || f.Box.Style == nil || (f.Kind != FragBox && f.Kind != FragInline) {
 		return
 	}
@@ -60,7 +108,25 @@ func (ix *anchorIndex) sync() {
 // coordinates of the containing block fragment. It is nil when no fragment
 // is attached to that fragment.
 func (ix *anchorIndex) rectOf(b *Box, cbFrag *Fragment) *anchorRect {
-	return boxRectIn(ix.frags[b], b, cbFrag)
+	frags := ix.frags[b]
+	if ix.split[b] {
+		// The lines around the blocks, which span their block's width, belong
+		// to the anchor box as well.
+		frags = append([]*Fragment(nil), frags...)
+		for _, f := range ix.frags[b] {
+			if f.Kind != FragInline {
+				continue
+			}
+			p := f.parent
+			for p != nil && p.Kind != FragLine && p.Kind != FragBox {
+				p = p.parent
+			}
+			if p != nil && p.Kind == FragLine {
+				frags = append(frags, p)
+			}
+		}
+	}
+	return boxRectIn(frags, b, cbFrag)
 }
 
 func boxRectIn(frags []*Fragment, b *Box, cbFrag *Fragment) *anchorRect {
@@ -72,6 +138,7 @@ func boxRectIn(frags []*Fragment, b *Box, cbFrag *Fragment) *anchorRect {
 		// block (CSS Anchor Positioning 1 section 2.2).
 		xs := [4]float64{0, f.W, 0, f.W}
 		ys := [4]float64{0, 0, f.H, f.H}
+		var zs [4]float64
 		ok, unbounded := false, false
 		for cur := f; cur != nil; cur = cur.parent {
 			if cur == cbFrag {
@@ -86,14 +153,20 @@ func boxRectIn(frags []*Fragment, b *Box, cbFrag *Fragment) *anchorRect {
 				if st := cur.Box.Style; st.Transform != "" && st.Transform != "none" || cur.parent != nil && cur.parent.Box != nil && cur.parent.Kind == FragBox && cur.parent.Box.Style.Paint.Perspective > 0 {
 					if m, tok := boxMatrix(cur, cur.X, cur.Y); tok {
 						for i := range xs {
-							px, py, pok := m.point(xs[i], ys[i])
+							px, py, pz, pok := m.point3(xs[i], ys[i], zs[i])
 							if !pok {
 								unbounded = true
 							}
-							xs[i], ys[i] = px, py
+							xs[i], ys[i], zs[i] = px, py, pz
 						}
 					}
 				}
+			}
+			// Depth survives only inside a preserve-3d parent; otherwise the
+			// children are flattened into the parent's plane before its own
+			// transform applies (CSS Transforms 2 section 9).
+			if cur.parent == nil || cur.parent.Box == nil || cur.parent.Kind != FragBox || !cur.parent.Box.Style.Paint.Preserve3D {
+				zs = [4]float64{}
 			}
 		}
 		if !ok || unbounded {

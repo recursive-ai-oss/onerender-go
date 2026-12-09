@@ -18,7 +18,8 @@ func (c *layoutCtx) resolveAbs(list []pendingPos, cbBox *Box, cbFrag *Fragment, 
 			last[list[i].box] = i
 		}
 	}
-	for i, pd := range list {
+	for i := 0; i < len(list); i++ {
+		pd := list[i]
 		// Measuring passes over a subtree register its positioned boxes
 		// again each time; only the last registration is the one of the
 		// layout that stays.
@@ -38,8 +39,42 @@ func (c *layoutCtx) resolveAbs(list []pendingPos, cbBox *Box, cbFrag *Fragment, 
 				continue
 			}
 		}
+		// An anchored box waits once for boxes that this round's placements
+		// registered at the same level: its anchor may sit in one of them,
+		// such as a fixed box nested in another fixed box (CSS Anchor
+		// Positioning 1 section 2.3 only asks that the anchor is not
+		// positioned after it by layout order of the containing blocks).
+		if a := pd.box.Style.anchor; a != nil && pd.ap == nil && len(c.pend) > 0 && a.active(pd.box.Style) {
+			if top := len(c.pend) - 1; hasNewPending(c.pend[top]) {
+				pd.waited = true
+				c.pend[top] = append(c.pend[top], pd)
+				continue
+			}
+		}
+		// The boxes of a line come in visual order, which is not the tree
+		// order in right-to-left text: an anchored box also waits for the
+		// boxes behind it that carry anchor names.
+		if a := pd.box.Style.anchor; a != nil && !pd.waited && pd.ap == nil && a.active(pd.box.Style) && namesBehind(list[i+1:]) {
+			pd.waited = true
+			list = append(list, pd)
+			if last != nil {
+				last[pd.box] = len(list) - 1
+			}
+			continue
+		}
 		c.placeAbs(pd, cbFrag, cb, dir)
 	}
+}
+
+// namesBehind reports whether a box that is not itself anchored but has an
+// anchor name is in the list.
+func namesBehind(l []pendingPos) bool {
+	for i := range l {
+		if a := l[i].box.Style.anchor; a != nil && len(a.names) > 0 && !l[i].waited && !a.active(l[i].box.Style) {
+			return true
+		}
+	}
+	return false
 }
 
 func fragOffsetWithin(f, anchor *Fragment) (x, y float64) {
@@ -74,51 +109,20 @@ func (c *layoutCtx) placeAbsAt(pd pendingPos, cbFrag *Fragment, cb Rect, cbDir D
 	}
 	st := b.Style
 	var gridArea *gridAbsArea
-	var deepArea gridAbsArea
-	deep := false
-	if pd.grid == nil && pd.holder != cbFrag && cbFrag.Box != nil && cbFrag.Box.gridLast != nil && cbFrag.Box.Style.IsGridContainer() {
-		// A deeper descendant whose containing block is a grid container is
-		// placed in its grid area too (CSS Grid 2 section 9.4).
-		deepArea = cbFrag.Box.gridLast.absAreaOf(b)
-		deep = deepArea.set
-	}
-	// A box placed outside the frame of its grid container, which is in a
-	// vertical writing mode, has the container's lines and alignments mapped
-	// to physical sides first.
 	var phys gridAbs
 	hasPhys := false
-	if gb := gridBoxOf(pd, cbFrag); gb != nil && gb.Style.WritingMode.Vertical() && !c.frame.Vertical() {
-		if pd.grid != nil {
-			phys, hasPhys = physGridAbs(*pd.grid, gb, pd.holder), true
-			pd.grid = &phys
-		}
-		if deep {
-			deepArea = physGridArea(deepArea, gb, cbFrag)
-		}
+	deep := false
+	ga, d, ph, hp, ok := c.absGridArea(pd, cbFrag)
+	deep, hasPhys = d, hp
+	if ph != nil {
+		phys = *ph
+		pd.grid = &phys
 	}
-	if g := pd.grid; deep || g != nil && g.area.set && pd.holder == cbFrag {
-		if deep {
-			g = &gridAbs{area: deepArea}
-		}
-		// The grid container is the containing block: the grid area bounds
-		// the box, and an edge without a line is the padding edge (CSS Grid
-		// 2 section 9.4).
-		a := g.area
-		x0, x1, y0, y1 := cb.X, cb.X+cb.W, cb.Y, cb.Y+cb.H
-		if a.hasX0 {
-			x0 = cbFrag.padL + a.x0
-		}
-		if a.hasX1 {
-			x1 = cbFrag.padL + a.x1
-		}
-		if a.hasY0 {
-			y0 = cbFrag.padT + a.y0
-		}
-		if a.hasY1 {
-			y1 = cbFrag.padT + a.y1
-		}
-		cb = Rect{x0, y0, math.Max(0, x1-x0), math.Max(0, y1-y0)}
-		gridArea = &a
+	if ok && pd.ap == nil {
+		cb = areaRect(ga, cbFrag, cb)
+	}
+	if ok {
+		gridArea = &ga
 	}
 	hx, hy := fragOffsetWithin(pd.holder, cbFrag)
 	staticX, staticY := hx+pd.relX, hy+pd.relY
@@ -385,4 +389,72 @@ func (c *layoutCtx) placeAbsAt(pd pendingPos, cbFrag *Fragment, cb Rect, cbDir D
 		cbFrag.Children = append(cbFrag.Children, f)
 	}
 	return f
+}
+
+// hasNewPending reports whether a level holds a box that has not been put
+// behind others yet; the boxes that waited do not count, so waiting ends.
+func hasNewPending(l []pendingPos) bool {
+	for i := range l {
+		if !l[i].waited {
+			return true
+		}
+	}
+	return false
+}
+
+// areaRect is the containing block a grid area makes inside cbFrag: the
+// grid area bounds the box, and an edge without a line is the padding edge
+// (CSS Grid 2 section 9.4).
+func areaRect(a gridAbsArea, cbFrag *Fragment, cb Rect) Rect {
+	x0, x1, y0, y1 := cb.X, cb.X+cb.W, cb.Y, cb.Y+cb.H
+	if a.hasX0 {
+		x0 = cbFrag.padL + a.x0
+	}
+	if a.hasX1 {
+		x1 = cbFrag.padL + a.x1
+	}
+	if a.hasY0 {
+		y0 = cbFrag.padT + a.y0
+	}
+	if a.hasY1 {
+		y1 = cbFrag.padT + a.y1
+	}
+	return Rect{x0, y0, math.Max(0, x1-x0), math.Max(0, y1-y0)}
+}
+
+// absGridArea finds the grid area that bounds an absolutely positioned box
+// whose containing block is a grid container (CSS Grid 2 section 9.4): the
+// box's own lines, or those of a deeper descendant's. phys carries the
+// box's grid data mapped to physical sides when the container is in a
+// vertical writing mode and the frame is not.
+func (c *layoutCtx) absGridArea(pd pendingPos, cbFrag *Fragment) (a gridAbsArea, deep bool, phys *gridAbs, hasPhys bool, ok bool) {
+	b := pd.box
+	var deepArea gridAbsArea
+	if pd.grid == nil && pd.holder != cbFrag && cbFrag.Box != nil && cbFrag.Box.gridLast != nil && cbFrag.Box.Style.IsGridContainer() {
+		// A deeper descendant whose containing block is a grid container is
+		// placed in its grid area too.
+		deepArea = cbFrag.Box.gridLast.absAreaOf(b)
+		deep = deepArea.set
+	}
+	// A box placed outside the frame of its grid container, which is in a
+	// vertical writing mode, has the container's lines and alignments mapped
+	// to physical sides first.
+	g := pd.grid
+	if gb := gridBoxOf(pd, cbFrag); gb != nil && gb.Style.WritingMode.Vertical() && !c.frame.Vertical() {
+		if pd.grid != nil {
+			ph := physGridAbs(*pd.grid, gb, pd.holder)
+			phys, hasPhys = &ph, true
+			g = &ph
+		}
+		if deep {
+			deepArea = physGridArea(deepArea, gb, cbFrag)
+		}
+	}
+	if deep {
+		return deepArea, true, phys, hasPhys, true
+	}
+	if g != nil && g.area.set && pd.holder == cbFrag {
+		return g.area, false, phys, hasPhys, true
+	}
+	return gridAbsArea{}, false, phys, hasPhys, false
 }

@@ -1613,7 +1613,7 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 		inlineCBs := map[*Box]Rect{}
 		for _, d := range deferred {
 			pd := pendingPos{box: d.box, holder: boxFrag, relX: d.x - originX, relY: d.y - originY, fixed: d.fixed, rtl: d.rtl, sx: d.sx, sy: d.sy, grid: d.ga}
-			if d.cb != nil {
+			if d.cb != nil && !(b.Anonymous && d.box.Style.anchor != nil && d.box.Style.anchor.active(d.box.Style)) {
 				// The containing block is a positioned inline box: its
 				// fragments are all in this block's lines, so the box can
 				// be placed now.

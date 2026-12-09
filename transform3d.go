@@ -44,6 +44,18 @@ func (m mat4) point(x, y float64) (px, py float64, ok bool) {
 	return (float64(m[0]*x) + float64(m[4]*y) + m[12]) / w, (float64(m[1]*x) + float64(m[5]*y) + m[13]) / w, true
 }
 
+// point3 maps a point with a depth through m and divides by w, keeping the
+// mapped depth.
+func (m mat4) point3(x, y, z float64) (px, py, pz float64, ok bool) {
+	w := float64(m[3]*x) + float64(m[7]*y) + float64(m[11]*z) + m[15]
+	if !(w > 1e-9) {
+		return 0, 0, 0, false
+	}
+	return (float64(m[0]*x) + float64(m[4]*y) + float64(m[8]*z) + m[12]) / w,
+		(float64(m[1]*x) + float64(m[5]*y) + float64(m[9]*z) + m[13]) / w,
+		(float64(m[2]*x) + float64(m[6]*y) + float64(m[10]*z) + m[14]) / w, true
+}
+
 // flat returns the 2D matrix equivalent to m for points in the z = 0 plane
 // when m has no perspective part (the w row is constant).
 func (m mat4) flat() (affine, bool) {
