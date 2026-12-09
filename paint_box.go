@@ -134,6 +134,13 @@ func (q *painter) geomOf(f *Fragment, x, y float64) boxGeom {
 	}
 	g.pb = Rect{g.bb.X + g.bw[EdgeLeft], g.bb.Y + g.bw[EdgeTop], g.bb.W - g.bw[EdgeLeft] - g.bw[EdgeRight], g.bb.H - g.bw[EdgeTop] - g.bw[EdgeBottom]}
 	g.cb = q.snapRect(x+f.padL, y+f.padT, f.contW, f.contH)
+	if f.Box.collapsedTable && f.capT == 0 && f.capB == 0 {
+		// A collapsing table has no padding, and the half of each outer
+		// collapsed border that lies inside its box is its border (CSS 2.2
+		// section 17.6.2), so the padding box that backgrounds position in is
+		// the content box.
+		g.pb = g.cb
+	}
 	g.pad = [4]float64{g.cb.Y - g.pb.Y, g.pb.X + g.pb.W - g.cb.X - g.cb.W, g.pb.Y + g.pb.H - g.cb.Y - g.cb.H, g.cb.X - g.pb.X}
 	g.rb = outerRadii(st, f.W, f.H)
 	if sliceCut && !g.rb.IsZero() {

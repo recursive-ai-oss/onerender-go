@@ -74,3 +74,22 @@ func TestInlineBlockAroundBlockTableKeepsBottomBaseline(t *testing.T) {
 		t.Fatalf("sibling at y=%v, want 90 (baseline at the inline-block's bottom edge)", r.Y)
 	}
 }
+
+// CSS 2.2 section 17.6.2: in the collapsing model the half of the table's
+// outer collapsed border inside its box is its border, so background-position
+// measures from the padding edge inside it.
+func TestCollapsedTableBackgroundOriginIsInsideHalfBorders(t *testing.T) {
+	p := newTestPage(t, `<body style="margin:0"><table style="border-collapse:collapse;border:8px solid transparent;background:linear-gradient(red,blue) 0 0/10px 10px no-repeat"><tr><td style="padding:0;border:0"><div style="width:20px;height:20px"></div></td></tr></table></body>`, 400, 200)
+	found := false
+	for _, it := range paintKinds(t, p) {
+		if near(it.Rect.W, 10) && near(it.Rect.H, 10) {
+			found = true
+			if !near(it.Rect.X, 4) || !near(it.Rect.Y, 4) {
+				t.Fatalf("background tile at (%v,%v), want (4,4)", it.Rect.X, it.Rect.Y)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("no 10x10 background tile painted")
+	}
+}
