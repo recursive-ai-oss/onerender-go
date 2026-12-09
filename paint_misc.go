@@ -1171,8 +1171,32 @@ func marginPx(st *Style, e Edge) float64 {
 // rasterizer that draws the text of inline SVG: that text is drawn by the SVG
 // renderer, which reads font files itself. The slices must not be changed.
 func (p *Page) SVGFonts() [][]byte {
-	if p.opts.Fonts == nil {
-		return nil
+	var out [][]byte
+	if p.opts.Fonts != nil {
+		out = p.opts.Fonts.sourceFiles()
 	}
-	return p.opts.Fonts.sourceFiles()
+	// The page's @font-face fonts too: the text of an svg names them with the
+	// same families the rest of the page does, and nothing else asks for them
+	// to be read (CSS Fonts 4 section 4).
+	if p.fonts != nil {
+		for _, d := range p.fonts.doc {
+			if len(out) >= maxSVGFontFiles {
+				break
+			}
+			if f := d.load(p.fonts); f != nil && len(f.src) > 0 && !containsFontFile(out, f.src) {
+				out = append(out, f.src)
+			}
+		}
+	}
+	return out
+}
+
+// containsFontFile reports whether the list already holds this font file.
+func containsFontFile(list [][]byte, src []byte) bool {
+	for _, s := range list {
+		if len(s) == len(src) && len(s) > 0 && &s[0] == &src[0] {
+			return true
+		}
+	}
+	return false
 }

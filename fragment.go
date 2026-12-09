@@ -99,8 +99,12 @@ type Fragment struct {
 	// rubyOver and rubyUnder are how far ruby annotations reach above and
 	// below the box, which adds to the height of the line it sits in.
 	rubyOver, rubyUnder float64
-	hasBase             bool
-	padL, padT          float64 // border + padding on the start sides (content box offset)
+	// rubyCut is how much narrower a ruby container is than its columns by
+	// the overhang already applied to it, so that a layout reusing the
+	// fragment does not apply it again.
+	rubyCut    float64
+	hasBase    bool
+	padL, padT float64 // border + padding on the start sides (content box offset)
 	// legendExtra is how far the legend of a fieldset pushed the content box
 	// below the border: it sits in the first fragment only.
 	legendExtra float64

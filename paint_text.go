@@ -470,6 +470,11 @@ func (q *painter) paintDecoLines(owner NodeID, d decoRef, op *paintOp, base floa
 	// The lines follow the decorating box's baseline; the glyphs keep theirs.
 	shift := q.decoShift(op.f, d, met.ascent)
 	lbase, ly := base-shift, op.y-shift
+	if s.FromFont && decoFontSizeFor(op.f.Box, d.box) <= 0 {
+		// The font's recommended thickness scales with the size, so text of
+		// size zero has a line of no thickness.
+		return
+	}
 	thick := s.Thickness
 	if ut := q.fromFontThickness(d, met); s.FromFont && ut > 0 {
 		// from-font takes the thickness the font file recommends (CSS Text
