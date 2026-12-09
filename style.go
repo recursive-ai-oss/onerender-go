@@ -195,6 +195,9 @@ const (
 	// (-webkit-baseline-middle, what the align attribute of an image maps
 	// middle to).
 	VerticalAlignBaselineMiddle
+	// VerticalAlignCenter centres the box on the line box (only through
+	// baseline-shift: center, CSS Inline 3 section 4.4).
+	VerticalAlignCenter
 )
 
 // VerticalAlign is the computed vertical-align.

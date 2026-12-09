@@ -104,5 +104,5 @@ func extendsCluster(b []byte) bool {
 		return false
 	}
 	r, _ := utf8.DecodeRune(b)
-	return r >= 0x300 && (unicode.Is(unicode.M, r) || r == 0x200D || r >= 0xFE00 && r <= 0xFE0F)
+	return r >= 0x300 && (unicode.Is(unicode.M, r) || r == 0x200C || r == 0x200D || r >= 0xFE00 && r <= 0xFE0F)
 }

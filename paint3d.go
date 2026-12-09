@@ -189,6 +189,13 @@ func (q *painter) sortPlanes(planes []*plane3D) []piece3D {
 			pl.hidden = true
 			continue
 		}
+		if q.paintsNothing(pl) {
+			// A plane with nothing to paint has no depth to order: cutting
+			// the planes that cross it would only leave seams in them.
+			pl.poly = nil
+			ps = append(ps, piece3D{pl: i})
+			continue
+		}
 		if !pl.fitPlane(poly) {
 			// A plane seen edge on has no area to order; it keeps its place.
 			pl.poly = nil
@@ -451,4 +458,23 @@ func (q *painter) planeClip(s *scopeNode) *scopeNode {
 	c := *s
 	c.shape = &out
 	return &c
+}
+
+// paintsNothing reports whether a plane is a plain box with no background,
+// border, shadow or outline of its own and nothing else in its plane.
+func (q *painter) paintsNothing(pl *plane3D) bool {
+	if len(pl.own.neg)+len(pl.own.zero)+len(pl.own.pos)+len(pl.own.out) != 0 || len(pl.ops) > 1 {
+		return false
+	}
+	if len(pl.ops) == 0 {
+		return true
+	}
+	op := pl.ops[0]
+	st := pl.f.Box.Style
+	if op.kind != opBox || op.f != pl.f || pl.f.Kind != FragBox || pl.f.Node == NoNode || st.Display != DisplayBlock {
+		return false
+	}
+	return !hasBackground(st) && len(st.Paint.BoxShadow) == 0 && st.Paint.Outline.Style <= BorderHidden &&
+		borderUsed(st, EdgeLeft) == 0 && borderUsed(st, EdgeRight) == 0 && borderUsed(st, EdgeTop) == 0 && borderUsed(st, EdgeBottom) == 0 &&
+		len(st.Paint.Filter) == 0 && q.p.control(pl.f.Node) == nil
 }

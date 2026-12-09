@@ -114,6 +114,14 @@ type SVGSource interface {
 	ImageSVG(h onerender.ImageHandle) (markup []byte, ok bool)
 }
 
+// SVGFontSource is a [PixelSource] that can give the font files inline SVG
+// text is drawn with; a [*onerender.Page] does. A source without it draws SVG
+// shapes only: text in an SVG has no font to use.
+type SVGFontSource interface {
+	// SVGFonts returns font files, the preferred first.
+	SVGFonts() [][]byte
+}
+
 // EncodePNG writes any image to w as a PNG file through oneimage. It is a
 // convenience for programs that do not import oneimage and has no options;
 // see oneimage.EncodePNG to set compression.

@@ -60,6 +60,10 @@ type FontFace struct {
 	// for a font without them. Variants of a face share it.
 	color *colorTables
 
+	// src is the font file the face was read from, kept for drawing the text
+	// of inline SVG, whose renderer reads font files.
+	src []byte
+
 	key    uint64 // FaceKey, computed on first use
 	keySet bool
 
@@ -208,6 +212,7 @@ func (f *Fonts) add(ctx context.Context, data []byte, o FaceOptions, fallback, o
 			continue
 		}
 		ff := newFontFace(face, o)
+		ff.src = sfnt
 		ff.fallback, ff.optional = fallback, optional
 		f.insert(ff)
 		added++
@@ -409,5 +414,28 @@ func (f *Fonts) registeredOrder() []string {
 			out = append(out, ff.Family)
 		}
 	}
+	return out
+}
+
+// maxSVGFontFiles bounds how many font files an inline SVG's text may draw
+// with, so a document with thousands of faces does not parse them all.
+const maxSVGFontFiles = 32
+
+// sourceFiles lists the font files behind the registered faces, primary faces
+// first and each file once, up to maxSVGFontFiles.
+func (f *Fonts) sourceFiles() [][]byte {
+	var out [][]byte
+	seen := map[*byte]bool{}
+	add := func(list []*FontFace) {
+		for _, ff := range list {
+			if len(ff.src) == 0 || len(out) >= maxSVGFontFiles || seen[&ff.src[0]] {
+				continue
+			}
+			seen[&ff.src[0]] = true
+			out = append(out, ff.src)
+		}
+	}
+	add(f.faces)
+	add(f.fallback)
 	return out
 }

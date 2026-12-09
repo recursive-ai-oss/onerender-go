@@ -333,3 +333,25 @@ func TestEmphasisStringMarksUprightInVerticalLine(t *testing.T) {
 		t.Errorf("turned-back marks: %d more transforms than without marks, want 3", marked-plain)
 	}
 }
+
+// Emphasis marks apply to a ruby base and not to its annotation (CSS Text
+// Decoration 3 section 3.2).
+func TestEmphasisMarksSkipRubyText(t *testing.T) {
+	marks := func(html string) (n int) {
+		p := newTestPage(t, `<style>body{margin:0;font:20px/2 Liberation Sans}ruby{text-emphasis:filled circle}</style>`+html, 400, 200)
+		l := NewDisplayList()
+		if err := p.Paint(l, PaintOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		for i := 0; i < l.Len(); i++ {
+			if r := l.RunOf(i); r != nil && r.Text == "\u25CF" {
+				n++
+			}
+		}
+		return n
+	}
+	n := marks(`<ruby>ab<rt>cdef</rt></ruby>`)
+	if n != 2 {
+		t.Fatalf("%d marks, want 2: one for each base character and none for the annotation", n)
+	}
+}

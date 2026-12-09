@@ -557,6 +557,7 @@ func reResolveLengths(st *Style, cs *onehtml.ComputedStyle, styles *onehtml.Styl
 		// A raised or lowered length in the font's ex or ch counts with the
 		// element's own font, not the cascade's estimate.
 		redo("vertical-align", &st.VerticalAlign.Length)
+		redo("baseline-shift", &st.VerticalAlign.Length)
 	}
 }
 

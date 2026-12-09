@@ -173,6 +173,11 @@ func parseComputedWith(st *Style, cs *onehtml.ComputedStyle, get func(string) st
 	st.HangingPunctuation = parseHangingPunctuation(get("hanging-punctuation"))
 	st.Emph = emphasisFromLonghands(get, st.WritingMode.Vertical())
 	st.Emph.resolveAuto(st.Lang)
+	if st.Display == DisplayRubyText {
+		// Emphasis marks apply to the ruby base only (CSS Text Decoration 3
+		// section 3.2, its style sheet: rt { text-emphasis: none }).
+		st.Emph = EmphasisSpec{}
+	}
 	// Browsers draw annotations under the base only for plain under:
 	// alternate and inter-character fall back to over.
 	rp := asciiLower(get("ruby-position"))
@@ -279,6 +284,14 @@ func parseComputedWith(st *Style, cs *onehtml.ComputedStyle, get func(string) st
 		}
 	}
 	st.VerticalAlign = parseVerticalAlign(getPx("vertical-align"))
+	// baseline-shift is the longhand of the shift half of the vertical-align
+	// shorthand and also accepts center (CSS Inline 3 section 4.4). A shift
+	// other than zero declared on it wins over the shorthand's.
+	if bs := trimSpace(getPx("baseline-shift")); bs != "" && bs != "0" {
+		if v := parseBaselineShift(bs); v.Kind != VerticalAlignBaseline && !(v.Kind == VerticalAlignLength && v.Length.Kind == LengthPx && v.Length.Px == 0) {
+			st.VerticalAlign = v
+		}
+	}
 	st.TextOverflowEllipsis = hasPrefix(get("text-overflow"), "ellipsis")
 
 	if t := composeTransform(get("translate"), get("rotate"), get("scale"), parseMotionStyle(st, get, getPx), get("transform")); t != "" {
@@ -499,6 +512,23 @@ func parseTextAlign(s string, dir Direction) TextAlign {
 		return TextAlignAuto
 	}
 	return TextAlignLeft
+}
+
+// parseBaselineShift reads a baseline-shift value: the vertical-align
+// keywords that shift (sub, super, top, bottom), center, or a length or
+// percentage of the element's line height.
+func parseBaselineShift(s string) VerticalAlign {
+	if s == "center" {
+		return VerticalAlign{Kind: VerticalAlignCenter}
+	}
+	switch s {
+	case "sub", "super", "top", "bottom":
+		return parseVerticalAlign(s)
+	}
+	if l, ok := ParseLength(s); ok && l.IsLengthPercentage() {
+		return VerticalAlign{Kind: VerticalAlignLength, Length: l}
+	}
+	return VerticalAlign{}
 }
 
 func parseVerticalAlign(s string) VerticalAlign {

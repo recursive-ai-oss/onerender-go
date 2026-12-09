@@ -439,6 +439,14 @@ func (s *fontSet) build(st *Style) (*fontChain, bool) {
 		for _, g := range s.familyGroups(n) {
 			add(matchFaceAngle(g, st.FontWeight, st.FontStyle, st.FontObliqueAngle, st.FontStretch), true)
 		}
+		// system-ui is the platform's interface font, which follows the
+		// language: for Japanese, Korean and Chinese the regional CJK face
+		// supplies the ideographs the Latin face lacks (CSS Fonts 4 section 2.1.1).
+		if asciiLower(n) == "system-ui" {
+			if reg := cjkRegion(st.Lang); reg != "" {
+				add(matchFaceAngle(s.host.byName["noto sans cjk "+reg], st.FontWeight, st.FontStyle, st.FontObliqueAngle, st.FontStretch), true)
+			}
+		}
 	}
 	// Characters outside the Latin, Greek and Cyrillic blocks go to an
 	// opt-in script font before the default fonts: browsers ask the system

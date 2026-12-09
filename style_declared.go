@@ -346,6 +346,7 @@ func fixDeclared(st *Style, cs *onehtml.ComputedStyle, parent *Style, styles *on
 		fixLineHeightExCh(st, cs, parent, styles, n, u)
 		fixBackgroundExCh(st, cs, styles, n, u, dpr)
 		fixTabSizeExCh(st, styles, cs, n, u)
+		fixDecorationExCh(st, cs, styles, n, u)
 	} else if bi := cs.Get("background-image"); indexOf(bi, "gradient(") >= 0 && gradientNeedsPx(bi, u) {
 		fixBackgroundExCh(st, cs, styles, n, u, dpr)
 	}
@@ -366,6 +367,35 @@ func fixDeclared(st *Style, cs *onehtml.ComputedStyle, parent *Style, styles *on
 		if f, err := strconv.ParseFloat(v[:len(v)-1], 64); err == nil {
 			m := fonts.resolve(st).metrics(st.FontSize)
 			st.WordSpacing = float64(f*m.spaceAdvance) / 100
+		}
+	}
+}
+
+// fixDecorationExCh reads the thickness, offset and inset of a text decoration
+// written in a font-measured unit again with the element's own font (CSS
+// Values 4 section 6.1.1), which the cascade can only estimate.
+func fixDecorationExCh(st *Style, cs *onehtml.ComputedStyle, styles *onehtml.Styles, n onehtml.Node, u unitCtx) {
+	d := &st.Paint.Deco
+	if d.Lines == 0 {
+		return
+	}
+	for _, name := range [...]string{"text-decoration-thickness", "text-underline-offset", "text-decoration-inset"} {
+		text, ok := declaredValue(styles, n, cs, name)
+		if !ok || !hasExChUnit(text) {
+			continue
+		}
+		text = pxify(text, u, true)
+		switch name {
+		case "text-decoration-thickness":
+			if v, ok := decoLength(text, st.FontSize); ok {
+				d.Thickness = v
+			}
+		case "text-underline-offset":
+			if v, ok := decoLength(text, st.FontSize); ok {
+				d.Offset = v
+			}
+		default:
+			*d = decoWithInset(*d, text)
 		}
 	}
 }

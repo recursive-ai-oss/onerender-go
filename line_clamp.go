@@ -259,7 +259,11 @@ func (c *layoutCtx) clampPoints(boxFrag *Fragment, self *Box, top0 float64, pts 
 // within limit (CSS Overflow 4 section 5.2). The earlier of the two wins. ok
 // is false when the container has no clamp point. Points without anything
 // after them are not opportunities.
-func chooseClamp(pts []clampPoint, n int, auto bool, limit, contentBottom float64) (pt clampPoint, ok bool) {
+//
+// With trimEnd set, a line chosen as the end of the clamped content loses the
+// space below the text-box-edge at distance under from its baseline, so it
+// fits when only that trimmed end is within limit (CSS Inline 3 section 6.1).
+func chooseClamp(pts []clampPoint, n int, auto bool, limit, contentBottom float64, trimEnd bool, under float64) (pt clampPoint, ok bool) {
 	idx := -1
 	if n > 0 {
 		seen := 0
@@ -278,7 +282,11 @@ func chooseClamp(pts []clampPoint, n int, auto bool, limit, contentBottom float6
 	}
 	if auto && !math.IsInf(limit, 1) && contentBottom > limit+1e-6 {
 		for i := len(pts) - 2; i >= 0; i-- {
-			if math.Min(pts[i].y, pts[i].cap)+pts[i].tail <= limit+1e-6 {
+			end := math.Min(pts[i].y, pts[i].cap) + pts[i].tail
+			if trimEnd && pts[i].line != nil {
+				end -= pts[i].line.H - pts[i].line.baseline - under
+			}
+			if end <= limit+1e-6 {
 				if idx < 0 || i < idx {
 					idx = i
 				}

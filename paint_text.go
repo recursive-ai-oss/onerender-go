@@ -447,6 +447,43 @@ func (q *painter) paintDecoLines(owner NodeID, d decoRef, op *paintOp, base floa
 		}
 		emit(kind, x0+at, x0+w, top)
 	}
+	// In vertical text left and right set which side the underline is on, and
+	// the line is aligned to that edge of the text as for under; an overline
+	// that would share the side with it swaps to the other (CSS Text
+	// Decoration 4 section 2.7). The side an underline takes by default
+	// follows the language (the UA style sheet of that section: Japanese,
+	// Korean and Mongolian right, Chinese left).
+	if side := decoUnderSide(d); side != 0 {
+		belowIsLeft := op.f.Box.Style.WritingMode.flow() != flowSLR
+		underBelow := (side == 1) == belowIsLeft
+		off := s.Offset
+		if math.IsNaN(off) {
+			off = 0
+		}
+		// The edges are those of the em box, which sits on the central
+		// baseline, not of the content area of the font the line is
+		// measured with: text in another font keeps the same edges.
+		em := decoFontSizeFor(op.f.Box, d.box)
+		centre := lbase - (met.ascent-met.descent)/2
+		underEdge, overEdge := centre+em/2, centre-em/2
+		if !over {
+			if s.Lines&DecoUnderline != 0 {
+				if underBelow {
+					line(1, underEdge+off)
+				} else {
+					line(1, overEdge-thick-off)
+				}
+			}
+			if s.Lines&DecoOverline != 0 {
+				if underBelow {
+					line(2, overEdge-thick)
+				} else {
+					line(2, underEdge)
+				}
+			}
+			return
+		}
+	}
 	if !over {
 		if s.Lines&DecoUnderline != 0 {
 			if !math.IsNaN(s.Offset) {
@@ -680,6 +717,11 @@ func (q *painter) decoInset(op *paintOp, d decoRef, x0, w, thick float64) (lo, h
 		acc += cur.X
 		if p.Kind == FragInline && p.Box == d.box {
 			sx, sw = op.x-acc, p.W
+			// The inset is measured from the box's content, not from its own
+			// padding, border and margin (observed in browsers).
+			if cmin, cmax := lineContentExtent(p); cmin <= cmax {
+				sx, sw = sx+cmin, cmax-cmin
+			}
 			first, last = !p.Resumed && !earlierPiece(p, d.box), !p.Continued
 			if p.edgeOwn&edgeOwnSet != 0 {
 				first, last = p.edgeOwn&edgeOwnStart != 0, p.edgeOwn&edgeOwnEnd != 0
@@ -689,10 +731,7 @@ func (q *painter) decoInset(op *paintOp, d decoRef, x0, w, thick float64) (lo, h
 		}
 		if p.Kind == FragLine && !d.box.Style.Display.IsInlineLevel() {
 			// The line's text: from its first piece to the end of its last.
-			min, max := math.Inf(1), math.Inf(-1)
-			for _, c := range p.Children {
-				min, max = math.Min(min, c.X), math.Max(max, c.X+c.W)
-			}
+			min, max := lineContentExtent(p)
 			if min > max {
 				return
 			}
@@ -745,6 +784,33 @@ func (q *painter) decoInset(op *paintOp, d decoRef, x0, w, thick float64) (lo, h
 	return
 }
 
+// lineContentExtent returns where the content of a line, or of an inline box,
+// starts and ends
+// along it: the leaves under its inline boxes (text and atomic boxes), not the
+// padding, border and margin of those boxes. The decoration of a block runs
+// over the content only; the edges of an inline box inside it are not part of
+// the block's line (observed in browsers, with text-decoration-inset).
+func lineContentExtent(line *Fragment) (min, max float64) {
+	min, max = math.Inf(1), math.Inf(-1)
+	type item struct {
+		f  *Fragment
+		ox float64
+	}
+	stack := []item{{line, 0}}
+	for n := 0; len(stack) > 0 && n < 100000; n++ {
+		it := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		for _, c := range it.f.Children {
+			if c.Kind == FragInline {
+				stack = append(stack, item{c, it.ox + c.X})
+				continue
+			}
+			min, max = math.Min(min, it.ox+c.X), math.Max(max, it.ox+c.X+c.W)
+		}
+	}
+	return min, max
+}
+
 // earlierPiece reports whether an earlier line of the block holds a piece of
 // box b, so that the stretch p is not the box's first.
 func earlierPiece(p *Fragment, b *Box) bool {
@@ -793,4 +859,32 @@ func (q *painter) fromFontThickness(d decoRef, met fontMetrics) float64 {
 		}
 	}
 	return met.underlineThick
+}
+
+// decoUnderSide returns the side of vertical text an underline is aligned to:
+// 1 for left, 2 for right, 0 when the text is not vertical or no side applies
+// and the underline keeps its usual place beside the baseline.
+func decoUnderSide(d decoRef) int {
+	// Only vertical typographic mode has a left and a right: the sideways
+	// writing modes and sideways orientation use the alphabetic baseline and
+	// treat both values as auto.
+	if d.box == nil {
+		return 0
+	}
+	if wm := d.box.Style.WritingMode; wm != WritingModeVerticalRl && wm != WritingModeVerticalLr || d.box.Style.TextOrientation == TextOrientationSideways {
+		return 0
+	}
+	if d.spec.UnderSide != 0 {
+		return int(d.spec.UnderSide)
+	}
+	lang := d.box.Style.Lang
+	if len(lang) >= 2 && (len(lang) == 2 || lang[2] == '-') {
+		switch asciiLower(lang[:2]) {
+		case "ja", "ko", "mn":
+			return 2
+		case "zh":
+			return 1
+		}
+	}
+	return 0
 }
