@@ -203,3 +203,15 @@ func TestCollapsedBordersInPositionedRow(t *testing.T) {
 		}
 	}
 }
+
+// A cell that spans rows takes the colour of the row it starts in over its
+// whole box.
+func TestRowColourFillsSpanningCell(t *testing.T) {
+	img := renderMask(t, `<style>td{width:50px;height:50px;padding:0}</style><table style="border-spacing:10px"><tr style="background:lightgreen"><td></td><td rowspan=2></td></tr><tr><td></td></tr></table>`, 150, 150, nil)
+	if c := px(img, 90, 100); c.R != 144 || c.G != 238 {
+		t.Errorf("lower part of the spanning cell = %v, want light green", c)
+	}
+	if c := px(img, 35, 100); c.R != 255 || c.G != 255 {
+		t.Errorf("cell of the second row = %v, want the page", c)
+	}
+}

@@ -221,7 +221,17 @@ func (q *painter) paintBoxOp(op *paintOp) {
 					// (observed in browsers).
 					gc.bb = unionRect(gc.bb, c)
 				}
-				q.paintBackground(f.Node, st, &gc, false)
+				bst := st
+				if st.Display == DisplayTableRow && st.BackgroundColor.A > 0 && (c.Y < g.bb.Y-0.5 || c.Y+c.H > g.bb.Y+g.bb.H+0.5) {
+					// A cell that spans rows gets the row's colour over its
+					// whole box, though the images stay positioned against the
+					// row (observed in browsers).
+					q.fillBox(f.Node, partBackground, 0, c, Radii{}, SolidPaint(st.BackgroundColor))
+					cp := *st
+					cp.BackgroundColor = Color{}
+					bst = &cp
+				}
+				q.paintBackground(f.Node, bst, &gc, false)
 				q.l.PopClip()
 			}
 		}
