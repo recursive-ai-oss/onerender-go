@@ -28,6 +28,10 @@ func (c *layoutCtx) spacingAtEdges(pa *para) {
 		if it.kind != itText || len(it.pieces) == 0 {
 			continue
 		}
+		if combineActive(it.st) && it.st.TextCombine == TextCombineUprightAll {
+			// Combined text is one cell and takes no letter-spacing.
+			continue
+		}
 		if it.st.LetterSpacing != 0 {
 			beforeBreaks(pa, it)
 		}
@@ -41,6 +45,10 @@ func (c *layoutCtx) spacingAtEdges(pa *para) {
 		own, want := it.st.LetterSpacing, 0.0
 		if nx := pa.items[j].s; pa.items[j].kind == itBreak || nx < len(pa.ps) && pa.ps[nx] == '\n' {
 			// A preserved line break ends the line: nothing is added before it.
+		} else if c.inMarker(it.box, nil) {
+			// A marker is its own unit: no spacing separates it from the
+			// content that follows, whether the marker sets the spacing or
+			// inherits it from the list item.
 		} else if pa.items[j].parent == it.parent {
 			continue
 		} else {
@@ -100,7 +108,7 @@ func (c *layoutCtx) spacingTrail(pa *para, it *item, a *atom) {
 		return
 	}
 	ls := it.st.LetterSpacing
-	if ls == 0 {
+	if ls == 0 || combineActive(it.st) && it.st.TextCombine == TextCombineUprightAll {
 		return
 	}
 	if a.e == it.e && it.lsEndSet {

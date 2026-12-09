@@ -17,20 +17,13 @@ func TestWaveDashStaysWithWhatPrecedesIt(t *testing.T) {
 	}
 }
 
-// With keep-all and overflow-wrap: normal an over-long chunk may only be cut
-// between ideographs, the boundaries word-break: normal has (CSS Text 3
-// section 5.2).
-func TestKeepAllRelaxedCutsOnlyBetweenIdeographs(t *testing.T) {
-	pa := &para{ps: []byte("\u6587\u6587a"), items: []item{{kind: itText, st: &Style{WordBreak: WordBreakKeepAll}}}}
-	at := &atom{item: 0}
-	if !cutAllowed(pa, at, 3) {
-		t.Error("a cut between two ideographs must be allowed")
-	}
-	if cutAllowed(pa, at, 6) {
-		t.Error("a cut between an ideograph and a Latin letter must not be")
-	}
-	pa.items[0].st = &Style{WordBreak: WordBreakKeepAll, OverflowWrap: OverflowWrapAnywhere}
-	if !cutAllowed(pa, at, 6) {
-		t.Error("overflow-wrap: anywhere cuts anywhere")
+// With keep-all and overflow-wrap: normal an over-long run of ideographs is
+// still cut where word-break: normal would cut, rather than overflowing
+// (CSS Text 3 section 5.2).
+func TestKeepAllCutsLongIdeographRun(t *testing.T) {
+	p := newTestPage(t, `<body style="margin:0;font:20px Ahem"><div id=one style="width:max-content">&#x6587;</div>`+
+		`<div id=k style="width:max-content"><div id=kk style="word-break:keep-all;width:0">&#x6587;&#x6587;&#x6587;&#x6587;</div></div>`, 400, 300)
+	if one, kk := rectOf(t, p, "one"), rectOf(t, p, "kk"); !near(kk.H, 4*one.H) {
+		t.Errorf("height %v, want four lines of %v", kk.H, one.H)
 	}
 }

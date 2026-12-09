@@ -49,3 +49,37 @@ func TestIdeographicSpaceHangsUnconditionally(t *testing.T) {
 		}
 	}
 }
+
+// A list marker is a unit of its own: no letter-spacing follows its last
+// character, whether the marker sets the spacing or inherits it from the item.
+func TestLetterSpacingStopsAtMarkerEnd(t *testing.T) {
+	p := newTestPage(t, `<body style="margin:0;font:10px monospace"><ul style="float:left;margin:0;padding:0;list-style-position:inside;letter-spacing:10px">`+
+		`<li id=b style="list-style-type:'ab'">c</li></ul>`+
+		`<ul style="float:left;margin:0;padding:0;list-style-position:inside"><li id=c style="list-style-type:'ab'">c</li></ul>`, 800, 600)
+	ch := rectOf(t, p, "c").W / 3
+	if w := rectOf(t, p, "b").W; !near(w, 3*ch+10) {
+		t.Errorf("inherited marker spacing: width %v, want %v (one gap inside the marker only)", w, 3*ch+10)
+	}
+}
+
+// Text set in one upright cell takes no letter-spacing, so the spacing of its
+// element does not leak onto the cell when other text follows (CSS Writing
+// Modes 4 section 9.1).
+func TestCombinedTextTakesNoLetterSpacingAtEdges(t *testing.T) {
+	p := newTestPage(t, `<body style="margin:0;font:20px Ahem"><p style="writing-mode:vertical-rl;margin:0">`+
+		`<span id=a style="text-combine-upright:all;letter-spacing:5px">12</span> x<br>`+
+		`<span id=b style="text-combine-upright:all">12</span> x</p>`, 400, 400)
+	if a, b := rectOf(t, p, "a"), rectOf(t, p, "b"); !near(a.H, b.H) {
+		t.Errorf("combined cell height %v with letter-spacing, %v without", a.H, b.H)
+	}
+}
+
+// The content of a ruby base does not end the line, so ideographic spaces at
+// its end still count when the base is centred over its annotation.
+func TestRubyBaseKeepsTrailingIdeographicSpace(t *testing.T) {
+	p := newTestPage(t, `<body style="margin:0;font:20px Ahem"><ruby><span id=x>X</span>&#x3000;&#x3000;<rt>AAAAAAAAAAAAAAAA</rt></ruby>`, 400, 300)
+	// The annotation is 160px wide and the base 60px, centred: it starts at 50.
+	if x := rectOf(t, p, "x").X; !near(x, 50) {
+		t.Errorf("base text starts at %v, want 50", x)
+	}
+}

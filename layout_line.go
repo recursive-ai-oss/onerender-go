@@ -180,9 +180,20 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		capped := forced || end >= len(pa.atoms)
 		overflow := math.Max(used-math.Max(r-l-indent, 0), 0)
 		uncond, cond, unHang := 0.0, 0.0, false
+		inRubyContent := b.Style.Display == DisplayRubyBase || b.Style.Display == DisplayRubyText || b.Parent != nil && b.Parent.rubyCol
 		for k := len(A) - 1; k >= 0; k-- {
 			at := &A[k]
 			if at.kind == aText && at.hang > 0 && !at.allSpace {
+				if at.hangIdeo && inRubyContent {
+					// The content of a ruby base or annotation does not end the
+					// line: its spaces hang only for what overflows.
+					if at.hang+at.trail < at.w-1e-6 {
+						cond += at.hang
+						break
+					}
+					cond += w[k]
+					continue
+				}
 				if at.hangIdeo {
 					if capped && cond > overflow+1e-6 {
 						break
