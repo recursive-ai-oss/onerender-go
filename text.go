@@ -1161,8 +1161,11 @@ func (c *layoutCtx) spacePiece(p *piece, ps []byte, st *Style) {
 			// spacing between them (CSS Text 4 section 8.2.1).
 			// A preserved line break and the character before it end a
 			// line, where no spacing is added (section 8.2).
-			r, _ := utf8.DecodeRune(ps[min(int(cl), len(ps)):])
-			if !isCursive(r) && r != '\n' && !isBidiControlRune(r) {
+			r, sz := utf8.DecodeRune(ps[min(int(cl), len(ps)):])
+			// A character with combining marks after it is one unit with them,
+			// and the spacing follows the last mark: spacing before a mark would
+			// push it off its base (CSS Text 3 section 8.2).
+			if !isCursive(r) && r != '\n' && !isBidiControlRune(r) && !extendsCluster(ps[min(int(cl)+sz, len(ps)):]) {
 				p.adv[i] += st.LetterSpacing
 			}
 		}

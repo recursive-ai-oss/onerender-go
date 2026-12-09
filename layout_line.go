@@ -172,14 +172,29 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		// forced break or at the end of the block they hang only for the
 		// part that does not fit (CSS Text 3 section 4.1.3).
 		hang := 0.0
+		// uncond is the part of hang that hangs whether or not it fits: an
+		// ideographic space does, and so do preserved spaces right before one
+		// (a conditionally hanging sequence is one that nothing unconditional
+		// follows). An ideographic space before a conditional sequence hangs
+		// only as far as that sequence does.
+		uncond, condSeen, unHang := 0.0, false, false
 		for k := len(A) - 1; k >= 0; k-- {
 			at := &A[k]
 			if at.kind == aText && at.hang > 0 && !at.allSpace {
 				if at.hangIdeo && at.hang+at.trail >= at.w-1e-6 {
 					hang += w[k]
+					if !condSeen {
+						uncond += w[k]
+						unHang = true
+					}
 					continue
 				}
 				hang += at.hang
+				if unHang {
+					uncond += at.hang
+				} else {
+					condSeen = true
+				}
 				if at.hang < w[k]-1e-6 {
 					break
 				}
@@ -190,7 +205,7 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 			}
 		}
 		if forced || end >= len(pa.atoms) {
-			hang = min(hang, max(used-math.Max(r-l-indent, 0), 0))
+			hang = uncond + min(hang-uncond, max(used-uncond-math.Max(r-l-indent, 0), 0))
 		}
 		used -= hang
 		hangOut = hang
@@ -838,6 +853,9 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 	lineFrag.absX, lineFrag.absY = l, lineTop
 	lineFrag.W, lineFrag.H = math.Max(r-l, 0), lineH
 	lineFrag.contW = used
+	if hangOut > 0 && !rtl && extraPerSpace == 0 {
+		lineFrag.hangEnd, lineFrag.hangs = x0-l+used, true
+	}
 	if pa.blockSt != nil {
 		lineFrag.firstBG = pa.blockSt.firstLineBG
 	}

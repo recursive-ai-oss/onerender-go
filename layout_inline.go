@@ -53,8 +53,12 @@ type item struct {
 	startW, endW float64
 	// wbr marks the zero width space a <wbr> element stands for; its break
 	// opportunity survives white-space: nowrap (observed in browsers).
-	wbr    bool
-	parent int // item index of the innermost open inline box, -1 for none
+	wbr bool
+	// lsEnd is the letter-spacing after the item's last character when an
+	// element boundary changed it (lsEndSet).
+	lsEnd    float64
+	lsEndSet bool
+	parent   int // item index of the innermost open inline box, -1 for none
 	// ctl is one more than the offset in the paragraph of the isolate
 	// control an edge's box writes (0 for none): the edge has that control's
 	// bidi level, not its neighbours', so an isolate keeps what is outside it
@@ -105,6 +109,7 @@ type atom struct {
 
 type para struct {
 	tabOrigin float64 // how far the line being filled starts from the container edge tab stops count from (its text-indent)
+	rootLS    float64 // the block's own letter-spacing
 	cbW       float64 // the containing block width percentages of inline edges resolve against
 	ps        []byte
 	items     []item
@@ -227,6 +232,7 @@ func (c *layoutCtx) buildPara(b *Box, in inlineIn, measureOnly bool) *para {
 func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay *Style, ref *para) *para {
 	pa := c.p.getPara(in.dir)
 	pa.cbW = edgeBasis(in.w)
+	pa.rootLS = b.Style.LetterSpacing
 	styled := map[*Style]*Style(nil)
 	styleOf := func(s *Style) *Style {
 		if overlay == nil {
@@ -849,6 +855,7 @@ func imageInputBaseline(textW, boxW, ascent float64) float64 {
 func (c *layoutCtx) buildAtoms(pa *para) {
 	runeAt := func(o int) int { return int(pa.runeIdx[o]) }
 	c.shapeItems(pa, runeAt)
+	c.spacingAtEdges(pa)
 	for i := range pa.items {
 		it := &pa.items[i]
 		switch it.kind {
@@ -1034,6 +1041,7 @@ func (c *layoutCtx) trailInfo(pa *para, it *item, a *atom) {
 	}
 	a.allSpace = allSpace && it.collapsible
 	c.closingTrail(pa, it, a)
+	defer c.spacingTrail(pa, it, a)
 	autospaceTrail(pa, it, a)
 	c.softHyphenTrail(pa, it, a)
 	if !it.collapsible {
