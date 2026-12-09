@@ -777,7 +777,7 @@ func (g *gridRun) applyShims() {
 		for _, it := range o.items {
 			if o == g {
 				// A subgrid's items keep what its own groups gave them.
-				it.shim, it.shimEnd = 0, false
+				it.shim, it.shimEnd, it.oppFirst = 0, false, false
 			}
 			if it.sub != nil && it.subAx[gRow] && !it.orth && depth < maxSubgridNest && owns && it.sub.lanes == nil {
 				add(it.sub, base+it.pos[gRow]-it.sub.ax[gRow].offset, depth+1)
@@ -811,6 +811,12 @@ func (g *gridRun) applyShims() {
 						it.cbase = 2
 					}
 				}
+			}
+			if kind == AlignBaseline && it.cbase == 0 && opposesFlow(o.st, it.st) {
+				it.oppFirst = true
+				k := pos + it.span[gRow] - 1
+				last[k] = append(last[k], ent{it, o})
+				continue
 			}
 			switch kind {
 			case AlignBaseline:
@@ -847,6 +853,9 @@ func (g *gridRun) applyShims() {
 		}
 		// A shim a subgrid already gave the item moves its baseline.
 		sh := it.shim
+		if it.oppFirst {
+			return 0, e.mb + f.baseline + sh
+		}
 		if lastB {
 			return e.mt + base + sh, h - e.mt - base + sh
 		}
@@ -1139,6 +1148,9 @@ func (g *gridRun) placeItem(it *gItem) {
 		switch alY.Kind {
 		case AlignBaseline:
 			py = y + e0.mt + g.shimOf(it)
+			if it.oppFirst {
+				py = y + ah - f.H - e0.mb - g.shimOf(it)
+			}
 			if it.shimEnd {
 				py = y + it.shim
 			}
@@ -1899,3 +1911,9 @@ func lanesActsAsGrid(b *Box, l *lanesRun) bool {
 }
 
 func lineDefinite(l GridLine) bool { return l.Kind == GridLineNumber || l.Kind == GridLineName }
+
+// opposesFlow reports whether an item's block flow runs against its grid's
+// along the same physical axis (vertical-lr against vertical-rl).
+func opposesFlow(grid, item *Style) bool {
+	return grid.WritingMode.Vertical() && item.WritingMode.Vertical() && grid.WritingMode.blocksLeftward() != item.WritingMode.blocksLeftward()
+}
