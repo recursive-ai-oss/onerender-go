@@ -86,3 +86,14 @@ func TestMulticolBalancesAroundAbsoluteOnlyContent(t *testing.T) {
 	}
 	wantPieces(t, p, "o", [][]colPiece{{{0, 100}}, {{0, 100}}, {{0, 100}}, {{0, 100}}})
 }
+
+// A box with a line in it that sticks out of a zero-height container does not
+// ask for a column of its own for the part below: only positioned boxes
+// fragment past the flow.
+func TestMulticolZeroHeightKeepsLineInFirstColumn(t *testing.T) {
+	p := regressPage(t, `<div style="column-width:100px;width:300px;height:0">`+
+		`<div id=c style="width:100px;height:100px;font:100px/1 sans-serif">X</div></div>`, 400, 300)
+	if m := p.Rects(byID(t, p, "c")); len(m) != 1 {
+		t.Errorf("child has %d pieces, want 1", len(m))
+	}
+}

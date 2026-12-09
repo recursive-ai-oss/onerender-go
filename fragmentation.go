@@ -2241,7 +2241,7 @@ func (fr *Fragmenter) nextRaw(start, h float64, last bool, from int) (cut Cut, n
 					for k < n && fr.points[k].Start <= start+fragEps {
 						k++
 					}
-					if n == 0 && len(fr.rooms) == 0 && len(fr.monos) == 0 && len(fr.floats) == 0 && fr.kind == FragmentColumns && fr.balanced {
+					if n == 0 && len(fr.rooms) == 0 && len(fr.monos) == 0 && len(fr.floats) == 0 && fr.unbreakable == 0 && fr.kind == FragmentColumns && fr.balanced {
 						// Nothing in the flow can overflow: what reaches below is
 						// positioned boxes, which fragment wherever a column ends and
 						// so count toward the height the columns balance to.
