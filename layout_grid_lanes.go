@@ -510,6 +510,13 @@ func (g *gridRun) lanesStack(w float64, hDef bool, h float64) float64 {
 			out = g.layoutItem(it, L.availW, ah, true, true)
 			e0 = resolveEdges(it.st, L.availW)
 			outer = out.frag.W + e0.ml + e0.mr
+			if _, ok := g.c.specifiedSize(it.st.Width, 0, false); !ok && gapS != 0 && g.hasSubgridItem() {
+				// Layout units are 1/64 px and text widths round up to one, so
+				// beside a subgrid, whose tracks are sums of such sizes, the
+				// next item starts after the width the text was measured at
+				// (observed in browsers).
+				outer = ceil64(out.frag.W) + e0.ml + e0.mr
+			}
 			if hDef && (it.st.Height.HasPercent() || it.st.MinHeight.HasPercent() || it.st.MaxHeight.HasPercent()) {
 				// Where the next item may start is settled while a height in
 				// percent still stands for the height of the container, as when
@@ -878,6 +885,9 @@ func (g *gridRun) lanesBaselines(out *gridOut) {
 		return
 	}
 	bl = lastBaselineItem(last)
+	if a == gCol {
+		bl = g.lastLaneBaselineItem(n, bl)
+	}
 	if bl == nil {
 		return
 	}
@@ -1350,6 +1360,85 @@ func (c *layoutCtx) lanesHeightLimits(b *Box, e *edgeSet) gridIn {
 		in.maxH = math.Max(in.maxH, in.minH)
 	}
 	return in
+}
+
+// hasSubgridItem reports whether an item of the container is a subgrid in
+// the grid axis.
+func (g *gridRun) hasSubgridItem() bool {
+	for _, it := range g.items {
+		if it.sub != nil && it.subAx[g.lanes.a] {
+			return true
+		}
+	}
+	return false
+}
+
+// lastLaneBaselineItem picks the item the last baseline set comes from when
+// the lanes run down the page: the last item of the last lane that has a
+// baseline of its own, so an empty item at the end of a lane is skipped. When
+// that item spans several lanes, the lowest ending item takes its place (the
+// spanning item itself when it ends lowest)
+// (observed browser behaviour for CSS Grid 3 section 6.5).
+func (g *gridRun) lastLaneBaselineItem(n int, fallback *gItem) *gItem {
+	pick := g.lastLaneBaselinePick(n, fallback)
+	if pick == nil || pick.frag == nil {
+		return pick
+	}
+	// A row that follows an item spanning every lane it lies in is a row of
+	// its own: the items that start where the pick does form it, and the
+	// first of them gives the baseline.
+	start := pick.frag.absY - edgeSetNoPercent(pick.st).mt
+	afterSpan := false
+	for _, it := range g.items {
+		if it.frag != nil && it.span[g.lanes.a] > 1 && it.frag.absY+it.frag.H+edgeSetNoPercent(it.st).mb <= start+1.0/64 {
+			afterSpan = true
+		}
+	}
+	if !afterSpan {
+		return pick
+	}
+	for _, it := range g.items {
+		if it.frag != nil && it.frag.hasBase && math.Abs(it.frag.absY-edgeSetNoPercent(it.st).mt-start) < 1.0/64 {
+			return it
+		}
+	}
+	return pick
+}
+
+// lastLaneBaselinePick is the last item of the last lane that has a baseline of
+// its own, so an empty item at the end of a lane is skipped. When that item
+// spans several lanes, the lowest ending item takes its place (the spanning
+// item itself when it ends lowest).
+func (g *gridRun) lastLaneBaselinePick(n int, fallback *gItem) *gItem {
+	a := g.lanes.a
+	var pick *gItem
+	for t := n - 1; t >= 0 && pick == nil; t-- {
+		for _, it := range g.items {
+			if it.frag != nil && it.frag.hasBase && it.pos[a] <= t && t < it.pos[a]+it.span[a] {
+				pick = it
+			}
+		}
+	}
+	if pick == nil {
+		return fallback
+	}
+	if pick.span[a] < 2 {
+		return pick
+	}
+	var low *gItem
+	end := math.Inf(-1)
+	for _, it := range g.items {
+		if it.frag == nil || !it.frag.hasBase {
+			continue
+		}
+		if e := it.frag.absY + it.frag.H; e > end || (e == end && it == pick) {
+			end, low = e, it
+		}
+	}
+	if low == nil {
+		return pick
+	}
+	return low
 }
 
 // lastBaselineItem picks the item the last baseline set comes from: the one

@@ -470,6 +470,16 @@ func (g *gridRun) layoutItem(it *gItem, aw, ah float64, ahDef, final bool) block
 	}
 	if explicitCol || explicitRow {
 		// sized above
+	} else if g.lanesIslandWidth(it) {
+		// In lanes of rows of a fixed height a box of the other writing mode
+		// is as wide as its content needs when the height does not limit it;
+		// the row's height then fills the box, and the text may wrap past its
+		// edge (observed in browsers).
+		save := g.c.hasIslandRoom
+		g.c.hasIslandRoom = false
+		w, _, _ := g.c.islandMeasure(it.box)
+		g.c.hasIslandRoom = save
+		in.hasFixedW, in.fixedW = true, w+e.bpH()
 	} else if g.stretches(it, gCol, &e) {
 		if it.box.Kind == BoxReplaced && !it.box.control && g.itemAlign(it, gCol).Kind == AlignStretch {
 			// Stretch written out fills the area along the line; the other
@@ -719,7 +729,7 @@ func (g *gridRun) applyShims() {
 	last := map[int][]*gItem{}
 	var order []int
 	for _, it := range g.items {
-		it.shim = 0
+		it.shim, it.shimEnd = 0, false
 		if g.lanes != nil && !it.def[gRow] {
 			continue
 		}
@@ -740,7 +750,7 @@ func (g *gridRun) applyShims() {
 			last[k] = append(last[k], it)
 		}
 	}
-	asc := func(it *gItem, lastB bool) (a, d float64) {
+	asc := func(it *gItem, lastB, endRule bool) (a, d float64) {
 		e := g.edgesFor(it, g.areaSize(it, gCol))
 		f := it.frag
 		if f == nil {
@@ -748,6 +758,12 @@ func (g *gridRun) applyShims() {
 		}
 		h := f.H + e.mt + e.mb
 		base := f.H
+		if endRule && g.c.isIsland(it.box) {
+			// Text of the other writing mode has no baseline along this
+			// axis; next to boxes of the grid's own mode the box hangs on
+			// its end margin edge (observed in browsers).
+			return f.H + e.mb, 0
+		}
 		if f.hasBase && !lastB {
 			base = f.baseline
 		} else if f.hasBase {
@@ -759,20 +775,31 @@ func (g *gridRun) applyShims() {
 		if len(grp) < 2 {
 			return
 		}
+		// Boxes of the other writing mode share a baseline with the boxes of
+		// the grid's own mode; among themselves they stay at their start.
+		endRule := false
+		if !lastB && g.st.WritingMode.Vertical() && !g.st.WritingMode.blocksLeftward() {
+			for _, it := range grp {
+				if !g.c.isIsland(it.box) {
+					endRule = true
+				}
+			}
+		}
 		m := 0.0
 		for _, it := range grp {
-			a, d := asc(it, lastB)
+			a, d := asc(it, lastB, endRule)
 			if lastB {
 				a = d
 			}
 			m = math.Max(m, a)
 		}
 		for _, it := range grp {
-			a, d := asc(it, lastB)
+			a, d := asc(it, lastB, endRule)
 			if lastB {
 				a = d
 			}
 			it.shim = m - a
+			it.shimEnd = endRule && g.c.isIsland(it.box)
 			it.minC[gRow] += it.shim
 			it.minContent[gRow] += it.shim
 			it.maxContent[gRow] += it.shim
@@ -1015,6 +1042,9 @@ func (g *gridRun) placeItem(it *gItem) {
 		switch alY.Kind {
 		case AlignBaseline:
 			py = y + e0.mt + it.shim
+			if it.shimEnd {
+				py = y + it.shim
+			}
 		case AlignLastBaseline:
 			py = y + ah - f.H - e0.mb - it.shim
 		default:
@@ -1695,5 +1725,30 @@ func (g *gridRun) rerunColumns() bool {
 	g.sizeColumns(g.colW, true, sizeDefinite)
 	g.positionAxis(gCol, g.colW, true)
 	g.afterCols()
+	return true
+}
+
+// lanesIslandWidth reports whether an item is a box of the other writing mode
+// with an automatic width in the lanes of a container whose tracks are rows of
+// a fixed size.
+func (g *gridRun) lanesIslandWidth(it *gItem) bool {
+	st := it.st
+	return g.lanes != nil && g.lanes.a == gRow && g.c.isIsland(it.box) && it.sub == nil &&
+		st.Width.Kind == LengthAuto && st.AspectRatio == 0 &&
+		st.MinWidth.Kind != LengthPx && st.MaxWidth.Kind == LengthNone && g.fixedTracks(it, gRow)
+}
+
+// fixedTracks reports whether every track an item spans in an axis has a
+// length that does not depend on the items in it.
+func (g *gridRun) fixedTracks(it *gItem, a int) bool {
+	tr := g.ax[a].tracks
+	if it.pos[a] < 0 || it.span[a] < 1 || it.pos[a]+it.span[a] > len(tr) {
+		return false
+	}
+	for _, t := range tr[it.pos[a] : it.pos[a]+it.span[a]] {
+		if t.minK != kFixed || t.maxK != kFixed {
+			return false
+		}
+	}
 	return true
 }
