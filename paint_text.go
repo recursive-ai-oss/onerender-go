@@ -498,6 +498,7 @@ func (q *painter) paintDecoLines(owner NodeID, d decoRef, op *paintOp, base floa
 	// text-decoration-inset moves the ends of the line of the decorating box
 	// (CSS Text Decoration 4 section 2.9.1); lo and hi bound what is drawn.
 	lo, hi := q.decoInset(op, d, x0, w, thick)
+	lo, hi, gaps := q.skipSpaces(op, d, lo, hi)
 	if hi <= lo {
 		return
 	}
@@ -512,6 +513,16 @@ func (q *painter) paintDecoLines(owner NodeID, d decoRef, op *paintOp, base floa
 	insetR := hi < x0+w && fragmentHasRTL(op.f)
 	emit := func(kind uint8, a, b, top float64) {
 		a, b = math.Max(a, lo), math.Min(b, hi)
+		for _, g := range gaps {
+			// The spaces text-decoration-skip-spaces leaves bare cut the line.
+			if g[1] <= a || g[0] >= b {
+				continue
+			}
+			if g[0] > a {
+				q.decoLine(owner, s, kind, a, top, g[0]-a, thick, col, a-origin, false)
+			}
+			a = g[1]
+		}
 		if b > a {
 			q.decoLine(owner, s, kind, a, top, b-a, thick, col, a-origin, insetR && b == hi)
 		}

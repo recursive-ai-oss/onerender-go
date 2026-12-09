@@ -1562,6 +1562,13 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 			}
 		}
 		natural := contentBottom - contentTop + room.bottom
+		if k := st.Height.Kind; k == LengthMinContent || k == LengthMaxContent || k == LengthFitContent {
+			if cc := c.p.control(b.Node); cc != nil && cc.kind == ckTextarea {
+				// The scrollbar of a text area sits inside the height its text
+				// asks for, as in one sized by its rows (observed in browsers).
+				natural -= room.bottom
+			}
+		}
 		h := clampSize(natural, minH, maxH)
 		contentBottom = contentTop + h
 		if h < natural-1e-9 {

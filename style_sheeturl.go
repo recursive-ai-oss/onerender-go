@@ -13,7 +13,7 @@ import (
 // passes through unchanged.
 func sheetRelative(cs *onehtml.ComputedStyle) func(string) string {
 	return func(name string) string {
-		v := cs.Get(name)
+		v := cs.GetExact(name)
 		switch name {
 		case "background-image", "list-style-image", "mask-image", "border-image-source", "content":
 			if strings.Contains(v, "url(") {
