@@ -548,6 +548,7 @@ func fixContainIntrinsicShorthand(st *Style, cs *onehtml.ComputedStyle, styles *
 		return
 	}
 	var w, h float64
+	var wSet bool
 	for _, d := range declaredWhere(styles, n, func(x string) bool {
 		return x == "contain-intrinsic-size" || x == "contain-intrinsic-width" || x == "contain-intrinsic-height"
 	}) {
@@ -555,6 +556,7 @@ func fixContainIntrinsicShorthand(st *Style, cs *onehtml.ComputedStyle, styles *
 		switch d.name {
 		case "contain-intrinsic-width":
 			w = containIntrinsicPx(v)
+			wSet = containIntrinsicIsLength(v)
 		case "contain-intrinsic-height":
 			h = containIntrinsicPx(v)
 		default:
@@ -571,12 +573,14 @@ func fixContainIntrinsicShorthand(st *Style, cs *onehtml.ComputedStyle, styles *
 			switch len(groups) {
 			case 1:
 				w, h = containIntrinsicPx(groups[0]), containIntrinsicPx(groups[0])
+				wSet = containIntrinsicIsLength(groups[0])
 			case 2:
 				w, h = containIntrinsicPx(groups[0]), containIntrinsicPx(groups[1])
+				wSet = containIntrinsicIsLength(groups[0])
 			}
 		}
 	}
-	st.ContainIntrinsicW, st.ContainIntrinsicH = w, h
+	st.ContainIntrinsicW, st.ContainIntrinsicH, st.ContainIntrinsicWSet = w, h, wSet
 }
 
 // clipSyntaxValid reports whether a rect() value separates its offsets by

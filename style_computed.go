@@ -335,6 +335,7 @@ func parseComputedWith(st *Style, cs *onehtml.ComputedStyle, get func(string) st
 	}
 	if st.Contain&(ContainSize|ContainInlineSize) != 0 {
 		st.ContainIntrinsicW = containIntrinsicPx(getPx("contain-intrinsic-width"))
+		st.ContainIntrinsicWSet = containIntrinsicIsLength(getPx("contain-intrinsic-width"))
 		st.ContainIntrinsicH = containIntrinsicPx(getPx("contain-intrinsic-height"))
 	}
 	if get("list-style-position") == "inside" {
@@ -855,6 +856,17 @@ func containIntrinsicPx(v string) float64 {
 		return l.Px
 	}
 	return 0
+}
+
+// containIntrinsicIsLength reports whether a computed contain-intrinsic-width
+// is a length (after an optional auto), as opposed to none.
+func containIntrinsicIsLength(v string) bool {
+	v = trimSpace(v)
+	if len(v) > 5 && v[:5] == "auto " {
+		v = trimSpace(v[5:])
+	}
+	l, ok := ParseLength(v)
+	return ok && l.Kind == LengthPx && l.Px >= 0
 }
 
 // containApplies returns the containment types that take effect on a box of

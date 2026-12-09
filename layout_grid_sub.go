@@ -1001,6 +1001,8 @@ func (g *gridRun) definiteRows() (sizes []float64, base int, ok bool) {
 	}
 	fixed, frs := 0.0, 0.0
 	n := 0
+	onlyAuto := len(tr) == 1 && (hl.Kind == LengthPx || hl.Kind == LengthCalc && !hl.HasPercent()) &&
+		(g.st.Flex.AlignContent.Kind == AlignNormal || g.st.Flex.AlignContent.Kind == AlignStretch)
 	for i := range tr {
 		t := &tr[i]
 		if t.collapsed {
@@ -1012,6 +1014,11 @@ func (g *gridRun) definiteRows() (sizes []float64, base int, ok bool) {
 			fixed += t.maxPx
 		case t.maxK == kFlex && t.minK != kFlex:
 			frs += t.fr
+		case onlyAuto && t.minK == kAuto && t.maxK == kAuto:
+			// The one automatic row of a container with a height the style
+			// sheet fixes stretches to fill it (CSS Box Alignment 3, align-content:
+			// normal behaves as stretch in grid).
+			frs++
 		default:
 			return nil, 0, false
 		}

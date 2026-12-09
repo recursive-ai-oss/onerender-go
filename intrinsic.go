@@ -40,7 +40,7 @@ func (c *layoutCtx) intrinsicBox(b *Box) (min, max float64) {
 	c.work++
 	defer func() { c.depth-- }()
 	switch {
-	case b.Style.Contain&(ContainSize|ContainInlineSize) != 0 && !isTableBox(b) && !(b.Style.IsGridContainer() && b.Kind == BoxBlock && b.Style.ContainIntrinsicW == 0) && c.p.ctlAutoW(b) == 0:
+	case b.Style.Contain&(ContainSize|ContainInlineSize) != 0 && !isTableBox(b) && !(b.Style.IsGridContainer() && b.Kind == BoxBlock && b.Style.ContainIntrinsicW == 0 && !b.Style.ContainIntrinsicWSet) && c.p.ctlAutoW(b) == 0:
 		// Size containment sizes the box as if it had no content (CSS
 		// Containment 2 section 3.1); a table keeps its own columns. The
 		// content's size is contain-intrinsic-width instead (CSS Sizing 4
