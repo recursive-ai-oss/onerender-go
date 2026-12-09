@@ -587,9 +587,11 @@ func (c *layoutCtx) orthogonalRoom(b *Box, room float64) float64 {
 	if p == nil {
 		return room
 	}
-	// A container whose block size is fixed gives the box that much room, so
-	// the size it measures to agrees with the one it is laid out in.
-	if v, ok := innerBlockLimit(p.Style, true); ok {
+	// A block container whose block size is fixed gives the box that much
+	// room, so the size it measures to agrees with the one it is laid out in.
+	// A grid or flex container sizes its items by their contributions to
+	// tracks and lines, which are not bounded by its own size.
+	if v, ok := innerBlockLimit(p.Style, !p.Style.IsGridContainer() && !p.Style.IsFlexContainer()); ok {
 		room = math.Min(room, v)
 	}
 	for a, n := p, 0; a != nil && n < 64; a, n = a.Parent, n+1 {

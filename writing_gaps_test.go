@@ -185,9 +185,9 @@ func TestMiddleAlignInSidewaysVerticalLr(t *testing.T) {
 	}
 }
 
-// A combined cell sits where a one-em inline-block of horizontal text would:
-// on the line's alphabetic baseline, not centred on its central one.
-func TestCombinedCellSitsOnAlphabeticBaseline(t *testing.T) {
+// A one-em inline-block of horizontal text in a mixed vertical line is centred
+// on the line's central baseline, where a combined cell sits too.
+func TestHorizontalInlineBlockCentredInVerticalLine(t *testing.T) {
 	const pre = `<style>div{font:50px/1 Ahem;writing-mode:vertical-rl;color:#000}span{color:#f00}.f{display:inline-block;writing-mode:horizontal-tb;width:1em;height:1em;text-align:center;line-height:1em}</style><body style="margin:0"><div>XX`
 	tcy := glyphOrigins(t, newTestPage(t, pre+`<span style="text-combine-upright:all">X</span></div>`, 400, 300))[Color{R: 1, A: 1}]
 	fake := glyphOrigins(t, newTestPage(t, pre+`<span class=f>X</span></div>`, 400, 300))[Color{R: 1, A: 1}]

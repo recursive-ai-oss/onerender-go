@@ -167,21 +167,10 @@ func (q *painter) paintTextLine(op *paintOp) {
 				continue
 			}
 			turned := false
-			fy := 0.0
-			if r.tcy > 0 {
-				// A combined cell is laid out as a one-em inline-block of
-				// horizontal text, which sits on the line's alphabetic baseline
-				// by its under edge (CSS Writing Modes 4 section 9.1.2; CSS
-				// Inline 3 section 4, observed in browsers): half an em over the
-				// baseline, where the central baseline is half the line's
-				// ascent less descent over it. The turned frame's y runs toward
-				// the under side.
-				fy = (met.ascent-met.descent)/2 - r.Size/2
-			}
 			if r.upright {
 				// An upright run of a vertical line is turned back about the
 				// centre of its em box (CSS Writing Modes 4 section 5.1).
-				turned = l.PushTransform(q.uid(node, partTextTurn, 1000+seq*8+ri+shadow*2048), uprightMatrix(pen+x/2, base+dy+fy-(met.ascent-met.descent)/2)) == nil
+				turned = l.PushTransform(q.uid(node, partTextTurn, 1000+seq*8+ri+shadow*2048), uprightMatrix(pen+x/2, base+dy-(met.ascent-met.descent)/2)) == nil
 			}
 			squeezed := false
 			bw := x
@@ -193,9 +182,9 @@ func (q *painter) paintTextLine(op *paintOp) {
 				squeezed = l.PushTransform(q.uid(node, partTextTurn, 1<<20+seq*8+ri+shadow*2048), Matrix{r.tcy, 0, 0, 1, pen - pen*r.tcy, 0}) == nil
 			}
 			l.DrawGlyphRun(q.uid(node, part, seq*8+ri+shadow*2048), GlyphRunSpec{
-				Face: drawFace, Size: r.Face.drawSize(r.Size), Origin: [2]float64{pen, base + dy + fy}, Color: col,
+				Face: drawFace, Size: r.Face.drawSize(r.Size), Origin: [2]float64{pen, base + dy}, Color: col,
 				Glyphs: r.Glyphs, X: xs, Y: ys, Clusters: cl, Text: runText, RTL: r.RTL, Blur: blur, SynthBold: sb, SynthSlant: ss,
-				Bounds: Rect{pen, base + dy + fy - met.ascent, bw, met.ascent + met.descent},
+				Bounds: Rect{pen, base + dy - met.ascent, bw, met.ascent + met.descent},
 			})
 			if squeezed {
 				_ = l.PopTransform()
