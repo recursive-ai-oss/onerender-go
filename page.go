@@ -881,6 +881,9 @@ func (p *Page) syncPseudos(id NodeID, n onehtml.Node) {
 				}
 			default:
 				applyContentGradient(ps, p.opts.DevicePixelRatio)
+				if ps.Display == DisplayRubyText && ost != nil {
+					generatedAnnotationDefaults(ps, cs, ost)
+				}
 				if c := trimSpace(ps.Content); c == "none" || c == "normal" || c == "" || contentNamesReservedCounter(c) {
 					ps = nil
 				}
