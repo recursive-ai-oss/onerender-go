@@ -573,6 +573,11 @@ func (c *layoutCtx) placeAnchored(pd pendingPos, cbFrag *Fragment, cb Rect, cbDi
 	} else {
 		fr = WritingModeHorizontalTb
 	}
+	// A box in a grid area has the area as its original containing block
+	// (CSS Grid 2 section 9.4); position-area lines are laid out in it.
+	if ga, _, _, _, ok := c.absGridArea(pd, cbFrag); ok {
+		cb = areaRect(ga, cbFrag, cb)
+	}
 	e := &anchorEnv{c: c, b: b, own: base, cbFrag: cbFrag, cbMode: cbMode, cbDir: cbDir, fr: fr, ownMode: ownMode, idx: c.anchorsOf(cbFrag), u: base.anchor.u}
 	e.scrollX, e.scrollY = c.scrollSafety(cbFrag, base, cbMode, cbDir)
 	baseOpt0 := baseOpt(base, fr)
@@ -740,14 +745,17 @@ func (ap *anchorPlace) finish(x, y float64, f *Fragment, ml, mr, mt, mb float64,
 	// other alignments, keep to the containing block itself.
 	if ap.clampX {
 		lo, hi := ap.orig.X, ap.orig.X+ap.orig.W
-		if ap.hasX && mw <= ap.imcb.W {
+		if ap.hasX && mw <= ap.imcb.W || ap.imcb.X < lo-0.01 || ap.imcb.X+ap.imcb.W > hi+0.01 {
+			// An area that reaches beyond the containing block, beside an
+			// anchor that is outside it, is the box's own alignment
+			// container (observed in browsers).
 			lo, hi = ap.imcb.X, ap.imcb.X+ap.imcb.W
 		}
 		x = fitSide(x-ml, mw, lo, hi, ap.scrollX, ap.startHiX) + ml
 	}
 	if ap.clampY {
 		lo, hi := ap.orig.Y, ap.orig.Y+ap.orig.H
-		if ap.hasY && mh <= ap.imcb.H {
+		if ap.hasY && mh <= ap.imcb.H || ap.imcb.Y < lo-0.01 || ap.imcb.Y+ap.imcb.H > hi+0.01 {
 			lo, hi = ap.imcb.Y, ap.imcb.Y+ap.imcb.H
 		}
 		y = fitSide(y-mt, mh, lo, hi, ap.scrollY, ap.startHiY) + mt

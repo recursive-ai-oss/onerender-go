@@ -204,6 +204,9 @@ type pendingPos struct {
 	// ap is set while an anchored box is placed in one of its position
 	// options.
 	ap *anchorPlace
+	// waited marks an anchored box that was already put behind the boxes
+	// registered while its round was placed.
+	waited bool
 	// inl is the positioned inline box that is the containing block of the
 	// box when it sits inside an atomic inline that the inline box encloses;
 	// the box is placed once the lines holding that inline box are known.
