@@ -35,6 +35,10 @@ type flowIn struct {
 	// room available (an absolutely positioned box between two offsets).
 	pctW   float64
 	hasPct bool
+	// absPct marks pctW as an absolutely positioned box's containing block
+	// width; elsewhere pctW is only the width floats leave, which a replaced
+	// box's percentages do not resolve against.
+	absPct bool
 	// pctEdge is the width percentage margins and paddings resolve against
 	// when it differs from that of the box's width: a box of the other writing
 	// mode takes them from the container's inline size, its width from the

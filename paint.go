@@ -1062,7 +1062,20 @@ func clipsLikeClip(st *Style, o Overflow) bool {
 
 func (q *painter) clipScope(parent *scopeNode, f *Fragment, x, y float64) *scopeNode {
 	st := f.Box.Style
-	r := Rect{x + borderUsed(st, EdgeLeft), y + borderUsed(st, EdgeTop), f.W - borderUsed(st, EdgeLeft) - borderUsed(st, EdgeRight), f.H - borderUsed(st, EdgeTop) - borderUsed(st, EdgeBottom)}
+	var bw [4]float64
+	for e := range bw {
+		bw[e] = borderUsed(st, Edge(e))
+	}
+	// A box cut by a break has no border at the cut (CSS Fragmentation 3
+	// section 5.3), so the clip reaches the cut.
+	bs, be := blockEdges(st.WritingMode)
+	if f.Resumed && f.capT == 0 {
+		bw[bs] = 0
+	}
+	if f.Continued && f.capB == 0 {
+		bw[be] = 0
+	}
+	r := Rect{x + bw[EdgeLeft], y + bw[EdgeTop], f.W - bw[EdgeLeft] - bw[EdgeRight], f.H - bw[EdgeTop] - bw[EdgeBottom]}
 	if f.scr != nil {
 		if f.clipX {
 			r.X, r.W = x+f.scr.cx, f.scr.cw

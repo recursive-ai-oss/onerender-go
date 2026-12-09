@@ -133,3 +133,48 @@ func TestAbsInPositionedInlineSplitByBlock(t *testing.T) {
 		t.Errorf("#a = %v, want its top at the first piece's top minus 60, which is 0", r)
 	}
 }
+
+// A replaced block next to a float stays in the room the float leaves for a
+// minimum or maximum width that stretches (CSS Sizing 4 section 4.1); the
+// containing block's full width is only for percentages of positioned boxes.
+func TestReplacedStretchBesideFloat(t *testing.T) {
+	p := newScriptPage(t, `<body style="margin:0"><div style="width:200px;margin-left:-100px"><div style="float:left;width:100px;height:75px"></div><canvas id=a style="display:flow-root;height:25px;width:0;min-width:stretch"></canvas><canvas id=b style="display:flow-root;height:25px;width:1000px;max-width:stretch"></canvas></div></body>`, 400, 300)
+	wantRect(t, p, "a", 0, 0, 100, 25)
+	wantRect(t, p, "b", 0, 25, 100, 25)
+}
+
+// An inline box that contains a block, in a multi-column container, is the
+// containing block through its first piece to its last, across the columns.
+func TestAbsInSplitInlineInColumns(t *testing.T) {
+	p := newTestPage(t, `<body style="margin:0;font:20px/1 Ahem"><div style="width:320px;height:60px;columns:2;column-gap:0;column-fill:auto">XX <span style="position:relative">XXXX<br><div style="width:160px;height:20px"></div>XXXXX<br>XXXXXXXX<br>XXXXX<div id=a style="position:absolute;inset:0"></div></span></div></body>`, 800, 600)
+	r := rectOf(t, p, "a")
+	if r.W >= 800 || r.H >= 600 || r.W == 0 {
+		t.Errorf("#a = %v, want a rectangle of the inline box's pieces, not the page", r)
+	}
+}
+
+// A table with overflow hidden that continues on the next page clips up to
+// the page edge: its bottom border is not drawn at the cut, so it takes no
+// room from the clip (CSS Fragmentation 3 section 5.3).
+func TestClipReachesTheCutOfAContinuedTable(t *testing.T) {
+	_, d := paginateHTML(t, `<style>body{margin:0}tr{height:150px}</style><table style="overflow:hidden;border:5px solid red;border-spacing:0"><tr><td>a</td></tr><tr><td>b</td></tr><tr><td>c</td></tr></table>`, 200, 100, [4]float64{})
+	if len(d.Pages) < 2 {
+		t.Fatalf("%d pages, want the table to continue", len(d.Pages))
+	}
+	l := NewDisplayList()
+	if err := d.PaintPage(l, 0, PaintOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, it := range l.Items() {
+		if it.Kind == ItemPushClipRect && it.Rect.H > 0 {
+			found = true
+			if !near(it.Rect.Y+it.Rect.H, 100) {
+				t.Errorf("clip %v ends at %v, want the page edge 100", it.Rect, it.Rect.Y+it.Rect.H)
+			}
+		}
+	}
+	if !found {
+		t.Error("no clip on the first page")
+	}
+}

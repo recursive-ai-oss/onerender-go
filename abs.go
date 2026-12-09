@@ -56,7 +56,9 @@ func (c *layoutCtx) resolveAbs(list []pendingPos, cbBox *Box, cbFrag *Fragment, 
 // the fragment holder, innermost first.
 func inlineCBFor(holder *Fragment, box *Box, cbFrag *Fragment) (Rect, bool) {
 	for f := holder; f != nil; f = f.parent {
-		if f.Kind == FragBox && f != holder {
+		// A multi-column container is the holder of the boxes its strips left
+		// waiting, and the pieces of the inline box are in its columns.
+		if f.Kind == FragBox && (f != holder || len(f.Children) > 0 && f.Children[0].Kind == FragColumn) {
 			if r, ok := inlineCBRect(f, box); ok {
 				ox, oy := fragOffsetWithin(f, cbFrag)
 				return Rect{r.X + ox, r.Y + oy, r.W, r.H}, true
@@ -260,6 +262,7 @@ func (c *layoutCtx) placeAbsAt(pd pendingPos, cbFrag *Fragment, cb Rect, cbDir D
 	}
 	fin.cbW = availW
 	fin.pctW, fin.hasPct = cbW, true
+	fin.absPct = true
 	fin.shrink = widthAuto && (!both || alignAbsX) && st.Width.Kind != LengthStretch
 	fin.cbWIndef = false
 	// Vertical stretch.

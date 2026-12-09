@@ -2382,7 +2382,7 @@ func (c *layoutCtx) layoutReplacedBlock(b *Box, in flowIn) blockOut {
 	// (CSS 2.2 section 10.3.8). A width that stretches fills that available
 	// width.
 	pw := in.cbW
-	if in.hasPct && st.Width.Kind != LengthStretch {
+	if in.hasPct && in.absPct && st.Width.Kind != LengthStretch {
 		pw = in.pctW
 	}
 	e := resolveEdges(st, pw)
