@@ -48,18 +48,24 @@ func TestDecorationPiecesJoinWithoutGap(t *testing.T) {
 }
 
 // The end an inset moved is painted where the inset puts it, not on a device
-// pixel.
-func TestDecorationInsetEndIsNotSnapped(t *testing.T) {
-	p := newTestPage(t, `<body style="margin:0;font:20px/1 Ahem"><u style="text-decoration-inset:0 10.5px;text-decoration-skip-ink:none">XXXX</u>`, 400, 100)
-	for _, it := range paintKinds(t, p) {
-		if it.Kind == ItemFillRect && it.Rect.H < 3 {
-			if end := it.Rect.X + it.Rect.W; math.Abs(end-69.5) > 0.01 {
-				t.Errorf("underline ends at %v, want 69.5", end)
+// pixel, in right-to-left text; in left-to-right text it snaps.
+func TestDecorationInsetEndSnapping(t *testing.T) {
+	ends := func(txt string) float64 {
+		p := newTestPage(t, `<meta charset="utf-8"><body style="margin:0;font:20px/1 Liberation Sans"><u style="text-decoration-inset:10.3px;text-decoration-skip-ink:none">`+txt+`</u>`, 400, 100)
+		for _, it := range paintKinds(t, p) {
+			if it.Kind == ItemFillRect && it.Rect.H < 3 {
+				return it.Rect.X + it.Rect.W
 			}
-			return
 		}
+		t.Fatal("no underline")
+		return 0
 	}
-	t.Fatal("no underline")
+	if e := ends("abcd"); e != math.Round(e) {
+		t.Errorf("left-to-right end %v, want a whole pixel", e)
+	}
+	if e := ends("\u05d0\u05d1\u05d2\u05d3"); e == math.Round(e) {
+		t.Errorf("right-to-left end %v, want it unsnapped", e)
+	}
 }
 
 // Skip-ink gaps stay a small distance from the ink however thick the line.

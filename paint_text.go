@@ -456,11 +456,11 @@ func (q *painter) paintDecoLines(owner NodeID, d decoRef, op *paintOp, base floa
 	// Decoration 4 section 3.1): the wave is measured from where that box
 	// starts on its line, not from each piece of text.
 	origin := q.decoOriginX(op, d)
-	// The end that text-decoration-inset moved is not snapped to a device
-	// pixel: it is painted where the inset puts it, with antialiasing; the
-	// start still snaps, as the left edge of a box does (observed in
+	// The end that text-decoration-inset moved stays where the inset puts it,
+	// antialiased, when the text it trims is right to left; in left-to-right
+	// text it snaps to a device pixel like any box edge (both observed in
 	// browsers).
-	insetR := hi < x0+w
+	insetR := hi < x0+w && fragmentHasRTL(op.f)
 	emit := func(kind uint8, a, b, top float64) {
 		a, b = math.Max(a, lo), math.Min(b, hi)
 		if b > a {
@@ -1010,4 +1010,20 @@ func decoLangSide(d decoRef) int {
 		}
 	}
 	return 0
+}
+
+// fragmentHasRTL reports whether the fragment holds right-to-left text: a run
+// shaped right to left, or a character of a right-to-left script.
+func fragmentHasRTL(f *Fragment) bool {
+	for _, r := range f.Runs {
+		if r.RTL {
+			return true
+		}
+	}
+	for _, c := range f.Text {
+		if c >= 0x590 && c <= 0x8FF || c >= 0xFB1D && c <= 0xFDFF || c >= 0xFE70 && c <= 0xFEFF {
+			return true
+		}
+	}
+	return false
 }
