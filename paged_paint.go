@@ -1,6 +1,9 @@
 package onerender
 
-import "errors"
+import (
+	"errors"
+	"sort"
+)
 
 // ErrNoSuchPage is returned by [PagedDocument.PaintPage] for a page index
 // outside the document.
@@ -64,7 +67,33 @@ func (d *PagedDocument) PaintPage(l *DisplayList, i int, opts PaintOptions) erro
 		l.SetNode(NoNode)
 		l.FillRect(q.uid(NoNode, partBackdrop, i), box, SolidPaint(pb.Background))
 	}
-	if !pb.Blank {
+	// Margin boxes paint in z-index order, document order breaking ties; the
+	// ones below zero go under the canvas and the page's content, the rest over them (observed
+	// browser behaviour; CSS Paged Media 3 section 5.1 leaves the stacking of
+	// margin boxes to the page context).
+	order := make([]int, len(pb.MarginBoxes))
+	for k := range order {
+		order[k] = k
+	}
+	sort.SliceStable(order, func(a, b int) bool { return pb.MarginBoxes[order[a]].z < pb.MarginBoxes[order[b]].z })
+	paintBox := func(k int) {
+		mb := &pb.MarginBoxes[k]
+		if mb.Background.A > 0 && mb.Rect.W > 0 && mb.Rect.H > 0 {
+			l.SetNode(NoNode)
+			l.FillRect(q.uid(NoNode, partBackground, k), mb.Rect, SolidPaint(mb.Background))
+		}
+		if mb.Content != nil && mb.Content.Box != nil {
+			q.pageRoot = nil
+			q.paintContext(mb.Content, mb.Rect.X, mb.Rect.Y, nil)
+			q.settle()
+		}
+	}
+	over := 0
+	for over < len(order) && pb.MarginBoxes[order[over]].z < 0 {
+		paintBox(order[over])
+		over++
+	}
+	if !pb.inserted {
 		// The canvas is the page box inside its margins: the root element's
 		// background reaches under the border and padding but not into the
 		// margins (CSS Paged Media 3 section 3.3; observed in browsers).
@@ -97,18 +126,6 @@ func (d *PagedDocument) PaintPage(l *DisplayList, i int, opts PaintOptions) erro
 		l.SetNode(NoNode)
 		l.DrawBorder(q.uid(NoNode, partBorder, 1), Rect{bx, by, bw, bh}, Radii{}, [4]BorderSide{side, side, side, side})
 	}
-	for k := range pb.MarginBoxes {
-		mb := &pb.MarginBoxes[k]
-		if mb.Background.A > 0 && mb.Rect.W > 0 && mb.Rect.H > 0 {
-			l.SetNode(NoNode)
-			l.FillRect(q.uid(NoNode, partBackground, k), mb.Rect, SolidPaint(mb.Background))
-		}
-		if mb.Content != nil && mb.Content.Box != nil {
-			q.pageRoot = nil
-			q.paintContext(mb.Content, mb.Rect.X, mb.Rect.Y, nil)
-			q.settle()
-		}
-	}
 	q.pageRoot = pb.Content
 	if pb.Content != nil && pb.Content.Box != nil {
 		// The content is clipped to the page area, as in print, on the device
@@ -117,6 +134,9 @@ func (d *PagedDocument) PaintPage(l *DisplayList, i int, opts PaintOptions) erro
 		q.paintContext(pb.Content, pb.Area.X, pb.Area.Y, nil)
 		q.settle()
 		l.PopClip()
+	}
+	for _, k := range order[over:] {
+		paintBox(k)
 	}
 	if turned {
 		l.PopTransform()
