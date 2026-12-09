@@ -2006,7 +2006,7 @@ func (fr *Fragmenter) nextRaw(start, h float64, last bool, from int) (cut Cut, n
 		limit := start + h
 		// A forced break before a box that already starts the fragmentainer
 		// breaks nothing (CSS Fragmentation 3 section 3.1).
-		for from >= 0 && from < n && fr.points[from].Forced && !fr.points[from].afterBox && fr.points[from].End <= start+fragEps {
+		for from >= 0 && from < n && fr.kind == FragmentColumns && fr.points[from].Forced && !fr.points[from].afterBox && fr.points[from].End <= start+fragEps {
 			from++
 		}
 		// First point that makes progress, and last one that fits.
