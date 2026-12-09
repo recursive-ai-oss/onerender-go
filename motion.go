@@ -454,7 +454,7 @@ func motionFlatten(p Path, out []mpSub) []mpSub {
 				ci += 6
 			}
 			ln := math.Hypot(c[1].x-c[0].x, c[1].y-c[0].y) + math.Hypot(c[2].x-c[1].x, c[2].y-c[1].y) + math.Hypot(c[3].x-c[2].x, c[3].y-c[2].y)
-			n := int(math.Min(math.Max(math.Ceil(ln/2), 8), 400))
+			n := int(math.Min(math.Max(math.Ceil(ln/0.25), 16), 1000))
 			for i := 1; i <= n; i++ {
 				cur.pts = append(cur.pts, cubicPt(c, float64(i)/float64(n)))
 			}
@@ -729,6 +729,12 @@ func motionPoint(subs []mpSub, d float64, joins bool) (p, dir shapePt) {
 				}
 				return sum.norm()
 			}
+			if j := neighbourSeg(i, t); d-acc > eps && acc+l-d > eps && (closedAll || j >= 0 && j < len(segs)) {
+				j = (j + len(segs)) % len(segs)
+				if j != i {
+					dir = smoothTangent(dir, l, segs[j].b.sub(segs[j].a), t)
+				}
+			}
 			if !joins {
 				if acc+l-d < eps && i < len(segs)-1 {
 					dir = unit(segs[i+1])
@@ -744,6 +750,37 @@ func motionPoint(subs []mpSub, d float64, joins bool) (p, dir shapePt) {
 		acc += l
 	}
 	return shapePt{}, shapePt{1, 0}
+}
+
+// neighbourSeg is the chord next to chord i on the side of fraction t.
+func neighbourSeg(i int, t float64) int {
+	if t >= 0.5 {
+		return i + 1
+	}
+	return i - 1
+}
+
+// smoothTangent refines the direction dir of a chord of length l, at fraction t
+// along it, using the neighbouring chord nb (the previous one before the
+// middle, the next one after) when both are the short chords a curve was cut
+// into: the curve's tangent turns steadily, so it is the chord directions
+// blended between the midpoints of neighbouring chords rather than the
+// chord's own. Corners of polygons, where the direction turns at once, are
+// left alone.
+func smoothTangent(dir shapePt, l float64, nb shapePt, t float64) shapePt {
+	const maxChord, maxTurn = 8.0, 0.14 // about 8 degrees
+	nl := math.Hypot(nb.x, nb.y)
+	other := nb.norm()
+	if l > maxChord || nl > maxChord || math.Abs(dir.x*other.y-dir.y*other.x) > maxTurn || dir.dot(other) <= 0 {
+		return dir
+	}
+	// weight of the neighbour: 0 at the middle of the chord, 1/2 at its end
+	w := math.Abs(t - 0.5)
+	mix := dir.scale(1 - w).add(other.scale(w))
+	if math.Hypot(mix.x, mix.y) < 1e-9 {
+		return dir
+	}
+	return mix.norm()
 }
 
 func polyLength(subs []mpSub) float64 {
