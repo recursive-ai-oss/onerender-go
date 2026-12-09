@@ -636,7 +636,7 @@ var svgInherited = []string{"fill", "fill-opacity", "fill-rule", "stroke", "stro
 // svgFontProps are the font properties handed on to the text of an svg.
 var svgFontProps = []string{"font-family", "font-size", "font-weight", "font-style"}
 
-var svgOwn = [][2]string{{"opacity", "1"}, {"stop-color", "black"}, {"stop-opacity", "1"}}
+var svgOwn = [][2]string{{"opacity", "1"}, {"mix-blend-mode", "normal"}, {"isolation", "auto"}, {"stop-color", "black"}, {"stop-opacity", "1"}}
 
 // svgCascade returns the declarations the cascade gave an element inside an
 // inline svg that differ from what it would get without the style sheets.

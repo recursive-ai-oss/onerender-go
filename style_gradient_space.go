@@ -12,7 +12,7 @@ import (
 // cuts keep the sampling error under a level of an 8-bit channel; many
 // intervals get fewer so the whole list stays inside the stop limit.
 func gradientSteps(intervals int) int {
-	return max(1, min(128, (ListMaxGradientStops-1)/max(intervals, 1)))
+	return max(1, min(512, (ListMaxGradientStops-1)/max(intervals, 1)))
 }
 
 // gradientSpace maps the word after "in" to a colour space and says where its

@@ -602,7 +602,7 @@ func (q *painter) openMask(f *Fragment, st *Style, x, y float64) bool {
 		}
 		if !m.Image.IsNone() {
 			ly := BgLayer{Image: m.Image, SizeW: m.SizeW, SizeH: m.SizeH, SizeKw: m.SizeKw, PosX: m.PosX, PosY: m.PosY, RepeatX: m.RepeatX, RepeatY: m.RepeatY, Clip: m.Clip, Origin: m.Origin, NoClip: m.NoClip}
-			q.paintLayer(f.Node, st, &g, &ly, 150+i, false)
+			q.paintFadedLayer(f.Node, st, &g, &ly, 150+i, false)
 		}
 		l.PopMaskLayer()
 	}

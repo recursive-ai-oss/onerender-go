@@ -185,6 +185,8 @@ type painter struct {
 	// canvasInRoot says the root's own effects apply to the canvas, which the
 	// root's context then paints.
 	canvasInRoot bool
+	// xform counts the transformed contexts being painted.
+	xform int
 	// rootBars holds the viewport's scrollbars while the root's effects are
 	// open: they belong to the viewport, not to the root element, so opacity,
 	// filters and the like leave them alone.
@@ -575,6 +577,12 @@ func (q *painter) paintCtx(f *Fragment, ox, oy float64, sc *scopeNode, pl *plane
 	x, y := ox+f.X, oy+f.Y
 	st := f.Box.Style
 	isRoot := f == q.rootFrag()
+	if st.Transform != "" || st.WillChangeFixed {
+		// background-attachment: fixed does not hold inside a transformed
+		// box (CSS Transforms 1 section 2): it paints as scroll.
+		q.xform++
+		defer func() { q.xform-- }()
+	}
 	if pl == nil && q.p3 == nil && !isRoot && f.Kind == FragBox && preserves3D(st) {
 		q.paint3D(f, ox, oy, sc)
 		return
@@ -619,7 +627,7 @@ func (q *painter) paintCtx(f *Fragment, ox, oy float64, sc *scopeNode, pl *plane
 		if len(cut) >= 3 {
 			push(ItemPushClipPath, l.PushClipPath(q.uid(f.Node, partEffect, 4), clipPolygon(cut), FillNonZero) == nil)
 		}
-	} else if !isRoot && st.Transform != "" {
+	} else if st.Transform != "" {
 		if q.paintHiddenBack(f, x, y) {
 			q.floor, q.base = saveFloor, saveBase
 			return
@@ -675,7 +683,7 @@ func (q *painter) paintCtx(f *Fragment, ox, oy float64, sc *scopeNode, pl *plane
 	if len(ps.Filter) > 0 {
 		push(ItemPushFilter, l.PushFilter(q.uid(f.Node, partEffect, 2), ps.Filter) == nil)
 	}
-	if ps.FilterRef != "" && len(ps.Filter) == 0 && (f.W == 0 || f.H == 0) && len(f.Children) == 0 {
+	if ps.FilterRef != "" && len(ps.Filter) == 0 && (f.W == 0 || f.H == 0) && len(f.Children) == 0 && !q.emptySVGShape(f.Node) {
 		q.paintEmptyFilter(f, ps.FilterRef, x, y)
 	}
 	if hostScopeIsNew(f) {

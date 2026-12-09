@@ -1390,7 +1390,17 @@ func (c *layoutCtx) breakLines(b *Box, pa *para, in inlineIn, pf *para) inlineOu
 			} else {
 				fx := it.box.Style.Position == PositionFixed
 				rx, ry := c.relShift(pa, pa.atoms[i].item, in)
-				out.abs = append(out.abs, absRec{box: it.box, x: c.emptyLineX(st, in, pa, i) + rx, y: y + ry, fixed: fx, rtl: pa.atoms[i].level&1 == 1, cb: pa.inlineCB(pa.atoms[i].item, fx)})
+				ax, rtl := c.emptyLineX(st, in, pa, i), pa.atoms[i].level&1 == 1
+				if !it.box.Style.OriginalInline && !it.box.Style.Display.IsInlineLevel() {
+					// A block-level box would have started its own line, so
+					// text-align does not move it (CSS 2.2 section 10.6.4).
+					rtl = in.dir == DirectionRTL
+					ax = in.x
+					if rtl {
+						ax = in.x + in.w
+					}
+				}
+				out.abs = append(out.abs, absRec{box: it.box, x: ax + rx, y: y + ry, fixed: fx, rtl: rtl, cb: pa.inlineCB(pa.atoms[i].item, fx)})
 			}
 			i++
 		}
