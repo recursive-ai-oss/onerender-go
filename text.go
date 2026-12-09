@@ -1166,6 +1166,7 @@ func (c *layoutCtx) spacePiece(p *piece, ps []byte, st *Style, split []bool) {
 		return
 	}
 	seen := map[int32]bool{}
+	n := len(p.adv)
 	for i := range p.adv {
 		cl := p.cl[i]
 		first := !seen[cl] || split != nil && split[i]
@@ -1176,9 +1177,28 @@ func (c *layoutCtx) spacePiece(p *piece, ps []byte, st *Style, split []bool) {
 			// A preserved line break and the character before it end a
 			// line, where no spacing is added (section 8.2).
 			r, _ := utf8.DecodeRune(ps[min(int(cl), len(ps)):])
-			// A joiner extends the grapheme cluster before it, which already took its spacing (UAX #29).
-			if !isCursive(r) && r != '\n' && r != 0x200C && r != 0x200D && !isBidiControlRune(r) {
-				p.adv[i] += st.LetterSpacing
+			if !isCursive(r) && r != '\n' && !isBidiControlRune(r) {
+				// The spacing follows the whole character unit, marks and
+				// all: spacing before a mark would push it off its base
+				// (CSS Text 3 section 8.2). It goes
+				// on the last glyph of the cluster, after the glyphs that
+				// position over the base.
+				at := i
+				for at+1 < n && p.cl[at+1] == cl && !(split != nil && split[at+1]) {
+					at++
+				}
+				// The next character in reading order starts the next cluster
+				// along the glyph array, or the one before it in a right-to-left
+				// piece.
+				nx := p.e
+				if !p.rtl && at+1 < n {
+					nx = int(p.cl[at+1])
+				} else if p.rtl && i > 0 {
+					nx = int(p.cl[i-1])
+				}
+				if !extendsCluster(ps[min(nx, len(ps)):]) {
+					p.adv[at] += st.LetterSpacing
+				}
 			}
 		}
 		if st.WordSpacing != 0 && first && int(cl) < len(ps) && (ps[cl] == ' ' || ps[cl] == 0xC2 && int(cl)+1 < len(ps) && ps[cl+1] == 0xA0) {

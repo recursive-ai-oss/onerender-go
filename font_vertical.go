@@ -102,3 +102,19 @@ func uprightAdvances(p *piece, ps []byte, st *Style, k float64) {
 		}
 	}
 }
+
+// uprightAdvance is the advance of glyph g along a vertical line at size: the
+// face's own vertical advance where it has one, else the height of the font
+// when the glyph has an advance (cur) at all.
+func (ff *FontFace) uprightAdvance(g uint16, size, cur float64) float64 {
+	if u, ok := ff.vertical().verticalAdvance(g); ok {
+		return u * ff.scale(size)
+	}
+	if cur > 0 && ff.Face != nil {
+		fm := ff.metricsAt(size)
+		if h := fm.ascent + fm.descent; h > 0 {
+			return h
+		}
+	}
+	return cur
+}

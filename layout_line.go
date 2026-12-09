@@ -171,15 +171,50 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		// is aligned. At a soft wrap they hang unconditionally; before a
 		// forced break or at the end of the block they hang only for the
 		// part that does not fit (CSS Text 3 section 4.1.3).
-		hang := 0.0
+		// uncond is the part of hang that hangs whether or not it fits: an
+		// ideographic space hangs when everything after it on the line hangs,
+		// and so do preserved spaces right before one. The preserved spaces
+		// that end the line hang only for the part that does not fit, and
+		// ideographic spaces before them hang only if all of those do (CSS Text
+		// 3 section 4.1.3).
+		capped := forced || end >= len(pa.atoms)
+		overflow := math.Max(used-math.Max(r-l-indent, 0), 0)
+		uncond, cond, unHang := 0.0, 0.0, false
+		inRubyContent := b.Style.Display == DisplayRubyBase || b.Style.Display == DisplayRubyText || b.Parent != nil && b.Parent.rubyCol
 		for k := len(A) - 1; k >= 0; k-- {
 			at := &A[k]
 			if at.kind == aText && at.hang > 0 && !at.allSpace {
-				if at.hangIdeo && at.hang+at.trail >= at.w-1e-6 {
-					hang += w[k]
+				if at.hangIdeo && inRubyContent {
+					// The content of a ruby base or annotation does not end the
+					// line: its spaces hang only for what overflows.
+					if at.hang+at.trail < at.w-1e-6 {
+						cond += at.hang
+						break
+					}
+					cond += w[k]
 					continue
 				}
-				hang += at.hang
+				if at.hangIdeo {
+					if capped && cond > overflow+1e-6 {
+						break
+					}
+					whole := at.hang+at.trail >= at.w-1e-6
+					if whole {
+						uncond += w[k]
+					} else {
+						uncond += at.hang
+					}
+					unHang = unHang || cond == 0
+					if !whole {
+						break
+					}
+					continue
+				}
+				if !capped || unHang {
+					uncond += at.hang
+				} else {
+					cond += at.hang
+				}
 				if at.hang < w[k]-1e-6 {
 					break
 				}
@@ -189,8 +224,9 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 				break
 			}
 		}
-		if forced || end >= len(pa.atoms) {
-			hang = min(hang, max(used-math.Max(r-l-indent, 0), 0))
+		hang := uncond + cond
+		if capped {
+			hang = uncond + math.Min(cond, overflow)
 		}
 		used -= hang
 		hangOut = hang
@@ -838,6 +874,10 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 	lineFrag.absX, lineFrag.absY = l, lineTop
 	lineFrag.W, lineFrag.H = math.Max(r-l, 0), lineH
 	lineFrag.contW = used
+	lineFrag.lineRTL = rtl
+	if hangOut > 0 && !rtl && extraPerSpace == 0 {
+		lineFrag.hangEnd, lineFrag.hangs = x0-l+used, true
+	}
 	if pa.blockSt != nil {
 		lineFrag.firstBG = pa.blockSt.firstLineBG
 	}
@@ -1288,6 +1328,9 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		}
 		fits := used+floatMarginW(fb, fe, c, in) <= room+1e-6
 		if fits && in.bfc != nil && !pushed {
+			// What this float takes is gone for the floats after it on the
+			// line (CSS 2.2 section 9.5.1 rule 7).
+			used += floatMarginW(fb, fe, c, in)
 			ff := c.layoutFloat(fb, floatIn{bfc: in.bfc, cbL: in.x, cbR: in.x + in.w, y: lineTop, cbW: in.w, dir: in.dir, cbH: in.cbH, cbHDef: in.cbHDef, lineTop: lineTop})
 			if ff.absY < lineTop+lineH+1e-6 && fe.mt == 0 || ff.absY-fe.mt <= lineTop+1e-6 {
 				out.lines = c.p.fpool.appendKid(out.lines, ff)

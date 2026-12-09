@@ -214,6 +214,9 @@ type Page struct {
 	inLayout         bool
 	cqSnap           onehtml.ContainerSizer
 	scrollGroups     []NodeID // live ::scroll-marker-group nodes, see scrollmarker.go
+	genBtnLast       NodeID   // last scroll button whose element's counters are still in scope
+	genBtnBase       int      // counters in scope before that element
+	buttonOwners     []NodeID // elements with ::scroll-button() boxes, see scrollbutton.go
 	scrollX, scrollY float64  // the viewport offsets, also in scrolls
 	scrolls          [][2]float64
 	scrollGen        uint64
@@ -883,6 +886,7 @@ func (p *Page) syncPseudos(id NodeID, n onehtml.Node) {
 		}
 	}
 	p.syncScrollMarkerPseudos(id, n, ost)
+	p.syncScrollButtons(id, n)
 }
 
 // printResolution is the resolution, in device pixels per CSS px, that

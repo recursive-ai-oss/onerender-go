@@ -37,3 +37,17 @@ func TestClipPathInsetRoundRelativeUnits(t *testing.T) {
 		t.Errorf("centre pixel = %v, want blue", got)
 	}
 }
+
+// Colour stops of a gradient written in font-relative units sit where the
+// same lengths in px put them (CSS Images 3 section 3.4): the stop at 4em is
+// the box's end here, so the box is all green, with the red stop clamped to it.
+func TestGradientStopRelativeUnits(t *testing.T) {
+	for _, pos := range []string{"100px, red 75px", "4em, red 3em", "2rem, red 1.5rem"} {
+		at := shot(t, `<style>html{font-size:50px}</style><div style="font:25px/1 sans-serif;width:100px;height:20px;background:linear-gradient(to right, green `+pos+`)"></div>`)
+		for _, x := range []int{10, 50, 90} {
+			if got := at(x, 10); got.G != 128 || got.R != 0 {
+				t.Errorf("stops %q: pixel at %d = %v, want green", pos, x, got)
+			}
+		}
+	}
+}
