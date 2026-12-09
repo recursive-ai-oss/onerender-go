@@ -32,3 +32,14 @@ func TestGridStretchedTableKeepsWidthLimits(t *testing.T) {
 		t.Errorf("min-width table is %v wide, want 80", r.W)
 	}
 }
+
+// A scroll container with a percentage height in a table cell whose own
+// height is auto has nothing to resolve against, so it is as tall as its
+// content (CSS Tables 3 section 3.10.2 counts it as 0 only under a cell with
+// a height in lengths).
+func TestPercentHeightScrollerInAutoCell(t *testing.T) {
+	p := newTestPage(t, `<body style="margin:0"><div style="display:table"><div id=a style="overflow:auto;height:100%"><div style="width:100px;height:100px"></div></div></div></body>`, 400, 300)
+	if r := rectOf(t, p, "a"); r.H != 100 {
+		t.Fatalf("scroller is %v tall, want 100", r.H)
+	}
+}
