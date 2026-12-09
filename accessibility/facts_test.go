@@ -353,3 +353,25 @@ func TestBackgroundIsAnNRGBA(t *testing.T) {
 		t.Errorf("background %v (has %v)", n.Background, n.HasBackground)
 	}
 }
+
+func TestShadowTreeFacts(t *testing.T) {
+	f, p := facts(t, `<body style="margin:0"><div id=host><template shadowrootmode=open><p id=in style="margin:0;height:30px">in</p><slot></slot></template><b id=lit style="display:block;height:20px">a</b><i slot=none id=lost style="display:block">b</i></div>`, nil)
+	in, lit := byID(t, f, p, "in"), byID(t, f, p, "lit")
+	if !in.HasBox || in.Box.H != 30 {
+		t.Errorf("shadow child: %+v", in)
+	}
+	// A slotted node is laid out after the shadow content that precedes the slot.
+	if !lit.HasBox || lit.Box.Y != 30 {
+		t.Errorf("slotted child: %+v", lit)
+	}
+	// A node naming a slot that does not exist is not in the flat tree.
+	for i := range f.Nodes {
+		if v, _ := p.Tree().Attr(f.Nodes[i].ID, "id"); v == "lost" && f.Nodes[i].Kind == accessibility.KindElement {
+			t.Error("unassigned light child has facts")
+		}
+	}
+	host := byID(t, f, p, "host")
+	if in.Parent < 0 || f.Nodes[in.Parent].ID != host.ID {
+		t.Errorf("shadow child's parent is not the host")
+	}
+}

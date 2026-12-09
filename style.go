@@ -760,6 +760,13 @@ type Style struct {
 	// styles them.
 	firstLine, firstLetter *Style
 
+	// firstLineAlt is the style an inline element has where it sits on the
+	// first formatted line of a block that has a ::first-line style, when that
+	// differs from its ordinary style: it inherits from the first-line style, so
+	// lengths in em, ex and ch resolve against the first line's font (CSS
+	// Pseudo-Elements 4 section 3.1).
+	firstLineAlt *Style
+
 	// zoom is the effective zoom (CSS Viewport zoom); zero is no zoom.
 	zoom float64
 

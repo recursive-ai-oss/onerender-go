@@ -35,6 +35,25 @@ func (p *Page) attachFirstStyles(st *Style, n onehtml.Node) {
 	}
 }
 
+// attachFirstLineAlt gives an inline element the style it has on the first
+// line of a block with a ::first-line style, when its font-relative lengths
+// resolve differently there (CSS Pseudo-Elements 4 section 3.1: the first
+// line's style is the parent of the inline boxes on it).
+func (p *Page) attachFirstLineAlt(st *Style, n onehtml.Node, cs *onehtml.ComputedStyle, zoom float64) {
+	st.firstLineAlt = nil
+	if !p.pseudoRules || st.Display != DisplayInline {
+		return
+	}
+	alt := p.styles.FirstLineStyle(n)
+	if alt == nil || alt == cs || *alt == *cs {
+		return
+	}
+	a := ComputedFrom(alt, p.opts.DevicePixelRatio)
+	a.firstLine, a.firstLetter = nil, nil
+	applyZoom(a, zoom, p.opts.DevicePixelRatio)
+	st.firstLineAlt = a
+}
+
 // firstOf returns the first-line and first-letter styles in force for a
 // block: its own, else those handed down by its parent.
 func firstOf(st *Style, inherited firstStyles) firstStyles {
@@ -54,6 +73,17 @@ func firstOf(st *Style, inherited firstStyles) firstStyles {
 func overlayFirstLine(st, block, fl *Style) *Style {
 	c := *st
 	own := st == block
+	if a := st.firstLineAlt; a != nil {
+		// Lengths that depend on the font resolve against the first line's.
+		c.Margin, c.Padding, c.BorderWidth = a.Margin, a.Padding, a.BorderWidth
+		if !own && !fontGroupEqual(st, block) {
+			c.FontFamily, c.FontSize, c.FontWeight, c.FontStyle, c.FontStretch = a.FontFamily, a.FontSize, a.FontWeight, a.FontStyle, a.FontStretch
+			c.fontKw = a.fontKw
+		}
+		if !own && !lineHeightEqual(st, block) {
+			c.LineHeightNormal, c.LineHeight, c.LineHeightNumber = a.LineHeightNormal, a.LineHeight, a.LineHeightNumber
+		}
+	}
 	if own || fontGroupEqual(st, block) {
 		c.FontFamily, c.FontSize, c.FontWeight, c.FontStyle, c.FontStretch = fl.FontFamily, fl.FontSize, fl.FontWeight, fl.FontStyle, fl.FontStretch
 		c.FontNoSynthWeight, c.FontNoSynthStyle, c.FontNoKerning, c.FontNoLigatures = fl.FontNoSynthWeight, fl.FontNoSynthStyle, fl.FontNoKerning, fl.FontNoLigatures

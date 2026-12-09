@@ -4,6 +4,13 @@ All notable changes to this module are documented here. The format follows [Keep
 
 ## Unreleased
 
+### Added
+- Shadow trees render: the box tree is built over the flat tree, so a host shows its declarative shadow root and a slot shows the nodes assigned to it. Events cross shadow boundaries as the DOM Standard says: a listener outside a shadow tree sees the host as the target, a host listener runs at target, and an event that is not composed stops at the shadow root. Hit testing and the accessibility facts follow the flat tree. A document with shadow roots is loaded afresh by `Page.Update`.
+- Inline elements on the first line of a block with a `::first-line` style resolve `em`, `ex` and `ch` lengths against the first line's font.
+
+### Changed
+- Requires the onehtml revision that adds shadow trees.
+
 ## 1.4.0 - 2026-12-08
 
 A release of conformance work on overflow, flexbox, grid, anchor positioning and writing modes, with no API change: 18,780 of 20,928 cases of the public web-platform layout and rendering tests pass on our full run (1.3.0: 18,583). This release requires onehtml 1.5.0.

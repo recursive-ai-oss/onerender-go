@@ -184,7 +184,7 @@ func subtreeDropsMath(root onehtml.Node) bool {
 	if check(root) {
 		return true
 	}
-	for n := range root.Descendants() {
+	for n := range scanNodes(root) {
 		if check(n) {
 			return true
 		}

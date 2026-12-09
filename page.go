@@ -783,7 +783,7 @@ func docUsesExCh(doc *onehtml.Document) bool {
 	if !root.Valid() {
 		return false
 	}
-	for n := range root.Descendants() {
+	for n := range scanNodes(root) {
 		if n.Kind() != onehtml.ElementNode {
 			continue
 		}

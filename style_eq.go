@@ -519,6 +519,9 @@ func eqStyle(a, b *Style) bool {
 	if a.firstLine != b.firstLine && (a.firstLine == nil || b.firstLine == nil || !eqStyle(a.firstLine, b.firstLine)) {
 		return false
 	}
+	if a.firstLineAlt != b.firstLineAlt && (a.firstLineAlt == nil || b.firstLineAlt == nil || !eqStyle(a.firstLineAlt, b.firstLineAlt)) {
+		return false
+	}
 	if a.firstLetter != b.firstLetter && (a.firstLetter == nil || b.firstLetter == nil || !eqStyle(a.firstLetter, b.firstLetter)) {
 		return false
 	}
