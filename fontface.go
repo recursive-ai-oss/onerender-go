@@ -30,6 +30,7 @@ type docFace struct {
 	display  string
 	state    uint8 // 0 not tried, 1 loaded, 2 failed
 	face     *FontFace
+	more     []*FontFace // further faces of a generic keyword's family
 	order    int
 }
 
@@ -324,45 +325,68 @@ func (d *docFace) load(s *fontSet) *FontFace {
 		if face == nil {
 			continue
 		}
-		ff := *face
-		ff.Family = d.family
-		ff.wMin, ff.wMax, ff.sMin, ff.sMax = d.wMin, d.wMax, d.sMin, d.sMax
-		ff.style, ff.oMin, ff.oMax = d.style, d.oMin, d.oMax
-		ff.ranges, ff.over, ff.order = d.ranges, d.over, d.order
-		ff.features = d.features
-		ff.vars = d.vars
-		ff.insts = nil
-		ff.fallback, ff.webFont = false, true
-		// A descriptor that is missing or auto takes its range from the
-		// font's own axes (CSS Fonts 4 section 4.4): a bold request sets the
-		// wght axis instead of being clamped to normal, a stretch request
-		// the wdth axis, and a slnt axis makes the face oblique over its
-		// angles (the axis runs opposite to the CSS angle) or an ital axis
-		// makes it italic.
-		for _, ax := range ff.varAxes {
-			switch ax.Tag.String() {
-			case "wght":
-				if !d.wSet {
-					ff.wMin, ff.wMax, ff.autoWeight = float64(ax.Min), float64(ax.Max), true
-				}
-			case "wdth":
-				if !d.sSet {
-					ff.sMin, ff.sMax = float64(ax.Min), float64(ax.Max)
-				}
-			case "slnt":
-				if !d.stSet {
-					ff.style, ff.oMin, ff.oMax = FontStyleOblique, float64(-ax.Max), float64(-ax.Min)
+		d.face, d.state = d.derive(face, false), 1
+		// A generic keyword names a whole family, so a rule without weight
+		// and style descriptors offers every face of it and a bold request
+		// finds the real bold one (CSS Fonts 4 section 2.1.1).
+		if src.isLocal && genericKeywords[asciiLower(src.local)] && !d.wSet && !d.stSet {
+			for _, f := range s.host.hostFaces(asciiLower(src.local)) {
+				if f != face {
+					d.more = append(d.more, d.derive(f, true))
 				}
 			}
 		}
-		if !d.stSet && ff.style == FontStyleNormal && hasAxis(ff.varAxes, "ital") {
-			ff.style = FontStyleItalic
-		}
-		ff.sync()
-		d.face, d.state = &ff, 1
 		return d.face
 	}
 	return nil
+}
+
+// derive makes the rule's face from a font: the rule's family name, ranges,
+// overrides and features on the font's glyphs. own keeps the font's own weight,
+// stretch and style instead of the descriptors.
+func (d *docFace) derive(face *FontFace, own bool) *FontFace {
+	ff := *face
+	ff.Family = d.family
+	if !own {
+		ff.wMin, ff.wMax, ff.sMin, ff.sMax = d.wMin, d.wMax, d.sMin, d.sMax
+		ff.style, ff.oMin, ff.oMax = d.style, d.oMin, d.oMax
+	}
+	ff.ranges, ff.over, ff.order = d.ranges, d.over, d.order
+	ff.features = d.features
+	ff.vars = d.vars
+	ff.insts = nil
+	ff.fallback, ff.webFont = false, true
+	if own {
+		ff.sync()
+		return &ff
+	}
+	// A descriptor that is missing or auto takes its range from the
+	// font's own axes (CSS Fonts 4 section 4.4): a bold request sets the
+	// wght axis instead of being clamped to normal, a stretch request
+	// the wdth axis, and a slnt axis makes the face oblique over its
+	// angles (the axis runs opposite to the CSS angle) or an ital axis
+	// makes it italic.
+	for _, ax := range ff.varAxes {
+		switch ax.Tag.String() {
+		case "wght":
+			if !d.wSet {
+				ff.wMin, ff.wMax, ff.autoWeight = float64(ax.Min), float64(ax.Max), true
+			}
+		case "wdth":
+			if !d.sSet {
+				ff.sMin, ff.sMax = float64(ax.Min), float64(ax.Max)
+			}
+		case "slnt":
+			if !d.stSet {
+				ff.style, ff.oMin, ff.oMax = FontStyleOblique, float64(-ax.Max), float64(-ax.Min)
+			}
+		}
+	}
+	if !d.stSet && ff.style == FontStyleNormal && hasAxis(ff.varAxes, "ital") {
+		ff.style = FontStyleItalic
+	}
+	ff.sync()
+	return &ff
 }
 
 func shortURL(u string) string {

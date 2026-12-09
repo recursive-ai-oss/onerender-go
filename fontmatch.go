@@ -138,6 +138,7 @@ func (s *fontSet) familyGroups(name string) [][]*FontFace {
 				gi = len(groups) - 1
 			}
 			groups[gi] = append(groups[gi], ff)
+			groups[gi] = append(groups[gi], d.more...)
 		}
 		// A later rule's range wins over an earlier one for the characters
 		// both cover, so the groups are tried last rule first.
