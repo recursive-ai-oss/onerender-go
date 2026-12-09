@@ -190,10 +190,11 @@ func TestMulticolReversedFlexForcedBreakAtVisualStart(t *testing.T) {
 	wantPieces(t, p, "top", [][]colPiece{{}, {{0, 50}}})
 }
 
-// A break value on an item that starts a line of a wrap-reverse row flex
-// container applies at the bottom of that line on screen, because the lines
-// stack upwards (CSS Flexbox 1 section 12).
-func TestMulticolWrapReverseLineBreakIsBelowTheLine(t *testing.T) {
+// A break value on an item of a wrap-reverse row flex container applies to
+// the line on screen that holds it, at that line's top edge: the lines stack
+// upwards, but fragmentation runs down the screen (CSS Flexbox 1 section 12;
+// observed in browsers).
+func TestMulticolWrapReverseLineBreakIsAboveTheLine(t *testing.T) {
 	p := regressPage(t, `<div style="width:100px;height:100px;columns:2;column-gap:0;column-fill:auto">`+
 		`<div style="height:50px;width:50px"></div>`+
 		`<div style="display:flex;flex-flow:row-reverse wrap-reverse;height:200px">`+
@@ -201,8 +202,8 @@ func TestMulticolWrapReverseLineBreakIsBelowTheLine(t *testing.T) {
 		`<div style="height:50px;width:25px"></div><div id=mid style="height:50px;width:25px"></div>`+
 		`<div id=top style="height:50px;width:25px;break-before:column"></div>`+
 		`<div style="height:50px;width:25px"></div></div></div>`, 400, 300)
-	wantPieces(t, p, "top", [][]colPiece{{{50, 50}}, {}})
-	wantPieces(t, p, "mid", [][]colPiece{{}, {{0, 50}}})
+	wantPieces(t, p, "top", [][]colPiece{{}, {{0, 50}}})
+	wantPieces(t, p, "mid", [][]colPiece{{}, {{50, 50}}})
 }
 
 // An absolutely positioned box nested in one that ends in an earlier column
@@ -320,4 +321,17 @@ func TestMulticolBreakInOverflowOfMonolithicChildrenIsLastChoice(t *testing.T) {
 		`<div id=b style="break-before:avoid;break-inside:avoid;height:90px"></div></div>`, 400, 300)
 	wantPieces(t, p, "a", [][]colPiece{{}, {{0, 10}}})
 	wantPieces(t, p, "b", [][]colPiece{{}, {{10, 90}}})
+}
+
+// An avoid on the first item of a later line of a wrapping column flex
+// container is one on the container's start, so the block before the
+// container moves on with it when the container does not fit the column
+// (observed in browsers).
+func TestMulticolColumnFlexLineStartAvoidHoldsContainerToPreviousBlock(t *testing.T) {
+	p := regressPage(t, `<div style="width:100px;height:100px;columns:5;column-gap:0;column-fill:auto">`+
+		`<div style="height:50px;width:20px"></div><div id=b style="height:50px;width:20px"></div>`+
+		`<div style="display:flex;flex-direction:column;flex-wrap:wrap;height:400px">`+
+		`<div style="height:50px;width:10px"></div><div style="height:50px;width:10px"></div><div style="height:250px;width:10px"></div>`+
+		`<div style="height:100px;width:10px;break-before:avoid"></div><div style="height:50px;width:10px"></div></div></div>`, 400, 300)
+	wantPieces(t, p, "b", [][]colPiece{{}, {{0, 50}}})
 }
