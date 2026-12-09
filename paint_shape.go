@@ -281,7 +281,18 @@ func (q *painter) paintDecorShaped(node NodeID, st *Style, g *boxGeom, skipBG bo
 			inner = true
 		}
 		pushed := false
-		if r, rad, ok := sg.rrectEdge(inner); ok {
+		borderArea := false
+		for i := range ps.Layers {
+			if c := ps.Layers[i].Clip; c == AreaBorderArea || c == AreaBorderAreaText {
+				borderArea = true
+			}
+		}
+		if borderArea && sg.stroke && !inner {
+			// The border area of a stroked shape reaches half the stroke
+			// outside the path, so a layer clipped to it must not be kept
+			// inside the path first (CSS Backgrounds 4 section 3.7).
+			pushed = l.PushClipPath(q.uid(node, partClip, 391), sg.outerEdge(), FillNonZero) == nil
+		} else if r, rad, ok := sg.rrectEdge(inner); ok {
 			// a plain rounded rectangle clips exactly, without a polygon
 			pushed = l.PushClipRoundedRect(q.uid(node, partClip, 391), r, rad) == nil
 		} else {
