@@ -192,3 +192,14 @@ func TestDataURLWithQuotesInStyleSheet(t *testing.T) {
 		t.Errorf("pixel = %v, want black", c)
 	}
 }
+
+// The collapsed borders of the cells in a positioned row still paint, over the
+// row's backgrounds.
+func TestCollapsedBordersInPositionedRow(t *testing.T) {
+	img := renderMask(t, `<style>td{width:50px;height:50px;background:yellow;padding:0;border:1px solid blue}</style><table style="border-collapse:collapse;margin:0"><tr style="position:relative"><td></td><td></td></tr></table>`, 120, 60, nil)
+	for _, p := range [][2]int{{25, 0}, {0, 25}} {
+		if c := px(img, p[0], p[1]); c.B != 255 || c.R != 0 {
+			t.Errorf("pixel %v = %v, want the blue border", p, c)
+		}
+	}
+}

@@ -1421,6 +1421,9 @@ func (q *painter) buildContext(f *Fragment, ox, oy float64, sc *scopeNode, dst *
 		}
 		pushKids(c, cx, cy, cc)
 	}
+	// The borders of cells whose table lies outside this context (a positioned
+	// row or row group roots its own) still paint over its blocks.
+	blocks = append(blocks, late...)
 	*dst = append(*dst, blocks...)
 	*dst = append(*dst, floats...)
 	*dst = append(*dst, inlines...)
