@@ -48,3 +48,13 @@ func TestRowLanesOrthogonalItemWidthIgnoresLaneHeight(t *testing.T) {
 		`<div id=a style="writing-mode:vertical-rl">This is some text</div></div>`, 800)
 	wantRect(t, p, "a", 0, 0, 16, 100)
 }
+
+// After an item that spans every lane, the items that start together form a
+// row, and the last baseline comes from the first of them, not from the item
+// in the last lane (CSS Grid 3 section 6.5).
+func TestLanesLastBaselineFromFirstItemOfLastRow(t *testing.T) {
+	p := gridPage(t, `<div style="display:flex;align-items:last baseline;font:16px/1 monospace"><div id=r>Ref</div>`+
+		`<div style="display:grid-lanes;grid-template-columns:repeat(2,50px);font:16px/1 monospace">`+
+		`<div style="grid-column:1/3;height:20px">s</div><div style="grid-column:1;height:20px">a</div><div style="grid-column:2;height:40px;padding-top:10px">b</div></div></div>`, 800)
+	wantRect(t, p, "r", 0, 20, 28.8046875, 16)
+}
