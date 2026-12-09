@@ -619,7 +619,7 @@ func (q *painter) paintCtx(f *Fragment, ox, oy float64, sc *scopeNode, pl *plane
 		if len(cut) >= 3 {
 			push(ItemPushClipPath, l.PushClipPath(q.uid(f.Node, partEffect, 4), clipPolygon(cut), FillNonZero) == nil)
 		}
-	} else if !isRoot && st.Transform != "" {
+	} else if st.Transform != "" {
 		if q.paintHiddenBack(f, x, y) {
 			q.floor, q.base = saveFloor, saveBase
 			return

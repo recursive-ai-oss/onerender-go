@@ -411,7 +411,10 @@ func (l *DisplayList) scopeFor(st scope, idx int32, it *Item) scope {
 	case ItemPushTransform3D:
 		ns.proj = it.aux + 1
 		ns.m = identityAffine
-		ns.layerM = st.layerM
+		// The plane is drawn flat into a layer of its own, in its own space:
+		// the transforms outside it apply when the layer is warped onto the
+		// page, not to what is drawn into the layer.
+		ns.layerM = identityAffine
 	case ItemPushFilter:
 		for _, o := range l.FilterOf(int(idx)) {
 			ns.outset += o.outset()

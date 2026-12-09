@@ -411,7 +411,18 @@ func (q *painter) shapedInsetShadow(node NodeID, i int, s ShadowSpec, g *boxGeom
 	pb.Close()
 	hole := translatePath(edge, s.X, s.Y)
 	if s.Spread != 0 {
-		hole = translatePath((&shapeGeom{outer: edge, bb: b}).growPath(-s.Spread), s.X, s.Y)
+		if sg.corners {
+			// The hole is the contour pulled in by the spread beyond the
+			// border widths, so a notch or bevel keeps its size the way the
+			// inner border edge of a wider border does (CSS Borders 4
+			// section 3.9.4).
+			ins := [4]float64{g.bw[EdgeTop] + s.Spread, g.bw[EdgeRight] + s.Spread, g.bw[EdgeBottom] + s.Spread, g.bw[EdgeLeft] + s.Spread}
+			var hb PathBuilder
+			shapeContour(&hb, g.bb, sg.rad, sg.ks, ins)
+			hole = translatePath(hb.P, s.X, s.Y)
+		} else {
+			hole = translatePath((&shapeGeom{outer: edge, bb: b}).growPath(-s.Spread), s.X, s.Y)
+		}
 	}
 	filtered := s.Blur > 0 && l.PushFilter(q.uid(node, partInset, 140+i), []FilterOp{{Kind: FilterBlur, A: s.Blur / 2}}) == nil
 	l.FillPath(q.uid(node, partInset, 180+i), ringPath(pb.P, hole), FillEvenOdd, SolidPaint(s.Color))
