@@ -346,6 +346,8 @@ func fixDeclared(st *Style, cs *onehtml.ComputedStyle, parent *Style, styles *on
 		fixLineHeightExCh(st, cs, parent, styles, n, u)
 		fixBackgroundExCh(st, cs, styles, n, u, dpr)
 		fixTabSizeExCh(st, styles, cs, n, u)
+	} else if bi := cs.Get("background-image"); indexOf(bi, "gradient(") >= 0 && gradientNeedsPx(bi, u) {
+		fixBackgroundExCh(st, cs, styles, n, u, dpr)
 	}
 	fixBorderWidths(st, cs, styles, n, u, dpr)
 	fixRelativeUnits(st, cs, u)
@@ -436,6 +438,11 @@ func fixBackgroundExCh(st *Style, cs *onehtml.ComputedStyle, styles *onehtml.Sty
 		}
 		if hasExChUnit(vals[i]) || posCalc && i > 0 && !img {
 			found = true
+		}
+		if img && gradientNeedsPx(vals[i], u) {
+			// The cascade leaves font-relative stop positions of a gradient as
+			// written; they are measured here (CSS Images 3 section 3.4).
+			vals[i], found = pxify(vals[i], u, false), true
 		}
 	}
 	if !found {
@@ -793,4 +800,10 @@ func inlineCanBeAtomic(tag string) bool {
 		return false
 	}
 	return true
+}
+
+// gradientNeedsPx reports whether a gradient in an image value has a length
+// whose unit depends on the font or the viewport and so needs resolving.
+func gradientNeedsPx(s string, u unitCtx) bool {
+	return indexOf(s, "gradient(") >= 0 && pxify(s, u, false) != s
 }

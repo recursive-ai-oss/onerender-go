@@ -84,7 +84,9 @@ func isIdeographicLetter(r rune) bool {
 }
 
 // hyphenLikeCJK are the breaks CSS Text 3 section 5.3 allows before in normal
-// and loose: the wave dash and the katakana-hiragana double hyphen.
+// and loose: the wave dash and the katakana-hiragana double hyphen. With the
+// default auto they stay non-starters, as UAX 14 has them (observed in
+// browsers).
 func hyphenLikeCJK(r rune) bool { return r == 0x301C || r == 0x30A0 }
 
 // looseOnlyID are the characters loose line-break lets a line break before
@@ -105,11 +107,11 @@ func looseOnlyID(r rune) bool {
 // tailorFor returns text with the characters whose line breaking class the
 // key changes replaced by same-length stand-ins, or text itself when none is.
 // Under keep-all the letters of the class ID and CJ become alphabetic, so no
-// break opens between them; otherwise, for normal, loose and auto, CJ and the
-// CJK hyphen-like characters become ID, and for loose the iteration marks,
-// inseparable characters and centered punctuation do too, and a hyphen after
-// an ideograph. Observed in browsers: normal breaks before small kana as
-// loose does.
+// break opens between them; otherwise, for normal, loose and auto, CJ becomes
+// ID, for normal and loose so do the CJK hyphen-like characters, and for loose
+// the iteration marks, inseparable characters and centered punctuation do too,
+// and a hyphen after an ideograph. Observed in browsers: normal breaks before
+// small kana as loose does.
 func tailorFor(text string, k breakKey) string {
 	var out []byte
 	var prev rune
@@ -126,7 +128,7 @@ func tailorFor(text string, k breakKey) string {
 			// No dictionary: the letters of such a script keep together.
 			sub = subAL3
 		case k.mode == LineBreakStrict:
-		case isCJ(r) || hyphenLikeCJK(r):
+		case isCJ(r) || (k.mode == LineBreakLoose || k.mode == LineBreakNormal) && hyphenLikeCJK(r):
 			sub = subID3
 		case k.mode == LineBreakLoose && (looseOnlyID(r) || (r == 0x2010 || r == 0x2013) && isIdeographicLetter(prev)):
 			sub = subID3
@@ -234,18 +236,31 @@ func (c *layoutCtx) softHyphenTrail(pa *para, it *item, a *atom) {
 // size: the string of hyphenate-character when st sets one (CSS Text 4
 // section 5.4; characters the face lacks are skipped), else the hyphen.
 func (ff *FontFace) hyphenGlyphs(size float64, st *Style) ([]uint16, []float64) {
-	if st == nil || st.HyphenateCharAuto {
-		if g, adv := ff.hyphenGlyph(size); adv > 0 {
-			return []uint16{g}, []float64{adv}
-		}
-		return nil, nil
-	}
 	var gs []uint16
 	var advs []float64
-	for _, r := range st.HyphenateChar {
-		if g := ff.Face.GlyphIndex(r); g != 0 {
-			gs = append(gs, uint16(g))
-			advs = append(advs, float64(ff.Face.Advance(g))*ff.scale(size))
+	var rs []rune
+	if st == nil || st.HyphenateCharAuto {
+		g, adv := ff.hyphenGlyph(size)
+		if adv <= 0 {
+			return nil, nil
+		}
+		gs, advs, rs = []uint16{g}, []float64{adv}, []rune{0x2010}
+	} else {
+		for _, r := range st.HyphenateChar {
+			if g := ff.Face.GlyphIndex(r); g != 0 {
+				gs = append(gs, uint16(g))
+				advs = append(advs, float64(ff.Face.Advance(g))*ff.scale(size))
+				rs = append(rs, r)
+			}
+		}
+	}
+	// Upright characters of a vertical line advance by the face's vertical
+	// advance, the hyphen included (CSS Writing Modes 4 section 5.1).
+	if st != nil && verticalFeatures(st) {
+		for i, r := range rs {
+			if uprightRune(r, st.TextOrientation) {
+				advs[i] = ff.uprightAdvance(gs[i], size, advs[i])
+			}
 		}
 	}
 	return gs, advs

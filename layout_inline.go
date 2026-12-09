@@ -105,6 +105,7 @@ type atom struct {
 
 type para struct {
 	tabOrigin float64 // how far the line being filled starts from the container edge tab stops count from (its text-indent)
+	rootLS    float64 // the block's own letter-spacing
 	cbW       float64 // the containing block width percentages of inline edges resolve against
 	ps        []byte
 	items     []item
@@ -233,6 +234,7 @@ func (c *layoutCtx) buildPara(b *Box, in inlineIn, measureOnly bool) *para {
 func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay *Style, ref *para) *para {
 	pa := c.p.getPara(in.dir)
 	pa.cbW = edgeBasis(in.w)
+	pa.rootLS = b.Style.LetterSpacing
 	styled := map[*Style]*Style(nil)
 	styleOf := func(s *Style) *Style {
 		if overlay == nil {
@@ -250,6 +252,7 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 	}
 	if overlay != nil {
 		pa.blockSt = styleOf(b.Style)
+		pa.rootLS = pa.blockSt.LetterSpacing
 	}
 	letter := in.first.letter
 	if letter != nil && overlay != nil {
@@ -866,6 +869,7 @@ func imageInputBaseline(textW, boxW, ascent float64) float64 {
 func (c *layoutCtx) buildAtoms(pa *para) {
 	runeAt := func(o int) int { return int(pa.runeIdx[o]) }
 	c.shapeItems(pa, runeAt)
+	c.spacingAtEdges(pa)
 	for i := range pa.items {
 		it := &pa.items[i]
 		switch it.kind {
@@ -1825,12 +1829,28 @@ func (c *layoutCtx) allowOverflowBreak(pa *para, a, b int) bool {
 				// white-space.
 				continue
 			}
-			if st.OverflowWrap != OverflowWrapNormal || st.WordBreak == WordBreakBreakWord {
+			if st.OverflowWrap != OverflowWrapNormal || st.WordBreak == WordBreakBreakWord || st.WordBreak == WordBreakKeepAll {
+				// With overflow-wrap: normal, keep-all gives way to normal word
+				// breaking when a line has no other break (CSS Text 3 section
+				// 5.2); cutAllowed limits where.
 				return true
 			}
 		}
 	}
 	return false
+}
+
+// cutAllowed reports whether an over-long chunk may be split at paragraph
+// offset off. Under keep-all with overflow-wrap: normal only the boundaries
+// between ideographic letters open, the ones word-break: normal has.
+func cutAllowed(pa *para, at *atom, off int) bool {
+	st := pa.items[at.item].st
+	if st.OverflowWrap != OverflowWrapNormal || st.WordBreak != WordBreakKeepAll || off <= 0 || off >= len(pa.ps) {
+		return true
+	}
+	prev, _ := utf8.DecodeLastRune(pa.ps[:off])
+	next, _ := utf8.DecodeRune(pa.ps[off:])
+	return (isIdeographicLetter(prev) || isCJ(prev)) && (isIdeographicLetter(next) || isCJ(next))
 }
 
 // splitChunk breaks an over-long unbreakable chunk at the last cluster that
@@ -1854,7 +1874,7 @@ func (c *layoutCtx) splitChunk(pa *para, a, b int, avail float64) int {
 			cut := -1
 			for _, ct := range p.cuts {
 				off := int(ct.off)
-				if off <= at.s || off >= at.e || pa.ps[off] == ' ' && c.inMarker(pa.items[at.item].box, nil) {
+				if off <= at.s || off >= at.e || pa.ps[off] == ' ' && c.inMarker(pa.items[at.item].box, nil) || !cutAllowed(pa, at, off) {
 					// A space stays with the character before it and hangs.
 					continue
 				}
@@ -1869,7 +1889,7 @@ func (c *layoutCtx) splitChunk(pa *para, a, b int, avail float64) int {
 				// own, so the text cannot stay in one piece (CSS Text 3
 				// section 5.5: a line holds at least one character unit).
 				for _, ct := range p.cuts {
-					if off := int(ct.off); off > at.s && off < at.e && pa.ps[off] != ' ' {
+					if off := int(ct.off); off > at.s && off < at.e && pa.ps[off] != ' ' && cutAllowed(pa, at, off) {
 						cut = off
 						break
 					}
