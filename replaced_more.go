@@ -476,7 +476,7 @@ func (c *layoutCtx) svgShapes(b *Box, f *Fragment) {
 // 2.5.1, "unbox-html").
 func unboxedByContents(tag string) bool {
 	switch tag {
-	case "br", "wbr", "meter", "progress", "canvas", "embed", "object", "audio", "iframe", "img", "video", "input", "textarea", "select":
+	case "br", "wbr", "meter", "progress", "canvas", "embed", "object", "audio", "iframe", "img", "video", "input", "textarea", "select", "svg":
 		return true
 	}
 	return false

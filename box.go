@@ -826,6 +826,12 @@ func (p *Page) buildChildren(a *Box) {
 			if cn.text == "" {
 				continue
 			}
+			if t.nodes[f.id].tag == "select" {
+				// Text directly inside a select is no option and shows
+				// nowhere (HTML Standard section 15.5.8, the select
+				// element).
+				continue
+			}
 			if isBlankText(cn.text) && betweenRubyBoxes(t, cid) && t.nodes[p.styleOwner(cid)].style.Collapse == WhiteSpaceCollapseCollapse {
 				// White space between the elements of ruby markup is discarded
 				// (CSS Ruby 1 section 2.5).

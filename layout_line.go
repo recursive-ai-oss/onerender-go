@@ -591,6 +591,12 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 	// the fonts' areas, so boxes report it (caA, caD).
 	fbA, fbD := map[int]float64{}, map[int]float64{}
 	caA, caD := map[int]float64{}, map[int]float64{}
+	// Text inside a display: contents element has no inline box of its own,
+	// yet its font and line-height still size the line as an inline box
+	// would (CSS Display 3 section 2.5: the element's children behave as its
+	// parent's; observed in browsers, where the text's style is the
+	// element's).
+	cxA, cxD := map[int]float64{}, map[int]float64{}
 	for k := range A {
 		a := &A[k]
 		if a.kind != aText || a.p == nil || w[k] <= 0 {
@@ -599,6 +605,12 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		ist := pa.items[a.item].st
 		if ist == nil {
 			continue
+		}
+		if ist.Display == DisplayContents {
+			par := pa.items[a.item].parent
+			cm := c.metricsFor(ist)
+			ca, cd := leadingAD(cm, lineHeightOf(ist, cm))
+			cxA[par], cxD[par] = math.Max(cxA[par], ca), math.Max(cxD[par], cd)
 		}
 		if ch := c.fonts.resolve(ist); ch.primary == a.p.face {
 			continue
@@ -625,6 +637,7 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 	if st.LineHeightNormal && fallbackHeight {
 		rootA, rootD = math.Max(rootA, fbA[-1]), math.Max(rootD, fbD[-1])
 	}
+	rootA, rootD = math.Max(rootA, cxA[-1]), math.Max(rootD, cxD[-1])
 	// The lines of a ruby base make no room for marks: they go outside the
 	// annotations, which stay next to the base (CSS Text Decoration 3 section
 	// 3.2).
@@ -657,6 +670,7 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		if bst.LineHeightNormal && fallbackHeight {
 			p.a, p.d = math.Max(p.a, fbA[idx]), math.Max(p.d, fbD[idx])
 		}
+		p.a, p.d = math.Max(p.a, cxA[idx]), math.Max(p.d, cxD[idx])
 		if bst.Emph.Mark != "" && !inRubyBase {
 			bu := c.emphasisUnder(bst)
 			ext, outside := c.emphasisReach(bst, p.m, bu), c.emphasisOutside(bst, bu)

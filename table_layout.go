@@ -530,6 +530,19 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 			case VerticalAlignBottom:
 				cl.valign = 3
 			}
+			// A cell's align-content, when not normal, replaces what
+			// vertical-align maps to (CSS Box Alignment 3 section 5.1:
+			// vertical-align is the fallback for align-content: normal).
+			switch cb.Style.Flex.AlignContent.Kind {
+			case AlignStart, AlignFlexStart, AlignSelfStart, AlignFlowStart:
+				cl.valign = 1
+			case AlignCenter:
+				cl.valign = 2
+			case AlignEnd, AlignFlexEnd, AlignSelfEnd, AlignFlowEnd:
+				cl.valign = 3
+			case AlignBaseline:
+				cl.valign = 0
+			}
 			cl.vset = true
 		}
 		if cl.rs == 1 {
@@ -574,13 +587,19 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 		cl := &m.cells[ri]
 		var rows []int
 		var sum float64
+		spansCollapsed := false
 		for r := cl.row; r < cl.row+cl.rs; r++ {
 			if !m.rows[r].collapsed {
 				rows = append(rows, r)
 				sum += rowH[r]
+			} else {
+				spansCollapsed = true
 			}
 		}
-		if len(rows) == 0 {
+		// A cell that spans a collapsed row takes only the height of the
+		// rows that remain and lets its content overflow (observed in
+		// browsers; the cell shrinks with the collapsed row).
+		if len(rows) == 0 || spansCollapsed {
 			continue
 		}
 		need := cl.h - sV*float64(len(rows)-1)
@@ -869,7 +888,9 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 		if orthAlign {
 			dy = 0
 		}
-		if dy < 0 {
+		// Overflowing content is pushed past the start edge only for an
+		// explicitly unsafe alignment (CSS Box Alignment 3 section 4.4).
+		if dy < 0 && !(cb0.Style.Flex.AlignContent.Unsafe && cl.valign != 0 && !orthAlign) {
 			dy = 0
 		}
 		if !fbaseOK && cl.row == firstLive {

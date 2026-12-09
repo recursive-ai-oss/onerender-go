@@ -1361,8 +1361,9 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 			indent = math.Max(st.TextIndent.Resolve(contentW), 0)
 		}
 		mx, mw := cx0, contentW
-		if !inlineMode {
-			// With block children there is no first line to follow, so the
+		if !inlineMode || !emptyLine && !haveBase && onlyEmptyLines(boxFrag) {
+			// With block children, or text that collapsed away, there is no
+			// first line to follow, so the
 			// marker stays fixed against the border edge of the list item
 			// (CSS Lists 3 section 3.1, marker box of an outside marker).
 			mx, mw = cx0-(e.bl+e.pl), contentW+e.bpH()
@@ -1691,7 +1692,7 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 	if len(deferred) > 0 && len(c.pend) > 0 {
 		inlineCBs := map[*Box]Rect{}
 		for _, d := range deferred {
-			pd := pendingPos{box: d.box, holder: boxFrag, relX: d.x - originX, relY: d.y - originY, fixed: d.fixed, rtl: d.rtl, sx: d.sx, sy: d.sy, grid: d.ga}
+			pd := pendingPos{box: d.box, holder: boxFrag, relX: d.x - originX, relY: d.y - originY + centerDY, fixed: d.fixed, rtl: d.rtl, sx: d.sx, sy: d.sy, grid: d.ga}
 			if !d.fixed {
 				pd.inl = c.atomCB
 			}
