@@ -855,7 +855,7 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 				}
 			}
 		}
-		if kind == FragmentColumns && len(blocks) > 0 && (isColumnFlex(f) || flexRowOf(f) != nil) && f != root && !cur.abs {
+		if kind == FragmentColumns && len(blocks) > 0 && (isColumnFlex(f) || flexRowOf(f) != nil || f.Box != nil && (f.Box.Style.Display == DisplayTable || f.Box.Style.Display == DisplayInlineTable)) && f != root && !cur.abs {
 			// Space a column flex container leaves above its first item (an
 			// auto margin, justify-content) is free to cut, like the space
 			// between items (CSS Flexbox 1 section 12).

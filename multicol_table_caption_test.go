@@ -67,3 +67,14 @@ func TestMulticolTallMarginStartsNextColumn(t *testing.T) {
 		t.Errorf("pieces = %v, want four 100px pieces starting in the second column", got)
 	}
 }
+
+// A table whose set height leaves its grid empty above a bottom caption breaks
+// through that empty grid, as through any box with room of its own (CSS 2.2
+// section 17.4; CSS Fragmentation 3 section 4.1).
+func TestMulticolEmptyTableGridAboveCaptionFragments(t *testing.T) {
+	p := regressPage(t, `<div style="columns:4;column-gap:0;column-fill:auto;width:100px;height:100px">`+
+		`<div id=t style="display:table;height:300px;width:100%"><div style="display:table-caption;caption-side:bottom;height:100px"></div></div></div>`, 400, 300)
+	if m := p.Rects(byID(t, p, "t")); len(m) != 4 {
+		t.Errorf("table has %d pieces, want 4 columns", len(m))
+	}
+}
