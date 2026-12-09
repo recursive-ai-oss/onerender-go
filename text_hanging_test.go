@@ -62,3 +62,27 @@ func TestHangingPunctuationShrinkToFit(t *testing.T) {
 		t.Errorf("widths %v and %v, want 48 and 80", a, b)
 	}
 }
+
+// A stop that would overflow a box of definite width hangs, with or without a
+// forced break after it.
+func TestHangingPunctuationAllowEndFloat(t *testing.T) {
+	p := newTestPage(t, `<meta charset=utf-8><style>body{margin:0;font:16px/1 Ahem}.h{hanging-punctuation:allow-end;margin:16px;width:80px;border:2px solid}</style><div id=a class=h style="float:left">12 34,</div><div style="clear:both"><div id=b class=h>12 34, 1234,</div><div id=e class=h style="text-align:justify">12 34,</div><div id=c class=h>12 34,<br>12345</div><div id=d class=h>12 34,56 1234<br>12345</div>`, 400, 400)
+	for _, c := range []struct {
+		id string
+		h  float64
+	}{{"a", 20}, {"b", 36}, {"e", 20}, {"c", 36}, {"d", 68}} {
+		if h := rectOf(t, p, c.id).H; !near(h, c.h) {
+			t.Errorf("%s height %v, want %v", c.id, h, c.h)
+		}
+	}
+}
+
+// A joiner at the start of a right-to-left paragraph is shaped with the
+// letter after it, so the letter takes its joined form (Unicode ch. 9,
+// ZWJ): the two are one glyph run.
+func TestLeadingJoinerStaysInRun(t *testing.T) {
+	_, l := paintPage(t, "<meta charset=utf-8><body style='font:32px Liberation Sans'><div dir=rtl>\u200d\u05d0</div>")
+	if texts, _ := glyphRunTexts(l); len(texts) != 1 {
+		t.Errorf("runs %q, want one", texts)
+	}
+}

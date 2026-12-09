@@ -138,14 +138,10 @@ func endHang(atoms []atom, k int, pa *para, last bool) (w float64, always bool) 
 		return 0, false
 	}
 	// A box edge of non-zero width after the mark keeps it in the line.
-	forced := false
 	for j := k + 1; j < len(atoms); j++ {
 		b := &atoms[j]
 		if b.kind == aClose && b.w != 0 {
 			return 0, false
-		}
-		if b.kind == aBreak {
-			forced = true
 		}
 		if b.kind == aText && b.e > b.s && !pa.items[b.item].wbr || b.kind == aAtomic || b.kind == aBreak {
 			break
@@ -156,10 +152,8 @@ func endHang(atoms []atom, k int, pa *para, last bool) (w float64, always bool) 
 	case a.punctKind&hangStop != 0 && hp&HangForceEnd != 0:
 		return a.punctW, true
 	case a.punctKind&hangStop != 0 && hp&HangAllowEnd != 0:
-		// Not on a justified line or one a forced break ends.
-		if forced || st.TextAlign == TextAlignJustify {
-			return 0, false
-		}
+		// It hangs when it does not fit prior to justification, and a forced
+		// break after it makes no difference (CSS Text 3 section 8.2).
 		return a.punctW, false
 	case a.punctKind&hangClosing != 0 && hp&HangLast != 0 && last:
 		return a.punctW, true
