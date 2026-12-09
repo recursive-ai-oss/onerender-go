@@ -222,7 +222,7 @@ func (q *painter) paintBoxOp(op *paintOp) {
 					gc.bb = unionRect(gc.bb, c)
 				}
 				bst := st
-				if st.Display == DisplayTableRow && st.BackgroundColor.A > 0 && (c.Y < g.bb.Y-0.5 || c.Y+c.H > g.bb.Y+g.bb.H+0.5) {
+				if st.Display == DisplayTableRow && st.BackgroundColor.A > 0 && c.H > f.H+0.5 {
 					// A cell that spans rows gets the row's colour over its
 					// whole box, though the images stay positioned against the
 					// row (observed in browsers).

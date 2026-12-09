@@ -56,3 +56,12 @@ func TestTopAlignedCellKeepsBarInsideHeight(t *testing.T) {
 		t.Fatalf("cell is %v tall, want 100", r.H)
 	}
 }
+
+// The row's length height comes from a sibling cell too, so the scroller of
+// the other cell counts as 0 while rows are sized and keeps its min-height.
+func TestPercentHeightScrollerBesideCellWithLengthHeight(t *testing.T) {
+	p := newTestPage(t, `<body style="margin:0"><div style="display:table"><div style="display:table-cell;height:100%;vertical-align:top"><div id=a style="overflow-y:auto;height:100%;min-height:100px"><div style="height:300px"></div></div></div><div style="display:table-cell;height:150px"></div></div></body>`, 400, 400)
+	if r := rectOf(t, p, "a"); r.H != 100 {
+		t.Fatalf("scroller is %v tall, want its min-height 100", r.H)
+	}
+}
