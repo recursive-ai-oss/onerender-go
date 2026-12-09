@@ -1,6 +1,14 @@
 package onerender
 
-import "testing"
+import (
+	"bytes"
+	"encoding/base64"
+	"encoding/binary"
+	"hash/crc32"
+	"image"
+	"image/png"
+	"testing"
+)
 
 // Filter Effects 2 section 3.1: isolation does not make a backdrop root, so
 // no group but the filtered box's own may separate a backdrop-filter from what lies behind its isolating
@@ -91,5 +99,41 @@ func TestCollapsedTableBackgroundOriginIsInsideHalfBorders(t *testing.T) {
 	}
 	if !found {
 		t.Fatal("no 10x10 background tile painted")
+	}
+}
+
+// orientedPNG returns a 4x2 PNG (as a data: URL) whose Exif orientation is 6,
+// a quarter turn, so it measures 2x4 when oriented and 4x2 as stored.
+func orientedPNG(t *testing.T) string {
+	t.Helper()
+	var b bytes.Buffer
+	im := image.NewRGBA(image.Rect(0, 0, 4, 2))
+	if err := png.Encode(&b, im); err != nil {
+		t.Fatal(err)
+	}
+	raw := b.Bytes()
+	// 8 byte signature, then the 25 byte IHDR chunk.
+	exif := []byte{'M', 'M', 0, '*', 0, 0, 0, 8, 0, 1, 0x01, 0x12, 0, 3, 0, 0, 0, 1, 0, 6, 0, 0, 0, 0, 0, 0}
+	chunk := make([]byte, 0, len(exif)+12)
+	chunk = binary.BigEndian.AppendUint32(chunk, uint32(len(exif)))
+	chunk = append(chunk, "eXIf"...)
+	chunk = append(chunk, exif...)
+	chunk = binary.BigEndian.AppendUint32(chunk, crc32.ChecksumIEEE(chunk[4:]))
+	out := append(append(append([]byte{}, raw[:33]...), chunk...), raw[33:]...)
+	return "data:image/png;base64," + base64.StdEncoding.EncodeToString(out)
+}
+
+// CSS Images 3 section 5.2: image-orientation inherits, so an image made by a
+// pseudo-element keeps the stored orientation when an ancestor says none.
+func TestGeneratedImageInheritsImageOrientation(t *testing.T) {
+	u := orientedPNG(t)
+	for _, c := range []struct {
+		style string
+		h     float64
+	}{{"image-orientation:none", 2}, {"", 4}} {
+		p := newTestPage(t, `<style>#d::before{content:url(`+u+`)}</style><body style="margin:0;font:0/0 sans-serif"><div id=d style="`+c.style+`"></div></body>`, 400, 200)
+		if r := rectOf(t, p, "d"); !near(r.H, c.h) {
+			t.Fatalf("%q: height %v, want %v", c.style, r.H, c.h)
+		}
 	}
 }

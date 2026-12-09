@@ -890,6 +890,7 @@ func (s *Style) InheritFrom(p *Style) {
 	s.ListStylePosition, s.ListStyleType = p.ListStylePosition, p.ListStyleType
 	s.ListStyleImage, s.Quotes = p.ListStyleImage, p.Quotes
 	s.Orphans, s.Widows = p.Orphans, p.Widows
+	s.ImageOrientationNone = p.ImageOrientationNone
 
 	s.Table.inheritFrom(&p.Table)
 }
