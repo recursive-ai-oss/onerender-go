@@ -113,6 +113,9 @@ type gridRun struct {
 
 func (c *layoutCtx) newGridRun(b *Box) *gridRun {
 	g := &gridRun{c: c, b: b, st: b.Style, rtl: b.Style.Direction == DirectionRTL, lanes: lanesFor(b.Style)}
+	if g.lanes != nil && lanesActsAsGrid(b, g.lanes) {
+		g.lanes = nil
+	}
 	n := 0
 	// A fieldset's rendered legend sits in its border, not in the grid.
 	var legend *Box
@@ -1858,4 +1861,21 @@ func (g *gridRun) shimOf(it *gItem) float64 {
 		}
 	}
 	return it.shim
+}
+
+// lanesActsAsGrid reports whether a grid lanes container lays out as a
+// regular grid: it sits in a regular grid container and takes that grid's
+// tracks in its grid axis. Its other axis then has implicit rows that stretch
+// like a grid's, which is how the page's author sees such a subgrid (observed
+// behaviour; CSS Grid 3 section 3.2 leaves the stacking axis of a lanes
+// subgrid in a grid parent open).
+func lanesActsAsGrid(b *Box, l *lanesRun) bool {
+	p := b.Parent
+	if p == nil || p.Style == nil || b.OutOfFlow || !p.Style.IsGridContainer() || p.Style.Grid.Lanes {
+		return false
+	}
+	if l.a == gRow {
+		return b.Style.Grid.Rows.Subgrid
+	}
+	return b.Style.Grid.Columns.Subgrid
 }
