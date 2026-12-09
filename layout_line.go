@@ -1160,9 +1160,11 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 				// The edge is the block container's, whatever the embedding
 				// level the neutral box got between runs of text.
 				blockRTL = in.dir == DirectionRTL
-				ax = l
+				// Floats on the line do not move it: an out-of-flow box
+				// ignores them.
+				ax = in.x
 				if blockRTL {
-					ax = r
+					ax = in.x + in.w
 				}
 				// ... and below the text that came before it on the line.
 				for _, p := range A[:k] {

@@ -38,8 +38,37 @@ func (c *layoutCtx) resolveAbs(list []pendingPos, cbBox *Box, cbFrag *Fragment, 
 				continue
 			}
 		}
+		if pd.inl != nil {
+			// The box sits inside an atomic inline that a positioned inline
+			// box encloses: that inline box is its containing block, once its
+			// lines are laid out.
+			if r, ok := inlineCBFor(pd.holder, pd.inl, cbFrag); ok {
+				c.placeAbs(pd, cbFrag, r, pd.inl.Style.Direction)
+				continue
+			}
+		}
 		c.placeAbs(pd, cbFrag, cb, dir)
 	}
+}
+
+// inlineCBFor finds the containing block that the inline box makes, in the
+// coordinates of cbFrag, by looking for it in the lines of the blocks around
+// the fragment holder, innermost first.
+func inlineCBFor(holder *Fragment, box *Box, cbFrag *Fragment) (Rect, bool) {
+	for f := holder; f != nil; f = f.parent {
+		// A multi-column container is the holder of the boxes its strips left
+		// waiting, and the pieces of the inline box are in its columns.
+		if f.Kind == FragBox && (f != holder || len(f.Children) > 0 && f.Children[0].Kind == FragColumn) {
+			if r, ok := inlineCBRect(f, box); ok {
+				ox, oy := fragOffsetWithin(f, cbFrag)
+				return Rect{r.X + ox, r.Y + oy, r.W, r.H}, true
+			}
+		}
+		if f == cbFrag {
+			break
+		}
+	}
+	return Rect{}, false
 }
 
 func fragOffsetWithin(f, anchor *Fragment) (x, y float64) {
@@ -209,6 +238,19 @@ func (c *layoutCtx) placeAbsAt(pd pendingPos, cbFrag *Fragment, cb Rect, cbDir D
 			availW = cbW - (staticX - cb.X)
 		}
 	}
+	if lAuto && rAuto && pd.sx.set && pd.sx.size > 0 && b.Kind != BoxReplaced {
+		// A box a flex container centres on its static position can use the
+		// room on both sides of that position, which is twice the smaller
+		// side; one aligned to the end, the room before the end of the
+		// static-position rectangle (observed in browsers).
+		switch pd.sx.frac {
+		case 0.5:
+			mid := staticX + pd.sx.size/2
+			availW = math.Max(0, 2*math.Min(mid-cb.X, cb.X+cbW-mid))
+		case 1:
+			availW = math.Max(0, math.Min(cbW, staticX+pd.sx.size-cb.X))
+		}
+	}
 	if availW < 0 {
 		availW = 0
 	}
@@ -220,6 +262,7 @@ func (c *layoutCtx) placeAbsAt(pd pendingPos, cbFrag *Fragment, cb Rect, cbDir D
 	}
 	fin.cbW = availW
 	fin.pctW, fin.hasPct = cbW, true
+	fin.absPct = true
 	fin.shrink = widthAuto && (!both || alignAbsX) && st.Width.Kind != LengthStretch
 	fin.cbWIndef = false
 	// Vertical stretch.
@@ -231,7 +274,7 @@ func (c *layoutCtx) placeAbsAt(pd pendingPos, cbFrag *Fragment, cb Rect, cbDir D
 		}
 		fixed := cbH - top - bv - e.mt - e.mb
 		fin.hasFixedH, fin.fixedH = true, math.Max(0, fixed)
-	} else if st.Height.Kind == LengthAuto && !tAuto && !bAuto && b.Kind != BoxReplaced && !alignAbsY {
+	} else if st.Height.Kind == LengthAuto && !tAuto && !bAuto && b.Kind != BoxReplaced && !alignAbsY && !isTableBox(b) {
 		fixed := cbH - tv - bv - e.mt - e.mb
 		if fixed < 0 {
 			fixed = 0
@@ -250,8 +293,15 @@ func (c *layoutCtx) placeAbsAt(pd pendingPos, cbFrag *Fragment, cb Rect, cbDir D
 		}
 		// With a width that is set or stretched, the ratio gives the height.
 	}
-	if b.Kind != BoxReplaced && widthAuto && both && st.Width.Kind == LengthAuto && b.Node != NoNode && c.p.tree.Tag(b.Node) == "button" {
-		// A button with both insets set stretches like a block, though its
+	semi := b.Node != NoNode && semiReplacedStretches(c.p.tree, b.Node)
+	if semi && b.Kind == BoxReplaced {
+		fin.semiStretch = true
+		if st.Height.Kind == LengthAuto && !tAuto && !bAuto {
+			fin.hasFixedH, fin.fixedH = true, math.Max(0, cbH-tv-bv-e.mt-e.mb)
+		}
+	}
+	if semi && widthAuto && both && st.Width.Kind == LengthAuto {
+		// A form control with both insets set stretches like a block, though its
 		// automatic width is otherwise its content (CSS Position 3
 		// section 5.5, semi-replaced elements; observed in browsers).
 		fixed := math.Max(availW-e.ml-e.mr, 0)
@@ -302,6 +352,18 @@ func (c *layoutCtx) placeAbsAt(pd pendingPos, cbFrag *Fragment, cb Rect, cbDir D
 		// inset is the one ignored (CSS 2.2 section 10.3.7); the box of the
 		// other writing mode is placed by its mapped size.
 		x = cb.X + cbW - rv - e.mr - f.W
+	case both && cbDir == DirectionRTL && b.Kind == BoxReplaced && !e.mlAuto && !e.mrAuto:
+		// Over-constrained in a right-to-left containing block, the left
+		// inset is the one ignored (CSS 2.2 section 10.3.8).
+		x = cb.X + cbW - rv - e.mr - f.W
+	case both && e.mlAuto && e.mrAuto && cbW-lv-rv-f.W < 0 && (b.Kind == BoxReplaced || st.Width.Kind != LengthAuto):
+		// Over-constrained with both margins auto: the margin on the side
+		// the direction starts from is zero and the other takes the
+		// (negative) rest (CSS 2.2 sections 10.3.7 and 10.3.8).
+		x = cb.X + lv
+		if cbDir == DirectionRTL {
+			x += cbW - lv - rv - f.W
+		}
 	case both:
 		x = cb.X + lv + mlOut
 		if alignAbsX && !e.mlAuto && !e.mrAuto {
@@ -348,7 +410,9 @@ func (c *layoutCtx) placeAbsAt(pd pendingPos, cbFrag *Fragment, cb Rect, cbDir D
 		free := cbH - tv - bv - totalH - e.mt - e.mb
 		switch {
 		case e.mtAuto && e.mbAuto:
-			y = cb.Y + tv + math.Max(free, 0)/2
+			// The margins are equal even when the box overflows, so a
+			// negative free space moves it up (CSS 2.2 section 10.6.4).
+			y = cb.Y + tv + free/2
 		case e.mtAuto:
 			y = cb.Y + tv + free
 		default:
@@ -385,4 +449,58 @@ func (c *layoutCtx) placeAbsAt(pd pendingPos, cbFrag *Fragment, cb Rect, cbDir D
 		cbFrag.Children = append(cbFrag.Children, f)
 	}
 	return f
+}
+
+// layoutRoot lays out the root element. The root's own position is applied
+// here, not by a parent: an absolutely positioned or fixed root is placed in
+// the initial containing block by its insets, sizing and margins (CSS 2.2
+// sections 10.3.7 and 10.6.4), and a relatively positioned one is shifted by
+// them (section 9.4.3). The root's style is kept static for the rest of the
+// engine, so the declared position is read from the tree.
+func (c *layoutCtx) layoutRoot(b *Box, in flowIn) blockOut {
+	var ds *Style
+	if b.Node != NoNode {
+		ds = c.p.tree.nodes[b.Node].style
+	}
+	if ds == nil || ds.Position == PositionStatic || ds.Float != FloatNone && ds.Position != PositionAbsolute && ds.Position != PositionFixed {
+		return c.layoutBlock(b, in)
+	}
+	switch ds.Position {
+	case PositionAbsolute, PositionFixed:
+		if b.Style.Display == DisplayNone || b.Style.Display == DisplayContents {
+			return c.layoutBlock(b, in)
+		}
+		icb := &Fragment{Kind: FragBox, W: c.vw, H: c.vh}
+		cb := Rect{c.vl, 0, c.vw, c.vh}
+		pd := pendingPos{box: b, holder: icb, fixed: ds.Position == PositionFixed}
+		f := c.placeAbsAt(pd, icb, cb, in.dir, true)
+		f.parent = nil
+		return blockOut{frag: f, x: f.X, topY: f.Y, botY: f.Y + f.H}
+	case PositionRelative:
+		out := c.layoutBlock(b, in)
+		dx, dy := c.relativeOffset(ds, c.vw, c.vh, in.dir == DirectionRTL)
+		out.x += dx
+		out.topY += dy
+		return out
+	}
+	return c.layoutBlock(b, in)
+}
+
+// semiReplacedStretches reports whether the element is a form control or
+// gauge that, absolutely positioned with both insets of an axis set and an
+// automatic size on it, fills the space between them like a block instead of
+// taking its natural size (CSS Position 3 section 5.5; observed in browsers).
+func semiReplacedStretches(t *Tree, id NodeID) bool {
+	switch t.Tag(id) {
+	case "select", "textarea", "button", "meter", "progress":
+		return true
+	case "input":
+		v, _ := t.Attr(id, "type")
+		switch asciiLower(v) {
+		case "image", "hidden":
+			return false
+		}
+		return true
+	}
+	return false
 }

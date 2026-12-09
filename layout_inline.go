@@ -165,7 +165,13 @@ type absRec struct {
 // containing block of absolutely positioned (or, for fixed, transformed)
 // descendants.
 func (pa *para) inlineCB(item int, fixed bool) *Box {
-	for i := pa.items[item].parent; i >= 0; i = pa.items[i].parent {
+	return pa.inlineCBOf(pa.items[item].parent, fixed)
+}
+
+// inlineCBOf is inlineCB for the open inline box item parent and the boxes
+// around it.
+func (pa *para) inlineCBOf(parent int, fixed bool) *Box {
+	for i := parent; i >= 0; i = pa.items[i].parent {
 		b := pa.items[i].box
 		if b == nil {
 			continue
@@ -468,7 +474,12 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 			} else if !measureOnly || ch.Style.Display == DisplayRuby {
 				// A ruby is laid out even to measure: how far its annotations
 				// overhang the text beside it makes it narrower.
+				prevCB := c.atomCB
+				if cb := pa.inlineCBOf(it.parent, false); cb != nil {
+					c.atomCB = cb
+				}
 				c.layoutAtomic(ch, &it, in)
+				c.atomCB = prevCB
 			}
 			pa.items = append(pa.items, it)
 		}
