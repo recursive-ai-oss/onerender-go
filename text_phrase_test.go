@@ -37,3 +37,12 @@ func TestAutoPhraseBreaksBetweenPhrases(t *testing.T) {
 		t.Errorf("keep-all: y=%v, want the first line (0)", y)
 	}
 }
+
+// Upright Latin text in a vertical line gets no space beside an ideograph
+// (CSS Text 4 section 8.1).
+func TestAutospaceSkipsUprightText(t *testing.T) {
+	p := newTestPage(t, "<meta charset=utf-8><body style='margin:0;font:20px/1 Ahem'><div id=a style='writing-mode:vertical-rl;text-autospace:normal;text-orientation:upright'>\u56fdX\u56fd</div>", 400, 400)
+	if h := rectOf(t, p, "a").H; !near(h, 60) {
+		t.Errorf("upright column height %v, want 60", h)
+	}
+}

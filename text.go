@@ -801,7 +801,9 @@ func (c *layoutCtx) shapePieces(ps []byte, s, e int, st *Style, levels []onefont
 	} else {
 		shapeRange(s, e)
 	}
-	if st.TextAutospace != 0 {
+	// Upright characters get no autospace: the space is for letters that lie
+	// in the inline direction beside an ideograph (CSS Text 4 section 8.1).
+	if st.TextAutospace != 0 && !(st.WritingMode.Vertical() && st.TextOrientation == TextOrientationUpright) {
 		autospacePieces(ps, s, e, out[firstOut:], st.TextAutospace, size, !st.WritingMode.Vertical())
 	}
 	return out
