@@ -127,6 +127,12 @@ type Fragmenter struct {
 	// parSkip names the floats that flow in parallel with the content around
 	// them: they are no part of the cuts, and par lists their strip extents.
 	parSkip map[*Box]*Box
+	// preferPoints says a clean break point is cut in preference to a cut through
+	// the overflow of a box with a block size of its own: the strip is one line
+	// of a flex container that breaks on its own.
+	preferPoints bool
+	// overLo is where the overflow room that roomAt last found starts.
+	overLo float64
 	// flowEnd is where the in-flow content of the strip ends, floats left out.
 	flowEnd float64
 	// clearTops are the strip offsets of the boxes that clear floats, with
@@ -968,6 +974,7 @@ func (fr *Fragmenter) SliceConsumed(size func(i int) float64, maxN int) ([]Cut, 
 	rebuild := func(nr *Fragment) {
 		nf := collectBreaks(nr, cur.kind, cur.maxDepth, nil, WritingModeHorizontalTb, nil)
 		nf.parSkip = cur.parSkip
+		nf.preferPoints = cur.preferPoints
 		nf.collectFloats(nr, cur.maxDepth)
 		nf.length, nf.trail, nf.balanced = math.Max(nr.H, flowReach(nr, cur.maxDepth)), cur.trail, cur.balanced
 		cur, root = nf, nr
@@ -1016,6 +1023,7 @@ func (fr *Fragmenter) SliceConsumed(size func(i int) float64, maxN int) ([]Cut, 
 					shifts++
 					nf := collectBreaks(nr, cur.kind, cur.maxDepth, nil, WritingModeHorizontalTb, nil)
 					nf.parSkip = cur.parSkip
+					nf.preferPoints = cur.preferPoints
 					nf.collectFloats(nr, cur.maxDepth)
 					nf.length, nf.trail, nf.balanced = math.Max(nr.H, flowReach(nr, cur.maxDepth)), cur.trail, cur.balanced
 					if ok && used > fragEps && len(cur.shifts) < maxConsumedShifts {
@@ -1039,6 +1047,7 @@ func (fr *Fragmenter) SliceConsumed(size func(i int) float64, maxN int) ([]Cut, 
 				shifts++
 				nf := collectBreaks(nr, cur.kind, cur.maxDepth, nil, WritingModeHorizontalTb, nil)
 				nf.parSkip = cur.parSkip
+				nf.preferPoints = cur.preferPoints
 				nf.collectFloats(nr, cur.maxDepth)
 				nf.length, nf.trail, nf.balanced = math.Max(nr.H, flowReach(nr, cur.maxDepth)), cur.trail, cur.balanced
 				nf.shifts = cur.shifts
@@ -1050,6 +1059,7 @@ func (fr *Fragmenter) SliceConsumed(size func(i int) float64, maxN int) ([]Cut, 
 				shifts++
 				nf := collectBreaks(nr, cur.kind, cur.maxDepth, nil, WritingModeHorizontalTb, nil)
 				nf.parSkip = cur.parSkip
+				nf.preferPoints = cur.preferPoints
 				nf.collectFloats(nr, cur.maxDepth)
 				nf.length, nf.trail, nf.balanced = math.Max(nr.H, flowReach(nr, cur.maxDepth)), cur.trail, cur.balanced
 				cur, root = nf, nr
@@ -2196,7 +2206,12 @@ func (fr *Fragmenter) nextRaw(start, h float64, last bool, from int) (cut Cut, n
 				}
 				break
 			}
-			inside, insideLevel, _ := fr.roomAt(limit, start)
+			inside, insideLevel, overOnly := fr.roomAt(limit, start)
+			if inside && overOnly && fr.preferPoints && bestIdx >= 0 && bestLevel == 0 && fr.overLo > fr.points[bestIdx].Start+fragEps {
+				// The overflow starts past other content that follows the break
+				// point: the break point is the clean place to cut.
+				inside = false
+			}
 			switch {
 			case inside && (insideLevel <= bestLevel):
 				// What overflows a box with a block size of its own does not
@@ -2370,6 +2385,7 @@ func (fr *Fragmenter) roomAt(y, start float64) (inside bool, level BreakLevel, o
 	// Rooms of side-by-side boxes overlap; walk back while an earlier room
 	// can still reach y.
 	found := false
+	fr.overLo = math.Inf(-1)
 	level = BreakLevelAvoid
 	allAuto := true
 	overFound, overLevel := false, BreakLevelAvoid
@@ -2379,6 +2395,7 @@ func (fr *Fragmenter) roomAt(y, start float64) (inside bool, level BreakLevel, o
 		if y > r.lo+fragEps && (y < r.hi-fragEps || r.closed && y < r.hi+fragEps) && y > start+fragEps {
 			if r.over {
 				overFound = true
+				fr.overLo = math.Max(fr.overLo, r.lo)
 				if !r.avoid {
 					overLevel = 0
 				}
