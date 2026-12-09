@@ -729,7 +729,7 @@ func (g *gridRun) applyShims() {
 	last := map[int][]*gItem{}
 	var order []int
 	for _, it := range g.items {
-		it.shim = 0
+		it.shim, it.shimEnd = 0, false
 		if g.lanes != nil && !it.def[gRow] {
 			continue
 		}
@@ -750,7 +750,7 @@ func (g *gridRun) applyShims() {
 			last[k] = append(last[k], it)
 		}
 	}
-	asc := func(it *gItem, lastB bool) (a, d float64) {
+	asc := func(it *gItem, lastB, endRule bool) (a, d float64) {
 		e := g.edgesFor(it, g.areaSize(it, gCol))
 		f := it.frag
 		if f == nil {
@@ -758,6 +758,12 @@ func (g *gridRun) applyShims() {
 		}
 		h := f.H + e.mt + e.mb
 		base := f.H
+		if endRule && g.c.isIsland(it.box) {
+			// Text of the other writing mode has no baseline along this
+			// axis; next to boxes of the grid's own mode the box hangs on
+			// its end margin edge (observed in browsers).
+			return f.H + e.mb, 0
+		}
 		if f.hasBase && !lastB {
 			base = f.baseline
 		} else if f.hasBase {
@@ -769,20 +775,31 @@ func (g *gridRun) applyShims() {
 		if len(grp) < 2 {
 			return
 		}
+		// Boxes of the other writing mode share a baseline with the boxes of
+		// the grid's own mode; among themselves they stay at their start.
+		endRule := false
+		if !lastB && g.st.WritingMode.Vertical() && !g.st.WritingMode.blocksLeftward() {
+			for _, it := range grp {
+				if !g.c.isIsland(it.box) {
+					endRule = true
+				}
+			}
+		}
 		m := 0.0
 		for _, it := range grp {
-			a, d := asc(it, lastB)
+			a, d := asc(it, lastB, endRule)
 			if lastB {
 				a = d
 			}
 			m = math.Max(m, a)
 		}
 		for _, it := range grp {
-			a, d := asc(it, lastB)
+			a, d := asc(it, lastB, endRule)
 			if lastB {
 				a = d
 			}
 			it.shim = m - a
+			it.shimEnd = endRule && g.c.isIsland(it.box)
 			it.minC[gRow] += it.shim
 			it.minContent[gRow] += it.shim
 			it.maxContent[gRow] += it.shim
@@ -1025,6 +1042,9 @@ func (g *gridRun) placeItem(it *gItem) {
 		switch alY.Kind {
 		case AlignBaseline:
 			py = y + e0.mt + it.shim
+			if it.shimEnd {
+				py = y + it.shim
+			}
 		case AlignLastBaseline:
 			py = y + ah - f.H - e0.mb - it.shim
 		default:

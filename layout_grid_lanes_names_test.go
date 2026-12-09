@@ -58,3 +58,15 @@ func TestLanesLastBaselineFromFirstItemOfLastRow(t *testing.T) {
 		`<div style="grid-column:1/3;height:20px">s</div><div style="grid-column:1;height:20px">a</div><div style="grid-column:2;height:40px;padding-top:10px">b</div></div></div>`, 800)
 	wantRect(t, p, "r", 0, 20, 28.8046875, 16)
 }
+
+// In a vertical grid, a box of the other writing mode that shares a first
+// baseline hangs on the baseline by its end margin edge, and the text of a
+// box of the grid's own mode sits on its alphabetic baseline there (sideways
+// text), so the two line up (CSS Box Alignment 3 section 9).
+func TestVerticalGridBaselineGroupWithOrthogonalBox(t *testing.T) {
+	p := gridPage(t, `<div style="display:grid;writing-mode:vertical-lr;text-orientation:sideways;grid-template-rows:150px;grid-template-columns:60px 75px;align-items:baseline;justify-items:start;align-content:start;font:24px/1 Ahem">`+
+		`<div id=a style="margin:10px 6px 4px 12px">E</div>`+
+		`<div id=b style="writing-mode:horizontal-tb;margin:10px 6px 4px 12px">E</div></div>`, 800)
+	wantRect(t, p, "a", 25.2, 10, 24, 24)
+	wantRect(t, p, "b", 0, 70, 24, 24)
+}

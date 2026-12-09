@@ -101,6 +101,10 @@ type gItem struct {
 	// results
 	frag *Fragment
 	shim float64 // baseline shim (start side, or end side for last baseline)
+	// shimEnd is set for a box of the other writing mode in a vertical grid
+	// that shares a first baseline: it hangs on the baseline by its end margin
+	// edge and its start margin does not count.
+	shimEnd bool
 	// cdir is 1 or 2 when the item of the other writing mode is aligned by a
 	// baseline along the rows' perpendicular axis (justify-self: baseline) with
 	// blocks stacking rightward or leftward, and cshim how far that moves it
