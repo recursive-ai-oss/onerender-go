@@ -126,9 +126,11 @@ type Page struct {
 	rebuilds    []*Box
 	limits      Limits
 	fonts       *fontSet
-	ts          *textState
-	root        *Fragment
-	bag         diagBag
+	// fontScopes numbers the shadow roots whose style sheets define faces.
+	fontScopes map[onehtml.Node]int
+	ts         *textState
+	root       *Fragment
+	bag        diagBag
 	// fetched holds the resolver's answers for the loaded document; see fetch.
 	// frames are the nested documents of the frame elements, docAnswers the
 	// host's answers for their addresses; freg and fdepth place a nested
@@ -818,11 +820,22 @@ func (p *Page) fragIndex() [][]fragRect {
 // pass makes the marker of items the cascade gives none).
 func (p *Page) syncPseudos(id NodeID, n onehtml.Node) {
 	t := p.tree
-	ost := t.nodes[id].style
+	elemStyle := t.nodes[id].style
+	// The markers of ::before and ::after come last: they belong to the
+	// generated boxes those two make (CSS Pseudo-Elements 4 section 4.1).
 	for _, k := range [...]struct {
 		which Pseudo
 		name  string
-	}{{PseudoMarker, "marker"}, {PseudoBefore, "before"}, {PseudoAfter, "after"}} {
+		in    Pseudo
+	}{{PseudoMarker, "marker", PseudoNone}, {PseudoBefore, "before", PseudoNone}, {PseudoAfter, "after", PseudoNone},
+		{PseudoMarker, "before::marker", PseudoBefore}, {PseudoMarker, "after::marker", PseudoAfter}} {
+		id, ost := id, elemStyle
+		if k.in != PseudoNone {
+			if id = t.PseudoNode(id, k.in); id == NoNode {
+				continue
+			}
+			ost = t.nodes[id].style
+		}
 		var ps *Style
 		var pcs *onehtml.ComputedStyle
 		if cs := p.styles.PseudoStyle(n, k.name); cs != nil {
@@ -893,7 +906,7 @@ func (p *Page) syncPseudos(id NodeID, n onehtml.Node) {
 			}
 		}
 	}
-	p.syncScrollMarkerPseudos(id, n, ost)
+	p.syncScrollMarkerPseudos(id, n, elemStyle)
 	p.syncScrollButtons(id, n)
 }
 

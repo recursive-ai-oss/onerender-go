@@ -60,6 +60,12 @@ type animNode struct {
 	// found (varDone).
 	varText map[string]string
 	varDone bool
+	// inhVals, inhNames and inhKids are the animated values of inherited
+	// properties that descendants take, and the descendants that hold them
+	// (anim_inherit.go).
+	inhVals  map[string]string
+	inhNames []string
+	inhKids  map[NodeID]*inhState
 }
 
 func newAnimEngine(p *Page) *animEngine {
@@ -890,7 +896,14 @@ func (p *Page) animSync() {
 	}
 	now := p.Time()
 	for _, an := range e.list {
-		if !an.stale || !p.tree.valid(an.id) {
+		if !p.tree.valid(an.id) {
+			continue
+		}
+		if !an.stale {
+			// A page sync may have styled the descendants anew.
+			if len(an.inhKids) > 0 {
+				e.inheritInto(an, an.inhVals)
+			}
 			continue
 		}
 		an.stale = false
@@ -911,9 +924,11 @@ func (e *animEngine) apply(an *animNode, now float64) {
 		d := new(Style)
 		*d = *an.base
 		e.installStyle(an, d)
+		e.inheritInto(an, nil)
 		return
 	}
 	e.installStyle(an, e.derive(an, vals))
+	e.inheritInto(an, vals)
 }
 
 // derive makes the style that results from putting values over the base
@@ -964,7 +979,7 @@ func (e *animEngine) rawFrames(x *effect, rk *onehtml.ResolvedKeyframes, id Node
 			delete(x.frames, p)
 		}
 	}
-	rule, ok := e.p.styles.Keyframes(rk.Name)
+	rule, ok := e.p.styles.KeyframesFor(e.p.DOMNode(id), rk.Name)
 	if !ok {
 		return
 	}

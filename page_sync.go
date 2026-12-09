@@ -172,7 +172,7 @@ func (p *Page) styleOf(n onehtml.Node, cs *onehtml.ComputedStyle, parent NodeID)
 	}
 	idx := n.Index()
 	cid, tmpl, own := p.classOf(n, cs)
-	share := own == nil && p.finalKey(n, cid, parent)
+	share := own == nil && len(p.fontScopes) == 0 && p.finalKey(n, cid, parent)
 	if share {
 		if f, ok := p.finals[string(p.keyBuf)]; ok {
 			p.setFinal(idx, f.id)
@@ -377,6 +377,7 @@ func (p *Page) styleFrom(n onehtml.Node, cs *onehtml.ComputedStyle, parent NodeI
 		st.Display = DisplayNone
 	}
 	applyContentGradient(st, p.opts.DevicePixelRatio)
+	p.scopeFontFamilies(st, n)
 	return st
 }
 
