@@ -1164,7 +1164,11 @@ func marginShift(root *Fragment, y float64, maxDepth int) (*Fragment, bool) {
 				continue
 			}
 			ct := top + c.Y
-			if prev != nil && prevBottom < y-fragEps && ct > y+fragEps {
+			if prev == nil && f == root {
+				// A first child's margin meets the start of the strip.
+				prevBottom = top + f.padT
+			}
+			if (prev != nil || f == root) && prevBottom < y-fragEps && ct > y+fragEps {
 				// The margin of c (or of its first descendants, collapsed
 				// through) spans y.
 				m, g := 0.0, c
@@ -2237,7 +2241,7 @@ func (fr *Fragmenter) nextRaw(start, h float64, last bool, from int) (cut Cut, n
 					for k < n && fr.points[k].Start <= start+fragEps {
 						k++
 					}
-					if n == 0 && len(fr.rooms) == 0 && len(fr.monos) == 0 && fr.kind == FragmentColumns && fr.balanced {
+					if n == 0 && len(fr.rooms) == 0 && len(fr.monos) == 0 && len(fr.floats) == 0 && fr.kind == FragmentColumns && fr.balanced {
 						// Nothing in the flow can overflow: what reaches below is
 						// positioned boxes, which fragment wherever a column ends and
 						// so count toward the height the columns balance to.
@@ -2392,17 +2396,31 @@ func (fr *Fragmenter) levelAt(k int, start float64) BreakLevel {
 	return 0
 }
 
-// roomTopAt reports whether a box with cuttable room inside starts exactly at
-// y, below the start of the fragmentainer.
+// roomTopAt reports whether the first box with cuttable room inside starts at
+// y or below it, with nothing between the start of the fragmentainer and it
+// but margin: a cut at y then falls in that margin.
 func (fr *Fragmenter) roomTopAt(y, start float64) bool {
-	if y <= start+fragEps {
+	if y <= start+fragEps || len(fr.floats) > 0 || fr.unbreakable > 0 || len(fr.monos) > 0 {
 		return false
 	}
 	k := sort.Search(len(fr.rooms), func(i int) bool { return fr.rooms[i].lo >= y-fragEps })
-	for ; k < len(fr.rooms) && fr.rooms[k].lo <= y+fragEps; k++ {
-		if r := fr.rooms[k]; !r.over && r.hi > y+fragEps {
-			return true
+	for ; k < len(fr.rooms); k++ {
+		r := fr.rooms[k]
+		if r.over || r.hi <= y+fragEps {
+			continue
 		}
+		// A break point or an earlier room before it means content to
+		// cut at instead.
+		j := sort.Search(len(fr.points), func(i int) bool { return fr.points[i].End > start+fragEps })
+		if j < len(fr.points) && fr.points[j].End < r.lo-fragEps {
+			return false
+		}
+		for _, q := range fr.rooms[:k] {
+			if !q.over && q.hi > start+fragEps {
+				return false
+			}
+		}
+		return true
 	}
 	return false
 }
