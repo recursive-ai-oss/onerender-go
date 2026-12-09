@@ -101,6 +101,9 @@ type Fragment struct {
 	rubyOver, rubyUnder float64
 	hasBase             bool
 	padL, padT          float64 // border + padding on the start sides (content box offset)
+	// legendExtra is how far the legend of a fieldset pushed the content box
+	// below the border: it sits in the first fragment only.
+	legendExtra float64
 	// capT and capB are the heights of the captions above and below the
 	// grid of a table fragment: the table box proper, which carries the
 	// background and borders, lies between them (CSS 2.2 section 17.4).
@@ -457,4 +460,24 @@ func (f *Fragment) settleRel() {
 	f.X += f.relDX
 	f.Y += f.relDY
 	f.relDX, f.relDY = 0, 0
+}
+
+// repeatTop is the border and padding at the start of a box that a
+// box-decoration-break: clone box draws again where a break resumes it. A
+// fieldset's legend is drawn once, in the first fragment (HTML Standard
+// section 15.5.12), so the space it makes is not repeated.
+func (f *Fragment) repeatTop() float64 { return f.padT - f.legendExtra }
+
+// settleRelTree applies the pending relative offsets of f and everything
+// under it, as slicing does for the pieces of a strip. A repeated table
+// section is a copy of the strip's own, which still holds them. Only the
+// copy is touched, and only to a bounded number of fragments.
+func (f *Fragment) settleRelTree() {
+	stack := []*Fragment{f}
+	for n := 0; len(stack) > 0 && n < 1<<16; n++ {
+		g := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		g.settleRel()
+		stack = append(stack, g.Children...)
+	}
 }
