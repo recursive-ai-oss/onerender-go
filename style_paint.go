@@ -181,9 +181,11 @@ type BgLayer struct {
 	RepeatX      Repeat
 	RepeatY      Repeat
 	Clip, Origin Area
-	AttachFixed  bool
-	AttachLocal  bool
-	Blend        BlendMode
+	// NoClip lets a mask layer paint outside every box (mask-clip: no-clip).
+	NoClip      bool
+	AttachFixed bool
+	AttachLocal bool
+	Blend       BlendMode
 }
 
 // ShadowSpec is one box-shadow or text-shadow.
@@ -264,9 +266,12 @@ type ClipShape struct {
 	Ref string
 	// Box is the reference box: AreaBorder, AreaPadding, AreaContent or
 	// AreaMargin.
-	Box   Area
-	Args  [4]Length // inset sides, or rx, ry
-	Round [8]Length // inset corner radii (h, v per corner)
+	Box Area
+	// ViewBox marks the view-box keyword, which names the border box for an
+	// element with CSS boxes and the nearest SVG viewport for SVG content.
+	ViewBox bool
+	Args    [4]Length // inset sides, or rx, ry
+	Round   [8]Length // inset corner radii (h, v per corner)
 	// RKw and RKwY pick a keyword radius: [ExtentClosestSide] or
 	// [ExtentFarthestSide]; [ExtentExplicit] uses Args.
 	RKw, RKwY RadialExtent
@@ -1269,6 +1274,7 @@ func parseClipPath(s string) *ClipShape {
 		switch w {
 		case "border-box", "stroke-box", "view-box":
 			c.Box = AreaBorder
+			c.ViewBox = w == "view-box"
 			continue
 		case "padding-box":
 			c.Box = AreaPadding
@@ -1399,7 +1405,7 @@ func parseClipPath(s string) *ClipShape {
 						lead = true
 						n++
 					} else if head[n] == "round" && n+1 < len(head) {
-						if l, ok := ParseLength(head[n+1]); ok && l.IsLengthPercentage() && l.expr == nil && !l.HasPercent() {
+						if l, ok := ParseLength(head[n+1]); ok && l.IsLengthPercentage() && !l.HasPercent() {
 							c.PolyRound = l
 						}
 						lead = true
@@ -1473,6 +1479,36 @@ func parseMasks(ps *PaintStyle, get func(string) string, cur Color) {
 		// onehtml leaves the mask shorthand unexpanded: read its layers here
 		for _, layer := range paintSplit(short, ',') {
 			ps.Masks = append(ps.Masks, parseMaskShorthandLayer(layer, cur))
+		}
+		// A longhand declared after the shorthand overrides its part of every
+		// layer, repeating its list over them (CSS Masking 1 section 7.1). The
+		// initial value stands for a longhand nobody declared.
+		over := func(name, initial string) []string {
+			if v := get(name); v != "" && v != initial {
+				return paintSplit(v, ',')
+			}
+			return nil
+		}
+		poss, sizes, reps := over("mask-position", "0% 0%"), over("mask-size", "auto"), over("mask-repeat", "repeat")
+		clips, origs := over("mask-clip", "border-box"), over("mask-origin", "border-box")
+		for i := range ps.Masks {
+			m := &ps.Masks[i]
+			if poss != nil {
+				m.PosX, m.PosY = parsePosition(fieldsTop(listAt(poss, i, "0% 0%")))
+			}
+			if sizes != nil {
+				m.SizeW, m.SizeH, m.SizeKw = parseBgSize(listAt(sizes, i, "auto"))
+			}
+			if reps != nil {
+				m.RepeatX, m.RepeatY = parseRepeatPair(listAt(reps, i, "repeat"))
+			}
+			if clips != nil {
+				m.Clip = areaOf(listAt(clips, i, "border-box"))
+				m.NoClip = listAt(clips, i, "") == "no-clip"
+			}
+			if origs != nil {
+				m.Origin = areaOf(listAt(origs, i, "border-box"))
+			}
 		}
 	} else if imgText != "" && imgText != "none" {
 		imgs := paintSplit(imgText, ',')

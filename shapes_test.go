@@ -207,3 +207,20 @@ func TestShapeOutsideLineWithFloatInsideInlineWrapper(t *testing.T) {
 		}
 	}
 }
+
+func TestPolygonRoundTakesACalcRadius(t *testing.T) {
+	// CSS Shapes 1 section 3.1.5: the radius is a <length>, so a calc() with
+	// no percentage is valid. 50px * sqrt(2) is the largest radius a 100px
+	// diamond's corners allow (edge 100*sqrt(2)/2 at 90 degrees), so the four
+	// arcs meet at the edge midpoints and the first point is one of them.
+	c := parseClipPath("polygon(round calc(50px * sqrt(2)), 50% 0%, 100% 50%, 50% 100%, 0% 50%)")
+	if c == nil || math.Abs(c.PolyRound.Resolve(0)-50*math.Sqrt2) > 1e-9 {
+		t.Fatalf("parsed %+v", c)
+	}
+	var pb PathBuilder
+	clipShapePath(&pb, c, Rect{0, 0, 100, 100})
+	co := pb.P.Coords
+	if len(co) < 2 || math.Abs(co[0]-25) > 1e-9 || math.Abs(co[1]-25) > 1e-9 {
+		t.Errorf("path starts at %v, want the midpoint (25, 25)", co[:2])
+	}
+}

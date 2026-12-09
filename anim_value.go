@@ -1127,6 +1127,9 @@ func mixTracks(a, b string, t float64, c animCtx) (string, bool) {
 // mixShape mixes two basic shapes of one kind: inset(), circle(), ellipse()
 // and polygon() with the same number of points.
 func mixShape(a, b string, t float64, c animCtx) (string, bool) {
+	if hasPrefix(asciiLower(a), "path(") && hasPrefix(asciiLower(b), "path(") {
+		return mixPathShape(a, b, t)
+	}
 	sa, ok1 := parseShape(a, c.u)
 	sb, ok2 := parseShape(b, c.u)
 	if !ok1 || !ok2 || sa.name != sb.name || len(sa.v) != len(sb.v) || sa.rule != sb.rule {
@@ -1503,4 +1506,154 @@ func mixOffsetRotate(a, b string, t float64) (string, bool) {
 		return "auto " + r, true
 	}
 	return r, true
+}
+
+// pathSeg is one command of path() data with its numbers.
+type pathSeg struct {
+	cmd byte
+	v   []float64
+}
+
+// parsePathShape reads path([nonzero|evenodd,] "data") into its fill rule and
+// commands, one segment per command with its arguments, so that a command
+// repeated for several argument sets becomes several segments. ok is false
+// for anything that is not that form.
+func parsePathShape(s string) (rule string, segs []pathSeg, ok bool) {
+	s = trimSpace(s)
+	if !hasPrefix(asciiLower(s), "path(") || s[len(s)-1] != ')' {
+		return "", nil, false
+	}
+	arg := trimSpace(s[5 : len(s)-1])
+	if i := strings.IndexByte(arg, ','); i >= 0 && !strings.ContainsAny(arg[:i], `"'`) {
+		rule = asciiLower(trimSpace(arg[:i]))
+		if rule != "nonzero" && rule != "evenodd" {
+			return "", nil, false
+		}
+		arg = trimSpace(arg[i+1:])
+	}
+	if len(arg) < 2 || (arg[0] != '"' && arg[0] != '\'') || arg[len(arg)-1] != arg[0] {
+		return "", nil, false
+	}
+	d := arg[1 : len(arg)-1]
+	arity := func(c byte) int {
+		switch c | 0x20 {
+		case 'm', 'l', 't':
+			return 2
+		case 'h', 'v':
+			return 1
+		case 'q', 's':
+			return 4
+		case 'c':
+			return 6
+		case 'a':
+			return 7
+		case 'z':
+			return 0
+		}
+		return -1
+	}
+	var cmd byte
+	var nums []float64
+	flush := func() bool {
+		n := arity(cmd)
+		if cmd == 0 || n < 0 {
+			return false
+		}
+		if n == 0 {
+			if len(nums) != 0 {
+				return false
+			}
+			segs = append(segs, pathSeg{cmd: cmd})
+			return true
+		}
+		if len(nums) == 0 || len(nums)%n != 0 || len(segs)+len(nums)/n > 4096 {
+			return false
+		}
+		for i := 0; i < len(nums); i += n {
+			segs = append(segs, pathSeg{cmd, append([]float64(nil), nums[i:i+n]...)})
+		}
+		return true
+	}
+	for i := 0; i < len(d); {
+		c := d[i]
+		switch {
+		case c == ' ' || c == ',' || c == '\t' || c == '\n':
+			i++
+		case c >= 'A' && c <= 'Z' || c >= 'a' && c <= 'z':
+			if cmd != 0 && !flush() {
+				return "", nil, false
+			}
+			cmd, nums = c, nums[:0]
+			i++
+		default:
+			j := i
+			if j < len(d) && (d[j] == '-' || d[j] == '+') {
+				j++
+			}
+			for j < len(d) && (d[j] >= '0' && d[j] <= '9' || d[j] == '.') {
+				j++
+			}
+			if j < len(d) && (d[j] == 'e' || d[j] == 'E') {
+				j++
+				if j < len(d) && (d[j] == '-' || d[j] == '+') {
+					j++
+				}
+				for j < len(d) && d[j] >= '0' && d[j] <= '9' {
+					j++
+				}
+			}
+			f, err := strconv.ParseFloat(d[i:j], 64)
+			if err != nil || j == i || math.IsInf(f, 0) {
+				return "", nil, false
+			}
+			nums = append(nums, f)
+			i = j
+		}
+	}
+	if !flush() {
+		return "", nil, false
+	}
+	return rule, segs, true
+}
+
+// mixPathShape interpolates two path() values at t. CSS Shapes 1 section 3.1
+// (and Shapes 2 for path()): the paths mix when they have the same fill rule
+// and the same commands in the same order, each number mixing on its own; the
+// flags of an arc cannot mix and must agree.
+func mixPathShape(a, b string, t float64) (string, bool) {
+	ra, sa, ok1 := parsePathShape(a)
+	rb, sb, ok2 := parsePathShape(b)
+	if !ok1 || !ok2 || ra != rb || len(sa) != len(sb) {
+		return "", false
+	}
+	var out strings.Builder
+	for i := range sa {
+		x, y := sa[i], sb[i]
+		if x.cmd != y.cmd || len(x.v) != len(y.v) {
+			return "", false
+		}
+		if i > 0 {
+			out.WriteByte(' ')
+		}
+		out.WriteByte(x.cmd)
+		for k := range x.v {
+			v := x.v[k]
+			if x.cmd|0x20 == 'a' && (k == 3 || k == 4) {
+				if x.v[k] != y.v[k] {
+					return "", false
+				}
+			} else {
+				v = lerp(x.v[k], y.v[k], t)
+			}
+			if k > 0 {
+				out.WriteByte(' ')
+			}
+			out.WriteString(fmtNum(v))
+		}
+	}
+	rule := ""
+	if ra != "" {
+		rule = ra + ", "
+	}
+	return "path(" + rule + "'" + out.String() + "')", true
 }

@@ -25,7 +25,12 @@ func (p *Page) svgClipDefs(id NodeID) (defs, ref string) {
 		return "", ""
 	}
 	d := svgShapePath(t, id)
-	if d == "" {
+	group := false
+	switch t.nodes[id].tag {
+	case "g", "a", "switch":
+		group = d == ""
+	}
+	if d == "" && !group {
 		return "", ""
 	}
 	n := &t.nodes[id]
@@ -47,19 +52,36 @@ func (p *Page) svgClipDefs(id NodeID) (defs, ref string) {
 	if sh == nil || sh.Kind == ClipShapeURL || sh.Kind == ClipShapeNone {
 		return "", ""
 	}
-	op, err := oneimage.ParsePath(d)
-	if err != nil {
-		return "", ""
+	var box Rect
+	if group {
+		// A container has no geometry of its own: its fill box is the union of
+		// what its descendants draw, in the container's user space (SVG 2
+		// section 8.10, bounding box of a container element).
+		var ok bool
+		if box, ok = svgGroupBounds(t, id); !ok {
+			return "", ""
+		}
+	} else {
+		op, err := oneimage.ParsePath(d)
+		if err != nil {
+			return "", ""
+		}
+		bb, ok := op.Bounds()
+		if !ok {
+			return "", ""
+		}
+		box = Rect{bb.Min.X, bb.Min.Y, bb.Width(), bb.Height()}
 	}
-	bb, ok := op.Bounds()
-	if !ok {
-		return "", ""
-	}
-	box := Rect{bb.Min.X, bb.Min.Y, bb.Width(), bb.Height()}
 	// SVG elements have no CSS boxes: content-box and padding-box stand for
 	// the fill box, border-box and margin-box for the stroke box, which is
 	// also the default (CSS Masking 1 section 5.1.1).
-	if sh.Box != AreaContent && sh.Box != AreaPadding {
+	if sh.ViewBox {
+		// CSS Masking 1 section 5.1.1: view-box is the nearest SVG viewport,
+		// placed at the origin of the element's own user space.
+		if vx, vy, vw, vh, ok := svgViewBox(t, id); ok {
+			box = Rect{vx, vy, vw, vh}
+		}
+	} else if sh.Box != AreaContent && sh.Box != AreaPadding {
 		if sw := svgStrokeWidth(t, id, cs); sw > 0 {
 			box = Rect{box.X - sw/2, box.Y - sw/2, box.W + sw, box.H + sw}
 		}
@@ -339,4 +361,51 @@ func setFilterAttrs(markup string, vals map[string]string) string {
 		out.WriteByte('/')
 	}
 	return out.String() + markup[end:]
+}
+
+// svgGroupBounds returns the union of the shapes below a container element,
+// each carried into the container's user space by the transforms between.
+// A transform that cannot be read leaves its subtree untransformed. The walk
+// is iterative and bounded.
+func svgGroupBounds(t *Tree, id NodeID) (Rect, bool) {
+	type item struct {
+		n NodeID
+		m affine
+	}
+	stack := []item{{id, identityAffine}}
+	var x0, y0, x1, y1 float64
+	found := false
+	for steps := 0; len(stack) > 0 && steps < 1<<14; steps++ {
+		it := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		for c := t.FirstChild(it.n); c != NoNode; c = t.NextSibling(c) {
+			if t.Kind(c) != NodeElement {
+				continue
+			}
+			m := it.m
+			if v, ok := t.Attr(c, "transform"); ok {
+				if cm, ok := parseTransform(v, 0, 0); ok {
+					m = m.mul(cm)
+				}
+			}
+			if d := svgShapePath(t, c); d != "" {
+				op, err := oneimage.ParsePath(d)
+				if err != nil {
+					continue
+				}
+				bb, ok := op.Transform(oneimage.Matrix3x2(m)).Bounds()
+				if !ok {
+					continue
+				}
+				if !found {
+					x0, y0, x1, y1, found = bb.Min.X, bb.Min.Y, bb.Max.X, bb.Max.Y, true
+				} else {
+					x0, y0, x1, y1 = math.Min(x0, bb.Min.X), math.Min(y0, bb.Min.Y), math.Max(x1, bb.Max.X), math.Max(y1, bb.Max.Y)
+				}
+				continue
+			}
+			stack = append(stack, item{c, m})
+		}
+	}
+	return Rect{x0, y0, x1 - x0, y1 - y0}, found
 }

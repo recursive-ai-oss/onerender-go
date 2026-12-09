@@ -304,7 +304,7 @@ func (r *renderer) drawBackdrop(i int, it *onerender.Item) {
 // backdropSource is the layer a backdrop filter reads its backdrop from: the
 // current one, unless the element's own group or filter opened it, which
 // makes the element a backdrop root for what it contains but not for its own
-// backdrop filter (Filter Effects 2 section 3.1); that reads the layer
+// backdrop filter (Filter Effects 2 section 3.1), and so does its mask; that reads the layer
 // beneath the element.
 func (r *renderer) backdropSource(node onerender.NodeID) *layer {
 	src := r.cur
@@ -313,7 +313,7 @@ func (r *renderer) backdropSource(node onerender.NodeID) *layer {
 		if f.lay == nil {
 			continue
 		}
-		if (f.kind != onerender.ItemPushGroup && f.kind != onerender.ItemPushFilter) || r.l.Item(f.idx).Node != node {
+		if (f.kind != onerender.ItemPushGroup && f.kind != onerender.ItemPushFilter && f.kind != onerender.ItemPushMask) || r.l.Item(f.idx).Node != node {
 			break
 		}
 		if f.parent != nil {

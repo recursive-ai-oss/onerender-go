@@ -59,6 +59,8 @@ func TestMixValues(t *testing.T) {
 		{"transform", "translate(0px, 0px)", "translate(100px, 0px)", "translate(25px, 0px)", 0.25},
 		{"transform", "none", "rotate(90deg)", "rotate(45deg)", 0.5},
 		{"clip-path", "inset(0px)", "inset(10px)", "inset(5px)", 0.5},
+		// path() mixes number by number when the commands agree (CSS Shapes 2).
+		{"clip-path", "path(nonzero, 'M20,20h60 v60 h-60z')", "path(nonzero, 'M50,50h50 v50 h-50z')", "path(nonzero, 'M35 35 h55 v55 h-55 z')", 0.5},
 		{"z-index", "0", "10", "5", 0.5},
 		// A min() or max() with a percentage mixes as a weighted sum (CSS
 		// Values 4 section 10.9).
@@ -69,6 +71,12 @@ func TestMixValues(t *testing.T) {
 		got, ok := mixValues(k.prop, k.a, k.b, k.x, c)
 		if !ok || got != k.want {
 			t.Errorf("%s %s -> %s at %v = %q (%v), want %q", k.prop, k.a, k.b, k.x, got, ok, k.want)
+		}
+	}
+	// Paths with different commands, or a different fill rule, do not mix.
+	for _, pair := range [][2]string{{"path('M0,0h10z')", "path('M0,0v10z')"}, {"path(evenodd, 'M0,0h10z')", "path('M0,0h10z')"}} {
+		if _, ok := mixValues("clip-path", pair[0], pair[1], 0.5, c); ok {
+			t.Errorf("%s mixed with %s", pair[0], pair[1])
 		}
 	}
 	// A colour written in OKLCH mixes in OKLab and is written as oklab().

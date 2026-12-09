@@ -40,7 +40,7 @@ func preserves3D(st *Style) bool {
 	if (st.OverflowX != OverflowVisible && st.OverflowX != OverflowClip) || (st.OverflowY != OverflowVisible && st.OverflowY != OverflowClip) {
 		return false
 	}
-	if st.Opacity < 1 || st.Isolation || st.ClipPath != "" || st.Contain&ContainPaint != 0 {
+	if st.Opacity < 1 || st.Isolation || clipPathStacks(st.ClipPath) || st.Contain&ContainPaint != 0 {
 		return false
 	}
 	return len(ps.Filter) == 0 && len(ps.Masks) == 0 && ps.Clip == nil && ps.Blend == BlendNormal
