@@ -942,6 +942,13 @@ func (q *painter) paintReplaced(op *paintOp) {
 			return
 		}
 	}
+	// The content of a replaced box is trimmed to the curve of its content edge
+	// (CSS Backgrounds 3 section 5.3) unless the author let it overflow.
+	if !g.rc.IsZero() && !st.SVGOverflowShown && q.l.PushClipRoundedRect(q.uid(f.Node, partClip, 396), g.cb, g.rc) == nil {
+		q.l.DrawImage(q.uid(f.Node, partImage, 0), ImageData{Image: h, Host: q.p.hostHandle(h), Src: srcR, Sampling: smooth}, vis)
+		q.l.PopClip()
+		return
+	}
 	q.l.DrawImage(q.uid(f.Node, partImage, 0), ImageData{Image: h, Host: q.p.hostHandle(h), Src: srcR, Sampling: smooth}, vis)
 }
 
