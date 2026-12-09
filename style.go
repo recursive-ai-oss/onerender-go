@@ -688,6 +688,10 @@ type Style struct {
 	// contain-intrinsic-width and -height in px, the size a box with size
 	// containment has in place of its content's (zero for none).
 	ContainIntrinsicW, ContainIntrinsicH float64
+	// ContainIntrinsicWSet is true when contain-intrinsic-width is a length,
+	// zero included, rather than none: a grid with size containment then takes
+	// that width instead of the size of the tracks it declares.
+	ContainIntrinsicWSet bool
 	// ScrollbarWidth and ScrollbarGutter are the scrollbar-width and
 	// scrollbar-gutter values; ContainsFixed marks a box that is the
 	// containing block of fixed-position descendants (filter, will-change,
