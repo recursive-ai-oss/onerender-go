@@ -173,6 +173,11 @@ func parseComputedWith(st *Style, cs *onehtml.ComputedStyle, get func(string) st
 	st.HangingPunctuation = parseHangingPunctuation(get("hanging-punctuation"))
 	st.Emph = emphasisFromLonghands(get, st.WritingMode.Vertical())
 	st.Emph.resolveAuto(st.Lang)
+	if st.Display == DisplayRubyText {
+		// Emphasis marks apply to the ruby base only (CSS Text Decoration 3
+		// section 3.2, its style sheet: rt { text-emphasis: none }).
+		st.Emph = EmphasisSpec{}
+	}
 	// Browsers draw annotations under the base only for plain under:
 	// alternate and inter-character fall back to over.
 	rp := asciiLower(get("ruby-position"))
