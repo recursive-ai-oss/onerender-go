@@ -658,10 +658,12 @@ func (c *layoutCtx) layoutIsland(b *Box, in flowIn) blockOut {
 		if ml < 0 {
 			ml = 0
 		}
-	case !e.mlAuto && !e.mrAuto && !in.shrink && in.dir == DirectionRTL:
+	case !e.mlAuto && !e.mrAuto && !in.shrink && !in.hasFixedW && !c.frame.Vertical() && in.dir == DirectionRTL:
 		// Over-constrained in a right-to-left container: the start-side
 		// margin is the one that gives way, so the box lies against the right
-		// edge (CSS 2.2 section 10.3.3).
+		// edge (CSS 2.2 section 10.3.3). A container that fixed the box's size
+		// (a flex item) places it itself, and in a vertical frame the boxes
+		// of other modes are placed by their container's own axes.
 		ml = in.cbW - bw - e.mr
 	}
 	by := in.y + in.strut.add(e.mt).sum()

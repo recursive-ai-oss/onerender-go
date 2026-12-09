@@ -583,13 +583,14 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 			if lh < e.bt {
 				legendY += (e.bt - lh) / 2
 			} else {
-				if _, cih := c.containIntrinsic(b); st.Contain&ContainSize != 0 && cih == 0 && (e.bt == 0 || st.Height.IsAuto()) {
+				if _, cih := c.containIntrinsic(b); st.Contain&ContainSize != 0 && cih == 0 && (e.bt == 0 || st.Height.IsAuto() || st.Height.Kind == LengthPx && st.Height.Px < lh-e.bt) {
 					// Under size containment the legend still pushes the
 					// content down, but adds nothing to the size: the fieldset
 					// is sized as if it had no contents (CSS Containment 2
 					// section 3.1). Observed behaviour: a fieldset that has a
 					// block-start border and a height of its own keeps the
-					// legend inside that border, as it would without containment.
+					// legend inside that border, as it would without containment, unless that height is smaller than
+					// what the legend adds.
 					legendOver = lh - e.bt
 				}
 				legendExtra = lh - e.bt

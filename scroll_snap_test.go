@@ -54,3 +54,14 @@ func TestOrthogonalBlockInRightToLeftContainerLiesRight(t *testing.T) {
 		t.Fatalf("x = %v, want %v (the same as a horizontal box, 265)", orth.X, plain.X)
 	}
 }
+
+// A flex item's start margin counts toward scrollable overflow past the
+// block-start edge, in a container whose lines run upward.
+func TestUpwardOverflowIncludesStartMargin(t *testing.T) {
+	const doc = `<style>.w{overflow:auto;display:flex;flex-direction:column;direction:rtl;writing-mode:vertical-rl;height:300px}.w>div{margin:4px;width:30px}.v{height:500px}</style><div class=w id=w><div>one</div><div class=v>two</div></div>`
+	p := newTestPage(t, doc, 800, 600)
+	m, _ := p.ScrollMetrics(byID(t, p, "w"))
+	if m.ScrollHeight != 508 {
+		t.Fatalf("scroll height %v, want 508", m.ScrollHeight)
+	}
+}

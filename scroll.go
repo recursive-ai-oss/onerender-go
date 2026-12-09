@@ -261,6 +261,12 @@ func collectOverflow(f *Fragment, wantM bool) (in, oof, inM rectSet) {
 						} else {
 							y1 = math.Max(y1, y+ch.H+math.Max(me.mb, 0))
 						}
+						if f.Box != nil && scrollsUpward(f.Box.Style) {
+							// Content that overflows past the block-start edge
+							// brings its start margin along, as the end margin
+							// does below.
+							y0 = math.Min(y0, y-math.Max(me.mt, 0))
+						}
 						if rtl {
 							x0 = math.Min(x0, x-math.Max(me.ml, 0))
 						} else {
