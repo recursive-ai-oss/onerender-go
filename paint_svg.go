@@ -38,6 +38,7 @@ func svgMarkupStyled(t *Tree, id NodeID, styler func(NodeID) (string, string), c
 		close bool
 	}
 	stack := []frame{{id, false}}
+	var kids []NodeID
 	count := 0
 	for len(stack) > 0 {
 		fr := stack[len(stack)-1]
@@ -67,14 +68,39 @@ func svgMarkupStyled(t *Tree, id NodeID, styler func(NodeID) (string, string), c
 				b.WriteString(defs)
 			}
 		}
+		extra, xform := "", ""
+		if styler != nil {
+			extra, xform = styler(fr.n)
+		}
+		if fr.n != id && styler != nil && strings.Contains(";"+extra+";", ";display:contents;") {
+			// display: contents generates no box for the element but leaves its
+			// children (CSS Display 3 section 2.5): its own opacity, filter and
+			// the like do not apply. Elements that draw by themselves, text and
+			// shapes, compute to none (unbox-svg).
+			switch n.tag {
+			case "g", "svg", "a", "tspan", "switch", "symbol":
+				for c, k := n.first, 0; c != NoNode; c = t.nodes[c].next {
+					k++
+					if k > 1<<16 {
+						break
+					}
+					kids = append(kids, c)
+				}
+				for i := len(kids) - 1; i >= 0; i-- {
+					stack = append(stack, frame{kids[i], false})
+				}
+				kids = kids[:0]
+				continue
+			case "use":
+				extra = "display:inline;opacity:1"
+			default:
+				continue
+			}
+		}
 		b.WriteByte('<')
 		b.WriteString(svgTagName(n.tag))
 		if fr.n == id {
 			b.WriteString(` xmlns="http://www.w3.org/2000/svg"`)
-		}
-		extra, xform := "", ""
-		if styler != nil {
-			extra, xform = styler(fr.n)
 		}
 		for _, a := range n.attrs {
 			if a.Name == "xmlns" && fr.n == id {
@@ -135,13 +161,13 @@ func svgMarkupStyled(t *Tree, id NodeID, styler func(NodeID) (string, string), c
 		}
 		b.WriteByte('>')
 		stack = append(stack, frame{fr.n, true})
-		var kids []NodeID
 		for c := n.first; c != NoNode; c = t.nodes[c].next {
 			kids = append(kids, c)
 		}
 		for i := len(kids) - 1; i >= 0; i-- {
 			stack = append(stack, frame{kids[i], false})
 		}
+		kids = kids[:0]
 	}
 	return b.String(), true
 }
@@ -597,8 +623,8 @@ func (p *Page) svgCascade(id NodeID) (string, string) {
 			add(o[0], v)
 		}
 	}
-	if cs.Get("display") == "none" {
-		add("display", "none")
+	if d := cs.Get("display"); d == "none" || d == "contents" {
+		add("display", d)
 	}
 	xf := trimSpace(cs.Get("transform"))
 	for _, a := range n.attrs {

@@ -423,28 +423,24 @@ func isRunInDisplay(s string) bool {
 	return false
 }
 
-// isInlineBlockItemDisplay reports whether a display value is an inline
-// flow-root list item, in any keyword order (CSS Display 3 section 2.1).
+// isInlineBlockItemDisplay reports whether a display value is a flow-root list
+// item, inline or block level, in any keyword order (CSS Display 3 section
+// 2.1: the outer type defaults to block).
 func isInlineBlockItemDisplay(s string) bool {
-	f := strings.Fields(asciiLower(s))
-	if len(f) != 3 {
-		return false
-	}
-	var inline, root, item bool
-	for _, k := range f {
+	var root, item bool
+	for _, k := range strings.Fields(asciiLower(s)) {
 		switch k {
-		case "inline":
-			inline = true
 		case "flow-root":
 			root = true
 		case "list-item":
 			item = true
 		}
 	}
-	return inline && root && item
+	return root && item
 }
 
 func parseDisplay(s string) Display {
+
 	switch s {
 	case "none":
 		return DisplayNone
@@ -460,7 +456,7 @@ func parseDisplay(s string) Display {
 		return DisplayFlowRoot
 	case "list-item", "block list-item", "flow list-item", "block flow list-item":
 		return DisplayListItem
-	case "inline list-item", "inline flow list-item", "list-item inline", "flow list-item inline", "list-item flow inline", "inline list-item flow", "flow-root list-item":
+	case "inline list-item", "inline flow list-item", "list-item inline", "flow list-item inline", "list-item flow inline", "inline list-item flow":
 		return DisplayInlineListItem
 	case "flex", "block flex", "-webkit-box":
 		return DisplayFlex
@@ -502,9 +498,13 @@ func parseDisplay(s string) Display {
 		return DisplayRubyTextContainer
 	case "inline flow-root", "inline flow-root list-item", "inline list-item flow-root", "flow-root inline list-item", "flow-root list-item inline", "list-item inline flow-root", "list-item flow-root inline":
 		return DisplayInlineBlock
-	case "block flow":
+	case "flow-root list-item", "block flow-root list-item", "list-item flow-root", "list-item block flow-root", "list-item flow-root block", "flow-root block list-item", "block list-item flow-root", "flow-root list-item block":
+		return DisplayFlowRoot
+	case "block flow", "block math":
+		// math inner display is not supported on pseudo-elements: it computes
+		// to flow (CSS Display 3 section 2.1; observed in browsers).
 		return DisplayBlock
-	case "inline flow":
+	case "inline flow", "math", "inline math":
 		return DisplayInline
 	}
 	return DisplayInline

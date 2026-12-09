@@ -1915,7 +1915,9 @@ func (fr *Fragmenter) nextFrom(start, h float64, last bool, from int) (cut Cut, 
 		// Fragmentation 3 section 3.2).
 		limit := start + math.Max(h, 1)
 		for _, f := range fr.floats {
-			if f.top >= limit-fragEps && f.top < cut.End-fragEps && f.top > start+fragEps {
+			// A float held by a block around it hangs out of the flow, so it may
+			// start exactly where the flow ends.
+			if f.top >= limit-fragEps && f.top <= cut.End+fragEps && f.bottom > f.top && f.top > start+fragEps {
 				cut.End, cut.Level = limit, BreakLevelNone
 				return cut, limit, false, -1
 			}

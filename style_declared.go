@@ -312,6 +312,24 @@ func fixDeclared(st *Style, cs *onehtml.ComputedStyle, parent *Style, styles *on
 		// 4 section 7.3 describes only block containers).
 		st.Display = DisplayInlineBlock
 	}
+	if st.Display == DisplayInline {
+		// An element whose box is always a block container makes an atomic
+		// inline-level box for display: inline (CSS Display 3 section 2.2;
+		// HTML Standard section 15.5).
+		switch n.Name() {
+		case "fieldset", "button", "textarea":
+			st.Display = DisplayInlineBlock
+		}
+	}
+	if n.Name() == "fieldset" {
+		// A fieldset with an internal table display makes a regular block
+		// box (HTML Standard section 15.5.15; CSS Display 3 section 2.4).
+		switch st.Display {
+		case DisplayTableCell, DisplayTableRow, DisplayTableRowGroup, DisplayTableHeaderGroup, DisplayTableFooterGroup,
+			DisplayTableColumn, DisplayTableColumnGroup, DisplayTableCaption:
+			st.Display = DisplayBlock
+		}
+	}
 	rootSt, rootSize := st, st.FontSize
 	if parent != nil && fonts != nil && fonts.root != nil {
 		rootSt, rootSize = fonts.root, fonts.root.FontSize/fonts.root.effZoom()

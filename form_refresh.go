@@ -160,6 +160,34 @@ func (p *Page) selectOptions(id NodeID) []NodeID {
 	return out
 }
 
+// anyShownOption reports whether the select has an option that makes a row:
+// one that is not display: none itself nor inside an optgroup that is.
+func (p *Page) anyShownOption(id NodeID) bool {
+	t := p.tree
+	hidden := func(n NodeID) bool {
+		st := t.nodes[n].style
+		return st != nil && st.Display == DisplayNone
+	}
+	for ch := t.FirstChild(id); ch != NoNode; ch = t.NextSibling(ch) {
+		switch t.nodes[ch].tag {
+		case "option":
+			if !hidden(ch) {
+				return true
+			}
+		case "optgroup":
+			if hidden(ch) {
+				continue
+			}
+			for g := t.FirstChild(ch); g != NoNode; g = t.NextSibling(g) {
+				if t.nodes[g].tag == "option" && !hidden(g) {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
 // optionLabel is the text of an option: its label attribute, else its
 // text with white space stripped and collapsed (HTML Standard section
 // 4.10.10).
@@ -498,7 +526,7 @@ func (p *Page) refreshControl(id NodeID, c *ctl) {
 		p.syncSelect(id, c)
 		rows := listRows(t, id)
 		oh := math.Max(line, optMinHeight(st.FontSize)) + 1
-		if len(p.selectOptions(id)) == 0 || st.Contain&ContainSize != 0 {
+		if !p.anyShownOption(id) || st.Contain&ContainSize != 0 {
 			// The padding below each option is theirs: a listbox with no
 			// options reserves rows without it (observed in browsers).
 			oh--

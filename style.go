@@ -924,5 +924,5 @@ func ComputedFrom(cs *onehtml.ComputedStyle, dpr float64) *Style {
 // isListItem reports whether the box generates a ::marker: a list item of any
 // outer display type.
 func (s *Style) isListItem() bool {
-	return s.Display == DisplayListItem || s.Display == DisplayInlineListItem || s.InlineBlockItem && s.Display == DisplayInlineBlock
+	return s.Display == DisplayListItem || s.Display == DisplayInlineListItem || s.InlineBlockItem && (s.Display == DisplayInlineBlock || s.Display == DisplayFlowRoot)
 }

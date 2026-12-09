@@ -74,7 +74,7 @@ func (q *painter) ellipsisCut(f *Fragment) (ellCut, bool) {
 		return ellCut{}, false
 	}
 	cs := sc.Box.Style
-	if cs.Paint.TextOverflow == "" || cs.Direction == DirectionRTL && cs.WritingMode.Vertical() {
+	if cs.Paint.TextOverflow == "" {
 		return ellCut{}, false
 	}
 	if c, ok := q.ell[line]; ok {
@@ -144,14 +144,20 @@ func (q *painter) lineEllipsis(line, cont *Fragment, cs *Style) map[*Fragment]el
 		}
 		return l.left, l.f.W
 	}
-	if cs.Direction == DirectionRTL && !vertical {
+	if cs.Direction == DirectionRTL && !(vertical && bottomUp) {
+		// A right-to-left line ends at the left, or at the top of a vertical
+		// one; its leaves are measured from that edge.
 		var text []ellLeaf
 		for _, l := range leaves {
 			if !l.atom {
-				text = append(text, ellLeaf{l.f, l.left})
+				if vertical {
+					text = append(text, ellLeaf{l.f, l.top})
+				} else {
+					text = append(text, ellLeaf{l.f, l.left})
+				}
 			}
 		}
-		return q.rtlEllipsis(line, cont, cs, text)
+		return q.rtlEllipsis(line, cont, cs, text, vertical)
 	}
 	end := 0.0
 	for _, l := range leaves {
@@ -348,7 +354,7 @@ type ellLeaf struct {
 // out past the left edge of the container: the string goes at that edge and
 // the characters it covers are hidden, the first character of the line (at
 // the right) being clipped rather than ellipsed (CSS Overflow 4 section 3.3).
-func (q *painter) rtlEllipsis(line, cont *Fragment, cs *Style, leaves []ellLeaf) map[*Fragment]ellCut {
+func (q *painter) rtlEllipsis(line, cont *Fragment, cs *Style, leaves []ellLeaf, vertical bool) map[*Fragment]ellCut {
 	slices.SortStableFunc(leaves, func(a, b ellLeaf) int {
 		switch {
 		case a.left < b.left:
@@ -359,6 +365,9 @@ func (q *painter) rtlEllipsis(line, cont *Fragment, cs *Style, leaves []ellLeaf)
 		return 0
 	})
 	leftEdge := cont.padL - line.X
+	if vertical {
+		leftEdge = cont.padT - line.Y
+	}
 	begin := math.Inf(1)
 	for _, l := range leaves {
 		begin = math.Min(begin, l.left)
@@ -380,7 +389,11 @@ func (q *painter) rtlEllipsis(line, cont *Fragment, cs *Style, leaves []ellLeaf)
 		default:
 			skip := math.Max(budget-l.left, 0)
 			if i == len(leaves)-1 {
-				skip = math.Min(skip, math.Max(l.f.W-lastCluster(l.f), 0))
+				along := l.f.W
+				if vertical {
+					along = l.f.H
+				}
+				skip = math.Min(skip, math.Max(along-lastCluster(l.f), 0))
 			}
 			cuts[l.f] = ellCut{rtl: true, skip: skip, room: math.Inf(1), ell: ell}
 			done = true
