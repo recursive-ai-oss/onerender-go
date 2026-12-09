@@ -704,6 +704,8 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 		ga     *gridAbs
 	}
 	var deferred []deferredPos
+	var splits []splitPt // inline boxes the blocks laid out so far split
+	splitUsed := false
 	var unplaced []int // deferred boxes whose static position waits for this box's top edge
 
 	childDir := st.Direction
@@ -1129,7 +1131,17 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 			candidateBy := cursor + strut.sum()
 			cin.adjFloats = adjFl
 			nfl0 := len(cbfc.floats)
+			cin.split = splits
 			out := c.layoutBlock(ch, cin)
+			for _, n := range ch.around {
+				seen := false
+				for _, sp := range splits {
+					seen = seen || sp.node == n
+				}
+				if !seen && len(splits) < 64 {
+					splits = append(splits, splitPt{n, out.x, out.topY})
+				}
+			}
 			if d := c.ell; d != nil && d.leaf == ch {
 				d.reached = true
 			}
@@ -1629,7 +1641,17 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 				// be placed now.
 				r, ok := inlineCBs[d.cb]
 				if !ok {
-					r, ok = inlineCBRect(boxFrag, d.cb)
+					var first *Rect
+					if d.cb.Continuation {
+						for _, sp := range in.split {
+							if sp.node == d.cb.Node {
+								first = &Rect{sp.x - originX, sp.y - originY, 0, 0}
+								splitUsed = true
+								break
+							}
+						}
+					}
+					r, ok = inlineCBRect(boxFrag, d.cb, first)
 					if ok {
 						inlineCBs[d.cb] = r
 					}
@@ -1763,6 +1785,12 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 	if b.cache == nil {
 		b.cache = new(layoutCache)
 	}
+	defer func() {
+		if splitUsed && b.cache != nil {
+			// The containing block reaches out of this box to blocks before it.
+			b.cache.valid = false
+		}
+	}()
 	*b.cache = layoutCache{valid: true, key: key, frag: boxFrag, dx: bx - in.cbX, dTop: topY - in.y, dBot: by + bh - in.y, endStrut: endStrut, through: through, cleared: cleared, endKind: out.endKind, dEnd: out.endY - in.y, hFree: !hDef, hSpec: hDef && st.AspectRatio == 0, pctDep: c.indef != indefBefore, hUse: c.hUse != hUseBefore, zeroPct: c.zeroPct != zeroBefore, softPct: c.softPct != softBefore, pending: escaped}
 	if !bfcRoot {
 		if floatsBefore == 0 && len(in.bfc.floats) > 0 {
@@ -2487,7 +2515,10 @@ func (c *layoutCtx) layoutReplacedBlock(b *Box, in flowIn) blockOut {
 // fragment holding its lines: from the padding-box top-left corner of its
 // first fragment to the bottom-right corner of its last (CSS 2.2 section
 // 10.1, item 4, for a left-to-right inline box; mirrored for right-to-left).
-func inlineCBRect(holder *Fragment, box *Box) (Rect, bool) {
+//
+// An inline box split around a block has a first piece before the block
+// that may hold no line; firstAt, when set, is where that piece starts.
+func inlineCBRect(holder *Fragment, box *Box, firstAt *Rect) (Rect, bool) {
 	type fr struct {
 		f      *Fragment
 		ox, oy float64
@@ -2520,6 +2551,9 @@ func inlineCBRect(holder *Fragment, box *Box) (Rect, bool) {
 	}
 	if first == nil {
 		return Rect{}, false
+	}
+	if firstAt != nil {
+		first = firstAt
 	}
 	st := box.Style
 	_ = firstF

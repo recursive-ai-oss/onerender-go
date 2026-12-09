@@ -59,7 +59,7 @@ func inlineCBFor(holder *Fragment, box *Box, cbFrag *Fragment) (Rect, bool) {
 		// A multi-column container is the holder of the boxes its strips left
 		// waiting, and the pieces of the inline box are in its columns.
 		if f.Kind == FragBox && (f != holder || len(f.Children) > 0 && f.Children[0].Kind == FragColumn) {
-			if r, ok := inlineCBRect(f, box); ok {
+			if r, ok := inlineCBRect(f, box, nil); ok {
 				ox, oy := fragOffsetWithin(f, cbFrag)
 				return Rect{r.X + ox, r.Y + oy, r.W, r.H}, true
 			}
