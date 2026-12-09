@@ -498,6 +498,13 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 				v := h.Px
 				if cb.Style.BoxSizing != BoxSizingBorder {
 					v += f.H - f.contH
+					if f.scr != nil && f.scr.bars.h && cb.Style.VerticalAlign.Kind == VerticalAlignTop {
+						// A cell aligned to the top keeps a horizontal bar inside
+						// the content height the style asks for, as any scroll
+						// container does; the other alignments add the bar to
+						// it (observed in browsers).
+						v -= barThickness(cb.Style, c.p.opts.Scrollbars)
+					}
 				}
 				cl.h = math.Max(cl.h, v)
 			}

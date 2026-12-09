@@ -43,3 +43,12 @@ func TestPercentHeightScrollerInAutoCell(t *testing.T) {
 		t.Fatalf("scroller is %v tall, want 100", r.H)
 	}
 }
+
+// A top-aligned table cell with a horizontal scrollbar is as tall as its
+// height says: the bar sits inside the content height.
+func TestTopAlignedCellKeepsBarInsideHeight(t *testing.T) {
+	p := newTestPage(t, `<body style="margin:0"><div style="display:table-cell;height:100px;overflow-x:auto;vertical-align:top" id=c><div style="width:300px;height:50px"></div></div></body>`, 100, 300)
+	if r := rectOf(t, p, "c"); r.H != 100 {
+		t.Fatalf("cell is %v tall, want 100", r.H)
+	}
+}
