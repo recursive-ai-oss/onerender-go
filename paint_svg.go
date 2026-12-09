@@ -183,6 +183,7 @@ func (q *painter) paintSVG(f *Fragment, op *paintOp) {
 		return
 	}
 	q.l.SetNode(f.Node)
+	markup = q.withExternalClipDefs(markup)
 	rect := g.cb
 	if z := st.effZoom(); z != 1 && !strings.Contains(asciiLower(markup[:min(len(markup), 1024)]), "viewbox=") {
 		// Under zoom the drawing's user units are zoomed too (CSS Viewport
@@ -382,7 +383,7 @@ type svgClip struct {
 // children, in the user space of box's origin, or in fractions of box with
 // clipPathUnits="objectBoundingBox". ok is false when the element is missing
 // or holds no usable shape.
-func (q *painter) svgClipPath(id string, box Rect) (svgClip, bool) {
+func (q *painter) svgClipPath(id string, box Rect, zoom float64) (svgClip, bool) {
 	t := q.p.tree
 	var cp NodeID = NoNode
 	for i := range t.nodes {
@@ -402,6 +403,19 @@ func (q *painter) svgClipPath(id string, box Rect) (svgClip, bool) {
 	if v, ok := t.Attr(cp, "clipPathUnits"); ok && v == "objectBoundingBox" {
 		bbox = true
 	}
+	// The transform of a clipPath is in the user units of the clipped element,
+	// so zoom, which scales those units, scales its translation (CSS Masking 1
+	// section 5.3 with CSS Viewport zoom).
+	var xf affine
+	hasXf := false
+	if v, ok := t.Attr(cp, "transform"); ok {
+		if m, ok := parseTransform(v, 0, 0); ok {
+			if zoom > 0 {
+				m[4], m[5] = m[4]*zoom, m[5]*zoom
+			}
+			xf, hasXf = m, true
+		}
+	}
 	var pb PathBuilder
 	rule := FillNonZero
 	shapes := 0
@@ -409,7 +423,7 @@ func (q *painter) svgClipPath(id string, box Rect) (svgClip, bool) {
 		if t.Kind(c) != NodeElement {
 			continue
 		}
-		d := svgShapePath(t, c)
+		d := svgShapePathIn(t, c, q.vpW, q.vpH)
 		if d == "" {
 			continue
 		}
@@ -421,6 +435,9 @@ func (q *painter) svgClipPath(id string, box Rect) (svgClip, bool) {
 			op = op.Scale(box.W, box.H)
 		}
 		op = op.Translate(box.X, box.Y)
+		if hasXf {
+			op = op.Transform(oneimage.Matrix3x2(xf))
+		}
 		if !parseSVGPath(op.SVG(), 0, 0, &pb) {
 			continue
 		}
@@ -437,10 +454,28 @@ func (q *painter) svgClipPath(id string, box Rect) (svgClip, bool) {
 
 // svgShapePath returns path data for a basic shape element, "" for anything
 // else (including zero-sized shapes, which have no area to clip to).
-func svgShapePath(t *Tree, n NodeID) string {
+func svgShapePath(t *Tree, n NodeID) string { return svgShapePathIn(t, n, 0, 0) }
+
+// svgShapePathIn is svgShapePath with the size of the viewport that
+// percentages of a shape's geometry resolve against (SVG 2 section 4.2); zero
+// leaves a percentage unreadable, as it is where no viewport is known.
+func svgShapePathIn(t *Tree, n NodeID, vw, vh float64) string {
 	num := func(name string) float64 {
 		v, _ := t.Attr(n, name)
 		v = trimSpace(v)
+		if k := len(v); k > 1 && v[k-1] == '%' && vw > 0 && vh > 0 {
+			p, err := strconv.ParseFloat(v[:k-1], 64)
+			if err != nil {
+				return 0
+			}
+			switch name {
+			case "x", "width", "cx", "rx":
+				return p / 100 * vw
+			case "y", "height", "cy", "ry":
+				return p / 100 * vh
+			}
+			return p / 100 * math.Sqrt((vw*vw+vh*vh)/2)
+		}
 		// A length in px is the same number of user units (SVG 2 section 4.2).
 		if len(v) > 2 && asciiLower(v[len(v)-2:]) == "px" {
 			v = v[:len(v)-2]
@@ -791,21 +826,122 @@ func (q *painter) paintMaskRef(node NodeID, id string, org, clipR Rect, clipRad 
 	if !ok {
 		return
 	}
+	// SVG 2 section 14.4: the mask's own region bounds what it paints, and it
+	// can lie outside the box (a box-shadow or other overflow is masked too), so
+	// the drawing is not cut to the mask-clip box. The canvas grows to the
+	// region, within a bound.
+	canvas := org
+	if v, ok := t.Attr(mk, "maskUnits"); ok && trimSpace(v) == "userSpaceOnUse" {
+		const bound = 4096.0
+		canvas = intersectRect(svgMaskRegion(t, mk, org), Rect{org.X - bound, org.Y - bound, org.W + 2*bound, org.H + 2*bound})
+	}
+	if !(canvas.W > 0 && canvas.H > 0) {
+		return
+	}
 	var b strings.Builder
 	b.WriteString(`<svg xmlns="http://www.w3.org/2000/svg" width="`)
-	b.WriteString(strconv.FormatFloat(org.W, 'f', -1, 64))
+	b.WriteString(strconv.FormatFloat(canvas.W, 'f', -1, 64))
 	b.WriteString(`" height="`)
-	b.WriteString(strconv.FormatFloat(org.H, 'f', -1, 64))
+	b.WriteString(strconv.FormatFloat(canvas.H, 'f', -1, 64))
+	b.WriteString(`" viewBox="`)
+	b.WriteString(strconv.FormatFloat(canvas.X-org.X, 'f', -1, 64) + " " + strconv.FormatFloat(canvas.Y-org.Y, 'f', -1, 64) + " " + strconv.FormatFloat(canvas.W, 'f', -1, 64) + " " + strconv.FormatFloat(canvas.H, 'f', -1, 64))
 	b.WriteString(`"><defs>`)
 	b.WriteString(body)
-	b.WriteString(`</defs><rect width="100%" height="100%" fill="#fff" mask="url(#`)
+	b.WriteString(`</defs><rect x="` + strconv.FormatFloat(canvas.X-org.X, 'f', -1, 64) + `" y="` + strconv.FormatFloat(canvas.Y-org.Y, 'f', -1, 64) + `" width="` + strconv.FormatFloat(canvas.W, 'f', -1, 64) + `" height="` + strconv.FormatFloat(canvas.H, 'f', -1, 64) + `" fill="#fff" mask="url(#`)
 	svgEscape(&b, id, true)
 	b.WriteString(`)"/></svg>`)
 	l := q.l
-	pushed := !clipRad.IsZero() && l.PushClipRoundedRect(q.uid(node, partClip, 100+idx), clipR, clipRad) == nil
-	clipped := !pushed && l.PushClipRect(q.uid(node, partClip, 100+idx), clipR) == nil
-	l.DrawSVG(q.uid(node, partLayer, idx), org, Color{}, b.String())
-	if pushed || clipped {
-		l.PopClip()
+	l.DrawSVG(q.uid(node, partLayer, idx), canvas, Color{}, b.String())
+}
+
+// svgMaskRegion is the rectangle a mask element covers for a box at org: its
+// x, y, width and height in user units with maskUnits="userSpaceOnUse", else
+// fractions of the box (initial -10%, -10%, 120%, 120%); unreadable values
+// take those initial ones.
+func svgMaskRegion(t *Tree, mk NodeID, org Rect) Rect {
+	user := false
+	if v, ok := t.Attr(mk, "maskUnits"); ok && trimSpace(v) == "userSpaceOnUse" {
+		user = true
 	}
+	read := func(name string, def, basis float64) float64 {
+		v, ok := t.Attr(mk, name)
+		if !ok {
+			return def
+		}
+		v = trimSpace(v)
+		if k := len(v); k > 1 && v[k-1] == '%' {
+			f, err := strconv.ParseFloat(v[:k-1], 64)
+			if err != nil {
+				return def
+			}
+			return f / 100 * basis
+		}
+		if len(v) > 2 && asciiLower(v[len(v)-2:]) == "px" {
+			v = v[:len(v)-2]
+		}
+		f, err := strconv.ParseFloat(v, 64)
+		if err != nil {
+			return def
+		}
+		if user {
+			return f
+		}
+		return f * basis
+	}
+	x, y := read("x", -0.1*org.W, org.W), read("y", -0.1*org.H, org.H)
+	w, h := read("width", 1.2*org.W, org.W), read("height", 1.2*org.H, org.H)
+	return Rect{org.X + x, org.Y + y, w, h}
+}
+
+// withExternalClipDefs adds to the markup of an inline svg the clipPath and
+// mask elements its url() references name but that live elsewhere in the
+// document, such as in a hidden svg of definitions (SVG 2 section 14.3: a
+// reference may name an element of the same document).
+func (q *painter) withExternalClipDefs(markup string) string {
+	var add strings.Builder
+	seen := map[string]bool{}
+	for from, n := 0, 0; n < 32; n++ {
+		i := strings.Index(markup[from:], "url(#")
+		if i < 0 {
+			break
+		}
+		i += from + len("url(#")
+		from = i
+		j := strings.IndexAny(markup[i:], ")\"'")
+		if j <= 0 {
+			continue
+		}
+		id := markup[i : i+j]
+		if seen[id] {
+			continue
+		}
+		seen[id] = true
+		if strings.Contains(markup, ` id="`+id+`"`) {
+			continue
+		}
+		t := q.p.tree
+		for k := range t.nodes {
+			nd := &t.nodes[k]
+			if nd.removed || nd.kind != NodeElement || nd.tag != "clippath" && nd.tag != "mask" {
+				continue
+			}
+			if v, ok := t.Attr(NodeID(k), "id"); !ok || v != id {
+				continue
+			}
+			if def, ok := svgMarkupStyled(t, NodeID(k), q.p.svgCascade, q.p.svgClipDefs); ok && add.Len()+len(def) < maxSVGMarkup {
+				// The definition is a fragment of the svg being drawn, so it
+				// takes the namespace of the markup it joins.
+				add.WriteString(strings.Replace(def, ` xmlns="http://www.w3.org/2000/svg"`, "", 1))
+			}
+			break
+		}
+	}
+	if add.Len() == 0 {
+		return markup
+	}
+	end := strings.IndexByte(markup, '>')
+	if end < 0 || markup[end-1] == '/' {
+		return markup
+	}
+	return markup[:end+1] + "<defs>" + add.String() + "</defs>" + markup[end+1:]
 }

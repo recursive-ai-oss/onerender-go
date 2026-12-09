@@ -656,6 +656,9 @@ func (q *painter) paintCtx(f *Fragment, ox, oy float64, sc *scopeNode, pl *plane
 		push(ItemPushMask, maskOpen)
 	}
 	if ps.Clip != nil {
+		// With a z-index the clip property sits in the box's own context, after
+		// its filter (CSS Masking 1 section 5.2); without one it is a scope of
+		// the box's content instead (see cssClipScope).
 		if ok := q.pushClipShape(f, st, x, y); ok {
 			push(ItemPushClipPath, true)
 		}
@@ -1250,6 +1253,11 @@ func (q *painter) buildContext(f *Fragment, ox, oy float64, sc *scopeNode, dst *
 		outs = ls.out
 	}
 	frameTag := q.tagScope(f, sc)
+	if !real {
+		if cs := q.cssClipScope(frameTag, f, x, y); cs != nil {
+			frameTag = cs
+		}
+	}
 	if f.Box != nil && f.Kind == FragBox {
 		*dst = append(*dst, paintOp{kind: opBox, f: f, x: x, y: y, sc: frameTag})
 	}
@@ -1470,6 +1478,9 @@ func (q *painter) addEnt(c *Fragment, px, py float64, sc *scopeNode, ls *scLists
 		p3.kids = append(p3.kids, kid3D{c, px, py, sc})
 		return
 	}
+	if st.Position == PositionFixed {
+		sc = q.fixedClipScopes(c, sc)
+	}
 	e := scEnt{f: c, ox: px, oy: py, z: st.ZIndex, order: q.order, sc: sc, pseudo: !isSC}
 	if !st.ZIndexSet || !isSC {
 		e.z = 0
@@ -1487,6 +1498,38 @@ func (q *painter) addEnt(c *Fragment, px, py float64, sc *scopeNode, ls *scLists
 	default:
 		ls.zero = append(ls.zero, e)
 	}
+}
+
+// fixedClipScopes adds to sc the clip property of the ancestors of a fixed
+// box. The fragment of a fixed box hangs from the root, so the scopes its
+// ancestors opened do not reach it, yet clip also cuts the descendants whose
+// containing block lies outside the clipped element (CSS Masking 1 section
+// 5.2, observed behaviour).
+func (q *painter) fixedClipScopes(c *Fragment, sc *scopeNode) *scopeNode {
+	var anc [8]*Box
+	n := 0
+	for a, k := c.Box.Parent, 0; a != nil && k < 256; a, k = a.Parent, k+1 {
+		if a.Style != nil && a.Style.Paint.Clip != nil && !clipPathStacks(a.Style.ClipPath) && n < len(anc) {
+			anc[n] = a
+			n++
+		}
+	}
+	for i := n - 1; i >= 0; i-- {
+		a := anc[i]
+		idx := q.p.fragIndex()
+		if int(a.Node) < 0 || int(a.Node) >= len(idx) {
+			continue
+		}
+		for _, fr := range idx[a.Node] {
+			if !fr.text && fr.f != nil && fr.f.Box == a {
+				if cs := q.cssClipScope(sc, fr.f, fr.r.X-q.sx, fr.r.Y-q.sy); cs != nil {
+					sc = cs
+				}
+				break
+			}
+		}
+	}
+	return sc
 }
 
 // pseudoOps builds the ops of a box that paints atomically as if it made a

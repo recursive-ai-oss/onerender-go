@@ -682,6 +682,11 @@ func (q *painter) paintLayer(node NodeID, st *Style, g *boxGeom, ly *BgLayer, id
 		if q.hasCanvasRoot {
 			orgR, _ = q.areaRect(&q.canvasRoot, ly.Origin)
 		}
+	} else if ly.NoClip {
+		// CSS Masking 1 section 7.4: no-clip paints the layer without cutting it
+		// to a box, so tiles reach out as far as the canvas does.
+		w, h := q.canvasExtent()
+		clipR, clipRad = Rect{-q.sx, -q.sy, w, h}, Radii{}
 	} else if ly.Clip == AreaBorder {
 		clipR, clipRad = q.bleedAvoid(st, g, clipR, clipRad)
 	}
