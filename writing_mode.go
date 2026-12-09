@@ -384,6 +384,7 @@ func (c *layoutCtx) remeasureScrollIn(f *Fragment, old *scrollData, cb float64, 
 		room.r, room.l = room.l, 0
 	}
 	f.scr = makeScrollDataDir(&c.p.fpool, f, &e, room, bars, st.OverflowX, st.OverflowY, scrollsLeftward(st))
+	c.p.noteSnapper(f.Node)
 }
 
 // mapBarRoom returns the room and the bars of a scroll container laid out in
@@ -657,6 +658,13 @@ func (c *layoutCtx) layoutIsland(b *Box, in flowIn) blockOut {
 		if ml < 0 {
 			ml = 0
 		}
+	case !e.mlAuto && !e.mrAuto && !in.shrink && !in.hasFixedW && !c.frame.Vertical() && in.dir == DirectionRTL:
+		// Over-constrained in a right-to-left container: the start-side
+		// margin is the one that gives way, so the box lies against the right
+		// edge (CSS 2.2 section 10.3.3). A container that fixed the box's size
+		// (a flex item) places it itself, and in a vertical frame the boxes
+		// of other modes are placed by their container's own axes.
+		ml = in.cbW - bw - e.mr
 	}
 	by := in.y + in.strut.add(e.mt).sum()
 	bx := in.cbX + ml
@@ -728,6 +736,13 @@ func scrollsLeftward(st *Style) bool {
 		return st.WritingMode.blocksLeftward()
 	}
 	return st.Direction == DirectionRTL
+}
+
+// scrollsUpward reports whether the lines of a vertical scroll container run
+// from the bottom edge: right-to-left text in the vertical modes, and
+// sideways-lr unless its direction is reversed.
+func scrollsUpward(st *Style) bool {
+	return st.WritingMode.Vertical() && (st.Direction == DirectionRTL) != (st.WritingMode == WritingModeSidewaysLr)
 }
 
 // layoutVerticalRoot lays the root element out in the logical frame of its

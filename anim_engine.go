@@ -204,8 +204,8 @@ func (p *Page) animStyle(id NodeID, n onehtml.Node, cs *onehtml.ComputedStyle, s
 
 // animPseudoStyle is animStyle for the generated ::before or ::after box pid
 // of the element owner (DOM node n): CSS Transitions 1 section 2 applies
-// transitions to pseudo-elements as to elements. Keyframe animations on
-// pseudo-elements are not run.
+// transitions and CSS Animations 1 section 3 keyframe animations to
+// pseudo-elements as to elements.
 func (p *Page) animPseudoStyle(pid NodeID, name string, n onehtml.Node, cs *onehtml.ComputedStyle, st, oldSt *Style) {
 	e := p.anim
 	var an *animNode
@@ -301,9 +301,7 @@ func (e *animEngine) restyle(an *animNode, id NodeID, n onehtml.Node, cs *onehtm
 		an.stale = true
 		return
 	}
-	if an.pseudo == "" {
-		e.reconcileAnims(an, id, n, cs, base, ctx, now)
-	}
+	e.reconcileAnims(an, id, n, cs, base, ctx, now)
 	e.reconcileTransitions(an, id, cs, base, ctx, now, beforeOf)
 	an.comp = nil
 	an.stale = true
@@ -361,7 +359,21 @@ func (e *animEngine) reconcileAnims(an *animNode, id NodeID, n onehtml.Node, cs 
 	p := e.p
 	var rks []*onehtml.ResolvedKeyframes
 	if cs.Get("animation-name") != "none" {
-		rks = p.styles.ResolveAnimations(n)
+		if an.pseudo == "" {
+			rks = p.styles.ResolveAnimations(n)
+		} else {
+			// The cascade resolves the animation list of elements; a
+			// generated box looks its names up in the scope of its owner.
+			for _, nm := range csList(cs, "animation-name") {
+				var rk *onehtml.ResolvedKeyframes
+				if nm != "none" {
+					if r, ok := p.styles.ResolveKeyframes(n, nm); ok {
+						rk = r
+					}
+				}
+				rks = append(rks, rk)
+			}
+		}
 	}
 	durs, delays := csList(cs, "animation-duration"), csList(cs, "animation-delay-start")
 	iters, dirs := csList(cs, "animation-iteration-count"), csList(cs, "animation-direction")

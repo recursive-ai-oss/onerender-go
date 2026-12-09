@@ -269,6 +269,12 @@ func collectOverflow(f *Fragment, wantM bool) (in, oof, inM rectSet) {
 						} else {
 							y1 = math.Max(y1, y+ch.H+math.Max(me.mb, 0))
 						}
+						if f.Box != nil && scrollsUpward(f.Box.Style) {
+							// Content that overflows past the block-start edge
+							// brings its start margin along, as the end margin
+							// does below.
+							y0 = math.Min(y0, y-math.Max(me.mt, 0))
+						}
 						if rtl {
 							x0 = math.Min(x0, x-math.Max(me.ml, 0))
 						} else {
@@ -408,10 +414,12 @@ func makeScrollDataDir(pl *fragPool, f *Fragment, e *edgeSet, room barRoom, bars
 	// The end padding follows in-flow content (CSS Overflow 3 section 2.2).
 	right, left := sd.cx+sd.cw, sd.cx
 	bottom := sd.cy + sd.ch
+	top := sd.cy
 	if inM.ok {
 		right = math.Max(right, inM.x1+e.pr)
 		left = math.Min(left, inM.x0-e.pl)
 		bottom = math.Max(bottom, inM.y1+e.pb)
+		top = math.Min(top, inM.y0-e.pt)
 	}
 	if in.ok {
 		bottom = math.Max(bottom, in.y1)
@@ -434,6 +442,7 @@ func makeScrollDataDir(pl *fragPool, f *Fragment, e *edgeSet, room barRoom, bars
 		right = math.Max(right, oof.x1)
 		left = math.Min(left, oof.x0)
 		bottom = math.Max(bottom, oof.y1)
+		top = math.Min(top, oof.y0)
 	}
 	if lanesLTR && right > sd.cx+sd.cw+scrollEps {
 		// A grid lanes container whose tracks or lanes are filled against the
@@ -449,8 +458,16 @@ func makeScrollDataDir(pl *fragPool, f *Fragment, e *edgeSet, room barRoom, bars
 		sd.sw = right - sd.cx
 		sd.hiX = math.Max(0, sd.sw-sd.cw)
 	}
-	sd.sh = bottom - sd.cy
-	sd.hiY = math.Max(0, sd.sh-sd.ch)
+	if f.Box != nil && scrollsUpward(f.Box.Style) {
+		// Lines that run from the bottom edge start there, so the content
+		// overflows upward and the scroll origin is the bottom (CSS Overflow 3
+		// section 2.2; CSS Writing Modes 4 section 7.4).
+		sd.sh = sd.cy + sd.ch - top
+		sd.loY = -math.Max(0, sd.sh-sd.ch)
+	} else {
+		sd.sh = bottom - sd.cy
+		sd.hiY = math.Max(0, sd.sh-sd.ch)
+	}
 	if !sd.canX {
 		sd.loX, sd.hiX = 0, 0
 	}

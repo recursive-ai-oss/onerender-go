@@ -12,17 +12,24 @@ type snapType struct {
 	mandatory bool
 }
 
-func parseSnapType(v string) snapType {
+func parseSnapType(v string, st *Style) snapType {
 	var t snapType
+	vert := st != nil && st.WritingMode.Vertical()
 	f := strings.Fields(asciiLower(v))
 	if len(f) == 0 {
 		return t
 	}
 	switch f[0] {
-	case "x", "inline":
+	case "x":
 		t.x = true
-	case "y", "block":
+	case "y":
 		t.y = true
+	case "inline":
+		// block and inline follow the container's writing mode (CSS Scroll
+		// Snap 1 section 3.1).
+		t.x, t.y = !vert, vert
+	case "block":
+		t.x, t.y = vert, !vert
 	case "both":
 		t.x, t.y = true, true
 	}
@@ -33,7 +40,7 @@ func parseSnapType(v string) snapType {
 // snapAlign is the scroll-snap-align of an element on each axis.
 type snapAlign struct{ x, y string }
 
-func parseSnapAlign(v string) snapAlign {
+func parseSnapAlign(v string, st *Style) snapAlign {
 	f := strings.Fields(asciiLower(v))
 	ok := func(s string) string {
 		switch s {
@@ -47,7 +54,11 @@ func parseSnapAlign(v string) snapAlign {
 		a := ok(f[0])
 		return snapAlign{x: a, y: a}
 	case 2:
-		// block axis first, then inline (horizontal writing: y then x)
+		// block axis first, then inline: y then x in horizontal writing, x
+		// then y in vertical writing.
+		if st != nil && st.WritingMode.Vertical() {
+			return snapAlign{x: ok(f[0]), y: ok(f[1])}
+		}
 		return snapAlign{y: ok(f[0]), x: ok(f[1])}
 	}
 	return snapAlign{}
@@ -57,9 +68,15 @@ func parseSnapAlign(v string) snapAlign {
 // viewport takes the root element's value, or the body's when the root has
 // none, as it does overflow (CSS Scroll Snap 1 section 3).
 func (p *Page) snapTypeOf(id NodeID) snapType {
+	var st *Style
+	if id == p.tree.root && p.rootBox != nil {
+		st = p.rootBox.Style
+	} else if f := p.boxFragment(id); f != nil && f.Box != nil {
+		st = f.Box.Style
+	}
 	read := func(n NodeID) snapType {
 		v, _ := p.computedValue(n, "", "scroll-snap-type")
-		return parseSnapType(v)
+		return parseSnapType(v, st)
 	}
 	t := read(id)
 	if id == p.tree.root && !t.x && !t.y {
@@ -88,6 +105,18 @@ func (p *Page) snapPositions(id NodeID, f *Fragment, t snapType) (xs, ys []float
 		port = Rect{cr.X + sd.cx, cr.Y + sd.cy, sd.cw, sd.ch}
 	}
 	pt, pr, pb, pl := p.scrollEdges(id, "scroll-padding", port.W)
+	// start and end follow the container's writing mode: in right-to-left
+	// text or a right-to-left block flow the start edge is the right one
+	// (CSS Scroll Snap 1 section 5.1).
+	var cst *Style
+	if f.Box != nil {
+		cst = f.Box.Style
+	}
+	if id == p.tree.root && p.rootBox != nil {
+		cst = p.rootBox.Style
+	}
+	startRight := cst != nil && scrollsLeftward(cst)
+	startBottom := cst != nil && scrollsUpward(cst)
 	ox, oy := p.scrollOf(id, sd)
 	tree := p.tree
 	stack := []NodeID{}
@@ -107,12 +136,16 @@ func (p *Page) snapPositions(id NodeID, f *Fragment, t snapType) (xs, ys []float
 			continue
 		}
 		if v, _ := p.computedValue(n, "", "scroll-snap-align"); v != "" && v != "none" {
-			al := parseSnapAlign(v)
+			al := parseSnapAlign(v, cst)
 			if r, ok := p.BoundingClientRect(n); ok {
 				mt, mr, mb, ml := p.scrollEdges(n, "scroll-margin", 0)
 				if t.x && al.x != "" {
 					l, rt := r.X-ml, r.X+r.W+mr
-					switch al.x {
+					ax := al.x
+					if startRight {
+						ax = flipSnapSide(ax)
+					}
+					switch ax {
 					case "start":
 						xs = append(xs, ox+l-(port.X+pl))
 					case "end":
@@ -123,7 +156,11 @@ func (p *Page) snapPositions(id NodeID, f *Fragment, t snapType) (xs, ys []float
 				}
 				if t.y && al.y != "" {
 					tp, bt := r.Y-mt, r.Y+r.H+mb
-					switch al.y {
+					ay := al.y
+					if startBottom {
+						ay = flipSnapSide(ay)
+					}
+					switch ay {
 					case "start":
 						ys = append(ys, oy+tp-(port.Y+pt))
 					case "end":
@@ -153,6 +190,17 @@ func (p *Page) snapPositions(id NodeID, f *Fragment, t snapType) (xs, ys []float
 		ys[i] = sd.clampY(ys[i])
 	}
 	return
+}
+
+// flipSnapSide swaps start and end for an axis that runs from the far edge.
+func flipSnapSide(a string) string {
+	switch a {
+	case "start":
+		return "end"
+	case "end":
+		return "start"
+	}
+	return a
 }
 
 // snapPick chooses the snap position a scroll ends on. A directional scroll
@@ -208,5 +256,35 @@ func (p *Page) snapAfterScroll(id NodeID, dx, dy float64, directional bool) {
 	}
 	if nx != cx || ny != cy {
 		p.scrollToRaw(id, nx, ny)
+	}
+}
+
+// noteSnapper records a scroll container laid out in this pass when it has a
+// scroll-snap-type, so that resnap can settle it once layout is complete.
+func (p *Page) noteSnapper(id NodeID) {
+	if id == NoNode || !p.tree.valid(id) {
+		return
+	}
+	// Reading the cascade's own value allocates nothing, which keeps layout
+	// of unchanged-size edits free of allocation.
+	if di := p.tree.nodes[id].domIndex; di >= 0 && int(di) < len(p.csOf) && p.csOf[di] != nil {
+		if v := p.csOf[di].Get("scroll-snap-type"); v == "" || v == "none" {
+			return
+		}
+	} else if v, _ := p.computedValue(id, "", "scroll-snap-type"); v == "" || v == "none" {
+		return
+	}
+	p.snapDue = append(p.snapDue, id)
+}
+
+// resnap settles every scroll container laid out in the pass on a snap
+// position, as after any layout change that may have moved its snap areas
+// (CSS Scroll Snap 1 section 6.2, re-snapping; the initial layout is the
+// first such change).
+func (p *Page) resnap() {
+	due := p.snapDue
+	p.snapDue = p.snapDue[:0]
+	for _, id := range due {
+		p.snapAfterScroll(id, 0, 0, false)
 	}
 }

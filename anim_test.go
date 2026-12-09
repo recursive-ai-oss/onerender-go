@@ -358,3 +358,15 @@ func TestUnregisteredCustomPropertyIsDiscrete(t *testing.T) {
 		}
 	}
 }
+
+// Keyframe animations run on generated boxes. The delay list is shorter than
+// the name list, so it repeats: both animations start 50s in, and the one
+// that has keyframes is halfway through its 100s.
+func TestKeyframeAnimationRunsOnPseudoElement(t *testing.T) {
+	src := `<style>#a::after{content:"";display:block;width:10px;height:10px;background:red;animation:nothing 50s linear infinite,bg 100s step-end infinite;animation-play-state:paused;animation-delay:inherit}@keyframes bg{50%{background:green}}</style><div id=a style="animation-delay:-50s"></div>`
+	p := newTestPage(t, src, 100, 100)
+	p.SetTime(0)
+	if v, ok := p.ResolvedValue(byID(t, p, "a"), "::after", "background-color"); !ok || v != "rgb(0, 128, 0)" {
+		t.Fatalf("background of ::after = %q, want rgb(0, 128, 0)", v)
+	}
+}

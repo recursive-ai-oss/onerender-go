@@ -101,6 +101,11 @@ func (c *layoutCtx) placeOutsideMarker(item *Box, f *Fragment, contentX, content
 	if f == nil {
 		return nil
 	}
+	// An outside marker does not scroll with its item, and the item may hide
+	// it when it clips its overflow (CSS Lists 3 section 3.1); browsers do.
+	if st := item.Style; st.OverflowX != OverflowVisible || st.OverflowY != OverflowVisible || st.Contain&ContainPaint != 0 {
+		return nil
+	}
 	if item.Style.Direction == DirectionRTL {
 		f.absX = contentX + contentW - indent
 	} else {
