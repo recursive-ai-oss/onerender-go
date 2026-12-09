@@ -219,6 +219,9 @@ func eqStyle(a, b *Style) bool {
 	if a.LineClamp != b.LineClamp || a.LineClampAuto != b.LineClampAuto || a.Continue != b.Continue || a.Clamp != b.Clamp {
 		return false
 	}
+	if a.BlockStep != b.BlockStep {
+		return false
+	}
 	if a.LineClampEllipsis != b.LineClampEllipsis {
 		return false
 	}

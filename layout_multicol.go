@@ -472,7 +472,23 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 				// (CSS Multi-column 1 section 6.1).
 				in.y, in.strut = adjBot, adjStrut
 			}
+			before := c.pendLens()
 			out := c.layoutBlock(r.spanner, in)
+			if period > 0 && in.y > fragEps {
+				// With rows of a set height a spanner that does not fit in what
+				// is left of the row its content ended in moves to the start of
+				// the next row (CSS Multi-column 2 section 4).
+				slot := math.Floor(in.y/period+1e-9) * period
+				if in.y-slot > fragEps && out.botY > slot+st.ColumnHeight+fragEps || in.y >= slot+st.ColumnHeight-fragEps {
+					for i, n := range before {
+						if i < len(c.pend) && len(c.pend[i]) > n {
+							c.pend[i] = c.pend[i][:n]
+						}
+					}
+					in.y = slot + period
+					out = c.layoutBlock(r.spanner, in)
+				}
+			}
 			spannerSeen = true
 			adjacent, adjBot, adjStrut = true, out.botY, out.endStrut
 			out.frag.absX, out.frag.absY = out.x, out.topY
@@ -628,13 +644,27 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 		var rowGap, lastH float64
 		breakRows := false
 		wrapRows := false
-		if final && st.ColumnHeightSet {
+		// rowsFixed: this strip lays out in rows of the set column height. The
+		// last strip always does; one before a spanner does when the rows wrap
+		// (CSS Multi-column 2 section 4).
+		rowsFixed := final || period > 0
+		if rowsFixed && st.ColumnHeightSet {
 			// column-height gives every row its height, wherever the
 			// container's own height ends (CSS Multi-column 2 section 3).
 			h = st.ColumnHeight
 		}
-		if !(final && st.ColumnHeightSet && (st.ColumnWrap == ColumnWrapWrap || st.ColumnWrap == ColumnWrapAuto)) {
+		if !(rowsFixed && st.ColumnHeightSet && (st.ColumnWrap == ColumnWrapWrap || st.ColumnWrap == ColumnWrapAuto)) {
 			firstH = 0
+		}
+		if period > 0 && (st.ColumnFill != ColumnFillAuto || !final) && firstH == 0 && !st.WritingMode.Vertical() {
+			// A strip that fits one row balances its columns inside the row;
+			// the row keeps its height only as the place the next row, or a
+			// spanner that does not fit below the content, starts from.
+			if one := fr.Slice(func(int) float64 { return st.ColumnHeight }, g.n+1); len(one) <= g.n {
+				if hb := fr.Balance(g.n, st.ColumnHeight); hb >= 1 && hb < h-fragEps {
+					h = hb
+				}
+			}
 		}
 		colHeight := func(k int) float64 {
 			if firstH > 0 && k < g.n {
@@ -662,7 +692,7 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 		}
 		perRow := len(cuts) // columns on one row; one row unless the page makes more
 		rowH := []float64{colHeight(0)}
-		if final && (st.ColumnWrap == ColumnWrapWrap || st.ColumnWrap == ColumnWrapAuto && st.ColumnHeightSet) {
+		if rowsFixed && (final && (st.ColumnWrap == ColumnWrapWrap || st.ColumnWrap == ColumnWrapAuto && st.ColumnHeightSet) || period > 0) {
 			// Rows of g.n columns, a row gap apart (CSS Multi-column 2
 			// section 4).
 			if rg := st.Flex.RowGap; rg.Kind != LengthAuto {
@@ -678,11 +708,13 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 			if len(cuts) > g.n {
 				wrapRows = true
 				perRow = g.n
-				if st.ColumnFill != ColumnFillAuto && !st.ColumnHeightSet && !math.IsInf(h, 1) && len(cuts) < maxColumns {
+				if (st.ColumnFill != ColumnFillAuto || !final) && !math.IsInf(h, 1) && len(cuts) < maxColumns {
 					// The last row balances its columns like a container of
 					// its own (CSS Multi-column 2 section 4).
 					k := (len(cuts) - 1) / perRow * perRow
-					if k > 0 {
+					if k > 0 && !(st.ColumnHeightSet && cuts[k-1].Forced) {
+						// A row that a forced break starts keeps the column it
+						// starts; only a row the content ran into balances.
 						if lh := fr.balanceFrom(cuts[k].Start, perRow, h, false); lh < h-fragEps {
 							if rest := fr.sliceFrom(cuts[k].Start, func(int) float64 { return lh }, perRow+1); len(rest) <= perRow {
 								lastH = lh
@@ -928,6 +960,12 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 		}
 		res.any = true
 		y = rowTop[len(rowTop)-1] + rowH[len(rowH)-1]
+		if final && period > 0 && (firstH == 0 || len(rowH) > 1) {
+			// The last row of the container keeps the set column height as
+			// empty space after its balanced content (CSS Multi-column 2
+			// section 4).
+			y = math.Max(y, rowTop[len(rowTop)-1]+st.ColumnHeight)
+		}
 	}
 	res.height = y
 	return res
@@ -1135,7 +1173,10 @@ func (c *layoutCtx) pageRows(fr *Fragmenter, n int, top, balanced float64, cols 
 // without rows and cols their number; ok is false when they fit the first
 // room as one row.
 func (c *layoutCtx) fragRows(fr *Fragmenter, n int, room, rest, total float64, fillAuto bool, balanced float64, cols int, mayPush bool) (cuts []Cut, heights []float64, ok bool) {
-	if cols <= n && balanced <= room+fragEps {
+	if cols <= n && balanced <= room+fragEps && !(fillAuto && math.IsInf(total, 1) && fr.length > room+fragEps) {
+		// Filled in order, content of a container with no height of its own
+		// that is longer than the room runs into the next column even when
+		// balancing would have fitted it in the first row.
 		return nil, nil, false
 	}
 	start, consumed := 0.0, 0.0
@@ -1158,6 +1199,35 @@ func (c *layoutCtx) fragRows(fr *Fragmenter, n int, room, rest, total float64, f
 		rh := math.Min(room, total-consumed)
 		last := total-consumed <= room+fragEps
 		all := fr.sliceFrom(start, func(int) float64 { return rh }, n+1)
+		// A column that would start with content that cannot break and sticks
+		// out of the row, but fits the rows that follow, leaves the rest of the
+		// row empty and starts the next one (CSS Fragmentation 3 section 4.4).
+		if mayPush && rest > rh+fragEps {
+			moved := false
+			for j := 1; j < n && j < len(all); j++ {
+				// The piece that cannot break runs through every cut whose end
+				// broke it against its break rules.
+				k := j
+				for k+1 < len(all) && (all[k].Overflow || all[k].Level >= BreakLevelAvoid) {
+					k++
+				}
+				if k > j && !all[j-1].Forced && all[k].End-all[j].Start <= rest+fragEps {
+					cuts = append(cuts, all[:j]...)
+					for k := j; k < n; k++ {
+						cuts = append(cuts, Cut{Start: all[j].Start, End: all[j].Start})
+					}
+					heights = append(heights, rh)
+					start = all[j].Start
+					consumed += rh
+					room = rest
+					moved = true
+					break
+				}
+			}
+			if moved {
+				continue
+			}
+		}
 		if len(all) <= n || last && len(heights) > 0 {
 			var h float64
 			switch {
@@ -1166,6 +1236,17 @@ func (c *layoutCtx) fragRows(fr *Fragmenter, n int, room, rest, total float64, f
 			case fillAuto:
 				for _, ct := range all[:min(len(all), n)] {
 					h = math.Max(h, ct.End-ct.Start)
+				}
+				// A column that ended where its room did, not where the content
+				// ran out, is as tall as the room.
+				if len(all) > 1 {
+					full := true
+					for _, ct := range all[:len(all)-1] {
+						full = full && !ct.Forced
+					}
+					if full {
+						h = rh
+					}
 				}
 			default:
 				h = fr.balanceFrom(start, n, rh, true)
