@@ -84,7 +84,10 @@ type PageBox struct {
 	// page's coordinates: the area a background propagated to the canvas
 	// positions against, so that it runs on from page to page (CSS Paged
 	// Media 3 section 3.3; CSS Backgrounds 3 section 2.11.2).
-	canvasBox    Rect
+	canvasBox Rect
+	// inserted marks a page a forced break made to reach the right side; a
+	// page that merely has nothing to paint still shows the canvas.
+	inserted     bool
 	hasCanvasBox bool
 }
 
@@ -112,6 +115,10 @@ type MarginBox struct {
 	Background Color
 	// Content is the laid-out content of the box, relative to Rect's origin.
 	Content *Fragment
+
+	// z is the box's z-index, auto counting as 0: boxes below zero paint
+	// under the page's content, the others over it.
+	z int
 }
 
 // PagedDocument is a document laid out as pages.
@@ -277,7 +284,7 @@ func (pg *paginator) context(i int, name string, blank bool) *PageBox {
 	n := i + 1
 	facts := pageFacts{name: name, index: i, first: i == 0, blank: blank, right: pg.rightPage(n), recto: n%2 == 1, rtl: pg.rtl}
 	set := pg.rules.match(facts)
-	pb := &PageBox{Index: i, Name: name, Blank: blank, Right: facts.right, style: set}
+	pb := &PageBox{Index: i, Name: name, Blank: blank, inserted: blank, Right: facts.right, style: set}
 	def := [2]float64{pg.opts.Width, pg.opts.Height}
 	decls := pageViewportDecls(pg.physicalDecls(set.decls), def)
 	size := def

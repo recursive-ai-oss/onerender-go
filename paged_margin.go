@@ -286,19 +286,37 @@ func distribute(total float64, s [3]boxSpec) [3]float64 {
 		switch {
 		case s[1].fixed:
 			b = s[1].fixedV
-		case a.gen && a.fixed || c.gen && c.fixed:
+		case a.gen && a.fixed && val(a) >= val(c) || c.gen && c.fixed && val(c) >= val(a):
+			// A fixed side that is the larger reserves its size on both sides.
 			b = math.Max(0, total-2*m)
 		default:
-			// The two sides count as one imaginary box twice the larger of
-			// them, which keeps the centre box centred.
+			// Each side counts as an imaginary box twice its own size, which
+			// keeps the centre box centred; the wider of the two outcomes
+			// decides how much the centre box keeps. A fixed side counts with
+			// its fixed size.
+			ac := 0.0
+			for _, x := range [2]boxSpec{a, c} {
+				if !x.gen {
+					continue
+				}
+				lo, hi := x.minC, x.maxC
+				if x.fixed {
+					lo, hi = x.fixedV, x.fixedV
+				}
+				_, w := flexAuto(total, [2]float64{s[1].minC, s[1].maxC}, [2]float64{2 * lo, 2 * hi})
+				ac = math.Max(ac, w)
+			}
+			b = total - ac
 			mn, mx := 0.0, 0.0
-			if a.gen {
-				mn, mx = a.minC, a.maxC
+			for _, x := range [2]boxSpec{a, c} {
+				mn, mx = math.Max(mn, x.minC), math.Max(mx, x.maxC)
 			}
-			if c.gen {
-				mn, mx = math.Max(mn, c.minC), math.Max(mx, c.maxC)
+			if a.gen && c.gen && mx == 0 && s[1].maxC == 0 {
+				// Three boxes that all need no room share it equally (observed
+				// browser behaviour: the spec's factors of 1 would give the centre
+				// box half).
+				b = total / 3
 			}
-			b, _ = flexAuto(total, [2]float64{s[1].minC, s[1].maxC}, [2]float64{2 * mn, 2 * mx})
 		}
 		out[1] = b
 		side := math.Max(0, (total-b)/2)
@@ -484,7 +502,22 @@ func (pg *paginator) buildMarginBoxes(pb *PageBox, ev *pageEval) {
 			continue
 		}
 		c := corners[i]
+		if kw := mi.sizeKeyword("width"); kw != "" {
+			// A corner's content width: the text's own width, held to the
+			// corner for fit-content (CSS Sizing 3 section 5.1).
+			w := nat[n].rect.W
+			switch kw {
+			case "min-content":
+				w = pg.layoutBox(n, mi.decls, mi.text, -2, -1, mi.valign).rect.W
+			case "fit-content":
+				w = math.Min(w, math.Max(c.W, pg.layoutBox(n, mi.decls, mi.text, -2, -1, mi.valign).rect.W))
+			}
+			mi.contentW, mi.hasContentW = w, true
+		}
 		x, w := mi.fixedDim(nat[n], 3, c.W, c.H, i%2 == 0)
+		if mi.sizeKeyword("height") != "" {
+			mi.contentH, mi.hasContentH = pg.layoutBox(n, mi.decls, mi.text, w, -1, mi.valign).rect.H, true
+		}
 		y, h := mi.fixedDim(nat[n], 0, c.W, c.H, i < 2)
 		pg.placeBox(pb, mi, Rect{c.X + x, c.Y + y, w, h})
 	}
@@ -520,6 +553,14 @@ func (pg *paginator) buildMarginBoxes(pb *PageBox, ev *pageEval) {
 			}
 			mi := info[n]
 			bw := math.Max(0, ws[k]-ml[k][0]-ml[k][1])
+			if v, ok := lastDecl(mi.decls, "height"); ok {
+				// A content height is the height the text takes at the box's
+				// width (CSS Sizing 3 section 5.1).
+				switch asciiLower(trimSpace(v)) {
+				case "max-content", "fit-content", "min-content":
+					mi.contentH, mi.hasContentH = pg.layoutBox(n, mi.decls, mi.text, bw, -1, mi.valign).rect.H, true
+				}
+			}
 			y, bh := mi.fixedDim(nat[n], 0, aw, ch, si == 0)
 			pg.placeBox(pb, mi, Rect{xs[k] + ml[k][0], y0 + y, bw, bh})
 		}
@@ -592,6 +633,11 @@ func (pg *paginator) placeBox(pb *PageBox, mi *mbInfo, r Rect) {
 			mb.Background = c
 		}
 	}
+	if v, ok := lastDecl(decls, "z-index"); ok {
+		if n, err := strconv.Atoi(trimSpace(v)); err == nil {
+			mb.z = max(min(n, 1<<20), -1<<20)
+		}
+	}
 	if v, ok := lastDecl(decls, "background"); ok {
 		for _, tok := range splitTokens(v) {
 			if c, ok := authorColor(tok); ok && c.A > 0 {
@@ -621,6 +667,26 @@ type mbInfo struct {
 	text   string
 	valign string
 	fs     float64 // the box's font size in px, for em lengths
+	// contentH is the used border-box height of a box whose height is a
+	// content keyword, once its width is known.
+	contentH    float64
+	hasContentH bool
+	contentW    float64
+	hasContentW bool
+}
+
+// sizeKeyword reports which content keyword a width or height declaration
+// holds: "max-content", "min-content", "fit-content", or "".
+func (mi *mbInfo) sizeKeyword(name string) string {
+	v, ok := lastDecl(mi.decls, name)
+	if !ok {
+		return ""
+	}
+	switch v = asciiLower(trimSpace(v)); v {
+	case "max-content", "min-content", "fit-content":
+		return v
+	}
+	return ""
 }
 
 // mbLen is a margin: auto, or a length in px.
@@ -675,6 +741,12 @@ func (mi *mbInfo) margins(cbW, cbH float64) [4]mbLen {
 // false for auto. Percentages resolve against basis; sizes are content
 // sizes unless box-sizing says otherwise.
 func (mi *mbInfo) declSize(nat mbDoc, name string, basis float64) (float64, bool) {
+	if name == "height" && mi.hasContentH {
+		return mi.contentH, true
+	}
+	if name == "width" && mi.hasContentW {
+		return mi.contentW, true
+	}
 	v, ok := declLength(mi.decls, name, basis, mi.fs)
 	if !ok {
 		return 0, false
