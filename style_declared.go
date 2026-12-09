@@ -305,6 +305,13 @@ func splitDeclarations(s string) []declaration {
 // basis, grid tracks, background sizes), and a word-spacing percentage.
 func fixDeclared(st *Style, cs *onehtml.ComputedStyle, parent *Style, styles *onehtml.Styles, n onehtml.Node, fonts *fontSet, exch bool, dpr, vw, vh float64, dropDep bool, dropped []droppedRule) {
 	fixOriginalDisplay(st, cs)
+	if parent != nil && st.Display == DisplayInline && st.Position == PositionStatic && st.Float == FloatNone && !sameAxes(parent.WritingMode, st.WritingMode) && inlineCanBeAtomic(n.Name()) {
+		// An inline box of the other writing-mode axis cannot share its
+		// parent's lines, so it is laid out as an atomic inline in its own
+		// flow, as an inline-block (observed in browsers; CSS Writing Modes
+		// 4 section 7.3 describes only block containers).
+		st.Display = DisplayInlineBlock
+	}
 	rootSt, rootSize := st, st.FontSize
 	if parent != nil && fonts != nil && fonts.root != nil {
 		rootSt, rootSize = fonts.root, fonts.root.FontSize/fonts.root.effZoom()
@@ -775,4 +782,15 @@ func cssWideKeyword(v string) bool {
 // shorthand.
 func needsDeclaredText(s string) bool {
 	return hasExChUnit(s) || indexOf(s, "calc(") >= 0 && indexOf(s, "background") >= 0
+}
+
+// inlineCanBeAtomic reports whether an inline element of another writing-mode
+// axis than its parent becomes an atomic inline: elements with a box of their
+// own already (replaced content and controls) and line breaks keep theirs.
+func inlineCanBeAtomic(tag string) bool {
+	switch tag {
+	case "br", "wbr", "img", "svg", "input", "button", "select", "textarea", "video", "audio", "canvas", "iframe", "embed", "object", "meter", "progress":
+		return false
+	}
+	return true
 }
