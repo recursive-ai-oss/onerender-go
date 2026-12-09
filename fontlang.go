@@ -50,3 +50,27 @@ func shapeLanguage(st *Style) string {
 	}
 	return st.Lang
 }
+
+// formLanguages are the primary language subtags whose Latin, Cyrillic or
+// Vietnamese text fonts shape through their own OpenType language system
+// (Turkish dotted and dotless i, Romanian comma accents, Dutch ij, Bulgarian
+// and Serbian Cyrillic forms); the others use the font's default system, which
+// is also what an unlabelled text gets.
+var formLanguages = map[string]bool{
+	"tr": true, "az": true, "crh": true, "tt": true, "ba": true, "kk": true, "ro": true, "mo": true,
+	"nl": true, "ca": true, "bg": true, "sr": true, "mk": true, "vi": true,
+}
+
+// langSelectsForms reports whether the language tag names a language in
+// formLanguages (CSS Fonts 4 section 6.14: the element's language chooses the
+// OpenType language system).
+func langSelectsForms(tag string) bool {
+	n := 0
+	for n < len(tag) && tag[n] != '-' && tag[n] != '_' {
+		n++
+	}
+	if n < 2 || n > 3 {
+		return false
+	}
+	return formLanguages[asciiLower(tag[:n])]
+}

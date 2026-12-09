@@ -937,5 +937,25 @@ func fontFeatureList(get func(string) string) []FontFeature {
 			add("ruby", 1)
 		}
 	}
+	// Letter-spacing turns the optional ligatures off, over font-variant and
+	// the @font-face descriptor but under font-feature-settings (CSS Text 3
+	// section 8.2; CSS Fonts 4 section 6.12 gives the order).
+	if nonZeroSpacing(get("letter-spacing")) {
+		add("liga", 0)
+		add("clig", 0)
+		add("dlig", 0)
+		add("hlig", 0)
+	}
 	return append(out, parseFeatureSettings(get("font-feature-settings"))...)
+}
+
+// nonZeroSpacing reports whether a letter-spacing value is anything but
+// normal or a zero length.
+func nonZeroSpacing(v string) bool {
+	for i := 0; i < len(v); i++ {
+		if v[i] >= '1' && v[i] <= '9' {
+			return true
+		}
+	}
+	return false
 }
