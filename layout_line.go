@@ -171,29 +171,38 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		// is aligned. At a soft wrap they hang unconditionally; before a
 		// forced break or at the end of the block they hang only for the
 		// part that does not fit (CSS Text 3 section 4.1.3).
-		hang := 0.0
 		// uncond is the part of hang that hangs whether or not it fits: an
-		// ideographic space does, and so do preserved spaces right before one
-		// (a conditionally hanging sequence is one that nothing unconditional
-		// follows). An ideographic space before a conditional sequence hangs
-		// only as far as that sequence does.
-		uncond, condSeen, unHang := 0.0, false, false
+		// ideographic space hangs when everything after it on the line hangs,
+		// and so do preserved spaces right before one. The preserved spaces
+		// that end the line hang only for the part that does not fit, and
+		// ideographic spaces before them hang only if all of those do (CSS Text
+		// 3 section 4.1.3).
+		capped := forced || end >= len(pa.atoms)
+		overflow := math.Max(used-math.Max(r-l-indent, 0), 0)
+		uncond, cond, unHang := 0.0, 0.0, false
 		for k := len(A) - 1; k >= 0; k-- {
 			at := &A[k]
 			if at.kind == aText && at.hang > 0 && !at.allSpace {
-				if at.hangIdeo && at.hang+at.trail >= at.w-1e-6 {
-					hang += w[k]
-					if !condSeen {
+				if at.hangIdeo {
+					if capped && cond > overflow+1e-6 {
+						break
+					}
+					whole := at.hang+at.trail >= at.w-1e-6
+					if whole {
 						uncond += w[k]
-						unHang = true
+					} else {
+						uncond += at.hang
+					}
+					unHang = unHang || cond == 0
+					if !whole {
+						break
 					}
 					continue
 				}
-				hang += at.hang
-				if unHang {
+				if !capped || unHang {
 					uncond += at.hang
 				} else {
-					condSeen = true
+					cond += at.hang
 				}
 				if at.hang < w[k]-1e-6 {
 					break
@@ -204,8 +213,9 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 				break
 			}
 		}
-		if forced || end >= len(pa.atoms) {
-			hang = uncond + min(hang-uncond, max(used-uncond-math.Max(r-l-indent, 0), 0))
+		hang := uncond + cond
+		if capped {
+			hang = uncond + math.Min(cond, overflow)
 		}
 		used -= hang
 		hangOut = hang
