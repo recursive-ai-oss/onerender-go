@@ -1143,6 +1143,7 @@ func (g *gridRun) placeItem(it *gItem) {
 // baseline, leaving room for the widest end extent). Observed in browsers.
 func (g *gridRun) alignInlineBaselines() {
 	g.settleIslandBaselines()
+	g.settleJoinedBaselines()
 	g.alignLanesIslandBaselines()
 	if g.rtl || g.st.WritingMode.Vertical() {
 		return
@@ -1198,7 +1199,7 @@ func (g *gridRun) alignInlineBaselines() {
 // inlineBaselineItem reports the column that groups an item for inline-axis
 // baseline alignment of the given kind, and its margins, when it takes part.
 func (g *gridRun) inlineBaselineItem(it *gItem, kind AlignKind, last bool, n int) (int, edgeSet, bool) {
-	if it.frag == nil || it.st.WritingMode.Vertical() || g.itemAlign(it, gCol).Kind != kind {
+	if it.frag == nil || it.cjoin || it.st.WritingMode.Vertical() || g.itemAlign(it, gCol).Kind != kind {
 		return 0, edgeSet{}, false
 	}
 	k := it.pos[gCol]

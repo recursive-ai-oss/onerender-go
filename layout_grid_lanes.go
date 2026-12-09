@@ -884,6 +884,17 @@ func (g *gridRun) lanesBaselines(out *gridOut) {
 	if bf == nil {
 		return
 	}
+	// An item with no line of text has only a synthesized baseline; the
+	// container takes the baseline of the first item in document order that
+	// has one of its own (observed behaviour).
+	if !bf.frag.hasBase {
+		for _, it := range g.items {
+			if it.frag != nil && it.frag.hasBase {
+				bf = it
+				break
+			}
+		}
+	}
 	bl = lastBaselineItem(last)
 	if a == gCol {
 		bl = g.lastLaneBaselineItem(n, bl)
