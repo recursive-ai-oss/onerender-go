@@ -61,6 +61,9 @@ type node struct {
 	// scrollmarker.go). grpAfter is set on a group that follows its scroll
 	// container.
 	psg, psm NodeID
+	// psb are the ::scroll-button() boxes in the order block-start,
+	// inline-start, inline-end, block-end; they follow the element.
+	psb [4]NodeID
 	grpAfter bool
 	// gen holds what the generated-content pass last made for a pseudo node.
 	gen genState

@@ -150,3 +150,17 @@ func TestWrapBeforeNoWrapDirectionOverride(t *testing.T) {
 		t.Errorf("runs at %v, want the second on a line of its own", boxes)
 	}
 }
+
+// A grapheme cluster is hidden whole for the ellipsis, not just its last
+// glyphs (CSS Overflow 4 section 3.3). Thai SARA AM shapes to two glyphs
+// that belong to the consonant before it.
+func TestEllipsisGraphemeStart(t *testing.T) {
+	text := "a\u0e01\u0e33b"
+	// glyphs: a, consonant, nikhahit, sara aa, b
+	clusters := []int{0, 1, 4, 4, 7}
+	for _, c := range []struct{ n, want int }{{1, 1}, {2, 1}, {3, 1}, {4, 4}} {
+		if got := graphemeStart(text, clusters, 0, c.n); got != c.want {
+			t.Errorf("graphemeStart(%d) = %d, want %d", c.n, got, c.want)
+		}
+	}
+}

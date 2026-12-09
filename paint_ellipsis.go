@@ -408,3 +408,29 @@ func lastCluster(f *Fragment) float64 {
 	}
 	return 0
 }
+
+// graphemeStart returns the glyph index, not below lo, from which the glyphs
+// up to n belong to the extended grapheme cluster that glyph n continues, so
+// that they are hidden together with it. clusters are byte offsets into text,
+// one per glyph. It is n when glyph n starts a character.
+func graphemeStart(text string, clusters []int, lo, n int) int {
+	var breaks []int
+	for b := range onefont.GraphemeBreaks(text) {
+		breaks = append(breaks, b)
+	}
+	starts := func(m int) bool {
+		if m <= 0 || clusters[m-1] == clusters[m] {
+			return m <= 0
+		}
+		c := clusters[m]
+		if c == 0 {
+			return true
+		}
+		_, ok := slices.BinarySearch(breaks, c)
+		return ok
+	}
+	for n > lo && !starts(n) {
+		n--
+	}
+	return n
+}

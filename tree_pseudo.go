@@ -21,9 +21,23 @@ const (
 	// PseudoScrollMarker is ::scroll-marker of an element, a child of the
 	// scroll marker group of the nearest scroll container above it.
 	PseudoScrollMarker
+	// PseudoScrollButtonBlockStart, PseudoScrollButtonInlineStart,
+	// PseudoScrollButtonInlineEnd and PseudoScrollButtonBlockEnd are the four
+	// ::scroll-button() boxes of an element, in that order, laid out as
+	// siblings after it (CSS Overflow 5 section 3.2).
+	PseudoScrollButtonBlockStart
+	PseudoScrollButtonInlineStart
+	PseudoScrollButtonInlineEnd
+	PseudoScrollButtonBlockEnd
 )
 
-var pseudoTags = [...]string{"", "::before", "::after", "::marker", "::scroll-marker-group", "::scroll-marker"}
+// isScrollButton reports whether p is one of the ::scroll-button() kinds.
+func (p Pseudo) isScrollButton() bool {
+	return p >= PseudoScrollButtonBlockStart && p <= PseudoScrollButtonBlockEnd
+}
+
+var pseudoTags = [...]string{"", "::before", "::after", "::marker", "::scroll-marker-group", "::scroll-marker",
+	"::scroll-button(block-start)", "::scroll-button(inline-start)", "::scroll-button(inline-end)", "::scroll-button(block-end)"}
 
 // SetPseudo gives an element a generated pseudo-element with the given
 // style, or removes it when style is nil. The pseudo-element's boxes come
@@ -62,7 +76,8 @@ func (t *Tree) SetPseudo(owner NodeID, which Pseudo, style *Style) {
 	// alloc may have grown the node slice, so the slot is looked up again.
 	*t.pseudoSlot(owner, which) = id
 	switch which {
-	case PseudoScrollMarkerGroup, PseudoScrollMarker:
+	case PseudoScrollMarkerGroup, PseudoScrollMarker,
+		PseudoScrollButtonBlockStart, PseudoScrollButtonInlineStart, PseudoScrollButtonInlineEnd, PseudoScrollButtonBlockEnd:
 		// Placed by the page, which knows the container and its parent.
 	case PseudoMarker:
 		t.InsertBefore(owner, id, t.nodes[owner].first)
@@ -88,6 +103,8 @@ func (t *Tree) pseudoSlot(owner NodeID, which Pseudo) *NodeID {
 		return &n.psg
 	case PseudoScrollMarker:
 		return &n.psm
+	case PseudoScrollButtonBlockStart, PseudoScrollButtonInlineStart, PseudoScrollButtonInlineEnd, PseudoScrollButtonBlockEnd:
+		return &n.psb[which-PseudoScrollButtonBlockStart]
 	}
 	return &n.pm
 }
@@ -131,13 +148,22 @@ func (t *Tree) wantWithPseudos(owner NodeID, kids []NodeID) []NodeID {
 		if t.nodes[k].kind == NodeElement && t.nodes[k].psg != NoNode && t.valid(t.nodes[k].psg) {
 			g = t.nodes[k].psg
 		}
-		switch {
-		case g == NoNode:
-			out = append(out, k)
-		case t.nodes[k].grpAfter:
-			out = append(out, k, g)
-		default:
-			out = append(out, g, k)
+		if g != NoNode && !t.nodes[k].grpAfter {
+			out = append(out, g)
+		}
+		out = append(out, k)
+		if t.nodes[k].kind == NodeElement {
+			// Scroll buttons follow their element (observed behaviour; the
+			// specification words it as preceding, which a flex container
+			// with a negative margin on the first button contradicts).
+			for _, b := range t.nodes[k].psb {
+				if b != NoNode && t.valid(b) {
+					out = append(out, b)
+				}
+			}
+		}
+		if g != NoNode && t.nodes[k].grpAfter {
+			out = append(out, g)
 		}
 	}
 	if n.pa != NoNode && t.valid(n.pa) {
