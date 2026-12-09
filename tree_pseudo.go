@@ -48,8 +48,11 @@ func (t *Tree) SetPseudo(owner NodeID, which Pseudo, style *Style) {
 	if !t.valid(owner) || t.nodes[owner].kind != NodeElement || which == PseudoNone || int(which) >= len(pseudoTags) {
 		return
 	}
-	if t.nodes[owner].pseudo != PseudoNone {
-		return // pseudo-elements have none of their own
+	if op := t.nodes[owner].pseudo; op != PseudoNone && !(which == PseudoMarker && (op == PseudoBefore || op == PseudoAfter)) {
+		// Pseudo-elements have none of their own, except that ::before and
+		// ::after can be list items with a ::marker (CSS Pseudo-Elements 4
+		// section 4.1).
+		return
 	}
 	slot := t.pseudoSlot(owner, which)
 	cur := *slot
