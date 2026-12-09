@@ -924,7 +924,21 @@ func (c *layoutCtx) shapeSpanRaw(out []*piece, chain *fontChain, ps []byte, x, y
 			zeroMarkAdvances(p, ps, chain.anyCovers)
 		}
 		uprightAdvances(p, ps, st, k)
-		c.spacePiece(p, ps, st)
+		var split []bool
+		if m != nil && st.LetterSpacing != 0 {
+			// Text changed in case (a small-capital sharp s becomes two letters)
+			// has one source cluster but several characters, each of which takes
+			// the spacing (CSS Text 3 section 8.2: after every typographic character unit).
+			for i := 1; i < n; i++ {
+				if gl[i].Cluster != gl[i-1].Cluster && p.cl[i] == p.cl[i-1] {
+					if split == nil {
+						split = make([]bool, n)
+					}
+					split[i] = true
+				}
+			}
+		}
+		c.spacePiece(p, ps, st, split)
 		buildCuts(p)
 		out = append(out, p)
 	}
@@ -1052,7 +1066,7 @@ func (c *layoutCtx) shapeChain(chain *fontChain, font int, ch *onefont.FallbackC
 	// in one run, which moves generated content (quotation marks) against
 	// literal text.
 	lang := ts.lang
-	if lang != "" && !ts.langForced && !hasIdeographs(text) {
+	if lang != "" && !ts.langForced && !hasIdeographs(text) && !langSelectsForms(lang) {
 		lang = ""
 	}
 	var key shapeKey
@@ -1147,7 +1161,7 @@ func growI32(s []int32, n int) []int32 {
 }
 
 // spacePiece adds letter-spacing and word-spacing (CSS Text 3 section 8).
-func (c *layoutCtx) spacePiece(p *piece, ps []byte, st *Style) {
+func (c *layoutCtx) spacePiece(p *piece, ps []byte, st *Style, split []bool) {
 	if st.LetterSpacing == 0 && st.WordSpacing == 0 {
 		return
 	}
@@ -1155,7 +1169,7 @@ func (c *layoutCtx) spacePiece(p *piece, ps []byte, st *Style) {
 	n := len(p.adv)
 	for i := range p.adv {
 		cl := p.cl[i]
-		first := !seen[cl]
+		first := !seen[cl] || split != nil && split[i]
 		seen[cl] = true
 		if st.LetterSpacing != 0 && first {
 			// Cursive letters keep their connections, so they take no
@@ -1170,7 +1184,7 @@ func (c *layoutCtx) spacePiece(p *piece, ps []byte, st *Style) {
 				// on the last glyph of the cluster, after the glyphs that
 				// position over the base.
 				at := i
-				for at+1 < n && p.cl[at+1] == cl {
+				for at+1 < n && p.cl[at+1] == cl && !(split != nil && split[at+1]) {
 					at++
 				}
 				// The next character in reading order starts the next cluster
@@ -1363,6 +1377,12 @@ func fontFeaturesIn(st *Style, primary *FontFace, fs *fontSet) []onefont.Feature
 		set("vert", 1)
 		set("vrt2", 1)
 	}
+	// The descriptor of the @font-face rule gives the face's defaults; the
+	// style's own settings replace them tag by tag (CSS Fonts 4 section
+	// 4.7), and so do letter-spacing and font-variant-ligatures.
+	for _, f := range defaults {
+		set(f.Tag, f.Value)
+	}
 	if st.FontNoKerning {
 		set("kern", 0)
 	}
@@ -1370,11 +1390,9 @@ func fontFeaturesIn(st *Style, primary *FontFace, fs *fontSet) []onefont.Feature
 		set("liga", 0)
 		set("clig", 0)
 	}
-	// The descriptor of the @font-face rule gives the face's defaults; the
-	// style's own settings replace them tag by tag (CSS Fonts 4 section
-	// 4.7).
-	for _, f := range defaults {
-		set(f.Tag, f.Value)
+	if st.LetterSpacing != 0 {
+		set("dlig", 0)
+		set("hlig", 0)
 	}
 	if st.FontAlternates != "" && primary != nil {
 		for _, f := range fs.alternateFeatures(st.FontAlternates, primary.Family) {
@@ -1419,7 +1437,8 @@ func (c *layoutCtx) shapingStyle(a, b *Style) bool {
 	// override, or a regional ideographic language (see shapeChain). Other
 	// language changes (a generated quotation mark beside literal text) must
 	// not break kerning and fallback across the boundary.
-	if a.FontLangOverride != b.FontLangOverride || (a.FontLangOverride == "" && cjkRegion(a.Lang) != cjkRegion(b.Lang)) {
+	if a.FontLangOverride != b.FontLangOverride || (a.FontLangOverride == "" && (cjkRegion(a.Lang) != cjkRegion(b.Lang) || langSelectsForms(a.Lang) != langSelectsForms(b.Lang) ||
+		langSelectsForms(a.Lang) && asciiLower(a.Lang) != asciiLower(b.Lang))) {
 		return false
 	}
 	if a.FontSize != b.FontSize || a.LetterSpacing != b.LetterSpacing || a.WordSpacing != b.WordSpacing ||

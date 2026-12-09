@@ -118,9 +118,19 @@ func capsSmall(ps []byte, o int, caps FontCaps) bool {
 	case CapsAllSmall:
 		return true
 	case CapsUnicase:
-		return unicode.ToUpper(r) != r || unicode.IsDigit(r)
+		return hasCapitalForm(r) || unicode.IsDigit(r)
 	}
-	return unicode.ToUpper(r) != r
+	return hasCapitalForm(r)
+}
+
+// hasCapitalForm reports whether r is a lowercase letter that has a capital,
+// which may be several letters (the sharp s becomes SS).
+func hasCapitalForm(r rune) bool {
+	if unicode.ToUpper(r) != r {
+		return true
+	}
+	_, ok := specialUpper[r]
+	return ok
 }
 
 // capsFeatureTags are the OpenType feature tags font-variant-caps turns on;
