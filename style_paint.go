@@ -224,6 +224,9 @@ type DecorationSpec struct {
 	FromFont bool
 	Offset   float64 // text-underline-offset in px, NaN for auto
 	Under    bool    // text-underline-position: under
+	// UnderSide is the side of vertical text the underline is set on by
+	// text-underline-position: 0 for auto, 1 for left, 2 for right.
+	UnderSide int8
 	// SkipInk is text-decoration-skip-ink; the zero value, auto, leaves gaps
 	// where glyph ink crosses an underline or overline.
 	SkipInk SkipInk
@@ -1839,6 +1842,12 @@ func parsePaintStyle(st *Style, get func(string) string, getPx func(string) stri
 			}
 		}
 		d.Under = hasWord(get("text-underline-position"), "under")
+		switch up := get("text-underline-position"); {
+		case hasWord(up, "left"):
+			d.UnderSide = 1
+		case hasWord(up, "right"):
+			d.UnderSide = 2
+		}
 		d.SkipInk = parseSkipInk(get("text-decoration-skip-ink"))
 		parseDecoInset(d, getPx("text-decoration-inset"))
 	}
@@ -2133,6 +2142,13 @@ func decoLength(s string, basis float64) (float64, bool) {
 	return 0, false
 }
 
+// decoWithInset returns d with text-decoration-inset read from v.
+func decoWithInset(d DecorationSpec, v string) DecorationSpec {
+	d.InsetAuto, d.InsetStart, d.InsetEnd, d.InsetStartPct, d.InsetEndPct = false, 0, 0, 0, 0
+	parseDecoInset(&d, v)
+	return d
+}
+
 // parseDecoInset reads text-decoration-inset: one or two lengths or
 // percentages (the second defaults to the first), or auto. A value it cannot
 // read leaves the initial zero.
@@ -2155,6 +2171,11 @@ func parseDecoInset(d *DecorationSpec, v string) {
 			pct[i] = f
 		} else if f, ok := parsePx(t); ok {
 			px[i] = f
+		} else if l, ok := ParseLength(t); ok && l.IsLengthPercentage() {
+			// A calc() or math function is linear in the percentage basis, so
+			// its value at 0 and at 100 give the px and percentage parts.
+			px[i] = l.Resolve(0)
+			pct[i] = l.Resolve(100) - px[i]
 		} else {
 			return
 		}

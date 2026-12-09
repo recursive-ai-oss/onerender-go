@@ -75,7 +75,7 @@ func (r *renderer) svgFor(h onerender.ImageHandle) *svgEntry {
 	r.svgs[h] = e
 	if ss, ok := r.opt.pixelSource().(SVGSource); ok {
 		if data, ok := ss.ImageSVG(h); ok {
-			if d, err := svg.Parse(stripPlainDoctype(data)); err == nil {
+			if d, err := svg.Parse(stripPlainDoctype(data), r.svgFontOptions(string(data))...); err == nil {
 				e.doc = d
 				e.nw, e.nh = d.Size()
 				e.ok = e.nw > 0 && e.nh > 0

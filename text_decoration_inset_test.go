@@ -118,3 +118,61 @@ func TestDecorationUniformAcrossFontSizes(t *testing.T) {
 		}
 	}
 }
+
+// A calc() mixing a percentage and a length is a valid inset: the percentage
+// is of the decorating box's extent along the line.
+func TestDecorationInsetCalcWithPercentage(t *testing.T) {
+	const sty = `<style>body{margin:0;font:20px/1 "Liberation Serif"}u{text-decoration-skip-ink:none;%s}</style><div><u>brown</u></div>`
+	base := underlineSpans(t, fmt.Sprintf(sty, ""))
+	got := underlineSpans(t, fmt.Sprintf(sty, "text-decoration-inset:calc(10% + 4px) calc(-10% - 6px)"))
+	if len(base) != 1 || len(got) != 1 {
+		t.Fatalf("fills %v and %v, want one each", base, got)
+	}
+	w := base[0][1] - base[0][0]
+	lo, hi := base[0][0]+w/10+4, base[0][1]+w/10+6
+	if math.Abs(got[0][0]-lo) > 1 || math.Abs(got[0][1]-hi) > 1 {
+		t.Errorf("underline %v, want %v to %v", got[0], lo, hi)
+	}
+}
+
+// A block's decoration runs over the content of its line: the padding of an
+// inline box inside it does not move where the inset is measured from.
+func TestDecorationInsetBlockIgnoresInlinePadding(t *testing.T) {
+	const sty = `<style>body{margin:0;font:20px/1 "Liberation Serif"}div{text-decoration:underline;text-decoration-skip-ink:none;text-decoration-inset:-8px}%s</style><div><b>brown</b></div>`
+	base := underlineSpans(t, fmt.Sprintf(sty, ""))
+	pad := underlineSpans(t, fmt.Sprintf(sty, "b{padding:0 30px}"))
+	if len(base) != 1 || len(pad) != 1 {
+		t.Fatalf("fills %v and %v, want one each", base, pad)
+	}
+	if got, want := pad[0][0], base[0][0]+30; math.Abs(got-want) > 1 {
+		t.Errorf("underline starts at %v, want %v (8px before the text, which moved 30px)", got, want)
+	}
+}
+
+// An inline box's own padding is outside the content the inset is measured
+// from.
+func TestDecorationInsetInlineIgnoresOwnPadding(t *testing.T) {
+	const sty = `<style>body{margin:0;font:20px/1 "Liberation Serif"}u{text-decoration-skip-ink:none;text-decoration-inset:6px;%s}</style><div><u>brown</u></div>`
+	base := underlineSpans(t, fmt.Sprintf(sty, ""))
+	pad := underlineSpans(t, fmt.Sprintf(sty, "padding:0 25px"))
+	if len(base) != 1 || len(pad) != 1 {
+		t.Fatalf("fills %v and %v, want one each", base, pad)
+	}
+	if got, want := pad[0], [2]float64{base[0][0] + 25, base[0][1] + 25}; math.Abs(got[0]-want[0]) > 1 || math.Abs(got[1]-want[1]) > 1 {
+		t.Errorf("underline %v, want %v: 6px in from the text at each end", got, want)
+	}
+}
+
+// A decoration length in ch is measured with the element's own font: here a
+// 40px monospace face, whose zero is 24px wide, not the cascade's estimate.
+func TestDecorationInsetChUsesFont(t *testing.T) {
+	const sty = `<style>body{margin:0;font:40px "Liberation Mono"}u{text-decoration-skip-ink:none;%s}</style><div><u>brown</u></div>`
+	base := underlineSpans(t, fmt.Sprintf(sty, ""))
+	got := underlineSpans(t, fmt.Sprintf(sty, "text-decoration-inset:-0.5ch"))
+	if len(base) != 1 || len(got) != 1 {
+		t.Fatalf("fills %v and %v, want one each", base, got)
+	}
+	if math.Abs(got[0][0]-(base[0][0]-12)) > 1 || math.Abs(got[0][1]-(base[0][1]+12)) > 1 {
+		t.Errorf("underline %v, want %v: 12px (half a ch) past the text at each end", got[0], [2]float64{base[0][0] - 12, base[0][1] + 12})
+	}
+}

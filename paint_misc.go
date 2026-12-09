@@ -1124,3 +1124,13 @@ func marginPx(st *Style, e Edge) float64 {
 	}
 	return 0
 }
+
+// SVGFonts returns the font files the page's fonts were read from, for a
+// rasterizer that draws the text of inline SVG: that text is drawn by the SVG
+// renderer, which reads font files itself. The slices must not be changed.
+func (p *Page) SVGFonts() [][]byte {
+	if p.opts.Fonts == nil {
+		return nil
+	}
+	return p.opts.Fonts.sourceFiles()
+}

@@ -120,7 +120,7 @@ func (r *renderer) drawSVG(i int, it *onerender.Item) {
 		if r.svgItems == nil {
 			r.svgItems = map[svgItemKey]*tex{}
 		}
-		doc, err := svg.Parse([]byte(rewriteRoot(d.Markup, it.Rect.W, it.Rect.H, d.Color)))
+		doc, err := svg.Parse([]byte(rewriteRoot(d.Markup, it.Rect.W, it.Rect.H, d.Color)), r.svgFontOptions(d.Markup)...)
 		if err == nil {
 			var pm *oneimage.Pixmap
 			if pm, err = doc.Render(w, h); err == nil {
@@ -136,4 +136,26 @@ func (r *renderer) drawSVG(i int, it *onerender.Item) {
 		return
 	}
 	r.drawTexture(t, onerender.Rect{W: float64(t.w), H: float64(t.h)}, it.Rect, true, nil)
+}
+
+// svgFontOptions gives the SVG renderer the page's font files when the
+// markup has text to draw, with the generic families on the faces the rest
+// of the page uses for them.
+func (r *renderer) svgFontOptions(markup string) []svg.Option {
+	if !strings.Contains(markup, "<text") {
+		return nil
+	}
+	fs, ok := r.opt.pixelSource().(SVGFontSource)
+	if !ok {
+		return nil
+	}
+	var opts []svg.Option
+	for _, data := range fs.SVGFonts() {
+		opts = append(opts, svg.WithFont(data))
+	}
+	return append(opts,
+		svg.WithGenericFamily("serif", "Liberation Serif"),
+		svg.WithGenericFamily("sans-serif", "Liberation Sans"),
+		svg.WithGenericFamily("monospace", "Liberation Mono"),
+	)
 }

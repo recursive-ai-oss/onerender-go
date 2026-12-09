@@ -346,6 +346,15 @@ func (q *painter) paintEmphasis(op *paintOp, base float64, met fontMetrics, text
 		}
 		baseline = base + trail - underOverlap + mm.ascent
 	}
+	// Ruby annotations on the side the marks are on sit nearer the base: the
+	// marks go outside them (CSS Text Decoration 3 section 3.2).
+	if st.WritingMode == WritingModeHorizontalTb {
+		if e.Under {
+			baseline += rubyAnnotationExtent(f, true)
+		} else {
+			baseline -= rubyAnnotationExtent(f, false)
+		}
+	}
 	col := textColor
 	if e.HasColor {
 		col = e.Color
@@ -431,4 +440,34 @@ func (e *EmphasisSpec) resolveAuto(lang string) {
 	}
 	e.Left = false
 	e.Under = len(lang) >= 2 && asciiLower(lang[:2]) == "zh" && (len(lang) == 2 || lang[2] == '-')
+}
+
+// rubyAnnotationExtent returns the height of the annotations drawn over (or
+// under) the ruby base that holds the text fragment f, 0 when it is in none.
+func rubyAnnotationExtent(f *Fragment, under bool) float64 {
+	col := f.parent
+	for depth := 0; col != nil && depth < 8; col, depth = col.parent, depth+1 {
+		if col.Box != nil && col.Box.rubyCol {
+			break
+		}
+	}
+	if col == nil || col.Box == nil || !col.Box.rubyCol {
+		return 0
+	}
+	baseY := math.Inf(1)
+	for _, k := range col.Children {
+		if k.Box != nil && k.Box.Style.Display != DisplayRubyText {
+			baseY = math.Min(baseY, k.Y)
+		}
+	}
+	sum := 0.0
+	for _, k := range col.Children {
+		if k.Box == nil || k.Box.Style.Display != DisplayRubyText {
+			continue
+		}
+		if (k.Y > baseY) == under {
+			sum += k.H
+		}
+	}
+	return sum
 }
