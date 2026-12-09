@@ -712,7 +712,9 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 					// The last row balances its columns like a container of
 					// its own (CSS Multi-column 2 section 4).
 					k := (len(cuts) - 1) / perRow * perRow
-					if k > 0 {
+					if k > 0 && !(st.ColumnHeightSet && cuts[k-1].Forced) {
+						// A row that a forced break starts keeps the column it
+						// starts; only a row the content ran into balances.
 						if lh := fr.balanceFrom(cuts[k].Start, perRow, h, false); lh < h-fragEps {
 							if rest := fr.sliceFrom(cuts[k].Start, func(int) float64 { return lh }, perRow+1); len(rest) <= perRow {
 								lastH = lh
