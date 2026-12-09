@@ -637,7 +637,10 @@ func (q *painter) paintCtx(f *Fragment, ox, oy float64, sc *scopeNode, pl *plane
 		}
 	}
 	ps := &st.Paint
-	gOther := ps.Blend != BlendNormal || (st.Isolation && !isRoot) || hostScopeIsNew(f)
+	// isolation: isolate only matters to blending inside, which blendsInside
+	// finds below. It is not a backdrop root (Filter Effects 2 section 3.1), so
+	// it must not open a group a backdrop-filter inside would stop at.
+	gOther := ps.Blend != BlendNormal || hostScopeIsNew(f)
 	// Filter Effects 2 section 3.1: clip-path, mask and backdrop-filter, like
 	// opacity and filter, make the element a backdrop root, so what it contains
 	// does not see the page behind it.
@@ -1418,6 +1421,9 @@ func (q *painter) buildContext(f *Fragment, ox, oy float64, sc *scopeNode, dst *
 		}
 		pushKids(c, cx, cy, cc)
 	}
+	// The borders of cells whose table lies outside this context (a positioned
+	// row or row group roots its own) still paint over its blocks.
+	blocks = append(blocks, late...)
 	*dst = append(*dst, blocks...)
 	*dst = append(*dst, floats...)
 	*dst = append(*dst, inlines...)

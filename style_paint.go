@@ -941,7 +941,9 @@ func parseImageValueDPR(s string, cur Color, dpr float64) BgImage {
 	if hasPrefix(s, "url(") && s[len(s)-1] == ')' {
 		u := trimSpace(s[4 : len(s)-1])
 		if len(u) >= 2 && (u[0] == '"' || u[0] == '\'') && u[len(u)-1] == u[0] {
-			u = u[1 : len(u)-1]
+			// The cascade serializes a string with its quotes escaped (CSSOM), so
+			// the address of an inline data: image keeps backslashes to undo.
+			u = cssUnescape(u[1 : len(u)-1])
 		}
 		return BgImage{URL: u}
 	}

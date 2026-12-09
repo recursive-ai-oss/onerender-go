@@ -498,6 +498,13 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 				v := h.Px
 				if cb.Style.BoxSizing != BoxSizingBorder {
 					v += f.H - f.contH
+					if f.scr != nil && f.scr.bars.h && cb.Style.VerticalAlign.Kind == VerticalAlignTop {
+						// A cell aligned to the top keeps a horizontal bar inside
+						// the content height the style asks for, as any scroll
+						// container does; the other alignments add the bar to
+						// it (observed in browsers).
+						v -= barThickness(cb.Style, c.p.opts.Scrollbars)
+					}
 				}
 				cl.h = math.Max(cl.h, v)
 			}
@@ -1126,10 +1133,12 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 			c.applyRelative(k, W)
 		}
 	}
-	if fbaseOK && (b.Atomic || b.Parent != nil && b.Parent.Style.IsFlexContainer()) {
-		// Only an inline table has a baseline; a block-level table gives its
-		// container none (observed in browsers), except a table that is a flex
-		// item, which aligns on the baseline of its first row.
+	if fbaseOK && (b.Atomic || b.Parent != nil && (b.Parent.Style.IsFlexContainer() || b.Parent.Style.Display == DisplayTableCell)) {
+		// A table's baseline is its first row's (CSS 2.2 section 17.5.3 for
+		// the cells of a row, section 10.8.1 for an inline table). A block-level
+		// table gives an ordinary block container none (observed in browsers),
+		// so an inline-block around one keeps the bottom-edge baseline. A flex
+		// item or a table cell aligns on it.
 		frag.hasBase, frag.baseline, frag.lastBase = true, fbase, fbase
 	}
 	// Absolutely positioned children of the table box take no part in the

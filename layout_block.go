@@ -26,6 +26,41 @@ func hasInlineContent(b *Box) bool {
 	return false
 }
 
+// cellHeightIsLength reports whether the height of a table part makes a
+// child's percentage height count as 0 while the rows are sized: the cell's
+// height in lengths or that of another cell of its row, or any height at all
+// on its row, row group or table (a
+// percentage included, which has no basis of its own but marks the table as
+// one with a height to distribute). With only auto heights, or a percentage
+// on the cell alone, the child is as tall as its content (observed in
+// browsers).
+func cellHeightIsLength(cell *Box) bool {
+	for a, n := cell, 0; a != nil && n < 4; a, n = a.Parent, n+1 {
+		if a.Style == nil {
+			continue
+		}
+		k := a.Style.Height.Kind
+		if a == cell && k == LengthPx || a != cell && k != LengthAuto {
+			return true
+		}
+		if a.Style.Display == DisplayTable || a.Style.Display == DisplayInlineTable {
+			break
+		}
+	}
+	// A sibling cell with a height in lengths sizes the row just the same.
+	if cell != nil && cell.Parent != nil {
+		for i, sib := range cell.Parent.Children {
+			if i >= 256 {
+				break
+			}
+			if sib != cell && sib.Style != nil && sib.Style.Display == DisplayTableCell && sib.Style.Height.Kind == LengthPx {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func (c *layoutCtx) heightSpec(b *Box, e *edgeSet, in *flowIn) (h float64, ok bool) {
 	if in.autoH && !in.hasFixedH {
 		// Measuring the content size: a control's content is its own height
@@ -51,7 +86,7 @@ func (c *layoutCtx) heightSpec(b *Box, e *edgeSet, in *flowIn) (h float64, ok bo
 	if v, ok := c.specifiedSize(b.Style.Height, in.cbH, in.cbHDef); ok {
 		return contentFromSpecified(v, b.Style, e.bpV()), true
 	}
-	if in.cbCell && !in.cbHDef && b.Style.Height.HasPercent() && b.Kind != BoxReplaced &&
+	if in.cbCell && !in.cbHDef && b.Style.Height.HasPercent() && b.Kind != BoxReplaced && cellHeightIsLength(b.Parent) &&
 		(b.Style.OverflowX == OverflowScroll || b.Style.OverflowX == OverflowAuto || b.Style.OverflowY == OverflowScroll || b.Style.OverflowY == OverflowAuto) {
 		// CSS Tables 3 section 3.10.2: while the rows are sized, a child of a
 		// cell whose percentage height has no basis yet counts as 0px, unless

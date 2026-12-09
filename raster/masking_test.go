@@ -183,3 +183,35 @@ func TestClipPropertyClipsFixedDescendant(t *testing.T) {
 		t.Errorf("fixed descendant outside the clip painted %v", c)
 	}
 }
+
+// The cascade serializes a string with its quotes escaped, so a single-quoted
+// data: URL holding double quotes must still decode to its image.
+func TestDataURLWithQuotesInStyleSheet(t *testing.T) {
+	img := renderMask(t, `<style>div{width:50px;height:50px;background:url('data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="50" height="50"%3E%3Crect width="50" height="50" fill="black"/%3E%3C/svg%3E')}</style><div></div>`, 60, 60, nil)
+	if c := px(img, 10, 10); c.R != 0 || c.G != 0 || c.B != 0 {
+		t.Errorf("pixel = %v, want black", c)
+	}
+}
+
+// The collapsed borders of the cells in a positioned row still paint, over the
+// row's backgrounds.
+func TestCollapsedBordersInPositionedRow(t *testing.T) {
+	img := renderMask(t, `<style>td{width:50px;height:50px;background:yellow;padding:0;border:1px solid blue}</style><table style="border-collapse:collapse;margin:0"><tr style="position:relative"><td></td><td></td></tr></table>`, 120, 60, nil)
+	for _, p := range [][2]int{{25, 0}, {0, 25}} {
+		if c := px(img, p[0], p[1]); c.B != 255 || c.R != 0 {
+			t.Errorf("pixel %v = %v, want the blue border", p, c)
+		}
+	}
+}
+
+// A cell that spans rows takes the colour of the row it starts in over its
+// whole box.
+func TestRowColourFillsSpanningCell(t *testing.T) {
+	img := renderMask(t, `<style>td{width:50px;height:50px;padding:0}</style><table style="border-spacing:10px"><tr style="background:lightgreen"><td></td><td rowspan=2></td></tr><tr><td></td></tr></table>`, 150, 150, nil)
+	if c := px(img, 90, 100); c.R != 144 || c.G != 238 {
+		t.Errorf("lower part of the spanning cell = %v, want light green", c)
+	}
+	if c := px(img, 35, 100); c.R != 255 || c.G != 255 {
+		t.Errorf("cell of the second row = %v, want the page", c)
+	}
+}
