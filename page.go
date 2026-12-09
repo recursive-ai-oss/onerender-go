@@ -828,6 +828,7 @@ func (p *Page) syncPseudos(id NodeID, n onehtml.Node) {
 		if cs := p.styles.PseudoStyle(n, k.name); cs != nil {
 			pcs = cs
 			ps = ComputedFrom(cs, p.opts.DevicePixelRatio)
+			fixOriginalDisplay(ps, cs)
 			// A generated box can be a grid container or a grid item; the
 			// cascade's text for it has no matched rules to re-read, so only
 			// the computed values are used.
