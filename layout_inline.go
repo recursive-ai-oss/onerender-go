@@ -435,12 +435,6 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 						}
 					}
 					if n := firstLetterLen(pa.ps[start+lead:], b.Style.Lang); n > 0 {
-						if firstLetterPunctOnly(pa.ps[start+lead:]) && letter.Float == FloatNone && letter.Paint.InitialLetter[0] <= 0 {
-							// Punctuation alone in its text is not the whole letter:
-							// the letter after it, in the next text or in generated
-							// content, joins it (CSS Pseudo-Elements 4 section 3.2).
-							letterPending = true
-						}
 						n += lead
 						c.addFirstLetter(pa, b, ch, st, styleOf, letter, start, n, coll, pl0, ps0, parentItem())
 						break

@@ -512,7 +512,7 @@ func parseAngle(s string) (float64, bool) {
 		f float64
 	}{{"deg", math.Pi / 180}, {"grad", math.Pi / 200}, {"rad", 1}, {"turn", 2 * math.Pi}}
 	for _, u := range units {
-		if len(s) > len(u.u) && s[len(s)-len(u.u):] == u.u {
+		if len(s) > len(u.u) && asciiLower(s[len(s)-len(u.u):]) == u.u {
 			v, err := strconv.ParseFloat(s[:len(s)-len(u.u)], 64)
 			if err == nil {
 				return float64(v * u.f), true
@@ -725,6 +725,14 @@ func parseGradient(s string, cur Color) (*GradientSpec, bool) {
 					npos++
 					continue
 				}
+			}
+			if unresolvedStopPos(w) {
+				// A position written in a unit that needs the element's
+				// context, or a calc() that does not reduce to a number,
+				// still counts as a position; the stop keeps its place in
+				// the sequence without it.
+				npos++
+				continue
 			}
 			if c, ok := cssColorIn(w, cur, true); ok && !have {
 				st.Color, have = c, true
@@ -2287,11 +2295,38 @@ func extremeLightness(c css.Color) (float32, bool) {
 	if none {
 		return 0, false
 	}
-	if l >= top {
+	// Within a hundredth of a percent of either end counts as the end: the
+	// gamut mapping search is not stable there, and the colour is
+	// indistinguishable from white or black anyway.
+	eps := top * 1e-4
+	if l >= top-eps {
 		return 1, true
 	}
-	if l <= 0 {
+	if l <= eps {
 		return 0, true
 	}
 	return 0, false
+}
+
+// unresolvedStopPos reports whether a word is a well-formed stop position
+// this parser cannot turn into pixels or a percentage: a calc() expression,
+// or a number with a relative length unit (CSS Values 4 section 6).
+func unresolvedStopPos(w string) bool {
+	if hasPrefix(asciiLower(w), "calc(") {
+		return true
+	}
+	i := 0
+	for i < len(w) && (w[i] >= '0' && w[i] <= '9' || w[i] == '.' || w[i] == '-' || w[i] == '+') {
+		i++
+	}
+	if i == 0 || i == len(w) {
+		return false
+	}
+	switch asciiLower(w[i:]) {
+	case "em", "rem", "ex", "rex", "cap", "rcap", "ch", "rch", "ic", "ric", "lh", "rlh",
+		"vw", "vh", "vi", "vb", "vmin", "vmax", "svw", "svh", "lvw", "lvh", "dvw", "dvh",
+		"cqw", "cqh", "cqi", "cqb", "cqmin", "cqmax":
+		return true
+	}
+	return false
 }

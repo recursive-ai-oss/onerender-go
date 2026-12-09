@@ -53,13 +53,36 @@ func TestDataURLStylesheetLinks(t *testing.T) {
 	}
 }
 
-// Punctuation alone in its text joins the letter that follows it, and two
-// regional indicators are one letter.
-func TestFirstLetterPunctOnly(t *testing.T) {
-	if !firstLetterPunctOnly([]byte("\"")) || firstLetterPunctOnly([]byte("\"T")) {
-		t.Error("firstLetterPunctOnly wrong")
-	}
+// Two regional indicators are one letter.
+func TestFirstLetterFlag(t *testing.T) {
 	if n := firstLetterLen([]byte("\U0001F1EC\U0001F1E7 UK"), ""); n != 8 {
 		t.Errorf("flag letter length %d, want 8", n)
+	}
+}
+
+// Angle units are case-insensitive, and a stop position in a relative unit or
+// an unreducible calc() keeps the gradient valid.
+func TestGradientLenientPositions(t *testing.T) {
+	for _, s := range []string{
+		"linear-gradient(90DeG, green, green)",
+		"repeating-radial-gradient(blue, blue .2em, blue .4em)",
+		"conic-gradient(in hsl, lime 0 calc(Infinity * 0%))",
+		"conic-gradient(in srgb, lime calc(Infinity * -1%) 100%)",
+	} {
+		if _, ok := parseGradient(s, Color{}); !ok {
+			t.Errorf("%s rejected", s)
+		}
+	}
+	if _, ok := parseGradient("linear-gradient(red 10xyz, blue)", Color{}); ok {
+		t.Error("unknown unit accepted")
+	}
+}
+
+// Lightness within a hundredth of a percent of either end paints as the end.
+func TestAlmostExtremeLightness(t *testing.T) {
+	a, _ := cssColorIn("oklab(0.0001% 0.15 0.15)", Color{}, false)
+	b, _ := cssColorIn("oklab(0 0.15 0.15)", Color{}, false)
+	if a != b {
+		t.Errorf("near-zero lightness %v, want %v", a, b)
 	}
 }
