@@ -55,6 +55,9 @@ type motionSpec struct {
 	// shape with that id in its user space, read when the style is built.
 	urlID   string
 	urlSubs []mpSub
+	// urlSmooth marks an outline sampled from a curve, whose vertices are not
+	// corners.
+	urlSmooth bool
 
 	dist Length
 
@@ -796,7 +799,7 @@ func motionAffine(f *Fragment, m *motionSpec, rx, ry, rw, rh float64) affine {
 		p = subs[0].pts[0].add(rayDir.scale(dist))
 		dir = rayDir
 	} else {
-		p, dir = motionPoint(subs, dist, m.kind != motionURL)
+		p, dir = motionPoint(subs, dist, m.kind != motionURL || m.urlSmooth)
 	}
 	ox := rx + st.TransformOrigin[0].Resolve(rw)
 	oy := ry + st.TransformOrigin[1].Resolve(rh)

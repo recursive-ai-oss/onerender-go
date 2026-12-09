@@ -104,3 +104,16 @@ func TestMotionRaySidesFromEdge(t *testing.T) {
 		t.Errorf("got (%v, %v), want (100, 0)", r.X, r.Y)
 	}
 }
+
+// On a circle the direction at a sampled vertex is the tangent, whichever way
+// the sampling falls.
+func TestMotionPathURLCircleTangent(t *testing.T) {
+	const page = `<!doctype html><style>body{margin:0}#b{width:50px;height:50px;offset-path:url(#s);offset-distance:25%}</style>
+<div id="b"></div><svg width="400" height="200"><circle id="s" cx="150" cy="100" r="50"/></svg>`
+	r := rectOf(t, newTestPage(t, page, 500, 400), "b")
+	// A quarter turn from the rightmost point faces left: the box is turned
+	// half a turn about its centre at (150, 150).
+	if !near(r.X, 125) || !near(r.Y, 125) || !near(r.W, 50) || !near(r.H, 50) {
+		t.Errorf("got %v, want a 50px box at (125, 125)", r)
+	}
+}

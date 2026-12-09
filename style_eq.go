@@ -1314,7 +1314,7 @@ func eqmotionSpec(a, b *motionSpec) bool {
 	if a.hasAt != b.hasAt {
 		return false
 	}
-	if a.urlID != b.urlID || len(a.urlSubs) != len(b.urlSubs) {
+	if a.urlID != b.urlID || a.urlSmooth != b.urlSmooth || len(a.urlSubs) != len(b.urlSubs) {
 		return false
 	}
 	for i := range a.urlSubs {

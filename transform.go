@@ -235,6 +235,20 @@ func transformFunc(name string, a []string, w, h float64) (affine, bool) {
 // composeTransform joins the individual transform properties and transform
 // into one list in the order the spec applies them: translate, rotate, scale,
 // then transform (CSS Transforms 2 section 3). "none" when nothing is set.
+// validTransformList reports whether s is a transform list the engine can
+// read: none, or functions it knows with arguments it accepts.
+func validTransformList(s string) bool {
+	s = trimSpace(s)
+	if s == "" || s == "none" || indexOf(s, "var(") >= 0 {
+		return true
+	}
+	if _, ok := parseTransform(s, 100, 100); ok {
+		return true
+	}
+	_, ok := parseTransform4(s, 100, 100)
+	return ok
+}
+
 func composeTransform(translate, rotate, scale, motion, transform string) string {
 	var out []string
 	fields := func(v string) []string {

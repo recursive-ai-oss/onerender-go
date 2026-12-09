@@ -36,12 +36,13 @@ func (p *Page) resolveMotionURL(st *Style) {
 		return
 	}
 	subs, ok := svgOutline(n)
+	smooth := n.Name() == "circle" || n.Name() == "ellipse"
 	if !ok {
 		return
 	}
 	// Styles are shared between boxes: replace the spec rather than edit it.
 	cp := *m
-	cp.urlSubs = subs
+	cp.urlSubs, cp.urlSmooth = subs, smooth
 	st.motion = &cp
 }
 

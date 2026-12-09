@@ -51,3 +51,35 @@ div{font-size:100px;transform:inherit;transform-origin:inherit;width:100px;heigh
 		t.Errorf("got (%v, %v), want (50, 50)", r.X, r.Y)
 	}
 }
+
+// An invalid transform computes to none, so it neither moves the box nor
+// makes a stacking context for the positioned child inside it.
+func TestInvalidTransformMakesNoStackingContext(t *testing.T) {
+	const page = `<!doctype html><style>body{margin:0}
+#o{transform:quasit}#c{width:100px;height:100px;background:lime;z-index:1;position:relative}
+#r{width:100px;height:100px;background:red;position:relative;bottom:100px}</style>
+<div id=o><div id=c></div></div><div id=r></div>`
+	p := newTestPage(t, page, 300, 300)
+	if got := p.ElementFromPoint(50, 50); got != byID(t, p, "c") {
+		t.Errorf("element at (50,50) is not #c")
+	}
+}
+
+// Perspective applies to the children of the element that sets it, not to a
+// positioned descendant that merely has it as its containing block (CSS
+// Transforms 2 section 13).
+func TestPerspectiveSkipsPositionedGrandchild(t *testing.T) {
+	p, l := paintPage(t, `<body style="margin:0"><div id=o style="position:relative;width:100px;height:100px;background:red;perspective:100px">
+<div id=m><div id=i style="width:100px;height:100px;transform:translateZ(-100px);position:absolute;top:0;left:0;background:green"></div></div></div>`)
+	if n := len(itemsOf(p, l, "i", ItemPushTransform3D)); n != 0 {
+		t.Errorf("a positioned grandchild takes %d projections from the perspective", n)
+	}
+	for _, id := range itemsOf(p, l, "i", ItemPushTransform) {
+		if m := l.Item(id).Matrix; !near(m[0], 1) || !near(m[3], 1) {
+			t.Errorf("the grandchild is scaled by the perspective: %v", m)
+		}
+	}
+	if n := len(itemsOf(p, l, "i", ItemFillRect)); n != 1 {
+		t.Errorf("the grandchild paints %d rectangles, want 1", n)
+	}
+}

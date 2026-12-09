@@ -294,7 +294,13 @@ func parseComputedWith(st *Style, cs *onehtml.ComputedStyle, get func(string) st
 	}
 	st.TextOverflowEllipsis = hasPrefix(get("text-overflow"), "ellipsis")
 
-	if t := composeTransform(get("translate"), get("rotate"), get("scale"), parseMotionStyle(st, get, getPx), get("transform")); t != "" {
+	tr := get("transform")
+	if !validTransformList(tr) {
+		// An unparsable transform is an invalid declaration: it computes to
+		// none and makes no stacking context (CSS Transforms 1 section 2).
+		tr = ""
+	}
+	if t := composeTransform(get("translate"), get("rotate"), get("scale"), parseMotionStyle(st, get, getPx), tr); t != "" {
 		st.Transform = t
 	}
 	var buf1 [4]string
