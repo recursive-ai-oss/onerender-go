@@ -1524,7 +1524,10 @@ func (c *layoutCtx) breakLines(b *Box, pa *para, in inlineIn, pf *para) inlineOu
 				// by what the annotations do not cover, and one that does not
 				// moves down with them.
 				letterAdj = true
-				move := math.Min(real.initShift, line.lead)
+				// The letter that rises lifts the line by the whole of the room
+				// the annotations took, the pixel they reach into the base
+				// included (observed in browsers).
+				move := math.Min(real.initShift, line.lead+1)
 				if d := math.Max(real.initShift, line.lead) - real.initShift; d > 0 {
 					initFrag.absY += d
 					in.bfc.shiftInitial(d)

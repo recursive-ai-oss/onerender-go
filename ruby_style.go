@@ -152,3 +152,46 @@ func betweenRubyBoxes(t *Tree, id NodeID) bool {
 	}
 	return internal(n.prev) && internal(n.next)
 }
+
+// generatedAnnotationDefaults gives a generated box with display: ruby-text
+// the default look of an annotation element: half the size of its base,
+// centred, with a normal line height (CSS Ruby 1 section 3.1; browsers'
+// default sheets give the rt element these, and an author's own values win).
+// Outside a ruby container the box is an ordinary inline box.
+func generatedAnnotationDefaults(ps *Style, cs *onehtml.ComputedStyle, parent *Style) {
+	switch parent.Display {
+	case DisplayRuby, DisplayRubyTextContainer, DisplayRubyBaseContainer:
+	default:
+		ps.Display = DisplayInline
+		return
+	}
+	var size, align, height bool
+	for _, d := range cs.DeclaredProperties() {
+		switch d {
+		case "font-size":
+			size = true
+		case "text-align":
+			align = true
+		case "line-height":
+			height = true
+		}
+	}
+	if !size {
+		ps.FontSize = parent.FontSize / 2
+		if !ps.LineHeightNormal && ps.LineHeightNumber > 0 {
+			ps.LineHeight = float64(ps.LineHeightNumber * ps.FontSize)
+		}
+	}
+	if !align {
+		ps.TextAlign = TextAlignCenter
+		if ps.RubyStart {
+			ps.TextAlign = TextAlignStart
+		}
+		if ps.RubyBetween {
+			ps.TextAlign, ps.TextAlignLast = TextAlignJustify, TextAlignJustify
+		}
+	}
+	if !height {
+		ps.LineHeightNormal, ps.LineHeightNumber, ps.LineHeight = true, 0, 0
+	}
+}

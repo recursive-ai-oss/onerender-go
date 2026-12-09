@@ -555,13 +555,27 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		// Quirks and limited-quirks modes create no strut: a line with no
 		// text is only as tall as its boxes (Quirks Mode Standard sections
 		// 3.3 and 3.4).
-		hasText := false
+		// The root inline box takes part only when text is directly in it, or
+		// when a forced break is all the line holds: a break inside a span
+		// inherits the line height without stretching a line that has other
+		// content (Quirks Mode Standard section 3.3).
+		hasText, hasBreak, other := false, false, false
 		for k := range A {
 			a := &A[k]
-			if a.kind == aText && (w[k] > 0 || a.e > a.s && a.e <= len(pa.ps) && pa.ps[a.e-1] == '\n') || a.kind == aBreak {
-				hasText = true
-				break
+			switch {
+			case a.kind == aBreak:
+				hasBreak = true
+			case a.kind == aText && (w[k] > 0 || a.e > a.s && a.e <= len(pa.ps) && pa.ps[a.e-1] == '\n'):
+				other = true
+				if pa.items[a.item].parent == -1 {
+					hasText = true
+				}
+			case a.kind == aAtomic:
+				other = true
 			}
+		}
+		if hasBreak && !other {
+			hasText = true
 		}
 		if !hasText {
 			rootA, rootD = 0, 0
