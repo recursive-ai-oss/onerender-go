@@ -28,3 +28,14 @@ func TestLanesLastBaselineFromLowestSpanningItem(t *testing.T) {
 	wantRect(t, p, "g", 28.8046875, 0, 100, 60)
 	wantRect(t, p, "r", 0, 20, 28.8046875, 16)
 }
+
+// A box of the other writing mode that is alone in its column with a
+// justify-self baseline lies against the side its blocks start at, so
+// leftward blocks sit on the right and rightward blocks on the left, whatever
+// the direction of the container (CSS Box Alignment 3 section 9.3).
+func TestJustifyBaselineAloneFallsBackToBlockStartSide(t *testing.T) {
+	p := gridPage(t, `<div style="display:grid;width:100px;grid-auto-rows:50px;direction:rtl;justify-items:baseline;font:10px/1 Ahem">`+
+		`<div id=a style="writing-mode:vertical-rl">ab</div><div id=b style="writing-mode:vertical-lr">ab</div></div>`, 800)
+	wantRect(t, p, "a", 90, 0, 10, 50)
+	wantRect(t, p, "b", 0, 50, 10, 50)
+}

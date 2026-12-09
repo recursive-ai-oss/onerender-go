@@ -410,7 +410,7 @@ func (g *gridRun) colContribsAll() {
 // contribution to the column.  Boxes whose blocks stack leftward lie against the
 // right side of the column, the others against the left.
 func (g *gridRun) applyColShims() {
-	if g.lanes != nil || g.rtl || g.st.WritingMode.Vertical() {
+	if g.lanes != nil || g.st.WritingMode.Vertical() {
 		return
 	}
 	type key struct{ col, dir int }
@@ -440,7 +440,9 @@ func (g *gridRun) applyColShims() {
 	for _, k := range order {
 		grp := groups[k]
 		if len(grp) < 2 {
-			grp[0].cdir, grp[0].cshim = 0, 0
+			// Alone, the box falls back to the side its blocks start at
+			// (CSS Box Alignment 3 section 9.3).
+			grp[0].cshim = 0
 			continue
 		}
 		far := 0.0
@@ -513,10 +515,8 @@ func (g *gridRun) alignLanesIslandBaselines() {
 	}
 	for _, k := range order {
 		grp := groups[k]
-		if len(grp) < 2 {
-			grp[0].cdir, grp[0].cshim = 0, 0
-			continue
-		}
+		// A box alone in its lane has no shim and lies against the side its
+		// blocks start at (CSS Box Alignment 3 section 9.3).
 		far := 0.0
 		for _, it := range grp {
 			far = math.Max(far, it.cshim+g.startMargin(it))
