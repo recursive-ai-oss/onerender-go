@@ -296,11 +296,19 @@ func parseComputedWith(st *Style, cs *onehtml.ComputedStyle, get func(string) st
 	}
 	st.TextOverflowEllipsis = hasPrefix(get("text-overflow"), "ellipsis")
 
-	if t := composeTransform(get("translate"), get("rotate"), get("scale"), parseMotionStyle(st, get, getPx), get("transform")); t != "" {
+	tr := get("transform")
+	if !validTransformList(tr) {
+		// An unparsable transform is an invalid declaration: it computes to
+		// none and makes no stacking context (CSS Transforms 1 section 2).
+		tr = ""
+	}
+	if t := composeTransform(get("translate"), get("rotate"), get("scale"), parseMotionStyle(st, get, getPx), tr); t != "" {
 		st.Transform = t
 	}
 	var buf1 [4]string
-	st.TransformOrigin[0], st.TransformOrigin[1] = parseOriginPair(appendSpaces(buf1[:0], get("transform-origin")), st.TransformOrigin[0], st.TransformOrigin[1])
+	of := appendSpaces(buf1[:0], get("transform-origin"))
+	st.TransformOrigin[0], st.TransformOrigin[1] = parseOriginPair(of, st.TransformOrigin[0], st.TransformOrigin[1])
+	st.TransformOriginZ = originZ(of)
 	st.Content = get("content")
 	cb := containBits(get("contain"))
 	switch asciiLower(trimSpace(get("content-visibility"))) {
@@ -357,6 +365,18 @@ func parseComputedWith(st *Style, cs *onehtml.ComputedStyle, get func(string) st
 // horizontal offset, or the vertical one for top and bottom, and the other
 // axis stays at its default; with two, a keyword that names the other axis
 // swaps them. A third value (the z offset) is not read here.
+// originZ is the third value of transform-origin, a length in px (CSS
+// Transforms 2 section 6); it is 0 when absent or not a length.
+func originZ(w []string) float64 {
+	if len(w) != 3 {
+		return 0
+	}
+	if l, ok := ParseLength(w[2]); ok && l.Kind == LengthPx {
+		return l.Px
+	}
+	return 0
+}
+
 func parseOriginPair(w []string, dx, dy Length) (Length, Length) {
 	isV := func(s string) bool { return s == "top" || s == "bottom" }
 	isH := func(s string) bool { return s == "left" || s == "right" }

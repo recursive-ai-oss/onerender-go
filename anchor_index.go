@@ -150,7 +150,7 @@ func boxRectIn(frags []*Fragment, b *Box, cbFrag *Fragment) *anchorRect {
 				ys[i] += cur.Y
 			}
 			if cur.Box != nil && cur.Kind == FragBox && cur.Box.Style != nil {
-				if st := cur.Box.Style; st.Transform != "" && st.Transform != "none" || cur.parent != nil && cur.parent.Box != nil && cur.parent.Kind == FragBox && cur.parent.Box.Style.Paint.Perspective > 0 {
+				if st := cur.Box.Style; st.Transform != "" && st.Transform != "none" || perspectiveParent(cur) != nil {
 					if m, tok := boxMatrix(cur, cur.X, cur.Y); tok {
 						for i := range xs {
 							px, py, pz, pok := m.point3(xs[i], ys[i], zs[i])

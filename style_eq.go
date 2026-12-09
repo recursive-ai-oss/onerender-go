@@ -343,6 +343,9 @@ func eqStyle(a, b *Style) bool {
 	if a.motion != b.motion && (a.motion == nil || b.motion == nil || !eqmotionSpec(a.motion, b.motion)) {
 		return false
 	}
+	if a.TransformOriginZ != b.TransformOriginZ {
+		return false
+	}
 	for i7 := range a.TransformOrigin {
 		if !eqLength(&a.TransformOrigin[i7], &b.TransformOrigin[i7]) {
 			return false
@@ -1313,6 +1316,20 @@ func eqmotionSpec(a, b *motionSpec) bool {
 	}
 	if a.hasAt != b.hasAt {
 		return false
+	}
+	if a.urlID != b.urlID || a.urlSmooth != b.urlSmooth || len(a.urlSubs) != len(b.urlSubs) {
+		return false
+	}
+	for i := range a.urlSubs {
+		x, y := &a.urlSubs[i], &b.urlSubs[i]
+		if x.closed != y.closed || len(x.pts) != len(y.pts) {
+			return false
+		}
+		for k := range x.pts {
+			if x.pts[k] != y.pts[k] {
+				return false
+			}
+		}
 	}
 	if a.rayDeg != b.rayDeg {
 		return false

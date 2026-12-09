@@ -93,13 +93,84 @@ func angleOf(s string) (float64, bool) {
 	return 0, false
 }
 
+// scaleFactor reads a scale factor: a number, a calc() that comes out as one,
+// or a percentage that stands for that number over a hundred (CSS Transforms 2
+// section 14.1, scale()).
+func scaleFactor(s string) (float64, bool) {
+	s = trimSpace(s)
+	if n := len(s); n > 1 && s[n-1] == '%' {
+		v, err := strconv.ParseFloat(s[:n-1], 64)
+		return v / 100, err == nil
+	}
+	v, err := strconv.ParseFloat(s, 64)
+	if err == nil {
+		return v, true
+	}
+	if indexOf(s, "(") >= 0 {
+		p := calcParser{s: s}
+		if n, ok := p.parseTop(); ok && !n.usesPercent() && unitlessCalc(s) {
+			if f := n.eval(0); !math.IsNaN(f) && !math.IsInf(f, 0) {
+				return f, true
+			}
+		}
+	}
+	return 0, false
+}
+
+// unitlessCalc reports whether the math expression s has no dimension in it:
+// every word is a function name or one of the numeric constants.
+func unitlessCalc(s string) bool {
+	for i := 0; i < len(s); {
+		c := s[i]
+		if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z') {
+			// A number followed by letters is a dimension, except an exponent.
+			if c >= '0' && c <= '9' || c == '.' {
+				j := i
+				for j < len(s) && (s[j] >= '0' && s[j] <= '9' || s[j] == '.') {
+					j++
+				}
+				if j < len(s) && (s[j] == 'e' || s[j] == 'E') && j+1 < len(s) && (s[j+1] == '-' || s[j+1] == '+' || s[j+1] >= '0' && s[j+1] <= '9') {
+					j++
+					if s[j] == '-' || s[j] == '+' {
+						j++
+					}
+					for j < len(s) && s[j] >= '0' && s[j] <= '9' {
+						j++
+					}
+				}
+				if j < len(s) && (s[j] >= 'a' && s[j] <= 'z' || s[j] >= 'A' && s[j] <= 'Z' || s[j] == '%') {
+					return false
+				}
+				i = j
+				continue
+			}
+			i++
+			continue
+		}
+		j := i
+		for j < len(s) && (s[j] >= 'a' && s[j] <= 'z' || s[j] >= 'A' && s[j] <= 'Z' || s[j] == '-') {
+			j++
+		}
+		if j < len(s) && s[j] == '(' {
+			i = j
+			continue
+		}
+		switch asciiLower(s[i:j]) {
+		case "pi", "e", "infinity", "nan":
+		default:
+			return false
+		}
+		i = j
+	}
+	return true
+}
+
 func transformFunc(name string, a []string, w, h float64) (affine, bool) {
 	num := func(i int, def float64) (float64, bool) {
 		if i >= len(a) {
 			return def, true
 		}
-		v, err := strconv.ParseFloat(a[i], 64)
-		return v, err == nil
+		return scaleFactor(a[i])
 	}
 	lenOf := func(i int, basis float64) (float64, bool) {
 		if i >= len(a) {
@@ -225,6 +296,20 @@ func transformFunc(name string, a []string, w, h float64) (affine, bool) {
 // composeTransform joins the individual transform properties and transform
 // into one list in the order the spec applies them: translate, rotate, scale,
 // then transform (CSS Transforms 2 section 3). "none" when nothing is set.
+// validTransformList reports whether s is a transform list the engine can
+// read: none, or functions it knows with arguments it accepts.
+func validTransformList(s string) bool {
+	s = trimSpace(s)
+	if s == "" || s == "none" || indexOf(s, "var(") >= 0 {
+		return true
+	}
+	if _, ok := parseTransform(s, 100, 100); ok {
+		return true
+	}
+	_, ok := parseTransform4(s, 100, 100)
+	return ok
+}
+
 func composeTransform(translate, rotate, scale, motion, transform string) string {
 	var out []string
 	fields := func(v string) []string {
@@ -232,7 +317,7 @@ func composeTransform(translate, rotate, scale, motion, transform string) string
 		if v == "" || v == "none" {
 			return nil
 		}
-		return splitSpaces(v)
+		return fieldsTop(v)
 	}
 	if f := fields(translate); len(f) > 0 {
 		switch len(f) {
