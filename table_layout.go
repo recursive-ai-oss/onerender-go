@@ -1112,10 +1112,12 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 			c.applyRelative(k, W)
 		}
 	}
-	if fbaseOK {
+	if fbaseOK && (b.Atomic || b.Parent != nil && (b.Parent.Style.IsFlexContainer() || b.Parent.Style.Display == DisplayTableCell)) {
 		// A table's baseline is its first row's (CSS 2.2 section 17.5.3 for
-		// the cells of a row, section 10.8.1 for an inline table), so a cell or
-		// inline box holding a table of any display aligns on it.
+		// the cells of a row, section 10.8.1 for an inline table). A block-level
+		// table gives an ordinary block container none (observed in browsers),
+		// so an inline-block around one keeps the bottom-edge baseline. A flex
+		// item or a table cell aligns on it.
 		frag.hasBase, frag.baseline, frag.lastBase = true, fbase, fbase
 	}
 	// Absolutely positioned children of the table box take no part in the

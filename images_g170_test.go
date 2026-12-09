@@ -65,3 +65,12 @@ func TestPercentHeightScrollerBesideCellWithLengthHeight(t *testing.T) {
 		t.Fatalf("scroller is %v tall, want its min-height 100", r.H)
 	}
 }
+
+// An inline-block whose content is a block-level table has no inner baseline
+// from it, so the box aligns on its bottom edge (CSS 2.2 section 10.8.1).
+func TestInlineBlockAroundBlockTableKeepsBottomBaseline(t *testing.T) {
+	p := newTestPage(t, `<body style="margin:0;font:20px/20px sans-serif"><div style="display:inline-block;height:100px"><div><table style="border-collapse:collapse"><tr><td style="padding:0;height:20px">x</td></tr></table></div></div><div id=s style="display:inline-block;height:10px"></div></body>`, 400, 200)
+	if r := rectOf(t, p, "s"); r.Y != 90 {
+		t.Fatalf("sibling at y=%v, want 90 (baseline at the inline-block's bottom edge)", r.Y)
+	}
+}
