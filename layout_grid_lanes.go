@@ -884,6 +884,23 @@ func (g *gridRun) lanesBaselines(out *gridOut) {
 	if bf == nil {
 		return
 	}
+	// An item that spans several lanes does not take part in baseline
+	// sharing (CSS Box Alignment 3 section 9.2): the first baseline comes
+	// from the first lane-sized item that has a baseline of its own, in
+	// document order, before one that has to be synthesized.
+	pick := func(ok func(*gItem) bool) *gItem {
+		for _, it := range g.items {
+			if it.frag != nil && ok(it) {
+				return it
+			}
+		}
+		return nil
+	}
+	if !(bf.span[a] == 1 && bf.frag.hasBase) {
+		if it := pick(func(it *gItem) bool { return it.span[a] == 1 && it.frag.hasBase }); it != nil {
+			bf = it
+		}
+	}
 	bl = lastBaselineItem(last)
 	if a == gCol {
 		bl = g.lastLaneBaselineItem(n, bl)

@@ -1143,6 +1143,7 @@ func (g *gridRun) placeItem(it *gItem) {
 // baseline, leaving room for the widest end extent). Observed in browsers.
 func (g *gridRun) alignInlineBaselines() {
 	g.settleIslandBaselines()
+	g.settleJoinedBaselines()
 	g.alignLanesIslandBaselines()
 	if g.rtl || g.st.WritingMode.Vertical() {
 		return

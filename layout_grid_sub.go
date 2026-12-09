@@ -435,6 +435,7 @@ func (g *gridRun) applyColShims() {
 		}
 		groups[k] = append(groups[k], it)
 		it.cshim = b // the baseline offset until the group is known
+		it.jbase = b
 		it.cdir = dir
 	}
 	par := map[*gItem]bool{}
@@ -487,6 +488,55 @@ func (g *gridRun) applyColShims() {
 	}
 }
 
+// settleJoinedBaselines places the groups that boxes of the container's own
+// writing mode joined once those boxes have their widths: the track sizing
+// worked from their max-content widths, but a box in a narrower track is
+// only as wide as the track lets it be.
+func (g *gridRun) settleJoinedBaselines() {
+	if g.lanes != nil {
+		return
+	}
+	far := map[int]float64{}
+	for _, it := range g.items {
+		if !it.cjoin || it.frag == nil {
+			continue
+		}
+		far[it.pos[gCol]] = 0
+	}
+	if len(far) == 0 {
+		return
+	}
+	for _, it := range g.items {
+		if it.cdir != 1 || it.frag == nil || it.span[gCol] != 1 {
+			continue
+		}
+		k := it.pos[gCol]
+		if v, ok := far[k]; ok {
+			if it.cjoin {
+				v = math.Max(v, it.frag.W+edgeSetNoPercent(it.st).mr)
+			} else {
+				v = math.Max(v, it.jbase+g.startMargin(it))
+			}
+			far[k] = v
+		}
+	}
+	for _, it := range g.items {
+		if it.cdir != 1 || it.frag == nil || it.span[gCol] != 1 {
+			continue
+		}
+		v, ok := far[it.pos[gCol]]
+		if !ok {
+			continue
+		}
+		x, _, _, _ := g.areaRect(it)
+		if it.cjoin {
+			it.frag.absX = x + v - it.frag.W - edgeSetNoPercent(it.st).mr
+		} else {
+			it.frag.absX = x + v - it.jbase
+		}
+	}
+}
+
 // settleIslandBaselines closes the gap that rounding a track up to a layout
 // unit leaves between a group flush against the right side and the track's
 // edge: the group is as wide as its widest member, which is what the track was
@@ -523,7 +573,7 @@ func (g *gridRun) alignLanesIslandBaselines() {
 	groups := map[key][]*gItem{}
 	var order []key
 	for _, it := range g.items {
-		it.cdir, it.cshim = 0, 0
+		it.cdir, it.cshim, it.cjoin = 0, 0, false
 		if it.frag == nil || it.sub != nil || !g.c.isIsland(it.box) || g.itemAlign(it, gCol).Kind != AlignBaseline {
 			continue
 		}
@@ -542,12 +592,39 @@ func (g *gridRun) alignLanesIslandBaselines() {
 		groups[k] = append(groups[k], it)
 		it.cshim, it.cdir = b, dir
 	}
+	// Boxes of the container's own writing mode in the lane take their end
+	// margin edge as the baseline and join the group of rightward-stacking
+	// boxes, as in a grid (see applyColShims).
+	par := map[*gItem]bool{}
+	for _, k := range order {
+		if k.dir != 1 {
+			continue
+		}
+		for _, it := range g.items {
+			if it.frag == nil || it.cdir != 0 || it.sub != nil || g.c.isIsland(it.box) || it.st.WritingMode.Vertical() ||
+				it.pos[gCol] != k.col || it.span[gCol] != 1 || g.itemAlign(it, gCol).Kind != AlignBaseline {
+				continue
+			}
+			e := edgeSetNoPercent(it.st)
+			if e.mlAuto || e.mrAuto {
+				continue
+			}
+			it.cdir, it.cjoin = 1, true
+			it.cshim = it.frag.W + e.mr
+			par[it] = true
+			groups[k] = append(groups[k], it)
+		}
+	}
 	for _, k := range order {
 		grp := groups[k]
 		// A box alone in its lane has no shim and lies against the side its
 		// blocks start at (CSS Box Alignment 3 section 9.3).
 		far := 0.0
 		for _, it := range grp {
+			if par[it] {
+				far = math.Max(far, it.cshim)
+				continue
+			}
 			far = math.Max(far, it.cshim+g.startMargin(it))
 		}
 		for _, it := range grp {

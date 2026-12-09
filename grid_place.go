@@ -114,6 +114,9 @@ type gItem struct {
 	// cjoin marks an item of the container's own writing mode that took the
 	// end of its margin box as the baseline of an island group (cdir is 1).
 	cjoin bool
+	// jbase is the baseline offset of an island item from the side its blocks
+	// start at, kept to settle a group once the widths of its members are known.
+	jbase float64
 	// cbase is 1 or 2 when the item's own align-content is a first or last
 	// baseline: it then joins the baseline group of its row, and cpad is the
 	// padding added on the block-start (first) or block-end (last) side of its
