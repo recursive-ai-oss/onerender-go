@@ -16,7 +16,7 @@ type boxPiece struct {
 	m       fontMetrics
 	hasOff  bool
 	valign  VerticalAlign
-	aligned int // 0 none, 1 top, 2 bottom
+	aligned int // 0 none, 1 top, 2 bottom, 3 center
 	// segs are the stretches of the line the box occupies when bidi
 	// reordering has put text of other boxes between its parts (CSS 2.2
 	// section 9.10; UAX 9): one fragment each.
@@ -704,6 +704,8 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 			p.aligned = 1
 		case VerticalAlignBottom:
 			p.aligned = 2
+		case VerticalAlignCenter:
+			p.aligned = 3
 		}
 		p.hasOff = true
 	}
@@ -797,6 +799,10 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 			alignedH = append(alignedH, it.ah)
 			botH = math.Max(botH, it.ah)
 			continue
+		case VerticalAlignCenter:
+			atomAlign[k] = 3
+			alignedH = append(alignedH, it.ah)
+			continue
 		}
 		top := baseOff - abase
 		atomTop[k] = top
@@ -857,6 +863,9 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 			p.off = (lineTop + p.a) - baseY
 		case 2:
 			p.off = (lineBot - p.d) - baseY
+		case 3:
+			// The box's centre sits on the line box's centre.
+			p.off = (lineTop+lineBot)/2 + (p.a-p.d)/2 - baseY
 		}
 	}
 	for k := range A {
@@ -865,6 +874,8 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 			atomTop[k] = lineTop - baseY
 		case 2:
 			atomTop[k] = lineBot - baseY - pa.items[A[k].item].ah
+		case 3:
+			atomTop[k] = (lineTop+lineBot)/2 - baseY - pa.items[A[k].item].ah/2
 		}
 	}
 

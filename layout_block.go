@@ -1224,6 +1224,28 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 			// Laid out up to the clamp point already. Floats that reach past the
 			// content edge are clipped to it (CSS Overflow 4 section 5.3.1).
 			boxFrag.clampSet = len(cbfc.floats) > 0
+			if lineTrim&TextBoxTrimEnd != 0 {
+				// The last line shown ends the block, so it is where the end is
+				// trimmed even in a nested block that is not the last child (CSS
+				// Inline 3 section 6.1). A line the trim already reached leaves the
+				// content end above the line's bottom, and nothing more is cut.
+				if d, ok := st.TextBoxEdge.under(c.metricsFor(st)); ok {
+					ctop := cy
+					if bfcRoot {
+						ctop = 0
+					}
+					pts := c.clampPoints(boxFrag, b, ctop, c.clampBuf[:0])
+					c.clampBuf = pts[:0]
+					for i := len(pts) - 1; i >= 0; i-- {
+						if ln := pts[i].line; ln != nil {
+							if math.Abs(cursor+strut.sum()-pts[i].y) < 1e-6 {
+								cursor -= ln.H - ln.baseline - d
+							}
+							break
+						}
+					}
+				}
+			}
 		} else {
 			ctop := cy
 			if bfcRoot {
@@ -1237,7 +1259,11 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 			}
 			pts := c.clampPoints(boxFrag, b, ctop, c.clampBuf[:0])
 			c.clampBuf = pts[:0]
-			pt, ok := chooseClamp(pts, st.LineClamp, st.LineClampAuto, ctop+limit, cursor+strut.sum())
+			trimUnder, trimEnd := 0.0, false
+			if lineTrim&TextBoxTrimEnd != 0 {
+				trimUnder, trimEnd = st.TextBoxEdge.under(c.metricsFor(st))
+			}
+			pt, ok := chooseClamp(pts, st.LineClamp, st.LineClampAuto, ctop+limit, cursor+strut.sum(), trimEnd, trimUnder)
 			if !ok && !second && !math.IsInf(limit, 1) && len(cbfc.floats) > 0 {
 				// Nothing to cut, but floats still hang past a limited
 				// block-end content edge and are clipped to it.
