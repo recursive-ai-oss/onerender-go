@@ -39,6 +39,13 @@ func firstLetterLen(b []byte, lang string) int {
 		return 0
 	}
 	i += n
+	if isRegionalIndicator(r) && i < len(b) {
+		// Two regional indicators make one flag, a single typographic
+		// letter unit (Unicode UAX #29 rule GB12).
+		if r2, n2 := utf8.DecodeRune(b[i:]); isRegionalIndicator(r2) {
+			i += n2
+		}
+	}
 	i += letterTail(b[i:])
 	if isDigraphStart(lang, r) && i < len(b) {
 		// The Dutch "ij" counts as one letter when both halves have the same
@@ -64,6 +71,25 @@ func firstLetterLen(b []byte, lang string) int {
 		}
 	}
 	return end
+}
+
+// firstLetterPunctOnly reports whether a text holds nothing but the punctuation
+// (and the spaces between it) that comes before a first letter, so the letter
+// itself is in what follows.
+func firstLetterPunctOnly(b []byte) bool {
+	i := 0
+	for i < len(b) {
+		r, n := utf8.DecodeRune(b[i:])
+		if isFirstLetterPunct(r) {
+			i += n
+			i += markRun(b[i:])
+		} else if i > 0 && isFirstLetterSpace(r) {
+			i += n
+		} else {
+			return false
+		}
+	}
+	return true
 }
 
 // markRun returns the byte length of the combining marks at the start of b.
@@ -322,3 +348,7 @@ func (c *layoutCtx) isFormControl(b *Box) bool {
 	}
 	return false
 }
+
+// isRegionalIndicator reports whether r is one of the regional indicator
+// symbols that pair up into flags.
+func isRegionalIndicator(r rune) bool { return r >= 0x1F1E6 && r <= 0x1F1FF }

@@ -772,6 +772,11 @@ func (q *painter) paintLineBG(op *paintOp) {
 			continue
 		}
 		r := Rect{X: op.x + k.X, Y: op.y + op.f.firstTop, W: k.W, H: op.f.firstH}
+		if k.Kind == FragInline && k.Box != nil && k.Box.firstWrap {
+			// The wrapper moved by vertical-align takes its background
+			// along, at its own content area.
+			r = Rect{X: op.x + k.X, Y: op.y + k.Y, W: k.W, H: k.H}
+		}
 		if !found {
 			u, found = r, true
 			continue

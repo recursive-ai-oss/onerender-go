@@ -116,6 +116,7 @@ type Box struct {
 	replacedZk   float64
 	queued       bool
 	splitAfter   bool   // an inline box continued after a block it contains
+	firstWrap    bool   // the inline box that stands for ::first-line when it sets vertical-align
 	control      bool   // a form control, which a grid stretches in its area like a non-replaced box
 	fieldset     bool   // the box of a fieldset element, which makes its own formatting context
 	bars         barSet // the scrollbars the box showed in its last layout

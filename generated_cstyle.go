@@ -1,6 +1,7 @@
 package onerender
 
 import (
+	"strconv"
 	"strings"
 
 	"recursiveai.org/go/onefont"
@@ -700,7 +701,16 @@ func parseAdditiveSymbols(v string) ([]additiveTerm, bool) {
 			ws, ss = f[1], f[0]
 		}
 		w, ok := counterInt(ws)
-		if !ok || w < 0 {
+		if ok && w < 0 {
+			// CSS Values 4 section 10.9: a math function used where only
+			// non-negative integers are allowed clamps to 0; a written
+			// negative literal is still invalid.
+			if _, lit := strconv.Atoi(trimSpace(ws)); lit == nil {
+				return nil, false
+			}
+			w = 0
+		}
+		if !ok {
 			return nil, false
 		}
 		sy, ok := parseCounterSymbols(ss)

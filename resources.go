@@ -87,6 +87,11 @@ type fetchResult struct {
 // an address the host does not have is not asked for again on every layout.
 // It returns nothing when the page has no resolver.
 func (p *Page) fetch(u string) ([]byte, bool) {
+	if hasPrefixFold(u, "data:") {
+		// A data: address carries its bytes; no host is asked.
+		d, _, ok := p.resource(u)
+		return d, ok
+	}
 	if p.opts.Resources == nil {
 		return nil, false
 	}

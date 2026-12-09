@@ -354,6 +354,7 @@ func fixDeclared(st *Style, cs *onehtml.ComputedStyle, parent *Style, styles *on
 	// vi and vb follow the writing mode of the element they are used on, as
 	// browsers resolve them (CSS Values 4 section 6.1.2 names the root element).
 	u := unitCtx{fs: st.FontSize, rootFs: rootSize, vw: vw, vh: vh, vertical: st.WritingMode.Vertical()}
+	fixFontSizeViVb(st, cs, parent, styles, n, u, rootSt)
 	if exch {
 		// lh needs the element's line height, and the root-prefixed forms the
 		// root element's; the other font units come from the page's font
@@ -381,6 +382,7 @@ func fixDeclared(st *Style, cs *onehtml.ComputedStyle, parent *Style, styles *on
 	parseGridStyle(st, cs, styles, n, u)
 	fixClipSyntax(st, cs, styles, n)
 	fixListStyleSymbols(st, styles, n)
+	fixLightDarkNoneImage(st, cs, styles, n)
 	fixBoxShadowList(st, cs, styles, n, u)
 	fixBorderImageOrder(st, cs, styles, n, u)
 	if dropDep {
@@ -866,4 +868,55 @@ func inlineCanBeAtomic(tag string) bool {
 // whose unit depends on the font or the viewport and so needs resolving.
 func gradientNeedsPx(s string, u unitCtx) bool {
 	return indexOf(s, "gradient(") >= 0 && pxify(s, u, false) != s
+}
+
+// fixFontSizeViVb reads a font-size written in vi or vb again with the
+// element's own writing mode, which the cascade (it knows only the root's)
+// cannot do. Browsers resolve these units against the element's own axis,
+// which is observable in font-size where the element's mode differs from the
+// root's (CSS Values 4 section 6.1.2 names the root element).
+func fixFontSizeViVb(st *Style, cs *onehtml.ComputedStyle, parent *Style, styles *onehtml.Styles, n onehtml.Node, u unitCtx, rootSt *Style) {
+	if rootSt == nil || st.WritingMode.Vertical() == rootSt.WritingMode.Vertical() {
+		return
+	}
+	text, ok := declaredValue(styles, n, cs, "font-size")
+	if !ok || !hasExChUnit(text) {
+		return
+	}
+	low := asciiLower(text)
+	if indexOf(low, "vi") < 0 && indexOf(low, "vb") < 0 {
+		return
+	}
+	for _, other := range [...]string{"ex", "ch", "cap", "ic", "lh"} {
+		if indexOf(low, other) >= 0 {
+			return
+		}
+	}
+	parentSize := 16.0
+	if parent != nil {
+		parentSize = parent.FontSize
+	}
+	u.fs = parentSize
+	l, ok := ParseLength(pxify(text, u, true))
+	if !ok || l.Kind != LengthPx || l.Px < 0 || l.Px == st.FontSize {
+		return
+	}
+	old := st.FontSize
+	st.FontSize = l.Px
+	reResolveEm(st, cs, styles, n, old)
+	if !st.LineHeightNormal && st.LineHeightNumber > 0 {
+		st.LineHeight = float64(st.LineHeightNumber * l.Px)
+	}
+}
+
+// fixLightDarkNoneImage keeps a none chosen through light-dark() as an image:
+// CSS Color 5 section 4.3 makes it a transparent image, not the keyword, so a
+// list item gets an invisible marker image instead of its bullet.
+func fixLightDarkNoneImage(st *Style, cs *onehtml.ComputedStyle, styles *onehtml.Styles, n onehtml.Node) {
+	if st.ListStyleImage != "" || styles == nil {
+		return
+	}
+	if t, ok := declaredValue(styles, n, cs, "list-style-image"); ok && hasPrefix(asciiLower(trimSpace(t)), "light-dark(") {
+		st.ListStyleImage = "linear-gradient(transparent)"
+	}
 }

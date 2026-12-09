@@ -470,6 +470,12 @@ func cssColorIn(s string, cur Color, wide bool) (Color, bool) {
 	if c.IsCurrentColor() {
 		return cur, true
 	}
+	if !wide {
+		if l, ok := extremeLightness(c); ok {
+			a, _ := c.Alpha()
+			return Color{l, l, l, float32(math.Max(0, math.Min(1, a)))}, true
+		}
+	}
 	if c2, err := c.Convert(css.SRGB); err == nil {
 		c = c2
 	}
@@ -481,6 +487,13 @@ func cssColorIn(s string, cur Color, wide bool) (Color, bool) {
 	if wide {
 		col.A = clampColor(col).A
 		return col, true
+	}
+	if cl := clampColor(col); cl.R != col.R || cl.G != col.G || cl.B != col.B {
+		// CSS Color 4 section 14: a colour outside the sRGB gamut is mapped
+		// by reducing its OKLCH chroma, which keeps lightness 0% black and
+		// 100% white, where a plain clamp does not.
+		m := c.NRGBA()
+		return Color{float32(m.R) / 255, float32(m.G) / 255, float32(m.B) / 255, cl.A}, true
 	}
 	return clampColor(col), true
 }
@@ -689,6 +702,7 @@ func parseGradient(s string, cur Color) (*GradientSpec, bool) {
 		}
 		var st StopSpec
 		have := false
+		npos := 0
 		for _, w := range fs {
 			if isNumStart(w) {
 				l, ok := ParseLength(w)
@@ -708,18 +722,40 @@ func parseGradient(s string, cur Color) (*GradientSpec, bool) {
 						g.Stops = append(g.Stops, st)
 					}
 					st.Pos, st.HasPos = l, true
+					npos++
 					continue
 				}
 			}
-			if c, ok := cssColorIn(w, cur, true); ok {
+			if c, ok := cssColorIn(w, cur, true); ok && !have {
 				st.Color, have = c, true
 				modern = modern || nonLegacyColorWord(w)
+				continue
 			}
+			// CSS Images 3 section 3.4.1: a stop is a colour with at most two
+			// positions, and a hint is one position alone; any other word
+			// (an unknown unit, a second colour) makes the gradient invalid.
+			return nil, false
+		}
+		if npos > 2 || (!have && npos != 1) {
+			return nil, false
 		}
 		st.Hint = !have
 		g.Stops = append(g.Stops, st)
 	}
 	if len(g.Stops) == 0 {
+		return nil, false
+	}
+	// A gradient has at least one colour stop (CSS Images 4 section 3.5.1),
+	// and a hint sits between two stops.
+	colours := 0
+	for i, st := range g.Stops {
+		if !st.Hint {
+			colours++
+		} else if i == 0 || i == len(g.Stops)-1 || g.Stops[i-1].Hint {
+			return nil, false
+		}
+	}
+	if colours < 1 {
 		return nil, false
 	}
 	if modern && g.Interp == "" {
@@ -2231,4 +2267,31 @@ func parseDecoInset(d *DecorationSpec, v string) {
 		px[1], pct[1] = px[0], pct[0]
 	}
 	d.InsetStart, d.InsetEnd, d.InsetStartPct, d.InsetEndPct = px[0], px[1], pct[0], pct[1]
+}
+
+// extremeLightness reports white (1) or black (0) for a lab, lch, oklab or
+// oklch colour whose lightness is at or past its range end: whatever the
+// chroma, it paints as white or black (CSS Color 4 section 14, observed in
+// browsers for the CIE spaces too).
+func extremeLightness(c css.Color) (float32, bool) {
+	var top float64
+	switch c.Space() {
+	case css.Lab, css.LCH:
+		top = 100
+	case css.OKLab, css.OKLCH:
+		top = 1
+	default:
+		return 0, false
+	}
+	l, none := c.Component(0)
+	if none {
+		return 0, false
+	}
+	if l >= top {
+		return 1, true
+	}
+	if l <= 0 {
+		return 0, true
+	}
+	return 0, false
 }

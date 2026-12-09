@@ -306,6 +306,7 @@ func (r *renderer) render(ctx context.Context, p string, print bool) (map[string
 	fonts := onerender.NewRegisteredFonts()
 	fonts.SetSystemFonts(sysFonts{r})
 	linkCharsets := linkCharsetMap(html, path.Dir(urlPath))
+	linked := linkedSheets(html, path.Dir(urlPath))
 	opts := render.Options{
 		Width: winW, Height: winH, DevicePixelRatio: 1,
 		Fonts: fonts, ClassicScrollbars: true, Scripting: true,
@@ -318,6 +319,12 @@ func (r *renderer) render(ctx context.Context, p string, print bool) (map[string
 			}
 			b, h, ok := r.env.serve(pu.path, pu.query)
 			if !ok {
+				return nil, false
+			}
+			if linked[pu.path] && (strings.HasPrefix(h["content-type"], "text/plain") || h["content-type"] == "" && asciiFold(path.Ext(pu.path)) == ".txt") {
+				// A style sheet sent as text/plain is not CSS in a document in
+				// standards mode (HTML Standard, fetching and processing a
+				// linked resource), so it is ignored.
 				return nil, false
 			}
 			if strings.HasSuffix(pu.path, ".css") || strings.HasPrefix(h["content-type"], "text/css") {
@@ -563,6 +570,39 @@ func linkCharsetMap(html, dir string) map[string]encoding.Encoding {
 			out = map[string]encoding.Encoding{}
 		}
 		out[p] = e
+	}
+	return out
+}
+
+// linkedSheets finds the paths of the style sheets the document links with
+// <link rel=stylesheet>.
+func linkedSheets(html, dir string) map[string]bool {
+	var out map[string]bool
+	for _, l := range linkTagRe.FindAllString(html, -1) {
+		var rel, href string
+		for _, a := range attrAnyRe.FindAllStringSubmatch(l, -1) {
+			v := a[2] + a[3] + a[4]
+			switch asciiFold(a[1]) {
+			case "rel":
+				rel = asciiFold(v)
+			case "href":
+				href = strings.TrimSpace(v)
+			}
+		}
+		if href == "" || !strings.Contains(" "+rel+" ", " stylesheet ") || strings.Contains(href, "://") {
+			continue
+		}
+		if i := strings.IndexAny(href, "?#"); i >= 0 {
+			href = href[:i]
+		}
+		p := href
+		if !strings.HasPrefix(p, "/") {
+			p = path.Join(dir, p)
+		}
+		if out == nil {
+			out = map[string]bool{}
+		}
+		out[p] = true
 	}
 	return out
 }
