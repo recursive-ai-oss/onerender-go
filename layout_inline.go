@@ -821,17 +821,18 @@ func (c *layoutCtx) layoutAtomic(b *Box, it *item, in inlineIn) {
 	// centre of its margin box (CSS Writing Modes 4 section 4.1, CSS Inline 3
 	// section 4; observed in browsers for form controls).
 	mixed := (c.frame == WritingModeVerticalRl || c.frame == WritingModeVerticalLr) && st.TextOrientation != TextOrientationSideways
-	// Form controls and, in vertical-rl, an empty inline-block do so; a flex
-	// container or an empty inline-block of vertical-lr keeps the bottom
-	// margin edge (observed in browsers).
+	// A flex container with text in it, or an empty inline-block of
+	// vertical-lr, keeps the bottom margin edge (observed in browsers).
 	// A replaced box has no baseline either, so in a vertical line it is
 	// centred on the central baseline too (CSS Writing Modes 4 section 4.1;
 	// observed in browsers for images).
-	emptyBlock := b.Kind != BoxReplaced && cc2 == nil && c.frame == WritingModeVerticalRl && st.TextOrientation != TextOrientationSideways
-	// An empty inline-block in a vertical-rl line is centred too: its
-	// synthesized baseline is the central one (CSS Writing Modes 4 section
-	// 4.1; observed in browsers).
-	it.central, it.ownCentral = synth && mixed && (cc2 != nil || b.Kind == BoxReplaced || emptyBlock), !synth && mixed && b.Kind != BoxReplaced
+	// An atomic inline with no text anywhere in it has no baseline of its own
+	// to offer: in a vertical-rl line it is centred on the central baseline
+	// (CSS Writing Modes 4 section 4.1; observed in browsers), a flex
+	// container of empty items included.
+	emptyBlock := b.Kind != BoxReplaced && cc2 == nil && c.frame == WritingModeVerticalRl && st.TextOrientation != TextOrientationSideways && !holdsText(b)
+	it.central = synth && mixed && (cc2 != nil || b.Kind == BoxReplaced) || emptyBlock
+	it.ownCentral = !synth && mixed && b.Kind != BoxReplaced && !emptyBlock
 }
 
 // imageInputBaseline is where an image input without a picture and with
@@ -2460,4 +2461,20 @@ func noBreakBefore(r rune) bool {
 		return true
 	}
 	return unicode.Is(unicode.Pe, r)
+}
+
+// holdsText reports whether any text box lies inside b; the walk is bounded.
+func holdsText(b *Box) bool {
+	stack := []*Box{b}
+	for n := 0; len(stack) > 0 && n < 256; n++ {
+		cur := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		for _, ch := range cur.Children {
+			if ch.Kind == BoxText {
+				return true
+			}
+			stack = append(stack, ch)
+		}
+	}
+	return len(stack) > 0
 }

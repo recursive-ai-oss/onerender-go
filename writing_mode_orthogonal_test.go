@@ -90,3 +90,23 @@ func TestFloatsAfterTextShareTheLine(t *testing.T) {
 		}
 	}
 }
+
+// A block of the other writing mode inside an inline-block gives it no
+// baseline: the inline-block sits on its own text's baseline, level with the
+// text beside it.
+func TestOrthogonalChildGivesNoBaseline(t *testing.T) {
+	p := newTestPage(t, `<body style="margin:0;font:20px/1 Ahem"><span id=a>aaa</span> <div id=i style="display:inline-block">bbb<div style="writing-mode:vertical-rl">vvv</div></div></body>`, 400, 300)
+	if a, i := rectOf(t, p, "a"), rectOf(t, p, "i"); a.Y != i.Y {
+		t.Fatalf("text at %v, inline-block at %v, want them level", a.Y, i.Y)
+	}
+}
+
+// Empty inline boxes of every kind sit on the central baseline of a
+// vertical-rl line, so an empty inline-block and an inline flex container of
+// empty items side by side line up.
+func TestVerticalEmptyAtomicsAlign(t *testing.T) {
+	p := newTestPage(t, `<body style="margin:0"><div style="width:100px;height:100px;line-height:0;writing-mode:vertical-rl"><span id=a style="display:inline-block;width:100px;height:50px"></span><span id=b style="display:inline-flex"><div style="width:100px;height:50px"></div></span></div></body>`, 400, 300)
+	if a, b := rectOf(t, p, "a"), rectOf(t, p, "b"); a.X != b.X || a.W != b.W {
+		t.Fatalf("inline-block at %v+%v, flex at %v+%v, want the same column", a.X, a.W, b.X, b.W)
+	}
+}
