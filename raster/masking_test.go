@@ -183,3 +183,12 @@ func TestClipPropertyClipsFixedDescendant(t *testing.T) {
 		t.Errorf("fixed descendant outside the clip painted %v", c)
 	}
 }
+
+// The cascade serializes a string with its quotes escaped, so a single-quoted
+// data: URL holding double quotes must still decode to its image.
+func TestDataURLWithQuotesInStyleSheet(t *testing.T) {
+	img := renderMask(t, `<style>div{width:50px;height:50px;background:url('data:image/svg+xml,%3Csvg xmlns="http://www.w3.org/2000/svg" width="50" height="50"%3E%3Crect width="50" height="50" fill="black"/%3E%3C/svg%3E')}</style><div></div>`, 60, 60, nil)
+	if c := px(img, 10, 10); c.R != 0 || c.G != 0 || c.B != 0 {
+		t.Errorf("pixel = %v, want black", c)
+	}
+}
