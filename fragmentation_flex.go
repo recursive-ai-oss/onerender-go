@@ -151,6 +151,7 @@ func alignFlexLine(root *Fragment, h flexLineHit, start, limit float64, maxDepth
 	}
 	type move struct{ at, d float64 }
 	moves := make(map[int]move)
+	pushLine := false
 	for _, i := range h.items {
 		c := f.Children[i]
 		ct := top + c.Y
@@ -168,8 +169,14 @@ func alignFlexLine(root *Fragment, h flexLineHit, start, limit float64, maxDepth
 		cut, next, done, _ := fr.nextRaw(s, limit-ct-s, false, -1)
 		if done || cut.Forced || cut.Overflow {
 			if cut.Forced || cut.Overflow {
-				// The item has no break to use here: leave the line to the
-				// strip's own breaks.
+				// The item has no break to use here. When it starts in this
+				// fragmentainer, below content of its own container, the whole
+				// line starts the next fragmentainer instead; otherwise the
+				// line is left to the strip's own breaks.
+				if !cut.Forced && ct > start+fragEps && heldByMonolith(c, ct, limit) && lineHasPredecessor(f, h.items, top) {
+					pushLine = true
+					break
+				}
 				return nil, false
 			}
 			continue
@@ -177,6 +184,9 @@ func alignFlexLine(root *Fragment, h flexLineHit, start, limit float64, maxDepth
 		if d := limit - ct - next; d > fragEps {
 			moves[i] = move{ct + next, d}
 		}
+	}
+	if pushLine {
+		return pushFlexLine(chain, tops, h, limit)
 	}
 	if len(moves) == 0 {
 		return nil, false
@@ -270,4 +280,111 @@ func alignFlexLine(root *Fragment, h flexLineHit, start, limit float64, maxDepth
 		below = nc
 	}
 	return below, true
+}
+
+// lineHasPredecessor reports whether the container f has an in-flow child
+// above the line made of items, which is where a break before the line can
+// fall (CSS Fragmentation 3 section 4.1: class A break between lines).
+func lineHasPredecessor(f *Fragment, items []int, top float64) bool {
+	in := make(map[int]bool, len(items))
+	lineTop := math.Inf(1)
+	for _, i := range items {
+		in[i] = true
+		lineTop = math.Min(lineTop, f.Children[i].Y)
+	}
+	for i, c := range f.Children {
+		if !in[i] && isInFlowBlock(c) && c.Y+c.H <= lineTop+fragEps {
+			return true
+		}
+	}
+	return false
+}
+
+// pushFlexLine moves the line h down so that it starts at strip offset limit,
+// the start of the next fragmentainer, as a break before the line does: the
+// container grows by the distance and what follows it moves down with it.
+func pushFlexLine(chain []*Fragment, tops []float64, h flexLineHit, limit float64) (*Fragment, bool) {
+	f := chain[len(chain)-1]
+	top := tops[len(tops)-1]
+	lineTop := math.Inf(1)
+	for _, i := range h.items {
+		lineTop = math.Min(lineTop, top+f.Children[i].Y)
+	}
+	d := limit - lineTop
+	if d <= fragEps {
+		return nil, false
+	}
+	items := make(map[int]bool, len(h.items))
+	for _, i := range h.items {
+		items[i] = true
+	}
+	oldBottom := math.Inf(-1)
+	for _, i := range h.items {
+		c := f.Children[i]
+		oldBottom = math.Max(oldBottom, top+c.Y+c.H+math.Max(0, boxMargin(c, f.W, EdgeBottom)))
+	}
+	var below *Fragment
+	grow := d
+	for lvl := len(chain) - 1; lvl >= 0; lvl-- {
+		old := chain[lvl]
+		nc := new(Fragment)
+		*nc = *old
+		old.shared = true
+		kids := make([]*Fragment, len(old.Children))
+		copy(kids, old.Children)
+		if lvl < len(chain)-1 {
+			kids[h.path[lvl]] = below
+		}
+		stop := lvl > 0 && old.Box != nil && setBlockSize(old)
+		if grow > 0 && !stop {
+			nc.H += grow
+			nc.contH += grow
+		} else if stop {
+			grow = 0
+		}
+		for j, c := range kids {
+			move := false
+			if lvl == len(chain)-1 {
+				move = items[j] || (c.Kind == FragBox && c.Box != nil && isInFlowBlock(c) && tops[lvl]+c.Y >= oldBottom-fragEps)
+			} else {
+				move = j > h.path[lvl] && tops[lvl]+c.Y >= oldBottom-fragEps
+			}
+			if !move || (c.Kind == FragBox && c.Box != nil && absLike(c.Box.Style)) {
+				continue
+			}
+			by := grow
+			if lvl == len(chain)-1 && items[j] {
+				by = d
+			}
+			if by == 0 {
+				continue
+			}
+			cc := new(Fragment)
+			*cc = *c
+			c.shared = true
+			cc.Y += by
+			kids[j] = cc
+		}
+		nc.Children = kids
+		for _, k := range kids {
+			k.parent = nc
+		}
+		below = nc
+	}
+	return below, true
+}
+
+// heldByMonolith reports whether the item c, at strip offset ct, has a child
+// that no break can split and that runs across the strip offset limit: the
+// item cannot end its fragment before that child, so it has to start later.
+func heldByMonolith(c *Fragment, ct, limit float64) bool {
+	for _, k := range c.Children {
+		if k.Kind != FragBox || k.Box == nil || k.Box.OutOfFlow {
+			continue
+		}
+		if ct+k.Y < limit-fragEps && ct+k.Y+k.H > limit+fragEps && isMonolithicIn(k, FragmentColumns) {
+			return true
+		}
+	}
+	return false
 }

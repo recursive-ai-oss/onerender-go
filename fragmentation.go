@@ -1031,6 +1031,20 @@ func (fr *Fragmenter) SliceConsumed(size func(i int) float64, maxN int) ([]Cut, 
 				}
 			}
 		}
+		if shifts < maxConsumedShifts && !cut.Forced && !cut.Overflow && cur.kind == FragmentColumns && root != nil && !math.IsInf(h, 1) && next > cut.End+fragEps {
+			// The break dropped free space that a flex container spread between
+			// its items; the container keeps its block size, so what is dropped
+			// is added at its end.
+			if nr, ok := growDroppedSpace(root, cut.End, next-cut.End, cur.maxDepth); ok {
+				shifts++
+				nf := collectBreaks(nr, cur.kind, cur.maxDepth, nil, WritingModeHorizontalTb, nil)
+				nf.parSkip = cur.parSkip
+				nf.collectFloats(nr, cur.maxDepth)
+				nf.length, nf.trail, nf.balanced = math.Max(nr.H, flowReach(nr, cur.maxDepth)), cur.trail, cur.balanced
+				nf.shifts = cur.shifts
+				cur, root = nf, nr
+			}
+		}
 		if shifts < maxConsumedShifts && !cut.Forced && !cut.Overflow && cur.kind == FragmentColumns && root != nil && !math.IsInf(h, 1) && next > start+fragEps && next <= cut.End+fragEps {
 			if nr, ok := marginShift(root, cut.End, cur.maxDepth); ok {
 				shifts++
@@ -1043,6 +1057,80 @@ func (fr *Fragmenter) SliceConsumed(size func(i int) float64, maxN int) ([]Cut, 
 		}
 		start = next
 	}
+}
+
+// growDroppedSpace adds g at the end of the innermost flex container with a
+// block size of its own that holds y and spreads its free space (space-between,
+// space-around, space-evenly): a break at y drops g of that space, and the
+// container is no shorter for it. What follows the container moves down by g.
+// It reports false when no such container holds y.
+func growDroppedSpace(root *Fragment, y, g float64, maxDepth int) (*Fragment, bool) {
+	type step struct {
+		f   *Fragment
+		idx int
+	}
+	var path []step
+	f, top := root, 0.0
+	bestDepth := -1
+	for depth := 0; depth < maxDepth; depth++ {
+		next := -1
+		for i, c := range f.Children {
+			if c.Kind != FragBox || c.Box == nil || c.Box.OutOfFlow {
+				continue
+			}
+			if ct := top + c.Y; ct < y-fragEps && ct+c.H > y+fragEps {
+				next = i
+				break
+			}
+		}
+		if next < 0 {
+			break
+		}
+		c := f.Children[next]
+		path = append(path, step{f, next})
+		top += c.Y
+		f = c
+		if setBlockSize(c) && distributesSpace(c) {
+			bestDepth = len(path)
+		}
+	}
+	if bestDepth < 0 || g <= fragEps {
+		return nil, false
+	}
+	newRoot := new(Fragment)
+	*newRoot = *root
+	root.shared = true
+	newRoot.H += g
+	newRoot.contH += g
+	cur := newRoot
+	for k := 0; k < bestDepth; k++ {
+		st := path[k]
+		kids := make([]*Fragment, len(cur.Children))
+		copy(kids, cur.Children)
+		for j := st.idx + 1; j < len(kids); j++ {
+			c := kids[j]
+			if c.Box != nil && (c.Box.Style.Position == PositionAbsolute || c.Box.Style.Position == PositionFixed) && !staticBlockPos(c.Box.Style) {
+				continue
+			}
+			cc := new(Fragment)
+			*cc = *c
+			c.shared = true
+			cc.Y += g
+			kids[j] = cc
+		}
+		old := kids[st.idx]
+		nc := new(Fragment)
+		*nc = *old
+		old.shared = true
+		if k < bestDepth {
+			nc.H += g
+			nc.contH += g
+		}
+		kids[st.idx] = nc
+		cur.Children = kids
+		cur = nc
+	}
+	return newRoot, true
 }
 
 // marginShift cuts a strip anew for a break at y that falls inside the top
@@ -2737,6 +2825,16 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 			p.H = math.Max(fill-pt, p.H)
 		}
 		p.Resumed = ct < lo-fragEps || c.cutPre && c.Resumed
+		if p.Resumed && !p.Continued && kind == FragmentColumns && flexRowOf(c) != nil && c.Box.Style.Flex.Wrap != FlexWrapNowrap {
+			// The last fragment of a wrapping row flex container is as tall as
+			// its lines that a break pushed on need, even when the container's
+			// own block size has less left (CSS Flexbox 1 section 12).
+			for _, k := range c.Children {
+				if k.Kind == FragBox && k.Box != nil && isInFlowBlock(k) && ct+k.Y >= lo-fragEps && ct+k.Y < hi-fragEps {
+					p.H = math.Max(p.H, ct+k.Y+k.H-pt)
+				}
+			}
+		}
 		if c.Box.gapGeo != nil {
 			p.sliced, p.sliceS, p.origPad = true, pt-ct, c.padT
 			p.sliceE = p.sliceS
@@ -3267,4 +3365,25 @@ func absParentTop(top, lo, hi float64, cs *colSpace, carry sliceEnv) float64 {
 		return lo + math.Max(s1-s0, 0)
 	}
 	return lo
+}
+
+// distributesSpace reports whether f is a flex container whose free space
+// along the block axis is spread between its items (a column flex container)
+// or lines (a wrapping row flex container) by a space-between, space-around
+// or space-evenly distribution.
+func distributesSpace(f *Fragment) bool {
+	if f.Box == nil || f.Box.Style == nil {
+		return false
+	}
+	fs := &f.Box.Style.Flex
+	var a Alignment
+	switch {
+	case isColumnFlex(f):
+		a = fs.JustifyContent
+	case flexRowOf(f) != nil && fs.Wrap != FlexWrapNowrap:
+		a = fs.AlignContent
+	default:
+		return false
+	}
+	return a.Kind == AlignSpaceBetween || a.Kind == AlignSpaceAround || a.Kind == AlignSpaceEvenly
 }
