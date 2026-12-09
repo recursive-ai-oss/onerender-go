@@ -28,7 +28,7 @@ func (p *Page) markerStyle(item *Box, mn *node) (ms *Style, outside, ok bool) {
 	content := trimSpace(c.Content)
 	typ := ist.ListStyleType
 	isImg := false
-	if items, ok := parseContent(ist.ListStyleImage); ok && len(items) == 1 && items[0].kind == contentURL {
+	if _, ok := p.markerImageURL(ist); ok {
 		isImg = true
 	} else if isGradientImage(ist.ListStyleImage) {
 		isImg = true
@@ -129,4 +129,16 @@ func blockLevelMarker(d Display) Display {
 // (CSS Pseudo-Elements 4 section 4.1).
 func markerWraps(s *Style) bool {
 	return s.LineBreakAnywhere || s.WordBreak != WordBreakNormal || s.OverflowWrap != OverflowWrapNormal || s.Hyphens != HyphensManual
+}
+
+// markerLineExtent returns the ascent and descent, with leading, of the outside
+// marker of a list item whose first line holds it: its own font and line
+// height make the line taller when they are larger than the item's.
+func (c *layoutCtx) markerLineExtent(item *Box) (a, d float64) {
+	m := item.marker
+	if m == nil || m.Style.Display == DisplayNone {
+		return 0, 0
+	}
+	fm := c.metricsFor(m.Style)
+	return leadingAD(fm, lineHeightOf(m.Style, fm))
 }

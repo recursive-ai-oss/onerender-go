@@ -72,8 +72,11 @@ func (p *Page) resolveGenerated() {
 		for k := 0; k < maxDepth && parent != NoNode && t.nodes[parent].style != nil && t.nodes[parent].style.Display == DisplayContents; k++ {
 			parent = t.nodes[parent].parent
 		}
-		if n.pseudo == PseudoNone {
+		if n.pseudo == PseudoNone || n.pseudo == PseudoBefore || n.pseudo == PseudoAfter {
+			// A generated box with display: list-item has a marker too.
 			p.syncMarker(id)
+		}
+		if n.pseudo == PseudoNone {
 			if n.tag == "img" {
 				p.syncImageFallback(id)
 			}
@@ -503,8 +506,8 @@ func (p *Page) markerParts(id, owner NodeID, st *Style, insts []counterInst, par
 	typ := p.tree.nodes[owner].style.ListStyleType
 	// list-style-image replaces the counter or symbol (CSS Lists 3 section
 	// 3.1); an image that is not a url() falls back to the type.
-	if items, ok := parseContent(p.tree.nodes[owner].style.ListStyleImage); ok && len(items) == 1 && items[0].kind == contentURL {
-		return []genPart{{image: items[0].s}}, insts
+	if u, ok := p.markerImageURL(p.tree.nodes[owner].style); ok {
+		return []genPart{{image: u}}, insts
 	}
 	if isGradientImage(p.tree.nodes[owner].style.ListStyleImage) {
 		return []genPart{{gradient: trimSpace(p.tree.nodes[owner].style.ListStyleImage)}}, insts
@@ -534,6 +537,20 @@ func (p *Page) markerParts(id, owner NodeID, st *Style, insts []counterInst, par
 	return []genPart{{text: txt}}, insts
 }
 
+// markerImageURL returns the url of the image that replaces a list item's
+// marker. An image that cannot be loaded does not: the marker is drawn as if
+// list-style-image were none (CSS Lists 3 section 3.1).
+func (p *Page) markerImageURL(ist *Style) (string, bool) {
+	items, ok := parseContent(ist.ListStyleImage)
+	if !ok || len(items) != 1 || items[0].kind != contentURL {
+		return "", false
+	}
+	if _, _, loaded := p.imageNamed(items[0].s, false); !loaded {
+		return "", false
+	}
+	return items[0].s, true
+}
+
 // setGenChildren makes the children of a pseudo-element node match parts,
 // updating text in place when the shape is unchanged.
 func (p *Page) setGenChildren(id NodeID, parts []genPart) {
@@ -552,8 +569,13 @@ func (p *Page) setGenChildren(id NodeID, parts []genPart) {
 			sig = append(sig, 't')
 		}
 	}
+	// A generated list item keeps its marker as the first child.
+	first := n.first
+	if first != NoNode && first == n.pm {
+		first = t.nodes[first].next
+	}
 	if n.gen.set && string(sig) == n.gen.sig {
-		c := n.first
+		c := first
 		for _, g := range parts {
 			if c == NoNode {
 				break
@@ -572,7 +594,7 @@ func (p *Page) setGenChildren(id NodeID, parts []genPart) {
 		}
 		return
 	}
-	for c := n.first; c != NoNode; {
+	for c := first; c != NoNode; {
 		nx := t.nodes[c].next
 		t.Remove(c)
 		t.Free(c)

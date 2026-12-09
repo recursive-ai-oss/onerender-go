@@ -145,6 +145,10 @@ type inlineIn struct {
 	// annotations and emphasis marks reaching above the line use it before
 	// they make the line taller.
 	absorb float64
+	// markerA and markerD are the extents above and below the baseline that
+	// an outside marker adds to the first line, which holds it as an inline
+	// box of its own (CSS Lists 3 section 3.1.1); zero when there is none.
+	markerA, markerD float64
 }
 
 type absRec struct {
@@ -249,6 +253,15 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 		o := overlayFirstLine(s, b.Style, overlay)
 		styled[s] = o
 		return o
+	}
+	// A marker inside the block is not on the first line the ::first-line
+	// style styles: it keeps the style it has (observed in browsers; CSS
+	// Pseudo-Elements 4 leaves it open).
+	styleFor := func(bx *Box) *Style {
+		if overlay != nil && c.inMarker(bx, b) {
+			return bx.Style
+		}
+		return styleOf(bx.Style)
 	}
 	if overlay != nil {
 		pa.blockSt = styleOf(b.Style)
@@ -355,7 +368,7 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 				if !ob.splitAfterFlag() {
 					endW = edgeEnd(st, pa.cbW)
 				}
-				cl := item{kind: itClose, box: ob, st: styleOf(st), endW: endW, parent: parentItem()}
+				cl := item{kind: itClose, box: ob, st: styleFor(ob), endW: endW, parent: parentItem()}
 				if isIsolateStyle(st) {
 					// The terminating PDI is the last control closeCtl wrote.
 					cl.ctl = len(pa.ps) - 3 + 1
@@ -383,7 +396,7 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 			}
 			pa.items = append(pa.items, item{kind: kind, box: ch, st: ch.Style, parent: parentItem()})
 		case ch.Kind == BoxText:
-			st := styleOf(ch.Style)
+			st := styleFor(ch)
 			pl0, ps0 := prevLetter, prevSpace
 			start := len(pa.ps)
 			if st.TextFullWidth {
@@ -424,9 +437,9 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 			// section 2.1).
 			prevLetter = false
 			letterPending = false
-			pa.items = append(pa.items, item{kind: itBreak, box: ch, st: styleOf(ch.Style), s: start, e: len(pa.ps), parent: parentItem()})
+			pa.items = append(pa.items, item{kind: itBreak, box: ch, st: styleFor(ch), s: start, e: len(pa.ps), parent: parentItem()})
 		case ch.Kind == BoxInline || emptyRubyBox(ch):
-			st := styleOf(ch.Style)
+			st := styleFor(ch)
 			startW := 0.0
 			if !ch.Continuation {
 				startW = edgeStart(st, pa.cbW)

@@ -187,7 +187,7 @@ func isFirstLetterPunct(r rune) bool {
 // ::first-letter style floats it. n bytes of the collapsed text starting at
 // start are the letter.
 func (c *layoutCtx) addFirstLetter(pa *para, block *Box, ch *Box, st *Style, styleOf func(*Style) *Style, letter *Style, start, n int, collapsible, prevLetter, prevSpace bool, parent int) {
-	ls := styleOf(letter)
+	ls := styleOf(inheritLetterFrom(letter, st))
 	if m := block.Style.WritingMode; m.Vertical() {
 		// The letter is laid out in the block's logical frame, so its
 		// physical sides and sizes are renamed to the frame's.

@@ -553,6 +553,15 @@ func (p *Page) setBoxText(id NodeID) bool {
 	return true
 }
 
+// brBreaks reports whether a br makes a forced line break. One that has been
+// given generated content is an ordinary inline box that holds it: HTML
+// Standard section 15.3.1 makes br a line break through a display value of its
+// own, which the author's display: inline replaces.
+func (p *Page) brBreaks(id NodeID, st *Style) bool {
+	n := &p.tree.nodes[id]
+	return n.tag == "br" && st.Display == DisplayInline && n.pb == NoNode && n.pa == NoNode
+}
+
 func (p *Page) newElementBox(id NodeID) *Box {
 	st := p.tree.nodes[id].style
 	kind, atomic, oof := kindFor(st)
@@ -560,7 +569,7 @@ func (p *Page) newElementBox(id NodeID) *Box {
 	if kind == BoxInline {
 		b.Kind = BoxInline
 	}
-	if p.tree.nodes[id].tag == "br" && st.Display == DisplayInline {
+	if p.brBreaks(id, st) {
 		b.Kind = BoxBreak
 	}
 	if tag := p.tree.nodes[id].tag; tag == "thead" || tag == "tfoot" {
@@ -932,7 +941,7 @@ func (p *Page) buildChildren(a *Box) {
 				continue
 			}
 			kind, atomic, oof = flexItemKind(st)
-		} else if cn.tag == "br" && st.Display == DisplayInline {
+		} else if p.brBreaks(cid, st) {
 			kind = BoxBreak
 		}
 		if cn.tag == "embed" && !p.embeddedImage(cid) && !p.hasFrameDoc(cid) || cn.tag == "audio" && !p.hasAttr(cid, "controls") {

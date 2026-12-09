@@ -179,3 +179,119 @@ func TestInsideMarkerStaysInOnePiece(t *testing.T) {
 		t.Errorf("li = %v high, want one line", h)
 	}
 }
+
+func TestGeneratedListItemHasMarker(t *testing.T) {
+	// CSS Lists 3 section 3: any box with display: list-item gets a marker,
+	// including a ::before or ::after box, which keeps its own content too.
+	p := newTestPage(t, pseudoBase+`div::after{content:"Filler";display:list-item;list-style-type:decimal;margin-left:1em}</style>
+<div id=a>text</div>`, 400, 200)
+	a := byID(t, p, "a")
+	pa := p.Tree().PseudoNode(a, PseudoAfter)
+	if pa == NoNode {
+		t.Fatal("no ::after node")
+	}
+	m := p.Tree().PseudoNode(pa, PseudoMarker)
+	if m == NoNode {
+		t.Fatal("the list-item ::after has no marker")
+	}
+	if p.Tree().FirstChild(m) == NoNode {
+		t.Errorf("marker has no content")
+	}
+	if r := rectOf(t, p, "a"); r.H < 35 {
+		t.Errorf("div is %v high, want two lines", r.H)
+	}
+}
+
+func TestMarkerImageThatCannotLoadFallsBackToType(t *testing.T) {
+	// CSS Lists 3 section 3.1: an image that does not load leaves the marker to
+	// list-style-type.
+	p := newTestPage(t, pseudoBase+`ol{margin:0;padding:0}</style>
+<ol><li id=a style="list-style-image:url(missing.png)">item</li></ol>`, 400, 200)
+	m := p.Tree().PseudoNode(byID(t, p, "a"), PseudoMarker)
+	if m == NoNode || p.Tree().FirstChild(m) == NoNode {
+		t.Fatal("the marker has no counter text")
+	}
+	if r := p.TextRects(p.Tree().FirstChild(m)); len(r) == 0 {
+		t.Error("the marker text is not laid out")
+	}
+}
+
+func TestBrWithGeneratedContentIsInline(t *testing.T) {
+	// HTML Standard section 15.3.1: br is a line break through its own display
+	// value; one that holds generated content is an inline box.
+	p := newTestPage(t, pseudoBase+`br{display:inline}br::before{content:"x"}</style>
+<div id=a>a<br>b</div>`, 400, 200)
+	if h := rectOf(t, p, "a").H; h > 25 {
+		t.Errorf("div is %v high, want one line", h)
+	}
+}
+
+func TestOutsideMarkerFollowsFloatedLine(t *testing.T) {
+	// The outside marker hangs off the start of the first line, which a float
+	// beside the item pushes inwards (CSS 2.2 section 9.5).
+	p := newTestPage(t, pseudoBase+`#f{float:left;width:100px;height:100px}#a{display:list-item;list-style:decimal}</style>
+<div id=f></div><div id=a>item</div>`, 400, 200)
+	m := p.Tree().PseudoNode(byID(t, p, "a"), PseudoMarker)
+	r := p.TextRects(p.Tree().FirstChild(m))
+	if len(r) == 0 || r[0].X < 70 || r[0].X > 100 {
+		t.Errorf("marker text at %v, want it just left of x=100", r)
+	}
+}
+
+func TestEmptyItemMarkerFollowsFloatedLine(t *testing.T) {
+	p := newTestPage(t, pseudoBase+`#f{float:left;width:100px;height:100px}#a{display:list-item;list-style:square}</style>
+<div id=f></div><div id=a></div>`, 400, 200)
+	m := p.Tree().PseudoNode(byID(t, p, "a"), PseudoMarker)
+	r, ok := p.BoundingClientRect(m)
+	if !ok || r.X < 70 || r.X+r.W > 101 {
+		t.Errorf("marker box %v (%v), want it just left of x=100", r, ok)
+	}
+}
+
+func TestItemWithEmptyInlineBoxStillHasMarkerLine(t *testing.T) {
+	// An empty inline box makes no line of its own, so the marker's line is the
+	// only one and takes the marker's own font and line height.
+	p := newTestPage(t, pseudoBase+`li{list-style-type:lower-alpha;line-height:30px}li::marker,span{font-size:24px}</style>
+<ol style="margin:0;padding:0"><li id=a><span></span></li></ol>`, 400, 200)
+	if r := rectOf(t, p, "a"); r.H < 30 || r.H > 36 {
+		t.Errorf("item is %v high, want about one 30px marker line", r.H)
+	}
+	m := p.Tree().PseudoNode(byID(t, p, "a"), PseudoMarker)
+	if r, ok := p.BoundingClientRect(m); !ok || r.Y != 0 {
+		t.Errorf("marker box %v, want it on the item's line", r)
+	}
+}
+
+func TestFirstLetterInsideInlineKeepsItsFont(t *testing.T) {
+	// The letter is a child of the inline element it sits in, so a
+	// ::first-letter rule that sets only the colour leaves the element's
+	// font size alone (CSS Pseudo-Elements 4 section 3.2).
+	p := newTestPage(t, pseudoBase+`div::first-letter{color:blue}</style>
+<div><span id=s style="font-size:40px">Cx</span></div>`, 400, 200)
+	tr := p.TextRects(textChild(t, p, "s"))
+	if len(tr) < 2 {
+		t.Fatalf("text rects %v, want the letter and the rest", tr)
+	}
+	for _, r := range tr {
+		if r.H < 35 {
+			t.Errorf("rect %v lost the element's font size", r)
+		}
+	}
+}
+
+func TestInsideMarkerIsNotOnTheFirstLineStyle(t *testing.T) {
+	// The first line's style reaches the item's text but not its inside
+	// marker, which keeps the style it has.
+	p := newTestPage(t, pseudoBase+`ol{margin:0;padding:0}li{list-style-position:inside}li::first-line{font-size:40px}</style>
+<ol><li id=a>item</li></ol>`, 400, 200)
+	a := byID(t, p, "a")
+	m := p.Tree().PseudoNode(a, PseudoMarker)
+	mr := p.TextRects(p.Tree().FirstChild(m))
+	tr := p.TextRects(textChild(t, p, "a"))
+	if len(mr) == 0 || len(tr) == 0 {
+		t.Fatalf("marker rects %v, text rects %v", mr, tr)
+	}
+	if mr[0].H > 25 || tr[0].H < 35 {
+		t.Errorf("marker %v and text %v high, want the marker at its own size and the text at 40px", mr[0].H, tr[0].H)
+	}
+}
