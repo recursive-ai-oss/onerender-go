@@ -1402,7 +1402,7 @@ func parseClipPath(s string) *ClipShape {
 						lead = true
 						n++
 					} else if head[n] == "round" && n+1 < len(head) {
-						if l, ok := ParseLength(head[n+1]); ok && l.IsLengthPercentage() && l.expr == nil && !l.HasPercent() {
+						if l, ok := ParseLength(head[n+1]); ok && l.IsLengthPercentage() && !l.HasPercent() {
 							c.PolyRound = l
 						}
 						lead = true

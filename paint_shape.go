@@ -157,7 +157,7 @@ func clipShapePath(pb *PathBuilder, c *ClipShape, ref Rect) bool {
 		shapeContour(pb, rect, Radii{rx, ry, rx, ry, rx, ry, rx, ry}, round, [4]float64{})
 		return true
 	case ClipShapePolygon:
-		if c.PolyRound.Px > 0 && len(c.Pts) >= 6 {
+		if c.PolyRound.Resolve(0) > 0 && len(c.Pts) >= 6 {
 			roundedPolygon(pb, c, ref)
 			return true
 		}
@@ -792,7 +792,7 @@ func roundedPolygon(pb *PathBuilder, c *ClipShape, ref Rect) {
 	for i := range pts {
 		pts[i] = shapePt{ref.X + c.Pts[2*i].Resolve(ref.W), ref.Y + c.Pts[2*i+1].Resolve(ref.H)}
 	}
-	r0 := c.PolyRound.Px
+	r0 := c.PolyRound.Resolve(0)
 	type corner struct {
 		a, b, v shapePt
 		r       float64
