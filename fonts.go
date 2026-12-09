@@ -357,7 +357,7 @@ func (f *Fonts) SetGeneric(keyword, family string) {
 var defaultAliases = map[string]string{
 	"sans-serif": "liberation sans", "system-ui": "liberation sans", "ui-sans-serif": "liberation sans",
 	"-apple-system": "liberation sans", "blinkmacsystemfont": "liberation sans", "arial": "liberation sans", "helvetica": "liberation sans",
-	"serif": "liberation serif", "ui-serif": "caladea", "ui-rounded": "liberation sans", "times new roman": "liberation serif", "times": "liberation serif",
+	"serif": "liberation serif", "ui-serif": "liberation serif", "times new roman": "liberation serif", "times": "liberation serif",
 	"monospace": "liberation mono", "ui-monospace": "liberation mono", "courier new": "liberation mono", "courier": "liberation mono",
 	"calibri": "carlito", "cambria": "caladea",
 }

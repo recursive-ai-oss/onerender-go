@@ -104,6 +104,10 @@ type fontChain struct {
 	set *fontSet
 }
 
+// uiFamilyStandIns maps the user-interface generics that have no platform face
+// here to a face that differs from the default serif and sans faces.
+var uiFamilyStandIns = map[string]string{"ui-serif": "caladea", "ui-rounded": "liberation sans"}
+
 // quotedGeneric marks a family name written in quotes that spells a generic
 // keyword: it names a family, not the generic.
 const quotedGeneric = '"'
@@ -152,6 +156,16 @@ func (s *fontSet) familyGroups(name string) [][]*FontFace {
 	if s.host.sys != nil && !genericKeywords[key] && len(s.host.byName[key]) == 0 {
 		if fs := s.host.systemFaces(key); len(fs) > 0 {
 			return [][]*FontFace{fs}
+		}
+	}
+	if quoted {
+		// A quoted user-interface generic names a family that no host has, so
+		// it must not collapse into the default serif face (CSS Fonts 4
+		// section 2.1.1); it takes the face that stands for it here.
+		if a, ok := uiFamilyStandIns[key]; ok {
+			if fs := s.host.byName[a]; len(fs) > 0 {
+				return [][]*FontFace{fs}
+			}
 		}
 	}
 	if fs := s.host.hostFaces(key); len(fs) > 0 {
@@ -259,16 +273,15 @@ func styleRank(f *FontFace, st FontStyle, angle float64, noObliqueForItalic bool
 		return [2]float64{2, 0}
 	case FontStyleOblique:
 		if f.webFont {
-			// Web fonts are matched on one slope scale: normal at 0 and oblique
-			// at its angle range, against the wanted angle (observed in
-			// browsers; CSS Fonts 4 section 5.2 gives the direction of
-			// preference). A face labelled italic is never taken for an
-			// oblique request while another face exists.
+			// Web fonts are matched on one slope scale: normal at 0, italic at
+			// 14 degrees, oblique at its angle range, against the wanted angle
+			// (observed in browsers; CSS Fonts 4 section 5.2 gives the
+			// direction of preference).
 			switch f.style {
 			case FontStyleOblique:
 				return obliqueRank(f.oMin, f.oMax, angle)
 			case FontStyleItalic:
-				return [2]float64{3, 0}
+				return obliqueRank(defaultOblique, defaultOblique, angle)
 			}
 			return obliqueRank(0, 0, angle)
 		}

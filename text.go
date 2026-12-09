@@ -815,7 +815,7 @@ func (c *layoutCtx) shapePieces(ps []byte, s, e int, st *Style, levels []onefont
 // pieces are offsets in ps.
 func (c *layoutCtx) shapeSpanScript(out []*piece, chain *fontChain, ps []byte, x, y int, text string, m []int32, size float64, feats []onefont.Feature, st *Style, lv onefont.BidiLevel) []*piece {
 	if m == nil && chain.primary != nil && chain.primary.Face != nil {
-		if tag := positionFeature(feats); tag != 0 && !st.FontNoSynthPosition && text == string(ps[x:y]) {
+		if tag := positionFeature(feats); tag != 0 && !st.FontNoSynthPosition && text == string(ps[x:y]) && !chain.primary.hasGSUBFeature(tag.String()) {
 			return c.shapePositioned(out, chain, ps, x, y, size, feats, st, lv, tag)
 		}
 	}

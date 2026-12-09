@@ -330,7 +330,7 @@ func (d *docFace) load(s *fontSet) *FontFace {
 		// and style descriptors offers every face of it and a bold request
 		// finds the real bold one (CSS Fonts 4 section 2.1.1).
 		if src.isLocal && genericKeywords[asciiLower(src.local)] && !d.wSet && !d.stSet {
-			for _, f := range s.host.hostFaces(asciiLower(src.local)) {
+			for _, f := range s.host.genericFaces(asciiLower(src.local)) {
 				if f != face {
 					d.more = append(d.more, d.derive(f, true))
 				}
@@ -413,11 +413,19 @@ func (f *Fonts) localFace(name string) *FontFace {
 	// The user-interface generics name the platform's face for that role, so
 	// local() reaches the host's mapping of them (CSS Fonts 4 section 2.1.1).
 	if genericKeywords[k] {
-		if fs := f.hostFaces(k); len(fs) > 0 {
+		if fs := f.genericFaces(k); len(fs) > 0 {
 			return matchFace(fs, 400, FontStyleNormal, 100)
 		}
 	}
 	return nil
+}
+
+// genericFaces returns the faces a generic keyword names for local().
+func (f *Fonts) genericFaces(k string) []*FontFace {
+	if a, ok := uiFamilyStandIns[k]; ok && len(f.byName[a]) > 0 {
+		return f.byName[a]
+	}
+	return f.hostFaces(k)
 }
 
 func formatSupported(fs []string) bool {

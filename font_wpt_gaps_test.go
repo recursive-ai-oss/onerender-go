@@ -18,8 +18,8 @@ func TestSynthesisObliqueOnly(t *testing.T) {
 	}
 }
 
-// ui-serif is the platform's own serif face, not the default serif one.
-func TestUISerifDiffersFromSerif(t *testing.T) {
+// A quoted ui-serif names a family of its own, not the default serif face.
+func TestQuotedUISerifDiffersFromSerif(t *testing.T) {
 	w := func(fam string) float64 {
 		fonts := &Fonts{}
 		for _, n := range []string{"LiberationSerif-Regular.ttf", "LiberationSans-Regular.ttf"} {
@@ -37,7 +37,7 @@ func TestUISerifDiffersFromSerif(t *testing.T) {
 		p := pageWith(t, fonts, nil, `<p style="font:20px `+fam+`"><span id=a>Hamburgefonstiv quick</span></p>`)
 		return rectOf(t, p, "a").W
 	}
-	if a, b := w("serif"), w("ui-serif"); near(a, b) {
+	if a, b := w("serif"), w("'ui-serif'"); near(a, b) {
 		t.Errorf("ui-serif and serif both %v wide", a)
 	}
 }

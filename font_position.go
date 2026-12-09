@@ -98,12 +98,13 @@ func syntheticPosition(f *FontFace, sub bool) (scale, shift float64) {
 	return
 }
 
-// A font that lists the feature keeps its own glyphs for the characters it
-// covers; the rest are synthesised, as browsers do.
+// Fonts that list the feature at all are left to it: only a font with no subs
+// or sups feature gets synthesised glyphs, as browsers do.
 //
 // shapePositioned shapes text[x:y] of the paragraph with font-variant-position
-// on: when the font has a subscript or superscript form for every character
-// its own glyphs are used, otherwise the whole run is set smaller and shifted.
+// on: characters the font has no subscript or superscript form for are set
+// smaller and shifted, and the others use the font's own glyphs. It reports
+// false when the span cannot be split this way (a mapped text).
 func (c *layoutCtx) shapePositioned(out []*piece, chain *fontChain, ps []byte, x, y int, size float64, feats []onefont.Feature, st *Style, lv onefont.BidiLevel, tag onefont.Tag) []*piece {
 	var plain []onefont.Feature
 	for _, f := range feats {
@@ -111,28 +112,33 @@ func (c *layoutCtx) shapePositioned(out []*piece, chain *fontChain, ps []byte, x
 			plain = append(plain, f)
 		}
 	}
-	// One character without a form of its own makes the whole run synthesised
-	// (CSS Fonts 4, font-variant-position): the font's glyphs and the
-	// synthesised ones would otherwise sit at different sizes and heights.
-	covered := true
-	for a := x; a < y && covered; {
-		r, n := utf8.DecodeRune(ps[a:y])
-		covered = c.positionCovered(chain, r, tag, feats)
-		a += n
-	}
-	if covered {
-		return c.shapeSpanRaw(out, chain, ps, x, y, string(ps[x:y]), nil, size, feats, st, lv)
-	}
 	scale, shift := syntheticPosition(chain.primary, tag == tagSubs)
-	n0 := len(out)
-	out = c.shapeSpanRaw(out, chain, ps, x, y, string(ps[x:y]), nil, size*scale, plain, st, lv)
-	for _, p := range out[n0:] {
-		if p.offY == nil {
-			p.offX, p.offY = make([]float64, len(p.glyphs)), make([]float64, len(p.glyphs))
+	for a := x; a < y; {
+		r, n := utf8.DecodeRune(ps[a:y])
+		cov := c.positionCovered(chain, r, tag, feats) || r == ' ' || r == '\n' || r == '\t'
+		b := a + n
+		for b < y {
+			r2, n2 := utf8.DecodeRune(ps[b:y])
+			if (c.positionCovered(chain, r2, tag, feats) || r2 == ' ' || r2 == '\n' || r2 == '\t') != cov {
+				break
+			}
+			b += n2
 		}
-		for i := range p.offY {
-			p.offY[i] += shift * size
+		if cov {
+			out = c.shapeSpanRaw(out, chain, ps, a, b, string(ps[a:b]), nil, size, feats, st, lv)
+		} else {
+			n0 := len(out)
+			out = c.shapeSpanRaw(out, chain, ps, a, b, string(ps[a:b]), nil, size*scale, plain, st, lv)
+			for _, p := range out[n0:] {
+				if p.offY == nil {
+					p.offX, p.offY = make([]float64, len(p.glyphs)), make([]float64, len(p.glyphs))
+				}
+				for i := range p.offY {
+					p.offY[i] += shift * size
+				}
+			}
 		}
+		a = b
 	}
 	return out
 }
