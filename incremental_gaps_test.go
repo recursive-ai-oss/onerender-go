@@ -122,3 +122,18 @@ func TestIncrementalGapMoveNestedEmptyInline(t *testing.T) {
 		t.Fatal(d)
 	}
 }
+
+// A relatively positioned block in column strips keeps its offset only once:
+// relaying out its container must not add the offset again.
+func TestIncrementalGapRelativeInColumns(t *testing.T) {
+	src := `<body><div style="columns:2;orphans:3;widows:3"><ul style="position:relative;top:5px;left:7px"><li>one two three</li><li>four five six</li></ul></div><div style="columns:2">tail</div></body>`
+	for _, edit := range []func(*onehtml.Editor, *onehtml.Document){
+		setStyleAt([]int{1, 1}, "display:none"),
+		setStyleAt([]int{1, 0}, "columns:2;orphans:3;widows:3;display:list-item"),
+		setStyleAt([]int{1, 0}, "columns:3"),
+	} {
+		if d := editDiff(t, src, edit); d != "" {
+			t.Fatal(d)
+		}
+	}
+}

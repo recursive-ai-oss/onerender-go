@@ -1603,6 +1603,9 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 		k.parent = boxFrag
 		k.X = k.absX - originX
 		k.Y = k.absY - originY + centerDY
+		// A fragment kept from an earlier layout may still hold an offset
+		// that was never settled; the offsets are applied afresh below.
+		k.relDX, k.relDY = 0, 0
 		c.applyRelative(k, contentW)
 		if k.Kind == FragBox && k.Box != nil {
 			// A block inside inline boxes moves with each relatively
