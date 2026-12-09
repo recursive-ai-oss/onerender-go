@@ -713,6 +713,25 @@ func edgeStart(st *Style, cbW float64) float64 {
 	return edgeWidth(st, s, cbW)
 }
 
+// edgePieceNonZero reports whether the margin, border or padding on the side
+// an open or close atom stands for is non-zero in itself, even when the three
+// add up to a zero width: such an edge still keeps its line from being a
+// phantom line box (CSS 2.2 section 8.3.1).
+func (pa *para) edgePieceNonZero(a *atom) bool {
+	if a.item < 0 || a.item >= len(pa.items) {
+		return false
+	}
+	st := pa.items[a.item].st
+	if st == nil {
+		return false
+	}
+	side := EdgeLeft
+	if (a.kind == aOpen) == (st.Direction == DirectionRTL) {
+		side = EdgeRight
+	}
+	return borderUsed(st, side) != 0 || st.Margin[side].Resolve(pa.cbW) != 0 || st.Padding[side].Resolve(pa.cbW) != 0
+}
+
 func edgeEnd(st *Style, cbW float64) float64 {
 	s := EdgeRight
 	if st.Direction == DirectionRTL {
@@ -1564,7 +1583,7 @@ func (c *layoutCtx) breakLines(b *Box, pa *para, in inlineIn, pf *para) inlineOu
 	out.height = y - in.y
 	for k := range real.atoms {
 		a := &real.atoms[k]
-		if (a.kind == aOpen || a.kind == aClose) && a.w != 0 {
+		if (a.kind == aOpen || a.kind == aClose) && (a.w != 0 || real.edgePieceNonZero(a)) {
 			out.edges = true
 		}
 		if a.kind == aText && !a.allSpace && a.p != nil && a.p.size < 0.01 {
