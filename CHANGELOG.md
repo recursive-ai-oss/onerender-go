@@ -4,6 +4,32 @@ All notable changes to this module are documented here. The format follows [Keep
 
 ## Unreleased
 
+## 1.4.0 - 2026-12-08
+
+A release of conformance work on overflow, flexbox, grid, anchor positioning and writing modes, with no API change: 18,780 of 20,928 cases of the public web-platform layout and rendering tests pass on our full run (1.3.0: 18,583). This release requires onehtml 1.5.0.
+
+### Added
+- `text-wrap: balance` works on the lines a line clamp keeps, reaches blocks inside a clamp container that keeps them whole, and counts the lines of words broken at overflow; floats are clipped at a limited content edge.
+- `continue: discard` in a multi-column container drops the columns that overflow it.
+- `overflow-clip-margin` applies to column pieces: with `content-box` the last piece of a cut box ends above its bottom edges. Negative offsets, scroller rules and scrollable overflow follow the specification.
+- Text overflow: ellipsis strings collapse and take bidi order, the ellipsis of a right-to-left line sits against the kept text, atomic inlines hide, anonymous blocks use their container's value, and the first line's colour applies.
+- Grid: orthogonal items contribute their min-content size to rows, and the columns are sized again once the rows are known; `justify-self: baseline` aligns boxes of the other writing mode by the central baseline of their first line, in groups by block direction. Grid lanes align boxes of the other writing mode by their baselines within a lane.
+- Flexbox: alignment follows the writing mode, `flow-start` and `flow-end` positions, separate first and last baseline groups, the baseline of a multi-line column container, and island items in right-to-left columns.
+- Anchor positioning: nested `position-try-fallbacks` and the remaining `@position-try` cases; position options lay out in the logical frame of vertical containing blocks.
+- Writing modes: logical border shorthands in any order, `ch` that measures along the column for upright text, `vertical-align: middle` in vertical lines from the central baseline, and generated content of the root element that takes the principal writing mode from the body.
+
+### Changed
+- onehtml 1.5.0 is required (it carries the writing mode and text orientation the cascade passes to `ch`, and the `font-synthesis` fixes).
+- Content of a scroll container whose end margins are negative scrolls as far as the specification says; hidden boxes draw no scrollbars.
+
+### Fixed
+- A panic when vertical text was painted in an orthogonal grid item. Mapped fragments keep their glyph runs when the source is freed.
+- Flexbox: an invalid unitless `flex-basis` and negative flex factors are ignored as the specification says, percentages that are indefinite resolve against content, a column item's height derived from its aspect ratio is definite (a canvas without attributes has no ratio under size containment), orthogonal items, items that are tables, room for scrollbars, the paint order of items, control heights, and `justify-content: right` off the left-right axis (it acts as end only along the inline axis) are corrected.
+- Grid: fit-content limits survive on spanning items, spanning flexible tracks need no minimum, stretched replaced items resolve per axis, percentage heights resolve against known row areas, a blank text makes no item, and subgrids of lanes containers share their parent's tracks without stretching text widths and round stacked text widths up. The lane baseline pass runs after stacking.
+- Percentage maxima no longer compress a replaced box of another writing mode, and a box of another writing mode in an absolutely positioned context takes a percentage block size from its containing block.
+- An empty child's margin stays inside a box only between a start and an end border or padding; `vertical-align` works in orthogonal cells; size-contained parents of orthogonal boxes size correctly.
+- Direction controls: a non-wrapping run before them loses its break only when it should.
+
 ## 1.3.0 - 2026-12-08
 
 A release of new CSS features and further conformance work: 18,583 of 20,928 cases of the public web-platform layout and rendering tests pass on our full run (1.2.0: 17,487). This release requires onehtml 1.4.0.
