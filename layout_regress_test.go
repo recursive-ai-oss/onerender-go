@@ -107,3 +107,12 @@ func TestSpaceAfterPreservedBreakCollapses(t *testing.T) {
 		t.Errorf("width with the space %v, without %v", x.W, y.W)
 	}
 }
+
+// A line-height smaller than the font gives the line a negative half-leading;
+// the sizing for display: contents text must not clamp it to zero when the
+// line has no such text (CSS 2.2 section 10.8.1).
+func TestNegativeHalfLeadingKept(t *testing.T) {
+	p := regressPage(t, `<div id=a style="font:20px/0 'Liberation Sans'">x</div><div id=b style="font:20px/10px 'Liberation Sans'">x</div>`, 300, 200)
+	wantRect(t, p, "a", 0, 0, 300, 0)
+	wantRect(t, p, "b", 0, 0, 300, 10)
+}

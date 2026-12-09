@@ -826,8 +826,8 @@ func (p *Page) buildChildren(a *Box) {
 			if cn.text == "" {
 				continue
 			}
-			if t.nodes[f.id].tag == "select" {
-				// Text directly inside a select is no option and shows
+			if t.nodes[f.id].tag == "select" && !cn.synth {
+				// Author text directly inside a select is no option and shows
 				// nowhere (HTML Standard section 15.5.8, the select
 				// element).
 				continue

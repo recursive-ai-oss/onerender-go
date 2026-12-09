@@ -637,7 +637,9 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 	if st.LineHeightNormal && fallbackHeight {
 		rootA, rootD = math.Max(rootA, fbA[-1]), math.Max(rootD, fbD[-1])
 	}
-	rootA, rootD = math.Max(rootA, cxA[-1]), math.Max(rootD, cxD[-1])
+	if _, ok := cxA[-1]; ok {
+		rootA, rootD = math.Max(rootA, cxA[-1]), math.Max(rootD, cxD[-1])
+	}
 	// The lines of a ruby base make no room for marks: they go outside the
 	// annotations, which stay next to the base (CSS Text Decoration 3 section
 	// 3.2).
@@ -670,7 +672,9 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		if bst.LineHeightNormal && fallbackHeight {
 			p.a, p.d = math.Max(p.a, fbA[idx]), math.Max(p.d, fbD[idx])
 		}
-		p.a, p.d = math.Max(p.a, cxA[idx]), math.Max(p.d, cxD[idx])
+		if _, ok := cxA[idx]; ok {
+			p.a, p.d = math.Max(p.a, cxA[idx]), math.Max(p.d, cxD[idx])
+		}
 		if bst.Emph.Mark != "" && !inRubyBase {
 			bu := c.emphasisUnder(bst)
 			ext, outside := c.emphasisReach(bst, p.m, bu), c.emphasisOutside(bst, bu)
