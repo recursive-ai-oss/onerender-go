@@ -362,10 +362,10 @@ func TestPageCornerBoxContentSize(t *testing.T) {
 	t.Fatal("no corner box")
 }
 
-// Margin boxes paint by z-index: below zero under the page's content, the
+// Margin boxes paint by z-index: below zero under the canvas background, the
 // rest over it.
 func TestPageMarginBoxZIndexOrder(t *testing.T) {
-	_, d := paginate(t, pagedHead+`;@top-left{content:"";width:50px;height:20px;background:rgb(0,0,255);z-index:-1}@top-right{content:"";width:50px;height:20px;background:rgb(0,255,0)}}</style><div style="height:40px;background:rgb(255,0,0)"></div>`, PagedOptions{})
+	_, d := paginate(t, pagedHead+`;@top-left{content:"";width:50px;height:20px;background:rgb(0,0,255);z-index:-1}@top-right{content:"";width:50px;height:20px;background:rgb(0,255,0)}}body{background:rgb(255,0,0)}</style><div style="height:40px"></div>`, PagedOptions{})
 	l := NewDisplayList()
 	if err := d.PaintPage(l, 0, PaintOptions{}); err != nil {
 		t.Fatal(err)

@@ -68,7 +68,7 @@ func (d *PagedDocument) PaintPage(l *DisplayList, i int, opts PaintOptions) erro
 		l.FillRect(q.uid(NoNode, partBackdrop, i), box, SolidPaint(pb.Background))
 	}
 	// Margin boxes paint in z-index order, document order breaking ties; the
-	// ones below zero go under the canvas and the page's content, the rest over them (observed
+	// ones below zero go under the canvas, the rest over it and before the page's content, which keeps the text of margin boxes ahead of the page's (observed
 	// browser behaviour; CSS Paged Media 3 section 5.1 leaves the stacking of
 	// margin boxes to the page context).
 	order := make([]int, len(pb.MarginBoxes))
@@ -98,6 +98,9 @@ func (d *PagedDocument) PaintPage(l *DisplayList, i int, opts PaintOptions) erro
 		// background reaches under the border and padding but not into the
 		// margins (CSS Paged Media 3 section 3.3; observed in browsers).
 		q.paintCanvasIn(Rect{pb.Margin[3], pb.Margin[0], pb.Size[0] - pb.Margin[1] - pb.Margin[3], pb.Size[1] - pb.Margin[0] - pb.Margin[2]})
+	}
+	for _, k := range order[over:] {
+		paintBox(k)
 	}
 	if pb.BorderColor.A > 0 && !hidden {
 		// The border sits inside the margin edge.
@@ -134,9 +137,6 @@ func (d *PagedDocument) PaintPage(l *DisplayList, i int, opts PaintOptions) erro
 		q.paintContext(pb.Content, pb.Area.X, pb.Area.Y, nil)
 		q.settle()
 		l.PopClip()
-	}
-	for _, k := range order[over:] {
-		paintBox(k)
 	}
 	if turned {
 		l.PopTransform()
