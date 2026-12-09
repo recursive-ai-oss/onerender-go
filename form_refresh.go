@@ -358,7 +358,13 @@ func (p *Page) refreshControl(id NodeID, c *ctl) {
 		}
 		ph, _ := t.Attr(id, "placeholder")
 		ph = stripNewlines(ph)
-		p.setSynthText(id, c, c.visibleText())
+		shown := c.visibleText()
+		if st.nat.base && c.typ == "color" {
+			// A colour field in the basic appearance shows its swatch, not the
+			// text of the value.
+			shown = ""
+		}
+		p.setSynthText(id, c, shown)
 		p.setPlaceholder(id, c, ph, c.value == "" && ph != "" && c.comp == nil)
 		size := 20
 		if v, ok := t.Attr(id, "size"); ok {

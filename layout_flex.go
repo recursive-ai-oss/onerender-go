@@ -305,7 +305,7 @@ func (fx *flexRun) prepare(it *flexItem) {
 		self.Kind = AlignStretch
 	}
 	it.self = self
-	crossAuto := (!fx.ax.row && fx.widthIsAuto(st)) || (fx.ax.row && st.Height.Kind == LengthAuto)
+	crossAuto := (!fx.ax.row && fx.widthIsAuto(st)) || (fx.ax.row && (st.Height.Kind == LengthAuto || st.Height.Kind == LengthStretch))
 	it.stretch = self.Kind == AlignStretch && crossAuto && !it.aCS && !it.aCE
 }
 

@@ -441,6 +441,11 @@ func (q *painter) paintOutline(op *paintOp) {
 	if skipVisible(st) || o.Style == BorderNone || o.Width <= 0 || o.Color.A <= 0 {
 		return
 	}
+	// Table columns and column groups generate no box of their own to ring
+	// (CSS 2.2 section 17.3: only their cells are affected by them).
+	if (st.Display == DisplayTableColumn || st.Display == DisplayTableColumnGroup) && f.Box.Kind != BoxReplaced {
+		return
+	}
 	g := q.geomOf(f, op.x, op.y)
 	w := math.Max(math.Floor(float64(o.Width*q.dpr))/q.dpr, 1/q.dpr)
 	grow := o.Offset + w
@@ -449,7 +454,28 @@ func (q *painter) paintOutline(op *paintOp) {
 		// reaches one px beyond the border edge.
 		w, grow = math.Max(2/q.dpr, 1/q.dpr), o.Offset+1
 	}
-	r := Rect{g.bb.X - grow, g.bb.Y - grow, g.bb.W + 2*grow, g.bb.H + 2*grow}
+	bb := g.bb
+	grown := false
+	if o.Auto && f.Kind == FragBox {
+		// An auto outline rings the box together with the in-flow boxes and
+		// text that overflow it (CSS UI 4 section 3.1: it may follow the
+		// shape of the element's boxes), as observed in browsers. Line boxes
+		// add nothing of their own and a clipped axis adds nothing.
+		if in := outlineExtent(f); in.ok {
+			l, t, rt, bt := math.Max(0, -in.x0), math.Max(0, -in.y0), math.Max(0, in.x1-f.W), math.Max(0, in.y1-f.H)
+			if f.clipX {
+				l, rt = 0, 0
+			}
+			if f.clipY {
+				t, bt = 0, 0
+			}
+			if l+t+rt+bt > 0 {
+				bb = Rect{bb.X - l, bb.Y - t, bb.W + l + rt, bb.H + t + bt}
+				grown = true
+			}
+		}
+	}
+	r := Rect{bb.X - grow, bb.Y - grow, bb.W + 2*grow, bb.H + 2*grow}
 	// CSS UI 3 section 5.1: a negative offset never makes the outer edge of
 	// the outline smaller than twice the outline width; the ring then closes
 	// to a filled shape centred on the box.
@@ -466,7 +492,7 @@ func (q *painter) paintOutline(op *paintOp) {
 		return
 	}
 	var rad Radii
-	for i := 0; i < 8; i += 2 {
+	for i := 0; i < 8 && !grown; i += 2 {
 		if g.rb[i] > 0 && g.rb[i+1] > 0 {
 			rad[i], rad[i+1] = math.Max(g.rb[i]+grow, 0), math.Max(g.rb[i+1]+grow, 0)
 		}
@@ -1337,4 +1363,46 @@ func cellIsEmpty(f *Fragment) bool {
 		}
 	}
 	return len(stack) == 0
+}
+
+// maxOutlineWalk bounds how many fragments an auto outline looks at.
+const maxOutlineWalk = 1 << 16
+
+// outlineExtent returns, in f's own coordinates, the union of the border
+// boxes of the in-flow boxes, inline pieces and text below f. Positioned
+// descendants and floats are rings of their own and are left out, and a
+// box that clips its content hides what is inside it.
+func outlineExtent(f *Fragment) rectSet {
+	type item struct {
+		f      *Fragment
+		ox, oy float64
+	}
+	var r rectSet
+	stack := []item{{f, 0, 0}}
+	for n := 0; len(stack) > 0 && n < maxOutlineWalk; n++ {
+		cur := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		for _, ch := range cur.f.Children {
+			x, y := cur.ox+ch.X, cur.oy+ch.Y
+			switch ch.Kind {
+			case FragLine, FragColumn:
+				// Not boxes of their own: only what they hold counts.
+			case FragText:
+				if ch.W > 0 && ch.H > 0 {
+					r.add(x, y, x+ch.W, y+ch.H)
+				}
+				continue
+			default:
+				if st := ch.boxStyle(); st != nil && (st.Position == PositionAbsolute || st.Position == PositionFixed) {
+					continue
+				}
+				r.add(x, y, x+ch.W, y+ch.H)
+				if clipsContent(ch) {
+					continue
+				}
+			}
+			stack = append(stack, item{ch, x, y})
+		}
+	}
+	return r
 }

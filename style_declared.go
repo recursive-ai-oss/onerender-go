@@ -343,7 +343,15 @@ func fixDeclared(st *Style, cs *onehtml.ComputedStyle, parent *Style, styles *on
 		fillFontUnits(&u, fonts, st, false)
 		fillFontUnits(&u, fonts, rootSt, true)
 		reResolveLengths(st, cs, styles, n, u, hasExChUnit)
-		fixLineHeightExCh(st, cs, parent, styles, n, u)
+		// In line-height itself the lh unit is the parent's line height
+		// (CSS Values 4 section 6.1.1).
+		ul := u
+		if parent != nil {
+			var pu unitCtx
+			fillFontUnits(&pu, fonts, parent, false)
+			ul.lh = pu.lh
+		}
+		fixLineHeightExCh(st, cs, parent, styles, n, ul)
 		fixBackgroundExCh(st, cs, styles, n, u, dpr)
 		fixTabSizeExCh(st, styles, cs, n, u)
 		fixDecorationExCh(st, cs, styles, n, u)
