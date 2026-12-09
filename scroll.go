@@ -71,7 +71,15 @@ func barRoomFor(st *Style, oy Overflow, bars barSet, mode ScrollbarMode) barRoom
 	stable := st.ScrollbarGutter&ScrollbarGutterStable != 0 && scrollsAxis(oy)
 	if bars.v || stable {
 		both := stable && st.ScrollbarGutter&ScrollbarGutterBothEdges != 0
-		if st.Direction == DirectionRTL {
+		// In a vertical mode the frame's vertical bar is the physical bar along
+		// the bottom, which sits there whatever the direction; only
+		// sideways-lr, whose lines run upward, has the frame's right at the top
+		// (CSS Overflow 3 section 3.4).
+		left := st.Direction == DirectionRTL
+		if st.WritingMode.Vertical() {
+			left = st.WritingMode.flow() == flowSLR
+		}
+		if left {
 			rm.l = t
 			if both {
 				rm.r = t
