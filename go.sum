@@ -1,7 +1,7 @@
 recursiveai.org/go/onefont v1.2.0 h1:gLL791QPRIfgG5lL8nVl5TC0HrqK9NJ8vIDZKshbU6o=
 recursiveai.org/go/onefont v1.2.0/go.mod h1:wZYaBEHiQR8+YyhPFNdcMePJvGd0xUxeKpv5bu4ExT0=
-recursiveai.org/go/onehtml v1.5.1-0.20261209031850-c180c223cb97 h1:9B1VYpGc8rHh+3S5/3/r35qI/ncboHdXyiaB+qIS9tc=
-recursiveai.org/go/onehtml v1.5.1-0.20261209031850-c180c223cb97/go.mod h1:6jZxiTLjnaJprQT/y3pOaNrTH7mRd13vq8pbCCtR4sA=
+recursiveai.org/go/onehtml v1.5.1-0.20261209051143-1d5736e1c0e7 h1:zkBCoSbW1d5ZzFb2N9qJ0RvtileTkWL6jgf3E+X06Wc=
+recursiveai.org/go/onehtml v1.5.1-0.20261209051143-1d5736e1c0e7/go.mod h1:6jZxiTLjnaJprQT/y3pOaNrTH7mRd13vq8pbCCtR4sA=
 recursiveai.org/go/oneimage v1.0.0 h1:7iE0Ka5+Im478eSEmfrdKZ7cHmaSXmuVYWB9NSAfpdg=
 recursiveai.org/go/oneimage v1.0.0/go.mod h1:iWUhrnX7FdaCi832lcJi5mOfp5EqlaoxrhHcadDwL1w=
 recursiveai.org/go/onepdf v1.0.1 h1:pAn2urVfQbmxFzgazufsxzNtbBFCstVscjRXBdZmnQw=
