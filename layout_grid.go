@@ -470,6 +470,16 @@ func (g *gridRun) layoutItem(it *gItem, aw, ah float64, ahDef, final bool) block
 	}
 	if explicitCol || explicitRow {
 		// sized above
+	} else if g.lanesIslandWidth(it) {
+		// In lanes of rows of a fixed height a box of the other writing mode
+		// is as wide as its content needs when the height does not limit it;
+		// the row's height then fills the box, and the text may wrap past its
+		// edge (observed in browsers).
+		save := g.c.hasIslandRoom
+		g.c.hasIslandRoom = false
+		w, _, _ := g.c.islandMeasure(it.box)
+		g.c.hasIslandRoom = save
+		in.hasFixedW, in.fixedW = true, w+e.bpH()
 	} else if g.stretches(it, gCol, &e) {
 		if it.box.Kind == BoxReplaced && !it.box.control && g.itemAlign(it, gCol).Kind == AlignStretch {
 			// Stretch written out fills the area along the line; the other
@@ -1695,5 +1705,30 @@ func (g *gridRun) rerunColumns() bool {
 	g.sizeColumns(g.colW, true, sizeDefinite)
 	g.positionAxis(gCol, g.colW, true)
 	g.afterCols()
+	return true
+}
+
+// lanesIslandWidth reports whether an item is a box of the other writing mode
+// with an automatic width in the lanes of a container whose tracks are rows of
+// a fixed size.
+func (g *gridRun) lanesIslandWidth(it *gItem) bool {
+	st := it.st
+	return g.lanes != nil && g.lanes.a == gRow && g.c.isIsland(it.box) && it.sub == nil &&
+		st.Width.Kind == LengthAuto && st.AspectRatio == 0 &&
+		st.MinWidth.Kind != LengthPx && st.MaxWidth.Kind == LengthNone && g.fixedTracks(it, gRow)
+}
+
+// fixedTracks reports whether every track an item spans in an axis has a
+// length that does not depend on the items in it.
+func (g *gridRun) fixedTracks(it *gItem, a int) bool {
+	tr := g.ax[a].tracks
+	if it.pos[a] < 0 || it.span[a] < 1 || it.pos[a]+it.span[a] > len(tr) {
+		return false
+	}
+	for _, t := range tr[it.pos[a] : it.pos[a]+it.span[a]] {
+		if t.minK != kFixed || t.maxK != kFixed {
+			return false
+		}
+	}
 	return true
 }

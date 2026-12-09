@@ -39,3 +39,12 @@ func TestJustifyBaselineAloneFallsBackToBlockStartSide(t *testing.T) {
 	wantRect(t, p, "a", 90, 0, 10, 50)
 	wantRect(t, p, "b", 0, 50, 10, 50)
 }
+
+// In lanes whose tracks are rows, a box of the other writing mode with an
+// automatic width is as wide as its text needs when the lane's height does
+// not limit it, so a line that does not fit the lane wraps past the box.
+func TestRowLanesOrthogonalItemWidthIgnoresLaneHeight(t *testing.T) {
+	p := gridPage(t, `<div style="display:grid-lanes;grid-template-rows:100px;font:16px/1 Ahem">`+
+		`<div id=a style="writing-mode:vertical-rl">This is some text</div></div>`, 800)
+	wantRect(t, p, "a", 0, 0, 16, 100)
+}
