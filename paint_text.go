@@ -612,7 +612,15 @@ func (q *painter) paintDecoLines(owner NodeID, d decoRef, op *paintOp, base floa
 		if s.Lines&DecoOverline != 0 {
 			// observed in browsers: the overline sits just above the top of the
 			// font's ascent, its whole thickness outside it
-			line(2, math.Floor(ly)-thick)
+			top := ly
+			if d.box != nil && d.box != op.f.Box && !d.box.Style.WritingMode.Vertical() && !op.f.Box.Style.WritingMode.Vertical() {
+				// The lines of all the descendants sit where the decorating
+				// box's own would: above the ascent of its font, not of the
+				// text's (CSS 2.2 section 16.3.1).
+				st := d.box.Style
+				top = lbase - q.p.fonts.resolve(st).metrics(st.FontSize).ascent
+			}
+			line(2, math.Floor(top)-thick)
 		}
 		return
 	}

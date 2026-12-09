@@ -535,6 +535,26 @@ func (q *painter) paintCanvasIn(area Rect) {
 	}
 	q.canvasFrom = src
 	q.l.SetNode(src)
+	if p.paged == nil && root.scr != nil {
+		// The viewport's scrollbar gutters stay clear of the canvas
+		// background (observed in browsers); a bar that shows is drawn over
+		// them anyway.
+		if rm := root.scr.room; rm.l > 0 || rm.r > 0 {
+			if root.scr.bars.v {
+				// A shown bar may be transparent, so the canvas stays under
+				// it; only the mirrored gutter of both-edges is left clear.
+				if st.WritingMode.Vertical() {
+					rm = barRoom{}
+				} else if st.Direction == DirectionRTL {
+					rm.l = 0
+				} else {
+					rm.r = 0
+				}
+			}
+			x0, x1 := math.Max(area.X, rm.l), math.Min(area.X+area.W, q.vpW-rm.r)
+			area.X, area.W = x0, math.Max(0, x1-x0)
+		}
+	}
 	g := boxGeom{bb: area, pb: area, cb: area}
 	q.hasCanvasRoot = p.paged == nil
 	if q.pageBox != nil && q.pageBox.hasCanvasBox {
@@ -544,7 +564,19 @@ func (q *painter) paintCanvasIn(area Rect) {
 		q.hasCanvasRoot = true
 		q.canvasRoot = q.geomOf(&cp, cb.X, cb.Y)
 	} else if q.hasCanvasRoot {
-		q.canvasRoot = q.geomOf(root, root.X-q.sx, root.Y-q.sy)
+		cp := *root
+		if root.scr != nil {
+			// A root with no extent on an axis positions the canvas
+			// background against the scrollport on it, which keeps an image
+			// from vanishing (observed in browsers).
+			if cp.W <= 0 {
+				cp.W = root.scr.cw
+			}
+			if cp.H <= 0 {
+				cp.H = root.scr.ch
+			}
+		}
+		q.canvasRoot = q.geomOf(&cp, root.X-q.sx, root.Y-q.sy)
 	}
 	q.paintBackground(src, cst, &g, true)
 }

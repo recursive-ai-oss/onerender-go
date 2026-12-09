@@ -348,6 +348,11 @@ func (c *layoutCtx) placeAbsAt(pd pendingPos, cbFrag *Fragment, cb Rect, cbDir D
 	}
 	f := out.frag
 	mlOut := out.x - fin.cbX
+	if b == c.p.rootBox {
+		// A root puts itself after the viewport's left gutter; the containing
+		// block already starts there.
+		mlOut -= c.vl
+	}
 	// X position of the border box relative to cbFrag's origin.
 	var x float64
 	switch {

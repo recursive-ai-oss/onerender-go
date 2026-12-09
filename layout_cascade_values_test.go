@@ -160,3 +160,26 @@ func TestEmptyElementFilterURL(t *testing.T) {
 		t.Errorf("%d filter items at 8,8 100x100, want 1", n)
 	}
 }
+
+// A signed unitless zero is still a unitless zero, and clip: inherit takes the
+// parent's declared rectangle even when the cascade dropped it.
+func TestClipSignedZeroAndInherit(t *testing.T) {
+	p := newTestPage(t, `<style>
+#a { position: absolute; width: 100px; height: 100px; clip: rect(-0, -0, -0, -0) }
+#b { position: absolute; top: 200px; width: 100px; height: 100px; clip: rect(+0, +0, +0, +0) }
+#d { clip: rect(0, 0, 0, 0) }
+#e { position: absolute; top: 400px; width: 100px; height: 100px; clip: inherit }
+</style><div id=a></div><div id=b></div><div id=d><div id=e></div></div>`, 400, 600)
+	for _, id := range []string{"a", "b", "e"} {
+		c := p.tree.nodes[byID(t, p, id)].style.Paint.Clip
+		if c == nil {
+			t.Errorf("#%s has no clip", id)
+			continue
+		}
+		for i, v := range c.Pts {
+			if v.Px != 0 {
+				t.Errorf("#%s clip point %d = %v, want an empty clip", id, i, v.Px)
+			}
+		}
+	}
+}

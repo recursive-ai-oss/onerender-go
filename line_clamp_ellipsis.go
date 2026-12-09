@@ -1,6 +1,7 @@
 package onerender
 
 import (
+	"bytes"
 	"unicode/utf8"
 
 	"recursiveai.org/go/onefont"
@@ -31,7 +32,7 @@ type ellDirective struct {
 // direction (CSS Overflow 4 section 4.2). The atom lives past the content of
 // the paragraph, so a line that wants it moves it next to the content it
 // keeps.
-func (c *layoutCtx) ellipsisAtoms(b *Box, pa *para, text string) ([]atom, float64) {
+func (c *layoutCtx) ellipsisAtoms(b *Box, pa *para, text string, lv int) ([]atom, float64) {
 	// The ::first-line style does not reach the ellipsis (CSS Overflow 4
 	// section 4.2).
 	es := *b.Style
@@ -39,7 +40,7 @@ func (c *layoutCtx) ellipsisAtoms(b *Box, pa *para, text string) ([]atom, float6
 	s := len(pa.ps)
 	pa.ps = append(pa.ps, text...)
 	e := len(pa.ps)
-	level := onefont.BidiLevel(ellipsisLevel(pa))
+	level := onefont.BidiLevel(lv)
 	// The rune index keeps one entry per byte and a last one for the end.
 	n := int32(0)
 	if len(pa.runeIdx) > 0 {
@@ -99,7 +100,8 @@ func (c *layoutCtx) ellipsisAtoms(b *Box, pa *para, text string) ([]atom, float6
 // clamp has hidden anyway. It returns the new end and the width of the line,
 // and false when nothing could be shaped.
 func (c *layoutCtx) applyBlockEllipsis(b *Box, pa *para, i, end int, avail float64, openStack []int, text string) (int, float64, bool) {
-	ells, ellW := c.ellipsisAtoms(b, pa, text)
+	lv := ellipsisLevelAt(b, pa, i, end)
+	ells, ellW := c.ellipsisAtoms(b, pa, text, lv)
 	if len(ells) == 0 {
 		return end, 0, false
 	}
@@ -163,7 +165,7 @@ func (c *layoutCtx) applyBlockEllipsis(b *Box, pa *para, i, end int, avail float
 			}
 		}
 	}
-	level := uint8(ellipsisLevel(pa))
+	level := uint8(lv)
 	keep := append([]atom(nil), pa.atoms[:k]...)
 	for n := len(stack) - 1; n >= 0; n-- {
 		it := pa.items[stack[n]]
@@ -253,6 +255,32 @@ func ellipsisLevel(pa *para) int {
 		return 1
 	}
 	return 0
+}
+
+// ellipsisLevelAt is the embedding level of the ellipsis ending the line made
+// of atoms [i, end). In unicode-bidi: plaintext text it is the direction of
+// the paragraph the line's last text belongs to, since each preserved line
+// break starts a paragraph of its own (CSS Overflow 4 section 4.2, UAX #9
+// rule P1); otherwise it is the block's paragraph direction.
+func ellipsisLevelAt(b *Box, pa *para, i, end int) int {
+	if b.Style.Bidi != UnicodeBidiPlaintext {
+		return ellipsisLevel(pa)
+	}
+	lv := pa.dirLevel()
+	for j := end - 1; j >= i; j-- {
+		a := pa.atoms[j]
+		if a.kind != aText && a.kind != aAtomic {
+			continue
+		}
+		o := min(a.s, len(pa.ps))
+		if k := bytes.LastIndexByte(pa.ps[:o], '\n'); k >= 0 && k+1 < len(pa.runeIdx) {
+			if r := int(pa.runeIdx[k+1]); r < len(pa.levels) {
+				lv = int(pa.levels[r] & 1)
+			}
+		}
+		break
+	}
+	return lv
 }
 
 // survivors appends to keep the atoms of rest, which a clamp point hides, that

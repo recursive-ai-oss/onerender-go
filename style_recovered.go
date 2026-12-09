@@ -23,19 +23,42 @@ type droppedRule struct {
 	important bool
 }
 
-// clipBareZero reports whether a clip value is a rect() with a unitless zero
-// offset, the form the cascade drops.
+// clipBareZero reports whether a clip value is one the cascade drops: a
+// rect() with a unitless zero offset (signed or not), or inherit, which would
+// inherit such a rect() from the parent.
 func clipBareZero(v string) bool {
 	v = asciiLower(trimSpace(stripImportant(v)))
+	if v == "inherit" {
+		return true
+	}
 	if !strings.HasPrefix(v, "rect(") || !strings.HasSuffix(v, ")") {
 		return false
 	}
 	for _, tok := range strings.FieldsFunc(v[5:len(v)-1], func(r rune) bool { return r == ',' || r == ' ' || r == '\t' || r == '\n' }) {
-		if tok == "0" {
+		if bareZeroToken(tok) {
 			return true
 		}
 	}
 	return false
+}
+
+// bareZeroToken reports whether tok is a zero number written without a unit,
+// with an optional sign (CSS Values 4 section 5: a unitless zero is a valid
+// length, and -0 and +0 are the same number).
+func bareZeroToken(tok string) bool {
+	if tok != "" && (tok[0] == '-' || tok[0] == '+') {
+		tok = tok[1:]
+	}
+	digits := false
+	for i := 0; i < len(tok); i++ {
+		switch {
+		case tok[i] == '0':
+			digits = true
+		case tok[i] != '.':
+			return false
+		}
+	}
+	return digits
 }
 
 // collectDroppedClips lists the rules of the document's style sheets that
@@ -71,6 +94,34 @@ func fixDroppedClip(st *Style, cs *onehtml.ComputedStyle, n onehtml.Node, rules 
 	if st.ClipPath != "" || cs.Get("clip") != "auto" || (st.Position != PositionAbsolute && st.Position != PositionFixed) {
 		return
 	}
+	v := declaredDroppedClip(n, rules)
+	for depth := 0; v != "" && asciiLower(v) == "inherit" && depth < maxClipInherit; depth++ {
+		// clip is not inherited, so inherit takes the parent's declared value.
+		par := n.Parent()
+		if !par.Valid() || par.Kind() != onehtml.ElementNode {
+			v = ""
+			break
+		}
+		n = par
+		v = declaredDroppedClip(n, rules)
+	}
+	if v == "" || !clipSyntaxValid(v) {
+		return
+	}
+	v = pxify(v, u, true)
+	if c := parseClipProperty(v); c != nil {
+		st.ClipPath, st.Paint.Clip = "clip "+v, c
+	}
+}
+
+// maxClipInherit bounds how many ancestors a chain of clip: inherit is
+// followed.
+const maxClipInherit = 64
+
+// declaredDroppedClip returns the winning clip text among the dropped rules
+// and the style attribute of one element: !important ones before the rest and
+// the style attribute before the sheets, the last of each kind winning.
+func declaredDroppedClip(n onehtml.Node, rules []droppedRule) string {
 	var sheet, sheetImp, attr, attrImp string
 	for _, r := range rules {
 		if !r.sel.Matches(n) {
@@ -100,11 +151,5 @@ func fixDroppedClip(st *Style, cs *onehtml.ComputedStyle, n onehtml.Node, rules 
 			v = c
 		}
 	}
-	if v == "" || !clipSyntaxValid(v) {
-		return
-	}
-	v = pxify(v, u, true)
-	if c := parseClipProperty(v); c != nil {
-		st.ClipPath, st.Paint.Clip = "clip "+v, c
-	}
+	return v
 }

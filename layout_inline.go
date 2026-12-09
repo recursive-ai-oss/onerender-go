@@ -2123,10 +2123,14 @@ func carryBreaksPastControls(ps []byte, brk []uint8) {
 // emptyLineX is the inline position a box taken out of the flow at the start
 // of a line has when nothing else is on the line: where an empty line's
 // alignment puts it. When content follows on the line it starts at the
-// line's start edge.
+// line's start edge: the right edge in a right-to-left paragraph, which is
+// where the box's right side is anchored (CSS 2.2 section 10.6.4).
 func (c *layoutCtx) emptyLineX(st *Style, in inlineIn, pa *para, i int) float64 {
 	for _, a := range pa.atoms[i:] {
 		if a.kind != aAbs && a.kind != aFloat {
+			if pa.dir == DirectionRTL {
+				return in.x + in.w
+			}
 			return in.x
 		}
 	}

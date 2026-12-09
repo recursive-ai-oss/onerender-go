@@ -195,6 +195,13 @@ func (c *layoutCtx) clampPoints(boxFrag *Fragment, self *Box, top0 float64, pts 
 			} else {
 				m = collapseMargins(m, fr.mb)
 			}
+			if cp := st[k-1].cap; !math.IsInf(cp, 1) && fr.top+fr.f.H > cp+1e-6 {
+				// A block that overflows its parent's limited height keeps its
+				// bottom margin below the parent's edge instead of collapsing it
+				// outside (CSS 2.2 section 8.3.1), so nothing below the point
+				// counts toward the parent's height.
+				t, m = 0, 0
+			}
 		}
 		return t + m
 	}
