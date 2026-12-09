@@ -2347,6 +2347,11 @@ func (c *layoutCtx) rubyOverhang(pa *para) {
 			continue
 		}
 		f := it.afrag
+		if f.rubyCut > 0 {
+			// A fragment kept from an earlier layout has its overhang.
+			it.ovDone, it.ovCut = true, f.rubyCut
+			continue
+		}
 		first, last := rubyEndColumns(f)
 		if first == nil {
 			continue
@@ -2395,6 +2400,7 @@ func (c *layoutCtx) rubyOverhang(pa *para) {
 		}
 		it.ovDone = true
 		it.ovCut = l + r
+		f.rubyCut = l + r
 		f.W -= l + r
 		it.aw -= l + r
 		a.w -= l + r
