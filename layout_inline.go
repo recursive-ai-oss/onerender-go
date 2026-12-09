@@ -888,8 +888,13 @@ func (c *layoutCtx) layoutAtomic(b *Box, it *item, in inlineIn) {
 	// container of empty items included.
 	vlrStrut := c.frame == WritingModeVerticalLr && (st.LineHeightNormal || st.LineHeight != 0)
 	emptyBlock := b.Kind != BoxReplaced && cc2 == nil && (c.frame == WritingModeVerticalRl || vlrStrut) && st.TextOrientation != TextOrientationSideways && !holdsText(b)
-	it.central = synth && mixed && (cc2 != nil || b.Kind == BoxReplaced) || emptyBlock
-	it.ownCentral = !synth && mixed && b.Kind != BoxReplaced && !emptyBlock
+	// A box that runs along the other axis (horizontal text in a vertical
+	// line) has no baseline in the line's axis; its baseline is synthesized
+	// from the dominant one, which is central here, so its middle sits on the
+	// line's central baseline (CSS Inline 3 section 4; observed in browsers).
+	orthIsland := mixed && !synth && b.Kind != BoxReplaced && cc2 == nil && c.isIsland(b) && !sameAxes(c.frame, b.Style.WritingMode)
+	it.central = synth && mixed && (cc2 != nil || b.Kind == BoxReplaced) || emptyBlock || orthIsland
+	it.ownCentral = !synth && mixed && b.Kind != BoxReplaced && !emptyBlock && !orthIsland
 }
 
 // imageInputBaseline is where an image input without a picture and with

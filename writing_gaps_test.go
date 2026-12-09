@@ -122,3 +122,100 @@ func TestVerticalRlScrollerBarRoom(t *testing.T) {
 		t.Fatalf("content ends at %v, want the scrollport's right edge 285", r.X+r.W)
 	}
 }
+
+// The background of a box with bevelled borders stops under the border, so the
+// anti-aliased mitred joins show the border's shades and not the background.
+func TestBevelledBorderHidesBackgroundEdge(t *testing.T) {
+	p := newTestPage(t, `<body style="margin:0"><div style="width:20px;height:20px;border:2px inset gray;background:#f00"></div></body>`, 100, 100)
+	l := NewDisplayList()
+	if err := p.Paint(l, PaintOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, it := range l.Items() {
+		if it.Kind == ItemFillRect && it.Paint.Color == (Color{R: 1, A: 1}) {
+			found = true
+			if it.Rect.W > 23.99 || it.Rect.H > 23.99 {
+				t.Errorf("background fill is %vx%v, want it inside the 24x24 border box", it.Rect.W, it.Rect.H)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("no background fill")
+	}
+}
+
+// The inline-start border of a right-to-left box in a vertical line is its
+// bottom one, so a split box keeps the bottom edge on its first fragment.
+func TestVerticalRTLSplitBoxEdges(t *testing.T) {
+	p := newTestPage(t, `<body style="margin:0;font:20px/2 Ahem"><div style="writing-mode:vertical-lr;direction:rtl"><span style="border:5px solid #f0f">A<br>B</span></div></body>`, 200, 200)
+	l := NewDisplayList()
+	if err := p.Paint(l, PaintOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	// Sides are top, right, bottom, left. The first fragment (the left line)
+	// has the bottom edge, the second the top edge.
+	var rings [][4]BorderSide
+	for i, it := range l.Items() {
+		if it.Kind == ItemBorder {
+			rings = append(rings, l.BorderOf(i).Sides)
+		}
+	}
+	if len(rings) != 2 {
+		t.Fatalf("%d borders, want 2", len(rings))
+	}
+	if rings[0][2].Width == 0 || rings[0][0].Width != 0 {
+		t.Errorf("first fragment: top %v bottom %v, want only the bottom edge", rings[0][0].Width, rings[0][2].Width)
+	}
+	if rings[1][0].Width == 0 || rings[1][2].Width != 0 {
+		t.Errorf("second fragment: top %v bottom %v, want only the top edge", rings[1][0].Width, rings[1][2].Width)
+	}
+}
+
+// In sideways text of a vertical-lr line the over side is on the right, so a
+// smaller box with vertical-align: middle sits half an x-height to the right
+// of the parent's baseline: with Ahem, whose x-height is 0.8em, the two glyph
+// boxes end at the same right edge.
+func TestMiddleAlignInSidewaysVerticalLr(t *testing.T) {
+	p := newTestPage(t, `<body style="margin:0"><div style="writing-mode:vertical-lr;text-orientation:sideways;font:100px/3 Ahem;color:#000">X<span style="font-size:80px;vertical-align:middle;color:#f00">X</span></div></body>`, 800, 600)
+	o := glyphOrigins(t, p)
+	black, red := o[Color{A: 1}], o[Color{R: 1, A: 1}]
+	if r1, r2 := black[0]+80, red[0]+64; r1 < r2-0.01 || r1 > r2+0.01 {
+		t.Fatalf("right edges %v and %v differ", r1, r2)
+	}
+}
+
+// A one-em inline-block of horizontal text in a mixed vertical line is centred
+// on the line's central baseline, where a combined cell sits too.
+func TestHorizontalInlineBlockCentredInVerticalLine(t *testing.T) {
+	const pre = `<style>div{font:50px/1 Ahem;writing-mode:vertical-rl;color:#000}span{color:#f00}.f{display:inline-block;writing-mode:horizontal-tb;width:1em;height:1em;text-align:center;line-height:1em}</style><body style="margin:0"><div>XX`
+	tcy := glyphOrigins(t, newTestPage(t, pre+`<span style="text-combine-upright:all">X</span></div>`, 400, 300))[Color{R: 1, A: 1}]
+	fake := glyphOrigins(t, newTestPage(t, pre+`<span class=f>X</span></div>`, 400, 300))[Color{R: 1, A: 1}]
+	if d := tcy[0] - fake[0]; d < -0.01 || d > 0.01 {
+		t.Fatalf("combined cell at x=%v, inline-block at x=%v", tcy[0], fake[0])
+	}
+}
+
+// In mixed vertical text the wavy dash stands upright, while the fullwidth
+// hyphen-minus and the fullwidth comparison signs turn with the line.
+func TestMixedOrientationOfFullwidthSigns(t *testing.T) {
+	for _, c := range []struct {
+		r  rune
+		up bool
+	}{{0x3030, true}, {0xFF0C, true}, {0xFF0D, false}, {0xFF1C, false}, {0xFF1D, false}, {0xFF1E, false}, {0xFF1F, true}} {
+		if got := uprightRune(c.r, TextOrientationMixed); got != c.up {
+			t.Errorf("U+%04X upright = %v, want %v", c.r, got, c.up)
+		}
+	}
+}
+
+// A box of the other writing mode inside a container of fixed block size
+// measures against that size, so the container's auto inline size is the
+// height of the wrapped text, not of one long line.
+func TestNestedOrthogonalFlowsMeasureAgainstFixedBlockSize(t *testing.T) {
+	p := newTestPage(t, `<body style="margin:0"><div id=o style="writing-mode:vertical-rl;width:160px"><div id=i style="writing-mode:horizontal-tb;font:20px/1 Ahem">XXXXXXXXXXXXXXXX XXXXXXXXXXXXXXXX</div></div></body>`, 800, 600)
+	o, i := rectOf(t, p, "o"), rectOf(t, p, "i")
+	if i.H < 39.99 || o.H < i.H-0.01 || o.H > i.H+0.01 {
+		t.Fatalf("outer %vx%v, inner %vx%v: want the outer as tall as the wrapped inner (two lines)", o.W, o.H, i.W, i.H)
+	}
+}

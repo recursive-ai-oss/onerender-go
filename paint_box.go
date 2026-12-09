@@ -275,8 +275,9 @@ func (q *painter) paintInlineBox(op *paintOp) {
 	}
 	if !st.BoxDecorationClone && (!first || !last) {
 		is, ie := inlineEdges(st.WritingMode)
-		if is == EdgeLeft && st.Direction == DirectionRTL {
-			// The start of a right-to-left box is its right side.
+		if st.Direction == DirectionRTL {
+			// The start of a right-to-left box is its right side, or its
+			// bottom in a vertical mode (Writing Modes 4 section 2.1).
 			is, ie = ie, is
 		}
 		var r Radii
@@ -491,11 +492,21 @@ func (q *painter) areaRect(g *boxGeom, a Area) (Rect, Radii) {
 // a device pixel wide on every side, with no border image: the case where
 // the background edge can be pulled in under them.
 func (q *painter) bordersHideEdge(st *Style, g *boxGeom) bool {
+	return q.bordersHideEdgeStyles(st, g, false)
+}
+
+// bordersHideEdgeStyles is bordersHideEdge that, with bevels, also accepts
+// inset, outset, groove and ridge borders, whose shades are opaque too.
+func (q *painter) bordersHideEdgeStyles(st *Style, g *boxGeom, bevels bool) bool {
 	if st.Paint.BorderImage != nil {
 		return false
 	}
 	for i := 0; i < 4; i++ {
-		if g.bw[i] < 1/q.dpr || st.BorderStyle[i] != BorderSolid || st.BorderColor[i].A < 1 {
+		bs := st.BorderStyle[i]
+		if bevels && (bs == BorderInset || bs == BorderOutset || bs == BorderGroove || bs == BorderRidge) {
+			bs = BorderSolid
+		}
+		if g.bw[i] < 1/q.dpr || bs != BorderSolid || st.BorderColor[i].A < 1 {
 			return false
 		}
 	}
@@ -509,7 +520,13 @@ func (q *painter) bordersHideEdge(st *Style, g *boxGeom) bool {
 // bleed; CSS Backgrounds 3 section 5.3 lets the border cover the background
 // edge). It is a device pixel for a rounded box and 0 for any other.
 func (q *painter) bleedAmount(st *Style, g *boxGeom, r Rect, rr Radii) float64 {
-	if rr.IsZero() || !q.bordersHideEdge(st, g) {
+	if rr.IsZero() {
+		// The mitred joins of bevelled borders are anti-aliased, so the
+		// background must not reach them; plain borders have square joins.
+		if !q.bordersHideEdgeStyles(st, g, true) || q.bordersHideEdge(st, g) {
+			return 0
+		}
+	} else if !q.bordersHideEdge(st, g) {
 		return 0
 	}
 	d := 1 / q.dpr
@@ -552,6 +569,9 @@ func (q *painter) paintBackground(node NodeID, st *Style, g *boxGeom, canvas boo
 			r, rr = g.bb, Radii{}
 		} else if clip == AreaBorder {
 			bleed = q.bleedAmount(st, g, r, rr)
+			if bleed > 0 && rr.IsZero() {
+				r, bleed = Rect{r.X + bleed, r.Y + bleed, r.W - 2*bleed, r.H - 2*bleed}, 0
+			}
 		}
 		if n := len(ps.Layers); n > 0 && !canvas && ps.Layers[n-1].Clip.isShapeClip() {
 			q.withShapeClip(node, st, g, 90, ps.Layers[n-1].Clip, func() { q.fillBox(node, partBackground, 0, r, rr, SolidPaint(st.BackgroundColor)) })
