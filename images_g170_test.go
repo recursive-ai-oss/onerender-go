@@ -7,6 +7,7 @@ import (
 	"hash/crc32"
 	"image"
 	"image/png"
+	"math"
 	"testing"
 )
 
@@ -135,5 +136,43 @@ func TestGeneratedImageInheritsImageOrientation(t *testing.T) {
 		if r := rectOf(t, p, "d"); !near(r.H, c.h) {
 			t.Fatalf("%q: height %v, want %v", c.style, r.H, c.h)
 		}
+	}
+}
+
+// An inward offset of a diamond moves each edge by the offset measured
+// across the edge, not along an axis (CSS Borders 4 section 3.9.4).
+func TestOffsetPolygonMovesEdgesByTrueDistance(t *testing.T) {
+	var pb PathBuilder
+	pb.MoveTo(50, 0)
+	pb.LineTo(100, 50)
+	pb.LineTo(50, 100)
+	pb.LineTo(0, 50)
+	pb.Close()
+	o, ok := offsetPolygon(pb.P, -10)
+	if !ok {
+		t.Fatal("a diamond has an offset")
+	}
+	// The top vertex of a right-angled corner moves in by d*sqrt(2).
+	b := o.Bounds()
+	w := 100 - 2*10*math.Sqrt2
+	if !near(b.W, w) || !near(b.H, w) {
+		t.Fatalf("offset diamond is %vx%v, want %v square", b.W, b.H, w)
+	}
+	if _, ok := offsetPolygon(pb.P, -80); ok {
+		t.Fatal("an offset past the inradius must be refused")
+	}
+}
+
+// A double outline around a shaped box is two rings that follow the shape.
+func TestShapedDoubleOutlineIsTwoRings(t *testing.T) {
+	_, l := paintPage(t, `<!doctype html><body style="margin:30px"><div style="width:40px;height:100px;border-shape:polygon(50% 0,100% 50%,50% 100%,0 50%);outline:30px double blue"></div></body>`)
+	n := 0
+	for _, it := range l.Items() {
+		if it.Kind == ItemFillPath && it.Paint.Color == (Color{B: 1, A: 1}) {
+			n++
+		}
+	}
+	if n != 2 {
+		t.Fatalf("%d blue path fills, want the two rings of a double outline", n)
 	}
 }

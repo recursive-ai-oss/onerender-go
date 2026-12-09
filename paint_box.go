@@ -479,7 +479,7 @@ func (q *painter) paintOutline(op *paintOp) {
 	if !(r.W > 0 && r.H > 0) {
 		return
 	}
-	if g.shp != nil && o.Style == BorderSolid && q.paintShapedOutline(f, &g, st, w, grow) {
+	if g.shp != nil && (o.Style == BorderSolid || o.Style == BorderDouble) && q.paintShapedOutline(f, &g, st, w, grow) {
 		return
 	}
 	var rad Radii

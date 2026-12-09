@@ -229,6 +229,9 @@ func (sg *shapeGeom) growPath(d float64) Path {
 		shapeContour(&pb, sg.oRect, sg.oRad, [4]float64{1, 1, 1, 1}, [4]float64{-d, -d, -d, -d})
 		return pb.P
 	}
+	if o, ok := offsetPolygon(sg.outer, d); ok {
+		return o
+	}
 	b := sg.outer.Bounds()
 	if !(b.W > 0 && b.H > 0) {
 		return sg.outer
@@ -539,9 +542,35 @@ func (q *painter) paintShapedOutline(f *Fragment, g *boxGeom, st *Style, w, grow
 				rad[i], rad[i+1] = math.Max(sg.oRad[i]+d, 0), math.Max(sg.oRad[i+1]+d, 0)
 			}
 		}
-		side := BorderSide{Style: BorderSolid, Width: w, Color: o.Color}
+		side := BorderSide{Style: o.Style, Width: w, Color: o.Color}
 		q.l.SetNode(f.Node)
 		return q.l.DrawBorder(q.uid(f.Node, partOutline, 0), r, rad, [4]BorderSide{side, side, side, side}) == nil
+	}
+	// A double outline is two rings of a third of the width with a gap of a
+	// third between them (CSS Backgrounds 3 section 4.2).
+	ring := func(from, to float64) (Path, Path) {
+		if sg.corners {
+			var ob, ib PathBuilder
+			shapeContour(&ob, g.bb, sg.rad, sg.ks, [4]float64{-from, -from, -from, -from})
+			shapeContour(&ib, g.bb, sg.rad, sg.ks, [4]float64{-to, -to, -to, -to})
+			return ob.P, ib.P
+		}
+		edge := 0.0
+		// A stroked border-shape has its border edge half a stroke outside
+		// the path, and the outline grows from that edge.
+		if sg.stroke {
+			edge = sg.strokeW / 2
+		}
+		return sg.growPath(from + edge), sg.growPath(to + edge)
+	}
+	if o.Style == BorderDouble {
+		t := w / 3
+		o1, i1 := ring(grow, grow-t)
+		o2, i2 := ring(grow-2*t, grow-w)
+		q.l.SetNode(f.Node)
+		paint := SolidPaint(o.Color)
+		return q.l.FillPath(q.uid(f.Node, partOutline, 0), ringPath(o1, i1), FillEvenOdd, paint) == nil &&
+			q.l.FillPath(q.uid(f.Node, partOutline, 1), ringPath(o2, i2), FillEvenOdd, paint) == nil
 	}
 	if sg.corners {
 		var ob, ib PathBuilder
@@ -851,4 +880,110 @@ func roundedPolygon(pb *PathBuilder, c *ClipShape, ref Rect) {
 		}
 	}
 	pb.Close()
+}
+
+// miterLimit bounds how far a sharp corner of an offset polygon reaches, as a
+// multiple of the offset; past it the corner is cut square.
+const miterLimit = 4
+
+// offsetPolygon moves every edge of a closed polygon (one subpath of straight
+// lines) out by d, or in when d is negative, and joins the moved edges with
+// mitres, so a border-shape polygon's padding edge and shadows sit a true
+// distance from it rather than a scaled one (CSS Borders 4 section 3.9.4). ok
+// is false for any other path, and for a polygon an inward offset turns
+// inside out; the caller then scales instead.
+func offsetPolygon(p Path, d float64) (Path, bool) {
+	var pts [][2]float64
+	ci := 0
+	closed := false
+	for _, v := range p.Verbs {
+		switch v {
+		case VerbMove:
+			if len(pts) > 0 {
+				return Path{}, false
+			}
+			pts = append(pts, [2]float64{p.Coords[ci], p.Coords[ci+1]})
+			ci += 2
+		case VerbLine:
+			if len(pts) == 0 || closed {
+				return Path{}, false
+			}
+			pts = append(pts, [2]float64{p.Coords[ci], p.Coords[ci+1]})
+			ci += 2
+		case VerbClose:
+			closed = true
+		default:
+			return Path{}, false
+		}
+	}
+	// Drop repeated points, including a last point that closes the loop.
+	u := pts[:0:0]
+	for _, q := range pts {
+		if len(u) == 0 || q != u[len(u)-1] {
+			u = append(u, q)
+		}
+	}
+	if len(u) > 1 && u[0] == u[len(u)-1] {
+		u = u[:len(u)-1]
+	}
+	n := len(u)
+	if n < 3 || d == 0 {
+		return Path{}, false
+	}
+	area := 0.0
+	for i := range u {
+		j := (i + 1) % n
+		area += u[i][0]*u[j][1] - u[j][0]*u[i][1]
+	}
+	if area == 0 {
+		return Path{}, false
+	}
+	sgn := 1.0
+	if area < 0 {
+		sgn = -1
+	}
+	// norm[i] is the outward unit normal of the edge from u[i] to u[i+1].
+	norm := make([][2]float64, n)
+	for i := range u {
+		j := (i + 1) % n
+		dx, dy := u[j][0]-u[i][0], u[j][1]-u[i][1]
+		l := math.Hypot(dx, dy)
+		norm[i] = [2]float64{sgn * dy / l, -sgn * dx / l}
+	}
+	var pb PathBuilder
+	var out [][2]float64
+	first, last := make([]int, n), make([]int, n)
+	emit := func(x, y float64) {
+		if len(out) == 0 {
+			pb.MoveTo(x, y)
+		} else {
+			pb.LineTo(x, y)
+		}
+		out = append(out, [2]float64{x, y})
+	}
+	for i := range u {
+		a, b := norm[(i+n-1)%n], norm[i]
+		den := 1 + a[0]*b[0] + a[1]*b[1]
+		mx, my := (a[0]+b[0])/den, (a[1]+b[1])/den
+		first[i] = len(out)
+		if den < 1e-9 || math.Hypot(mx, my) > miterLimit {
+			emit(u[i][0]+d*a[0], u[i][1]+d*a[1])
+			emit(u[i][0]+d*b[0], u[i][1]+d*b[1])
+		} else {
+			emit(u[i][0]+d*mx, u[i][1]+d*my)
+		}
+		last[i] = len(out) - 1
+	}
+	pb.Close()
+	// An inward offset past the polygon's inradius turns an edge round.
+	if d < 0 {
+		for i := range u {
+			j := (i + 1) % n
+			p, q := out[last[i]], out[first[j]]
+			if (q[0]-p[0])*(u[j][0]-u[i][0])+(q[1]-p[1])*(u[j][1]-u[i][1]) <= 0 {
+				return Path{}, false
+			}
+		}
+	}
+	return pb.P, true
 }
