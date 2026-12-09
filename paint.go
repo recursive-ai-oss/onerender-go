@@ -1483,7 +1483,7 @@ func (q *painter) addEnt(c *Fragment, px, py float64, sc *scopeNode, ls *scLists
 		sc = q.fixedClipScopes(c, sc)
 	}
 	e := scEnt{f: c, ox: px, oy: py, z: st.ZIndex, order: q.order, sc: sc, pseudo: !isSC}
-	if !st.ZIndexSet || !isSC {
+	if !st.ZIndexSet || !isSC || !zIndexApplies(c.Box) {
 		e.z = 0
 	}
 	if !isSC {

@@ -11,11 +11,20 @@ import "recursiveai.org/go/onehtml"
 // widths and outsets and the masks did not convert at all. Properties without
 // a relative unit are left as the first read set them, so the common case
 // costs one scan of each value.
-func fixRelativeUnits(st *Style, cs *onehtml.ComputedStyle, u unitCtx) {
+func fixRelativeUnits(st *Style, cs *onehtml.ComputedStyle, u unitCtx, parent *Style) {
 	get := func(name string) string {
 		v := cs.Get(name)
 		if hasScaledUnit(v) {
-			return pxify(v, u, false)
+			uu := u
+			// A transform taken with inherit is the parent's computed value:
+			// its font-relative lengths were already absolute there (CSS
+			// Transforms 1 sections 6 and 8).
+			if parent != nil && (name == "transform" || name == "translate" || name == "transform-origin") {
+				if src, ok := cs.Source(name); ok && src.Inherited {
+					uu.fs = parent.FontSize
+				}
+			}
+			return pxify(v, uu, false)
 		}
 		return v
 	}

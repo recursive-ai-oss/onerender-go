@@ -227,6 +227,22 @@ func boxEstablishesStackingContext(b *Box) bool {
 	return false
 }
 
+// zIndexApplies reports whether the z-index of b orders it: only a positioned
+// box or a flex or grid item has a z-index (CSS 2.2 section 9.9.1; Flexbox 1
+// section 4.3). Any other box, a transformed one included, stacks at level 0.
+func zIndexApplies(b *Box) bool {
+	if b.Style.Position != PositionStatic {
+		return true
+	}
+	if b.Parent != nil && b.Parent.Style != nil {
+		switch b.Parent.Style.Display {
+		case DisplayFlex, DisplayInlineFlex, DisplayGrid, DisplayInlineGrid:
+			return true
+		}
+	}
+	return false
+}
+
 // establishesStackingContext reports whether an element makes a stacking
 // context (CSS 2.2 section 9.9.1; Compositing 1; Transforms 1).
 func establishesStackingContext(st *Style, isRoot bool) bool {
@@ -397,7 +413,7 @@ func (w *hitWalk) buildContext(f *Fragment, ox, oy float64, mat affine, clips []
 		sc := boxEstablishesStackingContext(cb)
 		if sc || st.Position != PositionStatic {
 			e := scEntry{f: c, ox: fr.x, oy: fr.y, z: st.ZIndex, order: w.order, clips: fr.clips, pseudo: !sc}
-			if !st.ZIndexSet || !sc {
+			if !st.ZIndexSet || !sc || !zIndexApplies(cb) {
 				e.z = 0
 			}
 			if !sc {

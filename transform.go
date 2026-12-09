@@ -93,13 +93,23 @@ func angleOf(s string) (float64, bool) {
 	return 0, false
 }
 
+// scaleFactor reads a scale factor: a number, or a percentage that stands for
+// that number over a hundred (CSS Transforms 2 section 14.1, scale()).
+func scaleFactor(s string) (float64, bool) {
+	if n := len(s); n > 1 && s[n-1] == '%' {
+		v, err := strconv.ParseFloat(s[:n-1], 64)
+		return v / 100, err == nil
+	}
+	v, err := strconv.ParseFloat(s, 64)
+	return v, err == nil
+}
+
 func transformFunc(name string, a []string, w, h float64) (affine, bool) {
 	num := func(i int, def float64) (float64, bool) {
 		if i >= len(a) {
 			return def, true
 		}
-		v, err := strconv.ParseFloat(a[i], 64)
-		return v, err == nil
+		return scaleFactor(a[i])
 	}
 	lenOf := func(i int, basis float64) (float64, bool) {
 		if i >= len(a) {

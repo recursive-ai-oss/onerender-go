@@ -137,8 +137,8 @@ func transformFunc4(name string, a []string, w, h float64) (mat4, bool) {
 		if i >= len(a) {
 			return def
 		}
-		v, err := strconv.ParseFloat(a[i], 64)
-		if err != nil {
+		v, ok := scaleFactor(a[i])
+		if !ok {
 			return def
 		}
 		return v

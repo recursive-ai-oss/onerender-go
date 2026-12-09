@@ -589,7 +589,11 @@ func motionPathOf(m *motionSpec, cb *Fragment, bx, by float64, ref Rect, ins [4]
 		if c.Kind == ClipShapePath {
 			r = Rect{bx, by, ref.W, ref.H}
 		}
-		if !clipShapePath(&pb, &c, r) {
+		if c.Kind == ClipShapeShape {
+			if !shapeFunctionPathOpen(&pb, c.PathData, r, false) {
+				return nil, false, 0, shapePt{}, false
+			}
+		} else if !clipShapePath(&pb, &c, r) {
 			return nil, false, 0, shapePt{}, false
 		}
 		subs = motionFlatten(pb.P, nil)
@@ -649,9 +653,10 @@ func rayLength(m *motionSpec, ref Rect, sx, sy float64, dir shapePt) float64 {
 		}
 		return math.Hypot(math.Max(dx0, dx1), math.Max(dy0, dy1))
 	}
-	// sides: where the ray leaves the box; nothing when it starts on the
-	// boundary or outside
-	if !inside || l == 0 || r == 0 || t == 0 || b == 0 {
+	// sides: where the ray leaves the box; nothing when it starts outside. A
+	// start on the boundary counts as inside, so a ray that begins on the left
+	// edge and heads right still crosses the box.
+	if !inside {
 		return 0
 	}
 	best := math.Inf(1)
@@ -674,7 +679,11 @@ func rayLength(m *motionSpec, ref Rect, sx, sy float64, dir shapePt) float64 {
 // motionPoint finds the point at distance d along the polylines and the path
 // direction there. The direction at a join between segments is the bisector
 // of the two (SVG 2 section 9.4 path directionality).
-func motionPoint(subs []mpSub, d float64) (p, dir shapePt) {
+//
+// With joins set, a point at a vertex takes the bisector of the two segments
+// that meet there; otherwise it takes the direction of the segment that
+// follows, as a path element's tangent does.
+func motionPoint(subs []mpSub, d float64, joins bool) (p, dir shapePt) {
 	type seg struct{ a, b shapePt }
 	var segs []seg
 	closedAll := len(subs) == 1 && subs[0].closed
@@ -717,7 +726,11 @@ func motionPoint(subs []mpSub, d float64) (p, dir shapePt) {
 				}
 				return sum.norm()
 			}
-			if d-acc < eps && (i > 0 || closedAll) {
+			if !joins {
+				if acc+l-d < eps && i < len(segs)-1 {
+					dir = unit(segs[i+1])
+				}
+			} else if d-acc < eps && (i > 0 || closedAll) {
 				prev := segs[(i+len(segs)-1)%len(segs)]
 				dir = join(unit(prev), dir)
 			} else if acc+l-d < eps && (i < len(segs)-1 || closedAll) {
@@ -783,7 +796,7 @@ func motionAffine(f *Fragment, m *motionSpec, rx, ry, rw, rh float64) affine {
 		p = subs[0].pts[0].add(rayDir.scale(dist))
 		dir = rayDir
 	} else {
-		p, dir = motionPoint(subs, dist)
+		p, dir = motionPoint(subs, dist, m.kind != motionURL)
 	}
 	ox := rx + st.TransformOrigin[0].Resolve(rw)
 	oy := ry + st.TransformOrigin[1].Resolve(rh)

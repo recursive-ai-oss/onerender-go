@@ -12,6 +12,13 @@ const maxShapeCommands = 16384
 // the origin are measured against. It reports false when the text is not a
 // valid shape().
 func shapeFunctionPath(pb *PathBuilder, arg string, ref Rect) bool {
+	return shapeFunctionPathOpen(pb, arg, ref, true)
+}
+
+// shapeFunctionPathOpen is shapeFunctionPath; fill says whether a trailing
+// open subpath is closed, as it is to be filled. A motion path leaves it open
+// so that it ends where its last command does (Motion Path 1 section 2.1).
+func shapeFunctionPathOpen(pb *PathBuilder, arg string, ref Rect, fill bool) bool {
 	parts := paintSplit(arg, ',')
 	if len(parts) < 2 || len(parts) > maxShapeCommands+1 {
 		return false
@@ -30,7 +37,7 @@ func shapeFunctionPath(pb *PathBuilder, arg string, ref Rect) bool {
 			return false
 		}
 	}
-	if sp.open {
+	if sp.open && fill {
 		// A shape is filled as if every open subpath were closed.
 		sp.pb.Close()
 	}
