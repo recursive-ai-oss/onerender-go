@@ -111,6 +111,9 @@ type gItem struct {
 	// from the side the blocks start at.
 	cdir  int
 	cshim float64
+	// cjoin marks an item of the container's own writing mode that took the
+	// end of its margin box as the baseline of an island group (cdir is 1).
+	cjoin bool
 	// cbase is 1 or 2 when the item's own align-content is a first or last
 	// baseline: it then joins the baseline group of its row, and cpad is the
 	// padding added on the block-start (first) or block-end (last) side of its

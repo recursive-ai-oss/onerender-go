@@ -303,7 +303,7 @@ func islandFirstBaseline(src *Fragment, q WritingMode) (float64, bool) {
 		e := stack[len(stack)-1]
 		stack = stack[:len(stack)-1]
 		if e.f.Kind == FragLine {
-			if e.f.Box != nil && e.f.Box.Style.TextOrientation == TextOrientationSideways {
+			if !q.Vertical() || e.f.Box != nil && e.f.Box.Style.TextOrientation == TextOrientationSideways {
 				return e.y + e.f.baseline, true
 			}
 			return e.y + e.f.H/2, true

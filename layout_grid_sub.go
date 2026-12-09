@@ -410,14 +410,14 @@ func (g *gridRun) colContribsAll() {
 // contribution to the column.  Boxes whose blocks stack leftward lie against the
 // right side of the column, the others against the left.
 func (g *gridRun) applyColShims() {
-	if g.lanes != nil || g.st.WritingMode.Vertical() {
+	if g.lanes != nil || g.st.WritingMode.Vertical() && g.st.WritingMode.flow() == flowSLR {
 		return
 	}
 	type key struct{ col, dir int }
 	groups := map[key][]*gItem{}
 	var order []key
 	for _, it := range g.items {
-		it.cdir, it.cshim = 0, 0
+		it.cdir, it.cshim, it.cjoin = 0, 0, false
 		if it.sub != nil || !g.c.isIsland(it.box) || g.itemAlign(it, gCol).Kind != AlignBaseline {
 			continue
 		}
@@ -437,6 +437,30 @@ func (g *gridRun) applyColShims() {
 		it.cshim = b // the baseline offset until the group is known
 		it.cdir = dir
 	}
+	par := map[*gItem]bool{}
+	// A box of the container's own writing mode has no text baseline along
+	// its inline axis either; next to boxes whose blocks stack rightward it
+	// takes its end margin edge as the baseline, so it joins their group
+	// (observed behaviour: a row of such boxes lines up by their end edges).
+	for _, k := range order {
+		if k.dir != 1 {
+			continue
+		}
+		for _, it := range g.items {
+			if g.rtl || it.cdir != 0 || it.sub != nil || g.c.isIsland(it.box) ||
+				it.st.WritingMode.Vertical() || g.st.WritingMode.Vertical() || it.pos[gCol] != k.col || it.span[gCol] != 1 ||
+				g.itemAlign(it, gCol).Kind != AlignBaseline {
+				continue
+			}
+			if e := edgeSetNoPercent(it.st); e.mlAuto || e.mrAuto {
+				continue
+			}
+			it.cdir, it.cjoin = 1, true
+			it.cshim = it.maxContent[gCol] - g.startMargin(it)
+			par[it] = true
+			groups[k] = append(groups[k], it)
+		}
+	}
 	for _, k := range order {
 		grp := groups[k]
 		if len(grp) < 2 {
@@ -447,6 +471,11 @@ func (g *gridRun) applyColShims() {
 		}
 		far := 0.0
 		for _, it := range grp {
+			if par[it] {
+				// Its start margin lies before the baseline and takes no room.
+				far = math.Max(far, it.cshim)
+				continue
+			}
 			far = math.Max(far, it.cshim+g.startMargin(it))
 		}
 		for _, it := range grp {
@@ -475,7 +504,7 @@ func (g *gridRun) settleIslandBaselines() {
 			}
 		}
 		x, _, aw, _ := g.areaRect(it)
-		if aw-ext >= 0 && aw-ext < 1.0/32 {
+		if d := aw - ext; d < 1.0/32 && (d >= 0 || g.lanes == nil && d > -1.0/32) {
 			e := edgeSetNoPercent(it.st)
 			it.frag.absX = x + ext - e.mr - it.cshim - it.frag.W
 		}
