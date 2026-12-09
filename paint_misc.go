@@ -601,7 +601,7 @@ func (q *painter) openMask(f *Fragment, st *Style, x, y float64) bool {
 			continue
 		}
 		if !m.Image.IsNone() {
-			ly := BgLayer{Image: m.Image, SizeW: m.SizeW, SizeH: m.SizeH, SizeKw: m.SizeKw, PosX: m.PosX, PosY: m.PosY, RepeatX: m.RepeatX, RepeatY: m.RepeatY, Clip: m.Clip, Origin: m.Origin}
+			ly := BgLayer{Image: m.Image, SizeW: m.SizeW, SizeH: m.SizeH, SizeKw: m.SizeKw, PosX: m.PosX, PosY: m.PosY, RepeatX: m.RepeatX, RepeatY: m.RepeatY, Clip: m.Clip, Origin: m.Origin, NoClip: m.NoClip}
 			q.paintLayer(f.Node, st, &g, &ly, 150+i, false)
 		}
 		l.PopMaskLayer()
@@ -609,9 +609,57 @@ func (q *painter) openMask(f *Fragment, st *Style, x, y float64) bool {
 	return true
 }
 
+// cssClipScope returns the clip scope of the clip property of a box, nested in
+// parent, or nil when the box has none. CSS Masking 1 section 5.2: the clip
+// property clips the element and its descendants, and unlike clip-path it
+// makes no stacking context, so a descendant with a z-index above a sibling of
+// the element still paints above it.
+func (q *painter) cssClipScope(parent *scopeNode, f *Fragment, x, y float64) *scopeNode {
+	if f.Box == nil || f.Box.Style == nil {
+		return nil
+	}
+	st := f.Box.Style
+	c := st.Paint.Clip
+	if c == nil || clipPathStacks(st.ClipPath) || c.Kind != ClipShapePolygon || f == q.rootFrag() {
+		return nil
+	}
+	g := q.geomOf(f, x, y)
+	var pb PathBuilder
+	if !clipShapePath(&pb, c, q.borderShapeRef(c.Box, st, &g)) {
+		return nil
+	}
+	n := &scopeNode{parent: parent, kind: scopeClip, node: f.Node, plane: NoNode, shape: &pb.P}
+	n.r = pb.P.Bounds()
+	if q.p3 != nil {
+		n.plane = q.planeNode
+	}
+	n.depth = 1
+	if parent != nil {
+		n.depth = parent.depth + 1
+	}
+	return n
+}
+
 func (q *painter) pushClipShape(f *Fragment, st *Style, x, y float64) bool {
 	c := st.Paint.Clip
 	g := q.geomOf(f, x, y)
+	if f.Kind == FragInline {
+		// An inline box has no content box of its own in the fragment: it is
+		// the border box inside its borders and padding (CSS Box 4 section
+		// 3, as for the box a background is positioned against).
+		for i := 0; i < 4; i++ {
+			g.bw[i] = borderUsed(st, Edge(i))
+		}
+		g.pb = Rect{g.bb.X + g.bw[EdgeLeft], g.bb.Y + g.bw[EdgeTop], math.Max(0, g.bb.W-g.bw[EdgeLeft]-g.bw[EdgeRight]), math.Max(0, g.bb.H-g.bw[EdgeTop]-g.bw[EdgeBottom])}
+		pad := func(e Edge) float64 {
+			if l := st.Padding[e]; l.Kind == LengthPx {
+				return l.Px
+			}
+			return 0
+		}
+		g.cb = Rect{g.pb.X + pad(EdgeLeft), g.pb.Y + pad(EdgeTop), math.Max(0, g.pb.W-pad(EdgeLeft)-pad(EdgeRight)), math.Max(0, g.pb.H-pad(EdgeTop)-pad(EdgeBottom))}
+		g.rb = outerRadii(st, f.W, f.H)
+	}
 	// CSS Masking 1 section 5.1: the reference box is the one named; the
 	// margin box of an element reaches out by its margins.
 	ref := q.borderShapeRef(c.Box, st, &g)
@@ -639,15 +687,9 @@ func (q *painter) pushClipShape(f *Fragment, st *Style, x, y float64) bool {
 		return l.PushClipRoundedRect(id, rect, Radii{rx, ry, rx, ry, rx, ry, rx, ry}) == nil
 	case ClipShapePolygon:
 		var pb PathBuilder
-		for i := 0; i+1 < len(c.Pts); i += 2 {
-			px, py := ref.X+c.Pts[i].Resolve(W), ref.Y+c.Pts[i+1].Resolve(H)
-			if i == 0 {
-				pb.MoveTo(px, py)
-			} else {
-				pb.LineTo(px, py)
-			}
+		if !clipShapePath(&pb, c, ref) {
+			return false
 		}
-		pb.Close()
 		rule := FillNonZero
 		if c.EvenOdd {
 			rule = FillEvenOdd
@@ -694,7 +736,7 @@ func (q *painter) pushClipShape(f *Fragment, st *Style, x, y float64) bool {
 		}
 		return l.PushClipRoundedRect(id, ref, rb) == nil
 	case ClipShapeURL:
-		p, ok := q.svgClipPath(c.Ref, g.bb)
+		p, ok := q.svgClipPath(c.Ref, g.bb, st.effZoom())
 		if !ok {
 			// A reference that does not resolve clips nothing (CSS Masking 1
 			// section 5.1: an invalid reference is ignored).
