@@ -537,6 +537,9 @@ func eqStyle(a, b *Style) bool {
 	if a.firstLetter != b.firstLetter && (a.firstLetter == nil || b.firstLetter == nil || !eqStyle(a.firstLetter, b.firstLetter)) {
 		return false
 	}
+	if a.firstLetterOwn != b.firstLetterOwn {
+		return false
+	}
 	if a.fontKw != b.fontKw {
 		return false
 	}

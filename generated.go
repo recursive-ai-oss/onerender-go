@@ -511,8 +511,8 @@ func (p *Page) markerParts(id, owner NodeID, st *Style, insts []counterInst, par
 	typ := p.tree.nodes[owner].style.ListStyleType
 	// list-style-image replaces the counter or symbol (CSS Lists 3 section
 	// 3.1); an image that is not a url() falls back to the type.
-	if items, ok := parseContent(p.tree.nodes[owner].style.ListStyleImage); ok && len(items) == 1 && items[0].kind == contentURL {
-		return []genPart{{image: items[0].s}}, insts
+	if u, ok := p.markerImageURL(p.tree.nodes[owner].style); ok {
+		return []genPart{{image: u}}, insts
 	}
 	if isGradientImage(p.tree.nodes[owner].style.ListStyleImage) {
 		return []genPart{{gradient: trimSpace(p.tree.nodes[owner].style.ListStyleImage)}}, insts
@@ -540,6 +540,20 @@ func (p *Page) markerParts(id, owner NodeID, st *Style, insts []counterInst, par
 		return nil, insts
 	}
 	return []genPart{{text: txt}}, insts
+}
+
+// markerImageURL returns the url of the image that replaces a list item's
+// marker. An image that cannot be loaded does not: the marker is drawn as if
+// list-style-image were none (CSS Lists 3 section 3.1).
+func (p *Page) markerImageURL(ist *Style) (string, bool) {
+	items, ok := parseContent(ist.ListStyleImage)
+	if !ok || len(items) != 1 || items[0].kind != contentURL {
+		return "", false
+	}
+	if _, _, loaded := p.imageNamed(items[0].s, false); !loaded {
+		return "", false
+	}
+	return items[0].s, true
 }
 
 // setGenChildren makes the children of a pseudo-element node match parts,

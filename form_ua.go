@@ -11,6 +11,7 @@ const formSheet = `
 sub, sup { line-height: inherit; }
 /* A marker does not take the text-transform of its list item (CSS Lists 3 section 3.1.2). */
 ::marker { text-transform: none; font-variant-numeric: tabular-nums; }
+::before::marker, ::after::marker { text-transform: none; font-variant-numeric: tabular-nums; }
 input, textarea, select, button {
   margin: 0; font: 13.3333px system-ui; letter-spacing: normal; word-spacing: normal;
   line-height: normal; text-transform: none; text-indent: 0; text-shadow: none;

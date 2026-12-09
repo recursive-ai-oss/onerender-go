@@ -11,7 +11,7 @@ import (
 // markers are ordinary content of the marker box and paint through it.
 //
 // The geometry is what browsers draw (observed in browsers): with the rounded
-// ascent A of the item's font, the shape is (2A/3+1)/2 px wide, sits A/2+4 px
+// ascent A of the marker's font, the shape is (2A/3+1)/2 px wide, sits A/2+4 px
 // before the content edge of the item, and its top is A/2 above the first
 // baseline, all in whole device pixels.
 func (q *painter) paintMarkerShape(f *Fragment, x, y float64) {
@@ -39,7 +39,8 @@ func (q *painter) paintMarkerShape(f *Fragment, x, y float64) {
 	if c := trimSpace(f.Box.Style.Content); c != "" && c != "normal" {
 		return
 	}
-	ms := q.p.fonts.resolve(ist).metrics(ist.FontSize)
+	mst := f.Box.Style
+	ms := q.p.fonts.resolve(mst).metrics(mst.FontSize)
 	a := int(ms.ascent)
 	d := float64((a*2/3 + 1) / 2)
 	if d <= 0 {

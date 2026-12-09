@@ -32,6 +32,20 @@ func (p *Page) attachFirstStyles(st *Style, n onehtml.Node) {
 	if cs := p.styles.PseudoStyle(n, "first-letter"); cs != nil {
 		st.firstLetter = ComputedFrom(cs, p.opts.DevicePixelRatio)
 		st.firstLetter.firstLine, st.firstLetter.firstLetter = nil, nil
+		for _, d := range cs.DeclaredProperties() {
+			switch d {
+			case "font-size":
+				st.firstLetter.firstLetterOwn |= flOwnFontSize
+			case "font-family":
+				st.firstLetter.firstLetterOwn |= flOwnFontFamily
+			case "font-weight":
+				st.firstLetter.firstLetterOwn |= flOwnFontWeight
+			case "font-style":
+				st.firstLetter.firstLetterOwn |= flOwnFontStyle
+			case "color":
+				st.firstLetter.firstLetterOwn |= flOwnColor
+			}
+		}
 	}
 }
 
@@ -52,6 +66,43 @@ func (p *Page) attachFirstLineAlt(st *Style, n onehtml.Node, cs *onehtml.Compute
 	a.firstLine, a.firstLetter = nil, nil
 	applyZoom(a, zoom, p.opts.DevicePixelRatio)
 	st.firstLineAlt = a
+}
+
+// The properties of a ::first-letter style that its rules declare.
+const (
+	flOwnFontSize uint8 = 1 << iota
+	flOwnFontFamily
+	flOwnFontWeight
+	flOwnFontStyle
+	flOwnColor
+)
+
+// inheritLetterFrom returns the ::first-letter style for a letter that sits
+// in an inline element of the block: the letter is a child of that element
+// (CSS Pseudo-Elements 4 section 3.2), so the font and colour properties its
+// rules leave alone come from the element, not from the block.
+func inheritLetterFrom(letter, host *Style) *Style {
+	own := letter.firstLetterOwn
+	if own&flOwnFontSize != 0 && own&flOwnFontFamily != 0 && own&flOwnFontWeight != 0 && own&flOwnFontStyle != 0 && own&flOwnColor != 0 {
+		return letter
+	}
+	c := *letter
+	if own&flOwnFontSize == 0 {
+		c.FontSize = host.FontSize
+	}
+	if own&flOwnFontFamily == 0 {
+		c.FontFamily = host.FontFamily
+	}
+	if own&flOwnFontWeight == 0 {
+		c.FontWeight = host.FontWeight
+	}
+	if own&flOwnFontStyle == 0 {
+		c.FontStyle = host.FontStyle
+	}
+	if own&flOwnColor == 0 {
+		c.Color = host.Color
+	}
+	return &c
 }
 
 // firstOf returns the first-line and first-letter styles in force for a

@@ -779,6 +779,11 @@ type Style struct {
 	// styles them.
 	firstLine, firstLetter *Style
 
+	// firstLetterOwn says which of the properties the letter takes from the
+	// element it sits in, rather than from the block, the ::first-letter rules
+	// themselves declare (the flOwn bits). It is set on the firstLetter style.
+	firstLetterOwn uint8
+
 	// firstLineAlt is the style an inline element has where it sits on the
 	// first formatted line of a block that has a ::first-line style, when that
 	// differs from its ordinary style: it inherits from the first-line style, so

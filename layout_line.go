@@ -567,6 +567,9 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 			rootA, rootD = 0, 0
 		}
 	}
+	if first && (in.markerA != 0 || in.markerD != 0) {
+		rootA, rootD = math.Max(rootA, in.markerA), math.Max(rootD, in.markerD)
+	}
 	// With line-height: normal an inline box also takes the ascent and
 	// descent of every fallback font its text used (CSS Inline Layout 3,
 	// line-height: normal; observed in browsers).

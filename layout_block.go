@@ -560,6 +560,10 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 			}
 		}
 	}
+	// The laid out box of an outside marker, made once when the first line or
+	// the marker itself needs it.
+	var mkBox *Fragment
+	mkDone := false
 	if bfcRoot {
 		cbfc = c.p.fpool.getBFC()
 		originX, originY = -(e.bl + e.pl), -(e.bt + e.pt)
@@ -757,6 +761,10 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 		} else {
 			top = cursor + strut.sum()
 		}
+		if !mkDone {
+			mkDone, mkBox = true, c.layoutMarkerBox(b)
+		}
+		mkA, mkD := c.markerLineExtent(b, mkBox)
 		absorb := 0.0
 		if wasUnknown && e.bt+e.pt == 0 {
 			absorb = strut.sum()
@@ -769,7 +777,7 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 		}
 		strut = marginStrut{}
 		kids0 := len(boxFrag.Children)
-		res := c.layoutInline(b, inlineIn{absorb: absorb, bfc: cbfc, x: cx0, w: contentW, y: top, dir: childDir, cbH: childCBH, cbHDef: childCBHDef, holder: boxFrag, originX: originX, originY: originY, pendIdx: len(c.pend) - 1, first: firstOf(st, in.first), trim: lineTrim})
+		res := c.layoutInline(b, inlineIn{absorb: absorb, bfc: cbfc, x: cx0, w: contentW, y: top, dir: childDir, cbH: childCBH, cbHDef: childCBHDef, holder: boxFrag, originX: originX, originY: originY, pendIdx: len(c.pend) - 1, first: firstOf(st, in.first), trim: lineTrim, markerA: mkA, markerD: mkD})
 		// Floats and out-of-flow boxes make no line, so a box with only a
 		// line of no height and such boxes still collapses through (CSS 2.2
 		// section 8.3.1).
@@ -1309,7 +1317,9 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 		legendFrag.absX, legendFrag.absY = cx0+legendX, originY+legendY
 		c.p.fpool.addKid(boxFrag, legendFrag)
 	}
-	if b.marker != nil && !hasContent && !haveBase && !hDef && len(boxFrag.Children) == 0 && b.marker.Style.Display != DisplayNone {
+	emptyLine := false
+	if b.marker != nil && !hasContent && !haveBase && !hDef && onlyEmptyLines(boxFrag) && b.marker.Style.Display != DisplayNone {
+		emptyLine = true
 		// An empty list item still gets one line, which the outside marker
 		// sits on (observed in browsers).
 		m := c.metricsFor(st)
@@ -1329,7 +1339,14 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 		strut = marginStrut{}
 		// The line's baseline is placed as in a line with text: the upper
 		// half of the leading is rounded down.
-		base, _ := leadingAD(m, lh)
+		base, below := leadingAD(m, lh)
+		if !mkDone {
+			mkDone, mkBox = true, c.layoutMarkerBox(b)
+		}
+		if mkA, mkD := c.markerLineExtent(b, mkBox); mkA > 0 || mkD > 0 {
+			base, below = math.Max(base, mkA), math.Max(below, mkD)
+			lh = base + below
+		}
 		firstBase, lastBase, haveBase = cursor+base-originY, cursor+base-originY, true
 		cursor += lh
 		hasContent = true
@@ -1350,7 +1367,18 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 			// (CSS Lists 3 section 3.1, marker box of an outside marker).
 			mx, mw = cx0-(e.bl+e.pl), contentW+e.bpH()
 		}
-		if mf := c.layoutOutsideMarker(b, mx, mw, indent, cy, originY+firstBase, haveBase); mf != nil {
+		if (inlineMode || emptyLine) && len(cbfc.floats) > 0 {
+			// The marker belongs to the first line, which floats beside the
+			// item shorten (CSS 2.2 section 9.5), so it hangs off the line's
+			// start edge, not the item's.
+			if l, r := cbfc.edges(cx0, cx0+contentW, cy, cy+math.Max(lineHeightOf(st, c.metricsFor(st)), 1)); r >= l {
+				mx, mw = l, r-l
+			}
+		}
+		if !mkDone {
+			mkDone, mkBox = true, c.layoutMarkerBox(b)
+		}
+		if mf := c.placeOutsideMarker(b, mkBox, mx, mw, indent, cy, originY+firstBase, haveBase); mf != nil {
 			c.p.fpool.addKidFirst(boxFrag, mf)
 		}
 	}
@@ -3003,4 +3031,15 @@ func rubyColTaller(f *Fragment, h float64, st *Style) bool {
 		}
 	}
 	return false
+}
+
+// onlyEmptyLines reports whether a box holds nothing but lines of no height,
+// such as the line of an empty inline box.
+func onlyEmptyLines(f *Fragment) bool {
+	for _, ch := range f.Children {
+		if ch.Kind != FragLine || ch.H != 0 {
+			return false
+		}
+	}
+	return true
 }
