@@ -39,7 +39,7 @@ type breakKey struct {
 }
 
 func breakKeyOf(st *Style) breakKey {
-	return breakKey{keepAll: st.WordBreak == WordBreakKeepAll, manual: st.WordBreak == WordBreakManual, mode: st.LineBreak}
+	return breakKey{keepAll: keepsIdeographs(st.WordBreak), manual: st.WordBreak == WordBreakManual, mode: st.LineBreak}
 }
 
 // Stand-ins of the classes the tailoring moves characters to, with the same

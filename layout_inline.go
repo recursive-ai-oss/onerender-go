@@ -536,13 +536,16 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 		case i > 0:
 			pa.levels[i] = pa.levels[i-1]
 		default:
-			pa.levels[i] = 0
-			for _, n := range pa.levels {
+			// At the start there is no character before: join the first one
+			// after (the scan starts past i, which still has no level).
+			first := onefont.BidiLevel(0)
+			for _, n := range pa.levels[i+1:] {
 				if n != onefont.BidiRemoved {
-					pa.levels[i] = n
+					first = n
 					break
 				}
 			}
+			pa.levels[i] = first
 		}
 	}
 	pa.runeIdx = slices.Grow(pa.runeIdx[:0], len(ps)+1)[:len(ps)+1]
@@ -600,6 +603,9 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 				for o := lo; o <= it.e && o < len(pa.brk); o++ {
 					pa.brk[o] &^= 1
 				}
+			}
+			if st.WordBreak == WordBreakAutoPhrase && !st.NoWrap {
+				addPhraseBreaks(pa.ps, it.s, it.e, pa.brk)
 			}
 			if st.Collapse == WhiteSpaceCollapsePreserve && !st.NoWrap {
 				// A run of preserved spaces and tabs can only be broken
@@ -1686,12 +1692,30 @@ func (c *layoutCtx) fillLine(pa *para, i int, avail float64, openStack []int) (e
 		}
 		if a.kind == aText && pa.items[a.item].wbr {
 			// A <wbr> is no content: the spaces before it still hang.
+		} else if a.kind == aText && a.e-a.s == 1 && pa.ps[a.s] == '\n' && a.w == 0 {
+			// A preserved line feed alone is no content: what hangs before it
+			// still does.
 		} else if a.kind == aText {
 			pendTrail = a.trail
 			if a.allSpace {
 				// spaces after spaces (or after a word's own trailing space)
 				// hang together at the line end
 				pendTrail = prevTrail + a.w
+			}
+			if ls := pa.items[a.item].st.LetterSpacing; ls > 0 && !a.allSpace && a.hang == 0 {
+				// The spacing after the last letter of a line is not applied
+				// there, so it does not count when the line is fitted (CSS Text
+				// 4 section 8.2); the glyph advances keep it.
+				o := a.e
+				for o > a.s && (pa.ps[o-1] == ' ' || pa.ps[o-1] == '\n') {
+					o--
+				}
+				if o > a.s {
+					_, n := utf8.DecodeLastRune(pa.ps[a.s:o])
+					if letterSpaced(pa.ps, o-n) {
+						pendTrail += ls
+					}
+				}
 			}
 			if a.hang > 0 {
 				// Preserved spaces at the end of a line hang and never make
@@ -1850,7 +1874,7 @@ func (c *layoutCtx) allowOverflowBreak(pa *para, a, b int) bool {
 				// white-space.
 				continue
 			}
-			if st.OverflowWrap != OverflowWrapNormal || st.WordBreak == WordBreakBreakWord || st.WordBreak == WordBreakKeepAll {
+			if st.OverflowWrap != OverflowWrapNormal || st.WordBreak == WordBreakBreakWord || keepsIdeographs(st.WordBreak) {
 				// With overflow-wrap: normal, keep-all gives way to normal word
 				// breaking when a line has no other break (CSS Text 3 section
 				// 5.2); cutAllowed limits where.
@@ -1866,7 +1890,7 @@ func (c *layoutCtx) allowOverflowBreak(pa *para, a, b int) bool {
 // between ideographic letters open, the ones word-break: normal has.
 func cutAllowed(pa *para, at *atom, off int) bool {
 	st := pa.items[at.item].st
-	if st.OverflowWrap != OverflowWrapNormal || st.WordBreak != WordBreakKeepAll || off <= 0 || off >= len(pa.ps) {
+	if st.OverflowWrap != OverflowWrapNormal || !keepsIdeographs(st.WordBreak) || off <= 0 || off >= len(pa.ps) {
 		return true
 	}
 	prev, _ := utf8.DecodeLastRune(pa.ps[:off])

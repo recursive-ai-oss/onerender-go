@@ -834,6 +834,7 @@ func (p *Page) syncPseudos(id NodeID, n onehtml.Node) {
 			if ost != nil {
 				ps.Lang = ost.Lang
 			}
+			fixOriginalDisplay(ps, cs)
 			// A generated box can be a grid container or a grid item; the
 			// cascade's text for it has no matched rules to re-read, so only
 			// the computed values are used.

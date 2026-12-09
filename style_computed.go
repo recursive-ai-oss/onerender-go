@@ -264,6 +264,8 @@ func parseComputedWith(st *Style, cs *onehtml.ComputedStyle, get func(string) st
 		st.WordBreak = WordBreakBreakWord
 	case "manual":
 		st.WordBreak = WordBreakManual
+	case "auto-phrase":
+		st.WordBreak = WordBreakAutoPhrase
 	}
 	st.LineBreakAnywhere = get("line-break") == "anywhere"
 	st.LineBreak = parseLineBreak(get("line-break"))

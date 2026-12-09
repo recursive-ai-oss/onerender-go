@@ -164,6 +164,10 @@ const (
 	// WordBreakManual turns off the detection of word boundaries in scripts
 	// written without spaces (Thai, Lao, Khmer, Myanmar).
 	WordBreakManual
+	// WordBreakAutoPhrase keeps ideographic text together like keep-all but
+	// opens a break opportunity at each phrase boundary (CSS Text 4 section
+	// 5.2).
+	WordBreakAutoPhrase
 )
 
 // TextTransform is the computed text-transform (the case part).
