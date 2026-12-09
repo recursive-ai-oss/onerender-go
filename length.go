@@ -107,6 +107,7 @@ type calcNode struct {
 	a, b, c *calcNode
 	isNum   bool
 	isPct   bool // a percentage leaf, including 0%
+	isAng   bool // an angle leaf, in radians: only a trigonometric function may consume it
 	list    []*calcNode
 }
 
@@ -252,7 +253,7 @@ func ParseLength(s string) (Length, bool) {
 	}
 	p := calcParser{s: s}
 	n, ok := p.parseTop()
-	if !ok {
+	if !ok || n.isAng {
 		return Length{}, false
 	}
 	return lengthFromNode(n), true
@@ -440,6 +441,8 @@ func (p *calcParser) parseAtom(depth int) (*calcNode, bool) {
 				return nil, false
 			}
 			return args[0], true
+		case "sin", "cos", "tan", "sqrt", "pow", "hypot", "abs":
+			return foldMathFunc(name, args)
 		case "min":
 			return &calcNode{op: 'm', list: args}, true
 		case "max":
@@ -495,8 +498,74 @@ func (p *calcParser) parseAtom(depth int) (*calcNode, bool) {
 		return &calcNode{op: 'n', px: v * 16}, true
 	case "q", "Q":
 		return &calcNode{op: 'n', px: v * 96 / 101.6}, true
+	case "deg":
+		return &calcNode{op: 'n', px: v * math.Pi / 180, isAng: true}, true
+	case "grad":
+		return &calcNode{op: 'n', px: v * math.Pi / 200, isAng: true}, true
+	case "rad":
+		return &calcNode{op: 'n', px: v, isAng: true}, true
+	case "turn":
+		return &calcNode{op: 'n', px: v * 2 * math.Pi, isAng: true}, true
 	}
 	return nil, false
+}
+
+// foldMathFunc folds sin(), cos(), tan(), sqrt(), pow(), hypot() and abs()
+// (CSS Values 4 section 10) over constant arguments into a leaf. An argument
+// with a percentage cannot be known here, so such a call is rejected rather
+// than guessed at. sin, cos and tan take an angle or a number of radians and
+// give a number; sqrt and pow take numbers; hypot and abs keep their
+// argument's type.
+func foldMathFunc(name string, args []*calcNode) (*calcNode, bool) {
+	vals := make([]float64, len(args))
+	for i, a := range args {
+		px, pct, ok := a.linear()
+		if !ok || pct != 0 || a.usesPercent() {
+			return nil, false
+		}
+		vals[i] = px
+	}
+	var v float64
+	num := true
+	switch name {
+	case "sin", "cos", "tan":
+		if len(vals) != 1 {
+			return nil, false
+		}
+		switch name {
+		case "sin":
+			v = math.Sin(vals[0])
+		case "cos":
+			v = math.Cos(vals[0])
+		default:
+			v = math.Tan(vals[0])
+		}
+	case "sqrt":
+		if len(vals) != 1 || vals[0] < 0 {
+			return nil, false
+		}
+		v = math.Sqrt(vals[0])
+	case "pow":
+		if len(vals) != 2 {
+			return nil, false
+		}
+		v = math.Pow(vals[0], vals[1])
+	case "hypot":
+		num = args[0].isNumber()
+		for _, x := range vals {
+			v = math.Hypot(v, x)
+		}
+	case "abs":
+		if len(vals) != 1 {
+			return nil, false
+		}
+		num = args[0].isNumber()
+		v = math.Abs(vals[0])
+	}
+	if math.IsNaN(v) || math.IsInf(v, 0) {
+		return nil, false
+	}
+	return &calcNode{op: 'n', px: v, isNum: num}, true
 }
 
 func isAlpha(c byte) bool { return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' }
