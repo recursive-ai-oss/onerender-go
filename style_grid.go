@@ -984,7 +984,15 @@ func parseGridStyle(st *Style, cs *onehtml.ComputedStyle, styles *onehtml.Styles
 			if hasShort {
 				// Font-relative lengths are resolved before the shorthand is
 				// validated, as the longhands are.
-				raw.apply(d.name, pxify(d.value, u, true))
+				v := pxify(d.value, u, true)
+				// An invalid template longhand is dropped when it is parsed,
+				// so the shorthand's value stays (CSS Syntax 3 section 2.2).
+				if d.name == "grid-template-columns" || d.name == "grid-template-rows" {
+					if _, ok := parseTrackListIn(v, isLanesDisplay(asciiLower(trimSpace(get("display"))))); !ok {
+						continue
+					}
+				}
+				raw.apply(d.name, v)
 			}
 		}
 	}

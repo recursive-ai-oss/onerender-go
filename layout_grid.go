@@ -113,6 +113,9 @@ type gridRun struct {
 
 func (c *layoutCtx) newGridRun(b *Box) *gridRun {
 	g := &gridRun{c: c, b: b, st: b.Style, rtl: b.Style.Direction == DirectionRTL, lanes: lanesFor(b.Style)}
+	if g.lanes != nil && lanesActsAsGrid(b, g.lanes) {
+		g.lanes = nil
+	}
 	n := 0
 	// A fieldset's rendered legend sits in its border, not in the grid.
 	var legend *Box
@@ -1859,3 +1862,40 @@ func (g *gridRun) shimOf(it *gItem) float64 {
 	}
 	return it.shim
 }
+
+// lanesActsAsGrid reports whether a grid lanes container lays out as a
+// regular grid: it sits in a regular grid container, takes that grid's tracks
+// in its grid axis and places every item on a line of them itself. Its other
+// axis then has implicit rows that stretch like a grid's. Items that are
+// auto-placed still stack by lane (observed behaviour; CSS Grid 3 section 3.2
+// leaves the stacking axis of a lanes subgrid in a grid parent open).
+func lanesActsAsGrid(b *Box, l *lanesRun) bool {
+	p := b.Parent
+	if p == nil || p.Style == nil || b.OutOfFlow || !p.Style.IsGridContainer() || p.Style.Grid.Lanes {
+		return false
+	}
+	sub := b.Style.Grid.Columns.Subgrid
+	if l.a == gRow {
+		sub = b.Style.Grid.Rows.Subgrid
+	}
+	if !sub {
+		return false
+	}
+	n := 0
+	for _, ch := range b.Children {
+		if ch.Style.Display == DisplayNone || ch.OutOfFlow {
+			continue
+		}
+		s, e := ch.Style.Grid.ColStart, ch.Style.Grid.ColEnd
+		if l.a == gRow {
+			s, e = ch.Style.Grid.RowStart, ch.Style.Grid.RowEnd
+		}
+		if !lineDefinite(s) && !lineDefinite(e) {
+			return false
+		}
+		n++
+	}
+	return n > 0
+}
+
+func lineDefinite(l GridLine) bool { return l.Kind == GridLineNumber || l.Kind == GridLineName }
