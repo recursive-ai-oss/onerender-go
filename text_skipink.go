@@ -91,11 +91,14 @@ const maxInkSpans = 4096
 // skip-ink: an underline or overline leaves gaps where it would cross the
 // ink of the glyphs). Each stretch is widened by pad on both sides. The
 // spans come sorted and merged. Upright runs are not scanned: their glyphs
-// are turned back inside their cells.
+// are turned back inside their cells, which uprightInkSpans accounts for.
 func (q *painter) inkSpans(f *Fragment, base, top, bottom, pad float64) [][2]float64 {
 	var spans [][2]float64
 	x0 := 0.0
 	for _, r := range f.Runs {
+		if r.Face != nil && r.upright && r.tcy == 0 && f.Box != nil {
+			spans = q.uprightInkSpans(spans, f, r, x0, base, top, bottom, pad)
+		}
 		if r.Face == nil || r.upright || r.tcy > 0 {
 			for _, a := range r.Advances {
 				x0 += a
@@ -167,4 +170,69 @@ func (q *painter) inkSpans(f *Fragment, base, top, bottom, pad float64) [][2]flo
 		}
 	}
 	return out
+}
+
+// uprightInkSpans adds to spans the stretches where the ink of the upright
+// glyphs of run r, drawn turned back about the centre of their cells in a
+// vertical line, reaches into the band between top and bottom. The line is
+// drawn along the turned frame, so a glyph's outline x runs against the
+// frame's y and its y against the frame's x: the band cuts the outline across
+// x, and the spans are where its y lies.
+func (q *painter) uprightInkSpans(spans [][2]float64, f *Fragment, r *GlyphRun, x0, base, top, bottom, pad float64) [][2]float64 {
+	st := f.Box.Style
+	mst := st
+	if f.textSt != nil {
+		mst = f.textSt
+	}
+	met := q.p.fonts.resolve(mst).metrics(mst.FontSize)
+	h := (met.ascent - met.descent) / 2 // the cell's centre above the baseline
+	cy := base - h
+	k := r.Face.scale(r.Size)
+	pen := x0
+	for i, gid := range r.Glyphs {
+		cell := r.Advances[i] - st.LetterSpacing
+		cx := pen + cell/2
+		pen += r.Advances[i]
+		if len(spans) >= maxInkSpans || k <= 0 {
+			continue
+		}
+		w := cell
+		if r.Face.Face != nil {
+			if a := float64(r.Face.Face.Advance(onefont.GlyphID(gid))) * k; a > 0 {
+				w = a
+			}
+		}
+		g := q.inkOf(r.Face, gid)
+		// the band across the outline's x, in font units
+		xlo, xhi := float32((w/2+cy-bottom)/k), float32((w/2+cy-top)/k)
+		for _, c := range g.contours {
+			lo, hi := float32(math.MaxFloat32), float32(-math.MaxFloat32)
+			prev := c[len(c)-1]
+			for _, p := range c {
+				a, b := prev, p
+				prev = p
+				if a.X > b.X {
+					a, b = b, a
+				}
+				if b.X < xlo || a.X > xhi {
+					continue
+				}
+				ay, by := a.Y, b.Y
+				if b.X != a.X {
+					if a.X < xlo {
+						ay = a.Y + (b.Y-a.Y)*(xlo-a.X)/(b.X-a.X)
+					}
+					if b.X > xhi {
+						by = a.Y + (b.Y-a.Y)*(xhi-a.X)/(b.X-a.X)
+					}
+				}
+				lo, hi = min(lo, ay, by), max(hi, ay, by)
+			}
+			if lo <= hi {
+				// the glyph's y runs against the line: up is toward its start
+				spans = append(spans, [2]float64{cx + h - float64(hi)*k - pad, cx + h - float64(lo)*k + pad})
+			}
+		}
+	}
+	return spans
 }

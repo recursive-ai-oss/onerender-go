@@ -608,7 +608,11 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 	if st.LineHeightNormal && fallbackHeight {
 		rootA, rootD = math.Max(rootA, fbA[-1]), math.Max(rootD, fbD[-1])
 	}
-	if st.Emph.Mark != "" && hasContent {
+	// The lines of a ruby base make no room for marks: they go outside the
+	// annotations, which stay next to the base (CSS Text Decoration 3 section
+	// 3.2).
+	inRubyBase := (st.Display == DisplayRubyBase || b.Anonymous && b.Parent != nil && b.Parent.rubyCol) && c.rubyAnnotated(b, c.emphasisUnder(st))
+	if st.Emph.Mark != "" && hasContent && !inRubyBase {
 		under := c.emphasisUnder(st)
 		ext, outside := c.emphasisReach(st, strutM, under), c.emphasisOutside(st, under)
 		if !under && first {
@@ -636,7 +640,7 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		if bst.LineHeightNormal && fallbackHeight {
 			p.a, p.d = math.Max(p.a, fbA[idx]), math.Max(p.d, fbD[idx])
 		}
-		if bst.Emph.Mark != "" {
+		if bst.Emph.Mark != "" && !inRubyBase {
 			bu := c.emphasisUnder(bst)
 			ext, outside := c.emphasisReach(bst, p.m, bu), c.emphasisOutside(bst, bu)
 			if !bu && first {
@@ -1753,4 +1757,32 @@ func endsWithEllipsis(A []atom) bool {
 // sideways (Writing Modes 4 section 4.1).
 func (c *layoutCtx) centralDominant(st *Style) bool {
 	return (c.frame == WritingModeVerticalRl || c.frame == WritingModeVerticalLr) && st.TextOrientation != TextOrientationSideways
+}
+
+// rubyAnnotated reports whether the base box b has ruby annotations on the
+// side its emphasis marks are on (under or over), which the marks stand
+// outside of.
+func (c *layoutCtx) rubyAnnotated(b *Box, under bool) bool {
+	p := b
+	if b.Style.Display == DisplayRubyBase && b.Parent != nil && !b.Parent.rubyCol {
+		return false
+	}
+	if !b.Anonymous && b.Style.Display != DisplayRubyBase {
+		return false
+	}
+	col := p.Parent
+	if col == nil || !col.rubyCol {
+		return false
+	}
+	seen := false
+	for _, k := range col.Children {
+		if k == b {
+			seen = true
+			continue
+		}
+		if k.Style != nil && k.Style.Display == DisplayRubyText && seen == under {
+			return true
+		}
+	}
+	return false
 }

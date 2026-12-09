@@ -274,6 +274,12 @@ func (c *layoutCtx) emphasisReach(st *Style, m fontMetrics, under bool) float64 
 		return math.Max(0, ho)
 	}
 	overlap := math.Max(1, math.Round(m.ascent-0.8*st.FontSize))
+	if c.frame.flow() == flowVLR && m.ascent+m.descent <= st.FontSize+0.01 {
+		// Marks on the left of vertical-lr text reach into no part of the
+		// box of a font whose content area is no taller than its em (observed in
+		// browsers).
+		overlap = 0
+	}
 	free := 0.0
 	if d := ho - st.FontSize/2; d > 1 {
 		free = d + 2
@@ -339,20 +345,25 @@ func (q *painter) paintEmphasis(op *paintOp, base float64, met fontMetrics, text
 	lead, trail := leadingAD(met, lineHeightOf(st, met))
 	overlap := math.Max(1, math.Round(met.ascent-0.8*st.FontSize))
 	baseline := base - lead + overlap - mm.descent
+	underOverlap := 0.0
+	if met.ascent+met.descent > st.FontSize+0.01 {
+		underOverlap = 1
+	}
 	if e.Under {
-		underOverlap := 0.0
-		if met.ascent+met.descent > st.FontSize+0.01 {
-			underOverlap = 1
-		}
 		baseline = base + trail - underOverlap + mm.ascent
 	}
 	// Ruby annotations on the side the marks are on sit nearer the base: the
 	// marks go outside them (CSS Text Decoration 3 section 3.2).
 	if st.WritingMode == WritingModeHorizontalTb {
 		if e.Under {
-			baseline += rubyAnnotationExtent(f, true)
+			if ext := rubyAnnotationExtent(f, true); ext > 0 {
+				baseline += math.Max(0, ext-underOverlap)
+			}
 		} else {
-			baseline -= rubyAnnotationExtent(f, false)
+			if ext := rubyAnnotationExtent(f, false); ext > 0 {
+				// The annotation reaches into the base by the overlap.
+				baseline -= math.Max(0, ext-overlap)
+			}
 		}
 	}
 	col := textColor

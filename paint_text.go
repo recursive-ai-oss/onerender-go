@@ -295,6 +295,20 @@ func (q *painter) paintTextLine(op *paintOp) {
 	}
 }
 
+// sameDeco reports whether two decorations are equal; an automatic offset is
+// NaN, which never equals itself, so it is compared apart.
+func sameDeco(a, b *DecorationSpec) bool {
+	if a.Lines == 0 || math.IsNaN(a.Offset) != math.IsNaN(b.Offset) {
+		return false
+	}
+	x, y := *a, *b
+	x.Offset, y.Offset = 0, 0
+	if !math.IsNaN(a.Offset) {
+		x.Offset, y.Offset = a.Offset, b.Offset
+	}
+	return x == y
+}
+
 type decoRef struct {
 	node NodeID
 	box  *Box
@@ -310,8 +324,26 @@ func (q *painter) decorationsOf(b *Box) []decoRef {
 		// A text box carries a copy of its parent's decoration: the parent
 		// is the decorating box and draws the line once.
 		copied := a.Kind == BoxText && a.Parent != nil && a.Parent.Style != nil && a.Parent.Style.Paint.Deco.Lines != 0
+		if a.Kind == BoxText && !copied && a.Style != nil {
+			// Text under an anonymous box that a block inside the decorating
+			// inline made carries the same copy; the decorating ancestor draws.
+			for u, depth := a.Parent, 0; u != nil && depth < 4096 && !copied; u, depth = u.Parent, depth+1 {
+				copied = u.Style != nil && sameDeco(&u.Style.Paint.Deco, &a.Style.Paint.Deco)
+			}
+		}
 		if a.Style != nil && a.Style.Paint.Deco.Lines != 0 && !copied {
-			out = append(out, decoRef{a.Node, a, &a.Style.Paint.Deco})
+			// An inline box split around a block is several boxes of one
+			// element: its decoration is drawn once for the text, by the
+			// nearest of them.
+			dup := false
+			for _, o := range out {
+				if o.node == a.Node && a.Node != NoNode {
+					dup = true
+				}
+			}
+			if !dup {
+				out = append(out, decoRef{a.Node, a, &a.Style.Paint.Deco})
+			}
 		}
 		// CSS Text Decoration 3 section 2: a decoration reaches the in-flow
 		// block children of the decorating box too (its EXAMPLE 1); floats,
@@ -420,10 +452,19 @@ func (q *painter) paintDecoLines(owner NodeID, d decoRef, op *paintOp, base floa
 	if hi <= lo {
 		return
 	}
+	// A wavy line keeps one phase along the decorating box (CSS Text
+	// Decoration 4 section 3.1): the wave is measured from where that box
+	// starts on its line, not from each piece of text.
+	origin := q.decoOriginX(op, d)
+	// The end that text-decoration-inset moved is not snapped to a device
+	// pixel: it is painted where the inset puts it, with antialiasing; the
+	// start still snaps, as the left edge of a box does (observed in
+	// browsers).
+	insetR := hi < x0+w
 	emit := func(kind uint8, a, b, top float64) {
 		a, b = math.Max(a, lo), math.Min(b, hi)
 		if b > a {
-			q.decoLine(owner, s, kind, a, top, b-a, thick, col)
+			q.decoLine(owner, s, kind, a, top, b-a, thick, col, a-origin, insetR && b == hi)
 		}
 	}
 	line := func(kind uint8, top float64) {
@@ -464,7 +505,16 @@ func (q *painter) paintDecoLines(owner NodeID, d decoRef, op *paintOp, base floa
 	// Decoration 4 section 2.7). The side an underline takes by default
 	// follows the language (the UA style sheet of that section: Japanese,
 	// Korean and Mongolian right, Chinese left).
-	if side := decoUnderSide(d); side != 0 {
+	side := decoUnderSide(d)
+	// Without a language that sets a side, the left of vertical text is its
+	// natural under side: an underline asked for there keeps the usual place
+	// beside the baseline, and an overline sent there by right takes the
+	// underline's place (observed in browsers).
+	naturalUnder := side != 0 && d.spec.UnderSide != 0 && decoLangSide(d) == 0
+	if naturalUnder && side == 1 {
+		side = 0
+	}
+	if side != 0 {
 		belowIsLeft := op.f.Box.Style.WritingMode.flow() != flowSLR
 		underBelow := (side == 1) == belowIsLeft
 		off := s.Offset
@@ -488,6 +538,8 @@ func (q *painter) paintDecoLines(owner NodeID, d decoRef, op *paintOp, base floa
 			if s.Lines&DecoOverline != 0 {
 				if underBelow {
 					line(2, overEdge-thick)
+				} else if naturalUnder {
+					line(2, math.Floor(lbase)+math.Round(decoFontSizeFor(op.f.Box, d.box)/14))
 				} else {
 					line(2, underEdge)
 				}
@@ -521,15 +573,45 @@ func (q *painter) paintDecoLines(owner NodeID, d decoRef, op *paintOp, base floa
 }
 
 // inkPad is how far a skip-ink gap reaches beyond the ink: one and a half
-// thicknesses matches what browsers draw for ordinary text sizes.
-func inkPad(thick float64) float64 { return thick * 1.5 }
+// thicknesses matches what browsers draw for ordinary text sizes, but the gap
+// stays a small distance and does not keep growing with a very thick line
+// (CSS Text Decoration 4 section 3.4; the cap is observed in browsers).
+func inkPad(thick float64) float64 { return math.Min(thick*1.5, 10) }
 
-func (q *painter) decoLine(owner NodeID, s *DecorationSpec, kind uint8, x, top, w, thick float64, col Color) {
+// decoOriginX is the x at which the decorating box d starts on the line that
+// holds the text of op: the start of its inline box there, or of the line for
+// a block container.
+func (q *painter) decoOriginX(op *paintOp, d decoRef) float64 {
+	x := op.x
+	for c, depth := op.f, 0; c != nil && depth < 4096; c, depth = c.parent, depth+1 {
+		if c.Kind == FragLine || (c.Kind == FragInline && c.Box == d.box) {
+			return x
+		}
+		x -= c.X
+	}
+	return op.x
+}
+
+// decoLine draws one piece of a decoration line. phase is the distance of x
+// from the start of the decorating box on its line, which a wavy line
+// continues its wave through.
+func (q *painter) decoLine(owner NodeID, s *DecorationSpec, kind uint8, x, top, w, thick float64, col Color, phase float64, freeR bool) {
 	l := q.l
 	part := partDeco + int(kind)
 	n := 0
 	fill := func(r Rect) {
+		l0, r0 := r.X, r.X+r.W
 		r = q.snapRect(r.X, r.Y, r.W, r.H)
+		// Both ends snap from their own positions, so pieces that meet at
+		// one point join without a gap.
+		x0, x1 := q.snap(layoutUnit(l0, q.dpr)), q.snap(layoutUnit(r0, q.dpr))
+		if r0 > l0 && x1 <= x0 {
+			x1 = x0 + 1/q.dpr
+		}
+		r.X, r.W = x0, x1-x0
+		if freeR && r0 >= x+w-1e-9 && r0 <= x+w+1e-9 {
+			r.W = layoutUnit(r0, q.dpr) - r.X
+		}
 		if r.W > 0 && r.H > 0 {
 			l.FillRect(q.uid(owner, part, n), r, SolidPaint(col))
 			n++
@@ -540,15 +622,18 @@ func (q *painter) decoLine(owner NodeID, s *DecorationSpec, kind uint8, x, top, 
 		var pb PathBuilder
 		step := math.Max(thick*2, 2)
 		amp := thick * 1.75 // observed in browsers: a wavy line is about 4.5 thicknesses tall
-		pb.MoveTo(x, top+amp)
+		// Start on the crest or trough the box's wave has reached at x, and
+		// clip to the piece so neighbouring pieces join without a seam.
+		x0 := x - math.Mod(math.Max(phase, 0), 2*step)
+		pb.MoveTo(x0, top+amp)
 		up := true
 		cnt := 0
-		for px := x; px < x+w && cnt < 4096; px += step {
+		for px := x0; px < x+w && cnt < 4096; px += step {
 			y := top
 			if !up {
 				y = top + 2*amp
 			}
-			pb.QuadTo(px+step/2, y, math.Min(px+step, x+w), top+amp)
+			pb.QuadTo(px+step/2, y, px+step, top+amp)
 			up = !up
 			cnt++
 		}
@@ -559,6 +644,10 @@ func (q *painter) decoLine(owner NodeID, s *DecorationSpec, kind uint8, x, top, 
 		for i := 0; i < len(b.Verbs)-1; i++ {
 			c := b.Coords[2+4*i : 6+4*i]
 			band.QuadTo(c[0], c[1], c[2], c[3])
+		}
+		if nc := len(b.Coords); nc >= 6 {
+			// The band is as thick at its end as along it.
+			band.LineTo(b.Coords[nc-2], b.Coords[nc-1]+thick)
 		}
 		for i := len(b.Verbs) - 2; i >= 0; i-- {
 			c := b.Coords[2+4*i : 6+4*i]
@@ -571,7 +660,14 @@ func (q *painter) decoLine(owner NodeID, s *DecorationSpec, kind uint8, x, top, 
 			band.QuadTo(c[0], c[1]+thick, sx, sy+thick)
 		}
 		band.Close()
-		l.FillPath(q.uid(owner, part, n), band.P, FillNonZero, SolidPaint(col))
+		if x0 == x {
+			l.FillPath(q.uid(owner, part, n), band.P, FillNonZero, SolidPaint(col))
+			break
+		}
+		if l.PushClipRect(q.uid(owner, part, n+1), Rect{x, top - 1, w, 2*amp + thick + 2}) == nil {
+			l.FillPath(q.uid(owner, part, n), band.P, FillNonZero, SolidPaint(col))
+			l.PopClip()
+		}
 	case s.Style == BorderDouble:
 		fill(Rect{x, top, w, thick})
 		fill(Rect{x, top + 2*thick, w, thick})
@@ -715,8 +811,15 @@ func (q *painter) decoInset(op *paintOp, d decoRef, x0, w, thick float64) (lo, h
 	if d.box == nil || !inset {
 		return
 	}
-	if op.f.Box != nil && op.f.Box.Style.WritingMode.Vertical() || d.box.Style.WritingMode.Vertical() {
+	if op.f.Box != nil && op.f.Box.Style.WritingMode.Vertical() {
 		return
+	}
+	// A vertical decorating box that holds a horizontal block passes its line
+	// on to it; the ends of the lines there are inset by the same amount
+	// (CSS Text Decoration 4 section 2.9.1), in that block's direction.
+	dir := d.box.Style.Direction
+	if op.f.Box != nil && d.box.Style.WritingMode.Vertical() {
+		dir = op.f.Box.Style.Direction
 	}
 	// Find the fragment of the decorating box that holds the text, and its
 	// extent along the line.
@@ -740,8 +843,10 @@ func (q *painter) decoInset(op *paintOp, d decoRef, x0, w, thick float64) (lo, h
 			found = true
 			break
 		}
-		if p.Kind == FragLine && !d.box.Style.Display.IsInlineLevel() {
-			// The line's text: from its first piece to the end of its last.
+		if p.Kind == FragLine {
+			// Reaching the line without passing the decorating box means the
+			// decoration came down through a block: the line is then the
+			// stretch the inset is measured on. The line's text: from its first piece to the end of its last.
 			min, max := lineContentExtent(p)
 			if min > max {
 				return
@@ -771,7 +876,7 @@ func (q *painter) decoInset(op *paintOp, d decoRef, x0, w, thick float64) (lo, h
 	}
 	// The start is the left end in left-to-right text.
 	left, right, hasLeft, hasRight := start, end, first, last
-	if d.box.Style.Direction == DirectionRTL {
+	if dir == DirectionRTL {
 		left, right, hasLeft, hasRight = end, start, last, first
 	}
 	if d.box.Style.BoxDecorationClone {
@@ -888,6 +993,13 @@ func decoUnderSide(d decoRef) int {
 	if d.spec.UnderSide != 0 {
 		return int(d.spec.UnderSide)
 	}
+	return decoLangSide(d)
+}
+
+// decoLangSide is the side the language of the decorating box puts the
+// underline on in vertical text: right for Japanese, Korean and Mongolian,
+// left for Chinese, 0 for the rest.
+func decoLangSide(d decoRef) int {
 	lang := d.box.Style.Lang
 	if len(lang) >= 2 && (len(lang) == 2 || lang[2] == '-') {
 		switch asciiLower(lang[:2]) {
