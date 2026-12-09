@@ -11,3 +11,12 @@ func TestIsolationIsNotBackdropRoot(t *testing.T) {
 		t.Fatalf("%d groups, want only the backdrop-filter box's own", n)
 	}
 }
+
+// A cell holding a block-level table aligns on that table's first row, like
+// any other cell content with a baseline.
+func TestCellWithBlockTableAlignsOnItsFirstRow(t *testing.T) {
+	p := newTestPage(t, `<body style="margin:0;font:20px/20px sans-serif"><div style="display:table"><div style="display:table-row"><div style="display:table-cell"><div id=t style="display:table"><div style="display:table-row"><div style="display:table-cell">x</div></div></div></div><div style="display:table-cell;padding-top:10px">y</div></div></div></body>`, 400, 200)
+	if r := rectOf(t, p, "t"); r.Y != 10 {
+		t.Fatalf("inner table at y=%v, want 10 (the other cell's top padding)", r.Y)
+	}
+}
