@@ -30,9 +30,9 @@ func TestColumnHeightRowsAroundSpanner(t *testing.T) {
 	}
 }
 
-// The first baseline of a multicol container is its highest first line over
-// all columns: a column that opens with an empty box does not hide the lines
-// that open the column beside it.
+// The first baseline of a multicol container is that of the first column that
+// opens with a line: a column that opens with an empty box does not hide the
+// lines that open the column beside it.
 func TestMulticolBaselineIsHighestColumnLine(t *testing.T) {
 	p := newTestPage(t, `<body style="margin:0;line-height:20px"><div style="display:flex;align-items:baseline">
 <div id=a style="width:20px;height:60px"><br></div>

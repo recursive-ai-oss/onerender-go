@@ -2762,38 +2762,59 @@ func rubyReach(f *Fragment) {
 }
 
 // multicolBaselines finds the baselines of the first and the last child
-// fragment of the columns (and spanners) that has one (the first is the
-// topmost over all of them), in the coordinates of
-// the container's content box.
+// fragment of the columns (and spanners) that has one, in the coordinates of
+// the container's content box. The first baseline is that of the first
+// column that opens with a box that has one, so a column that starts with an
+// empty box does not hide the lines that open the next column; when no column
+// opens with one, the first box with a baseline in the first column that has
+// any.
 func multicolBaselines(kids []*Fragment) (first, last float64, ok bool) {
+	found := false
 	for _, k := range kids {
-		x := k
 		y := k.absY
 		if k.Kind != FragColumn {
 			// a spanner: its own baseline
 			if k.hasBase {
-				v := k.absY + k.baseline
-				if !ok || v < first {
-					first = v
+				if !found {
+					first, found = k.absY+k.baseline, true
 				}
 				last, ok = k.absY+k.lastBase, true
 			}
 			continue
 		}
-		for _, c := range x.Children {
-			if !c.hasBase {
-				continue
+		if !found && len(k.Children) > 0 && k.Children[0].hasBase {
+			first, found = y+k.Children[0].Y+k.Children[0].baseline, true
+		}
+		for _, c := range k.Children {
+			if c.hasBase {
+				last, ok = y+c.Y+c.lastBase, true
 			}
-			// The first baseline is the highest first line of any column: a
-			// column that starts with a box that has no line does not hide the
-			// lines that open the columns beside it.
-			if v := y + c.Y + c.baseline; !ok || v < first {
-				first = v
-			}
-			last, ok = y+c.Y+c.lastBase, true
 		}
 	}
-	return
+	if found {
+		return first, last, true
+	}
+	// No column opens with a box that has a baseline.
+	ok = false
+	for _, k := range kids {
+		y := k.absY
+		if k.Kind != FragColumn {
+			continue
+		}
+		for _, c := range k.Children {
+			if c.hasBase {
+				if !ok {
+					first = y + c.Y + c.baseline
+				}
+				ok = true
+				break
+			}
+		}
+		if ok {
+			break
+		}
+	}
+	return first, last, ok
 }
 
 // quirksFill returns the border-box height html or body takes in quirks mode
