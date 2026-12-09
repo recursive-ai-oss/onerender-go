@@ -59,3 +59,34 @@ func TestSidewaysLrColumnBackground(t *testing.T) {
 		t.Errorf("spanning cell shows %+v, want the first column's green", c)
 	}
 }
+
+// A percentage padding of an orthogonal box in a shrink-to-fit float counts as
+// zero for the float's width, so the float stays empty (CSS Sizing 3 section
+// 5.2.1).
+func TestOrthogonalPercentPaddingInFloat(t *testing.T) {
+	p := newTestPage(t, `<body style="margin:0"><div id=f style="float:left"><div id=i style="display:flex;writing-mode:vertical-rl;padding:1000%"></div></div></body>`, 400, 300)
+	r := rectOf(t, p, "i")
+	if r.W != 0 || r.H != 0 {
+		t.Fatalf("box is %vx%v, want nothing", r.W, r.H)
+	}
+}
+
+// A float that comes after text and another float on a line goes below the
+// line when the three do not fit side by side (CSS 2.2 section 9.5.1).
+func TestFloatsAfterTextShareTheLine(t *testing.T) {
+	for _, c := range []struct {
+		mode   string
+		rx, ry float64
+		lx, ly float64
+	}{
+		{"horizontal-tb", 50, 50, 0, 0},
+		{"vertical-lr", 50, 50, 0, 0},
+		{"vertical-rl", 0, 50, 50, 0},
+	} {
+		p := newTestPage(t, `<body style="margin:0;font:50px/1 Ahem"><div id=w style="width:100px;height:100px;writing-mode:`+c.mode+`">A <div id=l style="float:left">L</div> <div id=r style="float:right">R</div> B</div></body>`, 400, 300)
+		l, r := rectOf(t, p, "l"), rectOf(t, p, "r")
+		if l.X != c.lx || l.Y != c.ly || r.X != c.rx || r.Y != c.ry {
+			t.Errorf("%s: L at %v,%v and R at %v,%v, want %v,%v and %v,%v", c.mode, l.X, l.Y, r.X, r.Y, c.lx, c.ly, c.rx, c.ry)
+		}
+	}
+}
