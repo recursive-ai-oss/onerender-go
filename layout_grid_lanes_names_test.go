@@ -17,3 +17,14 @@ func TestVerticalLrEmptyInlineBlockLineIsAsWideAsBox(t *testing.T) {
 	p := gridPage(t, `<div id=i style="writing-mode:vertical-lr;height:100px"><span style="display:inline-block;inline-size:100px;block-size:50px"></span><span style="display:inline-block;inline-size:100px;block-size:50px"></span></div>`, 800)
 	wantRect(t, p, "i", 0, 0, 100, 100)
 }
+
+// The last baseline of a grid lanes container comes from the item that ends
+// lowest, even when it spans every lane (CSS Grid 3 section 6.5).
+func TestLanesLastBaselineFromLowestSpanningItem(t *testing.T) {
+	p := gridPage(t, `<div style="display:flex;align-items:last baseline;font:16px/1 monospace"><div id=r>Ref</div>`+
+		`<div id=g style="display:grid-lanes;grid-template-columns:repeat(2,50px);font:16px/1 monospace">`+
+		`<div style="grid-column:1;height:20px">a</div><div style="grid-column:2;height:20px">b</div>`+
+		`<div style="grid-column:1/3;height:40px">c</div></div></div>`, 800)
+	wantRect(t, p, "g", 28.8046875, 0, 100, 60)
+	wantRect(t, p, "r", 0, 20, 28.8046875, 16)
+}

@@ -1376,8 +1376,9 @@ func (g *gridRun) hasSubgridItem() bool {
 // lastLaneBaselineItem picks the item the last baseline set comes from when
 // the lanes run down the page: the last item of the last lane that has a
 // baseline of its own, so an empty item at the end of a lane is skipped. When
-// that item spans several lanes, the lowest ending item of one lane takes its
-// place (observed browser behaviour for CSS Grid 3 section 6.5).
+// that item spans several lanes, the lowest ending item takes its place (the
+// spanning item itself when it ends lowest)
+// (observed browser behaviour for CSS Grid 3 section 6.5).
 func (g *gridRun) lastLaneBaselineItem(n int, fallback *gItem) *gItem {
 	a := g.lanes.a
 	var pick *gItem
@@ -1397,10 +1398,10 @@ func (g *gridRun) lastLaneBaselineItem(n int, fallback *gItem) *gItem {
 	var low *gItem
 	end := math.Inf(-1)
 	for _, it := range g.items {
-		if it.frag == nil || !it.frag.hasBase || it.span[a] != 1 {
+		if it.frag == nil || !it.frag.hasBase {
 			continue
 		}
-		if e := it.frag.absY + it.frag.H; e >= end {
+		if e := it.frag.absY + it.frag.H; e > end || (e == end && it == pick) {
 			end, low = e, it
 		}
 	}
