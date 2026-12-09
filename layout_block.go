@@ -26,18 +26,23 @@ func hasInlineContent(b *Box) bool {
 	return false
 }
 
-// cellHeightIsLength reports whether a table cell, its row, its row group or
-// its table has a height in lengths, which later gives the cell a height its
-// children's percentages resolve against. Only then does a child's percentage
-// height count as 0 while the rows are sized; with all of them auto or
-// percentages without a basis, the child is as tall as its content (observed
-// in browsers).
+// cellHeightIsLength reports whether the height of a table part makes a
+// child's percentage height count as 0 while the rows are sized: the cell's
+// height in lengths, or any height at all on its row, row group or table (a
+// percentage included, which has no basis of its own but marks the table as
+// one with a height to distribute). With only auto heights, or a percentage
+// on the cell alone, the child is as tall as its content (observed in
+// browsers).
 func cellHeightIsLength(cell *Box) bool {
 	for a, n := cell, 0; a != nil && n < 4; a, n = a.Parent, n+1 {
-		if a.Style != nil && a.Style.Height.Kind == LengthPx {
+		if a.Style == nil {
+			continue
+		}
+		k := a.Style.Height.Kind
+		if a == cell && k == LengthPx || a != cell && k != LengthAuto {
 			return true
 		}
-		if a.Style != nil && (a.Style.Display == DisplayTable || a.Style.Display == DisplayInlineTable) {
+		if a.Style.Display == DisplayTable || a.Style.Display == DisplayInlineTable {
 			break
 		}
 	}
