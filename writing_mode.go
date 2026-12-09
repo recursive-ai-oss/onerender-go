@@ -587,7 +587,9 @@ func (c *layoutCtx) orthogonalRoom(b *Box, room float64) float64 {
 	if p == nil {
 		return room
 	}
-	if v, ok := innerBlockLimit(p.Style, false); ok {
+	// A container whose block size is fixed gives the box that much room, so
+	// the size it measures to agrees with the one it is laid out in.
+	if v, ok := innerBlockLimit(p.Style, true); ok {
 		room = math.Min(room, v)
 	}
 	for a, n := p, 0; a != nil && n < 64; a, n = a.Parent, n+1 {
@@ -813,10 +815,14 @@ func uprightRune(r rune, o TextOrientation) bool {
 		return true
 	case r < 0x1100:
 		return r >= 0x2190 && r <= 0x2BFF && !(r >= 0x2300 && r <= 0x23FF)
-	case r <= 0x11FF, r >= 0x2E80 && r <= 0x2FDF, r >= 0x2FF0 && r <= 0x303F && r != 0x3030:
+	case r <= 0x11FF, r >= 0x2E80 && r <= 0x2FDF, r >= 0x2FF0 && r <= 0x303F:
 		return true
 	case r >= 0x3040 && r <= 0xA4CF, r >= 0xA960 && r <= 0xA97F, r >= 0xAC00 && r <= 0xD7FF, r >= 0xF900 && r <= 0xFAFF:
 		return true
+	case r == 0xFF0D, r >= 0xFF1C && r <= 0xFF1E:
+		// The fullwidth hyphen-minus, less-than, equals and greater-than
+		// signs turn with the line (UAX 50 gives them the rotated orientation).
+		return false
 	case r >= 0xFE10 && r <= 0xFE1F, r >= 0xFE30 && r <= 0xFE6F, r >= 0xFF00 && r <= 0xFF60, r >= 0xFFE0 && r <= 0xFFE6:
 		return true
 	case r >= 0x1B000 && r <= 0x1B2FF, r >= 0x1F100 && r <= 0x1FAFF, r >= 0x20000 && r <= 0x3FFFF:

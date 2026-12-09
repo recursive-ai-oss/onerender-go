@@ -678,6 +678,9 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 			p.off = parentOff + pm.descent - p.d
 		case VerticalAlignMiddle:
 			p.off = parentOff - pxh/2 - (p.d-p.a)/2
+			if c.frame.flow() == flowVLR && !c.centralDominant(bst) {
+				p.off = parentOff + pxh/2 - (p.d-p.a)/2
+			}
 			if c.centralDominant(bst) {
 				raise := pxh / 2
 				if c.frame.flow() == flowVLR {
