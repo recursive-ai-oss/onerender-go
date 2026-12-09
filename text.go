@@ -815,7 +815,7 @@ func (c *layoutCtx) shapePieces(ps []byte, s, e int, st *Style, levels []onefont
 // pieces are offsets in ps.
 func (c *layoutCtx) shapeSpanScript(out []*piece, chain *fontChain, ps []byte, x, y int, text string, m []int32, size float64, feats []onefont.Feature, st *Style, lv onefont.BidiLevel) []*piece {
 	if m == nil && chain.primary != nil && chain.primary.Face != nil {
-		if tag := positionFeature(feats); tag != 0 && !st.FontNoSynthPosition && text == string(ps[x:y]) && !chain.primary.hasGSUBFeature(tag.String()) {
+		if tag := positionFeature(feats); tag != 0 && !st.FontNoSynthPosition && text == string(ps[x:y]) {
 			return c.shapePositioned(out, chain, ps, x, y, size, feats, st, lv, tag)
 		}
 	}
@@ -1344,6 +1344,13 @@ func textSourceMap(data string, st *Style, flags uint8) []int32 {
 	return out
 }
 
+// justifiesChars reports whether the style may justify between letters, where
+// optional ligatures stay off because the spacing between two characters is
+// not zero (CSS Text 3 section 8.2, letter-spacing).
+func justifiesChars(st *Style) bool {
+	return st.TextJustifyChars && !st.TextJustifyNone && (st.TextAlign == TextAlignJustify || st.TextAlignLast == TextAlignJustify)
+}
+
 // fontFeatures returns the shaping features of a style: its feature list with
 // later settings of a tag replacing earlier ones, and common ligatures off
 // while letter-spacing is not zero (CSS Text 3 section 8.2).
@@ -1359,7 +1366,7 @@ func fontFeaturesIn(st *Style, primary *FontFace, fs *fontSet) []onefont.Feature
 		defaults = primary.features
 	}
 	vert := verticalFeatures(st)
-	if len(defaults) == 0 && len(st.FontFeatures) == 0 && st.FontAlternates == "" && st.LetterSpacing == 0 && !st.FontNoKerning && !st.FontNoLigatures && !vert {
+	if len(defaults) == 0 && len(st.FontFeatures) == 0 && st.FontAlternates == "" && st.LetterSpacing == 0 && !justifiesChars(st) && !st.FontNoKerning && !st.FontNoLigatures && !vert {
 		return nil
 	}
 	var feats []onefont.Feature
@@ -1378,6 +1385,13 @@ func fontFeaturesIn(st *Style, primary *FontFace, fs *fontSet) []onefont.Feature
 		// (CSS Writing Modes 4 section 5.1).
 		set("vert", 1)
 		set("vrt2", 1)
+		// Kerning of a vertical run is the vkrn feature (CSS Fonts 4
+		// section 6.4, font-kerning); where every character is upright the
+		// horizontal kern feature does not apply.
+		set("vkrn", 1)
+		if st.TextOrientation == TextOrientationUpright {
+			set("kern", 0)
+		}
 	}
 	// The descriptor of the @font-face rule gives the face's defaults; the
 	// style's own settings replace them tag by tag (CSS Fonts 4 section
@@ -1387,8 +1401,9 @@ func fontFeaturesIn(st *Style, primary *FontFace, fs *fontSet) []onefont.Feature
 	}
 	if st.FontNoKerning {
 		set("kern", 0)
+		set("vkrn", 0)
 	}
-	if st.LetterSpacing != 0 || st.FontNoLigatures {
+	if st.LetterSpacing != 0 || st.FontNoLigatures || justifiesChars(st) {
 		set("liga", 0)
 		set("clig", 0)
 	}

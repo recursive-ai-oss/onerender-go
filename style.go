@@ -621,9 +621,12 @@ type Style struct {
 	// WebkitOwn is set when the box itself sets that keyword; only then does
 	// it move its block-level children (observed in browsers: a table inside
 	// a centred cell is centred, an image inside a table nested in it is not).
-	WebkitOwn         bool
-	TextAlignLast     TextAlign
-	TextJustifyNone   bool // text-justify: none turns justification off (inherited)
+	WebkitOwn       bool
+	TextAlignLast   TextAlign
+	TextJustifyNone bool // text-justify: none turns justification off (inherited)
+	// TextJustifyChars is text-justify: inter-character or distribute, which
+	// may put room between letters of a justified line (inherited).
+	TextJustifyChars  bool
 	Collapse          WhiteSpaceCollapse
 	NoWrap            bool // text-wrap-mode: nowrap
 	TextWrapBalance   bool // text-wrap-style: balance (inherited)
@@ -885,6 +888,7 @@ func (s *Style) InheritFrom(p *Style) {
 	s.LetterSpacing, s.WordSpacing = p.LetterSpacing, p.WordSpacing
 	s.TextIndent, s.TextIndentHanging, s.TextIndentEachLine = p.TextIndent, p.TextIndentHanging, p.TextIndentEachLine
 	s.TextAlign, s.TextAlignLast, s.TextJustifyNone = p.TextAlign, p.TextAlignLast, p.TextJustifyNone
+	s.TextJustifyChars = p.TextJustifyChars
 	s.Collapse, s.NoWrap, s.OverflowWrap, s.WordBreak, s.LineBreakAnywhere = p.Collapse, p.NoWrap, p.OverflowWrap, p.WordBreak, p.LineBreakAnywhere
 	s.LineBreak = p.LineBreak
 	s.TextWrapBalance = p.TextWrapBalance

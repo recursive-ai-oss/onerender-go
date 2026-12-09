@@ -238,6 +238,7 @@ func parseComputedWith(st *Style, cs *onehtml.ComputedStyle, get func(string) st
 		st.TextAlign, st.TextAlignLast = TextAlignJustify, TextAlignJustify
 	}
 	st.TextJustifyNone = get("text-justify") == "none"
+	st.TextJustifyChars = get("text-justify") == "inter-character" || get("text-justify") == "distribute"
 	switch get("white-space-collapse") {
 	case "preserve":
 		st.Collapse = WhiteSpaceCollapsePreserve

@@ -283,7 +283,7 @@ func eqStyle(a, b *Style) bool {
 	if a.TextAlignLast != b.TextAlignLast {
 		return false
 	}
-	if a.TextJustifyNone != b.TextJustifyNone {
+	if a.TextJustifyNone != b.TextJustifyNone || a.TextJustifyChars != b.TextJustifyChars {
 		return false
 	}
 	if a.Collapse != b.Collapse {
