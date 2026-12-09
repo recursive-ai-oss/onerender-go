@@ -279,7 +279,10 @@ func (r *renderer) drawTexture(t *tex, src, dst onerender.Rect, smooth bool, tl 
 	ey := br.sh / (dst.H * sy)
 	if smooth && (ex >= 2 || ey >= 2) {
 		fx, fy := max(1, min(int(ex), 64)), max(1, min(int(ey), 64))
-		ix0, iy0 := int(math.Floor(x0)), int(math.Floor(y0))
+		// The blocks are aligned to the texture, not to the source
+		// rectangle, so a part of an image reduces to the same texels as the
+		// whole image scaled down and cropped.
+		ix0, iy0 := int(math.Floor(x0))/fx*fx, int(math.Floor(y0))/fy*fy
 		iw, ih := int(math.Ceil(x1))-ix0, int(math.Ceil(y1))-iy0
 		key := redKey{t, ix0, iy0, iw, ih, fx, fy}
 		rt, ok := r.reduced[key]
@@ -315,6 +318,13 @@ func (r *renderer) svgTexture(d *onerender.ImageData, dst onerender.Rect, sx, sy
 		src = onerender.Rect{W: e.nw, H: e.nh}
 	}
 	kx, ky := dst.W/src.W*sx, dst.H/src.H*sy
+	if partial := src.W < e.nw || src.H < e.nh; partial && src.X == math.Floor(src.X) && src.Y == math.Floor(src.Y) && src.W == math.Floor(src.W) && src.H == math.Floor(src.H) && e.nw == math.Floor(e.nw) && e.nh == math.Floor(e.nh) {
+		// A slice of the picture (a border-image region, say) starts on a
+		// whole unit of the vector image. Rendering at a whole multiple of
+		// that unit puts the slice's edges on texel boundaries, so the
+		// neighbouring region does not bleed in through anti-aliasing.
+		kx, ky = math.Ceil(kx), math.Ceil(ky)
+	}
 	w, h := int(math.Ceil(e.nw*kx)), int(math.Ceil(e.nh*ky))
 	if w < 1 || h < 1 || w > 8192 || h > 8192 || w*h > r.maxLive/4 {
 		return nil, onerender.Rect{}

@@ -942,6 +942,16 @@ func (q *painter) paintReplaced(op *paintOp) {
 			return
 		}
 	}
+	if !g.rc.IsZero() && !st.SVGOverflowShown {
+		// The picture of a replaced element is trimmed to the curve of its
+		// content edge, the inner radii of the rounded border (CSS Backgrounds 3
+		// section 5.4, corner clipping of replaced content).
+		if q.l.PushClipRoundedRect(q.uid(f.Node, partClip, 396), box, g.rc) == nil {
+			q.l.DrawImage(q.uid(f.Node, partImage, 0), ImageData{Image: h, Host: q.p.hostHandle(h), Src: srcR, Sampling: smooth}, vis)
+			q.l.PopClip()
+			return
+		}
+	}
 	q.l.DrawImage(q.uid(f.Node, partImage, 0), ImageData{Image: h, Host: q.p.hostHandle(h), Src: srcR, Sampling: smooth}, vis)
 }
 
@@ -1135,6 +1145,39 @@ func (q *painter) withBorderAreaClip(node NodeID, st *Style, g *boxGeom, idx int
 			rad = g.shp.rad
 		}
 	}
+	if g.shp != nil && !g.shp.corners {
+		// A border-shape paints its border as the ring between its contours,
+		// or as the stroke of its one shape, and that is the border area.
+		ring, rule := g.shp.borderRing()
+		if q.l.PushClipPath(q.uid(node, partClip, 320+idx), ring, rule) != nil {
+			return
+		}
+		paint()
+		q.l.PopClip()
+		return
+	}
+	if st != nil && g.shp == nil && borderAreaNeedsMask(st) {
+		// Dashes, dots and a double line beside other styles cover only part
+		// of the ring, so the border is drawn as the mask the background shows
+		// through (CSS Backgrounds 4 section 3.7: the border area is what the
+		// border paints).
+		var sides [4]BorderSide
+		for i := 0; i < 4; i++ {
+			if w := g.bw[i]; w > 0 && st.BorderStyle[i] != BorderNone && st.BorderStyle[i] != BorderHidden {
+				sides[i] = BorderSide{Style: st.BorderStyle[i], Width: w, Color: Color{A: 1}}
+			}
+		}
+		if q.l.PushMask(q.uid(node, partMask, 320+idx)) != nil {
+			return
+		}
+		if q.l.PushMaskLayer(q.uid(node, partMask, 340+idx), MaskAlpha, MaskCompositeAdd) == nil {
+			q.l.DrawBorder(q.uid(node, partMask, 360+idx), g.bb, g.rb, sides)
+			q.l.PopMaskLayer()
+		}
+		paint()
+		q.l.PopMask()
+		return
+	}
 	bw := [4]float64{g.bw[EdgeTop], g.bw[EdgeRight], g.bw[EdgeBottom], g.bw[EdgeLeft]}
 	double := st != nil && st.BorderStyle[EdgeTop] == BorderDouble && st.BorderStyle[EdgeRight] == BorderDouble && st.BorderStyle[EdgeBottom] == BorderDouble && st.BorderStyle[EdgeLeft] == BorderDouble
 	var pb PathBuilder
@@ -1166,6 +1209,22 @@ func (q *painter) withBorderAreaClip(node NodeID, st *Style, g *boxGeom, idx int
 	}
 	paint()
 	q.l.PopClip()
+}
+
+// borderAreaNeedsMask reports whether the border of st leaves gaps in its
+// ring that a single clip shape cannot describe: a dashed or dotted side, or
+// double sides beside others that are not.
+func borderAreaNeedsMask(st *Style) bool {
+	doubles := 0
+	for i := 0; i < 4; i++ {
+		switch st.BorderStyle[i] {
+		case BorderDashed, BorderDotted:
+			return true
+		case BorderDouble:
+			doubles++
+		}
+	}
+	return doubles != 0 && doubles != 4
 }
 
 func (q *painter) withTextClip(node NodeID, g *boxGeom, idx int, paint func()) {
