@@ -42,15 +42,6 @@ func TestUISerifDiffersFromSerif(t *testing.T) {
 	}
 }
 
-// The letter-spacing after the last letter of a line is not applied, so it is
-// not part of the max-content width (CSS Text 4 section 8.2).
-func TestLetterSpacingEndOfLineMaxContent(t *testing.T) {
-	p := newTestPage(t, `<body style="margin:0;font:20px Ahem"><div id=a style="float:left;letter-spacing:10px">abcd</div>`, 600, 200)
-	if w := rectOf(t, p, "a").W; !near(w, 110) {
-		t.Errorf("shrink-to-fit width %v, want 4*20+3*10", w)
-	}
-}
-
 // Justifying between letters keeps optional ligatures off, as letter-spacing
 // does (CSS Text 3 section 8.2).
 func TestJustifyCharsTurnsLigaturesOff(t *testing.T) {
@@ -90,38 +81,6 @@ func TestVerticalKerningFeatures(t *testing.T) {
 	if m["vkrn"] != 0 {
 		t.Errorf("font-kerning: none leaves vkrn on: %v", m)
 	}
-}
-
-// A preserved newline in its own span ends the line, so the spacing after the
-// letter before it is trimmed as at any other end of line.
-func TestLetterSpacingBeforePreservedNewline(t *testing.T) {
-	w := func(inner string) float64 {
-		p := newTestPage(t, `<body style="margin:0"><div id=a style="float:left;font:24px Ahem;white-space:pre-wrap;letter-spacing:10px">`+inner+`</div>`, 800, 600)
-		return rectOf(t, p, "a").W
-	}
-	if a, b := w("<span>1. a</span><span>&#10;</span>"), w("1. a"); !near(a, b) || !near(a, 126) {
-		t.Errorf("widths %v and %v, want 126", a, b)
-	}
-}
-
-// An outside marker keeps the spacing after its last character; it separates
-// the marker from the item's text.
-func TestOutsideMarkerKeepsTrailingSpacing(t *testing.T) {
-	p := newTestPage(t, `<body style="margin:0;font:20px Ahem"><ol style="margin:0;padding:0 0 0 100px"><li style="list-style:'XY';letter-spacing:10px">x</li></ol>`, 800, 600)
-	l := NewDisplayList()
-	if err := p.Paint(l, PaintOptions{}); err != nil {
-		t.Fatal(err)
-	}
-	for i := 0; i < l.Len(); i++ {
-		if rd := l.RunOf(i); rd != nil {
-			// Two letters and two spacings end at the item's left edge.
-			if !near(rd.Origin[0], 40) {
-				t.Errorf("marker starts at %v, want 40", rd.Origin[0])
-			}
-			return
-		}
-	}
-	t.Fatal("no text painted")
 }
 
 // local() with a generic keyword names the whole family, so a bold request

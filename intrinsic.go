@@ -402,28 +402,6 @@ func (c *layoutCtx) inlineIntrinsic(b *Box) (min, max float64) {
 				// text itself stays in the width.
 				chunkTrail, lineTrail = prevChunkTrail+w, prevLineTrail+w
 			}
-			if a.e == a.s+1 && pa.ps[a.s] == '\n' && w == 0 {
-				// A preserved newline of its own adds no width and ends the
-				// line, so the spacing after the letter before it is
-				// trimmed too.
-				chunkTrail, lineTrail = prevChunkTrail, prevLineTrail
-			}
-			if ls := pa.items[a.item].st.LetterSpacing; ls > 0 && !a.allSpace && a.hang == 0 && !(b.Parent != nil && b.Parent.marker == b) {
-				// An outside marker keeps its trailing spacing: it separates the
-				// marker from the item content.
-				// The spacing after the last letter of a line is not applied
-				// there, so it is not part of the width (CSS Text 4 section 8.2).
-				o := a.e
-				for o > a.s && (pa.ps[o-1] == ' ' || pa.ps[o-1] == '\n') {
-					o--
-				}
-				if o > a.s {
-					if _, n := utf8.DecodeLastRune(pa.ps[a.s:o]); letterSpaced(pa.ps, o-n) {
-						chunkTrail += ls
-						lineTrail += ls
-					}
-				}
-			}
 		} else if w != 0 {
 			chunkTrail, lineTrail = 0, 0
 		}
