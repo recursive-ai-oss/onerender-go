@@ -56,6 +56,13 @@ func canonTransform(name string, raw []string, u unitCtx) (tfn, bool) {
 		}
 		return parseNum(raw[i])
 	}
+	// scale factors also take percentages and calc() numbers.
+	snum := func(i int, def float64) (float64, bool) {
+		if i >= len(raw) {
+			return def, true
+		}
+		return scaleFactor(raw[i])
+	}
 	ang := func(i int) (float64, bool) {
 		if i >= len(raw) {
 			return 0, true
@@ -112,17 +119,17 @@ func canonTransform(name string, raw []string, u unitCtx) (tfn, bool) {
 	case "scale", "scaleX", "scaleY", "scaleZ", "scale3d":
 		switch name {
 		case "scale":
-			x, ok := num(0, 1)
+			x, ok := snum(0, 1)
 			if !ok || n < 1 || n > 2 {
 				return tfn{}, false
 			}
-			y, ok := num(1, x)
+			y, ok := snum(1, x)
 			if !ok {
 				return tfn{}, false
 			}
 			return tfn{"scale", []lp{{px: x}, {px: y}}}, true
 		case "scaleX", "scaleY", "scaleZ":
-			x, ok := num(0, 1)
+			x, ok := snum(0, 1)
 			if !ok || n != 1 {
 				return tfn{}, false
 			}
@@ -139,7 +146,7 @@ func canonTransform(name string, raw []string, u unitCtx) (tfn, bool) {
 		}
 		var v [3]lp
 		for i := range v {
-			x, ok := num(i, 1)
+			x, ok := snum(i, 1)
 			if !ok {
 				return tfn{}, false
 			}
@@ -768,15 +775,9 @@ func parseScaleProp(s string) ([3]float64, bool) {
 		return r, false
 	}
 	for i, x := range f {
-		v, ok := parseNum(x)
+		v, ok := scaleFactor(x)
 		if !ok {
-			if strings.HasSuffix(x, "%") {
-				v, ok = parseNum(x[:len(x)-1])
-				v /= 100
-			}
-			if !ok {
-				return r, false
-			}
+			return r, false
 		}
 		r[i] = v
 	}

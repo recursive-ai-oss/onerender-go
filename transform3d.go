@@ -290,7 +290,8 @@ func boxMatrix(f *Fragment, x, y float64) (mat4, bool) {
 	}
 	ox := x + rx + st.TransformOrigin[0].Resolve(rw)
 	oy := y + ry + st.TransformOrigin[1].Resolve(rh)
-	full := translate4(ox, oy, 0).mul(m).mul(translate4(-ox, -oy, 0))
+	oz := st.TransformOriginZ
+	full := translate4(ox, oy, oz).mul(m).mul(translate4(-ox, -oy, -oz))
 	if p := perspectiveParent(f); p != nil {
 		if d := p.Box.Style.Paint.Perspective; d > 0 {
 			po := p.Box.Style.Paint.PerspectiveOrigin

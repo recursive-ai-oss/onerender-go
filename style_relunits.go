@@ -79,7 +79,9 @@ func fixRelativeUnits(st *Style, cs *onehtml.ComputedStyle, u unitCtx, parent *S
 	}
 	if v := cs.Get("transform-origin"); hasScaledUnit(v) {
 		var buf [4]string
-		st.TransformOrigin[0], st.TransformOrigin[1] = parseOriginPair(appendSpaces(buf[:0], get("transform-origin")), st.TransformOrigin[0], st.TransformOrigin[1])
+		of := appendSpaces(buf[:0], get("transform-origin"))
+		st.TransformOrigin[0], st.TransformOrigin[1] = parseOriginPair(of, st.TransformOrigin[0], st.TransformOrigin[1])
+		st.TransformOriginZ = originZ(of)
 	}
 	if v := cs.Get("border-spacing"); hasScaledUnit(v) {
 		var buf [4]string

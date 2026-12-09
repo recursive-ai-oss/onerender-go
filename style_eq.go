@@ -343,6 +343,9 @@ func eqStyle(a, b *Style) bool {
 	if a.motion != b.motion && (a.motion == nil || b.motion == nil || !eqmotionSpec(a.motion, b.motion)) {
 		return false
 	}
+	if a.TransformOriginZ != b.TransformOriginZ {
+		return false
+	}
 	for i7 := range a.TransformOrigin {
 		if !eqLength(&a.TransformOrigin[i7], &b.TransformOrigin[i7]) {
 			return false

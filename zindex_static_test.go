@@ -83,3 +83,35 @@ func TestPerspectiveSkipsPositionedGrandchild(t *testing.T) {
 		t.Errorf("the grandchild paints %d rectangles, want 1", n)
 	}
 }
+
+// A scale factor may be a calc() number, in a declaration and in a keyframe.
+func TestScaleCalcNumber(t *testing.T) {
+	const page = `<!doctype html><style>@keyframes k{to{scale:calc(3)}}
+#a{width:50px;height:50px;transform-origin:0 0;animation:k linear 2s -1s paused}
+#b{width:50px;height:50px;transform-origin:0 0;scale:calc(1 + 1)}</style><div id=a></div><div id=b></div>`
+	p := newTestPage(t, page, 300, 300)
+	if r := rectOf(t, p, "a"); !near(r.W, 100) {
+		t.Errorf("animated: %v", r)
+	}
+	if r := rectOf(t, p, "b"); !near(r.W, 100) {
+		t.Errorf("static: %v", r)
+	}
+}
+
+// transform-origin takes a third value, the z offset of the origin: moving it
+// is the same as wrapping the transform in translateZ() (CSS Transforms 2
+// section 6).
+func TestTransformOriginZ(t *testing.T) {
+	p, l := paintPage(t, `<body style="margin:0"><div id=a style="position:absolute;top:0;width:100px;height:100px;transform:translatez(-10px) rotatex(45deg) translatez(10px);transform-origin:0 0 0"></div>
+<div id=b style="position:absolute;top:0;width:100px;height:100px;transform:rotatex(45deg);transform-origin:0 0 -10px"></div>`)
+	a, b := itemsOf(p, l, "a", ItemPushTransform), itemsOf(p, l, "b", ItemPushTransform)
+	if len(a) != 1 || len(b) != 1 {
+		t.Fatalf("transforms: a %d, b %d", len(a), len(b))
+	}
+	ma, mb := l.Item(a[0]).Matrix, l.Item(b[0]).Matrix
+	for i := range ma {
+		if !near(ma[i], mb[i]) {
+			t.Fatalf("matrices differ at %d: %v vs %v", i, ma, mb)
+		}
+	}
+}
