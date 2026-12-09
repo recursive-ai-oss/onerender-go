@@ -52,3 +52,27 @@ func TestZeroSumInlineEdgeKeepsLine(t *testing.T) {
 }
 
 func sprintfPage(format string, a ...any) string { return fmt.Sprintf(format, a...) }
+
+// With line-clamp: auto the lines kept are those that fit once the end of the
+// last one is trimmed to the text-box-edge (CSS Inline 3 section 6.1, CSS
+// Overflow 4 section 5.2).
+func TestAutoLineClampCountsTrimmedEnd(t *testing.T) {
+	const page = `<!DOCTYPE html><body style="margin:0"><div id=t style="font:50px/100px sans-serif;text-box:trim-end text;line-clamp:auto;max-height:285px">A<br>B<br>C<br>D</div></body>`
+	p := newTestPage(t, page, 400, 800)
+	r := rectOf(t, p, "t")
+	// Three 100px lines fit only when the space under the third line's text is
+	// trimmed; two lines would leave the box at 200px.
+	if r.H <= 250 || r.H > 285 {
+		t.Fatalf("clamped height %v, want three trimmed lines (between 250 and 285)", r.H)
+	}
+}
+
+// The last line before a line-clamp ends the block and is trimmed even when it
+// sits in a nested block that is not the last child.
+func TestLineClampTrimsLastLineInNestedBlock(t *testing.T) {
+	const page = `<!DOCTYPE html><body style="margin:0"><div id=t style="font:50px/100px sans-serif;text-box:trim-end text;line-clamp:3">A<br>B<div>C<br>D</div>E</div></body>`
+	p := newTestPage(t, page, 400, 800)
+	if r := rectOf(t, p, "t"); r.H <= 250 || r.H >= 300 {
+		t.Fatalf("clamped height %v, want three lines with the end trimmed (between 250 and 300)", r.H)
+	}
+}
