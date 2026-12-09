@@ -32,6 +32,8 @@ func TestAbsReplacedPercentWidthAndOverConstraint(t *testing.T) {
 	cb := `<div style="position:relative;width:200px;height:100px;direction:%s">%s</div>`
 	p := newTestPage(t, `<body style="margin:0">`+fmt.Sprintf(cb, "ltr", `<input id=a style="position:absolute;left:50px;width:50%;height:10px;border:0;padding:0">`), 400, 200)
 	wantRect(t, p, "a", 50, 0, 100, 10)
+	p = newScriptPage(t, `<body style="margin:0">`+fmt.Sprintf(cb, "ltr", `<canvas id=a style="position:absolute;left:50px;right:0;width:50%;height:10px;border:0;padding:0"></canvas>`), 400, 200)
+	wantRect(t, p, "a", 50, 0, 100, 10)
 	p = newTestPage(t, `<body style="margin:0">`+fmt.Sprintf(cb, "rtl", `<input id=a style="position:absolute;left:10px;right:20px;margin:0 8px 0 4px;width:50px;height:10px;border:0;padding:0">`), 400, 200)
 	wantRect(t, p, "a", 200-20-8-50, 0, 50, 10)
 }
