@@ -7,6 +7,7 @@ All notable changes to this module are documented here. The format follows [Keep
 ### Added
 - Shadow trees render: the box tree is built over the flat tree, so a host shows its declarative shadow root and a slot shows the nodes assigned to it. Events cross shadow boundaries as the DOM Standard says: a listener outside a shadow tree sees the host as the target, a host listener runs at target, and an event that is not composed stops at the shadow root. Hit testing and the accessibility facts follow the flat tree. A document with shadow roots is loaded afresh by `Page.Update`.
 - Inline elements on the first line of a block with a `::first-line` style resolve `em`, `ex` and `ch` lengths against the first line's font.
+- Names are tree-scoped: an `@keyframes` or `@font-face` rule in a shadow tree's style sheet defines its name for that tree, and a reference finds it in the tree its declaration came from, then outwards. `::before` and `::after` that are list items get their own `::marker`, styled with `::before::marker` and `::after::marker`, and `attr()` there reads the originating element. Animated values of inherited properties (`color`, `list-style-type`, `visibility` and a few more) reach the descendants that inherit them. `@position-try` in a shadow sheet counts when the document is checked for anchor positioning.
 
 ### Changed
 - Requires the onehtml revision that adds shadow trees.

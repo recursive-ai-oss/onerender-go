@@ -98,6 +98,16 @@ func (q *painter) participant(c *Fragment) bool {
 	if c.Kind != FragBox || c.Box == nil || c.Node == NoNode {
 		return false
 	}
+	// A block inside an inline element is a child of that inline, which is
+	// not a box that preserves 3D: it flattens its content (CSS Transforms 2
+	// section 8, transform-style).
+	if t := q.p.tree; t != nil {
+		if pn := t.Parent(c.Node); pn != NoNode && int(pn) < len(t.nodes) {
+			if ps := t.nodes[pn].style; ps != nil && ps.Display == DisplayInline {
+				return false
+			}
+		}
+	}
 	for a := c.Box.Parent; a != nil; a = a.Parent {
 		if a.Node == NoNode || a.Style == nil {
 			continue

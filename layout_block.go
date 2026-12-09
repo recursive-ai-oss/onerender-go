@@ -181,6 +181,9 @@ func (c *layoutCtx) layoutBlockBox(b *Box, in flowIn) blockOut {
 	saved, savedOK := c.lastLine, c.hasLastLine
 	c.hasLastLine = false
 	out := c.layoutBlockBox0(b, in)
+	if b.stepped() {
+		out = c.applyBlockStep(b, in, out)
+	}
 	if out.frag != nil && b.Style.Contain&ContainLayout != 0 {
 		// A layout containment box has no baseline: the parent synthesizes
 		// one from its border box (CSS Containment 2 section 3.3).
@@ -1864,7 +1867,7 @@ func originYOrNaN(oy float64, known bool) float64 { return oy }
 // absolutely positioned descendants (CSS 2.2 section 10.1; CSS Transforms 1
 // section 2).
 func isAbsContainingBlock(st *Style) bool {
-	return st.Position != PositionStatic || isFixedContainingBlock(st)
+	return st.Position != PositionStatic || st.WillChangePos || isFixedContainingBlock(st)
 }
 
 // pendIndex returns the pending list a deferred box joins: the innermost
@@ -2780,33 +2783,58 @@ func rubyReach(f *Fragment) {
 
 // multicolBaselines finds the baselines of the first and the last child
 // fragment of the columns (and spanners) that has one, in the coordinates of
-// the container's content box.
+// the container's content box. The first baseline is that of the first
+// column that opens with a box that has one, so a column that starts with an
+// empty box does not hide the lines that open the next column; when no column
+// opens with one, the first box with a baseline in the first column that has
+// any.
 func multicolBaselines(kids []*Fragment) (first, last float64, ok bool) {
+	found := false
 	for _, k := range kids {
-		x := k
 		y := k.absY
 		if k.Kind != FragColumn {
 			// a spanner: its own baseline
 			if k.hasBase {
-				v := k.absY + k.baseline
-				if !ok {
-					first = v
+				if !found {
+					first, found = k.absY+k.baseline, true
 				}
 				last, ok = k.absY+k.lastBase, true
 			}
 			continue
 		}
-		for _, c := range x.Children {
-			if !c.hasBase {
-				continue
+		if !found && len(k.Children) > 0 && k.Children[0].hasBase {
+			first, found = y+k.Children[0].Y+k.Children[0].baseline, true
+		}
+		for _, c := range k.Children {
+			if c.hasBase {
+				last, ok = y+c.Y+c.lastBase, true
 			}
-			if !ok {
-				first = y + c.Y + c.baseline
-			}
-			last, ok = y+c.Y+c.lastBase, true
 		}
 	}
-	return
+	if found {
+		return first, last, true
+	}
+	// No column opens with a box that has a baseline.
+	ok = false
+	for _, k := range kids {
+		y := k.absY
+		if k.Kind != FragColumn {
+			continue
+		}
+		for _, c := range k.Children {
+			if c.hasBase {
+				if !ok {
+					first = y + c.Y + c.baseline
+				}
+				ok = true
+				break
+			}
+		}
+		if ok {
+			break
+		}
+	}
+	return first, last, ok
 }
 
 // quirksFill returns the border-box height html or body takes in quirks mode
