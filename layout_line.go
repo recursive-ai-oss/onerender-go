@@ -1289,6 +1289,9 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		}
 		fits := used+floatMarginW(fb, fe, c, in) <= room+1e-6
 		if fits && in.bfc != nil && !pushed {
+			// What this float takes is gone for the floats after it on the
+			// line (CSS 2.2 section 9.5.1 rule 7).
+			used += floatMarginW(fb, fe, c, in)
 			ff := c.layoutFloat(fb, floatIn{bfc: in.bfc, cbL: in.x, cbR: in.x + in.w, y: lineTop, cbW: in.w, dir: in.dir, cbH: in.cbH, cbHDef: in.cbHDef, lineTop: lineTop})
 			if ff.absY < lineTop+lineH+1e-6 && fe.mt == 0 || ff.absY-fe.mt <= lineTop+1e-6 {
 				out.lines = c.p.fpool.appendKid(out.lines, ff)
