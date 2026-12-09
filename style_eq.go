@@ -415,6 +415,12 @@ func eqStyle(a, b *Style) bool {
 	if a.BackdropRoot != b.BackdropRoot {
 		return false
 	}
+	if a.WillChangeFixed != b.WillChangeFixed || a.WillChangePos != b.WillChangePos {
+		return false
+	}
+	if a.WillChangeZ != b.WillChangeZ {
+		return false
+	}
 	if a.WillChangeContain != b.WillChangeContain {
 		return false
 	}

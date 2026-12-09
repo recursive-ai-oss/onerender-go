@@ -1859,7 +1859,7 @@ func originYOrNaN(oy float64, known bool) float64 { return oy }
 // absolutely positioned descendants (CSS 2.2 section 10.1; CSS Transforms 1
 // section 2).
 func isAbsContainingBlock(st *Style) bool {
-	return st.Position != PositionStatic || isFixedContainingBlock(st)
+	return st.Position != PositionStatic || st.WillChangePos || isFixedContainingBlock(st)
 }
 
 // pendIndex returns the pending list a deferred box joins: the innermost

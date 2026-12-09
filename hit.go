@@ -218,7 +218,7 @@ func boxEstablishesStackingContext(b *Box) bool {
 	if establishesStackingContextC(b.Style, false, b.Kind != BoxInline) {
 		return true
 	}
-	if b.Style.ZIndexSet && b.Parent != nil && b.Parent.Style != nil {
+	if (b.Style.ZIndexSet || b.Style.WillChangeZ) && b.Parent != nil && b.Parent.Style != nil {
 		switch b.Parent.Style.Display {
 		case DisplayFlex, DisplayInlineFlex, DisplayGrid, DisplayInlineGrid:
 			return true
@@ -242,7 +242,7 @@ func establishesStackingContextC(st *Style, isRoot, contain bool) bool {
 	if st.Position == PositionFixed || st.Position == PositionSticky {
 		return true
 	}
-	if st.Position != PositionStatic && st.ZIndexSet {
+	if st.Position != PositionStatic && (st.ZIndexSet || st.WillChangeZ) {
 		return true
 	}
 	// Layout and paint containment make a stacking context (CSS Containment 2
