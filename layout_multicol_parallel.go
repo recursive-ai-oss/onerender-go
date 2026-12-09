@@ -139,6 +139,7 @@ func (c *layoutCtx) cutFlexLines(root, f *Fragment, h float64) (*Fragment, float
 		w.Children = []*Fragment{lr}
 		fr := CollectBreaks(w, FragmentColumns, depth)
 		fr.collectFloats(w, depth)
+		fr.preferPoints = true
 		// Items taller than the container run on into the columns that follow.
 		if r := flowReachAbs(w, depth, false); r > fr.length {
 			fr.length = r
