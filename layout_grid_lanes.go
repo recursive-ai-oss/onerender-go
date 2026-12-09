@@ -1327,7 +1327,9 @@ func (g *gridRun) chainMargin(a, k, depth int) (res [4]chainEdge) {
 	if k == 1 {
 		res[3] = chainEdge{sum: l.mbp0 + l.mbp1, s: -1, e: -1}
 	} else {
-		res[3] = chainEdge{sum: -1, s: l.mbp0, e: l.mbp1}
+		// The track at either edge also faces a sibling track on its inner
+		// side, which takes half the gap difference.
+		res[3] = chainEdge{sum: -1, s: l.mbp0 + half, e: l.mbp1 + half}
 	}
 	return res
 }
