@@ -219,6 +219,9 @@ func eqStyle(a, b *Style) bool {
 	if a.LineClamp != b.LineClamp || a.LineClampAuto != b.LineClampAuto || a.Continue != b.Continue || a.Clamp != b.Clamp {
 		return false
 	}
+	if a.BlockStep != b.BlockStep {
+		return false
+	}
 	if a.LineClampEllipsis != b.LineClampEllipsis {
 		return false
 	}
@@ -343,6 +346,9 @@ func eqStyle(a, b *Style) bool {
 	if a.motion != b.motion && (a.motion == nil || b.motion == nil || !eqmotionSpec(a.motion, b.motion)) {
 		return false
 	}
+	if a.TransformOriginZ != b.TransformOriginZ {
+		return false
+	}
 	for i7 := range a.TransformOrigin {
 		if !eqLength(&a.TransformOrigin[i7], &b.TransformOrigin[i7]) {
 			return false
@@ -413,6 +419,12 @@ func eqStyle(a, b *Style) bool {
 		return false
 	}
 	if a.BackdropRoot != b.BackdropRoot {
+		return false
+	}
+	if a.WillChangeFixed != b.WillChangeFixed || a.WillChangePos != b.WillChangePos {
+		return false
+	}
+	if a.WillChangeZ != b.WillChangeZ {
 		return false
 	}
 	if a.WillChangeContain != b.WillChangeContain {
@@ -1316,6 +1328,20 @@ func eqmotionSpec(a, b *motionSpec) bool {
 	}
 	if a.hasAt != b.hasAt {
 		return false
+	}
+	if a.urlID != b.urlID || a.urlSmooth != b.urlSmooth || len(a.urlSubs) != len(b.urlSubs) {
+		return false
+	}
+	for i := range a.urlSubs {
+		x, y := &a.urlSubs[i], &b.urlSubs[i]
+		if x.closed != y.closed || len(x.pts) != len(y.pts) {
+			return false
+		}
+		for k := range x.pts {
+			if x.pts[k] != y.pts[k] {
+				return false
+			}
+		}
 	}
 	if a.rayDeg != b.rayDeg {
 		return false

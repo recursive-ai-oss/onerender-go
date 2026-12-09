@@ -581,10 +581,12 @@ type Style struct {
 	// legacy value on a vertical -webkit-box). LineClampEllipsis is the
 	// block overflow ellipsis that ends the last shown line (empty for
 	// none).
-	LineClamp         int
-	LineClampAuto     bool
-	Continue          ContinueMode
-	Clamp             bool
+	LineClamp     int
+	LineClampAuto bool
+	Continue      ContinueMode
+	Clamp         bool
+	// BlockStep is the block-step properties (CSS Rhythmic Sizing 1).
+	BlockStep         BlockStep
 	LineClampEllipsis string
 	// TextAutospace is text-autospace (inherited). Browsers apply it only when
 	// a style sheet or style attribute asks for it, so the initial value is
@@ -650,6 +652,7 @@ type Style struct {
 	Transform         string
 	motion            *motionSpec // the offset path properties; Transform holds motionToken where it applies
 	TransformOrigin   [2]Length
+	TransformOriginZ  float64      // the third transform-origin value, in px
 	BorderRadius      [4][2]Length // top-left, top-right, bottom-right, bottom-left; horizontal, vertical
 	Content           string       // the computed content property
 	ListStylePosition ListStylePosition
@@ -701,6 +704,14 @@ type Style struct {
 	// makes a stacking context as layout or paint containment would (CSS Will
 	// Change 1 section 3).
 	WillChangeContain bool
+	// WillChangeFixed and WillChangePos mark will-change values that would
+	// make the box a containing block for fixed (and absolute) descendants,
+	// or for absolute ones only (position).
+	WillChangeFixed, WillChangePos bool
+	// WillChangeZ marks will-change: z-index, which makes a stacking context
+	// only where a z-index other than auto would: on a positioned box or a
+	// flex or grid item.
+	WillChangeZ bool
 	// OriginalInline is set on an out-of-flow box whose display was
 	// inline-level before it was blockified.
 	OriginalInline bool

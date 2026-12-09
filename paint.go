@@ -605,7 +605,7 @@ func (q *painter) paintCtx(f *Fragment, ox, oy float64, sc *scopeNode, pl *plane
 		cPlain = false
 	}
 	if q.p.anim != nil && !isRoot && pl == nil {
-		persp := f.parent != nil && f.parent.Box != nil && f.parent.Kind == FragBox && f.parent.Box.Style.Paint.Perspective > 0
+		persp := perspectiveParent(f) != nil
 		cPlain = !persp && !uses3D(st.Transform) && !st.Paint.BackfaceHidden
 	}
 	if pl != nil {
@@ -1483,7 +1483,7 @@ func (q *painter) addEnt(c *Fragment, px, py float64, sc *scopeNode, ls *scLists
 		sc = q.fixedClipScopes(c, sc)
 	}
 	e := scEnt{f: c, ox: px, oy: py, z: st.ZIndex, order: q.order, sc: sc, pseudo: !isSC}
-	if !st.ZIndexSet || !isSC {
+	if !st.ZIndexSet || !isSC || !zIndexApplies(c.Box) {
 		e.z = 0
 	}
 	if !isSC {
@@ -1560,7 +1560,7 @@ func hostScopeIsNew(f *Fragment) bool {
 // flat path.
 func (q *painter) matrix3D(f *Fragment, x, y float64) (mat4, bool) {
 	st := f.Box.Style
-	persp := f.parent != nil && f.parent.Box != nil && f.parent.Kind == FragBox && f.parent.Box.Style.Paint.Perspective > 0
+	persp := perspectiveParent(f) != nil
 	if !uses3D(st.Transform) && !persp {
 		return identity4, false
 	}

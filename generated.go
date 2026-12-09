@@ -73,7 +73,6 @@ func (p *Page) resolveGenerated() {
 			parent = t.nodes[parent].parent
 		}
 		if n.pseudo == PseudoNone || n.pseudo == PseudoBefore || n.pseudo == PseudoAfter {
-			// A generated box with display: list-item has a marker too.
 			p.syncMarker(id)
 		}
 		if n.pseudo == PseudoNone {
@@ -413,7 +412,13 @@ func (p *Page) contentParts(items []contentItem, owner NodeID, st *Style, insts 
 		case contentString:
 			add(it.s)
 		case contentAttr:
-			if v, ok := t.Attr(owner, it.s); ok {
+			// attr() on a pseudo-element reads the originating element
+			// (CSS Values 5 section 7.1), also for the ::marker of ::before.
+			src := owner
+			for k := 0; k < 2 && t.nodes[src].pseudo != PseudoNone && t.valid(t.nodes[src].owner); k++ {
+				src = t.nodes[src].owner
+			}
+			if v, ok := t.Attr(src, it.s); ok {
 				add(v)
 			} else if it.fb != "" {
 				add(it.fb)
@@ -569,13 +574,16 @@ func (p *Page) setGenChildren(id NodeID, parts []genPart) {
 			sig = append(sig, 't')
 		}
 	}
-	// A generated list item keeps its marker as the first child.
-	first := n.first
-	if first != NoNode && first == n.pm {
-		first = t.nodes[first].next
+	// A ::before or ::after that is a list item keeps its ::marker as the
+	// first child, apart from the generated parts.
+	first := func() NodeID {
+		if c := n.first; c != NoNode && c == n.pm {
+			return t.nodes[c].next
+		}
+		return n.first
 	}
 	if n.gen.set && string(sig) == n.gen.sig {
-		c := first
+		c := first()
 		for _, g := range parts {
 			if c == NoNode {
 				break
@@ -594,7 +602,7 @@ func (p *Page) setGenChildren(id NodeID, parts []genPart) {
 		}
 		return
 	}
-	for c := first; c != NoNode; {
+	for c := first(); c != NoNode; {
 		nx := t.nodes[c].next
 		t.Remove(c)
 		t.Free(c)

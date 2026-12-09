@@ -331,6 +331,9 @@ type layoutCtx struct {
 	vl float64
 	// sub hands the tracks of a parent grid to the subgrid laid out next.
 	sub map[*Box]*[2]subAxis
+	// subShim holds the baseline shim a grid worked out for the items of its
+	// subgrids, which share its rows: the subgrid's own layout applies it.
+	subShim map[*Box]float64
 	// gridWork counts the measuring layouts of grid items in one pass; see
 	// gridMeasureBudget.
 	gridWork int
@@ -473,6 +476,11 @@ func isBFCRoot(b *Box, isRoot bool) bool {
 		// A block container whose writing mode differs from its parent's is an
 		// independent formatting context, even when both stack blocks the same
 		// way (CSS Writing Modes 4 section 3.1).
+		return true
+	}
+	if b.stepped() {
+		// A box with a block-step-size establishes an independent formatting
+		// context (CSS Rhythmic Sizing 1 section 3.1).
 		return true
 	}
 	if st.Clamp {

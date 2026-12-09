@@ -69,7 +69,14 @@ func attrUsesAnchor(s string) bool {
 
 // docUsesAnchor reports whether the document uses anchor positioning.
 func docUsesAnchor(doc *onehtml.Document) bool {
-	for _, sh := range doc.Stylesheets() {
+	sheets := doc.Stylesheets()
+	if doc.HasShadowRoots() {
+		// A shadow tree's sheets can hold anchor rules of their own.
+		for root := range doc.ShadowRoots() {
+			sheets = append(sheets, doc.StylesheetsIn(root)...)
+		}
+	}
+	for _, sh := range sheets {
 		for r := range sh.Rules() {
 			if strings.HasPrefix(r.Selector(), "@position-try ") {
 				return true

@@ -111,6 +111,13 @@ type gItem struct {
 	// from the side the blocks start at.
 	cdir  int
 	cshim float64
+	// cbase is 1 or 2 when the item's own align-content is a first or last
+	// baseline: it then joins the baseline group of its row, and cpad is the
+	// padding added on the block-start (first) or block-end (last) side of its
+	// content so that the baselines line up while the box stays where its
+	// align-self puts it.
+	cbase int
+	cpad  float64
 }
 
 // availInfo describes the space an axis has when auto repeats are counted.

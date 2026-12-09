@@ -73,6 +73,9 @@ func (p *Page) collectFontFaces() {
 	// the sheet's relative urls resolve against (empty for a style element,
 	// whose urls follow the document).
 	lo := layerOrder{}
+	// famPrefix is the family key prefix of the shadow tree whose sheets are
+	// being read (fontface_scope.go), empty for the document.
+	famPrefix := ""
 	addSheet := func(sh *onehtml.Stylesheet, base string) {
 		for r := range sh.Rules() {
 			if sel := r.Selector(); strings.HasPrefix(sel, "@counter-style ") && atRulesApply(r.AtRules(), env) {
@@ -134,12 +137,13 @@ func (p *Page) collectFontFaces() {
 				return
 			}
 			if d, ok := parseFontFaceRule(r); ok {
+				d.family = famPrefix + d.family
 				for i := range d.srcs {
 					if base != "" && !d.srcs[i].isLocal {
 						d.srcs[i].url = resolveRef(base, d.srcs[i].url)
 					}
 				}
-				sig.WriteString(base + r.Selector())
+				sig.WriteString(base + famPrefix + r.Selector())
 				for decl := range r.Declarations() {
 					sig.WriteString(decl.Name + ":" + decl.Value + ";")
 				}
@@ -155,6 +159,22 @@ func (p *Page) collectFontFaces() {
 	}
 	for _, sh := range p.doc.Stylesheets() {
 		addSheet(sh, "")
+	}
+	p.fontScopes = nil
+	if p.doc.HasShadowRoots() {
+		k := 0
+		for root := range p.doc.ShadowRoots() {
+			for _, sh := range p.doc.StylesheetsIn(root) {
+				famPrefix = scopedFamilyKey(k)
+				addSheet(sh, "")
+				if p.fontScopes == nil {
+					p.fontScopes = map[onehtml.Node]int{}
+				}
+				p.fontScopes[root] = k
+			}
+			k++
+		}
+		famPrefix = ""
 	}
 	// Linked and imported sheets come through the resolver; the cascade
 	// reports each by address.

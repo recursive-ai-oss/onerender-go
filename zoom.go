@@ -283,6 +283,7 @@ func applyZoom(st *Style, z, dpr float64) {
 	st.Transform = scaleTransformText(st.Transform, z)
 	st.motion = st.motion.zoomed(z)
 	st.TransformOrigin[0], st.TransformOrigin[1] = st.TransformOrigin[0].zoomed(z), st.TransformOrigin[1].zoomed(z)
+	st.TransformOriginZ = float64(st.TransformOriginZ * z)
 	st.ObjectPosition[0], st.ObjectPosition[1] = st.ObjectPosition[0].zoomed(z), st.ObjectPosition[1].zoomed(z)
 	st.ShapeOutside = scaleLengthText(st.ShapeOutside, z)
 	st.ShapeMargin = st.ShapeMargin.zoomed(z)

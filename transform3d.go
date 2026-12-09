@@ -137,8 +137,8 @@ func transformFunc4(name string, a []string, w, h float64) (mat4, bool) {
 		if i >= len(a) {
 			return def
 		}
-		v, err := strconv.ParseFloat(a[i], 64)
-		if err != nil {
+		v, ok := scaleFactor(a[i])
+		if !ok {
 			return def
 		}
 		return v
@@ -290,8 +290,9 @@ func boxMatrix(f *Fragment, x, y float64) (mat4, bool) {
 	}
 	ox := x + rx + st.TransformOrigin[0].Resolve(rw)
 	oy := y + ry + st.TransformOrigin[1].Resolve(rh)
-	full := translate4(ox, oy, 0).mul(m).mul(translate4(-ox, -oy, 0))
-	if p := f.parent; p != nil && p.Box != nil && p.Kind == FragBox {
+	oz := st.TransformOriginZ
+	full := translate4(ox, oy, oz).mul(m).mul(translate4(-ox, -oy, -oz))
+	if p := perspectiveParent(f); p != nil {
 		if d := p.Box.Style.Paint.Perspective; d > 0 {
 			po := p.Box.Style.Paint.PerspectiveOrigin
 			px := x - f.X + po[0].Resolve(p.W)
@@ -302,6 +303,30 @@ func boxMatrix(f *Fragment, x, y float64) (mat4, bool) {
 		}
 	}
 	return full, true
+}
+
+// perspectiveParent returns the fragment whose perspective applies to f: the
+// one of its parent element, which a positioned box does not take from its
+// containing block (CSS Transforms 2 section 13: perspective affects the
+// element's children). It is nil when f has no such parent.
+func perspectiveParent(f *Fragment) *Fragment {
+	p := f.parent
+	if p == nil || p.Box == nil || p.Kind != FragBox {
+		return nil
+	}
+	if p.Box.Style.Paint.Perspective <= 0 {
+		return nil
+	}
+	if f.Box != nil && (f.Box.Style.Position == PositionAbsolute || f.Box.Style.Position == PositionFixed) {
+		a := f.Box.Parent
+		for a != nil && a.Node == NoNode {
+			a = a.Parent
+		}
+		if a != nil && a != p.Box {
+			return nil
+		}
+	}
+	return p
 }
 
 // backFacing reports whether the border box shows its back under m: its

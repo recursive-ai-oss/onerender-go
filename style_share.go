@@ -42,6 +42,7 @@ var styleClassSame func(a, b *Style) bool
 // the child's text colour.
 func (p *Page) elementStyle(n onehtml.Node, cs *onehtml.ComputedStyle) *Style {
 	st := ComputedFrom(cs, p.opts.DevicePixelRatio)
+	p.resolveMotionURL(st)
 	if cs == nil || p.styles == nil {
 		return st
 	}

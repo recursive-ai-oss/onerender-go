@@ -11,6 +11,15 @@ func (p *Page) hasAttr(id NodeID, name string) bool {
 	return ok
 }
 
+// embedFramed reports whether an embed with no source still makes a box: one
+// whose type is a document type a browser shows in a nested browsing context
+// (HTML Standard section 4.8.6) keeps the size its attributes give it.
+func (p *Page) embedFramed(id NodeID) bool {
+	t, _ := p.tree.Attr(id, "type")
+	t = asciiLower(trimSpace(t))
+	return hasPrefix(t, "text/") || hasPrefix(t, "application/xml") || hasPrefix(t, "application/xhtml") || len(t) > 4 && t[len(t)-4:] == "+xml"
+}
+
 // isReplacedNode reports whether an element makes a replaced box (HTML
 // Standard section 15.4: embedded content). A broken image that shows its
 // alternative text or nothing is not replaced.
