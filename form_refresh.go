@@ -115,7 +115,7 @@ func (p *Page) dropSynth(id NodeID, c *ctl) {
 		*k = NoNode
 	}
 	c.kidPHT = NoNode
-	c.kidRT, c.kidRTh = NoNode, NoNode
+	c.kidRT, c.kidRTh, c.kidRF = NoNode, NoNode, NoNode
 	c.shown = ""
 }
 
@@ -303,6 +303,19 @@ func (p *Page) setPlaceholder(id NodeID, c *ctl, text string, show bool) {
 	pst := inheritedStyle(t.nodes[id].style)
 	pst.Display = DisplayInline
 	pst.Color = Color{0x75 / 255.0, 0x75 / 255.0, 0x75 / 255.0, 1}
+	if n := p.DOMNode(id); n.Valid() && p.styles != nil {
+		// Author rules for ::placeholder (and the user-agent colour) come from
+		// the cascade (CSS Pseudo-Elements 4 section 4.3).
+		if cs := p.styles.PseudoStyle(n, "placeholder"); cs != nil {
+			own := pst
+			pst = ComputedFrom(cs, p.opts.DevicePixelRatio)
+			pst.Display = DisplayInline
+			// The placeholder takes the writing mode of its control whatever
+			// a rule says (CSS Pseudo-Elements 4 section 4.3, the properties
+			// that do not apply).
+			pst.WritingMode, pst.Direction, pst.TextOrientation = own.WritingMode, own.Direction, own.TextOrientation
+		}
+	}
 	if c.kidPH == NoNode || !t.valid(c.kidPH) {
 		c.kidPH = t.newElem("span", pst)
 		t.nodes[c.kidPH].synth = true

@@ -620,6 +620,7 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 		} else {
 			fr.balanced = true
 			h = fr.Balance(g.n, limit)
+
 		}
 		if h < 1 {
 			h = math.Min(math.Max(root.H, 0), limit)
@@ -969,6 +970,25 @@ func (c *layoutCtx) retargetPending(before []int, root, holder *Fragment, cuts [
 				// column it stands in.
 				sy += pd.sy.offset(h.Px + resolveEdges(pd.box.Style, g.w).bpV())
 				pd.sy = staticAlign{}
+			}
+			if g := pd.grid; g != nil && !g.flow && !g.yDone && !g.area.hasY0 && !g.area.hasY1 && pd.holder != nil && pd.holder.Box != nil &&
+				pd.holder.Box.Style.IsGridContainer() && !pd.holder.Box.Style.WritingMode.Vertical() && !c.frame.Vertical() {
+				// A box a grid container aligns inside its content box has its static
+				// position where that puts it along the whole container, which
+				// decides the column it stands in (CSS Grid 2 section 9.4).
+				ng := *g
+				bs := pd.box.Style
+				if h := bs.Height; h.Kind == LengthPx && bs.BoxSizing == BoxSizingContent {
+					free := pd.holder.contH - h.Px - resolveEdges(bs, pd.holder.contW).bpV()
+					sy += alignShift(g.sy, free, false, false, false)
+					ng.yDone = true
+				}
+				if w := bs.Width; w.Kind == LengthPx && bs.BoxSizing == BoxSizingContent && dir != DirectionRTL {
+					free := pd.holder.contW - w.Px - resolveEdges(bs, pd.holder.contW).bpH()
+					sx += alignShift(g.sx, free, false, false, true)
+					ng.xDone = true
+				}
+				pd.grid = &ng
 			}
 			if ay, ok := c.absColumnPos(pd, root, cs); ok {
 				// The static position lies inside an absolutely positioned box,

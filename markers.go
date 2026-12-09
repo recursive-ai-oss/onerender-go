@@ -11,6 +11,13 @@ func (p *Page) markerStyle(item *Box, mn *node) (ms *Style, outside, ok bool) {
 	}
 	c := *mn.style
 	ms = &c
+	// text-indent neither applies to ::marker nor inherits into it (CSS Lists
+	// 3 section 3.1.2).
+	ms.TextIndent, ms.TextIndentHanging, ms.TextIndentEachLine = Length{}, false, false
+	// An outside marker's lines align to the end whatever the item says:
+	// text-align neither applies to ::marker nor inherits into it (CSS Lists 3
+	// section 3.1.2; observed in browsers).
+	ms.TextAlign, ms.TextAlignLast = TextAlignEnd, TextAlignEnd
 	// ::marker isolates its text from the item's content for the bidi
 	// algorithm (CSS Lists 3 section 3.1, the user agent style sheet).
 	if ms.Bidi == UnicodeBidiNormal && !ms.BidiDeclared {
@@ -56,7 +63,12 @@ func (p *Page) markerStyle(item *Box, mn *node) (ms *Style, outside, ok bool) {
 		}
 	}
 	if outside {
-		ms.Display = DisplayBlock
+		ms.Display = blockLevelMarker(ms.Display)
+		if ms.Display == DisplayFlex && ms.Flex.JustifyContent == (Alignment{}) {
+			// The marker's text sits at the end of its box, and a flex marker
+			// puts its items there too (observed in browsers).
+			ms.Flex.JustifyContent = parseAlignment("flex-end")
+		}
 		ms.Position, ms.Float = PositionStatic, FloatNone
 		return ms, true, true
 	}
@@ -92,4 +104,29 @@ func (c *layoutCtx) layoutOutsideMarker(item *Box, contentX, contentW, indent, t
 		f.absY = top
 	}
 	return f
+}
+
+// blockLevelMarker is the display an outside marker takes: its own when that
+// is block-level (a grid or flex marker keeps its layout), the block-level
+// counterpart of an inline-level one, and a block otherwise.
+func blockLevelMarker(d Display) Display {
+	switch d {
+	case DisplayBlock, DisplayFlowRoot, DisplayListItem, DisplayFlex, DisplayGrid, DisplayTable:
+		return d
+	case DisplayInlineFlex:
+		return DisplayFlex
+	case DisplayInlineGrid:
+		return DisplayGrid
+	case DisplayInlineTable:
+		return DisplayTable
+	}
+	return DisplayBlock
+}
+
+// markerWraps reports whether a marker whose style sheet gives it no
+// white-space may wrap: it stays in one piece, as preserved text, unless
+// line-break, word-break, overflow-wrap or hyphens ask for breaks inside it
+// (CSS Pseudo-Elements 4 section 4.1).
+func markerWraps(s *Style) bool {
+	return s.LineBreakAnywhere || s.WordBreak != WordBreakNormal || s.OverflowWrap != OverflowWrapNormal || s.Hyphens != HyphensManual
 }

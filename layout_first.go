@@ -10,12 +10,15 @@ import (
 // punctuation before the first letter or digit, that character and the
 // marks that combine with it and the punctuation right after it (CSS Pseudo-Elements 4 section 3.2). It is
 // zero when the text has no such character at its start.
-func firstLetterLen(b []byte) int {
+func firstLetterLen(b []byte, lang string) int {
 	i, punctEnd := 0, 0
 	for i < len(b) {
 		r, n := utf8.DecodeRune(b[i:])
 		if isFirstLetterPunct(r) {
-			punctEnd = i + n
+			i += n
+			i += markRun(b[i:])
+			punctEnd = i
+			continue
 		} else if !(i > 0 && isFirstLetterSpace(r)) {
 			break
 		}
@@ -27,16 +30,23 @@ func firstLetterLen(b []byte) int {
 		return punctEnd
 	}
 	r, n := utf8.DecodeRune(b[i:])
+	if isFirstLetterControl(r) {
+		// A C0 control is not skipped: it is the letter itself (observed
+		// behaviour; the specification leaves it open).
+		return i + n + markRun(b[i+n:])
+	}
 	if unicode.IsSpace(r) || r == utf8.RuneError || r == 0xFFFC || isBidiControlRune(r) {
 		return 0
 	}
 	i += n
-	for i < len(b) {
-		r, n := utf8.DecodeRune(b[i:])
-		if !unicode.IsMark(r) {
-			break
+	i += letterTail(b[i:])
+	if isDigraphStart(lang, r) && i < len(b) {
+		// The Dutch "ij" counts as one letter when both halves have the same
+		// case (CSS Pseudo-Elements 4 section 3.2, language tailoring).
+		if r2, n2 := utf8.DecodeRune(b[i:]); r2 == digraphSecond(r) {
+			i += n2
+			i += letterTail(b[i:])
 		}
-		i += n
 	}
 	// Punctuation that follows the letter belongs to it too, except opening
 	// brackets and dashes, which start what comes next; a space between
@@ -47,12 +57,114 @@ func firstLetterLen(b []byte) int {
 		r, n := utf8.DecodeRune(b[j:])
 		j += n
 		if isFirstLetterPunct(r) && !unicode.In(r, unicode.Ps, unicode.Pd) {
+			j += markRun(b[j:])
 			end = j
 		} else if !isFirstLetterSpace(r) || r == '\u00a0' || r == '\u202f' {
 			break
 		}
 	}
 	return end
+}
+
+// markRun returns the byte length of the combining marks at the start of b.
+func markRun(b []byte) int {
+	i := 0
+	for i < len(b) {
+		r, n := utf8.DecodeRune(b[i:])
+		if !unicode.IsMark(r) {
+			break
+		}
+		i += n
+	}
+	return i
+}
+
+// letterTail returns the byte length of what attaches to a letter: its
+// combining marks and, after a virama, the next consonant with its own marks,
+// so that a conjunct of an Indic script is one typographic letter unit (CSS
+// Pseudo-Elements 4 section 3.2).
+func letterTail(b []byte) int {
+	i := 0
+	for {
+		m := markRun(b[i:])
+		if m == 0 {
+			return i
+		}
+		i += m
+		last, _ := utf8.DecodeLastRune(b[:i])
+		if !isVirama(last) || i >= len(b) {
+			continue
+		}
+		next, n := utf8.DecodeRune(b[i:])
+		if !unicode.Is(unicode.Lo, next) {
+			continue
+		}
+		i += n
+	}
+}
+
+// isVirama reports whether r is the vowel-killer of an Indic script, which
+// joins the consonant before it to the one after it.
+func isVirama(r rune) bool {
+	switch r {
+	case 0x094D, 0x09CD, 0x0A4D, 0x0ACD, 0x0B4D, 0x0BCD, 0x0C4D, 0x0CCD, 0x0D4D, 0x0DCA, 0x1039, 0x17D2:
+		return true
+	}
+	return false
+}
+
+// isFirstLetterControl reports whether r is a control character that stays
+// in the text after white space processing and so cannot be skipped.
+func isFirstLetterControl(r rune) bool {
+	return r < 0x20 && r != '\t' && r != '\n' && r != '\f' && r != '\r' || r == 0x7f
+}
+
+// isDigraphStart reports whether a letter starts a digraph in the language.
+func isDigraphStart(lang string, r rune) bool {
+	if r != 'i' && r != 'I' {
+		return false
+	}
+	if len(lang) < 2 || len(lang) > 2 && lang[2] != '-' {
+		return false
+	}
+	return asciiLower(lang[:2]) == "nl"
+}
+
+// digraphSecond is the letter that completes a digraph begun by r, in the
+// same case.
+func digraphSecond(r rune) rune {
+	if r == 'I' {
+		return 'J'
+	}
+	return 'j'
+}
+
+// inMarker reports whether a text box belongs to a ::marker below block:
+// the text of a marker is not formatted content of the block, so the first
+// letter skips it (CSS Pseudo-Elements 4 section 3.2).
+func (c *layoutCtx) inMarker(ch, block *Box) bool {
+	for p := ch; p != nil && p != block; p = p.Parent {
+		if p.Node != NoNode && c.p.tree.nodes[p.Node].pseudo == PseudoMarker {
+			return true
+		}
+	}
+	return false
+}
+
+// holdsOnlyMarker reports whether an anonymous block holds nothing but
+// list markers: its line is not the first formatted line the ::first-line and
+// ::first-letter styles look for, the next block's is (CSS Pseudo-Elements 4
+// section 3.2).
+func (c *layoutCtx) holdsOnlyMarker(b *Box) bool {
+	if !b.Anonymous || len(b.Children) == 0 {
+		return false
+	}
+	for _, k := range b.Children {
+		if k.Node == NoNode || c.p.tree.nodes[k.Node].pseudo != PseudoMarker {
+			return false
+		}
+	}
+	return true
 }
 
 // isFirstLetterSpace reports whether r is a space separator that sits inside
@@ -196,4 +308,17 @@ func (c *layoutCtx) initialLetterStyle(pa *para, block *Box, ls *Style) (*Style,
 	is.Margin[EdgeTop] = PxLength(ls.Margin[EdgeTop].Resolve(0) + top)
 	is.Display = DisplayBlock
 	return &is, shift, true
+}
+
+// isFormControl reports whether a box is the box of an input, textarea or
+// select element.
+func (c *layoutCtx) isFormControl(b *Box) bool {
+	if b.Node == NoNode || b.Anonymous {
+		return false
+	}
+	switch c.p.tree.Tag(b.Node) {
+	case "input", "textarea", "select":
+		return true
+	}
+	return false
 }

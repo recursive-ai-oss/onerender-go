@@ -278,8 +278,26 @@ func TestFirstLetterLenPunctuation(t *testing.T) {
 		"T(rail": "T", "T–rail": "T", "–Test": "–T", "_T_est": "_T_",
 		"« T »est": "« T", "T .est": "T .", "T est": "T",
 	} {
-		if got := firstLetterLen([]byte(in)); got != len(want) {
+		if got := firstLetterLen([]byte(in), ""); got != len(want) {
 			t.Errorf("firstLetterLen(%q) = %q, want %q", in, in[:got], want)
+		}
+	}
+}
+
+func TestFirstLetterLenUnits(t *testing.T) {
+	// A mark stays with the punctuation it follows; a conjunct is one letter;
+	// a control character is the letter itself; "ij" is a digraph in Dutch.
+	for _, c := range []struct{ in, lang, want string }{
+		{"\u104e\u0300T\u0300\u104e\u0300est", "", "\u104e\u0300T\u0300\u104e\u0300"},
+		{"\u0938\u094d\u0925\u0932", "hi", "\u0938\u094d\u0925"},
+		{"\u0937\u094d\u0915\u094d\u0930\u0938", "hi", "\u0937\u094d\u0915\u094d\u0930"},
+		{"\u0915\u094d\u0932\u093e\u0938", "hi", "\u0915\u094d\u0932\u093e"},
+		{"\vTest", "", "\v"},
+		{"IJsel", "nl", "IJ"}, {"ijsel", "nl-NL", "ij"}, {"“IJsel”", "nl", "“IJ"},
+		{"IJsel", "en", "I"}, {"Ijsel", "nl", "I"},
+	} {
+		if got := firstLetterLen([]byte(c.in), c.lang); got != len(c.want) {
+			t.Errorf("firstLetterLen(%q, %q) = %q, want %q", c.in, c.lang, c.in[:got], c.want)
 		}
 	}
 }
