@@ -68,8 +68,19 @@ func parseComputedPosition(st *Style, get func(string) string) {
 	}
 	st.ContainsFixed = makesFixedContainingBlock(st, get)
 	st.BackdropRoot = willChangeBackdropRoot(get)
+	st.WillChangeFixed = willChangeFixed(get)
 	for _, w := range splitWords(get("will-change")) {
-		if w == "contain" {
+		switch w {
+		case "position":
+			st.WillChangePos = true
+			st.WillChangeContain = true
+		case "z-index":
+			st.WillChangeZ = true
+		case "contain", "isolation", "transform", "translate", "rotate", "scale",
+			"perspective", "-webkit-perspective", "transform-style", "offset-path", "view-transition-name":
+			// Naming a property that would make a stacking context if set
+			// makes one (CSS Will Change 1 section 3); like containment, a
+			// non-atomic inline box takes no part.
 			st.WillChangeContain = true
 		}
 	}
@@ -90,12 +101,27 @@ func makesFixedContainingBlock(st *Style, get func(string) string) bool {
 	}
 	for _, w := range splitWords(get("will-change")) {
 		switch w {
-		case "transform", "translate", "rotate", "scale", "perspective", "filter", "backdrop-filter", "contain":
+		case "filter", "backdrop-filter":
 			return true
 		}
 	}
 	// container-type applies no layout containment (CSS Containment 3 section
 	// 3), so a query container is not a containing block for descendants.
+	return false
+}
+
+// willChangeFixed reports whether will-change names a property that would make
+// the box a containing block for fixed and absolute descendants. A non-atomic
+// inline box cannot be transformed or contain, so it ignores these (CSS
+// Will Change 1 section 3; CSS Transforms 1 section 2).
+func willChangeFixed(get func(string) string) bool {
+	for _, w := range splitWords(get("will-change")) {
+		switch w {
+		case "transform", "translate", "rotate", "scale", "perspective", "-webkit-perspective",
+			"transform-style", "offset-path", "contain":
+			return true
+		}
+	}
 	return false
 }
 
@@ -134,7 +160,7 @@ func splitWords(s string) []string {
 // isFixedContainingBlock reports whether a box is the containing block of
 // fixed-position descendants other than the viewport.
 func isFixedContainingBlock(st *Style) bool {
-	return st.ContainsFixed || st.Transform != "" || st.Contain&(ContainLayout|ContainPaint) != 0
+	return st.ContainsFixed || st.WillChangeFixed || st.Transform != "" || st.Contain&(ContainLayout|ContainPaint) != 0
 }
 
 // inlineIsContainingBlock reports whether an inline box is the containing
@@ -151,7 +177,7 @@ func inlineIsContainingBlock(b *Box, fixed bool) bool {
 		return isAbsContainingBlock(st)
 	}
 	other := st.ContainsFixed || st.Transform != ""
-	return other || !fixed && st.Position != PositionStatic
+	return other || !fixed && (st.Position != PositionStatic || st.WillChangePos)
 }
 
 // fixOriginalDisplay records whether an out-of-flow box was written as an
