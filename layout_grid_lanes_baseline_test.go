@@ -15,11 +15,3 @@ func TestLanesFirstBaselineSkipsEmptyFirstItem(t *testing.T) {
 		`<div class=c><div id=t>XX</div><div class=l id=l><div style="height:20px"></div><div style="height:40px">XX</div></div></div>`, 800, 600)
 	wantRect(t, p, "t", 0, 0, 32, 16)
 }
-
-// An item that spans several lanes does not take part in baseline sharing, so
-// the container takes its first baseline from the first single-lane item.
-func TestLanesFirstBaselineIgnoresSpanningItem(t *testing.T) {
-	p := newTestPage(t, "<!doctype html><body style='margin:0'>"+lanesBaselineCSS+
-		`<div class=c><div id=t>XX</div><div class=l id=l><div style="grid-column:1/3;font-size:32px;height:60px">XX</div><div style="grid-column:3;height:40px">XX</div></div></div>`, 800, 600)
-	wantRect(t, p, "t", 0, 0, 32, 16)
-}
