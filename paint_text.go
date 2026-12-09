@@ -81,6 +81,15 @@ func (q *painter) paintTextLine(op *paintOp) {
 					used += r.Advances[n]
 					n++
 				}
+				if n < len(r.Glyphs) && n > lo && len(r.Clusters) == len(r.Glyphs) {
+					// Whole characters are hidden for the string, never part
+					// of one (CSS Overflow 4 section 3.3: a grapheme cluster).
+					if m := graphemeStart(f.Text, r.Clusters, lo, n); m < n {
+						for ; n > m; n-- {
+							used -= r.Advances[n-1]
+						}
+					}
+				}
 				room -= used
 				if n == lo {
 					continue

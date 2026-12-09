@@ -53,6 +53,7 @@ func (p *Page) resolveGenerated() {
 	// subtree do not find them and make fresh counters instead (CSS
 	// Containment 2 section 4).
 	p.genBarrier = 0
+	p.genBtnLast = NoNode
 	p.genScanBudget = 1 << 22
 	defer func() { p.genBarrier = 0 }()
 	maxDepth := p.limits.MaxBoxDepth
@@ -110,10 +111,26 @@ func (p *Page) resolveGenerated() {
 			if t.nodes[f.id].style.Display != DisplayContents {
 				insts = insts[:f.ownEnd]
 			}
-			if t.nodes[f.id].pseudo != PseudoMarker {
+			if fn := &t.nodes[f.id]; fn.pseudo != PseudoMarker {
 				// A counter a ::marker makes stays in scope for the rest of
 				// its list item, shadowed or not, and ends with the item.
-				insts = dropShadowedCounters(insts, f.base, p.genBarrier)
+				switch {
+				case f.id == p.genBtnLast:
+					// The last scroll button of an element leaves what the
+					// element would have left (below).
+					insts = dropShadowedCounters(insts, p.genBtnBase, p.genBarrier)
+					p.genBtnLast = NoNode
+				case fn.pseudo.isScrollButton() && p.genBtnLast != NoNode:
+					// More buttons follow.
+				case fn.kind == NodeElement && fn.pseudo == PseudoNone && p.lastScrollButton(f.id) != NoNode:
+					// The scroll buttons of an element come after it as
+					// siblings but, as for ::after, see the counters it
+					// made even where an enclosing counter of the same name
+					// shadows them; only then do those leave its scope.
+					p.genBtnLast, p.genBtnBase = p.lastScrollButton(f.id), f.base
+				default:
+					insts = dropShadowedCounters(insts, f.base, p.genBarrier)
+				}
 			}
 			stack = stack[:len(stack)-1]
 			continue
