@@ -4,8 +4,8 @@ import "testing"
 
 // Letter-spacing goes between characters of the element that specifies it:
 // the last character of a nested element takes the spacing of the element
-// around it, and a line does not carry the spacing after its last character
-// (CSS Text 3 section 8.2).
+// around it, and the last character of the text keeps its own (CSS Text 3
+// section 8.2).
 func TestLetterSpacingStopsAtElementEdges(t *testing.T) {
 	p := newTestPage(t, `<body style="margin:0;font:10px monospace">`+
 		`<div style="width:max-content" id=a>a<span style="letter-spacing:10px">aa</span>a</div>`+
@@ -18,8 +18,8 @@ func TestLetterSpacingStopsAtElementEdges(t *testing.T) {
 	if w := rectOf(t, p, "b").W; !near(w, 3*ch) {
 		t.Errorf("a single character takes no spacing: width %v, want %v", w, 3*ch)
 	}
-	if w := rectOf(t, p, "c").W; !near(w, 2*ch+10) {
-		t.Errorf("no spacing after the last character: width %v, want %v", w, 2*ch+10)
+	if w := rectOf(t, p, "c").W; !near(w, 2*ch+20) {
+		t.Errorf("the last character keeps its spacing: width %v, want %v", w, 2*ch+20)
 	}
 }
 
@@ -50,15 +50,16 @@ func TestIdeographicSpaceHangsUnconditionally(t *testing.T) {
 	}
 }
 
-// A list marker is a unit of its own: no letter-spacing follows its last
-// character, whether the marker sets the spacing or inherits it from the item.
-func TestLetterSpacingStopsAtMarkerEnd(t *testing.T) {
-	p := newTestPage(t, `<body style="margin:0;font:10px monospace"><ul style="float:left;margin:0;padding:0;list-style-position:inside;letter-spacing:10px">`+
+// A marker keeps the letter-spacing after its last character when it sets
+// the spacing itself, as it does when it inherits it from the list item.
+func TestLetterSpacingStaysAfterMarker(t *testing.T) {
+	p := newTestPage(t, `<body style="margin:0;font:10px monospace"><style>li::marker{letter-spacing:10px}</style>`+
+		`<ul style="float:left;margin:0;padding:0;list-style-position:inside">`+
 		`<li id=b style="list-style-type:'ab'">c</li></ul>`+
-		`<ul style="float:left;margin:0;padding:0;list-style-position:inside"><li id=c style="list-style-type:'ab'">c</li></ul>`, 800, 600)
+		`<div id=c style="float:left">abc</div>`, 800, 600)
 	ch := rectOf(t, p, "c").W / 3
-	if w := rectOf(t, p, "b").W; !near(w, 3*ch+10) {
-		t.Errorf("inherited marker spacing: width %v, want %v (one gap inside the marker only)", w, 3*ch+10)
+	if w := rectOf(t, p, "b").W; !near(w, 3*ch+20) {
+		t.Errorf("marker spacing: width %v, want %v (a gap after each marker character)", w, 3*ch+20)
 	}
 }
 

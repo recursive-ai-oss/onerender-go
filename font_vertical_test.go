@@ -74,15 +74,15 @@ func TestUprightAdvances(t *testing.T) {
 	}
 }
 
-// Letter-spacing adds room between upright characters along a vertical
-// line, not after the last one (CSS Text 3 section 8.2).
+// Letter-spacing adds room after every upright character along a vertical
+// line (CSS Text 3 section 8.2).
 func TestUprightLetterSpacing(t *testing.T) {
 	page := func(ls string) *Page {
 		return newTestPage(t, `<body style="margin:0"><p style="writing-mode:vertical-rl;text-orientation:upright;margin:0;font:20px/20px Liberation Sans;letter-spacing:`+ls+`"><span id=s>abc</span></p></body>`, 400, 300)
 	}
 	base := rectOf(t, page("0"), "s").H
 	got := rectOf(t, page("5px"), "s").H
-	if !near(got, base+10) {
-		t.Errorf("3 characters with letter-spacing 5px: %v along the line, want %v", got, base+10)
+	if !near(got, base+15) {
+		t.Errorf("3 characters with letter-spacing 5px: %v along the line, want %v", got, base+15)
 	}
 }

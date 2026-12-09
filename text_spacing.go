@@ -1,7 +1,6 @@
 package onerender
 
 import (
-	"bytes"
 	"unicode"
 	"unicode/utf8"
 )
@@ -32,9 +31,6 @@ func (c *layoutCtx) spacingAtEdges(pa *para) {
 			// Combined text is one cell and takes no letter-spacing.
 			continue
 		}
-		if it.st.LetterSpacing != 0 {
-			beforeBreaks(pa, it)
-		}
 		j := i + 1
 		for j < len(pa.items) && (pa.items[j].kind == itOpen || pa.items[j].kind == itClose) {
 			j++
@@ -44,11 +40,13 @@ func (c *layoutCtx) spacingAtEdges(pa *para) {
 		}
 		own, want := it.st.LetterSpacing, 0.0
 		if nx := pa.items[j].s; pa.items[j].kind == itBreak || nx < len(pa.ps) && pa.ps[nx] == '\n' {
-			// A preserved line break ends the line: nothing is added before it.
+			// Spacing stays before a line break: the character still takes its
+			// spacing, as in a browser's line box.
+			continue
 		} else if c.inMarker(it.box, nil) {
-			// A marker is its own unit: no spacing separates it from the
-			// content that follows, whether the marker sets the spacing or
-			// inherits it from the list item.
+			// A marker keeps the spacing after its last character, whether it
+			// sets the spacing itself or inherits it from the list item.
+			continue
 		} else if pa.items[j].parent == it.parent {
 			continue
 		} else {
@@ -95,55 +93,7 @@ func (c *layoutCtx) spacingAtEdges(pa *para) {
 			continue
 		}
 		p.adv[at] += want - own
-		it.lsEnd, it.lsEndSet = want, true
 		buildCuts(p)
-	}
-}
-
-// spacingTrail records the letter-spacing after the last character of a text
-// atom as trailing width: a line that ends there does not carry it (CSS Text
-// 3 section 8.2: no spacing is added at the end of a line).
-func (c *layoutCtx) spacingTrail(pa *para, it *item, a *atom) {
-	if a.kind != aText || a.p == nil || a.e <= a.s || it.st == nil || a.allSpace || a.trail != 0 {
-		return
-	}
-	ls := it.st.LetterSpacing
-	if ls == 0 || combineActive(it.st) && it.st.TextCombine == TextCombineUprightAll {
-		return
-	}
-	if a.e == it.e && it.lsEndSet {
-		ls = it.lsEnd
-	}
-	_, n := utf8.DecodeLastRune(pa.ps[a.s:a.e])
-	o := a.e - n
-	if !letterSpaced(pa.ps, o) {
-		return
-	}
-	a.trail = ls
-}
-
-// beforeBreaks takes the letter-spacing off every character of the text item
-// that a preserved line break follows inside the item: the character ends its
-// line, where nothing is added (CSS Text 3 section 8.2).
-func beforeBreaks(pa *para, it *item) {
-	if bytes.IndexByte(pa.ps[it.s:it.e], '\n') < 0 {
-		return
-	}
-	for _, p := range it.pieces {
-		changed := false
-		for g, cl := range p.cl {
-			if int(cl) < it.s || int(cl) >= it.e || g > 0 && p.cl[g-1] == cl {
-				continue
-			}
-			_, n := utf8.DecodeRune(pa.ps[cl:])
-			if nx := int(cl) + n; nx < it.e && pa.ps[nx] == '\n' && letterSpaced(pa.ps, int(cl)) {
-				p.adv[g] -= it.st.LetterSpacing
-				changed = true
-			}
-		}
-		if changed {
-			buildCuts(p)
-		}
 	}
 }
 

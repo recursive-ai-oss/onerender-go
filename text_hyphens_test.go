@@ -230,11 +230,12 @@ func TestShapingBreaksAtRaisedBoxes(t *testing.T) {
 }
 
 func TestLetterSpacingFollowsEveryCharacter(t *testing.T) {
-	// The spacing goes between characters, so a block of two letters spaced
-	// by 10 grows by one spacing: none follows the last character.
+	// Browsers add the spacing after every character, the last of a box
+	// included, so a block of two letters spaced by 10 grows by two spacings.
 	p := newTestPage(t, `<body style="margin:0;font:20px monospace"><div id=a style="width:max-content;letter-spacing:10px">ab</div>
 <div id=b style="width:max-content">ab</div>`, 800, 600)
-	if a, b := rectOf(t, p, "a").W, rectOf(t, p, "b").W; !near(a, b+10) {
-		t.Errorf("two letters spaced by 10: width %v, want %v", a, b+10)
+	ch := rectOf(t, p, "b").W / 2
+	if a := rectOf(t, p, "a").W; !near(a, 2*ch+20) {
+		t.Errorf("two letters spaced by 10: width %v, want %v", a, 2*ch+20)
 	}
 }

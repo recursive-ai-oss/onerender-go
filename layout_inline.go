@@ -53,12 +53,8 @@ type item struct {
 	startW, endW float64
 	// wbr marks the zero width space a <wbr> element stands for; its break
 	// opportunity survives white-space: nowrap (observed in browsers).
-	wbr bool
-	// lsEnd is the letter-spacing after the item's last character when an
-	// element boundary changed it (lsEndSet).
-	lsEnd    float64
-	lsEndSet bool
-	parent   int // item index of the innermost open inline box, -1 for none
+	wbr    bool
+	parent int // item index of the innermost open inline box, -1 for none
 	// ctl is one more than the offset in the paragraph of the isolate
 	// control an edge's box writes (0 for none): the edge has that control's
 	// bidi level, not its neighbours', so an isolate keeps what is outside it
@@ -250,6 +246,7 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 	}
 	if overlay != nil {
 		pa.blockSt = styleOf(b.Style)
+		pa.rootLS = pa.blockSt.LetterSpacing
 	}
 	letter := in.first.letter
 	if letter != nil && overlay != nil {
@@ -1041,7 +1038,6 @@ func (c *layoutCtx) trailInfo(pa *para, it *item, a *atom) {
 	}
 	a.allSpace = allSpace && it.collapsible
 	c.closingTrail(pa, it, a)
-	defer c.spacingTrail(pa, it, a)
 	autospaceTrail(pa, it, a)
 	c.softHyphenTrail(pa, it, a)
 	if !it.collapsible {
