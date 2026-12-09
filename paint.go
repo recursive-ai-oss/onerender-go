@@ -538,6 +538,17 @@ func (q *painter) paintCanvasIn(area Rect) {
 		// background (observed in browsers); a bar that shows is drawn over
 		// them anyway.
 		if rm := root.scr.room; rm.l > 0 || rm.r > 0 {
+			if root.scr.bars.v {
+				// A shown bar may be transparent, so the canvas stays under
+				// it; only the mirrored gutter of both-edges is left clear.
+				if st.WritingMode.Vertical() {
+					rm = barRoom{}
+				} else if st.Direction == DirectionRTL {
+					rm.l = 0
+				} else {
+					rm.r = 0
+				}
+			}
 			x0, x1 := math.Max(area.X, rm.l), math.Min(area.X+area.W, q.vpW-rm.r)
 			area.X, area.W = x0, math.Max(0, x1-x0)
 		}

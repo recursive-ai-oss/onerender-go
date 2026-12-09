@@ -24,3 +24,19 @@ func TestCanvasBackgroundBetweenViewportGutters(t *testing.T) {
 		}
 	}
 }
+
+// A scrollbar that shows may be transparent, so the canvas background still
+// reaches under it.
+func TestCanvasBackgroundReachesUnderShownScrollbar(t *testing.T) {
+	p := NewPage(Options{Width: 800, Height: 600, Fonts: loadTestFonts(t), Scrollbars: ScrollbarsClassic})
+	if err := p.LoadDocument(parseHTML(t, `<!DOCTYPE html><style>html{overflow:scroll;background:black}</style>`)); err != nil {
+		t.Fatal(err)
+	}
+	p.Layout()
+	for _, it := range paintKinds(t, p) {
+		if it.Kind == ItemFillRect && it.Rect.X == 0 && it.Rect.X+it.Rect.W == 800 {
+			return
+		}
+	}
+	t.Error("no canvas fill spans the whole viewport width")
+}
