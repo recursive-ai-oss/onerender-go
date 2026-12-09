@@ -406,30 +406,59 @@ func parseQuotes(s string) (pairs []quotePair, none, auto bool) {
 }
 
 // defaultQuotes returns the quotation marks of quotes: auto for a language
-// (CSS Generated Content 3 section 3.2, as browsers choose them).
+// tag (CSS Generated Content 3 section 3.2, with the CLDR marks browsers use;
+// the French marks carry no inner spaces, as observed). A language this table
+// does not know, and the empty tag, get the root marks.
 func defaultQuotes(lang string) []quotePair {
 	lang = asciiLower(lang)
+	primary, rest := lang, ""
 	if k := strings.IndexAny(lang, "-_"); k >= 0 {
-		lang = lang[:k]
+		primary, rest = lang[:k], lang[k+1:]
 	}
-	switch lang {
-	case "fr":
-		return []quotePair{{"\u00AB\u00A0", "\u00A0\u00BB"}, {"\u2039\u00A0", "\u00A0\u203A"}}
-	case "de", "cs", "sk", "sl", "hr", "bg", "et", "lt", "lv", "is":
-		return []quotePair{{"\u201E", "\u201C"}, {"\u201A", "\u2018"}}
-	case "es", "it", "pt", "ca", "el", "ro", "tr", "uk", "ru", "be", "sr", "mk":
-		if lang == "ru" || lang == "uk" || lang == "be" {
-			return []quotePair{{"\u00AB", "\u00BB"}, {"\u201E", "\u201C"}}
+	sub := func(s string) bool {
+		for _, p := range strings.FieldsFunc(rest, func(r rune) bool { return r == '-' || r == '_' }) {
+			if p == s {
+				return true
+			}
 		}
-		return []quotePair{{"\u00AB", "\u00BB"}, {"\u201C", "\u201D"}}
-	case "ja", "zh":
-		return []quotePair{{"\u300C", "\u300D"}, {"\u300E", "\u300F"}}
-	case "sv", "fi":
-		return []quotePair{{"\u201D", "\u201D"}, {"\u2019", "\u2019"}}
-	case "pl", "nl", "hu":
-		return []quotePair{{"\u201E", "\u201D"}, {"\u00AB", "\u00BB"}}
+		return false
 	}
-	return []quotePair{{"\u201C", "\u201D"}, {"\u2018", "\u2019"}}
+	switch primary {
+	case "fr":
+		if sub("ch") {
+			return []quotePair{{"«", "»"}, {"‹", "›"}}
+		}
+		return []quotePair{{"«", "»"}, {"«", "»"}}
+	case "am", "fa":
+		return []quotePair{{"«", "»"}, {"‹", "›"}}
+	case "ar":
+		return []quotePair{{"”", "“"}, {"’", "‘"}}
+	case "he":
+		return []quotePair{{"”", "”"}, {"’", "’"}}
+	case "de", "cs", "sk", "sl", "hr", "bg", "et", "lt", "lv", "is":
+		return []quotePair{{"„", "“"}, {"‚", "‘"}}
+	case "el":
+		return []quotePair{{"«", "»"}, {"“", "”"}}
+	case "es", "it", "pt", "ca", "ro", "tr", "sr", "mk":
+		return []quotePair{{"«", "»"}, {"“", "”"}}
+	case "ru", "uk", "be":
+		return []quotePair{{"«", "»"}, {"„", "“"}}
+	case "ja":
+		return []quotePair{{"「", "」"}, {"『", "』"}}
+	case "zh":
+		if sub("hant") || sub("tw") || sub("hk") || sub("mo") {
+			return []quotePair{{"「", "」"}, {"『", "』"}}
+		}
+	case "sv", "fi":
+		return []quotePair{{"”", "”"}, {"’", "’"}}
+	case "pl":
+		return []quotePair{{"„", "”"}, {"«", "»"}}
+	case "hu":
+		return []quotePair{{"„", "”"}, {"»", "«"}}
+	case "nl":
+		return []quotePair{{"‘", "’"}, {"‘", "’"}}
+	}
+	return []quotePair{{"“", "”"}, {"‘", "’"}}
 }
 
 // counterOp is one entry of counter-reset, counter-increment or counter-set.
@@ -515,4 +544,44 @@ func (p *Page) elementContentImage(id NodeID) (string, float64, bool) {
 	}
 	u, d := contentImage(items[0], p.opts.DevicePixelRatio)
 	return u, d, true
+}
+
+// contentGradient returns the gradient a content value names, when the value
+// is one image and that image is a gradient (CSS Generated Content 3 section
+// 2: an image value as content makes the box a replaced element; a gradient
+// has no natural size, so the box keeps the size its width and height give,
+// else the default object size).
+func contentGradient(content string, cur Color, dpr float64) (BgImage, bool) {
+	c := trimSpace(content)
+	if c == "" || hasPrefix(c, "url(") || hasPrefix(c, "attr(") || c[0] == '"' || c[0] == '\'' {
+		return BgImage{}, false
+	}
+	im := parseImageValueDPR(c, cur, dpr)
+	if im.Gradient == nil {
+		return BgImage{}, false
+	}
+	return im, true
+}
+
+// applyContentGradient draws a gradient given as content over the content box
+// of st, above the box's own backgrounds.
+func applyContentGradient(st *Style, dpr float64) {
+	im, ok := contentGradient(st.Content, st.Color, dpr)
+	if !ok {
+		return
+	}
+	l := BgLayer{Image: im, RepeatX: RepeatNone, RepeatY: RepeatNone,
+		Clip: areaOf("content-box"), Origin: areaOf("content-box")}
+	st.Paint.Layers = append([]BgLayer{l}, st.Paint.Layers...)
+}
+
+// elementContentGradient reports whether an element is replaced by a
+// gradient given as its content.
+func (p *Page) elementContentGradient(id NodeID) bool {
+	n := &p.tree.nodes[id]
+	if n.pseudo != PseudoNone || n.style == nil || n.style.Display == DisplayNone {
+		return false
+	}
+	_, ok := contentGradient(n.style.Content, n.style.Color, p.opts.DevicePixelRatio)
+	return ok
 }

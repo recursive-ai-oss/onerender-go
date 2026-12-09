@@ -597,6 +597,18 @@ func isBlankText(s string) bool {
 func (p *Page) buildChildren(a *Box) {
 	t := p.tree
 	a.marker = nil
+	if a == p.rootBox && a.Node != NoNode {
+		// A root whose content is an image is that image: its children make
+		// no boxes, though its background still reaches the canvas (CSS
+		// Generated Content 3 section 2).
+		if p.isReplacedNode(a.Node) && a.Style.Display != DisplayNone {
+			a.Kind, a.built, a.Children = BoxReplaced, true, nil
+			return
+		}
+		if a.Kind == BoxReplaced {
+			a.Kind, _, _ = kindFor(a.Style)
+		}
+	}
 	if a.Style != nil && a.Style.ContentHidden && a.Style.Contain&ContainSize != 0 && a.Style.Display != DisplayInline {
 		// content-visibility: hidden skips the contents: nothing below the
 		// element is laid out, painted or hit (CSS Containment 2 section 4.1).

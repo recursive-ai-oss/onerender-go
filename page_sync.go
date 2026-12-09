@@ -376,6 +376,7 @@ func (p *Page) styleFrom(n onehtml.Node, cs *onehtml.ComputedStyle, parent NodeI
 		// (HTML Standard section 15.3.1, hidden elements).
 		st.Display = DisplayNone
 	}
+	applyContentGradient(st, p.opts.DevicePixelRatio)
 	return st
 }
 

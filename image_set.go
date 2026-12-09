@@ -129,11 +129,13 @@ func pickImageSet(c []BgImage, dpr float64) BgImage {
 func (p *Page) imgSource(id NodeID) (string, float64) {
 	t := p.tree
 	srcAttr := "src"
+	// An element whose content is an image draws that image, an img
+	// included: the content value replaces what src names (CSS Generated
+	// Content 3 section 2).
+	if u, d, ok := p.elementContentImage(id); ok {
+		return u, d
+	}
 	if t.nodes[id].tag != "img" {
-		// An element whose content is an image draws that image.
-		if u, d, ok := p.elementContentImage(id); ok {
-			return u, d
-		}
 		// Embedded content that is an image resource shows the image: an
 		// object names it in data, a video that has no frames yet shows its
 		// poster (HTML Standard sections 4.8.7, 4.8.8 and 4.8.9).
