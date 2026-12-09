@@ -860,7 +860,9 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 			rowTop[i] = yy
 			yy += rowH[i] + rowGap
 		}
-		c.retargetPending(before, root, boxFrag, cuts, g, e, contentW, rowTop, perRow, h, dir, newColSpace(cuts, heightOf))
+		space := newColSpace(cuts, heightOf)
+		space.shifts = fr.shifts
+		c.retargetPending(before, root, boxFrag, cuts, g, e, contentW, rowTop, perRow, h, dir, space)
 		if root.hasBase {
 			// Lines placed straight in the container have no box of their
 			// own in a column to carry their baseline: it follows from where
@@ -964,6 +966,15 @@ func (c *layoutCtx) retargetPending(before []int, root, holder *Fragment, cuts [
 			pd := &list[k]
 			hx, hy := fragOffsetWithin(pd.holder, root)
 			sx, sy := hx+pd.relX, hy+pd.relY
+			if len(cs.shifts) > 0 && staticBlockPos(pd.box.Style) {
+				// A box left where it would be in the flow moves up with the content
+				// that a break let a box with a set size give back.
+				for _, sh := range cs.shifts {
+					if sy > sh.at+fragEps {
+						sy -= sh.d
+					}
+				}
+			}
 			if h := pd.box.Style.Height; pd.sy.set && h.Kind == LengthPx && pd.box.Style.BoxSizing == BoxSizingContent {
 				// A box a flex container aligns at the end of its main axis has
 				// its static position where that puts it, which decides the

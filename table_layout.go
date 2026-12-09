@@ -266,10 +266,16 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 	c.depth++
 	defer func() { c.depth-- }()
 
-	cbForAbs := isAbsContainingBlock(st)
+	// A root element that is a table is the containing block of the boxes
+	// that no positioned box encloses only through the initial containing
+	// block (CSS 2.2 section 10.1).
+	isRoot := b == c.p.rootBox
+	cbForAbs := isRoot || isAbsContainingBlock(st)
 	if cbForAbs {
 		c.pend = append(c.pend, nil)
-		c.pendFix = append(c.pendFix, isFixedContainingBlock(st))
+		c.pendFix = append(c.pendFix, isRoot || isFixedContainingBlock(st))
+		defer func(prev *Box) { c.atomCB = prev }(c.atomCB)
+		c.atomCB = nil
 	}
 
 	m := c.tablePrepare(b)
@@ -875,7 +881,21 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 			fbaseOK = true
 		}
 		cx, cw := cellSpan(cl)
-		fk := cellFinalKey{x: cx - rowsX0, w: cw, h: H, dy: dy}
+		// A relatively positioned cell is shifted by its offsets, which
+		// leave the rest of the table where it was (CSS 2.2 sections 9.4.3
+		// and 17.5.1 apply to table cells).
+		var rx, ry float64
+		if cb0.Style.Position == PositionRelative {
+			// A percentage resolves against the row's specified height, and
+			// is taken as auto when the row has none (CSS 2.2 section 9.3.2;
+			// observed in browsers).
+			rowH0 := -1.0
+			if h := m.rows[cl.row].box.Style.Height; h.Kind == LengthPx {
+				rowH0 = h.Px
+			}
+			rx, ry = c.relativeOffset(cb0.Style, rowsW, rowH0, st.Direction == DirectionRTL)
+		}
+		fk := cellFinalKey{x: cx - rowsX0, w: cw, h: H, dy: dy, rx: rx, ry: ry}
 		if cl.reused && cl.placed && cl.pfk == fk {
 			// The fragment is already stretched and shifted as it needs to be.
 		} else if mm := cb0.tmemo; cl.reused && mm != nil && mm.placed && mm.fk == fk {
@@ -915,7 +935,8 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 				// A cell that scrolls or clips shows the height its row gave it.
 				cf.scr.growBlock(H - cf.H)
 			}
-			cf.X, cf.Y, cf.W, cf.H = cx-rowsX0, 0, cw, H
+			cf.X, cf.Y, cf.W, cf.H = cx-rowsX0+rx, ry, cw, H
+			cf.relShiftX, cf.relShiftY = rx, ry
 			cf.contH = math.Max(0, H-(cl.nat.H-cl.nat.ContH))
 			cl.placed = false
 			if mm := cb0.tmemo; mm != nil && mm.valid {
@@ -1055,9 +1076,31 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 		// padding edge (CSS Containment 2 section 3.3).
 		frag.clipX, frag.clipY = true, true
 	}
+	if !b.ovProp {
+		// A table box clips what overflows it on an axis that is hidden or
+		// clip, but never scrolls (CSS 2.2 section 11.1.1; observed in
+		// browsers).
+		if ox := st.OverflowX; ox == OverflowHidden || ox == OverflowClip {
+			frag.clipX = true
+		}
+		if oy := st.OverflowY; oy == OverflowHidden || oy == OverflowClip {
+			frag.clipY = true
+		}
+	}
+	// A percentage offset of a row group or row resolves against the table's
+	// specified height, and is taken as auto when it has none (CSS 2.2
+	// section 9.3.2; observed in browsers).
+	tableH := -1.0
+	if h := st.Height; h.Kind == LengthPx {
+		tableH = h.Px
+	}
 	for _, k := range kids {
 		k.parent = frag
-		c.applyRelative(k, W)
+		if k.Kind == FragBox && k.Box != nil && k.Box.Style.Position == PositionRelative && k.Box.Style.Display != DisplayTableCaption {
+			c.applyRelativeH(k, W, tableH)
+		} else {
+			c.applyRelative(k, W)
+		}
 	}
 	if fbaseOK && (b.Atomic || b.Parent != nil && b.Parent.Style.IsFlexContainer()) {
 		// Only an inline table has a baseline; a block-level table gives its
@@ -1100,6 +1143,11 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 		c.pend = c.pend[:len(c.pend)-1]
 		c.pendFix = c.pendFix[:len(c.pendFix)-1]
 		cb := Rect{te.bl, gridY + te.bt, math.Max(0, W-te.bl-te.br), math.Max(0, gridH-te.bt-te.bb)}
+		if isRoot {
+			if rs := c.p.tree.nodes[b.Node].style; rs == nil || rs.Position == PositionStatic && !isFixedContainingBlock(rs) {
+				cb = Rect{c.vl - bx, -by, c.vw, c.vh}
+			}
+		}
 		c.resolveAbs(list, b, frag, cb)
 	}
 	frag.absX, frag.absY = bx, by
@@ -1208,7 +1256,7 @@ type cellNatKey struct {
 
 // cellFinalKey is where a cell sits in its row: its fragment is stretched
 // and shifted to match.
-type cellFinalKey struct{ x, w, h, dy float64 }
+type cellFinalKey struct{ x, w, h, dy, rx, ry float64 }
 
 // cellMemo remembers the last layout of a table cell. A cell whose subtree is
 // unchanged and whose width is the same does not lay out again, and when its

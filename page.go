@@ -411,7 +411,7 @@ func (p *Page) layoutPass(ctx context.Context) error {
 				out = c.layoutVerticalRoot(rm)
 			} else {
 				p.vlog = nil
-				out = c.layoutBlock(p.rootBox, in)
+				out = c.layoutRoot(p.rootBox, in)
 			}
 			p.fpool.putBFC(rb)
 			if c.err != nil {
