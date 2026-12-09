@@ -2223,6 +2223,11 @@ func (fr *Fragmenter) nextRaw(start, h float64, last bool, from int) (cut Cut, n
 			case bestIdx >= 0:
 				p := fr.points[bestIdx]
 				cut.End, next, cut.Level = p.End, p.Start, bestLevel
+			case fr.roomTopAt(limit, start):
+				// Margin alone fills the fragmentainer and a box with room of its
+				// own starts at its end: the box starts the next one, and the
+				// margin is cut off at the break (CSS Fragmentation 3 section 5.2).
+				cut.End, next = limit, limit
 			default:
 				// Nothing fits.
 				if !fr.sliceOverflow {
@@ -2231,6 +2236,13 @@ func (fr *Fragmenter) nextRaw(start, h float64, last bool, from int) (cut Cut, n
 					k := hi + 1
 					for k < n && fr.points[k].Start <= start+fragEps {
 						k++
+					}
+					if n == 0 && len(fr.rooms) == 0 && len(fr.monos) == 0 && fr.kind == FragmentColumns && fr.balanced {
+						// Nothing in the flow can overflow: what reaches below is
+						// positioned boxes, which fragment wherever a column ends and
+						// so count toward the height the columns balance to.
+						cut.End, next = limit, limit
+						return cut, next, false, cursor
 					}
 					if k >= n {
 						return Cut{Start: start, End: fr.length, Overflow: fr.length > limit+fragEps}, 0, true, 0
@@ -2378,6 +2390,21 @@ func (fr *Fragmenter) levelAt(k int, start float64) BreakLevel {
 		return 1
 	}
 	return 0
+}
+
+// roomTopAt reports whether a box with cuttable room inside starts exactly at
+// y, below the start of the fragmentainer.
+func (fr *Fragmenter) roomTopAt(y, start float64) bool {
+	if y <= start+fragEps {
+		return false
+	}
+	k := sort.Search(len(fr.rooms), func(i int) bool { return fr.rooms[i].lo >= y-fragEps })
+	for ; k < len(fr.rooms) && fr.rooms[k].lo <= y+fragEps; k++ {
+		if r := fr.rooms[k]; !r.over && r.hi > y+fragEps {
+			return true
+		}
+	}
+	return false
 }
 
 // roomAt reports whether the strip may be cut at y inside empty space, and

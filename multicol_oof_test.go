@@ -75,3 +75,14 @@ func TestMulticolTableHeaderRepeatsInColumns(t *testing.T) {
 		`<div id=b style="width:25px;height:320px"></div></div></div>`, 400, 300)
 	wantPieces(t, p, "b", [][]colPiece{{{20, 80}}, {{20, 80}}, {{20, 80}}, {{20, 80}}})
 }
+
+// Positioned boxes that are all there is below the flow count toward the
+// height balanced columns share, and fragment across them.
+func TestMulticolBalancesAroundAbsoluteOnlyContent(t *testing.T) {
+	p := regressPage(t, `<div id=m style="width:100px;columns:4;column-gap:0"><div style="position:relative">`+
+		`<div id=o style="position:absolute;width:25px;height:400px"></div></div></div>`, 400, 300)
+	if r := rectOf(t, p, "m"); !near(r.H, 100) {
+		t.Errorf("columns are %v tall, want 100", r.H)
+	}
+	wantPieces(t, p, "o", [][]colPiece{{{0, 100}}, {{0, 100}}, {{0, 100}}, {{0, 100}}})
+}
