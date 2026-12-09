@@ -38,3 +38,18 @@ func TestVerticalInsideMarkerSizesItsLine(t *testing.T) {
 		t.Errorf("item is %v wide, want %v", ra.W, rb.W)
 	}
 }
+
+const svgOnePx = `data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='1' height='1'%3E%3Crect width='1' height='1' fill='blue'/%3E%3C/svg%3E`
+
+// An outside image marker beside a zero-size marker font adds nothing to the
+// first line of an item in a sideways writing mode: the item is as wide as
+// its one line.
+func TestSidewaysItemWithImageMarkerKeepsLineSize(t *testing.T) {
+	for _, wm := range []string{"sideways-lr", "sideways-rl", "vertical-rl", "vertical-lr"} {
+		p := newTestPage(t, `<style>html{writing-mode:`+wm+`}body{margin:0;font:20px/1 "Liberation Sans";height:200px}ul{margin:0;padding:0;list-style:none outside url("`+svgOnePx+`")}::marker{font-size:0}</style><ul><li id=a>AAAAAAA</li></ul>`, 400, 400)
+		r, _ := p.BoundingClientRect(byID(t, p, "a"))
+		if r.W != 20 {
+			t.Errorf("%s: item is %v wide, want 20", wm, r.W)
+		}
+	}
+}
