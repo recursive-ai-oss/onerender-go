@@ -164,3 +164,20 @@ func TestEllipsisGraphemeStart(t *testing.T) {
 		}
 	}
 }
+
+// Under unicode-bidi: plaintext the line runs in the direction its text
+// resolves to, so a left-to-right paragraph in a direction: rtl box is cut at
+// its right end.
+func TestEllipsisPlaintextFollowsParagraph(t *testing.T) {
+	_, l := paintPage(t, `<body style="margin:0"><div dir=rtl style="unicode-bidi:plaintext;width:100px;overflow:hidden;white-space:pre;text-overflow:ellipsis;font:20px Liberation Sans">A long line of text that overflows the box</div>`)
+	texts, boxes := glyphRunTexts(l)
+	for i, s := range texts {
+		if s == "\u2026" {
+			if boxes[i].X < 50 {
+				t.Errorf("ellipsis at %v, want it at the right end of a left-to-right line", boxes[i])
+			}
+			return
+		}
+	}
+	t.Fatalf("no ellipsis in %q", texts)
+}

@@ -838,6 +838,7 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 	lineFrag.absX, lineFrag.absY = l, lineTop
 	lineFrag.W, lineFrag.H = math.Max(r-l, 0), lineH
 	lineFrag.contW = used
+	lineFrag.lineRTL = rtl
 	if pa.blockSt != nil {
 		lineFrag.firstBG = pa.blockSt.firstLineBG
 	}

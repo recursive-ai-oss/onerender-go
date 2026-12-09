@@ -59,7 +59,7 @@ func (q *painter) ellipsisCut(f *Fragment) (ellCut, bool) {
 					}
 				}
 			}
-			return ellCut{room: room + 1e-4, ell: q.shapeEllipsisRuns(text, cont.Box.Style)}, true
+			return ellCut{room: room + 1e-4, ell: q.shapeEllipsisRuns(text, lineStyle(cont.Box.Style, line))}, true
 		}
 		return ellCut{}, false
 	}
@@ -92,6 +92,7 @@ func (q *painter) ellipsisCut(f *Fragment) (ellCut, bool) {
 
 // lineEllipsis works out the cuts of every text fragment on a line.
 func (q *painter) lineEllipsis(line, cont *Fragment, cs *Style) map[*Fragment]ellCut {
+	cs = lineStyle(cs, line)
 	type leaf struct {
 		f         *Fragment
 		left, top float64
@@ -433,4 +434,21 @@ func graphemeStart(text string, clusters []int, lo, n int) int {
 		n--
 	}
 	return n
+}
+
+// lineStyle returns the style of a container as its line sees it: the line's
+// resolved paragraph direction, which for unicode-bidi: plaintext comes from
+// the text and not from direction. The ellipsis string takes its base
+// direction from the line, not from its own first strong character (observed
+// behaviour).
+func lineStyle(cs *Style, line *Fragment) *Style {
+	if cs.WritingMode.Vertical() || line == nil || line.lineRTL == (cs.Direction == DirectionRTL) {
+		return cs
+	}
+	c := *cs
+	c.Direction = DirectionLTR
+	if line.lineRTL {
+		c.Direction = DirectionRTL
+	}
+	return &c
 }
