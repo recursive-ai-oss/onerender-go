@@ -496,9 +496,9 @@ func (p *Page) scrollPseudoActivate(id NodeID) {
 		frac := p.in().opts.PageScrollFraction
 		x, y := p.scrollOf(owner, sd)
 		horiz, small := physicalScrollDir(st.WritingMode, st.Direction == DirectionRTL, dir)
-		step := math.Round(frac * sd.ch)
+		step := math.Floor(frac * sd.ch)
 		if horiz {
-			step = math.Round(frac * sd.cw)
+			step = math.Floor(frac * sd.cw)
 		}
 		if small {
 			step = -step

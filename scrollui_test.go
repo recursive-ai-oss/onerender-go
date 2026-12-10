@@ -49,8 +49,8 @@ func TestScrollButtonsDisabledAndActivation(t *testing.T) {
 		t.Errorf("enabled down button opacity %v", o)
 	}
 	p.Activate(down)
-	if _, y := p.ScrollOffset(s); y != 88 {
-		t.Errorf("one page down scrolled to %v, want 88 (87.5%% of 100, rounded)", y)
+	if _, y := p.ScrollOffset(s); y != 87 {
+		t.Errorf("one page down scrolled to %v, want 87 (87.5%% of 100, rounded down as browsers do)", y)
 	}
 	p.Layout()
 	if p.Disabled(up) {
@@ -109,7 +109,7 @@ func TestScrollControlsInteraction(t *testing.T) {
 	}
 	p.Pointer(PointerInput{Action: PointerDown, X: r.X + r.W/2, Y: r.Y + r.H/2, Button: 0})
 	p.Pointer(PointerInput{Action: PointerUp, X: r.X + r.W/2, Y: r.Y + r.H/2, Button: 0})
-	if _, y := p.ScrollOffset(s); y != 88 {
+	if _, y := p.ScrollOffset(s); y != 87 {
 		t.Errorf("a click on the down button scrolled to %v", y)
 	}
 	var order []NodeID

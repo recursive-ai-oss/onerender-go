@@ -282,12 +282,12 @@ func (p *Page) ControlPart(id NodeID, part string) (Rect, bool) {
 		// The bar is eight pixels thick across the control and runs along
 		// its inline axis, which is vertical in a vertical writing mode.
 		vert := p.tree.nodes[id].style != nil && p.tree.nodes[id].style.WritingMode.Vertical()
-		bar := Rect{r.X, r.Y + math.Floor((r.H-8)/2), r.W, 8}
+		bar := Rect{r.X, r.Y + meterBarOffset(r.H), r.W, meterBarThickness(r.H)}
 		if r.H < 8 {
 			bar = Rect{r.X, r.Y, r.W, r.H}
 		}
 		if vert {
-			bar = Rect{r.X + math.Floor((r.W-8)/2), r.Y, 8, r.H}
+			bar = Rect{r.X + meterBarOffset(r.W), r.Y, meterBarThickness(r.W), r.H}
 			if r.W < 8 {
 				bar = Rect{r.X, r.Y, r.W, r.H}
 			}
@@ -318,6 +318,17 @@ func (p *Page) ControlPart(id NodeID, part string) (Rect, bool) {
 		return Rect{x, bar.Y + 1, w, math.Max(0, bar.H-2)}, true
 	}
 	return Rect{}, false
+}
+
+// meterBarThickness is how thick the native bar of a meter is across a content
+// box of the given thickness: half of it, rounded, which is eight pixels in the
+// usual sixteen pixel box (observed in browsers).
+func meterBarThickness(across float64) float64 { return math.Floor(across/2 + 0.5) }
+
+// meterBarOffset is the distance from the start of the content box to the bar
+// that is centred in it, rounded half up.
+func meterBarOffset(across float64) float64 {
+	return math.Floor((across-meterBarThickness(across))/2 + 0.5)
 }
 
 // meterRegion names the part that shows a meter's value: the optimum, the
