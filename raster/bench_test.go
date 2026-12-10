@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"recursiveai.org/go/onehtml"
 	"recursiveai.org/go/onerender"
 	"recursiveai.org/go/onerender/raster"
 	"recursiveai.org/go/onerender/render"
@@ -109,3 +110,50 @@ func BenchmarkDrawRegion(b *testing.B) {
 		}
 	}
 }
+
+// emojiGrid is a page of 1,000 emoji glyphs in the given colour font subset.
+func emojiGrid(b *testing.B, subset string) (*onerender.DisplayList, *onerender.Page) {
+	b.Helper()
+	var sb strings.Builder
+	sb.WriteString(`<meta charset=utf-8><body style="margin:0;font:24px/28px 'Emoji';width:1280px">`)
+	for i := 0; i < 1000; i++ {
+		sb.WriteString([]string{"😀", "👍", "❤️", "🇺🇸"}[i%4])
+	}
+	p := onerender.NewPage(onerender.Options{Width: 1280, Height: 800, Fonts: emojiFonts(b, subset)})
+	doc, err := onehtml.ParseBytes([]byte(sb.String()))
+	if err != nil {
+		b.Fatal(err)
+	}
+	if err := p.LoadDocument(doc); err != nil {
+		b.Fatal(err)
+	}
+	p.Layout()
+	l := onerender.NewDisplayList()
+	if err := p.Paint(l, onerender.PaintOptions{}); err != nil {
+		b.Fatal(err)
+	}
+	return l, p
+}
+
+func benchEmojiFrame(b *testing.B, subset string) {
+	l, p := emojiGrid(b, subset)
+	dst := image.NewNRGBA(image.Rect(0, 0, 1280, 800))
+	if err := raster.Draw(dst, l, raster.Options{Images: p}); err != nil {
+		b.Fatal(err)
+	}
+	if n := colourful(dst); n < 20000 {
+		b.Fatalf("the frame holds only %d colour pixels", n)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		if err := raster.Draw(dst, l, raster.Options{Images: p}); err != nil {
+			b.Fatal(err)
+		}
+	}
+}
+
+// BenchmarkDrawEmojiCOLR draws 1,000 COLR version 1 glyphs, the glyph cache warm.
+func BenchmarkDrawEmojiCOLR(b *testing.B) { benchEmojiFrame(b, "COLRv1") }
+
+// BenchmarkDrawEmojiBitmap draws 1,000 CBDT bitmap glyphs, the glyph cache warm.
+func BenchmarkDrawEmojiBitmap(b *testing.B) { benchEmojiFrame(b, "CBDT") }
