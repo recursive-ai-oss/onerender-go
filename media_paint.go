@@ -54,7 +54,7 @@ func (q *painter) paintMediaElement(f *Fragment, op *paintOp) {
 	if skipVisible(st) {
 		return
 	}
-	m := p.Media(f.Node)
+	m := p.MediaElement(f.Node)
 	if m == nil {
 		return
 	}

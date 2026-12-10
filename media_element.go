@@ -131,28 +131,28 @@ type MediaFullscreenHost interface {
 
 // MediaPictureInPictureHost is implemented by a host that can move a video to
 // a floating window. A host that implements it is offered in the overflow
-// menu of a video's controls, unless a [MediaFeaturesHost] says otherwise.
+// menu of a video's controls, unless a [MediaMenuHost] says otherwise.
 type MediaPictureInPictureHost interface {
 	SetPictureInPicture(element NodeID, enter bool)
 }
 
-// MediaFeatures says which optional entries the overflow menu of the controls
+// MediaMenuFeatures says which optional entries the overflow menu of the controls
 // offers.
-type MediaFeatures uint8
+type MediaMenuFeatures uint8
 
 // The overflow menu features.
 const (
 	// MediaPlaybackRate offers the playback speed list.
-	MediaPlaybackRate MediaFeatures = 1 << iota
+	MediaPlaybackRate MediaMenuFeatures = 1 << iota
 	// MediaPictureInPicture offers picture in picture (video only).
 	MediaPictureInPicture
 )
 
-// MediaFeaturesHost lets a host choose the overflow menu entries. Without it
+// MediaMenuHost lets a host choose the overflow menu entries. Without it
 // the menu offers the playback speed, and picture in picture when the host
 // implements [MediaPictureInPictureHost].
-type MediaFeaturesHost interface {
-	MediaFeatures() MediaFeatures
+type MediaMenuHost interface {
+	MediaMenuFeatures() MediaMenuFeatures
 }
 
 // MediaRequest is what a host gets to open: the resolved resource and the
@@ -343,7 +343,7 @@ func (s *MediaSink) PictureInPictureChanged(on bool) {
 }
 
 // MediaElement is a video or audio element of a page: the script-free form of
-// the HTMLMediaElement interface. Get one with [Page.Media]. Its methods act
+// the HTMLMediaElement interface. Get one with [Page.MediaElement]. Its methods act
 // on the element as the interface's members do, and fire the same events in
 // the standard's order. They must be called on the goroutine that drives the
 // page.
@@ -445,14 +445,14 @@ func (p *Page) SetMediaHost(h MediaHost) {
 	}
 	for i := 1; i < len(p.tree.nodes); i++ {
 		if tag := p.tree.nodes[i].tag; tag == "video" || tag == "audio" {
-			p.Media(NodeID(i))
+			p.MediaElement(NodeID(i))
 		}
 	}
 }
 
-// Media returns the media element behind a video or audio node, or nil for any
+// MediaElement returns the media element behind a video or audio node, or nil for any
 // other node. A new element starts loading when the page has a host.
-func (p *Page) Media(id NodeID) *MediaElement {
+func (p *Page) MediaElement(id NodeID) *MediaElement {
 	t := p.tree
 	if t == nil || !t.valid(id) || t.nodes[id].kind != NodeElement || t.nodes[id].removed || !p.attachedToRoot(id) {
 		return nil
@@ -953,13 +953,13 @@ func (m *MediaElement) RequestPictureInPicture(enter bool) {
 }
 
 // features returns the overflow menu entries the host offers.
-func (m *MediaElement) features() MediaFeatures {
+func (m *MediaElement) features() MediaMenuFeatures {
 	h := m.p.mediaOf().host
 	if h == nil {
 		return 0
 	}
-	if f, ok := h.(MediaFeaturesHost); ok {
-		fe := f.MediaFeatures()
+	if f, ok := h.(MediaMenuHost); ok {
+		fe := f.MediaMenuFeatures()
 		if m.audio {
 			fe &^= MediaPictureInPicture
 		}
@@ -1162,7 +1162,7 @@ func (p *Page) refreshMedia() {
 
 // mediaSee registers a video or audio node met while the page scans for
 // controls, so its state is there to paint and to act on.
-func (p *Page) mediaSee(id NodeID) { p.Media(id) }
+func (p *Page) mediaSee(id NodeID) { p.MediaElement(id) }
 
 // attachedToRoot reports whether a node is below the tree's root.
 func (p *Page) attachedToRoot(id NodeID) bool {

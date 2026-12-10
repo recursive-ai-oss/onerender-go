@@ -41,8 +41,8 @@ func (h *fakeMedia) Open(r MediaRequest) (MediaPlayer, error) {
 	return pl, nil
 }
 
-func (h *fakeMedia) MediaFeatures() MediaFeatures {
-	var f MediaFeatures
+func (h *fakeMedia) MediaMenuFeatures() MediaMenuFeatures {
+	var f MediaMenuFeatures
 	if h.rate {
 		f |= MediaPlaybackRate
 	}
@@ -80,7 +80,7 @@ func recordMedia(p *Page, id NodeID) *[]string {
 
 func eq(got *[]string, want string) bool { return strings.Join(*got, " ") == want }
 
-func mediaPage(t testing.TB, body string, h *fakeMedia) (*Page, NodeID) {
+func mediaElPage(t testing.TB, body string, h *fakeMedia) (*Page, NodeID) {
 	t.Helper()
 	p := newTestPage(t, `<body style="margin:0;font:16px Liberation Sans">`+body, 800, 600)
 	if h != nil {
@@ -104,9 +104,9 @@ func TestMediaSizes(t *testing.T) {
 
 func TestMediaLoadAndEvents(t *testing.T) {
 	h := &fakeMedia{}
-	p, id := mediaPage(t, `<video id=m src="a.mp4" style="display:block"></video>`, h)
+	p, id := mediaElPage(t, `<video id=m src="a.mp4" style="display:block"></video>`, h)
 	log := recordMedia(p, id)
-	m := p.Media(id)
+	m := p.MediaElement(id)
 	if m == nil || len(h.players) != 1 {
 		t.Fatalf("no player: %v", h.players)
 	}
@@ -161,8 +161,8 @@ func TestMediaLoadAndEvents(t *testing.T) {
 
 func TestMediaTimeupdateThrottle(t *testing.T) {
 	h := &fakeMedia{}
-	p, id := mediaPage(t, `<audio id=m src=a.mp3 controls></audio>`, h)
-	m := p.Media(id)
+	p, id := mediaElPage(t, `<audio id=m src=a.mp3 controls></audio>`, h)
+	m := p.MediaElement(id)
 	log := recordMedia(p, id)
 	s := h.players[0].req.Sink
 	s.Metadata(100, 0, 0)
@@ -187,7 +187,7 @@ func TestMediaTimeupdateThrottle(t *testing.T) {
 
 func TestMediaSourceSelection(t *testing.T) {
 	h := &fakeMedia{no: map[string]bool{"video/x-nope": true}, decline: map[string]bool{"b.mp4": true}}
-	p, id := mediaPage(t, `<video id=m><source id=s1 src=a.nope type="video/x-nope"><source id=s2 src=b.mp4><source id=s3 src=c.mp4></video>`, nil)
+	p, id := mediaElPage(t, `<video id=m><source id=s1 src=a.nope type="video/x-nope"><source id=s2 src=b.mp4><source id=s3 src=c.mp4></video>`, nil)
 	var errs []string
 	for _, s := range []string{"s1", "s2", "s3"} {
 		sid := byID(t, p, s)
@@ -195,7 +195,7 @@ func TestMediaSourceSelection(t *testing.T) {
 		p.AddEventListener(sid, "error", func(*Event) { errs = append(errs, s) }, ListenerOptions{})
 	}
 	p.SetMediaHost(h)
-	m := p.Media(id)
+	m := p.MediaElement(id)
 	if len(h.players) != 1 || h.players[0].req.URL != "c.mp4" || m.CurrentSrc() != "c.mp4" {
 		t.Fatalf("players %v src %q", len(h.players), m.CurrentSrc())
 	}
@@ -206,10 +206,10 @@ func TestMediaSourceSelection(t *testing.T) {
 
 func TestMediaDeclinedSource(t *testing.T) {
 	h := &fakeMedia{decline: map[string]bool{"a.mp4": true}}
-	p, id := mediaPage(t, `<video id=m src=a.mp4></video>`, nil)
+	p, id := mediaElPage(t, `<video id=m src=a.mp4></video>`, nil)
 	log := recordMedia(p, id)
 	p.SetMediaHost(h)
-	m := p.Media(id)
+	m := p.MediaElement(id)
 	if m.NetworkState() != NetworkNoSource || m.Error() == nil || m.Error().Code != MediaErrSrcNotSupported {
 		t.Fatalf("state %v err %v", m.NetworkState(), m.Error())
 	}
@@ -223,8 +223,8 @@ func TestMediaDeclinedSource(t *testing.T) {
 
 func TestMediaSrcChangeReloads(t *testing.T) {
 	h := &fakeMedia{}
-	p, id := mediaPage(t, `<video id=m src=a.mp4></video>`, h)
-	m := p.Media(id)
+	p, id := mediaElPage(t, `<video id=m src=a.mp4></video>`, h)
+	m := p.MediaElement(id)
 	first := h.players[0]
 	first.req.Sink.Metadata(5, 10, 10)
 	log := recordMedia(p, id)
@@ -248,22 +248,22 @@ func TestMediaSrcChangeReloads(t *testing.T) {
 
 func TestMediaRemovalClosesPlayer(t *testing.T) {
 	h := &fakeMedia{}
-	p, id := mediaPage(t, `<div id=d><video id=m src=a.mp4></video></div>`, h)
-	p.Media(id)
+	p, id := mediaElPage(t, `<div id=d><video id=m src=a.mp4></video></div>`, h)
+	p.MediaElement(id)
 	p.Tree().Remove(byID(t, p, "d"))
 	p.Layout()
 	if c := h.players[0].calls; len(c) == 0 || c[len(c)-1] != "close" {
 		t.Fatalf("calls %v", c)
 	}
-	if p.Media(id) != nil {
+	if p.MediaElement(id) != nil {
 		t.Fatal("removed element still has media")
 	}
 }
 
 func TestMediaAutoplay(t *testing.T) {
 	h := &fakeMedia{}
-	p, id := mediaPage(t, `<video id=m src=a.mp4 autoplay muted loop></video>`, h)
-	m := p.Media(id)
+	p, id := mediaElPage(t, `<video id=m src=a.mp4 autoplay muted loop></video>`, h)
+	m := p.MediaElement(id)
 	log := recordMedia(p, id)
 	pl := h.players[0]
 	if !pl.req.Muted || !pl.req.Loop || !pl.req.Autoplay {
@@ -287,8 +287,8 @@ func TestMediaAutoplay(t *testing.T) {
 
 func TestMediaWaitingAndStalled(t *testing.T) {
 	h := &fakeMedia{}
-	p, id := mediaPage(t, `<video id=m src=a.mp4></video>`, h)
-	m := p.Media(id)
+	p, id := mediaElPage(t, `<video id=m src=a.mp4></video>`, h)
+	m := p.MediaElement(id)
 	s := h.players[0].req.Sink
 	s.Metadata(10, 1, 1)
 	s.Ready(HaveEnoughData)
@@ -310,8 +310,8 @@ func TestMediaWaitingAndStalled(t *testing.T) {
 
 func TestMediaPendingSeek(t *testing.T) {
 	h := &fakeMedia{}
-	p, id := mediaPage(t, `<video id=m src=a.mp4></video>`, h)
-	m := p.Media(id)
+	p, id := mediaElPage(t, `<video id=m src=a.mp4></video>`, h)
+	m := p.MediaElement(id)
 	m.SetCurrentTime(4)
 	s := h.players[0].req.Sink
 	s.Metadata(10, 1, 1)
@@ -335,7 +335,7 @@ func frame(w, h int, c color.NRGBA) image.Image {
 
 func TestMediaFramePatch(t *testing.T) {
 	h := &fakeMedia{}
-	p, _ := mediaPage(t, `<video id=m src=a.mp4 style="display:block;width:200px;height:100px;object-fit:fill"></video>`, h)
+	p, _ := mediaElPage(t, `<video id=m src=a.mp4 style="display:block;width:200px;height:100px;object-fit:fill"></video>`, h)
 	s := h.players[0].req.Sink
 	s.Metadata(10, 4, 2)
 	s.Frame(MediaFrame{Image: frame(4, 2, color.NRGBA{255, 0, 0, 255}), Handle: 7})
@@ -397,8 +397,8 @@ func click(p *Page, x, y float64) {
 
 func TestMediaControlsPointer(t *testing.T) {
 	h := &fakeMedia{rate: true, pip: true}
-	p, id := mediaPage(t, `<video id=m src=a.mp4 controls style="display:block;width:700px;height:200px"></video>`, h)
-	m := p.Media(id)
+	p, id := mediaElPage(t, `<video id=m src=a.mp4 controls style="display:block;width:700px;height:200px"></video>`, h)
+	m := p.MediaElement(id)
 	s := h.players[0].req.Sink
 	s.Metadata(100, 700, 200)
 	s.Ready(HaveEnoughData)
@@ -462,8 +462,8 @@ func TestMediaControlsPointer(t *testing.T) {
 
 func TestMediaControlsKeyboard(t *testing.T) {
 	h := &fakeMedia{rate: true}
-	p, id := mediaPage(t, `<input id=a><video id=m src=a.mp4 controls style="display:block;width:400px;height:200px"></video><input id=b>`, h)
-	m := p.Media(id)
+	p, id := mediaElPage(t, `<input id=a><video id=m src=a.mp4 controls style="display:block;width:400px;height:200px"></video><input id=b>`, h)
+	m := p.MediaElement(id)
 	s := h.players[0].req.Sink
 	s.Metadata(100, 400, 200)
 	s.Ready(HaveEnoughData)
@@ -527,7 +527,7 @@ func TestMediaControlsKeyboard(t *testing.T) {
 
 func TestMediaControlsAccessibility(t *testing.T) {
 	h := &fakeMedia{}
-	p, id := mediaPage(t, `<audio id=m src=a.mp3 controls></audio>`, h)
+	p, id := mediaElPage(t, `<audio id=m src=a.mp3 controls></audio>`, h)
 	cs := p.MediaControls(id)
 	var names []string
 	for _, c := range cs {
@@ -537,7 +537,7 @@ func TestMediaControlsAccessibility(t *testing.T) {
 	if got != "play,volume,mute,show more media controls,audio time scrubber" {
 		t.Fatalf("controls %s", got)
 	}
-	m := p.Media(id)
+	m := p.MediaElement(id)
 	h.players[0].req.Sink.Metadata(60, 0, 0)
 	h.players[0].req.Sink.Ready(HaveEnoughData)
 	if !p.PerformMediaControl(id, "play", 0) || m.Paused() {
@@ -587,11 +587,11 @@ func TestMediaTimeText(t *testing.T) {
 // playback state, and the page restyles when it changes.
 func TestMediaPseudoClasses(t *testing.T) {
 	h := &fakeMedia{}
-	p, id := mediaPage(t, `<style>video{display:block;height:20px;width:100px}
+	p, id := mediaElPage(t, `<style>video{display:block;height:20px;width:100px}
 video:paused{width:110px}video:playing{width:120px}video:muted{height:30px}
 video:buffering{height:40px}video:seeking{height:50px}video:volume-locked{height:60px}</style>
 <video id=m src=a.mp4></video>`, h)
-	m := p.Media(id)
+	m := p.MediaElement(id)
 	sink := h.players[0].req.Sink
 	check := func(step string, w, hgt float64) {
 		t.Helper()

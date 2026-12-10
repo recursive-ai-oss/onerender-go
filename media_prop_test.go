@@ -27,7 +27,7 @@ const propMediaHTML = `<div style="display:flex;gap:4px"><video id=m src=a.mp4 c
 
 func driveMedia(tb testing.TB, r *rand.Rand, p *Page, h *fakeMedia, steps int, relayout bool) mediaFinal {
 	id := byID(tb, p, "m")
-	m := p.Media(id)
+	m := p.MediaElement(id)
 	sink := h.players[0].req.Sink
 	f := mediaFinal{vol: 1, rate: 1, paused: true}
 	sink.Metadata(60, 640, 360)
@@ -123,7 +123,7 @@ func TestMediaIncrementalEqualsFresh(t *testing.T) {
 		h2 := &fakeMedia{rate: true}
 		p2 := newTestPage(t, propMediaHTML, 800, 600)
 		p2.SetMediaHost(h2)
-		m2 := p2.Media(byID(t, p2, "m"))
+		m2 := p2.MediaElement(byID(t, p2, "m"))
 		s2 := h2.players[0].req.Sink
 		s2.Metadata(fin.dur, fin.mw, fin.mh)
 		s2.Ready(HaveEnoughData)
@@ -161,7 +161,7 @@ func mediaHostRun(t *testing.T, data []byte) {
 		p := newTestPage(t, propMediaHTML, 800, 600)
 		p.SetMediaHost(h)
 		id := byID(t, p, "m")
-		m := p.Media(id)
+		m := p.MediaElement(id)
 		if len(h.players) == 0 {
 			t.Fatal("no player")
 		}
