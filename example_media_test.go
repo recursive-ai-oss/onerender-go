@@ -42,7 +42,7 @@ func ExamplePage_SetMediaHost() {
 	r, _ := page.BoundingClientRect(v)
 	fmt.Println("size:", r.W, r.H)
 
-	media := page.Media(v)
+	media := page.MediaElement(v)
 	_ = media.Play()
 	media.SetCurrentTime(4)
 	host.sink.Seeked()

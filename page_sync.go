@@ -130,6 +130,7 @@ func (p *Page) SetViewport(w, h float64) {
 		return
 	}
 	p.opts.Width, p.opts.Height = w, h
+	defer p.evalWatches()
 	if p.styles != nil && p.doc != nil {
 		if p.vpDep {
 			p.applyViewport()

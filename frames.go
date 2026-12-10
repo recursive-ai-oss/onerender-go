@@ -413,6 +413,11 @@ func (p *Page) newFramePage(reg *frameReg, html, addr string, w, h float64, dark
 	o.Width, o.Height = w, h
 	o.BaseURL = addr
 	o.DarkScheme = dark
+	if o.Media != nil {
+		m := *o.Media
+		m.DarkScheme = dark
+		o.Media = &m
+	}
 	if noScroll {
 		o.Scrollbars = ScrollbarsHidden
 	}

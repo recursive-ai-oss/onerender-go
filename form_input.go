@@ -56,6 +56,9 @@ type interaction struct {
 	suppressMouse  bool   // a canceled pointerdown keeps mouse events away until release
 	drag           NodeID // the text control a selection drag is in
 	dragRange      NodeID // the range being dragged
+	navStart       NodeID // the sequential navigation starting point, when hasNav
+	hasNav         bool
+	xd             *extDrag // a drag that began outside the page
 	// drop-down
 	open    NodeID
 	hi      int
@@ -105,6 +108,7 @@ func (p *Page) SetTime(ms float64) {
 		in.now = ms
 	}
 	p.animAdvance()
+	p.dragRepeat()
 	p.advanceFrames(in.now)
 }
 
@@ -127,6 +131,7 @@ func (p *Page) advance(ms float64) {
 	}
 	p.animAdvance()
 	p.mediaAdvance()
+	p.dragRepeat()
 	p.advanceFrames(p.in().now)
 }
 
@@ -248,7 +253,7 @@ func (p *Page) dispatchTrusted(target NodeID, typ string, bubbles, cancelable bo
 		fill(ev)
 	}
 	switch ev.iface {
-	case "PointerEvent", "MouseEvent", "WheelEvent":
+	case "PointerEvent", "MouseEvent", "WheelEvent", "DragEvent":
 		// A host has no window position: screen coordinates sit a constant
 		// offset from the client ones.
 		ev.ScreenX, ev.ScreenY = ev.ClientX+100, ev.ClientY+200
@@ -560,6 +565,8 @@ func (p *Page) Focus(id NodeID, opt FocusOptions) bool {
 		return true
 	}
 	p.blurFrames()
+	p.dismissBubble()
+	in.hasNav = false
 	old := in.focus
 	if old != NoNode {
 		p.blurNode(old, id)

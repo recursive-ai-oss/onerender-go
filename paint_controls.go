@@ -16,6 +16,7 @@ import (
 const (
 	partControl = 340 // + index: the shapes of one control face
 	partPopup   = 350 // the open drop-down of a select and its rows
+	partBubble  = 352 // the validation bubble
 )
 
 // ItemPartSelectPopup is the part number (see [ItemID.Part]) of the items
@@ -158,6 +159,12 @@ var (
 // fieldColors are the face and edge of a text field, a drop-down or a
 // checkbox or radio box at rest, in the control's colour scheme.
 func (c *faceCtx) fieldColors() (face, edge Color) {
+	if c.forced {
+		if c.off {
+			return c.sys("field"), c.sys("graytext")
+		}
+		return c.sys("field"), c.sys("buttonborder")
+	}
 	if c.dark {
 		if c.off {
 			return rgba8(0x3b, 0x3b, 0x3b, 0.3), rgba8(0x85, 0x85, 0x85, 0.3)
@@ -186,11 +193,26 @@ type faceCtx struct {
 	// dark is set when the control's used colour scheme is dark (CSS Color
 	// Adjust 1 section 2.1): the faces take the browser's dark colours.
 	dark bool
+	// forced is set in forced colors mode for an element whose
+	// forced-color-adjust is not none: the faces take system colours.
+	forced bool
 	// turned is set while a face is drawn in the turned frame of a control of
 	// a vertical writing mode (see turnedFace); pw and ph are the control's
 	// physical size.
 	turned bool
 	pw, ph float64
+}
+
+// sys is a system colour of forced colors mode in the control's scheme.
+func (c *faceCtx) sys(name string) Color { return c.q.p.systemColor(name, c.dark) }
+
+// accent is the control's accent colour: Highlight in forced colors mode
+// (accent-color computes to auto there), else accent-color or the default.
+func (c *faceCtx) accent() Color {
+	if c.forced {
+		return c.sys("highlight")
+	}
+	return accentOf(c.st, c.dark)
 }
 
 // turnedFace draws a face that is made for a horizontal control, with its
@@ -283,11 +305,11 @@ func (q *painter) paintNative(f *Fragment, g *boxGeom, st *Style) bool {
 			if c := p.control(node); c != nil && st.nat.base {
 				q.paintBaseFace(c, f, g, st)
 			} else if c != nil && (c.kind == ckProgress || c.kind == ckRange) {
-				fc := &faceCtx{q: q, node: node, st: st, g: g, off: p.Disabled(node), dark: usedDarkScheme(st.ColorScheme, p.opts.DarkScheme)}
+				fc := &faceCtx{q: q, node: node, st: st, g: g, off: p.Disabled(node), dark: usedDarkScheme(st.ColorScheme, p.opts.DarkScheme), forced: p.forcedOn(st)}
 				if c.kind == ckProgress {
 					fc.turnedFace(g.bb, fc.plainProgress)
 				} else {
-					fc.turnedFace(g.bb, func(r Rect) { fc.rangeThumb(r, accentOf(st, fc.dark)) })
+					fc.turnedFace(g.bb, func(r Rect) { fc.rangeThumb(r, fc.accent()) })
 				}
 			}
 		}
@@ -309,7 +331,7 @@ func (q *painter) paintNative(f *Fragment, g *boxGeom, st *Style) bool {
 	default:
 		return false
 	}
-	fc := &faceCtx{q: q, node: node, st: st, g: g, off: p.Disabled(node), dark: usedDarkScheme(st.ColorScheme, p.opts.DarkScheme)}
+	fc := &faceCtx{q: q, node: node, st: st, g: g, off: p.Disabled(node), dark: usedDarkScheme(st.ColorScheme, p.opts.DarkScheme), forced: p.forcedOn(st)}
 	fc.active = p.in().active == node
 	bb := g.bb
 	switch c.kind {
@@ -319,7 +341,7 @@ func (q *painter) paintNative(f *Fragment, g *boxGeom, st *Style) bool {
 		if fc.off {
 			face, edge = rgba8(235, 235, 235, 0.35), rgba8(118, 118, 118, 0.3)
 		}
-		if fc.dark {
+		if fc.dark || fc.forced {
 			face, edge = fc.fieldColors()
 		}
 		fc.rrect(bb, 2, face)
@@ -331,7 +353,7 @@ func (q *painter) paintNative(f *Fragment, g *boxGeom, st *Style) bool {
 		if fc.off {
 			face, edge = rgba8(239, 239, 239, 0.3), rgba8(118, 118, 118, 0.3)
 		}
-		if fc.dark {
+		if fc.dark || fc.forced {
 			face, edge = fc.fieldColors()
 		}
 		fc.rrect(bb, 2, face)
@@ -350,7 +372,12 @@ func (q *painter) paintNative(f *Fragment, g *boxGeom, st *Style) bool {
 		case fc.active:
 			face = rgb8(245, 245, 245)
 		}
-		if fc.dark {
+		if fc.forced {
+			face, edge = fc.sys("buttonface"), fc.sys("buttonborder")
+			if fc.off {
+				edge = fc.sys("graytext")
+			}
+		} else if fc.dark {
 			face, edge = darkButton, darkButton
 			switch {
 			case fc.off:
@@ -368,6 +395,9 @@ func (q *painter) paintNative(f *Fragment, g *boxGeom, st *Style) bool {
 		fc.radio(c, bb)
 	case ckRange:
 		fc.turnedFace(bb, fc.rangeFace)
+		// The cascade can hand a slider an opaque forced background in the
+		// dark scheme; a slider is only its track and thumb.
+		return fc.forced
 	case ckProgress:
 		fc.turnedFace(bb, func(r Rect) {
 			// Across a vertical line the bar is eight pixels thick, centred
@@ -394,7 +424,7 @@ func (q *painter) paintNativeAfter(f *Fragment, g *boxGeom, st *Style) {
 	if c == nil {
 		return
 	}
-	fc := &faceCtx{q: q, node: node, st: st, g: g, off: q.p.Disabled(node), idx: 64, dark: usedDarkScheme(st.ColorScheme, q.p.opts.DarkScheme)}
+	fc := &faceCtx{q: q, node: node, st: st, g: g, off: q.p.Disabled(node), idx: 64, dark: usedDarkScheme(st.ColorScheme, q.p.opts.DarkScheme), forced: q.p.forcedOn(st)}
 	bb := g.bb
 	switch c.kind {
 	case ckSelectMenu:
@@ -402,7 +432,12 @@ func (q *painter) paintNativeAfter(f *Fragment, g *boxGeom, st *Style) {
 		if fc.off {
 			col = rgb8(165, 165, 165)
 		}
-		if fc.dark {
+		if fc.forced {
+			col = fc.sys("fieldtext")
+			if fc.off {
+				col = fc.sys("graytext")
+			}
+		} else if fc.dark {
 			col = rgb8(0xeb, 0xeb, 0xeb)
 			if fc.off {
 				col = rgba8(0xeb, 0xeb, 0xeb, 0.4)
@@ -438,8 +473,10 @@ func (c *faceCtx) checkbox(ctl *ctl, bb Rect) {
 	r := Rect{bb.X + (bb.W-size)/2, bb.Y + (bb.H-size)/2, size, size}
 	k := size / 13
 	on := ctl.checked || ctl.indet
-	accent := accentOf(c.st, c.dark)
+	accent := c.accent()
 	switch {
+	case c.off && on && c.forced:
+		accent = c.sys("graytext")
 	case c.off && on:
 		accent = rgb8(209, 209, 209)
 	case c.off:
@@ -451,7 +488,7 @@ func (c *faceCtx) checkbox(ctl *ctl, bb Rect) {
 		if c.off {
 			face, edge = rgb8(248, 248, 248), rgb8(209, 209, 209)
 		}
-		if c.dark {
+		if c.dark || c.forced {
 			face, edge = c.fieldColors()
 		}
 		c.rrect(r, 2*k, edge)
@@ -468,6 +505,12 @@ func (c *faceCtx) checkbox(ctl *ctl, bb Rect) {
 	if c.dark && !c.off && isLight(accent) {
 		mark = darkField
 	}
+	if c.forced {
+		mark = c.sys("highlighttext")
+		if c.off {
+			mark = c.sys("field")
+		}
+	}
 	if ctl.indet {
 		c.rrect(Rect{r.X + 3*k, r.Y + 5.5*k, 7 * k, 2 * k}, 0, mark)
 		return
@@ -481,13 +524,16 @@ func (c *faceCtx) radio(ctl *ctl, bb Rect) {
 	r := Rect{bb.X + (bb.W-size)/2, bb.Y + (bb.H-size)/2, size, size}
 	k := size / 13
 	face, edge := rgb8(255, 255, 255), rgb8(118, 118, 118)
-	dot := accentOf(c.st, c.dark)
+	dot := c.accent()
 	if c.off {
 		face, edge = rgb8(248, 248, 248), rgb8(209, 209, 209)
 		dot = rgb8(209, 209, 209)
 	}
-	if c.dark {
+	if c.dark || c.forced {
 		face, edge = c.fieldColors()
+	}
+	if c.forced && c.off {
+		dot = c.sys("graytext")
 	}
 	if ctl.checked {
 		edge = dot
@@ -525,10 +571,16 @@ func (c *faceCtx) partRel(part string, bb Rect) (Rect, bool) {
 }
 
 func (c *faceCtx) rangeFace(bb Rect) {
-	accent := accentOf(c.st, c.dark)
+	accent := c.accent()
 	fill, track, edge := accent, rgb8(239, 239, 239), rgb8(178, 178, 178)
 	if c.off {
 		fill, track, edge = rgb8(203, 203, 203), rgb8(250, 250, 250), rgb8(210, 210, 210)
+	}
+	if c.forced {
+		fill, track, edge = c.accent(), c.sys("field"), c.sys("buttonborder")
+		if c.off {
+			fill, edge = c.sys("graytext"), c.sys("graytext")
+		}
 	}
 	cy := bb.Y + bb.H/2
 	tr := Rect{bb.X + 1, cy - 4, bb.W - 2, 8}
@@ -587,10 +639,19 @@ func (c *faceCtx) plainProgress(bb Rect) {
 
 func (c *faceCtx) progress(bb Rect) {
 	frac := progressFraction(c.q.p.tree, c.node)
+	if c.forced && bb.H > 8 {
+		// Forced colors mode draws the bar eight pixels thick, centred
+		// (observed in browsers).
+		bb = Rect{bb.X, bb.Y + math.Floor((bb.H-8)/2), bb.W, 8}
+	}
 	h := bb.H
 	rad := h / 2
-	c.rrect(bb, rad, rgb8(178, 178, 178))
-	c.rrect(Rect{bb.X + 1, bb.Y + 1, bb.W - 2, bb.H - 2}, math.Max(0, rad-1), rgb8(239, 239, 239))
+	edge, track := rgb8(178, 178, 178), rgb8(239, 239, 239)
+	if c.forced {
+		edge, track = c.sys("buttonborder"), c.sys("field")
+	}
+	c.rrect(bb, rad, edge)
+	c.rrect(Rect{bb.X + 1, bb.Y + 1, bb.W - 2, bb.H - 2}, math.Max(0, rad-1), track)
 	q := c.q
 	w := 0.0
 	x := bb.X
@@ -610,7 +671,7 @@ func (c *faceCtx) progress(bb Rect) {
 	q.l.SetNode(c.node)
 	if q.l.PushClipRoundedRect(q.uid(c.node, partControl, c.idx), bb, uniformRadii(rad)) == nil {
 		c.idx++
-		c.rrect(Rect{x, bb.Y, w, bb.H}, 0, accentOf(c.st, c.dark))
+		c.rrect(Rect{x, bb.Y, w, bb.H}, 0, c.accent())
 		q.l.PopClip()
 	}
 }
@@ -620,8 +681,12 @@ func (c *faceCtx) meter(bb Rect) {
 	if !ok {
 		return
 	}
-	c.rrect(bar, 4, rgb8(203, 203, 203))
-	c.rrect(Rect{bar.X + 1, bar.Y + 1, bar.W - 2, bar.H - 2}, 3, rgb8(239, 239, 239))
+	edge, track := rgb8(203, 203, 203), rgb8(239, 239, 239)
+	if c.forced {
+		edge, track = c.sys("buttonborder"), c.sys("field")
+	}
+	c.rrect(bar, 4, edge)
+	c.rrect(Rect{bar.X + 1, bar.Y + 1, bar.W - 2, bar.H - 2}, 3, track)
 	var col Color
 	region := ""
 	switch meterRegion(c.q.p.tree, c.node) {
@@ -631,6 +696,9 @@ func (c *faceCtx) meter(bb Rect) {
 		col, region = rgb8(255, 185, 0), ControlPartMeterSuboptimum
 	default:
 		col, region = rgb8(216, 59, 1), ControlPartMeterEvenLess
+	}
+	if c.forced {
+		col = c.sys("highlight")
 	}
 	fr, ok := c.partRel(region, bb)
 	if !ok || fr.W <= 0 {
@@ -669,10 +737,18 @@ func (q *painter) paintPopup() {
 	l := q.l
 	l.SetNode(sel)
 	rad := uniformRadii(2)
-	l.FillRoundedRect(q.uid(sel, partPopup, 0), box, rad, SolidPaint(rgb8(255, 255, 255)))
+	// Forced colors mode: the popup is a field of system colours.
+	forced := p.forcedOn(st)
+	dark := usedDarkScheme(st.ColorScheme, p.opts.DarkScheme)
+	bg, edge, hiBg, hiFg := rgb8(255, 255, 255), rgb8(118, 118, 118), rgb8(25, 103, 210), rgb8(255, 255, 255)
+	if forced {
+		bg, edge = p.systemColor("field", dark), p.systemColor("buttonborder", dark)
+		hiBg, hiFg = p.systemColor("highlight", dark), p.systemColor("highlighttext", dark)
+	}
+	l.FillRoundedRect(q.uid(sel, partPopup, 0), box, rad, SolidPaint(bg))
 	var sides [4]BorderSide
 	for i := range sides {
-		sides[i] = BorderSide{Style: BorderSolid, Width: 1, Color: rgb8(118, 118, 118)}
+		sides[i] = BorderSide{Style: BorderSolid, Width: 1, Color: edge}
 	}
 	l.DrawBorder(q.uid(sel, partPopup, 1), box, rad, sides)
 	opts := p.selectOptions(sel)
@@ -688,12 +764,15 @@ func (q *painter) paintPopup() {
 		col := st.Color
 		l.SetNode(o)
 		if oi == hi {
-			l.FillRect(q.uid(o, partPopup, 0), row, SolidPaint(rgb8(25, 103, 210)))
-			col = rgb8(255, 255, 255)
+			l.FillRect(q.uid(o, partPopup, 0), row, SolidPaint(hiBg))
+			col = hiFg
 		} else {
-			l.FillRect(q.uid(o, partPopup, 0), row, SolidPaint(rgb8(255, 255, 255)))
+			l.FillRect(q.uid(o, partPopup, 0), row, SolidPaint(bg))
 			if p.Disabled(o) {
 				col = rgb8(165, 165, 165)
+				if forced {
+					col = p.systemColor("graytext", dark)
+				}
 			}
 		}
 		label := p.optionLabel(o)

@@ -8,7 +8,7 @@ import "math"
 // drag (UI Events section 3.6 mousedown; selectstart per HTML Standard
 // section 6.7). A press on user-select: none text leaves the selection alone.
 func (p *Page) pressDocument(t NodeID, in PointerInput, count int) {
-	if p.userSelectOf(t) == UserSelectNone {
+	if p.UsedUserSelect(t) == UserSelectNone {
 		return
 	}
 	if h := p.EditingHost(t); h != NoNode {
@@ -80,7 +80,7 @@ func (p *Page) dragDocSelection(in PointerInput) {
 		return
 	}
 	if pos, ok := p.nearestTextPosition(in.X, in.Y); ok {
-		p.setDocSelection(p.sel.anchor, pos, true)
+		p.setDocSelection(p.sel.anchor, p.confineSelection(p.sel.anchor, pos), true)
 	}
 }
 

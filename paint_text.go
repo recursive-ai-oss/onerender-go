@@ -890,6 +890,12 @@ func lastOnLine(f *Fragment) bool {
 // A rule that sets only the fill keeps the text's own colour (zero fg).
 func (p *Page) selectionColors(node NodeID) (bg, fg Color) {
 	bg, fg = selectionFill, Color{1, 1, 1, 1}
+	if p.forcedColors() {
+		if st := p.tree.nodes[p.tree.Parent(node)].style; st != nil && p.forcedOn(st) {
+			dark := usedDarkScheme(st.ColorScheme, p.opts.DarkScheme)
+			bg, fg = p.systemColor("highlight", dark), p.systemColor("highlighttext", dark)
+		}
+	}
 	if p.styles == nil {
 		return
 	}

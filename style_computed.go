@@ -97,6 +97,8 @@ func parseComputedWith(st *Style, cs *onehtml.ComputedStyle, get func(string) st
 		st.Pointer = PointerEventsNone
 	}
 	st.UserSelect = UserSelect(enumIndex(get("user-select"), "auto", "none", "text", "all", "contain"))
+	st.AppRegion = AppRegion(enumIndex(get("app-region"), "none", "drag", "no-drag"))
+	st.ForcedColorAdjust = ForcedColorAdjust(enumIndex(get("forced-color-adjust"), "auto", "none", "preserve-parent-color"))
 
 	st.Width = lengthOr(get("width"), Length{})
 	st.Height = lengthOr(get("height"), Length{})

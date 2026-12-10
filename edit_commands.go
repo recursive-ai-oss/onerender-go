@@ -79,11 +79,8 @@ func (p *Page) Copy() bool {
 			target = par
 		}
 	}
-	if !p.dispatchTrusted(target, "copy", true, true, nil) || s == "" {
-		return false
-	}
-	p.in().clip.WriteText(s)
-	return true
+	written, _ := p.clipboardOut(target, "copy", s, true)
+	return written
 }
 
 // Cut moves the selection of the focused text control to the clipboard (Ctrl+X).

@@ -69,10 +69,11 @@ type ctl struct {
 	// date and time inputs keep their fields, colour and list inputs their
 	// popup, file inputs their files; parts are the nodes a date face is made
 	// of.
-	dt    *dtState
-	pop   *popState
-	files []File
-	parts []NodeID
+	dt     *dtState
+	pop    *popState
+	files  []File
+	custom string // the custom validity message
+	parts  []NodeID
 
 	// vs is the value-dependent state the cascade reads once the user has
 	// changed the control (see noteValueState).

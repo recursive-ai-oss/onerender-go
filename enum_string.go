@@ -15,6 +15,17 @@ func (v AlignKind) String() string {
 	return "AlignKind(" + strconv.FormatInt(int64(v), 10) + ")"
 }
 
+var appRegionNames = [...]string{"none", "drag", "no-drag"}
+
+// String returns the keyword the value stands for, as CSS or the DOM spells it,
+// or AppRegion(n) for a value outside the enumeration.
+func (v AppRegion) String() string {
+	if int64(v) >= 0 && int64(v) < int64(len(appRegionNames)) {
+		return appRegionNames[v]
+	}
+	return "AppRegion(" + strconv.FormatInt(int64(v), 10) + ")"
+}
+
 var areaNames = [...]string{"border", "padding", "content", "text", "margin", "border-area", "border-area-text"}
 
 // String returns the keyword the value stands for, as CSS or the DOM spells it,
@@ -290,6 +301,17 @@ func (v FontStyle) String() string {
 	return "FontStyle(" + strconv.FormatInt(int64(v), 10) + ")"
 }
 
+var forcedColorAdjustNames = [...]string{"auto", "none", "preserve-parent-color"}
+
+// String returns the keyword the value stands for, as CSS or the DOM spells it,
+// or ForcedColorAdjust(n) for a value outside the enumeration.
+func (v ForcedColorAdjust) String() string {
+	if int64(v) >= 0 && int64(v) < int64(len(forcedColorAdjustNames)) {
+		return forcedColorAdjustNames[v]
+	}
+	return "ForcedColorAdjust(" + strconv.FormatInt(int64(v), 10) + ")"
+}
+
 var formatNames = [...]string{"bold", "italic", "underline"}
 
 // String returns the keyword the value stands for, as CSS or the DOM spells it,
@@ -433,15 +455,15 @@ func (v MediaErrorCode) String() string {
 	return "MediaErrorCode(" + strconv.FormatInt(int64(v), 10) + ")"
 }
 
-var mediaFeaturesNames = [...]string{"media-playback-rate", "media-picture-in-picture"}
+var mediaMenuFeaturesNames = [...]string{"media-playback-rate", "media-picture-in-picture"}
 
 // String returns the keyword the value stands for, as CSS or the DOM spells it,
-// or MediaFeatures(n) for a value outside the enumeration.
-func (v MediaFeatures) String() string {
+// or MediaMenuFeatures(n) for a value outside the enumeration.
+func (v MediaMenuFeatures) String() string {
 	if int64(v) >= 1 && int64(v) < 3 {
-		return mediaFeaturesNames[int64(v)-1]
+		return mediaMenuFeaturesNames[int64(v)-1]
 	}
-	return "MediaFeatures(" + strconv.FormatInt(int64(v), 10) + ")"
+	return "MediaMenuFeatures(" + strconv.FormatInt(int64(v), 10) + ")"
 }
 
 var mediaNetworkStateNames = [...]string{"network-empty", "network-idle", "network-loading", "network-no-source"}

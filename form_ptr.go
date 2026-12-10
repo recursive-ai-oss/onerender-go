@@ -2,6 +2,7 @@ package onerender
 
 import (
 	"math"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -169,8 +170,17 @@ func (p *Page) clickDefault(target NodeID, fromPointer bool) {
 			return
 		}
 	}
+	// A click on a control inside a label is that control's own click: the
+	// label forwards only clicks on its other content (HTML Standard section
+	// 4.10.4, a label's activation behaviour ignores interactive content).
+	if c != nil {
+		return
+	}
 	// a label forwards the click to its control
 	for a := target; a != NoNode && t.valid(a); a = t.nodes[a].parent {
+		if t.nodes[a].tag == "a" && attrHas(t, a, "href") || isFrameTag(t.nodes[a].tag) {
+			return
+		}
 		if t.nodes[a].tag == "label" {
 			if lc := p.labelControl(a); lc != NoNode && lc != ctl && !isAncestorOrSelf(t, lc, target) {
 				if p.Focusable(lc) {
@@ -268,9 +278,7 @@ func (p *Page) buttonActivation(id NodeID, c *ctl) {
 						continue
 					}
 					if v, _ := p.Validity(n); !v {
-						if p.Focusable(n) {
-							p.Focus(n, FocusOptions{})
-						}
+						p.showValidationBubble(n)
 						break
 					}
 				}
@@ -287,13 +295,17 @@ func (p *Page) buttonActivation(id NodeID, c *ctl) {
 
 // resetForm restores the default state of a form's controls.
 func (p *Page) resetForm(form NodeID) {
+	p.dismissBubble()
 	for i := 1; i < len(p.tree.nodes); i++ {
 		n := NodeID(i)
 		c := p.control(n)
 		if p.tree.nodes[n].removed || c == nil || p.formOwner(n) != form {
 			continue
 		}
-		fresh := &ctl{kind: c.kind, typ: c.typ, selIndex: -1, kidText: c.kidText, kidPH: c.kidPH, kidPHT: c.kidPHT, parts: c.parts}
+		if p.forms.in != nil && p.forms.in.open == n {
+			p.closePopup()
+		}
+		fresh := &ctl{kind: c.kind, typ: c.typ, custom: c.custom, selIndex: -1, kidText: c.kidText, kidPH: c.kidPH, kidPHT: c.kidPHT, parts: c.parts}
 		p.forms.ctls[n] = fresh
 		p.initControl(n, fresh)
 	}
@@ -1035,7 +1047,7 @@ const (
 	ValidityValueMissing
 )
 
-var validityNames = [...]string{"badInput", "patternMismatch", "rangeOverflow", "rangeUnderflow", "stepMismatch", "tooLong", "tooShort", "typeMismatch", "valueMissing"}
+var validityNames = [...]string{"badInput", "patternMismatch", "rangeOverflow", "rangeUnderflow", "stepMismatch", "tooLong", "tooShort", "typeMismatch", "valueMissing", "customError"}
 
 // Has reports whether every flag in f2 is set.
 func (f ValidityFlags) Has(f2 ValidityFlags) bool { return f&f2 == f2 }
@@ -1050,6 +1062,7 @@ func (f ValidityFlags) Names() []string {
 			out = append(out, n)
 		}
 	}
+	slices.Sort(out)
 	return out
 }
 
@@ -1086,6 +1099,14 @@ func (p *Page) WillValidate(id NodeID) bool {
 // true exactly when flags is zero. A control that is disabled, read-only or
 // not a constrained kind is valid.
 func (p *Page) Validity(id NodeID) (valid bool, flags ValidityFlags) {
+	_, flags = p.validityBase(id)
+	if c := p.control(id); c != nil && c.custom != "" && !p.Disabled(id) {
+		flags |= ValidityCustomError
+	}
+	return flags == 0, flags
+}
+
+func (p *Page) validityBase(id NodeID) (valid bool, flags ValidityFlags) {
 	p.refreshControls()
 	c := p.control(id)
 	t := p.tree
@@ -1231,4 +1252,10 @@ func validURL(v string) bool {
 		}
 	}
 	return !strings.ContainsAny(v, " ")
+}
+
+// attrHas reports whether an element has an attribute, whatever its value.
+func attrHas(t *Tree, id NodeID, name string) bool {
+	_, ok := t.Attr(id, name)
+	return ok
 }

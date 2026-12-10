@@ -109,6 +109,9 @@ func eqStyle(a, b *Style) bool {
 	if a.Pointer != b.Pointer {
 		return false
 	}
+	if a.AppRegion != b.AppRegion || a.ForcedColorAdjust != b.ForcedColorAdjust {
+		return false
+	}
 	if a.UserSelect != b.UserSelect {
 		return false
 	}

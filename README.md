@@ -152,6 +152,15 @@ func main() {
 
 It prints `before: b` and `after: a b` (`ExamplePage_Update` in the root package). From a page you paint a display list (`page.Paint`), draw it with `raster`, patch animated transforms and opacities without a relayout (`page.PatchAnimations`), dispatch pointer and key input, and paginate (`page.Paginate`). A `Tree`/`Builder` front end makes the same page from Go calls, with no HTML.
 
+## Hosting a page in a window
+
+A desktop host feeds the page what the window system knows, through the same `Page`:
+
+- **Clipboard.** `copy`, `cut` and `paste` are events with `Event.ClipboardData`, a `DataTransfer`. Pass a `Clipboard` that also implements `DataClipboard` to carry HTML, files and custom formats; a listener that sets data and cancels `copy` or `cut` decides what is copied.
+- **Drags from outside.** `BeginExternalDrag`, `MoveExternalDrag`, `DropExternalDrag` and `CancelDrag` run `dragenter`, `dragover`, `dragleave` and `drop`; the return values are the drop effect to report to the system.
+- **Environment.** `Options.Media` and `Page.SetMedia` state the user's preferences (colour scheme, reduced motion, contrast, forced colors with a host system-colour palette, pointer); `Page.GetAppRegion` answers where a window may be dragged; `Page.MatchMedia` follows a query as they change.
+- **Forms.** `ReportValidity` focuses the first invalid control and shows Chrome's message in a bubble (`Page.Bubble`); `SetNavigationStart` sets where Tab continues from; `ReloadFrames` makes frames ask for their documents again; `UsedUserSelect` answers `user-select` per element.
+
 ## Packages
 
 | Package | What it is |

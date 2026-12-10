@@ -22,6 +22,10 @@ func eventInterfaceOf(typ string) string {
 		return "InputEvent"
 	case strings.HasPrefix(typ, "composition"):
 		return "CompositionEvent"
+	case typ == "copy" || typ == "cut" || typ == "paste":
+		return "ClipboardEvent"
+	case typ == "drag" || typ == "dragstart" || typ == "dragend" || typ == "dragenter" || typ == "dragover" || typ == "dragleave" || typ == "drop":
+		return "DragEvent"
 	case typ == "submit":
 		return "SubmitEvent"
 	}
@@ -30,7 +34,7 @@ func eventInterfaceOf(typ string) string {
 
 // Interface returns the name of the DOM interface the event implements:
 // "PointerEvent", "MouseEvent", "WheelEvent", "KeyboardEvent", "FocusEvent",
-// "InputEvent", "CompositionEvent", "SubmitEvent" or plain "Event". It says
+// "InputEvent", "CompositionEvent", "ClipboardEvent", "DragEvent", "SubmitEvent" or plain "Event". It says
 // which of the fields of Event are meaningful. An event a host
 // builds itself and dispatches is a plain "Event".
 func (e *Event) Interface() string {

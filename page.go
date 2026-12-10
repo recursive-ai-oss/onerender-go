@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"image"
+	"maps"
 	"math"
 
 	"recursiveai.org/go/onehtml"
@@ -40,6 +41,10 @@ type Options struct {
 	Print bool
 	// DarkScheme, ReducedMotion select the matching media preferences.
 	DarkScheme, ReducedMotion bool
+	// Media, when set, gives every media feature a host can state (see
+	// [MediaFeatures]) and replaces DarkScheme and ReducedMotion. Nil leaves
+	// the features at those two flags and the defaults of a desktop screen.
+	Media *MediaFeatures
 	// NoUserAgentStyles lays the document out without the user-agent style
 	// sheet.
 	NoUserAgentStyles bool
@@ -107,6 +112,7 @@ type Page struct {
 	lctx                 *layoutCtx               // the layout context of the last pass, kept for its storage
 	mcGen                uint64                   // counts the passes that lay columns out under hints (see mcHint)
 	shapeRows            map[string]*shapeImgRows // alpha spans of shape-outside images, by url and threshold
+	watches              []*MediaWatch            // open media query watches
 	fpool                fragPool                 // fragments of the layouts, reused once nothing reaches them
 	hit                  hitPool                  // working memory of hit testing
 	opts                 Options
@@ -267,6 +273,12 @@ func NewPage(opts Options) *Page {
 	opts.Height = clampViewport(opts.Height, 720)
 	opts.DevicePixelRatio = clampDPR(opts.DevicePixelRatio)
 	opts.Limits.fill()
+	if opts.Media != nil {
+		m := *opts.Media
+		m.SystemColors = maps.Clone(m.SystemColors)
+		opts.Media = &m
+		opts.DarkScheme, opts.ReducedMotion = m.DarkScheme, m.ReducedMotion
+	}
 	defaulted := opts.Fonts == nil
 	if defaulted {
 		opts.Fonts = NewRegisteredFonts()
@@ -298,8 +310,9 @@ var ErrNoRoot = errors.New("onerender: the page has no root element")
 func (p *Page) styleContext() onehtml.StyleContext {
 	ctx := onehtml.StyleContext{
 		Print: p.opts.Print, ViewportWidth: p.opts.Width, ViewportHeight: p.opts.Height,
-		DarkScheme: p.opts.DarkScheme, ReducedMotion: p.opts.ReducedMotion, DevicePixelRatio: p.opts.DevicePixelRatio,
+		DevicePixelRatio: p.opts.DevicePixelRatio,
 	}
+	p.opts.mediaOf().styleMedia(&ctx)
 	if p.unitVP != nil {
 		// Viewport units and media queries keep the first page's size while a
 		// document of pages of different sizes is laid out page by page

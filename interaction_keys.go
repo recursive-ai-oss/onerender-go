@@ -56,6 +56,7 @@ func (p *Page) keyDown(k KeyInput) {
 	}
 	st := p.in()
 	st.lastKey = true
+	p.dismissBubble()
 	// A release the host never sent does not hold back the next press.
 	st.dropUp = false
 	if st.chgPending {
@@ -372,6 +373,12 @@ func (p *Page) tabStepFrom(from NodeID, back bool) {
 			cur = i
 		}
 	}
+	if from == NoNode && st.hasNav && p.tree.valid(st.navStart) && !p.tree.nodes[st.navStart].removed {
+		// Nothing has focus: continue from the starting point, the node last
+		// pressed or set by the host (HTML Standard section 6.6.3).
+		cur = p.insertionIndex(order, st.navStart, back)
+	}
+	st.hasNav = false
 	if cur < 0 && from != NoNode {
 		// a focus outside the order (a radio group member): continue from its
 		// position in tree order

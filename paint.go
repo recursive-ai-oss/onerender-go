@@ -352,6 +352,7 @@ func (p *Page) paintBody(q *painter, popup bool) {
 	if popup {
 		q.paintMediaMenu()
 		q.paintPopup()
+		q.paintBubble()
 		q.paintCaret()
 	}
 }
@@ -569,7 +570,9 @@ func (q *painter) paintCanvasIn(area Rect) {
 	q.canvasFrom = NoNode
 	// A nested document whose scheme is the one of its embedding element
 	// leaves the canvas transparent (CSS Color Adjust 1 section 2.2).
-	if usedDarkScheme(st.ColorScheme, p.opts.DarkScheme) && !hasBackground(st) && !(p.fdepth > 0 && p.opts.DarkScheme) {
+	forcedCanvas := p.forcedOn(st) && !hasBackground(st) && p.fdepth == 0
+	dark := usedDarkScheme(st.ColorScheme, p.opts.DarkScheme)
+	if (dark || forcedCanvas) && !hasBackground(st) && !(p.fdepth > 0 && p.opts.DarkScheme) {
 		// A dark root with no background of its own paints the dark canvas
 		// colour over the whole canvas (CSS Color Adjust 1 section 2.2;
 		// Canvas is #121212 in the browser's dark scheme).
@@ -579,7 +582,12 @@ func (q *painter) paintCanvasIn(area Rect) {
 			area.X, area.Y = 0, 0
 		}
 		q.l.SetNode(rn)
-		q.l.FillRect(q.uid(rn, partBackground, 900), area, SolidPaint(Color{R: 18.0 / 255, G: 18.0 / 255, B: 18.0 / 255, A: 1}))
+		canvas := Color{R: 18.0 / 255, G: 18.0 / 255, B: 18.0 / 255, A: 1}
+		if forcedCanvas {
+			// Forced colors mode: the canvas is the Canvas system colour.
+			canvas = p.systemColor("canvas", dark)
+		}
+		q.l.FillRect(q.uid(rn, partBackground, 900), area, SolidPaint(canvas))
 	}
 	if src == NoNode {
 		return
