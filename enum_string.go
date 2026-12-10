@@ -290,6 +290,17 @@ func (v FontStyle) String() string {
 	return "FontStyle(" + strconv.FormatInt(int64(v), 10) + ")"
 }
 
+var formatNames = [...]string{"bold", "italic", "underline"}
+
+// String returns the keyword the value stands for, as CSS or the DOM spells it,
+// or Format(n) for a value outside the enumeration.
+func (v Format) String() string {
+	if int64(v) >= 0 && int64(v) < int64(len(formatNames)) {
+		return formatNames[v]
+	}
+	return "Format(" + strconv.FormatInt(int64(v), 10) + ")"
+}
+
 var fragmentKindNames = [...]string{"box", "line", "inline", "text", "column"}
 
 // String returns the keyword the value stands for, as CSS or the DOM spells it,

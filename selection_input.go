@@ -11,6 +11,10 @@ func (p *Page) pressDocument(t NodeID, in PointerInput, count int) {
 	if p.userSelectOf(t) == UserSelectNone {
 		return
 	}
+	if h := p.EditingHost(t); h != NoNode {
+		p.pressHost(h, in, count)
+		return
+	}
 	pos, ok := p.nearestTextPosition(in.X, in.Y)
 	if !ok {
 		p.ClearSelection()
@@ -69,6 +73,10 @@ func (p *Page) selectParagraph(node NodeID) {
 // dragDocSelection moves the focus of the selection being dragged to the text
 // nearest the pointer.
 func (p *Page) dragDocSelection(in PointerInput) {
+	if h := p.EditingHost(p.sel.anchor.Node); h != NoNode {
+		p.dragHost(h, in)
+		return
+	}
 	if pos, ok := p.nearestTextPosition(in.X, in.Y); ok {
 		p.setDocSelection(p.sel.anchor, pos, true)
 	}

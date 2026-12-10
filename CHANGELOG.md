@@ -4,6 +4,9 @@ All notable changes to this module are documented here. The format follows [Keep
 
 ## Unreleased
 
+### Added
+- `contenteditable` editing hosts (`true`, `plaintext-only`, `false` islands, inherited as the HTML Standard says). A host takes focus; clicks, double and triple clicks, drags and Shift+clicks place the caret and select; arrows, Home, End, word moves and line moves (keeping the x position) move it, with Shift to extend. Typing, Backspace and Delete across element boundaries, Enter (a paragraph, or a line break in `plaintext-only`), Shift+Enter, Ctrl+B, Ctrl+I and Ctrl+U, cut, copy, paste of plain text through the host clipboard, undo and redo, and input-method composition all edit the document through an `onehtml` editor and reach the page as a change set, so restyle and relayout stay incremental. `beforeinput` is cancelable and carries `Event.TargetRanges`; `input` follows the change. New: `Page.EditingHost`, `Page.Editable`, `Page.FocusedHost`, `Page.Document`, `Page.DeleteBackward`, `Page.DeleteForward`, `Page.InsertParagraph`, `Page.InsertLineBreak`, `Page.ToggleFormat`, `Page.MoveCaret`, `Format`, `StaticRange`, `Event.TargetRanges` and `Composition.Node`. `Page.InsertText`, `Undo`, `Redo`, `Cut`, `Paste`, `SelectAll`, `CaretRect`, `CaretVisible`, the composition calls and `Page.SetSelection` work on the focused host. The accessibility facts report `Editable`, `EditingHost`, `HasCaret`, `CaretOffset` and the selection anchor.
+
 ## 1.5.0 - 2026-12-09
 
 A release of shadow-tree rendering and a broad round of conformance work on grid, fragmentation, text, writing modes, generated content, tables, forms and paint: 19,339 of 20,928 cases of the public web-platform layout and rendering tests pass on our full run (1.4.0: 18,780). This release requires onehtml 1.6.0.

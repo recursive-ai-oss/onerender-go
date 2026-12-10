@@ -61,6 +61,10 @@ func (b *builder) collect() error {
 				n.HasBox, n.Box = true, r
 			}
 		}
+		if n.Kind != KindPseudo {
+			n.Editable = b.p.Editable(f.id)
+			n.EditingHost = n.Editable && b.p.EditingHost(f.id) == f.id
+		}
 		b.nodes = append(b.nodes, n)
 		for c := b.t.LastChild(f.id); c != onerender.NoNode; c = b.t.PrevSibling(c) {
 			stack = append(stack, frame{c, idx})
@@ -98,5 +102,26 @@ func (b *builder) styles() {
 				n.Styles[name] = v
 			}
 		}
+	}
+}
+
+// caret marks the node that holds the focus end of the selection of a focused
+// editing host, and the anchor of a selection that is not collapsed.
+func (b *builder) caret() {
+	if !b.p.Editable(b.p.Focused()) {
+		return
+	}
+	a, f, ok := b.p.Selection()
+	if !ok || !b.p.Editable(f.Node) {
+		return
+	}
+	i := b.ownerIndex(f.Node)
+	if i < 0 || b.nodes[i].ID != f.Node {
+		return
+	}
+	n := &b.nodes[i]
+	n.HasCaret, n.CaretOffset = true, f.Offset
+	if a != f {
+		n.HasSelectionAnchor, n.SelectionAnchorNode, n.SelectionAnchor = true, a.Node, a.Offset
 	}
 }

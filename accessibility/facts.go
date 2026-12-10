@@ -126,6 +126,22 @@ type Node struct {
 	Checked       bool
 	Selected      bool
 
+	// Editable is true on an element or text node whose content the user can
+	// edit: inside a contenteditable host and outside a contenteditable
+	// false island. EditingHost is true on the host itself.
+	Editable    bool
+	EditingHost bool
+	// HasCaret is true on the one node that holds the focus end of the
+	// selection of a focused editing host: a text node (CaretOffset is a
+	// UTF-16 offset into Text) or an element (CaretOffset is a child index).
+	// When the selection is not collapsed HasSelectionAnchor is set on the
+	// same node, with the anchor's node and offset.
+	HasCaret            bool
+	CaretOffset         int
+	HasSelectionAnchor  bool
+	SelectionAnchorNode onerender.NodeID
+	SelectionAnchor     int
+
 	// Text is the data of a text node, and for a pseudo-element the text it
 	// generates.
 	Text string
@@ -210,7 +226,7 @@ func fromLayout(ctx context.Context, p *onerender.Page, l *onerender.DisplayList
 	if err := b.collect(); err != nil {
 		return nil, err
 	}
-	steps := []func(){b.paintFacts, b.textFacts, b.styles}
+	steps := []func(){b.paintFacts, b.textFacts, b.styles, b.caret}
 	for _, step := range steps {
 		if err := ctxErr(ctx); err != nil {
 			return nil, err

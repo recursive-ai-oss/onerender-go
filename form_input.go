@@ -344,6 +344,9 @@ func (p *Page) Focusable(id NodeID) bool {
 	if _, has := t.Attr(id, "tabindex"); has {
 		ok = true
 	}
+	if !ok && p.EditingHost(id) == id {
+		ok = true // an editing host takes focus (HTML Standard section 6.6.3)
+	}
 	return ok && p.visibleBox(id)
 }
 
@@ -555,6 +558,14 @@ func (p *Page) Focus(id NodeID, opt FocusOptions) bool {
 			p.dispatchTrusted(id, "select", true, false, nil)
 		}
 		p.dispatchTrusted(id, "selectionchange", true, false, nil)
+	}
+	if h := p.focusedHost(); h != NoNode && !opt.FromPointer {
+		// Focus by keyboard or script puts the caret at the start of a host
+		// whose content holds none.
+		if p.sel == nil || p.EditingHost(p.sel.anchor.Node) != h || p.EditingHost(p.sel.focus.Node) != h {
+			st := p.hostStart(h)
+			p.setDocSelection(st, st, false)
+		}
 	}
 	p.restyleInteraction()
 	return in.focus == id

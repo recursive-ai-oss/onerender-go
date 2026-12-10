@@ -89,6 +89,10 @@ type Event struct {
 	IsComposing bool
 	// Input and composition events.
 	InputType, Data string
+	// TargetRanges, on a beforeinput event for an editing host, holds the one
+	// range of the document the edit is about to change (Input Events
+	// section 5.1.2).
+	TargetRanges []StaticRange
 	// DataNull is true when the InputEvent data is null: deletions and
 	// line breaks carry none.
 	DataNull bool
