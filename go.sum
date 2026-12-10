@@ -8,6 +8,8 @@ recursiveai.org/go/onehtml v1.6.2-0.20261210081045-950c2b1e1ac6 h1:gVhU4cZ1cnmx/
 recursiveai.org/go/onehtml v1.6.2-0.20261210081045-950c2b1e1ac6/go.mod h1:6jZxiTLjnaJprQT/y3pOaNrTH7mRd13vq8pbCCtR4sA=
 recursiveai.org/go/onehtml v1.6.2-0.20261210141502-cd063e46d214 h1:KCE+CzOibUyS6LaSngq7KTivAbLxK2atygjxRjNrB50=
 recursiveai.org/go/onehtml v1.6.2-0.20261210141502-cd063e46d214/go.mod h1:6jZxiTLjnaJprQT/y3pOaNrTH7mRd13vq8pbCCtR4sA=
+recursiveai.org/go/onehtml v1.6.2-0.20261210151018-0dc08eb8b0a9 h1:GbngFkYOj+2CInyCLGoC7cbi6tI5eKkAuLAmmllZRC8=
+recursiveai.org/go/onehtml v1.6.2-0.20261210151018-0dc08eb8b0a9/go.mod h1:6jZxiTLjnaJprQT/y3pOaNrTH7mRd13vq8pbCCtR4sA=
 recursiveai.org/go/oneimage v1.1.0 h1:rCSaPHe0FwvA7lnPWv7Z404mjmTfifBRT2I3FXfzElw=
 recursiveai.org/go/oneimage v1.1.0/go.mod h1:iWUhrnX7FdaCi832lcJi5mOfp5EqlaoxrhHcadDwL1w=
 recursiveai.org/go/onepdf v1.0.1 h1:pAn2urVfQbmxFzgazufsxzNtbBFCstVscjRXBdZmnQw=

@@ -59,11 +59,18 @@ func (p *Page) syncRangeParts(id NodeID, c *ctl) {
 	// one otherwise (CSS Pseudo-Elements 4 section 4.5).
 	style := func(name string) (*Style, string) {
 		if n.Valid() && p.styles != nil {
+			// The cascade hands over lengths as for zoom 1; a part is zoomed
+			// with the slider it belongs to.
+			zoomed := func(cs *onehtml.ComputedStyle) *Style {
+				st := ComputedFrom(cs, p.opts.DevicePixelRatio)
+				applyZoom(st, float64(zoomOf(cs.Get("zoom"))*parent.effZoom()), p.opts.DevicePixelRatio)
+				return st
+			}
 			if std := p.styles.PseudoStyle(n, strings.TrimPrefix(strings.Replace(name, "runnable-", "", 1), "-webkit-")); std != nil && hasAuthorDecl(std) {
-				return ComputedFrom(std, p.opts.DevicePixelRatio), std.Get("appearance")
+				return zoomed(std), std.Get("appearance")
 			}
 			if cs := p.styles.PseudoStyle(n, name); cs != nil {
-				return ComputedFrom(cs, p.opts.DevicePixelRatio), cs.Get("appearance")
+				return zoomed(cs), cs.Get("appearance")
 			}
 		}
 		return inheritedStyle(parent), "none"
@@ -81,7 +88,7 @@ func (p *Page) syncRangeParts(id NodeID, c *ctl) {
 		cst.MinWidth = PxLength(0)
 		if len(p.datalistOptionsOf(id)) > 0 {
 			// room for the tick marks of a slider with suggestions
-			cst.MinHeight = PxLength(22)
+			cst.MinHeight = PxLength(float64(22 * parent.effZoom()))
 		}
 	}
 	cst.Flex.Grow, cst.Flex.Basis = 1, PercentLength(0)
@@ -97,7 +104,7 @@ func (p *Page) syncRangeParts(id NodeID, c *ctl) {
 		// A themed thumb has the platform's size whatever the author says;
 		// the author's thumb size counts only when both the slider and the
 		// thumb opt out of the platform look (observed in browsers).
-		hst.Width, hst.Height = PxLength(16), PxLength(16)
+		hst.Width, hst.Height = PxLength(float64(16*parent.effZoom())), PxLength(float64(16*parent.effZoom()))
 		hst.BoxSizing = BoxSizingBorder
 	}
 	hst.Position = PositionRelative

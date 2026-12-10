@@ -399,7 +399,9 @@ func (p *Page) tabStepFrom(from NodeID, back bool) {
 					return
 				}
 				p.leavePage()
-				if !back {
+				if !back || len(order) == 1 && order[0] == from {
+					// With one stop only, handing focus back would put it on
+					// the control that was just left: the page stays left.
 					return
 				}
 				// Backwards, the browser's own controls hand focus straight back

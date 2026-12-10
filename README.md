@@ -158,6 +158,7 @@ A desktop host feeds the page what the window system knows, through the same `Pa
 
 - **Clipboard.** `copy`, `cut` and `paste` are events with `Event.ClipboardData`, a `DataTransfer`. Pass a `Clipboard` that also implements `DataClipboard` to carry HTML, files and custom formats; a listener that sets data and cancels `copy` or `cut` decides what is copied.
 - **Drags from outside.** `BeginExternalDrag`, `MoveExternalDrag`, `DropExternalDrag` and `CancelDrag` run `dragenter`, `dragover`, `dragleave` and `drop`; the return values are the drop effect to report to the system.
+- **Spell checking.** `Page.SetSpellingHost` takes a host that checks one paragraph at a time and answers through `Page.CompleteSpellCheck`; text inputs, textareas and editing hosts are checked by the `spellcheck` attribute's rules, misspellings are drawn as a squiggle or as `::spelling-error` styles, and `MisspellingAt`, `SpellingSuggestions` and `ReplaceMisspelling` serve a context menu.
 - **Environment.** `Options.Media` and `Page.SetMedia` state the user's preferences (colour scheme, reduced motion, contrast, forced colors with a host system-colour palette, pointer); `Page.GetAppRegion` answers where a window may be dragged; `Page.MatchMedia` follows a query as they change.
 - **Forms.** `ReportValidity` focuses the first invalid control and shows Chrome's message in a bubble (`Page.Bubble`); `SetNavigationStart` sets where Tab continues from; `ReloadFrames` makes frames ask for their documents again; `UsedUserSelect` answers `user-select` per element.
 

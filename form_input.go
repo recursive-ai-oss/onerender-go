@@ -545,6 +545,7 @@ type FocusOptions struct {
 // element is now focused. A script's focus() shows the focus ring on text
 // controls, and on others only after a key press.
 func (p *Page) Focus(id NodeID, opt FocusOptions) bool {
+	defer p.spellSync()
 	p.refreshControls()
 	if p.tree.valid(id) && isFrameTag(p.tree.nodes[id].tag) && p.hasFrameDoc(id) && !p.Focusable(id) {
 		// Focusing a frame element focuses its document.
@@ -639,6 +640,7 @@ func (p *Page) blurNode(old, next NodeID) {
 
 // Blur removes focus from the focused element.
 func (p *Page) Blur() {
+	defer p.spellSync()
 	in := p.in()
 	p.blurFrames()
 	if in.focus == NoNode {

@@ -83,6 +83,7 @@ func (p *Page) layoutPending() bool {
 
 // changeSince reports what a call did since m was taken. It does no layout.
 func (p *Page) changeSince(m frameMark) Change {
+	p.spellSync()
 	c := p.changeSelf(m)
 	if p.childChange > c {
 		// A nested document changed what shows inside the frame: the display

@@ -28,6 +28,7 @@ func (p *Page) Undo() bool { return p.history(false) }
 func (p *Page) Redo() bool { return p.history(true) }
 
 func (p *Page) history(redo bool) bool {
+	defer p.spellSync()
 	if h := p.focusedHost(); h != NoNode {
 		return p.historyStep(h, redo)
 	}

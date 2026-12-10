@@ -24,6 +24,7 @@ All notable changes to this module are documented here. The format follows [Keep
 - Media features from the host: `Options.Media` and `Page.SetMedia` (`MediaFeatures`: color scheme, reduced motion, transparency and data, contrast, forced colors, hover, pointer, colour depth) restyle in place and equal a page made with the same features; `Page.MatchMedia` returns a `MediaWatch` that reports flips.
 - Forced colors mode end to end: `MediaFeatures.ForcedColors` forces the colours of elements whose `forced-color-adjust` is `auto` to system colours (and drops shadows and background images, as CSS Color Adjust 1 says), and native controls, the select popup, the validation bubble, text selection and scrollbars draw with them. `MediaFeatures.SystemColors` replaces system colours by keyword, with or without forced colors; the forced emulation palettes fill the rest. `Style.ForcedColorAdjust`, `Style.AppRegion`.
 - `Page.GetAppRegion(x, y)`: the `app-region` (`drag`, `no-drag`, `none`; `-webkit-app-region` too) of the topmost region at a viewport point, for window dragging.
+- Spell checking of editable text: set `Page.SetSpellingHost` and the page asks the host (`SpellingHost.RequestCheck`) to check one paragraph at a time (a block of a `contenteditable` host, a line of a `textarea`, the value of a text `input`) with its language and the words to look at, and takes the answer, now or later, through `Page.CompleteSpellCheck`. The `spellcheck` attribute and its inheritance decide what is checked; an edit asks again only for the paragraphs whose text changed and keeps the marks outside the changed part meanwhile; the word the caret is in while typing stays unmarked until the caret leaves it. Misspellings are drawn as the user agent's red squiggle, or as the author's `::spelling-error` `background-color` and `text-decoration-*`. `Page.Misspellings`, `MisspellingAt`, `SpellingSuggestions` and `ReplaceMisspelling` serve a context menu: the replacement goes through the editing path as an undoable `insertReplacementText` edit. `Page.InvalidateSpelling` checks everything again after a dictionary change. Without a host nothing is requested, kept or drawn.
 - `Page.DragCaret`: the caret rectangle a drag in progress shows over a text control or editing host, where the dragged text would land.
 - Changed: the first update of an external drag (`BeginExternalDrag`, or a move that enters a new element) fires `dragenter` and `dragleave` only; `dragover` follows with the next update, as Chrome does.
 - `Page.UsedUserSelect` answers the used `user-select` of an element; a drag that starts in a `contain` element stays in it and one that reaches an `all` element takes it whole.
@@ -35,6 +36,12 @@ All notable changes to this module are documented here. The format follows [Keep
 - A scroll-driven or clock-driven animation of only transform and opacity restyles its element from the numeric tracks, without parsing and mixing value text.
 - A read-only date or time input is no longer a Tab stop.
 - A click on a control inside a `label` is that control's own: the label no longer forwards it to the control it labels. Page Up and Page Down in a textarea move the caret by a page. A form reset closes an open picker and keeps custom validity messages.
+
+### Fixed
+- `zoom` scales the built-in sizes of range, select, file, date, time, datetime-local and number inputs, and the parts of a slider and a file button, as it scales the lengths an author writes (they stayed at their unzoomed size).
+- Shift+Tab in a page whose only tab stop is the focused control leaves the page instead of coming back to the same control.
+- A click in the padding of a text control lands in the line nearest to it.
+- A word replaced inside one text node of an editing host keeps the bold or italic around it.
 
 ## 1.5.0 - 2026-12-09
 

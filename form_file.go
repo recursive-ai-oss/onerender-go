@@ -222,6 +222,17 @@ func (p *Page) syncFileFace(id NodeID, c *ctl) {
 func (p *Page) fileButtonFor(id NodeID, parent *Style) *Style {
 	dis := p.Disabled(id)
 	bs := fileButtonStyle(parent, dis)
+	z, dpr := parent.effZoom(), p.opts.DevicePixelRatio
+	if z != 1 {
+		// The look is that of an unzoomed button, zoomed with the input.
+		for i := 0; i < 4; i++ {
+			bs.Padding[i], bs.Margin[i] = bs.Padding[i].zoomed(z), bs.Margin[i].zoomed(z)
+			bs.BorderWidth[i] = snapBorder(float64(bs.BorderWidth[i]*z), dpr)
+			for j := 0; j < 2; j++ {
+				bs.BorderRadius[i][j] = bs.BorderRadius[i][j].zoomed(z)
+			}
+		}
+	}
 	n := p.DOMNode(id)
 	if !n.Valid() || p.styles == nil {
 		return bs
@@ -236,7 +247,8 @@ func (p *Page) fileButtonFor(id NodeID, parent *Style) *Style {
 			decl[d] = true
 		}
 	}
-	res := ComputedFrom(cs, p.opts.DevicePixelRatio)
+	res := ComputedFrom(cs, dpr)
+	applyZoom(res, float64(zoomOf(cs.Get("zoom"))*z), dpr)
 	res.Display = DisplayInlineBlock
 	if !decl["background-color"] {
 		res.BackgroundColor = bs.BackgroundColor

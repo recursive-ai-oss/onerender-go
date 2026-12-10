@@ -688,13 +688,14 @@ func (p *Page) refreshDateControl(id NodeID, c *ctl, line float64, st *Style) {
 			yearDigits = max(4, strings.IndexByte(v, '-'))
 		}
 	}
+	zm := st.effZoom()
 	w := 0.0
 	for _, g := range dtLayout(s.kind, s.sec, s.ms) {
 		if !g.isFld {
 			w += p.measureString(st, g.lit)
 			continue
 		}
-		w += dtFieldPad
+		w += float64(dtFieldPad * zm)
 		switch g.field {
 		case fMonth:
 			if s.kind == dtMonth {
@@ -726,8 +727,10 @@ func (p *Page) refreshDateControl(id NodeID, c *ctl, line float64, st *Style) {
 	default:
 		w = math.Ceil(w)
 	}
-	s.editH = line + 2 // the editing area is two pixels taller than a line
-	s.gap, s.ind = dtGapAndIndicator(s.kind, s.editH, st.FontSize)
+	s.editH = line + float64(2*zm) // the editing area is two pixels taller than a line
+	// The sizes of the face are those of an unzoomed control, zoomed with it.
+	s.gap, s.ind = dtGapAndIndicator(s.kind, s.editH/zm, st.FontSize/zm)
+	s.gap, s.ind = float64(s.gap*zm), float64(s.ind*zm)
 	c.autoW = w + s.gap + s.ind
 	c.autoH = max(s.editH, s.ind)
 	c.center = true

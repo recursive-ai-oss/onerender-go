@@ -404,6 +404,14 @@ func (p *Page) hostInsert(host NodeID, s, inputType string, group string) bool {
 	}
 	op.run = func(c *ec, a, b dpt) (dpt, dpt) {
 		pt := a
+		if inputType == "insertReplacementText" && a.n == b.n && a.off < b.off && c.isText(a.n) && len(lines) == 1 {
+			// A word replaced inside one text node keeps the formatting around
+			// it, even when it is the whole of a bold or italic run.
+			d := c.data(a.n)
+			c.setData(a.n, d[:byteOffset(d, a.off)]+s+d[byteOffset(d, b.off):])
+			pt = dpt{a.n, a.off + utf16Len(s)}
+			return pt, pt
+		}
 		if a != b {
 			pt = c.deleteRange(a, b)
 		}

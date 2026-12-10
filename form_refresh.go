@@ -397,6 +397,7 @@ func (p *Page) refreshControl(id NodeID, c *ctl) {
 	}
 	line, m, ff := p.lineBox(st)
 	_ = m
+	zm := st.effZoom() // the built-in sizes below are as for zoom 1
 	c.autoW, c.autoH, c.w, c.h, c.center, c.innerPad = 0, 0, 0, 0, false, 0
 	switch c.kind {
 	case ckText:
@@ -429,7 +430,7 @@ func (p *Page) refreshControl(id NodeID, c *ctl) {
 			_, okMax := t.numAttr(id, "max")
 			if !hasSize && okMin && okMax {
 				size = max(len(trimHTMLSpace(attrOr(t, id, "min"))), len(trimHTMLSpace(attrOr(t, id, "max"))))
-				spin = 15
+				spin = float64(15 * zm)
 			}
 		}
 		avg, bbox := avgCharWidths(ff, st.FontSize)
@@ -453,7 +454,7 @@ func (p *Page) refreshControl(id NodeID, c *ctl) {
 		avg = roundAvg(avg)
 		c.autoW = math.Round(float64(cols) * avg)
 		if st.OverflowY == OverflowAuto || st.OverflowY == OverflowScroll {
-			c.autoW += 15 // room for a scrollbar, hidden or not (observed in browsers)
+			c.autoW += float64(15 * zm) // room for a scrollbar, hidden or not (observed in browsers)
 		}
 		c.autoH = float64(rows) * line
 	case ckColor:
@@ -486,7 +487,7 @@ func (p *Page) refreshControl(id NodeID, c *ctl) {
 			c.w, c.h = 0, 0
 		}
 	case ckRange:
-		c.autoW = 129
+		c.autoW = float64(129 * st.effZoom())
 		if !c.dirty {
 			v, ok := t.Attr(id, "value")
 			c.value = sanitizeRange(t, id, v, ok)
@@ -537,7 +538,7 @@ func (p *Page) refreshControl(id NodeID, c *ctl) {
 			maxw = 0
 		}
 		bare := p.appearanceNone(id)
-		c.autoW = math.Ceil(maxw) + 20
+		c.autoW = math.Ceil(maxw) + float64(20*zm)
 		if bare {
 			c.autoW = math.Ceil(maxw) // no arrow to make room for
 		}
@@ -552,8 +553,8 @@ func (p *Page) refreshControl(id NodeID, c *ctl) {
 		// below it whatever padding the author gives the select (observed in
 		// browsers).
 		if !bare {
-			c.autoH += 2
-			c.innerPad = 2
+			c.autoH += float64(2 * zm)
+			c.innerPad = float64(2 * zm)
 		}
 		c.center = true
 	case ckSelectList:
@@ -581,7 +582,7 @@ func (p *Page) refreshControl(id NodeID, c *ctl) {
 					maxw = math.Max(maxw, p.measureString(st, p.optionLabel(o)))
 				}
 			}
-			c.autoW = math.Max(math.Ceil(maxw)+20, math.Round(20+55.0/12*st.FontSize))
+			c.autoW = math.Max(math.Ceil(maxw)+float64(20*zm), math.Round(float64(20*zm)+55.0/12*st.FontSize))
 		}
 	case ckOptgroup:
 		p.setOptgroupLabel(id, c)
