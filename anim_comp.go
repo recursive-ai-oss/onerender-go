@@ -143,6 +143,9 @@ type cTrack struct {
 // when the effect gives none (CSS Animations 1 section 3, fill modes).
 func (t *cTrack) eval(now float64) (cfList, bool) {
 	e := t.eff
+	if e.tl != nil && !e.tl.active {
+		return cfList{}, false
+	}
 	phase, _, p, applies := e.progressAt(e.localTime(now))
 	if e.trans {
 		iv := &t.ivls[0]

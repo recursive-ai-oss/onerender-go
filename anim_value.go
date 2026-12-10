@@ -93,7 +93,7 @@ var discreteProps = []string{
 	"text-align", "white-space", "list-style-type", "flex-direction", "flex-wrap", "font-style", "text-decoration-line",
 	"text-transform", "user-select", "direction", "background-image", "background-repeat", "align-items", "align-self",
 	"justify-content", "align-content", "border-top-style", "border-right-style", "border-bottom-style", "border-left-style",
-	"outline-style", "overflow-wrap", "word-break", "table-layout", "mix-blend-mode", "isolation", "font-family",
+	"outline-style", "overflow-wrap", "word-break", "table-layout", "mix-blend-mode", "isolation", "font-family", "content-visibility", "overlay",
 }
 
 // animCtx carries what turning specified text into computed text needs.

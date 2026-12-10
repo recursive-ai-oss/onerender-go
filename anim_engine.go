@@ -29,6 +29,13 @@ type animEngine struct {
 	all        []string          // animatable property names, sorted
 	allDisc    []string
 	busy       int // effects that are still running, at the last tick
+	// tlAny is set once an animation has a scroll or view timeline; tlGen and
+	// tlLayouts are the scroll generation and layout count the timelines were
+	// last read at, and tlDirty asks for a read anyway.
+	tlAny     bool
+	tlGen     uint64
+	tlLayouts int
+	tlDirty   bool
 	// What the last Paint saw, for PatchAnimations.
 	painted      bool
 	paintLayouts int
@@ -257,7 +264,17 @@ func (e *animEngine) restyle(an *animNode, id NodeID, n onehtml.Node, cs *onehtm
 	}
 	// The before-change value of a property: its previous computed value with
 	// the effects that were running applied.
+	// An element with no before-change style (new, or not rendered before)
+	// starts from its starting style (CSS Transitions 2 section 3.3).
+	var startCS *onehtml.ComputedStyle
+	wasHidden := prevCS != nil && prevBase != nil && prevBase.Display == DisplayNone
+	if prevCS == nil || wasHidden {
+		startCS = e.startingFor(an, id, n)
+	}
 	beforeOf := func(prop string) (string, bool) {
+		if startCS != nil && !(wasHidden && prop == "display") {
+			return e.baseText(id, prop, startCS, base, ctx), true
+		}
 		if prevCS == nil || prevBase == nil {
 			return "", false
 		}
@@ -288,17 +305,33 @@ func (e *animEngine) restyle(an *animNode, id NodeID, n onehtml.Node, cs *onehtm
 			e.cancel(an, a, now)
 		}
 		an.anims = nil
-		var keep []*effect
+		e.reconcileTransitions(an, id, cs, base, ctx, now, beforeOf)
+		shown := false
 		for _, t := range an.trans {
-			if t.name == "display" {
-				keep = append(keep, t)
-			} else {
-				e.cancel(an, t, now)
+			if t.name == "display" && !t.removed {
+				shown = true
 			}
 		}
-		an.trans = keep
-		e.reconcileTransitions(an, id, cs, base, ctx, now, beforeOf)
+		if shown {
+			// While a display transition keeps the box, the element's other
+			// properties transition with it, so a box fades out before it
+			// goes (CSS Transitions 2 section 4).
+			an.hidden = false
+			e.reconcileTransitions(an, id, cs, base, ctx, now, beforeOf)
+		} else {
+			var keep []*effect
+			for _, t := range an.trans {
+				if t.name == "display" {
+					keep = append(keep, t)
+				} else {
+					e.cancel(an, t, now)
+				}
+			}
+			an.trans = keep
+		}
+		an.comp = nil
 		an.stale = true
+		an.listStale = true
 		return
 	}
 	e.reconcileAnims(an, id, n, cs, base, ctx, now)
@@ -396,6 +429,7 @@ func (e *animEngine) reconcileAnims(an *animNode, id NodeID, n onehtml.Node, cs 
 			x.ease = en
 		}
 		e.buildFrames(x, rk, id, cs, base, ctx)
+		e.bindTimeline(x, cs, i, ctx)
 		desired = append(desired, x)
 	}
 	used := make([]bool, len(an.anims))
@@ -420,6 +454,10 @@ func (e *animEngine) reconcileAnims(an *animNode, id NodeID, n onehtml.Node, cs 
 		old := an.anims[j]
 		old.delay, old.dur, old.iters, old.dir, old.fill = d.delay, d.dur, d.iters, d.dir, d.fill
 		old.ease, old.props, old.frames, old.ctx = d.ease, d.props, d.frames, d.ctx
+		if d.tl != nil && old.tl != nil {
+			d.tl.t, d.tl.active, d.tl.closed = old.tl.t, old.tl.active, old.tl.closed
+		}
+		old.tl = d.tl
 		switch {
 		case d.paused && !old.paused:
 			old.pausedAt, old.paused = now-old.start, true
@@ -688,7 +726,7 @@ func (e *animEngine) tick(now float64) {
 			if a.phase != phaseAfter && a.phase != phaseBefore || a.phase != was {
 				active = true
 			}
-			if (a.phase != phaseAfter) && !a.paused {
+			if (a.phase != phaseAfter) && !a.paused && a.tl == nil {
 				busy++
 			}
 		}
@@ -1089,4 +1127,20 @@ var currentColorProps = map[string]bool{
 	"border-top-color": true, "border-right-color": true, "border-bottom-color": true, "border-left-color": true,
 	"outline-color": true, "text-decoration-color": true, "column-rule-color": true, "text-emphasis-color": true,
 	"-webkit-text-stroke-color": true, "-webkit-text-fill-color": true,
+}
+
+// startingFor is the starting style of the element or generated box, or nil
+// when the page's style sheets have no @starting-style rule.
+func (e *animEngine) startingFor(an *animNode, id NodeID, n onehtml.Node) *onehtml.ComputedStyle {
+	if an.pseudo == "" {
+		return e.p.startingStyleOf(n)
+	}
+	st, doc, ok := e.p.startingStyles()
+	if !ok {
+		return nil
+	}
+	if sn := doc.NodeAt(n.Index()); sn.Valid() {
+		return st.PseudoStyle(sn, an.pseudo)
+	}
+	return nil
 }

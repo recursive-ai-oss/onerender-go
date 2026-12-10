@@ -59,6 +59,10 @@ type effect struct {
 	ease       Easing // a transition's easing
 	ctx        animCtx
 
+	// tl is set for an animation on a scroll or view timeline: its time then
+	// comes from a scroll position, not the clock (anim_timeline.go).
+	tl *tlBinding
+
 	phase   int8
 	iter    int64
 	ended   bool
@@ -66,6 +70,9 @@ type effect struct {
 }
 
 func (e *effect) localTime(now float64) float64 {
+	if e.tl != nil {
+		return e.tl.t
+	}
 	if e.paused {
 		return e.pausedAt
 	}
@@ -88,6 +95,10 @@ func (e *effect) phaseAt(t float64) int8 {
 	switch {
 	case t < e.delay:
 		return phaseBefore
+	case e.tl != nil && e.tl.closed && t == e.delay+ad && ad > 0:
+		// A timeline's last position is part of the active interval, so an
+		// animation that ends with the timeline shows its last frame there.
+		return phaseActive
 	case t >= e.delay+ad:
 		return phaseAfter
 	}
@@ -120,7 +131,7 @@ func (e *effect) progressAt(t float64) (phase int8, iter int64, p float64, appli
 		overall = 0
 	}
 	switch {
-	case phase == phaseAfter && overall == math.Floor(overall) && overall > 0:
+	case (phase == phaseAfter || e.tl != nil && overall == e.iters) && overall == math.Floor(overall) && overall > 0:
 		iter, p = int64(overall)-1, 1
 	default:
 		fl := math.Floor(overall)
@@ -143,6 +154,9 @@ func (e *effect) progressAt(t float64) (phase int8, iter int64, p float64, appli
 
 // valueAt returns the value of the effect's property prop at host time now.
 func (e *effect) valueAt(prop string, now float64, c animCtx) (string, bool) {
+	if e.tl != nil && !e.tl.active {
+		return "", false
+	}
 	t := e.localTime(now)
 	phase, _, p, applies := e.progressAt(t)
 	if e.trans {
@@ -215,6 +229,21 @@ func mixOrFlip(prop, a, b string, x float64, c animCtx) (string, bool) {
 			return a, true
 		}
 	}
+	if prop == "content-visibility" {
+		// The value visible holds for the whole interval when either end is
+		// visible (CSS Containment 2 section 4.2).
+		if a == "visible" || b == "visible" {
+			return "visible", true
+		}
+	}
+	if prop == "overlay" {
+		// auto holds for the whole interval, so an element leaves the top
+		// layer only when it has finished animating out (CSS Positioned
+		// Layout 4 section 4.2).
+		if a == "auto" || b == "auto" {
+			return "auto", true
+		}
+	}
 	if x < 0.5 {
 		return a, true
 	}
@@ -280,6 +309,9 @@ func (e *effect) emit(out *[]animEvent, node NodeID, suffix string, elapsed, now
 // (CSS Animations 1 section 4.2, CSS Transitions 1 section 5, by the phase
 // changes of Web Animations 1 section 4.4).
 func (e *effect) step(now float64, node NodeID, out *[]animEvent) {
+	if e.tl != nil && !e.tl.active {
+		return
+	}
 	t := e.localTime(now)
 	phase := e.phaseAt(t)
 	_, iter, _, _ := e.progressAt(t)

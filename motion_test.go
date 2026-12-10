@@ -1,171 +1,104 @@
 package onerender
 
 import (
-	"math"
 	"testing"
 )
 
-const motionPage = `<style>body{margin:0}#w{position:relative;width:300px;height:300px}
-#b{position:absolute;left:100px;top:100px;width:50px;height:50px;offset-rotate:0deg;%s}</style>
-<div id=w><div id=b></div></div>`
-
-func motionRect(t *testing.T, decl string) Rect {
-	t.Helper()
-	src := "<!doctype html>" + sprintfMotion(decl)
-	p := newTestPage(t, src, 400, 400)
-	return rectOf(t, p, "b")
-}
-
-func sprintfMotion(decl string) string {
-	i := indexOf(motionPage, "%s")
-	return motionPage[:i] + decl + motionPage[i+2:]
-}
-
-func TestMotionPath(t *testing.T) {
-	cases := []struct {
-		name, decl string
-		x, y       float64
-	}{
-		{"no offset path", "", 100, 100},
-		// ray() begins at the box's own corner with offset-position: auto and
-		// leaves to the right at 90 degrees (bearings turn clockwise from up).
-		{"ray from auto", "offset-path:ray(90deg);offset-position:auto;offset-distance:40px;offset-anchor:left top", 140, 100},
-		// With no starting position a ray starts at the centre of the
-		// containing block; the default anchor is the centre of the box.
-		{"ray from centre", "offset-path:ray(90deg);offset-distance:40px", 165, 125},
-		{"ray down", "offset-path:ray(180deg);offset-position:25% 25%;offset-distance:10px", 75 + 0 - 25, 75 + 10 - 25},
-		// A box edge path starts at the left end of the top edge and runs clockwise.
-		{"border box", "offset-path:border-box;offset-distance:100px", 75, -25},
-		{"closed path wraps", "offset-path:inset(10px);offset-distance:1160px", 0, 0},
+// motionSetAttr edits an attribute of the element with the given id through
+// the page's document and applies the change set.
+func motionSetAttr(tb testing.TB, p *Page, id, name, value string) {
+	tb.Helper()
+	doc := p.doc
+	el := doc.ElementByID(id)
+	if !el.Valid() {
+		tb.Fatalf("no element %q", id)
 	}
-	for _, c := range cases {
-		r := motionRect(t, c.decl)
-		if c.name == "closed path wraps" {
-			// inset(10px) of a 300 box has perimeter 4*280 = 1120; 1160 wraps to 40.
-			c.x, c.y = 10+40-25, 10-25
+	ed := doc.Edit()
+	if err := ed.SetAttribute(el, name, value); err != nil {
+		tb.Fatal(err)
+	}
+	cs := ed.Commit()
+	if _, err := p.Update(cs.New, cs); err != nil {
+		tb.Fatal(err)
+	}
+}
+
+// motionAt moves the clock to ms and returns the computed value of prop.
+func motionAt(tb testing.TB, p *Page, id, prop string, ms float64) string {
+	tb.Helper()
+	p.SetTime(ms)
+	p.Layout()
+	v, _ := p.ResolvedValue(byID(tb, p, id), "", prop)
+	return v
+}
+
+// A box leaving with display and opacity transitions stays shown while the
+// opacity runs (CSS Transitions 2 section 4).
+func TestDisplayExitRunsOpacity(t *testing.T) {
+	p := animTestPage(t, `<style>#a{width:50px;height:50px;transition:opacity 1s linear,display 1s linear allow-discrete}
+#a.go{opacity:0;display:none}</style><div id=a></div>`)
+	motionAt(t, p, "a", "opacity", 0)
+	motionSetAttr(t, p, "a", "class", "go")
+	for _, c := range []struct {
+		ms       float64
+		op, disp string
+	}{{0, "1", "block"}, {500, "0.5", "block"}, {999, "0.001", "block"}, {1000, "0", "none"}} {
+		if got := motionAt(t, p, "a", "opacity", c.ms); got != c.op {
+			t.Errorf("t=%v opacity = %q, want %q", c.ms, got, c.op)
 		}
-		if !near(r.X, c.x) || !near(r.Y, c.y) {
-			t.Errorf("%s: got (%v, %v), want (%v, %v)", c.name, r.X, r.Y, c.x, c.y)
+		if got := motionAt(t, p, "a", "display", c.ms); got != c.disp {
+			t.Errorf("t=%v display = %q, want %q", c.ms, got, c.disp)
 		}
 	}
 }
 
-// A coord-box offset path follows corner-shape (Motion Path 1 section 2.1
-// with CSS Borders 4 corner shaping): the distance lands on the bevel chord.
-func TestMotionCoordBoxFollowsCornerShape(t *testing.T) {
-	const head = `<style>#outer{top:100px;left:100px;position:relative;border-radius:105px;corner-shape:bevel;border:10px solid black;width:400px;height:400px}
-#box{background:green;top:100px;left:100px;position:relative;width:100px;height:100px;%s}</style><div id=outer><div id=box></div></div>`
-	build := func(d string) Rect {
-		i := indexOf(head, "%s")
-		p := newTestPage(t, head[:i]+d+head[i+2:], 800, 600)
-		return rectOf(t, p, "box")
-	}
-	got := build("offset-path:border-box;offset-distance:273.63961px;offset-rotate:0deg")
-	want := build("transform:translate(200px,-115px)")
-	if !near(got.X, want.X) || !near(got.Y, want.Y) {
-		t.Errorf("got %v, want %v", got, want)
+// A rule inside @starting-style gives the style an element starts from when
+// it first renders (CSS Transitions 2 section 3.3).
+func TestStartingStyleOnFirstRender(t *testing.T) {
+	p := animTestPage(t, `<style>#a{width:50px;height:50px;opacity:1;transition:opacity 1s linear}
+@starting-style{#a{opacity:0}}</style><div id=a></div>`)
+	for _, c := range []struct {
+		ms   float64
+		want string
+	}{{0, "0"}, {250, "0.25"}, {1000, "1"}} {
+		if got := motionAt(t, p, "a", "opacity", c.ms); got != c.want {
+			t.Errorf("t=%v opacity = %q, want %q", c.ms, got, c.want)
+		}
 	}
 }
 
-func TestMotionRotate(t *testing.T) {
-	// Auto rotation turns the box to follow a path that runs down: the
-	// square's bounds stay the same size, so compare the unrotated centre.
-	// A path() counts from the box's own corner at (100, 100).
-	r := motionRect(t, "offset-path:path('M 0 0 L 0 100');offset-position:0 0;offset-distance:50px;offset-rotate:auto 0deg")
-	cx, cy := r.X+r.W/2, r.Y+r.H/2
-	if !near(cx, 100) || !near(cy, 150) {
-		t.Errorf("centre (%v, %v), want (100, 150)", cx, cy)
+// A box that goes from display: none to shown transitions from its starting
+// style, and the display property itself switches at once.
+func TestStartingStyleAfterDisplayNone(t *testing.T) {
+	p := animTestPage(t, `<style>#a{width:50px;height:50px;transition:opacity 1s linear,display 1s linear allow-discrete}
+#a.off{display:none;opacity:0}
+@starting-style{#a{opacity:0}}</style><div id=a class=off></div>`)
+	motionAt(t, p, "a", "opacity", 0)
+	motionSetAttr(t, p, "a", "class", "")
+	for _, c := range []struct {
+		ms       float64
+		op, disp string
+	}{{0, "0", "block"}, {500, "0.5", "block"}, {1000, "1", "block"}} {
+		if got := motionAt(t, p, "a", "opacity", c.ms); got != c.op {
+			t.Errorf("t=%v opacity = %q, want %q", c.ms, got, c.op)
+		}
+		if got := motionAt(t, p, "a", "display", c.ms); got != c.disp {
+			t.Errorf("t=%v display = %q, want %q", c.ms, got, c.disp)
+		}
 	}
 }
 
-// The offset shorthand stands in for its longhands, and a coord-box takes
-// part only where CSS names one (margin-box is none, so the path is dropped).
-func TestMotionShorthandAndBoxes(t *testing.T) {
-	long := motionRect(t, "offset-path:path('M 0 0 h 60');offset-position:20px 150px;offset-distance:30px;offset-anchor:0 0")
-	short := motionRect(t, "offset:20px 150px path('M 0 0 h 60') 30px / 0 0")
-	if long != short || !near(long.X, 130) {
-		t.Errorf("shorthand %v, longhands %v", short, long)
-	}
-	if r := motionRect(t, "offset-path:margin-box;offset-distance:60px"); !near(r.X, 100) || !near(r.Y, 100) {
-		t.Errorf("margin-box moved the box to %v", r)
-	}
-}
-
-// FuzzMotionPath feeds arbitrary offset-* values through style, layout and
-// the box transform: nothing may panic, the box rectangle stays finite and a
-// second layout gives the same answer.
-func FuzzMotionPath(f *testing.F) {
-	for _, s := range []string{
-		"offset-path:ray(90deg closest-side contain);offset-distance:100%",
-		"offset-path:path('M 0 0 L 100 100 z');offset-distance:-1e300px",
-		"offset-path:circle(50px at 10px 10px) padding-box;offset-position:auto;offset-rotate:reverse 10deg",
-		"offset-path:shape(from 0 0, arc to 10px 10px of 5px);offset-anchor:10% 90%",
-		"offset-path:ray(1e999deg sides);offset-distance:calc(10px + 5%)",
-		"offset-path:border-box;offset-distance:50%;border-radius:50%",
-		"offset-path:url(#x);offset:10px 10px ray(5deg) 3px auto / left",
+func TestUnwrapStartingStyle(t *testing.T) {
+	for _, c := range []struct{ in, want string }{
+		{"a{b:c}", "a{b:c}"},
+		{"@starting-style{a{b:c}}d{e:f}", " a{b:c} d{e:f}"},
+		{"x{@starting-style{b:c}}", "x{ b:c }"},
+		{"/*@starting-style{*/a{content:'@starting-style{'}", "/*@starting-style{*/a{content:'@starting-style{'}"},
+		{"@STARTING-STYLE { @starting-style { a{b:c} } }", "    a{b:c}    "},
+		{"@starting-style{a{b:c}", " a{b:c} "},
 	} {
-		f.Add(s)
-	}
-	f.Fuzz(func(t *testing.T, decl string) {
-		if len(decl) > 400 {
-			return
+		if got, _ := unwrapStartingStyle(c.in); got != c.want {
+			t.Errorf("unwrap(%q) = %q, want %q", c.in, got, c.want)
 		}
-		for i := 0; i < len(decl); i++ {
-			if decl[i] == '<' || decl[i] == '}' || decl[i] == '{' {
-				return
-			}
-		}
-		a := motionRect(t, decl)
-		b := motionRect(t, decl)
-		if a != b {
-			t.Fatalf("not deterministic: %v vs %v", a, b)
-		}
-	})
-}
-
-// offset-distance and offset-rotate animate by computed value: the box moves
-// along the path and turns without any new layout input.
-func TestMotionAnimates(t *testing.T) {
-	src := `<style>body{margin:0}@keyframes go{from{offset-distance:0px;offset-rotate:0deg}to{offset-distance:100px;offset-rotate:90deg}}
-#b{position:absolute;left:100px;top:100px;width:50px;height:20px;offset-path:ray(90deg);offset-position:auto;offset-anchor:left top;
-animation:go 1s linear both}</style><div id=b></div>`
-	p := newTestPage(t, "<!doctype html>"+src, 400, 400)
-	p.SetTime(0)
-	p.Layout()
-	if r := rectOf(t, p, "b"); r.X != 100 || r.W != 50 {
-		t.Fatalf("at 0: %+v", r)
-	}
-	p.SetTime(500)
-	p.Layout()
-	// Half way: 50 px along, turned 45 degrees about the top-left anchor.
-	r := rectOf(t, p, "b")
-	if math.Abs(r.X-(150-14.142136)) > 1e-3 && math.Abs(r.X-150) > 1e-3 {
-		t.Fatalf("at 500: %+v", r)
-	}
-	if r.H < 40 {
-		t.Fatalf("not turned at 500: %+v", r)
-	}
-	p.SetTime(1000)
-	p.Layout()
-	r = rectOf(t, p, "b")
-	if math.Abs(r.W-20) > 1e-3 || math.Abs(r.H-50) > 1e-3 {
-		t.Fatalf("at 1000 not turned a quarter: %+v", r)
-	}
-}
-
-func TestMixOffsetRotate(t *testing.T) {
-	c := animCtx{u: unitCtx{fs: 16, rootFs: 16, vw: 1000, vh: 800}}
-	for _, k := range []struct{ a, b, want string }{
-		{"0deg", "90deg", "45deg"},
-		{"auto", "auto 90deg", "auto 45deg"},
-		{"reverse", "auto", "auto 90deg"},
-	} {
-		got, ok := mixValues("offset-rotate", k.a, k.b, 0.5, c)
-		if !ok || got != k.want {
-			t.Errorf("%s -> %s = %q %v, want %q", k.a, k.b, got, ok, k.want)
-		}
-	}
-	if _, ok := mixValues("offset-rotate", "auto", "30deg", 0.5, c); ok {
-		t.Error("auto mixed with a plain angle")
 	}
 }

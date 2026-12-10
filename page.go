@@ -236,8 +236,9 @@ type Page struct {
 	baseDoc     *onehtml.Document
 	baseSet     bool
 	baseURL     string
-	anim        *animEngine // transitions and animations; nil until the page has any
-	layouts     int         // how many times Layout did work
+	anim        *animEngine    // transitions and animations; nil until the page has any
+	starting    *startingState // the cascade of starting styles, built when an element needs one
+	layouts     int            // how many times Layout did work
 	docW        float64
 	docH        float64
 }
@@ -349,11 +350,17 @@ func (p *Page) layout(ctx context.Context) error {
 	if p.inLayout {
 		return nil
 	}
+	defer p.animScrollEvents()
 	p.inLayout = true
 	defer func() { p.inLayout = false }()
 	for pass := 0; ; pass++ {
 		if err := p.layoutPass(ctx); err != nil {
 			return err
+		}
+		// Scroll-driven animations read the layout and the scroll positions
+		// it leaves; when they move, the page is styled and laid out again.
+		if pass < maxContainerPasses && p.settleTimelines() {
+			continue
 		}
 		if pass >= maxContainerPasses || !p.settleContainers() {
 			return nil
