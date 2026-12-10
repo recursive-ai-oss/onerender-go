@@ -170,8 +170,17 @@ func (p *Page) clickDefault(target NodeID, fromPointer bool) {
 			return
 		}
 	}
+	// A click on a control inside a label is that control's own click: the
+	// label forwards only clicks on its other content (HTML Standard section
+	// 4.10.4, a label's activation behaviour ignores interactive content).
+	if c != nil {
+		return
+	}
 	// a label forwards the click to its control
 	for a := target; a != NoNode && t.valid(a); a = t.nodes[a].parent {
+		if t.nodes[a].tag == "a" && attrHas(t, a, "href") || isFrameTag(t.nodes[a].tag) {
+			return
+		}
 		if t.nodes[a].tag == "label" {
 			if lc := p.labelControl(a); lc != NoNode && lc != ctl && !isAncestorOrSelf(t, lc, target) {
 				if p.Focusable(lc) {
@@ -1239,4 +1248,10 @@ func validURL(v string) bool {
 		}
 	}
 	return !strings.ContainsAny(v, " ")
+}
+
+// attrHas reports whether an element has an attribute, whatever its value.
+func attrHas(t *Tree, id NodeID, name string) bool {
+	_, ok := t.Attr(id, name)
+	return ok
 }

@@ -235,7 +235,7 @@ func (p *Page) textKey(id NodeID, c *ctl, key string, mods Modifiers) bool {
 		return true
 	case key == "PageUp" || key == "PageDown":
 		if multi {
-			c.moveCaret(map[bool]int{true: n, false: 0}[key == "PageDown"], shift)
+			c.moveCaret(p.pageMove(id, c, key == "PageDown"), shift)
 		} else {
 			c.moveCaret(map[bool]int{true: n, false: 0}[key == "PageDown"], shift)
 		}
@@ -521,6 +521,49 @@ func (p *Page) verticalMove(id NodeID, c *ctl, down bool) int {
 			return n
 		}
 		return 0
+	}
+	return best
+}
+
+// pageMove returns the offset a page up or page down takes the caret of a
+// textarea to: the caret's line moved by the visible height less one line,
+// at the nearest column. Past the first or last line it is the start or the
+// end of the text.
+func (p *Page) pageMove(id NodeID, c *ctl, down bool) int {
+	pos := p.caretAt(id, c, c.selF)
+	n := utf16Len(c.value)
+	r, ok := p.BoundingClientRect(id)
+	if !pos.ok || !ok {
+		if down {
+			return n
+		}
+		return 0
+	}
+	page := math.Max(r.H-pos.h, pos.h)
+	targetY := pos.y - page
+	if down {
+		targetY = pos.y + page
+	}
+	best, bestD, bestDX := -1, math.Inf(1), math.Inf(1)
+	lastY, firstY := math.Inf(-1), math.Inf(1)
+	for o := 0; o <= n; o++ {
+		q := p.caretAt(id, c, o)
+		if !q.ok {
+			continue
+		}
+		lastY, firstY = math.Max(lastY, q.y), math.Min(firstY, q.y)
+		dy, dx := math.Abs(q.y-targetY), math.Abs(q.x-pos.x)
+		if dy < bestD-0.01 || math.Abs(dy-bestD) <= 0.01 && dx < bestDX {
+			best, bestD, bestDX = o, dy, dx
+		}
+	}
+	switch {
+	case down && targetY > lastY+pos.h/2:
+		return n
+	case !down && targetY < firstY-pos.h/2:
+		return 0
+	case best < 0:
+		return c.selF
 	}
 	return best
 }
