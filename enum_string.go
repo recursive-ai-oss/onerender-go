@@ -631,6 +631,17 @@ func (v SkipInk) String() string {
 	return "SkipInk(" + strconv.FormatInt(int64(v), 10) + ")"
 }
 
+var skipSpacesNames = [...]string{"start-end", "none", "start", "end", "all"}
+
+// String returns the keyword the value stands for, as CSS or the DOM spells it,
+// or SkipSpaces(n) for a value outside the enumeration.
+func (v SkipSpaces) String() string {
+	if int64(v) >= 0 && int64(v) < int64(len(skipSpacesNames)) {
+		return skipSpacesNames[v]
+	}
+	return "SkipSpaces(" + strconv.FormatInt(int64(v), 10) + ")"
+}
+
 var textAlignNames = [...]string{"left", "right", "center", "justify", "auto", "match-parent", "start", "end", "justify-all"}
 
 // String returns the keyword the value stands for, as CSS or the DOM spells it,

@@ -245,7 +245,31 @@ type DecorationSpec struct {
 	InsetStart, InsetEnd       float64
 	InsetStartPct, InsetEndPct float64
 	InsetAuto                  bool
+	// SkipSpaces is text-decoration-skip-spaces (CSS Text Decoration 4
+	// section 3.5): which spaces the line leaves bare. The zero value is the
+	// initial one, start end.
+	SkipSpaces SkipSpaces
 }
+
+// SkipSpaces is the computed text-decoration-skip-spaces (CSS Text Decoration
+// 4 section 3.5). The zero value is the initial one, start end.
+type SkipSpaces uint8
+
+// The text-decoration-skip-spaces values.
+const (
+	// SkipSpacesStartEnd leaves the spaces at the start and at the end of the
+	// decorating box's line bare.
+	SkipSpacesStartEnd SkipSpaces = iota
+	// SkipSpacesNone decorates every space.
+	SkipSpacesNone
+	// SkipSpacesStart leaves only the spaces at the start bare.
+	SkipSpacesStart
+	// SkipSpacesEnd leaves only the spaces at the end bare.
+	SkipSpacesEnd
+	// SkipSpacesAll leaves every space bare, and the letter-spacing after
+	// the last letter of the line.
+	SkipSpacesAll
+)
 
 // SkipInk is the computed text-decoration-skip-ink (CSS Text Decoration 4
 // section 3.4). The zero value is auto.
@@ -1960,6 +1984,7 @@ func parsePaintStyle(st *Style, get func(string) string, getPx func(string) stri
 			d.UnderSide = 2
 		}
 		d.SkipInk = parseSkipInk(get("text-decoration-skip-ink"))
+		d.SkipSpaces = parseSkipSpaces(get("text-decoration-skip-spaces"))
 		parseDecoInset(d, getPx("text-decoration-inset"))
 	}
 	ps.Filter = parseFilterList(getPx("filter"), cur)
@@ -2145,6 +2170,41 @@ func parseClipProperty(v string) *ClipShape {
 		return &ClipShape{Kind: ClipShapePolygon, Box: AreaBorder, Pts: []Length{{}, {}, {}, {}, {}, {}, {}, {}}}
 	}
 	return &ClipShape{Kind: ClipShapePolygon, Box: AreaBorder, Pts: []Length{left, top, right, top, right, bottom, left, bottom}}
+}
+
+// parseSkipSpaces reads text-decoration-skip-spaces; a value it cannot read is
+// the initial start end.
+func parseSkipSpaces(v string) SkipSpaces {
+	start, end := false, false
+	n := 0
+	for _, w := range fieldsTop(trimSpace(v)) {
+		n++
+		switch asciiLower(w) {
+		case "none":
+			if n == 1 {
+				return SkipSpacesNone
+			}
+			return SkipSpacesStartEnd
+		case "all":
+			if n == 1 {
+				return SkipSpacesAll
+			}
+			return SkipSpacesStartEnd
+		case "start":
+			start = true
+		case "end":
+			end = true
+		default:
+			return SkipSpacesStartEnd
+		}
+	}
+	switch {
+	case start && !end:
+		return SkipSpacesStart
+	case end && !start:
+		return SkipSpacesEnd
+	}
+	return SkipSpacesStartEnd
 }
 
 // parseSkipInk reads text-decoration-skip-ink; anything else is auto.
