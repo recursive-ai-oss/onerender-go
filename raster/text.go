@@ -55,7 +55,7 @@ func (r *renderer) drawRun(i int, it *onerender.Item) {
 	}
 	s := rd.Size / upem
 	c := toNRGBA(rd.Color)
-	bm := r.bitmapsOf(rd.Face)
+	fc := r.colorOf(rd.Face)
 	var b oneimage.PathBuilder
 	any := false
 	slant := rd.SynthSlant
@@ -66,15 +66,15 @@ func (r *renderer) drawRun(i int, it *onerender.Item) {
 		}
 		px, py := rd.Origin[0]+xs[gi], rd.Origin[1]+ys[gi]
 		px = r.quarterPixel(px)
-		if bm != nil {
-			if bg := bm.glyph(r, g); bg != nil {
-				r.drawBitmapGlyph(bg, px, py, rd.Size, rd.SynthSlant)
+		if rd.Blur == 0 && fc.any {
+			if r.drawColorPaint(rd, g, px, py) {
 				continue
 			}
-		}
-		if rd.Blur == 0 && rd.Face != nil {
 			if layers := rd.Face.ColorLayers(g); layers != nil {
 				r.drawColorGlyph(rd, layers, px, py, s, it.Rect)
+				continue
+			}
+			if r.drawColorRaster(rd, g, px, py, fc) {
 				continue
 			}
 		}

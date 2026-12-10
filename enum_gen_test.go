@@ -33,6 +33,7 @@ var enumPrefix = map[string]string{
 	"FilterKind":           "Filter",
 	"FlexDirection":        "Flex",
 	"FontCaps":             "Caps",
+	"FontEmoji":            "Emoji",
 	"FontSizeAdjustMetric": "FontSizeAdjust",
 	"FragmentKind":         "Frag",
 	"FragmentationKind":    "Fragment",

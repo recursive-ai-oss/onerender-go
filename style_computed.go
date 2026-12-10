@@ -168,6 +168,10 @@ func parseComputedWith(st *Style, cs *onehtml.ComputedStyle, get func(string) st
 	st.FontOpticalNone = get("font-optical-sizing") == "none"
 	st.FontSizeAdjust = parseSizeAdjust(get("font-size-adjust"))
 	st.FontCaps = parseFontCaps(vget("font-variant-caps"))
+	st.FontEmoji = parseFontEmoji(get("font-variant-emoji"))
+	if st.FontEmoji == EmojiNormal {
+		st.FontEmoji = emojiInVariant(get("font-variant"))
+	}
 	st.FontAlternates = alternatesValue(get)
 	st.FontLangOverride = parseLangOverride(get("font-language-override"))
 	if fp := trimSpace(get("font-palette")); fp != "normal" && fp != "" {
