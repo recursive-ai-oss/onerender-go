@@ -686,6 +686,8 @@ func (p *Page) pseudoNodeOf(id NodeID, pseudo string) NodeID {
 		return p.tree.PseudoNode(id, PseudoScrollMarkerGroup)
 	case "scroll-marker":
 		return p.tree.PseudoNode(id, PseudoScrollMarker)
+	case "backdrop":
+		return p.tree.PseudoNode(id, PseudoBackdrop)
 	}
 	return NoNode
 }

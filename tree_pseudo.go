@@ -29,6 +29,10 @@ const (
 	PseudoScrollButtonInlineStart
 	PseudoScrollButtonInlineEnd
 	PseudoScrollButtonBlockEnd
+	// PseudoBackdrop is ::backdrop of an element in the top layer, a fixed
+	// box that fills the viewport and paints just under the element (CSS
+	// Positioned Layout 4 section 3.1).
+	PseudoBackdrop
 )
 
 // isScrollButton reports whether p is one of the ::scroll-button() kinds.
@@ -37,7 +41,7 @@ func (p Pseudo) isScrollButton() bool {
 }
 
 var pseudoTags = [...]string{"", "::before", "::after", "::marker", "::scroll-marker-group", "::scroll-marker",
-	"::scroll-button(block-start)", "::scroll-button(inline-start)", "::scroll-button(inline-end)", "::scroll-button(block-end)"}
+	"::scroll-button(block-start)", "::scroll-button(inline-start)", "::scroll-button(inline-end)", "::scroll-button(block-end)", "::backdrop"}
 
 // SetPseudo gives an element a generated pseudo-element with the given
 // style, or removes it when style is nil. The pseudo-element's boxes come
@@ -80,7 +84,7 @@ func (t *Tree) SetPseudo(owner NodeID, which Pseudo, style *Style) {
 	*t.pseudoSlot(owner, which) = id
 	switch which {
 	case PseudoScrollMarkerGroup, PseudoScrollMarker,
-		PseudoScrollButtonBlockStart, PseudoScrollButtonInlineStart, PseudoScrollButtonInlineEnd, PseudoScrollButtonBlockEnd:
+		PseudoScrollButtonBlockStart, PseudoScrollButtonInlineStart, PseudoScrollButtonInlineEnd, PseudoScrollButtonBlockEnd, PseudoBackdrop:
 		// Placed by the page, which knows the container and its parent.
 	case PseudoMarker:
 		t.InsertBefore(owner, id, t.nodes[owner].first)
@@ -106,6 +110,8 @@ func (t *Tree) pseudoSlot(owner NodeID, which Pseudo) *NodeID {
 		return &n.psg
 	case PseudoScrollMarker:
 		return &n.psm
+	case PseudoBackdrop:
+		return &n.pbd
 	case PseudoScrollButtonBlockStart, PseudoScrollButtonInlineStart, PseudoScrollButtonInlineEnd, PseudoScrollButtonBlockEnd:
 		return &n.psb[which-PseudoScrollButtonBlockStart]
 	}
@@ -153,6 +159,9 @@ func (t *Tree) wantWithPseudos(owner NodeID, kids []NodeID) []NodeID {
 		}
 		if g != NoNode && !t.nodes[k].grpAfter {
 			out = append(out, g)
+		}
+		if t.nodes[k].kind == NodeElement && t.nodes[k].pbd != NoNode && t.valid(t.nodes[k].pbd) {
+			out = append(out, t.nodes[k].pbd)
 		}
 		out = append(out, k)
 		if t.nodes[k].kind == NodeElement {

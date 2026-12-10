@@ -219,6 +219,7 @@ type Page struct {
 	genBtnLast       NodeID   // last scroll button whose element's counters are still in scope
 	genBtnBase       int      // counters in scope before that element
 	buttonOwners     []NodeID // elements with ::scroll-button() boxes, see scrollbutton.go
+	backdropOwners   []NodeID // elements with a ::backdrop box, see backdrop.go
 	scrollX, scrollY float64  // the viewport offsets, also in scrolls
 	scrolls          [][2]float64
 	// snapDue lists the scroll containers with a snap type that were laid out
@@ -929,6 +930,7 @@ func (p *Page) syncPseudos(id NodeID, n onehtml.Node) {
 		}
 	}
 	p.syncScrollMarkerPseudos(id, n, elemStyle)
+	p.syncBackdrop(id, n)
 	p.syncScrollButtons(id, n)
 }
 

@@ -347,6 +347,10 @@ func (w *hitWalk) buildContext(f *Fragment, ox, oy float64, mat affine, clips []
 		ls = own
 	}
 	mk := func(node NodeID, r Rect, rad [4][2]float64, cl []int, skip bool) hitItem {
+		// A click on a backdrop is a click on its element.
+		if node != NoNode && w.p.tree.valid(node) && w.p.tree.nodes[node].pseudo == PseudoBackdrop {
+			node = w.p.tree.nodes[node].owner
+		}
 		return hitItem{node: node, r: r, rad: rad, inv: inv, clips: cl, skip: skip}
 	}
 	skipOf := func(st *Style) bool { return st.Pointer == PointerEventsNone || st.Visible != VisibilityVisible }

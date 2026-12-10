@@ -339,7 +339,7 @@ func (p *Page) fillPseudo(id NodeID, insts []counterInst, parent NodeID, quoteDe
 	owner := n.owner
 	var parts []genPart
 	switch n.pseudo {
-	case PseudoScrollMarkerGroup:
+	case PseudoScrollMarkerGroup, PseudoBackdrop:
 		// A group holds the markers the page puts there, no content of its own.
 		return insts, quoteDepth
 	case PseudoMarker:

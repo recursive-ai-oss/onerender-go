@@ -1554,8 +1554,16 @@ func (q *painter) addEnt(c *Fragment, px, py float64, sc *scopeNode, ls *scLists
 	if len(q.p.top) > 0 && isSC {
 		// The top layer paints above every stacking context of the page, in
 		// the order its elements entered it.
+		// An element's backdrop paints just under it, above the entries
+		// before it.
 		if i := q.p.topIndex(c.Node); i >= 0 {
-			e.z = math.MaxInt32/2 + i
+			e.z = math.MaxInt32/2 + 2*i + 1
+		} else if n := &q.p.tree.nodes[c.Node]; n.pseudo == PseudoBackdrop {
+			if i := q.p.topIndex(n.owner); i >= 0 {
+				e.z = math.MaxInt32/2 + 2*i
+			} else {
+				e.z = math.MaxInt32/2 + 2*len(q.p.top)
+			}
 		}
 	}
 	if !isSC {

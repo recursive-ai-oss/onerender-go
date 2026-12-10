@@ -1792,6 +1792,12 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 				}
 			}
 			idx := c.pendIndex(d.fixed)
+			if d.fixed && d.box.Node != NoNode && c.p.tree.nodes[d.box.Node].pseudo == PseudoBackdrop {
+				// A backdrop belongs to the viewport whatever its element's
+				// ancestors do: the top layer sits outside them (CSS Positioned
+				// Layout 4 section 3.1).
+				idx = 0
+			}
 			c.pend[idx] = append(c.pend[idx], pd)
 		}
 	}

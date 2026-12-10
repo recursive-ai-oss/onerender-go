@@ -451,6 +451,7 @@ func (e *animEngine) installStyle(an *animNode, d *Style) {
 	}
 	an.instOK = an.comp.ok
 	p.tree.SetStyle(an.id, d)
+	p.backdropFollow(an.id)
 }
 
 // ---- patching a display list ----

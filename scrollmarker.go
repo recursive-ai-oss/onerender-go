@@ -129,6 +129,7 @@ func (p *Page) placeScrollGroup(id NodeID) {
 // gone.
 func (p *Page) syncScrollMarkers() {
 	p.placeScrollButtonOwners()
+	p.placeBackdropOwners()
 	if len(p.scrollGroups) == 0 {
 		return
 	}
