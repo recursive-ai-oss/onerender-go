@@ -161,7 +161,8 @@ func TestEffectAllowedRestrictsOperation(t *testing.T) {
 	dt := NewDataTransfer()
 	dt.EffectAllowed = "move"
 	dt.SetData("text/plain", "x")
-	if op := p.BeginExternalDrag(dt, PointerInput{X: 5, Y: 5}); op != "none" {
+	p.BeginExternalDrag(dt, PointerInput{X: 5, Y: 5})
+	if op := p.MoveExternalDrag(PointerInput{X: 6, Y: 5}); op != "none" {
 		t.Fatalf("copy over a move-only drag gave %q", op)
 	}
 }
