@@ -2,6 +2,7 @@ package onerender
 
 import (
 	"math"
+	"sort"
 
 	"recursiveai.org/go/onehtml"
 )
@@ -17,9 +18,13 @@ var (
 // paintSpelling draws the marks of a text fragment: the author's
 // ::spelling-error highlight, else the default squiggle. Text that runs
 // vertically is not marked (this path only draws horizontal lines).
-func (q *painter) paintSpelling(op *paintOp, node NodeID, base float64, met fontMetrics) {
+//
+// It returns the marked stretches whose glyphs the rule restyles (a declared
+// color or text-shadow), sorted left to right, for the caller to paint the
+// glyphs of those stretches apart from the rest.
+func (q *painter) paintSpelling(op *paintOp, node NodeID, base float64, met fontMetrics) []spellStretch {
 	if q.p.spell == nil {
-		return
+		return nil
 	}
 	if !q.spellDone {
 		q.spellDone = true
@@ -28,8 +33,9 @@ func (q *painter) paintSpelling(op *paintOp, node NodeID, base float64, met font
 	}
 	ranges := q.spell[node]
 	if len(ranges) == 0 {
-		return
+		return nil
 	}
+	var out []spellStretch
 	var style *spellStyle
 	for _, r := range ranges {
 		spans := q.p.fragSpans(op.f, r[0], r[1], q.spellMemo)
@@ -41,8 +47,30 @@ func (q *painter) paintSpelling(op *paintOp, node NodeID, base float64, met font
 		}
 		for _, sp := range spans {
 			q.spellSpan(op, node, sp, base, met, style)
+			if style != nil && (style.hasColor || style.hasShadow) {
+				out = append(out, spellStretch{lo: sp[0], hi: sp[1], st: style})
+			}
 		}
 	}
+	sort.SliceStable(out, func(i, j int) bool { return out[i].lo < out[j].lo })
+	// Overlapping stretches (adjacent words, ranges that touch) merge so each
+	// glyph is painted once.
+	m := out[:0]
+	for _, s := range out {
+		if n := len(m); n > 0 && s.lo <= m[n-1].hi {
+			m[n-1].hi = math.Max(m[n-1].hi, s.hi)
+			continue
+		}
+		m = append(m, s)
+	}
+	return m
+}
+
+// spellStretch is a horizontal extent, from the fragment's left edge, whose
+// glyphs take the colour or shadows of a ::spelling-error rule.
+type spellStretch struct {
+	lo, hi float64
+	st     *spellStyle
 }
 
 // spellStyle is what a ::spelling-error rule changes (CSS Pseudo-Elements 4
@@ -51,6 +79,13 @@ func (q *painter) paintSpelling(op *paintOp, node NodeID, base float64, met font
 type spellStyle struct {
 	bg   Color
 	deco *DecorationSpec
+	// color and shadow replace the text's own on the marked glyphs when the
+	// rule declares them (CSS Pseudo-Elements 4 section 3.1 allows color and
+	// text-shadow in highlight pseudo-elements).
+	color     Color
+	hasColor  bool
+	shadow    []ShadowSpec
+	hasShadow bool
 }
 
 // spellStyleOf reads the highlight rule of the element a text node is in;
@@ -80,7 +115,13 @@ func (p *Page) spellStyleOf(node NodeID) *spellStyle {
 		d := st.Paint.Deco
 		out.deco = &d
 	}
-	if out.bg.A == 0 && out.deco == nil {
+	if declared("color") {
+		out.color, out.hasColor = st.Color, true
+	}
+	if declared("text-shadow") {
+		out.shadow, out.hasShadow = st.Paint.TextShadow, true
+	}
+	if out.bg.A == 0 && out.deco == nil && !out.hasColor && !out.hasShadow {
 		return nil
 	}
 	return out

@@ -165,11 +165,6 @@ func (g *bgeo) region(a, b int, fa, fb float64) oneimage.Path {
 	return p
 }
 
-func dark(c color.NRGBA) color.NRGBA {
-	f := func(v uint8) uint8 { return uint8(math.Floor(float64(v)*2/3 + 0.5)) }
-	return color.NRGBA{f(c.R), f(c.G), f(c.B), c.A}
-}
-
 func (r *renderer) drawBorder(i int, it *onerender.Item) {
 	d := r.l.BorderOf(i)
 	var w [4]float64
@@ -199,17 +194,20 @@ func (r *renderer) drawBorder(i int, it *onerender.Item) {
 		}
 		c := toNRGBA(s.Color)
 		topleft := k == 0 || k == 3
+		lt, dk := onerender.BorderShades(s.Color)
 		switch s.Style {
 		case onerender.BorderSolid:
 			solid[k] = solidPart{c, true}
 		case onerender.BorderInset:
+			c = toNRGBA(lt)
 			if topleft {
-				c = dark(c)
+				c = toNRGBA(dk)
 			}
 			solid[k] = solidPart{c, true}
 		case onerender.BorderOutset:
+			c = toNRGBA(lt)
 			if !topleft {
-				c = dark(c)
+				c = toNRGBA(dk)
 			}
 			solid[k] = solidPart{c, true}
 		case onerender.BorderDouble:
@@ -223,6 +221,60 @@ func (r *renderer) drawBorder(i int, it *onerender.Item) {
 			}
 		default:
 			other[k] = true
+		}
+	}
+	// Bevelled borders share their corner pixels between two shades with no
+	// background in between: the ring is laid in the colour of the first side
+	// and the sides of the other shade are drawn over it, so a pixel on the
+	// diagonal is the mean of the two shades (observed in browsers).
+	bevel := false
+	for _, s := range d.Sides {
+		switch s.Style {
+		case onerender.BorderInset, onerender.BorderOutset:
+			bevel = true
+		}
+	}
+	if bevel && solid[0].ok && solid[1].ok && solid[2].ok && solid[3].ok {
+		r.fillBorderRegion(g, it.Rect, 0, 3, 0, 1, solid[0].c)
+	}
+	// Four groove or ridge sides lay each half of the ring the same way.
+	grooves := w[0] > 0 && w[1] > 0 && w[2] > 0 && w[3] > 0
+	for _, s := range d.Sides {
+		if s.Style != onerender.BorderGroove && s.Style != onerender.BorderRidge {
+			grooves = false
+		}
+	}
+	if grooves {
+		for half := 0; half < 2; half++ {
+			fa := float64(half) * 0.5
+			var c [4]color.NRGBA
+			for k, s := range d.Sides {
+				lt, dk := onerender.BorderShades(s.Color)
+				outerDark := k == 0 || k == 3
+				if s.Style == onerender.BorderRidge {
+					outerDark = !outerDark
+				}
+				if outerDark == (half == 0) {
+					c[k] = toNRGBA(dk)
+				} else {
+					c[k] = toNRGBA(lt)
+				}
+			}
+			r.fillBorderRegion(g, it.Rect, 0, 3, fa, fa+0.5, c[0])
+			for k := 0; k < 4; k++ {
+				if c[k] == c[0] {
+					continue
+				}
+				// A run of neighbouring sides in the other shade is one shape.
+				if c[(k+3)%4] == c[k] {
+					continue
+				}
+				a, b := k, k
+				for n := 0; n < 3 && c[(b+1)%4] == c[k]; n++ {
+					b = (b + 1) % 4
+				}
+				r.fillBorderRegion(g, it.Rect, a, b, fa, fa+0.5, c[k])
+			}
 		}
 	}
 	// Runs of neighbouring sides with one colour paint as one shape, so no
@@ -268,6 +320,7 @@ func (r *renderer) drawBorder(i int, it *onerender.Item) {
 		s := d.Sides[k]
 		c := toNRGBA(s.Color)
 		topleft := k == 0 || k == 3
+		lt, dk := onerender.BorderShades(s.Color)
 		switch s.Style {
 		case onerender.BorderDouble:
 			// The two lines are whole device pixels wide (a third of the
@@ -279,11 +332,14 @@ func (r *renderer) drawBorder(i int, it *onerender.Item) {
 			r.fillBorderRegion(g, it.Rect, k, k, 0, t, c)
 			r.fillBorderRegion(g, it.Rect, k, k, 1-t, 1, c)
 		case onerender.BorderGroove, onerender.BorderRidge:
+			if grooves {
+				continue
+			}
 			outerDark := topleft
 			if s.Style == onerender.BorderRidge {
 				outerDark = !outerDark
 			}
-			o, in := c, dark(c)
+			o, in := toNRGBA(lt), toNRGBA(dk)
 			if outerDark {
 				o, in = in, o
 			}

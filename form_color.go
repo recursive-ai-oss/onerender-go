@@ -103,6 +103,31 @@ func (p *Page) ChooseColor(id NodeID, v string) {
 	p.dispatchTrusted(id, "change", true, false, nil)
 }
 
+// InputColor gives a colour input the colour a host's own picker shows right
+// now, while it is still open: the value is sanitized as ChooseColor does and
+// an input event fires, but no change event (HTML Standard section 4.10.5.1.16:
+// input fires as the user picks, change when the picker closes with a new
+// colour). Nothing fires when the colour is the one already held. It does
+// nothing for other elements or a disabled input; ChooseColor is the commit.
+func (p *Page) InputColor(id NodeID, v string) {
+	p.refreshControls()
+	c := p.control(id)
+	if c == nil || c.kind != ckColor || p.Disabled(id) {
+		return
+	}
+	if h, ok := parseHexEntry(v); ok {
+		v = h
+	}
+	v = sanitizeColor(v)
+	if v == c.value {
+		return
+	}
+	c.value, c.dirty = v, true
+	p.tree.mark(id, dirtyAttrs)
+	p.touchControl(id, c)
+	p.dispatchTrusted(id, "input", true, false, nil)
+}
+
 // colorKey handles a key on a colour input.
 func (p *Page) colorKey(id NodeID, c *ctl, k KeyInput) bool {
 	if p.in().open == id && c.pop != nil {

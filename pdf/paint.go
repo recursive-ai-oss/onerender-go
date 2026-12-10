@@ -174,11 +174,6 @@ func (g *bgeo) wedgePts(a, b int, fa, fb float64, deep bool) [][2]float64 {
 	return pts
 }
 
-func darken(c onerender.Color) onerender.Color {
-	f := func(v float32) float32 { return float32(math.Floor(float64(v)*255*2/3+0.5) / 255) }
-	return onerender.Color{R: f(c.R), G: f(c.G), B: f(c.B), A: c.A}
-}
-
 // fillRegion fills the part of the ring between fractions fa and fb that
 // belongs to sides a through b.
 func (e *emitter) fillRegion(g *bgeo, a, b int, fa, fb float64, col onerender.Color) {
@@ -243,17 +238,20 @@ func (e *emitter) border(i int, it *onerender.Item) {
 		}
 		c := s.Color
 		topleft := k == 0 || k == 3
+		lt, dk := onerender.BorderShades(c)
 		switch s.Style {
 		case onerender.BorderSolid:
 			solid[k] = solidPart{c, true}
 		case onerender.BorderInset:
+			c = lt
 			if topleft {
-				c = darken(c)
+				c = dk
 			}
 			solid[k] = solidPart{c, true}
 		case onerender.BorderOutset:
+			c = lt
 			if !topleft {
-				c = darken(c)
+				c = dk
 			}
 			solid[k] = solidPart{c, true}
 		case onerender.BorderDouble:
@@ -302,6 +300,7 @@ func (e *emitter) border(i int, it *onerender.Item) {
 		s := d.Sides[k]
 		c := s.Color
 		topleft := k == 0 || k == 3
+		lt, dk := onerender.BorderShades(c)
 		switch s.Style {
 		case onerender.BorderDouble:
 			t := 1.0 / 3
@@ -312,7 +311,7 @@ func (e *emitter) border(i int, it *onerender.Item) {
 			if s.Style == onerender.BorderRidge {
 				outerDark = !outerDark
 			}
-			o, in := c, darken(c)
+			o, in := lt, dk
 			if outerDark {
 				o, in = in, o
 			}

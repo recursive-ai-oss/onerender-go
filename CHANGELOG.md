@@ -5,6 +5,11 @@ All notable changes to this module are documented here. The format follows [Keep
 ## Unreleased
 
 ### Added
+- `Page.InputColor`: the colour a still-open colour picker shows now. It sets the value and fires `input` only (not when the colour is unchanged); `ChooseColor` stays the commit that fires `change` too.
+- `WheelInput.HostConsumed`: the host took a wheel turn for itself (Ctrl+wheel as zoom, say); the `wheel` event still reaches the page's listeners with its deltas, but nothing scrolls.
+- `BorderShades(color)`: the light and dark shades `groove`, `ridge`, `inset` and `outset` borders are drawn with, as browsers draw them, for backends that draw borders themselves. `raster` and `pdf` use it; they used the border colour as the light shade and two thirds of it as the dark one.
+- `::spelling-error` applies `color` and `text-shadow` to the marked glyphs; the decoration it draws takes `text-decoration-thickness`.
+- A video's playback speed list rises above the element as far as the top of the viewport and takes the pointer there; the audio list is unchanged.
 - `render.Options.Charset` (the encoding of the html and css strings, certain like a transport charset; default UTF-8) and `render.Options.Language` (the document language where the root has no `lang`, as a Content-Language header gives it; also the PDF's language). `Page.LoadDocumentContext` loads with a context: once it is done the `Resolver`, `DocumentResolver` and `ImageSource` are no longer asked, so the render functions' `Context` variants stop while resources load. `Page.PaginateContext` and layout do the same.
 - A document cut at `MaxPages` is reported: `Paginate` notes a `DiagLimitExceeded` diagnostic, which `render.Pages` hands to `Options.Diagnose`.
 - Visited links: generated `::before` and `::after` boxes, the caret colour and SVG `fill` and `stroke` follow the visited colours. A pseudo-element's own `:visited` rules are not applied.
@@ -51,6 +56,8 @@ All notable changes to this module are documented here. The format follows [Keep
 - A click on a control inside a `label` is that control's own: the label no longer forwards it to the control it labels. Page Up and Page Down in a textarea move the caret by a page. A form reset closes an open picker and keeps custom validity messages.
 
 ### Fixed
+- `font-variant-caps: unicase` sets capitals, digits and the sharp s as small capitals and leaves lowercase letters as they are, when the font has no `unic` glyphs (it set the lowercase letters small before).
+- In forced colors mode a link is `LinkText` (`VisitedText` when visited), and what inherits its colour follows, even under an author `a { color: inherit }`.
 - `zoom` scales the built-in sizes of range, select, file, date, time, datetime-local and number inputs, and the parts of a slider and a file button, as it scales the lengths an author writes (they stayed at their unzoomed size).
 - Shift+Tab in a page whose only tab stop is the focused control leaves the page instead of coming back to the same control.
 - A click in the padding of a text control lands in the line nearest to it.

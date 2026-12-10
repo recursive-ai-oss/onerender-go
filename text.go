@@ -777,6 +777,12 @@ func (c *layoutCtx) shapePieces(ps []byte, s, e int, st *Style, levels []onefont
 					if !small {
 						out = c.shapeSpan(out, chain, ps, x, y, c.p.fpool.str(ps[x:y]), nil, size, feats, st, lv)
 					} else {
+						if caps == CapsUnicase {
+							// Capitals keep their shape and are only set smaller.
+							out = c.shapeSpan(out, chain, ps, x, y, c.p.fpool.str(ps[x:y]), nil, smallCapsSize(size), feats, st, lv)
+							x = y
+							continue
+						}
 						var m []int32
 						prev := false
 						up := applyTransformMap(string(ps[x:y]), TextTransformUppercase, &prev, &m)
