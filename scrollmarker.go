@@ -61,7 +61,10 @@ func (p *Page) syncScrollMarkerPseudos(id NodeID, n onehtml.Node, ost *Style) {
 			// The default group is a row of its markers.
 			gs.Display = DisplayFlex
 		}
-		gs.Contain |= ContainSize & containApplies(gs.Display)
+		// An out-of-flow group is sized by its markers (observed in browsers).
+		if !gs.IsOutOfFlow() {
+			gs.Contain |= ContainSize & containApplies(gs.Display)
+		}
 	}
 	t.SetPseudo(id, PseudoScrollMarkerGroup, gs)
 	if made {
