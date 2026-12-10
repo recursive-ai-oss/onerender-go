@@ -591,7 +591,7 @@ func (p *Page) CaretRect() (Rect, bool) {
 	if !q.ok {
 		return Rect{}, false
 	}
-	return Rect{q.x - c.scrollL + p.scrollX, q.y + p.scrollY - c.scrollT, 1, q.h}, true
+	return Rect{q.x + p.scrollX, q.y + p.scrollY, 1, q.h}, true
 }
 
 // CaretVisible reports whether the caret is drawn now: the focused text
@@ -610,7 +610,9 @@ func (p *Page) CaretVisible() bool {
 	return phase < 500
 }
 
-// keepCaretVisible scrolls a text control so its caret shows.
+// keepCaretVisible scrolls a text control so its caret shows. A textarea
+// scrolls as the scroll container it is, on both axes; a single-line field
+// has no scroll container, so its text shifts by the control's own offset.
 func (p *Page) keepCaretVisible(id NodeID, c *ctl) {
 	f := p.boxFragment(id)
 	r, ok := p.BoundingClientRect(id)
@@ -628,18 +630,22 @@ func (p *Page) keepCaretVisible(id NodeID, c *ctl) {
 	cx := r.X + f.padL
 	cw := f.contW
 	if c.kind == ckTextarea {
-		// vertical: keep the caret line inside the box
+		// The caret position is in the scrolled frame; the box does not move.
+		ox, oy := p.ScrollOffset(id)
 		ch := f.contH
 		cy := r.Y + f.padT
-		rel := q.y - cy + c.scrollT
-		if rel < c.scrollT {
-			c.scrollT = rel
-		} else if rel+q.h > c.scrollT+ch {
-			c.scrollT = rel + q.h - ch
+		ny, nx := oy, ox
+		if rel := q.y - cy; rel < 0 {
+			ny = oy + rel
+		} else if rel+q.h > ch {
+			ny = oy + rel + q.h - ch
 		}
-		if c.scrollT < 0 {
-			c.scrollT = 0
+		if rel := q.x - cx; rel < 0 {
+			nx = ox + rel
+		} else if rel > cw {
+			nx = ox + math.Floor(rel-cw)
 		}
+		p.scrollToRaw(id, nx, ny)
 		return
 	}
 	rel := q.x - cx + c.scrollL

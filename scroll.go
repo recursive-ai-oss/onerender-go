@@ -636,7 +636,16 @@ func (p *Page) ScrollGeneration() uint64 { return p.scrollGen }
 // scrollShift returns the offsets by which the children of a fragment are
 // displaced: the negative of its scroll offsets.
 func (p *Page) scrollShift(f *Fragment) (dx, dy float64) {
-	if f.scr == nil || f.Node == NoNode || int(f.Node) >= len(p.scrolls) {
+	if f.scr == nil {
+		// A single-line text field keeps its own horizontal offset.
+		if f.Kind == FragBox && f.Node != NoNode && p.forms != nil {
+			if c := p.forms.ctls[f.Node]; c != nil && c.scrollL != 0 && c.kind == ckText {
+				return -c.scrollL, 0
+			}
+		}
+		return 0, 0
+	}
+	if f.Node == NoNode || int(f.Node) >= len(p.scrolls) {
 		return 0, 0
 	}
 	x, y := p.scrollOf(f.Node, f.scr)

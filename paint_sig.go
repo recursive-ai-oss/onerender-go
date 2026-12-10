@@ -67,7 +67,7 @@ func (p *Page) controlSig() uint64 {
 	for id, c := range f.ctls {
 		x := sigOffset.u(uint64(id)).u(uint64(c.kind)).s(c.typ).f(c.w).f(c.h).f(c.autoW).f(c.autoH).
 			s(c.value).b(c.checked).b(c.indet).u(uint64(c.selA)).u(uint64(c.selF)).
-			f(c.scrollL).f(c.scrollT).u(uint64(c.selIndex)).s(c.shown)
+			f(c.scrollL).u(uint64(c.selIndex)).s(c.shown)
 		for _, i := range c.selSet {
 			x = x.u(uint64(i))
 		}

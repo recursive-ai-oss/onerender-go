@@ -58,8 +58,7 @@ type ctl struct {
 	indetDirty   bool
 	selA, selF   int // the selection's anchor and focus, UTF-16 units into value
 	lastEdit     string
-	scrollL      float64
-	scrollT      float64
+	scrollL      float64 // single-line text: how far the text is scrolled left (the field has no scroll container)
 	selIndex     int   // select: the selected option, -1 for none (single select)
 	selSet       []int // select: the selected options, ascending
 	selDirty     bool

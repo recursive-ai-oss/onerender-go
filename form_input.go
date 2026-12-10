@@ -688,7 +688,10 @@ func (p *Page) State(id NodeID) (ElementState, bool) {
 	switch c.kind {
 	case ckText, ckTextarea:
 		s.SelectionStart, s.SelectionEnd = c.selRange()
-		s.ScrollLeft, s.ScrollTop = c.scrollL, c.scrollT
+		s.ScrollLeft, s.ScrollTop = c.scrollL, 0
+		if c.kind == ckTextarea {
+			s.ScrollLeft, s.ScrollTop = p.ScrollOffset(id)
+		}
 		if c.comp != nil {
 			// the preedit text is part of the value while it is composed
 			b := byteOffset(c.value, c.comp.at)
