@@ -28,6 +28,7 @@ func (p *Page) Undo() bool { return p.history(false) }
 func (p *Page) Redo() bool { return p.history(true) }
 
 func (p *Page) history(redo bool) bool {
+	defer p.spellSync()
 	if h := p.focusedHost(); h != NoNode {
 		return p.historyStep(h, redo)
 	}
@@ -205,7 +206,7 @@ func (p *Page) CompositionRect() (Rect, bool) {
 		x0, w = math.Min(a.x, b.x), math.Max(math.Abs(b.x-a.x), 1)
 		h = b.y + b.h - a.y
 	}
-	return Rect{x0 - c.scrollL + p.scrollX, a.y + p.scrollY - c.scrollT, w, h}, true
+	return Rect{x0 + p.scrollX, a.y + p.scrollY, w, h}, true
 }
 
 // NextCaretBlinkTime returns the host time, at or after now, when the focused

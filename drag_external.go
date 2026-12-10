@@ -350,7 +350,7 @@ func (p *Page) DragCaret() (Rect, bool) {
 		if !q.ok {
 			return Rect{}, false
 		}
-		return Rect{q.x - c.scrollL + p.scrollX, q.y + p.scrollY - c.scrollT, 1, q.h}, true
+		return Rect{q.x + p.scrollX, q.y + p.scrollY, 1, q.h}, true
 	}
 	if h := p.EditingHost(t); h != NoNode {
 		if pt, ok := p.hostPointAt(h, xd.x, xd.y); ok {

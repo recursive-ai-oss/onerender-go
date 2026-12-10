@@ -591,7 +591,7 @@ func (p *Page) CaretRect() (Rect, bool) {
 	if !q.ok {
 		return Rect{}, false
 	}
-	return Rect{q.x - c.scrollL + p.scrollX, q.y + p.scrollY - c.scrollT, 1, q.h}, true
+	return Rect{q.x + p.scrollX, q.y + p.scrollY, 1, q.h}, true
 }
 
 // CaretVisible reports whether the caret is drawn now: the focused text
@@ -610,7 +610,9 @@ func (p *Page) CaretVisible() bool {
 	return phase < 500
 }
 
-// keepCaretVisible scrolls a text control so its caret shows.
+// keepCaretVisible scrolls a text control so its caret shows. A textarea
+// scrolls as the scroll container it is, on both axes; a single-line field
+// has no scroll container, so its text shifts by the control's own offset.
 func (p *Page) keepCaretVisible(id NodeID, c *ctl) {
 	f := p.boxFragment(id)
 	r, ok := p.BoundingClientRect(id)
@@ -627,19 +629,29 @@ func (p *Page) keepCaretVisible(id NodeID, c *ctl) {
 	}
 	cx := r.X + f.padL
 	cw := f.contW
-	if c.kind == ckTextarea {
-		// vertical: keep the caret line inside the box
-		ch := f.contH
-		cy := r.Y + f.padT
-		rel := q.y - cy + c.scrollT
-		if rel < c.scrollT {
-			c.scrollT = rel
-		} else if rel+q.h > c.scrollT+ch {
-			c.scrollT = rel + q.h - ch
+	if c.kind == ckTextarea && f.scr != nil {
+		// The caret rectangle moves the least that brings it inside the
+		// scrollport (the padding box), flush with the edge it was past.
+		sd := f.scr
+		ox, oy := p.ScrollOffset(id)
+		ny, nx := oy, ox
+		// A caret is as high as the font (rounded ascent plus descent), not
+		// as the line it sits in, which may be a pixel more.
+		qh := q.h
+		if _, m, _ := p.lineBox(p.tree.nodes[id].style); m.ascent > 0 {
+			qh = math.Min(qh, math.Round(m.ascent)+math.Round(m.descent))
 		}
-		if c.scrollT < 0 {
-			c.scrollT = 0
+		if rel := q.y - (r.Y + sd.cy); rel < 0 {
+			ny = oy + rel
+		} else if rel+qh > sd.ch {
+			ny = oy + rel + qh - sd.ch
 		}
+		if rel := q.x - (r.X + sd.cx); rel < 0 {
+			nx = ox + rel
+		} else if rel+1 > sd.cw {
+			nx = ox + math.Floor(rel+1-sd.cw)
+		}
+		p.scrollToRaw(id, nx, ny)
 		return
 	}
 	rel := q.x - cx + c.scrollL

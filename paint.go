@@ -57,6 +57,7 @@ const (
 	partEffect     = 290
 	partTag        = 300
 	partSelection  = 360
+	partSpelling   = 364
 	partSelText    = 362
 	partSelClip    = 363
 	partMask       = 310
@@ -188,6 +189,9 @@ type painter struct {
 	blendDone bool
 	sv        *selView // the document selection, resolved once per paint
 	svDone    bool
+	spell     map[NodeID][][2]int // the marked ranges of text nodes, resolved once per paint
+	spellDone bool
+	spellMemo map[segKey][]int32
 	ell       map[*Fragment]map[*Fragment]ellCut
 	// clampEll maps the last line a line-clamped container shows to the
 	// ellipsis that ends it; clampLast maps it to its last text fragment.

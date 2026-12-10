@@ -32,25 +32,32 @@ func datalistType(typ string) bool {
 	return dtKindOf(typ) == dtNone
 }
 
-// datalistOptionsOf lists the options of the datalist an input names, in tree
-// order, leaving out disabled options and those with no value.
-func (p *Page) datalistOptionsOf(id NodeID) []dlOption {
+// datalistOf returns the datalist element an input's list attribute names, or
+// NoNode (HTML Standard 4.10.5.1.5: the first element with that id in tree
+// order must be a datalist).
+func (p *Page) datalistOf(id NodeID) NodeID {
 	t := p.tree
 	name, ok := t.Attr(id, "list")
 	if !ok || name == "" || !t.valid(id) {
-		return nil
+		return NoNode
 	}
-	list := NoNode
 	for i := 1; i < len(t.nodes); i++ {
 		n := NodeID(i)
 		if t.nodes[n].removed || t.nodes[n].kind != NodeElement || t.nodes[n].synth || t.nodes[n].tag != "datalist" {
 			continue
 		}
 		if v, _ := t.Attr(n, "id"); v == name && isAncestorOrSelf(t, t.root, n) {
-			list = n
-			break
+			return n
 		}
 	}
+	return NoNode
+}
+
+// datalistOptionsOf lists the options of the datalist an input names, in tree
+// order, leaving out disabled options and those with no value.
+func (p *Page) datalistOptionsOf(id NodeID) []dlOption {
+	t := p.tree
+	list := p.datalistOf(id)
 	if list == NoNode {
 		return nil
 	}

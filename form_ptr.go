@@ -316,9 +316,19 @@ func (p *Page) resetForm(form NodeID) {
 // ---- text pressing and dragging --------------------------------------------
 
 func (p *Page) offsetAtPoint(id NodeID, c *ctl, x, y float64) int {
+	if cr, ok := p.contentRect(id); ok && (x < cr.X || x >= cr.X+cr.W || y < cr.Y || y >= cr.Y+cr.H) {
+		// In the padding the caret goes to the nearest line shown, which a
+		// scrolled control does not start at the top of the value.
+		if o, ok := p.offsetNearText(id, c, x, y); ok {
+			return o
+		}
+	}
 	cp, ok := p.CaretFromPoint(x, y)
 	if ok && cp.InText && cp.Text == c.kidText {
 		return cp.Offset
+	}
+	if o, ok := p.offsetNearText(id, c, x, y); ok {
+		return o
 	}
 	// beside the text: before it or after it
 	r, ok := p.BoundingClientRect(id)
@@ -361,7 +371,11 @@ func (p *Page) pressText(id NodeID, c *ctl, in PointerInput, count int) {
 	}
 	st.caretT = st.now
 	st.drag = id
-	p.keepCaretVisible(id, c)
+	if c.kind != ckTextarea {
+		// A press in a textarea puts the caret where it is shown; only
+		// dragging past the edge scrolls.
+		p.keepCaretVisible(id, c)
+	}
 }
 
 func (p *Page) dragSelect(in PointerInput) {
@@ -1007,6 +1021,7 @@ func (p *Page) SetSelectedIndex(id NodeID, i int) {
 // SetSelectionRange sets the selection of a text control as
 // setSelectionRange does; backward puts the anchor at the end.
 func (p *Page) SetSelectionRange(id NodeID, start, end int, backward bool) {
+	defer p.spellSync()
 	p.refreshControls()
 	c := p.control(id)
 	if c == nil || !c.isTextEditable() {
@@ -1258,4 +1273,22 @@ func validURL(v string) bool {
 func attrHas(t *Tree, id NodeID, name string) bool {
 	_, ok := t.Attr(id, name)
 	return ok
+}
+
+// offsetNearText finds the caret offset for a press in a text control's
+// padding: it lands where a press at the nearest edge of the content box
+// would, so a scrolled control puts the caret in the line shown there, not at
+// an end of the value.
+func (p *Page) offsetNearText(id NodeID, c *ctl, x, y float64) (int, bool) {
+	cr, ok := p.contentRect(id)
+	if !ok || cr.W <= 0 || cr.H <= 0 {
+		return 0, false
+	}
+	px := math.Min(math.Max(x, cr.X), cr.X+cr.W-1)
+	py := math.Min(math.Max(y, cr.Y), cr.Y+cr.H-1)
+	cp, ok := p.CaretFromPoint(px, py)
+	if ok && cp.InText && cp.Text == c.kidText {
+		return cp.Offset, true
+	}
+	return 0, false
 }

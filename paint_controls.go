@@ -395,9 +395,6 @@ func (q *painter) paintNative(f *Fragment, g *boxGeom, st *Style) bool {
 		fc.radio(c, bb)
 	case ckRange:
 		fc.turnedFace(bb, fc.rangeFace)
-		// The cascade can hand a slider an opaque forced background in the
-		// dark scheme; a slider is only its track and thumb.
-		return fc.forced
 	case ckProgress:
 		fc.turnedFace(bb, func(r Rect) {
 			// Across a vertical line the bar is eight pixels thick, centred

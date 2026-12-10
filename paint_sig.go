@@ -42,7 +42,7 @@ func (h sigHash) s(v string) sigHash {
 // of the page. It is the same for the same state however the controls are
 // ordered in memory.
 func (p *Page) controlSig() uint64 {
-	h := sigOffset
+	h := sigOffset.u(p.spellGen)
 	if ms := p.media; ms != nil {
 		// video frames and the state of the media controls
 		h = h.u(ms.uiGen).u(ms.frameGn)
@@ -67,7 +67,7 @@ func (p *Page) controlSig() uint64 {
 	for id, c := range f.ctls {
 		x := sigOffset.u(uint64(id)).u(uint64(c.kind)).s(c.typ).f(c.w).f(c.h).f(c.autoW).f(c.autoH).
 			s(c.value).b(c.checked).b(c.indet).u(uint64(c.selA)).u(uint64(c.selF)).
-			f(c.scrollL).f(c.scrollT).u(uint64(c.selIndex)).s(c.shown)
+			f(c.scrollL).u(uint64(c.selIndex)).s(c.shown)
 		for _, i := range c.selSet {
 			x = x.u(uint64(i))
 		}

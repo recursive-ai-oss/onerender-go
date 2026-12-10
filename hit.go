@@ -689,8 +689,10 @@ func (p *Page) nearestText(el NodeID, gx, gy float64) caretCand {
 		cur := stack[len(stack)-1]
 		stack = stack[:len(stack)-1]
 		visited++
+		// The children of a scroll container sit shifted by its offsets.
+		kx, ky := p.scrollShift(cur.f)
 		for _, c := range cur.f.Children {
-			cx, cy := cur.ax+c.X, cur.ay+c.Y
+			cx, cy := cur.ax+kx+c.X, cur.ay+ky+c.Y
 			switch c.Kind {
 			case FragText:
 				dy := 0.0

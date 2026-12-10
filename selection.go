@@ -593,7 +593,14 @@ func (v *selView) spans(p *Page, f *Fragment, node NodeID) [][2]float64 {
 	if node == v.end.Node {
 		hi = v.end.Offset
 	}
-	b0, b1, _, _ := p.fragSegment(f, lo, hi, v.memo)
+	return p.fragSpans(f, lo, hi, v.memo)
+}
+
+// fragSpans returns the horizontal extents, from the fragment's left edge, of
+// the glyphs of a text fragment whose text lies in the UTF-16 range [lo, hi)
+// of its node.
+func (p *Page) fragSpans(f *Fragment, lo, hi int, memo map[segKey][]int32) [][2]float64 {
+	b0, b1, _, _ := p.fragSegment(f, lo, hi, memo)
 	if b0 >= b1 {
 		return nil
 	}

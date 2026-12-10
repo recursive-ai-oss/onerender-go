@@ -241,6 +241,8 @@ type Page struct {
 	hostImgs    map[string]*hostImageInfo
 	sel         *docSelection  // the selection of document text, nil for none
 	edit        *hostEditState // editing state of the contenteditable hosts
+	spell       *spellState    // spell checking, nil without a host
+	spellGen    uint64         // counts changes to the marks, for the paint cache
 	baseDoc     *onehtml.Document
 	baseSet     bool
 	baseURL     string
@@ -374,6 +376,7 @@ func (p *Page) layout(ctx context.Context) error {
 		return nil
 	}
 	defer p.animScrollEvents()
+	defer p.spellSync()
 	defer p.mediaPump()
 	p.mediaStyleFlush()
 	p.inLayout = true
