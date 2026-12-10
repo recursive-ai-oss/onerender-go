@@ -171,6 +171,9 @@ func (p *Page) scrollIntoView(id NodeID, honourAlign bool) {
 	}
 	n := p.tree.nodes[id].parent
 	for depth := 0; n != NoNode && p.tree.valid(n) && depth < 4096; n, depth = p.tree.nodes[n].parent, depth+1 {
+		// The scroll just made can restyle scroll controls and lay the page out
+		// again, which replaces its fragments: take them after that.
+		p.Layout()
 		f := p.boxFragment(n)
 		if f == nil || f.scr == nil {
 			continue

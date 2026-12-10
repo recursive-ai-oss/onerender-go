@@ -131,6 +131,21 @@ type Node struct {
 	// false island. EditingHost is true on the host itself.
 	Editable    bool
 	EditingHost bool
+
+	// Live is the live region setting of an element inside a live region, or
+	// the region's own: "polite" or "assertive", from aria-live or the
+	// implicit setting of the alert, log and status roles (WAI-ARIA 1.2
+	// section 6.6.3, container-live). It is empty outside every region and
+	// under aria-live="off". LiveRoot is true on the element that is the
+	// region; LiveAtomic and LiveRelevant are the region's container-atomic
+	// and container-relevant as seen from this element (relevant is a
+	// space-separated list, "additions text" by default). Busy is
+	// container-busy: the element or an ancestor states aria-busy="true".
+	Live         string
+	LiveRoot     bool
+	LiveAtomic   bool
+	LiveRelevant string
+	Busy         bool
 	// HasCaret is true on the one node that holds the focus end of the
 	// selection of a focused editing host: a text node (CaretOffset is a
 	// UTF-16 offset into Text) or an element (CaretOffset is a child index).
@@ -226,7 +241,7 @@ func fromLayout(ctx context.Context, p *onerender.Page, l *onerender.DisplayList
 	if err := b.collect(); err != nil {
 		return nil, err
 	}
-	steps := []func(){b.paintFacts, b.textFacts, b.styles, b.caret}
+	steps := []func(){b.paintFacts, b.textFacts, b.styles, b.caret, b.liveFacts}
 	for _, step := range steps {
 		if err := ctxErr(ctx); err != nil {
 			return nil, err

@@ -285,6 +285,11 @@ func (p *Page) Disabled(id NodeID) bool {
 	if !t.valid(id) {
 		return false
 	}
+	if ps := t.nodes[id].pseudo; ps.isScrollButton() {
+		// A scroll button is disabled when its container cannot scroll its way
+		// (CSS Overflow 5 section 3.2).
+		return p.scrollButtonDisabled(t.nodes[id].owner, int(ps-PseudoScrollButtonBlockStart))
+	}
 	switch t.nodes[id].tag {
 	case "input", "button", "select", "textarea", "fieldset", "option", "optgroup":
 	default:
@@ -356,6 +361,11 @@ func (p *Page) Focusable(id NodeID) bool {
 	if p.Disabled(id) {
 		return false
 	}
+	if p.isScrollPseudo(id) {
+		// Scroll buttons and markers are focusable by default (CSS Overflow 5
+		// sections 3.1.4 and 3.2).
+		return p.visibleBox(id)
+	}
 	ok := false
 	if c := p.control(id); c != nil {
 		switch c.kind {
@@ -417,8 +427,23 @@ func (p *Page) tabOrder(frames bool) []NodeID {
 		if !t.valid(n) {
 			continue
 		}
-		if t.nodes[n].kind == NodeElement && !t.nodes[n].synth && (p.Focusable(n) || frames && p.isFrameStop(n)) {
+		if t.nodes[n].kind == NodeElement && !t.nodes[n].synth && !t.nodes[n].pseudo.isScrollButton() {
+			// The scroll buttons of a scroll container come before it in
+			// sequential focus order, though they follow it in the tree (CSS
+			// Overflow 5 section 3.3).
+			for _, b := range t.nodes[n].psb {
+				if b != NoNode && t.valid(b) && p.Focusable(b) && t.nodes[b].parent == t.nodes[n].parent {
+					zero = append(zero, b)
+				}
+			}
+		}
+		if t.nodes[n].kind == NodeElement && !t.nodes[n].synth && !t.nodes[n].pseudo.isScrollButton() && (p.Focusable(n) || frames && p.isFrameStop(n)) {
 			ti := tabIndexOf(t, n)
+			if t.nodes[n].pseudo == PseudoScrollMarker && !p.scrollMarkerIsStop(n) {
+				// Only one marker of a group is a tab stop; the others are
+				// reached with the arrow keys.
+				ti = -1
+			}
 			if c := p.control(n); c != nil && c.dt != nil && t.attrBool(n, "readonly") {
 				// The fields of a read-only date or time input take no focus, so
 				// sequential navigation passes the control by.

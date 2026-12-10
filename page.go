@@ -101,6 +101,8 @@ type Rect struct{ X, Y, W, H float64 }
 // when it is dirty, as the CSSOM View queries do; [Page.Layout] stays for a
 // host that wants the cost at a moment of its choosing.
 type Page struct {
+	scrollUI             scrollUIState            // scroll button and marker states, see scrollui.go
+	visited              visitedState             // the addresses the host calls visited, see SetVisitedURLs
 	owned                bool                     // a Builder drives the page: see ErrOwned
 	ppool                *paintPool               // working memory of Paint, kept between paints
 	paras                []*para                  // paragraphs laid out, kept for their storage
@@ -330,6 +332,10 @@ func (p *Page) styleContext() onehtml.StyleContext {
 		ctx.DevicePixelRatio = printResolution
 	}
 	p.styleInteraction(&ctx)
+	p.styleScrollUI(&ctx)
+	if len(p.visited.urls) > 0 {
+		ctx.Visited = p.visitedNodes()
+	}
 	p.topContext(&ctx)
 	p.mediaContext(&ctx)
 	if vt := p.vt; vt != nil && vt.state == ViewTransitionRunning {
@@ -388,6 +394,11 @@ func (p *Page) layout(ctx context.Context) error {
 		// Scroll-driven animations read the layout and the scroll positions
 		// it leaves; when they move, the page is styled and laid out again.
 		if pass < maxContainerPasses && p.settleTimelines() {
+			continue
+		}
+		// Scroll buttons that cannot scroll and the active scroll marker
+		// follow the scroll positions the layout left.
+		if pass < maxContainerPasses && p.settleScrollUI() {
 			continue
 		}
 		if pass >= maxContainerPasses || !p.settleContainers() {

@@ -141,6 +141,10 @@ func (p *Page) postActivate(id NodeID, a *activation, ok bool) {
 // clickDefault runs what a click does to the element it reached.
 func (p *Page) clickDefault(target NodeID, fromPointer bool) {
 	t := p.tree
+	if p.isScrollPseudo(target) {
+		p.scrollPseudoActivate(target)
+		return
+	}
 	ctl := p.controlOf(target)
 	c := p.control(ctl)
 	if fromPointer && c != nil {

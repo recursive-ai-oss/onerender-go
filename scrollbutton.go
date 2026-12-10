@@ -36,6 +36,9 @@ func (p *Page) syncScrollButtons(id NodeID, n onehtml.Node) {
 				bs = nil
 			} else {
 				applyButtonDefaults(bs, pcs.DeclaredProperties())
+				if p.scrollButtonDisabled(id, i) {
+					applyDisabledButtonLook(bs, pcs.DeclaredProperties())
+				}
 			}
 		}
 		t.SetPseudo(id, which, bs)
@@ -151,4 +154,28 @@ func (p *Page) lastScrollButton(id NodeID) NodeID {
 		}
 	}
 	return NoNode
+}
+
+// applyDisabledButtonLook fades a scroll button that cannot scroll as a
+// disabled button is faded, wherever no rule set the property.
+func applyDisabledButtonLook(s *Style, declared []string) {
+	has := func(prefix string) bool {
+		for _, d := range declared {
+			if len(d) >= len(prefix) && d[:len(prefix)] == prefix {
+				return true
+			}
+		}
+		return false
+	}
+	if !has("color") {
+		s.Color = rgba8(16, 16, 16, 0.3)
+	}
+	if !has("background") {
+		s.BackgroundColor = rgba8(239, 239, 239, 0.3)
+	}
+	for i, side := range [4]string{"top", "right", "bottom", "left"} {
+		if !has("border-" + side) {
+			s.BorderColor[i] = rgba8(118, 118, 118, 0.3)
+		}
+	}
 }

@@ -175,7 +175,8 @@ func (p *Page) styleOf(n onehtml.Node, cs *onehtml.ComputedStyle, parent NodeID)
 	}
 	idx := n.Index()
 	cid, tmpl, own := p.classOf(n, cs)
-	share := own == nil && len(p.fontScopes) == 0 && p.finalKey(n, cid, parent)
+	inVisited := p.insideVisited(idx)
+	share := own == nil && len(p.fontScopes) == 0 && !inVisited && p.finalKey(n, cid, parent)
 	if share {
 		if f, ok := p.finals[string(p.keyBuf)]; ok {
 			p.setFinal(idx, f.id)
@@ -192,6 +193,9 @@ func (p *Page) styleOf(n onehtml.Node, cs *onehtml.ComputedStyle, parent NodeID)
 		st = cs2copy(tmpl)
 	}
 	st = p.styleFrom(n, cs, parent, st)
+	if inVisited {
+		p.paintVisited(n, st)
+	}
 	fid := p.nextFinal()
 	if share && len(p.finals) < styleClassMax {
 		if p.finals == nil {

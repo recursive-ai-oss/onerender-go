@@ -97,7 +97,8 @@ type Event struct {
 	HasDataTransfer bool
 	// TargetRanges, on a beforeinput event for an editing host, holds the one
 	// range of the document the edit is about to change (Input Events
-	// section 5.1.2).
+	// section 5.1.2). It is empty for an input or textarea, as in browsers:
+	// no range addresses the text inside a control.
 	TargetRanges []StaticRange
 	// DataNull is true when the InputEvent data is null: deletions and
 	// line breaks carry none.

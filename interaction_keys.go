@@ -223,7 +223,7 @@ func (p *Page) keyDefault(k KeyInput) {
 		p.tabFocus(k.Modifiers&ModShift != 0)
 		return
 	}
-	if p.mediaKey(k) {
+	if p.mediaKey(k) || p.scrollNavKey(k) {
 		return
 	}
 	if p.editKey(k) {
