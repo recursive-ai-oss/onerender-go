@@ -5,7 +5,6 @@ import (
 	"testing"
 )
 
-
 func boxOf(t *testing.T, p *Page, id string) Rect {
 	t.Helper()
 	r, ok := p.BoundingClientRect(byID(t, p, id))
