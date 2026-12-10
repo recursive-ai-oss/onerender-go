@@ -2774,7 +2774,7 @@ func (c *layoutCtx) placeRubyColumn(f *Fragment) float64 {
 	underOverlap := 0.0
 	for _, k := range f.Children[nOver:] {
 		if !isRT(k) {
-			if !baseSeen && k.Box != nil {
+			if !baseSeen && k.Box != nil && !holdsAtomicInline(k) {
 				if bm := c.metricsFor(k.Box.Style); bm.ascent+bm.descent > k.Box.Style.FontSize+0.01 {
 					underOverlap = 1
 				}

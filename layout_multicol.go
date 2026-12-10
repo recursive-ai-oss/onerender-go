@@ -865,6 +865,30 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 				}
 			}
 		}
+		if breakRows && !wrapRows && hinted && definite && len(cuts) < maxColumns && len(rowH) < maxColumns {
+			// A container that continues in the fragmentainers of its outer flow
+			// has a row of columns in each; a positioned box reaching past the
+			// columns the content fills carries on in the rows the container's
+			// height still has room for (CSS Multi-column 1 section 5.1).
+			pad := Cut{Start: math.Max(cuts[len(cuts)-1].End, fr.length) + 1e6}
+			pad.End = pad.Start
+			for len(cuts)%perRow != 0 {
+				cuts = append(cuts, pad)
+			}
+			sum := 0.0
+			for _, rh := range rowH {
+				sum += rh
+			}
+			reach := absReach(root, newColSpace(cuts, heightOf), c.lim.MaxBoxDepth)
+			for total := math.Max(avail-y, 0); len(cuts)+perRow <= maxColumns && sum < total-fragEps && reach > newColSpace(cuts, heightOf).base[len(cuts)]+fragEps; {
+				rh := math.Min(math.Max(hint.rest, 1), total-sum)
+				rowH = append(rowH, rh)
+				sum += rh
+				for range perRow {
+					cuts = append(cuts, pad)
+				}
+			}
+		}
 		if !breakRows && !wrapRows && len(cuts) < maxColumns {
 			// Absolutely positioned boxes placed past the last column make
 			// columns of their own (CSS Multi-column 1 section 5.1).

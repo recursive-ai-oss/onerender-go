@@ -172,6 +172,9 @@ func (q *painter) geomOf(f *Fragment, x, y float64) boxGeom {
 	}
 	g.rp = shrinkRadii(g.rb, g.bw[EdgeTop], g.bw[EdgeRight], g.bw[EdgeBottom], g.bw[EdgeLeft])
 	g.rc = shrinkRadii(g.rp, g.pad[EdgeTop], g.pad[EdgeRight], g.pad[EdgeBottom], g.pad[EdgeLeft])
+	if sliceCut {
+		q.applyBlockStrip(&g, f, st)
+	}
 	if shapedBox(st) {
 		q.buildShape(f, st, &g)
 	}
@@ -1511,6 +1514,83 @@ func outlineExtent(f *Fragment) rectSet {
 		}
 	}
 	return r
+}
+
+// applyBlockStrip lays the pieces of a block box that columns or pages cut end
+// to end, so that a background or mask layer is positioned and sized against
+// the whole box and each piece shows its own slice of it (CSS Fragmentation 3
+// section 5.3: box-decoration-break: slice renders as if the box were not
+// fragmented). Only horizontal boxes with a plain stack of pieces are laid out
+// this way.
+func (q *painter) applyBlockStrip(g *boxGeom, f *Fragment, st *Style) {
+	if f.Kind != FragBox || f.Node == NoNode || f.ghost || f.capT != 0 || f.capB != 0 || f.Box.collapsedTable {
+		return
+	}
+	idx := q.p.fragIndex()
+	if int(f.Node) >= len(idx) {
+		return
+	}
+	off, total, n, found := 0.0, 0.0, 0, false
+	var first, last *Fragment
+	for _, fr := range idx[f.Node] {
+		if fr.text || fr.f.Kind != FragBox || fr.f.ghost || fr.f.Box != f.Box {
+			continue
+		}
+		if fr.f.capT != 0 || fr.f.capB != 0 {
+			return
+		}
+		if fr.f == f {
+			found, off = true, total
+		}
+		if first == nil {
+			first = fr.f
+		}
+		last = fr.f
+		if st.WritingMode.Vertical() {
+			total += fr.f.W
+		} else {
+			total += fr.f.H
+		}
+		n++
+	}
+	if n < 2 || !found || first.Resumed || last.Continued {
+		return
+	}
+	if st.WritingMode.Vertical() {
+		// The pieces stack sideways; the first lies at the block start, which
+		// is the right edge in vertical-rl.
+		bs, be := blockEdges(st.WritingMode)
+		px := func(e Edge) float64 {
+			if l := st.Padding[e]; l.Kind == LengthPx {
+				return l.Px
+			}
+			return 0
+		}
+		btop, bbot := borderUsed(st, EdgeTop), borderUsed(st, EdgeBottom)
+		var x0 float64
+		if bs == EdgeRight {
+			x0 = g.bb.X + g.bb.W + off - total
+		} else {
+			x0 = g.bb.X - off
+		}
+		g.strip = true
+		g.sbb = Rect{x0, g.bb.Y, total, g.bb.H}
+		l, r := bs, be
+		if bs == EdgeRight {
+			l, r = be, bs
+		}
+		g.spb = Rect{g.sbb.X + borderUsed(st, l), g.sbb.Y + btop, math.Max(0, total-borderUsed(st, l)-borderUsed(st, r)), math.Max(0, g.bb.H-btop-bbot)}
+		g.scb = Rect{g.spb.X + px(l), g.spb.Y + px(EdgeTop), math.Max(0, g.spb.W-px(l)-px(r)), math.Max(0, g.spb.H-px(EdgeTop)-px(EdgeBottom))}
+		return
+	}
+	bt, bb := borderUsed(st, EdgeTop), borderUsed(st, EdgeBottom)
+	bl, br := borderUsed(st, EdgeLeft), borderUsed(st, EdgeRight)
+	pt := math.Max(0, first.padT-bt)
+	pb := math.Max(0, last.endEdge-bb)
+	g.strip = true
+	g.sbb = Rect{g.bb.X, g.bb.Y - off, g.bb.W, total}
+	g.spb = Rect{g.sbb.X + bl, g.sbb.Y + bt, math.Max(0, g.sbb.W-bl-br), math.Max(0, total-bt-bb)}
+	g.scb = Rect{g.spb.X + g.pad[EdgeLeft], g.spb.Y + pt, math.Max(0, g.spb.W-g.pad[EdgeLeft]-g.pad[EdgeRight]), math.Max(0, g.spb.H-pt-pb)}
 }
 
 // applyStrip lays the pieces of an inline box split over lines end to end,

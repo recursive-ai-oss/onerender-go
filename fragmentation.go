@@ -729,6 +729,13 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 			overflowBreak := kind == FragmentColumns && f != root && f.H > 0 && b.top >= f.H-fragEps && f.Box != nil && f.Box.Style.Height.Kind != LengthAuto && isMonolithicIn(a.frags[len(a.frags)-1], kind)
 
 			p := BreakPoint{End: y0 + a.bottom, Start: y0 + b.top}
+			if f.capT > 0 && f.capB > 0 && a.bottom <= f.capT+fragEps && b.top >= f.H-f.capB-fragEps {
+				// The grid of a table lies between its top and bottom captions
+				// even when it holds no rows: that space is the table's own block
+				// size, not a gap the break drops (CSS Tables 3 section 3).
+				p.Start = p.End
+				fr.rooms = append(fr.rooms, room{p.End, y0 + b.top, cur.avoid, false, false, false, false})
+			}
 			if repHead != nil && a.frags[0] == repHead {
 				// Breaking right after a repeated header only helps if the
 				// row below fits a page of its own with the header and
@@ -1061,6 +1068,17 @@ func (fr *Fragmenter) SliceConsumed(size func(i int) float64, maxN int) ([]Cut, 
 			}
 		}
 		if shifts < maxConsumedShifts && !cut.Forced && !cut.Overflow && cur.kind == FragmentColumns && root != nil && !math.IsInf(h, 1) && next > start+fragEps && next <= cut.End+fragEps {
+			if nr, ok := trailingMarginShift(root, cut.End, cur.maxDepth); ok {
+				shifts++
+				nf := collectBreaks(nr, cur.kind, cur.maxDepth, nil, WritingModeHorizontalTb, nil)
+				nf.parSkip = cur.parSkip
+				nf.preferPoints = cur.preferPoints
+				nf.collectFloats(nr, cur.maxDepth)
+				nf.length, nf.trail, nf.balanced = math.Max(nr.H, flowReach(nr, cur.maxDepth)), cur.trail, cur.balanced
+				cur, root = nf, nr
+			}
+		}
+		if shifts < maxConsumedShifts && !cut.Forced && !cut.Overflow && cur.kind == FragmentColumns && root != nil && !math.IsInf(h, 1) && next > start+fragEps && next <= cut.End+fragEps {
 			if nr, ok := marginShift(root, cut.End, cur.maxDepth); ok {
 				shifts++
 				nf := collectBreaks(nr, cur.kind, cur.maxDepth, nil, WritingModeHorizontalTb, nil)
@@ -1206,6 +1224,67 @@ func marginShift(root *Fragment, y float64, maxDepth int) (*Fragment, bool) {
 		path = append(path, step{f, next})
 		top += f.Children[next].Y
 		f = f.Children[next]
+	}
+	return nil, false
+}
+
+// trailingMarginShift cuts a strip anew for a break at y that falls inside the
+// trailing margin of the last child of a formatting context root: the margin
+// is contained in the root, which ends where the fragmentainer does instead of
+// carrying an empty fragment into the next one, and everything below moves up
+// (CSS Fragmentation 3 section 5.2: a margin that meets the end of a
+// fragmentainer is truncated). It reports false when no such box holds y.
+func trailingMarginShift(root *Fragment, y float64, maxDepth int) (*Fragment, bool) {
+	type step struct {
+		f   *Fragment
+		idx int
+	}
+	var path []step
+	f, top := root, 0.0
+	for depth := 0; depth < maxDepth; depth++ {
+		next := -1
+		for i, c := range f.Children {
+			if c.Kind != FragBox || c.Box == nil || c.Box.OutOfFlow || c.Box.Style.Float != FloatNone {
+				continue
+			}
+			if ct := top + c.Y; ct < y-fragEps && ct+c.H > y+fragEps {
+				next = i
+				break
+			}
+		}
+		if next < 0 {
+			return nil, false
+		}
+		c := f.Children[next]
+		if isTableInternal(c.Box.Style.Display) || c.Box.Style.Display == DisplayTable || c.Box.Style.Display == DisplayInlineTable {
+			// Rows stretch their cells and tables break by their own rules.
+			return nil, false
+		}
+		path = append(path, step{f, next})
+		top += c.Y
+		f = c
+		if len(c.Children) == 0 || c.H-c.padT-c.contH > fragEps || !isBFCRoot(c.Box, false) || multicolApplies(c.Box) ||
+			c.Box.Style.Display != DisplayBlock && c.Box.Style.Display != DisplayFlowRoot {
+			continue
+		}
+		low := math.Inf(-1)
+		for _, k := range c.Children {
+			if k.Kind == FragLine || k.Kind == FragBox && k.Box != nil && !k.Box.OutOfFlow && k.Box.Style.Float == FloatNone {
+				low = math.Max(low, k.Y+math.Max(subtreeReach(k, maxDepth), k.H))
+			}
+		}
+		if end := top + c.padT + c.contH; !math.IsInf(low, -1) && top+low < y-fragEps && end > y+fragEps {
+			parents := make([]*Fragment, len(path)-1)
+			idxs := make([]int, len(path)-1)
+			for k, st := range path[:len(path)-1] {
+				parents[k], idxs[k] = st.f, st.idx
+			}
+			// The box itself is the last step: shiftSiblings shortens the boxes
+			// of the path and moves what follows each of them.
+			parents = append(parents, path[len(path)-1].f)
+			idxs = append(idxs, path[len(path)-1].idx)
+			return shiftSiblings(root, parents, idxs, len(c.Children), end-y), true
+		}
 	}
 	return nil, false
 }
