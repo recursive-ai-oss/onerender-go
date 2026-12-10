@@ -286,3 +286,41 @@ func TestHostDebug(t *testing.T) {
 	pt = c.insertText(pt, "z", typingFmt{})
 	t.Logf("after insert %v err=%v: %s", pt, c.err, c.nd(c.host).InnerHTML())
 }
+
+// A press in a host with nothing to point at puts the caret at the start of
+// the host; a selection over text fills the line box and draws the selected
+// glyphs in white, or in the colours of a ::selection rule.
+func TestHostPressAndSelectionPaint(t *testing.T) {
+	p := newTestPage(t, `<body style="margin:0;font:16px/20px Liberation Sans"><div id=h contenteditable style="margin:10px;width:100px"><span style="display:inline-block;width:40px;height:16px"></span></div>`, 200, 80)
+	p.Pointer(PointerInput{Action: PointerMove, X: 90, Y: 20})
+	p.Pointer(PointerInput{Action: PointerDown, X: 90, Y: 20})
+	p.Pointer(PointerInput{Action: PointerUp, X: 90, Y: 20})
+	if p.sel == nil || p.sel.focus.Node != byID(t, p, "h") {
+		t.Fatalf("no caret in a host without text: %+v", p.sel)
+	}
+
+	p = newTestPage(t, `<body style="margin:0;font:16px/20px Liberation Sans"><style>#g::selection{color:#006}</style><div id=h contenteditable style="margin:10px;width:150px">hello world</div><div id=g contenteditable style="width:150px">more</div>`, 200, 80)
+	focusHost(t, p, "h")
+	keys(p, "S-ArrowRight", "S-ArrowRight")
+	l := NewDisplayList()
+	if err := p.Paint(l, PaintOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	var fill Rect
+	var white bool
+	for i := 0; i < l.Len(); i++ {
+		it := l.Item(i)
+		switch {
+		case it.Kind == ItemFillRect && it.ID.Part() == partSelection:
+			fill = it.Rect
+		case it.Kind == ItemGlyphRun && it.ID.Part() == partSelText:
+			white = true
+		}
+	}
+	if fill.H != 20 || fill.X != 10 || fill.W < 10 {
+		t.Errorf("selection fill %v, want the 20 px line box from x=10", fill)
+	}
+	if !white {
+		t.Error("the selected glyphs are not drawn again in the selection text colour")
+	}
+}

@@ -207,6 +207,10 @@ func (p *Page) crossingFrom(from NodeID, oldChain []NodeID, to NodeID, e ptrEven
 		if to != NoNode {
 			ev := e
 			ev.related = from
+			if from != NoNode && !p.tree.valid(from) && len(oldChain) > 0 {
+				// the element is gone; browsers name its nearest ancestor that is left
+				ev.related = oldChain[0]
+			}
 			p.fireMouse(overT, to, ev, true, true)
 			for _, n := range enters {
 				p.fireMouse(enterT, n, ev, false, false)

@@ -380,7 +380,19 @@ func (p *Page) caretRect(pt TextPosition) (Rect, bool) {
 			}
 		}
 	}
-	return p.emptyCaretRect(e)
+	r, ok := p.emptyCaretRect(e)
+	if ok && p.tree.nodes[e].first != NoNode {
+		// Beside content that carries no caret stops (an empty inline box)
+		// the caret is as tall as the line's font, centred in the line.
+		if st := p.tree.nodes[e].style; st != nil {
+			line, m, _ := p.lineBox(st)
+			h := math.Round(m.ascent) + math.Round(m.descent)
+			if h < line {
+				r.Y, r.H = r.Y+math.Round((line-h)/2), h
+			}
+		}
+	}
+	return r, ok
 }
 
 // leafEdgeRect is the caret rectangle at the start (end false) or the end of
@@ -694,6 +706,10 @@ func (p *Page) hostPointAt(host NodeID, x, y float64) (TextPosition, bool) {
 		if dy < bdy || dy == bdy && dx < bdx {
 			bdy, bdx, best, found = dy, dx, c.at(x, y), true
 		}
+	}
+	if !found {
+		// A host with no text to point at: the start of its content.
+		return TextPosition{Node: host}, true
 	}
 	return best, found
 }
