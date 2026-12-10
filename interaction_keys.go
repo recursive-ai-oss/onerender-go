@@ -56,6 +56,7 @@ func (p *Page) keyDown(k KeyInput) {
 	}
 	st := p.in()
 	st.lastKey = true
+	p.dismissBubble()
 	// A release the host never sent does not hold back the next press.
 	st.dropUp = false
 	if st.chgPending {

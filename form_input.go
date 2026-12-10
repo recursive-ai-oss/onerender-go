@@ -560,6 +560,7 @@ func (p *Page) Focus(id NodeID, opt FocusOptions) bool {
 		return true
 	}
 	p.blurFrames()
+	p.dismissBubble()
 	old := in.focus
 	if old != NoNode {
 		p.blurNode(old, id)

@@ -19,6 +19,8 @@ type formsState struct {
 	autofocused bool
 	// chooser supplies files for file inputs.
 	chooser FileChooser
+	// bubble is the validation bubble showing, if any.
+	bubble *bubbleState
 }
 
 func (p *Page) formsOf() *formsState {
@@ -797,6 +799,13 @@ func (p *Page) carryForms(old *formsState, oldDOM []int32) {
 	if in := old.in; in != nil {
 		in.focus, in.hover, in.active = remap(in.focus), remap(in.hover), remap(in.active)
 		in.downTarget, in.drag, in.dragRange, in.open = remap(in.downTarget), remap(in.drag), remap(in.dragRange), remap(in.open)
+		if old.bubble != nil {
+			if nb := remap(old.bubble.node); nb != NoNode {
+				old.bubble.node = nb
+			} else {
+				old.bubble = nil
+			}
+		}
 		if in.xd != nil {
 			in.xd.target, in.xd.entered = remap(in.xd.target), remap(in.xd.entered)
 		}

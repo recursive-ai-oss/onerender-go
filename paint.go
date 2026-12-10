@@ -350,6 +350,7 @@ func (p *Page) paintBody(q *painter, popup bool) {
 	}
 	if popup {
 		q.paintPopup()
+		q.paintBubble()
 		q.paintCaret()
 	}
 }

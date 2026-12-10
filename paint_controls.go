@@ -16,6 +16,7 @@ import (
 const (
 	partControl = 340 // + index: the shapes of one control face
 	partPopup   = 350 // the open drop-down of a select and its rows
+	partBubble  = 352 // the validation bubble
 )
 
 // ItemPartSelectPopup is the part number (see [ItemID.Part]) of the items

@@ -51,6 +51,9 @@ func (p *Page) controlSig() uint64 {
 	if f == nil {
 		return uint64(h)
 	}
+	if b := f.bubble; b != nil {
+		h = h.u(uint64(b.node)).s(b.msg)
+	}
 	if in := f.in; in != nil {
 		h = h.u(uint64(in.focus)).b(in.focusKeyboard).u(uint64(in.hover)).u(uint64(in.active)).
 			u(uint64(in.open)).u(uint64(in.hi)).b(in.pageBlurred).u(uint64(in.drag)).u(uint64(in.dragRange)).

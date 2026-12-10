@@ -76,6 +76,7 @@ func (p *Page) replaceRange(id NodeID, c *ctl, a, b int, text, inputType, kind s
 // touchControl brings a control's drawn content and caret up to date after
 // its value or selection changed.
 func (p *Page) touchControl(id NodeID, c *ctl) {
+	p.dismissBubble()
 	p.in().caretT = p.in().now
 	p.refreshControl(id, c)
 	if p.noteValueState(id, c) {
