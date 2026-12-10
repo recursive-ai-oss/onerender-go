@@ -36,11 +36,12 @@ var mediaTabOrder = [...]mediaPartKind{mpPlay, mpVolume, mpMute, mpFullscreen, m
 
 // Sizes of the controls in CSS px.
 const (
-	mediaBarH        = 48  // video: height of the bar of buttons
-	mediaBtnV        = 48  // video: a button's box
-	mediaBtnA        = 32  // audio: a button's box
-	mediaScrim       = 111 // video: height of the shade under the bar
-	mediaAudioH      = 54  // audio: height of the pill
+	mediaBarH        = 48 // video: height of the bar of buttons
+	mediaTimelineH   = 24 // video: height of the timeline row under it
+	mediaBtnV        = 48 // video: a button's box
+	mediaBtnA        = 32 // audio: a button's box
+	mediaScrim       = 93 // video: height of the shade under the bar
+	mediaAudioH      = 54 // audio: height of the pill
 	mediaMenuW       = 200
 	mediaMenuRowH    = 46
 	mediaHideAfterMs = 3000
@@ -69,7 +70,8 @@ type mediaUI struct {
 // area they were laid out in.
 type mediaGeo struct {
 	area   Rect // the element's padding box
-	bar    Rect // the bar of buttons
+	bar    Rect // the bar: the buttons, and under them the timeline of a video
+	row    Rect // the row of buttons
 	rect   [mpCount]Rect
 	has    [mpCount]bool
 	track  Rect // the timeline's track
@@ -111,8 +113,13 @@ func appendInt(b []byte, n int) []byte {
 // the duration when there is room and the duration is known.
 func (m *MediaElement) timeLabel(withDuration bool) string {
 	s := mediaTimeText(m.curTime)
-	if withDuration && !math.IsNaN(m.duration) && !math.IsInf(m.duration, 0) {
-		s += " / " + mediaTimeText(m.duration)
+	if withDuration && !math.IsInf(m.duration, 0) {
+		// An unknown length reads as zero, as in browsers.
+		d := m.duration
+		if math.IsNaN(d) {
+			d = 0
+		}
+		s += " / " + mediaTimeText(d)
 	}
 	return s
 }
@@ -140,6 +147,7 @@ func (m *MediaElement) geo(area Rect, volOpen bool) mediaGeo {
 	if m.audio {
 		h := math.Min(area.H, mediaAudioH)
 		g.bar = Rect{area.X, area.Y, area.W, h}
+		g.row = g.bar
 		box := float64(mediaBtnA)
 		pad := math.Floor((h - box) / 2)
 		y := area.Y + (h-box)/2
@@ -166,7 +174,7 @@ func (m *MediaElement) geo(area Rect, volOpen bool) mediaGeo {
 		if w >= 150 {
 			g.text = m.timeLabel(w >= 180)
 			g.textX = x + 4
-			x += 4 + mediaTextWidth(g.text, 14) + 4
+			x += 4 + mediaTextWidth(g.text, 14) + 8
 		}
 		if w >= 100 {
 			tx, tr := x, right
@@ -175,15 +183,19 @@ func (m *MediaElement) geo(area Rect, volOpen bool) mediaGeo {
 			}
 			if tr-tx >= 24 {
 				g.set(mpTimeline, Rect{tx, y, tr - tx, box})
-				g.track = Rect{tx + 8, area.Y + h/2 - 2, tr - tx - 16, 4}
+				g.track = Rect{tx + 8, area.Y + h/2 - 2, tr - tx - 24, 4}
 			}
 		}
 		return g
 	}
+	// Two rows: the buttons over the timeline, which spans the width less a
+	// 16 px inset on each side and sits 24 px above the bottom edge.
 	h := math.Min(area.H, mediaBarH)
-	g.bar = Rect{area.X, area.Y + area.H - h, area.W, h}
+	full := math.Min(area.H, mediaBarH+mediaTimelineH)
+	g.bar = Rect{area.X, area.Y + area.H - full, area.W, full}
+	g.row = Rect{area.X, g.bar.Y, area.W, h}
 	box := float64(mediaBtnV)
-	y := g.bar.Y
+	y := g.row.Y
 	x, right := area.X, area.X+w
 	if w >= 48 {
 		g.set(mpOverflow, Rect{right - box, y, box, h})
@@ -215,9 +227,10 @@ func (m *MediaElement) geo(area Rect, volOpen bool) mediaGeo {
 		g.textX = x
 		x += mediaTextWidth(g.text, 14) + 8
 	}
-	if right-x >= 32+8 {
-		g.set(mpTimeline, Rect{x, y, right - x, h})
-		g.track = Rect{x + 16, y + h/2 - 2, right - x - 32, 4}
+	if w >= 48 {
+		bot := area.Y + area.H
+		g.set(mpTimeline, intersectRect(Rect{area.X, bot - 34, w, 24}, area))
+		g.track = Rect{area.X + 16, bot - 24, w - 32, 4}
 	}
 	return g
 }
@@ -822,7 +835,12 @@ func (p *Page) menuGeo(m *MediaElement) (panel Rect, rows, first int, ok bool) {
 	if !found || m.ui.menu == 0 {
 		return Rect{}, 0, 0, false
 	}
-	g := m.geo(area, false)
+	// The panel sits above the button bar: for a video 48 px up from the
+	// bottom edge, whatever the timeline row below it.
+	anchor := m.geo(area, false).bar.Y
+	if !m.audio {
+		anchor = area.Y + area.H - mediaBarH
+	}
 	all := len(m.menuRows())
 	if all == 0 {
 		return Rect{}, 0, 0, false
@@ -834,7 +852,7 @@ func (p *Page) menuGeo(m *MediaElement) (panel Rect, rows, first int, ok bool) {
 	rows = all
 	if !m.audio {
 		// The panel stays inside the element and scrolls there.
-		room := int(math.Floor((g.bar.Y - area.Y - 4) / mediaMenuRowH))
+		room := int(math.Floor((area.H - mediaBarH - 4) / mediaMenuRowH))
 		if room < 1 {
 			room = 1
 		}
@@ -850,7 +868,7 @@ func (p *Page) menuGeo(m *MediaElement) (panel Rect, rows, first int, ok bool) {
 		first = 0
 	}
 	h := float64(rows) * mediaMenuRowH
-	panel = Rect{area.X + area.W - inset - mediaMenuW, g.bar.Y - 4 - h, mediaMenuW, h}
+	panel = Rect{area.X + area.W - inset - mediaMenuW, anchor - 4 - h, mediaMenuW, h}
 	return panel, rows, first, true
 }
 

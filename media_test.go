@@ -404,7 +404,7 @@ func TestMediaControlsPointer(t *testing.T) {
 	s.Ready(HaveEnoughData)
 	log := recordMedia(p, id)
 	// play button: first 48 px of the bar at the bottom
-	click(p, 24, 176)
+	click(p, 24, 152)
 	if m.Paused() || !eq(log, "play playing") {
 		t.Fatalf("paused=%v events %v", m.Paused(), *log)
 	}
@@ -416,19 +416,19 @@ func TestMediaControlsPointer(t *testing.T) {
 	}
 	// mute button: third from the right
 	*log = nil
-	click(p, 700-48*3+24, 176)
+	click(p, 700-48*3+24, 152)
 	if !m.Muted() || !eq(log, "volumechange") {
 		t.Fatalf("mute: %v %v", m.Muted(), *log)
 	}
 	// timeline
 	g := m.geo(Rect{0, 0, 700, 200}, false)
 	x := g.track.X + g.track.W/4
-	click(p, x, 176)
+	click(p, x, 178)
 	if h.players[0].seek < 24 || h.players[0].seek > 26 {
 		t.Fatalf("timeline seek %v", h.players[0].seek)
 	}
 	// overflow menu: open, pick the speed list, then 1.5
-	click(p, 700-24, 176)
+	click(p, 700-24, 152)
 	if m.ui.menu != 1 {
 		t.Fatal("menu closed")
 	}
@@ -452,7 +452,7 @@ func TestMediaControlsPointer(t *testing.T) {
 		t.Fatalf("rate %v menu %v", m.PlaybackRate(), m.ui.menu)
 	}
 	// a press outside closes the menu and does nothing else
-	click(p, 700-24, 176)
+	click(p, 700-24, 152)
 	n := len(h.players[0].calls)
 	click(p, 200, 60)
 	if m.ui.menu != 0 || len(h.players[0].calls) != n {

@@ -102,14 +102,14 @@ func mediaColors(audio, dark bool) mediaPalette {
 	switch {
 	case !audio:
 		return mediaPalette{icon: rgb8(255, 255, 255), text: rgb8(255, 255, 255), hover: rgba8(255, 255, 255, 0.2),
-			track: rgba8(255, 255, 255, 0.3), buffered: rgba8(255, 255, 255, 0.5), played: rgb8(255, 255, 255), thumb: rgb8(255, 255, 255)}
+			track: rgba8(255, 255, 255, 0.65), buffered: rgba8(255, 255, 255, 0.8), played: rgb8(255, 255, 255), thumb: rgb8(255, 255, 255)}
 	case dark:
-		return mediaPalette{icon: rgb8(0xe8, 0xea, 0xed), text: rgb8(0xe8, 0xea, 0xed), hover: rgba8(0xe8, 0xea, 0xed, 0.16),
-			track: rgba8(0xe8, 0xea, 0xed, 0.3), buffered: rgba8(0xe8, 0xea, 0xed, 0.5), played: rgb8(0xe8, 0xea, 0xed), thumb: rgb8(0xe8, 0xea, 0xed),
-			pill: rgb8(0x3b, 0x3b, 0x3b), hasPill: true}
+		return mediaPalette{icon: rgb8(255, 255, 255), text: rgb8(0xe5, 0xe5, 0xe5), hover: rgba8(255, 255, 255, 0.16),
+			track: rgba8(255, 255, 255, 0.63), buffered: rgba8(255, 255, 255, 0.8), played: rgb8(255, 255, 255), thumb: rgb8(255, 255, 255),
+			pill: rgb8(0x36, 0x36, 0x36), hasPill: true}
 	}
-	return mediaPalette{icon: rgb8(0x5f, 0x63, 0x68), text: rgb8(0x5f, 0x63, 0x68), hover: rgba8(0x5f, 0x63, 0x68, 0.12),
-		track: rgba8(0x5f, 0x63, 0x68, 0.3), buffered: rgba8(0x5f, 0x63, 0x68, 0.5), played: rgb8(0x5f, 0x63, 0x68), thumb: rgb8(0x5f, 0x63, 0x68),
+	return mediaPalette{icon: rgb8(0, 0, 0), text: rgb8(0x20, 0x20, 0x20), hover: rgba8(0, 0, 0, 0.12),
+		track: rgba8(0, 0, 0, 0.63), buffered: rgba8(0, 0, 0, 0.8), played: rgb8(0, 0, 0), thumb: rgb8(0, 0, 0),
 		pill: rgb8(0xf1, 0xf3, 0xf4), hasPill: true}
 }
 
@@ -172,9 +172,9 @@ func (c *mediaPaint) icon(k mediaPartKind, r Rect, m *MediaElement, col Color) {
 	switch k {
 	case mpPlay:
 		if m.paused || m.Ended() {
-			b.MoveTo(cx-5, cy-7)
-			b.LineTo(cx+7, cy)
-			b.LineTo(cx-5, cy+7)
+			b.MoveTo(cx-5, cy-5.5)
+			b.LineTo(cx+4.5, cy)
+			b.LineTo(cx-5, cy+5.5)
 			b.Close()
 		} else {
 			for _, x := range [...]float64{cx - 6, cx + 2} {
@@ -186,24 +186,27 @@ func (c *mediaPaint) icon(k mediaPartKind, r Rect, m *MediaElement, col Color) {
 			}
 		}
 	case mpMute:
-		b.MoveTo(cx-9, cy-3)
-		b.LineTo(cx-5, cy-3)
-		b.LineTo(cx, cy-8)
-		b.LineTo(cx, cy+8)
-		b.LineTo(cx-5, cy+3)
-		b.LineTo(cx-9, cy+3)
+		// Drawn at 0.85 of the 24-unit glyph, a pixel right of centre.
+		cx++
+		const k = 0.85
+		b.MoveTo(cx-9*k, cy-3*k)
+		b.LineTo(cx-5*k, cy-3*k)
+		b.LineTo(cx, cy-8*k)
+		b.LineTo(cx, cy+8*k)
+		b.LineTo(cx-5*k, cy+3*k)
+		b.LineTo(cx-9*k, cy+3*k)
 		b.Close()
 		if m.muted || m.volume == 0 {
-			lineQuad(&b, cx+3, cy-4, cx+9, cy+4, 1.8)
-			lineQuad(&b, cx+9, cy-4, cx+3, cy+4, 1.8)
+			lineQuad(&b, cx+3*k, cy-4*k, cx+9*k, cy+4*k, 1.8)
+			lineQuad(&b, cx+9*k, cy-4*k, cx+3*k, cy+4*k, 1.8)
 		} else {
-			arcQuads(&b, cx, cy, 5, -0.9, 0.9, 1.8)
+			arcQuads(&b, cx, cy, 5*k, -0.9, 0.9, 2.2)
 			if m.volume > 0.5 {
-				arcQuads(&b, cx, cy, 9, -0.9, 0.9, 1.8)
+				arcQuads(&b, cx, cy, 9*k, -0.9, 0.9, 2.2)
 			}
 		}
 	case mpFullscreen:
-		s, a := 8.0, 5.0
+		s, a := 6.0, 4.0
 		if m.fullscreen {
 			// the corners point inwards
 			for _, sx := range [...]float64{-1, 1} {
@@ -233,8 +236,8 @@ func (c *mediaPaint) icon(k mediaPartKind, r Rect, m *MediaElement, col Color) {
 			}
 		}
 	case mpOverflow:
-		for _, dy := range [...]float64{-6, 0, 6} {
-			c.rrect(Rect{cx - 1.8, cy + dy - 1.8, 3.6, 3.6}, 1.8, col)
+		for _, dy := range [...]float64{-5.2, 0, 5.2} {
+			c.rrect(Rect{cx + 1 - 1.8, cy + dy - 1.8, 3.6, 3.6}, 1.8, col)
 		}
 		return
 	}
@@ -264,20 +267,17 @@ func (q *painter) paintMediaControls(node NodeID, m *MediaElement, area Rect, st
 	if m.audio {
 		c.rrect(area.intersect(g.bar), g.bar.H/2, pal.pill)
 	} else {
-		// The shade under the bar: black fading in from the top, eased.
-		sh := math.Min(mediaScrim, area.H)
+		// The shade under the bar: black fading in from the top, opaque over the lower quarter.
+		sh := float64(mediaScrim)
 		r := Rect{area.X, area.Y + area.H - sh, area.W, sh}
-		stops := []GradientStop{
-			{0, rgba8(0, 0, 0, 0)}, {0.2, rgba8(0, 0, 0, 0.03)}, {0.4, rgba8(0, 0, 0, 0.11)},
-			{0.6, rgba8(0, 0, 0, 0.22)}, {0.8, rgba8(0, 0, 0, 0.32)}, {1, rgba8(0, 0, 0, 0.4)},
-		}
+		stops := []GradientStop{{0, rgba8(0, 0, 0, 0)}, {0.77, rgba8(0, 0, 0, 1)}, {1, rgba8(0, 0, 0, 1)}}
 		if gp, err := l.AddGradient(Gradient{Kind: PaintLinear, From: [2]float64{r.X, r.Y}, To: [2]float64{r.X, r.Y + r.H}}, stops); err == nil {
 			l.FillRect(c.id(), r, gp)
 		}
 	}
 	dim := func(col Color, on bool) Color {
 		if !on {
-			col.A *= 0.38
+			col.A *= 0.3
 		}
 		return col
 	}
@@ -286,7 +286,7 @@ func (q *painter) paintMediaControls(node NodeID, m *MediaElement, area Rect, st
 			continue
 		}
 		r := g.rect[k]
-		on := enabled || k == mpOverflow
+		on := enabled || m.audio && k == mpOverflow
 		if on && (u.over && u.hover == k || focused && u.focus == k || u.down == k) {
 			d := 36.0
 			if m.audio {
@@ -298,11 +298,18 @@ func (q *painter) paintMediaControls(node NodeID, m *MediaElement, area Rect, st
 		c.icon(k, r, m, dim(pal.icon, on))
 	}
 	if g.text != "" {
-		q.mediaText(c, g.text, g.textX, g.bar.Y+g.bar.H/2, dim(pal.text, enabled), st)
+		q.mediaText(c, g.text, g.textX, g.row.Y+g.row.H/2, pal.text, st)
 	}
 	if g.has[mpTimeline] {
 		tr := g.track
-		c.rrect(tr, 2, dim(pal.track, enabled))
+		tc := pal.track
+		if !enabled {
+			tc.A = 0.3
+			if m.audio {
+				tc.A = 0.2
+			}
+		}
+		c.rrect(tr, 2, tc)
 		if !math.IsNaN(m.duration) && !math.IsInf(m.duration, 0) && m.duration > 0 {
 			for _, b := range m.buffered {
 				x0 := tr.X + tr.W*math.Min(1, math.Max(0, b.Start/m.duration))
