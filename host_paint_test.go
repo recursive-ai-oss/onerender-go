@@ -1,6 +1,9 @@
 package onerender
 
-import "testing"
+import (
+	"fmt"
+	"testing"
+)
 
 func TestSpellingErrorColourAndShadowApplyToMarkedGlyphs(t *testing.T) {
 	const doc = `<style>div::spelling-error{color:#ff0000;text-shadow:3px 2px #0000ff}</style><body style="margin:0;font:16px Liberation Sans"><div id=h contenteditable>teh cat</div>`
@@ -192,5 +195,23 @@ func TestVideoSpeedListRisesAboveTheElement(t *testing.T) {
 	click(p, panel.X+10, panel.Y+float64(rows-1)*mediaMenuRowH+mediaMenuRowH/2) // the last row, 2
 	if m.PlaybackRate() != 2 || m.ui.menu != 0 {
 		t.Fatalf("rate %v menu %v", m.PlaybackRate(), m.ui.menu)
+	}
+}
+
+// A colour set while the picker is open paints as a page loaded with that
+// colour.
+func TestInputColorPaintsAsFreshPage(t *testing.T) {
+	const doc = `<body style="margin:0"><input id=c type=color value="%s">`
+	p := newTestPage(t, fmt.Sprintf(doc, "#112233"), 200, 80)
+	p.InputColor(byID(t, p, "c"), "#ff8800")
+	a, b := NewDisplayList(), NewDisplayList()
+	if err := p.Paint(a, PaintOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if err := newTestPage(t, fmt.Sprintf(doc, "#ff8800"), 200, 80).Paint(b, PaintOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if !listsEqual(t, a, b) {
+		t.Fatal("the list after InputColor differs from a fresh page's")
 	}
 }
