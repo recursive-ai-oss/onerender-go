@@ -56,6 +56,11 @@ func (r *renderer) drawRun(i int, it *onerender.Item) {
 	s := rd.Size / upem
 	c := toNRGBA(rd.Color)
 	fc := r.colorOf(rd.Face)
+	shadow := rd.Blur > 0 || rd.Shadow
+	var sil *silhouette
+	if shadow && fc.any {
+		sil = r.newSilhouette(it.Rect, rd.Blur)
+	}
 	var b oneimage.PathBuilder
 	any := false
 	slant := rd.SynthSlant
@@ -66,7 +71,10 @@ func (r *renderer) drawRun(i int, it *onerender.Item) {
 		}
 		px, py := rd.Origin[0]+xs[gi], rd.Origin[1]+ys[gi]
 		px = r.quarterPixel(px)
-		if rd.Blur == 0 && fc.any {
+		if shadow && fc.any && r.stampColorGlyph(sil, rd, g, px, py, fc) {
+			continue
+		}
+		if !shadow && fc.any {
 			if r.drawColorPaint(rd, g, px, py) {
 				continue
 			}
@@ -114,6 +122,13 @@ func (r *renderer) drawRun(i int, it *onerender.Item) {
 				b.Close()
 			}
 		}
+	}
+	if sil != nil && c.A != 0 {
+		if rd.Blur > 0 {
+			sx, sy := r.scales()
+			blurPlane(sil.plane, sil.reg.Dx(), sil.reg.Dy(), 1, rd.Blur/2*sx, rd.Blur/2*sy, false)
+		}
+		r.paintMask(sil.plane, sil.reg, c)
 	}
 	if !any || c.A == 0 {
 		return

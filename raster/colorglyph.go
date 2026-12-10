@@ -124,24 +124,39 @@ func (r *renderer) drawColorRaster(rd *onerender.RunData, g uint16, px, py float
 
 // drawExact draws a glyph from a picture made for the device pixels it covers.
 func (r *renderer) drawExact(rd *onerender.RunData, g uint16, px, py float64, kind uint8) bool {
+	pic, ipx, ipy, pen, kd := r.exactFor(rd, g, px, py, kind, rd.Color)
+	if pic == nil {
+		return false
+	}
+	// The picture's corner in local space: its device pixel less the pen's.
+	x0 := px + (ipx+float64(pic.ox)-pen.X)*kd
+	y0 := py + (ipy+float64(pic.oy)-pen.Y)*kd
+	dst := onerender.Rect{X: x0, Y: y0, W: float64(pic.t.w) * kd, H: float64(pic.t.h) * kd}
+	r.drawTexture(pic.t, onerender.Rect{W: float64(pic.t.w), H: float64(pic.t.h)}, dst, true, nil)
+	return true
+}
+
+// exactFor finds the exact picture of glyph g for the pen at (px, py), made
+// with fg as the text colour: the picture, the whole device pixel its corner
+// offsets count from, the pen in layer pixels and the size of a device pixel
+// in local units. The picture is nil when the glyph cannot be drawn.
+func (r *renderer) exactFor(rd *onerender.RunData, g uint16, px, py float64, kind uint8, fg onerender.Color) (pic *colorPic, ipx, ipy float64, pen oneimage.Vec2, kd float64) {
 	upem := float64(rd.Face.Face.UnitsPerEm())
 	sx, _ := r.scales()
 	k := sx / r.dpr // the scale of the matrix alone
-	pen := r.devM().Apply(oneimage.Vec2{X: px, Y: py})
-	ipx := math.Floor(pen.X)
+	pen = r.devM().Apply(oneimage.Vec2{X: px, Y: py})
+	ipx = math.Floor(pen.X)
 	phase := int(math.Floor((pen.X-ipx)*4 + 0.5))
 	if phase >= 4 {
 		phase, ipx = 0, ipx+1
 	}
 	// The baseline sits on a whole device pixel, as text is placed in browsers.
-	ipy := math.Floor(pen.Y + 0.5)
+	ipy = math.Floor(pen.Y + 0.5)
 	size := rd.Size * sx
 	if !(size > 0) || !(upem > 0) || size > 4096 {
-		return false
+		return nil, 0, 0, pen, 0
 	}
-	fg := rd.Color
 	key := exactKey{g: g, size: int32(math.Round(size * 64)), phase: uint8(phase), fg: packColor(fg), kind: kind}
-	var pic *colorPic
 	if v, ok := rd.Face.Cache().Load(key); ok {
 		pic = v.(*colorPic)
 	} else {
@@ -149,15 +164,120 @@ func (r *renderer) drawExact(rd *onerender.RunData, g uint16, px, py float64, ki
 		remember(rd.Face, key, pic)
 	}
 	if pic.t == nil {
+		return nil, 0, 0, pen, 0
+	}
+	return pic, ipx, ipy, pen, 1 / (r.dpr * k)
+}
+
+// silhouette collects the shapes of the colour glyphs of one run, in
+// coverage over a device region, so a text shadow can blur them once and
+// fill them with the shadow colour: browsers shadow an emoji by its outline,
+// not by its colours.
+type silhouette struct {
+	reg   image.Rectangle // surface pixels
+	plane []float32
+}
+
+// newSilhouette opens a silhouette over the device pixels the run's bounds
+// and a blur of the given size can reach, or nil when none is visible.
+func (r *renderer) newSilhouette(bounds onerender.Rect, blur float64) *silhouette {
+	sx, sy := r.scales()
+	mx, my := int(math.Ceil(3*blur/2*sx))+1, int(math.Ceil(3*blur/2*sy))+1
+	vis := r.st.clip.rect.Intersect(r.cur.rect())
+	painted := vis.Intersect(r.localBounds(bounds))
+	if painted.Empty() {
+		return nil
+	}
+	reg := image.Rect(painted.Min.X-mx, painted.Min.Y-my, painted.Max.X+mx, painted.Max.Y+my)
+	if reg.Dx()*reg.Dy() > r.maxLive {
+		r.fail(errLayer)
+		return nil
+	}
+	return &silhouette{reg: reg, plane: make([]float32, reg.Dx()*reg.Dy())}
+}
+
+// stamp adds the alpha of t, whose top left pixel lies at surface pixel
+// (x, y), to the shape.
+func (s *silhouette) stamp(t *tex, x, y int) {
+	w := s.reg.Dx()
+	for ty := 0; ty < t.h; ty++ {
+		py := y + ty - s.reg.Min.Y
+		if py < 0 || py >= s.reg.Dy() {
+			continue
+		}
+		for tx := 0; tx < t.w; tx++ {
+			px := x + tx - s.reg.Min.X
+			if px < 0 || px >= w {
+				continue
+			}
+			a := float32(t.pix[4*(ty*t.w+tx)+3]) / 255
+			o := &s.plane[py*w+px]
+			*o = *o + a - *o*a
+		}
+	}
+}
+
+// stampColorGlyph adds the shape of glyph g to s and reports whether the
+// glyph is a colour picture.
+func (r *renderer) stampColorGlyph(s *silhouette, rd *onerender.RunData, g uint16, px, py float64, fc faceColor) bool {
+	opaque := onerender.Color{A: 1}
+	kind := uint8(0)
+	if c := rd.Face.Face.Colors(); fc.paint && c != nil && c.HasPaint(onefont.GlyphID(g)) {
+		kind = 1
+	} else if rd.Face.ColorLayers(g) != nil {
+		return false
+	} else if fc.bitmap && r.spriteFor(rd, g) != nil {
+		pic := r.spriteFor(rd, g)
+		if s == nil {
+			return true
+		}
+		sx, sy := r.scales()
+		dw, dh := int(math.Round(pic.em[2]*rd.Size*sx)), int(math.Round(pic.em[3]*rd.Size*sy))
+		if dw < 1 || dh < 1 || dw > 4096 || dh > 4096 {
+			return true
+		}
+		at := r.devM().Apply(oneimage.Vec2{X: px + pic.em[0]*rd.Size, Y: py - pic.em[1]*rd.Size})
+		s.stamp(fitAlpha(pic.t, dw, dh), int(math.Round(at.X))+r.cur.x0, int(math.Round(at.Y))+r.cur.y0)
+		return true
+	} else if fc.svg {
+		if _, ok := rd.Face.Face.SVGDocument(onefont.GlyphID(g)); !ok {
+			return false
+		}
+		kind = 2
+	} else {
 		return false
 	}
-	// The picture's corner in local space: its device pixel less the pen's.
-	kd := 1 / (r.dpr * k)
-	x0 := px + (ipx+float64(pic.ox)-pen.X)*kd
-	y0 := py + (ipy+float64(pic.oy)-pen.Y)*kd
-	dst := onerender.Rect{X: x0, Y: y0, W: float64(pic.t.w) * kd, H: float64(pic.t.h) * kd}
-	r.drawTexture(pic.t, onerender.Rect{W: float64(pic.t.w), H: float64(pic.t.h)}, dst, true, nil)
+	if s == nil {
+		return true
+	}
+	pic, ipx, ipy, _, _ := r.exactFor(rd, g, px, py, kind, opaque)
+	if pic != nil {
+		s.stamp(pic.t, int(ipx)+pic.ox+r.cur.x0, int(ipy)+pic.oy+r.cur.y0)
+	}
 	return true
+}
+
+// fitAlpha scales the alpha of t to w by h pixels, averaging the source pixels
+// each result pixel covers.
+func fitAlpha(t *tex, w, h int) *tex {
+	out := &tex{w: w, h: h, pix: make([]uint8, w*h*4)}
+	for y := 0; y < h; y++ {
+		y0, y1 := y*t.h/h, max((y+1)*t.h/h, y*t.h/h+1)
+		for x := 0; x < w; x++ {
+			x0, x1 := x*t.w/w, max((x+1)*t.w/w, x*t.w/w+1)
+			sum, n := 0, 0
+			for sy := y0; sy < y1 && sy < t.h; sy++ {
+				for sx := x0; sx < x1 && sx < t.w; sx++ {
+					sum += int(t.pix[4*(sy*t.w+sx)+3])
+					n++
+				}
+			}
+			if n > 0 {
+				out.pix[4*(y*w+x)+3] = uint8(sum / n)
+			}
+		}
+	}
+	return out
 }
 
 func packColor(c onerender.Color) uint32 {

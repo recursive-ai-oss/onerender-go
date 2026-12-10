@@ -227,3 +227,19 @@ func TestSVGGlyphFromFont(t *testing.T) {
 		t.Error("the gzip document drew differently from the plain one")
 	}
 }
+
+// A text shadow of a colour glyph is its silhouette in the shadow colour,
+// blurred or not, never the glyph's own colours.
+func TestColorGlyphShadowIsSilhouette(t *testing.T) {
+	const page = `<meta charset=utf-8><body style="margin:0;font:48px/60px Emoji;text-shadow:%s">😀`
+	for _, sub := range []string{"COLRv1", "CBDT"} {
+		img, _ := renderEmoji(t, sub, fmt.Sprintf(page, "30px 0 0 #00f"), 160, 60, 1)
+		if n := countNear(img, 0, 0, 255, 10); n < 1000 {
+			t.Errorf("%s: %d shadow-coloured pixels, want a face-sized silhouette", sub, n)
+		}
+		blur, _ := renderEmoji(t, sub, fmt.Sprintf(page, "0 0 6px #00f"), 160, 60, 1)
+		if colourful(blur) < 1000 {
+			t.Errorf("%s: blurred shadow missing", sub)
+		}
+	}
+}

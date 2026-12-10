@@ -625,7 +625,9 @@ type RunData struct {
 	SynthBold bool
 	// SynthSlant is the tangent of the slant given to a face with no italic.
 	SynthSlant float64
-	first, n   int32
+	// Shadow marks a text-shadow run, drawn as the silhouette of colour glyphs.
+	Shadow   bool
+	first, n int32
 }
 
 // TagRole is a PDF structure type (ISO 32000-2 section 14.8.4) or Artifact.

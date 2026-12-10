@@ -64,7 +64,7 @@ func (l *DisplayList) replaySubset(src *DisplayList, keep []bool, salt ItemID) {
 				g, x, y, c := src.GlyphsOf(i)
 				_ = l.DrawGlyphRun(id, GlyphRunSpec{Face: r.Face, Size: r.Size, Origin: r.Origin, Color: r.Color,
 					Glyphs: g, X: x, Y: y, Clusters: c, Text: r.Text, RTL: r.RTL, Blur: r.Blur,
-					SynthBold: r.SynthBold, SynthSlant: r.SynthSlant})
+					SynthBold: r.SynthBold, SynthSlant: r.SynthSlant, Shadow: r.Shadow})
 			}
 		case ItemBackdropFilter:
 			_ = l.DrawBackdropFilter(id, it.Rect, it.Radii, src.FilterOf(i))
