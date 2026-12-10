@@ -420,7 +420,7 @@ func (c *layoutCtx) flushFloats(y float64) {
 			h := q[i].holder
 			k := h.Children[len(h.Children)-1]
 			k.parent = h
-			k.X, k.Y = k.absX-h.absX, k.absY-h.absY
+			k.X, k.Y = k.absX-h.absX, relativeY(k.absY, h.absY, 0)
 		}
 	}
 	c.fqAlt = q[:0]

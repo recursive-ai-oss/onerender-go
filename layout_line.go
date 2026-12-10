@@ -1346,7 +1346,7 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 			abs = abs[:len(abs)-1]
 			for _, ch := range cur.Children {
 				ax, ay := ch.absX, ch.absY
-				ch.X, ch.Y = ax-cp.x, ay-cp.y
+				ch.X, ch.Y = ax-cp.x, relativeY(ay, cp.y, 0)
 				ch.parent = cur
 				if ch.Kind == FragInline || ch.Kind == FragBox {
 					// position: relative moves an inline box or an inline-level

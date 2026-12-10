@@ -1698,7 +1698,7 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 	for _, k := range boxFrag.Children {
 		k.parent = boxFrag
 		k.X = k.absX - originX
-		k.Y = k.absY - originY + centerDY
+		k.Y = relativeY(k.absY, originY, centerDY)
 		// A fragment kept from an earlier layout may still hold an offset
 		// that was never settled; the offsets are applied afresh below.
 		k.relDX, k.relDY = 0, 0
@@ -3108,4 +3108,18 @@ func onlyEmptyLines(f *Fragment) bool {
 		}
 	}
 	return true
+}
+
+// relativeY is the offset of a child from the top of its parent, from the
+// absolute positions layout works in. Subtracting two positions leaves a few
+// units in the last place that depend on how far down the document the parent
+// sits, so the same parent laid out at two heights, as a relayout and a fresh
+// layout do, would not agree to the last bit. The offset is cut to a billionth
+// of a pixel so it is the same at every height.
+func relativeY(absY, originY, shift float64) float64 {
+	r := math.Round(float64((absY-originY)+shift)*1e9) / 1e9
+	if r == 0 {
+		return 0 // not -0
+	}
+	return r
 }
