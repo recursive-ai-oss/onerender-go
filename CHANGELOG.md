@@ -18,11 +18,19 @@ All notable changes to this module are documented here. The format follows [Keep
 - `::file-selector-button` rules (padding, border, background, margin and font) apply to the button of a file input.
 - Starting styles of pseudo-elements: a `::before`, `::after` or `::backdrop` that is new transitions from its `@starting-style` rules.
 - `:placeholder-shown`, `:valid`, `:invalid`, `:in-range`, `:out-of-range`, `:user-valid` and `:user-invalid` follow what the user has typed, not the markup's value.
+- Clipboard events carry data: `copy`, `cut` and `paste` are `ClipboardEvent`s with `Event.ClipboardData`, a `DataTransfer`. A `paste` listener reads every format and file the clipboard holds (read-only); a `copy` or `cut` listener that sets data and cancels the event replaces what is copied, and a cut that was taken over deletes nothing. A clipboard that also implements `DataClipboard` carries formats and files; a text-only one gets `text/plain`.
+- `DataTransfer` (formats, files, `EffectAllowed`, `DropEffect`; read/write, read-only and protected modes as the HTML Standard defines them) and the drag event types.
+- Host-started drags: `Page.BeginExternalDrag`, `MoveExternalDrag`, `DropExternalDrag`, `CancelDrag`, `IsExternalDrag` and `DragOperation` run the HTML drag-and-drop model for a drag from another application: `dragenter`, `dragover` (repeated every 350 ms of host time), `dragleave` and `drop`, with the data readable only on `drop`. An uncanceled drop of text goes into a text control or editing host (`insertFromDrop`) and files into a file input.
+- Media features from the host: `Options.Media` and `Page.SetMedia` (`MediaFeatures`: color scheme, reduced motion, transparency and data, contrast, forced colors, hover, pointer, colour depth) restyle in place and equal a page made with the same features; `Page.MatchMedia` returns a `MediaWatch` that reports flips.
+- `Page.UsedUserSelect` answers the used `user-select` of an element; a drag that starts in a `contain` element stays in it and one that reaches an `all` element takes it whole.
+- Validation: `SetCustomValidity` (`ValidityCustomError`), `ValidationMessage` (Chrome's English texts), `CheckValidity`, `ReportValidity` and the validation bubble (`Page.Bubble`, painted in the top layer). A failed submit shows it under the first invalid control, and it goes at the next focus change, edit or key.
+- `Page.TextControlOffset` (the caret offset of a point in a text control), `Page.SetNavigationStart` (the sequential focus navigation starting point; a press sets it too) and `Page.ReloadFrames` (frames ask the document resolver again).
 
 ### Changed
 - A frame of transform and opacity animation writes both values into the element's style in place, with no style made or parsed.
 - A scroll-driven or clock-driven animation of only transform and opacity restyles its element from the numeric tracks, without parsing and mixing value text.
 - A read-only date or time input is no longer a Tab stop.
+- A click on a control inside a `label` is that control's own: the label no longer forwards it to the control it labels. Page Up and Page Down in a textarea move the caret by a page. A form reset closes an open picker and keeps custom validity messages.
 
 ## 1.5.0 - 2026-12-09
 
