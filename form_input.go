@@ -171,6 +171,12 @@ func (p *Page) styleInteraction(ctx *onehtml.StyleContext) {
 	if in.active != NoNode {
 		ctx.Active = p.DOMNode(in.active)
 	}
+	if in.open != NoNode {
+		// A drop-down or picker the page shows matches :open.
+		if n := p.DOMNode(in.open); n.Valid() {
+			ctx.Open = append(ctx.Open, n)
+		}
+	}
 	var fs onehtml.FormStates
 	ids := make([]NodeID, 0, len(p.forms.ctls))
 	for id := range p.forms.ctls {
@@ -191,7 +197,10 @@ func (p *Page) styleInteraction(ctx *onehtml.StyleContext) {
 			if v.ranged {
 				fs = fs.WithInRange(n, v.inRange)
 			}
-			fs = fs.WithUserValid(n, v.valid).WithUserInvalid(n, !v.valid)
+		}
+		if c.userInter && p.WillValidate(id) {
+			valid, _ := p.Validity(id)
+			fs = fs.WithUserValid(n, valid).WithUserInvalid(n, !valid)
 		}
 		switch c.kind {
 		case ckCheckbox, ckRadio:
@@ -248,6 +257,17 @@ func (p *Page) restyleInteraction() {
 
 // dispatchTrusted builds and dispatches an event the page made.
 func (p *Page) dispatchTrusted(target NodeID, typ string, bubbles, cancelable bool, fill func(*Event)) bool {
+	if typ == EventChange {
+		if c := p.control(target); c != nil && !c.userInter {
+			c.userInter = true
+		}
+	}
+	if typ == "input" && p.layer != nil && p.layer.autofilled[target] {
+		// the user edited what the browser filled in: it no longer matches
+		// :autofill
+		delete(p.layer.autofilled, target)
+		defer p.restyleInteraction()
+	}
 	ev := &Event{Type: typ, Bubbles: bubbles, Cancelable: cancelable, Trusted: true, Composed: true, Time: p.in().now, iface: eventInterfaceOf(typ)}
 	if fill != nil {
 		fill(ev)
@@ -358,7 +378,7 @@ func (p *Page) Focusable(id NodeID) bool {
 	if !t.valid(id) || t.nodes[id].kind != NodeElement {
 		return false
 	}
-	if p.Disabled(id) {
+	if p.Disabled(id) || p.Inert(id) {
 		return false
 	}
 	if p.isScrollPseudo(id) {
@@ -565,6 +585,10 @@ type FocusOptions struct {
 	FromKeyboard bool
 	// FromPointer marks focus given by a pointer press.
 	FromPointer bool
+
+	// modalDialog lets a press on a modal dialog's backdrop focus the dialog,
+	// which no other focusing step does.
+	modalDialog bool
 }
 
 // Focus moves focus to an element (HTML Standard section 6.6.4, the focusing
@@ -583,7 +607,7 @@ func (p *Page) Focus(id NodeID, opt FocusOptions) bool {
 		}
 		return false
 	}
-	if !p.Focusable(id) {
+	if !p.Focusable(id) && !opt.modalDialog {
 		return false
 	}
 	in := p.in()
@@ -649,6 +673,11 @@ func (p *Page) blurNode(old, next NodeID) {
 			p.compositionEnd(old, c, "", false)
 		}
 		if c.isTextEditable() {
+			if c.dirty {
+				// The user edited the field and left it: from now its validity
+				// shows (:user-valid, :user-invalid).
+				c.userInter = true
+			}
 			if in.focusValue[old] != c.reported() {
 				p.dispatchTrusted(old, "change", true, false, nil)
 			}

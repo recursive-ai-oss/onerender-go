@@ -256,6 +256,9 @@ func (p *Page) pointer(in PointerInput) {
 	if p.pointerFrames(in) {
 		return
 	}
+	if p.resizePointer(in) {
+		return
+	}
 	st := p.in()
 	st.lastKey = false
 	touch := in.PointerType != PointerMouse
@@ -386,6 +389,9 @@ func (p *Page) pointerDown(in PointerInput, e ptrEvent, touch bool) {
 		st.open = NoNode
 	}
 	t := p.hitElement(in.X, in.Y)
+	if in.Button == 0 {
+		p.popoverPress(t)
+	}
 	count := in.ClickCount
 	if count == 0 {
 		if st.clicks > 0 && in.Button == st.downBtn && st.now-st.downT <= st.dblInterval && math.Abs(in.X-st.downX) <= st.dblDist && math.Abs(in.Y-st.downY) <= st.dblDist {
@@ -460,9 +466,19 @@ func (p *Page) pressDefault(t NodeID, in PointerInput, count int) {
 		}
 	}
 	if f == NoNode {
+		// A press the modal dialog's backdrop or its plain content takes
+		// focuses the dialog itself (observed in browsers).
+		for n := t; n != NoNode && p.tree.valid(n); n = p.tree.nodes[n].parent {
+			if i := p.topIndex(n); i >= 0 && p.top[i].modal {
+				f = n
+				break
+			}
+		}
+	}
+	if f == NoNode {
 		p.Blur()
 	} else if st.focus != f {
-		p.Focus(f, FocusOptions{FromPointer: true})
+		p.Focus(f, FocusOptions{FromPointer: true, modalDialog: true})
 	}
 	if m := p.mediaWithControls(t); m != nil {
 		p.mediaPress(m, in)
@@ -522,7 +538,11 @@ func (p *Page) pointerUp(in PointerInput, e ptrEvent, touch bool) {
 	e.pressure = 0
 	down := st.downTarget
 	st.downTarget = NoNode
+	hit := t
 	if touch {
+		if in.Button == 0 {
+			p.popoverRelease(hit)
+		}
 		p.touchUp(in, e, t, down)
 		return
 	}
@@ -542,6 +562,11 @@ func (p *Page) pointerUp(in PointerInput, e ptrEvent, touch bool) {
 	}
 	if p.sel != nil {
 		p.sel.dragging = false
+	}
+	// Light dismiss happens after the mouse events of the release and before
+	// the click (observed in browsers).
+	if in.Button == 0 {
+		p.popoverRelease(hit)
 	}
 	drag, rg := st.drag, st.dragRange
 	st.drag, st.dragRange = NoNode, NoNode

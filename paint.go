@@ -118,7 +118,8 @@ const (
 	opScrollbars
 	opLineBG // the ::first-line background behind a first line
 	opMarker
-	opCollBorder // the collapsed borders of a table cell, painted after the table's blocks
+	opCollBorder   // the collapsed borders of a table cell, painted after the table's blocks
+	opResizeHandle // a resize handle, above everything its stacking context paints
 )
 
 // paintOp is one deferred piece of painting at a position in the context's
@@ -192,6 +193,8 @@ type painter struct {
 	svDone    bool
 	spell     map[NodeID][][2]int // the marked ranges of text nodes, resolved once per paint
 	spellDone bool
+	findDone  bool
+	find      *findPaint
 	spellMemo map[segKey][]int32
 	ell       map[*Fragment]map[*Fragment]ellCut
 	// clampEll maps the last line a line-clamped container shows to the
@@ -1040,6 +1043,8 @@ func (q *painter) emitOps(ops []paintOp) {
 			q.paintScrollbars(op)
 		case opCollBorder:
 			q.paintCollBorderOp(op)
+		case opResizeHandle:
+			q.paintResizeHandle(op)
 		}
 	}
 }
@@ -1447,6 +1452,9 @@ func (q *painter) buildContext(f *Fragment, ox, oy float64, sc *scopeNode, dst *
 		if f.scr != nil && f.scr.bars != (barSet{}) {
 			stack = append(stack, paintStackFrame{f: f, x: ox, y: oy, sc: sc, post: 1})
 		}
+		if f.scr != nil && q.p.drawsResizeHandle(f) {
+			outs = append(outs, paintOp{kind: opResizeHandle, f: f, x: ox + f.X, y: oy + f.Y, sc: sc})
+		}
 	}
 	if f.Box != nil && f.Kind == FragBox && f.Box.collapsedTable {
 		stack = append(stack, paintStackFrame{f: f, post: 2})
@@ -1558,6 +1566,11 @@ func (q *painter) buildContext(f *Fragment, ox, oy float64, sc *scopeNode, dst *
 		}
 		if c.scr != nil && c.scr.bars != (barSet{}) {
 			stack = append(stack, paintStackFrame{f: c, x: fr.x, y: fr.y, sc: tg, post: 1})
+		}
+		if c.scr != nil && q.p.drawsResizeHandle(c) {
+			// Like an outline, a handle is not hidden by a stacking context
+			// inside its own box.
+			outs = append(outs, paintOp{kind: opResizeHandle, f: c, x: cx, y: cy, sc: tg})
 		}
 		if st.Paint.Outline.Style != BorderNone && st.Paint.Outline.Width > 0 && c.Kind != FragColumn {
 			// A column shares its container's box but has no outline of its own.

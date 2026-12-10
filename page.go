@@ -237,6 +237,7 @@ type Page struct {
 	scrollGen   uint64
 	clickFrom   *ptrEvent             // the pointer click being delivered, for a click a label forwards
 	scrollQueue []NodeID              // scrollers whose offsets changed since the last frame
+	toggleQueue []toggleTask          // popover toggle events waiting for the next frame
 	scrollSeen  map[NodeID][2]float64 // the offsets each scroller had at its last scroll event
 	vpBars      barSet
 	imgs        imageTable
@@ -253,6 +254,7 @@ type Page struct {
 	media       *mediaState     // video and audio elements; nil until the page has any
 	vt          *ViewTransition // the running view transition
 	top         []topEntry      // popovers and modal dialogs in the top layer
+	layer       *layerState     // dialog, popover, submission and find state; nil until used
 	vtBypass    bool            // paint the page itself, not the transition
 	layouts     int             // how many times Layout did work
 	paintGen    int             // how many restyles asked for a paint without a layout

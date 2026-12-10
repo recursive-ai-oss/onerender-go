@@ -100,6 +100,9 @@ func (p *Page) keyDown(k KeyInput) {
 	}
 	wasOpen := st.open
 	p.keyDefault(k)
+	if st.open != wasOpen {
+		p.restyleInteraction() // :open follows the drop-down or picker
+	}
 	if st.open != wasOpen && st.open == st.focus && st.open != NoNode {
 		// A picker a key opened keeps the matching key release.
 		if c := p.control(st.open); c != nil && (c.dt != nil || c.kind == ckColor) {
@@ -212,6 +215,9 @@ func (p *Page) keyUp(k KeyInput) {
 }
 
 func (p *Page) keyDefault(k KeyInput) {
+	if k.Key == "Escape" && k.Modifiers&(ModControl|ModAlt|ModMeta|ModShift) == 0 && p.in().open == NoNode && p.closeWatcherEscape() {
+		return
+	}
 	if k.Key == "Tab" && k.Modifiers&(ModControl|ModAlt|ModMeta) == 0 {
 		if p.mediaTab(k.Modifiers&ModShift != 0) {
 			return

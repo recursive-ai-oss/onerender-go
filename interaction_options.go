@@ -97,9 +97,11 @@ func (p *Page) queueScroll(id NodeID) {
 // Frame runs what a browser does when it updates the rendering: scroll
 // events are dispatched for every scroller whose offsets changed since the
 // last frame (DOM-wise at the element, not bubbling; at the document for the
-// viewport, bubbling). A host calls it once per frame.
+// viewport, bubbling), then the toggle events of popovers shown or hidden
+// since the last frame fire. A host calls it once per frame.
 func (p *Page) Frame() {
 	p.Layout()
+	p.focusFixup()
 	p.refreshHover()
 	for len(p.scrollQueue) > 0 {
 		q := p.scrollQueue
@@ -126,4 +128,5 @@ func (p *Page) Frame() {
 			}
 		}
 	}
+	p.runToggleTasks()
 }

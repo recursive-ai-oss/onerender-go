@@ -11,7 +11,7 @@ package onerender
 // that is all or none, else text. A node the page does not show gives none.
 func (p *Page) UsedUserSelect(id NodeID) UserSelect {
 	t := p.tree
-	if !t.valid(id) || t.nodes[id].removed {
+	if !t.valid(id) || t.nodes[id].removed || p.Inert(id) {
 		return UserSelectNone
 	}
 	if t.nodes[id].kind == NodeText {

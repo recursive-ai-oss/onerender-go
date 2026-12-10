@@ -2,6 +2,7 @@ package onerender
 
 import (
 	"fmt"
+	"slices"
 
 	"recursiveai.org/go/onehtml"
 )
@@ -15,6 +16,81 @@ import (
 type topEntry struct {
 	id    NodeID
 	modal bool
+	// restore is the element that had focus when the entry was shown: a modal
+	// dialog gives focus back to it when it closes (HTML Standard section
+	// 4.11.4, the close steps), and a popover does so when it hides with
+	// focus inside.
+	restore NodeID
+	// invoker is the element that showed a popover through popovertarget.
+	invoker NodeID
+}
+
+// layerState is what a page keeps for dialogs, popovers, form submission and
+// find in page. It is made on first use.
+type layerState struct {
+	attrEdit    func(AttributeEdit)
+	submit      func(FormSubmission)
+	returnValue map[NodeID]string
+	// popDown is the popover the last primary press began in (HTML Standard
+	// section 6.12.3, light dismiss): the release dismisses only when it ends
+	// in the same one.
+	popDown    NodeID
+	popDownSet bool
+	find       *findState
+	findGen    uint64
+	targetFrag string
+	resizing   resizeDrag
+	sizes      map[NodeID]resizeSize
+	autofilled map[NodeID]bool
+}
+
+func (p *Page) lay() *layerState {
+	if p.layer == nil {
+		p.layer = &layerState{returnValue: map[NodeID]string{}, popDown: NoNode}
+	}
+	return p.layer
+}
+
+// AttributeEdit is an attribute change the page asks the host to make to its
+// document, because the page's own default actions make it: a dialog closing
+// by Escape removes its open attribute, finding text inside a closed details
+// element sets its open attribute, and revealing hidden=until-found content
+// removes hidden.
+type AttributeEdit struct {
+	// Node is the element to edit.
+	Node NodeID
+	// Name is the attribute.
+	Name string
+	// Value is the new value; it is empty when Remove is set.
+	Value string
+	// Remove deletes the attribute.
+	Remove bool
+}
+
+// SetAttributeEditor sets the function that applies the attribute changes of
+// the page's default actions (see [AttributeEdit]) to the host's document. The
+// page edits no document itself: the host edits its own and passes the change
+// to [Page.Update]. The function runs before the action's events fire and
+// before it returns, so the page already sees the edit through a later
+// Update; a page built from a styled tree or a [Builder] needs none, because
+// the page edits the tree itself. Passing nil removes the function.
+func (p *Page) SetAttributeEditor(fn func(AttributeEdit)) { p.lay().attrEdit = fn }
+
+// editAttr makes an attribute change: through the host's editor when there is
+// one, else directly on a tree the page owns.
+func (p *Page) editAttr(id NodeID, name, value string, remove bool) {
+	if l := p.layer; l != nil && l.attrEdit != nil {
+		l.attrEdit(AttributeEdit{Node: id, Name: name, Value: value, Remove: remove})
+		return
+	}
+	if p.doc != nil {
+		return
+	}
+	if remove {
+		p.tree.RemoveAttr(id, name)
+	} else {
+		p.tree.SetAttr(id, name, value)
+	}
 }
 
 // TopLayer returns the elements in the top layer, the earliest to enter
@@ -42,6 +118,12 @@ func (p *Page) topIndex(id NodeID) int {
 func (p *Page) elementWithAttr(id NodeID, attr, what string) (onehtml.Node, error) {
 	n := p.DOMNode(id)
 	if !n.Valid() || n.Kind() != onehtml.ElementNode {
+		if p.doc == nil && p.tree.valid(id) && p.tree.nodes[id].kind == NodeElement {
+			if _, ok := p.tree.Attr(id, attr); !ok && what != "" {
+				return n, fmt.Errorf("%w: %s", ErrInvalidArgument, what)
+			}
+			return n, nil
+		}
 		return n, fmt.Errorf("%w: not an element of the document", ErrInvalidArgument)
 	}
 	if _, ok := n.Get(attr); !ok && what != "" {
@@ -50,75 +132,25 @@ func (p *Page) elementWithAttr(id NodeID, attr, what string) (onehtml.Node, erro
 	return n, nil
 }
 
-// ShowPopover puts a popover in the showing state, as showPopover() does: it
-// matches :popover-open and enters the top layer. The element must have a
-// popover attribute and not be showing already.
-func (p *Page) ShowPopover(id NodeID) error {
-	if _, err := p.elementWithAttr(id, "popover", "the element has no popover attribute"); err != nil {
-		return err
-	}
-	if p.topIndex(id) >= 0 {
-		return fmt.Errorf("%w: the popover is showing", ErrInvalidArgument)
-	}
-	p.top = append(p.top, topEntry{id: id})
-	p.restyleInteraction()
-	return nil
-}
-
-// HidePopover takes a popover out of the showing state, as hidePopover()
-// does. A popover that is not showing is left alone.
-func (p *Page) HidePopover(id NodeID) error {
-	if _, err := p.elementWithAttr(id, "popover", "the element has no popover attribute"); err != nil {
-		return err
-	}
-	if i := p.topIndex(id); i >= 0 && !p.top[i].modal {
-		p.top = append(p.top[:i], p.top[i+1:]...)
-		p.restyleInteraction()
-	}
-	return nil
-}
-
-// TogglePopover shows a hidden popover and hides a showing one, and reports
-// whether it is showing afterwards.
-func (p *Page) TogglePopover(id NodeID) (bool, error) {
-	if p.InTopLayer(id) {
-		return false, p.HidePopover(id)
-	}
-	err := p.ShowPopover(id)
-	return err == nil, err
-}
-
-// ShowModal makes a dialog modal, as showModal() does: it matches :modal,
-// gets a ::backdrop and enters the top layer. A dialog is shown by its open
-// attribute, which the host sets in the same change, because the page edits
-// no document of its own.
-func (p *Page) ShowModal(id NodeID) error {
-	n, err := p.elementWithAttr(id, "", "")
-	if err != nil {
-		return err
-	}
-	if n.Name() != "dialog" {
-		return fmt.Errorf("%w: the element is not a dialog", ErrInvalidArgument)
-	}
-	if p.topIndex(id) >= 0 {
-		return fmt.Errorf("%w: the dialog is modal already", ErrInvalidArgument)
-	}
-	p.top = append(p.top, topEntry{id: id, modal: true})
-	p.restyleInteraction()
-	return nil
-}
-
-// CloseModal takes a dialog out of the top layer, as close() does for a modal
-// dialog; the host removes its open attribute in the same change.
-func (p *Page) CloseModal(id NodeID) {
-	if i := p.topIndex(id); i >= 0 && p.top[i].modal {
-		p.top = append(p.top[:i], p.top[i+1:]...)
-		p.restyleInteraction()
-	}
-}
-
-// topContext tells the style context which elements are in the top layer.
+// topContext tells the style context which elements are in the top layer, and
+// the fragment of the address the page navigated to.
 func (p *Page) topContext(ctx *onehtml.StyleContext) {
+	if p.layer != nil {
+		ctx.TargetFragment = p.layer.targetFrag
+	}
+	if p.layer != nil {
+		// map order must not decide the context: ids go in creation order
+		ids := make([]NodeID, 0, len(p.layer.autofilled))
+		for id := range p.layer.autofilled {
+			ids = append(ids, id)
+		}
+		slices.Sort(ids)
+		for _, id := range ids {
+			if n := p.DOMNode(id); n.Valid() {
+				ctx.Autofill = append(ctx.Autofill, n)
+			}
+		}
+	}
 	for _, e := range p.top {
 		n := p.DOMNode(e.id)
 		if !n.Valid() {
@@ -130,4 +162,57 @@ func (p *Page) topContext(ctx *onehtml.StyleContext) {
 			ctx.PopoverOpen = append(ctx.PopoverOpen, n)
 		}
 	}
+}
+
+// topModal returns the topmost modal dialog, the one that blocks the rest of
+// the page (HTML Standard section 6.6.1, "blocked by a modal dialog").
+func (p *Page) topModal() NodeID {
+	for i := len(p.top) - 1; i >= 0; i-- {
+		if p.top[i].modal {
+			return p.top[i].id
+		}
+	}
+	return NoNode
+}
+
+// removeTop takes the entry at index i out of the top layer.
+func (p *Page) removeTop(i int) {
+	p.top = append(p.top[:i], p.top[i+1:]...)
+	p.in().hoverStale = true
+}
+
+// SetAutofilled marks an input, textarea or select as filled in by the
+// browser, which makes it match :autofill and :-webkit-autofill (HTML
+// Standard, "Pseudo-classes") and take the user agent's autofill look. The
+// host calls it after it fills a control. The mark goes away when the user
+// edits the control, as browsers do; SetAutofilled(id, false) removes it
+// too. Other elements are ignored.
+func (p *Page) SetAutofilled(id NodeID, on bool) {
+	if !p.tree.valid(id) {
+		return
+	}
+	switch p.tree.Tag(id) {
+	case "input", "textarea", "select":
+	default:
+		return
+	}
+	l := p.lay()
+	if l.autofilled[id] == on {
+		return
+	}
+	if on {
+		if l.autofilled == nil {
+			l.autofilled = map[NodeID]bool{}
+		}
+		l.autofilled[id] = true
+	} else {
+		delete(l.autofilled, id)
+	}
+	p.restyleInteraction()
+}
+
+// Autofilled reports whether the control is marked as filled in by the
+// browser (see [Page.SetAutofilled]).
+func (p *Page) Autofilled(id NodeID) bool {
+	return p.layer != nil && p.layer.autofilled[id]
 }

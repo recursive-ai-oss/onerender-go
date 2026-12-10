@@ -453,17 +453,6 @@ func (q *painter) paintNativeAfter(f *Fragment, g *boxGeom, st *Style) {
 		} else if len(q.p.datalistOptions(node, c)) > 0 {
 			fc.turnedFace(bb, fc.listArrow)
 		}
-	case ckTextarea:
-		if q.p.resizeNone(node) {
-			return
-		}
-		r, b := bb.X+bb.W, bb.Y+bb.H
-		col := rgb8(102, 102, 102)
-		if fc.dark {
-			col = rgb8(0xa5, 0xa5, 0xa5)
-		}
-		fc.stroke([][2]float64{{r - 3.5, b - 9.5}, {r - 9.5, b - 3.5}}, 1, col)
-		fc.stroke([][2]float64{{r - 3.5, b - 5.5}, {r - 5.5, b - 3.5}}, 1, col)
 	}
 }
 

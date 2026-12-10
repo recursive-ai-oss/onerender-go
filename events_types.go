@@ -51,6 +51,14 @@ const (
 	EventCopy            = "copy"
 	EventCut             = "cut"
 	EventPaste           = "paste"
+	EventFormData        = "formdata"
+
+	// Dialogs, popovers and find in page.
+	EventCancel       = "cancel"
+	EventClose        = "close"
+	EventToggle       = "toggle"
+	EventBeforeToggle = "beforetoggle"
+	EventBeforeMatch  = "beforematch"
 
 	// HTML drag and drop (HTML Standard section 6.11).
 	EventDragStart = "dragstart"

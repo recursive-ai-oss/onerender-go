@@ -256,11 +256,13 @@ func (p *Page) buttonActivation(id NodeID, c *ctl) {
 		typ = c.typ
 	}
 	form := p.formOwner(id)
-	if form == NoNode {
+	if form == NoNode || typ == "button" {
+		p.popoverInvoke(id)
 		return
 	}
 	switch typ {
 	case "submit":
+		p.markFormInteracted(form)
 		if !p.tree.attrBool(form, "novalidate") && !p.tree.attrBool(id, "formnovalidate") {
 			bad := false
 			for i := 1; i < len(p.tree.nodes); i++ {
@@ -289,7 +291,7 @@ func (p *Page) buttonActivation(id NodeID, c *ctl) {
 				return
 			}
 		}
-		p.dispatchTrusted(form, "submit", true, true, func(e *Event) { e.Submitter = id })
+		p.submitForm(form, id)
 	case "reset":
 		if p.dispatchTrusted(form, "reset", true, true, nil) {
 			p.resetForm(form)

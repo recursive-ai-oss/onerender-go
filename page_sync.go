@@ -447,6 +447,7 @@ func (p *Page) setElementStyle(id NodeID, st *Style, n onehtml.Node) {
 		p.clearGenerated(id)
 	}
 	old := t.nodes[id].style
+	st = p.withSize(id, st)
 	t.SetStyle(id, st)
 	if st.Contain&containQuery != 0 {
 		p.cqSeen = true
