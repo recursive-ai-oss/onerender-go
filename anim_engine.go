@@ -787,7 +787,9 @@ func (p *Page) animAdvance() {
 
 // Animating reports whether a transition or animation is still running (not
 // paused, not finished), so a host knows to keep advancing the clock.
-func (p *Page) Animating() bool { return p.anim != nil && p.anim.busy > 0 }
+func (p *Page) Animating() bool {
+	return p.anim != nil && p.anim.busy > 0 || p.vt != nil && p.vtAnimating()
+}
 
 // ---- values on the typed style ----
 
@@ -968,6 +970,9 @@ func (e *animEngine) apply(an *animNode, now float64) {
 		return
 	}
 	vals := e.evalNode(an, now)
+	if e.applyCompositorOnly(an, vals) {
+		return
+	}
 	if len(vals) == 0 {
 		// The tree never holds the base style itself: the compositor path
 		// changes the tree's style in place.

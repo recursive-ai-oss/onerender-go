@@ -236,9 +236,10 @@ type Page struct {
 	baseDoc     *onehtml.Document
 	baseSet     bool
 	baseURL     string
-	anim        *animEngine    // transitions and animations; nil until the page has any
-	starting    *startingState // the cascade of starting styles, built when an element needs one
-	layouts     int            // how many times Layout did work
+	anim        *animEngine     // transitions and animations; nil until the page has any
+	vt          *ViewTransition // the running view transition
+	starting    *startingState  // the cascade of starting styles, built when an element needs one
+	layouts     int             // how many times Layout did work
 	docW        float64
 	docH        float64
 }

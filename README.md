@@ -222,7 +222,7 @@ HTML, CSS, fonts, images and options are untrusted input. Layout, paint, hit tes
 
 ## What it does not do
 
-No JavaScript and no networking. Date, time and colour pickers, the file input, `datalist`, CSS footnotes, scroll-driven animations, view transitions, `@starting-style`, MathML, `contenteditable`, video, audio and `<canvas>` are not implemented. GPU drawing of the display list belongs to the host. The reference library's pluggable layout-engine interfaces and layout explanation tracing have no Go API.
+No JavaScript and no networking. Date, time and colour pickers, the file input, `datalist`, CSS footnotes, MathML, `contenteditable`, video, audio and `<canvas>` are not implemented. View transitions run their animations and answer for the `::view-transition` tree through `Page.ResolvedValue`, but the transition tree is not painted into the display list yet. GPU drawing of the display list belongs to the host. The reference library's pluggable layout-engine interfaces and layout explanation tracing have no Go API.
 
 ## Requirements and licence
 

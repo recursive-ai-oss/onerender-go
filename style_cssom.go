@@ -23,6 +23,9 @@ import (
 // The page lays out first when it needs the used values, so the call is
 // synchronous with the current tree.
 func (p *Page) ResolvedValue(id NodeID, pseudo, name string) (value string, ok bool) {
+	if p.vt != nil && hasPrefixFold(pseudo, "view-transition") || p.vt != nil && hasPrefixFold(pseudo, "::view-transition") {
+		return p.vtResolved(pseudo, name)
+	}
 	v, ok := p.computedValue(id, pseudo, name)
 	if !ok {
 		return v, false

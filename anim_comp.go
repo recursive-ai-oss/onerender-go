@@ -1,6 +1,9 @@
 package onerender
 
-import "math"
+import (
+	"math"
+	"strconv"
+)
 
 // The compositor path: an element whose running transitions and animations
 // touch only opacity, transform, translate, rotate and scale gets numeric
@@ -584,4 +587,72 @@ func (p *Page) boxOfNode(id NodeID) *Box {
 		return nil
 	}
 	return p.boxOf[id]
+}
+
+// compositorKeys are the properties the in-place path can apply.
+var compositorKeys = map[string]bool{"opacity": true, "transform": true, "translate": true, "rotate": true, "scale": true}
+
+// applyCompositorOnly is apply for an element whose running effects give only
+// transform and opacity values and whose style is already in the tree: it
+// composes those two fields from the values and writes them in place, with
+// no style made and nothing parsed again. It reports false when the general
+// path has to run (other properties, a zoom or motion path that changes how
+// lengths read, or a change in whether the element has a transform).
+func (e *animEngine) applyCompositorOnly(an *animNode, vals map[string]string) bool {
+	if len(vals) == 0 || an.cs == nil || an.base == nil || !an.instOK {
+		return false
+	}
+	for k := range vals {
+		if !compositorKeys[k] {
+			return false
+		}
+	}
+	if an.comp == nil {
+		e.compile(an)
+	}
+	p := e.p
+	cur := p.tree.Style(an.id)
+	b := an.base
+	if !an.comp.ok || cur == nil || b.effZoom() != 1 || indexOf(b.Transform, motionToken) >= 0 {
+		return false
+	}
+	if v := an.cs.Get("offset-path"); v != "" && v != "none" {
+		return false
+	}
+	tr, op := b.Transform, b.Opacity
+	if v, ok := vals["opacity"]; ok {
+		f, err := strconv.ParseFloat(v, 64)
+		if err != nil {
+			return false
+		}
+		op = f
+	}
+	_, t1 := vals["transform"]
+	_, t2 := vals["translate"]
+	_, t3 := vals["rotate"]
+	_, t4 := vals["scale"]
+	if t1 || t2 || t3 || t4 {
+		get := func(n string) string {
+			if v, ok := vals[n]; ok {
+				return v
+			}
+			return an.cs.GetExact(n)
+		}
+		t := get("transform")
+		if !validTransformList(t) {
+			t = ""
+		}
+		tr = composeTransform(get("translate"), get("rotate"), get("scale"), "", t)
+	}
+	if (cur.Transform != "") != (tr != "") || cur.Paint.Perspective != b.Paint.Perspective {
+		return false
+	}
+	if cur.Transform != tr || cur.Opacity != op {
+		cur.Transform, cur.Opacity = tr, op
+		if bx := p.boxOfNode(an.id); bx != nil && bx.Style != cur {
+			bx.Style.Transform, bx.Style.Opacity = tr, op
+		}
+	}
+	e.inheritInto(an, vals)
+	return true
 }

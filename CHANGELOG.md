@@ -4,6 +4,15 @@ All notable changes to this module are documented here. The format follows [Keep
 
 ## Unreleased
 
+### Added
+- `@starting-style` (CSS Transitions 2): an element with no before-change style, one that is new or was not rendered, starts its transitions from its starting style. A new element transitions at load time too.
+- Transitions of `content-visibility` and `overlay` with `transition-behavior: allow-discrete`, and other properties transition beside a `display` transition, so a box fades out before it leaves.
+- Scroll-driven animations (Scroll-driven Animations 1): `animation-timeline` with `scroll()`, `view()` and named timelines (`scroll-timeline`, `view-timeline`, `timeline-scope`), `animation-range` with the view timeline's named ranges, and view timeline insets. The animations follow the page's scroll offsets, not the clock, and fire their events.
+- Same-document view transitions: `Page.StartViewTransition`, `ViewTransition`, `ViewTransitionOptions`, `ViewTransitionState` and the errors `ErrViewTransitionDuplicateName` and `ErrViewTransitionSkipped`. Names, classes and types, the user-agent animations and rules for the `::view-transition` pseudo-elements are read; the pseudo-elements answer `Page.ResolvedValue`.
+
+### Changed
+- A frame of transform and opacity animation writes both values into the element's style in place, with no style made or parsed.
+
 ## 1.5.0 - 2026-12-09
 
 A release of shadow-tree rendering and a broad round of conformance work on grid, fragmentation, text, writing modes, generated content, tables, forms and paint: 19,339 of 20,928 cases of the public web-platform layout and rendering tests pass on our full run (1.4.0: 18,780). This release requires onehtml 1.6.0.
