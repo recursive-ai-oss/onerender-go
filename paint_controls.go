@@ -304,6 +304,8 @@ func (q *painter) paintNative(f *Fragment, g *boxGeom, st *Style) bool {
 		if t.Kind(node) == NodeElement {
 			if c := p.control(node); c != nil && st.nat.base {
 				q.paintBaseFace(c, f, g, st)
+			} else if c != nil && c.kind == ckMeter {
+				q.paintMeterParts(node, g, st)
 			} else if c != nil && (c.kind == ckProgress || c.kind == ckRange) {
 				fc := &faceCtx{q: q, node: node, st: st, g: g, off: p.Disabled(node), dark: usedDarkScheme(st.ColorScheme, p.opts.DarkScheme), forced: p.forcedOn(st)}
 				if c.kind == ckProgress {
