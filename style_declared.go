@@ -141,9 +141,8 @@ func declValueFor(name, value, longhand string, rtl bool, mode WritingMode) (str
 // backgroundPositionAxes reads the position of each layer of a background or
 // background-position declaration and returns one axis of them, comma
 // separated, as the longhand would be written. It reports false for a layer
-// whose position uses the four-value edge form. The cascade drops a calc()
-// position written inside the background shorthand, so a declaration that
-// holds one is read again here (CSS Backgrounds 3 section 3.6).
+// whose position uses the four-value edge form (CSS Backgrounds 3 section
+// 3.6).
 func backgroundPositionAxes(shorthand bool, value string, y bool) (string, bool) {
 	var out []string
 	for _, layer := range paintSplit(value, ',') {
@@ -854,10 +853,9 @@ func cssWideKeyword(v string) bool {
 
 // needsDeclaredText reports whether a stylesheet or style attribute holds
 // something the cascade reports wrongly, so the declared text must be read
-// again: a length in a font-measured unit, or a calc() inside the background
-// shorthand.
+// again: a length in a font-measured unit.
 func needsDeclaredText(s string) bool {
-	return hasExChUnit(s) || indexOf(s, "calc(") >= 0 && indexOf(s, "background") >= 0
+	return hasExChUnit(s)
 }
 
 // inlineCanBeAtomic reports whether an inline element of another writing-mode

@@ -29,9 +29,9 @@ func parseComputedWith(st *Style, cs *onehtml.ComputedStyle, get func(string) st
 		st.Position = PositionSticky
 	}
 	rtl := get("direction") == "rtl"
-	if wm := parseWritingMode(get("writing-mode")); rtl && (wm == WritingModeVerticalRl || wm == WritingModeVerticalLr) && get("text-orientation") == "upright" {
+	if rtl && cs.Get("direction") == "rtl" && cs.UsedDirection() == "ltr" {
 		// Upright text in a vertical mode is strong left to right: the used
-		// direction is ltr (CSS Writing Modes 3 section 5.1).
+		// direction is ltr (CSS Writing Modes 4 section 5.1).
 		rtl = false
 	}
 	if rtl {
