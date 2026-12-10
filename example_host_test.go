@@ -86,3 +86,22 @@ func ExamplePage_ReportValidity() {
 	// Please include an '@' in the email address. 'me' is missing an '@'.
 	// true
 }
+
+// A host draws forced colors mode with its own palette; a title bar marks the
+// part of the window the user drags it by.
+func ExamplePage_GetAppRegion() {
+	page := examplePage(`<body style="margin:0"><style>
+#bar{app-region:drag;height:30px}
+#close{app-region:no-drag;float:right;width:30px;height:30px}
+</style><div id=bar><div id=close></div></div><p id=p style="color:#c00">text</p>`, 300, 100)
+	page.SetMedia(onerender.MediaFeatures{
+		ForcedColors: true,
+		SystemColors: map[string]string{"CanvasText": "#102030"},
+	})
+	fmt.Println(page.GetAppRegion(10, 10), page.GetAppRegion(290, 10), page.GetAppRegion(10, 60))
+	v, _ := page.ResolvedValue(exampleNode(page, "p"), "", "color")
+	fmt.Println(v)
+	// Output:
+	// drag no-drag none
+	// rgb(16, 32, 48)
+}

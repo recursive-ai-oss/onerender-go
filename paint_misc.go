@@ -991,6 +991,10 @@ func (q *painter) paintScrollbars(op *paintOp) {
 	if usedDarkScheme(st.ColorScheme, q.p.opts.DarkScheme) {
 		track, thumb = rgb8(0x2c, 0x2c, 0x2c), rgb8(0x9f, 0x9f, 0x9f)
 	}
+	if q.p.forcedOn(st) {
+		dark := usedDarkScheme(st.ColorScheme, q.p.opts.DarkScheme)
+		track, thumb = q.p.systemColor("canvas", dark), q.p.systemColor("buttontext", dark)
+	}
 	if st.Paint.ScrollbarColorSet {
 		thumb, track = st.Paint.ScrollbarColor[0], st.Paint.ScrollbarColor[1]
 	}

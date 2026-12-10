@@ -14,6 +14,12 @@ func (c *faceCtx) colorFace(ctl *ctl, bb Rect) {
 	if c.dark {
 		face, edge = darkButton, darkButton
 	}
+	if c.forced {
+		face, edge = c.sys("buttonface"), c.sys("buttonborder")
+		if c.off {
+			edge = c.sys("graytext")
+		}
+	}
 	c.rrect(bb, 0, face)
 	c.ring(bb, 0, 1, edge)
 	sw := Rect{bb.X + 4, bb.Y + 5, bb.W - 8, bb.H - 10}
@@ -40,6 +46,12 @@ func (c *faceCtx) dateIndicator(ctl *ctl, bb Rect) {
 	}
 	if c.dark {
 		col = rgb8(0xeb, 0xeb, 0xeb)
+	}
+	if c.forced {
+		col = c.sys("fieldtext")
+		if c.off {
+			col = c.sys("graytext")
+		}
 	}
 	right := bb.X + bb.W - float64(c.st.BorderWidth[EdgeRight]) - 3
 	cy := bb.Y + bb.H/2

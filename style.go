@@ -323,6 +323,28 @@ const (
 	TextCombineUprightDigits4
 )
 
+// AppRegion is the computed app-region: whether an element is a part of the
+// window a host drags it by. The zero value is none.
+type AppRegion uint8
+
+// The app-region values.
+const (
+	AppRegionNone AppRegion = iota
+	AppRegionDrag
+	AppRegionNoDrag
+)
+
+// ForcedColorAdjust is the computed forced-color-adjust (CSS Color Adjust 1
+// section 3.1). The zero value is auto.
+type ForcedColorAdjust uint8
+
+// The forced-color-adjust values.
+const (
+	ForcedColorAdjustAuto ForcedColorAdjust = iota
+	ForcedColorAdjustNone
+	ForcedColorAdjustPreserveParentColor
+)
+
 // UserSelect is the computed user-select. The zero value is auto.
 type UserSelect uint8
 
@@ -484,6 +506,10 @@ type Style struct {
 	// UserSelect is the computed user-select (CSS UI 4 section 6.2). Auto
 	// resolves against the parent when the page selects text.
 	UserSelect UserSelect
+	// AppRegion is the computed app-region (not inherited).
+	AppRegion AppRegion
+	// ForcedColorAdjust is the computed forced-color-adjust (inherited).
+	ForcedColorAdjust ForcedColorAdjust
 	// Grid holds the grid container and grid item properties (see
 	// style_grid.go).
 	Grid GridStyle

@@ -350,8 +350,12 @@ func (q *painter) paintBubble() {
 	}
 	st := p.tree.nodes[b.Node].style
 	bg, border, fg := rgb8(255, 255, 255), rgb8(196, 196, 196), rgb8(0, 0, 0)
-	if usedDarkScheme(st.ColorScheme, p.opts.DarkScheme) {
+	dark := usedDarkScheme(st.ColorScheme, p.opts.DarkScheme)
+	if dark {
 		bg, border, fg = rgb8(43, 43, 43), rgb8(94, 94, 94), rgb8(255, 255, 255)
+	}
+	if p.forcedOn(st) {
+		bg, border, fg = p.systemColor("canvas", dark), p.systemColor("buttonborder", dark), p.systemColor("canvastext", dark)
 	}
 	l := q.l
 	l.SetNode(b.Node)

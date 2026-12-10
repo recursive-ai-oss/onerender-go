@@ -158,7 +158,7 @@ A desktop host feeds the page what the window system knows, through the same `Pa
 
 - **Clipboard.** `copy`, `cut` and `paste` are events with `Event.ClipboardData`, a `DataTransfer`. Pass a `Clipboard` that also implements `DataClipboard` to carry HTML, files and custom formats; a listener that sets data and cancels `copy` or `cut` decides what is copied.
 - **Drags from outside.** `BeginExternalDrag`, `MoveExternalDrag`, `DropExternalDrag` and `CancelDrag` run `dragenter`, `dragover`, `dragleave` and `drop`; the return values are the drop effect to report to the system.
-- **Environment.** `Options.Media` and `Page.SetMedia` state the user's preferences (colour scheme, reduced motion, contrast, forced colors, pointer); `Page.MatchMedia` follows a query as they change.
+- **Environment.** `Options.Media` and `Page.SetMedia` state the user's preferences (colour scheme, reduced motion, contrast, forced colors with a host system-colour palette, pointer); `Page.GetAppRegion` answers where a window may be dragged; `Page.MatchMedia` follows a query as they change.
 - **Forms.** `ReportValidity` focuses the first invalid control and shows Chrome's message in a bubble (`Page.Bubble`); `SetNavigationStart` sets where Tab continues from; `ReloadFrames` makes frames ask for their documents again; `UsedUserSelect` answers `user-select` per element.
 
 ## Packages

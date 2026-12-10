@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"image"
+	"maps"
 	"math"
 
 	"recursiveai.org/go/onehtml"
@@ -273,6 +274,7 @@ func NewPage(opts Options) *Page {
 	opts.Limits.fill()
 	if opts.Media != nil {
 		m := *opts.Media
+		m.SystemColors = maps.Clone(m.SystemColors)
 		opts.Media = &m
 		opts.DarkScheme, opts.ReducedMotion = m.DarkScheme, m.ReducedMotion
 	}

@@ -1,6 +1,9 @@
 package onerender
 
 import (
+	"maps"
+	"reflect"
+
 	"recursiveai.org/go/onehtml"
 	"recursiveai.org/go/onehtml/css"
 )
@@ -46,7 +49,19 @@ type MediaFeatures struct {
 	// Contrast is prefers-contrast.
 	Contrast Contrast
 	// ForcedColors is forced-colors: active (CSS Color Adjust 1 section 3).
+	// It is forced colors mode end to end: rules gated by the media feature
+	// match, an element whose forced-color-adjust is auto computes every colour
+	// that is not a system colour to one, shadows and background images go,
+	// and native controls and focus rings draw with the system colours.
 	ForcedColors bool
+	// SystemColors replaces system colours by keyword (CSS Color 4 section
+	// 6.2, "Canvas", "CanvasText", "Highlight", "ButtonFace" and the like, in
+	// any letter case) with a CSS colour such as "#202124". Entries that do
+	// not parse or name no system colour are ignored. It works with or without
+	// ForcedColors; in forced colors mode the keywords it leaves out take the
+	// emulation palettes of CSS Color Adjust 1 section 5.2, light or dark by
+	// DarkScheme.
+	SystemColors map[string]string
 	// NoHover and NoAnyHover make hover and any-hover "none".
 	NoHover, NoAnyHover bool
 	// Pointer and AnyPointer are the pointer and any-pointer features.
@@ -55,6 +70,17 @@ type MediaFeatures struct {
 	// means 8. Monochrome makes the display monochrome.
 	ColorBits  int
 	Monochrome bool
+}
+
+// equal reports whether two sets of features are the same.
+func (m MediaFeatures) equal(o MediaFeatures) bool {
+	if len(m.SystemColors) == 0 {
+		m.SystemColors = nil
+	}
+	if len(o.SystemColors) == 0 {
+		o.SystemColors = nil
+	}
+	return reflect.DeepEqual(m, o)
 }
 
 // mediaOf returns the features the options describe: Media when set, else
@@ -74,7 +100,8 @@ func (m MediaFeatures) styleMedia(ctx *onehtml.StyleContext) {
 	ctx.DarkScheme, ctx.ReducedMotion = m.DarkScheme, m.ReducedMotion
 	ctx.ReducedTransparency, ctx.ReducedData = m.ReducedTransparency, m.ReducedData
 	ctx.Contrast = onehtml.Contrast(m.Contrast)
-	ctx.ForcedColors = m.ForcedColors
+	ctx.ForcedColors, ctx.ApplyForcedColors = m.ForcedColors, m.ForcedColors
+	ctx.SystemColors = m.SystemColors
 	ctx.NoHover, ctx.NoAnyHover = m.NoHover, m.NoAnyHover
 	ctx.Pointer, ctx.AnyPointer = onehtml.PointerKind(m.Pointer), onehtml.PointerKind(m.AnyPointer)
 	ctx.ColorBits, ctx.Monochrome = m.ColorBits, m.Monochrome
@@ -115,9 +142,10 @@ func (p *Page) cssEnv() css.Environment {
 // scheme and light-dark() follow. Equal features change nothing. The result
 // equals a page made with the same features in [Options.Media].
 func (p *Page) SetMedia(m MediaFeatures) {
-	if m == p.opts.mediaOf() {
+	if m.equal(p.opts.mediaOf()) {
 		return
 	}
+	m.SystemColors = maps.Clone(m.SystemColors)
 	p.opts.Media = &m
 	p.classes = nil // shared styles embed the old scheme
 	p.opts.DarkScheme, p.opts.ReducedMotion = m.DarkScheme, m.ReducedMotion
