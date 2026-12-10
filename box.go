@@ -396,6 +396,13 @@ func (p *Page) noteDirty(id NodeID, f uint8) {
 				// The children of a grid or flex container are blockified items.
 				p.queueRebuild(box)
 			}
+			if box.Style != nil && paintOnlyStyleChange(box.Style, n.style) && p.recolourInPlace(box, box.Style, n.style) {
+				if f&dirtyAttrs != 0 {
+					box.replaced = nil
+					box.markDirty()
+				}
+				return
+			}
 			oldStyle := box.Style
 			box.Style = n.style
 			box.markDirty()

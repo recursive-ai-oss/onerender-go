@@ -541,7 +541,7 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 	}
 
 	// Bidi, break opportunities.
-	ps := string(pa.ps)
+	ps := c.p.fpool.str(pa.ps)
 	dir := onefont.DirectionLTR
 	if pa.dir == DirectionRTL {
 		dir = onefont.DirectionRTL

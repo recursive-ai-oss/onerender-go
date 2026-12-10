@@ -4,6 +4,9 @@ All notable changes to this module are documented here. The format follows [Keep
 
 ## Unreleased
 
+### Changed
+- A style change that only recolours a block (text colour and fill, background, outline and text decoration colours) or changes its opacity no longer lays anything out or shapes text: the fragments stand and the next paint reads the new style. Text that is laid out again for another reason is shaped from memory up to 16 KiB per text. Shaping, segmenting and run building reuse the layout's buffers, so a frame that restyles a block of 1,000 emoji allocates nothing at steady state.
+
 ### Added
 - `render.Options.Charset` (the encoding of the html and css strings, certain like a transport charset; default UTF-8) and `render.Options.Language` (the document language where the root has no `lang`, as a Content-Language header gives it; also the PDF's language). `Page.LoadDocumentContext` loads with a context: once it is done the `Resolver`, `DocumentResolver` and `ImageSource` are no longer asked, so the render functions' `Context` variants stop while resources load. `Page.PaginateContext` and layout do the same.
 - A document cut at `MaxPages` is reported: `Paginate` notes a `DiagLimitExceeded` diagnostic, which `render.Pages` hands to `Options.Diagnose`.
