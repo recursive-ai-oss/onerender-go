@@ -252,6 +252,11 @@ func (p *Page) drawsResizeHandle(f *Fragment) bool {
 	if f == nil || f.Node == NoNode || f.Kind != FragBox || f.scr == nil {
 		return false
 	}
+	if f.Box != nil && f.Box.Style != nil && f.Box.Style.nat.base {
+		// A control with the basic appearance draws no native handle; its
+		// resizer is a part the author styles.
+		return false
+	}
 	h, v := p.resizeAxes(f.Node)
 	return h || v
 }

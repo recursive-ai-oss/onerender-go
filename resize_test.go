@@ -142,3 +142,44 @@ func TestResizeHandleSnapsToDevicePixels(t *testing.T) {
 		t.Fatalf("%d strokes", n)
 	}
 }
+
+func darkHandleStrokes(t *testing.T, html string) (n, last int) {
+	t.Helper()
+	p := newTestPage(t, html, 300, 300)
+	l := NewDisplayList()
+	if err := p.Paint(l, PaintOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	for i, it := range l.Items() {
+		if it.Kind == ItemFillPath && it.Paint.Color == rgb8(102, 102, 102) {
+			n, last = n+1, i
+		}
+	}
+	if n > 0 && last < l.Len()-1 {
+		// nothing but pops may follow the handle
+		for _, it := range l.Items()[last+1:] {
+			if it.Kind == ItemFillRect || it.Kind == ItemFillRoundedRect || it.Kind == ItemFillPath {
+				t.Fatalf("%v item paints after the handle", it.Kind)
+			}
+		}
+	}
+	return n, last
+}
+
+// A stacking context inside the box does not hide the handle.
+func TestResizeHandleAboveStackingChild(t *testing.T) {
+	n, _ := darkHandleStrokes(t, `<style>body{margin:0}</style><div style="width:200px;height:200px;overflow:auto;resize:both"><div style="width:100%;height:100%;background:#ff0;will-change:transform"></div></div>`)
+	if n != 2 {
+		t.Fatalf("%d dark strokes, want 2", n)
+	}
+}
+
+// A textarea with the basic appearance draws no native handle.
+func TestResizeHandleBasicAppearance(t *testing.T) {
+	if n, _ := darkHandleStrokes(t, `<textarea style="width:150px;height:40px">v</textarea>`); n != 2 {
+		t.Fatalf("native textarea: %d strokes, want 2", n)
+	}
+	if n, _ := darkHandleStrokes(t, `<textarea style="appearance:base;width:150px;height:40px">v</textarea>`); n != 0 {
+		t.Fatalf("basic textarea: %d strokes, want 0", n)
+	}
+}

@@ -970,7 +970,6 @@ func parseSVGPath(d string, ox, oy float64, pb *PathBuilder) bool {
 // the box shows (CSS Scrollbars 1).
 func (q *painter) paintScrollbars(op *paintOp) {
 	q.paintBars(op)
-	q.paintResizeHandle(op)
 }
 
 func (q *painter) paintBars(op *paintOp) {
