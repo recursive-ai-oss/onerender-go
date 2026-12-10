@@ -337,7 +337,7 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 	}
 	qfill, quirkFill := c.quirksFill(b, &e, in)
 
-	key := cacheKey{cbW: in.cbW, cbH: in.cbH, cbHDef: in.cbHDef, fixedW: in.fixedW, fixedH: in.fixedH, hasFixedW: in.hasFixedW, hasFixedH: in.hasFixedH, fixedHIndef: in.hasFixedH && in.fixedHIndef, fixedHGrid: in.hasFixedH && in.fixedHGrid, shrink: in.shrink, indef: in.cbWIndef, strut: in.strut, dir: in.dir, pctW: in.pct(), pctE: in.pctE(), bars: bars, autoH: in.autoH, first: in.first, trim: in.trim, mtrim: in.mtrim, sub: c.subSig(b), wa: parentWebkit(b), hg: c.hintGen, qfill: qfill}
+	key := cacheKey{cbW: in.cbW, cbH: in.cbH, cbHDef: in.cbHDef, fixedW: in.fixedW, fixedH: in.fixedH, hasFixedW: in.hasFixedW, hasFixedH: in.hasFixedH, fixedHIndef: in.hasFixedH && in.fixedHIndef, fixedHGrid: in.hasFixedH && in.fixedHGrid, shrink: in.shrink, indef: in.cbWIndef, strut: in.strut, dir: in.dir, pctW: in.pct(), pctE: in.pctE(), bars: bars, autoH: in.autoH, first: in.first, mkA: in.mkA, mkD: in.mkD, trim: in.trim, mtrim: in.mtrim, sub: c.subSig(b), wa: parentWebkit(b), hg: c.hintGen, qfill: qfill}
 	if in.hasPrevLine {
 		key.hasPrev, key.prevRel = true, in.y-in.prevLine
 	}
@@ -805,6 +805,7 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 			mkDone, mkBox = true, c.layoutMarkerBox(b)
 		}
 		mkA, mkD := c.markerLineExtent(b, mkBox)
+		mkA, mkD = math.Max(mkA, in.mkA), math.Max(mkD, in.mkD)
 		absorb := 0.0
 		if wasUnknown && e.bt+e.pt == 0 {
 			absorb = strut.sum()
@@ -1111,6 +1112,21 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 			// A block that makes a formatting context beside floats must
 			// not overlap them (CSS 2.2 section 9.5).
 			cin := flowIn{bfc: cbfc, cbX: cx0, cbW: contentW, cbH: childCBH, cbHDef: childCBHDef, cbCell: st.Display == DisplayTableCell, y: sa, strut: strut, dir: childDir, prevLine: c.lastLine, hasPrevLine: c.hasLastLine}
+			if !haveBase {
+				// The first line below this item is the one an outside
+				// marker sits in, and it takes the marker's extent.
+				cin.mkA, cin.mkD = in.mkA, in.mkD
+				if b.marker != nil {
+					if !mkDone {
+						mkDone, mkBox = true, c.layoutMarkerBox(b)
+					}
+					// Only the part above the baseline reaches into a line of
+					// a block child: the marker sits on that baseline and
+					// does not stretch the line below it.
+					a, _ := c.markerLineExtent(b, mkBox)
+					cin.mkA = math.Max(a, cin.mkA)
+				}
+			}
 			if (absorb || absorbIn && resolveEdges(ch.Style, contentW).mt >= 0) && !hasContent {
 				// Clearance placed this box; the first child's top margin that
 				// would have collapsed with it was already counted.
