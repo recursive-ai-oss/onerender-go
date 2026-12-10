@@ -60,10 +60,7 @@ func (p *Page) collectFontFaces() {
 	if p.doc == nil {
 		return
 	}
-	env := css.Environment{Print: p.opts.Print, Width: p.opts.Width, Height: p.opts.Height, DevicePixelRatio: p.opts.DevicePixelRatio, ReducedMotion: p.opts.ReducedMotion}
-	if p.opts.DarkScheme {
-		env.ColorScheme = "dark"
-	}
+	env := p.cssEnv()
 	var sig strings.Builder
 	full := false
 	// @counter-style rules ride along: a change to them changes the

@@ -6,8 +6,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-
-	"recursiveai.org/go/onehtml/css"
 )
 
 // Paged media (CSS Paged Media 3, CSS Fragmentation 3). A document is laid
@@ -196,7 +194,7 @@ func (p *Page) PaginateContext(ctx context.Context, opts PagedOptions) (*PagedDo
 	if p.rootBox == nil {
 		return doc, nil
 	}
-	env := css.Environment{Print: p.opts.Print, Width: p.opts.Width, Height: p.opts.Height, DevicePixelRatio: p.opts.DevicePixelRatio, ReducedMotion: p.opts.ReducedMotion}
+	env := p.cssEnv()
 	rules := collectPageRules(p.doc, env)
 	// Page numbers and leader widths depend on the pagination they feed, so
 	// it runs again with the last values until they hold still.
