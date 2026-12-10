@@ -729,6 +729,13 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 			overflowBreak := kind == FragmentColumns && f != root && f.H > 0 && b.top >= f.H-fragEps && f.Box != nil && f.Box.Style.Height.Kind != LengthAuto && isMonolithicIn(a.frags[len(a.frags)-1], kind)
 
 			p := BreakPoint{End: y0 + a.bottom, Start: y0 + b.top}
+			if f.capT > 0 && f.capB > 0 && a.bottom <= f.capT+fragEps && b.top >= f.H-f.capB-fragEps {
+				// The grid of a table lies between its top and bottom captions
+				// even when it holds no rows: that space is the table's own block
+				// size, not a gap the break drops (CSS Tables 3 section 3).
+				p.Start = p.End
+				fr.rooms = append(fr.rooms, room{p.End, y0 + b.top, cur.avoid, false, false, false, false})
+			}
 			if repHead != nil && a.frags[0] == repHead {
 				// Breaking right after a repeated header only helps if the
 				// row below fits a page of its own with the header and

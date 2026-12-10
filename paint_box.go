@@ -1523,7 +1523,7 @@ func outlineExtent(f *Fragment) rectSet {
 // fragmented). Only horizontal boxes with a plain stack of pieces are laid out
 // this way.
 func (q *painter) applyBlockStrip(g *boxGeom, f *Fragment, st *Style) {
-	if f.Kind != FragBox || f.Node == NoNode || f.ghost || f.capT != 0 || f.capB != 0 || st.WritingMode.Vertical() || f.Box.collapsedTable {
+	if f.Kind != FragBox || f.Node == NoNode || f.ghost || f.capT != 0 || f.capB != 0 || f.Box.collapsedTable {
 		return
 	}
 	idx := q.p.fragIndex()
@@ -1546,10 +1546,41 @@ func (q *painter) applyBlockStrip(g *boxGeom, f *Fragment, st *Style) {
 			first = fr.f
 		}
 		last = fr.f
-		total += fr.f.H
+		if st.WritingMode.Vertical() {
+			total += fr.f.W
+		} else {
+			total += fr.f.H
+		}
 		n++
 	}
 	if n < 2 || !found || first.Resumed || last.Continued {
+		return
+	}
+	if st.WritingMode.Vertical() {
+		// The pieces stack sideways; the first lies at the block start, which
+		// is the right edge in vertical-rl.
+		bs, be := blockEdges(st.WritingMode)
+		px := func(e Edge) float64 {
+			if l := st.Padding[e]; l.Kind == LengthPx {
+				return l.Px
+			}
+			return 0
+		}
+		btop, bbot := borderUsed(st, EdgeTop), borderUsed(st, EdgeBottom)
+		var x0 float64
+		if bs == EdgeRight {
+			x0 = g.bb.X + g.bb.W + off - total
+		} else {
+			x0 = g.bb.X - off
+		}
+		g.strip = true
+		g.sbb = Rect{x0, g.bb.Y, total, g.bb.H}
+		l, r := bs, be
+		if bs == EdgeRight {
+			l, r = be, bs
+		}
+		g.spb = Rect{g.sbb.X + borderUsed(st, l), g.sbb.Y + btop, math.Max(0, total-borderUsed(st, l)-borderUsed(st, r)), math.Max(0, g.bb.H-btop-bbot)}
+		g.scb = Rect{g.spb.X + px(l), g.spb.Y + px(EdgeTop), math.Max(0, g.spb.W-px(l)-px(r)), math.Max(0, g.spb.H-px(EdgeTop)-px(EdgeBottom))}
 		return
 	}
 	bt, bb := borderUsed(st, EdgeTop), borderUsed(st, EdgeBottom)

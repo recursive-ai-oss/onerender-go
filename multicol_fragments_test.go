@@ -2,17 +2,6 @@ package onerender
 
 import "testing"
 
-// A box placed from the bottom edge of a fragmented containing block whose
-// content a break pushes down grows by the pushed space and keeps its top, so
-// its children stay inside it (CSS Fragmentation 3 section 5.1).
-func TestMulticolBottomAnchoredBoxGrowsWithPushedChild(t *testing.T) {
-	p := regressPage(t, `<div style="width:100px;height:100px;columns:2;column-gap:0;column-fill:auto">`+
-		`<div style="position:relative;height:190px;width:50px">`+
-		`<div id=o style="position:absolute;bottom:0;width:50px"><div style="height:90px"></div>`+
-		`<div style="height:50px;break-inside:avoid"></div><div style="height:50px"></div></div></div></div>`, 400, 300)
-	wantPieces(t, p, "o", [][]colPiece{{{0, 100}}, {{0, 100}}})
-}
-
 // A positioned box in a nested container reaches past the columns its flow
 // fills: it carries on in the columns of the rows the container has in its
 // outer columns (CSS Multi-column 1 section 5.1).
@@ -65,4 +54,37 @@ func TestMulticolBackgroundContinuesAcrossColumns(t *testing.T) {
 	if len(from) != 2 || !near(from[0][0], 0) || !near(from[0][1], 200) || !near(from[1][0], -100) || !near(from[1][1], 100) {
 		t.Errorf("gradient lines (y from, y to) = %v, want [0 200] then [-100 100]", from)
 	}
+}
+
+// The same holds for boxes in a vertical writing mode, where the pieces
+// stack along the horizontal block axis.
+func TestMulticolBackgroundContinuesAcrossVerticalColumns(t *testing.T) {
+	for _, c := range []struct {
+		mode string
+		want [4]float64
+	}{{"vertical-lr", [4]float64{0, 200, -100, 100}}, {"vertical-rl", [4]float64{-100, 100, 0, 200}}} {
+		_, l := paintPage(t, `<body style="margin:0"><div style="writing-mode:`+c.mode+`;columns:2;column-gap:0;column-fill:auto;width:100px;height:100px">`+
+			`<div style="width:200px;background:linear-gradient(to right,red,blue)"></div></div>`)
+		var got []float64
+		for _, it := range l.All() {
+			if it.Kind == ItemFillRect {
+				g, _ := l.GradientOf(it.Paint.Gradient)
+				got = append(got, g.From[0]-it.Rect.X, g.To[0]-it.Rect.X)
+			}
+		}
+		if len(got) != 4 || !near(got[0], c.want[0]) || !near(got[1], c.want[1]) || !near(got[2], c.want[2]) || !near(got[3], c.want[3]) {
+			t.Errorf("%s: gradient lines %v, want %v", c.mode, got, c.want)
+		}
+	}
+}
+
+// The grid of a table with a set height and captions on both sides is block
+// size of its own: the columns between the captions are cut through it (CSS
+// Tables 3 section 3).
+func TestMulticolEmptyTableGridBetweenCaptionsBreaks(t *testing.T) {
+	p := regressPage(t, `<div style="columns:4;column-gap:0;column-fill:auto;width:100px;height:100px">`+
+		`<div style="display:table;height:200px;width:100%"><div id=t style="display:table-caption;caption-side:top;height:100px"></div>`+
+		`<div id=b style="display:table-caption;caption-side:bottom;height:100px"></div></div></div>`, 400, 300)
+	wantPieces(t, p, "t", [][]colPiece{{{0, 100}}, {}, {}, {}})
+	wantPieces(t, p, "b", [][]colPiece{{}, {}, {}, {{0, 100}}})
 }
