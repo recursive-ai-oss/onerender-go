@@ -24,6 +24,58 @@ type SystemFonts interface {
 	Fallback(r rune) []byte
 }
 
+// SystemFontFile is one installed font file and, for a collection (.ttc,
+// .otc), which of its faces to use.
+type SystemFontFile struct {
+	// Data is the file. Nil means no file.
+	Data []byte
+	// Face is the index of the face in a collection; a negative value takes
+	// every face of the collection (up to 64). It is ignored for a file that
+	// is not a collection.
+	Face int
+}
+
+// SystemFontFiles is a [SystemFonts] that names the face of a collection it
+// means. When a provider has it, [SystemFontFiles.FamilyFiles] is asked
+// instead of [SystemFonts.Family].
+type SystemFontFiles interface {
+	// FamilyFiles is [SystemFonts.Family] with a face index per file.
+	FamilyFiles(name string) []SystemFontFile
+}
+
+// ColorEmojiFont is a [SystemFonts] that knows the installed colour emoji
+// font (Apple Color Emoji, Segoe UI Emoji, Noto Color Emoji). It is asked
+// once, the first time a piece of text in emoji presentation is shaped, and
+// its file is read only then; a page with no emoji never loads the font.
+// Faces of the page's own fonts are tried first for an emoji the author's
+// font list covers; this face comes before the registered colour faces.
+type ColorEmojiFont interface {
+	// ColorEmojiFace returns the colour emoji font file, or a SystemFontFile
+	// with nil Data when the machine has none.
+	ColorEmojiFace() SystemFontFile
+}
+
+// LanguageFallback is a [SystemFonts] that picks a fallback font by the
+// language of the text as well as the character: the same ideograph needs a
+// different face in Japanese and in Chinese. When a provider has it,
+// FallbackFor is asked instead of [SystemFonts.Fallback]. lang is the
+// language tag of the element, empty when it has none. A character is asked
+// once for each language.
+type LanguageFallback interface {
+	FallbackFor(r rune, lang string) SystemFontFile
+}
+
+// systemFontLimit is the largest installed font file taken: collections of
+// colour emoji and CJK faces run to hundreds of megabytes, far past what a
+// web font may be (see [FontLimits]).
+const systemFontLimit = 512 << 20
+
+// sysAsk names a fallback question: a character in a language.
+type sysAsk struct {
+	r    rune
+	lang string
+}
+
 // maxSystemFallbackAsks bounds how many characters one [Fonts] asks its
 // system provider about: text made of every code point must not turn into a
 // million calls.
@@ -42,6 +94,7 @@ const maxSystemFallbackAsks = 1 << 14
 func (f *Fonts) SetSystemFonts(s SystemFonts) {
 	f.sys = s
 	f.sysFam, f.sysAsked, f.sysFB = nil, nil, nil
+	f.sysEmoji, f.emojiAsked = nil, false
 	f.gen++
 }
 
@@ -59,8 +112,16 @@ func (f *Fonts) systemFaces(key string) []*FontFace {
 	}
 	var out []*FontFace
 	if len(f.sysFam) < MaxFontFaces {
-		for _, data := range f.sys.Family(key) {
-			out = append(out, f.parseSystem(data, false)...)
+		var files []SystemFontFile
+		if sf, ok := f.sys.(SystemFontFiles); ok {
+			files = sf.FamilyFiles(key)
+		} else {
+			for _, data := range f.sys.Family(key) {
+				files = append(files, SystemFontFile{Data: data, Face: -1})
+			}
+		}
+		for _, file := range files {
+			out = append(out, f.parseSystem(file, false)...)
 			if len(out) >= 64 {
 				break
 			}
@@ -74,21 +135,25 @@ func (f *Fonts) systemFaces(key string) []*FontFace {
 }
 
 // parseSystem reads the faces of a provider's file; a file that cannot be
-// read gives none.
-func (f *Fonts) parseSystem(data []byte, fallback bool) []*FontFace {
-	sfnt, err := unwrapFont(data, FontLimits{}.filled(), true)
+// read gives none. Installed files may be far larger than web fonts.
+func (f *Fonts) parseSystem(file SystemFontFile, fallback bool) []*FontFace {
+	lim := FontLimits{MaxInputBytes: systemFontLimit, MaxDecodedBytes: systemFontLimit}.filled()
+	sfnt, err := unwrapFont(file.Data, lim, true)
 	if err != nil {
 		return nil
 	}
-	n := 1
+	first, n := 0, 1
 	if be32(sfnt, 0) == sigTTCF {
 		n = 0
 		if c, err := onefont.NumFaces(sfnt); err == nil {
 			n = min(c, 64)
 		}
+		if file.Face >= 0 {
+			first, n = file.Face, min(n-file.Face, 1)
+		}
 	}
 	var out []*FontFace
-	for i := 0; i < n; i++ {
+	for i := first; i < first+n; i++ {
 		face, err := parseSfntFace(sfnt, i)
 		if err != nil {
 			continue
@@ -104,7 +169,7 @@ func (f *Fonts) parseSystem(data []byte, fallback bool) []*FontFace {
 // the chain covers and, when it supplies a face, adds it to the fallback
 // faces. It reports whether the set of faces changed, so the caller resolves
 // the chain again.
-func (s *fontSet) coverSystem(text string, c *fontChain) bool {
+func (s *fontSet) coverSystem(text string, c *fontChain, lang string) bool {
 	f := s.host
 	if f.sys == nil {
 		return false
@@ -114,21 +179,26 @@ func (s *fontSet) coverSystem(text string, c *fontChain) bool {
 		if r < 0x80 && r >= 0x20 || unicode.IsSpace(r) || r < 0x20 || (r >= 0x7f && r < 0xa0) {
 			continue
 		}
-		if f.sysAsked[r] || len(f.sysAsked) >= maxSystemFallbackAsks {
+		if f.sysAsked[sysAsk{r, lang}] || len(f.sysAsked) >= maxSystemFallbackAsks {
 			continue
 		}
 		if c.anyCovers(r) || f.sysCovers(r) {
 			continue
 		}
 		if f.sysAsked == nil {
-			f.sysAsked = map[rune]bool{}
+			f.sysAsked = map[sysAsk]bool{}
 		}
-		f.sysAsked[r] = true
-		data := f.sys.Fallback(r)
-		if len(data) == 0 {
+		f.sysAsked[sysAsk{r, lang}] = true
+		var file SystemFontFile
+		if lf, ok := f.sys.(LanguageFallback); ok {
+			file = lf.FallbackFor(r, lang)
+		} else {
+			file = SystemFontFile{Data: f.sys.Fallback(r), Face: -1}
+		}
+		if len(file.Data) == 0 {
 			continue
 		}
-		fs := f.parseSystem(data, true)
+		fs := f.parseSystem(file, true)
 		if len(fs) == 0 || len(f.sysFB) >= 256 {
 			continue
 		}
@@ -157,4 +227,48 @@ func (f *Fonts) sysCovers(r rune) bool {
 		}
 	}
 	return false
+}
+
+// coverEmoji asks the provider for its colour emoji font the first time text
+// that asks for the emoji presentation is shaped, and reports whether it
+// added a face, so the caller resolves the chain again.
+func (s *fontSet) coverEmoji(text string, st *Style) bool {
+	f := s.host
+	ce, ok := f.sys.(ColorEmojiFont)
+	if !ok || f.emojiAsked {
+		return false
+	}
+	need := false
+	for _, r := range text {
+		if emojiTrigger(r, st.FontEmoji) {
+			need = true
+			break
+		}
+	}
+	if !need {
+		return false
+	}
+	need = false
+	prev := 0
+	for b := range onefont.GraphemeBreaks(text) {
+		if pres, _, _ := clusterPresentation(text[prev:b], st.FontEmoji); pres == presEmoji {
+			need = true
+			break
+		}
+		prev = b
+	}
+	if !need {
+		return false
+	}
+	f.emojiAsked = true
+	file := ce.ColorEmojiFace()
+	if len(file.Data) == 0 {
+		return false
+	}
+	for _, ff := range f.parseSystem(file, true) {
+		ff.order = 1<<21 + 1<<16 + len(f.sysEmoji)
+		f.sysEmoji = append(f.sysEmoji, ff)
+	}
+	f.gen++
+	return len(f.sysEmoji) > 0
 }

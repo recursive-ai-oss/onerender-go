@@ -409,6 +409,13 @@ func (f *Fonts) localFace(name string) *FontFace {
 			return ff
 		}
 	}
+	// An installed font, by the name its family has (local() reaches the
+	// host's fonts: CSS Fonts 4 section 4.3.2).
+	for _, ff := range f.systemFaces(k) {
+		if ff.full == k || ff.ps == k {
+			return ff
+		}
+	}
 	// The user-interface generics name the platform's face for that role, so
 	// local() reaches the host's mapping of them (CSS Fonts 4 section 2.1.1).
 	if genericKeywords[k] {

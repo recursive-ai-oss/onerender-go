@@ -207,6 +207,8 @@ type GlyphRunSpec struct {
 	// SynthBold and SynthSlant are the face synthesis of [RunData].
 	SynthBold  bool
 	SynthSlant float64
+	// Shadow marks a text-shadow run: a colour glyph is drawn as its silhouette in Color.
+	Shadow bool
 	// Bounds is a conservative bound of the ink; when empty the list derives
 	// one from the pen positions and the size.
 	Bounds Rect
@@ -268,7 +270,7 @@ func (l *DisplayList) DrawGlyphRun(id ItemID, s GlyphRunSpec) error {
 		l.clusters = append(l.clusters, c)
 	}
 	l.textUnits += len(s.Text)
-	l.runs = append(l.runs, RunData{Face: s.Face, FaceIndex: fi, Size: s.Size, Origin: s.Origin, Color: s.Color, Text: s.Text, RTL: s.RTL, Blur: s.Blur, SynthBold: s.SynthBold, SynthSlant: s.SynthSlant, first: first, n: int32(n)})
+	l.runs = append(l.runs, RunData{Face: s.Face, FaceIndex: fi, Size: s.Size, Origin: s.Origin, Color: s.Color, Text: s.Text, RTL: s.RTL, Blur: s.Blur, SynthBold: s.SynthBold, SynthSlant: s.SynthSlant, Shadow: s.Shadow, first: first, n: int32(n)})
 	local := s.Bounds
 	if !(local.W > 0 && local.H > 0) && n > 0 {
 		x0, x1 := math.Inf(1), math.Inf(-1)

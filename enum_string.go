@@ -279,6 +279,17 @@ func (v FontCaps) String() string {
 	return "FontCaps(" + strconv.FormatInt(int64(v), 10) + ")"
 }
 
+var fontEmojiNames = [...]string{"normal", "text", "emoji", "unicode"}
+
+// String returns the keyword the value stands for, as CSS or the DOM spells it,
+// or FontEmoji(n) for a value outside the enumeration.
+func (v FontEmoji) String() string {
+	if int64(v) >= 0 && int64(v) < int64(len(fontEmojiNames)) {
+		return fontEmojiNames[v]
+	}
+	return "FontEmoji(" + strconv.FormatInt(int64(v), 10) + ")"
+}
+
 var fontSizeAdjustMetricNames = [...]string{"none", "ex", "cap", "ch", "ic-width", "ic-height"}
 
 // String returns the keyword the value stands for, as CSS or the DOM spells it,

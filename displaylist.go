@@ -613,6 +613,14 @@ type SVGData struct {
 // SynthSlant (the tangent of the slant angle; zero for none); colour bitmap
 // glyphs are sheared but not widened. Both leave the advances alone. A reader
 // that does not know them draws the plain face.
+//
+// A glyph of a colour font (Face.Face.Colors reports COLR layers and paint
+// graphs, BestBitmap reports sbix and CBDT strikes, SVGDocument an SVG
+// glyph) is drawn in its own colours, not in Color; Color is what a COLR
+// paint of the foreground colour takes. A drawer that has no colour path
+// can still fill the outline of an outline glyph. Shadow is set on the
+// runs of a text-shadow: a colour glyph then draws as a silhouette in
+// Color. Face.Cache holds a drawer's decoded glyphs per face.
 type RunData struct {
 	Face      *FontFace
 	FaceIndex int32
@@ -625,7 +633,9 @@ type RunData struct {
 	SynthBold bool
 	// SynthSlant is the tangent of the slant given to a face with no italic.
 	SynthSlant float64
-	first, n   int32
+	// Shadow marks a text-shadow run, drawn as the silhouette of colour glyphs.
+	Shadow   bool
+	first, n int32
 }
 
 // TagRole is a PDF structure type (ISO 32000-2 section 14.8.4) or Artifact.

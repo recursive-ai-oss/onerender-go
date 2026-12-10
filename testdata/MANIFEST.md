@@ -19,3 +19,19 @@ descent 0.2 em, which the ruby and emphasis tests rely on.
 | File | SHA-256 |
 |---|---|
 | `fonts/Ahem.ttf` | `b719ecb31c5b21fc573c03f6421c74ac63c271a5a3ff841e34f9705fb94b8448` |
+
+Two subsets of Noto Color Emoji 2.057 (https://github.com/googlefonts/noto-emoji,
+commit `fc4ca365e7c2`, Copyright 2022 Google Inc.), under the SIL Open Font
+License 1.1 (`fonts/OFL-NotoColorEmoji.txt`). They are cut with `pyftsubset` from
+`Noto-COLRv1.ttf` (SHA-256 `b8e25ea68db82f9e4d0aee921f4420be2be39887bd5c893a2ad98710531f9d0c`)
+and `NotoColorEmoji.ttf` (SHA-256 `15671215ab769fdc7162a045d56fd7d7e477c51b04e6b3c761d914d8fdd6cc44`)
+keeping U+0031, U+0041, U+2764, U+FE0F, U+200D, U+20E3, U+1F600, U+1F1FA,
+U+1F1F8, U+1F468, U+1F469, U+1F467, U+1F44D, U+1F3FD, U+1F3F4 and the tag
+characters U+E0067, E0062, E0065, E006E and E007F, with `--layout-features='*'
+--glyph-names --no-hinting`.
+
+| File | SHA-256 |
+|---|---|
+| `fonts/NotoColorEmoji-COLRv1-subset.ttf` (COLR version 1 and CPAL) | `b1793bfe7f41a86850d77719de78ddd7f6b67a8eaae3dba538a233834242d36b` |
+| `fonts/NotoColorEmoji-CBDT-subset.ttf` (CBDT and CBLC, no outlines) | `19713aff734f0e3628481f192db1bf9d7a0f07148ab547e369d636d1fbd43c54` |
+| `fonts/OFL-NotoColorEmoji.txt` | `449a17b681237e9c6dec29ce55a3988d2a0c1871e737ccb01ff78b4622c215cf` |

@@ -554,6 +554,8 @@ type Style struct {
 	// FontCaps is font-variant-caps; FontNoSynthSmallCaps is
 	// font-synthesis-small-caps: none.
 	FontCaps FontCaps
+	// FontEmoji is font-variant-emoji (inherited).
+	FontEmoji FontEmoji
 	// FontPalette is font-palette (inherited): "" or "normal", "light", "dark"
 	// or a dashed name of an @font-palette-values rule.
 	FontPalette string
@@ -894,6 +896,7 @@ func (s *Style) InheritFrom(p *Style) {
 	s.FontOpticalNone, s.FontVariations, s.FontFeatures = p.FontOpticalNone, p.FontVariations, p.FontFeatures
 	s.FontSizeAdjust = p.FontSizeAdjust
 	s.FontCaps, s.FontNoSynthSmallCaps = p.FontCaps, p.FontNoSynthSmallCaps
+	s.FontEmoji = p.FontEmoji
 	s.FontNoSynthPosition = p.FontNoSynthPosition
 	s.FontPalette, s.FontAlternates, s.FontLangOverride = p.FontPalette, p.FontAlternates, p.FontLangOverride
 	s.TextSpacingTrim = p.TextSpacingTrim

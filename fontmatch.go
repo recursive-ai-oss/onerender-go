@@ -509,6 +509,9 @@ func (s *fontSet) build(st *Style) (*fontChain, bool) {
 	for _, ff := range s.host.sysFB {
 		add(ff, false)
 	}
+	for _, ff := range s.host.sysEmoji {
+		add(ff, false)
+	}
 	for _, fam := range s.host.registeredOrder() {
 		add(matchFaceAngle(s.host.byName[fam], 400, st.FontStyle, st.FontObliqueAngle, st.FontStretch, st.FontSynthObliqueOnly), false)
 	}

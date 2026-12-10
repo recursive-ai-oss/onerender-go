@@ -112,8 +112,7 @@ type renderer struct {
 	live     int
 	maxLive  int
 	glyphs   map[glyphKey]*glyphOutline
-	bitmaps  map[glyphKey]*bitmapGlyph
-	faceBM   map[*onerender.FontFace]*bitmapFace
+	faceCol  map[*onerender.FontFace]faceColor
 	reduced  map[redKey]*tex
 	svgs     map[onerender.ImageHandle]*svgEntry
 	svgItems map[svgItemKey]*tex

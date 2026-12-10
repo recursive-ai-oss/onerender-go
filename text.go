@@ -706,8 +706,13 @@ func (c *layoutCtx) shapePieces(ps []byte, s, e int, st *Style, levels []onefont
 		out = c.p.fpool.newList()
 	}
 	chain := c.fonts.resolve(st)
-	if c.fonts.host.sys != nil && c.fonts.coverSystem(string(ps[s:e]), chain) {
-		chain = c.fonts.resolve(st)
+	if c.fonts.host.sys != nil {
+		if c.fonts.coverEmoji(string(ps[s:e]), st) {
+			chain = c.fonts.resolve(st)
+		}
+		if c.fonts.coverSystem(string(ps[s:e]), chain, st.Lang) {
+			chain = c.fonts.resolve(st)
+		}
 	}
 	if len(chain.faces) == 0 {
 		return out
@@ -912,6 +917,14 @@ func (c *layoutCtx) shapeSpanRaw(out []*piece, chain *fontChain, ps []byte, x, y
 					p.adv[i] = float64(face.Face.Advance(sg)) * k
 				}
 			}
+			// A default-ignorable character a font maps to its own glyph
+			// takes no room and draws nothing; a glyph a ligature made from
+			// it is kept (Unicode section 5.21).
+			if cl := int(p.cl[i]); cl >= 0 && cl < len(ps) && ps[cl] >= 0xE2 {
+				if r, _ := utf8.DecodeRune(ps[cl:]); defaultIgnorable(r) && (g.Glyph == 0 || g.Glyph == face.Face.GlyphIndex(r)) {
+					p.glyphs[i], p.adv[i] = 0, 0
+				}
+			}
 			// Pair kerning and mark placement move a glyph without
 			// changing the pen (GPOS), so they travel beside the advances.
 			if g.OffsetX != 0 || g.OffsetY != 0 {
@@ -944,7 +957,7 @@ func (c *layoutCtx) shapeSpanRaw(out []*piece, chain *fontChain, ps []byte, x, y
 		buildCuts(p)
 		out = append(out, p)
 	}
-	segs := c.fallbackSegments(chain, text)
+	segs := c.emojiSegments(chain, text, st)
 	if segs == nil {
 		c.shapeChain(chain, -1, chain.chain, text, rtl, feats, ranges, func(start, end, fidx int, gl []onefont.GlyphInfo) { emit(start, end, fidx, 0, gl) })
 		return out

@@ -176,7 +176,7 @@ func (q *painter) paintTextLine(op *paintOp) {
 					skewed := l.PushTransform(q.uid(node, partTextTurn, id+1<<21), Matrix{1, ss, 0, 1, 0, -ss * cx0}) == nil
 					l.DrawGlyphRun(q.uid(node, part, id), GlyphRunSpec{
 						Face: drawFace, Size: r.Face.drawSize(r.Size), Origin: [2]float64{cx0 - w0/2, base + dy}, Color: col,
-						Glyphs: r.Glyphs, X: gx, Y: gyv, Clusters: cl, Text: runText, RTL: r.RTL, Blur: blur, SynthBold: sb, SynthSlant: 0,
+						Glyphs: r.Glyphs, X: gx, Y: gyv, Clusters: cl, Text: runText, RTL: r.RTL, Blur: blur, Shadow: shadow > 0, SynthBold: sb, SynthSlant: 0,
 						Bounds: Rect{cx0 - w0/2, base + dy - met.ascent, w0, met.ascent + met.descent + gyv[n-1]},
 					})
 					if skewed {
@@ -206,7 +206,7 @@ func (q *painter) paintTextLine(op *paintOp) {
 					}
 					l.DrawGlyphRun(q.uid(node, part, id), GlyphRunSpec{
 						Face: drawFace, Size: r.Face.drawSize(r.Size), Origin: [2]float64{cx - w/2, base + dy}, Color: col,
-						Glyphs: r.Glyphs[i : i+1], X: []float64{0}, Y: gy, Clusters: cl[i : i+1], Text: runText, RTL: r.RTL, Blur: blur, SynthBold: sb, SynthSlant: ss,
+						Glyphs: r.Glyphs[i : i+1], X: []float64{0}, Y: gy, Clusters: cl[i : i+1], Text: runText, RTL: r.RTL, Blur: blur, Shadow: shadow > 0, SynthBold: sb, SynthSlant: ss,
 						Bounds: Rect{cx - w/2, base + dy - met.ascent, w, met.ascent + met.descent},
 					})
 					if turnedG {
@@ -233,7 +233,7 @@ func (q *painter) paintTextLine(op *paintOp) {
 			}
 			l.DrawGlyphRun(q.uid(node, part, seq*8+ri+shadow*2048), GlyphRunSpec{
 				Face: drawFace, Size: r.Face.drawSize(r.Size), Origin: [2]float64{pen, base + dy}, Color: col,
-				Glyphs: r.Glyphs, X: xs, Y: ys, Clusters: cl, Text: runText, RTL: r.RTL, Blur: blur, SynthBold: sb, SynthSlant: ss,
+				Glyphs: r.Glyphs, X: xs, Y: ys, Clusters: cl, Text: runText, RTL: r.RTL, Blur: blur, Shadow: shadow > 0, SynthBold: sb, SynthSlant: ss,
 				Bounds: Rect{pen, base + dy - met.ascent, bw, met.ascent + met.descent},
 			})
 			if squeezed {

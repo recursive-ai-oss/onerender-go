@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strings"
 
+	"recursiveai.org/go/onefont"
 	"recursiveai.org/go/onerender"
 )
 
@@ -86,6 +87,10 @@ func (e *emitter) text(i int, it *onerender.Item) {
 		return
 	}
 	f := r.Face
+	if hasColorPictures(f, ids) {
+		e.colorRun(i, it, r)
+		return
+	}
 	if drawnAsPaths(f, ids) {
 		e.textPaths(it, r, ids, xs, ys)
 		return
@@ -220,4 +225,47 @@ func hexWord(u uint16) string {
 func synthBoldGrowth(size float64) float64 {
 	t := math.Min(1, math.Max(0, (size-9)/27))
 	return size * (1.0/24 + t*(1.0/32-1.0/24))
+}
+
+// hasColorPictures reports whether a glyph of the run is drawn from a COLR
+// version 1 paint graph, a bitmap strike or an SVG document of its face.
+// PDF has no such glyphs: version 1 graphs would need shading patterns and
+// soft masks for every gradient and composite mode, and bitmaps and SVG
+// documents are pictures to begin with, so the run is placed as a picture
+// made by the raster backend at the writer's resolution. Layered (version 0)
+// glyphs stay vector, filled layer by layer.
+func hasColorPictures(f *onerender.FontFace, ids []uint16) bool {
+	if f.Face == nil {
+		return false
+	}
+	if !f.Face.HasTable(onefont.TagCOLR) && !f.Face.HasTable(onefont.TagSbix) && !f.Face.HasTable(onefont.TagCBDT) && !f.Face.HasTable(onefont.TagSVG) {
+		return false
+	}
+	for _, g := range ids {
+		if g == 0 {
+			continue
+		}
+		fm := f.Face.ColorFormats(onefont.GlyphID(g))
+		if fm&onefont.ColorPaint != 0 || fm&(onefont.ColorBitmap|onefont.ColorSVG) != 0 && f.ColorLayers(g) == nil {
+			return true
+		}
+	}
+	return false
+}
+
+// colorRun places a run of colour pictures. The run's text rides along as
+// ActualText on the picture, so extraction still returns it.
+func (e *emitter) colorRun(i int, it *onerender.Item, r *onerender.RunData) {
+	e.mark(it.Root, r.Text)
+	if r.Text != "" {
+		e.c.raw("/Span <</ActualText <FEFF")
+		for _, u := range encodeUTF16(r.Text) {
+			e.c.raw(hexWord(u))
+		}
+		e.c.raw(">>> BDC\n")
+	}
+	e.islandLeaf(i, it)
+	if r.Text != "" {
+		e.c.raw("EMC\n")
+	}
 }

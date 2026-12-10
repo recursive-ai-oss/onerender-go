@@ -3,6 +3,7 @@ package onerender
 import (
 	"context"
 	"strings"
+	"sync"
 
 	"recursiveai.org/go/onefont"
 )
@@ -67,6 +68,9 @@ type FontFace struct {
 	key    uint64 // FaceKey, computed on first use
 	keySet bool
 
+	// drawn is the drawing backends' cache, see Cache.
+	drawn *sync.Map
+
 	wMin, wMax float64
 	sMin, sMax float64
 	style      FontStyle
@@ -123,8 +127,11 @@ type Fonts struct {
 	// about and sysFB the faces it gave for them.
 	sys      SystemFonts
 	sysFam   map[string][]*FontFace
-	sysAsked map[rune]bool
+	sysAsked map[sysAsk]bool
 	sysFB    []*FontFace
+	// sysEmoji is the installed colour emoji face, asked for once.
+	sysEmoji   []*FontFace
+	emojiAsked bool
 }
 
 // MaxFontFaces is the most faces a [Fonts] takes; [Fonts.Add] and friends
@@ -243,7 +250,7 @@ func (f *Fonts) insert(ff *FontFace) {
 // newFontFace fills a FontFace from the font and the options.
 func newFontFace(face *onefont.Face, o FaceOptions) *FontFace {
 	m := face.Metrics()
-	ff := &FontFace{Face: face, upem: float64(m.UnitsPerEm), m: m, over: noOverrides, vm: newVertMetrics(face), color: parseColorTables(face)}
+	ff := &FontFace{drawn: new(sync.Map), Face: face, upem: float64(m.UnitsPerEm), m: m, over: noOverrides, vm: newVertMetrics(face), color: parseColorTables(face)}
 	name := o.Family
 	if name == "" {
 		name = face.Family()

@@ -3,6 +3,7 @@ package onerender
 import (
 	"strconv"
 	"strings"
+	"sync"
 
 	"recursiveai.org/go/onefont"
 	"recursiveai.org/go/onehtml"
@@ -151,7 +152,7 @@ func (p *Page) runFace(f *FontFace, st *Style) *FontFace {
 	}
 	if inst != nil || cols != nil {
 		v := *f
-		v.palette, v.inst, v.keySet = cols, inst, false
+		v.palette, v.inst, v.keySet, v.drawn = cols, inst, false, new(sync.Map)
 		out = &v
 	}
 	if fs.variants == nil {
