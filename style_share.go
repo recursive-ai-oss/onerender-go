@@ -43,6 +43,7 @@ var styleClassSame func(a, b *Style) bool
 func (p *Page) elementStyle(n onehtml.Node, cs *onehtml.ComputedStyle) *Style {
 	st := ComputedFrom(cs, p.opts.DevicePixelRatio)
 	p.resolveMotionURL(st)
+	p.plaintextEditableStyle(n, cs, st)
 	if cs == nil || p.styles == nil {
 		return st
 	}
@@ -88,6 +89,10 @@ func (p *Page) classOf(n onehtml.Node, cs *onehtml.ComputedStyle) (id uint32, tm
 	kb = append(kb, n.Name()...)
 	kb = append(kb, 0)
 	if a, ok := n.Attribute("lang"); ok {
+		kb = append(kb, a.Value()...)
+	}
+	if a, ok := n.Attribute("contenteditable"); ok {
+		kb = append(kb, 3)
 		kb = append(kb, a.Value()...)
 	}
 	sheetRel := false

@@ -237,6 +237,9 @@ type editOp struct {
 	transfer bool
 	// noHistory keeps the edit out of the history (the rest of a composition).
 	noHistory bool
+	// target is the element beforeinput goes to when it is not the host.
+	target   NodeID
+	retarget bool
 }
 
 func (p *Page) newEC(host NodeID, es *hostEditState) (*ec, bool) {
@@ -265,10 +268,17 @@ func (p *Page) runEdit(host NodeID, op editOp) bool {
 		if op.transfer {
 			e.Data, e.DataNull, e.DataTransferText, e.HasDataTransfer = "", true, op.data, true
 		}
-		e.TargetRanges = []StaticRange{{op.ra.Node, op.ra.Offset, op.rb.Node, op.rb.Offset}}
+		if !p.hostPlain(host) {
+			// a plaintext-only host reports no target range
+			e.TargetRanges = []StaticRange{{op.ra.Node, op.ra.Offset, op.rb.Node, op.rb.Offset}}
+		}
 	}
 	// The events of a composition cannot be canceled (Input Events section 5.1.2).
-	if !p.dispatchTrusted(host, "beforeinput", true, !op.composing, ev) {
+	tgt := host
+	if op.retarget && p.tree.valid(op.target) {
+		tgt = op.target
+	}
+	if !p.dispatchTrusted(tgt, "beforeinput", true, !op.composing, ev) {
 		return false
 	}
 	if !p.tree.valid(host) || !p.DOMNode(host).Valid() {
@@ -386,6 +396,9 @@ func (p *Page) hostInsert(host NodeID, s, inputType string, group string) bool {
 	}
 	lines := textLines(s)
 	op := editOp{inputType: inputType, data: s, ra: ra, rb: rb, group: group, transfer: inputType == "insertFromPaste" && !plain}
+	if inputType == "insertFromPaste" {
+		op.target, op.retarget = p.selTarget(host, ra), true
+	}
 	if len(lines) > 1 && inputType == "insertText" {
 		op.data = s
 	}
@@ -448,6 +461,13 @@ func (p *Page) hostDelete(host NodeID, fwd, word bool) bool {
 	if ra == rb {
 		to, ok := p.deleteTarget(host, ra, fwd, word)
 		if !ok {
+			// nothing to delete: listeners still hear about the attempt
+			p.dispatchTrusted(host, "beforeinput", true, true, func(e *Event) {
+				e.InputType, e.DataNull = typ, true
+				if !p.hostPlain(host) {
+					e.TargetRanges = []StaticRange{{ra.Node, ra.Offset, ra.Node, ra.Offset}}
+				}
+			})
 			return false
 		}
 		if fwd {
@@ -455,11 +475,67 @@ func (p *Page) hostDelete(host NodeID, fwd, word bool) bool {
 		} else {
 			ra = to
 		}
+		ra, rb = p.deleteReport(host, ra, rb)
 	}
-	return p.runEdit(host, editOp{inputType: typ, dataNull: true, ra: ra, rb: rb, run: func(c *ec, a, b dpt) (dpt, dpt) {
+	group := ""
+	if !word && ra != rb {
+		// repeated Backspace (or Delete) undoes as one step
+		group = typ
+	}
+	return p.runEdit(host, editOp{inputType: typ, dataNull: true, ra: ra, rb: rb, group: group, run: func(c *ec, a, b dpt) (dpt, dpt) {
 		pt := c.deleteRange(a, b)
 		return pt, pt
 	}})
+}
+
+// deleteReport puts the ends of a range a delete is about to remove into the
+// form browsers report them in: the end after a line break or at the start of
+// a block is a point of the element, the start after text is the end of that
+// text.
+func (p *Page) deleteReport(host NodeID, ra, rb TextPosition) (TextPosition, TextPosition) {
+	t := p.tree
+	if t.valid(rb.Node) && t.Kind(rb.Node) == NodeText && rb.Offset == 0 && t.valid(ra.Node) && ra.Node != rb.Node {
+		par := t.Parent(rb.Node)
+		prev := t.nodes[rb.Node].prev
+		for prev != NoNode && t.nodes[prev].synth {
+			prev = t.nodes[prev].prev
+		}
+		if prev != NoNode {
+			if t.nodes[prev].tag == "br" && par != NoNode {
+				rb = TextPosition{par, p.indexInParent(rb.Node)}
+			}
+		} else if par != NoNode && par != host && p.blockLevel(par) && p.blockOfPos(ra) != par {
+			rb = TextPosition{par, 0}
+		}
+	}
+	if t.valid(ra.Node) && t.Kind(ra.Node) != NodeText && ra.Offset > 0 {
+		prev := p.childAt(ra.Node, ra.Offset-1)
+		next := p.childAt(ra.Node, ra.Offset)
+		if prev != NoNode && t.Kind(prev) == NodeText && !(next != NoNode && t.nodes[next].tag == "br") {
+			ra = TextPosition{prev, utf16Len(t.Text(prev))}
+		}
+	}
+	return ra, rb
+}
+
+// blockOfPos is the nearest block-level element holding a position.
+func (p *Page) blockOfPos(pt TextPosition) NodeID {
+	n := pt.Node
+	if p.tree.valid(n) && p.tree.Kind(n) == NodeText {
+		n = p.tree.Parent(n)
+	}
+	for d := 0; n != NoNode && d < 1<<16; d, n = d+1, p.tree.Parent(n) {
+		if p.blockLevel(n) {
+			return n
+		}
+	}
+	return NoNode
+}
+
+// blockLevel reports whether an element lays out as a block.
+func (p *Page) blockLevel(n NodeID) bool {
+	st := p.tree.nodes[n].style
+	return st != nil && (st.Display == DisplayBlock || st.Display == DisplayListItem)
 }
 
 // deleteTarget finds the other end of what Backspace or Delete removes from a
@@ -467,9 +543,9 @@ func (p *Page) hostDelete(host NodeID, fwd, word bool) bool {
 func (p *Page) deleteTarget(host NodeID, at TextPosition, fwd, word bool) (TextPosition, bool) {
 	if word && p.tree.Kind(at.Node) == NodeText {
 		d := p.tree.Text(at.Node)
-		to := wordStartBefore(d, at.Offset)
+		to := hostWordStart(d, at.Offset)
 		if fwd {
-			to = wordEndAfter(d, at.Offset)
+			to = hostWordEnd(d, at.Offset)
 		}
 		if to != at.Offset {
 			return TextPosition{at.Node, to}, true
@@ -485,6 +561,14 @@ func (p *Page) hostFormat(host NodeID, f Format) bool {
 	es := p.hostEdit()
 	if ra == rb {
 		// A collapsed caret only decides what the next typed text looks like.
+		if !p.dispatchTrusted(host, "beforeinput", true, true, func(e *Event) {
+			e.InputType, e.DataNull = formatInputType(f, true), true
+			if !p.hostPlain(host) {
+				e.TargetRanges = []StaticRange{{ra.Node, ra.Offset, ra.Node, ra.Offset}}
+			}
+		}) {
+			return false
+		}
 		want := int8(1)
 		if pend := es.typingFor(f, es.typeAt == ra); pend != 0 {
 			want = -pend
@@ -561,7 +645,12 @@ func (p *Page) historyStep(host NodeID, redo bool) bool {
 	if !hn.Valid() || hn.Index() != e.host {
 		return false
 	}
-	ev := func(x *Event) { x.InputType, x.DataNull = typ, true }
+	a, f := p.hostSel(host)
+	// An undo or redo reports the selection as its target range.
+	ev := func(x *Event) {
+		x.InputType, x.DataNull = typ, true
+		x.TargetRanges = []StaticRange{{a.Node, a.Offset, f.Node, f.Offset}}
+	}
 	if !p.dispatchTrusted(host, "beforeinput", true, true, ev) {
 		return false
 	}
@@ -569,7 +658,6 @@ func (p *Page) historyStep(host NodeID, redo bool) bool {
 	if !ok {
 		return false
 	}
-	a, f := p.hostSel(host)
 	cur, haveCur := p.pathsOf(host, a, f)
 	curDoc := p.doc
 	html := e.doc.NodeAt(e.host).InnerHTML()
@@ -611,6 +699,7 @@ func (p *Page) historyStep(host NodeID, redo bool) bool {
 
 // setHostSel moves the selection of a host; extend keeps the anchor.
 func (p *Page) setHostSel(host NodeID, to TextPosition, extend bool) {
+	to = p.textForm(to)
 	a, _ := p.hostSel(host)
 	if !extend {
 		a = to
@@ -618,6 +707,26 @@ func (p *Page) setHostSel(host NodeID, to TextPosition, extend bool) {
 	p.setDocSelection(a, to, false)
 	p.in().caretT = p.in().now
 	p.keepHostCaretVisible(host)
+}
+
+// textForm writes a point at an element boundary as a point in the text next
+// to it when there is one: the end of the text before it, else the start of
+// the text after it, as browsers report a caret that moved past a break or a
+// non-editable element.
+func (p *Page) textForm(pt TextPosition) TextPosition {
+	t := p.tree
+	if !t.valid(pt.Node) || t.Kind(pt.Node) == NodeText {
+		return pt
+	}
+	if pt.Offset > 0 {
+		if prev := p.childAt(pt.Node, pt.Offset-1); prev != NoNode && t.Kind(prev) == NodeText {
+			return TextPosition{prev, utf16Len(t.Text(prev))}
+		}
+	}
+	if next := p.childAt(pt.Node, pt.Offset); next != NoNode && t.Kind(next) == NodeText {
+		return TextPosition{next, 0}
+	}
+	return pt
 }
 
 // hostMove handles the keys that move the caret or extend the selection.
@@ -654,6 +763,24 @@ func (p *Page) hostMove(host NodeID, k KeyInput) bool {
 	case "ArrowUp", "ArrowDown":
 		vertical = true
 		to = p.verticalStop(host, f, k.Key == "ArrowDown")
+	case "PageUp", "PageDown":
+		vertical = true
+		cur, okr := p.caretRect(f)
+		if !okr {
+			return true
+		}
+		if !es.goalOK {
+			es.goalX, es.goalOK = cur.X, true
+		}
+		_, vh := p.Viewport()
+		y := cur.Y + cur.H/2 + vh
+		if k.Key == "PageUp" {
+			y = cur.Y + cur.H/2 - vh
+		}
+		to, ok = p.hostPointAt(host, es.goalX, y)
+		if !ok {
+			to = f
+		}
 	case "Home", "End":
 		if ctrl {
 			to = p.hostStart(host)
@@ -674,6 +801,9 @@ func (p *Page) hostMove(host NodeID, k KeyInput) bool {
 		if !ok {
 			to = f
 		}
+		if k.Key == "End" {
+			to = p.pastWrapSpace(to, cur)
+		}
 	default:
 		return false
 	}
@@ -690,9 +820,9 @@ func (p *Page) wordStop(host NodeID, at TextPosition, fwd bool) (TextPosition, b
 	for i := 0; i < 4; i++ {
 		if p.tree.Kind(cur.Node) == NodeText {
 			d := p.tree.Text(cur.Node)
-			to := wordStartBefore(d, cur.Offset)
+			to := hostWordStart(d, cur.Offset)
 			if fwd {
-				to = wordEndAfter(d, cur.Offset)
+				to = hostWordEnd(d, cur.Offset)
 			}
 			if to != cur.Offset {
 				return TextPosition{cur.Node, to}, true
@@ -748,6 +878,10 @@ func (p *Page) editKey(k KeyInput) bool {
 	alt := k.Modifiers&ModAlt != 0
 	shift := k.Modifiers&ModShift != 0
 	p.in().caretT = p.in().now
+	if alt {
+		// Alt does nothing in a host (the Linux model: Control moves by word)
+		return false
+	}
 	if ctrl && !alt {
 		switch k.Key {
 		case "a", "A":
@@ -760,9 +894,8 @@ func (p *Page) editKey(k KeyInput) bool {
 			p.Cut()
 			return true
 		case "v", "V":
-			if !shift {
-				p.Paste()
-			}
+			// Ctrl+Shift+V pastes plain text, which is all this clipboard holds.
+			p.Paste()
 			return true
 		case "z", "Z":
 			p.historyStep(host, shift)

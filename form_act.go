@@ -520,8 +520,9 @@ func (p *Page) verticalMove(id NodeID, c *ctl, down bool) int {
 	return best
 }
 
-// CaretRect returns the caret rectangle of the focused text control in page
-// px (one px wide, one line high), and whether there is one.
+// CaretRect returns the caret rectangle of the focused text control or
+// editing host in page px (one px wide, one line high), and whether there is
+// one. With no such focus, a collapsed selection in document text has one too.
 func (p *Page) CaretRect() (Rect, bool) {
 	if p.focusedHost() != NoNode {
 		return p.hostCaretRect()
@@ -529,6 +530,9 @@ func (p *Page) CaretRect() (Rect, bool) {
 	id := p.in().focus
 	c := p.control(id)
 	if c == nil || !c.isTextEditable() {
+		if p.sel != nil && p.sel.anchor == p.sel.focus && p.tree.valid(p.sel.focus.Node) && p.tree.Kind(p.sel.focus.Node) == NodeText {
+			return p.caretRect(p.sel.focus)
+		}
 		return Rect{}, false
 	}
 	off := c.selF

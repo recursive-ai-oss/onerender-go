@@ -16,7 +16,9 @@ func (p *Page) pressDocument(t NodeID, in PointerInput, count int) {
 		return
 	}
 	pos, ok := p.nearestTextPosition(in.X, in.Y)
-	if !ok {
+	// A press outside a host cannot put the selection into one (the editing
+	// boundary of the press).
+	if !ok || p.EditingHost(pos.Node) != NoNode {
 		p.ClearSelection()
 		return
 	}

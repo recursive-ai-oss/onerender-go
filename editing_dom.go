@@ -371,6 +371,11 @@ func (c *ec) mergeText(par int, pts ...*dpt) {
 		for _, p := range pts {
 			if p.n == b {
 				p.n, p.off = a, p.off+la
+			} else if p.n == par && p.off == i+1 {
+				// between the two: the end of the first
+				p.n, p.off = a, la
+			} else if p.n == par && p.off > i+1 {
+				p.off--
 			}
 		}
 		c.setData(a, c.data(a)+c.data(b))
@@ -432,6 +437,24 @@ func (c *ec) lineEdge(i int, end bool) bool {
 	return true
 }
 
+// beforeBreak reports whether a <br> follows a node on its line: a space
+// before it stays a plain one, as in browsers.
+func (c *ec) beforeBreak(i int) bool {
+	for d := 0; d < 1<<12 && i >= 0; d++ {
+		par := c.parent(i)
+		if par < 0 || c.isBlock(par) && c.indexOf(i)+1 >= len(c.kids(par)) {
+			return false
+		}
+		ks := c.kids(par)
+		if pos := c.indexOf(i); pos+1 < len(ks) {
+			sib := ks[pos+1]
+			return c.isElem(sib) && c.tag(sib) == "br"
+		}
+		i = par
+	}
+	return false
+}
+
 // fixSpaces rewrites the white space of a text node so that every space the
 // user typed shows: at the edges of a line and next to another space it is
 // a no-break space (observed in browsers).
@@ -441,7 +464,7 @@ func (c *ec) fixSpaces(i int) {
 	}
 	d := c.data(i)
 	rs := []rune(d)
-	atStart, atEnd := c.lineEdge(i, false), c.lineEdge(i, true)
+	atStart, atEnd := c.lineEdge(i, false), c.lineEdge(i, true) && !c.beforeBreak(i)
 	changed := false
 	for s := 0; s < len(rs); {
 		if rs[s] != ' ' && rs[s] != '\u00a0' {
@@ -457,17 +480,13 @@ func (c *ec) fixSpaces(i int) {
 			want := ' '
 			switch {
 			case end:
-				if (e-1-k)%2 == 0 {
-					want = '\u00a0'
-				}
+				want = '\u00a0'
 			case start:
 				if (k-s)%2 == 0 {
 					want = '\u00a0'
 				}
-			default:
-				if (k-s)%2 == 1 {
-					want = '\u00a0'
-				}
+			case e-s > 1 && (k-s)%2 == 0:
+				want = '\u00a0'
 			}
 			if rs[k] != want {
 				rs[k], changed = want, true
@@ -707,6 +726,9 @@ func (c *ec) deleteRange(a, b dpt) dpt {
 		c.remove(i)
 	}
 	out := a
+	if c.isElem(a.n) && c.attached(a.n) {
+		out = c.norm(a)
+	}
 	// join the blocks: what is left of the last one moves into the first
 	if blkA != blkB && c.attached(blkB) && c.attached(blkA) && !c.within(blkA, blkB) {
 		moved := c.kids(blkB)
@@ -778,11 +800,26 @@ func (c *ec) afterDelete(out *dpt, start int) {
 // insertBreak puts a <br> at a point and returns the caret after it.
 func (c *ec) insertBreak(pt dpt) dpt {
 	pt = c.norm(pt)
-	par, idx := c.boundary(pt)
-	if ks := c.kids(par); len(ks) == 1 && c.isElem(ks[0]) && c.tag(ks[0]) == "br" && c.parent(ks[0]) == par {
-		// the placeholder of an empty block: the new break is a second line
-		idx = 1
+	if c.plain {
+		// a plaintext-only host keeps its line breaks in the text
+		if !c.isText(pt.n) {
+			return c.insertText(pt, "\n", typingFmt{})
+		}
+		d := c.data(pt.n)
+		bo := byteOffset(d, pt.off)
+		before, after := d[:bo], d[bo:]
+		par, at := c.parent(pt.n), c.indexOf(pt.n)
+		c.setData(pt.n, before)
+		nl := c.newText("\n")
+		c.insertAt(par, at+1, nl)
+		if after == "" {
+			return dpt{nl, 1}
+		}
+		rest := c.newText(after)
+		c.insertAt(par, at+2, rest)
+		return dpt{rest, 0}
 	}
+	par, idx := c.boundary(pt)
 	br := c.newElem("br")
 	c.insertAt(par, idx, br)
 	// a break at the end of a block needs one more to show the new line
@@ -821,6 +858,9 @@ func (c *ec) splitBlock(pt dpt) dpt {
 	}
 	pt = c.norm(pt)
 	blk := c.blockOf(pt.n)
+	if out, ok := c.exitList(blk); ok {
+		return out
+	}
 	if blk == c.host {
 		// the inline run directly in the host
 		top := pt.n
@@ -844,6 +884,14 @@ func (c *ec) splitBlock(pt dpt) dpt {
 		for e < len(c.kids(c.host)) && !c.blockLike(c.kids(c.host)[e]) {
 			e++
 		}
+		if s == idx && e > idx {
+			// Nothing before the point on this line: an empty line goes in
+			// front and the text stays as it is.
+			before := c.newElem("div")
+			c.insertAt(c.host, idx, before)
+			c.fill(before)
+			return c.norm(dpt{c.host, idx + 1})
+		}
 		nb := c.newElem("div")
 		all := c.kids(c.host)
 		for _, k := range all[idx:e] {
@@ -855,6 +903,10 @@ func (c *ec) splitBlock(pt dpt) dpt {
 		}
 		c.insertAt(c.host, idx, nb)
 		c.fill(nb)
+		if idx > 0 {
+			c.fixEdge(c.kids(c.host)[idx-1], true)
+		}
+		c.fixEdge(nb, false)
 		if s == idx {
 			// nothing before the point on this line: it stays as an empty line
 			before := c.newElem("div")
@@ -871,6 +923,8 @@ func (c *ec) splitBlock(pt dpt) dpt {
 	left, right := ks[idx-1], ks[idx]
 	c.fill(left)
 	c.fill(right)
+	c.fixEdge(left, true)
+	c.fixEdge(right, false)
 	if t := c.tag(blk); len(t) == 2 && t[0] == 'h' && t[1] >= '1' && t[1] <= '6' {
 		// the line after a heading is body text
 		if kk := c.kids(right); len(kk) == 1 && c.isElem(kk[0]) && c.tag(kk[0]) == "br" {
@@ -882,6 +936,57 @@ func (c *ec) splitBlock(pt dpt) dpt {
 		}
 	}
 	return c.norm(dpt{right, 0})
+}
+
+// fixEdge rewrites the white space of the text at the end (or start) of a
+// node, which a split just made a line edge.
+func (c *ec) fixEdge(i int, end bool) {
+	for d := 0; d < 1<<12 && i >= 0 && !c.isText(i); d++ {
+		ks := c.kids(i)
+		if len(ks) == 0 {
+			return
+		}
+		if end {
+			i = ks[len(ks)-1]
+		} else {
+			i = ks[0]
+		}
+	}
+	if i >= 0 && c.isText(i) {
+		c.fixSpaces(i)
+	}
+}
+
+// exitList handles Enter in an empty list item: the item leaves the list and
+// becomes an ordinary line, splitting the list around it.
+func (c *ec) exitList(blk int) (dpt, bool) {
+	if blk < 0 || !c.isElem(blk) || c.tag(blk) != "li" {
+		return dpt{}, false
+	}
+	ul := c.parent(blk)
+	if ul < 0 || !c.isElem(ul) || (c.tag(ul) != "ul" && c.tag(ul) != "ol") || ul == c.host {
+		return dpt{}, false
+	}
+	for _, k := range c.kids(blk) {
+		if !(c.isElem(k) && c.tag(k) == "br") && c.renders(k) {
+			return dpt{}, false
+		}
+	}
+	par, idx := c.splitAt(dpt{ul, c.indexOf(blk)}, ul, false)
+	ks := c.kids(par)
+	if idx < len(ks) && c.isElem(ks[idx]) && c.tag(ks[idx]) == c.tag(ul) {
+		ul2 := ks[idx]
+		if k2 := c.kids(ul2); len(k2) > 0 {
+			c.remove(k2[0])
+		}
+		if len(c.kids(ul2)) == 0 {
+			c.remove(ul2)
+		}
+	}
+	nb := c.newElem("div")
+	c.insertAt(par, idx, nb)
+	c.fill(nb)
+	return dpt{nb, 0}, true
 }
 
 // blockLike reports whether a child of the host ends an inline run.
@@ -1076,7 +1181,7 @@ func (c *ec) tidyBlock(b int, pts []*dpt) {
 					c.remove(k)
 					shiftPoints(pts, e, j)
 					again = true
-				case j+1 < len(ks) && c.isText(k) && c.isText(ks[j+1]):
+				case j+1 < len(ks) && c.isText(k) && c.isText(ks[j+1]) && !(c.plain && (c.data(k) == "\n" || c.data(ks[j+1]) == "\n")):
 					nx := ks[j+1]
 					la := utf16Len(c.data(k))
 					for _, p := range pts {

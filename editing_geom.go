@@ -3,6 +3,8 @@ package onerender
 import (
 	"math"
 	"sort"
+
+	"recursiveai.org/go/onehtml"
 )
 
 // Editing hosts and caret geometry (HTML Standard section 6.8, contenteditable;
@@ -655,7 +657,28 @@ func (p *Page) hostPointAt(host NodeID, x, y float64) (TextPosition, bool) {
 	var best TextPosition
 	found := false
 	bdy, bdx := math.Inf(1), math.Inf(1)
-	for _, c := range p.hostCands(host) {
+	cands := p.hostCands(host)
+	// Below the last line the point is the end of the content, above the
+	// first line its start.
+	if len(cands) > 0 {
+		top, bottom := math.Inf(1), math.Inf(-1)
+		var first, last hostCand
+		for _, c := range cands {
+			if c.r.Y < top {
+				top, first = c.r.Y, c
+			}
+			if c.r.Y+c.r.H >= bottom {
+				bottom, last = c.r.Y+c.r.H, c
+			}
+		}
+		if y >= bottom {
+			return last.at(1e9, y), true
+		}
+		if y < top {
+			return first.at(-1e9, y), true
+		}
+	}
+	for _, c := range cands {
 		r := c.r
 		dy, dx := 0.0, 0.0
 		if y < r.Y {
@@ -694,4 +717,65 @@ func (p *Page) hostLineNear(host NodeID, cur Rect, down bool) (float64, bool) {
 		}
 	}
 	return best, found
+}
+
+// plaintextEditableStyle gives a plaintext-only host the white-space
+// handling browsers' default style sheets give it: line breaks and spaces
+// stay as typed and long words wrap, unless the page says otherwise.
+func (p *Page) plaintextEditableStyle(n onehtml.Node, cs *onehtml.ComputedStyle, st *Style) {
+	if cs == nil {
+		return
+	}
+	v, ok := n.Get("contenteditable")
+	if !ok {
+		return
+	}
+	if m, _ := ceMode(v); m != editPlain {
+		return
+	}
+	if src, ok := cs.Source("white-space-collapse"); ok && (src.Initial || src.Inherited) && st.Collapse == WhiteSpaceCollapseCollapse {
+		st.Collapse = WhiteSpaceCollapsePreserve
+	}
+	if src, ok := cs.Source("overflow-wrap"); ok && (src.Initial || src.Inherited) && st.OverflowWrap == OverflowWrapNormal {
+		st.OverflowWrap = OverflowWrapBreakWord
+	}
+}
+
+// refreshHover finds the element under a mouse pointer that has not moved
+// after the document changed, and sends the boundary events if it is a
+// different one, as browsers do after a layout (UI Events: the pointer
+// is where it was, the content under it is not).
+func (p *Page) refreshHover() {
+	st := p.in()
+	if !st.hoverStale {
+		return
+	}
+	st.hoverStale = false
+	if !st.ptrKnown || st.buttons != 0 {
+		return
+	}
+	t := p.hitElement(st.ptrX, st.ptrY)
+	if t == st.hover {
+		return
+	}
+	old := st.hover
+	chain := st.hoverChain
+	if p.tree.valid(old) {
+		chain = p.ancestors(old)
+	} else {
+		// the element is gone; its ancestors that are left get leave events
+		var keep []NodeID
+		for _, n := range chain {
+			if n == NodeDocument || p.tree.valid(n) {
+				keep = append(keep, n)
+			}
+		}
+		chain = keep
+	}
+	st.hover = t
+	st.inPage = t != NoNode
+	e := ptrEvent{in: PointerInput{X: st.ptrX, Y: st.ptrY}, button: -1, pointer: 1}
+	p.crossingFrom(old, chain, t, e, 3)
+	st.hoverChain = p.ancestors(t)
+	p.restyleInteraction()
 }

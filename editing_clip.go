@@ -9,7 +9,7 @@ func (p *Page) hostCut(host NodeID) bool {
 		return false
 	}
 	s := p.SelectedText()
-	if !p.dispatchTrusted(host, "cut", true, true, nil) {
+	if !p.dispatchTrusted(p.selTarget(host, ra), "cut", true, true, nil) {
 		return false
 	}
 	p.in().clip.WriteText(s)
@@ -21,7 +21,8 @@ func (p *Page) hostCut(host NodeID) bool {
 
 // hostPaste replaces the selection of a host with the clipboard's text.
 func (p *Page) hostPaste(host NodeID) bool {
-	if !p.dispatchTrusted(host, "paste", true, true, nil) {
+	ra, _ := p.hostRange(host)
+	if !p.dispatchTrusted(p.selTarget(host, ra), "paste", true, true, nil) {
 		return false
 	}
 	return p.hostInsert(host, p.in().clip.ReadText(), "insertFromPaste", "")
@@ -45,4 +46,22 @@ func (p *Page) hostComposition() *Composition {
 		caret = min(max(p.sel.focus.Offset-cm.start, 0), cm.length)
 	}
 	return &Composition{Start: cm.start, End: cm.start + cm.length, Text: d[min(lo, len(d)):min(hi, len(d))], Caret: caret, Node: id}
+}
+
+// selTarget is the element clipboard events go to: the one holding the start
+// of the selection, or the host when that lies outside it.
+func (p *Page) selTarget(host NodeID, pt TextPosition) NodeID {
+	n := pt.Node
+	if !p.tree.valid(n) {
+		return host
+	}
+	if p.tree.Kind(n) == NodeText {
+		n = p.tree.Parent(n)
+	}
+	for d, a := 0, n; a != NoNode && d < 1<<16; d, a = d+1, p.tree.Parent(a) {
+		if a == host {
+			return n
+		}
+	}
+	return host
 }

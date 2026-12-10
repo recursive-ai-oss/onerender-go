@@ -40,8 +40,12 @@ type interaction struct {
 	downBtn        int
 	clicks         int
 	downTarget     NodeID
-	inPage         bool // the mouse pointer is over the page
-	touchDown      bool // a touch pointer is down
+	inPage         bool     // the mouse pointer is over the page
+	ptrX, ptrY     float64  // where the mouse pointer last was
+	ptrKnown       bool     // the mouse pointer has been in the page
+	hoverStale     bool     // the document changed since the hover target was found
+	hoverChain     []NodeID // the elements the pointer was in, to name the ones an edit removed
+	touchDown      bool     // a touch pointer is down
 	touchTarget    NodeID
 	touchX, touchY float64
 	pageBlurred    bool   // focus left the page by Tab
