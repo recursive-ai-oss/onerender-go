@@ -239,6 +239,7 @@ type Page struct {
 	baseSet     bool
 	baseURL     string
 	anim        *animEngine     // transitions and animations; nil until the page has any
+	media       *mediaState     // video and audio elements; nil until the page has any
 	vt          *ViewTransition // the running view transition
 	top         []topEntry      // popovers and modal dialogs in the top layer
 	vtBypass    bool            // paint the page itself, not the transition
@@ -359,6 +360,7 @@ func (p *Page) layout(ctx context.Context) error {
 		return nil
 	}
 	defer p.animScrollEvents()
+	defer p.mediaPump()
 	p.inLayout = true
 	defer func() { p.inLayout = false }()
 	for pass := 0; ; pass++ {

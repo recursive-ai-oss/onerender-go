@@ -126,6 +126,7 @@ func (p *Page) advance(ms float64) {
 		p.in().now += ms
 	}
 	p.animAdvance()
+	p.mediaAdvance()
 	p.advanceFrames(p.in().now)
 }
 
@@ -362,6 +363,8 @@ func (p *Page) Focusable(id NodeID) bool {
 		ok = ok || t.attrBool(id, "href")
 	case "summary":
 		ok = true
+	case "video", "audio":
+		ok = ok || t.attrBool(id, "controls")
 	}
 	if _, has := t.Attr(id, "tabindex"); has {
 		ok = true
@@ -561,6 +564,7 @@ func (p *Page) Focus(id NodeID, opt FocusOptions) bool {
 	if old != NoNode {
 		p.blurNode(old, id)
 	}
+	p.mediaFocusChanged(old, id)
 	in.focus = id
 	switch {
 	case opt.FromKeyboard:
@@ -639,6 +643,7 @@ func (p *Page) Blur() {
 	}
 	old := in.focus
 	p.blurNode(old, NoNode)
+	p.mediaFocusChanged(old, NoNode)
 	p.restyleInteraction()
 }
 

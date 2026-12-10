@@ -288,6 +288,7 @@ func (p *Page) pointer(in PointerInput) {
 		}
 		st.active = NoNode
 		st.inPage, st.ptrKnown = false, false
+		p.mediaPointerLeave()
 	case PointerMove:
 		if p.pickerHover(in.X, in.Y) {
 			return
@@ -313,6 +314,7 @@ func (p *Page) pointer(in PointerInput) {
 		}
 		st.inPage = t != NoNode
 		st.ptrX, st.ptrY, st.ptrKnown = in.X, in.Y, true
+		p.mediaPointerMove(t, in)
 		if t == NoNode {
 			return
 		}
@@ -362,6 +364,9 @@ func (p *Page) pointerDown(in PointerInput, e ptrEvent, touch bool) {
 	p.blurFrames()
 	// an open popup takes the press first
 	st.justClosed = NoNode
+	if p.mediaMenuPress(in) {
+		return
+	}
 	if st.open != NoNode && p.pickerPress(in.X, in.Y) {
 		return
 	}
@@ -458,6 +463,10 @@ func (p *Page) pressDefault(t NodeID, in PointerInput, count int) {
 	} else if st.focus != f {
 		p.Focus(f, FocusOptions{FromPointer: true})
 	}
+	if m := p.mediaWithControls(t); m != nil {
+		p.mediaPress(m, in)
+		return
+	}
 	ctl := p.controlOf(t)
 	c := p.control(ctl)
 	if c == nil {
@@ -504,6 +513,7 @@ func (p *Page) pressDefault(t NodeID, in PointerInput, count int) {
 
 func (p *Page) pointerUp(in PointerInput, e ptrEvent, touch bool) {
 	st := p.in()
+	defer p.mediaRelease(in)
 	t := p.hitElement(in.X, in.Y)
 	st.buttons &^= buttonMask(in.Button)
 	e.buttons = st.buttons

@@ -180,6 +180,11 @@ func (p *Page) replacedInfoOf(id NodeID) *replacedInfo {
 		}
 		return &replacedInfo{w: 129, h: 16, hasW: true, hasH: true}
 	}
+	if w, h, ok := p.mediaNatural(id); ok {
+		// A video the host reported a size for is that size (HTML Standard
+		// section 15.4.1: the video's intrinsic size).
+		return &replacedInfo{w: w, h: h, hasW: true, hasH: true, ratio: w / h}
+	}
 	switch t.nodes[id].tag {
 	case "video", "iframe", "object", "embed":
 		// Embedded content that is an image has that image's size.
