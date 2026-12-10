@@ -9,6 +9,8 @@ All notable changes to this module are documented here. The format follows [Keep
 - Transitions of `content-visibility` and `overlay` with `transition-behavior: allow-discrete`, and other properties transition beside a `display` transition, so a box fades out before it leaves.
 - Scroll-driven animations (Scroll-driven Animations 1): `animation-timeline` with `scroll()`, `view()` and named timelines (`scroll-timeline`, `view-timeline`, `timeline-scope`), `animation-range` with the view timeline's named ranges, and view timeline insets. The animations follow the page's scroll offsets, not the clock, and fire their events.
 - Same-document view transitions: `Page.StartViewTransition`, `ViewTransition`, `ViewTransitionOptions`, `ViewTransitionState` and the errors `ErrViewTransitionDuplicateName` and `ErrViewTransitionSkipped`. Names, classes and types, the user-agent animations and rules for the `::view-transition` pseudo-elements are read; the pseudo-elements answer `Page.ResolvedValue`.
+- View transitions paint: the `::view-transition` tree (groups, image pairs, old and new images, `plus-lighter`) is composed into the display list from the page's old and new paint, and the style sheets' `::view-transition-*` rules, `:active-view-transition` and `:active-view-transition-type()` come from the cascade.
+- The top layer: `Page.ShowPopover`, `HidePopover`, `TogglePopover`, `ShowModal`, `CloseModal`, `TopLayer` and `InTopLayer`. Popovers and modal dialogs match `:popover-open` and `:modal`, compute `overlay: auto`, transition with `allow-discrete` and paint above the page in the order they entered.
 
 ### Changed
 - A frame of transform and opacity animation writes both values into the element's style in place, with no style made or parsed.
