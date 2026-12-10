@@ -99,6 +99,10 @@ func (p *Page) insertText(s string) {
 		p.routeToChild(c, func() { c.insertText(s) })
 		return
 	}
+	if h := p.focusedHost(); h != NoNode {
+		p.hostInsert(h, s, "insertText", "")
+		return
+	}
 	id := p.in().focus
 	c := p.control(id)
 	if !p.editable(c, id) {
@@ -516,12 +520,19 @@ func (p *Page) verticalMove(id NodeID, c *ctl, down bool) int {
 	return best
 }
 
-// CaretRect returns the caret rectangle of the focused text control in page
-// px (one px wide, one line high), and whether there is one.
+// CaretRect returns the caret rectangle of the focused text control or
+// editing host in page px (one px wide, one line high), and whether there is
+// one. With no such focus, a collapsed selection in document text has one too.
 func (p *Page) CaretRect() (Rect, bool) {
+	if p.focusedHost() != NoNode {
+		return p.hostCaretRect()
+	}
 	id := p.in().focus
 	c := p.control(id)
 	if c == nil || !c.isTextEditable() {
+		if p.sel != nil && p.sel.anchor == p.sel.focus && p.tree.valid(p.sel.focus.Node) && p.tree.Kind(p.sel.focus.Node) == NodeText {
+			return p.caretRect(p.sel.focus)
+		}
 		return Rect{}, false
 	}
 	off := c.selF
@@ -540,6 +551,9 @@ func (p *Page) CaretRect() (Rect, bool) {
 // move (HTML rendering, observed in browsers).
 func (p *Page) CaretVisible() bool {
 	in := p.in()
+	if p.focusedHost() != NoNode {
+		return math.Mod(in.now-in.caretT, 1000) < 500
+	}
 	c := p.control(in.focus)
 	if c == nil || !c.isTextEditable() {
 		return false
@@ -614,6 +628,10 @@ func (p *Page) compositionUpdate(text string, caret int) {
 		p.routeToChild(c, func() { c.compositionUpdate(text, caret) })
 		return
 	}
+	if h := p.focusedHost(); h != NoNode {
+		p.hostCompUpdate(h, text, caret)
+		return
+	}
 	id := p.in().focus
 	c := p.control(id)
 	if !p.editable(c, id) {
@@ -650,6 +668,10 @@ func (p *Page) CompositionCommit(text string) Change {
 func (p *Page) compositionCommit(text string) {
 	if c := p.focusedFrame(); c != nil {
 		p.routeToChild(c, func() { c.compositionCommit(text) })
+		return
+	}
+	if h := p.focusedHost(); h != NoNode {
+		p.hostCompCommit(h, text)
 		return
 	}
 	id := p.in().focus

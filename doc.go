@@ -101,6 +101,8 @@
 //	Selection          Selection SetSelection SelectAll SelectNodeContents SelectedText SelectionRects
 //	                   ClearSelection SetSelectionRange
 //	Editing            InsertText Undo Redo Copy Cut Paste SetClipboard CaretRect CaretVisible
+//	Editing hosts      EditingHost Editable FocusedHost Document DeleteBackward DeleteForward
+//	                   InsertParagraph InsertLineBreak ToggleFormat MoveCaret
 //	Composition (IME)  CompositionStart CompositionUpdate CompositionCommit Composition Composing CompositionRect
 //	Control values     SetValue SetChecked SetIndeterminate SetSelectedIndex SelectPopup
 //	Diagnostics        Diagnostics DiagnosticReport

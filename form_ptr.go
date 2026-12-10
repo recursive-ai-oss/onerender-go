@@ -40,7 +40,11 @@ func (p *Page) FocusVisible(id NodeID) bool {
 	// A press focuses a text field or a listbox with the ring visible:
 	// they take keyboard input (observed in browsers).
 	c := p.control(id)
-	return c != nil && (c.isTextEditable() || c.kind == ckSelectList)
+	if c == nil {
+		// an editing host takes keyboard input too
+		return p.EditingHost(id) == id
+	}
+	return c.isTextEditable() || c.kind == ckSelectList
 }
 
 // Activate does what element.click() does: it dispatches a click with no

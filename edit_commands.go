@@ -28,6 +28,9 @@ func (p *Page) Undo() bool { return p.history(false) }
 func (p *Page) Redo() bool { return p.history(true) }
 
 func (p *Page) history(redo bool) bool {
+	if h := p.focusedHost(); h != NoNode {
+		return p.historyStep(h, redo)
+	}
 	id, c := p.focusedText()
 	if c == nil || !p.editable(c, id) {
 		return false
@@ -52,6 +55,10 @@ func (p *Page) SelectAll() {
 			c.setSel(0, utf16Len(c.value))
 		})
 		p.touchControl(id, c)
+		return
+	}
+	if h := p.focusedHost(); h != NoNode {
+		p.setDocSelection(p.hostStart(h), p.hostEnd(h), false)
 		return
 	}
 	p.selectAllText()
@@ -83,6 +90,9 @@ func (p *Page) Copy() bool {
 // It returns whether text was written; a read-only control copies but keeps
 // its text.
 func (p *Page) Cut() bool {
+	if h := p.focusedHost(); h != NoNode {
+		return p.hostCut(h)
+	}
 	id, c := p.focusedText()
 	if c == nil {
 		return false
@@ -93,6 +103,9 @@ func (p *Page) Cut() bool {
 // Paste replaces the selection of the focused text control with the
 // clipboard's text (Ctrl+V). It returns whether the text was inserted.
 func (p *Page) Paste() bool {
+	if h := p.focusedHost(); h != NoNode {
+		return p.hostPaste(h)
+	}
 	id, c := p.focusedText()
 	if c == nil {
 		return false
@@ -113,15 +126,23 @@ type Composition struct {
 	Text string
 	// Caret is the caret's offset inside Text.
 	Caret int
+	// Node is the text node that holds the composition text when the
+	// composition is in an editing host, where the text is part of the
+	// document and Start and End are offsets into that node's data. It is
+	// NoNode for a text control.
+	Node NodeID
 }
 
-// Composing reports whether the focused text control has a composition in
-// progress.
+// Composing reports whether the focused text control or editing host has a
+// composition in progress.
 func (p *Page) Composing() bool { return p.composing(p.in().focus) }
 
 // Composition returns the composition in progress in the focused text
 // control.
 func (p *Page) Composition() (Composition, bool) {
+	if cm := p.hostComposition(); cm != nil {
+		return *cm, true
+	}
 	id := p.in().focus
 	c := p.control(id)
 	if c == nil || c.comp == nil {
@@ -137,6 +158,13 @@ func (p *Page) Composition() (Composition, bool) {
 // when a composition is already open or no editable text control has the
 // focus.
 func (p *Page) CompositionStart() bool {
+	if h := p.focusedHost(); h != NoNode {
+		if p.docComposing() {
+			return false
+		}
+		p.hostCompStart(h)
+		return true
+	}
 	id := p.in().focus
 	c := p.control(id)
 	if !p.editable(c, id) || c.comp != nil {
@@ -160,6 +188,9 @@ func (p *Page) openComposition(id NodeID, c *ctl) {
 // px, where an input method places its candidate window; with an empty
 // composition it is the caret's rectangle.
 func (p *Page) CompositionRect() (Rect, bool) {
+	if p.docComposing() {
+		return p.hostCompositionRect()
+	}
 	id := p.in().focus
 	c := p.control(id)
 	if c == nil || c.comp == nil {
@@ -186,7 +217,7 @@ func (p *Page) CompositionRect() (Rect, bool) {
 // move. It returns +Inf when no text control has the focus.
 func (p *Page) NextCaretBlinkTime(now float64) float64 {
 	in := p.in()
-	if _, c := p.focusedText(); c == nil {
+	if _, c := p.focusedText(); c == nil && p.focusedHost() == NoNode {
 		return math.Inf(1)
 	}
 	if now < in.caretT {
