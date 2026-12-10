@@ -34,8 +34,13 @@ All notable changes to this module are documented here. The format follows [Keep
 - `Page.UsedUserSelect` answers the used `user-select` of an element; a drag that starts in a `contain` element stays in it and one that reaches an `all` element takes it whole.
 - Validation: `SetCustomValidity` (`ValidityCustomError`), `ValidationMessage` (Chrome's English texts), `CheckValidity`, `ReportValidity` and the validation bubble (`Page.Bubble`, painted in the top layer). A failed submit shows it under the first invalid control, and it goes at the next focus change, edit or key.
 - `Page.TextControlOffset` (the caret offset of a point in a text control), `Page.SetNavigationStart` (the sequential focus navigation starting point; a press sets it too) and `Page.ReloadFrames` (frames ask the document resolver again).
+- `Page.SetVisitedURLs`: the host names the addresses it has visited; links to them (resolved against the base URL) match `:visited` and take only its colours, as CSS Selectors 4 section 8.2 allows. Computed-style queries still report the unvisited style, and a change restyles only the links that changed.
+- Accessibility facts of live regions: `Node.Live`, `LiveRoot`, `LiveAtomic`, `LiveRelevant` and `Busy` (`aria-live`, the live roles, `aria-atomic`, `aria-relevant`, `aria-busy`).
+- Scroll buttons and markers (CSS Overflow 5): `::scroll-button()` boxes scroll their container by a page when activated and match `:enabled` or `:disabled` by what the scroll position allows; `::scroll-marker` and `::scroll-marker-group` boxes (also `::column::scroll-marker`) are generated, laid out, painted and activated, and `:target-current` follows the scroll position. A group that is out of flow is sized by its markers.
+- A `meter` with `appearance: none` draws its bar and value with the user-agent gradients of each region, or with the background and radius an author gives `::-webkit-meter-bar` and the `::-webkit-meter-*-value` parts; the bar's height takes the author's.
 
 ### Changed
+- A meter's native bar is half as thick as its content box, rounded, and centred.
 - A frame of transform and opacity animation writes both values into the element's style in place, with no style made or parsed.
 - A scroll-driven or clock-driven animation of only transform and opacity restyles its element from the numeric tracks, without parsing and mixing value text.
 - A read-only date or time input is no longer a Tab stop.
