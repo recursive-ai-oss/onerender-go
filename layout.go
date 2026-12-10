@@ -34,7 +34,7 @@ type flowIn struct {
 	// fixedHGrid says the fixed height of a table is the height of its grid,
 	// the captions coming on top as they do for a specified height, not the
 	// height of the whole wrapper box.
-	fixedHGrid bool
+	fixedHGrid  bool
 	shrink      bool // size an auto width to fit its content
 	cbWIndef    bool // the containing block width is being measured (percentages act as auto)
 	forceNewBFC bool
@@ -164,13 +164,13 @@ type layoutCache struct {
 }
 
 type cacheKey struct {
-	cbW, cbH, fixedW, fixedH                                 float64
+	cbW, cbH, fixedW, fixedH                                             float64
 	cbHDef, hasFixedW, hasFixedH, fixedHIndef, fixedHGrid, shrink, indef bool
-	strut                                                    marginStrut
-	dir                                                      Direction
-	pctW, pctE                                               float64
-	autoH                                                    bool
-	bars                                                     barSet
+	strut                                                                marginStrut
+	dir                                                                  Direction
+	pctW, pctE                                                           float64
+	autoH                                                                bool
+	bars                                                                 barSet
 	// sub hashes the tracks a parent grid imposes on a subgrid.
 	sub uint64
 	// wa is the parent's -webkit- text-align, which moves block children.

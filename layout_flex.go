@@ -116,19 +116,19 @@ type flexRun struct {
 	// gridBasis marks the layout of a table item for its flex base size,
 	// where the size given is the height of the table's grid.
 	gridBasis bool
-	c        *layoutCtx
-	b        *Box
-	st       *Style
-	ax       flexAxes
-	in       flexIn
-	rtl      bool
-	bfc      *bfcState
-	mainDef  bool
-	mainSize float64
-	crossDef bool
-	crossSz  float64
-	gapM     float64
-	gapC     float64
+	c         *layoutCtx
+	b         *Box
+	st        *Style
+	ax        flexAxes
+	in        flexIn
+	rtl       bool
+	bfc       *bfcState
+	mainDef   bool
+	mainSize  float64
+	crossDef  bool
+	crossSz   float64
+	gapM      float64
+	gapC      float64
 }
 
 func (c *layoutCtx) flexAxesOf(st *Style) flexAxes {
