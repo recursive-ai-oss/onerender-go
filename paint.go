@@ -1548,6 +1548,13 @@ func (q *painter) addEnt(c *Fragment, px, py float64, sc *scopeNode, ls *scLists
 	if !st.ZIndexSet || !isSC || !zIndexApplies(c.Box) {
 		e.z = 0
 	}
+	if len(q.p.top) > 0 && isSC {
+		// The top layer paints above every stacking context of the page, in
+		// the order its elements entered it.
+		if i := q.p.topIndex(c.Node); i >= 0 {
+			e.z = math.MaxInt32/2 + i
+		}
+	}
 	if !isSC {
 		op := q.pool.getHolder()
 		q.pseudoOps(c, px, py, sc, op, ls)
