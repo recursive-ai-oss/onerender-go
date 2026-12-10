@@ -4,6 +4,9 @@ All notable changes to this module are documented here. The format follows [Keep
 
 ## Unreleased
 
+### Changed
+- A style change that only recolours a block (text colour and fill, background, outline and text decoration colours) or changes its opacity no longer lays anything out or shapes text: the fragments stand and the next paint reads the new style. Text that is laid out again for another reason is shaped from memory up to 16 KiB per text. Shaping, segmenting and run building reuse the layout's buffers, so a frame that restyles a block of 1,000 emoji allocates nothing at steady state.
+
 ### Added
 - `Page.InputColor`: the colour a still-open colour picker shows now. It sets the value and fires `input` only (not when the colour is unchanged); `ChooseColor` stays the commit that fires `change` too.
 - `WheelInput.HostConsumed`: the host took a wheel turn for itself (Ctrl+wheel as zoom, say); the `wheel` event still reaches the page's listeners with its deltas, but nothing scrolls.

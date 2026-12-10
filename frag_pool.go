@@ -57,6 +57,8 @@ type fragPool struct {
 	lused  int
 	ints   [][]int
 	strs   map[string]string
+	long   [8]string // the latest long texts str returned
+	longAt int
 	sbuf   []byte
 	scrs   []*scrollData
 	// off stops reuse for good: fragments come from the heap and nothing is
@@ -427,14 +429,30 @@ func (pl *fragPool) putRun(r *GlyphRun) {
 	}
 }
 
+// maxKeptText is the longest text str keeps for reuse.
+const maxKeptText = 1 << 20
+
 // str returns the text of b as a string, the same string for the same text
 // so that a page that sets one label again and again does not allocate.
 func (pl *fragPool) str(b []byte) string {
 	if len(b) == 0 {
 		return ""
 	}
-	if len(b) > 512 || pl.off {
+	if pl.off || len(b) > maxKeptText {
 		return string(b)
+	}
+	if len(b) > 512 {
+		// A long text is kept in a small ring, not the map, so a block of
+		// text whose style changes is not copied again each frame.
+		for _, s := range pl.long {
+			if len(s) == len(b) && s == string(b) {
+				return s
+			}
+		}
+		s := string(b)
+		pl.long[pl.longAt%len(pl.long)] = s
+		pl.longAt++
+		return s
 	}
 	if s, ok := pl.strs[string(b)]; ok {
 		return s

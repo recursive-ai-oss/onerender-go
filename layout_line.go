@@ -1503,6 +1503,13 @@ func (c *layoutCtx) addRun(f *Fragment, a *atom, s, e int, prepended, hyphen boo
 		gLo = sort.Search(len(p.cl), func(i int) bool { return int(p.cl[i]) < e })
 		gHi = gLo + sort.Search(len(p.cl)-gLo, func(i int) bool { return int(p.cl[gLo+i]) < s })
 	}
+	// A pooled run keeps the room it grew to, so asking for the most this
+	// atom can add makes the run settle at the size the lines need.
+	if n := min(gHi-gLo, e-s) + 2; n > 2 {
+		run.Glyphs = slices.Grow(run.Glyphs, n)
+		run.Advances = slices.Grow(run.Advances, n)
+		run.Clusters = slices.Grow(run.Clusters, n)
+	}
 	for gi := gLo; gi < gHi; gi++ {
 		cl := int(p.cl[gi])
 		if cl >= s && cl < e {
@@ -1542,6 +1549,9 @@ func (c *layoutCtx) addRun(f *Fragment, a *atom, s, e int, prepended, hyphen boo
 	if len(f.Runs) > 0 {
 		last := f.Runs[len(f.Runs)-1]
 		if last.Face == run.Face && last.RTL == run.RTL && last.Size == run.Size && last.tcy == 0 && run.tcy == 0 {
+			last.Glyphs = slices.Grow(last.Glyphs, len(run.Glyphs))
+			last.Advances = slices.Grow(last.Advances, len(run.Glyphs))
+			last.Clusters = slices.Grow(last.Clusters, len(run.Glyphs))
 			last.Glyphs = append(last.Glyphs, run.Glyphs...)
 			last.Advances = append(last.Advances, run.Advances...)
 			last.Clusters = append(last.Clusters, run.Clusters...)
