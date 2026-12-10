@@ -225,6 +225,9 @@ func (p *Page) styleOf(n onehtml.Node, cs *onehtml.ComputedStyle, parent NodeID)
 	if inVisited {
 		p.paintVisited(n, st)
 	}
+	if p.forcedColors() {
+		p.forcedLinkColour(n, cs, parent, st)
+	}
 	fid := p.nextFinal()
 	if share && len(p.finals) < styleClassMax {
 		if p.finals == nil {

@@ -111,14 +111,18 @@ func (c *layoutCtx) syntheticCaps(chain *fontChain, st *Style) FontCaps {
 
 // capsSmall reports whether the character at ps[o] is set as a small capital
 // under a synthesised variant: a lowercase letter; for all-small-caps every
-// character; for unicase lowercase letters and digits (observed in browsers).
+// character; for unicase every character that has no lowercase-to-capital
+// mapping of its own (capitals, digits, the sharp s), which keeps its own
+// shape: capitals are set small and lowercase letters stay as they are
+// (CSS Fonts 4 section 6.3, font-variant-caps: unicase; sizes and the digits
+// observed in browsers).
 func capsSmall(ps []byte, o int, caps FontCaps) bool {
 	r, _ := utf8.DecodeRune(ps[o:])
 	switch caps {
 	case CapsAllSmall:
 		return true
 	case CapsUnicase:
-		return hasCapitalForm(r) || unicode.IsDigit(r)
+		return unicode.ToUpper(r) == r
 	}
 	return hasCapitalForm(r)
 }

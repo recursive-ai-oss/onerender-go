@@ -43,7 +43,7 @@ func (q *painter) paintTextLine(op *paintOp) {
 	l.SetNode(node)
 	selSpans := q.paintSelection(op, node)
 	selSpans = append(selSpans, q.paintFind(op, node)...)
-	q.paintSpelling(op, node, base, met)
+	spell := q.paintSpelling(op, node, base, met)
 	decos := q.decorationsOf(f.Box)
 	for _, d := range decos {
 		q.paintDecoLines(node, d, op, base, met, false)
@@ -53,6 +53,9 @@ func (q *painter) paintTextLine(op *paintOp) {
 	cut, hasCut := q.ellipsisCut(f)
 	if hasCut && cut.hide {
 		return
+	}
+	if hasCut {
+		spell = nil // a cut line keeps one colour; the stretches are not mapped through the cut
 	}
 	selPass := false
 	emit := func(shadow int, col Color, dx, dy, blur float64) {
@@ -306,21 +309,6 @@ func (q *painter) paintTextLine(op *paintOp) {
 			}
 		}
 	}
-	sh := st.Paint.TextShadow
-	for i := len(sh) - 1; i >= 0; i-- {
-		dx, dy := sh[i].X, sh[i].Y
-		if q.vcutSet && st.WritingMode.Vertical() {
-			// Shadow offsets are physical: the turned frame of a vertical line
-			// takes them back through the turn (CSS Text Decoration 3 section
-			// 4.2).
-			if st.WritingMode.flow() == flowSLR {
-				dx, dy = -dy, dx
-			} else {
-				dx, dy = dy, -dx
-			}
-		}
-		emit(i+1, sh[i].Color, dx, dy, sh[i].Blur)
-	}
 	textColor := st.Color
 	if st.HasTextFill {
 		// -webkit-text-fill-color paints the glyphs in place of color.
@@ -329,7 +317,65 @@ func (q *painter) paintTextLine(op *paintOp) {
 	if f.hasTextColor {
 		textColor = f.textColor
 	}
-	emit(0, textColor, 0, 0, 0)
+	// pass paints the shadows and then the glyphs of the fragment, each
+	// shadow offset shifted into the clip so that it follows its glyphs.
+	clipN, seq0 := 0, seq
+	pass := func(sh []ShadowSpec, col Color, lo, hi float64) {
+		clipped := !(math.IsInf(lo, -1) && math.IsInf(hi, 1))
+		draw := func(shadow int, c Color, dx, dy, blur float64) {
+			if !clipped {
+				emit(shadow, c, dx, dy, blur)
+				return
+			}
+			clipN++
+			seq = seq0 + clipN*4096 // each clipped pass is its own item
+			const big = 1e6
+			x0, x1 := math.Max(lo+dx, -big), math.Min(hi+dx, big)
+			r := Rect{op.x + x0, base - big/2, x1 - x0, big}
+			if l.PushClipRect(q.uid(node, partSpellClip, clipN), r) == nil {
+				emit(shadow, c, dx, dy, blur)
+				_ = l.PopClip()
+			}
+			seq = seq0
+		}
+		for i := len(sh) - 1; i >= 0; i-- {
+			dx, dy := sh[i].X, sh[i].Y
+			if q.vcutSet && st.WritingMode.Vertical() {
+				// Shadow offsets are physical: the turned frame of a vertical line
+				// takes them back through the turn (CSS Text Decoration 3 section
+				// 4.2).
+				if st.WritingMode.flow() == flowSLR {
+					dx, dy = -dy, dx
+				} else {
+					dx, dy = dy, -dx
+				}
+			}
+			draw(i+1, sh[i].Color, dx, dy, sh[i].Blur)
+		}
+		draw(0, col, 0, 0, 0)
+	}
+	if len(spell) == 0 {
+		pass(st.Paint.TextShadow, textColor, math.Inf(-1), math.Inf(1))
+	} else {
+		// The marked stretches take the rule's colour and shadows where it
+		// declares them; the text between them keeps its own.
+		prev := math.Inf(-1)
+		for _, sp := range spell {
+			if sp.lo > prev {
+				pass(st.Paint.TextShadow, textColor, prev, sp.lo)
+			}
+			sh, col := st.Paint.TextShadow, textColor
+			if sp.st.hasShadow {
+				sh = sp.st.shadow
+			}
+			if sp.st.hasColor {
+				col = sp.st.color
+			}
+			pass(sh, col, sp.lo, sp.hi)
+			prev = sp.hi
+		}
+		pass(st.Paint.TextShadow, textColor, prev, math.Inf(1))
+	}
 	if len(selSpans) > 0 && !hasCut {
 		// The selected glyphs again in the highlight text colour, clipped to
 		// the highlight.

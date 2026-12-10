@@ -861,8 +861,14 @@ func (p *Page) menuGeo(m *MediaElement) (panel Rect, rows, first int, ok bool) {
 	}
 	rows = all
 	if !m.audio {
-		// The panel stays inside the element and scrolls there.
-		room := int(math.Floor((area.H - mediaBarH - 4) / mediaMenuRowH))
+		// The entries panel stays inside the element and scrolls there. The
+		// speed list rises above the element as far as the top of the page,
+		// as Chrome's does, and takes the pointer wherever it is drawn.
+		top := area.Y
+		if m.ui.menu == 2 {
+			top = math.Min(top, p.scrollY)
+		}
+		room := int(math.Floor((area.Y + area.H - mediaBarH - 4 - top) / mediaMenuRowH))
 		if room < 1 {
 			room = 1
 		}

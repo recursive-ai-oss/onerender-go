@@ -30,6 +30,10 @@ type WheelInput struct {
 	Mode WheelMode
 	// Modifiers are the modifier keys held.
 	Modifiers Modifiers
+	// HostConsumed says the host took the turn for itself (Ctrl+wheel as
+	// page zoom, say). The wheel event still reaches the page's listeners,
+	// with the deltas, but nothing scrolls.
+	HostConsumed bool
 }
 
 // Wheel delivers a wheel turn. It dispatches a wheel event at the element
@@ -61,6 +65,9 @@ func (p *Page) wheel(in WheelInput) bool {
 	dx, dy := in.DX, in.DY
 	if in.Modifiers&ModShift != 0 && dx == 0 {
 		dx, dy = dy, 0 // shift turns a vertical wheel into a horizontal one
+	}
+	if in.HostConsumed {
+		dx, dy = 0, 0 // the event is still sent; wheelScroll moves nothing without a delta
 	}
 	if handled, consumed, el := p.wheelFrames(in); handled {
 		return consumed || p.wheelChain(el, dx, dy, in.Mode)

@@ -60,6 +60,7 @@ const (
 	partSpelling   = 364
 	partSelText    = 362
 	partSelClip    = 363
+	partSpellClip  = 365
 	partMask       = 310
 	partMarker     = 320
 	partColumnRule = 330

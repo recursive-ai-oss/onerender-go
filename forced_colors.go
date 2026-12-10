@@ -1,5 +1,7 @@
 package onerender
 
+import "recursiveai.org/go/onehtml"
+
 // The emulation palettes of forced colors mode (CSS Color Adjust 1 section
 // 5.2, with the dark ButtonBorder Chrome draws: white): each keyword's light and dark value as 0xRRGGBB. Native controls draw
 // with them when the host asks for forced colors; the cascade forces the
@@ -52,4 +54,63 @@ func (p *Page) systemColor(name string, dark bool) Color {
 // with system colours: forced colors mode, and forced-color-adjust is not none.
 func (p *Page) forcedOn(st *Style) bool {
 	return p.forcedColors() && st.ForcedColorAdjust != ForcedColorAdjustNone
+}
+
+// forcedLinkColour gives a link, and what inherits its colour, the system
+// colours of forced colors mode: LinkText, or VisitedText once visited, even
+// where an author rule hands the link its parent's colour (CSS Color Adjust 1
+// section 3 forces the colours; observed in browsers).
+// A colour that was currentcolor follows the text colour.
+func (p *Page) forcedLinkColour(n onehtml.Node, cs *onehtml.ComputedStyle, parent NodeID, st *Style) {
+	if !p.forcedOn(st) {
+		return
+	}
+	old := st.Color
+	switch nm := n.Name(); {
+	case (nm == "a" || nm == "area") && n.Has("href"):
+		name := "linktext"
+		if p.insideVisited(n.Index()) {
+			name = "visitedtext"
+		}
+		st.Color = p.systemColor(name, p.opts.mediaOf().DarkScheme)
+		st.TextFill, st.HasTextFill = Color{}, false
+	case !p.inLinkSubtree(n):
+		return
+	default:
+		if src, ok := cs.Source("color"); !ok || !src.Inherited {
+			return
+		}
+		ps := p.parentStyle(parent)
+		if ps == nil {
+			return
+		}
+		st.Color = ps.Color
+	}
+	if st.Color == old {
+		return
+	}
+	for i := range st.BorderColor {
+		if st.BorderColor[i] == old {
+			st.BorderColor[i] = st.Color
+		}
+	}
+	if st.Paint.Deco.Color == old {
+		st.Paint.Deco.Color = st.Color
+	}
+	if st.Paint.Outline.Color == old {
+		st.Paint.Outline.Color = st.Color
+	}
+	if st.ColumnRuleColor == old {
+		st.ColumnRuleColor = st.Color
+	}
+}
+
+// inLinkSubtree reports whether an ancestor of n is a link.
+func (p *Page) inLinkSubtree(n onehtml.Node) bool {
+	for a, d := n.Parent(), 0; a.Valid() && d < 4096; a, d = a.Parent(), d+1 {
+		if nm := a.Name(); (nm == "a" || nm == "area") && a.Has("href") {
+			return true
+		}
+	}
+	return false
 }
