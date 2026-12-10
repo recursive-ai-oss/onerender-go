@@ -155,10 +155,17 @@ func (p *Page) ancestors(id NodeID) []NodeID {
 // was not inside. kinds is 1 for pointer events, 2 for mouse events, 3 for both. The pointer events of each pair come before the mouse events
 // (observed in browsers). A moving pointer ends with a move event.
 func (p *Page) crossing(from, to NodeID, e ptrEvent, kinds int) {
+	p.crossingFrom(from, p.ancestors(from), to, e, kinds)
+}
+
+// crossingFrom is crossing with the chain of elements the pointer was in given:
+// when the element it was over is gone, the chain holds those of its ancestors
+// that are left, and no out event is sent.
+func (p *Page) crossingFrom(from NodeID, oldChain []NodeID, to NodeID, e ptrEvent, kinds int) {
 	if from == to {
 		return
 	}
-	oldChain, newChain := p.ancestors(from), p.ancestors(to)
+	newChain := p.ancestors(to)
 	inNew := map[NodeID]bool{}
 	for _, n := range newChain {
 		inNew[n] = true
@@ -190,7 +197,9 @@ func (p *Page) crossing(from, to NodeID, e ptrEvent, kinds int) {
 		if from != NoNode {
 			ev := e
 			ev.related = to
-			p.fireMouse(outT, from, ev, true, true)
+			if p.tree.valid(from) {
+				p.fireMouse(outT, from, ev, true, true)
+			}
 			for _, n := range leaves {
 				p.fireMouse(leaveT, n, ev, false, false)
 			}
@@ -198,6 +207,10 @@ func (p *Page) crossing(from, to NodeID, e ptrEvent, kinds int) {
 		if to != NoNode {
 			ev := e
 			ev.related = from
+			if from != NoNode && !p.tree.valid(from) && len(oldChain) > 0 {
+				// the element is gone; browsers name its nearest ancestor that is left
+				ev.related = oldChain[0]
+			}
 			p.fireMouse(overT, to, ev, true, true)
 			for _, n := range enters {
 				p.fireMouse(enterT, n, ev, false, false)
@@ -265,7 +278,7 @@ func (p *Page) pointer(in PointerInput) {
 			p.restyleInteraction()
 		}
 		st.active = NoNode
-		st.inPage = false
+		st.inPage, st.ptrKnown = false, false
 	case PointerMove:
 		if popup, ok := p.popupAt(in.X, in.Y); ok {
 			st.hi = popup
@@ -283,9 +296,11 @@ func (p *Page) pointer(in PointerInput) {
 			old := st.hover
 			st.hover = t
 			p.crossing(old, t, e, 3)
+			st.hoverChain = p.ancestors(t)
 			p.restyleInteraction()
 		}
 		st.inPage = t != NoNode
+		st.ptrX, st.ptrY, st.ptrKnown = in.X, in.Y, true
 		if t == NoNode {
 			return
 		}

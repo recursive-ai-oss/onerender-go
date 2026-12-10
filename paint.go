@@ -46,6 +46,8 @@ const (
 	partEffect     = 290
 	partTag        = 300
 	partSelection  = 360
+	partSelText    = 362
+	partSelClip    = 363
 	partMask       = 310
 	partMarker     = 320
 	partColumnRule = 330
@@ -326,6 +328,7 @@ func (p *Page) paintBody(q *painter, popup bool) {
 	}
 	if popup {
 		q.paintPopup()
+		q.paintCaret()
 	}
 }
 

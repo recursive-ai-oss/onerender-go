@@ -652,6 +652,7 @@ func (p *Page) update(newDoc *onehtml.Document, cs *onehtml.ChangeSet) error {
 	}
 	p.restyleChanged(force, extra)
 	p.applyChanges(cs)
+	p.in().hoverStale = true
 	if rid := p.domNode[root.Index()]; p.tree.root != rid {
 		p.tree.SetRoot(rid)
 	}

@@ -69,7 +69,7 @@ func (p *Page) keyDown(k KeyInput) {
 	if !ok {
 		return
 	}
-	if c := p.control(st.focus); c != nil && c.comp != nil {
+	if c := p.control(st.focus); c != nil && c.comp != nil || p.docComposing() {
 		return // keys during a composition belong to the input method
 	}
 	if makesCharacter(k) && !p.dispatchTrusted(target, "keypress", true, true, fill) {
@@ -90,7 +90,7 @@ func makesCharacter(k KeyInput) bool {
 
 func (p *Page) composing(id NodeID) bool {
 	c := p.control(id)
-	return c != nil && c.comp != nil
+	return c != nil && c.comp != nil || p.docComposing()
 }
 
 // KeyUp delivers a key release (and the activation a Space or Enter key
@@ -137,6 +137,9 @@ func (p *Page) keyUp(k KeyInput) {
 func (p *Page) keyDefault(k KeyInput) {
 	if k.Key == "Tab" && k.Modifiers&(ModControl|ModAlt|ModMeta) == 0 {
 		p.tabFocus(k.Modifiers&ModShift != 0)
+		return
+	}
+	if p.editKey(k) {
 		return
 	}
 	if p.controlKey(k) {

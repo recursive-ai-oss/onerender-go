@@ -232,7 +232,8 @@ type Page struct {
 	imgs        imageTable
 	store       map[string][]byte
 	hostImgs    map[string]*hostImageInfo
-	sel         *docSelection // the selection of document text, nil for none
+	sel         *docSelection  // the selection of document text, nil for none
+	edit        *hostEditState // editing state of the contenteditable hosts
 	baseDoc     *onehtml.Document
 	baseSet     bool
 	baseURL     string
