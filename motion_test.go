@@ -87,18 +87,3 @@ func TestStartingStyleAfterDisplayNone(t *testing.T) {
 		}
 	}
 }
-
-func TestUnwrapStartingStyle(t *testing.T) {
-	for _, c := range []struct{ in, want string }{
-		{"a{b:c}", "a{b:c}"},
-		{"@starting-style{a{b:c}}d{e:f}", " a{b:c} d{e:f}"},
-		{"x{@starting-style{b:c}}", "x{ b:c }"},
-		{"/*@starting-style{*/a{content:'@starting-style{'}", "/*@starting-style{*/a{content:'@starting-style{'}"},
-		{"@STARTING-STYLE { @starting-style { a{b:c} } }", "    a{b:c}    "},
-		{"@starting-style{a{b:c}", " a{b:c} "},
-	} {
-		if got, _ := unwrapStartingStyle(c.in); got != c.want {
-			t.Errorf("unwrap(%q) = %q, want %q", c.in, got, c.want)
-		}
-	}
-}

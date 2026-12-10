@@ -291,7 +291,12 @@ func (e *animEngine) restyle(an *animNode, id NodeID, n onehtml.Node, cs *onehtm
 	}
 	beforeOf := func(prop string) (string, bool) {
 		if startCS != nil && !(wasHidden && prop == "display") {
-			return e.baseText(id, prop, startCS, base, ctx), true
+			// A starting style that gives the property its ordinary value
+			// is no starting style for it.
+			if sv := e.baseText(id, prop, startCS, base, ctx); sv != e.baseText(id, prop, cs, base, ctx) {
+				return sv, true
+			}
+			return "", false
 		}
 		if prevCS == nil || prevBase == nil || wasHidden && startCS == nil {
 			// An element that was not rendered has no before-change style.
@@ -1153,18 +1158,11 @@ var currentColorProps = map[string]bool{
 	"-webkit-text-stroke-color": true, "-webkit-text-fill-color": true,
 }
 
-// startingFor is the starting style of the element or generated box, or nil
-// when the page's style sheets have no @starting-style rule.
+// startingFor is the starting style of the element, or nil for a generated
+// box, which has no starting style of its own.
 func (e *animEngine) startingFor(an *animNode, id NodeID, n onehtml.Node) *onehtml.ComputedStyle {
-	if an.pseudo == "" {
-		return e.p.startingStyleOf(n)
-	}
-	st, doc, ok := e.p.startingStyles()
-	if !ok {
+	if an.pseudo != "" {
 		return nil
 	}
-	if sn := doc.NodeAt(n.Index()); sn.Valid() {
-		return st.PseudoStyle(sn, an.pseudo)
-	}
-	return nil
+	return e.p.startingStyleOf(n)
 }

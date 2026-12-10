@@ -77,7 +77,9 @@ type ViewTransition struct {
 	types []string
 	start float64
 	names []*vtName
-	sheet []vtRule
+	// snap is the page as it was painted before the update, with the name
+	// each item belongs to.
+	snap *vtSnapshot
 }
 
 type vtRect struct{ x, y, w, h float64 }
@@ -88,6 +90,7 @@ type vtName struct {
 	name       string
 	classes    []string
 	old, new   *vtRect
+	newID      NodeID
 	oldClasses []string
 	// effects by pseudo-element kind: group, image-pair, old, new.
 	eff [4][]*effect
@@ -142,6 +145,7 @@ func (vt *ViewTransition) end(s ViewTransitionState, err error) {
 	vt.names = nil
 	if vt.p.vt == vt {
 		vt.p.vt = nil
+		vt.p.restyleInteraction()
 	}
 }
 
@@ -170,6 +174,7 @@ func (p *Page) StartViewTransition(update func() error, opts ViewTransitionOptio
 	}
 	vt := &ViewTransition{p: p, types: append([]string(nil), opts.Types...), start: p.Time()}
 	old, oerr := p.vtCapture()
+	snap := p.vtTakeSnapshot(old)
 	if update != nil {
 		if err := update(); err != nil {
 			vt.state, vt.err = ViewTransitionSkipped, err
@@ -185,13 +190,14 @@ func (p *Page) StartViewTransition(update func() error, opts ViewTransitionOptio
 		vt.state, vt.err = ViewTransitionSkipped, nerr
 		return vt
 	}
+	vt.snap = snap
 	vt.pair(old, cur)
 	if len(vt.names) == 0 {
 		vt.state = ViewTransitionSkipped
 		return vt
 	}
-	vt.sheet = p.vtSheetRules()
 	p.vt = vt
+	p.restyleInteraction()
 	vt.build()
 	return vt
 }
@@ -201,6 +207,7 @@ type vtCapt struct {
 	name    string
 	classes []string
 	r       vtRect
+	id      NodeID
 }
 
 // vtCapture lists the named elements of the page as it is laid out now, root
@@ -250,7 +257,7 @@ func (p *Page) vtCapture() ([]vtCapt, error) {
 		if c := trimSpace(cs.Get("view-transition-class")); c != "" && asciiLower(c) != "none" {
 			classes = strings.Fields(c)
 		}
-		out = append(out, vtCapt{name: name, classes: classes, r: r})
+		out = append(out, vtCapt{name: name, classes: classes, r: r, id: id})
 	}
 	if p.tree.root == NoNode {
 		return nil, nil
@@ -286,7 +293,7 @@ func (vt *ViewTransition) pair(old, cur []vtCapt) {
 	byName := map[string]*vtName{}
 	for _, c := range cur {
 		r := c.r
-		n := &vtName{name: c.name, classes: c.classes, new: &r}
+		n := &vtName{name: c.name, classes: c.classes, new: &r, newID: c.id}
 		byName[c.name] = n
 		vt.names = append(vt.names, n)
 	}
@@ -301,289 +308,105 @@ func (vt *ViewTransition) pair(old, cur []vtCapt) {
 	}
 }
 
-// ---- style sheet rules ----
+// ---- style from the cascade ----
 
-type vtRule struct {
-	kind   int // vtGroup... or -1 for the ::view-transition root
-	name   string
-	all    bool // the name is *
-	class  []string
-	types  []string
-	order  int
-	weight int
-	decls  string
+// vtKindNames are the pseudo-element names of the kinds, in kind order.
+var vtKindNames = [4]string{"view-transition-group", "view-transition-image-pair", "view-transition-old", "view-transition-new"}
+
+// vtAuthoredProps are the properties of a pseudo-element that the animation
+// reads from the cascade.
+var vtAuthoredProps = []string{
+	"animation-name", "animation-duration", "animation-delay", "animation-timing-function",
+	"animation-iteration-count", "animation-direction", "animation-fill-mode",
+	"opacity", "mix-blend-mode", "isolation",
 }
 
-// vtSheetRules reads the rules of the page's style sheets whose selector ends
-// in a view transition pseudo-element.
-func (p *Page) vtSheetRules() []vtRule {
-	var texts []string
-	if p.doc != nil {
-		for n := range p.doc.Nodes() {
-			if n.Kind() == onehtml.ElementNode && n.Name() == "style" {
-				texts = append(texts, n.TextContent())
-			}
-		}
-	}
-	keys := make([]string, 0, len(p.fetched))
-	for k, r := range p.fetched {
-		if r.ok {
-			keys = append(keys, k)
-		}
-	}
-	sort.Strings(keys)
-	for _, k := range keys {
-		texts = append(texts, string(p.fetched[k].data))
-	}
-	var out []vtRule
-	for _, t := range texts {
-		if !containsFold(t, "view-transition") {
-			continue
-		}
-		out = scanVTRules(t, out)
-	}
-	return out
-}
+// vtUAName is the animation the user-agent rules give the pseudo-elements: a
+// pseudo-element whose animation-name is still this has none authored, and
+// the transition's own default animation runs.
+const vtUAName = "-ua-view-transition"
 
-// scanVTRules appends the view transition rules of one sheet's text. Only
-// top-level style rules are read; at-rule blocks are skipped whole.
-func scanVTRules(css string, out []vtRule) []vtRule {
-	i, n := 0, len(css)
-	for i < n {
-		// Skip whitespace and comments.
-		for i < n {
-			if css[i] == ' ' || css[i] == '\n' || css[i] == '\t' || css[i] == '\r' || css[i] == '\f' {
-				i++
-			} else if i+1 < n && css[i] == '/' && css[i+1] == '*' {
-				j := i + 2
-				for j+1 < n && !(css[j] == '*' && css[j+1] == '/') {
-					j++
-				}
-				i = j + 2
-			} else {
-				break
-			}
-		}
-		if i >= n {
-			break
-		}
-		start := i
-		for i < n && css[i] != '{' && css[i] != ';' {
-			if css[i] == '"' || css[i] == '\'' {
-				i = skipCSSString(css, i)
-				continue
-			}
-			i++
-		}
-		if i >= n {
-			break
-		}
-		if css[i] == ';' {
-			i++
-			continue
-		}
-		prelude := css[start:i]
-		end := matchCSSBlock(css, i)
-		body := css[i+1 : min(end, n)]
-		i = min(end+1, n)
-		if strings.HasPrefix(trimSpace(prelude), "@") {
-			continue
-		}
-		for _, sel := range animSplit(prelude, ',') {
-			if r, ok := parseVTSelector(sel); ok {
-				r.decls = body
-				r.order = len(out)
-				out = append(out, r)
-			}
-		}
-	}
-	return out
-}
+// vtUASheet is what the user-agent style sheet says of the view transition
+// pseudo-elements that the page's own rules can override (CSS View
+// Transitions 1 section 3.6.1). The default animations themselves are made by
+// the transition.
+const vtUASheet = `::view-transition-group(*) {
+  animation-name: ` + vtUAName + `; animation-duration: 0.25s; animation-fill-mode: both }
+::view-transition-image-pair(*), ::view-transition-old(*), ::view-transition-new(*) {
+  animation-name: ` + vtUAName + `; animation-duration: inherit; animation-fill-mode: inherit;
+  animation-delay: inherit; animation-timing-function: inherit;
+  animation-iteration-count: inherit; animation-direction: inherit }`
 
-// parseVTSelector reads "[:root | html] [:active-view-transition-type(..)]
-// ::view-transition[-kind][(name.class)]".
-func parseVTSelector(sel string) (vtRule, bool) {
-	s := trimSpace(sel)
-	r := vtRule{kind: -1}
-	for {
-		l := asciiLower(s)
-		switch {
-		case strings.HasPrefix(l, ":root"):
-			s = s[5:]
-			continue
-		case strings.HasPrefix(l, "html"):
-			s = s[4:]
-			continue
-		case strings.HasPrefix(l, ":active-view-transition-type("):
-			j := strings.IndexByte(s, ')')
-			if j < 0 {
-				return r, false
-			}
-			for _, t := range strings.Split(s[len(":active-view-transition-type("):j], ",") {
-				r.types = append(r.types, trimSpace(t))
-			}
-			r.weight += 10
-			s = s[j+1:]
-			continue
-		case strings.HasPrefix(l, ":active-view-transition"):
-			r.weight += 10
-			s = s[len(":active-view-transition"):]
-			continue
-		}
-		break
-	}
-	l := asciiLower(s)
-	if !strings.HasPrefix(l, "::view-transition") {
-		return r, false
-	}
-	s = s[len("::view-transition"):]
-	l = asciiLower(s)
-	for _, k := range []struct {
-		suffix string
-		kind   int
-	}{{"-image-pair", vtPair}, {"-group", vtGroup}, {"-old", vtOld}, {"-new", vtNew}} {
-		if strings.HasPrefix(l, k.suffix) {
-			r.kind = k.kind
-			s = s[len(k.suffix):]
-			break
-		}
-	}
-	if r.kind >= 0 {
-		if !strings.HasPrefix(s, "(") || !strings.HasSuffix(s, ")") {
-			return r, false
-		}
-		arg := trimSpace(s[1 : len(s)-1])
-		parts := strings.Split(arg, ".")
-		if parts[0] == "*" || parts[0] == "" {
-			r.all = true
-		} else {
-			r.name = parts[0]
-			r.weight += 100
-		}
-		for _, c := range parts[1:] {
-			r.class = append(r.class, c)
-			r.weight += 10
-		}
-		s = ""
-	}
-	return r, trimSpace(s) == ""
-}
-
-// matches reports whether the rule applies to the name's pseudo-element of
-// kind k.
-func (r *vtRule) matches(vt *ViewTransition, n *vtName, k int) bool {
-	if r.kind != k {
-		return false
-	}
-	if !r.all && r.name != n.name {
-		return false
-	}
-	for _, c := range r.class {
-		found := false
-		for _, have := range n.classes {
-			if have == c {
-				found = true
-			}
-		}
-		if !found {
-			return false
-		}
-	}
-	if len(r.types) > 0 {
-		ok := false
-		for _, t := range r.types {
-			for _, have := range vt.types {
-				if t == have {
-					ok = true
-				}
-			}
-		}
-		if !ok {
-			return false
-		}
-	}
-	return true
-}
-
-// authored collects the declarations of the rules that apply, lowest
-// precedence first so later ones overwrite.
+// authored reads the declarations the page's style sheets give the name's
+// pseudo-element of kind k. It is nil when the sheets leave the user-agent
+// animation alone.
 func (vt *ViewTransition) authored(n *vtName, k int) map[string]string {
-	var rs []*vtRule
-	for i := range vt.sheet {
-		if vt.sheet[i].matches(vt, n, k) {
-			rs = append(rs, &vt.sheet[i])
-		}
-	}
-	if len(rs) == 0 {
+	p := vt.p
+	if p.styles == nil {
 		return nil
 	}
-	sort.SliceStable(rs, func(i, j int) bool {
-		if rs[i].weight != rs[j].weight {
-			return rs[i].weight < rs[j].weight
+	root := p.DOMNode(p.tree.root)
+	if !root.Valid() {
+		return nil
+	}
+	kind := vtKindNames[k] + "(" + n.name
+	for _, c := range n.classes {
+		kind += "." + c
+	}
+	kind += ")"
+	cs := p.styles.PseudoStyle(root, kind)
+	if cs == nil {
+		return nil
+	}
+	var out map[string]string
+	set := func(prop, v string) {
+		if out == nil {
+			out = map[string]string{}
 		}
-		return rs[i].order < rs[j].order
-	})
-	out := map[string]string{}
-	for _, r := range rs {
-		for _, d := range splitDecls(r.decls) {
-			c := strings.IndexByte(d, ':')
-			if c <= 0 {
-				continue
+		out[prop] = v
+	}
+	ua := cs.Get("animation-name") == vtUAName
+	for _, prop := range vtAuthoredProps {
+		v := cs.Get(prop)
+		if v == "" {
+			continue
+		}
+		if strings.HasPrefix(prop, "animation-") {
+			if ua {
+				// The user agent's animation: only what the author changed
+				// beside it.
+				if prop == "animation-name" || v == vtInitial(prop) || prop == "animation-duration" && v == "0.25s" || prop == "animation-fill-mode" && v == "both" {
+					continue
+				}
 			}
-			prop := asciiLower(trimSpace(d[:c]))
-			val := trimSpace(strings.TrimSuffix(trimSpace(d[c+1:]), "!important"))
-			if prop == "animation" {
-				expandAnimationShorthand(val, out)
-				continue
-			}
-			out[prop] = val
+			set(prop, v)
+			continue
+		}
+		if v != vtInitial(prop) {
+			set(prop, v)
 		}
 	}
 	return out
 }
 
-// expandAnimationShorthand reads the first animation of a shorthand value
-// into longhands (CSS Animations 1 section 3.9).
-func expandAnimationShorthand(v string, out map[string]string) {
-	first := animSplit(v, ',')[0]
-	out["animation-name"] = "none"
-	times := 0
-	for _, t := range animSplit(first, ' ') {
-		l := asciiLower(t)
-		if _, ok := parseTimeMs(l); ok && strings.HasSuffix(l, "s") {
-			if times == 0 {
-				out["animation-duration"] = t
-			} else {
-				out["animation-delay"] = t
-			}
-			times++
-			continue
-		}
-		if _, ok := ParseEasing(t); ok {
-			out["animation-timing-function"] = t
-			continue
-		}
-		switch l {
-		case "infinite":
-			out["animation-iteration-count"] = l
-		case "normal", "reverse", "alternate", "alternate-reverse":
-			out["animation-direction"] = l
-		case "none", "forwards", "backwards", "both":
-			if l == "none" && out["animation-name"] == "none" {
-				out["animation-name"] = "none"
-			} else if l != "none" {
-				out["animation-fill-mode"] = l
-			}
-		case "running", "paused":
-			out["animation-play-state"] = l
-		default:
-			if _, ok := parseNum(l); ok {
-				out["animation-iteration-count"] = l
-			} else {
-				out["animation-name"] = t
-			}
-		}
+func vtInitial(prop string) string {
+	switch prop {
+	case "animation-name":
+		return "none"
+	case "animation-duration", "animation-delay":
+		return "0s"
+	case "animation-timing-function":
+		return "ease"
+	case "animation-iteration-count", "opacity":
+		return "1"
+	case "animation-direction", "mix-blend-mode":
+		return "normal"
+	case "animation-fill-mode":
+		return "none"
+	case "isolation":
+		return "auto"
 	}
+	return ""
 }
 
 // ---- building the animations ----
@@ -956,27 +779,4 @@ func (p *Page) vtResolved(pseudo, prop string) (string, bool) {
 func (p *Page) vtAnimating() bool {
 	p.vtAdvance()
 	return p.vt != nil && p.vt.state == ViewTransitionRunning
-}
-
-// splitDecls splits a declaration block on the semicolons outside brackets and
-// strings.
-func splitDecls(s string) []string {
-	var out []string
-	depth, start := 0, 0
-	for i := 0; i < len(s); i++ {
-		switch s[i] {
-		case '(', '[':
-			depth++
-		case ')', ']':
-			depth--
-		case '"', '\'':
-			i = skipCSSString(s, i) - 1
-		case ';':
-			if depth <= 0 {
-				out = append(out, s[start:i])
-				start = i + 1
-			}
-		}
-	}
-	return append(out, s[start:])
 }

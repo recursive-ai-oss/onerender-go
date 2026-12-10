@@ -26,13 +26,6 @@ func (p *Page) ResolvedValue(id NodeID, pseudo, name string) (value string, ok b
 	if p.vt != nil && hasPrefixFold(pseudo, "view-transition") || p.vt != nil && hasPrefixFold(pseudo, "::view-transition") {
 		return p.vtResolved(pseudo, name)
 	}
-	if pseudo == "" && p.styles != nil {
-		if n := p.DOMNode(id); n.Valid() {
-			if v, ok := timelineLonghand(p.styles.ComputedStyle(n), asciiLower(name)); ok {
-				return v, true
-			}
-		}
-	}
 	v, ok := p.computedValue(id, pseudo, name)
 	if !ok {
 		return v, false
@@ -75,6 +68,17 @@ func (p *Page) cssomValue(id NodeID, pseudo, name, v string) string {
 		v = p.legacyColorText(id, name, v)
 	}
 	switch name {
+	case "animation-range-start", "animation-range-end":
+		// A range name alone serializes without its default offset.
+		def := " 0%"
+		if name == "animation-range-end" {
+			def = " 100%"
+		}
+		items := strings.Split(v, ", ")
+		for i, it := range items {
+			items[i] = strings.TrimSuffix(it, def)
+		}
+		return strings.Join(items, ", ")
 	case "background-image", "list-style-image", "border-image-source", "mask-image", "-webkit-mask-image", "cursor":
 		if name != "cursor" {
 			return imageListText(v, c)

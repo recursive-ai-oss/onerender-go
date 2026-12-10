@@ -273,6 +273,9 @@ func (p *Page) PaintContext(ctx context.Context, l *DisplayList, opts PaintOptio
 		// nobody has touched the list: it is what a paint would make.
 		return nil
 	}
+	if done, err := p.paintViewTransition(ctx, l, opts); done {
+		return err
+	}
 	l.Clear()
 	if p.anim != nil {
 		p.anim.beginPaint()

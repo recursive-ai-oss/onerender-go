@@ -238,7 +238,7 @@ type Page struct {
 	baseURL     string
 	anim        *animEngine     // transitions and animations; nil until the page has any
 	vt          *ViewTransition // the running view transition
-	starting    *startingState  // the cascade of starting styles, built when an element needs one
+	vtBypass    bool            // paint the page itself, not the transition
 	layouts     int             // how many times Layout did work
 	docW        float64
 	docH        float64
@@ -311,6 +311,9 @@ func (p *Page) styleContext() onehtml.StyleContext {
 		ctx.DevicePixelRatio = printResolution
 	}
 	p.styleInteraction(&ctx)
+	if vt := p.vt; vt != nil && vt.state == ViewTransitionRunning {
+		ctx.ViewTransition, ctx.ViewTransitionTypes = true, vt.types
+	}
 	if p.cqSnap != nil {
 		ctx.Containers = p.cqSnap
 	}

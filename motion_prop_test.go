@@ -148,8 +148,8 @@ func FuzzTimelines(f *testing.F) {
 	})
 }
 
-// FuzzStartingStyle feeds style sheet text to the @starting-style unwrapper
-// and to a page: no panic, and unwrapping is idempotent.
+// FuzzStartingStyle feeds style sheet text to a page with a transition: no
+// panic.
 func FuzzStartingStyle(f *testing.F) {
 	f.Add("@starting-style{#a{opacity:0}}#a{transition:opacity 1s}")
 	f.Add("#a{@starting-style{opacity:0}}/*@starting-style{*/")
@@ -157,12 +157,6 @@ func FuzzStartingStyle(f *testing.F) {
 	f.Fuzz(func(t *testing.T, css string) {
 		if len(css) > 400 {
 			return
-		}
-		u, _ := unwrapStartingStyle(css)
-		if again, was := unwrapStartingStyle(u); was && again != u {
-			// A second pass may find wrappers the first exposed from text
-			// inside strings or comments; it must still terminate.
-			_ = again
 		}
 		if strings.Contains(css, "</") {
 			return

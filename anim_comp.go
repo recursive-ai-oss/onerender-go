@@ -516,6 +516,10 @@ func (p *Page) PatchAnimations(l *DisplayList, d *DamageRegion) (needPaint bool)
 		// A list that holds nested documents is painted afresh.
 		return true
 	}
+	if p.vt != nil && p.vt.state == ViewTransitionRunning {
+		// A transition's list is composed from the page's own paint.
+		return true
+	}
 	if !e.painted || e.paintLayouts != p.layouts || e.paintScroll != p.scrollGen || p.tree.dirty || !p.laidOut {
 		return true
 	}

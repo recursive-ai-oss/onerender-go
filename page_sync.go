@@ -82,6 +82,8 @@ func (p *Page) loadDocument(doc *onehtml.Document, opts ...onehtml.StyleOption) 
 		p.styleOpts = append(p.styleOpts, onehtml.WithUserStylesheet(css))
 		p.userFrom++
 	}
+	p.styleOpts = append(p.styleOpts, onehtml.WithUserStylesheet(vtUASheet))
+	p.userFrom++
 	p.styleOpts = append(p.styleOpts, onehtml.WithFontMetrics(p.fontMetrics))
 	p.userFrom++
 	now := p.Time() // the host clock outlives a document

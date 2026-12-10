@@ -218,22 +218,6 @@ func parseRangeBound(s string, u unitCtx) rangeBound {
 	return b
 }
 
-// parseRangePair reads the animation-range shorthand: a start, and an end
-// that is the start's range name at 100% when only a name was given, else
-// normal (Scroll-driven Animations 1 section 4.4).
-func parseRangePair(s string, u unitCtx) (rangeBound, rangeBound) {
-	toks := animSplit(trimSpace(s), ' ')
-	start, rest := consumeBound(toks, u)
-	if len(rest) == 0 {
-		if start.name != rnNone && !start.hasV {
-			return start, rangeBound{name: start.name, v: lp{pct: 100, hp: true}, hasV: true}
-		}
-		return start, rangeBound{normal: true}
-	}
-	end, _ := consumeBound(rest, u)
-	return start, end
-}
-
 // tlBinding is the timeline side of an effect.
 type tlBinding struct {
 	spec       tlSpec
@@ -305,40 +289,11 @@ func (p *Page) definedTimeline(id NodeID, name string, u unitCtx) (tlDefinition,
 	if cs == nil {
 		return tlDefinition{}, false
 	}
-	find := func(nameProp, axisProp, short string, view bool) (tlDefinition, bool) {
+	find := func(nameProp, axisProp string, view bool) (tlDefinition, bool) {
 		names, axes := csList(cs, nameProp), csList(cs, axisProp)
 		var insets []string
 		if view {
 			insets = csList(cs, "view-timeline-inset")
-		}
-		if len(names) == 0 || len(names) == 1 && asciiLower(names[0]) == "none" {
-			// The shorthand is read when its longhands were left alone.
-			sh := csList(cs, short)
-			names, axes, insets = nil, nil, nil
-			for _, item := range sh {
-				toks := animSplit(item, ' ')
-				if len(toks) == 0 || asciiLower(toks[0]) == "none" {
-					names = append(names, "none")
-					axes = append(axes, "block")
-					insets = append(insets, "auto")
-					continue
-				}
-				names = append(names, toks[0])
-				ax, in := "block", "auto"
-				for _, t := range toks[1:] {
-					if _, ok := parseAxis(t); ok {
-						ax = t
-					} else {
-						if in == "auto" {
-							in = t
-						} else {
-							in += " " + t
-						}
-					}
-				}
-				axes = append(axes, ax)
-				insets = append(insets, in)
-			}
 		}
 		for i, n := range names {
 			if n != name {
@@ -357,10 +312,10 @@ func (p *Page) definedTimeline(id NodeID, name string, u unitCtx) (tlDefinition,
 		}
 		return tlDefinition{}, false
 	}
-	if d, ok := find("scroll-timeline-name", "scroll-timeline-axis", "scroll-timeline", false); ok {
+	if d, ok := find("scroll-timeline-name", "scroll-timeline-axis", false); ok {
 		return d, true
 	}
-	return find("view-timeline-name", "view-timeline-axis", "view-timeline", true)
+	return find("view-timeline-name", "view-timeline-axis", true)
 }
 
 // scopesName reports whether an element's timeline-scope lets descendants
@@ -746,13 +701,6 @@ func (e *animEngine) bindTimeline(x *effect, cs *onehtml.ComputedStyle, i int, c
 	tl := &tlBinding{spec: spec, autoDur: x.dur <= 0}
 	start := parseRangeBound(animListAt(csList(cs, "animation-range-start"), i, "normal"), ctx.u)
 	end := parseRangeBound(animListAt(csList(cs, "animation-range-end"), i, "normal"), ctx.u)
-	if start.normal && end.normal {
-		// The cascade leaves the animation-range shorthand unexpanded; it
-		// counts when neither longhand was written.
-		if sh := animListAt(csList(cs, "animation-range"), i, "normal"); asciiLower(sh) != "normal" {
-			start, end = parseRangePair(sh, ctx.u)
-		}
-	}
 	tl.start, tl.end = start, end
 	// Timing is scaled onto the range: an auto duration takes the whole range
 	// (Scroll-driven Animations 1 section 4.1, CSS Animations 2 section 3.3).
