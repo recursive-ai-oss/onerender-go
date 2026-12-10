@@ -246,6 +246,12 @@ func (s staticAlign) offset(boxSize float64) float64 {
 
 type layoutCtx struct {
 	p *Page
+	// flexContent makes replacedSize give a flex item's content size on one
+	// axis: 1 reads the specified width as auto and ignores min-width and
+	// max-width, 2 does the same for the height (CSS Flexbox 1 sections 4.5
+	// and 9.2: neither the specified size nor the main-axis limits take part
+	// in the content size).
+	flexContent int8
 	// atomCB is the positioned inline box around the atomic inline being
 	// laid out, which absolutely positioned boxes inside it have as their
 	// containing block (CSS 2.2 section 10.1, item 4). A positioned block

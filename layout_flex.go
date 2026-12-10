@@ -586,7 +586,9 @@ func (fx *flexRun) baseSize(it *flexItem) {
 				return fx.widthFromHeight(it, h)
 			}
 			if it.replaced {
+				c.flexContent = 1
 				w, _ := c.replacedSize(it.box, &it.e, fx.in.contentW, fx.in.cbH, fx.in.cbHDef)
+				c.flexContent = 0
 				return w
 			}
 			if it.ratio > 0 && it.okC {
@@ -598,6 +600,12 @@ func (fx *flexRun) baseSize(it *flexItem) {
 		if it.ratio > 0 && (it.okC || it.stretch) {
 			w := crossW - it.pbC
 			return fx.heightFromWidth(it, w)
+		}
+		if it.replaced {
+			c.flexContent = 2
+			h := fx.contentHeight(it, crossW)
+			c.flexContent = 0
+			return h
 		}
 		return fx.contentHeight(it, crossW)
 	}
@@ -666,8 +674,17 @@ func (fx *flexRun) baseSize(it *flexItem) {
 					// section 5.1).
 					mn, _ := c.intrinsicBox(it.box)
 					suggest = math.Max(mn, fx.widthFromHeight(it, h))
+				} else if it.replaced && it.ratio > 0 && it.okC {
+					// A replaced item with a ratio and a definite height has its
+					// content size suggestion transferred through the ratio, and
+					// a larger specified width does not raise it (CSS Flexbox 1
+					// section 4.5, CSS Sizing 4 section 5.1).
+					crossMin, _, crossMax := fx.flexLimits(it, false)
+					suggest = fx.widthFromHeight(it, clampSize(it.specC, crossMin, crossMax))
 				} else if it.replaced {
+					c.flexContent = 1
 					w, _ := c.replacedSize(it.box, &it.e, fx.in.contentW, fx.in.cbH, fx.in.cbHDef)
+					c.flexContent = 0
 					suggest = w
 				} else {
 					// Only a replaced item gets a transferred size
@@ -1167,9 +1184,12 @@ func (fx *flexRun) resolveContentKind(a Alignment, free float64, n int, mainAxis
 		if n < 2 {
 			return AlignCenter
 		}
-	case AlignCenter, AlignFlexEnd:
+	case AlignCenter, AlignFlexEnd, AlignFlexStart:
+		// CSS Box Alignment 3 section 5.4: a safe position that overflows
+		// aligns as start, the container's own start edge, which is the
+		// flex-end side when the axis is reversed.
 		if free < 0 && a.Safe {
-			return AlignFlexStart
+			return fx.startToFlex(mainAxis)
 		}
 	}
 	return k
@@ -1327,8 +1347,8 @@ func (fx *flexRun) selfKind(it *flexItem, free float64) AlignKind {
 	case AlignSpaceBetween, AlignSpaceAround, AlignSpaceEvenly:
 		k = AlignFlexStart
 	}
-	if (k == AlignCenter || k == AlignFlexEnd) && free < 0 && a.Safe {
-		return AlignFlexStart
+	if (k == AlignCenter || k == AlignFlexEnd || k == AlignFlexStart) && free < 0 && a.Safe {
+		return fx.startToFlex(false)
 	}
 	return k
 }

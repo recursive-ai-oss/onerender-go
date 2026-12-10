@@ -71,7 +71,11 @@ func xhtmlToHTML(s string) string {
 			if end >= 0 {
 				n = 4 + end + 3
 			}
-			out.WriteString(rest[:n])
+			if raw == "" {
+				out.WriteString(rest[:n])
+			}
+			// In XML a comment inside style or script is a comment node, not
+			// part of the element's text, so it is dropped there.
 			i += n
 		case len(rest) >= 9 && asciiFold(rest[:9]) == "<!doctype":
 			// An XML document is in no-quirks mode whatever its doctype.

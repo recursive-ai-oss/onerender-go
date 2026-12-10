@@ -275,3 +275,11 @@ func TestXHTMLStyleEntitiesAndPreLineBreak(t *testing.T) {
 		t.Errorf("got  %q\nwant %q", got, want)
 	}
 }
+
+func TestXHTMLStyleCommentIsNotCSSText(t *testing.T) {
+	got := xhtmlToHTML("<html><style>a{x:y}<!-- c { d: e } -->b{x:y}</style><!-- kept --><p/></html>")
+	want := "<!DOCTYPE html><html><style>a{x:y}b{x:y}</style><!-- kept --><p></p></html>"
+	if got != want {
+		t.Errorf("got  %q\nwant %q", got, want)
+	}
+}
