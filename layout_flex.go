@@ -622,7 +622,13 @@ func (fx *flexRun) baseSize(it *flexItem) {
 	case fl.BasisContent:
 		base = content()
 	case fl.Basis.Kind == LengthAuto:
-		if it.okM {
+		if it.okM && !fx.ax.row && isTableBox(it.box) {
+			// The height of a table is the height of its grid, with the
+			// captions on top (observed in browsers), so the item is as tall
+			// as the table lays out with that height.
+			f := fx.layoutItem(it, crossW, 0, true, false, false)
+			base = math.Max(0, f.H-it.pbM)
+		} else if it.okM {
 			base = it.specM
 		} else {
 			base = content()
@@ -742,6 +748,18 @@ func (fx *flexRun) baseSize(it *flexItem) {
 				size += bp
 			}
 			minM = contentFromSpecified(minLen.calcSizeValue(size, fx.in.contentW), st, bp)
+		}
+	}
+	if isTableBox(it.box) {
+		// A table never gets smaller than what its content needs, whatever
+		// minimum size was specified (CSS Tables 3 section 3.1; observed in
+		// browsers).
+		if fx.ax.row {
+			mn, _ := c.intrinsicBox(it.box)
+			minM = math.Max(minM, mn)
+		} else {
+			minM = math.Max(minM, fx.contentHeight(it, crossW))
+			it.minLazy = false
 		}
 	}
 	it.minM = flexFinite(math.Max(0, minM))

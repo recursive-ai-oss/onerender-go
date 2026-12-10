@@ -451,6 +451,21 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 		kids = append(kids, capFrag(cp))
 	}
 	gridY := cursor
+	// A height that a flex or grid container, or an inset pair, gives a table
+	// is the height of the wrapper box, captions included (CSS Tables 3 section 3.1), so the grid gets what they leave.
+	// The bottom captions are laid out now to learn their height and moved
+	// below the rows later.
+	var bottomFrags []*Fragment
+	bottomH := 0.0
+	if in.hasFixedH && len(bottomCaps) > 0 {
+		at := cursor
+		cursor = 0
+		for _, cp := range bottomCaps {
+			bottomFrags = append(bottomFrags, capFrag(cp))
+		}
+		bottomH = cursor
+		cursor = at
+	}
 
 	// Cells: natural heights at their column widths.
 	ts := c.p.fpool.getTable()
@@ -657,6 +672,7 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 	case measuring:
 	case in.hasFixedH:
 		hSpec, hDef = in.fixedH, true
+		hSpec = math.Max(0, hSpec-gridY-bottomH)
 	case st.Height.Kind == LengthPx || st.Height.Kind == LengthCalc && !st.Height.HasPercent():
 		hSpec, hDef = st.Height.Resolve(0), true
 		if st.BoxSizing != BoxSizingBorder {
@@ -1093,8 +1109,16 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 	}
 
 	// Bottom captions.
-	for _, cp := range bottomCaps {
-		kids = append(kids, capFrag(cp))
+	if bottomFrags != nil {
+		for _, f := range bottomFrags {
+			f.Y += cursor
+			kids = append(kids, f)
+		}
+		cursor += bottomH
+	} else {
+		for _, cp := range bottomCaps {
+			kids = append(kids, capFrag(cp))
+		}
 	}
 	H := cursor
 	frag.W, frag.H = W, H
