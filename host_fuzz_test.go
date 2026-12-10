@@ -106,3 +106,28 @@ func FuzzDataTransfer(f *testing.F) {
 		}
 	})
 }
+
+// FuzzSystemColors sets an arbitrary palette in forced colors mode over a page
+// of controls and asks for the paint and the app regions; nothing may panic
+// and the list is the same for the same palette.
+func FuzzSystemColors(f *testing.F) {
+	f.Add("Canvas", "#102030", true, true)
+	f.Add("highlight", "rgb(1 2 3 / 50%)", false, true)
+	f.Add("ButtonBorder", "not a colour", true, false)
+	f.Add("", "", false, false)
+	f.Fuzz(func(t *testing.T, key, val string, dark, forced bool) {
+		m := MediaFeatures{ForcedColors: forced, DarkScheme: dark, SystemColors: map[string]string{key: val}}
+		p := NewPage(Options{Width: 300, Height: 200, Fonts: loadTestFonts(t), Media: &m})
+		if err := p.LoadDocument(parseHTML(t, forcedHTML)); err != nil {
+			t.Skip()
+		}
+		p.Layout()
+		a := dumpList(p)
+		_ = p.GetAppRegion(10, 10)
+		p.SetMedia(MediaFeatures{})
+		p.SetMedia(m)
+		if b := dumpList(p); a != b {
+			t.Fatal("same palette, different list")
+		}
+	})
+}
