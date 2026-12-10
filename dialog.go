@@ -24,6 +24,7 @@ func (p *Page) ShowModal(id NodeID) error {
 		return fmt.Errorf("%w: the dialog is modal already", ErrInvalidArgument)
 	}
 	p.top = append(p.top, topEntry{id: id, modal: true, restore: p.in().focus, invoker: NoNode})
+	p.in().hoverStale = true
 	p.restyleInteraction()
 	p.Layout()
 	p.focusDelegate(id)
@@ -114,13 +115,19 @@ func (p *Page) CloseDialog(id NodeID, returnValue string, setReturnValue bool) {
 	}
 	p.restyleInteraction()
 	p.Layout()
-	if f := p.in().focus; f != NoNode && isAncestorOrSelf(p.tree, id, f) {
+	// HTML Standard section 4.11.4, "close the dialog": focus goes back to the
+	// element that had it when the dialog was shown if it is inside the dialog
+	// or the dialog was modal; moving it directly gives the blur and focus
+	// events their related targets.
+	inside := p.in().focus != NoNode && isAncestorOrSelf(p.tree, id, p.in().focus)
+	if restore != NoNode && p.tree.valid(restore) && (inside || modal) && p.Focusable(restore) {
+		p.Focus(restore, FocusOptions{})
+	} else if inside {
 		p.Blur()
 	}
-	if restore != NoNode && p.tree.valid(restore) && p.in().focus == NoNode && p.Focusable(restore) {
-		p.Focus(restore, FocusOptions{})
-	}
-	p.dispatchTrusted(id, EventClose, false, false, nil)
+	// close is queued as a task of its own, so it fires at the next frame, after
+	// the listeners of whatever closed the dialog (HTML Standard section 4.11.4).
+	p.toggleQueue = append(p.toggleQueue, toggleTask{id: id, typ: EventClose})
 }
 
 // DialogReturnValue returns the return value of a dialog: what the last

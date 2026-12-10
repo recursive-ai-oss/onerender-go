@@ -1,7 +1,5 @@
 package onerender
 
-import "strings"
-
 // Form submission (HTML Standard section 4.10.21): a submit nobody canceled
 // builds the entry list, fires formdata so listeners can add entries, and
 // hands the final list to the host.
@@ -11,8 +9,8 @@ import "strings"
 type FormEntry struct {
 	// Name is the entry's name.
 	Name string
-	// Value is the string value of an entry that is not a file. Line breaks
-	// are CRLF (HTML Standard section 4.10.21.7).
+	// Value is the string value of an entry that is not a file, with the
+	// line breaks of the control's value.
 	Value string
 	// File is the file of a file input's entry, nil for string entries. An
 	// input with no file gives one entry with an empty file name.
@@ -23,14 +21,16 @@ type FormEntry struct {
 // entries before the event ends.
 type FormData struct{ entries []FormEntry }
 
-// Append adds a string entry. Line breaks in name and value become CRLF.
+// Append adds a string entry. Line breaks stay as given: normalizing them to
+// CRLF is the job of the encoding a host picks (HTML Standard section
+// 4.10.21.7), and browsers' formdata events show them unchanged.
 func (f *FormData) Append(name, value string) {
-	f.entries = append(f.entries, FormEntry{Name: crlfNewlines(name), Value: crlfNewlines(value)})
+	f.entries = append(f.entries, FormEntry{Name: name, Value: value})
 }
 
 // AppendFile adds a file entry.
 func (f *FormData) AppendFile(name string, file File) {
-	f.entries = append(f.entries, FormEntry{Name: crlfNewlines(name), File: &file})
+	f.entries = append(f.entries, FormEntry{Name: name, File: &file})
 }
 
 // Entries returns a copy of the entries in order.
@@ -79,27 +79,6 @@ type FormSubmission struct {
 // listener canceled and no method=dialog form took. The page navigates
 // nowhere: carrying the submission out is the host's. nil removes it.
 func (p *Page) SetSubmitHandler(fn func(FormSubmission)) { p.lay().submit = fn }
-
-func crlfNewlines(s string) string {
-	if !strings.ContainsAny(s, "\r\n") {
-		return s
-	}
-	var sb strings.Builder
-	for i := 0; i < len(s); i++ {
-		switch c := s[i]; c {
-		case '\r':
-			sb.WriteString("\r\n")
-			if i+1 < len(s) && s[i+1] == '\n' {
-				i++
-			}
-		case '\n':
-			sb.WriteString("\r\n")
-		default:
-			sb.WriteByte(c)
-		}
-	}
-	return sb.String()
-}
 
 // submitForm is the submit algorithm after the user chose to submit (HTML
 // Standard section 4.10.21.3): the submit event fires, and unless a listener

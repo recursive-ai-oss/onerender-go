@@ -9,11 +9,13 @@ func layerClick(p *Page, x, y float64) {
 	p.Pointer(PointerInput{Action: PointerMove, X: x, Y: y})
 	p.Pointer(PointerInput{Action: PointerDown, X: x, Y: y})
 	p.Pointer(PointerInput{Action: PointerUp, X: x, Y: y})
+	p.Frame()
 }
 
 func layerKey(p *Page, key string) {
 	p.KeyDown(KeyInput{Key: key})
 	p.KeyUp(KeyInput{Key: key})
+	p.Frame()
 }
 
 const modalPage = `<style>body{margin:0} button{width:60px;height:20px;margin:0;display:block}
@@ -230,5 +232,34 @@ func TestPopoverBeforeToggleCancel(t *testing.T) {
 	_ = p.ShowPopover(o)
 	if p.InTopLayer(o) {
 		t.Fatal("a canceled beforetoggle still showed the popover")
+	}
+}
+
+// The toggle event is a task of its own: it fires at the next frame, after
+// the listeners of whatever caused it, and a popover shown and hidden within
+// one frame fires one event carrying the first old state.
+func TestPopoverToggleFiresAtFrame(t *testing.T) {
+	p := newTestPage(t, popoverDocPage, 300, 200)
+	pb := byID(t, p, "pb")
+	var log []string
+	for _, typ := range []string{EventBeforeToggle, EventToggle} {
+		p.AddEventListener(pb, typ, func(e *Event) { log = append(log, e.Type+" "+e.OldState+">"+e.NewState) }, ListenerOptions{})
+	}
+	if err := p.ShowPopover(pb); err != nil {
+		t.Fatal(err)
+	}
+	if got := strings.Join(log, ","); got != "beforetoggle closed>open" {
+		t.Fatalf("before the frame: %s", got)
+	}
+	p.Frame()
+	if err := p.HidePopover(pb); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.ShowPopover(pb); err != nil {
+		t.Fatal(err)
+	}
+	p.Frame()
+	if got, want := strings.Join(log, ","), "beforetoggle closed>open,toggle closed>open,beforetoggle open>closed,beforetoggle closed>open,toggle open>open"; got != want {
+		t.Fatalf("events:\n got %s\nwant %s", got, want)
 	}
 }

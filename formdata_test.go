@@ -45,7 +45,7 @@ func TestFormDataEventAndSubmission(t *testing.T) {
 	if strings.Join(order, ",") != "submit,formdata,host" {
 		t.Fatalf("order = %v", order)
 	}
-	want := `t="a b";c="v";r="2";s="Yy";ta="l1\r\nl2";h="hv";btn="pressed";extra="1\r\n2";`
+	want := `t="a b";c="v";r="2";s="Yy";ta="l1\nl2";h="hv";btn="pressed";extra="1\n2";`
 	if g := entryText(got.Entries); g != want {
 		t.Fatalf("entries:\n got %s\nwant %s", g, want)
 	}
@@ -77,6 +77,7 @@ func TestDialogFormClosesWithReturnValue(t *testing.T) {
 	handled := false
 	p.SetSubmitHandler(func(FormSubmission) { handled = true })
 	p.Activate(byID(t, p, "ok"))
+	p.Frame()
 	if !closed || p.DialogReturnValue(d) != "yes" || handled {
 		t.Fatalf("closed %v, return value %q, host %v", closed, p.DialogReturnValue(d), handled)
 	}

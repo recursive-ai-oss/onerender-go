@@ -2,6 +2,8 @@ package onerender
 
 import (
 	"unicode"
+
+	"recursiveai.org/go/onehtml"
 )
 
 // Find in page: the search a browser's find bar does, without the bar. The
@@ -403,6 +405,13 @@ func (p *Page) findAll(query string, opts FindOptions) []FindMatch {
 					lo := 0
 					for _, r := range c.reported() {
 						w := utf16Units(r)
+						if r == '\n' || r == '\r' {
+							// a line break of a textarea ends a match like a br
+							flush()
+							cur.control = true
+							lo += w
+							continue
+						}
 						cur.add(r, n, lo, lo+w, opts.MatchCase)
 						lo += w
 						total++
@@ -744,15 +753,45 @@ func (q *painter) paintFind(op *paintOp, node NodeID) []selSpan {
 	}
 	var out []selSpan
 	for _, ref := range refs {
-		fill := findFill
-		if ref.active {
-			fill = findActiveFill
+		fill, fg, ok := q.p.findColors(node, ref.active)
+		if !ok {
+			continue
 		}
 		for _, sp := range q.p.fragSpans(op.f, ref.lo, ref.hi, q.find.memo) {
 			r := q.snapRect(op.x+sp[0], top, sp[1]-sp[0], h)
 			q.l.FillRect(q.uid(node, partSelection, 1<<20+len(out)), r, SolidPaint(fill))
-			out = append(out, selSpan{r, rgb8(0, 0, 0)})
+			out = append(out, selSpan{r, fg})
 		}
 	}
 	return out
+}
+
+// findColors returns the background and text colour of a match in a text
+// node: the ::search-text style of the node's parent element, or its
+// ::search-text:current style for the active match (CSS Pseudo-Elements 4
+// section 3.3; the user agent sheet gives the colours browsers use). ok is
+// false when the author made the background transparent: the match then
+// shows no highlight.
+func (p *Page) findColors(node NodeID, active bool) (bg, fg Color, ok bool) {
+	bg, fg = findFill, rgb8(0, 0, 0)
+	if active {
+		bg = findActiveFill
+	}
+	if p.styles == nil {
+		return bg, fg, true
+	}
+	n := p.DOMNode(p.tree.Parent(node))
+	if !n.Valid() || n.Kind() != onehtml.ElementNode {
+		return bg, fg, true
+	}
+	kind := "search-text"
+	if active {
+		kind = "search-text:current"
+	}
+	cs := p.styles.PseudoStyle(n, kind)
+	if cs == nil {
+		return bg, fg, true
+	}
+	st := ComputedFrom(cs, p.opts.DevicePixelRatio)
+	return st.BackgroundColor, st.Color, st.BackgroundColor.A > 0
 }

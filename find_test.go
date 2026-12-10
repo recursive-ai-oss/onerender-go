@@ -157,3 +157,27 @@ func TestFindHighlightPaints(t *testing.T) {
 		}
 	}
 }
+
+// Author rules for ::search-text and ::search-text:current set the colours of
+// the highlights; the user agent's yellow and orange apply otherwise.
+func TestFindHighlightFollowsAuthorStyle(t *testing.T) {
+	p, _ := findTestPage(t, `<style>.x::search-text{background-color:#ff0000;color:#ffffff}.x::search-text:current{background-color:#0000ff}
+.y::search-text{background-color:transparent}</style><p class=x style="margin:0">aa bb aa</p><p class=y style="margin:0">aa</p><p style="margin:0">aa</p>`)
+	if n := p.FindText("aa", FindOptions{}); n != 4 {
+		t.Fatalf("matches = %d, want 4", n)
+	}
+	l := NewDisplayList()
+	if err := p.Paint(l, PaintOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	got := map[Color]int{}
+	for _, it := range l.Items() {
+		if it.Kind == ItemFillRect {
+			got[it.Paint.Color]++
+		}
+	}
+	red, blue := rgb8(255, 0, 0), rgb8(0, 0, 255)
+	if got[red] != 1 || got[blue] != 1 || got[findFill] != 1 || got[findActiveFill] != 0 {
+		t.Fatalf("fills = %v: want one red, one blue (current), one default yellow, none for the transparent one", got)
+	}
+}

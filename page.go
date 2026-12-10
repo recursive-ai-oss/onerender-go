@@ -237,6 +237,7 @@ type Page struct {
 	scrollGen   uint64
 	clickFrom   *ptrEvent             // the pointer click being delivered, for a click a label forwards
 	scrollQueue []NodeID              // scrollers whose offsets changed since the last frame
+	toggleQueue []toggleTask          // popover toggle events waiting for the next frame
 	scrollSeen  map[NodeID][2]float64 // the offsets each scroller had at its last scroll event
 	vpBars      barSet
 	imgs        imageTable

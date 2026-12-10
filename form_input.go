@@ -262,6 +262,12 @@ func (p *Page) dispatchTrusted(target NodeID, typ string, bubbles, cancelable bo
 			c.userInter = true
 		}
 	}
+	if typ == "input" && p.layer != nil && p.layer.autofilled[target] {
+		// the user edited what the browser filled in: it no longer matches
+		// :autofill
+		delete(p.layer.autofilled, target)
+		defer p.restyleInteraction()
+	}
 	ev := &Event{Type: typ, Bubbles: bubbles, Cancelable: cancelable, Trusted: true, Composed: true, Time: p.in().now, iface: eventInterfaceOf(typ)}
 	if fill != nil {
 		fill(ev)
@@ -579,6 +585,10 @@ type FocusOptions struct {
 	FromKeyboard bool
 	// FromPointer marks focus given by a pointer press.
 	FromPointer bool
+
+	// modalDialog lets a press on a modal dialog's backdrop focus the dialog,
+	// which no other focusing step does.
+	modalDialog bool
 }
 
 // Focus moves focus to an element (HTML Standard section 6.6.4, the focusing
@@ -597,7 +607,7 @@ func (p *Page) Focus(id NodeID, opt FocusOptions) bool {
 		}
 		return false
 	}
-	if !p.Focusable(id) {
+	if !p.Focusable(id) && !opt.modalDialog {
 		return false
 	}
 	in := p.in()

@@ -39,6 +39,46 @@ func (p *Page) toggleEvent(id NodeID, typ string, cancelable bool, from, to stri
 	return p.dispatchTrusted(id, typ, false, cancelable, func(e *Event) { e.OldState, e.NewState = from, to })
 }
 
+// toggleTask is a toggle or close event waiting for the next frame.
+type toggleTask struct {
+	id       NodeID
+	typ      string // EventToggle, or EventClose for a dialog
+	from, to string
+}
+
+// queueToggle queues the toggle event of a popover, which fires at the next
+// [Page.Frame] as a task of its own (HTML Standard section 6.12.3, "queue a
+// popover toggle event task"). A task still waiting for the same popover is
+// replaced, and the new one keeps the old state it started from.
+func (p *Page) queueToggle(id NodeID, from, to string) {
+	for i, t := range p.toggleQueue {
+		if t.id == id && t.typ == EventToggle {
+			from = t.from
+			p.toggleQueue = append(p.toggleQueue[:i], p.toggleQueue[i+1:]...)
+			break
+		}
+	}
+	p.toggleQueue = append(p.toggleQueue, toggleTask{id, EventToggle, from, to})
+}
+
+// runToggleTasks fires the queued toggle events in order.
+func (p *Page) runToggleTasks() {
+	for len(p.toggleQueue) > 0 {
+		q := p.toggleQueue
+		p.toggleQueue = nil
+		for _, t := range q {
+			if !p.tree.valid(t.id) {
+				continue
+			}
+			if t.typ == EventClose {
+				p.dispatchTrusted(t.id, EventClose, false, false, nil)
+			} else {
+				p.toggleEvent(t.id, EventToggle, false, t.from, t.to)
+			}
+		}
+	}
+}
+
 // ShowPopover puts a popover in the showing state, as showPopover() does: a
 // cancelable beforetoggle fires, then it matches :popover-open and enters the
 // top layer, and toggle fires. Showing an auto popover closes the auto
@@ -71,10 +111,11 @@ func (p *Page) showPopover(id, invoker NodeID) error {
 		return nil
 	}
 	p.top = append(p.top, topEntry{id: id, restore: p.in().focus, invoker: invoker})
+	p.in().hoverStale = true
 	p.restyleInteraction()
 	p.Layout()
 	p.focusDelegate(id)
-	p.toggleEvent(id, EventToggle, false, "closed", "open")
+	p.queueToggle(id, "closed", "open")
 	return nil
 }
 
@@ -96,6 +137,22 @@ func (p *Page) HidePopover(id NodeID) error {
 	return nil
 }
 
+// TogglePopover shows a hidden popover and hides a showing one, as
+// togglePopover() does, and reports whether it is showing afterwards (a
+// beforetoggle listener may have canceled the opening).
+func (p *Page) TogglePopover(id NodeID) (bool, error) {
+	if _, err := p.elementWithAttr(id, "popover", "the element has no popover attribute"); err != nil {
+		return false, err
+	}
+	if i := p.topIndex(id); i >= 0 {
+		return false, p.HidePopover(id)
+	}
+	if err := p.ShowPopover(id); err != nil {
+		return false, err
+	}
+	return p.topIndex(id) >= 0, nil
+}
+
 // hideOne hides one showing popover.
 func (p *Page) hideOne(id NodeID) {
 	i := p.topIndex(id)
@@ -112,12 +169,13 @@ func (p *Page) hideOne(id NodeID) {
 	p.restyleInteraction()
 	p.Layout()
 	if f := p.in().focus; f != NoNode && isAncestorOrSelf(p.tree, id, f) {
-		p.Blur()
 		if restore != NoNode && p.tree.valid(restore) && p.Focusable(restore) {
 			p.Focus(restore, FocusOptions{})
+		} else {
+			p.Blur()
 		}
 	}
-	p.toggleEvent(id, EventToggle, false, "open", "closed")
+	p.queueToggle(id, "open", "closed")
 }
 
 // hidePopoversAbove hides the showing popovers shown after until, latest

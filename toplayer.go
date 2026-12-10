@@ -2,6 +2,7 @@ package onerender
 
 import (
 	"fmt"
+	"slices"
 
 	"recursiveai.org/go/onehtml"
 )
@@ -40,6 +41,7 @@ type layerState struct {
 	targetFrag string
 	resizing   resizeDrag
 	sizes      map[NodeID]resizeSize
+	autofilled map[NodeID]bool
 }
 
 func (p *Page) lay() *layerState {
@@ -136,6 +138,19 @@ func (p *Page) topContext(ctx *onehtml.StyleContext) {
 	if p.layer != nil {
 		ctx.TargetFragment = p.layer.targetFrag
 	}
+	if p.layer != nil {
+		// map order must not decide the context: ids go in creation order
+		ids := make([]NodeID, 0, len(p.layer.autofilled))
+		for id := range p.layer.autofilled {
+			ids = append(ids, id)
+		}
+		slices.Sort(ids)
+		for _, id := range ids {
+			if n := p.DOMNode(id); n.Valid() {
+				ctx.Autofill = append(ctx.Autofill, n)
+			}
+		}
+	}
 	for _, e := range p.top {
 		n := p.DOMNode(e.id)
 		if !n.Valid() {
@@ -163,4 +178,41 @@ func (p *Page) topModal() NodeID {
 // removeTop takes the entry at index i out of the top layer.
 func (p *Page) removeTop(i int) {
 	p.top = append(p.top[:i], p.top[i+1:]...)
+	p.in().hoverStale = true
+}
+
+// SetAutofilled marks an input, textarea or select as filled in by the
+// browser, which makes it match :autofill and :-webkit-autofill (HTML
+// Standard, "Pseudo-classes") and take the user agent's autofill look. The
+// host calls it after it fills a control. The mark goes away when the user
+// edits the control, as browsers do; SetAutofilled(id, false) removes it
+// too. Other elements are ignored.
+func (p *Page) SetAutofilled(id NodeID, on bool) {
+	if !p.tree.valid(id) {
+		return
+	}
+	switch p.tree.Tag(id) {
+	case "input", "textarea", "select":
+	default:
+		return
+	}
+	l := p.lay()
+	if l.autofilled[id] == on {
+		return
+	}
+	if on {
+		if l.autofilled == nil {
+			l.autofilled = map[NodeID]bool{}
+		}
+		l.autofilled[id] = true
+	} else {
+		delete(l.autofilled, id)
+	}
+	p.restyleInteraction()
+}
+
+// Autofilled reports whether the control is marked as filled in by the
+// browser (see [Page.SetAutofilled]).
+func (p *Page) Autofilled(id NodeID) bool {
+	return p.layer != nil && p.layer.autofilled[id]
 }
