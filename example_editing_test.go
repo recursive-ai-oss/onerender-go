@@ -38,6 +38,7 @@ func ExamplePage_editingHost() {
 	// beforeinput insertText "H"
 	// beforeinput insertText "i"
 	// beforeinput insertParagraph ""
+	// beforeinput formatBold ""
 	// beforeinput insertText "bold"
 	// <p>Hi</p><p><b>bold</b>Hello world</p>
 	// beforeinput historyUndo ""

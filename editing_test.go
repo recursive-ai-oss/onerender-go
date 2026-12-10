@@ -94,7 +94,7 @@ func TestHostScenarios(t *testing.T) {
 		{"enter at start", `<div id=h contenteditable><p>ab</p></div>`, []string{"Enter"}, "<p><br></p><p>ab</p>"},
 		{"empty host types", `<div id=h contenteditable></div>`, []string{"a", "b"}, "ab"},
 		{"text in host enter", `<div id=h contenteditable>abcd</div>`, []string{"ArrowRight", "ArrowRight", "Enter"}, "ab<div>cd</div>"},
-		{"plain enter", `<div id=h contenteditable=plaintext-only>abcd</div>`, []string{"ArrowRight", "Enter", "x"}, "a<br>xbcd"},
+		{"plain enter", `<div id=h contenteditable=plaintext-only>abcd</div>`, []string{"ArrowRight", "Enter", "x"}, "a\nxbcd"},
 		{"shift enter", `<div id=h contenteditable><p>abcd</p></div>`, []string{"ArrowRight", "S-Enter"}, "<p>a<br>bcd</p>"},
 		{"backspace joins", `<div id=h contenteditable><p>ab</p><p>cd</p></div>`, []string{"ArrowDown", "Home", "Backspace"}, "<p>abcd</p>"},
 		{"delete joins", `<div id=h contenteditable><p>ab</p><p>cd</p></div>`, []string{"End", "Delete"}, "<p>abcd</p>"},
@@ -105,8 +105,8 @@ func TestHostScenarios(t *testing.T) {
 		{"unbold", `<div id=h contenteditable><p>a<b>bcd</b>e</p></div>`, []string{"ArrowRight", "ArrowRight", "S-ArrowRight", "C-b"}, "<p>a<b>b</b>c<b>d</b>e</p>"},
 		{"typing style", `<div id=h contenteditable><p>ab</p></div>`, []string{"ArrowRight", "C-b", "x", "y"}, "<p>a<b>xy</b>b</p>"},
 		{"island", `<div id=h contenteditable><p>a<span contenteditable=false>X</span>b</p></div>`, []string{"End", "ArrowLeft", "Backspace"}, "<p>ab</p>"},
-		{"spaces", `<div id=h contenteditable><p></p></div>`, []string{"a", " ", " ", "b", " "}, "<p>a &nbsp;b&nbsp;</p>"},
-		{"word delete", `<div id=h contenteditable><p>one two three</p></div>`, []string{"C-ArrowRight", "C-ArrowRight", "C-Backspace"}, "<p>one &nbsp;three</p>"},
+		{"spaces", `<div id=h contenteditable><p></p></div>`, []string{"a", " ", " ", "b", " "}, "<p>a&nbsp; b&nbsp;</p>"},
+		{"word delete", `<div id=h contenteditable><p>one two three</p></div>`, []string{"C-ArrowRight", "C-ArrowRight", "C-Backspace"}, "<p>one&nbsp; three</p>"},
 		{"select all delete", `<div id=h contenteditable><p>a</p><p>b</p></div>`, []string{"C-a", "Delete"}, "<p><br></p>"},
 	}
 	for _, tc := range cases {

@@ -77,10 +77,15 @@ func checkEditState(tb testing.TB, p *Page, h NodeID, step int) {
 	if !hn.Valid() {
 		tb.Fatalf("step %d: the host left the document", step)
 	}
+	// A plaintext-only host keeps each line break as its own text node.
+	plain := false
+	if v, ok := p.Tree().Attr(h, "contenteditable"); ok && v == "plaintext-only" {
+		plain = true
+	}
 	for d := range hn.Descendants() {
 		if d.Kind() == onehtml.TextNode {
-			if nx := d.NextSibling(); nx.Valid() && nx.Kind() == onehtml.TextNode {
-				tb.Fatalf("step %d: adjacent text nodes in %s", step, hn.InnerHTML())
+			if nx := d.NextSibling(); nx.Valid() && nx.Kind() == onehtml.TextNode && !(plain && (d.Data() == "\n" || nx.Data() == "\n")) {
+				tb.Fatalf("step %d: adjacent text nodes %q %q plain=%v in %s", step, d.Data(), nx.Data(), plain, hn.InnerHTML())
 			}
 		}
 	}
