@@ -405,6 +405,12 @@ func (p *Page) CursorAt(x, y float64) (Cursor, bool) {
 	if id == NoNode {
 		return Cursor{}, false
 	}
+	if h := p.resizeTarget(x, y); h != NoNode {
+		if _, left, _ := p.handleRect(h); left {
+			return Cursor{Kind: "sw-resize"}, true
+		}
+		return Cursor{Kind: "se-resize"}, true
+	}
 	v, _ := p.computedValue(id, "", "cursor")
 	return parseCursor(v), true
 }

@@ -734,17 +734,6 @@ func (p *Page) appearanceNone(id NodeID) bool {
 	return cs != nil && cs.Get("appearance") == "none"
 }
 
-// resizeNone reports whether the element's resize is none, which takes the
-// drag handle off a textarea (CSS UI 4 section 6.1).
-func (p *Page) resizeNone(id NodeID) bool {
-	n := p.DOMNode(id)
-	if !n.Valid() || p.styles == nil {
-		return false
-	}
-	cs := p.styles.ComputedStyle(n)
-	return cs != nil && cs.Get("resize") == "none"
-}
-
 // ctlShrinks reports whether a control's automatic width is its content
 // width even in block flow (a button, text field or select is not stretched
 // by its container; observed in browsers).

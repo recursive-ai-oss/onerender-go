@@ -78,6 +78,11 @@ type ctl struct {
 	// changed the control (see noteValueState).
 	vs valueState
 
+	// userInter is set once the user has finished changing the control (a
+	// change event) or tried to submit its form: from then :user-valid and
+	// :user-invalid apply (HTML Standard section 4.10.20).
+	userInter bool
+
 	kidText NodeID // the synthetic text node
 	kidPH   NodeID // the synthetic placeholder element
 	kidPHT  NodeID // its text node

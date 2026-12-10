@@ -256,6 +256,9 @@ func (p *Page) pointer(in PointerInput) {
 	if p.pointerFrames(in) {
 		return
 	}
+	if p.resizePointer(in) {
+		return
+	}
 	st := p.in()
 	st.lastKey = false
 	touch := in.PointerType != PointerMouse
@@ -386,6 +389,9 @@ func (p *Page) pointerDown(in PointerInput, e ptrEvent, touch bool) {
 		st.open = NoNode
 	}
 	t := p.hitElement(in.X, in.Y)
+	if in.Button == 0 {
+		p.popoverPress(t)
+	}
 	count := in.ClickCount
 	if count == 0 {
 		if st.clicks > 0 && in.Button == st.downBtn && st.now-st.downT <= st.dblInterval && math.Abs(in.X-st.downX) <= st.dblDist && math.Abs(in.Y-st.downY) <= st.dblDist {
@@ -522,6 +528,9 @@ func (p *Page) pointerUp(in PointerInput, e ptrEvent, touch bool) {
 	e.pressure = 0
 	down := st.downTarget
 	st.downTarget = NoNode
+	if in.Button == 0 {
+		p.popoverRelease(t)
+	}
 	if touch {
 		p.touchUp(in, e, t, down)
 		return

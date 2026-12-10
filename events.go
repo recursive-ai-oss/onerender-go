@@ -113,6 +113,12 @@ type Event struct {
 	DataTransfer *DataTransfer
 	// Submitter is the submit button of a submit event.
 	Submitter NodeID
+	// OldState and NewState are the states a toggle or beforetoggle event
+	// moves a popover between: "closed" and "open".
+	OldState, NewState string
+	// FormData is the entry list of a formdata event. A listener adds entries
+	// with Append; what it holds when the event ends is what the host receives.
+	FormData *FormData
 	// Transition and animation events: the elapsed time in seconds, the
 	// property of a transition, the name of an animation and the
 	// pseudo-element the event is for ("" for the element itself).

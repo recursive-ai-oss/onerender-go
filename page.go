@@ -253,6 +253,7 @@ type Page struct {
 	media       *mediaState     // video and audio elements; nil until the page has any
 	vt          *ViewTransition // the running view transition
 	top         []topEntry      // popovers and modal dialogs in the top layer
+	layer       *layerState     // dialog, popover, submission and find state; nil until used
 	vtBypass    bool            // paint the page itself, not the transition
 	layouts     int             // how many times Layout did work
 	docW        float64

@@ -191,6 +191,8 @@ type painter struct {
 	svDone    bool
 	spell     map[NodeID][][2]int // the marked ranges of text nodes, resolved once per paint
 	spellDone bool
+	findDone  bool
+	find      *findPaint
 	spellMemo map[segKey][]int32
 	ell       map[*Fragment]map[*Fragment]ellCut
 	// clampEll maps the last line a line-clamped container shows to the
@@ -1442,7 +1444,7 @@ func (q *painter) buildContext(f *Fragment, ox, oy float64, sc *scopeNode, dst *
 	}
 	// the context root's scrollbars and outline come after its content
 	if f.Box != nil {
-		if f.scr != nil && f.scr.bars != (barSet{}) {
+		if f.scr != nil && (f.scr.bars != (barSet{}) || q.p.drawsResizeHandle(f)) {
 			stack = append(stack, paintStackFrame{f: f, x: ox, y: oy, sc: sc, post: 1})
 		}
 	}
@@ -1554,7 +1556,7 @@ func (q *painter) buildContext(f *Fragment, ox, oy float64, sc *scopeNode, dst *
 		if clipsContent(c) || c.clampSet {
 			cc = q.clipScope(tg, c, cx, cy)
 		}
-		if c.scr != nil && c.scr.bars != (barSet{}) {
+		if c.scr != nil && (c.scr.bars != (barSet{}) || q.p.drawsResizeHandle(c)) {
 			stack = append(stack, paintStackFrame{f: c, x: fr.x, y: fr.y, sc: tg, post: 1})
 		}
 		if st.Paint.Outline.Style != BorderNone && st.Paint.Outline.Width > 0 && c.Kind != FragColumn {

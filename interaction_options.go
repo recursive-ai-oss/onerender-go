@@ -100,6 +100,7 @@ func (p *Page) queueScroll(id NodeID) {
 // viewport, bubbling). A host calls it once per frame.
 func (p *Page) Frame() {
 	p.Layout()
+	p.focusFixup()
 	p.refreshHover()
 	for len(p.scrollQueue) > 0 {
 		q := p.scrollQueue

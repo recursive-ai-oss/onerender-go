@@ -42,6 +42,7 @@ func (q *painter) paintTextLine(op *paintOp) {
 	}
 	l.SetNode(node)
 	selSpans := q.paintSelection(op, node)
+	selSpans = append(selSpans, q.paintFind(op, node)...)
 	q.paintSpelling(op, node, base, met)
 	decos := q.decorationsOf(f.Box)
 	for _, d := range decos {

@@ -150,6 +150,9 @@ func (p *Page) hitScan(x, y float64, first bool) (*hitWalk, []NodeID) {
 			continue
 		}
 		if w.hits(it, x, y) {
+			if p.Inert(it.node) {
+				continue
+			}
 			seen[it.node] = true
 			out = append(out, it.node)
 			if first {

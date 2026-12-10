@@ -969,6 +969,11 @@ func parseSVGPath(d string, ox, oy float64, pb *PathBuilder) bool {
 // paintScrollbars paints classic scrollbars: a track and a thumb for each bar
 // the box shows (CSS Scrollbars 1).
 func (q *painter) paintScrollbars(op *paintOp) {
+	q.paintBars(op)
+	q.paintResizeHandle(op)
+}
+
+func (q *painter) paintBars(op *paintOp) {
 	f := op.f
 	sd := f.scr
 	if sd == nil || sd.bars == (barSet{}) {

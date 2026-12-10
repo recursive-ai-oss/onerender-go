@@ -43,6 +43,9 @@ func (h sigHash) s(v string) sigHash {
 // ordered in memory.
 func (p *Page) controlSig() uint64 {
 	h := sigOffset.u(p.spellGen)
+	if l := p.layer; l != nil {
+		h = h.u(l.findGen)
+	}
 	if ms := p.media; ms != nil {
 		// video frames and the state of the media controls
 		h = h.u(ms.uiGen).u(ms.frameGn)
