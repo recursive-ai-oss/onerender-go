@@ -265,7 +265,9 @@ func TestMonthAndWeekFields(t *testing.T) {
 	p := newTestPage(t, `<body><input id=m type=month><input id=w type=week></body>`, 500, 300)
 	m, w := byID(t, p, "m"), byID(t, p, "w")
 	p.Focus(m, FocusOptions{FromKeyboard: true})
-	typeKeys(p, "mar2026")
+	typeKeys(p, "mar")
+	key(p, "ArrowRight") // the month field of a month input does not move on by itself
+	typeKeys(p, "2026")
 	if v := valueOf(t, p, "m"); v != "2026-03" {
 		t.Errorf("March 2026 is %q", v)
 	}
