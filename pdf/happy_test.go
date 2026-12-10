@@ -5,6 +5,7 @@ import (
 	"encoding/binary"
 	"errors"
 	"os"
+	"runtime"
 	"strings"
 	"testing"
 	"time"
@@ -252,23 +253,42 @@ func TestPresetsAndPageSize(t *testing.T) {
 	}
 }
 
-// Hostile shapes that could plausibly go quadratic must stay fast: very deep
-// nesting, many link and bookmark targets, and many filtered or clipped boxes.
+// Hostile shapes that could plausibly go quadratic must scale linearly: very
+// deep nesting, many link and bookmark targets, and many filtered or clipped
+// boxes. Doubling the input may at most triple the allocations (linear work
+// gives two, quadratic work four), and the file stays small. Counting
+// allocations gives the same answer on every machine, which a clock does not.
 func TestHostileShapesStayBounded(t *testing.T) {
 	if testing.Short() {
-		t.Skip("timing-sensitive")
+		t.Skip("renders large documents")
 	}
-	deep := strings.Repeat("<div>", 3000) + "x" + strings.Repeat("</div>", 3000)
-	links := strings.Repeat(`<h2 id=a>t</h2><a href="#a">l</a>`, 3000)
-	fx := strings.Repeat(`<div style="opacity:.5;filter:blur(1px);border-radius:4px;overflow:hidden;box-shadow:1px 1px 2px red">x</div>`, 600)
-	for name, doc := range map[string]string{"deep": deep, "links": links, "effects": fx} {
-		t0 := time.Now()
-		render.PDFBytes(doc, "", render.Options{}, render.PDFOptions{File: pdf.Options{Page: pdf.PageSetup{Width: 300, Height: 200}, MaxPages: 50}, Outline: true})
-		if d := time.Since(t0); d > 5*time.Second {
-			t.Errorf("%s took %v", name, d)
-		} else {
-			t.Logf("%s %v", name, d)
+	shapes := map[string]func(n int) string{
+		"deep":  func(n int) string { return strings.Repeat("<div>", n) + "x" + strings.Repeat("</div>", n) },
+		"links": func(n int) string { return strings.Repeat(`<h2 id=a>t</h2><a href="#a">l</a>`, n) },
+		"effects": func(n int) string {
+			return strings.Repeat(`<div style="opacity:.5;filter:blur(1px);border-radius:4px;overflow:hidden;box-shadow:1px 1px 2px red">x</div>`, n)
+		},
+	}
+	base := map[string]int{"deep": 1500, "links": 1500, "effects": 150}
+	mallocs := func(doc string) (uint64, int) {
+		var before, after runtime.MemStats
+		runtime.GC()
+		runtime.ReadMemStats(&before)
+		out, _, _ := render.PDFBytes(doc, "", render.Options{}, render.PDFOptions{File: pdf.Options{Page: pdf.PageSetup{Width: 300, Height: 200}, MaxPages: 50}, Outline: true})
+		runtime.ReadMemStats(&after)
+		return after.Mallocs - before.Mallocs, len(out)
+	}
+	for _, name := range []string{"deep", "links", "effects"} {
+		n := base[name]
+		m1, size1 := mallocs(shapes[name](n))
+		m2, size2 := mallocs(shapes[name](2 * n))
+		if m1 == 0 || m2 > 3*m1 {
+			t.Errorf("%s: %d allocations for n=%d, %d for n=%d: more than linear", name, m1, n, m2, 2*n)
 		}
+		if size1 > 8<<20 || size2 > 8<<20 {
+			t.Errorf("%s: file of %d and %d bytes", name, size1, size2)
+		}
+		t.Logf("%s: %d -> %d allocations, %d -> %d bytes", name, m1, m2, size1, size2)
 	}
 }
 
