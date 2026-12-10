@@ -862,6 +862,8 @@ func (p *Page) pickerKey(id NodeID, c *ctl, k KeyInput) bool {
 		default:
 			return false
 		}
+		// The months run from January of year 1 to December of the last year.
+		ps.cur = min(max(ps.cur, int64(1-1970)*12), int64(dtMaxYear-1970)*12+11)
 		ps.view = 1970 + floorDiv(ps.cur, 12)
 		p.pickerLive(id, c)
 	case dtTime:

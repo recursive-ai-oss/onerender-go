@@ -512,6 +512,10 @@ func (s *dtState) stepField(d int) {
 	s.buf = ""
 	lo, hi := s.bounds(f)
 	v := s.v[f]
+	if rl, _ := s.rawBounds(f); v < rl {
+		// A zero typed into a field that has no zero is no value yet.
+		v = -1
+	}
 	switch {
 	case v < 0 && f == fYear:
 		v = s.today[0]
