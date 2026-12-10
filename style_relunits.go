@@ -13,7 +13,7 @@ import "recursiveai.org/go/onehtml"
 // costs one scan of each value.
 func fixRelativeUnits(st *Style, cs *onehtml.ComputedStyle, u unitCtx, parent *Style) {
 	get := func(name string) string {
-		v := cs.Get(name)
+		v := cs.GetExact(name)
 		if hasScaledUnit(v) {
 			uu := u
 			// A transform taken with inherit is the parent's computed value:
@@ -31,59 +31,59 @@ func fixRelativeUnits(st *Style, cs *onehtml.ComputedStyle, u unitCtx, parent *S
 	// CSS Backgrounds 3 section 5.1: each corner takes one or two
 	// <length-percentage> values.
 	for i, c := range cornerProps {
-		if v := cs.Get(c); hasScaledUnit(v) {
+		if v := cs.GetExact(c); hasScaledUnit(v) {
 			st.BorderRadius[i] = parseRadius(pxify(v, u, false))
 		}
 	}
 	ps := &st.Paint
 	cur := st.Color
-	if v := cs.Get("box-shadow"); hasScaledUnit(v) {
+	if v := cs.GetExact("box-shadow"); hasScaledUnit(v) {
 		ps.BoxShadow = parseShadows(get("box-shadow"), cur, false)
 	}
-	if v := cs.Get("text-shadow"); hasScaledUnit(v) {
+	if v := cs.GetExact("text-shadow"); hasScaledUnit(v) {
 		ps.TextShadow = parseShadows(get("text-shadow"), cur, true)
 	}
 	if ps.Outline.Style != BorderNone {
 		// CSS UI 4 section 3: outline-width and outline-offset.
-		if v := cs.Get("outline-width"); hasScaledUnit(v) {
+		if v := cs.GetExact("outline-width"); hasScaledUnit(v) {
 			ps.Outline.Width = pxOr(get("outline-width"), 3)
 		}
-		if v := cs.Get("outline-offset"); hasScaledUnit(v) {
+		if v := cs.GetExact("outline-offset"); hasScaledUnit(v) {
 			ps.Outline.Offset = pxOr(get("outline-offset"), 0)
 		}
 	}
-	if v := cs.Get("contain-intrinsic-width"); hasScaledUnit(v) {
+	if v := cs.GetExact("contain-intrinsic-width"); hasScaledUnit(v) {
 		st.ContainIntrinsicW = containIntrinsicPx(get("contain-intrinsic-width"))
 	}
-	if v := cs.Get("contain-intrinsic-height"); hasScaledUnit(v) {
+	if v := cs.GetExact("contain-intrinsic-height"); hasScaledUnit(v) {
 		st.ContainIntrinsicH = containIntrinsicPx(get("contain-intrinsic-height"))
 	}
-	if v := cs.Get("perspective"); hasScaledUnit(v) {
+	if v := cs.GetExact("perspective"); hasScaledUnit(v) {
 		ps.Perspective = 0
 		if l, ok := ParseLength(get("perspective")); ok && l.Kind == LengthPx && l.Px >= 0 {
 			ps.Perspective = max(l.Px, 1)
 		}
 	}
-	if v := cs.Get("perspective-origin"); hasScaledUnit(v) {
+	if v := cs.GetExact("perspective-origin"); hasScaledUnit(v) {
 		var buf [4]string
 		ps.PerspectiveOrigin[0], ps.PerspectiveOrigin[1] = parseOriginPair(appendSpaces(buf[:0], get("perspective-origin")), PercentLength(50), PercentLength(50))
 	}
 	// CSS Transforms 1 section 2: lengths in transform and translate may use
 	// any unit, the viewport's included.
-	if hasScaledUnit(cs.Get("transform")) || hasScaledUnit(cs.Get("translate")) {
+	if hasScaledUnit(cs.GetExact("transform")) || hasScaledUnit(cs.GetExact("translate")) {
 		mo := ""
 		if indexOf(st.Transform, motionToken) >= 0 {
 			mo = motionToken
 		}
-		st.Transform = composeTransform(get("translate"), cs.Get("rotate"), cs.Get("scale"), mo, get("transform"))
+		st.Transform = composeTransform(get("translate"), cs.GetExact("rotate"), cs.GetExact("scale"), mo, get("transform"))
 	}
-	if v := cs.Get("transform-origin"); hasScaledUnit(v) {
+	if v := cs.GetExact("transform-origin"); hasScaledUnit(v) {
 		var buf [4]string
 		of := appendSpaces(buf[:0], get("transform-origin"))
 		st.TransformOrigin[0], st.TransformOrigin[1] = parseOriginPair(of, st.TransformOrigin[0], st.TransformOrigin[1])
 		st.TransformOriginZ = originZ(of)
 	}
-	if v := cs.Get("border-spacing"); hasScaledUnit(v) {
+	if v := cs.GetExact("border-spacing"); hasScaledUnit(v) {
 		var buf [4]string
 		switch f := appendSpaces(buf[:0], get("border-spacing")); len(f) {
 		case 1:
@@ -94,7 +94,7 @@ func fixRelativeUnits(st *Style, cs *onehtml.ComputedStyle, u unitCtx, parent *S
 		}
 	}
 	if m := st.motion; m != nil {
-		if v := cs.Get("offset-distance"); hasScaledUnit(v) {
+		if v := cs.GetExact("offset-distance"); hasScaledUnit(v) {
 			// The spec is shared with the style class it came from.
 			c := *m
 			if d, ok := ParseLength(trimSpace(get("offset-distance"))); ok {
@@ -105,7 +105,7 @@ func fixRelativeUnits(st *Style, cs *onehtml.ComputedStyle, u unitCtx, parent *S
 	}
 	// CSS Shapes 1 section 3 and CSS Masking 1 section 5.1: basic shapes.
 	if st.ClipPath != "" && !hasPrefix(st.ClipPath, "clip ") {
-		if v := cs.Get("clip-path"); hasScaledUnit(v) {
+		if v := cs.GetExact("clip-path"); hasScaledUnit(v) {
 			ps.Clip = parseClipPath(get("clip-path"))
 		}
 	}
@@ -113,10 +113,10 @@ func fixRelativeUnits(st *Style, cs *onehtml.ComputedStyle, u unitCtx, parent *S
 	// lengths as well as numbers.
 	if ps.BorderImage != nil {
 		for _, n := range [...]string{"border-image", "border-image-width", "border-image-outset"} {
-			if hasScaledUnit(cs.Get(n)) {
+			if hasScaledUnit(cs.GetExact(n)) {
 				ps.BorderImage = parseBorderImage(func(name string) string {
 					if name == "border-image-source" {
-						return cs.Get(name)
+						return cs.GetExact(name)
 					}
 					return get(name)
 				}, cur)
@@ -126,7 +126,7 @@ func fixRelativeUnits(st *Style, cs *onehtml.ComputedStyle, u unitCtx, parent *S
 	}
 	if len(ps.Masks) > 0 {
 		for _, n := range [...]string{"mask", "mask-position", "mask-size"} {
-			if hasScaledUnit(cs.Get(n)) {
+			if hasScaledUnit(cs.GetExact(n)) {
 				ps.Masks = nil
 				parseMasks(ps, get, cur)
 				break
