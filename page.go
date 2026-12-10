@@ -238,6 +238,7 @@ type Page struct {
 	baseURL     string
 	anim        *animEngine     // transitions and animations; nil until the page has any
 	vt          *ViewTransition // the running view transition
+	top         []topEntry      // popovers and modal dialogs in the top layer
 	vtBypass    bool            // paint the page itself, not the transition
 	layouts     int             // how many times Layout did work
 	docW        float64
@@ -311,6 +312,7 @@ func (p *Page) styleContext() onehtml.StyleContext {
 		ctx.DevicePixelRatio = printResolution
 	}
 	p.styleInteraction(&ctx)
+	p.topContext(&ctx)
 	if vt := p.vt; vt != nil && vt.state == ViewTransitionRunning {
 		ctx.ViewTransition, ctx.ViewTransitionTypes = true, vt.types
 	}

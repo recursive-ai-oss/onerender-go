@@ -326,8 +326,8 @@ var vtAuthoredProps = []string{
 // the transition's own default animation runs.
 const vtUAName = "-ua-view-transition"
 
-// vtUASheet is what the user-agent style sheet says of the view transition
-// pseudo-elements that the page's own rules can override (CSS View
+// vtUASheet is what the user-agent style sheet says of the top layer's
+// overlay and of the view transition pseudo-elements that the page's own rules can override (CSS View
 // Transitions 1 section 3.6.1). The default animations themselves are made by
 // the transition.
 const vtUASheet = `::view-transition-group(*) {
@@ -335,7 +335,8 @@ const vtUASheet = `::view-transition-group(*) {
 ::view-transition-image-pair(*), ::view-transition-old(*), ::view-transition-new(*) {
   animation-name: ` + vtUAName + `; animation-duration: inherit; animation-fill-mode: inherit;
   animation-delay: inherit; animation-timing-function: inherit;
-  animation-iteration-count: inherit; animation-direction: inherit }`
+  animation-iteration-count: inherit; animation-direction: inherit }
+:popover-open, :modal { overlay: auto }`
 
 // authored reads the declarations the page's style sheets give the name's
 // pseudo-element of kind k. It is nil when the sheets leave the user-agent
