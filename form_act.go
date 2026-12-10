@@ -629,21 +629,27 @@ func (p *Page) keepCaretVisible(id NodeID, c *ctl) {
 	}
 	cx := r.X + f.padL
 	cw := f.contW
-	if c.kind == ckTextarea {
-		// The caret position is in the scrolled frame; the box does not move.
+	if c.kind == ckTextarea && f.scr != nil {
+		// The caret rectangle moves the least that brings it inside the
+		// scrollport (the padding box), flush with the edge it was past.
+		sd := f.scr
 		ox, oy := p.ScrollOffset(id)
-		ch := f.contH
-		cy := r.Y + f.padT
 		ny, nx := oy, ox
-		if rel := q.y - cy; rel < 0 {
-			ny = oy + rel
-		} else if rel+q.h > ch {
-			ny = oy + rel + q.h - ch
+		// A caret is as high as the font (rounded ascent plus descent), not
+		// as the line it sits in, which may be a pixel more.
+		qh := q.h
+		if _, m, _ := p.lineBox(p.tree.nodes[id].style); m.ascent > 0 {
+			qh = math.Min(qh, math.Round(m.ascent)+math.Round(m.descent))
 		}
-		if rel := q.x - cx; rel < 0 {
+		if rel := q.y - (r.Y + sd.cy); rel < 0 {
+			ny = oy + rel
+		} else if rel+qh > sd.ch {
+			ny = oy + rel + qh - sd.ch
+		}
+		if rel := q.x - (r.X + sd.cx); rel < 0 {
 			nx = ox + rel
-		} else if rel > cw {
-			nx = ox + math.Floor(rel-cw)
+		} else if rel+1 > sd.cw {
+			nx = ox + math.Floor(rel+1-sd.cw)
 		}
 		p.scrollToRaw(id, nx, ny)
 		return

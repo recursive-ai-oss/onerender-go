@@ -86,8 +86,9 @@ func (p *Page) syncRangeParts(id NodeID, c *ctl) {
 		cst.MinHeight = PxLength(0)
 	} else {
 		cst.MinWidth = PxLength(0)
-		if len(p.datalistOptionsOf(id)) > 0 {
-			// room for the tick marks of a slider with suggestions
+		if p.datalistOf(id) != NoNode {
+			// room for the tick marks of a slider with a datalist, even an
+			// empty one (observed in browsers)
 			cst.MinHeight = PxLength(float64(22 * parent.effZoom()))
 		}
 	}

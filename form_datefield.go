@@ -725,7 +725,7 @@ func (p *Page) refreshDateControl(id NodeID, c *ctl, line float64, st *Style) {
 		// narrower than the sum of the two parts
 		w = math.Floor(w - 0.3)
 	default:
-		w = math.Ceil(w)
+		w = math.Ceil(w - 0.05)
 	}
 	s.editH = line + float64(2*zm) // the editing area is two pixels taller than a line
 	// The sizes of the face are those of an unzoomed control, zoomed with it.
@@ -739,21 +739,17 @@ func (p *Page) refreshDateControl(id NodeID, c *ctl, line float64, st *Style) {
 // dtFieldPad is the room a field adds to its text, one pixel on each side.
 const dtFieldPad = 2
 
-// dtTimeIndicator is the size of a time input's picker button.
-const dtTimeIndicator = 22.7969
-
 // dtGapAndIndicator is the space between the editing area and the picker
-// button, and the button's size: the editing area's height rounded to a
-// multiple of four. A time input leaves eight pixels and has a larger
+// button, and the button's size: the font size plus four pixels (observed in
+// browsers at 13.33, 16 and 20 px). A time input leaves eight pixels and has a larger
 // clock button.
 func dtGapAndIndicator(k dtKind, editH, fs float64) (gap, ind float64) {
 	if k == dtTime {
-		if fs <= 16 {
-			return 8, dtTimeIndicator
-		}
-		return 8, 27
+		// the clock button: 1.05 times the font size and six pixels
+		// (observed in browsers from 10 to 32 px)
+		return 8, 1.05*fs + 6
 	}
-	return 0, 4 * math.Round(editH/4)
+	return 0, fs + 4
 }
 
 // dtIndicatorW is the room at the end of a date or time control for its

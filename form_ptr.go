@@ -371,7 +371,11 @@ func (p *Page) pressText(id NodeID, c *ctl, in PointerInput, count int) {
 	}
 	st.caretT = st.now
 	st.drag = id
-	p.keepCaretVisible(id, c)
+	if c.kind != ckTextarea {
+		// A press in a textarea puts the caret where it is shown; only
+		// dragging past the edge scrolls.
+		p.keepCaretVisible(id, c)
+	}
 }
 
 func (p *Page) dragSelect(in PointerInput) {

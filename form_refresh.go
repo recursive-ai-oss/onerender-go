@@ -458,7 +458,7 @@ func (p *Page) refreshControl(id NodeID, c *ctl) {
 		avg = roundAvg(avg)
 		c.autoW = math.Round(float64(cols) * avg)
 		if st.OverflowY == OverflowAuto || st.OverflowY == OverflowScroll {
-			c.autoW += float64(15 * zm) // room for a scrollbar, hidden or not (observed in browsers)
+			c.autoW += 15.0 // room for a scrollbar, hidden or not; it is not zoomed (observed in browsers)
 		}
 		c.autoH = float64(rows) * line
 	case ckColor:

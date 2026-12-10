@@ -22,7 +22,7 @@ input {
   padding-block: 1px; padding-inline: 2px; cursor: text; white-space: pre; display: inline-block;
 }
 input[type=date], input[type=time], input[type=datetime-local], input[type=month], input[type=week] {
-  padding-block: 0; padding-inline: 1px 0; cursor: default;
+  padding-block: 0; padding-inline: 1px 0; cursor: default; font-family: monospace;
 }
 input[type=search] { box-sizing: border-box; }
 input[type=password] { }

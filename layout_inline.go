@@ -843,7 +843,7 @@ func (c *layoutCtx) layoutAtomic(b *Box, it *item, in inlineIn) {
 		base = f.H // a toggle or slider sits on the bottom border edge (observed in browsers)
 	}
 	cc2 := c.p.control(b.Node)
-	isCtl := cc2 != nil && (cc2.kind == ckText || cc2.kind == ckSelectMenu || cc2.kind == ckInputButton || cc2.kind == ckSelectList)
+	isCtl := cc2 != nil && (cc2.kind == ckText || cc2.kind == ckSelectMenu || cc2.kind == ckInputButton || cc2.kind == ckSelectList || cc2.kind == ckFile)
 	// A box with layout containment has no baseline of its own (CSS Containment
 	// 2 section 3.2): it sits on its bottom margin edge.
 	if f.hasBase && st.Contain&ContainLayout == 0 && (st.OverflowX == OverflowVisible && st.OverflowY == OverflowVisible || st.IsFlexContainer() || st.IsGridContainer() || isCtl) && b.Kind != BoxReplaced {
@@ -872,6 +872,12 @@ func (c *layoutCtx) layoutAtomic(b *Box, it *item, in inlineIn) {
 		// (CSS Flexible Box Layout 1 section 8.5, observed in browsers). A drop
 		// down list laid out with containment sits like a button then.
 		base = f.H - e.bb - e.pb
+		synth = false
+	}
+	if cc2 != nil && cc2.kind == ckColor && synth {
+		// A colour input sits on the bottom of its swatch, four pixels above
+		// the content box's bottom (observed in browsers).
+		base = f.H - e.bb - e.pb - 4*float64(st.effZoom())
 		synth = false
 	}
 	if cc2 != nil && cc2.kind == ckSelectList && st.Contain&ContainLayout == 0 {
