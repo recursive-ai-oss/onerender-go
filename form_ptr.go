@@ -44,7 +44,7 @@ func (p *Page) FocusVisible(id NodeID) bool {
 		// an editing host takes keyboard input too
 		return p.EditingHost(id) == id
 	}
-	return c.isTextEditable() || c.kind == ckSelectList
+	return c.isTextEditable() || c.dt != nil || c.kind == ckSelectList
 }
 
 // Activate does what element.click() does: it dispatches a click with no
@@ -153,6 +153,14 @@ func (p *Page) clickDefault(target NodeID, fromPointer bool) {
 		switch c.kind {
 		case ckButton, ckInputButton:
 			p.buttonActivation(ctl, c)
+			return
+		case ckFile:
+			p.chooseFiles(ctl, c)
+			return
+		case ckColor:
+			if !fromPointer && p.in().open != ctl {
+				p.openPopup(ctl, c)
+			}
 			return
 		}
 	}
@@ -280,7 +288,7 @@ func (p *Page) resetForm(form NodeID) {
 		if p.tree.nodes[n].removed || c == nil || p.formOwner(n) != form {
 			continue
 		}
-		fresh := &ctl{kind: c.kind, typ: c.typ, selIndex: -1, kidText: c.kidText, kidPH: c.kidPH, kidPHT: c.kidPHT}
+		fresh := &ctl{kind: c.kind, typ: c.typ, selIndex: -1, kidText: c.kidText, kidPH: c.kidPH, kidPHT: c.kidPHT, parts: c.parts}
 		p.forms.ctls[n] = fresh
 		p.initControl(n, fresh)
 	}
@@ -548,6 +556,10 @@ func (p *Page) popupAt(x, y float64) (int, bool) {
 	if in.open == NoNode {
 		return 0, false
 	}
+	if c := p.control(in.open); c != nil && c.kind != ckSelectMenu {
+		_, _, _, _, inside := p.pickerCellAt(x, y)
+		return 0, inside
+	}
 	r, idx, ok := p.popupGeometry(in.open)
 	if !ok || x < r.X || x >= r.X+r.W || y < r.Y || y >= r.Y+r.H {
 		return 0, false
@@ -752,12 +764,31 @@ func (p *Page) controlKey(k KeyInput) bool {
 	}
 	switch c.kind {
 	case ckText, ckTextarea:
+		if c.dt != nil {
+			return p.dateKey(id, c, k)
+		}
+		if c.kind == ckText && p.listKey(id, c, k) {
+			return true
+		}
+		if c.kind == ckText && c.typ == "number" && p.numberKey(id, c, k) {
+			return true
+		}
 		p.trackSelection(id, c, func() {
 			p.textKey(id, c, k.Key, k.Modifiers)
 			p.touchControl(id, c)
 		})
+		if c.kind == ckText {
+			p.listAfterEdit(id, c)
+		}
 		st.caretT = st.now
 		return true
+	case ckColor:
+		return p.colorKey(id, c, k)
+	case ckFile:
+		if k.Key == "Enter" {
+			p.Activate(id)
+		}
+		return k.Key == " " || k.Key == "Enter"
 	case ckCheckbox:
 		return k.Key == " "
 	case ckRadio:
@@ -862,7 +893,27 @@ func (p *Page) SetValue(id NodeID, v string) {
 	}
 	switch c.kind {
 	case ckText:
+		if c.dt != nil {
+			c.value = sanitizeDateTime(c.dt.kind, v)
+			c.dt.load(c.value)
+			c.dirty = true
+			p.touchControl(id, c)
+			return
+		}
 		c.value = sanitizeText(c.typ, v)
+	case ckColor:
+		c.value = sanitizeColor(v)
+		c.dirty = true
+		p.touchControl(id, c)
+		return
+	case ckFile:
+		// Script may only clear a file input (HTML Standard section
+		// 4.10.5.1.18, value mode "filename").
+		if v == "" && len(c.files) > 0 {
+			c.files = nil
+			p.fileChanged(id, c)
+		}
+		return
 	case ckTextarea:
 		c.value = normalizeNewlines(v)
 	case ckRange:
@@ -1003,6 +1054,25 @@ func (f ValidityFlags) String() string {
 	return strings.Join(f.Names(), ",")
 }
 
+// WillValidate reports whether a control takes part in constraint validation:
+// it is not disabled, is not a read-only text field and has no datalist
+// element among its ancestors (HTML Standard section 4.10.18.3). The flags
+// [Page.Validity] reports do not depend on it.
+func (p *Page) WillValidate(id NodeID) bool {
+	p.refreshControls()
+	c := p.control(id)
+	t := p.tree
+	if c == nil || p.Disabled(id) || t.attrBool(id, "readonly") && c.isTextEditable() {
+		return false
+	}
+	for a, n := t.nodes[id].parent, 0; a != NoNode && n < 10000; a, n = t.nodes[a].parent, n+1 {
+		if t.nodes[a].tag == "datalist" {
+			return false
+		}
+	}
+	return true
+}
+
 // Validity returns whether a control satisfies its constraints and the
 // ValidityState flags that are true (HTML Standard section 4.10.20). valid is
 // true exactly when flags is zero. A control that is disabled, read-only or
@@ -1020,10 +1090,18 @@ func (p *Page) Validity(id NodeID) (valid bool, flags ValidityFlags) {
 	add := func(f ValidityFlags) { flags |= f }
 	required := t.attrBool(id, "required")
 	switch c.kind {
+	case ckFile:
+		if required && len(c.files) == 0 {
+			add(ValidityValueMissing)
+		}
 	case ckText:
 		v := c.value
 		if required && v == "" {
 			add(ValidityValueMissing)
+		}
+		if c.dt != nil {
+			p.dateValidity(id, c, add)
+			break
 		}
 		if v != "" {
 			switch c.typ {

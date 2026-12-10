@@ -21,6 +21,10 @@ const (
 	ControlPartSliderTrack = "-webkit-slider-runnable-track"
 	// ControlPartSliderThumb is a range's thumb.
 	ControlPartSliderThumb = "-webkit-slider-thumb"
+	// ControlPartFileButton is the button of a file input, and
+	// ControlPartFileLabel the text beside it.
+	ControlPartFileButton = "-webkit-file-upload-button"
+	ControlPartFileLabel  = "file-selector-label"
 	// ControlPartMeterBar is a meter's bar.
 	ControlPartMeterBar = "-webkit-meter-bar"
 	// ControlPartMeterOptimum is a meter's filled part when its value is in
@@ -75,6 +79,10 @@ func (p *Page) syncRangeParts(id NodeID, c *ctl) {
 		cst.MinHeight = PxLength(0)
 	} else {
 		cst.MinWidth = PxLength(0)
+		if len(p.datalistOptionsOf(id)) > 0 {
+			// room for the tick marks of a slider with suggestions
+			cst.MinHeight = PxLength(22)
+		}
 	}
 	cst.Flex.Grow, cst.Flex.Basis = 1, PercentLength(0)
 	tst, _ := style(ControlPartSliderTrack)
@@ -209,8 +217,12 @@ func thumbOffset(th *Style, frac float64, rtl, vert bool) Length {
 // (-webkit-slider-container, -webkit-slider-runnable-track and
 // -webkit-slider-thumb) and of a meter (-webkit-meter-bar and one of
 // -webkit-meter-optimum-value, -webkit-meter-suboptimum-value and
-// -webkit-meter-even-less-good-value, the one its value falls in). ok is
-// false for any other part or element.
+// -webkit-meter-even-less-good-value, the one its value falls in), of a file
+// input (-webkit-file-upload-button and file-selector-label), of a colour
+// input (-webkit-color-swatch-wrapper and -webkit-color-swatch), the picker
+// indicator of a date or time input, and the indicator, decoration container,
+// spin button and search cancel button of a text-like input with suggestions.
+// ok is false for any other part or element.
 func (p *Page) ControlPart(id NodeID, part string) (Rect, bool) {
 	p.Layout()
 	c := p.control(id)
@@ -234,6 +246,26 @@ func (p *Page) ControlPart(id NodeID, part string) (Rect, bool) {
 			return Rect{}, false
 		}
 		return p.BoundingClientRect(kid)
+	case ckFile:
+		switch part {
+		case ControlPartFileButton:
+			if c.kidPH != NoNode {
+				return p.BoundingClientRect(c.kidPH)
+			}
+		case ControlPartFileLabel:
+			if fr := p.textFrags(c); len(fr) > 0 {
+				r := fr[0].r
+				for _, f := range fr[1:] {
+					x0, y0 := math.Min(r.X, f.r.X), math.Min(r.Y, f.r.Y)
+					x1, y1 := math.Max(r.X+r.W, f.r.X+f.r.W), math.Max(r.Y+r.H, f.r.Y+f.r.H)
+					r = Rect{x0, y0, x1 - x0, y1 - y0}
+				}
+				return r, true
+			}
+		}
+		return Rect{}, false
+	case ckColor, ckText:
+		return p.facePart(id, c, part)
 	case ckMeter:
 		r, ok := p.contentRect(id)
 		if !ok {

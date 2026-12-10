@@ -87,3 +87,89 @@ func FuzzEditing(f *testing.F) {
 		p.Layout()
 	})
 }
+
+// FuzzPickerValues feeds the date and time parsers and the colour and file
+// helpers arbitrary text, and drives a date control with arbitrary keys: no
+// panic, sanitized values parse back to themselves, the fields never hold
+// numbers outside their range.
+func FuzzPickerValues(f *testing.F) {
+	for _, s := range []string{"", "2024-02-29", "2024-02-30", "0000-01-01", "275760-09-13", "275761-01-01", "12:30", "12:30:59.999", "24:00", "2020-W53", "2021-W53", "2024-05-06T07:08", "2024-05-06 07:08:09.5", "#ABCDEF", "#abc", "-1-01-01", "2024-1-1", "\u0662\u0660"} {
+		f.Add(s, "\x01\x02\x03\x04\x05")
+	}
+	keys := []string{"ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Backspace", "Delete", " ", "Enter", "Escape", "Tab", "0", "1", "2", "9", "a", "p", "m", "PageUp", "PageDown"}
+	types := []string{"date", "time", "month", "week", "datetime-local", "color"}
+	f.Fuzz(func(t *testing.T, s, cmds string) {
+		for k := dtDate; k <= dtLocal; k++ {
+			out := sanitizeDateTime(k, s)
+			if out != "" {
+				n, ok := dtParse(k, out)
+				if !ok {
+					t.Fatalf("kind %d: sanitized %q does not parse", k, out)
+				}
+				if k != dtTime && k != dtLocal && dtFormat(k, n) != out {
+					t.Fatalf("kind %d: %q formats back as %q", k, out, dtFormat(k, n))
+				}
+				if again := sanitizeDateTime(k, out); again != out {
+					t.Fatalf("kind %d: sanitize not idempotent on %q", k, s)
+				}
+			}
+		}
+		if c := sanitizeColor(s); !validSimpleColor(c) {
+			t.Fatalf("sanitizeColor(%q) = %q", s, c)
+		}
+		fileAccept(s)
+		parseHexEntry(s)
+		typ := types[len(cmds)%len(types)]
+		p := newTestPage(t, `<body style="margin:0"><input id=c type=`+typ+`><input id=z></body>`, 400, 300)
+		c := byID(t, p, "c")
+		p.SetValue(c, s)
+		p.Focus(c, FocusOptions{FromKeyboard: true})
+		for i := 0; i < len(cmds) && i < 64; i++ {
+			p.KeyDown(KeyInput{Key: keys[int(cmds[i])%len(keys)]})
+		}
+		p.Layout()
+		if ctl := p.control(c); ctl != nil && ctl.dt != nil {
+			for _, fl := range ctl.dt.fieldList() {
+				lo, hi := ctl.dt.bounds(fl)
+				if v := ctl.dt.v[fl]; v != -1 && (v < 0 || v > hi && fl != fDay && fl != fWeek) {
+					t.Fatalf("field %d holds %d outside %d..%d", fl, v, lo, hi)
+				}
+			}
+			if v := ctl.dt.value(); v != "" && sanitizeDateTime(ctl.dt.kind, v) != v {
+				t.Fatalf("fields make %q, which is not a valid value", v)
+			}
+		}
+	})
+}
+
+// BenchmarkTypeDate types the digits of a date into a date input.
+func BenchmarkTypeDate(b *testing.B) {
+	p := newTestPage(b, `<body style="margin:0"><input id=d type=date><p>after</p>`, 800, 600)
+	d := byID(b, p, "d")
+	p.Focus(d, FocusOptions{FromKeyboard: true})
+	digits := "12252024"
+	b.ReportAllocs()
+	i := 0
+	for b.Loop() {
+		p.KeyDown(KeyInput{Key: digits[i%len(digits) : i%len(digits)+1]})
+		p.Layout()
+		i++
+	}
+}
+
+// BenchmarkOpenPicker opens and closes the calendar of a date input and paints
+// the page with it open.
+func BenchmarkOpenPicker(b *testing.B) {
+	p := newTestPage(b, `<body style="margin:0"><input id=d type=date value=2024-02-14><p>after</p>`, 800, 600)
+	d := byID(b, p, "d")
+	p.Focus(d, FocusOptions{FromKeyboard: true})
+	l := NewDisplayList()
+	b.ReportAllocs()
+	for b.Loop() {
+		p.KeyDown(KeyInput{Key: " "})
+		if err := p.Paint(l, PaintOptions{}); err != nil {
+			b.Fatal(err)
+		}
+		p.KeyDown(KeyInput{Key: "Escape"})
+	}
+}

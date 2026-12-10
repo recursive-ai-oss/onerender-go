@@ -301,7 +301,7 @@ func (q *painter) paintNative(f *Fragment, g *boxGeom, st *Style) bool {
 		return false
 	}
 	switch c.kind {
-	case ckText, ckTextarea, ckButton, ckInputButton, ckSelectMenu, ckSelectList:
+	case ckText, ckTextarea, ckButton, ckInputButton, ckSelectMenu, ckSelectList, ckColor:
 		if st.nat.css {
 			return false
 		}
@@ -336,6 +336,10 @@ func (q *painter) paintNative(f *Fragment, g *boxGeom, st *Style) bool {
 		}
 		fc.rrect(bb, 2, face)
 		fc.ring(bb, 2, 1, edge)
+		return true
+	case ckColor:
+		q.paintShadows(node, st, g)
+		fc.colorFace(c, bb)
 		return true
 	case ckButton, ckInputButton:
 		q.paintShadows(node, st, g)
@@ -409,6 +413,12 @@ func (q *painter) paintNativeAfter(f *Fragment, g *boxGeom, st *Style) {
 			cy := bb.Y + bb.H/2
 			fc.stroke([][2]float64{{r - 12.68, cy - 2.82}, {r - 9, cy + 1.6}, {r - 5, cy - 3.2}}, 2, col)
 		})
+	case ckText:
+		if c.dt != nil {
+			fc.turnedFace(bb, func(bb Rect) { fc.dateIndicator(c, bb) })
+		} else if len(q.p.datalistOptions(node, c)) > 0 {
+			fc.turnedFace(bb, fc.listArrow)
+		}
 	case ckTextarea:
 		if q.p.resizeNone(node) {
 			return
@@ -642,6 +652,10 @@ func (q *painter) paintPopup() {
 	p := q.p
 	sel := p.in().open
 	if sel == NoNode || !p.tree.valid(sel) {
+		return
+	}
+	if c := p.control(sel); c != nil && c.kind != ckSelectMenu {
+		q.paintPicker(sel, c)
 		return
 	}
 	box, rows, ok := p.popupGeometry(sel)

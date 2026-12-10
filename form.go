@@ -30,6 +30,8 @@ const (
 	ckFieldset
 	ckImage // input of type image
 	ckHidden
+	ckColor // input of type color
+	ckFile  // input of type file
 )
 
 // ctl is what a page keeps about one form control: its kind, the sizes the
@@ -64,6 +66,14 @@ type ctl struct {
 	undo, redo   []editState
 	comp         *composition
 
+	// date and time inputs keep their fields, colour and list inputs their
+	// popup, file inputs their files; parts are the nodes a date face is made
+	// of.
+	dt    *dtState
+	pop   *popState
+	files []File
+	parts []NodeID
+
 	kidText NodeID // the synthetic text node
 	kidPH   NodeID // the synthetic placeholder element
 	kidPHT  NodeID // its text node
@@ -89,6 +99,10 @@ func controlKind(tag string, typ string, t *Tree, id NodeID) ctlKind {
 			return ckInputButton
 		case "image":
 			return ckImage
+		case "color":
+			return ckColor
+		case "file":
+			return ckFile
 		}
 		return ckText
 	case "textarea":
@@ -141,7 +155,7 @@ func listRows(t *Tree, id NodeID) int {
 	return 4
 }
 
-func (c *ctl) isTextEditable() bool { return c.kind == ckText || c.kind == ckTextarea }
+func (c *ctl) isTextEditable() bool { return c.kind == ckText && c.dt == nil || c.kind == ckTextarea }
 
 // attrBool reports whether a boolean attribute is present.
 func (t *Tree) attrBool(id NodeID, name string) bool {

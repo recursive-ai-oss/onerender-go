@@ -193,8 +193,8 @@ func (q *painter) paintBaseFace(c *ctl, f *Fragment, g *boxGeom, st *Style) {
 		fc.rrect(Rect{x0, cb.Y, x1 - x0, cb.H}, 0, col)
 	}
 	switch c.kind {
-	case ckText:
-		if c.typ == "color" {
+	case ckColor:
+		{
 			// The swatch fills the padding box, inside the rounded border.
 			if col, ok := cssColor(trimSpace(c.value), st.Color); ok {
 				rad := 0.0

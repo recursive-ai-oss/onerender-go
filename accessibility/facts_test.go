@@ -375,3 +375,27 @@ func TestShadowTreeFacts(t *testing.T) {
 		t.Errorf("shadow child's parent is not the host")
 	}
 }
+
+// The date, time, colour and file inputs report the value their controls hold
+// (the sanitized value, the colour as #rrggbb, a file's fake path).
+func TestFormStateOfPickers(t *testing.T) {
+	f, p := facts(t, `<form><input id=d type=date value=2024-02-30><input id=d2 type=date value=2024-02-29><input id=t type=time value="07:08:09.100">
+<input id=l type=datetime-local value="2024-05-06 07:08:00"><input id=m type=month value=2024-13><input id=w type=week value=2020-W53>
+<input id=c type=color value="#ABCDEF"><input id=c2 type=color value=red><input id=f type=file></form>`, nil)
+	for id, v := range map[string]string{"d": "", "d2": "2024-02-29", "t": "07:08:09.100", "l": "2024-05-06T07:08", "m": "", "w": "2020-W53",
+		"c": "#abcdef", "c2": "#ff0000", "f": ""} {
+		n := byID(t, f, p, id)
+		if !n.HasInputValue || n.InputValue != v {
+			t.Errorf("%s: value %q (set %v), want %q", id, n.InputValue, n.HasInputValue, v)
+		}
+	}
+	fid := byID(t, f, p, "f").ID
+	p.SetFiles(fid, []onerender.File{{Name: "report.pdf", Size: 3}})
+	f2, err := accessibility.FromPage(p, accessibility.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if n := byID(t, f2, p, "f"); n.InputValue != `C:\fakepath\report.pdf` {
+		t.Errorf("file input value %q", n.InputValue)
+	}
+}

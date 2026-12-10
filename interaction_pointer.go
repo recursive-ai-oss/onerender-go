@@ -103,6 +103,15 @@ func orBody(p *Page, id NodeID) NodeID {
 // starts with "pointer".
 func (p *Page) fireMouse(typ string, target NodeID, e ptrEvent, bubbles, cancelable bool) bool {
 	isPtr := len(typ) > 7 && typ[:7] == "pointer"
+	if typ == "mousedown" || typ == "mouseup" {
+		// A disabled form control gets no mouse button events; the pointer
+		// events still reach it (observed in browsers).
+		if ctl := p.controlOf(target); ctl != NoNode {
+			if c := p.control(ctl); c != nil && c.kind != ckOption && p.Disabled(ctl) {
+				return true
+			}
+		}
+	}
 	return p.dispatchTrusted(target, typ, bubbles, cancelable, func(ev *Event) {
 		in := e.in
 		ev.ClientX, ev.ClientY = in.X, in.Y
@@ -280,6 +289,9 @@ func (p *Page) pointer(in PointerInput) {
 		st.active = NoNode
 		st.inPage, st.ptrKnown = false, false
 	case PointerMove:
+		if p.pickerHover(in.X, in.Y) {
+			return
+		}
 		if popup, ok := p.popupAt(in.X, in.Y); ok {
 			st.hi = popup
 			return
@@ -348,7 +360,17 @@ func (p *Page) pointerDown(in PointerInput, e ptrEvent, touch bool) {
 	st := p.in()
 	// A press outside every frame takes focus back from a nested document.
 	p.blurFrames()
-	// an open drop-down takes the press first
+	// an open popup takes the press first
+	st.justClosed = NoNode
+	if st.open != NoNode && p.pickerPress(in.X, in.Y) {
+		return
+	}
+	if st.open != NoNode {
+		st.justClosed = st.open
+	}
+	if st.open != NoNode && p.control(st.open) != nil && p.control(st.open).kind != ckSelectMenu {
+		st.open = NoNode
+	}
 	if st.open != NoNode && !touch {
 		if row, ok := p.popupAt(in.X, in.Y); ok {
 			sel := st.open
@@ -450,7 +472,18 @@ func (p *Page) pressDefault(t NodeID, in PointerInput, count int) {
 	}
 	switch c.kind {
 	case ckText, ckTextarea:
+		if c.dt != nil {
+			p.pressDate(ctl, c, t, in)
+			return
+		}
+		if c.kind == ckText && p.pressList(ctl, c, in) {
+			return
+		}
 		p.trackSelection(ctl, c, func() { p.pressText(ctl, c, in, count) })
+	case ckColor:
+		if st.justClosed != ctl {
+			p.openPopup(ctl, c)
+		}
 	case ckRange:
 		st.dragRange = ctl
 		p.rangeFromPointer(ctl, in.X, false)
