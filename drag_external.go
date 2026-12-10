@@ -20,6 +20,7 @@ type extDrag struct {
 	mods    Modifiers
 	overAt  float64 // host time of the last dragover
 	outside bool    // the pointer is outside the page
+	rel     NodeID  // relatedTarget of the next event: the element the pointer came from or went to
 }
 
 // IsExternalDrag reports whether a drag begun with [Page.BeginExternalDrag]
@@ -143,6 +144,15 @@ func (p *Page) fireDrag(typ string, target NodeID, xd *extDrag, in PointerInput,
 		e.Modifiers = in.Modifiers
 		e.DataTransfer = dt
 		e.RelatedTarget = NoNode
+		if typ == "dragleave" {
+			dt.DropEffect = "none"
+		}
+		if typ == "dragenter" || typ == "dragleave" {
+			e.RelatedTarget = xd.rel
+		}
+		if dt.EffectAllowed == "uninitialized" {
+			dt.EffectAllowed = "all" // what a page reads from a drag it did not start
+		}
 		e.ScreenX, e.ScreenY = in.X, in.Y
 	})
 }
@@ -195,6 +205,7 @@ func (p *Page) dragUpdate(in PointerInput) string {
 	}
 	if under == NoNode {
 		if !xd.outside && xd.target != NoNode && p.tree.valid(xd.target) {
+			xd.rel = NoNode
 			p.fireDrag("dragleave", xd.target, xd, in, prot())
 		}
 		xd.outside, xd.target, xd.entered, xd.op = true, NoNode, NoNode, "none"
@@ -214,6 +225,10 @@ func (p *Page) dragUpdate(in PointerInput) string {
 		// decides.
 		target, op := under, "none"
 		dt := prot()
+		xd.rel = NoNode
+		if prev != NoNode && p.tree.valid(prev) {
+			xd.rel = prev
+		}
 		if !p.fireDrag("dragenter", under, xd, in, dt) {
 			op = dt.DropEffect
 			if !xd.data.allows(op) {
@@ -223,7 +238,9 @@ func (p *Page) dragUpdate(in PointerInput) string {
 			op = dragDefaultEffect(xd.data, in.Modifiers)
 		}
 		if prev != NoNode && prev != target && p.tree.valid(prev) {
+			xd.rel = under
 			p.fireDrag("dragleave", prev, xd, in, prot())
+			xd.rel = NoNode
 		}
 		xd.target, xd.op = target, op
 		xd.overAt = st.now // dragover follows with the next update
