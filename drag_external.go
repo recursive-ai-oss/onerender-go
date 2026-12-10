@@ -326,3 +326,36 @@ func (p *Page) dropDefault(t NodeID, d *DataTransfer, in PointerInput) bool {
 	}
 	return false
 }
+
+// DragCaret returns the caret rectangle a drag in progress shows: where the
+// dragged text would be inserted if it were dropped now, in viewport
+// coordinates, one px wide. It reports false when no drag is in progress, the
+// drag has no text/plain data, or the element under the pointer takes no text
+// (a text control or editing host that is enabled and writable). A host
+// draws the bar over the page while the drag lasts, as browsers do, and
+// removes it when the drag ends.
+func (p *Page) DragCaret() (Rect, bool) {
+	xd := p.in().xd
+	if xd == nil || xd.outside || xd.target == NoNode || !p.tree.valid(xd.target) || xd.op == "none" || !xd.data.hasFormat("text/plain") {
+		return Rect{}, false
+	}
+	p.Layout()
+	t := xd.target
+	if cid := p.controlOf(t); cid != NoNode {
+		c := p.control(cid)
+		if c == nil || p.Disabled(cid) || !p.editable(c, cid) {
+			return Rect{}, false
+		}
+		q := p.caretAt(cid, c, p.offsetAtPoint(cid, c, xd.x, xd.y))
+		if !q.ok {
+			return Rect{}, false
+		}
+		return Rect{q.x - c.scrollL + p.scrollX, q.y + p.scrollY - c.scrollT, 1, q.h}, true
+	}
+	if h := p.EditingHost(t); h != NoNode {
+		if pt, ok := p.hostPointAt(h, xd.x, xd.y); ok {
+			return p.caretRect(pt)
+		}
+	}
+	return Rect{}, false
+}

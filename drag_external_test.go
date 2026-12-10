@@ -190,3 +190,32 @@ func TestExternalDragTargetsEveryElement(t *testing.T) {
 		t.Fatalf("after cancel: %s", got)
 	}
 }
+
+// A drag over a text control shows where the text would land.
+func TestDragCaretFollowsPointer(t *testing.T) {
+	p := newTestPage(t, `<body style="margin:0"><input id=i value="abcdefgh" style="width:200px;font:16px sans-serif"><div id=d style="height:40px"></div>`, 300, 100)
+	if _, ok := p.DragCaret(); ok {
+		t.Fatal("caret without a drag")
+	}
+	dt := NewDataTransfer()
+	dt.SetData("text/plain", "x")
+	p.BeginExternalDrag(dt, PointerInput{X: 5, Y: 10})
+	p.MoveExternalDrag(PointerInput{X: 5, Y: 10})
+	a, ok := p.DragCaret()
+	if !ok || a.W != 1 || a.H <= 0 {
+		t.Fatalf("caret %v %v", a, ok)
+	}
+	p.MoveExternalDrag(PointerInput{X: 60, Y: 10})
+	b, ok := p.DragCaret()
+	if !ok || b.X <= a.X {
+		t.Fatalf("caret did not follow: %v then %v", a, b)
+	}
+	p.MoveExternalDrag(PointerInput{X: 60, Y: 60}) // over the plain div
+	if _, ok := p.DragCaret(); ok {
+		t.Fatal("caret over a block that takes no text")
+	}
+	p.CancelDrag()
+	if _, ok := p.DragCaret(); ok {
+		t.Fatal("caret after the drag")
+	}
+}
