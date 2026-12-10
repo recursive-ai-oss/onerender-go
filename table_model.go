@@ -111,6 +111,9 @@ type tblModel struct {
 	cells    []tblCell
 	ncols    int
 	collapse bool
+	// noPad marks a table in the collapsing model that has no grid, so its
+	// borders stay the style's but it still takes no padding.
+	noPad bool
 	// collapsed borders: widths of the outer edges (table border halves),
 	// in top, right, bottom, left order
 	edgeHalf [4]float64

@@ -1078,6 +1078,13 @@ func (fx *flexRun) itemBaselines(it *flexItem) (first, last float64) {
 		// Modes 4 section 4.1, CSS Box Alignment 3 section 9.1).
 		return 0, 0
 	}
+	if fx.c.frame.flow() != flowHorizontal && fx.st.TextOrientation != TextOrientationSideways {
+		// A box with no baseline gets one synthesized from its border box:
+		// the central baseline, in the middle of the block extent, where
+		// the text of a vertical writing mode is not set sideways (CSS Box
+		// Alignment 3 section 9.1, CSS Writing Modes 4 section 4.1).
+		return f.H / 2, f.H / 2
+	}
 	return f.H, f.H
 }
 
@@ -1090,6 +1097,9 @@ func (fx *flexRun) baselineMetrics(it *flexItem) (asc, desc float64) {
 	if it.self.Kind == AlignLastBaseline {
 		b = last
 	}
+	// A baseline that lies outside the item's border box counts as lying on
+	// its nearest edge (observed in browsers), so it cannot stretch the line.
+	b = math.Max(0, math.Min(b, h))
 	if fx.ax.crossRev {
 		return h - b, b
 	}

@@ -19,6 +19,9 @@ func tableEdgesOf(e edgeSet, m *tblModel) tableEdges {
 	if m.collapse {
 		return tableEdges{bt: m.edgeHalf[0], br: m.edgeHalf[1], bb: m.edgeHalf[2], bl: m.edgeHalf[3]}
 	}
+	if m.noPad {
+		return tableEdges{bt: e.bt, br: e.br, bb: e.bb, bl: e.bl}
+	}
 	return tableEdges{e.bt, e.br, e.bb, e.bl, e.pt, e.pr, e.pb, e.pl}
 }
 
@@ -42,8 +45,10 @@ func (c *layoutCtx) tablePrepare(b *Box) *tblModel {
 	}
 	m := c.buildTableModel(b)
 	b.collapsedTable = false
+	m.noPad = false
 	if m.collapse && !c.resolveCollapsedBorders(m) {
 		m.collapse = false
+		m.noPad = m.ncols == 0
 	}
 	if !m.collapse {
 		for i := range m.cells {
