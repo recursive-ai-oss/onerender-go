@@ -241,9 +241,12 @@ type tlBinding struct {
 	// total is the animation's whole timing, delay plus active duration, in
 	// the milliseconds the effect's timing is written in; the range maps onto it.
 	total  float64
-	active bool    // the timeline exists and has a range
-	closed bool    // the range ends where the timeline does, so 100% is still active
-	t      float64 // the effect's local time
+	active bool // the timeline exists and has a range
+	closed bool // the range ends where the timeline does, so 100% is still active
+	// A named timeline nothing defines leaves the animation on the document
+	// timeline: with an auto duration it is over at once.
+	doc, autoDur bool
+	t            float64 // the effect's local time
 }
 
 // ---- finding the timeline's scroll container ----
@@ -368,7 +371,8 @@ func (p *Page) scopesName(id NodeID, name string) bool {
 		return false
 	}
 	for _, s := range csList(cs, "timeline-scope") {
-		if s == name || asciiLower(s) == "all" {
+		// Chrome's captures leave "all" without effect, so it does here.
+		if s == name {
 			return true
 		}
 	}
@@ -577,7 +581,19 @@ func (e *animEngine) ranges(an *animNode, x *effect, src tlSource) (tlRanges, bo
 	inset := func(i int) float64 {
 		in := src.inset[i]
 		if in.auto {
-			return 0
+			// auto reads the scroller's scroll-padding on that side.
+			pt, pr, pb, pl := p.scrollEdges(src.scroller, "scroll-padding", ax.port)
+			st, en := pt, pb
+			if ax.horiz {
+				st, en = pl, pr
+				if ax.flipped {
+					st, en = pr, pl
+				}
+			}
+			if i == 0 {
+				return st
+			}
+			return en
 		}
 		return in.v.px + float64(in.v.pct*ax.port)/100
 	}
@@ -639,8 +655,19 @@ func (e *animEngine) timelineTime(an *animNode, x *effect) (float64, bool, bool)
 	}
 	src, ok := e.resolveTimeline(an, x)
 	if !ok {
+		if tl.spec.kind == tlNamed {
+			if _, found := e.p.lookupTimeline(an.id, tl.spec.name, x.ctx.u); !found {
+				tl.doc = true
+				if tl.autoDur {
+					return 2 * tl.total, true, false
+				}
+				return 0, true, false
+			}
+		}
+		tl.doc = false
 		return 0, false, false
 	}
+	tl.doc = false
 	r, ok := e.ranges(an, x, src)
 	if !ok {
 		return 0, false, false
@@ -711,10 +738,12 @@ func (p *Page) settleTimelines() bool {
 // properties name, for the animation at index i of the lists.
 func (e *animEngine) bindTimeline(x *effect, cs *onehtml.ComputedStyle, i int, ctx animCtx) {
 	spec := parseTimeline(animListAt(csList(cs, "animation-timeline"), i, "auto"), ctx.u)
-	if spec.kind == tlAuto {
+	if spec.kind == tlAuto || spec.kind == tlNone {
+		// No timeline behaves as the document timeline, which with an auto
+		// duration ends the animation at once.
 		return
 	}
-	tl := &tlBinding{spec: spec}
+	tl := &tlBinding{spec: spec, autoDur: x.dur <= 0}
 	start := parseRangeBound(animListAt(csList(cs, "animation-range-start"), i, "normal"), ctx.u)
 	end := parseRangeBound(animListAt(csList(cs, "animation-range-end"), i, "normal"), ctx.u)
 	if start.normal && end.normal {

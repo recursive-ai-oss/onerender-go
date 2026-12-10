@@ -100,6 +100,19 @@ func (e *animEngine) add(id NodeID) *animNode {
 	return an
 }
 
+// drop forgets an element's animation state without events, for a node slot
+// that a new element takes over.
+func (e *animEngine) drop(an *animNode) {
+	delete(e.nodes, an.id)
+	for i, o := range e.list {
+		if o == an {
+			e.list = append(e.list[:i], e.list[i+1:]...)
+			break
+		}
+	}
+	e.tlDirty = true
+}
+
 func csList(cs *onehtml.ComputedStyle, name string) []string {
 	v := trimSpace(cs.Get(name))
 	if v == "" {
@@ -196,6 +209,11 @@ func (p *Page) animStyle(id NodeID, n onehtml.Node, cs *onehtml.ComputedStyle, s
 	var an *animNode
 	if e != nil {
 		an = e.nodes[id]
+		if an != nil && oldSt == nil {
+			// A new element on the slot of a freed one starts afresh.
+			e.drop(an)
+			an = nil
+		}
 	}
 	if an == nil && !animHasMotion(cs) {
 		return
@@ -275,7 +293,8 @@ func (e *animEngine) restyle(an *animNode, id NodeID, n onehtml.Node, cs *onehtm
 		if startCS != nil && !(wasHidden && prop == "display") {
 			return e.baseText(id, prop, startCS, base, ctx), true
 		}
-		if prevCS == nil || prevBase == nil {
+		if prevCS == nil || prevBase == nil || wasHidden && startCS == nil {
+			// An element that was not rendered has no before-change style.
 			return "", false
 		}
 		v := e.baseText(id, prop, prevCS, prevBase, pctx)

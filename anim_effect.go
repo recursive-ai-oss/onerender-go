@@ -71,6 +71,9 @@ type effect struct {
 
 func (e *effect) localTime(now float64) float64 {
 	if e.tl != nil {
+		if e.tl.doc && !e.tl.autoDur {
+			return now - e.start
+		}
 		return e.tl.t
 	}
 	if e.paused {
@@ -230,10 +233,19 @@ func mixOrFlip(prop, a, b string, x float64, c animCtx) (string, bool) {
 		}
 	}
 	if prop == "content-visibility" {
-		// The value visible holds for the whole interval when either end is
-		// visible (CSS Containment 2 section 4.2).
+		// The value visible, or else auto, holds while the interval is under
+		// way when either end has it (CSS Containment 2 section 4.2).
+		if x <= 0 {
+			return a, true
+		}
+		if x >= 1 {
+			return b, true
+		}
 		if a == "visible" || b == "visible" {
 			return "visible", true
+		}
+		if a == "auto" || b == "auto" {
+			return "auto", true
 		}
 	}
 	if prop == "overlay" {

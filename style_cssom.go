@@ -26,6 +26,13 @@ func (p *Page) ResolvedValue(id NodeID, pseudo, name string) (value string, ok b
 	if p.vt != nil && hasPrefixFold(pseudo, "view-transition") || p.vt != nil && hasPrefixFold(pseudo, "::view-transition") {
 		return p.vtResolved(pseudo, name)
 	}
+	if pseudo == "" && p.styles != nil {
+		if n := p.DOMNode(id); n.Valid() {
+			if v, ok := timelineLonghand(p.styles.ComputedStyle(n), asciiLower(name)); ok {
+				return v, true
+			}
+		}
+	}
 	v, ok := p.computedValue(id, pseudo, name)
 	if !ok {
 		return v, false

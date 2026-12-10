@@ -795,6 +795,29 @@ func (vt *ViewTransition) value(n *vtName, k int, prop string) (string, bool) {
 		}
 	case "display":
 		return "block", true
+	case "animation-name":
+		both := n.old != nil && n.new != nil
+		switch k {
+		case vtGroup:
+			if both || n.new != nil || n.old != nil {
+				return "-ua-view-transition-group-anim-" + n.name, true
+			}
+		case vtOld, vtNew:
+			nm := "-ua-view-transition-fade-out"
+			if k == vtNew {
+				nm = "-ua-view-transition-fade-in"
+			}
+			if both {
+				nm += ", -ua-mix-blend-mode-plus-lighter"
+			}
+			return nm, true
+		}
+		return "none", true
+	case "animation-duration":
+		if k == vtPair {
+			return "0s", true
+		}
+		return "0.25s", true
 	case "top", "left":
 		return "0px", true
 	case "right", "bottom":
@@ -907,9 +930,11 @@ func (p *Page) vtResolved(pseudo, prop string) (string, bool) {
 	if kind < 0 {
 		switch prop {
 		case "position":
-			return "fixed", true
-		case "top", "left", "right", "bottom":
+			return "absolute", true
+		case "top", "left", "right", "bottom", "inset":
 			return "0px", true
+		case "opacity":
+			return "1", true
 		case "width":
 			return formatPx(p.opts.Width), true
 		case "height":
