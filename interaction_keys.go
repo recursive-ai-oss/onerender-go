@@ -213,11 +213,17 @@ func (p *Page) keyUp(k KeyInput) {
 
 func (p *Page) keyDefault(k KeyInput) {
 	if k.Key == "Tab" && k.Modifiers&(ModControl|ModAlt|ModMeta) == 0 {
+		if p.mediaTab(k.Modifiers&ModShift != 0) {
+			return
+		}
 		if p.fieldTab(k.Modifiers&ModShift != 0) {
 			return
 		}
 		p.closePopupOf(p.in().focus)
 		p.tabFocus(k.Modifiers&ModShift != 0)
+		return
+	}
+	if p.mediaKey(k) {
 		return
 	}
 	if p.editKey(k) {

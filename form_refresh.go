@@ -78,6 +78,9 @@ func (p *Page) refreshControls() {
 		if n.kind != NodeElement || n.removed || n.synth || (id != t.root && n.parent == NoNode) {
 			continue
 		}
+		if n.tag == "video" || n.tag == "audio" {
+			p.mediaSee(id)
+		}
 		typ := ""
 		if n.tag == "input" {
 			typ = inputType(t, id)
@@ -107,6 +110,7 @@ func (p *Page) refreshControls() {
 		}
 		p.refreshControl(id, c)
 	}
+	p.refreshMedia()
 }
 
 // dropSynth removes the page-made children of a control.

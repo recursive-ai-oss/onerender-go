@@ -319,6 +319,7 @@ func (p *Page) PaintContext(ctx context.Context, l *DisplayList, opts PaintOptio
 		return nil
 	}
 	p.paintBody(q, true)
+	p.mediaPainted()
 	if p.anim != nil {
 		p.anim.endPaint()
 	}
@@ -353,6 +354,7 @@ func (p *Page) paintBody(q *painter, popup bool) {
 		q.popOpen()
 	}
 	if popup {
+		q.paintMediaMenu()
 		q.paintPopup()
 		q.paintBubble()
 		q.paintCaret()

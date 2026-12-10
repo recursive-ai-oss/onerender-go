@@ -43,6 +43,10 @@ func (h sigHash) s(v string) sigHash {
 // ordered in memory.
 func (p *Page) controlSig() uint64 {
 	h := sigOffset.u(p.spellGen)
+	if ms := p.media; ms != nil {
+		// video frames and the state of the media controls
+		h = h.u(ms.uiGen).u(ms.frameGn)
+	}
 	if s := p.sel; s != nil {
 		// the highlight of the selected document text
 		h = h.u(uint64(s.anchor.Node)).u(uint64(s.anchor.Offset)).u(uint64(s.focus.Node)).u(uint64(s.focus.Offset)).b(s.dragging)

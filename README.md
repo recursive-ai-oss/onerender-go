@@ -232,7 +232,7 @@ HTML, CSS, fonts, images and options are untrusted input. Layout, paint, hit tes
 
 ## What it does not do
 
-No JavaScript and no networking. CSS footnotes, MathML, video, audio and `<canvas>` are not implemented. View transitions capture and paint each named element as its box and image, not its ink overflow, and a popover or dialog nested in a stacking context is not lifted out of it. The `::backdrop` of a popover or dialog is not lifted out of an ancestor's stacking context either, and a closing dialog leaves the top layer at once, so it paints in the page's flow while its overlay transition runs. GPU drawing of the display list belongs to the host. The reference library's pluggable layout-engine interfaces and layout explanation tracing have no Go API.
+No JavaScript and no networking. CSS footnotes, MathML and `<canvas>` are not implemented. `video` and `audio` need a host to decode and play them (`Page.SetMediaHost`); the controls are painted, not DOM, so style rules cannot reach them; the `:playing`, `:paused`, `:seeking`, `:buffering`, `:stalled`, `:muted` and `:volume-locked` selectors match the element's state. View transitions capture and paint each named element as its box and image, not its ink overflow, and a popover or dialog nested in a stacking context is not lifted out of it. The `::backdrop` of a popover or dialog is not lifted out of an ancestor's stacking context either, and a closing dialog leaves the top layer at once, so it paints in the page's flow while its overlay transition runs. GPU drawing of the display list belongs to the host. The reference library's pluggable layout-engine interfaces and layout explanation tracing have no Go API.
 
 ## Requirements and licence
 

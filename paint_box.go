@@ -985,6 +985,10 @@ func (q *painter) paintReplaced(op *paintOp) {
 	if isFrameTag(t.nodes[f.Node].tag) && q.paintFrame(f, op) {
 		return
 	}
+	if tag := t.nodes[f.Node].tag; tag == "video" || tag == "audio" {
+		q.paintMediaElement(f, op)
+		return
+	}
 	src, density := q.p.imgSource(f.Node)
 	if src == "" {
 		return
@@ -995,6 +999,13 @@ func (q *painter) paintReplaced(op *paintOp) {
 	if !ok || nat.empty {
 		return
 	}
+	q.paintReplacedImage(f, op, h, nat, density)
+}
+
+// paintReplacedImage draws an image into the content box of a replaced
+// element, fitted by object-fit and object-position.
+func (q *painter) paintReplacedImage(f *Fragment, op *paintOp, h ImageHandle, nat naturalDims, density float64) {
+	st := f.Box.Style
 	// pw and ph are the image pixels; the natural size in CSS px is that
 	// over the density.
 	pw, ph := nat.w, nat.h

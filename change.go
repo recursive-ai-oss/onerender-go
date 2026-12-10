@@ -102,6 +102,14 @@ func (p *Page) changeSelf(m frameMark) Change {
 	if n != m {
 		return ChangeRepaint
 	}
+	if ms := p.media; ms != nil {
+		if ms.uiGen != ms.paintedUI {
+			return ChangeRepaint
+		}
+		if ms.frameGn != ms.paintedFrame {
+			return ChangePatch
+		}
+	}
 	if e := p.anim; e != nil && p.Time() != m.now {
 		patch := false
 		for _, an := range e.list {
