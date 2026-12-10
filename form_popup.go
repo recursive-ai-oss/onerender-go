@@ -60,6 +60,7 @@ type popState struct {
 	col  int   // the column of a time list the keyboard is in
 	hot  int   // the cell under the pointer, -1 for none
 	hex  string
+	orig string // the value the picker opened on
 }
 
 // hasPopup reports whether the control can open a popup now.
@@ -82,7 +83,7 @@ func (p *Page) openPopup(id NodeID, c *ctl) {
 		return
 	}
 	in := p.in()
-	c.pop = &popState{hot: -1}
+	c.pop = &popState{hot: -1, orig: c.value}
 	in.open = id
 	st := c.pop
 	switch {
@@ -753,7 +754,24 @@ func (p *Page) pickerKey(id NodeID, c *ctl, k KeyInput) bool {
 	}
 	switch k.Key {
 	case "Escape":
-		p.closePopup()
+		if c.dt != nil && c.value != ps.orig {
+			// The first Escape puts back the value the picker opened on.
+			c.dt.load(ps.orig)
+			c.value, c.dirty = c.dt.value(), true
+			if c.dt.kind == dtMonth {
+				if y, m := c.dt.v[fYear], c.dt.v[fMonth]; y >= 1 && m >= 1 {
+					ps.cur = int64(y-1970)*12 + int64(m-1)
+				}
+			} else if days, ok := dtSelectedDays(c.dt); ok {
+				ps.cur = days
+				y, m, _ := civilFromDays(days)
+				ps.view = int64(y-1970)*12 + int64(m-1)
+			}
+			p.touchControl(id, c)
+			p.dispatchTrusted(id, "input", true, false, nil)
+		} else {
+			p.closePopup()
+		}
 		p.tree.mark(id, dirtyAttrs)
 		return true
 	case "Tab":
@@ -818,12 +836,12 @@ func (p *Page) pickerKey(id NodeID, c *ctl, k KeyInput) bool {
 		case "End":
 			move(6 - int64(weekdayOf(ps.cur)))
 		case "Enter", " ":
-			if p.dtDayAllowed(id, s.kind, ps.cur) {
-				p.popupPress(id, c, popCell{op: opDay, arg: ps.cur})
-			}
+			p.pickerCommit(id, c)
+			return true
 		default:
 			return false
 		}
+		p.pickerLive(id, c)
 	case dtMonth:
 		switch k.Key {
 		case "ArrowLeft":
@@ -831,24 +849,59 @@ func (p *Page) pickerKey(id NodeID, c *ctl, k KeyInput) bool {
 		case "ArrowRight":
 			ps.cur++
 		case "ArrowUp":
-			ps.cur -= 3
+			ps.cur -= 4
 		case "ArrowDown":
-			ps.cur += 3
+			ps.cur += 4
 		case "PageUp":
 			ps.cur -= 12
 		case "PageDown":
 			ps.cur += 12
 		case "Enter", " ":
-			p.popupPress(id, c, popCell{op: opMonth, arg: ps.cur})
+			p.pickerCommit(id, c)
+			return true
 		default:
 			return false
 		}
 		ps.view = 1970 + floorDiv(ps.cur, 12)
+		p.pickerLive(id, c)
 	case dtTime:
 		return p.timePickerKey(id, c, k)
 	}
 	p.tree.mark(id, dirtyAttrs)
 	return true
+}
+
+// pickerLive puts the day or month the keyboard is on into the control, as
+// the native pickers do while an arrow key moves: input fires, change waits
+// for the choice.
+func (p *Page) pickerLive(id NodeID, c *ctl) {
+	s, ps := c.dt, c.pop
+	if s.kind == dtMonth {
+		s.v[fYear], s.v[fMonth] = 1970+int(floorDiv(ps.cur, 12)), int(ps.cur-floorDiv(ps.cur, 12)*12)+1
+	} else if s.kind != dtTime && (s.kind != dtLocal || ps.col < 0) && p.dtDayAllowed(id, s.kind, ps.cur) {
+		p.dtPickDay(s, ps.cur)
+	}
+	if nv := s.value(); nv != c.value {
+		c.value, c.dirty = nv, true
+		p.touchControl(id, c)
+		p.dispatchTrusted(id, "input", true, false, nil)
+	}
+	p.tree.mark(id, dirtyAttrs)
+}
+
+// pickerCommit closes the picker on its choice; change fires when the key
+// is released if the value differs from the one the picker opened on.
+func (p *Page) pickerCommit(id NodeID, c *ctl) {
+	in := p.in()
+	p.pickerLive(id, c)
+	if c.dt.kind == dtLocal {
+		return // the time is still to be chosen
+	}
+	if c.value != c.pop.orig {
+		in.chgID, in.chgPending = id, true
+	}
+	p.closePopup()
+	p.tree.mark(id, dirtyAttrs)
 }
 
 // timePickerKey handles keys in the columns of a time list: up and down change

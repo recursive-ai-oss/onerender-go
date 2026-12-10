@@ -383,7 +383,7 @@ func TestFormStateOfPickers(t *testing.T) {
 <input id=l type=datetime-local value="2024-05-06 07:08:00"><input id=m type=month value=2024-13><input id=w type=week value=2020-W53>
 <input id=c type=color value="#ABCDEF"><input id=c2 type=color value=red><input id=f type=file></form>`, nil)
 	for id, v := range map[string]string{"d": "", "d2": "2024-02-29", "t": "07:08:09.100", "l": "2024-05-06T07:08", "m": "", "w": "2020-W53",
-		"c": "#abcdef", "c2": "#000000", "f": ""} {
+		"c": "#abcdef", "c2": "#ff0000", "f": ""} {
 		n := byID(t, f, p, id)
 		if !n.HasInputValue || n.InputValue != v {
 			t.Errorf("%s: value %q (set %v), want %q", id, n.InputValue, n.HasInputValue, v)

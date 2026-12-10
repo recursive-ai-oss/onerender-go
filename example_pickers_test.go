@@ -43,6 +43,7 @@ func ExamplePage_SetToday() {
 	page.KeyDown(onerender.KeyInput{Key: "Enter"})
 	st, _ = page.State(d)
 	fmt.Println("value:", st.Value, "open:", st.Open)
+	page.KeyUp(onerender.KeyInput{Key: "Enter"}) // the choice's change event follows the release
 	// The year was empty while the digits went in, so the value became valid
 	// only once the calendar chose a day from today's month.
 	fmt.Println("change events:", changes)

@@ -223,6 +223,10 @@ func TestDateFieldTabAndLeave(t *testing.T) {
 	if got := p.control(d).dt.cur; got != 5 {
 		t.Errorf("current field %d, want 5 (the AM/PM)", got)
 	}
+	key(p, "Tab") // the picker button after the last field
+	if p.Focused() != d {
+		t.Fatalf("Tab from the last field left the control for %v, want the picker button", p.Focused())
+	}
 	key(p, "Tab")
 	if p.Focused() != byID(t, p, "z") {
 		t.Errorf("Tab from the last field went to %v", p.Focused())
@@ -308,7 +312,7 @@ func TestDatePickerByKeyboard(t *testing.T) {
 	if st, _ := p.State(d); st.Open {
 		t.Error("choosing a day closes the calendar")
 	}
-	if *ev != [2]int{1, 1} {
+	if *ev != [2]int{3, 1} { // one input per arrow, one change for the choice
 		t.Errorf("events: %v", *ev)
 	}
 	// Days outside min and max are disabled and cannot be chosen.
@@ -317,8 +321,8 @@ func TestDatePickerByKeyboard(t *testing.T) {
 		key(p, "ArrowDown")
 	}
 	key(p, "Enter")
-	if v := valueOf(t, p, "d"); v != "2024-03-02" {
-		t.Errorf("a day past max was chosen: %q", v)
+	if v := valueOf(t, p, "d"); v != "2024-03-09" {
+		t.Errorf("the keyboard stops at the last day allowed: %q", v)
 	}
 	key(p, "Escape")
 	if st, _ := p.State(d); st.Open {
@@ -413,7 +417,7 @@ func TestDateTimeLocalPicker(t *testing.T) {
 
 func TestColorInput(t *testing.T) {
 	p := newTestPage(t, `<body style="margin:0"><input id=a type=color value="#ABCDEF"><input id=b type=color value="red"><input id=c type=color></body>`, 500, 300)
-	for id, want := range map[string]string{"a": "#abcdef", "b": "#000000", "c": "#000000"} {
+	for id, want := range map[string]string{"a": "#abcdef", "b": "#ff0000", "c": "#000000"} {
 		if v := valueOf(t, p, id); v != want {
 			t.Errorf("#%s value %q, want %q", id, v, want)
 		}

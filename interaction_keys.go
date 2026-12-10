@@ -56,15 +56,37 @@ func (p *Page) keyDown(k KeyInput) {
 	}
 	st := p.in()
 	st.lastKey = true
+	// A release the host never sent does not hold back the next press.
+	st.dropUp = false
+	if st.chgPending {
+		st.chgPending = false
+		p.dispatchTrusted(st.chgID, "change", true, false, nil)
+	}
 	if k.Code == "" {
 		k.Code = defaultCode(k.Key)
+	}
+	if g := p.popupGrab(k); g != grabNone {
+		// A popup that is open (or opens on this key) takes the key before
+		// the page sees it.
+		p.keyDefault(k)
+		// A popup that stays open keeps the release too; one the key closed
+		// lets it through.
+		st.dropUp = g == grabBoth || st.open == st.focus && st.open != NoNode
+		p.restyleInteraction()
+		return
 	}
 	target := p.keyTarget()
 	fill := func(e *Event) {
 		e.Key, e.Code, e.Modifiers, e.Repeat, e.Location = k.Key, k.Code, k.Modifiers, k.Repeat, k.Location
 		e.IsComposing = p.composing(st.focus)
 	}
-	ok := p.dispatchTrusted(target, "keydown", true, true, fill)
+	cancelable := true
+	if c := p.control(st.focus); c != nil && k.Key == "Enter" && st.open == st.focus && c.kind == ckText && c.dt == nil && c.pop != nil && c.pop.cur >= 0 {
+		// The native suggestion list takes the Enter that picks from it:
+		// the page sees it, but it cannot cancel the pick.
+		cancelable, st.upPlain = false, true
+	}
+	ok := p.dispatchTrusted(target, "keydown", true, cancelable, fill)
 	p.restyleInteraction()
 	if !ok {
 		return
@@ -75,7 +97,51 @@ func (p *Page) keyDown(k KeyInput) {
 	if makesCharacter(k) && !p.dispatchTrusted(target, "keypress", true, true, fill) {
 		return
 	}
+	wasOpen := st.open
 	p.keyDefault(k)
+	if st.open != wasOpen && st.open == st.focus && st.open != NoNode {
+		// A picker a key opened keeps the matching key release.
+		if c := p.control(st.open); c != nil && (c.dt != nil || c.kind == ckColor) {
+			st.dropUp = true
+		}
+	}
+}
+
+// The ways an open popup takes a key.
+const (
+	grabNone = iota
+	// grabDown: the key press goes to the popup, the release reaches the page.
+	grabDown
+	// grabBoth: neither the press nor the release reaches the page.
+	grabBoth
+)
+
+// popupGrab says whether a popup takes a key press instead of the page, as a
+// native popup window does: a date or colour picker takes every key but Tab,
+// and a suggestion list takes the arrows that move in it and Escape.
+func (p *Page) popupGrab(k KeyInput) int {
+	st := p.in()
+	c := p.control(st.focus)
+	if c == nil || k.Key == "Tab" || p.Disabled(st.focus) {
+		return grabNone
+	}
+	if st.open == st.focus && c.pop != nil {
+		switch {
+		case c.dt != nil || c.kind == ckColor:
+			return grabDown
+		case c.kind == ckText:
+			switch k.Key {
+			case "Escape", "ArrowDown", "ArrowUp":
+				return grabBoth
+			}
+		}
+		return grabNone
+	}
+	if c.kind == ckText && c.dt == nil && k.Key == "ArrowDown" && k.Modifiers&(ModControl|ModAlt|ModMeta) == 0 && c.typ != "number" &&
+		c.value != "" && len(p.datalistMatches(st.focus, c)) > 0 {
+		return grabBoth
+	}
+	return grabNone
 }
 
 // makesCharacter reports whether a key press produces a character, and so a
@@ -110,13 +176,23 @@ func (p *Page) keyUp(k KeyInput) {
 		return
 	}
 	st := p.in()
+	if st.dropUp {
+		st.dropUp = false
+		return
+	}
 	if k.Code == "" {
 		k.Code = defaultCode(k.Key)
 	}
-	ok := p.dispatchTrusted(p.keyTarget(), "keyup", true, true, func(e *Event) {
+	cancelable := !st.upPlain
+	st.upPlain = false
+	ok := p.dispatchTrusted(p.keyTarget(), "keyup", true, cancelable, func(e *Event) {
 		e.Key, e.Code, e.Modifiers, e.Location = k.Key, k.Code, k.Modifiers, k.Location
 		e.IsComposing = p.composing(st.focus)
 	})
+	if st.chgPending {
+		st.chgPending = false
+		p.dispatchTrusted(st.chgID, "change", true, false, nil)
+	}
 	if !ok || st.focus == NoNode {
 		return
 	}
@@ -126,7 +202,7 @@ func (p *Page) keyUp(k KeyInput) {
 	}
 	if k.Key == " " {
 		switch c.kind {
-		case ckCheckbox, ckRadio, ckButton, ckInputButton, ckFile:
+		case ckCheckbox, ckRadio, ckButton, ckInputButton, ckFile, ckColor:
 			if !(c.kind == ckRadio && c.checked) {
 				p.Activate(st.focus)
 			}

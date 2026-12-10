@@ -153,6 +153,11 @@ func (p *Page) clickDefault(target NodeID, fromPointer bool) {
 		case ckFile:
 			p.chooseFiles(ctl, c)
 			return
+		case ckColor:
+			if !fromPointer && p.in().open != ctl {
+				p.openPopup(ctl, c)
+			}
+			return
 		}
 	}
 	// a label forwards the click to its control

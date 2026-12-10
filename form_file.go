@@ -180,7 +180,7 @@ func fileButtonStyle(parent *Style, disabled bool) *Style {
 		s.BorderRadius[i] = [2]Length{PxLength(3), PxLength(3)}
 	}
 	s.Padding = [4]Length{PxLength(2), PxLength(7), PxLength(2), PxLength(7)}
-	s.Margin[EdgeRight] = PxLength(8)
+	s.Margin[EdgeRight] = PxLength(4)
 	return s
 }
 
@@ -192,10 +192,14 @@ func (p *Page) syncFileFace(id NodeID, c *ctl) {
 		return
 	}
 	bs := fileButtonStyle(st, p.Disabled(id))
+	btn := fileButtonText
+	if p.tree.attrBool(id, "multiple") {
+		btn = fileButtonText + "s"
+	}
 	if c.kidPH == NoNode || !t.valid(c.kidPH) {
 		c.kidPH = t.newElem("span", bs)
 		t.nodes[c.kidPH].synth = true
-		c.kidPHT = t.newTxt(fileButtonText)
+		c.kidPHT = t.newTxt(btn)
 		t.nodes[c.kidPHT].synth = true
 		t.AppendChild(c.kidPH, c.kidPHT)
 		t.InsertBefore(id, c.kidPH, t.FirstChild(id))
@@ -206,6 +210,7 @@ func (p *Page) syncFileFace(id NodeID, c *ctl) {
 	_, _, _ = st, bs, c
 	line, _, _ := p.lineBox(st)
 	_ = line
-	c.autoW = p.measureString(st, fileButtonText) + 16 + 8 + p.measureString(st, c.fileLabel())
+	// Chrome gives a file input a width that does not depend on its label.
+	c.autoW = 18.92 * st.FontSize
 	c.autoH = 0
 }

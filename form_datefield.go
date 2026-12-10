@@ -79,6 +79,7 @@ type dtState struct {
 	kind   dtKind
 	v      [fCount]int // -1 for an empty field
 	cur    int         // index among the fields of the layout
+	onBtn  bool        // the picker button, after the last field, has the focus
 	buf    string      // what has been typed into the current field
 	sec    bool        // the face has a seconds field
 	ms     bool        // and a milliseconds field
@@ -308,6 +309,7 @@ func dtDigits(f dtFieldKind) int {
 // leave finishes the current field: a number below the field's least (a lone
 // zero in a month or day) is dropped.
 func (s *dtState) leave() {
+	s.onBtn = false
 	f := s.curField()
 	if lo, _ := s.bounds(f); s.v[f] >= 0 && s.v[f] < lo {
 		s.v[f] = -1
@@ -344,15 +346,30 @@ func (s *dtState) typeRune(r rune) bool {
 		return false
 	}
 	lo, hi := s.bounds(f)
+	// Typing is not limited by the other fields: a day of 31 in February is
+	// typed as such and leaves the value empty and invalid.
+	switch f {
+	case fDay:
+		hi = 31
+	case fWeek:
+		hi = 53
+	}
 	nb := s.buf + string(r)
 	v, _ := strconv.Atoi(nb)
-	if v > hi || len(nb) > dtDigits(f) {
+	switch {
+	case f == fYear && (v > hi || len(nb) > dtDigits(f)):
 		// The digit starts a new number.
 		nb = string(r)
 		v = int(r - '0')
-		if v > hi {
-			return true
-		}
+	case v > hi && f != fMilli:
+		// A number past the field's greatest becomes the greatest and
+		// finishes the field.
+		s.buf, s.v[f] = strconv.Itoa(hi), hi
+		s.advance()
+		return true
+	case len(nb) > dtDigits(f):
+		nb = string(r)
+		v = int(r - '0')
 	}
 	s.buf, s.v[f] = nb, v
 	// The field is complete when no further digit could make a valid number.
@@ -637,6 +654,9 @@ func (p *Page) dateKey(id NodeID, c *ctl, k KeyInput) bool {
 		return true
 	}
 	edit := !p.tree.attrBool(id, "readonly")
+	if s.onBtn && k.Key != " " && k.Key != "Enter" {
+		return plain // the button takes no field input
+	}
 	switch k.Key {
 	case "ArrowLeft":
 		s.moveTo(s.cur - 1)
@@ -686,10 +706,20 @@ func (p *Page) fieldTab(shift bool) bool {
 	}
 	s := c.dt
 	switch {
+	case shift && s.onBtn:
+		// back from the picker button to the last field
+		s.onBtn = false
 	case shift && s.cur > 0:
 		s.moveTo(s.cur - 1)
+	case !shift && s.onBtn:
+		s.leave()
+		return false
 	case !shift && s.cur+1 < len(s.fieldList()):
 		s.moveTo(s.cur + 1)
+	case !shift:
+		// after the last field the picker button is a stop of its own
+		s.leave()
+		s.onBtn = true
 	default:
 		s.leave()
 		return false

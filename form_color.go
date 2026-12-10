@@ -1,6 +1,9 @@
 package onerender
 
-import "unicode/utf8"
+import (
+	"math"
+	"unicode/utf8"
+)
 
 // The colour input (HTML Standard section 4.10.5.1.16). It shows its colour
 // as a swatch on a button, and a click or the keyboard opens a popup with a
@@ -27,8 +30,20 @@ func validSimpleColor(s string) bool {
 // sanitizeColor applies the value sanitization algorithm of a colour input: a
 // valid simple colour is lower-cased, anything else becomes black.
 func sanitizeColor(v string) string {
+	v = trimHTMLSpace(v)
 	if validSimpleColor(v) {
 		return asciiLower(v)
+	}
+	// Browsers read any opaque CSS colour (a name, a short hex, rgb()) and
+	// write it as lower-case #rrggbb.
+	if c, ok := cssColor(v, Color{A: 1}); ok && c.A >= 1 {
+		const hex = "0123456789abcdef"
+		b := []byte{'#', 0, 0, 0, 0, 0, 0}
+		for i, f := range [3]float32{c.R, c.G, c.B} {
+			n := int(math.Round(float64(unit(f)) * 255))
+			b[1+2*i], b[2+2*i] = hex[n>>4], hex[n&15]
+		}
+		return string(b)
 	}
 	return "#000000"
 }
@@ -67,23 +82,40 @@ func (p *Page) setColorUser(id NodeID, c *ctl, v string) {
 	p.dispatchTrusted(id, "change", true, false, nil)
 }
 
+// ChooseColor gives a colour input the colour a host's own picker returned,
+// as the library's picker would: the value is sanitized to lower-case
+// "#rrggbb" (three digits are doubled, an invalid colour becomes "#000000")
+// and input then change fire, even for the colour the input already holds. It does nothing for other elements or a disabled input.
+func (p *Page) ChooseColor(id NodeID, v string) {
+	p.refreshControls()
+	c := p.control(id)
+	if c == nil || c.kind != ckColor || p.Disabled(id) {
+		return
+	}
+	if h, ok := parseHexEntry(v); ok {
+		v = h
+	}
+	c.value, c.dirty = sanitizeColor(v), true
+	p.tree.mark(id, dirtyAttrs)
+	p.touchControl(id, c)
+	// A choice fires its events even when it names the colour already held.
+	p.dispatchTrusted(id, "input", true, false, nil)
+	p.dispatchTrusted(id, "change", true, false, nil)
+}
+
 // colorKey handles a key on a colour input.
 func (p *Page) colorKey(id NodeID, c *ctl, k KeyInput) bool {
 	if p.in().open == id && c.pop != nil {
 		return p.colorPopupKey(id, c, k)
 	}
 	switch k.Key {
-	case "Enter", " ":
-		p.openPopup(id, c)
+	case "Enter":
+		// Enter clicks the swatch button on key down, Space on key up, as
+		// for a button; the click opens the popup.
+		p.Activate(id)
 		return true
-	case "F4":
-		p.openPopup(id, c)
+	case " ":
 		return true
-	case "ArrowDown":
-		if k.Modifiers&ModAlt != 0 {
-			p.openPopup(id, c)
-			return true
-		}
 	}
 	return false
 }

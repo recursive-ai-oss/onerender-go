@@ -31,6 +31,10 @@ type interaction struct {
 	now            float64
 	caretT         float64 // when the caret last became visible
 	lastKey        bool    // the last input was from the keyboard
+	chgPending     bool    // a change event waits for the key release
+	chgID          NodeID
+	upPlain        bool // the next key release is not cancelable
+	dropUp         bool // the next key release belongs to a popup and is not delivered
 	clip           Clipboard
 	// pointer
 	buttons        int

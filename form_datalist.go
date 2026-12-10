@@ -144,6 +144,9 @@ func (p *Page) pickSuggestion(id NodeID, c *ctl, v string) {
 	c.noteAfter()
 	p.touchControl(id, c)
 	p.dispatchTrusted(id, "input", true, false, func(e *Event) { e.InputType, e.Data = "insertReplacementText", v })
+	// Choosing a suggestion commits the value at once.
+	p.in().focusValue[id] = c.reported()
+	p.dispatchTrusted(id, "change", true, false, nil)
 }
 
 // listKey handles a key on a text input whose suggestions may be open, and
@@ -154,7 +157,8 @@ func (p *Page) listKey(id NodeID, c *ctl, k KeyInput) bool {
 		return false
 	}
 	if in.open != id || c.pop == nil {
-		if k.Key == "ArrowDown" && k.Modifiers&ModAlt == 0 {
+		// A number input's arrows step it; they do not open its list.
+		if k.Key == "ArrowDown" && k.Modifiers&ModAlt == 0 && c.typ != "number" {
 			p.openPopup(id, c)
 			if len(p.datalistMatches(id, c)) == 0 {
 				p.closePopup()

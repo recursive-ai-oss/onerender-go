@@ -21,6 +21,10 @@ const (
 	ControlPartSliderTrack = "-webkit-slider-runnable-track"
 	// ControlPartSliderThumb is a range's thumb.
 	ControlPartSliderThumb = "-webkit-slider-thumb"
+	// ControlPartFileButton is the button of a file input, and
+	// ControlPartFileLabel the text beside it.
+	ControlPartFileButton = "-webkit-file-upload-button"
+	ControlPartFileLabel  = "file-selector-label"
 	// ControlPartMeterBar is a meter's bar.
 	ControlPartMeterBar = "-webkit-meter-bar"
 	// ControlPartMeterOptimum is a meter's filled part when its value is in
@@ -234,6 +238,18 @@ func (p *Page) ControlPart(id NodeID, part string) (Rect, bool) {
 			return Rect{}, false
 		}
 		return p.BoundingClientRect(kid)
+	case ckFile:
+		switch part {
+		case ControlPartFileButton:
+			if c.kidPH != NoNode {
+				return p.BoundingClientRect(c.kidPH)
+			}
+		case ControlPartFileLabel:
+			if c.kidText != NoNode {
+				return p.BoundingClientRect(c.kidText)
+			}
+		}
+		return Rect{}, false
 	case ckMeter:
 		r, ok := p.contentRect(id)
 		if !ok {
