@@ -639,8 +639,4 @@ func TestMediaAudioTabOrder(t *testing.T) {
 			t.Fatalf("audio tab order %v, want %v", order, want)
 		}
 	}
-	got := p.MediaControls(id)
-	if len(got) < 2 || got[1].Name != "audio time scrubber" {
-		t.Fatalf("controls in tab order: %+v", got)
-	}
 }

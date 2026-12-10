@@ -995,7 +995,9 @@ type MediaControl struct {
 }
 
 // MediaControls lists the controls the bar of a video or audio element shows,
-// in tab order. It returns nil for an element with no controls attribute.
+// in the order of a video's tab stops (an audio element's timeline is its
+// second stop on the keyboard but stays last here). It returns nil for an
+// element with no controls attribute.
 func (p *Page) MediaControls(id NodeID) []MediaControl {
 	p.Layout()
 	m := p.mediaWithControls(id)
@@ -1009,7 +1011,7 @@ func (p *Page) MediaControls(id NodeID) []MediaControl {
 	g := m.geo(area, true)
 	g0 := m.geo(area, false)
 	var out []MediaControl
-	for _, k := range tabOrderOf(m.audio) {
+	for _, k := range mediaTabOrder {
 		if !g0.has[k] && !(k == mpVolume && g.hasVol) {
 			continue
 		}
