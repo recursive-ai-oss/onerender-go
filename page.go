@@ -245,6 +245,7 @@ type Page struct {
 	baseSet     bool
 	baseURL     string
 	anim        *animEngine     // transitions and animations; nil until the page has any
+	media       *mediaState     // video and audio elements; nil until the page has any
 	vt          *ViewTransition // the running view transition
 	top         []topEntry      // popovers and modal dialogs in the top layer
 	vtBypass    bool            // paint the page itself, not the transition
@@ -328,6 +329,7 @@ func (p *Page) styleContext() onehtml.StyleContext {
 	}
 	p.styleInteraction(&ctx)
 	p.topContext(&ctx)
+	p.mediaContext(&ctx)
 	if vt := p.vt; vt != nil && vt.state == ViewTransitionRunning {
 		ctx.ViewTransition, ctx.ViewTransitionTypes = true, vt.types
 	}
@@ -372,6 +374,8 @@ func (p *Page) layout(ctx context.Context) error {
 		return nil
 	}
 	defer p.animScrollEvents()
+	defer p.mediaPump()
+	p.mediaStyleFlush()
 	p.inLayout = true
 	defer func() { p.inLayout = false }()
 	for pass := 0; ; pass++ {
