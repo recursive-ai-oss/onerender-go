@@ -630,7 +630,7 @@ func (p *Page) indexFragments() {
 		f := cur.f
 		x, y := cur.ox+f.X, cur.oy+f.Y
 		mat := cur.mat
-		if f.Box != nil && f.Kind == FragBox && f != p.root && f.Box.Style.Transform != "" {
+		if f.Box != nil && f.Kind == FragBox && f.Box.Style.Transform != "" {
 			mat = mat.mul(boxTransform(f, x, y))
 		}
 		if f.Node != NoNode && int(f.Node) < n {

@@ -305,6 +305,12 @@ func (c *layoutCtx) replacedSize(b *Box, e *edgeSet, cbW, cbH float64, cbHDef bo
 	var sw, sh float64
 	hasW, hasH := false, false
 	swl, shl := c.p.replacedSpecified(b, c.frame.Vertical())
+	switch c.flexContent {
+	case 1:
+		swl = Length{Kind: LengthAuto}
+	case 2:
+		shl = Length{Kind: LengthAuto}
+	}
 	if swl.Kind == LengthStretch && cbW >= 0 {
 		// The margin box fills the containing block (CSS Sizing 4 section 4.1).
 		sw, hasW = math.Max(0, cbW-e.ml-e.mr-bpH), true
@@ -449,6 +455,12 @@ func (c *layoutCtx) replacedSize(b *Box, e *edgeSet, cbW, cbH float64, cbHDef bo
 		maxH = contentFromSpecified(v, st, bpV)
 	} else if v, ok := natH(st.MaxHeight); ok {
 		maxH = v
+	}
+	switch c.flexContent {
+	case 1:
+		minW, maxW = 0, math.Inf(1)
+	case 2:
+		minH, maxH = 0, math.Inf(1)
 	}
 	if maxW < minW {
 		maxW = minW

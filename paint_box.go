@@ -33,6 +33,15 @@ type boxGeom struct {
 	// decoration: the edge at the cut (start, end) paints no shadow.
 	cutStart, cutEnd     bool
 	blockStart, blockEnd Edge
+	// strip is set for a piece of an inline box split over lines: sbb, spb
+	// and scb are its border, padding and content boxes as one unbroken
+	// strip, the area background and mask layers are laid out in (CSS
+	// Backgrounds 3 section 7.2, box-decoration-break: slice).
+	strip         bool
+	sbb, spb, scb Rect
+	// maskLayer is set while a mask layer is painted from this geometry: a
+	// mask clips to exactly the box it names, whatever lies over its edge.
+	maskLayer bool
 }
 
 // collapsedBorders reports whether a table, row group, row or column box
@@ -163,6 +172,9 @@ func (q *painter) geomOf(f *Fragment, x, y float64) boxGeom {
 	}
 	g.rp = shrinkRadii(g.rb, g.bw[EdgeTop], g.bw[EdgeRight], g.bw[EdgeBottom], g.bw[EdgeLeft])
 	g.rc = shrinkRadii(g.rp, g.pad[EdgeTop], g.pad[EdgeRight], g.pad[EdgeBottom], g.pad[EdgeLeft])
+	if sliceCut {
+		q.applyBlockStrip(&g, f, st)
+	}
 	if shapedBox(st) {
 		q.buildShape(f, st, &g)
 	}
@@ -317,6 +329,7 @@ func (q *painter) paintInlineBox(op *paintOp) {
 	g.cb = g.pb
 	g.rp = shrinkRadii(g.rb, g.bw[EdgeTop], g.bw[EdgeRight], g.bw[EdgeBottom], g.bw[EdgeLeft])
 	g.rc = g.rp
+	q.applyStrip(&g, f, st)
 	q.paintDecor(f.Node, st, &g, false, nil)
 }
 
@@ -580,6 +593,23 @@ func (q *painter) bleedAmount(st *Style, g *boxGeom, r Rect, rr Radii) float64 {
 	return d
 }
 
+// underBorderClip widens a padding-box clip to the border box when opaque
+// solid borders cover the difference anyway. The result looks the same, but
+// the background no longer ends on the border's inner edge, where two
+// anti-aliased shapes meeting along a curve would leave a faint seam.
+func (q *painter) underBorderClip(st *Style, g *boxGeom, a Area) Area {
+	if g.maskLayer {
+		return a
+	}
+	if a == AreaContent && g.cb == g.pb && g.rc == g.rp {
+		a = AreaPadding
+	}
+	if a == AreaPadding && q.bordersHideEdge(st, g) {
+		return AreaBorder
+	}
+	return a
+}
+
 // bleedAvoid shrinks a border-box clip by bleedAmount.
 func (q *painter) bleedAvoid(st *Style, g *boxGeom, r Rect, rr Radii) (Rect, Radii) {
 	d := q.bleedAmount(st, g, r, rr)
@@ -607,6 +637,7 @@ func (q *painter) paintBackground(node NodeID, st *Style, g *boxGeom, canvas boo
 		if n := len(ps.Layers); n > 0 && (canvas || !ps.Layers[n-1].Clip.isShapeClip()) {
 			clip = ps.Layers[n-1].Clip
 		}
+		clip = q.underBorderClip(st, g, clip)
 		r, rr := q.areaRect(g, clip)
 		bleed := 0.0
 		if canvas {
@@ -706,6 +737,18 @@ func tileAxis(origin, avail, size float64, pos BgPos, rep Repeat) (start, sz, ga
 func (q *painter) paintFadedLayer(node NodeID, st *Style, g *boxGeom, ly *BgLayer, idx int, canvas bool) {
 	cf := ly.Image.Fade
 	if cf == nil {
+		if fl := ly.Image.Filter; len(fl) > 0 {
+			// filter(): the image is drawn at its final size, then filtered,
+			// so lengths in the functions are not scaled with it (Filter
+			// Effects 1 section 6).
+			if q.l.PushFilter(q.uid(node, partLayer, 140+min(idx, 100)), fl) == nil {
+				plain := *ly
+				plain.Image.Filter = nil
+				q.paintLayer(node, st, g, &plain, idx, canvas)
+				q.l.PopFilter()
+			}
+			return
+		}
 		q.paintLayer(node, st, g, ly, idx, canvas)
 		return
 	}
@@ -739,8 +782,19 @@ func (q *painter) paintFadedLayer(node NodeID, st *Style, g *boxGeom, ly *BgLaye
 }
 
 func (q *painter) paintLayer(node NodeID, st *Style, g *boxGeom, ly *BgLayer, idx int, canvas bool) {
-	clipR, clipRad := q.areaRect(g, ly.Clip)
+	lyClip := q.underBorderClip(st, g, ly.Clip)
+	clipR, clipRad := q.areaRect(g, lyClip)
 	orgR, _ := q.areaRect(g, ly.Origin)
+	if g.strip {
+		switch ly.Origin {
+		case AreaPadding:
+			orgR = g.spb
+		case AreaContent:
+			orgR = g.scb
+		default:
+			orgR = g.sbb
+		}
+	}
 	if canvas {
 		clipR, orgR, clipRad = g.bb, g.bb, Radii{}
 		if q.hasCanvasRoot {
@@ -751,10 +805,10 @@ func (q *painter) paintLayer(node NodeID, st *Style, g *boxGeom, ly *BgLayer, id
 		// to a box, so tiles reach out as far as the canvas does.
 		w, h := q.canvasExtent()
 		clipR, clipRad = Rect{-q.sx, -q.sy, w, h}, Radii{}
-	} else if ly.Clip == AreaBorder {
+	} else if lyClip == AreaBorder {
 		clipR, clipRad = q.bleedAvoid(st, g, clipR, clipRad)
 	}
-	if ly.AttachFixed {
+	if ly.AttachFixed && (q.xform == 0 || canvas) {
 		orgR = Rect{0, 0, q.vpW, q.vpH}
 	} else if ly.AttachLocal && g.hasLoc && !canvas {
 		orgR = g.loc
@@ -1460,4 +1514,122 @@ func outlineExtent(f *Fragment) rectSet {
 		}
 	}
 	return r
+}
+
+// applyBlockStrip lays the pieces of a block box that columns or pages cut end
+// to end, so that a background or mask layer is positioned and sized against
+// the whole box and each piece shows its own slice of it (CSS Fragmentation 3
+// section 5.3: box-decoration-break: slice renders as if the box were not
+// fragmented). Only horizontal boxes with a plain stack of pieces are laid out
+// this way.
+func (q *painter) applyBlockStrip(g *boxGeom, f *Fragment, st *Style) {
+	if f.Kind != FragBox || f.Node == NoNode || f.ghost || f.capT != 0 || f.capB != 0 || f.Box.collapsedTable {
+		return
+	}
+	idx := q.p.fragIndex()
+	if int(f.Node) >= len(idx) {
+		return
+	}
+	off, total, n, found := 0.0, 0.0, 0, false
+	var first, last *Fragment
+	for _, fr := range idx[f.Node] {
+		if fr.text || fr.f.Kind != FragBox || fr.f.ghost || fr.f.Box != f.Box {
+			continue
+		}
+		if fr.f.capT != 0 || fr.f.capB != 0 {
+			return
+		}
+		if fr.f == f {
+			found, off = true, total
+		}
+		if first == nil {
+			first = fr.f
+		}
+		last = fr.f
+		if st.WritingMode.Vertical() {
+			total += fr.f.W
+		} else {
+			total += fr.f.H
+		}
+		n++
+	}
+	if n < 2 || !found || first.Resumed || last.Continued {
+		return
+	}
+	if st.WritingMode.Vertical() {
+		// The pieces stack sideways; the first lies at the block start, which
+		// is the right edge in vertical-rl.
+		bs, be := blockEdges(st.WritingMode)
+		px := func(e Edge) float64 {
+			if l := st.Padding[e]; l.Kind == LengthPx {
+				return l.Px
+			}
+			return 0
+		}
+		btop, bbot := borderUsed(st, EdgeTop), borderUsed(st, EdgeBottom)
+		var x0 float64
+		if bs == EdgeRight {
+			x0 = g.bb.X + g.bb.W + off - total
+		} else {
+			x0 = g.bb.X - off
+		}
+		g.strip = true
+		g.sbb = Rect{x0, g.bb.Y, total, g.bb.H}
+		l, r := bs, be
+		if bs == EdgeRight {
+			l, r = be, bs
+		}
+		g.spb = Rect{g.sbb.X + borderUsed(st, l), g.sbb.Y + btop, math.Max(0, total-borderUsed(st, l)-borderUsed(st, r)), math.Max(0, g.bb.H-btop-bbot)}
+		g.scb = Rect{g.spb.X + px(l), g.spb.Y + px(EdgeTop), math.Max(0, g.spb.W-px(l)-px(r)), math.Max(0, g.spb.H-px(EdgeTop)-px(EdgeBottom))}
+		return
+	}
+	bt, bb := borderUsed(st, EdgeTop), borderUsed(st, EdgeBottom)
+	bl, br := borderUsed(st, EdgeLeft), borderUsed(st, EdgeRight)
+	pt := math.Max(0, first.padT-bt)
+	pb := math.Max(0, last.endEdge-bb)
+	g.strip = true
+	g.sbb = Rect{g.bb.X, g.bb.Y - off, g.bb.W, total}
+	g.spb = Rect{g.sbb.X + bl, g.sbb.Y + bt, math.Max(0, g.sbb.W-bl-br), math.Max(0, total-bt-bb)}
+	g.scb = Rect{g.spb.X + g.pad[EdgeLeft], g.spb.Y + pt, math.Max(0, g.spb.W-g.pad[EdgeLeft]-g.pad[EdgeRight]), math.Max(0, g.spb.H-pt-pb)}
+}
+
+// applyStrip lays the pieces of an inline box split over lines end to end,
+// so that a background or mask layer is positioned and sized against the
+// whole box and each piece shows its own slice of it (CSS Backgrounds 3
+// section 7.2, box-decoration-break: slice). Only horizontal left-to-right
+// boxes are laid out this way; others keep the piece as the area.
+func (q *painter) applyStrip(g *boxGeom, f *Fragment, st *Style) {
+	if f.Kind != FragInline || f.Node == NoNode || st.BoxDecorationClone || st.WritingMode.Vertical() || st.Direction == DirectionRTL || f.edgeOwn&edgeOwnSet != 0 {
+		return
+	}
+	idx := q.p.fragIndex()
+	if int(f.Node) >= len(idx) {
+		return
+	}
+	off, total, n, found := 0.0, 0.0, 0, false
+	for _, fr := range idx[f.Node] {
+		if fr.text || fr.f.Kind != FragInline {
+			continue
+		}
+		if fr.f == f {
+			found, off = true, total
+		}
+		total += fr.f.W
+		n++
+	}
+	if n < 2 || !found {
+		return
+	}
+	pad := func(e Edge) float64 {
+		if l := st.Padding[e]; l.Kind == LengthPx {
+			return l.Px
+		}
+		return 0
+	}
+	bl, br := borderUsed(st, EdgeLeft), borderUsed(st, EdgeRight)
+	bt, bb := g.bw[EdgeTop], g.bw[EdgeBottom]
+	g.strip = true
+	g.sbb = Rect{g.bb.X - off, g.bb.Y, total, g.bb.H}
+	g.spb = Rect{g.sbb.X + bl, g.sbb.Y + bt, math.Max(0, total-bl-br), math.Max(0, g.bb.H-bt-bb)}
+	g.scb = Rect{g.spb.X + pad(EdgeLeft), g.spb.Y + pad(EdgeTop), math.Max(0, g.spb.W-pad(EdgeLeft)-pad(EdgeRight)), math.Max(0, g.spb.H-pad(EdgeTop)-pad(EdgeBottom))}
 }

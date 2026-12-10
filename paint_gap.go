@@ -99,9 +99,11 @@ func (q *painter) paintGapDecorations(f *Fragment, geo *gapGeom, ox, oy float64)
 				// (CSS Fragmentation 3 section 5.2) and carries no rule.
 				continue
 			}
-			if s.free && f.sliced {
-				// A fragmented flex container decorates only gaps that were set
-				// (observed in browsers).
+			if a == gapRow && f.sliced && f.Continued && geo.kind == gapGrid && len(s.next) > 0 && !gridHoldsAny(f, s.next) {
+				// The items the gap lies above are in a later piece: a break
+				// moved the rows after it on, and the gap that meets the break
+				// is cut off with it (CSS Fragmentation 3 section 5.2). A gap
+				// above empty rows stays.
 				continue
 			}
 			tot := geo.total[a]
@@ -302,7 +304,7 @@ func gapSegments(gs *gapStyle, geo *gapGeom, a int, s *gapStrip, win [2]float64)
 			}
 			if highE.at > win[1] {
 				highE, highX = gapEnd{at: win[1]}, false
-			} else if geo.kind == gapGrid && ej != nil && ej.a <= win[1]+1e-6 && ej.b > win[1]+1e-6 && !math.IsInf(win[1], 1) {
+			} else if geo.kind == gapGrid && ej != nil && ej.a <= win[1]+1e-6 && ej.b > win[1]-1e-6 && !math.IsInf(win[1], 1) {
 				// The break falls inside the gap that ends the segment: the
 				// segment runs on to the break.
 				highE, highX = gapEnd{at: win[1]}, false
@@ -385,4 +387,20 @@ func crossRuleWidth(cross *gapAxis, j *gapJoin, n int) float64 {
 		n = j.n
 	}
 	return cross.widthAt(j.idx, n)
+}
+
+// gridHoldsAny reports whether a piece of a fragmented grid holds a box of the
+// list.
+func gridHoldsAny(f *Fragment, boxes []*Box) bool {
+	for _, k := range f.Children {
+		if k.Kind != FragBox {
+			continue
+		}
+		for _, b := range boxes {
+			if k.Box == b {
+				return true
+			}
+		}
+	}
+	return false
 }

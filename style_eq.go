@@ -1021,6 +1021,14 @@ func eqBgImage(a, b *BgImage) bool {
 	if a.Density != b.Density {
 		return false
 	}
+	if len(a.Filter) != len(b.Filter) {
+		return false
+	}
+	for i := range a.Filter {
+		if a.Filter[i] != b.Filter[i] {
+			return false
+		}
+	}
 	if a.Fade != b.Fade {
 		if a.Fade == nil || b.Fade == nil || len(a.Fade.Images) != len(b.Fade.Images) {
 			return false

@@ -395,6 +395,28 @@ func (q *painter) decorationsOf(b *Box) []decoRef {
 		if a.Atomic || a.OutOfFlow {
 			break
 		}
+		// A block inside an inline box is a block child of that inline, so
+		// the inline's decoration reaches its text too (CSS 2.2 section
+		// 9.2.1.1 splits the inline around the block; the decorating box
+		// stays the inline element).
+		if a.Kind == BoxBlock && len(a.around) > 0 {
+			for k := len(a.around) - 1; k >= 0; k-- {
+				n := a.around[k]
+				st := q.p.tree.nodes[n].style
+				if st == nil || st.Paint.Deco.Lines == 0 {
+					continue
+				}
+				dup := false
+				for _, o := range out {
+					if o.node == n {
+						dup = true
+					}
+				}
+				if !dup {
+					out = append(out, decoRef{n, a, &st.Paint.Deco})
+				}
+			}
+		}
 	}
 	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
 		out[i], out[j] = out[j], out[i]
@@ -623,7 +645,15 @@ func (q *painter) paintDecoLines(owner NodeID, d decoRef, op *paintOp, base floa
 		if s.Lines&DecoOverline != 0 {
 			// observed in browsers: the overline sits just above the top of the
 			// font's ascent, its whole thickness outside it
-			line(2, math.Floor(ly)-thick)
+			top := ly
+			if d.box != nil && d.box != op.f.Box && !d.box.Style.WritingMode.Vertical() && !op.f.Box.Style.WritingMode.Vertical() {
+				// The lines of all the descendants sit where the decorating
+				// box's own would: above the ascent of its font, not of the
+				// text's (CSS 2.2 section 16.3.1).
+				st := d.box.Style
+				top = lbase - q.p.fonts.resolve(st).metrics(st.FontSize).ascent
+			}
+			line(2, math.Floor(top)-thick)
 		}
 		return
 	}

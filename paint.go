@@ -140,11 +140,14 @@ type painter struct {
 	dpr            float64
 	tags           bool
 	seen           []bool
-	seq            []uint16
-	order          int
-	depth          int
-	open           []openScope
-	floor          int
+	// inlineClipRef holds the clip-path reference box of the first fragment
+	// of each inline box that has been cut so far, see pushClipShape.
+	inlineClipRef map[NodeID]Rect
+	seq           []uint16
+	order         int
+	depth         int
+	open          []openScope
+	floor         int
 	// base is the scope chain open at the floor: scopes of the enclosing
 	// contexts, already pushed outside any transform or group this context
 	// opened, so ops inside never push them again.
@@ -186,6 +189,8 @@ type painter struct {
 	// canvasInRoot says the root's own effects apply to the canvas, which the
 	// root's context then paints.
 	canvasInRoot bool
+	// xform counts the transformed contexts being painted.
+	xform int
 	// rootBars holds the viewport's scrollbars while the root's effects are
 	// open: they belong to the viewport, not to the root element, so opacity,
 	// filters and the like leave them alone.
@@ -534,6 +539,26 @@ func (q *painter) paintCanvasIn(area Rect) {
 	}
 	q.canvasFrom = src
 	q.l.SetNode(src)
+	if p.paged == nil && root.scr != nil {
+		// The viewport's scrollbar gutters stay clear of the canvas
+		// background (observed in browsers); a bar that shows is drawn over
+		// them anyway.
+		if rm := root.scr.room; rm.l > 0 || rm.r > 0 {
+			if root.scr.bars.v {
+				// A shown bar may be transparent, so the canvas stays under
+				// it; only the mirrored gutter of both-edges is left clear.
+				if st.WritingMode.Vertical() {
+					rm = barRoom{}
+				} else if st.Direction == DirectionRTL {
+					rm.l = 0
+				} else {
+					rm.r = 0
+				}
+			}
+			x0, x1 := math.Max(area.X, rm.l), math.Min(area.X+area.W, q.vpW-rm.r)
+			area.X, area.W = x0, math.Max(0, x1-x0)
+		}
+	}
 	g := boxGeom{bb: area, pb: area, cb: area}
 	q.hasCanvasRoot = p.paged == nil
 	if q.pageBox != nil && q.pageBox.hasCanvasBox {
@@ -543,7 +568,19 @@ func (q *painter) paintCanvasIn(area Rect) {
 		q.hasCanvasRoot = true
 		q.canvasRoot = q.geomOf(&cp, cb.X, cb.Y)
 	} else if q.hasCanvasRoot {
-		q.canvasRoot = q.geomOf(root, root.X-q.sx, root.Y-q.sy)
+		cp := *root
+		if root.scr != nil {
+			// A root with no extent on an axis positions the canvas
+			// background against the scrollport on it, which keeps an image
+			// from vanishing (observed in browsers).
+			if cp.W <= 0 {
+				cp.W = root.scr.cw
+			}
+			if cp.H <= 0 {
+				cp.H = root.scr.ch
+			}
+		}
+		q.canvasRoot = q.geomOf(&cp, root.X-q.sx, root.Y-q.sy)
 	}
 	q.paintBackground(src, cst, &g, true)
 }
@@ -576,6 +613,12 @@ func (q *painter) paintCtx(f *Fragment, ox, oy float64, sc *scopeNode, pl *plane
 	x, y := ox+f.X, oy+f.Y
 	st := f.Box.Style
 	isRoot := f == q.rootFrag()
+	if st.Transform != "" || st.WillChangeFixed {
+		// background-attachment: fixed does not hold inside a transformed
+		// box (CSS Transforms 1 section 2): it paints as scroll.
+		q.xform++
+		defer func() { q.xform-- }()
+	}
 	if pl == nil && q.p3 == nil && !isRoot && f.Kind == FragBox && preserves3D(st) {
 		q.paint3D(f, ox, oy, sc)
 		return
@@ -620,7 +663,7 @@ func (q *painter) paintCtx(f *Fragment, ox, oy float64, sc *scopeNode, pl *plane
 		if len(cut) >= 3 {
 			push(ItemPushClipPath, l.PushClipPath(q.uid(f.Node, partEffect, 4), clipPolygon(cut), FillNonZero) == nil)
 		}
-	} else if !isRoot && st.Transform != "" {
+	} else if st.Transform != "" {
 		if q.paintHiddenBack(f, x, y) {
 			q.floor, q.base = saveFloor, saveBase
 			return
@@ -676,7 +719,7 @@ func (q *painter) paintCtx(f *Fragment, ox, oy float64, sc *scopeNode, pl *plane
 	if len(ps.Filter) > 0 {
 		push(ItemPushFilter, l.PushFilter(q.uid(f.Node, partEffect, 2), ps.Filter) == nil)
 	}
-	if ps.FilterRef != "" && len(ps.Filter) == 0 && (f.W == 0 || f.H == 0) && len(f.Children) == 0 {
+	if ps.FilterRef != "" && len(ps.Filter) == 0 && (f.W == 0 || f.H == 0) && len(f.Children) == 0 && !q.emptySVGShape(f.Node) {
 		q.paintEmptyFilter(f, ps.FilterRef, x, y)
 	}
 	if hostScopeIsNew(f) {

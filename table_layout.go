@@ -19,6 +19,9 @@ func tableEdgesOf(e edgeSet, m *tblModel) tableEdges {
 	if m.collapse {
 		return tableEdges{bt: m.edgeHalf[0], br: m.edgeHalf[1], bb: m.edgeHalf[2], bl: m.edgeHalf[3]}
 	}
+	if m.noPad {
+		return tableEdges{bt: e.bt, br: e.br, bb: e.bb, bl: e.bl}
+	}
 	return tableEdges{e.bt, e.br, e.bb, e.bl, e.pt, e.pr, e.pb, e.pl}
 }
 
@@ -42,8 +45,10 @@ func (c *layoutCtx) tablePrepare(b *Box) *tblModel {
 	}
 	m := c.buildTableModel(b)
 	b.collapsedTable = false
+	m.noPad = false
 	if m.collapse && !c.resolveCollapsedBorders(m) {
 		m.collapse = false
+		m.noPad = m.ncols == 0
 	}
 	if !m.collapse {
 		for i := range m.cells {
@@ -451,6 +456,21 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 		kids = append(kids, capFrag(cp))
 	}
 	gridY := cursor
+	// A height that a flex or grid container, or an inset pair, gives a table
+	// is the height of the wrapper box, captions included (CSS Tables 3 section 3.1), so the grid gets what they leave.
+	// The bottom captions are laid out now to learn their height and moved
+	// below the rows later.
+	var bottomFrags []*Fragment
+	bottomH := 0.0
+	if in.hasFixedH && !in.fixedHGrid && len(bottomCaps) > 0 {
+		at := cursor
+		cursor = 0
+		for _, cp := range bottomCaps {
+			bottomFrags = append(bottomFrags, capFrag(cp))
+		}
+		bottomH = cursor
+		cursor = at
+	}
 
 	// Cells: natural heights at their column widths.
 	ts := c.p.fpool.getTable()
@@ -657,6 +677,9 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 	case measuring:
 	case in.hasFixedH:
 		hSpec, hDef = in.fixedH, true
+		if !in.fixedHGrid {
+			hSpec = math.Max(0, hSpec-gridY-bottomH)
+		}
 	case st.Height.Kind == LengthPx || st.Height.Kind == LengthCalc && !st.Height.HasPercent():
 		hSpec, hDef = st.Height.Resolve(0), true
 		if st.BoxSizing != BoxSizingBorder {
@@ -1093,8 +1116,16 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 	}
 
 	// Bottom captions.
-	for _, cp := range bottomCaps {
-		kids = append(kids, capFrag(cp))
+	if bottomFrags != nil {
+		for _, f := range bottomFrags {
+			f.Y += cursor
+			kids = append(kids, f)
+		}
+		cursor += bottomH
+	} else {
+		for _, cp := range bottomCaps {
+			kids = append(kids, capFrag(cp))
+		}
 	}
 	H := cursor
 	frag.W, frag.H = W, H

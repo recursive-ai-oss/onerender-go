@@ -31,6 +31,10 @@ type flowIn struct {
 	// content in a column container of indefinite height (CSS Flexbox 1
 	// section 9.8).
 	fixedHIndef bool
+	// fixedHGrid says the fixed height of a table is the height of its grid,
+	// the captions coming on top as they do for a specified height, not the
+	// height of the whole wrapper box.
+	fixedHGrid  bool
 	shrink      bool // size an auto width to fit its content
 	cbWIndef    bool // the containing block width is being measured (percentages act as auto)
 	forceNewBFC bool
@@ -78,6 +82,10 @@ type flowIn struct {
 	// first carries the ::first-line and ::first-letter styles a parent
 	// hands to its first in-flow block child.
 	first firstStyles
+	// mkA and mkD are the extents above and below the baseline that an
+	// outside marker of an ancestor list item gives the first line inside
+	// this box (CSS Lists 3 section 3.1: the marker is placed in that line).
+	mkA, mkD float64
 	// trim says which sides of this box's first and last formatted lines an
 	// ancestor's text-box-trim reaches (CSS Inline 3 section 6.1).
 	trim TextBoxTrim
@@ -160,20 +168,21 @@ type layoutCache struct {
 }
 
 type cacheKey struct {
-	cbW, cbH, fixedW, fixedH                                 float64
-	cbHDef, hasFixedW, hasFixedH, fixedHIndef, shrink, indef bool
-	strut                                                    marginStrut
-	dir                                                      Direction
-	pctW, pctE                                               float64
-	autoH                                                    bool
-	bars                                                     barSet
+	cbW, cbH, fixedW, fixedH                                             float64
+	cbHDef, hasFixedW, hasFixedH, fixedHIndef, fixedHGrid, shrink, indef bool
+	strut                                                                marginStrut
+	dir                                                                  Direction
+	pctW, pctE                                                           float64
+	autoH                                                                bool
+	bars                                                                 barSet
 	// sub hashes the tracks a parent grid imposes on a subgrid.
 	sub uint64
 	// wa is the parent's -webkit- text-align, which moves block children.
-	wa    WebkitAlign
-	first firstStyles
-	trim  TextBoxTrim
-	mtrim uint8
+	wa       WebkitAlign
+	first    firstStyles
+	mkA, mkD float64
+	trim     TextBoxTrim
+	mtrim    uint8
 	// prevRel is the distance from the box's start to the end of the line
 	// above it (see flowIn.prevLine).
 	hasPrev bool
@@ -246,6 +255,12 @@ func (s staticAlign) offset(boxSize float64) float64 {
 
 type layoutCtx struct {
 	p *Page
+	// flexContent makes replacedSize give a flex item's content size on one
+	// axis: 1 reads the specified width as auto and ignores min-width and
+	// max-width, 2 does the same for the height (CSS Flexbox 1 sections 4.5
+	// and 9.2: neither the specified size nor the main-axis limits take part
+	// in the content size).
+	flexContent int8
 	// atomCB is the positioned inline box around the atomic inline being
 	// laid out, which absolutely positioned boxes inside it have as their
 	// containing block (CSS 2.2 section 10.1, item 4). A positioned block

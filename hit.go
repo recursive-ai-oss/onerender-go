@@ -327,7 +327,7 @@ func (w *hitWalk) buildContext(f *Fragment, ox, oy float64, mat affine, clips []
 	defer func() { w.depth-- }()
 	x, y := ox+f.X, oy+f.Y
 	isRoot := f == w.p.root
-	if f.Box != nil && f.Kind == FragBox && f.Box.Style.Transform != "" && !isRoot {
+	if f.Box != nil && f.Kind == FragBox && f.Box.Style.Transform != "" {
 		mat = mat.mul(w.transformFor(f, x, y))
 	}
 	inv, ok := mat.invert()

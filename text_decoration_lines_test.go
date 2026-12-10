@@ -156,3 +156,26 @@ func TestFromFontThicknessOfZeroSizedTextPaintsNothing(t *testing.T) {
 		}
 	}
 }
+
+// An overline propagated from a block to text in a smaller font stays at the
+// block's own position, above the ascent of the block's font, so it is one
+// straight line whatever the descendants' size and vertical-align (CSS 2.2
+// section 16.3.1).
+func TestPropagatedOverlineUsesDecoratingBoxAscent(t *testing.T) {
+	p := newTestPage(t, `<!DOCTYPE html><body style="margin:0;font:60px/1 Liberation Serif"><div style="text-decoration:overline;text-decoration-skip-ink:none"><span style="font-size:24px;vertical-align:12px">abc</span><span style="font-size:24px">def</span></div>`, 400, 300)
+	var tops []float64
+	for _, it := range paintKinds(t, p) {
+		if it.Kind == ItemFillRect && it.Rect.H < 8 {
+			tops = append(tops, it.Rect.Y)
+		}
+	}
+	if len(tops) != 2 || tops[0] != tops[1] {
+		t.Fatalf("overline tops %v, want two equal", tops)
+	}
+	// The line lies above the text of the 24px runs by more than their ascent.
+	for _, it := range paintKinds(t, p) {
+		if it.Kind == ItemGlyphRun && it.Rect.Y-tops[0] < 24 {
+			t.Errorf("glyph run at %v is too close under the overline at %v", it.Rect.Y, tops[0])
+		}
+	}
+}

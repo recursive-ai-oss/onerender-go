@@ -756,6 +756,23 @@ func (g *gridRun) rowContribsAll() {
 	g.applyShims()
 }
 
+// cyclicRowBaseline reports whether an item's block size is a percentage of
+// an intrinsically sized row it spans: the size depends on the track and the
+// track on the item's baseline, a cycle that drops the item from its baseline
+// group.
+func (g *gridRun) cyclicRowBaseline(it *gItem) bool {
+	if g.st.WritingMode.Vertical() || it.sub != nil || !it.st.Height.HasPercent() {
+		return false
+	}
+	tr := g.ax[gRow].tracks
+	for i := it.pos[gRow]; i < it.pos[gRow]+it.span[gRow] && i < len(tr); i++ {
+		if i >= 0 && (tr[i].minIntrinsic() || tr[i].maxIntrinsic()) {
+			return true
+		}
+	}
+	return false
+}
+
 // applyShims implements baseline alignment in the row axis (CSS Grid 2
 // section 6.6): items that share a baseline group get extra margin on the
 // start (first baseline) or end (last baseline) side so their baselines line
@@ -777,7 +794,7 @@ func (g *gridRun) applyShims() {
 		for _, it := range o.items {
 			if o == g {
 				// A subgrid's items keep what its own groups gave them.
-				it.shim, it.shimEnd = 0, false
+				it.shim, it.shimEnd, it.oppFirst = 0, false, false
 			}
 			if it.sub != nil && it.subAx[gRow] && !it.orth && depth < maxSubgridNest && owns && it.sub.lanes == nil {
 				add(it.sub, base+it.pos[gRow]-it.sub.ax[gRow].offset, depth+1)
@@ -798,6 +815,12 @@ func (g *gridRun) applyShims() {
 				continue
 			}
 			it.cbase = 0
+			if o.cyclicRowBaseline(it) {
+				// An item whose size depends on an intrinsically sized row
+				// does not take part in baseline alignment; its fallback
+				// alignment applies (CSS Grid 2 section 6.6).
+				continue
+			}
 			kind := al.Kind
 			if kind != AlignBaseline && kind != AlignLastBaseline && !o.c.isIsland(it.box) && it.sub == nil && o.lanes == nil {
 				// A block container whose own content is aligned by a baseline
@@ -811,6 +834,12 @@ func (g *gridRun) applyShims() {
 						it.cbase = 2
 					}
 				}
+			}
+			if kind == AlignBaseline && it.cbase == 0 && opposesFlow(o.st, it.st) {
+				it.oppFirst = true
+				k := pos + it.span[gRow] - 1
+				last[k] = append(last[k], ent{it, o})
+				continue
 			}
 			switch kind {
 			case AlignBaseline:
@@ -847,6 +876,9 @@ func (g *gridRun) applyShims() {
 		}
 		// A shim a subgrid already gave the item moves its baseline.
 		sh := it.shim
+		if it.oppFirst {
+			return 0, e.mb + f.baseline + sh
+		}
 		if lastB {
 			return e.mt + base + sh, h - e.mt - base + sh
 		}
@@ -1139,6 +1171,9 @@ func (g *gridRun) placeItem(it *gItem) {
 		switch alY.Kind {
 		case AlignBaseline:
 			py = y + e0.mt + g.shimOf(it)
+			if it.oppFirst {
+				py = y + ah - f.H - e0.mb - g.shimOf(it)
+			}
 			if it.shimEnd {
 				py = y + it.shim
 			}
@@ -1234,6 +1269,18 @@ func (g *gridRun) inlineBaselineItem(it *gItem, kind AlignKind, last bool, n int
 	return k, e, true
 }
 
+// centralFix converts the alphabetic baseline of an item in a vertical grid
+// to the one the container offers its own line: the line puts the container's
+// central baseline where its own font's centre lies, so the item's centre
+// has to lie there too (CSS Writing Modes 4 section 4.1; observed in browsers
+// for form controls).
+func (g *gridRun) centralFix(it *gItem) float64 {
+	if !g.st.WritingMode.Vertical() || g.st.TextOrientation == TextOrientationSideways || g.c.isIsland(it.box) {
+		return 0
+	}
+	return g.c.centralShift(g.st) - g.c.centralShift(it.box.Style)
+}
+
 // baselines records the first and last baseline of the container: those of
 // the first item in the first row and of the item reaching the last row.
 func (g *gridRun) baselines(out *gridOut) {
@@ -1258,11 +1305,11 @@ func (g *gridRun) baselines(out *gridOut) {
 	// Alignment 3 section 9.1).
 	out.first = best.frag.absY + best.frag.H
 	if best.frag.hasBase {
-		out.first = best.frag.absY + best.frag.baseline
+		out.first = best.frag.absY + best.frag.baseline + g.centralFix(best)
 	}
 	out.last = lastIt.frag.absY + lastIt.frag.H
 	if lastIt.frag.hasBase {
-		out.last = lastIt.frag.absY + lastIt.frag.lastBase
+		out.last = lastIt.frag.absY + lastIt.frag.lastBase + g.centralFix(lastIt)
 	}
 }
 
@@ -1899,3 +1946,9 @@ func lanesActsAsGrid(b *Box, l *lanesRun) bool {
 }
 
 func lineDefinite(l GridLine) bool { return l.Kind == GridLineNumber || l.Kind == GridLineName }
+
+// opposesFlow reports whether an item's block flow runs against its grid's
+// along the same physical axis (vertical-lr against vertical-rl).
+func opposesFlow(grid, item *Style) bool {
+	return grid.WritingMode.Vertical() && item.WritingMode.Vertical() && grid.WritingMode.blocksLeftward() != item.WritingMode.blocksLeftward()
+}

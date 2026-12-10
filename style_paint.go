@@ -58,6 +58,10 @@ type BgImage struct {
 	// Fade is the list of images a cross-fade() mixes; the image has no URL
 	// or gradient of its own then.
 	Fade *CrossFade
+	// Filter is the filter list of a filter() function (Filter Effects 1
+	// section 6): the url or gradient is drawn at its final size and the
+	// functions are applied to that drawing.
+	Filter []FilterOp
 }
 
 // CrossFade is the image of a cross-fade() function (CSS Images 4 section
@@ -1006,6 +1010,22 @@ func parseImageValueDPR(s string, cur Color, dpr float64) BgImage {
 	if len(s) > 11 && asciiLower(s[:11]) == "cross-fade(" && s[len(s)-1] == ')' {
 		return parseCrossFade(s[11:len(s)-1], cur, dpr)
 	}
+	if len(s) > 7 && asciiLower(s[:7]) == "filter(" && s[len(s)-1] == ')' {
+		args := paintSplit(s[7:len(s)-1], ',')
+		if len(args) != 2 {
+			return BgImage{}
+		}
+		im := parseImageValueDPR(args[0], cur, dpr)
+		if im.IsNone() || im.Fade != nil || len(im.Filter) > 0 {
+			return BgImage{}
+		}
+		ops := parseFilterList(args[1], cur)
+		if len(ops) == 0 {
+			return im
+		}
+		im.Filter = ops
+		return im
+	}
 	if hasPrefix(s, "url(") && s[len(s)-1] == ')' {
 		u := trimSpace(s[4 : len(s)-1])
 		if len(u) >= 2 && (u[0] == '"' || u[0] == '\'') && u[len(u)-1] == u[0] {
@@ -1670,7 +1690,7 @@ func parseMaskShorthandLayer(s string, cur Color) MaskLayerSpec {
 			m.NoClip = true
 			continue
 		}
-		if hasPrefix(w, "url(") || w == "none" || indexOf(w, "gradient(") >= 0 || hasPrefix(w, "image-set(") {
+		if hasPrefix(w, "url(") || w == "none" || indexOf(w, "gradient(") >= 0 || hasPrefix(w, "image-set(") || hasPrefix(w, "filter(") || hasPrefix(w, "cross-fade(") {
 			m.Image = parseImageValue(w, cur)
 			continue
 		}

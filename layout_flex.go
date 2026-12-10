@@ -113,19 +113,22 @@ type flexOut struct {
 
 // flexRun carries the state of one container's layout.
 type flexRun struct {
-	c        *layoutCtx
-	b        *Box
-	st       *Style
-	ax       flexAxes
-	in       flexIn
-	rtl      bool
-	bfc      *bfcState
-	mainDef  bool
-	mainSize float64
-	crossDef bool
-	crossSz  float64
-	gapM     float64
-	gapC     float64
+	// gridBasis marks the layout of a table item for its flex base size,
+	// where the size given is the height of the table's grid.
+	gridBasis bool
+	c         *layoutCtx
+	b         *Box
+	st        *Style
+	ax        flexAxes
+	in        flexIn
+	rtl       bool
+	bfc       *bfcState
+	mainDef   bool
+	mainSize  float64
+	crossDef  bool
+	crossSz   float64
+	gapM      float64
+	gapC      float64
 }
 
 func (c *layoutCtx) flexAxesOf(st *Style) flexAxes {
@@ -544,6 +547,7 @@ func (fx *flexRun) itemIn(fixedW, fixedH float64, hasW, hasH, autoH bool) flowIn
 func (fx *flexRun) layoutItem(it *flexItem, fixedW, fixedH float64, hasW, hasH, autoH bool) *Fragment {
 	in := fx.itemIn(fixedW, fixedH, hasW, hasH, autoH)
 	in.fixedHIndef = hasH && !fx.ax.row && it.mainIndef
+	in.fixedHGrid = fx.gridBasis
 	if it.replaced {
 		out := fx.c.layoutReplacedBlock(it.box, in)
 		return out.frag
@@ -561,6 +565,19 @@ func (fx *flexRun) contentHeight(it *flexItem, borderW float64) float64 {
 	}
 	f := fx.layoutItem(it, borderW, 0, true, false, true)
 	return math.Max(0, f.H-it.pbM)
+}
+
+// tableBasis returns the flex base size of a table item in a column container
+// from a size it is given as its basis or height: that is the height of the
+// table's grid, so the item is as tall as the table lays out with it, captions
+// on top (observed in browsers).
+func (fx *flexRun) tableBasis(it *flexItem, crossW, size float64) float64 {
+	fx.gridBasis = true
+	f := fx.layoutItem(it, crossW, size+it.pbM, true, true, false)
+	fx.gridBasis = false
+	// The rows may need more than the basis gives; that is for the minimum
+	// size to enforce, not the base size.
+	return math.Max(0, size+f.capT+f.capB)
 }
 
 // baseSize determines the flex base size and hypothetical main size of an
@@ -586,7 +603,9 @@ func (fx *flexRun) baseSize(it *flexItem) {
 				return fx.widthFromHeight(it, h)
 			}
 			if it.replaced {
+				c.flexContent = 1
 				w, _ := c.replacedSize(it.box, &it.e, fx.in.contentW, fx.in.cbH, fx.in.cbHDef)
+				c.flexContent = 0
 				return w
 			}
 			if it.ratio > 0 && it.okC {
@@ -598,6 +617,12 @@ func (fx *flexRun) baseSize(it *flexItem) {
 		if it.ratio > 0 && (it.okC || it.stretch) {
 			w := crossW - it.pbC
 			return fx.heightFromWidth(it, w)
+		}
+		if it.replaced {
+			c.flexContent = 2
+			h := fx.contentHeight(it, crossW)
+			c.flexContent = 0
+			return h
 		}
 		return fx.contentHeight(it, crossW)
 	}
@@ -614,7 +639,9 @@ func (fx *flexRun) baseSize(it *flexItem) {
 	case fl.BasisContent:
 		base = content()
 	case fl.Basis.Kind == LengthAuto:
-		if it.okM {
+		if it.okM && !fx.ax.row && isTableBox(it.box) {
+			base = fx.tableBasis(it, crossW, it.specM)
+		} else if it.okM {
 			base = it.specM
 		} else {
 			base = content()
@@ -626,6 +653,9 @@ func (fx *flexRun) baseSize(it *flexItem) {
 		} else {
 			basis := fx.mainSize
 			base = contentFromSpecified(fl.Basis.Resolve(basis), st, it.pbM)
+			if !fx.ax.row && isTableBox(it.box) {
+				base = fx.tableBasis(it, crossW, base)
+			}
 		}
 	default:
 		if fx.ax.row {
@@ -666,8 +696,17 @@ func (fx *flexRun) baseSize(it *flexItem) {
 					// section 5.1).
 					mn, _ := c.intrinsicBox(it.box)
 					suggest = math.Max(mn, fx.widthFromHeight(it, h))
+				} else if it.replaced && it.ratio > 0 && it.okC {
+					// A replaced item with a ratio and a definite height has its
+					// content size suggestion transferred through the ratio, and
+					// a larger specified width does not raise it (CSS Flexbox 1
+					// section 4.5, CSS Sizing 4 section 5.1).
+					crossMin, _, crossMax := fx.flexLimits(it, false)
+					suggest = fx.widthFromHeight(it, clampSize(it.specC, crossMin, crossMax))
 				} else if it.replaced {
+					c.flexContent = 1
 					w, _ := c.replacedSize(it.box, &it.e, fx.in.contentW, fx.in.cbH, fx.in.cbHDef)
+					c.flexContent = 0
 					suggest = w
 				} else {
 					// Only a replaced item gets a transferred size
@@ -725,6 +764,18 @@ func (fx *flexRun) baseSize(it *flexItem) {
 				size += bp
 			}
 			minM = contentFromSpecified(minLen.calcSizeValue(size, fx.in.contentW), st, bp)
+		}
+	}
+	if isTableBox(it.box) {
+		// A table never gets smaller than what its content needs, whatever
+		// minimum size was specified (CSS Tables 3 section 3.1; observed in
+		// browsers).
+		if fx.ax.row {
+			mn, _ := fx.mainContentWidth(it)
+			minM = math.Max(minM, mn-it.pbM)
+		} else {
+			minM = math.Max(minM, fx.contentHeight(it, crossW))
+			it.minLazy = false
 		}
 	}
 	it.minM = flexFinite(math.Max(0, minM))
@@ -965,10 +1016,13 @@ func (fx *flexRun) sizeLines(lines []*flexLine) {
 			if fx.baselineAligned(it) {
 				asc, desc := fx.baselineMetrics(it)
 				g := baselineGroup(it)
-				if asc+it.mCS > maxAsc[g] {
+				// A baseline outside an item's border box makes one of the
+				// two distances negative; the group's extent is still the
+				// sum of the largest of each (observed in browsers).
+				if !haveBase[g] || asc+it.mCS > maxAsc[g] {
 					maxAsc[g] = asc + it.mCS
 				}
-				if desc+it.mCE > maxDesc[g] {
+				if !haveBase[g] || desc+it.mCE > maxDesc[g] {
 					maxDesc[g] = desc + it.mCE
 				}
 				haveBase[g] = true
@@ -1035,6 +1089,14 @@ func (fx *flexRun) itemBaselines(it *flexItem) (first, last float64) {
 		return 0, 0
 	}
 	if f.hasBase {
+		if fx.c.frame.flow() == flowVRL && fx.st.TextOrientation != TextOrientationSideways && !fx.c.isIsland(it.box) {
+			// The dominant baseline of text in a vertical line is the
+			// central one, which lies half the font's ascent less descent
+			// above the alphabetic baseline the fragment records (CSS
+			// Writing Modes 4 section 4.1).
+			sh := fx.c.centralShift(it.st)
+			return f.baseline - sh, f.lastBase - sh
+		}
 		return f.baseline, f.lastBase
 	}
 	if fx.c.frame.flow() == flowVLR {
@@ -1042,6 +1104,13 @@ func (fx *flexRun) itemBaselines(it *flexItem) (first, last float64) {
 		// left side in vertical-lr: the block start of the frame (CSS Writing
 		// Modes 4 section 4.1, CSS Box Alignment 3 section 9.1).
 		return 0, 0
+	}
+	if fx.c.frame.flow() != flowHorizontal && fx.st.TextOrientation != TextOrientationSideways {
+		// A box with no baseline gets one synthesized from its border box:
+		// the central baseline, in the middle of the block extent, where
+		// the text of a vertical writing mode is not set sideways (CSS Box
+		// Alignment 3 section 9.1, CSS Writing Modes 4 section 4.1).
+		return f.H / 2, f.H / 2
 	}
 	return f.H, f.H
 }
@@ -1167,9 +1236,12 @@ func (fx *flexRun) resolveContentKind(a Alignment, free float64, n int, mainAxis
 		if n < 2 {
 			return AlignCenter
 		}
-	case AlignCenter, AlignFlexEnd:
+	case AlignCenter, AlignFlexEnd, AlignFlexStart:
+		// CSS Box Alignment 3 section 5.4: a safe position that overflows
+		// aligns as start, the container's own start edge, which is the
+		// flex-end side when the axis is reversed.
 		if free < 0 && a.Safe {
-			return AlignFlexStart
+			return fx.startToFlex(mainAxis)
 		}
 	}
 	return k
@@ -1327,8 +1399,8 @@ func (fx *flexRun) selfKind(it *flexItem, free float64) AlignKind {
 	case AlignSpaceBetween, AlignSpaceAround, AlignSpaceEvenly:
 		k = AlignFlexStart
 	}
-	if (k == AlignCenter || k == AlignFlexEnd) && free < 0 && a.Safe {
-		return AlignFlexStart
+	if (k == AlignCenter || k == AlignFlexEnd || k == AlignFlexStart) && free < 0 && a.Safe {
+		return fx.startToFlex(false)
 	}
 	return k
 }
@@ -1337,10 +1409,15 @@ func (fx *flexRun) selfKind(it *flexItem, free float64) AlignKind {
 // 9.6).
 func (fx *flexRun) alignCross(ln *flexLine) {
 	var maxAsc, maxDesc [2]float64
+	var haveBase [2]bool
 	for _, it := range ln.items {
 		if fx.baselineAligned(it) {
 			asc, desc := fx.baselineMetrics(it)
 			g := baselineGroup(it)
+			if !haveBase[g] {
+				maxAsc[g], maxDesc[g], haveBase[g] = asc+it.mCS, desc+it.mCE, true
+				continue
+			}
 			maxAsc[g] = math.Max(maxAsc[g], asc+it.mCS)
 			maxDesc[g] = math.Max(maxDesc[g], desc+it.mCE)
 		}

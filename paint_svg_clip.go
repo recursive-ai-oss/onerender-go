@@ -409,3 +409,19 @@ func svgGroupBounds(t *Tree, id NodeID) (Rect, bool) {
 	}
 	return Rect{x0, y0, x1 - x0, y1 - y0}, found
 }
+
+// emptySVGShape reports whether an element is a basic shape inside an svg
+// whose geometry is empty: its rendering is disabled, and so is its filter
+// (SVG 2 section 11.4 and the shape sections of chapter 9). Other elements
+// inside an svg keep the filter output a region in user space gives.
+func (q *painter) emptySVGShape(id NodeID) bool {
+	t := q.p.tree
+	if !t.insideSVG(id) {
+		return false
+	}
+	switch t.Tag(id) {
+	case "rect", "circle", "ellipse", "polygon", "polyline", "path":
+		return svgShapePath(t, id) == ""
+	}
+	return false
+}

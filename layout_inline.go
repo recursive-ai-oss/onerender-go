@@ -118,6 +118,8 @@ type para struct {
 	// blockSt is the block's style as the first line sees it, nil when
 	// the block's own style applies.
 	blockSt *Style
+	// block is the block container's own style, which tab stops count from.
+	block *Style
 	// initShift is how far an initial letter that rises above the first line
 	// pushes the first line down.
 	initShift float64
@@ -239,6 +241,7 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 	pa := c.p.getPara(in.dir)
 	pa.cbW = edgeBasis(in.w)
 	pa.rootLS = b.Style.LetterSpacing
+	pa.block = b.Style
 	styled := map[*Style]*Style(nil)
 	styleOf := func(s *Style) *Style {
 		if overlay == nil {
@@ -626,7 +629,14 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 						}
 					}
 				}
-				for o := lo; o <= it.e && o < len(pa.brk); o++ {
+				hi := it.e
+				if j := neighbourAtomic(pa, i, 1); j >= 0 && pa.items[j].kind == itText && pa.items[j].s == it.e && !pa.items[j].wbr && !it.wbr {
+					// The boundary with the text that follows is decided by the
+					// white-space of the nearest common ancestor of the two
+					// (CSS Text 3 section 5.1), below.
+					hi = it.e - 1
+				}
+				for o := lo; o <= hi && o < len(pa.brk); o++ {
 					pa.brk[o] &^= 1
 				}
 			}
@@ -649,7 +659,7 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 				for o := it.s + 1; o <= it.e && o < len(pa.ps); o++ {
 					// The ideographic space is a preserved space too: browsers
 					// wrap after it as after U+0020.
-					if (pa.ps[o-1] == ' ' || o >= 3 && pa.ps[o-3] == 0xE3 && pa.ps[o-2] == 0x80 && pa.ps[o-1] == 0x80) && pa.ps[o] != '\n' {
+					if (pa.ps[o-1] == ' ' || pa.ps[o-1] == '\t' || o >= 3 && pa.ps[o-3] == 0xE3 && pa.ps[o-2] == 0x80 && pa.ps[o-1] == 0x80) && pa.ps[o] != '\n' {
 						pa.brk[o] |= 1
 					}
 				}
@@ -731,6 +741,20 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 					pa.brk[o+1] |= 3
 				}
 			}
+		}
+	}
+	// Between two texts the white-space of their nearest common ancestor
+	// says whether a line may break (CSS Text 3 section 5.1): text that does
+	// not wrap inside a box that does leaves the boundary open, and normal
+	// text inside a box that does not wrap closes it.
+	for i := range pa.items {
+		it := &pa.items[i]
+		if it.kind != itText || it.wbr || it.e <= it.s {
+			continue
+		}
+		if j := neighbourAtomic(pa, i, 1); j >= 0 && pa.items[j].kind == itText && pa.items[j].s == it.e && !pa.items[j].wbr &&
+			it.e < len(pa.brk) && pa.brk[it.e]&2 == 0 && pa.commonNoWrap(b, i, j) {
+			pa.brk[it.e] &^= 1
 		}
 	}
 	if len(pa.brk) > 0 {
@@ -1168,16 +1192,19 @@ func (c *layoutCtx) trailInfo(pa *para, it *item, a *atom) {
 			a.trail = a.w
 		}
 	}
-	// An ideographic space at the end of a line hangs whatever the
+	// A space separator other than the plain and no-break space (the
+	// ideographic space among them) at the end of a line hangs whatever the
 	// white-space value, and so do the spaces between such characters (CSS
 	// Text 3 section 4.1.3); the plain spaces after the last one are removed.
-	if !it.st.NoWrap && o > a.s && endsIdeographicSpace(pa.ps[:o]) {
+	if !it.st.NoWrap && o > a.s && spaceSeparatorLen(pa.ps[:o]) > 0 {
 		h := o
-		for h > a.s && (pa.ps[h-1] == ' ' || endsIdeographicSpace(pa.ps[:h])) {
+		for h > a.s {
 			if pa.ps[h-1] == ' ' {
 				h--
+			} else if n := spaceSeparatorLen(pa.ps[:h]); n > 0 && h-n >= a.s {
+				h -= n
 			} else {
-				h -= 3
+				break
 			}
 		}
 		a.hang = a.p.xAt(o) - a.p.xAt(h)
@@ -1206,12 +1233,6 @@ func spaceSeparatorLen(b []byte) int {
 func endsOghamSpace(b []byte) bool {
 	n := len(b)
 	return n >= 3 && b[n-3] == 0xE1 && b[n-2] == 0x9A && b[n-1] == 0x80
-}
-
-// endsIdeographicSpace reports whether b ends with U+3000.
-func endsIdeographicSpace(b []byte) bool {
-	n := len(b)
-	return n >= 3 && b[n-3] == 0xE3 && b[n-2] == 0x80 && b[n-1] == 0x80
 }
 
 // layoutInline lays out the inline content of a block container into line
@@ -1390,7 +1411,17 @@ func (c *layoutCtx) breakLines(b *Box, pa *para, in inlineIn, pf *para) inlineOu
 			} else {
 				fx := it.box.Style.Position == PositionFixed
 				rx, ry := c.relShift(pa, pa.atoms[i].item, in)
-				out.abs = append(out.abs, absRec{box: it.box, x: c.emptyLineX(st, in, pa, i) + rx, y: y + ry, fixed: fx, rtl: pa.atoms[i].level&1 == 1, cb: pa.inlineCB(pa.atoms[i].item, fx)})
+				ax, rtl := c.emptyLineX(st, in, pa, i), pa.atoms[i].level&1 == 1
+				if !it.box.Style.OriginalInline && !it.box.Style.Display.IsInlineLevel() {
+					// A block-level box would have started its own line, so
+					// text-align does not move it (CSS 2.2 section 10.6.4).
+					rtl = in.dir == DirectionRTL
+					ax = in.x
+					if rtl {
+						ax = in.x + in.w
+					}
+				}
+				out.abs = append(out.abs, absRec{box: it.box, x: ax + rx, y: y + ry, fixed: fx, rtl: rtl, cb: pa.inlineCB(pa.atoms[i].item, fx)})
 			}
 			i++
 		}
@@ -2044,12 +2075,20 @@ func (c *layoutCtx) tabbedWidth(pa *para, a *atom, x float64) float64 {
 	st := pa.items[a.item].st
 	stop := st.TabSize
 	if !st.TabSizeIsLength {
-		m := c.metricsFor(st)
-		sp := m.spaceAdvance
-		if w, ok := c.fonts.resolve(st).spaceAdvanceOf(st.FontSize); ok {
+		// The unit of a number is a space of the block container, not of
+		// the inline box the tab sits in (CSS Text 3 section 4.2: the
+		// advance is measured on the nearest block container).
+		bst := st
+		if pa.blockSt != nil {
+			bst = pa.blockSt
+		} else if pa.block != nil {
+			bst = pa.block
+		}
+		sp := c.metricsFor(bst).spaceAdvance
+		if w, ok := c.fonts.resolve(bst).spaceAdvanceOf(bst.FontSize); ok {
 			sp = w
 		}
-		stop = float64(st.TabSize * (sp + st.LetterSpacing + st.WordSpacing))
+		stop = float64(st.TabSize * (sp + bst.LetterSpacing + bst.WordSpacing))
 	}
 	cur := x
 	prev := a.s
@@ -2113,10 +2152,14 @@ func carryBreaksPastControls(ps []byte, brk []uint8) {
 // emptyLineX is the inline position a box taken out of the flow at the start
 // of a line has when nothing else is on the line: where an empty line's
 // alignment puts it. When content follows on the line it starts at the
-// line's start edge.
+// line's start edge: the right edge in a right-to-left paragraph, which is
+// where the box's right side is anchored (CSS 2.2 section 10.6.4).
 func (c *layoutCtx) emptyLineX(st *Style, in inlineIn, pa *para, i int) float64 {
 	for _, a := range pa.atoms[i:] {
 		if a.kind != aAbs && a.kind != aFloat {
+			if pa.dir == DirectionRTL {
+				return in.x + in.w
+			}
 			return in.x
 		}
 	}

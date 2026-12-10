@@ -590,6 +590,8 @@ func (q *painter) openMask(f *Fragment, st *Style, x, y float64) bool {
 		return false
 	}
 	g := q.geomOf(f, x, y)
+	q.applyStrip(&g, f, st)
+	g.maskLayer = true
 	ms := st.Paint.Masks
 	for i := len(ms) - 1; i >= 0; i-- {
 		m := &ms[i]
@@ -602,7 +604,7 @@ func (q *painter) openMask(f *Fragment, st *Style, x, y float64) bool {
 		}
 		if !m.Image.IsNone() {
 			ly := BgLayer{Image: m.Image, SizeW: m.SizeW, SizeH: m.SizeH, SizeKw: m.SizeKw, PosX: m.PosX, PosY: m.PosY, RepeatX: m.RepeatX, RepeatY: m.RepeatY, Clip: m.Clip, Origin: m.Origin, NoClip: m.NoClip}
-			q.paintLayer(f.Node, st, &g, &ly, 150+i, false)
+			q.paintFadedLayer(f.Node, st, &g, &ly, 150+i, false)
 		}
 		l.PopMaskLayer()
 	}
@@ -659,10 +661,27 @@ func (q *painter) pushClipShape(f *Fragment, st *Style, x, y float64) bool {
 		}
 		g.cb = Rect{g.pb.X + pad(EdgeLeft), g.pb.Y + pad(EdgeTop), math.Max(0, g.pb.W-pad(EdgeLeft)-pad(EdgeRight)), math.Max(0, g.pb.H-pad(EdgeTop)-pad(EdgeBottom))}
 		g.rb = outerRadii(st, f.W, f.H)
+		g.rp = shrinkRadii(g.rb, g.bw[EdgeTop], g.bw[EdgeRight], g.bw[EdgeBottom], g.bw[EdgeLeft])
+		g.rc = shrinkRadii(g.rp, pad(EdgeTop), pad(EdgeRight), pad(EdgeBottom), pad(EdgeLeft))
 	}
 	// CSS Masking 1 section 5.1: the reference box is the one named; the
 	// margin box of an element reaches out by its margins.
 	ref := q.borderShapeRef(c.Box, st, &g)
+	if f.Kind == FragInline && !st.BoxDecorationClone {
+		// An inline box split over lines keeps one clip shape: it is resolved
+		// against the reference box of the first fragment and every later
+		// fragment is cut by that same area (observed behaviour of the
+		// reference browser; CSS Masking 1 leaves the shape of a fragmented
+		// box to the box-decoration-break slice model).
+		if q.inlineClipRef == nil {
+			q.inlineClipRef = map[NodeID]Rect{}
+		}
+		if first, ok := q.inlineClipRef[f.Node]; ok {
+			ref = first
+		} else {
+			q.inlineClipRef[f.Node] = ref
+		}
+	}
 	l := q.l
 	id := q.uid(f.Node, partClip, 200)
 	W, H := ref.W, ref.H
@@ -716,10 +735,19 @@ func (q *painter) pushClipShape(f *Fragment, st *Style, x, y float64) bool {
 		}
 		return l.PushClipPath(id, pb.P, rule) == nil
 	case ClipShapeBox:
-		if g.rb.IsZero() {
+		// The curve follows the edge of the reference box: the padding and
+		// content edges are the border edge pulled in (CSS Backgrounds 3
+		// section 5.2).
+		rb := g.rb
+		switch c.Box {
+		case AreaPadding:
+			rb = g.rp
+		case AreaContent:
+			rb = g.rc
+		}
+		if rb.IsZero() {
 			return l.PushClipRect(id, ref) == nil
 		}
-		rb := g.rb
 		if c.Box == AreaMargin {
 			// The margin edge curves like the border edge, pushed out by the
 			// margins: each radius grows by the margin on its sides (CSS
@@ -728,8 +756,8 @@ func (q *painter) pushClipShape(f *Fragment, st *Style, x, y float64) bool {
 			sides := [4][2]Edge{{EdgeLeft, EdgeTop}, {EdgeRight, EdgeTop}, {EdgeRight, EdgeBottom}, {EdgeLeft, EdgeBottom}}
 			for i, sd := range sides {
 				if rb[2*i] > 0 && rb[2*i+1] > 0 {
-					rb[2*i] += m(sd[0])
-					rb[2*i+1] += m(sd[1])
+					rb[2*i] = marginBoxRadius(rb[2*i], m(sd[0]))
+					rb[2*i+1] = marginBoxRadius(rb[2*i+1], m(sd[1]))
 				}
 			}
 			rb = rb.Limit(ref.W, ref.H)
@@ -745,6 +773,18 @@ func (q *painter) pushClipShape(f *Fragment, st *Style, x, y float64) bool {
 		return l.PushClipPath(id, p.path, p.rule) == nil
 	}
 	return false
+}
+
+// marginBoxRadius is the radius of a margin-box corner whose border-box
+// corner has radius r and margin m (CSS Borders 4 section 3.9): r + m, except
+// that a radius smaller than a positive margin grows by m * (1 + (r/m - 1)^3),
+// which keeps the curve from turning sharp for small radii.
+func marginBoxRadius(r, m float64) float64 {
+	if m <= 0 || r >= m {
+		return r + m
+	}
+	d := r/m - 1
+	return r + m*(1+d*d*d)
 }
 
 // clipEllipse resolves the centre and radii of a circle() or ellipse() shape

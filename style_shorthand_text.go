@@ -78,7 +78,7 @@ func maskLonghands(short string) map[string]string {
 				reps = append(reps, lw)
 			case lw == "border-box" || lw == "padding-box" || lw == "content-box" || lw == "fill-box" || lw == "stroke-box" || lw == "view-box" || lw == "no-clip":
 				boxes = append(boxes, lw)
-			case lw == "none" || hasPrefix(lw, "url(") || indexOf(lw, "gradient(") >= 0 || hasPrefix(lw, "image-set(") || hasPrefix(lw, "src(") || hasPrefix(lw, "element(") || hasPrefix(lw, "cross-fade("):
+			case lw == "none" || hasPrefix(lw, "url(") || indexOf(lw, "gradient(") >= 0 || hasPrefix(lw, "image-set(") || hasPrefix(lw, "src(") || hasPrefix(lw, "element(") || hasPrefix(lw, "cross-fade(") || hasPrefix(lw, "filter("):
 				img = w
 			case afterSlash:
 				size = append(size, w)

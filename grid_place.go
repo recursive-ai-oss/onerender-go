@@ -105,6 +105,11 @@ type gItem struct {
 	// that shares a first baseline: it hangs on the baseline by its end margin
 	// edge and its start margin does not count.
 	shimEnd bool
+	// oppFirst is set for an item that aligns by its first baseline while its
+	// block flow runs against the grid's: its first baseline lies towards the
+	// end of the area, so it shares a group with last baselines and sits
+	// against the end (CSS Box Alignment 3 section 9.3).
+	oppFirst bool
 	// cdir is 1 or 2 when the item of the other writing mode is aligned by a
 	// baseline along the rows' perpendicular axis (justify-self: baseline) with
 	// blocks stacking rightward or leftward, and cshim how far that moves it

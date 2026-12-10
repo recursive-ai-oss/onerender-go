@@ -311,3 +311,80 @@ func TestZeroPageSizeUsesTheDefault(t *testing.T) {
 		}
 	}
 }
+
+// Three auto boxes on one side that all need no room share it in thirds, so
+// the centre box does not take half.
+func TestDistributeMarginBoxesAllEmptyShareEqually(t *testing.T) {
+	w := distribute(450, [3]boxSpec{{gen: true}, {gen: true}, {gen: true}})
+	for i, v := range w {
+		if v != 150 {
+			t.Fatalf("widths = %v, want 150 each (box %d)", w, i)
+		}
+	}
+}
+
+// A margin box with a content height takes the height of its text at the
+// width it was given, not the whole page margin.
+func TestPageMarginBoxContentHeight(t *testing.T) {
+	_, d := paginate(t, pagedHead+`;@top-left{content:"x";height:max-content;margin-bottom:auto;font:10px/10px sans-serif;background:red}}</style><div>a</div>`, PagedOptions{})
+	for _, mb := range d.Pages[0].MarginBoxes {
+		if mb.Name == "top-left" {
+			if mb.Rect.H != 10 {
+				t.Fatalf("height = %v, want 10", mb.Rect.H)
+			}
+			return
+		}
+	}
+	t.Fatal("no top-left margin box")
+}
+
+// A fixed side box smaller than the auto one on the other side does not
+// decide the centre box's room: the two sides flex as one imaginary box.
+func TestDistributeMarginBoxesSmallFixedSide(t *testing.T) {
+	w := distribute(320, [3]boxSpec{{gen: true, minC: 96, maxC: 96}, {gen: true, minC: 64, maxC: 64}, {gen: true, fixed: true, fixedV: 32}})
+	if w[1] != 80 || w[0] != 120 || w[2] != 32 {
+		t.Fatalf("widths = %v, want [120 80 32]", w)
+	}
+}
+
+// A corner box with content sizes and auto margins is centred in its corner
+// at the size of its text.
+func TestPageCornerBoxContentSize(t *testing.T) {
+	_, d := paginate(t, pagedHead+`;margin:50px;@top-left-corner{content:"x";margin:auto;width:fit-content;height:fit-content;font:10px/10px sans-serif;background:red}}</style><div>a</div>`, PagedOptions{})
+	for _, mb := range d.Pages[0].MarginBoxes {
+		if mb.Name == "top-left-corner" {
+			if mb.Rect.W > 15 || mb.Rect.H != 10 || mb.Rect.X < 20 {
+				t.Fatalf("corner box = %v, want a 10px-high box about 6px wide, centred", mb.Rect)
+			}
+			return
+		}
+	}
+	t.Fatal("no corner box")
+}
+
+// Margin boxes paint by z-index: below zero under the canvas background, the
+// rest over it.
+func TestPageMarginBoxZIndexOrder(t *testing.T) {
+	_, d := paginate(t, pagedHead+`;@top-left{content:"";width:50px;height:20px;background:rgb(0,0,255);z-index:-1}@top-right{content:"";width:50px;height:20px;background:rgb(0,255,0)}}body{background:rgb(255,0,0)}</style><div style="height:40px"></div>`, PagedOptions{})
+	l := NewDisplayList()
+	if err := d.PaintPage(l, 0, PaintOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	at := map[string]int{}
+	for i, it := range l.Items() {
+		if it.Kind != ItemFillRect {
+			continue
+		}
+		switch c := it.Paint.Color; {
+		case c.B == 1 && c.R == 0:
+			at["under"] = i
+		case c.R == 1 && c.G == 0:
+			at["content"] = i
+		case c.G == 1 && c.R == 0:
+			at["over"] = i
+		}
+	}
+	if len(at) != 3 || !(at["under"] < at["content"] && at["content"] < at["over"]) {
+		t.Fatalf("paint positions %v, want under < content < over", at)
+	}
+}
