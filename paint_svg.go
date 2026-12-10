@@ -696,18 +696,36 @@ func (p *Page) svgCascadeBase(id NodeID) (string, string) {
 		b.WriteByte(':')
 		b.WriteString(v)
 	}
+	// Inside a visited link fill and stroke come from the visited pass, the
+	// only properties of an svg a visited link may change (CSS Selectors 4
+	// section 8.2).
+	vcs, vpar := cs, par
+	if p.insideVisited(int(n.domIndex)) {
+		if v := p.styles.VisitedStyle(p.doc.NodeAt(int(n.domIndex))); v != nil {
+			vcs = v
+		}
+		if par != nil && n.parent != NoNode {
+			if v := p.styles.VisitedStyle(p.doc.NodeAt(int(t.nodes[n.parent].domIndex))); v != nil {
+				vpar = v
+			}
+		}
+	}
 	for _, name := range svgInherited {
-		v := cs.Get(name)
+		src, srcPar := cs, par
+		if name == "fill" || name == "stroke" {
+			src, srcPar = vcs, vpar
+		}
+		v := src.Get(name)
 		if v == "" {
 			continue
 		}
-		if par != nil && par.Get(name) == v {
+		if srcPar != nil && srcPar.Get(name) == v {
 			continue
 		}
 		if par == nil && (v == "black" && name == "fill" || v == "none" && name == "stroke") {
 			continue
 		}
-		add(name, p.svgResolveMath(cs, v))
+		add(name, p.svgResolveMath(src, v))
 	}
 	for _, name := range svgFontProps {
 		v := trimSpace(cs.Get(name))

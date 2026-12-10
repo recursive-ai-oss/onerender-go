@@ -216,7 +216,7 @@ func (p *Page) PaginateContext(ctx context.Context, opts PagedOptions) (*PagedDo
 		p.rootBox.markDirty()
 	}
 	if doc.Truncated {
-		p.note(DiagLimitExceeded, "pagination stopped at " + strconv.Itoa(opts.MaxPages) + " pages: the document needs more")
+		p.note(DiagLimitExceeded, "pagination stopped at "+strconv.Itoa(opts.MaxPages)+" pages: the document needs more")
 	}
 	return doc, nil
 }

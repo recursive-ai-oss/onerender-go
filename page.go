@@ -910,6 +910,9 @@ func (p *Page) syncPseudos(id NodeID, n onehtml.Node) {
 			applyZoom(ps, float64(zoomOf(cs.Get("zoom"))*ost.effZoom()), p.opts.DevicePixelRatio)
 			ps.Emph = emphasisOf(cs, ost, ps.WritingMode.Vertical())
 			ps.Emph.resolveAuto(ps.Lang)
+			if p.insideVisited(n.Index()) {
+				p.paintVisitedPseudo(n, cs, ps)
+			}
 			if p.anchorDep && k.which != PseudoMarker {
 				p.fixAnchorPseudo(ps, cs, n, k.name)
 			}

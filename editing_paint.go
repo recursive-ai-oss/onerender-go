@@ -18,6 +18,13 @@ func (p *Page) caretColorOf(id NodeID) Color {
 		return cur
 	}
 	cs := p.styles.ComputedStyle(n)
+	if p.insideVisited(n.Index()) {
+		// The caret colour is one of the colours a visited link may change
+		// (CSS Selectors 4 section 8.2).
+		if vcs := p.styles.VisitedStyle(n); vcs != nil {
+			cs = vcs
+		}
+	}
 	if cs == nil {
 		return cur
 	}
