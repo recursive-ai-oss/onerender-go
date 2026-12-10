@@ -34,7 +34,10 @@ func eqStyle(a, b *Style) bool {
 	if a.WritingMode != b.WritingMode {
 		return false
 	}
-	if a.TextOrientation != b.TextOrientation || a.CascadedTextOrientation != b.CascadedTextOrientation {
+	if a.TextOrientation != b.TextOrientation {
+		return false
+	}
+	if a.CascadedTextOrientation != b.CascadedTextOrientation {
 		return false
 	}
 	if a.TextCombine != b.TextCombine {
@@ -109,19 +112,31 @@ func eqStyle(a, b *Style) bool {
 	if a.Pointer != b.Pointer {
 		return false
 	}
-	if a.AppRegion != b.AppRegion || a.ForcedColorAdjust != b.ForcedColorAdjust {
+	if a.UserSelect != b.UserSelect {
 		return false
 	}
-	if a.UserSelect != b.UserSelect {
+	if a.AppRegion != b.AppRegion {
+		return false
+	}
+	if a.ForcedColorAdjust != b.ForcedColorAdjust {
 		return false
 	}
 	if !eqGridStyle(&a.Grid, &b.Grid) {
 		return false
 	}
-	if a.Color != b.Color || a.TextFill != b.TextFill || a.HasTextFill != b.HasTextFill {
+	if a.Color != b.Color {
 		return false
 	}
-	if a.BackgroundColor != b.BackgroundColor || a.firstLineBG != b.firstLineBG {
+	if a.TextFill != b.TextFill {
+		return false
+	}
+	if a.HasTextFill != b.HasTextFill {
+		return false
+	}
+	if a.BackgroundColor != b.BackgroundColor {
+		return false
+	}
+	if a.firstLineBG != b.firstLineBG {
 		return false
 	}
 	if len(a.FontFamily) != len(b.FontFamily) {
@@ -153,7 +168,10 @@ func eqStyle(a, b *Style) bool {
 	if a.FontNoSynthWeight != b.FontNoSynthWeight {
 		return false
 	}
-	if a.FontNoSynthStyle != b.FontNoSynthStyle || a.FontSynthObliqueOnly != b.FontSynthObliqueOnly {
+	if a.FontNoSynthStyle != b.FontNoSynthStyle {
+		return false
+	}
+	if a.FontSynthObliqueOnly != b.FontSynthObliqueOnly {
 		return false
 	}
 	if a.FontNoKerning != b.FontNoKerning {
@@ -168,10 +186,19 @@ func eqStyle(a, b *Style) bool {
 	if a.FontSizeAdjust != b.FontSizeAdjust {
 		return false
 	}
-	if a.FontPalette != b.FontPalette || a.FontAlternates != b.FontAlternates || a.FontLangOverride != b.FontLangOverride {
+	if a.FontCaps != b.FontCaps {
 		return false
 	}
-	if a.FontCaps != b.FontCaps || a.FontEmoji != b.FontEmoji {
+	if a.FontEmoji != b.FontEmoji {
+		return false
+	}
+	if a.FontPalette != b.FontPalette {
+		return false
+	}
+	if a.FontAlternates != b.FontAlternates {
+		return false
+	}
+	if a.FontLangOverride != b.FontLangOverride {
 		return false
 	}
 	if a.Emph != b.Emph {
@@ -192,16 +219,16 @@ func eqStyle(a, b *Style) bool {
 	if a.RubyBetween != b.RubyBetween {
 		return false
 	}
-	if a.rubyInternal != b.rubyInternal {
-		return false
-	}
-	if a.rubySpan != b.rubySpan {
+	if a.RubyOverhangNone != b.RubyOverhangNone {
 		return false
 	}
 	if a.RubyOverhangSpaces != b.RubyOverhangSpaces {
 		return false
 	}
-	if a.RubyOverhangNone != b.RubyOverhangNone {
+	if a.rubySpan != b.rubySpan {
+		return false
+	}
+	if a.rubyInternal != b.rubyInternal {
 		return false
 	}
 	if a.TextSpacingTrim != b.TextSpacingTrim {
@@ -210,16 +237,28 @@ func eqStyle(a, b *Style) bool {
 	if a.HangingPunctuation != b.HangingPunctuation {
 		return false
 	}
-	if a.anchor != b.anchor && (a.anchor == nil || b.anchor == nil || !eqanchorStyle(a.anchor, b.anchor)) {
-		return false
-	}
-	if a.TextBoxTrim != b.TextBoxTrim || a.MarginTrim != b.MarginTrim {
+	if a.TextBoxTrim != b.TextBoxTrim {
 		return false
 	}
 	if a.TextBoxEdge != b.TextBoxEdge {
 		return false
 	}
-	if a.LineClamp != b.LineClamp || a.LineClampAuto != b.LineClampAuto || a.Continue != b.Continue || a.Clamp != b.Clamp {
+	if a.MarginTrim != b.MarginTrim {
+		return false
+	}
+	if a.anchor != b.anchor && (a.anchor == nil || b.anchor == nil || !eqanchorStyle(a.anchor, b.anchor)) {
+		return false
+	}
+	if a.LineClamp != b.LineClamp {
+		return false
+	}
+	if a.LineClampAuto != b.LineClampAuto {
+		return false
+	}
+	if a.Continue != b.Continue {
+		return false
+	}
+	if a.Clamp != b.Clamp {
 		return false
 	}
 	if a.BlockStep != b.BlockStep {
@@ -231,7 +270,10 @@ func eqStyle(a, b *Style) bool {
 	if a.TextAutospace != b.TextAutospace {
 		return false
 	}
-	if a.FontNoSynthSmallCaps != b.FontNoSynthSmallCaps || a.FontNoSynthPosition != b.FontNoSynthPosition {
+	if a.FontNoSynthSmallCaps != b.FontNoSynthSmallCaps {
+		return false
+	}
+	if a.FontNoSynthPosition != b.FontNoSynthPosition {
 		return false
 	}
 	if len(a.FontFeatures) != len(b.FontFeatures) {
@@ -286,7 +328,10 @@ func eqStyle(a, b *Style) bool {
 	if a.TextAlignLast != b.TextAlignLast {
 		return false
 	}
-	if a.TextJustifyNone != b.TextJustifyNone || a.TextJustifyChars != b.TextJustifyChars {
+	if a.TextJustifyNone != b.TextJustifyNone {
+		return false
+	}
+	if a.TextJustifyChars != b.TextJustifyChars {
 		return false
 	}
 	if a.Collapse != b.Collapse {
@@ -349,13 +394,13 @@ func eqStyle(a, b *Style) bool {
 	if a.motion != b.motion && (a.motion == nil || b.motion == nil || !eqmotionSpec(a.motion, b.motion)) {
 		return false
 	}
-	if a.TransformOriginZ != b.TransformOriginZ {
-		return false
-	}
 	for i7 := range a.TransformOrigin {
 		if !eqLength(&a.TransformOrigin[i7], &b.TransformOrigin[i7]) {
 			return false
 		}
+	}
+	if a.TransformOriginZ != b.TransformOriginZ {
+		return false
 	}
 	for i8 := range a.BorderRadius {
 		for i9 := range a.BorderRadius[i8] {
@@ -373,13 +418,16 @@ func eqStyle(a, b *Style) bool {
 	if a.ListStyleType != b.ListStyleType {
 		return false
 	}
-	if a.InlineBlockItem != b.InlineBlockItem || a.BidiDeclared != b.BidiDeclared {
+	if a.Isolation != b.Isolation {
 		return false
 	}
 	if a.RunIn != b.RunIn {
 		return false
 	}
-	if a.Isolation != b.Isolation {
+	if a.InlineBlockItem != b.InlineBlockItem {
+		return false
+	}
+	if a.BidiDeclared != b.BidiDeclared {
 		return false
 	}
 	if a.SVGOverflowShown != b.SVGOverflowShown {
@@ -389,9 +437,6 @@ func eqStyle(a, b *Style) bool {
 		return false
 	}
 	if a.ShapeOutside != b.ShapeOutside {
-		return false
-	}
-	if a.zoom != b.zoom {
 		return false
 	}
 	if !eqLength(&a.ShapeMargin, &b.ShapeMargin) {
@@ -406,10 +451,13 @@ func eqStyle(a, b *Style) bool {
 	if a.ContentHidden != b.ContentHidden {
 		return false
 	}
-	if a.ContainIntrinsicW != b.ContainIntrinsicW || a.ContainIntrinsicWSet != b.ContainIntrinsicWSet {
+	if a.ContainIntrinsicW != b.ContainIntrinsicW {
 		return false
 	}
 	if a.ContainIntrinsicH != b.ContainIntrinsicH {
+		return false
+	}
+	if a.ContainIntrinsicWSet != b.ContainIntrinsicWSet {
 		return false
 	}
 	if a.ScrollbarWidth != b.ScrollbarWidth {
@@ -424,13 +472,16 @@ func eqStyle(a, b *Style) bool {
 	if a.BackdropRoot != b.BackdropRoot {
 		return false
 	}
-	if a.WillChangeFixed != b.WillChangeFixed || a.WillChangePos != b.WillChangePos {
+	if a.WillChangeContain != b.WillChangeContain {
+		return false
+	}
+	if a.WillChangeFixed != b.WillChangeFixed {
+		return false
+	}
+	if a.WillChangePos != b.WillChangePos {
 		return false
 	}
 	if a.WillChangeZ != b.WillChangeZ {
-		return false
-	}
-	if a.WillChangeContain != b.WillChangeContain {
 		return false
 	}
 	if a.OriginalInline != b.OriginalInline {
@@ -496,13 +547,16 @@ func eqStyle(a, b *Style) bool {
 	if a.Quotes != b.Quotes {
 		return false
 	}
-	if a.CounterReset != b.CounterReset || a.CounterResetUA != b.CounterResetUA {
+	if a.CounterReset != b.CounterReset {
 		return false
 	}
 	if a.CounterIncrement != b.CounterIncrement {
 		return false
 	}
 	if a.CounterSet != b.CounterSet {
+		return false
+	}
+	if a.CounterResetUA != b.CounterResetUA {
 		return false
 	}
 	if a.ListStyleImage != b.ListStyleImage {
@@ -534,13 +588,16 @@ func eqStyle(a, b *Style) bool {
 	if a.firstLine != b.firstLine && (a.firstLine == nil || b.firstLine == nil || !eqStyle(a.firstLine, b.firstLine)) {
 		return false
 	}
-	if a.firstLineAlt != b.firstLineAlt && (a.firstLineAlt == nil || b.firstLineAlt == nil || !eqStyle(a.firstLineAlt, b.firstLineAlt)) {
-		return false
-	}
 	if a.firstLetter != b.firstLetter && (a.firstLetter == nil || b.firstLetter == nil || !eqStyle(a.firstLetter, b.firstLetter)) {
 		return false
 	}
 	if a.firstLetterOwn != b.firstLetterOwn {
+		return false
+	}
+	if a.firstLineAlt != b.firstLineAlt && (a.firstLineAlt == nil || b.firstLineAlt == nil || !eqStyle(a.firstLineAlt, b.firstLineAlt)) {
+		return false
+	}
+	if a.zoom != b.zoom {
 		return false
 	}
 	if a.fontKw != b.fontKw {
@@ -1001,6 +1058,9 @@ func eqBgLayer(a, b *BgLayer) bool {
 	if a.Origin != b.Origin {
 		return false
 	}
+	if a.NoClip != b.NoClip {
+		return false
+	}
 	if a.AttachFixed != b.AttachFixed {
 		return false
 	}
@@ -1024,22 +1084,15 @@ func eqBgImage(a, b *BgImage) bool {
 	if a.Density != b.Density {
 		return false
 	}
+	if a.Fade != b.Fade && (a.Fade == nil || b.Fade == nil || !eqCrossFade(a.Fade, b.Fade)) {
+		return false
+	}
 	if len(a.Filter) != len(b.Filter) {
 		return false
 	}
-	for i := range a.Filter {
-		if a.Filter[i] != b.Filter[i] {
+	for i29 := range a.Filter {
+		if a.Filter[i29] != b.Filter[i29] {
 			return false
-		}
-	}
-	if a.Fade != b.Fade {
-		if a.Fade == nil || b.Fade == nil || len(a.Fade.Images) != len(b.Fade.Images) {
-			return false
-		}
-		for i := range a.Fade.Images {
-			if a.Fade.Weights[i] != b.Fade.Weights[i] || !eqBgImage(&a.Fade.Images[i], &b.Fade.Images[i]) {
-				return false
-			}
 		}
 	}
 	return true
@@ -1050,24 +1103,24 @@ func eqBorderImageSpec(a, b *BorderImageSpec) bool {
 	if !eqBgImage(&a.Source, &b.Source) {
 		return false
 	}
-	for i29 := range a.Slice {
-		if !eqLength(&a.Slice[i29], &b.Slice[i29]) {
+	for i30 := range a.Slice {
+		if !eqLength(&a.Slice[i30], &b.Slice[i30]) {
 			return false
 		}
 	}
 	if a.SliceFill != b.SliceFill {
 		return false
 	}
-	for i30 := range a.Width {
-		if !eqLength(&a.Width[i30], &b.Width[i30]) {
+	for i31 := range a.Width {
+		if !eqLength(&a.Width[i31], &b.Width[i31]) {
 			return false
 		}
 	}
 	if a.WidthNum != b.WidthNum {
 		return false
 	}
-	for i31 := range a.Outset {
-		if !eqLength(&a.Outset[i31], &b.Outset[i31]) {
+	for i32 := range a.Outset {
+		if !eqLength(&a.Outset[i32], &b.Outset[i32]) {
 			return false
 		}
 	}
@@ -1114,13 +1167,16 @@ func eqClipShape(a, b *ClipShape) bool {
 	if a.Box != b.Box {
 		return false
 	}
-	for i32 := range a.Args {
-		if !eqLength(&a.Args[i32], &b.Args[i32]) {
+	if a.ViewBox != b.ViewBox {
+		return false
+	}
+	for i33 := range a.Args {
+		if !eqLength(&a.Args[i33], &b.Args[i33]) {
 			return false
 		}
 	}
-	for i33 := range a.Round {
-		if !eqLength(&a.Round[i33], &b.Round[i33]) {
+	for i34 := range a.Round {
+		if !eqLength(&a.Round[i34], &b.Round[i34]) {
 			return false
 		}
 	}
@@ -1139,8 +1195,8 @@ func eqClipShape(a, b *ClipShape) bool {
 	if len(a.Pts) != len(b.Pts) {
 		return false
 	}
-	for i34 := range a.Pts {
-		if !eqLength(&a.Pts[i34], &b.Pts[i34]) {
+	for i35 := range a.Pts {
+		if !eqLength(&a.Pts[i35], &b.Pts[i35]) {
 			return false
 		}
 	}
@@ -1152,6 +1208,27 @@ func eqClipShape(a, b *ClipShape) bool {
 	}
 	if a.PathData != b.PathData {
 		return false
+	}
+	return true
+}
+
+// eqCrossFade reports whether a and b hold the same values.
+func eqCrossFade(a, b *CrossFade) bool {
+	if len(a.Images) != len(b.Images) {
+		return false
+	}
+	for i36 := range a.Images {
+		if !eqBgImage(&a.Images[i36], &b.Images[i36]) {
+			return false
+		}
+	}
+	if len(a.Weights) != len(b.Weights) {
+		return false
+	}
+	for i37 := range a.Weights {
+		if a.Weights[i37] != b.Weights[i37] {
+			return false
+		}
 	}
 	return true
 }
@@ -1200,8 +1277,8 @@ func eqGradientSpec(a, b *GradientSpec) bool {
 	if len(a.Stops) != len(b.Stops) {
 		return false
 	}
-	for i35 := range a.Stops {
-		if !eqStopSpec(&a.Stops[i35], &b.Stops[i35]) {
+	for i38 := range a.Stops {
+		if !eqStopSpec(&a.Stops[i38], &b.Stops[i38]) {
 			return false
 		}
 	}
@@ -1289,6 +1366,56 @@ func eqVerticalAlign(a, b *VerticalAlign) bool {
 	return true
 }
 
+// eqanchorStyle reports whether a and b hold the same values.
+func eqanchorStyle(a, b *anchorStyle) bool {
+	if len(a.names) != len(b.names) {
+		return false
+	}
+	for i39 := range a.names {
+		if a.names[i39] != b.names[i39] {
+			return false
+		}
+	}
+	if a.scopeAll != b.scopeAll {
+		return false
+	}
+	if len(a.scope) != len(b.scope) {
+		return false
+	}
+	for i40 := range a.scope {
+		if a.scope[i40] != b.scope[i40] {
+			return false
+		}
+	}
+	if a.pos != b.pos {
+		return false
+	}
+	if a.area != b.area {
+		return false
+	}
+	if len(a.tries) != len(b.tries) {
+		return false
+	}
+	for i41 := range a.tries {
+		if !eqtryOption(&a.tries[i41], &b.tries[i41]) {
+			return false
+		}
+	}
+	if a.order != b.order {
+		return false
+	}
+	if a.vis != b.vis {
+		return false
+	}
+	if a.decl != b.decl {
+		return false
+	}
+	if a.u != b.u {
+		return false
+	}
+	return true
+}
+
 // eqcalcNode reports whether a and b hold the same values.
 func eqcalcNode(a, b *calcNode) bool {
 	if a.op != b.op {
@@ -1315,11 +1442,14 @@ func eqcalcNode(a, b *calcNode) bool {
 	if a.isPct != b.isPct {
 		return false
 	}
+	if a.isAng != b.isAng {
+		return false
+	}
 	if len(a.list) != len(b.list) {
 		return false
 	}
-	for i36 := range a.list {
-		if a.list[i36] != b.list[i36] && (a.list[i36] == nil || b.list[i36] == nil || !eqcalcNode(a.list[i36], b.list[i36])) {
+	for i42 := range a.list {
+		if a.list[i42] != b.list[i42] && (a.list[i42] == nil || b.list[i42] == nil || !eqcalcNode(a.list[i42], b.list[i42])) {
 			return false
 		}
 	}
@@ -1340,20 +1470,6 @@ func eqmotionSpec(a, b *motionSpec) bool {
 	if a.hasAt != b.hasAt {
 		return false
 	}
-	if a.urlID != b.urlID || a.urlSmooth != b.urlSmooth || len(a.urlSubs) != len(b.urlSubs) {
-		return false
-	}
-	for i := range a.urlSubs {
-		x, y := &a.urlSubs[i], &b.urlSubs[i]
-		if x.closed != y.closed || len(x.pts) != len(y.pts) {
-			return false
-		}
-		for k := range x.pts {
-			if x.pts[k] != y.pts[k] {
-				return false
-			}
-		}
-	}
 	if a.rayDeg != b.rayDeg {
 		return false
 	}
@@ -1370,6 +1486,20 @@ func eqmotionSpec(a, b *motionSpec) bool {
 		return false
 	}
 	if !eqLength(&a.rayY, &b.rayY) {
+		return false
+	}
+	if a.urlID != b.urlID {
+		return false
+	}
+	if len(a.urlSubs) != len(b.urlSubs) {
+		return false
+	}
+	for i43 := range a.urlSubs {
+		if !eqmpSub(&a.urlSubs[i43], &b.urlSubs[i43]) {
+			return false
+		}
+	}
+	if a.urlSmooth != b.urlSmooth {
 		return false
 	}
 	if !eqLength(&a.dist, &b.dist) {
@@ -1400,6 +1530,44 @@ func eqmotionSpec(a, b *motionSpec) bool {
 		return false
 	}
 	if !eqLength(&a.posY, &b.posY) {
+		return false
+	}
+	return true
+}
+
+// eqmpSub reports whether a and b hold the same values.
+func eqmpSub(a, b *mpSub) bool {
+	if len(a.pts) != len(b.pts) {
+		return false
+	}
+	for i44 := range a.pts {
+		if a.pts[i44] != b.pts[i44] {
+			return false
+		}
+	}
+	if a.closed != b.closed {
+		return false
+	}
+	return true
+}
+
+// eqtryOption reports whether a and b hold the same values.
+func eqtryOption(a, b *tryOption) bool {
+	if a.name != b.name {
+		return false
+	}
+	if len(a.tactics) != len(b.tactics) {
+		return false
+	}
+	for i45 := range a.tactics {
+		if a.tactics[i45] != b.tactics[i45] {
+			return false
+		}
+	}
+	if a.area != b.area {
+		return false
+	}
+	if a.hasArea != b.hasArea {
 		return false
 	}
 	return true

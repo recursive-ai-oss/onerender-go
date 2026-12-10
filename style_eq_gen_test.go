@@ -20,6 +20,26 @@ func TestGenerateStyleEq(t *testing.T) {
 	if os.Getenv("GEN_STYLE_EQ") == "" {
 		t.Skip("set GEN_STYLE_EQ=1 to regenerate style_eq.go")
 	}
+	if err := os.WriteFile("style_eq.go", generateStyleEq(t), 0o644); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// TestStyleEqIsGenerated fails when style_eq.go differs from what the
+// generator writes now, so a hand edit or a stale file cannot go unnoticed.
+func TestStyleEqIsGenerated(t *testing.T) {
+	want := generateStyleEq(t)
+	have, err := os.ReadFile("style_eq.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(have) != string(want) {
+		t.Fatal("style_eq.go is out of date: run GEN_STYLE_EQ=1 go test -run TestGenerateStyleEq .")
+	}
+}
+
+func generateStyleEq(t *testing.T) []byte {
+	t.Helper()
 	g := &eqGen{seen: map[reflect.Type]bool{}}
 	g.queue(reflect.TypeOf(Style{}))
 	for len(g.todo) > 0 {
@@ -33,9 +53,7 @@ func TestGenerateStyleEq(t *testing.T) {
 	if err != nil {
 		t.Fatal(err, src)
 	}
-	if err := os.WriteFile("style_eq.go", b, 0o644); err != nil {
-		t.Fatal(err)
-	}
+	return b
 }
 
 type eqGen struct {
@@ -111,7 +129,11 @@ func (g *eqGen) cmp(a, b string, t reflect.Type) {
 		g.out.WriteString("}\n")
 	case reflect.Ptr:
 		e := t.Elem()
-		if e.Kind() == reflect.Struct {
+		if e == reflect.TypeOf(gapStyle{}) {
+			// gapStyle holds generic lists the generator cannot name, so it
+			// has a hand-written comparison.
+			fmt.Fprintf(&g.out, "if !gapStyleEqual(%s, %s) { return false }\n", a, b)
+		} else if e.Kind() == reflect.Struct {
 			g.queue(e)
 			fmt.Fprintf(&g.out, "if %s != %s && (%s == nil || %s == nil || !eq%s(%s, %s)) { return false }\n", a, b, a, b, e.Name(), a, b)
 		} else {
