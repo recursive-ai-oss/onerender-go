@@ -1,7 +1,9 @@
 package onerender
 
 import (
+	"math"
 	"strconv"
+	"strings"
 	"time"
 	"unicode/utf8"
 )
@@ -87,6 +89,13 @@ type dtState struct {
 	segs   []dtSeg
 	fields []int // part index of each field, in order
 	today  [3]int
+	// lim holds the fields of the minimum and the maximum (-1 where the
+	// control has none or the field does not apply); the arrows keep the
+	// fields inside them where the range allows no other choice.
+	lim [2][fCount]int
+	// editH is the height of the editing area, gap the space after it and
+	// ind the size of the picker button.
+	editH, gap, ind float64
 }
 
 func newDtState(k dtKind) *dtState {
@@ -122,8 +131,9 @@ func (s *dtState) curField() dtFieldKind {
 	return fl[s.cur]
 }
 
-// bounds returns the least and greatest value the field can take now.
-func (s *dtState) bounds(f dtFieldKind) (lo, hi int) {
+// rawBounds returns the least and greatest value the field can take now,
+// whatever the control's minimum and maximum say.
+func (s *dtState) rawBounds(f dtFieldKind) (lo, hi int) {
 	switch f {
 	case fMonth:
 		return 1, 12
@@ -154,6 +164,63 @@ func (s *dtState) bounds(f dtFieldKind) (lo, hi int) {
 	return 0, 0
 }
 
+// bounds returns the least and greatest value the arrow keys give the field:
+// the field's own range, narrowed by the minimum and maximum when they leave
+// one year (and for the day, one month) to choose from.
+func (s *dtState) bounds(f dtFieldKind) (lo, hi int) {
+	lo, hi = s.rawBounds(f)
+	mn, mx := &s.lim[0], &s.lim[1]
+	if s.kind == dtTime {
+		return
+	}
+	if f == fYear {
+		if mn[fYear] > 0 {
+			lo = max(lo, mn[fYear])
+		}
+		if mx[fYear] > 0 {
+			hi = min(hi, mx[fYear])
+		}
+		return
+	}
+	if mn[fYear] <= 0 || mn[fYear] != mx[fYear] {
+		return
+	}
+	switch f {
+	case fMonth:
+		if mn[fMonth] > 0 && mx[fMonth] > 0 {
+			lo, hi = max(lo, mn[fMonth]), min(hi, mx[fMonth])
+		}
+	case fWeek:
+		if mn[fWeek] > 0 && mx[fWeek] > 0 {
+			lo, hi = max(lo, mn[fWeek]), min(hi, mx[fWeek])
+		}
+	case fDay:
+		if mn[fMonth] > 0 && mn[fMonth] == mx[fMonth] && mn[fDay] > 0 && mx[fDay] > 0 {
+			lo, hi = max(lo, mn[fDay]), min(hi, mx[fDay])
+		}
+	}
+	if lo > hi {
+		return s.rawBounds(f)
+	}
+	return
+}
+
+// setLimits reads the minimum and maximum attributes into the limits.
+func (s *dtState) setLimits(min, max string) {
+	for i, v := range [2]string{min, max} {
+		for f := range s.lim[i] {
+			s.lim[i][f] = -1
+		}
+		v = sanitizeDateTime(s.kind, v)
+		if v == "" || s.kind == dtTime {
+			continue
+		}
+		t := newDtState(s.kind)
+		t.load(v)
+		s.lim[i] = t.v
+	}
+}
+
 // timeMs is the time of day the time fields make.
 func (s *dtState) timeMs() int64 {
 	h := int64(s.v[fHour] % 12)
@@ -174,7 +241,7 @@ func (s *dtState) timeMs() int64 {
 // a valid one.
 func (s *dtState) value() string {
 	for _, f := range s.fieldList() {
-		lo, hi := s.bounds(f)
+		lo, hi := s.rawBounds(f)
 		if s.v[f] < lo || s.v[f] > hi {
 			return ""
 		}
@@ -251,6 +318,9 @@ func (s *dtState) fieldText(f dtFieldKind) string {
 		case fDay:
 			return "dd"
 		case fYear:
+			if s.kind == dtMonth || s.kind == dtWeek {
+				return "----"
+			}
 			return "yyyy"
 		case fMilli:
 			return "---"
@@ -311,7 +381,7 @@ func dtDigits(f dtFieldKind) int {
 func (s *dtState) leave() {
 	s.onBtn = false
 	f := s.curField()
-	if lo, _ := s.bounds(f); s.v[f] >= 0 && s.v[f] < lo {
+	if lo, _ := s.rawBounds(f); s.v[f] >= 0 && s.v[f] < lo {
 		s.v[f] = -1
 	}
 	s.buf = ""
@@ -345,7 +415,7 @@ func (s *dtState) typeRune(r rune) bool {
 	if r < '0' || r > '9' {
 		return false
 	}
-	lo, hi := s.bounds(f)
+	lo, hi := s.rawBounds(f)
 	// Typing is not limited by the other fields: a day of 31 in February is
 	// typed as such and leaves the value empty and invalid.
 	switch f {
@@ -365,7 +435,7 @@ func (s *dtState) typeRune(r rune) bool {
 		// A number past the field's greatest becomes the greatest and
 		// finishes the field.
 		s.buf, s.v[f] = strconv.Itoa(hi), hi
-		s.advance()
+		s.advanceUnlessMonth()
 		return true
 	case len(nb) > dtDigits(f):
 		nb = string(r)
@@ -375,7 +445,7 @@ func (s *dtState) typeRune(r rune) bool {
 	// The field is complete when no further digit could make a valid number.
 	if len(nb) >= dtDigits(f) || v*10 > hi && f != fYear {
 		if v >= lo {
-			s.advance()
+			s.advanceUnlessMonth()
 		} else {
 			s.buf = ""
 		}
@@ -410,9 +480,20 @@ func (s *dtState) typeMonthName(r rune) bool {
 	}
 	s.buf, s.v[fMonth] = nb, m
 	if n == 1 {
-		s.advance()
+		s.advanceUnlessMonth()
 	}
 	return true
+}
+
+// advanceUnlessMonth moves on from a complete field, except the month field
+// of a month input, which stays current: what is typed next goes on into it
+// (observed in browsers).
+func (s *dtState) advanceUnlessMonth() {
+	if s.kind == dtMonth && s.curField() == fMonth {
+		s.buf = ""
+		return
+	}
+	s.advance()
 }
 
 // advance completes the current field and moves to the next one, if any.
@@ -451,10 +532,10 @@ func (s *dtState) stepField(d int) {
 
 // fixDay keeps the day and week inside their month and year.
 func (s *dtState) fixDay() {
-	if _, hi := s.bounds(fDay); s.v[fDay] > hi {
+	if _, hi := s.rawBounds(fDay); s.v[fDay] > hi {
 		s.v[fDay] = hi
 	}
-	if _, hi := s.bounds(fWeek); s.v[fWeek] > hi {
+	if _, hi := s.rawBounds(fWeek); s.v[fWeek] > hi {
 		s.v[fWeek] = hi
 	}
 }
@@ -553,6 +634,11 @@ func (p *Page) syncDateFace(id NodeID, c *ctl) {
 		n := c.parts[pi]
 		fs := inheritedStyle(st)
 		fs.Display = DisplayInline
+		fs.Padding[EdgeLeft], fs.Padding[EdgeRight] = PxLength(1), PxLength(1)
+		if g.field == fAMPM && (s.kind == dtTime || s.kind == dtLocal) {
+			// the space before AM/PM is drawn 0.2em wide (observed in browsers)
+			fs.Margin[EdgeLeft] = PxLength(0.2*st.FontSize - p.measureString(st, " "))
+		}
 		if s.v[g.field] < 0 {
 			fs.Color = Color{0x75 / 255.0, 0x75 / 255.0, 0x75 / 255.0, 1}
 		}
@@ -584,14 +670,27 @@ func (p *Page) refreshDateControl(id NodeID, c *ctl, line float64, st *Style) {
 		}
 	}
 	s.sec, s.ms = dtSecondsNeeded(t, id, s.kind, c.value)
+	mn, _ := t.Attr(id, "min")
+	mx, _ := t.Attr(id, "max")
+	s.setLimits(mn, mx)
 	p.syncDateFace(id, c)
-	// the face is as wide as its widest text, with room for the indicator
+	// The face is its editing area, as wide as the fields and separators
+	// need at their widest, and the picker button. Browsers size the year for
+	// the longest year the maximum allows (six digits when there is none)
+	// and a month field for "mm" or the longest month name.
+	yearDigits := 6
+	if mx, ok := t.Attr(id, "max"); ok {
+		if v := sanitizeDateTime(s.kind, mx); v != "" {
+			yearDigits = max(4, strings.IndexByte(v, '-'))
+		}
+	}
 	w := 0.0
 	for _, g := range dtLayout(s.kind, s.sec, s.ms) {
 		if !g.isFld {
 			w += p.measureString(st, g.lit)
 			continue
 		}
+		w += dtFieldPad
 		switch g.field {
 		case fMonth:
 			if s.kind == dtMonth {
@@ -601,10 +700,10 @@ func (p *Page) refreshDateControl(id NodeID, c *ctl, line float64, st *Style) {
 				}
 				w += best
 			} else {
-				w += p.measureString(st, "00")
+				w += max(p.measureString(st, "mm"), p.measureString(st, "00"))
 			}
 		case fYear:
-			w += p.measureString(st, "0000")
+			w += p.measureString(st, strings.Repeat("0", yearDigits))
 		case fMilli:
 			w += p.measureString(st, "000")
 		case fAMPM:
@@ -613,9 +712,41 @@ func (p *Page) refreshDateControl(id NodeID, c *ctl, line float64, st *Style) {
 			w += p.measureString(st, "00")
 		}
 	}
-	c.autoW = w + dtIndicatorW
-	c.autoH = line
+	switch s.kind {
+	case dtTime:
+		w = math.Floor(w)
+	case dtLocal:
+		// browsers measure the separators of the combined face a little
+		// narrower than the sum of the two parts
+		w = math.Floor(w - 0.3)
+	default:
+		w = math.Ceil(w)
+	}
+	s.editH = line + 2 // the editing area is two pixels taller than a line
+	s.gap, s.ind = dtGapAndIndicator(s.kind, s.editH, st.FontSize)
+	c.autoW = w + s.gap + s.ind
+	c.autoH = max(s.editH, s.ind)
 	c.center = true
+}
+
+// dtFieldPad is the room a field adds to its text, one pixel on each side.
+const dtFieldPad = 2
+
+// dtTimeIndicator is the size of a time input's picker button.
+const dtTimeIndicator = 22.7969
+
+// dtGapAndIndicator is the space between the editing area and the picker
+// button, and the button's size: the editing area's height rounded to a
+// multiple of four. A time input leaves eight pixels and has a larger
+// clock button.
+func dtGapAndIndicator(k dtKind, editH, fs float64) (gap, ind float64) {
+	if k == dtTime {
+		if fs <= 16 {
+			return 8, dtTimeIndicator
+		}
+		return 8, 27
+	}
+	return 0, 4 * math.Round(editH/4)
 }
 
 // dtIndicatorW is the room at the end of a date or time control for its
@@ -740,10 +871,10 @@ func (p *Page) pressDate(id NodeID, c *ctl, hit NodeID, in PointerInput) {
 	if !ok {
 		return
 	}
-	if in.X >= r.X+r.W-dtIndicatorW-2 {
-		if st.justClosed != id {
-			p.openPopup(id, c)
-		}
+	if ir, ok := p.facePart(id, c, ControlPartPickerIndicator); ok && in.X >= ir.X && in.X < ir.X+ir.W || !ok && in.X >= r.X+r.W-dtIndicatorW-2 {
+		// A press on the button while the picker is open leaves it open
+		// (observed in browsers).
+		p.openPopup(id, c)
 		return
 	}
 	s := c.dt

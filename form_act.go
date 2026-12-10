@@ -710,3 +710,28 @@ func isCombiningMark(r rune) bool {
 	}
 	return unicode.Is(unicode.Mn, r) || unicode.Is(unicode.Me, r)
 }
+
+// numberKey steps a number input with the arrow keys: the value changes at
+// once, with beforeinput, input and change events, as a spin button press
+// would. It reports whether it used the key.
+func (p *Page) numberKey(id NodeID, c *ctl, k KeyInput) bool {
+	if k.Key != "ArrowUp" && k.Key != "ArrowDown" || k.Modifiers&(ModControl|ModMeta|ModAlt|ModShift) != 0 {
+		return false
+	}
+	if !p.editable(c, id) {
+		return true
+	}
+	d := 1
+	if k.Key == "ArrowDown" {
+		d = -1
+	}
+	nv, ok := numberStep(p.tree, id, c.value, d)
+	if !ok {
+		return true
+	}
+	if p.replaceRange(id, c, 0, utf16Len(c.value), nv, "insertText", "") {
+		p.dispatchTrusted(id, "change", true, false, nil)
+		p.in().focusValue[id] = c.reported()
+	}
+	return true
+}

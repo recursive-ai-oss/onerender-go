@@ -2,6 +2,7 @@ package onerender
 
 import (
 	"errors"
+	"math"
 	"strings"
 	"testing"
 	"time"
@@ -380,11 +381,11 @@ func TestDatePickerByPointer(t *testing.T) {
 	if v := valueOf(t, p, "d"); v != "" {
 		t.Errorf("Clear left %q", v)
 	}
-	// The button toggles: a second press on it closes the calendar.
+	// A second press on the button leaves the calendar open.
 	click(r.X+r.W-8, r.Y+r.H/2)
 	click(r.X+r.W-8, r.Y+r.H/2)
-	if st, _ := p.State(d); st.Open {
-		t.Error("a press on the button closes an open calendar")
+	if st, _ := p.State(d); !st.Open {
+		t.Error("a press on the button keeps an open calendar open")
 	}
 }
 
@@ -617,5 +618,31 @@ func TestPickerPaintsInTopLayer(t *testing.T) {
 	last := l2.Item(l2.Len() - 1)
 	if last.Node != d {
 		t.Errorf("the last item belongs to %v, want the date input's popup", last.Node)
+	}
+}
+
+// The widths are the ones Chrome gives these faces at 16px Liberation Sans
+// (the year field is as wide as the longest year the maximum allows).
+func TestDateTimeFaceWidths(t *testing.T) {
+	for _, c := range []struct {
+		attrs string
+		w     float64
+	}{
+		{`type=date`, 138}, {`type=date value=2026-06-15`, 138},
+		{`type=date min=2026-03-10 max=2026-09-20`, 120},
+		{`type=date min=bad max=bad`, 138},
+		{`type=datetime-local`, 220}, {`type=datetime-local step=1`, 245},
+		{`type=datetime-local step=0.001`, 278},
+		{`type=datetime-local max=2026-03-10T17:00`, 203},
+		{`type=month`, 166}, {`type=month max=2026-09`, 148},
+		{`type=week`, 155}, {`type=week max=2026-W40`, 137},
+		{`type=time`, 109.7969}, {`type=time step=1`, 133.7969},
+		{`type=time step=0.001`, 166.7969},
+	} {
+		p := newTestPage(t, `<body style="margin:0"><input style="font:16px Liberation Sans" id=d `+c.attrs+`></body>`, 600, 400)
+		r, _ := p.BoundingClientRect(byID(t, p, "d"))
+		if math.Abs(r.W-c.w) > 0.02 {
+			t.Errorf("%s: width %v, Chrome %v", c.attrs, r.W, c.w)
+		}
 	}
 }

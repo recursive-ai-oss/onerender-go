@@ -103,6 +103,15 @@ func orBody(p *Page, id NodeID) NodeID {
 // starts with "pointer".
 func (p *Page) fireMouse(typ string, target NodeID, e ptrEvent, bubbles, cancelable bool) bool {
 	isPtr := len(typ) > 7 && typ[:7] == "pointer"
+	if typ == "mousedown" || typ == "mouseup" {
+		// A disabled form control gets no mouse button events; the pointer
+		// events still reach it (observed in browsers).
+		if ctl := p.controlOf(target); ctl != NoNode {
+			if c := p.control(ctl); c != nil && c.kind != ckOption && p.Disabled(ctl) {
+				return true
+			}
+		}
+	}
 	return p.dispatchTrusted(target, typ, bubbles, cancelable, func(ev *Event) {
 		in := e.in
 		ev.ClientX, ev.ClientY = in.X, in.Y

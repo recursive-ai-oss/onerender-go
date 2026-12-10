@@ -21,6 +21,9 @@ input {
   color: FieldText; background-color: Field; border: 2px inset light-dark(#767676, #858585);
   padding-block: 1px; padding-inline: 2px; cursor: text; white-space: pre; display: inline-block;
 }
+input[type=date], input[type=time], input[type=datetime-local], input[type=month], input[type=week] {
+  padding-block: 0; padding-inline: 1px 0; cursor: default;
+}
 input[type=search] { box-sizing: border-box; }
 input[type=password] { }
 input::placeholder, textarea::placeholder { color: #757575; text-overflow: clip; }

@@ -766,6 +766,9 @@ func (p *Page) controlKey(k KeyInput) bool {
 		if c.kind == ckText && p.listKey(id, c, k) {
 			return true
 		}
+		if c.kind == ckText && c.typ == "number" && p.numberKey(id, c, k) {
+			return true
+		}
 		p.trackSelection(id, c, func() {
 			p.textKey(id, c, k.Key, k.Modifiers)
 			p.touchControl(id, c)
@@ -1045,6 +1048,25 @@ func (f ValidityFlags) String() string {
 		return "valid"
 	}
 	return strings.Join(f.Names(), ",")
+}
+
+// WillValidate reports whether a control takes part in constraint validation:
+// it is not disabled, is not a read-only text field and has no datalist
+// element among its ancestors (HTML Standard section 4.10.18.3). The flags
+// [Page.Validity] reports do not depend on it.
+func (p *Page) WillValidate(id NodeID) bool {
+	p.refreshControls()
+	c := p.control(id)
+	t := p.tree
+	if c == nil || p.Disabled(id) || t.attrBool(id, "readonly") && c.isTextEditable() {
+		return false
+	}
+	for a, n := t.nodes[id].parent, 0; a != NoNode && n < 10000; a, n = t.nodes[a].parent, n+1 {
+		if t.nodes[a].tag == "datalist" {
+			return false
+		}
+	}
+	return true
 }
 
 // Validity returns whether a control satisfies its constraints and the

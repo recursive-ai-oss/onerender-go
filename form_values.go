@@ -357,3 +357,66 @@ func asciiUpper(s string) string {
 	}
 	return s
 }
+
+// numberStep is what stepUp(n) gives a number input holding raw (HTML
+// Standard section 4.10.5.1.12, stepUp): the step base is the minimum or the
+// value attribute or zero, a value off the grid moves to the next grid value
+// in the direction of the step, and the result stays within the minimum and
+// the maximum. It reports false when the step is "any" or nothing changes.
+func numberStep(t *Tree, id NodeID, raw string, n int) (string, bool) {
+	step := 1.0
+	if sv, ok := t.Attr(id, "step"); ok {
+		if asciiLower(sv) == "any" {
+			return "", false
+		}
+		if v, ok := parseValidFloat(sv); ok && v > 0 {
+			step = v
+		}
+	}
+	min, hasMin := t.numAttr(id, "min")
+	max, hasMax := t.numAttr(id, "max")
+	base := 0.0
+	if hasMin {
+		base = min
+	} else if v, ok := t.numAttr(id, "value"); ok {
+		base = v
+	}
+	if hasMin && hasMax && min > max {
+		return "", false
+	}
+	// the largest grid value at or below the maximum
+	top := max
+	if hasMax {
+		top = base + math.Floor((max-base)/step+1e-9)*step
+		if hasMin && top < min {
+			return "", false
+		}
+	}
+	v, valid := parseValidFloat(raw)
+	if !valid {
+		v = 0
+	}
+	k := (v - base) / step
+	switch {
+	case math.Abs(k-math.Round(k)) < 1e-9:
+		v = base + (math.Round(k)+float64(n))*step
+	case n > 0:
+		v = base + (math.Floor(k)+float64(n))*step
+	default:
+		v = base + (math.Ceil(k)+float64(n))*step
+	}
+	if hasMin && v < min {
+		v = base + math.Ceil((min-base)/step-1e-9)*step
+	}
+	if hasMax && v > top {
+		v = top
+	}
+	if hasMin && v < min {
+		return "", false
+	}
+	s := formatFloat(math.Round(v*1e9) / 1e9)
+	if s == raw {
+		return "", false
+	}
+	return s, true
+}
