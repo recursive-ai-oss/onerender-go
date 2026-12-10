@@ -82,6 +82,10 @@ type flowIn struct {
 	// first carries the ::first-line and ::first-letter styles a parent
 	// hands to its first in-flow block child.
 	first firstStyles
+	// mkA and mkD are the extents above and below the baseline that an
+	// outside marker of an ancestor list item gives the first line inside
+	// this box (CSS Lists 3 section 3.1: the marker is placed in that line).
+	mkA, mkD float64
 	// trim says which sides of this box's first and last formatted lines an
 	// ancestor's text-box-trim reaches (CSS Inline 3 section 6.1).
 	trim TextBoxTrim
@@ -174,10 +178,11 @@ type cacheKey struct {
 	// sub hashes the tracks a parent grid imposes on a subgrid.
 	sub uint64
 	// wa is the parent's -webkit- text-align, which moves block children.
-	wa    WebkitAlign
-	first firstStyles
-	trim  TextBoxTrim
-	mtrim uint8
+	wa       WebkitAlign
+	first    firstStyles
+	mkA, mkD float64
+	trim     TextBoxTrim
+	mtrim    uint8
 	// prevRel is the distance from the box's start to the end of the line
 	// above it (see flowIn.prevLine).
 	hasPrev bool

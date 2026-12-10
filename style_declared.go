@@ -389,12 +389,19 @@ func fixDeclared(st *Style, cs *onehtml.ComputedStyle, parent *Style, styles *on
 		fixDroppedClip(st, cs, n, dropped, u)
 	}
 	fixContainIntrinsicShorthand(st, cs, styles, n, u)
-	if v := cs.Get("word-spacing"); fonts != nil && len(v) > 1 && v[len(v)-1] == '%' {
+	if v := cs.Get("letter-spacing"); strings.IndexByte(v, '%') >= 0 {
+		// CSS Text 4 section 8.2: a percentage is of the element's own font
+		// size, also when the value is inherited.
+		if px, ok := spacingWithPercent(v, st.FontSize); ok {
+			st.LetterSpacing = px
+		}
+	}
+	if v := cs.Get("word-spacing"); fonts != nil && strings.IndexByte(v, '%') >= 0 {
 		// CSS Text 3 section 8.2: a percentage is of the width of the space
 		// character in the element's font.
-		if f, err := strconv.ParseFloat(v[:len(v)-1], 64); err == nil {
-			m := fonts.resolve(st).metrics(st.FontSize)
-			st.WordSpacing = float64(f*m.spaceAdvance) / 100
+		m := fonts.resolve(st).metrics(st.FontSize)
+		if px, ok := spacingWithPercent(v, m.spaceAdvance); ok {
+			st.WordSpacing = px
 		}
 	}
 }
@@ -919,4 +926,41 @@ func fixLightDarkNoneImage(st *Style, cs *onehtml.ComputedStyle, styles *onehtml
 	if t, ok := declaredValue(styles, n, cs, "list-style-image"); ok && hasPrefix(asciiLower(trimSpace(t)), "light-dark(") {
 		st.ListStyleImage = "linear-gradient(transparent)"
 	}
+}
+
+// spacingWithPercent evaluates a letter-spacing value that holds a percentage:
+// "N%" or a calc() sum of percentages and pixel lengths, as the cascade writes
+// them. The percentage is of size.
+func spacingWithPercent(v string, size float64) (float64, bool) {
+	if strings.HasPrefix(v, "calc(") && strings.HasSuffix(v, ")") {
+		v = v[5 : len(v)-1]
+	}
+	total, sign := 0.0, 1.0
+	for _, f := range strings.Fields(v) {
+		switch f {
+		case "+":
+			sign = 1
+			continue
+		case "-":
+			sign = -1
+			continue
+		}
+		var n float64
+		var err error
+		switch {
+		case strings.HasSuffix(f, "%"):
+			n, err = strconv.ParseFloat(f[:len(f)-1], 64)
+			n = float64(n*size) / 100
+		case strings.HasSuffix(f, "px"):
+			n, err = strconv.ParseFloat(f[:len(f)-2], 64)
+		default:
+			return 0, false
+		}
+		if err != nil {
+			return 0, false
+		}
+		total += float64(sign * n)
+		sign = 1
+	}
+	return total, true
 }

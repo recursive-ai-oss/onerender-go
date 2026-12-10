@@ -395,6 +395,28 @@ func (q *painter) decorationsOf(b *Box) []decoRef {
 		if a.Atomic || a.OutOfFlow {
 			break
 		}
+		// A block inside an inline box is a block child of that inline, so
+		// the inline's decoration reaches its text too (CSS 2.2 section
+		// 9.2.1.1 splits the inline around the block; the decorating box
+		// stays the inline element).
+		if a.Kind == BoxBlock && len(a.around) > 0 {
+			for k := len(a.around) - 1; k >= 0; k-- {
+				n := a.around[k]
+				st := q.p.tree.nodes[n].style
+				if st == nil || st.Paint.Deco.Lines == 0 {
+					continue
+				}
+				dup := false
+				for _, o := range out {
+					if o.node == n {
+						dup = true
+					}
+				}
+				if !dup {
+					out = append(out, decoRef{n, a, &st.Paint.Deco})
+				}
+			}
+		}
 	}
 	for i, j := 0, len(out)-1; i < j; i, j = i+1, j-1 {
 		out[i], out[j] = out[j], out[i]
