@@ -102,6 +102,21 @@ type fontChain struct {
 	// set is the font set the chain belongs to; it knows the device pixel
 	// ratio the metrics are rounded at.
 	set *fontSet
+	// solo holds the chains of one face each, made when a face is shaped alone
+	// and kept so that shaping it again makes none.
+	solo []*onefont.FallbackChain
+}
+
+// soloChain returns the chain that holds only the font of chain.chain at
+// index font.
+func (fc *fontChain) soloChain(font int) *onefont.FallbackChain {
+	for len(fc.solo) <= font {
+		fc.solo = append(fc.solo, nil)
+	}
+	if fc.solo[font] == nil {
+		fc.solo[font] = onefont.NewFallbackChain(fc.chain.Font(font))
+	}
+	return fc.solo[font]
 }
 
 // uiFamilyStandIns maps the user-interface generics that have no platform face

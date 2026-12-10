@@ -366,6 +366,7 @@ func (p *Page) paintBody(q *painter, popup bool) {
 // paintMark is what a paint reads besides the fragment tree and the list.
 type paintMark struct {
 	layouts int
+	pgen    int
 	scroll  uint64
 	fonts   int
 	stamp   uint64
@@ -388,7 +389,7 @@ func (p *Page) paintMarkFor(l *DisplayList, opts PaintOptions) (paintMark, bool)
 	if p.fonts != nil && p.fonts.host != nil {
 		gen = p.fonts.host.gen
 	}
-	return paintMark{p.layouts, p.scrollGen, gen, l.stamp, opts.Tags, p.opts.DevicePixelRatio, p.opts.Width, p.opts.Height, p.controlSig(), len(p.imgs.list), opts.ScrollPatch}, true
+	return paintMark{p.layouts, p.paintGen, p.scrollGen, gen, l.stamp, opts.Tags, p.opts.DevicePixelRatio, p.opts.Width, p.opts.Height, p.controlSig(), len(p.imgs.list), opts.ScrollPatch}, true
 }
 
 // uid makes an item id for an owner and part, bumping the sub-index when the

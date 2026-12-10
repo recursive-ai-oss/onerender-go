@@ -10,7 +10,7 @@ import (
 // benchEmojiFrame changes the background of a block holding 1,000 emoji
 // glyphs and updates the display list: layout and paint of colour glyph runs
 // on the styled tree, the steady state of an interactive host.
-func benchEmojiFrame(b *testing.B, subset string) {
+func benchEmojiFrame(b *testing.B, subset string, edit func(*Style)) {
 	var sb strings.Builder
 	sb.WriteString(`<meta charset=utf-8><body style="margin:0;font:24px/28px 'Emoji';width:1280px"><div id=e>`)
 	for i := 0; i < 1000; i++ {
@@ -40,7 +40,7 @@ func benchEmojiFrame(b *testing.B, subset string) {
 	e := byID(b, p, "e")
 	a := *tr.Style(e)
 	c := a
-	c.BackgroundColor = Color{R: 1, A: 1}
+	edit(&c)
 	styles := [2]*Style{&a, &c}
 	i := 0
 	for range warmEdits {
@@ -56,5 +56,13 @@ func benchEmojiFrame(b *testing.B, subset string) {
 	}
 }
 
-func BenchmarkFrameEmojiCOLR(b *testing.B)   { benchEmojiFrame(b, "COLRv1") }
-func BenchmarkFrameEmojiBitmap(b *testing.B) { benchEmojiFrame(b, "CBDT") }
+func BenchmarkFrameEmojiCOLR(b *testing.B)   { benchEmojiFrame(b, "COLRv1", recolour) }
+func BenchmarkFrameEmojiBitmap(b *testing.B) { benchEmojiFrame(b, "CBDT", recolour) }
+
+// BenchmarkFrameEmojiRelayout changes what paint reads and layout does not
+// need (opacity), but the box is laid out again.
+func BenchmarkFrameEmojiRelayout(b *testing.B) {
+	benchEmojiFrame(b, "COLRv1", func(s *Style) { s.Opacity = 0.5 })
+}
+
+func recolour(s *Style) { s.BackgroundColor = Color{R: 1, A: 1} }

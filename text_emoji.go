@@ -213,7 +213,8 @@ func (c *layoutCtx) emojiSegments(chain *fontChain, text string, st *Style) []on
 	if !found {
 		return c.fallbackSegments(chain, text)
 	}
-	var segs []onefont.FontRun
+	segs := c.ts.segs[:0]
+	defer func() { c.ts.segs = segs[:0] }()
 	push := func(start, end, font int) {
 		if n := len(segs); n > 0 && segs[n-1].Font == font && segs[n-1].End == start {
 			segs[n-1].End = end
@@ -237,7 +238,8 @@ func (c *layoutCtx) emojiSegments(chain *fontChain, text string, st *Style) []on
 	}
 	changed := false
 	prev, gapStart := 0, 0
-	for b := range onefont.GraphemeBreaks(text) {
+	c.ts.emojiCuts = c.ts.seg.AppendGraphemeBreaks(c.ts.emojiCuts[:0], text)
+	for _, b := range c.ts.emojiCuts {
 		pres, strict, r0 := clusterPresentation(text[prev:b], st.FontEmoji)
 		if pres != presNone {
 			if f := chain.emojiFace(r0, pres, strict); f >= 0 {

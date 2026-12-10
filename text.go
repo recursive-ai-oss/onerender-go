@@ -30,6 +30,20 @@ type textState struct {
 	bidi                  onefont.Bidi
 	breaks                []onefont.LineBreak
 	graphs                []int
+	// emojiCuts and segs are the grapheme boundaries and the face segments
+	// of the text being split by emojiSegments.
+	emojiCuts []int
+	// shapeCalls counts the texts handed to the shaper (not those answered
+	// from memory), for tests that pin what a change makes shape again.
+	shapeCalls int
+	// opts and the cached options are shapeOptions' scratch.
+	opts       []onefont.ShapeOption
+	dirOpt     [2]onefont.ShapeOption
+	langOpt    onefont.ShapeOption
+	langOptFor string
+	featOpt    onefont.ShapeOption
+	featOptFor []onefont.Feature
+	segs       []onefont.FontRun
 	// ranges are feature ranges for the text being shaped (see shapeFractions).
 	ranges []onefont.FeatureRange
 	// memo keeps shaped text (see shapeChain); glyphBuf is scratch for text
@@ -1064,6 +1078,10 @@ func isRTLNativeRune(r rune) bool {
 
 const maxShapeMemoGlyphs = 1 << 16
 
+// maxMemoText is the longest text whose shaping is kept: a block of text that
+// is laid out again with the same fonts shapes nothing.
+const maxMemoText = 1 << 14
+
 // shapeChain shapes text with the chain (or with one font of it) and calls
 // emit for each run. The answer for a text and its settings is kept, so
 // setting a label again that was set before shapes nothing: shaping is the
@@ -1073,7 +1091,7 @@ func (c *layoutCtx) shapeChain(chain *fontChain, font int, ch *onefont.FallbackC
 	if rtl {
 		text = mirrorForLTRScript(text)
 	}
-	memo := len(ranges) == 0 && len(text) <= 512
+	memo := len(ranges) == 0 && len(text) <= maxMemoText
 	// The element's language reaches the shaper for ideographic text, where
 	// fonts pick regional forms by it, and for an explicit
 	// font-language-override. For other scripts it is left out: with it the
@@ -1100,22 +1118,14 @@ func (c *layoutCtx) shapeChain(chain *fontChain, font int, ch *onefont.FallbackC
 			return
 		}
 	}
-	dir := onefont.DirectionLTR
-	if rtl {
-		dir = onefont.DirectionRTL
-	}
-	opts := []onefont.ShapeOption{onefont.WithDirection(dir)}
-	if lang != "" {
-		opts = append(opts, onefont.WithLanguage(lang))
-	}
-	if len(feats) > 0 {
-		opts = append(opts, onefont.WithFeatures(feats...))
-	}
-	if len(ranges) > 0 {
-		opts = append(opts, onefont.WithFeatureRanges(ranges...))
-	}
+	ts.shapeCalls++
+	opts := ts.shapeOptions(rtl, lang, feats, ranges)
 	if font >= 0 {
-		ch = onefont.NewFallbackChain(ch.Font(font))
+		if ch == chain.chain {
+			ch = chain.soloChain(font)
+		} else {
+			ch = onefont.NewFallbackChain(ch.Font(font))
+		}
 	}
 	var ent *shapeEntry
 	ok := memo
@@ -1152,6 +1162,41 @@ func (c *layoutCtx) shapeChain(chain *fontChain, font int, ch *onefont.FallbackC
 		}
 		ts.memo[key] = ent
 	}
+}
+
+// shapeOptions returns the shaping options for a request in the text state's
+// scratch slice. The options of the direction, language and features are kept
+// between calls, since a layout asks for the same ones again and again and
+// each option is a closure.
+func (ts *textState) shapeOptions(rtl bool, lang string, feats []onefont.Feature, ranges []onefont.FeatureRange) []onefont.ShapeOption {
+	if ts.dirOpt[0] == nil {
+		ts.dirOpt[0] = onefont.WithDirection(onefont.DirectionLTR)
+		ts.dirOpt[1] = onefont.WithDirection(onefont.DirectionRTL)
+	}
+	opts := ts.opts[:0]
+	if rtl {
+		opts = append(opts, ts.dirOpt[1])
+	} else {
+		opts = append(opts, ts.dirOpt[0])
+	}
+	if lang != "" {
+		if ts.langOpt == nil || ts.langOptFor != lang {
+			ts.langOpt, ts.langOptFor = onefont.WithLanguage(lang), lang
+		}
+		opts = append(opts, ts.langOpt)
+	}
+	if len(feats) > 0 {
+		if ts.featOpt == nil || !slices.Equal(ts.featOptFor, feats) {
+			ts.featOptFor = slices.Clone(feats)
+			ts.featOpt = onefont.WithFeatures(ts.featOptFor...)
+		}
+		opts = append(opts, ts.featOpt)
+	}
+	if len(ranges) > 0 {
+		opts = append(opts, onefont.WithFeatureRanges(ranges...))
+	}
+	ts.opts = opts
+	return opts
 }
 
 func growU16(s []uint16, n int) []uint16 {

@@ -4,6 +4,9 @@ All notable changes to this module are documented here. The format follows [Keep
 
 ## Unreleased
 
+### Changed
+- A style change that only recolours a block (text colour and fill, background, outline and text decoration colours) or changes its opacity no longer lays anything out or shapes text: the fragments stand and the next paint reads the new style. Text that is laid out again for another reason is shaped from memory up to 16 KiB per text. Shaping, segmenting and run building reuse the layout's buffers, so a frame that restyles a block of 1,000 emoji allocates nothing at steady state.
+
 ### Added
 - Find in page: `Page.FindText` (`FindOptions`: case, whole word, backwards, no wrap), `FindNext`, `FindPrevious`, `FindCount`, `FindActive`, `FindMatches` (texts and boxes) and `ClearFind`. A match runs across inline elements but not blocks or line breaks, and covers text-control values. The matches are highlighted through `::search-text` (the active one through `::search-text:current`; the user-agent colours are yellow and orange with black text, author rules apply), the active match is selected and scrolled into view, and text in closed `details` and `hidden=until-found` content is revealed: `beforematch` fires at each until-found ancestor, outermost first, and the page asks the host to open the `details` and remove `hidden` through `Page.SetAttributeEditor`.
 - Modal dialogs: `ShowModal` makes the rest of the page inert (no hits, focus or selection outside it; the `inert` attribute is honoured everywhere), moves focus into the dialog and `CloseDialog`, `CloseModal` and Escape (`cancel`, then `close`, as a task after the input) return focus to what had it, with the related targets of `blur` and `focus`; `DialogReturnValue` and `method=dialog` forms. A press on the backdrop focuses the dialog.

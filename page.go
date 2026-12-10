@@ -257,6 +257,7 @@ type Page struct {
 	layer       *layerState     // dialog, popover, submission and find state; nil until used
 	vtBypass    bool            // paint the page itself, not the transition
 	layouts     int             // how many times Layout did work
+	paintGen    int             // how many restyles asked for a paint without a layout
 	docW        float64
 	docH        float64
 }
@@ -442,6 +443,11 @@ func (p *Page) layoutPass(ctx context.Context) error {
 	p.ensureBoxes()
 	if p.rootBox == nil {
 		p.root = nil
+		return nil
+	}
+	if p.laidOut && p.root != nil && !p.rootBox.dirty && !p.rootBox.sub {
+		// Every change was a recolouring: the fragments stand and the next
+		// paint reads the new styles.
 		return nil
 	}
 	vst := p.rootBox.Style
