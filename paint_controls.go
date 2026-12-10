@@ -395,6 +395,9 @@ func (q *painter) paintNative(f *Fragment, g *boxGeom, st *Style) bool {
 		fc.radio(c, bb)
 	case ckRange:
 		fc.turnedFace(bb, fc.rangeFace)
+		// The cascade can hand a slider an opaque forced background in the
+		// dark scheme; a slider is only its track and thumb.
+		return fc.forced
 	case ckProgress:
 		fc.turnedFace(bb, func(r Rect) {
 			// Across a vertical line the bar is eight pixels thick, centred
@@ -636,6 +639,11 @@ func (c *faceCtx) plainProgress(bb Rect) {
 
 func (c *faceCtx) progress(bb Rect) {
 	frac := progressFraction(c.q.p.tree, c.node)
+	if c.forced && bb.H > 8 {
+		// Forced colors mode draws the bar eight pixels thick, centred
+		// (observed in browsers).
+		bb = Rect{bb.X, bb.Y + math.Floor((bb.H-8)/2), bb.W, 8}
+	}
 	h := bb.H
 	rad := h / 2
 	edge, track := rgb8(178, 178, 178), rgb8(239, 239, 239)

@@ -1,14 +1,14 @@
 package onerender
 
 // The emulation palettes of forced colors mode (CSS Color Adjust 1 section
-// 5.2): each keyword's light and dark value as 0xRRGGBB. Native controls draw
+// 5.2, with the dark ButtonBorder Chrome draws: white): each keyword's light and dark value as 0xRRGGBB. Native controls draw
 // with them when the host asks for forced colors; the cascade forces the
 // colours of author-styled elements to the same keywords.
 var forcedPalette = map[string][2]uint32{
 	"accentcolor":      {0xffffff, 0x000000},
 	"accentcolortext":  {0x000000, 0xffffff},
 	"activetext":       {0x00009f, 0xffff00},
-	"buttonborder":     {0x000000, 0x000000},
+	"buttonborder":     {0x000000, 0xffffff},
 	"buttonface":       {0xffffff, 0x000000},
 	"buttontext":       {0x000000, 0xffffff},
 	"canvas":           {0xffffff, 0x000000},
