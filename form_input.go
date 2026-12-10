@@ -60,12 +60,16 @@ type interaction struct {
 	dblDist     float64
 	opts        InputOptions
 	lineAnchor  map[NodeID]int // listbox selection anchor
+	// today is the date the pickers call today; justClosed is the control
+	// whose popup the current press closed.
+	today      [3]int
+	justClosed NodeID
 }
 
 func (p *Page) in() *interaction {
 	f := p.formsOf()
 	if f.in == nil {
-		f.in = &interaction{dblInterval: 500, dblDist: 5, opts: DefaultInputOptions(), lastKey: true, focusValue: map[NodeID]string{}, lineAnchor: map[NodeID]int{}, clip: &memClipboard{}}
+		f.in = &interaction{dblInterval: 500, dblDist: 5, opts: DefaultInputOptions(), lastKey: true, today: [3]int{1970, 1, 1}, focusValue: map[NodeID]string{}, lineAnchor: map[NodeID]int{}, clip: &memClipboard{}}
 	}
 	return f.in
 }
@@ -331,7 +335,7 @@ func (p *Page) Focusable(id NodeID) bool {
 	ok := false
 	if c := p.control(id); c != nil {
 		switch c.kind {
-		case ckText, ckTextarea, ckButton, ckInputButton, ckCheckbox, ckRadio, ckRange, ckSelectMenu, ckSelectList:
+		case ckText, ckTextarea, ckButton, ckInputButton, ckCheckbox, ckRadio, ckRange, ckSelectMenu, ckSelectList, ckColor, ckFile:
 			ok = true
 		}
 	}
@@ -556,6 +560,13 @@ func (p *Page) Focus(id NodeID, opt FocusOptions) bool {
 		}
 		p.dispatchTrusted(id, "selectionchange", true, false, nil)
 	}
+	if c := p.control(id); c != nil && c.dt != nil {
+		c.dt.buf = ""
+		if opt.FromKeyboard || in.lastKey {
+			c.dt.cur = 0
+		}
+		p.tree.mark(id, dirtyAttrs)
+	}
 	p.restyleInteraction()
 	return in.focus == id
 }
@@ -574,6 +585,10 @@ func (p *Page) blurNode(old, next NodeID) {
 		}
 		if old == in.open {
 			in.open = NoNode
+		}
+		if c.dt != nil {
+			c.dt.leave()
+			p.tree.mark(old, dirtyAttrs)
 		}
 	}
 	in.focus = NoNode
@@ -605,10 +620,13 @@ type ElementState struct {
 	// SelectedIndexes lists all selected options.
 	SelectedIndex   int
 	SelectedIndexes []int
-	// Open is true while a select's drop-down is open.
+	// Open is true while a select's drop-down, or the picker or suggestions
+	// of a date, time, colour or text input, is open.
 	Open bool
 	// ScrollLeft and ScrollTop are the scroll offsets of a text control.
 	ScrollLeft, ScrollTop float64
+	// Files are the files a file input holds.
+	Files []File
 }
 
 // State returns the state of a control; ok is false for other elements.
@@ -618,7 +636,7 @@ func (p *Page) State(id NodeID) (ElementState, bool) {
 	if c == nil {
 		return ElementState{}, false
 	}
-	s := ElementState{Value: c.reported(), Checked: c.checked, Indeterminate: c.indet, SelectedIndex: -1}
+	s := ElementState{Value: c.reported(), Checked: c.checked, Indeterminate: c.indet, SelectedIndex: -1, Open: p.in().open == id}
 	switch c.kind {
 	case ckText, ckTextarea:
 		s.SelectionStart, s.SelectionEnd = c.selRange()
@@ -630,6 +648,8 @@ func (p *Page) State(id NodeID) (ElementState, bool) {
 			s.SelectionStart = c.comp.at + c.comp.caret
 			s.SelectionEnd = s.SelectionStart
 		}
+	case ckFile:
+		s.Files = append([]File(nil), c.files...)
 	case ckSelectMenu, ckSelectList:
 		opts := p.selectOptions(id)
 		s.SelectedIndex = c.selIndex

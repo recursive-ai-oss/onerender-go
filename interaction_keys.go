@@ -126,7 +126,7 @@ func (p *Page) keyUp(k KeyInput) {
 	}
 	if k.Key == " " {
 		switch c.kind {
-		case ckCheckbox, ckRadio, ckButton, ckInputButton:
+		case ckCheckbox, ckRadio, ckButton, ckInputButton, ckFile:
 			if !(c.kind == ckRadio && c.checked) {
 				p.Activate(st.focus)
 			}
@@ -136,6 +136,10 @@ func (p *Page) keyUp(k KeyInput) {
 
 func (p *Page) keyDefault(k KeyInput) {
 	if k.Key == "Tab" && k.Modifiers&(ModControl|ModAlt|ModMeta) == 0 {
+		if p.fieldTab(k.Modifiers&ModShift != 0) {
+			return
+		}
+		p.closePopupOf(p.in().focus)
 		p.tabFocus(k.Modifiers&ModShift != 0)
 		return
 	}

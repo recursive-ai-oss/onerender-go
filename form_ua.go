@@ -64,6 +64,14 @@ input[type=range] {
 }
 input[type=range]::-webkit-slider-runnable-track { display: block; flex: 1; min-inline-size: 0; align-self: center; box-sizing: border-box; }
 input[type=range]::-webkit-slider-thumb { display: block; box-sizing: border-box; appearance: auto; }
+input[type=color] {
+  box-sizing: border-box; inline-size: 50px; block-size: 27px; padding: 1px 2px; border: 1px solid light-dark(#767676, #858585);
+  background-color: light-dark(#efefef, #6b6b6b); cursor: default;
+}
+input[type=file] {
+  color: inherit; background: none; border: initial; padding: initial; cursor: default; align-items: baseline;
+  text-align: start; overflow: clip;
+}
 input[type=image] { border: 0; padding: 0; background: none; }
 optgroup > option { padding-left: 20px; }
 input[type=hidden] { display: none !important; }

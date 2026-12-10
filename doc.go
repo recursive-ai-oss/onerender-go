@@ -103,6 +103,7 @@
 //	Editing            InsertText Undo Redo Copy Cut Paste SetClipboard CaretRect CaretVisible
 //	Composition (IME)  CompositionStart CompositionUpdate CompositionCommit Composition Composing CompositionRect
 //	Control values     SetValue SetChecked SetIndeterminate SetSelectedIndex SelectPopup
+//	                   Files SetFiles SetFileChooser SetToday
 //	Diagnostics        Diagnostics DiagnosticReport
 //
 // Every call that can change what shows returns a [Change]: [ChangeNone],

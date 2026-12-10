@@ -17,6 +17,8 @@ type formsState struct {
 	patterns map[string]*regexp.Regexp
 	// autofocused is set once the page has looked for an autofocus element.
 	autofocused bool
+	// chooser supplies files for file inputs.
+	chooser FileChooser
 }
 
 func (p *Page) formsOf() *formsState {
@@ -118,6 +120,13 @@ func (p *Page) dropSynth(id NodeID, c *ctl) {
 	c.kidPHT = NoNode
 	c.kidRT, c.kidRTh, c.kidRF = NoNode, NoNode, NoNode
 	c.shown = ""
+	for _, n := range c.parts {
+		if t.valid(n) {
+			t.Remove(n)
+			t.Free(n)
+		}
+	}
+	c.parts = nil
 }
 
 // initControl reads the state the markup gives a control (HTML Standard
@@ -127,8 +136,17 @@ func (p *Page) initControl(id NodeID, c *ctl) {
 	switch c.kind {
 	case ckText:
 		v, _ := t.Attr(id, "value")
+		if k := dtKindOf(c.typ); k != dtNone {
+			c.dt = newDtState(k)
+			c.value = sanitizeDateTime(k, v)
+			c.dt.load(c.value)
+			break
+		}
 		c.value = sanitizeText(c.typ, v)
 		c.selA, c.selF = 0, 0
+	case ckColor:
+		v, _ := t.Attr(id, "value")
+		c.value = sanitizeColor(v)
 	case ckTextarea:
 		v, _ := t.Attr(id, "\x00default")
 		c.value = normalizeNewlines(v)
@@ -380,6 +398,10 @@ func (p *Page) refreshControl(id NodeID, c *ctl) {
 	c.autoW, c.autoH, c.w, c.h, c.center, c.innerPad = 0, 0, 0, 0, false, 0
 	switch c.kind {
 	case ckText:
+		if c.dt != nil {
+			p.refreshDateControl(id, c, line, st)
+			break
+		}
 		if !c.dirty {
 			v, _ := t.Attr(id, "value")
 			c.value = sanitizeText(c.typ, v)
@@ -388,11 +410,6 @@ func (p *Page) refreshControl(id NodeID, c *ctl) {
 		ph, _ := t.Attr(id, "placeholder")
 		ph = stripNewlines(ph)
 		shown := c.visibleText()
-		if st.nat.base && c.typ == "color" {
-			// A colour field in the basic appearance shows its swatch, not the
-			// text of the value.
-			shown = ""
-		}
 		p.setSynthText(id, c, shown)
 		p.setPlaceholder(id, c, ph, c.value == "" && ph != "" && c.comp == nil)
 		size := 20
@@ -437,6 +454,14 @@ func (p *Page) refreshControl(id NodeID, c *ctl) {
 			c.autoW += 15 // room for a scrollbar, hidden or not (observed in browsers)
 		}
 		c.autoH = float64(rows) * line
+	case ckColor:
+		if !c.dirty {
+			v, _ := t.Attr(id, "value")
+			c.value = sanitizeColor(v)
+		}
+	case ckFile:
+		p.syncFileFace(id, c)
+		c.center = true
 	case ckInputButton:
 		label, ok := t.Attr(id, "value")
 		if !ok || label == "" {
@@ -724,7 +749,7 @@ func (p *Page) ctlShrinks(b *Box) bool {
 		return false
 	}
 	switch c.kind {
-	case ckButton, ckInputButton, ckText, ckTextarea, ckSelectMenu, ckSelectList, ckRange:
+	case ckButton, ckInputButton, ckText, ckTextarea, ckSelectMenu, ckSelectList, ckRange, ckFile:
 		return true
 	}
 	return false
@@ -765,6 +790,7 @@ func (p *Page) carryForms(old *formsState, oldDOM []int32) {
 	for id, c := range old.ctls {
 		if nid := remap(id); nid != NoNode {
 			c.kidText, c.kidPH, c.kidPHT, c.shown = NoNode, NoNode, NoNode, ""
+			c.parts, c.pop = nil, nil
 			fs.ctls[nid] = c
 		}
 	}

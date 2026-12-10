@@ -4,6 +4,9 @@ All notable changes to this module are documented here. The format follows [Keep
 
 ## Unreleased
 
+### Added
+- Form controls: `<input type=date|time|datetime-local|month|week>` with editable fields (digits, month names, the arrow keys step a field, Tab moves between fields, Backspace clears), min, max and step in `Validity`, and a calendar or time list in the top layer that the keyboard and the pointer operate; `<input type=color>` with a swatch face and a palette and hex-entry popup; `<input type=file>` whose files come from a host-supplied `FileChooser` (`Page.SetFileChooser`, `FileRequest`, `File`, `Page.Files`, `Page.SetFiles`); and `<datalist>` suggestions for text-like and number inputs. Each fires `input` and `change`, takes focus, and reports through `Page.State` (`ElementState.Files`, `Open`). `Page.SetToday` sets the date the calendar opens on.
+
 ## 1.5.0 - 2026-12-09
 
 A release of shadow-tree rendering and a broad round of conformance work on grid, fragmentation, text, writing modes, generated content, tables, forms and paint: 19,339 of 20,928 cases of the public web-platform layout and rendering tests pass on our full run (1.4.0: 18,780). This release requires onehtml 1.6.0.

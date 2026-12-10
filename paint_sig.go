@@ -64,6 +64,18 @@ func (p *Page) controlSig() uint64 {
 		for _, i := range c.selSet {
 			x = x.u(uint64(i))
 		}
+		if d := c.dt; d != nil {
+			x = x.u(uint64(d.cur)).s(d.buf)
+			for _, v := range d.v {
+				x = x.u(uint64(v + 1))
+			}
+		}
+		if pp := c.pop; pp != nil {
+			x = x.u(uint64(pp.view)).u(uint64(pp.cur)).u(uint64(pp.col)).u(uint64(pp.hot + 1)).s(pp.hex)
+		}
+		for _, f := range c.files {
+			x = x.s(f.Name).u(uint64(f.Size))
+		}
 		if c.comp != nil {
 			x = x.u(1).u(uint64(c.comp.at)).s(c.comp.text).u(uint64(c.comp.caret))
 		}
