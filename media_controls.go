@@ -32,7 +32,17 @@ const (
 )
 
 // mediaTabOrder is the order sequential navigation visits the parts in.
+// A video's timeline comes last; an audio element's comes right after the
+// play button (observed in Chrome).
 var mediaTabOrder = [...]mediaPartKind{mpPlay, mpVolume, mpMute, mpFullscreen, mpOverflow, mpTimeline}
+var audioTabOrder = [...]mediaPartKind{mpPlay, mpTimeline, mpVolume, mpMute, mpFullscreen, mpOverflow}
+
+func tabOrderOf(audio bool) []mediaPartKind {
+	if audio {
+		return audioTabOrder[:]
+	}
+	return mediaTabOrder[:]
+}
 
 // Sizes of the controls in CSS px.
 const (
@@ -541,7 +551,7 @@ func (p *Page) mediaParts(m *MediaElement) []mediaPartKind {
 	}
 	g := m.geo(area, false)
 	var out []mediaPartKind
-	for _, k := range mediaTabOrder {
+	for _, k := range tabOrderOf(m.audio) {
 		if g.has[k] || k == mpVolume && g.hasVol {
 			out = append(out, k)
 		}
@@ -999,7 +1009,7 @@ func (p *Page) MediaControls(id NodeID) []MediaControl {
 	g := m.geo(area, true)
 	g0 := m.geo(area, false)
 	var out []MediaControl
-	for _, k := range mediaTabOrder {
+	for _, k := range tabOrderOf(m.audio) {
 		if !g0.has[k] && !(k == mpVolume && g.hasVol) {
 			continue
 		}

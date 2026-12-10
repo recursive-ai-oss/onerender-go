@@ -39,7 +39,9 @@ type SpellCheckRequest struct {
 	Language string
 	// Words are the byte ranges of the words of Text by the word boundaries
 	// of Unicode Standard Annex 29: the segments that hold a letter and no
-	// digit. A host that segments for itself can ignore them.
+	// digit. Han, kana and bopomofo characters do not count as letters,
+	// because those scripts are cut at every character and no segment of
+	// them is a word. A host that segments for itself can ignore them.
 	Words []TextRange
 }
 
@@ -362,9 +364,16 @@ func isReplacedTag(tag string) bool {
 	return false
 }
 
+// spellLetter reports whether r is a letter of a script whose words a
+// dictionary checks. UAX #29 cuts Han, kana and bopomofo at every character,
+// so no segment of them is a word and the host is never offered one.
+func spellLetter(r rune) bool {
+	return unicode.IsLetter(r) && !unicode.In(r, unicode.Han, unicode.Hiragana, unicode.Katakana, unicode.Bopomofo)
+}
+
 func hasLetter(s string) bool {
 	for _, r := range s {
-		if unicode.IsLetter(r) {
+		if spellLetter(r) {
 			return true
 		}
 	}
@@ -379,7 +388,7 @@ func spellWords(text string) []TextRange {
 	for w := range onefont.Words(text) {
 		letter, digit := false, false
 		for _, r := range w {
-			if unicode.IsLetter(r) {
+			if spellLetter(r) {
 				letter = true
 			} else if unicode.IsDigit(r) {
 				digit = true

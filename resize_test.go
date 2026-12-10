@@ -183,3 +183,50 @@ func TestResizeHandleBasicAppearance(t *testing.T) {
 		t.Fatalf("basic textarea: %d strokes, want 0", n)
 	}
 }
+
+// A touch contact grabs the handle from a 31 px square in the corner, where a
+// mouse needs the 15 px one; the drag follows the finger and no page event or
+// scroll comes of it.
+func TestResizeHandleTouchGrab(t *testing.T) {
+	const page = `<style>body{margin:0}#b{width:200px;height:200px;overflow:auto;resize:both;position:absolute;left:10px;top:10px;box-sizing:border-box}</style><div id=b><div style="height:900px">tall</div></div>`
+	p := newTestPage(t, page, 400, 300)
+	r := rectOf(t, p, "b")
+	var events int
+	for _, typ := range []string{"pointerdown", "pointermove", "pointerup", "touchstart", "mousedown", "click"} {
+		p.AddEventListener(NodeDocument, typ, func(e *Event) { events++ }, ListenerOptions{Capture: true})
+	}
+	x0, y0 := r.X+r.W-25, r.Y+r.H-25 // inside 31, outside 15
+	if p.IsOverResizeHandle(x0, y0) {
+		t.Fatal("a mouse reached the handle from 25 px away")
+	}
+	// A mouse press there is not a drag.
+	p.Pointer(PointerInput{Action: PointerDown, X: x0, Y: y0})
+	p.Pointer(PointerInput{Action: PointerUp, X: x0, Y: y0})
+	if g := rectOf(t, p, "b"); g != r {
+		t.Fatalf("a mouse press at 25 px resized the box to %v", g)
+	}
+	events = 0
+	touch := func(a PointerAction, x, y float64) {
+		p.Pointer(PointerInput{Action: a, X: x, Y: y, PointerType: PointerTouch})
+	}
+	touch(PointerDown, x0, y0)
+	touch(PointerMove, x0+10, y0+5)
+	touch(PointerMove, x0+30, y0+20)
+	touch(PointerUp, x0+30, y0+20)
+	if got := rectOf(t, p, "b"); !near(got.W, r.W+30) || !near(got.H, r.H+20) {
+		t.Fatalf("touch drag gave %v, want %vx%v", got, r.W+30, r.H+20)
+	}
+	if events != 0 {
+		t.Fatalf("%d pointer events reached the page", events)
+	}
+	if _, y := p.ScrollOffset(byID(t, p, "b")); y != 0 {
+		t.Fatalf("the drag scrolled the box to %v", y)
+	}
+	// Outside the 31 px square a touch is an ordinary touch.
+	r = rectOf(t, p, "b")
+	touch(PointerDown, r.X+r.W-40, r.Y+r.H-40)
+	touch(PointerUp, r.X+r.W-40, r.Y+r.H-40)
+	if g := rectOf(t, p, "b"); g != r {
+		t.Fatalf("a touch 40 px away resized the box to %v", g)
+	}
+}

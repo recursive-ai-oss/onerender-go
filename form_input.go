@@ -108,6 +108,7 @@ func (p *Page) SetTime(ms float64) {
 		in.now = ms
 	}
 	p.animAdvance()
+	p.imageAdvance()
 	p.dragRepeat()
 	p.advanceFrames(in.now)
 }
@@ -130,6 +131,7 @@ func (p *Page) advance(ms float64) {
 		p.in().now += ms
 	}
 	p.animAdvance()
+	p.imageAdvance()
 	p.mediaAdvance()
 	p.dragRepeat()
 	p.advanceFrames(p.in().now)
@@ -361,7 +363,7 @@ func (p *Page) optionSelect(id NodeID) NodeID {
 func (p *Page) visibleBox(id NodeID) bool {
 	p.Layout()
 	if _, ok := p.BoundingClientRect(id); !ok {
-		return false
+		return p.canvasFallbackShown(id)
 	}
 	for a := id; a != NoNode; a = p.tree.nodes[a].parent {
 		if st := p.tree.nodes[a].style; st != nil && st.Visible != VisibilityVisible && a == id {
@@ -369,6 +371,29 @@ func (p *Page) visibleBox(id NodeID) bool {
 		}
 	}
 	return true
+}
+
+// canvasFallbackShown reports whether an element without a box is inside the
+// fallback content of a canvas that is rendered as a bitmap. That content is
+// not rendered but is still focusable (HTML Standard section 4.12.5), unless
+// author styles hide it: display none on it or an ancestor below the canvas,
+// or visibility hidden on it.
+func (p *Page) canvasFallbackShown(id NodeID) bool {
+	t := p.tree
+	for a := id; a != NoNode; a = t.nodes[a].parent {
+		st := t.nodes[a].style
+		if st == nil || st.Display == DisplayNone {
+			return false
+		}
+		if a == id && st.Visible != VisibilityVisible {
+			return false
+		}
+		if a != id && t.nodes[a].tag == "canvas" {
+			_, ok := p.BoundingClientRect(a)
+			return ok && p.opts.Scripting
+		}
+	}
+	return false
 }
 
 // Focusable reports whether an element can take focus: an enabled control,

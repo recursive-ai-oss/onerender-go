@@ -9,8 +9,12 @@ import "math"
 // a leftward drag widens the box (observed in browsers).
 
 const (
-	resizeHandleSize = 15 // the square a press must land in
-	resizeMinSize    = 15 // a box never shrinks below the handle
+	resizeHandleSize = 15 // the square a mouse press must land in
+	// resizeTouchSize is the square a touch contact grabs the handle from,
+	// larger than a mouse's because a finger is (observed in browsers on a
+	// phone).
+	resizeTouchSize = 31
+	resizeMinSize   = 15 // a box never shrinks below the handle
 )
 
 // resizeSize is the border box size a drag gave an element; an axis a drag
@@ -75,6 +79,12 @@ func (p *Page) resizeAxes(id NodeID) (horiz, vert bool) {
 // handleRect returns the square in which a press drags the handle of an
 // element, in viewport coordinates, with whether the corner is the left one.
 func (p *Page) handleRect(id NodeID) (r Rect, left, ok bool) {
+	return p.handleRectSized(id, resizeHandleSize)
+}
+
+// handleRectSized is handleRect with the side of the square given, which is
+// larger for a touch contact.
+func (p *Page) handleRectSized(id NodeID, side float64) (r Rect, left, ok bool) {
 	h, v := p.resizeAxes(id)
 	if !h && !v {
 		return Rect{}, false, false
@@ -88,7 +98,7 @@ func (p *Page) handleRect(id NodeID) (r Rect, left, ok bool) {
 	// The padding box: inside the borders.
 	bl, br, bt, bbot := f.Box.Style.BorderWidth[3], f.Box.Style.BorderWidth[1], f.Box.Style.BorderWidth[0], f.Box.Style.BorderWidth[2]
 	pad := Rect{bb.X + bl, bb.Y + bt, bb.W - bl - br, bb.H - bt - bbot}
-	s := float64(resizeHandleSize)
+	s := side
 	if left {
 		return Rect{pad.X, pad.Y + pad.H - s, s, s}, true, true
 	}
@@ -97,13 +107,13 @@ func (p *Page) handleRect(id NodeID) (r Rect, left, ok bool) {
 
 // resizeTarget finds the element whose handle a point is on: the element
 // under the point or the nearest ancestor with a handle there.
-func (p *Page) resizeTarget(x, y float64) NodeID {
+func (p *Page) resizeTarget(x, y float64, side float64) NodeID {
 	if p.root == nil {
 		return NoNode
 	}
 	t := p.hitElement(x, y)
 	for n, d := t, 0; n != NoNode && p.tree.valid(n) && d < 1<<16; n, d = p.tree.nodes[n].parent, d+1 {
-		if r, _, ok := p.handleRect(n); ok && x >= r.X && x < r.X+r.W && y >= r.Y && y < r.Y+r.H {
+		if r, _, ok := p.handleRectSized(n, side); ok && x >= r.X && x < r.X+r.W && y >= r.Y && y < r.Y+r.H {
 			return n
 		}
 	}
@@ -117,7 +127,7 @@ func (p *Page) IsOverResizeHandle(x, y float64) bool {
 		return false
 	}
 	p.Layout()
-	return p.resizeTarget(x, y) != NoNode
+	return p.resizeTarget(x, y, resizeHandleSize) != NoNode
 }
 
 // resizePointer takes the pointer input a handle drag consumes: the press on
@@ -125,9 +135,6 @@ func (p *Page) IsOverResizeHandle(x, y float64) bool {
 // event for any of them (observed in browsers). It reports whether the
 // input was taken.
 func (p *Page) resizePointer(in PointerInput) bool {
-	if in.PointerType != PointerMouse {
-		return false
-	}
 	l := p.layer
 	switch in.Action {
 	case PointerDown:
@@ -135,7 +142,11 @@ func (p *Page) resizePointer(in PointerInput) bool {
 			return false
 		}
 		p.Layout()
-		id := p.resizeTarget(in.X, in.Y)
+		side := float64(resizeHandleSize)
+		if in.PointerType != PointerMouse {
+			side = resizeTouchSize
+		}
+		id := p.resizeTarget(in.X, in.Y, side)
 		if id == NoNode {
 			return false
 		}

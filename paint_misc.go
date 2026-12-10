@@ -36,6 +36,10 @@ type pageImage struct {
 	svg bool
 	// host is what the host's image source answered, when it did.
 	host *hostImageInfo
+	// anim is the playback of an animated GIF or WebP, shared by every
+	// entry of its frames; frame is the entry's own frame.
+	anim  *imgAnim
+	frame int
 }
 
 type imageTable struct {
@@ -60,6 +64,9 @@ func (p *Page) imageNamed(url string, stored bool) (h ImageHandle, nat naturalDi
 	}
 	if hd, found := p.imgs.byURL[key]; found {
 		im := &p.imgs.list[hd-1]
+		if im.anim != nil {
+			hd = p.animFrameHandle(hd, im.anim)
+		}
 		return hd, im.nat, im.loaded
 	}
 	if p.imgs.byURL == nil {
@@ -75,6 +82,9 @@ func (p *Page) imageNamed(url string, stored bool) (h ImageHandle, nat naturalDi
 		if nat, good := imageNatural(data, mime, stored); good {
 			im.nat, im.data, im.mime, im.loaded = nat, data, mime, true
 			im.svg = mime == "image/svg+xml" || svgLike(data)
+			if !im.svg {
+				im.anim = initAnim(data)
+			}
 		} else {
 			p.noteUnreadableImage(url)
 		}
@@ -87,6 +97,10 @@ func (p *Page) imageNamed(url string, stored bool) (h ImageHandle, nat naturalDi
 	p.imgs.list = append(p.imgs.list, im)
 	hd := ImageHandle(len(p.imgs.list))
 	p.imgs.byURL[key] = hd
+	if im.anim != nil {
+		p.registerAnim(im.anim)
+		hd = p.animFrameHandle(hd, im.anim)
+	}
 	return hd, im.nat, im.loaded
 }
 
@@ -169,6 +183,8 @@ func (p *Page) ImagePixels(h ImageHandle) (w, hgt int, rgba []byte, ok bool) {
 		im.tried = true
 		if im.host != nil {
 			im.pw, im.ph, im.px = im.host.pixels()
+		} else if im.anim != nil && im.frame < len(im.anim.dec.Frames) && im.anim.dec.Frames[im.frame].Image != nil {
+			im.pw, im.ph, im.px = framePixels(im.anim.dec.Frames[im.frame].Image)
 		} else if len(im.data) > 0 && im.mime != "image/svg+xml" && !svgLike(im.data) {
 			if dec, err := oneimage.DecodeBytes(im.data, oneimage.WithAutoOrient(!im.stored)); err == nil && len(dec.Frames) > 0 && dec.Frames[0].Image != nil {
 				b := dec.Frames[0].Image.Bounds()

@@ -331,6 +331,7 @@ func (p *Page) PaintContext(ctx context.Context, l *DisplayList, opts PaintOptio
 		return q.err
 	}
 	err := l.settleErr()
+	p.scanImageVisibility(l)
 	if mk, ok := p.paintMarkFor(l, opts); ok && err == nil {
 		l.paintedBy, l.mark = p, mk
 	}
@@ -390,7 +391,7 @@ func (p *Page) paintMarkFor(l *DisplayList, opts PaintOptions) (paintMark, bool)
 	if p.fonts != nil && p.fonts.host != nil {
 		gen = p.fonts.host.gen
 	}
-	return paintMark{p.layouts, p.paintGen, p.scrollGen, gen, l.stamp, opts.Tags, p.opts.DevicePixelRatio, p.opts.Width, p.opts.Height, p.controlSig(), len(p.imgs.list), opts.ScrollPatch}, true
+	return paintMark{p.layouts, p.paintGen + p.imageGen(), p.scrollGen, gen, l.stamp, opts.Tags, p.opts.DevicePixelRatio, p.opts.Width, p.opts.Height, p.controlSig(), len(p.imgs.list), opts.ScrollPatch}, true
 }
 
 // uid makes an item id for an owner and part, bumping the sub-index when the

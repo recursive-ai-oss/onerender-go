@@ -160,6 +160,7 @@ func (f *Fonts) parseSystem(file SystemFontFile, fallback bool) []*FontFace {
 		}
 		ff := newFontFace(face, FaceOptions{})
 		ff.fallback = fallback
+		ff.openInstalledAxes()
 		out = append(out, ff)
 	}
 	return out
@@ -271,4 +272,26 @@ func (s *fontSet) coverEmoji(text string, st *Style) bool {
 	}
 	f.gen++
 	return len(f.sysEmoji) > 0
+}
+
+// openInstalledAxes widens the weight and width a variable font answers to
+// from the one design the operating system lists it at to the range of its
+// axes, so the first shaping of bold text sets the wght axis instead of
+// drawing the regular design (or faking bold on top of it). Only installed
+// fonts do this: a font the host registers keeps the weight it was
+// registered with, and an @font-face rule says its own ranges.
+func (ff *FontFace) openInstalledAxes() {
+	for _, ax := range ff.varAxes {
+		if !(ax.Max > ax.Min) {
+			continue
+		}
+		switch ax.Tag.String() {
+		case "wght":
+			ff.wMin, ff.wMax, ff.autoWeight = float64(ax.Min), float64(ax.Max), true
+			ff.fileBold = false
+		case "wdth":
+			ff.sMin, ff.sMax = float64(ax.Min), float64(ax.Max)
+		}
+	}
+	ff.sync()
 }

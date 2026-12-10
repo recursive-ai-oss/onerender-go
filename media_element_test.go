@@ -616,3 +616,31 @@ video:buffering{height:40px}video:seeking{height:50px}video:volume-locked{height
 	sink.Ready(HaveEnoughData)
 	check("paused", 110, 20)
 }
+
+// An audio element's timeline is its second stop; a video's is its last.
+func TestMediaAudioTabOrder(t *testing.T) {
+	h := &fakeMedia{rate: true}
+	p, id := mediaElPage(t, `<input id=a><audio id=m src=a.mp3 controls style="width:400px"></audio>`, h)
+	m := p.MediaElement(id)
+	s := h.players[0].req.Sink
+	s.Metadata(100, 0, 0)
+	s.Ready(HaveEnoughData)
+	p.Focus(byID(t, p, "a"), FocusOptions{FromKeyboard: true})
+	key := func(k string) { p.KeyDown(KeyInput{Key: k}); p.KeyUp(KeyInput{Key: k}) }
+	key("Tab")
+	var order []mediaPartKind
+	for i := 0; i < 4; i++ {
+		key("Tab")
+		order = append(order, m.ui.focus)
+	}
+	want := []mediaPartKind{mpPlay, mpTimeline, mpVolume, mpMute}
+	for i := range want {
+		if order[i] != want[i] {
+			t.Fatalf("audio tab order %v, want %v", order, want)
+		}
+	}
+	got := p.MediaControls(id)
+	if len(got) < 2 || got[1].Name != "audio time scrubber" {
+		t.Fatalf("controls in tab order: %+v", got)
+	}
+}

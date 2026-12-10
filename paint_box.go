@@ -472,6 +472,13 @@ func (q *painter) paintOutline(op *paintOp) {
 	if skipVisible(st) || o.Style == BorderNone || o.Width <= 0 || o.Color.A <= 0 {
 		return
 	}
+	if o.Auto && f.Node != NoNode {
+		// A part of a video's or audio's controls that has the keyboard focus carries
+		// the ring itself; the element shows none (observed in browsers).
+		if m := q.p.mediaWithControls(f.Node); m != nil && m.ui.focus != mpNone {
+			return
+		}
+	}
 	// Table columns and column groups generate no box of their own to ring
 	// (CSS 2.2 section 17.3: only their cells are affected by them).
 	if (st.Display == DisplayTableColumn || st.Display == DisplayTableColumnGroup) && f.Box.Kind != BoxReplaced {

@@ -101,7 +101,7 @@ type mediaPalette struct {
 func mediaColors(audio, dark bool) mediaPalette {
 	switch {
 	case !audio:
-		return mediaPalette{icon: rgb8(255, 255, 255), text: rgb8(255, 255, 255), hover: rgba8(255, 255, 255, 0.2),
+		return mediaPalette{icon: rgb8(255, 255, 255), text: rgb8(255, 255, 255), hover: rgba8(32, 33, 36, 0.68),
 			track: rgba8(255, 255, 255, 0.65), buffered: rgba8(255, 255, 255, 0.8), played: rgb8(255, 255, 255), thumb: rgb8(255, 255, 255)}
 	case dark:
 		return mediaPalette{icon: rgb8(255, 255, 255), text: rgb8(0xe5, 0xe5, 0xe5), hover: rgba8(255, 255, 255, 0.16),
@@ -341,11 +341,30 @@ func (q *painter) paintMediaControls(node NodeID, m *MediaElement, area Rect, st
 	}
 	if focused && u.focus != mpNone && g.has[u.focus] && p.in().focusKeyboard {
 		r := g.rect[u.focus]
-		if u.focus == mpTimeline {
+		if u.focus == mpTimeline && !m.audio {
 			r = Rect{g.track.X - 2, g.track.Y - 8, g.track.W + 4, 20}
 		}
-		if u.focus != mpVolume {
-			c.ring(r.inset(2))
+		switch {
+		case u.focus == mpVolume:
+		case m.audio && u.focus == mpTimeline:
+			// The ring runs past the track by 17 px at its start and 18 at its
+			// end, over the whole height of the row but a pixel (observed in
+			// browsers).
+			c.ringBox(Rect{g.track.X - 17, r.Y - 1, g.track.W + 35, r.H + 2}, 4)
+		case m.audio:
+			c.ringBox(Rect{r.X - 2, r.Y - 1, r.W + 2, r.H + 2}, 4)
+		default:
+			// A video's button ring is a square one pixel outside the
+			// button's cell, cut off by the row of buttons (observed in
+			// browsers).
+			if u.focus != mpTimeline {
+				if l.PushClipRect(c.id(), intersectRect(g.row, area)) == nil {
+					c.ringSquare(r.inset(-1))
+					l.PopClip()
+				}
+			} else {
+				c.ring(r.inset(2))
+			}
 		}
 	}
 }
@@ -371,6 +390,38 @@ func (c *mediaPaint) ring(r Rect) {
 		sides[i] = BorderSide{Style: BorderSolid, Width: 1, Color: white}
 	}
 	c.q.l.DrawBorder(c.id(), o, uniformRadii(rad+1), sides)
+}
+
+// ringBox draws a focus ring whose dark outer edge is outer: two dark pixels
+// inside it and a white one outside, with corners of radius rad.
+func (c *mediaPaint) ringBox(outer Rect, rad float64) {
+	dark, white := rgb8(0x10, 0x10, 0x10), rgb8(255, 255, 255)
+	var sides [4]BorderSide
+	for i := range sides {
+		sides[i] = BorderSide{Style: BorderSolid, Width: 2, Color: dark}
+	}
+	c.q.l.DrawBorder(c.id(), outer, uniformRadii(rad), sides)
+	o := Rect{outer.X - 1, outer.Y - 1, outer.W + 2, outer.H + 2}
+	for i := range sides {
+		sides[i] = BorderSide{Style: BorderSolid, Width: 1, Color: white}
+	}
+	c.q.l.DrawBorder(c.id(), o, uniformRadii(rad+1), sides)
+}
+
+// ringSquare draws the focus ring of a video's button: two dark pixels with a
+// white one outside them, on a nearly square outline.
+func (c *mediaPaint) ringSquare(r Rect) {
+	dark, white := rgb8(0x10, 0x10, 0x10), rgb8(255, 255, 255)
+	var sides [4]BorderSide
+	for i := range sides {
+		sides[i] = BorderSide{Style: BorderSolid, Width: 2, Color: dark}
+	}
+	c.q.l.DrawBorder(c.id(), r, uniformRadii(2), sides)
+	o := Rect{r.X - 1, r.Y - 1, r.W + 2, r.H + 2}
+	for i := range sides {
+		sides[i] = BorderSide{Style: BorderSolid, Width: 1, Color: white}
+	}
+	c.q.l.DrawBorder(c.id(), o, uniformRadii(3), sides)
 }
 
 // mediaStyle is the style the control text is shaped in: 14px sans.

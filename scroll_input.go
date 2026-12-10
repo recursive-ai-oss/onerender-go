@@ -405,7 +405,7 @@ func (p *Page) CursorAt(x, y float64) (Cursor, bool) {
 	if id == NoNode {
 		return Cursor{}, false
 	}
-	if h := p.resizeTarget(x, y); h != NoNode {
+	if h := p.resizeTarget(x, y, resizeHandleSize); h != NoNode {
 		if _, left, _ := p.handleRect(h); left {
 			return Cursor{Kind: "sw-resize"}, true
 		}

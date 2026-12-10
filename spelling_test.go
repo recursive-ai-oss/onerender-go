@@ -483,3 +483,29 @@ func TestSpellingHostHostileInput(t *testing.T) {
 }
 
 func firstRect(p *Page, id NodeID) Rect { return p.Rects(id)[0] }
+
+// Han, kana and bopomofo are cut at every character by UAX #29, so no segment
+// of them is a word the host should check; Hangul and Latin words still are.
+func TestSpellingNeverOffersCJKAsWords(t *testing.T) {
+	p := newTestPage(t, `<meta charset=utf-8><body style="margin:0;font:16px Liberation Sans"><input id=a value="漢字 かな カナ ㄅㄆ tehh 한국어 x1">`, 400, 100)
+	h := newDictHost(p, "")
+	a := byID(t, p, "a")
+	p.Focus(a, FocusOptions{})
+	if len(h.reqs) != 1 {
+		t.Fatalf("requests = %+v", h.reqs)
+	}
+	var got []string
+	for _, w := range h.reqs[0].Words {
+		got = append(got, h.reqs[0].Text[w.Start:w.End])
+	}
+	if strings.Join(got, ",") != "tehh,한국어" {
+		t.Fatalf("words offered %q, want only the Latin and Hangul words", got)
+	}
+	// A field of nothing but those scripts is not asked about at all.
+	q := newTestPage(t, `<meta charset=utf-8><body><input id=a value="日本語のテキスト">`, 400, 100)
+	h2 := newDictHost(q, "")
+	q.Focus(byID(t, q, "a"), FocusOptions{})
+	if len(h2.reqs) != 0 {
+		t.Fatalf("asked about CJK-only text: %+v", h2.reqs)
+	}
+}

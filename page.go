@@ -241,6 +241,7 @@ type Page struct {
 	scrollSeen  map[NodeID][2]float64 // the offsets each scroller had at its last scroll event
 	vpBars      barSet
 	imgs        imageTable
+	ia          imageAnimState
 	store       map[string][]byte
 	hostImgs    map[string]*hostImageInfo
 	sel         *docSelection  // the selection of document text, nil for none
