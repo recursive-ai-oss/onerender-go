@@ -28,13 +28,17 @@ func meterValueStops(region string) []GradientStop {
 // paintMeterParts paints the bar and the value of a meter that has no native
 // look: the bar is half as thick as the content box and centred in it unless an
 // author rule gives it a height, and the value fills the bar from the inline
-// start by the meter's fraction. Vertical writing modes paint nothing.
+// start by the meter's fraction. In a vertical writing mode the bar runs down
+// the content box and the value starts at its top, or at its bottom in
+// right-to-left text; the gradients still run from the top of each part to its
+// bottom (observed in browsers).
 func (q *painter) paintMeterParts(node NodeID, g *boxGeom, st *Style) {
 	p := q.p
 	cb := g.cb
-	if !(cb.W > 0 && cb.H > 0) || st.WritingMode.Vertical() {
+	if !(cb.W > 0 && cb.H > 0) {
 		return
 	}
+	vert := st.WritingMode.Vertical()
 	var barSt, valSt *Style
 	region := meterRegion(p.tree, node)
 	if n := p.DOMNode(node); n.Valid() && p.styles != nil {
@@ -45,30 +49,47 @@ func (q *painter) paintMeterParts(node NodeID, g *boxGeom, st *Style) {
 			valSt = ComputedFrom(cs, p.opts.DevicePixelRatio)
 		}
 	}
-	th := meterBarThickness(cb.H)
-	if cb.H < 8 {
-		th = cb.H
+	// across is the bar's thickness axis: the content box's height, or its
+	// width when the bar runs down.
+	across := cb.H
+	if vert {
+		across = cb.W
 	}
-	if barSt != nil && barSt.Height.Kind == LengthPx && barSt.Height.Px > 0 {
-		th = math.Min(barSt.Height.Px, cb.H)
+	th := meterBarThickness(across)
+	if across < 8 {
+		th = across
+	}
+	if barSt != nil {
+		if t := barSt.Height; vert {
+			t = barSt.Width
+			if t.Kind == LengthPx && t.Px > 0 {
+				th = math.Min(t.Px, across)
+			}
+		} else if t.Kind == LengthPx && t.Px > 0 {
+			th = math.Min(t.Px, across)
+		}
 	}
 	bar := Rect{cb.X, cb.Y + math.Floor((cb.H-th)/2+0.5), cb.W, th}
+	if vert {
+		bar = Rect{cb.X + math.Floor((cb.W-th)/2+0.5), cb.Y, th, cb.H}
+	}
 	l := q.l
 	l.SetNode(node)
-	paintOf := func(s *Style, stops []GradientStop) (Paint, bool) {
+	paintOf := func(s *Style, stops []GradientStop, r Rect) (Paint, bool) {
 		if s != nil && s.BackgroundColor.A > 0 {
 			return SolidPaint(s.BackgroundColor), true
 		}
-		gp, err := l.AddGradient(Gradient{Kind: PaintLinear, From: [2]float64{bar.X, bar.Y}, To: [2]float64{bar.X, bar.Y + bar.H}}, stops)
+		gp, err := l.AddGradient(Gradient{Kind: PaintLinear, From: [2]float64{r.X, r.Y}, To: [2]float64{r.X, r.Y + r.H}}, stops)
 		return gp, err == nil
 	}
+	thin := math.Min(bar.W, bar.H)
 	radii := func(s *Style) Radii {
 		if s != nil && len(s.BorderRadius) > 0 && s.BorderRadius[0][0].Kind == LengthPx {
-			return uniformRadii(math.Min(s.BorderRadius[0][0].Px, bar.H/2))
+			return uniformRadii(math.Min(s.BorderRadius[0][0].Px, thin/2))
 		}
 		return Radii{}
 	}
-	if pt, ok := paintOf(barSt, meterBarStops[:]); ok {
+	if pt, ok := paintOf(barSt, meterBarStops[:], bar); ok {
 		l.FillRoundedRect(q.uid(node, partControl, 70), bar, radii(barSt), pt)
 	}
 	frac := meterFraction(p.tree, node)
@@ -76,15 +97,27 @@ func (q *painter) paintMeterParts(node NodeID, g *boxGeom, st *Style) {
 		return
 	}
 	d := q.dpr
-	x0, x1 := bar.X, bar.X+bar.W*math.Min(frac, 1)
-	if st.Direction == DirectionRTL {
-		x0, x1 = bar.X+bar.W-bar.W*math.Min(frac, 1), bar.X+bar.W
+	frac = math.Min(frac, 1)
+	var val Rect
+	if vert {
+		y0, y1 := bar.Y, bar.Y+bar.H*frac
+		if st.Direction == DirectionRTL {
+			y0, y1 = bar.Y+bar.H-bar.H*frac, bar.Y+bar.H
+		}
+		y0, y1 = math.Round(y0*d)/d, math.Round(y1*d)/d
+		val = Rect{bar.X, y0, bar.W, y1 - y0}
+	} else {
+		x0, x1 := bar.X, bar.X+bar.W*frac
+		if st.Direction == DirectionRTL {
+			x0, x1 = bar.X+bar.W-bar.W*frac, bar.X+bar.W
+		}
+		x0, x1 = math.Round(x0*d)/d, math.Round(x1*d)/d
+		val = Rect{x0, bar.Y, x1 - x0, bar.H}
 	}
-	x0, x1 = math.Round(x0*d)/d, math.Round(x1*d)/d
-	if !(x1 > x0) {
+	if !(val.W > 0 && val.H > 0) {
 		return
 	}
-	if pt, ok := paintOf(valSt, meterValueStops(region)); ok {
-		l.FillRoundedRect(q.uid(node, partControl, 71), Rect{x0, bar.Y, x1 - x0, bar.H}, radii(valSt), pt)
+	if pt, ok := paintOf(valSt, meterValueStops(region), val); ok {
+		l.FillRoundedRect(q.uid(node, partControl, 71), val, radii(valSt), pt)
 	}
 }
