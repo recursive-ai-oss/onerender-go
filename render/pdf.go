@@ -66,8 +66,9 @@ func PDF(w io.Writer, html, css string, o Options, po PDFOptions) (pdf.Result, e
 }
 
 // PDFContext is [PDF] that stops when ctx is done and returns the context's
-// error. A nil ctx never cancels. Loading the document is bounded by
-// Options.Limits and does not poll ctx; layout, pagination and writing do.
+// error. A nil ctx never cancels. Parsing is bounded by
+// Options.Limits; loading, layout, pagination and writing poll ctx, and once
+// it is done the resolvers in [Options] are no longer asked.
 func PDFContext(ctx context.Context, w io.Writer, html, css string, o Options, po PDFOptions) (pdf.Result, error) {
 	if w == nil {
 		return pdf.Result{}, fmt.Errorf("%w: no destination", onerender.ErrInvalidArgument)
@@ -116,6 +117,7 @@ func PDFContext(ctx context.Context, w io.Writer, html, css string, o Options, p
 		fo.Metadata.Title = documentTitle(doc)
 	}
 	if fo.Metadata.Language == "" {
+		fo.Metadata.Language = strings.TrimSpace(o.Language)
 		if r := doc.DocumentElement(); r.Valid() {
 			if l, ok := r.Get("lang"); ok {
 				fo.Metadata.Language = strings.TrimSpace(l)

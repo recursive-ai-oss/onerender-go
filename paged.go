@@ -162,6 +162,9 @@ func (p *Page) PaginateContext(ctx context.Context, opts PagedOptions) (*PagedDo
 	if opts.MaxPages <= 0 || opts.MaxPages > maxPaginatePages {
 		opts.MaxPages = maxPaginatePages
 	}
+	prevCtx := p.hostCtx
+	p.hostCtx = ctx
+	defer func() { p.hostCtx = prevCtx }()
 	// The document keeps fragments past the page's next layout.
 	p.fpool.off = true
 	doc := &PagedDocument{p: p}
@@ -211,6 +214,9 @@ func (p *Page) PaginateContext(ctx context.Context, opts PagedOptions) (*PagedDo
 		}
 		p.tree.dirty = true
 		p.rootBox.markDirty()
+	}
+	if doc.Truncated {
+		p.note(DiagLimitExceeded, "pagination stopped at " + strconv.Itoa(opts.MaxPages) + " pages: the document needs more")
 	}
 	return doc, nil
 }

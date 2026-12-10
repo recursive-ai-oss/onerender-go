@@ -101,6 +101,7 @@ type Rect struct{ X, Y, W, H float64 }
 // when it is dirty, as the CSSOM View queries do; [Page.Layout] stays for a
 // host that wants the cost at a moment of its choosing.
 type Page struct {
+	hostCtx              context.Context          // the call in progress, so the host is not asked once it is cancelled
 	scrollUI             scrollUIState            // scroll button and marker states, see scrollui.go
 	visited              visitedState             // the addresses the host calls visited, see SetVisitedURLs
 	owned                bool                     // a Builder drives the page: see ErrOwned
@@ -381,6 +382,9 @@ func (p *Page) layout(ctx context.Context) error {
 	if p.inLayout {
 		return nil
 	}
+	prevCtx := p.hostCtx
+	p.hostCtx = ctx
+	defer func() { p.hostCtx = prevCtx }()
 	defer p.animScrollEvents()
 	defer p.spellSync()
 	defer p.mediaPump()

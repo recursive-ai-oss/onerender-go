@@ -106,6 +106,9 @@ func (p *Page) frameSource(id NodeID) (html, addr string, ok bool) {
 	if r, seen := p.docAnswers[abs]; seen {
 		return r.html, abs, r.ok
 	}
+	if p.hostGone() {
+		return "", "", false
+	}
 	h, ok := p.opts.Documents(abs)
 	if p.docAnswers == nil {
 		p.docAnswers = map[string]frameLoad{}

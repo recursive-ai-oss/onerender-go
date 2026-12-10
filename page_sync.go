@@ -1,6 +1,7 @@
 package onerender
 
 import (
+	"context"
 	"math"
 	"slices"
 	"strings"
@@ -33,6 +34,34 @@ func (p *Page) LoadDocument(doc *onehtml.Document, opts ...onehtml.StyleOption) 
 		return ErrOwned
 	}
 	return p.loadDocument(doc, opts...)
+}
+
+// LoadDocumentContext is [Page.LoadDocument] that stops asking the host for
+// resources once ctx is done and returns the context's error. A load asks the
+// [Resolver] for every linked style sheet, import and web font it meets; a
+// cancelled load answers the rest as not supplied without calling it, then
+// reports ctx.Err() and leaves the page without a loaded document. A nil ctx
+// never cancels.
+func (p *Page) LoadDocumentContext(ctx context.Context, doc *onehtml.Document, opts ...onehtml.StyleOption) error {
+	if p.owned {
+		return ErrOwned
+	}
+	prev := p.hostCtx
+	p.hostCtx = ctx
+	err := p.loadDocument(doc, opts...)
+	p.hostCtx = prev
+	if ctx != nil {
+		if cerr := ctx.Err(); cerr != nil {
+			return cerr
+		}
+	}
+	return err
+}
+
+// hostGone reports whether the call in progress was cancelled, so the host's
+// resolvers are no longer asked.
+func (p *Page) hostGone() bool {
+	return p.hostCtx != nil && p.hostCtx.Err() != nil
 }
 
 func (p *Page) loadDocument(doc *onehtml.Document, opts ...onehtml.StyleOption) error {

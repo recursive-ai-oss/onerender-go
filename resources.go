@@ -98,6 +98,9 @@ func (p *Page) fetch(u string) ([]byte, bool) {
 	if r, ok := p.fetched[u]; ok {
 		return r.data, r.ok
 	}
+	if p.hostGone() {
+		return nil, false
+	}
 	d, ok := p.opts.Resources(u)
 	if p.fetched == nil {
 		p.fetched = map[string]fetchResult{}

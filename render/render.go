@@ -78,6 +78,17 @@ type Options struct {
 	// embed names, by absolute address; see [onerender.DocumentResolver]. Nil
 	// shows only srcdoc and data: documents.
 	Documents onerender.DocumentResolver
+	// Charset is the encoding of the html and css strings, by any label of
+	// the Encoding Standard ("windows-1252", "shift_jis"). It is certain, as
+	// a transport charset is: a meta element cannot change it. Empty means
+	// UTF-8, which is what a Go string holds. An unknown label is ignored, so
+	// the document's own meta declaration decides, then windows-1252.
+	Charset string
+	// Language is the language of the document when its root element has no
+	// lang attribute, as a Content-Language header would give it: a BCP 47
+	// tag such as "fr". It decides :lang() matching and hyphenation, and is
+	// the language the PDF writer records. A lang attribute on the root wins.
+	Language string
 	// BaseURL is the address relative references resolve against; a base
 	// element with an href in the document changes it. Empty means
 	// references go to Resources as written.
@@ -151,8 +162,9 @@ func HTML(html, css string, o Options) (*image.NRGBA, error) {
 }
 
 // HTMLContext is [HTML] that stops when ctx is done and returns the context's
-// error. A nil ctx never cancels. Loading the document is bounded by
-// [Options.Limits] and does not poll ctx; layout, painting and drawing do.
+// error. A nil ctx never cancels. Parsing is bounded by [Options.Limits]; loading,
+// layout, painting and drawing poll ctx, and once it is done the resolvers
+// in [Options] are no longer asked.
 func HTMLContext(ctx context.Context, html, css string, o Options) (*image.NRGBA, error) {
 	p, err := load(ctx, html, css, o)
 	if err != nil {
@@ -192,7 +204,8 @@ func PNGContext(ctx context.Context, w io.Writer, html, css string, o Options) e
 // borders and background, at [Options.DevicePixelRatio]. po sets the page size
 // and margins used where the document's @page rules set none; its zero value
 // is A4 with no margin. A document that needs more than po.MaxPages pages ends
-// on the last one ([onerender.PagedDocument.Truncated]); [PDF] refuses such a
+// on the last one and [Options.Diagnose] hears a limit-exceeded diagnostic
+// ([onerender.PagedDocument.Truncated] on the page API); [PDF] refuses such a
 // document instead.
 func Pages(html, css string, o Options, po onerender.PagedOptions) ([]*image.NRGBA, error) {
 	return PagesContext(context.Background(), html, css, o, po)
@@ -256,9 +269,23 @@ func loadDoc(ctx context.Context, html, css string, o Options) (*onerender.Page,
 	if css != "" {
 		html += "<style>" + strings.ReplaceAll(css, "</", `<\/`) + "</style>"
 	}
-	doc, err := onehtml.ParseBytes([]byte(html), onehtml.WithEncoding("utf-8"))
+	charset := o.Charset
+	if charset == "" {
+		charset = "utf-8"
+	}
+	doc, err := onehtml.ParseBytes([]byte(html), onehtml.WithEncoding(charset))
 	if err != nil {
 		return nil, nil, fmt.Errorf("render: %w", err)
+	}
+	if lang := strings.TrimSpace(o.Language); lang != "" {
+		if root := doc.DocumentElement(); root.Valid() {
+			if _, ok := root.Get("lang"); !ok {
+				ed := doc.Edit()
+				if ed.SetAttribute(root, "lang", lang) == nil {
+					doc = ed.Commit().New
+				}
+			}
+		}
 	}
 	fonts := o.Fonts
 	if fonts == nil {
@@ -276,7 +303,10 @@ func loadDoc(ctx context.Context, html, css string, o Options) (*onerender.Page,
 		Scripting: o.Scripting, ImageSource: o.ImageSource, Limits: o.Limits,
 		Scrollbars: scrollbarMode(o.ClassicScrollbars),
 	})
-	if err := p.LoadDocument(doc); err != nil {
+	if err := p.LoadDocumentContext(ctx, doc); err != nil {
+		if ctx != nil && ctx.Err() != nil {
+			return nil, nil, ctx.Err()
+		}
 		return nil, nil, fmt.Errorf("render: %w", err)
 	}
 	if err := p.LayoutContext(ctx); err != nil {
