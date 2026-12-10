@@ -43,6 +43,11 @@ All notable changes to this module are documented here. The format follows [Keep
 - Shift+Tab in a page whose only tab stop is the focused control leaves the page instead of coming back to the same control.
 - A click in the padding of a text control lands in the line nearest to it.
 - A word replaced inside one text node of an editing host keeps the bold or italic around it.
+- A textarea scrolls to keep its caret in view, vertically and horizontally, and a single-line text input scrolls horizontally: the caret, the painted text, hit testing, caret-from-point and selection all follow the offset (the offset was recorded but never applied). The caret rectangle moves the least that brings it inside the padding box; a press in a textarea scrolls nothing.
+- A range input whose `list` names a datalist keeps room for tick marks (22px high) even when the datalist is empty.
+- Date and time inputs use the monospace family by default, as Chrome does, and their picker button is the font size plus four pixels (the clock a little larger), so they size like Chrome's at other font sizes than 16px.
+- A file input sits on the baseline of its label, and a colour input on the bottom of its swatch, so a line holding one is as high as the control.
+- A textarea's room for a scrollbar is 15 device pixels whatever the zoom.
 
 ## 1.5.0 - 2026-12-09
 
