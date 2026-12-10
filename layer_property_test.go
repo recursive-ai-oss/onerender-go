@@ -193,3 +193,62 @@ func sameItems(a, b *DisplayList) bool {
 	}
 	return true
 }
+
+// Recolouring text, backgrounds and opacity, a modal's backdrop and the find
+// highlight through a class gives the display list a page built with that
+// class gives, whether or not the change takes the paint-only path.
+func TestRecolourTopLayerFindEqualsFreshPage(t *testing.T) {
+	const css = `<style>body{margin:0;font:16px/20px Liberation Sans}
+dialog{margin:0;padding:0;border:0;width:120px;height:50px;left:100px;top:100px}
+#t{margin:10px;background:#eee;color:#123}
+.c1 #t{color:#a00;background:#cfc;opacity:.5}.c2 #t{color:#00a;opacity:.8}
+dialog::backdrop{background:rgba(0,0,0,.5)}.c1 dialog::backdrop{background:rgba(255,0,0,.3)}
+::search-text{background:#ff0}.c2 ::search-text{background:#0ff}
+.c1 ::search-text:current{background:#f0f;color:#fff}.c3 #t{color:#0a0;background:#fdd;opacity:.7}</style>`
+	const body = `<p id=t>foo bar foo baz</p><dialog id=d open>foo</dialog>`
+	cls := []string{"", "c1", "c2", "c1 c2", "c3", "c3"}
+	for seed := 0; seed < 8; seed++ {
+		r := rand.New(rand.NewSource(int64(seed)))
+		doc := parseHTML(t, css+"<body id=bd>"+body)
+		p := NewPage(Options{Width: 300, Height: 200, Fonts: loadTestFonts(t)})
+		if err := p.LoadDocument(doc); err != nil {
+			t.Fatal(err)
+		}
+		_ = p.ShowModal(byID(t, p, "d"))
+		p.FindText("foo", FindOptions{})
+		p.Frame()
+		p.Layout()
+		for step := 0; step < 8; step++ {
+			c := cls[r.Intn(len(cls))]
+			ed := doc.Edit()
+			if err := ed.SetAttribute(doc.ElementByID("bd"), "class", c); err != nil {
+				t.Fatal(err)
+			}
+			cs := ed.Commit()
+			if _, err := p.Update(cs.New, cs); err != nil {
+				t.Fatal(err)
+			}
+			doc = cs.New
+			if r.Intn(3) == 0 {
+				p.FindNext()
+			}
+			p.Frame()
+			p.Layout()
+			act := p.FindActive()
+			f := NewPage(Options{Width: 300, Height: 200, Fonts: loadTestFonts(t)})
+			if err := f.LoadDocument(doc); err != nil {
+				t.Fatal(err)
+			}
+			_ = f.ShowModal(byID(t, f, "d"))
+			f.FindText("foo", FindOptions{})
+			for i := 0; i < act; i++ {
+				f.FindNext()
+			}
+			f.Frame()
+			f.Layout()
+			if la, lb := paintList(t, p), paintList(t, f); !sameItems(la, lb) {
+				t.Fatalf("seed %d step %d (class %q): the display list differs from a fresh page's", seed, step, c)
+			}
+		}
+	}
+}

@@ -1,6 +1,9 @@
 package onerender
 
-import "testing"
+import (
+	"math"
+	"testing"
+)
 
 func layerDrag(p *Page, x0, y0, x1, y1 float64) {
 	p.Pointer(PointerInput{Action: PointerMove, X: x0, Y: y0})
@@ -110,5 +113,32 @@ func TestResizeHandlePaints(t *testing.T) {
 	}
 	if n != 2 {
 		t.Fatalf("%d dark handle strokes, want 2", n)
+	}
+}
+
+// A box at a fractional offset draws its handle on the same whole pixels
+// as the box edges, so the strokes stay crisp.
+func TestResizeHandleSnapsToDevicePixels(t *testing.T) {
+	p := newTestPage(t, `<style>body{margin:0}#b{margin-top:10.4px;width:60px;height:40.3px;overflow:hidden;resize:both;background:#fff}</style><div id=b></div>`, 100, 100)
+	l := NewDisplayList()
+	if err := p.Paint(l, PaintOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	n := 0
+	for i, it := range l.Items() {
+		if it.Kind != ItemFillPath || it.Paint.Color != rgb8(102, 102, 102) {
+			continue
+		}
+		n++
+		// A stroke is a quad around a line between pixel centres, so the
+		// mean of its corners sits on a half pixel when the box edge is whole.
+		c := l.PathOf(i).Coords
+		my := (c[1] + c[3] + c[5] + c[7]) / 4
+		if f := my - math.Floor(my); math.Abs(f-0.5) > 1e-9 {
+			t.Fatalf("stroke centre y %v is off the pixel grid", my)
+		}
+	}
+	if n != 2 {
+		t.Fatalf("%d strokes", n)
 	}
 }

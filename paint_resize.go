@@ -15,8 +15,10 @@ func (q *painter) paintResizeHandle(op *paintOp) {
 	st := f.Box.Style
 	x, y := op.x, op.y
 	bl, br, bt, bb := st.BorderWidth[3], st.BorderWidth[1], st.BorderWidth[0], st.BorderWidth[2]
-	R, B := x+f.W-br, y+f.H-bb
-	L := x + bl
+	// Edges snap to device pixels as the box does, so the strokes land on
+	// whole pixels wherever a flex or fractional offset put the box.
+	R, B := q.snap(x+f.W)-br, q.snap(y+f.H)-bb
+	L := q.snap(x) + bl
 	_ = bt
 	left := q.p.styleDirRTL(f.Node) && st.WritingMode == WritingModeHorizontalTb
 	dark := usedDarkScheme(st.ColorScheme, q.p.opts.DarkScheme)
