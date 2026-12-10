@@ -102,6 +102,10 @@ func checkEditState(tb testing.TB, p *Page, h NodeID, step int) {
 		fresh.Focus(fh, FocusOptions{FromKeyboard: true})
 	}
 	if p.sel == nil || p.sel.anchor == p.sel.focus {
+		// the caret blinks off for both, so only the document shows
+		for _, x := range []*Page{p, fresh} {
+			x.in().now, x.in().caretT = 1000, 400
+		}
 		if a, b := dumpList(p), dumpList(fresh); a != b {
 			tb.Fatalf("step %d: incremental display list differs from a fresh load of %s\n%s", step, hn.InnerHTML(), firstDiff(a, b))
 		}

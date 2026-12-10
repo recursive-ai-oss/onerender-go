@@ -89,6 +89,11 @@ type Event struct {
 	IsComposing bool
 	// Input and composition events.
 	InputType, Data string
+	// DataTransferText is the plain text a beforeinput event carries in its
+	// data transfer instead of Data, when HasDataTransfer is set: a paste into a
+	// rich-text editing host (Input Events section 5.1.1).
+	DataTransferText string
+	HasDataTransfer  bool
 	// TargetRanges, on a beforeinput event for an editing host, holds the one
 	// range of the document the edit is about to change (Input Events
 	// section 5.1.2).

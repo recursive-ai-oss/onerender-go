@@ -232,6 +232,9 @@ type editOp struct {
 	run    func(c *ec, a, b dpt) (anchor, focus dpt)
 	// composing marks the events of a composition.
 	composing bool
+	// transfer delivers data as a data transfer, not as data (a paste into a
+	// rich-text host).
+	transfer bool
 	// noHistory keeps the edit out of the history (the rest of a composition).
 	noHistory bool
 }
@@ -259,9 +262,13 @@ func (p *Page) runEdit(host NodeID, op editOp) bool {
 	p.Layout()
 	ev := func(e *Event) {
 		e.InputType, e.Data, e.DataNull, e.IsComposing = op.inputType, op.data, op.dataNull, op.composing
+		if op.transfer {
+			e.Data, e.DataNull, e.DataTransferText, e.HasDataTransfer = "", true, op.data, true
+		}
 		e.TargetRanges = []StaticRange{{op.ra.Node, op.ra.Offset, op.rb.Node, op.rb.Offset}}
 	}
-	if !p.dispatchTrusted(host, "beforeinput", true, true, ev) {
+	// The events of a composition cannot be canceled (Input Events section 5.1.2).
+	if !p.dispatchTrusted(host, "beforeinput", true, !op.composing, ev) {
 		return false
 	}
 	if !p.tree.valid(host) || !p.DOMNode(host).Valid() {
@@ -305,7 +312,10 @@ func (p *Page) runEdit(host NodeID, op editOp) bool {
 
 func ev2(op editOp) func(*Event) {
 	return func(e *Event) {
-		e.InputType, e.Data, e.DataNull, e.IsComposing = op.inputType, op.data, op.dataNull, op.composing
+		e.InputType, e.Data, e.DataNull, e.IsComposing = op.inputType, op.data, op.dataNull || op.transfer, op.composing
+		if op.transfer {
+			e.Data = ""
+		}
 	}
 }
 
@@ -375,7 +385,7 @@ func (p *Page) hostInsert(host NodeID, s, inputType string, group string) bool {
 		tf = es.typing
 	}
 	lines := textLines(s)
-	op := editOp{inputType: inputType, data: s, ra: ra, rb: rb, group: group}
+	op := editOp{inputType: inputType, data: s, ra: ra, rb: rb, group: group, transfer: inputType == "insertFromPaste" && !plain}
 	if len(lines) > 1 && inputType == "insertText" {
 		op.data = s
 	}
