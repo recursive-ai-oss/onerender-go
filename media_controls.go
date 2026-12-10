@@ -2,6 +2,8 @@ package onerender
 
 import (
 	"math"
+
+	"recursiveai.org/go/onehtml"
 )
 
 // The built-in controls of video and audio elements (HTML Standard section
@@ -334,7 +336,9 @@ func (m *MediaElement) styleBits() uint8 {
 func (p *Page) noteMediaState(m *MediaElement) {
 	if b := m.styleBits(); b != m.ui.styled {
 		m.ui.styled = b
-		p.mediaOf().styleGen++
+		ms := p.mediaOf()
+		ms.styleGen++
+		ms.styleStale = true
 	}
 }
 
@@ -1059,4 +1063,53 @@ func (p *Page) PerformMediaControl(id NodeID, name string, value float64) bool {
 		return true
 	}
 	return false
+}
+
+// mediaStyleFlush restyles when an element's state changed since the cascade
+// last saw it. Layout calls it first, so a burst of state changes costs one
+// restyle.
+func (p *Page) mediaStyleFlush() {
+	ms := p.media
+	if ms == nil || !ms.styleStale {
+		return
+	}
+	ms.styleStale = false
+	p.restyleInteraction()
+}
+
+// mediaContext lists the media elements in each state for the style context,
+// in creation order.
+func (p *Page) mediaContext(ctx *onehtml.StyleContext) {
+	ms := p.media
+	if ms == nil || p.doc == nil {
+		return
+	}
+	for _, m := range ms.list {
+		n := p.DOMNode(m.id)
+		if !n.Valid() {
+			continue
+		}
+		b := m.styleBits()
+		if b&1 != 0 {
+			ctx.Playing = append(ctx.Playing, n)
+		}
+		if b&2 != 0 {
+			ctx.Paused = append(ctx.Paused, n)
+		}
+		if b&4 != 0 {
+			ctx.Seeking = append(ctx.Seeking, n)
+		}
+		if b&8 != 0 {
+			ctx.Buffering = append(ctx.Buffering, n)
+		}
+		if b&16 != 0 {
+			ctx.Stalled = append(ctx.Stalled, n)
+		}
+		if b&32 != 0 {
+			ctx.Muted = append(ctx.Muted, n)
+		}
+		if b&64 != 0 {
+			ctx.VolumeLocked = append(ctx.VolumeLocked, n)
+		}
+	}
 }

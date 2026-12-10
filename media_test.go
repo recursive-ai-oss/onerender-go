@@ -582,3 +582,37 @@ func TestMediaTimeText(t *testing.T) {
 		}
 	}
 }
+
+// Selectors 4 section 11.3: the media pseudo-classes follow the element's
+// playback state, and the page restyles when it changes.
+func TestMediaPseudoClasses(t *testing.T) {
+	h := &fakeMedia{}
+	p, id := mediaPage(t, `<style>video{display:block;height:20px;width:100px}
+video:paused{width:110px}video:playing{width:120px}video:muted{height:30px}
+video:buffering{height:40px}video:seeking{height:50px}video:volume-locked{height:60px}</style>
+<video id=m src=a.mp4></video>`, h)
+	m := p.Media(id)
+	sink := h.players[0].req.Sink
+	check := func(step string, w, hgt float64) {
+		t.Helper()
+		p.Layout()
+		if r := rectOf(t, p, "m"); r.W != w || r.H != hgt {
+			t.Fatalf("%s: %v, want %vx%v", step, r, w, hgt)
+		}
+	}
+	check("start", 110, 20)
+	sink.Ready(HaveEnoughData)
+	_ = m.Play()
+	check("playing", 120, 20)
+	m.SetMuted(true)
+	check("muted", 120, 30)
+	m.SetMuted(false)
+	m.SetCurrentTime(3)
+	check("seeking", 120, 50)
+	sink.Seeked()
+	sink.Ready(HaveCurrentData)
+	check("buffering", 100, 40)
+	m.Pause()
+	sink.Ready(HaveEnoughData)
+	check("paused", 110, 20)
+}

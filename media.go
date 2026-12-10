@@ -411,6 +411,8 @@ type mediaState struct {
 	paintedUI, paintedFrame uint64
 	// styleGen counts changes of the state style rules can match on.
 	styleGen uint64
+	// styleStale says the cascade has not seen the latest state yet.
+	styleStale bool
 }
 
 func (p *Page) mediaOf() *mediaState {
