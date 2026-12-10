@@ -272,21 +272,6 @@ func TestEditableInheritanceAndIslands(t *testing.T) {
 	}
 }
 
-func TestHostDebug(t *testing.T) {
-	p := newTestPage(t, editDoc, 400, 300)
-	h := focusHost(t, p, "h")
-	keys(p, "C-a")
-	a, f := p.hostSel(h)
-	c, _ := p.newEC(h, p.hostEdit())
-	da, _ := p.domPoint(a)
-	df, _ := p.domPoint(f)
-	t.Logf("dom %v %v", da, df)
-	pt := c.deleteRange(da, df)
-	t.Logf("after delete %v err=%v: %s", pt, c.err, c.nd(c.host).InnerHTML())
-	pt = c.insertText(pt, "z", typingFmt{})
-	t.Logf("after insert %v err=%v: %s", pt, c.err, c.nd(c.host).InnerHTML())
-}
-
 // A press in a host with nothing to point at puts the caret at the start of
 // the host; a selection over text fills the line box and draws the selected
 // glyphs in white, or in the colours of a ::selection rule.
