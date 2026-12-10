@@ -417,6 +417,7 @@ func (p *Page) pointerDown(in PointerInput, e ptrEvent, touch bool) {
 	}
 	st.inPage = true
 	st.downTarget = t
+	st.navStart, st.hasNav = t, true
 	st.active = t
 	st.suppressMouse = false
 	if !p.fireMouse("pointerdown", t, e, true, true) {

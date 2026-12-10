@@ -295,11 +295,15 @@ func (p *Page) buttonActivation(id NodeID, c *ctl) {
 
 // resetForm restores the default state of a form's controls.
 func (p *Page) resetForm(form NodeID) {
+	p.dismissBubble()
 	for i := 1; i < len(p.tree.nodes); i++ {
 		n := NodeID(i)
 		c := p.control(n)
 		if p.tree.nodes[n].removed || c == nil || p.formOwner(n) != form {
 			continue
+		}
+		if p.forms.in != nil && p.forms.in.open == n {
+			p.closePopup()
 		}
 		fresh := &ctl{kind: c.kind, typ: c.typ, custom: c.custom, selIndex: -1, kidText: c.kidText, kidPH: c.kidPH, kidPHT: c.kidPHT, parts: c.parts}
 		p.forms.ctls[n] = fresh

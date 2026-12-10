@@ -52,10 +52,12 @@ type interaction struct {
 	touchDown      bool     // a touch pointer is down
 	touchTarget    NodeID
 	touchX, touchY float64
-	pageBlurred    bool     // focus left the page by Tab
-	suppressMouse  bool     // a canceled pointerdown keeps mouse events away until release
-	drag           NodeID   // the text control a selection drag is in
-	dragRange      NodeID   // the range being dragged
+	pageBlurred    bool   // focus left the page by Tab
+	suppressMouse  bool   // a canceled pointerdown keeps mouse events away until release
+	drag           NodeID // the text control a selection drag is in
+	dragRange      NodeID // the range being dragged
+	navStart       NodeID // the sequential navigation starting point, when hasNav
+	hasNav         bool
 	xd             *extDrag // a drag that began outside the page
 	// drop-down
 	open    NodeID
@@ -561,6 +563,7 @@ func (p *Page) Focus(id NodeID, opt FocusOptions) bool {
 	}
 	p.blurFrames()
 	p.dismissBubble()
+	in.hasNav = false
 	old := in.focus
 	if old != NoNode {
 		p.blurNode(old, id)
