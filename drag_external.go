@@ -39,8 +39,10 @@ func (p *Page) DragOperation() string {
 // BeginExternalDrag starts a drag that began outside the page, with the
 // pointer at in.X, in.Y. The data holds what the source offers; the page uses
 // its EffectAllowed ("uninitialized" allows every effect) and never changes
-// its formats. It fires dragenter and dragover at the element under the
-// pointer and returns the drag operation the host reports to the system. A
+// its formats. It fires dragenter at the element under the pointer (the
+// first [Page.MoveExternalDrag] fires dragover, as an operating system's
+// enter and over notifications do) and returns the drag operation the host
+// reports to the system. A
 // drag already in progress is canceled first. A nil data is an empty store.
 func (p *Page) BeginExternalDrag(data *DataTransfer, in PointerInput) string {
 	p.CancelDrag()
@@ -53,8 +55,8 @@ func (p *Page) BeginExternalDrag(data *DataTransfer, in PointerInput) string {
 }
 
 // MoveExternalDrag moves the pointer of a drag in progress. It fires dragenter
-// and dragleave when the element under the pointer changes and dragover at
-// the current target on every call, and returns the drag operation. A
+// and dragleave when the element under the pointer changes and, when it does
+// not, dragover at the current target, and returns the drag operation. A
 // PointerLeave action means the pointer left the window: the target gets
 // dragleave and the operation is "none". It returns "none" when no drag is in
 // progress.
@@ -221,7 +223,8 @@ func (p *Page) dragUpdate(in PointerInput) string {
 	if xd.target != NoNode && !p.tree.valid(xd.target) {
 		xd.target = NoNode
 	}
-	if under != xd.entered {
+	entering := under != xd.entered
+	if entering {
 		prev := xd.target
 		xd.entered = under
 		target, op := NoNode, "none"
@@ -245,10 +248,15 @@ func (p *Page) dragUpdate(in PointerInput) string {
 			p.fireDrag("dragleave", prev, xd, in, prot())
 		}
 		xd.target, xd.op = target, op
-		xd.overAt = st.now - dragOverInterval // dragover follows at once
+		xd.overAt = st.now // dragover follows with the next update
 	}
 	if xd.target != NoNode {
-		p.dragOver(xd, in)
+		// An update that entered a new element fires dragenter and dragleave
+		// only; the next update fires dragover, as Chrome's drag controller
+		// does for the OS's enter and over notifications.
+		if !entering {
+			p.dragOver(xd, in)
+		}
 	} else {
 		xd.op = "none"
 	}

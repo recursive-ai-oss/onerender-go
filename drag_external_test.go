@@ -39,20 +39,22 @@ func TestExternalDragSequence(t *testing.T) {
 	p.AddEventListener(zone, EventDrop, func(e *Event) { e.PreventDefault() }, ListenerOptions{})
 	dt := NewDataTransfer()
 	dt.SetData("text/plain", "dropped")
-	if op := p.BeginExternalDrag(dt, PointerInput{X: 10, Y: 10}); op != "link" {
-		t.Fatalf("operation %q", op)
+	if op := p.BeginExternalDrag(dt, PointerInput{X: 10, Y: 10}); op != "copy" {
+		t.Fatalf("operation %q", op) // dragenter alone: the default effect
 	}
-	if !p.IsExternalDrag() || p.DragOperation() != "link" {
+	if !p.IsExternalDrag() || p.DragOperation() != "copy" {
 		t.Fatal("drag not in progress")
 	}
-	p.MoveExternalDrag(PointerInput{X: 20, Y: 12})
+	if op := p.MoveExternalDrag(PointerInput{X: 20, Y: 12}); op != "link" {
+		t.Fatalf("operation after dragover %q", op)
+	}
 	p.Advance(400)
 	eff, ok := p.DropExternalDrag(PointerInput{X: 20, Y: 12})
 	if !ok || eff != "link" || p.IsExternalDrag() {
 		t.Fatalf("drop %q %v", eff, ok)
 	}
-	want := "dragenter@zone dragover@zone dragover@zone dragover@zone dragover@zone drop@zone=dropped"
-	// begin: enter+over; move: over; advance: over; drop: update over, then drop
+	want := "dragenter@zone dragover@zone dragover@zone dragover@zone drop@zone=dropped"
+	// begin: enter; move: over; advance: over; drop: update over, then drop
 	if got := strings.Join(*log, " "); got != want {
 		t.Fatalf("events\n got %s\nwant %s", got, want)
 	}
@@ -85,7 +87,7 @@ func TestExternalDragLeaveAndEnterOnChange(t *testing.T) {
 	if p.DragOperation() != "none" {
 		t.Fatal("operation after leaving")
 	}
-	want := "dragenter@zone dragover@zone dragenter@txt dragleave@zone dragover@txt dragleave@txt"
+	want := "dragenter@zone dragenter@txt dragleave@zone dragleave@txt"
 	if got := strings.Join(*log, " "); got != want {
 		t.Fatalf("events\n got %s\nwant %s", got, want)
 	}
