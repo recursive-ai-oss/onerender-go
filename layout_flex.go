@@ -113,6 +113,9 @@ type flexOut struct {
 
 // flexRun carries the state of one container's layout.
 type flexRun struct {
+	// gridBasis marks the layout of a table item for its flex base size,
+	// where the size given is the height of the table's grid.
+	gridBasis bool
 	c        *layoutCtx
 	b        *Box
 	st       *Style
@@ -544,6 +547,7 @@ func (fx *flexRun) itemIn(fixedW, fixedH float64, hasW, hasH, autoH bool) flowIn
 func (fx *flexRun) layoutItem(it *flexItem, fixedW, fixedH float64, hasW, hasH, autoH bool) *Fragment {
 	in := fx.itemIn(fixedW, fixedH, hasW, hasH, autoH)
 	in.fixedHIndef = hasH && !fx.ax.row && it.mainIndef
+	in.fixedHGrid = fx.gridBasis
 	if it.replaced {
 		out := fx.c.layoutReplacedBlock(it.box, in)
 		return out.frag
@@ -560,6 +564,17 @@ func (fx *flexRun) contentHeight(it *flexItem, borderW float64) float64 {
 		return h
 	}
 	f := fx.layoutItem(it, borderW, 0, true, false, true)
+	return math.Max(0, f.H-it.pbM)
+}
+
+// tableBasis returns the flex base size of a table item in a column container
+// from a size it is given as its basis or height: that is the height of the
+// table's grid, so the item is as tall as the table lays out with it, captions
+// on top (observed in browsers).
+func (fx *flexRun) tableBasis(it *flexItem, crossW, size float64) float64 {
+	fx.gridBasis = true
+	f := fx.layoutItem(it, crossW, size+it.pbM, true, true, false)
+	fx.gridBasis = false
 	return math.Max(0, f.H-it.pbM)
 }
 
@@ -623,11 +638,7 @@ func (fx *flexRun) baseSize(it *flexItem) {
 		base = content()
 	case fl.Basis.Kind == LengthAuto:
 		if it.okM && !fx.ax.row && isTableBox(it.box) {
-			// The height of a table is the height of its grid, with the
-			// captions on top (observed in browsers), so the item is as tall
-			// as the table lays out with that height.
-			f := fx.layoutItem(it, crossW, 0, true, false, false)
-			base = math.Max(0, f.H-it.pbM)
+			base = fx.tableBasis(it, crossW, it.specM)
 		} else if it.okM {
 			base = it.specM
 		} else {
@@ -640,6 +651,9 @@ func (fx *flexRun) baseSize(it *flexItem) {
 		} else {
 			basis := fx.mainSize
 			base = contentFromSpecified(fl.Basis.Resolve(basis), st, it.pbM)
+			if !fx.ax.row && isTableBox(it.box) {
+				base = fx.tableBasis(it, crossW, base)
+			}
 		}
 	default:
 		if fx.ax.row {
@@ -755,8 +769,8 @@ func (fx *flexRun) baseSize(it *flexItem) {
 		// minimum size was specified (CSS Tables 3 section 3.1; observed in
 		// browsers).
 		if fx.ax.row {
-			mn, _ := c.intrinsicBox(it.box)
-			minM = math.Max(minM, mn)
+			mn, _ := fx.mainContentWidth(it)
+			minM = math.Max(minM, mn-it.pbM)
 		} else {
 			minM = math.Max(minM, fx.contentHeight(it, crossW))
 			it.minLazy = false
@@ -1000,10 +1014,13 @@ func (fx *flexRun) sizeLines(lines []*flexLine) {
 			if fx.baselineAligned(it) {
 				asc, desc := fx.baselineMetrics(it)
 				g := baselineGroup(it)
-				if asc+it.mCS > maxAsc[g] {
+				// A baseline outside an item's border box makes one of the
+				// two distances negative; the group's extent is still the
+				// sum of the largest of each (observed in browsers).
+				if !haveBase[g] || asc+it.mCS > maxAsc[g] {
 					maxAsc[g] = asc + it.mCS
 				}
-				if desc+it.mCE > maxDesc[g] {
+				if !haveBase[g] || desc+it.mCE > maxDesc[g] {
 					maxDesc[g] = desc + it.mCE
 				}
 				haveBase[g] = true
@@ -1097,9 +1114,6 @@ func (fx *flexRun) baselineMetrics(it *flexItem) (asc, desc float64) {
 	if it.self.Kind == AlignLastBaseline {
 		b = last
 	}
-	// A baseline that lies outside the item's border box counts as lying on
-	// its nearest edge (observed in browsers), so it cannot stretch the line.
-	b = math.Max(0, math.Min(b, h))
 	if fx.ax.crossRev {
 		return h - b, b
 	}
@@ -1385,10 +1399,15 @@ func (fx *flexRun) selfKind(it *flexItem, free float64) AlignKind {
 // 9.6).
 func (fx *flexRun) alignCross(ln *flexLine) {
 	var maxAsc, maxDesc [2]float64
+	var haveBase [2]bool
 	for _, it := range ln.items {
 		if fx.baselineAligned(it) {
 			asc, desc := fx.baselineMetrics(it)
 			g := baselineGroup(it)
+			if !haveBase[g] {
+				maxAsc[g], maxDesc[g], haveBase[g] = asc+it.mCS, desc+it.mCE, true
+				continue
+			}
 			maxAsc[g] = math.Max(maxAsc[g], asc+it.mCS)
 			maxDesc[g] = math.Max(maxDesc[g], desc+it.mCE)
 		}

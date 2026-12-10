@@ -462,7 +462,7 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 	// below the rows later.
 	var bottomFrags []*Fragment
 	bottomH := 0.0
-	if in.hasFixedH && len(bottomCaps) > 0 {
+	if in.hasFixedH && !in.fixedHGrid && len(bottomCaps) > 0 {
 		at := cursor
 		cursor = 0
 		for _, cp := range bottomCaps {
@@ -677,7 +677,9 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 	case measuring:
 	case in.hasFixedH:
 		hSpec, hDef = in.fixedH, true
-		hSpec = math.Max(0, hSpec-gridY-bottomH)
+		if !in.fixedHGrid {
+			hSpec = math.Max(0, hSpec-gridY-bottomH)
+		}
 	case st.Height.Kind == LengthPx || st.Height.Kind == LengthCalc && !st.Height.HasPercent():
 		hSpec, hDef = st.Height.Resolve(0), true
 		if st.BoxSizing != BoxSizingBorder {

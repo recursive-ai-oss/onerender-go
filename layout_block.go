@@ -337,7 +337,7 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 	}
 	qfill, quirkFill := c.quirksFill(b, &e, in)
 
-	key := cacheKey{cbW: in.cbW, cbH: in.cbH, cbHDef: in.cbHDef, fixedW: in.fixedW, fixedH: in.fixedH, hasFixedW: in.hasFixedW, hasFixedH: in.hasFixedH, fixedHIndef: in.hasFixedH && in.fixedHIndef, shrink: in.shrink, indef: in.cbWIndef, strut: in.strut, dir: in.dir, pctW: in.pct(), pctE: in.pctE(), bars: bars, autoH: in.autoH, first: in.first, trim: in.trim, mtrim: in.mtrim, sub: c.subSig(b), wa: parentWebkit(b), hg: c.hintGen, qfill: qfill}
+	key := cacheKey{cbW: in.cbW, cbH: in.cbH, cbHDef: in.cbHDef, fixedW: in.fixedW, fixedH: in.fixedH, hasFixedW: in.hasFixedW, hasFixedH: in.hasFixedH, fixedHIndef: in.hasFixedH && in.fixedHIndef, fixedHGrid: in.hasFixedH && in.fixedHGrid, shrink: in.shrink, indef: in.cbWIndef, strut: in.strut, dir: in.dir, pctW: in.pct(), pctE: in.pctE(), bars: bars, autoH: in.autoH, first: in.first, trim: in.trim, mtrim: in.mtrim, sub: c.subSig(b), wa: parentWebkit(b), hg: c.hintGen, qfill: qfill}
 	if in.hasPrevLine {
 		key.hasPrev, key.prevRel = true, in.y-in.prevLine
 	}

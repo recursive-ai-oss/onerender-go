@@ -31,6 +31,10 @@ type flowIn struct {
 	// content in a column container of indefinite height (CSS Flexbox 1
 	// section 9.8).
 	fixedHIndef bool
+	// fixedHGrid says the fixed height of a table is the height of its grid,
+	// the captions coming on top as they do for a specified height, not the
+	// height of the whole wrapper box.
+	fixedHGrid bool
 	shrink      bool // size an auto width to fit its content
 	cbWIndef    bool // the containing block width is being measured (percentages act as auto)
 	forceNewBFC bool
@@ -161,7 +165,7 @@ type layoutCache struct {
 
 type cacheKey struct {
 	cbW, cbH, fixedW, fixedH                                 float64
-	cbHDef, hasFixedW, hasFixedH, fixedHIndef, shrink, indef bool
+	cbHDef, hasFixedW, hasFixedH, fixedHIndef, fixedHGrid, shrink, indef bool
 	strut                                                    marginStrut
 	dir                                                      Direction
 	pctW, pctE                                               float64
