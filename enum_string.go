@@ -422,6 +422,50 @@ func (v MaskMode) String() string {
 	return "MaskMode(" + strconv.FormatInt(int64(v), 10) + ")"
 }
 
+var mediaErrorCodeNames = [...]string{"media-err-aborted", "media-err-network", "media-err-decode", "media-err-src-not-supported"}
+
+// String returns the keyword the value stands for, as CSS or the DOM spells it,
+// or MediaErrorCode(n) for a value outside the enumeration.
+func (v MediaErrorCode) String() string {
+	if int64(v) >= 1 && int64(v) < 5 {
+		return mediaErrorCodeNames[int64(v)-1]
+	}
+	return "MediaErrorCode(" + strconv.FormatInt(int64(v), 10) + ")"
+}
+
+var mediaFeaturesNames = [...]string{"media-playback-rate", "media-picture-in-picture"}
+
+// String returns the keyword the value stands for, as CSS or the DOM spells it,
+// or MediaFeatures(n) for a value outside the enumeration.
+func (v MediaFeatures) String() string {
+	if int64(v) >= 1 && int64(v) < 3 {
+		return mediaFeaturesNames[int64(v)-1]
+	}
+	return "MediaFeatures(" + strconv.FormatInt(int64(v), 10) + ")"
+}
+
+var mediaNetworkStateNames = [...]string{"network-empty", "network-idle", "network-loading", "network-no-source"}
+
+// String returns the keyword the value stands for, as CSS or the DOM spells it,
+// or MediaNetworkState(n) for a value outside the enumeration.
+func (v MediaNetworkState) String() string {
+	if int64(v) >= 0 && int64(v) < int64(len(mediaNetworkStateNames)) {
+		return mediaNetworkStateNames[v]
+	}
+	return "MediaNetworkState(" + strconv.FormatInt(int64(v), 10) + ")"
+}
+
+var mediaReadyStateNames = [...]string{"have-nothing", "have-metadata", "have-current-data", "have-future-data", "have-enough-data"}
+
+// String returns the keyword the value stands for, as CSS or the DOM spells it,
+// or MediaReadyState(n) for a value outside the enumeration.
+func (v MediaReadyState) String() string {
+	if int64(v) >= 0 && int64(v) < int64(len(mediaReadyStateNames)) {
+		return mediaReadyStateNames[v]
+	}
+	return "MediaReadyState(" + strconv.FormatInt(int64(v), 10) + ")"
+}
+
 var nodeKindNames = [...]string{"invalid", "element", "text"}
 
 // String returns the keyword the value stands for, as CSS or the DOM spells it,

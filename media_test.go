@@ -445,7 +445,7 @@ func TestMediaControlsPointer(t *testing.T) {
 	row := 6
 	if row-first >= rows {
 		m.ui.scroll = row
-		panel, rows, first, _ = p.menuGeo(m)
+		panel, _, first, _ = p.menuGeo(m)
 	}
 	click(p, panel.X+10, panel.Y+float64(row+1-first)*mediaMenuRowH-10)
 	if m.PlaybackRate() != 1.5 || m.ui.menu != 0 {

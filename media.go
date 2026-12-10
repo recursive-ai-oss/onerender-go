@@ -426,7 +426,8 @@ func (p *Page) mediaOf() *mediaState {
 // nil. Elements already in the page start loading at once; a previous host's
 // players are closed and their elements load again. Without a host, media
 // elements keep the network state NetworkEmpty: the poster or an empty box,
-// disabled controls, nothing fails.
+// disabled controls, nothing fails. A host that is done with a page calls
+// SetMediaHost(nil) to close the players it opened.
 func (p *Page) SetMediaHost(h MediaHost) {
 	ms := p.mediaOf()
 	if ms.host == h {
@@ -1254,15 +1255,6 @@ func (p *Page) mediaPainted() {
 		ms.paintedUI, ms.paintedFrame = ms.uiGen, ms.frameGn
 		for _, m := range ms.list {
 			m.frame.painted = m.frame.gen
-		}
-	}
-}
-
-// closeMedia lets go of every player; the page was closed or discarded.
-func (p *Page) closeMedia() {
-	if ms := p.media; ms != nil {
-		for _, m := range ms.list {
-			m.drop()
 		}
 	}
 }
