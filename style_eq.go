@@ -523,7 +523,7 @@ func eqStyle(a, b *Style) bool {
 	if a.ColumnRuleColor != b.ColumnRuleColor {
 		return false
 	}
-	if !gapStyleEqual(a.gap, b.gap) {
+	if a.gap != b.gap && (a.gap == nil || b.gap == nil || !gapStyleEqual(a.gap, b.gap)) {
 		return false
 	}
 	if a.BreakBefore != b.BreakBefore {
@@ -1366,56 +1366,6 @@ func eqVerticalAlign(a, b *VerticalAlign) bool {
 	return true
 }
 
-// eqanchorStyle reports whether a and b hold the same values.
-func eqanchorStyle(a, b *anchorStyle) bool {
-	if len(a.names) != len(b.names) {
-		return false
-	}
-	for i39 := range a.names {
-		if a.names[i39] != b.names[i39] {
-			return false
-		}
-	}
-	if a.scopeAll != b.scopeAll {
-		return false
-	}
-	if len(a.scope) != len(b.scope) {
-		return false
-	}
-	for i40 := range a.scope {
-		if a.scope[i40] != b.scope[i40] {
-			return false
-		}
-	}
-	if a.pos != b.pos {
-		return false
-	}
-	if a.area != b.area {
-		return false
-	}
-	if len(a.tries) != len(b.tries) {
-		return false
-	}
-	for i41 := range a.tries {
-		if !eqtryOption(&a.tries[i41], &b.tries[i41]) {
-			return false
-		}
-	}
-	if a.order != b.order {
-		return false
-	}
-	if a.vis != b.vis {
-		return false
-	}
-	if a.decl != b.decl {
-		return false
-	}
-	if a.u != b.u {
-		return false
-	}
-	return true
-}
-
 // eqcalcNode reports whether a and b hold the same values.
 func eqcalcNode(a, b *calcNode) bool {
 	if a.op != b.op {
@@ -1448,8 +1398,8 @@ func eqcalcNode(a, b *calcNode) bool {
 	if len(a.list) != len(b.list) {
 		return false
 	}
-	for i42 := range a.list {
-		if a.list[i42] != b.list[i42] && (a.list[i42] == nil || b.list[i42] == nil || !eqcalcNode(a.list[i42], b.list[i42])) {
+	for i39 := range a.list {
+		if a.list[i39] != b.list[i39] && (a.list[i39] == nil || b.list[i39] == nil || !eqcalcNode(a.list[i39], b.list[i39])) {
 			return false
 		}
 	}
@@ -1494,8 +1444,8 @@ func eqmotionSpec(a, b *motionSpec) bool {
 	if len(a.urlSubs) != len(b.urlSubs) {
 		return false
 	}
-	for i43 := range a.urlSubs {
-		if !eqmpSub(&a.urlSubs[i43], &b.urlSubs[i43]) {
+	for i40 := range a.urlSubs {
+		if !eqmpSub(&a.urlSubs[i40], &b.urlSubs[i40]) {
 			return false
 		}
 	}
@@ -1540,34 +1490,12 @@ func eqmpSub(a, b *mpSub) bool {
 	if len(a.pts) != len(b.pts) {
 		return false
 	}
-	for i44 := range a.pts {
-		if a.pts[i44] != b.pts[i44] {
+	for i41 := range a.pts {
+		if a.pts[i41] != b.pts[i41] {
 			return false
 		}
 	}
 	if a.closed != b.closed {
-		return false
-	}
-	return true
-}
-
-// eqtryOption reports whether a and b hold the same values.
-func eqtryOption(a, b *tryOption) bool {
-	if a.name != b.name {
-		return false
-	}
-	if len(a.tactics) != len(b.tactics) {
-		return false
-	}
-	for i45 := range a.tactics {
-		if a.tactics[i45] != b.tactics[i45] {
-			return false
-		}
-	}
-	if a.area != b.area {
-		return false
-	}
-	if a.hasArea != b.hasArea {
 		return false
 	}
 	return true

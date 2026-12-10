@@ -56,6 +56,14 @@ func generateStyleEq(t *testing.T) []byte {
 	return b
 }
 
+// handEq names the types whose comparison is written by hand because they
+// hold generic data the generator cannot spell. Each function accepts two
+// non-nil pointers.
+var handEq = map[reflect.Type]string{
+	reflect.TypeOf(gapStyle{}):    "gapStyleEqual",
+	reflect.TypeOf(anchorStyle{}): "eqanchorStyle",
+}
+
 type eqGen struct {
 	seen map[reflect.Type]bool
 	todo []reflect.Type
@@ -129,10 +137,8 @@ func (g *eqGen) cmp(a, b string, t reflect.Type) {
 		g.out.WriteString("}\n")
 	case reflect.Ptr:
 		e := t.Elem()
-		if e == reflect.TypeOf(gapStyle{}) {
-			// gapStyle holds generic lists the generator cannot name, so it
-			// has a hand-written comparison.
-			fmt.Fprintf(&g.out, "if !gapStyleEqual(%s, %s) { return false }\n", a, b)
+		if fn, ok := handEq[e]; ok {
+			fmt.Fprintf(&g.out, "if %s != %s && (%s == nil || %s == nil || !%s(%s, %s)) { return false }\n", a, b, a, b, fn, a, b)
 		} else if e.Kind() == reflect.Struct {
 			g.queue(e)
 			fmt.Fprintf(&g.out, "if %s != %s && (%s == nil || %s == nil || !eq%s(%s, %s)) { return false }\n", a, b, a, b, e.Name(), a, b)
