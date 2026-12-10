@@ -890,6 +890,8 @@ type DisplayList struct {
 	stamp     uint64
 	paintedBy *Page
 	mark      paintMark
+	// sp is the record of a list painted with scroll patching.
+	sp *scrollInfo
 }
 
 // NewDisplayList returns an empty list.
@@ -901,6 +903,9 @@ func NewDisplayList() *DisplayList {
 func (l *DisplayList) Clear() {
 	l.stamp++
 	l.paintedBy = nil
+	if l.sp != nil {
+		l.sp.p = nil
+	}
 	l.hbias, l.frames = 0, false
 	l.items = l.items[:0]
 	l.stack = l.stack[:0]

@@ -129,6 +129,11 @@ func (p *Page) postActivate(id NodeID, a *activation, ok bool) {
 			p.dispatchTrusted(id, "change", true, false, nil)
 		}
 	}
+	for _, m := range append([]NodeID{id}, a.group...) {
+		if mc := p.control(m); mc != nil {
+			p.noteValueState(m, mc)
+		}
+	}
 	p.restyleInteraction()
 }
 
@@ -392,6 +397,9 @@ func (p *Page) setRangeValue(id NodeID, c *ctl, v string, fire bool) {
 		p.dispatchTrusted(id, "input", true, false, nil)
 	}
 	p.tree.mark(id, dirtyAttrs)
+	if p.noteValueState(id, c) {
+		p.restyleInteraction()
+	}
 }
 
 // ---- select ----------------------------------------------------------------

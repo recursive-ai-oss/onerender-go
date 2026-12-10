@@ -34,6 +34,8 @@ type animEngine struct {
 	// last read at, and tlDirty asks for a read anyway.
 	tlAny     bool
 	tlGen     uint64
+	padCache  scrollPadCache
+	txtBuf    []byte
 	tlLayouts int
 	tlDirty   bool
 	// What the last Paint saw, for PatchAnimations.
@@ -993,6 +995,9 @@ func (e *animEngine) apply(an *animNode, now float64) {
 	if an.base == nil {
 		return
 	}
+	if e.applyNumeric(an, now) {
+		return
+	}
 	vals := e.evalNode(an, now)
 	if e.applyCompositorOnly(an, vals) {
 		return
@@ -1158,11 +1163,14 @@ var currentColorProps = map[string]bool{
 	"-webkit-text-stroke-color": true, "-webkit-text-fill-color": true,
 }
 
-// startingFor is the starting style of the element, or nil for a generated
-// box, which has no starting style of its own.
+// startingFor is the starting style of the element or, for a generated box,
+// of the pseudo-element of its owner n.
 func (e *animEngine) startingFor(an *animNode, id NodeID, n onehtml.Node) *onehtml.ComputedStyle {
 	if an.pseudo != "" {
-		return nil
+		if e.p.styles == nil {
+			return nil
+		}
+		return e.p.styles.StartingPseudoStyle(n, an.pseudo)
 	}
 	return e.p.startingStyleOf(n)
 }

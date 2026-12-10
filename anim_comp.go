@@ -475,6 +475,19 @@ func (e *animEngine) recordPaint(f *Fragment, x, y float64, plain, hasT, hasG, g
 	*r = compRec{valid: true, plain: plain, f: f, x: x, y: y, hasT: hasT, hasG: hasG, gOther: gOther}
 }
 
+// animatesOpacity reports whether the element's opacity has an effect on the
+// compositor path.
+func (e *animEngine) animatesOpacity(id NodeID) bool {
+	an := e.nodes[id]
+	if an == nil {
+		return false
+	}
+	if an.comp == nil {
+		e.compile(an)
+	}
+	return an.comp.ok && len(an.comp.props[cpOpacity].tracks) > 0
+}
+
 // beginPaint clears the records before a paint.
 func (e *animEngine) beginPaint() {
 	for _, an := range e.list {
@@ -501,14 +514,32 @@ func (e *animEngine) endPaint() {
 // and the opacity of its group in place, adding the changed area to d (which
 // may be nil). It allocates nothing in a steady state.
 //
+// A list painted with [PaintOptions.ScrollPatch] also follows scrolling:
+// the matrices of the scroll scopes are replaced in the same call.
+//
 // It reports whether the list needs a full [Page.Paint] instead: the page was
-// edited, laid out again or scrolled since l was painted, or an element
+// edited, laid out again or (for a list not painted with ScrollPatch)
+// scrolled since l was painted, or an element
 // animates something other than transform and opacity, or its animation has
 // started or ended in a way that adds or removes a scope. A host loop calls
 // SetTime or Advance, then PatchAnimations, and paints again when it answers
 // true. l must be the list the last Paint of this page produced, unchanged
 // but for earlier patches.
 func (p *Page) PatchAnimations(l *DisplayList, d *DamageRegion) (needPaint bool) {
+	scrolls := l.sp != nil && l.sp.p == p
+	if scrolls && p.anim != nil && p.anim.tlAny && p.anim.tlGen != p.scrollGen {
+		// Scroll-driven animations read the new offsets. Like the clock's,
+		// they leave the typed styles to the next layout.
+		if p.laidOut && !p.tree.dirty && p.rootBox != nil && !p.rootBox.dirty {
+			p.anim.refreshTimelines()
+			p.anim.flush()
+		} else {
+			p.Layout()
+		}
+	}
+	if scrolls && !p.patchScroll(l, d) {
+		return true
+	}
 	e := p.anim
 	if e == nil {
 		return false
@@ -521,7 +552,7 @@ func (p *Page) PatchAnimations(l *DisplayList, d *DamageRegion) (needPaint bool)
 		// A transition's list is composed from the page's own paint.
 		return true
 	}
-	if !e.painted || e.paintLayouts != p.layouts || e.paintScroll != p.scrollGen || p.tree.dirty || !p.laidOut {
+	if !e.painted || e.paintLayouts != p.layouts || (!scrolls && e.paintScroll != p.scrollGen) || p.tree.dirty || !p.laidOut {
 		return true
 	}
 	now := p.Time()

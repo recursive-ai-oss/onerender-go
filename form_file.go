@@ -1,6 +1,7 @@
 package onerender
 
 import (
+	"recursiveai.org/go/onehtml"
 	"strconv"
 	"time"
 )
@@ -191,7 +192,7 @@ func (p *Page) syncFileFace(id NodeID, c *ctl) {
 	if st == nil {
 		return
 	}
-	bs := fileButtonStyle(st, p.Disabled(id))
+	bs := p.fileButtonFor(id, st)
 	btn := fileButtonText
 	if p.tree.attrBool(id, "multiple") {
 		btn = fileButtonText + "s"
@@ -213,4 +214,55 @@ func (p *Page) syncFileFace(id NodeID, c *ctl) {
 	// Chrome gives a file input a width that does not depend on its label.
 	c.autoW = 18.92 * st.FontSize
 	c.autoH = 0
+}
+
+// fileButtonFor is the style of a file input's button: the user-agent look,
+// with what an author rule for ::file-selector-button declares laid over it
+// (the pieces of the look the rule leaves alone stay).
+func (p *Page) fileButtonFor(id NodeID, parent *Style) *Style {
+	dis := p.Disabled(id)
+	bs := fileButtonStyle(parent, dis)
+	n := p.DOMNode(id)
+	if !n.Valid() || p.styles == nil {
+		return bs
+	}
+	cs := p.styles.PseudoStyle(n, "file-selector-button")
+	if cs == nil || !hasAuthorDecl(cs) {
+		return bs
+	}
+	decl := map[string]bool{}
+	for _, d := range cs.DeclaredProperties() {
+		if src, ok := cs.Source(d); ok && src.Origin == onehtml.OriginAuthor {
+			decl[d] = true
+		}
+	}
+	res := ComputedFrom(cs, p.opts.DevicePixelRatio)
+	res.Display = DisplayInlineBlock
+	if !decl["background-color"] {
+		res.BackgroundColor = bs.BackgroundColor
+	}
+	if !decl["color"] && dis {
+		res.Color = bs.Color
+	}
+	for i, side := range [...]string{"top", "right", "bottom", "left"} {
+		if !decl["border-"+side+"-width"] {
+			res.BorderWidth[i] = bs.BorderWidth[i]
+		}
+		if !decl["border-"+side+"-style"] {
+			res.BorderStyle[i] = bs.BorderStyle[i]
+		}
+		if !decl["border-"+side+"-color"] {
+			res.BorderColor[i] = bs.BorderColor[i]
+		}
+		if !decl["padding-"+side] {
+			res.Padding[i] = bs.Padding[i]
+		}
+	}
+	if !decl["margin-right"] {
+		res.Margin[EdgeRight] = bs.Margin[EdgeRight]
+	}
+	if !decl["border-top-left-radius"] && !decl["border-top-right-radius"] && !decl["border-bottom-right-radius"] && !decl["border-bottom-left-radius"] {
+		res.BorderRadius = bs.BorderRadius
+	}
+	return res
 }

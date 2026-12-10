@@ -537,7 +537,7 @@ func (e *animEngine) ranges(an *animNode, x *effect, src tlSource) (tlRanges, bo
 		in := src.inset[i]
 		if in.auto {
 			// auto reads the scroller's scroll-padding on that side.
-			pt, pr, pb, pl := p.scrollEdges(src.scroller, "scroll-padding", ax.port)
+			pt, pr, pb, pl := e.scrollPadding(src.scroller, ax.port)
 			st, en := pt, pb
 			if ax.horiz {
 				st, en = pl, pr
@@ -726,4 +726,25 @@ func (p *Page) animScrollEvents() {
 	if p.anim != nil && len(p.anim.events) > 0 && !p.inLayout {
 		p.anim.flush()
 	}
+}
+
+// scrollPadding is the scroll-padding of a scroller, read from its computed
+// style once per layout: every view timeline of a scroller asks for it each
+// frame.
+func (e *animEngine) scrollPadding(id NodeID, port float64) (t, r, b, l float64) {
+	c := &e.padCache
+	if c.ok && c.node == id && c.port == port && c.layouts == e.p.layouts {
+		return c.v[0], c.v[1], c.v[2], c.v[3]
+	}
+	t, r, b, l = e.p.scrollEdges(id, "scroll-padding", port)
+	*c = scrollPadCache{ok: true, node: id, port: port, layouts: e.p.layouts, v: [4]float64{t, r, b, l}}
+	return t, r, b, l
+}
+
+type scrollPadCache struct {
+	ok      bool
+	node    NodeID
+	port    float64
+	layouts int
+	v       [4]float64
 }

@@ -23,6 +23,16 @@ type PaintOptions struct {
 	// Tags makes the list carry semantic tag scopes (roles from the HTML
 	// element names). They never change what is drawn.
 	Tags bool
+	// ScrollPatch paints the content of every scroll container, and of the
+	// viewport, inside a transform scope that holds its scroll offset, so
+	// that [Page.PatchAnimations] can follow a scroll by replacing those
+	// matrices instead of painting again. Offsets then apply in whole device
+	// pixels, as a compositor scrolls. A container whose content cannot move
+	// as one piece (it shows a scrollbar, holds a sticky box or a fixed or
+	// local background, or an abspos box outside it) still makes
+	// PatchAnimations ask for a new paint when it scrolls. The option has no
+	// effect on paged output.
+	ScrollPatch bool
 }
 
 // Item id parts: what an owner paints.
@@ -42,6 +52,7 @@ const (
 	partEmphasis   = 254
 	partImage      = 260
 	partScroll     = 270
+	partScrollOff  = 271
 	partClip       = 280
 	partEffect     = 290
 	partTag        = 300
@@ -59,6 +70,9 @@ type scopeKind uint8
 const (
 	scopeClip scopeKind = iota
 	scopeTag
+	// scopeScroll is the transform that carries a scroll container's content
+	// by the negative of its scroll offsets; r.X and r.Y hold them.
+	scopeScroll
 )
 
 // scopeNode is one clip or tag scope of the chain an op is painted inside;
@@ -86,6 +100,9 @@ type scopeNode struct {
 	// attribute of a th.
 	elem  string
 	scope string
+	// scroll
+	frag  *Fragment
+	baked bool
 }
 
 type opKind uint8
@@ -141,7 +158,9 @@ type painter struct {
 	l              *DisplayList
 	dpr            float64
 	tags           bool
-	seen           []bool
+	// sp is set while a list is painted with [PaintOptions.ScrollPatch].
+	sp   *scrollInfo
+	seen []bool
 	// inlineClipRef holds the clip-path reference box of the first fragment
 	// of each inline box that has been cut so far, see pushClipShape.
 	inlineClipRef map[NodeID]Rect
@@ -289,6 +308,9 @@ func (p *Page) PaintContext(ctx context.Context, l *DisplayList, opts PaintOptio
 	if q.dpr <= 0 {
 		q.dpr = 1
 	}
+	if opts.ScrollPatch && p.paged == nil {
+		q.sp = l.beginScrollPatch(p)
+	}
 	if p.root == nil || p.root.Box == nil {
 		return nil
 	}
@@ -343,6 +365,7 @@ type paintMark struct {
 	vw, vh  float64
 	ctl     uint64 // the signature of control and interaction state
 	images  int
+	scrollP bool
 }
 
 // paintMarkFor returns the mark of the page as a paint into l would see it;
@@ -356,7 +379,7 @@ func (p *Page) paintMarkFor(l *DisplayList, opts PaintOptions) (paintMark, bool)
 	if p.fonts != nil && p.fonts.host != nil {
 		gen = p.fonts.host.gen
 	}
-	return paintMark{p.layouts, p.scrollGen, gen, l.stamp, opts.Tags, p.opts.DevicePixelRatio, p.opts.Width, p.opts.Height, p.controlSig(), len(p.imgs.list)}, true
+	return paintMark{p.layouts, p.scrollGen, gen, l.stamp, opts.Tags, p.opts.DevicePixelRatio, p.opts.Width, p.opts.Height, p.controlSig(), len(p.imgs.list), opts.ScrollPatch}, true
 }
 
 // uid makes an item id for an owner and part, bumping the sub-index when the
@@ -450,6 +473,11 @@ func (q *painter) pushScope(s *scopeNode) {
 			} else {
 				ok = l.PushClipRoundedRect(id, s.r, s.rad) == nil
 			}
+		case scopeScroll:
+			id := q.uid(s.node, partScrollOff, 0)
+			if ok = l.PushTransform(id, Matrix{1, 0, 0, 1, s.r.X, s.r.Y}) == nil; ok && q.sp != nil {
+				q.sp.recs = append(q.sp.recs, scrollRec{id: id, f: s.frag, x: s.r.X, y: s.r.Y, baked: s.baked})
+			}
 		case scopeTag:
 			if q.tags {
 				ok = l.BeginTag(q.uid(s.node, partTag, 0), TagData{Role: s.role, Element: s.elem, Alt: s.alt, Link: s.link, Lang: s.lang, Scope: s.scope, ColSpan: s.cs[0], RowSpan: s.cs[1]}) == nil
@@ -458,9 +486,12 @@ func (q *painter) pushScope(s *scopeNode) {
 	} else {
 		// Deeper scopes are not opened; what they would hold is painted
 		// unclipped, and the cut is noted (the list holds ListMaxScopeDepth).
-		if s.kind == scopeClip || q.tags {
+		if s.kind == scopeClip || s.kind == scopeScroll || q.tags {
 			q.p.limitHit("paint nesting")
 		}
+	}
+	if !ok && s.kind == scopeScroll && q.sp != nil {
+		q.sp.all = true
 	}
 	q.open = append(q.open, openScope{s, ok})
 }
@@ -476,6 +507,8 @@ func (q *painter) popOpen() {
 		q.l.PopClip()
 	case scopeTag:
 		q.l.EndTag()
+	case scopeScroll:
+		q.l.PopTransform()
 	}
 }
 
@@ -483,6 +516,13 @@ func (q *painter) popOpen() {
 
 func (q *painter) paintCanvas() {
 	w, h := q.canvasExtent()
+	if q.sp != nil {
+		// A canvas with a plain colour covers the same pixels wherever the
+		// viewport has scrolled to; paintCanvasIn moves it with the scroll when
+		// it has images.
+		q.paintCanvasIn(Rect{0, 0, w, h})
+		return
+	}
 	q.paintCanvasIn(Rect{-q.sx, -q.sy, w, h})
 }
 
@@ -533,6 +573,9 @@ func (q *painter) paintCanvasIn(area Rect) {
 		// Canvas is #121212 in the browser's dark scheme).
 		cw, ch := q.canvasExtent()
 		area := Rect{-q.sx, -q.sy, cw, ch}
+		if q.sp != nil {
+			area.X, area.Y = 0, 0
+		}
 		q.l.SetNode(rn)
 		q.l.FillRect(q.uid(rn, partBackground, 900), area, SolidPaint(Color{R: 18.0 / 255, G: 18.0 / 255, B: 18.0 / 255, A: 1}))
 	}
@@ -545,6 +588,11 @@ func (q *painter) paintCanvasIn(area Rect) {
 	}
 	q.canvasFrom = src
 	q.l.SetNode(src)
+	if q.sp != nil && len(cst.Paint.Layers) > 0 {
+		// Images are placed against the scrolled root.
+		area.X, area.Y = area.X-q.sx, area.Y-q.sy
+		q.sp.all = true
+	}
 	if p.paged == nil && root.scr != nil {
 		// The viewport's scrollbar gutters stay clear of the canvas
 		// background (observed in browsers); a bar that shows is drawn over
@@ -695,9 +743,12 @@ func (q *painter) paintCtx(f *Fragment, ox, oy float64, sc *scopeNode, pl *plane
 	// opacity and filter, make the element a backdrop root, so what it contains
 	// does not see the page behind it.
 	formsRoot := !isRoot && (st.BackdropRoot || ps.Clip != nil && clipPathStacks(st.ClipPath) || len(ps.Masks) > 0 || len(ps.Backdrop) > 0)
-	needGroup := st.Opacity < 1 || gOther || formsRoot || (!isRoot && q.blendsInside(f.Node))
+	// A list that follows scrolls keeps the group of an element that animates
+	// opacity whatever its value, so the value can pass through 1 in a patch.
+	keepG := q.sp != nil && !isRoot && q.p.anim != nil && q.p.anim.animatesOpacity(f.Node)
+	needGroup := st.Opacity < 1 || gOther || keepG || formsRoot || (!isRoot && q.blendsInside(f.Node))
 	if q.p.anim != nil {
-		q.p.anim.recordPaint(f, x, y, cPlain, cHasT, needGroup, gOther)
+		q.p.anim.recordPaint(f, x, y, cPlain, cHasT, needGroup, gOther || keepG)
 	}
 	if needGroup {
 		op := math.Min(math.Max(st.Opacity, 0), 1)
@@ -1341,6 +1392,12 @@ func (q *painter) buildContext(f *Fragment, ox, oy float64, sc *scopeNode, dst *
 	stack := pl.getFrames()
 	pushKids := func(p *Fragment, px, py float64, cl *scopeNode) {
 		sx, sy := q.p.scrollShift(p)
+		scl := cl
+		if q.sp != nil {
+			if scl = q.scrollScope(p, cl); scl != cl {
+				sx, sy = 0, 0
+			}
+		}
 		// A drop-down shows only its label: its options paint in the popup.
 		menu := p.Kind == FragBox && p.Node != NoNode && q.p.tree.nodes[p.Node].tag == "select" && q.p.isMenuSelect(p.Node)
 		for i := len(p.Children) - 1; i >= 0; i-- {
@@ -1351,15 +1408,22 @@ func (q *painter) buildContext(f *Fragment, ox, oy float64, sc *scopeNode, dst *
 				}
 			}
 			dx, dy := sx, sy
+			kcl := scl
 			if p.parent == nil && ch.Kind == FragBox && ch.Box != nil && ch.Box.Style.Position == PositionFixed {
+				// A fixed box stays put in the viewport: it is outside the
+				// scroll scope.
 				dx, dy = 0, 0
+				kcl = cl
 			}
 			if ch.Kind == FragBox && ch.Box != nil && ch.Box.Style.Position == PositionSticky {
 				ssx, ssy := q.p.stickyShift(ch)
 				dx += ssx
 				dy += ssy
+				if q.sp != nil {
+					q.sp.all = true
+				}
 			}
-			stack = append(stack, paintStackFrame{f: ch, x: px + dx, y: py + dy, sc: cl})
+			stack = append(stack, paintStackFrame{f: ch, x: px + dx, y: py + dy, sc: kcl})
 		}
 	}
 	// the context root's scrollbars and outline come after its content
@@ -1421,6 +1485,11 @@ func (q *painter) buildContext(f *Fragment, ox, oy float64, sc *scopeNode, dst *
 			if w := q.deeperContext(cb); w != NoNode {
 				if q.deferred == nil {
 					q.deferred = map[NodeID][]deferredEnt{}
+				}
+				if q.sp != nil && hasScrollScope(fr.sc) {
+					// Filed under another context, the box would not move with
+					// the scroll scope it was reached through.
+					q.sp.all = true
 				}
 				q.deferred[w] = append(q.deferred[w], deferredEnt{c, fr.x, fr.y})
 				continue
@@ -1605,6 +1674,9 @@ func (q *painter) fixedClipScopes(c *Fragment, sc *scopeNode) *scopeNode {
 			if !fr.text && fr.f != nil && fr.f.Box == a {
 				if cs := q.cssClipScope(sc, fr.f, fr.r.X-q.sx, fr.r.Y-q.sy); cs != nil {
 					sc = cs
+					if q.sp != nil {
+						q.sp.all = true
+					}
 				}
 				break
 			}

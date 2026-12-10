@@ -177,6 +177,16 @@ func (p *Page) styleInteraction(ctx *onehtml.StyleContext) {
 		if !n.Valid() {
 			continue
 		}
+		if v := c.vs; v.set {
+			if c.kind == ckText || c.kind == ckTextarea {
+				fs = fs.WithPlaceholderShown(n, v.empty)
+			}
+			fs = fs.WithValid(n, v.valid)
+			if v.ranged {
+				fs = fs.WithInRange(n, v.inRange)
+			}
+			fs = fs.WithUserValid(n, v.valid).WithUserInvalid(n, !v.valid)
+		}
 		switch c.kind {
 		case ckCheckbox, ckRadio:
 			if c.checkedDirty {
@@ -401,6 +411,11 @@ func (p *Page) tabOrder(frames bool) []NodeID {
 		}
 		if t.nodes[n].kind == NodeElement && !t.nodes[n].synth && (p.Focusable(n) || frames && p.isFrameStop(n)) {
 			ti := tabIndexOf(t, n)
+			if c := p.control(n); c != nil && c.dt != nil && t.attrBool(n, "readonly") {
+				// The fields of a read-only date or time input take no focus, so
+				// sequential navigation passes the control by.
+				ti = -1
+			}
 			if ti >= 0 {
 				if ti > 0 {
 					pos = append(pos, n)

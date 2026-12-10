@@ -804,9 +804,15 @@ func (q *painter) paintLayer(node NodeID, st *Style, g *boxGeom, ly *BgLayer, id
 		// CSS Masking 1 section 7.4: no-clip paints the layer without cutting it
 		// to a box, so tiles reach out as far as the canvas does.
 		w, h := q.canvasExtent()
+		if q.sp != nil {
+			q.sp.all = true
+		}
 		clipR, clipRad = Rect{-q.sx, -q.sy, w, h}, Radii{}
 	} else if lyClip == AreaBorder {
 		clipR, clipRad = q.bleedAvoid(st, g, clipR, clipRad)
+	}
+	if q.sp != nil && (ly.AttachFixed || ly.AttachLocal) && !canvas {
+		q.sp.all = true
 	}
 	if ly.AttachFixed && (q.xform == 0 || canvas) {
 		orgR = Rect{0, 0, q.vpW, q.vpH}

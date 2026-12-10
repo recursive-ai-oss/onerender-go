@@ -74,6 +74,10 @@ type ctl struct {
 	files []File
 	parts []NodeID
 
+	// vs is the value-dependent state the cascade reads once the user has
+	// changed the control (see noteValueState).
+	vs valueState
+
 	kidText NodeID // the synthetic text node
 	kidPH   NodeID // the synthetic placeholder element
 	kidPHT  NodeID // its text node

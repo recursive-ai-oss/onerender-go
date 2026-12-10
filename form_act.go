@@ -78,6 +78,9 @@ func (p *Page) replaceRange(id NodeID, c *ctl, a, b int, text, inputType, kind s
 func (p *Page) touchControl(id NodeID, c *ctl) {
 	p.in().caretT = p.in().now
 	p.refreshControl(id, c)
+	if p.noteValueState(id, c) {
+		p.restyleInteraction()
+	}
 	p.tree.mark(id, dirtyAttrs)
 	p.Layout()
 	p.keepCaretVisible(id, c)
