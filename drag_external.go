@@ -84,9 +84,6 @@ func (p *Page) DropExternalDrag(in PointerInput) (effect string, dropped bool) {
 	p.dragUpdate(in)
 	st.xd = nil
 	if xd.outside || xd.target == NoNode || xd.op == "none" || !p.tree.valid(xd.target) {
-		if xd.target != NoNode && p.tree.valid(xd.target) {
-			p.fireDrag("dragleave", xd.target, xd, in, xd.data.view(dtProtected))
-		}
 		return "none", false
 	}
 	dt := xd.data.view(dtReadOnly)
@@ -105,27 +102,11 @@ func (p *Page) DropExternalDrag(in PointerInput) (effect string, dropped bool) {
 	return dt.DropEffect, true
 }
 
-// CancelDrag ends a drag in progress without a drop: the current target gets
-// dragleave. It does nothing when no drag is in progress.
-func (p *Page) CancelDrag() {
-	st := p.in()
-	xd := st.xd
-	if xd == nil {
-		return
-	}
-	st.xd = nil
-	if xd.target != NoNode && p.tree.valid(xd.target) && !xd.outside {
-		p.fireDrag("dragleave", xd.target, xd, PointerInput{X: xd.x, Y: xd.y, Modifiers: xd.mods}, xd.data.view(dtProtected))
-	}
-}
-
-// dragBody is the element a drag target falls back to: the body, or the root.
-func (p *Page) dragBody() NodeID {
-	if b := p.rootBodyChild(); b != NoNode {
-		return b
-	}
-	return p.tree.root
-}
+// CancelDrag ends a drag in progress without a drop and without further
+// events (a host that wants a dragleave moves the pointer out of the page
+// first with a [PointerLeave] action). It does nothing when no drag is in
+// progress.
+func (p *Page) CancelDrag() { p.in().xd = nil }
 
 // dragDefaultEffect is the effect a drag starts with: the first of copy,
 // move and link the source allows, changed by the modifier keys when they
@@ -162,7 +143,7 @@ func (p *Page) fireDrag(typ string, target NodeID, xd *extDrag, in PointerInput,
 		e.Modifiers = in.Modifiers
 		e.DataTransfer = dt
 		e.RelatedTarget = NoNode
-		e.Buttons = 1
+		e.ScreenX, e.ScreenY = in.X, in.Y
 	})
 }
 
@@ -227,22 +208,19 @@ func (p *Page) dragUpdate(in PointerInput) string {
 	if entering {
 		prev := xd.target
 		xd.entered = under
-		target, op := NoNode, "none"
+		// The element under the pointer is the target whatever its dragenter
+		// did (Chrome fires dragover at it either way); canceling dragenter or
+		// a control that takes the data sets the operation until dragover
+		// decides.
+		target, op := under, "none"
 		dt := prot()
 		if !p.fireDrag("dragenter", under, xd, in, dt) {
-			target, op = under, dt.DropEffect
+			op = dt.DropEffect
 			if !xd.data.allows(op) {
 				op = "none"
 			}
 		} else if p.dragAccepts(under, xd.data) {
-			target, op = under, dragDefaultEffect(xd.data, in.Modifiers)
-		} else if body := p.dragBody(); body != under {
-			// Nothing took the drag: the body is the target, and it
-			// accepts only by canceling its own dragenter.
-			dt = prot()
-			if !p.fireDrag("dragenter", body, xd, in, dt) {
-				target, op = body, dt.DropEffect
-			}
+			op = dragDefaultEffect(xd.data, in.Modifiers)
 		}
 		if prev != NoNode && prev != target && p.tree.valid(prev) {
 			p.fireDrag("dragleave", prev, xd, in, prot())

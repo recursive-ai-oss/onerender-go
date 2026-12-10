@@ -165,3 +165,28 @@ func TestEffectAllowedRestrictsOperation(t *testing.T) {
 		t.Fatalf("copy over a move-only drag gave %q", op)
 	}
 }
+
+// Dragover goes to the element under the pointer whether or not it took the
+// drag; a drag that is canceled or dropped on a refusing element fires nothing
+// more, as Chrome's drag controller behaves.
+func TestExternalDragTargetsEveryElement(t *testing.T) {
+	p := newTestPage(t, dragHTML, 400, 300)
+	log := dragLog(t, p, "zone")
+	dt := NewDataTransfer()
+	dt.SetData("text/plain", "x")
+	p.BeginExternalDrag(dt, PointerInput{X: 10, Y: 10})
+	p.MoveExternalDrag(PointerInput{X: 12, Y: 10})
+	if eff, ok := p.DropExternalDrag(PointerInput{X: 12, Y: 10}); ok || eff != "none" {
+		t.Fatalf("drop %q %v", eff, ok)
+	}
+	want := "dragenter@zone dragover@zone dragover@zone"
+	if got := strings.Join(*log, " "); got != want {
+		t.Fatalf("events\n got %s\nwant %s", got, want)
+	}
+	*log = (*log)[:0]
+	p.BeginExternalDrag(dt, PointerInput{X: 10, Y: 10})
+	p.CancelDrag()
+	if got := strings.Join(*log, " "); got != "dragenter@zone" {
+		t.Fatalf("after cancel: %s", got)
+	}
+}
