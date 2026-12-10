@@ -307,24 +307,25 @@ func (p *Page) copyCut(id NodeID, c *ctl, cut bool) bool {
 		typ = "cut"
 	}
 	a, b := c.selRange()
-	if !p.dispatchTrusted(id, typ, true, true, nil) || c.typ == "password" || a == b {
-		return false
-	}
 	s := c.value[byteOffset(c.value, a):byteOffset(c.value, b)]
-	p.in().clip.WriteText(s)
-	if cut && p.editable(c, id) {
+	written, def := p.clipboardOut(id, typ, s, c.typ != "password")
+	if cut && written && p.editable(c, id) && def {
 		p.deleteSel(id, c, "deleteByCut")
 	}
-	return true
+	return written
 }
 
 // pasteInto is the paste command on an editable text control.
 func (p *Page) pasteInto(id NodeID, c *ctl) bool {
-	if !p.editable(c, id) || !p.dispatchTrusted(id, "paste", true, true, nil) {
+	if !p.editable(c, id) {
+		return false
+	}
+	text, def := p.clipboardIn(id)
+	if !def {
 		return false
 	}
 	a, b := c.selRange()
-	return p.replaceRange(id, c, a, b, p.in().clip.ReadText(), "insertFromPaste", "")
+	return p.replaceRange(id, c, a, b, text, "insertFromPaste", "")
 }
 
 func (p *Page) undoRedo(id NodeID, c *ctl, redo bool) {

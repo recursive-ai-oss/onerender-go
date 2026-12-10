@@ -9,10 +9,10 @@ func (p *Page) hostCut(host NodeID) bool {
 		return false
 	}
 	s := p.SelectedText()
-	if !p.dispatchTrusted(p.selTarget(host, ra), "cut", true, true, nil) {
-		return false
+	written, def := p.clipboardOut(p.selTarget(host, ra), "cut", s, true)
+	if !written || !def {
+		return written
 	}
-	p.in().clip.WriteText(s)
 	return p.runEdit(host, editOp{inputType: "deleteByCut", dataNull: true, ra: ra, rb: rb, run: func(c *ec, a, b dpt) (dpt, dpt) {
 		pt := c.deleteRange(a, b)
 		return pt, pt
@@ -22,10 +22,11 @@ func (p *Page) hostCut(host NodeID) bool {
 // hostPaste replaces the selection of a host with the clipboard's text.
 func (p *Page) hostPaste(host NodeID) bool {
 	ra, _ := p.hostRange(host)
-	if !p.dispatchTrusted(p.selTarget(host, ra), "paste", true, true, nil) {
+	text, def := p.clipboardIn(p.selTarget(host, ra))
+	if !def {
 		return false
 	}
-	return p.hostInsert(host, p.in().clip.ReadText(), "insertFromPaste", "")
+	return p.hostInsert(host, text, "insertFromPaste", "")
 }
 
 // hostComposition describes the composition open in a host.

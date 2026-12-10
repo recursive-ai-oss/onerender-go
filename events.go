@@ -102,6 +102,14 @@ type Event struct {
 	// DataNull is true when the InputEvent data is null: deletions and
 	// line breaks carry none.
 	DataNull bool
+	// ClipboardData is the data store of a copy, cut or paste event: empty and
+	// writable for copy and cut, the clipboard's contents and read-only for
+	// paste. A copy or cut listener that sets data and cancels the event
+	// replaces what the default action would copy.
+	ClipboardData *DataTransfer
+	// DataTransfer is the data store of a drag event. Files and data are
+	// readable only on drop; Types shows the formats throughout.
+	DataTransfer *DataTransfer
 	// Submitter is the submit button of a submit event.
 	Submitter NodeID
 	// Transition and animation events: the elapsed time in seconds, the

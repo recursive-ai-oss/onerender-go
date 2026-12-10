@@ -797,6 +797,9 @@ func (p *Page) carryForms(old *formsState, oldDOM []int32) {
 	if in := old.in; in != nil {
 		in.focus, in.hover, in.active = remap(in.focus), remap(in.hover), remap(in.active)
 		in.downTarget, in.drag, in.dragRange, in.open = remap(in.downTarget), remap(in.drag), remap(in.dragRange), remap(in.open)
+		if in.xd != nil {
+			in.xd.target, in.xd.entered = remap(in.xd.target), remap(in.xd.entered)
+		}
 		fv := map[NodeID]string{}
 		for id, v := range in.focusValue {
 			if nid := remap(id); nid != NoNode {

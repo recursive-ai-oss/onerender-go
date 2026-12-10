@@ -52,10 +52,11 @@ type interaction struct {
 	touchDown      bool     // a touch pointer is down
 	touchTarget    NodeID
 	touchX, touchY float64
-	pageBlurred    bool   // focus left the page by Tab
-	suppressMouse  bool   // a canceled pointerdown keeps mouse events away until release
-	drag           NodeID // the text control a selection drag is in
-	dragRange      NodeID // the range being dragged
+	pageBlurred    bool     // focus left the page by Tab
+	suppressMouse  bool     // a canceled pointerdown keeps mouse events away until release
+	drag           NodeID   // the text control a selection drag is in
+	dragRange      NodeID   // the range being dragged
+	xd             *extDrag // a drag that began outside the page
 	// drop-down
 	open    NodeID
 	hi      int
@@ -105,6 +106,7 @@ func (p *Page) SetTime(ms float64) {
 		in.now = ms
 	}
 	p.animAdvance()
+	p.dragRepeat()
 	p.advanceFrames(in.now)
 }
 
@@ -126,6 +128,7 @@ func (p *Page) advance(ms float64) {
 		p.in().now += ms
 	}
 	p.animAdvance()
+	p.dragRepeat()
 	p.advanceFrames(p.in().now)
 }
 
@@ -247,7 +250,7 @@ func (p *Page) dispatchTrusted(target NodeID, typ string, bubbles, cancelable bo
 		fill(ev)
 	}
 	switch ev.iface {
-	case "PointerEvent", "MouseEvent", "WheelEvent":
+	case "PointerEvent", "MouseEvent", "WheelEvent", "DragEvent":
 		// A host has no window position: screen coordinates sit a constant
 		// offset from the client ones.
 		ev.ScreenX, ev.ScreenY = ev.ClientX+100, ev.ClientY+200
