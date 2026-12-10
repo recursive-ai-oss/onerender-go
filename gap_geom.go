@@ -58,6 +58,9 @@ type gapStrip struct {
 	// separates the items of a column flex container: where a fragmentation
 	// break moved that item shows where the strip went.
 	after *Box
+	// next lists the boxes of the grid items that start on the track below a
+	// row gap: where a fragmentation break moved them shows where the gap went.
+	next []*Box
 	// span marks a gutter whose cells run the whole main extent of the
 	// container, not the extent of a line.
 	span bool
@@ -171,6 +174,13 @@ func (g *gridRun) recordGaps(b *Box) {
 			s1, _ := ends(a, t1)
 			st := gapStrip{idx: gi}
 			st.lo, st.hi = phys(a, e0, s1)
+			if a == gapRow {
+				for _, it := range g.items {
+					if it.pos[gRow] == t1 && len(st.next) < 64 {
+						st.next = append(st.next, it.box)
+					}
+				}
+			}
 			for k, p := range ov {
 				c0, c1 := ends(o, p)
 				cell := gapCell{}

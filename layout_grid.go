@@ -756,6 +756,23 @@ func (g *gridRun) rowContribsAll() {
 	g.applyShims()
 }
 
+// cyclicRowBaseline reports whether an item's block size is a percentage of
+// an intrinsically sized row it spans: the size depends on the track and the
+// track on the item's baseline, a cycle that drops the item from its baseline
+// group.
+func (g *gridRun) cyclicRowBaseline(it *gItem) bool {
+	if g.st.WritingMode.Vertical() || it.sub != nil || !it.st.Height.HasPercent() {
+		return false
+	}
+	tr := g.ax[gRow].tracks
+	for i := it.pos[gRow]; i < it.pos[gRow]+it.span[gRow] && i < len(tr); i++ {
+		if i >= 0 && (tr[i].minIntrinsic() || tr[i].maxIntrinsic()) {
+			return true
+		}
+	}
+	return false
+}
+
 // applyShims implements baseline alignment in the row axis (CSS Grid 2
 // section 6.6): items that share a baseline group get extra margin on the
 // start (first baseline) or end (last baseline) side so their baselines line
@@ -798,6 +815,12 @@ func (g *gridRun) applyShims() {
 				continue
 			}
 			it.cbase = 0
+			if o.cyclicRowBaseline(it) {
+				// An item whose size depends on an intrinsically sized row
+				// does not take part in baseline alignment; its fallback
+				// alignment applies (CSS Grid 2 section 6.6).
+				continue
+			}
 			kind := al.Kind
 			if kind != AlignBaseline && kind != AlignLastBaseline && !o.c.isIsland(it.box) && it.sub == nil && o.lanes == nil {
 				// A block container whose own content is aligned by a baseline
