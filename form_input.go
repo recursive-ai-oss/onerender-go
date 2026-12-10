@@ -44,8 +44,12 @@ type interaction struct {
 	downBtn        int
 	clicks         int
 	downTarget     NodeID
-	inPage         bool // the mouse pointer is over the page
-	touchDown      bool // a touch pointer is down
+	inPage         bool     // the mouse pointer is over the page
+	ptrX, ptrY     float64  // where the mouse pointer last was
+	ptrKnown       bool     // the mouse pointer has been in the page
+	hoverStale     bool     // the document changed since the hover target was found
+	hoverChain     []NodeID // the elements the pointer was in, to name the ones an edit removed
+	touchDown      bool     // a touch pointer is down
 	touchTarget    NodeID
 	touchX, touchY float64
 	pageBlurred    bool   // focus left the page by Tab
@@ -352,6 +356,9 @@ func (p *Page) Focusable(id NodeID) bool {
 	if _, has := t.Attr(id, "tabindex"); has {
 		ok = true
 	}
+	if !ok && p.EditingHost(id) == id {
+		ok = true // an editing host takes focus (HTML Standard section 6.6.3)
+	}
 	return ok && p.visibleBox(id)
 }
 
@@ -570,6 +577,14 @@ func (p *Page) Focus(id NodeID, opt FocusOptions) bool {
 			c.dt.cur = 0
 		}
 		p.tree.mark(id, dirtyAttrs)
+	}
+	if h := p.focusedHost(); h != NoNode && !opt.FromPointer {
+		// Focus by keyboard or script puts the caret at the start of a host
+		// whose content holds none.
+		if p.sel == nil || p.EditingHost(p.sel.anchor.Node) != h || p.EditingHost(p.sel.focus.Node) != h {
+			st := p.hostStart(h)
+			p.setDocSelection(st, st, false)
+		}
 	}
 	p.restyleInteraction()
 	return in.focus == id

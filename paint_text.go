@@ -4,6 +4,7 @@ import (
 	"math"
 
 	"recursiveai.org/go/onefont"
+	"recursiveai.org/go/onehtml"
 )
 
 // paintText paints one text fragment: text shadows, underlines and
@@ -40,7 +41,7 @@ func (q *painter) paintTextLine(op *paintOp) {
 		return
 	}
 	l.SetNode(node)
-	q.paintSelection(op, node)
+	selSpans := q.paintSelection(op, node)
 	decos := q.decorationsOf(f.Box)
 	for _, d := range decos {
 		q.paintDecoLines(node, d, op, base, met, false)
@@ -51,6 +52,7 @@ func (q *painter) paintTextLine(op *paintOp) {
 	if hasCut && cut.hide {
 		return
 	}
+	selPass := false
 	emit := func(shadow int, col Color, dx, dy, blur float64) {
 		pen := op.x + dx
 		room := math.Inf(1)
@@ -128,6 +130,9 @@ func (q *painter) paintTextLine(op *paintOp) {
 			part := partText
 			if shadow > 0 {
 				part = partTextShadow
+			}
+			if selPass {
+				part = partSelText
 			}
 			sb, ss := r.Face.synthesis(st)
 			drawFace := q.p.runFace(r.Face, mst)
@@ -323,6 +328,21 @@ func (q *painter) paintTextLine(op *paintOp) {
 		textColor = f.textColor
 	}
 	emit(0, textColor, 0, 0, 0)
+	if len(selSpans) > 0 && !hasCut {
+		// The selected glyphs again in the highlight text colour, clipped to
+		// the highlight.
+		selPass = true
+		for i, sp := range selSpans {
+			if sp.fg == textColor {
+				continue
+			}
+			if l.PushClipRect(q.uid(node, partSelClip, i), sp.r) == nil {
+				emit(0, sp.fg, 0, 0, 0)
+				_ = l.PopClip()
+			}
+		}
+		selPass = false
+	}
 	emphLo, emphHi := 0.0, math.Inf(1)
 	if hasCut {
 		if cut.rtl {
@@ -801,24 +821,104 @@ func lineAbove(f *Fragment) (*Fragment, float64) {
 	return nil, 0
 }
 
+// selSpan is one run of selected glyphs on a line: the highlight rectangle and
+// the colour the glyphs take over it.
+type selSpan struct {
+	r  Rect
+	fg Color
+}
+
 // paintSelection fills the part of a text fragment the document selection
 // covers, under the glyphs (the highlight Chrome draws, observed in browsers:
-// the line's text rectangle, the text keeping its own colour).
-func (q *painter) paintSelection(op *paintOp, node NodeID) {
+// the line box, with the text in the highlight text colour). It returns the
+// spans, so the text can be drawn again over them in that colour.
+func (q *painter) paintSelection(op *paintOp, node NodeID) []selSpan {
 	if !q.svDone {
 		q.svDone = true
 		q.sv = q.p.selView()
 	}
 	if q.sv == nil {
+		return nil
+	}
+	spans := q.sv.spans(q.p, op.f, node)
+	if len(spans) == 0 {
+		return nil
+	}
+	// Chrome fills the whole line box height, not only the text's own.
+	top, h := op.y, op.f.H
+	if ln, off := lineAbove(op.f); ln != nil && ln.H > h {
+		top, h = op.y-off, ln.H
+	}
+	bg, fg := q.p.selectionColors(node)
+	if fg == (Color{}) {
+		fg = op.f.Box.Style.Color
+	}
+	if idx := q.sv.order[node]; idx < q.sv.ei && lastOnLine(op.f) && spans[len(spans)-1][1] >= op.f.W-1e-6 {
+		// The selection goes on past the end of the line: Chrome shows the
+		// line break as the width of a space after the last glyph.
+		spans = append(spans[:len(spans):len(spans)], [2]float64{op.f.W, op.f.W + q.p.measureString(op.f.Box.Style, " ")})
+		if n := len(spans); n > 1 && spans[n-2][1] >= op.f.W-1e-6 {
+			spans[n-2][1] = spans[n-1][1]
+			spans = spans[:n-1]
+		}
+	}
+	out := make([]selSpan, 0, len(spans))
+	for i, sp := range spans {
+		r := q.snapRect(op.x+sp[0], top, sp[1]-sp[0], h)
+		q.l.FillRect(q.uid(node, partSelection, i), r, SolidPaint(bg))
+		out = append(out, selSpan{r, fg})
+	}
+	return out
+}
+
+// lastOnLine reports whether nothing follows a fragment on its line.
+func lastOnLine(f *Fragment) bool {
+	for g := f; g.parent != nil; g = g.parent {
+		if g.parent.Kind == FragLine {
+			return len(g.parent.Children) > 0 && g.parent.Children[len(g.parent.Children)-1] == g
+		}
+		if k := g.parent.Children; len(k) == 0 || k[len(k)-1] != g {
+			return false
+		}
+	}
+	return false
+}
+
+// selectionColors returns the highlight fill and the text colour of selected
+// text under a text node: what a ::selection rule on its element (or one it
+// inherits from) sets, else Chrome's defaults, a blue fill with white text.
+// A rule that sets only the fill keeps the text's own colour (zero fg).
+func (p *Page) selectionColors(node NodeID) (bg, fg Color) {
+	bg, fg = selectionFill, Color{1, 1, 1, 1}
+	if p.styles == nil {
 		return
 	}
-	for i, sp := range q.sv.spans(q.p, op.f, node) {
-		q.l.FillRect(q.uid(node, partSelection, i), Rect{op.x + sp[0], op.y, sp[1] - sp[0], op.f.H}, SolidPaint(selectionFill))
+	el := p.tree.Parent(node)
+	n := p.DOMNode(el)
+	if !n.Valid() || n.Kind() != onehtml.ElementNode {
+		return
 	}
+	cs := p.styles.PseudoStyle(n, "selection")
+	if cs == nil {
+		return
+	}
+	st := ComputedFrom(cs, p.opts.DevicePixelRatio)
+	declared := func(name string) bool {
+		src, ok := cs.Source(name)
+		return ok && src.Kind != 0
+	}
+	if declared("background-color") && st.BackgroundColor.A > 0 {
+		bg = st.BackgroundColor
+		fg = Color{}
+	}
+	if declared("color") {
+		fg = st.Color
+	}
+	return
 }
 
 // selectionFill is the highlight of selected text.
-var selectionFill = rgb8(0x33, 0x90, 0xff)
+var selectionFill = rgb8(0x33, 0x67, 0xd1)
 
 // runSource returns the part of the fragment's text a shaped run stands for,
 // and its byte offset in the text. A fragment that mixes fonts or directions

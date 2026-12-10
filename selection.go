@@ -96,25 +96,127 @@ func (p *Page) selectableItems() ([]selItem, map[NodeID]int) {
 
 // selectionBounds returns the selection's start and end in document order and their
 // item indexes; ok is false when a boundary is no longer a selectable node.
+// A boundary that is not in selectable text (an element point of an editing
+// host, or text the layout shows nothing of there) moves to the nearest text
+// or line break inside the selection; a selection that covers no item has
+// start equal to end and an empty item range.
 func (p *Page) selectionBounds(order map[NodeID]int) (start, end TextPosition, si, ei int, ok bool) {
 	s := p.sel
 	if s == nil {
 		return
 	}
+	t := p.tree
 	a, f := s.anchor, s.focus
-	ia, okA := order[a.Node]
-	ifo, okF := order[f.Node]
-	if !okA || !okF {
-		return
+	for _, pt := range [2]TextPosition{a, f} {
+		if !t.valid(pt.Node) || t.nodes[pt.Node].removed {
+			return
+		}
+		_, in := order[pt.Node]
+		if !in && p.EditingHost(pt.Node) == NoNode {
+			return
+		}
 	}
-	if ia > ifo || ia == ifo && a.Offset > f.Offset {
-		a, f, ia, ifo = f, a, ifo, ia
+	if p.cmpPoints(a, f) > 0 {
+		a, f = f, a
 	}
-	n := utf16Len(p.tree.Text(a.Node))
-	a.Offset = min(max(a.Offset, 0), n)
-	n = utf16Len(p.tree.Text(f.Node))
-	f.Offset = min(max(f.Offset, 0), n)
-	return a, f, ia, ifo, true
+	start, okS := p.snapPoint(a, order, false)
+	end, okE := p.snapPoint(f, order, true)
+	if !okS || !okE {
+		start, end = a, a
+		return start, end, 0, -1, true
+	}
+	si, ei = order[start.Node], order[end.Node]
+	if si > ei || si == ei && start.Offset >= end.Offset {
+		end = start
+		ei = si - 1
+	}
+	return start, end, si, ei, true
+}
+
+// snapPoint maps a selection point to a position in the selectable items: the
+// point itself in selectable text, else the start of the first item after it
+// (end false) or the end of the last item before it (end true). A line break
+// counts as one unit long.
+func (p *Page) snapPoint(pt TextPosition, order map[NodeID]int, end bool) (TextPosition, bool) {
+	t := p.tree
+	if _, in := order[pt.Node]; in && t.nodes[pt.Node].kind == NodeText {
+		pt.Offset = min(max(pt.Offset, 0), utf16Len(t.Text(pt.Node)))
+		return pt, true
+	}
+	par, idx := pt.Node, pt.Offset
+	if t.nodes[pt.Node].kind == NodeText || t.nodes[pt.Node].tag == "br" {
+		par, idx = t.nodes[pt.Node].parent, p.indexInParent(pt.Node)
+		if end || pt.Offset > 0 {
+			idx++
+		}
+	}
+	if par == NoNode {
+		return pt, false
+	}
+	idx = min(max(idx, 0), p.childCount(par))
+	if !end {
+		n := p.childAt(par, idx)
+		if n == NoNode {
+			n = p.preAfter(par)
+		}
+		for steps := 0; n != NoNode && steps < 1<<20; steps++ {
+			if _, in := order[n]; in {
+				return TextPosition{n, 0}, true
+			}
+			n = p.preNext(n)
+		}
+		return pt, false
+	}
+	n := par
+	if idx > 0 {
+		n = p.deepLast(p.childAt(par, idx-1))
+	}
+	for steps := 0; n != NoNode && steps < 1<<20; steps++ {
+		if _, in := order[n]; in {
+			if t.nodes[n].kind == NodeText {
+				return TextPosition{n, utf16Len(t.Text(n))}, true
+			}
+			return TextPosition{n, 1}, true
+		}
+		n = p.prePrev(n)
+	}
+	return pt, false
+}
+
+// preNext is the node after n in document order.
+func (p *Page) preNext(n NodeID) NodeID {
+	if f := p.tree.nodes[n].first; f != NoNode {
+		return f
+	}
+	return p.preAfter(n)
+}
+
+// preAfter is the first node after the subtree of n.
+func (p *Page) preAfter(n NodeID) NodeID {
+	t := p.tree
+	for d := 0; n != NoNode && d < 1<<16; n, d = t.nodes[n].parent, d+1 {
+		if nx := t.nodes[n].next; nx != NoNode {
+			return nx
+		}
+	}
+	return NoNode
+}
+
+// deepLast is the last node of the subtree of n in document order.
+func (p *Page) deepLast(n NodeID) NodeID {
+	t := p.tree
+	for d := 0; n != NoNode && t.nodes[n].last != NoNode && d < 1<<16; d++ {
+		n = t.nodes[n].last
+	}
+	return n
+}
+
+// prePrev is the node before n in document order.
+func (p *Page) prePrev(n NodeID) NodeID {
+	if pv := p.tree.nodes[n].prev; pv != NoNode {
+		return p.deepLast(pv)
+	}
+	return p.tree.nodes[n].parent
 }
 
 // Selection returns the anchor and focus of the document's text selection. ok
@@ -144,9 +246,14 @@ func (p *Page) SetSelection(anchor, focus TextPosition) bool {
 	p.Layout()
 	_, order := p.selectableItems()
 	for _, tp := range []TextPosition{anchor, focus} {
-		if i, ok := order[tp.Node]; !ok || p.tree.Kind(tp.Node) != NodeText || i < 0 {
-			return false
+		if _, ok := order[tp.Node]; ok && p.tree.Kind(tp.Node) == NodeText {
+			continue
 		}
+		// a point of an editing host may also name an element and a child index
+		if p.tree.valid(tp.Node) && p.EditingHost(tp.Node) != NoNode {
+			continue
+		}
+		return false
 	}
 	p.setDocSelection(anchor, focus, false)
 	return true
@@ -466,7 +573,7 @@ func (p *Page) selView() *selView {
 	}
 	items, order := p.selectableItems()
 	start, end, si, ei, ok := p.selectionBounds(order)
-	if !ok || start == end {
+	if !ok || start == end || si > ei {
 		return nil
 	}
 	return &selView{items: items, order: order, start: start, end: end, si: si, ei: ei, memo: map[segKey][]int32{}}
