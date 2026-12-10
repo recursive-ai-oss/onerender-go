@@ -1087,6 +1087,14 @@ func (fx *flexRun) itemBaselines(it *flexItem) (first, last float64) {
 		return 0, 0
 	}
 	if f.hasBase {
+		if fx.c.frame.flow() != flowHorizontal && fx.st.TextOrientation != TextOrientationSideways && !fx.c.isIsland(it.box) {
+			// The dominant baseline of text in a vertical line is the
+			// central one, which lies half the font's ascent less descent
+			// above the alphabetic baseline the fragment records (CSS
+			// Writing Modes 4 section 4.1).
+			sh := fx.c.centralShift(it.st)
+			return f.baseline - sh, f.lastBase - sh
+		}
 		return f.baseline, f.lastBase
 	}
 	if fx.c.frame.flow() == flowVLR {

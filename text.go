@@ -1279,6 +1279,14 @@ type cutScratch struct{ cl []cutAcc }
 var cutScratchPool = sync.Pool{New: func() any { return new(cutScratch) }}
 
 // metricsFor returns the line-relevant metrics of a style's primary font.
+// centralShift returns how far the central baseline of a line of text in st
+// lies above its alphabetic baseline: half the difference of ascent and
+// descent (CSS Writing Modes 4 section 4.1).
+func (c *layoutCtx) centralShift(st *Style) float64 {
+	m := c.metricsFor(st)
+	return (m.ascent - m.descent) / 2
+}
+
 func (c *layoutCtx) metricsFor(st *Style) fontMetrics {
 	chain := c.fonts.resolve(st)
 	m := chain.metrics(st.FontSize)

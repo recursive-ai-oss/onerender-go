@@ -1246,6 +1246,18 @@ func (g *gridRun) inlineBaselineItem(it *gItem, kind AlignKind, last bool, n int
 	return k, e, true
 }
 
+// centralFix converts the alphabetic baseline of an item in a vertical grid
+// to the one the container offers its own line: the line puts the container's
+// central baseline where its own font's centre lies, so the item's centre
+// has to lie there too (CSS Writing Modes 4 section 4.1; observed in browsers
+// for form controls).
+func (g *gridRun) centralFix(it *gItem) float64 {
+	if !g.st.WritingMode.Vertical() || g.st.TextOrientation == TextOrientationSideways || g.c.isIsland(it.box) {
+		return 0
+	}
+	return g.c.centralShift(g.st) - g.c.centralShift(it.box.Style)
+}
+
 // baselines records the first and last baseline of the container: those of
 // the first item in the first row and of the item reaching the last row.
 func (g *gridRun) baselines(out *gridOut) {
@@ -1270,11 +1282,11 @@ func (g *gridRun) baselines(out *gridOut) {
 	// Alignment 3 section 9.1).
 	out.first = best.frag.absY + best.frag.H
 	if best.frag.hasBase {
-		out.first = best.frag.absY + best.frag.baseline
+		out.first = best.frag.absY + best.frag.baseline + g.centralFix(best)
 	}
 	out.last = lastIt.frag.absY + lastIt.frag.H
 	if lastIt.frag.hasBase {
-		out.last = lastIt.frag.absY + lastIt.frag.lastBase
+		out.last = lastIt.frag.absY + lastIt.frag.lastBase + g.centralFix(lastIt)
 	}
 }
 
