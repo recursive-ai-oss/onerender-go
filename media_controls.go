@@ -46,15 +46,21 @@ func tabOrderOf(audio bool) []mediaPartKind {
 
 // Sizes of the controls in CSS px.
 const (
-	mediaBarH        = 48 // video: height of the bar of buttons
-	mediaTimelineH   = 24 // video: height of the timeline row under it
-	mediaBtnV        = 48 // video: a button's box
-	mediaBtnA        = 32 // audio: a button's box
-	mediaScrim       = 93 // video: height of the shade under the bar
-	mediaAudioH      = 54 // audio: height of the pill
-	mediaMenuW       = 200
-	mediaMenuRowH    = 46
-	mediaHideAfterMs = 3000
+	mediaBarH      = 48 // video: height of the bar of buttons
+	mediaTimelineH = 24 // video: height of the timeline row under it
+	mediaBtnV      = 48 // video: a button's box
+	mediaBtnA      = 32 // audio: a button's box
+	mediaScrim     = 93 // video: height of the shade under the bar
+	mediaAudioH    = 54 // audio: height of the pill
+	mediaMenuW     = 200
+	mediaMenuRowH  = 46
+	// An audio element's menu, observed in Chrome: the speed list's rows are
+	// a little taller, the panel ends 15 px above the bottom of the pill and
+	// is no taller than 250 px, scrolling past that.
+	mediaMenuListRowH = 48
+	mediaMenuMaxH     = 250
+	mediaMenuPillGap  = 15
+	mediaHideAfterMs  = 3000
 )
 
 // mediaUI is the state of the controls: what the pointer and the keyboard
@@ -73,7 +79,8 @@ type mediaUI struct {
 	shown      bool          // whether the bar was shown at the last advance
 	menu       uint8         // 0 closed, 1 the entries, 2 the speed list
 	row        int           // the highlighted row of the menu, -1 for none
-	scroll     int           // rows the menu is scrolled by
+	scroll     int           // rows a video's menu is scrolled by
+	scrollY    float64       // pixels an audio's menu is scrolled by
 }
 
 // mediaGeo is where the parts of the controls lie, in the coordinates of the
@@ -835,7 +842,11 @@ func (p *Page) mediaToggleMenu(m *MediaElement) {
 		m.ui.menu = 0
 		return
 	}
-	m.ui.row, m.ui.scroll = -1, 0
+	m.ui.row, m.ui.scroll, m.ui.scrollY = -1, 0, 0
+	if m.audio {
+		// Chrome's audio menu opens with its first entry highlighted.
+		m.ui.row = 0
+	}
 	m.touchUI()
 }
 
@@ -888,16 +899,111 @@ func (p *Page) menuGeo(m *MediaElement) (panel Rect, rows, first int, ok bool) {
 	return panel, rows, first, true
 }
 
+// mediaMenuView is the open menu laid out in pixels: its panel, the height of
+// a row, how far the rows are scrolled and their total height.
+type mediaMenuView struct {
+	panel            Rect
+	rowH, off, total float64
+}
+
+// menuView lays out the open menu of a media element. A video's menu keeps
+// whole rows (see menuGeo); an audio's panel ends above the pill's bottom, is
+// as tall as its rows up to a cap and scrolls by pixels.
+func (p *Page) menuView(m *MediaElement) (v mediaMenuView, ok bool) {
+	if !m.audio {
+		panel, _, first, ok := p.menuGeo(m)
+		if !ok {
+			return v, false
+		}
+		n := float64(len(m.menuRows()))
+		return mediaMenuView{panel, mediaMenuRowH, float64(first) * mediaMenuRowH, n * mediaMenuRowH}, true
+	}
+	area, found := p.mediaArea(m.id)
+	n := len(m.menuRows())
+	if !found || m.ui.menu == 0 || n == 0 {
+		return v, false
+	}
+	rowH := float64(mediaMenuRowH)
+	if m.ui.menu == 2 {
+		rowH = mediaMenuListRowH
+	}
+	total := float64(n) * rowH
+	h := math.Min(total, mediaMenuMaxH)
+	bottom := area.Y + math.Min(area.H, mediaAudioH) - mediaMenuPillGap
+	v.panel = Rect{area.X + area.W - 14 - mediaMenuW, bottom - h, mediaMenuW, h}
+	v.rowH, v.total = rowH, total
+	v.off = math.Max(0, math.Min(m.ui.scrollY, total-h))
+	return v, true
+}
+
+// mediaMenuScrollTo keeps the pixel range [top, bottom) of an audio menu's
+// rows on show, moving as little as it takes.
+func (p *Page) mediaMenuReveal(m *MediaElement, top, bottom float64) {
+	v, ok := p.menuView(m)
+	if !ok || !m.audio {
+		return
+	}
+	off := v.off
+	if top < off {
+		off = top
+	} else if bottom > off+v.panel.H {
+		off = bottom - v.panel.H
+	}
+	m.ui.scrollY = math.Max(0, math.Min(off, v.total-v.panel.H))
+}
+
+// mediaMenuWheel scrolls an open menu a wheel turn over its panel by delta
+// pixels, and reports whether the turn was over a menu.
+func (p *Page) mediaMenuWheel(x, y, dy float64, mode WheelMode) bool {
+	if p.media == nil || math.IsNaN(x) || math.IsNaN(y) {
+		return false
+	}
+	for _, m := range p.media.list {
+		if m.ui.menu == 0 {
+			continue
+		}
+		v, ok := p.menuView(m)
+		if !ok || !v.panel.contains(x, y) {
+			continue
+		}
+		opt := p.in().opts
+		switch mode {
+		case WheelLine:
+			dy *= opt.LineScrollPixels
+		case WheelPage:
+			dy *= opt.PageScrollFraction * v.panel.H
+		}
+		if m.audio {
+			m.ui.scrollY = math.Max(0, math.Min(v.off+dy, v.total-v.panel.H))
+		} else if len(m.menuRows()) > 0 {
+			// Whole rows for a video: at least one per turn, in its direction.
+			steps := int(math.Round(math.Abs(dy) / mediaMenuRowH))
+			if steps == 0 && dy != 0 {
+				steps = 1
+			}
+			if dy < 0 {
+				steps = -steps
+			}
+			all := len(m.menuRows())
+			shown := int(math.Round(v.panel.H / mediaMenuRowH))
+			m.ui.scroll = max(0, min(m.ui.scroll+steps, all-shown))
+		}
+		m.touchUI()
+		return true
+	}
+	return false
+}
+
 func (p *Page) mediaMenuRowAt(m *MediaElement, x, y float64) (int, bool) {
-	panel, rows, first, ok := p.menuGeo(m)
-	if !ok || !panel.contains(x, y) {
+	v, ok := p.menuView(m)
+	if !ok || !v.panel.contains(x, y) {
 		return 0, false
 	}
-	i := int((y - panel.Y) / mediaMenuRowH)
-	if i < 0 || i >= rows {
+	i := int(math.Floor((y - v.panel.Y + v.off) / v.rowH))
+	if i < 0 || i >= len(m.menuRows()) {
 		return 0, false
 	}
-	return first + i, true
+	return i, true
 }
 
 func (p *Page) mediaMenuHover(m *MediaElement, x, y float64) {
@@ -921,7 +1027,17 @@ func (p *Page) mediaMenuPick(m *MediaElement, row int) {
 	switch r.action {
 	case 1:
 		m.ui.menu, m.ui.row, m.ui.scroll = 2, 4, 0
-		m.ui.scroll = 0
+		m.ui.scrollY = 0
+		if m.audio {
+			// The list opens with the current rate in the middle of the panel.
+			if v, ok := p.menuView(m); ok {
+				for i, r := range m.menuRows() {
+					if r.action == 3 && r.rate == m.rate {
+						m.ui.scrollY = (float64(i)+0.5)*v.rowH - v.panel.H/2
+					}
+				}
+			}
+		}
 	case 2:
 		m.ui.menu = 0
 		m.RequestPictureInPicture(!m.pip)
@@ -967,7 +1083,11 @@ func (p *Page) mediaMenuKey(m *MediaElement, k KeyInput) bool {
 		return true
 	}
 	// keep the highlighted row on show
-	if _, n, first, ok := p.menuGeo(m); ok && u.row >= 0 {
+	if m.audio && u.row >= 0 {
+		if v, ok := p.menuView(m); ok {
+			p.mediaMenuReveal(m, float64(u.row)*v.rowH, float64(u.row+1)*v.rowH)
+		}
+	} else if _, n, first, ok := p.menuGeo(m); ok && u.row >= 0 {
 		if u.row < first {
 			u.scroll = u.row
 		} else if u.row >= first+n {

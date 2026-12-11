@@ -147,3 +147,35 @@ func ExamplePage_Resize() {
 	// 100
 	// 200 2
 }
+
+// A host that reports a typed letter as a key event and then a separate text
+// event marks the key with TextFollows: the key tells the page about the
+// press, and the text edits the field.
+func ExampleKeyInput_textFollows() {
+	doc, _ := onehtml.ParseBytes([]byte(`<body><input id=f>`))
+	page := onerender.NewPage(onerender.Options{Width: 300, Height: 100})
+	_ = page.LoadDocument(doc)
+	page.Layout()
+	var f onerender.NodeID
+	for n := range doc.Root().Descendants() {
+		if v, _ := n.Get("id"); v == "f" {
+			f = page.NodeOf(n)
+		}
+	}
+	page.Focus(f, onerender.FocusOptions{})
+	for _, typ := range []string{"keydown", "keypress", "beforeinput", "input"} {
+		page.AddEventListener(f, typ, func(e *onerender.Event) {
+			fmt.Println(e.Type, e.IsComposing)
+		}, onerender.ListenerOptions{})
+	}
+	page.KeyDown(onerender.KeyInput{Key: "a", TextFollows: true})
+	page.InsertText("a")
+	st, _ := page.State(f)
+	fmt.Println(st.Value)
+	// Output:
+	// keydown false
+	// keypress false
+	// beforeinput false
+	// input false
+	// a
+}

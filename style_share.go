@@ -41,7 +41,10 @@ var styleClassSame func(a, b *Style) bool
 // color is read again from the parent, so border: inherit does not pick up
 // the child's text colour.
 func (p *Page) elementStyle(n onehtml.Node, cs *onehtml.ComputedStyle) *Style {
-	st := ComputedFrom(cs, p.opts.DevicePixelRatio)
+	st := NewStyle()
+	if cs != nil {
+		parseComputedWith(st, cs, orderedGet(sheetRelative(cs), p.styles, n), p.opts.DevicePixelRatio)
+	}
 	p.resolveMotionURL(st)
 	p.plaintextEditableStyle(n, cs, st)
 	if cs == nil || p.styles == nil {
@@ -107,6 +110,7 @@ func (p *Page) classOf(n onehtml.Node, cs *onehtml.ComputedStyle) (id uint32, tm
 		kb = append(kb, 1)
 		kb = append(kb, v...)
 	}
+	kb = orderKey(kb, cs.Get, p.styles, n)
 	if !sheetRel {
 		// Custom properties are read for the host scope; the rest do not reach
 		// the typed style.

@@ -69,6 +69,11 @@ func (p *Page) wheel(in WheelInput) bool {
 	if in.HostConsumed {
 		dx, dy = 0, 0 // the event is still sent; wheelScroll moves nothing without a delta
 	}
+	if dy != 0 && p.mediaMenuWheel(in.X, in.Y, dy, in.Mode) {
+		// A turn over an open media menu scrolls the menu, not the page; the
+		// event still reaches the page's listeners.
+		dx, dy = 0, 0
+	}
 	if handled, consumed, el := p.wheelFrames(in); handled {
 		return consumed || p.wheelChain(el, dx, dy, in.Mode)
 	}

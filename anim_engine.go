@@ -647,9 +647,10 @@ func (e *animEngine) reconcileTransitions(an *animNode, id NodeID, cs *onehtml.C
 		inf := info[prop]
 		after := e.baseText(id, prop, cs, base, ctx)
 		// Animations are part of the after-change style.
+		animated := false
 		for _, a := range an.anims {
 			if v, ok := a.valueAt(prop, now, ctx); ok {
-				after = v
+				after, animated = v, true
 			}
 		}
 		var running *effect
@@ -657,6 +658,15 @@ func (e *animEngine) reconcileTransitions(an *animNode, id NodeID, cs *onehtml.C
 			if t.name == prop && !t.removed {
 				running = t
 			}
+		}
+		if animated {
+			// No transition starts on a property a CSS animation is applying,
+			// and a running one is cancelled (CSS Transitions 1 section 3).
+			if running != nil {
+				e.cancel(an, running, now)
+				an.trans = removeEffect(an.trans, running)
+			}
+			continue
 		}
 		if running != nil && running.to == after {
 			continue

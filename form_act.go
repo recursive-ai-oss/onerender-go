@@ -103,6 +103,15 @@ func (p *Page) insertText(s string) {
 		p.routeToChild(c, func() { c.insertText(s) })
 		return
 	}
+	if st := p.in(); st.textAfterKey != 0 {
+		// The text of a key marked TextFollows: dropped when the page
+		// cancelled the key.
+		drop := st.textAfterKey < 0
+		st.textAfterKey = 0
+		if drop {
+			return
+		}
+	}
 	if h := p.focusedHost(); h != NoNode {
 		p.hostInsert(h, s, "insertText", "")
 		return
