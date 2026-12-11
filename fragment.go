@@ -74,6 +74,12 @@ type Fragment struct {
 	ownKids   bool
 	mk        uint32
 	spareRuns []*GlyphRun
+	// ovf is the scrollable overflow in the fragment's own coordinates, valid
+	// when ovfOK; clipX and clipY say the box clips that axis; scr is set on
+	// scroll containers and on the root fragment (the viewport).
+	ovf   Rect
+	ovfOK bool
+
 	// cold holds the fields that few fragments use (first-line and clamp state,
 	// ruby and table extents, slicing marks); nil when none is set. Read it
 	// through cd and write it through cdw.
@@ -428,11 +434,6 @@ type fragCold struct {
 	// grid of a table fragment: the table box proper, which carries the
 	// background and borders, lies between them (CSS 2.2 section 17.4).
 	capT, capB float64
-	// ovf is the scrollable overflow in the fragment's own coordinates, valid
-	// when ovfOK; clipX and clipY say the box clips that axis; scr is set on
-	// scroll containers and on the root fragment (the viewport).
-	ovf   Rect
-	ovfOK bool
 	// reach is how far the fragment's subtree extends below its top edge,
 	// valid when reachOK (see subtreeReach); ghost marks a stand-in a page
 	// holds for a box that ended on an earlier page and whose overflow

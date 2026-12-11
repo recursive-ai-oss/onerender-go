@@ -316,8 +316,8 @@ func collectOverflow(f *Fragment, wantM bool) (in, oof, inM rectSet) {
 // coordinates: its border box and what its descendants add (CSS Overflow 3
 // section 2.2). The result is kept on the fragment.
 func fragOverflow(f *Fragment) Rect {
-	if f.cd().ovfOK {
-		return f.cd().ovf
+	if f.ovfOK {
+		return f.ovf
 	}
 	sc := ovfScratchPool.Get().(*ovfScratch)
 	defer ovfScratchPool.Put(sc)
@@ -326,7 +326,7 @@ func fragOverflow(f *Fragment) Rect {
 	for len(stack) > 0 {
 		i := len(stack) - 1
 		cur := stack[i].f
-		if cur.cd().ovfOK {
+		if cur.ovfOK {
 			stack = stack[:i]
 			continue
 		}
@@ -339,7 +339,7 @@ func fragOverflow(f *Fragment) Rect {
 				walk = walk[:len(walk)-1]
 				for _, ch := range w.Children {
 					if ch.Kind == FragBox {
-						if !ch.cd().ovfOK {
+						if !ch.ovfOK {
 							stack = append(stack, ovfSt{ch, false})
 						}
 					} else if len(ch.Children) > 0 {
@@ -356,17 +356,17 @@ func fragOverflow(f *Fragment) Rect {
 			// Layout containment makes the overflow of a box that does not
 			// scroll ink overflow only: it adds nothing to the scrollable
 			// overflow of its ancestors (CSS Containment 2 section 3.3).
-			cur.cdw().ovf, cur.cdw().ovfOK = r.rect(), true
+			cur.ovf, cur.ovfOK = r.rect(), true
 			stack = stack[:i]
 			continue
 		}
 		in, oof, _ := collectOverflow(cur, false)
 		r.addSet(in)
 		r.addSet(oof)
-		cur.cdw().ovf, cur.cdw().ovfOK = r.rect(), true
+		cur.ovf, cur.ovfOK = r.rect(), true
 		stack = stack[:i]
 	}
-	return f.cd().ovf
+	return f.ovf
 }
 
 // ovfFr is a fragment and its offset in collectOverflow's walk.

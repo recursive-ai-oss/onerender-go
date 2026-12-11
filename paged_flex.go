@@ -125,9 +125,9 @@ func pushFlexItems(strip *Fragment, l *pageFlexLine, strad []*Fragment, at float
 		p := new(Fragment)
 		*p = *c
 		c.shared = true
-		p.kids, p.ownKids = nil, false
+		p.kids, p.ownKids, p.ovfOK = nil, false, false
 		if p.cold != nil {
-			p.cdw().reachOK, p.cdw().ovfOK = false, false
+			p.cdw().reachOK = false
 		}
 		return p
 	}

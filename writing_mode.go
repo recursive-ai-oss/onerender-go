@@ -336,8 +336,9 @@ func copyFrag(s *Fragment) *Fragment {
 	s.shared = true
 	d.Children, d.kids, d.parent = nil, nil, nil
 	d.pooled, d.shared, d.ownKids, d.mk, d.spareRuns = false, false, false, 0, nil
+	d.ovfOK = false
 	if d.cold != nil {
-		d.cdw().ovfOK, d.cdw().reachOK = false, false
+		d.cdw().reachOK = false
 	}
 	d.scr = nil
 	d.absX, d.absY = 0, 0

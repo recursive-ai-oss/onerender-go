@@ -1130,7 +1130,9 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 	H := cursor
 	frag.W, frag.H = W, H
 	frag.padL, frag.padT = te.bl+te.pl, gridY+te.bt+te.pt
-	frag.cdw().capT, frag.cdw().capB = gridY, math.Max(0, H-gridBottom)
+	if capB := math.Max(0, H-gridBottom); gridY != 0 || capB != 0 || frag.cold != nil {
+		frag.cdw().capT, frag.cdw().capB = gridY, capB
+	}
 	frag.contW, frag.contH = math.Max(0, W-bpH), math.Max(0, gridH-bpV)
 	frag.Children = kids
 	if st.Contain&ContainPaint != 0 {

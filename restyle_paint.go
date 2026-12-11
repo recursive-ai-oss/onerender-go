@@ -110,9 +110,7 @@ func (p *Page) recolourInPlace(box *Box, old, nw *Style) bool {
 		// bounds.
 		p.indexed = false
 		for a := moved.parent; a != nil; a = a.parent {
-			if a.cold != nil {
-				a.cdw().ovfOK = false
-			}
+			a.ovfOK = false
 		}
 	}
 	return true
