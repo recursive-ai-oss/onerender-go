@@ -14,6 +14,11 @@ All notable changes to this module are documented here. The format follows [Keep
 - `DisplayList.FilterElementID(i)`: the `id` of the SVG `<filter>` element a `filter: url(#id)` scope names, so a consumer does not parse the markup.
 
 ### Changed
+- `Page.ResolvedValue` answers for `::placeholder` and `::selection` of an element that nothing styles through them: the inherited text properties read as the element's, a background as transparent.
+- The focus ring of a text field, text area, drop-down, button or colour input that has a border lies over the border (its outer edge on the border edge) and follows the rounded corners of the native face; a borderless control's ring stays one pixel outside.
+- The arrow of an input with a `datalist` is a solid triangle shown while the input has the focus or the pointer over it; an idle input shows none, as in browsers.
+- A forced break among the children of a block with a set height, below the block's own bottom edge, no longer moves the content that follows the block in the columns of a container.
+- Builds on an onehtml that expands the `text-emphasis` and `-webkit-text-stroke` shorthands; the emphasis properties are read from the cascade's longhands.
 - A scroll that changes `:disabled` or `:target-current`, or a focus move between scroll buttons, styles only the elements concerned instead of every element of the page (a scroll flipping both states on a page of a thousand elements takes 0.5 ms where it took 1.4 ms, with half the allocations). Every call that scrolls (`ScrollTo`, `ScrollBy`, `ScrollIntoView`, the wheel and the keys) brings these states up to date before it returns.
 - Builds on an onehtml whose media features hold `any-pointer` as a set.
 - Scroll controls follow Chrome: the current scroll marker (`:target-current`) is the first target of which at least half of the smaller of its size and the scrollport shows (otherwise the most visible one), where it used to be picked by scroll position; every marker, each enabled scroll button and then the container itself are tab stops, and a scroll container with buttons or markers takes keyboard focus.

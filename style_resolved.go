@@ -32,6 +32,23 @@ func (p *Page) resolvedValue(id NodeID, pseudo, name string, cs0 *onehtml.Comput
 			cs = p.styles.PseudoStyle(n, pseudo)
 		}
 	}
+	if cs == nil && pseudo != "" && cs0 == nil {
+		// An element that nothing styles through ::placeholder or ::selection
+		// still has a style for them: the properties these pseudo-elements
+		// inherit read as the element's, and the rest as initial values
+		// (observed in browsers).
+		switch strings.TrimLeft(pseudo, ":") {
+		case "placeholder", "selection":
+			lname := asciiLower(name)
+			switch {
+			case lname == "background-color":
+				return "rgba(0, 0, 0, 0)", true
+			case lname == "color" || lname == "direction" || lname == "cursor" || lname == "white-space" || lname == "line-height" ||
+				hasPrefix(lname, "font") || hasPrefix(lname, "text-") || hasPrefix(lname, "letter-") || hasPrefix(lname, "word-"):
+				cs = p.styles.ComputedStyle(n)
+			}
+		}
+	}
 	if cs == nil {
 		return "", false
 	}
