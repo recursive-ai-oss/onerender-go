@@ -5,10 +5,12 @@
 // email previews and HTML user interfaces, where the alternative is headless
 // Chrome or wkhtmltopdf. The same document, viewport, fonts and time give the
 // same geometry, display list, pixels and PDF bytes on every platform. For a
-// single call that renders a page, see [recursiveai.org/go/onerender/render];
-// this package is the low level it is built on: a [Page] of styled boxes that
-// you lay out, paint, hit-test and feed input. It runs no scripts and fetches
-// nothing: the host passes the clock, the input events and every resource.
+// single call that renders a page, see [recursiveai.org/go/onerender/render]:
+// the one-call functions are the happy path, and this package is the low-level
+// API they are built on, where a [Page] lays out, paints, hit-tests and takes
+// input, and [Tree] and [Builder] make a styled tree from Go calls instead of
+// HTML. It runs no scripts and fetches nothing: the host passes the clock, the
+// input events and every resource.
 //
 // The engine is retained and incremental. A [Page] keeps its box and fragment
 // trees between frames, restyles and lays out only what a change reached, and
