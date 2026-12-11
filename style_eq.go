@@ -945,6 +945,9 @@ func eqPaintStyle(a, b *PaintStyle) bool {
 	if a.FilterRef != b.FilterRef {
 		return false
 	}
+	if a.FilterDoc != b.FilterDoc {
+		return false
+	}
 	if len(a.Backdrop) != len(b.Backdrop) {
 		return false
 	}

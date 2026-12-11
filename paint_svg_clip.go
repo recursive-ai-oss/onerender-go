@@ -34,13 +34,14 @@ func (p *Page) svgClipDefs(id NodeID) (defs, ref string) {
 		return "", ""
 	}
 	n := &t.nodes[id]
-	v, declared := "", false
+	v, declared, byRule := "", false, false
 	var cs *onehtml.ComputedStyle
 	if n.domIndex >= 0 && int(n.domIndex) < len(p.csOf) && p.csOf[n.domIndex] != nil {
 		c := p.csOf[n.domIndex]
 		cs = c
 		if src, ok := c.Source("clip-path"); ok && !src.Initial && !src.Inherited {
 			v, declared = c.Get("clip-path"), true
+			byRule = src.Kind != onehtml.SourceHint
 		}
 	}
 	if !declared {
@@ -50,6 +51,12 @@ func (p *Page) svgClipDefs(id NodeID) (defs, ref string) {
 	}
 	sh := parseClipPath(v)
 	if sh == nil || sh.Kind == ClipShapeURL || sh.Kind == ClipShapeNone {
+		return "", ""
+	}
+	// The SVG renderer reads a shape given against the stroke box or the view
+	// box from the attribute itself, which the clipPath built below cannot
+	// express for a stroked shape.
+	if !byRule && (hasWord(v, "stroke-box") || hasWord(v, "view-box")) {
 		return "", ""
 	}
 	var box Rect
@@ -192,25 +199,57 @@ func (q *painter) svgFilterOp(id string, box Rect) (FilterOp, bool) {
 	if !ok {
 		return FilterOp{}, false
 	}
+	reg, vals := filterRegion(func(name string) (string, bool) { return t.Attr(fe, name) }, box)
+	if len(vals) > 0 {
+		body = setFilterAttrs(body, vals)
+	}
+	return FilterOp{Kind: FilterSVG, Ref: id, Defs: body, Box: box, Region: reg}, true
+}
+
+// maxFilterDocument bounds the SVG document a filter reference names.
+const maxFilterDocument = 1 << 20
+
+// externalFilterOp makes the filter operation for filter: url(address#id),
+// where the address names an SVG document of its own (a file or a data: URL).
+// The host's resolver supplies the document; one it cannot supply, one that
+// is too large and one with no filter element of that id leave the element
+// unfiltered (Filter Effects 1 section 4.2: a reference to nothing is ignored).
+func (q *painter) externalFilterOp(addr, id string, box Rect) (FilterOp, bool) {
+	data, ok := q.p.fetch(q.p.resolveURL(addr))
+	if !ok || len(data) == 0 || len(data) > maxFilterDocument {
+		return FilterOp{}, false
+	}
+	attrs, ok := filterStartTag(string(data), id)
+	if !ok {
+		return FilterOp{}, false
+	}
+	reg, _ := filterRegion(func(name string) (string, bool) { v, ok := attrs[name]; return v, ok }, box)
+	return FilterOp{Kind: FilterSVG, Ref: id, Doc: string(data), Box: box, Region: reg}, true
+}
+
+// filterRegion reads the filter region from the filter element's attributes
+// (attr). The region it reports holds the default one, 10% beyond the box on
+// each side (Filter Effects 1 section 4.3), united with the one the element
+// describes. The numbers are read so that percentages, font units and calc()
+// mean what the section says for an element with a CSS box: objectBoundingBox
+// values are fractions of the box (a length counts as its px value,
+// unitless), and userSpaceOnUse percentages are of the reference box. vals
+// holds the resolved attribute values.
+func filterRegion(attr func(string) (string, bool), box Rect) (Rect, map[string]string) {
 	reg := Rect{box.X - 0.1*box.W, box.Y - 0.1*box.H, 1.2 * box.W, 1.2 * box.H}
-	user, _ := t.Attr(fe, "filterUnits")
+	user, _ := attr("filterUnits")
 	userSpace := trimSpace(user) == "userSpaceOnUse"
 	fs := 16.0
-	if v, ok := t.Attr(fe, "font-size"); ok {
+	if v, ok := attr("font-size"); ok {
 		if l, ok := ParseLength(trimSpace(v)); ok && l.Kind == LengthPx && l.Px > 0 {
 			fs = l.Px
 		}
 	}
-	// The filter region's numbers are read here, so that percentages, font
-	// units and calc() mean what Filter Effects 1 section 4.3 says for an
-	// element with a CSS box: objectBoundingBox values are fractions of the
-	// box (a length counts as its px value, unitless), and userSpaceOnUse
-	// percentages are of the reference box.
 	var v [4]float64
 	var have [4]bool
 	vals := map[string]string{}
 	for i, name := range [...]string{"x", "y", "width", "height"} {
-		s, has := t.Attr(fe, name)
+		s, has := attr(name)
 		if !has {
 			continue
 		}
@@ -230,9 +269,6 @@ func (q *painter) svgFilterOp(id string, box Rect) (FilterOp, bool) {
 			vals[name] = strconv.FormatFloat(m.v, 'f', -1, 64)
 		}
 	}
-	if len(vals) > 0 {
-		body = setFilterAttrs(body, vals)
-	}
 	if have[0] && have[1] && have[2] && have[3] {
 		var r Rect
 		if userSpace {
@@ -245,7 +281,65 @@ func (q *painter) svgFilterOp(id string, box Rect) (FilterOp, bool) {
 	if !(reg.W > 0 && reg.H > 0) || reg.W > 1<<14 || reg.H > 1<<14 {
 		reg = box
 	}
-	return FilterOp{Kind: FilterSVG, Ref: id, Defs: body, Box: box, Region: reg}, true
+	return reg, vals
+}
+
+// filterStartTag finds the filter element with the given id in the markup of
+// an SVG document and returns its attributes. It scans start tags only, which
+// is all the region needs; the SVG renderer parses the document itself.
+func filterStartTag(doc, id string) (map[string]string, bool) {
+	for i := 0; i < len(doc); {
+		j := strings.IndexByte(doc[i:], '<')
+		if j < 0 {
+			break
+		}
+		i += j + 1
+		if i+7 > len(doc) || asciiLower(doc[i:i+6]) != "filter" || !isSpaceByte(doc[i+6]) {
+			continue
+		}
+		attrs := map[string]string{}
+		k := i + 6
+		for k < len(doc) && doc[k] != '>' {
+			for k < len(doc) && (isSpaceByte(doc[k]) || doc[k] == '/') {
+				k++
+			}
+			n := k
+			for n < len(doc) && doc[n] != '=' && doc[n] != '>' && !isSpaceByte(doc[n]) {
+				n++
+			}
+			name := doc[k:n]
+			for n < len(doc) && isSpaceByte(doc[n]) {
+				n++
+			}
+			if n >= len(doc) || doc[n] != '=' {
+				k = n
+				if n < len(doc) && doc[n] != '>' {
+					k++
+				}
+				continue
+			}
+			n++
+			for n < len(doc) && isSpaceByte(doc[n]) {
+				n++
+			}
+			if n >= len(doc) || (doc[n] != '"' && doc[n] != '\'') {
+				break
+			}
+			e := strings.IndexByte(doc[n+1:], doc[n])
+			if e < 0 {
+				break
+			}
+			attrs[name] = doc[n+1 : n+1+e]
+			k = n + 1 + e + 1
+			if len(attrs) > 64 {
+				break
+			}
+		}
+		if attrs["id"] == id {
+			return attrs, true
+		}
+	}
+	return nil, false
 }
 
 // paintEmptyFilter draws what a filter element makes of an element that paints
