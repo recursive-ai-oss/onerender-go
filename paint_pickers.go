@@ -82,16 +82,30 @@ func (c *faceCtx) dateIndicator(ctl *ctl, bb Rect) {
 	c.rrect(Rect{bx + 9.38, top - 1.8, 1.25, 2}, 0.6, col)
 }
 
-// listArrow paints the arrow that opens the suggestions of an input.
+// listArrow paints the arrow that opens the suggestions of an input: a solid
+// triangle that browsers show while the input has the focus or the pointer
+// over it, and nothing otherwise (observed in browsers).
 func (c *faceCtx) listArrow(bb Rect) {
-	col := rgb8(97, 97, 97)
-	if c.off {
-		col = rgb8(165, 165, 165)
+	if c.off || (c.q.p.in().focus != c.node && !c.q.p.Hovered(c.node)) {
+		return
 	}
+	col := rgb8(0, 0, 0)
 	if c.dark {
 		col = rgb8(0xeb, 0xeb, 0xeb)
 	}
-	r := bb.X + bb.W - float64(c.st.BorderWidth[EdgeRight]) - 3
+	if c.forced {
+		col = c.sys("fieldtext")
+	}
+	// Measured on Chrome's pixels at 16px text: ten and a half px across the
+	// top, eight and a half px high, centred fifteen px from the right edge.
+	cx := bb.X + bb.W - float64(c.st.BorderWidth[EdgeRight]) - 13
 	cy := bb.Y + bb.H/2
-	c.stroke([][2]float64{{r - 11, cy - 2.2}, {r - 7.5, cy + 1.4}, {r - 4, cy - 2.2}}, 1.6, col)
+	var b PathBuilder
+	b.MoveTo(cx-5.2, cy-3.75)
+	b.LineTo(cx+5.2, cy-3.75)
+	b.LineTo(cx, cy+4.8)
+	b.Close()
+	c.q.l.SetNode(c.node)
+	c.q.l.FillPath(c.q.uid(c.node, partControl, c.idx), b.P, FillNonZero, SolidPaint(col))
+	c.idx++
 }

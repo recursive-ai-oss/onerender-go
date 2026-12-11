@@ -327,7 +327,7 @@ func (p *Page) textStops(n NodeID) []TextPosition {
 		if f.Box == nil || f.Box.Style == nil {
 			continue
 		}
-		m := textSourceMap(f.Box.Text, f.Box.Style, f.psFlags)
+		m := p.sourceMap(f)
 		if len(m) == 0 {
 			continue
 		}
@@ -496,7 +496,7 @@ func (p *Page) textCaretRect(n NodeID, off int) (Rect, bool) {
 		if f.Box == nil || f.Box.Style == nil {
 			continue
 		}
-		m := textSourceMap(f.Box.Text, f.Box.Style, f.psFlags)
+		m := p.sourceMap(f)
 		if len(m) == 0 {
 			continue
 		}

@@ -796,6 +796,15 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 			if overflowBreak && !p.Forced {
 				p.Level = BreakLevelAvoid
 			}
+			if p.Forced && kind == FragmentColumns && !cur.abs && f != root && f.H > 0 && b.top >= f.H-fragEps &&
+				f.Box != nil && f.Box.Style.Height.Kind != LengthAuto && !f.Box.Style.IsFlexContainer() && !f.Box.Style.IsGridContainer() {
+				// A forced break among the children of a block whose height is set,
+				// below the block's own bottom edge, belongs to overflow: the block
+				// has used up its size, so the content that follows the block in the
+				// flow is not moved by it (CSS Fragmentation 3 section 4.1; observed
+				// in browsers).
+				continue
+			}
 			if kind == FragmentPages && !p.Forced && b.frags[0].Box != nil && b.frags[0].Box.Style.IsGridContainer() {
 				// The margin before a grid container pushed whole onto the next
 				// page stays (observed in browsers).

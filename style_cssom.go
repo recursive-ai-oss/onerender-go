@@ -72,22 +72,10 @@ func (p *Page) cssomValue(id NodeID, pseudo, name, v string) string {
 	if pseudo == "" && (name == "color" || strings.HasSuffix(name, "-color")) {
 		v = p.legacyColorText(id, name, v)
 	}
-	if (name == "text-emphasis-style" || name == "text-emphasis-color") && pseudo == "" {
-		// The cascade keeps the text-emphasis shorthand unexpanded, so what
-		// the declarations leave in order is what the longhands compute to.
-		if n := p.DOMNode(id); n.Valid() {
-			if sty, col, ok := emphasisReplay(emphasisDeclared(p.styles, n)); ok {
-				if name == "text-emphasis-style" && !cssWideKeyword(sty) {
-					v = sty
-				} else if name == "text-emphasis-color" && !cssWideKeyword(col) {
-					v = col
-					if asciiLower(col) != "currentcolor" {
-						if c, err := parseCSSColor(col); err == nil {
-							v = c.String()
-						}
-					}
-				}
-			}
+	if name == "text-emphasis-color" && pseudo == "" && !cssWideKeyword(v) && asciiLower(v) != "currentcolor" {
+		// The cascade keeps the colour as written; it serializes as a computed colour.
+		if c, err := parseCSSColor(v); err == nil {
+			v = c.String()
 		}
 	}
 	switch name {

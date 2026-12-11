@@ -497,6 +497,12 @@ func (q *painter) paintOutline(op *paintOp) {
 		// As observed in browsers, an auto outline is a two px ring that
 		// reaches one px beyond the border edge.
 		w, grow = math.Max(2/q.dpr, 1/q.dpr), o.Offset+1
+		if o.Offset == 0 && q.ringInsideBorder(f, &g) {
+			// The ring of a field or button that has a border has its outer
+			// edge on the border edge, covering the border (observed in
+			// browsers); a borderless control's ring lies one px outside.
+			grow = 0
+		}
 	}
 	bb := g.bb
 	grown := false
@@ -541,9 +547,36 @@ func (q *painter) paintOutline(op *paintOp) {
 			rad[i], rad[i+1] = math.Max(g.rb[i]+grow, 0), math.Max(g.rb[i+1]+grow, 0)
 		}
 	}
+	if o.Auto && grow == 0 && rad.IsZero() && !st.nat.off && !st.nat.css && q.ringInsideBorder(f, &g) {
+		// The native face of these controls has rounded corners, and the ring
+		// follows them.
+		rad = uniformRadii(2)
+		if c := q.p.control(f.Node); c.kind == ckButton || c.kind == ckInputButton {
+			rad = uniformRadii(3)
+		}
+	}
 	s := BorderSide{Style: o.Style, Width: w, Color: o.Color}
 	q.l.SetNode(f.Node)
 	q.l.DrawBorder(q.uid(f.Node, partOutline, 0), r, rad, [4]BorderSide{s, s, s, s})
+}
+
+// ringInsideBorder reports whether the auto outline of a box lies over its
+// border: the box is a text field, text area, drop-down, button or colour
+// input with a border on every side.
+func (q *painter) ringInsideBorder(f *Fragment, g *boxGeom) bool {
+	if f.Node == NoNode || f.Kind != FragBox {
+		return false
+	}
+	c := q.p.control(f.Node)
+	if c == nil {
+		return false
+	}
+	switch c.kind {
+	case ckText, ckTextarea, ckSelectMenu, ckSelectList, ckButton, ckInputButton, ckColor:
+	default:
+		return false
+	}
+	return g.bw[0] > 0 && g.bw[1] > 0 && g.bw[2] > 0 && g.bw[3] > 0
 }
 
 // ---- backgrounds ----

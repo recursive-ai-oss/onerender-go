@@ -407,14 +407,7 @@ func (p *Page) fragSegment(f *Fragment, lo, hi int, memo map[segKey][]int32) (b0
 	if f.Box == nil || f.Box.Style == nil {
 		return 0, 0, 0, 0
 	}
-	k := segKey{f.Box, f.psFlags}
-	m, ok := memo[k]
-	if !ok {
-		m = textSourceMap(f.Box.Text, f.Box.Style, f.psFlags)
-		if len(memo) < 4096 {
-			memo[k] = m
-		}
-	}
+	m := p.sourceMap(f)
 	b0, b1 = -1, -1
 	for j, r := range f.Text {
 		i := f.psOff + j

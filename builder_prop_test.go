@@ -71,6 +71,9 @@ func dumpList(p *Page) string {
 	}
 	var sb strings.Builder
 	for _, it := range l.Items() {
+		if (it.ID>>16)&0xffff == partCaret {
+			continue // the caret blinks on its own: lists are compared without it
+		}
 		fmt.Fprintf(&sb, "%d %.3f %.3f %.3f %.3f %v %v\n", it.Kind, it.Rect.X, it.Rect.Y, it.Rect.W, it.Rect.H, it.Paint.Color, it.Radii)
 	}
 	return sb.String()
