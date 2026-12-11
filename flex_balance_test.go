@@ -17,3 +17,9 @@ func TestFlexBalanceRowLines(t *testing.T) {
 	wantRect(t, p, "b", 60, 0, 60, 10)
 	wantRect(t, p, "c", 0, 10, 60, 10)
 }
+
+// A legacy -webkit-box keeps its items on one line whatever flex-wrap says.
+func TestFlexBalanceIgnoredByLegacyBox(t *testing.T) {
+	p := flexPage(t, `<div id=f style="display:-webkit-box;flex-wrap:balance;flex-line-count:2;width:100px"><div id=a style="width:50px;height:100px;-webkit-box-flex:1"></div><div id=b style="width:50px;height:100px;-webkit-box-flex:1"></div><div id=c style="width:50px;height:100px;-webkit-box-flex:1"></div></div>`, 800)
+	wantRect(t, p, "f", 0, 0, 100, 100)
+}
