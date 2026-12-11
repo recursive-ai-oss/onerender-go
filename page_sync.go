@@ -86,6 +86,7 @@ func (p *Page) loadDocument(doc *onehtml.Document, opts ...onehtml.StyleOption) 
 	p.dropRules = collectDroppedClips(doc)
 	p.anchorDep = docUsesAnchor(doc)
 	p.pseudoRules = docHasPseudoRules(doc) || doc.HasShadowRoots()
+	p.scrollButtonRules = len(opts) > 0 || docHasScrollButtonRules(doc)
 	p.fetched, p.fetchedBytes = nil, 0
 	p.styleOpts = p.styleOpts[:0]
 	p.userFrom = 1
@@ -680,6 +681,7 @@ func (p *Page) update(newDoc *onehtml.Document, cs *onehtml.ChangeSet) error {
 	// parents already carrying the new style.
 	if cs.Impact()&onehtml.ImpactStyleSheets != 0 {
 		p.pseudoRules = docHasPseudoRules(p.doc) || p.doc.HasShadowRoots()
+		p.scrollButtonRules = len(p.styleOpts) > p.userFrom || docHasScrollButtonRules(p.doc)
 	}
 	extra := p.hintTargets(cs)
 	if p.pseudoRules && pseudoAffecting(cs) {

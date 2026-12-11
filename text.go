@@ -1439,6 +1439,38 @@ func textSourceMap(data string, st *Style, flags uint8) []int32 {
 	return out
 }
 
+// sourceMap returns the source map of the text box of f (see textSourceMap),
+// built once per layout: a node with many lines would otherwise rebuild the
+// map of its whole text for every line a caret or hit query visits.
+func (p *Page) sourceMap(f *Fragment) []int32 {
+	if f.Box == nil || f.Box.Style == nil {
+		return nil
+	}
+	if p.srcMapLayouts != p.layouts || p.srcMaps == nil {
+		clear(p.srcMaps)
+		if p.srcMaps == nil {
+			p.srcMaps = map[segKey][]int32{}
+		}
+		p.srcMapLayouts, p.srcMapBytes = p.layouts, 0
+	}
+	k := segKey{f.Box, f.psFlags}
+	if m, ok := p.srcMaps[k]; ok {
+		return m
+	}
+	m := textSourceMap(f.Box.Text, f.Box.Style, f.psFlags)
+	p.srcMapBuilds++
+	// A bound on what the cache holds keeps a page of huge texts from
+	// doubling its memory; a map over the bound is built and not kept.
+	if p.srcMapBytes+4*len(m) <= maxSourceMapCache {
+		p.srcMaps[k] = m
+		p.srcMapBytes += 4 * len(m)
+	}
+	return m
+}
+
+// maxSourceMapCache bounds the bytes of source maps a page keeps.
+const maxSourceMapCache = 64 << 20
+
 // justifiesChars reports whether the style may justify between letters, where
 // optional ligatures stay off because the spacing between two characters is
 // not zero (CSS Text 3 section 8.2, letter-spacing).
