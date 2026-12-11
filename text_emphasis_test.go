@@ -19,8 +19,9 @@ func TestEmphasisGrowsTightLine(t *testing.T) {
 	}
 }
 
-// With line-height normal the marks stand beyond the line box and the line,
-// and the text on it, stay where they are without marks.
+// With line-height normal the marks of an inline box stand beyond the line
+// box, and the line and the text on it stay where they are without marks;
+// the marks of the block's own text still make room.
 func TestEmphasisLeavesNormalLineAlone(t *testing.T) {
 	h := func(css string) (float64, float64) {
 		p := newTestPage(t, `<style>body{margin:0;font:20px Liberation Sans}a{`+css+`}</style><div id=d><a id=a>seen</a></div>`, 400, 300)
@@ -30,6 +31,13 @@ func TestEmphasisLeavesNormalLineAlone(t *testing.T) {
 	mh, my := h("text-emphasis:filled circle")
 	if mh != ph || my != py {
 		t.Errorf("with marks: line %v, text top %v; without: %v, %v", mh, my, ph, py)
+	}
+	block := func(css string) float64 {
+		p := newTestPage(t, `<style>body{margin:0;font:16px Liberation Sans}p{margin:0;`+css+`}</style><p id=p>emphasis</p>`, 400, 300)
+		return rectOf(t, p, "p").H
+	}
+	if got, plain := block("text-emphasis:circle"), block(""); got <= plain {
+		t.Errorf("block with its own marks is %v tall, want more than %v", got, plain)
 	}
 }
 

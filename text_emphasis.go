@@ -287,12 +287,13 @@ func (c *layoutCtx) emphasisReach(st *Style, m fontMetrics, under bool) float64 
 	return math.Max(0, ho-overlap-free)
 }
 
-// emphasisFitsNormalLeading reports whether a box's marks add nothing to its
-// line: with line-height normal the line is as tall as the font's own
-// ascent, descent and gap, and browsers draw horizontal marks into the space
-// above or below it, beyond the line box, where they never push the text
-// (observed in browsers; CSS Text Decoration 3 section 3.3 lets the user
-// agent leave the line alone when the marks fit the font's leading).
+// emphasisFitsNormalLeading reports whether the marks of an inline box add
+// nothing to its line: with line-height normal the box is as tall as the
+// font's own ascent, descent and gap, and browsers draw its horizontal marks
+// beyond the line box, where they never push the text. The block's own text
+// (the root inline box) still makes room for its marks (observed in
+// browsers; CSS Text Decoration 3 section 3.3 leaves the line height to the
+// user agent).
 func emphasisFitsNormalLeading(st *Style) bool {
 	return st.LineHeightNormal && !st.WritingMode.Vertical()
 }
