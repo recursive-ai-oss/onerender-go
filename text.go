@@ -36,6 +36,12 @@ type textState struct {
 	// shapeCalls counts the texts handed to the shaper (not those answered
 	// from memory), for tests that pin what a change makes shape again.
 	shapeCalls int
+	// featScratch is the font feature list a run builds, and spaceSeen with
+	// spaceGen the clusters letter-spacing has met in a piece; laying out
+	// again reuses them.
+	featScratch []onefont.Feature
+	spaceSeen   []uint32
+	spaceGen    uint32
 	// opts and the cached options are shapeOptions' scratch.
 	opts       []onefont.ShapeOption
 	dirOpt     [2]onefont.ShapeOption
@@ -740,7 +746,10 @@ func (c *layoutCtx) shapePieces(ps []byte, s, e int, st *Style, levels []onefont
 	if size <= 0 {
 		size = 1e-6
 	}
-	feats := fontFeaturesIn(st, chain.primary, c.fonts)
+	feats := fontFeaturesAppend(c.ts.featScratch, st, chain.primary, c.fonts)
+	if cap(feats) > cap(c.ts.featScratch) {
+		c.ts.featScratch = feats[:0]
+	}
 	// split by bidi level
 	shapeRange := func(s, e int) {
 		for a := s; a < e; {
@@ -1231,12 +1240,26 @@ func (c *layoutCtx) spacePiece(p *piece, ps []byte, st *Style, split []bool) {
 	if st.LetterSpacing == 0 && st.WordSpacing == 0 {
 		return
 	}
-	seen := map[int32]bool{}
+	// seen marks the clusters met so far by the generation that met them, so
+	// the table is reused without clearing.
+	if c.ts.spaceGen++; c.ts.spaceGen == 0 {
+		clear(c.ts.spaceSeen)
+		c.ts.spaceGen = 1
+	}
+	gen := c.ts.spaceGen
 	n := len(p.adv)
 	for i := range p.adv {
 		cl := p.cl[i]
-		first := !seen[cl] || split != nil && split[i]
-		seen[cl] = true
+		first := split != nil && split[i]
+		if cl >= 0 {
+			for int(cl) >= len(c.ts.spaceSeen) {
+				c.ts.spaceSeen = append(c.ts.spaceSeen, 0)
+			}
+			first = first || c.ts.spaceSeen[cl] != gen
+			c.ts.spaceSeen[cl] = gen
+		} else {
+			first = true
+		}
 		if st.LetterSpacing != 0 && first {
 			// Cursive letters keep their connections, so they take no
 			// spacing between them (CSS Text 4 section 8.2.1).
@@ -1433,6 +1456,12 @@ func fontFeatures(st *Style, primary *FontFace) []onefont.Feature {
 // fontFeaturesIn is fontFeatures with the page's font set, which holds the
 // names font-variant-alternates refers to.
 func fontFeaturesIn(st *Style, primary *FontFace, fs *fontSet) []onefont.Feature {
+	return fontFeaturesAppend(nil, st, primary, fs)
+}
+
+// fontFeaturesAppend is fontFeaturesIn building into feats, whose spare
+// capacity a caller that lays out again and again keeps between calls.
+func fontFeaturesAppend(feats []onefont.Feature, st *Style, primary *FontFace, fs *fontSet) []onefont.Feature {
 	var defaults []FontFeature
 	if primary != nil {
 		defaults = primary.features
@@ -1441,7 +1470,7 @@ func fontFeaturesIn(st *Style, primary *FontFace, fs *fontSet) []onefont.Feature
 	if len(defaults) == 0 && len(st.FontFeatures) == 0 && st.FontAlternates == "" && st.LetterSpacing == 0 && !justifiesChars(st) && !st.FontNoKerning && !st.FontNoLigatures && !vert {
 		return nil
 	}
-	var feats []onefont.Feature
+	feats = feats[:0]
 	set := func(tag string, v uint32) {
 		t := onefont.MakeTag(tag)
 		for i := range feats {

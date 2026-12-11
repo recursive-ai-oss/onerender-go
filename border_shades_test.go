@@ -1,7 +1,9 @@
 package onerender
 
 import (
+	"encoding/csv"
 	"fmt"
+	"os"
 	"strconv"
 	"testing"
 )
@@ -66,5 +68,35 @@ func TestBorderShadesMatchBrowserShades(t *testing.T) {
 func ExampleBorderShades() {
 	l, d := BorderShades(Color{R: 0.2, G: 0.4, B: 0.6, A: 1})
 	fmt.Println(hex8(l), hex8(d))
-	// Output: #4f9eed #172e45
+	// Output: #4f9eee #172e45
+}
+
+// Every one of 1,040 colours gets the very shades a browser paints, level for
+// level (testdata/border_shades.csv).
+func TestBorderShadesEqualBrowserShadesExactly(t *testing.T) {
+	f, err := os.Open("testdata/border_shades.csv")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	rows, err := csv.NewReader(f).ReadAll()
+	if err != nil || len(rows) != 1040 {
+		t.Fatalf("%d rows, %v", len(rows), err)
+	}
+	bad := 0
+	for _, r := range rows {
+		c, ok := cssColor("#"+r[0], Color{A: 1})
+		if !ok {
+			t.Fatal(r[0])
+		}
+		l, d := BorderShades(c)
+		if hex8(l) != "#"+r[1] || hex8(d) != "#"+r[2] {
+			if bad++; bad <= 10 {
+				t.Errorf("BorderShades(#%s) = %s, %s; browser: #%s, #%s", r[0], hex8(l), hex8(d), r[1], r[2])
+			}
+		}
+	}
+	if bad > 0 {
+		t.Errorf("%d of %d colours differ", bad, len(rows))
+	}
 }

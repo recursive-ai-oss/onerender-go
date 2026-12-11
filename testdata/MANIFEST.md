@@ -35,3 +35,14 @@ characters U+E0067, E0062, E0065, E006E and E007F, with `--layout-features='*'
 | `fonts/NotoColorEmoji-COLRv1-subset.ttf` (COLR version 1 and CPAL) | `b1793bfe7f41a86850d77719de78ddd7f6b67a8eaae3dba538a233834242d36b` |
 | `fonts/NotoColorEmoji-CBDT-subset.ttf` (CBDT and CBLC, no outlines) | `19713aff734f0e3628481f192db1bf9d7a0f07148ab547e369d636d1fbd43c54` |
 | `fonts/OFL-NotoColorEmoji.txt` | `449a17b681237e9c6dec29ce55a3988d2a0c1871e737ccb01ff78b4622c215cf` |
+
+## Border shades
+
+`border_shades.csv` is a table we generated: one row per colour (a gray ramp, three
+single-channel ramps and a seeded random set, 1,040 in all), giving the colour and the
+two shades a browser painted for an `outset` border of it (light on the top edge, dark
+on the bottom edge), read from a screenshot, as `#rrggbb` without the hash.
+
+| File | SHA-256 |
+|---|---|
+| `border_shades.csv` | `c3dfd74e5fa5eebe3b61b2c56d2d99870528efc2affa2b221661b039a121ee95` |

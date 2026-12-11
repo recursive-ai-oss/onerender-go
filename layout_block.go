@@ -1639,6 +1639,12 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 				used = cursor - contentTop
 			}
 		}
+		if cc.dt != nil && cc.autoH > 0 {
+			// The editing area of a date or time face is two pixels taller
+			// than its line and the line sits in the middle of it (observed
+			// in browsers), so the text starts a pixel below the area's top.
+			used = cc.dt.editH - float64(2*b.Style.effZoom())
+		}
 		if len(boxFrag.Children) > 0 || cc.autoH > 0 {
 			centerDY = ((contentBottom - contentTop) - room.bottom - used) / 2
 			if cc.kind == ckButton && centerDY < 0 {

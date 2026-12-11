@@ -53,6 +53,15 @@ func (c *faceCtx) dateIndicator(ctl *ctl, bb Rect) {
 			col = c.sys("graytext")
 		}
 	}
+	if ctl.dt.onBtn && c.q.p.in().focus == c.node && !c.off {
+		// The focused picker button carries the focus ring: a square two px
+		// ring around the button's box (observed in browsers).
+		ir, ok := c.q.p.facePart(c.node, ctl, ControlPartPickerIndicator)
+		br, ok2 := c.q.p.BoundingClientRect(c.node)
+		if ok && ok2 {
+			c.ring(Rect{bb.X + (ir.X - br.X), bb.Y + (ir.Y - br.Y), ir.W, ir.H}, 0, 2, rgb8(16, 16, 16))
+		}
+	}
 	right := bb.X + bb.W - float64(c.st.BorderWidth[EdgeRight]) - 3
 	cy := bb.Y + bb.H/2
 	top := math.Round(cy - 6.5)

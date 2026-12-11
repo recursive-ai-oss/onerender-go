@@ -75,7 +75,7 @@ func (p *Page) controlSig() uint64 {
 			x = x.u(uint64(i))
 		}
 		if d := c.dt; d != nil {
-			x = x.u(uint64(d.cur)).s(d.buf)
+			x = x.u(uint64(d.cur)).s(d.buf).b(d.onBtn)
 			for _, v := range d.v {
 				x = x.u(uint64(v + 1))
 			}

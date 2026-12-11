@@ -87,4 +87,5 @@ legend { padding-inline: 2px; }
 :focus-visible { outline-style: auto; outline-width: 1px; outline-color: rgb(16, 16, 16); outline-offset: 0px; }
 input[type=checkbox]:focus-visible, input[type=radio]:focus-visible { outline-offset: 2px; }
 input[type=range]:focus-visible { outline-offset: 0px; }
+input[type=date]:focus-visible, input[type=time]:focus-visible, input[type=datetime-local]:focus-visible, input[type=month]:focus-visible, input[type=week]:focus-visible { outline-offset: -1px; }
 `
