@@ -51,18 +51,38 @@ type toggleTask struct {
 // popover toggle event task"). A task still waiting for the same popover is
 // replaced, and the new one keeps the old state it started from.
 func (p *Page) queueToggle(id NodeID, from, to string) {
+	// A task still waiting is updated where it stands: it keeps the state it
+	// started from and its place before the close events queued after it
+	// (observed in Chrome).
 	for i, t := range p.toggleQueue {
 		if t.id == id && t.typ == EventToggle {
-			from = t.from
-			p.toggleQueue = append(p.toggleQueue[:i], p.toggleQueue[i+1:]...)
-			break
+			p.toggleQueue[i].to = to
+			return
 		}
 	}
 	p.toggleQueue = append(p.toggleQueue, toggleTask{id, EventToggle, from, to})
 }
 
+// cancelFocusFixup drops the focus fixup a close of the dialog queued: a
+// dialog opened again before the page updates its rendering keeps the focus
+// inside it.
+func (p *Page) cancelFocusFixup(id NodeID) {
+	q := p.toggleQueue[:0]
+	for _, t := range p.toggleQueue {
+		if t.typ == "focusfixup" && t.id == id {
+			continue
+		}
+		q = append(q, t)
+	}
+	p.toggleQueue = q
+}
+
 // runToggleTasks fires the queued toggle events in order.
 func (p *Page) runToggleTasks() {
+	// The focus fixup of a closed dialog runs when every queued task has,
+	// which is when the page updates its rendering (observed in browsers: all
+	// close events, then blur).
+	var fixups []NodeID
 	for len(p.toggleQueue) > 0 {
 		q := p.toggleQueue
 		p.toggleQueue = nil
@@ -73,12 +93,15 @@ func (p *Page) runToggleTasks() {
 			if t.typ == EventClose {
 				p.dispatchTrusted(t.id, EventClose, false, false, nil)
 			} else if t.typ == "focusfixup" {
-				if f := p.in().focus; f != NoNode && isAncestorOrSelf(p.tree, t.id, f) {
-					p.Blur()
-				}
+				fixups = append(fixups, t.id)
 			} else {
 				p.toggleEvent(t.id, EventToggle, false, t.from, t.to)
 			}
+		}
+	}
+	for _, id := range fixups {
+		if f := p.in().focus; f != NoNode && p.tree.valid(id) && isAncestorOrSelf(p.tree, id, f) {
+			p.Blur()
 		}
 	}
 }

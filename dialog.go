@@ -11,9 +11,21 @@ import "fmt"
 // inert (see [Page.Inert]), and focus moves into the dialog: to its first
 // descendant with the autofocus attribute, else its first focusable
 // descendant, else the dialog itself. An element that had focus and is now
-// inert loses it. A dialog is shown by its open attribute, which the host sets
-// in the same change, because the page edits no document of its own.
-func (p *Page) ShowModal(id NodeID) error {
+// inert loses it. A dialog is shown by its open attribute: one that has it
+// already was opened by the host in the same change; one that has not gets it
+// from the page through the attribute editor (see [Page.SetAttributeEditor]),
+// after beforetoggle.
+//
+// A cancelable beforetoggle event (closed to open) fires first; a listener
+// that cancels it leaves the dialog closed and nothing else happens. The
+// toggle event follows at the next frame, as a task of its own (HTML Standard
+// section 4.11.4, the show-modal steps).
+func (p *Page) ShowModal(id NodeID) error { return p.showModal(id, !p.hasAttr(id, "open")) }
+
+// showModal is ShowModal; with setOpen the page adds the open attribute
+// itself, after beforetoggle and only if no listener opened the dialog
+// meanwhile (the invoker command path).
+func (p *Page) showModal(id NodeID, setOpen bool) error {
 	if _, err := p.elementWithAttr(id, "", ""); err != nil {
 		return err
 	}
@@ -23,12 +35,62 @@ func (p *Page) ShowModal(id NodeID) error {
 	if p.topIndex(id) >= 0 {
 		return fmt.Errorf("%w: the dialog is modal already", ErrInvalidArgument)
 	}
+	open := p.hasAttr(id, "open")
+	if !p.toggleEvent(id, EventBeforeToggle, true, "closed", "open") {
+		return nil
+	}
+	if !p.tree.valid(id) || p.topIndex(id) >= 0 || p.hasAttr(id, "open") != open {
+		return nil // a listener opened, closed or removed it
+	}
+	if setOpen {
+		p.editAttr(id, "open", "", false)
+	}
 	p.top = append(p.top, topEntry{id: id, modal: true, restore: p.in().focus, invoker: NoNode})
 	p.in().hoverStale = true
 	p.restyleInteraction()
 	p.Layout()
 	p.focusDelegate(id)
 	p.focusFixup()
+	p.cancelFocusFixup(id)
+	p.queueToggle(id, "closed", "open")
+	return nil
+}
+
+// ShowDialog opens a dialog without making it modal, as show() does: a
+// cancelable beforetoggle event (closed to open) fires, then the dialog gets
+// its open attribute (through the attribute editor, see
+// [Page.SetAttributeEditor]), focus moves into it as for a modal dialog
+// except that a dialog with nothing focusable keeps focus where it was, and
+// toggle follows at the next frame. A dialog that is open already is left
+// alone; one that is modal is an error. A non-modal dialog is not in the top
+// layer and does not make the page inert.
+func (p *Page) ShowDialog(id NodeID) error {
+	if _, err := p.elementWithAttr(id, "", ""); err != nil {
+		return err
+	}
+	if p.tree.Tag(id) != "dialog" {
+		return fmt.Errorf("%w: the element is not a dialog", ErrInvalidArgument)
+	}
+	if p.topIndex(id) >= 0 {
+		return fmt.Errorf("%w: the dialog is modal", ErrInvalidArgument)
+	}
+	if p.hasAttr(id, "open") {
+		return nil
+	}
+	if !p.toggleEvent(id, EventBeforeToggle, true, "closed", "open") {
+		return nil
+	}
+	if !p.tree.valid(id) || p.topIndex(id) >= 0 || p.hasAttr(id, "open") {
+		return nil
+	}
+	p.editAttr(id, "open", "", false)
+	p.lay().restore[id] = p.in().focus
+	p.in().hoverStale = true
+	p.restyleInteraction()
+	p.Layout()
+	p.focusDelegate(id)
+	p.cancelFocusFixup(id)
+	p.queueToggle(id, "closed", "open")
 	return nil
 }
 
@@ -100,19 +162,42 @@ func (p *Page) CloseModal(id NodeID) {
 // setReturnValue the dialog's return value becomes returnValue. A dialog that
 // is not open is left alone.
 func (p *Page) CloseDialog(id NodeID, returnValue string, setReturnValue bool) {
-	p.closeDialog(id, returnValue, setReturnValue, false)
+	p.closeDialog(id, returnValue, setReturnValue, closeScript)
 }
 
-// closeDialog is CloseDialog. With lateFocusout the focus return sends
-// focusout and focusin after blur and focus: browsers do so when a submission
-// of a method=dialog form closes the dialog, where close() and Escape send
-// blur, focusout, focus, focusin (observed in Chrome).
-func (p *Page) closeDialog(id NodeID, returnValue string, setReturnValue, lateFocusout bool) {
+// closeWay is what asked a dialog to close; it decides the order of events
+// that browsers differ in (observed in Chrome).
+type closeWay uint8
+
+const (
+	// closeScript is close(), a request no listener canceled and an invoker
+	// command: blur, focusout, focus and focusin, then toggle and close.
+	closeScript closeWay = iota
+	// closeSubmit is a method=dialog submission: the focus return sends
+	// focusout and focusin after blur and focus.
+	closeSubmit
+	// closeEscape is the Escape key: close is queued before toggle.
+	closeEscape
+)
+
+// closeDialog is CloseDialog for the given way of closing.
+func (p *Page) closeDialog(id NodeID, returnValue string, setReturnValue bool, way closeWay) {
 	if !p.tree.valid(id) || p.tree.Tag(id) != "dialog" {
 		return
 	}
 	i := p.topIndex(id)
 	modal := i >= 0 && p.top[i].modal
+	if !modal && !p.hasAttr(id, "open") {
+		return
+	}
+	// The closing beforetoggle cannot be canceled. A listener may have closed
+	// or removed the dialog meanwhile, which ends the call.
+	p.toggleEvent(id, EventBeforeToggle, false, "open", "closed")
+	if !p.tree.valid(id) {
+		return
+	}
+	i = p.topIndex(id)
+	modal = i >= 0 && p.top[i].modal
 	if !modal && !p.hasAttr(id, "open") {
 		return
 	}
@@ -123,7 +208,10 @@ func (p *Page) closeDialog(id NodeID, returnValue string, setReturnValue, lateFo
 	if modal {
 		restore = p.top[i].restore
 		p.removeTop(i)
+	} else if r, ok := p.lay().restore[id]; ok {
+		restore = r
 	}
+	delete(p.lay().restore, id)
 	if p.hasAttr(id, "open") {
 		p.editAttr(id, "open", "", true)
 	}
@@ -135,11 +223,18 @@ func (p *Page) closeDialog(id NodeID, returnValue string, setReturnValue, lateFo
 	// events their related targets.
 	inside := p.in().focus != NoNode && isAncestorOrSelf(p.tree, id, p.in().focus)
 	if restore != NoNode && p.tree.valid(restore) && (inside || modal) && p.Focusable(restore) {
-		p.Focus(restore, FocusOptions{focusoutLate: lateFocusout})
+		p.Focus(restore, FocusOptions{focusoutLate: way == closeSubmit})
 	}
 	// close is queued as a task of its own, so it fires at the next frame, after
 	// the listeners of whatever closed the dialog (HTML Standard section 4.11.4).
-	p.toggleQueue = append(p.toggleQueue, toggleTask{id: id, typ: EventClose})
+	// Every way but Escape queues toggle before close.
+	if way == closeEscape {
+		p.toggleQueue = append(p.toggleQueue, toggleTask{id: id, typ: EventClose})
+		p.queueToggle(id, "open", "closed")
+	} else {
+		p.queueToggle(id, "open", "closed")
+		p.toggleQueue = append(p.toggleQueue, toggleTask{id: id, typ: EventClose})
+	}
 	if inside && !(restore != NoNode && p.tree.valid(restore) && (inside || modal) && p.Focusable(restore)) {
 		// Nothing to give focus back to: the element inside the closed dialog
 		// loses it at the next update, in the focus fixup after the close task
@@ -167,8 +262,13 @@ func (p *Page) closeWatcherEscape() bool {
 	for i := len(p.top) - 1; i >= 0; i-- {
 		e := p.top[i]
 		if e.modal {
-			if p.dispatchTrusted(e.id, EventCancel, false, true, nil) {
-				p.CloseDialog(e.id, "", false)
+			// The cancel event of Escape is cancelable only when the user pressed a
+			// key or button since a close request last used that (observed in
+			// Chrome; HTML Standard close watchers, history-action activation).
+			cancelable := p.in().activation
+			p.in().activation = false
+			if p.dispatchTrusted(e.id, EventCancel, false, cancelable, nil) {
+				p.closeDialog(e.id, "", false, closeEscape)
 			}
 			return true
 		}

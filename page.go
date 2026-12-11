@@ -261,13 +261,14 @@ type Page struct {
 	cqSeen           bool
 	inLayout         bool
 	cqSnap           onehtml.ContainerSizer
-	scrollGroups     []NodeID // live ::scroll-marker-group nodes, see scrollmarker.go
-	genBtnLast       NodeID   // last scroll button whose element's counters are still in scope
-	genBtnBase       int      // counters in scope before that element
-	targetGroups     []NodeID // elements with scroll-target-group: auto, see scrollui_links.go
-	buttonOwners     []NodeID // elements with ::scroll-button() boxes, see scrollbutton.go
-	backdropOwners   []NodeID // elements with a ::backdrop box, see backdrop.go
-	scrollX, scrollY float64  // the viewport offsets, also in scrolls
+	scrollGroups     []NodeID               // live ::scroll-marker-group nodes, see scrollmarker.go
+	colMarks         map[NodeID]*colMarkSet // column scroll markers by container, see scrollmarker_column.go
+	genBtnLast       NodeID                 // last scroll button whose element's counters are still in scope
+	genBtnBase       int                    // counters in scope before that element
+	targetGroups     []NodeID               // elements with scroll-target-group: auto, see scrollui_links.go
+	buttonOwners     []NodeID               // elements with ::scroll-button() boxes, see scrollbutton.go
+	backdropOwners   []NodeID               // elements with a ::backdrop box, see backdrop.go
+	scrollX, scrollY float64                // the viewport offsets, also in scrolls
 	scrolls          [][2]float64
 	// snapDue lists the scroll containers with a snap type that were laid out
 	// in the current pass; each settles on a snap position when it ends.

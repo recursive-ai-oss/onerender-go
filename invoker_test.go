@@ -70,9 +70,9 @@ func TestInvokerDialogCommands(t *testing.T) {
 	if got := p.DialogReturnValue(d); got != "rq" {
 		t.Errorf("return value %q, want rq", got)
 	}
-	want := "d:command(show-modal from button#b0 cancelable=true bubbles=false iface=CommandEvent)," +
-		"d:command(show-modal from button#b0 cancelable=true bubbles=false iface=CommandEvent)," +
-		"d:command(request-close from button#b2 cancelable=true bubbles=false iface=CommandEvent),d:cancel,d:close"
+	want := "d:command(show-modal from button#b0 cancelable=true bubbles=false iface=CommandEvent),d:beforetoggle," +
+		"d:command(show-modal from button#b0 cancelable=true bubbles=false iface=CommandEvent),d:toggle," +
+		"d:command(request-close from button#b2 cancelable=true bubbles=false iface=CommandEvent),d:cancel,d:beforetoggle,d:toggle,d:close"
 	if got := strings.Join(*log, ","); got != want {
 		t.Fatalf("events:\n got %s\nwant %s", got, want)
 	}

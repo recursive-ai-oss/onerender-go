@@ -68,7 +68,11 @@ func (p *Page) ScrollControls(container NodeID) []ScrollControl {
 		cur := p.activeMarker(g)
 		for m := t.nodes[g].first; m != NoNode; m = t.nodes[m].next {
 			if t.nodes[m].pseudo == PseudoScrollMarker {
-				add(m, ScrollRoleLink).Current = m == cur
+				c := add(m, ScrollRoleLink)
+				c.Current = m == cur
+				if cont, i, ok := p.columnMarkerOf(m); ok {
+					c.Current = p.scrollUI.colCur[cont] == i
+				}
 			}
 		}
 	}
