@@ -339,7 +339,9 @@ func (p *Page) activeMarker(g NodeID) NodeID {
 		return ms[0]
 	}
 	primaryX := scrollsX && (vertical || !scrollsY)
-	return pickCurrentTarget(ms, rects, have, port, scrollsX, scrollsY, primaryX)
+	blockX := vertical
+	flip := st != nil && st.WritingMode.blocksLeftward()
+	return pickCurrentTarget(ms, rects, have, port, scrollsX, scrollsY, primaryX, blockX, flip)
 }
 
 // pickCurrentTarget chooses the marker that matches :target-current: the first
@@ -348,7 +350,7 @@ func (p *Page) activeMarker(g NodeID) NodeID {
 // that the most visible one. Browsers' choice, observed in Chrome: it flips
 // when half of an 80px target is left in a 100px port, which the position
 // based selection of CSS Overflow 5 section 3.1.5 does not.
-func pickCurrentTarget(ms []NodeID, rects []Rect, have []bool, port Rect, x, y, primaryX bool) NodeID {
+func pickCurrentTarget(ms []NodeID, rects []Rect, have []bool, port Rect, x, y, primaryX, blockX, flip bool) NodeID {
 	shown := func(lo, size, plo, psize float64) (vis, need float64) {
 		vis = math.Min(lo+size, plo+psize) - math.Max(lo, plo)
 		if vis < 0 {
@@ -356,7 +358,7 @@ func pickCurrentTarget(ms []NodeID, rects []Rect, have []bool, port Rect, x, y, 
 		}
 		return vis, math.Min(size, psize) / 2
 	}
-	best, bestVis := -1, -1.0
+	best, bestVis, first := -1, -1.0, -1
 	for i, r := range rects {
 		if !have[i] {
 			continue
@@ -365,7 +367,16 @@ func pickCurrentTarget(ms []NodeID, rects []Rect, have []bool, port Rect, x, y, 
 		vy, ny := shown(r.Y, r.H, port.Y, port.H)
 		enough := (!x || vx >= nx-scrollUIEps) && (!y || vy >= ny-scrollUIEps)
 		if enough {
-			return ms[i]
+			if !(x && y) {
+				return ms[i]
+			}
+			// A container that scrolls both ways selects along the block
+			// axis first, then the inline axis (CSS Overflow 5 section
+			// 3.1.5): the earliest target there, not the first in tree order.
+			if first < 0 || scrollBefore(r, rects[first], blockX, flip) {
+				first = i
+			}
+			continue
 		}
 		v := vy
 		if primaryX {
@@ -375,10 +386,38 @@ func pickCurrentTarget(ms []NodeID, rects []Rect, have []bool, port Rect, x, y, 
 			best, bestVis = i, v
 		}
 	}
+	if first >= 0 {
+		return ms[first]
+	}
 	if best < 0 {
 		return ms[0]
 	}
 	return ms[best]
+}
+
+// scrollBefore reports whether box a comes before b in scroll order: along the
+// block axis (x for vertical writing, flipped when blocks run leftward), then
+// along the inline axis.
+func scrollBefore(a, b Rect, blockX, flip bool) bool {
+	block := func(r Rect) float64 {
+		if blockX {
+			if flip {
+				return -(r.X + r.W)
+			}
+			return r.X
+		}
+		return r.Y
+	}
+	inline := func(r Rect) float64 {
+		if blockX {
+			return r.Y
+		}
+		return r.X
+	}
+	if ba, bb := block(a), block(b); ba != bb {
+		return ba < bb
+	}
+	return inline(a) < inline(b)
 }
 
 // isScrollPseudo reports whether id is a scroll button or a scroll marker.
