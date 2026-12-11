@@ -140,6 +140,7 @@ func TestGetAppRegion(t *testing.T) {
 func TestForcedLinksKeepAuthorSystemColours(t *testing.T) {
 	for _, dark := range []bool{false, true} {
 		for _, c := range []struct{ rule, want string }{
+			{"a{color:CanvasText}", "canvastext"},
 			{"a{color:ButtonText}", "buttontext"},
 			{"a{color:GrayText !important}", "graytext"},
 			{"a{color:inherit}", "linktext"},

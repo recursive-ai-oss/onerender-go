@@ -125,9 +125,9 @@ func (p *Page) inLinkSubtree(n onehtml.Node) bool {
 }
 
 // authorSystemColour reports whether the author wrote a system colour as the
-// colour of an element, which forced colors keep. The cascade reports a
-// colour it forced as CanvasText, so that keyword written by the author
-// cannot be told from a forced colour here; it is treated as forced.
+// colour of an element, which forced colors keep (CSS Color Adjust 1 section
+// 3.1). The specification the cascade reports is the author's own, not the
+// colour forcing put in its place.
 func authorSystemColour(sp onehtml.Specified) bool {
-	return sp.Kind == onehtml.SpecifiedSystemColor && sp.Origin == onehtml.OriginAuthor && sp.SystemColor != "canvastext"
+	return sp.Kind == onehtml.SpecifiedSystemColor && sp.Origin == onehtml.OriginAuthor
 }
