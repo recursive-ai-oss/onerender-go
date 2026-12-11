@@ -677,7 +677,7 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		if _, ok := cxA[idx]; ok {
 			p.a, p.d = math.Max(p.a, cxA[idx]), math.Max(p.d, cxD[idx])
 		}
-		if bst.Emph.Mark != "" && !inRubyBase {
+		if bst.Emph.Mark != "" && !inRubyBase && !emphasisFitsNormalLeading(bst) {
 			bu := c.emphasisUnder(bst)
 			ext, outside := c.emphasisReach(bst, p.m, bu), c.emphasisOutside(bst, bu)
 			if !bu && first {

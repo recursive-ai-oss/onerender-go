@@ -19,6 +19,28 @@ func TestEmphasisGrowsTightLine(t *testing.T) {
 	}
 }
 
+// With line-height normal the marks of an inline box stand beyond the line
+// box, and the line and the text on it stay where they are without marks;
+// the marks of the block's own text still make room.
+func TestEmphasisLeavesNormalLineAlone(t *testing.T) {
+	h := func(css string) (float64, float64) {
+		p := newTestPage(t, `<style>body{margin:0;font:20px Liberation Sans}a{`+css+`}</style><div id=d><a id=a>seen</a></div>`, 400, 300)
+		return rectOf(t, p, "d").H, rectOf(t, p, "a").Y
+	}
+	ph, py := h("")
+	mh, my := h("text-emphasis:filled circle")
+	if mh != ph || my != py {
+		t.Errorf("with marks: line %v, text top %v; without: %v, %v", mh, my, ph, py)
+	}
+	block := func(css string) float64 {
+		p := newTestPage(t, `<style>body{margin:0;font:16px Liberation Sans}p{margin:0;`+css+`}</style><p id=p>emphasis</p>`, 400, 300)
+		return rectOf(t, p, "p").H
+	}
+	if got, plain := block("text-emphasis:circle"), block(""); got <= plain {
+		t.Errorf("block with its own marks is %v tall, want more than %v", got, plain)
+	}
+}
+
 func TestCaretInTabTakesNearerEnd(t *testing.T) {
 	// A caret inside a tab goes to the nearer end of the tab.
 	p := newTestPage(t, `<body style="margin:0;font:16px/20px Liberation Sans"><pre id=p style="margin:0">  tab	spaced</pre>`, 800, 200)

@@ -6,6 +6,9 @@ All notable changes to this module are documented here. The format follows [Keep
 
 ### Changed
 - A datetime-local input in a face with narrow digits (Carlito) is two pixels wider, as in browsers.
+- `Page.Resize` with a new device pixel ratio lays every box out again at that ratio (line heights and widths are rounded to device pixels), so the page equals one made at the final size and ratio; it also keeps the page's own style sheets (the form controls' default look was lost on any resize that changed the media environment).
+- Emphasis marks on a line with `line-height: normal` no longer push the line down: browsers draw them beyond the line box.
+- The picker button of date and time inputs is drawn as Chrome draws it (a black calendar outline with two tabs, a 14 px clock).
 - Spell checking never offers Han, kana or bopomofo text as words: UAX #29 cuts those scripts at every character, so no segment of them is a word, and a paragraph with no other letters is not sent to the host.
 - A style change that only recolours a block (text colour and fill, background, outline and text decoration colours) or changes its opacity no longer lays anything out or shapes text: the fragments stand and the next paint reads the new style. Text that is laid out again for another reason is shaped from memory up to 16 KiB per text. Shaping, segmenting and run building reuse the layout's buffers, so a frame that restyles a block of 1,000 emoji allocates nothing at steady state.
 
