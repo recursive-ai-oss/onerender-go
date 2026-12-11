@@ -179,7 +179,7 @@ func parseComputedWith(st *Style, cs *onehtml.ComputedStyle, get func(string) st
 	}
 	st.TextSpacingTrim = parseSpacingTrim(get("text-spacing-trim"))
 	st.HangingPunctuation = parseHangingPunctuation(get("hanging-punctuation"))
-	st.Emph = emphasisFromLonghands(get, st.WritingMode.Vertical(), nil, nil)
+	st.Emph = emphasisFromLonghands(get, st.WritingMode.Vertical())
 	st.Emph.resolveAuto(st.Lang)
 	if st.Display == DisplayRubyText {
 		// Emphasis marks apply to the ruby base only (CSS Text Decoration 3

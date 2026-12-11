@@ -30,7 +30,7 @@ func orderedShorthandOf(name string) string {
 
 // hasWholeShorthand reports whether the element declares one of them.
 func hasWholeShorthand(get func(string) string) bool {
-	return get("offset") != "" || get("text-box") != "" || get("position-try") != "" || get("text-emphasis") != ""
+	return get("offset") != "" || get("text-box") != "" || get("position-try") != ""
 }
 
 // orderedGet wraps get for an element that declares one of the shorthands:
@@ -83,14 +83,14 @@ func orderedGet(get func(string) string, styles *onehtml.Styles, n onehtml.Node)
 	}
 }
 
-// orderKey appends the order of the declarations of the shorthands above (and
-// text-emphasis) to a style class key: the class key lists properties in the
+// orderKey appends the order of the declarations of the shorthands above to a
+// style class key: the class key lists properties in the
 // cascade's table order, which loses the order these need.
 func orderKey(kb []byte, get func(string) string, styles *onehtml.Styles, n onehtml.Node) []byte {
 	if styles == nil || !hasWholeShorthand(get) {
 		return kb
 	}
-	for _, d := range declaredWhere(styles, n, func(x string) bool { return orderedShorthandOf(x) != "" || hasPrefix(x, "text-emphasis") }) {
+	for _, d := range declaredWhere(styles, n, func(x string) bool { return orderedShorthandOf(x) != "" }) {
 		kb = append(kb, 4)
 		kb = append(kb, d.name...)
 	}

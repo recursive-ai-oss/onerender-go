@@ -4,8 +4,6 @@ import (
 	"math"
 	"unicode"
 	"unicode/utf8"
-
-	"recursiveai.org/go/onehtml"
 )
 
 // Emphasis marks (CSS Text Decoration 3 section 3): a small mark drawn next
@@ -149,55 +147,16 @@ func parseEmphasisSkip(v string) EmphasisSkip {
 	return s
 }
 
-// emphasisFromLonghands reads the text-emphasis properties of one style.
-// get reads a computed value by name. The text-emphasis shorthand reaches us
-// unexpanded, so the declarations of the element, in order, say what the
-// style and the colour are: a longhand and the shorthand in one rule or
-// style attribute rank by order of appearance (CSS Cascade 4 section 6.4).
-// Without them (a generated box has no matched rules) the shorthand fills in
-// the longhands that are still at their initial values. parent supplies what
-// a written inherit stands for; nil reads it as the initial value.
-func emphasisFromLonghands(get func(string) string, vertical bool, decls []declaration, parent *EmphasisSpec) EmphasisSpec {
+// emphasisFromLonghands reads the text-emphasis properties of one style. get
+// reads a computed value by name; the cascade expands the text-emphasis
+// shorthand and inherits the longhands, so inherit and initial need no care
+// here.
+func emphasisFromLonghands(get func(string) string, vertical bool) EmphasisSpec {
 	var e EmphasisSpec
-	styleV, colorV := get("text-emphasis-style"), get("text-emphasis-color")
-	inhStyle, inhColor := false, false
-	if sh := trimSpace(get("text-emphasis")); sh != "" {
-		if sty, col, ok := emphasisReplay(decls); ok {
-			styleV, colorV = sty, col
-		} else {
-			sty, col := splitEmphasisShorthand(sh)
-			if trimSpace(styleV) == "none" || styleV == "" {
-				styleV = sty
-			}
-			if trimSpace(colorV) == "currentcolor" || colorV == "" {
-				if col != "" {
-					colorV = col
-				}
-			}
-		}
-		switch asciiLower(trimSpace(styleV)) {
-		case "inherit", "unset":
-			inhStyle = true
-		case "initial":
-			styleV = "none"
-		}
-		switch asciiLower(trimSpace(colorV)) {
-		case "inherit", "unset":
-			inhColor = true
-		case "initial":
-			colorV = "currentcolor"
-		}
-	}
-	if inhStyle && parent != nil {
-		e.Mark = parent.Mark
-	} else if m, ok := parseEmphasisStyle(styleV, vertical); ok && !inhStyle {
+	if m, ok := parseEmphasisStyle(get("text-emphasis-style"), vertical); ok {
 		e.Mark = m
 	}
-	if inhColor && parent != nil {
-		e.Color, e.HasColor = parent.Color, parent.HasColor
-	} else if c := trimSpace(colorV); c != "" && !inhColor && asciiLower(c) != "currentcolor" {
-		// The shorthand's colour is written text (a name, a hex colour);
-		// the longhand's is the computed form. cssColor reads both.
+	if c := trimSpace(get("text-emphasis-color")); c != "" && asciiLower(c) != "currentcolor" {
 		if col, ok := cssColor(c, Color{}); ok {
 			e.Color, e.HasColor = col, true
 		}
@@ -207,108 +166,6 @@ func emphasisFromLonghands(get func(string) string, vertical bool, decls []decla
 	e.auto = hasWord(asciiLower(pos), "auto")
 	e.Skip = parseEmphasisSkip(get("text-emphasis-skip"))
 	return e
-}
-
-// splitEmphasisShorthand separates the style words of a text-emphasis value
-// from its colour.
-func splitEmphasisShorthand(sh string) (sty, col string) {
-	for _, w := range fieldsTop(sh) {
-		if isEmphasisStyleWord(w) {
-			if sty != "" {
-				sty += " "
-			}
-			sty += w
-		} else if col == "" {
-			col = w
-		}
-	}
-	return sty, col
-}
-
-// emphasisReplay applies the text-emphasis declarations of an element in
-// order and returns the style and colour text they leave. ok is false when
-// none of them is the shorthand, where the cascade's longhands are right as
-// they are. The shorthand sets both longhands, to their initial values for
-// what it leaves out (CSS Text Decoration 3 section 3.1).
-func emphasisReplay(decls []declaration) (sty, col string, ok bool) {
-	sty, col = "none", "currentcolor"
-	for _, d := range decls {
-		v := trimSpace(d.value)
-		switch d.name {
-		case "text-emphasis":
-			ok = true
-			switch asciiLower(v) {
-			case "inherit", "initial", "unset":
-				sty, col = asciiLower(v), asciiLower(v)
-			default:
-				sty, col = splitEmphasisShorthand(v)
-				if sty == "" {
-					sty = "none"
-				}
-				if col == "" {
-					col = "currentcolor"
-				}
-			}
-		case "text-emphasis-style":
-			sty = v
-		case "text-emphasis-color":
-			col = v
-		}
-	}
-	return sty, col, ok
-}
-
-// emphasisOf computes an element's emphasis. The text-emphasis shorthand
-// reaches us unexpanded and only on the element that wrote it, so an element
-// that declares neither the shorthand nor a longhand takes its parent's
-// style and colour here instead of the longhands' inherited initial values.
-// decls are the element's text-emphasis declarations in order, when known.
-func emphasisOf(cs *onehtml.ComputedStyle, parent *Style, vertical bool, decls []declaration) EmphasisSpec {
-	var pe *EmphasisSpec
-	if parent != nil {
-		pe = &parent.Emph
-	}
-	e := emphasisFromLonghands(cs.Get, vertical, decls, pe)
-	if parent == nil || trimSpace(cs.Get("text-emphasis")) != "" {
-		return e
-	}
-	declared := func(name string) bool {
-		src, ok := cs.Source(name)
-		return ok && !src.Initial && !src.Inherited
-	}
-	if !declared("text-emphasis-style") {
-		e.Mark = parent.Emph.Mark
-	}
-	if !declared("text-emphasis-color") {
-		e.Color, e.HasColor = parent.Emph.Color, parent.Emph.HasColor
-	}
-	return e
-}
-
-// emphasisDeclared lists the text-emphasis declarations of an element in
-// order.
-func emphasisDeclared(styles *onehtml.Styles, n onehtml.Node) []declaration {
-	if styles == nil || !n.Valid() {
-		return nil
-	}
-	return declaredWhere(styles, n, func(name string) bool {
-		return name == "text-emphasis" || name == "text-emphasis-style" || name == "text-emphasis-color"
-	})
-}
-
-func isEmphasisStyleWord(w string) bool {
-	if w == "" {
-		return false
-	}
-	if w[0] == '"' || w[0] == '\'' {
-		return true
-	}
-	switch w = asciiLower(w); w {
-	case "none", "filled", "open":
-		return true
-	}
-	_, ok := emphasisShapes[w]
-	return ok
 }
 
 // canTakeEmphasis reports whether the character at the start of s gets a

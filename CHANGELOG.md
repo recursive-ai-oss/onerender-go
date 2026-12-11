@@ -15,6 +15,11 @@ All notable changes to this module are documented here. The format follows [Keep
 - `DisplayList.FilterElementID(i)`: the `id` of the SVG `<filter>` element a `filter: url(#id)` scope names, so a consumer does not parse the markup.
 
 ### Changed
+- `Page.ResolvedValue` answers for `::placeholder` and `::selection` of an element that nothing styles through them: the inherited text properties read as the element's, a background as transparent.
+- The focus ring of a text field, text area, drop-down, button or colour input that has a border lies over the border (its outer edge on the border edge) and follows the rounded corners of the native face; a borderless control's ring stays one pixel outside.
+- The arrow of an input with a `datalist` is a solid triangle shown while the input has the focus or the pointer over it; an idle input shows none, as in browsers.
+- A forced break among the children of a block with a set height, below the block's own bottom edge, no longer moves the content that follows the block in the columns of a container.
+- Builds on an onehtml that expands the `text-emphasis` and `-webkit-text-stroke` shorthands; the emphasis properties are read from the cascade's longhands.
 - A caret blink no longer paints the page: while the selection of the focused editing host is collapsed its caret is always the last item of the display list (transparent in the off phase), and a blink rewrites that item in place; moving the caret moves the item. A text control's caret is the host's to draw, so a blink or a click that only moves it leaves the list as it is. Painting a 20,000-row page per blink took tens of milliseconds and now takes microseconds.
 - Placing a caret in a long text reads each text box's source map once per layout instead of once per line, and counts grapheme boundaries in one pass: a click in a 25,000-line `textarea` or editing host costs about 15 ms where it grew with the square of the line count (and focusing a long editing host took minutes).
 - Pseudo-element styles of elements that share a style (the markers of a list's items) are shared, and a page whose rules name no `::scroll-button()` never asks the cascade for one: loading and laying out 1,000 rows takes a third of the time and half the allocation.

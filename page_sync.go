@@ -294,7 +294,7 @@ func (p *Page) styleFrom(n onehtml.Node, cs *onehtml.ComputedStyle, parent NodeI
 			st.SVGOverflowShown = true
 		}
 	}
-	st.Emph = emphasisOf(cs, ps, st.WritingMode.Vertical(), emphasisDeclared(p.styles, n))
+	st.Emph = emphasisFromLonghands(cs.Get, st.WritingMode.Vertical())
 	st.Emph.resolveAuto(st.Lang)
 	if st.Display == DisplayRubyText {
 		// rt { text-emphasis: none } (CSS Text Decoration 3 section 3.2).
