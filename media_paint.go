@@ -467,7 +467,7 @@ func (q *painter) paintMediaMenu() {
 		if m.ui.menu == 0 || !p.tree.valid(m.id) {
 			continue
 		}
-		panel, n, first, ok := p.menuGeo(m)
+		view, ok := p.menuView(m)
 		if !ok {
 			continue
 		}
@@ -482,12 +482,20 @@ func (q *painter) paintMediaMenu() {
 		}
 		q.l.SetNode(m.id)
 		c := &mediaPaint{q: q, node: m.id, idx: 1 << 13}
+		panel := view.panel
 		c.q.l.FillRoundedRect(q.uid(m.id, partMediaMenu, 0), panel, uniformRadii(4), SolidPaint(bg))
 		rows := m.menuRows()
-		for i := 0; i < n && first+i < len(rows); i++ {
-			r := rows[first+i]
-			rr := Rect{panel.X, panel.Y + float64(i)*mediaMenuRowH, panel.W, mediaMenuRowH}
-			if first+i == m.ui.row {
+		// Rows cut by the panel's edge need a clip.
+		clipped := view.total > panel.H && m.audio
+		clipped = clipped && q.l.PushClipRect(q.uid(m.id, partMediaMenu, 1), panel) == nil
+		for i := range rows {
+			y := panel.Y + float64(i)*view.rowH - view.off
+			if y+view.rowH <= panel.Y || y >= panel.Y+panel.H {
+				continue
+			}
+			r := rows[i]
+			rr := Rect{panel.X, y, panel.W, view.rowH}
+			if i == m.ui.row {
 				c.rrect(rr, 0, hov)
 			}
 			q.mediaText(c, r.label, rr.X+48, rr.Y+rr.H/2, fg, st)
@@ -507,6 +515,9 @@ func (q *painter) paintMediaMenu() {
 				b.Close()
 				c.path(&b, fg)
 			}
+		}
+		if clipped {
+			q.l.PopClip()
 		}
 	}
 }
