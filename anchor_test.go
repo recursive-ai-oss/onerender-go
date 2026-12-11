@@ -84,12 +84,12 @@ func TestAnchorImplicitPseudoElement(t *testing.T) {
 }
 
 // no-overflow hides a box that overflows its inset-modified containing block,
-// and anchors-valid one whose default anchor is missing (section 6); a hidden
+// and anchors-visible one whose default anchor is missing (section 6); a hidden
 // box leaves no ink and takes no hits.
 func TestPositionVisibilityHidesBox(t *testing.T) {
 	p := newTestPage(t, anchorPage+`<div style="position:absolute;left:100px;top:10px;width:40px;height:20px;anchor-name:--a"></div>
 <div id=t style="position:absolute;position-anchor:--a;position-area:bottom;width:10px;height:400px;background:red;position-visibility:no-overflow"></div>
-<div id=u style="position:absolute;position-anchor:--none;left:0;top:200px;width:10px;height:10px;background:red;position-visibility:anchors-valid;justify-self:anchor-center"></div></div></body>`, 500, 400)
+<div id=u style="position:absolute;position-anchor:--none;left:0;top:200px;width:10px;height:10px;background:red;position-visibility:anchors-visible;justify-self:anchor-center"></div></div></body>`, 500, 400)
 	for _, pt := range [][2]float64{{120, 100}, {5, 205}} {
 		if el := p.ElementFromPoint(pt[0], pt[1]); el == byID(t, p, "t") || el == byID(t, p, "u") {
 			t.Fatalf("hidden box hit at %v", pt)
