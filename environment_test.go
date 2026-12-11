@@ -12,10 +12,10 @@ body{margin:0}
 #cl{width:calc(100px + env(safe-area-inset-left));height:10px}
 #cp{--pad: env(keyboard-inset-bottom);padding-bottom:var(--pad);height:5px}
 #kid{height:5px}
-#t::before{content:"";display:block;width:env(safe-area-inset-left);height:6px}
+.g::before{content:"";display:block;width:env(safe-area-inset-left);height:6px}
 #plain{width:50px;height:10px}
 </style>
-<div id=bar>x</div><div id=fb></div><div id=cl></div><div id=cp><div id=kid></div></div><div id=t></div><div id=plain></div><input id=in value=abc>`
+<div id=bar>x</div><div id=fb></div><div id=cl></div><div id=cp><div id=kid></div></div><div id=t class=g></div><div id=t2 class=g></div><div id=plain></div><input id=in value=abc>`
 
 func envPageWith(t *testing.T, env map[string]string) *Page {
 	t.Helper()
@@ -44,8 +44,10 @@ func TestEnvironmentOptionReachesLayout(t *testing.T) {
 	if r := rectOf(t, p, "cp"); r.H != 285 {
 		t.Errorf("custom property holding env(): height %v, want 285", r.H)
 	}
-	if r := rectOf(t, p, "t"); r.H != 6 {
-		t.Errorf("generated content height %v, want 6", r.H)
+	for _, id := range []string{"t", "t2"} {
+		if r := rectOf(t, p, id); r.H != 6 {
+			t.Errorf("%s: generated content height %v, want 6", id, r.H)
+		}
 	}
 	def := envPageWith(t, nil)
 	if r := rectOf(t, def, "bar"); r.H != 20 {
@@ -80,7 +82,7 @@ func TestSetEnvironmentEqualsFreshPage(t *testing.T) {
 			if a, b := dumpList(inc), dumpList(fresh); a != b {
 				t.Fatalf("seed %d step %d, env %v: incremental differs from a fresh page:\n%s", seed, step, env, firstDiff(b, a))
 			}
-			for _, id := range []string{"bar", "fb", "cl", "cp", "kid", "t", "plain", "in"} {
+			for _, id := range []string{"bar", "fb", "cl", "cp", "kid", "t", "t2", "plain", "in"} {
 				if a, b := rectOf(t, inc, id), rectOf(t, fresh, id); a != b {
 					t.Fatalf("seed %d step %d: %s is %v, fresh %v", seed, step, id, a, b)
 				}
