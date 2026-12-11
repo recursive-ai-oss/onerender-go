@@ -1,17 +1,21 @@
-// Package onerender lays out and paints HTML and CSS without a browser: a
-// styled tree (from a parsed document or built with Go calls) becomes boxes,
-// fragments, a retained display list, pages and hit-test answers, and from
-// there pixels, paginated documents or accessibility facts. It runs no
-// scripts and fetches nothing: the host passes the clock, the input events and
-// every resource.
+// Package onerender turns HTML and CSS into tagged PDF, PNG or a display list
+// in pure Go: no browser to install or drive, no cgo and no JavaScript engine.
+// It is a layout engine (flow, floats, flex, grid, tables, multi-column, paged
+// media) that runs inside your program, for invoices, reports, social cards,
+// email previews and HTML user interfaces, where the alternative is headless
+// Chrome or wkhtmltopdf. The same document, viewport, fonts and time give the
+// same geometry, display list, pixels and PDF bytes on every platform. For a
+// single call that renders a page, see [recursiveai.org/go/onerender/render];
+// this package is the low level it is built on: a [Page] of styled boxes that
+// you lay out, paint, hit-test and feed input. It runs no scripts and fetches
+// nothing: the host passes the clock, the input events and every resource.
 //
 // The engine is retained and incremental. A [Page] keeps its box and fragment
 // trees between frames, restyles and lays out only what a change reached, and
 // patches transforms and opacities in the display list without laying out at
 // all. Layout, hit testing and painting follow CSS 2.2 and the modules named
 // in the property docs, with browsers' behaviour where the specifications
-// leave a choice. Output is deterministic: the same document, viewport, fonts
-// and time give the same geometry, display list and pixels on every platform.
+// leave a choice.
 //
 // The packages:
 //
