@@ -722,13 +722,16 @@ const (
 // Defs the markup of the element and what it references, Box the reference
 // box (the element's border box, which objectBoundingBox units refer to) and
 // Region a rectangle that holds the filter region, both in the local space of
-// the scope.
+// the scope. When Doc is not empty it is the source of a whole SVG document
+// that holds the filter element, as filter: url(file.svg#id) names it, and Defs
+// is empty.
 type FilterOp struct {
 	Kind    FilterKind
 	A, B, C float64
 	Color   Color
 	Ref     string
 	Defs    string
+	Doc     string
 	Box     Rect
 	Region  Rect
 }
