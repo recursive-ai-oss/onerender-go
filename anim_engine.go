@@ -20,6 +20,10 @@ type animEngine struct {
 	nodes  map[NodeID]*animNode
 	list   []*animNode
 	events []animEvent
+	// lastTick is the page time of the step before the current one.
+	lastTick float64
+	// holds counts the scroll-driven effects waiting for the next frame.
+	holds int
 	// prevStyles and prevDoc are the style and document the page had before the
 	// update being synchronised: the before-change style of CSS Transitions 1
 	// section 3.
@@ -61,7 +65,11 @@ type animNode struct {
 	instOK bool
 	// hidden is set while the element has display: none.
 	hidden bool
-	comp   *compNode
+	// wasUnder is set while an ancestor has display: none, so the element
+	// has no box and no before-change style; it starts from its starting
+	// style when the ancestor shows (CSS Transitions 2 section 3.3).
+	wasUnder bool
+	comp     *compNode
 	// pseudo is the name ("before" or "after") when the node is a generated
 	// pseudo-element; its transitions follow the owner's DOM node.
 	pseudo string
@@ -227,6 +235,73 @@ func (p *Page) animStyle(id NodeID, n onehtml.Node, cs *onehtml.ComputedStyle, s
 		an = e.add(id)
 	}
 	e.restyle(an, id, n, cs, st, oldSt)
+	if oldSt != nil && (oldSt.Display == DisplayNone) != (st.Display == DisplayNone) {
+		e.displayFlipped(id)
+	}
+}
+
+// underHidden reports whether an ancestor of the node has display: none.
+func (e *animEngine) underHidden(n onehtml.Node) bool {
+	p := e.p
+	for a, d := n.Parent(), 0; a.Valid() && d < 1<<16; a, d = a.Parent(), d+1 {
+		idx := a.Index()
+		if idx >= len(p.domNode) || p.domNode[idx] == NoNode {
+			continue
+		}
+		if st := p.tree.nodes[p.domNode[idx]].style; st != nil && st.Display == DisplayNone {
+			return true
+		}
+	}
+	return false
+}
+
+// displayFlipped brings the animated descendants of an element whose display
+// changed between none and a box in line: those below a hidden element lose
+// their effects, and those below an element that was shown start from their
+// starting style, as an element that was not rendered before does (CSS
+// Transitions 2 section 3.3).
+func (e *animEngine) displayFlipped(root NodeID) {
+	t := e.p.tree
+	stack := []NodeID{root}
+	for len(stack) > 0 {
+		x := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		for c := t.nodes[x].first; c != NoNode; c = t.nodes[c].next {
+			stack = append(stack, c)
+			an := e.nodes[c]
+			if an == nil || an.pseudo != "" || an.cs == nil || an.base == nil || !t.valid(c) {
+				continue
+			}
+			n := e.p.DOMNode(c)
+			if !n.Valid() {
+				continue
+			}
+			if e.underHidden(n) {
+				e.restyleHidden(an)
+				continue
+			}
+			if !an.wasUnder {
+				continue
+			}
+			e.restyle(an, c, n, an.cs, t.nodes[c].style, an.base)
+		}
+	}
+}
+
+// restyleHidden drops the effects of an element with no box because an
+// ancestor has display: none.
+func (e *animEngine) restyleHidden(an *animNode) {
+	now := e.p.Time()
+	for _, a := range an.anims {
+		e.cancel(an, a, now)
+	}
+	for _, x := range an.trans {
+		e.cancel(an, x, now)
+	}
+	an.anims, an.trans = nil, nil
+	an.wasUnder, an.hidden = true, true
+	an.comp = nil
+	an.stale, an.listStale = true, true
 }
 
 // animPseudoStyle is animStyle for the generated ::before or ::after box pid
@@ -287,10 +362,12 @@ func (e *animEngine) restyle(an *animNode, id NodeID, n onehtml.Node, cs *onehtm
 	// An element with no before-change style (new, or not rendered before)
 	// starts from its starting style (CSS Transitions 2 section 3.3).
 	var startCS *onehtml.ComputedStyle
-	wasHidden := prevCS != nil && prevBase != nil && prevBase.Display == DisplayNone
-	if prevCS == nil || wasHidden {
+	under := an.pseudo == "" && e.underHidden(n)
+	wasHidden := an.wasUnder || prevCS != nil && prevBase != nil && prevBase.Display == DisplayNone && !an.keptShown()
+	if !under && (prevCS == nil || wasHidden) {
 		startCS = e.startingFor(an, id, n)
 	}
+	an.wasUnder = under
 	beforeOf := func(prop string) (string, bool) {
 		if startCS != nil && !(wasHidden && prop == "display") {
 			// A starting style that gives the property its ordinary value
@@ -323,6 +400,12 @@ func (e *animEngine) restyle(an *animNode, id NodeID, n onehtml.Node, cs *onehtm
 	an.varText, an.varDone = nil, false
 	an.instOK = true
 	an.hidden = base.Display == DisplayNone
+	if under && !an.hidden {
+		// Below a hidden element nothing runs and nothing is observable.
+		e.restyleHidden(an)
+		an.wasUnder = true
+		return
+	}
 	if an.hidden {
 		// An element with no box runs no animation and starts no transition
 		// but one of display, which keeps it shown until it ends (CSS
@@ -365,6 +448,18 @@ func (e *animEngine) restyle(an *animNode, id NodeID, n onehtml.Node, cs *onehtm
 	an.comp = nil
 	an.stale = true
 	an.listStale = true
+}
+
+// keptShown reports whether a running display transition keeps the box of an
+// element with display: none, which makes it rendered still, so its
+// before-change style is the one it shows (CSS Transitions 2 section 4).
+func (an *animNode) keptShown() bool {
+	for _, t := range an.trans {
+		if t.name == "display" && !t.removed {
+			return true
+		}
+	}
+	return false
 }
 
 func (e *animEngine) cancel(an *animNode, x *effect, now float64) {
@@ -489,6 +584,10 @@ func (e *animEngine) reconcileAnims(an *animNode, id NodeID, n onehtml.Node, cs 
 			old.pausedAt, old.paused = now-old.start, true
 		case !d.paused && old.paused:
 			old.start, old.paused = now-old.pausedAt, false
+			if d.tl != nil {
+				old.tlHold = true
+				e.holds++
+			}
 		}
 		out = append(out, old)
 	}
@@ -624,6 +723,10 @@ func (e *animEngine) transTable(cs *onehtml.ComputedStyle) ([]string, map[string
 
 func (e *animEngine) reconcileTransitions(an *animNode, id NodeID, cs *onehtml.ComputedStyle, base *Style, ctx animCtx, now float64, beforeOf func(string) (string, bool)) {
 	props, info := e.transTable(cs)
+	// The display and overlay transitions are decided before the rest: they
+	// say whether the box stays, and browsers report them first (observed in
+	// Chrome).
+	props = displayFirst(props)
 	// A transition whose property is no longer listed is cancelled.
 	var keep []*effect
 	for _, t := range an.trans {
@@ -714,6 +817,25 @@ func (e *animEngine) reconcileTransitions(an *animNode, id NodeID, cs *onehtml.C
 	}
 }
 
+// displayFirst returns the properties with display and then overlay at the
+// front, the others keeping their order.
+func displayFirst(props []string) []string {
+	out := make([]string, 0, len(props))
+	for _, first := range [...]string{"display", "overlay"} {
+		for _, p := range props {
+			if p == first {
+				out = append(out, p)
+			}
+		}
+	}
+	for _, p := range props {
+		if p != "display" && p != "overlay" {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
 func removeEffect(l []*effect, x *effect) []*effect {
 	for i, v := range l {
 		if v == x {
@@ -746,6 +868,7 @@ func (e *animEngine) tick(now float64) {
 			continue
 		}
 		active := false
+		e.displayExit(an, now)
 		for _, t := range an.trans {
 			t.step(now, an.id, &e.events)
 			if t.ended {
@@ -781,6 +904,44 @@ func (e *animEngine) tick(now float64) {
 		}
 	}
 	e.busy = busy
+	e.lastTick = now
+}
+
+// displayExit handles the end of a display transition that takes an element
+// out of rendering. The element then has no box, so what still runs on it is
+// cancelled, each at the elapsed time it last reached, the display transition
+// itself at its duration plus half a millisecond; the display transition then
+// runs, starts and ends in one go (observed in Chrome: cancel events for
+// display and the other properties, then run, start and end of display).
+func (e *animEngine) displayExit(an *animNode, now float64) {
+	if an.base == nil || an.base.Display != DisplayNone || an.hidden && !an.keptShown() {
+		return
+	}
+	var d *effect
+	for _, t := range an.trans {
+		if t.name == "display" && !t.removed && t.phase != phaseAfter && t.phaseAt(t.localTime(now)) == phaseAfter {
+			d = t
+		}
+	}
+	if d == nil {
+		return
+	}
+	dur := d.activeDur() / 1000
+	out := &e.events
+	d.emit(out, an.id, "cancel", dur+0.0005, now)
+	for _, t := range an.trans {
+		if t == d || t.removed {
+			continue
+		}
+		last := math.Min(e.lastTick, now)
+		t.emit(out, an.id, "cancel", t.elapsedSec(last-t.start), now)
+		t.removed, t.ended, t.phase = true, true, phaseAfter
+	}
+	d.emit(out, an.id, "run", 0, now)
+	d.emit(out, an.id, "start", 0, now)
+	d.emit(out, an.id, "end", dur, now)
+	d.phase, d.ended, d.removed = phaseAfter, true, true
+	an.comp = nil
 }
 
 // flush delivers the queued events through the page's event model.
@@ -808,6 +969,31 @@ func (e *animEngine) flush() {
 			ev.AnimationName = a.name
 		}
 		e.p.DispatchEvent(target, ev)
+	}
+}
+
+// releaseHolds lets the scroll-driven effects that were set running again
+// follow their timelines: a frame has come.
+func (e *animEngine) releaseHolds() {
+	if e.holds == 0 {
+		return
+	}
+	e.holds = 0
+	for _, an := range e.list {
+		for _, x := range an.anims {
+			if x.tlHold {
+				x.tlHold = false
+				e.tlDirty = true
+			}
+		}
+	}
+}
+
+// animFrame marks the start of a frame: the scroll-driven animations that
+// were set running again follow their timelines from here.
+func (p *Page) animFrame() {
+	if p.anim != nil {
+		p.anim.releaseHolds()
 	}
 }
 

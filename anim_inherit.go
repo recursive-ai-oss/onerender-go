@@ -88,7 +88,7 @@ func (e *animEngine) inheritInto(an *animNode, vals map[string]string) {
 			}
 			var keep []string
 			for _, k := range f.names {
-				if src, ok := cs.Source(k); ok && src.Inherited {
+				if src, ok := cs.Source(k); ok && (src.Inherited || cssWideInherit(cs, k)) {
 					keep = append(keep, k)
 				}
 			}
@@ -109,6 +109,14 @@ func (e *animEngine) inheritInto(an *animNode, vals map[string]string) {
 		}
 		delete(an.inhKids, c)
 	}
+}
+
+// cssWideInherit reports whether the winning declaration of an inherited
+// property is inherit or unset, which take the parent's value as an
+// unspecified property does (CSS Cascade 5 section 7.3).
+func cssWideInherit(cs *onehtml.ComputedStyle, name string) bool {
+	sp := cs.Specified(name)
+	return sp.Kind == onehtml.SpecifiedCSSWide && (sp.Keyword == "inherit" || sp.Keyword == "unset")
 }
 
 // pushInherited installs on descendant c its style with the animated values
@@ -179,4 +187,28 @@ func (e *animEngine) pushInherited(an *animNode, c NodeID, cs *onehtml.ComputedS
 	}
 	t.SetStyle(c, d)
 	an.inhKids[c] = &inhState{base: base, pushed: d, sig: sig}
+}
+
+// inheritedAnimValue is the value of an inherited property that the element
+// takes from an ancestor whose transition or animation changes it: the
+// animated value is the computed value descendants inherit (CSS Animations 1
+// section 3). It reports false when the element sets the property itself, or
+// nothing above it animates it.
+func (p *Page) inheritedAnimValue(id NodeID, n onehtml.Node, cs *onehtml.ComputedStyle, name string) (string, bool) {
+	for d := 0; d < 1<<16 && cs != nil; d++ {
+		if src, ok := cs.Source(name); !ok || !(src.Inherited || cssWideInherit(cs, name)) {
+			return "", false
+		}
+		n = n.Parent()
+		if !n.Valid() || n.Kind() != onehtml.ElementNode {
+			return "", false
+		}
+		cs = p.styles.ComputedStyle(n)
+		if pid := p.NodeOf(n); pid != NoNode {
+			if v, ok := p.animOverride(pid, name); ok {
+				return v, true
+			}
+		}
+	}
+	return "", false
 }
