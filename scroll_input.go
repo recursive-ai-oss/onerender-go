@@ -461,9 +461,10 @@ type Cursor struct {
 
 // CursorAt returns the cursor to show with the pointer at a viewport point:
 // the computed cursor of the element under it (CSS UI 4 section 6.1). The
-// value auto is resolved to a text cursor over selectable text in a control
-// and to the default arrow elsewhere; links show a pointer by the user-agent
-// style sheet. A point outside the page has no cursor: ok is false.
+// user-agent style sheet gives links a pointer and text controls a text
+// cursor; where nothing sets one the kind is "auto", which leaves the choice
+// (an arrow, or a text cursor over text) to the host, as browsers report it.
+// A point outside the page has no cursor: ok is false.
 func (p *Page) CursorAt(x, y float64) (Cursor, bool) {
 	if math.IsNaN(x) || math.IsNaN(y) || math.IsInf(x, 0) || math.IsInf(y, 0) {
 		return Cursor{}, false
@@ -506,8 +507,8 @@ func parseCursor(v string) Cursor {
 		}
 		c.Kind = asciiLower(part)
 	}
-	if c.Kind == "" || c.Kind == "auto" {
-		c.Kind = "default"
+	if c.Kind == "" {
+		c.Kind = "auto"
 	}
 	return c
 }

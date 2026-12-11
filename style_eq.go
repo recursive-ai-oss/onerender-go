@@ -614,6 +614,12 @@ func eqFlexStyle(a, b *FlexStyle) bool {
 	if a.Wrap != b.Wrap {
 		return false
 	}
+	if a.Balance != b.Balance {
+		return false
+	}
+	if a.LineCount != b.LineCount {
+		return false
+	}
 	if a.Grow != b.Grow {
 		return false
 	}

@@ -1,6 +1,8 @@
 package onerender
 
 import (
+	"strings"
+
 	"recursiveai.org/go/onehtml"
 )
 
@@ -11,6 +13,20 @@ import (
 // leaking, only colours may differ: the visited style supplies the colour
 // properties and every other property, and every computed-style query, keeps
 // the ordinary style.
+
+// resolveLink is the address a link names: an empty href is the document
+// itself, which resolves to the document's base (URL Standard, relative
+// references; HTML Standard, hyperlink URLs).
+func (p *Page) resolveLink(href string) string {
+	if href == "" {
+		b := p.documentBase()
+		if i := strings.IndexByte(b, '#'); i >= 0 {
+			b = b[:i]
+		}
+		return b
+	}
+	return p.resolveURL(href)
+}
 
 // visitedState is the page's record of visited addresses and the elements
 // they select in the current document.
@@ -124,7 +140,7 @@ func (p *Page) visitedNodes() []onehtml.Node {
 		if !ok {
 			continue
 		}
-		if _, seen := v.urls[p.resolveURL(trimSpace(href))]; seen {
+		if _, seen := v.urls[p.resolveLink(trimSpace(href))]; seen {
 			v.nodes = append(v.nodes, n)
 			inside[idx] = true
 		}

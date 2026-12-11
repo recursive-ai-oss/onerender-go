@@ -1,6 +1,9 @@
 package onerender
 
-import "math"
+import (
+	"math"
+	"strconv"
+)
 
 // FlexDirection is the computed flex-direction.
 type FlexDirection uint8
@@ -75,6 +78,14 @@ type Alignment struct {
 type FlexStyle struct {
 	Direction FlexDirection
 	Wrap      FlexWrap
+	// Balance is flex-wrap: balance (CSS Flexbox 2 section 5.2): the lines
+	// wrap as with wrap, and their items are then spread over the same number
+	// of lines so that the longest is as short as it can be. Wrap is
+	// FlexWrapWrap with it.
+	Balance bool
+	// LineCount is flex-line-count (CSS Flexbox 2 section 6.1), the least
+	// number of lines a balanced container makes; 1 is the initial value.
+	LineCount int
 	// Grow and Shrink are flex-grow and flex-shrink; the initial shrink is 1,
 	// which NewStyle sets (the zero FlexStyle shrinks nothing).
 	Grow, Shrink float64
@@ -116,6 +127,12 @@ func parseFlexComputed(st *Style, get func(string) string) {
 		f.Wrap = FlexWrapWrap
 	case "wrap-reverse":
 		f.Wrap = FlexWrapWrapReverse
+	case "balance":
+		f.Wrap, f.Balance = FlexWrapWrap, true
+	}
+	f.LineCount = 1
+	if n, err := strconv.Atoi(trimSpace(get("flex-line-count"))); err == nil && n > 1 {
+		f.LineCount = min(n, 1<<16)
 	}
 	f.Grow = factorOr(get("flex-grow"), 0)
 	f.Shrink = factorOr(get("flex-shrink"), 1)

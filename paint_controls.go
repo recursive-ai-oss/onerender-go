@@ -69,6 +69,19 @@ func applyNative(st *Style, cs *onehtml.ComputedStyle, n onehtml.Node, styles *o
 	if n.Name() == "select" && cs.Get("appearance") == "menulist-button" && !selectIsListbox(n) {
 		st.nat.css = true
 	}
+	if n.Name() == "input" && (st.nat.off || st.nat.css) {
+		// A colour input whose native face is gone has the border its style
+		// sheet gives it, which takes the text colour; only the native face
+		// draws the grey (observed in browsers).
+		if a, ok := n.Attribute("type"); ok && asciiLower(trimSpace(a.Value())) == "color" &&
+			!authorOnlySets(styles, n, func(p, _ string) bool {
+				return p == "border" || hasPrefix(p, "border") && len(p) > 6 && p[len(p)-6:] == "-color"
+			}) {
+			for i := range st.BorderColor {
+				st.BorderColor[i] = st.Color
+			}
+		}
+	}
 	if v := cs.Get("accent-color"); v != "" && v != "auto" {
 		if c, ok := cssColor(v, st.Color); ok {
 			st.nat.accent, st.nat.hasAccent = c, true
@@ -416,7 +429,13 @@ func (q *painter) paintNative(f *Fragment, g *boxGeom, st *Style) bool {
 // of a drop-down and the resize handle of a textarea.
 func (q *painter) paintNativeAfter(f *Fragment, g *boxGeom, st *Style) {
 	node := f.Node
-	if node == NoNode || st.nat.off {
+	if node == NoNode {
+		return
+	}
+	if st.nat.off || st.nat.css {
+		q.paintStyledSwatch(node, g, st)
+	}
+	if st.nat.off {
 		return
 	}
 	c := q.p.control(node)
@@ -791,4 +810,19 @@ func (q *painter) paintPopup() {
 func (p *Page) isMenuSelect(id NodeID) bool {
 	c := p.control(id)
 	return c != nil && c.kind == ckSelectMenu
+}
+
+// paintStyledSwatch paints the swatch of a colour input that the page styles
+// itself (appearance: none, or its own background or border): the native face
+// is gone, but the swatch inside it stays, inset 4px above and below and 2px
+// at the sides of the content box (observed in browsers).
+func (q *painter) paintStyledSwatch(node NodeID, g *boxGeom, st *Style) {
+	c := q.p.control(node)
+	if c == nil || c.kind != ckColor || st.nat.base {
+		return
+	}
+	fc := &faceCtx{q: q, node: node, st: st, g: g, off: q.p.Disabled(node), idx: 64}
+	if r, ok := q.p.facePart(node, c, ControlPartColorSwatch); ok {
+		fc.swatch(c, r)
+	}
 }

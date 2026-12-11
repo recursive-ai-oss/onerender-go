@@ -813,6 +813,15 @@ func (fx *flexRun) breakLines0(items []*flexItem, limit float64) []*flexLine {
 	if fx.st.Flex.Wrap == FlexWrapNowrap {
 		return []*flexLine{{items: items}}
 	}
+	lines := fx.greedyLines(items, limit)
+	if fx.st.Flex.Balance {
+		lines = fx.balanceLines(items, lines, limit)
+	}
+	return lines
+}
+
+// greedyLines fills each line with as many items as fit in limit.
+func (fx *flexRun) greedyLines(items []*flexItem, limit float64) []*flexLine {
 	ms, me, _, _ := flexTrimSides(fx.st, fx.ax)
 	var lines []*flexLine
 	cur := &flexLine{}
@@ -837,6 +846,82 @@ func (fx *flexRun) breakLines0(items []*flexItem, limit float64) []*flexLine {
 		cur.items = append(cur.items, it)
 	}
 	return append(lines, cur)
+}
+
+// flexBalanceWork bounds the work of balancing lines: the items times the
+// halvings of the search.
+const flexBalanceWork = 1 << 22
+
+// balanceLines spreads the items over as many lines as the greedy fill made,
+// or flex-line-count when that is more, so that the longest line is as short
+// as it can be; earlier lines take the extra when it does not matter (CSS
+// Flexbox 2 section 9.7, flex-wrap: balance). The shortest bound that still
+// fits in that many lines is found by halving; an item longer than limit
+// keeps a line of its own, as in the greedy fill.
+func (fx *flexRun) balanceLines(items []*flexItem, greedy []*flexLine, limit float64) []*flexLine {
+	want := max(len(greedy), fx.st.Flex.LineCount)
+	want = min(want, len(items))
+	if want < 2 || len(items)*64 > flexBalanceWork {
+		return greedy
+	}
+	// lo is the longest single item and hi the longest line the greedy fill
+	// made; the answer lies between them.
+	lo, hi := 0.0, 0.0
+	for _, it := range items {
+		lo = math.Max(lo, it.hypo+it.outerExtraMain())
+	}
+	if len(greedy) < want {
+		// more lines are asked for than the fill made: the bound may go below
+		// the longest line
+		hi = limit
+		if math.IsInf(hi, 1) || hi > 1e12 {
+			hi = 0
+			for _, it := range items {
+				hi += it.hypo + it.outerExtraMain() + fx.gapM
+			}
+		}
+	} else {
+		for _, ln := range greedy {
+			sum := float64(fx.gapM * float64(maxInt(len(ln.items)-1, 0)))
+			for _, it := range ln.items {
+				sum += it.hypo + it.outerExtraMain()
+			}
+			hi = math.Max(hi, sum)
+		}
+	}
+	if hi < lo {
+		hi = lo
+	}
+	best := fx.greedyLines(items, hi)
+	if len(best) > want {
+		return greedy
+	}
+	for i := 0; i < 48 && hi-lo > 1e-6; i++ {
+		mid := (lo + hi) / 2
+		if ls := fx.greedyLines(items, mid); len(ls) <= want {
+			hi, best = mid, ls
+		} else {
+			lo = mid
+		}
+	}
+	// Fewer lines than wanted: split the longest line with several items at
+	// its last item until there are enough.
+	for len(best) < want {
+		k, most := -1, 1
+		for i, ln := range best {
+			if len(ln.items) > most {
+				k, most = i, len(ln.items)
+			}
+		}
+		if k < 0 {
+			break
+		}
+		ln := best[k]
+		tail := &flexLine{items: []*flexItem{ln.items[len(ln.items)-1]}}
+		ln.items = ln.items[:len(ln.items)-1]
+		best = append(best[:k+1], append([]*flexLine{tail}, best[k+1:]...)...)
+	}
+	return best
 }
 
 // resolveFlexible distributes the free space of a line over its items
@@ -1667,6 +1752,9 @@ func (c *layoutCtx) flexIntrinsic(b *Box) (min, max float64) {
 	if !ax.row && wrap && st.Height.Kind == LengthPx {
 		return c.flexColumnWrapIntrinsic(b, items)
 	}
+	if !ax.row && wrap && st.Flex.Balance && st.Height.Kind != LengthPx {
+		return c.flexColumnBalanceIntrinsic(b, items)
+	}
 	n := 0
 	ms, me, cs, ce := flexTrimSides(st, ax)
 	for ii, it := range items {
@@ -1755,6 +1843,62 @@ func (c *layoutCtx) stretchedRatioWidth(b *Box, it *flexItem, singleRow bool) (f
 	return w + e.bpH() + e.ml + e.mr, true
 }
 
+// columnItemMeasure returns the min and max content widths of an item of a
+// column container, its edges, and its border-box height at its max-content
+// width.
+func (c *layoutCtx) columnItemMeasure(it *flexItem, bfc *bfcState, cst *Style) (cmin, cmax float64, ie edgeSet, h float64) {
+	cmin, cmax = c.contribution(it.box)
+	ie = edgeSetNoPercent(it.st)
+	if fl := &it.st.Flex; fl.Basis.Kind == LengthPx && !fl.BasisContent {
+		h = contentFromSpecified(fl.Basis.Px, it.st, ie.bpV()) + ie.bpV()
+	} else if v, ok := c.specifiedSize(it.st.Height, 0, false); ok {
+		h = contentFromSpecified(v, it.st, ie.bpV()) + ie.bpV()
+	} else {
+		bw := math.Max(0, cmax-ie.ml-ie.mr)
+		out := c.layoutBlock(it.box, flowIn{bfc: bfc, cbW: bw, fixedW: bw, hasFixedW: true, forceNewBFC: true, autoH: true, dir: cst.Direction})
+		h = out.frag.H
+	}
+	return
+}
+
+// flexColumnBalanceIntrinsic sizes a column container with a balanced wrap
+// and an automatic height: the items are split into the balanced lines at
+// their natural heights, and the width is the sum of the widest item of each
+// line.
+func (c *layoutCtx) flexColumnBalanceIntrinsic(b *Box, items []*flexItem) (min, max float64) {
+	st := b.Style
+	rowGap, colGap := 0.0, 0.0
+	if l := st.Flex.RowGap; l.IsLengthPercentage() && !l.HasPercent() {
+		rowGap = math.Max(0, l.Resolve(0))
+	}
+	if l := st.Flex.ColumnGap; l.IsLengthPercentage() && !l.HasPercent() {
+		colGap = math.Max(0, l.Resolve(0))
+	}
+	bfc := &bfcState{}
+	cmax := make(map[*flexItem]float64, len(items))
+	for _, it := range items {
+		cn, cx, ie, h := c.columnItemMeasure(it, bfc, st)
+		it.e = ie
+		it.hypo, it.pbM = h, 0
+		it.mMS, it.mME = ie.mt, ie.mb
+		cmax[it] = cx
+		min = math.Max(min, cn)
+	}
+	fx := &flexRun{c: c, b: b, st: st, ax: c.flexAxesOf(st), gapM: rowGap}
+	lines := fx.breakLines0(items, math.Inf(1))
+	for i, ln := range lines {
+		w := 0.0
+		for _, it := range ln.items {
+			w = math.Max(w, cmax[it])
+		}
+		if i > 0 {
+			max += colGap
+		}
+		max += w
+	}
+	return
+}
+
 // flexColumnWrapIntrinsic sizes a wrapping column container with a specified
 // height: the lines are its columns, so its width is the sum of the
 // widest item of each line.
@@ -1784,18 +1928,7 @@ func (c *layoutCtx) flexColumnWrapIntrinsic(b *Box, items []*flexItem) (min, max
 	}
 	count := 0
 	for _, it := range items {
-		cmin, cmax := c.contribution(it.box)
-		ie := edgeSetNoPercent(it.st)
-		var h float64
-		if fl := &it.st.Flex; fl.Basis.Kind == LengthPx && !fl.BasisContent {
-			h = contentFromSpecified(fl.Basis.Px, it.st, ie.bpV()) + ie.bpV()
-		} else if v, ok := c.specifiedSize(it.st.Height, 0, false); ok {
-			h = contentFromSpecified(v, it.st, ie.bpV()) + ie.bpV()
-		} else {
-			bw := math.Max(0, cmax-ie.ml-ie.mr)
-			out := c.layoutBlock(it.box, flowIn{bfc: bfc, cbW: bw, fixedW: bw, hasFixedW: true, forceNewBFC: true, autoH: true, dir: st.Direction})
-			h = out.frag.H
-		}
+		cmin, cmax, ie, h := c.columnItemMeasure(it, bfc, st)
 		if w, ok := c.flexGrownRatioWidth(it, &ie, h, limit, len(items) == 1); ok {
 			cmin, cmax = w+ie.ml+ie.mr, w+ie.ml+ie.mr
 		}

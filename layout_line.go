@@ -68,6 +68,10 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 	A, pre, _ := cloneEdges(pa, orig, *openStack)
 	res := lineResult{}
 	rtl := st.Direction == DirectionRTL
+	if cc := c.p.control(b.Node); rtl && cc != nil && cc.dt != nil {
+		// the fields of a date or time face start at the left edge
+		rtl = false
+	}
 	if st.Bidi == UnicodeBidiPlaintext {
 		// The paragraph takes its direction from its first strong
 		// character, and start alignment follows it (CSS Writing Modes 4
