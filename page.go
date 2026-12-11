@@ -50,6 +50,20 @@ type Options struct {
 	// and whether the resize handle is the large one. Nil leaves them to
 	// Media: one fine pointer that can hover.
 	InputDevices *InputDevices
+	// Environment gives the values env() reads (CSS Environment Variables 1):
+	// a variable name to the CSS text it stands for, such as
+	// "safe-area-inset-top": "44px". They apply to the first style, layout and
+	// paint, to nested documents and to pagination. The user agent's variables
+	// (safe-area-inset-*, safe-area-max-inset-*, keyboard-inset-* and
+	// preferred-text-scale) are 0px, 0px, 0px and 1 until set here; the title
+	// bar area and viewport segment variables are undefined, so env() takes its
+	// fallback. Any other name, including a custom one starting with "--", is
+	// defined by its entry. An entry whose value is not a plain declaration
+	// value, or that holds var(), env() or another substitution, is ignored.
+	// Media queries and container queries never read it. Nil is the defaults.
+	// [Page.SetEnvironment] changes the values of a page in place. A page
+	// built from a tree or a [Builder] has no cascade, so it ignores them.
+	Environment map[string]string
 	// NoResizeHandles draws no resize handle on a textarea or a box with the
 	// resize property and starts no drag from its corner, for a host whose
 	// platform shows none (iOS Safari). The zero value shows handles, as
@@ -304,6 +318,7 @@ func NewPage(opts Options) *Page {
 	if defaulted {
 		opts.Fonts = NewRegisteredFonts()
 	}
+	opts.Environment = maps.Clone(opts.Environment)
 	p := &Page{opts: opts, limits: opts.Limits, ts: newTextState()}
 	p.tree = newTree(p.limits, p.note)
 	if defaulted && opts.Fonts.Len() == 0 {
@@ -334,6 +349,7 @@ func (p *Page) styleContext() onehtml.StyleContext {
 		DevicePixelRatio: p.opts.DevicePixelRatio,
 	}
 	p.opts.mediaOf().styleMedia(&ctx)
+	ctx.Environment = p.opts.Environment
 	if p.unitVP != nil {
 		// Viewport units and media queries keep the first page's size while a
 		// document of pages of different sizes is laid out page by page
