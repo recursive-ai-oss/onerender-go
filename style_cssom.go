@@ -30,6 +30,11 @@ func (p *Page) ResolvedValue(id NodeID, pseudo, name string) (value string, ok b
 	if !ok {
 		return v, false
 	}
+	if pseudo == "" {
+		if w, set := p.wholeLonghand(id, asciiLower(name)); set {
+			v = w
+		}
+	}
 	return p.cssomValue(id, pseudo, asciiLower(name), v), true
 }
 
