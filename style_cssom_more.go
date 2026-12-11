@@ -216,7 +216,7 @@ func (p *Page) gridTemplateText(id NodeID, pseudo, name, v string, c unitCtx) st
 		p.Layout()
 		if int(id) < len(p.fragIndex()) {
 			for _, f := range p.fragIndex()[id] {
-				if f.text || f.f.Kind != FragBox || f.f.Box == nil || f.f.Box.gridUsed == nil {
+				if f.text || f.f.Kind != FragBox || f.f.Box == nil || f.f.Box.cd().gridUsed == nil {
 					continue
 				}
 				if d := f.f.Box.Style.Display; d != DisplayGrid && d != DisplayInlineGrid {
@@ -226,7 +226,7 @@ func (p *Page) gridTemplateText(id NodeID, pseudo, name, v string, c unitCtx) st
 				if name == "grid-template-rows" {
 					a = 1
 				}
-				u := f.f.Box.gridUsed[a]
+				u := f.f.Box.cd().gridUsed[a]
 				if len(u) == 0 {
 					break
 				}

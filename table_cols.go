@@ -25,8 +25,8 @@ func (c *layoutCtx) tableCellMeasure(m *tblModel, pctBasis float64) {
 		cl.fixedW, cl.pct, cl.pctBP = -1, -1, 0
 		st := cl.box.Style
 		e := resolveEdges(st, pctBasis)
-		if cl.box.bordOv != nil {
-			e.bt, e.br, e.bb, e.bl = cl.box.bordOv[0], cl.box.bordOv[1], cl.box.bordOv[2], cl.box.bordOv[3]
+		if cl.box.cd().bordOv != nil {
+			e.bt, e.br, e.bb, e.bl = cl.box.cd().bordOv[0], cl.box.cd().bordOv[1], cl.box.cd().bordOv[2], cl.box.cd().bordOv[3]
 		}
 		bp := e.bpH()
 		cl.rawMn, cl.rawMx, cl.basis, cl.styleVer, cl.measured = mn, mx, pctBasis, cl.box.ver, true

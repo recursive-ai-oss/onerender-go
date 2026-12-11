@@ -19,11 +19,11 @@ func (c *layoutCtx) intrinsicBox(b *Box) (min, max float64) {
 			w := c.islandIntrinsic(b)
 			return w, w
 		}
-		if !b.iintr.valid || b.iintr.vw != c.vw || b.iintr.vh != c.vh || b.iintr.fl != c.frame.flow() {
+		if !b.cd().iintr.valid || b.cd().iintr.vw != c.vw || b.cd().iintr.vh != c.vh || b.cd().iintr.fl != c.frame.flow() {
 			w := c.islandIntrinsic(b)
-			b.iintr = islandCache{intrinsicCache{valid: true, min: w, max: w}, c.vw, c.vh, c.frame.flow()}
+			b.cdw().iintr = islandCache{intrinsicCache{valid: true, min: w, max: w}, c.vw, c.vh, c.frame.flow()}
 		}
-		return b.iintr.min, b.iintr.max
+		return b.cd().iintr.min, b.cd().iintr.max
 	}
 	if c.sub[b] != nil && b.Style.IsGridContainer() && b.Kind == BoxBlock && b.Style.Contain&(ContainSize|ContainInlineSize) == 0 {
 		// A subgrid sizes its tracks by the ones its parent gives it, so its

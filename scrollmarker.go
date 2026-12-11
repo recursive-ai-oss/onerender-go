@@ -68,8 +68,8 @@ func (p *Page) syncScrollMarkerPseudos(id NodeID, n onehtml.Node, ost *Style) {
 	}
 	t.SetPseudo(id, PseudoScrollMarkerGroup, gs)
 	if made {
-		t.nodes[id].grpAfter = after
-		p.noteScrollGroup(t.nodes[id].psg)
+		t.nodes[id].cdw().grpAfter = after
+		p.noteScrollGroup(t.nodes[id].cd().psg)
 		p.placeScrollGroup(id)
 	}
 	t.SetPseudo(id, PseudoScrollMarker, p.scrollMarkerStyle(p.styles.PseudoStyle(n, "scroll-marker")))
@@ -91,17 +91,17 @@ func (p *Page) noteScrollGroup(g NodeID) {
 func (p *Page) placeScrollGroup(id NodeID) {
 	t := p.tree
 	n := &t.nodes[id]
-	g := n.psg
+	g := n.cd().psg
 	parent := n.parent
 	if g == NoNode || !t.valid(g) || !t.valid(parent) {
 		return
 	}
 	gn := &t.nodes[g]
-	if n.grpAfter {
+	if n.cd().grpAfter {
 		// A group after its container follows the container's scroll
 		// buttons too.
 		anchor := id
-		for _, b := range n.psb {
+		for _, b := range n.cd().psb {
 			if b != NoNode && t.valid(b) && t.nodes[b].parent == parent {
 				anchor = b
 			}
@@ -135,7 +135,7 @@ func (p *Page) syncScrollMarkers() {
 			continue
 		}
 		s := t.nodes[g].owner
-		if !t.valid(s) || t.nodes[s].psg != g || !p.attached(s) {
+		if !t.valid(s) || t.nodes[s].cd().psg != g || !p.attached(s) {
 			// The container left the tree or lost its group: so does the
 			// group, and its markers go back to their elements.
 			for c := t.nodes[g].first; c != NoNode; c = t.nodes[g].first {
@@ -144,8 +144,8 @@ func (p *Page) syncScrollMarkers() {
 			}
 			t.Remove(g)
 			t.Free(g)
-			if t.valid(s) && t.nodes[s].psg == g {
-				t.nodes[s].psg = NoNode
+			if t.valid(s) && t.nodes[s].cd().psg == g {
+				t.nodes[s].cdw().psg = NoNode
 			}
 			continue
 		}
@@ -158,7 +158,7 @@ func (p *Page) syncScrollMarkers() {
 		if !t.valid(d) || t.nodes[d].parent != NoNode {
 			continue // taken by another group
 		}
-		if o := t.nodes[d].owner; !t.valid(o) || t.nodes[o].psm != d {
+		if o := t.nodes[d].owner; !t.valid(o) || t.nodes[o].cd().psm != d {
 			t.Free(d)
 		}
 	}
@@ -195,12 +195,12 @@ func (p *Page) gatherMarkers(g, s NodeID, dropped []NodeID) []NodeID {
 		if cn.kind != NodeElement || cn.pseudo != PseudoNone || cn.style == nil || cn.style.Display == DisplayNone {
 			continue
 		}
-		if cn.psm != NoNode && t.valid(cn.psm) {
-			want = append(want, cn.psm)
+		if cn.cd().psm != NoNode && t.valid(cn.cd().psm) {
+			want = append(want, cn.cd().psm)
 		}
 		// Below an element with a group of its own, the markers are that
 		// group's.
-		if cn.psg != NoNode && t.valid(cn.psg) {
+		if cn.cd().psg != NoNode && t.valid(cn.cd().psg) {
 			continue
 		}
 		if len(stack) < maxDepth {

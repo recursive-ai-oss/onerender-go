@@ -125,7 +125,10 @@ func pushFlexItems(strip *Fragment, l *pageFlexLine, strad []*Fragment, at float
 		p := new(Fragment)
 		*p = *c
 		c.shared = true
-		p.kids, p.reachOK, p.ovfOK, p.ownKids = nil, false, false, false
+		p.kids, p.ownKids = nil, false
+		if p.cold != nil {
+			p.cdw().reachOK, p.cdw().ovfOK = false, false
+		}
 		return p
 	}
 	// The container: straddling items start at the break; items below it that

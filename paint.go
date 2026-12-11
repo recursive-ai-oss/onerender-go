@@ -1233,20 +1233,20 @@ func (q *painter) clipScope(parent *scopeNode, f *Fragment, x, y float64) *scope
 	// A box cut by a break has no border at the cut (CSS Fragmentation 3
 	// section 5.3), so the clip reaches the cut.
 	bs, be := blockEdges(st.WritingMode)
-	if f.Resumed && f.capT == 0 {
+	if f.Resumed && f.cd().capT == 0 {
 		bw[bs] = 0
 	}
-	if f.Continued && f.capB == 0 {
+	if f.Continued && f.cd().capB == 0 {
 		bw[be] = 0
 	}
 	top, height := y, f.H
-	if (f.capT != 0 || f.capB != 0) && st.Contain&ContainPaint == 0 {
+	if (f.cd().capT != 0 || f.cd().capB != 0) && st.Contain&ContainPaint == 0 {
 		// A table's overflow clips at the edge of the table box that holds
 		// the grid, not the wrapper that also holds the captions (observed
 		// in browsers; CSS Tables 3 section 3). Paint containment clips the
 		// whole principal box, captions included (CSS Containment 2
 		// section 3.4).
-		top, height = y+f.capT, math.Max(0, f.H-f.capT-f.capB)
+		top, height = y+f.cd().capT, math.Max(0, f.H-f.cd().capT-f.cd().capB)
 	}
 	r := Rect{x + bw[EdgeLeft], top + bw[EdgeTop], f.W - bw[EdgeLeft] - bw[EdgeRight], height - bw[EdgeTop] - bw[EdgeBottom]}
 	if f.scr != nil {
@@ -1263,17 +1263,17 @@ func (q *painter) clipScope(parent *scopeNode, f *Fragment, x, y float64) *scope
 	if !f.clipY {
 		r.Y, r.H = -ListMaxCoordinate/2, ListMaxCoordinate
 	}
-	if f.clampSet {
-		if f.clampLine != nil && f.clampText != "" {
+	if f.cd().clampSet {
+		if f.cd().clampLine != nil && f.cd().clampText != "" {
 			if q.clampEll == nil {
 				q.clampEll, q.clampLast = map[*Fragment]string{}, map[*Fragment]*Fragment{}
 			}
-			q.clampEll[f.clampLine] = f.clampText
-			q.clampLast[f.clampLine] = lastTextLeaf(f.clampLine)
+			q.clampEll[f.cd().clampLine] = f.cd().clampText
+			q.clampLast[f.cd().clampLine] = lastTextLeaf(f.cd().clampLine)
 		}
 		// A line-clamped container shows nothing below its last line (CSS
 		// Overflow 4 section 3.1), even where its own box is shorter.
-		if b := y + f.clampY; r.Y+r.H > b {
+		if b := y + f.cd().clampY; r.Y+r.H > b {
 			r.H = b - r.Y
 		}
 	}
@@ -1292,10 +1292,10 @@ func (q *painter) clipScope(parent *scopeNode, f *Fragment, x, y float64) *scope
 			box = Rect{x, y, f.W, f.H}
 		case AreaContent:
 			box = Rect{x + f.padL, y + f.padT, f.contW, f.contH}
-			if f.endEdge > 0 && !f.Continued {
+			if f.cd().endEdge > 0 && !f.Continued {
 				// The last piece of a box cut by a break ends with its bottom
 				// border and padding, which the content box leaves out.
-				box.H = math.Max(0, f.H-f.padT-f.endEdge)
+				box.H = math.Max(0, f.H-f.padT-f.cd().endEdge)
 			}
 		default:
 			box = pb
@@ -1442,7 +1442,7 @@ func (q *painter) buildContext(f *Fragment, ox, oy float64, sc *scopeNode, dst *
 		inlines = append(inlines, paintOp{kind: opReplaced, f: f, x: x, y: y, sc: frameTag})
 	}
 	ownScope := frameTag
-	if f.Box != nil && (clipsContent(f) || f.clampSet) && f != q.rootFrag() {
+	if f.Box != nil && (clipsContent(f) || f.cd().clampSet) && f != q.rootFrag() {
 		ownScope = q.clipScope(frameTag, f, x, y)
 	}
 	stack := pl.getFrames()
@@ -1491,7 +1491,7 @@ func (q *painter) buildContext(f *Fragment, ox, oy float64, sc *scopeNode, dst *
 			outs = append(outs, paintOp{kind: opResizeHandle, f: f, x: ox + f.X, y: oy + f.Y, sc: sc})
 		}
 	}
-	if f.Box != nil && f.Kind == FragBox && f.Box.collapsedTable {
+	if f.Box != nil && f.Kind == FragBox && f.Box.cd().collapsedTable {
 		stack = append(stack, paintStackFrame{f: f, post: 2})
 	}
 	pushKids(f, x, y, ownScope)
@@ -1517,7 +1517,7 @@ func (q *painter) buildContext(f *Fragment, ox, oy float64, sc *scopeNode, dst *
 		q.order++
 		switch c.Kind {
 		case FragLine:
-			if c.firstBG.A > 0 {
+			if c.cd().firstBG.A > 0 {
 				inlines = append(inlines, paintOp{kind: opLineBG, f: c, x: cx, y: cy, sc: fr.sc})
 			}
 			pushKids(c, cx, cy, fr.sc)
@@ -1583,20 +1583,20 @@ func (q *painter) buildContext(f *Fragment, ox, oy float64, sc *scopeNode, dst *
 			pushKids(c, cx, cy, tg)
 			continue
 		}
-		if cb.collB != nil {
+		if cb.cd().collB != nil {
 			blocks = append(blocks, paintOp{kind: opBox, f: c, x: cx, y: cy, sc: tg, late: true})
 			late = append(late, paintOp{kind: opCollBorder, f: c, x: cx, y: cy, sc: tg})
 		} else {
 			blocks = append(blocks, paintOp{kind: opBox, f: c, x: cx, y: cy, sc: tg})
 		}
-		if cb.collapsedTable && c.Kind == FragBox {
+		if cb.cd().collapsedTable && c.Kind == FragBox {
 			stack = append(stack, paintStackFrame{f: c, post: 2, late: len(late)})
 		}
 		if cb.Kind == BoxReplaced {
 			inlines = append(inlines, paintOp{kind: opReplaced, f: c, x: cx, y: cy, sc: tg})
 		}
 		cc := tg
-		if clipsContent(c) || c.clampSet {
+		if clipsContent(c) || c.cd().clampSet {
 			cc = q.clipScope(tg, c, cx, cy)
 		}
 		if c.scr != nil && c.scr.bars != (barSet{}) {
@@ -1666,7 +1666,7 @@ func (q *painter) deeperContext(b *Box) NodeID {
 // addEnt files a positioned or stacking box of the context being collected
 // into the lists of its z-index tier (CSS 2.2 Appendix E steps 3, 8 and 9).
 func (q *painter) addEnt(c *Fragment, px, py float64, sc *scopeNode, ls *scLists2) {
-	if c.anchorHidden {
+	if c.cd().anchorHidden {
 		// position-visibility hid the box and everything in it.
 		return
 	}

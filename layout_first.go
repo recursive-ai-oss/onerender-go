@@ -222,13 +222,13 @@ func (c *layoutCtx) addFirstLetter(pa *para, block *Box, ch *Box, st *Style, sty
 			if pa.blockSt != nil {
 				bs = pa.blockSt
 			}
-			tb.decoSize = bs.FontSize
+			tb.cdw().decoSize = bs.FontSize
 		}
 		// The letter leaves the paragraph; the rest of the text keeps its
 		// place in the node's data through skip.
 		copy(pa.ps[start:], pa.ps[start+n:])
 		pa.ps = pa.ps[:end-n]
-		fb.initialLetter = initial
+		fb.cdw().initialLetter = initial
 		pa.items = append(pa.items, item{kind: itFloat, box: fb, st: &fs, parent: parent})
 		if len(pa.ps) > start {
 			pa.items = append(pa.items, item{kind: itText, box: ch, st: st, s: start, e: len(pa.ps), skip: n, collapsible: collapsible, prevLetter: prevLetter, prevSpace: prevSpace, parent: parent})

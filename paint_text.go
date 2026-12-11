@@ -30,8 +30,8 @@ func (q *painter) paintTextLine(op *paintOp) {
 		return
 	}
 	mst := st
-	if f.textSt != nil {
-		mst = f.textSt
+	if f.cd().textSt != nil {
+		mst = f.cd().textSt
 	}
 	met := q.p.fonts.resolve(mst).metrics(mst.FontSize)
 	base := op.y + met.ascent
@@ -272,10 +272,10 @@ func (q *painter) paintTextLine(op *paintOp) {
 				}
 				if shadow == 0 {
 					ecol = cst.Color
-					if f.hasTextColor && f.Box.Style.Color == cst.Color {
+					if f.cd().hasTextColor && f.Box.Style.Color == cst.Color {
 						// The first line of the block is styled by ::first-line,
 						// ellipsis included.
-						ecol = f.textColor
+						ecol = f.cd().textColor
 					}
 				}
 			}
@@ -315,8 +315,8 @@ func (q *painter) paintTextLine(op *paintOp) {
 		// -webkit-text-fill-color paints the glyphs in place of color.
 		textColor = st.TextFill
 	}
-	if f.hasTextColor {
-		textColor = f.textColor
+	if f.cd().hasTextColor {
+		textColor = f.cd().textColor
 	}
 	// pass paints the shadows and then the glyphs of the fragment, each
 	// shadow offset shifted into the clip so that it follows its glyphs.
@@ -485,9 +485,9 @@ func (q *painter) decorationsOf(b *Box) []decoRef {
 		// the inline's decoration reaches its text too (CSS 2.2 section
 		// 9.2.1.1 splits the inline around the block; the decorating box
 		// stays the inline element).
-		if a.Kind == BoxBlock && len(a.around) > 0 {
-			for k := len(a.around) - 1; k >= 0; k-- {
-				n := a.around[k]
+		if a.Kind == BoxBlock && len(a.cd().around) > 0 {
+			for k := len(a.cd().around) - 1; k >= 0; k-- {
+				n := a.cd().around[k]
 				st := q.p.tree.nodes[n].style
 				if st == nil || st.Paint.Deco.Lines == 0 {
 					continue
@@ -514,8 +514,8 @@ func (q *painter) decorationsOf(b *Box) []decoRef {
 // decoFontSize is the font size that decoration offsets and thickness
 // follow for the text of box b.
 func decoFontSize(b *Box) float64 {
-	if b.decoSize > 0 {
-		return b.decoSize
+	if b.cd().decoSize > 0 {
+		return b.cd().decoSize
 	}
 	return b.Style.FontSize
 }
@@ -525,7 +525,7 @@ func decoFontSize(b *Box) float64 {
 // the descendants that set other sizes (CSS Text Decoration 3 section 2.2).
 // The text of an initial letter keeps the size it is given.
 func decoFontSizeFor(b, d *Box) float64 {
-	if b.decoSize > 0 || d == nil {
+	if b.cd().decoSize > 0 || d == nil {
 		return decoFontSize(b)
 	}
 	if d.Kind != BoxInline {
@@ -1033,7 +1033,7 @@ func (q *painter) paintLineBG(op *paintOp) {
 		if k.Kind != FragText && k.Kind != FragInline {
 			continue
 		}
-		r := Rect{X: op.x + k.X, Y: op.y + op.f.firstTop, W: k.W, H: op.f.firstH}
+		r := Rect{X: op.x + k.X, Y: op.y + op.f.cd().firstTop, W: k.W, H: op.f.cd().firstH}
 		if k.Kind == FragInline && k.Box != nil && k.Box.firstWrap {
 			// The wrapper moved by vertical-align takes its background
 			// along, at its own content area.
@@ -1062,7 +1062,7 @@ func (q *painter) paintLineBG(op *paintOp) {
 	if node == NoNode {
 		return
 	}
-	q.fillBox(node, partBackground, 1, q.snapRect(u.X, u.Y, u.W, u.H), Radii{}, SolidPaint(op.f.firstBG))
+	q.fillBox(node, partBackground, 1, q.snapRect(u.X, u.Y, u.W, u.H), Radii{}, SolidPaint(op.f.cd().firstBG))
 }
 
 // decoInset returns the extent along the line, in the painter's space, of the

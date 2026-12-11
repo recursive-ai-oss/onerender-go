@@ -23,7 +23,7 @@ func (q *painter) paintMarkerShape(f *Fragment, x, y float64) {
 	}
 	// The default summary of a details element has no ::marker node: its
 	// marker box says what it is.
-	if !f.Box.summaryMarker {
+	if !f.Box.cd().summaryMarker {
 		owner, which := t.PseudoOf(f.Node)
 		if which != PseudoMarker || f.Node != t.PseudoNode(owner, PseudoMarker) {
 			return

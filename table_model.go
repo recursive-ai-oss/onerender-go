@@ -374,7 +374,7 @@ func (c *layoutCtx) buildTableModel(b *Box) *tblModel {
 					rs = left
 				}
 				if col >= maxTableColumns || slots+cs*rs > maxTableSlots {
-					cb.bordOv = nil
+					cb.cdw().bordOv = nil
 					continue // dropped: a hostile grid
 				}
 				if col+cs > maxTableColumns {
@@ -687,15 +687,15 @@ func (c *layoutCtx) resolveCollapsedBorders(m *tblModel) bool {
 		}
 		cb.half = ov
 		cb.mode = ts.WritingMode
-		cl.box.collB = cb
-		if cl.box.bordOv == nil || *cl.box.bordOv != ov {
+		cl.box.cdw().collB = cb
+		if cl.box.cd().bordOv == nil || *cl.box.cd().bordOv != ov {
 			o := ov
-			cl.box.bordOv = &o
+			cl.box.cdw().bordOv = &o
 			cl.box.dropCaches()
 			cl.box.intr.valid = false
 		}
 	}
-	m.tb.collapsedTable = true
+	m.tb.cdw().collapsedTable = true
 	m.edgeHalf = [4]float64{}
 	for j := 0; j < nc; j++ {
 		m.edgeHalf[top] = math.Max(m.edgeHalf[top], width(h(0, j))/2)

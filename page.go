@@ -669,16 +669,22 @@ func (p *Page) ReleaseLayout() {
 		for len(stack) > 0 {
 			b := stack[len(stack)-1]
 			stack = stack[:len(stack)-1]
-			b.cache, b.cache2, b.tmemo, b.tmodel = nil, nil, nil, nil
+			b.cache, b.cache2 = nil, nil
+			if b.cold != nil {
+				b.cold.tmemo, b.cold.tmodel = nil, nil
+			}
 			stack = append(stack, b.Children...)
-			if b.marker != nil {
-				stack = append(stack, b.marker)
+			if b.cd().marker != nil {
+				stack = append(stack, b.cd().marker)
 			}
 		}
 	}
 	for _, b := range p.boxOf {
 		if b != nil {
-			b.cache, b.cache2, b.tmemo, b.tmodel = nil, nil, nil, nil
+			b.cache, b.cache2 = nil, nil
+			if b.cold != nil {
+				b.cold.tmemo, b.cold.tmodel = nil, nil
+			}
 		}
 	}
 	p.fpool = fragPool{off: p.fpool.off, poison: p.fpool.poison}
@@ -743,11 +749,11 @@ func (p *Page) indexFragments() {
 			}
 			p.nodeFrags[f.Node] = append(p.nodeFrags[f.Node], fragRect{f: f, r: r, b: mat.bounds(r), text: f.Kind == FragText})
 		}
-		if f.Box != nil && len(f.Box.around) > 0 && f.Kind == FragBox {
+		if f.Box != nil && len(f.Box.cd().around) > 0 && f.Kind == FragBox {
 			// An inline box that contains a block reports the anonymous
 			// block around it as one of its rectangles.
 			r := Rect{cur.cx, y, cur.cw, f.H}
-			for _, a := range f.Box.around {
+			for _, a := range f.Box.cd().around {
 				if int(a) < n {
 					p.nodeFrags[a] = append(p.nodeFrags[a], fragRect{f: f, r: r, b: mat.bounds(r)})
 				}

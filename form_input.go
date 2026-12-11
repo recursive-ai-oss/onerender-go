@@ -518,7 +518,7 @@ func (p *Page) tabOrder(frames bool) []NodeID {
 			// The scroll buttons of a scroll container come before it in
 			// sequential focus order, though they follow it in the tree (CSS
 			// Overflow 5 section 3.3).
-			for _, b := range t.nodes[n].psb {
+			for _, b := range t.nodes[n].cd().psb {
 				if b != NoNode && t.valid(b) && p.Focusable(b) && t.nodes[b].parent == t.nodes[n].parent {
 					zero = append(zero, b)
 				}

@@ -610,14 +610,14 @@ func (b *Builder) applyPageState() {
 		}
 		if x.hasNatural && p.tree.nodes[id].tag == "img" {
 			nd := &p.tree.nodes[id]
-			if nd.natW != x.natW || nd.natH != x.natH || !nd.hasNat {
-				nd.natW, nd.natH, nd.hasNat = x.natW, x.natH, true
-				nd.img = nil
+			if nd.cd().natW != x.natW || nd.cd().natH != x.natH || !nd.cd().hasNat {
+				nd.cdw().natW, nd.cdw().natH, nd.cdw().hasNat = x.natW, x.natH, true
+				nd.cdw().img = nil
 				p.tree.markDirty(id)
 			}
-		} else if p.tree.nodes[id].hasNat && !x.hasNatural {
+		} else if p.tree.nodes[id].cd().hasNat && !x.hasNatural {
 			nd := &p.tree.nodes[id]
-			nd.hasNat, nd.img = false, nil
+			nd.cdw().hasNat, nd.cdw().img = false, nil
 			p.tree.markDirty(id)
 		}
 		c := x.ctl

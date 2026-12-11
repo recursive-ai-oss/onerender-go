@@ -108,7 +108,7 @@ const maxGapCells = 1 << 20
 
 // recordGaps keeps the gutters of a laid-out grid for painting.
 func (g *gridRun) recordGaps(b *Box) {
-	b.gapGeo = nil
+	b.cdw().gapGeo = nil
 	if g.st.gap == nil {
 		return
 	}
@@ -216,7 +216,7 @@ func (g *gridRun) recordGaps(b *Box) {
 			geo.strips[a] = append(geo.strips[a], st)
 		}
 	}
-	b.gapGeo = geo
+	b.cdw().gapGeo = geo
 }
 
 // reverseStrip lists a strip's cells and joins from the other end.
@@ -237,7 +237,7 @@ type gapSegment struct{ s, e float64 }
 // gaps between the items of each line, which run the height of the line, and
 // the gaps between lines, which run the width of the container (CSS Gap Decorations 1 section 3.1).
 func (fx *flexRun) recordGaps(b *Box, lines []*flexLine, crossUsed float64) {
-	b.gapGeo = nil
+	b.cdw().gapGeo = nil
 	if fx.st.gap == nil || len(lines) == 0 {
 		return
 	}
@@ -355,7 +355,7 @@ func (fx *flexRun) recordGaps(b *Box, lines []*flexLine, crossUsed float64) {
 		geo.strips[crossAxis] = append(geo.strips[crossAxis], st)
 	}
 	geo.total[crossAxis] = max(len(lines)-1, 0)
-	b.gapGeo = geo
+	b.cdw().gapGeo = geo
 }
 
 // multicolGaps builds the gutters of a laid-out multi-column container from

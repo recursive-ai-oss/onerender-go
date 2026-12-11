@@ -577,7 +577,7 @@ func (fx *flexRun) tableBasis(it *flexItem, crossW, size float64) float64 {
 	fx.gridBasis = false
 	// The rows may need more than the basis gives; that is for the minimum
 	// size to enforce, not the base size.
-	return math.Max(0, size+f.capT+f.capB)
+	return math.Max(0, size+f.cd().capT+f.cd().capB)
 }
 
 // baseSize determines the flex base size and hypothetical main size of an

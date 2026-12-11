@@ -498,7 +498,7 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 				// What a spanner of a container inside columns holds breaks
 				// across the outer columns like any block (CSS Multi-column 1
 				// section 8).
-				boxFrag.pagedRows = true
+				boxFrag.cdw().pagedRows = true
 			}
 			y = out.botY + out.endStrut.sum()
 			tail := true
@@ -567,7 +567,7 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 			fr.repeats = kept
 		}
 		if r := subtreeReach(root, c.lim.MaxBoxDepth); r > fr.length+fragEps && i == lastStrip {
-			boxFrag.overReach = y + r
+			boxFrag.cdw().overReach = y + r
 		}
 		// The in-flow content of a box with a set height runs on past its end,
 		// into the columns that follow, overflow columns included (CSS
@@ -972,15 +972,17 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 			}
 			col.absY = rowTop[k/perRow]
 			col.contW, col.contH = g.w, ch
-			col.rowBreak = breakRows && k > 0 && k%perRow == 0
+			if rb := breakRows && k > 0 && k%perRow == 0; rb || col.cold != nil {
+				col.cdw().rowBreak = rb
+			}
 			res.kids = append(res.kids, col)
 		}
 		if len(rowH) > 1 || hinted {
-			boxFrag.pagedRows = true
+			boxFrag.cdw().pagedRows = true
 			// Rows that column-wrap makes in a container inside columns are
 			// breakable between rows, not page ends: they stay together while
 			// the outer column has room.
-			boxFrag.softRows = wrapRows && c.inCols > 0 && !hint.hardRows
+			boxFrag.cdw().softRows = wrapRows && c.inCols > 0 && !hint.hardRows
 		}
 		res.any = true
 		y = rowTop[len(rowTop)-1] + rowH[len(rowH)-1]
@@ -1382,14 +1384,14 @@ func roomFor(n, root *Fragment, cuts []Cut, heightOf func(int) float64, old mcHi
 	if first < 1 || rest < 1 {
 		return h, false
 	}
-	if (!n.pagedRows || n.softRows) && y+n.H <= end+fragEps && (n.overReach == 0 || ny+n.overReach <= end+fragEps) {
+	if (!n.cd().pagedRows || n.cd().softRows) && y+n.H <= end+fragEps && (n.cd().overReach == 0 || ny+n.cd().overReach <= end+fragEps) {
 		// It fits where it is.
 		return h, false
 	}
 	if old.first != 0 && math.Abs(old.first-first) < 0.01 && math.Abs(old.rest-rest) < 0.01 {
 		return old, true
 	}
-	return mcHint{first: first, rest: rest, hardRows: n.softRows || old.hardRows}, true
+	return mcHint{first: first, rest: rest, hardRows: n.cd().softRows || old.hardRows}, true
 }
 
 // flowReach is how far the content of a strip extends below its top edge,

@@ -40,10 +40,10 @@ func TestCollapsedBordersOfVerticalTableAreDrawnOnTheirPageEdges(t *testing.T) {
 	p := newTestPage(t, `<!doctype html><style>body{margin:0}table{border-collapse:collapse;writing-mode:vertical-lr}td{padding:0;width:10px;height:10px}#a{border-bottom:4px solid green}#b{border-top:4px solid red}</style><table><tr><td id=a></td><td id=b></td></tr></table>`, 800, 600)
 	cb := byID(t, p, "a")
 	box := p.boxOfNode(cb)
-	if box == nil || box.collB == nil {
+	if box == nil || box.cd().collB == nil {
 		t.Fatal("no collapsed borders on the cell")
 	}
-	if got := box.collB.physical(); got.style[EdgeBottom] != BorderSolid || got.style[EdgeTop] != BorderNone {
+	if got := box.cd().collB.physical(); got.style[EdgeBottom] != BorderSolid || got.style[EdgeTop] != BorderNone {
 		t.Errorf("physical sides = %v, want solid bottom", got.style)
 	}
 }

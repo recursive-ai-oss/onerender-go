@@ -859,7 +859,7 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 			// Annotations over or under the box take the room the line's
 			// leading leaves, and grow the line beyond it (CSS Ruby 1 section
 			// 4; the strut's leading is already in minTop and maxBot).
-			over, under = f.rubyOver, f.rubyUnder
+			over, under = f.cd().rubyOver, f.cd().rubyUnder
 			if first {
 				over = math.Max(0, over-in.absorb)
 			}
@@ -935,10 +935,12 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 	lineFrag.contW = used
 	lineFrag.lineRTL = rtl
 	if hangOut > 0 && !rtl && extraPerSpace == 0 {
-		lineFrag.hangEnd, lineFrag.hangs = x0-l+used, true
+		lineFrag.cdw().hangEnd, lineFrag.cdw().hangs = x0-l+used, true
 	}
 	if pa.blockSt != nil {
-		lineFrag.firstBG = pa.blockSt.firstLineBG
+		if bg := pa.blockSt.firstLineBG; bg != (Color{}) || lineFrag.cold != nil {
+			lineFrag.cdw().firstBG = bg
+		}
 	}
 	frags := c.p.fpool.getKids(len(pa.items))
 	frags = frags[:len(pa.items)]
@@ -971,7 +973,7 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 			f := c.p.fpool.newFrag()
 			f.Kind, f.Node, f.Box = FragInline, it.box.Node, it.box
 			if bst != it.box.Style && bst.Color != it.box.Style.Color {
-				f.lineSt = bst
+				f.cdw().lineSt = bst
 			}
 			x0, x1 := p.x0, p.x1
 			if segs != nil {
@@ -1071,10 +1073,10 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		f.Kind, f.Node, f.Box, f.Text = FragText, it.box.Node, it.box, c.p.fpool.str(pa.ps[aS:aE])
 		f.psOff, f.psFlags = aS-it.s+it.skip, textFlags(it.prevLetter, it.prevSpace)
 		if it.st != nil && it.st != it.box.Style && it.st.Color != it.box.Style.Color {
-			f.textColor, f.hasTextColor = it.st.Color, true
+			f.cdw().textColor, f.cdw().hasTextColor = it.st.Color, true
 		}
 		if it.st != nil && it.st != it.box.Style {
-			f.textSt = it.st
+			f.cdw().textSt = it.st
 		}
 		f.absX = x
 		f.W = wd
@@ -1418,9 +1420,9 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		out.abs[idx].y = lineTop + lineH + out.abs[idx].relDY
 	}
 	lineFrag.baseline = base // a list marker aligns with the first line's
-	if lineFrag.firstBG.A > 0 {
+	if lineFrag.cd().firstBG.A > 0 {
 		m := c.metricsFor(pa.blockSt)
-		lineFrag.firstTop, lineFrag.firstH = base-m.ascent, m.ascent+m.descent
+		lineFrag.cdw().firstTop, lineFrag.cdw().firstH = base-m.ascent, m.ascent+m.descent
 	}
 	res.frag = lineFrag
 	res.height = lineH

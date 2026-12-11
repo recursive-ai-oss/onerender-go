@@ -281,20 +281,20 @@ func collectOverflow(f *Fragment, wantM bool) (in, oof, inM rectSet) {
 							x1 = math.Max(x1, x+ch.W+math.Max(me.mr, 0))
 						}
 					}
-					if cur.f == f && f.Box != nil && f.Box.Style.IsFlexContainer() && (ch.relShiftX != 0 || ch.relShiftY != 0) {
+					if cur.f == f && f.Box != nil && f.Box.Style.IsFlexContainer() && (ch.cd().relShiftX != 0 || ch.cd().relShiftY != 0) {
 						// The end padding follows the item where layout put it, not
 						// where position: relative moved it, which extends the
 						// overflow by itself (observed in browsers).
 						oof.add(r.X, r.Y, r.X+r.W, r.Y+r.H)
-						x0, y0, x1, y1 = x0-ch.relShiftX, y0-ch.relShiftY, x1-ch.relShiftX, y1-ch.relShiftY
+						x0, y0, x1, y1 = x0-ch.cd().relShiftX, y0-ch.cd().relShiftY, x1-ch.cd().relShiftX, y1-ch.cd().relShiftY
 					}
 					inM.add(x0, y0, x1, y1)
 				}
 				continue
 			}
 			capX, hasCap := cur.capX, cur.hasCap
-			if ch.hangs {
-				capX, hasCap = x+ch.hangEnd, true
+			if ch.cd().hangs {
+				capX, hasCap = x+ch.cd().hangEnd, true
 			}
 			x1 := x + ch.W
 			if hasCap {
@@ -316,8 +316,8 @@ func collectOverflow(f *Fragment, wantM bool) (in, oof, inM rectSet) {
 // coordinates: its border box and what its descendants add (CSS Overflow 3
 // section 2.2). The result is kept on the fragment.
 func fragOverflow(f *Fragment) Rect {
-	if f.ovfOK {
-		return f.ovf
+	if f.cd().ovfOK {
+		return f.cd().ovf
 	}
 	sc := ovfScratchPool.Get().(*ovfScratch)
 	defer ovfScratchPool.Put(sc)
@@ -326,7 +326,7 @@ func fragOverflow(f *Fragment) Rect {
 	for len(stack) > 0 {
 		i := len(stack) - 1
 		cur := stack[i].f
-		if cur.ovfOK {
+		if cur.cd().ovfOK {
 			stack = stack[:i]
 			continue
 		}
@@ -339,7 +339,7 @@ func fragOverflow(f *Fragment) Rect {
 				walk = walk[:len(walk)-1]
 				for _, ch := range w.Children {
 					if ch.Kind == FragBox {
-						if !ch.ovfOK {
+						if !ch.cd().ovfOK {
 							stack = append(stack, ovfSt{ch, false})
 						}
 					} else if len(ch.Children) > 0 {
@@ -356,17 +356,17 @@ func fragOverflow(f *Fragment) Rect {
 			// Layout containment makes the overflow of a box that does not
 			// scroll ink overflow only: it adds nothing to the scrollable
 			// overflow of its ancestors (CSS Containment 2 section 3.3).
-			cur.ovf, cur.ovfOK = r.rect(), true
+			cur.cdw().ovf, cur.cdw().ovfOK = r.rect(), true
 			stack = stack[:i]
 			continue
 		}
 		in, oof, _ := collectOverflow(cur, false)
 		r.addSet(in)
 		r.addSet(oof)
-		cur.ovf, cur.ovfOK = r.rect(), true
+		cur.cdw().ovf, cur.cdw().ovfOK = r.rect(), true
 		stack = stack[:i]
 	}
-	return f.ovf
+	return f.cd().ovf
 }
 
 // ovfFr is a fragment and its offset in collectOverflow's walk.
@@ -428,14 +428,14 @@ func makeScrollDataDir(pl *fragPool, f *Fragment, e *edgeSet, room barRoom, bars
 	if b := f.Box; rtl && b != nil && b.Style.Grid.Lanes && (b.Style.Grid.TrackReverse || b.Style.Grid.FillReverse) {
 		lanesLTR = true
 	}
-	if b := f.Box; b != nil && b.gridUsed != nil && b.Style.IsGridContainer() && !b.Style.WritingMode.Vertical() {
+	if b := f.Box; b != nil && b.cd().gridUsed != nil && b.Style.IsGridContainer() && !b.Style.WritingMode.Vertical() {
 		// The tracks of a grid container are scrollable overflow even when
 		// no item reaches them (CSS Grid 2 section 12.1, as the grid area
 		// is the item's containing block); the end padding follows them.
-		right = math.Max(right, sd.cx+e.pl+b.gridEnd[gCol]+e.pr)
-		bottom = math.Max(bottom, sd.cy+e.pt+b.gridEnd[gRow]+e.pb)
+		right = math.Max(right, sd.cx+e.pl+b.cd().gridEnd[gCol]+e.pr)
+		bottom = math.Max(bottom, sd.cy+e.pt+b.cd().gridEnd[gRow]+e.pb)
 		if rtl && !lanesLTR {
-			left = math.Min(left, sd.cx+sd.cw-e.pr-b.gridEnd[gCol]-e.pl)
+			left = math.Min(left, sd.cx+sd.cw-e.pr-b.cd().gridEnd[gCol]-e.pl)
 		}
 	}
 	if oof.ok {

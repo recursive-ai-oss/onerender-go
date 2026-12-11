@@ -26,37 +26,9 @@ const (
 // read-only for callers: the engine does not detect a write. A *Box is valid
 // until the next [Page.Layout] or [Page.Update].
 type Box struct {
-	// runIns are the run-in boxes merged into this block when its children
-	// were last built.
-	runIns []NodeID
 	// rubyCol marks the anonymous inline-block that holds one base and its
 	// annotations inside a ruby container.
 	rubyCol bool
-	// rtLevel is the annotation level of a ruby annotation box: the order, in
-	// the ruby container, of the text container it belongs to.
-	rtLevel int
-	// rtImproper marks an annotation written straight in a ruby base container:
-	// it pairs with a base of its own, not with the text before it.
-	rtImproper bool
-	tmemo      *cellMemo // the last layout of a table cell
-	// gridUsed holds the sizes of the tracks of a grid container from its
-	// last layout (columns, then rows), for the used value of
-	// grid-template-columns and -rows.
-	gridUsed *[2][]float64
-	// gridEnd is how far the tracks of a grid container reach from the start of
-	// its content box in each axis; they are part of its scrollable overflow.
-	gridEnd [2]float64
-	// gridSpan is the distance from the first track's start to the last's end.
-	gridSpan [2]float64
-	// gridLast is the run of the last layout of a grid container, which
-	// resolves the grid areas of the positioned boxes it contains.
-	gridLast *gridRun
-	// gapGeo is where the gutters of a container with gap decorations lie, from
-	// its last layout.
-	gapGeo *gapGeom
-	// tmodel is the grid model of a table box, kept while no box it was
-	// built from has changed.
-	tmodel *tblModel
 	// ver counts the changes marked on the box itself; a cached structure
 	// that read the box is stale when it differs.
 	ver uint64
@@ -90,64 +62,21 @@ type Box struct {
 	// pctDesc is set once an intrinsic size under this box has used a
 	// definite height through a percentage, which makes the cached intrinsic
 	// sizes of the whole subtree depend on this box's own height.
-	pctDesc bool
-	// iintr is the intrinsic width of a box that has its own frame, as its
-	// container sees it; intr is the one in the box's own frame.
-	iintr    islandCache
-	cache    *layoutCache // made by the first layout of the box as a unit
-	cache2   *layoutCache // the layout before cache
-	pmk      uint32       // the fragment sweep that last visited the box
-	replaced *replacedInfo
-	// replacedV is the natural size of a replaced box as a vertical frame sees
-	// it, made from replacedVSrc.
-	replacedV    *replacedInfo
-	replacedVSrc *replacedInfo
-	// replacedC is the natural size of a replaced box with size containment,
-	// made from replacedCSrc.
-	replacedC    *replacedInfo
-	replacedCSrc *replacedInfo
-	// replacedA is a broken image's size with the ratio its attributes give,
-	// made from replacedASrc.
-	replacedA    *replacedInfo
-	replacedASrc *replacedInfo
-	// replacedZ is the natural size zoomed by replacedZk, made from replacedZSrc.
-	replacedZ    *replacedInfo
-	replacedZSrc *replacedInfo
-	replacedZk   float64
-	queued       bool
-	splitAfter   bool   // an inline box continued after a block it contains
-	firstWrap    bool   // the inline box that stands for ::first-line when it sets vertical-align
-	control      bool   // a form control, which a grid stretches in its area like a non-replaced box
-	fieldset     bool   // the box of a fieldset element, which makes its own formatting context
-	bars         barSet // the scrollbars the box showed in its last layout
-	ovProp       bool   // its overflow moved to the viewport
-	// marker is the outside ::marker box of a list item; it sits outside the
-	// content box and takes no part in the flow.
-	marker *Box
-	// summaryMarker marks the disclosure marker of the default summary of a
-	// details element, which has no ::marker node of its own.
-	summaryMarker bool
-	// around lists the inline elements this block sits inside of: each
-	// reports a rectangle for the anonymous block that holds it (CSS 2.2
-	// section 9.2.1.1).
-	around []NodeID
-	bordOv *[4]float64 // used border widths of a table cell in a collapsing table (top, right, bottom, left)
-	// collB holds the winning borders of a cell in a collapsing table;
-	// collapsedTable marks the table box itself. Painting reads them.
-	collB          *collBorders
-	collapsedTable bool
-	tblBP          float64 // border and padding of a table box across, from its last intrinsic measure
-	// repeats marks the thead and tfoot elements, whose row groups repeat on
-	// every page a table spans.
-	repeats bool
-	// initialLetter marks the float made for an initial letter, which may
-	// sit higher than floats before it (CSS Inline 3 section 5.4).
-	initialLetter bool
-	// decoSize, when set on the text of an initial letter, is the font size
-	// that places and sizes its text decoration: the letter's own used size
-	// is derived from the lines it spans, so the decoration follows the
-	// text beside it instead.
-	decoSize float64
+	pctDesc    bool
+	cache      *layoutCache // made by the first layout of the box as a unit
+	cache2     *layoutCache // the layout before cache
+	pmk        uint32       // the fragment sweep that last visited the box
+	replaced   *replacedInfo
+	queued     bool
+	splitAfter bool   // an inline box continued after a block it contains
+	firstWrap  bool   // the inline box that stands for ::first-line when it sets vertical-align
+	control    bool   // a form control, which a grid stretches in its area like a non-replaced box
+	fieldset   bool   // the box of a fieldset element, which makes its own formatting context
+	bars       barSet // the scrollbars the box showed in its last layout
+	ovProp     bool   // its overflow moved to the viewport
+	// cold holds the fields that few boxs use, kept apart so the common one
+	// stays small; nil when none is set. Read it through cd, write it through cdw.
+	cold *boxCold
 }
 
 // dropCaches marks the cached layouts of the box stale.
@@ -175,7 +104,9 @@ func (b *Box) markKids() {
 func (b *Box) markDirtyFlags() {
 	b.dirty = true
 	b.intr.valid = false
-	b.iintr.valid = false
+	if b.cold != nil {
+		b.cold.iintr.valid = false
+	}
 	b.dropCaches()
 	if b.pctDesc {
 		b.dropIntrinsicBelow()
@@ -190,7 +121,9 @@ func (b *Box) markDirtyFlags() {
 		}
 		p.sub = true
 		p.intr.valid = false
-		p.iintr.valid = false
+		if p.cold != nil {
+			p.cold.iintr.valid = false
+		}
 	}
 }
 
@@ -201,7 +134,9 @@ func (b *Box) dropIntrinsicBelow() {
 		d := stack[len(stack)-1]
 		stack = stack[:len(stack)-1]
 		d.intr.valid = false
-		d.iintr.valid = false
+		if d.cold != nil {
+			d.cold.iintr.valid = false
+		}
 		stack = append(stack, d.Children...)
 	}
 }
@@ -567,7 +502,7 @@ func (p *Page) setBoxText(id NodeID) bool {
 // own, which the author's display: inline replaces.
 func (p *Page) brBreaks(id NodeID, st *Style) bool {
 	n := &p.tree.nodes[id]
-	return n.tag == "br" && st.Display == DisplayInline && n.pb == NoNode && n.pa == NoNode
+	return n.tag == "br" && st.Display == DisplayInline && n.cd().pb == NoNode && n.cd().pa == NoNode
 }
 
 func (p *Page) newElementBox(id NodeID) *Box {
@@ -581,7 +516,7 @@ func (p *Page) newElementBox(id NodeID) *Box {
 		b.Kind = BoxBreak
 	}
 	if tag := p.tree.nodes[id].tag; tag == "thead" || tag == "tfoot" {
-		b.repeats = true
+		b.cdw().repeats = true
 	}
 	p.boxOf[id] = b
 	return b
@@ -616,7 +551,9 @@ func (p *Page) buildChildren(a *Box) {
 	if p.rebuildTextBoxes(a) {
 		return
 	}
-	a.marker = nil
+	if a.cold != nil {
+		a.cold.marker = nil
+	}
 	if a == p.rootBox && a.Node != NoNode {
 		// A root whose content is an image is that image: its children make
 		// no boxes, though its background still reaches the canvas (CSS
@@ -769,7 +706,8 @@ func (p *Page) buildChildren(a *Box) {
 		// element, so the two cannot drift apart.
 		mst := anonStyle(st, DisplayInline)
 		if ms, outside, ok := p.markerStyle(blk, &node{style: mst}); ok && !outside && ms.Display != DisplayNone {
-			mk := &Box{Kind: BoxBlock, Atomic: true, Node: a.Node, Style: ms, Parent: blk, built: true, summaryMarker: true}
+			mk := &Box{Kind: BoxBlock, Atomic: true, Node: a.Node, Style: ms, Parent: blk, built: true}
+			mk.cdw().summaryMarker = true
 			blk.Children = []*Box{mk, tb}
 		}
 		out = append(out, blk)
@@ -868,7 +806,7 @@ func (p *Page) buildChildren(a *Box) {
 			c.Display = DisplayInline
 			st = &c
 		}
-		if cn.altMode && st.Display == DisplayInline {
+		if cn.cd().altMode && st.Display == DisplayInline {
 			// A broken image showing its alternative text is an atomic box
 			// of its own size, whatever width and height say.
 			c := *st
@@ -890,9 +828,9 @@ func (p *Page) buildChildren(a *Box) {
 			}
 			if ms, outside, ok := p.markerStyle(item, cn); ok {
 				if outside {
-					a.marker = &Box{Kind: BoxBlock, Node: cid, Style: ms, Parent: a}
-					p.boxOf[cid] = a.marker
-					p.queueRebuild(a.marker)
+					a.cdw().marker = &Box{Kind: BoxBlock, Node: cid, Style: ms, Parent: a}
+					p.boxOf[cid] = a.cd().marker
+					p.queueRebuild(a.cd().marker)
 					continue
 				}
 				st = ms
@@ -984,7 +922,7 @@ func (p *Page) buildChildren(a *Box) {
 		if b == nil || b.Kind != kind || b.Atomic != atomic || b.OutOfFlow != oof || b.Anonymous {
 			b = &Box{Kind: kind, Node: cid, Style: st, Atomic: atomic, OutOfFlow: oof}
 			if tag := t.nodes[cid].tag; tag == "thead" || tag == "tfoot" {
-				b.repeats = true
+				b.cdw().repeats = true
 			}
 			p.boxOf[cid] = b
 		} else {
@@ -997,17 +935,17 @@ func (p *Page) buildChildren(a *Box) {
 			case st.rubySpan:
 				rubyLvls++
 				rubyDirect = 0
-				b.rtLevel = rubyLvls
+				b.cdw().rtLevel = rubyLvls
 			case f.lvl > 0:
-				b.rtLevel = f.lvl
+				b.cdw().rtLevel = f.lvl
 			case f.id != a.Node && t.nodes[f.id].style != nil && t.nodes[f.id].style.Display == DisplayRubyBaseContainer:
-				b.rtLevel, b.rtImproper = 1, true
+				b.cdw().rtLevel, b.cdw().rtImproper = 1, true
 			default:
 				if rubyDirect == 0 {
 					rubyLvls++
 					rubyDirect = rubyLvls
 				}
-				b.rtLevel = rubyDirect
+				b.cdw().rtLevel = rubyDirect
 			}
 		}
 		if p.isReplacedNode(cid) && st.Display != DisplayNone {
@@ -1020,14 +958,16 @@ func (p *Page) buildChildren(a *Box) {
 		if p.runInSeen && kind == BoxBlock && !atomic && !oof && p.runInHost(cid) {
 			// The run-in boxes that merge into a block are part of its
 			// children: a change in them makes it build them again.
-			if pr := p.pendingRunIns(cid); !sameNodeIDs(pr, b.runIns) {
-				b.runIns = pr
+			if pr := p.pendingRunIns(cid); !sameNodeIDs(pr, b.cd().runIns) {
+				b.cdw().runIns = pr
 				p.queueRebuild(b)
 			}
 		}
 		blockLevel := !atomic && kind != BoxInline && kind != BoxBreak && !oof && b.Kind != BoxReplaced ||
 			!atomic && !oof && b.Kind == BoxReplaced && st.IsBlockLevel() || flexParent
-		b.around = nil
+		if b.cold != nil {
+			b.cold.around = nil
+		}
 		if blockLevel && len(open) > 0 && !flexParent && isTableInternal(tableDisplay(b)) {
 			// A table part directly inside an inline box does not split it:
 			// the parts gather in an anonymous inline-table (CSS 2.2 section
@@ -1049,7 +989,7 @@ func (p *Page) buildChildren(a *Box) {
 			// Close open inline boxes, flush the run, emit the block, reopen.
 			if len(open) > 0 {
 				saved := append([]NodeID(nil), openNodes...)
-				b.around = saved
+				b.cdw().around = saved
 				for _, ob := range open {
 					ob.splitAfter = true
 				}
@@ -1207,7 +1147,7 @@ func rubyColumns(a *Box, kids []*Box, empty func(*Box) bool, text func(*Box) str
 	// base of a ruby of its own, set after the text before it.
 	var kept []*Box
 	for _, k := range kids {
-		if !isRT(k) || !k.rtImproper {
+		if !isRT(k) || !k.cd().rtImproper {
 			kept = append(kept, k)
 			continue
 		}
@@ -1389,13 +1329,13 @@ func rubyColumns(a *Box, kids []*Box, empty func(*Box) bool, text func(*Box) str
 		case isRT(k):
 			li := -1
 			for j := range levels {
-				if levels[j].lvl == k.rtLevel {
+				if levels[j].lvl == k.cd().rtLevel {
 					li = j
 				}
 			}
 			if li < 0 {
 				// Levels keep the order of the text containers.
-				levels = append(levels, level{lvl: k.rtLevel, span: k.Style.rubySpan})
+				levels = append(levels, level{lvl: k.cd().rtLevel, span: k.Style.rubySpan})
 				li = len(levels) - 1
 				for li > 0 && levels[li-1].lvl > levels[li].lvl {
 					levels[li-1], levels[li] = levels[li], levels[li-1]
@@ -1504,7 +1444,7 @@ func appendOutOfFlow(dst, kids []*Box, depth int) []*Box {
 // run-in content, or text that was split or merged since the last build.
 func (p *Page) rebuildTextBoxes(a *Box) bool {
 	t := p.tree
-	if !a.built || a.Kind != BoxBlock || a.Anonymous || a.Node == NoNode || a == p.rootBox || a.marker != nil || a.Style == nil || p.runInSeen {
+	if !a.built || a.Kind != BoxBlock || a.Anonymous || a.Node == NoNode || a == p.rootBox || a.cd().marker != nil || a.Style == nil || p.runInSeen {
 		return false
 	}
 	switch a.Style.Display {
@@ -1542,4 +1482,101 @@ func (p *Page) rebuildTextBoxes(a *Box) bool {
 	a.built = true
 	a.markKids()
 	return true
+}
+
+// boxCold is the part of a Box that few use.
+type boxCold struct {
+	// runIns are the run-in boxes merged into this block when its children
+	// were last built.
+	runIns []NodeID
+	// rtLevel is the annotation level of a ruby annotation box: the order, in
+	// the ruby container, of the text container it belongs to.
+	rtLevel int
+	// rtImproper marks an annotation written straight in a ruby base container:
+	// it pairs with a base of its own, not with the text before it.
+	rtImproper bool
+	tmemo      *cellMemo // the last layout of a table cell
+	// gridUsed holds the sizes of the tracks of a grid container from its
+	// last layout (columns, then rows), for the used value of
+	// grid-template-columns and -rows.
+	gridUsed *[2][]float64
+	// gridEnd is how far the tracks of a grid container reach from the start of
+	// its content box in each axis; they are part of its scrollable overflow.
+	gridEnd [2]float64
+	// gridSpan is the distance from the first track's start to the last's end.
+	gridSpan [2]float64
+	// gridLast is the run of the last layout of a grid container, which
+	// resolves the grid areas of the positioned boxes it contains.
+	gridLast *gridRun
+	// gapGeo is where the gutters of a container with gap decorations lie, from
+	// its last layout.
+	gapGeo *gapGeom
+	// tmodel is the grid model of a table box, kept while no box it was
+	// built from has changed.
+	tmodel *tblModel
+	// iintr is the intrinsic width of a box that has its own frame, as its
+	// container sees it; intr is the one in the box's own frame.
+	iintr islandCache
+	// replacedV is the natural size of a replaced box as a vertical frame sees
+	// it, made from replacedVSrc.
+	replacedV    *replacedInfo
+	replacedVSrc *replacedInfo
+	// replacedC is the natural size of a replaced box with size containment,
+	// made from replacedCSrc.
+	replacedC    *replacedInfo
+	replacedCSrc *replacedInfo
+	// replacedA is a broken image's size with the ratio its attributes give,
+	// made from replacedASrc.
+	replacedA    *replacedInfo
+	replacedASrc *replacedInfo
+	// replacedZ is the natural size zoomed by replacedZk, made from replacedZSrc.
+	replacedZ    *replacedInfo
+	replacedZSrc *replacedInfo
+	replacedZk   float64
+	// marker is the outside ::marker box of a list item; it sits outside the
+	// content box and takes no part in the flow.
+	marker *Box
+	// summaryMarker marks the disclosure marker of the default summary of a
+	// details element, which has no ::marker node of its own.
+	summaryMarker bool
+	// around lists the inline elements this block sits inside of: each
+	// reports a rectangle for the anonymous block that holds it (CSS 2.2
+	// section 9.2.1.1).
+	around []NodeID
+	bordOv *[4]float64 // used border widths of a table cell in a collapsing table (top, right, bottom, left)
+	// collB holds the winning borders of a cell in a collapsing table;
+	// collapsedTable marks the table box itself. Painting reads them.
+	collB          *collBorders
+	collapsedTable bool
+	tblBP          float64 // border and padding of a table box across, from its last intrinsic measure
+	// repeats marks the thead and tfoot elements, whose row groups repeat on
+	// every page a table spans.
+	repeats bool
+	// initialLetter marks the float made for an initial letter, which may
+	// sit higher than floats before it (CSS Inline 3 section 5.4).
+	initialLetter bool
+	// decoSize, when set on the text of an initial letter, is the font size
+	// that places and sizes its text decoration: the letter's own used size
+	// is derived from the lines it spans, so the decoration follows the
+	// text beside it instead.
+	decoSize float64
+}
+
+// zeroBoxCold is what a Box with no cold part reads; nothing writes it.
+var zeroBoxCold boxCold
+
+// cd returns the cold part of b for reading.
+func (b *Box) cd() *boxCold {
+	if b.cold == nil {
+		return &zeroBoxCold
+	}
+	return b.cold
+}
+
+// cdw returns the cold part of b for writing, making it when there is none.
+func (b *Box) cdw() *boxCold {
+	if b.cold == nil {
+		b.cold = &boxCold{}
+	}
+	return b.cold
 }

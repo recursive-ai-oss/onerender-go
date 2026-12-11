@@ -118,7 +118,7 @@ func (p *Page) columnMarkerOf(m NodeID) (cont NodeID, index int, ok bool) {
 		return NoNode, 0, false
 	}
 	cont = t.nodes[m].owner
-	if t.valid(cont) && t.nodes[cont].psm == m {
+	if t.valid(cont) && t.nodes[cont].cd().psm == m {
 		return NoNode, 0, false
 	}
 	if set := p.colMarks[cont]; set != nil {
@@ -162,7 +162,7 @@ func (p *Page) settleColumnMarkers() bool {
 	changed := false
 	for _, c := range conts {
 		set := p.colMarks[c]
-		if !t.valid(c) || t.nodes[c].psg == NoNode || !t.valid(t.nodes[c].psg) {
+		if !t.valid(c) || t.nodes[c].cd().psg == NoNode || !t.valid(t.nodes[c].cd().psg) {
 			continue
 		}
 		cols := p.columnFragments(c)

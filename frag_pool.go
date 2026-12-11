@@ -201,10 +201,10 @@ func (pl *fragPool) markBoxes(root *Box) {
 		if b.cache2 != nil {
 			pl.markFrag(b.cache2.frag)
 		}
-		if b.tmemo != nil {
-			pl.markFrag(b.tmemo.frag)
+		if b.cd().tmemo != nil {
+			pl.markFrag(b.cd().tmemo.frag)
 		}
-		if m := b.tmodel; m != nil {
+		if m := b.cd().tmodel; m != nil {
 			for i := range m.cells {
 				pl.markFrag(m.cells[i].frag)
 			}
@@ -214,8 +214,8 @@ func (pl *fragPool) markBoxes(root *Box) {
 			}
 		}
 		st = append(st, b.Children...)
-		if b.marker != nil {
-			st = append(st, b.marker)
+		if b.cd().marker != nil {
+			st = append(st, b.cd().marker)
 		}
 	}
 	pl.boxes = st[:0]

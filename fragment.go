@@ -46,36 +46,6 @@ type Fragment struct {
 	psOff   int
 	psFlags uint8
 
-	// clampLine is the last line a line-clamped container shows, clampY the
-	// bottom of that line below the container's border-box top, and clampText
-	// the ellipsis that ends it. Everything below clampY is not painted.
-	// textColor is the colour of a text fragment that the ::first-line style
-	// sets, when hasTextColor is set (CSS Pseudo-Elements 4 section 3.1).
-	// textSt is the style the text is laid out in when that is not its
-	// box's own (the ::first-letter and ::first-line styles); nil otherwise.
-	// Painting takes the font metrics from it so the baseline matches layout.
-	textSt       *Style
-	textColor    Color
-	hasTextColor bool
-	// lineSt is the style an inline box has on the first line when the
-	// ::first-line style changed what its paint reads; nil otherwise.
-	lineSt *Style
-	// firstBG is the ::first-line background of a first line box; transparent
-	// for any other fragment.
-	firstBG Color
-	// firstTop and firstH place that background vertically: the content area
-	// of the ::first-line font, from the line's top.
-	firstTop, firstH float64
-	clampLine        *Fragment
-	clampY           float64
-	clampText        string
-	// clampSet marks a container that is cut at clampY even when no line ends
-	// there.
-	clampSet bool
-	// anchorHidden is set on an anchor-positioned box that position-visibility
-	// hides: neither it nor anything inside it paints or takes hits.
-	anchorHidden bool
-
 	parent *Fragment
 	// lineRTL is set on a line fragment whose paragraph resolved to
 	// right-to-left, which for unicode-bidi: plaintext need not be the box's
@@ -85,118 +55,29 @@ type Fragment struct {
 	seq        int32   // scratch: paint order among the children of a line
 	baseline   float64 // distance of the first baseline below the border-box top
 	lastBase   float64
-	// islBase is, on a box of the other writing mode mapped into its
-	// container's frame, how far its first baseline lies from the side its
-	// blocks start at (left in vertical-lr, right in vertical-rl); hasIslBase
-	// says it is set. Along the container's inline axis that is the baseline
-	// the box aligns by.
-	islBase    float64
-	hasIslBase bool
-	// inlBase is the baseline an inline-level grid lanes container sits on
-	// when hasInl is set.
-	inlBase float64
-	hasInl  bool
-	// rubyOver and rubyUnder are how far ruby annotations reach above and
-	// below the box, which adds to the height of the line it sits in.
-	rubyOver, rubyUnder float64
-	// rubyCut is how much narrower a ruby container is than its columns by
-	// the overhang already applied to it, so that a layout reusing the
-	// fragment does not apply it again.
-	rubyCut    float64
 	hasBase    bool
 	padL, padT float64 // border + padding on the start sides (content box offset)
-	// legendExtra is how far the legend of a fieldset pushed the content box
-	// below the border: it sits in the first fragment only.
-	legendExtra float64
-	// capT and capB are the heights of the captions above and below the
-	// grid of a table fragment: the table box proper, which carries the
-	// background and borders, lies between them (CSS 2.2 section 17.4).
-	capT, capB float64
 	contW      float64
 	contH      float64
 	contHDef   bool // the content height was specified, so percentages of it resolve
 
-	// ovf is the scrollable overflow in the fragment's own coordinates, valid
-	// when ovfOK; clipX and clipY say the box clips that axis; scr is set on
-	// scroll containers and on the root fragment (the viewport).
-	ovf          Rect
-	ovfOK        bool
 	clipX, clipY bool
 	scr          *scrollData
 
-	// reach is how far the fragment's subtree extends below its top edge,
-	// valid when reachOK (see subtreeReach); ghost marks a stand-in a page
-	// holds for a box that ended on an earlier page and whose overflow
-	// carries on here.
-	reach   float64
-	reachOK bool
-	ghost   bool
-	// fillCut says a box whose size a break shortened (it hung out of its
-	// parent and the fragmentainer it started in had room left) still fills
-	// that fragmentainer to its end where it is cut.
-	fillCut bool
-	// relDX and relDY are the offset of a relatively positioned box inside a
-	// column strip. Fragmentation cuts the strip first and the pieces move
-	// afterwards (CSS Positioned Layout 3 section 3.1: the offset applies
-	// after the box has been fragmented).
-	relDX, relDY float64
-	// relShiftX and relShiftY are the offset position: relative moved the box
-	// by, which the end padding of a flex container's scrollable overflow
-	// does not follow.
-	relShiftX, relShiftY float64
-	// hangEnd is where, in a line's own coordinates, the content that does
-	// not hang ends when preserved spaces hang past it (hangs): the hung
-	// part adds nothing to scrollable overflow (CSS Text 3 section 4.1.3).
-	hangEnd float64
-	hangs   bool
-	// carried marks a piece of a box that cloned its edges, cut only because
-	// a monolithic box inside it runs on: it is painted as an ordinary slice.
-	carried bool
-	// pagedRows is set on a multi-column container in paged media whose
-	// columns make several rows, one or more per page.
-	pagedRows bool
-	// softRows makes the row boundaries of pagedRows opportunities to break
-	// rather than forced breaks.
-	softRows bool
-	// overReach is, on a multi-column container, how far in-flow content runs
-	// past the end of its columns' flow (a box with a set height holding more
-	// than it), relative to the content top; 0 when nothing does.
-	overReach float64
-	// rowBreak marks a column that starts a row of its container's columns
-	// in the next fragmentainer of the flow around the container: a break
-	// falls before it.
-	rowBreak bool
-	// sliced marks a piece of a box with gap decorations; sliceS is how far
-	// into the whole box the piece begins and origPad the whole box's top
-	// padding offset, which place the decoration in the piece.
-	sliced          bool
-	sliceS, origPad float64
-	// endEdge is the border and padding below the content of the whole box a
-	// piece was cut from, which the last piece ends with; 0 for a whole box.
-	endEdge float64
-	// sliceE is sliceS for the gutters that run the whole length of the
-	// container: it is where the fragmentainer before ended when the break
-	// dropped a gap.
-	sliceE float64
 	// kids indexes a long child list for slicing (see childIndex); it is
 	// only ever read on the fragments a layout made, never on the pieces a
 	// slice makes of them.
 	kids *childIndex
-
-	// pooled marks a fragment that lives in the page's slabs; mk is the sweep
-	// that last reached it; ownKids says Children is a list of the pool that
-	// no other fragment shares; spareRuns keeps the run list of a freed
-	// fragment for the next one.
-	// parFlows marks a flex container whose lines were cut apart and set one
-	// column after the other, and cutPre a piece of such a line that already
-	// is the part of its box in one column.
-	parFlows, cutPre bool
 
 	pooled    bool
 	shared    bool // a copy points at this fragment's lists, which stay out of the pool
 	ownKids   bool
 	mk        uint32
 	spareRuns []*GlyphRun
+	// cold holds the fields that few fragments use (first-line and clamp state,
+	// ruby and table extents, slicing marks); nil when none is set. Read it
+	// through cd and write it through cdw.
+	cold *fragCold
 }
 
 // FragmentKind is the kind of a [Fragment].
@@ -461,16 +342,18 @@ const (
 // settleRel moves a fragmented piece by the relative offset its box was
 // given in the column strip and clears it.
 func (f *Fragment) settleRel() {
-	f.X += f.relDX
-	f.Y += f.relDY
-	f.relDX, f.relDY = 0, 0
+	f.X += f.cd().relDX
+	f.Y += f.cd().relDY
+	if f.cold != nil {
+		f.cdw().relDX, f.cdw().relDY = 0, 0
+	}
 }
 
 // repeatTop is the border and padding at the start of a box that a
 // box-decoration-break: clone box draws again where a break resumes it. A
 // fieldset's legend is drawn once, in the first fragment (HTML Standard
 // section 15.5.12), so the space it makes is not repeated.
-func (f *Fragment) repeatTop() float64 { return f.padT - f.legendExtra }
+func (f *Fragment) repeatTop() float64 { return f.padT - f.cd().legendExtra }
 
 // settleRelTree applies the pending relative offsets of f and everything
 // under it, as slicing does for the pieces of a strip. A repeated table
@@ -484,4 +367,159 @@ func (f *Fragment) settleRelTree() {
 		g.settleRel()
 		stack = append(stack, g.Children...)
 	}
+}
+
+// fragCold is the part of a [Fragment] that few fragments use, kept apart
+// so the common fragment stays small. A copy of a fragment shares it until
+// either writes (see cdw).
+type fragCold struct {
+	own *Fragment
+	// clampLine is the last line a line-clamped container shows, clampY the
+	// bottom of that line below the container's border-box top, and clampText
+	// the ellipsis that ends it. Everything below clampY is not painted.
+	// textColor is the colour of a text fragment that the ::first-line style
+	// sets, when hasTextColor is set (CSS Pseudo-Elements 4 section 3.1).
+	// textSt is the style the text is laid out in when that is not its
+	// box's own (the ::first-letter and ::first-line styles); nil otherwise.
+	// Painting takes the font metrics from it so the baseline matches layout.
+	textSt       *Style
+	textColor    Color
+	hasTextColor bool
+	// lineSt is the style an inline box has on the first line when the
+	// ::first-line style changed what its paint reads; nil otherwise.
+	lineSt *Style
+	// firstBG is the ::first-line background of a first line box; transparent
+	// for any other fragment.
+	firstBG Color
+	// firstTop and firstH place that background vertically: the content area
+	// of the ::first-line font, from the line's top.
+	firstTop, firstH float64
+	clampLine        *Fragment
+	clampY           float64
+	clampText        string
+	// clampSet marks a container that is cut at clampY even when no line ends
+	// there.
+	clampSet bool
+	// anchorHidden is set on an anchor-positioned box that position-visibility
+	// hides: neither it nor anything inside it paints or takes hits.
+	anchorHidden bool
+	// islBase is, on a box of the other writing mode mapped into its
+	// container's frame, how far its first baseline lies from the side its
+	// blocks start at (left in vertical-lr, right in vertical-rl); hasIslBase
+	// says it is set. Along the container's inline axis that is the baseline
+	// the box aligns by.
+	islBase    float64
+	hasIslBase bool
+	// inlBase is the baseline an inline-level grid lanes container sits on
+	// when hasInl is set.
+	inlBase float64
+	hasInl  bool
+	// rubyOver and rubyUnder are how far ruby annotations reach above and
+	// below the box, which adds to the height of the line it sits in.
+	rubyOver, rubyUnder float64
+	// rubyCut is how much narrower a ruby container is than its columns by
+	// the overhang already applied to it, so that a layout reusing the
+	// fragment does not apply it again.
+	rubyCut float64
+	// legendExtra is how far the legend of a fieldset pushed the content box
+	// below the border: it sits in the first fragment only.
+	legendExtra float64
+	// capT and capB are the heights of the captions above and below the
+	// grid of a table fragment: the table box proper, which carries the
+	// background and borders, lies between them (CSS 2.2 section 17.4).
+	capT, capB float64
+	// ovf is the scrollable overflow in the fragment's own coordinates, valid
+	// when ovfOK; clipX and clipY say the box clips that axis; scr is set on
+	// scroll containers and on the root fragment (the viewport).
+	ovf   Rect
+	ovfOK bool
+	// reach is how far the fragment's subtree extends below its top edge,
+	// valid when reachOK (see subtreeReach); ghost marks a stand-in a page
+	// holds for a box that ended on an earlier page and whose overflow
+	// carries on here.
+	reach   float64
+	reachOK bool
+	ghost   bool
+	// fillCut says a box whose size a break shortened (it hung out of its
+	// parent and the fragmentainer it started in had room left) still fills
+	// that fragmentainer to its end where it is cut.
+	fillCut bool
+	// relDX and relDY are the offset of a relatively positioned box inside a
+	// column strip. Fragmentation cuts the strip first and the pieces move
+	// afterwards (CSS Positioned Layout 3 section 3.1: the offset applies
+	// after the box has been fragmented).
+	relDX, relDY float64
+	// relShiftX and relShiftY are the offset position: relative moved the box
+	// by, which the end padding of a flex container's scrollable overflow
+	// does not follow.
+	relShiftX, relShiftY float64
+	// hangEnd is where, in a line's own coordinates, the content that does
+	// not hang ends when preserved spaces hang past it (hangs): the hung
+	// part adds nothing to scrollable overflow (CSS Text 3 section 4.1.3).
+	hangEnd float64
+	hangs   bool
+	// carried marks a piece of a box that cloned its edges, cut only because
+	// a monolithic box inside it runs on: it is painted as an ordinary slice.
+	carried bool
+	// pagedRows is set on a multi-column container in paged media whose
+	// columns make several rows, one or more per page.
+	pagedRows bool
+	// softRows makes the row boundaries of pagedRows opportunities to break
+	// rather than forced breaks.
+	softRows bool
+	// overReach is, on a multi-column container, how far in-flow content runs
+	// past the end of its columns' flow (a box with a set height holding more
+	// than it), relative to the content top; 0 when nothing does.
+	overReach float64
+	// rowBreak marks a column that starts a row of its container's columns
+	// in the next fragmentainer of the flow around the container: a break
+	// falls before it.
+	rowBreak bool
+	// sliced marks a piece of a box with gap decorations; sliceS is how far
+	// into the whole box the piece begins and origPad the whole box's top
+	// padding offset, which place the decoration in the piece.
+	sliced          bool
+	sliceS, origPad float64
+	// endEdge is the border and padding below the content of the whole box a
+	// piece was cut from, which the last piece ends with; 0 for a whole box.
+	endEdge float64
+	// sliceE is sliceS for the gutters that run the whole length of the
+	// container: it is where the fragmentainer before ended when the break
+	// dropped a gap.
+	sliceE float64
+	// pooled marks a fragment that lives in the page's slabs; mk is the sweep
+	// that last reached it; ownKids says Children is a list of the pool that
+	// no other fragment shares; spareRuns keeps the run list of a freed
+	// fragment for the next one.
+	// parFlows marks a flex container whose lines were cut apart and set one
+	// column after the other, and cutPre a piece of such a line that already
+	// is the part of its box in one column.
+	parFlows, cutPre bool
+}
+
+// zeroCold is what a fragment with no cold part reads; nothing writes it.
+var zeroCold fragCold
+
+// cd returns the cold part of f for reading.
+func (f *Fragment) cd() *fragCold {
+	if f.cold == nil {
+		return &zeroCold
+	}
+	return f.cold
+}
+
+// cdw returns the cold part of f for writing: it makes one when f has none
+// and a private copy when f shares one with a copy of itself.
+func (f *Fragment) cdw() *fragCold {
+	c := f.cold
+	if c == nil {
+		c = &fragCold{own: f}
+		f.cold = c
+	} else if c.own != f {
+		n := *c
+		n.own = f
+		c = &n
+		f.cold = c
+	}
+	return c
 }

@@ -414,7 +414,7 @@ func (w *hitWalk) buildContext(f *Fragment, ox, oy float64, mat affine, clips []
 			continue
 		}
 		st := cb.Style
-		if c.anchorHidden {
+		if c.cd().anchorHidden {
 			continue
 		}
 		sc := boxEstablishesStackingContext(cb)

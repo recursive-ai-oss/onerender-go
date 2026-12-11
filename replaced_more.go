@@ -31,7 +31,7 @@ func (p *Page) isReplacedNode(id NodeID) bool {
 	}
 	switch n.tag {
 	case "img":
-		return !n.altMode
+		return !n.cd().altMode
 	case "svg", "video", "iframe":
 		return true
 	case "object":
@@ -86,22 +86,22 @@ func (p *Page) imageInfo(id NodeID) *replacedInfo {
 	if stored {
 		key += "\x00stored"
 	}
-	if n.img != nil && n.imgSrc == key {
-		return n.img
+	if n.cd().img != nil && n.cd().imgSrc == key {
+		return n.cd().img
 	}
 	info := &replacedInfo{}
-	n.img, n.imgSrc = info, key
+	n.cdw().img, n.cdw().imgSrc = info, key
 	// A natural size a builder gave stands in for content that cannot be read:
 	// the image's own size wins when it loads.
 	natural := func() *replacedInfo {
 		info.broken = false
-		info.w, info.h = n.natW, n.natH
-		info.hasW, info.hasH, info.ratio = true, true, n.natW/n.natH
+		info.w, info.h = n.cd().natW, n.cd().natH
+		info.hasW, info.hasH, info.ratio = true, true, n.cd().natW/n.cd().natH
 		return info
 	}
 	if src == "" {
 		info.broken = true
-		if n.hasNat {
+		if n.cd().hasNat {
 			return natural()
 		}
 		return info
@@ -115,7 +115,7 @@ func (p *Page) imageInfo(id NodeID) *replacedInfo {
 	if !ok {
 		p.noteMissing(src)
 		info.broken = true
-		if n.hasNat {
+		if n.cd().hasNat {
 			return natural()
 		}
 		return info
@@ -124,7 +124,7 @@ func (p *Page) imageInfo(id NodeID) *replacedInfo {
 	if !ok {
 		p.noteUnreadableImage(src)
 		info.broken = true
-		if n.hasNat {
+		if n.cd().hasNat {
 			return natural()
 		}
 		return info
@@ -350,8 +350,8 @@ func (p *Page) syncImageFallback(id NodeID) {
 		// already has (HTML Standard section 15.4.4).
 		empty = !mode && !(st.Width.Kind != LengthAuto && st.Height.Kind != LengthAuto) && (hasAlt || p.attrRatio(id) == 0)
 	}
-	if mode != n.altMode || empty != n.emptyImg {
-		n.altMode, n.emptyImg = mode, empty
+	if mode != n.cd().altMode || empty != n.cd().emptyImg {
+		n.cdw().altMode, n.cdw().emptyImg = mode, empty
 		t.mark(id, dirtyAttrs)
 	}
 	var want []genPart
@@ -366,7 +366,7 @@ func (p *Page) syncImageFallback(id NodeID) {
 			sig += "t"
 		}
 	}
-	if n.gen.set && n.gen.sig == sig {
+	if n.cd().gen.set && n.cd().gen.sig == sig {
 		if len(want) == 2 {
 			t.SetText(n.last, alt)
 		}
@@ -378,7 +378,7 @@ func (p *Page) syncImageFallback(id NodeID) {
 		t.Free(c)
 		c = nx
 	}
-	n.gen.sig, n.gen.set = sig, true
+	n.cdw().gen.sig, n.cdw().gen.set = sig, true
 	if len(want) == 0 {
 		return
 	}

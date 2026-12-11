@@ -229,10 +229,10 @@ func TestMarkerKeepsAuthorUnicodeBidi(t *testing.T) {
 		if b == nil || b.Style == nil {
 			// An outside marker lives on the item's marker box.
 			ib := p.boxOf[byID(t, p, "i")]
-			if ib == nil || ib.marker == nil {
+			if ib == nil || ib.cd().marker == nil {
 				t.Fatalf("%q: no marker box", c.css)
 			}
-			b = ib.marker
+			b = ib.cd().marker
 		}
 		if b.Style.Bidi != c.want {
 			t.Errorf("%q: marker unicode-bidi = %v, want %v", c.css, b.Style.Bidi, c.want)

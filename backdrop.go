@@ -91,7 +91,7 @@ func (p *Page) placeBackdropOwners() {
 		if !t.valid(o) || t.nodes[o].kind != NodeElement {
 			continue
 		}
-		b := t.nodes[o].pbd
+		b := t.nodes[o].cd().pbd
 		if b == NoNode || !t.valid(b) {
 			continue
 		}
@@ -112,7 +112,7 @@ func (p *Page) placeBackdropOwners() {
 // has ended and that is no longer in the top layer.
 func (p *Page) backdropFollow(id NodeID) {
 	t := p.tree
-	if !t.valid(id) || t.nodes[id].pbd == NoNode || p.backdropWanted(id) {
+	if !t.valid(id) || t.nodes[id].cd().pbd == NoNode || p.backdropWanted(id) {
 		return
 	}
 	t.SetPseudo(id, PseudoBackdrop, nil)

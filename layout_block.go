@@ -290,8 +290,8 @@ func (c *layoutCtx) layoutBlockBox0(b *Box, in flowIn) blockOut {
 			rewind()
 			c.ell = &ellDirective{cont: b, off: true}
 			out = c.layoutBlockBox1(b, in)
-			if out.frag != nil && out.frag.clampSet {
-				out.frag.clampText = ask.text
+			if out.frag != nil && out.frag.cd().clampSet {
+				out.frag.cdw().clampText = ask.text
 			}
 		}
 		c.ell = saved
@@ -997,7 +997,7 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 		if aspectH {
 			// The automatic minimum height of a box with a ratio is its
 			// content height, which for a grid is where its tracks end.
-			cursor = math.Max(cursor, cy+b.gridSpan[gRow])
+			cursor = math.Max(cursor, cy+b.cd().gridSpan[gRow])
 		}
 		hasContent = true
 		if go_.hasBase {
@@ -1122,7 +1122,7 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 				// The first line below this item is the one an outside
 				// marker sits in, and it takes the marker's extent.
 				cin.mkA, cin.mkD = in.mkA, in.mkD
-				if b.marker != nil {
+				if b.cd().marker != nil {
 					if !mkDone {
 						mkDone, mkBox = true, c.layoutMarkerBox(b)
 					}
@@ -1207,7 +1207,7 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 			nfl0 := len(cbfc.floats)
 			cin.split = splits
 			out := c.layoutBlock(ch, cin)
-			for _, n := range ch.around {
+			for _, n := range ch.cd().around {
 				seen := false
 				for _, sp := range splits {
 					seen = seen || sp.node == n
@@ -1297,7 +1297,7 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 		if second && !c.ell.off {
 			// Laid out up to the clamp point already. Floats that reach past the
 			// content edge are clipped to it (CSS Overflow 4 section 5.3.1).
-			boxFrag.clampSet = len(cbfc.floats) > 0
+			boxFrag.cdw().clampSet = len(cbfc.floats) > 0
 			if lineTrim&TextBoxTrimEnd != 0 {
 				// The last line shown ends the block, so it is where the end is
 				// trimmed even in a nested block that is not the last child (CSS
@@ -1341,7 +1341,7 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 			if !ok && !second && !math.IsInf(limit, 1) && len(cbfc.floats) > 0 {
 				// Nothing to cut, but floats still hang past a limited
 				// block-end content edge and are clipped to it.
-				boxFrag.clampSet, floatClip = true, true
+				boxFrag.cdw().clampSet, floatClip = true, true
 			}
 			if ok {
 				cursor, strut, hasContent = pt.y, marginStrut{}, true
@@ -1352,14 +1352,14 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 						text = pt.owner.Style.LineClampEllipsis
 					}
 					if text != "" {
-						boxFrag.clampLine, boxFrag.clampText = pt.line, text
+						boxFrag.cdw().clampLine, boxFrag.cdw().clampText = pt.line, text
 					}
 				}
 				if !second {
 					c.ellAsk = ellDirective{cont: b, box: pt.owner, ord: pt.ord, leaf: pt.leaf, start: pt.start, text: text}
 				}
-				boxFrag.clampY = pt.y - originY
-				boxFrag.clampSet = true
+				boxFrag.cdw().clampY = pt.y - originY
+				boxFrag.cdw().clampSet = true
 				if ln := pt.line; ln != nil && lineTrim&TextBoxTrimEnd != 0 {
 					// The clamped line is the last one, so it is where the end of
 					// the block is trimmed (CSS Inline 3 section 6.1).
@@ -1380,7 +1380,7 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 		c.p.fpool.addKid(boxFrag, legendFrag)
 	}
 	emptyLine := false
-	if b.marker != nil && !hasContent && !haveBase && !hDef && onlyEmptyLines(boxFrag) && b.marker.Style.Display != DisplayNone {
+	if b.cd().marker != nil && !hasContent && !haveBase && !hDef && onlyEmptyLines(boxFrag) && b.cd().marker.Style.Display != DisplayNone {
 		emptyLine = true
 		// An empty list item still gets one line, which the outside marker
 		// sits on (observed in browsers).
@@ -1413,7 +1413,7 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 		cursor += lh
 		hasContent = true
 	}
-	if b.marker != nil {
+	if b.cd().marker != nil {
 		// The marker sits before the first line's text, so a text indent
 		// moves it along with the text.
 		indent := 0.0
@@ -1626,11 +1626,13 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 
 	// Convert child offsets and finish the fragment.
 	boxFrag.W, boxFrag.H = bw, bh
-	if boxFrag.clampSet && (floatClip || c.ell != nil && c.ell.cont == b && !c.ell.off) {
-		boxFrag.clampY = bh - e.bb - e.pb - room.bottom
+	if boxFrag.cd().clampSet && (floatClip || c.ell != nil && c.ell.cont == b && !c.ell.off) {
+		boxFrag.cdw().clampY = bh - e.bb - e.pb - room.bottom
 	}
 	boxFrag.padL, boxFrag.padT = e.bl+e.pl+room.l, e.bt+e.pt
-	boxFrag.legendExtra = legendExtra
+	if legendExtra != 0 || boxFrag.cold != nil {
+		boxFrag.cdw().legendExtra = legendExtra
+	}
 	boxFrag.contW, boxFrag.contH = contentW, math.Max(0, bh-e.bpV()-room.bottom)
 	boxFrag.clipX, boxFrag.clipY = ovx != OverflowVisible, ovy != OverflowVisible
 	boxFrag.contHDef = hDef
@@ -1713,12 +1715,14 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 		k.Y = relativeY(k.absY, originY, centerDY)
 		// A fragment kept from an earlier layout may still hold an offset
 		// that was never settled; the offsets are applied afresh below.
-		k.relDX, k.relDY = 0, 0
+		if k.cold != nil {
+			k.cdw().relDX, k.cdw().relDY = 0, 0
+		}
 		c.applyRelative(k, contentW)
 		if k.Kind == FragBox && k.Box != nil {
 			// A block inside inline boxes moves with each relatively
 			// positioned one (CSS 2.2 section 9.4.3).
-			for _, id := range k.Box.around {
+			for _, id := range k.Box.cd().around {
 				if ist := c.p.tree.nodes[id].style; ist != nil && ist.Position == PositionRelative {
 					c.applyRelativeStyle(k, ist, contentW, c.relCBH(k))
 				}
@@ -1727,7 +1731,9 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 	}
 	if haveBase {
 		boxFrag.hasBase, boxFrag.baseline, boxFrag.lastBase = true, firstBase, lastBase
-		boxFrag.hasInl, boxFrag.inlBase = haveInl, inlBase
+		if haveInl || boxFrag.cold != nil {
+			boxFrag.cdw().hasInl, boxFrag.cdw().inlBase = haveInl, inlBase
+		}
 	}
 	if (st.Display == DisplayRuby || st.Display == DisplayRubyText) && !st.WritingMode.Vertical() {
 		// A ruby container or annotation is an inline box: its box is the content area of
@@ -2150,13 +2156,13 @@ func (c *layoutCtx) applyRelativeStyle(f *Fragment, st *Style, cbW, cbH float64)
 		// Inside column strips the offset waits until the strip is cut. A
 		// block inside a relatively positioned inline box has that box's
 		// offset as well as its own.
-		f.relDX += dx
-		f.relDY += dy
+		f.cdw().relDX += dx
+		f.cdw().relDY += dy
 		return
 	}
 	f.X += dx
 	f.Y += dy
-	f.relShiftX, f.relShiftY = dx, dy
+	f.cdw().relShiftX, f.cdw().relShiftY = dx, dy
 }
 
 // relativeOffset is the shift position: relative gives a box with style st
@@ -2516,7 +2522,7 @@ func (c *layoutCtx) layoutFloat(b *Box, in floatIn) *Fragment {
 			y = cy
 		}
 	}
-	if !b.initialLetter {
+	if !b.cd().initialLetter {
 		// A float does not sit beside an initial letter on its own side: it
 		// moves below the letter's exclusion (CSS Inline 3 section 7.9.3).
 		for i := range in.bfc.floats {
@@ -2526,7 +2532,7 @@ func (c *layoutCtx) layoutFloat(b *Box, in floatIn) *Fragment {
 		}
 	}
 	lastTop, hasLast := in.bfc.lastTop, in.bfc.hasLastTop
-	if b.initialLetter {
+	if b.cd().initialLetter {
 		in.bfc.hasLastTop = false
 	}
 	anchor := c.parFloats[b]
@@ -2541,7 +2547,7 @@ func (c *layoutCtx) layoutFloat(b *Box, in floatIn) *Fragment {
 	} else {
 		x, py = in.bfc.place(st.Float, mw, mh, y, in.cbL, in.cbR)
 	}
-	rec := floatRec{side: st.Float, x0: x, x1: x + mw, y0: py, y1: py + mh, initial: b.initialLetter}
+	rec := floatRec{side: st.Float, x0: x, x1: x + mw, y0: py, y1: py + mh, initial: b.cd().initialLetter}
 	if st.ShapeOutside != "" && in.bfc.shapeSegs < maxBFCShapeSegments {
 		// CSS Shapes 1 section 6.1: line boxes wrap by the float area.
 		if sh := c.buildFloatShape(b, &e, Rect{x, py, mw, mh}, Rect{x + e.ml, py + e.mt, f.W, f.H}, in.cbW); sh != nil {
@@ -2553,7 +2559,7 @@ func (c *layoutCtx) layoutFloat(b *Box, in floatIn) *Fragment {
 	} else {
 		in.bfc.add(rec)
 	}
-	if b.initialLetter {
+	if b.cd().initialLetter {
 		in.bfc.lastTop, in.bfc.hasLastTop = lastTop, hasLast
 	}
 	f.absX, f.absY = x+e.ml, py+e.mt
@@ -2851,7 +2857,7 @@ func (c *layoutCtx) placeRubyColumn(f *Fragment) float64 {
 		// An annotation written straight in a base container sits in a ruby
 		// of its own inside that base, where it does not grow the line
 		// (observed in browsers).
-		if k.Box.rtImproper {
+		if k.Box.cd().rtImproper {
 			grows = false
 		}
 	}
@@ -2867,13 +2873,13 @@ func (c *layoutCtx) placeRubyColumn(f *Fragment) float64 {
 				free += d + 2
 			}
 		}
-		f.rubyOver = ho - overlap - free
+		f.cdw().rubyOver = ho - overlap - free
 	}
 	flowH := ho + hu
 	if hu > 0 {
 		hu -= underOverlap
 	}
-	f.rubyUnder = hu
+	f.cdw().rubyUnder = hu
 	// Emphasis marks on the base stand outside its annotations, as one more
 	// annotation on that side would (CSS Text Decoration 3 section 3.2): the
 	// line grows by their reach beyond the annotations.
@@ -2884,10 +2890,10 @@ func (c *layoutCtx) placeRubyColumn(f *Fragment) float64 {
 		reach := 2*(mm.ascent+mm.descent) - overlap
 		if c.emphasisUnder(bs) {
 			if hu > 0 {
-				f.rubyUnder += reach
+				f.cdw().rubyUnder += reach
 			}
 		} else if ho > 0 {
-			f.rubyOver += reach
+			f.cdw().rubyOver += reach
 		}
 	}
 	return flowH
@@ -2896,14 +2902,16 @@ func (c *layoutCtx) placeRubyColumn(f *Fragment) float64 {
 // rubyReach finds how far the annotations of a ruby container's columns reach
 // beyond its box, for the line the container sits in.
 func rubyReach(f *Fragment) {
-	f.rubyOver, f.rubyUnder = 0, 0
+	if f.cold != nil {
+		f.cdw().rubyOver, f.cdw().rubyUnder = 0, 0
+	}
 	for _, l := range f.Children {
 		for _, g := range l.Children {
-			if g.rubyOver > 0 {
-				f.rubyOver = math.Max(f.rubyOver, g.rubyOver-(l.Y+g.Y))
+			if g.cd().rubyOver > 0 {
+				f.cdw().rubyOver = math.Max(f.cd().rubyOver, g.cd().rubyOver-(l.Y+g.Y))
 			}
-			if g.rubyUnder > 0 {
-				f.rubyUnder = math.Max(f.rubyUnder, g.rubyUnder-(f.H-(l.Y+g.Y+g.H)))
+			if g.cd().rubyUnder > 0 {
+				f.cdw().rubyUnder = math.Max(f.cd().rubyUnder, g.cd().rubyUnder-(f.H-(l.Y+g.Y+g.H)))
 			}
 		}
 	}

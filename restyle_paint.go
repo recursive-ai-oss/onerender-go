@@ -43,7 +43,7 @@ func (p *Page) recolourInPlace(box *Box, old, nw *Style) bool {
 	if p.paged != nil || p.forms != nil && len(p.forms.ctls) > 0 {
 		return false
 	}
-	if box.Kind != BoxBlock || !box.built || box.Anonymous || box.marker != nil || old.Display == DisplayListItem {
+	if box.Kind != BoxBlock || !box.built || box.Anonymous || box.cd().marker != nil || old.Display == DisplayListItem {
 		return false
 	}
 	// The first-line and first-letter styles of an ancestor reach this box's
@@ -110,7 +110,9 @@ func (p *Page) recolourInPlace(box *Box, old, nw *Style) bool {
 		// bounds.
 		p.indexed = false
 		for a := moved.parent; a != nil; a = a.parent {
-			a.ovfOK = false
+			if a.cold != nil {
+				a.cdw().ovfOK = false
+			}
 		}
 	}
 	return true

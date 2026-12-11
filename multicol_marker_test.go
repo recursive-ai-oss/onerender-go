@@ -37,7 +37,7 @@ func fragmentsOf(p *Page, k FragmentKind) []*Fragment {
 
 func markerPieces(f *Fragment) int {
 	n := 0
-	if f.parent != nil && f.parent.Box != nil && f.Box != nil && f.parent.Box.marker == f.Box {
+	if f.parent != nil && f.parent.Box != nil && f.Box != nil && f.parent.Box.cd().marker == f.Box {
 		n++
 	}
 	for _, c := range f.Children {

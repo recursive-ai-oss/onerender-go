@@ -667,7 +667,7 @@ func (c *layoutCtx) placeAnchored(pd pendingPos, cbFrag *Fragment, cb Rect, cbDi
 		fits := !ap.zero && ap.mbox.X >= ap.imcb.X-0.01 && ap.mbox.Y >= ap.imcb.Y-0.01 &&
 			ap.mbox.X+ap.mbox.W <= ap.imcb.X+ap.imcb.W+0.01 && ap.mbox.Y+ap.mbox.H <= ap.imcb.Y+ap.imcb.H+0.01
 		vis := base.anchor.vis
-		f.anchorHidden = vis&pvNoOverflow != 0 && !fits || vis&pvAnchorValid != 0 && ap.invalid
+		f.cdw().anchorHidden = vis&pvNoOverflow != 0 && !fits || vis&pvAnchorValid != 0 && ap.invalid
 	}
 }
 

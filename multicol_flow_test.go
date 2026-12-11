@@ -40,7 +40,7 @@ func columnPieces(t *testing.T, p *Page, id string) [][]colPiece {
 		for len(st) > 0 {
 			it := st[len(st)-1]
 			st = st[:len(st)-1]
-			if it.f.Kind == FragBox && it.f.Node == node && !it.f.ghost {
+			if it.f.Kind == FragBox && it.f.Node == node && !it.f.cd().ghost {
 				out[i] = append(out[i], colPiece{it.y, it.f.H})
 			}
 			for _, k := range it.f.Children {

@@ -20,12 +20,12 @@ func (c *layoutCtx) replacedInfo(b *Box) *replacedInfo {
 				if c.frame.Vertical() {
 					r = 1 / r
 				}
-				if b.replacedA == nil || b.replacedASrc != info || b.replacedA.ratio != r {
+				if b.cd().replacedA == nil || b.cd().replacedASrc != info || b.cd().replacedA.ratio != r {
 					v := *info
 					v.ratio = r
-					b.replacedA, b.replacedASrc = &v, info
+					b.cdw().replacedA, b.cdw().replacedASrc = &v, info
 				}
-				return b.replacedA
+				return b.cd().replacedA
 			}
 		}
 		return info
@@ -37,7 +37,7 @@ func (c *layoutCtx) replacedInfo(b *Box) *replacedInfo {
 	if c.frame.Vertical() {
 		w, h = h, w
 	}
-	if b.replacedC == nil || b.replacedCSrc != info || b.replacedC.w != w || b.replacedC.h != h {
+	if b.cd().replacedC == nil || b.cd().replacedCSrc != info || b.cd().replacedC.w != w || b.cd().replacedC.h != h {
 		// The width and height attributes of an image still give it an
 		// aspect ratio (HTML Standard section 15.4.3), and so do those of a canvas.
 		// Without both attributes there is no ratio: a canvas that only has the
@@ -61,10 +61,10 @@ func (c *layoutCtx) replacedInfo(b *Box) *replacedInfo {
 				}
 			}
 		}
-		b.replacedC = &replacedInfo{w: w, h: h, hasW: true, hasH: true, ratio: ratio}
-		b.replacedCSrc = info
+		b.cdw().replacedC = &replacedInfo{w: w, h: h, hasW: true, hasH: true, ratio: ratio}
+		b.cdw().replacedCSrc = info
 	}
-	return b.replacedC
+	return b.cd().replacedC
 }
 
 func (c *layoutCtx) replacedInfoRaw(b *Box) *replacedInfo {
@@ -75,19 +75,19 @@ func (c *layoutCtx) replacedInfoRaw(b *Box) *replacedInfo {
 	if z := b.Style.effZoom(); z != 1 && info != nil {
 		// A natural size is zoomed with the rest of the element (CSS Viewport
 		// zoom).
-		if b.replacedZ == nil || b.replacedZSrc != info || b.replacedZk != z {
+		if b.cd().replacedZ == nil || b.cd().replacedZSrc != info || b.cd().replacedZk != z {
 			v := *info
 			v.w, v.h = float64(v.w*z), float64(v.h*z)
-			b.replacedZ, b.replacedZSrc, b.replacedZk = &v, info, z
+			b.cdw().replacedZ, b.cdw().replacedZSrc, b.cdw().replacedZk = &v, info, z
 		}
-		info = b.replacedZ
+		info = b.cd().replacedZ
 	}
 	if !c.frame.Vertical() {
 		return info
 	}
 	// A picture is not turned by a vertical writing mode, so in the logical
 	// frame its natural width is its natural height.
-	if b.replacedV == nil || b.replacedVSrc != info {
+	if b.cd().replacedV == nil || b.cd().replacedVSrc != info {
 		src := info
 		v := *src
 		v.w, v.h = src.h, src.w
@@ -95,9 +95,9 @@ func (c *layoutCtx) replacedInfoRaw(b *Box) *replacedInfo {
 		if src.ratio > 0 {
 			v.ratio = 1 / src.ratio
 		}
-		b.replacedV, b.replacedVSrc = &v, src
+		b.cdw().replacedV, b.cdw().replacedVSrc = &v, src
 	}
-	return b.replacedV
+	return b.cd().replacedV
 }
 
 // resource returns the bytes a url names: data: URLs are decoded in place,
@@ -298,7 +298,7 @@ func (c *layoutCtx) replacedWidth(b *Box, e *edgeSet, in *flowIn) float64 {
 func (c *layoutCtx) replacedSize(b *Box, e *edgeSet, cbW, cbH float64, cbHDef bool) (w, h float64) {
 	st := b.Style
 	info := c.replacedInfo(b)
-	if b.Node != NoNode && c.p.tree.nodes[b.Node].emptyImg {
+	if b.Node != NoNode && c.p.tree.nodes[b.Node].cd().emptyImg {
 		return 0, 0
 	}
 	bpH, bpV := e.bpH(), e.bpV()

@@ -49,11 +49,11 @@ type boxGeom struct {
 func collapsedBorders(b *Box) bool {
 	switch b.Style.Display {
 	case DisplayTable:
-		return b.collapsedTable
+		return b.cd().collapsedTable
 	case DisplayTableRowGroup, DisplayTableHeaderGroup, DisplayTableFooterGroup, DisplayTableRow, DisplayTableColumn, DisplayTableColumnGroup:
 		for p, n := b.Parent, 0; p != nil && n < 4; p, n = p.Parent, n+1 {
 			if p.Style != nil && p.Style.Display == DisplayTable {
-				return p.collapsedTable
+				return p.cd().collapsedTable
 			}
 		}
 	}
@@ -89,9 +89,9 @@ func outerRadii(st *Style, w, h float64) Radii {
 func (q *painter) geomOf(f *Fragment, x, y float64) boxGeom {
 	st := f.Box.Style
 	var g boxGeom
-	if f.capT != 0 || f.capB != 0 {
+	if f.cd().capT != 0 || f.cd().capB != 0 {
 		// Captions lie outside the table box's background and borders.
-		g.bb = q.snapRect(x, y+f.capT, f.W, math.Max(0, f.H-f.capT-f.capB))
+		g.bb = q.snapRect(x, y+f.cd().capT, f.W, math.Max(0, f.H-f.cd().capT-f.cd().capB))
 	} else {
 		g.bb = q.snapRect(x, y, f.W, f.H)
 	}
@@ -106,10 +106,10 @@ func (q *painter) geomOf(f *Fragment, x, y float64) boxGeom {
 		g.hasLoc = true
 	}
 	switch {
-	case f.Box.collB != nil:
+	case f.Box.cd().collB != nil:
 		// A cell of a collapsing table paints the inner half of the border
 		// that won along each side (CSS 2.2 section 17.6.2).
-		cb := f.Box.collB.physical()
+		cb := f.Box.cd().collB.physical()
 		for i := 0; i < 4; i++ {
 			g.bw[i] = 0
 			if cb.style[i] != BorderNone && cb.style[i] != BorderHidden {
@@ -124,7 +124,7 @@ func (q *painter) geomOf(f *Fragment, x, y float64) boxGeom {
 		g.bw = [4]float64{}
 	}
 	sliceCut := false
-	if f.Kind == FragBox && (!st.BoxDecorationClone || f.carried) {
+	if f.Kind == FragBox && (!st.BoxDecorationClone || f.cd().carried) {
 		// A box cut by a page or column has no border where it was cut or
 		// where it resumes (box-decoration-break: slice, CSS Fragmentation 3
 		// section 5.3).
@@ -132,7 +132,7 @@ func (q *painter) geomOf(f *Fragment, x, y float64) boxGeom {
 		// A table's piece that holds the start or the end of its grid keeps
 		// that border even where the table as a whole continues, because the
 		// captions are what carries on.
-		resumed, continued := f.Resumed && f.capT == 0, f.Continued && f.capB == 0
+		resumed, continued := f.Resumed && f.cd().capT == 0, f.Continued && f.cd().capB == 0
 		if resumed {
 			g.bw[bs] = 0
 		}
@@ -144,7 +144,7 @@ func (q *painter) geomOf(f *Fragment, x, y float64) boxGeom {
 	}
 	g.pb = Rect{g.bb.X + g.bw[EdgeLeft], g.bb.Y + g.bw[EdgeTop], g.bb.W - g.bw[EdgeLeft] - g.bw[EdgeRight], g.bb.H - g.bw[EdgeTop] - g.bw[EdgeBottom]}
 	g.cb = q.snapRect(x+f.padL, y+f.padT, f.contW, f.contH)
-	if f.Box.collapsedTable && f.capT == 0 && f.capB == 0 {
+	if f.Box.cd().collapsedTable && f.cd().capT == 0 && f.cd().capB == 0 {
 		// A collapsing table has no padding, and the half of each outer
 		// collapsed border that lies inside its box is its border (CSS 2.2
 		// section 17.6.2), so the padding box that backgrounds position in is
@@ -264,7 +264,7 @@ func (q *painter) paintBoxOp(op *paintOp) {
 	}
 	if !q.paintNative(f, &g, st) {
 		q.skipCollBorder = op.late
-		q.paintDecor(f.Node, st, &g, f.Node != NoNode && f.Node == q.canvasFrom, f.Box.collB)
+		q.paintDecor(f.Node, st, &g, f.Node != NoNode && f.Node == q.canvasFrom, f.Box.cd().collB)
 		q.skipCollBorder = false
 	}
 	q.paintNativeAfter(f, &g, st)
@@ -274,10 +274,10 @@ func (q *painter) paintBoxOp(op *paintOp) {
 		} else {
 			q.paintColumnRules(f, op.x, op.y)
 		}
-	} else if st.gap != nil && f.Box.gapGeo != nil {
-		q.paintGapDecorations(f, f.Box.gapGeo, op.x, op.y)
+	} else if st.gap != nil && f.Box.cd().gapGeo != nil {
+		q.paintGapDecorations(f, f.Box.cd().gapGeo, op.x, op.y)
 	}
-	if f.Node != NoNode && q.p.tree.nodes[f.Node].pseudo == PseudoMarker || f.Box != nil && f.Box.summaryMarker {
+	if f.Node != NoNode && q.p.tree.nodes[f.Node].pseudo == PseudoMarker || f.Box != nil && f.Box.cd().summaryMarker {
 		q.paintMarkerShape(f, op.x, op.y)
 	}
 }
@@ -285,8 +285,8 @@ func (q *painter) paintBoxOp(op *paintOp) {
 func (q *painter) paintInlineBox(op *paintOp) {
 	f := op.f
 	st := f.Box.Style
-	if f.lineSt != nil {
-		st = f.lineSt
+	if f.cd().lineSt != nil {
+		st = f.cd().lineSt
 	}
 	if skipVisible(st) {
 		return
@@ -425,14 +425,14 @@ func (q *painter) paintShadows(node NodeID, st *Style, g *boxGeom) {
 // after the table's block-level descendants.
 func (q *painter) paintCollBorderOp(op *paintOp) {
 	f := op.f
-	if skipVisible(f.Box.Style) || f.Kind != FragBox || f.Box.collB == nil {
+	if skipVisible(f.Box.Style) || f.Kind != FragBox || f.Box.cd().collB == nil {
 		return
 	}
 	if st := f.Box.Style; st.Display == DisplayTableCell && st.Table.EmptyCellsHide && !st.Table.Collapse && cellIsEmpty(f) {
 		return
 	}
 	g := q.geomOf(f, op.x, op.y)
-	q.paintBorder(f.Node, f.Box.Style, &g, f.Box.collB)
+	q.paintBorder(f.Node, f.Box.Style, &g, f.Box.cd().collB)
 }
 
 func (q *painter) paintBorder(node NodeID, st *Style, g *boxGeom, cb *collBorders) {
@@ -1219,7 +1219,7 @@ func (q *painter) tablePartCells(f *Fragment, x, y float64) (cells []Rect, ok bo
 	default:
 		return nil, false
 	}
-	if table == nil || table.Box == nil || table.Box.Style.Display != DisplayTable || table.Box.collapsedTable || !hasBackground(f.Box.Style) {
+	if table == nil || table.Box == nil || table.Box.Style.Display != DisplayTable || table.Box.cd().collapsedTable || !hasBackground(f.Box.Style) {
 		return nil, false
 	}
 	byColumn := f.Box.Style.Display == DisplayTableColumn || f.Box.Style.Display == DisplayTableColumnGroup
@@ -1586,7 +1586,7 @@ func outlineExtent(f *Fragment) rectSet {
 // fragmented). Only horizontal boxes with a plain stack of pieces are laid out
 // this way.
 func (q *painter) applyBlockStrip(g *boxGeom, f *Fragment, st *Style) {
-	if f.Kind != FragBox || f.Node == NoNode || f.ghost || f.capT != 0 || f.capB != 0 || f.Box.collapsedTable {
+	if f.Kind != FragBox || f.Node == NoNode || f.cd().ghost || f.cd().capT != 0 || f.cd().capB != 0 || f.Box.cd().collapsedTable {
 		return
 	}
 	idx := q.p.fragIndex()
@@ -1596,10 +1596,10 @@ func (q *painter) applyBlockStrip(g *boxGeom, f *Fragment, st *Style) {
 	off, total, n, found := 0.0, 0.0, 0, false
 	var first, last *Fragment
 	for _, fr := range idx[f.Node] {
-		if fr.text || fr.f.Kind != FragBox || fr.f.ghost || fr.f.Box != f.Box {
+		if fr.text || fr.f.Kind != FragBox || fr.f.cd().ghost || fr.f.Box != f.Box {
 			continue
 		}
-		if fr.f.capT != 0 || fr.f.capB != 0 {
+		if fr.f.cd().capT != 0 || fr.f.cd().capB != 0 {
 			return
 		}
 		if fr.f == f {
@@ -1649,7 +1649,7 @@ func (q *painter) applyBlockStrip(g *boxGeom, f *Fragment, st *Style) {
 	bt, bb := borderUsed(st, EdgeTop), borderUsed(st, EdgeBottom)
 	bl, br := borderUsed(st, EdgeLeft), borderUsed(st, EdgeRight)
 	pt := math.Max(0, first.padT-bt)
-	pb := math.Max(0, last.endEdge-bb)
+	pb := math.Max(0, last.cd().endEdge-bb)
 	g.strip = true
 	g.sbb = Rect{g.bb.X, g.bb.Y - off, g.bb.W, total}
 	g.spb = Rect{g.sbb.X + bl, g.sbb.Y + bt, math.Max(0, g.sbb.W-bl-br), math.Max(0, total-bt-bb)}

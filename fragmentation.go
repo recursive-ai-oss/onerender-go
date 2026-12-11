@@ -227,7 +227,7 @@ func isMonolithicIn(f *Fragment, kind FragmentationKind) bool {
 	if st.isMulticol() {
 		// Columns that make several rows follow the pages: the rows are
 		// what a page break falls between (CSS Multi-column 1 section 9).
-		return !f.pagedRows
+		return !f.cd().pagedRows
 	}
 	// A box with size containment lays out as if empty, so its pieces cannot
 	// be told apart across a break (observed in browsers; CSS Containment 2
@@ -508,7 +508,7 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 			}
 			continue
 		}
-		if f.parFlows && f != root && kind == FragmentColumns {
+		if f.cd().parFlows && f != root && kind == FragmentColumns {
 			// The lines of this container were cut apart already: the strip
 			// may be cut anywhere inside it, at the ends of its columns.
 			if f.H > 0 && !cur.abs {
@@ -552,7 +552,7 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 				}
 			}
 		}
-		if f.pagedRows {
+		if f.cd().pagedRows {
 			// Each row of columns ends a page: the columns that did not fit
 			// the row go to the next one (CSS Multi-column 1 section 9).
 			var prev, lastBlock, rowEnd *Fragment
@@ -586,8 +586,8 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 					}
 					lastBlock = nil
 				}
-				if prev != nil && c.rowBreak && (c.Y > prev.Y+fragEps || prev.H <= 0) {
-					p := BreakPoint{End: y0 + prev.Y + prev.H, Start: y0 + c.Y, Forced: !f.softRows}
+				if prev != nil && c.cd().rowBreak && (c.Y > prev.Y+fragEps || prev.H <= 0) {
+					p := BreakPoint{End: y0 + prev.Y + prev.H, Start: y0 + c.Y, Forced: !f.cd().softRows}
 					if names != nil {
 						p.name = names(f.Box)
 					}
@@ -729,7 +729,7 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 			overflowBreak := kind == FragmentColumns && f != root && f.H > 0 && b.top >= f.H-fragEps && f.Box != nil && f.Box.Style.Height.Kind != LengthAuto && isMonolithicIn(a.frags[len(a.frags)-1], kind)
 
 			p := BreakPoint{End: y0 + a.bottom, Start: y0 + b.top}
-			if f.capT > 0 && f.capB > 0 && a.bottom <= f.capT+fragEps && b.top >= f.H-f.capB-fragEps {
+			if f.cd().capT > 0 && f.cd().capB > 0 && a.bottom <= f.cd().capT+fragEps && b.top >= f.H-f.cd().capB-fragEps {
 				// The grid of a table lies between its top and bottom captions
 				// even when it holds no rows: that space is the table's own block
 				// size, not a gap the break drops (CSS Tables 3 section 3).
@@ -1458,7 +1458,7 @@ func consumedShift(root *Fragment, y, d float64, maxDepth int, stopTable, forced
 		nc.contH = math.Max(0, nc.contH-d)
 		if forced && k == bestDepth-1 {
 			// It ends at the break but fills the fragmentainer the break ends.
-			nc.fillCut = true
+			nc.cdw().fillCut = true
 		}
 		kids[st.idx] = nc
 		cur.Children = kids
@@ -1544,7 +1544,7 @@ func copyHanging(root *Fragment, parents []*Fragment, idxs []int, i int, d float
 	old.shared = true
 	nc.H -= d
 	nc.contH = math.Max(0, nc.contH-d)
-	nc.fillCut = true
+	nc.cdw().fillCut = true
 	kids[i] = nc
 	cur.Children = kids
 	return newRoot, true
@@ -2434,7 +2434,7 @@ func rowBrokenInside(p *Fragment) bool {
 // section 3.2; observed in browsers, whose style sheet gives thead and tfoot
 // break-inside: avoid).
 func repeatsOnPages(c *Fragment) bool {
-	return c.Box.repeats || c.Box.Style.BreakInside == BreakAvoid || c.Box.Style.BreakInside == BreakAvoidPage
+	return c.Box.cd().repeats || c.Box.Style.BreakInside == BreakAvoid || c.Box.Style.BreakInside == BreakAvoidPage
 }
 
 // tableRepeat is a table whose header and footer groups repeat on every page
@@ -2827,7 +2827,7 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 		if sorted && ct >= hi-fragEps {
 			break
 		}
-		if c.Kind == FragBox && c.Box != nil && c.H <= 0 && len(c.Children) == 0 && f.Box != nil && f.Box.marker == c.Box {
+		if c.Kind == FragBox && c.Box != nil && c.H <= 0 && len(c.Children) == 0 && f.Box != nil && f.Box.cd().marker == c.Box {
 			// The shape of an outside marker is painted at the item's first
 			// line, so it belongs to the fragmentainer that line is in
 			// (CSS Lists 3 section 3.1; CSS Fragmentation 3 section 4.1).
@@ -2865,7 +2865,7 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 			c.shared = true
 			g.Y, g.H, g.contH, g.padT = lo-cloneTop+acc, 0, 0, 0
 			g.settleRel()
-			g.Resumed, g.Continued, g.ghost = true, false, true
+			g.Resumed, g.Continued, g.cdw().ghost = true, false, true
 			g.Children, _ = sliceChildrenGrow(c, ct, lo, hi, fill, maxDepth, depth+1, kind, ends, carry)
 			for _, k := range g.Children {
 				k.parent = g
@@ -2883,7 +2883,7 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 			c.shared = true
 			g.Y, g.H, g.contH, g.padT = math.Max(math.Min(ct, hi), lo)-cloneTop+acc, 0, 0, 0
 			g.settleRel()
-			g.Resumed, g.Continued, g.ghost = true, false, true
+			g.Resumed, g.Continued, g.cdw().ghost = true, false, true
 			// A box with no piece in this column clips nothing here: its
 			// positioned descendants reach the column through the column
 			// space, not through the box.
@@ -2972,12 +2972,12 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 		p.Y = pt - cloneTop + acc
 		p.settleRel()
 		p.H = pb - pt
-		p.Continued = cb > hi+fragEps || c.cutPre && c.Continued
-		if (p.Continued || c.fillCut && cb <= hi+fragEps && !math.IsInf(hi, 1)) && !(kind == FragmentPages && isTableSection(c)) {
+		p.Continued = cb > hi+fragEps || c.cd().cutPre && c.Continued
+		if (p.Continued || c.cd().fillCut && cb <= hi+fragEps && !math.IsInf(hi, 1)) && !(kind == FragmentPages && isTableSection(c)) {
 			// A piece that carries on fills the rest of its fragmentainer.
 			p.H = math.Max(fill-pt, p.H)
 		}
-		p.Resumed = ct < lo-fragEps || c.cutPre && c.Resumed
+		p.Resumed = ct < lo-fragEps || c.cd().cutPre && c.Resumed
 		if p.Resumed && !p.Continued && kind == FragmentColumns && flexRowOf(c) != nil && c.Box.Style.Flex.Wrap != FlexWrapNowrap {
 			// The last fragment of a wrapping row flex container is as tall as
 			// its lines that a break pushed on need, even when the container's
@@ -2988,45 +2988,47 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 				}
 			}
 		}
-		if c.Box.gapGeo != nil {
-			p.sliced, p.sliceS, p.origPad = true, pt-ct, c.padT
-			p.sliceE = p.sliceS
+		if c.Box.cd().gapGeo != nil {
+			p.cdw().sliced, p.cdw().sliceS, p.cdw().origPad = true, pt-ct, c.padT
+			p.cdw().sliceE = p.cd().sliceS
 			if carry.hasPrev && p.Resumed && carry.prevEnd < pt && carry.prevEnd > ct {
 				// A gutter that runs the whole length of the container carries
 				// on from the edge the fragmentainer before ended at, not
 				// from the content that the break left for this one.
-				p.sliceE = carry.prevEnd - ct
+				p.cdw().sliceE = carry.prevEnd - ct
 			}
-			if c.sliced {
-				p.sliceS, p.sliceE, p.origPad = c.sliceS+pt-ct, c.sliceE+pt-ct, c.origPad
+			if c.cd().sliced {
+				p.cdw().sliceS, p.cdw().sliceE, p.cdw().origPad = c.cd().sliceS+pt-ct, c.cd().sliceE+pt-ct, c.cd().origPad
 			}
 		}
-		if c.endEdge != 0 {
-			p.endEdge = c.endEdge
+		if c.cd().endEdge != 0 {
+			p.cdw().endEdge = c.cd().endEdge
 		} else {
-			p.endEdge = math.Max(0, c.H-c.padT-c.contH)
+			p.cdw().endEdge = math.Max(0, c.H-c.padT-c.contH)
 		}
 		if p.Resumed {
 			p.padT = 0
 		}
-		if c.capT != 0 || c.capB != 0 {
+		if c.cd().capT != 0 || c.cd().capB != 0 {
 			// The captions of a table lie above and below its grid (CSS 2.2
 			// section 17.4), which is what the table's borders and
 			// background surround; each piece keeps the part of the captions
 			// it holds, and a piece with only captions holds no grid.
-			gridTop, gridBottom := ct+c.capT, cb-c.capB
-			p.capT, p.capB = 0, 0
+			gridTop, gridBottom := ct+c.cd().capT, cb-c.cd().capB
+			if p.cold != nil {
+				p.cdw().capT, p.cdw().capB = 0, 0
+			}
 			switch {
-			case gridTop >= pb-fragEps && c.capT > 0:
-				p.capT = p.H
-			case gridBottom <= pt+fragEps && c.capB > 0:
-				p.capB = p.H
+			case gridTop >= pb-fragEps && c.cd().capT > 0:
+				p.cdw().capT = p.H
+			case gridBottom <= pt+fragEps && c.cd().capB > 0:
+				p.cdw().capB = p.H
 			default:
 				if gridTop > pt+fragEps {
-					p.capT = gridTop - pt
+					p.cdw().capT = gridTop - pt
 				}
 				if gridBottom < pb-fragEps {
-					p.capB = p.H - (gridBottom - pt)
+					p.cdw().capB = p.H - (gridBottom - pt)
 				}
 			}
 		}
@@ -3046,7 +3048,7 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 		// edges (CSS Fragmentation 3 section 5.3; observed in browsers).
 		clone := c.Box.Style.BoxDecorationClone
 		if clone && (p.Resumed && carry.in > lo+fragEps || p.Continued && carry.out > hi+fragEps) {
-			clone, p.carried = false, true
+			clone, p.cdw().carried = false, true
 		}
 		if clone {
 			// A cloned box draws its bottom border and padding where it is
@@ -3246,8 +3248,8 @@ func repeatTableParts(p, strip *Fragment, carryLen, below float64) (grow float64
 // kept on the fragment, which is the same whichever layout it is shared
 // with.
 func subtreeReach(f *Fragment, maxDepth int) float64 {
-	if f.reachOK {
-		return f.reach
+	if f.cd().reachOK {
+		return f.cd().reach
 	}
 	r := math.Max(f.H, 0)
 	if maxDepth > 0 && !(f.Box != nil && (f.Box.Style.OverflowY != OverflowVisible)) {
@@ -3261,7 +3263,7 @@ func subtreeReach(f *Fragment, maxDepth int) float64 {
 			r = math.Max(r, c.Y+subtreeReach(c, maxDepth-1))
 		}
 	}
-	f.reach, f.reachOK = r, true
+	f.cdw().reach, f.cdw().reachOK = r, true
 	return r
 }
 
@@ -3355,7 +3357,7 @@ func sliceAbs(c *Fragment, parentH, top, cloneTop, fill float64, maxDepth, depth
 		c.shared = true
 		g.Y, g.H, g.contH, g.padT = math.Max(math.Min(at, hi), lo)-absParentTop(top, lo, hi, cs, carry), 0, 0, 0
 		g.settleRel()
-		g.Resumed, g.Continued, g.ghost = at < lo, false, true
+		g.Resumed, g.Continued, g.cdw().ghost = at < lo, false, true
 		env := carry
 		env.inAbs = true
 		g.Children, _ = sliceChildrenGrow(c, at, lo, hi, math.Min(hi, cs.base[carry.col+1]), maxDepth, depth+1, kind, ends, env)
@@ -3394,10 +3396,10 @@ func sliceAbs(c *Fragment, parentH, top, cloneTop, fill float64, maxDepth, depth
 	}
 	p.Resumed = at < lo-fragEps
 	if p.Resumed {
-		p.padT, p.capT = 0, 0
+		p.padT, p.cdw().capT = 0, 0
 	}
 	if p.Continued {
-		p.capB = 0
+		p.cdw().capB = 0
 	}
 	p.contH = math.Max(0, p.H-p.padT)
 	env := carry

@@ -112,7 +112,10 @@ func (p *Page) dirtyAllBoxes() {
 		b.ver++
 		b.kver++
 		b.dirty, b.sub = true, true
-		b.intr.valid, b.iintr.valid = false, false
+		b.intr.valid = false
+		if b.cold != nil {
+			b.cold.iintr.valid = false
+		}
 		b.dropCaches()
 	}
 }

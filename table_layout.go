@@ -36,15 +36,15 @@ func (m *tblModel) spacing() (h, v float64) {
 // prepare builds the model and resolves collapsed borders; it clears the
 // border overrides the cells carry when the table separates its borders.
 func (c *layoutCtx) tablePrepare(b *Box) *tblModel {
-	if m := b.tmodel; m != nil && !m.inUse && m.fresh() {
+	if m := b.cd().tmodel; m != nil && !m.inUse && m.fresh() {
 		// Nothing the model reads changed: its grid and resolved borders stand.
 		m.reset()
 		m.inUse = true
-		b.collapsedTable = m.collapsedTable
+		b.cdw().collapsedTable = m.collapsedTable
 		return m
 	}
 	m := c.buildTableModel(b)
-	b.collapsedTable = false
+	b.cdw().collapsedTable = false
 	m.noPad = false
 	if m.collapse && !c.resolveCollapsedBorders(m) {
 		m.collapse = false
@@ -53,19 +53,19 @@ func (c *layoutCtx) tablePrepare(b *Box) *tblModel {
 	if !m.collapse {
 		for i := range m.cells {
 			cb := m.cells[i].box
-			cb.collB = nil
-			if cb.bordOv != nil {
-				cb.bordOv = nil
+			cb.cdw().collB = nil
+			if cb.cd().bordOv != nil {
+				cb.cdw().bordOv = nil
 				cb.dropCaches()
 				cb.intr.valid = false
 			}
 		}
 	}
-	m.collapsedTable = b.collapsedTable
+	m.collapsedTable = b.cd().collapsedTable
 	m.collectDeps()
 	m.inUse = true
-	if b.tmodel == nil || !b.tmodel.inUse {
-		b.tmodel = m
+	if b.cd().tmodel == nil || !b.cd().tmodel.inUse {
+		b.cdw().tmodel = m
 	}
 	return m
 }
@@ -134,7 +134,7 @@ func (c *layoutCtx) tableIntrinsic(b *Box) (min, max float64) {
 	}
 	min = amin + space + te.bpH()
 	max = amax + space + te.bpH()
-	b.tblBP = te.bpH()
+	b.cdw().tblBP = te.bpH()
 	for _, cp := range m.caps {
 		cmn, cmx := c.contribution(cp)
 		_ = cmx // a caption wraps to the table; only its min-content widens it
@@ -156,7 +156,7 @@ func (c *layoutCtx) tableContribution(b *Box) (min, max float64) {
 	tmin, tmax := c.intrinsicBox(b)
 	e := edgeSetNoPercent(st)
 	mm := e.ml + e.mr
-	bp := b.tblBP
+	bp := b.cd().tblBP
 	min, max = tmin, tmax
 	if st.Width.Kind == LengthPx || st.Width.Kind == LengthCalc && !st.Width.HasPercent() {
 		w := st.Width.Resolve(0)
@@ -483,7 +483,7 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 		w := cellW(cl)
 		cb := cl.box
 		hiddenNow := w == 0 && cellInCollapsedCols(m, cl) || cl.rs == 1 && m.rows[cl.row].zero
-		if mm := cb.tmemo; c.hintGen == 0 && mm != nil && mm.valid && mm.nk.matches(cb, w, W, st.Direction, c.vw, c.vh) && cb.clean() && !hiddenNow {
+		if mm := cb.cd().tmemo; c.hintGen == 0 && mm != nil && mm.valid && mm.nk.matches(cb, w, W, st.Direction, c.vw, c.vh) && cb.clean() && !hiddenNow {
 			// Nothing in the cell changed and it has the same width: its
 			// natural layout is what it was.
 			cl.reused, cl.nat, cl.frag = true, mm.nat, mm.frag
@@ -503,8 +503,8 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 				// sizing the row (observed in browsers).
 				cb.dropCaches()
 				cl.h, cl.base, cl.hidden = 0, 0, true
-				if cb.tmemo != nil {
-					cb.tmemo.valid = false
+				if cb.cd().tmemo != nil {
+					cb.cdw().tmemo.valid = false
 				}
 				continue
 			}
@@ -536,12 +536,12 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 			cl.nat.H1, cl.nat.Base = cl.h, cl.base
 			// A pass that gives nested columns room is not the cell's natural layout.
 			if c.hintGen == 0 && cellMemoizable(cb) && m.cellCBBox(cl.row) == nil && cb.cache != nil && cb.cache.valid && len(cb.cache.pending) == 0 && len(cb.cache.floats) == 0 && !cb.cache.pctDep && !cb.cache.hUse && !cb.cache.softPct {
-				if cb.tmemo == nil {
-					cb.tmemo = &cellMemo{}
+				if cb.cd().tmemo == nil {
+					cb.cdw().tmemo = &cellMemo{}
 				}
-				*cb.tmemo = cellMemo{valid: true, nk: c.cellNatKey(cb, w, W, st.Direction), nat: cl.nat, frag: f}
-			} else if cb.tmemo != nil {
-				cb.tmemo.valid = false
+				*cb.cdw().tmemo = cellMemo{valid: true, nk: c.cellNatKey(cb, w, W, st.Direction), nat: cl.nat, frag: f}
+			} else if cb.cd().tmemo != nil {
+				cb.cdw().tmemo.valid = false
 			}
 		}
 		if cl.reused {
@@ -881,7 +881,7 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 			last--
 		}
 		H := rowY[last] + rowH[last] - rowY[cl.row]
-		if cb := cl.box.collB; cb != nil {
+		if cb := cl.box.cd().collB; cb != nil {
 			cb.gapBelow = 0
 			if m.collapse && cb.style[EdgeBottom] != BorderNone && cb.style[EdgeBottom] != BorderHidden {
 				for r2 := last + 1; r2 < len(m.rows) && emptyRow[r2]; r2++ {
@@ -952,7 +952,7 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 		fk := cellFinalKey{x: cx - rowsX0, w: cw, h: H, dy: dy, rx: rx, ry: ry}
 		if cl.reused && cl.placed && cl.pfk == fk {
 			// The fragment is already stretched and shifted as it needs to be.
-		} else if mm := cb0.tmemo; cl.reused && mm != nil && mm.placed && mm.fk == fk {
+		} else if mm := cb0.cd().tmemo; cl.reused && mm != nil && mm.placed && mm.fk == fk {
 			cl.placed, cl.pfk = true, fk
 			// The fragment is already stretched and shifted as it needs to be.
 		} else {
@@ -990,10 +990,10 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 				cf.scr.growBlock(H - cf.H)
 			}
 			cf.X, cf.Y, cf.W, cf.H = cx-rowsX0+rx, ry, cw, H
-			cf.relShiftX, cf.relShiftY = rx, ry
+			cf.cdw().relShiftX, cf.cdw().relShiftY = rx, ry
 			cf.contH = math.Max(0, H-(cl.nat.H-cl.nat.ContH))
 			cl.placed = false
-			if mm := cb0.tmemo; mm != nil && mm.valid {
+			if mm := cb0.cd().tmemo; mm != nil && mm.valid {
 				mm.frag, mm.fk, mm.placed = cf, fk, true
 				cl.placed, cl.pfk = true, fk
 			}
@@ -1130,7 +1130,7 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 	H := cursor
 	frag.W, frag.H = W, H
 	frag.padL, frag.padT = te.bl+te.pl, gridY+te.bt+te.pt
-	frag.capT, frag.capB = gridY, math.Max(0, H-gridBottom)
+	frag.cdw().capT, frag.cdw().capB = gridY, math.Max(0, H-gridBottom)
 	frag.contW, frag.contH = math.Max(0, W-bpH), math.Max(0, gridH-bpV)
 	frag.Children = kids
 	if st.Contain&ContainPaint != 0 {
@@ -1224,8 +1224,8 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 // cellBottomBP is the border and padding below a cell's content.
 func cellBottomBP(b *Box) float64 {
 	e := resolveEdges(b.Style, 0)
-	if b.bordOv != nil {
-		return b.bordOv[2] + e.pb
+	if b.cd().bordOv != nil {
+		return b.cd().bordOv[2] + e.pb
 	}
 	return e.bb + e.pb
 }
@@ -1274,7 +1274,7 @@ func (c *layoutCtx) tableCellEdges(b *Box, e *edgeSet) {
 	}
 	e.mt, e.mr, e.mb, e.ml = 0, 0, 0, 0
 	e.mtAuto, e.mrAuto, e.mbAuto, e.mlAuto = false, false, false, false
-	if o := b.bordOv; o != nil {
+	if o := b.cd().bordOv; o != nil {
 		e.bt, e.br, e.bb, e.bl = o[0], o[1], o[2], o[3]
 	}
 }
@@ -1340,16 +1340,16 @@ func (k *cellNatKey) matches(b *Box, w, pctW float64, dir Direction, vw, vh floa
 	if k.w != w || k.pctW != pctW || k.dir != dir || k.vw != vw || k.vh != vh {
 		return false
 	}
-	if b.bordOv != nil {
-		return k.hasBord && k.bord == *b.bordOv
+	if b.cd().bordOv != nil {
+		return k.hasBord && k.bord == *b.cd().bordOv
 	}
 	return !k.hasBord
 }
 
 func (c *layoutCtx) cellNatKey(b *Box, w, pctW float64, dir Direction) cellNatKey {
 	k := cellNatKey{w: w, pctW: pctW, dir: dir, vw: c.vw, vh: c.vh}
-	if b.bordOv != nil {
-		k.bord, k.hasBord = *b.bordOv, true
+	if b.cd().bordOv != nil {
+		k.bord, k.hasBord = *b.cd().bordOv, true
 	}
 	return k
 }

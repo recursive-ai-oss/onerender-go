@@ -29,7 +29,7 @@ func (c *layoutCtx) parallelFlows(root *Fragment, h float64) {
 	}
 	for i := 0; i < len(root.Children); i++ {
 		f := root.Children[i]
-		if f.Kind != FragBox || f.Box == nil || !wrapsColumnFlex(f) || f.padT != 0 || f.capT != 0 || f.Y < 0 {
+		if f.Kind != FragBox || f.Box == nil || !wrapsColumnFlex(f) || f.padT != 0 || f.cd().capT != 0 || f.Y < 0 {
 			continue
 		}
 		nf, delta := c.cutFlexLines(root, f, h)
@@ -178,7 +178,7 @@ func (c *layoutCtx) cutFlexLines(root, f *Fragment, h float64) (*Fragment, float
 	*nf = *f
 	f.shared = true
 	nf.kids = nil
-	nf.parFlows = true
+	nf.cdw().parFlows = true
 	nf.Children = nil
 	for _, ps := range flows {
 		for k, p := range ps {
@@ -191,7 +191,7 @@ func (c *layoutCtx) cutFlexLines(root, f *Fragment, h float64) (*Fragment, float
 				*cc = *ch
 				cc.kids = nil
 				cc.Y += off
-				cc.cutPre = true
+				cc.cdw().cutPre = true
 				cc.parent = nf
 				nf.Children = append(nf.Children, cc)
 			}

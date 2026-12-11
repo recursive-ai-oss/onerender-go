@@ -48,8 +48,8 @@ func (ix *anchorIndex) register(f *Fragment) {
 		} else {
 			ix.prim[box.Node] = box
 		}
-	} else if f.Kind == FragBox && !box.Anonymous && len(box.around) > 0 {
-		for _, n := range box.around {
+	} else if f.Kind == FragBox && !box.Anonymous && len(box.cd().around) > 0 {
+		for _, n := range box.cd().around {
 			if pb := ix.prim[n]; pb != nil {
 				if pb.Style != nil && pb.Style.anchor != nil && len(pb.Style.anchor.names) > 0 {
 					if _, ok := ix.frags[pb]; !ok {

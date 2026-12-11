@@ -94,7 +94,7 @@ func symbolShapeSize(asc float64) float64 {
 // layoutMarkerBox lays out the box of an outside marker, apart from its
 // position; nil when the item has none to show.
 func (c *layoutCtx) layoutMarkerBox(item *Box) *Fragment {
-	m := item.marker
+	m := item.cd().marker
 	if m == nil || m.Style.Display == DisplayNone {
 		return nil
 	}
@@ -163,7 +163,7 @@ func markerWraps(s *Style) bool {
 // content make the line taller when they are larger than the item's. mf is the
 // laid out box of an outside marker, nil for an inside one.
 func (c *layoutCtx) markerLineExtent(item *Box, mf *Fragment) (a, d float64) {
-	m := item.marker
+	m := item.cd().marker
 	if m == nil && len(item.Children) > 0 {
 		// An inside marker is the first inline box of the item.
 		if k := item.Children[0]; k.Node != NoNode && c.p.tree.nodes[k.Node].pseudo == PseudoMarker {

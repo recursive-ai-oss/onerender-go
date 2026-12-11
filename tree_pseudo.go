@@ -58,11 +58,10 @@ func (t *Tree) SetPseudo(owner NodeID, which Pseudo, style *Style) {
 		// section 4.1).
 		return
 	}
-	slot := t.pseudoSlot(owner, which)
-	cur := *slot
+	cur := *t.pseudoSlot(owner, which, false)
 	if style == nil {
 		if cur != NoNode {
-			*slot = NoNode
+			*t.pseudoSlot(owner, which, true) = NoNode
 			if which == PseudoScrollMarkerGroup {
 				// The markers in the group belong to their elements.
 				for c := t.nodes[cur].first; c != NoNode; c = t.nodes[cur].first {
@@ -81,7 +80,7 @@ func (t *Tree) SetPseudo(owner NodeID, which Pseudo, style *Style) {
 	}
 	id := t.alloc(node{kind: NodeElement, tag: pseudoTags[which], style: style, raw: style, pseudo: which, owner: owner})
 	// alloc may have grown the node slice, so the slot is looked up again.
-	*t.pseudoSlot(owner, which) = id
+	*t.pseudoSlot(owner, which, true) = id
 	switch which {
 	case PseudoScrollMarkerGroup, PseudoScrollMarker,
 		PseudoScrollButtonBlockStart, PseudoScrollButtonInlineStart, PseudoScrollButtonInlineEnd, PseudoScrollButtonBlockEnd, PseudoBackdrop:
@@ -90,7 +89,7 @@ func (t *Tree) SetPseudo(owner NodeID, which Pseudo, style *Style) {
 		t.InsertBefore(owner, id, t.nodes[owner].first)
 	case PseudoBefore:
 		ref := t.nodes[owner].first
-		if m := t.nodes[owner].pm; m != NoNode && ref == m {
+		if m := t.nodes[owner].cd().pm; m != NoNode && ref == m {
 			ref = t.nodes[m].next
 		}
 		t.InsertBefore(owner, id, ref)
@@ -99,23 +98,30 @@ func (t *Tree) SetPseudo(owner NodeID, which Pseudo, style *Style) {
 	}
 }
 
-func (t *Tree) pseudoSlot(owner NodeID, which Pseudo) *NodeID {
+// pseudoSlot returns where an element keeps the node of one of its generated
+// pseudo-elements; a slot to read is the shared zero one when the element
+// has made none.
+func (t *Tree) pseudoSlot(owner NodeID, which Pseudo, write bool) *NodeID {
 	n := &t.nodes[owner]
+	cd := n.cd
+	if write {
+		cd = n.cdw
+	}
 	switch which {
 	case PseudoBefore:
-		return &n.pb
+		return &cd().pb
 	case PseudoAfter:
-		return &n.pa
+		return &cd().pa
 	case PseudoScrollMarkerGroup:
-		return &n.psg
+		return &cd().psg
 	case PseudoScrollMarker:
-		return &n.psm
+		return &cd().psm
 	case PseudoBackdrop:
-		return &n.pbd
+		return &cd().pbd
 	case PseudoScrollButtonBlockStart, PseudoScrollButtonInlineStart, PseudoScrollButtonInlineEnd, PseudoScrollButtonBlockEnd:
-		return &n.psb[which-PseudoScrollButtonBlockStart]
+		return &cd().psb[which-PseudoScrollButtonBlockStart]
 	}
-	return &n.pm
+	return &cd().pm
 }
 
 // PseudoNode returns the pseudo-element node of an element, or NoNode.
@@ -123,7 +129,7 @@ func (t *Tree) PseudoNode(owner NodeID, which Pseudo) NodeID {
 	if !t.valid(owner) || which == PseudoNone || int(which) >= len(pseudoTags) {
 		return NoNode
 	}
-	return *t.pseudoSlot(owner, which)
+	return *t.pseudoSlot(owner, which, false)
 }
 
 // PseudoOf reports whether a node is a generated pseudo-element, or a node
@@ -145,41 +151,41 @@ func (t *Tree) PseudoOf(id NodeID) (owner NodeID, which Pseudo) {
 func (t *Tree) wantWithPseudos(owner NodeID, kids []NodeID) []NodeID {
 	n := &t.nodes[owner]
 	out := make([]NodeID, 0, len(kids)+3)
-	if n.pm != NoNode && t.valid(n.pm) {
-		out = append(out, n.pm)
+	if n.cd().pm != NoNode && t.valid(n.cd().pm) {
+		out = append(out, n.cd().pm)
 	}
-	if n.pb != NoNode && t.valid(n.pb) {
-		out = append(out, n.pb)
+	if n.cd().pb != NoNode && t.valid(n.cd().pb) {
+		out = append(out, n.cd().pb)
 	}
 	for _, k := range kids {
 		// The scroll marker group of a container sits beside it.
 		g := NoNode
-		if t.nodes[k].kind == NodeElement && t.nodes[k].psg != NoNode && t.valid(t.nodes[k].psg) {
-			g = t.nodes[k].psg
+		if t.nodes[k].kind == NodeElement && t.nodes[k].cd().psg != NoNode && t.valid(t.nodes[k].cd().psg) {
+			g = t.nodes[k].cd().psg
 		}
-		if g != NoNode && !t.nodes[k].grpAfter {
+		if g != NoNode && !t.nodes[k].cd().grpAfter {
 			out = append(out, g)
 		}
-		if t.nodes[k].kind == NodeElement && t.nodes[k].pbd != NoNode && t.valid(t.nodes[k].pbd) {
-			out = append(out, t.nodes[k].pbd)
+		if t.nodes[k].kind == NodeElement && t.nodes[k].cd().pbd != NoNode && t.valid(t.nodes[k].cd().pbd) {
+			out = append(out, t.nodes[k].cd().pbd)
 		}
 		out = append(out, k)
 		if t.nodes[k].kind == NodeElement {
 			// Scroll buttons follow their element (observed behaviour; the
 			// specification words it as preceding, which a flex container
 			// with a negative margin on the first button contradicts).
-			for _, b := range t.nodes[k].psb {
+			for _, b := range t.nodes[k].cd().psb {
 				if b != NoNode && t.valid(b) {
 					out = append(out, b)
 				}
 			}
 		}
-		if g != NoNode && t.nodes[k].grpAfter {
+		if g != NoNode && t.nodes[k].cd().grpAfter {
 			out = append(out, g)
 		}
 	}
-	if n.pa != NoNode && t.valid(n.pa) {
-		out = append(out, n.pa)
+	if n.cd().pa != NoNode && t.valid(n.cd().pa) {
+		out = append(out, n.cd().pa)
 	}
 	return out
 }
@@ -238,7 +244,7 @@ func (t *Tree) refreshRootPseudos() {
 	if !t.valid(t.root) {
 		return
 	}
-	for _, id := range [2]NodeID{t.nodes[t.root].pb, t.nodes[t.root].pa} {
+	for _, id := range [2]NodeID{t.nodes[t.root].cd().pb, t.nodes[t.root].cd().pa} {
 		if id != NoNode && t.valid(id) && t.nodes[id].raw != nil {
 			t.SetStyle(id, t.propagatedForRootPseudo(t.nodes[id].raw))
 		}

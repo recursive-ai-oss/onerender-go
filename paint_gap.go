@@ -15,7 +15,7 @@ func (q *painter) paintGapDecorations(f *Fragment, geo *gapGeom, ox, oy float64)
 		g.vert, g.cw, g.ch = fl, f.contH, f.contW
 		geo = &g
 	}
-	if gs == nil || geo == nil || f.ghost {
+	if gs == nil || geo == nil || f.cd().ghost {
 		return
 	}
 	// rule-overlap: the later axis paints over the earlier one.
@@ -28,13 +28,13 @@ func (q *painter) paintGapDecorations(f *Fragment, geo *gapGeom, ox, oy float64)
 	// the decoration inside it; the cut ends a segment like the edge of the
 	// container does.
 	win := [2]float64{math.Inf(-1), math.Inf(1)}
-	if f.sliced {
-		cy = oy + f.origPad - f.sliceS
+	if f.cd().sliced {
+		cy = oy + f.cd().origPad - f.cd().sliceS
 		if f.Resumed {
-			win[0] = f.sliceS - f.origPad
+			win[0] = f.cd().sliceS - f.cd().origPad
 		}
 		if f.Continued {
-			win[1] = f.sliceS + f.H - f.origPad
+			win[1] = f.cd().sliceS + f.H - f.cd().origPad
 		}
 	}
 	n := 0
@@ -61,16 +61,16 @@ func (q *painter) paintGapDecorations(f *Fragment, geo *gapGeom, ox, oy float64)
 		for si := range geo.strips[a] {
 			s := &geo.strips[a][si]
 			cy, win := cy, win
-			if s.span && f.sliced {
-				cy = oy + f.origPad - f.sliceE
+			if s.span && f.cd().sliced {
+				cy = oy + f.cd().origPad - f.cd().sliceE
 				if f.Resumed {
-					win[0] = f.sliceE - f.origPad
+					win[0] = f.cd().sliceE - f.cd().origPad
 				}
 				if f.Continued {
-					win[1] = f.sliceE + f.H - f.origPad
+					win[1] = f.cd().sliceE + f.H - f.cd().origPad
 				}
 			}
-			if a == gapRow && s.after != nil && f.sliced && geo.vert == flowHorizontal {
+			if a == gapRow && s.after != nil && f.cd().sliced && geo.vert == flowHorizontal {
 				// A break may have moved the item below the strip (a gap that
 				// meets the end of a fragmentainer is truncated): the strip
 				// stays against it.
@@ -79,7 +79,7 @@ func (q *painter) paintGapDecorations(f *Fragment, geo *gapGeom, ox, oy float64)
 					if k.Box == s.after && k.Kind == FragBox {
 						found = true
 						moved := *s
-						d := k.Y - boxMargin(k, f.W, EdgeTop) + f.sliceS - f.origPad - s.hi
+						d := k.Y - boxMargin(k, f.W, EdgeTop) + f.cd().sliceS - f.cd().origPad - s.hi
 						moved.lo, moved.hi = s.lo+d, s.hi+d
 						s = &moved
 						break
@@ -94,12 +94,12 @@ func (q *painter) paintGapDecorations(f *Fragment, geo *gapGeom, ox, oy float64)
 			if a == gapRow && (s.lo+s.hi)/2 < win[0] || a == gapRow && (s.lo+s.hi)/2 >= win[1] {
 				continue
 			}
-			if a == gapRow && f.sliced && (f.Continued && s.hi >= win[1]-1e-6 || f.Resumed && s.lo <= win[0]+1e-6) {
+			if a == gapRow && f.cd().sliced && (f.Continued && s.hi >= win[1]-1e-6 || f.Resumed && s.lo <= win[0]+1e-6) {
 				// A gap that ends where the box breaks is cut off by the break
 				// (CSS Fragmentation 3 section 5.2) and carries no rule.
 				continue
 			}
-			if a == gapRow && f.sliced && f.Continued && geo.kind == gapGrid && len(s.next) > 0 && !gridHoldsAny(f, s.next) {
+			if a == gapRow && f.cd().sliced && f.Continued && geo.kind == gapGrid && len(s.next) > 0 && !gridHoldsAny(f, s.next) {
 				// The items the gap lies above are in a later piece: a break
 				// moved the rows after it on, and the gap that meets the break
 				// is cut off with it (CSS Fragmentation 3 section 5.2). A gap

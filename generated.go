@@ -185,7 +185,7 @@ func dropShadowedCounters(insts []counterInst, base, lo int) []counterInst {
 func (p *Page) syncMarker(id NodeID) {
 	t := p.tree
 	n := &t.nodes[id]
-	has := n.pm != NoNode && t.valid(n.pm)
+	has := n.cd().pm != NoNode && t.valid(n.cd().pm)
 	isItem := n.style.isListItem()
 	switch {
 	case isItem && !has:
@@ -577,12 +577,12 @@ func (p *Page) setGenChildren(id NodeID, parts []genPart) {
 	// A ::before or ::after that is a list item keeps its ::marker as the
 	// first child, apart from the generated parts.
 	first := func() NodeID {
-		if c := n.first; c != NoNode && c == n.pm {
+		if c := n.first; c != NoNode && c == n.cd().pm {
 			return t.nodes[c].next
 		}
 		return n.first
 	}
-	if n.gen.set && string(sig) == n.gen.sig {
+	if n.cd().gen.set && string(sig) == n.cd().gen.sig {
 		c := first()
 		for _, g := range parts {
 			if c == NoNode {
@@ -626,7 +626,7 @@ func (p *Page) setGenChildren(id NodeID, parts []genPart) {
 			t.AppendChild(id, t.newTxt(g.text))
 		}
 	}
-	n.gen.sig, n.gen.set = string(sig), true
+	n.cdw().gen.sig, n.cdw().gen.set = string(sig), true
 }
 
 // clearGenerated removes the generated content of every pseudo-element in

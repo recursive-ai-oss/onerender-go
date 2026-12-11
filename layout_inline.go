@@ -849,11 +849,11 @@ func (c *layoutCtx) layoutAtomic(b *Box, it *item, in inlineIn) {
 	if f.hasBase && st.Contain&ContainLayout == 0 && (st.OverflowX == OverflowVisible && st.OverflowY == OverflowVisible || st.IsFlexContainer() || st.IsGridContainer() || isCtl) && b.Kind != BoxReplaced {
 		base = f.lastBase
 		synth = false
-		if st.Grid.Lanes && f.hasInl && !st.WritingMode.Vertical() {
+		if st.Grid.Lanes && f.cd().hasInl && !st.WritingMode.Vertical() {
 			// An inline-level grid lanes container sits on the highest of
 			// the baselines of the items placed first in each track (CSS
 			// Grid 3 section 6.5).
-			base = f.inlBase
+			base = f.cd().inlBase
 		} else if st.IsFlexContainer() || isCtl || st.IsGridContainer() {
 			// A flex container takes its first baseline (CSS Flexible Box
 			// Layout 1 section 8.5).
@@ -1349,7 +1349,7 @@ func (c *layoutCtx) breakLines(b *Box, pa *para, in inlineIn, pf *para) inlineOu
 			return
 		}
 		cbL, cbR := in.x, in.x+in.w
-		if box.initialLetter && !st.TextIndentHanging {
+		if box.cd().initialLetter && !st.TextIndentHanging {
 			// CSS Inline 3 section 7.8.2: text-indent moves the start of the
 			// originating line, the initial letter with it.
 			if ind := st.TextIndent.Resolve(in.w); box.Style.Float == FloatRight {
@@ -1358,7 +1358,7 @@ func (c *layoutCtx) breakLines(b *Box, pa *para, in inlineIn, pf *para) inlineOu
 				cbL += ind
 			}
 		}
-		if box.initialLetter {
+		if box.cd().initialLetter {
 			// An initial letter keeps clear of the letters before it, and its
 			// line moves down with it (CSS Inline 3 section 7.9.2).
 			// A letter that rises above its margin box (a negative top
@@ -1372,7 +1372,7 @@ func (c *layoutCtx) breakLines(b *Box, pa *para, in inlineIn, pf *para) inlineOu
 			}
 		}
 		ff := c.layoutFloat(box, floatIn{bfc: in.bfc, cbL: cbL, cbR: cbR, y: fy, cbW: in.w, dir: in.dir, cbH: in.cbH, cbHDef: in.cbHDef})
-		if box.initialLetter {
+		if box.cd().initialLetter {
 			initFrag = ff
 		}
 		out.lines = c.p.fpool.appendKid(out.lines, ff)
@@ -2396,9 +2396,9 @@ func (c *layoutCtx) rubyOverhang(pa *para) {
 			continue
 		}
 		f := it.afrag
-		if f.rubyCut > 0 {
+		if f.cd().rubyCut > 0 {
 			// A fragment kept from an earlier layout has its overhang.
-			it.ovDone, it.ovCut = true, f.rubyCut
+			it.ovDone, it.ovCut = true, f.cd().rubyCut
 			continue
 		}
 		first, last := rubyEndColumns(f)
@@ -2449,7 +2449,7 @@ func (c *layoutCtx) rubyOverhang(pa *para) {
 		}
 		it.ovDone = true
 		it.ovCut = l + r
-		f.rubyCut = l + r
+		f.cdw().rubyCut = l + r
 		f.W -= l + r
 		it.aw -= l + r
 		a.w -= l + r

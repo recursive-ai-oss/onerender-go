@@ -1209,9 +1209,9 @@ func (d *PagedDocument) index() {
 			stack = stack[:len(stack)-1]
 			f := it.f
 			x, y := it.ox+f.X, it.oy+f.Y
-			if f.Node != NoNode && !f.ghost && (f.Kind == FragBox || f.Kind == FragInline) && f.W > 0 && f.H > 0 {
+			if f.Node != NoNode && !f.cd().ghost && (f.Kind == FragBox || f.Kind == FragInline) && f.W > 0 && f.H > 0 {
 				// The box of a table is the grid between its captions.
-				r := Rect{x, y + f.capT, f.W, math.Max(0, f.H-f.capT-f.capB)}
+				r := Rect{x, y + f.cd().capT, f.W, math.Max(0, f.H-f.cd().capT-f.cd().capB)}
 				if u, ok := union[f.Node]; ok {
 					r = unionRect(u, r)
 				} else {
@@ -1593,7 +1593,7 @@ func (pg *paginator) paintedPages() []bool {
 		for len(stack) > 0 && !out[pb.Index] {
 			f := stack[len(stack)-1]
 			stack = stack[:len(stack)-1]
-			if f.Node != NoNode && f.Node != root && !f.ghost && (f.Kind == FragBox || f.Kind == FragInline) && f.W > 0 && f.H > 0 {
+			if f.Node != NoNode && f.Node != root && !f.cd().ghost && (f.Kind == FragBox || f.Kind == FragInline) && f.W > 0 && f.H > 0 {
 				out[pb.Index] = true
 				break
 			}

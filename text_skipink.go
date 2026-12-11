@@ -181,8 +181,8 @@ func (q *painter) inkSpans(f *Fragment, base, top, bottom, pad float64) [][2]flo
 func (q *painter) uprightInkSpans(spans [][2]float64, f *Fragment, r *GlyphRun, x0, base, top, bottom, pad float64) [][2]float64 {
 	st := f.Box.Style
 	mst := st
-	if f.textSt != nil {
-		mst = f.textSt
+	if f.cd().textSt != nil {
+		mst = f.cd().textSt
 	}
 	met := q.p.fonts.resolve(mst).metrics(mst.FontSize)
 	h := (met.ascent - met.descent) / 2 // the cell's centre above the baseline

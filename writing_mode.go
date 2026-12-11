@@ -169,8 +169,8 @@ func enterFrame(root *Box, m WritingMode, list []swapRec) []swapRec {
 			continue
 		}
 		stack = append(stack, b.Children...)
-		if b.marker != nil {
-			stack = append(stack, b.marker)
+		if b.cd().marker != nil {
+			stack = append(stack, b.cd().marker)
 		}
 	}
 	return list
@@ -246,7 +246,7 @@ func (c *layoutCtx) mapFragments(src *Fragment, a, b WritingMode) *Fragment {
 	root.W, root.H = frameSwap(a, b, src.W, src.H)
 	mapContent(root, src, a, b)
 	if a.Vertical() != b.Vertical() {
-		root.islBase, root.hasIslBase = islandFirstBaseline(src, a)
+		root.cdw().islBase, root.cdw().hasIslBase = islandFirstBaseline(src, a)
 	}
 	stack := []pair{{src, root}}
 	for len(stack) > 0 {
@@ -336,7 +336,9 @@ func copyFrag(s *Fragment) *Fragment {
 	s.shared = true
 	d.Children, d.kids, d.parent = nil, nil, nil
 	d.pooled, d.shared, d.ownKids, d.mk, d.spareRuns = false, false, false, 0, nil
-	d.ovfOK, d.reachOK = false, false
+	if d.cold != nil {
+		d.cdw().ovfOK, d.cdw().reachOK = false, false
+	}
 	d.scr = nil
 	d.absX, d.absY = 0, 0
 	return d
@@ -706,7 +708,7 @@ func (c *layoutCtx) islandMeasure(b *Box) (w, base float64, hasBase bool) {
 	f := c.islandLayout(b, in)
 	c.p.fpool.putBFC(in.bfc)
 	e := edgeSetNoPercent(b.Style)
-	return math.Max(0, f.W-e.bpH()), f.islBase, f.hasIslBase
+	return math.Max(0, f.W-e.bpH()), f.cd().islBase, f.cd().hasIslBase
 }
 
 // islandContentWidth returns the physical width the content of an orthogonal

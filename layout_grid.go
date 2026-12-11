@@ -1382,11 +1382,11 @@ func (c *layoutCtx) layoutGrid(b *Box, in gridIn) gridOut {
 // 7.2.3: the resolved value of grid-template-columns and -rows is the used
 // track list). The slices are reused, so a steady relayout allocates nothing.
 func (g *gridRun) recordTracks(b *Box) {
-	if b.gridUsed == nil {
-		b.gridUsed = new([2][]float64)
+	if b.cd().gridUsed == nil {
+		b.cdw().gridUsed = new([2][]float64)
 	}
 	for a := 0; a < 2; a++ {
-		u := b.gridUsed[a][:0]
+		u := b.cd().gridUsed[a][:0]
 		end, start := 0.0, math.Inf(1)
 		for i := range g.ax[a].tracks {
 			t := &g.ax[a].tracks[i]
@@ -1396,16 +1396,16 @@ func (g *gridRun) recordTracks(b *Box) {
 				start = math.Min(start, t.pos)
 			}
 		}
-		b.gridUsed[a] = u
-		b.gridEnd[a] = end
+		b.cdw().gridUsed[a] = u
+		b.cdw().gridEnd[a] = end
 		if g.fixed[a] != nil {
 			// The tracks of a subgrid belong to its parent; only its items
 			// can overflow it (CSS Grid 2 section 9).
-			b.gridEnd[a] = 0
+			b.cdw().gridEnd[a] = 0
 		}
-		b.gridSpan[a] = 0
+		b.cdw().gridSpan[a] = 0
 		if !math.IsInf(start, 1) {
-			b.gridSpan[a] = end - start
+			b.cdw().gridSpan[a] = end - start
 		}
 	}
 }
@@ -1421,7 +1421,7 @@ func (g *gridRun) collectAbs(out *gridOut) {
 		}
 		out.abs = append(out.abs, ga)
 	}
-	g.b.gridLast = g
+	g.b.cdw().gridLast = g
 }
 
 // absAreaOf resolves the grid area of an absolutely positioned box whose
@@ -1649,7 +1649,7 @@ func gridBoxOf(pd pendingPos, cbFrag *Fragment) *Box {
 	if pd.grid != nil && pd.holder != nil {
 		return pd.holder.Box
 	}
-	if cbFrag.Box != nil && cbFrag.Box.gridLast != nil && cbFrag.Box.Style.IsGridContainer() {
+	if cbFrag.Box != nil && cbFrag.Box.cd().gridLast != nil && cbFrag.Box.Style.IsGridContainer() {
 		return cbFrag.Box
 	}
 	return nil

@@ -40,48 +40,23 @@ type node struct {
 	tag                             string
 	text                            string
 	style                           *Style
-	// raw is the cascaded style of a ::before or ::after, before the root
-	// element's principal writing mode is applied to it.
-	raw      *Style
-	attrs    []Attr
-	flags    uint8
-	domIndex int32 // index of the onehtml node, -1 for none
-	depth    int32 // nesting below the topmost ancestor, kept for the depth limit
-	removed  bool
-	synth    bool // made by the page for a control's inner content, not by the document
+	attrs                           []Attr
+	flags                           uint8
+	domIndex                        int32 // index of the onehtml node, -1 for none
+	depth                           int32 // nesting below the topmost ancestor, kept for the depth limit
+	removed                         bool
+	synth                           bool // made by the page for a control's inner content, not by the document
 
 	// pseudo is set on the node of a generated pseudo-element; owner links
-	// back to the element it belongs to. pb, pa and pm are the generated
-	// children of an element: ::before, ::after and ::marker.
-	pseudo     Pseudo
-	owner      NodeID
-	pb, pa, pm NodeID
-	// psg and psm are the scroll marker group and the scroll marker of an
-	// element; they live outside the element's own children (see
-	// scrollmarker.go). grpAfter is set on a group that follows its scroll
-	// container.
-	psg, psm NodeID
-	// psb are the ::scroll-button() boxes in the order block-start,
-	// inline-start, inline-end, block-end; they follow the element.
-	psb [4]NodeID
-	// pbd is the ::backdrop of an element in the top layer; it sits before
-	// the element in its parent (see backdrop.go).
-	pbd      NodeID
-	grpAfter bool
-	// gen holds what the generated-content pass last made for a pseudo node.
-	gen genState
+	// back to the element it belongs to; raw is its cascaded style before
+	// the root element's principal writing mode is applied to it.
+	pseudo Pseudo
+	owner  NodeID
+	raw    *Style
 
-	// img caches the natural size of an image element for the src it was
-	// read from; altMode marks a broken image that shows as inline content.
-	img      *replacedInfo
-	imgSrc   string
-	altMode  bool
-	emptyImg bool
-
-	// natW and natH, when hasNat is set, are a natural size a builder gave
-	// the element in place of what its content would say.
-	natW, natH float64
-	hasNat     bool
+	// cold holds the fields that few nodes use, kept apart so the common one
+	// stays small; nil when none is set. Read it through cd, write it through cdw.
+	cold *nodeCold
 }
 
 // Tree is the styled-node tree: the input of box generation. The HTML
@@ -599,4 +574,54 @@ func (t *Tree) setDepths(id NodeID, d int32) {
 			stack = append(stack, frame{c, f.d + 1})
 		}
 	}
+}
+
+// nodeCold is the part of a node that few use.
+type nodeCold struct {
+	// pb, pa and pm are the generated children of an element: ::before,
+	// ::after and ::marker.
+	pb, pa, pm NodeID
+	// psg and psm are the scroll marker group and the scroll marker of an
+	// element; they live outside the element's own children (see
+	// scrollmarker.go). grpAfter is set on a group that follows its scroll
+	// container.
+	psg, psm NodeID
+	// psb are the ::scroll-button() boxes in the order block-start,
+	// inline-start, inline-end, block-end; they follow the element.
+	psb [4]NodeID
+	// pbd is the ::backdrop of an element in the top layer; it sits before
+	// the element in its parent (see backdrop.go).
+	pbd      NodeID
+	grpAfter bool
+	// gen holds what the generated-content pass last made for a pseudo node.
+	gen genState
+	// img caches the natural size of an image element for the src it was
+	// read from; altMode marks a broken image that shows as inline content.
+	img      *replacedInfo
+	imgSrc   string
+	altMode  bool
+	emptyImg bool
+	// natW and natH, when hasNat is set, are a natural size a builder gave
+	// the element in place of what its content would say.
+	natW, natH float64
+	hasNat     bool
+}
+
+// zeroNodeCold is what a node with no cold part reads; nothing writes it.
+var zeroNodeCold nodeCold
+
+// cd returns the cold part of n for reading.
+func (n *node) cd() *nodeCold {
+	if n.cold == nil {
+		return &zeroNodeCold
+	}
+	return n.cold
+}
+
+// cdw returns the cold part of n for writing, making it when there is none.
+func (n *node) cdw() *nodeCold {
+	if n.cold == nil {
+		n.cold = &nodeCold{}
+	}
+	return n.cold
 }

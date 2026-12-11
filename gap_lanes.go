@@ -28,7 +28,7 @@ type laneGutter struct {
 // lanesRecordGaps keeps the gutters of a laid-out grid lanes container for
 // painting.
 func (g *gridRun) lanesRecordGaps(b *Box) {
-	b.gapGeo = nil
+	b.cdw().gapGeo = nil
 	L := g.lanes
 	if g.st.gap == nil || L == nil {
 		return
@@ -207,7 +207,7 @@ func (g *gridRun) lanesRecordGaps(b *Box) {
 			geo.strips[stackAx] = append(geo.strips[stackAx], st)
 		}
 	}
-	b.gapGeo = geo
+	b.cdw().gapGeo = geo
 }
 
 // laneGutterIndex is the number of the gutter between two lanes.

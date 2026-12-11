@@ -229,7 +229,7 @@ func (p *Page) computeDisabledButtons() []scrollBtnKey {
 		st := t.nodes[o].style
 		f := p.boxFragment(o)
 		for dir := 0; dir < 4; dir++ {
-			if b := t.nodes[o].psb[dir]; b == NoNode || !t.valid(b) {
+			if b := t.nodes[o].cd().psb[dir]; b == NoNode || !t.valid(b) {
 				continue
 			}
 			can := false
@@ -575,10 +575,10 @@ func (p *Page) hasScrollControls(id NodeID) bool {
 		return false
 	}
 	n := &t.nodes[id]
-	if n.psg != NoNode && t.valid(n.psg) {
+	if n.cd().psg != NoNode && t.valid(n.cd().psg) {
 		return true
 	}
-	for _, b := range n.psb {
+	for _, b := range n.cd().psb {
 		if b != NoNode && t.valid(b) {
 			return true
 		}

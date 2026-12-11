@@ -65,9 +65,9 @@ func TestFirstLineColourPaintsFirstLineOnly(t *testing.T) {
 		f := stack[len(stack)-1]
 		stack = append(stack[:len(stack)-1], f.Children...)
 		if f.Kind == FragText {
-			if f.hasTextColor && f.textColor.B > f.textColor.R {
+			if f.cd().hasTextColor && f.cd().textColor.B > f.cd().textColor.R {
 				coloured++
-			} else if !f.hasTextColor {
+			} else if !f.cd().hasTextColor {
 				plain++
 			}
 		}

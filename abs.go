@@ -499,10 +499,10 @@ func areaRect(a gridAbsArea, cbFrag *Fragment, cb Rect) Rect {
 func (c *layoutCtx) absGridArea(pd pendingPos, cbFrag *Fragment) (a gridAbsArea, deep bool, phys *gridAbs, hasPhys bool, ok bool) {
 	b := pd.box
 	var deepArea gridAbsArea
-	if pd.grid == nil && pd.holder != cbFrag && cbFrag.Box != nil && cbFrag.Box.gridLast != nil && cbFrag.Box.Style.IsGridContainer() {
+	if pd.grid == nil && pd.holder != cbFrag && cbFrag.Box != nil && cbFrag.Box.cd().gridLast != nil && cbFrag.Box.Style.IsGridContainer() {
 		// A deeper descendant whose containing block is a grid container is
 		// placed in its grid area too.
-		deepArea = cbFrag.Box.gridLast.absAreaOf(b)
+		deepArea = cbFrag.Box.cd().gridLast.absAreaOf(b)
 		deep = deepArea.set
 	}
 	// A box placed outside the frame of its grid container, which is in a

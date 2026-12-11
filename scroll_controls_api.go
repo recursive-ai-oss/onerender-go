@@ -57,13 +57,13 @@ func (p *Page) ScrollControls(container NodeID) []ScrollControl {
 		out = append(out, c)
 		return &out[len(out)-1]
 	}
-	for dir, b := range t.nodes[container].psb {
+	for dir, b := range t.nodes[container].cd().psb {
 		if b == NoNode || !t.valid(b) {
 			continue
 		}
 		add(b, ScrollRoleButton).Disabled = p.scrollButtonDisabled(container, dir)
 	}
-	if g := t.nodes[container].psg; g != NoNode && t.valid(g) {
+	if g := t.nodes[container].cd().psg; g != NoNode && t.valid(g) {
 		add(g, ScrollRoleNavigation)
 		cur := p.activeMarker(g)
 		for m := t.nodes[g].first; m != NoNode; m = t.nodes[m].next {

@@ -34,7 +34,7 @@ func (p *Page) syncScrollButtons(id NodeID, n onehtml.Node) {
 		// cascade four times for every element of a large page costs more than
 		// the rest of its style.
 		for i := range scrollButtonDirs {
-			if t.nodes[id].psb[i] != NoNode {
+			if t.nodes[id].cd().psb[i] != NoNode {
 				t.SetPseudo(id, PseudoScrollButtonBlockStart+Pseudo(i), nil)
 			}
 		}
@@ -56,7 +56,7 @@ func (p *Page) syncScrollButtons(id NodeID, n onehtml.Node) {
 					applyDisabledButtonLook(bs, pcs.DeclaredProperties())
 				}
 				// A button that cannot scroll draws no ring even if it kept focus.
-				if b := t.nodes[id].psb[i]; !disabled && b != NoNode && t.valid(b) && p.FocusVisible(b) {
+				if b := t.nodes[id].cd().psb[i]; !disabled && b != NoNode && t.valid(b) && p.FocusVisible(b) {
 					applyButtonFocusRing(bs, pcs.DeclaredProperties())
 				}
 			}
@@ -86,7 +86,7 @@ func (p *Page) placeScrollButtonOwners() {
 			continue
 		}
 		has := false
-		for _, b := range t.nodes[o].psb {
+		for _, b := range t.nodes[o].cd().psb {
 			has = has || b != NoNode && t.valid(b)
 		}
 		if !has {
@@ -108,7 +108,7 @@ func (p *Page) placeScrollButtons(id NodeID) {
 		return
 	}
 	cur := n.next
-	for _, b := range n.psb {
+	for _, b := range n.cd().psb {
 		if b == NoNode || !t.valid(b) {
 			continue
 		}
@@ -168,8 +168,8 @@ func applyButtonDefaults(s *Style, declared []string) {
 func (p *Page) lastScrollButton(id NodeID) NodeID {
 	t := p.tree
 	n := &t.nodes[id]
-	for i := len(n.psb) - 1; i >= 0; i-- {
-		if b := n.psb[i]; b != NoNode && t.valid(b) && t.nodes[b].style != nil && t.nodes[b].style.Display != DisplayNone && t.nodes[b].parent == n.parent {
+	for i := len(n.cd().psb) - 1; i >= 0; i-- {
+		if b := n.cd().psb[i]; b != NoNode && t.valid(b) && t.nodes[b].style != nil && t.nodes[b].style.Display != DisplayNone && t.nodes[b].parent == n.parent {
 			return b
 		}
 	}
