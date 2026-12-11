@@ -115,6 +115,10 @@ type Options struct {
 	// element of its bitmap size; off (the default) it renders its fallback
 	// content.
 	Scripting bool
+	// Environment gives the values env() reads (CSS Environment Variables 1),
+	// such as "safe-area-inset-top": "44px"; see [onerender.Options].Environment.
+	// [Pages] and [PDF] paginate under the same values.
+	Environment map[string]string
 	// Time is the animation clock in ms at which the page is drawn (default
 	// 0): transitions and animations the document declares have run for that
 	// long. Negative, infinite and NaN values mean 0.
@@ -301,7 +305,7 @@ func loadDoc(ctx context.Context, html, css string, o Options) (*onerender.Page,
 		Fonts: fonts, Resources: o.Resources, Documents: o.Documents, BaseURL: o.BaseURL, Images: o.Images,
 		Print: o.Print, DarkScheme: o.DarkScheme, ReducedMotion: o.ReducedMotion,
 		Scripting: o.Scripting, ImageSource: o.ImageSource, Limits: o.Limits,
-		Scrollbars: scrollbarMode(o.ClassicScrollbars),
+		Scrollbars: scrollbarMode(o.ClassicScrollbars), Environment: o.Environment,
 	})
 	if err := p.LoadDocumentContext(ctx, doc); err != nil {
 		if ctx != nil && ctx.Err() != nil {
