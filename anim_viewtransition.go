@@ -2,6 +2,7 @@ package onerender
 
 import (
 	"errors"
+	"math"
 	"sort"
 	"strings"
 
@@ -82,7 +83,13 @@ type ViewTransition struct {
 	snap *vtSnapshot
 }
 
-type vtRect struct{ x, y, w, h float64 }
+// vtRect is the layout border box of a captured element and, when it has a
+// transform, the matrix its group takes (see vtGroupMatrix).
+type vtRect struct {
+	x, y, w, h float64
+	m          cssMat
+	hasM       bool
+}
 
 // vtName is one captured name: an old and a new state, either of which may
 // be missing.
@@ -240,13 +247,14 @@ func (p *Page) vtCapture() ([]vtCapt, error) {
 		}
 		var r vtRect
 		if root {
-			r = vtRect{0, 0, p.opts.Width, p.opts.Height}
+			r = vtRect{w: p.opts.Width, h: p.opts.Height}
 		} else {
-			b, ok := p.BoundingClientRect(id)
+			b, ok := p.vtLayoutRect(id)
 			if !ok {
 				return
 			}
-			r = vtRect{b.X, b.Y, b.W, b.H}
+			r = vtRect{x: b.X, y: b.Y, w: b.W, h: b.H}
+			r.m, r.hasM = p.vtGroupMatrix(id, b)
 		}
 		if seen[name] {
 			dup = ErrViewTransitionDuplicateName
@@ -285,6 +293,67 @@ func (p *Page) vtCapture() ([]vtCapt, error) {
 		push(id)
 	}
 	return out, dup
+}
+
+// vtLayoutRect is the union of an element's layout border boxes, before its
+// own and its ancestors' transforms: a view transition captures the box the
+// element has in the page and keeps the transform on the group.
+func (p *Page) vtLayoutRect(id NodeID) (Rect, bool) {
+	p.Layout()
+	if p.tree.Kind(id) != NodeElement || int(id) >= len(p.fragIndex()) {
+		return Rect{}, false
+	}
+	var u Rect
+	n := 0
+	for _, fr := range p.fragIndex()[id] {
+		if fr.text {
+			continue
+		}
+		dx, dy := p.fragShift(fr.f)
+		r := fr.r
+		r.X += dx
+		r.Y += dy
+		if n == 0 {
+			u = r
+		} else {
+			x0, y0 := math.Min(u.X, r.X), math.Min(u.Y, r.Y)
+			x1, y1 := math.Max(u.X+u.W, r.X+r.W), math.Max(u.Y+u.H, r.Y+r.H)
+			u = Rect{x0, y0, x1 - x0, y1 - y0}
+		}
+		n++
+	}
+	return u, n > 0
+}
+
+// vtGroupMatrix is the transform of the element's group. The group sits at the
+// element's layout position and turns about the centre c of its own box, so an
+// element transformed about origin o gets translate(pos) * translate(o-c) *
+// transform * translate(c-o). It reports false for an element with no 2D
+// transform.
+func (p *Page) vtGroupMatrix(id NodeID, b Rect) (cssMat, bool) {
+	tv, ok := p.ResolvedValue(id, "", "transform")
+	tv = trimSpace(tv)
+	if !ok || !strings.HasPrefix(tv, "matrix(") || !strings.HasSuffix(tv, ")") {
+		return cssMat{}, false
+	}
+	a := parseNumbers(tv[len("matrix("):len(tv)-1], 7)
+	if len(a) != 6 {
+		return cssMat{}, false
+	}
+	tm := cssMat{a[0], a[1], 0, 0, a[2], a[3], 0, 0, 0, 0, 1, 0, a[4], a[5], 0, 1}
+	cx, cy := b.W/2, b.H/2
+	ox, oy := cx, cy
+	if ov, ok := p.ResolvedValue(id, "", "transform-origin"); ok {
+		if f := parseNumbers(ov, 3); len(f) >= 2 {
+			ox, oy = f[0], f[1]
+		}
+	}
+	t := func(x, y float64) cssMat {
+		m := cssIdentity()
+		m[12], m[13] = x, y
+		return m
+	}
+	return t(b.X, b.Y).mul(t(ox-cx, oy-cy)).mul(tm).mul(t(cx-ox, cy-oy)), true
 }
 
 // pair matches old and new captures by name into the transition's names, new
@@ -412,6 +481,14 @@ func vtInitial(prop string) string {
 
 // ---- building the animations ----
 
+// vtRectMatrix is the group transform of a captured state.
+func vtRectMatrix(r *vtRect) string {
+	if r.hasM {
+		return r.m.text()
+	}
+	return vtMatrix(r.x, r.y)
+}
+
 func vtMatrix(x, y float64) string {
 	return "matrix(1, 0, 0, 1, " + fmtNum(x) + ", " + fmtNum(y) + ")"
 }
@@ -499,7 +576,7 @@ func (vt *ViewTransition) defaultEffect(n *vtName, k int, d map[string]string, c
 			return nil
 		}
 		o, w := n.old, n.new
-		x.frames["transform"] = []kframe{{0, vtMatrix(o.x, o.y), x.ease}, {1, vtMatrix(w.x, w.y), x.ease}}
+		x.frames["transform"] = []kframe{{0, vtRectMatrix(o), x.ease}, {1, vtRectMatrix(w), x.ease}}
 		x.frames["width"] = []kframe{{0, formatPx(o.w), x.ease}, {1, formatPx(w.w), x.ease}}
 		x.frames["height"] = []kframe{{0, formatPx(o.h), x.ease}, {1, formatPx(w.h), x.ease}}
 	case vtOld:
@@ -648,7 +725,29 @@ func (vt *ViewTransition) value(n *vtName, k int, prop string) (string, bool) {
 		if k == vtPair {
 			return "0px", true
 		}
+		if k == vtOld || k == vtNew {
+			// The image is as wide as the group and keeps its aspect ratio, so
+			// the used offsets are what is left of the group.
+			gw, gh := size()
+			iw, ih := vt.imageSize(n, k, gw, gh)
+			if prop == "right" {
+				return formatPx(gw - iw), true
+			}
+			return formatPx(gh - ih), true
+		}
 		return "auto", true
+	case "inset":
+		switch k {
+		case vtPair:
+			return "0px", true
+		case vtGroup:
+			return "0px auto auto 0px", true
+		}
+		gw, gh := size()
+		iw, ih := vt.imageSize(n, k, gw, gh)
+		return insetText(0, gw-iw, gh-ih, 0), true
+	case "object-fit":
+		return "fill", true
 	case "isolation":
 		if k == vtPair {
 			return "isolate", true
@@ -664,7 +763,7 @@ func (vt *ViewTransition) value(n *vtName, k int, prop string) (string, bool) {
 			if v, ok := eff("transform"); ok {
 				return v, true
 			}
-			return vtMatrix(cur.x, cur.y), true
+			return vtRectMatrix(cur), true
 		}
 		if v, ok := eff("transform"); ok {
 			return v, true
@@ -681,19 +780,39 @@ func (vt *ViewTransition) value(n *vtName, k int, prop string) (string, bool) {
 	case "height":
 		w, h := size()
 		if k == vtOld || k == vtNew {
-			// The image keeps its own aspect ratio inside the group's width.
-			r := n.new
-			if k == vtOld {
-				r = n.old
-			}
-			if r == nil || r.w <= 0 {
-				return formatPx(h), true
-			}
-			return formatPx(float64(w*r.h) / r.w), true
+			_, ih := vt.imageSize(n, k, w, h)
+			return formatPx(ih), true
 		}
 		return formatPx(h), true
 	}
 	return "", false
+}
+
+// imageSize is the size of an old or new image inside a group of gw by gh: as
+// wide as the group, as tall as its captured aspect ratio makes it.
+func (vt *ViewTransition) imageSize(n *vtName, k int, gw, gh float64) (float64, float64) {
+	r := n.new
+	if k == vtOld {
+		r = n.old
+	}
+	if r == nil || r.w <= 0 {
+		return gw, gh
+	}
+	return gw, float64(gw*r.h) / r.w
+}
+
+// insetText writes four offsets as the shortest inset shorthand.
+func insetText(t, r, b, l float64) string {
+	ts, rs, bs, ls := formatPx(t), formatPx(r), formatPx(b), formatPx(l)
+	switch {
+	case ls != rs:
+		return ts + " " + rs + " " + bs + " " + ls
+	case bs != ts:
+		return ts + " " + rs + " " + bs
+	case rs != ts:
+		return ts + " " + rs
+	}
+	return ts
 }
 
 // groupValue is a property of the name's group at the page time.
