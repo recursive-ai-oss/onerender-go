@@ -40,7 +40,7 @@ func (c *faceCtx) colorFace(ctl *ctl, bb Rect) {
 // dateIndicator paints the picker button at the end of a date or time input: a
 // calendar, or a clock for a time.
 func (c *faceCtx) dateIndicator(ctl *ctl, bb Rect) {
-	col := rgb8(97, 97, 97)
+	col := c.st.Color
 	if c.off {
 		col = rgb8(165, 165, 165)
 	}
@@ -55,20 +55,22 @@ func (c *faceCtx) dateIndicator(ctl *ctl, bb Rect) {
 	}
 	right := bb.X + bb.W - float64(c.st.BorderWidth[EdgeRight]) - 3
 	cy := bb.Y + bb.H/2
-	box := Rect{right - 13, math.Round(cy - 6.5), 13, 13}
+	top := math.Round(cy - 6.5)
+	// The shapes are Chrome's, measured on its pixels at 16px text: a clock
+	// 14px across with a 1.4px ring, and a calendar 12.5px square with a 1.25px
+	// outline, a solid header and two binding tabs.
 	if ctl.dt.kind == dtTime {
-		c.ring(box, 6.5, 1.3, col)
-		mx, my := box.X+6.5, box.Y+6.5
-		c.stroke([][2]float64{{mx, my - 4}, {mx, my}, {mx + 3, my + 1.8}}, 1.2, col)
+		cx := right - 8.5
+		c.ring(Rect{cx - 7, top - 0.5 + 0, 14, 14}, 7, 1.4, col)
+		my := top + 6.5
+		c.stroke([][2]float64{{cx - 0.2, my - 3.5}, {cx - 0.2, my + 0.5}, {cx + 3.1, my + 2.8}}, 1.1, col)
 		return
 	}
-	c.ring(box, 1.5, 1.3, col)
-	c.rrect(Rect{box.X, box.Y, box.W, 4}, 0, col)
-	for i := 0; i < 3; i++ {
-		c.rrect(Rect{box.X + 2.5 + float64(i)*3.5, box.Y + 6.5, 2, 2}, 0, col)
-	}
-	c.rrect(Rect{box.X + 2.5, box.Y + 9.5, 2, 2}, 0, col)
-	c.rrect(Rect{box.X + 6, box.Y + 9.5, 2, 2}, 0, col)
+	bx := right - 7 - 6.25
+	c.ring(Rect{bx, top, 12.5, 12.5}, 1.5, 1.25, col)
+	c.rrect(Rect{bx, top, 12.5, 3}, 0, col)
+	c.rrect(Rect{bx + 1.87, top - 1.8, 1.25, 2}, 0.6, col)
+	c.rrect(Rect{bx + 9.38, top - 1.8, 1.25, 2}, 0.6, col)
 }
 
 // listArrow paints the arrow that opens the suggestions of an input.
