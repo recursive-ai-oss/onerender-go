@@ -426,6 +426,7 @@ func (p *Page) hostInsert(host NodeID, s, inputType string, group string) bool {
 		op.data = s
 	}
 	op.run = func(c *ec, a, b dpt) (dpt, dpt) {
+		c.keepText = inputType == "insertFromPaste" && !plain
 		pt := a
 		if inputType == "insertReplacementText" && a.n == b.n && a.off < b.off && c.isText(a.n) && len(lines) == 1 {
 			// A word replaced inside one text node keeps the formatting around
@@ -641,6 +642,7 @@ func (p *Page) hostFormat(host NodeID, f Format) bool {
 	selA, selF := p.hostSel(host)
 	backward := p.cmpPoints(selA, selF) > 0
 	done := p.runEdit(host, editOp{inputType: formatInputType(f, true), dataNull: true, ra: ra, rb: rb, run: func(c *ec, a, b dpt) (dpt, dpt) {
+		c.keepText = true
 		nodes := c.textNodesBetween(a, b)
 		if len(nodes) == 0 {
 			return a, b
