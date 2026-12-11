@@ -89,6 +89,11 @@ const maxSystemFallbackAsks = 1 << 14
 // the provider; map one to an installed family with [Fonts.SetGeneric] after
 // registering its faces.
 //
+// A variable font a provider supplies answers to every weight and width its
+// axes span, and a style's font-weight and font-stretch set the wght and wdth
+// axes (CSS Fonts 4 sections 5.2 and 5.3); a font the host registers with
+// [Fonts.AddFace] keeps the one weight it was registered with.
+//
 // With a provider set, laying out a page can add faces to the Fonts, so the
 // Fonts is not safe to share between pages used at the same time.
 func (f *Fonts) SetSystemFonts(s SystemFonts) {
