@@ -65,6 +65,9 @@ func (p *Page) keyDown(k KeyInput) {
 	}
 	st := p.in()
 	st.lastKey = true
+	if k.Key != "Escape" {
+		st.activation = true
+	}
 	st.textAfterKey = 0
 	p.dismissBubble()
 	// A release the host never sent does not hold back the next press.

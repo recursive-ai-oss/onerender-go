@@ -15,6 +15,8 @@ All notable changes to this module are documented here. The format follows [Keep
 - A scroll button with keyboard focus draws the focus ring of a form button (`outline: auto`, 1px); a marker, a button focused by a press and a button that cannot scroll draw none.
 - `Options.NoResizeHandles`: draws no resize handle on a `textarea` or a box with `resize` and starts no drag from its corner, for a host whose platform shows none (iOS Safari). The default shows handles.
 - `DisplayList.FilterElementID(i)`: the `id` of the SVG `<filter>` element a `filter: url(#id)` scope names, so a consumer does not parse the markup.
+- `Page.ShowDialog` opens a dialog without making it modal, as `show()` does. Dialogs fire `beforetoggle` (cancelable when opening) and `toggle` (at the next frame, coalesced as browsers do) for `ShowModal`, `ShowDialog`, `CloseDialog`, `RequestCloseDialog`, Escape, `method=dialog` submissions and the invoker commands, in the order browsers send them with `close` (HTML Standard section 4.11.4). `ShowModal` adds the `open` attribute itself, through the attribute editor.
+- `::column::scroll-marker`: a multicol scroll container with a scroll-marker group gets one marker per column fragment; activating one scrolls its column to the start, and `:target-current` marks the current one (CSS Overflow 5 and CSS Multicol 2).
 
 ### Changed
 - `Page.ResolvedValue` answers for `::placeholder` and `::selection` of an element that nothing styles through them: the inherited text properties read as the element's, a background as transparent.
@@ -44,6 +46,9 @@ All notable changes to this module are documented here. The format follows [Keep
 - A style change that needs layout but not a new box structure (text-only blocks) rebuilds its text boxes in place and shapes with reused buffers: a text or letter-spacing change on a block allocates nothing per frame on the Tree path.
 - `BorderShades` and the border and control bevels match the browser level for level: the shades come from single-precision arithmetic, checked on every colour Chrome painted in a test grid (1,040 colours, none off by one).
 - Date and time inputs: the text sits one pixel lower, an empty field is drawn in the text colour, the focus ring is two pixels thick on the border box, a focused picker button is ringed itself (the control shows no ring and no highlighted field), and a control whose picker is open shows no ring. A popup that fits neither above nor below stays under the control.
+- The Escape key cancels a modal dialog with a cancelable `cancel` event only after a user activation (a key other than Escape, or a pointer press), as browsers do; without one `cancel` cannot be canceled.
+- A dialog closed and opened again before the next frame keeps the focus inside it, and the focus fixup of a close runs after every task the close queued.
+- Spell checking a long text answers in linear time: 16,000 paragraphs went from 16 s to 3 ms.
 
 ### Added
 - `Page.ResolvedValue` of the longhands of `text-box`, `position-try`, `offset` and `mask-border` reads what the shorthand declared last set them to (a longhand written after it wins), where they used to read the initial values.

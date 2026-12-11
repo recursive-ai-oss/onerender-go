@@ -39,6 +39,10 @@ type scrollUIState struct {
 	current  []NodeID // elements whose marker is the active one, in group order
 	markers  []NodeID // the active markers themselves, one per group
 	active   map[NodeID]scrollActive
+	// colCur is the current column of each container with column markers
+	// (-1 for none), colActive the one a marker activation chose.
+	colCur    map[NodeID]int
+	colActive map[NodeID]colActive
 }
 
 // scrollUIEps is the distance below which two scroll positions are the same.
@@ -65,6 +69,7 @@ func (p *Page) settleScrollUI() bool {
 	disabled := p.computeDisabledButtons()
 	current, markers := p.computeActiveMarkers()
 	current = append(current, p.computeActiveLinks()...)
+	columns := p.settleColumnMarkers()
 	sameD := len(disabled) == len(s.disabled)
 	for i := 0; sameD && i < len(disabled); i++ {
 		sameD = disabled[i] == s.disabled[i]
@@ -75,11 +80,11 @@ func (p *Page) settleScrollUI() bool {
 	}
 	s.markers = markers
 	if sameD && sameC {
-		return false
+		return columns
 	}
 	oldD, oldC := s.disabled, s.current
 	s.disabled, s.current = disabled, current
-	return p.restyleScrollUI(oldD, disabled, oldC, current)
+	return p.restyleScrollUI(oldD, disabled, oldC, current) || columns
 }
 
 // restyleScrollUI styles the elements whose scroll button or target-current
@@ -279,6 +284,9 @@ func (p *Page) activeMarker(g NodeID) NodeID {
 	}
 	var ms, targets []NodeID
 	for m := t.nodes[g].first; m != NoNode; m = t.nodes[m].next {
+		if _, _, col := p.columnMarkerOf(m); col {
+			continue // the columns have their own current marker
+		}
 		if t.nodes[m].pseudo == PseudoScrollMarker && t.valid(t.nodes[m].owner) {
 			ms = append(ms, m)
 			targets = append(targets, t.nodes[m].owner)
@@ -500,6 +508,10 @@ func (p *Page) scrollPseudoActivate(id NodeID) {
 	// A marker: its group's container scrolls to the marker's element.
 	grp := t.nodes[id].parent
 	if !t.valid(grp) || t.nodes[grp].pseudo != PseudoScrollMarkerGroup {
+		return
+	}
+	if cont, i, ok := p.columnMarkerOf(id); ok {
+		p.columnMarkerActivate(cont, i)
 		return
 	}
 	cont := t.nodes[grp].owner

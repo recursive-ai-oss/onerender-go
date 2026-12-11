@@ -34,6 +34,7 @@ type interaction struct {
 	now            float64
 	caretT         float64 // when the caret last became visible
 	lastKey        bool    // the last input was from the keyboard
+	activation     bool    // the user pressed a key or a button since a close request last used it, see closeWatcherEscape
 	chgPending     bool    // a change event waits for the key release
 	chgID          NodeID
 	upPlain        bool // the next key release is not cancelable

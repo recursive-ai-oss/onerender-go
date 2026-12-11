@@ -30,3 +30,27 @@ func ExamplePage_ShowPopover() {
 	// showing: display=block overlay=auto top layer=1
 	// hidden again: display=none overlay=none top layer=0
 }
+
+// Opening a dialog fires a cancelable beforetoggle at once and toggle at the
+// next frame; closing it fires beforetoggle, toggle and close.
+func ExamplePage_ShowDialog() {
+	doc, _ := onehtml.ParseBytes([]byte(`<dialog id=d open style="width:50px;height:20px"></dialog>`))
+	page := onerender.NewPage(onerender.Options{Width: 200, Height: 100})
+	_ = page.LoadDocument(doc)
+	id := page.NodeOf(doc.ElementByID("d"))
+	for _, typ := range []string{onerender.EventBeforeToggle, onerender.EventToggle, onerender.EventClose} {
+		page.AddEventListener(id, typ, func(e *onerender.Event) {
+			fmt.Println(e.Type, e.OldState, e.NewState)
+		}, onerender.ListenerOptions{})
+	}
+	_ = page.ShowModal(id)
+	page.Frame()
+	page.CloseDialog(id, "", false)
+	page.Frame()
+	// Output:
+	// beforetoggle closed open
+	// toggle closed open
+	// beforetoggle open closed
+	// toggle open closed
+	// close
+}

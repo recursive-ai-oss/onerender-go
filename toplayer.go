@@ -31,6 +31,8 @@ type layerState struct {
 	attrEdit    func(AttributeEdit)
 	submit      func(FormSubmission)
 	returnValue map[NodeID]string
+	// restore is the element that had focus when a non-modal dialog was shown.
+	restore map[NodeID]NodeID
 	// popDown is the popover the last primary press began in (HTML Standard
 	// section 6.12.3, light dismiss): the release dismisses only when it ends
 	// in the same one.
@@ -46,7 +48,7 @@ type layerState struct {
 
 func (p *Page) lay() *layerState {
 	if p.layer == nil {
-		p.layer = &layerState{returnValue: map[NodeID]string{}, popDown: NoNode}
+		p.layer = &layerState{returnValue: map[NodeID]string{}, restore: map[NodeID]NodeID{}, popDown: NoNode}
 	}
 	return p.layer
 }

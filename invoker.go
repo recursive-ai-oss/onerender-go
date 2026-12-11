@@ -125,8 +125,7 @@ func (p *Page) commandInvoke(id NodeID) {
 		if p.hasAttr(target, "open") || p.topIndex(target) >= 0 {
 			return
 		}
-		p.editAttr(target, "open", "", false)
-		_ = p.ShowModal(target)
+		_ = p.showModal(target, true)
 	case cmdClose:
 		p.CloseDialog(target, value, hasValue)
 	case cmdRequestClose:
