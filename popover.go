@@ -92,6 +92,10 @@ func (p *Page) runToggleTasks() {
 			}
 			if t.typ == EventClose {
 				p.dispatchTrusted(t.id, EventClose, false, false, nil)
+			} else if t.typ == EventSelect {
+				if c := p.control(t.id); c != nil && c.selA != c.selF {
+					p.dispatchTrusted(t.id, EventSelect, true, false, nil)
+				}
 			} else if t.typ == "focusfixup" {
 				fixups = append(fixups, t.id)
 			} else {

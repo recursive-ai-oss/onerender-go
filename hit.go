@@ -878,15 +878,19 @@ type caretCand struct {
 	dy, dx float64
 }
 
-// caretInText finds the caret boundary of a text fragment nearest to the
-// x offset (from the fragment's left edge) and maps it to an offset in the
-// text node's data.
-func (p *Page) caretInText(f *Fragment, px float64) Caret {
-	type bound struct {
-		x   float64
-		off int // byte offset in f.Text
-	}
-	var bounds []bound
+// textBound is a place in a text fragment a caret can stand at: its distance
+// from the fragment's left edge, the byte offset of f.Text it stands for, and
+// whether it is the logical end of the cluster before it.
+type textBound struct {
+	x   float64
+	off int // byte offset in f.Text
+	end bool
+}
+
+// textBounds lists the caret places of a text fragment along its runs, which
+// are in visual order: a right-to-left run walks its clusters backwards.
+func textBounds(f *Fragment) []textBound {
+	var bounds []textBound
 	// cluster ends: the next larger cluster offset, or the end of the text
 	var cls []int
 	for _, r := range f.Runs {
@@ -925,13 +929,21 @@ func (p *Page) caretInText(f *Fragment, px float64) Caret {
 				adv += tabExtra
 			}
 			if r.RTL {
-				bounds = append(bounds, bound{x, c1}, bound{x + adv, c0})
+				bounds = append(bounds, textBound{x, c1, true}, textBound{x + adv, c0, false})
 			} else {
-				bounds = append(bounds, bound{x, c0}, bound{x + adv, c1})
+				bounds = append(bounds, textBound{x, c0, false}, textBound{x + adv, c1, true})
 			}
 			x += adv
 		}
 	}
+	return bounds
+}
+
+// caretInText finds the caret boundary of a text fragment nearest to the
+// x offset (from the fragment's left edge) and maps it to an offset in the
+// text node's data.
+func (p *Page) caretInText(f *Fragment, px float64) Caret {
+	bounds := textBounds(f)
 	if n := len(bounds); n > 1 && f.Box != nil && f.Box.Style != nil {
 		// At the two visual ends of a text fragment the caret takes the
 		// logical start or end the line's direction puts there, whatever the

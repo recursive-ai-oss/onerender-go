@@ -589,6 +589,27 @@ func (v *selView) spans(p *Page, f *Fragment, node NodeID) [][2]float64 {
 	return p.fragSpans(f, lo, hi, v.memo)
 }
 
+// continuesPast reports whether the selection goes on after the end of a text
+// fragment: into a later text node, or later in the same node (a node that
+// wraps over several lines).
+func (v *selView) continuesPast(p *Page, f *Fragment, node NodeID) bool {
+	idx, ok := v.order[node]
+	if !ok {
+		return false
+	}
+	if idx < v.ei {
+		return true
+	}
+	if node != v.end.Node {
+		return false
+	}
+	m := p.sourceMap(f)
+	if len(m) == 0 {
+		return false
+	}
+	return v.end.Offset > int(m[min(f.psOff+len(f.Text), len(m)-1)])
+}
+
 // fragSpans returns the horizontal extents, from the fragment's left edge, of
 // the glyphs of a text fragment whose text lies in the UTF-16 range [lo, hi)
 // of its node.

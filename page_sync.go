@@ -695,6 +695,7 @@ func (p *Page) update(newDoc *onehtml.Document, cs *onehtml.ChangeSet) error {
 	}
 	p.restyleChanged(force, extra)
 	p.applyChanges(cs)
+	p.editableFocusFixup(cs)
 	p.in().hoverStale = true
 	if rid := p.domNode[root.Index()]; p.tree.root != rid {
 		p.tree.SetRoot(rid)
@@ -702,6 +703,40 @@ func (p *Page) update(newDoc *onehtml.Document, cs *onehtml.ChangeSet) error {
 	ae.prevStyles, ae.prevDoc = nil, nil
 	p.animAdvance()
 	return nil
+}
+
+// editableFocusFixup drops the focus, with no events, when an edit of a
+// contenteditable attribute leaves the focused element unable to take it: a
+// host made read-only is no longer focusable, and the HTML focus fixup steps
+// change focus silently (observed in Chrome). The selection stays, and so does
+// a host that is made editable again: it has to be focused anew.
+func (p *Page) editableFocusFixup(cs *onehtml.ChangeSet) {
+	f := p.in().focus
+	if f == NoNode {
+		return
+	}
+	for _, ch := range cs.Changes {
+		if ch.Kind&onehtml.ChangeAttributes == 0 {
+			continue
+		}
+		for _, a := range ch.Attrs {
+			if a.Name != "contenteditable" {
+				continue
+			}
+			idx := ch.Node.Index()
+			if idx <= 0 || idx >= len(p.domNode) || p.domNode[idx] == NoNode || !isAncestorOrSelf(p.tree, p.domNode[idx], f) {
+				continue
+			}
+			if !p.Focusable(f) {
+				in := p.in()
+				in.focus = NoNode
+				in.focusSeq++
+				p.restyleFocus(f, NoNode)
+				p.spellSync()
+			}
+			return
+		}
+	}
 }
 
 // blurRemoved blurs the focused element when the edit takes it, or an ancestor

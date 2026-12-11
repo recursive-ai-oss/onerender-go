@@ -23,9 +23,15 @@ type ec struct {
 	ed      *onehtml.Editor
 	host    int
 	touched []int // nodes whose children or data changed, for tidy
-	plain   bool  // plaintext-only host
-	pre     bool  // white space is preserved: no rebalancing
-	err     error
+	// emptied is the inline formats whose elements an edit left empty and
+	// removed: the caret stays in them for the next typed text.
+	emptied typingFmt
+	// keepText leaves the text nodes an edit made as they are: browsers do not
+	// join them after pasting or after changing a format.
+	keepText bool
+	plain    bool // plaintext-only host
+	pre      bool // white space is preserved: no rebalancing
+	err      error
 }
 
 func (c *ec) fail(err error) {
@@ -393,6 +399,16 @@ func (c *ec) pruneEmpty(i int) (par, idx int, removed bool) {
 			break
 		}
 		par, idx, removed = c.parent(i), c.indexOf(i), true
+		if c.isElem(i) {
+			switch c.tag(i) {
+			case "b", "strong":
+				c.emptied.bold = 1
+			case "i", "em":
+				c.emptied.italic = 1
+			case "u":
+				c.emptied.underline = 1
+			}
+		}
 		c.remove(i)
 		i = par
 	}
@@ -548,6 +564,15 @@ func (c *ec) insertText(pt dpt, s string, tf typingFmt) dpt {
 	}
 	pt = c.norm(pt)
 	if tf.zero() {
+		if c.isText(pt.n) && c.keepText && pt.off >= utf16Len(c.data(pt.n)) && !c.isBlock(c.parent(pt.n)) {
+			// pasted text at the end of a run inside an inline element is a
+			// text node of its own (observed in browsers)
+			par := c.parent(pt.n)
+			t := c.newText(s)
+			c.insertAt(par, c.indexOf(pt.n)+1, t)
+			c.fixSpaces(t)
+			return dpt{t, utf16Len(s)}
+		}
 		if c.isText(pt.n) {
 			d := c.data(pt.n)
 			bo := byteOffset(d, pt.off)
@@ -794,6 +819,11 @@ func (c *ec) afterDelete(out *dpt, start int) {
 		c.fixSpaces(out.n)
 	} else {
 		*out = c.norm(*out)
+		// the text the caret came to may have a space at the start of its line
+		// now, which has to show
+		if c.isText(out.n) {
+			c.fixSpaces(out.n)
+		}
 	}
 }
 
@@ -1181,7 +1211,7 @@ func (c *ec) tidyBlock(b int, pts []*dpt) {
 					c.remove(k)
 					shiftPoints(pts, e, j)
 					again = true
-				case j+1 < len(ks) && c.isText(k) && c.isText(ks[j+1]) && !(c.plain && (c.data(k) == "\n" || c.data(ks[j+1]) == "\n")):
+				case !c.keepText && j+1 < len(ks) && c.isText(k) && c.isText(ks[j+1]) && !(c.plain && (c.data(k) == "\n" || c.data(ks[j+1]) == "\n")):
 					nx := ks[j+1]
 					la := utf16Len(c.data(k))
 					for _, p := range pts {

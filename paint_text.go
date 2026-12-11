@@ -42,6 +42,7 @@ func (q *painter) paintTextLine(op *paintOp) {
 	}
 	l.SetNode(node)
 	selSpans := q.paintSelection(op, node)
+	nSel := len(selSpans)
 	selSpans = append(selSpans, q.paintFind(op, node)...)
 	spell := q.paintSpelling(op, node, base, met)
 	decos := q.decorationsOf(f.Box)
@@ -355,7 +356,24 @@ func (q *painter) paintTextLine(op *paintOp) {
 		draw(0, col, 0, 0, 0)
 	}
 	if len(spell) == 0 {
-		pass(st.Paint.TextShadow, textColor, math.Inf(-1), math.Inf(1))
+		prev := math.Inf(-1)
+		if len(st.Paint.TextShadow) == 0 && !hasCut {
+			// Selected glyphs are drawn in the highlight text colour only: the
+			// glyphs in the text's own colour stop where the highlight begins,
+			// so their edges leave no dark fringe under the highlighted ones
+			// (observed in browsers).
+			for _, sp := range selSpans[:nSel] {
+				if sp.fg == textColor {
+					continue
+				}
+				lo, hi := sp.r.X-op.x, sp.r.X+sp.r.W-op.x
+				if lo > prev {
+					pass(nil, textColor, prev, lo)
+				}
+				prev = math.Max(prev, hi)
+			}
+		}
+		pass(st.Paint.TextShadow, textColor, prev, math.Inf(1))
 	} else {
 		// The marked stretches take the rule's colour and shadows where it
 		// declares them; the text between them keeps its own.
@@ -901,7 +919,7 @@ func (q *painter) paintSelection(op *paintOp, node NodeID) []selSpan {
 	if fg == (Color{}) {
 		fg = op.f.Box.Style.Color
 	}
-	if idx := q.sv.order[node]; idx < q.sv.ei && lastOnLine(op.f) && spans[len(spans)-1][1] >= op.f.W-1e-6 {
+	if q.sv.continuesPast(q.p, op.f, node) && lastOnLine(op.f) && spans[len(spans)-1][1] >= op.f.W-1e-6 {
 		// The selection goes on past the end of the line: Chrome shows the
 		// line break as the width of a space after the last glyph.
 		spans = append(spans[:len(spans):len(spans)], [2]float64{op.f.W, op.f.W + q.p.measureString(op.f.Box.Style, " ")})

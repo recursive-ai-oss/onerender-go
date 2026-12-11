@@ -521,6 +521,17 @@ func (p *Page) textCaretRect(n NodeID, off int) (Rect, bool) {
 			break
 		}
 	}
+	if pick > 0 && pickK == 0 {
+		// Where a run of one direction meets a run of the other on a line, the
+		// caret stays at the end of the run before it in the text (observed in
+		// browsers), not at the start of the one it is about to enter.
+		prev, cur := frs[n][pick-1], frs[n][pick]
+		if pf := prev.f; pf.Box != nil && pf.Box.Style != nil && fragHasRTL(pf) != fragHasRTL(cur.f) && sameLine(p.shifted(prev), p.shifted(cur)) {
+			if m := p.sourceMap(pf); len(m) > 0 && int(m[min(pf.psOff+len(pf.Text), len(m)-1)]) == off {
+				pick, pickK, pickEnd = pick-1, len(pf.Text), pick-1
+			}
+		}
+	}
 	if pick < 0 {
 		pick = pickEnd
 		if pick < 0 && len(frs[n]) > 0 {
@@ -536,8 +547,31 @@ func (p *Page) textCaretRect(n NodeID, off int) (Rect, bool) {
 	if pick == pickEnd && pickK > len(f.Text) {
 		pickK = len(f.Text)
 	}
+	if x, ok := bidiCaretX(f, pickK); ok {
+		return Rect{r.X + x, r.Y, 1, r.H}, true
+	}
 	w := p.measureString(f.Box.Style, trimNL(f.Text[:min(pickK, len(f.Text))]))
 	return Rect{r.X + w, r.Y, 1, r.H}, true
+}
+
+// bidiCaretX is the distance from a fragment's left edge of the caret at byte
+// offset k of its text, for a fragment with a right-to-left run: the caret
+// stands where the clusters around it are drawn, not where the text before it
+// would end. Where the offset joins two runs it takes the end of the run that
+// comes first in the text (observed in browsers). ok is false for a fragment
+// that is all left-to-right, whose caret is the width of the text before it.
+func bidiCaretX(f *Fragment, k int) (float64, bool) {
+	if !fragHasRTL(f) {
+		return 0, false
+	}
+	found, x, atEnd := false, 0.0, false
+	for _, b := range textBounds(f) {
+		if b.off != k || found && (atEnd || !b.end) {
+			continue
+		}
+		found, x, atEnd = true, b.x, b.end
+	}
+	return x, found
 }
 
 func trimNL(s string) string {
@@ -611,6 +645,9 @@ func (p *Page) stepStop(host NodeID, pt TextPosition, fwd bool) (TextPosition, b
 type hostCand struct {
 	r  Rect
 	at func(x, y float64) TextPosition
+	// island marks a block-level contenteditable false island: no caret stands
+	// in it, so a move up or down passes over its line.
+	island bool
 }
 
 // hostCands lists the places of a host in document order.
@@ -631,7 +668,7 @@ func (p *Page) hostCands(host NodeID) []hostCand {
 						return TextPosition{l, 0}
 					}
 					return TextPosition{c.Text, c.Offset}
-				}})
+				}, false})
 			}
 		case leafBreak, leafAtom:
 			r, ok := p.BoundingClientRect(l)
@@ -640,22 +677,23 @@ func (p *Page) hostCands(host NodeID) []hostCand {
 			}
 			i := p.indexInParent(l)
 			isBr := nd.tag == "br"
+			isl := p.isIsland(l) && nd.style != nil && !nd.style.Display.IsInlineLevel()
 			out = append(out, hostCand{r, func(x, y float64) TextPosition {
 				if !isBr && x > r.X+r.W/2 {
 					return TextPosition{nd.parent, i + 1}
 				}
 				return TextPosition{nd.parent, i}
-			}})
+			}, isl})
 		case leafEmpty:
 			if r, ok := p.emptyCaretRect(l); ok {
 				r.W = 1e6
-				out = append(out, hostCand{r, func(x, y float64) TextPosition { return TextPosition{l, 0} }})
+				out = append(out, hostCand{r, func(x, y float64) TextPosition { return TextPosition{l, 0} }, false})
 			}
 		default:
 			if l == host {
 				if r, ok := p.emptyCaretRect(l); ok {
 					r.W = 1e6
-					out = append(out, hostCand{r, func(x, y float64) TextPosition { return TextPosition{l, 0} }})
+					out = append(out, hostCand{r, func(x, y float64) TextPosition { return TextPosition{l, 0} }, false})
 				}
 			}
 		}
@@ -719,6 +757,9 @@ func (p *Page) hostPointAt(host NodeID, x, y float64) (TextPosition, bool) {
 func (p *Page) hostLineNear(host NodeID, cur Rect, down bool) (float64, bool) {
 	best, found := 0.0, false
 	for _, c := range p.hostCands(host) {
+		if c.island {
+			continue
+		}
 		r := c.r
 		mid := r.Y + r.H/2
 		switch {
@@ -771,6 +812,25 @@ func (p *Page) refreshHover() {
 		return
 	}
 	t := p.hitElement(st.ptrX, st.ptrY)
+	if rel := st.hoverReplaced; rel != NoNode {
+		// The element under the pointer was replaced by an edit. Browsers send
+		// the over events for what is there now, with the replaced element's
+		// parent as the one the pointer came from, and nothing is sent for the
+		// element that is gone (observed in Chrome).
+		st.hoverReplaced = NoNode
+		if p.tree.valid(rel) && t != NoNode {
+			e := ptrEvent{in: PointerInput{X: st.ptrX, Y: st.ptrY}, button: -1, pointer: 1}
+			ev := e
+			ev.related = rel
+			for _, typ := range [2]string{"pointerover", "mouseover"} {
+				p.fireMouse(typ, t, ev, true, true)
+			}
+			st.hover, st.inPage = t, true
+			st.hoverChain = p.ancestors(t)
+			p.restyleInteraction()
+			return
+		}
+	}
 	if t == st.hover {
 		return
 	}
@@ -795,3 +855,34 @@ func (p *Page) refreshHover() {
 	st.hoverChain = p.ancestors(t)
 	p.restyleInteraction()
 }
+
+// hostTop and hostBottom are the top of the first line and the bottom of the
+// last line of a host, in viewport px.
+func (p *Page) hostTop(host NodeID) float64 {
+	top := math.Inf(1)
+	for _, c := range p.hostCands(host) {
+		top = math.Min(top, c.r.Y)
+	}
+	return top
+}
+
+func (p *Page) hostBottom(host NodeID) float64 {
+	bottom := math.Inf(-1)
+	for _, c := range p.hostCands(host) {
+		bottom = math.Max(bottom, c.r.Y+c.r.H)
+	}
+	return bottom
+}
+
+// fragHasRTL reports whether a text fragment holds a right-to-left run.
+func fragHasRTL(f *Fragment) bool {
+	for _, r := range f.Runs {
+		if r.RTL {
+			return true
+		}
+	}
+	return false
+}
+
+// sameLine reports whether two rectangles are on one line of text.
+func sameLine(a, b Rect) bool { return math.Abs(a.Y-b.Y) < 0.5 && math.Abs(a.H-b.H) < 0.5 }

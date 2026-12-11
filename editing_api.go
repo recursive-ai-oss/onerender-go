@@ -71,7 +71,7 @@ func (p *Page) MoveCaret(x, y float64, extend bool) bool {
 	if !ok {
 		return false
 	}
-	p.hostEdit().goalOK = false
+	p.hostEdit().goalOK, p.hostEdit().upOK = false, false
 	p.setHostSel(h, pos, extend)
 	return true
 }

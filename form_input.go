@@ -42,17 +42,21 @@ type interaction struct {
 	textAfterKey   int  // after a key marked TextFollows: 1 its text is due, -1 the page cancelled the key so its text is dropped, 0 none
 	clip           Clipboard
 	// pointer
-	buttons        int
-	downT          float64
-	downX          float64
-	downY          float64
-	downBtn        int
-	clicks         int
-	downTarget     NodeID
-	inPage         bool     // the mouse pointer is over the page
-	ptrX, ptrY     float64  // where the mouse pointer last was
-	ptrKnown       bool     // the mouse pointer has been in the page
-	hoverStale     bool     // the document changed since the hover target was found
+	buttons    int
+	downT      float64
+	downX      float64
+	downY      float64
+	downBtn    int
+	clicks     int
+	downTarget NodeID
+	inPage     bool    // the mouse pointer is over the page
+	ptrX, ptrY float64 // where the mouse pointer last was
+	ptrKnown   bool    // the mouse pointer has been in the page
+	hoverStale bool    // the document changed since the hover target was found
+	// hoverReplaced names the element the pointer is taken to have been in
+	// when an edit replaced the element under it: the next refresh sends
+	// only the over events, related to this element, and no out or enter.
+	hoverReplaced  NodeID
 	hoverChain     []NodeID // the elements the pointer was in, to name the ones an edit removed
 	touchDown      bool     // a touch pointer is down
 	touchTarget    NodeID
@@ -85,7 +89,7 @@ type interaction struct {
 func (p *Page) in() *interaction {
 	f := p.formsOf()
 	if f.in == nil {
-		f.in = &interaction{dblInterval: 500, dblDist: 5, opts: DefaultInputOptions(), lastKey: true, today: [3]int{1970, 1, 1}, focusValue: map[NodeID]string{}, lineAnchor: map[NodeID]int{}, clip: &memClipboard{}}
+		f.in = &interaction{hoverReplaced: NoNode, dblInterval: 500, dblDist: 5, opts: DefaultInputOptions(), lastKey: true, today: [3]int{1970, 1, 1}, focusValue: map[NodeID]string{}, lineAnchor: map[NodeID]int{}, clip: &memClipboard{}}
 	}
 	return f.in
 }
@@ -726,7 +730,10 @@ func (p *Page) Focus(id NodeID, opt FocusOptions) bool {
 	}
 	if c := p.control(id); c != nil && c.isTextEditable() {
 		if opt.SelectAll && c.selA != c.selF {
-			p.dispatchTrusted(id, "select", true, false, nil)
+			// the select event of a focus that selected the text is a task of
+			// its own, after the key event that moved focus is through
+			// (observed in browsers)
+			p.toggleQueue = append(p.toggleQueue, toggleTask{id: id, typ: EventSelect})
 		}
 		p.dispatchTrusted(id, "selectionchange", true, false, nil)
 	}
