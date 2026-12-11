@@ -205,3 +205,23 @@ func TestDialogOpenedByBeforeToggleListener(t *testing.T) {
 		t.Fatalf("events %q: want exactly one toggle", got)
 	}
 }
+
+// A dialog closed and shown modally again in one task keeps the focus inside
+// it: the focus fixup that follows a close only drops focus from an element
+// that can no longer have it.
+func TestDialogReopenedInSameTaskKeepsFocus(t *testing.T) {
+	p := newTestPage(t, dialogFormPage, 300, 200)
+	d := byID(t, p, "d")
+	_ = p.ShowModal(d)
+	p.Frame()
+	in := p.Focused()
+	if in == NoNode || !isAncestorOrSelf(p.tree, d, in) {
+		t.Fatalf("focus after showModal: %v, want an element of the dialog", in)
+	}
+	p.CloseDialog(d, "", false)
+	_ = p.ShowModal(d)
+	p.Frame()
+	if got := p.Focused(); got != in {
+		t.Fatalf("focus after close and showModal in one task: %v, want %v", got, in)
+	}
+}

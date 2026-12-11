@@ -51,6 +51,7 @@ func (p *Page) showModal(id NodeID, setOpen bool) error {
 	p.Layout()
 	p.focusDelegate(id)
 	p.focusFixup()
+	p.cancelFocusFixup(id)
 	p.queueToggle(id, "closed", "open")
 	return nil
 }
@@ -88,6 +89,7 @@ func (p *Page) ShowDialog(id NodeID) error {
 	p.restyleInteraction()
 	p.Layout()
 	p.focusDelegate(id)
+	p.cancelFocusFixup(id)
 	p.queueToggle(id, "closed", "open")
 	return nil
 }
