@@ -646,7 +646,7 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 	// annotations, which stay next to the base (CSS Text Decoration 3 section
 	// 3.2).
 	inRubyBase := (st.Display == DisplayRubyBase || b.Anonymous && b.Parent != nil && b.Parent.rubyCol) && c.rubyAnnotated(b, c.emphasisUnder(st))
-	if st.Emph.Mark != "" && hasContent && !inRubyBase {
+	if st.Emph.Mark != "" && hasContent && !inRubyBase && !emphasisFitsNormalLeading(st) {
 		under := c.emphasisUnder(st)
 		ext, outside := c.emphasisReach(st, strutM, under), c.emphasisOutside(st, under)
 		if !under && first {
@@ -677,7 +677,7 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		if _, ok := cxA[idx]; ok {
 			p.a, p.d = math.Max(p.a, cxA[idx]), math.Max(p.d, cxD[idx])
 		}
-		if bst.Emph.Mark != "" && !inRubyBase {
+		if bst.Emph.Mark != "" && !inRubyBase && !emphasisFitsNormalLeading(bst) {
 			bu := c.emphasisUnder(bst)
 			ext, outside := c.emphasisReach(bst, p.m, bu), c.emphasisOutside(bst, bu)
 			if !bu && first {

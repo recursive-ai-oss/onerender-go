@@ -70,7 +70,7 @@ func (p *Page) SetVisitedURLs(urls []string) {
 	if len(changed) == 0 {
 		return
 	}
-	ns := p.styles.WithContext(p.styleContext())
+	ns := p.styles.WithContext(p.styleContext(), p.styleOpts...)
 	if ns == nil {
 		return
 	}

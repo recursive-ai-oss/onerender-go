@@ -235,18 +235,24 @@ func (p *Page) styleInteraction(ctx *onehtml.StyleContext) {
 
 // restyleInteraction recomputes styles after the interaction state changed
 // (hover, focus, checkedness).
-func (p *Page) restyleInteraction() {
+func (p *Page) restyleInteraction() { p.restyleWith(false) }
+
+// restyleAll derives every element's style again, whatever the cascade says
+// changed.
+func (p *Page) restyleAll() { p.restyleWith(true) }
+
+func (p *Page) restyleWith(all bool) {
 	if p.doc == nil || p.styles == nil {
 		p.tree.dirty = true
 		return
 	}
-	ns := p.styles.WithContext(p.styleContext())
+	ns := p.styles.WithContext(p.styleContext(), p.styleOpts...)
 	if ns == nil {
 		return
 	}
 	p.styles = ns
 	var extra map[int]bool
-	if p.pseudoRules {
+	if p.pseudoRules || all {
 		// Pseudo-element rules can match on the state too, and the cascade
 		// reports only changes of the element's own style.
 		extra = make(map[int]bool, len(p.domNode))

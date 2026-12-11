@@ -19,6 +19,20 @@ func TestEmphasisGrowsTightLine(t *testing.T) {
 	}
 }
 
+// With line-height normal the marks stand beyond the line box and the line,
+// and the text on it, stay where they are without marks.
+func TestEmphasisLeavesNormalLineAlone(t *testing.T) {
+	h := func(css string) (float64, float64) {
+		p := newTestPage(t, `<style>body{margin:0;font:20px Liberation Sans}a{`+css+`}</style><div id=d><a id=a>seen</a></div>`, 400, 300)
+		return rectOf(t, p, "d").H, rectOf(t, p, "a").Y
+	}
+	ph, py := h("")
+	mh, my := h("text-emphasis:filled circle")
+	if mh != ph || my != py {
+		t.Errorf("with marks: line %v, text top %v; without: %v, %v", mh, my, ph, py)
+	}
+}
+
 func TestCaretInTabTakesNearerEnd(t *testing.T) {
 	// A caret inside a tab goes to the nearer end of the tab.
 	p := newTestPage(t, `<body style="margin:0;font:16px/20px Liberation Sans"><pre id=p style="margin:0">  tab	spaced</pre>`, 800, 200)

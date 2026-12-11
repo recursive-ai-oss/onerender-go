@@ -84,7 +84,7 @@ func (p *Page) settleScrollUI() bool {
 // restyleScrollUI styles the elements whose scroll button or target-current
 // state changed, and reports whether that left the page needing a layout.
 func (p *Page) restyleScrollUI(oldD, newD []scrollBtnKey, oldC, newC []NodeID) bool {
-	ns := p.styles.WithContext(p.styleContext())
+	ns := p.styles.WithContext(p.styleContext(), p.styleOpts...)
 	if ns == nil {
 		return false
 	}

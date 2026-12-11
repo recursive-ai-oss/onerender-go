@@ -287,6 +287,16 @@ func (c *layoutCtx) emphasisReach(st *Style, m fontMetrics, under bool) float64 
 	return math.Max(0, ho-overlap-free)
 }
 
+// emphasisFitsNormalLeading reports whether a box's marks add nothing to its
+// line: with line-height normal the line is as tall as the font's own
+// ascent, descent and gap, and browsers draw horizontal marks into the space
+// above or below it, beyond the line box, where they never push the text
+// (observed in browsers; CSS Text Decoration 3 section 3.3 lets the user
+// agent leave the line alone when the marks fit the font's leading).
+func emphasisFitsNormalLeading(st *Style) bool {
+	return st.LineHeightNormal && !st.WritingMode.Vertical()
+}
+
 // emphasisRoom grows an inline box's leaded ascent a (or descent d, for marks
 // under the text) to hold its marks. They sit outside the inline box with its
 // half-leading, where a ruby annotation would, so the room they need is added

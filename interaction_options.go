@@ -57,6 +57,12 @@ func (p *Page) DevicePixelRatio() float64 { return p.opts.DevicePixelRatio }
 // resolution). A size or ratio that is not positive or is NaN keeps its value;
 // one outside the documented range is brought to the nearest value in it
 // (see [CheckViewport]).
+//
+// The page keeps what it holds: listeners, focus, hover, form state
+// (values, checkedness, selection, caret, an input method's composition),
+// scroll positions and an open drop-down. A ratio change lays every box out
+// again at the new ratio, so the result equals a page made at the final size
+// and ratio.
 func (p *Page) Resize(w, h, dpr float64) {
 	if w <= 0 || math.IsNaN(w) {
 		w = p.opts.Width
@@ -71,6 +77,7 @@ func (p *Page) Resize(w, h, dpr float64) {
 	if w == p.opts.Width && h == p.opts.Height && dpr == p.opts.DevicePixelRatio {
 		return
 	}
+	ratioChanged := dpr != p.opts.DevicePixelRatio
 	p.opts.Width, p.opts.Height, p.opts.DevicePixelRatio = w, h, dpr
 	if p.fonts != nil {
 		p.fonts.dpr = dpr
@@ -79,8 +86,35 @@ func (p *Page) Resize(w, h, dpr float64) {
 		p.rootBox.markDirty()
 	}
 	p.tree.dirty = true
-	p.restyleInteraction()
+	if ratioChanged {
+		// Computed lengths depend on the ratio (borders floor to whole device
+		// pixels, font sizes round to it), so every element's style is
+		// derived again even where the cascade's answer is the same.
+		p.restyleAll()
+		// Text is measured in device pixels, so cached layouts keep the old
+		// ratio's line heights; every box lays out again. Form, scroll and
+		// focus state live outside the boxes and carry over.
+		p.dirtyAllBoxes()
+	} else {
+		p.restyleInteraction()
+	}
 	p.queueScroll(p.tree.root)
+}
+
+// dirtyAllBoxes marks every box for layout again, children included. A box
+// whose own style did not change keeps its cached layout otherwise, and text
+// laid out under another device pixel ratio has other line heights.
+func (p *Page) dirtyAllBoxes() {
+	for _, b := range p.boxOf {
+		if b == nil {
+			continue
+		}
+		b.ver++
+		b.kver++
+		b.dirty, b.sub = true, true
+		b.intr.valid, b.iintr.valid = false, false
+		b.dropCaches()
+	}
 }
 
 // queueScroll notes that an element's scroll offsets may have changed; the
