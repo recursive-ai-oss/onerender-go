@@ -621,6 +621,9 @@ type FocusOptions struct {
 	// modalDialog lets a press on a modal dialog's backdrop focus the dialog,
 	// which no other focusing step does.
 	modalDialog bool
+	// focusoutLate sends focusout after focus instead of before it, the order
+	// observed in browsers when a closing dialog gives focus back.
+	focusoutLate bool
 }
 
 // Focus moves focus to an element (HTML Standard section 6.6.4, the focusing
@@ -651,7 +654,7 @@ func (p *Page) Focus(id NodeID, opt FocusOptions) bool {
 	in.hasNav = false
 	old := in.focus
 	if old != NoNode {
-		p.blurNode(old, id)
+		p.blurNode(old, id, opt.focusoutLate)
 	}
 	p.mediaFocusChanged(old, id)
 	in.focus = id
@@ -672,6 +675,9 @@ func (p *Page) Focus(id NodeID, opt FocusOptions) bool {
 		}
 	}
 	p.dispatchTrusted(id, "focus", false, false, func(e *Event) { e.RelatedTarget = old })
+	if opt.focusoutLate && old != NoNode {
+		p.dispatchTrusted(old, "focusout", true, false, func(e *Event) { e.RelatedTarget = id })
+	}
 	p.dispatchTrusted(id, "focusin", true, false, func(e *Event) { e.RelatedTarget = old })
 	if c := p.control(id); c != nil && c.isTextEditable() {
 		if opt.SelectAll && c.selA != c.selF {
@@ -698,7 +704,9 @@ func (p *Page) Focus(id NodeID, opt FocusOptions) bool {
 	return in.focus == id
 }
 
-func (p *Page) blurNode(old, next NodeID) {
+// blurNode takes focus off old; with skipFocusout the caller sends focusout
+// itself, later.
+func (p *Page) blurNode(old, next NodeID, skipFocusout bool) {
 	in := p.in()
 	if c := p.control(old); c != nil {
 		if c.comp != nil {
@@ -725,7 +733,9 @@ func (p *Page) blurNode(old, next NodeID) {
 	}
 	in.focus = NoNode
 	p.dispatchTrusted(old, "blur", false, false, func(e *Event) { e.RelatedTarget = next })
-	p.dispatchTrusted(old, "focusout", true, false, func(e *Event) { e.RelatedTarget = next })
+	if !skipFocusout {
+		p.dispatchTrusted(old, "focusout", true, false, func(e *Event) { e.RelatedTarget = next })
+	}
 }
 
 // Blur removes focus from the focused element.
@@ -737,7 +747,7 @@ func (p *Page) Blur() {
 		return
 	}
 	old := in.focus
-	p.blurNode(old, NoNode)
+	p.blurNode(old, NoNode, false)
 	p.mediaFocusChanged(old, NoNode)
 	p.restyleInteraction()
 }

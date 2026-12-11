@@ -10,9 +10,9 @@ import "fmt"
 // gets a ::backdrop and enters the top layer, the rest of the page becomes
 // inert (see [Page.Inert]), and focus moves into the dialog: to its first
 // descendant with the autofocus attribute, else its first focusable
-// descendant. An element that had focus and is now inert loses it. A dialog
-// is shown by its open attribute, which the host sets in the same change,
-// because the page edits no document of its own.
+// descendant, else the dialog itself. An element that had focus and is now
+// inert loses it. A dialog is shown by its open attribute, which the host sets
+// in the same change, because the page edits no document of its own.
 func (p *Page) ShowModal(id NodeID) error {
 	if _, err := p.elementWithAttr(id, "", ""); err != nil {
 		return err
@@ -64,8 +64,14 @@ func (p *Page) focusDelegate(id NodeID) {
 		p.Focus(id, FocusOptions{})
 		return
 	}
-	if first != NoNode && t.nodes[id].tag == "dialog" {
-		p.Focus(first, FocusOptions{})
+	if t.nodes[id].tag == "dialog" {
+		if first != NoNode {
+			p.Focus(first, FocusOptions{})
+		} else if p.topModal() == id {
+			// With nothing to focus the modal dialog takes the focus itself
+			// (the dialog focusing steps use the dialog as the control).
+			p.Focus(id, FocusOptions{modalDialog: true})
+		}
 	}
 }
 
@@ -94,6 +100,14 @@ func (p *Page) CloseModal(id NodeID) {
 // setReturnValue the dialog's return value becomes returnValue. A dialog that
 // is not open is left alone.
 func (p *Page) CloseDialog(id NodeID, returnValue string, setReturnValue bool) {
+	p.closeDialog(id, returnValue, setReturnValue, false)
+}
+
+// closeDialog is CloseDialog. With lateFocusout the focus return sends
+// focusout and focusin after blur and focus: browsers do so when a submission
+// of a method=dialog form closes the dialog, where close() and Escape send
+// blur, focusout, focus, focusin (observed in Chrome).
+func (p *Page) closeDialog(id NodeID, returnValue string, setReturnValue, lateFocusout bool) {
 	if !p.tree.valid(id) || p.tree.Tag(id) != "dialog" {
 		return
 	}
@@ -121,7 +135,7 @@ func (p *Page) CloseDialog(id NodeID, returnValue string, setReturnValue bool) {
 	// events their related targets.
 	inside := p.in().focus != NoNode && isAncestorOrSelf(p.tree, id, p.in().focus)
 	if restore != NoNode && p.tree.valid(restore) && (inside || modal) && p.Focusable(restore) {
-		p.Focus(restore, FocusOptions{})
+		p.Focus(restore, FocusOptions{focusoutLate: lateFocusout})
 	} else if inside {
 		p.Blur()
 	}

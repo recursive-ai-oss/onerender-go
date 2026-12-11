@@ -41,14 +41,11 @@ type resizeDrag struct {
 
 // resizeAxes says which axes of an element a drag may change; both are false
 // when the element has no handle: its resize is none, it is not a scroll
-// container (its overflow is visible or clip in both axes), it has no box, or
-// the host has no fine pointer (any-pointer is coarse or none), where browsers
-// on phones draw no handle and start no drag. The computed resize stays as
-// written.
+// container (its overflow is visible or clip in both axes), or it is not an
+// element box. A host with no fine pointer (any-pointer is
+// coarse or none, as on a phone) keeps the handle, as Chrome for Android does,
+// and a finger drags it.
 func (p *Page) resizeAxes(id NodeID) (horiz, vert bool) {
-	if k := p.opts.mediaOf().AnyPointer; k == PointerCoarse || k == PointerNone {
-		return
-	}
 	t := p.tree
 	if !t.valid(id) || t.nodes[id].kind != NodeElement || t.nodes[id].pseudo != PseudoNone {
 		return
