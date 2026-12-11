@@ -5,6 +5,10 @@ All notable changes to this module are documented here. The format follows [Keep
 ## Unreleased
 
 ### Changed
+- `Page.CursorAt` reports `auto` where nothing sets a cursor (the host picks an arrow or a text cursor), instead of turning it into `default`; an explicit `default` stays `default`.
+- The containing block of a positioned inline box takes its corners by the direction of the block that holds the lines, so a left-to-right span in a right-to-left block starts at the right end of its first line.
+- The fields of a date or time input run left to right from the left edge of the editing area in a right-to-left control.
+- A colour input whose native face is off (`appearance: none`, or its own background or border) still draws its swatch inside the content box, with its border in the text colour; the native face scales its border and swatch with `zoom`.
 - Editing hosts follow Chrome in more places: a composition's commit repeats the last update's `beforeinput` and `input` and ends with `compositionend` (a cancel reports no data); `compositionstart` carries the replaced text; arrow keys move the caret inside an open composition; PageUp and PageDown move the caret (to the ends of content that fits a page); Home after End at a wrap point goes to the line End was on; Up and Down pass over a non-editable block; the caret of a left-to-right line with a right-to-left run stands where the glyphs are; the caret scrolls into view without jumping to the top of a tall host; a host made read-only drops focus without events; a delete that empties a bold, italic or underline element keeps that format for the next text; Enter and paste inside an inline element send the replaced-element hover events; text left unjoined by a format change or a paste stays as separate text nodes, as in browsers; taking a format off sends none; the `select` event of a Tab focus is a task after the key; selected text is drawn only in the highlight colour, and a highlight continues past a wrapped line end within one text node.
 
 ### Added

@@ -21,8 +21,15 @@ func (c *faceCtx) colorFace(ctl *ctl, bb Rect) {
 		}
 	}
 	c.rrect(bb, 0, face)
-	c.ring(bb, 0, 1, edge)
-	sw := Rect{bb.X + 4, bb.Y + 5, bb.W - 8, bb.H - 10}
+	// the face is zoomed with the control
+	z := float64(c.st.effZoom())
+	c.ring(bb, 0, z, edge)
+	c.swatch(ctl, Rect{bb.X + 4*z, bb.Y + 5*z, bb.W - 8*z, bb.H - 10*z})
+}
+
+// swatch paints the colour of a colour input in its swatch box, with the thin
+// grey outline browsers give it.
+func (c *faceCtx) swatch(ctl *ctl, sw Rect) {
 	if !(sw.W > 0 && sw.H > 0) {
 		return
 	}
@@ -34,7 +41,7 @@ func (c *faceCtx) colorFace(ctl *ctl, bb Rect) {
 		col.A *= 0.4
 	}
 	c.rrect(sw, 0, col)
-	c.ring(sw, 0, 1, rgb8(119, 119, 119))
+	c.ring(sw, 0, float64(c.st.effZoom()), rgb8(119, 119, 119))
 }
 
 // dateIndicator paints the picker button at the end of a date or time input: a
