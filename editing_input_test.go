@@ -252,4 +252,34 @@ func TestHostTypingAfterEmptyingBold(t *testing.T) {
 	}
 }
 
+// hostChildCount counts the child nodes of an element in the document.
+func hostChildCount(t testing.TB, p *Page, id string) int {
+	n := 0
+	for c := p.DOMNode(byID(t, p, id)).FirstChild(); c.Valid(); c = c.NextSibling() {
+		n++
+	}
+	return n
+}
+
+// Taking bold off and pasting into a bold run leave the text nodes they make
+// unjoined, as browsers do; the page still renders as a fresh load would.
+func TestHostFormatAndPasteLeaveTextNodesUnjoined(t *testing.T) {
+	p := hostCasePage(t, `<div class=e contenteditable id=h>x<b id=b>abc</b>y</div>`, 400, 300)
+	hostClickAt(p, 10, 20)
+	p.SetClipboard(&memClipboard{s: "NEW"})
+	keys(p, "ArrowRight", "ArrowRight", "ArrowRight", "ArrowRight", "C-v")
+	if n := hostChildCount(t, p, "b"); n != 2 {
+		t.Fatalf("paste at the end of a bold run made %d text nodes in the b element (%q), want 2", n, hostHTML(t, p, "h"))
+	}
+	p = hostCasePage(t, `<div class=e contenteditable id=h>x<b id=b>abc</b>y</div>`, 400, 300)
+	hostClickAt(p, 10, 20)
+	keys(p, "ArrowRight", "S-ArrowRight", "S-ArrowRight", "S-ArrowRight", "C-b")
+	if got := hostHTML(t, p, "h"); got != "xabcy" {
+		t.Fatalf("got %q after taking bold off", got)
+	}
+	if n := hostChildCount(t, p, "h"); n != 3 {
+		t.Fatalf("taking bold off left %d child nodes, want 3 unjoined text nodes", n)
+	}
+}
+
 var _ = fmt.Sprint
