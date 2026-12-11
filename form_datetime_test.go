@@ -648,3 +648,23 @@ func TestDateTimeFaceWidths(t *testing.T) {
 		}
 	}
 }
+
+// The widths Chrome gives time and datetime-local inputs in their default
+// (monospaced) font from 10 to 32px: the room the fields need grows with the
+// font size.
+func TestDateTimeFaceWidthsByFontSize(t *testing.T) {
+	sizes := []string{"10px", "12px", "13.3333px", "14px", "15px", "16px", "18px", "20px", "24px", "32px"}
+	want := map[string][]float64{
+		"time":           {81.5, 92.5938, 98.9844, 103.6875, 108.75, 114.7969, 125.8906, 137, 159.1875, 203.5938},
+		"datetime-local": {161, 188, 206.3281, 216, 230, 244, 272, 300, 355, 466},
+	}
+	for _, ty := range []string{"time", "datetime-local"} {
+		for i, fs := range sizes {
+			p := newTestPage(t, `<body style="margin:0"><input id=d type=`+ty+` style="display:block;margin:0;font-size:`+fs+`"></body>`, 600, 400)
+			r, _ := p.BoundingClientRect(byID(t, p, "d"))
+			if tol := max(1, 0.005*want[ty][i]); math.Abs(r.W-want[ty][i]) > tol {
+				t.Errorf("%s at %s: width %v, Chrome %v", ty, fs, r.W, want[ty][i])
+			}
+		}
+	}
+}

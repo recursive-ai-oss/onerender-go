@@ -641,7 +641,11 @@ func (p *Page) syncDateFace(id NodeID, c *ctl) {
 		fs.Padding[EdgeLeft], fs.Padding[EdgeRight] = PxLength(1), PxLength(1)
 		if g.field == fAMPM && (s.kind == dtTime || s.kind == dtLocal) {
 			// the space before AM/PM is drawn 0.2em wide (observed in browsers)
-			fs.Margin[EdgeLeft] = PxLength(0.2*st.FontSize - p.measureString(st, " "))
+			em := 0.2
+			if p.dtMonoFace(st) {
+				em = 0.3 // a monospaced font gives the space 0.3 em
+			}
+			fs.Margin[EdgeLeft] = PxLength(em*st.FontSize - p.measureString(st, " "))
 		}
 		if s.v[g.field] < 0 {
 			fs.Color = Color{0x75 / 255.0, 0x75 / 255.0, 0x75 / 255.0, 1}
@@ -689,43 +693,52 @@ func (p *Page) refreshDateControl(id NodeID, c *ctl, line float64, st *Style) {
 		}
 	}
 	zm := st.effZoom()
-	w := 0.0
-	for _, g := range dtLayout(s.kind, s.sec, s.ms) {
-		if !g.isFld {
-			w += p.measureString(st, g.lit)
-			continue
-		}
-		w += float64(dtFieldPad * zm)
-		switch g.field {
-		case fMonth:
-			if s.kind == dtMonth {
-				best := 0.0
-				for _, n := range monthNames {
-					best = max(best, p.measureString(st, n))
-				}
-				w += best
-			} else {
-				w += max(p.measureString(st, "mm"), p.measureString(st, "00"))
+	measure := func(segs []dtSeg) float64 {
+		w := 0.0
+		for _, g := range segs {
+			if !g.isFld {
+				w += p.measureString(st, g.lit)
+				continue
 			}
-		case fYear:
-			w += p.measureString(st, strings.Repeat("0", yearDigits))
-		case fMilli:
-			w += p.measureString(st, "000")
-		case fAMPM:
-			w += max(p.measureString(st, "AM"), p.measureString(st, "PM"))
-		default:
-			w += p.measureString(st, "00")
+			w += float64(dtFieldPad * zm)
+			switch g.field {
+			case fMonth:
+				if s.kind == dtMonth {
+					best := 0.0
+					for _, n := range monthNames {
+						best = max(best, p.measureString(st, n))
+					}
+					w += best
+				} else {
+					w += max(p.measureString(st, "mm"), p.measureString(st, "00"))
+				}
+			case fYear:
+				w += p.measureString(st, strings.Repeat("0", yearDigits))
+			case fMilli:
+				w += p.measureString(st, "000")
+			case fAMPM:
+				w += max(p.measureString(st, "AM"), p.measureString(st, "PM"))
+			default:
+				w += p.measureString(st, "00")
+			}
 		}
+		return w
 	}
-	switch s.kind {
-	case dtTime:
-		w = math.Floor(w)
-	case dtLocal:
-		// browsers measure the separators of the combined face a little
-		// narrower than the sum of the two parts
-		w = math.Floor(w - 0.3)
-	default:
-		w = math.Ceil(w - 0.05)
+	w := measure(dtLayout(s.kind, s.sec, s.ms))
+	if p.dtMonoFace(st) && (s.kind == dtTime || s.kind == dtLocal) {
+		w = dtMonoFaceWidth(s.kind, st.FontSize, float64(zm), w,
+			measure(dtTimeSegs(false, false)), measure(dtTimeSegs(s.sec, s.ms)), measure(dtDateSegs()))
+	} else {
+		switch s.kind {
+		case dtTime:
+			w = math.Floor(w)
+		case dtLocal:
+			// browsers measure the separators of the combined face a little
+			// narrower than the sum of the two parts
+			w = math.Floor(w - 0.3)
+		default:
+			w = math.Ceil(w - 0.05)
+		}
 	}
 	s.editH = line + float64(2*zm) // the editing area is two pixels taller than a line
 	// The sizes of the face are those of an unzoomed control, zoomed with it.
@@ -734,6 +747,30 @@ func (p *Page) refreshDateControl(id NodeID, c *ctl, line float64, st *Style) {
 	c.autoW = w + s.gap + s.ind
 	c.autoH = max(s.editH, s.ind)
 	c.center = true
+}
+
+// dtMonoFace reports whether the control's text is set in a monospaced font,
+// as the date and time inputs are unless the page names a family. Observed in
+// browsers: such a face gives the space before AM/PM 0.3 em and a time face
+// is wider than the sum of its parts by a pixel.
+func (p *Page) dtMonoFace(st *Style) bool {
+	return p.measureString(st, "i") == p.measureString(st, "W")
+}
+
+// dtMonoFaceWidth is the width of the editing area of a time or
+// datetime-local face in a monospaced font. Observed in browsers from 10 to
+// 32px: a time face is 4.5 font sizes and seven pixels wide, floored, plus what
+// seconds and milliseconds add; a datetime-local face is its date part, its
+// time part and a separator of 1.2 font sizes, floored. raw is the measured
+// width of the face, base and withSec those of the time part without and with
+// its seconds, date that of the date part.
+func dtMonoFaceWidth(k dtKind, fs, zm, raw, base, withSec, date float64) float64 {
+	time := 4.5*fs + float64(7*zm) + (withSec - base)
+	if k == dtTime {
+		return math.Floor(time + 1e-6)
+	}
+	sep := raw - date - withSec
+	return math.Floor(date + time + sep - 0.01)
 }
 
 // dtFieldPad is the room a field adds to its text, one pixel on each side.

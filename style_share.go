@@ -193,6 +193,11 @@ func (p *Page) finalKey(n onehtml.Node, cid uint32, parent NodeID) bool {
 	if !finalSharable(name) {
 		return false
 	}
+	if (name == "a" || name == "area") && p.forcedColors() {
+		// Forced colors keep a system colour the author wrote for a link and
+		// replace any other, which the computed colours do not tell apart.
+		return false
+	}
 	pn := n.Parent()
 	if !pn.Valid() || pn.Kind() != onehtml.ElementNode {
 		return false

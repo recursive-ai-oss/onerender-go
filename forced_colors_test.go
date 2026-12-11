@@ -133,3 +133,29 @@ func TestGetAppRegion(t *testing.T) {
 		t.Errorf("computed app-region %q", got)
 	}
 }
+
+// Forced colors keep a system colour the author wrote on a link and replace
+// every other colour, even one equal to a palette colour (CSS Color Adjust 1
+// section 3.1).
+func TestForcedLinksKeepAuthorSystemColours(t *testing.T) {
+	for _, dark := range []bool{false, true} {
+		for _, c := range []struct{ rule, want string }{
+			{"a{color:ButtonText}", "buttontext"},
+			{"a{color:GrayText !important}", "graytext"},
+			{"a{color:inherit}", "linktext"},
+			{"a{color:#000000}", "linktext"},
+			{"a{color:#00009f}", "linktext"},
+			{"a{color:color-mix(in srgb,CanvasText,CanvasText)}", "linktext"},
+			{"", "linktext"},
+		} {
+			p := newTestPage(t, "<style>"+c.rule+"</style>"+`<body style="margin:0;color:#c00"><a href="/x">link</a>`, 300, 100)
+			p.SetMedia(MediaFeatures{ForcedColors: true, DarkScheme: dark})
+			p.Layout()
+			cols := glyphColours(t, p)
+			want := p.systemColor(c.want, dark)
+			if len(cols) == 0 || cols[0] != want {
+				t.Errorf("dark=%v %q: glyph colours %v, want %s %v", dark, c.rule, cols, c.want, want)
+			}
+		}
+	}
+}

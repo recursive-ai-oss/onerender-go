@@ -68,6 +68,12 @@ func (p *Page) forcedLinkColour(n onehtml.Node, cs *onehtml.ComputedStyle, paren
 	old := st.Color
 	switch nm := n.Name(); {
 	case (nm == "a" || nm == "area") && n.Has("href"):
+		// A system colour the author wrote for the link stays; every other
+		// way of giving it a colour is replaced (CSS Color Adjust 1 section
+		// 3.1, observed in browsers).
+		if authorSystemColour(cs.Specified("color")) {
+			return
+		}
 		name := "linktext"
 		if p.insideVisited(n.Index()) {
 			name = "visitedtext"
@@ -100,6 +106,9 @@ func (p *Page) forcedLinkColour(n onehtml.Node, cs *onehtml.ComputedStyle, paren
 	if st.Paint.Outline.Color == old {
 		st.Paint.Outline.Color = st.Color
 	}
+	if st.Emph.HasColor && st.Emph.Color == old {
+		st.Emph.Color = st.Color
+	}
 	if st.ColumnRuleColor == old {
 		st.ColumnRuleColor = st.Color
 	}
@@ -113,4 +122,12 @@ func (p *Page) inLinkSubtree(n onehtml.Node) bool {
 		}
 	}
 	return false
+}
+
+// authorSystemColour reports whether the author wrote a system colour as the
+// colour of an element, which forced colors keep. The cascade reports a
+// colour it forced as CanvasText, so that keyword written by the author
+// cannot be told from a forced colour here; it is treated as forced.
+func authorSystemColour(sp onehtml.Specified) bool {
+	return sp.Kind == onehtml.SpecifiedSystemColor && sp.Origin == onehtml.OriginAuthor && sp.SystemColor != "canvastext"
 }
