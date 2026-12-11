@@ -736,6 +736,12 @@ func (p *Page) refreshDateControl(id NodeID, c *ctl, line float64, st *Style) {
 			// browsers measure the separators of the combined face a little
 			// narrower than the sum of the two parts
 			w = math.Floor(w - 0.3)
+			if p.measureString(st, "0") < 0.53*st.FontSize {
+				// Observed in browsers for a face with narrow digits (Carlito at
+				// 12 to 20px; Liberation Sans digits are 0.556 em): two pixels
+				// wider than that sum.
+				w += 2
+			}
 		default:
 			w = math.Ceil(w - 0.05)
 		}

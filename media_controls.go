@@ -843,6 +843,10 @@ func (p *Page) mediaToggleMenu(m *MediaElement) {
 		return
 	}
 	m.ui.row, m.ui.scroll, m.ui.scrollY = -1, 0, 0
+	if m.audio {
+		// Chrome's audio menu opens with its first entry highlighted.
+		m.ui.row = 0
+	}
 	m.touchUI()
 }
 

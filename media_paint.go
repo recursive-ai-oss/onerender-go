@@ -483,7 +483,14 @@ func (q *painter) paintMediaMenu() {
 		q.l.SetNode(m.id)
 		c := &mediaPaint{q: q, node: m.id, idx: 1 << 13}
 		panel := view.panel
-		c.q.l.FillRoundedRect(q.uid(m.id, partMediaMenu, 0), panel, uniformRadii(4), SolidPaint(bg))
+		if m.audio && !dark {
+			// Chrome's audio menu panel floats on a two-layer elevation shadow
+			// and highlights its current row in a neutral grey.
+			hov = rgb8(224, 224, 224)
+			c.q.l.DrawShadow(q.uid(m.id, partMediaMenu, 2), panel, uniformRadii(2), ShadowData{Color: rgba8(0, 0, 0, 0.3), Offset: [2]float64{0, 1}, Blur: 3})
+			c.q.l.DrawShadow(q.uid(m.id, partMediaMenu, 3), panel, uniformRadii(2), ShadowData{Color: rgba8(0, 0, 0, 0.15), Offset: [2]float64{0, 4}, Blur: 8, Spread: 3})
+		}
+		c.q.l.FillRoundedRect(q.uid(m.id, partMediaMenu, 0), panel, uniformRadii(2), SolidPaint(bg))
 		rows := m.menuRows()
 		// Rows cut by the panel's edge need a clip.
 		clipped := view.total > panel.H && m.audio
@@ -497,6 +504,10 @@ func (q *painter) paintMediaMenu() {
 			rr := Rect{panel.X, y, panel.W, view.rowH}
 			if i == m.ui.row {
 				c.rrect(rr, 0, hov)
+			}
+			if m.audio {
+				q.paintAudioMenuRow(c, m, r, rr, fg, st)
+				continue
 			}
 			q.mediaText(c, r.label, rr.X+48, rr.Y+rr.H/2, fg, st)
 			if r.checked {
@@ -519,5 +530,55 @@ func (q *painter) paintMediaMenu() {
 		if clipped {
 			q.l.PopClip()
 		}
+	}
+}
+
+// paintAudioMenuRow draws one row of an audio element's menu as Chrome does:
+// the entries list has an icon and a label; the speed list has a back arrow
+// and "Options" as its header, the labels 58 px in and a blue check mark at
+// the right edge for the current rate.
+func (q *painter) paintAudioMenuRow(c *mediaPaint, m *MediaElement, r mediaMenuRow, rr Rect, fg Color, st *Style) {
+	cy := rr.Y + rr.H/2
+	if m.ui.menu == 2 {
+		label := r.label
+		if r.header {
+			label = "Options"
+			var b PathBuilder
+			lineQuad(&b, rr.X+22, cy, rr.X+36, cy, 1.6)
+			lineQuad(&b, rr.X+22, cy, rr.X+28, cy-6, 1.6)
+			lineQuad(&b, rr.X+22, cy, rr.X+28, cy+6, 1.6)
+			c.path(&b, fg)
+		}
+		q.mediaText(c, label, rr.X+58, cy, fg, st)
+		if r.checked {
+			var b PathBuilder
+			cx := rr.X + 160
+			lineQuad(&b, cx-6, cy, cx-2, cy+4, 1.6)
+			lineQuad(&b, cx-2, cy+4, cx+6, cy-5, 1.6)
+			c.path(&b, rgb8(66, 133, 244))
+		}
+		return
+	}
+	if r.action == 1 {
+		// the speed icon: a ring with a play triangle
+		var b PathBuilder
+		cx := rr.X + 22
+		for i := 0; i < 16; i++ {
+			a0, a1 := float64(i)*math.Pi/8, float64(i+1)*math.Pi/8
+			lineQuad(&b, cx+8*math.Cos(a0), cy+8*math.Sin(a0), cx+8*math.Cos(a1), cy+8*math.Sin(a1), 1.6)
+		}
+		b.MoveTo(cx-2, cy-4)
+		b.LineTo(cx+4, cy)
+		b.LineTo(cx-2, cy+4)
+		b.Close()
+		c.path(&b, fg)
+	}
+	q.mediaText(c, r.label, rr.X+45, cy, fg, st)
+	if r.checked {
+		var b PathBuilder
+		cx := rr.X + 22
+		lineQuad(&b, cx-5, cy, cx-2, cy+4, 1.6)
+		lineQuad(&b, cx-2, cy+4, cx+6, cy-5, 1.6)
+		c.path(&b, fg)
 	}
 }
