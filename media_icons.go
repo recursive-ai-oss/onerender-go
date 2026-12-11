@@ -1,9 +1,14 @@
 package onerender
 
 // The glyphs of the built-in media controls are drawn from outlines on a
-// 24-unit grid (the outlines of the Material icon set, published under the
-// Apache License 2.0), shown at 20 units, which is how browsers size them.
-// Each outline is kept as path data and parsed once.
+// 24-unit grid, shown at 20 units, which is how browsers size them. Each
+// outline is kept as path data and parsed once.
+//
+// Third-party data: the outline path data below comes from Material Icons,
+// Copyright Google LLC, licensed under the Apache License, Version 2.0
+// (LICENSE-APACHE; https://github.com/google/material-design-icons). See
+// NOTICE. The play triangle and the overflow dots are our own, fitted to
+// browser output.
 
 // mediaIconScale is the size of one grid unit of a control glyph in CSS px.
 const mediaIconScale = 20.0 / 24.0

@@ -1,0 +1,15 @@
+onerender
+Copyright (c) Recursive AI, LLC. Licensed MIT OR Apache-2.0.
+
+This module includes third-party data:
+
+- Material Icons, Copyright Google LLC, licensed under the Apache License,
+  Version 2.0 (see LICENSE-APACHE). Source: https://github.com/google/material-design-icons
+  The outline path data of the media control glyphs (volume, mute, pause,
+  fullscreen and playback speed icons) in media_icons.go is taken
+  from this set; the play triangle and the overflow dots are our own,
+  fitted to how browsers draw them.
+
+- Fonts in defaultfonts/ and the font modules under fonts/ are licensed under
+  the SIL Open Font License 1.1; see defaultfonts/NOTICE.md and
+  fonts/noto/NOTICE.md.
