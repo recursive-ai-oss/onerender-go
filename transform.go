@@ -14,6 +14,7 @@ func parseTransform(s string, w, h float64) (affine, bool) {
 	if s == "" || s == "none" {
 		return m, true
 	}
+	var argBuf [6]string
 	i := 0
 	for i < len(s) {
 		for i < len(s) && (s[i] == ' ' || s[i] == ',') {
@@ -45,7 +46,7 @@ func parseTransform(s string, w, h float64) (affine, bool) {
 		if k >= len(s) {
 			return m, false
 		}
-		args := splitArgs(s[j+1 : k])
+		args := splitArgsInto(argBuf[:0], s[j+1:k])
 		i = k + 1
 		f, ok := transformFunc(name, args, w, h)
 		if !ok {
@@ -56,8 +57,9 @@ func parseTransform(s string, w, h float64) (affine, bool) {
 	return m, true
 }
 
-func splitArgs(s string) []string {
-	var out []string
+// splitArgsInto appends the top-level comma separated arguments of s to out,
+// so a caller with a small array of its own splits without allocating.
+func splitArgsInto(out []string, s string) []string {
 	depth, start := 0, 0
 	for i := 0; i < len(s); i++ {
 		switch s[i] {

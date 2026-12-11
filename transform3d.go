@@ -92,6 +92,7 @@ func parseTransform4(s string, w, h float64) (mat4, bool) {
 	if s == "" || s == "none" {
 		return m, true
 	}
+	var argBuf [6]string
 	i := 0
 	for i < len(s) {
 		for i < len(s) && (s[i] == ' ' || s[i] == ',') {
@@ -122,7 +123,7 @@ func parseTransform4(s string, w, h float64) (mat4, bool) {
 		if k >= len(s) {
 			return m, false
 		}
-		f, ok := transformFunc4(name, splitArgs(s[j+1:k]), w, h)
+		f, ok := transformFunc4(name, splitArgsInto(argBuf[:0], s[j+1:k]), w, h)
 		if !ok {
 			return m, false
 		}

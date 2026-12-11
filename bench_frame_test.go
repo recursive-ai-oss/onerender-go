@@ -116,3 +116,47 @@ func BenchmarkTable10kRowsCellEdit(b *testing.B) {
 		p.Layout()
 	}
 }
+
+// benchTextOwner changes the style of a block that holds text directly, so its
+// text boxes follow the new style and its lines break again.
+func benchTextOwner(b *testing.B, edit func(*Style)) {
+	u := newUITree(b)
+	tr := u.p.Tree()
+	owner := tr.Parent(u.txt)
+	normal := *tr.Style(owner)
+	changed := normal
+	edit(&changed)
+	styles := [2]*Style{&normal, &changed}
+	l := NewDisplayList()
+	paintFrame(b, u.p, l)
+	i := 0
+	for range warmEdits {
+		i ^= 1
+		tr.SetStyle(owner, styles[i])
+		paintFrame(b, u.p, l)
+	}
+	b.ReportAllocs()
+	for b.Loop() {
+		i ^= 1
+		tr.SetStyle(owner, styles[i])
+		paintFrame(b, u.p, l)
+	}
+}
+
+// BenchmarkFrameTextOwnerStyle changes the padding and alignment of a block
+// that holds text.
+func BenchmarkFrameTextOwnerStyle(b *testing.B) {
+	benchTextOwner(b, func(s *Style) {
+		s.Padding[3] = PxLength(12)
+		s.TextAlign = TextAlignRight
+	})
+}
+
+// BenchmarkFrameTextOwnerSpacing changes the padding and letter spacing of a
+// block that holds text, which reshapes it with other font features.
+func BenchmarkFrameTextOwnerSpacing(b *testing.B) {
+	benchTextOwner(b, func(s *Style) {
+		s.Padding[3] = PxLength(12)
+		s.LetterSpacing = 1
+	})
+}

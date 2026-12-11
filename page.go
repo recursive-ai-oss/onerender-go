@@ -259,6 +259,7 @@ type Page struct {
 	vtBypass    bool            // paint the page itself, not the transition
 	layouts     int             // how many times Layout did work
 	paintGen    int             // how many restyles asked for a paint without a layout
+	ovfReset    []*Fragment     // scratch for transformMoved
 	docW        float64
 	docH        float64
 }

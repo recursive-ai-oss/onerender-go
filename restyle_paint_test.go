@@ -118,6 +118,9 @@ var recolourProps = [][2]string{
 	{"color", "red"}, {"color", "#0a0"}, {"background-color", "#cde"}, {"background-color", "transparent"},
 	{"outline", "2px solid green"}, {"outline-color", "purple"}, {"text-decoration", "underline"},
 	{"text-decoration-color", "orange"}, {"-webkit-text-fill-color", "navy"}, {"opacity", "0.5"}, {"opacity", "1"}, {"color", "rgba(0,0,0,0.4)"},
+	{"transform", "translate(7px, 3px)"}, {"transform", "translate(-40px, 90px)"}, {"transform", "rotate(20deg)"},
+	{"transform", "scale(1.8)"}, {"transform", "translate(600px, 0)"}, {"transform", "none"},
+	{"outline-width", "6px"}, {"outline-offset", "3px"}, {"outline", "1px dotted blue"},
 }
 
 // Random structures with recolouring edits mixed in: after every flush the
@@ -148,7 +151,7 @@ func TestRecolouringIncrementalEqualsFull(t *testing.T) {
 			if _, err := b.Flush(); err != nil {
 				t.Fatal(err)
 			}
-			got, gotList := dumpGeometry(b.Page()), dumpList(b.Page())
+			got, gotList, gotScroll := dumpGeometry(b.Page()), dumpList(b.Page()), dumpScrolls(b.Page())
 			fast += b.Page().paintGen - before
 			fresh := copyBuilder(t, b, opts)
 			if _, err := fresh.Flush(); err != nil {
@@ -159,6 +162,9 @@ func TestRecolouringIncrementalEqualsFull(t *testing.T) {
 			}
 			if want := dumpList(fresh.Page()); gotList != want {
 				t.Fatalf("seed %d step %d: display list differs from a fresh build\n%s", seed, i, firstDiff(gotList, want))
+			}
+			if want := dumpScrolls(fresh.Page()); gotScroll != want {
+				t.Fatalf("seed %d step %d: scroll metrics differ from a fresh build\n%s", seed, i, firstDiff(gotScroll, want))
 			}
 		}
 	}
@@ -190,4 +196,26 @@ func TestRecolouringDoesNotAllocate(t *testing.T) {
 	if n := testing.AllocsPerRun(50, frame); n != 0 {
 		t.Errorf("%v allocations per frame", n)
 	}
+}
+
+// textOnlyPage is a page whose block #e holds one text node and nothing else.
+func textOnlyPage(t testing.TB, repeat int) (*Page, NodeID) {
+	t.Helper()
+	var sb strings.Builder
+	sb.WriteString(`<body style="margin:0;font:16px/20px 'Liberation Sans';width:300px"><div id=e>`)
+	for i := 0; i < repeat; i++ {
+		sb.WriteString("words that wrap over several lines ")
+	}
+	sb.WriteString(`</div><p id=q>second</p>`)
+	doc, err := onehtml.ParseBytes([]byte(sb.String()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := NewPage(Options{Width: 400, Height: 300, Fonts: loadTestFonts(t)})
+	if err := p.LoadDocument(doc); err != nil {
+		t.Fatal(err)
+	}
+	p.Layout()
+	dumpList(p)
+	return p, byID(t, p, "e")
 }

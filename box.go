@@ -613,6 +613,9 @@ func isBlankText(s string) bool {
 // inline boxes; section 9.2.1.1 also splits inline boxes around blocks).
 func (p *Page) buildChildren(a *Box) {
 	t := p.tree
+	if p.rebuildTextBoxes(a) {
+		return
+	}
 	a.marker = nil
 	if a == p.rootBox && a.Node != NoNode {
 		// A root whose content is an image is that image: its children make
@@ -1488,4 +1491,55 @@ func appendOutOfFlow(dst, kids []*Box, depth int) []*Box {
 		}
 	}
 	return dst
+}
+
+// rebuildTextBoxes makes the children of a block again when it holds nothing
+// but text and its boxes already are one text box per text node, which is
+// what a restyle of such a block (a new padding, alignment or font) finds.
+// The boxes are made over in place instead of replaced, so the restyle
+// allocates nothing; the result is what the general path would build, a run
+// of text boxes that are the block's children (CSS 2.2 section 9.2.2.1). It
+// returns false, having changed nothing, for any block that is more than
+// that: a marker, a flex or grid container, a table part, a details element,
+// run-in content, or text that was split or merged since the last build.
+func (p *Page) rebuildTextBoxes(a *Box) bool {
+	t := p.tree
+	if !a.built || a.Kind != BoxBlock || a.Anonymous || a.Node == NoNode || a == p.rootBox || a.marker != nil || a.Style == nil || p.runInSeen {
+		return false
+	}
+	switch a.Style.Display {
+	case DisplayBlock, DisplayFlowRoot, DisplayInlineBlock:
+		if a.Style.ContentHidden || a.Style.IsFlexContainer() || a.Style.IsGridContainer() {
+			return false
+		}
+	default:
+		return false
+	}
+	n := &t.nodes[a.Node]
+	if n.pseudo != PseudoNone || n.tag == "details" || n.tag == "select" || n.tag == "summary" {
+		return false
+	}
+	// Decide first: the boxes are touched only when every child fits.
+	k := 0
+	for c := n.first; c != NoNode; c = t.nodes[c].next {
+		cn := &t.nodes[c]
+		if cn.kind != NodeText || cn.text == "" || cn.synth || k >= len(a.Children) {
+			return false
+		}
+		b := a.Children[k]
+		if b.Kind != BoxText || b.Node != c || b.Text != cn.text || b.Anonymous || b.Parent != a || p.styleOwner(c) != a.Node {
+			return false
+		}
+		k++
+	}
+	if k != len(a.Children) || k == 0 || p.limits.MaxBoxes > 0 && k > p.limits.MaxBoxes {
+		return false
+	}
+	for _, b := range a.Children {
+		// The change counters keep counting: something may have noted them.
+		*b = Box{Kind: BoxText, Node: b.Node, Style: n.style, Text: b.Text, Parent: a, ver: b.ver + 1, kver: b.kver + 1}
+	}
+	a.built = true
+	a.markKids()
+	return true
 }
