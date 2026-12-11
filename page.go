@@ -45,6 +45,11 @@ type Options struct {
 	// [MediaFeatures]) and replaces DarkScheme and ReducedMotion. Nil leaves
 	// the features at those two flags and the defaults of a desktop screen.
 	Media *MediaFeatures
+	// NoResizeHandles draws no resize handle on a textarea or a box with the
+	// resize property and starts no drag from its corner, for a host whose
+	// platform shows none (iOS Safari). The zero value shows handles, as
+	// desktop browsers and Chrome for Android do.
+	NoResizeHandles bool
 	// NoUserAgentStyles lays the document out without the user-agent style
 	// sheet.
 	NoUserAgentStyles bool

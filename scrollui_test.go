@@ -118,8 +118,7 @@ func TestScrollControlsInteraction(t *testing.T) {
 			order = append(order, n)
 		}
 	}
-	// the group's one stop, then the enabled buttons (the container is not
-	// focusable itself here)
+	// every marker is a stop, then the enabled buttons
 	var stops, buttons int
 	for _, n := range order {
 		switch ps := p.tree.nodes[n].pseudo; {
@@ -129,8 +128,8 @@ func TestScrollControlsInteraction(t *testing.T) {
 			buttons++
 		}
 	}
-	if stops != 1 || buttons != 2 {
-		t.Errorf("tab stops: %d markers, %d buttons; want 1 and 2", stops, buttons)
+	if stops != 5 || buttons != 2 {
+		t.Errorf("tab stops: %d markers, %d buttons; want 5 and 2", stops, buttons)
 	}
 	// Enter on a focused marker activates it
 	m := markerOf(p, "d3", t)
@@ -167,6 +166,46 @@ func TestIncrementalScrollControls(t *testing.T) {
 		full.Layout()
 		if a, b := dumpList(inc), dumpList(full); a != b {
 			t.Fatalf("step %d at scrollTop %v: incremental differs from a fresh page\n%s", step, y, firstDiff(a, b))
+		}
+	}
+}
+
+// Browsers move :target-current to the next target once less than half of the
+// current one shows (observed in Chrome), where the position selection of CSS
+// Overflow 5 would wait for the next target's own scroll position.
+func TestScrollMarkerCurrentIsFirstHalfVisibleTarget(t *testing.T) {
+	cases := []struct {
+		name string
+		doc  string
+		at   map[float64]string // offset -> the element whose marker is current
+	}{
+		{"even targets", `<style>body{margin:0}
+#s{overflow:auto;height:100px;width:200px;scroll-marker-group:before}
+#s div{height:80px}
+#s div::scroll-marker{content:"";display:block;width:10px;height:10px;background:#888}
+#s div::scroll-marker:target-current{background:#f00}
+#s::scroll-marker-group{display:flex;height:14px}</style>
+<div id=s><div id=a></div><div id=b></div><div id=c></div><div id=d></div><div id=e></div></div>`,
+			map[float64]string{0: "a", 30: "a", 50: "b", 110: "b", 130: "c", 190: "c", 210: "d", 300: "e"}},
+		{"uneven targets", `<style>body{margin:0}
+#s{overflow:auto;height:90px;width:200px;scroll-marker-group:before}
+#s div::scroll-marker{content:"";display:block;width:10px;height:10px;background:#888}
+#s div::scroll-marker:target-current{background:#f00}
+#s::scroll-marker-group{display:flex;height:14px}</style>
+<div id=s><div id=a style="height:30px"></div><div id=b style="height:200px"></div><div id=c style="height:50px"></div><div id=d style="height:120px"></div><div id=e style="height:60px"></div></div>`,
+			map[float64]string{10: "a", 20: "b", 180: "b", 190: "c", 250: "c", 260: "d", 350: "d", 360: "e"}},
+	}
+	for _, c := range cases {
+		p := newTestPage(t, c.doc, 400, 300)
+		s := byID(t, p, "s")
+		for off, want := range c.at {
+			p.ScrollTo(s, 0, off)
+			p.Layout()
+			for _, id := range []string{"a", "b", "c", "d", "e"} {
+				if got := isCurrent(p, t, id); got != (id == want) {
+					t.Errorf("%s: at %v marker %s current=%v, want the marker of %s", c.name, off, id, got, want)
+				}
+			}
 		}
 	}
 }

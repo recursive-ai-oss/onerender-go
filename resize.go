@@ -47,7 +47,7 @@ type resizeDrag struct {
 // and a finger drags it.
 func (p *Page) resizeAxes(id NodeID) (horiz, vert bool) {
 	t := p.tree
-	if !t.valid(id) || t.nodes[id].kind != NodeElement || t.nodes[id].pseudo != PseudoNone {
+	if p.opts.NoResizeHandles || !t.valid(id) || t.nodes[id].kind != NodeElement || t.nodes[id].pseudo != PseudoNone {
 		return
 	}
 	st := t.nodes[id].style

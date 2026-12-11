@@ -326,136 +326,59 @@ func (p *Page) activeMarker(g NodeID) NodeID {
 	}
 	st := t.nodes[cont].style
 	port := Rect{cr.X + sd.cx, cr.Y + sd.cy, sd.cw, sd.ch}
-	// The offset that puts a target's start edge at the scrollport's start
-	// edge, per axis: the target's scroll-into-view position.
-	type pos struct{ x, y float64 }
-	ps := make([]pos, len(targets))
-	rtl := st != nil && st.Direction == DirectionRTL
-	leftward := st != nil && st.WritingMode.blocksLeftward()
+	rects := make([]Rect, len(targets))
+	have := make([]bool, len(targets))
 	for i, tg := range targets {
-		er, ok := p.BoundingClientRect(tg)
-		if !ok {
-			ps[i] = pos{math.NaN(), math.NaN()}
-			continue
-		}
-		mt, mr, mb, ml := p.scrollEdges(tg, "scroll-margin", 0)
-		pt, pr, pb, pl := p.scrollEdges(cont, "scroll-padding", port.W)
-		_, _ = mb, pb
-		ps[i].y = oy + (er.Y - mt) - (port.Y + pt)
-		if rtl != leftward {
-			ps[i].x = ox + (er.X + er.W + mr) - (port.X + port.W - pr)
-		} else {
-			ps[i].x = ox + (er.X - ml) - (port.X + pl)
-		}
+		rects[i], have[i] = p.BoundingClientRect(tg)
 	}
-	cand := make([]int, 0, len(targets))
-	for i := range targets {
-		if !math.IsNaN(ps[i].y) {
-			cand = append(cand, i)
-		}
-	}
-	if len(cand) == 0 {
+	// Axes the container scrolls along; a container that scrolls neither way
+	// has no scrolling to follow and keeps its first marker.
+	vertical := st != nil && st.WritingMode.Vertical()
+	scrollsX, scrollsY := sd.hiX-sd.loX > scrollUIEps, sd.hiY-sd.loY > scrollUIEps
+	if !scrollsX && !scrollsY {
 		return ms[0]
 	}
-	vertical := st != nil && st.WritingMode.Vertical()
-	axes := [2]bool{vertical, !vertical} // true: the x axis; the block axis first
-	for _, horiz := range axes {
-		var (
-			vals           = make([]float64, len(ps))
-			position, size float64
-			lo, hi         float64
-		)
-		for i := range ps {
-			if horiz {
-				vals[i] = ps[i].x
-			} else {
-				vals[i] = ps[i].y
-			}
-		}
-		if horiz {
-			position, size, lo, hi = ox, sd.cw, sd.loX, sd.hiX
-		} else {
-			position, size, lo, hi = oy, sd.ch, sd.loY, sd.hiY
-		}
-		// Positions are measured from the start of the scroll range.
-		position -= lo
-		for _, i := range cand {
-			vals[i] -= lo
-		}
-		cand = selectScrollPosition(cand, vals, position, size, hi-lo)
-		if len(cand) == 0 {
-			return ms[0]
-		}
-	}
-	return pick(targets[cand[0]])
+	primaryX := scrollsX && (vertical || !scrollsY)
+	return pickCurrentTarget(ms, rects, have, port, scrollsX, scrollsY, primaryX)
 }
 
-// selectScrollPosition narrows cand, the targets still in the running, to those
-// at the selected position along one axis: unreachable positions near the
-// ends of the range are spread over the first and last eighth of the
-// scrollport, then the target at or just before the scroll position wins
-// (CSS Overflow 5 section 3.1.5).
-func selectScrollPosition(cand []int, vals []float64, position, size, rng float64) []int {
-	adj := make(map[int]float64, len(cand))
-	for _, i := range cand {
-		adj[i] = vals[i]
+// pickCurrentTarget chooses the marker that matches :target-current: the first
+// target in tree order of which at least half of the smaller of its own size
+// and the scrollport shows along every axis the container scrolls; failing
+// that the most visible one. Browsers' choice, observed in Chrome: it flips
+// when half of an 80px target is left in a 100px port, which the position
+// based selection of CSS Overflow 5 section 3.1.5 does not.
+func pickCurrentTarget(ms []NodeID, rects []Rect, have []bool, port Rect, x, y, primaryX bool) NodeID {
+	shown := func(lo, size, plo, psize float64) (vis, need float64) {
+		vis = math.Min(lo+size, plo+psize) - math.Max(lo, plo)
+		if vis < 0 {
+			vis = 0
+		}
+		return vis, math.Min(size, psize) / 2
 	}
-	if rng > scrollUIEps {
-		dist := math.Min(size/8, rng/2)
-		var before, after []int
-		minPos, maxPos := math.Inf(1), math.Inf(-1)
-		for _, i := range cand {
-			if vals[i] < dist {
-				before = append(before, i)
-				minPos = math.Min(minPos, vals[i])
-			}
-			if vals[i] > rng-dist {
-				after = append(after, i)
-				maxPos = math.Max(maxPos, vals[i])
-			}
+	best, bestVis := -1, -1.0
+	for i, r := range rects {
+		if !have[i] {
+			continue
 		}
-		if dist-minPos > scrollUIEps {
-			for _, i := range before {
-				adj[i] = (vals[i] - minPos) / (dist - minPos) * dist
-			}
+		vx, nx := shown(r.X, r.W, port.X, port.W)
+		vy, ny := shown(r.Y, r.H, port.Y, port.H)
+		enough := (!x || vx >= nx-scrollUIEps) && (!y || vy >= ny-scrollUIEps)
+		if enough {
+			return ms[i]
 		}
-		if maxPos-(rng-dist) > scrollUIEps {
-			for _, i := range after {
-				adj[i] = (vals[i]-(rng-dist))/(maxPos-(rng-dist))*dist + (rng - dist)
-			}
+		v := vy
+		if primaryX {
+			v = vx
+		}
+		if v > bestVis+scrollUIEps {
+			best, bestVis = i, v
 		}
 	}
-	ps := make([]float64, 0, len(cand))
-	for _, i := range cand {
-		ps = append(ps, adj[i])
+	if best < 0 {
+		return ms[0]
 	}
-	sort.Float64s(ps)
-	selected, found := ps[0], false
-	for k, v := range ps {
-		if k > 0 && v-ps[k-1] < scrollUIEps {
-			continue // the same position as the one before
-		}
-		prev := math.Inf(-1)
-		for j := k - 1; j >= 0; j-- {
-			if ps[j] < v-scrollUIEps {
-				prev = ps[j]
-				break
-			}
-		}
-		if v <= position+scrollUIEps || prev < position-size/2 && v < position+size/2 {
-			selected, found = v, true
-		}
-	}
-	if !found {
-		selected = ps[0]
-	}
-	var out []int
-	for _, i := range cand {
-		if math.Abs(adj[i]-selected) < scrollUIEps {
-			out = append(out, i)
-		}
-	}
-	return out
+	return ms[best]
 }
 
 // isScrollPseudo reports whether id is a scroll button or a scroll marker.
@@ -528,28 +451,6 @@ func (p *Page) scrollPseudoActivate(id NodeID) {
 	p.Layout()
 }
 
-// scrollMarkerIsStop reports whether a scroll marker is the tab stop of its
-// group: the active marker, or the first when none is active (CSS Overflow 5
-// section 3.1.4).
-func (p *Page) scrollMarkerIsStop(id NodeID) bool {
-	t := p.tree
-	grp := t.nodes[id].parent
-	if !t.valid(grp) {
-		return false
-	}
-	for _, m := range p.scrollUI.markers {
-		if t.valid(m) && t.nodes[m].parent == grp {
-			return m == id
-		}
-	}
-	for m := t.nodes[grp].first; m != NoNode; m = t.nodes[m].next {
-		if t.nodes[m].pseudo == PseudoScrollMarker {
-			return m == id
-		}
-	}
-	return false
-}
-
 // scrollNavKey handles the keys a focused scroll button or marker uses:
 // Enter and Space activate it, and the arrow keys move between the markers of
 // a group (the group is a focus group, CSS Overflow 5 section 3.1.4).
@@ -584,6 +485,27 @@ func (p *Page) scrollNavKey(k KeyInput) bool {
 			}
 		}
 		return true
+	}
+	return false
+}
+
+// hasScrollControls reports whether a scroll container has scroll buttons or a
+// scroll marker group: such a container takes keyboard focus, after its
+// buttons in sequential order (observed in Chrome, where every marker, each
+// enabled button and the container are separate stops).
+func (p *Page) hasScrollControls(id NodeID) bool {
+	t := p.tree
+	if !t.valid(id) || t.nodes[id].pseudo != PseudoNone {
+		return false
+	}
+	n := &t.nodes[id]
+	if n.psg != NoNode && t.valid(n.psg) {
+		return true
+	}
+	for _, b := range n.psb {
+		if b != NoNode && t.valid(b) {
+			return true
+		}
 	}
 	return false
 }

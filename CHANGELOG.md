@@ -4,7 +4,13 @@ All notable changes to this module are documented here. The format follows [Keep
 
 ## Unreleased
 
+### Added
+- `Options.NoResizeHandles`: draws no resize handle on a `textarea` or a box with `resize` and starts no drag from its corner, for a host whose platform shows none (iOS Safari). The default shows handles.
+- `DisplayList.FilterElementID(i)`: the `id` of the SVG `<filter>` element a `filter: url(#id)` scope names, so a consumer does not parse the markup.
+
 ### Changed
+- Scroll controls follow Chrome: the current scroll marker (`:target-current`) is the first target of which at least half of the smaller of its size and the scrollport shows (otherwise the most visible one), where it used to be picked by scroll position; every marker, each enabled scroll button and then the container itself are tab stops, and a scroll container with buttons or markers takes keyboard focus.
+- A host with no fine pointer draws the phone resize mark (two strokes of four device pixels, each followed by one lighter pixel, at every device pixel ratio) in place of the desktop glyph.
 - Focus events when a listener moves focus follow browsers: a `blur` or `focusout` listener that moves focus ends the interrupted update (the element that was to gain focus gets nothing, and `focusout` still reaches the one that lost it, with no related target when `blur` moved focus), and a `focus` or `focusin` listener that moves focus or blurs its element means no `focusin` at the element it left.
 - Taking the focused element, or an ancestor of it, out of the document through `Page.Update` first fires `blur` and `focusout` at it with no related target, while it is still in the tree and nothing is focused. Removing anything else leaves focus alone.
 - List markers of `disc`, `circle` and `square` match browsers at every font size: an outside marker's shape starts 2A/3+7 px before the content edge (A the rounded ascent), and an inside marker's shape starts at its box's start edge, the box reserving the shape plus one em and one pixel. They were only right at 16 px.

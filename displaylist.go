@@ -1141,6 +1141,20 @@ func (l *DisplayList) FilterOf(i int) []FilterOp {
 	return l.filters[r[0] : r[0]+r[1] : r[0]+r[1]]
 }
 
+// FilterElementID returns the id of the SVG filter element that the filter
+// scope at index i names (the id in filter: url(#id)), so a consumer can tell
+// the element without reading Defs. ok is false for an index outside the list,
+// an item of another kind or a chain with no SVG filter step. When a chain
+// has several, the first is returned.
+func (l *DisplayList) FilterElementID(i int) (id string, ok bool) {
+	for _, op := range l.FilterOf(i) {
+		if op.Kind == FilterSVG {
+			return op.Ref, true
+		}
+	}
+	return "", false
+}
+
 // Matrix3D returns the matrix of the PushTransform3D item at index i, or nil
 // for an index outside the list or an item of another kind. The pointer is
 // valid until the list changes.

@@ -26,11 +26,29 @@ func (q *painter) paintResizeHandle(op *paintOp) {
 	if dark {
 		darkCol = rgb8(0xa5, 0xa5, 0xa5)
 	}
-	// Each stroke runs through pixel centres, from (ax, ay) to (bx, by).
+	// Each stroke runs through pixel centres, from (ax, ay) to (bx, by); u is
+	// the length of one pixel step: a CSS pixel for the desktop handle, whose
+	// strokes scale with the page, and a device pixel for the phone mark.
 	type seg struct{ ax, ay, bx, by float64 }
 	var segs [2]seg
-	dx := 0.0
-	if left {
+	dx, u := 0.0, 1.0
+	touch := q.p.opts.mediaOf().AnyPointer != PointerFine
+	if touch {
+		// Phone browsers draw a smaller mark: two touching strokes of four
+		// device pixels, each followed by one lighter pixel, whatever the
+		// device pixel ratio (observed in Chrome for Android).
+		u = 1 / q.dpr
+		sx, ex := 1.0, R
+		if left {
+			sx, ex = -1, L
+		}
+		cx, cy := ex-sx*2.5*u, B-5.5*u
+		segs = [2]seg{
+			{cx, cy, cx - sx*3*u, cy + 3*u},
+			{cx - sx*u, cy - u, cx - sx*4*u, cy + 2*u},
+		}
+		dx = sx * u
+	} else if left {
 		segs = [2]seg{{L + 2.5, B - 7.5, L + 8.5, B - 1.5}, {L + 2.5, B - 3.5, L + 4.5, B - 1.5}}
 		dx = -1
 	} else {
@@ -45,7 +63,7 @@ func (q *painter) paintResizeHandle(op *paintOp) {
 		// A one pixel wide stroke along the diagonal, as a quad of half-width 0.5.
 		dxs, dys := s.bx-s.ax, s.by-s.ay
 		d := math.Hypot(dxs, dys)
-		nx, ny := -dys/d*0.5, dxs/d*0.5
+		nx, ny := -dys/d*0.5*u, dxs/d*0.5*u
 		b.MoveTo(s.ax+ox+nx, s.ay+ny)
 		b.LineTo(s.bx+ox+nx, s.by+ny)
 		b.LineTo(s.bx+ox-nx, s.by-ny)
@@ -56,7 +74,21 @@ func (q *painter) paintResizeHandle(op *paintOp) {
 	}
 	for _, s := range segs {
 		if !dark {
-			draw(s, dx, lightCol)
+			if touch {
+				// The phone mark's lighter pixel is one pixel beside the
+				// stroke's first, not a copy of the whole stroke.
+				var b PathBuilder
+				cx, cy := s.ax+dx, s.ay
+				b.MoveTo(cx-u/2, cy-u/2)
+				b.LineTo(cx+u/2, cy-u/2)
+				b.LineTo(cx+u/2, cy+u/2)
+				b.LineTo(cx-u/2, cy+u/2)
+				b.Close()
+				l.FillPath(q.uid(f.Node, partControl, idx), b.P, FillNonZero, SolidPaint(lightCol))
+				idx++
+			} else {
+				draw(s, dx, lightCol)
+			}
 		}
 		draw(s, 0, darkCol)
 	}

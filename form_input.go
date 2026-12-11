@@ -439,6 +439,9 @@ func (p *Page) Focusable(id NodeID) bool {
 	if _, has := t.Attr(id, "tabindex"); has {
 		ok = true
 	}
+	if !ok && p.hasScrollControls(id) {
+		ok = true // a scroll container with buttons or markers takes keyboard focus
+	}
 	if !ok && p.EditingHost(id) == id {
 		ok = true // an editing host takes focus (HTML Standard section 6.6.3)
 	}
@@ -494,11 +497,6 @@ func (p *Page) tabOrder(frames bool) []NodeID {
 		}
 		if t.nodes[n].kind == NodeElement && !t.nodes[n].synth && !t.nodes[n].pseudo.isScrollButton() && (p.Focusable(n) || frames && p.isFrameStop(n)) {
 			ti := tabIndexOf(t, n)
-			if t.nodes[n].pseudo == PseudoScrollMarker && !p.scrollMarkerIsStop(n) {
-				// Only one marker of a group is a tab stop; the others are
-				// reached with the arrow keys.
-				ti = -1
-			}
 			if c := p.control(n); c != nil && c.dt != nil && t.attrBool(n, "readonly") {
 				// The fields of a read-only date or time input take no focus, so
 				// sequential navigation passes the control by.
