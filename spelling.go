@@ -120,6 +120,8 @@ type spellState struct {
 	all     bool // everything has to be read again
 	busy    bool
 	held    int // paragraphs with a held word
+	hint    int // where the search for an answered paragraph starts
+	probes  int // paragraphs looked at while matching answers, for tests of the work bound
 }
 
 // SetSpellingHost sets the host that checks spelling, or removes it with nil.
@@ -616,6 +618,29 @@ func (p *Page) spellCaret(c *spellCont) (para, off int, ok bool) {
 	return 0, 0, false
 }
 
+// spellCaretIn returns the offset of a collapsed caret in paragraph i of a
+// container, looking at that paragraph alone so that answering a long text
+// does not walk all of it for each answer.
+func (p *Page) spellCaretIn(c *spellCont, i int) (off int, ok bool) {
+	if !c.host {
+		pi, off, ok := p.spellCaret(c)
+		return off, ok && pi == i
+	}
+	// The stored selection is read as it is: Selection() resolves it against
+	// the whole document, which would make each answer cost the page. A
+	// selection whose text is gone matches no segment of the paragraph.
+	if p.sel == nil || p.sel.anchor != p.sel.focus {
+		return 0, false
+	}
+	f := p.sel.focus
+	for _, s := range c.paras[i].segs {
+		if s.node == f.Node {
+			return s.at + byteOffset(s.text, f.Offset), true
+		}
+	}
+	return 0, false
+}
+
 // spellAsk sends one paragraph to the host.
 func (p *Page) spellAsk(c *spellCont, i int) {
 	s := p.spell
@@ -660,17 +685,24 @@ func (p *Page) CompleteSpellCheck(req SpellCheckRequest, ranges []TextRange) boo
 		if c.id != req.Node {
 			continue
 		}
-		for i := range c.paras {
+		// Answers mostly come in the order the paragraphs were asked, so the
+		// search starts after the paragraph answered last: a long text costs
+		// one step per answer, not a walk over all its paragraphs.
+		n := len(c.paras)
+		for k := 0; k < n; k++ {
+			i := (k + s.hint) % n
 			pa := &c.paras[i]
+			s.probes++
 			if pa.req != req.ID || pa.text != req.Text {
 				continue
 			}
+			s.hint = i + 1
 			pa.req = 0
 			pa.declined = false
 			marks := cleanRanges(pa.text, ranges)
 			pa.hasHeld = false
 			if c.id == s.focus {
-				if pi, off, ok := p.spellCaret(c); ok && pi == i {
+				if off, ok := p.spellCaretIn(c, i); ok {
 					// The word being typed stays unmarked until the caret
 					// leaves it.
 					for k, m := range marks {

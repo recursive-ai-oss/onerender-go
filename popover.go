@@ -51,11 +51,13 @@ type toggleTask struct {
 // popover toggle event task"). A task still waiting for the same popover is
 // replaced, and the new one keeps the old state it started from.
 func (p *Page) queueToggle(id NodeID, from, to string) {
+	// A task still waiting is updated where it stands: it keeps the state it
+	// started from and its place before the close events queued after it
+	// (observed in Chrome).
 	for i, t := range p.toggleQueue {
 		if t.id == id && t.typ == EventToggle {
-			from = t.from
-			p.toggleQueue = append(p.toggleQueue[:i], p.toggleQueue[i+1:]...)
-			break
+			p.toggleQueue[i].to = to
+			return
 		}
 	}
 	p.toggleQueue = append(p.toggleQueue, toggleTask{id, EventToggle, from, to})

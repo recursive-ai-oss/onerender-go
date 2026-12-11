@@ -341,6 +341,7 @@ func (p *Page) pointer(in PointerInput) {
 			p.rangeFromPointer(st.dragRange, in.X, true)
 		}
 	case PointerDown:
+		st.activation = true
 		p.pointerDown(in, e, touch)
 	case PointerUp:
 		p.pointerUp(in, e, touch)

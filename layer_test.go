@@ -119,6 +119,7 @@ func TestEscapeClosesModalDialogAndRestoresFocus(t *testing.T) {
 	p.Tree().SetAttr(d, "open", "")
 	_ = p.ShowModal(d)
 	id := p.AddEventListener(d, EventCancel, func(e *Event) { e.PreventDefault() }, ListenerOptions{})
+	p.KeyDown(KeyInput{Key: "a"}) // a user activation makes the cancel event cancelable
 	layerKey(p, "Escape")
 	if !p.InTopLayer(d) {
 		t.Fatal("a canceled cancel event still closed the dialog")

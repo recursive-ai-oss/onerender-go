@@ -111,7 +111,7 @@ func (p *Page) submitForm(form, submitter NodeID) {
 				if submitter != NoNode {
 					result, set = p.submitterValue(submitter), true
 				}
-				p.closeDialog(a, result, set, true)
+				p.closeDialog(a, result, set, closeSubmit)
 				return
 			}
 		}
