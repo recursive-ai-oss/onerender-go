@@ -641,6 +641,7 @@ func (p *Page) update(newDoc *onehtml.Document, cs *onehtml.ChangeSet) error {
 	if cs.Empty() && cs.New == p.doc {
 		return nil
 	}
+	p.blurRemoved(cs)
 	// A document with shadow roots is loaded afresh: the flat tree (slot
 	// assignment, a host's shadow children) can change with any edit under a
 	// host, and the change set does not name those moves.
@@ -697,6 +698,29 @@ func (p *Page) update(newDoc *onehtml.Document, cs *onehtml.ChangeSet) error {
 	ae.prevStyles, ae.prevDoc = nil, nil
 	p.animAdvance()
 	return nil
+}
+
+// blurRemoved blurs the focused element when the edit takes it, or an ancestor
+// of it, out of the document. Browsers fire blur and focusout at it first,
+// while it is still in the tree, with nothing focused and no related target;
+// the HTML focus fixup steps themselves change focus silently (observed in
+// Chrome). Removing anything else leaves focus alone.
+func (p *Page) blurRemoved(cs *onehtml.ChangeSet) {
+	f := p.in().focus
+	if f == NoNode {
+		return
+	}
+	for _, ch := range cs.Changes {
+		if ch.Kind&onehtml.ChangeRemoved == 0 || ch.InTemplate() {
+			continue
+		}
+		if idx := ch.Node.Index(); idx > 0 && idx < len(p.domNode) {
+			if id := p.domNode[idx]; id != NoNode && isAncestorOrSelf(p.tree, id, f) {
+				p.Blur()
+				return
+			}
+		}
+	}
 }
 
 // restyleForViewport brings the cascade to the current viewport size when

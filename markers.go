@@ -54,9 +54,15 @@ func (p *Page) markerStyle(item *Box, mn *node) (ms *Style, outside, ok bool) {
 	}
 	symbol := (content == "normal" || content == "") && isSymbolStyle(typ)
 	if symbol {
-		// As observed in browsers, a symbol marker is a box one ascent plus
-		// eight px wide; the shape is drawn inside it.
-		w := p.fonts.resolve(ms).metrics(ms.FontSize).ascent + 8
+		// An outside symbol marker is a box one ascent plus eight px wide that
+		// ends at the item's content edge; an inside one is as wide as its
+		// shape plus one em plus one px, and the shape starts at its start edge
+		// (observed in browsers, from 16 to 120 px).
+		asc := p.fonts.resolve(ms).metrics(ms.FontSize).ascent
+		w := asc + 8
+		if !outside {
+			w = symbolShapeSize(asc) + ms.FontSize + 1
+		}
 		ms.Width, ms.Height = PxLength(w), PxLength(0)
 		ms.BoxSizing = BoxSizingContent
 		if !outside {
@@ -75,6 +81,14 @@ func (p *Page) markerStyle(item *Box, mn *node) (ms *Style, outside, ok bool) {
 		return ms, true, true
 	}
 	return ms, false, true
+}
+
+// symbolShapeSize is the width of a disc, circle or square marker for a font
+// whose ascent is asc: (2A/3+1)/2 with A the ascent in whole pixels, as
+// browsers draw it.
+func symbolShapeSize(asc float64) float64 {
+	a := int(asc)
+	return float64((a*2/3 + 1) / 2)
 }
 
 // layoutMarkerBox lays out the box of an outside marker, apart from its

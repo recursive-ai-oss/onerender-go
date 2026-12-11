@@ -10,10 +10,12 @@ import (
 // (disc, circle, square, disclosure-open, disclosure-closed). Text and image
 // markers are ordinary content of the marker box and paint through it.
 //
-// The geometry is what browsers draw (observed in browsers): with the rounded
-// ascent A of the marker's font, the shape is (2A/3+1)/2 px wide, sits A/2+4 px
-// before the content edge of the item, and its top is A/2 above the first
-// baseline, all in whole device pixels.
+// The geometry is what browsers draw (observed in browsers, 16 to 120 px):
+// with the rounded ascent A of the marker's font, the shape is (2A/3+1)/2 px
+// wide and its top is A/2 above the first baseline, in whole device pixels.
+// An outside marker's shape starts 2A/3+7 px before the content edge of the
+// item; an inside marker's shape starts at the start edge of its box, which
+// reserves the shape plus one em and one px.
 func (q *painter) paintMarkerShape(f *Fragment, x, y float64) {
 	t := q.p.tree
 	if f.parent == nil {
@@ -42,11 +44,12 @@ func (q *painter) paintMarkerShape(f *Fragment, x, y float64) {
 	mst := f.Box.Style
 	ms := q.p.fonts.resolve(mst).metrics(mst.FontSize)
 	a := int(ms.ascent)
-	d := float64((a*2/3 + 1) / 2)
+	d := symbolShapeSize(ms.ascent)
 	if d <= 0 {
 		return
 	}
-	gap := float64(a/2 + 4)
+	outside := ist.ListStylePosition == ListStylePositionOutside && (ist.Display == DisplayListItem || ist.InlineBlockItem)
+	reach := float64(2*a/3 + 7)
 
 	// The first baseline of the item, in the item's own coordinates.
 	itemY := y - f.Y
@@ -62,9 +65,16 @@ func (q *painter) paintMarkerShape(f *Fragment, x, y float64) {
 		up, _ := leadingAD(ms, lh)
 		base = item.padT + up
 	}
-	left := x + f.W - gap - d
-	if ist.Direction == DirectionRTL {
-		left = x + gap
+	var left float64
+	switch {
+	case outside && ist.Direction == DirectionRTL:
+		left = x + reach - d
+	case outside:
+		left = x + f.W - reach
+	case ist.Direction == DirectionRTL:
+		left = x + f.W - d
+	default:
+		left = x
 	}
 	top := itemY + base - float64(a/2)
 	r := Rect{X: q.snap(left), Y: q.snap(top), W: d, H: d}

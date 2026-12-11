@@ -23,6 +23,9 @@ func (m *memClipboard) WriteText(s string) { m.s = s }
 // pointer, the open drop-down and the clock.
 type interaction struct {
 	focus NodeID
+	// focusSeq counts the changes of focus, so a step that fires events can tell
+	// whether a listener moved focus meanwhile.
+	focusSeq uint64
 	// pframe is the frame element whose document the pointer is in, fframe the
 	// one whose document holds focus.
 	pframe, fframe NodeID
@@ -653,11 +656,18 @@ func (p *Page) Focus(id NodeID, opt FocusOptions) bool {
 	p.dismissBubble()
 	in.hasNav = false
 	old := in.focus
-	if old != NoNode {
-		p.blurNode(old, id, opt.focusoutLate)
+	if old != NoNode && !p.blurNode(old, id, opt.focusoutLate) {
+		// A listener moved focus while the old element was blurred; its own
+		// update decided where focus is, and the element asked for gets none
+		// (observed in Chrome).
+		p.mediaFocusChanged(old, NoNode)
+		p.restyleInteraction()
+		return in.focus == id
 	}
 	p.mediaFocusChanged(old, id)
 	in.focus = id
+	in.focusSeq++
+	seq := in.focusSeq
 	switch {
 	case opt.FromKeyboard:
 		in.focusKeyboard = true
@@ -678,7 +688,17 @@ func (p *Page) Focus(id NodeID, opt FocusOptions) bool {
 	if opt.focusoutLate && old != NoNode {
 		p.dispatchTrusted(old, "focusout", true, false, func(e *Event) { e.RelatedTarget = id })
 	}
+	// A focus listener that moved focus has had its own update run, which
+	// blurred this element: it gets no focusin (observed in Chrome).
+	if in.focusSeq != seq {
+		p.restyleInteraction()
+		return in.focus == id
+	}
 	p.dispatchTrusted(id, "focusin", true, false, func(e *Event) { e.RelatedTarget = old })
+	if in.focusSeq != seq {
+		p.restyleInteraction()
+		return in.focus == id
+	}
 	if c := p.control(id); c != nil && c.isTextEditable() {
 		if opt.SelectAll && c.selA != c.selF {
 			p.dispatchTrusted(id, "select", true, false, nil)
@@ -705,8 +725,10 @@ func (p *Page) Focus(id NodeID, opt FocusOptions) bool {
 }
 
 // blurNode takes focus off old; with skipFocusout the caller sends focusout
-// itself, later.
-func (p *Page) blurNode(old, next NodeID, skipFocusout bool) {
+// itself, later. It reports false when a listener moved focus meanwhile: then
+// focusout still reaches old, but with no related target, and the caller
+// must not go on to focus next (UI Events section 5.2.4; observed in Chrome).
+func (p *Page) blurNode(old, next NodeID, skipFocusout bool) bool {
 	in := p.in()
 	if c := p.control(old); c != nil {
 		if c.comp != nil {
@@ -732,10 +754,18 @@ func (p *Page) blurNode(old, next NodeID, skipFocusout bool) {
 		}
 	}
 	in.focus = NoNode
+	in.focusSeq++
+	seq := in.focusSeq
 	p.dispatchTrusted(old, "blur", false, false, func(e *Event) { e.RelatedTarget = next })
+	if in.focusSeq != seq {
+		p.dispatchTrusted(old, "focusout", true, false, nil)
+		return false
+	}
 	if !skipFocusout {
 		p.dispatchTrusted(old, "focusout", true, false, func(e *Event) { e.RelatedTarget = next })
+		return in.focusSeq == seq
 	}
+	return true
 }
 
 // Blur removes focus from the focused element.
