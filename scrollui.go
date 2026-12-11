@@ -50,7 +50,7 @@ const scrollUIEps = 0.01
 // layout pass.
 func (p *Page) settleScrollUI() bool {
 	s := &p.scrollUI
-	if p.doc == nil || p.styles == nil || len(p.buttonOwners) == 0 && len(p.scrollGroups) == 0 {
+	if p.doc == nil || p.styles == nil || len(p.buttonOwners) == 0 && len(p.scrollGroups) == 0 && len(p.targetGroups) == 0 {
 		if len(s.disabled) == 0 && len(s.current) == 0 {
 			return false
 		}
@@ -64,6 +64,7 @@ func (p *Page) settleScrollUI() bool {
 	s.dirty, s.gen, s.layouts = false, p.scrollGen, p.layouts
 	disabled := p.computeDisabledButtons()
 	current, markers := p.computeActiveMarkers()
+	current = append(current, p.computeActiveLinks()...)
 	sameD := len(disabled) == len(s.disabled)
 	for i := 0; sameD && i < len(disabled); i++ {
 		sameD = disabled[i] == s.disabled[i]
@@ -101,7 +102,9 @@ func (p *Page) restyleScrollUI(oldD, newD []scrollBtnKey, oldC, newC []NodeID) b
 	for _, id := range symDiffNodes(oldC, newC) {
 		mark(id)
 	}
-	p.restyleChanged(false, extra)
+	// Only the owner of a button and the element of a marker see these states,
+	// so only they are styled again.
+	p.restyleChangedIn(false, extra, true)
 	return p.tree.dirty
 }
 
@@ -320,9 +323,26 @@ func (p *Page) activeMarker(g NodeID) NodeID {
 			return ms[0]
 		}
 	}
+	i := p.currentTargetIndex(cont, targets)
+	if i < 0 {
+		return ms[0]
+	}
+	return ms[i]
+}
+
+// currentTargetIndex returns which of the targets, scrolled by container cont,
+// is its current scroll target by position (CSS Overflow 5 section 3.1.5), or
+// -1 when the container does not scroll or shows no box to judge by.
+func (p *Page) currentTargetIndex(cont NodeID, targets []NodeID) int {
+	t := p.tree
+	f := p.boxFragment(cont)
+	if f == nil || f.scr == nil {
+		return -1
+	}
+	sd := f.scr
 	cr, ok := p.BoundingClientRect(cont)
 	if !ok {
-		return ms[0]
+		return -1
 	}
 	st := t.nodes[cont].style
 	port := Rect{cr.X + sd.cx, cr.Y + sd.cy, sd.cw, sd.ch}
@@ -332,16 +352,21 @@ func (p *Page) activeMarker(g NodeID) NodeID {
 		rects[i], have[i] = p.BoundingClientRect(tg)
 	}
 	// Axes the container scrolls along; a container that scrolls neither way
-	// has no scrolling to follow and keeps its first marker.
+	// has no scrolling to follow and keeps its first target.
 	vertical := st != nil && st.WritingMode.Vertical()
 	scrollsX, scrollsY := sd.hiX-sd.loX > scrollUIEps, sd.hiY-sd.loY > scrollUIEps
 	if !scrollsX && !scrollsY {
-		return ms[0]
+		return 0
 	}
 	primaryX := scrollsX && (vertical || !scrollsY)
 	blockX := vertical
 	flip := st != nil && st.WritingMode.blocksLeftward()
-	return pickCurrentTarget(ms, rects, have, port, scrollsX, scrollsY, primaryX, blockX, flip)
+	// pickCurrentTarget answers with the node it is given; hand it indexes.
+	idx := make([]NodeID, len(targets))
+	for i := range idx {
+		idx[i] = NodeID(i + 1)
+	}
+	return int(pickCurrentTarget(idx, rects, have, port, scrollsX, scrollsY, primaryX, blockX, flip)) - 1
 }
 
 // pickCurrentTarget chooses the marker that matches :target-current: the first

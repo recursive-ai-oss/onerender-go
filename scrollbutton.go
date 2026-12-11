@@ -36,8 +36,13 @@ func (p *Page) syncScrollButtons(id NodeID, n onehtml.Node) {
 				bs = nil
 			} else {
 				applyButtonDefaults(bs, pcs.DeclaredProperties())
-				if p.scrollButtonDisabled(id, i) {
+				disabled := p.scrollButtonDisabled(id, i)
+				if disabled {
 					applyDisabledButtonLook(bs, pcs.DeclaredProperties())
+				}
+				// A button that cannot scroll draws no ring even if it kept focus.
+				if b := t.nodes[id].psb[i]; !disabled && b != NoNode && t.valid(b) && p.FocusVisible(b) {
+					applyButtonFocusRing(bs, pcs.DeclaredProperties())
 				}
 			}
 		}
@@ -178,4 +183,16 @@ func applyDisabledButtonLook(s *Style, declared []string) {
 			s.BorderColor[i] = rgba8(118, 118, 118, 0.3)
 		}
 	}
+}
+
+// applyButtonFocusRing gives a scroll button that has keyboard focus the ring
+// a form button gets (outline: auto, 1px, near black), unless a rule set an
+// outline. A scroll marker draws no ring, as observed in browsers.
+func applyButtonFocusRing(s *Style, declared []string) {
+	for _, d := range declared {
+		if len(d) >= 7 && d[:7] == "outline" {
+			return
+		}
+	}
+	s.Paint.Outline = OutlineSpec{Style: BorderSolid, Width: 1, Color: rgb8(16, 16, 16), Auto: true}
 }

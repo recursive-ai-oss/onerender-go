@@ -45,6 +45,11 @@ type Options struct {
 	// [MediaFeatures]) and replaces DarkScheme and ReducedMotion. Nil leaves
 	// the features at those two flags and the defaults of a desktop screen.
 	Media *MediaFeatures
+	// InputDevices, when set, is the set of pointing devices the host has. It
+	// decides any-pointer and any-hover (replacing what Media says for them)
+	// and whether the resize handle is the large one. Nil leaves them to
+	// Media: one fine pointer that can hover.
+	InputDevices *InputDevices
 	// NoResizeHandles draws no resize handle on a textarea or a box with the
 	// resize property and starts no drag from its corner, for a host whose
 	// platform shows none (iOS Safari). The zero value shows handles, as
@@ -232,6 +237,7 @@ type Page struct {
 	scrollGroups     []NodeID // live ::scroll-marker-group nodes, see scrollmarker.go
 	genBtnLast       NodeID   // last scroll button whose element's counters are still in scope
 	genBtnBase       int      // counters in scope before that element
+	targetGroups     []NodeID // elements with scroll-target-group: auto, see scrollui_links.go
 	buttonOwners     []NodeID // elements with ::scroll-button() boxes, see scrollbutton.go
 	backdropOwners   []NodeID // elements with a ::backdrop box, see backdrop.go
 	scrollX, scrollY float64  // the viewport offsets, also in scrolls

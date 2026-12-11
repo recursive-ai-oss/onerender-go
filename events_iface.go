@@ -30,6 +30,8 @@ func eventInterfaceOf(typ string) string {
 		return "SubmitEvent"
 	case typ == "toggle" || typ == "beforetoggle":
 		return "ToggleEvent"
+	case typ == EventCommand:
+		return "CommandEvent"
 	case typ == "formdata":
 		return "FormDataEvent"
 	}
@@ -38,7 +40,7 @@ func eventInterfaceOf(typ string) string {
 
 // Interface returns the name of the DOM interface the event implements:
 // "PointerEvent", "MouseEvent", "WheelEvent", "KeyboardEvent", "FocusEvent",
-// "InputEvent", "CompositionEvent", "ClipboardEvent", "DragEvent", "SubmitEvent", "ToggleEvent", "FormDataEvent" or plain "Event". It says
+// "InputEvent", "CompositionEvent", "ClipboardEvent", "DragEvent", "SubmitEvent", "ToggleEvent", "FormDataEvent", "CommandEvent" or plain "Event". It says
 // which of the fields of Event are meaningful. An event a host
 // builds itself and dispatches is a plain "Event".
 func (e *Event) Interface() string {

@@ -454,6 +454,7 @@ func (p *Page) setElementStyle(id NodeID, st *Style, n onehtml.Node) {
 	}
 	if cs := p.styles.ComputedStyle(n); cs != nil {
 		p.animStyle(id, n, cs, st, old)
+		p.noteTargetGroup(id, cs)
 	}
 	p.syncPseudos(id, n)
 }
@@ -556,6 +557,7 @@ func (p *Page) newStyledElement(n onehtml.Node, parent NodeID) NodeID {
 	p.bind(id, n)
 	if cs := p.styles.ComputedStyle(n); cs != nil {
 		p.animStyle(id, n, cs, st, nil)
+		p.noteTargetGroup(id, cs)
 	}
 	p.syncPseudos(id, n)
 	return id
@@ -936,6 +938,13 @@ func (p *Page) freeStyled(id NodeID) {
 // object for equal results, so the comparison is a pointer comparison and the
 // work that follows is proportional to what the edit changed.
 func (p *Page) restyleChanged(force bool, extra map[int]bool) {
+	p.restyleChangedIn(force, extra, false)
+}
+
+// restyleChangedIn is restyleChanged; with only set it looks at the elements
+// of extra and no others, which is the whole cost of a state change that the
+// caller knows reaches those elements alone.
+func (p *Page) restyleChangedIn(force bool, extra map[int]bool, only bool) {
 	t := p.tree
 	type chg struct {
 		idx   int
@@ -944,6 +953,9 @@ func (p *Page) restyleChanged(force bool, extra map[int]bool) {
 	}
 	var changed []chg
 	for idx := 1; idx < len(p.domNode); idx++ {
+		if only && !extra[idx] {
+			continue
+		}
 		id := p.domNode[idx]
 		if id == NoNode || !t.valid(id) || t.nodes[id].kind != NodeElement {
 			continue

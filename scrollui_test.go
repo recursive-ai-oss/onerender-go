@@ -150,8 +150,17 @@ func TestIncrementalScrollControls(t *testing.T) {
 	r := rand.New(rand.NewSource(11))
 	inc := newTestPage(t, scrollUIDoc, 400, 300)
 	s := byID(t, inc, "s")
+	focused := -1
 	for step := 0; step < 40; step++ {
-		switch r.Intn(3) {
+		switch r.Intn(5) {
+		case 3:
+			inc.Wheel(WheelInput{X: 20, Y: 50, DY: float64(r.Intn(300) - 150)})
+		case 4:
+			// Focus moves between the parts restyle nothing but the focus ring.
+			if cs := inc.ScrollControls(s); len(cs) > 0 {
+				focused = r.Intn(len(cs))
+				inc.Focus(cs[focused].Node, FocusOptions{FromKeyboard: true})
+			}
 		case 0:
 			inc.ScrollTo(s, 0, float64(r.Intn(420)))
 		case 1:
@@ -163,6 +172,9 @@ func TestIncrementalScrollControls(t *testing.T) {
 		_, y := inc.ScrollOffset(s)
 		full := newTestPage(t, scrollUIDoc, 400, 300)
 		full.ScrollTo(byID(t, full, "s"), 0, y)
+		if focused >= 0 {
+			full.Focus(full.ScrollControls(byID(t, full, "s"))[focused].Node, FocusOptions{FromKeyboard: true})
+		}
 		full.Layout()
 		if a, b := dumpList(inc), dumpList(full); a != b {
 			t.Fatalf("step %d at scrollTop %v: incremental differs from a fresh page\n%s", step, y, firstDiff(a, b))

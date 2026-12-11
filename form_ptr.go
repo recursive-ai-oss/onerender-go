@@ -257,6 +257,10 @@ func (p *Page) buttonActivation(id NodeID, c *ctl) {
 	}
 	form := p.formOwner(id)
 	if form == NoNode || typ == "button" {
+		if p.isCommandButton(id) {
+			p.commandInvoke(id)
+			return
+		}
 		p.popoverInvoke(id)
 		return
 	}

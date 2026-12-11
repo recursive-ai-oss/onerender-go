@@ -116,6 +116,10 @@ type Event struct {
 	// OldState and NewState are the states a toggle or beforetoggle event
 	// moves a popover between: "closed" and "open".
 	OldState, NewState string
+	// Command and Source are the command attribute of a button, as written,
+	// and the button, for a command event (HTML Standard section 4.10.6).
+	Command string
+	Source  NodeID
 	// FormData is the entry list of a formdata event. A listener adds entries
 	// with Append; what it holds when the event ends is what the host receives.
 	FormData *FormData

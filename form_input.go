@@ -241,6 +241,30 @@ func (p *Page) styleInteraction(ctx *onehtml.StyleContext) {
 // (hover, focus, checkedness).
 func (p *Page) restyleInteraction() { p.restyleWith(false) }
 
+// restyleFocus restyles after focus moved from one node to another. A scroll
+// button or scroll marker has no document node, so the cascade sees no focus
+// on it: a move between such parts (or from or to nothing) changes no style,
+// and the page is left alone (the ring is drawn from the focus itself).
+func (p *Page) restyleFocus(from, to NodeID) {
+	if !p.DOMNode(from).Valid() && !p.DOMNode(to).Valid() && p.doc != nil {
+		// A focused scroll button draws a ring, so its owner makes the button
+		// again; nothing else sees the move.
+		extra := map[int]bool{}
+		for _, id := range [2]NodeID{from, to} {
+			if p.isScrollPseudo(id) && p.tree.nodes[id].pseudo.isScrollButton() {
+				if n := p.DOMNode(p.tree.nodes[id].owner); n.Valid() {
+					extra[n.Index()] = true
+				}
+			}
+		}
+		if len(extra) > 0 {
+			p.restyleChangedIn(false, extra, true)
+		}
+		return
+	}
+	p.restyleInteraction()
+}
+
 // restyleAll derives every element's style again, whatever the cascade says
 // changed.
 func (p *Page) restyleAll() { p.restyleWith(true) }
@@ -659,7 +683,7 @@ func (p *Page) Focus(id NodeID, opt FocusOptions) bool {
 		// update decided where focus is, and the element asked for gets none
 		// (observed in Chrome).
 		p.mediaFocusChanged(old, NoNode)
-		p.restyleInteraction()
+		p.restyleFocus(old, NoNode)
 		return in.focus == id
 	}
 	p.mediaFocusChanged(old, id)
@@ -689,12 +713,12 @@ func (p *Page) Focus(id NodeID, opt FocusOptions) bool {
 	// A focus listener that moved focus has had its own update run, which
 	// blurred this element: it gets no focusin (observed in Chrome).
 	if in.focusSeq != seq {
-		p.restyleInteraction()
+		p.restyleFocus(old, id)
 		return in.focus == id
 	}
 	p.dispatchTrusted(id, "focusin", true, false, func(e *Event) { e.RelatedTarget = old })
 	if in.focusSeq != seq {
-		p.restyleInteraction()
+		p.restyleFocus(old, id)
 		return in.focus == id
 	}
 	if c := p.control(id); c != nil && c.isTextEditable() {
@@ -718,7 +742,7 @@ func (p *Page) Focus(id NodeID, opt FocusOptions) bool {
 			p.setDocSelection(st, st, false)
 		}
 	}
-	p.restyleInteraction()
+	p.restyleFocus(old, id)
 	return in.focus == id
 }
 
@@ -777,7 +801,7 @@ func (p *Page) Blur() {
 	old := in.focus
 	p.blurNode(old, NoNode, false)
 	p.mediaFocusChanged(old, NoNode)
-	p.restyleInteraction()
+	p.restyleFocus(old, NoNode)
 }
 
 // ElementState is what a host may read about a form control's state.

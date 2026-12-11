@@ -70,6 +70,10 @@ type MediaFeatures struct {
 	// means 8. Monochrome makes the display monochrome.
 	ColorBits  int
 	Monochrome bool
+
+	// anyPointers is the set of device accuracies from Options.InputDevices,
+	// zero when none was given.
+	anyPointers uint8
 }
 
 // equal reports whether two sets of features are the same.
@@ -86,10 +90,15 @@ func (m MediaFeatures) equal(o MediaFeatures) bool {
 // mediaOf returns the features the options describe: Media when set, else
 // the DarkScheme and ReducedMotion flags alone.
 func (o *Options) mediaOf() MediaFeatures {
+	m := MediaFeatures{DarkScheme: o.DarkScheme, ReducedMotion: o.ReducedMotion}
 	if o.Media != nil {
-		return *o.Media
+		m = *o.Media
 	}
-	return MediaFeatures{DarkScheme: o.DarkScheme, ReducedMotion: o.ReducedMotion}
+	if o.InputDevices != nil {
+		m.AnyPointer, m.NoAnyHover = o.InputDevices.anyPointer(), !o.InputDevices.AnyHover
+		m.anyPointers = uint8(o.InputDevices.Pointers)
+	}
+	return m
 }
 
 // Media returns the media features the page is evaluated against now.
@@ -104,6 +113,7 @@ func (m MediaFeatures) styleMedia(ctx *onehtml.StyleContext) {
 	ctx.SystemColors = m.SystemColors
 	ctx.NoHover, ctx.NoAnyHover = m.NoHover, m.NoAnyHover
 	ctx.Pointer, ctx.AnyPointer = onehtml.PointerKind(m.Pointer), onehtml.PointerKind(m.AnyPointer)
+	ctx.AnyPointers = onehtml.PointerCapabilities(m.anyPointers)
 	ctx.ColorBits, ctx.Monochrome = m.ColorBits, m.Monochrome
 }
 
@@ -116,6 +126,7 @@ func (p *Page) cssEnv() css.Environment {
 		ReducedMotion: m.ReducedMotion, ReducedTransparency: m.ReducedTransparency, ReducedData: m.ReducedData,
 		ForcedColors: m.ForcedColors, ColorBits: m.ColorBits, Monochrome: m.Monochrome,
 		Pointer: string(m.Pointer), AnyPointer: string(m.AnyPointer),
+		AnyFine: m.anyPointers&uint8(PointerKindFine) != 0, AnyCoarse: m.anyPointers&uint8(PointerKindCoarse) != 0,
 	}
 	switch m.Contrast {
 	case ContrastMore, ContrastLess, ContrastCustom:
@@ -147,6 +158,13 @@ func (p *Page) SetMedia(m MediaFeatures) {
 	}
 	m.SystemColors = maps.Clone(m.SystemColors)
 	p.opts.Media = &m
+	p.mediaChanged()
+}
+
+// mediaChanged applies the features in the options to a page that already
+// has a document.
+func (p *Page) mediaChanged() {
+	m := p.opts.mediaOf()
 	p.classes = nil // shared styles embed the old scheme
 	p.opts.DarkScheme, p.opts.ReducedMotion = m.DarkScheme, m.ReducedMotion
 	if p.doc != nil && p.styles != nil {

@@ -247,6 +247,9 @@ func (p *Page) pressedPopover(id NodeID) NodeID {
 	t := p.tree
 	best := p.popoverAncestor(NoNode, id, true)
 	for n, d := id, 0; n != NoNode && t.valid(n) && d < 1<<16; n, d = t.nodes[n].parent, d+1 {
+		if c := p.commandPopover(n); c != NoNode && (best == NoNode || p.topIndex(best) < p.topIndex(c)) {
+			best = c
+		}
 		for i := len(p.top) - 1; i >= 0; i-- {
 			if p.top[i].invoker == n && (best == NoNode || p.topIndex(best) < i) {
 				best = p.top[i].id
@@ -290,7 +293,7 @@ func (p *Page) popoverRelease(t NodeID) {
 func (p *Page) popoverTarget(id NodeID) NodeID {
 	t := p.tree
 	name, ok := t.Attr(id, "popovertarget")
-	if !ok || p.Disabled(id) {
+	if !ok || p.Disabled(id) || p.isCommandButton(id) {
 		return NoNode
 	}
 	c := p.control(id)

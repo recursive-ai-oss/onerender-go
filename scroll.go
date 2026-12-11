@@ -616,6 +616,11 @@ func (p *Page) scrollToRaw(id NodeID, x, y float64) bool {
 	}
 	p.scrollGen++
 	p.queueScroll(id)
+	if len(p.buttonOwners)+len(p.scrollGroups)+len(p.targetGroups) > 0 {
+		// Scroll buttons and markers follow the offsets in the call that moved
+		// them, so a host that paints on the call's outcome sees them.
+		p.Layout()
+	}
 	return true
 }
 
