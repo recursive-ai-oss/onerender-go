@@ -46,12 +46,12 @@ func tabOrderOf(audio bool) []mediaPartKind {
 
 // Sizes of the controls in CSS px.
 const (
-	mediaBarH      = 48 // video: height of the bar of buttons
-	mediaTimelineH = 24 // video: height of the timeline row under it
-	mediaBtnV      = 48 // video: a button's box
-	mediaBtnA      = 32 // audio: a button's box
-	mediaScrim     = 93 // video: height of the shade under the bar
-	mediaAudioH    = 54 // audio: height of the pill
+	mediaBarH      = 48  // video: height of the bar of buttons
+	mediaTimelineH = 24  // video: height of the timeline row under it
+	mediaBtnV      = 48  // video: a button's box
+	mediaBtnA      = 32  // audio: a button's box
+	mediaScrim     = 106 // video: height of the shade under the bar
+	mediaAudioH    = 54  // audio: height of the pill
 	mediaMenuW     = 200
 	mediaMenuRowH  = 46
 	// An audio element's menu, observed in Chrome: the speed list's rows are
@@ -173,15 +173,17 @@ func (m *MediaElement) geo(area Rect, volOpen bool) mediaGeo {
 		right -= box
 		if w >= 130 {
 			g.set(mpMute, Rect{right - box, y, box, box})
+			muteX := right - box
 			right -= box
 			g.hasVol = true
 			if volOpen {
-				pw := 100.0
-				g.pill = Rect{right - pw, area.Y + (h-32)/2, pw, 32}
-				g.vol = Rect{g.pill.X + 24, g.pill.Y + 14, 50, 4}
+				// The slider's pill holds the slider and, at its end, the mute
+				// button (observed in browsers); the timeline ends where it starts.
+				g.pill = Rect{muteX - 67, area.Y + (h-32)/2, 100, 32}
+				g.vol = Rect{g.pill.X + 17, g.pill.Y + 14, 51, 4}
 				g.hasP = true
 				g.set(mpVolume, g.pill)
-				right -= pw
+				right = g.pill.X
 			}
 		}
 		if w >= 50 {
@@ -195,9 +197,6 @@ func (m *MediaElement) geo(area Rect, volOpen bool) mediaGeo {
 		}
 		if w >= 100 {
 			tx, tr := x, right
-			if volOpen && g.hasP {
-				tr -= 16
-			}
 			if tr-tx >= 24 {
 				g.set(mpTimeline, Rect{tx, y, tr - tx, box})
 				g.track = Rect{tx + 8, area.Y + h/2 - 2, tr - tx - 24, 4}
@@ -258,13 +257,16 @@ func (g *mediaGeo) set(k mediaPartKind, r Rect) {
 
 // at returns the part a point is on.
 func (g *mediaGeo) at(x, y float64) mediaPartKind {
-	if g.hasP && g.pill.contains(x, y) {
+	if g.hasP && !g.audio && g.pill.contains(x, y) {
 		return mpVolume
 	}
 	for k := mpPlay; k < mpTime; k++ {
 		if k != mpVolume && g.has[k] && g.rect[k].contains(x, y) {
 			return k
 		}
+	}
+	if g.hasP && g.pill.contains(x, y) {
+		return mpVolume
 	}
 	return mpNone
 }

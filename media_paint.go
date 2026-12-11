@@ -92,6 +92,13 @@ func (q *painter) paintMediaElement(f *Fragment, op *paintOp) {
 }
 
 // mediaPalette is the colours of the controls.
+// mediaScrimCurve is the opacity of the shade under a video's bar by distance
+// from the bottom edge in px.
+var mediaScrimCurve = [...][2]float64{
+	{mediaScrim, 0}, {89.5, 0.098}, {81.5, 0.162}, {73.5, 0.255}, {65.5, 0.367}, {57.5, 0.488},
+	{49.5, 0.606}, {41.5, 0.72}, {33.5, 0.816}, {25.5, 0.897}, {17.5, 0.953}, {9.5, 0.992}, {0, 1},
+}
+
 type mediaPalette struct {
 	icon, text, hover, track, buffered, played, thumb Color
 	pill                                              Color
@@ -153,93 +160,53 @@ func lineQuad(b *PathBuilder, x0, y0, x1, y1, w float64) {
 	b.Close()
 }
 
-// arcPoints approximates an arc of a circle by a polyline.
-func arcQuads(b *PathBuilder, cx, cy, r, a0, a1, w float64) {
-	const n = 6
-	px, py := cx+r*math.Cos(a0), cy+r*math.Sin(a0)
-	for i := 1; i <= n; i++ {
-		a := a0 + (a1-a0)*float64(i)/n
-		x, y := cx+r*math.Cos(a), cy+r*math.Sin(a)
-		lineQuad(b, px, py, x, y, w)
-		px, py = x, y
-	}
-}
-
-// icon draws the glyph of a button centred in its box.
+// icon draws the glyph of a button in its box. The glyphs sit where browsers
+// put them, measured on their pictures: an audio element's are a pixel right
+// of the box's centre.
 func (c *mediaPaint) icon(k mediaPartKind, r Rect, m *MediaElement, col Color) {
 	cx, cy := r.X+r.W/2, r.Y+r.H/2
+	if m.audio {
+		cx++
+	}
 	var b PathBuilder
+	const s = mediaIconScale
 	switch k {
 	case mpPlay:
 		if m.paused || m.Ended() {
-			b.MoveTo(cx-5, cy-5.5)
-			b.LineTo(cx+4.5, cy)
-			b.LineTo(cx-5, cy+5.5)
+			// A triangle 9.2 by 11.1 px, its middle a third of a pixel right of
+			// the glyph centre (a video's, a pixel further than an audio's).
+			mx := cx + 0.31
+			if m.audio {
+				mx--
+			} else {
+				mx += 1
+			}
+			b.MoveTo(mx-4.613, cy-5.557)
+			b.LineTo(mx+4.613, cy)
+			b.LineTo(mx-4.613, cy+5.557)
 			b.Close()
 		} else {
-			for _, x := range [...]float64{cx - 6, cx + 2} {
-				b.MoveTo(x, cy-7)
-				b.LineTo(x+4, cy-7)
-				b.LineTo(x+4, cy+7)
-				b.LineTo(x, cy+7)
-				b.Close()
-			}
+			iconPause.emit(&b, cx, cy, s)
 		}
 	case mpMute:
-		// Drawn at 0.85 of the 24-unit glyph, a pixel right of centre.
-		cx++
-		const k = 0.85
-		b.MoveTo(cx-9*k, cy-3*k)
-		b.LineTo(cx-5*k, cy-3*k)
-		b.LineTo(cx, cy-8*k)
-		b.LineTo(cx, cy+8*k)
-		b.LineTo(cx-5*k, cy+3*k)
-		b.LineTo(cx-9*k, cy+3*k)
-		b.Close()
-		if m.muted || m.volume == 0 {
-			lineQuad(&b, cx+3*k, cy-4*k, cx+9*k, cy+4*k, 1.8)
-			lineQuad(&b, cx+9*k, cy-4*k, cx+3*k, cy+4*k, 1.8)
-		} else {
-			arcQuads(&b, cx, cy, 5*k, -0.9, 0.9, 2.2)
-			if m.volume > 0.5 {
-				arcQuads(&b, cx, cy, 9*k, -0.9, 0.9, 2.2)
-			}
+		switch {
+		case m.muted || m.volume == 0:
+			iconVolumeOff.emit(&b, cx, cy, s)
+		case m.volume > 0.5:
+			iconVolumeUp.emit(&b, cx, cy, s)
+		default:
+			iconVolumeDown.emit(&b, cx, cy, s)
 		}
 	case mpFullscreen:
-		s, a := 6.0, 4.0
 		if m.fullscreen {
-			// the corners point inwards
-			for _, sx := range [...]float64{-1, 1} {
-				for _, sy := range [...]float64{-1, 1} {
-					x, y := cx+sx*2, cy+sy*2
-					b.MoveTo(x, y)
-					b.LineTo(x+sx*a, y)
-					b.LineTo(x+sx*a, y+sy*2)
-					b.LineTo(x+sx*2, y+sy*2)
-					b.LineTo(x+sx*2, y+sy*a)
-					b.LineTo(x, y+sy*a)
-					b.Close()
-				}
-			}
-			break
-		}
-		for _, sx := range [...]float64{-1, 1} {
-			for _, sy := range [...]float64{-1, 1} {
-				x, y := cx+sx*s, cy+sy*s
-				b.MoveTo(x, y)
-				b.LineTo(x-sx*a, y)
-				b.LineTo(x-sx*a, y-sy*2)
-				b.LineTo(x-sx*2, y-sy*2)
-				b.LineTo(x-sx*2, y-sy*a)
-				b.LineTo(x, y-sy*a)
-				b.Close()
-			}
+			iconFullscreenExit.emit(&b, cx, cy, s)
+		} else {
+			iconFullscreen.emit(&b, cx, cy, s)
 		}
 	case mpOverflow:
-		for _, dy := range [...]float64{-5.2, 0, 5.2} {
-			c.rrect(Rect{cx + 1 - 1.8, cy + dy - 1.8, 3.6, 3.6}, 1.8, col)
+		for _, dy := range [...]float64{-5, 0, 5} {
+			circlePath(&b, cx, cy+dy, 1.6)
 		}
-		return
 	}
 	c.path(&b, col)
 }
@@ -267,11 +234,15 @@ func (q *painter) paintMediaControls(node NodeID, m *MediaElement, area Rect, st
 	if m.audio {
 		c.rrect(area.intersect(g.bar), g.bar.H/2, pal.pill)
 	} else {
-		// The shade under the bar: black fading in from the top, opaque over the lower quarter.
-		sh := float64(mediaScrim)
-		r := Rect{area.X, area.Y + area.H - sh, area.W, sh}
-		stops := []GradientStop{{0, rgba8(0, 0, 0, 0)}, {0.77, rgba8(0, 0, 0, 1)}, {1, rgba8(0, 0, 0, 1)}}
-		if gp, err := l.AddGradient(Gradient{Kind: PaintLinear, From: [2]float64{r.X, r.Y}, To: [2]float64{r.X, r.Y + r.H}}, stops); err == nil {
+		// The shade under the bar: black growing from nothing, 106 px above the
+		// bottom edge, to opaque, along a curve measured on browsers' pictures
+		// (it is steeper in the middle than a straight fade).
+		r := Rect{area.X, area.Y + area.H - mediaScrim, area.W, mediaScrim}
+		var stops [len(mediaScrimCurve)]GradientStop
+		for i, s := range mediaScrimCurve {
+			stops[i] = GradientStop{(mediaScrim - s[0]) / mediaScrim, rgba8(0, 0, 0, float32(s[1]))}
+		}
+		if gp, err := l.AddGradient(Gradient{Kind: PaintLinear, From: [2]float64{r.X, r.Y}, To: [2]float64{r.X, r.Y + r.H}}, stops[:]); err == nil {
 			l.FillRect(c.id(), r, gp)
 		}
 	}
@@ -300,6 +271,8 @@ func (q *painter) paintMediaControls(node NodeID, m *MediaElement, area Rect, st
 	if g.text != "" {
 		q.mediaText(c, g.text, g.textX, g.row.Y+g.row.H/2, pal.text, st)
 	}
+	var thumbX, thumbY float64
+	var hasThumb bool
 	if g.has[mpTimeline] {
 		tr := g.track
 		tc := pal.track
@@ -319,15 +292,19 @@ func (q *painter) paintMediaControls(node NodeID, m *MediaElement, area Rect, st
 			f := math.Min(1, math.Max(0, m.curTime/m.duration))
 			c.rrect(Rect{tr.X, tr.Y, tr.W * f, tr.H}, 2, pal.played)
 			if enabled && (u.over && u.hover == mpTimeline || focused && u.focus == mpTimeline || u.down == mpTimeline) {
-				tx := tr.X + tr.W*f
-				c.rrect(Rect{tx - 6, tr.Y + tr.H/2 - 6, 12, 12}, 6, pal.thumb)
+				// The thumb stays inside the track: its middle runs from one
+				// radius in from the start to one radius in from the end.
+				thumbX, thumbY, hasThumb = tr.X+6+f*math.Max(0, tr.W-12), tr.Y+tr.H/2, true
 			}
 		}
 	}
 	if g.hasP {
 		pc := rgba8(0, 0, 0, 0.55)
 		if m.audio {
-			pc = pal.pill
+			pc = rgba8(0, 0, 0, 0.055)
+			if dark {
+				pc = rgba8(255, 255, 255, 0.08)
+			}
 		}
 		c.rrect(g.pill, g.pill.H/2, pc)
 		vt := g.vol
@@ -336,16 +313,25 @@ func (q *painter) paintMediaControls(node NodeID, m *MediaElement, area Rect, st
 		if m.muted {
 			v = 0
 		}
-		c.rrect(Rect{vt.X, vt.Y, vt.W * v, vt.H}, 2, pal.played)
-		c.rrect(Rect{vt.X + vt.W*v - 6, vt.Y + vt.H/2 - 6, 12, 12}, 6, pal.thumb)
+		played, thumb := pal.played, pal.thumb
+		if m.audio {
+			// An audio element's volume bar is filled in the track's colour.
+			played, thumb = pal.track, rgb8(11, 11, 11)
+			if dark {
+				thumb = pal.thumb
+			}
+		}
+		c.rrect(Rect{vt.X, vt.Y, vt.W * v, vt.H}, 2, played)
+		vx := vt.X + 6 + v*math.Max(0, vt.W-12)
+		c.rrect(Rect{vx - 6, vt.Y + vt.H/2 - 6, 12, 12}, 6, thumb)
 	}
 	if focused && u.focus != mpNone && g.has[u.focus] && p.in().focusKeyboard {
 		r := g.rect[u.focus]
-		if u.focus == mpTimeline && !m.audio {
-			r = Rect{g.track.X - 2, g.track.Y - 8, g.track.W + 4, 20}
-		}
 		switch {
 		case u.focus == mpVolume:
+			if m.audio && g.hasP {
+				c.ringBox(Rect{g.vol.X - 2, g.pill.Y - 1, g.vol.W + 4, g.pill.H + 2}, 4)
+			}
 		case m.audio && u.focus == mpTimeline:
 			// The ring runs past the track by 17 px at its start and 18 at its
 			// end, over the whole height of the row but a pixel (observed in
@@ -363,9 +349,71 @@ func (q *painter) paintMediaControls(node NodeID, m *MediaElement, area Rect, st
 					l.PopClip()
 				}
 			} else {
-				c.ring(r.inset(2))
+				// The ring follows the timeline's box, one pixel in from
+				// the element's edges, and bulges round the thumb (observed
+				// in browsers).
+				c.ringTimeline(Rect{area.X + 1, g.track.Y + 1, area.W - 2, 22}, thumbX, thumbY)
 			}
 		}
+	}
+	if hasThumb {
+		c.rrect(Rect{thumbX - 6, thumbY - 6, 12, 12}, 6, pal.thumb)
+	}
+}
+
+// ringTimeline draws a video timeline's focus ring: the outline of the box
+// inner joined with a circle of 5 px round the thumb's middle, two dark pixels
+// wide with a white pixel outside them. The thumb is drawn over it.
+func (c *mediaPaint) ringTimeline(inner Rect, tx, ty float64) {
+	dark, white := rgb8(0x10, 0x10, 0x10), rgb8(255, 255, 255)
+	var b PathBuilder
+	timelineOutline(&b, inner, 3, tx, ty, 5, 3)
+	timelineOutline(&b, inner, 3, tx, ty, 5, 2)
+	c.q.l.FillPath(c.id(), b.P, FillEvenOdd, SolidPaint(white))
+	b.Reset()
+	timelineOutline(&b, inner, 3, tx, ty, 5, 2)
+	timelineOutline(&b, inner, 3, tx, ty, 5, 0)
+	c.q.l.FillPath(c.id(), b.P, FillEvenOdd, SolidPaint(dark))
+}
+
+// timelineOutline adds the outline of the rounded box inner (corner radius
+// rad) and the circle at (tx, ty) of radius cr, both grown by grow, to b: the
+// top edge bulges over the circle.
+func timelineOutline(b *PathBuilder, inner Rect, rad, tx, ty, cr, grow float64) {
+	x0, y0 := inner.X-grow, inner.Y-grow
+	x1, y1 := inner.X+inner.W+grow, inner.Y+inner.H+grow
+	rr, rc := rad+grow, cr+grow
+	b.MoveTo(x0+rr, y0)
+	if s := (ty - y0) / rc; s > -1 && s < 1 {
+		a := math.Asin(s)
+		b.LineTo(tx-rc*math.Cos(a), y0)
+		arcCubic(b, tx, ty, rc, math.Pi+a, 2*math.Pi-a)
+	}
+	b.LineTo(x1-rr, y0)
+	arcCubic(b, x1-rr, y0+rr, rr, -math.Pi/2, 0)
+	b.LineTo(x1, y1-rr)
+	arcCubic(b, x1-rr, y1-rr, rr, 0, math.Pi/2)
+	b.LineTo(x0+rr, y1)
+	arcCubic(b, x0+rr, y1-rr, rr, math.Pi/2, math.Pi)
+	b.LineTo(x0, y0+rr)
+	arcCubic(b, x0+rr, y0+rr, rr, math.Pi, 3*math.Pi/2)
+	b.Close()
+}
+
+// arcCubic continues the current path along the arc of a circle from angle a0
+// to a1 (radians, y down), in cubic pieces of at most a quarter turn.
+func arcCubic(b *PathBuilder, cx, cy, r, a0, a1 float64) {
+	n := int(math.Ceil(math.Abs(a1-a0) / (math.Pi / 2)))
+	if n < 1 {
+		n = 1
+	}
+	step := (a1 - a0) / float64(n)
+	k := 4.0 / 3.0 * math.Tan(step/4)
+	for i := 0; i < n; i++ {
+		s, e := a0+step*float64(i), a0+step*float64(i+1)
+		b.CubicTo(cx+r*(math.Cos(s)-k*math.Sin(s)), cy+r*(math.Sin(s)+k*math.Cos(s)),
+			cx+r*(math.Cos(e)+k*math.Sin(e)), cy+r*(math.Sin(e)-k*math.Cos(e)),
+			cx+r*math.Cos(e), cy+r*math.Sin(e))
 	}
 }
 
@@ -374,23 +422,6 @@ func (r Rect) inset(d float64) Rect {
 }
 
 func (r Rect) intersect(o Rect) Rect { return intersectRect(r, o) }
-
-// ring draws the focus ring of a part: two dark pixels with a white one
-// outside them.
-func (c *mediaPaint) ring(r Rect) {
-	dark, white := rgb8(0x10, 0x10, 0x10), rgb8(255, 255, 255)
-	rad := math.Min(r.W, r.H) / 2
-	var sides [4]BorderSide
-	for i := range sides {
-		sides[i] = BorderSide{Style: BorderSolid, Width: 2, Color: dark}
-	}
-	c.q.l.DrawBorder(c.id(), r, uniformRadii(rad), sides)
-	o := Rect{r.X - 1, r.Y - 1, r.W + 2, r.H + 2}
-	for i := range sides {
-		sides[i] = BorderSide{Style: BorderSolid, Width: 1, Color: white}
-	}
-	c.q.l.DrawBorder(c.id(), o, uniformRadii(rad+1), sides)
-}
 
 // ringBox draws a focus ring whose dark outer edge is outer: two dark pixels
 // inside it and a white one outside, with corners of radius rad.
@@ -424,18 +455,24 @@ func (c *mediaPaint) ringSquare(r Rect) {
 	c.q.l.DrawBorder(c.id(), o, uniformRadii(3), sides)
 }
 
-// mediaStyle is the style the control text is shaped in: 14px sans.
-func (q *painter) mediaStyle(base *Style) *Style {
+// mediaStyle is the style the control text is shaped in: sans at the given
+// size.
+func (q *painter) mediaStyle(base *Style, size float64) *Style {
 	s := inheritedStyle(base)
 	s.FontFamily = []string{"system-ui"}
-	s.FontSize = 14
+	s.FontSize = size
 	s.FontWeight = 400
 	return s
 }
 
 // mediaText draws a line of text starting at x, centred on cy.
 func (q *painter) mediaText(c *mediaPaint, text string, x, cy float64, col Color, base *Style) {
-	st := q.mediaStyle(base)
+	q.mediaTextSize(c, text, x, cy, col, base, 14)
+}
+
+// mediaTextSize is mediaText at a font size.
+func (q *painter) mediaTextSize(c *mediaPaint, text string, x, cy float64, col Color, base *Style, size float64) {
+	st := q.mediaStyle(base, size)
 	run := q.shapeEllipsis(text, st)
 	if run == nil || len(run.Glyphs) == 0 {
 		return
@@ -549,7 +586,7 @@ func (q *painter) paintAudioMenuRow(c *mediaPaint, m *MediaElement, r mediaMenuR
 			lineQuad(&b, rr.X+22, cy, rr.X+28, cy+6, 1.6)
 			c.path(&b, fg)
 		}
-		q.mediaText(c, label, rr.X+58, cy, fg, st)
+		q.mediaTextSize(c, label, rr.X+58, cy, fg, st, 12)
 		if r.checked {
 			var b PathBuilder
 			cx := rr.X + 160
@@ -560,20 +597,12 @@ func (q *painter) paintAudioMenuRow(c *mediaPaint, m *MediaElement, r mediaMenuR
 		return
 	}
 	if r.action == 1 {
-		// the speed icon: a ring with a play triangle
+		// the speed icon: a ring, dashed on its left half, round a play triangle
 		var b PathBuilder
-		cx := rr.X + 22
-		for i := 0; i < 16; i++ {
-			a0, a1 := float64(i)*math.Pi/8, float64(i+1)*math.Pi/8
-			lineQuad(&b, cx+8*math.Cos(a0), cy+8*math.Sin(a0), cx+8*math.Cos(a1), cy+8*math.Sin(a1), 1.6)
-		}
-		b.MoveTo(cx-2, cy-4)
-		b.LineTo(cx+4, cy)
-		b.LineTo(cx-2, cy+4)
-		b.Close()
+		iconSpeed.emit(&b, rr.X+23, cy, mediaIconScale)
 		c.path(&b, fg)
 	}
-	q.mediaText(c, r.label, rr.X+45, cy, fg, st)
+	q.mediaTextSize(c, r.label, rr.X+45, cy, fg, st, 12)
 	if r.checked {
 		var b PathBuilder
 		cx := rr.X + 22

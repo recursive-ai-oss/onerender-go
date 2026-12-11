@@ -149,6 +149,11 @@ func (p *Page) paintVisited(n onehtml.Node, st *Style) {
 	if vcs == nil {
 		return
 	}
+	p.copyVisitedColours(vcs, st)
+}
+
+// copyVisitedColours copies the colour properties of a visited-pass style.
+func (p *Page) copyVisitedColours(vcs *onehtml.ComputedStyle, st *Style) {
 	v := ComputedFrom(vcs, p.opts.DevicePixelRatio)
 	st.Color = v.Color
 	st.TextFill, st.HasTextFill = v.TextFill, v.HasTextFill
@@ -161,43 +166,14 @@ func (p *Page) paintVisited(n onehtml.Node, st *Style) {
 }
 
 // paintVisitedPseudo gives a generated box of a visited link, or of an element
-// inside one, the visited colours it inherits: a ::before or ::after takes its
-// text colour from its originating element, and the colours that follow
-// currentcolor follow it (CSS Selectors 4 section 8.2). A colour the box's own
-// rules set stays as the ordinary pass gave it, since the cascade offers no
-// visited pass for pseudo-elements.
-func (p *Page) paintVisitedPseudo(n onehtml.Node, cs *onehtml.ComputedStyle, st *Style) {
-	vcs := p.styles.VisitedStyle(n)
+// inside one, the colours of the visited pass of its own pseudo-element: a
+// rule such as a:visited::before { color: red } applies to it, and what it
+// does not set it inherits from the visited style of its element. As for
+// elements, only the colour properties change (CSS Selectors 4 section 6.1).
+func (p *Page) paintVisitedPseudo(n onehtml.Node, kind string, st *Style) {
+	vcs := p.styles.VisitedPseudoStyle(n, kind)
 	if vcs == nil {
 		return
 	}
-	v := ComputedFrom(vcs, p.opts.DevicePixelRatio)
-	old := st.Color
-	if src, ok := cs.Source("color"); ok && src.Inherited {
-		st.Color = v.Color
-	}
-	if src, ok := cs.Source("-webkit-text-fill-color"); ok && src.Inherited {
-		st.TextFill, st.HasTextFill = v.TextFill, v.HasTextFill
-	}
-	if st.Color == old {
-		return
-	}
-	// Colours that were currentcolor were resolved against the old text colour.
-	for i := range st.BorderColor {
-		if st.BorderColor[i] == old {
-			st.BorderColor[i] = st.Color
-		}
-	}
-	if st.BackgroundColor == old {
-		st.BackgroundColor = st.Color
-	}
-	if st.Paint.Deco.Color == old {
-		st.Paint.Deco.Color = st.Color
-	}
-	if st.Paint.Outline.Color == old {
-		st.Paint.Outline.Color = st.Color
-	}
-	if st.ColumnRuleColor == old {
-		st.ColumnRuleColor = st.Color
-	}
+	p.copyVisitedColours(vcs, st)
 }
