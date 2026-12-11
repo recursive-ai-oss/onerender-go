@@ -8,6 +8,7 @@ All notable changes to this module are documented here. The format follows [Keep
 - `Page.CursorAt` reports `auto` where nothing sets a cursor (the host picks an arrow or a text cursor), instead of turning it into `default`; an explicit `default` stays `default`.
 - The containing block of a positioned inline box takes its corners by the direction of the block that holds the lines, so a left-to-right span in a right-to-left block starts at the right end of its first line.
 - An empty `href` names the document itself for `:visited`, so a link to `""` matches when the host lists the document's address as visited.
+- A change of `flex-wrap: balance` or `flex-line-count` restyles the box (the style comparison had missed both).
 - A column flex container with `flex-wrap: balance` and an automatic height takes its max-content width from the balanced lines, not one tall column.
 - Builds on onehtml with `flex-wrap: balance` and `flex-line-count`; lines are balanced to the shortest bound that fits the line count (`FlexStyle.Balance`, `FlexStyle.LineCount`), and `ruby-overhang: none`, `image-set()` negative resolutions and `sibling-index()` follow that onehtml.
 - The fields of a date or time input run left to right from the left edge of the editing area in a right-to-left control.
