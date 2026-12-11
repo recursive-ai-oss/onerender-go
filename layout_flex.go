@@ -1752,6 +1752,9 @@ func (c *layoutCtx) flexIntrinsic(b *Box) (min, max float64) {
 	if !ax.row && wrap && st.Height.Kind == LengthPx {
 		return c.flexColumnWrapIntrinsic(b, items)
 	}
+	if !ax.row && wrap && st.Flex.Balance && st.Height.Kind != LengthPx {
+		return c.flexColumnBalanceIntrinsic(b, items)
+	}
 	n := 0
 	ms, me, cs, ce := flexTrimSides(st, ax)
 	for ii, it := range items {
@@ -1840,6 +1843,62 @@ func (c *layoutCtx) stretchedRatioWidth(b *Box, it *flexItem, singleRow bool) (f
 	return w + e.bpH() + e.ml + e.mr, true
 }
 
+// columnItemMeasure returns the min and max content widths of an item of a
+// column container, its edges, and its border-box height at its max-content
+// width.
+func (c *layoutCtx) columnItemMeasure(it *flexItem, bfc *bfcState, cst *Style) (cmin, cmax float64, ie edgeSet, h float64) {
+	cmin, cmax = c.contribution(it.box)
+	ie = edgeSetNoPercent(it.st)
+	if fl := &it.st.Flex; fl.Basis.Kind == LengthPx && !fl.BasisContent {
+		h = contentFromSpecified(fl.Basis.Px, it.st, ie.bpV()) + ie.bpV()
+	} else if v, ok := c.specifiedSize(it.st.Height, 0, false); ok {
+		h = contentFromSpecified(v, it.st, ie.bpV()) + ie.bpV()
+	} else {
+		bw := math.Max(0, cmax-ie.ml-ie.mr)
+		out := c.layoutBlock(it.box, flowIn{bfc: bfc, cbW: bw, fixedW: bw, hasFixedW: true, forceNewBFC: true, autoH: true, dir: cst.Direction})
+		h = out.frag.H
+	}
+	return
+}
+
+// flexColumnBalanceIntrinsic sizes a column container with a balanced wrap
+// and an automatic height: the items are split into the balanced lines at
+// their natural heights, and the width is the sum of the widest item of each
+// line.
+func (c *layoutCtx) flexColumnBalanceIntrinsic(b *Box, items []*flexItem) (min, max float64) {
+	st := b.Style
+	rowGap, colGap := 0.0, 0.0
+	if l := st.Flex.RowGap; l.IsLengthPercentage() && !l.HasPercent() {
+		rowGap = math.Max(0, l.Resolve(0))
+	}
+	if l := st.Flex.ColumnGap; l.IsLengthPercentage() && !l.HasPercent() {
+		colGap = math.Max(0, l.Resolve(0))
+	}
+	bfc := &bfcState{}
+	cmax := make(map[*flexItem]float64, len(items))
+	for _, it := range items {
+		cn, cx, ie, h := c.columnItemMeasure(it, bfc, st)
+		it.e = ie
+		it.hypo, it.pbM = h, 0
+		it.mMS, it.mME = ie.mt, ie.mb
+		cmax[it] = cx
+		min = math.Max(min, cn)
+	}
+	fx := &flexRun{c: c, b: b, st: st, ax: c.flexAxesOf(st), gapM: rowGap}
+	lines := fx.breakLines0(items, math.Inf(1))
+	for i, ln := range lines {
+		w := 0.0
+		for _, it := range ln.items {
+			w = math.Max(w, cmax[it])
+		}
+		if i > 0 {
+			max += colGap
+		}
+		max += w
+	}
+	return
+}
+
 // flexColumnWrapIntrinsic sizes a wrapping column container with a specified
 // height: the lines are its columns, so its width is the sum of the
 // widest item of each line.
@@ -1869,18 +1928,7 @@ func (c *layoutCtx) flexColumnWrapIntrinsic(b *Box, items []*flexItem) (min, max
 	}
 	count := 0
 	for _, it := range items {
-		cmin, cmax := c.contribution(it.box)
-		ie := edgeSetNoPercent(it.st)
-		var h float64
-		if fl := &it.st.Flex; fl.Basis.Kind == LengthPx && !fl.BasisContent {
-			h = contentFromSpecified(fl.Basis.Px, it.st, ie.bpV()) + ie.bpV()
-		} else if v, ok := c.specifiedSize(it.st.Height, 0, false); ok {
-			h = contentFromSpecified(v, it.st, ie.bpV()) + ie.bpV()
-		} else {
-			bw := math.Max(0, cmax-ie.ml-ie.mr)
-			out := c.layoutBlock(it.box, flowIn{bfc: bfc, cbW: bw, fixedW: bw, hasFixedW: true, forceNewBFC: true, autoH: true, dir: st.Direction})
-			h = out.frag.H
-		}
+		cmin, cmax, ie, h := c.columnItemMeasure(it, bfc, st)
 		if w, ok := c.flexGrownRatioWidth(it, &ie, h, limit, len(items) == 1); ok {
 			cmin, cmax = w+ie.ml+ie.mr, w+ie.ml+ie.mr
 		}
