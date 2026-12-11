@@ -478,6 +478,12 @@ func (q *painter) paintOutline(op *paintOp) {
 		if m := q.p.mediaWithControls(f.Node); m != nil && m.ui.focus != mpNone {
 			return
 		}
+		// A date or time control whose picker button has the focus rings the
+		// button instead (see dateIndicator), and one whose picker is open
+		// shows no ring: the focus is in the picker.
+		if c := q.p.control(f.Node); c != nil && c.dt != nil && (c.dt.onBtn || q.p.in().open == f.Node) && q.p.in().focus == f.Node {
+			return
+		}
 	}
 	// Table columns and column groups generate no box of their own to ring
 	// (CSS 2.2 section 17.3: only their cells are affected by them).

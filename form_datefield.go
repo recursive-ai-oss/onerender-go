@@ -647,7 +647,7 @@ func (p *Page) syncDateFace(id NodeID, c *ctl) {
 			}
 			fs.Margin[EdgeLeft] = PxLength(em*st.FontSize - p.measureString(st, " "))
 		}
-		if focused && fi == s.cur {
+		if focused && fi == s.cur && !s.onBtn {
 			fs.BackgroundColor = selectionFill
 			fs.Color = rgb8(255, 255, 255)
 		}

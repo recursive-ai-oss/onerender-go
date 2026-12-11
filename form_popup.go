@@ -160,14 +160,13 @@ func (p *Page) popMetricsOf(st *Style) popMetrics {
 }
 
 // placePopup puts a popup of size w by h under the control, or above it when
-// there is no room below, and inside the viewport.
+// there is no room below and room above. A popup that fits neither way stays
+// under the control and extends past the viewport, as a browser's does.
 func (p *Page) placePopup(r Rect, w, h float64) Rect {
 	vw, vh := p.Viewport()
 	y := r.Y + r.H
 	if y+h > vh && r.Y >= h {
 		y = r.Y - h
-	} else if y+h > vh {
-		y = math.Max(0, vh-h)
 	}
 	x := math.Min(r.X, math.Max(0, vw-w))
 	return Rect{x, y, w, h}
