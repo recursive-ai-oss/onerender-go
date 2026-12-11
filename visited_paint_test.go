@@ -79,3 +79,51 @@ func TestVisitedSVGFillAndStroke(t *testing.T) {
 		t.Errorf("visited svg style %q, want the visited fill and stroke", after)
 	}
 }
+
+// A rule written for the generated box of a visited link applies to it, with
+// colours only: the box's width stays the unvisited one. The marker of a list
+// item that is a link follows its own :visited rule as well.
+func TestVisitedPseudoElementOwnRule(t *testing.T) {
+	const src = `<style>a.b::before{content:"";display:inline-block;width:10px;height:10px;background:#00f}
+a.b:visited::before{background:#0f0;width:30px}
+a.m{display:list-item;list-style:disc inside}
+a.m::marker{color:#00f}a.m:visited::marker{color:#0f0}</style>
+<body style="margin:0"><a class=b id=seen href="/seen"></a><br><a class=b id=new href="/new"></a><a class=m id=ms href="/seen">x</a><a class=m id=mn href="/new">x</a>`
+	p := NewPage(Options{Width: 200, Height: 100, Fonts: loadTestFonts(t), BaseURL: "http://x.test/"})
+	if err := p.LoadDocument(parseHTML(t, src)); err != nil {
+		t.Fatal(err)
+	}
+	p.SetVisitedURLs([]string{"http://x.test/seen"})
+	p.Layout()
+	l := NewDisplayList()
+	if err := p.Paint(l, PaintOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	var greens, blues int
+	for _, it := range l.Items() {
+		if it.Kind != ItemFillRect {
+			continue
+		}
+		switch it.Paint.Color {
+		case Color{0, 1, 0, 1}:
+			greens++
+			if w := it.Rect.W; w != 10 {
+				t.Errorf("visited box is %v wide, want 10 (only colours change)", w)
+			}
+		case Color{0, 0, 1, 1}:
+			blues++
+		}
+	}
+	if greens != 1 || blues != 1 {
+		t.Errorf("%d green and %d blue boxes, want one of each", greens, blues)
+	}
+	for id, want := range map[string]Color{"ms": {0, 1, 0, 1}, "mn": {0, 0, 1, 1}} {
+		m := p.Tree().PseudoNode(byID(t, p, id), PseudoMarker)
+		if m == NoNode {
+			t.Fatalf("%s has no marker", id)
+		}
+		if got := p.Tree().Style(m).Color; got != want {
+			t.Errorf("marker of %s is %v, want %v", id, got, want)
+		}
+	}
+}

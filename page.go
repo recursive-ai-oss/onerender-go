@@ -921,7 +921,7 @@ func (p *Page) syncPseudos(id NodeID, n onehtml.Node) {
 			ps.Emph = emphasisOf(cs, ost, ps.WritingMode.Vertical(), nil)
 			ps.Emph.resolveAuto(ps.Lang)
 			if p.insideVisited(n.Index()) {
-				p.paintVisitedPseudo(n, cs, ps)
+				p.paintVisitedPseudo(n, k.name, ps)
 			}
 			if p.anchorDep && k.which != PseudoMarker {
 				p.fixAnchorPseudo(ps, cs, n, k.name)
