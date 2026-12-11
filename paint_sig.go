@@ -52,7 +52,14 @@ func (p *Page) controlSig() uint64 {
 	}
 	if s := p.sel; s != nil {
 		// the highlight of the selected document text
-		h = h.u(uint64(s.anchor.Node)).u(uint64(s.anchor.Offset)).u(uint64(s.focus.Node)).u(uint64(s.focus.Offset)).b(s.dragging)
+		// A collapsed selection paints nothing of its own: the caret of an
+		// editing host is the paint mark's, and a caret that moves is
+		// patched into the list.
+		if s.anchor == s.focus {
+			h = h.u(1).b(s.dragging)
+		} else {
+			h = h.u(uint64(s.anchor.Node)).u(uint64(s.anchor.Offset)).u(uint64(s.focus.Node)).u(uint64(s.focus.Offset)).b(s.dragging)
+		}
 	}
 	f := p.forms
 	if f == nil {
@@ -62,15 +69,21 @@ func (p *Page) controlSig() uint64 {
 		h = h.u(uint64(b.node)).s(b.msg)
 	}
 	if in := f.in; in != nil {
-		h = h.u(uint64(in.focus)).b(in.focusKeyboard).u(uint64(in.hover)).u(uint64(in.active)).
-			u(uint64(in.open)).u(uint64(in.hi)).b(in.pageBlurred).u(uint64(in.drag)).u(uint64(in.dragRange)).
-			b(p.CaretVisible())
+		h = h.u(uint64(in.focus)).b(in.focusKeyboard).u(uint64(p.sigControl(in.hover))).u(uint64(p.sigControl(in.active))).
+			u(uint64(in.open)).u(uint64(in.hi)).b(in.pageBlurred).u(uint64(p.sigControl(in.drag))).u(uint64(in.dragRange))
 	}
 	var sum uint64
 	for id, c := range f.ctls {
 		x := sigOffset.u(uint64(id)).u(uint64(c.kind)).s(c.typ).f(c.w).f(c.h).f(c.autoW).f(c.autoH).
-			s(c.value).b(c.checked).b(c.indet).u(uint64(c.selA)).u(uint64(c.selF)).
-			f(c.scrollL).u(uint64(c.selIndex)).s(c.shown)
+			s(c.value).b(c.checked).b(c.indet)
+		// The caret of a text control is the host's to draw (CaretRect), so a
+		// collapsed selection paints nothing and moving it needs no new list.
+		if c.selA == c.selF {
+			x = x.u(1)
+		} else {
+			x = x.u(uint64(c.selA)).u(uint64(c.selF))
+		}
+		x = x.f(c.scrollL).u(uint64(c.selIndex)).s(c.shown)
 		for _, i := range c.selSet {
 			x = x.u(uint64(i))
 		}
@@ -92,4 +105,17 @@ func (p *Page) controlSig() uint64 {
 		sum += uint64(x) // order-free: map iteration order must not matter
 	}
 	return uint64(h) ^ sum*0x9e3779b97f4a7c15
+}
+
+// sigControl is n when it is a control whose look follows a press or a drag
+// on it, and NoNode otherwise: a text field's selection is hashed by itself,
+// and any other node paints the same pressed or not.
+func (p *Page) sigControl(n NodeID) NodeID {
+	if n == NoNode {
+		return NoNode
+	}
+	if c := p.control(n); c != nil && !c.isTextEditable() {
+		return n
+	}
+	return NoNode
 }

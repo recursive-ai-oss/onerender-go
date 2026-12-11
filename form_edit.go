@@ -91,14 +91,35 @@ func (c *ctl) noteAfter() {
 // graphemeBefore and graphemeAfter return the offsets (UTF-16) of the
 // grapheme cluster boundaries next to off.
 func graphemeBounds(s string) []int {
+	out, _ := graphemeBoundsScan(s)
+	return out
+}
+
+// graphemeBoundsScan is graphemeBounds that also returns how many bytes it
+// counted UTF-16 units over, which stays the length of s however many
+// boundaries there are.
+func graphemeBoundsScan(s string) ([]int, int) {
 	var out []int
+	scanned := 0
+	// The breaks come in increasing order, so the UTF-16 count advances over
+	// the bytes between two of them rather than from the start each time.
+	prev, units := 0, 0
 	for b := range onefont.GraphemeBreaks(s) {
-		out = append(out, unitOffset(s, b))
+		b = min(b, len(s))
+		if b >= prev {
+			units += utf16Len(s[prev:b])
+			scanned += b - prev
+			prev = b
+		} else {
+			units, prev = unitOffset(s, b), b
+			scanned += b
+		}
+		out = append(out, units)
 	}
 	if len(out) == 0 || out[0] != 0 {
 		out = append([]int{0}, out...)
 	}
-	return out
+	return out, scanned
 }
 
 func prevBound(bs []int, off int) int {

@@ -43,14 +43,29 @@ func (p *Page) caretColorOf(id NodeID) Color {
 // everything else (observed in browsers; the HTML Standard leaves the look of
 // the caret to the user agent).
 func (q *painter) paintCaret() {
-	p := q.p
-	host := p.focusedHost()
-	if host == NoNode || p.sel == nil || p.sel.anchor != p.sel.focus || p.docComposing() || !p.CaretVisible() {
-		return
+	if host, r, c, on, ok := q.p.hostCaret(); ok {
+		if !on {
+			c = Color{}
+		}
+		q.l.SetNode(host)
+		q.l.FillRect(q.uid(host, partCaret, 0), r, SolidPaint(c))
 	}
-	r, ok := p.caretRect(p.sel.focus)
+}
+
+// hostCaret returns what the caret of the focused editing host draws: its
+// host, rectangle and colour, and whether the blink has it on. ok is false
+// when there is no caret to draw (the selection is not collapsed, or a
+// composition is under way). While the selection is collapsed the caret is
+// always an item of the list, transparent in the off phase, so a blink changes
+// one item in place and the shape of the list stays the same.
+func (p *Page) hostCaret() (host NodeID, r Rect, c Color, on, ok bool) {
+	host = p.focusedHost()
+	if host == NoNode || p.sel == nil || p.sel.anchor != p.sel.focus || p.docComposing() {
+		return NoNode, Rect{}, Color{}, false, false
+	}
+	r, ok = p.caretRect(p.sel.focus)
 	if !ok {
-		return
+		return NoNode, Rect{}, Color{}, false, false
 	}
 	owner := p.sel.focus.Node
 	if p.tree.Kind(owner) == NodeText {
@@ -59,6 +74,48 @@ func (q *painter) paintCaret() {
 	if owner == NoNode {
 		owner = host
 	}
-	q.l.SetNode(host)
-	q.l.FillRect(q.uid(host, partCaret, 0), Rect{r.X, r.Y, 1, r.H}, SolidPaint(p.caretColorOf(owner)))
+	return host, Rect{r.X, r.Y, 1, r.H}, p.caretColorOf(owner), p.CaretVisible(), true
+}
+
+// patchCaret brings the caret item of a list painted with the caret in another
+// blink phase or place in line with the page, without painting anything else.
+// The caret is the last item of a list, so a move takes it off and puts it on
+// again; a blink with the caret where it was rewrites its colour in place. It
+// reports false when the list is not in a shape that allows it.
+func (p *Page) patchCaret(l *DisplayList) bool {
+	if l.frames || len(l.stack) != 0 {
+		return false
+	}
+	host, r, c, on, ok := p.hostCaret()
+	if !ok {
+		return false
+	}
+	id := MakeItemID(uint32(host), partCaret, 0)
+	if !on {
+		c = Color{}
+	}
+	i, found := l.ids[id]
+	switch {
+	case !found:
+		return false
+	case int(i) >= len(l.items) || l.items[i].Kind != ItemFillRect:
+		return false
+	case l.items[i].Rect != r:
+		if int(i) != len(l.items)-1 {
+			return false
+		}
+		l.items[i] = Item{}
+		l.items = l.items[:i]
+		delete(l.ids, id)
+		l.stamp++
+		l.SetNode(host)
+		return l.FillRect(id, r, SolidPaint(c)) == nil
+	}
+	pt := SolidPaint(c)
+	h := newHasher(ItemFillRect)
+	h.rect(r)
+	l.paintHash(&h, pt)
+	l.stamp++
+	l.items[i].Paint, l.items[i].Content = pt, uint64(h)
+	return true
 }
