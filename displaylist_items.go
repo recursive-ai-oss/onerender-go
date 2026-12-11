@@ -344,6 +344,7 @@ func filterHash(h *hasher, ops []FilterOp) {
 		if o.Kind == FilterSVG {
 			h.str(o.Ref)
 			h.str(o.Defs)
+			h.str(o.Doc)
 			h.rect(o.Box)
 			h.rect(o.Region)
 		}

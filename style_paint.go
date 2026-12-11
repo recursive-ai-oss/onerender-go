@@ -350,8 +350,10 @@ type PaintStyle struct {
 	Deco       DecorationSpec
 	Filter     []FilterOp
 	// FilterRef is the id of the filter element when the filter property is a
-	// single url(); empty for any other value.
+	// single url(); empty for any other value. FilterDoc is the address of the
+	// SVG document the url() names, empty for a reference into the page itself.
 	FilterRef         string
+	FilterDoc         string
 	Backdrop          []FilterOp
 	Blend             BlendMode
 	Clip              *ClipShape
@@ -1325,19 +1327,27 @@ func parseRadiusList(s string) [8]Length {
 }
 
 // filterURLRef returns the id in a filter value that is one url(#id), or "".
-func filterURLRef(s string) string {
+func filterURLRef(s string) (id, doc string) {
 	s = trimSpace(s)
-	if !hasPrefix(s, "url(") || s[len(s)-1] != ')' || indexOf(s, ")") != len(s)-1 {
-		return ""
+	if !hasPrefix(s, "url(") || s[len(s)-1] != ')' {
+		return "", ""
 	}
 	ref := trimSpace(s[4 : len(s)-1])
 	if n := len(ref); n >= 2 && (ref[0] == '"' || ref[0] == '\'') && ref[n-1] == ref[0] {
 		ref = ref[1 : n-1]
 	}
 	if len(ref) > 1 && ref[0] == '#' {
-		return ref[1:]
+		if indexOf(s, ")") != len(s)-1 {
+			return "", ""
+		}
+		return ref[1:], ""
 	}
-	return ""
+	// A reference into another document: the fragment after the last '#' is
+	// the filter's id.
+	if i := strings.LastIndexByte(ref, '#'); i > 0 && i < len(ref)-1 && len(ref) <= 1<<20 {
+		return ref[i+1:], ref[:i]
+	}
+	return "", ""
 }
 
 func parseClipPath(s string) *ClipShape {
@@ -1988,7 +1998,7 @@ func parsePaintStyle(st *Style, get func(string) string, getPx func(string) stri
 		parseDecoInset(d, getPx("text-decoration-inset"))
 	}
 	ps.Filter = parseFilterList(getPx("filter"), cur)
-	ps.FilterRef = filterURLRef(get("filter"))
+	ps.FilterRef, ps.FilterDoc = filterURLRef(get("filter"))
 	ps.Backdrop = parseFilterList(getPx("backdrop-filter"), cur)
 	if b, ok := ParseBlendMode(get("mix-blend-mode")); ok {
 		ps.Blend = b

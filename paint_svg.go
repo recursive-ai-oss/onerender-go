@@ -785,6 +785,28 @@ func (p *Page) svgCascadeBase(id NodeID) (string, string) {
 		// An invalid declaration is dropped, so the attribute stands.
 		xf = ""
 	}
+	p.svgMaskDecls(cs, add)
+	// The individual transform properties are the SVG renderer's to apply
+	// (CSS Transforms 2 section 3): it resolves their percentages against the
+	// transform-box, so the origin and box a rule gave go along, and the
+	// transform that rule gave stays an attribute.
+	indiv := false
+	for _, name := range [...]string{"translate", "rotate", "scale"} {
+		if src, ok := cs.Source(name); ok && !src.Initial && !src.Inherited {
+			if v := trimSpace(cs.Get(name)); v != "" && v != "none" {
+				add(name, v)
+				indiv = true
+			}
+		}
+	}
+	if indiv {
+		for _, name := range [...]string{"transform-origin", "transform-box"} {
+			if src, ok := cs.Source(name); ok && !src.Initial && !src.Inherited {
+				add(name, cs.Get(name))
+			}
+		}
+		return b.String(), svgTransformAttr(xf)
+	}
 	if vb, ok := p.svgViewBoxTransform(id, cs, xf); ok {
 		return b.String(), vb
 	}
