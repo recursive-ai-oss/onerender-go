@@ -197,6 +197,8 @@ type Page struct {
 	invDep bool
 	// pseudoRules says an author rule styles a pseudo-element.
 	pseudoRules bool
+	// scrollButtonRules says a rule may style a ::scroll-button().
+	scrollButtonRules bool
 	// userFrom is where the options the caller gave start in styleOpts.
 	userFrom int
 	// flipped lists the scroll containers whose scrollbars changed in the
@@ -241,7 +243,18 @@ type Page struct {
 
 	nodeFrags [][]fragRect
 	indexed   bool // nodeFrags describes the current fragment tree
-	laidOut   bool
+
+	// srcMaps caches the source maps of text boxes for one layout.
+	srcMaps       map[segKey][]int32
+	srcMapLayouts int
+	srcMapBytes   int
+	srcMapBuilds  int
+	fullPaints    int // paints that built a list from scratch; tests count them
+	pseudoShare   map[pseudoKey]*Style
+	pseudoShareOf *onehtml.Styles
+	buttonQueries int // cascade queries for scroll buttons; tests count them
+	pseudoBuilds  int // pseudo-element styles read in full; tests count them
+	laidOut       bool
 	// cqSeen is set once the page has a query container (container-type size
 	// or inline-size); cqSnap holds the container sizes the cascade was last
 	// given, so a cascade run again under the same layout keeps them.
@@ -932,55 +945,64 @@ func (p *Page) syncPseudos(id NodeID, n onehtml.Node) {
 		var pcs *onehtml.ComputedStyle
 		if cs := p.styles.PseudoStyle(n, k.name); cs != nil {
 			pcs = cs
-			ps = ComputedFrom(cs, p.opts.DevicePixelRatio)
-			// A generated box is in the language of its originating element
-			// (HTML: lang applies to the element's content), so its text shapes
-			// together with the element's own text.
-			if ost != nil {
-				ps.Lang = ost.Lang
-			}
-			fixOriginalDisplay(ps, cs)
-			// A generated box can be a grid container or a grid item; the
-			// cascade's text for it has no matched rules to re-read, so only
-			// the computed values are used.
-			parseGridStyle(ps, cs, nil, onehtml.Node{}, unitCtx{fs: ps.FontSize, rootFs: 16, vw: p.opts.Width, vh: p.opts.Height})
-			applyZoom(ps, float64(zoomOf(cs.Get("zoom"))*ost.effZoom()), p.opts.DevicePixelRatio)
-			ps.Emph = emphasisOf(cs, ost, ps.WritingMode.Vertical(), nil)
-			ps.Emph.resolveAuto(ps.Lang)
-			if p.insideVisited(n.Index()) {
-				p.paintVisitedPseudo(n, k.name, ps)
-			}
-			if p.anchorDep && k.which != PseudoMarker {
-				p.fixAnchorPseudo(ps, cs, n, k.name)
-			}
-			switch k.which {
-			case PseudoMarker:
-				spaceDeclared := false
-				for _, d := range cs.DeclaredProperties() {
-					switch d {
-					case "unicode-bidi":
-						ps.BidiDeclared = true
-					case "white-space", "white-space-collapse", "text-wrap-mode", "text-wrap":
-						spaceDeclared = true
+			key, shareable := p.pseudoShareKey(cs, ost, k.which, k.name, n)
+			if shared, ok := p.pseudoShare[key]; shareable && ok {
+				ps = shared
+			} else {
+				p.pseudoBuilds++
+				ps = ComputedFrom(cs, p.opts.DevicePixelRatio)
+				// A generated box is in the language of its originating element
+				// (HTML: lang applies to the element's content), so its text shapes
+				// together with the element's own text.
+				if ost != nil {
+					ps.Lang = ost.Lang
+				}
+				fixOriginalDisplay(ps, cs)
+				// A generated box can be a grid container or a grid item; the
+				// cascade's text for it has no matched rules to re-read, so only
+				// the computed values are used.
+				parseGridStyle(ps, cs, nil, onehtml.Node{}, unitCtx{fs: ps.FontSize, rootFs: 16, vw: p.opts.Width, vh: p.opts.Height})
+				applyZoom(ps, float64(zoomOf(cs.Get("zoom"))*ost.effZoom()), p.opts.DevicePixelRatio)
+				ps.Emph = emphasisOf(cs, ost, ps.WritingMode.Vertical(), nil)
+				ps.Emph.resolveAuto(ps.Lang)
+				if p.insideVisited(n.Index()) {
+					p.paintVisitedPseudo(n, k.name, ps)
+				}
+				if p.anchorDep && k.which != PseudoMarker {
+					p.fixAnchorPseudo(ps, cs, n, k.name)
+				}
+				switch k.which {
+				case PseudoMarker:
+					spaceDeclared := false
+					for _, d := range cs.DeclaredProperties() {
+						switch d {
+						case "unicode-bidi":
+							ps.BidiDeclared = true
+						case "white-space", "white-space-collapse", "text-wrap-mode", "text-wrap":
+							spaceDeclared = true
+						}
+					}
+					if !spaceDeclared {
+						// The marker keeps its spaces and may still wrap where
+						// line-break, word-break, overflow-wrap or hyphens allow it
+						// (CSS Pseudo-Elements 4 section 4.1: these apply to
+						// ::marker).
+						ps.Collapse, ps.NoWrap = WhiteSpaceCollapsePreserve, !markerWraps(ps)
+					}
+					if ost == nil || !ost.isListItem() {
+						ps = nil
+					}
+				default:
+					applyContentGradient(ps, p.opts.DevicePixelRatio)
+					if ps.Display == DisplayRubyText && ost != nil {
+						generatedAnnotationDefaults(ps, cs, ost)
+					}
+					if c := trimSpace(ps.Content); c == "none" || c == "normal" || c == "" || contentNamesReservedCounter(c) {
+						ps = nil
 					}
 				}
-				if !spaceDeclared {
-					// The marker keeps its spaces and may still wrap where
-					// line-break, word-break, overflow-wrap or hyphens allow it
-					// (CSS Pseudo-Elements 4 section 4.1: these apply to
-					// ::marker).
-					ps.Collapse, ps.NoWrap = WhiteSpaceCollapsePreserve, !markerWraps(ps)
-				}
-				if ost == nil || !ost.isListItem() {
-					ps = nil
-				}
-			default:
-				applyContentGradient(ps, p.opts.DevicePixelRatio)
-				if ps.Display == DisplayRubyText && ost != nil {
-					generatedAnnotationDefaults(ps, cs, ost)
-				}
-				if c := trimSpace(ps.Content); c == "none" || c == "normal" || c == "" || contentNamesReservedCounter(c) {
-					ps = nil
+				if shareable {
+					p.storePseudoShare(key, ps)
 				}
 			}
 		}

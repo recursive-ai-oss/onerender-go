@@ -301,11 +301,20 @@ func (p *Page) PaintContext(ctx context.Context, l *DisplayList, opts PaintOptio
 		// Nothing a paint reads has moved since this list was painted, and
 		// nobody has touched the list: it is what a paint would make.
 		return nil
+	} else if ok && l.paintedBy == p && l.mark.caret != mk.caret && l.mark.withCaret(mk.caret) == mk && p.patchCaret(l) {
+		// Only the blink of an editing host's caret has moved: the caret is
+		// the last item, so it comes off or goes on and nothing is painted
+		// again, however large the page.
+		if mk, ok := p.paintMarkFor(l, opts); ok {
+			l.mark = mk
+		}
+		return nil
 	}
 	if done, err := p.paintViewTransition(ctx, l, opts); done {
 		return err
 	}
 	l.Clear()
+	p.fullPaints++
 	if p.anim != nil {
 		p.anim.beginPaint()
 	}
@@ -379,6 +388,31 @@ type paintMark struct {
 	ctl     uint64 // the signature of control and interaction state
 	images  int
 	scrollP bool
+	caret   caretMark
+}
+
+// caretMark is the state of an editing host's caret as a paint reads it: the
+// blink phase and the place it stands at. A change of it alone is patched into
+// a list rather than painted again.
+type caretMark struct {
+	on  bool
+	pos uint64
+}
+
+// caretMark returns the state of the caret of the focused editing host: zero
+// when there is none or the selection is a range.
+func (p *Page) caretMark() caretMark {
+	if p.focusedHost() == NoNode || p.sel == nil || p.sel.anchor != p.sel.focus {
+		return caretMark{}
+	}
+	f := p.sel.focus
+	return caretMark{p.CaretVisible(), uint64(sigOffset.u(uint64(f.Node)).u(uint64(f.Offset)).u(uint64(p.focusedHost())))}
+}
+
+// withCaret is m with its caret state set to c.
+func (m paintMark) withCaret(c caretMark) paintMark {
+	m.caret = c
+	return m
 }
 
 // paintMarkFor returns the mark of the page as a paint into l would see it;
@@ -392,7 +426,7 @@ func (p *Page) paintMarkFor(l *DisplayList, opts PaintOptions) (paintMark, bool)
 	if p.fonts != nil && p.fonts.host != nil {
 		gen = p.fonts.host.gen
 	}
-	return paintMark{p.layouts, p.paintGen + p.imageGen(), p.scrollGen, gen, l.stamp, opts.Tags, p.opts.DevicePixelRatio, p.opts.Width, p.opts.Height, p.controlSig(), len(p.imgs.list), opts.ScrollPatch}, true
+	return paintMark{p.layouts, p.paintGen + p.imageGen(), p.scrollGen, gen, l.stamp, opts.Tags, p.opts.DevicePixelRatio, p.opts.Width, p.opts.Height, p.controlSig(), len(p.imgs.list), opts.ScrollPatch, p.caretMark()}, true
 }
 
 // uid makes an item id for an owner and part, bumping the sub-index when the

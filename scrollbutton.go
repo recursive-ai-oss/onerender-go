@@ -1,6 +1,8 @@
 package onerender
 
 import (
+	"strings"
+
 	"recursiveai.org/go/onehtml"
 )
 
@@ -26,9 +28,22 @@ var scrollButtonDirs = [4]string{"block-start", "inline-start", "inline-end", "b
 func (p *Page) syncScrollButtons(id NodeID, n onehtml.Node) {
 	t := p.tree
 	any := false
+	if !p.scrollButtonRules {
+		// Without a rule that mentions ::scroll-button() no element has one
+		// (the user-agent sheet makes no box on its own), and asking the
+		// cascade four times for every element of a large page costs more than
+		// the rest of its style.
+		for i := range scrollButtonDirs {
+			if t.nodes[id].psb[i] != NoNode {
+				t.SetPseudo(id, PseudoScrollButtonBlockStart+Pseudo(i), nil)
+			}
+		}
+		return
+	}
 	for i, dir := range scrollButtonDirs {
 		which := PseudoScrollButtonBlockStart + Pseudo(i)
 		var bs *Style
+		p.buttonQueries++
 		if pcs := p.styles.PseudoStyle(n, "scroll-button("+dir+")"); pcs != nil {
 			bs = ComputedFrom(pcs, p.opts.DevicePixelRatio)
 			parseGridStyle(bs, pcs, nil, onehtml.Node{}, unitCtx{fs: bs.FontSize, rootFs: 16, vw: p.opts.Width, vh: p.opts.Height})
@@ -195,4 +210,21 @@ func applyButtonFocusRing(s *Style, declared []string) {
 		}
 	}
 	s.Paint.Outline = OutlineSpec{Style: BorderSolid, Width: 1, Color: rgb8(16, 16, 16), Auto: true}
+}
+
+// docHasScrollButtonRules reports whether any author rule of doc mentions a
+// ::scroll-button() pseudo-element, or the document has shadow trees whose
+// sheets this scan does not follow.
+func docHasScrollButtonRules(doc *onehtml.Document) bool {
+	if doc.HasShadowRoots() {
+		return true
+	}
+	for _, sh := range doc.Stylesheets() {
+		for r := range sh.Rules() {
+			if strings.Contains(asciiLower(r.Selector()), "scroll-button") {
+				return true
+			}
+		}
+	}
+	return false
 }
