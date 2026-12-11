@@ -57,6 +57,13 @@ type hostEditState struct {
 	after  TextPosition // where that edit left the caret
 	goalX  float64      // the x a run of up and down moves keeps
 	goalOK bool
+	// upAt is a caret that End left at the start of the next line, where a
+	// line wrapped at a space: it still belongs to the line it came from for
+	// Home, End, Up and Down, which then start from upRect (observed in
+	// browsers; a caret rectangle of the position itself is on the next line).
+	upAt   TextPosition
+	upRect Rect
+	upOK   bool
 	typing typingFmt
 	typeAt TextPosition // the caret the typing format was set at
 	comp   *docComp
@@ -240,6 +247,9 @@ type editOp struct {
 	// target is the element beforeinput goes to when it is not the host.
 	target   NodeID
 	retarget bool
+	// replacesHover marks an edit that browsers carry out by replacing the
+	// inline element a still pointer is over, when the edit starts inside it.
+	replacesHover bool
 }
 
 func (p *Page) newEC(host NodeID, es *hostEditState) (*ec, bool) {
@@ -296,6 +306,9 @@ func (p *Page) runEdit(host NodeID, op editOp) bool {
 	if c.cmp(da, db) > 0 {
 		da, db = db, da
 	}
+	if op.replacesHover {
+		p.noteHoverReplaced(host, op.ra)
+	}
 	selA, selF := p.hostSel(host)
 	before, haveBefore := p.pathsOf(host, selA, selF)
 	prevDoc, hostIdx := p.doc, c.host
@@ -306,12 +319,15 @@ func (p *Page) runEdit(host NodeID, op editOp) bool {
 		return false
 	}
 	cs := c.ed.Commit()
-	if cs.Empty() {
+	switch {
+	case !cs.Empty():
+		if err := p.update(c.ed.Document(), cs); err != nil {
+			return false
+		}
+	case !op.composing:
 		return false
 	}
-	if err := p.update(c.ed.Document(), cs); err != nil {
-		return false
-	}
+	// (a composition step that leaves the text as it was still happened)
 	es.doc = p.doc
 	if !p.finishEdit(host, es, op, prevDoc, hostIdx, before, haveBefore, na, nf) {
 		return false
@@ -322,7 +338,7 @@ func (p *Page) runEdit(host NodeID, op editOp) bool {
 
 func ev2(op editOp) func(*Event) {
 	return func(e *Event) {
-		e.InputType, e.Data, e.DataNull, e.IsComposing = op.inputType, op.data, op.dataNull || op.transfer, op.composing
+		e.InputType, e.Data, e.DataNull, e.IsComposing = op.inputType, op.data, op.dataNull || op.transfer || op.composing && op.data == "", op.composing
 		if op.transfer {
 			e.Data = ""
 		}
@@ -348,7 +364,7 @@ func (p *Page) finishEdit(host NodeID, es *hostEditState, op editOp, prevDoc *on
 		es.redo = nil
 		es.group = op.group
 	}
-	es.goalOK = false
+	es.goalOK, es.upOK = false, false
 	es.typing = typingFmt{}
 	p.setDocSelection(ta, tf, false)
 	es.after = tf
@@ -368,7 +384,14 @@ func (p *Page) keepHostCaretVisible(host NodeID) {
 		n = p.tree.Parent(n)
 	}
 	if n != NoNode {
-		p.ScrollIntoView(n)
+		// only as far as the caret needs: a host taller than the viewport
+		// does not jump to its top
+		p.scrollRectIntoView(n, func() (Rect, bool) {
+			if p.sel == nil {
+				return Rect{}, false
+			}
+			return p.caretRect(p.sel.focus)
+		})
 	}
 }
 
@@ -395,7 +418,7 @@ func (p *Page) hostInsert(host NodeID, s, inputType string, group string) bool {
 		tf = es.typing
 	}
 	lines := textLines(s)
-	op := editOp{inputType: inputType, data: s, ra: ra, rb: rb, group: group, transfer: inputType == "insertFromPaste" && !plain}
+	op := editOp{inputType: inputType, data: s, ra: ra, rb: rb, group: group, transfer: inputType == "insertFromPaste" && !plain, replacesHover: inputType == "insertFromPaste"}
 	if inputType == "insertFromPaste" {
 		op.target, op.retarget = p.selTarget(host, ra), true
 	}
@@ -414,6 +437,11 @@ func (p *Page) hostInsert(host NodeID, s, inputType string, group string) bool {
 		}
 		if a != b {
 			pt = c.deleteRange(a, b)
+			if tf.zero() {
+				// text that replaces a whole bold (italic, underlined) run
+				// stays in that format
+				tf = c.emptied
+			}
 		}
 		for i, ln := range lines {
 			if i > 0 {
@@ -440,7 +468,7 @@ func (p *Page) hostBreak(host NodeID, paragraph bool) bool {
 	if paragraph && !plain {
 		typ = "insertParagraph"
 	}
-	return p.runEdit(host, editOp{inputType: typ, dataNull: true, ra: ra, rb: rb, run: func(c *ec, a, b dpt) (dpt, dpt) {
+	return p.runEdit(host, editOp{inputType: typ, dataNull: true, ra: ra, rb: rb, replacesHover: typ == "insertParagraph", run: func(c *ec, a, b dpt) (dpt, dpt) {
 		pt := a
 		if a != b {
 			pt = c.deleteRange(a, b)
@@ -490,10 +518,20 @@ func (p *Page) hostDelete(host NodeID, fwd, word bool) bool {
 		// repeated Backspace (or Delete) undoes as one step
 		group = typ
 	}
-	return p.runEdit(host, editOp{inputType: typ, dataNull: true, ra: ra, rb: rb, group: group, run: func(c *ec, a, b dpt) (dpt, dpt) {
+	var emptied typingFmt
+	done := p.runEdit(host, editOp{inputType: typ, dataNull: true, ra: ra, rb: rb, group: group, run: func(c *ec, a, b dpt) (dpt, dpt) {
 		pt := c.deleteRange(a, b)
+		emptied = c.emptied
 		return pt, pt
 	}})
+	if done && !emptied.zero() && p.sel != nil && p.sel.anchor == p.sel.focus {
+		// A delete that empties a bold, italic or underline element leaves the
+		// caret in that format: the next text typed there has it (observed in
+		// browsers).
+		es := p.hostEdit()
+		es.typing, es.typeAt = emptied, p.sel.focus
+	}
+	return done
 }
 
 // deleteReport puts the ends of a range a delete is about to remove into the
@@ -505,7 +543,7 @@ func (p *Page) deleteReport(host NodeID, ra, rb TextPosition) (TextPosition, Tex
 	if t.valid(rb.Node) && t.Kind(rb.Node) == NodeText && rb.Offset == 0 && t.valid(ra.Node) && ra.Node != rb.Node {
 		par := t.Parent(rb.Node)
 		prev := t.nodes[rb.Node].prev
-		for prev != NoNode && t.nodes[prev].synth {
+		for prev != NoNode && (t.nodes[prev].synth || t.nodes[prev].pseudo != PseudoNone) {
 			prev = t.nodes[prev].prev
 		}
 		if prev != NoNode {
@@ -599,15 +637,32 @@ func (p *Page) hostFormat(host NodeID, f Format) bool {
 		}
 		return true
 	}
-	return p.runEdit(host, editOp{inputType: formatInputType(f, true), dataNull: true, ra: ra, rb: rb, run: func(c *ec, a, b dpt) (dpt, dpt) {
+	removed := false
+	selA, selF := p.hostSel(host)
+	backward := p.cmpPoints(selA, selF) > 0
+	done := p.runEdit(host, editOp{inputType: formatInputType(f, true), dataNull: true, ra: ra, rb: rb, run: func(c *ec, a, b dpt) (dpt, dpt) {
 		nodes := c.textNodesBetween(a, b)
 		if len(nodes) == 0 {
 			return a, b
 		}
-		c.setFormat(nodes, f, !c.allFormatted(nodes, f))
+		on := !c.allFormatted(nodes, f)
+		removed = !on
+		c.setFormat(nodes, f, on)
 		first, last := nodes[0], nodes[len(nodes)-1]
-		return dpt{first, 0}, dpt{last, utf16Len(c.data(last))}
+		start, end := dpt{first, 0}, dpt{last, utf16Len(c.data(last))}
+		if backward {
+			// the selection keeps its direction
+			return end, start
+		}
+		return start, end
 	}})
+	if done && removed {
+		// Taking a format off leaves the elements the pointer is over where they
+		// are, so a still pointer is not sent over or out events (observed in
+		// browsers); putting one on makes new elements, which it is.
+		p.in().hoverStale = false
+	}
+	return done
 }
 
 func (es *hostEditState) typingFor(f Format, same bool) int8 {
@@ -693,7 +748,7 @@ func (p *Page) historyStep(host NodeID, redo bool) bool {
 		ta = p.hostStart(host)
 		tf = ta
 	}
-	es.group, es.goalOK, es.typing = "", false, typingFmt{}
+	es.group, es.goalOK, es.upOK, es.typing = "", false, false, typingFmt{}
 	p.setDocSelection(ta, tf, false)
 	es.after = tf
 	p.in().caretT = p.in().now
@@ -751,6 +806,14 @@ func (p *Page) hostMove(host NodeID, k KeyInput) bool {
 	vertical := false
 	var to TextPosition
 	ok := true
+	// the caret's rectangle as the line it belongs to has it
+	lineRect := func(pt TextPosition) (Rect, bool) {
+		if es.upOK && a == f && es.upAt == pt {
+			return es.upRect, true
+		}
+		return p.caretRect(pt)
+	}
+	keepUp := false
 	switch k.Key {
 	case "ArrowLeft", "ArrowRight":
 		fwd := k.Key == "ArrowRight"
@@ -770,10 +833,10 @@ func (p *Page) hostMove(host NodeID, k KeyInput) bool {
 		}
 	case "ArrowUp", "ArrowDown":
 		vertical = true
-		to = p.verticalStop(host, f, k.Key == "ArrowDown")
+		to = p.verticalStop(host, f, k.Key == "ArrowDown", lineRect)
 	case "PageUp", "PageDown":
 		vertical = true
-		cur, okr := p.caretRect(f)
+		cur, okr := lineRect(f)
 		if !okr {
 			return true
 		}
@@ -789,6 +852,12 @@ func (p *Page) hostMove(host NodeID, k KeyInput) bool {
 		if !ok {
 			to = f
 		}
+		if k.Key == "PageDown" && y >= p.hostBottom(host) {
+			// a page past the last line is the end of the content
+			to = p.hostEnd(host)
+		} else if k.Key == "PageUp" && y < p.hostTop(host) {
+			to = p.hostStart(host)
+		}
 	case "Home", "End":
 		if ctrl {
 			to = p.hostStart(host)
@@ -797,7 +866,7 @@ func (p *Page) hostMove(host NodeID, k KeyInput) bool {
 			}
 			break
 		}
-		cur, okr := p.caretRect(f)
+		cur, okr := lineRect(f)
 		if !okr {
 			return true
 		}
@@ -810,7 +879,10 @@ func (p *Page) hostMove(host NodeID, k KeyInput) bool {
 			to = f
 		}
 		if k.Key == "End" {
-			to = p.pastWrapSpace(to, cur)
+			if past := p.pastWrapSpace(to, cur); past != to {
+				to, keepUp = past, true
+				es.upAt, es.upRect = past, cur
+			}
 		}
 	default:
 		return false
@@ -818,6 +890,7 @@ func (p *Page) hostMove(host NodeID, k KeyInput) bool {
 	if !vertical {
 		es.goalOK = false
 	}
+	es.upOK = keepUp && !shift
 	p.setHostSel(host, to, shift)
 	return true
 }
@@ -850,9 +923,9 @@ func (p *Page) wordStop(host NodeID, at TextPosition, fwd bool) (TextPosition, b
 
 // verticalStop moves a point one line up or down, keeping the x a run of such
 // moves started at.
-func (p *Page) verticalStop(host NodeID, f TextPosition, down bool) TextPosition {
+func (p *Page) verticalStop(host NodeID, f TextPosition, down bool, rect func(TextPosition) (Rect, bool)) TextPosition {
 	es := p.hostEdit()
-	cur, ok := p.caretRect(f)
+	cur, ok := rect(f)
 	if !ok {
 		return f
 	}
@@ -935,7 +1008,7 @@ func (p *Page) editKey(k KeyInput) bool {
 	case "Delete":
 		p.hostDelete(host, true, ctrl || alt)
 		return true
-	case "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End":
+	case "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End", "PageUp", "PageDown":
 		return p.hostMove(host, k)
 	}
 	if !ctrl && !alt && len([]rune(k.Key)) == 1 {
@@ -964,7 +1037,7 @@ func (p *Page) pressHost(host NodeID, in PointerInput, count int) {
 			}
 		}
 	}
-	p.hostEdit().goalOK = false
+	p.hostEdit().goalOK, p.hostEdit().upOK = false, false
 	p.in().caretT = p.in().now
 	switch {
 	case in.Modifiers&ModShift != 0 && count == 1 && p.sel != nil && p.EditingHost(p.sel.anchor.Node) == host:
@@ -1011,7 +1084,9 @@ func (p *Page) dragHost(host NodeID, in PointerInput) {
 func (p *Page) hostCompStart(host NodeID) {
 	es := p.hostEdit()
 	es.comp = &docComp{node: -1, host: host}
-	p.dispatchTrusted(host, "compositionstart", true, true, func(e *Event) { e.Data = "" })
+	// the data of compositionstart is the text the composition replaces
+	sel := p.selectedHostText(host)
+	p.dispatchTrusted(host, "compositionstart", true, true, func(e *Event) { e.Data = sel })
 }
 
 func (p *Page) hostCompUpdate(host NodeID, text string, caret int) {
@@ -1071,26 +1146,17 @@ func (p *Page) hostCompCommit(host NodeID, text string) {
 	if cm == nil {
 		return
 	}
-	if cm.node >= 0 {
-		cur := ""
-		if n := p.doc.NodeAt(cm.node); n.Valid() {
-			d := n.Data()
-			cur = d[min(byteOffset(d, cm.start), len(d)):min(byteOffset(d, cm.start+cm.length), len(d))]
-		}
-		if cur != text {
-			es.compReplace(p, host, text, utf16Len(text), false)
-		} else {
-			p.dispatchTrusted(host, "compositionupdate", true, true, func(e *Event) { e.Data = text })
-			// the text is already in place: the caret leaves the composition
-			id := p.NodeOf(p.doc.NodeAt(cm.node))
-			end := TextPosition{id, cm.start + cm.length}
-			p.setDocSelection(end, end, false)
-		}
+	// Commit always runs the last update again with the final text, even when
+	// it is the text already in place: listeners see the same beforeinput and
+	// input as for any update, and the caret leaves the composition.
+	switch {
+	case cm.node >= 0:
+		es.compReplace(p, host, text, utf16Len(text), false)
+	case text != "":
+		cm.started = true
+		es.compReplace(p, host, text, utf16Len(text), true)
 	}
 	es.comp = nil
-	p.dispatchTrusted(host, "input", true, false, func(e *Event) {
-		e.InputType, e.Data, e.DataNull, e.IsComposing = "insertCompositionText", text, text == "", false
-	})
 	p.dispatchTrusted(host, "compositionend", true, true, func(e *Event) { e.Data = text })
 	es.after = p.selFocus()
 }
@@ -1131,4 +1197,46 @@ func (p *Page) hostCaretRect() (Rect, bool) {
 	}
 	_, f := p.hostSel(host)
 	return p.caretRect(f)
+}
+
+// selectedHostText is the text the selection of a host covers, empty for a
+// caret: it is what a composition that starts there replaces.
+func (p *Page) selectedHostText(host NodeID) string {
+	if a, f := p.hostSel(host); a == f {
+		return ""
+	}
+	return p.SelectedText()
+}
+
+// movesCaret reports whether a key only moves the caret of an editing host.
+// Those keys still work while a composition is open in a host (observed in
+// browsers): the caret moves inside the composition text and the composition
+// stays open.
+func (p *Page) movesCaret(k KeyInput) bool {
+	if p.focusedHost() == NoNode || k.Modifiers&ModAlt != 0 {
+		return false
+	}
+	switch k.Key {
+	case "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown", "Home", "End":
+		return true
+	}
+	return false
+}
+
+// noteHoverReplaced records, before an edit that browsers make by replacing
+// the inline element under a still pointer, which element the pointer will be
+// taken to come from: the parent of that element. It does nothing when the
+// pointer is not over an inline element that holds the start of the edit.
+func (p *Page) noteHoverReplaced(host NodeID, at TextPosition) {
+	st := p.in()
+	h := st.hover
+	if !st.ptrKnown || st.buttons != 0 || h == NoNode || h == host || !p.tree.valid(h) || !p.tree.valid(at.Node) {
+		return
+	}
+	if s := p.tree.nodes[h].style; s == nil || !s.Display.IsInlineLevel() || !p.within(at.Node, h) || !p.within(h, host) {
+		return
+	}
+	if par := p.tree.Parent(h); par != NoNode {
+		st.hoverReplaced = par
+	}
 }

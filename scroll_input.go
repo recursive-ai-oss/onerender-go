@@ -239,6 +239,61 @@ func (p *Page) scrollIntoView(id NodeID, honourAlign bool) {
 	}
 }
 
+// scrollRectIntoView scrolls the scroll containers of an element (the element
+// itself when it scrolls) as little as possible so the rectangle rect returns,
+// in viewport px, shows in each of them (CSSOM View scrollIntoView with block
+// and inline nearest, applied to a range's rectangle such as a caret). rect is
+// asked again after each container scrolled. scroll-padding applies.
+func (p *Page) scrollRectIntoView(id NodeID, rect func() (Rect, bool)) {
+	p.Layout()
+	if !p.tree.valid(id) {
+		return
+	}
+	n := id
+	for depth := 0; n != NoNode && p.tree.valid(n) && depth < 4096; n, depth = p.tree.nodes[n].parent, depth+1 {
+		p.Layout()
+		f := p.boxFragment(n)
+		if f == nil || f.scr == nil {
+			continue
+		}
+		r, ok := rect()
+		if !ok {
+			return
+		}
+		sd := f.scr
+		var port Rect
+		if n == p.tree.root {
+			port = Rect{sd.cx, sd.cy, sd.cw, sd.ch}
+		} else {
+			cr, ok := p.BoundingClientRect(n)
+			if !ok {
+				continue
+			}
+			port = Rect{cr.X + sd.cx, cr.Y + sd.cy, sd.cw, sd.ch}
+		}
+		pt, pr, pb, pl := p.scrollEdges(n, "scroll-padding", port.W)
+		portTop, portBottom := port.Y+pt, port.Y+port.H-pb
+		portLeft, portRight := port.X+pl, port.X+port.W-pr
+		ox, oy := p.scrollOf(n, sd)
+		nx, ny := ox, oy
+		switch {
+		case r.Y < portTop:
+			ny = oy + (r.Y - portTop)
+		case r.Y+r.H > portBottom:
+			ny = oy + (r.Y + r.H - portBottom)
+		}
+		switch {
+		case r.X < portLeft:
+			nx = ox + (r.X - portLeft)
+		case r.X+r.W > portRight:
+			nx = ox + (r.X + r.W - portRight)
+		}
+		if nx != ox || ny != oy {
+			p.ScrollTo(n, nx, ny)
+		}
+	}
+}
+
 // scrollEdges reads the four longhands of scroll-margin or scroll-padding of
 // an element as px: top, right, bottom, left. Percentages of scroll-padding
 // resolve against basis; auto is zero.

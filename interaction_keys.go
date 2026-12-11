@@ -111,7 +111,7 @@ func (p *Page) keyDown(k KeyInput) {
 	if !ok {
 		return
 	}
-	if c := p.control(st.focus); c != nil && c.comp != nil || p.docComposing() {
+	if c := p.control(st.focus); c != nil && c.comp != nil || p.docComposing() && !p.movesCaret(k) {
 		return // keys during a composition belong to the input method
 	}
 	if makesCharacter(k) && !p.dispatchTrusted(target, "keypress", true, true, fill) {
