@@ -264,6 +264,13 @@ func (p *Page) buttonActivation(id NodeID, c *ctl) {
 		p.popoverInvoke(id)
 		return
 	}
+	if typ == "submit" && c.kind == ckButton {
+		if _, ok := p.tree.Attr(id, "command"); ok || p.isCommandButton(id) {
+			// A submit button in a form with command or commandfor neither
+			// submits nor runs a command (observed in browsers).
+			return
+		}
+	}
 	switch typ {
 	case "submit":
 		p.markFormInteracted(form)

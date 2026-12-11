@@ -72,6 +72,10 @@ func (p *Page) runToggleTasks() {
 			}
 			if t.typ == EventClose {
 				p.dispatchTrusted(t.id, EventClose, false, false, nil)
+			} else if t.typ == "focusfixup" {
+				if f := p.in().focus; f != NoNode && isAncestorOrSelf(p.tree, t.id, f) {
+					p.Blur()
+				}
 			} else {
 				p.toggleEvent(t.id, EventToggle, false, t.from, t.to)
 			}

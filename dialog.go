@@ -136,12 +136,16 @@ func (p *Page) closeDialog(id NodeID, returnValue string, setReturnValue, lateFo
 	inside := p.in().focus != NoNode && isAncestorOrSelf(p.tree, id, p.in().focus)
 	if restore != NoNode && p.tree.valid(restore) && (inside || modal) && p.Focusable(restore) {
 		p.Focus(restore, FocusOptions{focusoutLate: lateFocusout})
-	} else if inside {
-		p.Blur()
 	}
 	// close is queued as a task of its own, so it fires at the next frame, after
 	// the listeners of whatever closed the dialog (HTML Standard section 4.11.4).
 	p.toggleQueue = append(p.toggleQueue, toggleTask{id: id, typ: EventClose})
+	if inside && !(restore != NoNode && p.tree.valid(restore) && (inside || modal) && p.Focusable(restore)) {
+		// Nothing to give focus back to: the element inside the closed dialog
+		// loses it at the next update, in the focus fixup after the close task
+		// (observed in browsers: close, then blur).
+		p.toggleQueue = append(p.toggleQueue, toggleTask{id: id, typ: "focusfixup"})
+	}
 }
 
 // DialogReturnValue returns the return value of a dialog: what the last
