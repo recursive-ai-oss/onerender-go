@@ -116,6 +116,9 @@ func legacyBox(st *Style, get func(string) string) {
 		st.Display = DisplayInlineFlex
 	}
 	f := &st.Flex
+	// The legacy box never wraps: flex-wrap, balancing included, does not
+	// apply to it.
+	f.Wrap, f.Balance = FlexWrapNowrap, false
 	if vertical {
 		f.Direction = FlexColumn
 		if asciiLower(trimSpace(get("-webkit-box-direction"))) == "reverse" {

@@ -87,7 +87,7 @@ func ExamplePage_CursorAt() {
 	// Output:
 	// pointer true
 	// pointer true
-	// default true
+	// auto true
 }
 
 // Pointer input produces the DOM event order of a browser: pointer events,

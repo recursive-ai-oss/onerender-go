@@ -153,3 +153,15 @@ func TestPointerEventOrder(t *testing.T) {
 		t.Errorf("mousedown before pointerdown: %s", got)
 	}
 }
+
+// Where nothing sets a cursor the kind is auto, left to the host (browsers
+// report it so); an explicit default stays default.
+func TestCursorAutoStaysAuto(t *testing.T) {
+	p := newTestPage(t, `<style>body{margin:0}#d{cursor:default;height:20px}</style><div id=d></div><div style="height:20px"></div>`, 100, 100)
+	if c, _ := p.CursorAt(5, 10); c.Kind != "default" {
+		t.Errorf("explicit default reads %q", c.Kind)
+	}
+	if c, _ := p.CursorAt(5, 30); c.Kind != "auto" {
+		t.Errorf("unset cursor reads %q, want auto", c.Kind)
+	}
+}

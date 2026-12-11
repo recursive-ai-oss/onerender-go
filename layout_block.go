@@ -757,6 +757,12 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 	var unplaced []int // deferred boxes whose static position waits for this box's top edge
 
 	childDir := st.Direction
+	if cc := c.p.control(b.Node); cc != nil && cc.dt != nil {
+		// The fields of a date or time face run left to right from the start
+		// of the editing area, whatever the control's direction (observed in
+		// browsers).
+		childDir = DirectionLTR
+	}
 	inlineMode := hasInlineContent(b) && !st.IsGridContainer()
 
 	if multicolApplies(b) {
@@ -2720,7 +2726,7 @@ func inlineCBRect(holder *Fragment, box *Box, firstAt *Rect) (Rect, bool) {
 	br, bb := borderUsed(st, EdgeRight), borderUsed(st, EdgeBottom)
 	x0, y0 := first.X+bl, first.Y+bt
 	x1, y1 := last.X+last.W-br, last.Y+last.H-bb
-	if st.Direction == DirectionRTL {
+	if holder.Box != nil && holder.Box.Style.Direction == DirectionRTL {
 		x0, x1 = first.X+first.W-br, last.X+bl
 	}
 	// When the last fragment ends before the first starts, the corners swap
