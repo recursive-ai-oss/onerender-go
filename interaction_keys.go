@@ -12,6 +12,15 @@ type KeyInput struct {
 	// (UI Events section 3.7.3: 0 standard, 1 left, 2 right, 3 numpad).
 	Repeat   bool
 	Location int
+	// TextFollows marks a key whose character the host sends next as a
+	// separate text event ([Page.InsertText]), as Win32, Wayland and X11 do
+	// for a typed letter. The key fires keydown and keypress with isComposing
+	// false and honours the page's preventDefault, but edits nothing itself;
+	// the InsertText that follows inserts the character with one beforeinput
+	// and one input, or does nothing when the page cancelled the key (UI Events
+	// section 3.7, keyboard event order). A host need not report ordinary
+	// typing as a composition.
+	TextFollows bool
 }
 
 // keyTarget is where key events go: the focused element, else the body (or
@@ -56,6 +65,7 @@ func (p *Page) keyDown(k KeyInput) {
 	}
 	st := p.in()
 	st.lastKey = true
+	st.textAfterKey = 0
 	p.dismissBubble()
 	// A release the host never sent does not hold back the next press.
 	st.dropUp = false
@@ -79,7 +89,7 @@ func (p *Page) keyDown(k KeyInput) {
 	target := p.keyTarget()
 	fill := func(e *Event) {
 		e.Key, e.Code, e.Modifiers, e.Repeat, e.Location = k.Key, k.Code, k.Modifiers, k.Repeat, k.Location
-		e.IsComposing = p.composing(st.focus)
+		e.IsComposing = !k.TextFollows && p.composing(st.focus)
 	}
 	cancelable := true
 	if c := p.control(st.focus); c != nil && k.Key == "Enter" && st.open == st.focus && c.kind == ckText && c.dt == nil && c.pop != nil && c.pop.cur >= 0 {
@@ -89,6 +99,15 @@ func (p *Page) keyDown(k KeyInput) {
 	}
 	ok := p.dispatchTrusted(target, "keydown", true, cancelable, fill)
 	p.restyleInteraction()
+	if k.TextFollows {
+		// The host sends the character as text next; this key only tells the
+		// page about the press.
+		st.textAfterKey = 1
+		if !ok || makesCharacter(k) && !p.dispatchTrusted(target, "keypress", true, true, fill) {
+			st.textAfterKey = -1
+		}
+		return
+	}
 	if !ok {
 		return
 	}

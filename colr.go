@@ -2,6 +2,7 @@ package onerender
 
 import (
 	"sort"
+	"sync"
 
 	"recursiveai.org/go/onefont"
 )
@@ -188,4 +189,18 @@ func (f *FontFace) OutlineFont() onefont.Font {
 		return f.inst
 	}
 	return f.Face
+}
+
+// WithPalette returns the face drawing its colour glyphs with palette i of
+// the font's CPAL table: the face itself for the first palette, or when i is
+// negative or past the last one, or the font has no palette. The result
+// shares the font file with f and is cheap to make; a host that draws many
+// glyphs keeps it.
+func (f *FontFace) WithPalette(i int) *FontFace {
+	if f == nil || f.color == nil || i <= 0 || i >= f.color.numPalettes() {
+		return f
+	}
+	v := *f
+	v.palette, v.keySet, v.drawn = f.color.palette(i), false, new(sync.Map)
+	return &v
 }

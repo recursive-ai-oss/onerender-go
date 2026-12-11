@@ -35,6 +35,7 @@ type interaction struct {
 	chgID          NodeID
 	upPlain        bool // the next key release is not cancelable
 	dropUp         bool // the next key release belongs to a popup and is not delivered
+	textAfterKey   int  // after a key marked TextFollows: 1 its text is due, -1 the page cancelled the key so its text is dropped, 0 none
 	clip           Clipboard
 	// pointer
 	buttons        int

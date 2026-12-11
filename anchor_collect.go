@@ -116,7 +116,7 @@ func (p *Page) fixAnchor(st *Style, cs *onehtml.ComputedStyle, n onehtml.Node) {
 	if p.fonts != nil && p.fonts.root != nil {
 		u.rootFs = p.fonts.root.FontSize / p.fonts.root.effZoom()
 	}
-	a := parseAnchorStyle(cs.Get, u)
+	a := parseAnchorStyle(orderedGet(cs.Get, p.styles, n), u)
 	if a == nil && (st.Position == PositionAbsolute || st.Position == PositionFixed) {
 		a = &anchorStyle{u: u, vis: pvAnchorVisible}
 	}
