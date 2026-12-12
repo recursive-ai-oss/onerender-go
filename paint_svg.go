@@ -62,6 +62,10 @@ func svgMarkupStyled(t *Tree, id NodeID, styler func(NodeID) (string, string), c
 		default:
 			continue
 		}
+		if n.tag == "foreignobject" && fr.n != id {
+			// its HTML content is laid out and painted by the page
+			continue
+		}
 		clipRef := ""
 		if clipper != nil && fr.n != id {
 			var defs string
@@ -466,7 +470,7 @@ type svgClip struct {
 // children, in the user space of box's origin, or in fractions of box with
 // clipPathUnits="objectBoundingBox". ok is false when the element is missing
 // or holds no usable shape.
-func (q *painter) svgClipPath(id string, box Rect, zoom float64) (svgClip, bool) {
+func (q *painter) svgClipPath(id string, box Rect, ox, oy, zoom float64) (svgClip, bool) {
 	t := q.p.tree
 	var cp NodeID = NoNode
 	for i := range t.nodes {
@@ -516,8 +520,10 @@ func (q *painter) svgClipPath(id string, box Rect, zoom float64) (svgClip, bool)
 		}
 		if bbox {
 			op = op.Scale(box.W, box.H)
+			op = op.Translate(box.X, box.Y)
+		} else {
+			op = op.Translate(ox, oy)
 		}
-		op = op.Translate(box.X, box.Y)
 		if hasXf {
 			op = op.Transform(oneimage.Matrix3x2(xf))
 		}
@@ -1033,24 +1039,33 @@ func (q *painter) paintMaskRef(node NodeID, id string, org, clipR Rect, clipRad 
 	// can lie outside the box (a box-shadow or other overflow is masked too), so
 	// the drawing is not cut to the mask-clip box. The canvas grows to the
 	// region, within a bound.
+	// The user space the mask's content and units are written in starts at the
+	// box's corner, or where the svg's origin lies for a foreignObject, and
+	// its unit is a pixel times the zoom.
+	var uo [2]float64
+	zoom := 1.0
+	if nd := &t.nodes[node]; nd.style != nil {
+		zoom = nd.style.effZoom()
+	}
+	if fb := q.foreignBox(node); fb != nil {
+		uo = fb.cd().fobjUser
+	}
 	canvas := org
 	if v, ok := t.Attr(mk, "maskUnits"); ok && trimSpace(v) == "userSpaceOnUse" {
 		const bound = 4096.0
-		canvas = intersectRect(svgMaskRegion(t, mk, org), Rect{org.X - bound, org.Y - bound, org.W + 2*bound, org.H + 2*bound})
+		canvas = intersectRect(svgMaskRegion(t, mk, org, uo, zoom), Rect{org.X - bound, org.Y - bound, org.W + 2*bound, org.H + 2*bound})
 	}
 	if !(canvas.W > 0 && canvas.H > 0) {
 		return
 	}
+	num := func(f float64) string { return strconv.FormatFloat(f, 'f', -1, 64) }
+	vx, vy := (canvas.X-org.X-uo[0])/zoom, (canvas.Y-org.Y-uo[1])/zoom
+	vw, vh := canvas.W/zoom, canvas.H/zoom
 	var b strings.Builder
-	b.WriteString(`<svg xmlns="http://www.w3.org/2000/svg" width="`)
-	b.WriteString(strconv.FormatFloat(canvas.W, 'f', -1, 64))
-	b.WriteString(`" height="`)
-	b.WriteString(strconv.FormatFloat(canvas.H, 'f', -1, 64))
-	b.WriteString(`" viewBox="`)
-	b.WriteString(strconv.FormatFloat(canvas.X-org.X, 'f', -1, 64) + " " + strconv.FormatFloat(canvas.Y-org.Y, 'f', -1, 64) + " " + strconv.FormatFloat(canvas.W, 'f', -1, 64) + " " + strconv.FormatFloat(canvas.H, 'f', -1, 64))
+	b.WriteString(`<svg xmlns="http://www.w3.org/2000/svg" width="` + num(canvas.W) + `" height="` + num(canvas.H) + `" viewBox="` + num(vx) + " " + num(vy) + " " + num(vw) + " " + num(vh))
 	b.WriteString(`"><defs>`)
 	b.WriteString(body)
-	b.WriteString(`</defs><rect x="` + strconv.FormatFloat(canvas.X-org.X, 'f', -1, 64) + `" y="` + strconv.FormatFloat(canvas.Y-org.Y, 'f', -1, 64) + `" width="` + strconv.FormatFloat(canvas.W, 'f', -1, 64) + `" height="` + strconv.FormatFloat(canvas.H, 'f', -1, 64) + `" fill="#fff" mask="url(#`)
+	b.WriteString(`</defs><rect x="` + num(vx) + `" y="` + num(vy) + `" width="` + num(vw) + `" height="` + num(vh) + `" fill="#fff" mask="url(#`)
 	svgEscape(&b, id, true)
 	b.WriteString(`)"/></svg>`)
 	l := q.l
@@ -1061,7 +1076,7 @@ func (q *painter) paintMaskRef(node NodeID, id string, org, clipR Rect, clipRad 
 // x, y, width and height in user units with maskUnits="userSpaceOnUse", else
 // fractions of the box (initial -10%, -10%, 120%, 120%); unreadable values
 // take those initial ones.
-func svgMaskRegion(t *Tree, mk NodeID, org Rect) Rect {
+func svgMaskRegion(t *Tree, mk NodeID, org Rect, uo [2]float64, zoom float64) Rect {
 	user := false
 	if v, ok := t.Attr(mk, "maskUnits"); ok && trimSpace(v) == "userSpaceOnUse" {
 		user = true
@@ -1087,12 +1102,15 @@ func svgMaskRegion(t *Tree, mk NodeID, org Rect) Rect {
 			return def
 		}
 		if user {
-			return f
+			return float64(f * zoom)
 		}
 		return f * basis
 	}
 	x, y := read("x", -0.1*org.W, org.W), read("y", -0.1*org.H, org.H)
 	w, h := read("width", 1.2*org.W, org.W), read("height", 1.2*org.H, org.H)
+	if user {
+		x, y = x+uo[0], y+uo[1]
+	}
 	return Rect{org.X + x, org.Y + y, w, h}
 }
 
