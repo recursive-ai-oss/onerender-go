@@ -148,7 +148,7 @@ func (p *Page) outerAncestor(a *Box, fa *Fragment) (*layoutCache, bool) {
 	}
 	ca := cacheOf(a, fa)
 	if ca == nil || !ca.valid || ca.pctDep || ca.hUse || ca.zeroPct || ca.softPct || len(ca.pending) != 0 || len(ca.floats) != 0 || ca.through || ca.cleared ||
-		ca.key.qfill != 0 && !p.quirksFilled(a) || ca.key.bars != (barSet{}) || a.bars != (barSet{}) {
+		ca.key.qfill != 0 || ca.key.bars != (barSet{}) || a.bars != (barSet{}) {
 		return nil, false
 	}
 	for _, k := range fa.Children {
@@ -222,7 +222,7 @@ func (p *Page) outerRoot() (*Box, *layoutCache) {
 				}
 				continue
 			}
-			if ca != nil && ca.frag != nil && ca.plainIn && ca.frag.Box == cand && (ca.key.qfill == 0 || p.quirksFilled(cand)) && ca.key.bars == (barSet{}) &&
+			if ca != nil && ca.frag != nil && ca.plainIn && ca.frag.Box == cand && ca.key.qfill == 0 && ca.key.bars == (barSet{}) &&
 				len(ca.pending) == 0 && len(ca.floats) == 0 && !ca.through && !ca.cleared {
 				if p.outerChain(ca.frag) {
 					return cand, ca
@@ -393,13 +393,4 @@ func (p *Page) outerApply(of, nf *Fragment, old, nc *layoutCache) bool {
 		}
 	}
 	return true
-}
-
-// quirksFilled reports whether b is a box the quirks-mode fill gives its
-// height (the root element and the body, see quirksFill): its height is the
-// larger of its content and what the viewport leaves, and the viewport stays
-// as it is while a block is laid out alone, so the box takes the change of the
-// content as an auto height does whenever it does not come out above the fill.
-func (p *Page) quirksFilled(b *Box) bool {
-	return p.quirks && (b == p.rootBox || b.Parent == p.rootBox && b.Node != NoNode && p.tree.nodes[b.Node].tag == "body")
 }
