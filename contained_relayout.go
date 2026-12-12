@@ -184,6 +184,7 @@ func (p *Page) relayoutContained(ctx context.Context) bool {
 		a.dkMulti = false
 		a.dk = nil
 	}
+	p.work = c.work
 	p.contained++
 	p.hitGen++
 	p.indexed = false
