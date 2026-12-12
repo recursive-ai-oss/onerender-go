@@ -74,6 +74,11 @@ func (p *Page) resolvedValue(id NodeID, pseudo, name string, cs0 *onehtml.Comput
 			v = av
 		}
 	}
+	if used && cs0 == nil && pseudo == "" && p.anim != nil && inheritedAnimProps[name] {
+		if av, ok := p.inheritedAnimValue(id, n, cs, name); ok {
+			v = av
+		}
+	}
 	if pseudo != "" && used && cs0 == nil {
 		if pn := p.pseudoNodeOf(id, pseudo); pn != NoNode {
 			if av, ok := p.animOverride(pn, name); ok {

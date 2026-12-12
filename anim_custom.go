@@ -110,8 +110,14 @@ func (e *animEngine) customDep(an *animNode, prop string, now float64) (string, 
 	return normalizeValue(prop, out, c), true
 }
 
-// customAnim reports whether an animation of the node sets a custom property.
+// customAnim reports whether an animation or a transition of the node sets a
+// custom property.
 func (an *animNode) customAnim() bool {
+	for _, t := range an.trans {
+		if !t.removed && isCustomName(t.name) {
+			return true
+		}
+	}
 	for _, a := range an.anims {
 		for _, p := range a.props {
 			if isCustomName(p) {

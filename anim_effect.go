@@ -55,9 +55,13 @@ type effect struct {
 	dir        int
 	fill       int
 	paused     bool
-	pausedAt   float64
-	ease       Easing // a transition's easing
-	ctx        animCtx
+	// tlHold keeps a scroll-driven effect at the time it had when it was set
+	// running again, until the next frame (observed in Chrome: the value is
+	// read before the frame that restarts the animation).
+	tlHold   bool
+	pausedAt float64
+	ease     Easing // a transition's easing
+	ctx      animCtx
 
 	// tl is set for an animation on a scroll or view timeline: its time then
 	// comes from a scroll position, not the clock (anim_timeline.go).
@@ -265,6 +269,15 @@ func mixOrFlip(prop, a, b string, x float64, c animCtx) (string, bool) {
 // canMix reports whether two values of a property interpolate (rather than
 // flip): only such properties transition without allow-discrete.
 func canMix(prop, a, b string, c animCtx) bool {
+	if isCustomName(prop) {
+		// A registered custom property mixes as the type of its syntax; an
+		// unregistered one is discrete.
+		proxy, ok := c.custom[prop]
+		if !ok {
+			return false
+		}
+		prop = proxy
+	}
 	if valKinds[prop] == vkDiscrete {
 		return false
 	}
@@ -306,9 +319,16 @@ type animEvent struct {
 }
 
 func (e *effect) emit(out *[]animEvent, node NodeID, suffix string, elapsed, now float64) {
-	if e.trans && e.name == "display" {
-		// A display transition is never reported (observed in browsers).
+	if e.trans && (e.name == "display" || e.name == "overlay") && e.from == "none" {
+		// A box that appears starts no display or overlay transition of
+		// its own to report (observed in Chrome).
 		return
+	}
+	if e.tl != nil && !e.tl.doc && e.tl.total > 0 && e.tl.rangePx > 0 {
+		// The elapsed time of a scroll-driven animation counts the scrolled
+		// distance at 62,500 px per second (observed in Chrome), not the
+		// timing the range is mapped onto.
+		elapsed = elapsed * 1000 / e.tl.total * e.tl.rangePx / scrollTimelinePxPerSecond
 	}
 	kind := "animation"
 	if e.trans {
@@ -410,3 +430,7 @@ func animListAt(list []string, i int, def string) string {
 	}
 	return list[i%len(list)]
 }
+
+// scrollTimelinePxPerSecond is how many scrolled pixels make a second of
+// elapsed time in the events of a scroll-driven animation.
+const scrollTimelinePxPerSecond = 62500
