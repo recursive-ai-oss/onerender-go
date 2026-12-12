@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"image/color"
+	onehtmla11y "recursiveai.org/go/onehtml/accessibility"
 	"strconv"
 	"strings"
 
@@ -215,7 +216,7 @@ func FromPageContext(ctx context.Context, p *onerender.Page, o Options) (*Facts,
 	if err := p.PaintContext(ctx, l, onerender.PaintOptions{}); err != nil {
 		return nil, fmt.Errorf("accessibility: paint: %w", err)
 	}
-	return fromLayout(ctx, p, l, o)
+	return fromLayout(ctx, p, l, o, nil)
 }
 
 // FromLayout returns the facts of a page that the host already laid out and
@@ -223,10 +224,13 @@ func FromPageContext(ctx context.Context, p *onerender.Page, o Options) (*Facts,
 // offsets, no clipping to anything but the viewport). It reads the page and
 // the list and changes neither.
 func FromLayout(p *onerender.Page, l *onerender.DisplayList, o Options) (*Facts, error) {
-	return fromLayout(context.Background(), p, l, o)
+	return fromLayout(context.Background(), p, l, o, nil)
 }
 
-func fromLayout(ctx context.Context, p *onerender.Page, l *onerender.DisplayList, opt Options) (*Facts, error) {
+// fromLayout collects the facts. tree, when not nil, is the accessibility
+// tree of the page's document, which the live region facts read instead of
+// building one.
+func fromLayout(ctx context.Context, p *onerender.Page, l *onerender.DisplayList, opt Options, tree *onehtmla11y.AXTree) (*Facts, error) {
 	if opt.MaxNodes <= 0 {
 		opt.MaxNodes = DefaultMaxNodes
 	}
@@ -237,7 +241,7 @@ func fromLayout(ctx context.Context, p *onerender.Page, l *onerender.DisplayList
 		return nil, err
 	}
 	p.Layout()
-	b := &builder{p: p, t: p.Tree(), l: l, o: &opt}
+	b := &builder{p: p, t: p.Tree(), l: l, o: &opt, ax: tree}
 	if err := b.collect(); err != nil {
 		return nil, err
 	}
