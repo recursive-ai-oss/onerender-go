@@ -60,3 +60,67 @@ func TestScrollTimelineProgress(t *testing.T) {
 		}
 	}
 }
+
+// An animation on a scroll timeline that is set running again keeps the
+// value it was paused at until the next frame (observed in Chrome).
+func TestScrollAnimationResumesAtNextFrame(t *testing.T) {
+	p := animTestPage(t, `<style>body{margin:0;height:3000px}@keyframes grow{from{width:0}to{width:200px}}
+#bar{position:fixed;top:0;left:0;height:20px;width:100px;animation:grow linear both;animation-timeline:scroll()}</style><div id=bar></div>`)
+	if got := scrollAt(t, p, "bar", "width", 1275); got != "100px" {
+		t.Fatalf("half way: width = %q, want 100px", got)
+	}
+	motionSetStyle(t, p, "bar", "animation-play-state: paused")
+	if got := scrollAt(t, p, "bar", "width", 2550); got != "100px" {
+		t.Fatalf("paused: width = %q, want 100px", got)
+	}
+	motionSetStyle(t, p, "bar", "")
+	p.Layout()
+	if v, _ := p.ResolvedValue(byID(t, p, "bar"), "", "width"); v != "100px" {
+		t.Errorf("set running: width = %q before the next frame, want 100px", v)
+	}
+	p.Frame()
+	if v, _ := p.ResolvedValue(byID(t, p, "bar"), "", "width"); v != "200px" {
+		t.Errorf("next frame: width = %q, want 200px", v)
+	}
+}
+
+// motionSetStyle replaces the style attribute of the element with the given id.
+func motionSetStyle(tb testing.TB, p *Page, id, css string) {
+	tb.Helper()
+	motionSetAttr(tb, p, id, "style", css)
+}
+
+// The elapsed time of a scroll-driven animation's events counts the scrolled
+// distance of its range at 62,500 px per second (observed in Chrome).
+func TestScrollAnimationEventElapsedTime(t *testing.T) {
+	p := animTestPage(t, `<style>body{margin:0;height:3000px}@keyframes grow{from{width:0}to{width:200px}}
+#bar{position:fixed;top:0;left:0;height:20px;width:100px;animation:grow linear none;animation-timeline:scroll();animation-range:25% 75%}</style><div id=bar></div>`)
+	m := watchMotion(p)
+	scrollAt(t, p, "bar", "width", 1000)
+	p.Frame()
+	m.take()
+	scrollAt(t, p, "bar", "width", 2550)
+	p.Frame()
+	// The range is 25% to 75% of 2550 px.
+	if got, want := m.take(), "animationend grow @0.0204"; got != want {
+		t.Errorf("events = %q, want %q", got, want)
+	}
+}
+
+// An element that its own scroll timeline shrinks to nothing stops being a
+// scroller, and its animation stays where it was (observed in Chrome).
+func TestScrollTimelineOfShrunkenScroller(t *testing.T) {
+	for _, tl := range []string{"scroll(self)", "--me"} {
+		p := animTestPage(t, `<style>body{margin:0}#s{width:300px;height:200px;overflow:auto;scroll-timeline:--me;animation:grow linear both;animation-timeline:`+tl+`}
+#in{height:1000px}@keyframes grow{from{width:0}to{width:200px}}</style><div id=s><div id=in></div></div>`)
+		for _, y := range []float64{-1, 0, 100, 400, 800} {
+			if y >= 0 {
+				p.ScrollTo(byID(t, p, "s"), 0, y)
+			}
+			p.Layout()
+			if v, _ := p.ResolvedValue(byID(t, p, "s"), "", "width"); v != "0px" {
+				t.Errorf("%s, scrolled to %v: width = %q, want 0px", tl, y, v)
+			}
+		}
+	}
+}

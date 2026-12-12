@@ -35,6 +35,10 @@ All notable changes to this module are documented here. The format follows [Keep
 - `::column::scroll-marker`: a multicol scroll container with a scroll-marker group gets one marker per column fragment; activating one scrolls its column to the start, and `:target-current` marks the current one (CSS Overflow 5 and CSS Multicol 2).
 
 ### Changed
+- Display and overlay transitions fire their events as browsers do: `display` and `overlay` start before the properties that ride on them, an entry from `display: none` reports no display transition, a box that leaves with `display` stays shown (with its ::backdrop) until the last transition ends, and a transition interrupted by a reverse change starts from the value reached.
+- `@starting-style` applies below an ancestor that was `display: none`, to registered custom properties (and the properties that read them through `var()`), and to a new child that inherits an animated value from its parent.
+- Scroll-driven animations report `elapsedTime` as the scroll range over 62,500 px per second (Chrome ignores the duration), a scroll container that shrinks to nothing keeps the timeline time it had, and a paused animation resumes from its progress at the next frame.
+- View transitions capture an element's layout box and keep its transform on the group (translate to the position, then the transform about the box centre, interpolated as a matrix); an old or new image is as wide as its group, keeps its aspect ratio and reports `inset` and `object-fit: fill`.
 - `Page.ResolvedValue` answers for `::placeholder` and `::selection` of an element that nothing styles through them: the inherited text properties read as the element's, a background as transparent.
 - The focus ring of a text field, text area, drop-down, button or colour input that has a border lies over the border (its outer edge on the border edge) and follows the rounded corners of the native face; a borderless control's ring stays one pixel outside.
 - The arrow of an input with a `datalist` is a solid triangle shown while the input has the focus or the pointer over it; an idle input shows none, as in browsers.

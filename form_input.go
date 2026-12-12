@@ -115,6 +115,7 @@ func (p *Page) SetTime(ms float64) {
 	in := p.in()
 	if ms > in.now {
 		in.now = ms
+		p.animFrame()
 	}
 	p.animAdvance()
 	p.imageAdvance()
@@ -138,6 +139,7 @@ func (p *Page) Advance(ms float64) Change {
 func (p *Page) advance(ms float64) {
 	if ms > 0 {
 		p.in().now += ms
+		p.animFrame()
 	}
 	p.animAdvance()
 	p.imageAdvance()

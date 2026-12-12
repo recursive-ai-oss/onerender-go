@@ -137,6 +137,7 @@ func (p *Page) queueScroll(id NodeID) {
 // viewport, bubbling), then the toggle events of popovers shown or hidden
 // since the last frame fire. A host calls it once per frame.
 func (p *Page) Frame() {
+	p.animFrame()
 	p.Layout()
 	p.focusFixup()
 	p.refreshHover()

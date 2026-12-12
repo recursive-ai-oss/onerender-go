@@ -231,6 +231,9 @@ type tlBinding struct {
 	// timeline: with an auto duration it is over at once.
 	doc, autoDur bool
 	t            float64 // the effect's local time
+	// rangePx is the length of the animation range along the scroller, in px,
+	// as of the last time the timeline was read.
+	rangePx float64
 }
 
 // ---- finding the timeline's scroll container ----
@@ -610,6 +613,13 @@ func (e *animEngine) timelineTime(an *animNode, x *effect) (float64, bool, bool)
 	}
 	src, ok := e.resolveTimeline(an, x)
 	if !ok {
+		if tl.active && tl.spec.kind == tlScroll && tl.spec.scroller == 2 {
+			// An element that its own animation shrinks to nothing no longer
+			// scrolls, and its animation stays where it was instead of
+			// following the timeline in and out of existence (observed in
+			// Chrome).
+			return tl.t, true, tl.closed
+		}
 		if tl.spec.kind == tlNamed {
 			if _, found := e.p.lookupTimeline(an.id, tl.spec.name, x.ctx.u); !found {
 				tl.doc = true
@@ -625,6 +635,9 @@ func (e *animEngine) timelineTime(an *animNode, x *effect) (float64, bool, bool)
 	tl.doc = false
 	r, ok := e.ranges(an, x, src)
 	if !ok {
+		if tl.active && src.scroller == an.id {
+			return tl.t, true, tl.closed // as above, for a named timeline of its own
+		}
 		return 0, false, false
 	}
 	s, en := r.at(tl.start, false), r.at(tl.end, true)
@@ -637,6 +650,7 @@ func (e *animEngine) timelineTime(an *animNode, x *effect) (float64, bool, bool)
 	default:
 		prog = 2
 	}
+	tl.rangePx = en - s
 	closed := math.Abs(en-r.timelineHi) <= tlEps*math.Max(1, math.Abs(en))
 	return float64(prog * tl.total), true, closed
 }
@@ -657,7 +671,7 @@ func (e *animEngine) refreshTimelines() bool {
 			continue
 		}
 		for _, x := range an.anims {
-			if x.tl == nil || x.removed || x.paused {
+			if x.tl == nil || x.removed || x.paused || x.tlHold {
 				continue
 			}
 			t, act, closed := e.timelineTime(an, x)
