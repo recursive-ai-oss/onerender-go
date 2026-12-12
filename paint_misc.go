@@ -1073,13 +1073,13 @@ func (q *painter) paintBars(op *paintOp) {
 		return 0
 	}
 	if sd.bars.v {
-		bar(true, x+sd.cx+pw, y+sd.cy, ph, ph, math.Max(sd.sh, 1), fracOf(oy, sd.loY, sd.hiY), 0)
+		bar(true, x+sd.barX(thick), y+sd.cy, ph, ph, math.Max(sd.sh, 1), fracOf(oy, sd.loY, sd.hiY), 0)
 	}
 	if sd.bars.h {
 		bar(false, x+sd.cx, y+sd.cy+ph, pw, pw, math.Max(sd.sw, 1), fracOf(ox, sd.loX, sd.hiX), 2)
 	}
 	if sd.bars.v && sd.bars.h {
-		l.FillRect(q.uid(f.Node, partScroll, 4), q.snapRect(x+sd.cx+pw, y+sd.cy+ph, thick, thick), SolidPaint(track))
+		l.FillRect(q.uid(f.Node, partScroll, 4), q.snapRect(x+sd.barX(thick), y+sd.cy+ph, thick, thick), SolidPaint(track))
 	}
 }
 

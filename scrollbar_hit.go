@@ -58,10 +58,7 @@ func inBars(sd *scrollData, thick, x, y float64) bool {
 	if thick <= 0 || sd.bars == (barSet{}) {
 		return false
 	}
-	barX := sd.cx + sd.cw
-	if sd.room.l > 0 && sd.room.r == 0 {
-		barX = sd.cx - thick
-	}
+	barX := sd.barX(thick)
 	in := func(rx, ry, rw, rh float64) bool {
 		return x >= rx && x < rx+rw && y >= ry && y < ry+rh
 	}
@@ -74,4 +71,14 @@ func inBars(sd *scrollData, thick, x, y float64) bool {
 		return true
 	}
 	return false
+}
+
+// barX is where the vertical bar starts across, in the space of the box's
+// children: against the scrollport's right edge, or its left edge when the
+// bar lies on the left (a right-to-left box).
+func (s *scrollData) barX(thick float64) float64 {
+	if s.barLeft {
+		return s.cx - thick
+	}
+	return s.cx + s.cw
 }

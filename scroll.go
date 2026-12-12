@@ -71,15 +71,7 @@ func barRoomFor(st *Style, oy Overflow, bars barSet, mode ScrollbarMode) barRoom
 	stable := st.ScrollbarGutter&ScrollbarGutterStable != 0 && scrollsAxis(oy)
 	if bars.v || stable {
 		both := stable && st.ScrollbarGutter&ScrollbarGutterBothEdges != 0
-		// In a vertical mode the frame's vertical bar is the physical bar along
-		// the bottom, which sits there whatever the direction; only
-		// sideways-lr, whose lines run upward, has the frame's right at the top
-		// (CSS Overflow 3 section 3.4).
-		left := st.Direction == DirectionRTL
-		if st.WritingMode.Vertical() {
-			left = st.WritingMode.flow() == flowSLR
-		}
-		if left {
+		if barOnLeft(st) {
 			rm.l = t
 			if both {
 				rm.r = t
@@ -95,6 +87,18 @@ func barRoomFor(st *Style, oy Overflow, bars barSet, mode ScrollbarMode) barRoom
 		rm.bottom = t
 	}
 	return rm
+}
+
+// barOnLeft reports whether the vertical bar of a box with this style sits on
+// its left side. In a vertical mode the frame's vertical bar is the physical
+// bar along the bottom, which sits there whatever the direction; only
+// sideways-lr, whose lines run upward, has the frame's right at the top (CSS
+// Overflow 3 section 3.4).
+func barOnLeft(st *Style) bool {
+	if st.WritingMode.Vertical() {
+		return st.WritingMode.flow() == flowSLR
+	}
+	return st.Direction == DirectionRTL
 }
 
 // forcedBars returns the bars a box always shows (overflow: scroll) and
@@ -121,6 +125,7 @@ type scrollData struct {
 	needV, needH       bool
 	bars               barSet
 	room               barRoom
+	barLeft            bool // the vertical bar lies against the left edge, not the right
 }
 
 // growBlock changes the height of the scrollport by d after the box was
@@ -406,6 +411,7 @@ func makeScrollData(pl *fragPool, f *Fragment, e *edgeSet, room barRoom, bars ba
 func makeScrollDataDir(pl *fragPool, f *Fragment, e *edgeSet, room barRoom, bars barSet, ox, oy Overflow, rtl bool) *scrollData {
 	sd := pl.newScroll()
 	*sd = scrollData{bars: bars, room: room, canX: scrollsAxis(ox), canY: scrollsAxis(oy), userX: userScrolls(ox), userY: userScrolls(oy)}
+	sd.barLeft = room.l > 0 && (room.r == 0 || f.Box != nil && barOnLeft(f.Box.Style))
 	sd.cx = e.bl + room.l
 	sd.cy = e.bt
 	sd.cw = math.Max(0, f.W-e.bl-e.br-room.l-room.r)
