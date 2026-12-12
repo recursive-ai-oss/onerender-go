@@ -1162,7 +1162,7 @@ func (p *Page) Validity(id NodeID) (valid bool, flags ValidityFlags) {
 }
 
 func (p *Page) validityBase(id NodeID) (valid bool, flags ValidityFlags) {
-	p.refreshControls()
+	p.refreshControlsCurrent()
 	c := p.control(id)
 	t := p.tree
 	if c == nil {

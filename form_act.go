@@ -79,11 +79,23 @@ func (p *Page) replaceRange(id NodeID, c *ctl, a, b int, text, inputType, kind s
 func (p *Page) touchControl(id NodeID, c *ctl) {
 	p.dismissBubble()
 	p.in().caretT = p.in().now
+	t := p.tree
+	// When nothing but this control changed since the last layout, what the
+	// control makes of its own content is the only change of shape the pass
+	// need know of: the other controls and the generated content stand as
+	// they were and are not looked at again.
+	clean := p.laidOut && p.paged == nil && !t.touchedAll && t.shapeGen == p.lastShape && len(t.touched) < maxTouched
 	p.refreshControl(id, c)
+	if clean && !t.touchedAll {
+		p.lastShape = t.shapeGen
+		t.touched = append(t.touched, id)
+	}
 	if p.noteValueState(id, c) {
 		p.restyleInteraction()
 	}
-	p.tree.mark(id, dirtyAttrs)
+	t.quiet = true
+	t.mark(id, dirtyAttrs)
+	t.quiet = false
 	p.Layout()
 	p.keepCaretVisible(id, c)
 }

@@ -181,6 +181,7 @@ func TestControlEditEqualsFresh(t *testing.T) {
 	p.Layout()
 	typed := ""
 	used := 0
+	full0 := p.ctlFull
 	for i, key := range []string{"a", "Enter", "b", "Enter", "c", "d", "Backspace", "Enter", "Enter", "e", "f", "g", "Backspace", "Backspace"} {
 		p.contained = 0
 		p.KeyDown(KeyInput{Key: key})
@@ -212,5 +213,10 @@ func TestControlEditEqualsFresh(t *testing.T) {
 	}
 	if used == 0 {
 		t.Errorf("no edit of the text area was laid out on its own")
+	}
+	// Typing refreshes the control that was typed into, not every control
+	// and all the generated content of the page.
+	if n := p.ctlFull - full0; n != 0 {
+		t.Errorf("%d passes refreshed every control while typing into one", n)
 	}
 }
