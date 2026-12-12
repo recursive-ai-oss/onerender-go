@@ -450,35 +450,22 @@ func (q *painter) paintNativeAfter(f *Fragment, g *boxGeom, st *Style) {
 	bb := g.bb
 	switch c.kind {
 	case ckSelectMenu:
-		col := rgb8(16, 16, 16)
-		if fc.off {
-			col = rgb8(165, 165, 165)
+		col := fc.chevronColor()
+		switch fc.themed() {
+		case FormThemeIOS:
+			fc.turnedFace(bb, fc.iosChevrons)
+		case FormThemeAndroid:
+			fc.turnedFace(bb, func(bb Rect) { fc.chevron(bb, col, 2/q.p.opts.DevicePixelRatio) })
+		default:
+			fc.turnedFace(bb, func(bb Rect) { fc.chevron(bb, col, 2) })
 		}
-		if fc.forced {
-			col = fc.sys("fieldtext")
-			if fc.off {
-				col = fc.sys("graytext")
-			}
-		} else if fc.dark {
-			col = rgb8(0xeb, 0xeb, 0xeb)
-			if fc.off {
-				col = rgba8(0xeb, 0xeb, 0xeb, 0.4)
-			}
-		}
-		fc.turnedFace(bb, func(bb Rect) {
-			r := bb.X + bb.W
-			cy := bb.Y + bb.H/2
-			if st.Direction == DirectionRTL {
-				// The arrow sits at the inline-end edge, which is the left one.
-				l := bb.X
-				fc.stroke([][2]float64{{l + 12.68, cy - 2.82}, {l + 9, cy + 1.6}, {l + 5, cy - 3.2}}, 2, col)
-				return
-			}
-			fc.stroke([][2]float64{{r - 12.68, cy - 2.82}, {r - 9, cy + 1.6}, {r - 5, cy - 3.2}}, 2, col)
-		})
 	case ckText:
-		if c.dt != nil {
+		if c.dt != nil && c.dt.android {
+			fc.turnedFace(bb, func(bb Rect) { fc.chevron(bb, fc.chevronColor(), 2/q.p.opts.DevicePixelRatio) })
+		} else if c.dt != nil {
 			fc.turnedFace(bb, func(bb Rect) { fc.dateIndicator(c, bb) })
+		} else if c.typ == "search" && fc.themed() == FormThemeIOS {
+			fc.turnedFace(bb, fc.iosMagnifier)
 		} else if len(q.p.datalistOptions(node, c)) > 0 {
 			fc.turnedFace(bb, fc.listArrow)
 		}

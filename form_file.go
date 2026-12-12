@@ -1,6 +1,7 @@
 package onerender
 
 import (
+	"math"
 	"recursiveai.org/go/onehtml"
 	"strconv"
 	"time"
@@ -260,6 +261,9 @@ func (p *Page) syncFileFace(id NodeID, c *ctl) {
 func (p *Page) fileButtonFor(id NodeID, parent *Style) *Style {
 	dis := p.Disabled(id)
 	bs := fileButtonStyle(parent, dis)
+	if p.opts.FormTheme == FormThemeIOS {
+		p.iosFileButton(bs, parent, dis)
+	}
 	z, dpr := parent.effZoom(), p.opts.DevicePixelRatio
 	if z != 1 {
 		// The look is that of an unzoomed button, zoomed with the input.
@@ -315,4 +319,29 @@ func (p *Page) fileButtonFor(id NodeID, parent *Style) *Style {
 		res.BorderRadius = bs.BorderRadius
 	}
 	return res
+}
+
+// iosFileButton gives the button of a file input the look of Safari on iOS: a
+// grey pill 20 px high with a transparent 1 px border, as the other buttons of
+// the iOS theme.
+func (p *Page) iosFileButton(bs, parent *Style, disabled bool) {
+	dark := usedDarkScheme(parent.ColorScheme, p.opts.DarkScheme)
+	face, off := rgb8(0xe9, 0xe9, 0xea), rgb8(0xf6, 0xf6, 0xf7)
+	if dark {
+		face, off = rgb8(0x26, 0x26, 0x29), rgb8(0x0f, 0x0f, 0x10)
+	}
+	bs.BackgroundColor = face
+	if disabled {
+		bs.BackgroundColor = off
+	}
+	setBorderAll(bs, 1, BorderSolid, nil)
+	for i := range bs.BorderColor {
+		bs.BorderColor[i] = Color{}
+	}
+	for i := range bs.BorderRadius {
+		bs.BorderRadius[i] = [2]Length{PxLength(999), PxLength(999)}
+	}
+	line, _, _ := p.lineBox(parent)
+	pad := math.Max(0, (20-2-line)/2)
+	bs.Padding = [4]Length{PxLength(pad), PxLength(11), PxLength(pad), PxLength(11)}
 }

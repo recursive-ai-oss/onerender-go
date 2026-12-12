@@ -88,18 +88,21 @@ func dtLayout(k dtKind, sec, ms, ios bool) []dtSeg {
 // dtState is the state of a date or time control: what is in each field, the
 // field being edited and the digits typed into it so far.
 type dtState struct {
-	kind   dtKind
-	ios    bool        // the face is written as Safari on iOS writes it
-	v      [fCount]int // -1 for an empty field
-	cur    int         // index among the fields of the layout
-	onBtn  bool        // the picker button, after the last field, has the focus
-	buf    string      // what has been typed into the current field
-	sec    bool        // the face has a seconds field
-	ms     bool        // and a milliseconds field
-	sig    string      // the layout the face nodes were made for
-	segs   []dtSeg
-	fields []int // part index of each field, in order
-	today  [3]int
+	kind dtKind
+	ios  bool // the face is written as Safari on iOS writes it
+	// android is set for the face of Chrome for Android: the value as plain
+	// text, no editable fields, and the host's picker for a tap.
+	android bool
+	v       [fCount]int // -1 for an empty field
+	cur     int         // index among the fields of the layout
+	onBtn   bool        // the picker button, after the last field, has the focus
+	buf     string      // what has been typed into the current field
+	sec     bool        // the face has a seconds field
+	ms      bool        // and a milliseconds field
+	sig     string      // the layout the face nodes were made for
+	segs    []dtSeg
+	fields  []int // part index of each field, in order
+	today   [3]int
 	// lim holds the fields of the minimum and the maximum (-1 where the
 	// control has none or the field does not apply); the arrows keep the
 	// fields inside them where the range allows no other choice.
@@ -348,7 +351,7 @@ func (s *dtState) fieldText(f dtFieldKind) string {
 		}
 		return pad(v, 2)
 	case fDay, fHour:
-		if s.ios {
+		if s.ios || s.android && f == fHour {
 			return strconv.Itoa(v)
 		}
 		return pad(v, 2)
@@ -370,6 +373,10 @@ func (s *dtState) fieldText(f dtFieldKind) string {
 // text is the whole face as one string.
 func (s *dtState) text() string {
 	out := ""
+	if s.android && s.value() == "" {
+		// Chrome for Android shows nothing for an empty or incomplete field.
+		return ""
+	}
 	for _, g := range dtLayout(s.kind, s.sec, s.ms, s.ios) {
 		if g.isFld {
 			out += s.fieldText(g.field)
@@ -610,6 +617,10 @@ func (p *Page) syncDateFace(id NodeID, c *ctl) {
 	if st == nil {
 		return
 	}
+	if s.android {
+		p.syncAndroidDateFace(id, c)
+		return
+	}
 	segs := dtLayout(s.kind, s.sec, s.ms, s.ios)
 	sig := strconv.Itoa(int(s.kind))
 	if s.sec {
@@ -678,6 +689,33 @@ func (p *Page) syncDateFace(id NodeID, c *ctl) {
 		}
 	}
 }
+
+// syncAndroidDateFace keeps the one text node that shows the value of a date
+// or time control on Android in line with the control's state.
+func (p *Page) syncAndroidDateFace(id NodeID, c *ctl) {
+	t := p.tree
+	s := c.dt
+	text := s.text()
+	if len(c.parts) == 1 && t.valid(c.parts[0]) && t.nodes[c.parts[0]].parent == id && s.sig == "android" {
+		t.SetText(c.parts[0], text)
+		return
+	}
+	for _, n := range c.parts {
+		if t.valid(n) {
+			t.Remove(n)
+			t.Free(n)
+		}
+	}
+	n := t.newTxt(text)
+	t.nodes[n].synth = true
+	t.AppendChild(id, n)
+	c.parts = append(c.parts[:0], n)
+	s.fields, s.segs, s.sig = s.fields[:0], nil, "android"
+}
+
+// androidDateExtra is the width Chrome for Android adds to the em-based
+// content width of a date or time input, in CSS px.
+const androidDateExtra = 5.53
 
 // refreshDateControl brings a date or time control up to date with its
 // attributes: the value it takes from the markup, the fields it shows and the
@@ -752,6 +790,19 @@ func (p *Page) refreshDateControl(id NodeID, c *ctl, line float64, st *Style) {
 			}
 		}
 		return w
+	}
+	if s.android {
+		// The content is 10 em wide, 15 em for datetime-local, and one line
+		// plus 2 px high: Chrome for Android sizes the face by the font, not
+		// by what the value says, and has no picker button.
+		ems := 10.0
+		if s.kind == dtLocal {
+			ems = 15
+		}
+		s.editH = line + float64(2*zm)
+		s.gap, s.ind = 0, 0
+		c.autoW, c.autoH, c.center = ems*st.FontSize+float64(androidDateExtra*zm), s.editH, true
+		return
 	}
 	w := measure(dtLayout(s.kind, s.sec, s.ms, s.ios))
 	if s.ios {
@@ -863,6 +914,15 @@ func (p *Page) dateKey(id NodeID, c *ctl, k KeyInput) bool {
 	if in.open == id && p.pickerKey(id, c, k) {
 		return true
 	}
+	if s.android {
+		// There are no editable fields; the keys that open a picker do.
+		switch {
+		case k.Key == "F4", k.Key == "ArrowDown" && k.Modifiers&ModAlt != 0, plain && (k.Key == " " || k.Key == "Enter"):
+			p.openPopup(id, c)
+			return true
+		}
+		return false
+	}
 	if k.Key == "F4" || k.Key == "ArrowDown" && k.Modifiers&ModAlt != 0 {
 		p.openPopup(id, c)
 		return true
@@ -919,6 +979,9 @@ func (p *Page) fieldTab(shift bool) bool {
 		return false
 	}
 	s := c.dt
+	if s.android {
+		return false
+	}
 	switch {
 	case shift && s.onBtn:
 		// back from the picker button to the last field
@@ -961,6 +1024,11 @@ func (p *Page) pressDate(id NodeID, c *ctl, hit NodeID, in PointerInput) {
 		return
 	}
 	s := c.dt
+	if s.android {
+		// A tap anywhere on the face goes to the picker.
+		p.openPopup(id, c)
+		return
+	}
 	best, bestD := s.cur, -1.0
 	for fi, pi := range s.fields {
 		if pi >= len(c.parts) {
