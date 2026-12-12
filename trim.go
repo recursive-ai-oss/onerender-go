@@ -2,7 +2,7 @@ package onerender
 
 // TrimMemory gives back what a page keeps only to make its next layout
 // cheaper: the spare child lists, glyph runs and scratch buffers of the
-// fragment pool and the earlier of the two layouts each box remembers. It
+// fragment pool, the shaped-run cache and the earlier of the two layouts each box remembers. It
 // changes no result; the next layout of a changed page may allocate again
 // where it would have reused them. Call it when a page goes idle, for
 // instance when its window is hidden. It must not run during a layout.
@@ -22,6 +22,8 @@ func (p *Page) TrimMemory() {
 			}
 		}
 	}
+	// The shaped-run cache only saves shaping the same text again.
+	p.ts.memo, p.ts.memoGlyphs = nil, 0
 	pl := &p.fpool
 	pl.kids = [32][][]*Fragment{}
 	pl.runs, pl.scrs, pl.bfcs, pl.poss, pl.ints = nil, nil, nil, nil, nil

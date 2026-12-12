@@ -125,6 +125,13 @@ type renderer struct {
 
 // drawList is the shared implementation of Render, Draw and DrawRegion.
 func drawList(ctx context.Context, img *image.NRGBA, view image.Rectangle, l *onerender.DisplayList, opts *Options) (err error) {
+	return drawListAt(ctx, img, image.Point{}, view, l, opts)
+}
+
+// drawListAt is drawList onto an image that holds the part of the surface
+// starting at org: view and every coordinate of the list are surface
+// coordinates, and the image's own pixel (0, 0) is the surface pixel org.
+func drawListAt(ctx context.Context, img *image.NRGBA, org image.Point, view image.Rectangle, l *onerender.DisplayList, opts *Options) (err error) {
 	if ctx != nil {
 		if err := ctx.Err(); err != nil {
 			return err
@@ -144,7 +151,7 @@ func drawList(ctx context.Context, img *image.NRGBA, view image.Rectangle, l *on
 	}
 	pm := &oneimage.Pixmap{Rect: img.Rect, Format: oneimage.NRGBA8, Stride: img.Stride, Pix8: img.Pix}
 	r := &renderer{ctx: ctx, l: l, opt: opts, dpr: opts.dpr(), view: view, maxLive: opts.maxLayer()}
-	r.surf = &layer{pm: pm, w: img.Rect.Dx(), h: img.Rect.Dy()}
+	r.surf = &layer{pm: pm, x0: org.X, y0: org.Y, w: img.Rect.Dx(), h: img.Rect.Dy()}
 	r.cur = r.surf.crop(view)
 	r.st = state{m: oneimage.IdentityMatrix, clip: clipState{rect: view}}
 	defer func() {

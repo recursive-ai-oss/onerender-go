@@ -264,6 +264,26 @@ func drawOnto(ctx context.Context, dst draw.Image, region *image.Rectangle, l *o
 	if err := checkSize(b.Dx(), b.Dy()); err != nil {
 		return err
 	}
+	if region != nil && !needsWholeSurface(l) {
+		// Only the region is drawn, so only the region is copied out and
+		// back: the canvas is as large as the region and sits at its
+		// position on the surface.
+		view := region.Intersect(b)
+		if view.Empty() {
+			return nil
+		}
+		tmp := image.NewNRGBA(image.Rect(0, 0, view.Dx(), view.Dy()))
+		draw.Draw(tmp, tmp.Bounds(), dst, view.Min, draw.Src)
+		bg := opts.background()
+		for i := 0; i < len(tmp.Pix); i += 4 {
+			tmp.Pix[i], tmp.Pix[i+1], tmp.Pix[i+2], tmp.Pix[i+3] = bg.R, bg.G, bg.B, bg.A
+		}
+		if err := drawListAt(ctx, tmp, view.Min, view, l, opts); err != nil {
+			return err
+		}
+		draw.Draw(dst, view, tmp, image.Point{}, draw.Src)
+		return nil
+	}
 	tmp := image.NewNRGBA(b)
 	draw.Draw(tmp, b, dst, b.Min, draw.Src)
 	if err := drawNRGBA(ctx, tmp, region, l, opts); err != nil {
@@ -318,4 +338,25 @@ func DrawRegion(dst draw.Image, region image.Rectangle, l *onerender.DisplayList
 // never cancels.
 func DrawRegionContext(ctx context.Context, dst draw.Image, region image.Rectangle, l *onerender.DisplayList, opts Options) error {
 	return drawOnto(ctx, dst, &region, l, &opts)
+}
+
+// needsWholeSurface reports whether drawing a list reads surface pixels
+// outside the region it draws: a blend mode, a backdrop filter or a 3D
+// projection looks at what is behind a box, which the region's own canvas
+// would not hold.
+func needsWholeSurface(l *onerender.DisplayList) bool {
+	if l == nil {
+		return false
+	}
+	for _, it := range l.Items() {
+		switch it.Kind {
+		case onerender.ItemBackdropFilter, onerender.ItemPushTransform3D:
+			return true
+		case onerender.ItemPushGroup:
+			if it.Blend != onerender.BlendNormal {
+				return true
+			}
+		}
+	}
+	return false
 }

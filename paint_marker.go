@@ -97,16 +97,48 @@ func (q *painter) paintMarkerShape(f *Fragment, x, y float64) {
 		s := BorderSide{Style: BorderSolid, Width: 1, Color: col}
 		q.l.DrawBorder(q.uid(node, partMarker, 0), o, Radii{h, h, h, h, h, h, h, h}, [4]BorderSide{s, s, s, s})
 	default:
-		var b PathBuilder
-		if typ == "disclosure-open" {
-			b.MoveTo(r.X, r.Y+d*0.25)
-			b.LineTo(r.X+d, r.Y+d*0.25)
-			b.LineTo(r.X+d/2, r.Y+d*0.9)
-		} else {
-			b.MoveTo(r.X+d*0.15, r.Y)
-			b.LineTo(r.X+d*0.85, r.Y+d/2)
-			b.LineTo(r.X+d*0.15, r.Y+d)
+		// Browsers draw the disclosure triangles twice the size of the other
+		// symbols, an equilateral triangle whose base is that size, centred on
+		// the shape's box. Closed points along the inline direction, open along
+		// the block direction (CSS Counter Styles 3 section 6.3).
+		o := orientOf(ist)
+		var dir [2]float64
+		vertical := o&(orientVLR|orientVRL) != 0
+		rtl := o&orientRTL != 0
+		switch {
+		case typ == "disclosure-open" && o&orientVLR != 0:
+			dir = [2]float64{1, 0}
+		case typ == "disclosure-open" && o&orientVRL != 0:
+			dir = [2]float64{-1, 0}
+		case typ == "disclosure-open":
+			dir = [2]float64{0, 1}
+		case vertical && rtl:
+			dir = [2]float64{0, -1}
+		case vertical:
+			dir = [2]float64{0, 1}
+		case rtl:
+			dir = [2]float64{-1, 0}
+		default:
+			dir = [2]float64{1, 0}
 		}
+		base := 2 * d
+		hgt := base * 0.8660254
+		cx, cy := r.X+d/2, r.Y+d/2-1
+		if !outside && !vertical {
+			// An inside triangle starts at the edge its box starts at.
+			bw := math.Abs(dir[0])*hgt + math.Abs(dir[1])*base
+			if rtl {
+				cx = q.snap(x+f.W) - bw/2
+			} else {
+				cx = q.snap(x) + bw/2
+			}
+		}
+		// The base corners lie across the pointing direction, the apex ahead.
+		px, py := -dir[1], dir[0]
+		var b PathBuilder
+		b.MoveTo(cx-dir[0]*hgt/2+px*base/2, cy-dir[1]*hgt/2+py*base/2)
+		b.LineTo(cx+dir[0]*hgt/2, cy+dir[1]*hgt/2)
+		b.LineTo(cx-dir[0]*hgt/2-px*base/2, cy-dir[1]*hgt/2-py*base/2)
 		b.Close()
 		q.l.FillPath(q.uid(node, partMarker, 0), b.P, FillNonZero, p)
 	}

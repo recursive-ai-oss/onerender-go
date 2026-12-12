@@ -398,7 +398,7 @@ func (p *Page) pointerDown(in PointerInput, e ptrEvent, touch bool) {
 	}
 	t := p.hitElement(in.X, in.Y)
 	if in.Button == 0 {
-		p.popoverPress(t)
+		p.popoverPress(t, in.X, in.Y)
 	}
 	count := in.ClickCount
 	if count == 0 {
@@ -555,7 +555,7 @@ func (p *Page) pointerUp(in PointerInput, e ptrEvent, touch bool) {
 			return
 		}
 		if in.Button == 0 {
-			p.popoverRelease(hit)
+			p.popoverRelease(hit, in.X, in.Y)
 		}
 		p.touchUp(in, e, t, down)
 		return
@@ -580,7 +580,7 @@ func (p *Page) pointerUp(in PointerInput, e ptrEvent, touch bool) {
 	// Light dismiss happens after the mouse events of the release and before
 	// the click (observed in browsers).
 	if in.Button == 0 {
-		p.popoverRelease(hit)
+		p.popoverRelease(hit, in.X, in.Y)
 	}
 	drag, rg := st.drag, st.dragRange
 	st.drag, st.dragRange = NoNode, NoNode

@@ -464,6 +464,12 @@ func (q *painter) paintNativeAfter(f *Fragment, g *boxGeom, st *Style) {
 		fc.turnedFace(bb, func(bb Rect) {
 			r := bb.X + bb.W
 			cy := bb.Y + bb.H/2
+			if st.Direction == DirectionRTL {
+				// The arrow sits at the inline-end edge, which is the left one.
+				l := bb.X
+				fc.stroke([][2]float64{{l + 12.68, cy - 2.82}, {l + 9, cy + 1.6}, {l + 5, cy - 3.2}}, 2, col)
+				return
+			}
 			fc.stroke([][2]float64{{r - 12.68, cy - 2.82}, {r - 9, cy + 1.6}, {r - 5, cy - 3.2}}, 2, col)
 		})
 	case ckText:

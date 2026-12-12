@@ -62,3 +62,25 @@ func TestRetainedBytesPerRow(t *testing.T) {
 	}
 	runtime.KeepAlive(p)
 }
+
+// Trimming empties the shaped-run cache: the next layout shapes its text
+// again, where without a trim the same texts are answered from memory.
+func TestTrimMemoryEmptiesShapedRunCache(t *testing.T) {
+	p := newTestPage(t, scaleListHTML(50), 800, 600)
+	p.SetViewport(500, 600)
+	p.Layout()
+	p.SetViewport(800, 600)
+	p.Layout()
+	before := p.ts.shapeCalls
+	p.SetViewport(500, 600)
+	p.Layout()
+	if p.ts.shapeCalls != before {
+		t.Fatalf("an untrimmed page shaped %d texts again", p.ts.shapeCalls-before)
+	}
+	p.TrimMemory()
+	p.SetViewport(800, 600)
+	p.Layout()
+	if p.ts.shapeCalls == before {
+		t.Fatal("a trimmed page answered its text from the shaped-run cache")
+	}
+}

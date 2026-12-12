@@ -144,3 +144,56 @@ func TestConcurrentRenders(t *testing.T) {
 		t.Error(err)
 	}
 }
+
+// A region drawn on a surface that is not an *image.NRGBA gives the pixels of
+// a full render, touches nothing else, and costs what the region costs: the
+// canvas is the region's size, not the surface's.
+func TestDrawRegionOtherSurfaceUsesRegionCanvas(t *testing.T) {
+	for _, l := range []*onerender.DisplayList{complexList(), pageList(t)} {
+		checkRegionOnRGBA(t, l)
+	}
+	l := pageList(t)
+	big := image.NewRGBA(image.Rect(0, 0, 2000, 2000))
+	small := image.Rect(10, 10, 30, 30)
+	allocs := testing.Benchmark(func(b *testing.B) {
+		b.ReportAllocs()
+		for b.Loop() {
+			if err := raster.DrawRegion(big, small, l, raster.Options{}); err != nil {
+				b.Fatal(err)
+			}
+		}
+	})
+	if got := allocs.AllocedBytesPerOp(); got > 1<<20 {
+		t.Fatalf("a 20 x 20 region on a 2000 x 2000 surface allocated %d bytes per draw", got)
+	}
+}
+
+func checkRegionOnRGBA(t *testing.T, l *onerender.DisplayList) {
+	t.Helper()
+	full, err := raster.Render(l, 80, 80, raster.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, rg := range []image.Rectangle{image.Rect(10, 5, 50, 45), image.Rect(35, 35, 70, 70), image.Rect(-5, -5, 3, 3), image.Rect(0, 0, 80, 80)} {
+		img := image.NewRGBA(image.Rect(0, 0, 80, 80))
+		for i := range img.Pix {
+			img.Pix[i] = 0xff
+		}
+		if err := raster.DrawRegion(img, rg, l, raster.Options{}); err != nil {
+			t.Fatal(err)
+		}
+		in := rg.Intersect(img.Bounds())
+		for y := 0; y < 80; y++ {
+			for x := 0; x < 80; x++ {
+				got := img.RGBAAt(x, y)
+				if image.Pt(x, y).In(in) {
+					if w := color.RGBA(full.NRGBAAt(x, y)); got != w {
+						t.Fatalf("region %v pixel (%d,%d) = %v, full render has %v", rg, x, y, got, w)
+					}
+				} else if got != (color.RGBA{255, 255, 255, 255}) {
+					t.Fatalf("region %v touched (%d,%d)", rg, x, y)
+				}
+			}
+		}
+	}
+}

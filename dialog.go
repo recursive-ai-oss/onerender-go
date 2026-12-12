@@ -45,14 +45,15 @@ func (p *Page) showModal(id NodeID, setOpen bool) error {
 	if setOpen {
 		p.editAttr(id, "open", "", false)
 	}
-	p.top = append(p.top, topEntry{id: id, modal: true, restore: p.in().focus, invoker: NoNode})
+	p.top = append(p.top, topEntry{id: id, modal: true, restore: p.in().focus, invoker: NoNode, seq: p.nextWatchSeq()})
+	p.queueToggle(id, "closed", "open")
+	p.hideOpenPopoversFor(id)
 	p.in().hoverStale = true
 	p.restyleInteraction()
 	p.Layout()
 	p.focusDelegate(id)
 	p.focusFixup()
 	p.cancelFocusFixup(id)
-	p.queueToggle(id, "closed", "open")
 	return nil
 }
 
@@ -85,12 +86,14 @@ func (p *Page) ShowDialog(id NodeID) error {
 	}
 	p.editAttr(id, "open", "", false)
 	p.lay().restore[id] = p.in().focus
+	p.lay().plain = append(p.lay().plain, watchEntry{id: id, seq: p.nextWatchSeq()})
+	p.queueToggle(id, "closed", "open")
+	p.hideOpenPopoversFor(id)
 	p.in().hoverStale = true
 	p.restyleInteraction()
 	p.Layout()
 	p.focusDelegate(id)
 	p.cancelFocusFixup(id)
-	p.queueToggle(id, "closed", "open")
 	return nil
 }
 
@@ -204,6 +207,7 @@ func (p *Page) closeDialog(id NodeID, returnValue string, setReturnValue bool, w
 	if setReturnValue {
 		p.lay().returnValue[id] = returnValue
 	}
+	p.dropPlainWatcher(id)
 	var restore NodeID
 	if modal {
 		restore = p.top[i].restore
@@ -251,31 +255,4 @@ func (p *Page) DialogReturnValue(id NodeID) string {
 		return ""
 	}
 	return p.layer.returnValue[id]
-}
-
-// closeWatcherEscape runs what Escape does to the top layer: the most
-// recently shown modal dialog or auto popover is dismissed, the dialog after
-// a cancelable cancel event (HTML Standard section 4.11.4, the cancel
-// action; section 6.12.3, close requests). It reports whether something
-// took the key.
-func (p *Page) closeWatcherEscape() bool {
-	for i := len(p.top) - 1; i >= 0; i-- {
-		e := p.top[i]
-		if e.modal {
-			// The cancel event of Escape is cancelable only when the user pressed a
-			// key or button since a close request last used that (observed in
-			// Chrome; HTML Standard close watchers, history-action activation).
-			cancelable := p.in().activation
-			p.in().activation = false
-			if p.dispatchTrusted(e.id, EventCancel, false, cancelable, nil) {
-				p.closeDialog(e.id, "", false, closeEscape)
-			}
-			return true
-		}
-		if k := p.popoverKind(e.id); k == popoverAuto || k == popoverHint {
-			_ = p.HidePopover(e.id)
-			return true
-		}
-	}
-	return false
 }
