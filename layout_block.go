@@ -1925,7 +1925,7 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 		}
 	}
 
-	nc := layoutCache{valid: true, key: key, frag: boxFrag, dx: bx - in.cbX, dTop: topY - in.y, dBot: by + bh - in.y, endStrut: endStrut, through: through, cleared: cleared, endKind: out.endKind, dEnd: out.endY - in.y, hFree: !hDef, hSpec: hDef && st.AspectRatio == 0, pctDep: c.indef != indefBefore, hUse: c.hUse != hUseBefore, zeroPct: c.zeroPct != zeroBefore, softPct: c.softPct != softBefore, pending: escaped}
+	nc := layoutCache{valid: true, key: key, frag: boxFrag, dx: bx - in.cbX, dTop: topY - in.y, dBot: by + bh - in.y, endStrut: endStrut, through: through, cleared: cleared, endKind: out.endKind, dEnd: out.endY - in.y, hFree: !hDef, hSpec: hDef && st.AspectRatio == 0, pctDep: c.indef != indefBefore, hUse: c.hUse != hUseBefore, zeroPct: c.zeroPct != zeroBefore, softPct: c.softPct != softBefore, pending: escaped, plainIn: in.plainFlow() && c.containedPlain() && c.p.paged == nil, plainAtom: b.Atomic && in.plainAtomFlow() && c.containedPlain() && c.p.paged == nil}
 	if c.p.pp.tracking {
 		c.p.pp.note(b, &nc, inlineMode, floatsBefore == 0 && len(in.bfc.floats) == 0 && len(c.fq) == fqBefore && len(c.pulls) == pullsBefore && !splitUsed, isRoot)
 	}
@@ -2111,6 +2111,9 @@ func (c *layoutCtx) fromCache(ca *layoutCache, in flowIn) blockOut {
 			idx = 0
 		}
 		c.pend[idx] = append(c.pend[idx], pd)
+	}
+	if len(ca.floats) > 0 {
+		c.p.sawFloat = true
 	}
 	for _, f := range ca.floats {
 		f.move(in.cbX, in.y)
@@ -2508,6 +2511,7 @@ type floatIn struct {
 // layoutFloat lays out and places a float; the fragment is positioned in
 // bfc coordinates through absX and absY.
 func (c *layoutCtx) layoutFloat(b *Box, in floatIn) *Fragment {
+	c.p.sawFloat = true
 	st := b.Style
 	e := resolveEdges(st, in.cbW)
 	fb := c.p.fpool.getBFC()

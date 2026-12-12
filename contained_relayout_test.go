@@ -74,10 +74,11 @@ func TestContainedRelayoutEqualsFresh(t *testing.T) {
 	}
 }
 
-// A box that is not a formatting context of its own, or whose size is not
-// given, is laid out with the page.
+// A box that is not a fixed formatting context is not laid out by the
+// contained relayout (a block that is not one is laid out alone by the
+// outer-size relayout, which its own tests cover).
 func TestContainedRelayoutNeedsAFixedFormattingContext(t *testing.T) {
-	for _, style := range []string{"width:200px;height:60px", "width:200px;overflow:hidden", "height:60px;overflow:hidden", "width:50%;height:60px;overflow:hidden"} {
+	for _, style := range []string{"width:200px;overflow:hidden", "height:60px;overflow:hidden", "width:50%;height:60px;overflow:hidden"} {
 		p, txt := containedPage(t, 50, style)
 		p.Tree().SetText(txt, "changed")
 		p.Layout()

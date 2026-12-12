@@ -163,8 +163,14 @@ type layoutCache struct {
 	// softPct marks a layout that left a percentage height unresolved; a
 	// table cell with a height of its own lays out again to resolve it.
 	softPct bool
-	floats  []floatRec // floats added to the shared formatting context, relative to (cbX, y)
-	pending []pendingPos
+	// plainIn marks a layout made in a plain flow of blocks that a layout of
+	// the box alone can repeat from what the cache and the fragment hold (see
+	// outer_relayout.go).
+	plainIn bool
+	// plainAtom is plainIn for an inline-level box laid out as a unit.
+	plainAtom bool
+	floats    []floatRec // floats added to the shared formatting context, relative to (cbX, y)
+	pending   []pendingPos
 }
 
 type cacheKey struct {
