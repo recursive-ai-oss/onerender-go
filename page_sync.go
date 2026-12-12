@@ -275,7 +275,7 @@ func (p *Page) styleFrom(n onehtml.Node, cs *onehtml.ComputedStyle, parent NodeI
 			}
 		}
 	}
-	if n.Name() == "svg" {
+	if nm := n.Name(); nm == "svg" || asciiLower(nm) == "foreignobject" {
 		// The user agent hides the overflow of a nested svg; an author rule
 		// that leaves an axis visible lets the drawing spill along it (SVG 2
 		// section 8.8.2). The painter clips the other axis.
