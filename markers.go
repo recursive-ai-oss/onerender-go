@@ -62,6 +62,10 @@ func (p *Page) markerStyle(item *Box, mn *node) (ms *Style, outside, ok bool) {
 		w := asc + 8
 		if !outside {
 			w = symbolShapeSize(asc) + ms.FontSize + 1
+			if typ == "disclosure-open" || typ == "disclosure-closed" {
+				// The triangle is twice the size of a bullet and leaves half an em less a pixel.
+				w = 2*symbolShapeSize(asc) + ms.FontSize/2 - 1
+			}
 		}
 		ms.Width, ms.Height = PxLength(w), PxLength(0)
 		ms.BoxSizing = BoxSizingContent

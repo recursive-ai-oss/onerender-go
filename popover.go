@@ -141,7 +141,7 @@ func (p *Page) showPopover(id, invoker NodeID) error {
 	if p.topIndex(id) >= 0 {
 		return nil
 	}
-	p.top = append(p.top, topEntry{id: id, restore: p.in().focus, invoker: invoker})
+	p.top = append(p.top, topEntry{id: id, restore: p.in().focus, invoker: invoker, seq: p.nextWatchSeq()})
 	p.in().hoverStale = true
 	p.restyleInteraction()
 	p.Layout()
@@ -291,30 +291,32 @@ func (p *Page) pressedPopover(id NodeID) NodeID {
 }
 
 // popoverPress notes where a primary press began, for light dismiss.
-func (p *Page) popoverPress(t NodeID) {
-	if len(p.top) == 0 {
+func (p *Page) popoverPress(t NodeID, x, y float64) {
+	if len(p.top) == 0 && !p.hasPlainWatchers() {
 		return
 	}
 	l := p.lay()
 	l.popDown, l.popDownSet = p.pressedPopover(t), true
+	l.pressNode, l.pressX, l.pressY = t, x, y
 }
 
 // popoverRelease light dismisses (HTML Standard section 6.12.3): a press that
 // began and ended in the same popover, or outside every popover, closes the
-// auto popovers shown above that one.
-func (p *Page) popoverRelease(t NodeID) {
+// auto popovers shown above that one. A closedby=any dialog is asked to
+// close when the press and the release both landed outside it.
+func (p *Page) popoverRelease(t NodeID, x, y float64) {
 	l := p.layer
 	if l == nil || !l.popDownSet {
 		return
 	}
-	down := l.popDown
-	l.popDown, l.popDownSet = NoNode, false
-	if len(p.top) == 0 {
-		return
+	down, downNode, dx, dy := l.popDown, l.pressNode, l.pressX, l.pressY
+	l.popDown, l.popDownSet, l.pressNode = NoNode, false, NoNode
+	if len(p.top) > 0 {
+		if up := p.pressedPopover(t); up == down {
+			p.hidePopoversAbove(down, false)
+		}
 	}
-	if up := p.pressedPopover(t); up == down {
-		p.hidePopoversAbove(down, false)
-	}
+	p.lightDismissDialog(downNode, dx, dy, t, x, y)
 }
 
 // popoverTarget returns the popover a button invokes with popovertarget, or

@@ -237,7 +237,7 @@ func (p *Page) keyUp(k KeyInput) {
 }
 
 func (p *Page) keyDefault(k KeyInput) {
-	if k.Key == "Escape" && k.Modifiers&(ModControl|ModAlt|ModMeta|ModShift) == 0 && p.in().open == NoNode && p.closeWatcherEscape() {
+	if k.Key == "Escape" && k.Modifiers&(ModControl|ModAlt|ModMeta|ModShift) == 0 && p.in().open == NoNode && p.RequestClose() {
 		return
 	}
 	if k.Key == "Tab" && k.Modifiers&(ModControl|ModAlt|ModMeta) == 0 {
