@@ -51,7 +51,7 @@ func benchTyping(b *testing.B, src string, down int, paint bool) {
 	i := 0
 	for b.Loop() {
 		i++
-		if i%64 == 0 {
+		if i%2 == 0 {
 			p.KeyDown(KeyInput{Key: "Backspace"})
 		} else {
 			p.KeyDown(KeyInput{Key: "x"})

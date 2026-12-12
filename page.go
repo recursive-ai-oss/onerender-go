@@ -253,6 +253,7 @@ type Page struct {
 	srcMapLayouts int
 	srcMapBytes   int
 	srcMapBuilds  int
+	pp            patchState
 	fullPaints    int // paints that built a list from scratch; tests count them
 	pseudoShare   map[pseudoKey]*Style
 	pseudoShareOf *onehtml.Styles
@@ -486,6 +487,7 @@ func (p *Page) layoutPass(ctx context.Context) error {
 		p.refreshControls()
 		p.resolveGenerated()
 	}
+	p.patchPassStart(textOnly)
 	p.lastGen, p.lastTextGen = p.tree.gen, p.tree.textGen
 	p.ensureBoxes()
 	if p.rootBox == nil {
@@ -563,6 +565,7 @@ func (p *Page) layoutPass(ctx context.Context) error {
 	p.root = f
 	p.laidOut = true
 	p.indexed = false
+	p.patchPassEnd()
 	p.sweepFrags()
 	p.clampScrolls()
 	p.resnap()

@@ -561,7 +561,7 @@ type selView struct {
 
 // selView resolves the selection; nil when there is none or it is collapsed.
 func (p *Page) selView() *selView {
-	if p.sel == nil || !p.laidOut {
+	if p.sel == nil || !p.laidOut || p.sel.anchor == p.sel.focus {
 		return nil
 	}
 	items, order := p.selectableItems()
