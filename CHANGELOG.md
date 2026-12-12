@@ -5,6 +5,8 @@ All notable changes to this module are documented here. The format follows [Keep
 ## Unreleased
 
 ### Changed
+- `writing-mode`, `text-orientation` and `direction` of an element in an inline SVG reach the SVG renderer, including when the same element sets other properties in its style attribute, so vertical SVG text and right-to-left SVG text follow the page's style; the SVG 1.1 values `tb`, `tb-rl`, `lr`, `lr-tb`, `rl` and `rl-tb` are handed on as the aliases they stand for (SVG 2 section 11.7.2), which have no effect on bidi.
+- Builds on onehtml 9aefb7d (accessibility grid positions, `appearance: base`, cheaper generated-box lookups), onefont c2a1ff6 (faster complex-script shaping, same output) and oneimage 129bc51 (a `display: contents` tspan declares no text decoration).
 - A row of a long list keeps about 40% fewer bytes: fragments, boxes and styled nodes hold the fields few of them use (first-line and line-clamp state, ruby and table extents, slicing marks, grid and table caches, replaced-size variants, generated-content links) in a separate part made on first use (a 1,000-row list went from 25.3 KB to 15.5 KB per row, 5,000 rows from 23.2 KB to 14.3 KB).
 - A filter of another SVG document (`filter: url(file.svg#id)`) measures its user space from the element's border box corner, so `filterUnits` and `primitiveUnits` of `userSpaceOnUse` land on the element, and a document that holds only filters needs no size of its own. Its blur matches `blur()` of the same deviation.
 - An SVG filter on an inline box that wraps over several lines refers to the box that holds all the lines, so the filter region is no longer cut to the height of one line (a blurred wrapped `span` kept 10% of one line's height).
