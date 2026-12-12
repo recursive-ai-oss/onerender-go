@@ -5,6 +5,8 @@ All notable changes to this module are documented here. The format follows [Keep
 ## Unreleased
 
 ### Changed
+- `writing-mode`, `text-orientation` and `direction` of an element in an inline SVG reach the SVG renderer, including when the same element sets other properties in its style attribute, so vertical SVG text and right-to-left SVG text follow the page's style; the SVG 1.1 values `tb`, `tb-rl`, `lr`, `lr-tb`, `rl` and `rl-tb` are handed on as the aliases they stand for (SVG 2 section 11.7.2), which have no effect on bidi.
+- Builds on onehtml 9aefb7d (accessibility grid positions, `appearance: base`, cheaper generated-box lookups), onefont c2a1ff6 (faster complex-script shaping, same output) and oneimage 129bc51 (a `display: contents` tspan declares no text decoration).
 - A sticky box keeps its insets from the content edge of its scroll container, inside the container's padding, as browsers do (a header with `top: 0` in a scroller with `padding-top: 7px` sticks 7 px below the padding edge), and keeps sticking through all the container's scrollable overflow after a far scroll. The viewport has no padding and is unchanged.
 - `vector-effect: non-scaling-stroke` set by a style sheet rule on an element of an inline `svg` reaches the SVG renderer (only the attribute did before), so the stroke keeps its width and dashes under a `viewBox` scale or a `preserveAspectRatio` stretch.
 - The disabled timeline track of an `audio` element with no resource is the cool grey a browser blends (192, 194, 195 on the light pill), and its time label lies on a faint white glow.
