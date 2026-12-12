@@ -2,6 +2,7 @@ package onerender
 
 import (
 	"fmt"
+	"math"
 	"slices"
 
 	"recursiveai.org/go/onehtml"
@@ -228,4 +229,23 @@ func (p *Page) SetAutofilled(id NodeID, on bool) {
 // browser (see [Page.SetAutofilled]).
 func (p *Page) Autofilled(id NodeID) bool {
 	return p.layer != nil && p.layer.autofilled[id]
+}
+
+// topLayerZ returns the z-index tier a stacking context takes when the top
+// layer is in use: the top layer paints above every stacking context of the
+// page, in the order its elements entered it, and an element's backdrop sits
+// just under it, above the entries before it (CSS Position 4 section 3.1).
+// Hit testing orders its candidates the same way as painting. Other contexts
+// keep z.
+func (p *Page) topLayerZ(node NodeID, z int) int {
+	if i := p.topIndex(node); i >= 0 {
+		return math.MaxInt32/2 + 2*i + 1
+	}
+	if n := &p.tree.nodes[node]; n.pseudo == PseudoBackdrop {
+		if i := p.topIndex(n.owner); i >= 0 {
+			return math.MaxInt32/2 + 2*i
+		}
+		return math.MaxInt32/2 + 2*len(p.top)
+	}
+	return z
 }

@@ -903,6 +903,9 @@ type DisplayList struct {
 	stamp     uint64
 	paintedBy *Page
 	mark      paintMark
+	// animMarked says the list was painted beside running animations, which
+	// patching keeps in step.
+	animMarked bool
 	// sp is the record of a list painted with scroll patching.
 	sp *scrollInfo
 	// lineRuns says which items each block of lines made, see paint_patch.go.

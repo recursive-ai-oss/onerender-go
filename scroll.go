@@ -229,7 +229,7 @@ func clipAxisOverflow(lo, n, size, startPad, endPad float64, b *Box, vert bool) 
 func collectOverflow(f *Fragment, wantM bool) (in, oof, inM rectSet) {
 	type fr = ovfFr
 	root := f.parent == nil
-	rtl := f.Box != nil && f.Box.Style.Direction == DirectionRTL
+	rtl := f.Box != nil && (f.Box.Style.Direction == DirectionRTL) != flexFlipX(f.Box.Style)
 	sp := ovfFrPool.Get().(*[]ovfFr)
 	stack := append((*sp)[:0], fr{f, 0, 0, 0, false})
 	defer func() { *sp = stack[:0]; ovfFrPool.Put(sp) }()
@@ -269,7 +269,7 @@ func collectOverflow(f *Fragment, wantM bool) (in, oof, inM rectSet) {
 						} else {
 							y1 = math.Max(y1, y+ch.H+math.Max(me.mb, 0))
 						}
-						if f.Box != nil && scrollsUpward(f.Box.Style) {
+						if f.Box != nil && scrollOriginBottom(f.Box.Style) {
 							// Content that overflows past the block-start edge
 							// brings its start margin along, as the end margin
 							// does below.
@@ -398,7 +398,7 @@ var ovfScratchPool = sync.Pool{New: func() any { return new(ovfScratch) }}
 // the scrollport, the scrollable overflow extent and the scroll ranges (CSS
 // Overflow 3 section 2.2; CSSOM View, Element scrolling members).
 func makeScrollData(pl *fragPool, f *Fragment, e *edgeSet, room barRoom, bars barSet, ox, oy Overflow) *scrollData {
-	return makeScrollDataDir(pl, f, e, room, bars, ox, oy, f.Box != nil && f.Box.Style.Direction == DirectionRTL)
+	return makeScrollDataDir(pl, f, e, room, bars, ox, oy, f.Box != nil && (f.Box.Style.Direction == DirectionRTL) != flexFlipX(f.Box.Style))
 }
 
 // makeScrollDataDir is makeScrollData with the direction the content starts
@@ -458,7 +458,7 @@ func makeScrollDataDir(pl *fragPool, f *Fragment, e *edgeSet, room barRoom, bars
 		sd.sw = right - sd.cx
 		sd.hiX = math.Max(0, sd.sw-sd.cw)
 	}
-	if f.Box != nil && scrollsUpward(f.Box.Style) {
+	if f.Box != nil && scrollOriginBottom(f.Box.Style) {
 		// Lines that run from the bottom edge start there, so the content
 		// overflows upward and the scroll origin is the bottom (CSS Overflow 3
 		// section 2.2; CSS Writing Modes 4 section 7.4).
@@ -544,10 +544,7 @@ func (p *Page) ScrollMetrics(id NodeID) (ScrollMetrics, bool) {
 
 // boxFragment returns the first box fragment of an element.
 func (p *Page) boxFragment(id NodeID) *Fragment {
-	if id <= 0 || int(id) >= len(p.fragIndex()) {
-		return nil
-	}
-	for _, fr := range p.fragIndex()[id] {
+	for _, fr := range p.fragsOf(id) {
 		if !fr.text && fr.f.Kind == FragBox {
 			return fr.f
 		}
@@ -793,3 +790,6 @@ func (f *Fragment) boxStyle() *Style {
 	}
 	return f.Box.Style
 }
+
+// flexFlipX is flexScrollFlip's horizontal half.
+func flexFlipX(st *Style) bool { x, _ := flexScrollFlip(st); return x }

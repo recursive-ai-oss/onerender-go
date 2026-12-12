@@ -108,7 +108,7 @@ func (p *Page) recolourInPlace(box *Box, old, nw *Style) bool {
 		// scrollable overflow they took from it (CSS Overflow 3 section 2.2
 		// counts the transformed box) and the node index with its transformed
 		// bounds.
-		p.indexed = false
+		p.dropIndex()
 		for a := moved.parent; a != nil; a = a.parent {
 			a.ovfOK = false
 		}

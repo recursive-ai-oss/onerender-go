@@ -3,6 +3,7 @@ package onerender
 import (
 	"errors"
 	"math"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -1589,13 +1590,9 @@ func (q *painter) applyBlockStrip(g *boxGeom, f *Fragment, st *Style) {
 	if f.Kind != FragBox || f.Node == NoNode || f.cd().ghost || f.cd().capT != 0 || f.cd().capB != 0 || f.Box.cd().collapsedTable {
 		return
 	}
-	idx := q.p.fragIndex()
-	if int(f.Node) >= len(idx) {
-		return
-	}
 	off, total, n, found := 0.0, 0.0, 0, false
 	var first, last *Fragment
-	for _, fr := range idx[f.Node] {
+	for _, fr := range q.p.fragsOwn(f.Node) {
 		if fr.text || fr.f.Kind != FragBox || fr.f.cd().ghost || fr.f.Box != f.Box {
 			continue
 		}
@@ -1665,12 +1662,11 @@ func (q *painter) applyStrip(g *boxGeom, f *Fragment, st *Style) {
 	if f.Kind != FragInline || f.Node == NoNode || st.BoxDecorationClone || st.WritingMode.Vertical() || st.Direction == DirectionRTL || f.edgeOwn&edgeOwnSet != 0 {
 		return
 	}
-	idx := q.p.fragIndex()
-	if int(f.Node) >= len(idx) {
-		return
+	if soleInlinePiece(f) {
+		return // a box in one piece has no strip to cut
 	}
 	off, total, n, found := 0.0, 0.0, 0, false
-	for _, fr := range idx[f.Node] {
+	for _, fr := range q.p.fragsOwn(f.Node) {
 		if fr.text || fr.f.Kind != FragInline {
 			continue
 		}
@@ -1695,4 +1691,49 @@ func (q *painter) applyStrip(g *boxGeom, f *Fragment, st *Style) {
 	g.sbb = Rect{g.bb.X - off, g.bb.Y, total, g.bb.H}
 	g.spb = Rect{g.sbb.X + bl, g.sbb.Y + bt, math.Max(0, total-bl-br), math.Max(0, g.bb.H-bt-bb)}
 	g.scb = Rect{g.spb.X + pad(EdgeLeft), g.spb.Y + pad(EdgeTop), math.Max(0, g.spb.W-pad(EdgeLeft)-pad(EdgeRight)), math.Max(0, g.spb.H-pad(EdgeTop)-pad(EdgeBottom))}
+}
+
+// soleInlinePiece reports whether an inline fragment is certainly the only
+// piece of its box: none follows it, none resumes it, and the line before the
+// one it stands on holds no piece of the same box. It says false when unsure,
+// as when the pieces may stand on lines of another block or column.
+func soleInlinePiece(f *Fragment) bool {
+	if f.Continued || f.Resumed {
+		return false
+	}
+	line := f.parent
+	for d := 0; line != nil && line.Kind == FragInline && d < 64; d++ {
+		line = line.parent
+	}
+	if line == nil || line.Kind != FragLine || line.parent == nil {
+		return false
+	}
+	sib := line.parent.Children
+	i := slices.Index(sib, line)
+	if i < 0 {
+		return false
+	}
+	if i == 0 {
+		return true
+	}
+	// The previous line is the only place an earlier piece can be when this
+	// one is not marked as resumed: the pieces of a wrapped box lie on
+	// consecutive lines.
+	prev := sib[i-1]
+	if prev.Kind != FragLine {
+		return false
+	}
+	stack := []*Fragment{prev}
+	for n := 0; len(stack) > 0; n++ {
+		if n > 512 {
+			return false
+		}
+		g := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if g.Kind == FragInline && g.Node == f.Node {
+			return false
+		}
+		stack = append(stack, g.Children...)
+	}
+	return true
 }

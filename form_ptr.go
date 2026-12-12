@@ -18,15 +18,32 @@ func isAncestorOrSelf(t *Tree, anc, n NodeID) bool {
 
 // Hovered, Active and FocusVisible report the interaction pseudo-classes of
 // an element.
+//
+// The chain of a hovered or active element ends at the first top-layer box
+// above it: the document ancestors of a showing popover or modal dialog are
+// not hovered with it (observed in browsers).
 func (p *Page) Hovered(id NodeID) bool {
-	in := p.in()
-	return in.hover != NoNode && isAncestorOrSelf(p.tree, id, in.hover)
+	return p.inStateChain(id, p.in().hover)
+}
+
+// inStateChain reports whether id is the element from or one of the ancestors
+// the chain of :hover or :active reaches.
+func (p *Page) inStateChain(id, from NodeID) bool {
+	t := p.tree
+	for n, d := from, 0; n != NoNode && t.valid(n) && d < 1<<16; n, d = t.nodes[n].parent, d+1 {
+		if n == id {
+			return true
+		}
+		if len(p.top) > 0 && p.topIndex(n) >= 0 {
+			return false
+		}
+	}
+	return false
 }
 
 // Active reports whether :active matches an element.
 func (p *Page) Active(id NodeID) bool {
-	in := p.in()
-	return in.active != NoNode && isAncestorOrSelf(p.tree, id, in.active)
+	return p.inStateChain(id, p.in().active)
 }
 
 // FocusVisible reports whether :focus-visible matches an element.

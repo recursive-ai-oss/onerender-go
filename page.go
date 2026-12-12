@@ -245,6 +245,7 @@ type Page struct {
 
 	nodeFrags [][]fragRect
 	indexed   bool // nodeFrags describes the current fragment tree
+	part      partIndex
 
 	// idMap is the source map of ASCII text kept as it is: entry i is i.
 	idMap []int32
@@ -579,7 +580,7 @@ func (p *Page) layoutPass(ctx context.Context) error {
 	p.vpBars = bars
 	p.root = f
 	p.laidOut = true
-	p.indexed = false
+	p.dropIndex()
 	p.patchPassEnd()
 	p.sweepFrags()
 	p.clampScrolls()
@@ -715,7 +716,8 @@ func (p *Page) ReleaseLayout() {
 		stub := &Fragment{Kind: p.root.Kind, Node: p.root.Node, Box: p.root.Box, W: p.root.W, H: p.root.H}
 		p.root = stub
 	}
-	p.nodeFrags, p.indexed = nil, false
+	p.nodeFrags = nil
+	p.dropIndex()
 	p.lctx, p.paras = nil, nil
 	p.laidOut = false
 	p.tree.dirty = true
@@ -827,7 +829,7 @@ func (p *Page) Rects(id NodeID) []Rect {
 // piece at a time for an inline box.
 func (p *Page) pieceRects(id NodeID) []Rect {
 	var out []Rect
-	for _, fr := range p.fragIndex()[id] {
+	for _, fr := range p.fragsOf(id) {
 		if fr.text {
 			continue
 		}
@@ -853,7 +855,7 @@ func (p *Page) BoundingClientRect(id NodeID) (Rect, bool) {
 	// rectangles of an inline box without a box fragment: a text item of a
 	// nested element in a larger font does not grow it (observed in browsers).
 	p.Layout()
-	if p.tree.Kind(id) != NodeElement || int(id) >= len(p.fragIndex()) {
+	if p.tree.Kind(id) != NodeElement || id <= 0 || int(id) >= len(p.tree.nodes) {
 		return Rect{}, false
 	}
 	rs := p.pieceRects(id)

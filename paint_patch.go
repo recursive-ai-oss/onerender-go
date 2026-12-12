@@ -75,7 +75,7 @@ func (pp *patchState) reset() {
 func (p *Page) patchPassStart(textOnly bool) {
 	pp := &p.pp
 	pp.expect = 0
-	pp.tracking = p.focusedHost() != NoNode && textOnly && p.paged == nil && p.anim.idle()
+	pp.tracking = p.focusedHost() != NoNode && textOnly && p.paged == nil && (p.anim.idle() || p.animSteady())
 	pp.hasRoot = p.root != nil && p.root.scr != nil
 	if pp.hasRoot {
 		pp.rootScr = *p.root.scr
@@ -277,6 +277,10 @@ func (p *Page) patchLines(l *DisplayList, opts PaintOptions) bool {
 	if p.ppool == nil {
 		return false
 	}
+	steady := !p.anim.idle()
+	if steady && p.animationsTouch(pp.cands) {
+		return false
+	}
 	q := &painter{p: p, l: l, dpr: p.opts.DevicePixelRatio, tags: opts.Tags, pool: p.ppool, runsOff: true}
 	if q.dpr <= 0 {
 		q.dpr = 1
@@ -319,7 +323,27 @@ func (p *Page) patchLines(l *DisplayList, opts PaintOptions) bool {
 	}
 	pp.cands = pp.cands[:0]
 	pp.patches++
+	if steady {
+		// The animated boxes were not laid out again, so what the engine
+		// recorded of them is still what is on the page.
+		p.anim.paintLayouts = p.layouts
+	}
 	return true
+}
+
+// animationsTouch reports whether an animated element is, or lies inside or
+// around, one of the blocks a patch would repaint: its recorded box may be
+// one the layout made again.
+func (p *Page) animationsTouch(cands []patchCand) bool {
+	t := p.tree
+	for _, c := range cands {
+		for _, an := range p.anim.list {
+			if isAncestorOrSelf(t, an.id, c.box.Node) || isAncestorOrSelf(t, c.box.Node, an.id) {
+				return true
+			}
+		}
+	}
+	return false
 }
 
 // repaintRun paints the lines of the block fragment b over the items of run
