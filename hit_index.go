@@ -44,7 +44,6 @@ type hitIndex struct {
 	cand       []int32 // the answer of the last query, topmost first
 	cursor     []int32 // fill positions while the grid is built
 	counts     []int32
-	cellsOfBig int
 }
 
 // hitCandidates returns the walk holding the page's hit items and the indexes

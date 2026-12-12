@@ -1016,7 +1016,6 @@ type hitFrame struct {
 
 // hitPool keeps the working memory of hit testing between queries.
 type hitPool struct {
-	walk     *hitWalk
 	items    [][]hitItem
 	frames   [][]hitFrame
 	lists    []*scLists
