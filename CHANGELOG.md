@@ -5,6 +5,7 @@ All notable changes to this module are documented here. The format follows [Keep
 ## Unreleased
 
 ### Changed
+- Typing in a long `pre-line` text whose spaces and tabs each stand between two other characters shares one source map like `pre` does, so a keystroke in a 15,000-line `pre-line` textarea falls from about 22 ms and 91 MB to about 6.6 ms and 0.8 MB, and at 3,000 lines from about 4.7 ms to 1.3 ms (indicative).
 - A letter typed into a paragraph of an editing host is painted into the display list where the paragraph's items stand: when the layout moved no box and changed no scroll extent, only the lines of the blocks the edit reached are painted again and their items overwritten (the same count with the same ids), and the caret follows. Anything else (a line wrap, Enter, a paste that changes a height, animations, tags on an inline box, a scroll) paints in full as before. A keystroke in 8,000 paragraphs costs the layout alone: the paint after it went from about 10 ms to about 0.1 ms and from 1.2 MB to two allocations (indicative).
 - A page with no animation or transition paints as one that never had the animation engine. A page driven through `Update` made the engine on its first edit, after which every paint was made in full and a blink painted the page; now a blink patches in place after edits too.
 - The selection is resolved only when it is a range; a collapsed caret no longer walks the document's text on every paint.

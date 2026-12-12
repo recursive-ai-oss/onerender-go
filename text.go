@@ -1531,7 +1531,8 @@ func (p *Page) sourceMap(f *Fragment) []int32 {
 // a table the page keeps and shares, so a long text that is edited again and
 // again makes no map of its own.
 func (p *Page) plainSourceMap(data string, st *Style) ([]int32, bool) {
-	if st.Collapse != WhiteSpaceCollapsePreserve && st.Collapse != WhiteSpaceCollapseBreakSpaces {
+	breaks := st.Collapse == WhiteSpaceCollapsePreserveBreaks
+	if st.Collapse != WhiteSpaceCollapsePreserve && st.Collapse != WhiteSpaceCollapseBreakSpaces && !breaks {
 		return nil, false
 	}
 	if x := xformOf(st); x.t != TextTransformNone || x.forms != 0 {
@@ -1542,6 +1543,17 @@ func (p *Page) plainSourceMap(data string, st *Style) ([]int32, bool) {
 		c := data[i]
 		if c == '\r' {
 			return nil, false
+		}
+		if breaks && (c == ' ' || c == '\t') {
+			// Collapsing leaves the text alone only where every space or tab
+			// stands between two characters that are neither white space nor
+			// a line break (CSS Text 3 section 4.1.1).
+			if i == 0 || i == len(data)-1 {
+				return nil, false
+			}
+			if n, m := data[i-1], data[i+1]; n == ' ' || n == '\t' || n == '\n' || m == ' ' || m == '\t' || m == '\n' {
+				return nil, false
+			}
 		}
 		if c >= 0x80 {
 			ascii = false

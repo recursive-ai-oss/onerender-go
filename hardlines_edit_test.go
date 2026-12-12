@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"html"
 	"math/rand"
+	"strings"
 	"testing"
 )
 
@@ -64,14 +65,31 @@ func TestPlainSourceMapEqualsGeneral(t *testing.T) {
 	p := newTestPage(t, `<body>x`, 100, 100)
 	st := &Style{}
 	r := rand.New(rand.NewSource(8))
-	for _, mode := range []WhiteSpaceCollapse{WhiteSpaceCollapsePreserve, WhiteSpaceCollapseBreakSpaces} {
+	for _, mode := range []WhiteSpaceCollapse{WhiteSpaceCollapsePreserve, WhiteSpaceCollapseBreakSpaces, WhiteSpaceCollapsePreserveBreaks} {
 		st.Collapse = mode
-		for i := 0; i < 200; i++ {
+		taken := 0
+		for i := 0; i < 400; i++ {
 			text := randomPreText(r, r.Intn(300), i%2 == 0)
+			if i%4 == 3 {
+				// Words with single spaces or tabs between them, and line breaks.
+				var sb strings.Builder
+				for w := r.Intn(40); w > 0; w-- {
+					sb.WriteString([]string{"ab", "x", "line", "w\u00e9", "\U0001F600"}[r.Intn(5)])
+					sb.WriteString([]string{" ", "\t", "\n", "\n\n"}[r.Intn(4)])
+					if sb.Len() > 0 && r.Intn(5) == 0 {
+						sb.WriteString("z")
+					}
+				}
+				text = sb.String()
+			}
 			got, ok := p.plainSourceMap(text, st)
 			if !ok {
+				if mode == WhiteSpaceCollapsePreserveBreaks {
+					continue
+				}
 				t.Fatalf("%q: shortcut declined", text)
 			}
+			taken++
 			want := textSourceMap(text, st, textFlags(false, true))
 			if len(got) != len(want) {
 				t.Fatalf("%q: %d entries, want %d", text, len(got), len(want))
@@ -81,6 +99,9 @@ func TestPlainSourceMapEqualsGeneral(t *testing.T) {
 					t.Fatalf("%q: entry %d is %d, want %d", text, k, got[k], want[k])
 				}
 			}
+		}
+		if taken < 30 {
+			t.Fatalf("mode %d: the shortcut applied to only %d texts", mode, taken)
 		}
 	}
 }
