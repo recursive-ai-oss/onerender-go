@@ -32,22 +32,22 @@ func ExamplePage_ScrollControls() {
 		}
 	}
 	show()
-	page.PerformScrollControl(page.ScrollControls(container)[0].Node)
+	page.PerformScrollControl(page.ScrollControls(container)[4].Node)
 	_, y := page.ScrollOffset(container)
 	fmt.Println("scrollTop", y)
 	show()
 	// Output:
+	// tablist  disabled: false current: false
+	// tab dot disabled: false current: true
+	// tab dot disabled: false current: false
+	// tab dot disabled: false current: false
 	// button Down disabled: false current: false
-	// navigation  disabled: false current: false
-	// link dot disabled: false current: true
-	// link dot disabled: false current: false
-	// link dot disabled: false current: false
 	// scrollTop 87
+	// tablist  disabled: false current: false
+	// tab dot disabled: false current: false
+	// tab dot disabled: false current: true
+	// tab dot disabled: false current: false
 	// button Down disabled: false current: false
-	// navigation  disabled: false current: false
-	// link dot disabled: false current: false
-	// link dot disabled: false current: true
-	// link dot disabled: false current: false
 }
 
 // InputDevices tells the page which pointing devices the host has: a laptop
