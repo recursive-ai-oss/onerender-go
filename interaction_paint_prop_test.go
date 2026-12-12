@@ -49,31 +49,28 @@ func TestPaintOnlyInteractionOverControlsEqualsFreshPage(t *testing.T) {
 		}
 		src := sb.String()
 		p := newTestPage(t, src, 400, 300)
-		var hx, hy float64 = -1, -1
-		focus, fromKey := "", false
+		// The page keeps the order of the moves (a focus that follows a pointer
+		// move is not styled like one that came first), so the fresh page takes
+		// the same moves in the same order.
+		var moves []func(*Page)
 		for step := range 30 {
 			switch r.Intn(3) {
 			case 0:
-				hx, hy = float64(r.Intn(200)), float64(r.Intn(rows*30))
-				p.Pointer(PointerInput{Action: PointerMove, X: hx, Y: hy})
+				hx, hy := float64(r.Intn(200)), float64(r.Intn(rows*30))
+				moves = append(moves, func(q *Page) { q.Pointer(PointerInput{Action: PointerMove, X: hx, Y: hy}) })
 			case 1:
 				f := fmt.Sprintf("%c%d", "bics"[r.Intn(4)], r.Intn(rows))
-				if f != focus {
-					focus, fromKey = f, r.Intn(2) == 0
-				}
-				p.Focus(byID(t, p, focus), FocusOptions{FromKeyboard: fromKey})
+				key := r.Intn(2) == 0
+				moves = append(moves, func(q *Page) { q.Focus(byID(t, q, f), FocusOptions{FromKeyboard: key}) })
 			case 2:
-				p.Blur()
-				focus = ""
+				moves = append(moves, func(q *Page) { q.Blur() })
 			}
+			moves[len(moves)-1](p)
 			p.Layout()
 			got := paintList(t, p)
 			fresh := newTestPage(t, src, 400, 300)
-			if hx >= 0 {
-				fresh.Pointer(PointerInput{Action: PointerMove, X: hx, Y: hy})
-			}
-			if focus != "" {
-				fresh.Focus(byID(t, fresh, focus), FocusOptions{FromKeyboard: fromKey})
+			for _, m := range moves {
+				m(fresh)
 			}
 			fresh.Layout()
 			want := paintList(t, fresh)
