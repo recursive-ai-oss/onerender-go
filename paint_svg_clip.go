@@ -423,13 +423,18 @@ func (q *painter) paintEmptyFilter(f *Fragment, id string, x, y float64) {
 	q.l.DrawSVG(q.uid(f.Node, partImage, 2), Rect{x + r[0], y + r[1], r[2], r[3]}, Color{}, b.String())
 }
 
-// insideSVG reports whether an element is a descendant of an svg element. The
+// insideSVG reports whether an element is a descendant of an svg element, and
+// not of a foreignObject below it. The
 // SVG drawing handles the filters of those itself.
 func (t *Tree) insideSVG(id NodeID) bool {
 	if id == NoNode {
 		return false
 	}
 	for p, n := t.Parent(id), 0; p != NoNode && n < 4096; p, n = t.Parent(p), n+1 {
+		if t.nodes[p].kind == NodeElement && t.nodes[p].tag == "foreignobject" {
+			// the HTML in a foreignObject is not SVG content
+			return false
+		}
 		if t.nodes[p].kind == NodeElement && t.nodes[p].tag == "svg" {
 			return true
 		}

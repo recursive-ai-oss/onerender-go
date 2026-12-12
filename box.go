@@ -322,6 +322,16 @@ func (p *Page) noteDirty(id NodeID, f uint8) {
 			}
 			return
 		}
+		if box != nil && box.cd().fobj && n.style != nil && n.style.Display != DisplayNone {
+			// a foreignObject keeps its box; its size and place are read from
+			// the attributes when the svg lays out
+			box.Style = p.foreignStyle(id)
+			box.markDirty()
+			if box.Parent != nil {
+				box.Parent.markDirty()
+			}
+			return
+		}
 		if box == nil || !boxStyleOK(box, n.style) {
 			p.rebuildOwner(id)
 			return
@@ -560,6 +570,7 @@ func (p *Page) buildChildren(a *Box) {
 		// Generated Content 3 section 2).
 		if p.isReplacedNode(a.Node) && a.Style.Display != DisplayNone {
 			a.Kind, a.built, a.Children = BoxReplaced, true, nil
+			p.setSvgForeign(a)
 			return
 		}
 		if a.Kind == BoxReplaced {
@@ -952,6 +963,7 @@ func (p *Page) buildChildren(a *Box) {
 			b.Kind = BoxReplaced
 			b.built = true
 			b.Children = nil
+			p.setSvgForeign(b)
 		}
 		b.Continuation = false
 		b.Parent = nil
@@ -1560,6 +1572,17 @@ type boxCold struct {
 	// is derived from the lines it spans, so the decoration follows the
 	// text beside it instead.
 	decoSize float64
+	// fobjs holds the boxes of the foreignObject elements of an inline svg
+	// box, which is replaced and has no children of its own.
+	fobjs []*Box
+	// fobj marks the box of a foreignObject element; fobjUser is where the
+	// origin of the svg user space lies from the box's origin, in the box's
+	// own pixels (clip paths and masks in user space are placed by it).
+	fobj     bool
+	fobjUser [2]float64
+	// fobjView is the nearest svg viewport (view box origin and size, in user
+	// units) that a clip-path or transform naming the view box refers to.
+	fobjView [4]float64
 }
 
 // zeroBoxCold is what a Box with no cold part reads; nothing writes it.
