@@ -104,6 +104,7 @@ func (p *Page) recolourInPlace(box *Box, old, nw *Style) bool {
 	box.Style = nw
 	p.paintGen++
 	if moved != nil {
+		p.hitGen++ // the box hit-tests at its new place
 		// What the ancestors worked out from the old transform is stale: the
 		// scrollable overflow they took from it (CSS Overflow 3 section 2.2
 		// counts the transformed box) and the node index with its transformed

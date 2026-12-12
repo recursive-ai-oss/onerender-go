@@ -71,6 +71,9 @@ type hitItem struct {
 	inv   affine
 	clips []int // indexes into hitList.clips
 	skip  bool
+	// bb bounds the item in page space, with a pixel of room: no point outside
+	// it can hit the item.
+	bb Rect
 }
 
 type hitList struct {
@@ -114,8 +117,7 @@ func (p *Page) ElementFromPoint(x, y float64) NodeID {
 	if p.root == nil || x < 0 || y < 0 || math.Round(x) >= p.opts.Width || math.Round(y) >= p.opts.Height {
 		return NoNode
 	}
-	w, ids := p.hitScan(x, y, true)
-	p.hit.put(w)
+	_, ids := p.hitScan(x, y, true)
 	if len(ids) == 0 {
 		return NoNode
 	}
@@ -131,8 +133,7 @@ func (p *Page) ElementsFromPoint(x, y float64) []NodeID {
 	if p.root == nil || x < 0 || y < 0 || math.Round(x) >= p.opts.Width || math.Round(y) >= p.opts.Height {
 		return nil
 	}
-	w, ids := p.hitScan(x, y, false)
-	p.hit.put(w)
+	_, ids := p.hitScan(x, y, false)
 	return ids
 }
 
@@ -140,27 +141,26 @@ func (p *Page) ElementsFromPoint(x, y float64) []NodeID {
 // topmost first; with first set it stops at the first. The walk is returned
 // so its scratch memory can go back to the pool.
 func (p *Page) hitScan(x, y float64, first bool) (*hitWalk, []NodeID) {
-	w := p.hit.get(p)
-	w.buildContext(p.root, 0, 0, identityAffine, nil, &w.list.items, nil)
+	w, cand := p.hitCandidates(x, y)
 	var out []NodeID
-	seen := w.pool.seenBuf(p.tree.Len() + 1)
-	for i := len(w.list.items) - 1; i >= 0; i-- {
+	seen := w.pool.seenStamps(p.tree.Len() + 1)
+	for _, i := range cand {
 		it := &w.list.items[i]
-		if it.skip || it.node == NoNode || seen[it.node] {
+		if it.skip || it.node == NoNode || seen.has(it.node) {
 			continue
 		}
 		if w.hits(it, x, y) {
 			if p.Inert(it.node) {
 				continue
 			}
-			seen[it.node] = true
+			seen.add(it.node)
 			out = append(out, it.node)
 			if first {
 				return w, out
 			}
 		}
 	}
-	if root := p.tree.root; root != NoNode && !seen[root] {
+	if root := p.tree.root; root != NoNode && !seen.has(root) {
 		out = append(out, root)
 	}
 	return w, out
@@ -371,7 +371,9 @@ func (w *hitWalk) buildContext(f *Fragment, ox, oy float64, mat affine, clips []
 		if node != NoNode && w.p.tree.valid(node) && w.p.tree.nodes[node].pseudo == PseudoBackdrop {
 			node = w.p.tree.nodes[node].owner
 		}
-		return hitItem{node: node, r: r, rad: rad, inv: inv, clips: cl, skip: skip}
+		bb := mat.bounds(r)
+		bb.X, bb.Y, bb.W, bb.H = bb.X-1, bb.Y-1, bb.W+2, bb.H+2
+		return hitItem{node: node, r: r, rad: rad, inv: inv, clips: cl, skip: skip, bb: bb}
 	}
 	skipOf := func(st *Style) bool { return st.Pointer == PointerEventsNone || st.Visible != VisibilityVisible }
 	*dst = append(*dst, mk(f.Node, Rect{x, y, f.W, f.H}, w.radii(f), clips, f.Box != nil && skipOf(f.Box.Style)))
@@ -1014,14 +1016,14 @@ type hitFrame struct {
 
 // hitPool keeps the working memory of hit testing between queries.
 type hitPool struct {
-	walk   *hitWalk
-	items  [][]hitItem
-	frames [][]hitFrame
-	lists  []*scLists
-	seen   []bool
-	hold   []*[]hitItem
-	rank   []int32
-	rstack []NodeID
+	items    [][]hitItem
+	frames   [][]hitFrame
+	lists    []*scLists
+	stamps   []uint32
+	stampCur uint32
+	hold     []*[]hitItem
+	rank     []int32
+	rstack   []NodeID
 }
 
 // getHolder returns a pointer to an empty pooled item slice for a nested walk
@@ -1038,29 +1040,33 @@ func (hp *hitPool) getHolder() *[]hitItem {
 
 func (hp *hitPool) putHolder(h *[]hitItem) { hp.hold = append(hp.hold, h) }
 
-// get returns a walk for page p that reuses the memory of the last one. A
-// walk in use (a query started from inside another) is not shared.
-func (hp *hitPool) get(p *Page) *hitWalk {
-	w := hp.walk
-	hp.walk = nil
-	if w == nil {
-		w = &hitWalk{pool: hp}
-	}
-	w.p, w.depth, w.order, w.rank = p, 0, 0, nil
-	w.list.items, w.list.clips = w.list.items[:0], w.list.clips[:0]
-	return w
+// hitSeen is a set of nodes that costs nothing to empty: a node is in it when
+// its stamp is the current one.
+type hitSeen struct {
+	stamps []uint32
+	cur    uint32
 }
 
-func (hp *hitPool) put(w *hitWalk) { hp.walk = w }
-
-func (hp *hitPool) seenBuf(n int) []bool {
-	if cap(hp.seen) < n {
-		hp.seen = make([]bool, n, n+n/4)
-	} else {
-		hp.seen = hp.seen[:n]
-		clear(hp.seen)
+func (s hitSeen) has(n NodeID) bool { return int(n) < len(s.stamps) && s.stamps[n] == s.cur }
+func (s hitSeen) add(n NodeID) {
+	if int(n) < len(s.stamps) {
+		s.stamps[n] = s.cur
 	}
-	return hp.seen
+}
+
+// seenStamps returns an empty set that holds n nodes.
+func (hp *hitPool) seenStamps(n int) hitSeen {
+	if cap(hp.stamps) < n {
+		hp.stamps = make([]uint32, n, n+n/4)
+		hp.stampCur = 0
+	}
+	hp.stamps = hp.stamps[:n]
+	hp.stampCur++
+	if hp.stampCur == 0 { // wrapped around: stale stamps could match
+		clear(hp.stamps)
+		hp.stampCur = 1
+	}
+	return hitSeen{hp.stamps, hp.stampCur}
 }
 
 func (hp *hitPool) getItems() []hitItem {

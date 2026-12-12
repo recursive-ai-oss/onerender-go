@@ -5,6 +5,7 @@ All notable changes to this module are documented here. The format follows [Keep
 ## Unreleased
 
 ### Changed
+- Hit testing keeps the hit items of the last layout and finds a point's candidates through a grid over the viewport, so a query on a page that has not changed costs about the depth of the hit instead of the size of the page: on a page of 8,000 elements `ElementFromPoint` falls from about 7 ms to about 0.24 us (indicative, 4 cores). The index is made again when the fragments are, a scroll, a resize or a transform patch moves them, or an animation runs; results equal a scan of all the items.
 - `raster.DrawRegion` on a surface that is not an `*image.NRGBA` draws on a canvas of the region's size instead of copying the whole surface twice (a list with blend modes, backdrop filters or 3D still takes the whole surface).
 - `Page.TrimMemory` also empties the shaped-run cache; the first layout after it shapes its text again.
 - Hit testing puts the left and right edges of inline boxes and text on whole device pixels, so a point a sliver inside the end of one span belongs to the next span when its left edge rounds below the point, as in browsers.
