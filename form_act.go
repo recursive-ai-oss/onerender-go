@@ -722,6 +722,7 @@ func (p *Page) keepCaretVisible(id NodeID, c *ctl) {
 		p.scrollToRaw(id, nx, ny)
 		return
 	}
+	p.hitGen++ // the field's text moves with the offset
 	rel := q.x - cx + c.scrollL
 	if rel < c.scrollL {
 		c.scrollL = rel

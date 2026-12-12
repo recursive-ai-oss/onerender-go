@@ -142,6 +142,8 @@ type Page struct {
 	watches              []*MediaWatch            // open media query watches
 	fpool                fragPool                 // fragments of the layouts, reused once nothing reaches them
 	hit                  hitPool                  // working memory of hit testing
+	hitIdx               hitIndex                 // the hit items of the last layout, found by position
+	hitGen               uint64                   // counts changes to the fragments, and to how they hit-test, that a scroll does not make
 	opts                 Options
 	cstyles              *counterStyleSet // the document's @counter-style rules; nil defines none
 	tree                 *Tree
@@ -501,6 +503,7 @@ func (p *Page) layoutPass(ctx context.Context) error {
 		// paint reads the new styles.
 		return nil
 	}
+	p.hitGen++ // the fragments are made again
 	vst := p.rootBox.Style
 	ox, oy := p.propagateOverflow()
 	forced, auto := forcedBars(ox, oy)

@@ -74,11 +74,9 @@ func (p *Page) hitLocal(x, y float64) (HitResult, bool) {
 	if p.root == nil || x < 0 || y < 0 || math.Round(x) >= p.opts.Width || math.Round(y) >= p.opts.Height {
 		return HitResult{}, false
 	}
-	w := p.hit.get(p)
-	defer p.hit.put(w)
-	w.buildContext(p.root, 0, 0, identityAffine, nil, &w.list.items, nil)
+	w, cand := p.hitCandidates(x, y)
 	res := HitResult{Element: NoNode, Text: NoNode, LocalX: x, LocalY: y}
-	for i := len(w.list.items) - 1; i >= 0; i-- {
+	for _, i := range cand {
 		it := &w.list.items[i]
 		if it.skip || it.node == NoNode || !w.hits(it, x, y) {
 			continue
@@ -99,7 +97,7 @@ func (p *Page) hitLocal(x, y float64) (HitResult, bool) {
 			}
 		}
 	items:
-		for i := len(w.list.items) - 1; i >= 0; i-- {
+		for _, i := range cand {
 			it := &w.list.items[i]
 			if it.node != res.Element || it.skip || !w.hits(it, x, y) {
 				continue
