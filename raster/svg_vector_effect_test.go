@@ -40,3 +40,21 @@ func TestSVGNonScalingStroke(t *testing.T) {
 		t.Errorf("stretched: non-scaling stroke is %d px wide, want 1", got)
 	}
 }
+
+// A style sheet rule gives the property as well as the attribute does.
+func TestSVGNonScalingStrokeFromRule(t *testing.T) {
+	img, err := render.HTML(`<body style="margin:0"><style>path{stroke:black;stroke-width:1;fill:none}.n{vector-effect:non-scaling-stroke}</style>`+
+		`<svg width="80" height="80" viewBox="0 0 10 10"><path class="n" d="M 5 0 L 5 10"/></svg>`, "", render.Options{Width: 80, Height: 80})
+	if err != nil {
+		t.Fatal(err)
+	}
+	dark := 0
+	for x := 0; x < 80; x++ {
+		if px(img, x, 40).R < 128 {
+			dark++
+		}
+	}
+	if dark < 1 || dark > 2 {
+		t.Errorf("a rule's non-scaling stroke is %d px wide, want 1", dark)
+	}
+}
