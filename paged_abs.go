@@ -20,6 +20,11 @@ import (
 type absBox struct {
 	f      *Fragment
 	x, top float64
+	// tc is the transformed box this one is positioned in when the page layer
+	// places it from outside that box's own extent; tcX and tcTop are the
+	// transformed box's left edge and strip offset.
+	tc         *Fragment
+	tcX, tcTop float64
 }
 
 // hasPageEffects reports whether a box does something to its descendants'
@@ -31,6 +36,14 @@ func hasPageEffects(st *Style) bool {
 		st.OverflowX != OverflowVisible || st.OverflowY != OverflowVisible
 }
 
+// onlyTransformEffect reports whether a transform is all that stops a box
+// from being looked through for positioned descendants: no clip, group or
+// overflow.
+func onlyTransformEffect(st *Style) bool {
+	return st.Transform != "" && st.ClipPath == "" && st.Opacity == 1 &&
+		st.OverflowX == OverflowVisible && st.OverflowY == OverflowVisible
+}
+
 // findAbs lists the absolutely positioned boxes of a strip that pages can
 // place themselves: those whose ancestors, the root excepted, neither
 // transform, clip nor group. The walk is bounded by maxDepth and does not
@@ -40,9 +53,12 @@ func findAbs(strip *Fragment, maxDepth int) []absBox {
 		f      *Fragment
 		x, top float64
 		depth  int
+		// tc, tcX and tcTop describe the transformed box the walk is in.
+		tc         *Fragment
+		tcX, tcTop float64
 	}
 	var out []absBox
-	stack := []item{{strip, strip.X, 0, 0}}
+	stack := []item{{f: strip, x: strip.X}}
 	budget := 1 << 20
 	for len(stack) > 0 && budget > 0 {
 		it := stack[len(stack)-1]
@@ -56,9 +72,18 @@ func findAbs(strip *Fragment, maxDepth int) []absBox {
 			switch {
 			case st.Position == PositionFixed:
 			case st.Position == PositionAbsolute:
-				out = append(out, absBox{c, it.x, it.top})
+				if it.tc == nil {
+					out = append(out, absBox{f: c, x: it.x, top: it.top})
+				} else if top := it.top + c.Y; top < it.tcTop-fragEps || top >= it.tcTop+it.tc.H-fragEps {
+					// A box that starts outside the transformed box's own
+					// extent lies on a page the box has no piece on; the page
+					// stands a piece without extent in for it (see absPieces).
+					out = append(out, absBox{c, it.x, it.top, it.tc, it.tcX, it.tcTop})
+				}
 			case it.depth < maxDepth && !isMonolithicIn(c, FragmentPages) && !hasPageEffects(st):
-				stack = append(stack, item{c, it.x + c.X, it.top + c.Y, it.depth + 1})
+				stack = append(stack, item{c, it.x + c.X, it.top + c.Y, it.depth + 1, it.tc, it.tcX, it.tcTop})
+			case it.tc == nil && it.depth < maxDepth && !isMonolithicIn(c, FragmentPages) && onlyTransformEffect(st):
+				stack = append(stack, item{c, it.x + c.X, it.top + c.Y, it.depth + 1, c, it.x + c.X, it.top + c.Y})
 			}
 		}
 	}
@@ -169,6 +194,12 @@ func (ap *absPlacement) pageAt(v float64) int {
 	return max(k, 0)
 }
 
+// wrapKey names the stand-in of a transformed box on one page.
+type wrapKey struct {
+	tc   *Fragment
+	page int
+}
+
 // pieces cuts the boxes into the pages they reach. Piece i of the result
 // belongs to page i of the placement; each is positioned in the page area's
 // frame less rootY (the offset of the page's root piece). Unplaced boxes
@@ -182,6 +213,47 @@ func (pg *paginator) absPieces(boxes []absBox, ap *absPlacement, shX float64) []
 		}
 	}
 	maxDepth := pg.p.limits.MaxBoxDepth
+	var wraps map[wrapKey]*Fragment
+	// put adds a piece of a box to page m. A box positioned in a transformed
+	// box goes under a stand-in for that box on the page: without extent,
+	// placed at the middle of the transformed box's piece there (at the top of
+	// the page where it has none), so that the transform turns about the
+	// piece's centre (CSS Transforms 1 section 6 and CSS Fragmentation 3
+	// section 4: a fragmented box is transformed fragment by fragment;
+	// observed in browsers).
+	put := func(ab absBox, m int, piece *Fragment) {
+		if ab.tc == nil {
+			out[m] = append(out[m], piece)
+			return
+		}
+		key := wrapKey{ab.tc, m}
+		w := wraps[key]
+		if w == nil {
+			base := ap.baseAt(m)
+			top := ap.virtual(ab.tcTop)
+			lo, hi := math.Max(top, base), math.Min(top+ab.tc.H, base+ap.sizeAt(m))
+			mid := base
+			if hi > lo {
+				mid = (lo + hi) / 2
+			}
+			w = new(Fragment)
+			*w = *ab.tc
+			ab.tc.shared = true
+			w.Children = nil
+			w.X, w.Y, w.H, w.contH, w.padT = ab.tcX-shX, mid-base-ap.rootAt(m), 0, 0, 0
+			w.Resumed, w.Continued, w.cdw().ghost = true, false, true
+			w.settleRel()
+			if wraps == nil {
+				wraps = map[wrapKey]*Fragment{}
+			}
+			wraps[key] = w
+			out[m] = append(out[m], w)
+		}
+		piece.X -= w.X
+		piece.Y -= w.Y
+		piece.parent = w
+		w.Children = append(w.Children, piece)
+	}
 	for _, ab := range boxes {
 		a := ab.f
 		// A box with an offset along the block axis sits where that offset puts
@@ -215,7 +287,7 @@ func (pg *paginator) absPieces(boxes []absBox, ap *absPlacement, shX float64) []
 				grow(m)
 				cc := copyFragment(a)
 				cc.X, cc.Y = x, v-ap.baseAt(m)-ap.rootAt(m)
-				out[m] = append(out[m], cc)
+				put(ab, m, cc)
 				if a.H <= 0 {
 					break
 				}
@@ -258,7 +330,7 @@ func (pg *paginator) absPieces(boxes []absBox, ap *absPlacement, shX float64) []
 			for _, k := range p.Children {
 				k.parent = p
 			}
-			out[m] = append(out[m], p)
+			put(ab, m, p)
 			if done {
 				break
 			}
