@@ -71,3 +71,24 @@ func BenchmarkFocusMoveLarge(b *testing.B) {
 		focus(i)
 	}
 }
+
+// BenchmarkHitLarge asks which element is under a point of a page of 8,000
+// elements that has not changed since the last question.
+func BenchmarkHitLarge(b *testing.B) {
+	p := newTestPage(b, largeInteractionPage(true), 800, 600)
+	ys := [2]float64{12, 12 + 24*5}
+	var want [2]NodeID
+	for i := range ys {
+		if want[i] = p.ElementFromPoint(30, ys[i]); want[i] == 0 {
+			b.Fatal("nothing under the point")
+		}
+	}
+	b.ReportAllocs()
+	i := 0
+	for b.Loop() {
+		i++
+		if p.ElementFromPoint(30, ys[i&1]) != want[i&1] {
+			b.Fatal("the answer changed")
+		}
+	}
+}
