@@ -219,6 +219,9 @@ func (p *Page) controlEntries(n NodeID, c *ctl, submitter NodeID, fd *FormData) 
 			fd.AppendFile(name, File{Type: "application/octet-stream"})
 		}
 		for _, f := range c.files {
+			if f.RelativePath != "" {
+				f.Name = f.RelativePath
+			}
 			fd.AppendFile(name, f)
 		}
 	case ckSelectMenu, ckSelectList:
