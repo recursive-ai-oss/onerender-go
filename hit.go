@@ -103,6 +103,8 @@ type hitWalk struct {
 	depth int
 	order int     // tree order of the fragments visited so far
 	rank  []int32 // document-order number of each node, built when a tier needs it
+	// cuts holds the pieces of the svg boxes cut around foreignObject elements.
+	cuts map[*Box]*svgCuts
 	// view, when set, is the viewport in page space: a box that clips its
 	// content on both axes and lies wholly outside it is left out with all
 	// it holds, since no query point can reach any of it.
@@ -441,7 +443,7 @@ func (w *hitWalk) buildContext(f *Fragment, ox, oy float64, mat affine, clips []
 			continue
 		}
 		sc := boxEstablishesStackingContext(cb)
-		if sc || st.Position != PositionStatic {
+		if sc || st.Position != PositionStatic || w.afterObject(c) {
 			e := scEntry{f: c, ox: fr.x, oy: fr.y, z: st.ZIndex, order: w.order, clips: fr.clips, pseudo: !sc}
 			if !st.ZIndexSet || !sc || !zIndexApplies(cb) {
 				e.z = 0

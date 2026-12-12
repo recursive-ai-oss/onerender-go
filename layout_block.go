@@ -138,6 +138,7 @@ func (c *layoutCtx) heightLimits(b *Box, e *edgeSet, in *flowIn) (min, max float
 // needs, and the bars narrow the content that decides whether they are
 // needed; the layout is repeated until the bars agree with the content.
 func (c *layoutCtx) layoutBlock(b *Box, in flowIn) blockOut {
+	c.noteContained(b, in)
 	if c.p.opts.Scrollbars != ScrollbarsClassic || b.Kind == BoxReplaced || b.ovProp {
 		return c.layoutBlockBox(b, in)
 	}

@@ -426,6 +426,8 @@ func runIncremental(t *testing.T, seed int64, sets int, resize bool, mode incMod
 		}
 		// Layout twice: the second call must be a no-op that changes nothing.
 		inc.Layout()
+		containedTotal += inc.contained
+		inc.contained = 0
 		gotGeo := dumpGeometry(inc)
 		inc.Layout()
 		if again := dumpGeometry(inc); again != gotGeo {
@@ -471,6 +473,10 @@ func TestIncrementalEqualsFullWithResizes(t *testing.T) {
 
 // incMode widens the generator to a class of declarations the main tests
 // leave out.
+// containedTotal counts the layouts answered by a contained relayout in the
+// pages the property test laid out.
+var containedTotal int
+
 type incMode struct {
 	extra   []string
 	sheet   string
@@ -487,6 +493,25 @@ type incMode struct {
 
 func TestIncrementalInheritedStyle(t *testing.T) {
 	incrementalMode(t, 2000, false, incMode{extra: incInherited, sheet: incSheetInherited})
+}
+
+// incContained are boxes of a fixed size that lay out on their own.
+var incContained = []string{
+	"width:140px;height:50px;overflow:hidden", "width:90px;height:70px;contain:layout", "width:120px;height:60px;overflow:auto",
+	"width:100px;height:40px;contain:strict", "width:110px;height:45px;overflow:clip", "width:100px;height:30px;overflow:scroll",
+}
+
+// Edits inside boxes whose size their content cannot change are laid out on
+// the box alone; the page must come out as a full layout makes it.
+func TestIncrementalContainedBoxes(t *testing.T) {
+	before := containedTotal
+	incrementalMode(t, 7000, true, incMode{extra: incContained})
+	if containedTotal == before {
+		t.Error("no layout was answered by a contained relayout")
+	}
+	if testing.Verbose() {
+		t.Logf("%d layouts answered by a contained relayout", containedTotal-before)
+	}
 }
 
 func TestIncrementalAbsolute(t *testing.T) {

@@ -262,6 +262,12 @@ type Page struct {
 	buttonQueries int // cascade queries for scroll buttons; tests count them
 	pseudoBuilds  int // pseudo-element styles read in full; tests count them
 	laidOut       bool
+	// lcEnv is the viewport the last layout ran in (width, height, left
+	// room), which a contained relayout starts from; lcOK says it is set.
+	lcEnv [3]float64
+	// contained counts the layouts a contained relayout answered.
+	contained int
+	lcOK      bool
 	// cqSeen is set once the page has a query container (container-type size
 	// or inline-size); cqSnap holds the container sizes the cascade was last
 	// given, so a cascade run again under the same layout keeps them.
@@ -503,6 +509,9 @@ func (p *Page) layoutPass(ctx context.Context) error {
 		// paint reads the new styles.
 		return nil
 	}
+	if p.relayoutContained(ctx) {
+		return nil
+	}
 	p.hitGen++ // the fragments are made again
 	vst := p.rootBox.Style
 	ox, oy := p.propagateOverflow()
@@ -521,6 +530,7 @@ func (p *Page) layoutPass(ctx context.Context) error {
 				p.lctx = c
 			}
 			*c = layoutCtx{p: p, fonts: p.fonts, vw: p.opts.Width - room.l - room.r, vh: p.opts.Height - room.bottom, vl: room.l, ts: p.ts, lim: p.limits, ctx: ctx, pend: c.pend[:0], pendFix: c.pendFix[:0], fq: c.fq[:0], fqAlt: c.fqAlt[:0]}
+			p.lcEnv, p.lcOK = [3]float64{c.vw, c.vh, c.vl}, p.paged == nil
 			if p.paged != nil {
 				c.hintGen = p.paged.hintGen
 			}

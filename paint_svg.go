@@ -33,12 +33,20 @@ var svgCamelTags = map[string]string{
 // attribute and a transform attribute; they stand for what the page's style
 // sheets did to it.
 func svgMarkupStyled(t *Tree, id NodeID, styler func(NodeID) (string, string), clipper func(NodeID) (string, string)) (string, bool) {
+	return svgMarkupKept(t, id, styler, clipper, nil)
+}
+
+// svgMarkupKept is svgMarkupStyled for one slice of the drawing: keep, when
+// not nil, says which children of the root element (with everything below
+// them) are written; the other children are left out.
+func svgMarkupKept(t *Tree, id NodeID, styler func(NodeID) (string, string), clipper func(NodeID) (string, string), keep func(top NodeID) bool) (string, bool) {
 	var b strings.Builder
 	type frame struct {
 		n     NodeID
 		close bool
+		top   NodeID // the child of the root this element lies under
 	}
-	stack := []frame{{id, false}}
+	stack := []frame{{id, false, NoNode}}
 	var kids []NodeID
 	count := 0
 	for len(stack) > 0 {
@@ -53,6 +61,16 @@ func svgMarkupStyled(t *Tree, id NodeID, styler func(NodeID) (string, string), c
 		}
 		if count++; count > 1<<16 || b.Len() > maxSVGMarkup {
 			return "", false
+		}
+		if keep != nil && fr.n != id {
+			top := fr.top
+			if n.parent == id {
+				top = fr.n
+			}
+			if !keep(top) {
+				continue
+			}
+			fr.top = top
 		}
 		switch n.kind {
 		case NodeText:
@@ -92,7 +110,7 @@ func svgMarkupStyled(t *Tree, id NodeID, styler func(NodeID) (string, string), c
 					kids = append(kids, c)
 				}
 				for i := len(kids) - 1; i >= 0; i-- {
-					stack = append(stack, frame{kids[i], false})
+					stack = append(stack, frame{kids[i], false, fr.top})
 				}
 				kids = kids[:0]
 				continue
@@ -182,12 +200,12 @@ func svgMarkupStyled(t *Tree, id NodeID, styler func(NodeID) (string, string), c
 			b.WriteByte('"')
 		}
 		b.WriteByte('>')
-		stack = append(stack, frame{fr.n, true})
+		stack = append(stack, frame{fr.n, true, fr.top})
 		for c := n.first; c != NoNode; c = t.nodes[c].next {
 			kids = append(kids, c)
 		}
 		for i := len(kids) - 1; i >= 0; i-- {
-			stack = append(stack, frame{kids[i], false})
+			stack = append(stack, frame{kids[i], false, fr.top})
 		}
 		kids = kids[:0]
 	}
@@ -265,7 +283,11 @@ func (q *painter) paintSVG(f *Fragment, op *paintOp) {
 	if !(g.cb.W > 0 && g.cb.H > 0) {
 		return
 	}
-	markup, ok := svgMarkupStyled(q.p.tree, f.Node, q.p.svgCascade, q.p.svgClipDefs)
+	var keep func(NodeID) bool
+	if cuts := q.cutsOf(f.Box); cuts != nil {
+		keep = cuts.keepPiece(q.p.tree, op.seg)
+	}
+	markup, ok := svgMarkupKept(q.p.tree, f.Node, q.p.svgCascade, q.p.svgClipDefs, keep)
 	if !ok {
 		return
 	}

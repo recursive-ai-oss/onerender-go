@@ -58,7 +58,12 @@ type Box struct {
 
 	built      bool
 	dirty, sub bool
-	intr       intrinsicCache
+	// dk is the one child that the change marks below this box came through
+	// since it was last laid out, and dkMulti says there were several; see
+	// relayoutContained.
+	dk      *Box
+	dkMulti bool
+	intr    intrinsicCache
 	// pctDesc is set once an intrinsic size under this box has used a
 	// definite height through a percentage, which makes the cached intrinsic
 	// sizes of the whole subtree depend on this box's own height.
@@ -94,6 +99,15 @@ func (b *Box) markDirty() {
 	b.markDirtyFlags()
 }
 
+// noteDirtyKid records that a change below the box came through its child c.
+func (b *Box) noteDirtyKid(c *Box) {
+	if !b.sub && !b.dirty {
+		b.dk, b.dkMulti = c, false
+	} else if b.dk != c {
+		b.dkMulti = true
+	}
+}
+
 // markKids marks a box whose children were made again; a structure that read
 // only the box's own style or attributes is still good.
 func (b *Box) markKids() {
@@ -111,7 +125,10 @@ func (b *Box) markDirtyFlags() {
 	if b.pctDesc {
 		b.dropIntrinsicBelow()
 	}
+	prev := b
 	for p := b.Parent; p != nil; p = p.Parent {
+		p.noteDirtyKid(prev)
+		prev = p
 		// Stop at an ancestor that is already marked and whose mark has not been
 		// consumed by a layout. Inline boxes are never laid out as a unit, so
 		// their mark is never consumed and cannot be trusted to mean that the
@@ -1506,6 +1523,8 @@ func (p *Page) rebuildTextBoxes(a *Box) bool {
 
 // boxCold is the part of a Box that few use.
 type boxCold struct {
+	// rep is what a contained relayout of the box needs of its last layout.
+	rep containedRec
 	// hl holds the lines of a long preformatted text by hard line.
 	hl *hardLines
 	// runIns are the run-in boxes merged into this block when its children
