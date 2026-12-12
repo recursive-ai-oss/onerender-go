@@ -693,6 +693,7 @@ func (p *Page) viewportScroll(f *Fragment, room barRoom, bars barSet, ox, oy Ove
 		sd = p.fpool.newScroll()
 	}
 	*sd = scrollData{bars: bars, room: room, canX: ox != OverflowVisible, canY: oy != OverflowVisible, userX: userScrolls(ox), userY: userScrolls(oy)}
+	sd.barLeft = room.l > 0 && (room.r == 0 || f.Box != nil && barOnLeft(f.Box.Style))
 	sd.cx, sd.cy = room.l, 0
 	sd.cw = math.Max(0, p.opts.Width-room.l-room.r)
 	sd.ch = math.Max(0, p.opts.Height-room.bottom)
