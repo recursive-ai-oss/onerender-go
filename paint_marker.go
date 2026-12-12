@@ -165,6 +165,15 @@ func (q *painter) paintMarkerShape(f *Fragment, x, y float64) {
 				}
 			}
 		}
+		if !outside && !vertical {
+			// An inside triangle starts at the edge its box starts at.
+			bw := math.Abs(dir[0])*hgt + math.Abs(dir[1])*base
+			if rtl {
+				cx = q.snap(x+f.W) - bw/2
+			} else {
+				cx = q.snap(x) + bw/2
+			}
+		}
 		// The base corners lie across the pointing direction, the apex ahead.
 		px, py := -dir[1], dir[0]
 		var b PathBuilder

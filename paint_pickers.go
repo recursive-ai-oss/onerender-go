@@ -77,6 +77,11 @@ func (c *faceCtx) dateIndicator(ctl *ctl, bb Rect) {
 	// outline, a solid header and two binding tabs.
 	if ctl.dt.kind == dtTime {
 		cx := right - 8.5
+		if c.st.Direction == DirectionRTL {
+			// The clock of a right-to-left field sits a pixel further in
+			// (observed in browsers; the calendar does not).
+			cx--
+		}
 		c.ring(Rect{cx - 7, top - 0.5 + 0, 14, 14}, 7, 1.4, col)
 		my := top + 6.5
 		c.stroke([][2]float64{{cx - 0.2, my - 3.5}, {cx - 0.2, my + 0.5}, {cx + 3.1, my + 2.8}}, 1.1, col)
