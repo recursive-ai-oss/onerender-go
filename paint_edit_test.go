@@ -44,11 +44,10 @@ func TestLayoutAloneEditPatchesList(t *testing.T) {
 			for i, key := range c.keys {
 				p.KeyDown(KeyInput{Key: key})
 				p.Layout()
-				p.pedit.why = 0
 				if patchedPaint(t, p, kept) {
 					patched++
 				} else {
-					t.Logf("step %d (%q): painted in full, refused at %d", i, key, p.pedit.why)
+					t.Logf("step %d (%q): painted in full", i, key)
 				}
 				samePaint(t, p, kept, fmt.Sprintf("step %d (%q)", i, key))
 			}

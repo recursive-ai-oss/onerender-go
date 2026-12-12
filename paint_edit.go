@@ -53,7 +53,6 @@ type editNote struct {
 	shifted bool
 	boxes   []*Box
 	stack   []*Box
-	why     int
 	// old holds the fragments of the block as the list was painted from them,
 	// first the earliest of them that paints in the line phase of its context.
 	old     map[*Fragment]uint8
@@ -567,17 +566,17 @@ func (p *Page) patchEdit(l *DisplayList, opts PaintOptions, mk paintMark) bool {
 	o := &l.os
 	if !e.set || e.bad || e.snapBad || e.f == nil || e.from != l.mark.edit || mk.edit != e.from+e.n ||
 		!p.patchOK(l, opts) || !p.anim.idle() || p.fdepth != 0 {
-		return p.no(1)
+		return false
 	}
 	if o.cull && e.shifted {
-		return p.no(2) // what a cull leaves out depends on where boxes lie
+		return false // what a cull leaves out depends on where boxes lie
 	}
 	F := e.f
 	if F.Box == nil || !p.markEditBoxes(F.Box, e.atom) {
-		return p.no(3)
+		return false
 	}
 	if l.mark.ctls != mk.ctls && !p.onlyEditedCtls(l) {
-		return p.no(21)
+		return false
 	}
 	recs := o.recs
 	a := -1
@@ -597,7 +596,7 @@ func (p *Page) patchEdit(l *DisplayList, opts PaintOptions, mk paintMark) bool {
 		return true
 	}
 	if a < 0 || o.cull && recs[a].parent != -1 {
-		return p.no(4)
+		return false
 	}
 	cls := func(i int) uint8 { return e.old[recs[i].op.f] }
 	b := a + 1
@@ -624,14 +623,14 @@ func (p *Page) patchEdit(l *DisplayList, opts PaintOptions, mk paintMark) bool {
 		} else {
 			var ok bool
 			if c, ok = insertionPoint(recs, F, b); !ok {
-				return p.no(5)
+				return false
 			}
 			d = c
 		}
 	}
 	q := p.patchPainter(l, opts)
 	if q == nil {
-		return p.no(6)
+		return false
 	}
 	q.runsOff = p.focusedHost() == NoNode
 	q.cull = o.cull
@@ -650,7 +649,7 @@ func (p *Page) patchEdit(l *DisplayList, opts PaintOptions, mk paintMark) bool {
 	pl.putLists(ls)
 	defer pl.putHolder(hold)
 	if !clean || len(dst) == 0 || dst[0].f != F || dst[0].kind != opBox {
-		return p.no(7)
+		return false
 	}
 	var blocksNew, inlinesNew []paintOp
 	if e.atom {
@@ -665,13 +664,13 @@ func (p *Page) patchEdit(l *DisplayList, opts PaintOptions, mk paintMark) bool {
 			switch inlinesNew[i].kind {
 			case opText, opLineBG, opInlineBox, opBox, opReplaced, opScrollbars, opResizeHandle, opOutline, opCollBorder:
 			default:
-				return p.no(8)
+				return false
 			}
 		}
 	}
 	for i := range blocksNew {
 		if blocksNew[i].late {
-			return p.no(9)
+			return false
 		}
 	}
 	sc0 := first.sc
@@ -683,7 +682,7 @@ func (p *Page) patchEdit(l *DisplayList, opts PaintOptions, mk paintMark) bool {
 			r := &o.recs[i]
 			if e.isAnc(r.op.f) || r.op.f == F && r.op.kind == opOutline {
 				if !q.repaintRecord(i) {
-					return p.no(10)
+					return false
 				}
 				continue
 			}
@@ -695,19 +694,19 @@ func (p *Page) patchEdit(l *DisplayList, opts PaintOptions, mk paintMark) bool {
 				continue
 			}
 			if r.op.f.Box != nil && r.op.f.Box.Style.Position == PositionSticky {
-				return p.no(11)
+				return false
 			}
 			if !wholePixels(dy, q.dpr) {
-				return p.no(20)
+				return false
 			}
 			r.op.y += dy
 			if !l.translateRecord(r, dy) {
 				if r.op.kind == opText || r.op.kind == opInlineBox || r.op.kind == opLineBG || moved >= maxMovedRepaints {
-					return p.no(12)
+					return false
 				}
 				moved++
 				if !q.repaintRecord(i) {
-					return p.no(13)
+					return false
 				}
 			}
 		}
@@ -717,24 +716,24 @@ func (p *Page) patchEdit(l *DisplayList, opts PaintOptions, mk paintMark) bool {
 		delete(l.lineRuns, bx)
 	}
 	if !tail(d, len(o.recs)) {
-		return p.no(14)
+		return false
 	}
 	if !e.atom && (len(inlinesNew) > 0 || d > c) {
 		if !q.replaceRun(c, d, inlinesNew, sc0) {
-			return p.no(15)
+			return false
 		}
 	}
 	if !tail(b, c) {
-		return p.no(16)
+		return false
 	}
 	if !q.replaceRun(a, b, blocksNew, sc0) {
-		return p.no(17)
+		return false
 	}
 	if !tail(0, a) {
-		return p.no(18)
+		return false
 	}
 	if !q.repaintCanvas() || !q.repaintTail() {
-		return p.no(19)
+		return false
 	}
 	p.captureCtls(l)
 	p.pp.patches++
@@ -743,9 +742,6 @@ func (p *Page) patchEdit(l *DisplayList, opts PaintOptions, mk paintMark) bool {
 	e.reset()
 	return true
 }
-
-// no records why a patch was refused.
-func (p *Page) no(n int) bool { p.pedit.why = n; return false }
 
 // captureCtls notes what each control of the page paints from, for the next
 // patch to tell which controls changed.
