@@ -74,6 +74,10 @@ func (p *Page) wheel(in WheelInput) bool {
 		// event still reaches the page's listeners.
 		dx, dy = 0, 0
 	}
+	if p.pickerWheel(in.X, in.Y, dy, in.Mode) {
+		// A turn over an open time list scrolls the list, not the page.
+		dx, dy = 0, 0
+	}
 	if handled, consumed, el := p.wheelFrames(in); handled {
 		return consumed || p.wheelChain(el, dx, dy, in.Mode)
 	}

@@ -269,7 +269,11 @@ func (q *painter) paintMediaControls(node NodeID, m *MediaElement, area Rect, st
 		c.icon(k, r, m, dim(pal.icon, on))
 	}
 	if g.text != "" {
-		q.mediaText(c, g.text, g.textX, g.row.Y+g.row.H/2, pal.text, st)
+		glow := 0.0
+		if m.audio && !dark {
+			glow = mediaGlowAlpha
+		}
+		q.mediaTextGlow(c, g.text, g.textX, g.row.Y+g.row.H/2, pal.text, st, 14, glow)
 	}
 	var thumbX, thumbY float64
 	var hasThumb bool
@@ -280,6 +284,11 @@ func (q *painter) paintMediaControls(node NodeID, m *MediaElement, area Rect, st
 			tc.A = 0.3
 			if m.audio {
 				tc.A = 0.2
+				if !dark {
+					// A browser's blend of this black over the light pill rounds
+					// down; the result it draws, as a colour (observed in browsers).
+					tc = rgb8(192, 194, 195)
+				}
 			}
 		}
 		c.rrect(tr, 2, tc)
@@ -465,6 +474,13 @@ func (q *painter) mediaStyle(base *Style, size float64) *Style {
 	return s
 }
 
+// The glow under a light audio pill's time label: its blur (twice the
+// standard deviation) and opacity, fitted to the pixels of a browser's.
+const (
+	mediaGlowBlur  = 5.0
+	mediaGlowAlpha = 0.5
+)
+
 // mediaText draws a line of text starting at x, centred on cy.
 func (q *painter) mediaText(c *mediaPaint, text string, x, cy float64, col Color, base *Style) {
 	q.mediaTextSize(c, text, x, cy, col, base, 14)
@@ -472,6 +488,13 @@ func (q *painter) mediaText(c *mediaPaint, text string, x, cy float64, col Color
 
 // mediaTextSize is mediaText at a font size.
 func (q *painter) mediaTextSize(c *mediaPaint, text string, x, cy float64, col Color, base *Style, size float64) {
+	q.mediaTextGlow(c, text, x, cy, col, base, size, 0)
+}
+
+// mediaTextGlow is mediaTextSize with a faint white glow laid under the text
+// when glow is above zero: a blurred copy of the glyphs at that opacity, as
+// the time label of a light audio pill has it (observed in browsers).
+func (q *painter) mediaTextGlow(c *mediaPaint, text string, x, cy float64, col Color, base *Style, size, glow float64) {
 	st := q.mediaStyle(base, size)
 	run := q.shapeEllipsis(text, st)
 	if run == nil || len(run.Glyphs) == 0 {
@@ -487,6 +510,13 @@ func (q *painter) mediaTextSize(c *mediaPaint, text string, x, cy float64, col C
 	}
 	_, met, _ := q.p.lineBox(st)
 	base0 := cy - (met.ascent+met.descent)/2 + met.ascent
+	if glow > 0 {
+		q.l.DrawGlyphRun(c.id(), GlyphRunSpec{
+			Face: q.p.runFace(run.Face, st), Size: run.Size, Origin: [2]float64{x, base0}, Color: rgba8(255, 255, 255, float32(glow)),
+			Glyphs: run.Glyphs, X: xs, Clusters: cl, Text: text, Blur: mediaGlowBlur,
+			Bounds: Rect{x - 2*mediaGlowBlur, base0 - met.ascent - 2*mediaGlowBlur, w + 4*mediaGlowBlur, met.ascent + met.descent + 4*mediaGlowBlur},
+		})
+	}
 	q.l.DrawGlyphRun(c.id(), GlyphRunSpec{
 		Face: q.p.runFace(run.Face, st), Size: run.Size, Origin: [2]float64{x, base0}, Color: col,
 		Glyphs: run.Glyphs, X: xs, Clusters: cl, Text: text,

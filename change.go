@@ -56,6 +56,7 @@ type frameMark struct {
 }
 
 func (p *Page) markFrame() frameMark {
+	p.marks++
 	p.childChange = ChangeNone
 	return p.snapFrame()
 }
