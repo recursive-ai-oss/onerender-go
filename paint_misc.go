@@ -683,6 +683,14 @@ func (q *painter) pushClipShape(f *Fragment, st *Style, x, y float64) bool {
 	// CSS Masking 1 section 5.1: the reference box is the one named; the
 	// margin box of an element reaches out by its margins.
 	ref := q.borderShapeRef(c.Box, st, &g)
+	if c.ViewBox {
+		if fb := q.foreignBox(f.Node); fb != nil {
+			// view-box names the svg viewport, which the foreignObject's box
+			// stands in (CSS Masking 1 section 5.1)
+			z, u, v := st.effZoom(), fb.cd().fobjUser, fb.cd().fobjView
+			ref = Rect{g.bb.X + u[0] + float64(v[0]*z), g.bb.Y + u[1] + float64(v[1]*z), float64(v[2] * z), float64(v[3] * z)}
+		}
+	}
 	if f.Kind == FragInline && !st.BoxDecorationClone {
 		// An inline box split over lines keeps one clip shape: it is resolved
 		// against the reference box of the first fragment and every later
@@ -780,7 +788,8 @@ func (q *painter) pushClipShape(f *Fragment, st *Style, x, y float64) bool {
 		}
 		return l.PushClipRoundedRect(id, ref, rb) == nil
 	case ClipShapeURL:
-		p, ok := q.svgClipPath(c.Ref, g.bb, st.effZoom())
+		ox, oy := q.userOrigin(f.Node, g.bb)
+		p, ok := q.svgClipPath(c.Ref, g.bb, ox, oy, st.effZoom())
 		if !ok {
 			// A reference that does not resolve clips nothing (CSS Masking 1
 			// section 5.1: an invalid reference is ignored).
