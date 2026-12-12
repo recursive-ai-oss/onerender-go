@@ -527,3 +527,17 @@ func TestFormThemeIOSFont(t *testing.T) {
 		}
 	}
 }
+
+// The dark page canvas of Android is the browser's #121212.
+func TestFormThemeAndroidDarkCanvas(t *testing.T) {
+	_, l := phonePage(t, FormThemeAndroid, true, 1, `<input>`)
+	for i := 0; i < l.Len(); i++ {
+		if it := l.Item(i); it.Kind == ItemFillRect && it.Rect.W >= 400 && it.Rect.H >= 300 {
+			if !colorIs(it.Paint.Color, 0x121212) {
+				t.Errorf("canvas is %v, want #121212", it.Paint.Color)
+			}
+			return
+		}
+	}
+	t.Error("no canvas fill")
+}
