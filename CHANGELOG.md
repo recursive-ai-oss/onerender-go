@@ -5,6 +5,10 @@ All notable changes to this module are documented here. The format follows [Keep
 ## Unreleased
 
 ### Changed
+- A reversed flex container scrolls from the edge its items start at: `row-reverse` from the right edge (negative `scrollLeft`, or positive in a right-to-left one), `column-reverse` from the bottom, in `ScrollMetrics`, the reachable range and the bars (CSS Overflow 3 section 2.2).
+- A popover shown inside a modal dialog, or shown after one, lies above the dialog in the top layer: it is not inert, takes hits and focus, and hit testing orders the top layer as painting does (entries in the order they were added, backdrops just under their element). A popover shown before the dialog stays blocked. A press on the plain area of an open non-modal dialog focuses the dialog, as it does for a modal one. `Page.Hovered` and `Page.Active` end the chain at the first top-layer box, as the cascade's `:hover` and `:active` do (onehtml 113635d).
+- A caret blink, or a character typed into an editing host, beside running transform and opacity animations patches the retained list in place instead of painting the whole page again (a blink on a 20,000-row page beside a spinner 136 ms -> 2 us, indicative); `Page.Paint` keeps the animations in step with `PatchAnimations` on that path.
+- The disclosure marker of a `details` summary or a list item in a vertical line sits at the start of the line (above the text, before the content edge for an outside marker), as in browsers; it used to be placed along the horizontal axis.
 - `raster.DrawRegion` on a surface that is not an `*image.NRGBA` draws on a canvas of the region's size instead of copying the whole surface twice (a list with blend modes, backdrop filters or 3D still takes the whole surface).
 - `Page.TrimMemory` also empties the shaped-run cache; the first layout after it shapes its text again.
 - Hit testing puts the left and right edges of inline boxes and text on whole device pixels, so a point a sliver inside the end of one span belongs to the next span when its left edge rounds below the point, as in browsers.
