@@ -5,6 +5,10 @@ All notable changes to this module are documented here. The format follows [Keep
 ## Unreleased
 
 ### Changed
+- Typing in a long preformatted text (`pre`, `pre-wrap`, `pre-line`, `break-spaces`, 4 KB or more of Latin text) lays out only the hard lines the edit touched and moves the lines after it; a keystroke in a 15,000-line textarea falls from about 300 ms to about 8-14 ms and at 3,000 lines from about 55 ms to about 2.5 ms (indicative). Text with other scripts, bidi, floats beside it, indent or balancing takes the general layout.
+- A text run over 1,024 bytes is shaped in pieces that start at a word after a content-chosen space, so an edit keeps the shaped pieces after it (pair kerning across such a cut is not applied).
+- A keystroke in a text control finds the grapheme boundaries around the caret only, shares one source map for ASCII text, and finds the caret's fragment by bisection, so its cost no longer grows with the length of the text.
+- A glyph run is checked, copied and hashed in one pass over its glyphs; item content hashes have new values.
 - A row of a long list keeps about 40% fewer bytes: fragments, boxes and styled nodes hold the fields few of them use (first-line and line-clamp state, ruby and table extents, slicing marks, grid and table caches, replaced-size variants, generated-content links) in a separate part made on first use (a 1,000-row list went from 25.3 KB to 15.5 KB per row, 5,000 rows from 23.2 KB to 14.3 KB).
 - A filter of another SVG document (`filter: url(file.svg#id)`) measures its user space from the element's border box corner, so `filterUnits` and `primitiveUnits` of `userSpaceOnUse` land on the element, and a document that holds only filters needs no size of its own. Its blur matches `blur()` of the same deviation.
 - An SVG filter on an inline box that wraps over several lines refers to the box that holds all the lines, so the filter region is no longer cut to the height of one line (a blurred wrapped `span` kept 10% of one line's height).

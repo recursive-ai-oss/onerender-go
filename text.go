@@ -36,6 +36,8 @@ type textState struct {
 	// shapeCalls counts the texts handed to the shaper (not those answered
 	// from memory), for tests that pin what a change makes shape again.
 	shapeCalls int
+	// shapedBytes counts the bytes of those texts.
+	shapedBytes int
 	// featScratch is the font feature list a run builds, and spaceSeen with
 	// spaceGen the clusters letter-spacing has met in a piece; laying out
 	// again reuses them.
@@ -848,6 +850,57 @@ func (c *layoutCtx) shapePieces(ps []byte, s, e int, st *Style, levels []onefont
 // came from), at size, and appends its pieces. Clusters and ranges of the
 // pieces are offsets in ps.
 func (c *layoutCtx) shapeSpanScript(out []*piece, chain *fontChain, ps []byte, x, y int, text string, m []int32, size float64, feats []onefont.Feature, st *Style, lv onefont.BidiLevel) []*piece {
+	if m == nil && len(text) > longRunBytes && y-x == len(text) && !hardLinesDisabled {
+		// A long run is shaped in pieces that end after a space, so that each piece is kept by the shaping memo and an edit shapes only
+		// the piece it touches.
+		for len(text) > longRunBytes {
+			cut := c.longRunCut(ps, x, y)
+			if cut <= x {
+				break
+			}
+			out = c.shapeSpanPiece(out, chain, ps, x, cut, text[:cut-x], nil, size, feats, st, lv)
+			text, x = text[cut-x:], cut
+		}
+	}
+	return c.shapeSpanPiece(out, chain, ps, x, y, text, m, size, feats, st, lv)
+}
+
+// longRunBytes is the length above which a run of text is shaped in pieces.
+const longRunBytes = 1024
+
+// The pieces of a long run are between longPieceMin and longPieceMax bytes.
+const (
+	longPieceMin = 256
+	longPieceMax = 2048
+)
+
+// longRunCut returns where the piece of ps[x:y] that starts at x ends, or 0
+// when the rest has no place to cut. A piece ends after a break opportunity
+// (or a space) whose neighbouring bytes hash to a chosen value, so the cut
+// points depend on the text around them and not on where the run starts: an
+// edit moves the cuts only up to the next one, and the pieces after it are
+// the same texts as before.
+func (c *layoutCtx) longRunCut(ps []byte, x, y int) int {
+	for o := x + longPieceMin; o < y; o++ {
+		// at the start of a word, so that a run of spaces is never split
+		if ps[o-1] != ' ' || ps[o] == ' ' || ps[o] == '\t' || ps[o] == '\n' {
+			continue
+		}
+		if o-x >= longPieceMax {
+			return o
+		}
+		h := uint32(2166136261)
+		for _, ch := range ps[o-6 : o] {
+			h = (h ^ uint32(ch)) * 16777619
+		}
+		if h>>7&63 == 0 {
+			return o
+		}
+	}
+	return 0
+}
+
+func (c *layoutCtx) shapeSpanPiece(out []*piece, chain *fontChain, ps []byte, x, y int, text string, m []int32, size float64, feats []onefont.Feature, st *Style, lv onefont.BidiLevel) []*piece {
 	if m == nil && chain.primary != nil && chain.primary.Face != nil {
 		if tag := positionFeature(feats); tag != 0 && !st.FontNoSynthPosition && text == string(ps[x:y]) && !chain.primary.hasGSUBFeature(tag.String()) {
 			return c.shapePositioned(out, chain, ps, x, y, size, feats, st, lv, tag)
@@ -1134,6 +1187,7 @@ func (c *layoutCtx) shapeChain(chain *fontChain, font int, ch *onefont.FallbackC
 		}
 	}
 	ts.shapeCalls++
+	ts.shapedBytes += len(text)
 	opts := ts.shapeOptions(rtl, lang, feats, ranges)
 	if font >= 0 {
 		if ch == chain.chain {
@@ -1457,7 +1511,10 @@ func (p *Page) sourceMap(f *Fragment) []int32 {
 	if m, ok := p.srcMaps[k]; ok {
 		return m
 	}
-	m := textSourceMap(f.Box.Text, f.Box.Style, f.psFlags)
+	m, plain := p.plainSourceMap(f.Box.Text, f.Box.Style)
+	if !plain {
+		m = textSourceMap(f.Box.Text, f.Box.Style, f.psFlags)
+	}
 	p.srcMapBuilds++
 	// A bound on what the cache holds keeps a page of huge texts from
 	// doubling its memory; a map over the bound is built and not kept.
@@ -1466,6 +1523,51 @@ func (p *Page) sourceMap(f *Fragment) []int32 {
 		p.srcMapBytes += 4 * len(m)
 	}
 	return m
+}
+
+// plainSourceMap is textSourceMap for text that keeps every byte (white space
+// preserved, no case or width change, no carriage return): the map is the
+// UTF-16 offset of each character's first byte. For text of ASCII only it is
+// a table the page keeps and shares, so a long text that is edited again and
+// again makes no map of its own.
+func (p *Page) plainSourceMap(data string, st *Style) ([]int32, bool) {
+	if st.Collapse != WhiteSpaceCollapsePreserve && st.Collapse != WhiteSpaceCollapseBreakSpaces {
+		return nil, false
+	}
+	if x := xformOf(st); x.t != TextTransformNone || x.forms != 0 {
+		return nil, false
+	}
+	ascii := true
+	for i := 0; i < len(data); i++ {
+		c := data[i]
+		if c == '\r' {
+			return nil, false
+		}
+		if c >= 0x80 {
+			ascii = false
+		}
+	}
+	if ascii {
+		if len(p.idMap) < len(data)+1 {
+			p.idMap = make([]int32, max(2*len(p.idMap), len(data)+1, 1024))
+			for i := range p.idMap {
+				p.idMap[i] = int32(i)
+			}
+		}
+		return p.idMap[: len(data)+1 : len(data)+1], true
+	}
+	out := make([]int32, len(data)+1)
+	n := int32(0)
+	for i, r := range data {
+		out[i] = n
+		if r >= 0x10000 {
+			n += 2
+		} else {
+			n++
+		}
+	}
+	out[len(data)] = n
+	return out, true
 }
 
 // maxSourceMapCache bounds the bytes of source maps a page keeps.

@@ -2,6 +2,7 @@ package onerender
 
 import (
 	"math"
+	"sort"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -158,7 +159,6 @@ func (p *Page) textKey(id NodeID, c *ctl, key string, mods Modifiers) bool {
 	shift := mods&ModShift != 0
 	edit := p.editable(c, id)
 	n := utf16Len(c.value)
-	bs := graphemeBounds(c.value)
 	a, b := c.selRange()
 	multi := c.kind == ckTextarea
 	switch {
@@ -198,9 +198,9 @@ func (p *Page) textKey(id NodeID, c *ctl, key string, mods Modifiers) bool {
 				f = b
 			}
 		} else if left {
-			f = prevBound(bs, f)
+			f, _ = graphemeNeighbours(c.value, f, n)
 		} else {
-			f = nextBound(bs, f, n)
+			_, f = graphemeNeighbours(c.value, f, n)
 		}
 		c.moveCaret(f, shift)
 		return true
@@ -259,7 +259,7 @@ func (p *Page) textKey(id NodeID, c *ctl, key string, mods Modifiers) bool {
 			p.dispatchTrusted(id, "beforeinput", true, true, func(e *Event) { e.InputType = "deleteContentBackward" })
 			return true
 		}
-		from := prevBound(bs, a)
+		from, _ := graphemeNeighbours(c.value, a, n)
 		if r := lastRuneBefore(c.value, a); from < a-1 && isCombiningMark(r) {
 			// Backspace takes a combining mark off its base letter one code
 			// point at a time (observed in browsers).
@@ -279,7 +279,7 @@ func (p *Page) textKey(id NodeID, c *ctl, key string, mods Modifiers) bool {
 			p.dispatchTrusted(id, "beforeinput", true, true, func(e *Event) { e.InputType = "deleteContentForward" })
 			return true
 		}
-		to := nextBound(bs, a, n)
+		_, to := graphemeNeighbours(c.value, a, n)
 		if ctrl || alt {
 			to = wordEndAfter(c.value, a)
 		}
@@ -424,6 +424,9 @@ func (p *Page) textFrags(c *ctl) []fragRect {
 // px.
 func (p *Page) caretAt(id NodeID, c *ctl, off int) caretPos {
 	p.Layout()
+	if pos, ok := p.caretAtNear(c, off); ok {
+		return pos
+	}
 	frags := p.textFrags(c)
 	st := p.tree.nodes[id].style
 	if len(frags) == 0 {
@@ -475,6 +478,62 @@ func (p *Page) caretAt(id NodeID, c *ctl, off int) caretPos {
 		return caretPos{frags[0].r.X - (frags[0].f.X), y + h, h, true}
 	}
 	return caretPos{last.r.X + w, y, h, true}
+}
+
+// caretAtNear is caretAt for a control whose text is many fragments (a long
+// textarea): it finds the fragment that holds off by bisection, since the
+// fragments run in the order of the text, and answers as caretAt does. It
+// reports false when the text is short or the caret is not inside the
+// fragments it looked at, and caretAt then goes through them all.
+func (p *Page) caretAtNear(c *ctl, off int) (caretPos, bool) {
+	if c.kidText == NoNode || int(c.kidText) >= len(p.fragIndex()) {
+		return caretPos{}, false
+	}
+	raw := p.fragIndex()[c.kidText]
+	if len(raw) < 32 {
+		return caretPos{}, false
+	}
+	bounds := func(f *Fragment) (lo, hi int, ok bool) {
+		m := p.sourceMap(f)
+		if len(m) == 0 {
+			return 0, 0, false
+		}
+		return int(m[min(f.psOff, len(m)-1)]), int(m[min(f.psOff+len(f.Text), len(m)-1)]), true
+	}
+	i0 := sort.Search(len(raw), func(i int) bool {
+		if !raw[i].text {
+			return true
+		}
+		_, hi, ok := bounds(raw[i].f)
+		return !ok || hi >= off
+	})
+	for i := i0; i < len(raw) && i < i0+8; i++ {
+		fr := raw[i]
+		if !fr.text {
+			return caretPos{}, false
+		}
+		f := fr.f
+		lo, hi, ok := bounds(f)
+		if !ok {
+			return caretPos{}, false
+		}
+		if off < lo || off > hi || (off == hi && i < len(raw)-1 && hi > lo) {
+			continue
+		}
+		m := p.sourceMap(f)
+		k := 0
+		for k < len(f.Text) && int(m[min(f.psOff+k, len(m)-1)]) < off {
+			k++
+		}
+		w := p.measureString(f.Box.Style, f.Text[:k])
+		r := p.shifted(fr)
+		y, h := r.Y, r.H
+		if f.parent != nil && f.parent.Kind == FragLine {
+			y, h = r.Y-f.Y, f.parent.H
+		}
+		return caretPos{r.X + w, y, h, true}, true
+	}
+	return caretPos{}, false
 }
 
 // visualLine returns the offsets of the start and end of the visual line
