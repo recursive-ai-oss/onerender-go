@@ -204,8 +204,10 @@ func boldGrowth(size float64) float64 {
 // controlGlyph reports whether glyph gi of a run stands for a control
 // character, which is drawn with the face's missing-glyph shape so that it
 // stays visible (CSS Text 3 section 4.1.3 asks for control characters other
-// than segment breaks, tabs and spaces to be rendered), as is U+FFFD. Other
-// missing glyphs draw nothing.
+// than segment breaks, tabs and spaces to be rendered), as is U+FFFD. A
+// private-use character no listed family covers shows the missing-glyph
+// shape too, since it never falls back to another font (CSS Fonts 4 section
+// 5.3). Other missing glyphs draw nothing.
 func controlGlyph(text string, cls []int32, gi int) bool {
 	if gi >= len(cls) {
 		return false
@@ -215,7 +217,8 @@ func controlGlyph(text string, cls []int32, gi int) bool {
 		return false
 	}
 	r, _ := utf8.DecodeRuneInString(text[c:])
-	return r < 0x20 && r != '\t' && r != '\n' && r != '\f' && r != '\r' || r >= 0x7f && r < 0xa0 || r == utf8.RuneError
+	return r < 0x20 && r != '\t' && r != '\n' && r != '\f' && r != '\r' || r >= 0x7f && r < 0xa0 || r == utf8.RuneError ||
+		r >= 0xe000 && r <= 0xf8ff || r >= 0xf0000 && r <= 0xffffd || r >= 0x100000 && r <= 0x10fffd
 }
 
 // hollowBox adds a box outline of about half an em wide and seven tenths of
