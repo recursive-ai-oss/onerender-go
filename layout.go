@@ -457,7 +457,7 @@ func resolveEdges(st *Style, cbW float64) edgeSet {
 		if v < 0 {
 			return 0
 		}
-		return layoutUnitFloor(v)
+		return layoutUnitTrunc(v)
 	}
 	e.pt, e.pr, e.pb, e.pl = pad(st.Padding[EdgeTop]), pad(st.Padding[EdgeRight]), pad(st.Padding[EdgeBottom]), pad(st.Padding[EdgeLeft])
 	e.bt, e.br, e.bb, e.bl = borderUsed(st, EdgeTop), borderUsed(st, EdgeRight), borderUsed(st, EdgeBottom), borderUsed(st, EdgeLeft)
@@ -931,8 +931,14 @@ func layoutUnitFloor(v float64) float64 {
 
 // layoutUnitTrunc cuts a length to 1/64 px toward zero, as converting a
 // float to a layout unit does (observed in browsers: 0.67em of 28px is
-// 18.75px, not 18.76px).
+// 18.75px, not 18.76px). A length within a thousandth of a whole pixel is
+// taken as that pixel: unit conversions such as 5.29166mm (19.99998px) are
+// meant as whole pixels, and the cut would shift the text under them by a
+// hair that the page's other whole-pixel boxes do not have.
 func layoutUnitTrunc(v float64) float64 {
+	if r := math.Round(v); math.Abs(v-r) < 1e-3 {
+		return r
+	}
 	// The allowance keeps products such as 0.29*100 that land a hair below a
 	// whole number of 64ths in float arithmetic on that number.
 	return math.Trunc(v*64+math.Copysign(1e-6, v)) / 64

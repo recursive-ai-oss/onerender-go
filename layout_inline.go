@@ -1734,17 +1734,17 @@ func (c *layoutCtx) fillLine(pa *para, i int, avail float64, openStack []int) (e
 				commitW += pendW
 				pendW, pendTrail = 0, 0
 			} else if lineHas() {
-				return commitIdx, false, c.trimmed(pa, i, commitIdx, commitW)
+				return commitIdx, false, c.trimmedFit(avail, pa, i, commitIdx, commitW)
 			} else if c.allowOverflowBreak(pa, commitIdx, k) {
 				e2 := c.splitChunk(pa, commitIdx, k, avail)
-				return e2, false, c.trimmed(pa, i, e2, c.widthOf(pa, i, e2))
+				return e2, false, c.trimmedFit(avail, pa, i, e2, c.widthOf(pa, i, e2))
 			} else {
 				// unbreakable chunk wider than the line: it overflows
 				commitIdx = k
 				commitW += pendW
 				pendW, pendTrail = 0, 0
 				// the line ends after it unless it is followed by nothing
-				return commitIdx, false, c.trimmed(pa, i, commitIdx, commitW)
+				return commitIdx, false, c.trimmedFit(avail, pa, i, commitIdx, commitW)
 			}
 		}
 		prevTrail := pendTrail
@@ -1832,30 +1832,30 @@ func (c *layoutCtx) fillLine(pa *para, i int, avail float64, openStack []int) (e
 			// The words before a forced break still have to fit: those after
 			// the last break opportunity move to the next line.
 			if lineHas() && !fits(need()) {
-				return commitIdx, false, c.trimmed(pa, i, commitIdx, commitW)
+				return commitIdx, false, c.trimmedFit(avail, pa, i, commitIdx, commitW)
 			}
-			return k, true, c.trimmed(pa, i, k, commitW+pendW)
+			return k, true, c.trimmedFit(avail, pa, i, k, commitW+pendW)
 		}
 		if a.kind == aText && a.e <= len(pa.ps) && a.e > a.s && pa.ps[a.e-1] == '\n' && pa.brk[a.e]&2 != 0 {
 			// The word before a preserved line break still has to fit.
 			if lineHas() && !fits(need()) {
-				return commitIdx, false, c.trimmed(pa, i, commitIdx, commitW)
+				return commitIdx, false, c.trimmedFit(avail, pa, i, commitIdx, commitW)
 			}
-			return k, true, c.trimmed(pa, i, k, commitW+pendW)
+			return k, true, c.trimmedFit(avail, pa, i, k, commitW+pendW)
 		}
 	}
 	// the last chunk
 	if commitIdx < n {
 		if fits(need()) || !lineHas() && !c.allowOverflowBreak(pa, commitIdx, n) {
-			return n, false, c.trimmed(pa, i, n, commitW+pendW)
+			return n, false, c.trimmedFit(avail, pa, i, n, commitW+pendW)
 		}
 		if lineHas() {
-			return commitIdx, false, c.trimmed(pa, i, commitIdx, commitW)
+			return commitIdx, false, c.trimmedFit(avail, pa, i, commitIdx, commitW)
 		}
 		e2 := c.splitChunk(pa, commitIdx, n, avail)
-		return e2, false, c.trimmed(pa, i, e2, c.widthOf(pa, i, e2))
+		return e2, false, c.trimmedFit(avail, pa, i, e2, c.widthOf(pa, i, e2))
 	}
-	return n, false, c.trimmed(pa, i, n, commitW)
+	return n, false, c.trimmedFit(avail, pa, i, n, commitW)
 }
 
 // placeLineFloats places the floats among atoms [i, end) that fit on the
@@ -1903,6 +1903,13 @@ func (c *layoutCtx) widthOf(pa *para, a, b int) float64 {
 // trimmed returns the width of atoms [a,b) without trailing collapsible
 // spaces (they hang past the line end).
 func (c *layoutCtx) trimmed(pa *para, a, b int, w float64) float64 {
+	return c.trimmedFit(math.Inf(-1), pa, a, b, w)
+}
+
+// trimmedFit is trimmed for a line with avail room: the blank half of a
+// closing mark that ends it stays when the line fits without dropping it (CSS
+// Text 4 section 8.5: normal).
+func (c *layoutCtx) trimmedFit(avail float64, pa *para, a, b int, w float64) float64 {
 	for k := b - 1; k >= a; k-- {
 		at := &pa.atoms[k]
 		switch at.kind {
@@ -1926,7 +1933,11 @@ func (c *layoutCtx) trimmed(pa *para, a, b int, w float64) float64 {
 				}
 				return w - at.trail - at.hang
 			}
-			return w - at.trail
+			tr := at.trail
+			if at.halfTrail > 0 && w <= avail+1e-6 {
+				tr -= at.halfTrail
+			}
+			return w - tr
 		case aClose:
 			continue
 		case aOpen:

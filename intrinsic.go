@@ -385,7 +385,10 @@ func (c *layoutCtx) inlineIntrinsic(b *Box) (min, max float64) {
 		}
 		line += w
 		if a.kind == aText {
-			chunkTrail, lineTrail = a.trail, a.trail
+			// The blank half of a closing mark stays in the max-content width:
+			// with all the room it wants the line fits and drops nothing (CSS
+			// Text 4 section 8.5: normal).
+			chunkTrail, lineTrail = a.trail, a.trail-a.halfTrail
 			if a.hang > 0 {
 				chunkTrail = a.hang
 			}
