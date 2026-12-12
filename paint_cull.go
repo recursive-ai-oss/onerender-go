@@ -220,3 +220,90 @@ func (q *painter) culled(ch *Fragment, top, lo, hi, m float64) bool {
 	}
 	return false
 }
+
+// cullKidsInfo says whether the children of a long block can be searched for
+// the range a band reaches: they are all blocks that may be left out, lie
+// in order, and draw nothing outside their own boxes, so the ones a band
+// keeps are one run of the list. It is good for the layout and restyle counts
+// it was made at.
+type cullKidsInfo struct {
+	stamp [4]int
+	ok    bool
+	// keep lists, in order, the children that are never left out (a scroller,
+	// a positioned box); they are kept wherever they lie.
+	keep []int32
+}
+
+// cullRange returns the children of p, a long parent, that lie within the
+// margin m of the band lo..hi (in the coordinates children are painted in,
+// where the parent's own origin is at py+dy), as the run kids[a:b], and
+// ok false when the parent has to be tested child by child. It is the same
+// set culled would keep: every child outside the run is culled.
+func (q *painter) cullRange(p *Fragment, py, dy, lo, hi, m float64) (a, b int, keep []int32, ok bool) {
+	pg := q.p
+	stamp := [4]int{pg.layouts, pg.paintGen, pg.editLayouts, pg.recolLayouts}
+	info, have := pg.cullKids[p]
+	if !have || info.stamp != stamp {
+		info = q.searchable(p)
+		info.stamp = stamp
+		if pg.cullKids == nil || len(pg.cullKids) > 64 {
+			pg.cullKids = map[*Fragment]cullKidsInfo{}
+		}
+		pg.cullKids[p] = info
+	}
+	if !info.ok {
+		return 0, 0, nil, false
+	}
+	kids := p.Children
+	base := py + dy
+	// First child whose bottom reaches the margin above the band.
+	low, high := 0, len(kids)
+	for low < high {
+		mid := int(uint(low+high) >> 1)
+		if base+kids[mid].Y+kids[mid].H >= lo-m {
+			high = mid
+		} else {
+			low = mid + 1
+		}
+	}
+	a = low
+	// First child whose top lies past the margin below the band.
+	low, high = a, len(kids)
+	for low < high {
+		mid := int(uint(low+high) >> 1)
+		if base+kids[mid].Y > hi+m {
+			high = mid
+		} else {
+			low = mid + 1
+		}
+	}
+	return a, low, info.keep, true
+}
+
+// searchable reports whether the children of p qualify for [painter.cullRange]:
+// they lie in order, and each that can be left out draws inside its own box.
+func (q *painter) searchable(p *Fragment) cullKidsInfo {
+	var info cullKidsInfo
+	if p.parent == nil {
+		return info
+	}
+	prevY, prevB := math.Inf(-1), math.Inf(-1)
+	for i, ch := range p.Children {
+		if ch.Kind != FragBox || ch.Box == nil || ch.Box.Style == nil || ch.Y < prevY || ch.Y+ch.H < prevB {
+			return cullKidsInfo{}
+		}
+		prevY, prevB = ch.Y, ch.Y+ch.H
+		if !q.cullableBox(ch) {
+			if len(info.keep) >= 64 {
+				return cullKidsInfo{}
+			}
+			info.keep = append(info.keep, int32(i))
+			continue
+		}
+		if ov := fragOverflow(ch); !clipsContent(ch) && (ov.Y < 0 || ov.Y+ov.H > ch.H) {
+			return cullKidsInfo{}
+		}
+	}
+	info.ok = true
+	return info
+}

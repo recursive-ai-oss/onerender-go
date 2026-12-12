@@ -15,6 +15,9 @@ const MaxDamageRects = 16
 type DamageRegion struct {
 	rects [MaxDamageRects]Rect
 	n     int
+	// move is the one move of the last comparison, when hasMove.
+	move    DamageMove
+	hasMove bool
 }
 
 func nonEmpty(r Rect) bool { return r.W > 0 && r.H > 0 }
@@ -28,6 +31,7 @@ func (d *DamageRegion) Add(r Rect) {
 	if !nonEmpty(r) {
 		return
 	}
+	d.hasMove = false
 	for again := true; again; {
 		again = false
 		for i := 0; i < d.n; i++ {
@@ -70,7 +74,7 @@ func (d *DamageRegion) Len() int { return d.n }
 func (d *DamageRegion) Empty() bool { return d.n == 0 }
 
 // Clear empties the region.
-func (d *DamageRegion) Clear() { d.n = 0 }
+func (d *DamageRegion) Clear() { d.n, d.hasMove = 0, false }
 
 // Bounds returns the bounding rectangle of everything damaged.
 func (d *DamageRegion) Bounds() Rect {
@@ -99,7 +103,18 @@ func (d *DamageRegion) Device(dpr float64) (x0, y0, x1, y1 int) {
 // conservative: every pixel that differs between a rasterization of the two
 // lists lies inside it. Tags are not part of the context, so changing one
 // causes no damage.
+//
+// When d was empty and the lists differ by one scroll-like shift (every item
+// that can show in some area is the previous frame's, drawn further on), the
+// region also carries a [DamageMove]; the rectangles still cover everything
+// that changed.
 func ComputeDamage(prev, next *DisplayList, d *DamageRegion) {
+	fresh := d.n == 0
+	defer func() {
+		if fresh && d.n > 0 {
+			findMove(prev, next, d)
+		}
+	}()
 	maxPrev := int32(-1)
 	for i := range next.items {
 		n := &next.items[i]
