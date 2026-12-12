@@ -42,6 +42,13 @@ func (h sigHash) s(v string) sigHash {
 // of the page. It is the same for the same state however the controls are
 // ordered in memory.
 func (p *Page) controlSig() uint64 {
+	base, sum := p.controlSigParts()
+	return base ^ sum*0x9e3779b97f4a7c15
+}
+
+// controlSigParts is controlSig in two parts: the interaction state, and the
+// sum of what each control paints from.
+func (p *Page) controlSigParts() (base, sum uint64) {
 	h := sigOffset.u(p.spellGen)
 	if l := p.layer; l != nil {
 		h = h.u(l.findGen)
@@ -63,7 +70,7 @@ func (p *Page) controlSig() uint64 {
 	}
 	f := p.forms
 	if f == nil {
-		return uint64(h)
+		return uint64(h), 0
 	}
 	if b := f.bubble; b != nil {
 		h = h.u(uint64(b.node)).s(b.msg)
@@ -72,39 +79,43 @@ func (p *Page) controlSig() uint64 {
 		h = h.u(uint64(in.focus)).b(in.focusKeyboard).u(uint64(p.sigControl(in.hover))).u(uint64(p.sigControl(in.active))).
 			u(uint64(in.open)).u(uint64(in.hi)).b(in.pageBlurred).u(uint64(p.sigControl(in.drag))).u(uint64(in.dragRange))
 	}
-	var sum uint64
 	for id, c := range f.ctls {
-		x := sigOffset.u(uint64(id)).u(uint64(c.kind)).s(c.typ).f(c.w).f(c.h).f(c.autoW).f(c.autoH).
-			s(c.value).b(c.checked).b(c.indet)
-		// The caret of a text control is the host's to draw (CaretRect), so a
-		// collapsed selection paints nothing and moving it needs no new list.
-		if c.selA == c.selF {
-			x = x.u(1)
-		} else {
-			x = x.u(uint64(c.selA)).u(uint64(c.selF))
-		}
-		x = x.f(c.scrollL).u(uint64(c.selIndex)).s(c.shown)
-		for _, i := range c.selSet {
-			x = x.u(uint64(i))
-		}
-		if d := c.dt; d != nil {
-			x = x.u(uint64(d.cur)).s(d.buf).b(d.onBtn)
-			for _, v := range d.v {
-				x = x.u(uint64(v + 1))
-			}
-		}
-		if pp := c.pop; pp != nil {
-			x = x.u(uint64(pp.view)).u(uint64(pp.cur)).u(uint64(pp.col)).u(uint64(pp.hot + 1)).s(pp.hex)
-		}
-		for _, f := range c.files {
-			x = x.s(f.Name).u(uint64(f.Size))
-		}
-		if c.comp != nil {
-			x = x.u(1).u(uint64(c.comp.at)).s(c.comp.text).u(uint64(c.comp.caret))
-		}
-		sum += uint64(x) // order-free: map iteration order must not matter
+		sum += ctlSigOf(id, c) // order-free: map iteration order must not matter
 	}
-	return uint64(h) ^ sum*0x9e3779b97f4a7c15
+	return uint64(h), sum
+}
+
+// ctlSigOf is what a control contributes to the signature of the page.
+func ctlSigOf(id NodeID, c *ctl) uint64 {
+	x := sigOffset.u(uint64(id)).u(uint64(c.kind)).s(c.typ).f(c.w).f(c.h).f(c.autoW).f(c.autoH).
+		s(c.value).b(c.checked).b(c.indet)
+	// The caret of a text control is the host's to draw (CaretRect), so a
+	// collapsed selection paints nothing and moving it needs no new list.
+	if c.selA == c.selF {
+		x = x.u(1)
+	} else {
+		x = x.u(uint64(c.selA)).u(uint64(c.selF))
+	}
+	x = x.f(c.scrollL).u(uint64(c.selIndex)).s(c.shown)
+	for _, i := range c.selSet {
+		x = x.u(uint64(i))
+	}
+	if d := c.dt; d != nil {
+		x = x.u(uint64(d.cur)).s(d.buf).b(d.onBtn)
+		for _, v := range d.v {
+			x = x.u(uint64(v + 1))
+		}
+	}
+	if pp := c.pop; pp != nil {
+		x = x.u(uint64(pp.view)).u(uint64(pp.cur)).u(uint64(pp.col)).u(uint64(pp.hot + 1)).s(pp.hex)
+	}
+	for _, f := range c.files {
+		x = x.s(f.Name).u(uint64(f.Size))
+	}
+	if c.comp != nil {
+		x = x.u(1).u(uint64(c.comp.at)).s(c.comp.text).u(uint64(c.comp.caret))
+	}
+	return uint64(x)
 }
 
 // sigControl is n when it is a control whose look follows a press or a drag

@@ -31,6 +31,10 @@ type opState struct {
 	bodyEnd int32
 	// canvasFrom is the element whose background paints on the canvas.
 	canvasFrom NodeID
+	// cull says the paint may leave out what lies outside the viewport.
+	cull bool
+	// ctls is what each control painted from when the list was made.
+	ctls map[NodeID]uint64
 	// culled says the paint left something out, so a patch that moves boxes
 	// could bring them into view.
 	culled bool

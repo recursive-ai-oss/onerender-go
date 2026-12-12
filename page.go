@@ -331,6 +331,10 @@ type Page struct {
 	recol        []recolourNote  // the boxes recoloured in place since the last paint
 	recolLayouts int             // the passes in layouts that changed no fragment
 	recolSet     map[*Box]struct{}
+	patchQ       painter // the painter patches use, kept for its buffers
+	patchDirty   []int
+	pedit        editNote    // the layout of a block alone the list does not show yet
+	editLayouts  int         // the layouts of a block alone since the page was made
 	ovfReset     []*Fragment // scratch for transformMoved
 	docW         float64
 	docH         float64

@@ -170,6 +170,7 @@ type painter struct {
 	// stand in for.
 	recs           *[]opRec
 	recBad         bool
+	recBuf         []opRec // working space of a patch
 	pendRun        bool
 	runsOff        bool
 	skipCollBorder bool // paintBorder draws nothing: a cell's collapsed borders paint later
@@ -373,6 +374,17 @@ func (p *Page) PaintContext(ctx context.Context, l *DisplayList, opts PaintOptio
 			l.mark = mk
 		}
 		return nil
+	} else if ok && !steady && l.paintedBy == p && l.mark.edit != mk.edit && l.mark.withEdit(mk.edit).withCaret(mk.caret).withCtls(mk.ctls) == mk && p.patchEdit(l, opts, mk) {
+		// A block was laid out alone: the items of what it holds are painted
+		// again where they stand and the boxes it moved are shifted.
+		if mk, ok := p.paintMarkFor(l, opts); ok {
+			l.mark = mk
+		} else {
+			l.paintedBy = nil
+		}
+		if l.paintedBy == p {
+			return nil
+		}
 	} else if ok && l.paintedBy == p && l.mark.caret != mk.caret && l.mark.withCaret(mk.caret) == mk && p.patchCaret(l) {
 		// Only the blink of an editing host's caret has moved: the caret is
 		// the last item, so it comes off or goes on and nothing is painted
@@ -396,6 +408,7 @@ func (p *Page) PaintContext(ctx context.Context, l *DisplayList, opts PaintOptio
 	l.Clear()
 	p.fullPaints++
 	p.pp.reset()
+	p.pedit.reset()
 	if p.anim != nil {
 		p.anim.beginPaint()
 	}
@@ -422,6 +435,8 @@ func (p *Page) PaintContext(ctx context.Context, l *DisplayList, opts PaintOptio
 		o := &l.os
 		o.ok = !q.recBad && !q.canvasInRoot && !l.frames && l.err == nil
 		o.canvasFrom = q.canvasFrom
+		o.cull = q.cull
+		p.captureCtls(l)
 	}
 	p.mediaPainted()
 	if p.anim != nil {
@@ -479,14 +494,17 @@ type paintMark struct {
 	layouts int
 	pgen    int
 	// recol counts the recolourings the page made in place.
-	recol   int
+	recol int
+	// edit counts the layouts of one block alone, which a patch follows.
+	edit    int
 	scroll  uint64
 	fonts   int
 	stamp   uint64
 	tags    bool
 	dpr     float64
 	vw, vh  float64
-	ctl     uint64 // the signature of control and interaction state
+	ctl     uint64 // the signature of interaction state
+	ctls    uint64 // the sum of what each control paints from
 	images  int
 	scrollP bool
 	caret   caretMark
@@ -519,6 +537,18 @@ func (m paintMark) withLayouts(n int) paintMark {
 // withRecol is m with its recolour count set to n.
 func (m paintMark) withRecol(n int) paintMark {
 	m.recol = n
+	return m
+}
+
+// withEdit is m with its count of layouts of one block alone set to n.
+func (m paintMark) withEdit(n int) paintMark {
+	m.edit = n
+	return m
+}
+
+// withCtls is m with the sum of what its controls paint from set to n.
+func (m paintMark) withCtls(n uint64) paintMark {
+	m.ctls = n
 	return m
 }
 
@@ -562,7 +592,8 @@ func (p *Page) markOf(l *DisplayList, opts PaintOptions) paintMark {
 	if p.fonts != nil && p.fonts.host != nil {
 		gen = p.fonts.host.gen
 	}
-	return paintMark{p.layouts - p.recolLayouts, p.imageGen(), p.paintGen, p.scrollGen, gen, l.stamp, opts.Tags, p.opts.DevicePixelRatio, p.opts.Width, p.opts.Height, p.controlSig(), len(p.imgs.list), opts.ScrollPatch, p.caretMark()}
+	ctlBase, ctlSum := p.controlSigParts()
+	return paintMark{p.layouts - p.recolLayouts - p.editLayouts, p.imageGen(), p.paintGen, p.editLayouts, p.scrollGen, gen, l.stamp, opts.Tags, p.opts.DevicePixelRatio, p.opts.Width, p.opts.Height, ctlBase, ctlSum, len(p.imgs.list), opts.ScrollPatch, p.caretMark()}
 }
 
 // uid makes an item id for an owner and part, bumping the sub-index when the

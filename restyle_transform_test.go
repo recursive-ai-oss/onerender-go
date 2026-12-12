@@ -104,8 +104,10 @@ func TestTransformAndOutlineRestyleWithoutLayout(t *testing.T) {
 }
 
 // Moving a transformed box and widening its outline cost no more than a
-// recolouring, the cheapest restyle there is: the restyle itself allocates
-// nothing.
+// recolouring that a patch of the list does not take (one that also changes
+// the opacity, which adds a scope): the restyle itself allocates
+// nothing. A plain recolouring is patched in place and costs less still, see
+// TestRecolouringDoesNotAllocate.
 func TestTransformRestyleDoesNotAllocate(t *testing.T) {
 	p := transformPage(t)
 	m := byID(t, p, "m")
@@ -114,6 +116,7 @@ func TestTransformRestyleDoesNotAllocate(t *testing.T) {
 	moved.Transform = "translate(12px, 9px)"
 	moved.Paint.Outline.Width = 5
 	tinted.BackgroundColor = Color{R: 1, A: 1}
+	tinted.Opacity = 0.5
 	l := NewDisplayList()
 	measure := func(alt *Style) float64 {
 		styles := [2]*Style{&a, alt}

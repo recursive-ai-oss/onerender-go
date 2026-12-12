@@ -82,7 +82,9 @@ func (p *Page) patchPainter(l *DisplayList, opts PaintOptions) *painter {
 	if p.ppool == nil {
 		return nil
 	}
-	q := &painter{p: p, l: l, dpr: p.opts.DevicePixelRatio, tags: opts.Tags, pool: p.ppool, runsOff: true}
+	q := &p.patchQ
+	open, rb := q.open[:0], q.recBuf[:0]
+	*q = painter{p: p, l: l, dpr: p.opts.DevicePixelRatio, tags: opts.Tags, pool: p.ppool, runsOff: true, open: open, recBuf: rb}
 	if q.dpr <= 0 {
 		q.dpr = 1
 	}
@@ -166,7 +168,7 @@ func (p *Page) patchRecolour(l *DisplayList, opts PaintOptions) bool {
 		}
 		set[n.box] = struct{}{}
 	}
-	var dirty []int
+	dirty := p.patchDirty[:0]
 	for i := range o.recs {
 		if dirtyFrag(o.recs[i].op.f, set) {
 			if len(dirty) >= maxPatchOps || textOverflowAbove(o.recs[i].op.f) {
@@ -175,6 +177,7 @@ func (p *Page) patchRecolour(l *DisplayList, opts PaintOptions) bool {
 			dirty = append(dirty, i)
 		}
 	}
+	p.patchDirty = dirty
 	q := p.patchPainter(l, opts)
 	if q == nil {
 		return false
