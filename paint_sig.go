@@ -14,11 +14,11 @@ const (
 	sigPrime  sigHash = 1099511628211
 )
 
+// u mixes a whole word at a time: a page with thousands of controls hashes
+// them all on every paint.
 func (h sigHash) u(v uint64) sigHash {
-	for i := 0; i < 8; i++ {
-		h = (h ^ sigHash(byte(v>>(8*i)))) * sigPrime
-	}
-	return h
+	h = (h ^ sigHash(v)) * 0x9e3779b97f4a7c15
+	return h ^ h>>29
 }
 
 func (h sigHash) f(v float64) sigHash { return h.u(math.Float64bits(v)) }
