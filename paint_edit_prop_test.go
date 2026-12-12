@@ -3,6 +3,7 @@ package onerender
 import (
 	"fmt"
 	"math/rand"
+	"strings"
 	"testing"
 )
 
@@ -34,12 +35,20 @@ var patchShapes = []patchShape{
 // and for a field whose value can be replayed the geometry and the hit
 // results equal those of a fresh page.
 func TestPatchEqualsFreshRandom(t *testing.T) {
+	shapes := patchShapes
+	for _, sh := range patchShapes {
+		sh := sh
+		sh.name += " quirks"
+		gen := sh.html
+		sh.html = func(rows int, v string) string { return strings.TrimPrefix(gen(rows, v), "<!doctype html>") }
+		shapes = append(shapes, sh)
+	}
 	seeds := 12
 	if testing.Short() {
 		seeds = 2
 	}
 	keys := []string{"a", "b", "c", " ", "Enter", "Backspace", "Backspace", "w"}
-	for _, sh := range patchShapes {
+	for _, sh := range shapes {
 		for seed := int64(1); seed <= int64(seeds); seed++ {
 			t.Run(fmt.Sprintf("%s/%d", sh.name, seed), func(t *testing.T) {
 				rnd := rand.New(rand.NewSource(seed))
