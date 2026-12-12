@@ -84,3 +84,27 @@ func TestTypingInFieldBuildsNoIndex(t *testing.T) {
 		}
 	}
 }
+
+// Only a box in one piece skips the cutting of a background strip: each piece
+// of a span that wraps, the last included, says it is not alone.
+func TestSoleInlinePiece(t *testing.T) {
+	p := newTestPage(t, `<body style="margin:0"><div style="width:100px;font:100px/1 Liberation Sans"><span id=w>A A</span></div><div style="width:400px"><span id=one>short</span></div>`, 400, 400)
+	p.Layout()
+	count := func(id string) (sole, pieces int) {
+		for _, fr := range p.fragIndex()[byID(t, p, id)] {
+			if fr.f.Kind == FragInline {
+				pieces++
+				if soleInlinePiece(fr.f) {
+					sole++
+				}
+			}
+		}
+		return
+	}
+	if sole, pieces := count("w"); pieces != 2 || sole != 0 {
+		t.Errorf("wrapped span: %d of %d pieces say they are alone, want none of 2", sole, pieces)
+	}
+	if sole, pieces := count("one"); pieces != 1 || sole != 1 {
+		t.Errorf("span in one piece: %d of %d say they are alone, want 1 of 1", sole, pieces)
+	}
+}
