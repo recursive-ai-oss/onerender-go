@@ -163,3 +163,47 @@ func TestHitIndexSeesTransformPatch(t *testing.T) {
 		t.Fatalf("at the new place: %v, want the box", got)
 	}
 }
+
+// TestHitIndexTopLayerOrder shows and hides overlapping popovers and modal
+// dialogs in random order and checks that the kept hit items stack them as a
+// scan of the whole page does: the top layer above every stacking context, in
+// the order its elements entered it.
+func TestHitIndexTopLayerOrder(t *testing.T) {
+	const src = `<style>body{margin:0}.t{position:fixed;margin:0;padding:0;border:0;width:120px;height:120px}
+#a{left:10px;top:10px;z-index:5}#b{left:60px;top:40px}#c{left:30px;top:70px}#d{left:90px;top:10px}
+#z{position:absolute;left:0;top:0;width:300px;height:200px;z-index:99}</style>
+<div id=z>z</div><button id=btn>btn</button>
+<div id=a class=t popover=manual>a</div><div id=b class=t popover=manual>b</div>
+<dialog id=c class=t>c</dialog><dialog id=d class=t>d</dialog>`
+	ids := []string{"a", "b", "c", "d"}
+	seeds := 30
+	if testing.Short() {
+		seeds = 10
+	}
+	for seed := range seeds {
+		r := rand.New(rand.NewSource(int64(seed)))
+		p := newTestPage(t, src, 300, 200)
+		for step := range 12 {
+			id := byID(t, p, ids[r.Intn(len(ids))])
+			isDialog := p.tree.Tag(id) == "dialog"
+			switch {
+			case isDialog && r.Intn(3) == 0:
+				p.CloseDialog(id, "", false)
+			case isDialog:
+				_ = p.ShowModal(id)
+			case p.InTopLayer(id):
+				_ = p.HidePopover(id)
+			default:
+				_ = p.ShowPopover(id)
+			}
+			p.Layout()
+			for range 30 {
+				x, y := float64(r.Intn(300)), float64(r.Intn(200))
+				got, want := p.ElementsFromPoint(x, y), hitFullScan(p, x, y)
+				if fmt.Sprint(got) != fmt.Sprint(want) {
+					t.Fatalf("seed %d step %d at (%v, %v): kept items give %v, a full scan %v", seed, step, x, y, got, want)
+				}
+			}
+		}
+	}
+}
