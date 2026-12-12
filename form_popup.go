@@ -61,6 +61,18 @@ type popState struct {
 	hot  int   // the cell under the pointer, -1 for none
 	hex  string
 	orig string // the value the picker opened on
+	// first is the first row a time list column shows once the user has
+	// scrolled it (scrolled says so); before that a column is centred on its
+	// chosen value as far as it scrolls.
+	first    [3]int
+	scrolled [3]bool
+	// dragY is where a touch drag over a time list last was, dragCol the
+	// column it scrolls (-1 for none) and dragMoved whether it has moved.
+	dragY     float64
+	dragCol   int
+	dragMoved bool
+	// wheelAcc carries the part of a row a pixel wheel has not yet scrolled.
+	wheelAcc float64
 }
 
 // hasPopup reports whether the control can open a popup now.
@@ -83,7 +95,7 @@ func (p *Page) openPopup(id NodeID, c *ctl) {
 		return
 	}
 	in := p.in()
-	c.pop = &popState{hot: -1, orig: c.value}
+	c.pop = &popState{hot: -1, orig: c.value, dragCol: -1}
 	in.open = id
 	st := c.pop
 	switch {
@@ -355,6 +367,9 @@ func (p *Page) timeCells(id NodeID, c *ctl, m popMetrics, ox, oy float64) (w, h 
 			}
 		}
 		first := min(max(si-rows/2, 0), max(len(vals)-rows, 0))
+		if ps.scrolled[ci] {
+			first = min(max(ps.first[ci], 0), max(len(vals)-rows, 0))
+		}
 		for r := 0; r < rows && first+r < len(vals); r++ {
 			v := vals[first+r]
 			text := pad(v, 2)
@@ -950,6 +965,8 @@ func (p *Page) timePickerKey(id NodeID, c *ctl, k KeyInput) bool {
 	default:
 		return false
 	}
+	// A key brings the chosen values back into view.
+	ps.scrolled = [3]bool{}
 	p.tree.mark(id, dirtyAttrs)
 	return true
 }
@@ -1012,4 +1029,130 @@ func (p *Page) colorPopupKey(id NodeID, c *ctl, k KeyInput) bool {
 	}
 	p.tree.mark(id, dirtyAttrs)
 	return true
+}
+
+// ---- scrolling a time list ---------------------------------------------------
+
+// timeListRows is how many rows of a time list column show at once.
+const timeListRows = 7
+
+// timeListAt finds the column of the open time popup under a point.
+func (p *Page) timeListAt(x, y float64) (id NodeID, c *ctl, col int, ok bool) {
+	id, c = p.openPicker()
+	if c == nil || c.dt == nil || (c.dt.kind != dtTime && c.dt.kind != dtLocal) {
+		return NoNode, nil, 0, false
+	}
+	pu, built := p.buildPopup(id)
+	if !built || x < pu.box.X || x >= pu.box.X+pu.box.W || y < pu.box.Y || y >= pu.box.Y+pu.box.H {
+		return NoNode, nil, 0, false
+	}
+	for _, ce := range pu.cells {
+		if ce.op != opHour && ce.op != opMinute && ce.op != opAMPM {
+			continue
+		}
+		if x >= pu.box.X+ce.r.X && x < pu.box.X+ce.r.X+ce.r.W {
+			return id, c, int(ce.op - opHour), true
+		}
+	}
+	return NoNode, nil, 0, false
+}
+
+// scrollTimeList moves a column of the open time popup by rows (positive is
+// down), reaching every row; it reports whether the list moved.
+func (p *Page) scrollTimeList(id NodeID, c *ctl, col, rows int) bool {
+	ps := c.pop
+	hours, mins, _ := p.timeColumns(id)
+	n := [3]int{len(hours), len(mins), 2}[col]
+	maxFirst := max(n-timeListRows, 0)
+	cur := ps.first[col]
+	if !ps.scrolled[col] {
+		// Start from where the column is centred now.
+		chosen := [3]int{c.dt.v[fHour], c.dt.v[fMinute], c.dt.v[fAMPM]}[col]
+		si := 0
+		for i, v := range [3][]int{hours, mins, {0, 1}}[col] {
+			if v == chosen {
+				si = i
+			}
+		}
+		cur = min(max(si-timeListRows/2, 0), maxFirst)
+	}
+	next := min(max(cur+rows, 0), maxFirst)
+	if next == cur {
+		return false
+	}
+	ps.first[col], ps.scrolled[col], ps.hot = next, true, -1
+	p.tree.mark(id, dirtyAttrs)
+	return true
+}
+
+// pickerWheel scrolls the time list under a wheel turn and reports whether
+// the popup took the turn (a turn over its list is never the page's).
+func (p *Page) pickerWheel(x, y, dy float64, mode WheelMode) bool {
+	id, c, col, ok := p.timeListAt(x, y)
+	if !ok {
+		return false
+	}
+	if dy == 0 {
+		return true
+	}
+	ps := c.pop
+	m := p.popMetricsOf(p.tree.nodes[id].style)
+	switch mode {
+	case WheelLine:
+		ps.wheelAcc += dy
+	case WheelPage:
+		ps.wheelAcc += dy * timeListRows
+	default:
+		ps.wheelAcc += dy / m.row
+	}
+	rows := int(ps.wheelAcc)
+	ps.wheelAcc -= float64(rows)
+	if rows != 0 {
+		p.scrollTimeList(id, c, col, rows)
+	}
+	return true
+}
+
+// pickerTouch follows a finger over the open time popup. A down starts a
+// drag on the column under it, a move scrolls that column by whole rows as the
+// finger travels, and an up after a drag selects nothing. It reports whether
+// the popup holds the touch.
+func (p *Page) pickerTouch(action PointerAction, x, y float64) bool {
+	id, c := p.openPicker()
+	if c == nil || c.dt == nil {
+		return false
+	}
+	ps := c.pop
+	switch action {
+	case PointerDown:
+		ps.dragCol, ps.dragMoved = -1, false
+		if _, _, col, ok := p.timeListAt(x, y); ok {
+			ps.dragCol, ps.dragY = col, y
+			return true
+		}
+	case PointerMove:
+		if ps.dragCol < 0 {
+			return false
+		}
+		m := p.popMetricsOf(p.tree.nodes[id].style)
+		// Content follows the finger: dragging up shows later rows.
+		if rows := int((ps.dragY - y) / m.row); rows != 0 {
+			ps.dragY -= float64(rows) * m.row
+			ps.dragMoved = true
+			p.scrollTimeList(id, c, ps.dragCol, rows)
+		}
+		return true
+	case PointerUp:
+		if ps.dragCol < 0 {
+			return false
+		}
+		moved := ps.dragMoved
+		ps.dragCol, ps.dragMoved = -1, false
+		if !moved {
+			// A tap picks the row it went down on.
+			p.pickerPress(x, y)
+		}
+		return true
+	}
+	return false
 }

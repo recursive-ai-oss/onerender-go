@@ -279,6 +279,8 @@ type Page struct {
 	// in the current pass; each settles on a snap position when it ends.
 	snapDue     []NodeID
 	scrollGen   uint64
+	marks       uint64                // calls that began a frame mark: every input and update
+	idle        idleState             // the idle trim's view of the page
 	clickFrom   *ptrEvent             // the pointer click being delivered, for a click a label forwards
 	scrollQueue []NodeID              // scrollers whose offsets changed since the last frame
 	toggleQueue []toggleTask          // popover toggle events waiting for the next frame

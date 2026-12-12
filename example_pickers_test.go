@@ -72,3 +72,40 @@ func ExamplePage_SetFileChooser() {
 	// a.png 12
 	// b.png 30
 }
+
+// A host shows its own option picker for a select: the request lists the
+// options, and the answer commits as the user's choice.
+func ExamplePage_SetSelectPicker() {
+	page, ids := pickerExamplePage(`<body><select id=s><option>Red<option>Green<option>Blue</select></body>`)
+	page.SetSelectPicker(func(req onerender.SelectRequest) ([]int, bool) {
+		fmt.Println(len(req.Options), "options, selected", req.Selected)
+		return []int{2}, true
+	})
+	page.AddEventListener(ids["s"], "change", func(*onerender.Event) { fmt.Println("change") }, onerender.ListenerOptions{})
+	page.Activate(ids["s"])
+	r, _ := page.BoundingClientRect(ids["s"])
+	page.Pointer(onerender.PointerInput{Action: onerender.PointerDown, X: r.X + 5, Y: r.Y + 5})
+	page.Pointer(onerender.PointerInput{Action: onerender.PointerUp, X: r.X + 5, Y: r.Y + 5})
+	st, _ := page.State(ids["s"])
+	fmt.Println("selected", st.SelectedIndex)
+	// Output:
+	// 3 options, selected 0
+	// change
+	// selected 2
+}
+
+// A page that stays unchanged for IdleTrimInterval of host time frees what only
+// quickens its next update; the host can sleep until it is due.
+func ExamplePage_NextIdleTrimTime() {
+	page, _ := pickerExamplePage(`<body><p>Hello</p></body>`)
+	opts := onerender.DefaultInputOptions()
+	opts.IdleTrimInterval = 500
+	page.SetInputOptions(opts)
+	page.Advance(100)
+	fmt.Println(page.NextIdleTrimTime(page.Time()))
+	page.Advance(500)
+	fmt.Println(page.NextIdleTrimTime(page.Time()))
+	// Output:
+	// 600
+	// +Inf
+}

@@ -21,6 +21,14 @@ type File struct {
 	Size int64
 	// LastModified is when it was last changed; the zero time when unknown.
 	LastModified time.Time
+	// RelativePath is what File.webkitRelativePath reports for a file picked
+	// from a folder (a webkitdirectory input): the folder's own name first,
+	// "/" between names, ending in the file name ("photos/2024/a.jpg"). A
+	// submitted form carries it as the file's name. A path that is rooted,
+	// holds a backslash, an empty segment or a "." or ".." segment, or does not
+	// end in Name, is ignored, and the file is kept as an ordinary one. It is
+	// empty for an ordinary pick.
+	RelativePath string
 	// Data is the content, when the host wants the page to keep it for
 	// whoever reads the form. It may be nil.
 	Data []byte
@@ -52,6 +60,28 @@ type FileChooser func(FileRequest) ([]File, error)
 // no way to choose and a click does nothing. A nil chooser removes it.
 func (p *Page) SetFileChooser(fn FileChooser) { p.formsOf().chooser = fn }
 
+// validRelativePath reports whether a folder pick's relative path is one the
+// page accepts for a file named name.
+func validRelativePath(rel, name string) bool {
+	if rel == "" || rel[0] == '/' {
+		return false
+	}
+	last := 0
+	for i := 0; i <= len(rel); i++ {
+		if i < len(rel) && rel[i] == '\\' {
+			return false
+		}
+		if i == len(rel) || rel[i] == '/' {
+			seg := rel[last:i]
+			if seg == "" || seg == "." || seg == ".." {
+				return false
+			}
+			last = i + 1
+		}
+	}
+	return name == "" || rel[len(rel)-len(name):] == name && (len(rel) == len(name) || rel[len(rel)-len(name)-1] == '/')
+}
+
 // Files returns the files a file input holds, in the order they were chosen;
 // nil for an input with none or for any other element. The slice is a copy.
 func (p *Page) Files(id NodeID) []File {
@@ -81,7 +111,7 @@ func sameFiles(a, b []File) bool {
 		return false
 	}
 	for i := range a {
-		if a[i].Name != b[i].Name || a[i].Size != b[i].Size || a[i].Type != b[i].Type || !a[i].LastModified.Equal(b[i].LastModified) {
+		if a[i].Name != b[i].Name || a[i].RelativePath != b[i].RelativePath || a[i].Size != b[i].Size || a[i].Type != b[i].Type || !a[i].LastModified.Equal(b[i].LastModified) {
 			return false
 		}
 	}
@@ -123,10 +153,18 @@ func (p *Page) chooseFiles(id NodeID, c *ctl) {
 }
 
 func (p *Page) chooseFilesFrom(id NodeID, c *ctl, files []File) {
-	if !p.tree.attrBool(id, "multiple") && len(files) > 1 {
+	dir := p.tree.attrBool(id, "webkitdirectory")
+	// A folder pick keeps every file below the folder, with or without
+	// multiple (the host answers with the whole folder).
+	if !dir && !p.tree.attrBool(id, "multiple") && len(files) > 1 {
 		files = files[:1]
 	}
 	files = append([]File(nil), files...)
+	for i := range files {
+		if !validRelativePath(files[i].RelativePath, files[i].Name) {
+			files[i].RelativePath = ""
+		}
+	}
 	same := sameFiles(files, c.files)
 	c.files = files
 	p.fileChanged(id, c)

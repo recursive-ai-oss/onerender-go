@@ -121,6 +121,7 @@ func (p *Page) SetTime(ms float64) {
 	p.imageAdvance()
 	p.dragRepeat()
 	p.advanceFrames(in.now)
+	p.idleTrim()
 }
 
 // Time returns the host time in ms.
@@ -132,6 +133,7 @@ func (p *Page) Time() float64 { return p.in().now }
 // [ChangeNone].
 func (p *Page) Advance(ms float64) Change {
 	m := p.markFrame()
+	p.marks-- // time passing is not a change
 	p.advance(ms)
 	return p.changeSince(m)
 }
@@ -146,6 +148,7 @@ func (p *Page) advance(ms float64) {
 	p.mediaAdvance()
 	p.dragRepeat()
 	p.advanceFrames(p.in().now)
+	p.idleTrim()
 }
 
 // Focused returns the focused element, or NoNode. While focus is inside the

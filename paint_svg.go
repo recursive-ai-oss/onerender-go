@@ -631,12 +631,13 @@ func svgShapePathIn(t *Tree, n NodeID, vw, vh float64) string {
 // it to the element: when it differs from the parent's (inherited
 // properties) or from the initial value (the others).
 var svgInherited = []string{"fill", "fill-opacity", "fill-rule", "stroke", "stroke-width", "stroke-opacity", "stroke-linecap",
-	"stroke-linejoin", "stroke-miterlimit", "stroke-dasharray", "stroke-dashoffset", "clip-rule", "visibility"}
+	"stroke-linejoin", "stroke-miterlimit", "stroke-dasharray", "stroke-dashoffset", "clip-rule", "visibility",
+	"writing-mode", "text-orientation", "direction"}
 
 // svgFontProps are the font properties handed on to the text of an svg.
 var svgFontProps = []string{"font-family", "font-size", "font-weight", "font-style"}
 
-var svgOwn = [][2]string{{"opacity", "1"}, {"mix-blend-mode", "normal"}, {"isolation", "auto"}, {"stop-color", "black"}, {"stop-opacity", "1"}}
+var svgOwn = [][2]string{{"opacity", "1"}, {"mix-blend-mode", "normal"}, {"isolation", "auto"}, {"stop-color", "black"}, {"stop-opacity", "1"}, {"vector-effect", "none"}}
 
 // svgCascade returns the declarations the cascade gave an element inside an
 // inline svg that differ from what it would get without the style sheets.
@@ -722,10 +723,18 @@ func (p *Page) svgCascadeBase(id NodeID) (string, string) {
 		if srcPar != nil && srcPar.Get(name) == v {
 			continue
 		}
-		if par == nil && (v == "black" && name == "fill" || v == "none" && name == "stroke") {
+		if par == nil && (v == "black" && name == "fill" || v == "none" && name == "stroke" ||
+			v == "horizontal-tb" && name == "writing-mode" || v == "mixed" && name == "text-orientation" || v == "ltr" && name == "direction") {
 			continue
 		}
 		add(name, p.svgResolveMath(src, v))
+	}
+	if v := svgLegacyWritingMode(p.tree, id); v != "" {
+		// The style engine drops the SVG 1.1 values (SVG 2 section 11.7.2:
+		// lr, lr-tb, rl, rl-tb, tb and tb-rl are aliases), so the declaration
+		// of the element's own style attribute is handed on for the SVG
+		// renderer to resolve.
+		add("writing-mode", v)
 	}
 	for _, name := range svgFontProps {
 		v := trimSpace(cs.Get(name))
@@ -1253,4 +1262,32 @@ func (p *Page) svgUnitCtx(id NodeID, cs *onehtml.ComputedStyle) *unitCtx {
 		}
 	}
 	return u
+}
+
+// svgLegacyWritingMode returns the alias (horizontal-tb or vertical-rl) of the
+// SVG 1.1 value (lr, lr-tb, rl, rl-tb, tb or tb-rl) the element's style
+// attribute gives writing-mode, or "". The aliases have no effect on bidi
+// (SVG 2 section 11.7.2), so they are resolved here rather than left to the
+// direction. The last
+// declaration wins, as in the cascade.
+func svgLegacyWritingMode(t *Tree, id NodeID) string {
+	style, ok := t.Attr(id, "style")
+	if !ok || !strings.Contains(style, "writing-mode") {
+		return ""
+	}
+	out := ""
+	for _, d := range splitDeclarations(style) {
+		if d.name != "writing-mode" {
+			continue
+		}
+		switch v := asciiLower(trimSpace(d.value)); v {
+		case "lr", "lr-tb", "rl", "rl-tb":
+			out = "horizontal-tb"
+		case "tb", "tb-rl":
+			out = "vertical-rl"
+		default:
+			out = ""
+		}
+	}
+	return out
 }
