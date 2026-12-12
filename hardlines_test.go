@@ -116,7 +116,7 @@ func TestHardLinesEqualGeneralLayout(t *testing.T) {
 		t.Run(fmt.Sprintf("%s/%d", ws, s), func(t *testing.T) {
 			r := rand.New(rand.NewSource(int64(31 + s)))
 			plain := s%3 != 2
-			text := randomPreText(r, 6000, plain)
+			text := randomPreText(r, 9000, plain)
 			src := func(text string) string {
 				return fmt.Sprintf(`<meta charset=utf-8><body style="margin:0;font:16px Liberation Sans"><div id=d style="width:%dpx;white-space:%s;text-align:%s;tab-size:4">%s</div>`, 200+s*37, ws, []string{"left", "center", "right"}[s%3], html.EscapeString(text))
 			}
