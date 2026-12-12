@@ -124,13 +124,45 @@ func (q *painter) paintMarkerShape(f *Fragment, x, y float64) {
 		base := 2 * d
 		hgt := base * 0.8660254
 		cx, cy := r.X+d/2, r.Y+d/2-1
-		if !outside && !vertical {
-			// An inside triangle starts at the edge its box starts at.
-			bw := math.Abs(dir[0])*hgt + math.Abs(dir[1])*base
-			if rtl {
-				cx = q.snap(x+f.W) - bw/2
-			} else {
-				cx = q.snap(x) + bw/2
+		if vertical {
+			// Along a vertical line the triangle starts at the edge its box
+			// starts at: the top, or the bottom when the line runs upward;
+			// an outside one hangs before the item's content edge by the same
+			// reach as in a horizontal line (observed in browsers).
+			ext := math.Abs(dir[1])*hgt + math.Abs(dir[0])*base
+			across := math.Abs(dir[1])*base + math.Abs(dir[0])*hgt
+			centre := x + f.W/2
+			if outside {
+				centre = x - f.X + item.W/2
+			}
+			// The shape sits in a box a base wide across the line; a triangle
+			// that points across the line leans its base on the box edge it
+			// points away from.
+			boxL, boxR := centre-1.05*d, centre+0.95*d
+			switch {
+			case dir[0] < 0:
+				cx = boxR - across/2
+			case dir[0] > 0:
+				cx = boxL + across/2
+			default:
+				cx = (boxL + boxR) / 2
+			}
+			switch {
+			case outside && rtl:
+				cy = q.snap(y+reach-d) + d/2
+			case outside:
+				cy = q.snap(y+f.H-reach) + d/2
+			case rtl:
+				cy = q.snap(y+f.H) - ext/2
+			default:
+				cy = q.snap(y) + ext/2
+			}
+			if !outside && dir[1] != 0 {
+				if rtl {
+					cy -= 0.5
+				} else {
+					cy += 0.5
+				}
 			}
 		}
 		// The base corners lie across the pointing direction, the apex ahead.
