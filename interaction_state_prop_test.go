@@ -81,7 +81,11 @@ func TestInteractionMovesEqualFreshPage(t *testing.T) {
 				hx, hy = float64(r.Intn(60)), float64(r.Intn(rows*30))
 				p.Pointer(PointerInput{Action: PointerMove, X: hx, Y: hy})
 			case 1:
-				focus, fromKey = r.Intn(rows), r.Intn(2) == 0
+				// Focusing the element that already has focus changes nothing, not
+				// even how it got it.
+				if f := r.Intn(rows); f != focus {
+					focus, fromKey = f, r.Intn(2) == 0
+				}
 				p.Focus(byID(t, p, fmt.Sprintf("b%d", focus)), FocusOptions{FromKeyboard: fromKey})
 			case 2:
 				p.Blur()
