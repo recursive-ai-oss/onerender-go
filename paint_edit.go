@@ -587,6 +587,15 @@ func (p *Page) patchEdit(l *DisplayList, opts PaintOptions, mk paintMark) bool {
 			break
 		}
 	}
+	if a < 0 && o.cull && e.atom && !e.shifted && p.farFromViewport(F) {
+		// A paint left the box out: it lies far outside the viewport and
+		// stays there, so the list is what a paint would make.
+		p.captureCtls(l)
+		p.pp.full = false
+		p.pp.cands = p.pp.cands[:0]
+		e.reset()
+		return true
+	}
 	if a < 0 || o.cull && recs[a].parent != -1 {
 		return p.no(4)
 	}
@@ -796,4 +805,17 @@ func inAtom(x, top *Box) bool {
 		}
 	}
 	return false
+}
+
+// farFromViewport reports whether the box of f, with room for its ink, lies
+// beyond what a paint that leaves out distant boxes keeps (see paint_cull.go).
+func (p *Page) farFromViewport(f *Fragment) bool {
+	for g := f.parent; g != nil; g = g.parent {
+		if g.scr != nil && g != p.root || clipsContent(g) && g != p.root {
+			return false
+		}
+	}
+	m := 2 * (math.Max(cullMinMargin, p.opts.Height) + cullMaxReach)
+	top := f.absY - p.scrollY
+	return top > p.opts.Height+m || top+f.H < -m
 }

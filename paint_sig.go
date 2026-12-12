@@ -38,16 +38,10 @@ func (h sigHash) s(v string) sigHash {
 	return h
 }
 
-// controlSig returns the signature of the controls and the interaction state
-// of the page. It is the same for the same state however the controls are
-// ordered in memory.
-func (p *Page) controlSig() uint64 {
-	base, sum := p.controlSigParts()
-	return base ^ sum*0x9e3779b97f4a7c15
-}
-
-// controlSigParts is controlSig in two parts: the interaction state, and the
-// sum of what each control paints from.
+// controlSigParts returns the signature of the controls and the interaction
+// state of the page in two parts: the interaction state, and the sum of what
+// each control paints from. Both are the same for the same state however the
+// controls are ordered in memory.
 func (p *Page) controlSigParts() (base, sum uint64) {
 	h := sigOffset.u(p.spellGen)
 	if l := p.layer; l != nil {

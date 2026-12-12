@@ -51,14 +51,6 @@ func (o *opState) reset() {
 	o.canvas, o.bodyEnd, o.canvasFrom = [2]int32{}, 0, NoNode
 }
 
-// parentIndex returns the index of the innermost open push, or -1.
-func (l *DisplayList) parentIndex() int32 {
-	if t := l.top(); t != nil {
-		return t.idx
-	}
-	return -1
-}
-
 // openChain makes the stack the one in force just inside the push at index
 // parent, derived from the pushes around it. The list's own stack must be
 // empty.
