@@ -265,6 +265,8 @@ type paginator struct {
 	// absOf lists, for each strip, the positioned boxes the pages place
 	// themselves (see paged_abs.go).
 	absOf map[*Fragment]*stripAbs
+	// forcedOf lists the forced breaks between blocks of each strip.
+	forcedOf map[*Fragment][]BreakPoint
 	// pushed are the strip offsets where items of flex lines were pushed to
 	// the next page; each is a forced break of the strip as it now is.
 	pushed []float64
@@ -1032,6 +1034,9 @@ func (pg *paginator) run() {
 		}
 		if !pc.blank {
 			pg.addFixed(sh, pc.strip)
+			if i > 0 && !pages[i-1].blank && pages[i-1].cut.Forced && !pg.mode.Vertical() {
+				pg.underflowToPrevious(pg.doc.Pages[i-1].Content, pages[i-1].pb, pc.strip, pc.cut.Start, sh.Y)
+			}
 		}
 		if pg.mode.Vertical() {
 			sh = pg.physicalPage(sh, pc.pb)
@@ -1463,6 +1468,14 @@ func (pg *paginator) collect(strip *Fragment) *Fragmenter {
 		}
 	}
 	fr := collectBreaks(strip, FragmentPages, pg.p.limits.MaxBoxDepth, pg.nameFn, pg.mode, hoisted)
+	for _, bp := range fr.Points() {
+		if bp.Forced && bp.lb != nil {
+			if pg.forcedOf == nil {
+				pg.forcedOf = map[*Fragment][]BreakPoint{}
+			}
+			pg.forcedOf[strip] = append(pg.forcedOf[strip], bp)
+		}
+	}
 	ext, content := fragmentExtents(strip, pg.p.limits.MaxBoxDepth, hoisted)
 	fr.contentEnd, fr.sliceOverflow = math.Max(content, ext), true
 	fr.collectFloats(strip, pg.p.limits.MaxBoxDepth)

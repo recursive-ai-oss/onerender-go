@@ -5,6 +5,9 @@ All notable changes to this module are documented here. The format follows [Keep
 ## Unreleased
 
 ### Changed
+- Boxes positioned inside a transformed box that the pages cut stand on the page their untransformed position falls on, even when that page holds no piece of the transformed box (a box above its container's first piece shows on the page before it); the transform turns them about the centre of the container's piece on that page, or the top of the page where it has none.
+- A box that a forced page break starts a page with keeps its whole negative top margin (margins after a forced break are not truncated, and the margin above the break no longer collapses into it), and when that lifts all of the box above its page it shows at the end of the page before, as browsers draw it.
+- Where two solid border sides of different opaque colours meet along a diagonal, the pixels it crosses are split between the colours by area with none of the background between them (the corner pixels were up to 64 levels off a browser's; they are within 3).
 - A sticky box keeps its insets from the content edge of its scroll container, inside the container's padding, as browsers do (a header with `top: 0` in a scroller with `padding-top: 7px` sticks 7 px below the padding edge), and keeps sticking through all the container's scrollable overflow after a far scroll. The viewport has no padding and is unchanged.
 - `vector-effect: non-scaling-stroke` set by a style sheet rule on an element of an inline `svg` reaches the SVG renderer (only the attribute did before), so the stroke keeps its width and dashes under a `viewBox` scale or a `preserveAspectRatio` stretch.
 - The disabled timeline track of an `audio` element with no resource is the cool grey a browser blends (192, 194, 195 on the light pill), and its time label lies on a faint white glow.
