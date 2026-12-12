@@ -144,9 +144,19 @@ func TestScrollPatchNoLayout(t *testing.T) {
 		t.Fatal(err)
 	}
 	layouts := p.LayoutCount()
-	p.SetScroll(0, 700)
+	// A scroll inside the margin that far content was left out beyond (a page
+	// of the viewport) is a matrix change.
+	p.SetScroll(0, 250)
 	if p.PatchAnimations(l, nil) {
 		t.Fatal("a plain scroll asked for a paint")
+	}
+	if p.LayoutCount() != layouts {
+		t.Fatal("the scroll laid out")
+	}
+	// Past it the list needs content it left out, so it is painted again.
+	p.SetScroll(0, 700)
+	if !p.PatchAnimations(l, nil) {
+		t.Fatal("a scroll past the margin of the culled content did not ask for a paint")
 	}
 	if p.LayoutCount() != layouts {
 		t.Fatal("the scroll laid out")
