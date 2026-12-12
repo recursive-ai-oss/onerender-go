@@ -151,8 +151,20 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 				// paragraph is not a break (CSS Text 3 section 6.1).
 				break
 			}
-			w[k] -= at.trail
-			trim += at.trail
+			tr := at.trail
+			if at.halfTrail > 0 {
+				// The blank half of a closing mark is dropped only when the
+				// line would not otherwise fit (CSS Text 4 section 8.5: normal).
+				used := 0.0
+				for _, x := range w {
+					used += x
+				}
+				if used <= r-l-indent+1e-6 {
+					tr -= at.halfTrail
+				}
+			}
+			w[k] -= tr
+			trim += tr
 			for o := at.e; o > at.s && pa.ps[o-1] == ' '; o-- {
 				trimSp[k]++
 			}

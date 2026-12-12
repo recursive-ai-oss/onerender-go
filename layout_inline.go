@@ -87,6 +87,7 @@ type atom struct {
 	p           *piece
 	w           float64
 	trail       float64
+	halfTrail   float64 // the part of trail that is a closing mark's blank half, dropped only when the line needs it
 	hang        float64 // preserved spaces that hang at a wrap and do not count toward min-content
 	hangIdeo    bool    // the hanging part is ideographic spaces of a collapsing text
 	hangSp      int     // how many spaces hang
@@ -2055,7 +2056,7 @@ func (c *layoutCtx) splitAtom(pa *para, k, off int) {
 	left.spaces, left.nbsp, right.spaces, right.nbsp = 0, 0, 0, 0
 	c.trailInfo(pa, it, &left)
 	c.trailInfo(pa, it, &right)
-	left.trail = 0
+	left.trail, left.halfTrail = 0, 0
 	pa.atoms = append(pa.atoms, atom{})
 	copy(pa.atoms[k+2:], pa.atoms[k+1:])
 	pa.atoms[k] = left

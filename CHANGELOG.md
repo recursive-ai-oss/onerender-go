@@ -5,6 +5,9 @@ All notable changes to this module are documented here. The format follows [Keep
 ## Unreleased
 
 ### Changed
+- Margins and padding enter layout as multiples of 1/64 px, cut toward zero, as browsers lay them out (`margin: .67em` of 28px is 18.75px, not 18.76px), so heights that add them agree with browsers to the unit.
+- A closing fullwidth mark that ends a line keeps its full width unless the line would not otherwise fit, as `text-spacing-trim: normal` asks (CSS Text 4 section 8.5); a line broken early by a line-start prohibition used to lose half the mark's width.
+- A private-use character that no listed family covers draws the face's missing-glyph shape (CSS Fonts 4 section 5.3).
 - A row of a long list keeps about 40% fewer bytes: fragments, boxes and styled nodes hold the fields few of them use (first-line and line-clamp state, ruby and table extents, slicing marks, grid and table caches, replaced-size variants, generated-content links) in a separate part made on first use (a 1,000-row list went from 25.3 KB to 15.5 KB per row, 5,000 rows from 23.2 KB to 14.3 KB).
 - A filter of another SVG document (`filter: url(file.svg#id)`) measures its user space from the element's border box corner, so `filterUnits` and `primitiveUnits` of `userSpaceOnUse` land on the element, and a document that holds only filters needs no size of its own. Its blur matches `blur()` of the same deviation.
 - An SVG filter on an inline box that wraps over several lines refers to the box that holds all the lines, so the filter region is no longer cut to the height of one line (a blurred wrapped `span` kept 10% of one line's height).

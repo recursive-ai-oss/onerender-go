@@ -446,7 +446,7 @@ func resolveEdges(st *Style, cbW float64) edgeSet {
 		if l.Kind == LengthAuto {
 			return 0, true
 		}
-		return l.Resolve(cbW), false
+		return layoutUnitTrunc(l.Resolve(cbW)), false
 	}
 	e.mt, e.mtAuto = m(st.Margin[EdgeTop])
 	e.mr, e.mrAuto = m(st.Margin[EdgeRight])
@@ -457,7 +457,7 @@ func resolveEdges(st *Style, cbW float64) edgeSet {
 		if v < 0 {
 			return 0
 		}
-		return v
+		return layoutUnitFloor(v)
 	}
 	e.pt, e.pr, e.pb, e.pl = pad(st.Padding[EdgeTop]), pad(st.Padding[EdgeRight]), pad(st.Padding[EdgeBottom]), pad(st.Padding[EdgeLeft])
 	e.bt, e.br, e.bb, e.bl = borderUsed(st, EdgeTop), borderUsed(st, EdgeRight), borderUsed(st, EdgeBottom), borderUsed(st, EdgeLeft)
@@ -926,7 +926,16 @@ func layoutUnitFloor(v float64) float64 {
 	if v <= 0 {
 		return v
 	}
-	return math.Floor(v*64) / 64
+	return math.Floor(v*64+1e-6) / 64
+}
+
+// layoutUnitTrunc cuts a length to 1/64 px toward zero, as converting a
+// float to a layout unit does (observed in browsers: 0.67em of 28px is
+// 18.75px, not 18.76px).
+func layoutUnitTrunc(v float64) float64 {
+	// The allowance keeps products such as 0.29*100 that land a hair below a
+	// whole number of 64ths in float arithmetic on that number.
+	return math.Trunc(v*64+math.Copysign(1e-6, v)) / 64
 }
 
 // resolveCalcSizeWidth lays out the width of a box whose width is a
