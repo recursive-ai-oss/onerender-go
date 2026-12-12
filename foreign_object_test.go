@@ -55,3 +55,10 @@ func TestForeignObjectFilterRegionInUserSpace(t *testing.T) {
 		t.Fatal("no filter pushed")
 	}
 }
+
+// An svg inserted into a foreignObject's HTML, with foreignObject elements of
+// its own, lays out as a fresh page does (the replaced svg box must not build
+// its elements as flow content).
+func TestForeignObjectNestedSVGInsertedIncrementally(t *testing.T) {
+	runIncremental(t, 6142, 1, true, incMode{foreign: true, extra: incAbsolute})
+}

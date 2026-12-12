@@ -558,6 +558,14 @@ func isBlankText(s string) bool {
 // inline boxes; section 9.2.1.1 also splits inline boxes around blocks).
 func (p *Page) buildChildren(a *Box) {
 	t := p.tree
+	if a.Kind == BoxReplaced && a.Node != NoNode && t.nodes[a.Node].tag == "svg" && a.Style != nil && a.Style.Display != DisplayNone {
+		// An inline svg is one replaced box: its elements make no boxes of
+		// their own (only its foreignObject elements do, hung on it), and a
+		// build of them as flow content would take over the boxes of those.
+		a.Children, a.built = nil, true
+		p.setSvgForeign(a)
+		return
+	}
 	if p.rebuildTextBoxes(a) {
 		return
 	}
