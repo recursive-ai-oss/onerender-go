@@ -258,11 +258,11 @@ func (l *DisplayList) DrawGlyphRun(id ItemID, s GlyphRunSpec) error {
 	l.gx = slices.Grow(l.gx, n)[:int(first)+n]
 	l.gy = slices.Grow(l.gy, n)[:int(first)+n]
 	l.clusters = slices.Grow(l.clusters, n)[:int(first)+n]
+	// The origin is folded in last, so a run that only moves is hashed again
+	// without reading its glyphs (see translateRecord).
 	h := newHasher(ItemGlyphRun)
 	h.u64(FaceKey(s.Face))
 	h.f(s.Size)
-	h.f(s.Origin[0])
-	h.f(s.Origin[1])
 	h.col(s.Color)
 	h.f(s.Blur)
 	if s.SynthBold {
@@ -292,29 +292,45 @@ func (l *DisplayList) DrawGlyphRun(id ItemID, s GlyphRunSpec) error {
 		h.u64(math.Float64bits(x+0) ^ bits.RotateLeft64(math.Float64bits(y+0), 29))
 	}
 	l.textUnits += len(s.Text)
-	l.runs = append(l.runs, RunData{Face: s.Face, FaceIndex: fi, Size: s.Size, Origin: s.Origin, Color: s.Color, Text: s.Text, RTL: s.RTL, Blur: s.Blur, SynthBold: s.SynthBold, SynthSlant: s.SynthSlant, Shadow: s.Shadow, first: first, n: int32(n)})
+	pre := uint64(h)
+	h.f(s.Origin[0])
+	h.f(s.Origin[1])
+	fixed := s.Bounds.W > 0 && s.Bounds.H > 0
+	l.runs = append(l.runs, RunData{Face: s.Face, FaceIndex: fi, Size: s.Size, Origin: s.Origin, Color: s.Color, Text: s.Text, RTL: s.RTL, Blur: s.Blur, SynthBold: s.SynthBold, SynthSlant: s.SynthSlant, Shadow: s.Shadow, first: first, n: int32(n), pre: pre, fixed: fixed})
 	local := s.Bounds
-	if !(local.W > 0 && local.H > 0) && n > 0 {
+	if !fixed && n > 0 {
 		x0, x1 := math.Inf(1), math.Inf(-1)
 		for _, x := range s.X {
 			x0, x1 = math.Min(x0, x), math.Max(x1, x)
 		}
-		g := s.Size / 4
-		local = Rect{s.Origin[0] + x0 - g, s.Origin[1] - s.Size, x1 - x0 + s.Size + 2*g, 1.5 * s.Size}
+		local = glyphRunBounds(s.Size, s.Origin, x0, x1)
 	}
-	if s.SynthBold || s.SynthSlant != 0 {
+	local = l.glyphRunInk(local, s.Size, s.SynthBold, s.SynthSlant, s.Blur)
+	return l.leaf(Item{Kind: ItemGlyphRun, ID: id, Rect: local, aux: int32(len(l.runs) - 1)}, local, uint64(h))
+}
+
+// glyphRunBounds is the area a run of the size from origin may touch, from the
+// least and greatest pen offsets of its glyphs.
+func glyphRunBounds(size float64, origin [2]float64, x0, x1 float64) Rect {
+	g := size / 4
+	return Rect{origin[0] + x0 - g, origin[1] - size, x1 - x0 + size + 2*g, 1.5 * size}
+}
+
+// glyphRunInk widens bounds for synthesis and blur.
+func (l *DisplayList) glyphRunInk(local Rect, size float64, bold bool, slant, blur float64) Rect {
+	if bold || slant != 0 {
 		// Synthesis leans the ink by up to a slant of the size and fattens it.
-		g := s.Size/12 + math.Abs(s.SynthSlant)*s.Size
-		local = Rect{local.X - g, local.Y - s.Size/12, local.W + 2*g, local.H + s.Size/6}
+		g := size/12 + math.Abs(slant)*size
+		local = Rect{local.X - g, local.Y - size/12, local.W + 2*g, local.H + size/6}
 	}
-	if s.Blur > 0 {
-		g := 1.5 * s.Blur
+	if blur > 0 {
+		g := 1.5 * blur
 		local = Rect{local.X - g, local.Y - g, local.W + 2*g, local.H + 2*g}
 		if l.minor < 1 {
 			l.minor = 1
 		}
 	}
-	return l.leaf(Item{Kind: ItemGlyphRun, ID: id, Rect: local, aux: int32(len(l.runs) - 1)}, local, uint64(h))
+	return local
 }
 
 func (l *DisplayList) filterCheck(ops []FilterOp) error {
