@@ -96,6 +96,13 @@ func newAnimEngine(p *Page) *animEngine {
 	return e
 }
 
+// idle reports whether the engine holds nothing that moves with the clock: no
+// element has an animation or transition, and no scroll or view timeline
+// waits. A page whose engine is idle paints as one without an engine.
+func (e *animEngine) idle() bool {
+	return e == nil || len(e.list) == 0 && e.holds == 0 && !e.tlAny && e.busy == 0 && len(e.events) == 0
+}
+
 func (p *Page) animEng() *animEngine {
 	if p.anim == nil {
 		p.anim = newAnimEngine(p)

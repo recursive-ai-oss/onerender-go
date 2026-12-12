@@ -1248,6 +1248,9 @@ func (c *layoutCtx) layoutInline(b *Box, in inlineIn) inlineOut {
 		// Past a line-clamp container's clamp point nothing is laid out.
 		return inlineOut{}
 	}
+	if out, ok := c.layoutHardLines(b, in); ok {
+		return out
+	}
 	// The pieces of the paragraph live until its lines are made.
 	defer c.p.fpool.releasePieces(c.p.fpool.markPieces())
 	pa := c.buildPara(b, in, false)
