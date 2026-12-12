@@ -404,11 +404,11 @@ type caretPos struct {
 // textFrags returns the text fragments of the control's drawn text, in
 // order, with their viewport positions.
 func (p *Page) textFrags(c *ctl) []fragRect {
-	if c.kidText == NoNode || int(c.kidText) >= len(p.fragIndex()) {
+	if c.kidText == NoNode {
 		return nil
 	}
 	var out []fragRect
-	for _, fr := range p.fragIndex()[c.kidText] {
+	for _, fr := range p.fragsOf(c.kidText) {
 		if fr.text {
 			s := fr
 			sh := p.shifted(fr)
@@ -486,10 +486,10 @@ func (p *Page) caretAt(id NodeID, c *ctl, off int) caretPos {
 // reports false when the text is short or the caret is not inside the
 // fragments it looked at, and caretAt then goes through them all.
 func (p *Page) caretAtNear(c *ctl, off int) (caretPos, bool) {
-	if c.kidText == NoNode || int(c.kidText) >= len(p.fragIndex()) {
+	if c.kidText == NoNode {
 		return caretPos{}, false
 	}
-	raw := p.fragIndex()[c.kidText]
+	raw := p.fragsOf(c.kidText)
 	if len(raw) < 32 {
 		return caretPos{}, false
 	}

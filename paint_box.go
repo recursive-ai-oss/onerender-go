@@ -1589,13 +1589,12 @@ func (q *painter) applyBlockStrip(g *boxGeom, f *Fragment, st *Style) {
 	if f.Kind != FragBox || f.Node == NoNode || f.cd().ghost || f.cd().capT != 0 || f.cd().capB != 0 || f.Box.cd().collapsedTable {
 		return
 	}
-	idx := q.p.fragIndex()
-	if int(f.Node) >= len(idx) {
-		return
+	if !f.Continued && !f.Resumed {
+		return // a box in one piece has no strip to cut
 	}
 	off, total, n, found := 0.0, 0.0, 0, false
 	var first, last *Fragment
-	for _, fr := range idx[f.Node] {
+	for _, fr := range q.p.fragsOwn(f.Node) {
 		if fr.text || fr.f.Kind != FragBox || fr.f.cd().ghost || fr.f.Box != f.Box {
 			continue
 		}
@@ -1665,12 +1664,11 @@ func (q *painter) applyStrip(g *boxGeom, f *Fragment, st *Style) {
 	if f.Kind != FragInline || f.Node == NoNode || st.BoxDecorationClone || st.WritingMode.Vertical() || st.Direction == DirectionRTL || f.edgeOwn&edgeOwnSet != 0 {
 		return
 	}
-	idx := q.p.fragIndex()
-	if int(f.Node) >= len(idx) {
-		return
+	if !f.Continued && !f.Resumed {
+		return // a box in one piece has no strip to cut
 	}
 	off, total, n, found := 0.0, 0.0, 0, false
-	for _, fr := range idx[f.Node] {
+	for _, fr := range q.p.fragsOwn(f.Node) {
 		if fr.text || fr.f.Kind != FragInline {
 			continue
 		}
