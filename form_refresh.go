@@ -74,46 +74,97 @@ func inheritedStyle(parent *Style) *Style {
 // sizes controls bring to layout. It runs before boxes are made.
 func (p *Page) refreshControls() {
 	t := p.tree
-	fs := p.formsOf()
 	for i := 1; i < len(t.nodes); i++ {
-		n := &t.nodes[i]
-		id := NodeID(i)
-		if n.kind != NodeElement || n.removed || n.synth || (id != t.root && n.parent == NoNode) {
-			continue
-		}
-		if n.tag == "video" || n.tag == "audio" {
-			p.mediaSee(id)
-		}
-		typ := ""
-		if n.tag == "input" {
-			typ = inputType(t, id)
-		}
-		k := controlKind(n.tag, typ, t, id)
-		c := fs.ctls[id]
-		if k == ckNone {
-			if c != nil {
-				p.dropSynth(id, c)
-				delete(fs.ctls, id)
-			}
-			continue
-		}
-		if c != nil && (c.kind != k || c.typ != typ) {
-			p.dropSynth(id, c)
-			c = nil
-			// A control that changed what it is makes another kind of box.
-			t.markDirty(id)
-			if p.rootBox != nil && len(p.boxOf) > int(id) {
-				p.rebuildOwner(id)
-			}
-		}
-		if c == nil {
-			c = &ctl{kind: k, typ: typ, selIndex: -1}
-			fs.ctls[id] = c
-			p.initControl(id, c)
-		}
-		p.refreshControl(id, c)
+		p.refreshControlNode(NodeID(i))
 	}
 	p.refreshMedia()
+}
+
+// refreshControlsCurrent makes sure the controls are in line with the styled
+// tree before an input step reads them, as refreshControls does, but looks at
+// the restyled elements alone when nothing else changed since the controls
+// and generated content were last brought up to date.
+func (p *Page) refreshControlsCurrent() {
+	t := p.tree
+	if p.laidOut && p.paged == nil && !t.touchedAll && t.shapeGen == p.lastShape && p.refreshControlsAmong(t.touched) {
+		return
+	}
+	p.refreshControls()
+}
+
+// refreshControlsAmong does what refreshControls does for the controls an
+// edit of the given elements can reach: each element's own control and the
+// controls around it, whose content and parts are made from what is inside
+// them. It reports false, having done nothing, for an element that other
+// controls read from afar (an option, a datalist, a label), and the caller
+// refreshes every control then.
+func (p *Page) refreshControlsAmong(ids []NodeID) bool {
+	t := p.tree
+	fs := p.formsOf()
+	for _, id := range ids {
+		if !t.valid(id) {
+			continue
+		}
+		switch t.nodes[id].tag {
+		case "option", "optgroup", "datalist", "label", "legend", "output", "form", "fieldset":
+			return false
+		}
+	}
+	for _, id := range ids {
+		if !t.valid(id) {
+			continue
+		}
+		p.refreshControlNode(id)
+		for a, k := t.nodes[id].parent, 0; a != NoNode && k < t.lim.MaxTreeDepth; a, k = t.nodes[a].parent, k+1 {
+			if fs.ctls[a] != nil {
+				p.refreshControlNode(a)
+			}
+		}
+	}
+	p.refreshMedia()
+	return true
+}
+
+// refreshControlNode classifies one element and keeps the synthetic content
+// of its control.
+func (p *Page) refreshControlNode(id NodeID) {
+	t := p.tree
+	fs := p.formsOf()
+	n := &t.nodes[id]
+	if n.kind != NodeElement || n.removed || n.synth || (id != t.root && n.parent == NoNode) {
+		return
+	}
+	if n.tag == "video" || n.tag == "audio" {
+		p.mediaSee(id)
+	}
+	typ := ""
+	if n.tag == "input" {
+		typ = inputType(t, id)
+	}
+	k := controlKind(n.tag, typ, t, id)
+	c := fs.ctls[id]
+	if k == ckNone {
+		if c != nil {
+			p.dropSynth(id, c)
+			delete(fs.ctls, id)
+		}
+		return
+	}
+	if c != nil && (c.kind != k || c.typ != typ) {
+		p.dropSynth(id, c)
+		c = nil
+		// A control that changed what it is makes another kind of box.
+		t.markDirty(id)
+		if p.rootBox != nil && len(p.boxOf) > int(id) {
+			p.rebuildOwner(id)
+		}
+	}
+	if c == nil {
+		c = &ctl{kind: k, typ: typ, selIndex: -1}
+		fs.ctls[id] = c
+		p.initControl(id, c)
+	}
+	p.refreshControl(id, c)
 }
 
 // dropSynth removes the page-made children of a control.

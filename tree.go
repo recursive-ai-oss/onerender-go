@@ -75,7 +75,17 @@ type Tree struct {
 	gen   uint64
 	// textGen counts the marks that only changed a text node's text.
 	textGen uint64
-	dirty   bool
+	// shapeGen counts the marks that can change what controls and generated
+	// content are made of: every mark except a style change that only moves
+	// colours, outlines, borders or opacity (see genStyleSame). touched lists
+	// the elements whose style changed since the page last took the list, and
+	// touchedAll says the list overflowed. quiet is set while such a style
+	// change marks the tree.
+	shapeGen   uint64
+	touched    []NodeID
+	touchedAll bool
+	quiet      bool
+	dirty      bool
 
 	// lim holds the tree limits; note records a cut in the owning page's
 	// diagnostics. live and textBytes are what the limits count.
@@ -365,11 +375,37 @@ func (t *Tree) SetStyle(id NodeID, st *Style) {
 	if !t.valid(id) || t.nodes[id].kind != NodeElement || st == nil {
 		return
 	}
-	if old := t.nodes[id].style; old == st || (old != nil && styleEqual(old, st)) {
+	old := t.nodes[id].style
+	if old == st || (old != nil && styleEqual(old, st)) {
 		return
 	}
 	t.nodes[id].style = st
+	if len(t.touched) < maxTouched {
+		t.touched = append(t.touched, id)
+	} else {
+		t.touchedAll = true
+	}
+	t.quiet = old != nil && genStyleSame(old, st)
 	t.mark(id, dirtyStyle)
+	t.quiet = false
+}
+
+// maxTouched bounds the list of restyled elements a page keeps between two
+// layouts; past it the page looks at every control and generated box again.
+const maxTouched = 256
+
+// genStyleSame reports whether b differs from a only in properties that
+// neither form controls nor generated content read: the background colour,
+// the outline, the opacity and the borders (CSS Lists 3 and CSS Content 3
+// take counters, markers and pseudo-element content from the display,
+// counter, quote, content, list and font properties and the text colour).
+func genStyleSame(a, b *Style) bool {
+	x := *a
+	x.BackgroundColor = b.BackgroundColor
+	x.Paint.Outline = b.Paint.Outline
+	x.Opacity = b.Opacity
+	x.BorderWidth, x.BorderStyle, x.BorderColor = b.BorderWidth, b.BorderStyle, b.BorderColor
+	return eqStyle(&x, b)
 }
 
 // SetText replaces a text node's data.
@@ -499,6 +535,9 @@ func (t *Tree) markDirty(id NodeID) { t.mark(id, 0) }
 func (t *Tree) mark(id NodeID, bits uint8) {
 	t.dirty = true
 	t.gen++
+	if !t.quiet {
+		t.shapeGen++
+	}
 	if bits == dirtyText {
 		t.textGen++
 	}

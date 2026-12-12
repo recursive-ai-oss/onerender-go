@@ -70,6 +70,7 @@ func (p *Page) loadDocument(doc *onehtml.Document, opts ...onehtml.StyleOption) 
 	}
 	oldForms, oldDOM, oldDoc := p.forms, p.nodeDOM, p.doc
 	p.tree = newTree(p.limits, p.note)
+	p.lastShape = ^uint64(0)
 	p.scrollGroups = nil
 	// The tree holds about a node per DOM node; making room once avoids
 	// copying the arrays while they double.
@@ -160,6 +161,8 @@ func (p *Page) SetViewport(w, h float64) {
 		return
 	}
 	p.opts.Width, p.opts.Height = w, h
+	// What controls and generated content read from the options changed with them.
+	p.tree.shapeGen++
 	defer p.evalWatches()
 	if p.styles != nil && p.doc != nil {
 		if p.vpDep {

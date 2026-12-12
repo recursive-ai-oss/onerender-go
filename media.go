@@ -166,6 +166,8 @@ func (p *Page) SetMedia(m MediaFeatures) {
 func (p *Page) mediaChanged() {
 	m := p.opts.mediaOf()
 	p.classes = nil // shared styles embed the old scheme
+	// What controls and generated content read from the options changed with them.
+	p.tree.shapeGen++
 	p.opts.DarkScheme, p.opts.ReducedMotion = m.DarkScheme, m.ReducedMotion
 	if p.doc != nil && p.styles != nil {
 		p.applyViewport()
