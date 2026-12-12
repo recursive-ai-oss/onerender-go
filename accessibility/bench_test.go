@@ -104,7 +104,8 @@ func benchEdit(b *testing.B, text, patched bool) {
 	}
 	i := 0
 	b.ReportAllocs()
-	for b.Loop() {
+	b.ResetTimer()
+	for range b.N {
 		b.StopTimer()
 		i++
 		var edit onehtml.Edit
