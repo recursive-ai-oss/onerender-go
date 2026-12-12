@@ -119,7 +119,9 @@ func (p *Page) visitedNodes() []onehtml.Node {
 		return v.nodes
 	}
 	v.doc, v.nodeG = p.doc, v.gen
-	v.nodes = v.nodes[:0]
+	// A new slice: the style context handed out earlier holds the old one, and the
+	// cascade compares the two to see what changed.
+	v.nodes = nil
 	v.inside = nil
 	if p.doc == nil || len(v.urls) == 0 {
 		return v.nodes
