@@ -668,7 +668,7 @@ type FocusOptions struct {
 // controls, and on others only after a key press.
 func (p *Page) Focus(id NodeID, opt FocusOptions) bool {
 	defer p.spellSync()
-	p.refreshControls()
+	p.refreshControlsCurrent()
 	if p.tree.valid(id) && isFrameTag(p.tree.nodes[id].tag) && p.hasFrameDoc(id) && !p.Focusable(id) {
 		// Focusing a frame element focuses its document.
 		if child := p.FrameDocument(id); child != nil {
