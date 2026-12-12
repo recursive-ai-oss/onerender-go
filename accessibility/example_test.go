@@ -77,3 +77,41 @@ func ExampleFromLayout() {
 	}
 	// Output: p {0 0 90 20} rgb(255, 204, 0)
 }
+
+// An Updater keeps the accessibility tree between edits: after the host
+// edits the page, the tree is patched and the changes come back as records.
+func ExampleUpdater() {
+	doc, _ := onehtml.ParseBytes([]byte(`<div id=log role=log><p id=m>one</p></div>`))
+	fonts := &onerender.Fonts{}
+	_, _ = fonts.AddPackage(defaultfonts.Package())
+	page := onerender.NewPage(onerender.Options{Width: 300, Height: 100, Fonts: fonts})
+	_ = page.LoadDocument(doc)
+
+	u := accessibility.NewUpdater(accessibility.Options{})
+	if _, err := u.Facts(page); err != nil {
+		panic(err)
+	}
+
+	var target onehtml.Node
+	for n := range page.Document().Root().Descendants() {
+		if v, _ := n.Get("id"); v == "m" {
+			target = n
+		}
+	}
+	edited, cs, err := page.Document().Apply(onehtml.SetAttribute(target, "aria-label", "first"))
+	if err != nil {
+		panic(err)
+	}
+	if _, err := page.Update(edited, cs); err != nil {
+		panic(err)
+	}
+	facts, changes, err := u.Update(page, cs)
+	if err != nil {
+		panic(err)
+	}
+	fmt.Println("nodes:", len(facts.Nodes), "patched:", u.Tree().UpdateInfo().Incremental)
+	fmt.Println("nodes whose facts changed:", len(changes.Changed))
+	// Output:
+	// nodes: 6 patched: true
+	// nodes whose facts changed: 1
+}

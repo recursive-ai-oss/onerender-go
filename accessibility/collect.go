@@ -2,6 +2,7 @@ package accessibility
 
 import (
 	"fmt"
+	onehtmla11y "recursiveai.org/go/onehtml/accessibility"
 
 	"recursiveai.org/go/onerender"
 )
@@ -14,6 +15,9 @@ type builder struct {
 	nodes []Node
 	// index maps a styled node to its index in nodes plus one.
 	index []int32
+	// ax is the accessibility tree of the page's document when the caller
+	// keeps one; the live region facts build their own when it is nil.
+	ax *onehtmla11y.AXTree
 }
 
 // collect walks the styled tree in document order with an explicit stack, so

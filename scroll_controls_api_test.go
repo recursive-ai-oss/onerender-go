@@ -38,32 +38,32 @@ func TestScrollControlsListAndPerform(t *testing.T) {
 	p := newTestPage(t, scrollControlsDoc, 400, 300)
 	s := byID(t, p, "s")
 	cs := p.ScrollControls(s)
-	if got, want := describeControls(cs), "button:Up:disabled button:Down navigation: link:m:current link:m link:m link:m link:m"; got != want {
+	if got, want := describeControls(cs), "tablist: tab:m:current tab:m tab:m tab:m tab:m button:Up:disabled button:Down"; got != want {
 		t.Fatalf("controls\n got %s\nwant %s", got, want)
 	}
-	if cs[0].Bounds.W == 0 || cs[2].Bounds.H == 0 {
-		t.Errorf("no bounds: %+v", cs[:3])
+	if cs[6].Bounds.W == 0 || cs[1].Bounds.H == 0 {
+		t.Errorf("no bounds: %+v", cs)
 	}
-	if p.PerformScrollControl(cs[0].Node) {
+	if p.PerformScrollControl(cs[6].Node) {
 		t.Error("a disabled button was pressed")
 	}
-	if !p.PerformScrollControl(cs[1].Node) {
+	if !p.PerformScrollControl(cs[7].Node) {
 		t.Fatal("the enabled button was not pressed")
 	}
 	if _, y := p.ScrollOffset(s); y != 87 {
 		t.Fatalf("scrollTop %v, want 87", y)
 	}
 	cs = p.ScrollControls(s)
-	if got, want := describeControls(cs), "button:Up button:Down navigation: link:m link:m:current link:m link:m link:m"; got != want {
+	if got, want := describeControls(cs), "tablist: tab:m tab:m:current tab:m tab:m tab:m button:Up button:Down"; got != want {
 		t.Fatalf("after a page down\n got %s\nwant %s", got, want)
 	}
-	if !p.PerformScrollControl(cs[7].Node) {
+	if !p.PerformScrollControl(cs[5].Node) {
 		t.Fatal("marker not pressed")
 	}
 	if _, y := p.ScrollOffset(s); y != 300 { // clamped: 5*80 - 100
 		t.Fatalf("scrollTop %v after the last marker", y)
 	}
-	p.Focus(p.ScrollControls(s)[0].Node, FocusOptions{})
+	p.Focus(p.ScrollControls(s)[6].Node, FocusOptions{})
 	if !strings.Contains(describeControls(p.ScrollControls(s)), "button:Up:focused") {
 		t.Errorf("focus not reported: %s", describeControls(p.ScrollControls(s)))
 	}
@@ -125,21 +125,21 @@ func TestScrollButtonFocusRing(t *testing.T) {
 		st := p.Tree().Style(id)
 		return st.Paint.Outline.Auto && st.Paint.Outline.Width == 1 && st.Paint.Outline.Color == rgb8(16, 16, 16)
 	}
-	p.Focus(cs[1].Node, FocusOptions{FromKeyboard: true})
-	if !ringed(cs[1].Node) || dumpList(p) == plain {
+	p.Focus(cs[7].Node, FocusOptions{FromKeyboard: true})
+	if !ringed(cs[7].Node) || dumpList(p) == plain {
 		t.Fatal("the focused button has no ring")
 	}
-	p.Focus(cs[3].Node, FocusOptions{FromKeyboard: true})
-	if ringed(cs[1].Node) || ringed(cs[3].Node) || dumpList(p) != plain {
+	p.Focus(cs[2].Node, FocusOptions{FromKeyboard: true})
+	if ringed(cs[7].Node) || ringed(cs[2].Node) || dumpList(p) != plain {
 		t.Fatal("the ring stayed behind or a marker got one")
 	}
-	p.Focus(cs[1].Node, FocusOptions{FromPointer: true})
-	if ringed(cs[1].Node) {
+	p.Focus(cs[7].Node, FocusOptions{FromPointer: true})
+	if ringed(cs[7].Node) {
 		t.Fatal("a button focused by a press draws a ring")
 	}
-	p.Focus(cs[1].Node, FocusOptions{FromKeyboard: true})
+	p.Focus(cs[7].Node, FocusOptions{FromKeyboard: true})
 	p.Blur()
-	if ringed(cs[1].Node) {
+	if ringed(cs[7].Node) {
 		t.Fatal("the ring stayed after blur")
 	}
 }
@@ -175,5 +175,16 @@ func TestScrollTargetGroupLinks(t *testing.T) {
 		if got := red(); got != c.want {
 			t.Errorf("scrollTop %v: current link %q, want %q", c.y, got, c.want)
 		}
+	}
+}
+
+// With scroll-marker-group: after the group and its markers come after the
+// buttons, the order of the boxes; the roles are those of a tab list.
+func TestScrollControlsOrderAfter(t *testing.T) {
+	doc := strings.Replace(scrollControlsDoc, "scroll-marker-group:before", "scroll-marker-group:after", 1)
+	p := newTestPage(t, doc, 400, 300)
+	cs := p.ScrollControls(byID(t, p, "s"))
+	if got, want := describeControls(cs), "button:Up:disabled button:Down tablist: tab:m:current tab:m tab:m tab:m tab:m"; got != want {
+		t.Fatalf("controls\n got %s\nwant %s", got, want)
 	}
 }

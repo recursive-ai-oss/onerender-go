@@ -14,9 +14,13 @@ func (b *builder) liveFacts() {
 	if doc == nil || !mayHaveLive(doc) {
 		return
 	}
-	tree, err := onehtmla11y.Tree(doc)
-	if err != nil || tree == nil {
-		return
+	tree := b.ax
+	if tree == nil {
+		var err error
+		tree, err = onehtmla11y.Tree(doc)
+		if err != nil || tree == nil {
+			return
+		}
 	}
 	for i := range b.nodes {
 		n := &b.nodes[i]
