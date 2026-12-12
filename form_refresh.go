@@ -402,8 +402,13 @@ func (p *Page) refreshControl(id NodeID, c *ctl) {
 	if st == nil {
 		return
 	}
-	line, m, ff := p.lineBox(st)
-	_ = m
+	// Only the kinds that size themselves from text need the font's metrics.
+	var line float64
+	var ff *FontFace
+	switch c.kind {
+	case ckText, ckTextarea, ckSelectList:
+		line, _, ff = p.lineBox(st)
+	}
 	zm := st.effZoom() // the built-in sizes below are as for zoom 1
 	c.autoW, c.autoH, c.w, c.h, c.center, c.innerPad = 0, 0, 0, 0, false, 0
 	switch c.kind {

@@ -93,6 +93,12 @@ func (ix *hitIndex) build(p *Page, key hitKey, keep bool) {
 	w := ix.w
 	w.p, w.depth, w.order, w.rank = p, 0, 0, nil
 	w.list.items, w.list.clips = w.list.items[:0], w.list.clips[:0]
+	w.view = nil
+	if p.paged == nil {
+		// Queries lie in the viewport; a point within a pixel of its edge still
+		// rounds into it.
+		w.view = &Rect{-2, -2, math.Max(p.opts.Width, 1) + 4, math.Max(p.opts.Height, 1) + 4}
+	}
 	w.buildContext(p.root, 0, 0, identityAffine, nil, &w.list.items, nil)
 	ix.key, ix.valid, ix.gx, ix.gy = key, keep, 0, 0
 	if !keep {
