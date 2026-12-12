@@ -19,10 +19,10 @@ func hitID(t *testing.T, p *Page, x, y float64) NodeID {
 	return r.Element
 }
 
-// A popover shown inside a modal dialog, or shown after it, lies above the
-// dialog in the top layer: it is not blocked by the dialog, takes hits and
-// focus, while the page below stays inert (HTML Standard sections 6.6.1 and
-// 6.12.3; observed in browsers).
+// A popover shown inside a modal dialog lies above the dialog in the top
+// layer and takes hits and focus; one shown after the dialog from outside it
+// is blocked like the page, and the dialog's backdrop takes its hits (HTML
+// Standard sections 6.6.1 and 6.12.3; observed in browsers).
 func TestPopoverAboveModalDialogTakesInput(t *testing.T) {
 	p := newTestPage(t, modalPopoverPage, 400, 300)
 	d, in, out := byID(t, p, "d"), byID(t, p, "in"), byID(t, p, "out")
@@ -36,14 +36,14 @@ func TestPopoverAboveModalDialogTakesInput(t *testing.T) {
 	if err := p.ShowPopover(in); err != nil {
 		t.Fatal(err)
 	}
-	if !p.Inert(page) || p.Inert(pb) || p.Inert(ob) {
+	if !p.Inert(page) || p.Inert(pb) || !p.Inert(ob) {
 		t.Fatalf("inert: page %v popover-in-dialog %v popover-after %v", p.Inert(page), p.Inert(pb), p.Inert(ob))
 	}
 	if got := hitID(t, p, 230, 15); got != pb {
 		t.Errorf("hit in the popover inside the dialog = %v %s, want %v", got, p.tree.Tag(got), pb)
 	}
-	if got := hitID(t, p, 230, 75); got != ob {
-		t.Errorf("hit in the popover shown after the dialog = %v, want %v", got, ob)
+	if got := p.ElementFromPoint(230, 75); got != d {
+		t.Errorf("hit in the popover shown after the dialog = %v, want the dialog %v", got, d)
 	}
 	p.Pointer(PointerInput{Action: PointerDown, X: 230, Y: 15})
 	p.Pointer(PointerInput{Action: PointerUp, X: 230, Y: 15})
@@ -78,21 +78,21 @@ func TestPressOnNonModalDialogFocusesIt(t *testing.T) {
 }
 
 // Hit testing follows the order the top layer was filled in, not document
-// order: a popover shown after a modal dialog is above it even where the
-// document lists it first, and the dialog above a popover shown before it.
+// order: the popover shown last is above the others even where the document
+// lists it first, and below it the one shown before.
 func TestHitFollowsTopLayerOrder(t *testing.T) {
-	const page = `<style>body{margin:0}dialog,[popover]{position:fixed;left:0;top:0;width:100px;height:100px;margin:0;padding:0;border:0}</style><div id=a popover=manual></div><dialog id=d open></dialog><div id=b popover=manual></div>`
+	const page = `<style>body{margin:0}[popover]{position:fixed;left:0;top:0;width:100px;height:100px;margin:0;padding:0;border:0}</style><div id=a popover=manual></div><div id=d popover=manual></div><div id=b popover=manual></div>`
 	p := newTestPage(t, page, 200, 200)
 	a, d, b := byID(t, p, "a"), byID(t, p, "d"), byID(t, p, "b")
 	_ = p.ShowPopover(b)
-	_ = p.ShowModal(d)
+	_ = p.ShowPopover(d)
 	_ = p.ShowPopover(a)
 	if got := p.ElementFromPoint(50, 50); got != a {
 		t.Errorf("hit = %v, want the popover shown last, %v", got, a)
 	}
 	_ = p.HidePopover(a)
 	if got := p.ElementFromPoint(50, 50); got != d {
-		t.Errorf("hit = %v, want the modal dialog %v above the popover shown before it", got, d)
+		t.Errorf("hit = %v, want %v, shown after the popover below it", got, d)
 	}
 }
 
