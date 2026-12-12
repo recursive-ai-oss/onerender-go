@@ -129,6 +129,7 @@ func (c *layoutCtx) closingTrail(pa *para, it *item, a *atom) {
 	adv := a.p.xAt(a.e) - a.p.xAt(a.e-n)
 	if t := a.p.face.haltTrim(r, a.p.size, adv); t > 0 {
 		a.trail += t
+		a.halfTrail = t
 	}
 }
 
