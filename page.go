@@ -278,6 +278,11 @@ type Page struct {
 	// contained counts the layouts a contained relayout answered.
 	contained int
 	lcOK      bool
+	// sawFloat is set when a layout since the last full one placed or replayed
+	// a float; while it is clear, no float shares a formatting context with
+	// the blocks of the page. outerLv is the scratch of an outer-size relayout.
+	sawFloat bool
+	outerLv  []outerLevel
 	// cqSeen is set once the page has a query container (container-type size
 	// or inline-size); cqSnap holds the container sizes the cascade was last
 	// given, so a cascade run again under the same layout keeps them.
@@ -536,6 +541,7 @@ func (p *Page) layoutPass(ctx context.Context) error {
 		return nil
 	}
 	p.hitGen++ // the fragments are made again
+	p.sawFloat = false
 	vst := p.rootBox.Style
 	ox, oy := p.propagateOverflow()
 	forced, auto := forcedBars(ox, oy)

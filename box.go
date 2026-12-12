@@ -117,6 +117,9 @@ func (b *Box) markKids() {
 
 func (b *Box) markDirtyFlags() {
 	b.dirty = true
+	if b.cold != nil {
+		b.cold.sizeOnly = false
+	}
 	b.intr.valid = false
 	if b.cold != nil {
 		b.cold.iintr.valid = false
@@ -366,8 +369,13 @@ func (p *Page) noteDirty(id NodeID, f uint8) {
 				return
 			}
 			oldStyle := box.Style
+			keepSO := !box.dirty || box.cd().sizeOnly
 			box.Style = n.style
 			box.markDirty()
+			box.cdw().styleChanged = true
+			if keepSO && sizeOnlyChange(oldStyle, n.style) {
+				box.cdw().sizeOnly = true
+			}
 			if orthogonalLimitChanged(oldStyle, n.style) {
 				p.markIslandsBelow(box)
 			}
@@ -1523,6 +1531,14 @@ func (p *Page) rebuildTextBoxes(a *Box) bool {
 
 // boxCold is the part of a Box that few use.
 type boxCold struct {
+	// sizeOnly marks a box whose last style change touched only its width,
+	// height and their limits, so the boxes around it can keep their places
+	// while it is laid out alone.
+	sizeOnly bool
+	// styleChanged marks a box whose style changed since it was last laid
+	// out; a box marked for another reason has the style its surroundings
+	// were laid out with.
+	styleChanged bool
 	// rep is what a contained relayout of the box needs of its last layout.
 	rep containedRec
 	// hl holds the lines of a long preformatted text by hard line.
