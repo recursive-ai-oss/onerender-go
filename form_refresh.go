@@ -198,6 +198,7 @@ func (p *Page) initControl(id NodeID, c *ctl) {
 		v, _ := t.Attr(id, "value")
 		if k := dtKindOf(c.typ); k != dtNone {
 			c.dt = newDtState(k)
+			c.dt.ios = p.opts.FormTheme == FormThemeIOS
 			c.value = sanitizeDateTime(k, v)
 			c.dt.load(c.value)
 			break
@@ -438,10 +439,17 @@ func (p *Page) setPlaceholder(id NodeID, c *ctl, text string, show bool) {
 
 const bullet = "\u2022"
 
+// iosBullet is the black circle Safari on iOS shows for a password character.
+const iosBullet = "\u25CF"
+
 // displayText is what a text control shows for its value.
 func (c *ctl) displayText() string {
 	if c.typ == "password" {
-		return strings.Repeat(bullet, utf16Len(c.value))
+		m := c.mask
+		if m == "" {
+			m = bullet
+		}
+		return strings.Repeat(m, utf16Len(c.value))
 	}
 	return c.value
 }
@@ -461,6 +469,10 @@ func (p *Page) refreshControl(id NodeID, c *ctl) {
 		line, _, ff = p.lineBox(st)
 	}
 	zm := st.effZoom() // the built-in sizes below are as for zoom 1
+	c.mask = ""
+	if p.opts.FormTheme == FormThemeIOS {
+		c.mask = iosBullet
+	}
 	c.autoW, c.autoH, c.w, c.h, c.center, c.innerPad = 0, 0, 0, 0, false, 0
 	switch c.kind {
 	case ckText:

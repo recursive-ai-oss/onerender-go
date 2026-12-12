@@ -42,11 +42,14 @@ var monthNames = [12]string{"January", "February", "March", "April", "May", "Jun
 func segLit(s string) dtSeg      { return dtSeg{lit: s} }
 func segFld(f dtFieldKind) dtSeg { return dtSeg{field: f, isFld: true} }
 
-func dtDateSegs() []dtSeg {
+func dtDateSegs(ios bool) []dtSeg {
+	if ios {
+		return []dtSeg{segFld(fMonth), segLit(" "), segFld(fDay), segLit(", "), segFld(fYear)}
+	}
 	return []dtSeg{segFld(fMonth), segLit("/"), segFld(fDay), segLit("/"), segFld(fYear)}
 }
 
-func dtTimeSegs(sec, ms bool) []dtSeg {
+func dtTimeSegs(sec, ms, ios bool) []dtSeg {
 	s := []dtSeg{segFld(fHour), segLit(":"), segFld(fMinute)}
 	if sec || ms {
 		s = append(s, segLit(":"), segFld(fSecond))
@@ -54,23 +57,30 @@ func dtTimeSegs(sec, ms bool) []dtSeg {
 	if ms {
 		s = append(s, segLit("."), segFld(fMilli))
 	}
+	if ios {
+		// Safari writes a narrow no-break space before AM and PM.
+		return append(s, segLit("\u202f"), segFld(fAMPM))
+	}
 	return append(s, segLit(" "), segFld(fAMPM))
 }
 
 // dtLayout lists the pieces of the face of a type. A time shows seconds, and
 // milliseconds, only when its step or value needs them.
-func dtLayout(k dtKind, sec, ms bool) []dtSeg {
+func dtLayout(k dtKind, sec, ms, ios bool) []dtSeg {
 	switch k {
 	case dtDate:
-		return dtDateSegs()
+		return dtDateSegs(ios)
 	case dtMonth:
 		return []dtSeg{segFld(fMonth), segLit(" "), segFld(fYear)}
 	case dtWeek:
 		return []dtSeg{segLit("Week "), segFld(fWeek), segLit(", "), segFld(fYear)}
 	case dtTime:
-		return dtTimeSegs(sec, ms)
+		return dtTimeSegs(sec, ms, ios)
 	case dtLocal:
-		return append(append(dtDateSegs(), segLit(", ")), dtTimeSegs(sec, ms)...)
+		if ios {
+			return append(append(dtDateSegs(true), segLit(" at ")), dtTimeSegs(sec, ms, true)...)
+		}
+		return append(append(dtDateSegs(false), segLit(", ")), dtTimeSegs(sec, ms, false)...)
 	}
 	return nil
 }
@@ -79,6 +89,7 @@ func dtLayout(k dtKind, sec, ms bool) []dtSeg {
 // field being edited and the digits typed into it so far.
 type dtState struct {
 	kind   dtKind
+	ios    bool        // the face is written as Safari on iOS writes it
 	v      [fCount]int // -1 for an empty field
 	cur    int         // index among the fields of the layout
 	onBtn  bool        // the picker button, after the last field, has the focus
@@ -114,7 +125,7 @@ func (s *dtState) clear() {
 // fieldList is the fields of the layout in order.
 func (s *dtState) fieldList() []dtFieldKind {
 	var out []dtFieldKind
-	for _, g := range dtLayout(s.kind, s.sec, s.ms) {
+	for _, g := range dtLayout(s.kind, s.sec, s.ms, s.ios) {
 		if g.isFld {
 			out = append(out, g.field)
 		}
@@ -332,8 +343,16 @@ func (s *dtState) fieldText(f dtFieldKind) string {
 		if s.kind == dtMonth && v >= 1 && v <= 12 {
 			return monthNames[v-1]
 		}
+		if s.ios && v >= 1 && v <= 12 {
+			return monthNames[v-1][:3]
+		}
 		return pad(v, 2)
-	case fDay, fHour, fMinute, fSecond, fWeek:
+	case fDay, fHour:
+		if s.ios {
+			return strconv.Itoa(v)
+		}
+		return pad(v, 2)
+	case fMinute, fSecond, fWeek:
 		return pad(v, 2)
 	case fYear:
 		return pad(v, 4)
@@ -351,7 +370,7 @@ func (s *dtState) fieldText(f dtFieldKind) string {
 // text is the whole face as one string.
 func (s *dtState) text() string {
 	out := ""
-	for _, g := range dtLayout(s.kind, s.sec, s.ms) {
+	for _, g := range dtLayout(s.kind, s.sec, s.ms, s.ios) {
 		if g.isFld {
 			out += s.fieldText(g.field)
 		} else {
@@ -591,7 +610,7 @@ func (p *Page) syncDateFace(id NodeID, c *ctl) {
 	if st == nil {
 		return
 	}
-	segs := dtLayout(s.kind, s.sec, s.ms)
+	segs := dtLayout(s.kind, s.sec, s.ms, s.ios)
 	sig := strconv.Itoa(int(s.kind))
 	if s.sec {
 		sig += "s"
@@ -638,8 +657,10 @@ func (p *Page) syncDateFace(id NodeID, c *ctl) {
 		n := c.parts[pi]
 		fs := inheritedStyle(st)
 		fs.Display = DisplayInline
-		fs.Padding[EdgeLeft], fs.Padding[EdgeRight] = PxLength(1), PxLength(1)
-		if g.field == fAMPM && (s.kind == dtTime || s.kind == dtLocal) {
+		if !s.ios {
+			fs.Padding[EdgeLeft], fs.Padding[EdgeRight] = PxLength(1), PxLength(1)
+		}
+		if g.field == fAMPM && (s.kind == dtTime || s.kind == dtLocal) && !s.ios {
 			// the space before AM/PM is drawn 0.2em wide (observed in browsers)
 			em := 0.2
 			if p.dtMonoFace(st) {
@@ -684,6 +705,9 @@ func (p *Page) refreshDateControl(id NodeID, c *ctl, line float64, st *Style) {
 	// the longest year the maximum allows (six digits when there is none)
 	// and a month field for "mm" or the longest month name.
 	yearDigits := 6
+	if s.ios {
+		yearDigits = 4 // Safari sizes the pill for a year of four digits
+	}
 	if mx, ok := t.Attr(id, "max"); ok {
 		if v := sanitizeDateTime(s.kind, mx); v != "" {
 			yearDigits = max(4, strings.IndexByte(v, '-'))
@@ -697,12 +721,20 @@ func (p *Page) refreshDateControl(id NodeID, c *ctl, line float64, st *Style) {
 				w += p.measureString(st, g.lit)
 				continue
 			}
-			w += float64(dtFieldPad * zm)
+			if !s.ios {
+				w += float64(dtFieldPad * zm)
+			}
 			switch g.field {
 			case fMonth:
-				if s.kind == dtMonth {
+				if s.kind == dtMonth || s.ios {
+					// The widest month name, whatever the value (a face does not
+					// change width as the month does); Safari writes three
+					// letters in a date.
 					best := 0.0
 					for _, n := range monthNames {
+						if s.kind != dtMonth {
+							n = n[:3]
+						}
 						best = max(best, p.measureString(st, n))
 					}
 					w += best
@@ -721,10 +753,18 @@ func (p *Page) refreshDateControl(id NodeID, c *ctl, line float64, st *Style) {
 		}
 		return w
 	}
-	w := measure(dtLayout(s.kind, s.sec, s.ms))
+	w := measure(dtLayout(s.kind, s.sec, s.ms, s.ios))
+	if s.ios {
+		// Safari's pill is as wide as the widest text of its kind, with no
+		// room for a picker button.
+		s.editH = line + float64(2*zm)
+		s.gap, s.ind = 0, 0
+		c.autoW, c.autoH, c.center = w, s.editH, true
+		return
+	}
 	if p.dtMonoFace(st) && (s.kind == dtTime || s.kind == dtLocal) {
 		w = dtMonoFaceWidth(s.kind, st.FontSize, float64(zm), w,
-			measure(dtTimeSegs(false, false)), measure(dtTimeSegs(s.sec, s.ms)), measure(dtDateSegs()))
+			measure(dtTimeSegs(false, false, false)), measure(dtTimeSegs(s.sec, s.ms, false)), measure(dtDateSegs(false)))
 	} else {
 		switch s.kind {
 		case dtTime:

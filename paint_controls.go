@@ -376,6 +376,10 @@ func (q *painter) paintNative(f *Fragment, g *boxGeom, st *Style) bool {
 		return true
 	case ckColor:
 		q.paintShadows(node, st, g)
+		if fc.themed() == FormThemeIOS {
+			fc.iosColor(c, bb)
+			return true
+		}
 		fc.colorFace(c, bb)
 		return true
 	case ckButton, ckInputButton:

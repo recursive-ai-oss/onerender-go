@@ -22,9 +22,14 @@ const (
 	// half-pixel light border and 6 px corners, grey pills for buttons,
 	// drop-downs and search fields, a blue submit button, 16 px blue check
 	// boxes and radio buttons with a white mark, a slider with a 24 by 16 white
-	// pill thumb, and progress and meter bars with rounded ends. A text area
-	// has no resize handle. Author styles and appearance: none win over the
-	// theme.
+	// pill thumb, and progress and meter bars with rounded ends. Date and time
+	// inputs are pills showing the value as Safari writes it, as wide as the
+	// widest text of their kind; a password field shows black circles; a colour
+	// input is a rainbow ring round a disc; focus is a 3 px ring in half-strength
+	// blue (none on a slider or a colour input); and the dark scheme is painted
+	// on black unless the host names a Canvas system colour. A text area has no
+	// resize handle. Author styles and appearance: none win over the theme.
+	// Safari's line heights also need [Fonts.SetRoundLineMetricsUp].
 	FormThemeIOS
 )
 
@@ -40,7 +45,7 @@ const iosSheet = `
 :root input,
 :root textarea,
 :root select,
-:root button { font: 11px system-ui; }
+:root button { font: 11px system-ui; letter-spacing: .03em; }
 :root input:not([type]),
 :root input[type=text],
 :root input[type=password],
@@ -78,7 +83,7 @@ const iosSheet = `
 :root input[type=datetime-local],
 :root input[type=month],
 :root input[type=week] {
-  box-sizing: border-box; block-size: 22px; border: 1px solid transparent; border-radius: 999px; padding-inline: 11px;
+  box-sizing: border-box; block-size: 22px; border: 1px solid transparent; border-radius: 999px; padding-inline: 6.5px;
   background-color: light-dark(#e9e9ea, #262629); color: light-dark(#000, #fff); font-family: system-ui;
 }
 :root input[type=submit] { background-color: light-dark(#0088ff, #0091ff); color: #fff; }
@@ -97,6 +102,15 @@ const iosSheet = `
 :root input[type=checkbox],
 :root input[type=radio] { inline-size: 16px; block-size: 16px; margin: 3px 3px 3px 2px; }
 :root input[type=range]::-webkit-slider-thumb { inline-size: 24px; block-size: 16px; }
+:root input[type=color] { inline-size: 28px; block-size: 28px; padding: 0; border: 0; margin: 0; vertical-align: -5px; }
+:root input:focus-visible,
+:root textarea:focus-visible,
+:root select:focus-visible,
+:root button:focus-visible {
+  outline: 3px solid light-dark(rgb(0 136 255 / .5), rgb(0 145 255 / .5)); outline-offset: 0;
+}
+:root input[type=range]:focus-visible,
+:root input[type=color]:focus-visible { outline: none; }
 :root progress { inline-size: 160px; block-size: 16px; }
 :root meter { inline-size: 80px; block-size: 16px; }
 `
@@ -203,15 +217,21 @@ func (c *faceCtx) iosRange(bb Rect) {
 // iosBar paints the bar of a progress or meter: h high, one pixel in from each
 // end, with rounded ends; value is the part filled, in fill.
 func (c *faceCtx) iosBar(bb Rect, h, value float64, fill Color) {
+	c.iosBarSpan(bb, h, 0, value, fill)
+}
+
+// iosBarSpan is iosBar filling the part of the track that starts at the
+// fraction from and is span of it long (in the reading direction).
+func (c *faceCtx) iosBarSpan(bb Rect, h, from, span float64, fill Color) {
 	bar := Rect{bb.X + 1, bb.Y + (bb.H-h)/2, bb.W - 2, h}
 	c.rrect(bar, h/2, c.iosTrack())
-	w := bar.W * math.Max(0, math.Min(1, value))
+	w := bar.W * math.Max(0, math.Min(1-from, span))
 	if w <= 0 {
 		return
 	}
-	x := bar.X
+	x := bar.X + bar.W*from
 	if c.st.Direction == DirectionRTL {
-		x = bar.X + bar.W - w
+		x = bar.X + bar.W - bar.W*from - w
 	}
 	q := c.q
 	q.l.SetNode(c.node)
@@ -225,7 +245,10 @@ func (c *faceCtx) iosBar(bb Rect, h, value float64, fill Color) {
 func (c *faceCtx) iosProgress(bb Rect) {
 	frac := progressFraction(c.q.p.tree, c.node)
 	if frac < 0 {
-		frac = 0.4
+		// An indeterminate bar is a quarter of the track, a quarter of the
+		// way in.
+		c.iosBarSpan(bb, 8, 0.25, 0.25, c.iosBlue())
+		return
 	}
 	c.iosBar(bb, 8, frac, c.iosBlue())
 }
@@ -236,7 +259,7 @@ func (c *faceCtx) iosMeter(bb Rect) {
 	case ControlPartMeterSuboptimum:
 		col = rgb8(255, 204, 0)
 	case ControlPartMeterEvenLess:
-		col = rgb8(255, 59, 48)
+		col = rgb8(255, 56, 60)
 	}
 	if c.dark {
 		switch meterRegion(c.q.p.tree, c.node) {
@@ -249,6 +272,42 @@ func (c *faceCtx) iosMeter(bb Rect) {
 		}
 	}
 	c.iosBar(bb, 14, meterFraction(c.q.p.tree, c.node), col)
+}
+
+// iosCanvas is the page canvas the colour input's disc is set in.
+func (c *faceCtx) iosCanvas() Color {
+	if c.dark {
+		return rgb8(0, 0, 0)
+	}
+	return rgb8(255, 255, 255)
+}
+
+// iosColor paints a colour input as Safari on iOS: a rainbow ring 3 px thick,
+// 2 px of the page's canvas, then a disc of the chosen colour; disabled at 40%
+// strength.
+func (c *faceCtx) iosColor(ctl *ctl, bb Rect) {
+	size := math.Min(bb.W, bb.H)
+	r := Rect{bb.X + (bb.W-size)/2, bb.Y + (bb.H-size)/2, size, size}
+	k := size / 28
+	strength := 1.0
+	if c.off {
+		strength = 0.4
+	}
+	var stops []GradientStop
+	for i, h := range [...]uint32{0xff3b30, 0xff9500, 0xffcc00, 0x34c759, 0x00c7be, 0x007aff, 0xaf52de, 0xff3b30} {
+		col := rgb8(int(h>>16&255), int(h>>8&255), int(h&255))
+		stops = append(stops, GradientStop{Offset: float64(i) / 7, Color: withAlpha(col, strength)})
+	}
+	c.q.l.SetNode(c.node)
+	if paint, err := c.q.l.AddGradient(Gradient{Kind: PaintConic, From: [2]float64{r.X + r.W/2, r.Y + r.H/2}}, stops); err == nil {
+		c.q.l.FillRoundedRect(c.q.uid(c.node, partControl, c.idx), r, uniformRadii(r.W/2), paint)
+		c.idx++
+	}
+	inner := func(inset float64) Rect {
+		return Rect{r.X + inset*k, r.Y + inset*k, r.W - 2*inset*k, r.H - 2*inset*k}
+	}
+	c.rrect(inner(3), 11*k, c.iosCanvas())
+	c.swatch(ctl, inner(5), true)
 }
 
 // androidMixedCheckbox paints a mixed check box as Chrome for Android: an

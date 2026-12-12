@@ -165,6 +165,7 @@ func (f *Fonts) parseSystem(file SystemFontFile, fallback bool) []*FontFace {
 		}
 		ff := newFontFace(face, FaceOptions{})
 		ff.fallback = fallback
+		ff.roundUp = f.roundUp
 		ff.openInstalledAxes()
 		out = append(out, ff)
 	}
