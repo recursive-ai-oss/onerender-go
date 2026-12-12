@@ -122,6 +122,7 @@ func (p *Page) relayoutContained(ctx context.Context) bool {
 		in           flowIn
 		depth, npend int
 		outer, atom  bool
+		lv           []outerLevel
 	)
 	if r = p.containedRoot(); r != nil {
 		rec := r.cd().rep
@@ -142,6 +143,7 @@ func (p *Page) relayoutContained(ctx context.Context) bool {
 		return false
 	}
 	of := old.frag
+	p.snapEdit(of)
 	oldKey, oldBars := old.key, r.bars
 	oldCache := *old
 	c := p.lctx
@@ -199,6 +201,7 @@ func (p *Page) relayoutContained(ctx context.Context) bool {
 		if !p.outerApply(of, nf, &oldCache, nc) {
 			return p.abandonContained()
 		}
+		lv = p.outerLv
 		p.clampScrolls()
 	} else {
 		// Write the new fragment over the old one, which the parent's
@@ -232,12 +235,17 @@ func (p *Page) relayoutContained(ctx context.Context) bool {
 	p.contained++
 	p.hitGen++
 	p.dropIndex()
-	if outer && !atom && p.pp.tracking {
+	tracked := outer && !atom && p.pp.tracking
+	if tracked {
 		// A change of lines alone is painted over the items they made when
 		// the box kept its size; the pass says so as an ordinary one does.
 		p.patchPassEnd()
-	} else {
+	}
+	if !tracked || p.pp.full {
+		// Otherwise the paint follows the block's own ops and what the
+		// layout moved (see paint_edit.go).
 		p.pp.full, p.pp.tracking = true, false
+		p.noteEdit(of, atom, lv)
 	}
 	return true
 }

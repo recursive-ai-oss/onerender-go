@@ -71,6 +71,7 @@ type Box struct {
 	cache      *layoutCache // made by the first layout of the box as a unit
 	cache2     *layoutCache // the layout before cache
 	pmk        uint32       // the fragment sweep that last visited the box
+	emark      uint32       // the layout of a block alone this box lies in, see paint_edit.go
 	replaced   *replacedInfo
 	queued     bool
 	splitAfter bool   // an inline box continued after a block it contains

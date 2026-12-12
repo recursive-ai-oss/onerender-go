@@ -363,6 +363,7 @@ func (p *Page) outerApply(of, nf *Fragment, old, nc *layoutCache) bool {
 				k.Y += l.shift
 				k.absY += l.shift
 			}
+			p.stampMoved(f, l.idx, l.shift)
 		}
 		f.kids = nil
 		f.ovfOK = false

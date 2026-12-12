@@ -441,7 +441,7 @@ func (p *Page) syncElementStyle(id NodeID, n onehtml.Node, parent NodeID) {
 		return
 	}
 	idx := n.Index()
-	if prev := p.csOf[idx]; prev != nil && *prev == *cs {
+	if prev := p.csOf[idx]; prev != nil && (prev == cs || *prev == *cs) {
 		return
 	}
 	p.csOf[idx] = cs

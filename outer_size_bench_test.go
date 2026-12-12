@@ -67,11 +67,8 @@ second line</textarea>` + paragraphsHTML(4000)
 // BenchmarkFirstCharacterIntoEmptyField types a character into an empty
 // block-level editing host, which then has a line height it did not have.
 func BenchmarkFirstCharacterIntoEmptyField(b *testing.B) {
-	for _, paint := range []bool{false, true} {
-		name := "layout"
-		if paint {
-			name = "paint"
-		}
+	for _, mode := range []string{"layout", "paint", "hit"} {
+		name, paint := mode, mode != "layout"
 		b.Run(name, func(b *testing.B) {
 			src := `<!doctype html><body style="margin:0">` + paragraphsHTML(4000) +
 				`<div id=t contenteditable style="width:400px"></div>` + paragraphsHTML(4000)
@@ -90,6 +87,9 @@ func BenchmarkFirstCharacterIntoEmptyField(b *testing.B) {
 				p.Layout()
 				if paint {
 					paintFrame(b, p, l)
+				}
+				if mode == "hit" {
+					p.ElementFromPoint(100, 100) // the hit items after the edit
 				}
 			}
 			for i := range 4 {

@@ -300,37 +300,44 @@ type Page struct {
 	scrolls          [][2]float64
 	// snapDue lists the scroll containers with a snap type that were laid out
 	// in the current pass; each settles on a snap position when it ends.
-	snapDue     []NodeID
-	scrollGen   uint64
-	marks       uint64                // calls that began a frame mark: every input and update
-	idle        idleState             // the idle trim's view of the page
-	clickFrom   *ptrEvent             // the pointer click being delivered, for a click a label forwards
-	scrollQueue []NodeID              // scrollers whose offsets changed since the last frame
-	toggleQueue []toggleTask          // popover toggle events waiting for the next frame
-	scrollSeen  map[NodeID][2]float64 // the offsets each scroller had at its last scroll event
-	vpBars      barSet
-	imgs        imageTable
-	ia          imageAnimState
-	store       map[string][]byte
-	hostImgs    map[string]*hostImageInfo
-	sel         *docSelection  // the selection of document text, nil for none
-	edit        *hostEditState // editing state of the contenteditable hosts
-	spell       *spellState    // spell checking, nil without a host
-	spellGen    uint64         // counts changes to the marks, for the paint cache
-	baseDoc     *onehtml.Document
-	baseSet     bool
-	baseURL     string
-	anim        *animEngine     // transitions and animations; nil until the page has any
-	media       *mediaState     // video and audio elements; nil until the page has any
-	vt          *ViewTransition // the running view transition
-	top         []topEntry      // popovers and modal dialogs in the top layer
-	layer       *layerState     // dialog, popover, submission and find state; nil until used
-	vtBypass    bool            // paint the page itself, not the transition
-	layouts     int             // how many times Layout did work
-	paintGen    int             // how many restyles asked for a paint without a layout
-	ovfReset    []*Fragment     // scratch for transformMoved
-	docW        float64
-	docH        float64
+	snapDue      []NodeID
+	scrollGen    uint64
+	marks        uint64                // calls that began a frame mark: every input and update
+	idle         idleState             // the idle trim's view of the page
+	clickFrom    *ptrEvent             // the pointer click being delivered, for a click a label forwards
+	scrollQueue  []NodeID              // scrollers whose offsets changed since the last frame
+	toggleQueue  []toggleTask          // popover toggle events waiting for the next frame
+	scrollSeen   map[NodeID][2]float64 // the offsets each scroller had at its last scroll event
+	vpBars       barSet
+	imgs         imageTable
+	ia           imageAnimState
+	store        map[string][]byte
+	hostImgs     map[string]*hostImageInfo
+	sel          *docSelection  // the selection of document text, nil for none
+	edit         *hostEditState // editing state of the contenteditable hosts
+	spell        *spellState    // spell checking, nil without a host
+	spellGen     uint64         // counts changes to the marks, for the paint cache
+	baseDoc      *onehtml.Document
+	baseSet      bool
+	baseURL      string
+	anim         *animEngine     // transitions and animations; nil until the page has any
+	media        *mediaState     // video and audio elements; nil until the page has any
+	vt           *ViewTransition // the running view transition
+	top          []topEntry      // popovers and modal dialogs in the top layer
+	layer        *layerState     // dialog, popover, submission and find state; nil until used
+	vtBypass     bool            // paint the page itself, not the transition
+	layouts      int             // how many times Layout did work
+	paintGen     int             // how many restyles asked for a paint without a layout
+	recol        []recolourNote  // the boxes recoloured in place since the last paint
+	recolLayouts int             // the passes in layouts that changed no fragment
+	recolSet     map[*Box]struct{}
+	patchQ       painter // the painter patches use, kept for its buffers
+	patchDirty   []int
+	pedit        editNote    // the layout of a block alone the list does not show yet
+	editLayouts  int         // the layouts of a block alone since the page was made
+	ovfReset     []*Fragment // scratch for transformMoved
+	docW         float64
+	docH         float64
 }
 
 type fragRect struct {
@@ -535,6 +542,8 @@ func (p *Page) layoutPass(ctx context.Context) error {
 	if p.laidOut && p.root != nil && !p.rootBox.dirty && !p.rootBox.sub {
 		// Every change was a recolouring: the fragments stand and the next
 		// paint reads the new styles.
+		p.recolLayouts++
+		p.patchPassEnd()
 		return nil
 	}
 	if p.relayoutContained(ctx) {

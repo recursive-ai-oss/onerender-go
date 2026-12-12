@@ -101,6 +101,7 @@ func (p *Page) recolourInPlace(box *Box, old, nw *Style) bool {
 		}
 	}
 	box.Style = nw
+	p.noteRecolour(box, old, nw)
 	p.paintGen++
 	if moved != nil {
 		p.hitGen++ // the box hit-tests at its new place
