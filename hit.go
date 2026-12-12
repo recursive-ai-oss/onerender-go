@@ -169,6 +169,23 @@ func (p *Page) hitScan(x, y float64, first bool) (*hitWalk, []NodeID) {
 // Tag returns the lower-case tag name of an element node.
 func (p *Page) Tag(id NodeID) string { return p.tree.Tag(id) }
 
+// snapInlineRect puts the left and right edges of an inline box or text
+// fragment on whole device pixels before it is hit tested: a point a sliver
+// inside the end of one span belongs to the next one when that span's left
+// edge rounds below it (observed in browsers).
+func (w *hitWalk) snapInlineRect(x, y, wd, h float64) Rect {
+	k := w.p.opts.DevicePixelRatio
+	if k <= 0 {
+		k = 1
+	}
+	l := math.Round(float64(x*k)) / k
+	r := math.Round(float64((x+wd)*k)) / k
+	if r < l {
+		r = l
+	}
+	return Rect{l, y, r - l, h}
+}
+
 func (w *hitWalk) hits(it *hitItem, x, y float64) bool {
 	for _, ci := range it.clips {
 		c := &w.list.clips[ci]
@@ -407,7 +424,7 @@ func (w *hitWalk) buildContext(f *Fragment, ox, oy float64, mat affine, clips []
 				if st := w.p.tree.Style(par); st != nil {
 					skip = skipOf(st)
 				}
-				inlines = append(inlines, mk(par, Rect{cx, cy, c.W, c.H}, [4][2]float64{}, fr.clips, skip))
+				inlines = append(inlines, mk(par, w.snapInlineRect(cx, cy, c.W, c.H), [4][2]float64{}, fr.clips, skip))
 			}
 			continue
 		}
@@ -452,7 +469,7 @@ func (w *hitWalk) buildContext(f *Fragment, ox, oy float64, mat affine, clips []
 			continue
 		}
 		if c.Kind == FragInline {
-			inlines = append(inlines, mk(c.Node, Rect{cx, cy, c.W, c.H}, [4][2]float64{}, fr.clips, skipOf(st)))
+			inlines = append(inlines, mk(c.Node, w.snapInlineRect(cx, cy, c.W, c.H), [4][2]float64{}, fr.clips, skipOf(st)))
 			push(c, cx, cy, fr.clips)
 			continue
 		}
