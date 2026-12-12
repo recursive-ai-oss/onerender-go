@@ -514,6 +514,13 @@ func TestIncrementalContainedBoxes(t *testing.T) {
 	}
 }
 
+// A contained relayout that moved the last baseline of the box is not
+// confined to it: a box after an inline-block that holds it sits on that
+// baseline. Seed 7143 found a box 45 px off.
+func TestIncrementalContainedLastBaseline(t *testing.T) {
+	runIncremental(t, 7143, 14, true, incMode{extra: incContained})
+}
+
 func TestIncrementalAbsolute(t *testing.T) {
 	incrementalMode(t, 3000, true, incMode{extra: incAbsolute})
 }

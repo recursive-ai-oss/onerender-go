@@ -122,7 +122,6 @@ func (p *Page) relayoutContained(ctx context.Context) bool {
 		return false
 	}
 	of := old.frag
-	ovfOld := fragOverflow(of)
 	oldKey, oldBars := old.key, r.bars
 	oldCache := *old
 	in := rec.in
@@ -144,20 +143,17 @@ func (p *Page) relayoutContained(ctx context.Context) bool {
 	nc := r.cache
 	// from here the box's own marks are consumed, so the ordinary layout
 	// finds the new result in its cache when the checks below fail
-	if c.err != nil || nc == nil || nc.frag == nil || !nc.valid || out.frag != nc.frag {
+	if c.err != nil || nc == nil || nc.frag == nil || out.frag == nil {
+		return p.abandonContained()
 	}
 	nf := nc.frag
-	if nf == of {
-	}
 	if len(nc.pending) != 0 || len(nc.floats) != 0 || nc.key != oldKey || r.bars != oldBars ||
 		nc.dx != oldCache.dx || nc.dTop != oldCache.dTop || nc.dBot != oldCache.dBot || nc.endKind != 0 && nc.dEnd != oldCache.dEnd ||
 		nc.endKind != oldCache.endKind || nc.endStrut != oldCache.endStrut || nc.through != oldCache.through || nc.cleared != oldCache.cleared ||
-		nf.Kind != of.Kind || nf.W != of.W || nf.H != of.H || nf.hasBase != of.hasBase || nf.baseline != of.baseline ||
+		nf.Kind != of.Kind || nf.W != of.W || nf.H != of.H || nf.hasBase != of.hasBase || nf.baseline != of.baseline || nf.lastBase != of.lastBase ||
 		nf.clipX != of.clipX || nf.clipY != of.clipY || (nf.scr == nil) != (of.scr == nil) ||
 		len(p.flipped) != 0 {
 		return p.abandonContained()
-	}
-	if fragOverflow(nf) != ovfOld {
 	}
 	// Write the new fragment over the old one, which the parent's fragment
 	// and the caches of the boxes above point at, keeping what is the old

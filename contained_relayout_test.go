@@ -48,8 +48,7 @@ func TestContainedRelayoutEqualsFresh(t *testing.T) {
 		"width:200px;height:60px;contain:strict",
 		"width:180px;height:50px;contain:layout;padding:4px;border:2px solid",
 	}
-	texts := []string{"text", "a much longer text that wraps over several lines inside a narrow box of two hundred pixels", "x",
-		"line\nbreak\nlines\nmany\nmore\nand\nmore\nand more\nlines\nhere"}
+	texts := []string{"text", "a much longer text that wraps over several lines inside a narrow box of two hundred pixels", "x", "y", "line\nbreak\nlines\nmany\nmore\nand\nmore\nand more\nlines\nhere", "z", "w"}
 	for _, style := range styles {
 		p, txt := containedPage(t, 300, style)
 		tr := p.Tree()
