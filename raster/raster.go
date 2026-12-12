@@ -147,6 +147,12 @@ type Options struct {
 	// is called once per such item size, from the rendering goroutine, and
 	// never changes the pixels.
 	Diagnose func(onerender.Diagnostic)
+
+	// onLeaf, when set, hears about each item drawn; looseClips keeps the
+	// reach of a clip at the bounds of its own shape cut by the rectangle of
+	// the clips around it. Tests use them to compare the culling.
+	onLeaf     func(*onerender.Item)
+	looseClips bool
 }
 
 // Size returns the width and height in device pixels of a surface for a

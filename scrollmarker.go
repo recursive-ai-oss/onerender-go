@@ -19,17 +19,21 @@ import (
 // invalidation rules, and an edited document gives what a fresh load gives.
 
 // scrollMarkerGroupSide reads the scroll-marker-group value of a computed
-// style: whether a group is made, and whether it follows the container.
-func scrollMarkerGroupSide(v string) (made, after bool) {
+// style: whether a group is made, whether it follows the container, and its
+// mode: tabs, or links when the value names neither (CSS Overflow 5
+// section 4.1: "none | [ before | after ] || [ links | tabs ]").
+func scrollMarkerGroupSide(v string) (made, after, tabs bool) {
 	for _, w := range splitFields(asciiLower(v)) {
 		switch w {
 		case "before":
-			return true, false
+			made = true
 		case "after":
-			return true, true
+			made, after = true, true
+		case "tabs":
+			tabs = true
 		}
 	}
-	return false, false
+	return made, after, tabs && made
 }
 
 // syncScrollMarkerPseudos brings the ::scroll-marker-group and
@@ -40,7 +44,7 @@ func (p *Page) syncScrollMarkerPseudos(id NodeID, n onehtml.Node, ost *Style) {
 	if cs == nil || ost == nil {
 		return
 	}
-	made, after := scrollMarkerGroupSide(cs.Get("scroll-marker-group"))
+	made, after, tabs := scrollMarkerGroupSide(cs.Get("scroll-marker-group"))
 	// Only a scroll container makes a group (CSS Overflow 5 section 4.1).
 	if made && ost.OverflowX == OverflowVisible && ost.OverflowY == OverflowVisible {
 		made = false
@@ -69,6 +73,7 @@ func (p *Page) syncScrollMarkerPseudos(id NodeID, n onehtml.Node, ost *Style) {
 	t.SetPseudo(id, PseudoScrollMarkerGroup, gs)
 	if made {
 		t.nodes[id].cdw().grpAfter = after
+		t.nodes[id].cdw().grpTabs = tabs
 		p.noteScrollGroup(t.nodes[id].cd().psg)
 		p.placeScrollGroup(id)
 	}

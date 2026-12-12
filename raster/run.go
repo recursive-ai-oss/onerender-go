@@ -45,6 +45,9 @@ func (r *renderer) run() {
 }
 
 func (r *renderer) leaf(i int, it *onerender.Item) {
+	if r.opt != nil && r.opt.onLeaf != nil {
+		r.opt.onLeaf(it)
+	}
 	switch it.Kind {
 	case onerender.ItemFillRect, onerender.ItemFillRoundedRect, onerender.ItemFillPath:
 		r.drawFill(i, it)
@@ -270,6 +273,23 @@ func (r *renderer) applyClip(i int, it *onerender.Item) {
 			return
 		}
 		dp = q
+		// The reach of a clip is its shape cut by the clips around it: two
+		// shapes whose bounding boxes overlap may share no pixel, and the
+		// bounds of what they share can be smaller than either box. What
+		// lies outside the cut has zero coverage, so leaving it out draws
+		// the same pixels (CSS Masking 1 section 5.1: clips intersect).
+		if r.opt == nil || !r.opt.looseClips {
+			ib, ok := dp.Bounds()
+			if !ok || dp.IsEmpty() {
+				r.st.clip.rect = image.Rectangle{}
+				return
+			}
+			nr = nr.Intersect(image.Rect(int(math.Floor(ib.Min.X)), int(math.Floor(ib.Min.Y)), int(math.Ceil(ib.Max.X)), int(math.Ceil(ib.Max.Y))))
+			if nr.Empty() {
+				r.st.clip.rect = image.Rectangle{}
+				return
+			}
+		}
 	}
 	r.st.clip = clipState{rect: nr, path: &dp}
 	r.setLayer(r.cur.crop(nr))
