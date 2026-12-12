@@ -905,6 +905,8 @@ type DisplayList struct {
 	mark      paintMark
 	// sp is the record of a list painted with scroll patching.
 	sp *scrollInfo
+	// lineRuns says which items each block of lines made, see paint_patch.go.
+	lineRuns map[*Box]lineRun
 }
 
 // NewDisplayList returns an empty list.
@@ -943,6 +945,7 @@ func (l *DisplayList) Clear() {
 		l.faces[i] = nil
 	}
 	l.faces = l.faces[:0]
+	clear(l.lineRuns)
 	l.textUnits, l.minor, l.pathVerbs, l.strings = 0, 0, 0, 0
 	l.node = NoNode
 	l.err = nil
@@ -1397,7 +1400,11 @@ func (h *hasher) col(c Color) {
 	h.f(float64(c.A))
 }
 func (h *hasher) str(s string) {
-	for i := 0; i < len(s); i++ {
+	i := 0
+	for ; i+4 <= len(s); i += 4 {
+		h.u64(uint64(s[i]) | uint64(s[i+1])<<8 | uint64(s[i+2])<<16 | uint64(s[i+3])<<24)
+	}
+	for ; i < len(s); i++ {
 		*h = (*h ^ hasher(s[i])) * fnvPrime
 	}
 	*h = (*h ^ 0xfe) * fnvPrime
