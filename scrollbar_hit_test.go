@@ -98,3 +98,44 @@ func TestIsOverScrollbarViewport(t *testing.T) {
 		t.Error("scrollbar-width: none has a bar")
 	}
 }
+
+// A right-to-left box keeps its vertical bar against the left edge, and the
+// bar is painted there, where IsOverScrollbar finds it (CSS Overflow 3
+// section 3.4). In a vertical writing mode the bar stays on the right, as
+// observed in browsers.
+func TestRTLScrollbarPaintedOnTheLeft(t *testing.T) {
+	for _, tc := range []struct {
+		name, style string
+		wantX       float64
+	}{
+		{"ltr", "", 245},
+		{"rtl", "direction:rtl", 60},
+		{"vertical-rl", "writing-mode:vertical-rl", 245},
+		{"sideways-lr", "writing-mode:sideways-lr", 245},
+		{"vertical-rl-rtl", "writing-mode:vertical-rl;direction:rtl", 245},
+	} {
+		p := classicPage(t, `<style>body{margin:0}
+#s{position:absolute;left:60px;top:40px;width:200px;height:100px;overflow:scroll;`+tc.style+`}
+#s div{width:400px;height:400px}</style><div id=s><div></div></div>`, 400, 300)
+		l := NewDisplayList()
+		if err := p.Paint(l, PaintOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		s := byID(t, p, "s")
+		found := false
+		for _, it := range l.Items() {
+			if it.Kind == ItemFillRect && it.Node == s && it.Rect.W == 15 && it.Rect.H == 85 {
+				found = true
+				if it.Rect.X != tc.wantX {
+					t.Errorf("%s: vertical track at x=%v, want %v", tc.name, it.Rect.X, tc.wantX)
+				}
+				if !p.IsOverScrollbar(tc.wantX+5, 80) {
+					t.Errorf("%s: no scroll bar under the painted track", tc.name)
+				}
+			}
+		}
+		if !found {
+			t.Errorf("%s: no vertical track item", tc.name)
+		}
+	}
+}
