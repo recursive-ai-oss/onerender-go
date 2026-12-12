@@ -3,6 +3,8 @@ package onerender
 import (
 	"fmt"
 	"math"
+	"math/bits"
+	"slices"
 
 	"recursiveai.org/go/onefont"
 )
@@ -229,11 +231,6 @@ func (l *DisplayList) DrawGlyphRun(id ItemID, s GlyphRunSpec) error {
 	if !okCoord(s.Size) || !okCoord(s.Origin[0]) || !okCoord(s.Origin[1]) || !okCoord(s.Blur) || !okCoord(s.SynthSlant) || !okRect(s.Bounds) {
 		return l.errf("%w: glyph run", ErrListRange)
 	}
-	for i := 0; i < n; i++ {
-		if !okCoord(s.X[i]) || (s.Y != nil && !okCoord(s.Y[i])) {
-			return l.errf("%w: glyph position", ErrListRange)
-		}
-	}
 	fi := int32(-1)
 	if s.Face != nil {
 		for i, f := range l.faces {
@@ -255,19 +252,44 @@ func (l *DisplayList) DrawGlyphRun(id ItemID, s GlyphRunSpec) error {
 	}
 	s.Color = clampColor(s.Color)
 	first := int32(len(l.glyphs))
+	// One pass over the glyphs checks each position, copies the glyph and
+	// hashes it with the position and cluster: two mixing steps per glyph.
+	l.glyphs = slices.Grow(l.glyphs, n)[:int(first)+n]
+	l.gx = slices.Grow(l.gx, n)[:int(first)+n]
+	l.gy = slices.Grow(l.gy, n)[:int(first)+n]
+	l.clusters = slices.Grow(l.clusters, n)[:int(first)+n]
+	h := newHasher(ItemGlyphRun)
+	h.u64(FaceKey(s.Face))
+	h.f(s.Size)
+	h.f(s.Origin[0])
+	h.f(s.Origin[1])
+	h.col(s.Color)
+	h.f(s.Blur)
+	if s.SynthBold {
+		h.u64(2)
+	}
+	h.f(s.SynthSlant)
+	if s.RTL {
+		h.u64(1)
+	}
+	h.str(s.Text)
 	for i := 0; i < n; i++ {
-		l.glyphs = append(l.glyphs, s.Glyphs[i])
-		l.gx = append(l.gx, s.X[i])
-		y := 0.0
+		x, y := s.X[i], 0.0
 		if s.Y != nil {
 			y = s.Y[i]
 		}
-		l.gy = append(l.gy, y)
+		if !okCoord(x) || !okCoord(y) {
+			l.glyphs, l.gx, l.gy, l.clusters = l.glyphs[:first], l.gx[:first], l.gy[:first], l.clusters[:first]
+			return l.errf("%w: glyph position", ErrListRange)
+		}
 		c := int32(i)
 		if s.Clusters != nil {
 			c = s.Clusters[i]
 		}
-		l.clusters = append(l.clusters, c)
+		k := int(first) + i
+		l.glyphs[k], l.gx[k], l.gy[k], l.clusters[k] = s.Glyphs[i], x, y, c
+		h.u64(uint64(s.Glyphs[i]) | uint64(uint32(c))<<32)
+		h.u64(math.Float64bits(x+0) ^ bits.RotateLeft64(math.Float64bits(y+0), 29))
 	}
 	l.textUnits += len(s.Text)
 	l.runs = append(l.runs, RunData{Face: s.Face, FaceIndex: fi, Size: s.Size, Origin: s.Origin, Color: s.Color, Text: s.Text, RTL: s.RTL, Blur: s.Blur, SynthBold: s.SynthBold, SynthSlant: s.SynthSlant, Shadow: s.Shadow, first: first, n: int32(n)})
@@ -291,27 +313,6 @@ func (l *DisplayList) DrawGlyphRun(id ItemID, s GlyphRunSpec) error {
 		if l.minor < 1 {
 			l.minor = 1
 		}
-	}
-	h := newHasher(ItemGlyphRun)
-	h.u64(FaceKey(s.Face))
-	h.f(s.Size)
-	h.f(s.Origin[0])
-	h.f(s.Origin[1])
-	h.col(s.Color)
-	h.f(s.Blur)
-	if s.SynthBold {
-		h.u64(2)
-	}
-	h.f(s.SynthSlant)
-	if s.RTL {
-		h.u64(1)
-	}
-	h.str(s.Text)
-	for i := 0; i < n; i++ {
-		h.u64(uint64(s.Glyphs[i]))
-		h.f(l.gx[int(first)+i])
-		h.f(l.gy[int(first)+i])
-		h.u64(uint64(uint32(l.clusters[int(first)+i])))
 	}
 	return l.leaf(Item{Kind: ItemGlyphRun, ID: id, Rect: local, aux: int32(len(l.runs) - 1)}, local, uint64(h))
 }

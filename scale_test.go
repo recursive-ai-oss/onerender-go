@@ -41,13 +41,21 @@ func TestCaretBlinkPatchesOneItem(t *testing.T) {
 			t.Fatalf("blink %d: patched list differs from a fresh paint", i)
 		}
 	}
-	// Typing still paints in full.
+	// A typed letter is patched into the list rather than painted in full,
+	// and the list is the one a fresh paint makes.
 	p.InsertText("x")
 	if err := p.Paint(l, PaintOptions{}); err != nil {
 		t.Fatal(err)
 	}
-	if p.fullPaints == base {
-		t.Fatal("an edit did not paint the page")
+	if p.fullPaints != base {
+		t.Fatal("a typed letter painted the page in full")
+	}
+	fresh := NewDisplayList()
+	if err := p.Paint(fresh, PaintOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	if !listsEqual(t, fresh, l) {
+		t.Fatal("the list patched for a typed letter differs from a fresh paint")
 	}
 }
 

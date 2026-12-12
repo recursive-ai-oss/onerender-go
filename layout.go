@@ -255,6 +255,10 @@ func (s staticAlign) offset(boxSize float64) float64 {
 
 type layoutCtx struct {
 	p *Page
+	// hlSub is set while the general layout makes the lines of one hard line
+	// for layoutHardLines, and hlBuf is its scratch.
+	hlSub bool
+	hlBuf []byte
 	// flexContent makes replacedSize give a flex item's content size on one
 	// axis: 1 reads the specified width as auto and ignores min-width and
 	// max-width, 2 does the same for the height (CSS Flexbox 1 sections 4.5

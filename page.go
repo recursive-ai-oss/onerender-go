@@ -244,11 +244,16 @@ type Page struct {
 	nodeFrags [][]fragRect
 	indexed   bool // nodeFrags describes the current fragment tree
 
+	// idMap is the source map of ASCII text kept as it is: entry i is i.
+	idMap []int32
+	// idxStack is the working stack of indexFragments, kept between layouts.
+	idxStack []idxFrame
 	// srcMaps caches the source maps of text boxes for one layout.
 	srcMaps       map[segKey][]int32
 	srcMapLayouts int
 	srcMapBytes   int
 	srcMapBuilds  int
+	pp            patchState
 	fullPaints    int // paints that built a list from scratch; tests count them
 	pseudoShare   map[pseudoKey]*Style
 	pseudoShareOf *onehtml.Styles
@@ -484,6 +489,7 @@ func (p *Page) layoutPass(ctx context.Context) error {
 		p.refreshControls()
 		p.resolveGenerated()
 	}
+	p.patchPassStart(textOnly)
 	p.lastGen, p.lastTextGen = p.tree.gen, p.tree.textGen
 	p.ensureBoxes()
 	if p.rootBox == nil {
@@ -561,6 +567,7 @@ func (p *Page) layoutPass(ctx context.Context) error {
 	p.root = f
 	p.laidOut = true
 	p.indexed = false
+	p.patchPassEnd()
 	p.sweepFrags()
 	p.clampScrolls()
 	p.resnap()
@@ -711,6 +718,16 @@ func (p *Page) Root() *Fragment {
 	return p.root
 }
 
+// idxFrame is a fragment waiting in indexFragments with where its parent put
+// it.
+type idxFrame struct {
+	f      *Fragment
+	ox, oy float64
+	mat    affine
+	cx, cw float64 // the parent's content box left and width
+	cdx    float64 // how far right of the first column the fragment's column lies
+}
+
 func (p *Page) indexFragments() {
 	n := len(p.tree.nodes)
 	if cap(p.nodeFrags) >= n {
@@ -724,14 +741,8 @@ func (p *Page) indexFragments() {
 	if p.root == nil {
 		return
 	}
-	type fr struct {
-		f      *Fragment
-		ox, oy float64
-		mat    affine
-		cx, cw float64 // the parent's content box left and width
-		cdx    float64 // how far right of the first column the fragment's column lies
-	}
-	stack := []fr{{p.root, 0, 0, identityAffine, 0, 0, 0}}
+	stack := append(p.idxStack[:0], idxFrame{p.root, 0, 0, identityAffine, 0, 0, 0})
+	defer func() { clear(stack[:cap(stack)]); p.idxStack = stack[:0] }()
 	maxX, maxY := 0.0, 0.0
 	for len(stack) > 0 {
 		cur := stack[len(stack)-1]
@@ -771,7 +782,7 @@ func (p *Page) indexFragments() {
 			if ch.Kind == FragColumn {
 				cdx += ch.X - f.Children[0].X
 			}
-			stack = append(stack, fr{ch, x, y, mat, x + f.padL, f.contW, cdx})
+			stack = append(stack, idxFrame{ch, x, y, mat, x + f.padL, f.contW, cdx})
 		}
 	}
 	p.docW, p.docH = maxX, maxY
