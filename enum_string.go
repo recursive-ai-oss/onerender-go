@@ -323,6 +323,17 @@ func (v ForcedColorAdjust) String() string {
 	return "ForcedColorAdjust(" + strconv.FormatInt(int64(v), 10) + ")"
 }
 
+var formThemeNames = [...]string{"desktop", "android", "ios"}
+
+// String returns the keyword the value stands for, as CSS or the DOM spells it,
+// or FormTheme(n) for a value outside the enumeration.
+func (v FormTheme) String() string {
+	if int64(v) >= 0 && int64(v) < int64(len(formThemeNames)) {
+		return formThemeNames[v]
+	}
+	return "FormTheme(" + strconv.FormatInt(int64(v), 10) + ")"
+}
+
 var formatNames = [...]string{"bold", "italic", "underline"}
 
 // String returns the keyword the value stands for, as CSS or the DOM spells it,

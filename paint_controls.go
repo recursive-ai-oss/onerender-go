@@ -482,6 +482,16 @@ func (q *painter) paintNativeAfter(f *Fragment, g *boxGeom, st *Style) {
 }
 
 func (c *faceCtx) checkbox(ctl *ctl, bb Rect) {
+	switch c.themed() {
+	case FormThemeIOS:
+		c.iosCheckbox(ctl, bb, false)
+		return
+	case FormThemeAndroid:
+		if ctl.indet {
+			c.androidMixedCheckbox(bb)
+			return
+		}
+	}
 	size := math.Min(bb.W, bb.H)
 	r := Rect{bb.X + (bb.W-size)/2, bb.Y + (bb.H-size)/2, size, size}
 	k := size / 13
@@ -533,6 +543,10 @@ func (c *faceCtx) checkbox(ctl *ctl, bb Rect) {
 }
 
 func (c *faceCtx) radio(ctl *ctl, bb Rect) {
+	if c.themed() == FormThemeIOS {
+		c.iosCheckbox(ctl, bb, true)
+		return
+	}
 	size := math.Min(bb.W, bb.H)
 	r := Rect{bb.X + (bb.W-size)/2, bb.Y + (bb.H-size)/2, size, size}
 	k := size / 13
@@ -584,6 +598,10 @@ func (c *faceCtx) partRel(part string, bb Rect) (Rect, bool) {
 }
 
 func (c *faceCtx) rangeFace(bb Rect) {
+	if c.themed() == FormThemeIOS {
+		c.iosRange(bb)
+		return
+	}
 	accent := c.accent()
 	fill, track, edge := accent, rgb8(239, 239, 239), rgb8(178, 178, 178)
 	if c.off {
@@ -651,6 +669,10 @@ func (c *faceCtx) plainProgress(bb Rect) {
 }
 
 func (c *faceCtx) progress(bb Rect) {
+	if c.themed() == FormThemeIOS {
+		c.iosProgress(bb)
+		return
+	}
 	frac := progressFraction(c.q.p.tree, c.node)
 	if c.forced && bb.H > 8 {
 		// Forced colors mode draws the bar eight pixels thick, centred
@@ -690,6 +712,10 @@ func (c *faceCtx) progress(bb Rect) {
 }
 
 func (c *faceCtx) meter(bb Rect) {
+	if c.themed() == FormThemeIOS {
+		c.iosMeter(bb)
+		return
+	}
 	bar, ok := c.partRel(ControlPartMeterBar, bb)
 	if !ok {
 		return

@@ -138,7 +138,8 @@ type paintOp struct {
 	sc    *scopeNode
 	first bool // the first piece of an inline box
 	last  bool
-	late  bool // opBox of a cell whose collapsed borders come in a separate op
+	late  bool  // opBox of a cell whose collapsed borders come in a separate op
+	seg   int32 // opReplaced of an svg cut around foreignObject elements: the piece it draws
 }
 
 type scEnt struct {
@@ -181,6 +182,9 @@ type painter struct {
 	// sp is set while a list is painted with [PaintOptions.ScrollPatch].
 	sp   *scrollInfo
 	seen []bool
+	// cuts holds the pieces of the svg boxes cut around foreignObject
+	// elements, see foreign_order.go.
+	cuts map[*Box]*svgCuts
 	// inlineClipRef holds the clip-path reference box of the first fragment
 	// of each inline box that has been cut so far, see pushClipShape.
 	inlineClipRef map[NodeID]Rect
@@ -1811,6 +1815,25 @@ func (q *painter) addEnt(c *Fragment, px, py float64, sc *scopeNode, ls *scLists
 	if st.Position == PositionFixed {
 		sc = q.fixedClipScopes(c, sc)
 	}
+	var after *scEnt
+	if c.Box.cd().fobj && c.parent != nil && c.parent.Box != nil {
+		// The drawing of the svg is cut at its foreignObject elements: the
+		// pieces around this one paint with it, in document order.
+		if cuts := q.cutsOf(c.parent.Box); cuts != nil {
+			seg := func(k int32) scEnt {
+				op := paintOp{kind: opReplaced, f: c.parent, x: px, y: py, sc: sc, seg: k}
+				return scEnt{f: c, ox: px, oy: py, order: q.order, sc: sc, pseudo: true, ops: []paintOp{op}}
+			}
+			if k, ok := cuts.lead[c.Node]; ok {
+				e := seg(k)
+				ls.zero = append(ls.zero, e)
+			}
+			if cuts.tail >= 1 && cuts.last == c.Node {
+				e := seg(cuts.tail)
+				after = &e
+			}
+		}
+	}
 	e := scEnt{f: c, ox: px, oy: py, z: st.ZIndex, order: q.order, sc: sc, pseudo: !isSC}
 	if !st.ZIndexSet || !isSC || !zIndexApplies(c.Box) {
 		e.z = 0
@@ -1831,6 +1854,25 @@ func (q *painter) addEnt(c *Fragment, px, py float64, sc *scopeNode, ls *scLists
 	default:
 		ls.zero = append(ls.zero, e)
 	}
+	if after != nil && e.z == 0 {
+		ls.zero = append(ls.zero, *after)
+	}
+}
+
+// cutsOf returns the pieces of the svg box b, or nil when it is not cut.
+func (q *painter) cutsOf(b *Box) *svgCuts {
+	if len(b.cd().fobjs) == 0 {
+		return nil
+	}
+	if c, ok := q.cuts[b]; ok {
+		return c
+	}
+	if q.cuts == nil {
+		q.cuts = map[*Box]*svgCuts{}
+	}
+	c := q.p.svgCutsOf(b)
+	q.cuts[b] = c
+	return c
 }
 
 // fixedClipScopes adds to sc the clip property of the ancestors of a fixed
