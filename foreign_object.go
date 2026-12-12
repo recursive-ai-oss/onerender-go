@@ -4,6 +4,8 @@ import (
 	"math"
 	"strconv"
 	"strings"
+
+	"recursiveai.org/go/onehtml"
 )
 
 // foreignObject (SVG 2 section 'foreignObject'): an element of an inline svg
@@ -223,7 +225,6 @@ func svgUserLength(t *Tree, id NodeID, name string, basis float64) (float64, boo
 // contW and contH are the content box in pixels, z the zoom of the svg.
 func (c *layoutCtx) svgUserMatrix(root, fo NodeID, contW, contH, z float64) (m affine, vx, vy, vw, vh float64) {
 	t := c.p.tree
-	m = identityAffine
 	if bx, by, bw, bh, ok := svgViewBoxOf(t, root); ok {
 		par, _ := t.Attr(root, "preserveAspectRatio")
 		m = svgViewportMatrix(bx, by, bw, bh, par, contW, contH)
@@ -397,8 +398,8 @@ func (c *layoutCtx) svgForeign(b *Box, f *Fragment) {
 		}
 		w := size(st.Width, "width", vw)
 		h := size(st.Height, "height", vh)
-		ux, _ := svgUserLength(t, fb.Node, "x", vw)
-		uy, _ := svgUserLength(t, fb.Node, "y", vh)
+		ux, _ := c.p.svgGeomLength(fb.Node, "x", vw)
+		uy, _ := c.p.svgGeomLength(fb.Node, "y", vh)
 		// The box is laid out in pixels of its own; the part of the user
 		// space mapping that zoom does not already make is a transform about
 		// its corner.
@@ -449,4 +450,34 @@ func (q *painter) userOrigin(node NodeID, box Rect) (x, y float64) {
 		return box.X + fb.cd().fobjUser[0], box.Y + fb.cd().fobjUser[1]
 	}
 	return box.X, box.Y
+}
+
+// filterUserOrigin is where the user space origin lies relative to the corner
+// of f's box, for the region of a userSpaceOnUse filter: zero except for a
+// foreignObject (see userOrigin).
+func (q *painter) filterUserOrigin(f *Fragment) [2]float64 {
+	if f.Box != nil && f.Box.cd().fobj {
+		return f.Box.cd().fobjUser
+	}
+	return [2]float64{}
+}
+
+// svgGeomLength reads a geometry of a foreignObject in user units: the
+// property a rule gave (SVG 2 section 4.2: x and y are properties that
+// override the attribute), else the attribute.
+func (p *Page) svgGeomLength(id NodeID, name string, basis float64) (float64, bool) {
+	if d := p.tree.nodes[id].domIndex; d >= 0 && int(d) < len(p.csOf) && p.csOf[d] != nil {
+		cs := p.csOf[d]
+		if src, ok := cs.Source(name); ok && (src.Kind == onehtml.SourceSheet || src.Kind == onehtml.SourceInline) {
+			v := trimSpace(cs.Get(name))
+			if k := len(v); k > 1 && v[k-1] == '%' {
+				if f, ok := parseNum(v[:k-1]); ok {
+					return float64(f*basis) / 100, true
+				}
+			} else if f, ok := svgLengthPx(v); ok {
+				return f, true
+			}
+		}
+	}
+	return svgUserLength(p.tree, id, name, basis)
 }

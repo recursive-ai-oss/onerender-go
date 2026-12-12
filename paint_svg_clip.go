@@ -189,7 +189,7 @@ func (q *painter) filterElement(id string) NodeID {
 // region it reports holds the filter region (Filter Effects 1 section 4.3:
 // the default is 10% beyond the box on each side), so an element that paints
 // nothing still gets a layer to draw the filter's output in.
-func (q *painter) svgFilterOp(id string, box Rect) (FilterOp, bool) {
+func (q *painter) svgFilterOp(id string, box Rect, user [2]float64) (FilterOp, bool) {
 	t := q.p.tree
 	fe := q.filterElement(id)
 	if fe == NoNode {
@@ -199,7 +199,7 @@ func (q *painter) svgFilterOp(id string, box Rect) (FilterOp, bool) {
 	if !ok {
 		return FilterOp{}, false
 	}
-	reg, vals := filterRegion(func(name string) (string, bool) { return t.Attr(fe, name) }, box)
+	reg, vals := filterRegion(func(name string) (string, bool) { return t.Attr(fe, name) }, box, user)
 	if len(vals) > 0 {
 		body = setFilterAttrs(body, vals)
 	}
@@ -259,7 +259,7 @@ func (q *painter) externalFilterOp(addr, id string, box Rect) (FilterOp, bool) {
 	if !ok {
 		return FilterOp{}, false
 	}
-	reg, _ := filterRegion(func(name string) (string, bool) { v, ok := attrs[name]; return v, ok }, box)
+	reg, _ := filterRegion(func(name string) (string, bool) { v, ok := attrs[name]; return v, ok }, box, [2]float64{})
 	return FilterOp{Kind: FilterSVG, Ref: id, Doc: string(data), Box: box, Region: reg}, true
 }
 
@@ -270,8 +270,11 @@ func (q *painter) externalFilterOp(addr, id string, box Rect) (FilterOp, bool) {
 // mean what the section says for an element with a CSS box: objectBoundingBox
 // values are fractions of the box (a length counts as its px value,
 // unitless), and userSpaceOnUse percentages are of the reference box. vals
-// holds the resolved attribute values.
-func filterRegion(attr func(string) (string, bool), box Rect) (Rect, map[string]string) {
+// holds the resolved attribute values. origin is where the user space origin lies
+// relative to the box's corner: zero, except for a foreignObject, whose box
+// stands at the element's x and y in that space, so a userSpaceOnUse region
+// is moved by it.
+func filterRegion(attr func(string) (string, bool), box Rect, origin [2]float64) (Rect, map[string]string) {
 	reg := Rect{box.X - 0.1*box.W, box.Y - 0.1*box.H, 1.2 * box.W, 1.2 * box.H}
 	user, _ := attr("filterUnits")
 	userSpace := trimSpace(user) == "userSpaceOnUse"
@@ -301,6 +304,9 @@ func filterRegion(attr func(string) (string, bool), box Rect) (Rect, map[string]
 			continue
 		}
 		if ok && (m.dim == dimNumber || m.dim == dimLength) && !math.IsInf(m.v, 0) {
+			if userSpace && i < 2 {
+				m.v += origin[i]
+			}
 			v[i], have[i] = m.v, true
 			vals[name] = strconv.FormatFloat(m.v, 'f', -1, 64)
 		}
