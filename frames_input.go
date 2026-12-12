@@ -98,10 +98,13 @@ func (p *Page) hasFrameElements() bool {
 	if p.tree == nil {
 		return false
 	}
-	if p.fscanOK && p.fscanLayouts == p.layouts {
+	// A pass that only recoloured boxes changes no element, so it leaves the
+	// answer as it was.
+	layouts := p.layouts - p.recolLayouts
+	if p.fscanOK && p.fscanLayouts == layouts {
 		return p.fscanHas
 	}
-	p.fscanOK, p.fscanLayouts, p.fscanHas = true, p.layouts, false
+	p.fscanOK, p.fscanLayouts, p.fscanHas = true, layouts, false
 	if p.fdepth >= maxFrameDepth {
 		return false
 	}

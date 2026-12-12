@@ -164,7 +164,13 @@ type painter struct {
 	salt ItemID
 	// run is the stretch of lines being emitted, see paint_patch.go; runsOff
 	// stops it being noted.
-	run            runNote
+	run runNote
+	// recs, when set, receives a record of every op emitted, see
+	// displaylist_patch.go; recBad says an op was met that a patch cannot
+	// stand in for.
+	recs           *[]opRec
+	recBad         bool
+	recBuf         []opRec // working space of a patch
 	pendRun        bool
 	runsOff        bool
 	skipCollBorder bool // paintBorder draws nothing: a cell's collapsed borders paint later
@@ -361,6 +367,24 @@ func (p *Page) PaintContext(ctx context.Context, l *DisplayList, opts PaintOptio
 		if l.paintedBy == p {
 			return nil
 		}
+	} else if ok && !steady && l.paintedBy == p && l.mark.recol != mk.recol && l.mark.withRecol(mk.recol) == mk && p.patchRecolour(l, opts) {
+		// Only colours changed, in boxes whose layout did not: their ops are
+		// painted again where their items stand.
+		if mk, ok := p.paintMarkFor(l, opts); ok {
+			l.mark = mk
+		}
+		return nil
+	} else if ok && !steady && l.paintedBy == p && l.mark.edit != mk.edit && l.mark.withEdit(mk.edit).withCaret(mk.caret).withCtls(mk.ctls) == mk && p.patchEdit(l, opts, mk) {
+		// A block was laid out alone: the items of what it holds are painted
+		// again where they stand and the boxes it moved are shifted.
+		if mk, ok := p.paintMarkFor(l, opts); ok {
+			l.mark = mk
+		} else {
+			l.paintedBy = nil
+		}
+		if l.paintedBy == p {
+			return nil
+		}
 	} else if ok && l.paintedBy == p && l.mark.caret != mk.caret && l.mark.withCaret(mk.caret) == mk && p.patchCaret(l) {
 		// Only the blink of an editing host's caret has moved: the caret is
 		// the last item, so it comes off or goes on and nothing is painted
@@ -384,6 +408,7 @@ func (p *Page) PaintContext(ctx context.Context, l *DisplayList, opts PaintOptio
 	l.Clear()
 	p.fullPaints++
 	p.pp.reset()
+	p.pedit.reset()
 	if p.anim != nil {
 		p.anim.beginPaint()
 	}
@@ -392,6 +417,9 @@ func (p *Page) PaintContext(ctx context.Context, l *DisplayList, opts PaintOptio
 	}
 	q := &painter{p: p, l: l, dpr: p.opts.DevicePixelRatio, tags: opts.Tags, pool: p.ppool, ctx: ctx}
 	q.runsOff = p.focusedHost() == NoNode || p.paged != nil
+	if p.paged == nil && !opts.Tags && !opts.ScrollPatch {
+		q.recs = &l.os.recs
+	}
 	q.cull = p.cullAllowed(opts, q.runsOff)
 	if q.dpr <= 0 {
 		q.dpr = 1
@@ -403,6 +431,13 @@ func (p *Page) PaintContext(ctx context.Context, l *DisplayList, opts PaintOptio
 		return nil
 	}
 	p.paintBody(q, true)
+	if q.recs != nil {
+		o := &l.os
+		o.ok = !q.recBad && !q.canvasInRoot && !l.frames && l.err == nil
+		o.canvasFrom = q.canvasFrom
+		o.cull = q.cull
+		p.captureCtls(l)
+	}
 	p.mediaPainted()
 	if p.anim != nil {
 		p.anim.endPaint()
@@ -436,9 +471,15 @@ func (p *Page) paintBody(q *painter, popup bool) {
 	if !q.canvasInRoot {
 		q.paintCanvas()
 	}
+	if q.recs != nil {
+		q.l.os.canvas = [2]int32{0, int32(len(q.l.items))}
+	}
 	q.paintContext(p.root, 0, 0, nil)
 	for len(q.open) > 0 {
 		q.popOpen()
+	}
+	if q.recs != nil {
+		q.l.os.bodyEnd = int32(len(q.l.items))
 	}
 	if popup {
 		q.paintMediaMenu()
@@ -452,13 +493,18 @@ func (p *Page) paintBody(q *painter, popup bool) {
 type paintMark struct {
 	layouts int
 	pgen    int
+	// recol counts the recolourings the page made in place.
+	recol int
+	// edit counts the layouts of one block alone, which a patch follows.
+	edit    int
 	scroll  uint64
 	fonts   int
 	stamp   uint64
 	tags    bool
 	dpr     float64
 	vw, vh  float64
-	ctl     uint64 // the signature of control and interaction state
+	ctl     uint64 // the signature of interaction state
+	ctls    uint64 // the sum of what each control paints from
 	images  int
 	scrollP bool
 	caret   caretMark
@@ -485,6 +531,24 @@ func (p *Page) caretMark() caretMark {
 // withLayouts is m with its layout count set to n.
 func (m paintMark) withLayouts(n int) paintMark {
 	m.layouts = n
+	return m
+}
+
+// withRecol is m with its recolour count set to n.
+func (m paintMark) withRecol(n int) paintMark {
+	m.recol = n
+	return m
+}
+
+// withEdit is m with its count of layouts of one block alone set to n.
+func (m paintMark) withEdit(n int) paintMark {
+	m.edit = n
+	return m
+}
+
+// withCtls is m with the sum of what its controls paint from set to n.
+func (m paintMark) withCtls(n uint64) paintMark {
+	m.ctls = n
 	return m
 }
 
@@ -528,7 +592,8 @@ func (p *Page) markOf(l *DisplayList, opts PaintOptions) paintMark {
 	if p.fonts != nil && p.fonts.host != nil {
 		gen = p.fonts.host.gen
 	}
-	return paintMark{p.layouts, p.paintGen + p.imageGen(), p.scrollGen, gen, l.stamp, opts.Tags, p.opts.DevicePixelRatio, p.opts.Width, p.opts.Height, p.controlSig(), len(p.imgs.list), opts.ScrollPatch, p.caretMark()}
+	ctlBase, ctlSum := p.controlSigParts()
+	return paintMark{p.layouts - p.recolLayouts - p.editLayouts, p.imageGen(), p.paintGen, p.editLayouts, p.scrollGen, gen, l.stamp, opts.Tags, p.opts.DevicePixelRatio, p.opts.Width, p.opts.Height, ctlBase, ctlSum, len(p.imgs.list), opts.ScrollPatch, p.caretMark()}
 }
 
 // uid makes an item id for an owner and part, bumping the sub-index when the
@@ -846,6 +911,7 @@ func (q *painter) paintCtx(f *Fragment, ox, oy float64, sc *scopeNode, pl *plane
 		defer func() { q.nocull-- }()
 	}
 	if pl == nil && q.p3 == nil && !isRoot && f.Kind == FragBox && preserves3D(st) {
+		q.recBad = true // the planes of a 3D context are made apart
 		q.paint3D(f, ox, oy, sc)
 		return
 	}
@@ -1187,32 +1253,44 @@ func (q *painter) emitOps(ops []paintOp) {
 		}
 		q.setChain(op.sc)
 		q.startRun()
-		switch op.kind {
-		case opBox:
-			q.paintBoxOp(op)
-		case opInlineBox:
-			q.paintInlineBox(op)
-		case opText:
-			q.paintText(op)
-		case opLineBG:
-			q.paintLineBG(op)
-		case opReplaced:
-			q.paintReplaced(op)
-		case opOutline:
-			q.paintOutline(op)
-		case opScrollbars:
-			if q.canvasInRoot && op.f == q.rootFrag() {
-				q.rootBars = append(q.rootBars, *op)
-				continue
-			}
-			q.paintScrollbars(op)
-		case opCollBorder:
-			q.paintCollBorderOp(op)
-		case opResizeHandle:
-			q.paintResizeHandle(op)
+		start, depth := int32(len(q.l.items)), len(q.l.stack)
+		if !q.paintOne(op) {
+			continue
 		}
+		q.noteRec(op, start, depth)
 	}
 	q.closeRun()
+}
+
+// paintOne paints the items of one op into the list as its scope chain stands.
+// It reports false when the op's items are held back: the scroll bars of the
+// viewport paint inside the root's effects, after its content.
+func (q *painter) paintOne(op *paintOp) bool {
+	switch op.kind {
+	case opBox:
+		q.paintBoxOp(op)
+	case opInlineBox:
+		q.paintInlineBox(op)
+	case opText:
+		q.paintText(op)
+	case opLineBG:
+		q.paintLineBG(op)
+	case opReplaced:
+		q.paintReplaced(op)
+	case opOutline:
+		q.paintOutline(op)
+	case opScrollbars:
+		if q.canvasInRoot && op.f == q.rootFrag() {
+			q.rootBars = append(q.rootBars, *op)
+			return false
+		}
+		q.paintScrollbars(op)
+	case opCollBorder:
+		q.paintCollBorderOp(op)
+	case opResizeHandle:
+		q.paintResizeHandle(op)
+	}
+	return true
 }
 
 func skipVisible(st *Style) bool { return st.Visible != VisibilityVisible }

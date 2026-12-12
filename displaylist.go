@@ -636,6 +636,10 @@ type RunData struct {
 	// Shadow marks a text-shadow run, drawn as the silhouette of colour glyphs.
 	Shadow   bool
 	first, n int32
+	// pre hashes the run without its origin; fixed says the caller gave the
+	// bounds rather than leaving the list to derive them.
+	pre   uint64
+	fixed bool
 }
 
 // TagRole is a PDF structure type (ISO 32000-2 section 14.8.4) or Artifact.
@@ -910,6 +914,8 @@ type DisplayList struct {
 	sp *scrollInfo
 	// lineRuns says which items each block of lines made, see paint_patch.go.
 	lineRuns map[*Box]lineRun
+	// os says which items each op of the paint made, see displaylist_patch.go.
+	os opState
 }
 
 // NewDisplayList returns an empty list.
@@ -949,6 +955,7 @@ func (l *DisplayList) Clear() {
 	}
 	l.faces = l.faces[:0]
 	clear(l.lineRuns)
+	l.os.reset()
 	l.textUnits, l.minor, l.pathVerbs, l.strings = 0, 0, 0, 0
 	l.node = NoNode
 	l.err = nil

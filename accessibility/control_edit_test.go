@@ -39,8 +39,17 @@ func TestTextAreaReshapeFactsEqualFresh(t *testing.T) {
 		return p
 	}
 	ids := regexp.MustCompile(`\b(ID|Parent|SelectionAnchorNode):\d+ ?`)
-	dump := func(p *onerender.Page) string {
-		f, err := accessibility.FromPage(p, accessibility.Options{})
+	dump := func(p *onerender.Page, kept *onerender.DisplayList) string {
+		var f *accessibility.Facts
+		var err error
+		if kept != nil {
+			// the list the page keeps patching, not one painted afresh
+			if err = p.Paint(kept, onerender.PaintOptions{}); err == nil {
+				f, err = accessibility.FromLayout(p, kept, accessibility.Options{})
+			}
+		} else {
+			f, err = accessibility.FromPage(p, accessibility.Options{})
+		}
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -51,6 +60,7 @@ func TestTextAreaReshapeFactsEqualFresh(t *testing.T) {
 	h := byIDNode(t, p, "t")
 	p.Focus(h, onerender.FocusOptions{FromKeyboard: true})
 	typed := ""
+	kept := onerender.NewDisplayList()
 	for i, key := range []string{"a", "Enter", "b", "Enter", "c", "Backspace", "Enter", "Enter", "e", "Backspace", "Backspace", "Backspace"} {
 		p.KeyDown(onerender.KeyInput{Key: key})
 		switch key {
@@ -65,7 +75,7 @@ func TestTextAreaReshapeFactsEqualFresh(t *testing.T) {
 		fh := byIDNode(t, fresh, "t")
 		fresh.Focus(fh, onerender.FocusOptions{FromKeyboard: true})
 		fresh.SetSelectionRange(fh, len(typed), len(typed), false)
-		if a, b := dump(p), dump(fresh); a != b {
+		if a, b := dump(p, kept), dump(fresh, nil); a != b {
 			n := 0
 			for n < len(a) && n < len(b) && a[n] == b[n] {
 				n++

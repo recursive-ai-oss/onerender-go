@@ -69,10 +69,14 @@ type Fragment struct {
 	// slice makes of them.
 	kids *childIndex
 
-	pooled    bool
-	shared    bool // a copy points at this fragment's lists, which stay out of the pool
-	ownKids   bool
-	mk        uint32
+	pooled  bool
+	shared  bool // a copy points at this fragment's lists, which stay out of the pool
+	ownKids bool
+	mk      uint32
+	// pmark and pdy tell a patch of the display list which fragments an edit
+	// laid out again or moved, and by how much; see paint_edit.go.
+	pmark     uint32
+	pdy       float32
 	spareRuns []*GlyphRun
 	// ovf is the scrollable overflow in the fragment's own coordinates, valid
 	// when ovfOK; clipX and clipY say the box clips that axis; scr is set on
