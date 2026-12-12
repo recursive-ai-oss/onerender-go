@@ -103,6 +103,10 @@ type hitWalk struct {
 	depth int
 	order int     // tree order of the fragments visited so far
 	rank  []int32 // document-order number of each node, built when a tier needs it
+	// view, when set, is the viewport in page space: a box that clips its
+	// content on both axes and lies wholly outside it is left out with all
+	// it holds, since no query point can reach any of it.
+	view *Rect
 }
 
 // ElementFromPoint lays the page out when it is dirty and returns the
@@ -476,7 +480,14 @@ func (w *hitWalk) buildContext(f *Fragment, ox, oy float64, mat affine, clips []
 			push(c, cx, cy, fr.clips)
 			continue
 		}
-		blocks = append(blocks, mk(c.Node, Rect{cx, cy, c.W, c.H}, w.radii(c), fr.clips, skipOf(st)))
+		bi := mk(c.Node, Rect{cx, cy, c.W, c.H}, w.radii(c), fr.clips, skipOf(st))
+		if w.view != nil && c.clipX && c.clipY && st.Paint.ClipMargin <= 0 && !rectsMeet(bi.bb, *w.view) {
+			// Overflow clips the descendants to the padding box, which lies inside
+			// the border box (CSS Overflow 3 section 3); positioned descendants
+			// whose containing block lies outside are not in this fragment's subtree.
+			continue
+		}
+		blocks = append(blocks, bi)
 		cc := fr.clips
 		if clipsContent(c) {
 			cc = w.addClip(c, cx, cy, inv, fr.clips)
@@ -1197,3 +1208,8 @@ func inShape(figs [][]shapePt, evenOdd bool, x, y float64) bool {
 // clip-path property rather than the clip property, which carries a "clip "
 // prefix.
 func clipPathStacks(cp string) bool { return cp != "" && !hasPrefix(cp, "clip ") }
+
+// rectsMeet reports whether two rectangles share any area or edge.
+func rectsMeet(a, b Rect) bool {
+	return a.X <= b.X+b.W && b.X <= a.X+a.W && a.Y <= b.Y+b.H && b.Y <= a.Y+a.H
+}

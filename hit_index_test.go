@@ -50,6 +50,11 @@ var hitPieces = []string{
 	"opacity:.5;margin:%dpx;padding:%dpx",
 	"clip-path:circle(%[3]dpx at 20px 20px);width:%[3]dpx;height:%[4]dpx",
 	"height:%[4]dpx",
+	"overflow:hidden;height:%[4]dpx;width:%[3]dpx",
+	"overflow:hidden;position:relative;margin-top:-%[1]dpx;height:%[4]dpx",
+	"overflow:hidden;margin-left:%[2]dpx;height:%[1]dpx;border-radius:%[2]dpx",
+	"overflow-x:hidden;height:%[4]dpx;width:%[3]dpx",
+	"overflow:clip;overflow-clip-margin:%[1]dpx;height:%[4]dpx;width:%[3]dpx",
 }
 
 func hitStyle(r *rand.Rand) string {
@@ -65,9 +70,9 @@ func hitStyle(r *rand.Rand) string {
 // change that the kept hit items answer at random points as a scan of the
 // whole page does.
 func TestHitIndexEqualsFullScan(t *testing.T) {
-	seeds := 40
+	seeds := 80
 	if testing.Short() {
-		seeds = 12
+		seeds = 30
 	}
 	for seed := range seeds {
 		r := rand.New(rand.NewSource(int64(seed)))

@@ -20,10 +20,9 @@ func paintOnlyStyleChange(a, b *Style) bool {
 	x.Color = b.Color
 	x.TextFill, x.HasTextFill = b.TextFill, b.HasTextFill
 	x.BackgroundColor = b.BackgroundColor
-	x.Paint.Outline.Color = b.Paint.Outline.Color
+	x.Paint.Outline = b.Paint.Outline
 	x.Paint.Deco.Color = b.Paint.Deco.Color
 	x.Opacity = b.Opacity
-	x.Paint.Outline.Width, x.Paint.Outline.Offset = b.Paint.Outline.Width, b.Paint.Outline.Offset
 	if a.Transform != b.Transform {
 		if a.Transform == "" || b.Transform == "" || indexOf(a.Transform, motionToken) >= 0 || indexOf(b.Transform, motionToken) >= 0 {
 			return false
@@ -40,7 +39,7 @@ func paintOnlyStyleChange(a, b *Style) bool {
 // when laid out), a list marker, a form control, paged output, or a text box
 // whose style was made from the box's and so has to follow it.
 func (p *Page) recolourInPlace(box *Box, old, nw *Style) bool {
-	if p.paged != nil || p.forms != nil && len(p.forms.ctls) > 0 {
+	if p.paged != nil || !p.recolourControlsOK(box) {
 		return false
 	}
 	if box.Kind != BoxBlock || !box.built || box.Anonymous || box.cd().marker != nil || old.Display == DisplayListItem {
@@ -112,6 +111,31 @@ func (p *Page) recolourInPlace(box *Box, old, nw *Style) bool {
 		p.dropIndex()
 		for a := moved.parent; a != nil; a = a.parent {
 			a.ovfOK = false
+		}
+	}
+	return true
+}
+
+// recolourControlsOK reports whether a recolouring of box leaves the form
+// controls of the page as they are. A control's value text, placeholder and
+// parts are separate nodes whose styles the page makes from the control's, so
+// a control that has any, or sits inside one that has, is made again; a
+// button, checkbox or radio button has none, and draws its face from its own
+// style when painted. Controls below the box restyle on their own.
+func (p *Page) recolourControlsOK(box *Box) bool {
+	if p.forms == nil || len(p.forms.ctls) == 0 {
+		return true
+	}
+	for a := box; a != nil; a = a.Parent {
+		if a.Node == NoNode {
+			continue
+		}
+		if c := p.forms.ctls[a.Node]; c != nil {
+			switch c.kind {
+			case ckButton, ckCheckbox, ckRadio:
+			default:
+				return false
+			}
 		}
 	}
 	return true
