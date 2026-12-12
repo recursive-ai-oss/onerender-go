@@ -632,6 +632,8 @@ type nodeCold struct {
 	// the element in its parent (see backdrop.go).
 	pbd      NodeID
 	grpAfter bool
+	// grpTabs is set on a container whose scroll-marker-group is in tabs mode.
+	grpTabs bool
 	// gen holds what the generated-content pass last made for a pseudo node.
 	gen genState
 	// img caches the natural size of an image element for the src it was

@@ -38,7 +38,7 @@ func TestScrollControlsListAndPerform(t *testing.T) {
 	p := newTestPage(t, scrollControlsDoc, 400, 300)
 	s := byID(t, p, "s")
 	cs := p.ScrollControls(s)
-	if got, want := describeControls(cs), "tablist: tab:m:current tab:m tab:m tab:m tab:m button:Up:disabled button:Down"; got != want {
+	if got, want := describeControls(cs), "navigation: link:m:current link:m link:m link:m link:m button:Up:disabled button:Down"; got != want {
 		t.Fatalf("controls\n got %s\nwant %s", got, want)
 	}
 	if cs[6].Bounds.W == 0 || cs[1].Bounds.H == 0 {
@@ -54,7 +54,7 @@ func TestScrollControlsListAndPerform(t *testing.T) {
 		t.Fatalf("scrollTop %v, want 87", y)
 	}
 	cs = p.ScrollControls(s)
-	if got, want := describeControls(cs), "tablist: tab:m tab:m:current tab:m tab:m tab:m button:Up button:Down"; got != want {
+	if got, want := describeControls(cs), "navigation: link:m link:m:current link:m link:m link:m button:Up button:Down"; got != want {
 		t.Fatalf("after a page down\n got %s\nwant %s", got, want)
 	}
 	if !p.PerformScrollControl(cs[5].Node) {
@@ -179,12 +179,46 @@ func TestScrollTargetGroupLinks(t *testing.T) {
 }
 
 // With scroll-marker-group: after the group and its markers come after the
-// buttons, the order of the boxes; the roles are those of a tab list.
+// buttons, the order of the boxes; links mode is the default.
 func TestScrollControlsOrderAfter(t *testing.T) {
 	doc := strings.Replace(scrollControlsDoc, "scroll-marker-group:before", "scroll-marker-group:after", 1)
 	p := newTestPage(t, doc, 400, 300)
 	cs := p.ScrollControls(byID(t, p, "s"))
-	if got, want := describeControls(cs), "button:Up:disabled button:Down tablist: tab:m:current tab:m tab:m tab:m tab:m"; got != want {
+	if got, want := describeControls(cs), "button:Up:disabled button:Down navigation: link:m:current link:m link:m link:m link:m"; got != want {
 		t.Fatalf("controls\n got %s\nwant %s", got, want)
+	}
+}
+
+// In tabs mode the group is a tab list, the markers are tabs with the current
+// one selected, and the marked elements are tab panels of which only the
+// current one is exposed (CSS Overflow 5 section 4.1).
+func TestScrollControlsTabsMode(t *testing.T) {
+	doc := strings.Replace(scrollControlsDoc, "scroll-marker-group:before", "scroll-marker-group:tabs before", 1)
+	p := newTestPage(t, doc, 400, 300)
+	s := byID(t, p, "s")
+	cs := p.ScrollControls(s)
+	if got, want := describeControls(cs), "tablist: tab:m:current tab:m tab:m tab:m tab:m button:Up:disabled button:Down"; got != want {
+		t.Fatalf("controls\n got %s\nwant %s", got, want)
+	}
+	for i, c := range cs[1:6] {
+		if c.ElementRole != ScrollRoleTabPanel || c.ElementHidden != (i != 0) {
+			t.Errorf("marker %d: element role %q hidden %v", i, c.ElementRole, c.ElementHidden)
+		}
+	}
+	if cs[0].ElementRole != "" || cs[6].ElementRole != "" {
+		t.Errorf("group or button names a panel: %+v %+v", cs[0], cs[6])
+	}
+	// Either keyword order is valid, and after puts the group last.
+	doc = strings.Replace(scrollControlsDoc, "scroll-marker-group:before", "scroll-marker-group:after tabs", 1)
+	p = newTestPage(t, doc, 400, 300)
+	if got := describeControls(p.ScrollControls(byID(t, p, "s"))); !strings.Contains(got, "tablist:") || strings.HasPrefix(got, "tablist") {
+		t.Errorf("after tabs: %s", got)
+	}
+	// Links mode names no panels.
+	p = newTestPage(t, scrollControlsDoc, 400, 300)
+	for _, c := range p.ScrollControls(byID(t, p, "s")) {
+		if c.ElementRole != "" || c.ElementHidden {
+			t.Errorf("links mode: %+v", c)
+		}
 	}
 }

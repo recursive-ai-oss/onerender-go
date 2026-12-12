@@ -21,7 +21,7 @@ func columnMarkers(t *testing.T, p *Page, c NodeID) []ScrollControl {
 	t.Helper()
 	var out []ScrollControl
 	for _, sc := range p.ScrollControls(c) {
-		if sc.Role == ScrollRoleTab {
+		if sc.Role == ScrollRoleLink {
 			out = append(out, sc)
 		}
 	}
