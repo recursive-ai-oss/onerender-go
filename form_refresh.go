@@ -19,6 +19,8 @@ type formsState struct {
 	autofocused bool
 	// chooser supplies files for file inputs.
 	chooser FileChooser
+	// selectPicker is the host's option picker for selects.
+	selectPicker SelectPicker
 	// bubble is the validation bubble showing, if any.
 	bubble *bubbleState
 }

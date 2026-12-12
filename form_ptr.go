@@ -479,6 +479,9 @@ func (p *Page) afterSelect(sel NodeID, c *ctl, fire bool) {
 }
 
 func (p *Page) pressListbox(sel NodeID, c *ctl, hit NodeID, in PointerInput) {
+	if p.tree.attrBool(sel, "multiple") && in.Modifiers&(ModShift|ModControl|ModMeta) == 0 && p.hostPicksSelect(sel, c) {
+		return
+	}
 	opts := p.selectOptions(sel)
 	idx := -1
 	for i, o := range opts {
@@ -681,6 +684,9 @@ func (p *Page) selectKey(id NodeID, c *ctl, key string, mods Modifiers) bool {
 				return false
 			}
 		} else if key == " " {
+			if p.hostPicksSelect(id, c) {
+				return true
+			}
 			in.open, in.hi = id, max(c.selIndex, 0)
 			return true
 		}
