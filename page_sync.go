@@ -101,6 +101,10 @@ func (p *Page) loadDocument(doc *onehtml.Document, opts ...onehtml.StyleOption) 
 		}
 	} else {
 		p.styleOpts = append(p.styleOpts, onehtml.WithUserStylesheet(formSheet))
+		if css := formThemeSheet(p.opts.FormTheme); css != "" {
+			p.styleOpts = append(p.styleOpts, onehtml.WithUserStylesheet(css))
+			p.userFrom++
+		}
 	}
 	if p.opts.BaseURL != "" {
 		p.styleOpts = append(p.styleOpts, onehtml.WithBaseURL(p.opts.BaseURL))
@@ -338,6 +342,9 @@ func (p *Page) styleFrom(n onehtml.Node, cs *onehtml.ComputedStyle, parent NodeI
 		metaColorScheme(st, n)
 	}
 	applyNative(st, cs, n, p.styles)
+	if themedFace(p.opts.FormTheme, n) && !p.opts.NoUserAgentStyles {
+		st.nat.css = true
+	}
 	applyBase(st, ps, n, p.styles)
 	applyOutlineAccent(st, cs, n, p.styles)
 	fixRubyDisplay(st, ps, n, p.styles)

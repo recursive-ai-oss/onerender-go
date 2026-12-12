@@ -39,6 +39,10 @@ type Options struct {
 	Documents DocumentResolver
 	// Print evaluates media queries for print instead of screen.
 	Print bool
+	// FormTheme chooses the look of controls the author did not style (default
+	// [FormThemeDesktop]). A page the user-agent sheet is switched off for keeps
+	// the desktop look.
+	FormTheme FormTheme
 	// DarkScheme, ReducedMotion select the matching media preferences.
 	DarkScheme, ReducedMotion bool
 	// Media, when set, gives every media feature a host can state (see
