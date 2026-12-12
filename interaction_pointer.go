@@ -474,10 +474,11 @@ func (p *Page) pressDefault(t NodeID, in PointerInput, count int) {
 		}
 	}
 	if f == NoNode {
-		// A press the modal dialog's backdrop or its plain content takes
-		// focuses the dialog itself (observed in browsers).
+		// A press the backdrop of a modal dialog or the plain content of an
+		// open dialog, modal or not, takes focuses the dialog itself
+		// (observed in browsers).
 		for n := t; n != NoNode && p.tree.valid(n); n = p.tree.nodes[n].parent {
-			if i := p.topIndex(n); i >= 0 && p.top[i].modal {
+			if i := p.topIndex(n); i >= 0 && p.top[i].modal || p.tree.Tag(n) == "dialog" && p.hasAttr(n, "open") {
 				f = n
 				break
 			}

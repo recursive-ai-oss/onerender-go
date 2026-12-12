@@ -440,6 +440,9 @@ func (w *hitWalk) buildContext(f *Fragment, ox, oy float64, mat affine, clips []
 			if !st.ZIndexSet || !sc || !zIndexApplies(cb) {
 				e.z = 0
 			}
+			if sc && len(w.p.top) > 0 {
+				e.z = w.p.topLayerZ(c.Node, e.z)
+			}
 			if !sc {
 				ip := pl.getHolder()
 				w.buildContext(c, fr.x, fr.y, mat, fr.clips, ip, ls)

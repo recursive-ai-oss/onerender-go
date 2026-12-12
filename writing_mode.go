@@ -386,7 +386,7 @@ func (c *layoutCtx) remeasureScrollIn(f *Fragment, old *scrollData, cb float64, 
 		}
 		room.r, room.l = room.l, 0
 	}
-	f.scr = makeScrollDataDir(&c.p.fpool, f, &e, room, bars, st.OverflowX, st.OverflowY, scrollsLeftward(st))
+	f.scr = makeScrollDataDir(&c.p.fpool, f, &e, room, bars, st.OverflowX, st.OverflowY, scrollOriginRight(st))
 	c.p.noteSnapper(f.Node)
 }
 
@@ -739,6 +739,37 @@ func scrollsLeftward(st *Style) bool {
 		return st.WritingMode.blocksLeftward()
 	}
 	return st.Direction == DirectionRTL
+}
+
+// flexScrollFlip reports which physical scroll origins a reversed flex
+// container moves to the opposite edge: items of a row-reverse or
+// column-reverse container start at the far end of the main axis, so the
+// overflow runs the other way and the scroll origin is that edge, as in
+// browsers (CSS Overflow 3 section 2.2; CSS Flexbox 1 section 5.1).
+func flexScrollFlip(st *Style) (flipX, flipY bool) {
+	if !st.IsFlexContainer() {
+		return false, false
+	}
+	fd := st.Flex.Direction
+	if fd != FlexRowReverse && fd != FlexColumnReverse {
+		return false, false
+	}
+	mainHorizontal := (fd == FlexRowReverse) != st.WritingMode.Vertical()
+	return mainHorizontal, !mainHorizontal
+}
+
+// scrollOriginRight reports whether the scroll origin of a box is its right
+// edge: the content starts there by writing mode and direction, unless a
+// reversed flex container turns it around.
+func scrollOriginRight(st *Style) bool {
+	fx, _ := flexScrollFlip(st)
+	return scrollsLeftward(st) != fx
+}
+
+// scrollOriginBottom is scrollOriginRight for the bottom edge.
+func scrollOriginBottom(st *Style) bool {
+	_, fy := flexScrollFlip(st)
+	return scrollsUpward(st) != fy
 }
 
 // scrollsUpward reports whether the lines of a vertical scroll container run

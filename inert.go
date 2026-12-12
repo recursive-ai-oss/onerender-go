@@ -3,7 +3,9 @@ package onerender
 // Inertness (HTML Standard section 6.6.1): an element with the inert
 // attribute and everything below it, and everything outside the topmost modal
 // dialog while one is shown, takes no pointer hits, no focus and no text
-// selection.
+// selection. What was added to the top layer after that dialog (a popover
+// shown inside it or after it, a dialog opened from it) lies above it and is
+// not blocked; the backdrop of the modal dialog stands in for the rest.
 
 // Inert reports whether an element is inert: it or an ancestor has the inert
 // attribute, or a modal dialog is shown and the element is not inside it. A
@@ -18,8 +20,12 @@ func (p *Page) Inert(id NodeID) bool {
 	}
 	modal := p.topModal()
 	inside := modal == NoNode
+	modalAt := -1
+	if !inside {
+		modalAt = p.topIndex(modal)
+	}
 	for n, d := id, 0; n != NoNode && t.valid(n) && d < 1<<16; n, d = t.nodes[n].parent, d+1 {
-		if n == modal {
+		if !inside && (n == modal || p.topIndex(n) > modalAt) {
 			inside = true
 		}
 		if t.nodes[n].kind == NodeElement {
