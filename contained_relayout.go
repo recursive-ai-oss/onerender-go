@@ -71,6 +71,9 @@ func (c *layoutCtx) containedBox(b *Box, in *flowIn) bool {
 // noteContained records the flow of a block that may qualify for a contained
 // relayout, as the layout of the block begins.
 func (c *layoutCtx) noteContained(b *Box, in flowIn) {
+	if b.cold != nil {
+		b.cold.styleChanged = false
+	}
 	if c.containedBox(b, &in) {
 		r := &b.cdw().rep
 		*r = containedRec{set: true, in: in, depth: c.depth, npend: len(c.pend)}
@@ -107,33 +110,49 @@ func (p *Page) containedRoot() *Box {
 // relayoutContained lays out the box that holds all the changes alone and
 // writes the result over its old fragments. It reports false, with the page's
 // fragments untouched or in a state the ordinary layout of the page repairs,
-// when the changes do not qualify or the box came out differently.
+// when the changes do not qualify or the box came out differently in a way
+// its surroundings cannot follow (see outer_relayout.go).
 func (p *Page) relayoutContained(ctx context.Context) bool {
 	if p.paged != nil || !p.lcOK || p.root == nil || p.rootBox.dirty || len(p.rebuilds) != 0 {
 		return false
 	}
-	r := p.containedRoot()
-	if r == nil {
+	var (
+		r            *Box
+		old          *layoutCache
+		in           flowIn
+		depth, npend int
+		outer, atom  bool
+	)
+	if r = p.containedRoot(); r != nil {
+		rec := r.cd().rep
+		in, depth, npend, old = rec.in, rec.depth, rec.npend, r.cache
+	} else if r, old = p.outerRoot(); r != nil {
+		atom = r.Atomic
+		in, depth, npend, outer = flowOf(old, atom), len(p.outerLv), 1, true
+		if atom {
+			depth = 0
+			for a := r.Parent; a != nil; a = a.Parent {
+				depth++
+			}
+		}
+	} else {
 		return false
 	}
-	rec := r.cd().rep
-	old := r.cache
 	if old == nil || old.frag == nil || len(old.pending) != 0 || len(old.floats) != 0 {
 		return false
 	}
 	of := old.frag
 	oldKey, oldBars := old.key, r.bars
 	oldCache := *old
-	in := rec.in
 	c := p.lctx
 	if c == nil {
 		return false
 	}
 	*c = layoutCtx{p: p, fonts: p.fonts, vw: p.lcEnv[0], vh: p.lcEnv[1], vl: p.lcEnv[2], ts: p.ts, lim: p.limits,
-		pend: c.pend[:0], pendFix: c.pendFix[:0], fq: c.fq[:0], fqAlt: c.fqAlt[:0], depth: rec.depth, ctx: ctx}
-	for i := 0; i < rec.npend; i++ {
+		pend: c.pend[:0], pendFix: c.pendFix[:0], fq: c.fq[:0], fqAlt: c.fqAlt[:0], depth: depth, ctx: ctx}
+	for i := 0; i < npend; i++ {
 		c.pend = append(c.pend, nil)
-		c.pendFix = append(c.pendFix, false)
+		c.pendFix = append(c.pendFix, outer && i == 0)
 	}
 	p.flipped = p.flipped[:0]
 	bb := p.fpool.getBFC()
@@ -148,28 +167,57 @@ func (p *Page) relayoutContained(ctx context.Context) bool {
 	}
 	nf := nc.frag
 	if len(nc.pending) != 0 || len(nc.floats) != 0 || nc.key != oldKey || r.bars != oldBars ||
-		nc.dx != oldCache.dx || nc.dTop != oldCache.dTop || nc.dBot != oldCache.dBot || nc.endKind != 0 && nc.dEnd != oldCache.dEnd ||
-		nc.endKind != oldCache.endKind || nc.endStrut != oldCache.endStrut || nc.through != oldCache.through || nc.cleared != oldCache.cleared ||
-		nf.Kind != of.Kind || nf.W != of.W || nf.H != of.H || nf.hasBase != of.hasBase || nf.baseline != of.baseline || nf.lastBase != of.lastBase ||
-		nf.clipX != of.clipX || nf.clipY != of.clipY || (nf.scr == nil) != (of.scr == nil) ||
+		nc.dx != oldCache.dx || nc.dTop != oldCache.dTop || nc.endKind != oldCache.endKind || nc.endStrut != oldCache.endStrut ||
+		nc.through != oldCache.through || nc.cleared != oldCache.cleared ||
+		nf.Kind != of.Kind || nf.clipX != of.clipX || nf.clipY != of.clipY || (nf.scr == nil) != (of.scr == nil) ||
 		len(p.flipped) != 0 {
 		return p.abandonContained()
 	}
-	// Write the new fragment over the old one, which the parent's fragment
-	// and the caches of the boxes above point at, keeping what is the old
-	// one's own: its place, its pool bookkeeping and its parent.
-	keep := *of
-	*of = *nf
-	of.X, of.Y, of.absX, of.absY, of.parent = keep.X, keep.Y, keep.absX, keep.absY, keep.parent
-	of.pooled, of.shared, of.mk, of.spareRuns, of.seq = keep.pooled, keep.shared, keep.mk, keep.spareRuns, keep.seq
-	for _, ch := range of.Children {
-		if ch != nil {
-			ch.parent = of
-		}
+	same := nc.dBot == oldCache.dBot && (nc.endKind == 0 || nc.dEnd == oldCache.dEnd) && nf.W == of.W && nf.H == of.H &&
+		nf.hasBase == of.hasBase && nf.baseline == of.baseline && nf.lastBase == of.lastBase
+	if atom && !same && nc.dBot == oldCache.dBot && nf.W == of.W && nf.H == of.H && nf.hasBase == of.hasBase && nf.baseline == of.baseline &&
+		of.clipX && of.clipY {
+		// A box that clips is placed in its line by its first baseline or
+		// its bottom edge (CSS 2.2 section 10.8.1), never by its last
+		// baseline, which may change.
+		same = true
 	}
-	// nf no longer owns what it handed over.
-	nf.Children, nf.scr, nf.kids, nf.cold, nf.ownKids, nf.Runs = nil, nil, nil, nil, false, nil
-	nc.frag = of
+	if atom && (!same || !of.clipX || !of.clipY) {
+		// Whatever is outside a box laid out as a unit reads its size and
+		// baseline, and what overflows it.
+		return p.abandonContained()
+	}
+	if outer && !atom || !same {
+		// The box came out another size, or has boxes above that read what
+		// it does: they follow it by their rules, or the page is laid out.
+		if nc.through || (of.scr != nil || of.clipX || of.clipY) && !same && (nf.W != of.W || nf.H != of.H || nc.dBot != oldCache.dBot) {
+			return p.abandonContained()
+		}
+		if !outer && !p.outerChain(of) {
+			return p.abandonContained()
+		}
+		if !p.outerApply(of, nf, &oldCache, nc) {
+			return p.abandonContained()
+		}
+		p.clampScrolls()
+	} else {
+		// Write the new fragment over the old one, which the parent's
+		// fragment and the caches of the boxes above point at, keeping what
+		// is the old one's own: its place, its pool bookkeeping and its
+		// parent.
+		keep := *of
+		*of = *nf
+		of.X, of.Y, of.absX, of.absY, of.parent = keep.X, keep.Y, keep.absX, keep.absY, keep.parent
+		of.pooled, of.shared, of.mk, of.spareRuns, of.seq = keep.pooled, keep.shared, keep.mk, keep.spareRuns, keep.seq
+		for _, ch := range of.Children {
+			if ch != nil {
+				ch.parent = of
+			}
+		}
+		// nf no longer owns what it handed over.
+		nf.Children, nf.scr, nf.kids, nf.cold, nf.ownKids, nf.Runs = nil, nil, nil, nil, false, nil
+		nc.frag = of
+	}
 	if nc2 := r.cache2; nc2 != nil {
 		nc2.valid = false
 	}
@@ -183,8 +231,14 @@ func (p *Page) relayoutContained(ctx context.Context) bool {
 	p.work = c.work
 	p.contained++
 	p.hitGen++
-	p.indexed = false
-	p.pp.full, p.pp.tracking = true, false
+	p.dropIndex()
+	if outer && !atom && p.pp.tracking {
+		// A change of lines alone is painted over the items they made when
+		// the box kept its size; the pass says so as an ordinary one does.
+		p.patchPassEnd()
+	} else {
+		p.pp.full, p.pp.tracking = true, false
+	}
 	return true
 }
 
