@@ -13,6 +13,10 @@ type scrollRec struct {
 	f     *Fragment
 	x, y  float64
 	baked bool
+	// y0 is the vertical offset the content was painted at, and scope holds
+	// how far beyond it the list reaches (see paint_cull.go).
+	y0    float64
+	scope *scopeNode
 }
 
 // scrollInfo is what a scroll-patchable list remembers of its paint.
@@ -92,6 +96,9 @@ func (p *Page) patchScroll(l *DisplayList, d *DamageRegion) (ok bool) {
 		}
 		if sp.all || r.baked {
 			return false
+		}
+		if m := r.scope.cullM; m > 0 && math.Abs(dy-r.y0) > m {
+			return false // the band has moved past what was painted
 		}
 		if l.PatchTransform(r.id, Matrix{1, 0, 0, 1, dx, dy}, d) != nil {
 			return false

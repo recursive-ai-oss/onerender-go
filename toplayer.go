@@ -23,6 +23,9 @@ type topEntry struct {
 	restore NodeID
 	// invoker is the element that showed a popover through popovertarget.
 	invoker NodeID
+	// seq orders the entry among everything that takes close requests, see
+	// closewatch.go.
+	seq uint64
 }
 
 // layerState is what a page keeps for dialogs, popovers, form submission and
@@ -38,6 +41,14 @@ type layerState struct {
 	// in the same one.
 	popDown    NodeID
 	popDownSet bool
+	// pressNode and pressX, pressY are where the last primary press landed,
+	// for the light dismissal of closedby=any dialogs.
+	pressNode      NodeID
+	pressX, pressY float64
+	// plain are the open non-modal dialogs that were shown by ShowDialog, in
+	// the close-watcher order, and seq counts that order.
+	plain      []watchEntry
+	seq        uint64
 	find       *findState
 	findGen    uint64
 	targetFrag string

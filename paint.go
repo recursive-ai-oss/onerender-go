@@ -105,6 +105,13 @@ type scopeNode struct {
 	// scroll
 	frag  *Fragment
 	baked bool
+	// bandState says whether the visible band of the scope's content is
+	// known (1) or cannot be trusted (2), and bandLo and bandHi hold it, see
+	// cullBand. cullM is, on a scroll scope, the margin content was left out
+	// beyond (0 when none was).
+	bandState      uint8
+	bandLo, bandHi float64
+	cullM          float64
 }
 
 type opKind uint8
@@ -166,6 +173,11 @@ type painter struct {
 	l              *DisplayList
 	dpr            float64
 	tags           bool
+	// cull is set when a paint may leave out what lies far outside the clip
+	// of a long scroller, see paint_cull.go; nocull counts the open contexts
+	// inside which it may not.
+	cull   bool
+	nocull int
 	// sp is set while a list is painted with [PaintOptions.ScrollPatch].
 	sp   *scrollInfo
 	seen []bool
@@ -340,6 +352,7 @@ func (p *Page) PaintContext(ctx context.Context, l *DisplayList, opts PaintOptio
 	}
 	q := &painter{p: p, l: l, dpr: p.opts.DevicePixelRatio, tags: opts.Tags, pool: p.ppool, ctx: ctx}
 	q.runsOff = p.focusedHost() == NoNode || p.paged != nil
+	q.cull = p.cullAllowed(opts, q.runsOff)
 	if q.dpr <= 0 {
 		q.dpr = 1
 	}
@@ -547,7 +560,7 @@ func (q *painter) pushScope(s *scopeNode) {
 		case scopeScroll:
 			id := q.uid(s.node, partScrollOff, 0)
 			if ok = l.PushTransform(id, Matrix{1, 0, 0, 1, s.r.X, s.r.Y}) == nil; ok && q.sp != nil {
-				q.sp.recs = append(q.sp.recs, scrollRec{id: id, f: s.frag, x: s.r.X, y: s.r.Y, baked: s.baked})
+				q.sp.recs = append(q.sp.recs, scrollRec{id: id, f: s.frag, x: s.r.X, y: s.r.Y, y0: s.r.Y, baked: s.baked, scope: s})
 			}
 		case scopeTag:
 			if q.tags {
@@ -750,6 +763,12 @@ func (q *painter) paintCtx(f *Fragment, ox, oy float64, sc *scopeNode, pl *plane
 		// box (CSS Transforms 1 section 2): it paints as scroll.
 		q.xform++
 		defer func() { q.xform-- }()
+	}
+	if q.cull && (pl != nil || !isRoot && (st.Transform != "" || st.WillChangeFixed || len(st.Paint.Filter) > 0 || st.Paint.FilterRef != "" || len(st.Paint.Masks) > 0 || len(st.Paint.Backdrop) > 0 || st.Paint.Clip != nil)) {
+		// Inside these the coordinates of the clips are not those of the
+		// page, or ink reaches beyond the box in ways a margin does not bound.
+		q.nocull++
+		defer func() { q.nocull-- }()
 	}
 	if pl == nil && q.p3 == nil && !isRoot && f.Kind == FragBox && preserves3D(st) {
 		q.paint3D(f, ox, oy, sc)
@@ -1493,6 +1512,13 @@ func (q *painter) buildContext(f *Fragment, ox, oy float64, sc *scopeNode, dst *
 		}
 		// A drop-down shows only its label: its options paint in the popup.
 		menu := p.Kind == FragBox && p.Node != NoNode && q.p.tree.nodes[p.Node].tag == "select" && q.p.isMenuSelect(p.Node)
+		var clo, chi, cm float64
+		cullOn, noted := false, false
+		if q.cull && q.nocull == 0 && q.p3 == nil && len(p.Children) >= cullMinKids && (p.Kind == FragBox || p.Kind == FragColumn) {
+			if clo, chi, cullOn = q.cullBand(scl); cullOn {
+				cm = math.Max(cullMinMargin, chi-clo)
+			}
+		}
 		for i := len(p.Children) - 1; i >= 0; i-- {
 			ch := p.Children[i]
 			if menu && ch.Kind == FragBox && ch.Node != NoNode {
@@ -1502,6 +1528,13 @@ func (q *painter) buildContext(f *Fragment, ox, oy float64, sc *scopeNode, dst *
 			}
 			dx, dy := sx, sy
 			kcl := scl
+			if cullOn && (ch.Kind == FragBox || ch.Kind == FragLine) && q.culled(ch, py+dy+ch.Y, clo, chi, cm) {
+				if !noted {
+					q.noteCull(scl, cm)
+					noted = true
+				}
+				continue
+			}
 			if p.parent == nil && ch.Kind == FragBox && ch.Box != nil && ch.Box.Style.Position == PositionFixed {
 				// A fixed box stays put in the viewport: it is outside the
 				// scroll scope.

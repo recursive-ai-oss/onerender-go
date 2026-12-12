@@ -1,0 +1,222 @@
+package onerender
+
+import "math"
+
+// Culled paint of long scrollers.
+//
+// A page with a very long list or a long textarea paints every row and line
+// of it, though the clip of the container shows a few screens at most. A
+// paint therefore leaves out boxes and lines that lie more than a margin
+// (a page of the container, at least cullMinMargin px) above or below the
+// band its clip shows. What is left out is outside the clip, so the pixels
+// are those of a paint that leaves nothing out, at any scroll position.
+//
+// Nothing is left out where leaving it out could change a pixel inside the
+// band: positioned, floated, transformed, replaced, atomic and table boxes,
+// anything that makes a stacking context, vertical writing, boxes whose
+// shadows, outlines or border images reach further than cullMaxReach, pages
+// painted with tags, paged output, a page with media or animations, and
+// the text of a focused editing host (typing patches the lines it painted).
+// The reach of text shadows and glyphs is read from the box's own style and
+// that of the text it holds directly.
+//
+// A list painted for scroll patching follows a scroll by moving a transform;
+// the content it holds covers the band plus the margin, so a scroll further
+// than the margin needs a new paint (see patchScroll).
+
+const (
+	// cullMinMargin is the least distance in px a box must lie beyond the
+	// band to be left out.
+	cullMinMargin = 256
+	// cullMaxReach is the most ink in px a box may draw beyond its own
+	// extent and still be left out; it stays well inside the margin.
+	cullMaxReach = 128
+	// cullMinKids is the number of children a parent needs before its
+	// children are tested: a short list gains nothing.
+	cullMinKids = 12
+)
+
+// cullAllowed reports whether a paint may leave things out at all.
+func (p *Page) cullAllowed(opts PaintOptions, runsOff bool) bool {
+	if !runsOff || opts.Tags || p.paged != nil || !p.anim.idle() {
+		return false
+	}
+	if p.media != nil && len(p.media.list) > 0 {
+		return false
+	}
+	return true
+}
+
+// cullBand returns the vertical band, in the coordinates the children of a
+// parent painted in scope cl sit in, that the nearest clip leaves visible; ok
+// is false when no band can be trusted. The result is kept on the scope.
+func (q *painter) cullBand(cl *scopeNode) (lo, hi float64, ok bool) {
+	if cl == nil {
+		return 0, q.vpH, q.vpH > 0
+	}
+	switch cl.bandState {
+	case 1:
+		return cl.bandLo, cl.bandHi, true
+	case 2:
+		return 0, 0, false
+	}
+	switch cl.kind {
+	case scopeClip:
+		if cl.r.H < ListMaxCoordinate/2 && cl.r.H >= 0 {
+			lo, hi, ok = cl.r.Y, cl.r.Y+cl.r.H, true
+		} else {
+			lo, hi, ok = q.cullBand(cl.parent)
+		}
+	case scopeScroll:
+		if lo, hi, ok = q.cullBand(cl.parent); ok {
+			lo, hi = lo-cl.r.Y, hi-cl.r.Y
+		}
+	default:
+		lo, hi, ok = q.cullBand(cl.parent)
+	}
+	if ok {
+		cl.bandState, cl.bandLo, cl.bandHi = 1, lo, hi
+	} else {
+		cl.bandState = 2
+	}
+	return
+}
+
+// noteCull records on the scroll scopes between cl and the clip that gave
+// the band that content beyond margin m was left out, so a scroll patch knows
+// how far it may move them.
+func (q *painter) noteCull(cl *scopeNode, m float64) {
+	for s := cl; s != nil; s = s.parent {
+		if s.kind == scopeScroll && (s.cullM == 0 || m < s.cullM) {
+			s.cullM = m
+		}
+		if s.kind == scopeClip && s.r.H < ListMaxCoordinate/2 {
+			return
+		}
+	}
+}
+
+// cullReach is how far a style's own ink can reach beyond its box.
+func cullReach(st *Style) float64 {
+	r := st.FontSize
+	for _, sh := range st.Paint.BoxShadow {
+		r = math.Max(r, math.Abs(sh.X)+math.Abs(sh.Y)+sh.Blur*2+math.Max(sh.Spread, 0))
+	}
+	for _, sh := range st.Paint.TextShadow {
+		r = math.Max(r, math.Abs(sh.X)+math.Abs(sh.Y)+sh.Blur*2)
+	}
+	if o := st.Paint.Outline; o.Style != BorderNone && o.Width > 0 || o.Auto {
+		r = math.Max(r, o.Width+math.Max(o.Offset, 0)+3)
+	}
+	if st.Paint.BorderImage != nil {
+		r = math.Inf(1)
+	}
+	return r
+}
+
+// cullableBox reports whether a block-level fragment may be left out when it
+// lies beyond the band.
+func (q *painter) cullableBox(c *Fragment) bool {
+	cb := c.Box
+	if cb == nil || cb.Style == nil || c.Kind != FragBox {
+		return false
+	}
+	st := cb.Style
+	if st.Position != PositionStatic || st.Float != FloatNone || cb.Atomic || cb.OutOfFlow || cb.Kind == BoxReplaced || st.WritingMode.Vertical() {
+		return false
+	}
+	switch st.Display {
+	case DisplayTable, DisplayInlineTable, DisplayTableRowGroup, DisplayTableHeaderGroup, DisplayTableFooterGroup,
+		DisplayTableRow, DisplayTableCell, DisplayTableColumn, DisplayTableColumnGroup, DisplayTableCaption:
+		return false
+	}
+	if cb.cd().collB != nil || cb.cd().collapsedTable || c.cd().clampSet || boxEstablishesStackingContext(cb) {
+		return false
+	}
+	ps := &st.Paint
+	if ps.Clip != nil || len(ps.Masks) > 0 || len(ps.Filter) > 0 || ps.FilterRef != "" || len(ps.Backdrop) > 0 || ps.Blend != BlendNormal || st.Opacity < 1 {
+		return false
+	}
+	return cullReach(st) <= cullMaxReach
+}
+
+// cullableLine reports whether a line fragment may be left out, and marks the
+// inline boxes in it as met, so a box that goes on in a later line does not
+// look like a first piece.
+func (q *painter) cullableLine(c *Fragment) bool {
+	if c.Kind != FragLine {
+		return false
+	}
+	ok := true
+	stack := q.pool.getFrames()
+	stack = append(stack, paintStackFrame{f: c})
+	for len(stack) > 0 && ok {
+		f := stack[len(stack)-1].f
+		stack = stack[:len(stack)-1]
+		for _, k := range f.Children {
+			switch k.Kind {
+			case FragText:
+				if k.Box != nil && k.Box.Style != nil && cullReach(k.Box.Style) > cullMaxReach {
+					ok = false
+				}
+			case FragInline:
+				st := (*Style)(nil)
+				if k.Box != nil {
+					st = k.Box.Style
+				}
+				if st == nil || st.Position != PositionStatic || st.WritingMode.Vertical() || cullReach(st) > cullMaxReach {
+					ok = false
+					break
+				}
+				stack = append(stack, paintStackFrame{f: k})
+			default:
+				ok = false
+			}
+			if !ok {
+				break
+			}
+		}
+	}
+	if ok {
+		// Mark only when the line is really left out.
+		stack = append(stack[:0], paintStackFrame{f: c})
+		for len(stack) > 0 {
+			f := stack[len(stack)-1].f
+			stack = stack[:len(stack)-1]
+			for _, k := range f.Children {
+				if k.Kind == FragInline {
+					q.seen[k.Node] = true
+					stack = append(stack, paintStackFrame{f: k})
+				}
+			}
+		}
+	}
+	q.pool.putFrames(stack)
+	return ok
+}
+
+// culled reports whether child ch of a parent, painted with its top at top
+// in the coordinates of the band lo..hi, is left out.
+func (q *painter) culled(ch *Fragment, top, lo, hi, m float64) bool {
+	switch ch.Kind {
+	case FragBox:
+		if ch.Box == nil || ch.Box.Style == nil {
+			return false
+		}
+		if top+ch.H >= lo-m && top <= hi+m {
+			return false // quick: the box itself reaches the margin
+		}
+		ov := fragOverflow(ch)
+		y0, y1 := top+math.Min(ov.Y, 0), top+math.Max(ov.Y+ov.H, ch.H)
+		if y1 >= lo-m && y0 <= hi+m {
+			return false
+		}
+		return q.cullableBox(ch)
+	case FragLine:
+		if top+ch.H >= lo-m && top <= hi+m {
+			return false
+		}
+		return q.cullableLine(ch)
+	}
+	return false
+}
