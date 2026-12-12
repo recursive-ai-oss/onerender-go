@@ -47,6 +47,8 @@ type ctl struct {
 	// innerPad is the part of autoH that is blank room around the label.
 	innerPad float64
 	center   bool // the content is centred in a box taller than it
+	// mask is the character a password field shows for each of its characters.
+	mask string
 
 	// state (HTML Standard section 4.10.5.4, the value sanitization
 	// algorithms, and 4.10.18.6 for selection)

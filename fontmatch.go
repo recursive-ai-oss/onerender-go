@@ -780,6 +780,21 @@ func (ff *FontFace) metricsQ(size, q float64) fontMetrics {
 	if ff.over.lineGap >= 0 {
 		r.lineGap = math.Round(float64(ff.over.lineGap * used))
 	}
+	if ff.roundUp {
+		// Up, not to the nearest: WebKit on iOS takes the next whole px, so
+		// 14.48px is 15. A millionth absorbs arithmetic noise on exact values.
+		up := func(v float64) float64 { return math.Ceil(v - 1e-6) }
+		r.ascent, r.descent, r.lineGap = up(float64(asc*k)), up(float64(desc*k)), up(float64(gap*k))
+		if ff.over.ascent >= 0 {
+			r.ascent = up(float64(ff.over.ascent * used))
+		}
+		if ff.over.descent >= 0 {
+			r.descent = up(float64(ff.over.descent * used))
+		}
+		if ff.over.lineGap >= 0 {
+			r.lineGap = up(float64(ff.over.lineGap * used))
+		}
+	}
 	if r.xHeight == 0 {
 		r.xHeight = size * 0.5
 	}
