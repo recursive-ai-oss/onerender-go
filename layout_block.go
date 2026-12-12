@@ -1924,6 +1924,11 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 		}
 	}
 
+	nc := layoutCache{valid: true, key: key, frag: boxFrag, dx: bx - in.cbX, dTop: topY - in.y, dBot: by + bh - in.y, endStrut: endStrut, through: through, cleared: cleared, endKind: out.endKind, dEnd: out.endY - in.y, hFree: !hDef, hSpec: hDef && st.AspectRatio == 0, pctDep: c.indef != indefBefore, hUse: c.hUse != hUseBefore, zeroPct: c.zeroPct != zeroBefore, softPct: c.softPct != softBefore, pending: escaped}
+	if c.p.pp.tracking {
+		c.p.pp.note(b, &nc, inlineMode, floatsBefore == 0 && len(in.bfc.floats) == 0 && len(c.fq) == fqBefore && len(c.pulls) == pullsBefore && !splitUsed, isRoot)
+	}
+
 	// Cache. Floats a block adds to a shared context are replayed.
 	if b.cache != nil && b.cache.valid && wasClean {
 		// The layout before this one stays: a flex or grid item is laid out
@@ -1946,7 +1951,7 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 			b.cache.valid = false
 		}
 	}()
-	*b.cache = layoutCache{valid: true, key: key, frag: boxFrag, dx: bx - in.cbX, dTop: topY - in.y, dBot: by + bh - in.y, endStrut: endStrut, through: through, cleared: cleared, endKind: out.endKind, dEnd: out.endY - in.y, hFree: !hDef, hSpec: hDef && st.AspectRatio == 0, pctDep: c.indef != indefBefore, hUse: c.hUse != hUseBefore, zeroPct: c.zeroPct != zeroBefore, softPct: c.softPct != softBefore, pending: escaped}
+	*b.cache = nc
 	if !bfcRoot {
 		if floatsBefore == 0 && len(in.bfc.floats) > 0 {
 			b.cache.floats = append([]floatRec(nil), in.bfc.floats...)

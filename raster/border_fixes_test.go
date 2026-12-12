@@ -1,6 +1,7 @@
 package raster_test
 
 import (
+	"math"
 	"testing"
 )
 
@@ -75,5 +76,26 @@ func TestMaskClipContentBoxHidesOpaqueBorder(t *testing.T) {
 	}
 	if c := px(img, 30, 30); c.R < 100 || c.G > 20 {
 		t.Errorf("content pixel = %v, want purple", c)
+	}
+}
+
+// Where two solid sides of different colours meet along a diagonal, the
+// pixels it crosses split between the two colours by area, with none of the
+// background showing between them (observed in browsers).
+func TestBorderJoinSplitsPixelsByArea(t *testing.T) {
+	img := renderMask(t, `<div style="width:20px;height:10px;border:solid;border-width:1px 1px 1px 4px;border-color:#c00 #0a0 #00c #888"></div>`, 40, 30, nil)
+	// The join of the 1px top side and the 4px left side runs from the corner
+	// along a quarter slope: the corner pixel is an eighth red, the rest grey.
+	for _, tc := range []struct {
+		x, y    int
+		r, g, b float64
+	}{
+		{0, 0, 204*0.125 + 136*0.875, 136 * 0.875, 136 * 0.875},
+		{1, 0, 204*0.375 + 136*0.625, 136 * 0.625, 136 * 0.625},
+	} {
+		c := px(img, tc.x, tc.y)
+		if math.Abs(float64(c.R)-tc.r) > 1.5 || math.Abs(float64(c.G)-tc.g) > 1.5 || math.Abs(float64(c.B)-tc.b) > 1.5 {
+			t.Errorf("join pixel (%d,%d) = %v, want about %.0f,%.0f,%.0f", tc.x, tc.y, c, tc.r, tc.g, tc.b)
+		}
 	}
 }

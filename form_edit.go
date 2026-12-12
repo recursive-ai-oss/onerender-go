@@ -2,6 +2,7 @@ package onerender
 
 import (
 	"unicode"
+	"unicode/utf8"
 
 	"recursiveai.org/go/onefont"
 )
@@ -120,6 +121,87 @@ func graphemeBoundsScan(s string) ([]int, int) {
 		out = append([]int{0}, out...)
 	}
 	return out, scanned
+}
+
+// graphemeNeighbours returns the grapheme cluster boundaries next to off (a
+// UTF-16 offset in s whose length is end units): the greatest one before off
+// (0 when none) and the smallest one after it (end when none). They are the
+// answers of prevBound and nextBound over graphemeBounds(s), found by
+// segmenting only the text around off: between two ASCII characters, other
+// than a carriage return and a line feed, there is always a boundary, so the
+// text between the nearest such places on each side holds all the context
+// the boundaries next to off depend on.
+func graphemeNeighbours(s string, off, end int) (prev, next int) {
+	bo, us := unitToByte(s, off)
+	mid := us != off
+	joined := func(q int) bool { // no boundary is certain between s[q-1] and s[q]
+		return !(s[q-1] < 0x80 && s[q] < 0x80) || s[q-1] == '\r' && s[q] == '\n'
+	}
+	q0 := bo
+	for q0 > 0 {
+		q0--
+		if q0 == 0 || !joined(q0) {
+			break
+		}
+	}
+	q1 := bo + 1
+	for q1 < len(s) && joined(q1) {
+		q1++
+	}
+	q1 = min(q1, len(s))
+	unit := func(b int) int {
+		if b >= bo {
+			return us + utf16Len(s[bo:b])
+		}
+		return us - utf16Len(s[b:bo])
+	}
+	prev, next = 0, end
+	consider := func(b int) {
+		switch {
+		case b < bo || mid && b == bo:
+			prev = unit(b)
+		case b > bo:
+			next = unit(b)
+		}
+	}
+	consider(q0)
+	done := false
+	for b := range onefont.GraphemeBreaks(s[q0:q1]) {
+		b = min(b, q1-q0) + q0
+		consider(b)
+		if b > bo {
+			done = true
+			break
+		}
+	}
+	if !done && q1 > bo {
+		next = unit(q1)
+	}
+	return prev, next
+}
+
+// unitToByte returns the byte offset of the character that holds the UTF-16
+// offset off in s, and the offset of that character (off, or one less in the
+// middle of a surrogate pair). An offset past the end gives len(s).
+func unitToByte(s string, off int) (b, units int) {
+	for b < len(s) && units < off {
+		if c := s[b]; c < 0x80 {
+			b++
+			units++
+			continue
+		}
+		r, n := utf8.DecodeRuneInString(s[b:])
+		w := 1
+		if r >= 0x10000 {
+			w = 2
+		}
+		if units+w > off {
+			return b, units
+		}
+		b += n
+		units += w
+	}
+	return b, units
 }
 
 func prevBound(bs []int, off int) int {

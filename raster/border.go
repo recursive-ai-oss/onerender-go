@@ -308,6 +308,9 @@ func (r *renderer) drawBorder(i int, it *onerender.Item) {
 		}
 		r.fillBorderRegion(g, it.Rect, a, b, 0, 1, solid[a].c)
 	}
+	if !g.round && !bevel && solid[0].ok && solid[1].ok && solid[2].ok && solid[3].ok {
+		r.partitionBorderJoins(it.Rect, w, [4]color.NRGBA{solid[0].c, solid[1].c, solid[2].c, solid[3].c})
+	}
 	// Four equal double sides paint as two whole rings, so no seam shows
 	// along the corner diagonals.
 	if r.doubleRing(d, g, it.Rect, w, other) {
@@ -460,4 +463,93 @@ func (r *renderer) doubleRing(d *onerender.BorderData, g *bgeo, rc onerender.Rec
 	r.fillBorderRegion(g, rc, 0, 3, 0, t, c)
 	r.fillBorderRegion(g, rc, 0, 3, 1-t, 1, c)
 	return true
+}
+
+// partitionBorderJoins gives the pixels along the diagonal where two solid
+// sides of different opaque colours meet the exact share of each colour: the
+// sides split the pixel by the area of the diagonal's two parts, with nothing of
+// the background between them (observed in browsers). Drawing each side with
+// anti-aliased edges would let the background show through, since the second
+// edge blends over a pixel the first covers only in part. rc is the border box
+// in CSS px and w the side widths; sides are top, right, bottom, left.
+func (r *renderer) partitionBorderJoins(rc onerender.Rect, w [4]float64, cols [4]color.NRGBA) {
+	x0, y0 := rc.X*r.dpr, rc.Y*r.dpr
+	x1, y1 := (rc.X+rc.W)*r.dpr, (rc.Y+rc.H)*r.dpr
+	wt, wr, wb, wl := w[0]*r.dpr, w[1]*r.dpr, w[2]*r.dpr, w[3]*r.dpr
+	whole := func(v float64) bool { return math.Abs(v-math.Round(v)) < 1e-6 }
+	for _, v := range [...]float64{x0, y0, x1, y1, wt, wr, wb, wl} {
+		if !whole(v) {
+			return
+		}
+	}
+	// Each corner: its outer and inner points, the sides that meet there and a
+	// point on the first side's outer edge, which tells the first side's half
+	// of the diagonal from the other's.
+	type corner struct {
+		ox, oy, ix, iy float64
+		a, b           int
+		rx, ry         float64
+	}
+	corners := [4]corner{
+		{x0, y0, x0 + wl, y0 + wt, 0, 3, x0 + wl, y0},
+		{x1, y0, x1 - wr, y0 + wt, 0, 1, x1 - wr, y0},
+		{x1, y1, x1 - wr, y1 - wb, 2, 1, x1 - wr, y1},
+		{x0, y1, x0 + wl, y1 - wb, 2, 3, x0 + wl, y1},
+	}
+	for _, c := range corners {
+		ca, cb := cols[c.a], cols[c.b]
+		if ca == cb || ca.A != 255 || cb.A != 255 {
+			continue
+		}
+		dx, dy := c.ix-c.ox, c.iy-c.oy
+		cross := func(px, py float64) float64 { return dx*(py-c.oy) - dy*(px-c.ox) }
+		sign := 1.0
+		if cross(c.rx, c.ry) < 0 {
+			sign = -1
+		}
+		lox, hix := math.Min(c.ox, c.ix), math.Max(c.ox, c.ix)
+		loy, hiy := math.Min(c.oy, c.iy), math.Max(c.oy, c.iy)
+		for py := int(loy); float64(py) < hiy; py++ {
+			for px := int(lox); float64(px) < hix; px++ {
+				// The share of the pixel on the first side's half of the diagonal.
+				fa := halfPlaneShare(float64(px), float64(py), func(x, y float64) float64 { return sign * cross(x, y) })
+				// Whole 1/1024ths, so a border and its mirror image add the same
+				// exact fractions in either order.
+				fa = math.Round(fa*1024) / 1024
+				col := color.NRGBA{A: 255}
+				col.R = uint8(math.Floor(fa*float64(ca.R) + (1-fa)*float64(cb.R) + 0.5))
+				col.G = uint8(math.Floor(fa*float64(ca.G) + (1-fa)*float64(cb.G) + 0.5))
+				col.B = uint8(math.Floor(fa*float64(ca.B) + (1-fa)*float64(cb.B) + 0.5))
+				pr := onerender.Rect{X: float64(px) / r.dpr, Y: float64(py) / r.dpr, W: 1 / r.dpr, H: 1 / r.dpr}
+				r.fill(rectPath(pr), onerender.FillNonZero, oneimage.SolidBrush(col), onerender.Rect{X: pr.X - 1, Y: pr.Y - 1, W: pr.W + 2, H: pr.H + 2}, nil)
+			}
+		}
+	}
+}
+
+// halfPlaneShare is the area of the unit square at (x, y) where f, which is
+// linear, is not negative.
+func halfPlaneShare(x, y float64, f func(x, y float64) float64) float64 {
+	pts := [4][2]float64{{x, y}, {x + 1, y}, {x + 1, y + 1}, {x, y + 1}}
+	var poly [8][2]float64
+	n := 0
+	for i := 0; i < 4; i++ {
+		p, q := pts[i], pts[(i+1)%4]
+		fp, fq := f(p[0], p[1]), f(q[0], q[1])
+		if fp >= 0 {
+			poly[n] = p
+			n++
+		}
+		if (fp >= 0) != (fq >= 0) {
+			t := fp / (fp - fq)
+			poly[n] = [2]float64{p[0] + t*(q[0]-p[0]), p[1] + t*(q[1]-p[1])}
+			n++
+		}
+	}
+	area := 0.0
+	for i := 0; i < n; i++ {
+		p, q := poly[i], poly[(i+1)%n]
+		area += p[0]*q[1] - q[0]*p[1]
+	}
+	return math.Abs(area) / 2
 }

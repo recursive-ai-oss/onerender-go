@@ -1498,6 +1498,8 @@ func (p *Page) rebuildTextBoxes(a *Box) bool {
 
 // boxCold is the part of a Box that few use.
 type boxCold struct {
+	// hl holds the lines of a long preformatted text by hard line.
+	hl *hardLines
 	// runIns are the run-in boxes merged into this block when its children
 	// were last built.
 	runIns []NodeID

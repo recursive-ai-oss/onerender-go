@@ -153,7 +153,12 @@ type scLists2 struct {
 type painter struct {
 	// salt is mixed into every item id: the ids of a nested document differ
 	// from the embedder's.
-	salt           ItemID
+	salt ItemID
+	// run is the stretch of lines being emitted, see paint_patch.go; runsOff
+	// stops it being noted.
+	run            runNote
+	pendRun        bool
+	runsOff        bool
 	skipCollBorder bool // paintBorder draws nothing: a cell's collapsed borders paint later
 	p              *Page
 	skipInk        map[skipKey]skipInk  // ink extent of lines, see text_skipspaces.go
@@ -301,6 +306,17 @@ func (p *Page) PaintContext(ctx context.Context, l *DisplayList, opts PaintOptio
 		// Nothing a paint reads has moved since this list was painted, and
 		// nobody has touched the list: it is what a paint would make.
 		return nil
+	} else if ok && l.paintedBy == p && l.mark.layouts != mk.layouts && l.mark.withLayouts(mk.layouts).withCaret(mk.caret) == mk && p.patchLines(l, opts) {
+		// Only lines of plain blocks changed, and they are painted over the
+		// items they made; the caret, if it moved, follows.
+		if l.mark.caret != mk.caret && !p.patchCaret(l) {
+			l.paintedBy = nil
+		} else if mk, ok := p.paintMarkFor(l, opts); ok {
+			l.mark = mk
+		}
+		if l.paintedBy == p {
+			return nil
+		}
 	} else if ok && l.paintedBy == p && l.mark.caret != mk.caret && l.mark.withCaret(mk.caret) == mk && p.patchCaret(l) {
 		// Only the blink of an editing host's caret has moved: the caret is
 		// the last item, so it comes off or goes on and nothing is painted
@@ -315,6 +331,7 @@ func (p *Page) PaintContext(ctx context.Context, l *DisplayList, opts PaintOptio
 	}
 	l.Clear()
 	p.fullPaints++
+	p.pp.reset()
 	if p.anim != nil {
 		p.anim.beginPaint()
 	}
@@ -322,6 +339,7 @@ func (p *Page) PaintContext(ctx context.Context, l *DisplayList, opts PaintOptio
 		p.ppool = &paintPool{}
 	}
 	q := &painter{p: p, l: l, dpr: p.opts.DevicePixelRatio, tags: opts.Tags, pool: p.ppool, ctx: ctx}
+	q.runsOff = p.focusedHost() == NoNode || p.paged != nil
 	if q.dpr <= 0 {
 		q.dpr = 1
 	}
@@ -409,6 +427,12 @@ func (p *Page) caretMark() caretMark {
 	return caretMark{p.CaretVisible(), uint64(sigOffset.u(uint64(f.Node)).u(uint64(f.Offset)).u(uint64(p.focusedHost())))}
 }
 
+// withLayouts is m with its layout count set to n.
+func (m paintMark) withLayouts(n int) paintMark {
+	m.layouts = n
+	return m
+}
+
 // withCaret is m with its caret state set to c.
 func (m paintMark) withCaret(c caretMark) paintMark {
 	m.caret = c
@@ -419,7 +443,7 @@ func (m paintMark) withCaret(c caretMark) paintMark {
 // ok is false when the page has state a mark does not cover (animations,
 // which move with the clock; paged output), so every paint is made afresh.
 func (p *Page) paintMarkFor(l *DisplayList, opts PaintOptions) (paintMark, bool) {
-	if p.anim != nil || p.paged != nil || p.tree.dirty {
+	if !p.anim.idle() || p.paged != nil || p.tree.dirty {
 		return paintMark{}, false
 	}
 	gen := 0
@@ -1058,10 +1082,17 @@ func (q *painter) emitEnt(e *scEnt) {
 func (q *painter) emitOps(ops []paintOp) {
 	for i := range ops {
 		if q.poll() {
+			q.closeRun()
 			return
 		}
 		op := &ops[i]
+		if op.kind == opText || op.kind == opInlineBox || op.kind == opLineBG {
+			q.noteRunOp(op)
+		} else if q.run.blk != nil {
+			q.closeRun()
+		}
 		q.setChain(op.sc)
+		q.startRun()
 		switch op.kind {
 		case opBox:
 			q.paintBoxOp(op)
@@ -1087,6 +1118,7 @@ func (q *painter) emitOps(ops []paintOp) {
 			q.paintResizeHandle(op)
 		}
 	}
+	q.closeRun()
 }
 
 func skipVisible(st *Style) bool { return st.Visible != VisibilityVisible }
@@ -1810,18 +1842,20 @@ type paintStackFrame struct {
 // paintPool keeps the working memory of painting between paints, so a repaint
 // of an unchanged-size page allocates nothing of its own.
 type paintPool struct {
-	ops     [][]paintOp
-	frames  [][]paintStackFrame
-	lists   []*scLists2
-	used    map[ItemID]struct{}
-	seen    []bool
-	seq     []uint16
-	rank    []int32
-	blendIn []bool
-	xs      []float64
-	cl      []int32
-	decos   []decoRef
-	hold    []*[]paintOp
+	ops    [][]paintOp
+	frames [][]paintStackFrame
+	lists  []*scLists2
+	used   map[ItemID]struct{}
+	// patchUsed is the id set of a typing patch, which paints a few lines.
+	patchUsed map[ItemID]struct{}
+	seen      []bool
+	seq       []uint16
+	rank      []int32
+	blendIn   []bool
+	xs        []float64
+	cl        []int32
+	decos     []decoRef
+	hold      []*[]paintOp
 }
 
 // getHolder returns a pointer to an empty pooled op slice for a nested build
