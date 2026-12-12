@@ -41,6 +41,15 @@ func (q *painter) paintTextLine(op *paintOp) {
 		return
 	}
 	l.SetNode(node)
+	drawBase := base
+	if q.p.tree.nodes[node].synth {
+		// Browsers draw the baseline of horizontal text on a whole device
+		// pixel. A control's inner text sits where its box is centred, often
+		// at a fraction (a time field's at 12.4 px), so the glyph rows would
+		// otherwise blur across two pixel rows. Text in the document keeps
+		// the position layout gave it.
+		drawBase = q.snap(base)
+	}
 	selSpans := q.paintSelection(op, node)
 	nSel := len(selSpans)
 	selSpans = append(selSpans, q.paintFind(op, node)...)
@@ -237,7 +246,7 @@ func (q *painter) paintTextLine(op *paintOp) {
 				squeezed = l.PushTransform(q.uid(node, partTextTurn, 1<<20+seq*8+ri+shadow*2048), Matrix{r.tcy, 0, 0, 1, pen - pen*r.tcy, 0}) == nil
 			}
 			l.DrawGlyphRun(q.uid(node, part, seq*8+ri+shadow*2048), GlyphRunSpec{
-				Face: drawFace, Size: r.Face.drawSize(r.Size), Origin: [2]float64{pen, base + dy}, Color: col,
+				Face: drawFace, Size: r.Face.drawSize(r.Size), Origin: [2]float64{pen, drawBase + dy}, Color: col,
 				Glyphs: r.Glyphs, X: xs, Y: ys, Clusters: cl, Text: runText, RTL: r.RTL, Blur: blur, Shadow: shadow > 0, SynthBold: sb, SynthSlant: ss,
 				Bounds: Rect{pen, base + dy - met.ascent, bw, met.ascent + met.descent},
 			})

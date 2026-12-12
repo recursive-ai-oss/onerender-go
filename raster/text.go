@@ -71,7 +71,6 @@ func (r *renderer) drawRun(i int, it *onerender.Item) {
 		}
 		px, py := rd.Origin[0]+xs[gi], rd.Origin[1]+ys[gi]
 		px = r.quarterPixel(px)
-		py = r.wholePixelY(py)
 		if shadow && fc.any && r.stampColorGlyph(sil, rd, g, px, py, fc) {
 			continue
 		}
@@ -238,17 +237,4 @@ func hollowBox(b *oneimage.PathBuilder, x, y, size float64) {
 	b.LineTo(x1-t, top+t)
 	b.LineTo(x0+t, top+t)
 	b.Close()
-}
-
-// wholePixelY moves a glyph baseline to the nearest whole device pixel when
-// the run is drawn axis-aligned: browsers snap the baseline of horizontal text
-// so that glyphs keep the same crisp rows wherever the line falls.
-func (r *renderer) wholePixelY(y float64) float64 {
-	m := r.st.m
-	if math.Abs(m[1]) > 1e-9 || math.Abs(m[2]) > 1e-9 || math.Abs(m[0]-1) > 1e-9 || math.Abs(m[3]-1) > 1e-9 {
-		return y
-	}
-	d := float64(y*r.dpr) + m[5]*r.dpr
-	d = math.Floor(d + 0.5)
-	return (d - m[5]*r.dpr) / r.dpr
 }
