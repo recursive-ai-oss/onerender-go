@@ -37,16 +37,16 @@ func ExamplePage_ScrollControls() {
 	fmt.Println("scrollTop", y)
 	show()
 	// Output:
-	// tablist  disabled: false current: false
-	// tab dot disabled: false current: true
-	// tab dot disabled: false current: false
-	// tab dot disabled: false current: false
+	// navigation  disabled: false current: false
+	// link dot disabled: false current: true
+	// link dot disabled: false current: false
+	// link dot disabled: false current: false
 	// button Down disabled: false current: false
 	// scrollTop 87
-	// tablist  disabled: false current: false
-	// tab dot disabled: false current: false
-	// tab dot disabled: false current: true
-	// tab dot disabled: false current: false
+	// navigation  disabled: false current: false
+	// link dot disabled: false current: false
+	// link dot disabled: false current: true
+	// link dot disabled: false current: false
 	// button Down disabled: false current: false
 }
 
@@ -96,4 +96,44 @@ func ExamplePage_Activate_command() {
 	// showing: true
 	// CommandEvent toggle-popover true
 	// showing: false
+}
+
+// In tabs mode, a scroll container's marker group is a tab list, its markers
+// are tabs and the elements they mark are tab panels.
+func ExamplePage_ScrollControls_tabs() {
+	doc, _ := onehtml.ParseBytes([]byte(`<html><head><style>
+#s{overflow:auto;height:100px;width:200px;scroll-marker-group:tabs before}
+#s::scroll-marker-group{display:flex;height:14px}
+#s div{height:80px}
+#s div::scroll-marker{content:"dot";display:block}
+</style></head><body style="margin:0"><div id=s><div></div><div></div></div></body></html>`))
+	page := onerender.NewPage(onerender.Options{Width: 400, Height: 300, Fonts: exampleFonts()})
+	_ = page.LoadDocument(doc)
+	var container onerender.NodeID
+	for n := range doc.Root().Descendants() {
+		if v, _ := n.Get("id"); v == "s" {
+			container = page.NodeOf(n)
+		}
+	}
+	for _, c := range page.ScrollControls(container) {
+		fmt.Println(c.Role, "selected:", c.Current, "panel:", c.ElementRole, c.ElementHidden)
+	}
+	// Output:
+	// tablist selected: false panel:  false
+	// tab selected: true panel: tabpanel false
+	// tab selected: false panel: tabpanel true
+}
+
+// IsOverScrollbar tells a host whether a press lands on a classic scroll bar,
+// so that it can leave its text selection alone.
+func ExamplePage_IsOverScrollbar() {
+	doc, _ := onehtml.ParseBytes([]byte(`<html><body style="margin:0">
+<div style="width:200px;height:100px;overflow:scroll"><div style="height:400px"></div></div></body></html>`))
+	page := onerender.NewPage(onerender.Options{Width: 400, Height: 300, Fonts: exampleFonts(), Scrollbars: onerender.ScrollbarsClassic})
+	_ = page.LoadDocument(doc)
+	fmt.Println("bar:", page.IsOverScrollbar(192, 40))
+	fmt.Println("content:", page.IsOverScrollbar(100, 40))
+	// Output:
+	// bar: true
+	// content: false
 }

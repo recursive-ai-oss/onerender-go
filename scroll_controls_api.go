@@ -2,38 +2,47 @@ package onerender
 
 import "strings"
 
-// Scroll control roles, as an accessibility tree names them.
+// Scroll control roles, as an accessibility tree names them. Which roles a
+// marker group and its markers take depends on the container's
+// scroll-marker-group mode (CSS Overflow 5 section 4.1): links, the default,
+// or tabs.
 const (
 	// ScrollRoleButton is a ::scroll-button().
 	ScrollRoleButton = "button"
-	// ScrollRoleTabList is a ::scroll-marker-group, as browsers expose it.
+	// ScrollRoleNavigation is a ::scroll-marker-group in links mode.
+	ScrollRoleNavigation = "navigation"
+	// ScrollRoleLink is a ::scroll-marker in links mode. No marker is
+	// selected: [ScrollControl].Current still says which is current.
+	ScrollRoleLink = "link"
+	// ScrollRoleTabList is a ::scroll-marker-group in tabs mode.
 	ScrollRoleTabList = "tablist"
-	// ScrollRoleTab is a ::scroll-marker. The current marker is the selected
-	// tab ([ScrollControl].Current).
+	// ScrollRoleTab is a ::scroll-marker in tabs mode. The current marker is
+	// the selected tab ([ScrollControl].Current).
 	ScrollRoleTab = "tab"
-	// ScrollRoleNavigation is the name this package gave the marker group
-	// before browsers exposed it as a tab list.
-	//
-	// Deprecated: a marker group has role [ScrollRoleTabList]; this is that
-	// role, so code that compares against it keeps working.
-	ScrollRoleNavigation = ScrollRoleTabList
-	// ScrollRoleLink is the name this package gave a marker before browsers
-	// exposed it as a tab.
-	//
-	// Deprecated: a marker has role [ScrollRoleTab]; this is that role.
-	ScrollRoleLink = ScrollRoleTab
+	// ScrollRoleTabPanel is the role of the element a tab marks
+	// ([ScrollControl].ElementRole).
+	ScrollRoleTabPanel = "tabpanel"
 )
 
 // ScrollControl is one scroll button, scroll marker group or scroll marker of
 // a scroll container, as an accessibility tree sees it (CSS Overflow 5
-// section 3): buttons are buttons, the group is a tab list and its markers
-// are tabs, the current one selected.
+// section 3): buttons are buttons; in links mode the group is a navigation
+// and its markers are links; in tabs mode the group is a tab list, its
+// markers are tabs (the current one selected) and the elements they mark are
+// tab panels.
 type ScrollControl struct {
 	// Node is the pseudo-element's node. It takes focus and activation like
 	// any element: pass it to [Page.PerformScrollControl].
 	Node NodeID
-	// Role is [ScrollRoleButton], [ScrollRoleTabList] or [ScrollRoleTab].
+	// Role is [ScrollRoleButton], [ScrollRoleNavigation], [ScrollRoleLink],
+	// [ScrollRoleTabList] or [ScrollRoleTab].
 	Role string
+	// ElementRole is [ScrollRoleTabPanel] on a marker of an element in tabs
+	// mode, the role the marked element takes, and empty otherwise.
+	ElementRole string
+	// ElementHidden is set with ElementRole for a panel that is not current:
+	// browsers leave those out of the accessibility tree.
+	ElementHidden bool
 	// Name is the text of the part's generated content.
 	Name string
 	// Disabled is set for a button whose container cannot scroll that way
@@ -65,7 +74,7 @@ func (p *Page) ScrollControls(container NodeID) []ScrollControl {
 	var out []ScrollControl
 	add := func(id NodeID, role string) *ScrollControl {
 		c := ScrollControl{Node: id, Role: role, Focused: p.in().focus == id}
-		if role != ScrollRoleTabList {
+		if role != ScrollRoleTabList && role != ScrollRoleNavigation {
 			// The group's own content is none; its boxes are the markers.
 			c.Name = p.generatedName(id)
 		}
@@ -86,14 +95,22 @@ func (p *Page) ScrollControls(container NodeID) []ScrollControl {
 		if g == NoNode || !t.valid(g) {
 			return
 		}
-		add(g, ScrollRoleTabList)
+		tabs := t.nodes[container].cd().grpTabs
+		groupRole, markerRole := ScrollRoleNavigation, ScrollRoleLink
+		if tabs {
+			groupRole, markerRole = ScrollRoleTabList, ScrollRoleTab
+		}
+		add(g, groupRole)
 		cur := p.activeMarker(g)
 		for m := t.nodes[g].first; m != NoNode; m = t.nodes[m].next {
 			if t.nodes[m].pseudo == PseudoScrollMarker {
-				c := add(m, ScrollRoleTab)
+				c := add(m, markerRole)
 				c.Current = m == cur
 				if cont, i, ok := p.columnMarkerOf(m); ok {
 					c.Current = p.scrollUI.colCur[cont] == i
+				} else if tabs {
+					c.ElementRole = ScrollRoleTabPanel
+					c.ElementHidden = !c.Current
 				}
 			}
 		}
