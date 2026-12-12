@@ -105,7 +105,11 @@ func (p *Page) syncRangeParts(id NodeID, c *ctl) {
 		// A themed thumb has the platform's size whatever the author says;
 		// the author's thumb size counts only when both the slider and the
 		// thumb opt out of the platform look (observed in browsers).
-		hst.Width, hst.Height = PxLength(float64(16*parent.effZoom())), PxLength(float64(16*parent.effZoom()))
+		thumbW := 16.0
+		if p.opts.FormTheme == FormThemeIOS {
+			thumbW = 24 // Safari on iOS draws a pill
+		}
+		hst.Width, hst.Height = PxLength(float64(thumbW*parent.effZoom())), PxLength(float64(16*parent.effZoom()))
 		hst.BoxSizing = BoxSizingBorder
 	}
 	hst.Position = PositionRelative
