@@ -6,7 +6,6 @@ All notable changes to this module are documented here. The format follows [Keep
 
 ### Changed
 - Hit testing puts the left and right edges of inline boxes and text on whole device pixels, so a point a sliver inside the end of one span belongs to the next span when its left edge rounds below the point, as in browsers.
-- Upright vertical text with emphasis marks sits 1.5 px further right in its line box, and marks on the right of it 3 px further out, where browsers put them.
 - Margins and padding enter layout as multiples of 1/64 px, cut toward zero, as browsers lay them out (`margin: .67em` of 28px is 18.75px, not 18.76px), so heights that add them agree with browsers to the unit.
 - A closing fullwidth mark that ends a line keeps its full width unless the line would not otherwise fit, as `text-spacing-trim: normal` asks (CSS Text 4 section 8.5); a line broken early by a line-start prohibition used to lose half the mark's width.
 - A private-use character that no listed family covers draws the face's missing-glyph shape (CSS Fonts 4 section 5.3).
