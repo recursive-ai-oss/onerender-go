@@ -250,7 +250,7 @@ func (sg *shapeGeom) growPath(d float64) Path {
 // contours, or the stroke of a border-shape with one shape.
 func (sg *shapeGeom) borderRing() (Path, FillRule) {
 	if sg.stroke {
-		return strokePath(sg.outer, sg.strokeW), FillNonZero
+		return resolveStrokeOverlaps(strokePath(sg.outer, sg.strokeW)), FillNonZero
 	}
 	return ringPath(sg.outer, sg.inner), FillEvenOdd
 }

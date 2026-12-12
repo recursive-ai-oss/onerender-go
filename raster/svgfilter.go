@@ -104,26 +104,19 @@ func (r *renderer) applyFilterDocument(ly *layer, op onerender.FilterOp, sx, sy 
 			r.opt.Diagnose(onerender.Diagnostic{Kind: onerender.DiagUnsupported, Message: "SVG filter not applied: " + err.Error()})
 		}
 	}
-	data := stripPlainDoctype([]byte(op.Doc))
-	doc, err := svg.Parse(data)
-	if err != nil {
-		// A document that only holds filters has no size of its own; the
-		// filter does not need one, so give it a nominal one.
-		if i := bytes.Index(data, []byte("<svg")); i >= 0 && i+4 < len(data) && (data[i+4] == ' ' || data[i+4] == '\n' || data[i+4] == '\t' || data[i+4] == '\r') {
-			sized := append(append(append([]byte{}, data[:i+4]...), ` width="1" height="1"`...), data[i+4:]...)
-			doc, err = svg.Parse(sized)
-		}
-	}
+	doc, err := svg.Parse(stripPlainDoctype([]byte(op.Doc)))
 	if err != nil {
 		diag(err)
 		return
 	}
 	m := r.st.m
 	src := &image.NRGBA{Pix: ly.pm.Pix8, Stride: ly.pm.Stride, Rect: image.Rect(0, 0, ly.w, ly.h)}
-	// The box's top left corner in the picture, in user units of the filter.
-	bx := ((op.Box.X*m[0]+m[4])*r.dpr - float64(ly.x0)) / sx
-	by := ((op.Box.Y*m[3]+m[5])*r.dpr - float64(ly.y0)) / sx
-	pm, err := doc.ApplyFilter(op.Ref, src, svg.WithFilterScale(sx), svg.WithFilterBox(bx, by, op.Box.W, op.Box.H))
+	// The user space of the filter has its origin at the border box's top
+	// left corner (Filter Effects 1 section 6), which lies at (ox, oy) in
+	// the picture, in user units of the filter.
+	ox := ((op.Box.X*m[0]+m[4])*r.dpr - float64(ly.x0)) / sx
+	oy := ((op.Box.Y*m[3]+m[5])*r.dpr - float64(ly.y0)) / sx
+	pm, err := doc.ApplyFilter(op.Ref, src, svg.WithFilterScale(sx), svg.WithFilterOrigin(ox, oy), svg.WithFilterBox(0, 0, op.Box.W, op.Box.H))
 	if err != nil || pm == nil || pm.Format != oneimage.NRGBA8 || pm.Rect.Dx() != ly.w || pm.Rect.Dy() != ly.h {
 		if err != nil {
 			diag(err)

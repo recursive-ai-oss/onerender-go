@@ -823,12 +823,12 @@ func (q *painter) paintCtx(f *Fragment, ox, oy float64, sc *scopeNode, pl *plane
 		}
 	}
 	if ps.FilterRef != "" && ps.FilterDoc == "" && len(ps.Filter) == 0 && (f.W > 0 && f.H > 0 || len(f.Children) > 0) && !q.p.tree.insideSVG(f.Node) {
-		if op, ok := q.svgFilterOp(ps.FilterRef, border); ok {
+		if op, ok := q.svgFilterOp(ps.FilterRef, q.filterReferenceBox(f, border)); ok {
 			push(ItemPushFilter, l.PushFilter(q.uid(f.Node, partEffect, 2), []FilterOp{op}) == nil)
 		}
 	}
 	if ps.FilterRef != "" && ps.FilterDoc != "" && len(ps.Filter) == 0 && (f.W > 0 && f.H > 0 || len(f.Children) > 0) && !q.p.tree.insideSVG(f.Node) {
-		if op, ok := q.externalFilterOp(ps.FilterDoc, ps.FilterRef, border); ok {
+		if op, ok := q.externalFilterOp(ps.FilterDoc, ps.FilterRef, q.filterReferenceBox(f, border)); ok {
 			push(ItemPushFilter, l.PushFilter(q.uid(f.Node, partEffect, 2), []FilterOp{op}) == nil)
 		}
 	}

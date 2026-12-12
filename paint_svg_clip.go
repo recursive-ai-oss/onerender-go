@@ -206,6 +206,42 @@ func (q *painter) svgFilterOp(id string, box Rect) (FilterOp, bool) {
 	return FilterOp{Kind: FilterSVG, Ref: id, Defs: body, Box: box, Region: reg}, true
 }
 
+// filterReferenceBox is the box an SVG filter's units and default region
+// refer to. For a box in one piece it is the border box. An inline box that
+// wraps over several lines is one box for the filter, so every line piece
+// uses the box that holds all the pieces (Filter Effects 1 section 4.3: the
+// bounding box of the element; observed in browsers: the filter region of a
+// wrapped inline is not cut to the height of one line). border is the
+// piece's own border box in the painter's space.
+func (q *painter) filterReferenceBox(f *Fragment, border Rect) Rect {
+	if f.Box == nil || f.Box.Kind != BoxInline || f.Node == NoNode {
+		return border
+	}
+	idx := q.p.fragIndex()
+	if int(f.Node) >= len(idx) {
+		return border
+	}
+	var own, all Rect
+	haveOwn, haveAll := false, false
+	for _, fr := range idx[f.Node] {
+		if fr.text {
+			continue
+		}
+		if fr.f == f {
+			own, haveOwn = fr.r, true
+		}
+		if !haveAll {
+			all, haveAll = fr.r, true
+		} else {
+			all = unionRect(all, fr.r)
+		}
+	}
+	if !haveOwn || !haveAll {
+		return border
+	}
+	return Rect{border.X + (all.X - own.X), border.Y + (all.Y - own.Y), all.W, all.H}
+}
+
 // maxFilterDocument bounds the SVG document a filter reference names.
 const maxFilterDocument = 1 << 20
 
