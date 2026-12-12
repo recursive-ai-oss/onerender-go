@@ -48,13 +48,14 @@ var (
 var incFormTags = []string{"button", "input", "textarea", "select", "fieldset", "label", "progress"}
 
 type incGen struct {
-	r      *rand.Rand
-	extra  []string // declarations drawn on top of incStyles
-	sheet  string   // rules added to incSheet
-	nested bool     // allow floats, positioned and atomic boxes inside inline boxes
-	gen    bool     // edits also set the title attribute that generated content reads
-	forms  bool     // markup also holds form controls
-	root   bool     // edits also restyle the root element
+	r       *rand.Rand
+	extra   []string // declarations drawn on top of incStyles
+	sheet   string   // rules added to incSheet
+	nested  bool     // allow floats, positioned and atomic boxes inside inline boxes
+	gen     bool     // edits also set the title attribute that generated content reads
+	forms   bool     // markup also holds form controls
+	root    bool     // edits also restyle the root element
+	foreign bool     // markup also holds svg with foreignObject, and edits touch its attributes
 }
 
 func (g incGen) pick(s []string) string { return s[g.r.Intn(len(s))] }
@@ -123,6 +124,10 @@ func (g incGen) fragment(depth int, budget *int, inline bool) string {
 		if inline {
 			tag = g.pick(incInlineTags)
 		}
+		if g.foreign && !inline && g.r.Intn(4) == 0 {
+			g.foreignMarkup(&sb, depth, budget)
+			continue
+		}
 		isInline := tag == "span" || tag == "b"
 		fmt.Fprintf(&sb, `<%s%s style="%s">`, tag, g.class(inline), g.style(isInline, inline))
 		if depth > 0 {
@@ -134,6 +139,22 @@ func (g incGen) fragment(depth int, budget *int, inline bool) string {
 	}
 	return sb.String()
 }
+
+// foreignMarkup writes an svg whose foreignObject holds random HTML, below a
+// group with a transform and with a view box.
+func (g incGen) foreignMarkup(sb *strings.Builder, depth int, budget *int) {
+	fmt.Fprintf(sb, `<svg width="%d" height="%d" viewBox="0 0 %d %d" style="display:block"><g transform="translate(%d %d)"><foreignObject x="%d" y="%d" width="%d" height="%d"%s>`,
+		100+g.r.Intn(200), 50+g.r.Intn(100), 100+g.r.Intn(100), 50+g.r.Intn(50), g.r.Intn(20), g.r.Intn(20), g.r.Intn(20), g.r.Intn(20), 20+g.r.Intn(100), 20+g.r.Intn(60), g.class(false))
+	if depth > 0 {
+		sb.WriteString(g.fragment(depth-1, budget, false))
+	} else {
+		sb.WriteString(g.pick(incWords))
+	}
+	sb.WriteString(`</foreignObject></g><rect width="10" height="10"/></svg>`)
+}
+
+var incSVGAttrs = [][2]string{{"width", "30"}, {"width", "80"}, {"height", "25"}, {"height", "60"}, {"x", "7"}, {"y", "9"},
+	{"transform", "scale(1.5)"}, {"transform", "rotate(10)"}, {"viewBox", "0 0 50 50"}, {"preserveAspectRatio", "xMinYMin slice"}, {"style", "display:none"}, {"style", "opacity:.5"}}
 
 func (g incGen) document() string {
 	budget := 30
@@ -210,6 +231,9 @@ func (g incGen) genOp(cur *onehtml.Document) (op incOp, ok bool) {
 		kinds++
 	}
 	kind := g.r.Intn(kinds)
+	if g.foreign && g.r.Intn(4) == 0 {
+		kind = 10
+	}
 	pickEl := func() onehtml.Node { return els[g.r.Intn(len(els))] }
 	inl := func(n onehtml.Node) bool { return n.Is("span") || n.Is("b") }
 	budget := 6
@@ -242,6 +266,20 @@ func (g incGen) genOp(cur *onehtml.Document) (op incOp, ok bool) {
 		return incOp{kind, nodePath(pickEl()), ""}, true
 	case kind == 9 && len(els) > 0:
 		return incOp{kind, nodePath(pickEl()), g.pick(incWords)}, true
+	case kind == 10 && len(els) > 0:
+		// an attribute of an svg part, or of anything: the ones that are not
+		// read do nothing
+		var svgs []onehtml.Node
+		for _, e := range els {
+			if e.Is("svg") || e.Is("g") || e.Is("foreignObject") || e.Is("rect") {
+				svgs = append(svgs, e)
+			}
+		}
+		if len(svgs) == 0 {
+			return incOp{}, false
+		}
+		a := incSVGAttrs[g.r.Intn(len(incSVGAttrs))]
+		return incOp{kind, nodePath(svgs[g.r.Intn(len(svgs))]), a[0] + "=" + a[1]}, true
 	case kind == 8 && len(texts) > 0:
 		return incOp{kind, nodePath(texts[g.r.Intn(len(texts))]), ""}, true
 	}
@@ -278,6 +316,9 @@ func applyOp(ed *onehtml.Editor, doc *onehtml.Document, op incOp) error {
 		return ed.Remove(n)
 	case 9:
 		return ed.SetAttribute(n, "title", op.arg)
+	case 10:
+		name, val, _ := strings.Cut(op.arg, "=")
+		return ed.SetAttribute(n, name, val)
 	}
 	return nil
 }
@@ -359,7 +400,7 @@ func firstDiff(a, b string) string {
 // runIncremental drives one seed: sets random change sets and compares after
 // each. viewportSizes makes some sets also resize the viewport.
 func runIncremental(t *testing.T, seed int64, sets int, resize bool, mode incMode) {
-	g := incGen{r: rand.New(rand.NewSource(seed)), extra: mode.extra, sheet: mode.sheet, nested: mode.nested, gen: mode.gen, forms: mode.forms, root: mode.root}
+	g := incGen{r: rand.New(rand.NewSource(seed)), extra: mode.extra, sheet: mode.sheet, nested: mode.nested, gen: mode.gen, forms: mode.forms, root: mode.root, foreign: mode.foreign}
 	fonts := loadTestFonts(t)
 	src := g.document()
 	doc := parseHTML(t, src)
@@ -431,12 +472,13 @@ func TestIncrementalEqualsFullWithResizes(t *testing.T) {
 // incMode widens the generator to a class of declarations the main tests
 // leave out.
 type incMode struct {
-	extra  []string
-	sheet  string
-	nested bool
-	gen    bool
-	forms  bool
-	root   bool
+	extra   []string
+	sheet   string
+	nested  bool
+	gen     bool
+	forms   bool
+	root    bool
+	foreign bool
 }
 
 // The next tests each add one class of declarations. They are pinned to bugs
@@ -453,6 +495,10 @@ func TestIncrementalAbsolute(t *testing.T) {
 
 func TestIncrementalFloats(t *testing.T) {
 	incrementalMode(t, 4000, true, incMode{extra: incFloats, sheet: incSheetFloats})
+}
+
+func TestIncrementalForeignObject(t *testing.T) {
+	incrementalMode(t, 6000, true, incMode{foreign: true, extra: incAbsolute})
 }
 
 func TestIncrementalNestedOutOfInline(t *testing.T) {

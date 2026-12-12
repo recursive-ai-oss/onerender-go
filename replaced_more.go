@@ -417,6 +417,10 @@ func (c *layoutCtx) svgShapes(b *Box, f *Fragment) {
 	var visit func(id NodeID, depth int) (x0, y0, x1, y1 float64, ok bool)
 	visit = func(id NodeID, depth int) (x0, y0, x1, y1 float64, ok bool) {
 		n := &t.nodes[id]
+		if n.tag == "foreignobject" {
+			// its HTML content is laid out in boxes of its own
+			return
+		}
 		switch n.tag {
 		case "rect":
 			x0, y0 = num(id, "x"), num(id, "y")
