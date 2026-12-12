@@ -8,13 +8,13 @@ import (
 
 // largeInteractionPage is 4,000 rows of a paragraph and a button under a sheet
 // of 300 rules, a few of which read :hover, :focus-within and :has(:hover).
-func largeInteractionPage() string {
+func largeInteractionPage(geometry bool) string {
 	var sb strings.Builder
 	sb.WriteString(`<body style="margin:0"><style>.row{height:24px;margin:0;overflow:hidden}p{margin:0}`)
 	for i := range 300 {
 		fmt.Fprintf(&sb, ".c%d p, div.k%d > p:not(.x%d) { color: #%06x }\n", i, i, i, i*977)
 	}
-	sb.WriteString(`p:hover{background:#def}.row:focus-within{background:#eee}.row:has(p:hover){border-left:3px solid red}button:focus-visible{outline:2px solid blue}</style>`)
+	fmt.Fprintf(&sb, `p:hover{background:#def}.row:focus-within{background:#eee}.row:has(p:hover){%s}button:focus-visible{outline:2px solid blue}</style>`, map[bool]string{true: "border-left:3px solid red", false: "outline:3px solid red"}[geometry])
 	for i := range 4000 {
 		fmt.Fprintf(&sb, `<div class="row c%d"><p>paragraph %d</p><button id=b%d>b</button></div>`, i%300, i, i)
 	}
@@ -22,29 +22,39 @@ func largeInteractionPage() string {
 }
 
 // BenchmarkHoverMoveLarge moves the pointer between two rows of a page of
-// 8,000 elements under a sheet of 300 rules and runs the frame.
+// 8,000 elements under a sheet of 300 rules and runs the frame. Under
+// "geometry" the hover of a row also widens its border, so each move lays out
+// again; under "paint" it only recolours.
 func BenchmarkHoverMoveLarge(b *testing.B) {
-	p := newTestPage(b, largeInteractionPage(), 800, 600)
-	ys := [2]float64{12, 12 + 24*5}
-	l := NewDisplayList()
-	move := func(i int) {
-		p.Pointer(PointerInput{Action: PointerMove, X: 30, Y: ys[i&1]})
-		p.Layout()
-		paintFrame(b, p, l)
-	}
-	move(0)
-	move(1)
-	b.ReportAllocs()
-	i := 0
-	for b.Loop() {
-		i++
-		move(i)
+	for _, geometry := range []bool{true, false} {
+		name := "paint"
+		if geometry {
+			name = "geometry"
+		}
+		b.Run(name, func(b *testing.B) {
+			p := newTestPage(b, largeInteractionPage(geometry), 800, 600)
+			ys := [2]float64{12, 12 + 24*5}
+			l := NewDisplayList()
+			move := func(i int) {
+				p.Pointer(PointerInput{Action: PointerMove, X: 30, Y: ys[i&1]})
+				p.Layout()
+				paintFrame(b, p, l)
+			}
+			move(0)
+			move(1)
+			b.ReportAllocs()
+			i := 0
+			for b.Loop() {
+				i++
+				move(i)
+			}
+		})
 	}
 }
 
 // BenchmarkFocusMoveLarge moves the focus between two buttons of the same page.
 func BenchmarkFocusMoveLarge(b *testing.B) {
-	p := newTestPage(b, largeInteractionPage(), 800, 600)
+	p := newTestPage(b, largeInteractionPage(true), 800, 600)
 	ids := [2]NodeID{byID(b, p, "b1"), byID(b, p, "b6")}
 	l := NewDisplayList()
 	focus := func(i int) {
