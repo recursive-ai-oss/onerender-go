@@ -15,8 +15,14 @@ const (
 	// FormThemeDesktop is Chrome's look on a computer (the zero value).
 	FormThemeDesktop FormTheme = iota
 	// FormThemeAndroid follows Chrome for Android: check boxes and radio
-	// buttons are 16 px, and a mixed check box is an outlined box with a grey
-	// bar. Author styles and appearance: none win over the theme.
+	// buttons are 16 px, a mixed check box is an outlined box with a grey bar,
+	// and date and time inputs are plain-text fields (10 em wide, 15 em for
+	// datetime-local, one line and 2 px high) with a chevron two device pixels
+	// thick, as a drop-down's is. They have no editable fields: a tap, or Enter,
+	// Space or Alt+Down, asks the host's picker ([Page.SetDateTimePicker]), or
+	// opens the page's own popup when the host has none. Every other control
+	// looks as on a desktop. Author styles and appearance: none win over the
+	// theme.
 	FormThemeAndroid
 	// FormThemeIOS follows Safari on iOS, at 11 px text: text fields with a
 	// half-pixel light border and 6 px corners, grey pills for buttons,
@@ -27,8 +33,10 @@ const (
 	// widest text of their kind; a password field shows black circles; a colour
 	// input is a rainbow ring round a disc; focus is a 3 px ring in half-strength
 	// blue (none on a slider or a colour input); and the dark scheme is painted
-	// on black unless the host names a Canvas system colour. A text area has no
-	// resize handle. Author styles and appearance: none win over the theme.
+	// on black unless the host names a Canvas system colour. A search field
+	// starts with a magnifying glass, a drop-down ends in up and down chevrons,
+	// and the button of a file input is a pill too. A text area has no resize
+	// handle. Author styles and appearance: none win over the theme.
 	// Safari's line heights also need [Fonts.SetRoundLineMetricsUp].
 	FormThemeIOS
 )
@@ -37,6 +45,19 @@ const (
 const androidSheet = `
 :root input[type=checkbox],
 :root input[type=radio] { inline-size: 16px; block-size: 16px; }
+:root input[type=date],
+:root input[type=time],
+:root input[type=datetime-local],
+:root input[type=month],
+:root input[type=week] {
+  box-sizing: content-box; padding: 1px 2px; border: 1px solid light-dark(#767676, #858585); border-radius: 2px;
+  background-color: light-dark(#fff, #3b3b3b); color: light-dark(#000, #fff); text-indent: 2px;
+}
+:root input[type=date]:disabled,
+:root input[type=time]:disabled,
+:root input[type=datetime-local]:disabled,
+:root input[type=month]:disabled,
+:root input[type=week]:disabled { color: #808080; }
 `
 
 // iosSheet is the user-origin sheet of [FormThemeIOS]; the marks, the slider
@@ -65,8 +86,18 @@ const iosSheet = `
 :root input[type=url],
 :root input[type=tel] { block-size: 20px; }
 :root textarea { resize: none; }
+:root input:not([type]):disabled,
+:root input[type=text]:disabled,
+:root input[type=password]:disabled,
+:root input[type=email]:disabled,
+:root input[type=number]:disabled,
+:root input[type=url]:disabled,
+:root input[type=tel]:disabled,
+:root textarea:disabled { color: light-dark(rgb(60 60 67 / .3), rgb(235 235 245 / .3)); }
+:root input::placeholder,
+:root textarea::placeholder { color: #a9a9a9; }
 :root input[type=search] {
-  box-sizing: border-box; block-size: 20px; border: 1px solid transparent; border-radius: 999px; padding-inline: 5px;
+  box-sizing: border-box; block-size: 20px; border: 1px solid transparent; border-radius: 999px; padding-inline: 19px 5px;
   background-color: light-dark(#eeeeef, #1c1c1e); color: light-dark(#000, #fff);
 }
 :root button,
@@ -337,6 +368,16 @@ func (c *faceCtx) themed() FormTheme { return c.q.p.opts.FormTheme }
 // own background or border still wins: the theme's declarations are the
 // user agent's, and a face an author turned native off stays off.
 func themedFace(t FormTheme, n onehtml.Node) bool {
+	if t == FormThemeAndroid && n.Name() == "input" {
+		// Only the date and time inputs are painted from the theme's style
+		// sheet; the other controls look as on a desktop.
+		a, _ := n.Attribute("type")
+		switch asciiLower(trimSpace(a.Value())) {
+		case "date", "time", "datetime-local", "month", "week":
+			return true
+		}
+		return false
+	}
 	if t != FormThemeIOS {
 		return false
 	}
@@ -352,4 +393,79 @@ func themedFace(t FormTheme, n onehtml.Node) bool {
 		return true
 	}
 	return false
+}
+
+// chevronColor is the colour of the arrow of a drop-down.
+func (c *faceCtx) chevronColor() Color {
+	col := rgb8(16, 16, 16)
+	if c.off {
+		col = rgb8(165, 165, 165)
+	}
+	if c.forced {
+		col = c.sys("fieldtext")
+		if c.off {
+			col = c.sys("graytext")
+		}
+	} else if c.dark {
+		col = rgb8(0xeb, 0xeb, 0xeb)
+		if c.off {
+			col = rgba8(0xeb, 0xeb, 0xeb, 0.4)
+		}
+	}
+	return col
+}
+
+// chevron paints the arrow at the inline-end edge of a drop-down, a stroke w
+// thick (Chrome for Android draws it two device pixels thick).
+func (c *faceCtx) chevron(bb Rect, col Color, w float64) {
+	r := bb.X + bb.W
+	cy := bb.Y + bb.H/2
+	if c.st.Direction == DirectionRTL {
+		// The arrow sits at the inline-end edge, which is the left one.
+		l := bb.X
+		c.stroke([][2]float64{{l + 12.68, cy - 2.82}, {l + 9, cy + 1.6}, {l + 5, cy - 3.2}}, w, col)
+		return
+	}
+	c.stroke([][2]float64{{r - 12.68, cy - 2.82}, {r - 9, cy + 1.6}, {r - 5, cy - 3.2}}, w, col)
+}
+
+// iosInk is the colour of the glyphs Safari on iOS draws inside a pill: the
+// text colour, faded when the control is disabled.
+func (c *faceCtx) iosInk() Color {
+	col := c.st.Color
+	if c.off {
+		col = withAlpha(col, 0.3)
+	}
+	return col
+}
+
+// iosChevrons paints the up and down chevrons at the end of a drop-down.
+func (c *faceCtx) iosChevrons(bb Rect) {
+	cx := bb.X + bb.W - 10
+	if c.st.Direction == DirectionRTL {
+		cx = bb.X + 10
+	}
+	cy := bb.Y + bb.H/2
+	col := c.iosInk()
+	c.stroke([][2]float64{{cx - 3, cy - 1.5}, {cx, cy - 4.5}, {cx + 3, cy - 1.5}}, 1.5, col)
+	c.stroke([][2]float64{{cx - 3, cy + 1.5}, {cx, cy + 4.5}, {cx + 3, cy + 1.5}}, 1.5, col)
+}
+
+// iosMagnifier paints the magnifying glass at the inline-start end of a search
+// field: a ring and a short handle.
+func (c *faceCtx) iosMagnifier(bb Rect) {
+	cy := bb.Y + bb.H/2
+	x := bb.X + 6
+	dir := 1.0
+	if c.st.Direction == DirectionRTL {
+		x, dir = bb.X+bb.W-6, -1
+	}
+	col := c.iosInk()
+	col.A *= 0.6
+	ring := Rect{x, cy - 4.5, 7, 7}
+	if dir < 0 {
+		ring.X = x - 7
+	}
+	c.ring(ring, 3.5, 1.25, col)
+	c.stroke([][2]float64{{ring.X + 3.5 + dir*2.5, cy - 1 + 2.5}, {ring.X + 3.5 + dir*5, cy - 1 + 5}}, 1.25, col)
 }

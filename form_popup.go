@@ -94,6 +94,9 @@ func (p *Page) openPopup(id NodeID, c *ctl) {
 	if !p.hasPopup(id, c) {
 		return
 	}
+	if c.dt != nil && p.hostPicksDate(id, c) {
+		return
+	}
 	in := p.in()
 	c.pop = &popState{hot: -1, orig: c.value, dragCol: -1}
 	in.open = id

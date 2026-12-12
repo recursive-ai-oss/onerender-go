@@ -21,6 +21,8 @@ type formsState struct {
 	chooser FileChooser
 	// selectPicker is the host's option picker for selects.
 	selectPicker SelectPicker
+	// datePicker is the host's picker for date and time inputs.
+	datePicker DateTimePicker
 	// bubble is the validation bubble showing, if any.
 	bubble *bubbleState
 }
@@ -199,6 +201,7 @@ func (p *Page) initControl(id NodeID, c *ctl) {
 		if k := dtKindOf(c.typ); k != dtNone {
 			c.dt = newDtState(k)
 			c.dt.ios = p.opts.FormTheme == FormThemeIOS
+			c.dt.android = p.opts.FormTheme == FormThemeAndroid
 			c.value = sanitizeDateTime(k, v)
 			c.dt.load(c.value)
 			break
