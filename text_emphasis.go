@@ -247,6 +247,34 @@ func emphasisRoom(a, d float64, m fontMetrics, under bool, extent, outside float
 	return math.Max(a+extent, m.ascent+outside), d
 }
 
+// emphasisVerticalShift moves the text of an upright vertical line that has
+// emphasis marks 1.5 px toward the right, as browsers set it: the line keeps
+// its width, and the baseline sits that much nearer the side the blocks stack
+// from when that is the right (observed in browsers).
+func emphasisVerticalShift(f physicalFlow, a, d float64) (float64, float64) {
+	const shift = 1.5
+	switch f {
+	case flowVRL:
+		return a - shift, d + shift
+	case flowVLR:
+		return a + shift, d - shift
+	}
+	return a, d
+}
+
+// emphasisRightExtra is how far marks on the right of upright vertical text
+// sit beyond where the layout puts them, along the baseline direction of the
+// line (observed in browsers: 3 px).
+func emphasisRightExtra(f physicalFlow, under bool) float64 {
+	switch {
+	case f == flowVRL && !under:
+		return -3
+	case f == flowVLR && !under:
+		return 3
+	}
+	return 0
+}
+
 // emphasisOutside is how far marks reach beyond the font's content area, for
 // boxes whose leading is smaller than that area: one pixel less than the
 // marks' height over the text of the block itself, and one more in vertical
@@ -312,6 +340,9 @@ func (q *painter) paintEmphasis(op *paintOp, base float64, met fontMetrics, text
 				baseline -= math.Max(0, ext-overlap)
 			}
 		}
+	}
+	if d := emphasisRightExtra(st.WritingMode.flow(), e.Under); d != 0 && (st.WritingMode == WritingModeVerticalRl || st.WritingMode == WritingModeVerticalLr) && st.TextOrientation != TextOrientationSideways {
+		baseline += d
 	}
 	col := textColor
 	if e.HasColor {

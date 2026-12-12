@@ -670,6 +670,9 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 			outside = math.Max(0, outside-in.absorb)
 		}
 		rootA, rootD = emphasisRoom(rootA, rootD, strutM, under, ext, outside)
+		if c.centralDominant(st) {
+			rootA, rootD = emphasisVerticalShift(c.frame.flow(), rootA, rootD)
+		}
 	}
 	minTop, maxBot := -rootA, rootD
 	rubyTop := false
