@@ -21,12 +21,12 @@ type InputOptions struct {
 	// the first, and Shift+Tab at the first to the last, instead of leaving
 	// the page (default false).
 	WrapTabNavigation bool
-	// IdleTrimMs, when above zero, makes a page that stays unchanged for that
+	// IdleTrimInterval, when above zero, makes a page that stays unchanged for that
 	// many ms of host time call [Page.TrimMemory] by itself from Advance or
 	// SetTime. A page with a running animation or transition is not idle. The
 	// first change afterwards is laid out again in full. Zero (the default)
 	// turns it off; [Page.NextIdleTrimTime] says when the trim is due.
-	IdleTrimMs float64
+	IdleTrimInterval float64
 }
 
 // DefaultInputOptions returns the options a page starts with.
@@ -50,8 +50,8 @@ func (p *Page) SetInputOptions(o InputOptions) {
 	if o.PageScrollFraction <= 0 {
 		o.PageScrollFraction = d.PageScrollFraction
 	}
-	if o.IdleTrimMs < 0 || o.IdleTrimMs != o.IdleTrimMs {
-		o.IdleTrimMs = 0
+	if o.IdleTrimInterval < 0 || o.IdleTrimInterval != o.IdleTrimInterval {
+		o.IdleTrimInterval = 0
 	}
 	in := p.in()
 	in.dblInterval, in.dblDist = o.DoubleClickInterval, o.DoubleClickDistance

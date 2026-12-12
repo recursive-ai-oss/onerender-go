@@ -5,7 +5,7 @@ import (
 	"testing"
 )
 
-// A page unchanged for IdleTrimMs of host time trims itself; any change, and
+// A page unchanged for IdleTrimInterval of host time trims itself; any change, and
 // a running animation, keep the trim away.
 func TestIdleTrim(t *testing.T) {
 	p := newTestPage(t, `<body><div id=a style="width:50px;height:20px;background:red">x</div><input id=i>`, 300, 200)
@@ -13,7 +13,7 @@ func TestIdleTrim(t *testing.T) {
 		t.Fatal("the idle trim is off by default")
 	}
 	o := DefaultInputOptions()
-	o.IdleTrimMs = 1000
+	o.IdleTrimInterval = 1000
 	p.SetInputOptions(o)
 	p.Advance(100)
 	due := p.NextIdleTrimTime(100)
@@ -45,7 +45,7 @@ func TestIdleTrim(t *testing.T) {
 	// A running animation is never idle.
 	q := animTestPage(t, animPage)
 	qo := DefaultInputOptions()
-	qo.IdleTrimMs = 10
+	qo.IdleTrimInterval = 10
 	q.SetInputOptions(qo)
 	q.SetTime(0)
 	if !q.Animating() {

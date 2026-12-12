@@ -2,7 +2,7 @@ package onerender
 
 import "math"
 
-// The idle trim: a page that has not changed for [InputOptions.IdleTrimMs] of
+// The idle trim: a page that has not changed for [InputOptions.IdleTrimInterval] of
 // host time gives back what only quickens its next update. The page reads no
 // clock; idleness is measured on the time the host passes.
 
@@ -35,7 +35,7 @@ func (p *Page) idleSignature() idleSig {
 // idleTrim trims the page when it has been unchanged long enough. It runs at
 // the end of every clock step.
 func (p *Page) idleTrim() {
-	limit := p.in().opts.IdleTrimMs
+	limit := p.in().opts.IdleTrimInterval
 	if limit <= 0 || p.inLayout {
 		return
 	}
@@ -58,11 +58,11 @@ func (p *Page) idleTrim() {
 
 // NextIdleTrimTime returns the host time, at or after now, when the idle trim
 // is due, so a host can sleep until then. It returns +Inf when the trim is off
-// ([InputOptions.IdleTrimMs] is zero), has run since the page last changed, or
+// ([InputOptions.IdleTrimInterval] is zero), has run since the page last changed, or
 // cannot be due because an animation or transition is running. The time moves
 // later whenever the page changes.
 func (p *Page) NextIdleTrimTime(now float64) float64 {
-	limit := p.in().opts.IdleTrimMs
+	limit := p.in().opts.IdleTrimInterval
 	id := &p.idle
 	if limit <= 0 || id.trimmed || p.Animating() {
 		return math.Inf(1)

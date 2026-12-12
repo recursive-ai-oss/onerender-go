@@ -94,12 +94,12 @@ func ExamplePage_SetSelectPicker() {
 	// selected 2
 }
 
-// A page that stays unchanged for IdleTrimMs of host time frees what only
+// A page that stays unchanged for IdleTrimInterval of host time frees what only
 // quickens its next update; the host can sleep until it is due.
 func ExamplePage_NextIdleTrimTime() {
 	page, _ := pickerExamplePage(`<body><p>Hello</p></body>`)
 	opts := onerender.DefaultInputOptions()
-	opts.IdleTrimMs = 500
+	opts.IdleTrimInterval = 500
 	page.SetInputOptions(opts)
 	page.Advance(100)
 	fmt.Println(page.NextIdleTrimTime(page.Time()))
