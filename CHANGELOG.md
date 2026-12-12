@@ -5,6 +5,8 @@ All notable changes to this module are documented here. The format follows [Keep
 ## Unreleased
 
 ### Changed
+- A sticky box keeps its insets from the content edge of its scroll container, inside the container's padding, as browsers do (a header with `top: 0` in a scroller with `padding-top: 7px` sticks 7 px below the padding edge), and keeps sticking through all the container's scrollable overflow after a far scroll. The viewport has no padding and is unchanged.
+- `vector-effect: non-scaling-stroke` set by a style sheet rule on an element of an inline `svg` reaches the SVG renderer (only the attribute did before), so the stroke keeps its width and dashes under a `viewBox` scale or a `preserveAspectRatio` stretch.
 - The disabled timeline track of an `audio` element with no resource is the cool grey a browser blends (192, 194, 195 on the light pill), and its time label lies on a faint white glow.
 - A row of a long list keeps about 40% fewer bytes: fragments, boxes and styled nodes hold the fields few of them use (first-line and line-clamp state, ruby and table extents, slicing marks, grid and table caches, replaced-size variants, generated-content links) in a separate part made on first use (a 1,000-row list went from 25.3 KB to 15.5 KB per row, 5,000 rows from 23.2 KB to 14.3 KB).
 - A filter of another SVG document (`filter: url(file.svg#id)`) measures its user space from the element's border box corner, so `filterUnits` and `primitiveUnits` of `userSpaceOnUse` land on the element, and a document that holds only filters needs no size of its own. Its blur matches `blur()` of the same deviation.
