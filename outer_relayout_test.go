@@ -203,6 +203,12 @@ func TestControlEditEqualsFresh(t *testing.T) {
 		if a != b {
 			t.Fatalf("step %d (%q): differs from a fresh layout\n%s", i, key, firstDiff(a, b))
 		}
+		if a, b := hitSignature(p, 600, 400), hitSignature(fresh, 600, 400); a != b {
+			t.Fatalf("step %d (%q): hit results differ from a fresh page\n%s", i, key, firstDiff(a, b))
+		}
+		if a, b := dumpList(p), dumpList(fresh); a != b {
+			t.Fatalf("step %d (%q): display list differs from a fresh page\n%s", i, key, firstDiff(a, b))
+		}
 	}
 	if used == 0 {
 		t.Errorf("no edit of the text area was laid out on its own")
