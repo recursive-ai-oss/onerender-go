@@ -513,6 +513,9 @@ func (r *renderer) partitionBorderJoins(rc onerender.Rect, w [4]float64, cols [4
 			for px := int(lox); float64(px) < hix; px++ {
 				// The share of the pixel on the first side's half of the diagonal.
 				fa := halfPlaneShare(float64(px), float64(py), func(x, y float64) float64 { return sign * cross(x, y) })
+				// Whole 1/1024ths, so a border and its mirror image add the same
+				// exact fractions in either order.
+				fa = math.Round(fa*1024) / 1024
 				col := color.NRGBA{A: 255}
 				col.R = uint8(math.Floor(fa*float64(ca.R) + (1-fa)*float64(cb.R) + 0.5))
 				col.G = uint8(math.Floor(fa*float64(ca.G) + (1-fa)*float64(cb.G) + 0.5))
