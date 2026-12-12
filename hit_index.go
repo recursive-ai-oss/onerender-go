@@ -35,15 +35,15 @@ type hitIndex struct {
 	key   hitKey
 	valid bool
 
-	gx, gy     int // grid size in cells
-	cell       float64
-	x0, y0     float64 // grid origin: the viewport corner, less a pixel
-	start      []int32 // cell c holds entries[start[c]:start[c+1]]
-	entries    []int32 // item indexes, ascending within a cell
-	big        []int32 // items covering many cells, ascending
-	cand       []int32 // the answer of the last query, topmost first
-	cursor     []int32 // fill positions while the grid is built
-	counts     []int32
+	gx, gy  int // grid size in cells
+	cell    float64
+	x0, y0  float64 // grid origin: the viewport corner, less a pixel
+	start   []int32 // cell c holds entries[start[c]:start[c+1]]
+	entries []int32 // item indexes, ascending within a cell
+	big     []int32 // items covering many cells, ascending
+	cand    []int32 // the answer of the last query, topmost first
+	cursor  []int32 // fill positions while the grid is built
+	counts  []int32
 }
 
 // hitCandidates returns the walk holding the page's hit items and the indexes
