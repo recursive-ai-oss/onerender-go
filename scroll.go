@@ -703,9 +703,17 @@ func (p *Page) stickyShiftAt(f *Fragment, ax, ay float64) (dx, dy float64) {
 	}
 	sd := sc.scr
 	ox, oy := p.scrollOf(sc.Node, sd)
-	// Scrollport in the scroller's children coordinates.
+	// Scrollport in the scroller's children coordinates. A sticky box keeps
+	// its insets from the scroller's content edges, inside its padding
+	// (observed in browsers: a box with top: 0 in a scroller with padding sticks
+	// below the padding), except in the viewport, which has none.
 	px0, py0 := sd.cx+ox, sd.cy+oy
 	px1, py1 := px0+sd.cw, py0+sd.ch
+	if sc.Node != p.tree.root {
+		inL, inT := math.Max(0, sc.padL-sd.cx), math.Max(0, sc.padT-sd.cy)
+		inR, inB := math.Max(0, sd.cw-inL-sc.contW), math.Max(0, sd.ch-inT-sc.contH)
+		px0, py0, px1, py1 = px0+inL, py0+inT, px1-inR, py1-inB
+	}
 	// Containing block: the parent's content box.
 	par := f.parent
 	cbx0, cby0 := par.padL, par.padT

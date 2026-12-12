@@ -293,6 +293,9 @@ func (p *Page) pointer(in PointerInput) {
 		st.inPage, st.ptrKnown = false, false
 		p.mediaPointerLeave()
 	case PointerMove:
+		if touch && st.open != NoNode && p.pickerTouch(PointerMove, in.X, in.Y) {
+			return
+		}
 		if p.pickerHover(in.X, in.Y) {
 			return
 		}
@@ -369,6 +372,10 @@ func (p *Page) pointerDown(in PointerInput, e ptrEvent, touch bool) {
 	// an open popup takes the press first
 	st.justClosed = NoNode
 	if p.mediaMenuPress(in) {
+		return
+	}
+	if touch && st.open != NoNode && p.pickerTouch(PointerDown, in.X, in.Y) {
+		// A touch on a time list waits to see whether it is a drag.
 		return
 	}
 	if st.open != NoNode && p.pickerPress(in.X, in.Y) {
@@ -517,6 +524,8 @@ func (p *Page) pressDefault(t NodeID, in PointerInput, count int) {
 	case ckSelectMenu:
 		if st.open == ctl {
 			st.open = NoNode
+		} else if p.hostPicksSelect(ctl, c) {
+			return
 		} else {
 			st.open = ctl
 			st.hi = c.selIndex
@@ -541,6 +550,10 @@ func (p *Page) pointerUp(in PointerInput, e ptrEvent, touch bool) {
 	st.downTarget = NoNode
 	hit := t
 	if touch {
+		if st.open != NoNode && p.pickerTouch(PointerUp, in.X, in.Y) {
+			st.touchDown, st.active = false, NoNode
+			return
+		}
 		if in.Button == 0 {
 			p.popoverRelease(hit)
 		}
