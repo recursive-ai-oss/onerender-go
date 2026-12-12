@@ -83,6 +83,9 @@ type FontFace struct {
 	vm         *vertMetrics
 	insts      map[string]onefont.Font
 	over       metricOverrides
+	// roundUp says ascent, descent and line gap are rounded up to whole px,
+	// see Fonts.SetRoundLineMetricsUp.
+	roundUp bool
 	// features are the default feature settings of an @font-face rule (its
 	// font-feature-settings descriptor); the style's own settings win.
 	features []FontFeature
@@ -119,6 +122,7 @@ type Fonts struct {
 	byName   map[string][]*FontFace
 	fallback []*FontFace
 	generic  map[string]string
+	roundUp  bool
 	files    map[string]bool // package files added, by name
 	gen      int
 
@@ -234,6 +238,7 @@ func (f *Fonts) add(ctx context.Context, data []byte, o FaceOptions, fallback, o
 }
 
 func (f *Fonts) insert(ff *FontFace) {
+	ff.roundUp = f.roundUp
 	ff.order = len(f.faces) + len(f.fallback)
 	if ff.fallback {
 		f.fallback = append(f.fallback, ff)
@@ -357,6 +362,41 @@ func (f *Fonts) SetGeneric(keyword, family string) {
 	f.generic[k] = asciiLower(family)
 	f.gen++
 }
+
+// SetRoundLineMetricsUp makes every face of the set report its ascent,
+// descent and line gap rounded up to whole CSS px, as WebKit does on iOS: a
+// line of 16px Arial is then 20px tall (18.4px otherwise) and one of 12px
+// text 15px. It applies to faces added before and after the call and to web
+// fonts and installed fonts the page's fonts bring. The default, false,
+// rounds each value to the nearest whole px, as Chrome does, and changes
+// nothing. A page built on the set picks the change up at its next layout.
+func (f *Fonts) SetRoundLineMetricsUp(on bool) {
+	if f.roundUp == on {
+		return
+	}
+	f.roundUp = on
+	for _, ff := range f.faces {
+		ff.roundUp = on
+	}
+	for _, ff := range f.fallback {
+		ff.roundUp = on
+	}
+	for _, fs := range f.sysFam {
+		for _, ff := range fs {
+			ff.roundUp = on
+		}
+	}
+	for _, ff := range f.sysFB {
+		ff.roundUp = on
+	}
+	for _, ff := range f.sysEmoji {
+		ff.roundUp = on
+	}
+	f.gen++
+}
+
+// RoundLineMetricsUp reports the setting of [Fonts.SetRoundLineMetricsUp].
+func (f *Fonts) RoundLineMetricsUp() bool { return f.roundUp }
 
 // defaultAliases are the names that stand for a Liberation, Carlito or
 // Caladea family when nothing the host registered answers to them: the

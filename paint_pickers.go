@@ -29,7 +29,7 @@ func (c *faceCtx) colorFace(ctl *ctl, bb Rect) {
 
 // swatch paints the colour of a colour input in its swatch box, with the thin
 // grey outline browsers give it.
-func (c *faceCtx) swatch(ctl *ctl, sw Rect) {
+func (c *faceCtx) swatch(ctl *ctl, sw Rect, disc ...bool) {
 	if !(sw.W > 0 && sw.H > 0) {
 		return
 	}
@@ -40,6 +40,10 @@ func (c *faceCtx) swatch(ctl *ctl, sw Rect) {
 	if c.off {
 		col.A *= 0.4
 	}
+	if len(disc) > 0 && disc[0] {
+		c.rrect(sw, sw.W/2, col)
+		return
+	}
 	c.rrect(sw, 0, col)
 	c.ring(sw, 0, float64(c.st.effZoom()), rgb8(119, 119, 119))
 }
@@ -47,6 +51,10 @@ func (c *faceCtx) swatch(ctl *ctl, sw Rect) {
 // dateIndicator paints the picker button at the end of a date or time input: a
 // calendar, or a clock for a time.
 func (c *faceCtx) dateIndicator(ctl *ctl, bb Rect) {
+	if ctl.dt.ios {
+		// Safari on iOS opens its picker from the pill itself.
+		return
+	}
 	col := c.st.Color
 	if c.off {
 		col = rgb8(165, 165, 165)

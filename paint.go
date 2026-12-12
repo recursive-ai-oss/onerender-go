@@ -729,6 +729,16 @@ func (q *painter) paintCanvasIn(area Rect) {
 		}
 		q.l.SetNode(rn)
 		canvas := Color{R: 18.0 / 255, G: 18.0 / 255, B: 18.0 / 255, A: 1}
+		if p.opts.FormTheme == FormThemeIOS {
+			// Safari on iOS paints the dark scheme on black, unless the host
+			// names its own Canvas.
+			canvas = rgb8(0, 0, 0)
+			for k := range p.opts.mediaOf().SystemColors {
+				if asciiLower(k) == "canvas" {
+					canvas = p.systemColor("canvas", true)
+				}
+			}
+		}
 		if forcedCanvas {
 			// Forced colors mode: the canvas is the Canvas system colour.
 			canvas = p.systemColor("canvas", dark)

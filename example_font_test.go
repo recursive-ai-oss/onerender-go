@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 
+	"recursiveai.org/go/onehtml"
 	"recursiveai.org/go/onerender"
 )
 
@@ -45,4 +46,25 @@ func ExampleFonts_AddPackage() {
 	fmt.Println(n, err)
 	// Output:
 	// 0 <nil>
+}
+
+// Rounding ascent, descent and line gap up to whole pixels gives the line
+// heights of WebKit on iOS: a 16px line of Arial-metric text is 20px tall
+// instead of 18px.
+func ExampleFonts_SetRoundLineMetricsUp() {
+	fonts := exampleFonts()
+	doc, _ := onehtml.ParseBytes([]byte(`<body style="margin:0;font:16px Liberation Sans"><p id=p style="margin:0">Hamburg</p>`))
+	height := func() float64 {
+		page := onerender.NewPage(onerender.Options{Width: 200, Height: 100, Fonts: fonts})
+		_ = page.LoadDocument(doc)
+		page.Layout()
+		r, _ := page.BoundingClientRect(exampleNode(page, "p"))
+		return r.H
+	}
+	fmt.Println(height())
+	fonts.SetRoundLineMetricsUp(true)
+	fmt.Println(height())
+	// Output:
+	// 18
+	// 20
 }
