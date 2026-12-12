@@ -1672,11 +1672,22 @@ func (q *painter) buildContext(f *Fragment, ox, oy float64, sc *scopeNode, dst *
 				cm = math.Max(cullMinMargin, chi-clo)
 			}
 		}
-		for i := len(p.Children) - 1; i >= 0; i-- {
+		first, last := 0, len(p.Children)
+		var keep []int32
+		if cullOn && !menu {
+			if a, b, kp, ok := q.cullRange(p, py, sy, clo, chi, cm); ok {
+				first, last, keep = a, b, kp
+				if a > 0 || b < len(p.Children) {
+					q.noteCull(scl, cm)
+					noted = true
+				}
+			}
+		}
+		emit := func(i int) {
 			ch := p.Children[i]
 			if menu && ch.Kind == FragBox && ch.Node != NoNode {
 				if tag := q.p.tree.nodes[ch.Node].tag; tag == "option" || tag == "optgroup" {
-					continue
+					return
 				}
 			}
 			dx, dy := sx, sy
@@ -1686,7 +1697,7 @@ func (q *painter) buildContext(f *Fragment, ox, oy float64, sc *scopeNode, dst *
 					q.noteCull(scl, cm)
 					noted = true
 				}
-				continue
+				return
 			}
 			if p.parent == nil && ch.Kind == FragBox && ch.Box != nil && ch.Box.Style.Position == PositionFixed {
 				// A fixed box stays put in the viewport: it is outside the
@@ -1703,6 +1714,17 @@ func (q *painter) buildContext(f *Fragment, ox, oy float64, sc *scopeNode, dst *
 				}
 			}
 			stack = append(stack, paintStackFrame{f: ch, x: px + dx, y: py + dy, sc: kcl})
+		}
+		for k := len(keep) - 1; k >= 0 && int(keep[k]) >= last; k-- {
+			emit(int(keep[k]))
+		}
+		for i := last - 1; i >= first; i-- {
+			emit(i)
+		}
+		for k := len(keep) - 1; k >= 0; k-- {
+			if int(keep[k]) < first {
+				emit(int(keep[k]))
+			}
 		}
 	}
 	// the context root's scrollbars and outline come after its content

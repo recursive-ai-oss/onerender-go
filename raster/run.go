@@ -34,8 +34,17 @@ func (r *renderer) run() {
 			if !(it.Root.W > 0 && it.Root.H > 0) || r.st.clip.rect.Empty() {
 				continue
 			}
-			if k != onerender.ItemBackdropFilter && r.st.pr == nil && r.deviceRect(it.Root).Intersect(r.st.clip.rect).Intersect(r.cur.rect()).Empty() {
-				continue
+			if k != onerender.ItemBackdropFilter && r.st.pr == nil {
+				dr := r.deviceRect(it.Root)
+				if k == onerender.ItemGlyphRun {
+					// The soft edge of a glyph can fall a pixel outside the
+					// bounds the run reports; a region that starts right
+					// below them still shows it.
+					dr = dr.Inset(-1)
+				}
+				if dr.Intersect(r.st.clip.rect).Intersect(r.cur.rect()).Empty() {
+					continue
+				}
 			}
 			r.leaf(i, it)
 		}

@@ -320,16 +320,17 @@ type Page struct {
 	baseDoc      *onehtml.Document
 	baseSet      bool
 	baseURL      string
-	anim         *animEngine     // transitions and animations; nil until the page has any
-	media        *mediaState     // video and audio elements; nil until the page has any
-	vt           *ViewTransition // the running view transition
-	top          []topEntry      // popovers and modal dialogs in the top layer
-	layer        *layerState     // dialog, popover, submission and find state; nil until used
-	vtBypass     bool            // paint the page itself, not the transition
-	layouts      int             // how many times Layout did work
-	paintGen     int             // how many restyles asked for a paint without a layout
-	recol        []recolourNote  // the boxes recoloured in place since the last paint
-	recolLayouts int             // the passes in layouts that changed no fragment
+	anim         *animEngine                // transitions and animations; nil until the page has any
+	media        *mediaState                // video and audio elements; nil until the page has any
+	vt           *ViewTransition            // the running view transition
+	top          []topEntry                 // popovers and modal dialogs in the top layer
+	layer        *layerState                // dialog, popover, submission and find state; nil until used
+	vtBypass     bool                       // paint the page itself, not the transition
+	layouts      int                        // how many times Layout did work
+	paintGen     int                        // how many restyles asked for a paint without a layout
+	cullKids     map[*Fragment]cullKidsInfo // long parents whose children a paint can find the visible range of by search
+	recol        []recolourNote             // the boxes recoloured in place since the last paint
+	recolLayouts int                        // the passes in layouts that changed no fragment
 	recolSet     map[*Box]struct{}
 	patchQ       painter // the painter patches use, kept for its buffers
 	patchDirty   []int
