@@ -1,0 +1,105 @@
+package onerender
+
+import (
+	"fmt"
+	"math/rand"
+	"testing"
+)
+
+// patchShape is a page the random edits run on. value says the text typed
+// into the field can be replayed into a fresh page as the field's value.
+type patchShape struct {
+	name  string
+	html  func(rows int, value string) string
+	value bool
+}
+
+var patchShapes = []patchShape{
+	{"textarea", func(rows int, v string) string {
+		return `<!doctype html><body style="margin:0"><style>.r:hover{background:#cde}</style>` + editRows(rows) + `<textarea id=t style="width:260px;height:90px">` + v + `</textarea><input id=f style="width:120px">` + editRows(rows)
+	}, true},
+	{"auto input", func(rows int, v string) string {
+		return `<!doctype html><body style="margin:0">` + editRows(rows) + `<p>label <input id=t value="` + v + `"> after</p>` + editRows(rows)
+	}, true},
+	{"host", func(rows int, v string) string {
+		return `<!doctype html><body style="margin:0">` + editRows(rows) + `<div id=t contenteditable style="width:260px;margin:5px 0;background:#eef"></div>` + editRows(rows)
+	}, false},
+	{"nested host", func(rows int, v string) string {
+		return `<!doctype html><body style="margin:0">` + editRows(rows) + `<section style="padding:3px;border:1px solid"><div id=t contenteditable style="width:260px"><p>one</p></div><p>after</p></section>` + editRows(rows)
+	}, false},
+}
+
+// Over random edits, pointer moves, and paints that come after one edit or
+// several, the list a page keeps patching equals the list of a fresh paint,
+// and for a field whose value can be replayed the geometry and the hit
+// results equal those of a fresh page.
+func TestPatchEqualsFreshRandom(t *testing.T) {
+	seeds := 12
+	if testing.Short() {
+		seeds = 2
+	}
+	keys := []string{"a", "b", "c", " ", "Enter", "Backspace", "Backspace", "w"}
+	for _, sh := range patchShapes {
+		for seed := int64(1); seed <= int64(seeds); seed++ {
+			t.Run(fmt.Sprintf("%s/%d", sh.name, seed), func(t *testing.T) {
+				rnd := rand.New(rand.NewSource(seed))
+				rows := 2 + rnd.Intn(4)
+				dpr := [...]float64{1, 2, 1.5}[seed%3]
+				p := dprPage(t, sh.html(rows, ""), dpr)
+				h := byID(t, p, "t")
+				p.Focus(h, FocusOptions{FromKeyboard: true})
+				p.Layout()
+				kept := NewDisplayList()
+				if err := p.Paint(kept, PaintOptions{}); err != nil {
+					t.Fatal(err)
+				}
+				patched := 0
+				for step := 0; step < 40; step++ {
+					switch r := rnd.Intn(10); {
+					case r < 7:
+						key := keys[rnd.Intn(len(keys))]
+						p.KeyDown(KeyInput{Key: key})
+					default:
+						p.Pointer(PointerInput{Action: PointerMove, X: float64(rnd.Intn(500)), Y: float64(rnd.Intn(360))})
+					}
+					if rnd.Intn(4) == 0 {
+						continue // paint after the next edit too
+					}
+					p.Layout()
+					if patchedPaint(t, p, kept) {
+						patched++
+					}
+					what := fmt.Sprintf("step %d", step)
+					samePaint(t, p, kept, what)
+					if sh.value {
+						fresh := dprPage(t, sh.html(rows, ""), dpr)
+						fh := byID(t, fresh, "t")
+						fresh.Focus(fh, FocusOptions{FromKeyboard: true})
+						val := p.control(h).value
+						fresh.SetValue(fh, val)
+						fresh.SetSelectionRange(fh, len(val), len(val), false)
+						fresh.Layout()
+						if a, b := dumpGeometry(p), dumpGeometry(fresh); a != b {
+							t.Fatalf("%s: geometry differs from a fresh page\n%s", what, firstDiff(a, b))
+						}
+						if a, b := hitSignature(p, 500, 360), hitSignature(fresh, 500, 360); a != b {
+							t.Fatalf("%s: hit results differ from a fresh page\n%s", what, firstDiff(a, b))
+						}
+					}
+				}
+				t.Logf("%d patched", patched)
+			})
+		}
+	}
+}
+
+// dprPage is a page of 500 by 360 px at a device pixel ratio.
+func dprPage(tb testing.TB, src string, dpr float64) *Page {
+	tb.Helper()
+	p := NewPage(Options{Width: 500, Height: 360, DevicePixelRatio: dpr, Fonts: loadTestFonts(tb)})
+	if err := p.LoadDocument(parseHTML(tb, src)); err != nil {
+		tb.Fatal(err)
+	}
+	p.Layout()
+	return p
+}
