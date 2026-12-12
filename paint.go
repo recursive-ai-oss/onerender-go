@@ -314,15 +314,43 @@ func (p *Page) PaintContext(ctx context.Context, l *DisplayList, opts PaintOptio
 		l.Clear()
 		return err
 	}
-	if mk, ok := p.paintMarkFor(l, opts); ok && l.paintedBy == p && l.mark == mk {
+	mk, ok := p.paintMarkFor(l, opts)
+	steady := false
+	if !ok {
+		// Animations that only turn and fade run beside the page: a list
+		// painted in their company is kept in step by patching them, so a
+		// change of something else is still patched in place (a caret
+		// blinking in a field beside a spinner).
+		if am, aok := p.animMarkFor(l, opts); aok {
+			mk, ok, steady = am, true, true
+		}
+	}
+	if ok && l.paintedBy == p && l.animMarked != steady {
+		ok = false // the list was painted for the other kind of page
+	}
+	if ok && l.paintedBy == p && l.mark == mk {
 		// Nothing a paint reads has moved since this list was painted, and
 		// nobody has touched the list: it is what a paint would make.
-		return nil
+		if !steady {
+			return nil
+		}
+		if !p.PatchAnimations(l, nil) {
+			if mk, ok := p.animMarkFor(l, opts); ok {
+				l.mark = mk
+			}
+			return nil
+		}
 	} else if ok && l.paintedBy == p && l.mark.layouts != mk.layouts && l.mark.withLayouts(mk.layouts).withCaret(mk.caret) == mk && p.patchLines(l, opts) {
 		// Only lines of plain blocks changed, and they are painted over the
 		// items they made; the caret, if it moved, follows.
 		if l.mark.caret != mk.caret && !p.patchCaret(l) {
 			l.paintedBy = nil
+		} else if steady {
+			if p.PatchAnimations(l, nil) {
+				l.paintedBy = nil
+			} else if mk, ok := p.animMarkFor(l, opts); ok {
+				l.mark = mk
+			}
 		} else if mk, ok := p.paintMarkFor(l, opts); ok {
 			l.mark = mk
 		}
@@ -333,10 +361,18 @@ func (p *Page) PaintContext(ctx context.Context, l *DisplayList, opts PaintOptio
 		// Only the blink of an editing host's caret has moved: the caret is
 		// the last item, so it comes off or goes on and nothing is painted
 		// again, however large the page.
-		if mk, ok := p.paintMarkFor(l, opts); ok {
-			l.mark = mk
+		if !steady {
+			if mk, ok := p.paintMarkFor(l, opts); ok {
+				l.mark = mk
+			}
+			return nil
 		}
-		return nil
+		if !p.PatchAnimations(l, nil) {
+			if mk, ok := p.animMarkFor(l, opts); ok {
+				l.mark = mk
+			}
+			return nil
+		}
 	}
 	if done, err := p.paintViewTransition(ctx, l, opts); done {
 		return err
@@ -374,7 +410,9 @@ func (p *Page) PaintContext(ctx context.Context, l *DisplayList, opts PaintOptio
 	err := l.settleErr()
 	p.scanImageVisibility(l)
 	if mk, ok := p.paintMarkFor(l, opts); ok && err == nil {
-		l.paintedBy, l.mark = p, mk
+		l.paintedBy, l.mark, l.animMarked = p, mk, false
+	} else if mk, ok := p.animMarkFor(l, opts); ok && err == nil {
+		l.paintedBy, l.mark, l.animMarked = p, mk, true
 	}
 	return err
 }
@@ -459,11 +497,34 @@ func (p *Page) paintMarkFor(l *DisplayList, opts PaintOptions) (paintMark, bool)
 	if !p.anim.idle() || p.paged != nil || p.tree.dirty {
 		return paintMark{}, false
 	}
+	return p.markOf(l, opts), true
+}
+
+// animMarkFor is paintMarkFor for a page whose animations are all running
+// ones the engine can keep a list in step with ([Page.PatchAnimations]): none
+// is driven by a timeline, held after its end or waiting to report an event.
+func (p *Page) animMarkFor(l *DisplayList, opts PaintOptions) (paintMark, bool) {
+	if p.paged != nil || p.tree.dirty || !p.animSteady() {
+		return paintMark{}, false
+	}
+	return p.markOf(l, opts), true
+}
+
+// animSteady reports whether the page has running animations and nothing
+// else of the engine's: none is driven by a timeline, held after its end or
+// waiting to report an event, and no view transition runs.
+func (p *Page) animSteady() bool {
+	e := p.anim
+	return e != nil && p.vt == nil && len(e.list) > 0 && e.holds == 0 && !e.tlAny && len(e.events) == 0
+}
+
+// markOf reads the state a paint reads.
+func (p *Page) markOf(l *DisplayList, opts PaintOptions) paintMark {
 	gen := 0
 	if p.fonts != nil && p.fonts.host != nil {
 		gen = p.fonts.host.gen
 	}
-	return paintMark{p.layouts, p.paintGen + p.imageGen(), p.scrollGen, gen, l.stamp, opts.Tags, p.opts.DevicePixelRatio, p.opts.Width, p.opts.Height, p.controlSig(), len(p.imgs.list), opts.ScrollPatch, p.caretMark()}, true
+	return paintMark{p.layouts, p.paintGen + p.imageGen(), p.scrollGen, gen, l.stamp, opts.Tags, p.opts.DevicePixelRatio, p.opts.Width, p.opts.Height, p.controlSig(), len(p.imgs.list), opts.ScrollPatch, p.caretMark()}
 }
 
 // uid makes an item id for an owner and part, bumping the sub-index when the
@@ -1755,19 +1816,7 @@ func (q *painter) addEnt(c *Fragment, px, py float64, sc *scopeNode, ls *scLists
 		e.z = 0
 	}
 	if len(q.p.top) > 0 && isSC {
-		// The top layer paints above every stacking context of the page, in
-		// the order its elements entered it.
-		// An element's backdrop paints just under it, above the entries
-		// before it.
-		if i := q.p.topIndex(c.Node); i >= 0 {
-			e.z = math.MaxInt32/2 + 2*i + 1
-		} else if n := &q.p.tree.nodes[c.Node]; n.pseudo == PseudoBackdrop {
-			if i := q.p.topIndex(n.owner); i >= 0 {
-				e.z = math.MaxInt32/2 + 2*i
-			} else {
-				e.z = math.MaxInt32/2 + 2*len(q.p.top)
-			}
-		}
+		e.z = q.p.topLayerZ(c.Node, e.z)
 	}
 	if !isSC {
 		op := q.pool.getHolder()

@@ -68,6 +68,10 @@ func (p *Page) markerStyle(item *Box, mn *node) (ms *Style, outside, ok bool) {
 			}
 		}
 		ms.Width, ms.Height = PxLength(w), PxLength(0)
+		if ms.WritingMode.Vertical() {
+			// The marker's width runs along the line, which is vertical here.
+			ms.Width, ms.Height = PxLength(0), PxLength(w)
+		}
 		ms.BoxSizing = BoxSizingContent
 		if !outside {
 			ms.Display = DisplayInlineBlock
