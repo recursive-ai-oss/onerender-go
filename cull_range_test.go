@@ -28,7 +28,7 @@ func TestCullRangeMatchesCulled(t *testing.T) {
 		}
 	}
 	find(p.root)
-	if parent == nil || !q.searchable(parent).ok {
+	if parent == nil || !searchableKids(parent).ok {
 		t.Fatal("no searchable long parent")
 	}
 	rng := rand.New(rand.NewSource(1))

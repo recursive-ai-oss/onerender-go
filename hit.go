@@ -398,7 +398,7 @@ func (w *hitWalk) buildContext(f *Fragment, ox, oy float64, mat affine, clips []
 	stack := pl.getFrames()
 	push := func(p *Fragment, px, py float64, cl []int) {
 		sx, sy := w.p.scrollShift(p)
-		for i := len(p.Children) - 1; i >= 0; i-- {
+		emit := func(i int) {
 			ch := p.Children[i]
 			dx, dy := sx, sy
 			if p.parent == nil && ch.Kind == FragBox && ch.Box != nil && ch.Box.Style.Position == PositionFixed {
@@ -411,6 +411,28 @@ func (w *hitWalk) buildContext(f *Fragment, ox, oy float64, mat affine, clips []
 				dy += ssy
 			}
 			stack = append(stack, hitFrame{ch, px + dx, py + dy, cl})
+		}
+		first, last := 0, len(p.Children)
+		var keep []int32
+		if w.view != nil && mat == identityAffine && last >= cullMinKids && p.Kind == FragBox {
+			// Children of a long block that lie wholly outside the viewport hold
+			// no item a query can reach, so the run that reaches it is found by
+			// searching, as the painter does.
+			if info := w.p.cullInfo(p); info.ok {
+				first, last = cullRun(p, py+sy, w.view.Y, w.view.Y+w.view.H, hitCullMargin)
+				keep = info.keep
+			}
+		}
+		for k := len(keep) - 1; k >= 0 && int(keep[k]) >= last; k-- {
+			emit(int(keep[k]))
+		}
+		for i := last - 1; i >= first; i-- {
+			emit(i)
+		}
+		for k := len(keep) - 1; k >= 0; k-- {
+			if int(keep[k]) < first {
+				emit(int(keep[k]))
+			}
 		}
 	}
 	push(f, x, y, ownClips)
