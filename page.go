@@ -125,29 +125,34 @@ type Rect struct{ X, Y, W, H float64 }
 // when it is dirty, as the CSSOM View queries do; [Page.Layout] stays for a
 // host that wants the cost at a moment of its choosing.
 type Page struct {
-	hostCtx              context.Context          // the call in progress, so the host is not asked once it is cancelled
-	scrollUI             scrollUIState            // scroll button and marker states, see scrollui.go
-	visited              visitedState             // the addresses the host calls visited, see SetVisitedURLs
-	owned                bool                     // a Builder drives the page: see ErrOwned
-	ppool                *paintPool               // working memory of Paint, kept between paints
-	paras                []*para                  // paragraphs laid out, kept for their storage
-	lastGen, lastTextGen uint64                   // the tree's counters when generated content was last resolved
-	runInSeen            bool                     // some element has display: run-in
-	runInHostOf          map[NodeID]NodeID        // run-in box to the block it was merged into
-	genScanBudget        int                      // nodes the reversed-counter start scans may still visit in this generated-content pass
-	genBarrier           int                      // counters below this index are outside the style containment subtree being generated
-	lctx                 *layoutCtx               // the layout context of the last pass, kept for its storage
-	mcGen                uint64                   // counts the passes that lay columns out under hints (see mcHint)
-	shapeRows            map[string]*shapeImgRows // alpha spans of shape-outside images, by url and threshold
-	watches              []*MediaWatch            // open media query watches
-	fpool                fragPool                 // fragments of the layouts, reused once nothing reaches them
-	hit                  hitPool                  // working memory of hit testing
-	hitIdx               hitIndex                 // the hit items of the last layout, found by position
-	hitGen               uint64                   // counts changes to the fragments, and to how they hit-test, that a scroll does not make
-	opts                 Options
-	cstyles              *counterStyleSet // the document's @counter-style rules; nil defines none
-	tree                 *Tree
-	rootBox              *Box
+	hostCtx  context.Context // the call in progress, so the host is not asked once it is cancelled
+	scrollUI scrollUIState   // scroll button and marker states, see scrollui.go
+	visited  visitedState    // the addresses the host calls visited, see SetVisitedURLs
+	owned    bool            // a Builder drives the page: see ErrOwned
+	ppool    *paintPool      // working memory of Paint, kept between paints
+	paras    []*para         // paragraphs laid out, kept for their storage
+	// lastShape is the tree's shape counter when controls and generated
+	// content were last brought up to date; ctlIncremental and ctlFull count
+	// the passes that looked only at restyled elements and at every element.
+	lastShape               uint64
+	ctlIncremental, ctlFull int
+	lastGen, lastTextGen    uint64                   // the tree's counters when generated content was last resolved
+	runInSeen               bool                     // some element has display: run-in
+	runInHostOf             map[NodeID]NodeID        // run-in box to the block it was merged into
+	genScanBudget           int                      // nodes the reversed-counter start scans may still visit in this generated-content pass
+	genBarrier              int                      // counters below this index are outside the style containment subtree being generated
+	lctx                    *layoutCtx               // the layout context of the last pass, kept for its storage
+	mcGen                   uint64                   // counts the passes that lay columns out under hints (see mcHint)
+	shapeRows               map[string]*shapeImgRows // alpha spans of shape-outside images, by url and threshold
+	watches                 []*MediaWatch            // open media query watches
+	fpool                   fragPool                 // fragments of the layouts, reused once nothing reaches them
+	hit                     hitPool                  // working memory of hit testing
+	hitIdx                  hitIndex                 // the hit items of the last layout, found by position
+	hitGen                  uint64                   // counts changes to the fragments, and to how they hit-test, that a scroll does not make
+	opts                    Options
+	cstyles                 *counterStyleSet // the document's @counter-style rules; nil defines none
+	tree                    *Tree
+	rootBox                 *Box
 	// vlog is the root's fragment in its logical frame when its writing mode
 	// is vertical (see paged_vertical.go).
 	vlog *vlogRoot
@@ -488,10 +493,23 @@ func (p *Page) layoutPass(ctx context.Context) error {
 		p.tree.gen-p.lastGen == p.tree.textGen-p.lastTextGen && (p.forms == nil || len(p.forms.ctls) == 0)
 	if !textOnly {
 		p.syncScrollMarkers()
-		p.refreshControls()
-		p.refreshControls()
-		p.resolveGenerated()
+		t := p.tree
+		// Since the last pass only colours, outlines, borders and opacity
+		// changed (no mark moved the tree's shape counter), so what controls
+		// and generated content are made of is as it was, except for the
+		// controls of the restyled elements themselves.
+		if p.laidOut && p.paged == nil && !t.touchedAll && t.shapeGen == p.lastShape && p.refreshControlsAmong(t.touched) {
+			p.refreshControlsAmong(t.touched)
+			p.ctlIncremental++
+		} else {
+			p.refreshControls()
+			p.refreshControls()
+			p.resolveGenerated()
+			p.ctlFull++
+		}
 	}
+	p.tree.touched, p.tree.touchedAll = p.tree.touched[:0], false
+	p.lastShape = p.tree.shapeGen
 	p.patchPassStart(textOnly)
 	p.lastGen, p.lastTextGen = p.tree.gen, p.tree.textGen
 	p.ensureBoxes()

@@ -174,6 +174,30 @@ func (q *painter) paintMarkerShape(f *Fragment, x, y float64) {
 				cx = q.snap(x) + bw/2
 			}
 		}
+		if !vertical {
+			// Browsers size the triangle from the font, not the bullet: a base of
+			// 0.655 em and a depth of 0.573 em, anchored at the edge the bullet
+			// box starts at, with the same top as the bullet (observed in browsers).
+			nb, nh := 0.655*mst.FontSize, 0.573*mst.FontSize
+			along, across := nh, nb // extents along x and y
+			oldAlong, oldAcross := hgt, base
+			if dir[1] != 0 {
+				along, across = nb, nh
+				oldAlong, oldAcross = base, hgt
+			}
+			left, right := cx-oldAlong/2, cx+oldAlong/2
+			if outside {
+				left = r.X - d/2
+				right = left + 2*d
+			}
+			if rtl {
+				cx = right - along/2
+			} else {
+				cx = left + along/2
+			}
+			cy = cy - oldAcross/2 + across/2
+			base, hgt = nb, nh
+		}
 		// The base corners lie across the pointing direction, the apex ahead.
 		px, py := -dir[1], dir[0]
 		var b PathBuilder

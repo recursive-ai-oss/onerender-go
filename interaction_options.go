@@ -89,6 +89,8 @@ func (p *Page) Resize(w, h, dpr float64) {
 	}
 	ratioChanged := dpr != p.opts.DevicePixelRatio
 	p.opts.Width, p.opts.Height, p.opts.DevicePixelRatio = w, h, dpr
+	// What controls and generated content read from the options changed with them.
+	p.tree.shapeGen++
 	if p.fonts != nil {
 		p.fonts.dpr = dpr
 	}

@@ -26,6 +26,8 @@ func (p *Page) SetEnvironment(values map[string]string) bool {
 		return false
 	}
 	p.opts.Environment = maps.Clone(values)
+	// What controls and generated content read from the options changed with them.
+	p.tree.shapeGen++
 	frameChanged := false
 	for _, fd := range p.frameList() {
 		if fd.page.SetEnvironment(values) {
