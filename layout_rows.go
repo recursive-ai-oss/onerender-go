@@ -77,7 +77,7 @@ func (c *layoutCtx) rowCarriable(ch *Box, out *blockOut) bool {
 		st.WritingMode != WritingModeHorizontalTb || st.BreakBefore != BreakAuto || st.BreakAfter != BreakAuto || st.Clamp || ch.stepped() {
 		return false
 	}
-	if ch.cold != nil && (ch.cold.around != nil || ch.cold.rep.set) {
+	if ch.cold != nil && ch.cold.around != nil {
 		return false
 	}
 	return !c.isIsland(ch)
@@ -271,6 +271,14 @@ func (c *layoutCtx) carryTail(rp *rowPlan, b *Box, boxFrag *Fragment, originY fl
 	if delta != 0 {
 		for _, f := range moved {
 			f.absY += delta
+			if ch := f.Box; ch != nil && ch.cold != nil && ch.cold.rep.set {
+				// What a layout of the row alone starts from moves with it.
+				r := &ch.cold.rep.in
+				r.y += delta
+				if r.hasPrevLine {
+					r.prevLine += delta
+				}
+			}
 		}
 	}
 	c.p.fpool.addKids(boxFrag, moved)

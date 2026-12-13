@@ -29,9 +29,9 @@ func longRowsDoc(rows []string, holder string) string {
 // fresh page makes, whether or not the layout carries the rows around the edit
 // over from the last one.
 func TestLongBlockRowEditsEqualFresh(t *testing.T) {
-	seeds := 10
+	seeds := 12
 	if testing.Short() {
-		seeds = 4
+		seeds = 6
 	}
 	holders := []string{
 		`<div id=o>`,
@@ -45,11 +45,15 @@ func TestLongBlockRowEditsEqualFresh(t *testing.T) {
 			t.Run(fmt.Sprintf("dpr%v/%d", dpr, seed), func(t *testing.T) {
 				rnd := rand.New(rand.NewSource(seed))
 				holder := holders[int(seed)%len(holders)]
-				calm := seed%2 == 0 // only plain rows, which a layout can carry over
+				calm := seed%2 == 0      // only plain rows, which a layout can carry over
+				fixedRows := seed%3 == 0 // rows of a fixed size, which a layout of the row alone starts from a record
 				mk := func() string {
 					cl := ""
 					if !calm {
 						cl = longRowClasses[rnd.Intn(len(longRowClasses))]
+					}
+					if fixedRows {
+						cl = "fix"
 					}
 					body := fmt.Sprintf("row %d", rnd.Intn(1000))
 					if cl == "text" || cl == "pad" || cl == "bold" {
@@ -150,6 +154,35 @@ func TestLongBlockRowEditsEqualFresh(t *testing.T) {
 					}
 					if a, b := paintSignature(kept), paintSignature(fl); a != b {
 						t.Fatalf("step %d (%s): the list differs from a fresh page's\n%s", step, what, firstDiff(a, b))
+					}
+					// A second edit that only changes the text of a row, which a layout of
+					// that row alone does from what the layout before it recorded.
+					var rows2 []onehtml.Node
+					for c := doc.ElementByID("o").FirstChild(); c.Valid(); c = c.NextSibling() {
+						if c.Kind() == onehtml.ElementNode {
+							rows2 = append(rows2, c)
+						}
+					}
+					if len(rows2) > 0 {
+						k := rows2[rnd.Intn(len(rows2))]
+						if fc := k.FirstChild(); fc.Valid() && fc.Kind() == onehtml.TextNode {
+							ed2 := doc.Edit()
+							_ = ed2.ReplaceText(fc, strings.Repeat("again ", 1+rnd.Intn(9)))
+							if cs2 := ed2.Commit(); cs2 != nil && cs2.New != nil {
+								doc = cs2.New
+								if _, err := inc.Update(doc, cs2); err != nil {
+									t.Fatalf("step %d: %v", step, err)
+								}
+								inc.Layout()
+								if err := inc.Paint(kept, PaintOptions{}); err != nil {
+									t.Fatal(err)
+								}
+								fresh2 := mkPage(doc)
+								if a, b := dumpGeometry(inc), dumpGeometry(fresh2); a != b {
+									t.Fatalf("step %d (%s, then a text edit): geometry differs from a fresh page\n%s", step, what, firstDiff(a, b))
+								}
+							}
+						}
 					}
 				}
 				carried += inc.rowsCarried
