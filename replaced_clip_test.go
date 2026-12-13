@@ -53,3 +53,27 @@ func TestSidewaysItemWithImageMarkerKeepsLineSize(t *testing.T) {
 		}
 	}
 }
+
+const svg21x10 = `data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='21' height='10'%3E%3Crect width='21' height='10' fill='blue'/%3E%3C/svg%3E`
+
+// An image shown as an iframe's document keeps its natural size, centred on
+// whole device pixels, instead of being stretched to the frame.
+func TestImageDocumentKeepsNaturalSize(t *testing.T) {
+	p := newTestPage(t, `<body style="margin:0"><iframe style="border:0;width:100px;height:60px" src="`+svg21x10+`"></iframe>`, 200, 100)
+	l := NewDisplayList()
+	if err := p.Paint(l, PaintOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, it := range l.Items() {
+		if it.Kind == ItemImage {
+			found = true
+			if it.Rect.W != 21 || it.Rect.H != 10 || it.Rect.X != 40 || it.Rect.Y != 25 {
+				t.Errorf("image drawn at %v, want 21x10 at 40,25", it.Rect)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("no image item")
+	}
+}

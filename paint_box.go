@@ -1047,7 +1047,41 @@ func (q *painter) paintReplaced(op *paintOp) {
 		q.paintBrokenImage(f, op)
 		return
 	}
+	if t.nodes[f.Node].tag == "iframe" {
+		q.paintImageDocument(f, op, h, nat)
+		return
+	}
 	q.paintReplacedImage(f, op, h, nat, density)
+}
+
+// paintImageDocument draws an image shown as the document of an iframe the
+// way browsers present one: on a dark page, centred at its natural size on
+// whole device pixels, and shrunk to fit only when it is larger than the
+// frame. Drawing at the natural size keeps the image's own pixels intact
+// instead of resampling them to the frame.
+func (q *painter) paintImageDocument(f *Fragment, op *paintOp, h ImageHandle, nat naturalDims) {
+	box := q.geomOf(f, op.x, op.y).cb
+	if !(box.W > 0 && box.H > 0 && nat.w > 0 && nat.h > 0) {
+		return
+	}
+	w, hh := nat.w, nat.h
+	if w > box.W || hh > box.H {
+		s := math.Min(box.W/w, box.H/hh)
+		w, hh = w*s, hh*s
+	}
+	x := box.X + (box.W-w)/2
+	y := box.Y + (box.H-hh)/2
+	if w == nat.w {
+		x = math.Floor(x*q.dpr+0.5) / q.dpr
+	}
+	if hh == nat.h {
+		y = math.Floor(y*q.dpr+0.5) / q.dpr
+	}
+	q.l.SetNode(f.Node)
+	q.l.FillRect(q.uid(f.Node, partImage, 1), box, SolidPaint(Color{14 / 255.0, 14 / 255.0, 14 / 255.0, 1}))
+	dst := Rect{x, y, w, hh}
+	src := Rect{0, 0, nat.w, nat.h}
+	q.l.DrawImage(q.uid(f.Node, partImage, 0), ImageData{Image: h, Host: q.p.hostHandle(h), Src: src, Sampling: SampleSmooth}, dst)
 }
 
 // paintBrokenImage frames an img whose picture could not be loaded and that
