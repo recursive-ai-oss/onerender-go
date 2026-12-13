@@ -228,6 +228,33 @@ func edgeSetNoPercent(st *Style) edgeSet {
 	return resolveEdges(st, 0)
 }
 
+// inlineReadsHeight reports whether the inline content of b holds a box that
+// can resolve a percentage against the height around it: anything but text,
+// line breaks and inline boxes of them. Text alone measures the same at any
+// height, so a cell of words keeps its intrinsic widths when a row changes.
+func inlineReadsHeight(b *Box) bool {
+	stack := make([]*Box, 0, 8)
+	stack = append(stack, b.Children...)
+	for n := 0; len(stack) > 0; n++ {
+		k := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if n > 256 {
+			return true
+		}
+		switch k.Kind {
+		case BoxText, BoxBreak:
+		case BoxInline:
+			if k.OutOfFlow {
+				return true
+			}
+			stack = append(stack, k.Children...)
+		default:
+			return true
+		}
+	}
+	return false
+}
+
 // inlineIntrinsic measures an inline formatting context: the widest word
 // chunk for min-content, the widest line without soft wraps for max-content.
 func (c *layoutCtx) inlineIntrinsic(b *Box) (min, max float64) {
@@ -236,8 +263,10 @@ func (c *layoutCtx) inlineIntrinsic(b *Box) (min, max float64) {
 		// Percentage heights of atomic content resolve against a height the
 		// style sheet fixes (CSS Sizing 3 section 5.2.1).
 		in.cbH, in.cbHDef = h, true
-		for a := b; a != nil; a = a.Parent {
-			a.pctDesc = true
+		if inlineReadsHeight(b) {
+			for a := b; a != nil; a = a.Parent {
+				a.pctDesc = true
+			}
 		}
 	}
 	defer c.p.fpool.releasePieces(c.p.fpool.markPieces())

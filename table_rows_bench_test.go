@@ -8,13 +8,17 @@ import (
 
 // tableRowsPage is a table of n rows with automatic or fixed layout and
 // separate borders, the shape whose rows can be laid out one at a time.
-func tableRowsPage(n int, fixed bool) string {
+func tableRowsPage(n int, fixed, cellH bool) string {
 	var sb strings.Builder
 	lay := ""
 	if fixed {
 		lay = ";table-layout:fixed;width:600px"
 	}
-	fmt.Fprintf(&sb, `<!doctype html><body style="margin:0"><style>td{padding:2px 6px}</style><table id=t style="border-spacing:0%s"><tbody id=b>`, lay)
+	td := "padding:2px 6px"
+	if cellH {
+		td += ";height:20px"
+	}
+	fmt.Fprintf(&sb, `<!doctype html><body style="margin:0"><style>td{%s}</style><table id=t style="border-spacing:0%s"><tbody id=b>`, td, lay)
 	for i := range n {
 		fmt.Fprintf(&sb, `<tr><td>%d<td>item number %d<td>%d<td>%d.50</tr>`, i, i, i%97, i%13)
 	}
@@ -26,20 +30,21 @@ func tableRowsPage(n int, fixed bool) string {
 // takes it out again, running the whole frame (update, layout, paint).
 func BenchmarkTableRowInsertDelete(b *testing.B) {
 	for _, fixed := range []bool{false, true} {
-		b.Run(fmt.Sprintf("fixed=%v/rows=10000", fixed), func(b *testing.B) { tableRowsBench(b, 10000, fixed, "insert") })
+		b.Run(fmt.Sprintf("fixed=%v/rows=10000", fixed), func(b *testing.B) { tableRowsBench(b, 10000, fixed, false, "insert") })
 	}
+	b.Run("cellheight/rows=10000", func(b *testing.B) { tableRowsBench(b, 10000, false, true, "insert") })
 }
 
 // BenchmarkTableRowCellEdit changes the text of a cell in a long table and
 // runs the whole frame.
 func BenchmarkTableRowCellEdit(b *testing.B) {
 	for _, fixed := range []bool{false, true} {
-		b.Run(fmt.Sprintf("fixed=%v/rows=10000", fixed), func(b *testing.B) { tableRowsBench(b, 10000, fixed, "edit") })
+		b.Run(fmt.Sprintf("fixed=%v/rows=10000", fixed), func(b *testing.B) { tableRowsBench(b, 10000, fixed, false, "edit") })
 	}
 }
 
-func tableRowsBench(b *testing.B, n int, fixed bool, mode string) {
-	doc := parseHTML(b, tableRowsPage(n, fixed))
+func tableRowsBench(b *testing.B, n int, fixed, cellH bool, mode string) {
+	doc := parseHTML(b, tableRowsPage(n, fixed, cellH))
 	p := NewPage(Options{Width: 800, Height: 600, Fonts: loadTestFonts(b)})
 	if err := p.LoadDocument(doc); err != nil {
 		b.Fatal(err)
