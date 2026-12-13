@@ -77,3 +77,25 @@ func TestImageDocumentKeepsNaturalSize(t *testing.T) {
 		t.Fatal("no image item")
 	}
 }
+
+// An item whose only content is an empty inline box has no line to take a
+// baseline from, so its symbol marker sits where it does in an empty item.
+func TestMarkerOfItemWithEmptySpanMatchesEmptyItem(t *testing.T) {
+	markerY := func(html string) float64 {
+		p := newTestPage(t, `<style>::marker{font:15px/1 "Liberation Sans"}</style><ul>`+html+`</ul>`, 200, 100)
+		l := NewDisplayList()
+		if err := p.Paint(l, PaintOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		for _, it := range l.Items() {
+			if it.Kind == ItemFillRoundedRect {
+				return it.Rect.Y
+			}
+		}
+		t.Fatal("no marker item")
+		return 0
+	}
+	if a, b := markerY(`<li></li>`), markerY(`<li><span></span></li>`); a != b {
+		t.Errorf("marker at %v with an empty span, %v without", b, a)
+	}
+}
