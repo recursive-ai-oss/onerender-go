@@ -144,6 +144,11 @@ func (p *Page) refreshControlNode(id NodeID) {
 		typ = inputType(t, id)
 	}
 	k := controlKind(n.tag, typ, t, id)
+	if k == ckSelectList && p.opts.FormTheme == FormThemeIOS {
+		// Safari on iOS shows a list box as the drop-down pill and opens the
+		// system's list from it: the rows are not drawn.
+		k = ckSelectMenu
+	}
 	c := fs.ctls[id]
 	if k == ckNone {
 		if c != nil {

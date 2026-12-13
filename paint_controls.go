@@ -453,7 +453,11 @@ func (q *painter) paintNativeAfter(f *Fragment, g *boxGeom, st *Style) {
 		col := fc.chevronColor()
 		switch fc.themed() {
 		case FormThemeIOS:
-			fc.turnedFace(bb, fc.iosChevrons)
+			if _, multi := q.p.tree.Attr(node, "multiple"); multi {
+				fc.turnedFace(bb, fc.iosDots)
+			} else {
+				fc.turnedFace(bb, fc.iosChevrons)
+			}
 		case FormThemeAndroid:
 			fc.turnedFace(bb, func(bb Rect) { fc.chevron(bb, col, 2/q.p.opts.DevicePixelRatio) })
 		default:
