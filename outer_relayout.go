@@ -201,14 +201,19 @@ func (p *Page) outerChain(rf *Fragment) bool {
 // outerRoot finds the deepest block holding all the pending changes that may
 // be laid out alone, with the layout cache of its fragment in the tree.
 func (p *Page) outerRoot() (*Box, *layoutCache) {
-	var cand *Box
+	var cand, outerCand *Box // outerCand: the candidate above an anonymous one
 	x := p.rootBox
 	for depth := 0; x != nil && depth < 1<<12; depth++ {
 		if x.Kind == BoxInline {
 			break
 		}
+		if cand != nil && cand.Anonymous && (x.Atomic || x.control) {
+			// An edit inside a box laid out as a unit within an anonymous
+			// block belongs to that box's own layout, not the block's.
+			cand = outerCand
+		}
 		if x != p.rootBox && (!x.dirty || x.cd().sizeOnly || !x.cd().styleChanged) && (p.outerBoxOK(x) || p.atomBoxOK(x)) {
-			cand = x
+			outerCand, cand = cand, x
 		}
 		if x.dirty || !x.sub || x.dkMulti || x.dk == nil || x.dk.Parent != x {
 			break
