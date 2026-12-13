@@ -373,6 +373,11 @@ func (c *layoutCtx) placeAbsAt(pd pendingPos, cbFrag *Fragment, cb Rect, cbDir D
 		if cbDir == DirectionRTL {
 			x += cbW - lv - rv - f.W
 		}
+	case both && e.mlAuto && !e.mrAuto && (b.Kind == BoxReplaced || st.Width.Kind != LengthAuto):
+		// One auto margin takes whatever the width, the insets and the other
+		// margin leave, negative included (CSS 2.2 sections 10.3.7 and 10.3.8),
+		// so the box ends where the right inset and margin put it.
+		x = cb.X + cbW - rv - e.mr - f.W
 	case both:
 		x = cb.X + lv + mlOut
 		if alignAbsX && !e.mlAuto && !e.mrAuto {

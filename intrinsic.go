@@ -472,7 +472,9 @@ func (c *layoutCtx) inlineIntrinsic(b *Box) (min, max float64) {
 			max = math.Max(max+v, 0)
 		}
 	}
-	return
+	// Text widths are whole 1/64 px layout units rounded up, so a box sized to
+	// its text always has room for it, whichever formatting context sizes it.
+	return ceil64(min), ceil64(max)
 }
 
 var _ = utf8.RuneError

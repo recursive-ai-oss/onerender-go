@@ -1472,7 +1472,18 @@ func textSourceMap(data string, st *Style, flags uint8) []int32 {
 	var tm []int32
 	tx := transformText(data, xformOf(st), &prevLetter, &tm)
 	var cm []int32
-	collapseTextMap(nil, tx, st.Collapse, &prevSpace, &cm)
+	col := collapseTextMap(nil, tx, st.Collapse, &prevSpace, &cm)
+	if hyphensAuto(st) {
+		// The hyphens the paragraph inserted belong to no source character:
+		// each maps to the character after it.
+		var hm []int32
+		autoHyphens(nil, col, st.Lang, &hm)
+		nm := make([]int32, len(hm))
+		for i, k := range hm {
+			nm[i] = cm[k]
+		}
+		cm = nm
+	}
 	// UTF-16 offset of every byte offset of data
 	u16 := make([]int32, len(data)+1)
 	n := int32(0)
@@ -1532,6 +1543,9 @@ func (p *Page) sourceMap(f *Fragment) []int32 {
 // again makes no map of its own.
 func (p *Page) plainSourceMap(data string, st *Style) ([]int32, bool) {
 	breaks := st.Collapse == WhiteSpaceCollapsePreserveBreaks
+	if hyphensAuto(st) {
+		return nil, false
+	}
 	if st.Collapse != WhiteSpaceCollapsePreserve && st.Collapse != WhiteSpaceCollapseBreakSpaces && !breaks {
 		return nil, false
 	}

@@ -36,10 +36,9 @@ var styleClassVerify bool
 var styleClassSame func(a, b *Style) bool
 
 // elementStyle is ComputedFrom for an element of the document. A border colour
-// taken with inherit is the parent's computed colour (CSS 2.2 section 6.2.1):
-// a currentcolor border that the cascade resolved against the child's own
-// color is read again from the parent, so border: inherit does not pick up
-// the child's text colour.
+// left at its initial value computes to the currentcolor keyword, which
+// inherits as a keyword and so resolves against the color of the element that
+// inherits it (CSS Color 4 section 4.4).
 func (p *Page) elementStyle(n onehtml.Node, cs *onehtml.ComputedStyle) *Style {
 	st := NewStyle()
 	if cs != nil {
@@ -47,18 +46,6 @@ func (p *Page) elementStyle(n onehtml.Node, cs *onehtml.ComputedStyle) *Style {
 	}
 	p.resolveMotionURL(st)
 	p.plaintextEditableStyle(n, cs, st)
-	if cs == nil || p.styles == nil {
-		return st
-	}
-	for i, e := range edgeProps {
-		if src, ok := cs.Source(e.color); ok && src.Inherited {
-			if pn := n.Parent(); pn.Valid() && pn.Kind() == onehtml.ElementNode {
-				if pcs := p.styles.ComputedStyle(pn); pcs != nil {
-					st.BorderColor[i] = parseColor(pcs.Get(e.color))
-				}
-			}
-		}
-	}
 	return st
 }
 

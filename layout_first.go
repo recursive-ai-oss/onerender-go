@@ -11,6 +11,15 @@ import (
 // marks that combine with it and the punctuation right after it (CSS Pseudo-Elements 4 section 3.2). It is
 // zero when the text has no such character at its start.
 func firstLetterLen(b []byte, lang string) int {
+	n, _ := firstLetterSpan(b, lang)
+	return n
+}
+
+// firstLetterSpan is firstLetterLen that also reports whether the text held
+// punctuation only: the first letter is then the punctuation and the letter
+// that follows it in the next text, even in another element or in generated
+// content (CSS Pseudo-Elements 4 section 3.2).
+func firstLetterSpan(b []byte, lang string) (n int, punctOnly bool) {
 	i, punctEnd := 0, 0
 	for i < len(b) {
 		r, n := utf8.DecodeRune(b[i:])
@@ -27,16 +36,16 @@ func firstLetterLen(b []byte, lang string) int {
 	if i >= len(b) {
 		// Punctuation with no letter after it in this text is the first
 		// letter by itself.
-		return punctEnd
+		return punctEnd, punctEnd > 0 && punctEnd == len(b)
 	}
 	r, n := utf8.DecodeRune(b[i:])
 	if isFirstLetterControl(r) {
 		// A C0 control is not skipped: it is the letter itself (observed
 		// behaviour; the specification leaves it open).
-		return i + n + markRun(b[i+n:])
+		return i + n + markRun(b[i+n:]), false
 	}
 	if unicode.IsSpace(r) || r == utf8.RuneError || r == 0xFFFC || isBidiControlRune(r) {
-		return 0
+		return 0, false
 	}
 	i += n
 	if isRegionalIndicator(r) && i < len(b) {
@@ -70,7 +79,7 @@ func firstLetterLen(b []byte, lang string) int {
 			break
 		}
 	}
-	return end
+	return end, false
 }
 
 // markRun returns the byte length of the combining marks at the start of b.

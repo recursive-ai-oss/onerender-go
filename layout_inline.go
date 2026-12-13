@@ -427,6 +427,11 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 				txt := applyTransform(ch.Text, st, &prevLetter)
 				pa.ps = collapseText(pa.ps, txt, st.Collapse, &prevSpace)
 			}
+			if len(pa.ps) > start && hyphensAuto(st) {
+				// Hyphenation points become soft hyphens (CSS Text 4 section 5.1).
+				tail := append([]byte(nil), pa.ps[start:]...)
+				pa.ps = autoHyphens(pa.ps[:start], tail, st.Lang, nil)
+			}
 			if len(pa.ps) > start {
 				coll := st.Collapse == WhiteSpaceCollapseCollapse || st.Collapse == WhiteSpaceCollapsePreserveBreaks
 				if letterPending && !c.inMarker(ch, b) {
@@ -438,9 +443,14 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 							lead++
 						}
 					}
-					if n := firstLetterLen(pa.ps[start+lead:], b.Style.Lang); n > 0 {
+					if n, punctOnly := firstLetterSpan(pa.ps[start+lead:], b.Style.Lang); n > 0 {
 						n += lead
 						c.addFirstLetter(pa, b, ch, st, styleOf, letter, start, n, coll, pl0, ps0, parentItem())
+						if punctOnly && letter.Float == FloatNone && letter.Paint.InitialLetter[0] == 0 {
+							// Punctuation alone, such as a generated opening quote,
+							// takes the letter after it into the first letter.
+							letterPending = true
+						}
 						break
 					}
 				}
