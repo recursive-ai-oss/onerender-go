@@ -363,6 +363,7 @@ func (c *layoutCtx) tableKeepAfterAlone(b *Box, al *tblAlone, ts *tableScratch, 
 	k.rowH = append(k.rowH[:0], ts.rowH[:n]...)
 	k.rowBase = append(k.rowBase[:0], ts.rowBase[:n]...)
 	k.hasBase = append(k.hasBase[:0], ts.hasBase[:n]...)
+	c.carryCullInfo(al, k.gfrag, gf)
 	copy(k.gfrag, gf)
 	k.tver = b.ver
 	for gi := range al.m.groups {
@@ -381,5 +382,65 @@ func (c *layoutCtx) tableClearFlagsAlone(al *tblAlone) {
 	for i := range m.groups {
 		g := m.groups[i].box
 		g.dirty, g.sub = false, false
+	}
+}
+
+// carryCullInfo hands the search information a paint made for the rows of each
+// row group (see cullInfo) to the group's new fragment, when this layout is
+// the only change since that paint. A row that stands is the fragment it was,
+// so what was found out about it holds; only the rows made again, and the
+// places where two rows that were not neighbours now meet, are examined. A
+// paint after such an edit then finds the visible rows of a table of any
+// length without looking at each row.
+func (c *layoutCtx) carryCullInfo(al *tblAlone, oldG, newG []*Fragment) {
+	pg := c.p
+	if len(pg.cullKids) == 0 {
+		return
+	}
+	now := [4]int{pg.layouts, pg.paintGen, pg.editLayouts, pg.recolLayouts}
+	m := al.m
+	for gi := range m.groups {
+		if gi >= len(oldG) || gi >= len(newG) || oldG[gi] == nil || newG[gi] == nil {
+			continue
+		}
+		of, nf := oldG[gi], newG[gi]
+		info, have := pg.cullKids[of]
+		if !have || !info.ok || len(info.keep) != 0 || info.stamp != [4]int{now[0] - 1, now[1], now[2], now[3]} {
+			continue
+		}
+		g := &m.groups[gi]
+		if len(nf.Children) != g.r1-g.r0 || nf.Box != g.box {
+			continue
+		}
+		ok := true
+		for r := g.r0; r < g.r1 && ok; r++ {
+			ch := nf.Children[r-g.r0]
+			fresh := al.oldRow[r] < 0
+			if fresh {
+				if ch.Kind != FragBox || ch.Box == nil || ch.Box.Style == nil || !cullableBox(ch) {
+					ok = false
+					break
+				}
+				if ov := fragOverflow(ch); !clipsContent(ch) && (ov.Y < 0 || ov.Y+ov.H > ch.H) {
+					ok = false
+					break
+				}
+			}
+			if r == g.r0 || !fresh && al.oldRow[r-1] >= 0 && al.oldRow[r]-al.oldRow[r-1] == 1 {
+				continue
+			}
+			prev := nf.Children[r-1-g.r0]
+			if ch.Y < prev.Y || ch.Y+ch.H < prev.Y+prev.H {
+				ok = false
+			}
+		}
+		if !ok {
+			continue
+		}
+		pg.cullKids[nf] = cullKidsInfo{stamp: now, ok: true}
+		pg.cullCarried++
+		if len(pg.cullCarry) < 64 {
+			pg.cullCarry = append(pg.cullCarry, nf)
+		}
 	}
 }

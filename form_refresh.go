@@ -516,9 +516,15 @@ func (p *Page) refreshControl(id NodeID, c *ctl) {
 				spin = float64(15 * zm)
 			}
 		}
-		avg, bbox := avgCharWidths(ff, st.FontSize)
-		avg = roundAvg(avg)
-		c.autoW = math.Floor(float64(size-1)*avg+bbox+0.75) + spin
+		if p.opts.FormTheme == FormThemeIOS {
+			// Observed in Safari on iOS: a text field is as wide as its size
+			// in zeros of the font at the instance its size picks, plus 2px.
+			c.autoW = p.zerosWidth(st, size) + 2 + spin
+		} else {
+			avg, bbox := avgCharWidths(ff, st.FontSize)
+			avg = roundAvg(avg)
+			c.autoW = math.Floor(float64(size-1)*avg+bbox+0.75) + spin
+		}
 		c.autoH = line
 		c.center = true
 	case ckTextarea:
@@ -533,11 +539,17 @@ func (p *Page) refreshControl(id NodeID, c *ctl) {
 		p.setPlaceholder(id, c, ph, c.value == "" && ph != "" && c.comp == nil)
 		cols := atoiClamp(attrOr(t, id, "cols"), 20, 1, 1<<20)
 		rows := atoiClamp(attrOr(t, id, "rows"), 2, 1, 1<<20)
-		avg, _ := avgCharWidths(ff, st.FontSize)
-		avg = roundAvg(avg)
-		c.autoW = math.Round(float64(cols) * avg)
-		if st.OverflowY == OverflowAuto || st.OverflowY == OverflowScroll {
-			c.autoW += 15.0 // room for a scrollbar, hidden or not; it is not zoomed (observed in browsers)
+		if p.opts.FormTheme == FormThemeIOS {
+			// Observed in Safari on iOS: cols zeros of the font, rounded up,
+			// and no room for a scroll bar, which overlays the text there.
+			c.autoW = math.Ceil(p.zerosWidth(st, cols))
+		} else {
+			avg, _ := avgCharWidths(ff, st.FontSize)
+			avg = roundAvg(avg)
+			c.autoW = math.Round(float64(cols) * avg)
+			if st.OverflowY == OverflowAuto || st.OverflowY == OverflowScroll {
+				c.autoW += 15.0 // room for a scrollbar, hidden or not; it is not zoomed (observed in browsers)
+			}
 		}
 		c.autoH = float64(rows) * line
 	case ckColor:

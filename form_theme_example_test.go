@@ -21,7 +21,7 @@ func ExampleOptions_formTheme() {
 		}
 	}
 	// Output:
-	// name 154 20
+	// name 142.953515625 20
 	// agree 16 16
 }
 
