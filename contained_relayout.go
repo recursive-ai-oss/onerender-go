@@ -221,6 +221,12 @@ func (p *Page) relayoutContained(ctx context.Context) bool {
 		nf.Children, nf.scr, nf.kids, nf.cold, nf.ownKids, nf.Runs = nil, nil, nil, nil, false, nil
 		nc.frag = of
 	}
+	// The new fragment's contents now belong to the old one.
+	for i := range p.pp.cands {
+		if p.pp.cands[i].frag == nf {
+			p.pp.cands[i].frag = of
+		}
+	}
 	if nc2 := r.cache2; nc2 != nil {
 		nc2.valid = false
 	}
