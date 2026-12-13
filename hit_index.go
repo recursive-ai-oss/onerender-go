@@ -16,6 +16,9 @@ const (
 	// list every query looks at, so that a few page-sized boxes do not fill
 	// every cell.
 	hitBigCells = 16
+	// hitCullMargin is how far outside the viewport a child of a long block
+	// lies before the hit walk leaves it out.
+	hitCullMargin = 8
 )
 
 // hitKey is what the items depend on: the fragments (a layout that only
