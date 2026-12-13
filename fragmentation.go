@@ -503,14 +503,17 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 		f, y0 := cur.f, cur.y0
 		if cur.depth >= maxDepth || isMonolithicIn(f, kind) && f != root {
 			fr.monoSeen = true
+			sized := f.Box != nil && f.Box.Style.Contain&ContainSize != 0 && f.Box.Style.OverflowY == OverflowVisible
 			if kind == FragmentColumns && !cur.abs && f.H > 0 && f.Box != nil && !f.Box.OutOfFlow && !f.Box.Style.isMulticol() {
 				fr.unbreakable = math.Max(fr.unbreakable, f.H)
 				fr.monos = append(fr.monos, span{y0, y0 + f.H})
-				if f.Box != nil && f.Box.Style.Contain&ContainSize != 0 && f.Box.Style.OverflowY == OverflowVisible {
+				if sized {
 					fr.sizeMono = true
+					// The box carries on in the columns after the one it starts in.
+					fr.spans = append(fr.spans, span{y0, y0 + math.Max(f.H, subtreeReach(f, maxDepth))})
 				}
 			}
-			if (kind == FragmentPages || kind == FragmentColumns) && !cur.abs && f.H > 0 && f != root && f.Box != nil && !f.Box.OutOfFlow {
+			if kind == FragmentPages && !cur.abs && f.H > 0 && f != root {
 				fr.spans = append(fr.spans, span{y0, y0 + math.Max(f.H, subtreeReach(f, maxDepth))})
 			}
 			continue
