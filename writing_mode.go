@@ -245,9 +245,7 @@ func (c *layoutCtx) mapFragments(src *Fragment, a, b WritingMode) *Fragment {
 	root := copyFrag(src)
 	root.W, root.H = frameSwap(a, b, src.W, src.H)
 	mapContent(root, src, a, b)
-	if a.Vertical() != b.Vertical() {
-		root.cdw().islBase, root.cdw().hasIslBase = islandFirstBaseline(src, a)
-	}
+	root.cdw().islBase, root.cdw().hasIslBase = islandFirstBaseline(src, a)
 	stack := []pair{{src, root}}
 	for len(stack) > 0 {
 		pr := stack[len(stack)-1]
@@ -303,10 +301,7 @@ func islandFirstBaseline(src *Fragment, q WritingMode) (float64, bool) {
 		e := stack[len(stack)-1]
 		stack = stack[:len(stack)-1]
 		if e.f.Kind == FragLine {
-			if !q.Vertical() || e.f.Box != nil && e.f.Box.Style.TextOrientation == TextOrientationSideways {
-				return e.y + e.f.baseline, true
-			}
-			return e.y + e.f.H/2, true
+			return e.y + e.f.baseline, true
 		}
 		for i := len(e.f.Children) - 1; i >= 0; i-- {
 			if k := e.f.Children[i]; k != nil {

@@ -472,7 +472,19 @@ func (c *layoutCtx) inlineIntrinsic(b *Box) (min, max float64) {
 			max = math.Max(max+v, 0)
 		}
 	}
-	return
+	// Layout units are 1/64 px and measured text widths round up to one, so
+	// a box shrunk to its content leaves room for the text and the sums of
+	// neighbours agree with the tracks and lines built from the same widths.
+	return ceilContent(min), ceilContent(max)
+}
+
+// ceilContent rounds a measured content width up to the next 1/64 px, leaving
+// alone the sliver that floating-point sums of exact advances carry.
+func ceilContent(v float64) float64 {
+	if v <= 0.001 {
+		return v
+	}
+	return math.Ceil(float64(v*64)-1e-3) / 64
 }
 
 var _ = utf8.RuneError

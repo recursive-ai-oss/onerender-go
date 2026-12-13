@@ -399,6 +399,60 @@ func (g *gridRun) colContribsAll() {
 		g.colContribs(it)
 	}
 	g.applyColShims()
+	g.applyColContentShims()
+}
+
+// applyColContentShims is applyColShims for items of the other writing mode
+// whose align-content is a first baseline: their block axis runs along the
+// container's inline axis, so the baselines of the first lines of a column
+// line up inside boxes that keep the width of their area, and the column
+// grows to hold the farthest one (CSS Box Alignment 3 section 9.1 and 9.2).
+func (g *gridRun) applyColContentShims() {
+	for _, it := range g.items {
+		it.ccpad, it.ccdir = 0, 0
+	}
+	if g.lanes != nil || g.rtl || g.st.WritingMode.Vertical() {
+		return
+	}
+	type key struct{ col, dir int }
+	groups := map[key][]*gItem{}
+	var order []key
+	for _, it := range g.items {
+		if it.sub != nil || !g.c.isIsland(it.box) || it.span[gCol] != 1 || it.st.Flex.AlignContent.Kind != AlignBaseline ||
+			g.itemAlign(it, gCol).Kind == AlignBaseline {
+			continue
+		}
+		b, ok := g.islandBase(it)
+		if !ok {
+			continue
+		}
+		dir := 1
+		if it.st.WritingMode.blocksLeftward() {
+			dir = 2
+		}
+		k := key{it.pos[gCol], dir}
+		if _, seen := groups[k]; !seen {
+			order = append(order, k)
+		}
+		groups[k] = append(groups[k], it)
+		it.ccpad, it.ccdir = b, dir
+	}
+	for _, k := range order {
+		grp := groups[k]
+		far := 0.0
+		for _, it := range grp {
+			far = math.Max(far, it.ccpad)
+		}
+		for _, it := range grp {
+			it.ccpad = far - it.ccpad
+			it.minC[gCol] += it.ccpad
+			it.minContent[gCol] += it.ccpad
+			it.maxContent[gCol] += it.ccpad
+		}
+		if len(grp) < 2 {
+			grp[0].ccpad = 0
+		}
+	}
 }
 
 // applyColShims implements justify-self: baseline for boxes of the other

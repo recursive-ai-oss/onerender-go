@@ -1,6 +1,9 @@
 package onerender
 
-import "testing"
+import (
+	"math"
+	"testing"
+)
 
 // An underline set on an inline reaches the text of a block inside it
 // (CSS Text Decoration 3 section 2: it propagates to in-flow block children).
@@ -79,7 +82,9 @@ func TestTabSizeUnitIsTheBlocksSpace(t *testing.T) {
 // they stay out of its max-content width (CSS Text 3 section 4.1.3).
 func TestOtherSpaceSeparatorsHangAtLineEnd(t *testing.T) {
 	p := regressPage(t, `<style>div{width:max-content;font:20px "Liberation Mono"}</style><div id=d>xx&#x2002;&#x2003; &#x2007;</div>`, 800, 600)
-	if r := rectOf(t, p, "d"); !near(r.W, 24) {
+	// The two letters are 24.006 px, a width rounded up to 24.015625 as layout
+	// units are 1/64 px; the hanging spaces would add 12 more.
+	if r := rectOf(t, p, "d"); math.Abs(r.W-24) > 1.0/32 {
 		t.Errorf("width = %v, want the two letters only (24)", r.W)
 	}
 }

@@ -129,6 +129,13 @@ type gItem struct {
 	// align-self puts it.
 	cbase int
 	cpad  float64
+	// ccpad is the padding an item of the other writing mode whose own
+	// align-content is a first baseline gets on the physical side its blocks
+	// start at, along the container's inline axis, and ccdir the way those
+	// blocks stack (1 rightward, 2 leftward); the box fills its area while
+	// its content lines up with the other items of the column.
+	ccpad float64
+	ccdir int
 }
 
 // availInfo describes the space an axis has when auto repeats are counted.
