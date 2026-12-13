@@ -288,15 +288,16 @@ func styleRank(f *FontFace, st FontStyle, angle float64, noObliqueForItalic bool
 		return [2]float64{2, 0}
 	case FontStyleOblique:
 		if f.webFont {
-			// Web fonts are matched on one slope scale: normal at 0, italic at
-			// 14 degrees, oblique at its angle range, against the wanted angle
-			// (observed in browsers; CSS Fonts 4 section 5.2 gives the
-			// direction of preference).
+			// Web fonts are matched on one slope scale: normal at 0, oblique at
+			// its angle range, against the wanted angle (observed in browsers;
+			// CSS Fonts 4 section 5.2 gives the direction of preference). A face
+			// labelled italic is the last resort: a request for oblique does not
+			// fall back to it while a normal face exists.
 			switch f.style {
 			case FontStyleOblique:
 				return obliqueRank(f.oMin, f.oMax, angle)
 			case FontStyleItalic:
-				return obliqueRank(defaultOblique, defaultOblique, angle)
+				return [2]float64{3, 0}
 			}
 			return obliqueRank(0, 0, angle)
 		}

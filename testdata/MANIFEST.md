@@ -46,3 +46,12 @@ on the bottom edge), read from a screenshot, as `#rrggbb` without the hash.
 | File | SHA-256 |
 |---|---|
 | `border_shades.csv` | `c3dfd74e5fa5eebe3b61b2c56d2d99870528efc2affa2b221661b039a121ee95` |
+
+Lato Medium 2.015 (Copyright 2011-2015 tyPoland Lukasz Dziedzic, with Reserved Font Name "Lato"),
+unmodified, from the web-platform-tests repository (`fonts/Lato-Medium.ttf`), under the SIL Open Font
+License 1.1 (`fonts/OFL-Lato.txt`). It has subscript and superscript forms for some characters only.
+
+| File | SHA-256 |
+|---|---|
+| `fonts/Lato-Medium.ttf` | `be8bbf7105500e8fc1f9429307fb396905a0e6cff63fe1eb751bb319d0f1b0db` |
+| `fonts/OFL-Lato.txt` | `2006a06f0020d88b2de250acf5344bebb0b5dfe53d529c246dd8cc137ac9bcd6` |

@@ -387,6 +387,10 @@ type PaintStyle struct {
 	// clips, fades, filters, masks or blends flattens its children anyway
 	// (CSS Transforms 2 section 8.2).
 	Preserve3D bool
+	// NamedForTransition is a view-transition-name other than none, a
+	// grouping property that makes the used transform-style flat (CSS
+	// Transforms 2 section 8.2).
+	NamedForTransition bool
 	// TransformBox is the reference box of transform-origin: AreaBorder (also
 	// for view-box, fill-box and stroke-box on HTML elements), AreaPadding or
 	// AreaContent.
@@ -1931,6 +1935,10 @@ func parsePaintStyle(st *Style, get func(string) string, getPx func(string) stri
 	ps.PerspectiveOrigin[0], ps.PerspectiveOrigin[1] = parseOriginPair(appendSpaces(poBuf[:0], get("perspective-origin")), ps.PerspectiveOrigin[0], ps.PerspectiveOrigin[1])
 	ps.BackfaceHidden = get("backface-visibility") == "hidden"
 	ps.Preserve3D = get("transform-style") == "preserve-3d"
+	ps.NamedForTransition = false
+	if v := trimSpace(get("view-transition-name")); v != "" && v != "none" {
+		ps.NamedForTransition = true
+	}
 	ps.ClipMargin, ps.ClipMarginBox = 0, AreaPadding
 	for _, w := range fieldsTop(getPx("overflow-clip-margin")) {
 		switch w {

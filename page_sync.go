@@ -361,6 +361,12 @@ func (p *Page) styleFrom(n onehtml.Node, cs *onehtml.ComputedStyle, parent NodeI
 			st.Display = DisplayInline
 		}
 	}
+	if ps != nil && ps.Display == DisplayRubyText && st.Display != DisplayRubyText && !authorSets(p.styles, n, propIs("text-align")) {
+		// A block inside an annotation takes the alignment the annotation was
+		// given, not the start the cascade inherited, so it centres over its
+		// base as the annotation's own text does.
+		st.TextAlign, st.TextAlignLast = ps.TextAlign, ps.TextAlignLast
+	}
 	if st.Display == DisplayRubyText && ps != nil {
 		// A ruby annotation is set at half the size of its base and centred
 		// over it (CSS Ruby 1 section 3.1; browsers' default sheets).
