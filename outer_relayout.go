@@ -95,13 +95,16 @@ func blockFlowParent(par *Box) bool {
 func (p *Page) outerBoxOK(b *Box) bool {
 	st := b.Style
 	par := b.Parent
-	if b.Kind != BoxBlock || b.Node == NoNode || b.Anonymous || b.Atomic || b.OutOfFlow || par == nil || b == p.rootBox || b.control || b.fieldset || b.rubyCol {
+	// An anonymous block holding inline content between blocks (CSS 2.2
+	// section 9.2.1.1) is laid out like any block in the flow: it has no node
+	// of its own but takes its style from its parent.
+	if b.Kind != BoxBlock || b.Node == NoNode && !b.Anonymous || b.Atomic || b.OutOfFlow || par == nil || b == p.rootBox || b.control || b.fieldset || b.rubyCol {
 		return false
 	}
 	if (st.Display != DisplayBlock && st.Display != DisplayFlowRoot) || st.Position != PositionStatic || st.Float != FloatNone || st.Clear != ClearNone ||
 		st.Clamp || st.Transform != "" || st.WritingMode != WritingModeHorizontalTb || st.isMulticol() || b.stepped() || st.Contain != 0 ||
 		st.OverflowX != OverflowVisible || st.OverflowY != OverflowVisible || st.IsFlexContainer() || st.IsGridContainer() || isTableBox(b) ||
-		st.TextBoxTrim != 0 || st.AspectRatio != 0 || b.ovProp || b.bars != (barSet{}) || p.control(b.Node) != nil {
+		st.TextBoxTrim != 0 || st.AspectRatio != 0 || b.ovProp || b.bars != (barSet{}) || b.Node != NoNode && p.control(b.Node) != nil {
 		return false
 	}
 	return blockFlowParent(par)
