@@ -175,3 +175,12 @@ func TestRubyMarkupOutsideRubyKeepsLeadingSpaceOut(t *testing.T) {
 		t.Errorf("base at x=%v, want %v", a.X, b.X)
 	}
 }
+
+// A block inside an annotation that an anonymous ruby box wraps is
+// inline-level, like the markup around it (CSS Ruby 1 section 2.2).
+func TestBlockInOrphanAnnotationIsInline(t *testing.T) {
+	p := newTestPage(t, rubyTestCSS+`<div><rb>a</rb><rt id=t>x<div id=d style="width:10px;height:5px">y</div>z</rt></div>`, 600, 200)
+	if rt, d := rectOf(t, p, "t"), rectOf(t, p, "d"); d.X <= rt.X {
+		t.Errorf("block at x=%v in an annotation at x=%v, want it after the text before it", d.X, rt.X)
+	}
+}
