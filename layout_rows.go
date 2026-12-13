@@ -52,15 +52,13 @@ type rowPlan struct {
 	tail, oldTail int
 	// The old layout's numbers for the child at tail, taken before it is laid
 	// out again.
-	oldBot      float64
-	oldEnd      marginStrut
-	oldKind     uint8
-	oldDEnd     float64
-	oldDBot     float64
-	have        bool
-	out         blockOut
-	skipped     bool
-	tailSkipped bool
+	oldBot  float64
+	oldEnd  marginStrut
+	oldKind uint8
+	oldDEnd float64
+	oldDBot float64
+	have    bool
+	out     blockOut
 }
 
 // rowCarriable reports whether the layout just made for ch is one a later
@@ -115,7 +113,8 @@ func (c *layoutCtx) planRows(b *Box, key *cacheKey, in *flowIn) *rowPlan {
 	}
 	i := max(front, 1)
 	j := min(back, n-i, no-i)
-	rp := &rowPlan{old: oldKids, skipTo: i}
+	rp := c.getRowPlan()
+	*rp = rowPlan{old: oldKids, skipTo: i}
 	// The first child of the tail is laid out in the ordinary way and the
 	// ones after it move with it.
 	if j >= 2 {
@@ -124,6 +123,7 @@ func (c *layoutCtx) planRows(b *Box, key *cacheKey, in *flowIn) *rowPlan {
 		rp.tail, rp.oldTail = n, no
 	}
 	if rp.skipTo < 3 && rp.tail >= n {
+		c.putRowPlan(rp)
 		return nil
 	}
 	return rp
@@ -286,4 +286,20 @@ func (c *layoutCtx) carryTail(rp *rowPlan, b *Box, boxFrag *Fragment, originY fl
 	*cursor, *strut, *lastBase = inY+lc.dBot, lc.endStrut, lb
 	c.lastLine, c.hasLastLine = line, hasLine
 	return true
+}
+
+// getRowPlan and putRowPlan keep plans for reuse: plans nest, as a row that is
+// itself a long block makes one while its container's is in use.
+func (c *layoutCtx) getRowPlan() *rowPlan {
+	if n := len(c.rpFree); n > 0 {
+		rp := c.rpFree[n-1]
+		c.rpFree = c.rpFree[:n-1]
+		return rp
+	}
+	return new(rowPlan)
+}
+
+func (c *layoutCtx) putRowPlan(rp *rowPlan) {
+	*rp = rowPlan{}
+	c.rpFree = append(c.rpFree, rp)
 }

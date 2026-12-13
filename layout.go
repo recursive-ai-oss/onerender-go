@@ -268,7 +268,9 @@ func (s staticAlign) offset(boxSize float64) float64 {
 }
 
 type layoutCtx struct {
-	p *Page
+	// rpFree holds row plans no layout is using (see layout_rows.go).
+	rpFree []*rowPlan
+	p      *Page
 	// hlSub is set while the general layout makes the lines of one hard line
 	// for layoutHardLines, and hlBuf is its scratch.
 	hlSub bool

@@ -151,7 +151,7 @@ func (p *Page) relayoutContained(ctx context.Context) bool {
 		return false
 	}
 	*c = layoutCtx{p: p, fonts: p.fonts, vw: p.lcEnv[0], vh: p.lcEnv[1], vl: p.lcEnv[2], ts: p.ts, lim: p.limits,
-		pend: c.pend[:0], pendFix: c.pendFix[:0], fq: c.fq[:0], fqAlt: c.fqAlt[:0], depth: depth, ctx: ctx}
+		rpFree: c.rpFree, pend: c.pend[:0], pendFix: c.pendFix[:0], fq: c.fq[:0], fqAlt: c.fqAlt[:0], depth: depth, ctx: ctx}
 	for i := 0; i < npend; i++ {
 		c.pend = append(c.pend, nil)
 		c.pendFix = append(c.pendFix, outer && i == 0)

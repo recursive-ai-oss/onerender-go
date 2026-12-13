@@ -1050,11 +1050,12 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 		var prevFlow *Box
 		adjFl := false
 		pl0 := len(c.pulls)
-		var rp *rowPlan
+		var rp, rp0 *rowPlan
 		rowsPlain = len(b.Children) >= minWindowKids
 		if rowsPlain && firstGiven && c.p.paged == nil && lineTrim == 0 && !trimTop && !trimBottom && legend == nil && c.ell == nil && !st.Clamp &&
 			len(cbfc.floats) == 0 && len(c.fq) == 0 && len(c.pulls) == 0 && b.cd().marker == nil {
 			rp = c.planRows(b, &key, &in)
+			rp0 = rp
 		}
 		for ci := 0; ci < len(b.Children); ci++ {
 			ch := b.Children[ci]
@@ -1318,6 +1319,9 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 				lastBase = out.topY - originY + fb.lastBase
 			}
 			_ = sa
+		}
+		if rp0 != nil {
+			c.putRowPlan(rp0)
 		}
 	}
 	if trimBottom {
