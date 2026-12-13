@@ -94,13 +94,16 @@ func blockFlowParent(par *Box) bool {
 func (p *Page) outerBoxOK(b *Box) bool {
 	st := b.Style
 	par := b.Parent
-	if b.Kind != BoxBlock || b.Node == NoNode || b.Anonymous || b.Atomic || b.OutOfFlow || par == nil || b == p.rootBox || b.control || b.fieldset || b.rubyCol {
+	// An anonymous block holding inline content between blocks (CSS 2.2
+	// section 9.2.1.1) is laid out like any block in the flow: it has no node
+	// of its own but takes its style from its parent.
+	if b.Kind != BoxBlock || b.Node == NoNode && !b.Anonymous || b.Atomic || b.OutOfFlow || par == nil || b == p.rootBox || b.control || b.fieldset || b.rubyCol {
 		return false
 	}
 	if (st.Display != DisplayBlock && st.Display != DisplayFlowRoot) || st.Position != PositionStatic || st.Float != FloatNone || st.Clear != ClearNone ||
 		st.Clamp || st.Transform != "" || st.WritingMode != WritingModeHorizontalTb || st.isMulticol() || b.stepped() || st.Contain != 0 ||
 		st.OverflowX != OverflowVisible || st.OverflowY != OverflowVisible || st.IsFlexContainer() || st.IsGridContainer() || isTableBox(b) ||
-		st.TextBoxTrim != 0 || st.AspectRatio != 0 || b.ovProp || b.bars != (barSet{}) || p.control(b.Node) != nil {
+		st.TextBoxTrim != 0 || st.AspectRatio != 0 || b.ovProp || b.bars != (barSet{}) || b.Node != NoNode && p.control(b.Node) != nil {
 		return false
 	}
 	return blockFlowParent(par)
@@ -198,14 +201,19 @@ func (p *Page) outerChain(rf *Fragment) bool {
 // outerRoot finds the deepest block holding all the pending changes that may
 // be laid out alone, with the layout cache of its fragment in the tree.
 func (p *Page) outerRoot() (*Box, *layoutCache) {
-	var cand *Box
+	var cand, outerCand *Box // outerCand: the candidate above an anonymous one
 	x := p.rootBox
 	for depth := 0; x != nil && depth < 1<<12; depth++ {
 		if x.Kind == BoxInline {
 			break
 		}
+		if cand != nil && cand.Anonymous && (x.Atomic || x.control) {
+			// An edit inside a box laid out as a unit within an anonymous
+			// block belongs to that box's own layout, not the block's.
+			cand = outerCand
+		}
 		if x != p.rootBox && (!x.dirty || x.cd().sizeOnly || !x.cd().styleChanged) && (p.outerBoxOK(x) || p.atomBoxOK(x)) {
-			cand = x
+			outerCand, cand = cand, x
 		}
 		if x.dirty || !x.sub || x.dkMulti || x.dk == nil || x.dk.Parent != x {
 			break

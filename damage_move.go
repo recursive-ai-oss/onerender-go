@@ -49,8 +49,9 @@ func (m DamageMove) ToDevicePixels(dpr float64) (src image.Rectangle, dx, dy int
 
 // Moves returns the moves the last [ComputeDamage] found: none or one. A move
 // describes only the transition that call compared, so it is dropped when
-// anything else is added to the region afterwards and is never found when the
-// region held damage before the call.
+// anything else is added to the region afterwards (unless the region's
+// KeepsMoveOverLaterDamage is set) and is never found when the region held
+// damage before the call.
 func (d *DamageRegion) Moves() []DamageMove {
 	if !d.hasMove {
 		return nil
@@ -58,33 +59,45 @@ func (d *DamageRegion) Moves() []DamageMove {
 	return []DamageMove{d.move}
 }
 
-// Residual returns the damage that a move does not explain: the rectangles of
-// the region with the destination of the move cut out, sorted as [Rects]. A
-// host that has copied the moved pixels draws these. Without a move it is
-// [DamageRegion.Rects].
+// Residual returns what a host that has copied the moved pixels draws: the
+// rectangles of the region with the destination of the move cut out, sorted as
+// [DamageRegion.Rects], then the areas of [DamageRegion.AfterMove]. Outside
+// the viewport nothing is drawn when both lists were painted by a page.
+// Without a move it is [DamageRegion.Rects].
 func (d *DamageRegion) Residual() []Rect {
 	rs := d.Rects()
 	if !d.hasMove {
 		return rs
 	}
 	// Ink can reach a little past the bounds an item reports (the soft edge
-	// of a glyph), so what is drawn again overlaps the copied area by one px
-	// on the sides where the moved pixels meet the exposed strip: items whose
-	// bounds end there are drawn again, fringes included.
+	// of a glyph). Where the moved pixels meet the exposed strip, items whose
+	// bounds end there are drawn again, fringes included; along the edges the
+	// pixels were copied across, the fringe of an item that lay outside the
+	// area in one frame can lie inside it in the other. So the copy is trusted
+	// one pixel in from every edge, and that ring is drawn again.
 	dst := d.move.Dst()
-	if dx := d.move.DX; dx > 0 {
-		dst.X, dst.W = dst.X+1, dst.W-1
-	} else if dx < 0 {
-		dst.W--
-	}
-	if dy := d.move.DY; dy > 0 {
-		dst.Y, dst.H = dst.Y+1, dst.H-1
-	} else if dy < 0 {
-		dst.H--
+	if dst.W > 2 && dst.H > 2 {
+		dst = Rect{dst.X + 1, dst.Y + 1, dst.W - 2, dst.H - 2}
 	}
 	out := make([]Rect, 0, len(rs)+3)
 	for _, r := range rs {
+		// A glyph's soft edge can fall a pixel outside the bounds of its item.
+		r = Rect{r.X - 1, r.Y - 1, r.W + 2, r.H + 2}
+		if nonEmpty(d.view) {
+			// Nothing outside the viewport is shown.
+			if r = intersectRect(r, d.view); !nonEmpty(r) {
+				continue
+			}
+		}
 		out = appendSubtract(out, r, dst)
+	}
+	for _, r := range d.after[:d.nAfter] {
+		if nonEmpty(d.view) {
+			if r = intersectRect(r, d.view); !nonEmpty(r) {
+				continue
+			}
+		}
+		out = append(out, r)
 	}
 	return out
 }
@@ -271,6 +284,13 @@ func findMove(prev, next *DisplayList, d *DamageRegion) {
 	// The area every shifted item is open in.
 	var cache chainCache
 	m := Rect{-1e12, -1e12, 2e12, 2e12}
+	if prev.view.W > 0 && prev.view.H > 0 && next.view.W > 0 && next.view.H > 0 {
+		// Only the viewport is shown, in both frames.
+		if m = intersectRect(prev.view, next.view); !nonEmpty(m) {
+			return
+		}
+		d.view = m
+	}
 	shifted := 0
 	maxPrev := int32(-1)
 	for i := range next.items {
@@ -314,6 +334,26 @@ func findMove(prev, next *DisplayList, d *DamageRegion) {
 	}
 	src := Rect{dst.X - dx, dst.Y - dy, dst.W, dst.H}
 
+	// What the copy gets wrong is drawn again from the whole list: an item
+	// that stays where it is, or changes, or comes or goes, beside the moved
+	// pixels. The new bounds of such an item are drawn again where they meet
+	// the destination, and its old bounds where the copy carried its old
+	// pixels to.
+	var after DamageRegion
+	area := 0.0
+	redraw := func(r Rect) {
+		// Ink can reach a pixel past an item's bounds.
+		r = intersectRect(Rect{r.X - 1, r.Y - 1, r.W + 2, r.H + 2}, dst)
+		if nonEmpty(r) {
+			after.Add(r)
+			area += r.W * r.H
+		}
+	}
+	oldOnDst := func(r Rect) {
+		if r = intersectRect(r, src); nonEmpty(r) {
+			redraw(Rect{r.X + dx, r.Y + dy, r.W, r.H})
+		}
+	}
 	cache = chainCache{}
 	for i := range next.items {
 		n := &next.items[i]
@@ -323,7 +363,7 @@ func findMove(prev, next *DisplayList, d *DamageRegion) {
 		pi, had := prev.ids[n.ID]
 		if !had {
 			if moveMeets(n.Root, dst) {
-				return
+				redraw(n.Root)
 			}
 			continue
 		}
@@ -333,26 +373,32 @@ func findMove(prev, next *DisplayList, d *DamageRegion) {
 				continue
 			}
 			if !coversOpaque(next, i, src, dst, &cache) && !paintsNothingIn(next, i, src, dst) {
-				return
+				redraw(n.Root)
+				oldOnDst(n.Root)
 			}
 			continue
 		}
 		if translatedBy(prev, int(pi), next, i, dx, dy) {
 			continue
 		}
-		if moveMeets(n.Root, dst) || moveMeets(p.Root, src) {
-			return
+		if moveMeets(n.Root, dst) {
+			redraw(n.Root)
 		}
+		oldOnDst(p.Root)
 	}
 	for i := range prev.items {
 		p := &prev.items[i]
 		if p.ID == 0 || p.Kind.IsPop() || p.Kind.IsPush() {
 			continue
 		}
-		if _, ok := next.ids[p.ID]; !ok && moveMeets(p.Root, src) {
-			return
+		if _, ok := next.ids[p.ID]; !ok {
+			oldOnDst(p.Root)
 		}
 	}
+	if area > dst.W*dst.H/2 {
+		return // copying would save less than it costs
+	}
+	d.setAfter(&after)
 	d.move, d.hasMove = DamageMove{Src: src, DX: dx, DY: dy}, true
 }
 

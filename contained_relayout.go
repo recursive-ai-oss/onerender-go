@@ -235,7 +235,7 @@ func (p *Page) relayoutContained(ctx context.Context) bool {
 	p.contained++
 	p.hitGen++
 	p.dropIndex()
-	tracked := outer && !atom && p.pp.tracking
+	tracked := outer && !atom && p.pp.tracking && !r.Anonymous
 	if tracked {
 		// A change of lines alone is painted over the items they made when
 		// the box kept its size; the pass says so as an ordinary one does.
@@ -246,6 +246,11 @@ func (p *Page) relayoutContained(ctx context.Context) bool {
 		// layout moved (see paint_edit.go).
 		p.pp.full, p.pp.tracking = true, false
 		p.noteEdit(of, atom, lv)
+		if r.Anonymous {
+			// Its items belong to no element of their own; the list is
+			// painted in full.
+			p.pedit.bad = true
+		}
 	}
 	return true
 }

@@ -320,6 +320,16 @@ func (p *Page) Paint(l *DisplayList, opts PaintOptions) error {
 // the list past [ListMaxScopeDepth] open scopes is cut off: the deeper effects
 // are not painted and a [DiagLimitExceeded] diagnostic is noted.
 func (p *Page) PaintContext(ctx context.Context, l *DisplayList, opts PaintOptions) error {
+	err := p.paintContext(ctx, l, opts)
+	if err == nil && p.paged == nil {
+		// The part of the list a host looks at: pixels outside it are never
+		// shown, so a scroll's copy of the old frame need not hold them.
+		l.view = Rect{0, 0, p.opts.Width, p.opts.Height}
+	}
+	return err
+}
+
+func (p *Page) paintContext(ctx context.Context, l *DisplayList, opts PaintOptions) error {
 	if err := p.LayoutContext(ctx); err != nil {
 		l.Clear()
 		return err

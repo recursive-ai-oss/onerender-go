@@ -220,3 +220,47 @@ func TestControlEditEqualsFresh(t *testing.T) {
 		t.Errorf("%d passes refreshed every control while typing into one", n)
 	}
 }
+
+// A text change inside the anonymous block that holds inline content between
+// blocks (CSS 2.2 section 9.2.1.1) is laid out in that block alone, and the
+// page comes out as a fresh layout of the edited document.
+func TestAnonymousBlockTextEditEqualsFresh(t *testing.T) {
+	page := func(label string) string {
+		var sb strings.Builder
+		sb.WriteString(`<!doctype html><body style="margin:0;font:16px/20px 'Liberation Sans'"><div style="width:300px">`)
+		sb.WriteString(`<p>first</p><span id=l>` + label + `</span> and <b>bold</b> words<p>middle</p>more <i>loose</i> text`)
+		for i := 0; i < 60; i++ {
+			fmt.Fprintf(&sb, "<p>row %d</p>", i)
+		}
+		sb.WriteString(`</div>`)
+		return sb.String()
+	}
+	texts := []string{"label", "a much longer label that wraps over several lines of the narrow box and goes on and on", "x", "z", "two words"}
+	p := newTestPage(t, page("label"), 600, 400)
+	used := 0
+	for i, label := range []int{1, 0, 2, 3, 1, 4, 0, 2} {
+		l := byID(t, p, "l")
+		tr := p.Tree()
+		if c := tr.FirstChild(l); c != NoNode {
+			tr.SetText(c, texts[label])
+		} else {
+			tr.AppendChild(l, tr.NewText(texts[label]))
+		}
+		p.contained = 0
+		p.Layout()
+		used += p.contained
+		if p.work != 1 {
+			t.Errorf("step %d: %d blocks laid out, want the anonymous block alone", i, p.work)
+		}
+		fresh := newTestPage(t, page(texts[label]), 600, 400)
+		if a, b := dumpGeometry(p), dumpGeometry(fresh); a != b {
+			t.Fatalf("step %d: differs from a fresh layout\n%s", i, firstDiff(a, b))
+		}
+		if a, b := hitSignature(p, 600, 400), hitSignature(fresh, 600, 400); a != b {
+			t.Fatalf("step %d: hit results differ\n%s", i, firstDiff(a, b))
+		}
+	}
+	if used == 0 {
+		t.Error("no edit was laid out in its anonymous block alone")
+	}
+}

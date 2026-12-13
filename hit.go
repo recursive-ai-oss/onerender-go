@@ -712,7 +712,7 @@ func (p *Page) CaretFromPoint(x, y float64) (Caret, bool) {
 	text := el
 	best := p.nearestText(text, gx, gy)
 	for depth := 0; best.f == nil && depth < 64; depth++ {
-		next := p.blockChildAt(text, gy)
+		next := p.blockChildAt(text, gx, gy)
 		if next == NoNode {
 			break
 		}
@@ -787,7 +787,7 @@ func (p *Page) nearestText(el NodeID, gx, gy float64) caretCand {
 // blockChildAt returns the in-flow block child of an element whose margin box
 // reaches y, the last child when y lies below them all and the first above
 // them; NoNode when the element has no block children.
-func (p *Page) blockChildAt(el NodeID, y float64) NodeID {
+func (p *Page) blockChildAt(el NodeID, x, y float64) NodeID {
 	if int(el) >= len(p.fragIndex()) {
 		return NoNode
 	}
@@ -797,17 +797,19 @@ func (p *Page) blockChildAt(el NodeID, y float64) NodeID {
 		}
 		sdx, sdy := p.fragShift(r.f)
 		ay := r.r.Y + sdy
-		_ = sdx
+		ax := r.r.X + sdx
 		pick := NoNode
 		stack := []*Fragment{r.f}
 		offs := []float64{ay}
+		xoffs := []float64{ax}
 		for len(stack) > 0 {
-			f, fy := stack[len(stack)-1], offs[len(offs)-1]
-			stack, offs = stack[:len(stack)-1], offs[:len(offs)-1]
-			for _, c := range f.Children {
+			f, fy, fx := stack[len(stack)-1], offs[len(offs)-1], xoffs[len(xoffs)-1]
+			stack, offs, xoffs = stack[:len(stack)-1], offs[:len(offs)-1], xoffs[:len(xoffs)-1]
+			for i, c := range f.Children {
 				if c.Kind == FragColumn {
 					stack = append(stack, c)
 					offs = append(offs, fy+c.Y)
+					xoffs = append(xoffs, fx+c.X)
 					continue
 				}
 				if c.Kind != FragBox || c.Node == NoNode || c.Box == nil {
@@ -830,6 +832,11 @@ func (p *Page) blockChildAt(el NodeID, y float64) NodeID {
 					pick = c.Node
 				}
 				if y < bot {
+					if y >= top {
+						if side := sideBySideAt(f.Children[i:], fx, fy, x, y); side != NoNode {
+							return side
+						}
+					}
 					return pick
 				}
 			}
@@ -837,6 +844,55 @@ func (p *Page) blockChildAt(el NodeID, y float64) NodeID {
 		return pick
 	}
 	return NoNode
+}
+
+// sideBySideAt chooses among the in-flow block children from the first of cs
+// on whose margin boxes reach y in the same band (the items of a flex or grid
+// row, floats aside): the one whose margin box holds x, else the one nearest
+// along the row. It answers NoNode when the first is alone in its band.
+func sideBySideAt(cs []*Fragment, fx, fy, x, y float64) NodeID {
+	pick, n := NoNode, 0
+	bestD := math.Inf(1)
+	for _, c := range cs {
+		if c.Kind != FragBox || c.Node == NoNode || c.Box == nil {
+			continue
+		}
+		st := c.Box.Style
+		if st.Float != FloatNone || st.Position == PositionAbsolute || st.Position == PositionFixed {
+			continue
+		}
+		top, bot := fy+c.Y, fy+c.Y+c.H
+		if m := st.Margin[EdgeTop]; m.Kind == LengthPx {
+			top -= m.Px
+		}
+		if m := st.Margin[EdgeBottom]; m.Kind == LengthPx {
+			bot += m.Px
+		}
+		if y < top || y >= bot {
+			continue
+		}
+		l, r := fx+c.X, fx+c.X+c.W
+		if m := st.Margin[EdgeLeft]; m.Kind == LengthPx {
+			l -= m.Px
+		}
+		if m := st.Margin[EdgeRight]; m.Kind == LengthPx {
+			r += m.Px
+		}
+		d := 0.0
+		if x < l {
+			d = l - x
+		} else if x >= r {
+			d = x - r
+		}
+		if d < bestD {
+			bestD, pick = d, c.Node
+		}
+		n++
+	}
+	if n < 2 {
+		return NoNode
+	}
+	return pick
 }
 
 // caretInLine maps a point to a caret in the line of its nearest text piece.

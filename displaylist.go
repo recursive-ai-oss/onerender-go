@@ -867,6 +867,9 @@ type scope struct {
 // same thing as a pointer.
 type DisplayList struct {
 	items []Item
+	// view is the viewport a page paint made the list for, zero for a list
+	// built by hand.
+	view  Rect
 	stack []scope
 	tmp   []scope
 	ids   map[ItemID]int32
@@ -931,6 +934,7 @@ func (l *DisplayList) Clear() {
 		l.sp.p = nil
 	}
 	l.hbias, l.frames = 0, false
+	l.view = Rect{}
 	l.items = l.items[:0]
 	l.stack = l.stack[:0]
 	clear(l.ids)

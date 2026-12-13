@@ -129,6 +129,17 @@ func (c *layoutCtx) placeOutsideMarker(item *Box, f *Fragment, contentX, content
 		return nil
 	}
 	if item.Style.Direction == DirectionRTL {
+		// The marker box is cached with its own box and every layout of the
+		// item places it again. A right-to-left marker hangs off the width of
+		// the content, which differs between two layouts of the item that
+		// both stay cached (a flex item measured and then sized), so each
+		// takes a copy of the box to place.
+		cp := c.p.fpool.newFrag()
+		keep := *cp
+		*cp = *f
+		cp.pooled, cp.mk, cp.spareRuns, cp.seq = keep.pooled, keep.mk, keep.spareRuns, keep.seq
+		f.shared, cp.shared = true, true
+		f = cp
 		f.absX = contentX + contentW - indent
 	} else {
 		f.absX = contentX + indent - f.W

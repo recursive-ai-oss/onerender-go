@@ -12,3 +12,11 @@ func TestFlexColumnWrapLinesShareWidth(t *testing.T) {
 	wantRect(t, p, "b", 0, 100, 130, 100)
 	wantRect(t, p, "c", 130, 0, 130, 100)
 }
+
+// A list item in a right-to-left flex item keeps its layout across a rebuild
+// while the width it is laid out in changes: its outside marker hangs off the
+// width of the content, so the layouts the item keeps must not share one
+// placed marker box.
+func TestIncrementalFlexRTLListMarker(t *testing.T) {
+	runIncremental(t, 6160, 14, true, incMode{extra: incFlex})
+}
