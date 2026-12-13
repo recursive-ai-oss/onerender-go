@@ -20,3 +20,15 @@ func TestObliqueRequestAvoidsItalicWebFace(t *testing.T) {
 		t.Errorf("oblique among italic faces took the %v face", got.style)
 	}
 }
+
+// Beside an oblique-labelled face an italic face sits on the same slope scale
+// at the default angle, so it is the closer match for a plain oblique request.
+func TestObliqueRequestScaleWithObliqueFaceAround(t *testing.T) {
+	mk := func(st FontStyle, lo, hi float64) *FontFace {
+		return &FontFace{style: st, webFont: true, sMin: 100, sMax: 100, wMin: 400, wMax: 400, oMin: lo, oMax: hi}
+	}
+	normal, italic, wide := mk(FontStyleNormal, 0, 0), mk(FontStyleItalic, defaultOblique, defaultOblique), mk(FontStyleOblique, 20, 30)
+	if got := matchFaceAngle([]*FontFace{normal, italic, wide}, 400, FontStyleOblique, defaultOblique, 100, false); got != italic {
+		t.Errorf("oblique among normal, italic and a 20-30 degree face took the %v face", got.style)
+	}
+}

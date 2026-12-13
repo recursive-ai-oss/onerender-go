@@ -98,28 +98,14 @@ func syntheticPosition(f *FontFace, sub bool) (scale, shift float64) {
 	return
 }
 
-// positionCoversRun reports whether the font has a subscript or superscript
-// form for every character of text, white space aside.
-func (c *layoutCtx) positionCoversRun(chain *fontChain, text []byte, tag onefont.Tag, feats []onefont.Feature) bool {
-	for i := 0; i < len(text); {
-		r, n := utf8.DecodeRune(text[i:])
-		i += n
-		if r == ' ' || r == '\n' || r == '\t' {
-			continue
-		}
-		if !c.positionCovered(chain, r, tag, feats) {
-			return false
-		}
-	}
-	return true
-}
-
+// Fonts that list the feature at all are left to it: only a font with no subs
+// or sups feature gets synthesised glyphs, as browsers do.
+//
 // shapePositioned shapes text[x:y] of the paragraph with font-variant-position
 // on: characters the font has no subscript or superscript form for are set
 // smaller and shifted, and the others use the font's own glyphs. It reports
-// false when the span cannot be split this way (a mapped text). With whole set
-// every character is synthesised, as for a font with some variants missing.
-func (c *layoutCtx) shapePositioned(out []*piece, chain *fontChain, ps []byte, x, y int, size float64, feats []onefont.Feature, st *Style, lv onefont.BidiLevel, tag onefont.Tag, whole bool) []*piece {
+// false when the span cannot be split this way (a mapped text).
+func (c *layoutCtx) shapePositioned(out []*piece, chain *fontChain, ps []byte, x, y int, size float64, feats []onefont.Feature, st *Style, lv onefont.BidiLevel, tag onefont.Tag) []*piece {
 	var plain []onefont.Feature
 	for _, f := range feats {
 		if f.Tag != tagSubs && f.Tag != tagSups {
@@ -129,11 +115,11 @@ func (c *layoutCtx) shapePositioned(out []*piece, chain *fontChain, ps []byte, x
 	scale, shift := syntheticPosition(chain.primary, tag == tagSubs)
 	for a := x; a < y; {
 		r, n := utf8.DecodeRune(ps[a:y])
-		cov := !whole && (c.positionCovered(chain, r, tag, feats) || r == ' ' || r == '\n' || r == '\t')
+		cov := c.positionCovered(chain, r, tag, feats) || r == ' ' || r == '\n' || r == '\t'
 		b := a + n
 		for b < y {
 			r2, n2 := utf8.DecodeRune(ps[b:y])
-			if (!whole && (c.positionCovered(chain, r2, tag, feats) || r2 == ' ' || r2 == '\n' || r2 == '\t')) != cov {
+			if (c.positionCovered(chain, r2, tag, feats) || r2 == ' ' || r2 == '\n' || r2 == '\t') != cov {
 				break
 			}
 			b += n2

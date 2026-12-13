@@ -224,7 +224,15 @@ func matchFaceAngle(faces []*FontFace, weight float64, style FontStyle, angle, s
 	set := make([]*FontFace, len(faces))
 	copy(set, faces)
 	set = narrow(set, func(f *FontFace) [2]float64 { return stretchRank(f, stretch) })
-	set = narrow(set, func(f *FontFace) [2]float64 { return styleRank(f, style, angle, noObliqueForItalic) })
+	// An italic web face stands in for an oblique request only beside an
+	// oblique-labelled face, where both sit on one slope scale.
+	obliqueAround := false
+	for _, f := range set {
+		if f.webFont && f.style == FontStyleOblique {
+			obliqueAround = true
+		}
+	}
+	set = narrow(set, func(f *FontFace) [2]float64 { return styleRank(f, style, angle, noObliqueForItalic, obliqueAround) })
 	set = narrow(set, func(f *FontFace) [2]float64 { return weightRank(f, weight) })
 	return set[len(set)-1]
 }
@@ -267,7 +275,7 @@ func stretchRank(f *FontFace, s float64) [2]float64 {
 	}
 }
 
-func styleRank(f *FontFace, st FontStyle, angle float64, noObliqueForItalic bool) [2]float64 {
+func styleRank(f *FontFace, st FontStyle, angle float64, noObliqueForItalic, obliqueAround bool) [2]float64 {
 	switch st {
 	case FontStyleItalic:
 		switch f.style {
@@ -297,6 +305,9 @@ func styleRank(f *FontFace, st FontStyle, angle float64, noObliqueForItalic bool
 			case FontStyleOblique:
 				return obliqueRank(f.oMin, f.oMax, angle)
 			case FontStyleItalic:
+				if obliqueAround {
+					return obliqueRank(defaultOblique, defaultOblique, angle)
+				}
 				return [2]float64{3, 0}
 			}
 			return obliqueRank(0, 0, angle)

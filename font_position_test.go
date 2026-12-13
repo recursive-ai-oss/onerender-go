@@ -93,28 +93,3 @@ func TestHasIdeographs(t *testing.T) {
 		}
 	}
 }
-
-// A font that has subscript forms for some characters only gets the whole run
-// synthesised when one character lacks its form (CSS Fonts 4,
-// font-variant-position); a run it fully covers keeps the font's own glyphs.
-func TestPositionSynthesisForPartialFeature(t *testing.T) {
-	fonts := &Fonts{}
-	lato := readTestFont(t, "Lato-Medium.ttf")
-	if _, err := fonts.Add(lato); err != nil {
-		t.Fatal(err)
-	}
-	width := func(style, text string) float64 {
-		p := pageWith(t, fonts, nil, `<body style="margin:0;font:32px Lato"><span id=s style="`+style+`">`+text+`</span>`)
-		return rectOf(t, p, "s").W
-	}
-	for _, text := range []string{"subscript", "abc 3.14"} {
-		normal, sub := width("", text), width("font-variant-position:sub", text)
-		if sub > normal*0.8 {
-			t.Errorf("%q: subscript run is %v wide beside %v: not synthesised", text, sub, normal)
-		}
-	}
-	// Digits have their own subscript forms in the font: they are used as they are.
-	if own, sub := width("font-feature-settings:'subs'", "0123"), width("font-variant-position:sub", "0123"); own != sub {
-		t.Errorf("digits with font forms are %v wide, the font's own forms %v", sub, own)
-	}
-}

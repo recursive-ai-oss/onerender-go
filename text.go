@@ -902,20 +902,8 @@ func (c *layoutCtx) longRunCut(ps []byte, x, y int) int {
 
 func (c *layoutCtx) shapeSpanPiece(out []*piece, chain *fontChain, ps []byte, x, y int, text string, m []int32, size float64, feats []onefont.Feature, st *Style, lv onefont.BidiLevel) []*piece {
 	if m == nil && chain.primary != nil && chain.primary.Face != nil {
-		if tag := positionFeature(feats); tag != 0 && !st.FontNoSynthPosition && text == string(ps[x:y]) {
-			// A font that lists the feature keeps its own glyphs only when it has a
-			// variant for every character of the run; otherwise the whole run is
-			// synthesised (CSS Fonts 4, font-variant-position).
-			whole := false
-			if chain.primary.hasGSUBFeature(tag.String()) {
-				if c.positionCoversRun(chain, ps[x:y], tag, feats) {
-					tag = 0
-				}
-				whole = true
-			}
-			if tag != 0 {
-				return c.shapePositioned(out, chain, ps, x, y, size, feats, st, lv, tag, whole)
-			}
+		if tag := positionFeature(feats); tag != 0 && !st.FontNoSynthPosition && text == string(ps[x:y]) && !chain.primary.hasGSUBFeature(tag.String()) {
+			return c.shapePositioned(out, chain, ps, x, y, size, feats, st, lv, tag)
 		}
 	}
 	if m == nil && strings.Contains(text, "\u2044") && chain.primary != nil && chain.primary.hasGSUBFeature("frac") {
