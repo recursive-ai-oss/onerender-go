@@ -3547,7 +3547,6 @@ func distributesSpace(f *Fragment) bool {
 	return a.Kind == AlignSpaceBetween || a.Kind == AlignSpaceAround || a.Kind == AlignSpaceEvenly
 }
 
-
 // slicesAcross reports whether a monolithic box is cut by the edges of the
 // columns it crosses: one that is taller than a column, in a container whose
 // columns have a set height, shows one slice in each (CSS Fragmentation 3
