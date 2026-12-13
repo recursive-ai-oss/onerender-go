@@ -277,7 +277,10 @@ type Page struct {
 	lcEnv [3]float64
 	// contained counts the layouts a contained relayout answered.
 	contained int
-	lcOK      bool
+	// rowsCarried counts the layouts that carried the rows of a long block
+	// over from the last layout (see layout_rows.go).
+	rowsCarried int
+	lcOK        bool
 	// sawFloat is set when a layout since the last full one placed or replayed
 	// a float; while it is clear, no float shares a formatting context with
 	// the blocks of the page. outerLv is the scratch of an outer-size relayout.
@@ -568,7 +571,7 @@ func (p *Page) layoutPass(ctx context.Context) error {
 				c = &layoutCtx{}
 				p.lctx = c
 			}
-			*c = layoutCtx{p: p, fonts: p.fonts, vw: p.opts.Width - room.l - room.r, vh: p.opts.Height - room.bottom, vl: room.l, ts: p.ts, lim: p.limits, ctx: ctx, pend: c.pend[:0], pendFix: c.pendFix[:0], fq: c.fq[:0], fqAlt: c.fqAlt[:0]}
+			*c = layoutCtx{p: p, fonts: p.fonts, vw: p.opts.Width - room.l - room.r, vh: p.opts.Height - room.bottom, vl: room.l, ts: p.ts, lim: p.limits, ctx: ctx, rpFree: c.rpFree, pend: c.pend[:0], pendFix: c.pendFix[:0], fq: c.fq[:0], fqAlt: c.fqAlt[:0]}
 			p.lcEnv, p.lcOK = [3]float64{c.vw, c.vh, c.vl}, p.paged == nil
 			if p.paged != nil {
 				c.hintGen = p.paged.hintGen
