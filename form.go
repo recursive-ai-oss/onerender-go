@@ -268,6 +268,14 @@ func avgCharWidths(ff *FontFace, size float64) (avg, bbox float64) {
 	return
 }
 
+// zerosWidth is the width of n digit zeros set in the style's font, at the
+// instance of a variable font the style's size and settings choose, with the
+// style's letter spacing. It measures one zero and multiplies, so a huge n
+// costs nothing.
+func (p *Page) zerosWidth(st *Style, n int) float64 {
+	return float64(n) * p.measureString(st, "0")
+}
+
 // roundAvg keeps the average width unless its fraction is half or more, in
 // which case it rounds up (observed in browsers).
 func roundAvg(a float64) float64 {
