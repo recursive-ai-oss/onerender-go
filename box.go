@@ -970,7 +970,7 @@ func (p *Page) buildChildren(a *Box) {
 				b.cdw().repeats = true
 			}
 			p.boxOf[cid] = b
-		} else if b.Style == st && !b.dirty && !b.sub && len(open) == 0 && !p.runInSeen && !(st.isListItem() && (st.Direction == DirectionRTL || flexParent)) && st.Display != DisplayRubyText && b.Kind != BoxReplaced {
+		} else if b.Style == st && !b.dirty && !b.sub && len(open) == 0 && !p.runInSeen && st.Display != DisplayRubyText && b.Kind != BoxReplaced {
 			// A block the rebuild meets again with the style it had keeps what
 			// layout cached for it: only its place among its siblings moved.
 		} else {
