@@ -1590,6 +1590,9 @@ type boxCold struct {
 	// it pairs with a base of its own, not with the text before it.
 	rtImproper bool
 	tmemo      *cellMemo // the last layout of a table cell
+	// trows is what a layout of a long table keeps so that a later one can
+	// lay out only the rows that changed (see table_rows.go).
+	trows *tblKeep
 	// gridUsed holds the sizes of the tracks of a grid container from its
 	// last layout (columns, then rows), for the used value of
 	// grid-template-columns and -rows.

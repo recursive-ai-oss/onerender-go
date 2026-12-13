@@ -213,6 +213,14 @@ func (pl *fragPool) markBoxes(root *Box) {
 				pl.markFrag(m.rows[i].memo.f)
 			}
 		}
+		if k := b.cd().trows; k != nil {
+			for _, f := range k.gfrag {
+				pl.markFrag(f)
+			}
+			for i := range k.m.rows {
+				pl.markFrag(k.m.rows[i].memo.f)
+			}
+		}
 		st = append(st, b.Children...)
 		if b.cd().marker != nil {
 			st = append(st, b.cd().marker)

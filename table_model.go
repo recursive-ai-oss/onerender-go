@@ -65,6 +65,11 @@ type tblCell struct {
 	rawMn, rawMx float64
 	basis        float64
 	styleVer     uint64
+
+	// km and kx are the widths the table's column constraints counted for the
+	// cell (see table_rows.go); they stay as they were when the cell was last
+	// counted, whatever a later measure makes of mn and mx.
+	km, kx float64
 }
 
 type tblRow struct {
@@ -77,6 +82,8 @@ type tblRow struct {
 	zero      bool    // in a collapsed row group: no height, spacing stays
 	frag      *Fragment
 	memo      rowMemo // the row fragment of the last layout, kept while the model is
+	// ver and kver are the row box's versions when its cells were read.
+	ver, kver uint64
 }
 
 // rowMemo is the fragment made for a row and the numbers it was made from.
@@ -91,6 +98,7 @@ type tblGroup struct {
 	r0, r1    int // rows [r0, r1)
 	y, h      float64
 	collapsed bool
+	ver       uint64 // the group box's version when its rows were read
 }
 
 type tblCol struct {
@@ -125,6 +133,9 @@ type tblModel struct {
 	deps           []boxVer
 	collapsedTable bool
 	inUse          bool
+	// stale marks a model whose rows were changed in place by a layout of
+	// some rows alone: it no longer says what a build from the boxes would.
+	stale bool
 }
 
 // boxVer pins a box at the version the model read it.
@@ -173,6 +184,9 @@ func (m *tblModel) collectDeps() {
 
 // fresh reports whether no box the model was read from changed since.
 func (m *tblModel) fresh() bool {
+	if m.stale {
+		return false
+	}
 	for i := range m.deps {
 		d := &m.deps[i]
 		if d.b.ver != d.ver || !d.cell && d.b.kver != d.kver {

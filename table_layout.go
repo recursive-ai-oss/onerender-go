@@ -141,7 +141,10 @@ func (c *layoutCtx) tableIntrinsic(b *Box) (min, max float64) {
 		min = math.Max(min, cmn)
 	}
 	max = math.Max(max, min)
-	c.tableClearFlags(m)
+	if b.cd().trows == nil {
+		// A table laid out by its changed rows finds them by their marks.
+		c.tableClearFlags(m)
+	}
 	return
 }
 
@@ -283,13 +286,30 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 		c.atomCB = nil
 	}
 
-	m := c.tablePrepare(b)
+	// A long table whose columns keep their widths lays out only the rows that
+	// changed (see table_rows.go).
+	var al *tblAlone
+	if k := b.cd().trows; k != nil {
+		if al = c.tableAlonePlan(b, &in, k); al == nil {
+			b.cdw().trows = nil
+		}
+	}
+	var m *tblModel
+	if al != nil {
+		m = al.m
+		m.inUse = true
+		b.cdw().collapsedTable = false
+	} else {
+		m = c.tablePrepare(b)
+	}
 	defer func() { m.inUse = false }()
 	te := tableEdgesOf(e, m)
 	bpH, bpV := te.bpH(), te.bpV()
 	sH, sV := m.spacing()
 	// Percentage paddings of cells count as zero while columns are sized.
-	c.tableCellMeasure(m, 0)
+	if al == nil {
+		c.tableCellMeasure(m, 0)
+	}
 	live := m.liveCols()
 	spaceH := 0.0
 	if live > 0 {
@@ -306,7 +326,11 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 		_, fixedNeed = c.fixedLayoutColumns(m, 0)
 		amin, amax = fixedNeed, fixedNeed
 	} else {
-		cons = c.tableColumns(m, sH)
+		if al != nil {
+			cons = append([]colCons(nil), al.k.cons...)
+		} else {
+			cons = c.tableColumns(m, sH)
+		}
 		amin, amax = tableAutoBounds(cons)
 	}
 	tmin, tmax := amin+spaceH+bpH, amax+spaceH+bpH
@@ -478,7 +502,16 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 	rowH := zeroF(&ts.rowH, len(m.rows))
 	rowBase := zeroF(&ts.rowBase, len(m.rows))
 	hasBase := zeroB(&ts.hasBase, len(m.rows))
-	for i := range m.cells {
+	nCellLoop := len(m.cells)
+	if al != nil {
+		al.seed(rowH, rowBase, hasBase)
+		nCellLoop = len(al.cells)
+	}
+	for ii := 0; ii < nCellLoop; ii++ {
+		i := ii
+		if al != nil {
+			i = al.cells[ii]
+		}
 		cl := &m.cells[i]
 		w := cellW(cl)
 		cb := cl.box
@@ -583,7 +616,15 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 			}
 		}
 	}
-	for r := range m.rows {
+	nRowLoop := len(m.rows)
+	if al != nil {
+		nRowLoop = len(al.rows)
+	}
+	for rr := 0; rr < nRowLoop; rr++ {
+		r := rr
+		if al != nil {
+			r = al.rows[rr]
+		}
 		if m.rows[r].collapsed {
 			continue
 		}
@@ -610,7 +651,11 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 		rowH[r] = h
 	}
 	// Cells spanning rows grow the rows they cover when they need more.
-	for _, ri := range spanningRowCells(m) {
+	var spanning []int
+	if al == nil {
+		spanning = spanningRowCells(m)
+	}
+	for _, ri := range spanning {
 		cl := &m.cells[ri]
 		var rows []int
 		var sum float64
@@ -656,7 +701,10 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 		}
 	}
 	// Table height.
-	liveRows := m.liveRows()
+	liveRows := len(m.rows)
+	if al == nil {
+		liveRows = m.liveRows()
+	}
 	spaceV := 0.0
 	if liveRows > 0 {
 		spaceV = sV * float64(liveRows+1)
@@ -802,15 +850,22 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 	}
 	firstRowY, lastRowEnd := gridY+te.bt+te.pt, gridY+te.bt+te.pt
 	haveRow := false
-	for r := range m.rows {
-		if m.rows[r].collapsed {
-			continue
+	if al != nil {
+		// No row is collapsed in a table laid out by its changed rows.
+		if n := len(m.rows); n > 0 {
+			firstRowY, lastRowEnd = rowY[0], rowY[n-1]+rowH[n-1]
 		}
-		if !haveRow {
-			firstRowY = rowY[r]
-			haveRow = true
+	} else {
+		for r := range m.rows {
+			if m.rows[r].collapsed {
+				continue
+			}
+			if !haveRow {
+				firstRowY = rowY[r]
+				haveRow = true
+			}
+			lastRowEnd = rowY[r] + rowH[r]
 		}
-		lastRowEnd = rowY[r] + rowH[r]
 	}
 	colTop, colH := firstRowY, lastRowEnd-firstRowY
 	for _, g := range m.colGrps {
@@ -864,7 +919,11 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 		}
 	}
 	rowDirty := zeroB(&ts.rowDirty, len(m.rows)) // a cell of the row has another fragment than at the last layout
-	for i := range m.cells {
+	for ii := 0; ii < nCellLoop; ii++ {
+		i := ii
+		if al != nil {
+			i = al.cells[ii]
+		}
 		cl := &m.cells[i]
 		r := cl.row
 		if m.rows[r].collapsed {
@@ -880,7 +939,12 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 		for last > cl.row && m.rows[last].collapsed {
 			last--
 		}
-		H := rowY[last] + rowH[last] - rowY[cl.row]
+		// A cell of one row is as tall as the row, to the last bit whatever
+		// lies above it.
+		H := rowH[last]
+		if last != cl.row {
+			H = rowY[last] + rowH[last] - rowY[cl.row]
+		}
 		if cb := cl.box.cd().collB; cb != nil {
 			cb.gapBelow = 0
 			if m.collapse && cb.style[EdgeBottom] != BorderNone && cb.style[EdgeBottom] != BorderHidden {
@@ -1004,19 +1068,35 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 	for gi := range m.groups {
 		g := &m.groups[gi]
 		y0, y1 := math.Inf(1), math.Inf(-1)
-		for r := g.r0; r < g.r1; r++ {
-			if m.rows[r].collapsed {
-				continue
+		if al != nil {
+			if g.r1 > g.r0 {
+				y0, y1 = rowY[g.r0], rowY[g.r1-1]+rowH[g.r1-1]
 			}
-			y0 = math.Min(y0, rowY[r])
-			y1 = math.Max(y1, rowY[r]+rowH[r])
+		} else {
+			for r := g.r0; r < g.r1; r++ {
+				if m.rows[r].collapsed {
+					continue
+				}
+				y0 = math.Min(y0, rowY[r])
+				y1 = math.Max(y1, rowY[r]+rowH[r])
+			}
 		}
 		var f *Fragment
+		if al != nil {
+			// The fragment of the group stands, so the rows that stand keep
+			// their parent; what hangs on its list of children is made again.
+			f = al.k.gfrag[gi]
+			f.Children, f.kids, f.ovfOK = f.Children[:0], nil, false
+		}
 		if math.IsInf(y0, 1) {
-			f = c.p.fpool.newFrag()
+			if f == nil {
+				f = c.p.fpool.newFrag()
+			}
 			f.Kind, f.Node, f.Box, f.X, f.Y, f.W, f.H = FragBox, g.box.Node, g.box, rowsX0, firstRowY, rowsW, 0
 		} else {
-			f = c.p.fpool.newFrag()
+			if f == nil {
+				f = c.p.fpool.newFrag()
+			}
 			f.Kind, f.Node, f.Box, f.X, f.Y, f.W, f.H = FragBox, g.box.Node, g.box, rowsX0, y0, rowsW, y1-y0
 		}
 		c.p.fpool.reserveKids(f, g.r1-g.r0)
@@ -1042,6 +1122,21 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 			gx, gy = g.X, g.Y
 		}
 		mem := &row.memo
+		if al != nil && al.oldRow[r] >= 0 {
+			// A row that stands keeps its fragment and its cells, moved when
+			// the rows above it came out another height.
+			rf := mem.f
+			if mem.x != x || mem.w != w || mem.h != h {
+				rf.W, rf.H, rf.ovfOK = w, h, false
+			}
+			if mem.x != x || mem.y != y || mem.gx != gx || mem.gy != gy {
+				rf.X, rf.Y = x-gx, y-gy
+			}
+			*mem = rowMemo{f: rf, x: x, y: y, w: w, h: h, gx: gx, gy: gy}
+			rowFrags[r], row.frag = rf, rf
+			c.p.fpool.addKid(g, rf)
+			continue
+		}
 		var rf *Fragment
 		rowCB := m.cellCBBox(r) != nil
 		if g != nil && !row.collapsed && !rowCB && !rowDirty[r] && mem.f != nil && mem.x == x && mem.y == y && mem.w == w && mem.h == h && mem.gx == gx && mem.gy == gy && len(mem.f.Children) == len(row.cells) {
@@ -1085,7 +1180,7 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 	// Positioned boxes whose containing block is a row group.
 	for gi := range m.groups {
 		g := &m.groups[gi]
-		if !rowIsCB(g.box) || gf[gi].Box != g.box {
+		if al != nil || !rowIsCB(g.box) || gf[gi].Box != g.box {
 			continue
 		}
 		var cells []int
@@ -1100,6 +1195,9 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 	// 2.2 section 9.4.3 applies to table rows). Such a row is a containing
 	// block, so its fragment is new at every layout and is shifted once.
 	for r := range m.rows {
+		if al != nil {
+			break
+		}
 		if m.rows[r].group >= 0 && !m.rows[r].collapsed && rowIsCB(m.rows[r].box) {
 			c.applyRelative(rowFrags[r], rowsW)
 		}
@@ -1110,6 +1208,9 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 		kids = append(kids, gf[gi])
 	}
 	for r := range m.rows {
+		if al != nil {
+			break
+		}
 		if m.rows[r].group < 0 {
 			kids = append(kids, rowFrags[r])
 		}
@@ -1177,7 +1278,7 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 	// Absolutely positioned children of the table box take no part in the
 	// grid; their static position is the table's content origin (CSS 2.2
 	// section 10.6.4).
-	if len(c.pend) > 0 {
+	if len(c.pend) > 0 && al == nil {
 		add := func(ch *Box) {
 			if ch.OutOfFlow && ch.Style.Float == FloatNone {
 				fixed := ch.Style.Position == PositionFixed
@@ -1217,7 +1318,13 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 		c.resolveAbs(list, b, frag, cb)
 	}
 	frag.absX, frag.absY = bx, by
-	c.tableClearFlags(m)
+	if al != nil {
+		c.tableClearFlagsAlone(al)
+		c.tableKeepAfterAlone(b, al, ts, gf)
+	} else {
+		c.tableClearFlags(m)
+		c.tableKeepSave(b, m, &in, fixedLayout, cons, ts, gf)
+	}
 	b.dirty, b.sub = false, false
 	b.dropCaches()
 	return blockOut{frag: frag, x: bx, topY: by, botY: by + H, endStrut: marginStrut{}.add(e.mb), cleared: cleared}

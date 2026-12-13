@@ -273,6 +273,18 @@ func (p *Page) keyDefault(k KeyInput) {
 	p.keyScroll(k)
 }
 
+// pageStep is the distance a page key scrolls a scroller whose scrollport is
+// ch tall: the page fraction of it, cut down to whole device pixels so the
+// content stays on the pixel grid it was painted on (CSSOM View section 6.1
+// leaves the amount to the user agent; observed in browsers).
+func (p *Page) pageStep(frac, ch float64) float64 {
+	dpr := p.opts.DevicePixelRatio
+	if dpr <= 0 {
+		dpr = 1
+	}
+	return math.Floor(float64(frac*ch)*dpr) / dpr
+}
+
 // keyScroll scrolls with a key the focused element did not use: the arrows by
 // one line, PageUp, PageDown and Space by a page, Home and End to the ends.
 // The nearest scroll container of the focused element scrolls first and what
@@ -328,7 +340,7 @@ func (p *Page) keyScroll(k KeyInput) {
 				ny = sd.hiY
 			}
 		case dyPage != 0 && sd.userY:
-			ny = oy + dyPage*math.Round(opt.PageScrollFraction*sd.ch)
+			ny = oy + dyPage*p.pageStep(opt.PageScrollFraction, sd.ch)
 		case dyLine != 0 && sd.userY:
 			ny = oy + dyLine*opt.LineScrollPixels
 		case dxLine != 0 && sd.userX:
@@ -363,7 +375,7 @@ func (p *Page) keyScrollRoot(dxLine, dyLine, dyPage float64, toEnd int, opt Inpu
 			ny = sd.hiY
 		}
 	case dyPage != 0 && sd.userY:
-		ny = oy + dyPage*math.Round(opt.PageScrollFraction*sd.ch)
+		ny = oy + dyPage*p.pageStep(opt.PageScrollFraction, sd.ch)
 	case dyLine != 0 && sd.userY:
 		ny = oy + dyLine*opt.LineScrollPixels
 	case dxLine != 0 && sd.userX:
