@@ -633,6 +633,12 @@ func (p *Page) buildChildren(a *Box) {
 	var anonT *Box
 	var held []*Box
 
+	// anonR is the anonymous ruby box collecting ruby markup met outside a
+	// ruby container (CSS Ruby 1 section 2.2); anonRIdx is the stack depth of
+	// the frame it belongs to.
+	var anonR *Box
+	anonRIdx := -1
+
 	appendLeaf := func(b *Box) {
 		if len(open) > 0 {
 			o := open[len(open)-1]
@@ -702,11 +708,23 @@ func (p *Page) buildChildren(a *Box) {
 		// lvl is the annotation level of the ruby text container the frame
 		// stands for, 0 outside one.
 		lvl int
+		// anon marks the frame of a ruby container read inside an anonymous
+		// ruby box, and rbc that it stands for a base container.
+		anon, rbc bool
+		// The inline content being collected outside the anonymous ruby box
+		// while its container is read.
+		savedRun  []*Box
+		savedOpen []*Box
+		savedNode []NodeID
 	}
 	// rubyLvls counts the annotation levels met in a ruby container, and
 	// rubyDirect is the level of the run of annotations written straight in
 	// it (CSS Ruby 1 section 2.4: they make an anonymous text container).
 	var rubyLvls, rubyDirect int
+	// rubyAfterText is set once an annotation has been met: the next base
+	// starts a new segment, whose annotation levels count from the first
+	// again (CSS Ruby 1 section 2).
+	rubyAfterText := false
 	annot := 0 // 1 once known to have annotations, -1 once known to have none
 	annotated := func() bool {
 		if annot == 0 {
@@ -719,6 +737,58 @@ func (p *Page) buildChildren(a *Box) {
 	}
 	var stack []frame
 	stack = append(stack, frame{id: a.Node, cur: NoNode})
+	var rubyCols func(r *Box)
+	rubyCols = func(r *Box) {
+		r.Children = rubyColumns(r, r.Children, func(k *Box) bool {
+			if k.Node != NoNode {
+				// Nothing but out-of-flow boxes and blank text shows.
+				for c := t.nodes[k.Node].first; c != NoNode; c = t.nodes[c].next {
+					cn := &t.nodes[c]
+					if cn.kind == NodeText {
+						if !isBlankText(cn.text) {
+							return false
+						}
+					} else if cn.style == nil || !cn.style.IsOutOfFlow() {
+						return false
+					}
+				}
+				return true
+			}
+			return len(k.Children) == 0
+		}, func(k *Box) string { return p.boxText(k) }, func(k *Box) []*Box {
+			// A dropped annotation box still holds the boxes it generated out
+			// of flow; build them now and give up the box itself.
+			if k.Node == NoNode {
+				return appendOutOfFlow(nil, k.Children, 0)
+			}
+			p.buildChildren(k)
+			p.dropBoxes(k.Node)
+			return appendOutOfFlow(nil, k.Children, 0)
+		})
+	}
+	endAnonR := func() {
+		if anonR == nil {
+			return
+		}
+		r := anonR
+		anonR, anonRIdx = nil, -1
+		rubyCols(r)
+	}
+	// takeRun makes the inline content collected inside a container of the
+	// anonymous ruby box a base of its own, unless it is only white space.
+	takeRun := func() {
+		for _, r := range run {
+			if r.Kind != BoxText || !isBlankText(r.Text) {
+				tb := &Box{Kind: BoxBlock, Anonymous: true, Style: anonStyle(anonR.Style, DisplayBlock), Parent: anonR, Children: run, built: true}
+				for _, c := range run {
+					c.Parent = tb
+				}
+				anonR.Children = append(anonR.Children, tb)
+				break
+			}
+		}
+		run = nil
+	}
 	endAnon := func() {
 		if anonT == nil {
 			return
@@ -806,6 +876,13 @@ func (p *Page) buildChildren(a *Box) {
 			p.runInHostOf[cid] = a.Node
 		case f.cur == NoNode:
 			endAnon()
+			if f.anon && anonR != nil {
+				takeRun()
+				run, open, openNodes = f.savedRun, f.savedOpen, f.savedNode
+			}
+			if anonR != nil && len(stack)-1 == anonRIdx {
+				endAnonR()
+			}
 			if f.inline {
 				open = open[:len(open)-1]
 				openNodes = openNodes[:len(openNodes)-1]
@@ -844,6 +921,9 @@ func (p *Page) buildChildren(a *Box) {
 				continue
 			}
 			st := t.nodes[p.styleOwner(cid)].style
+			if anonR != nil && len(stack)-1 == anonRIdx {
+				endAnonR()
+			}
 			tb := &Box{Kind: BoxText, Node: cid, Style: st, Text: cn.text}
 			if anonT != nil {
 				held = append(held, tb)
@@ -856,7 +936,26 @@ func (p *Page) buildChildren(a *Box) {
 		if st == nil {
 			continue
 		}
-		if (st.Display == DisplayRubyBase || st.Display == DisplayRubyBaseContainer || st.Display == DisplayRubyTextContainer) && !annotated() {
+		orphan := false
+		if od, ok := p.orphanRuby(f.id, f.anon, cid, st, anonR != nil && len(stack)-1 == anonRIdx); ok {
+			orphan = true
+			c := *st
+			c.Display = od
+			c.rubyInternal = true
+			if od == DisplayRubyText && cn.tag == "rtc" {
+				c.rubySpan = true
+			}
+			st = &c
+			if anonR == nil && !f.anon {
+				anonR = &Box{Kind: BoxBlock, Atomic: true, Anonymous: true, Style: anonStyle(t.nodes[f.id].style, DisplayRuby), built: true}
+				anonRIdx = len(stack) - 1
+				rubyLvls, rubyDirect = 0, 0
+				appendLeaf(anonR)
+			}
+		} else if anonR != nil && len(stack)-1 == anonRIdx {
+			endAnonR()
+		}
+		if !orphan && (st.Display == DisplayRubyBase || st.Display == DisplayRubyBaseContainer || st.Display == DisplayRubyTextContainer) && !annotated() {
 			// Bases pair with annotations; with none in the container they are
 			// ordinary inline content of its one base (CSS Ruby 1 section 2.2).
 			c := *st
@@ -904,18 +1003,26 @@ func (p *Page) buildChildren(a *Box) {
 			}
 			continue
 		}
-		if (st.Display == DisplayRubyBaseContainer || st.Display == DisplayRubyTextContainer) && a.Style != nil && a.Style.Display == DisplayRuby && f.id == a.Node {
+		if (st.Display == DisplayRubyBaseContainer || st.Display == DisplayRubyTextContainer) && (orphan || a.Style != nil && a.Style.Display == DisplayRuby && f.id == a.Node) {
 			// The internal containers make no box of their own here: their
 			// bases and annotations pair up in the ruby container's columns
 			// (CSS Ruby 1 section 4).
 			p.dropBoxes(cid)
-			fr := frame{id: cid, cur: cn.first}
+			fr := frame{id: cid, cur: cn.first, anon: orphan, rbc: st.Display == DisplayRubyBaseContainer}
+			if orphan && st.Display == DisplayRubyBaseContainer && rubyAfterText {
+				rubyLvls, rubyDirect, rubyAfterText = 0, 0, false
+			}
 			if st.Display == DisplayRubyTextContainer && len(stack) < depthLimit {
+				rubyAfterText = true
 				rubyLvls++
 				rubyDirect = 0
 				fr.lvl = rubyLvls
 			}
 			if len(stack) < depthLimit {
+				if orphan {
+					fr.savedRun, fr.savedOpen, fr.savedNode = run, open, openNodes
+					run, open, openNodes = nil, nil, nil
+				}
 				stack = append(stack, fr)
 			}
 			continue
@@ -990,7 +1097,11 @@ func (p *Page) buildChildren(a *Box) {
 			b.markDirty()
 		}
 		b.fieldset = cn.tag == "fieldset"
+		if orphan && st.Display == DisplayRubyBase && rubyAfterText && !f.anon {
+			rubyLvls, rubyDirect, rubyAfterText = 0, 0, false
+		}
 		if st.Display == DisplayRubyText {
+			rubyAfterText = true
 			switch {
 			case st.rubySpan:
 				rubyLvls++
@@ -998,7 +1109,7 @@ func (p *Page) buildChildren(a *Box) {
 				b.cdw().rtLevel = rubyLvls
 			case f.lvl > 0:
 				b.cdw().rtLevel = f.lvl
-			case f.id != a.Node && t.nodes[f.id].style != nil && t.nodes[f.id].style.Display == DisplayRubyBaseContainer:
+			case f.rbc || f.id != a.Node && t.nodes[f.id].style != nil && t.nodes[f.id].style.Display == DisplayRubyBaseContainer:
 				b.cdw().rtLevel, b.cdw().rtImproper = 1, true
 			default:
 				if rubyDirect == 0 {
@@ -1028,6 +1139,19 @@ func (p *Page) buildChildren(a *Box) {
 			!atomic && !oof && b.Kind == BoxReplaced && st.IsBlockLevel() || flexParent
 		if b.cold != nil {
 			b.cold.around = nil
+		}
+		if orphan {
+			// Bases and annotations outside a ruby container gather in an
+			// anonymous ruby box.
+			if f.anon {
+				takeRun()
+			}
+			b.Parent = anonR
+			anonR.Children = append(anonR.Children, b)
+			if !b.built {
+				p.queueRebuildIfNeeded(b)
+			}
+			continue
 		}
 		if blockLevel && len(open) > 0 && !flexParent && isTableInternal(tableDisplay(b)) {
 			// A table part directly inside an inline box does not split it:
@@ -1084,6 +1208,7 @@ func (p *Page) buildChildren(a *Box) {
 		}
 	}
 	endAnon()
+	endAnonR()
 	// Whatever inline boxes remain open simply end here.
 	tableParent := tableParentKind(a.Style.Display) != DisplayBlock
 	if win != nil {
@@ -1114,32 +1239,7 @@ func (p *Page) buildChildren(a *Box) {
 		a.Children = out
 	}
 	if a.Style != nil && a.Style.Display == DisplayRuby {
-		a.Children = rubyColumns(a, a.Children, func(k *Box) bool {
-			if k.Node != NoNode {
-				// Nothing but out-of-flow boxes and blank text shows.
-				for c := t.nodes[k.Node].first; c != NoNode; c = t.nodes[c].next {
-					cn := &t.nodes[c]
-					if cn.kind == NodeText {
-						if !isBlankText(cn.text) {
-							return false
-						}
-					} else if cn.style == nil || !cn.style.IsOutOfFlow() {
-						return false
-					}
-				}
-				return true
-			}
-			return len(k.Children) == 0
-		}, func(k *Box) string { return p.boxText(k) }, func(k *Box) []*Box {
-			// A dropped annotation box still holds the boxes it generated out
-			// of flow; build them now and give up the box itself.
-			if k.Node == NoNode {
-				return appendOutOfFlow(nil, k.Children, 0)
-			}
-			p.buildChildren(k)
-			p.dropBoxes(k.Node)
-			return appendOutOfFlow(nil, k.Children, 0)
-		})
+		rubyCols(a)
 	}
 	if needsTableFix(a, a.Children) {
 		a.Children = p.fixTableChildren(a, a.Children)

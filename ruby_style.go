@@ -195,3 +195,109 @@ func generatedAnnotationDefaults(ps *Style, cs *onehtml.ComputedStyle, parent *S
 		ps.LineHeightNormal, ps.LineHeightNumber, ps.LineHeight = true, 0, 0
 	}
 }
+
+// orphanRuby decides whether a ruby element sits outside a ruby container
+// and so belongs to an anonymous ruby box (CSS Ruby 1 section 2.2), and
+// gives the display it takes there. parent is the element whose children are
+// being read, inAnon that it is itself a container of such a box, and open
+// that the box is already collecting. A run of such elements with no
+// annotation in it stays ordinary inline content.
+func (p *Page) orphanRuby(parent NodeID, inAnon bool, id NodeID, st *Style, open bool) (Display, bool) {
+	t := p.tree
+	tag := t.nodes[id].tag
+	var d Display
+	switch tag {
+	case "rb":
+		d = DisplayRubyBase
+	case "rbc":
+		d = DisplayRubyBaseContainer
+	case "rtc":
+		d = DisplayRubyTextContainer
+		if !p.hasChildTag(id, "rt") {
+			d = DisplayRubyText
+		}
+	case "rt":
+		d = DisplayRubyText
+	default:
+		return 0, false
+	}
+	if st.Display != DisplayInline && !(tag == "rt" && st.Display == DisplayRubyText) {
+		return 0, false
+	}
+	if !inAnon {
+		if ps := t.nodes[parent].style; ps == nil || ps.rubyInternal && ps.Display != DisplayInline {
+			return 0, false
+		}
+		if !open && !p.orphanRunAnnotated(id) {
+			return 0, false
+		}
+	}
+	return d, true
+}
+
+// hasChildTag reports whether an element has a child element named tag.
+func (p *Page) hasChildTag(id NodeID, tag string) bool {
+	t := p.tree
+	for c := t.nodes[id].first; c != NoNode; c = t.nodes[c].next {
+		if t.nodes[c].kind == NodeElement && t.nodes[c].tag == tag {
+			return true
+		}
+	}
+	return false
+}
+
+// orphanRunAnnotated reports whether the run of ruby elements that starts at
+// id, with only white space between them, holds an annotation.
+func (p *Page) orphanRunAnnotated(id NodeID) bool {
+	t := p.tree
+	for n := id; n != NoNode; n = t.nodes[n].next {
+		c := &t.nodes[n]
+		if c.kind == NodeText {
+			if !isBlankText(c.text) {
+				return false
+			}
+			continue
+		}
+		switch c.tag {
+		case "rt", "rtc":
+			return true
+		case "rbc":
+			if p.hasChildTag(n, "rt") {
+				return true
+			}
+		case "rb":
+		default:
+			return false
+		}
+	}
+	return false
+}
+
+// inOrphanRubyRun reports whether an annotation outside a ruby container
+// belongs to a run of ruby markup that an anonymous ruby box wraps: it sits in
+// an orphan base or annotation container, or beside another element of ruby
+// markup. A lone annotation stays ordinary inline text.
+func inOrphanRubyRun(n onehtml.Node, ps *Style) bool {
+	if ps == nil {
+		return false
+	}
+	rubyEl := func(m onehtml.Node) bool {
+		switch m.Name() {
+		case "rb", "rbc", "rtc", "rt":
+			return true
+		}
+		return false
+	}
+	if par := n.Parent(); par.Kind() == onehtml.ElementNode && ps.Display == DisplayInline && ps.rubyInternal {
+		if nm := par.Name(); nm == "rbc" || nm == "rtc" {
+			return true
+		}
+	}
+	if m := n.PrevElementSibling(); m.Kind() == onehtml.ElementNode && rubyEl(m) {
+		return true
+	}
+	if m := n.NextElementSibling(); m.Kind() == onehtml.ElementNode && rubyEl(m) {
+		return true
+	}
+	return false
+}
