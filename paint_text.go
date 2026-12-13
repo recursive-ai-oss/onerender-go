@@ -248,10 +248,7 @@ func (q *painter) paintTextLine(op *paintOp) {
 			l.DrawGlyphRun(q.uid(node, part, seq*8+ri+shadow*2048), GlyphRunSpec{
 				Face: drawFace, Size: r.Face.drawSize(r.Size), Origin: [2]float64{pen, drawBase + dy}, Color: col,
 				Glyphs: r.Glyphs, X: xs, Y: ys, Clusters: cl, Text: runText, RTL: r.RTL, Blur: blur, Shadow: shadow > 0, SynthBold: sb, SynthSlant: ss,
-				// The font's rounded ascent and descent are not the ink: accents and
-				// descenders reach past them, and a group sized from its items
-				// (blending, opacity, filters) would cut those rows off.
-				Bounds: Rect{pen, base + dy - met.ascent - runInkReach(r.Size), bw, met.ascent + met.descent + 2*runInkReach(r.Size)},
+				Bounds: Rect{pen, base + dy - met.ascent, bw, met.ascent + met.descent},
 			})
 			if squeezed {
 				_ = l.PopTransform()
@@ -1317,7 +1314,3 @@ func fragmentHasUpright(f *Fragment) bool {
 	}
 	return false
 }
-
-// runInkReach is how far the ink of a glyph run may reach beyond the font's
-// ascent and descent on each side: an eighth of the size, at least a pixel.
-func runInkReach(size float64) float64 { return math.Max(1, size/8) }
