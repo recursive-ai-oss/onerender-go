@@ -12,7 +12,14 @@ import (
 func outerPage(tb testing.TB, shape int, rows int) (*Page, NodeID, NodeID) {
 	tb.Helper()
 	var sb strings.Builder
-	sb.WriteString(`<!doctype html><body style="margin:0">`)
+	// Shapes from 4 on are those below in quirks mode (no doctype), where
+	// html and body fill the viewport.
+	if shape >= 4 {
+		shape -= 4
+	} else {
+		sb.WriteString(`<!doctype html>`)
+	}
+	sb.WriteString(`<body style="margin:0">`)
 	row := func(i int) {
 		fmt.Fprintf(&sb, "<p>row %d with some words to wrap around</p>", i)
 	}
@@ -41,87 +48,91 @@ func outerPage(tb testing.TB, shape int, rows int) (*Page, NodeID, NodeID) {
 // hit results, and is not laid out with the whole page.
 func TestOuterSizeRelayoutEqualsFresh(t *testing.T) {
 	texts := []string{"text", "a much longer text that wraps over several lines inside the box of the page and so on and on", "x", "line\nbreak", "", "z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z z"}
-	for shape := 0; shape < 4; shape++ {
-		for seed := int64(1); seed <= 3; seed++ {
-			rnd := rand.New(rand.NewSource(seed))
-			p, txt, w := outerPage(t, shape, 40)
-			type edit struct {
-				text  bool
-				value string
-				width float64
-			}
-			var edits []edit
-			used := 0
-			for step := 0; step < 14; step++ {
-				var e edit
-				if rnd.Intn(3) == 0 {
-					e = edit{width: float64(40 + rnd.Intn(400))}
-				} else {
-					e = edit{text: true, value: texts[rnd.Intn(len(texts))]}
+	for shape := 0; shape < 8; shape++ {
+		for _, rows := range []int{40, 2} {
+			for seed := int64(1); seed <= 3; seed++ {
+				rnd := rand.New(rand.NewSource(seed))
+				p, txt, w := outerPage(t, shape, rows)
+				type edit struct {
+					text  bool
+					value string
+					width float64
 				}
-				edits = append(edits, e)
-				apply := func(p *Page, txt, w NodeID) {
-					tr := p.Tree()
-					if e.text {
-						target := txt
-						if tr.Kind(txt) == NodeElement && tr.FirstChild(txt) != NoNode {
-							target = tr.FirstChild(txt)
-						}
-						if tr.Kind(target) == NodeText {
-							tr.SetText(target, e.value)
-						} else {
-							tr.AppendChild(target, tr.NewText(e.value))
-						}
-						return
-					}
-					st := *tr.Style(w)
-					st.Width = PxLength(e.width)
-					tr.SetStyle(w, &st)
-				}
-				if shape == 2 && e.text {
-					// the host's text node comes and goes
-					tr := p.Tree()
-					if c := tr.FirstChild(txt); c != NoNode {
-						tr.SetText(c, e.value)
+				var edits []edit
+				used := 0
+				for step := 0; step < 14; step++ {
+					var e edit
+					if rnd.Intn(3) == 0 {
+						e = edit{width: float64(40 + rnd.Intn(400))}
 					} else {
-						tr.AppendChild(txt, tr.NewText(e.value))
+						e = edit{text: true, value: texts[rnd.Intn(len(texts))]}
 					}
-				} else {
-					apply(p, txt, w)
-				}
-				p.Layout()
-				used += p.contained
-				p.contained = 0
-				fresh, ft, fw := outerPage(t, shape, 40)
-				for _, pe := range edits {
-					e := pe
-					tr := fresh.Tree()
-					if e.text {
-						if shape == 2 {
-							if c := tr.FirstChild(ft); c != NoNode {
-								tr.SetText(c, e.value)
+					edits = append(edits, e)
+					apply := func(p *Page, txt, w NodeID) {
+						tr := p.Tree()
+						if e.text {
+							target := txt
+							if tr.Kind(txt) == NodeElement && tr.FirstChild(txt) != NoNode {
+								target = tr.FirstChild(txt)
+							}
+							if tr.Kind(target) == NodeText {
+								tr.SetText(target, e.value)
 							} else {
-								tr.AppendChild(ft, tr.NewText(e.value))
+								tr.AppendChild(target, tr.NewText(e.value))
+							}
+							return
+						}
+						st := *tr.Style(w)
+						st.Width = PxLength(e.width)
+						tr.SetStyle(w, &st)
+					}
+					if shape%4 == 2 && e.text {
+						// the host's text node comes and goes
+						tr := p.Tree()
+						if c := tr.FirstChild(txt); c != NoNode {
+							tr.SetText(c, e.value)
+						} else {
+							tr.AppendChild(txt, tr.NewText(e.value))
+						}
+					} else {
+						apply(p, txt, w)
+					}
+					p.Layout()
+					used += p.contained
+					p.contained = 0
+					fresh, ft, fw := outerPage(t, shape, rows)
+					for _, pe := range edits {
+						e := pe
+						tr := fresh.Tree()
+						if e.text {
+							if shape%4 == 2 {
+								if c := tr.FirstChild(ft); c != NoNode {
+									tr.SetText(c, e.value)
+								} else {
+									tr.AppendChild(ft, tr.NewText(e.value))
+								}
+							} else {
+								tr.SetText(tr.FirstChild(ft), e.value)
 							}
 						} else {
-							tr.SetText(tr.FirstChild(ft), e.value)
+							st := *tr.Style(fw)
+							st.Width = PxLength(e.width)
+							tr.SetStyle(fw, &st)
 						}
-					} else {
-						st := *tr.Style(fw)
-						st.Width = PxLength(e.width)
-						tr.SetStyle(fw, &st)
+					}
+					fresh.Layout()
+					if a, b := dumpGeometry(p), dumpGeometry(fresh); a != b {
+						t.Fatalf("shape %d seed %d step %d: incremental layout differs from a fresh one\n%s", shape, seed, step, firstDiff(a, b))
+					}
+					if a, b := hitSignature(p, 600, 400), hitSignature(fresh, 600, 400); a != b {
+						t.Fatalf("shape %d seed %d step %d: hit results differ\n%s", shape, seed, step, firstDiff(a, b))
 					}
 				}
-				fresh.Layout()
-				if a, b := dumpGeometry(p), dumpGeometry(fresh); a != b {
-					t.Fatalf("shape %d seed %d step %d: incremental layout differs from a fresh one\n%s", shape, seed, step, firstDiff(a, b))
+				// A page of a few rows is shorter than the viewport, where a
+				// quirks-mode body stands at its fill and some edits lay out whole.
+				if used == 0 && rows >= 40 {
+					t.Errorf("shape %d seed %d: no edit was laid out as a block alone", shape, seed)
 				}
-				if a, b := hitSignature(p, 600, 400), hitSignature(fresh, 600, 400); a != b {
-					t.Fatalf("shape %d seed %d step %d: hit results differ\n%s", shape, seed, step, firstDiff(a, b))
-				}
-			}
-			if used == 0 {
-				t.Errorf("shape %d seed %d: no edit was laid out as a block alone", shape, seed)
 			}
 		}
 	}
