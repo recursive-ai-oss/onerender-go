@@ -157,7 +157,12 @@ func fillFontUnits(c *unitCtx, fonts *fontSet, st *Style, root bool) {
 // pxify rewrites every dimension whose unit depends on the font or the
 // viewport (and the absolute units) to px, and a bare 0 to 0px when zero is
 // true. Text it does not understand passes through.
-func pxify(s string, c unitCtx, zero bool) string {
+func pxify(s string, c unitCtx, zero bool) string { return pxifyPrec(s, c, zero, -1) }
+
+// pxifyPrec is pxify with the significant digits of the converted numbers:
+// layout reads them whole (-1, the shortest text that gives the same number),
+// so a length like 4ch is exactly twice 2ch; text shown to authors keeps six.
+func pxifyPrec(s string, c unitCtx, zero bool, prec int) string {
 	var b strings.Builder
 	for i := 0; i < len(s); {
 		ch := s[i]
@@ -193,7 +198,7 @@ func pxify(s string, c unitCtx, zero bool) string {
 			continue
 		}
 		if sc, ok := c.scale(unit); ok {
-			b.WriteString(strconv.FormatFloat(float64(v*sc), 'g', 6, 64))
+			b.WriteString(strconv.FormatFloat(float64(v*sc), 'g', prec, 64))
 			b.WriteString("px")
 		} else {
 			b.WriteString(s[i:k])

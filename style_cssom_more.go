@@ -277,5 +277,5 @@ func trackText(t string, c unitCtx) string {
 	if t == "0" {
 		return "0px"
 	}
-	return pxify(t, c, true)
+	return pxifyPrec(t, c, true, 6)
 }

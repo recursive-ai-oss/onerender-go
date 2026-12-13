@@ -590,6 +590,10 @@ type Style struct {
 	// rubyInternal marks the elements of ruby markup: their children are
 	// inline-level.
 	rubyInternal bool
+	// rubyOrphan marks an annotation outside a ruby container that an
+	// anonymous ruby box wraps; like the markup around it, its block-level
+	// children are inline-level.
+	rubyOrphan bool
 	// TextSpacingTrim is text-spacing-trim (inherited).
 	TextSpacingTrim TextSpacingTrim
 	// HangingPunctuation is hanging-punctuation (inherited).

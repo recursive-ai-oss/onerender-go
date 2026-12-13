@@ -130,10 +130,22 @@ func TestJustifyBaselineAlignsOrthogonalItemsByTheirCentralBaseline(t *testing.T
 
 func TestJustifyBaselineAlignsLeftwardBlocksFromTheRight(t *testing.T) {
 	// The first baseline of a box whose blocks stack leftward is measured from
-	// its right side, and the group lies against the right of the column.
+	// its right side, where the ascent lies, and the group lies against the
+	// right of the column.
 	p := gridPage(t, `<div style="display:grid;width:100px;grid-auto-rows:50px;justify-items:baseline;justify-content:start;font:10px/1 Ahem">`+
 		`<div id=a style="writing-mode:vertical-rl;grid-row:1">XX XXXX XX</div>`+
 		`<div id=b style="writing-mode:vertical-rl;grid-row:2;font-size:20px">X</div></div>`, 800)
 	wantRect(t, p, "a", 0, 0, 30, 50)
-	wantRect(t, p, "b", 15, 50, 20, 50)
+	wantRect(t, p, "b", 18, 50, 20, 50)
+}
+
+// An item of the other writing mode whose own align-content is a baseline
+// keeps the width of its area while its content lines up with the other
+// items of the column, and the column grows to hold the farthest baseline.
+func TestContentBaselineAlignsOrthogonalItemsAlongTheColumn(t *testing.T) {
+	p := gridPage(t, `<div style="display:grid;width:100px;grid-auto-rows:50px;justify-content:start;font:10px/1 Ahem">`+
+		`<div id=a style="writing-mode:vertical-rl;align-content:baseline;grid-row:1">XX XXXX XX</div>`+
+		`<div id=b style="writing-mode:vertical-rl;align-content:baseline;grid-row:2;font-size:20px">X</div></div>`, 800)
+	wantRect(t, p, "a", 0, 0, 38, 50)
+	wantRect(t, p, "b", 0, 50, 38, 50)
 }

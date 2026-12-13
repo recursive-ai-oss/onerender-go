@@ -149,3 +149,38 @@ func TestRubyImproperAnnotationDoesNotGrowLine(t *testing.T) {
 		t.Errorf("a proper annotation: height %v with, %v without; want it to grow the line", a, b)
 	}
 }
+
+// Bases and annotations written outside a ruby container are wrapped in an
+// anonymous ruby box, so they lay out as the same markup inside a ruby
+// element does (CSS Ruby 1 section 2.2).
+func TestRubyMarkupOutsideRubyIsWrapped(t *testing.T) {
+	const parts = `<rbc><rb id=b1>aa</rb><rb id=b2>b</rb></rbc><rtc><rt id=t1>x</rt><rt id=t2>yyyyyy</rt></rtc>`
+	const rbc = `<style>rbc{display:ruby-base-container}</style>`
+	in := newTestPage(t, rubyTestCSS+rbc+`<div><ruby>`+parts+`</ruby></div>`, 600, 200)
+	out := newTestPage(t, rubyTestCSS+rbc+`<div>`+parts+`</div>`, 600, 200)
+	for _, id := range []string{"b1", "b2", "t1", "t2"} {
+		a, b := rectOf(t, in, id), rectOf(t, out, id)
+		if a != b {
+			t.Errorf("%s: %v outside a ruby element, %v inside one", id, b, a)
+		}
+	}
+}
+
+// White space between the bases and annotations of such a run, and at the
+// edges of their containers, shows nothing.
+func TestRubyMarkupOutsideRubyKeepsLeadingSpaceOut(t *testing.T) {
+	p := newTestPage(t, rubyTestCSS+`<style>rbc{display:ruby-base-container}</style><div>abcd<rbc> <span id=s>BASE</span></rbc><rt>TEXT</rt></div>`, 600, 200)
+	q := newTestPage(t, rubyTestCSS+`<div>abcd<ruby><rbc><rb> <span id=s>BASE</span></rb></rbc><rtc><rt>TEXT</rt></rtc></ruby></div>`, 600, 200)
+	if a, b := rectOf(t, p, "s"), rectOf(t, q, "s"); a.X != b.X {
+		t.Errorf("base at x=%v, want %v", a.X, b.X)
+	}
+}
+
+// A block inside an annotation that an anonymous ruby box wraps is
+// inline-level, like the markup around it (CSS Ruby 1 section 2.2).
+func TestBlockInOrphanAnnotationIsInline(t *testing.T) {
+	p := newTestPage(t, rubyTestCSS+`<div><rb>a</rb><rt id=t>x<div id=d style="width:10px;height:5px">y</div>z</rt></div>`, 600, 200)
+	if rt, d := rectOf(t, p, "t"), rectOf(t, p, "d"); d.X <= rt.X {
+		t.Errorf("block at x=%v in an annotation at x=%v, want it after the text before it", d.X, rt.X)
+	}
+}

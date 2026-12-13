@@ -461,7 +461,7 @@ func imageText(it string, c unitCtx) string {
 				if t == "0" {
 					toks[ti] = "0px"
 				} else if ti != ci && len(t) > 0 && (t[0] >= '0' && t[0] <= '9' || t[0] == '.' || t[0] == '-') && !strings.HasSuffix(t, "%") {
-					if px := pxify(t, c, true); px != t && !strings.HasSuffix(t, "deg") {
+					if px := pxifyPrec(t, c, true, 6); px != t && !strings.HasSuffix(t, "deg") {
 						toks[ti] = px
 					}
 				}

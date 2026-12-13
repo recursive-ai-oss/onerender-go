@@ -352,9 +352,14 @@ func (p *Page) styleFrom(n onehtml.Node, cs *onehtml.ComputedStyle, parent NodeI
 	applyOutlineAccent(st, cs, n, p.styles)
 	fixRubyDisplay(st, ps, n, p.styles)
 	if st.Display == DisplayRubyText && (ps == nil || ps.Display != DisplayRuby && ps.Display != DisplayRubyTextContainer && ps.Display != DisplayRubyBaseContainer) {
-		// An annotation outside a ruby container, in an rtc for one, is
-		// ordinary inline text (observed in browsers).
-		st.Display = DisplayInline
+		// An annotation outside a ruby container is ordinary inline text
+		// (observed in browsers) unless it belongs to a run of ruby markup,
+		// which an anonymous ruby box wraps.
+		if inOrphanRubyRun(n, ps) {
+			st.rubyOrphan = true
+		} else {
+			st.Display = DisplayInline
+		}
 	}
 	if st.Display == DisplayRubyText && ps != nil {
 		// A ruby annotation is set at half the size of its base and centred

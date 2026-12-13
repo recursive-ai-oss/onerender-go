@@ -331,9 +331,11 @@ type layoutCtx struct {
 	basisBox      *Box
 	basisH        float64
 	hasIslandRoom bool
-	fonts         *fontSet
-	vw, vh        float64
-	depth         int
+	// islandAlpha makes islandMeasure report the alphabetic baseline.
+	islandAlpha bool
+	fonts       *fontSet
+	vw, vh      float64
+	depth       int
 	// beside counts the boxes whose width is being retried beside floats, so
 	// nested retries stay bounded.
 	beside int

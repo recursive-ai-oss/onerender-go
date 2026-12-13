@@ -462,6 +462,21 @@ func (g *gridRun) layoutItem(it *gItem, aw, ah float64, ahDef, final bool) block
 		st = &cp
 		defer func() { it.box.Style, it.st = orig, ost }()
 	}
+	if it.ccpad != 0 {
+		// Content aligned by a baseline along the column axis gets the shim
+		// as padding on the physical side its blocks start at.
+		cp := *it.box.Style
+		e0 := g.edgesFor(it, aw)
+		if it.ccdir == 2 {
+			cp.Padding[EdgeRight] = PxLength(e0.pr + it.ccpad)
+		} else {
+			cp.Padding[EdgeLeft] = PxLength(e0.pl + it.ccpad)
+		}
+		orig, ost := it.box.Style, it.st
+		it.box.Style, it.st = &cp, &cp
+		st = &cp
+		defer func() { it.box.Style, it.st = orig, ost }()
+	}
 	e := g.edgesFor(it, aw)
 	if d := g.subData(it); d != nil {
 		if g.c.sub == nil {
@@ -877,6 +892,12 @@ func (g *gridRun) applyShims() {
 		// A shim a subgrid already gave the item moves its baseline.
 		sh := it.shim
 		if it.oppFirst {
+			if f.cd().hasIslBase {
+				// The first baseline of a box whose blocks stack against the
+				// grid's lies from the side its blocks start at, which is the
+				// grid's block end.
+				return 0, e.mb + f.cd().islBase + sh
+			}
 			return 0, e.mb + f.baseline + sh
 		}
 		if lastB {

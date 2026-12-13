@@ -245,9 +245,8 @@ func (c *layoutCtx) mapFragments(src *Fragment, a, b WritingMode) *Fragment {
 	root := copyFrag(src)
 	root.W, root.H = frameSwap(a, b, src.W, src.H)
 	mapContent(root, src, a, b)
-	if a.Vertical() != b.Vertical() {
-		root.cdw().islBase, root.cdw().hasIslBase = islandFirstBaseline(src, a)
-	}
+	root.cdw().islBase, root.cdw().hasIslBase = islandFirstBaseline(src, a)
+	root.cdw().islAlpha = islandAlphabeticBaseline(src)
 	stack := []pair{{src, root}}
 	for len(stack) > 0 {
 		pr := stack[len(stack)-1]
@@ -315,6 +314,30 @@ func islandFirstBaseline(src *Fragment, q WritingMode) (float64, bool) {
 		}
 	}
 	return 0, true
+}
+
+// islandAlphabeticBaseline is the distance from the side a box's blocks start
+// at to the alphabetic baseline of its first line, whatever the text
+// orientation: what align-content: baseline lines boxes up by.
+func islandAlphabeticBaseline(src *Fragment) float64 {
+	type ent struct {
+		f *Fragment
+		y float64
+	}
+	stack := []ent{{src, 0}}
+	for n := 0; len(stack) > 0 && n < 512; n++ {
+		e := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if e.f.Kind == FragLine {
+			return e.y + e.f.baseline
+		}
+		for i := len(e.f.Children) - 1; i >= 0; i-- {
+			if k := e.f.Children[i]; k != nil {
+				stack = append(stack, ent{k, e.y + k.Y})
+			}
+		}
+	}
+	return 0
 }
 
 // frameSwap returns the size of a box of logical size w by h in frame a, in
@@ -709,6 +732,9 @@ func (c *layoutCtx) islandMeasure(b *Box) (w, base float64, hasBase bool) {
 	f := c.islandLayout(b, in)
 	c.p.fpool.putBFC(in.bfc)
 	e := edgeSetNoPercent(b.Style)
+	if c.islandAlpha {
+		return math.Max(0, f.W-e.bpH()), f.cd().islAlpha, f.cd().hasIslBase
+	}
 	return math.Max(0, f.W-e.bpH()), f.cd().islBase, f.cd().hasIslBase
 }
 

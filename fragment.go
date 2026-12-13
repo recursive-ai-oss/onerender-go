@@ -420,6 +420,9 @@ type fragCold struct {
 	// the box aligns by.
 	islBase    float64
 	hasIslBase bool
+	// islAlpha is the same distance to the alphabetic baseline of the first
+	// line, which a baseline-aligned content box lines up by.
+	islAlpha float64
 	// inlBase is the baseline an inline-level grid lanes container sits on
 	// when hasInl is set.
 	inlBase float64

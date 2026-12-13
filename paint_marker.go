@@ -227,6 +227,11 @@ func firstLineBaseline(item, skip *Fragment) (float64, bool) {
 			continue
 		}
 		if c.Kind == FragLine {
+			// A line with no height is what an empty inline box leaves; the
+			// marker then sits as it does in an item with no line at all.
+			if c.H <= 0 {
+				continue
+			}
 			return fr.off + c.baseline, true
 		}
 		// The columns of a multi-column item hold its lines.
