@@ -672,6 +672,12 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 			}
 			return h
 		}
+		if definite && final && !spanAfter && c.inCols == 0 && !st.WritingMode.Vertical() && !math.IsInf(h, 1) && fr.unbreakable > h+fragEps && len(fr.monos) > 0 && firstH == 0 && !st.ColumnHeightSet {
+			// A monolithic box taller than the columns of a container with a set
+			// height is cut by the column edges, one slice in each column it
+			// reaches (CSS Fragmentation 3 section 4.1; observed in browsers).
+			fr.contentEnd, fr.sliceOverflow = fr.length, true
+		}
 		var cuts []Cut
 		var fr2 *Fragmenter
 		var trimTop, trimBottom []float64

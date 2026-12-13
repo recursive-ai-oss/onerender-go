@@ -503,7 +503,7 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 				fr.unbreakable = math.Max(fr.unbreakable, f.H)
 				fr.monos = append(fr.monos, span{y0, y0 + f.H})
 			}
-			if kind == FragmentPages && !cur.abs && f.H > 0 && f != root {
+			if (kind == FragmentPages || kind == FragmentColumns) && !cur.abs && f.H > 0 && f != root && f.Box != nil && !f.Box.OutOfFlow {
 				fr.spans = append(fr.spans, span{y0, y0 + math.Max(f.H, subtreeReach(f, maxDepth))})
 			}
 			continue
@@ -1858,7 +1858,10 @@ type sliceEnv struct {
 	// above a table that carries on in it.
 	head, foot float64
 	in, out    float64
-	hoisted    map[*Fragment]bool
+	// monoCols says a monolithic box taller than a column carries on in the
+	// columns after the one it starts in, sliced by their edges.
+	monoCols bool
+	hoisted  map[*Fragment]bool
 	// pages are the fragmentainers of the strip, by start, so a float can be
 	// placed on the one its top falls in.
 	pages []pageRange
@@ -2399,10 +2402,11 @@ func (fr *Fragmenter) nextCursor(start, h float64, last bool, from int) (Cut, fl
 		cut.Head = hh
 	}
 	cut.Foot = foot
-	if carry > start+fragEps {
+	colsPlain := fr.kind == FragmentColumns && !fr.sliceOverflow
+	if carry > start+fragEps && !colsPlain {
 		cut.Carry = carry
 	}
-	if !done {
+	if !done && !colsPlain {
 		if out := fr.carryEnd(cut.End); out > cut.End+fragEps {
 			cut.CarryOut = out
 		}
@@ -2773,7 +2777,7 @@ func applyCutsMoved(root *Fragment, cuts []Cut, size func(i int) float64, maxDep
 			// Fragmentation 3 section 5.1; observed in browsers).
 			fill = c.End
 		}
-		env := sliceEnv{cols: cs, col: i, head: c.Head, foot: c.Foot, moved: moved}
+		env := sliceEnv{cols: cs, col: i, head: c.Head, foot: c.Foot, moved: moved, monoCols: c.Carry > 0 || c.CarryOut > 0}
 		if i > 0 {
 			// The fragmentainer before ended at its own bottom edge, short of
 			// where this one's content starts when the break dropped a gap:
@@ -2938,7 +2942,7 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 		// columns is fragmented with them (CSS Position 3 section 3.1 in a
 		// fragmented context; CSS Multicol 1 section 4).
 		absPiece := c.Kind == FragBox && c.Box != nil && absLike(c.Box.Style)
-		if c.Kind != FragBox || c.Box == nil || c.Box.OutOfFlow && !floatPiece && !absPiece || c.H <= 0 || depth >= maxDepth || isMonolithicIn(c, kind) {
+		if c.Kind != FragBox || c.Box == nil || c.Box.OutOfFlow && !floatPiece && !absPiece || c.H <= 0 || depth >= maxDepth || isMonolithicIn(c, kind) && !slicesAcross(c, carry, ct, cb, lo, hi) {
 			// A monolithic box taller than a fragmentainer shows on every
 			// one it reaches: it is whole, and the fragmentainer's clip
 			// cuts it (CSS Fragmentation 3 section 4.1).
@@ -3541,4 +3545,14 @@ func distributesSpace(f *Fragment) bool {
 		return false
 	}
 	return a.Kind == AlignSpaceBetween || a.Kind == AlignSpaceAround || a.Kind == AlignSpaceEvenly
+}
+
+
+// slicesAcross reports whether a monolithic box is cut by the edges of the
+// columns it crosses: one that is taller than a column, in a container whose
+// columns have a set height, shows one slice in each (CSS Fragmentation 3
+// section 4.1; observed in browsers).
+func slicesAcross(c *Fragment, carry sliceEnv, ct, cb, lo, hi float64) bool {
+	return carry.monoCols && !carry.inAbs && c.Box != nil && !c.Box.OutOfFlow && c.Box.Style.Float == FloatNone &&
+		(ct < lo-fragEps || cb > hi+fragEps)
 }
