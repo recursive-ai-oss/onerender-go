@@ -678,9 +678,14 @@ func (c *layoutCtx) placeWith(pd pendingPos, cbFrag *Fragment, p prepared, cbDir
 	old := b.Style
 	b.Style = p.eff
 	b.dropCaches()
+	restore := c.inheritSizesFrom(b, old, p.eff)
 	pd.ap = p.ap
 	f := c.placeAbsAt(pd, cbFrag, p.cb, cbDir, trial)
 	b.Style = old
+	for _, r := range restore {
+		r.box.Style = r.style
+		r.box.dropCaches()
+	}
 	if f == nil {
 		return nil, p.ap
 	}

@@ -162,3 +162,23 @@ func TestAnchorCenterKeepsToInsetModifiedBlock(t *testing.T) {
 	wantRect(t, p, "s", 6, 6, 40, 40)
 	wantRect(t, p, "l", -1, -1, 40, 40)
 }
+
+// A child that says height: inherit sees the height the fallback gave its
+// parent, because the fallback's declarations apply before inheritance
+// (section 5).
+func TestPositionTryFallbackSizeInherited(t *testing.T) {
+	p := newTestPage(t, `<style>@position-try --f{position-area:right center;height:100px}</style>`+anchorPage+`<div style="position:absolute;left:100px;top:100px;width:0;height:100px;anchor-name:--a"></div>
+<div style="position:absolute;position-anchor:--a;position-area:left center;position-try-fallbacks:--f;width:150px"><div id=t style="height:inherit"></div></div></div></body>`, 500, 400)
+	wantRect(t, p, "t", 100, 100, 150, 100)
+}
+
+// A horizontal box in a vertical containing block still aligns toward its
+// anchor inside the position-area (Box Alignment 3 section 4; Anchor
+// Positioning 1 section 3.4).
+func TestPositionAreaOrthogonalBoxAligns(t *testing.T) {
+	page := func(order string) *Page {
+		return newTestPage(t, `<style>.c{position:relative;width:100px;height:100px;writing-mode:vertical-rl}.a{position:absolute;anchor-name:--a;width:25px;height:25px;left:50px;top:25px}.t{position:absolute;position-anchor:--a;left:100px;position-try-fallbacks:--n,--n flip-block flip-inline;width:15px;height:15px;position-area:top left;position-try-order:`+order+`;writing-mode:horizontal-tb}@position-try --n{left:unset}</style><body style="margin:0"><div class=c><div class=a></div><div id=t class=t></div></div>`, 500, 400)
+	}
+	wantRect(t, page("most-inline-size"), "t", 75, 50, 15, 15)
+	wantRect(t, page("most-block-size"), "t", 35, 10, 15, 15)
+}

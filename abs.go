@@ -219,7 +219,9 @@ func (c *layoutCtx) placeAbsAt(pd pendingPos, cbFrag *Fragment, cb Rect, cbDir D
 		xStartEnd = st.WritingMode.flow() == flowVRL
 		yStartEnd = !axisForward(st.WritingMode, st.Direction, gCol)
 	}
-	if st.WritingMode.Vertical() == c.frame.Vertical() || st.WritingMode.Vertical() {
+	// A box placed in a position-area aligns toward its anchor whatever its own
+	// writing mode is (CSS Anchor Positioning 1 section 3).
+	if st.WritingMode.Vertical() == c.frame.Vertical() || st.WritingMode.Vertical() || pd.ap != nil {
 		alignAbsX = !lAuto && !rAuto && selfX.sizesToContent()
 		alignAbsY = !tAuto && !bAuto && selfY.sizesToContent()
 	}
