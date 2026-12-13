@@ -418,21 +418,6 @@ func (c *layoutCtx) inlineIntrinsic(b *Box) (min, max float64) {
 			// the min-content or max-content width holds the mark whole, so
 			// the line fits and drops nothing (CSS Text 4 section 8.5: normal).
 			chunkTrail, lineTrail = a.trail-a.halfTrail, a.trail-a.halfTrail
-			if ls := pa.items[a.item].st.LetterSpacing; ls > 0 && !a.allSpace && a.hang == 0 {
-				// The spacing after the last letter of a line is not applied
-				// there, so it is no part of the content width (CSS Text 4
-				// section 8.2).
-				o := a.e
-				for o > a.s && (pa.ps[o-1] == ' ' || pa.ps[o-1] == '\n') {
-					o--
-				}
-				if o > a.s {
-					if _, n := utf8.DecodeLastRune(pa.ps[a.s:o]); letterSpaced(pa.ps, o-n) {
-						chunkTrail += ls
-						lineTrail += ls
-					}
-				}
-			}
 			if a.hang > 0 {
 				chunkTrail = a.hang
 			}
