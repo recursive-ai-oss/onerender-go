@@ -737,8 +737,7 @@ func (p *Page) buildChildren(a *Box) {
 	}
 	var stack []frame
 	stack = append(stack, frame{id: a.Node, cur: NoNode})
-	var rubyCols func(r *Box)
-	rubyCols = func(r *Box) {
+	rubyCols := func(r *Box) {
 		r.Children = rubyColumns(r, r.Children, func(k *Box) bool {
 			if k.Node != NoNode {
 				// Nothing but out-of-flow boxes and blank text shows.
