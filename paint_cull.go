@@ -343,3 +343,17 @@ func searchableKids(p *Fragment) cullKidsInfo {
 	info.ok = true
 	return info
 }
+
+// restampCarried makes the search information a layout of a block alone has
+// carried over the count that layout has just raised, so that it still reads as
+// current: nothing else changed the fragments it describes.
+func (pg *Page) restampCarried() {
+	for _, f := range pg.cullCarry {
+		if info, ok := pg.cullKids[f]; ok && info.stamp == [4]int{pg.layouts, pg.paintGen, pg.editLayouts - 1, pg.recolLayouts} {
+			info.stamp[2] = pg.editLayouts
+			pg.cullKids[f] = info
+		}
+	}
+	clear(pg.cullCarry)
+	pg.cullCarry = pg.cullCarry[:0]
+}

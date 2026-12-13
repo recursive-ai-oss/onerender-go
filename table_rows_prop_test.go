@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"math"
 	"math/rand"
+	"slices"
 	"strings"
 	"testing"
 
@@ -65,7 +66,7 @@ func TestLongTableRowEditsEqualFresh(t *testing.T) {
 	if testing.Short() {
 		seeds = 6
 	}
-	alone := 0
+	alone, carried := 0, 0
 	for _, dpr := range []float64{1, 1.5} {
 		for seed := int64(1); seed <= int64(seeds); seed++ {
 			t.Run(fmt.Sprintf("dpr%v/%d", dpr, seed), func(t *testing.T) {
@@ -162,6 +163,14 @@ func TestLongTableRowEditsEqualFresh(t *testing.T) {
 						}
 						t.Fatalf("step %d (%s): fragments differ: %s (%v %v) %s", step, what, d, ki != nil, kf != nil, msg)
 					}
+					// what the paint found out about the rows, carried across the
+					// edit or found afresh, is what a look at every row finds
+					for f, info := range inc.cullKids {
+						want := searchableKids(f)
+						if info.stamp == [4]int{inc.layouts, inc.paintGen, inc.editLayouts, inc.recolLayouts} && (info.ok != want.ok || !slices.Equal(info.keep, want.keep)) {
+							t.Fatalf("step %d (%s): the search information of a row group is %+v, a look at every row gives %+v", step, what, info, want)
+						}
+					}
 					fl := NewDisplayList()
 					if err := fresh.Paint(fl, PaintOptions{}); err != nil {
 						t.Fatal(err)
@@ -171,13 +180,17 @@ func TestLongTableRowEditsEqualFresh(t *testing.T) {
 					}
 				}
 				alone += inc.tableRowsAlone
+				carried += inc.cullCarried
 				if inc.tableRowsAlone == 0 {
 					t.Errorf("no layout laid out only the changed rows")
 				}
 			})
 		}
 	}
-	t.Logf("layouts of changed rows alone: %d", alone)
+	t.Logf("layouts of changed rows alone: %d, row groups whose search information carried on: %d", alone, carried)
+	if carried == 0 {
+		t.Errorf("no layout of changed rows handed on the search information of its row groups")
+	}
 }
 
 // fragDiff finds the first fragment whose box differs from the other tree's
