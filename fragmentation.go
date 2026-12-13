@@ -171,6 +171,10 @@ type Fragmenter struct {
 	// monoSeen says the strip holds a monolithic box of any size, positioned
 	// or not.
 	monoSeen bool
+	// sizeMono says a monolithic box in the strip is only so for its size
+	// containment, which keeps its content out of its size and lets the
+	// columns slice it.
+	sizeMono bool
 	// balanced says the columns are balanced, whose heights ignore the margins
 	// below floats.
 	balanced bool
@@ -502,6 +506,9 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 			if kind == FragmentColumns && !cur.abs && f.H > 0 && f.Box != nil && !f.Box.OutOfFlow && !f.Box.Style.isMulticol() {
 				fr.unbreakable = math.Max(fr.unbreakable, f.H)
 				fr.monos = append(fr.monos, span{y0, y0 + f.H})
+				if f.Box != nil && f.Box.Style.Contain&ContainSize != 0 && f.Box.Style.OverflowY == OverflowVisible {
+					fr.sizeMono = true
+				}
 			}
 			if (kind == FragmentPages || kind == FragmentColumns) && !cur.abs && f.H > 0 && f != root && f.Box != nil && !f.Box.OutOfFlow {
 				fr.spans = append(fr.spans, span{y0, y0 + math.Max(f.H, subtreeReach(f, maxDepth))})
@@ -1861,7 +1868,10 @@ type sliceEnv struct {
 	// monoCols says a monolithic box taller than a column carries on in the
 	// columns after the one it starts in, sliced by their edges.
 	monoCols bool
-	hoisted  map[*Fragment]bool
+	// sliceKids says the lines of the box being cut belong to a slice of a
+	// monolithic box: one a column edge cuts shows in each column.
+	sliceKids bool
+	hoisted   map[*Fragment]bool
 	// pages are the fragmentainers of the strip, by start, so a float can be
 	// placed on the one its top falls in.
 	pages []pageRange
@@ -2955,7 +2965,7 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 			// A line taller than the pages is not broken: what it holds,
 			// inline-blocks and glyphs alike, carries on in the pages after
 			// the one it starts on, cut by their clip.
-			if !in && kind == FragmentPages && c.Kind == FragLine && c.H > 0 && ct < lo-fragEps && cb > lo+fragEps {
+			if !in && (kind == FragmentPages || carry.sliceKids && ct < hi-fragEps) && c.Kind == FragLine && c.H > 0 && ct < lo-fragEps && cb > lo+fragEps {
 				in = true
 			}
 			if in {
@@ -3063,6 +3073,12 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 			}
 		}
 		childCarry := carry
+		if slicesAcross(c, carry, ct, cb, lo, hi) {
+			// Its lines that a column edge cuts show in both columns, clipped
+			// by the slice.
+			childCarry.sliceKids = true
+			p.clipY = true
+		}
 		if clone {
 			// The room a cloned box leaves its content is not where the
 			// column ends, so what hangs below it is not clamped there.
@@ -3552,6 +3568,6 @@ func distributesSpace(f *Fragment) bool {
 // columns have a set height, shows one slice in each (CSS Fragmentation 3
 // section 4.1; observed in browsers).
 func slicesAcross(c *Fragment, carry sliceEnv, ct, cb, lo, hi float64) bool {
-	return carry.monoCols && !carry.inAbs && c.Box != nil && !c.Box.OutOfFlow && c.Box.Style.Float == FloatNone &&
+	return carry.monoCols && !carry.inAbs && c.Box != nil && !c.Box.OutOfFlow && c.Box.Style.Float == FloatNone && c.Box.Style.Contain&ContainSize != 0 && c.Box.Style.OverflowY == OverflowVisible &&
 		(ct < lo-fragEps || cb > hi+fragEps)
 }
