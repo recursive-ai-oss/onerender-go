@@ -136,6 +136,10 @@ type Options struct {
 	// document, taking their room from the content; by default none are
 	// shown (nobody scrolls a picture).
 	ClassicScrollbars bool
+	// XML parses the document as XHTML: element and attribute names keep
+	// their case, so a type selector matches only the name as written (CSS
+	// Selectors 4 section 6.1). The default is an HTML document.
+	XML bool
 	// Limits bound the work done on the document; the zero value means
 	// [onerender.DefaultLimits].
 	Limits onerender.Limits
@@ -277,7 +281,7 @@ func loadDoc(ctx context.Context, html, css string, o Options) (*onerender.Page,
 	if charset == "" {
 		charset = "utf-8"
 	}
-	doc, err := onehtml.ParseBytes([]byte(html), onehtml.WithEncoding(charset))
+	doc, err := onehtml.ParseBytes([]byte(html), onehtml.WithEncoding(charset), onehtml.WithXML(o.XML))
 	if err != nil {
 		return nil, nil, fmt.Errorf("render: %w", err)
 	}
