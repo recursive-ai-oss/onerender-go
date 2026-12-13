@@ -95,7 +95,7 @@ func autoHyphens(dst []byte, text []byte, lang string, m *[]int32, pre, post []b
 // hyphensAuto reports whether a style asks for automatic hyphenation of text
 // in a language there are patterns for.
 func hyphensAuto(st *Style) bool {
-	return st != nil && st.Hyphens == HyphensAuto && st.WordBreak != WordBreakAutoPhrase && st.Lang != "" && hyphen.For(st.Lang) != nil
+	return st != nil && st.Hyphens == HyphensAuto && st.Lang != "" && hyphen.For(st.Lang) != nil
 }
 
 // wordBefore returns the letters at the end of the paragraph text so far that
