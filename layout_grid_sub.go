@@ -638,7 +638,7 @@ func (g *gridRun) alignLanesIslandBaselines() {
 		if it.st.WritingMode.blocksLeftward() {
 			dir = 2
 		}
-		b, ok := g.islandBase(it, false)
+		b, ok := g.islandBase(it, it.st.WritingMode.blocksLeftward())
 		if !ok {
 			continue
 		}
