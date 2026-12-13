@@ -16,6 +16,12 @@ type patchShape struct {
 }
 
 var patchShapes = []patchShape{
+	{"outline only", func(rows int, v string) string {
+		return `<!doctype html><body style="margin:0">` + editRows(rows) + `<section style="outline:3px solid #c33;margin:6px"><div style="outline:2px dashed #36c;outline-offset:3px"><textarea id=t style="width:260px;height:40px">` + v + `</textarea></div><p style="outline:1px solid green">after</p></section>` + editRows(rows)
+	}, true},
+	{"outline host", func(rows int, v string) string {
+		return `<!doctype html><body style="margin:0">` + editRows(rows) + `<section style="outline:3px solid #c33;margin:6px"><div id=t contenteditable style="width:260px;outline:2px solid #36c"></div></section><p style="outline:2px solid #3a3">after</p>` + editRows(rows)
+	}, false},
 	{"textarea", func(rows int, v string) string {
 		return `<!doctype html><body style="margin:0"><style>.r:hover{background:#cde}</style>` + editRows(rows) + `<textarea id=t style="width:260px;height:90px">` + v + `</textarea><input id=f style="width:120px">` + editRows(rows)
 	}, true},

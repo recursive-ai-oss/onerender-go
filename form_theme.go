@@ -61,7 +61,10 @@ const androidSheet = `
 `
 
 // iosSheet is the user-origin sheet of [FormThemeIOS]; the marks, the slider
-// and the bars are painted by the control faces.
+// and the bars are painted by the control faces. Sizes follow the font of the
+// control (11px unless the page says otherwise); a text field's line is the
+// stand-in font's ascent, descent and line gap each rounded up, which is what
+// WebKit on iOS makes of them.
 const iosSheet = `
 :root input,
 :root textarea,
@@ -76,7 +79,8 @@ const iosSheet = `
 :root input[type=tel],
 :root textarea {
   box-sizing: border-box; border: 0.5px solid light-dark(#e7e7e8, #2a2a2c); border-radius: 6px;
-  padding-block: 2px; padding-inline: 5px; background-color: light-dark(#fff, #000); color: light-dark(#000, #fff);
+  padding-block: round(down, .25em, 1px); padding-inline: round(down, .5em, 1px);
+  background-color: light-dark(#fff, #000); color: light-dark(#000, #fff);
 }
 :root input:not([type]),
 :root input[type=text],
@@ -84,7 +88,7 @@ const iosSheet = `
 :root input[type=email],
 :root input[type=number],
 :root input[type=url],
-:root input[type=tel] { block-size: 20px; }
+:root input[type=tel] { block-size: calc(round(up, .905em, 1px) + round(up, .212em, 1px) + round(up, .033em, 1px) + 2 * round(down, .25em, 1px) + 2px); }
 :root textarea { resize: none; }
 :root input:not([type]):disabled,
 :root input[type=text]:disabled,
@@ -97,7 +101,7 @@ const iosSheet = `
 :root input::placeholder,
 :root textarea::placeholder { color: #a9a9a9; }
 :root input[type=search] {
-  box-sizing: border-box; block-size: 20px; border: 1px solid transparent; border-radius: 999px; padding-inline: 19px 5px;
+  box-sizing: border-box; block-size: calc(20em / 11); border: 1px solid transparent; border-radius: 999px; padding-inline: calc(19em / 11) calc(5em / 11);
   background-color: light-dark(#eeeeef, #1c1c1e); color: light-dark(#000, #fff);
 }
 :root button,
@@ -105,16 +109,16 @@ const iosSheet = `
 :root input[type=reset],
 :root input[type=submit],
 :root select {
-  box-sizing: border-box; block-size: 20px; border: 1px solid transparent; border-radius: 999px;
-  padding-block: 0; padding-inline: 11px; background-color: light-dark(#e9e9ea, #262629); color: light-dark(#000, #fff);
+  box-sizing: border-box; block-size: calc(20em / 11); border: 1px solid transparent; border-radius: 999px;
+  padding-block: 0; padding-inline: 1em; background-color: light-dark(#e9e9ea, #262629); color: light-dark(#000, #fff);
 }
-:root select { padding-inline: 5px 19px; }
+:root select { block-size: round(down, calc(20em / 11), 1px); padding-inline: calc(5em / 11) calc(19em / 11); }
 :root input[type=date],
 :root input[type=time],
 :root input[type=datetime-local],
 :root input[type=month],
 :root input[type=week] {
-  box-sizing: border-box; block-size: 22px; border: 1px solid transparent; border-radius: 999px; padding-inline: 6.5px;
+  box-sizing: border-box; block-size: calc(round(down, calc(20em / 11), 1px) + 2px); border: 1px solid transparent; border-radius: 999px; padding-inline: calc(.5em + 1px);
   background-color: light-dark(#e9e9ea, #262629); color: light-dark(#000, #fff); font-family: system-ui;
 }
 :root input[type=submit] { background-color: light-dark(#0088ff, #0091ff); color: #fff; }
@@ -142,8 +146,8 @@ const iosSheet = `
 }
 :root input[type=range]:focus-visible,
 :root input[type=color]:focus-visible { outline: none; }
-:root progress { inline-size: 160px; block-size: 16px; }
-:root meter { inline-size: 80px; block-size: 16px; }
+:root progress { inline-size: 10em; block-size: 1em; }
+:root meter { inline-size: 5em; block-size: 1em; }
 `
 
 // formThemeSheet returns the style sheet of a theme, empty for the desktop.
@@ -449,6 +453,21 @@ func (c *faceCtx) iosChevrons(bb Rect) {
 	col := c.iosInk()
 	c.stroke([][2]float64{{cx - 3, cy - 1.5}, {cx, cy - 4.5}, {cx + 3, cy - 1.5}}, 1.5, col)
 	c.stroke([][2]float64{{cx - 3, cy + 1.5}, {cx, cy + 4.5}, {cx + 3, cy + 1.5}}, 1.5, col)
+}
+
+// iosDots paints the three dots a multiple select shows at its end in place
+// of the chevrons; they grow with the font like the chevrons do.
+func (c *faceCtx) iosDots(bb Rect) {
+	k := c.st.FontSize / 11
+	cx := bb.X + bb.W - 10*k
+	if c.st.Direction == DirectionRTL {
+		cx = bb.X + 10*k
+	}
+	cy := bb.Y + bb.H/2
+	col := c.iosInk()
+	for i := -1; i <= 1; i++ {
+		c.rrect(Rect{cx + float64(i)*4*k - 1*k, cy - 1*k, 2 * k, 2 * k}, k, col)
+	}
 }
 
 // iosMagnifier paints the magnifying glass at the inline-start end of a search

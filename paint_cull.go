@@ -127,8 +127,16 @@ func cullableBox(c *Fragment) bool {
 	}
 	switch st.Display {
 	case DisplayTable, DisplayInlineTable, DisplayTableRowGroup, DisplayTableHeaderGroup, DisplayTableFooterGroup,
-		DisplayTableRow, DisplayTableCell, DisplayTableColumn, DisplayTableColumnGroup, DisplayTableCaption:
+		DisplayTableCell, DisplayTableColumn, DisplayTableColumnGroup, DisplayTableCaption:
 		return false
+	case DisplayTableRow:
+		// A row paints its own background and its cells, all inside the row's
+		// extent (CSS 2.2 section 17.5.1: the cells of a row lie in it), as
+		// long as no cell is positioned: a sticky or relative cell can show
+		// where its row is not.
+		if !tableRowCullable(c) {
+			return false
+		}
 	}
 	if cb.cd().collB != nil || cb.cd().collapsedTable || c.cd().clampSet || boxEstablishesStackingContext(cb) {
 		return false
@@ -138,6 +146,22 @@ func cullableBox(c *Fragment) bool {
 		return false
 	}
 	return cullReach(st) <= cullMaxReach
+}
+
+// tableRowCullable reports whether the cells of a row fragment draw inside the
+// row's own box: none is positioned, transformed or reaches far with its ink.
+func tableRowCullable(row *Fragment) bool {
+	for _, cell := range row.Children {
+		if cell.Kind != FragBox || cell.Box == nil || cell.Box.Style == nil {
+			return false
+		}
+		cs := cell.Box.Style
+		if cs.Position != PositionStatic || cs.Transform != "" || cs.WritingMode.Vertical() || cullReach(cs) > cullMaxReach ||
+			boxEstablishesStackingContext(cell.Box) {
+			return false
+		}
+	}
+	return true
 }
 
 // cullableLine reports whether a line fragment may be left out, and marks the

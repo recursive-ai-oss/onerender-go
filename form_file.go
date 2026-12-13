@@ -252,6 +252,10 @@ func (p *Page) syncFileFace(id NodeID, c *ctl) {
 	_ = line
 	// Chrome gives a file input a width that does not depend on its label.
 	c.autoW = 18.92 * st.FontSize
+	if p.opts.FormTheme == FormThemeIOS {
+		// Safari on iOS: 23.5 em at every font size.
+		c.autoW = 23.5 * st.FontSize
+	}
 	c.autoH = 0
 }
 
@@ -342,6 +346,7 @@ func (p *Page) iosFileButton(bs, parent *Style, disabled bool) {
 		bs.BorderRadius[i] = [2]Length{PxLength(999), PxLength(999)}
 	}
 	line, _, _ := p.lineBox(parent)
-	pad := math.Max(0, (20-2-line)/2)
-	bs.Padding = [4]Length{PxLength(pad), PxLength(11), PxLength(pad), PxLength(11)}
+	k := parent.FontSize / 11 // the pill is 20/11 of the font size high
+	pad := math.Max(0, (20*k-2-line)/2)
+	bs.Padding = [4]Length{PxLength(pad), PxLength(11 * k), PxLength(pad), PxLength(11 * k)}
 }

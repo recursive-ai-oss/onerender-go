@@ -210,6 +210,10 @@ func (p *Page) relayoutContained(ctx context.Context) bool {
 		// parent.
 		keep := *of
 		*of = *nf
+		if keep.ownKids && !keep.shared {
+			// The child list the old fragment held is nobody's now.
+			p.fpool.putKids(keep.Children)
+		}
 		of.X, of.Y, of.absX, of.absY, of.parent = keep.X, keep.Y, keep.absX, keep.absY, keep.parent
 		of.pooled, of.shared, of.mk, of.spareRuns, of.seq = keep.pooled, keep.shared, keep.mk, keep.spareRuns, keep.seq
 		for _, ch := range of.Children {
@@ -233,6 +237,9 @@ func (p *Page) relayoutContained(ctx context.Context) bool {
 	}
 	p.work = c.work
 	p.contained++
+	// The fragments the old layout of the box held are garbage now; taking them
+	// back in time keeps repeated edits from making new ones.
+	p.sweepFrags()
 	p.hitGen++
 	p.dropIndex()
 	tracked := outer && !atom && p.pp.tracking && !r.Anonymous

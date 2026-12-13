@@ -380,14 +380,14 @@ func (q *painter) replaceRun(a, b int, ops []paintOp, sc0 *scopeNode) bool {
 		}
 	}
 	oldLen := l.beginEdit(start, end, parent)
-	buf := q.recBuf[:0]
-	q.recs = &buf
+	q.recBuf = q.recBuf[:0]
+	q.recs = &q.recBuf // not a local: its address would put the record buffer on the heap
 	q.recBad = false
 	q.base, q.floor, q.open = sc0, 0, q.open[:0]
 	q.emitOps(ops)
 	q.setChain(sc0)
 	q.recs = nil
-	q.recBuf = buf
+	buf := q.recBuf
 	if q.err != nil || q.recBad {
 		return false
 	}
