@@ -17,70 +17,74 @@ type colCons struct {
 // tableCellMeasure fills the width constraints of every cell.
 func (c *layoutCtx) tableCellMeasure(m *tblModel, pctBasis float64) {
 	for i := range m.cells {
-		cl := &m.cells[i]
-		mn, mx := c.intrinsicBox(cl.box)
-		if cl.measured && cl.rawMn == mn && cl.rawMx == mx && cl.basis == pctBasis && cl.styleVer == cl.box.ver {
-			continue // same content widths under the same style: the constraints stand
-		}
-		cl.fixedW, cl.pct, cl.pctBP = -1, -1, 0
-		st := cl.box.Style
-		e := resolveEdges(st, pctBasis)
-		if cl.box.cd().bordOv != nil {
-			e.bt, e.br, e.bb, e.bl = cl.box.cd().bordOv[0], cl.box.cd().bordOv[1], cl.box.cd().bordOv[2], cl.box.cd().bordOv[3]
-		}
-		bp := e.bpH()
-		cl.rawMn, cl.rawMx, cl.basis, cl.styleVer, cl.measured = mn, mx, pctBasis, cl.box.ver, true
-		mn += bp
-		mx += bp
-		switch w := st.Width; {
-		case w.Kind == LengthPx || w.Kind == LengthCalc && !w.HasPercent():
-			v := w.Resolve(0)
-			if st.BoxSizing != BoxSizingBorder {
-				v += bp
-			}
-			cl.fixedW = math.Max(v, bp)
-		case w.Kind == LengthPercent:
-			cl.pct = math.Max(w.Pct, 0)
-			if st.BoxSizing != BoxSizingBorder {
-				cl.pctBP = bp
-			}
-		}
-		cl.minW, cl.maxW = 0, math.Inf(1)
-		if l := st.MinWidth; l.Kind == LengthPx || l.Kind == LengthCalc && !l.HasPercent() {
-			v := l.Resolve(0)
-			if st.BoxSizing != BoxSizingBorder {
-				v += bp
-			}
-			cl.minW = v
-		}
-		if l := st.MaxWidth; l.Kind == LengthPx || l.Kind == LengthCalc && !l.HasPercent() {
-			v := l.Resolve(0)
-			if st.BoxSizing != BoxSizingBorder {
-				v += bp
-			}
-			cl.maxW = math.Max(v, bp)
-		}
-		if mx < mn {
-			mx = mn
-		}
-		if cl.fixedW >= 0 {
-			mx = math.Max(mn, cl.fixedW)
-		}
-		// max-width caps the minimum too: the content overflows the cell
-		// (observed in browsers).
-		mn = math.Min(mn, cl.maxW)
-		mx = math.Min(mx, cl.maxW)
-		if mn < cl.minW {
-			mn = cl.minW
-		}
-		if mx < mn {
-			mx = mn
-		}
-		if cl.fixedW >= 0 && cl.fixedW < mn {
-			// a width below the minimum content stays a request, not a floor
-		}
-		cl.mn, cl.mx = mn, mx
+		c.measureCell(&m.cells[i], pctBasis)
 	}
+}
+
+// measureCell fills the width constraints of one cell.
+func (c *layoutCtx) measureCell(cl *tblCell, pctBasis float64) {
+	mn, mx := c.intrinsicBox(cl.box)
+	if cl.measured && cl.rawMn == mn && cl.rawMx == mx && cl.basis == pctBasis && cl.styleVer == cl.box.ver {
+		return // same content widths under the same style: the constraints stand
+	}
+	cl.fixedW, cl.pct, cl.pctBP = -1, -1, 0
+	st := cl.box.Style
+	e := resolveEdges(st, pctBasis)
+	if cl.box.cd().bordOv != nil {
+		e.bt, e.br, e.bb, e.bl = cl.box.cd().bordOv[0], cl.box.cd().bordOv[1], cl.box.cd().bordOv[2], cl.box.cd().bordOv[3]
+	}
+	bp := e.bpH()
+	cl.rawMn, cl.rawMx, cl.basis, cl.styleVer, cl.measured = mn, mx, pctBasis, cl.box.ver, true
+	mn += bp
+	mx += bp
+	switch w := st.Width; {
+	case w.Kind == LengthPx || w.Kind == LengthCalc && !w.HasPercent():
+		v := w.Resolve(0)
+		if st.BoxSizing != BoxSizingBorder {
+			v += bp
+		}
+		cl.fixedW = math.Max(v, bp)
+	case w.Kind == LengthPercent:
+		cl.pct = math.Max(w.Pct, 0)
+		if st.BoxSizing != BoxSizingBorder {
+			cl.pctBP = bp
+		}
+	}
+	cl.minW, cl.maxW = 0, math.Inf(1)
+	if l := st.MinWidth; l.Kind == LengthPx || l.Kind == LengthCalc && !l.HasPercent() {
+		v := l.Resolve(0)
+		if st.BoxSizing != BoxSizingBorder {
+			v += bp
+		}
+		cl.minW = v
+	}
+	if l := st.MaxWidth; l.Kind == LengthPx || l.Kind == LengthCalc && !l.HasPercent() {
+		v := l.Resolve(0)
+		if st.BoxSizing != BoxSizingBorder {
+			v += bp
+		}
+		cl.maxW = math.Max(v, bp)
+	}
+	if mx < mn {
+		mx = mn
+	}
+	if cl.fixedW >= 0 {
+		mx = math.Max(mn, cl.fixedW)
+	}
+	// max-width caps the minimum too: the content overflows the cell
+	// (observed in browsers).
+	mn = math.Min(mn, cl.maxW)
+	mx = math.Min(mx, cl.maxW)
+	if mn < cl.minW {
+		mn = cl.minW
+	}
+	if mx < mn {
+		mx = mn
+	}
+	if cl.fixedW >= 0 && cl.fixedW < mn {
+		// a width below the minimum content stays a request, not a floor
+	}
+	cl.mn, cl.mx = mn, mx
 }
 
 // tableColumns computes per-column constraints for auto layout.
@@ -377,9 +381,13 @@ func (c *layoutCtx) fixedLayoutColumns(m *tblModel, avail float64) (w []float64,
 	if len(m.rows) > 0 {
 		firstRow = 0
 	}
-	for i := range m.cells {
+	var firstCells []int
+	if firstRow >= 0 {
+		firstCells = m.rows[firstRow].cells
+	}
+	for _, i := range firstCells {
 		cl := &m.cells[i]
-		if cl.row != firstRow || cl.fixedW < 0 && cl.pct < 0 {
+		if cl.fixedW < 0 && cl.pct < 0 {
 			continue
 		}
 		var open []int
