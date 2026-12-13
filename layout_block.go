@@ -1472,7 +1472,7 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 			indent = math.Max(st.TextIndent.Resolve(contentW), 0)
 		}
 		mx, mw := cx0, contentW
-		if !inlineMode || !emptyLine && !haveBase && onlyEmptyLines(boxFrag) {
+		if !inlineMode && !startsWithLine(b) || inlineMode && !emptyLine && !haveBase && onlyEmptyLines(boxFrag) {
 			// With block children, or text that collapsed away, there is no
 			// first line to follow, so the
 			// marker stays fixed against the border edge of the list item
@@ -3215,4 +3215,18 @@ func relativeY(absY, originY, shift float64) float64 {
 		return 0 // not -0
 	}
 	return r
+}
+
+// startsWithLine reports whether the first in-flow child of a list item is
+// inline content in an anonymous block, as in "B" followed by a block: the
+// outside marker then belongs to that first line and follows its start edge
+// (CSS Lists 3 section 3.1) instead of staying at the border edge.
+func startsWithLine(b *Box) bool {
+	for _, ch := range b.Children {
+		if ch.OutOfFlow {
+			continue
+		}
+		return ch.Anonymous && ch.Kind == BoxBlock && !ch.Atomic && hasInlineContent(ch)
+	}
+	return false
 }

@@ -321,7 +321,7 @@ func (r *renderer) render(ctx context.Context, p string, print bool) (map[string
 	linked := linkedSheets(html, path.Dir(urlPath))
 	opts := render.Options{
 		Width: winW, Height: winH, DevicePixelRatio: 1,
-		Fonts: fonts, ClassicScrollbars: true, Scripting: true,
+		Fonts: fonts, ClassicScrollbars: true, Scripting: true, XML: strings.HasSuffix(p, ".xht") || strings.HasSuffix(p, ".xhtml"),
 		BaseURL:   "https://" + docHost + urlPath,
 		Documents: func(u string) (string, bool) { return r.document(u) },
 		Resources: func(u string) ([]byte, bool) {

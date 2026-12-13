@@ -76,7 +76,12 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		// The paragraph takes its direction from its first strong
 		// character, and start alignment follows it (CSS Writing Modes 4
 		// section 2.2).
-		rtl = pa.dirLevel() == 1
+		// A list item keeps the direction of its block: its marker takes part
+		// in the line and is neutral, and browsers then align the line by the
+		// block's direction.
+		if b.cd().marker == nil {
+			rtl = pa.dirLevel() == 1
+		}
 		// Each preserved line break starts a paragraph of its own, with a
 		// direction of its own (UAX #9 rule P1).
 		for _, a := range orig {

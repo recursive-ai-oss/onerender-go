@@ -4,7 +4,7 @@ go 1.24
 
 require (
 	recursiveai.org/go/onefont v1.2.1-0.20261212030356-c2a1ff6d44d8
-	recursiveai.org/go/onehtml v1.6.2-0.20261213010748-9202433a4145
+	recursiveai.org/go/onehtml v1.6.2-0.20261213165503-f7bca2d1a0d8
 	recursiveai.org/go/oneimage v1.1.1-0.20261212035628-129bc51ebbe9
 	recursiveai.org/go/onepdf v1.0.1
 )
