@@ -18,6 +18,51 @@ type DamageRegion struct {
 	// move is the one move of the last comparison, when hasMove.
 	move    DamageMove
 	hasMove bool
+	// view limits what the residual of a move draws, when both lists were
+	// painted for a viewport.
+	view Rect
+	// after holds the areas of the new frame, inside the move, that the copy
+	// gets wrong and a host draws again.
+	after  [MaxDamageRects]Rect
+	nAfter int
+
+	// KeepsMoveOverLaterDamage, when set before [ComputeDamage], makes a
+	// rectangle added to the region after the comparison (a hover, a caret, any
+	// repaint) leave the move in place: the rectangle is listed with
+	// [DamageRegion.AfterMove] and drawn by [DamageRegion.Residual], and is
+	// also in [DamageRegion.Rects]. It is off by default, so a host that does
+	// not know about it still loses the move when it adds damage.
+	KeepsMoveOverLaterDamage bool
+}
+
+// setAfter takes the rectangles of a as the areas drawn again after a move.
+func (d *DamageRegion) setAfter(a *DamageRegion) {
+	d.nAfter = copy(d.after[:], a.rects[:a.n])
+}
+
+// AfterMove returns the areas of the new frame inside the destination of the
+// move that its copy leaves wrong, which [DamageRegion.Residual] includes: the
+// places of items that stay where they are, such as a fixed header, or that
+// changed in the frame, and what the copy carried over them. Without a move it
+// is empty.
+func (d *DamageRegion) AfterMove() []Rect {
+	if !d.hasMove || d.nAfter == 0 {
+		return nil
+	}
+	return append([]Rect(nil), d.after[:d.nAfter]...)
+}
+
+// addAfter notes a rectangle added after a move was found.
+func (d *DamageRegion) addAfter(r Rect) {
+	if d.nAfter < len(d.after) {
+		d.after[d.nAfter] = r
+		d.nAfter++
+		return
+	}
+	for i := 0; i < d.nAfter; i++ {
+		r = unionRect(d.after[i], r)
+	}
+	d.after[0], d.nAfter = r, 1
 }
 
 func nonEmpty(r Rect) bool { return r.W > 0 && r.H > 0 }
@@ -31,7 +76,11 @@ func (d *DamageRegion) Add(r Rect) {
 	if !nonEmpty(r) {
 		return
 	}
-	d.hasMove = false
+	if d.hasMove && d.KeepsMoveOverLaterDamage {
+		d.addAfter(r)
+	} else {
+		d.hasMove = false
+	}
 	for again := true; again; {
 		again = false
 		for i := 0; i < d.n; i++ {
@@ -74,7 +123,7 @@ func (d *DamageRegion) Len() int { return d.n }
 func (d *DamageRegion) Empty() bool { return d.n == 0 }
 
 // Clear empties the region.
-func (d *DamageRegion) Clear() { d.n, d.hasMove = 0, false }
+func (d *DamageRegion) Clear() { d.n, d.hasMove, d.view, d.nAfter = 0, false, Rect{}, 0 }
 
 // Bounds returns the bounding rectangle of everything damaged.
 func (d *DamageRegion) Bounds() Rect {
@@ -110,6 +159,7 @@ func (d *DamageRegion) Device(dpr float64) (x0, y0, x1, y1 int) {
 // that changed.
 func ComputeDamage(prev, next *DisplayList, d *DamageRegion) {
 	fresh := d.n == 0
+	d.nAfter = 0
 	defer func() {
 		if fresh && d.n > 0 {
 			findMove(prev, next, d)
