@@ -456,6 +456,10 @@ func (c *layoutCtx) addColGroup(m *tblModel, g *Box) {
 			if v, ok := c.attrInt(g.Node, "span"); ok && v >= 1 {
 				n = v
 			}
+		} else if c.isTag(g, "::before") || c.isTag(g, "::after") {
+			// Generated content makes a column group with no columns of its
+			// own: there is no span attribute to count (observed in browsers).
+			n = 0
 		}
 		for i := 0; i < n && len(m.cols) < maxTableColumns; i++ {
 			col := tblCol{grp: g, fixed: -1, pct: -1, collapsed: g.Style.Visible == VisibilityCollapse}

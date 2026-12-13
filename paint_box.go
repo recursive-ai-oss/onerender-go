@@ -1044,9 +1044,36 @@ func (q *painter) paintReplaced(op *paintOp) {
 	// whatever image-orientation says (CSS Images 3 section 5.2).
 	h, nat, ok := q.p.imageNamed(src, st.ImageOrientationNone && !isFrameTag(t.nodes[f.Node].tag))
 	if !ok || nat.empty {
+		q.paintBrokenImage(f, op)
 		return
 	}
 	q.paintReplacedImage(f, op, h, nat, density)
+}
+
+// paintBrokenImage frames an img whose picture could not be loaded and that
+// keeps a box of its own: with no alternative text the box shows a 1 px
+// silver frame inside its content edge (HTML Standard section 15.4.4;
+// observed in browsers). A box left empty, one with alt text and one with
+// an empty alt attribute (decorative) show no frame.
+func (q *painter) paintBrokenImage(f *Fragment, op *paintOp) {
+	t := q.p.tree
+	n := &t.nodes[f.Node]
+	if n.tag != "img" || n.cd().altMode || n.cd().emptyImg {
+		return
+	}
+	if _, has := t.Attr(f.Node, "alt"); has {
+		return
+	}
+	box := q.geomOf(f, op.x, op.y).cb
+	if !(box.W >= 2 && box.H >= 2) {
+		return
+	}
+	p := SolidPaint(Color{0xc0 / 255.0, 0xc0 / 255.0, 0xc0 / 255.0, 1})
+	q.l.SetNode(f.Node)
+	q.l.FillRect(q.uid(f.Node, partImage, 1), Rect{box.X, box.Y, box.W, 1}, p)
+	q.l.FillRect(q.uid(f.Node, partImage, 2), Rect{box.X, box.Y + box.H - 1, box.W, 1}, p)
+	q.l.FillRect(q.uid(f.Node, partImage, 3), Rect{box.X, box.Y + 1, 1, box.H - 2}, p)
+	q.l.FillRect(q.uid(f.Node, partImage, 4), Rect{box.X + box.W - 1, box.Y + 1, 1, box.H - 2}, p)
 }
 
 // paintReplacedImage draws an image into the content box of a replaced
@@ -1267,7 +1294,7 @@ func (q *painter) tablePartCells(f *Fragment, x, y float64) (cells []Rect, ok bo
 						if rtl {
 							edge = r.Y + r.H
 						}
-						if edge < y-0.5 || edge > y+f.H+0.5 {
+						if !startsInColumn(edge, y, f.H, rtl) {
 							continue
 						}
 					} else {
@@ -1275,7 +1302,7 @@ func (q *painter) tablePartCells(f *Fragment, x, y float64) (cells []Rect, ok bo
 						if rtl {
 							edge = r.X + r.W
 						}
-						if edge < x-0.5 || edge > x+f.W+0.5 {
+						if !startsInColumn(edge, x, f.W, rtl) {
 							continue
 						}
 					}
@@ -1294,6 +1321,16 @@ func (q *painter) tablePartCells(f *Fragment, x, y float64) (cells []Rect, ok bo
 		return cells[i].X < cells[j].X
 	})
 	return cells, true
+}
+
+// startsInColumn reports whether the inline start edge of a cell lies in a
+// column that spans [start, start+size]. A cell that starts exactly where the
+// column ends belongs to the next column, so only the far edge is open.
+func startsInColumn(edge, start, size float64, rtl bool) bool {
+	if rtl {
+		return edge > start+0.5 && edge <= start+size+0.5
+	}
+	return edge >= start-0.5 && edge < start+size-0.5
 }
 
 // withTextClip runs paint with everything cut to the glyph outlines of the

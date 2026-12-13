@@ -1786,7 +1786,7 @@ func (q *painter) buildContext(f *Fragment, ox, oy float64, sc *scopeNode, dst *
 			continue
 		}
 		st := cb.Style
-		if cb.Atomic && c.Kind == FragBox {
+		if (cb.Atomic || cb.Kind == BoxReplaced) && c.Kind == FragBox {
 			if cut, ok := q.ellipsisCut(c); ok && cut.hide {
 				continue // hidden to make room for the text-overflow string
 			}

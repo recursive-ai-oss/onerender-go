@@ -266,11 +266,27 @@ func (r *renderer) prepare() {
 			}
 		default:
 			if q := int(it.Parent); q >= 0 {
-				r.bounds[q] = unionR(r.bounds[q], it.Root)
-				r.layerB[q] = unionR(r.layerB[q], it.Layer)
+				root, layer := it.Root, it.Layer
+				if it.Kind == onerender.ItemGlyphRun {
+					// The font's ascent and descent are not the ink: accents and
+					// descenders reach past them, and a group sized from its
+					// items would cut those rows off.
+					pad := math.Max(1, r.l.RunOf(i).Size/8)
+					root, layer = padRect(root, pad), padRect(layer, pad)
+				}
+				r.bounds[q] = unionR(r.bounds[q], root)
+				r.layerB[q] = unionR(r.layerB[q], layer)
 			}
 		}
 	}
+}
+
+// padRect grows a rectangle by pad on every side; an empty one stays empty.
+func padRect(a onerender.Rect, pad float64) onerender.Rect {
+	if a.W <= 0 || a.H <= 0 {
+		return a
+	}
+	return onerender.Rect{X: a.X - pad, Y: a.Y - pad, W: a.W + 2*pad, H: a.H + 2*pad}
 }
 
 func unionR(a, b onerender.Rect) onerender.Rect {
