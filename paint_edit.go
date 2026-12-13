@@ -55,7 +55,10 @@ type editNote struct {
 	stack   []*Box
 	// old holds the fragments of the block as the list was painted from them,
 	// first the earliest of them that paints in the line phase of its context.
-	old     map[*Fragment]uint8
+	old map[*Fragment]uint8
+	// outBox gives the box of each of those fragments that has an outline, which
+	// the layout frees along with the fragment.
+	outBox  map[*Fragment]*Box
 	first   *Fragment
 	snapBad bool
 	fstack  []snapEnt
@@ -80,6 +83,7 @@ func (e *editNote) reset() {
 func (p *Page) noteEdit(f *Fragment, atom bool, lv []outerLevel) {
 	e := &p.pedit
 	p.editLayouts++
+	p.restampCarried()
 	if !e.set {
 		e.set, e.from = true, p.editLayouts-1
 	} else if e.f != f || e.atom != atom || len(e.anc) != len(lv) {
@@ -151,6 +155,10 @@ func (p *Page) snapEdit(f *Fragment) {
 		e.old = map[*Fragment]uint8{}
 	}
 	clear(e.old)
+	if e.outBox == nil {
+		e.outBox = map[*Fragment]*Box{}
+	}
+	clear(e.outBox)
 	e.first, e.snapBad = nil, false
 	stack := append(e.fstack[:0], snapEnt{f: f})
 	for n := 0; len(stack) > 0; n++ {
@@ -164,6 +172,9 @@ func (p *Page) snapEdit(f *Fragment) {
 		inl := x.inl || g != f && g.Kind != FragBox
 		if g != f && g.Kind == FragBox && g.Box != nil && (g.Box.Atomic || g.Box.Kind != BoxBlock) {
 			inl = true // painted as a unit in the line phase
+		}
+		if g.Box != nil && g.Box.Style != nil && hasOutline(g.Box.Style) {
+			e.outBox[g] = g.Box
 		}
 		if inl {
 			e.old[g] = 2
@@ -189,9 +200,6 @@ func editBoxOK(b *Box, atom bool) bool {
 	st := b.Style
 	if st == nil || b.OutOfFlow || st.Position != PositionStatic || st.Float != FloatNone || st.Transform != "" || st.Opacity != 1 ||
 		st.Paint.Clip != nil || boxEstablishesStackingContext(b) {
-		return false
-	}
-	if !atom && b.Kind != BoxText && b.Kind != BoxBreak && hasOutline(st) {
 		return false
 	}
 	switch b.Kind {
@@ -243,7 +251,10 @@ func editTopOK(b *Box, atom bool) bool {
 	if atom {
 		return b.Atomic
 	}
-	return !b.Atomic && st.OverflowX == OverflowVisible && st.OverflowY == OverflowVisible && st.Contain == 0
+	// A box that clips or scrolls what it holds paints its content in a scope
+	// of its own and its scroll bars after it; both are made again with the
+	// block's other ops, so the bars follow the scroll range the edit changed.
+	return !b.Atomic && st.Contain == 0 && (st.Display == DisplayBlock || st.Display == DisplayFlowRoot)
 }
 
 // translateRecord shifts the items of record r down by dy where they stand,
@@ -374,8 +385,18 @@ func (q *painter) replaceRun(a, b int, ops []paintOp, sc0 *scopeNode) bool {
 		}
 		end = start
 	}
+	// A run that lies inside a scope the box opens (the content of a box that
+	// clips or scrolls) is painted from that scope, whose push the items
+	// around the run already hold.
+	base := sc0
+	if b > a && parent >= 0 && len(ops) > 0 {
+		var ok bool
+		if base, ok = rebaseScope(o.recs[a].op.sc, sc0, ops[0].sc); !ok {
+			return false
+		}
+	}
 	for i := range ops {
-		if !descends(ops[i].sc, sc0) {
+		if !descends(ops[i].sc, base) {
 			return false
 		}
 	}
@@ -383,9 +404,9 @@ func (q *painter) replaceRun(a, b int, ops []paintOp, sc0 *scopeNode) bool {
 	q.recBuf = q.recBuf[:0]
 	q.recs = &q.recBuf // not a local: its address would put the record buffer on the heap
 	q.recBad = false
-	q.base, q.floor, q.open = sc0, 0, q.open[:0]
+	q.base, q.floor, q.open = base, 0, q.open[:0]
 	q.emitOps(ops)
-	q.setChain(sc0)
+	q.setChain(base)
 	q.recs = nil
 	buf := q.recBuf
 	if q.err != nil || q.recBad {
@@ -418,6 +439,49 @@ func (q *painter) replaceRun(a, b int, ops []paintOp, sc0 *scopeNode) bool {
 		}
 	}
 	return true
+}
+
+// outlineRecord finds the record of the outline of box bx among those that lie
+// outside the runs [a,b) and [c,d), the ones painted again where they stand,
+// or -1. Boxes whose outline lies inside a run are painted with it.
+func outlineRecord(recs []opRec, e *editNote, F *Fragment, bx *Box, a, b, c, d int) int {
+	if bx == nil {
+		return -1
+	}
+	for i := range recs {
+		r := &recs[i]
+		if r.op.kind == opOutline && r.op.f != F && e.outBox[r.op.f] == bx && e.old[r.op.f] != 0 && (i < a || i >= b && i < c || i >= d) {
+			return i
+		}
+	}
+	return -1
+}
+
+// rebaseScope finds the scope a new op lies in that stands where the old
+// record's scope did, counted in steps below sc0, the scope the box was painted
+// in.
+func rebaseScope(old, sc0, nw *scopeNode) (*scopeNode, bool) {
+	d := 0
+	for s := old; s != sc0; s = s.parent {
+		if s == nil || d > ListMaxScopeDepth {
+			return nil, false
+		}
+		d++
+	}
+	dn := 0
+	for s := nw; s != sc0; s = s.parent {
+		if s == nil || dn > ListMaxScopeDepth {
+			return nil, false
+		}
+		dn++
+	}
+	if dn < d {
+		return nil, false
+	}
+	for ; dn > d; dn-- {
+		nw = nw.parent
+	}
+	return nw, true
 }
 
 // repaintCanvas paints the canvas background again over the items it made.
@@ -598,7 +662,15 @@ func (p *Page) patchEdit(l *DisplayList, opts PaintOptions, mk paintMark) bool {
 	if a < 0 || o.cull && recs[a].parent != -1 {
 		return false
 	}
-	cls := func(i int) uint8 { return e.old[recs[i].op.f] }
+	// The block's own scroll bars and resize handle are painted after its
+	// lines.
+	cls := func(i int) uint8 {
+		c := e.old[recs[i].op.f]
+		if c == 1 && recs[i].op.f == F && (recs[i].op.kind == opScrollbars || recs[i].op.kind == opResizeHandle) {
+			return 2
+		}
+		return c
+	}
 	b := a + 1
 	for b < len(recs) && (e.atom && cls(b) != 0 || !e.atom && cls(b) == 1) {
 		b++
@@ -644,6 +716,24 @@ func (p *Page) patchEdit(l *DisplayList, opts PaintOptions, mk paintMark) bool {
 	if !e.atom && len(dst) > 0 && dst[len(dst)-1].kind == opOutline && dst[len(dst)-1].f == F {
 		// the block's own outline belongs to the end of its context
 		dst = dst[:len(dst)-1]
+	}
+	// The outlines of the boxes inside the block are painted with the outlines
+	// of the stacking context, long after the block's own ops; they are made
+	// again where their records stand.
+	var outNew []paintOp
+	var outAt []int
+	if !e.atom {
+		keep := dst[:0:0]
+		for _, op := range dst {
+			if op.kind == opOutline && op.f != F {
+				if i := outlineRecord(recs, e, F, op.f.Box, a, b, c, d); i >= 0 {
+					outNew, outAt = append(outNew, op), append(outAt, i)
+					continue
+				}
+			}
+			keep = append(keep, op)
+		}
+		dst = keep
 	}
 	clean := len(ls.neg)+len(ls.zero)+len(ls.pos)+len(ls.out) == 0 && len(q.deferred) == 0
 	pl.putLists(ls)
@@ -714,6 +804,20 @@ func (p *Page) patchEdit(l *DisplayList, opts PaintOptions, mk paintMark) bool {
 	}
 	for _, bx := range e.boxes {
 		delete(l.lineRuns, bx)
+	}
+	if !e.atom {
+		// Every outline record outside the runs has its op again, and the
+		// other way round (a ring that appears or goes is painted in full).
+		for i := range recs {
+			if r := &recs[i]; r.op.kind == opOutline && r.op.f != F && e.old[r.op.f] != 0 && (i < a || i >= b && i < c || i >= d) && !slices.Contains(outAt, i) {
+				return false
+			}
+		}
+		for k := len(outAt) - 1; k >= 0; k-- {
+			if !q.replaceRun(outAt[k], outAt[k]+1, outNew[k:k+1], sc0) {
+				return false
+			}
+		}
 	}
 	if !tail(d, len(o.recs)) {
 		return false

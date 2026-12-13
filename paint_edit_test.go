@@ -28,6 +28,9 @@ func TestLayoutAloneEditPatchesList(t *testing.T) {
 		{"input", `<!doctype html><body style="margin:0">` + rows(3) + `<input id=t style="width:100px">` + rows(60), []string{"a", "b", "c", "Backspace", "d"}, 5},
 		{"host", `<!doctype html><body style="margin:0">` + rows(3) + `<div id=t contenteditable style="width:300px"></div>` + rows(30), []string{"a", "Enter", "b", "Backspace", "c", "Enter", "Enter", "d", "Backspace", "Backspace", "Backspace"}, 9},
 		{"host margins", `<!doctype html><body style="margin:0">` + rows(3) + `<div id=t contenteditable style="width:300px;margin:9px 0;background:#eef;border:1px solid"></div>` + rows(30), []string{"a", "Enter", "b", "Backspace", "c", "Enter", "Backspace", "Backspace"}, 7},
+		{"host in a scroller", `<!doctype html><body style="margin:0">` + rows(3) + `<div style="height:200px;width:400px;overflow:auto"><div id=t contenteditable style="width:300px"></div>` + rows(30) + `</div>` + rows(10), []string{"a", "Enter", "b", "Enter", "Enter", "c", "Backspace", "Backspace", "Enter", "d", "Backspace"}, 9},
+		// a line that makes the box scroll, or stop scrolling, is a full layout
+		{"host at the end of a scroller", `<!doctype html><body style="margin:0">` + rows(3) + `<div style="height:120px;width:400px;overflow:auto">` + rows(3) + `<div id=t contenteditable style="width:300px">x</div></div>` + rows(10), []string{"a", "Enter", "b", "Enter", "Enter", "c", "Backspace", "Backspace", "Enter", "d", "Backspace"}, 5},
 		{"nested host", `<!doctype html><body style="margin:0">` + rows(3) + `<div style="padding:3px;border:1px solid"><div id=t contenteditable style="width:300px"><p>one</p><p>two</p></div><p>after</p></div>` + rows(30), []string{"a", "Enter", "b", "Backspace", "Enter", "Enter", "Backspace", "Backspace"}, 4},
 	}
 	for _, c := range cases {

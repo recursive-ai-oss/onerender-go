@@ -31,6 +31,18 @@ var patchShapes = []patchShape{
 	{"host", func(rows int, v string) string {
 		return `<!doctype html><body style="margin:0">` + editRows(rows) + `<div id=t contenteditable style="width:260px;margin:5px 0;background:#eef"></div>` + editRows(rows)
 	}, false},
+	{"host in a scroller", func(rows int, v string) string {
+		return `<!doctype html><body style="margin:0">` + editRows(rows) + `<div style="height:110px;width:300px;overflow:auto;border:2px solid #888"><div id=t contenteditable style="width:200px"></div>` + editRows(rows+4) + `</div>` + editRows(rows)
+	}, false},
+	{"host at the end of a scroller", func(rows int, v string) string {
+		return `<!doctype html><body style="margin:0">` + editRows(rows) + `<div style="height:90px;width:300px;overflow:scroll;background:#fed"><p>top</p><div id=t contenteditable style="width:200px">x</div></div><p>after</p>` + editRows(rows)
+	}, false},
+	{"textarea in a scroller", func(rows int, v string) string {
+		return `<!doctype html><body style="margin:0"><div style="height:130px;width:300px;overflow:auto">` + editRows(rows) + `<textarea id=t style="width:200px;height:60px">` + v + `</textarea>` + editRows(rows) + `</div>` + editRows(rows)
+	}, true},
+	{"host in a scroller with classic bars", func(rows int, v string) string {
+		return `<!doctype html><body style="margin:0">` + editRows(rows) + `<div style="height:110px;width:300px;overflow:auto;border:2px solid #888"><div id=t contenteditable style="width:200px"></div>` + editRows(rows+4) + `</div>` + editRows(rows)
+	}, false},
 	{"nested host", func(rows int, v string) string {
 		return `<!doctype html><body style="margin:0">` + editRows(rows) + `<section style="padding:3px;border:1px solid"><div id=t contenteditable style="width:260px"><p>one</p></div><p>after</p></section>` + editRows(rows)
 	}, false},
@@ -60,7 +72,7 @@ func TestPatchEqualsFreshRandom(t *testing.T) {
 				rnd := rand.New(rand.NewSource(seed))
 				rows := 2 + rnd.Intn(4)
 				dpr := [...]float64{1, 2, 1.5}[seed%3]
-				p := dprPage(t, sh.html(rows, ""), dpr)
+				p := dprPageBars(t, sh.html(rows, ""), dpr, strings.Contains(sh.name, "classic"))
 				h := byID(t, p, "t")
 				p.Focus(h, FocusOptions{FromKeyboard: true})
 				p.Layout()
@@ -110,8 +122,17 @@ func TestPatchEqualsFreshRandom(t *testing.T) {
 
 // dprPage is a page of 500 by 360 px at a device pixel ratio.
 func dprPage(tb testing.TB, src string, dpr float64) *Page {
+	return dprPageBars(tb, src, dpr, false)
+}
+
+// dprPageBars is dprPage with classic scroll bars when asked.
+func dprPageBars(tb testing.TB, src string, dpr float64, classic bool) *Page {
 	tb.Helper()
-	p := NewPage(Options{Width: 500, Height: 360, DevicePixelRatio: dpr, Fonts: loadTestFonts(tb)})
+	o := Options{Width: 500, Height: 360, DevicePixelRatio: dpr, Fonts: loadTestFonts(tb)}
+	if classic {
+		o.Scrollbars = ScrollbarsClassic
+	}
+	p := NewPage(o)
 	if err := p.LoadDocument(parseHTML(tb, src)); err != nil {
 		tb.Fatal(err)
 	}
