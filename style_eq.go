@@ -228,7 +228,7 @@ func eqStyle(a, b *Style) bool {
 	if a.rubySpan != b.rubySpan {
 		return false
 	}
-	if a.rubyInternal != b.rubyInternal {
+	if a.rubyInternal != b.rubyInternal || a.rubyOrphan != b.rubyOrphan {
 		return false
 	}
 	if a.TextSpacingTrim != b.TextSpacingTrim {

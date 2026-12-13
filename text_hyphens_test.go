@@ -2,7 +2,6 @@ package onerender
 
 import (
 	"fmt"
-	"math"
 	"testing"
 
 	"recursiveai.org/go/onefont"
@@ -132,9 +131,7 @@ func TestMinContentWithAnywhereWrap(t *testing.T) {
 	if b := rectOf(t, p, "b").W; !near(b, one) {
 		t.Errorf("word-break: break-word width %v, want %v", b, one)
 	}
-	// Each width is a whole number of 1/64 px, rounded up from the text, so
-	// four characters may be up to three units narrower than four times one.
-	if c := rectOf(t, p, "c").W; math.Abs(c-4*one) > 4.0/64 {
+	if c := rectOf(t, p, "c").W; !near(c, 4*one) {
 		t.Errorf("overflow-wrap: break-word width %v, want %v", c, 4*one)
 	}
 	// A space that hangs at the line end is no cluster that has to fit.

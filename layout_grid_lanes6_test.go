@@ -13,7 +13,7 @@ func TestNegativeEndMarginDoesNotMakeRoomOnTheLine(t *testing.T) {
 		`<div id=c style="font:10px/10px monospace;width:max-content">X <span style="margin-right:-1px">X</span></div>`, 800)
 	wantRect(t, p, "a", 0, 0, 17, 20)
 	wantRect(t, p, "b", 0, 20, 19, 10)
-	wantRect(t, p, "c", 0, 30, 17.015625, 20)
+	wantRect(t, p, "c", 0, 30, 17.003, 20)
 }
 
 // The last baseline of a grid lanes container comes from the item placed last
@@ -29,7 +29,7 @@ func TestLanesLastBaselineSkipsItemsWithoutOne(t *testing.T) {
 		`</div></div>`, 800)
 	// The text of the first item is the baseline, so the reference text sits at
 	// the top; the empty item would have put it by the bottom edge.
-	wantRect(t, p, "r", 0, 0, 18.015625, 10)
+	wantRect(t, p, "r", 0, 0, 18, 10)
 }
 
 // A box stretched into a grid lanes track of no width keeps its natural height

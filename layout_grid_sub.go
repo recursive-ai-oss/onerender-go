@@ -422,7 +422,7 @@ func (g *gridRun) applyColContentShims() {
 			g.itemAlign(it, gCol).Kind == AlignBaseline {
 			continue
 		}
-		b, ok := g.islandBase(it)
+		b, ok := g.islandBase(it, true)
 		if !ok {
 			continue
 		}
@@ -479,7 +479,10 @@ func (g *gridRun) applyColShims() {
 		if it.st.WritingMode.blocksLeftward() {
 			dir = 2
 		}
-		b, ok := g.islandBase(it)
+		// Blocks that stack rightward line up on the central baseline of
+		// vertical text; leftward ones on the alphabetic baseline measured
+		// from the right (observed in browsers, as the reference tests show).
+		b, ok := g.islandBase(it, it.st.WritingMode.blocksLeftward())
 		if !ok {
 			continue
 		}
@@ -635,7 +638,7 @@ func (g *gridRun) alignLanesIslandBaselines() {
 		if it.st.WritingMode.blocksLeftward() {
 			dir = 2
 		}
-		b, ok := g.islandBase(it)
+		b, ok := g.islandBase(it, false)
 		if !ok {
 			continue
 		}
@@ -708,8 +711,10 @@ func (g *gridRun) startMargin(it *gItem) float64 {
 
 // islandBase measures an item of the other writing mode and returns where its
 // first baseline lies from the side its blocks start at.
-func (g *gridRun) islandBase(it *gItem) (float64, bool) {
+func (g *gridRun) islandBase(it *gItem, alpha bool) (float64, bool) {
 	c := g.c
+	c.islandAlpha = alpha
+	defer func() { c.islandAlpha = false }()
 	if room, ok := g.rowRoom(it); ok {
 		c.islandRoom, c.hasIslandRoom = room, true
 		defer func() { c.hasIslandRoom = false }()

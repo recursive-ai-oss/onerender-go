@@ -17,7 +17,7 @@ func fixRubyDisplay(st, ps *Style, n onehtml.Node, styles *onehtml.Styles) {
 	if ps != nil {
 		parent = ps.Display
 	}
-	if ps != nil && ps.rubyInternal && (ps.Display == DisplayRuby || ps.Display == DisplayInline) && !st.IsOutOfFlow() {
+	if ps != nil && ps.rubyInternal && (ps.Display == DisplayRuby || ps.Display == DisplayInline || ps.rubyOrphan) && !st.IsOutOfFlow() {
 		// A block-level child of a ruby container, or of ruby markup with no
 		// ruby parent, becomes the inline-level box of the same kind (CSS Ruby 1
 		// section 4.2). Inside real bases and annotations, which are block
