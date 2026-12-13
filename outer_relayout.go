@@ -36,7 +36,6 @@ type outerLevel struct {
 	endOK          bool
 	oldEnd, newEnd float64
 	shift          float64 // how far the children after idx move
-	dh             float64 // how far the height of the level changes
 }
 
 const maxOuterChain = 96
@@ -152,7 +151,7 @@ func (p *Page) outerAncestor(a *Box, fa *Fragment) (*layoutCache, bool) {
 	}
 	ca := cacheOf(a, fa)
 	if ca == nil || !ca.valid || ca.pctDep || ca.hUse || ca.zeroPct || ca.softPct || len(ca.pending) != 0 || len(ca.floats) != 0 || ca.through || ca.cleared ||
-		ca.key.bars != (barSet{}) || a.bars != (barSet{}) {
+		ca.key.qfill != 0 || ca.key.bars != (barSet{}) || a.bars != (barSet{}) {
 		return nil, false
 	}
 	for _, k := range fa.Children {
@@ -318,24 +317,7 @@ func (p *Page) outerApply(of, nf *Fragment, old, nc *layoutCache) bool {
 		l.h = l.f.H
 		if l.auto {
 			l.h += shift
-			if fill := l.ca.key.qfill; fill != 0 {
-				// In quirks mode html and body are at least as tall as the
-				// viewport leaves them (HTML Standard section 15.3.1), so the
-				// height is the content's or the fill, whichever is larger.
-				// A box that stood at the fill has a content height this
-				// layout did not record: it stays at the fill only while the
-				// content does not grow.
-				switch {
-				case l.f.H > fill+outerEps:
-					l.h = math.Max(l.f.H+shift, fill)
-				case shift <= 0:
-					l.h = l.f.H
-				default:
-					return false
-				}
-			}
 		}
-		l.dh = l.h - l.f.H
 		l.endOK = false
 		if l.ca.endKind == endLine {
 			if l.idx == len(kids)-1 && !endOK {
@@ -391,7 +373,7 @@ func (p *Page) outerApply(of, nf *Fragment, old, nc *layoutCache) bool {
 		f.H = l.h
 		f.hasBase, f.baseline, f.lastBase = l.has, l.base, l.last
 		if l.auto {
-			l.ca.dBot += l.dh
+			l.ca.dBot += l.shift
 		}
 		if l.endOK {
 			l.ca.dEnd = l.newEnd - (f.absY - l.ca.dTop)
