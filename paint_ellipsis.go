@@ -111,7 +111,7 @@ func (q *painter) lineEllipsis(line, cont *Fragment, cs *Style) map[*Fragment]el
 			leaves = append(leaves, leaf{fr.f, fr.off, fr.top, false})
 			continue
 		}
-		if fr.f != line && fr.f.Kind == FragBox && fr.f.Box != nil && fr.f.Box.Atomic && !fr.f.Box.OutOfFlow {
+		if fr.f != line && fr.f.Kind == FragBox && fr.f.Box != nil && (fr.f.Box.Atomic || fr.f.Box.Kind == BoxReplaced) && !fr.f.Box.OutOfFlow {
 			// An inline-block or replaced box is hidden whole when the string
 			// needs its room (CSS Overflow 4 section 3.3); what it holds is
 			// no part of the line.

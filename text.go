@@ -1477,7 +1477,7 @@ func textSourceMap(data string, st *Style, flags uint8) []int32 {
 		// The hyphens the paragraph inserted belong to no source character:
 		// each maps to the character after it.
 		var hm []int32
-		autoHyphens(nil, col, st.Lang, &hm)
+		autoHyphens(nil, col, st.Lang, &hm, nil, nil)
 		nm := make([]int32, len(hm))
 		for i, k := range hm {
 			nm[i] = cm[k]

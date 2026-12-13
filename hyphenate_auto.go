@@ -1,6 +1,7 @@
 package onerender
 
 import (
+	"bytes"
 	"unicode"
 	"unicode/utf8"
 
@@ -15,8 +16,11 @@ import (
 // hyphenation break does, so the line breaker needs no second kind of
 // opportunity. When m is not nil it is extended, for each byte of the result,
 // with the index in text of the byte it came from (an inserted hyphen maps to
-// the byte that follows it).
-func autoHyphens(dst []byte, text []byte, lang string, m *[]int32) []byte {
+// the byte that follows it). A word that goes on in neighbouring text of the
+// paragraph (another text node or element) is given as pre, the letters
+// before text, and post, the letters after it: its points are those of the
+// whole word, and the text gets the ones that fall inside it.
+func autoHyphens(dst []byte, text []byte, lang string, m *[]int32, pre, post []byte) []byte {
 	h := hyphen.For(lang)
 	if h == nil {
 		for i := range text {
@@ -46,14 +50,30 @@ func autoHyphens(dst []byte, text []byte, lang string, m *[]int32) []byte {
 		j := i + n
 		for j < len(text) {
 			r2, n2 := utf8.DecodeRune(text[j:])
-			if !unicode.IsLetter(r2) && !unicode.IsMark(r2) {
+			if !unicode.IsLetter(r2) && !unicode.IsMark(r2) && r2 != 0xAD {
 				break
 			}
 			j += n2
 		}
 		word := text[i:j]
-		pts := h.Breaks(string(word))
-		k, at := 0, 0
+		full, lead := word, 0
+		if i == 0 && len(pre) > 0 {
+			full = append(append([]byte(nil), pre...), full...)
+			lead = utf8.RuneCount(pre)
+		}
+		if j == len(text) && len(post) > 0 {
+			full = append(append([]byte(nil), full...), post...)
+		}
+		var pts []int
+		if !bytes.Contains(full, []byte{0xC2, 0xAD}) {
+			// A word with a soft hyphen of its own has the author's break
+			// points only (CSS Text 4 section 5.1).
+			pts = h.Breaks(string(full))
+		}
+		k, at := 0, lead
+		for k < len(pts) && pts[k] < lead {
+			k++
+		}
 		for o := 0; o < len(word); {
 			if k < len(pts) && pts[k] == at {
 				dst = append(dst, 0xC2, 0xAD)
@@ -76,4 +96,64 @@ func autoHyphens(dst []byte, text []byte, lang string, m *[]int32) []byte {
 // in a language there are patterns for.
 func hyphensAuto(st *Style) bool {
 	return st != nil && st.Hyphens == HyphensAuto && st.Lang != "" && hyphen.For(st.Lang) != nil
+}
+
+// wordBefore returns the letters at the end of the paragraph text so far that
+// a word in the text after them goes on from (at most 64 bytes).
+func wordBefore(ps []byte) []byte {
+	i := len(ps)
+	for i > 0 && len(ps)-i < 64 {
+		r, n := utf8.DecodeLastRune(ps[:i])
+		if !unicode.IsLetter(r) && !unicode.IsMark(r) {
+			break
+		}
+		i -= n
+	}
+	return ps[i:]
+}
+
+// wordAfter collects the letters that follow the box being built in the
+// paragraph: the rest of the open boxes' children, descending into inline
+// boxes and stopping at anything else (at most 64 bytes).
+func wordAfter(stack []inlineFrame) []byte {
+	var out []byte
+	var walk func(bx *Box, from, depth int) bool
+	walk = func(bx *Box, from, depth int) bool {
+		for k := from; k < len(bx.Children); k++ {
+			c := bx.Children[k]
+			switch {
+			case c.OutOfFlow:
+				continue
+			case c.Kind == BoxText:
+				for _, r := range c.Text {
+					if !unicode.IsLetter(r) && !unicode.IsMark(r) {
+						return false
+					}
+					out = utf8.AppendRune(out, r)
+				}
+			case c.Kind == BoxInline && !c.Atomic && depth < 8:
+				if !walk(c, 0, depth+1) {
+					return false
+				}
+			default:
+				return false
+			}
+			if len(out) >= 64 {
+				return false
+			}
+		}
+		return true
+	}
+	for si := len(stack) - 1; si >= 0; si-- {
+		if !walk(stack[si].box, stack[si].i, 0) {
+			break
+		}
+	}
+	return out
+}
+
+// inlineFrame is one open box of a paragraph walk and the index of its next child.
+type inlineFrame struct {
+	box *Box
+	i   int
 }

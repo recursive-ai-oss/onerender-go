@@ -67,3 +67,30 @@ func TestBrokenImageFrame(t *testing.T) {
 		t.Errorf("%d rects, want the four frame edges", n)
 	}
 }
+
+// A word split over elements hyphenates as the whole word does, and a word
+// with a soft hyphen of its own keeps only that break.
+func TestHyphensAutoAcrossElementsAndSoftHyphen(t *testing.T) {
+	html := func(inner string) float64 {
+		p := newTestPage(t, `<body lang=en style="margin:0"><div id=d style="font:16px monospace;width:6ch;hyphens:auto">`+inner+`</div>`, 400, 200)
+		r, _ := p.BoundingClientRect(byID(t, p, "d"))
+		return r.H
+	}
+	if a, b := html("highway"), html("<span>high</span>way"); a != b {
+		t.Errorf("heights %v and %v: the split word breaks differently", a, b)
+	}
+	if a, b := html("fragilistic&shy;expiali"), html("fragilistic&shy;expiali"); a != b || a < 30 {
+		t.Errorf("height %v", a)
+	}
+}
+
+// White space that collapses away before an opening quote keeps the letter
+// after the quote out of ::first-letter; with none, the letter joins it.
+func TestFirstLetterQuoteAfterBlankText(t *testing.T) {
+	n := func(html string) int {
+		return len(runBoxes(t, newTestPage(t, `<style>p{margin:0}p::first-letter{color:red}</style>`+html, 300, 100)))
+	}
+	if a, b := n(`<p><span>"</span>abc</p>`), n(`<p> <span>"</span>abc</p>`); a == b {
+		t.Errorf("runs %d and %d, want the blank to change the first letter", a, b)
+	}
+}

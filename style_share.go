@@ -38,7 +38,10 @@ var styleClassSame func(a, b *Style) bool
 // elementStyle is ComputedFrom for an element of the document. A border colour
 // left at its initial value computes to the currentcolor keyword, which
 // inherits as a keyword and so resolves against the color of the element that
-// inherits it (CSS Color 4 section 4.4).
+// inherits it (CSS Color 4 section 4.4). Where the parent's border on that
+// side is drawn, the colour taken with inherit is the parent's computed
+// colour instead (CSS 2.2 section 6.2.1), so border: inherit does not pick up
+// the child's text colour.
 func (p *Page) elementStyle(n onehtml.Node, cs *onehtml.ComputedStyle) *Style {
 	st := NewStyle()
 	if cs != nil {
@@ -46,6 +49,18 @@ func (p *Page) elementStyle(n onehtml.Node, cs *onehtml.ComputedStyle) *Style {
 	}
 	p.resolveMotionURL(st)
 	p.plaintextEditableStyle(n, cs, st)
+	if cs == nil || p.styles == nil {
+		return st
+	}
+	for i, e := range edgeProps {
+		if src, ok := cs.Source(e.color); ok && src.Inherited {
+			if pn := n.Parent(); pn.Valid() && pn.Kind() == onehtml.ElementNode {
+				if pcs := p.styles.ComputedStyle(pn); pcs != nil && borderStyleDrawn(pcs.Get(e.style)) {
+					st.BorderColor[i] = parseColor(pcs.Get(e.color))
+				}
+			}
+		}
+	}
 	return st
 }
 
@@ -238,3 +253,7 @@ func (p *Page) nextFinal() uint32 {
 	p.finSeq++
 	return p.finSeq
 }
+
+// borderStyleDrawn reports whether a computed border-style value draws a
+// border.
+func borderStyleDrawn(v string) bool { return v != "" && v != "none" && v != "hidden" }
