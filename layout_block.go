@@ -385,6 +385,9 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 	indefBefore, hUseBefore, zeroBefore, softBefore := c.indef, c.hUse, c.zeroPct, c.softPct
 	var endY float64
 	var endKind uint8
+	// rowsPlain holds while every child is a block in flow with a fragment of
+	// its own, which a later layout can carry over (see layout_rows.go).
+	rowsPlain := false
 	floatClip := false
 
 	floatsBefore := len(in.bfc.floats)
@@ -1047,11 +1050,45 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 		var prevFlow *Box
 		adjFl := false
 		pl0 := len(c.pulls)
-		for ci, ch := range b.Children {
+		var rp *rowPlan
+		rowsPlain = len(b.Children) >= minWindowKids
+		if rowsPlain && firstGiven && c.p.paged == nil && lineTrim == 0 && !trimTop && !trimBottom && legend == nil && c.ell == nil && !st.Clamp &&
+			len(cbfc.floats) == 0 && len(c.fq) == 0 && len(c.pulls) == 0 && b.cd().marker == nil {
+			rp = c.planRows(b, &key, &in)
+		}
+		for ci := 0; ci < len(b.Children); ci++ {
+			ch := b.Children[ci]
+			if rp != nil {
+				if ci == 1 && rp.skipTo > 1 {
+					if c.carryPrefix(rp, b, boxFrag, originY, byKnown && hasContent && haveBase && len(deferred) == 0 && len(unplaced) == 0 && len(cbfc.floats) == 0, &cursor, &strut, &lastBase, &prevFlow) {
+						ci = rp.skipTo
+						if ci >= len(b.Children) {
+							break
+						}
+						ch = b.Children[ci]
+					} else {
+						rp = nil
+					}
+				}
+			}
+			if rp != nil && rp.tail < len(b.Children) {
+				if ci == rp.tail && !rp.have {
+					if !rp.begin(ch) {
+						rp = nil
+					}
+				} else if ci == rp.tail+1 && rp.have {
+					if c.carryTail(rp, b, boxFrag, originY, hasContent, &cursor, &strut, &lastBase) {
+						break
+					}
+					rp = nil
+				}
+			}
 			if ch.Style.Display == DisplayNone || ch == legend {
+				rowsPlain = false
 				continue
 			}
 			if d := c.ell; d != nil && d.reached && !(ch.OutOfFlow && ch.Style.Float == FloatNone) {
+				rowsPlain = false
 				// Past a line-clamp container's clamp point nothing in flow is
 				// laid out. A positioned box inside it whose containing block lies
 				// outside stays, as it is not visually suppressed with the
@@ -1062,6 +1099,7 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 				continue
 			}
 			if ch.OutOfFlow {
+				rowsPlain = false
 				if ch.Style.Float != FloatNone {
 					// A float before the first resolved position waits for the
 					// collapsed margin there; later floats sit at the current
@@ -1208,6 +1246,12 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 			nfl0 := len(cbfc.floats)
 			cin.split = splits
 			out := c.layoutBlock(ch, cin)
+			if rp != nil && ci == rp.tail {
+				rp.out = out
+			}
+			if rowsPlain && !c.rowCarriable(ch, &out) {
+				rowsPlain = false
+			}
 			for _, n := range ch.cd().around {
 				seen := false
 				for _, sp := range splits {
@@ -1925,7 +1969,8 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 		}
 	}
 
-	nc := layoutCache{valid: true, key: key, frag: boxFrag, dx: bx - in.cbX, dTop: topY - in.y, dBot: by + bh - in.y, endStrut: endStrut, through: through, cleared: cleared, endKind: out.endKind, dEnd: out.endY - in.y, hFree: !hDef, hSpec: hDef && st.AspectRatio == 0, pctDep: c.indef != indefBefore, hUse: c.hUse != hUseBefore, zeroPct: c.zeroPct != zeroBefore, softPct: c.softPct != softBefore, pending: escaped, plainIn: in.plainFlow() && c.containedPlain() && c.p.paged == nil, plainAtom: b.Atomic && in.plainAtomFlow() && c.containedPlain() && c.p.paged == nil}
+	nc := layoutCache{valid: true, key: key, frag: boxFrag, dx: bx - in.cbX, dTop: topY - in.y, dBot: by + bh - in.y, endStrut: endStrut, through: through, cleared: cleared, endKind: out.endKind, dEnd: out.endY - in.y, hFree: !hDef, hSpec: hDef && st.AspectRatio == 0, pctDep: c.indef != indefBefore, hUse: c.hUse != hUseBefore, zeroPct: c.zeroPct != zeroBefore, softPct: c.softPct != softBefore, pending: escaped, plainIn: in.plainFlow() && c.containedPlain() && c.p.paged == nil, plainAtom: b.Atomic && in.plainAtomFlow() && c.containedPlain() && c.p.paged == nil,
+		rows: rowsPlain && len(boxFrag.Children) == len(b.Children), style: st, x0: in.cbX, y0: in.y}
 	if c.p.pp.tracking {
 		c.p.pp.note(b, &nc, inlineMode, floatsBefore == 0 && len(in.bfc.floats) == 0 && len(c.fq) == fqBefore && len(c.pulls) == pullsBefore && !splitUsed, isRoot)
 	}
@@ -1953,6 +1998,13 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 		}
 	}()
 	*b.cache = nc
+	if nc.rows {
+		n := len(b.Children)
+		kw := &b.cdw().kw
+		*kw = kidWindow{valid: true, kver: b.kver, front: n, back: n, marked: kw.marked[:0]}
+	} else if b.cold != nil {
+		b.cold.kw.valid = false
+	}
 	if !bfcRoot {
 		if floatsBefore == 0 && len(in.bfc.floats) > 0 {
 			b.cache.floats = append([]floatRec(nil), in.bfc.floats...)

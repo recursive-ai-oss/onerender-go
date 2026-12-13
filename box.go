@@ -102,6 +102,9 @@ func (b *Box) markDirty() {
 
 // noteDirtyKid records that a change below the box came through its child c.
 func (b *Box) noteDirtyKid(c *Box) {
+	if b.cold != nil && b.cold.kw.valid {
+		b.cold.kw.note(c)
+	}
 	if !b.sub && !b.dirty {
 		b.dk, b.dkMulti = c, false
 	} else if b.dk != c {
@@ -622,6 +625,7 @@ func (p *Page) buildChildren(a *Box) {
 	var open []*Box
 	var openNodes []NodeID
 	maxBoxes := p.limits.MaxBoxes
+	win := p.childWindow(a)
 
 	// anonT is the anonymous inline-table collecting table parts met directly
 	// inside an inline box (CSS 2.2 section 17.2.1); held is the blank text
@@ -758,8 +762,12 @@ func (p *Page) buildChildren(a *Box) {
 		out = append(out, blk)
 	}
 	stack[0].cur = t.nodes[a.Node].first
-	depthLimit := p.limits.MaxBoxDepth
 	count := 0
+	if win != nil {
+		stack[0].cur = win.start
+		count = win.front
+	}
+	depthLimit := p.limits.MaxBoxDepth
 	flexParent := a.Style != nil && a.Style.IsFlexContainer()
 
 	// Run-in boxes that merge into this block come first, after its marker.
@@ -774,6 +782,10 @@ func (p *Page) buildChildren(a *Box) {
 
 	for len(stack) > 0 {
 		f := &stack[len(stack)-1]
+		if win != nil && len(stack) == 1 && f.cur == win.stop {
+			// Boxes the edit left alone follow; they are not made again.
+			f.cur = NoNode
+		}
 		if len(runIns) > 0 && len(stack) == 1 && (f.cur == NoNode || t.nodes[f.cur].pseudo != PseudoMarker) {
 			stack = append(stack, frame{id: a.Node, cur: NoNode, list: runIns, isList: true})
 			runIns = nil
@@ -1074,6 +1086,24 @@ func (p *Page) buildChildren(a *Box) {
 	endAnon()
 	// Whatever inline boxes remain open simply end here.
 	tableParent := tableParentKind(a.Style.Display) != DisplayBlock
+	if win != nil {
+		flush()
+		if needsTableFix(a, out) {
+			a.Children = p.fixTableChildren(a, win.splice(a.Children, out))
+		} else {
+			a.Children = win.splice(a.Children, out)
+		}
+		a.built = true
+		kw := &a.cdw().kw
+		if kw.valid && kw.kver == a.kver {
+			kw.front, kw.back = min(kw.front, win.front), min(kw.back, win.back)
+		} else {
+			*kw = kidWindow{valid: true, front: win.front, back: win.back}
+		}
+		a.markKids()
+		kw.kver = a.kver
+		return
+	}
 	if len(out) == 0 && !flexParent && !tableParent {
 		a.Children = run
 		for _, r := range run {
@@ -1545,6 +1575,9 @@ type boxCold struct {
 	styleChanged bool
 	// rep is what a contained relayout of the box needs of its last layout.
 	rep containedRec
+	// kw says which of the box's children were made again since it was last
+	// laid out (see layout_rows.go).
+	kw kidWindow
 	// hl holds the lines of a long preformatted text by hard line.
 	hl *hardLines
 	// runIns are the run-in boxes merged into this block when its children

@@ -277,7 +277,10 @@ type Page struct {
 	lcEnv [3]float64
 	// contained counts the layouts a contained relayout answered.
 	contained int
-	lcOK      bool
+	// rowsCarried counts the layouts that carried the rows of a long block
+	// over from the last layout (see layout_rows.go).
+	rowsCarried int
+	lcOK        bool
 	// sawFloat is set when a layout since the last full one placed or replayed
 	// a float; while it is clear, no float shares a formatting context with
 	// the blocks of the page. outerLv is the scratch of an outer-size relayout.

@@ -169,8 +169,16 @@ type layoutCache struct {
 	plainIn bool
 	// plainAtom is plainIn for an inline-level box laid out as a unit.
 	plainAtom bool
-	floats    []floatRec // floats added to the shared formatting context, relative to (cbX, y)
-	pending   []pendingPos
+	// rows marks a layout of a long block whose children are all plain blocks
+	// in flow, each with exactly one fragment among its fragment's children in
+	// the same order; style, x0 and y0 are what it was laid out with, so a
+	// later layout can carry over the fragments of the children an edit left
+	// alone (see layout_rows.go).
+	rows    bool
+	style   *Style
+	x0, y0  float64
+	floats  []floatRec // floats added to the shared formatting context, relative to (cbX, y)
+	pending []pendingPos
 }
 
 type cacheKey struct {
