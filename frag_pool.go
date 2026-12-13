@@ -246,6 +246,18 @@ func (p *Page) sweepFrags() {
 	}
 	pl.markFrag(p.root)
 	pl.markBoxes(p.rootBox)
+	// What the retained list was painted from and the layouts since have not
+	// been painted yet: the fragments of the block laid out alone before the
+	// list was patched, and the blocks whose lines wait to be painted again,
+	// stay as they are until a paint has read them.
+	if p.pedit.set {
+		for f := range p.pedit.old {
+			pl.markFrag(f)
+		}
+	}
+	for i := range p.pp.cands {
+		pl.markFrag(p.pp.cands[i].frag)
+	}
 	for _, b := range p.boxOf {
 		if b != nil && b.pmk != pl.epoch {
 			pl.markBoxes(b)
