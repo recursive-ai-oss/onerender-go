@@ -157,3 +157,21 @@ type inlineFrame struct {
 	box *Box
 	i   int
 }
+
+// HyphenationPoints returns the places in word where hyphens: auto may break
+// it, for the language tag (such as "en-US"): each value i, increasing, means a
+// hyphen may follow the first i letters (counted in code points). The points
+// are those of the hyphenation patterns for the language, with the minimum
+// letters before and after a break the patterns' language asks for (CSS Text
+// 3 section 5.4). It returns nil for a language without patterns, for an
+// empty tag and for words too short to break.
+func HyphenationPoints(word, language string) []int {
+	if language == "" {
+		return nil
+	}
+	h := hyphen.For(language)
+	if h == nil {
+		return nil
+	}
+	return h.Breaks(word)
+}
