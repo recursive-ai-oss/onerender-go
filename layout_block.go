@@ -2923,7 +2923,7 @@ func (c *layoutCtx) placeRubyColumn(f *Fragment, end float64) float64 {
 				if bm := c.metricsFor(k.Box.Style); bm.ascent+bm.descent > k.Box.Style.FontSize+0.01 {
 					underOverlap = 1
 				}
-				if bm := c.metricsFor(k.Box.Style); !holdsRuby(k) && (!k.Box.Style.WritingMode.Vertical() && k.Box.Style.Emph.Mark == "" || !k.Box.Style.LineHeightNormal && math.Floor((k.H-bm.ascent-bm.descent)/2) > 0) {
+				if bm := c.metricsFor(k.Box.Style); !holdsRuby(k) && (!k.Box.Style.WritingMode.Vertical() && k.Box.Style.Emph.Mark == "" || !k.Box.Style.LineHeightNormal && halfLeadingRoom((k.H-bm.ascent-bm.descent)/2) > 0) {
 					// The annotation hangs from the base's content area, which
 					// sits in the line's leading with the half-leading rounded
 					// down; the base's box is the line height.
@@ -3021,7 +3021,7 @@ func (c *layoutCtx) placeRubyColumn(f *Fragment, end float64) float64 {
 	if b := f.Children[nOver]; b.Box != nil && b.Box.Style != nil && !holdsAtomicInline(b) && !b.Box.Style.LineHeightNormal {
 		if !holdsRuby(b) {
 			bm := c.metricsFor(b.Box.Style)
-			overHL = math.Max(0, math.Floor((b.H-bm.ascent-bm.descent)/2))
+			overHL = halfLeadingRoom((b.H - bm.ascent - bm.descent) / 2)
 		} else if top, ok := innerRubyTop(b); ok {
 			// The base holds a ruby: the outer annotation stands outside the
 			// inner ones, which hang from the inner base's content area.

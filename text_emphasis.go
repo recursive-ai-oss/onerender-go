@@ -265,8 +265,16 @@ func overMarkOverlap(st *Style, m fontMetrics) float64 {
 // halfLeadingRoom is the whole pixels of half-leading beside a font's content
 // area that hold marks or annotations: the half-leading rounded down, as the
 // annotations of a ruby take it, and nothing for a line shorter than the area.
+//
+// A half-leading of a single pixel holds nothing: only from two pixels on do
+// marks and annotations hang from the content area (observed in browsers: a
+// 24px line of 20px text grows by the whole annotation, a 24px line of 20px
+// Ahem text by what the leading does not hold).
 func halfLeadingRoom(h float64) float64 {
-	return math.Max(0, math.Floor(h+1e-6))
+	if h = math.Floor(h + 1e-6); h >= 2 {
+		return h
+	}
+	return 0
 }
 
 // emphasisRoom grows an inline box's leaded ascent a (or descent d, for marks
