@@ -705,6 +705,12 @@ func (p *Page) buildChildren(a *Box) {
 		// taken one by one as if they were its first children.
 		list   []NodeID
 		isList bool
+		// floats marks a list of the floats of a ruby annotation that this
+		// ruby base takes over.
+		floats bool
+		// segMarked is set once the first base of a ruby base container
+		// has been marked as the start of its segment.
+		segMarked bool
 		// lvl is the annotation level of the ruby text container the frame
 		// stands for, 0 outside one.
 		lvl int
@@ -738,6 +744,7 @@ func (p *Page) buildChildren(a *Box) {
 	var stack []frame
 	stack = append(stack, frame{id: a.Node, cur: NoNode})
 	rubyCols := func(r *Box) {
+		claimed := map[*Box]bool{}
 		r.Children = rubyColumns(r, r.Children, func(k *Box) bool {
 			if k.Node != NoNode {
 				// Nothing but out-of-flow boxes and blank text shows.
@@ -754,7 +761,35 @@ func (p *Page) buildChildren(a *Box) {
 				return true
 			}
 			return len(k.Children) == 0
-		}, func(k *Box) string { return p.boxText(k) }, func(k *Box) []*Box {
+		}, func(k *Box) string { return p.boxText(k) }, func(base, ann *Box) {
+			// Floats written in an annotation belong to the base it pairs with.
+			var want NodeID
+			if base != nil && ann != nil && base.Node != NoNode && ann.Node != NoNode && base.Kind == BoxBlock && !base.Anonymous {
+				for c := t.nodes[ann.Node].first; c != NoNode; c = t.nodes[c].next {
+					if isRubyFloat(t.nodes[c].style) {
+						want = ann.Node
+						break
+					}
+				}
+			}
+			if base != nil && want != NoNode && claimed[base] {
+				// A base takes the floats of one annotation only.
+				want = NoNode
+			} else if base != nil && want != NoNode {
+				claimed[base] = true
+			}
+			if base != nil && !claimed[base] && base.cd().adopt != NoNode {
+				base.cdw().adopt = NoNode
+				base.markDirty()
+			} else if base != nil && want != NoNode && base.cd().adopt != want {
+				base.cdw().adopt = want
+				base.markDirty()
+			}
+			if ann != nil && ann.cd().floatsGone != (want != NoNode) {
+				ann.cdw().floatsGone = want != NoNode
+				ann.markDirty()
+			}
+		}, func(k *Box) []*Box {
 			// A dropped annotation box still holds the boxes it generated out
 			// of flow; build them now and give up the box itself.
 			if k.Node == NoNode {
@@ -849,6 +884,17 @@ func (p *Page) buildChildren(a *Box) {
 		}
 	}
 
+	if ad := a.cd().adopt; ad != NoNode && a.Style != nil && a.Style.Display == DisplayRubyBase {
+		var fl []NodeID
+		for c := t.nodes[ad].first; c != NoNode; c = t.nodes[c].next {
+			if isRubyFloat(t.nodes[c].style) {
+				fl = append(fl, c)
+			}
+		}
+		if len(fl) > 0 {
+			stack = append(stack, frame{id: a.Node, cur: NoNode, list: fl, isList: true, floats: true})
+		}
+	}
 	for len(stack) > 0 {
 		f := &stack[len(stack)-1]
 		if win != nil && len(stack) == 1 && f.cur == win.stop {
@@ -869,10 +915,12 @@ func (p *Page) buildChildren(a *Box) {
 			}
 			cid = f.list[0]
 			f.list = f.list[1:]
-			if p.runInHostOf == nil {
-				p.runInHostOf = map[NodeID]NodeID{}
+			if !f.floats {
+				if p.runInHostOf == nil {
+					p.runInHostOf = map[NodeID]NodeID{}
+				}
+				p.runInHostOf[cid] = a.Node
 			}
-			p.runInHostOf[cid] = a.Node
 		case f.cur == NoNode:
 			endAnon()
 			if f.anon && anonR != nil {
@@ -933,6 +981,11 @@ func (p *Page) buildChildren(a *Box) {
 		}
 		st := cn.style
 		if st == nil {
+			continue
+		}
+		if f.id == a.Node && !f.floats && a.cd().floatsGone && isRubyFloat(st) {
+			// The float went to the base this annotation pairs with.
+			p.dropBoxes(cid)
 			continue
 		}
 		orphan := false
@@ -1096,6 +1149,12 @@ func (p *Page) buildChildren(a *Box) {
 			b.markDirty()
 		}
 		b.fieldset = cn.tag == "fieldset"
+		if seg := st.Display == DisplayRubyBase && f.rbc && !f.segMarked; seg != b.cd().segStart {
+			b.cdw().segStart = seg
+		}
+		if st.Display == DisplayRubyBase && f.rbc {
+			f.segMarked = true
+		}
 		if orphan && st.Display == DisplayRubyBase && rubyAfterText && !f.anon {
 			rubyLvls, rubyDirect, rubyAfterText = 0, 0, false
 		}
@@ -1258,6 +1317,11 @@ func (p *Page) styleOwner(id NodeID) NodeID {
 	return t.root
 }
 
+// isRubyFloat reports whether a style is a float, not positioned.
+func isRubyFloat(st *Style) bool {
+	return st != nil && st.Float != FloatNone && st.Position != PositionAbsolute && st.Position != PositionFixed
+}
+
 func (p *Page) queueRebuildIfNeeded(b *Box) {
 	if b.Kind == BoxBlock && b.Node != NoNode {
 		p.queueRebuild(b)
@@ -1317,7 +1381,7 @@ func (p *Page) lacksSummary(id NodeID) bool {
 // text only is one annotation over (or under) all the bases of the segment,
 // which a column around a nested ruby of the segment makes. A container with
 // no annotation keeps its children as they are.
-func rubyColumns(a *Box, kids []*Box, empty func(*Box) bool, text func(*Box) string, outOfFlow func(*Box) []*Box) []*Box {
+func rubyColumns(a *Box, kids []*Box, empty func(*Box) bool, text func(*Box) string, pair func(base, ann *Box), outOfFlow func(*Box) []*Box) []*Box {
 	isRT := func(k *Box) bool {
 		return k.Kind == BoxBlock && !k.Anonymous && k.Style != nil && k.Style.Display == DisplayRubyText
 	}
@@ -1446,6 +1510,15 @@ func rubyColumns(a *Box, kids []*Box, empty func(*Box) bool, text func(*Box) str
 		}
 		var cols []*Box
 		for i := 0; i < n; i++ {
+			for _, l := range levels {
+				if !l.span && i < len(l.list) {
+					var b *Box
+					if i < len(bases) {
+						b = bases[i]
+					}
+					pair(b, l.list[i])
+				}
+			}
 			var base *Box
 			if i < len(bases) {
 				base = bases[i]
@@ -1522,7 +1595,7 @@ func rubyColumns(a *Box, kids []*Box, empty func(*Box) bool, text func(*Box) str
 			}
 			levels[li].list = append(levels[li].list, k)
 		default:
-			if len(levels) > 0 {
+			if len(levels) > 0 || k.cd().segStart && len(bases) > 0 {
 				flush()
 			}
 			bases = append(bases, k)
@@ -1688,6 +1761,15 @@ type boxCold struct {
 	// rtImproper marks an annotation written straight in a ruby base container:
 	// it pairs with a base of its own, not with the text before it.
 	rtImproper bool
+	// segStart marks the first base of a ruby base container: it starts a
+	// new ruby segment, whose annotations are those of the text containers
+	// after its container (CSS Ruby 1 section 4).
+	segStart bool
+	// adopt is the annotation element whose floats this ruby base takes as
+	// its own first children; floatsGone marks the annotation that gave them
+	// up (CSS Ruby 1 section 2.2: an annotation does not contain floats).
+	adopt      NodeID
+	floatsGone bool
 	tmemo      *cellMemo // the last layout of a table cell
 	// trows is what a layout of a long table keeps so that a later one can
 	// lay out only the rows that changed (see table_rows.go).

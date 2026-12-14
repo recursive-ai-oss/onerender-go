@@ -331,3 +331,28 @@ func containsInt(s []int, v int) bool {
 	}
 	return false
 }
+
+// ellipsisFitsBeside reports whether the line about to be placed is the one
+// the block overflow ellipsis ends and the ellipsis alone fits in avail, next
+// to the floats. A line that would be shifted below floats stays where it is
+// then, with the ellipsis in place of its content (CSS Overflow 4 section
+// 4.2).
+func (c *layoutCtx) ellipsisFitsBeside(b *Box, pa *para, i, count int, avail float64, measure bool) bool {
+	d := c.ell
+	if d == nil || d.box != b || d.ord != count || d.reached || d.leaf != nil || d.start || d.off || measure || d.text == "" {
+		return false
+	}
+	// Shaping appends to the paragraph; what it added is taken off again.
+	nps, nlv, nit := len(pa.ps), len(pa.levels), len(pa.items)
+	nr := len(pa.runeIdx)
+	last := int32(0)
+	if nr > 0 {
+		last = pa.runeIdx[nr-1]
+	}
+	ells, w := c.ellipsisAtoms(b, pa, d.text, ellipsisLevel(pa))
+	pa.ps, pa.levels, pa.items = pa.ps[:nps], pa.levels[:nlv], pa.items[:nit]
+	if nr > 0 {
+		pa.runeIdx = append(pa.runeIdx[:nr-1], last)
+	}
+	return len(ells) > 0 && w <= avail+1e-6
+}
