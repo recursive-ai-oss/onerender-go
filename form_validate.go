@@ -21,9 +21,33 @@ const ValidityCustomError ValidityFlags = 1 << 9
 // survives a form reset. Other elements ignore it.
 func (p *Page) SetCustomValidity(id NodeID, msg string) {
 	p.refreshControls()
-	if c := p.control(id); c != nil {
+	if c := p.control(id); c != nil && c.custom != msg {
 		c.custom = msg
+		p.noteValueState(id, c)
+		p.restyleInteraction()
 	}
+}
+
+// SetUserInteracted marks a control as one the user has interacted with, which
+// makes :user-valid or :user-invalid apply to it from now on (HTML Standard
+// section 4.10.20, user interaction validity; Selectors 4). The page does it
+// itself when the user changes a control and leaves it or tries to submit its
+// form; a host calls it for the user's other ways of touching a control.
+func (p *Page) SetUserInteracted(id NodeID) {
+	p.refreshControls()
+	if c := p.control(id); c != nil && !c.userInter {
+		c.userInter = true
+		p.restyleInteraction()
+	}
+}
+
+// UserInteracted reports whether the user has interacted with a control, as
+// [Page.SetUserInteracted] marks it.
+func (p *Page) UserInteracted(id NodeID) bool {
+	if c := p.control(id); c != nil {
+		return c.userInter
+	}
+	return false
 }
 
 // CustomValidity returns the message set with [Page.SetCustomValidity].
@@ -75,9 +99,8 @@ func (p *Page) ValidationMessage(id NodeID) string {
 		}
 		return emailMessage(v)
 	case f.Has(ValidityPatternMismatch):
-		if title, ok := t.Attr(id, "title"); ok && title != "" {
-			return "Please match the requested format: " + title
-		}
+		// The title is shown beside the message in a bubble, not in it
+		// (observed in browsers).
 		return "Please match the requested format."
 	case f.Has(ValidityTooLong):
 		return "Please shorten this text to " + strconv.Itoa(p.maxLength(id)) + " characters or less (you are currently using " + strconv.Itoa(utf16Len(v)) + " characters)."
@@ -85,8 +108,14 @@ func (p *Page) ValidationMessage(id NodeID) string {
 		mn, _ := hintNonNeg(attrOr(t, id, "minlength"))
 		return "Please lengthen this text to " + strconv.Itoa(mn) + " characters or more (you are currently using " + strconv.Itoa(utf16Len(v)) + " characters)."
 	case f.Has(ValidityRangeUnderflow):
+		if c.dt != nil {
+			return "Value must be " + p.boundText(id, c, "min") + " or later."
+		}
 		return "Value must be greater than or equal to " + p.boundText(id, c, "min") + "."
 	case f.Has(ValidityRangeOverflow):
+		if c.dt != nil {
+			return "Value must be " + p.boundText(id, c, "max") + " or earlier."
+		}
 		return "Value must be less than or equal to " + p.boundText(id, c, "max") + "."
 	case f.Has(ValidityStepMismatch):
 		return stepMessage(t, id, v)
@@ -117,8 +146,11 @@ func emailMessage(v string) string {
 // mm/dd/yyyy, anything else as written.
 func (p *Page) boundText(id NodeID, c *ctl, name string) string {
 	v := attrOr(p.tree, id, name)
-	if c.typ == "date" && len(v) == 10 && v[4] == '-' && v[7] == '-' {
-		return v[5:7] + "/" + v[8:10] + "/" + v[:4]
+	if c.dt != nil {
+		if s, ok := dateBoundText(c.typ, v); ok {
+			return s
+		}
+		return v
 	}
 	if f, err := strconv.ParseFloat(strings.TrimSpace(v), 64); err == nil {
 		return msgNum(f)
@@ -174,14 +206,10 @@ func (p *Page) candidates(id NodeID) []NodeID {
 				out = append(out, n)
 			}
 		}
-	case "fieldset":
-		for i := 1; i < len(t.nodes); i++ {
-			n := NodeID(i)
-			if n != id && !t.nodes[n].removed && p.control(n) != nil && p.within(n, id) {
-				out = append(out, n)
-			}
-		}
 	}
+	// A fieldset is not a candidate for constraint validation and covers
+	// nothing: its checkValidity and reportValidity answer true without
+	// events (HTML Standard section 4.10.18.3; observed in browsers).
 	return out
 }
 
@@ -371,4 +399,70 @@ func (q *painter) paintBubble() {
 		r := Rect{b.Rect.X + bubblePadX, b.Rect.Y + bubblePadY + float64(i)*line, b.Rect.W - 2*bubblePadX, line}
 		q.popupText(b.Node, 2+i, ln, r, fg, st, true)
 	}
+}
+
+// dateBoundText writes the min or max of a date or time input as Chrome's
+// English locale does in a validation message: 01/02/2020, January 2020,
+// Week 02, 2020, 10:30 AM, 01/02/2020, 10:30 AM.
+func dateBoundText(typ, v string) (string, bool) {
+	digits := func(s string) bool {
+		if s == "" {
+			return false
+		}
+		for i := 0; i < len(s); i++ {
+			if s[i] < '0' || s[i] > '9' {
+				return false
+			}
+		}
+		return true
+	}
+	date := func(d string) (string, bool) {
+		if len(d) == 10 && d[4] == '-' && d[7] == '-' && digits(d[:4]) && digits(d[5:7]) && digits(d[8:]) {
+			return d[5:7] + "/" + d[8:10] + "/" + d[:4], true
+		}
+		return "", false
+	}
+	clock := func(t string) (string, bool) {
+		if len(t) < 5 || t[2] != ':' || !digits(t[:2]) || !digits(t[3:5]) {
+			return "", false
+		}
+		h, _ := strconv.Atoi(t[:2])
+		suffix := "AM"
+		if h >= 12 {
+			suffix = "PM"
+		}
+		if h%12 == 0 {
+			h = 12
+		} else {
+			h %= 12
+		}
+		rest := t[5:]
+		return strconv.Itoa(h) + ":" + t[3:5] + rest + " " + suffix, true
+	}
+	switch typ {
+	case "date":
+		return date(v)
+	case "month":
+		months := [...]string{"January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"}
+		if len(v) == 7 && v[4] == '-' && digits(v[:4]) && digits(v[5:]) {
+			if m, _ := strconv.Atoi(v[5:]); m >= 1 && m <= 12 {
+				return months[m-1] + " " + v[:4], true
+			}
+		}
+	case "week":
+		if len(v) == 8 && v[4:6] == "-W" && digits(v[:4]) && digits(v[6:]) {
+			return "Week " + v[6:] + ", " + v[:4], true
+		}
+	case "time":
+		return clock(v)
+	case "datetime-local":
+		if i := strings.IndexByte(v, 'T'); i > 0 {
+			d, ok1 := date(v[:i])
+			t, ok2 := clock(v[i+1:])
+			if ok1 && ok2 {
+				return d + ", " + t, true
+			}
+		}
+	}
+	return "", false
 }

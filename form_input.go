@@ -217,7 +217,9 @@ func (p *Page) styleInteraction(ctx *onehtml.StyleContext) {
 		if !n.Valid() {
 			continue
 		}
-		if v := c.vs; v.set {
+		if v := c.vs; v.customOnly {
+			fs = fs.WithValid(n, false)
+		} else if v.set {
 			if c.kind == ckText || c.kind == ckTextarea {
 				fs = fs.WithPlaceholderShown(n, v.empty)
 			}

@@ -79,6 +79,13 @@ func (p *Page) keyDown(k KeyInput) {
 	if k.Code == "" {
 		k.Code = defaultCode(k.Key)
 	}
+	if oc := p.control(st.open); oc != nil && st.open != st.focus && oc.pop != nil && (oc.dt != nil || oc.kind == ckColor) && k.Key != "Tab" {
+		// A picker a host opened has the keys while the focus is elsewhere;
+		// its release reaches the page.
+		p.pickerKey(st.open, oc, k)
+		p.restyleInteraction()
+		return
+	}
 	if g := p.popupGrab(k); g != grabNone {
 		// A popup that is open (or opens on this key) takes the key before
 		// the page sees it.

@@ -60,9 +60,12 @@ func (p *Page) hostPicksDate(id NodeID, c *ctl) bool {
 
 // ChooseDateTime commits a host's pick for a date or time input as a user's
 // choice: the value becomes v and input then change fire when it differs from
-// the old one. An empty v clears the input. It returns false, and changes
-// nothing, for an element that is not a date or time input, a disabled or
-// read-only one, or a v that is not a valid value for its type.
+// the old one. An empty v clears the input, and so does a v that is not a
+// valid value for its type, as setting the value of such an input does (HTML
+// Standard section 4.10.5.1.7, value sanitization algorithm); min, max and
+// step do not take part. It returns false, and changes nothing, for an
+// element that is not a date or time input or one that is disabled or
+// read-only.
 func (p *Page) ChooseDateTime(id NodeID, v string) bool {
 	p.refreshControls()
 	c := p.control(id)
@@ -71,14 +74,29 @@ func (p *Page) ChooseDateTime(id NodeID, v string) bool {
 	}
 	nv := ""
 	if v != "" {
-		if nv = sanitizeDateTime(c.dt.kind, v); nv == "" {
-			return false
-		}
+		nv = sanitizeDateTime(c.dt.kind, v)
 	}
 	if p.in().open == id {
 		p.in().open = NoNode
 	}
+	old := c.value
 	c.dt.load(nv)
+	// Fields cannot show every valid value (seconds the step does not ask
+	// for): the value is what was chosen.
+	if nv != "" {
+		if got := c.dt.value(); got != nv {
+			c.value = old // let the change below see a difference
+		}
+	}
+	if nv != c.dt.value() && nv != "" {
+		c.value, c.dirty = nv, true
+		p.touchControl(id, c)
+		if nv != old {
+			p.dispatchTrusted(id, "input", true, false, nil)
+			p.dispatchTrusted(id, "change", true, false, nil)
+		}
+		return true
+	}
 	p.fieldsChanged(id, c)
 	return true
 }

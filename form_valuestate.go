@@ -5,11 +5,14 @@ package onerender
 // :valid, :in-range or the user-validity classes once the value differs from
 // the attribute.
 type valueState struct {
-	set     bool // the user changed the control; the fields below apply
-	empty   bool // the value is empty
-	valid   bool // the control satisfies its constraints
-	ranged  bool // the control has a range, so inRange applies
-	inRange bool
+	set   bool // the user changed the control; the fields below apply
+	empty bool // the value is empty
+	valid bool // the control satisfies its constraints
+	// customOnly is set for a control the user has not changed that has a
+	// custom validity message: only :invalid and :valid are known.
+	customOnly bool
+	ranged     bool // the control has a range, so inRange applies
+	inRange    bool
 }
 
 // noteValueState recomputes a control's valueState after its value or
@@ -21,6 +24,11 @@ func (p *Page) noteValueState(id NodeID, c *ctl) bool {
 	switch c.kind {
 	case ckText, ckTextarea, ckRange:
 		v.set = c.dirty
+		if !v.set && c.custom != "" && p.WillValidate(id) {
+			// A custom message makes the control invalid whatever the
+			// markup says (HTML Standard section 4.10.20.2).
+			v.customOnly = true
+		}
 	case ckCheckbox, ckRadio:
 		v.set = c.checkedDirty
 	}
