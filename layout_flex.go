@@ -1729,7 +1729,7 @@ func (fx *flexRun) staticPositions(abs []*Box, out *flexOut) {
 			ax2 = staticAlign{set: true, frac: mfrac, size: cw, safe: fx.st.Flex.JustifyContent.Safe}
 			ay2 = staticAlign{set: true, frac: cfrac, size: ch, safe: self.Safe}
 		} else {
-			ax2 = staticAlign{set: true, frac: cfrac, size: cw, safe: self.Safe}
+			ax2 = staticAlign{set: true, frac: cfrac, size: cw, safe: self.Safe, orth: fx.st.WritingMode.Vertical()}
 			ay2 = staticAlign{set: true, frac: mfrac, size: ch, safe: fx.st.Flex.JustifyContent.Safe}
 		}
 		out.abs = append(out.abs, flexAbsBox{box: b, x: 0, y: 0, sx: ax2, sy: ay2})

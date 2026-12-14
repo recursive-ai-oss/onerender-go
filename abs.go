@@ -396,7 +396,13 @@ func (c *layoutCtx) placeAbsAt(pd pendingPos, cbFrag *Fragment, cb Rect, cbDir D
 	case !rAuto:
 		x = cb.X + cbW - rv - e.mr - f.W
 	case pd.sx.set:
-		x = staticX + pd.sx.offsetIn(f.W+e.ml+e.mr, staticX, cb.X, cb.X+cbW) + e.ml
+		sx := pd.sx
+		if sx.orth && f.H+e.mt+e.mb <= cbH {
+			// The safe keyword is checked along the box's own block axis
+			// here, where the box fits the containing block.
+			sx.safe = false
+		}
+		x = staticX + sx.offsetIn(f.W+e.ml+e.mr, staticX, cb.X, cb.X+cbW) + e.ml
 	case pd.grid != nil && gridRect.W >= 0 && pd.holder != nil && !pd.grid.xDone && (!pd.grid.flow || pd.grid.sx.activeStatic()):
 		free := gridRect.W - f.W - e.ml - e.mr
 		startIsEnd, selfIsEnd := rtl, selfStartIsEnd(c.frame, st, gCol)
