@@ -942,7 +942,7 @@ func (g *gridRun) lanesInlineExtent(mode int) float64 {
 	g.imposeSubs(gRow)
 	g.colW = L.availW
 	ext := g.lanesStack(L.availW, true, h)
-	return ext
+	return ceil64(ext)
 }
 
 // lanesRestretch lays an item out again so that it fills its alignment
