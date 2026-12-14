@@ -2958,7 +2958,10 @@ func (c *layoutCtx) placeRubyColumn(f *Fragment, end float64) float64 {
 		// none for Ahem), wherever the line's leading puts the base.
 		underShift = underDrop + underReach
 		if underShift >= hu {
-			underShift = 0
+			// Leading that swallows the annotation leaves it hanging from
+			// the line's bottom, lifted only by the base's content area
+			// being taller than its em.
+			underShift = underOverlap
 		}
 	} else {
 		if underLead >= hu {
