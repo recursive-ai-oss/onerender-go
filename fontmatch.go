@@ -492,7 +492,11 @@ func (s *fontSet) build(st *Style) (*fontChain, bool) {
 	}
 	for _, n := range st.FontFamily {
 		for _, g := range s.familyGroups(n) {
-			add(matchFaceAngle(g, st.FontWeight, st.FontStyle, st.FontObliqueAngle, st.FontStretch, st.FontSynthObliqueOnly), true)
+			ff := matchFaceAngle(g, st.FontWeight, st.FontStyle, st.FontObliqueAngle, st.FontStretch, st.FontSynthObliqueOnly)
+			if ff != nil && ff.doc != nil {
+				s.noteUsed(n, ff, st)
+			}
+			add(ff, true)
 		}
 		// system-ui is the platform's interface font, which follows the
 		// language: for Japanese, Korean and Chinese the regional CJK face
@@ -903,4 +907,28 @@ func (ff *FontFace) synthesis(st *Style) (bold bool, slant float64) {
 		}
 	}
 	return bold, slant
+}
+
+// noteUsed records that a style chose the face of a document rule: script
+// sees it as loaded (document.fonts). Only the rules of the family that
+// share the descriptors of the best match for the style count; the others
+// stay unloaded until something needs them.
+func (s *fontSet) noteUsed(family string, ff *FontFace, st *Style) {
+	if len(family) > 0 && family[0] == quotedGeneric {
+		family = family[1:]
+	}
+	var all []*FontFace
+	for _, d := range s.docBy[asciiLower(family)] {
+		if d.face != nil {
+			all = append(all, d.face)
+		}
+	}
+	best := matchFaceAngle(all, st.FontWeight, st.FontStyle, st.FontObliqueAngle, st.FontStretch, st.FontSynthObliqueOnly)
+	if best == nil || best.doc == nil {
+		return
+	}
+	b, d := best.doc, ff.doc
+	if b.wMin == d.wMin && b.wMax == d.wMax && b.sMin == d.sMin && b.sMax == d.sMax && b.style == d.style {
+		d.used = true
+	}
 }

@@ -32,7 +32,16 @@ type docFace struct {
 	face     *FontFace
 	more     []*FontFace // further faces of a generic keyword's family
 	order    int
+	// raw is the descriptors as the rule wrote them, for DocumentFonts.
+	raw docRaw
+	// used is set when a style chose the face; forced when script asked for it
+	// (see DocumentFonts).
+	used, forced bool
 }
+
+// docRaw holds the text of the descriptors of a rule that script can read
+// back; an empty field is the initial value.
+type docRaw struct{ family, weight, style, stretch, display, features, vars string }
 
 // fontSrc is one entry of an @font-face src descriptor.
 type fontSrc struct {
@@ -233,6 +242,7 @@ func parseFontFaceRule(r onehtml.Rule) (*docFace, bool) {
 		case "font-family":
 			if fam, ok := parseFaceFamily(v); ok {
 				d.family, haveFam = asciiLower(fam), true
+				d.raw.family = fam
 			}
 		case "src":
 			if s, ok := parseFaceSrc(v); ok {
@@ -243,18 +253,21 @@ func parseFontFaceRule(r onehtml.Rule) (*docFace, bool) {
 				d.wMin, d.wMax, d.wSet = 400, 400, false
 			} else if lo, hi, ok := parseWeightRange(v); ok {
 				d.wMin, d.wMax, d.wSet = lo, hi, true
+				d.raw.weight = asciiLower(v)
 			}
 		case "font-style":
 			if asciiLower(v) == "auto" {
 				d.style, d.stSet = FontStyleNormal, false
 			} else if st, lo, hi, ok := parseFaceStyle(v); ok {
 				d.style, d.oMin, d.oMax, d.stSet = st, lo, hi, true
+				d.raw.style = asciiLower(v)
 			}
 		case "font-stretch", "font-width":
 			if asciiLower(v) == "auto" {
 				d.sMin, d.sMax, d.sSet = 100, 100, false
 			} else if lo, hi, ok := parseStretchRange(v); ok {
 				d.sMin, d.sMax, d.sSet = lo, hi, true
+				d.raw.stretch = asciiLower(v)
 			}
 		case "unicode-range":
 			if rs, ok := parseUnicodeRange(v); ok {
@@ -262,10 +275,13 @@ func parseFontFaceRule(r onehtml.Rule) (*docFace, bool) {
 			}
 		case "font-display":
 			d.display = asciiLower(v)
+			d.raw.display = d.display
 		case "font-feature-settings":
 			d.features = parseFeatureSettings(v)
+			d.raw.features = v
 		case "font-variation-settings":
 			d.vars = parseVariationSettings(v)
+			d.raw.vars = v
 		case "ascent-override":
 			d.over.ascent = parseOverride(v, d.over.ascent)
 		case "descent-override":
@@ -346,6 +362,7 @@ func (d *docFace) load(s *fontSet) *FontFace {
 // stretch and style instead of the descriptors.
 func (d *docFace) derive(face *FontFace, own bool) *FontFace {
 	ff := *face
+	ff.doc = d
 	ff.Family = d.family
 	if !own {
 		ff.wMin, ff.wMax, ff.sMin, ff.sMax = d.wMin, d.wMax, d.sMin, d.sMax
