@@ -193,6 +193,25 @@ func (sg *shapeGeom) clipPath(inner bool) Path {
 	return sg.outer
 }
 
+// strokeInnerRRect is the inner edge of the border of a stroked rounded
+// rectangle, circle or ellipse: the rounded rectangle the border is drawn
+// around, shrunk by half the stroke on each side. Content clipped to it meets
+// the border drawn from the same edge without a seam.
+func (sg *shapeGeom) strokeInnerRRect() (Rect, Radii, bool) {
+	h := sg.strokeW / 2
+	if !sg.oR || sg.corners || !(h > 0) || !(sg.oRect.W > 2*h && sg.oRect.H > 2*h) {
+		return Rect{}, Radii{}, false
+	}
+	r := Rect{sg.oRect.X + h, sg.oRect.Y + h, sg.oRect.W - 2*h, sg.oRect.H - 2*h}
+	var rad Radii
+	for i := 0; i < 8; i += 2 {
+		if sg.oRad[i] > 0 && sg.oRad[i+1] > 0 {
+			rad[i], rad[i+1] = math.Max(sg.oRad[i]-h, 0), math.Max(sg.oRad[i+1]-h, 0)
+		}
+	}
+	return r, rad, true
+}
+
 // ringPath returns the area between two paths as one even-odd path.
 func ringPath(outer, inner Path) Path {
 	var pb PathBuilder
@@ -828,7 +847,7 @@ func (sg *shapeGeom) rrectEdge(inner bool) (Rect, Radii, bool) {
 		return sg.iRect, sg.iRad, sg.iR
 	}
 	if inner && sg.stroke {
-		return Rect{}, Radii{}, false
+		return sg.strokeInnerRRect()
 	}
 	return sg.oRect, sg.oRad, sg.oR
 }

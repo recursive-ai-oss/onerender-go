@@ -363,6 +363,9 @@ type genPart struct {
 	// gradient is a gradient used as a marker image: a box of the font's size
 	// painted with it.
 	gradient string
+	// fade is a cross-fade() image with its size, a box painted with it.
+	fade         *CrossFade
+	fadeW, fadeH float64
 	// leader marks a leader (CSS Generated Content for Paged Media 3 section
 	// 3): an inline box whose width is chosen by the page layer so that it
 	// fills its line; text is its pattern and key names it.
@@ -470,6 +473,12 @@ func (p *Page) contentParts(items []contentItem, owner NodeID, st *Style, insts 
 			}
 			u, _ := contentImage(it, p.opts.DevicePixelRatio)
 			parts = append(parts, genPart{image: u})
+		case contentFade:
+			if started || len(b) > 0 {
+				flush()
+			}
+			w, h := p.fadeNatural(it.fade.Fade)
+			parts = append(parts, genPart{fade: it.fade.Fade, fadeW: w, fadeH: h})
 		case contentTargetCounter, contentTargetCounters, contentTargetText:
 			add(p.targetText(owner, it))
 		case contentLeader:
@@ -568,6 +577,8 @@ func (p *Page) setGenChildren(id NodeID, parts []genPart) {
 			sig = append(sig, 'i')
 		case g.gradient != "":
 			sig = append(sig, 'g')
+		case g.fade != nil:
+			sig = append(sig, 'f')
 		case g.leader:
 			sig = append(sig, 'l')
 		default:
@@ -593,6 +604,8 @@ func (p *Page) setGenChildren(id NodeID, parts []genPart) {
 				t.SetAttr(c, "src", g.image)
 			case g.gradient != "":
 				t.SetStyle(c, gradientMarkerStyle(n.style, g.gradient))
+			case g.fade != nil:
+				t.SetStyle(c, fadeBoxStyle(n.style, g))
 			case g.leader:
 				t.SetStyle(c, p.leaderStyle(n.style, g.key))
 			default:
@@ -616,6 +629,8 @@ func (p *Page) setGenChildren(id NodeID, parts []genPart) {
 			t.AppendChild(id, lc)
 		} else if g.gradient != "" {
 			t.AppendChild(id, t.NewElement("span", gradientMarkerStyle(n.style, g.gradient)))
+		} else if g.fade != nil {
+			t.AppendChild(id, t.NewElement("span", fadeBoxStyle(n.style, g)))
 		} else if g.image != "" {
 			st := NewStyle()
 			st.InheritFrom(n.style)
@@ -671,6 +686,23 @@ func gradientMarkerStyle(parent *Style, grad string) *Style {
 	st.Paint.Layers = []BgLayer{{
 		Image:   parseImageValue(grad, parent.Color),
 		RepeatX: RepeatRepeat, RepeatY: RepeatRepeat,
+		Clip: areaOf("border-box"), Origin: areaOf("padding-box"),
+	}}
+	return st
+}
+
+// fadeBoxStyle is the style of the box that stands for a cross-fade() given
+// as content: an inline-block of the fade's natural size whose background is
+// the fade, each image scaled to the box (CSS Images 4 section 2.6).
+func fadeBoxStyle(parent *Style, g genPart) *Style {
+	st := NewStyle()
+	st.InheritFrom(parent)
+	st.Display = DisplayInlineBlock
+	st.Width, st.Height = PxLength(g.fadeW), PxLength(g.fadeH)
+	st.BoxSizing = BoxSizingContent
+	st.Paint.Layers = []BgLayer{{
+		Image: BgImage{Fade: g.fade}, SizeW: PercentLength(100), SizeH: PercentLength(100),
+		RepeatX: RepeatNone, RepeatY: RepeatNone,
 		Clip: areaOf("border-box"), Origin: areaOf("padding-box"),
 	}}
 	return st

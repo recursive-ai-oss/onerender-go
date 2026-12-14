@@ -162,6 +162,9 @@ type painter struct {
 	// salt is mixed into every item id: the ids of a nested document differ
 	// from the embedder's.
 	salt ItemID
+	// fadeStretch is set while the image of a cross-fade() is drawn: it fills
+	// the box whatever its shape.
+	fadeStretch bool
 	// run is the stretch of lines being emitted, see paint_patch.go; runsOff
 	// stops it being noted.
 	run runNote
@@ -1592,29 +1595,35 @@ func (q *painter) clipScope(parent *scopeNode, f *Fragment, x, y float64) *scope
 	}
 	if f.clipX && f.clipY && shapedBox(st) {
 		if g := q.geomOf(f, x, y); g.shp != nil {
-			p := g.shp.clipPath(true)
-			if ps := &st.Paint; g.shp.corners && (ps.ClipMargin != 0 || ps.ClipMarginBox != AreaPadding) && st.OverflowX == OverflowClip && st.OverflowY == OverflowClip {
-				// overflow-clip-margin: the clip edge is the contour at the
-				// inset from the border edge to the clip edge (CSS Borders 4
-				// section 3.9.4).
-				var ins [4]float64
-				switch ps.ClipMarginBox {
-				case AreaBorder:
-				case AreaContent:
-					for i := range ins {
-						ins[i] = g.bw[i] + g.pad[i]
+			if ir, irad, ok := g.shp.rrectEdge(true); ok && g.shp.stroke {
+				// The inner edge of a stroked rounded border: clip to the
+				// rounded rectangle the border is drawn from.
+				n.r, n.rad = ir, irad
+			} else {
+				p := g.shp.clipPath(true)
+				if ps := &st.Paint; g.shp.corners && (ps.ClipMargin != 0 || ps.ClipMarginBox != AreaPadding) && st.OverflowX == OverflowClip && st.OverflowY == OverflowClip {
+					// overflow-clip-margin: the clip edge is the contour at the
+					// inset from the border edge to the clip edge (CSS Borders 4
+					// section 3.9.4).
+					var ins [4]float64
+					switch ps.ClipMarginBox {
+					case AreaBorder:
+					case AreaContent:
+						for i := range ins {
+							ins[i] = g.bw[i] + g.pad[i]
+						}
+					default:
+						ins = g.bw
 					}
-				default:
-					ins = g.bw
+					for i := range ins {
+						ins[i] -= ps.ClipMargin
+					}
+					var pb PathBuilder
+					shapeContour(&pb, g.bb, g.shp.rad, g.shp.ks, ins)
+					p = pb.P
 				}
-				for i := range ins {
-					ins[i] -= ps.ClipMargin
-				}
-				var pb PathBuilder
-				shapeContour(&pb, g.bb, g.shp.rad, g.shp.ks, ins)
-				p = pb.P
+				n.shape = &p
 			}
-			n.shape = &p
 		}
 	}
 	n.depth = 1
