@@ -43,6 +43,9 @@ func (p *Page) ownEditMode(id NodeID) editMode {
 	if !t.valid(id) || t.nodes[id].kind != NodeElement || t.nodes[id].pseudo != PseudoNone {
 		return editNone
 	}
+	if p.design && id == t.root {
+		return editOn
+	}
 	if v, ok := t.Attr(id, "contenteditable"); ok {
 		if m, ok := ceMode(v); ok {
 			return m
@@ -72,6 +75,11 @@ func (p *Page) EditingHost(id NodeID) NodeID {
 	t := p.tree
 	if !t.valid(id) {
 		return NoNode
+	}
+	if p.design && !t.nodes[id].removed && !t.nodes[id].synth && p.control(id) == nil {
+		// Under designMode the whole document is one host, a
+		// contenteditable=false island included (observed in browsers).
+		return t.root
 	}
 	if m := p.editModeOf(id); m != editOn && m != editPlain {
 		return NoNode

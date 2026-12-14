@@ -45,7 +45,7 @@ func (p *Page) showModal(id NodeID, setOpen bool) error {
 	if setOpen {
 		p.editAttr(id, "open", "", false)
 	}
-	p.top = append(p.top, topEntry{id: id, modal: true, restore: p.in().focus, invoker: NoNode, seq: p.nextWatchSeq()})
+	p.top = append(p.top, topEntry{id: id, modal: true, restore: p.in().focus, invoker: NoNode, seq: p.nextWatchSeq(id, true)})
 	p.queueToggle(id, "closed", "open")
 	p.hideOpenPopoversFor(id)
 	p.in().hoverStale = true
@@ -86,7 +86,7 @@ func (p *Page) ShowDialog(id NodeID) error {
 	}
 	p.editAttr(id, "open", "", false)
 	p.lay().restore[id] = p.in().focus
-	p.lay().plain = append(p.lay().plain, watchEntry{id: id, seq: p.nextWatchSeq()})
+	p.lay().plain = append(p.lay().plain, watchEntry{id: id, seq: p.nextWatchSeq(id, false)})
 	p.queueToggle(id, "closed", "open")
 	p.hideOpenPopoversFor(id)
 	p.in().hoverStale = true

@@ -213,6 +213,17 @@ func (v Display) String() string {
 	return "Display(" + strconv.FormatInt(int64(v), 10) + ")"
 }
 
+var documentFontChangeKindNames = [...]string{"font-face-added", "font-face-removed", "font-face-status-changed"}
+
+// String returns the keyword the value stands for, as CSS or the DOM spells it,
+// or DocumentFontChangeKind(n) for a value outside the enumeration.
+func (v DocumentFontChangeKind) String() string {
+	if int64(v) >= 0 && int64(v) < int64(len(documentFontChangeKindNames)) {
+		return documentFontChangeKindNames[v]
+	}
+	return "DocumentFontChangeKind(" + strconv.FormatInt(int64(v), 10) + ")"
+}
+
 var edgeNames = [...]string{"top", "right", "bottom", "left"}
 
 // String returns the keyword the value stands for, as CSS or the DOM spells it,
@@ -367,7 +378,7 @@ func (v FormTheme) String() string {
 	return "FormTheme(" + strconv.FormatInt(int64(v), 10) + ")"
 }
 
-var formatNames = [...]string{"bold", "italic", "underline"}
+var formatNames = [...]string{"bold", "italic", "underline", "strike-through", "superscript", "subscript"}
 
 // String returns the keyword the value stands for, as CSS or the DOM spells it,
 // or Format(n) for a value outside the enumeration.
@@ -739,6 +750,17 @@ func (v ReplaceState) String() string {
 		return replaceStateNames[v]
 	}
 	return "ReplaceState(" + strconv.FormatInt(int64(v), 10) + ")"
+}
+
+var resizeBoxNames = [...]string{"resize-content-box", "resize-border-box", "resize-device-pixel-content-box"}
+
+// String returns the keyword the value stands for, as CSS or the DOM spells it,
+// or ResizeBox(n) for a value outside the enumeration.
+func (v ResizeBox) String() string {
+	if int64(v) >= 0 && int64(v) < int64(len(resizeBoxNames)) {
+		return resizeBoxNames[v]
+	}
+	return "ResizeBox(" + strconv.FormatInt(int64(v), 10) + ")"
 }
 
 var samplingNames = [...]string{"smooth", "pixelated"}

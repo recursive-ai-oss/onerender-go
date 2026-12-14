@@ -21,11 +21,55 @@ const (
 	closedByNone
 )
 
-// nextWatchSeq numbers an entry for the close-watcher order.
-func (p *Page) nextWatchSeq() uint64 {
+// nextWatchSeq numbers an entry for the close-watcher order and puts its close
+// watcher, when it has one, in a group (HTML Standard section 6.12.3, close
+// watchers). A watcher made after a key press or button press starts a group
+// of its own; one made without such an activation joins the newest group,
+// unless no group is open. A close request closes a whole group, so a popover
+// shown by script over a modal dialog closes together with it.
+func (p *Page) nextWatchSeq(id NodeID, modal bool) uint64 {
 	l := p.lay()
 	l.seq++
+	if !p.takesCloseRequest(id, modal) {
+		return l.seq
+	}
+	var newest uint64
+	for _, w := range p.closeWatchers() {
+		if p.watchTakes(w.id) {
+			newest = l.groups[w.seq]
+			break
+		}
+	}
+	st := p.in()
+	switch {
+	case newest == 0 || st.groupActivation:
+		newest = l.seq
+		st.groupActivation = false
+	}
+	if l.groups == nil {
+		l.groups = map[uint64]uint64{}
+	}
+	l.groups[l.seq] = newest
 	return l.seq
+}
+
+// takesCloseRequest says whether an entry about to open has a close watcher.
+func (p *Page) takesCloseRequest(id NodeID, modal bool) bool {
+	if p.tree.Tag(id) == "dialog" {
+		return p.dialogTakesCloseRequest(id, modal)
+	}
+	k := p.popoverKind(id)
+	return k == popoverAuto || k == popoverHint
+}
+
+// watchTakes says whether an entry already on the stack has a close watcher.
+func (p *Page) watchTakes(id NodeID) bool {
+	if p.tree.Tag(id) == "dialog" {
+		i := p.topIndex(id)
+		return p.dialogTakesCloseRequest(id, i >= 0 && p.top[i].modal)
+	}
+	k := p.popoverKind(id)
+	return k == popoverAuto || k == popoverHint
 }
 
 func (p *Page) hasPlainWatchers() bool { return p.layer != nil && len(p.layer.plain) > 0 }
@@ -127,27 +171,51 @@ func (p *Page) HasCloseWatcher() bool {
 }
 
 // RequestClose sends a close request, as the Escape key does: the newest
-// entry of the stack that takes one closes (see [Page.HasCloseWatcher]). A
+// entry of the stack that takes one closes (see [Page.HasCloseWatcher]),
+// together with the entries whose close watchers were made in the same group
+// (a popover shown by script over a modal dialog, for one). A
 // dialog gets a cancel event first and stays open when a listener cancels
 // it; a popover hides. It reports whether an entry took the request, a
 // canceled one included. The cancel event is cancelable only when the user
 // pressed a key or button since a close request last used that (observed in
 // Chrome; HTML Standard close watchers, history-action activation).
 func (p *Page) RequestClose() bool {
-	id, dialog := p.closeTaker()
-	if id == NoNode {
+	group := p.closeGroup()
+	if len(group) == 0 {
 		return false
 	}
-	if !dialog {
-		_ = p.HidePopover(id)
-		return true
-	}
-	cancelable := p.in().activation
-	p.in().activation = false
-	if p.dispatchTrusted(id, EventCancel, false, cancelable, nil) {
+	for _, id := range group {
+		if p.tree.Tag(id) != "dialog" {
+			_ = p.HidePopover(id)
+			continue
+		}
+		cancelable := p.in().activation
+		p.in().activation = false
+		if !p.dispatchTrusted(id, EventCancel, false, cancelable, nil) {
+			break // a canceled close keeps the rest of its group open
+		}
 		p.closeDialog(id, "", false, closeEscape)
 	}
 	return true
+}
+
+// closeGroup returns the entries a close request closes, newest first: the
+// newest entry that takes one and the others of its close-watcher group.
+func (p *Page) closeGroup() []NodeID {
+	var out []NodeID
+	var g uint64
+	for _, w := range p.closeWatchers() {
+		if !p.watchTakes(w.id) {
+			continue
+		}
+		if len(out) == 0 {
+			g = p.lay().groups[w.seq]
+		} else if g == 0 || p.lay().groups[w.seq] != g {
+			break
+		}
+		out = append(out, w.id)
+	}
+	return out
 }
 
 // hideOpenPopoversFor hides the showing auto and hint popovers that are not

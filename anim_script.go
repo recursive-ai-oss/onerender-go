@@ -879,8 +879,14 @@ func (a *Animation) StartTime() (float64, bool) {
 	return a.start, a.hasStart
 }
 
-// Timing is the effect's timing as it was set.
-func (a *Animation) Timing() AnimationTiming { return a.timing }
+// Timing is the effect's timing as it was set, with the easing written as
+// the getters of Web Animations write it ("cubic-bezier(0.1, 0.7, 1, 0.1)",
+// "steps(2)").
+func (a *Animation) Timing() AnimationTiming {
+	t := a.timing
+	t.Easing = easingSpec(t.Easing)
+	return t
+}
 
 // ComputedTiming is the effect's computed timing (AnimationEffect.getComputedTiming).
 // Optional values are nil while unresolved.
@@ -936,7 +942,7 @@ func (a *Animation) Keyframes() []ComputedKeyframe {
 	for i, k := range a.kfs {
 		ease := "linear"
 		if k.Easing != "" {
-			ease = k.Easing
+			ease = easingSpec(k.Easing)
 		}
 		vals := make(map[string]string, len(k.Values))
 		for n, v := range k.Values {

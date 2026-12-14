@@ -76,9 +76,10 @@ type FontFace struct {
 	style      FontStyle
 	oMin, oMax float64 // oblique angle range in degrees
 	ranges     []uniRange
-	fallback   bool // chosen by character only, never by name
-	optional   bool // from an opt-in package
-	webFont    bool // from an @font-face rule
+	fallback   bool     // chosen by character only, never by name
+	optional   bool     // from an opt-in package
+	webFont    bool     // from an @font-face rule
+	doc        *docFace // the rule that made the face, nil for a host face
 	varAxes    []onefont.Axis
 	vm         *vertMetrics
 	insts      map[string]onefont.Font

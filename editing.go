@@ -67,6 +67,9 @@ type hostEditState struct {
 	typing typingFmt
 	typeAt TextPosition // the caret the typing format was set at
 	comp   *docComp
+	// forceGroup is the history group every edit joins while it is set: the
+	// typing commands of ExecCommand undo together, as in browsers.
+	forceGroup string
 }
 
 const maxEditHistory = 200
@@ -257,7 +260,7 @@ func (p *Page) newEC(host NodeID, es *hostEditState) (*ec, bool) {
 	if !hn.Valid() || p.owned || p.doc == nil {
 		return nil, false
 	}
-	c := &ec{ed: es.editor(p), host: hn.Index(), plain: p.hostPlain(host)}
+	c := &ec{ed: es.editor(p), host: hn.Index(), plain: p.hostPlain(host), spaceAfter: es.forceGroup != ""}
 	if st := p.tree.nodes[host].style; st != nil && st.Collapse != WhiteSpaceCollapseCollapse {
 		c.pre = true
 	}
@@ -272,6 +275,9 @@ func (p *Page) runEdit(host NodeID, op editOp) bool {
 		return false
 	}
 	es := p.hostEdit()
+	if es.forceGroup != "" {
+		op.group = es.forceGroup
+	}
 	p.Layout()
 	ev := func(e *Event) {
 		e.InputType, e.Data, e.DataNull, e.IsComposing = op.inputType, op.data, op.dataNull, op.composing
@@ -606,6 +612,9 @@ func (p *Page) deleteTarget(host NodeID, at TextPosition, fwd, word bool) (TextP
 func (p *Page) hostFormat(host NodeID, f Format) bool {
 	ra, rb := p.hostRange(host)
 	es := p.hostEdit()
+	if ra == rb && f > Underline {
+		return false // only bold, italic and underline have a typing state
+	}
 	if ra == rb {
 		// A collapsed caret only decides what the next typed text looks like.
 		if !p.dispatchTrusted(host, "beforeinput", true, true, func(e *Event) {
@@ -649,6 +658,12 @@ func (p *Page) hostFormat(host NodeID, f Format) bool {
 		}
 		on := !c.allFormatted(nodes, f)
 		removed = !on
+		switch {
+		case on && f == Superscript:
+			c.setFormat(nodes, Subscript, false) // the two exclude each other
+		case on && f == Subscript:
+			c.setFormat(nodes, Superscript, false)
+		}
 		c.setFormat(nodes, f, on)
 		first, last := nodes[0], nodes[len(nodes)-1]
 		start, end := dpt{first, 0}, dpt{last, utf16Len(c.data(last))}
@@ -686,6 +701,12 @@ func formatInputType(f Format, _ bool) string {
 		return "formatItalic"
 	case Underline:
 		return "formatUnderline"
+	case StrikeThrough:
+		return "formatStrikeThrough"
+	case Superscript:
+		return "formatSuperscript"
+	case Subscript:
+		return "formatSubscript"
 	}
 	return "formatBold"
 }

@@ -34,6 +34,9 @@ func (p *Page) ResolvedValue(id NodeID, pseudo, name string) (value string, ok b
 		if w, set := p.wholeLonghand(id, asciiLower(name)); set {
 			v = w
 		}
+		if w, set := p.compatValue(id, asciiLower(name), v); set {
+			v = w
+		}
 	}
 	return p.cssomValue(id, pseudo, asciiLower(name), v), true
 }
@@ -77,6 +80,12 @@ func (p *Page) cssomValue(id NodeID, pseudo, name, v string) string {
 		if c, err := parseCSSColor(v); err == nil {
 			v = c.String()
 		}
+	}
+	if strings.HasPrefix(name, "scroll-margin-") {
+		return scrollMarginText(v, c)
+	}
+	if strings.HasPrefix(name, "contain-intrinsic-") {
+		return pxify(v, c, true)
 	}
 	switch name {
 	case "animation-range-start", "animation-range-end":

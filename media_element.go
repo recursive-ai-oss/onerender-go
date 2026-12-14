@@ -780,6 +780,9 @@ func (m *MediaElement) tryOpen(owner NodeID, src, typ string) bool {
 	default:
 		pre = "metadata"
 	}
+	// currentSrc is set before the fetch, so it names the address of a resource
+	// that then failed (HTML Standard section 4.8.11.5, resource selection).
+	m.currentSrc = url
 	m.opening = true
 	pl, err := p.mediaOf().host.Open(MediaRequest{
 		Element: m.id, URL: url, Type: typ, Audio: m.audio, Preload: pre,
@@ -790,7 +793,6 @@ func (m *MediaElement) tryOpen(owner NodeID, src, typ string) bool {
 		return false
 	}
 	m.player = pl
-	m.currentSrc = url
 	return true
 }
 

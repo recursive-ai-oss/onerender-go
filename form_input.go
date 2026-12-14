@@ -28,19 +28,20 @@ type interaction struct {
 	focusSeq uint64
 	// pframe is the frame element whose document the pointer is in, fframe the
 	// one whose document holds focus.
-	pframe, fframe NodeID
-	focusKeyboard  bool // focus-visible by the way the element got focus
-	hover, active  NodeID
-	now            float64
-	caretT         float64 // when the caret last became visible
-	lastKey        bool    // the last input was from the keyboard
-	activation     bool    // the user pressed a key or a button since a close request last used it, see closeWatcherEscape
-	chgPending     bool    // a change event waits for the key release
-	chgID          NodeID
-	upPlain        bool // the next key release is not cancelable
-	dropUp         bool // the next key release belongs to a popup and is not delivered
-	textAfterKey   int  // after a key marked TextFollows: 1 its text is due, -1 the page cancelled the key so its text is dropped, 0 none
-	clip           Clipboard
+	pframe, fframe  NodeID
+	focusKeyboard   bool // focus-visible by the way the element got focus
+	hover, active   NodeID
+	now             float64
+	caretT          float64 // when the caret last became visible
+	lastKey         bool    // the last input was from the keyboard
+	groupActivation bool    // an activation that lets the next close watcher start a group
+	activation      bool    // the user pressed a key or a button since a close request last used it, see closeWatcherEscape
+	chgPending      bool    // a change event waits for the key release
+	chgID           NodeID
+	upPlain         bool // the next key release is not cancelable
+	dropUp          bool // the next key release belongs to a popup and is not delivered
+	textAfterKey    int  // after a key marked TextFollows: 1 its text is due, -1 the page cancelled the key so its text is dropped, 0 none
+	clip            Clipboard
 	// pointer
 	buttons    int
 	downT      float64

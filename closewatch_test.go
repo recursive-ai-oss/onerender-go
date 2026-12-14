@@ -58,7 +58,12 @@ func TestCloseRequestStack(t *testing.T) {
 	if p.HasCloseWatcher() {
 		t.Fatal("auto non-modal dialogs take no close request")
 	}
+	// Each watcher follows a key or button press, so each is a group of its own
+	// (without one they would close together, see the group tests).
+	gesture := func() { p.in().groupActivation = true }
+	gesture()
 	_ = p.ShowDialog(c)
+	gesture()
 	_ = p.ShowDialog(a)
 	_ = p.ShowModal(m) // closedby=none: stays, takes nothing
 	_ = p.ShowPopover(pm)
@@ -81,7 +86,9 @@ func TestCloseRequestStack(t *testing.T) {
 	}
 	// A modal dialog in the auto state takes one, and an auto popover too, newest first.
 	p.CloseDialog(m, "", false)
+	gesture()
 	_ = p.ShowModal(g)
+	gesture()
 	_ = p.ShowPopover(pa)
 	p.RequestClose()
 	if p.InTopLayer(pa) || !p.InTopLayer(g) {
