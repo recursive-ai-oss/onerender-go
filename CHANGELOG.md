@@ -237,6 +237,8 @@ All notable changes to this module are documented here. The format follows [Keep
 - A click on a control inside a `label` is that control's own: the label no longer forwards it to the control it labels. Page Up and Page Down in a textarea move the caret by a page. A form reset closes an open picker and keeps custom validity messages.
 
 ### Fixed
+- Absolutely positioned boxes in columns: a box cut by the columns keeps the room its own breaks leave (a child that avoids breaking inside); balanced columns grow to hold a positioned box that starts past the last column; a box whose containing block is an inline box split by the columns breaks with them, in vertical writing modes too.
+- An anchor name resolves to the last anchor in tree order even when a positioned anchor's fragments come later in the columns; a tall last line in a nested multi-column container starts the next row instead of sticking out of the first.
 - The vertical scroll bar of a right-to-left scroll container is painted against its left edge, where its room, its hit area and `Page.IsOverScrollbar` already were (it was drawn at the right edge, over the content). Vertical writing modes keep the bar on the right.
 - `font-variant-caps: unicase` sets capitals, digits and the sharp s as small capitals and leaves lowercase letters as they are, when the font has no `unic` glyphs (it set the lowercase letters small before).
 - In forced colors mode a link is `LinkText` (`VisitedText` when visited), and what inherits its colour follows, even under an author `a { color: inherit }`.
