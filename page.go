@@ -317,6 +317,8 @@ type Page struct {
 	marks        uint64                // calls that began a frame mark: every input and update
 	idle         idleState             // the idle trim's view of the page
 	clickFrom    *ptrEvent             // the pointer click being delivered, for a click a label forwards
+	smooth       []smoothScroll        // smooth scrolls in flight
+	sa           *scriptAnims          // script animations
 	scrollQueue  []NodeID              // scrollers whose offsets changed since the last frame
 	toggleQueue  []toggleTask          // popover toggle events waiting for the next frame
 	scrollSeen   map[NodeID][2]float64 // the offsets each scroller had at its last scroll event

@@ -451,7 +451,7 @@ func eqStyle(a, b *Style) bool {
 	if a.Contain != b.Contain {
 		return false
 	}
-	if a.ContentHidden != b.ContentHidden {
+	if a.ContentHidden != b.ContentHidden || a.ContentAuto != b.ContentAuto {
 		return false
 	}
 	if a.ContainIntrinsicW != b.ContainIntrinsicW {
