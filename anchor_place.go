@@ -5,6 +5,8 @@ import (
 	"sort"
 	"strconv"
 	"strings"
+
+	"recursiveai.org/go/onehtml"
 )
 
 func isSide(s string) bool {
@@ -586,7 +588,7 @@ func (c *layoutCtx) placeAnchored(pd pendingPos, cbFrag *Fragment, cb Rect, cbDi
 		o := baseOpt0
 		o.ops = nil
 		if t.name != "" {
-			ds, ok := c.p.anchorTries(t.name)
+			ds, ok := c.p.anchorTries(b.Node, t.name)
 			if !ok {
 				continue
 			}
@@ -693,12 +695,23 @@ func (c *layoutCtx) placeWith(pd pendingPos, cbFrag *Fragment, p prepared, cbDir
 	return f, p.ap
 }
 
-// anchorTries finds a @position-try rule by name.
-func (p *Page) anchorTries(name string) ([]tryDecl, bool) {
+// anchorTries finds the @position-try rule that name, an entry of the
+// position-try-fallbacks of element id, refers to. Names are tree-scoped (CSS
+// Anchor Positioning 1 section 5.1, CSS Scoping 1 section 3.5): a rule in the
+// element's own shadow tree wins over one of the same name in the document,
+// whatever their order. A box with no element of its own (a generated box)
+// looks the name up in the document.
+func (p *Page) anchorTries(id NodeID, name string) ([]tryDecl, bool) {
 	if p.styles == nil {
 		return nil, false
 	}
-	r, ok := p.styles.PositionTry(name)
+	var r *onehtml.PositionTryRule
+	var ok bool
+	if n := p.DOMNode(id); n.Valid() {
+		r, ok = p.styles.PositionTryFor(n, name)
+	} else {
+		r, ok = p.styles.PositionTry(name)
+	}
 	if !ok {
 		return nil, false
 	}
