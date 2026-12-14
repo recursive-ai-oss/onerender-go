@@ -1659,11 +1659,13 @@ func (fx *flexRun) place(lines []*flexLine, out *flexOut) {
 	}
 	if baseItem != nil {
 		first, _ := fx.itemBaselines(baseItem)
-		if !ax.row && len(lines) > 1 {
-			// A column container of several lines has no line of items sharing
-			// a baseline across its main axis: the baseline of its first item
-			// does not run along that axis, so it is made from the item's
-			// border edge (CSS Flexbox 1 section 8.5; observed behaviour).
+		if !ax.row && len(lines) > 1 && fx.c.frame.Vertical() {
+			// A column container of several lines in a vertical writing mode
+			// has no line of items sharing a baseline across its main axis:
+			// the baseline of its first item does not run along that axis, so
+			// it is made from the item's border edge (CSS Flexbox 1
+			// section 8.5; observed behaviour). In a horizontal mode the
+			// first item's own baseline is the container's, as browsers show.
 			first = baseItem.frag.H
 			if fx.c.frame.flow() == flowVLR {
 				first = 0

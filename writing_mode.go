@@ -848,6 +848,9 @@ func (q *painter) paintVerticalText(op *paintOp) {
 	}
 	seq := int(q.seq[f.Node])
 	m := turnMatrix(st.WritingMode, op.x, op.y, f.W, f.H)
+	// The baseline of a vertical line sits on a whole device pixel across the
+	// line, as the baseline of a horizontal one does.
+	m[4] = q.snap(m[4])
 	if q.l.PushTransform(q.uid(f.Node, partTextTurn, seq), m) != nil {
 		return
 	}

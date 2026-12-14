@@ -538,10 +538,12 @@ func (p *Page) setBoxText(id NodeID) bool {
 // brBreaks reports whether a br makes a forced line break. One that has been
 // given generated content is an ordinary inline box that holds it: HTML
 // Standard section 15.3.1 makes br a line break through a display value of its
-// own, which the author's display: inline replaces.
+// own, which the author's display: inline replaces. A display of inline-block
+// breaks the line all the same, as browsers do, and its width and height do
+// not apply.
 func (p *Page) brBreaks(id NodeID, st *Style) bool {
 	n := &p.tree.nodes[id]
-	return n.tag == "br" && st.Display == DisplayInline && n.cd().pb == NoNode && n.cd().pa == NoNode
+	return n.tag == "br" && (st.Display == DisplayInline || st.Display == DisplayInlineBlock) && n.cd().pb == NoNode && n.cd().pa == NoNode
 }
 
 func (p *Page) newElementBox(id NodeID) *Box {
