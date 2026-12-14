@@ -700,6 +700,12 @@ func (q *painter) paintDecoLines(owner NodeID, d decoRef, op *paintOp, base floa
 	// follows the language (the UA style sheet of that section: Japanese,
 	// Korean and Mongolian right, Chinese left).
 	side := decoUnderSide(d)
+	if side == 1 && d.spec.UnderSide == 0 && decoLangSide(d) == 0 && fragmentHasUpright(op.f) {
+		// Upright text with no language side keeps its automatic underline
+		// where the line is drawn for horizontal text; only sideways text
+		// takes the left side beside the em box.
+		side = 0
+	}
 	// For upright text with no language that sets a side, the left of vertical
 	// text is its natural under side: an underline asked for there keeps the usual place
 	// beside the baseline, and an overline sent there by right takes the
