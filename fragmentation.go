@@ -3639,6 +3639,11 @@ func gridCutBetweenRows(c *Fragment, ct, hi float64) bool {
 	if c.Box == nil || c.Box.Style == nil || !c.Box.Style.IsGridContainer() || math.IsInf(hi, 1) || len(c.Children) == 0 {
 		return false
 	}
+	if c.Box.cd().gapGeo != nil {
+		// The decorations of its gutters are drawn over the piece's whole
+		// height, which a piece that ends early would cut short.
+		return false
+	}
 	for _, k := range c.Children {
 		if k.Box != nil && (k.Box.OutOfFlow || k.Box.Style.Position == PositionAbsolute || k.Box.Style.Position == PositionFixed) {
 			continue
