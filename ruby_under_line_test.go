@@ -51,3 +51,15 @@ func TestLineClampCountsRubyUnderLastLine(t *testing.T) {
 		t.Errorf("clamped container is %v high, the five lines alone %v", b.H, a.H)
 	}
 }
+
+// A clamp stopping at the third line, which holds a ruby whose annotation is
+// itself ruby, leaves the container as tall as the three lines alone.
+func TestLineClampStopsAtNestedRuby(t *testing.T) {
+	css := `<!DOCTYPE html><style>.c{font:16px/32px Liberation Serif;white-space:pre-wrap;margin:0}ruby{ruby-position:under}.u{ruby-position:under}</style><body style="margin:0">`
+	l1, l2 := "<ruby>A<rt>a</rt></ruby>\n", `<span class=u><ruby>B<rt>b</rt></ruby></span>`+"\n"
+	l3 := "<ruby>C<rt><ruby>c<rt>cc</rt></ruby></rt></ruby>"
+	p := newTestPage(t, css+`<div class=c id=a style="line-clamp:3">`+l1+l2+l3+"\nD\nE</div><div class=c id=b>"+l1+l2+l3+"</div>", 400, 600)
+	if a, b := rectOf(t, p, "a"), rectOf(t, p, "b"); math.Abs(a.H-b.H) > 0.5 {
+		t.Errorf("clamped container %v high, three lines alone %v", a.H, b.H)
+	}
+}
