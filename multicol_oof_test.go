@@ -107,3 +107,18 @@ func TestMulticolMonolithicAbsoluteIsNotBalancedAround(t *testing.T) {
 		t.Errorf("box has %d pieces, want 1", len(m))
 	}
 }
+
+// An absolutely positioned box that columns cut breaks by its own rules: a
+// child that avoids breaking inside moves whole to the next column, and the
+// room it leaves unused stays part of the box, which is placed from the
+// unbroken height but ends as tall as its pieces need (CSS Fragmentation 3
+// section 5.1).
+func TestMulticolAbsoluteBoxKeepsRoomLeftByAvoidedBreak(t *testing.T) {
+	p := regressPage(t, `<div style="width:100px;height:100px;columns:2;column-gap:0;column-fill:auto">`+
+		`<div style="position:relative;height:190px;width:50px">`+
+		`<div id=o style="position:absolute;bottom:0;width:50px">`+
+		`<div style="height:90px"></div><div id=k style="height:50px;break-inside:avoid"></div><div style="height:50px"></div>`+
+		`</div></div></div>`, 400, 300)
+	wantPieces(t, p, "o", [][]colPiece{{{0, 100}}, {{0, 100}}})
+	wantPieces(t, p, "k", [][]colPiece{{}, {{0, 50}}})
+}

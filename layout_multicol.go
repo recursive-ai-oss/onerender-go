@@ -865,6 +865,9 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 				}
 			}
 		}
+		if !wrapRows {
+			root = c.growBrokenAbs(root, cuts, heightOf)
+		}
 		if breakRows && !wrapRows && hinted && definite && len(cuts) < maxColumns && len(rowH) < maxColumns {
 			// A container that continues in the fragmentainers of its outer flow
 			// has a row of columns in each; a positioned box reaching past the
