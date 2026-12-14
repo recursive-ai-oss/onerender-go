@@ -179,3 +179,22 @@ func TestPropagatedOverlineUsesDecoratingBoxAscent(t *testing.T) {
 		}
 	}
 }
+
+// A marker's own text-decoration-skip-ink decides whether the underline an
+// ancestor sets leaves gaps in it, as the property is inherited by the text
+// the line crosses (CSS Text Decoration 4 section 3.5).
+func TestMarkerSkipInkOwnValue(t *testing.T) {
+	line := func(rule string) float64 {
+		p := newTestPage(t, `<style>li::marker{`+rule+`}</style><body style="margin:0;font:40px/1 Liberation Serif"><ol style="text-decoration:underline;list-style:inside lower-alpha;margin:0;padding:0"><li value=7></li></ol>`, 400, 200)
+		n := 0.0
+		for _, it := range paintKinds(t, p) {
+			if it.Kind == ItemFillRect && it.Rect.H < 6 {
+				n += it.Rect.W
+			}
+		}
+		return n
+	}
+	if none, auto := line("text-decoration-skip-ink:none"), line("text-decoration-skip-ink:auto"); none <= auto {
+		t.Errorf("underline %v long with skip-ink none and %v with auto on the marker, want none longer", none, auto)
+	}
+}

@@ -1965,6 +1965,9 @@ func parsePaintStyle(st *Style, get func(string) string, getPx func(string) stri
 			d.Lines |= DecoLineThrough
 		}
 	}
+	// text-decoration-skip-ink is inherited and applies to the text itself,
+	// so it is read whether or not this box sets a line of its own.
+	d.SkipInk = parseSkipInk(get("text-decoration-skip-ink"))
 	if d.Lines != 0 {
 		switch get("text-decoration-style") {
 		case "double":
@@ -2001,7 +2004,6 @@ func parsePaintStyle(st *Style, get func(string) string, getPx func(string) stri
 		case hasWord(up, "right"):
 			d.UnderSide = 2
 		}
-		d.SkipInk = parseSkipInk(get("text-decoration-skip-ink"))
 		d.SkipSpaces = parseSkipSpaces(get("text-decoration-skip-spaces"))
 		parseDecoInset(d, getPx("text-decoration-inset"))
 	}
