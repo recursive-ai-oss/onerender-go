@@ -904,7 +904,12 @@ func (q *painter) paintVerticalText(op *paintOp) {
 // turn of the line (a clockwise turn; sideways-lr turns the other way, but
 // upright text exists there only for text-orientation: upright, which turns
 // the same glyphs back by the same angle either way).
+//
+// The pivot is rounded to 1/1024 px so that the same box reached by two sums
+// of the same lengths (text beside its marks, a ruby base beside its
+// annotation) lands on the same bits and draws the same pixels.
 func uprightMatrix(cx, cy float64) Matrix {
+	cx, cy = math.Round(cx*1024)/1024, math.Round(cy*1024)/1024
 	return Matrix{0, -1, 1, 0, cx - cy, cx + cy}
 }
 

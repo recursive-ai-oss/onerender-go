@@ -1746,6 +1746,20 @@ func (q *painter) buildContext(f *Fragment, ox, oy float64, sc *scopeNode, dst *
 			}
 			stack = append(stack, paintStackFrame{f: ch, x: px + dx, y: py + dy, sc: kcl})
 		}
+		if p.Box != nil && p.Box.rubyCol && len(keep) == 0 {
+			// An annotation over its base comes before it in the column but is
+			// painted after it, in tree order, so that where the two touch the
+			// annotation lies on top. The stack pops the last pushed first, so
+			// the annotations go on it first.
+			over := min(overAnnotations(p), last)
+			for i := over - 1; i >= first; i-- {
+				emit(i)
+			}
+			for i := last - 1; i >= max(first, over); i-- {
+				emit(i)
+			}
+			return
+		}
 		for k := len(keep) - 1; k >= 0 && int(keep[k]) >= last; k-- {
 			emit(int(keep[k]))
 		}
@@ -2253,4 +2267,14 @@ func (pp *paintPool) glyphBufs(n int) ([]float64, []int32) {
 		pp.cl = make([]int32, n, n+n/2+8)
 	}
 	return pp.xs[:n], pp.cl[:n]
+}
+
+// overAnnotations counts the annotations at the start of a ruby column: those
+// over its base.
+func overAnnotations(p *Fragment) int {
+	n := 0
+	for n < len(p.Children) && p.Children[n].Box != nil && p.Children[n].Box.Style.Display == DisplayRubyText {
+		n++
+	}
+	return n
 }
