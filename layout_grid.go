@@ -816,7 +816,9 @@ func (g *gridRun) applyShims() {
 				// The subgrid's items stand for it.
 				continue
 			}
-			if o.lanes != nil && !it.def[gRow] {
+			if o.lanes != nil && !it.def[gRow] && len(o.ax[gRow].tracks) != 1 {
+				// An auto-placed item has no track yet, unless there is only
+				// one for it to land in.
 				continue
 			}
 			pos := it.pos[gRow]
