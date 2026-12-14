@@ -796,6 +796,10 @@ func (g *gridRun) applyShims() {
 	type ent struct {
 		it *gItem
 		g  *gridRun // the run the item belongs to: a subgrid's items count in their parent's groups
+		// col marks an item of an orthogonal subgrid that sits on the parent's
+		// rows through the subgrid's columns: its own inline-axis baseline
+		// group is the parent's row group.
+		col bool
 	}
 	first := map[int][]ent{}
 	last := map[int][]ent{}
@@ -810,6 +814,22 @@ func (g *gridRun) applyShims() {
 			if o == g {
 				// A subgrid's items keep what its own groups gave them.
 				it.shim, it.shimEnd, it.oppFirst = 0, false, false
+			}
+			if it.sub != nil && it.subAx[gRow] && it.orth && depth < maxSubgridNest && owns && it.sub.lanes == nil && !it.late {
+				// The columns of an orthogonal subgrid lie on these rows: its
+				// items that align by a baseline along them share the groups
+				// of the parent's rows (CSS Grid 2 section 9).
+				for _, si := range it.sub.items {
+					if si.sub != nil || si.cdir != 1 {
+						continue
+					}
+					k := base + it.pos[gRow] + si.pos[gCol] - it.sub.ax[gCol].offset
+					if _, ok := first[k]; !ok {
+						order = append(order, k)
+					}
+					first[k] = append(first[k], ent{it: si, g: it.sub, col: true})
+				}
+				continue
 			}
 			if it.sub != nil && it.subAx[gRow] && !it.orth && depth < maxSubgridNest && owns && it.sub.lanes == nil {
 				add(it.sub, base+it.pos[gRow]-it.sub.ax[gRow].offset, depth+1)
@@ -855,7 +875,7 @@ func (g *gridRun) applyShims() {
 			if kind == AlignBaseline && it.cbase == 0 && opposesFlow(o.st, it.st) {
 				it.oppFirst = true
 				k := pos + it.span[gRow] - 1
-				last[k] = append(last[k], ent{it, o})
+				last[k] = append(last[k], ent{it: it, g: o})
 				continue
 			}
 			switch kind {
@@ -863,16 +883,19 @@ func (g *gridRun) applyShims() {
 				if _, ok := first[pos]; !ok {
 					order = append(order, pos)
 				}
-				first[pos] = append(first[pos], ent{it, o})
+				first[pos] = append(first[pos], ent{it: it, g: o})
 			case AlignLastBaseline:
 				k := pos + it.span[gRow] - 1
-				last[k] = append(last[k], ent{it, o})
+				last[k] = append(last[k], ent{it: it, g: o})
 			}
 		}
 	}
 	add(g, 0, 0)
 	asc := func(en ent, lastB, endRule bool) (a, d float64) {
 		it := en.it
+		if en.col {
+			return it.jbase + en.g.startMargin(it), 0
+		}
 		e := en.g.edgesFor(it, en.g.areaSize(it, gCol))
 		f := it.frag
 		if f == nil {
@@ -936,6 +959,21 @@ func (g *gridRun) applyShims() {
 				a = d
 			}
 			sh := m - a
+			if en.col {
+				it.cshim = sh
+				if sh == 0 {
+					delete(g.c.subColShim, it.box)
+				} else {
+					if g.c.subColShim == nil {
+						g.c.subColShim = map[*Box]float64{}
+					}
+					g.c.subColShim[it.box] = sh
+				}
+				it.minC[gCol] += sh
+				it.minContent[gCol] += sh
+				it.maxContent[gCol] += sh
+				continue
+			}
 			if it.cbase != 0 {
 				it.cpad = sh
 			} else {
@@ -1178,6 +1216,12 @@ func (g *gridRun) placeItem(it *gItem) {
 			px = x + e0.ml + it.cshim
 		case 2:
 			px = x + aw - e0.mr - it.cshim - f.W
+		default:
+			if v, ok := g.c.subColShim[it.box]; ok {
+				// The parent's row groups moved an item of an orthogonal
+				// subgrid along the subgrid's inline axis.
+				px = x + e0.ml + v
+			}
 		}
 	}
 	alY := g.itemAlign(it, gRow)
