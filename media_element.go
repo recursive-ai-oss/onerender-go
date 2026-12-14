@@ -388,8 +388,8 @@ type MediaElement struct {
 	// playedOut is set when the host reported the end of playback and no
 	// seek or load has happened since.
 	playedOut bool
-	frame         mediaFrame
-	ui            mediaUI
+	frame     mediaFrame
+	ui        mediaUI
 }
 
 // mediaFrame is the video frame the element shows.
