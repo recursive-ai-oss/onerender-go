@@ -504,7 +504,10 @@ func (c *layoutCtx) islandLayout(b *Box, in flowIn) *Fragment {
 	c.frame = q
 	in2.bfc = c.p.fpool.getBFC()
 	before := c.pendLens()
+	savedIsl := c.islBox
+	c.islBox = b
 	out := c.layoutBlock(b, in2)
+	c.islBox = savedIsl
 	if orth && in2.hasFixedH && b.Style.Display == DisplayTableCell {
 		alignIslandCell(out.frag, b.phys.VerticalAlign.Kind)
 	}
@@ -569,14 +572,29 @@ func fixedLength(l Length) (float64, bool) {
 // fixed minimum. ok is false when neither is fixed. The ancestor's style is
 // read in the frame the layout is in.
 func innerBlockLimit(st *Style, useHeight bool) (float64, bool) {
+	return innerLimit(st, useHeight, false)
+}
+
+// innerLimit is innerBlockLimit for the height (or, with swap, the width) of
+// a style read without a frame view: in a vertical frame the block axis is the
+// physical width.
+func innerLimit(st *Style, useHeight, swap bool) (float64, bool) {
+	size, minSize, maxSize := st.Height, st.MinHeight, st.MaxHeight
+	if swap {
+		size, minSize, maxSize = st.Width, st.MinWidth, st.MaxWidth
+	}
 	adj := 0.0
 	if st.BoxSizing == BoxSizingBorder {
 		e := edgeSetNoPercent(st)
-		adj = e.bpV()
+		if swap {
+			adj = e.bpH()
+		} else {
+			adj = e.bpV()
+		}
 	}
-	mn, hasMin := fixedLength(st.MinHeight)
+	mn, hasMin := fixedLength(minSize)
 	if useHeight {
-		if v, ok := fixedLength(st.Height); ok {
+		if v, ok := fixedLength(size); ok {
 			// A minimum height larger than the height raises the size the
 			// box has (CSS Sizing 3 section 5.1).
 			if hasMin && mn > v {
@@ -585,7 +603,7 @@ func innerBlockLimit(st *Style, useHeight bool) (float64, bool) {
 			return math.Max(0, v-adj), true
 		}
 	}
-	mx, ok := fixedLength(st.MaxHeight)
+	mx, ok := fixedLength(maxSize)
 	if !ok {
 		return 0, false
 	}
@@ -1073,14 +1091,10 @@ func orthogonalLimitChanged(a, b *Style) bool {
 	if a.OverflowX != b.OverflowX || a.OverflowY != b.OverflowY || a.WritingMode != b.WritingMode {
 		return true
 	}
-	for _, view := range [2]bool{false, true} {
-		va, vb := a, b
-		if view {
-			va, vb = a.frameView(WritingModeVerticalRl), b.frameView(WritingModeVerticalRl)
-		}
+	for _, swap := range [2]bool{false, true} {
 		for _, h := range [2]bool{false, true} {
-			v1, ok1 := innerBlockLimit(va, h)
-			v2, ok2 := innerBlockLimit(vb, h)
+			v1, ok1 := innerLimit(a, h, swap)
+			v2, ok2 := innerLimit(b, h, swap)
 			if ok1 != ok2 || v1 != v2 {
 				return true
 			}
