@@ -220,13 +220,14 @@ func TestCanvasCSSSizeEqualToDefaultBitmapSize(t *testing.T) {
 	wantRect(t, p, "b", 0, 116, 22, 84)
 }
 
-// The baseline of a column container with several lines comes from the
-// border edge of its first item, not from the text inside it.
-func TestMultiLineColumnBaselineIsItemBorderEdge(t *testing.T) {
+// The baseline of a column container with several lines in a horizontal
+// writing mode is the baseline of its first item's text, not its border edge
+// (CSS Flexbox 1 section 8.5).
+func TestMultiLineColumnBaselineIsFirstItemText(t *testing.T) {
 	p := newScriptPage(t, `<!doctype html><body style="margin:0;font:12px/12px serif"><span id=m style="display:inline-block;width:1px;height:0"></span><div id=c style="display:inline-flex;flex-direction:column;flex-wrap:wrap;width:40px;height:40px"><div style="height:20px">b</div><div style="height:20px">c</div><div style="height:20px">d</div></div>`, 800, 600)
 	m, c := rectOf(t, p, "m"), rectOf(t, p, "c")
-	if !near(c.Y+20, m.Y) {
-		t.Errorf("container top %v, marker baseline %v: want the first item's bottom edge on the baseline", c.Y, m.Y)
+	if near(c.Y+20, m.Y) || !near(c.Y+10, m.Y) {
+		t.Errorf("container top %v, marker baseline %v: want the first item's text baseline on the line's baseline", c.Y, m.Y)
 	}
 }
 

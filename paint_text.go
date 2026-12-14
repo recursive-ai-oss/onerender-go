@@ -46,9 +46,18 @@ func (q *painter) paintTextLine(op *paintOp) {
 		// Browsers draw the baseline of horizontal text on a whole device
 		// pixel. A control's inner text sits where its box is centred, often
 		// at a fraction (a time field's at 12.4 px), so the glyph rows would
-		// otherwise blur across two pixel rows. Text in the document keeps
-		// the position layout gave it.
+		// otherwise blur across two pixel rows.
 		drawBase = q.snap(base)
+	} else if !turnedFrame(st) {
+		// The same holds for text in the document: lines that baseline
+		// alignment or fractional margins leave at a fraction draw the same
+		// rows as lines at the nearest whole pixel. A font whose glyph boxes
+		// tile its em keeps fractional metrics, and its baseline is measured
+		// from the rounded ascent.
+		ra := math.Round(float64(met.ascent*q.dpr)) / q.dpr
+		if ra == met.ascent || onlyPrimaryFace(f, q.p.fonts.resolve(mst)) {
+			drawBase = q.snap(op.y+ra) - (ra - met.ascent)
+		}
 	}
 	selSpans := q.paintSelection(op, node)
 	nSel := len(selSpans)
@@ -1321,4 +1330,19 @@ func fragmentHasUpright(f *Fragment) bool {
 		}
 	}
 	return false
+}
+
+// turnedFrame reports whether text of st runs along a vertical or rotated
+// frame, where the baseline is not a horizontal line.
+func turnedFrame(st *Style) bool { return st.WritingMode.Vertical() }
+
+// onlyPrimaryFace reports whether every glyph run of f is set in the primary
+// face of its font chain, the face its line metrics come from.
+func onlyPrimaryFace(f *Fragment, c *fontChain) bool {
+	for _, r := range f.Runs {
+		if r.Face != c.primary {
+			return false
+		}
+	}
+	return true
 }

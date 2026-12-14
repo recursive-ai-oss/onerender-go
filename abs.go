@@ -66,8 +66,19 @@ func (c *layoutCtx) resolveAbs(list []pendingPos, cbBox *Box, cbFrag *Fragment, 
 			// The box sits inside an atomic inline that a positioned inline
 			// box encloses: that inline box is its containing block, once its
 			// lines are laid out.
-			if r, ok := inlineCBFor(pd.holder, pd.inl, cbFrag); ok {
-				c.placeAbs(pd, cbFrag, r, pd.inl.Style.Direction)
+			if rs, ok := inlineCBsFor(pd.holder, pd.inl, cbFrag); ok {
+				for k, r := range rs {
+					c.placeAbs(pd, cbFrag, r, pd.inl.Style.Direction)
+					if n := len(cbFrag.Children); k+1 < len(rs) && n > 0 {
+						// The box is laid out again for the next column's
+						// rectangle; the piece placed here keeps its own copy.
+						f := cbFrag.Children[n-1]
+						g := new(Fragment)
+						*g = *f
+						f.shared = true
+						cbFrag.Children[n-1] = g
+					}
+				}
 				continue
 			}
 		}
@@ -86,24 +97,89 @@ func namesBehind(l []pendingPos) bool {
 	return false
 }
 
-// inlineCBFor finds the containing block that the inline box makes, in the
+// inlineCBsFor finds the containing blocks that the inline box makes, in the
 // coordinates of cbFrag, by looking for it in the lines of the blocks around
-// the fragment holder, innermost first.
-func inlineCBFor(holder *Fragment, box *Box, cbFrag *Fragment) (Rect, bool) {
+// the fragment holder, innermost first. It is one rectangle, or one per
+// column when the pieces of the inline box are in the columns of a
+// multi-column container.
+func inlineCBsFor(holder *Fragment, box *Box, cbFrag *Fragment) ([]Rect, bool) {
 	for f := holder; f != nil; f = f.parent {
 		// A multi-column container is the holder of the boxes its strips left
 		// waiting, and the pieces of the inline box are in its columns.
 		if f.Kind == FragBox && (f != holder || len(f.Children) > 0 && f.Children[0].Kind == FragColumn) {
-			if r, ok := inlineCBRect(f, box, nil); ok {
+			rs, ok := inlineCBColumns(f, box)
+			if !ok {
+				var r Rect
+				if r, ok = inlineCBRect(f, box, nil); ok {
+					rs = []Rect{r}
+				}
+			}
+			if ok {
 				ox, oy := fragOffsetWithin(f, cbFrag)
-				return Rect{r.X + ox, r.Y + oy, r.W, r.H}, true
+				for i := range rs {
+					rs[i].X += ox
+					rs[i].Y += oy
+				}
+				return rs, true
 			}
 		}
 		if f == cbFrag {
 			break
 		}
 	}
-	return Rect{}, false
+	return nil, false
+}
+
+// inlineCBColumns returns the containing blocks of an inline box whose pieces
+// lie in the columns of the multi-column container f, in f's coordinates, one
+// for each column that holds a piece. The corners are those of the unfragmented
+// box, from the top-left of its first piece to the bottom-right of its last
+// (CSS 2.2 section 10.1, item 4; mirrored for right-to-left), so each column
+// shows the same span measured from the column's own edge, over the lines the
+// box has in that column (CSS Positioned Layout 3 section 6).
+func inlineCBColumns(f *Fragment, box *Box) ([]Rect, bool) {
+	if len(f.Children) == 0 || f.Children[0].Kind != FragColumn {
+		return nil, false
+	}
+	type piece struct {
+		col         *Fragment
+		first, last *Rect
+	}
+	var ps []piece
+	for _, col := range f.Children {
+		if col.Kind != FragColumn {
+			continue
+		}
+		if first, last := inlinePieces(col, box); first != nil {
+			ps = append(ps, piece{col, first, last})
+		}
+	}
+	if len(ps) < 2 {
+		return nil, false
+	}
+	st := box.Style
+	bl, bt := borderUsed(st, EdgeLeft), borderUsed(st, EdgeTop)
+	br, bb := borderUsed(st, EdgeRight), borderUsed(st, EdgeBottom)
+	first, last := ps[0].first, ps[len(ps)-1].last
+	x0, x1 := first.X+bl, last.X+last.W-br
+	if f.Box != nil && f.Box.Style.Direction == DirectionRTL {
+		x0, x1 = last.X+bl, first.X+first.W-br
+	}
+	if x1 < x0 {
+		x0, x1 = x1, x0
+	}
+	out := make([]Rect, 0, len(ps))
+	for i, p := range ps {
+		y0, y1 := p.first.Y, p.last.Y+p.last.H
+		if i == 0 {
+			y0 += bt
+		}
+		if i == len(ps)-1 {
+			y1 -= bb
+		}
+		out = append(out, Rect{p.col.X + x0, p.col.Y + y0, x1 - x0, y1 - y0})
+	}
+	return out, true
 }
 
 func fragOffsetWithin(f, anchor *Fragment) (x, y float64) {
