@@ -53,3 +53,26 @@ func TestVerticalUnderlineSkipInk(t *testing.T) {
 		t.Error("underline outside the ink is missing")
 	}
 }
+
+// Mongolian text takes its vertical underline on the left, like text in a
+// language that sets no side; Japanese and Korean take the right.
+func TestVerticalUnderlineSideByLanguage(t *testing.T) {
+	col := func(lang string) int {
+		img, err := render.HTML(`<body lang="`+lang+`" style="margin:8px"><div style="font:20px/1 Ahem;color:transparent;text-decoration:green underline;writing-mode:vertical-lr">XXXX</div>`, "", render.Options{Width: 100, Height: 100})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for x := 0; x < 100; x++ {
+			if c := px(img, x, 40); int(c.G) > int(c.R)+40 && int(c.G) > int(c.B)+40 {
+				return x
+			}
+		}
+		return -1
+	}
+	if m, e := col("mn"), col("en"); m != e || m < 0 {
+		t.Errorf("Mongolian underline at column %d, want %d as for English", m, e)
+	}
+	if ja, ko := col("ja"), col("ko"); ja != ko || ja < 20 {
+		t.Errorf("Japanese at %d and Korean at %d, want both on the right", ja, ko)
+	}
+}
