@@ -358,7 +358,12 @@ func (c *layoutCtx) inlineIntrinsic(b *Box) (min, max float64) {
 			continue
 		}
 		if a.breakBefore || a.kind == aBreak && false {
-			flushChunk()
+			// word-break: auto-phrase gives up hyphenation when sizing: a word
+			// stays whole in the minimum, though a line too narrow for it still
+			// breaks at the hyphens (CSS Text 4 section 5.2).
+			if !(k > 0 && a.kind == aText && pa.items[a.item].st != nil && pa.items[a.item].st.WordBreak == WordBreakAutoPhrase && endsWithSoftHyphen(pa, &pa.atoms[k-1])) {
+				flushChunk()
+			}
 		}
 		w := a.w
 		if a.tabs {
