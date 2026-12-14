@@ -70,6 +70,7 @@ type interaction struct {
 	contacts       []touchContact // the contacts of a Touch call that are down
 	gesture        touchGesture
 	deferTap       bool
+	compQuiet      bool // a composition ended by a blur makes no input event
 	pendingTap     *tapInfo
 	pageBlurred    bool   // focus left the page by Tab
 	suppressMouse  bool   // a canceled pointerdown keeps mouse events away until release
@@ -781,7 +782,10 @@ func (p *Page) blurNode(old, next NodeID, skipFocusout bool) bool {
 	in := p.in()
 	if c := p.control(old); c != nil {
 		if c.comp != nil {
-			p.compositionEnd(old, c, "", false)
+			// A blur commits what is being composed (observed in browsers).
+			in.compQuiet = true
+			p.compositionEnd(old, c, c.comp.text, false)
+			in.compQuiet = false
 		}
 		if c.isTextEditable() {
 			if c.dirty {

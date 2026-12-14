@@ -96,6 +96,9 @@ func (p *Page) runToggleTasks() {
 				if c := p.control(t.id); c != nil && c.selA != c.selF {
 					p.dispatchTrusted(t.id, EventSelect, true, false, nil)
 				}
+			} else if t.typ == "selectset" {
+				// setSelectionRange fires select even for a collapsed range
+				p.dispatchTrusted(t.id, EventSelect, true, false, nil)
 			} else if t.typ == "focusfixup" {
 				fixups = append(fixups, t.id)
 			} else {

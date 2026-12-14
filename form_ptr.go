@@ -1072,6 +1072,7 @@ func (p *Page) SetSelectionRange(id NodeID, start, end int, backward bool) {
 	}
 	n := utf16Len(c.value)
 	start, end = min(max(start, 0), n), min(max(end, 0), n)
+	oa, of := c.selA, c.selF
 	if backward {
 		c.setSel(end, start)
 	} else {
@@ -1080,6 +1081,11 @@ func (p *Page) SetSelectionRange(id NodeID, start, end int, backward bool) {
 	c.lastEdit = ""
 	p.in().caretT = p.in().now
 	p.keepCaretVisible(id, c)
+	if c.selA != oa || c.selF != of {
+		// setSelectionRange queues a select event (HTML Standard section
+		// 4.10.18.? set the selection range).
+		p.toggleQueue = append(p.toggleQueue, toggleTask{id: id, typ: "selectset"})
+	}
 }
 
 // ---- validity ----------------------------------------------------------------

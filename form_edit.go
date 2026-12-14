@@ -424,3 +424,33 @@ func numberPrefixValid(s string) bool {
 	}
 	return i == n
 }
+
+// IsComposing reports whether a text control has an input method composition in
+// progress.
+func (p *Page) IsComposing(id NodeID) bool {
+	c := p.control(id)
+	return c != nil && c.comp != nil
+}
+
+// PreeditRange returns where the composition string of a text control sits in its
+// value, as an offset and a length in UTF-16 units. ok is false when nothing
+// is being composed.
+func (p *Page) PreeditRange(id NodeID) (start, length int, ok bool) {
+	c := p.control(id)
+	if c == nil || c.comp == nil {
+		return 0, 0, false
+	}
+	return c.comp.at, utf16Len(c.comp.text), true
+}
+
+// CommittedValue returns the text of a control without the composition string
+// that is being composed in it. [ElementState.Value] includes the composition,
+// as the value of a text control in a browser does while composing.
+func (p *Page) CommittedValue(id NodeID) string {
+	p.refreshControls()
+	c := p.control(id)
+	if c == nil {
+		return ""
+	}
+	return c.reported()
+}

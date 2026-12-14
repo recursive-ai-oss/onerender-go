@@ -850,7 +850,7 @@ func (p *Page) compositionEnd(id NodeID, c *ctl, text string, commit bool) {
 		c.noteAfter()
 	}
 	p.touchControl(id, c)
-	if text != "" || commit {
+	if (text != "" || commit) && !p.in().compQuiet {
 		p.dispatchTrusted(id, "input", true, false, func(e *Event) {
 			e.InputType, e.Data, e.DataNull, e.IsComposing = "insertCompositionText", text, text == "", commit
 		})
