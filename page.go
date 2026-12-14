@@ -133,8 +133,13 @@ type Page struct {
 	scrollUI scrollUIState   // scroll button and marker states, see scrollui.go
 	visited  visitedState    // the addresses the host calls visited, see SetVisitedURLs
 	owned    bool            // a Builder drives the page: see ErrOwned
-	ppool    *paintPool      // working memory of Paint, kept between paints
-	paras    []*para         // paragraphs laid out, kept for their storage
+	design   bool            // designMode is on: see SetDesignMode
+	// fontSeen and fontSeenList are the document faces at the last
+	// DocumentFontChanges call.
+	fontSeen     map[string]FontFaceStatus
+	fontSeenList []DocumentFont
+	ppool        *paintPool // working memory of Paint, kept between paints
+	paras        []*para    // paragraphs laid out, kept for their storage
 	// lastShape is the tree's shape counter when controls and generated
 	// content were last brought up to date; ctlIncremental and ctlFull count
 	// the passes that looked only at restyled elements and at every element.

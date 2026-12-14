@@ -48,8 +48,10 @@ type layerState struct {
 	pressX, pressY float64
 	// plain are the open non-modal dialogs that were shown by ShowDialog, in
 	// the close-watcher order, and seq counts that order.
-	plain      []watchEntry
-	seq        uint64
+	plain []watchEntry
+	seq   uint64
+	// groups maps the number of a close watcher to the group it closes with.
+	groups     map[uint64]uint64
 	find       *findState
 	findGen    uint64
 	targetFrag string

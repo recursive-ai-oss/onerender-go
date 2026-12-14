@@ -141,7 +141,7 @@ func (p *Page) showPopover(id, invoker NodeID) error {
 	if p.topIndex(id) >= 0 {
 		return nil
 	}
-	p.top = append(p.top, topEntry{id: id, restore: p.in().focus, invoker: invoker, seq: p.nextWatchSeq()})
+	p.top = append(p.top, topEntry{id: id, restore: p.in().focus, invoker: invoker, seq: p.nextWatchSeq(id, false)})
 	p.in().hoverStale = true
 	p.restyleInteraction()
 	p.Layout()
