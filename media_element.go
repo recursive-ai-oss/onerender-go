@@ -385,6 +385,9 @@ type MediaElement struct {
 	defaultRate   float64
 	buffered      []TimeRange
 	lastTimeFired float64 // page time of the last timeupdate, -1 for none
+	// playedOut is set when the host reported the end of playback and no
+	// seek or load has happened since.
+	playedOut bool
 	frame         mediaFrame
 	ui            mediaUI
 }
@@ -492,6 +495,7 @@ func (m *MediaElement) reset() {
 	m.paused, m.seeking, m.buffering, m.stalled, m.hadData = true, false, false, false, false
 	m.buffered = m.buffered[:0]
 	m.lastTimeFired = -1
+	m.playedOut = false
 	if !m.ui.volSet {
 		m.volume = 1
 	}
@@ -555,9 +559,12 @@ func (m *MediaElement) Paused() bool { return m.paused }
 func (m *MediaElement) Seeking() bool { return m.seeking }
 
 // Ended reports whether playback reached the end of a resource that does not
-// loop (HTML Standard section 4.8.11.8).
+// loop (HTML Standard section 4.8.11.8). It is true once the host has reported
+// the end ([MediaSink.Ended]) and stays so until a seek or a load; setting
+// CurrentTime to the end leaves it false, as browsers answer, and Play at the
+// end starts again from the beginning.
 func (m *MediaElement) Ended() bool {
-	return m.ready >= HaveMetadata && !math.IsNaN(m.duration) && m.curTime >= m.duration && !m.Loop()
+	return m.playedOut && m.ready >= HaveMetadata && !math.IsNaN(m.duration) && !m.Loop()
 }
 
 // IsPlaying reports whether the element is playing: not paused, not ended and
@@ -874,6 +881,7 @@ func (m *MediaElement) seek(t float64) {
 		m.seeking = false
 	}
 	m.seeking = true
+	m.playedOut = false
 	m.stalled = false
 	m.curTime = t
 	m.fire("seeking")
@@ -1092,6 +1100,7 @@ func (m *MediaElement) gotEnded() {
 	if !math.IsNaN(m.duration) {
 		m.curTime = m.duration
 	}
+	m.playedOut = true
 	m.fire("timeupdate")
 	if !m.paused {
 		m.paused = true

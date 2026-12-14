@@ -70,7 +70,8 @@ func (p *Page) DevicePixelRatio() float64 { return p.opts.DevicePixelRatio }
 //
 // The page keeps what it holds: listeners, focus, hover, form state
 // (values, checkedness, selection, caret, an input method's composition),
-// scroll positions and an open drop-down. A ratio change lays every box out
+// scroll positions, open media query watches ([Page.MatchMedia]; the ones
+// whose answer flips are called) and an open drop-down. A ratio change lays every box out
 // again at the new ratio, so the result equals a page made at the final size
 // and ratio.
 func (p *Page) Resize(w, h, dpr float64) {
@@ -89,6 +90,8 @@ func (p *Page) Resize(w, h, dpr float64) {
 	}
 	ratioChanged := dpr != p.opts.DevicePixelRatio
 	p.opts.Width, p.opts.Height, p.opts.DevicePixelRatio = w, h, dpr
+	// Open media query watches answer for the new size and ratio.
+	defer p.evalWatches()
 	// What controls and generated content read from the options changed with them.
 	p.tree.shapeGen++
 	if p.fonts != nil {

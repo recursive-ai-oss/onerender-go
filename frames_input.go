@@ -346,3 +346,24 @@ func (p *Page) advanceFrames(ms float64) {
 		fd.page.SetTime(ms)
 	}
 }
+
+// ElementFromPointInFrames returns the deepest element under a point given in
+// viewport coordinates, looking through the nested documents of frame
+// elements: when the topmost element at the point is an iframe, object or
+// embed showing a document and the point lies in its content box, the search
+// continues in that document at the point moved into its viewport, and so on
+// for frames inside frames (down to a fixed depth). It returns the page the
+// element belongs to, which is p itself for an element of this document, and
+// the element's node in that page; node numbers of different pages are not
+// comparable. The node is NoNode for a point outside the viewport.
+func (p *Page) ElementFromPointInFrames(x, y float64) (*Page, NodeID) {
+	cur := p
+	for depth := 0; depth <= maxFrameDepth; depth++ {
+		child, _, cx, cy := cur.frameUnder(x, y)
+		if child == nil {
+			return cur, cur.ElementFromPoint(x, y)
+		}
+		cur, x, y = child, cx, cy
+	}
+	return cur, cur.ElementFromPoint(x, y)
+}

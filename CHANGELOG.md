@@ -5,6 +5,12 @@ All notable changes to this module are documented here. The format follows [Keep
 ## Unreleased
 
 ### Added
+- `Page.SelectBetween`, `CollapseSelection`, `ExtendSelection`, `SelectAllChildren` and `SelectionRange`: the document's selection as the DOM's Selection and Range describe it. A boundary point (`TextPosition`) may name any node, an element and a child index as well as text, and the range reports its two points in tree order whichever way the selection was made (`Selection` keeps the anchor and focus as given).
+- `Page.ScrollingElement()` answers `document.scrollingElement`: the root element in standards mode, the body in quirks mode unless the body is a scroll container (then `NoNode`).
+- `Page.ElementFromPointInFrames(x, y)` returns the deepest element under a point through the nested documents of frame elements, with the page that owns it.
+- `Page.CancelFileChooser(id)` reports a dismissed file chooser: `cancel` fires at the input, which keeps its files.
+- `render.PDFOptions.OutlineMinLevel`, `OutlineMaxLevel` and `OutlineMaxEntries` limit the headings that make bookmarks (default `h1` to `h6`, 10,000 entries); levels count from the minimum.
+
 - `cross-fade()` as the `content` of a box (or pseudo-element): a box of the images' weighted mean natural size (a colour takes no part; 300 by 150 when no image has one), each image stretched to it and mixed by its share. In a cross-fade every image fills the box whatever its shape.
 - Animated anchor positioning properties (`position-area`, `position-try-fallbacks`, ...) now take effect while an animation runs, including keyframes that read them through `var()`.
 - Rows added to, dropped from or changed in a long table (64 rows or more) are laid out alone when the columns keep their widths: separated borders, plain `tbody` row groups, cells that span nothing, no caption, column element, percentage or specified height. A row that came out as before keeps its fragment and moves with the rows above it; with `table-layout: fixed` the widths come from the first row, and with automatic layout they hold while no new cell is wider than the widest of its column and every column keeps a cell that is. A table that does not qualify is laid out whole, with the same result. 10,000 rows, a row inserted or removed: 35 ms to about 9 ms; a cell's text changed through a document: 13 ms to about 5 ms (indicative). `TestLongTableRowEditsEqualFresh` compares the fragments and the display list with a fresh page after random edits.
@@ -22,6 +28,8 @@ All notable changes to this module are documented here. The format follows [Keep
 - An edit inside a box that clips or scrolls what it holds (an editor that gains a line inside a scroller) repaints only what it touches: the box's content and its scroll bars are painted again over their own items, which follow the new scroll range, the outlines of the boxes inside (a focus ring) are painted again where their items stand, and the siblings after it are shifted. It painted the page in full before. `TestLayoutAloneEditPatchesList` and `TestPatchEqualsFreshRandom` have scrollers with and without bars and compare every step with a fresh paint.
 
 ### Changed
+- `Page.Resize` re-evaluates the open `MatchMedia` watches, so a width or orientation query follows a resize and `OnChange` fires.
+- An Android-theme date or time input is 10 em wide (15 em for `datetime-local`) in content box plus its padding and border, the border a whole number of device pixels: 138.86 and 205.52 px at 13.333 px text and a ratio of 2.625. It was 5.53 px wider.
 - The `font` shorthand on an annotation (`rt`) sets its size and line height; the default half size and `normal` line height apply only when no author rule sets them.
 - Content of a box with a one-shape `border-shape` is clipped to the rounded rectangle its border is drawn around, so no sliver shows between them.
 - A line with an annotation under its ruby is only as tall as the base's em box and the annotation need when another line follows (the annotation overflows into the next line), and the annotation starts at the base's em box edge when the line height is larger than the font size.
