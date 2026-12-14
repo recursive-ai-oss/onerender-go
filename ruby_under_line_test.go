@@ -52,6 +52,45 @@ func TestLineClampCountsRubyUnderLastLine(t *testing.T) {
 	}
 }
 
+// Annotations under the base hang from its content area by what their font
+// holds above 0.8em, wherever the line's leading puts the base, and the last
+// line grows to their bottom (observed in browsers, Liberation Sans 20px).
+func TestRubyUnderAnnotationBoxes(t *testing.T) {
+	sample := `.s{border:solid 1px green;font-family:Liberation Sans;font-size:20px;width:230px;margin:10px 0 0 10px}ruby{ruby-position:under}`
+	cases := []struct {
+		name, lh, rtSize string
+		div, ruby, rt    float64 // heights of the div, and the tops of the ruby and rt below the div's top
+		rubyH, rtH       float64
+	}{
+		{"line-height 24, 20px annotation", "24px", "20px", 45, 2, 22, 22, 22},
+		{"line-height 30, 20px annotation", "30px", "20px", 48, 5, 25, 22, 22},
+		{"line-height normal, 10px annotation", "normal", "10px", 34, 1, 22, 22, 11},
+		{"line-height normal, 20px annotation", "normal", "20px", 44, 1, 21, 22, 22},
+	}
+	for _, c := range cases {
+		p := newTestPage(t, `<!DOCTYPE html><style>body{margin:0}`+sample+`</style><div class=s id=d style="line-height:`+c.lh+`"><ruby id=r>xyz<rt id=t style="font-size:`+c.rtSize+`">XYZ</rt></ruby></div>`, 400, 300)
+		d, r, rt := rectOf(t, p, "d"), rectOf(t, p, "r"), rectOf(t, p, "t")
+		if d.H != c.div || r.Y-d.Y != c.ruby || rt.Y-d.Y != c.rt || r.H != c.rubyH || rt.H != c.rtH {
+			t.Errorf("%s: div %v high, ruby at %v (%v high), rt at %v (%v high); want %v, %v (%v), %v (%v)", c.name, d.H, r.Y-d.Y, r.H, rt.Y-d.Y, rt.H, c.div, c.ruby, c.rubyH, c.rt, c.rtH)
+		}
+	}
+	// A line shorter than the content area still ends at the annotation.
+	for _, c := range []struct {
+		rt   string
+		want float64
+	}{{"10px", 33}, {"20px", 43}} {
+		p := newTestPage(t, `<!DOCTYPE html><style>body{margin:0}`+sample+`</style><div class=s id=d style="line-height:20px"><ruby>xyz<rt style="font-size:`+c.rt+`">XYZ</rt></ruby></div>`, 400, 300)
+		if d := rectOf(t, p, "d"); d.H != c.want {
+			t.Errorf("line-height 20 with a %s annotation: div %v high, want %v", c.rt, d.H, c.want)
+		}
+	}
+	// A 32px annotation in a 32px line over 16px text reaches four pixels up.
+	p := newTestPage(t, `<!DOCTYPE html><style>.c{font:16px/32px Liberation Serif;white-space:pre;padding:0 4px}.c rt{font:32px/32px Liberation Sans}ruby{ruby-position:under}</style><body style="margin:0"><div class=c id=d><ruby>Line 5<rt id=t>X</rt></ruby></div>`, 400, 300)
+	if d, rt := rectOf(t, p, "d"), rectOf(t, p, "t"); d.H != 56 || rt.Y-d.Y != 20 {
+		t.Errorf("32px annotation: line %v high with the annotation at %v, want 56 and 20", d.H, rt.Y-d.Y)
+	}
+}
+
 // A clamp stopping at the third line, which holds a ruby whose annotation is
 // itself ruby, leaves the container as tall as the three lines alone.
 func TestLineClampStopsAtNestedRuby(t *testing.T) {
@@ -61,5 +100,17 @@ func TestLineClampStopsAtNestedRuby(t *testing.T) {
 	p := newTestPage(t, css+`<div class=c id=a style="line-clamp:3">`+l1+l2+l3+"\nD\nE</div><div class=c id=b>"+l1+l2+l3+"</div>", 400, 600)
 	if a, b := rectOf(t, p, "a"), rectOf(t, p, "b"); math.Abs(a.H-b.H) > 0.5 {
 		t.Errorf("clamped container %v high, three lines alone %v", a.H, b.H)
+	}
+}
+
+// Leading taller than the annotation leaves it hanging from the line's bottom,
+// lifted one pixel when the base's content area is taller than its em (a
+// reference of the text-emphasis tests: 16px text on an 80px line with the
+// marks as annotations sits one pixel above the line's end).
+func TestRubyUnderInTallLeading(t *testing.T) {
+	p := newTestPage(t, `<!DOCTYPE html><style>body{margin:0}.s{font:16px/80px Liberation Sans;width:300px}ruby{ruby-position:under}</style><div class=s id=d><ruby>xyz<rt id=t>XYZ</rt></ruby></div>`, 400, 300)
+	d, rt := rectOf(t, p, "d"), rectOf(t, p, "t")
+	if got := rt.Y - d.Y; got != 79 {
+		t.Errorf("annotation starts %v below the div's top, want 79 (one above the 80px line's end)", got)
 	}
 }

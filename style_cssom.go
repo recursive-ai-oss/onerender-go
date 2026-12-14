@@ -127,6 +127,13 @@ func (p *Page) cssomValue(id NodeID, pseudo, name, v string) string {
 		}
 	case "rotate", "scale", "translate":
 		return individualTransformText(name, v, c)
+	case "zoom":
+		// The resolved value is the factor as a number: a percentage is
+		// divided by 100, and normal, zero, negative or unreadable values
+		// compute to the initial 1 (CSS Viewport 1, the zoom property).
+		return fmtNum(zoomOf(v))
+	case "touch-action":
+		return touchActionText(v)
 	case "break-before", "break-after", "break-inside":
 		switch v {
 		case "always", "all", "region", "avoid-region":
