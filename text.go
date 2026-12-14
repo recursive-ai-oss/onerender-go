@@ -1431,6 +1431,12 @@ func (c *layoutCtx) centralShift(st *Style) float64 {
 func (c *layoutCtx) metricsFor(st *Style) fontMetrics {
 	chain := c.fonts.resolve(st)
 	m := chain.metrics(st.FontSize)
+	if c.frame.Vertical() && m.q == 1 {
+		// A font that tiles the em exactly keeps fractional metrics for
+		// horizontal lines, but the lines of a vertical writing mode take the
+		// whole-pixel ascent and descent.
+		m.ascent, m.descent = math.Round(m.ascent), math.Round(m.descent)
+	}
 	if c.frame.flow() == flowVLR {
 		// In vertical-lr the frame's block start is on the left, the side
 		// where descenders go, so a line is laid out with the font's under

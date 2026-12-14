@@ -240,7 +240,11 @@ type pendingPos struct {
 // given size along one axis: frac 0 puts it at the start, 1 at the end. A
 // safe alignment falls back to the start when the box does not fit.
 type staticAlign struct {
-	set, safe  bool
+	set, safe bool
+	// orth marks an alignment on the horizontal axis of a column flex container
+	// in a vertical writing mode: whether a safe alignment falls back is
+	// decided on the other axis (CSS Box Alignment 3 section 4.4).
+	orth       bool
 	frac, size float64
 }
 

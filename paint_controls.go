@@ -69,6 +69,13 @@ func applyNative(st *Style, cs *onehtml.ComputedStyle, n onehtml.Node, styles *o
 	if n.Name() == "select" && cs.Get("appearance") == "menulist-button" && !selectIsListbox(n) {
 		st.nat.css = true
 	}
+	// A drop-down select whose native face is off shows the button face colour
+	// of the user-agent sheet instead of the field colour the native face
+	// paints over (CSS Basic User Interface 4 section 6.2).
+	if st.nat.off && n.Name() == "select" && !selectIsListbox(n) && st.BackgroundColor == rgb8(255, 255, 255) &&
+		!authorOnlySets(styles, n, func(p, _ string) bool { return hasPrefix(p, "background") }) {
+		st.BackgroundColor = rgb8(239, 239, 239)
+	}
 	if n.Name() == "input" && (st.nat.off || st.nat.css) {
 		// A colour input whose native face is gone has the border its style
 		// sheet gives it, which takes the text colour; only the native face

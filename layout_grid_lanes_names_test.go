@@ -67,6 +67,6 @@ func TestVerticalGridBaselineGroupWithOrthogonalBox(t *testing.T) {
 	p := gridPage(t, `<div style="display:grid;writing-mode:vertical-lr;text-orientation:sideways;grid-template-rows:150px;grid-template-columns:60px 75px;align-items:baseline;justify-items:start;align-content:start;font:24px/1 Ahem">`+
 		`<div id=a style="margin:10px 6px 4px 12px">E</div>`+
 		`<div id=b style="writing-mode:horizontal-tb;margin:10px 6px 4px 12px">E</div></div>`, 800)
-	wantRect(t, p, "a", 25.2, 10, 24, 24)
+	wantRect(t, p, "a", 25, 10, 24, 24)
 	wantRect(t, p, "b", 0, 70, 24, 24)
 }
