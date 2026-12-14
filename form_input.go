@@ -70,7 +70,8 @@ type interaction struct {
 	contacts       []touchContact // the contacts of a Touch call that are down
 	gesture        touchGesture
 	deferTap       bool
-	compQuiet      bool // a composition ended by a blur makes no input event
+	dragCand       dragCandidate // a press on a draggable element
+	compQuiet      bool          // a composition ended by a blur makes no input event
 	pendingTap     *tapInfo
 	pageBlurred    bool   // focus left the page by Tab
 	suppressMouse  bool   // a canceled pointerdown keeps mouse events away until release

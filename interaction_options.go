@@ -27,11 +27,15 @@ type InputOptions struct {
 	// first change afterwards is laid out again in full. Zero (the default)
 	// turns it off; [Page.NextIdleTrimTime] says when the trim is due.
 	IdleTrimInterval float64
+	// DragStartDistance is how far in px the pointer must move, with the
+	// primary button held, from a press on a draggable element before the
+	// drag starts and dragstart fires (default 4).
+	DragStartDistance float64
 }
 
 // DefaultInputOptions returns the options a page starts with.
 func DefaultInputOptions() InputOptions {
-	return InputOptions{DoubleClickInterval: 500, DoubleClickDistance: 5, LineScrollPixels: 40, PageScrollFraction: 0.875}
+	return InputOptions{DoubleClickInterval: 500, DoubleClickDistance: 5, LineScrollPixels: 40, PageScrollFraction: 0.875, DragStartDistance: 4}
 }
 
 // SetInputOptions replaces the input model. A zero or negative number takes
@@ -49,6 +53,9 @@ func (p *Page) SetInputOptions(o InputOptions) {
 	}
 	if o.PageScrollFraction <= 0 {
 		o.PageScrollFraction = d.PageScrollFraction
+	}
+	if o.DragStartDistance <= 0 || o.DragStartDistance != o.DragStartDistance {
+		o.DragStartDistance = d.DragStartDistance
 	}
 	if o.IdleTrimInterval < 0 || o.IdleTrimInterval != o.IdleTrimInterval {
 		o.IdleTrimInterval = 0

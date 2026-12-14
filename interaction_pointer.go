@@ -324,6 +324,9 @@ func (p *Page) pointer(in PointerInput) {
 			}
 			return
 		}
+		if p.dragMove(in, e) {
+			return
+		}
 		// A captured pointer's events go to the capture target wherever the
 		// pointer is, after the capture that changed has been announced.
 		p.captureLost(MousePointerID, e)
@@ -492,6 +495,7 @@ func (p *Page) pointerDown(in PointerInput, e ptrEvent, touch bool) {
 	if !allowed || in.Button != 0 {
 		return
 	}
+	p.dragCandidateAt(t, in)
 	p.pressDefault(t, in, count)
 }
 
@@ -581,6 +585,9 @@ func (p *Page) pointerUp(in PointerInput, e ptrEvent, touch bool) {
 	e.buttons = st.buttons
 	e.button = in.Button
 	e.pressure = 0
+	if !touch && p.dragUp(in) {
+		return
+	}
 	down := st.downTarget
 	st.downTarget = NoNode
 	hit := t
