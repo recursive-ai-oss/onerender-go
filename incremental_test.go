@@ -412,6 +412,7 @@ func runIncremental(t *testing.T, seed int64, sets int, resize bool, mode incMod
 	inc.Layout()
 	for i := 0; i < sets; i++ {
 		before := doc.DocumentElement().OuterHTML()
+		pw, ph := w, h
 		var ops []incOp
 		if nd, cs, o := g.randomEdits(doc, incMaxOps); nd != nil {
 			ops = o
@@ -439,7 +440,7 @@ func runIncremental(t *testing.T, seed int64, sets int, resize bool, mode incMod
 		}
 		full.Layout()
 		if wantGeo := dumpGeometry(full); gotGeo != wantGeo {
-			t.Fatalf("seed %d set %d: incremental geometry differs from a full layout\n%s\nops: %+v\nbefore: %s\nafter:  %s", seed, i, firstDiff(gotGeo, wantGeo), ops, before, doc.DocumentElement().OuterHTML())
+			t.Fatalf("seed %d set %d: incremental geometry differs from a full layout\n%s\nviewport %vx%v, was %vx%v\nops: %+v\nbefore: %s\nafter:  %s", seed, i, firstDiff(gotGeo, wantGeo), w, h, pw, ph, ops, before, doc.DocumentElement().OuterHTML())
 		}
 		if g, f := hitSignature(inc, w, h), hitSignature(full, w, h); g != f {
 			t.Fatalf("seed %d set %d: incremental hit results differ from a full layout\n%s", seed, i, firstDiff(g, f))

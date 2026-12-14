@@ -1556,12 +1556,6 @@ func (fx *flexRun) alignCross(ln *flexLine) {
 			continue
 		}
 		outer = it.crossHypo + it.mCS + it.mCE
-		if !fx.ax.row && fx.rtl && fx.c.isIsland(it.box) && (kind == AlignFlexStart || kind == AlignFlexEnd) {
-			// A box of another flow is placed from the frame's own inline start
-			// whatever the direction of its container is, as it is in a block
-			// container (CSS Writing Modes 4 section 7.3; observed behaviour).
-			kind = flipFlexSide(kind)
-		}
 		switch {
 		case fx.baselineAligned(it):
 			asc, desc := fx.baselineMetrics(it)

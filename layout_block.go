@@ -338,7 +338,7 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 	}
 	qfill, quirkFill := c.quirksFill(b, &e, in)
 
-	key := cacheKey{cbW: in.cbW, cbH: in.cbH, cbHDef: in.cbHDef, fixedW: in.fixedW, fixedH: in.fixedH, hasFixedW: in.hasFixedW, hasFixedH: in.hasFixedH, fixedHIndef: in.hasFixedH && in.fixedHIndef, fixedHGrid: in.hasFixedH && in.fixedHGrid, shrink: in.shrink, indef: in.cbWIndef, strut: in.strut, dir: in.dir, pctW: in.pct(), pctE: in.pctE(), bars: bars, autoH: in.autoH, first: in.first, mkA: in.mkA, mkD: in.mkD, trim: in.trim, mtrim: in.mtrim, sub: c.subSig(b), wa: parentWebkit(b), hg: c.hintGen, qfill: qfill}
+	key := cacheKey{cbW: in.cbW, cbH: in.cbH, cbHDef: in.cbHDef, fixedW: in.fixedW, fixedH: in.fixedH, hasFixedW: in.hasFixedW, hasFixedH: in.hasFixedH, fixedHIndef: in.hasFixedH && in.fixedHIndef, fixedHGrid: in.hasFixedH && in.fixedHGrid, shrink: in.shrink, indef: in.cbWIndef, strut: in.strut, dir: in.dir, pctW: in.pct(), pctE: in.pctE(), bars: bars, autoH: in.autoH, first: in.first, mkA: in.mkA, mkD: in.mkD, trim: in.trim, mtrim: in.mtrim, sub: c.subSig(b), wa: parentWebkit(b), hg: c.hintGen, qfill: qfill, fl: c.frame.flow(), nb: in.forceNewBFC}
 	if in.hasPrevLine {
 		key.hasPrev, key.prevRel = true, in.y-in.prevLine
 	}
@@ -1490,7 +1490,15 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 		if !mkDone {
 			mkDone, mkBox = true, c.layoutMarkerBox(b)
 		}
-		if mf := c.placeOutsideMarker(b, mkBox, mx, mw, indent, cy, originY+firstBase, haveBase); mf != nil {
+		// A marker with no line to follow sits at the top of the content box,
+		// where the pending margin puts it (not at the cursor before the
+		// margin, which moves with how the margin was split between the box
+		// and what came before).
+		mtop := cy
+		if !byKnown && !bfcRoot {
+			mtop = cursor + strut.sum() + e.bt + e.pt
+		}
+		if mf := c.placeOutsideMarker(b, mkBox, mx, mw, indent, mtop, originY+firstBase, haveBase); mf != nil {
 			c.p.fpool.addKidFirst(boxFrag, mf)
 		}
 	}

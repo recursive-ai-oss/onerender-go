@@ -205,6 +205,12 @@ type cacheKey struct {
 	hg uint64
 	// qfill is the height the quirks-mode fill gave the box (0 for none).
 	qfill float64
+	// fl is the frame the box was laid out in and nb whether it formed a
+	// formatting context of its own because its container asked: a box whose
+	// own writing mode matched its container's and stopped matching it (or
+	// the reverse) keeps its inputs and changes its layout.
+	fl physicalFlow
+	nb bool
 }
 
 // pendingPos is an absolutely positioned box waiting for its containing

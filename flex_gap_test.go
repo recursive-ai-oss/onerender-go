@@ -201,13 +201,14 @@ func TestJustifyRightInVerticalRowReverseActsAsEnd(t *testing.T) {
 	wantRect(t, p, "a", 0, 190, 20, 10)
 }
 
-// In a right-to-left column container a box of the opposite block flow keeps
-// to the start of the frame's own inline axis, as in a block container.
-func TestFlexIslandItemIgnoresContainerDirectionOnCrossAxis(t *testing.T) {
+// In a right-to-left column container every item, whatever its own writing
+// mode and direction, starts at the container's cross start, which is the
+// bottom of a vertical container (observed in browsers).
+func TestFlexIslandItemFollowsContainerDirectionOnCrossAxis(t *testing.T) {
 	p := newScriptPage(t, `<!doctype html><body style="margin:0"><div style="display:flex;flex-direction:column;writing-mode:vertical-lr;direction:rtl;height:100px;width:100px"><span id=a style="display:block;writing-mode:vertical-rl;direction:ltr;width:10px;height:6px"></span><span id=b style="display:block;writing-mode:vertical-lr;direction:rtl;width:10px;height:6px"></span></div>`, 800, 600)
 	ra := rectOf(t, p, "a")
 	rb := rectOf(t, p, "b")
-	if ra.Y != 0 || rb.Y+rb.H != 100 {
+	if ra.Y+ra.H != 100 || rb.Y+rb.H != 100 {
 		t.Errorf("a=%+v b=%+v", ra, rb)
 	}
 }

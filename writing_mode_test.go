@@ -1,6 +1,9 @@
 package onerender
 
 import (
+	"os"
+	"strconv"
+	"strings"
 	"testing"
 
 	"recursiveai.org/go/onehtml"
@@ -97,5 +100,117 @@ func TestVerticalIslandFollowsAncestorLimit(t *testing.T) {
 	}
 	if diff := editDiff(t, src, remove); diff != "" {
 		t.Fatal(diff)
+	}
+}
+
+// A vertical box that gives its horizontal child room along the box's block
+// axis through its physical width: dropping that width must lay the child out
+// again, and the box's own height follows the child's (Writing Modes 4
+// section 7.3.1).
+func TestVerticalIslandFollowsContainerWidth(t *testing.T) {
+	src := `<style>.c1{width:60px}</style><body style="margin:8px"><li class="c1" style="writing-mode:vertical-lr;display:inline-block"><div style="display:flow-root;writing-mode:horizontal-tb"><section><section>epsilon zeta eta</section></section></div></li></body>`
+	drop := func(ed *onehtml.Editor, d *onehtml.Document) {
+		_ = ed.SetAttribute(nodeAt(d, []int{1, 0}), "class", "c3")
+	}
+	if diff := editDiff(t, src, drop); diff != "" {
+		t.Fatal(diff)
+	}
+}
+
+// In a right-to-left vertical block container the over-constrained margin that
+// gives way is the one at the inline start, the bottom edge, for boxes of the
+// other flow and of horizontal mode alike (CSS 2.2 section 10.3.3). The
+// expected offsets are those browsers give.
+func TestVerticalRTLContainerPlacesOtherModesAtTheBottom(t *testing.T) {
+	box := func(id, style string) string {
+		return `<div id=c` + id + ` style="writing-mode:vertical-lr;direction:rtl;height:150px;width:150px"><div id=` + id + ` style="border:2px solid;` + style + `">p b c</div></div>`
+	}
+	p := newTestPage(t, `<body style="margin:0;font:12px Liberation Sans">`+
+		box("a", "writing-mode:vertical-rl;height:6px;margin:11px 13px 17px 7px")+
+		box("b", "writing-mode:horizontal-tb;width:30px;height:30px;margin:5px")+
+		box("c", "writing-mode:horizontal-tb;width:6px;margin:11px 13px 17px 7px")+
+		box("d", "writing-mode:vertical-lr;height:6px;margin:11px 13px 17px 7px"), 800, 800)
+	for _, w := range []struct {
+		id string
+		y  float64
+	}{{"a", 123}, {"b", 111}, {"c", 87}, {"d", 123}} {
+		got := rectOf(t, p, w.id).Y - rectOf(t, p, "c"+w.id).Y
+		if got != w.y {
+			t.Errorf("%s: y offset %v, want %v", w.id, got, w.y)
+		}
+	}
+}
+
+// TestIncrementalVerticalSeeds runs the vertical-mode property over the number
+// of seeds ONERENDER_VERTICAL_SEEDS names, from ONERENDER_VERTICAL_FIRST.
+func TestIncrementalVerticalSeeds(t *testing.T) {
+	n, _ := strconv.Atoi(os.Getenv("ONERENDER_VERTICAL_SEEDS"))
+	if n == 0 {
+		t.Skip("set ONERENDER_VERTICAL_SEEDS to run")
+	}
+	first, _ := strconv.Atoi(os.Getenv("ONERENDER_VERTICAL_FIRST"))
+	for s := first; s < first+n; s++ {
+		t.Run(strconv.Itoa(s), func(t *testing.T) {
+			runIncremental(t, 100000+int64(s), 14, true, incMode{extra: incVertical, root: true})
+		})
+	}
+}
+
+// A box whose own mode equals the one its container had is laid out in its
+// container's frame; when the container's mode changes to another flow, it
+// has a frame of its own, and the reverse, so the box's layout must be done
+// again though neither it nor anything below it changed.
+func TestVerticalIslandFollowsContainerModeChange(t *testing.T) {
+	src := `<body><div style="writing-mode:vertical-rl"><div style="writing-mode:sideways-lr"><div style="box-sizing:border-box;width:100px;padding:10px;margin:10px">epsilon zeta eta</div></div></div></body>`
+	set := func(mode string) func(*onehtml.Editor, *onehtml.Document) {
+		return func(ed *onehtml.Editor, d *onehtml.Document) {
+			_ = ed.SetAttribute(nodeAt(d, []int{1, 0}), "style", "writing-mode:"+mode)
+		}
+	}
+	if diff := editDiff(t, src, set("sideways-lr")); diff != "" {
+		t.Fatal(diff)
+	}
+	if diff := editDiff(t, strings.Replace(src, "vertical-rl", "sideways-lr", 1), set("vertical-rl")); diff != "" {
+		t.Fatal(diff)
+	}
+}
+
+// A block that kept its inputs while its container became a box with a frame
+// of its own (an inline-block now, so its children are not boxes of another
+// frame any longer) must not reuse the layout it had as one: its margins now
+// collapse through its parent.
+func TestVerticalLayoutCacheSeesTheFrame(t *testing.T) {
+	src := `<body><div><ul style="writing-mode:sideways-lr"><section style="writing-mode:vertical-rl"><section style="margin:4px;padding:2px">gamma</section></section></ul></div></body>`
+	set := func(ed *onehtml.Editor, d *onehtml.Document) {
+		_ = ed.SetAttribute(nodeAt(d, []int{1, 0, 0}), "style", "display:inline-block;writing-mode:vertical-rl")
+	}
+	if diff := editDiff(t, src, set); diff != "" {
+		t.Fatal(diff)
+	}
+}
+
+// The room a box of another mode has along its container's block axis comes
+// from the container's size, so an inline box that becomes an inline-block of
+// a fixed width must measure the box inside it again although a rebuild kept
+// that box and what it cached (Writing Modes 4 section 7.3.1).
+func TestVerticalIslandMeasureFollowsParentSize(t *testing.T) {
+	src := `<body><div style="writing-mode:vertical-lr"><b><span style="writing-mode:horizontal-tb">a longer run of words that wraps</span></b></div></body>`
+	set := func(ed *onehtml.Editor, d *onehtml.Document) {
+		_ = ed.SetAttribute(nodeAt(d, []int{1, 0, 0}), "style", "display:inline-block;width:120px")
+	}
+	if diff := editDiff(t, src, set); diff != "" {
+		t.Fatal(diff)
+	}
+}
+
+// incVerticalRegressions are seeds of the vertical-mode property (the numbers
+// ONERENDER_VERTICAL_FIRST counts from) that once failed.
+var incVerticalRegressions = []int{2044, 2474, 3098, 3781, 4397}
+
+func TestIncrementalVerticalRegressions(t *testing.T) {
+	for _, s := range incVerticalRegressions {
+		t.Run(strconv.Itoa(s), func(t *testing.T) {
+			runIncremental(t, 100000+int64(s), 14, true, incMode{extra: incVertical, root: true})
+		})
 	}
 }
