@@ -211,3 +211,33 @@ func langFonts(t *testing.T) (*Fonts, string) {
 	}
 	return f, ""
 }
+
+// The initial font-family is the standard font, so under a language that has
+// its own standard font text with no font-family set uses that font too.
+func TestLangSelectsRegionalFaceForInitialFamily(t *testing.T) {
+	read := func(n string) []byte {
+		b, err := os.ReadFile(filepath.Join("testdata", "fonts", n+".ttf"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return b
+	}
+	fonts := &Fonts{}
+	if _, err := fonts.Add(read("LiberationSerif-Regular")); err != nil {
+		t.Fatal(err)
+	}
+	if err := fonts.AddFace(read("LiberationMono-Regular"), FaceOptions{Family: "Noto Sans CJK KR"}); err != nil {
+		t.Fatal(err)
+	}
+	width := func(lang string) float64 {
+		p := NewPage(Options{Width: 600, Height: 200, Fonts: fonts})
+		if err := p.LoadDocument(parseHTML(t, `<body style="margin:0;font-size:20px"><span id=a lang="`+lang+`">AAAA</span></body>`)); err != nil {
+			t.Fatal(err)
+		}
+		p.Layout()
+		return rectOf(t, p, "a").W
+	}
+	if en, ko := width("en"), width("ko-KR"); near(en, ko) {
+		t.Errorf("lang=ko used the same face as lang=en: %v", en)
+	}
+}

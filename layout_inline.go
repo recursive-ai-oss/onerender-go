@@ -1506,7 +1506,7 @@ func (c *layoutCtx) breakLines(b *Box, pa *para, in inlineIn, pf *para) inlineOu
 					// fill the line again beside it (CSS 2.2 section 9.5.1).
 					continue
 				}
-				if in.bfc != nil && (l > in.x || r < in.x+in.w) && end > i && lineW > avail+1e-6 {
+				if in.bfc != nil && (l > in.x || r < in.x+in.w) && end > i && lineW > avail+1e-6 && !c.ellipsisFitsBeside(b, pa, i, linesCount, avail+lineShrink, in.measure) {
 					// the content does not fit beside the floats: below the next one
 					if nb := in.bfc.lineRetry(in.x, in.x+in.w, lineTop, estH, lineW+(r-l-avail)); !math.IsInf(nb, 1) {
 						lineTop = nb

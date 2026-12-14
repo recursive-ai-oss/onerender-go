@@ -547,7 +547,9 @@ func (s *fontSet) build(st *Style) (*fontChain, bool) {
 		for _, e := range ents {
 			listed = listed || e.list && (len(e.ff.ranges) == 0 || rangesContain(e.ff.ranges, ' '))
 		}
-		if !listed {
+		// The initial font-family stands for the standard font, which under a
+		// language with its own standard font is that one as well.
+		if !listed || len(st.FontFamily) == 1 && st.FontFamily[0] == "serif" {
 			// With no family of the list installed, browsers set the
 			// language's standard font, which for Japanese, Korean and
 			// Chinese is the regional CJK face (observed in browsers).

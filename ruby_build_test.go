@@ -184,3 +184,14 @@ func TestBlockInOrphanAnnotationIsInline(t *testing.T) {
 		t.Errorf("block at x=%v in an annotation at x=%v, want it after the text before it", d.X, rt.X)
 	}
 }
+
+// Each base container is a segment of its own: a text container annotates
+// the base container before it, not the bases of earlier containers (CSS
+// Ruby 1 section 4).
+func TestRubyBaseContainersAreSegments(t *testing.T) {
+	p := newTestPage(t, rubyTestCSS+`<p><rb id=s>Segment</rb> <rbc><rb> </rb> <rb id=b>Base</rb></rbc> <rtc><rt> </rt> <rt id=t>Text</rt></rtc></p>`, 600, 200)
+	b, tt := rectOf(t, p, "b"), rectOf(t, p, "t")
+	if tt.X != b.X || tt.Y >= b.Y {
+		t.Errorf("annotation at %v, want above the base %v", tt, b)
+	}
+}
