@@ -684,7 +684,7 @@ func (c *layoutCtx) layoutIsland(b *Box, in flowIn) blockOut {
 		if ml < 0 {
 			ml = 0
 		}
-	case !e.mlAuto && !e.mrAuto && !in.shrink && !in.hasFixedW && in.dir == DirectionRTL:
+	case !e.mlAuto && !e.mrAuto && !in.shrink && !in.hasFixedW && in.dir == DirectionRTL && (!c.frame.Vertical() || !itemOfFlexOrGrid(b)):
 		// Over-constrained in a right-to-left container: the start-side
 		// margin is the one that gives way, so the box lies against the right
 		// edge (CSS 2.2 section 10.3.3), in a vertical container along its inline
@@ -1113,4 +1113,10 @@ func uprightBidiText(pa *para, ps string) string {
 		return ps
 	}
 	return string(b)
+}
+
+// itemOfFlexOrGrid reports whether a box is a flex or grid item, which its
+// container places along both axes.
+func itemOfFlexOrGrid(b *Box) bool {
+	return b.Parent != nil && (b.Parent.Style.IsFlexContainer() || b.Parent.Style.IsGridContainer())
 }
