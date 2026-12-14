@@ -49,6 +49,12 @@ func (q *painter) paintTextLine(op *paintOp) {
 		// otherwise blur across two pixel rows. Text in the document keeps
 		// the position layout gave it.
 		drawBase = q.snap(base)
+	} else if ra := math.Round(float64(met.ascent*q.dpr)) / q.dpr; ra != met.ascent && met.q == 1 && !turnedFrame(st) {
+		// A font whose glyph boxes tile its em keeps fractional metrics, but
+		// browsers put its baseline on a whole device pixel measured from the
+		// rounded ascent, so lines at different fractions of a pixel draw the
+		// same rows.
+		drawBase = q.snap(op.y+ra) - (ra - met.ascent)
 	}
 	selSpans := q.paintSelection(op, node)
 	nSel := len(selSpans)
@@ -1314,3 +1320,7 @@ func fragmentHasUpright(f *Fragment) bool {
 	}
 	return false
 }
+
+// turnedFrame reports whether text of st runs along a vertical or rotated
+// frame, where the baseline is not a horizontal line.
+func turnedFrame(st *Style) bool { return st.WritingMode.Vertical() }

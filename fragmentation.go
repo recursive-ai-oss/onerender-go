@@ -609,10 +609,20 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 			if wid < 1 {
 				wid = 1
 			}
-			tops := make([]float64, n)
-			for k := range lines {
-				tops[k] = y0 + lines[k].Y
+			// The lines of the pieces of a block-in-inline split that belong
+			// to the same inline formatting context count with these.
+			pre, post := ifcNeighbours(f)
+			tops := make([]float64, 0, len(pre)+n+len(post))
+			for _, l := range pre {
+				tops = append(tops, y0-f.Y+l.parent.Y+l.Y)
 			}
+			for k := range lines {
+				tops = append(tops, y0+lines[k].Y)
+			}
+			for _, l := range post {
+				tops = append(tops, y0-f.Y+l.parent.Y+l.Y)
+			}
+			total, before := len(tops), len(pre)
 			fr.groups = append(fr.groups, tops)
 			for k := 1; k < n; k++ {
 				a, b := lines[k-1], lines[k]
@@ -623,10 +633,10 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 				switch {
 				case cur.avoid:
 					p.Level = BreakLevelAvoid
-				case n < orph+wid && (k < orph || n-k < wid):
+				case total < orph+wid && (k+before < orph || total-k-before < wid):
 					p.Level = BreakLevelAvoid
 				default:
-					p.grp, p.k, p.n, p.orph, p.wid = int32(len(fr.groups)), int32(k), int32(n), int32(orph), int32(wid)
+					p.grp, p.k, p.n, p.orph, p.wid = int32(len(fr.groups)), int32(k+before), int32(total), int32(orph), int32(wid)
 				}
 				if p.Start < p.End {
 					p.Start = p.End
@@ -3541,4 +3551,73 @@ func distributesSpace(f *Fragment) bool {
 		return false
 	}
 	return a.Kind == AlignSpaceBetween || a.Kind == AlignSpaceAround || a.Kind == AlignSpaceEvenly
+}
+
+// ifcNeighbours returns the lines that share an inline formatting context
+// with the lines of the anonymous block f without being its children: an
+// inline box split around a block puts the text before the block and the text
+// after it in anonymous blocks of their own, but they are one paragraph, and
+// orphans and widows count its lines together (CSS Fragmentation 3
+// section 3.3; CSS 2.2 section 9.2.1.1). Each returned line's parent is the
+// anonymous block holding it, which is a sibling of f.
+func ifcNeighbours(f *Fragment) (pre, post []*Fragment) {
+	par := f.parent
+	if par == nil || f.Box == nil {
+		return nil, nil
+	}
+	continues := func(a *Fragment) bool {
+		if a.Box == nil || !a.Box.Anonymous || a.Box.Kind != BoxBlock || len(a.Box.Children) == 0 {
+			return false
+		}
+		c := a.Box.Children[0]
+		return c.Kind == BoxInline && c.Continuation
+	}
+	idx := -1
+	for i, c := range par.Children {
+		if c == f {
+			idx = i
+			break
+		}
+	}
+	if idx < 0 {
+		return nil, nil
+	}
+	anon := func(a *Fragment) bool {
+		return a.Kind == FragBox && a.Box != nil && a.Box.Anonymous && a.Box.Kind == BoxBlock
+	}
+	linesOf := func(a *Fragment) (ls []*Fragment) {
+		for _, l := range a.Children {
+			if l.Kind == FragLine {
+				ls = append(ls, l)
+			}
+		}
+		return ls
+	}
+	// Before: while the piece continues an inline box, the nearest anonymous
+	// block above it, past the blocks that split it, holds the earlier text.
+	for cur, i := f, idx; continues(cur); {
+		j := i - 1
+		for j >= 0 && !anon(par.Children[j]) {
+			j--
+		}
+		if j < 0 {
+			break
+		}
+		cur, i = par.Children[j], j
+		pre = append(linesOf(cur), pre...)
+	}
+	// After: the next anonymous block continues this paragraph when it starts
+	// with a continuation of an inline box.
+	for i := idx + 1; i < len(par.Children); {
+		j := i
+		for j < len(par.Children) && !anon(par.Children[j]) {
+			j++
+		}
+		if j >= len(par.Children) || !continues(par.Children[j]) {
+			break
+		}
+		post = append(post, linesOf(par.Children[j])...)
+		i = j + 1
+	}
+	return pre, post
 }

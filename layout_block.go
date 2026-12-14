@@ -2747,21 +2747,14 @@ func boxEncloses(outer, box *Box) bool {
 	return false
 }
 
-// inlineCBRect returns the containing block an inline box makes for
-// absolutely positioned descendants, in the coordinates of the block
-// fragment holding its lines: from the padding-box top-left corner of its
-// first fragment to the bottom-right corner of its last (CSS 2.2 section
-// 10.1, item 4, for a left-to-right inline box; mirrored for right-to-left).
-//
-// An inline box split around a block has a first piece before the block
-// that may hold no line; firstAt, when set, is where that piece starts.
-func inlineCBRect(holder *Fragment, box *Box, firstAt *Rect) (Rect, bool) {
+// inlinePieces finds the first and last fragments of the inline box under
+// holder, in holder's coordinates: the first is the topmost then leftmost, the
+// last the lowest then rightmost.
+func inlinePieces(holder *Fragment, box *Box) (first, last *Rect) {
 	type fr struct {
 		f      *Fragment
 		ox, oy float64
 	}
-	var first, last *Rect
-	var firstF, lastF *Fragment
 	stack := []fr{{holder, 0, 0}}
 	for len(stack) > 0 {
 		cur := stack[len(stack)-1]
@@ -2772,11 +2765,11 @@ func inlineCBRect(holder *Fragment, box *Box, firstAt *Rect) (Rect, bool) {
 				r := Rect{x, y, ch.W, ch.H}
 				if first == nil || y < first.Y || y == first.Y && x < first.X {
 					rr := r
-					first, firstF = &rr, ch
+					first = &rr
 				}
 				if last == nil || y > last.Y || y == last.Y && x > last.X {
 					rr := r
-					last, lastF = &rr, ch
+					last = &rr
 				}
 			}
 			if ch.Kind == FragLine || ch.Kind == FragInline || ch.Kind == FragColumn || ch.Kind == FragBox && ch.Box != nil && (ch.Box.Anonymous && ch.Box.Kind == BoxBlock || boxEncloses(ch.Box, box)) {
@@ -2786,6 +2779,19 @@ func inlineCBRect(holder *Fragment, box *Box, firstAt *Rect) (Rect, bool) {
 			}
 		}
 	}
+	return first, last
+}
+
+// inlineCBRect returns the containing block an inline box makes for
+// absolutely positioned descendants, in the coordinates of the block
+// fragment holding its lines: from the padding-box top-left corner of its
+// first fragment to the bottom-right corner of its last (CSS 2.2 section
+// 10.1, item 4, for a left-to-right inline box; mirrored for right-to-left).
+//
+// An inline box split around a block has a first piece before the block
+// that may hold no line; firstAt, when set, is where that piece starts.
+func inlineCBRect(holder *Fragment, box *Box, firstAt *Rect) (Rect, bool) {
+	first, last := inlinePieces(holder, box)
 	if first == nil {
 		return Rect{}, false
 	}
@@ -2793,8 +2799,6 @@ func inlineCBRect(holder *Fragment, box *Box, firstAt *Rect) (Rect, bool) {
 		first = firstAt
 	}
 	st := box.Style
-	_ = firstF
-	_ = lastF
 	bl, bt := borderUsed(st, EdgeLeft), borderUsed(st, EdgeTop)
 	br, bb := borderUsed(st, EdgeRight), borderUsed(st, EdgeBottom)
 	x0, y0 := first.X+bl, first.Y+bt
