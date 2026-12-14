@@ -700,6 +700,12 @@ func (q *painter) paintDecoLines(owner NodeID, d decoRef, op *paintOp, base floa
 	// follows the language (the UA style sheet of that section: Japanese,
 	// Korean and Mongolian right, Chinese left).
 	side := decoUnderSide(d)
+	if side == 1 && d.spec.UnderSide == 0 && decoLangSide(d) == 0 && fragmentHasUpright(op.f) {
+		// Upright text with no language side keeps its automatic underline
+		// where the line is drawn for horizontal text; only sideways text
+		// takes the left side beside the em box.
+		side = 0
+	}
 	// For upright text with no language that sets a side, the left of vertical
 	// text is its natural under side: an underline asked for there keeps the usual place
 	// beside the baseline, and an overline sent there by right takes the
@@ -714,6 +720,12 @@ func (q *painter) paintDecoLines(owner NodeID, d decoRef, op *paintOp, base floa
 		off := s.Offset
 		if math.IsNaN(off) {
 			off = 0
+			if d.spec.UnderSide == 0 && decoLangSide(d) == 0 {
+				// With no language side the automatic offset leaves one
+				// device pixel between the em box and the line (observed in
+				// browsers).
+				off = 1 / q.dpr
+			}
 		}
 		// The edges are those of the em box, which sits on the central
 		// baseline, not of the content area of the font the line is
@@ -1286,7 +1298,12 @@ func decoUnderSide(d decoRef) int {
 	if d.spec.UnderSide != 0 {
 		return int(d.spec.UnderSide)
 	}
-	return decoLangSide(d)
+	if side := decoLangSide(d); side != 0 {
+		return side
+	}
+	// Vertical text whose language sets no side has its underline on the left
+	// (observed in browsers): beside the em box, not through the glyphs.
+	return 1
 }
 
 // decoLangSide is the side the language of the decorating box puts the
