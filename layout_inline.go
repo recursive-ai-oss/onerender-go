@@ -1593,7 +1593,7 @@ func (c *layoutCtx) breakLines(b *Box, pa *para, in inlineIn, pf *para) inlineOu
 				// The letter that rises lifts the line by the whole of the room
 				// the annotations took, the pixel they reach into the base
 				// included (observed in browsers).
-				move := math.Min(real.initShift, line.lead+1)
+				move := math.Min(real.initShift, line.lead+line.leadBack)
 				if d := math.Max(real.initShift, line.lead) - real.initShift; d > 0 {
 					initFrag.absY += d
 					in.bfc.shiftInitial(d)
@@ -2097,7 +2097,7 @@ type lineResult struct {
 	deferred   []int // float atom indexes to place after the line
 	// lead is how far ruby annotations over the line's boxes push the
 	// strut's top below the line's top.
-	lead float64
+	lead, leadBack float64
 }
 
 // tabbedWidth returns the width of a text atom that holds tab characters

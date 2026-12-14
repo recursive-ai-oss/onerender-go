@@ -46,3 +46,17 @@ on the bottom edge), read from a screenshot, as `#rrggbb` without the hash.
 | File | SHA-256 |
 |---|---|
 | `border_shades.csv` | `c3dfd74e5fa5eebe3b61b2c56d2d99870528efc2affa2b221661b039a121ee95` |
+
+## Noto Sans CJK subset
+
+`fonts/NotoSansCJKjp-Regular-subset.otf` is a subset of Noto Sans CJK JP 2.004
+(https://github.com/notofonts/noto-cjk, Copyright 2014-2021 Adobe), under the
+SIL Open Font License 1.1 (`fonts/OFL-NotoSansCJK.txt`). It keeps a few
+hundred characters (kana, a handful of ideographs and Latin letters) with the
+upstream vertical metrics: ascent 1.16 em and descent 0.288 em, a content area
+taller than the em, which the emphasis and ruby tests rely on. It has no U+25CF.
+
+| File | SHA-256 |
+|---|---|
+| `fonts/NotoSansCJKjp-Regular-subset.otf` | `62cc6262fb7368520eb169702bd54cbd8eaef7fefec9efbd6cfe66779f2b1b4d` |
+| `fonts/OFL-NotoSansCJK.txt` | `6a73f9541c2de74158c0e7cf6b0a58ef774f5a780bf191f2d7ec9cc53efe2bf2` |

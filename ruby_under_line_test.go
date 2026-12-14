@@ -103,14 +103,13 @@ func TestLineClampStopsAtNestedRuby(t *testing.T) {
 	}
 }
 
-// Leading taller than the annotation leaves it hanging from the line's bottom,
-// lifted one pixel when the base's content area is taller than its em (a
-// reference of the text-emphasis tests: 16px text on an 80px line with the
-// marks as annotations sits one pixel above the line's end).
+// Leading taller than the annotation leaves it hanging from the base's content
+// area, not from the line's bottom: it reaches up into that area by what the
+// annotation's font holds above 0.8em (observed in browsers).
 func TestRubyUnderInTallLeading(t *testing.T) {
 	p := newTestPage(t, `<!DOCTYPE html><style>body{margin:0}.s{font:16px/80px Liberation Sans;width:300px}ruby{ruby-position:under}</style><div class=s id=d><ruby>xyz<rt id=t>XYZ</rt></ruby></div>`, 400, 300)
 	d, rt := rectOf(t, p, "d"), rectOf(t, p, "t")
-	if got := rt.Y - d.Y; got != 79 {
-		t.Errorf("annotation starts %v below the div's top, want 79 (one above the 80px line's end)", got)
+	if got := rt.Y - d.Y; got != 47 {
+		t.Errorf("annotation starts %v below the div's top, want 47 (two above the base's content area ends)", got)
 	}
 }

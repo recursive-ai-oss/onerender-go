@@ -2923,11 +2923,10 @@ func (c *layoutCtx) placeRubyColumn(f *Fragment, end float64) float64 {
 				if bm := c.metricsFor(k.Box.Style); bm.ascent+bm.descent > k.Box.Style.FontSize+0.01 {
 					underOverlap = 1
 				}
-				if !holdsRuby(k) && !k.Box.Style.WritingMode.Vertical() && k.Box.Style.Emph.Mark == "" {
+				if bm := c.metricsFor(k.Box.Style); !holdsRuby(k) && (!k.Box.Style.WritingMode.Vertical() && k.Box.Style.Emph.Mark == "" || !k.Box.Style.LineHeightNormal && halfLeadingRoom((k.H-bm.ascent-bm.descent)/2) > 0) {
 					// The annotation hangs from the base's content area, which
 					// sits in the line's leading with the half-leading rounded
 					// down; the base's box is the line height.
-					bm := c.metricsFor(k.Box.Style)
 					ca := bm.ascent + bm.descent
 					hl := math.Floor((k.H - ca) / 2)
 					underDrop, haveDrop = k.H-hl-ca, true
@@ -2937,6 +2936,13 @@ func (c *layoutCtx) placeRubyColumn(f *Fragment, end float64) float64 {
 						// stays on it, so the annotation sits that much
 						// further up to land where it does there.
 						underDrop -= hl
+					}
+				}
+				if holdsRuby(k) {
+					// The base holds a ruby: the outer annotation under it
+					// stands outside the inner ones.
+					if bot, ok := innerRubyBottom(k); ok {
+						underDrop, haveDrop = -bot, true
 					}
 				}
 				// A last line takes the annotation as far as it reaches beyond
@@ -2965,10 +2971,10 @@ func (c *layoutCtx) placeRubyColumn(f *Fragment, end float64) float64 {
 		// for 20px Liberation Sans text at any line height, 1px for 10px,
 		// none for Ahem), wherever the line's leading puts the base.
 		underShift = underDrop + underReach
-		if underShift >= hu {
-			// Leading that swallows the annotation leaves it hanging from
-			// the line's bottom, lifted only by the base's content area
-			// being taller than its em.
+		if underShift >= hu && underDrop <= 0 {
+			// A line with no room below the base's content area leaves the
+			// annotation hanging from the line's bottom, lifted only by the
+			// base's content area being taller than its em.
 			underShift = underOverlap
 		}
 	} else {
@@ -2985,6 +2991,15 @@ func (c *layoutCtx) placeRubyColumn(f *Fragment, end float64) float64 {
 	for _, k := range f.Children[nOver:] {
 		k.absY -= ho
 	}
+	if last := f.Children[len(f.Children)-1]; isRT(last) && len(f.Children) > nOver+1 {
+		baseBot := math.Inf(-1)
+		for _, k := range f.Children[nOver:] {
+			if !isRT(k) {
+				baseBot = math.Max(baseBot, k.absY+k.H)
+			}
+		}
+		f.cdw().rubyBotRel, f.cdw().rubyHasUnder = last.absY+last.H-baseBot, true
+	}
 	// The annotation's baseline-side edge reaches into the base by what the
 	// base's content area holds above 0.8em (observed in browsers: 2px at
 	// 20px Liberation Sans, none for Ahem whose ascent is 0.8em, and 1px at
@@ -2999,10 +3014,41 @@ func (c *layoutCtx) placeRubyColumn(f *Fragment, end float64) float64 {
 			overlap = 0
 		}
 	}
-	cur := f.Children[nOver].absY + overlap
+	// A base on a line taller than its content area holds the annotation
+	// against that area: the half-leading takes room the annotation would
+	// otherwise add to the line (observed in browsers).
+	overHL := 0.0
+	if b := f.Children[nOver]; b.Box != nil && b.Box.Style != nil && !holdsAtomicInline(b) && !b.Box.Style.LineHeightNormal {
+		if !holdsRuby(b) {
+			bm := c.metricsFor(b.Box.Style)
+			overHL = halfLeadingRoom((b.H - bm.ascent - bm.descent) / 2)
+		} else if top, ok := innerRubyTop(b); ok {
+			// The base holds a ruby: the outer annotation stands outside the
+			// inner ones, which hang from the inner base's content area.
+			overHL = top
+		}
+	}
+	if overHL > 0 {
+		// Hung from the content area, the annotation reaches into the base by
+		// what its font holds above 0.8em and no more (observed in browsers:
+		// none for Ahem).
+		overlap = math.Max(0, math.Round(c.metricsFor(f.Children[nOver].Box.Style).ascent-0.8*f.Children[nOver].Box.Style.FontSize))
+		for _, k := range f.Children[:nOver] {
+			if holdsAtomicInline(k) {
+				overlap = 0
+			}
+		}
+	}
+	cur := f.Children[nOver].absY + overlap + overHL
 	for i := nOver - 1; i >= 0; i-- {
 		cur -= f.Children[i].H
 		f.Children[i].absY = cur
+	}
+	if nOver > 0 {
+		f.cdw().rubyTopRel = f.Children[0].absY - f.Children[nOver].absY
+		if overHL > 0 {
+			f.cdw().rubyHung, f.cdw().rubyOverlap = true, overlap
+		}
 	}
 	grows := true
 	for _, k := range f.Children[:nOver] {
@@ -3061,6 +3107,9 @@ func (c *layoutCtx) placeRubyColumn(f *Fragment, end float64) float64 {
 			f.cdw().rubyOver += reach
 		}
 	}
+	if overHL > 0 && f.cd().rubyOver > 0 {
+		f.cdw().rubyOver = math.Max(0, f.cd().rubyOver-overHL)
+	}
 	return flowH
 }
 
@@ -3069,11 +3118,15 @@ func (c *layoutCtx) placeRubyColumn(f *Fragment, end float64) float64 {
 func rubyReach(f *Fragment) {
 	if f.cold != nil {
 		f.cdw().rubyOver, f.cdw().rubyUnder, f.cdw().rubyUnderEm = 0, 0, 0
+		f.cdw().rubyHung = false
 	}
 	for _, l := range f.Children {
 		for _, g := range l.Children {
 			if g.cd().rubyOver > 0 {
 				f.cdw().rubyOver = math.Max(f.cd().rubyOver, g.cd().rubyOver-(l.Y+g.Y))
+			}
+			if g.cd().rubyHung {
+				f.cdw().rubyHung, f.cdw().rubyOverlap = true, g.cd().rubyOverlap
 			}
 			if g.cd().rubyUnder > 0 {
 				f.cdw().rubyUnder = math.Max(f.cd().rubyUnder, g.cd().rubyUnder-(f.H-(l.Y+g.Y+g.H)))
@@ -3354,4 +3407,63 @@ func holdsRuby(f *Fragment) bool {
 		}
 	}
 	return false
+}
+
+// innerRubyBottom is innerRubyTop for annotations under the base: how far the
+// bottom of the inner ruby's lowest annotation lies below the bottom of b.
+func innerRubyBottom(b *Fragment) (float64, bool) {
+	type ent struct {
+		f     *Fragment
+		off   float64
+		depth int
+	}
+	stack := []ent{{b, 0, 0}}
+	for len(stack) > 0 {
+		e := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		for _, k := range e.f.Children {
+			if k.Box != nil && k.Box.rubyCol && k.cold != nil && k.cold.rubyHasUnder {
+				for _, g := range k.Children {
+					if g.Box != nil && g.Box.Style.Display != DisplayRubyText {
+						return e.off + k.Y + g.Y + g.H + k.cold.rubyBotRel - b.H, true
+					}
+				}
+			}
+			if e.depth < 8 {
+				stack = append(stack, ent{k, e.off + k.Y, e.depth + 1})
+			}
+		}
+	}
+	return 0, false
+}
+
+// innerRubyTop finds the first ruby column inside the base fragment b that has
+// annotations over its base and returns how far the top of those annotations
+// lies below the top of b, less the overlap the outer annotation will add
+// back: where the outer annotation's lower edge should stand. The walk is
+// bounded in depth.
+func innerRubyTop(b *Fragment) (float64, bool) {
+	type ent struct {
+		f     *Fragment
+		off   float64
+		depth int
+	}
+	stack := []ent{{b, 0, 0}}
+	for len(stack) > 0 {
+		e := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		for _, k := range e.f.Children {
+			if k.Box != nil && k.Box.rubyCol && k.cold != nil {
+				for _, g := range k.Children {
+					if g.Box != nil && g.Box.Style.Display != DisplayRubyText {
+						return e.off + k.Y + g.Y + k.cold.rubyTopRel, true
+					}
+				}
+			}
+			if e.depth < 8 {
+				stack = append(stack, ent{k, e.off + k.Y, e.depth + 1})
+			}
+		}
+	}
+	return 0, false
 }

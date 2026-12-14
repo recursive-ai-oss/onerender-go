@@ -526,6 +526,11 @@ type Style struct {
 	// Font properties. FontFamily lists family names with generic keywords
 	// lower-cased, quotes removed.
 	FontFamily []string
+	// FontFamilyInitial says font-family holds its initial value, set by no
+	// declaration of the element or of an ancestor: the font is then the
+	// language's standard font, which for Japanese, Korean and Chinese is the
+	// regional CJK face even for Latin text (observed in browsers).
+	FontFamilyInitial bool
 	// Lang is the language of the element: its lang attribute, else its
 	// parent's. It picks the regional CJK face when no family of the font list
 	// is installed.
@@ -894,7 +899,7 @@ func (s *Style) InheritFrom(p *Style) {
 	s.Pointer = p.Pointer
 	s.Color = p.Color
 	s.TextFill, s.HasTextFill = p.TextFill, p.HasTextFill
-	s.FontFamily = p.FontFamily
+	s.FontFamily, s.FontFamilyInitial = p.FontFamily, p.FontFamilyInitial
 	s.Lang = p.Lang
 	s.FontSize, s.FontWeight, s.FontStyle, s.FontStretch = p.FontSize, p.FontWeight, p.FontStyle, p.FontStretch
 	s.FontObliqueAngle = p.FontObliqueAngle
