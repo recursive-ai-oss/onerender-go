@@ -496,6 +496,10 @@ type fragCold struct {
 	// padding offset, which place the decoration in the piece.
 	sliced          bool
 	sliceS, origPad float64
+	// gapMore marks a piece of a box with gap decorations that ends where its
+	// fragmentainer does although the box is not continued: what hangs below
+	// it carries on in the next fragmentainer, so the decorations end here.
+	gapMore bool
 	// endEdge is the border and padding below the content of the whole box a
 	// piece was cut from, which the last piece ends with; 0 for a whole box.
 	endEdge float64
