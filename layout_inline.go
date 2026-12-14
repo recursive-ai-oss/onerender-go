@@ -1838,7 +1838,11 @@ func (c *layoutCtx) fillLine(pa *para, i int, avail float64, openStack []int) (e
 		}
 		if a.punctW > 0 {
 			// A stop or closing mark that ends the line may hang.
-			if hw, _ := endHang(pa.atoms, k, pa, k == lastTextAtom(pa.atoms)); hw > 0 {
+			// A closing mark that hangs only because its line turns out to
+			// be the last (hanging-punctuation: last) does not make room for
+			// the words before it: the line breaks as if it did not hang
+			// (observed in browsers).
+			if hw, _ := endHang(pa.atoms, k, pa, k == lastTextAtom(pa.atoms)); hw > 0 && a.punctKind&hangStop != 0 {
 				pendTrail += hw - a.punctTrim
 			}
 		}
