@@ -61,6 +61,18 @@ type interaction struct {
 	touchDown      bool     // a touch pointer is down
 	touchTarget    NodeID
 	touchX, touchY float64
+	touchStartX    float64
+	touchStartY    float64
+	touchMoved     bool // the touch went farther than the slop: it is a pan, not a tap
+	touchPtr       int  // the pointerId of the touch in progress, or the last one
+	nextTouchPtr   int  // the pointerId the next touch contact takes (from 2)
+	caps           pointerCaps
+	contacts       []touchContact // the contacts of a Touch call that are down
+	gesture        touchGesture
+	deferTap       bool
+	dragCand       dragCandidate // a press on a draggable element
+	compQuiet      bool          // a composition ended by a blur makes no input event
+	pendingTap     *tapInfo
 	pageBlurred    bool   // focus left the page by Tab
 	suppressMouse  bool   // a canceled pointerdown keeps mouse events away until release
 	drag           NodeID // the text control a selection drag is in
@@ -207,7 +219,9 @@ func (p *Page) styleInteraction(ctx *onehtml.StyleContext) {
 		if !n.Valid() {
 			continue
 		}
-		if v := c.vs; v.set {
+		if v := c.vs; v.customOnly {
+			fs = fs.WithValid(n, false)
+		} else if v.set {
 			if c.kind == ckText || c.kind == ckTextarea {
 				fs = fs.WithPlaceholderShown(n, v.empty)
 			}
@@ -769,7 +783,10 @@ func (p *Page) blurNode(old, next NodeID, skipFocusout bool) bool {
 	in := p.in()
 	if c := p.control(old); c != nil {
 		if c.comp != nil {
-			p.compositionEnd(old, c, "", false)
+			// A blur commits what is being composed (observed in browsers).
+			in.compQuiet = true
+			p.compositionEnd(old, c, c.comp.text, false)
+			in.compQuiet = false
 		}
 		if c.isTextEditable() {
 			if c.dirty {

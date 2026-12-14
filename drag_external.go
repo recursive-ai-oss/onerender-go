@@ -4,8 +4,8 @@ package onerender
 // of files, text or a link; the host feeds it to the page, which runs the
 // HTML drag-and-drop processing model (HTML Standard section 6.11.5) for the
 // side that receives: dragenter, dragover, dragleave and drop. A drag that
-// starts inside the page has a source in the page; there is no dragstart and
-// no dragend here.
+// starts inside the page has a source in the page and goes through the same
+// target side; see drag_source.go for its dragstart, drag and dragend.
 
 // dragOverInterval is how often dragover repeats while the pointer rests, in
 // ms (HTML Standard section 6.11.5.2 asks for 350 ms, plus or minus 200).
@@ -21,6 +21,10 @@ type extDrag struct {
 	overAt  float64 // host time of the last dragover
 	outside bool    // the pointer is outside the page
 	rel     NodeID  // relatedTarget of the next event: the element the pointer came from or went to
+	// internal marks a drag whose source is in the page: src is the element
+	// that got dragstart and will get dragend.
+	internal bool
+	src      NodeID
 }
 
 // IsExternalDrag reports whether a drag begun with [Page.BeginExternalDrag]

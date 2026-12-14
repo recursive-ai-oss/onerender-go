@@ -13,7 +13,7 @@ func TestValidationMessages(t *testing.T) {
 		"n":   "Please enter a valid value. The two nearest valid values are 5 and 8.",
 		"lo":  "Value must be greater than or equal to 5.",
 		"hi":  "Value must be less than or equal to 5.",
-		"pat": "Please match the requested format: lowercase letters",
+		"pat": "Please match the requested format.",
 		"cb":  "Please check this box if you want to proceed.",
 		"ok":  "",
 	} {
@@ -87,9 +87,17 @@ func TestReportValidityFocusesFirstAndShowsBubble(t *testing.T) {
 	if _, ok := p.Bubble(); ok {
 		t.Fatal("bubble stayed after an edit")
 	}
-	p.ReportValidity(byID(t, p, "fs"))
+	// A fieldset is barred from constraint validation: reporting it is true and
+	// shows no bubble, though a control inside it is invalid.
+	if !p.ReportValidity(byID(t, p, "fs")) {
+		t.Fatal("a fieldset reported invalid")
+	}
+	if b, ok := p.Bubble(); ok {
+		t.Fatalf("fieldset report showed a bubble: %+v", b)
+	}
+	p.ReportValidity(byID(t, p, "fa"))
 	if b, ok := p.Bubble(); !ok || b.Node != byID(t, p, "fa") {
-		t.Fatalf("fieldset report: %+v", b)
+		t.Fatalf("control report: %+v", b)
 	}
 	p.KeyDown(KeyInput{Key: "a"})
 	if _, ok := p.Bubble(); ok {

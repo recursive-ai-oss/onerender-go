@@ -96,7 +96,9 @@ func (p *Page) hostPicksSelect(id NodeID, c *ctl) bool {
 // select without multiple) and input then change fire when the selection
 // differs. A disabled option keeps the state it had. It returns false, and
 // changes nothing, for an element that is not a select, a disabled select, or
-// a pick naming no option that can be chosen.
+// (for a select without multiple) a pick naming no option that can be
+// chosen. A multiple select takes an empty pick as deselecting every option
+// that is not disabled.
 func (p *Page) ChooseSelectOptions(id NodeID, indices []int) bool {
 	p.refreshControls()
 	c := p.control(id)
@@ -117,7 +119,7 @@ func (p *Page) ChooseSelectOptions(id NodeID, indices []int) bool {
 			break
 		}
 	}
-	if len(set) == 0 && (!multi || len(indices) > 0) {
+	if len(set) == 0 && !multi {
 		return false
 	}
 	if multi {
