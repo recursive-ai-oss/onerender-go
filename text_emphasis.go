@@ -204,12 +204,10 @@ func (c *layoutCtx) emphasisReach(st *Style, m fontMetrics, under bool) float64 
 	mm := c.p.fonts.resolve(st).metrics(st.FontSize / 2)
 	ho := mm.ascent + mm.descent
 	if under {
-		if m.ascent+m.descent > st.FontSize+0.01 {
-			ho--
-		}
+		ho -= underMarkOverlap(m, st, mm.ascent)
 		return math.Max(0, ho)
 	}
-	overlap := math.Max(1, math.Round(m.ascent-0.8*st.FontSize))
+	overlap := overMarkOverlap(st, m)
 	if c.frame.flow() == flowVLR && m.ascent+m.descent <= st.FontSize+0.01 {
 		// Marks on the left of vertical-lr text reach into no part of the
 		// box of a font whose content area is no taller than its em (observed in
@@ -223,6 +221,23 @@ func (c *layoutCtx) emphasisReach(st *Style, m fontMetrics, under bool) float64 
 	return math.Max(0, ho-overlap-free)
 }
 
+// underMarkOverlap is how far marks under the text reach into its font's
+// content area when that area is taller than the em: a pixel, and for a font
+// whose ascent is beyond the em (the CJK faces) as far as an annotation of
+// that font reaches, what its ascent holds above 0.8em (observed in
+// browsers). markAscent is the ascent of the marks' own half-size font.
+func underMarkOverlap(m fontMetrics, st *Style, markAscent float64) float64 {
+	if m.ascent+m.descent <= st.FontSize+0.01 {
+		return 0
+	}
+	if m.ascent > st.FontSize+0.01 && !m.under || m.descent > st.FontSize+0.01 && m.under {
+		if d := markAscent - 0.8*st.FontSize/2; d > 0.01 {
+			return math.Ceil(d - 0.01)
+		}
+	}
+	return 1
+}
+
 // emphasisFitsNormalLeading reports whether the marks of an inline box add
 // nothing to its line: with line-height normal the box is as tall as the
 // font's own ascent, descent and gap, and browsers draw its horizontal marks
@@ -234,15 +249,50 @@ func emphasisFitsNormalLeading(st *Style) bool {
 	return st.LineHeightNormal && !st.WritingMode.Vertical()
 }
 
+// overMarkOverlap is how far marks over the text reach into its font's content
+// area: what the ascent holds above 0.8em, and at least a pixel. Hung from the
+// content area of a line with half-leading to spare they reach in by that
+// alone, which is nothing for a font whose ascent is 0.8em (observed in
+// browsers).
+func overMarkOverlap(st *Style, m fontMetrics) float64 {
+	o := math.Round(m.ascent - 0.8*st.FontSize)
+	if a, _ := leadingAD(m, lineHeightOf(st, m)); !st.LineHeightNormal && halfLeadingRoom(a-m.ascent) > 0 {
+		return math.Max(0, o)
+	}
+	return math.Max(1, o)
+}
+
+// halfLeadingRoom is the whole pixels of half-leading beside a font's content
+// area that hold marks or annotations: the half-leading rounded down, as the
+// annotations of a ruby take it, and nothing for a line shorter than the area.
+//
+// A half-leading of a single pixel holds nothing: only from two pixels on do
+// marks and annotations hang from the content area (observed in browsers: a
+// 24px line of 20px text grows by the whole annotation, a 24px line of 20px
+// Ahem text by what the leading does not hold).
+func halfLeadingRoom(h float64) float64 {
+	if h = math.Floor(h + 1e-6); h >= 2 {
+		return h
+	}
+	return 0
+}
+
 // emphasisRoom grows an inline box's leaded ascent a (or descent d, for marks
 // under the text) to hold its marks. They sit outside the inline box with its
-// half-leading, where a ruby annotation would, so the room they need is added
-// to the leaded box and the leading does not absorb it. A box whose font's
+// half-leading, where a ruby annotation would. A box whose font's
 // content area is taller than its leaded box also keeps room for the marks
-// beyond that content area (CSS Text Decoration 3 section 3.3).
-func emphasisRoom(a, d float64, m fontMetrics, under bool, extent, outside float64) (float64, float64) {
+// beyond that content area (CSS Text Decoration 3 section 3.3). With a
+// line-height of its own, absorb lets the half-leading around the content
+// area hold the marks first: they hang from that area (observed in browsers).
+func emphasisRoom(a, d float64, m fontMetrics, under bool, extent, outside float64, absorb bool) (float64, float64) {
 	if under {
+		if absorb && halfLeadingRoom(d-m.descent) > 0 {
+			return a, d + math.Max(0, extent-halfLeadingRoom(d-m.descent))
+		}
 		return a, math.Max(d+extent, m.descent+outside)
+	}
+	if absorb && halfLeadingRoom(a-m.ascent) > 0 {
+		return a + math.Max(0, extent-halfLeadingRoom(a-m.ascent)), d
 	}
 	return math.Max(a+extent, m.ascent+outside), d
 }
@@ -290,12 +340,15 @@ func (q *painter) paintEmphasis(op *paintOp, base float64, met fontMetrics, text
 	// annotations would be, outside the inline box with its half-leading, and
 	// reaching into it as far as an annotation does.
 	lead, trail := leadingAD(met, lineHeightOf(st, met))
-	overlap := math.Max(1, math.Round(met.ascent-0.8*st.FontSize))
-	baseline := base - lead + overlap - mm.descent
-	underOverlap := 0.0
-	if met.ascent+met.descent > st.FontSize+0.01 {
-		underOverlap = 1
+	// Marks hang from the font's content area, not from the leading around
+	// it: a line taller than that area has room for them in its half-leading
+	// (observed in browsers).
+	if !st.LineHeightNormal {
+		lead, trail = lead-halfLeadingRoom(lead-met.ascent), trail-halfLeadingRoom(trail-met.descent)
 	}
+	overlap := overMarkOverlap(st, met)
+	baseline := base - lead + overlap - mm.descent
+	underOverlap := underMarkOverlap(met, st, mm.ascent)
 	if e.Under {
 		baseline = base + trail - underOverlap + mm.ascent
 	}
@@ -418,18 +471,22 @@ func rubyAnnotationExtent(f *Fragment, under bool) float64 {
 	if col == nil || col.Box == nil || !col.Box.rubyCol {
 		return 0
 	}
-	baseY := math.Inf(1)
-	for _, k := range col.Children {
+	// Annotations over the base come before it in the column and those under
+	// it after; a hugging annotation can lie below the base box's top, so
+	// the order, not the position, tells the side.
+	baseAt := -1
+	for i, k := range col.Children {
 		if k.Box != nil && k.Box.Style.Display != DisplayRubyText {
-			baseY = math.Min(baseY, k.Y)
+			baseAt = i
+			break
 		}
 	}
 	sum := 0.0
-	for _, k := range col.Children {
+	for i, k := range col.Children {
 		if k.Box == nil || k.Box.Style.Display != DisplayRubyText {
 			continue
 		}
-		if (k.Y > baseY) == under {
+		if (baseAt >= 0 && i > baseAt) == under {
 			sum += k.H
 		}
 	}

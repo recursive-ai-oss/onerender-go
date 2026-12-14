@@ -430,6 +430,20 @@ type fragCold struct {
 	// rubyOver and rubyUnder are how far ruby annotations reach above and
 	// below the box, which adds to the height of the line it sits in.
 	rubyOver, rubyUnder float64
+	// rubyTopRel is, for a ruby column with annotations over its base, how far
+	// the top of the topmost annotation lies below the top of the base (above
+	// it when negative): where an outer annotation of a nested ruby hangs.
+	rubyTopRel float64
+	// rubyBotRel is the same for annotations under the base: how far the
+	// bottom of the lowest one lies below the bottom of the base, set when
+	// rubyHasUnder says there are any.
+	rubyBotRel   float64
+	rubyHasUnder bool
+	// rubyHung says the annotations over the base hang from its content area
+	// (a line with half-leading to spare) and rubyOverlap is how far they reach
+	// into the base then.
+	rubyHung    bool
+	rubyOverlap float64
 	// rubyUnderEm is the em height of the base plus the font sizes of the
 	// annotations under it: what a line that another line follows is at
 	// least tall enough for from its top.
