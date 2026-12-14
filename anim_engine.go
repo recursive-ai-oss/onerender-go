@@ -55,7 +55,10 @@ type animNode struct {
 	base0 *Style
 	trans []*effect
 	anims []*effect
-	stale bool
+	// scripts are the effects of script animations on the element, in
+	// creation order (anim_script.go).
+	scripts []*effect
+	stale   bool
 	// listStale is set when the display list no longer shows the element at
 	// the page time (stale is the same for the typed style).
 	listStale bool
@@ -910,6 +913,7 @@ func (e *animEngine) tick(now float64) {
 			an.listStale = true
 		}
 	}
+	busy += e.p.scriptTick()
 	e.busy = busy
 	e.lastTick = now
 }
@@ -1002,6 +1006,7 @@ func (p *Page) animFrame() {
 	if p.anim != nil {
 		p.anim.releaseHolds()
 	}
+	p.flushAnimationEvents()
 }
 
 // animAdvance is what moving the clock does: step the effects and deliver
@@ -1012,6 +1017,7 @@ func (p *Page) animAdvance() {
 	}
 	p.anim.tick(p.Time())
 	p.anim.flush()
+	p.flushAnimationEvents()
 }
 
 // Animating reports whether a transition or animation is still running (not
@@ -1025,6 +1031,7 @@ func (p *Page) Animating() bool {
 // evalNode returns the animated value of every property that has one, at the
 // page time.
 func (e *animEngine) evalNode(an *animNode, now float64) map[string]string {
+	e.refreshScripts(an)
 	var props []string
 	seen := map[string]bool{}
 	add := func(p string) {
@@ -1037,6 +1044,11 @@ func (e *animEngine) evalNode(an *animNode, now float64) map[string]string {
 		add(t.name)
 	}
 	for _, a := range an.anims {
+		for _, p := range a.props {
+			add(p)
+		}
+	}
+	for _, a := range an.scripts {
 		for _, p := range a.props {
 			add(p)
 		}
@@ -1094,6 +1106,15 @@ func (e *animEngine) evalProp(an *animNode, prop string, now float64) (string, b
 			val, got = v, true
 		}
 	}
+	for _, a := range an.scripts {
+		c := a.ctx
+		if cur != "" {
+			c.cur = cur
+		}
+		if v, ok := a.valueAt(prop, now, c); ok {
+			val, got = v, true
+		}
+	}
 	if !got && !isCustomName(prop) {
 		if v, ok := e.customDep(an, prop, now); ok {
 			return v, true
@@ -1122,7 +1143,7 @@ func (p *Page) animOverride(id NodeID, name string) (string, bool) {
 		return "", false
 	}
 	an := p.anim.nodes[id]
-	if an == nil || len(an.trans)+len(an.anims) == 0 {
+	if an == nil || len(an.trans)+len(an.anims)+len(an.scripts) == 0 {
 		return "", false
 	}
 	v, ok := p.anim.evalProp(an, name, p.Time())
