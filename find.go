@@ -618,7 +618,25 @@ func (p *Page) revealMatch(m *FindMatch) bool {
 	if m.InControl {
 		return false
 	}
-	chain, ok := p.findReveals(m.Start.Node)
+	return p.revealFrom(m.Start.Node)
+}
+
+// RevealAncestors shows the content an element is in, as find in page does
+// for a match: from the outermost, a hidden=until-found ancestor gets a
+// beforematch event and loses the attribute, and a closed details ancestor
+// opens (its toggle event follows with the page's other tasks). It reports
+// whether anything changed. This is the ancestor revealing algorithm of the
+// HTML Standard (section 6.1), which a script also runs for scrollIntoView
+// with hidden content and for fragment navigation.
+func (p *Page) RevealAncestors(id NodeID) bool {
+	if !p.tree.valid(id) {
+		return false
+	}
+	return p.revealFrom(id)
+}
+
+func (p *Page) revealFrom(node NodeID) bool {
+	chain, ok := p.findReveals(node)
 	if !ok {
 		return false
 	}
@@ -636,6 +654,7 @@ func (p *Page) revealMatch(m *FindMatch) bool {
 		case t.nodes[a].tag == "details" && !t.attrBool(a, "open"):
 			p.editAttr(a, "open", "", false)
 			changed = true
+			p.queueToggle(a, "closed", "open")
 		}
 	}
 	if changed {
