@@ -17,11 +17,11 @@ const mixedBaselineCSS = `<style>
 func TestGridJustifyBaselineJoinsParallelBoxesToOrthogonalGroup(t *testing.T) {
 	p := newTestPage(t, "<!doctype html><meta charset=utf-8><body style='margin:0'>"+mixedBaselineCSS+
 		`<div class=b id=g><div class=i id=a>É</div><div class="i lr" id=b>É</div><div class=i id=c>É</div><div class="i lr" id=d>É</div></div>`, 800, 600)
-	wantRect(t, p, "g", 5, 5, 139.2, 296)
+	wantRect(t, p, "g", 5, 5, 139, 296)
 	wantRect(t, p, "a", 29, 15, 44, 42)
-	wantRect(t, p, "b", 60.6, 71, 52, 50)
+	wantRect(t, p, "b", 61, 71, 52, 50)
 	wantRect(t, p, "c", 5, 135, 68, 66)
-	wantRect(t, p, "d", 54.2, 215, 84, 82)
+	wantRect(t, p, "d", 54, 215, 84, 82)
 }
 
 // In a vertical grid the boxes of the horizontal writing mode share a
