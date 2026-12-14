@@ -30,8 +30,11 @@ type ec struct {
 	// join them after pasting or after changing a format.
 	keepText bool
 	plain    bool // plaintext-only host
-	pre      bool // white space is preserved: no rebalancing
-	err      error
+	// spaceAfter makes an insertion repair the white space of the text after it,
+	// as the insertText command of execCommand does; typing and pasting leave it.
+	spaceAfter bool
+	pre        bool // white space is preserved: no rebalancing
+	err        error
 }
 
 func (c *ec) fail(err error) {
@@ -616,7 +619,9 @@ func (c *ec) insertText(pt dpt, s string, tf typingFmt) dpt {
 			t := c.newText(s)
 			c.insertAt(par, c.indexOf(pt.n)+1, t)
 			c.fixSpaces(t)
-			c.fixSpacesAfter(t)
+			if c.spaceAfter {
+				c.fixSpacesAfter(t)
+			}
 			return dpt{t, utf16Len(s)}
 		}
 		if c.isText(pt.n) {
@@ -624,7 +629,9 @@ func (c *ec) insertText(pt dpt, s string, tf typingFmt) dpt {
 			bo := byteOffset(d, pt.off)
 			c.setData(pt.n, d[:bo]+s+d[bo:])
 			c.fixSpaces(pt.n)
-			c.fixSpacesAfter(pt.n)
+			if c.spaceAfter {
+				c.fixSpacesAfter(pt.n)
+			}
 			return dpt{pt.n, pt.off + utf16Len(s)}
 		}
 		e, k := pt.n, pt.off
@@ -635,7 +642,9 @@ func (c *ec) insertText(pt dpt, s string, tf typingFmt) dpt {
 		t := c.newText(s)
 		c.insertAt(e, k, t)
 		c.fixSpaces(t)
-		c.fixSpacesAfter(t)
+		if c.spaceAfter {
+			c.fixSpacesAfter(t)
+		}
 		return dpt{t, utf16Len(s)}
 	}
 	par, idx := c.boundary(pt)
@@ -659,7 +668,9 @@ func (c *ec) insertText(pt dpt, s string, tf typingFmt) dpt {
 	}
 	c.insertAt(par, idx, node)
 	c.fixSpaces(t)
-	c.fixSpacesAfter(t)
+	if c.spaceAfter {
+		c.fixSpacesAfter(t)
+	}
 	return dpt{t, utf16Len(s)}
 }
 

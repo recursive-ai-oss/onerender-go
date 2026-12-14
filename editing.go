@@ -260,7 +260,7 @@ func (p *Page) newEC(host NodeID, es *hostEditState) (*ec, bool) {
 	if !hn.Valid() || p.owned || p.doc == nil {
 		return nil, false
 	}
-	c := &ec{ed: es.editor(p), host: hn.Index(), plain: p.hostPlain(host)}
+	c := &ec{ed: es.editor(p), host: hn.Index(), plain: p.hostPlain(host), spaceAfter: es.forceGroup != ""}
 	if st := p.tree.nodes[host].style; st != nil && st.Collapse != WhiteSpaceCollapseCollapse {
 		c.pre = true
 	}
