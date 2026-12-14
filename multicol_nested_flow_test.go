@@ -110,3 +110,17 @@ func TestNestedSpannerBreaksPropagate(t *testing.T) {
 		`<div style="height:50px"></div><div id=m style="columns:2;column-gap:0"><div id=s style="column-span:all;break-after:column;height:50px"></div><div style="height:200px"></div></div></div>`, 600, 600)
 	wantPieces(t, q, "s", [][]colPiece{{{50, 50}}})
 }
+
+// An atomic inline taller than the room an inner column has in its first row,
+// but no taller than the rows after it, starts the next row, outer
+// fragmentainer included: the second inner column of the first row stays empty
+// rather than letting the box stick out (CSS Fragmentation 3 section 4.4).
+func TestNestedColumnsPushTallAtomicToNextRow(t *testing.T) {
+	p := regressPage(t, `<div style="width:50px;columns:1;column-fill:auto;column-gap:0;height:100px;orphans:1;widows:1">`+
+		`<div style="height:5px"></div><div style="columns:2;width:11px;column-gap:0;column-fill:auto">`+
+		`<span style="position:relative">&nbsp;<div id=b style="display:inline-block;width:50px;height:100px"></div></span></div></div>`, 400, 300)
+	rs := p.Rects(byID(t, p, "b"))
+	if len(rs) == 0 || !near(rs[len(rs)-1].X, 50) || !near(rs[len(rs)-1].Y, 0) {
+		t.Fatalf("inline-block = %v, want it at the top of the second outer column (50, 0)", rs)
+	}
+}
