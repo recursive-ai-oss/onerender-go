@@ -394,13 +394,24 @@ func weightRank(f *FontFace, w float64) [2]float64 {
 	return [2]float64{2, w - hi}
 }
 
+// fontRegion names what the language adds to the font choice: its regional CJK
+// face, and a star when the family is the initial value, which takes that
+// face as the standard font.
+func fontRegion(st *Style) string {
+	r := cjkRegion(st.Lang)
+	if r != "" && st.FontFamilyInitial {
+		r += "*"
+	}
+	return r
+}
+
 // resolve returns the font chain of a style.
 func (s *fontSet) resolve(st *Style) *fontChain {
 	if s.gen != s.host.gen {
 		s.chains, s.sized, s.gen = nil, nil, s.host.gen
 		s.memo = [8]chainMemo{}
 	}
-	region := cjkRegion(st.Lang)
+	region := fontRegion(st)
 	for i := range s.memo {
 		m := &s.memo[(s.memoAt+len(s.memo)-i)%len(s.memo)]
 		if m.chain != nil && m.weight == st.FontWeight && m.style == st.FontStyle && m.stretch == st.FontStretch && m.size == st.FontSize && m.angle == st.FontObliqueAngle && m.adjust == st.FontSizeAdjust && m.noOpsz == st.FontOpticalNone && m.oblOnly == st.FontSynthObliqueOnly && m.region == region && slices.Equal(m.fam, st.FontFamily) && slices.Equal(m.vars, st.FontVariations) {
@@ -431,7 +442,7 @@ func (s *fontSet) resolveSlow(st *Style) *fontChain {
 	if st.FontSynthObliqueOnly {
 		kb.WriteString("|oo")
 	}
-	kb.WriteString(cjkRegion(st.Lang)) // the regional face of an unlisted family
+	kb.WriteString(fontRegion(st)) // the regional face of an unlisted or initial family
 	for _, v := range st.FontVariations {
 		kb.WriteString("|" + v.Tag + "=" + strconv.FormatFloat(v.Value, 'f', -1, 64))
 	}
@@ -544,8 +555,14 @@ func (s *fontSet) build(st *Style) (*fontChain, bool) {
 	}
 	if reg := cjkRegion(st.Lang); reg != "" {
 		listed := false
-		for _, e := range ents {
-			listed = listed || e.list && (len(e.ff.ranges) == 0 || rangesContain(e.ff.ranges, ' '))
+		if st.FontFamilyInitial {
+			// The initial font-family is the standard font itself, not the
+			// generic serif the keyword names.
+			listed = false
+		} else {
+			for _, e := range ents {
+				listed = listed || e.list && (len(e.ff.ranges) == 0 || rangesContain(e.ff.ranges, ' '))
+			}
 		}
 		if !listed {
 			// With no family of the list installed, browsers set the

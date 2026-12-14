@@ -263,6 +263,16 @@ func (p *Page) styleFrom(n onehtml.Node, cs *onehtml.ComputedStyle, parent NodeI
 	} else if ps != nil {
 		st.Lang = ps.Lang
 	}
+	if src, ok := cs.Source("font-family"); ok {
+		switch {
+		case src.Initial:
+			st.FontFamilyInitial = true
+		case src.Inherited:
+			st.FontFamilyInitial = ps != nil && ps.FontFamilyInitial
+		default:
+			st.FontFamilyInitial = false
+		}
+	}
 	if src, ok := cs.Source("text-autospace"); ok && !src.Initial && !src.Inherited {
 		st.TextAutospace = parseTextAutospace(cs.Get("text-autospace"))
 	} else if ps != nil {

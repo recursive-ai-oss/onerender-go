@@ -156,6 +156,9 @@ type scEnt struct {
 type scLists2 struct {
 	neg, zero, pos []scEnt
 	out            []paintOp
+	// noFirst says the first op is not the context root's own decoration: the
+	// lists are a later piece of a plane cut around its children.
+	noFirst bool
 }
 
 type painter struct {
@@ -1084,6 +1087,15 @@ func (q *painter) paintCtx(f *Fragment, ox, oy float64, sc *scopeNode, pl *plane
 	}
 }
 
+// entKey ranks a node in document order as sortEnts does, falling back to the
+// order the box was met in.
+func (q *painter) entKey(n NodeID, order int) int {
+	if rank := q.treeRank(); n > 0 && int(n) < len(rank) && rank[n] > 0 {
+		return int(rank[n])
+	}
+	return order
+}
+
 // sortEnts orders the contexts and positioned boxes of one tier by z-index and
 // then by tree order of their elements (CSS 2.2 Appendix E, steps 3, 8 and
 // 9). The fragment tree does not follow tree order: an absolutely positioned
@@ -1226,7 +1238,7 @@ func (q *painter) emitContext(ops []paintOp, ls *scLists2) {
 	// The first op is the context root's own decoration; negative contexts
 	// follow it, then the rest.
 	first := 0
-	if len(ops) > 0 && ops[0].kind == opBox {
+	if !ls.noFirst && len(ops) > 0 && ops[0].kind == opBox {
 		first = 1
 		q.emitOps(ops[:1])
 	}
@@ -1938,7 +1950,14 @@ func (q *painter) addEnt(c *Fragment, px, py float64, sc *scopeNode, ls *scLists
 	isSC := boxEstablishesStackingContext(c.Box)
 	if p3 := q.p3; p3 != nil && isSC && p3.count < maxPlanes3D && q.participant(c) {
 		p3.count++
-		p3.kids = append(p3.kids, kid3D{c, px, py, sc})
+		z := st.ZIndex
+		if !st.ZIndexSet || !zIndexApplies(c.Box) {
+			z = 0
+		}
+		if len(q.p.top) > 0 {
+			z = q.p.topLayerZ(c.Node, z)
+		}
+		p3.kids = append(p3.kids, kid3D{c, px, py, sc, z, q.order})
 		return
 	}
 	if st.Position == PositionFixed {

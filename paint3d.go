@@ -1,6 +1,9 @@
 package onerender
 
-import "math"
+import (
+	"math"
+	"sort"
+)
 
 // 3D rendering contexts (CSS Transforms 2 section 8.2 and section 3D
 // Rendering Contexts). An element with transform-style: preserve-3d that does
@@ -57,6 +60,8 @@ type kid3D struct {
 	f      *Fragment
 	ox, oy float64
 	sc     *scopeNode
+	// z and order rank the kid among the entries of its context's lists.
+	z, order int
 }
 
 // vert3 is a corner of a plane's polygon: its place in the plane (u, v, in
@@ -128,7 +133,17 @@ func (q *painter) paint3D(f *Fragment, ox, oy float64, sc *scopeNode) {
 	saveFloor, saveBase, saveCtx, saveP3, savePlane := q.floor, q.base, q.ctxNode, q.p3, q.planeNode
 	p3 := &ctx3D{count: 1}
 	q.p3 = p3
-	var planes []*plane3D
+	// A member's plane is painted in pieces around the members that join the
+	// context below it, so that content stacked above a child in the member's
+	// own stacking order stays above it where the planes coincide (CSS 2.2
+	// Appendix E order within a context).
+	type member struct {
+		segs []*plane3D
+		kids []int
+		m    mat4
+	}
+	var members []member
+	var held []*plane3D
 	work := []seed{{f, ox, oy, sc, -1}}
 	for len(work) > 0 && q.err == nil {
 		s := work[len(work)-1]
@@ -136,17 +151,60 @@ func (q *painter) paint3D(f *Fragment, ox, oy float64, sc *scopeNode) {
 		x, y := s.ox+s.f.X, s.oy+s.f.Y
 		m, _ := boxMatrix(s.f, x, y)
 		if s.parent >= 0 {
-			m = planes[s.parent].m.mul(m)
+			m = members[s.parent].m.mul(m)
+			members[s.parent].kids = append(members[s.parent].kids, len(members))
 		}
 		p3.kids = p3.kids[:0]
 		q.floor, q.base, q.ctxNode, q.planeNode = len(q.open), s.sc, s.f.Node, s.f.Node
 		ops, own := q.pool.getOps(), q.pool.getLists()
 		q.buildContext(s.f, s.ox, s.oy, s.sc, &ops, nil, own, true)
 		pl := &plane3D{f: s.f, ox: s.ox, oy: s.oy, sc: s.sc, m: m, ops: ops, own: own}
-		planes = append(planes, pl)
-		for i := len(p3.kids) - 1; i >= 0; i-- {
-			k := p3.kids[i]
-			work = append(work, seed{k.f, k.ox, k.oy, k.sc, len(planes) - 1})
+		held = append(held, pl)
+		kids := append([]kid3D(nil), p3.kids...)
+		mb := member{m: m, segs: []*plane3D{pl}}
+		if len(kids) > 0 {
+			sort.SliceStable(kids, func(i, j int) bool {
+				if kids[i].z != kids[j].z {
+					return kids[i].z < kids[j].z
+				}
+				return q.entKey(kids[i].f.Node, kids[i].order) < q.entKey(kids[j].f.Node, kids[j].order)
+			})
+			mb.segs = q.splitPlane(pl, kids)
+		}
+		members = append(members, mb)
+		for i := len(kids) - 1; i >= 0; i-- {
+			k := kids[i]
+			work = append(work, seed{k.f, k.ox, k.oy, k.sc, len(members) - 1})
+		}
+	}
+	// The planes in emission order: a member's first piece, then the members
+	// below it in turn, each followed by the member's next piece.
+	var planes []*plane3D
+	type frame struct{ mem, next int }
+	var walk []frame
+	emit := func(s *plane3D) {
+		if s != nil {
+			planes = append(planes, s)
+		}
+	}
+	if len(members) > 0 {
+		walk = append(walk, frame{0, 0})
+		emit(members[0].segs[0])
+	}
+	for len(walk) > 0 {
+		top := &walk[len(walk)-1]
+		mb := &members[top.mem]
+		if top.next < len(mb.kids) {
+			k := mb.kids[top.next]
+			top.next++
+			walk = append(walk, frame{k, 0})
+			emit(members[k].segs[0])
+			continue
+		}
+		walk = walk[:len(walk)-1]
+		if len(walk) > 0 {
+			up := &walk[len(walk)-1]
+			emit(members[up.mem].segs[up.next])
 		}
 	}
 	q.p3, q.ctxNode, q.planeNode = saveP3, saveCtx, savePlane
@@ -169,10 +227,93 @@ func (q *painter) paint3D(f *Fragment, ox, oy float64, sc *scopeNode) {
 		q.floor, q.base = saveFloor, saveBase
 	}
 	q.setChain(nil)
-	for _, pl := range planes {
+	for _, pl := range held {
 		q.pool.putOps(pl.ops)
 		q.pool.putLists(pl.own)
 	}
+}
+
+// splitPlane cuts the plane of a member into the pieces that paint between
+// the members below it. kids come in stacking order. The result has one piece
+// before the first kid, one after each, and nil where a piece is empty.
+func (q *painter) splitPlane(pl *plane3D, kids []kid3D) []*plane3D {
+	segs := make([]*plane3D, 0, len(kids)+1)
+	var cur *plane3D
+	empty := true
+	start := func() {
+		cur = &plane3D{f: pl.f, ox: pl.ox, oy: pl.oy, sc: pl.sc, m: pl.m, own: &scLists2{noFirst: len(segs) > 0}}
+		empty = true
+	}
+	flush := func() {
+		if empty {
+			segs = append(segs, nil)
+		} else {
+			segs = append(segs, cur)
+		}
+		start()
+	}
+	start()
+	ki := 0
+	// before moves the kids that stack before a token of the given tier
+	// (neg 0, ops 1, zero 2, pos 3, out 4) into place; ez and ekey rank an
+	// entry among its tier.
+	before := func(tier int, ez int, ekey int, entry bool) {
+		for ki < len(kids) {
+			k := &kids[ki]
+			kt := 2
+			switch {
+			case k.z < 0:
+				kt = 0
+			case k.z > 0:
+				kt = 3
+			}
+			if kt > tier || kt == tier && (!entry || k.z > ez || k.z == ez && q.entKey(k.f.Node, k.order) > ekey) {
+				return
+			}
+			flush()
+			ki++
+		}
+	}
+	first := 0
+	if len(pl.ops) > 0 && pl.ops[0].kind == opBox {
+		first = 1
+		cur.ops = append(cur.ops, pl.ops[0])
+		empty = false
+	}
+	ent := func(tier int, list []scEnt) {
+		for i := range list {
+			e := &list[i]
+			before(tier, e.z, q.entKey(e.f.Node, e.order), true)
+			switch tier {
+			case 0:
+				cur.own.neg = append(cur.own.neg, *e)
+			case 2:
+				cur.own.zero = append(cur.own.zero, *e)
+			default:
+				cur.own.pos = append(cur.own.pos, *e)
+			}
+			empty = false
+		}
+	}
+	ent(0, pl.own.neg)
+	before(1, 0, 0, false)
+	if len(pl.ops) > first {
+		cur.ops = append(cur.ops, pl.ops[first:]...)
+		empty = false
+	}
+	ent(2, pl.own.zero)
+	ent(3, pl.own.pos)
+	before(4, 0, 0, false)
+	if len(pl.own.out) > 0 {
+		cur.own.out = pl.own.out
+		empty = false
+	}
+	for ki < len(kids) {
+		flush()
+		ki++
+	}
+	flush()
+	return segs
 }
 
 // sortPlanes puts the planes in back to front order (CSS Transforms 2
