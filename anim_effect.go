@@ -4,6 +4,8 @@ import (
 	"math"
 	"sort"
 	"strings"
+
+	"recursiveai.org/go/onehtml"
 )
 
 // One running CSS animation or transition: its timing (CSS Animations 1
@@ -71,6 +73,14 @@ type effect struct {
 	iter    int64
 	ended   bool
 	removed bool
+
+	// sa is the script animation this effect renders (see anim_script.go);
+	// builtOn and builtBase are the styles its frames were made against.
+	sa        *Animation
+	builtOn   *onehtml.ComputedStyle
+	builtBase *Style
+	// view is the read-only Animation that stands for a CSS effect.
+	view *Animation
 }
 
 func (e *effect) localTime(now float64) float64 {
@@ -161,6 +171,9 @@ func (e *effect) progressAt(t float64) (phase int8, iter int64, p float64, appli
 
 // valueAt returns the value of the effect's property prop at host time now.
 func (e *effect) valueAt(prop string, now float64, c animCtx) (string, bool) {
+	if e.sa != nil {
+		return e.sa.scriptValue(e, prop, c)
+	}
 	if e.tl != nil && !e.tl.active {
 		return "", false
 	}
