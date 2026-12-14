@@ -698,7 +698,7 @@ func (q *painter) paintDecoLines(owner NodeID, d decoRef, op *paintOp, base floa
 	// that would share the side with it swaps to the other (CSS Text
 	// Decoration 4 section 2.7). The side an underline takes by default
 	// follows the language (the UA style sheet of that section: Japanese,
-	// Korean right, Chinese left).
+	// Korean and Mongolian right, Chinese left).
 	side := decoUnderSide(d)
 	// For upright text with no language that sets a side, the left of vertical
 	// text is its natural under side: an underline asked for there keeps the usual place
@@ -713,9 +713,13 @@ func (q *painter) paintDecoLines(owner NodeID, d decoRef, op *paintOp, base floa
 		underBelow := (side == 1) == belowIsLeft
 		off := s.Offset
 		if math.IsNaN(off) {
-			// The automatic offset leaves one device pixel between the em
-			// box and the line (observed in browsers).
-			off = 1 / q.dpr
+			off = 0
+			if d.spec.UnderSide == 0 && decoLangSide(d) == 0 {
+				// With no language side the automatic offset leaves one
+				// device pixel between the em box and the line (observed in
+				// browsers).
+				off = 1 / q.dpr
+			}
 		}
 		// The edges are those of the em box, which sits on the central
 		// baseline, not of the content area of the font the line is
@@ -1297,14 +1301,13 @@ func decoUnderSide(d decoRef) int {
 }
 
 // decoLangSide is the side the language of the decorating box puts the
-// underline on in vertical text: right for Japanese and Korean, left for
-// Chinese, 0 for the rest (Mongolian takes the left like any other language
-// in browsers).
+// underline on in vertical text: right for Japanese, Korean and Mongolian,
+// left for Chinese, 0 for the rest.
 func decoLangSide(d decoRef) int {
 	lang := d.box.Style.Lang
 	if len(lang) >= 2 && (len(lang) == 2 || lang[2] == '-') {
 		switch asciiLower(lang[:2]) {
-		case "ja", "ko":
+		case "ja", "ko", "mn":
 			return 2
 		case "zh":
 			return 1

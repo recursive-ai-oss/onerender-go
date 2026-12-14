@@ -1948,6 +1948,13 @@ func (q *painter) addEnt(c *Fragment, px, py float64, sc *scopeNode, ls *scLists
 	}
 	st := c.Box.Style
 	isSC := boxEstablishesStackingContext(c.Box)
+	// backface-visibility: hidden makes a box that joins a 3D rendering
+	// context a stacking context of its own (CSS Transforms 2 section 3D
+	// rendering contexts), so it is a plane that can be culled when it faces
+	// away.
+	if !isSC && q.p3 != nil && st.Paint.BackfaceHidden && c.Box.Style.Position != PositionStatic && q.participant(c) {
+		isSC = true
+	}
 	if p3 := q.p3; p3 != nil && isSC && p3.count < maxPlanes3D && q.participant(c) {
 		p3.count++
 		z := st.ZIndex

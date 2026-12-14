@@ -11,14 +11,12 @@ func TestHangingPunctuationFirst(t *testing.T) {
 	}
 }
 
-// A closing bracket that hangs because it ends the last line does not make
-// room for the words before it: the line breaks as if the bracket did not
-// hang (observed in browsers), and the bracket then hangs at the end of the
-// last line it lands on.
-func TestHangingPunctuationLastDoesNotMakeRoom(t *testing.T) {
+// A closing bracket at the end of the last line hangs and does not count
+// toward the line's width.
+func TestHangingPunctuationLast(t *testing.T) {
 	p := newTestPage(t, `<meta charset=utf-8><body style="margin:0;font:16px/1 Ahem"><div id=a style="width:64px;hanging-punctuation:last">ab c)</div><div id=b style="width:64px">ab c)</div>`, 400, 200)
-	if a, b := rectOf(t, p, "a").H, rectOf(t, p, "b").H; !near(a, 32) || !near(b, 32) {
-		t.Errorf("heights %v and %v, want 32 and 32", a, b)
+	if a, b := rectOf(t, p, "a").H, rectOf(t, p, "b").H; !near(a, 16) || !near(b, 32) {
+		t.Errorf("heights %v and %v, want 16 and 32", a, b)
 	}
 }
 

@@ -147,9 +147,6 @@ func eqStyle(a, b *Style) bool {
 			return false
 		}
 	}
-	if a.FontFamilyInitial != b.FontFamilyInitial {
-		return false
-	}
 	if a.Lang != b.Lang {
 		return false
 	}

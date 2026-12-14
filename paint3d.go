@@ -280,9 +280,28 @@ func (q *painter) splitPlane(pl *plane3D, kids []kid3D) []*plane3D {
 		cur.ops = append(cur.ops, pl.ops[0])
 		empty = false
 	}
+	// An entry that belongs to a member below (a fixed or absolute box whose
+	// containing block is that member) keeps the place it had in this plane,
+	// before the members, so it is culled and ordered with the plane it
+	// belongs to rather than painted over it.
+	var strays []scEnt
+	belongsBelow := func(e *scEnt) bool {
+		for a := e.f.Box.Parent; a != nil && a != pl.f.Box; a = a.Parent {
+			for k := range kids {
+				if kids[k].f.Box == a {
+					return true
+				}
+			}
+		}
+		return false
+	}
 	ent := func(tier int, list []scEnt) {
 		for i := range list {
 			e := &list[i]
+			if belongsBelow(e) {
+				strays = append(strays, *e)
+				continue
+			}
 			before(tier, e.z, q.entKey(e.f.Node, e.order), true)
 			switch tier {
 			case 0:
@@ -313,6 +332,12 @@ func (q *painter) splitPlane(pl *plane3D, kids []kid3D) []*plane3D {
 		ki++
 	}
 	flush()
+	if len(strays) > 0 {
+		if segs[0] == nil {
+			segs[0] = &plane3D{f: pl.f, ox: pl.ox, oy: pl.oy, sc: pl.sc, m: pl.m, own: &scLists2{}}
+		}
+		segs[0].own.zero = append(segs[0].own.zero, strays...)
+	}
 	return segs
 }
 
