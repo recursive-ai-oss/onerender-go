@@ -3,9 +3,10 @@ package onerender
 import "testing"
 
 func TestEmphasisGrowsTightLine(t *testing.T) {
-	// CSS Text Decoration 3 section 3.3: marks sit outside the leaded inline
-	// box as ruby annotations do, so a line grows by the marks' height
-	// however much leading it has.
+	// CSS Text Decoration 3 section 3.3: marks sit outside the inline box as
+	// ruby annotations do. A tight line grows by the marks' height; a line
+	// with half-leading to spare holds them in it (heights observed in
+	// browsers: 58px for 40px text on a 40px line, 200px on a 200px line).
 	h := func(css string) float64 {
 		p := newTestPage(t, `<style>body{margin:0}div{font:40px/1 Liberation Sans;`+css+`}</style><div id=d>ABC</div>`, 400, 300)
 		return rectOf(t, p, "d").H
@@ -14,8 +15,8 @@ func TestEmphasisGrowsTightLine(t *testing.T) {
 	if got := h("text-emphasis:filled circle"); got <= plain {
 		t.Errorf("height with marks = %v, want more than %v", got, plain)
 	}
-	if got := h("line-height:5;text-emphasis:filled circle"); got != 214 {
-		t.Errorf("height with ample leading = %v, want 214", got)
+	if got := h("line-height:5;text-emphasis:filled circle"); got != 200 {
+		t.Errorf("height with ample leading = %v, want 200", got)
 	}
 }
 

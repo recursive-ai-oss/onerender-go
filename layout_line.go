@@ -674,10 +674,11 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 			ext = math.Max(0, ext-in.absorb)
 			outside = math.Max(0, outside-in.absorb)
 		}
-		rootA, rootD = emphasisRoom(rootA, rootD, strutM, under, ext, outside)
+		rootA, rootD = emphasisRoom(rootA, rootD, strutM, under, ext, outside, !st.LineHeightNormal)
 	}
 	minTop, maxBot := -rootA, rootD
 	rubyTop := false
+	letterBack := 1.0
 	underEm, fitExtra := 0.0, 0.0
 	fullBot := math.Inf(-1)
 	if !hasContent {
@@ -706,7 +707,7 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 			if !bu && first {
 				ext, outside = math.Max(0, ext-in.absorb), math.Max(0, outside-in.absorb)
 			}
-			p.a, p.d = emphasisRoom(p.a, p.d, p.m, bu, ext, outside)
+			p.a, p.d = emphasisRoom(p.a, p.d, p.m, bu, ext, outside, !bst.LineHeightNormal)
 		}
 		parentOff, pm, pA, _ := 0.0, strutM, rootA, rootD
 		pxh := strutM.xHeight
@@ -901,6 +902,10 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		if over > 0 && top+it.amt-over < minTop {
 			minTop = top + it.amt - over
 			rubyTop = true
+			letterBack = 1
+			if f := it.afrag; f != nil && f.cold != nil && f.cold.rubyHung {
+				letterBack = f.cold.rubyOverlap
+			}
 		}
 		if top < minTop {
 			minTop = top
@@ -913,7 +918,8 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		// The letter sits one pixel above where the line's own box starts:
 		// the annotation reaches that far into the base (see
 		// placeRubyColumn), and the letter follows it (observed in browsers).
-		res.lead = math.Max(0, -minTop-rootA-1)
+		res.lead = math.Max(0, -minTop-rootA-letterBack)
+		res.leadBack = letterBack
 	}
 	if underEm > 0 && minTop+underEm > maxBot {
 		maxBot = minTop + underEm
