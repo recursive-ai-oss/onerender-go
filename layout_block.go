@@ -1405,7 +1405,7 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 					}
 				}
 				if !second {
-					c.ellAsk = ellDirective{cont: b, box: pt.owner, ord: pt.ord, leaf: pt.leaf, start: pt.start, text: text}
+					c.ellAsk = ellDirective{cont: b, box: pt.owner, ord: pt.ord, leaf: pt.leaf, start: pt.start, text: text, keep: st.LineClampAuto && !hDef && !math.IsInf(maxH, 1)}
 				}
 				boxFrag.cdw().clampY = pt.y - originY
 				boxFrag.cdw().clampSet = true
@@ -1641,6 +1641,9 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 				natural -= room.bottom
 			}
 		}
+		if c.ell != nil && c.ell.cont == b && c.ell.keep && !c.ell.off && !math.IsInf(maxH, 1) {
+			natural = math.Max(natural, maxH)
+		}
 		h := clampSize(natural, minH, maxH)
 		contentBottom = contentTop + h
 		if h < natural-1e-9 {
@@ -1666,7 +1669,7 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 		_ = cbfc
 	}
 	if b.rubyCol {
-		contentBottom -= c.placeRubyColumn(boxFrag)
+		contentBottom -= c.placeRubyColumn(boxFrag, contentBottom)
 	}
 	bh := contentBottom - contentTop + e.bpV() - legendOver
 	if through {
@@ -1791,10 +1794,23 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 		// With line-height: normal the lines already hold the content areas
 		// of every font the text used, which may be taller than the first's.
 		m := c.metricsFor(st)
-		if ca := m.ascent + m.descent; math.Abs(boxFrag.H-ca) > 0.01 && e.bpV() == 0 && !holdsAtomicInline(boxFrag) && !rubyColTaller(boxFrag, ca, st) && !(st.Display == DisplayRuby && st.LineHeightNormal && boxFrag.H > ca) {
+		// Under annotations: a normal line height is the content area plus
+		// the font's line gap rounded up (observed in browsers), and that
+		// leading does not make the container taller than its content area.
+		normalLH, normalSlack := 0.0, 0.0
+		if st.RubyUnder && st.LineHeightNormal {
+			normalLH = math.Ceil(lineHeightOf(st, m) - 0.01)
+			// The line holding the column comes out a pixel taller than the
+			// font's own line when the annotation reaches into the base.
+			normalSlack = 1
+		}
+		if ca := m.ascent + m.descent; math.Abs(boxFrag.H-ca) > 0.01 && e.bpV() == 0 && !holdsAtomicInline(boxFrag) && !rubyColTaller(boxFrag, ca, st, normalLH) && !(st.Display == DisplayRuby && st.LineHeightNormal && boxFrag.H > math.Max(ca, normalLH)+normalSlack+0.01) {
 			// Half-leading rounds down (22px content area in a 23px line
 			// starts at the line's top).
 			hl := math.Floor((boxFrag.H - ca) / 2)
+			if normalLH > 0 && boxFrag.H > normalLH {
+				hl = math.Floor((normalLH - ca) / 2)
+			}
 			for _, k := range boxFrag.Children {
 				k.Y -= hl
 			}
@@ -2869,8 +2885,9 @@ func (c *layoutCtx) chainStrut(b *Box, s marginStrut, w float64, bfc *bfcState, 
 // and none adds to the column's height, which is the base's (CSS Ruby 1
 // section 3.2; the annotation over the base reaches one pixel into it, as
 // browsers show). It records how far the annotations reach and returns the
-// height they took in the stacked flow, so the caller can remove it.
-func (c *layoutCtx) placeRubyColumn(f *Fragment) float64 {
+// height they took in the stacked flow, so the caller can remove it; end is
+// where the column's flow ends.
+func (c *layoutCtx) placeRubyColumn(f *Fragment, end float64) float64 {
 	isRT := func(k *Fragment) bool { return k.Box != nil && k.Box.Style.Display == DisplayRubyText }
 	var ho, hu float64
 	nOver := 0
@@ -2883,11 +2900,31 @@ func (c *layoutCtx) placeRubyColumn(f *Fragment) float64 {
 	// area is taller than its em (observed in browsers: 1px for Liberation
 	// Sans, none for Ahem whose content area is exactly 1em).
 	underOverlap, underLead := 0.0, 0.0
-	for _, k := range f.Children[nOver:] {
+	underDrop, underReach, haveDrop := 0.0, -1.0, false
+	underShift := 0.0
+	// The column stacks each annotation by the height its line gave it, which
+	// is taller or shorter than its content-area box when its line height is.
+	advance := func(i int) float64 {
+		if i+1 < len(f.Children) {
+			return f.Children[i+1].absY - f.Children[i].absY
+		}
+		return end - f.Children[i].absY
+	}
+	huAdv := 0.0
+	for i := nOver; i < len(f.Children); i++ {
+		k := f.Children[i]
 		if !isRT(k) {
 			if !baseSeen && k.Box != nil && !holdsAtomicInline(k) {
 				if bm := c.metricsFor(k.Box.Style); bm.ascent+bm.descent > k.Box.Style.FontSize+0.01 {
 					underOverlap = 1
+				}
+				if !holdsRuby(k) && !k.Box.Style.WritingMode.Vertical() {
+					// The annotation hangs from the base's content area, which
+					// sits in the line's leading with the half-leading rounded
+					// down; the base's box is the line height.
+					bm := c.metricsFor(k.Box.Style)
+					ca := bm.ascent + bm.descent
+					underDrop, haveDrop = k.H-math.Floor((k.H-ca)/2)-ca, true
 				}
 				// A last line takes the annotation as far as it reaches beyond
 				// the leading a line-height taller than the em leaves below the
@@ -2900,19 +2937,33 @@ func (c *layoutCtx) placeRubyColumn(f *Fragment) float64 {
 			baseSeen = true
 		} else if baseSeen {
 			hu += k.H
+			huAdv += advance(i)
+			if haveDrop && underReach < 0 && k.Box != nil && k.Box.Style != nil {
+				underReach = c.rubyUnderReach(k.Box.Style)
+			}
 		}
 	}
 	if !baseSeen {
 		return 0
 	}
-	if underLead >= hu {
-		// Leading that swallows the whole annotation leaves it where the
-		// base's line box ends.
-		underLead = 0
+	if haveDrop && underReach >= 0 {
+		// Annotation boxes under a base reach up into its content area by
+		// what their own font holds above 0.8em (observed in browsers: 2px
+		// for 20px Liberation Sans text at any line height, 1px for 10px,
+		// none for Ahem), wherever the line's leading puts the base.
+		underShift = underDrop + underReach
+		if underShift >= hu {
+			underShift = 0
+		}
+	} else {
+		if underLead >= hu {
+			underLead = 0
+		}
+		underShift = math.Max(underOverlap, underLead)
 	}
 	for _, k := range f.Children[nOver:] {
 		if isRT(k) {
-			k.absY -= math.Max(underOverlap, underLead)
+			k.absY -= underShift
 		}
 	}
 	for _, k := range f.Children[nOver:] {
@@ -2960,9 +3011,9 @@ func (c *layoutCtx) placeRubyColumn(f *Fragment) float64 {
 		}
 		f.cdw().rubyOver = ho - overlap - free
 	}
-	flowH := ho + hu
+	flowH := ho + huAdv
 	if hu > 0 {
-		hu -= math.Max(underOverlap, underLead)
+		hu -= underShift
 	}
 	f.cdw().rubyUnder = hu
 	if hu > 0 && !rubyHoldsAtomic(f) && !f.Children[nOver].Box.Style.WritingMode.Vertical() {
@@ -3203,10 +3254,13 @@ func (c *layoutCtx) collapsesThrough(b *Box) bool {
 // rubyColTaller reports whether a column of a ruby container is taller than
 // h, which the container's own font would make it: a base set in a larger font
 // makes the container as tall as its column.
-func rubyColTaller(f *Fragment, h float64, st *Style) bool {
+func rubyColTaller(f *Fragment, h float64, st *Style, normalLH float64) bool {
 	// A base as tall as the container's own line is leading, not content.
 	if !st.LineHeightNormal && st.LineHeight > h {
 		h = st.LineHeight
+	}
+	if normalLH > h {
+		h = normalLH
 	}
 	for _, l := range f.Children {
 		for _, k := range l.Children {

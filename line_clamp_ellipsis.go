@@ -24,6 +24,11 @@ type ellDirective struct {
 	start   bool
 	off     bool
 	reached bool
+	// keep says the container keeps the block size its max-height allows,
+	// not only the lines that stayed: a line-clamp: auto container that cut
+	// lines had content that overflowed it (CSS Overflow 4 section 5.3, as
+	// browsers lay it out).
+	keep bool
 }
 
 // ellipsisAtoms shapes the block overflow ellipsis as an unbreakable text atom

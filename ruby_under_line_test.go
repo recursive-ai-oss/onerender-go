@@ -40,15 +40,62 @@ func TestRubyAnnotationFontShorthand(t *testing.T) {
 
 // A line clamp that stops at a line with an annotation under its ruby finds
 // room for the line as a last line would be, so five lines show where six
-// would not fit, and the container is as tall as the same five lines are
-// without a clamp (CSS Overflow 4 line-clamp, CSS Ruby 1 section 4).
+// would not fit, and the container keeps the block size its max-height allows
+// (CSS Overflow 4 line-clamp, CSS Ruby 1 section 4; observed in browsers).
 func TestLineClampCountsRubyUnderLastLine(t *testing.T) {
 	const rows = "Line 1\nLine 2\nLine 3\nLine 4\n<ruby>Line 5<rt>X</rt></ruby>"
 	css := `<!DOCTYPE html><style>.c{font:16px/32px Liberation Serif;white-space:pre;margin:0}.c rt{font:32px/32px Liberation Sans}ruby{ruby-position:under}</style><body style="margin:0">`
 	p := newTestPage(t, css+`<div class=c id=a>`+rows+`</div><div class=c id=b style="line-clamp:auto;max-height:6lh">`+rows+"\nLine 6</div>", 400, 600)
 	a, b := rectOf(t, p, "a"), rectOf(t, p, "b")
-	if math.Abs(a.H-b.H) > 0.5 {
-		t.Errorf("clamped container is %v high, the five lines alone %v", b.H, a.H)
+	if b.H != 192 {
+		t.Errorf("clamped container is %v high, want its max-height 192", b.H)
+	}
+	if a.H > b.H {
+		t.Errorf("the five lines alone are %v high, more than the clamped container's %v: they do not fit", a.H, b.H)
+	}
+}
+
+// A line-clamp: auto container whose content fits keeps the height of its
+// content, and one that cut lines keeps its max-height, even with a paragraph
+// and no ruby.
+func TestLineClampAutoKeepsMaxHeight(t *testing.T) {
+	css := `<!DOCTYPE html><style>.c{font:16px/20px Liberation Sans;margin:0;width:200px}.c div{margin:0}</style><body style="margin:0">`
+	text := "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen"
+	p := newTestPage(t, css+`<div class=c id=cut style="line-clamp:auto;max-height:50px">`+text+`</div><div class=c id=fit style="line-clamp:auto;max-height:200px">one two</div>`, 400, 600)
+	if r := rectOf(t, p, "cut"); r.H != 50 {
+		t.Errorf("a clamp that cut lines is %v high, want the max-height 50", r.H)
+	}
+	if r := rectOf(t, p, "fit"); r.H != 20 {
+		t.Errorf("content that fits is %v high, want 20", r.H)
+	}
+}
+
+// Annotations under the base hang from its content area by what their font
+// holds above 0.8em, wherever the line's leading puts the base, and the last
+// line grows to their bottom (observed in browsers, Liberation Sans 20px).
+func TestRubyUnderAnnotationBoxes(t *testing.T) {
+	sample := `.s{border:solid 1px green;font-family:Liberation Sans;font-size:20px;width:230px;margin:10px 0 0 10px}ruby{ruby-position:under}`
+	cases := []struct {
+		name, lh, rtSize string
+		div, ruby, rt    float64 // heights of the div, and the tops of the ruby and rt below the div's top
+		rubyH, rtH       float64
+	}{
+		{"line-height 24, 20px annotation", "24px", "20px", 45, 2, 22, 22, 22},
+		{"line-height 30, 20px annotation", "30px", "20px", 48, 5, 25, 22, 22},
+		{"line-height normal, 10px annotation", "normal", "10px", 34, 1, 22, 22, 11},
+		{"line-height normal, 20px annotation", "normal", "20px", 44, 1, 21, 22, 22},
+	}
+	for _, c := range cases {
+		p := newTestPage(t, `<!DOCTYPE html><style>body{margin:0}`+sample+`</style><div class=s id=d style="line-height:`+c.lh+`"><ruby id=r>xyz<rt id=t style="font-size:`+c.rtSize+`">XYZ</rt></ruby></div>`, 400, 300)
+		d, r, rt := rectOf(t, p, "d"), rectOf(t, p, "r"), rectOf(t, p, "t")
+		if d.H != c.div || r.Y-d.Y != c.ruby || rt.Y-d.Y != c.rt || r.H != c.rubyH || rt.H != c.rtH {
+			t.Errorf("%s: div %v high, ruby at %v (%v high), rt at %v (%v high); want %v, %v (%v), %v (%v)", c.name, d.H, r.Y-d.Y, r.H, rt.Y-d.Y, rt.H, c.div, c.ruby, c.rubyH, c.rt, c.rtH)
+		}
+	}
+	// A 32px annotation in a 32px line over 16px text reaches four pixels up.
+	p := newTestPage(t, `<!DOCTYPE html><style>.c{font:16px/32px Liberation Serif;white-space:pre;padding:0 4px}.c rt{font:32px/32px Liberation Sans}ruby{ruby-position:under}</style><body style="margin:0"><div class=c id=d><ruby>Line 5<rt id=t>X</rt></ruby></div>`, 400, 300)
+	if d, rt := rectOf(t, p, "d"), rectOf(t, p, "t"); d.H != 56 || rt.Y-d.Y != 20 {
+		t.Errorf("32px annotation: line %v high with the annotation at %v, want 56 and 20", d.H, rt.Y-d.Y)
 	}
 }
 
