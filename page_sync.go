@@ -369,8 +369,9 @@ func (p *Page) styleFrom(n onehtml.Node, cs *onehtml.ComputedStyle, parent NodeI
 	}
 	if st.Display == DisplayRubyText && ps != nil {
 		// A ruby annotation is set at half the size of its base and centred
-		// over it (CSS Ruby 1 section 3.1; browsers' default sheets).
-		if !authorSets(p.styles, n, propIs("font-size")) {
+		// over it (CSS Ruby 1 section 3.1; browsers' default sheets). The
+		// font shorthand sets the size and the line height as well.
+		if !authorSets(p.styles, n, propIs("font-size", "font")) {
 			old := st.FontSize
 			st.FontSize = ps.FontSize / 2
 			// A numeric line-height follows the annotation's own size.
@@ -385,7 +386,7 @@ func (p *Page) styleFrom(n onehtml.Node, cs *onehtml.ComputedStyle, parent NodeI
 				st.TextAlign, st.TextAlignLast = TextAlignJustify, TextAlignJustify
 			}
 		}
-		if !authorSets(p.styles, n, propIs("line-height")) {
+		if !authorSets(p.styles, n, propIs("line-height", "font")) {
 			// Browsers' default sheets give annotations line-height:
 			// normal whatever the base's line height is.
 			st.LineHeightNormal, st.LineHeightNumber, st.LineHeight = true, 0, 0
