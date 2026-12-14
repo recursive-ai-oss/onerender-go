@@ -1405,7 +1405,7 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 					}
 				}
 				if !second {
-					c.ellAsk = ellDirective{cont: b, box: pt.owner, ord: pt.ord, leaf: pt.leaf, start: pt.start, text: text, keep: st.LineClampAuto && !hDef && !math.IsInf(maxH, 1)}
+					c.ellAsk = ellDirective{cont: b, box: pt.owner, ord: pt.ord, leaf: pt.leaf, start: pt.start, text: text}
 				}
 				boxFrag.cdw().clampY = pt.y - originY
 				boxFrag.cdw().clampSet = true
@@ -1640,9 +1640,6 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 			if cc := c.p.control(b.Node); cc != nil && cc.kind == ckTextarea {
 				natural -= room.bottom
 			}
-		}
-		if c.ell != nil && c.ell.cont == b && c.ell.keep && !c.ell.off && !math.IsInf(maxH, 1) {
-			natural = math.Max(natural, maxH)
 		}
 		h := clampSize(natural, minH, maxH)
 		contentBottom = contentTop + h
@@ -2918,7 +2915,7 @@ func (c *layoutCtx) placeRubyColumn(f *Fragment, end float64) float64 {
 				if bm := c.metricsFor(k.Box.Style); bm.ascent+bm.descent > k.Box.Style.FontSize+0.01 {
 					underOverlap = 1
 				}
-				if !holdsRuby(k) && !k.Box.Style.WritingMode.Vertical() {
+				if !holdsRuby(k) && !k.Box.Style.WritingMode.Vertical() && k.Box.Style.Emph.Mark == "" {
 					// The annotation hangs from the base's content area, which
 					// sits in the line's leading with the half-leading rounded
 					// down; the base's box is the line height.

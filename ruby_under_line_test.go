@@ -40,33 +40,15 @@ func TestRubyAnnotationFontShorthand(t *testing.T) {
 
 // A line clamp that stops at a line with an annotation under its ruby finds
 // room for the line as a last line would be, so five lines show where six
-// would not fit, and the container keeps the block size its max-height allows
-// (CSS Overflow 4 line-clamp, CSS Ruby 1 section 4; observed in browsers).
+// would not fit, and the container is as tall as the same five lines are
+// without a clamp (CSS Overflow 4 line-clamp, CSS Ruby 1 section 4).
 func TestLineClampCountsRubyUnderLastLine(t *testing.T) {
 	const rows = "Line 1\nLine 2\nLine 3\nLine 4\n<ruby>Line 5<rt>X</rt></ruby>"
 	css := `<!DOCTYPE html><style>.c{font:16px/32px Liberation Serif;white-space:pre;margin:0}.c rt{font:32px/32px Liberation Sans}ruby{ruby-position:under}</style><body style="margin:0">`
 	p := newTestPage(t, css+`<div class=c id=a>`+rows+`</div><div class=c id=b style="line-clamp:auto;max-height:6lh">`+rows+"\nLine 6</div>", 400, 600)
 	a, b := rectOf(t, p, "a"), rectOf(t, p, "b")
-	if b.H != 192 {
-		t.Errorf("clamped container is %v high, want its max-height 192", b.H)
-	}
-	if a.H > b.H {
-		t.Errorf("the five lines alone are %v high, more than the clamped container's %v: they do not fit", a.H, b.H)
-	}
-}
-
-// A line-clamp: auto container whose content fits keeps the height of its
-// content, and one that cut lines keeps its max-height, even with a paragraph
-// and no ruby.
-func TestLineClampAutoKeepsMaxHeight(t *testing.T) {
-	css := `<!DOCTYPE html><style>.c{font:16px/20px Liberation Sans;margin:0;width:200px}.c div{margin:0}</style><body style="margin:0">`
-	text := "one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen"
-	p := newTestPage(t, css+`<div class=c id=cut style="line-clamp:auto;max-height:50px">`+text+`</div><div class=c id=fit style="line-clamp:auto;max-height:200px">one two</div>`, 400, 600)
-	if r := rectOf(t, p, "cut"); r.H != 50 {
-		t.Errorf("a clamp that cut lines is %v high, want the max-height 50", r.H)
-	}
-	if r := rectOf(t, p, "fit"); r.H != 20 {
-		t.Errorf("content that fits is %v high, want 20", r.H)
+	if math.Abs(a.H-b.H) > 0.5 {
+		t.Errorf("clamped container is %v high, the five lines alone %v", b.H, a.H)
 	}
 }
 

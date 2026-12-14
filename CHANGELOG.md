@@ -24,7 +24,6 @@ All notable changes to this module are documented here. The format follows [Keep
 
 ### Changed
 - `ruby-position: under`: an annotation hangs from the base's content area by what its own font holds above 0.8em (4 px for 32px Liberation Sans, 2 px for 20px, 1 px for 10px) wherever the line's leading puts the base, the ruby box is its font's content area also with `line-height: normal`, and a last line grows to the annotation's bottom, so lines, annotations and everything below sit where browsers put them.
-- A `line-clamp: auto` container that cut lines keeps the block size its `max-height` allows instead of shrinking to the lines that stayed.
 - `touch-action` and `zoom` resolve as computed values: an invalid `touch-action` (a direction group twice, `none` with a pan) is `auto`, a valid one is written in the grammar's order, and `zoom` is the factor as a number (`50%` is `0.5`; `normal`, zero, negative and unknown values are `1`).
 - The `font` shorthand on an annotation (`rt`) sets its size and line height; the default half size and `normal` line height apply only when no author rule sets them.
 - Content of a box with a one-shape `border-shape` is clipped to the rounded rectangle its border is drawn around, so no sliver shows between them.
