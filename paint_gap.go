@@ -15,7 +15,7 @@ func (q *painter) paintGapDecorations(f *Fragment, geo *gapGeom, ox, oy float64)
 		g.vert, g.cw, g.ch = fl, f.contH, f.contW
 		geo = &g
 	}
-	if gs == nil || geo == nil || f.cd().ghost {
+	if gs == nil || geo == nil || f.cd().ghost && !f.cd().sliced {
 		return
 	}
 	// rule-overlap: the later axis paints over the earlier one.
@@ -33,7 +33,7 @@ func (q *painter) paintGapDecorations(f *Fragment, geo *gapGeom, ox, oy float64)
 		if f.Resumed {
 			win[0] = f.cd().sliceS - f.cd().origPad
 		}
-		if f.Continued {
+		if f.Continued || f.cd().gapMore {
 			win[1] = f.cd().sliceS + f.H - f.cd().origPad
 		}
 	}
@@ -66,7 +66,7 @@ func (q *painter) paintGapDecorations(f *Fragment, geo *gapGeom, ox, oy float64)
 				if f.Resumed {
 					win[0] = f.cd().sliceE - f.cd().origPad
 				}
-				if f.Continued {
+				if f.Continued || f.cd().gapMore {
 					win[1] = f.cd().sliceE + f.H - f.cd().origPad
 				}
 			}
@@ -74,16 +74,26 @@ func (q *painter) paintGapDecorations(f *Fragment, geo *gapGeom, ox, oy float64)
 				// A break may have moved the item below the strip (a gap that
 				// meets the end of a fragmentainer is truncated): the strip
 				// stays against it.
-				found := false
+				found, skip := false, false
 				for _, k := range f.Children {
 					if k.Box == s.after && k.Kind == FragBox {
 						found = true
+						if geo.kind == gapFlex && f.Continued && !firstLineFits(k, f.H) {
+							// The first line of the item below does not fit in this
+							// fragmentainer, so the item has nothing here for the gap
+							// to separate it from (observed in browsers).
+							skip = true
+							break
+						}
 						moved := *s
 						d := k.Y - boxMargin(k, f.W, EdgeTop) + f.cd().sliceS - f.cd().origPad - s.hi
 						moved.lo, moved.hi = s.lo+d, s.hi+d
 						s = &moved
 						break
 					}
+				}
+				if skip {
+					continue
 				}
 				if !found && f.Continued {
 					// The item below is in the next fragmentainer: the gap lies
@@ -403,4 +413,27 @@ func gridHoldsAny(f *Fragment, boxes []*Box) bool {
 		}
 	}
 	return false
+}
+
+// firstLineFits reports whether the first line of text in the piece k, whose
+// top lies k.Y below its container's top, ends within limit below that top. A
+// piece with no line has nothing that could not fit.
+func firstLineFits(k *Fragment, limit float64) bool {
+	type at struct {
+		f *Fragment
+		y float64
+	}
+	stack := []at{{k, k.Y}}
+	for steps := 0; len(stack) > 0 && steps < 4096; steps++ {
+		top := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if top.f.Kind == FragLine {
+			return top.y+top.f.H <= limit+fragEps
+		}
+		for i := len(top.f.Children) - 1; i >= 0; i-- {
+			c := top.f.Children[i]
+			stack = append(stack, at{c, top.y + c.Y})
+		}
+	}
+	return true
 }

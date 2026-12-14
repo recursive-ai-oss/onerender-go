@@ -232,7 +232,23 @@ func isMonolithicIn(f *Fragment, kind FragmentationKind) bool {
 	// A box with size containment lays out as if empty, so its pieces cannot
 	// be told apart across a break (observed in browsers; CSS Containment 2
 	// section 3.1).
-	return st.Contain&ContainSize != 0
+	return st.Contain&ContainSize != 0 || paddingOnlyBlock(f)
+}
+
+// paddingOnlyBlock reports whether f is a block whose height is all border and
+// padding. The block-start border and padding of a box lie before its first
+// break opportunity, so a box with no content to break between keeps them in
+// the fragmentainer it starts in and overflows it, rather than being cut
+// (CSS Fragmentation 3 section 4.1; observed in browsers).
+func paddingOnlyBlock(f *Fragment) bool {
+	if f.Kind != FragBox || len(f.Children) != 0 || f.H <= 0 || f.contH > 0 {
+		return false
+	}
+	switch f.Box.Style.Display {
+	case DisplayBlock, DisplayFlowRoot:
+		return f.Box.Kind == BoxBlock
+	}
+	return false
 }
 
 // blocksInOrder reports whether fragments are in top-to-bottom order.
@@ -2877,6 +2893,11 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 			g.settleRel()
 			g.Resumed, g.Continued, g.cdw().ghost = true, false, true
 			g.Children, _ = sliceChildrenGrow(c, ct, lo, hi, fill, maxDepth, depth+1, kind, ends, carry)
+			if len(g.Children) > 0 && c.Box.cd().gapGeo != nil && !c.cd().sliced {
+				// The decorations of the part of the box that hangs here are
+				// drawn from where the box was cut.
+				g.cdw().sliced, g.cdw().sliceS, g.cdw().sliceE, g.cdw().origPad = true, lo-ct, lo-ct, c.padT
+			}
 			for _, k := range g.Children {
 				k.parent = g
 			}
@@ -2899,6 +2920,11 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 			// space, not through the box.
 			g.clipX, g.clipY = false, false
 			g.Children, _ = sliceChildrenGrow(c, ct, lo, hi, fill, maxDepth, depth+1, kind, ends, carry)
+			if len(g.Children) > 0 && c.Box.cd().gapGeo != nil && !c.cd().sliced && ct < lo-fragEps {
+				// The decorations of the part of the box that hangs here are
+				// drawn from where the box was cut.
+				g.cdw().sliced, g.cdw().sliceS, g.cdw().sliceE, g.cdw().origPad = true, lo-ct, lo-ct, c.padT
+			}
 			if len(g.Children) > 0 {
 				for _, k := range g.Children {
 					k.parent = g
@@ -2968,6 +2994,12 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 				cc := copyFragmentSkip(c, carry.hoisted)
 				cc.Y = ct - cloneTop + acc
 				cc.settleRel()
+				if kind == FragmentPages && c.Kind == FragBox && c.Box != nil && c.Box.Style.isMulticol() {
+					// The pages cut a whole multi-column box like any other
+					// box, so its border is drawn as the pieces of a split
+					// box are, open at the cut (CSS Fragmentation 3 section 5.3).
+					cc.Resumed, cc.Continued = ct < lo-fragEps, cb > hi+fragEps
+				}
 				out = append(out, cc)
 			}
 			continue
@@ -3009,6 +3041,13 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 			}
 			if c.cd().sliced {
 				p.cdw().sliceS, p.cdw().sliceE, p.cdw().origPad = c.cd().sliceS+pt-ct, c.cd().sliceE+pt-ct, c.cd().origPad
+			}
+			if !p.Continued && kind == FragmentColumns && !math.IsInf(hi, 1) && ct+subtreeReach(c, maxDepth) > hi+fragEps {
+				// Content of the box that a forced break pushed on hangs past
+				// the fragmentainer's end: the decorations stop at that end and
+				// carry on in the fragmentainer that holds it (CSS Gap
+				// Decorations 1 section 3; CSS Fragmentation 3 section 5.2).
+				p.cdw().gapMore = true
 			}
 		}
 		if c.cd().endEdge != 0 {
