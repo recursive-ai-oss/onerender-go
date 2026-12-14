@@ -653,10 +653,18 @@ func (q *painter) paintDecoLines(owner NodeID, d decoRef, op *paintOp, base floa
 			q.decoLine(owner, s, kind, a, top, b-a, thick, col, a-origin, insetR && b == hi)
 		}
 	}
+	// text-decoration-skip-ink is inherited and describes the text the line
+	// crosses, so the text's own box says whether to skip, not the box the
+	// decoration came from (CSS Text Decoration 4 section 3.5; a ::marker's
+	// own value counts under a list's underline).
+	skip := s.SkipInk
+	if op.f.Box != nil && op.f.Box.Style != nil {
+		skip = op.f.Box.Style.Paint.Deco.SkipInk
+	}
 	line := func(kind uint8, top float64) {
 		// A line carried to another box's baseline does not sit beside this
 		// text's ink to skip it.
-		if s.SkipInk == SkipInkNone || s.Wavy || kind == 3 || shift != 0 {
+		if skip == SkipInkNone || s.Wavy || kind == 3 || shift != 0 {
 			emit(kind, lo, hi, top)
 			return
 		}
