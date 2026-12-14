@@ -114,6 +114,13 @@ func (p *Page) imageNamed(url string, stored bool) (h ImageHandle, nat naturalDi
 // raster image; one with only a viewBox of the right shape is scaled from the
 // viewBox size.
 func (p *Page) imageFitted(h ImageHandle, w, hgt float64) (hd ImageHandle, sw, sh float64, ok bool) {
+	return p.imageFittedMode(h, w, hgt, false)
+}
+
+// imageFittedMode is imageFitted; with force the picture fills the size
+// whatever its shape, as the images of a cross-fade() do (CSS Images 4
+// section 2.6: each is scaled to the size of the result).
+func (p *Page) imageFittedMode(h ImageHandle, w, hgt float64, force bool) (hd ImageHandle, sw, sh float64, ok bool) {
 	if h < 1 || int(h) > len(p.imgs.list) || !p.imgs.list[h-1].svg || !(w > 0 && hgt > 0) {
 		return h, 0, 0, false
 	}
@@ -127,11 +134,15 @@ func (p *Page) imageFitted(h ImageHandle, w, hgt float64) (hd ImageHandle, sw, s
 	// The shape of the viewBox is the shape of the size: nothing to place, so
 	// the picture fills the (device pixel rounded) rendering exactly.
 	stretch := base.nat.vbW > 0 && same(base.nat.vbW, base.nat.vbH)
+	vbStretch := stretch
+	if force {
+		stretch = true
+	}
 	// Too big to render afresh: scale the picture the vector document draws
 	// at its own size when it fills the shape, else render it smaller, in the
 	// same shape, and let the source rectangles scale it up.
 	if m := math.Max(w, hgt); m > maxFitSide {
-		if stretch {
+		if vbStretch {
 			nat := base.nat
 			switch {
 			case nat.hasW:

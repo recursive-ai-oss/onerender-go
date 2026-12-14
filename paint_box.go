@@ -818,7 +818,9 @@ func (q *painter) paintFadedLayer(node NodeID, st *Style, g *boxGeom, ly *BgLaye
 		sub := *ly
 		sub.Image = cf.Images[k]
 		inner := l.PushGroup(q.uid(node, partLayer, 280+min(k, 15)*8+min(idx, 7)), w/cum, BlendNormal) == nil
+		q.fadeStretch = true
 		q.paintLayer(node, st, g, &sub, idx, canvas)
+		q.fadeStretch = false
 		if inner {
 			l.PopGroup()
 		}
@@ -908,7 +910,7 @@ func (q *painter) paintLayer(node NodeID, st *Style, g *boxGeom, ly *BgLayer, id
 	// source rectangle uses.
 	nw, nh := rawW, rawH
 	if handle != 0 {
-		if fh, sw, sh, fitted := q.p.imageFitted(handle, tw, th); fitted {
+		if fh, sw, sh, fitted := q.p.imageFittedMode(handle, tw, th, q.fadeStretch); fitted {
 			handle, nw, nh = fh, sw, sh
 		}
 	}

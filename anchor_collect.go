@@ -212,3 +212,45 @@ func (p *Page) noteAnchorDep(cs *onehtml.ChangeSet) {
 		}
 	}
 }
+
+// animAnchor puts animated anchor positioning properties (position-area,
+// position-try-fallbacks and the rest) over the anchor style of d, which
+// starts as the base style's. The typed style the animation engine derives
+// does not hold them, because they are read from the computed text by the
+// style pass (CSS Animations 1 section 4: animated values replace computed
+// ones).
+func (p *Page) animAnchor(d *Style, cs *onehtml.ComputedStyle, vals map[string]string) {
+	touched := false
+	for name := range vals {
+		if anchorPropertyName(name) {
+			touched = true
+			break
+		}
+	}
+	if !touched || cs == nil {
+		return
+	}
+	u := unitCtx{fs: d.FontSize, rootFs: 16, vw: p.opts.Width, vh: p.opts.Height}
+	if p.fonts != nil && p.fonts.root != nil {
+		u.rootFs = p.fonts.root.FontSize / p.fonts.root.effZoom()
+	}
+	get := func(name string) string {
+		if v, ok := vals[name]; ok {
+			return v
+		}
+		return cs.Get(name)
+	}
+	abs := d.Position == PositionAbsolute || d.Position == PositionFixed
+	a := parseAnchorStyle(get, u)
+	if a == nil && abs {
+		a = &anchorStyle{u: u, vis: pvAnchorVisible}
+	}
+	if a == nil {
+		d.anchor = nil
+		return
+	}
+	if abs {
+		readAnchorDecls(a, cs)
+	}
+	d.anchor = a
+}

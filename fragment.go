@@ -430,6 +430,10 @@ type fragCold struct {
 	// rubyOver and rubyUnder are how far ruby annotations reach above and
 	// below the box, which adds to the height of the line it sits in.
 	rubyOver, rubyUnder float64
+	// rubyUnderEm is the em height of the base plus the font sizes of the
+	// annotations under it: what a line that another line follows is at
+	// least tall enough for from its top.
+	rubyUnderEm float64
 	// rubyCut is how much narrower a ruby container is than its columns by
 	// the overhang already applied to it, so that a layout reusing the
 	// fragment does not apply it again.

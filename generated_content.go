@@ -19,6 +19,7 @@ const (
 	contentNoOpenQuote
 	contentNoCloseQuote
 	contentURL
+	contentFade
 	contentTargetCounter
 	contentTargetCounters
 	contentTargetText
@@ -38,6 +39,8 @@ type contentItem struct {
 	// set holds the options of an image-set(): url is s of the first and the
 	// one drawn is chosen for the display.
 	set []BgImage
+	// fade is the image of a cross-fade() (kind contentFade).
+	fade BgImage
 }
 
 // contentNamesReservedCounter reports whether a content value calls counter()
@@ -215,6 +218,14 @@ func parseContent(s string) (items []contentItem, ok bool) {
 						}
 					}
 					items = append(items, contentItem{kind: contentURL, s: u})
+				case "cross-fade":
+					// CSS Images 4 section 2.6: an image, so a content value of
+					// its own like a url().
+					im := parseImageValueDPR(s[j-len(name):end+1], Color{}, 1)
+					if im.Fade == nil {
+						return nil, false
+					}
+					items = append(items, contentItem{kind: contentFade, fade: im})
 				case "image-set", "-webkit-image-set":
 					// CSS Images 4 section 2.4; an option that is not a url or
 					// has no readable type is left out.

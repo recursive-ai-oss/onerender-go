@@ -2885,6 +2885,12 @@ func (c *layoutCtx) placeRubyColumn(f *Fragment) float64 {
 				if bm := c.metricsFor(k.Box.Style); bm.ascent+bm.descent > k.Box.Style.FontSize+0.01 {
 					underOverlap = 1
 				}
+				// The annotation also reaches into the leading a line-height
+				// taller than the em leaves below the base's text (observed in
+				// browsers: 2px for a 24px line of 20px text, in either font).
+				if lead := math.Floor((k.H-k.Box.Style.FontSize)/2 + 0.01); lead > underOverlap {
+					underOverlap = lead
+				}
 			}
 			baseSeen = true
 		} else if baseSeen {
@@ -2947,6 +2953,19 @@ func (c *layoutCtx) placeRubyColumn(f *Fragment) float64 {
 		hu -= underOverlap
 	}
 	f.cdw().rubyUnder = hu
+	if hu > 0 {
+		em := 0.0
+		if b := f.Children[nOver]; b.Box != nil && b.Box.Style != nil {
+			em = b.Box.Style.FontSize
+		}
+		rt := 0.0
+		for _, k := range f.Children[nOver:] {
+			if isRT(k) && k.Box != nil && k.Box.Style != nil {
+				rt += k.Box.Style.FontSize
+			}
+		}
+		f.cdw().rubyUnderEm = em + rt
+	}
 	// Emphasis marks on the base stand outside its annotations, as one more
 	// annotation on that side would (CSS Text Decoration 3 section 3.2): the
 	// line grows by their reach beyond the annotations.
@@ -2970,7 +2989,7 @@ func (c *layoutCtx) placeRubyColumn(f *Fragment) float64 {
 // beyond its box, for the line the container sits in.
 func rubyReach(f *Fragment) {
 	if f.cold != nil {
-		f.cdw().rubyOver, f.cdw().rubyUnder = 0, 0
+		f.cdw().rubyOver, f.cdw().rubyUnder, f.cdw().rubyUnderEm = 0, 0, 0
 	}
 	for _, l := range f.Children {
 		for _, g := range l.Children {
@@ -2979,6 +2998,7 @@ func rubyReach(f *Fragment) {
 			}
 			if g.cd().rubyUnder > 0 {
 				f.cdw().rubyUnder = math.Max(f.cd().rubyUnder, g.cd().rubyUnder-(f.H-(l.Y+g.Y+g.H)))
+				f.cdw().rubyUnderEm = math.Max(f.cd().rubyUnderEm, g.cd().rubyUnderEm)
 			}
 		}
 	}

@@ -1241,6 +1241,7 @@ func (e *animEngine) derive(an *animNode, vals map[string]string) *Style {
 	applyZoom(over, an.base.effZoom(), dpr)
 	d := new(Style)
 	*d = *an.base
+	e.p.animAnchor(d, an.cs, vals)
 	dv, ov, bv := reflect.ValueOf(d).Elem(), reflect.ValueOf(over).Elem(), reflect.ValueOf(an.base0).Elem()
 	for i := 0; i < dv.NumField(); i++ {
 		if !dv.Field(i).CanSet() {

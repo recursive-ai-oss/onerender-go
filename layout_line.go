@@ -678,6 +678,7 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 	}
 	minTop, maxBot := -rootA, rootD
 	rubyTop := false
+	underEm := 0.0
 	if !hasContent {
 		minTop, maxBot = 0, 0
 	}
@@ -877,6 +878,16 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 			// leading leaves, and grow the line beyond it (CSS Ruby 1 section
 			// 4; the strut's leading is already in minTop and maxBot).
 			over, under = f.cd().rubyOver, f.cd().rubyUnder
+			if under > 0 && end < len(pa.atoms) && f.cd().rubyUnderEm > 0 {
+				// Under a line that another line follows, the annotations
+				// overflow into the next line: the line is only as tall as
+				// the base's em box and the annotations' font sizes need from
+				// its top, whatever its line height (observed in browsers).
+				if e := f.cd().rubyUnderEm; e > underEm {
+					underEm = e
+				}
+				under = 0
+			}
 			if first {
 				over = math.Max(0, over-in.absorb)
 			}
@@ -897,6 +908,9 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 		// the annotation reaches that far into the base (see
 		// placeRubyColumn), and the letter follows it (observed in browsers).
 		res.lead = math.Max(0, -minTop-rootA-1)
+	}
+	if underEm > 0 && minTop+underEm > maxBot {
+		maxBot = minTop + underEm
 	}
 	lineH := maxBot - minTop
 	for _, h := range alignedH {
