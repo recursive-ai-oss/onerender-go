@@ -199,7 +199,7 @@ type MediaWatch struct {
 // resolution, media type and [MediaFeatures]. An invalid query never matches,
 // as the standard says. The watch keeps answering as the environment
 // changes: [Page.SetMedia], [Page.SetViewport] and a new document re-evaluate
-// it, and when the answer flips the function set with [MediaWatch.OnChange]
+// it (and [Page.Resize]), and when the answer flips the function set with [MediaWatch.OnChange]
 // is called once, after the page has restyled. Close releases the watch.
 func (p *Page) MatchMedia(query string) *MediaWatch {
 	w := &MediaWatch{p: p}

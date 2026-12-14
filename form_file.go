@@ -107,6 +107,21 @@ func (p *Page) SetFiles(id NodeID, files []File) {
 	p.chooseFilesFrom(id, c, files)
 }
 
+// CancelFileChooser reports that the host's file chooser for a file input was
+// dismissed without a choice, as a chooser that returns no files does: the
+// input keeps its files and a cancel event fires at it, bubbling and not
+// cancelable (HTML Standard section 4.10.5.1.18). A host that shows its
+// dialog without blocking the page calls it when the dialog closes empty. It
+// does nothing for other elements or a disabled input.
+func (p *Page) CancelFileChooser(id NodeID) {
+	p.refreshControls()
+	c := p.control(id)
+	if c == nil || c.kind != ckFile || p.Disabled(id) {
+		return
+	}
+	p.dispatchTrusted(id, "cancel", true, false, nil)
+}
+
 func sameFiles(a, b []File) bool {
 	if len(a) != len(b) {
 		return false
@@ -147,7 +162,7 @@ func (p *Page) chooseFiles(id NodeID, c *ctl) {
 	}
 	files, err := fn(req)
 	if err != nil || len(files) == 0 {
-		p.dispatchTrusted(id, "cancel", true, false, nil)
+		p.CancelFileChooser(id)
 		return
 	}
 	p.chooseFilesFrom(id, c, files)

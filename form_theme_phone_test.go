@@ -83,15 +83,24 @@ func phoneFirstRun(p *Page, l *DisplayList, id string) (Color, float64, bool) {
 }
 
 // Chrome for Android sizes a date or time input by its font: content 10 em
-// wide (15 em for datetime-local), plus 5.53 px, one line and 2 px high, inside
-// padding of 1 px 2 px and a 1 px border; the value is text 4 px in from the
-// padding edge.
+// wide (15 em for datetime-local), one line and 2 px high, inside padding of
+// 1 px 2 px and a 1 px border (a whole number of device pixels, so at a ratio
+// of 2.625 it is 2 of them); the value is text 4 px in from the padding edge.
+// At 13.333 px text and that ratio the box is 138.86 px wide (205.52 for
+// datetime-local).
 func TestFormThemeAndroidDateSize(t *testing.T) {
 	p, l := phonePage(t, FormThemeAndroid, false, 1, `<div style="font-size:13.3333px"><input id=d type=date value=2026-12-12><br><input id=e type=datetime-local><br><input id=t type=time value=13:45></div>`)
-	for id, want := range map[string]float64{"d": 138.86, "t": 138.86, "e": 205.52} {
+	for id, want := range map[string]float64{"d": 10 * 13.3333, "t": 10 * 13.3333, "e": 15 * 13.3333} {
 		r, _ := p.BoundingClientRect(byID(t, p, id))
 		if got := r.W - 6; math.Abs(got-want) > 0.02 {
 			t.Errorf("#%s content is %.3f wide, want %.2f", id, got, want)
+		}
+	}
+	hp, _ := phonePage(t, FormThemeAndroid, false, 2.625, `<div style="font-size:13.3333px"><input id=d type=date><br><input id=e type=datetime-local></div>`)
+	for id, want := range map[string]float64{"d": 138.86, "e": 205.52} {
+		r, _ := hp.BoundingClientRect(byID(t, hp, id))
+		if math.Abs(r.W-want) > 0.02 {
+			t.Errorf("at ratio 2.625 #%s is %.3f wide, want %.2f", id, r.W, want)
 		}
 	}
 	n := byID(t, p, "d")
@@ -110,7 +119,7 @@ func TestFormThemeAndroidDateSize(t *testing.T) {
 	}
 	// The desktop keeps its fields and button.
 	p, _ = phonePage(t, FormThemeDesktop, false, 1, `<div style="font-size:13.3333px"><input id=d type=date value=2026-12-12></div>`)
-	if r, _ := p.BoundingClientRect(byID(t, p, "d")); math.Abs(r.W-138.86-6) < 5 {
+	if r, _ := p.BoundingClientRect(byID(t, p, "d")); math.Abs(r.W-10*13.3333-6) < 5 {
 		t.Errorf("desktop date input is %.2f wide", r.W)
 	}
 }

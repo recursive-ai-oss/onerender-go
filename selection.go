@@ -24,6 +24,10 @@ type docSelection struct {
 	anchor, focus TextPosition
 	// dragging is true from a primary press on text until the button comes up.
 	dragging bool
+	// free marks a selection made with [Page.SelectBetween] and its
+	// relatives: its boundary points may name any node of the document,
+	// as a DOM Range's do, not only text that shows.
+	free bool
 }
 
 // selItem is one stop of the document-order list a selection is read from: a
@@ -112,7 +116,7 @@ func (p *Page) selectionBounds(order map[NodeID]int) (start, end TextPosition, s
 			return
 		}
 		_, in := order[pt.Node]
-		if !in && p.EditingHost(pt.Node) == NoNode {
+		if !in && !s.free && p.EditingHost(pt.Node) == NoNode {
 			return
 		}
 	}
