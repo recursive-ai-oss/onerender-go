@@ -3562,7 +3562,8 @@ func distributesSpace(f *Fragment) bool {
 // anonymous block holding it, which is a sibling of f.
 func ifcNeighbours(f *Fragment) (pre, post []*Fragment) {
 	par := f.parent
-	if par == nil || f.Box == nil {
+	if par == nil || f.Box == nil || !f.Box.Anonymous || f.Box.Kind != BoxBlock {
+		// A block the author wrote is not part of the paragraph around it.
 		return nil, nil
 	}
 	continues := func(a *Fragment) bool {

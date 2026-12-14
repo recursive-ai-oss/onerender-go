@@ -153,6 +153,13 @@ func (r *renderer) drawRun(i int, it *onerender.Item) {
 // the same shape.
 func (r *renderer) quarterPixel(x float64) float64 {
 	m := r.st.m
+	if math.Abs(m[0]) < 1e-9 && math.Abs(m[3]) < 1e-9 && math.Abs(math.Abs(m[1])-1) < 1e-9 && math.Abs(math.Abs(m[2])-1) < 1e-9 {
+		// A line turned a quarter: its glyphs advance down the page, where
+		// they sit at quarter pixels, as they do across a horizontal line.
+		d := float64(x*m[1]*r.dpr) + m[5]*r.dpr
+		d = math.Floor(float64(d*4)+0.5) / 4
+		return (d - m[5]*r.dpr) / (m[1] * r.dpr)
+	}
 	if math.Abs(m[1]) > 1e-9 || math.Abs(m[2]) > 1e-9 || math.Abs(m[0]-1) > 1e-9 || math.Abs(m[3]-1) > 1e-9 {
 		return x // a turned, flipped or scaled run keeps its exact origin
 	}

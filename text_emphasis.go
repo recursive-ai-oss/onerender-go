@@ -351,6 +351,12 @@ func (q *painter) paintEmphasis(op *paintOp, base float64, met fontMetrics, text
 				cl[k] = int32(mr.Clusters[k])
 			}
 			ox := pen + at + w/2 - markW/2
+			// Marks in a horizontal line are text, so their baseline sits on a
+			// whole device pixel like the rest of the line's.
+			markBase := baseline
+			if !vertical {
+				markBase = q.snap(baseline)
+			}
 			turned := false
 			if vertical {
 				// Marks in a vertical line stand upright whatever
@@ -360,7 +366,7 @@ func (q *painter) paintEmphasis(op *paintOp, base float64, met fontMetrics, text
 				turned = l.PushTransform(q.uid(node, partTextTurn, 1<<24+n), uprightMatrix(ox+markW/2, baseline-(mm.ascent-mm.descent)/2)) == nil
 			}
 			l.DrawGlyphRun(q.uid(node, partEmphasis, n), GlyphRunSpec{
-				Face: q.p.runFace(mr.Face, &ms), Size: mr.Face.drawSize(mr.Size), Origin: [2]float64{ox, baseline}, Color: col,
+				Face: q.p.runFace(mr.Face, &ms), Size: mr.Face.drawSize(mr.Size), Origin: [2]float64{ox, markBase}, Color: col,
 				Glyphs: mr.Glyphs, X: xs, Clusters: cl, Text: e.Mark,
 				Bounds: Rect{ox, baseline - mm.ascent, markW, mm.ascent + mm.descent},
 			})
