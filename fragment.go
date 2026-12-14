@@ -434,6 +434,12 @@ type fragCold struct {
 	// annotations under it: what a line that another line follows is at
 	// least tall enough for from its top.
 	rubyUnderEm float64
+	// rubyUnderLead is how much of the annotation under the base the leading
+	// below the base's text takes, beyond what the annotation overlaps the
+	// base: a last line is that much shorter than the annotation alone says,
+	// and a line clamp still counts it as room the line needs. fitExtra is
+	// that room, on the line box.
+	rubyUnderLead, fitExtra float64
 	// rubyCut is how much narrower a ruby container is than its columns by
 	// the overhang already applied to it, so that a layout reusing the
 	// fragment does not apply it again.

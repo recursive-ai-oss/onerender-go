@@ -2878,18 +2878,19 @@ func (c *layoutCtx) placeRubyColumn(f *Fragment) float64 {
 	// Annotations under the base reach into it when the base's content
 	// area is taller than its em (observed in browsers: 1px for Liberation
 	// Sans, none for Ahem whose content area is exactly 1em).
-	underOverlap := 0.0
+	underOverlap, underLead := 0.0, 0.0
 	for _, k := range f.Children[nOver:] {
 		if !isRT(k) {
 			if !baseSeen && k.Box != nil && !holdsAtomicInline(k) {
 				if bm := c.metricsFor(k.Box.Style); bm.ascent+bm.descent > k.Box.Style.FontSize+0.01 {
 					underOverlap = 1
 				}
-				// The annotation also reaches into the leading a line-height
-				// taller than the em leaves below the base's text (observed in
-				// browsers: 2px for a 24px line of 20px text, in either font).
-				if lead := math.Floor((k.H-k.Box.Style.FontSize)/2 + 0.01); lead > underOverlap {
-					underOverlap = lead
+				// A last line takes the annotation as far as it reaches beyond
+				// the leading a line-height taller than the em leaves below the
+				// base's text (observed in browsers: 2px for a 24px line of
+				// 20px text, in either font).
+				if lead := math.Floor((k.H-k.Box.Style.FontSize)/2 + 0.01); lead > underLead {
+					underLead = lead
 				}
 			}
 			baseSeen = true
@@ -2949,11 +2950,14 @@ func (c *layoutCtx) placeRubyColumn(f *Fragment) float64 {
 		f.cdw().rubyOver = ho - overlap - free
 	}
 	flowH := ho + hu
+	lead := 0.0
 	if hu > 0 {
-		hu -= underOverlap
+		lead = math.Max(0, underLead-underOverlap)
+		hu -= math.Max(underOverlap, underLead)
 	}
 	f.cdw().rubyUnder = hu
-	if hu > 0 {
+	f.cdw().rubyUnderLead = lead
+	if hu > 0 && !rubyHoldsAtomic(f) {
 		em := 0.0
 		if b := f.Children[nOver]; b.Box != nil && b.Box.Style != nil {
 			em = b.Box.Style.FontSize
@@ -2989,7 +2993,7 @@ func (c *layoutCtx) placeRubyColumn(f *Fragment) float64 {
 // beyond its box, for the line the container sits in.
 func rubyReach(f *Fragment) {
 	if f.cold != nil {
-		f.cdw().rubyOver, f.cdw().rubyUnder, f.cdw().rubyUnderEm = 0, 0, 0
+		f.cdw().rubyOver, f.cdw().rubyUnder, f.cdw().rubyUnderEm, f.cdw().rubyUnderLead = 0, 0, 0, 0
 	}
 	for _, l := range f.Children {
 		for _, g := range l.Children {
@@ -2999,6 +3003,9 @@ func rubyReach(f *Fragment) {
 			if g.cd().rubyUnder > 0 {
 				f.cdw().rubyUnder = math.Max(f.cd().rubyUnder, g.cd().rubyUnder-(f.H-(l.Y+g.Y+g.H)))
 				f.cdw().rubyUnderEm = math.Max(f.cd().rubyUnderEm, g.cd().rubyUnderEm)
+			}
+			if g.cd().rubyUnderLead > 0 {
+				f.cdw().rubyUnderLead = math.Max(f.cd().rubyUnderLead, g.cd().rubyUnderLead)
 			}
 		}
 	}
@@ -3247,6 +3254,17 @@ func startsWithLine(b *Box) bool {
 			continue
 		}
 		return ch.Anonymous && ch.Kind == BoxBlock && !ch.Atomic && hasInlineContent(ch)
+	}
+	return false
+}
+
+// rubyHoldsAtomic reports whether a base or an annotation of the column is
+// made of boxes (an inline-block, an image) rather than text.
+func rubyHoldsAtomic(f *Fragment) bool {
+	for _, k := range f.Children {
+		if holdsAtomicInline(k) {
+			return true
+		}
 	}
 	return false
 }

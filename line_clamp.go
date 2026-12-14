@@ -293,6 +293,11 @@ func chooseClamp(pts []clampPoint, n int, auto bool, limit, contentBottom float6
 	if auto && !math.IsInf(limit, 1) && contentBottom > limit+1e-6 {
 		for i := len(pts) - 2; i >= 0; i-- {
 			end := math.Min(pts[i].y, pts[i].cap) + pts[i].tail
+			if pts[i].line != nil {
+				// The annotation under a ruby reaches into the line's leading,
+				// which shortens the line but still has to fit.
+				end += pts[i].line.cd().fitExtra
+			}
 			if trimEnd && pts[i].line != nil {
 				end -= pts[i].line.H - pts[i].line.baseline - under
 			}

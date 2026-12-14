@@ -678,7 +678,12 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 	}
 	minTop, maxBot := -rootA, rootD
 	rubyTop := false
-	underEm := 0.0
+	underEm, fitExtra := 0.0, 0.0
+	clampBlk := b.Style
+	if pa.blockSt != nil {
+		clampBlk = pa.blockSt
+	}
+	clamped := clampBlk.LineClamp != 0 || clampBlk.Clamp
 	if !hasContent {
 		minTop, maxBot = 0, 0
 	}
@@ -878,7 +883,7 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 			// leading leaves, and grow the line beyond it (CSS Ruby 1 section
 			// 4; the strut's leading is already in minTop and maxBot).
 			over, under = f.cd().rubyOver, f.cd().rubyUnder
-			if under > 0 && end < len(pa.atoms) && f.cd().rubyUnderEm > 0 {
+			if under > 0 && end < len(pa.atoms) && f.cd().rubyUnderEm > 0 && !clamped {
 				// Under a line that another line follows, the annotations
 				// overflow into the next line: the line is only as tall as
 				// the base's em box and the annotations' font sizes need from
@@ -887,6 +892,9 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 					underEm = e
 				}
 				under = 0
+			}
+			if lead := f.cd().rubyUnderLead; lead > fitExtra {
+				fitExtra = lead
 			}
 			if first {
 				over = math.Max(0, over-in.absorb)
@@ -964,6 +972,9 @@ func (c *layoutCtx) buildLine(b *Box, pa *para, i, end int, forced bool, lineTop
 	lineFrag.absX, lineFrag.absY = l, lineTop
 	lineFrag.W, lineFrag.H = math.Max(r-l, 0), lineH
 	lineFrag.contW = used
+	if fitExtra > 0 {
+		lineFrag.cdw().fitExtra = fitExtra
+	}
 	lineFrag.lineRTL = rtl
 	if hangOut > 0 && !rtl && extraPerSpace == 0 {
 		lineFrag.cdw().hangEnd, lineFrag.cdw().hangs = x0-l+used, true
