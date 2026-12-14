@@ -2983,7 +2983,7 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 		p.settleRel()
 		p.H = pb - pt
 		p.Continued = cb > hi+fragEps || c.cd().cutPre && c.Continued
-		if (p.Continued || c.cd().fillCut && cb <= hi+fragEps && !math.IsInf(hi, 1)) && !(kind == FragmentPages && isTableSection(c)) {
+		if (p.Continued && !(kind == FragmentColumns && gridCutBetweenRows(c, ct, hi)) || c.cd().fillCut && cb <= hi+fragEps && !math.IsInf(hi, 1)) && !(kind == FragmentPages && isTableSection(c)) {
 			// A piece that carries on fills the rest of its fragmentainer.
 			p.H = math.Max(fill-pt, p.H)
 		}
@@ -3628,4 +3628,30 @@ func ifcNeighbours(f *Fragment) (pre, post []*Fragment) {
 		i = j + 1
 	}
 	return pre, post
+}
+
+// gridCutBetweenRows reports whether a break at hi, which lies inside the
+// grid container c that starts at ct, passes between the rows of the grid: no
+// item stands across it. The container's fragment then ends with the row
+// before the break instead of filling its column (CSS Grid 2 section 12; CSS
+// Break 3 section 4.1, observed in browsers).
+func gridCutBetweenRows(c *Fragment, ct, hi float64) bool {
+	if c.Box == nil || c.Box.Style == nil || !c.Box.Style.IsGridContainer() || math.IsInf(hi, 1) || len(c.Children) == 0 {
+		return false
+	}
+	if c.Box.cd().gapGeo != nil {
+		// The decorations of its gutters are drawn over the piece's whole
+		// height, which a piece that ends early would cut short.
+		return false
+	}
+	for _, k := range c.Children {
+		if k.Box != nil && (k.Box.OutOfFlow || k.Box.Style.Position == PositionAbsolute || k.Box.Style.Position == PositionFixed) {
+			continue
+		}
+		kt := ct + k.Y
+		if kt < hi-fragEps && kt+k.H > hi+fragEps {
+			return false
+		}
+	}
+	return true
 }
