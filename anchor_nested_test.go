@@ -52,3 +52,22 @@ func TestAnchorRTLLineOrder(t *testing.T) {
 <div id=t style="position:fixed;position-anchor:--a;top:calc(anchor(bottom) + 5px);right:0;width:50px;height:20px"></div></body>`, 800, 400)
 	wantRect(t, p, "t", 750, 35, 50, 20)
 }
+
+// Of several anchors with one name, the last in tree order is the default
+// answer, also when the earlier one is positioned and its fragments are met
+// after the later one's, in a column further on (CSS Anchor Positioning 1
+// section 2.3).
+func TestAnchorNameLastInTreeOrderAcrossColumns(t *testing.T) {
+	p := regressPage(t, `<style>.a{anchor-name:--a;width:10px}</style>`+
+		`<div style="columns:3;column-fill:auto;column-gap:0;width:300px;height:100px;position:relative"><div style="position:relative">`+
+		`<div class=a style="position:absolute;top:220px;height:50px"></div>`+
+		`<div class=a id=s style="height:150px"></div>`+
+		`<div id=t style="position:absolute;left:anchor(--a left);top:anchor(--a top);width:5px;height:5px"></div>`+
+		`</div></div>`, 400, 300)
+	// The static anchor starts at the top of the flow; the positioned one is
+	// 220px down, in the third column.
+	rs := p.Rects(byID(t, p, "t"))
+	if len(rs) == 0 || !near(rs[0].Y, 0) {
+		t.Fatalf("target = %v, want it at the static anchor's top (0)", rs)
+	}
+}
