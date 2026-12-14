@@ -5,6 +5,13 @@ All notable changes to this module are documented here. The format follows [Keep
 ## Unreleased
 
 ### Added
+- `Page.ExecCommand(command, value)`, `QueryCommandEnabled`, `QueryCommandState`, `CanUndo` and `CanRedo`: document.execCommand and the queryCommand family for editing hosts. Commands: bold, italic, underline, strikeThrough, superscript, subscript, undo, redo, insertText, insertParagraph, insertLineBreak, delete, forwardDelete, selectAll, copy, cut, paste. Consecutive typing commands undo as one step. `Format` gains `StrikeThrough`, `Superscript` and `Subscript` (the last two exclude each other) for `ToggleFormat`.
+- `Page.SetDesignMode` and `DesignMode`: with designMode on the root element is the one editing host and every node reports itself editable.
+- `Page.SelectionContainsNode(id, partial)`: Selection.containsNode.
+- `Page.NewResizeObserver`, `ResizeObserver` (`Observe`, `Unobserve`, `Disconnect`, `Poll`), `ResizeEntry`, `ResizeBox` and `Page.ResizeSize`: Resize Observer 1 for content, border and device-pixel content boxes; a new observation reports any element that is not 0 by 0.
+- `Page.DocumentFonts`, `LoadDocumentFonts`, `CheckDocumentFonts` and `DocumentFontChanges` with `DocumentFont`, `FontFaceStatus` and `DocumentFontChange`: document.fonts, the face list with descriptors and load status, loading by family and text, check, and changes since the last look.
+- `Page.NewDocumentTimeline` and `DocumentTimeline`: a timeline with an origin time, behind the default timeline by that origin.
+
 - `Page.SelectBetween`, `CollapseSelection`, `ExtendSelection`, `SelectAllChildren` and `SelectionRange`: the document's selection as the DOM's Selection and Range describe it. A boundary point (`TextPosition`) may name any node, an element and a child index as well as text, and the range reports its two points in tree order whichever way the selection was made (`Selection` keeps the anchor and focus as given).
 - `Page.ScrollingElement()` answers `document.scrollingElement`: the root element in standards mode, the body in quirks mode unless the body is a scroll container (then `NoNode`).
 - `Page.ElementFromPointInFrames(x, y)` returns the deepest element under a point through the nested documents of frame elements, with the page that owns it.
