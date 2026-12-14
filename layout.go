@@ -205,6 +205,12 @@ type cacheKey struct {
 	hg uint64
 	// qfill is the height the quirks-mode fill gave the box (0 for none).
 	qfill float64
+	// fl is the frame the box was laid out in and isl whether it was laid out
+	// as a box with a frame of its own: a box whose own writing mode matched
+	// its container's and stopped matching it (or the reverse) keeps its
+	// inputs and changes its layout.
+	fl  physicalFlow
+	isl bool
 }
 
 // pendingPos is an absolutely positioned box waiting for its containing
@@ -335,6 +341,8 @@ type layoutCtx struct {
 	basisBox      *Box
 	basisH        float64
 	hasIslandRoom bool
+	// islBox is the box islandLayout is laying out in its own frame.
+	islBox *Box
 	// islandAlpha makes islandMeasure report the alphabetic baseline.
 	islandAlpha bool
 	fonts       *fontSet

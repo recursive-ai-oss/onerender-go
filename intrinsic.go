@@ -19,9 +19,10 @@ func (c *layoutCtx) intrinsicBox(b *Box) (min, max float64) {
 			w := c.islandIntrinsic(b)
 			return w, w
 		}
-		if !b.cd().iintr.valid || b.cd().iintr.vw != c.vw || b.cd().iintr.vh != c.vh || b.cd().iintr.fl != c.frame.flow() {
+		room := c.islandMeasureRoom(b)
+		if ic := &b.cd().iintr; !ic.valid || ic.vw != c.vw || ic.vh != c.vh || ic.fl != c.frame.flow() || ic.room != room {
 			w := c.islandIntrinsic(b)
-			b.cdw().iintr = islandCache{intrinsicCache{valid: true, min: w, max: w}, c.vw, c.vh, c.frame.flow()}
+			b.cdw().iintr = islandCache{intrinsicCache{valid: true, min: w, max: w}, c.vw, c.vh, c.frame.flow(), room}
 		}
 		return b.cd().iintr.min, b.cd().iintr.max
 	}

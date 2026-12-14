@@ -177,6 +177,10 @@ type islandCache struct {
 	vw, vh float64
 	// fl is the flow of the container's frame the width is measured in.
 	fl physicalFlow
+	// room is the room along the container's block axis the box was measured
+	// with: the limits of the boxes above it change without the box itself
+	// being touched (a rebuild keeps the boxes of unchanged elements).
+	room float64
 }
 
 type intrinsicCache struct {
@@ -381,7 +385,7 @@ func (p *Page) noteDirty(id NodeID, f uint8) {
 				box.cdw().sizeOnly = true
 			}
 			if orthogonalLimitChanged(oldStyle, n.style) {
-				p.markIslandsBelow(box)
+				p.markIslandsBelow(box, oldStyle)
 			}
 			// Text boxes and anonymous boxes below take their style from this
 			// one (CSS 2.2 section 9.2.1.1, and section 6.2 for inheritance),

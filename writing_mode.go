@@ -504,7 +504,10 @@ func (c *layoutCtx) islandLayout(b *Box, in flowIn) *Fragment {
 	c.frame = q
 	in2.bfc = c.p.fpool.getBFC()
 	before := c.pendLens()
+	savedIsl := c.islBox
+	c.islBox = b
 	out := c.layoutBlock(b, in2)
+	c.islBox = savedIsl
 	if orth && in2.hasFixedH && b.Style.Display == DisplayTableCell {
 		alignIslandCell(out.frag, b.phys.VerticalAlign.Kind)
 	}
@@ -569,14 +572,29 @@ func fixedLength(l Length) (float64, bool) {
 // fixed minimum. ok is false when neither is fixed. The ancestor's style is
 // read in the frame the layout is in.
 func innerBlockLimit(st *Style, useHeight bool) (float64, bool) {
+	return innerLimit(st, useHeight, false)
+}
+
+// innerLimit is innerBlockLimit for the height (or, with swap, the width) of
+// a style read without a frame view: in a vertical frame the block axis is the
+// physical width.
+func innerLimit(st *Style, useHeight, swap bool) (float64, bool) {
+	size, minSize, maxSize := st.Height, st.MinHeight, st.MaxHeight
+	if swap {
+		size, minSize, maxSize = st.Width, st.MinWidth, st.MaxWidth
+	}
 	adj := 0.0
 	if st.BoxSizing == BoxSizingBorder {
 		e := edgeSetNoPercent(st)
-		adj = e.bpV()
+		if swap {
+			adj = e.bpH()
+		} else {
+			adj = e.bpV()
+		}
 	}
-	mn, hasMin := fixedLength(st.MinHeight)
+	mn, hasMin := fixedLength(minSize)
 	if useHeight {
-		if v, ok := fixedLength(st.Height); ok {
+		if v, ok := fixedLength(size); ok {
 			// A minimum height larger than the height raises the size the
 			// box has (CSS Sizing 3 section 5.1).
 			if hasMin && mn > v {
@@ -585,7 +603,7 @@ func innerBlockLimit(st *Style, useHeight bool) (float64, bool) {
 			return math.Max(0, v-adj), true
 		}
 	}
-	mx, ok := fixedLength(st.MaxHeight)
+	mx, ok := fixedLength(maxSize)
 	if !ok {
 		return 0, false
 	}
@@ -684,12 +702,13 @@ func (c *layoutCtx) layoutIsland(b *Box, in flowIn) blockOut {
 		if ml < 0 {
 			ml = 0
 		}
-	case !e.mlAuto && !e.mrAuto && !in.shrink && !in.hasFixedW && !c.frame.Vertical() && in.dir == DirectionRTL:
+	case !e.mlAuto && !e.mrAuto && !in.shrink && !in.hasFixedW && in.dir == DirectionRTL:
 		// Over-constrained in a right-to-left container: the start-side
-		// margin is the one that gives way, so the box lies against the right
-		// edge (CSS 2.2 section 10.3.3). A container that fixed the box's size
-		// (a flex item) places it itself, and in a vertical frame the boxes
-		// of other modes are placed by their container's own axes.
+		// margin is the one that gives way, so the box lies against the
+		// inline-start edge of the container (CSS 2.2 section 10.3.3), a
+		// vertical container's bottom edge included, whatever the writing mode
+		// or direction of the box (observed in browsers). A container that
+		// fixed the box's size (a flex item) places it itself.
 		ml = in.cbW - bw - e.mr
 	}
 	by := in.y + in.strut.add(e.mt).sum()
@@ -712,6 +731,19 @@ func (c *layoutCtx) layoutIsland(b *Box, in flowIn) blockOut {
 func (c *layoutCtx) islandIntrinsic(b *Box) float64 {
 	w, _, _ := c.islandMeasure(b)
 	return w
+}
+
+// islandMeasureRoom returns the room islandMeasure gives a box along its
+// container's block axis, which the width it measures to depends on.
+func (c *layoutCtx) islandMeasureRoom(b *Box) float64 {
+	if sameAxes(c.frame, b.Style.WritingMode) {
+		return 0
+	}
+	room := c.vh
+	if c.frame.Vertical() {
+		room = c.vw
+	}
+	return c.orthogonalRoom(b, room)
 }
 
 // islandMeasure lays a box of another frame out as islandIntrinsic does and
@@ -1048,19 +1080,24 @@ func logicalSizeName(name string, mode WritingMode) (string, bool) {
 
 // orthogonalLimitChanged reports whether a change of style moves the limits
 // orthogonalRoom reads from an ancestor: its block size limit, the limit it
-// gives as a scroll container, or whether it is one.
+// gives as a scroll container, or whether it is one. orthogonalRoom reads the
+// style in the frame of the ancestor's container, and the styles compared here
+// are physical, so a vertical frame's limit (the physical width) is compared
+// as well as the horizontal one.
 func orthogonalLimitChanged(a, b *Style) bool {
 	if a == nil || b == nil {
 		return true
 	}
-	if a.OverflowY != b.OverflowY || a.WritingMode != b.WritingMode {
+	if a.OverflowX != b.OverflowX || a.OverflowY != b.OverflowY || a.WritingMode != b.WritingMode {
 		return true
 	}
-	for _, h := range [2]bool{false, true} {
-		v1, ok1 := innerBlockLimit(a, h)
-		v2, ok2 := innerBlockLimit(b, h)
-		if ok1 != ok2 || v1 != v2 {
-			return true
+	for _, swap := range [2]bool{false, true} {
+		for _, h := range [2]bool{false, true} {
+			v1, ok1 := innerLimit(a, h, swap)
+			v2, ok2 := innerLimit(b, h, swap)
+			if ok1 != ok2 || v1 != v2 {
+				return true
+			}
 		}
 	}
 	return false
@@ -1069,14 +1106,20 @@ func orthogonalLimitChanged(a, b *Style) bool {
 // markIslandsBelow marks the boxes below b whose writing mode differs in flow
 // from their container's. Their room along the container's block axis comes
 // from the ancestors' sizes (section 7.3.1), and the layout of the boxes
-// between is kept by caches that do not see those sizes.
-func (p *Page) markIslandsBelow(b *Box) {
+// between is kept by caches that do not see those sizes. old is the style b
+// had before the change: a child whose flow matched the old container's but
+// not the new one's, or the reverse, changes between being laid out in its own
+// frame and in its container's.
+func (p *Page) markIslandsBelow(b *Box, old *Style) {
 	stack := append(p.islandStack[:0], b.Children...)
 	for len(stack) > 0 {
 		x := stack[len(stack)-1]
 		stack = stack[:len(stack)-1]
-		if x.Parent != nil && x.Style != nil && x.Parent.Style != nil && x.Style.WritingMode.flow() != x.Parent.Style.WritingMode.flow() {
-			x.markDirty()
+		if x.Parent != nil && x.Style != nil && x.Parent.Style != nil {
+			fl := x.Style.WritingMode.flow()
+			if fl != x.Parent.Style.WritingMode.flow() || x.Parent == b && old != nil && fl != old.WritingMode.flow() {
+				x.markDirty()
+			}
 		}
 		stack = append(stack, x.Children...)
 	}
