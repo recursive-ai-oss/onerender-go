@@ -264,9 +264,9 @@ func (q *painter) externalFilterOp(addr, id string, box Rect) (FilterOp, bool) {
 }
 
 // filterRegion reads the filter region from the filter element's attributes
-// (attr). The region it reports holds the default one, 10% beyond the box on
-// each side (Filter Effects 1 section 4.3), united with the one the element
-// describes. The numbers are read so that percentages, font units and calc()
+// (attr). With none of x, y, width and height given it is the default one, 10%
+// beyond the box on each side (Filter Effects 1 section 4.3); otherwise the
+// sides left out keep their defaults. The numbers are read so that percentages, font units and calc()
 // mean what the section says for an element with a CSS box: objectBoundingBox
 // values are fractions of the box (a length counts as its px value,
 // unitless), and userSpaceOnUse percentages are of the reference box. vals
@@ -311,14 +311,28 @@ func filterRegion(attr func(string) (string, bool), box Rect, origin [2]float64)
 			vals[name] = strconv.FormatFloat(m.v, 'f', -1, 64)
 		}
 	}
-	if have[0] && have[1] && have[2] && have[3] {
-		var r Rect
-		if userSpace {
-			r = Rect{box.X + v[0], box.Y + v[1], v[2], v[3]}
-		} else {
-			r = Rect{box.X + v[0]*box.W, box.Y + v[1]*box.H, v[2] * box.W, v[3] * box.H}
+	if have[0] || have[1] || have[2] || have[3] {
+		// A side the filter leaves out keeps the default of -10%, -10%, 120%
+		// and 120% of the box (Filter Effects 1 section 4.3).
+		def := [4]float64{-0.1, -0.1, 1.2, 1.2}
+		for i := range v {
+			if have[i] {
+				continue
+			}
+			v[i] = def[i]
+			if userSpace {
+				basis := box.W
+				if i&1 == 1 {
+					basis = box.H
+				}
+				v[i] *= basis
+			}
 		}
-		reg = unionRect(reg, r)
+		if userSpace {
+			reg = Rect{box.X + v[0], box.Y + v[1], v[2], v[3]}
+		} else {
+			reg = Rect{box.X + v[0]*box.W, box.Y + v[1]*box.H, v[2] * box.W, v[3] * box.H}
+		}
 	}
 	if !(reg.W > 0 && reg.H > 0) || reg.W > 1<<14 || reg.H > 1<<14 {
 		reg = box

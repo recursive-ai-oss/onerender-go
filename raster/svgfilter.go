@@ -44,7 +44,21 @@ func (r *renderer) applySVGFilter(ly *layer, op onerender.FilterOp) {
 	// Content that reaches outside the border box, such as a transformed
 	// child, belongs to the element's reference box too, so the source is the
 	// box and what spills out of it.
-	if ink := inkBounds(ly); !ink.Empty() && !ink.In(boxRect.Inset(-1)) {
+	//
+	// A box edge that falls between device pixels leaves an anti-aliased
+	// fringe one pixel beyond it, which is not content; an edge on a pixel
+	// boundary leaves none, so a glyph's descender one pixel past the box
+	// still counts.
+	fringe := func(v float64) int {
+		if math.Abs(v-math.Round(v)) < 1e-6 {
+			return 0
+		}
+		return 1
+	}
+	fx0, fy0 := (box.X*m[0]+m[4])*r.dpr, (box.Y*m[3]+m[5])*r.dpr
+	fx1, fy1 := ((box.X+box.W)*m[0]+m[4])*r.dpr, ((box.Y+box.H)*m[3]+m[5])*r.dpr
+	slack := image.Rect(boxRect.Min.X-fringe(fx0), boxRect.Min.Y-fringe(fy0), boxRect.Max.X+fringe(fx1), boxRect.Max.Y+fringe(fy1))
+	if ink := inkBounds(ly); !ink.Empty() && !ink.In(slack) {
 		crop = ink.Union(crop)
 	}
 

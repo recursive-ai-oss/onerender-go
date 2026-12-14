@@ -1017,6 +1017,9 @@ func eqPaintStyle(a, b *PaintStyle) bool {
 	if a.Preserve3D != b.Preserve3D {
 		return false
 	}
+	if a.NamedForTransition != b.NamedForTransition {
+		return false
+	}
 	if a.TransformBox != b.TransformBox {
 		return false
 	}

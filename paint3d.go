@@ -28,7 +28,7 @@ const (
 // preserves3D reports whether the element's children join its 3D rendering
 // context: transform-style is preserve-3d and nothing that groups (overflow
 // other than visible or clip, opacity, filters, masks, clipping, blending,
-// isolation, paint containment) forces the used value to flat.
+// isolation, paint containment, a view-transition-name) forces the used value to flat.
 func preserves3D(st *Style) bool {
 	ps := &st.Paint
 	if !ps.Preserve3D {
@@ -40,7 +40,7 @@ func preserves3D(st *Style) bool {
 	if (st.OverflowX != OverflowVisible && st.OverflowX != OverflowClip) || (st.OverflowY != OverflowVisible && st.OverflowY != OverflowClip) {
 		return false
 	}
-	if st.Opacity < 1 || st.Isolation || clipPathStacks(st.ClipPath) || st.Contain&ContainPaint != 0 {
+	if st.Opacity < 1 || st.Isolation || clipPathStacks(st.ClipPath) || st.Contain&ContainPaint != 0 || ps.NamedForTransition {
 		return false
 	}
 	return len(ps.Filter) == 0 && len(ps.Masks) == 0 && ps.Clip == nil && ps.Blend == BlendNormal
