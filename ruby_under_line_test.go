@@ -92,6 +92,16 @@ func TestRubyUnderAnnotationBoxes(t *testing.T) {
 			t.Errorf("%s: div %v high, ruby at %v (%v high), rt at %v (%v high); want %v, %v (%v), %v (%v)", c.name, d.H, r.Y-d.Y, r.H, rt.Y-d.Y, rt.H, c.div, c.ruby, c.rubyH, c.rt, c.rtH)
 		}
 	}
+	// A line shorter than the content area still ends at the annotation.
+	for _, c := range []struct {
+		rt   string
+		want float64
+	}{{"10px", 33}, {"20px", 43}} {
+		p := newTestPage(t, `<!DOCTYPE html><style>body{margin:0}`+sample+`</style><div class=s id=d style="line-height:20px"><ruby>xyz<rt style="font-size:`+c.rt+`">XYZ</rt></ruby></div>`, 400, 300)
+		if d := rectOf(t, p, "d"); d.H != c.want {
+			t.Errorf("line-height 20 with a %s annotation: div %v high, want %v", c.rt, d.H, c.want)
+		}
+	}
 	// A 32px annotation in a 32px line over 16px text reaches four pixels up.
 	p := newTestPage(t, `<!DOCTYPE html><style>.c{font:16px/32px Liberation Serif;white-space:pre;padding:0 4px}.c rt{font:32px/32px Liberation Sans}ruby{ruby-position:under}</style><body style="margin:0"><div class=c id=d><ruby>Line 5<rt id=t>X</rt></ruby></div>`, 400, 300)
 	if d, rt := rectOf(t, p, "d"), rectOf(t, p, "t"); d.H != 56 || rt.Y-d.Y != 20 {

@@ -2924,7 +2924,15 @@ func (c *layoutCtx) placeRubyColumn(f *Fragment, end float64) float64 {
 					// down; the base's box is the line height.
 					bm := c.metricsFor(k.Box.Style)
 					ca := bm.ascent + bm.descent
-					underDrop, haveDrop = k.H-math.Floor((k.H-ca)/2)-ca, true
+					hl := math.Floor((k.H - ca) / 2)
+					underDrop, haveDrop = k.H-hl-ca, true
+					if hl < 0 {
+						// A line shorter than the content area leaves the
+						// box above the line's top in browsers; here the box
+						// stays on it, so the annotation sits that much
+						// further up to land where it does there.
+						underDrop -= hl
+					}
 				}
 				// A last line takes the annotation as far as it reaches beyond
 				// the leading a line-height taller than the em leaves below the
