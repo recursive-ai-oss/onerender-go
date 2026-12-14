@@ -208,7 +208,13 @@ func (ix *anchorIndex) find(q *Box, name string) *Box {
 			continue
 		}
 		cand[a] = true
-		last = a
+		if last == nil || !(outOfFlowPositioned(a) || outOfFlowPositioned(last)) || treeAfter(a, last) {
+			// The index lists boxes by where their fragments are met: a
+			// positioned box's fragment sits at its containing block's
+			// child list, or in a later column than the flow it follows, so
+			// for those the tree decides which comes last.
+			last = a
+		}
 	}
 	if last == nil {
 		return nil
@@ -268,6 +274,50 @@ func (ix *anchorIndex) implicitOf(b *Box) *Box {
 func descendantOf(b, q *Box) bool {
 	for p, n := b.Parent, 0; p != nil && n < 1<<16; p, n = p.Parent, n+1 {
 		if p == q {
+			return true
+		}
+	}
+	return false
+}
+
+// outOfFlowPositioned reports whether a box is placed by offsets from its
+// containing block, which puts its fragment elsewhere than its place in the
+// tree.
+func outOfFlowPositioned(b *Box) bool {
+	return b.Style != nil && absLike(b.Style)
+}
+
+// treeAfter reports whether a comes after b in tree order. The walk up to
+// the common ancestor is bounded, and boxes in no common tree compare as
+// not after.
+func treeAfter(a, b *Box) bool {
+	var pa, pb [64]*Box
+	na, nb := 0, 0
+	for x := a; x != nil && na < len(pa); x = x.Parent {
+		pa[na] = x
+		na++
+	}
+	for x := b; x != nil && nb < len(pb); x = x.Parent {
+		pb[nb] = x
+		nb++
+	}
+	for na > 0 && nb > 0 && pa[na-1] == pb[nb-1] {
+		na--
+		nb--
+	}
+	if na == 0 || nb == 0 {
+		// One contains the other: the container starts first.
+		return nb == 0 && na > 0
+	}
+	ca, cb := pa[na-1], pb[nb-1]
+	if ca.Parent == nil || ca.Parent != cb.Parent {
+		return false
+	}
+	for _, k := range ca.Parent.Children {
+		if k == ca {
+			return false
+		}
+		if k == cb {
 			return true
 		}
 	}

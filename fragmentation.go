@@ -3468,6 +3468,13 @@ func absSpan(c *Fragment, parentH, top float64, cs *colSpace, inAbs bool) (at, e
 // in-flow content fills: boxes that start in or past an overflow column make
 // columns of their own. The walk is bounded by maxDepth.
 func absReach(root *Fragment, cs *colSpace, maxDepth int) float64 {
+	r, _ := absExtent(root, cs, maxDepth)
+	return r
+}
+
+// absExtent is absReach that also returns where the last of the absolutely
+// positioned boxes with a height starts.
+func absExtent(root *Fragment, cs *colSpace, maxDepth int) (reach, lastStart float64) {
 	type item struct {
 		f     *Fragment
 		top   float64
@@ -3475,7 +3482,6 @@ func absReach(root *Fragment, cs *colSpace, maxDepth int) float64 {
 		depth int
 		clip  float64
 	}
-	reach := 0.0
 	stack := []item{{root, 0, false, 0, math.Inf(1)}}
 	for len(stack) > 0 {
 		it := stack[len(stack)-1]
@@ -3498,6 +3504,7 @@ func absReach(root *Fragment, cs *colSpace, maxDepth int) float64 {
 			if absLike(c.Box.Style) {
 				at, end := absSpan(c, it.f.H, it.top, cs, it.inAbs)
 				if c.H > 0 {
+					lastStart = math.Max(lastStart, at)
 					over := math.Max(end, at+subtreeReach(c, maxDepth-it.depth))
 					reach = math.Max(reach, math.Min(over, math.Max(clip, at)))
 				}
@@ -3507,7 +3514,7 @@ func absReach(root *Fragment, cs *colSpace, maxDepth int) float64 {
 			stack = append(stack, item{c, it.top + c.Y, it.inAbs, it.depth + 1, clip})
 		}
 	}
-	return reach
+	return reach, lastStart
 }
 
 // absParentTop is the column-space offset where the piece of an absolutely

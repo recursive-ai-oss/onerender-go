@@ -66,9 +66,19 @@ func (c *layoutCtx) resolveAbs(list []pendingPos, cbBox *Box, cbFrag *Fragment, 
 			// The box sits inside an atomic inline that a positioned inline
 			// box encloses: that inline box is its containing block, once its
 			// lines are laid out.
-			if rs, ok := inlineCBsFor(pd.holder, pd.inl, cbFrag); ok {
+			if rs, cols, ok := inlineCBsFor(pd.holder, pd.inl, cbFrag); ok {
+				consumed := 0.0
 				for k, r := range rs {
 					c.placeAbs(pd, cbFrag, r, pd.inl.Style.Direction)
+					if n := len(cbFrag.Children); n > 0 && cols != nil {
+						// The layout of the box may be shared with the copy of another
+						// column, so the cut is made on a copy of its own.
+						g := new(Fragment)
+						*g = *cbFrag.Children[n-1]
+						cbFrag.Children[n-1].shared = true
+						cbFrag.Children[n-1] = g
+						consumed = cutAtColumn(g, cols[k], consumed, k+1 < len(rs), pd.inl.Style.WritingMode)
+					}
 					if n := len(cbFrag.Children); k+1 < len(rs) && n > 0 {
 						// The box is laid out again for the next column's
 						// rectangle; the piece placed here keeps its own copy.
@@ -102,12 +112,12 @@ func namesBehind(l []pendingPos) bool {
 // the fragment holder, innermost first. It is one rectangle, or one per
 // column when the pieces of the inline box are in the columns of a
 // multi-column container.
-func inlineCBsFor(holder *Fragment, box *Box, cbFrag *Fragment) ([]Rect, bool) {
+func inlineCBsFor(holder *Fragment, box *Box, cbFrag *Fragment) (rs, cols []Rect, ok bool) {
 	for f := holder; f != nil; f = f.parent {
 		// A multi-column container is the holder of the boxes its strips left
 		// waiting, and the pieces of the inline box are in its columns.
 		if f.Kind == FragBox && (f != holder || len(f.Children) > 0 && f.Children[0].Kind == FragColumn) {
-			rs, ok := inlineCBColumns(f, box)
+			rs, cols, ok := inlineCBColumns(f, box)
 			if !ok {
 				var r Rect
 				if r, ok = inlineCBRect(f, box, nil); ok {
@@ -120,14 +130,18 @@ func inlineCBsFor(holder *Fragment, box *Box, cbFrag *Fragment) ([]Rect, bool) {
 					rs[i].X += ox
 					rs[i].Y += oy
 				}
-				return rs, true
+				for i := range cols {
+					cols[i].X += ox
+					cols[i].Y += oy
+				}
+				return rs, cols, true
 			}
 		}
 		if f == cbFrag {
 			break
 		}
 	}
-	return nil, false
+	return nil, nil, false
 }
 
 // inlineCBColumns returns the containing blocks of an inline box whose pieces
@@ -137,9 +151,9 @@ func inlineCBsFor(holder *Fragment, box *Box, cbFrag *Fragment) ([]Rect, bool) {
 // (CSS 2.2 section 10.1, item 4; mirrored for right-to-left), so each column
 // shows the same span measured from the column's own edge, over the lines the
 // box has in that column (CSS Positioned Layout 3 section 6).
-func inlineCBColumns(f *Fragment, box *Box) ([]Rect, bool) {
+func inlineCBColumns(f *Fragment, box *Box) (rects, cols []Rect, ok bool) {
 	if len(f.Children) == 0 || f.Children[0].Kind != FragColumn {
-		return nil, false
+		return nil, nil, false
 	}
 	type piece struct {
 		col         *Fragment
@@ -155,7 +169,7 @@ func inlineCBColumns(f *Fragment, box *Box) ([]Rect, bool) {
 		}
 	}
 	if len(ps) < 2 {
-		return nil, false
+		return nil, nil, false
 	}
 	st := box.Style
 	bl, bt := borderUsed(st, EdgeLeft), borderUsed(st, EdgeTop)
@@ -169,6 +183,7 @@ func inlineCBColumns(f *Fragment, box *Box) ([]Rect, bool) {
 		x0, x1 = x1, x0
 	}
 	out := make([]Rect, 0, len(ps))
+	var colRects []Rect
 	for i, p := range ps {
 		y0, y1 := p.first.Y, p.last.Y+p.last.H
 		if i == 0 {
@@ -178,8 +193,81 @@ func inlineCBColumns(f *Fragment, box *Box) ([]Rect, bool) {
 			y1 -= bb
 		}
 		out = append(out, Rect{p.col.X + x0, p.col.Y + y0, x1 - x0, y1 - y0})
+		colRects = append(colRects, Rect{p.col.X, p.col.Y, p.col.W, p.col.H})
 	}
-	return out, true
+	return out, colRects, true
+}
+
+// cutAtColumn cuts the copy f of a box placed in a column's containing block
+// at the column's end, when the box is taller (along the block axis of mode)
+// than the room the column has below its start, and returns how much of the
+// box the columns so far have shown. A box continued from the column before
+// starts at the start edge of its column and shows what remains (CSS
+// Fragmentation 3 section 5.1: a box that breaks resumes at the start of
+// the next fragmentainer). more says a column follows, which takes what the
+// cut leaves.
+func cutAtColumn(f *Fragment, col Rect, consumed float64, more bool, mode WritingMode) float64 {
+	if !mode.Vertical() {
+		return cutAxis(f, &f.Y, &f.H, col.Y, col.H, false, consumed, more)
+	}
+	return cutAxis(f, &f.X, &f.W, col.X, col.W, mode.blocksLeftward(), consumed, more)
+}
+
+// cutAxis is cutAtColumn along one axis: pos and size are the box's offset
+// and extent on it, colPos and colSize the column's, and rev says the block
+// axis runs toward lower offsets.
+func cutAxis(f *Fragment, pos, size *float64, colPos, colSize float64, rev bool, consumed float64, more bool) float64 {
+	if consumed > 0 {
+		shiftKidsAxis(f, -consumed, rev, pos == &f.X)
+		*size -= consumed
+		if rev {
+			*pos = colPos + colSize - *size
+		} else {
+			*pos = colPos
+		}
+		f.Resumed = true
+		f.padT = 0
+	}
+	var room float64
+	if rev {
+		room = *pos + *size - colPos
+	} else {
+		room = colPos + colSize - *pos
+	}
+	if !more || *size <= room+fragEps || room <= 0 {
+		return 0
+	}
+	if rev {
+		*pos += *size - room
+	}
+	*size = room
+	if pos == &f.Y {
+		f.contH = math.Max(0, math.Min(f.contH, room-f.padT))
+	}
+	f.Continued = true
+	return consumed + room
+}
+
+// shiftKidsAxis moves the children of f by d along the block axis (x when
+// horizontal is set), as a box that resumes in a later column shows the part
+// of its content past what earlier columns showed. d is in the direction the
+// block axis runs; rev says that direction is toward lower offsets.
+func shiftKidsAxis(f *Fragment, d float64, rev, horizontal bool) {
+	if rev {
+		d = -d
+	}
+	f.Children = append([]*Fragment(nil), f.Children...)
+	for i, k := range f.Children {
+		g := new(Fragment)
+		*g = *k
+		k.shared = true
+		if horizontal {
+			g.X += d
+		} else {
+			g.Y += d
+		}
+		f.Children[i] = g
+	}
 }
 
 func fragOffsetWithin(f, anchor *Fragment) (x, y float64) {

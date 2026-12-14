@@ -636,6 +636,7 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 		} else {
 			fr.balanced = true
 			h = fr.Balance(g.n, limit)
+			h = c.balanceAround(fr, root, g.n, h, limit)
 
 		}
 		if h < 1 {
@@ -864,6 +865,9 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 					moved[pf.box] = cuts[j+1].Start + off
 				}
 			}
+		}
+		if !wrapRows {
+			root = c.growBrokenAbs(root, cuts, heightOf)
 		}
 		if breakRows && !wrapRows && hinted && definite && len(cuts) < maxColumns && len(rowH) < maxColumns {
 			// A container that continues in the fragmentainers of its outer flow
@@ -1237,7 +1241,14 @@ func (c *layoutCtx) fragRows(fr *Fragmenter, n int, room, rest, total float64, f
 				for k+1 < len(all) && (all[k].Overflow || all[k].Level >= BreakLevelAvoid) {
 					k++
 				}
-				if k > j && !all[j-1].Forced && all[k].End-all[j].Start <= rest+fragEps {
+				// The last piece of the content counts too: a line whose box is
+				// taller than the room sticks out of the row's column, and
+				// starting the next row is no worse than overflowing here, so
+				// it needs no room of its own there (the line's own descent below
+				// a box that just fits would count against it).
+				sticks := k > j && all[k].End-all[j].Start <= rest+fragEps ||
+					k == j && k == len(all)-1 && all[k].End-all[k].Start > rh+fragEps
+				if sticks && !all[j-1].Forced {
 					cuts = append(cuts, all[:j]...)
 					for k := j; k < n; k++ {
 						cuts = append(cuts, Cut{Start: all[j].Start, End: all[j].Start})

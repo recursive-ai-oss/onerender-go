@@ -107,3 +107,63 @@ func TestMulticolMonolithicAbsoluteIsNotBalancedAround(t *testing.T) {
 		t.Errorf("box has %d pieces, want 1", len(m))
 	}
 }
+
+// An absolutely positioned box that columns cut breaks by its own rules: a
+// child that avoids breaking inside moves whole to the next column, and the
+// room it leaves unused stays part of the box, which is placed from the
+// unbroken height but ends as tall as its pieces need (CSS Fragmentation 3
+// section 5.1).
+func TestMulticolAbsoluteBoxKeepsRoomLeftByAvoidedBreak(t *testing.T) {
+	p := regressPage(t, `<div style="width:100px;height:100px;columns:2;column-gap:0;column-fill:auto">`+
+		`<div style="position:relative;height:190px;width:50px">`+
+		`<div id=o style="position:absolute;bottom:0;width:50px">`+
+		`<div style="height:90px"></div><div id=k style="height:50px;break-inside:avoid"></div><div style="height:50px"></div>`+
+		`</div></div></div>`, 400, 300)
+	wantPieces(t, p, "o", [][]colPiece{{{0, 100}}, {{0, 100}}})
+	wantPieces(t, p, "k", [][]colPiece{{}, {{0, 50}}})
+}
+
+// Balanced columns grow until a positioned box that starts where the flow
+// ends fits in them too, instead of stopping at the height the in-flow
+// content alone needs (CSS Multi-column 1 sections 5.1 and 7).
+func TestMulticolBalanceHoldsPositionedBoxAtEndOfFlow(t *testing.T) {
+	p := regressPage(t, `<div id=m style="width:200px;columns:2;column-gap:0">`+
+		`<div style="height:100px"></div><div style="position:relative;height:100px">`+
+		`<div style="position:absolute;height:100px"></div></div>`+
+		`<div style="position:relative"><div id=o style="position:absolute;height:100px;width:10px"></div></div></div>`, 400, 400)
+	m := p.Rects(byID(t, p, "m"))
+	if len(m) != 1 || !near(m[0].H, 200) {
+		t.Fatalf("container = %v, want one 200 tall", m)
+	}
+}
+
+// A positioned box whose containing block is an inline box that columns
+// split breaks with the columns like any other box: it is cut at the end of
+// the column it starts in and resumes at the start of the next, in a
+// vertical writing mode along the horizontal block axis (CSS Fragmentation 3
+// section 5.1).
+func TestMulticolInlineContainingBlockBoxBreaksAcrossColumns(t *testing.T) {
+	const box = `<div><span style="position:relative"><div style="block-size:200px;inline-size:50px"></div>` +
+		`<div id=o style="position:absolute;inline-size:50px;block-size:200px;inset-block-start:0;inset-inline-start:0"></div></span></div></div>`
+	cases := []struct {
+		name, open string
+		want       []Rect
+	}{
+		{"horizontal", `<div style="columns:2;column-fill:auto;height:100px;width:100px;column-gap:0">`, []Rect{{0, 0, 50, 100}, {50, 0, 50, 100}}},
+		{"vertical-rl", `<div style="writing-mode:vertical-rl;columns:2;column-fill:auto;height:100px;width:100px;column-gap:0">`, []Rect{{0, 0, 100, 50}, {0, 50, 100, 50}}},
+	}
+	for _, c := range cases {
+		p := regressPage(t, c.open+box, 400, 300)
+		got := p.Rects(byID(t, p, "o"))
+		if len(got) != len(c.want) {
+			t.Errorf("%s: pieces %v, want %v", c.name, got, c.want)
+			continue
+		}
+		for i, w := range c.want {
+			g := got[i]
+			if !near(g.X, w.X) || !near(g.Y, w.Y) || !near(g.W, w.W) || !near(g.H, w.H) {
+				t.Errorf("%s: piece %d = %v, want %v", c.name, i, g, w)
+			}
+		}
+	}
+}
