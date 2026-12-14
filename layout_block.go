@@ -2893,7 +2893,7 @@ func (c *layoutCtx) placeRubyColumn(f *Fragment) float64 {
 				// the leading a line-height taller than the em leaves below the
 				// base's text (observed in browsers: 2px for a 24px line of
 				// 20px text, in either font).
-				if lead := math.Floor((k.H-k.Box.Style.FontSize)/2 + 0.01); lead > underLead {
+				if lead := math.Floor((k.H-k.Box.Style.FontSize)/2 + 0.01); lead > underLead && !k.Box.Style.WritingMode.Vertical() && !holdsRuby(k) {
 					underLead = lead
 				}
 			}
@@ -2901,12 +2901,19 @@ func (c *layoutCtx) placeRubyColumn(f *Fragment) float64 {
 		} else if baseSeen {
 			hu += k.H
 		}
-		if isRT(k) && baseSeen {
-			k.absY -= underOverlap
-		}
 	}
 	if !baseSeen {
 		return 0
+	}
+	if underLead >= hu {
+		// Leading that swallows the whole annotation leaves it where the
+		// base's line box ends.
+		underLead = 0
+	}
+	for _, k := range f.Children[nOver:] {
+		if isRT(k) {
+			k.absY -= math.Max(underOverlap, underLead)
+		}
 	}
 	for _, k := range f.Children[nOver:] {
 		k.absY -= ho
@@ -2954,14 +2961,11 @@ func (c *layoutCtx) placeRubyColumn(f *Fragment) float64 {
 		f.cdw().rubyOver = ho - overlap - free
 	}
 	flowH := ho + hu
-	lead := 0.0
 	if hu > 0 {
-		lead = math.Max(0, underLead-underOverlap)
 		hu -= math.Max(underOverlap, underLead)
 	}
 	f.cdw().rubyUnder = hu
-	f.cdw().rubyUnderLead = lead
-	if hu > 0 && !rubyHoldsAtomic(f) {
+	if hu > 0 && !rubyHoldsAtomic(f) && !f.Children[nOver].Box.Style.WritingMode.Vertical() {
 		em := 0.0
 		if b := f.Children[nOver]; b.Box != nil && b.Box.Style != nil {
 			em = b.Box.Style.FontSize
@@ -2997,7 +3001,7 @@ func (c *layoutCtx) placeRubyColumn(f *Fragment) float64 {
 // beyond its box, for the line the container sits in.
 func rubyReach(f *Fragment) {
 	if f.cold != nil {
-		f.cdw().rubyOver, f.cdw().rubyUnder, f.cdw().rubyUnderEm, f.cdw().rubyUnderLead = 0, 0, 0, 0
+		f.cdw().rubyOver, f.cdw().rubyUnder, f.cdw().rubyUnderEm = 0, 0, 0
 	}
 	for _, l := range f.Children {
 		for _, g := range l.Children {
@@ -3007,9 +3011,6 @@ func rubyReach(f *Fragment) {
 			if g.cd().rubyUnder > 0 {
 				f.cdw().rubyUnder = math.Max(f.cd().rubyUnder, g.cd().rubyUnder-(f.H-(l.Y+g.Y+g.H)))
 				f.cdw().rubyUnderEm = math.Max(f.cd().rubyUnderEm, g.cd().rubyUnderEm)
-			}
-			if g.cd().rubyUnderLead > 0 {
-				f.cdw().rubyUnderLead = math.Max(f.cd().rubyUnderLead, g.cd().rubyUnderLead)
 			}
 		}
 	}
@@ -3267,6 +3268,18 @@ func startsWithLine(b *Box) bool {
 func rubyHoldsAtomic(f *Fragment) bool {
 	for _, k := range f.Children {
 		if holdsAtomicInline(k) {
+			return true
+		}
+	}
+	return false
+}
+
+// holdsRuby reports whether a base box has a ruby container of its own in it
+// (nested ruby). The leading below text is what an annotation reaches into;
+// the base of a nested ruby has the inner annotations there instead.
+func holdsRuby(f *Fragment) bool {
+	for _, k := range f.Children {
+		if (k.Box != nil && k.Box.Style != nil && k.Box.Style.Display == DisplayRubyText) || holdsRuby(k) {
 			return true
 		}
 	}

@@ -37,3 +37,17 @@ func TestRubyAnnotationFontShorthand(t *testing.T) {
 		t.Errorf("line holding it is %v high, want 56 within a pixel", r.H)
 	}
 }
+
+// A line clamp that stops at a line with an annotation under its ruby finds
+// room for the line as a last line would be, so five lines show where six
+// would not fit, and the container is as tall as the same five lines are
+// without a clamp (CSS Overflow 4 line-clamp, CSS Ruby 1 section 4).
+func TestLineClampCountsRubyUnderLastLine(t *testing.T) {
+	const rows = "Line 1\nLine 2\nLine 3\nLine 4\n<ruby>Line 5<rt>X</rt></ruby>"
+	css := `<!DOCTYPE html><style>.c{font:16px/32px Liberation Serif;white-space:pre;margin:0}.c rt{font:32px/32px Liberation Sans}ruby{ruby-position:under}</style><body style="margin:0">`
+	p := newTestPage(t, css+`<div class=c id=a>`+rows+`</div><div class=c id=b style="line-clamp:auto;max-height:6lh">`+rows+"\nLine 6</div>", 400, 600)
+	a, b := rectOf(t, p, "a"), rectOf(t, p, "b")
+	if math.Abs(a.H-b.H) > 0.5 {
+		t.Errorf("clamped container is %v high, the five lines alone %v", b.H, a.H)
+	}
+}
