@@ -29,6 +29,15 @@ type PDFOptions struct {
 	// titled with the heading's text. A level that skips nests one step
 	// below the entry before it.
 	Outline bool
+	// OutlineMinLevel and OutlineMaxLevel limit the outline to the headings
+	// h<min> to h<max>. Zero means 1 and 6. A heading outside the range
+	// makes no entry, and levels count from OutlineMinLevel: with 2 an h2
+	// is a top-level entry. They are ignored unless Outline is set.
+	OutlineMinLevel, OutlineMaxLevel int
+	// OutlineMaxEntries is the most bookmarks written; the headings after
+	// it make none. Zero means 10000, and a negative value is refused. It
+	// is ignored unless Outline is set.
+	OutlineMaxEntries int
 }
 
 // PDF lays out html with the extra author style sheet css (either may be
@@ -76,6 +85,11 @@ func PDFContext(ctx context.Context, w io.Writer, html, css string, o Options, p
 	fo := po.File
 	if err := fo.Validate(); err != nil {
 		return pdf.Result{}, err
+	}
+	if po.OutlineMinLevel < 0 || po.OutlineMaxLevel < 0 || po.OutlineMaxLevel > 6 || po.OutlineMaxEntries < 0 ||
+		(po.OutlineMaxLevel != 0 && po.OutlineMinLevel > po.OutlineMaxLevel) {
+		return pdf.Result{}, fmt.Errorf("%w: outline levels %d to %d, at most %d entries", onerender.ErrInvalidArgument,
+			po.OutlineMinLevel, po.OutlineMaxLevel, po.OutlineMaxEntries)
 	}
 	setup := fo.Page
 	if setup == (pdf.PageSetup{}) {
@@ -131,7 +145,7 @@ func PDFContext(ctx context.Context, w io.Writer, html, css string, o Options, p
 	if err := fw.AddPaged(pd); err != nil {
 		return pdf.Result{}, err
 	}
-	if err := addTargets(fw, p, pd, doc, po.Outline); err != nil {
+	if err := addTargets(fw, p, pd, doc, po); err != nil {
 		return pdf.Result{}, err
 	}
 	res, err := fw.Finish(w)
@@ -181,7 +195,16 @@ func documentTitle(doc *onehtml.Document) string {
 
 // addTargets gives the writer the destinations links point to and the
 // bookmarks of the headings.
-func addTargets(w *pdf.Writer, p *onerender.Page, pd *onerender.PagedDocument, doc *onehtml.Document, outline bool) error {
+func addTargets(w *pdf.Writer, p *onerender.Page, pd *onerender.PagedDocument, doc *onehtml.Document, po PDFOptions) error {
+	outline := po.Outline
+	minLevel, maxLevel, maxEntries := max(po.OutlineMinLevel, 1), po.OutlineMaxLevel, po.OutlineMaxEntries
+	if maxLevel == 0 {
+		maxLevel = 6
+	}
+	if maxEntries == 0 {
+		maxEntries = 10000
+	}
+	entries := 0
 	wanted := map[string]bool{}
 	for _, n := range w.LinkTargets() {
 		wanted[n] = true
@@ -208,15 +231,17 @@ func addTargets(w *pdf.Writer, p *onerender.Page, pd *onerender.PagedDocument, d
 				}
 			}
 		}
-		if outline && len(n.Name()) == 2 && n.Name()[0] == 'h' && n.Name()[1] >= '1' && n.Name()[1] <= '6' {
+		if outline && len(n.Name()) == 2 && n.Name()[0] == 'h' && n.Name()[1] >= '1' && n.Name()[1] <= '6' &&
+			int(n.Name()[1]-'0') >= minLevel && int(n.Name()[1]-'0') <= maxLevel && entries < maxEntries {
 			fr := pd.Fragments(p.NodeOf(n))
 			title := strings.Join(strings.Fields(n.TextContent()), " ")
 			if len(fr) == 0 || title == "" {
 				continue
 			}
-			if err := w.AddBookmark(title, int(n.Name()[1]-'0'), fr[0].Page, fr[0].Box.Y); err != nil {
+			if err := w.AddBookmark(title, int(n.Name()[1]-'0')-minLevel+1, fr[0].Page, fr[0].Box.Y); err != nil {
 				return err
 			}
+			entries++
 		}
 	}
 	for _, name := range w.LinkTargets() {

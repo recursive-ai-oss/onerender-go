@@ -713,10 +713,6 @@ func (p *Page) syncAndroidDateFace(id NodeID, c *ctl) {
 	s.fields, s.segs, s.sig = s.fields[:0], nil, "android"
 }
 
-// androidDateExtra is the width Chrome for Android adds to the em-based
-// content width of a date or time input, in CSS px.
-const androidDateExtra = 5.53
-
 // refreshDateControl brings a date or time control up to date with its
 // attributes: the value it takes from the markup, the fields it shows and the
 // room they need.
@@ -801,7 +797,7 @@ func (p *Page) refreshDateControl(id NodeID, c *ctl, line float64, st *Style) {
 		}
 		s.editH = line + float64(2*zm)
 		s.gap, s.ind = 0, 0
-		c.autoW, c.autoH, c.center = ems*st.FontSize+float64(androidDateExtra*zm), s.editH, true
+		c.autoW, c.autoH, c.center = ems*st.FontSize, s.editH, true
 		return
 	}
 	w := measure(dtLayout(s.kind, s.sec, s.ms, s.ios))
