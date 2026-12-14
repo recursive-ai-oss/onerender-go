@@ -170,3 +170,55 @@ func growFragment(f *Fragment, y0, newTop float64, root bool, shift func(y, eps 
 	}
 	return p
 }
+
+// balanceAround gives the column height for a balanced strip with
+// absolutely positioned boxes. The columns balance for the in-flow content
+// first; when a box then starts past the last column, where no column exists
+// for it, the columns grow by the room it lacks and balance again until the
+// box fits (CSS Multi-column 1 section 5.1: positioned boxes are fragmented
+// with the columns; browsers lengthen balanced columns by the shortage
+// rather than let such a box make a column of its own). Other strips keep
+// the height h, found with the boxes counted as content. The search is
+// bounded by the whole in-flow content in one column and by limit.
+func (c *layoutCtx) balanceAround(fr *Fragmenter, root *Fragment, n int, h, limit float64) float64 {
+	if n < 2 || h <= 0 || !new(colSpace).hasAbs(root, c.lim.MaxBoxDepth) {
+		return h
+	}
+	flow := flowReachAbs(root, c.lim.MaxBoxDepth, false)
+	if flow <= 0 || flow >= fr.length-fragEps {
+		return h
+	}
+	saved := fr.length
+	fr.length = flow
+	defer func() { fr.length = saved }()
+	h0 := fr.Balance(n, limit)
+	if h0 <= 0 {
+		return h
+	}
+	probe := func(hh float64) (reach, start float64, ok bool) {
+		cuts := fr.sliceFrom(0, func(int) float64 { return hh }, n+1)
+		if len(cuts) > n {
+			return 0, 0, false
+		}
+		reach, start = absExtent(root, newColSpace(cuts, func(int) float64 { return hh }), c.lim.MaxBoxDepth)
+		return reach, start, true
+	}
+	reach, start, ok := probe(h0)
+	if !ok || start < float64(n)*h0-fragEps {
+		return h
+	}
+	for range 32 {
+		if reach <= float64(n)*h0+fragEps {
+			return h0
+		}
+		next := math.Min(h0+reach-float64(n)*h0, math.Min(flow, limit))
+		if next <= h0+fragEps {
+			break
+		}
+		h0 = next
+		if reach, _, ok = probe(h0); !ok {
+			break
+		}
+	}
+	return h
+}

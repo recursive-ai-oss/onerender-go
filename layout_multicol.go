@@ -636,6 +636,7 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 		} else {
 			fr.balanced = true
 			h = fr.Balance(g.n, limit)
+			h = c.balanceAround(fr, root, g.n, h, limit)
 
 		}
 		if h < 1 {

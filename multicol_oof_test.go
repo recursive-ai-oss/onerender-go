@@ -122,3 +122,17 @@ func TestMulticolAbsoluteBoxKeepsRoomLeftByAvoidedBreak(t *testing.T) {
 	wantPieces(t, p, "o", [][]colPiece{{{0, 100}}, {{0, 100}}})
 	wantPieces(t, p, "k", [][]colPiece{{}, {{0, 50}}})
 }
+
+// Balanced columns grow until a positioned box that starts where the flow
+// ends fits in them too, instead of stopping at the height the in-flow
+// content alone needs (CSS Multi-column 1 sections 5.1 and 7).
+func TestMulticolBalanceHoldsPositionedBoxAtEndOfFlow(t *testing.T) {
+	p := regressPage(t, `<div id=m style="width:200px;columns:2;column-gap:0">`+
+		`<div style="height:100px"></div><div style="position:relative;height:100px">`+
+		`<div style="position:absolute;height:100px"></div></div>`+
+		`<div style="position:relative"><div id=o style="position:absolute;height:100px;width:10px"></div></div></div>`, 400, 400)
+	m := p.Rects(byID(t, p, "m"))
+	if len(m) != 1 || !near(m[0].H, 200) {
+		t.Fatalf("container = %v, want one 200 tall", m)
+	}
+}
