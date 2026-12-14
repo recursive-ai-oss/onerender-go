@@ -75,3 +75,27 @@ func TestVerticalLineBaselineIsWholePixel(t *testing.T) {
 		t.Errorf("turned frames at %v and %v: want one whole pixel", a, b)
 	}
 }
+
+// A line of the tiling font that also uses a fallback face keeps the baseline
+// layout gave it, so its glyph squares stay on the pixel rows of the boxes
+// beside them.
+func TestTilingFontWithFallbackKeepsBaseline(t *testing.T) {
+	src := `<style>body{margin:0}p{margin:10px 0 0;font:16px/1 Ahem}</style><p>X&#8192;X</p>`
+	p := newTestPage(t, src, 200, 100)
+	var l DisplayList
+	if err := p.Paint(&l, PaintOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for i, it := range l.All() {
+		if it.Kind == ItemGlyphRun {
+			found = true
+			if y := l.RunOf(i).Origin[1]; y < 22.79 || y > 22.81 {
+				t.Errorf("baseline %v, want 22.8 (top 10 plus the 12.8 px ascent)", y)
+			}
+		}
+	}
+	if !found {
+		t.Fatal("no glyph run")
+	}
+}

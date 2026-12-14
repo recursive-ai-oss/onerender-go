@@ -55,10 +55,9 @@ func (q *painter) paintTextLine(op *paintOp) {
 		// tile its em keeps fractional metrics, and its baseline is measured
 		// from the rounded ascent.
 		ra := math.Round(float64(met.ascent*q.dpr)) / q.dpr
-		if ra != met.ascent && !onlyPrimaryFace(f, q.p.fonts.resolve(mst)) {
-			ra = met.ascent
+		if ra == met.ascent || onlyPrimaryFace(f, q.p.fonts.resolve(mst)) {
+			drawBase = q.snap(op.y+ra) - (ra - met.ascent)
 		}
-		drawBase = q.snap(op.y+ra) - (ra - met.ascent)
 	}
 	selSpans := q.paintSelection(op, node)
 	nSel := len(selSpans)
