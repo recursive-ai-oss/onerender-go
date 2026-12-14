@@ -383,6 +383,9 @@ type layoutCtx struct {
 	// subShim holds the baseline shim a grid worked out for the items of its
 	// subgrids, which share its rows: the subgrid's own layout applies it.
 	subShim map[*Box]float64
+	// subColShim holds the offset along its inline axis that the parent's
+	// row baseline groups gave an item of an orthogonal subgrid.
+	subColShim map[*Box]float64
 	// gridWork counts the measuring layouts of grid items in one pass; see
 	// gridMeasureBudget.
 	gridWork int
