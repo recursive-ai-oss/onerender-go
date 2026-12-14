@@ -722,6 +722,9 @@ type Style struct {
 	Contain        Containment
 	// ContentHidden is content-visibility: hidden, whose contents make no boxes.
 	ContentHidden bool
+	// ContentAuto is content-visibility: auto, which skips the contents of a
+	// box while nothing of it is relevant to the user (CheckVisibility asks).
+	ContentAuto bool
 	// ContainIntrinsicW and ContainIntrinsicH are the lengths of
 	// contain-intrinsic-width and -height in px, the size a box with size
 	// containment has in place of its content's (zero for none).

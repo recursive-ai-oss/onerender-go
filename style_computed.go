@@ -330,6 +330,7 @@ func parseComputedWith(st *Style, cs *onehtml.ComputedStyle, get func(string) st
 		// With nothing scrolled out of view to skip, auto contains the box
 		// as layout, style and paint containment do (section 4.1).
 		cb |= ContainLayout | ContainPaint | ContainStyle
+		st.ContentAuto = true
 	}
 	st.Contain = cb & containApplies(st.Display)
 	switch get("container-type") {

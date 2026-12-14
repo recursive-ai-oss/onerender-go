@@ -230,6 +230,10 @@ func (e *animEngine) compile(an *animNode) {
 	if old != nil {
 		c.rec = old.rec
 	}
+	if len(an.scripts) > 0 {
+		// Script effects take the general path.
+		return
+	}
 	if an.cs == nil || an.base == nil || an.hidden {
 		return
 	}
