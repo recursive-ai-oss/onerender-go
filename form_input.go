@@ -118,6 +118,7 @@ func (p *Page) SetTime(ms float64) {
 		p.animFrame()
 	}
 	p.animAdvance()
+	p.smoothAdvance()
 	p.imageAdvance()
 	p.dragRepeat()
 	p.advanceFrames(in.now)
@@ -144,6 +145,7 @@ func (p *Page) advance(ms float64) {
 		p.animFrame()
 	}
 	p.animAdvance()
+	p.smoothAdvance()
 	p.imageAdvance()
 	p.mediaAdvance()
 	p.dragRepeat()

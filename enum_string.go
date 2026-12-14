@@ -15,6 +15,17 @@ func (v AlignKind) String() string {
 	return "AlignKind(" + strconv.FormatInt(int64(v), 10) + ")"
 }
 
+var animationOriginNames = [...]string{"script", "css-animation", "css-transition"}
+
+// String returns the keyword the value stands for, as CSS or the DOM spells it,
+// or AnimationOrigin(n) for a value outside the enumeration.
+func (v AnimationOrigin) String() string {
+	if int64(v) >= 0 && int64(v) < int64(len(animationOriginNames)) {
+		return animationOriginNames[v]
+	}
+	return "AnimationOrigin(" + strconv.FormatInt(int64(v), 10) + ")"
+}
+
 var appRegionNames = [...]string{"none", "drag", "no-drag"}
 
 // String returns the keyword the value stands for, as CSS or the DOM spells it,
@@ -158,6 +169,17 @@ func (v ColumnWrap) String() string {
 	return "ColumnWrap(" + strconv.FormatInt(int64(v), 10) + ")"
 }
 
+var compositeOperationNames = [...]string{"composite-auto", "composite-replace", "composite-add", "composite-accumulate"}
+
+// String returns the keyword the value stands for, as CSS or the DOM spells it,
+// or CompositeOperation(n) for a value outside the enumeration.
+func (v CompositeOperation) String() string {
+	if int64(v) >= 0 && int64(v) < int64(len(compositeOperationNames)) {
+		return compositeOperationNames[v]
+	}
+	return "CompositeOperation(" + strconv.FormatInt(int64(v), 10) + ")"
+}
+
 var continueModeNames = [...]string{"continue-normal", "continue-discard", "continue-collapse", "continue-webkit-legacy"}
 
 // String returns the keyword the value stands for, as CSS or the DOM spells it,
@@ -211,6 +233,17 @@ func (v EventPhase) String() string {
 		return eventPhaseNames[v]
 	}
 	return "EventPhase(" + strconv.FormatInt(int64(v), 10) + ")"
+}
+
+var fillModeNames = [...]string{"fill-auto", "fill-none", "fill-forwards", "fill-backwards", "fill-both"}
+
+// String returns the keyword the value stands for, as CSS or the DOM spells it,
+// or FillMode(n) for a value outside the enumeration.
+func (v FillMode) String() string {
+	if int64(v) >= 0 && int64(v) < int64(len(fillModeNames)) {
+		return fillModeNames[v]
+	}
+	return "FillMode(" + strconv.FormatInt(int64(v), 10) + ")"
 }
 
 var fillRuleNames = [...]string{"non-zero", "even-odd"}
@@ -587,6 +620,28 @@ func (v PathVerb) String() string {
 	return "PathVerb(" + strconv.FormatInt(int64(v), 10) + ")"
 }
 
+var playStateNames = [...]string{"idle", "running", "paused", "finished"}
+
+// String returns the keyword the value stands for, as CSS or the DOM spells it,
+// or PlayState(n) for a value outside the enumeration.
+func (v PlayState) String() string {
+	if int64(v) >= 0 && int64(v) < int64(len(playStateNames)) {
+		return playStateNames[v]
+	}
+	return "PlayState(" + strconv.FormatInt(int64(v), 10) + ")"
+}
+
+var playbackDirectionNames = [...]string{"playback-normal", "playback-reverse", "playback-alternate", "playback-alternate-reverse"}
+
+// String returns the keyword the value stands for, as CSS or the DOM spells it,
+// or PlaybackDirection(n) for a value outside the enumeration.
+func (v PlaybackDirection) String() string {
+	if int64(v) >= 0 && int64(v) < int64(len(playbackDirectionNames)) {
+		return playbackDirectionNames[v]
+	}
+	return "PlaybackDirection(" + strconv.FormatInt(int64(v), 10) + ")"
+}
+
 var pointerActionNames = [...]string{"move", "down", "up", "cancel", "leave"}
 
 // String returns the keyword the value stands for, as CSS or the DOM spells it,
@@ -675,6 +730,17 @@ func (v Repeat) String() string {
 	return "Repeat(" + strconv.FormatInt(int64(v), 10) + ")"
 }
 
+var replaceStateNames = [...]string{"replace-active", "replace-persisted", "replace-removed"}
+
+// String returns the keyword the value stands for, as CSS or the DOM spells it,
+// or ReplaceState(n) for a value outside the enumeration.
+func (v ReplaceState) String() string {
+	if int64(v) >= 0 && int64(v) < int64(len(replaceStateNames)) {
+		return replaceStateNames[v]
+	}
+	return "ReplaceState(" + strconv.FormatInt(int64(v), 10) + ")"
+}
+
 var samplingNames = [...]string{"smooth", "pixelated"}
 
 // String returns the keyword the value stands for, as CSS or the DOM spells it,
@@ -684,6 +750,39 @@ func (v Sampling) String() string {
 		return samplingNames[v]
 	}
 	return "Sampling(" + strconv.FormatInt(int64(v), 10) + ")"
+}
+
+var scrollAlignNames = [...]string{"default", "start", "center", "end", "nearest"}
+
+// String returns the keyword the value stands for, as CSS or the DOM spells it,
+// or ScrollAlign(n) for a value outside the enumeration.
+func (v ScrollAlign) String() string {
+	if int64(v) >= 0 && int64(v) < int64(len(scrollAlignNames)) {
+		return scrollAlignNames[v]
+	}
+	return "ScrollAlign(" + strconv.FormatInt(int64(v), 10) + ")"
+}
+
+var scrollBehaviorNames = [...]string{"auto", "instant", "smooth"}
+
+// String returns the keyword the value stands for, as CSS or the DOM spells it,
+// or ScrollBehavior(n) for a value outside the enumeration.
+func (v ScrollBehavior) String() string {
+	if int64(v) >= 0 && int64(v) < int64(len(scrollBehaviorNames)) {
+		return scrollBehaviorNames[v]
+	}
+	return "ScrollBehavior(" + strconv.FormatInt(int64(v), 10) + ")"
+}
+
+var scrollContainerNames = [...]string{"all", "nearest"}
+
+// String returns the keyword the value stands for, as CSS or the DOM spells it,
+// or ScrollContainer(n) for a value outside the enumeration.
+func (v ScrollContainer) String() string {
+	if int64(v) >= 0 && int64(v) < int64(len(scrollContainerNames)) {
+		return scrollContainerNames[v]
+	}
+	return "ScrollContainer(" + strconv.FormatInt(int64(v), 10) + ")"
 }
 
 var scrollbarModeNames = [...]string{"hidden", "classic"}
