@@ -260,9 +260,12 @@ func TestFormThemeAndroidDatePicker(t *testing.T) {
 	if p.in().open != n {
 		t.Error("declined request did not open the page's popup")
 	}
-	// A later pick is validated.
-	if p.ChooseDateTime(n, "not a date") || !p.ChooseDateTime(n, "2026-02-03") || p.control(n).value != "2026-02-03" {
+	// A later pick is sanitized: a value that is not a date clears the field.
+	if !p.ChooseDateTime(n, "2026-02-03") || p.control(n).value != "2026-02-03" {
 		t.Errorf("ChooseDateTime: value %q", p.control(n).value)
+	}
+	if !p.ChooseDateTime(n, "not a date") || p.control(n).value != "" {
+		t.Errorf("ChooseDateTime of a non-date: value %q", p.control(n).value)
 	}
 }
 

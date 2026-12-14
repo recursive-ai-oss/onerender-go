@@ -377,9 +377,6 @@ func (p *Page) pointer(in PointerInput) {
 	}
 }
 
-// hoverPtr is the element a touch is on, the one it went down on.
-func (in *interaction) hoverPtr() NodeID { return in.touchTarget }
-
 // touchLeave dispatches the out and leave events of a touch pointer that is
 // removed: the pointer leaves the whole page, so every ancestor gets a leave
 // event.

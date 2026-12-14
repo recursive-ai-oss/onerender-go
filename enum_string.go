@@ -928,6 +928,17 @@ func (v TextTransform) String() string {
 	return "TextTransform(" + strconv.FormatInt(int64(v), 10) + ")"
 }
 
+var touchActionNames = [...]string{"touch-start", "touch-move", "touch-end", "touch-cancel"}
+
+// String returns the keyword the value stands for, as CSS or the DOM spells it,
+// or TouchAction(n) for a value outside the enumeration.
+func (v TouchAction) String() string {
+	if int64(v) >= 0 && int64(v) < int64(len(touchActionNames)) {
+		return touchActionNames[v]
+	}
+	return "TouchAction(" + strconv.FormatInt(int64(v), 10) + ")"
+}
+
 var unicodeBidiNames = [...]string{"normal", "embed", "isolate", "override", "isolate-override", "plaintext"}
 
 // String returns the keyword the value stands for, as CSS or the DOM spells it,
