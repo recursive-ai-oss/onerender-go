@@ -515,6 +515,39 @@ func (c *ec) fixSpaces(i int) {
 	}
 }
 
+// fixSpacesAfter repairs the white space of the text that follows node i on
+// its line: it may have been made a line start by a deletion that the
+// insertion since filled, and then its leading space is a plain one.
+func (c *ec) fixSpacesAfter(i int) {
+	for d := 0; d < 1<<12 && i >= 0; d++ {
+		par := c.parent(i)
+		if par < 0 {
+			return
+		}
+		ks := c.kids(par)
+		pos := c.indexOf(i)
+		if pos+1 >= len(ks) {
+			if c.isBlock(par) {
+				return
+			}
+			i = par
+			continue
+		}
+		n := ks[pos+1]
+		for e := 0; e < 1<<12 && c.isElem(n) && !c.isBlock(n) && c.tag(n) != "br"; e++ {
+			k := c.kids(n)
+			if len(k) == 0 {
+				return
+			}
+			n = k[0]
+		}
+		if c.isText(n) {
+			c.fixSpaces(n)
+		}
+		return
+	}
+}
+
 // typingFmt is the inline formatting for text typed at a collapsed caret: 1
 // asks for it, -1 for none.
 type typingFmt struct{ bold, italic, underline int8 }
@@ -524,12 +557,18 @@ func (t typingFmt) zero() bool { return t == typingFmt{} }
 // Format is an inline format a host can toggle.
 type Format uint8
 
-// The inline formats [Page.ToggleFormat] knows, as the Ctrl+B, Ctrl+I and
-// Ctrl+U shortcuts toggle them.
+// The inline formats [Page.ToggleFormat] knows. Bold, Italic and Underline are
+// what the Ctrl+B, Ctrl+I and Ctrl+U shortcuts toggle; they also set how the
+// next text typed at a collapsed caret looks. StrikeThrough, Superscript and
+// Subscript only format a selection. Superscript and Subscript exclude each
+// other: putting one on takes the other off.
 const (
 	Bold Format = iota
 	Italic
 	Underline
+	StrikeThrough
+	Superscript
+	Subscript
 )
 
 func (f Format) tags() (string, string) {
@@ -538,6 +577,12 @@ func (f Format) tags() (string, string) {
 		return "i", "em"
 	case Underline:
 		return "u", "u"
+	case StrikeThrough:
+		return "strike", "s"
+	case Superscript:
+		return "sup", "sup"
+	case Subscript:
+		return "sub", "sub"
 	}
 	return "b", "strong"
 }
@@ -571,6 +616,7 @@ func (c *ec) insertText(pt dpt, s string, tf typingFmt) dpt {
 			t := c.newText(s)
 			c.insertAt(par, c.indexOf(pt.n)+1, t)
 			c.fixSpaces(t)
+			c.fixSpacesAfter(t)
 			return dpt{t, utf16Len(s)}
 		}
 		if c.isText(pt.n) {
@@ -578,6 +624,7 @@ func (c *ec) insertText(pt dpt, s string, tf typingFmt) dpt {
 			bo := byteOffset(d, pt.off)
 			c.setData(pt.n, d[:bo]+s+d[bo:])
 			c.fixSpaces(pt.n)
+			c.fixSpacesAfter(pt.n)
 			return dpt{pt.n, pt.off + utf16Len(s)}
 		}
 		e, k := pt.n, pt.off
@@ -588,6 +635,7 @@ func (c *ec) insertText(pt dpt, s string, tf typingFmt) dpt {
 		t := c.newText(s)
 		c.insertAt(e, k, t)
 		c.fixSpaces(t)
+		c.fixSpacesAfter(t)
 		return dpt{t, utf16Len(s)}
 	}
 	par, idx := c.boundary(pt)
@@ -611,6 +659,7 @@ func (c *ec) insertText(pt dpt, s string, tf typingFmt) dpt {
 	}
 	c.insertAt(par, idx, node)
 	c.fixSpaces(t)
+	c.fixSpacesAfter(t)
 	return dpt{t, utf16Len(s)}
 }
 

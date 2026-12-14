@@ -67,6 +67,7 @@ func (p *Page) keyDown(k KeyInput) {
 	st.lastKey = true
 	if k.Key != "Escape" {
 		st.activation = true
+		st.groupActivation = true
 	}
 	st.textAfterKey = 0
 	p.dismissBubble()

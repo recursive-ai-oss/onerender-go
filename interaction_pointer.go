@@ -345,6 +345,7 @@ func (p *Page) pointer(in PointerInput) {
 		}
 	case PointerDown:
 		st.activation = true
+		st.groupActivation = true
 		p.pointerDown(in, e, touch)
 	case PointerUp:
 		p.pointerUp(in, e, touch)

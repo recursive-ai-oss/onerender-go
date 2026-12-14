@@ -358,6 +358,12 @@ func (p *Page) SelectedText() string {
 	for i := si; i <= ei; i++ {
 		it := items[i]
 		if it.br {
+			if prev != nil {
+				// a line break that starts a new block is still after the break between the blocks
+				if cur := (&selSeg{node: it.id, block: p.blockOf(it.id)}); cur.block != prev.block {
+					p.writeSeparator(&out, prev, cur, 0)
+				}
+			}
 			if prev != nil || out.Len() > 0 {
 				out.WriteByte('\n')
 			}
