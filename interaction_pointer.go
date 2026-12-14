@@ -77,6 +77,9 @@ type ptrEvent struct {
 	pointer  int     // pointerId
 	pressure float64 // pressure while the pointer is down
 	buttons  int
+	// secondary marks a pointer that is not the primary one of its type: a
+	// second finger.
+	secondary bool
 }
 
 func (p *Page) hitElement(x, y float64) NodeID {
@@ -102,7 +105,7 @@ func orBody(p *Page, id NodeID) NodeID {
 // fireMouse dispatches a mouse event, or a pointer event for a type that
 // starts with "pointer".
 func (p *Page) fireMouse(typ string, target NodeID, e ptrEvent, bubbles, cancelable bool) bool {
-	isPtr := len(typ) > 7 && typ[:7] == "pointer"
+	isPtr := isPointerEventType(typ)
 	if typ == "mousedown" || typ == "mouseup" {
 		// A disabled form control gets no mouse button events; the pointer
 		// events still reach it (observed in browsers).
@@ -128,7 +131,7 @@ func (p *Page) fireMouse(typ string, target NodeID, e ptrEvent, bubbles, cancela
 		}
 		if isPtr {
 			ev.Button = e.button
-			ev.PointerID, ev.IsPrimary, ev.PointerType, ev.Pressure = e.pointer, true, in.PointerType.String(), e.pressure
+			ev.PointerID, ev.IsPrimary, ev.PointerType, ev.Pressure = e.pointer, !e.secondary, in.PointerType.String(), e.pressure
 			return
 		}
 		ev.Button = 0
@@ -264,7 +267,10 @@ func (p *Page) pointer(in PointerInput) {
 	touch := in.PointerType != PointerMouse
 	e := ptrEvent{in: in, button: -1, pointer: 1, buttons: st.buttons}
 	if touch {
-		e.pointer = 2
+		e.pointer = st.touchPtr
+		if e.pointer == 0 {
+			e.pointer = 2
+		}
 	} else if st.buttons != 0 {
 		e.pressure = 0.5
 	}
@@ -276,6 +282,7 @@ func (p *Page) pointer(in PointerInput) {
 				st.touchDown, st.buttons, e.buttons = false, 0, 0
 				e.in.X, e.in.Y = st.touchX, st.touchY
 				p.fireMouse("pointercancel", t, e, true, false)
+				p.captureEnd(e.pointer, e)
 				p.touchLeave(t, e)
 			}
 			st.active = NoNode
@@ -304,21 +311,37 @@ func (p *Page) pointer(in PointerInput) {
 			return
 		}
 		t := p.hitElement(in.X, in.Y)
+		real := t
 		if touch {
 			if st.touchDown {
 				e.pressure = 1
-				p.fireMouse("pointermove", st.hoverPtr(), e, true, true)
+				target := p.touchEventTarget(e.pointer)
+				if math.Hypot(in.X-st.touchStartX, in.Y-st.touchStartY) > touchSlop {
+					st.touchMoved = true
+				}
+				p.captureGot(e.pointer, e)
+				p.fireMouse("pointermove", target, e, true, true)
 			}
 			return
+		}
+		// A captured pointer's events go to the capture target wherever the
+		// pointer is, after the capture that changed has been announced.
+		p.captureLost(MousePointerID, e)
+		if ct, ok := p.captureTarget(MousePointerID); ok {
+			t = ct
 		}
 		if t != st.hover {
 			old := st.hover
 			st.hover = t
-			p.crossing(old, t, e, 3)
+			p.crossing(old, t, e, 1)
+			p.captureGot(MousePointerID, e)
+			p.crossing(old, t, e, 2)
 			st.hoverChain = p.ancestors(t)
 			p.restyleInteraction()
+		} else {
+			p.captureGot(MousePointerID, e)
 		}
-		st.inPage = t != NoNode
+		st.inPage = real != NoNode
 		st.ptrX, st.ptrY, st.ptrKnown = in.X, in.Y, true
 		p.mediaPointerMove(t, in)
 		if t == NoNode {
@@ -422,10 +445,21 @@ func (p *Page) pointerDown(in PointerInput, e ptrEvent, touch bool) {
 	}
 	if touch {
 		// A touch pointer appears under the finger: over and enter, then down.
+		// Each contact has a pointerId of its own, from 2 up.
+		if st.nextTouchPtr < 2 {
+			st.nextTouchPtr = 2
+		}
+		st.touchPtr = st.nextTouchPtr
+		st.nextTouchPtr++
+		e.pointer = st.touchPtr
 		st.touchDown, st.touchTarget, st.touchX, st.touchY = true, t, in.X, in.Y
+		st.touchStartX, st.touchStartY, st.touchMoved = in.X, in.Y, false
 		p.crossing(NoNode, t, e, 1)
 		st.downTarget, st.active = t, t
 		p.fireMouse("pointerdown", t, e, true, true)
+		// A touch is captured by the element it went down on (Pointer Events 3
+		// section 10.1); the capture is announced before its next event.
+		p.captureImplicit(e.pointer, t)
 		p.restyleInteraction()
 		return
 	}
@@ -561,10 +595,20 @@ func (p *Page) pointerUp(in PointerInput, e ptrEvent, touch bool) {
 		p.touchUp(in, e, t, down)
 		return
 	}
+	real := t
+	p.captureLost(MousePointerID, e)
+	ct, captured := p.captureTarget(MousePointerID)
+	if captured {
+		t = ct
+	}
 	if t != st.hover && t != NoNode {
 		old := st.hover
 		st.hover = t
-		p.crossing(old, t, e, 3)
+		p.crossing(old, t, e, 1)
+		p.captureGot(MousePointerID, e)
+		p.crossing(old, t, e, 2)
+	} else {
+		p.captureGot(MousePointerID, e)
 	}
 	if t == NoNode {
 		t = down
@@ -575,6 +619,8 @@ func (p *Page) pointerUp(in PointerInput, e ptrEvent, touch bool) {
 	if !st.suppressMouse {
 		p.fireMouse("mouseup", target, e, true, true)
 	}
+	// The capture ends with the release, after the mouse events of it.
+	p.captureEnd(MousePointerID, e)
 	if p.sel != nil {
 		p.sel.dragging = false
 	}
@@ -591,7 +637,20 @@ func (p *Page) pointerUp(in PointerInput, e ptrEvent, touch bool) {
 	}
 	_ = drag
 	if !st.suppressMouse && t != NoNode && down != NoNode {
-		p.clickTarget(in, e, t, down)
+		if captured {
+			// the click of a captured pointer goes to the capture target
+			p.clickTarget(in, e, t, t)
+		} else {
+			p.clickTarget(in, e, t, down)
+		}
+	}
+	if captured && real != st.hover {
+		// the pointer is where it is, now that nothing holds it
+		old := st.hover
+		st.hover = real
+		e.detail = 0
+		p.crossing(old, real, e, 3)
+		st.hoverChain = p.ancestors(real)
 	}
 	st.suppressMouse = false
 	p.restyleInteraction()
@@ -631,18 +690,41 @@ func (p *Page) clickTarget(in PointerInput, e ptrEvent, t, down NodeID) {
 // events a tap makes (Pointer Events section 9.1; observed in browsers).
 func (p *Page) touchUp(in PointerInput, e ptrEvent, t, down NodeID) {
 	st := p.in()
-	target := st.touchTarget
+	target := p.touchEventTarget(e.pointer)
 	if target == NoNode {
 		target = orBody(p, t)
 	}
 	st.touchDown = false
+	p.captureGot(e.pointer, e)
 	p.fireMouse("pointerup", target, e, true, true)
+	p.captureEnd(e.pointer, e)
 	p.touchLeave(target, e)
 	st.active = NoNode
-	if t == NoNode || down == NoNode {
+	if t == NoNode || down == NoNode || st.touchMoved {
+		// a touch that moved is a pan, not a tap: it makes no mouse events
 		return
 	}
-	// compatibility mouse events: the mouse arrives, moves, presses, releases
+	if st.deferTap {
+		// a touch event of the same lift comes first
+		st.pendingTap = &tapInfo{in, e, t, down}
+		return
+	}
+	p.touchTapMouse(in, e, t, down)
+}
+
+// flushTap makes the mouse events of a tap whose lift was deferred.
+func (p *Page) flushTap() {
+	st := p.in()
+	if tp := st.pendingTap; tp != nil {
+		st.pendingTap = nil
+		p.touchTapMouse(tp.in, tp.e, tp.t, tp.down)
+	}
+}
+
+// touchTapMouse makes the compatibility mouse events of a tap: the mouse
+// arrives, moves, presses and releases, then the click.
+func (p *Page) touchTapMouse(in PointerInput, e ptrEvent, t, down NodeID) {
+	st := p.in()
 	m := e
 	m.pointer, m.button, m.pressure = 1, 0, 0
 	m.in.PointerType = PointerMouse

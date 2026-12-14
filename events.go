@@ -79,6 +79,9 @@ type Event struct {
 	PointerType                                      string
 	IsPrimary                                        bool
 	Pressure                                         float64
+	// Touch events: the contacts on the surface, those that went down on the
+	// event's target, and those the event is about.
+	Touches, TargetTouches, ChangedTouches []Touch
 	// Wheel events.
 	DeltaX, DeltaY float64
 	DeltaMode      int

@@ -61,6 +61,16 @@ type interaction struct {
 	touchDown      bool     // a touch pointer is down
 	touchTarget    NodeID
 	touchX, touchY float64
+	touchStartX    float64
+	touchStartY    float64
+	touchMoved     bool // the touch went farther than the slop: it is a pan, not a tap
+	touchPtr       int  // the pointerId of the touch in progress, or the last one
+	nextTouchPtr   int  // the pointerId the next touch contact takes (from 2)
+	caps           pointerCaps
+	contacts       []touchContact // the contacts of a Touch call that are down
+	gesture        touchGesture
+	deferTap       bool
+	pendingTap     *tapInfo
 	pageBlurred    bool   // focus left the page by Tab
 	suppressMouse  bool   // a canceled pointerdown keeps mouse events away until release
 	drag           NodeID // the text control a selection drag is in

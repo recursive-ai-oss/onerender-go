@@ -5,7 +5,7 @@ import "strings"
 // eventInterfaceOf names the DOM interface UI Events gives an event type.
 func eventInterfaceOf(typ string) string {
 	switch {
-	case strings.HasPrefix(typ, "pointer"):
+	case isPointerEventType(typ):
 		return "PointerEvent"
 	case typ == "click" || typ == "auxclick" || typ == "contextmenu":
 		// Browsers make these PointerEvents; every PointerEvent is a MouseEvent.
@@ -14,6 +14,8 @@ func eventInterfaceOf(typ string) string {
 		return "MouseEvent"
 	case typ == "wheel":
 		return "WheelEvent"
+	case typ == "touchstart" || typ == "touchmove" || typ == "touchend" || typ == "touchcancel":
+		return "TouchEvent"
 	case typ == "keydown" || typ == "keyup" || typ == "keypress":
 		return "KeyboardEvent"
 	case typ == "focus" || typ == "blur" || typ == "focusin" || typ == "focusout":
@@ -40,7 +42,7 @@ func eventInterfaceOf(typ string) string {
 
 // Interface returns the name of the DOM interface the event implements:
 // "PointerEvent", "MouseEvent", "WheelEvent", "KeyboardEvent", "FocusEvent",
-// "InputEvent", "CompositionEvent", "ClipboardEvent", "DragEvent", "SubmitEvent", "ToggleEvent", "FormDataEvent", "CommandEvent" or plain "Event". It says
+// "InputEvent", "TouchEvent", "CompositionEvent", "ClipboardEvent", "DragEvent", "SubmitEvent", "ToggleEvent", "FormDataEvent", "CommandEvent" or plain "Event". It says
 // which of the fields of Event are meaningful. An event a host
 // builds itself and dispatches is a plain "Event".
 func (e *Event) Interface() string {
