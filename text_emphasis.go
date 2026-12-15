@@ -347,19 +347,6 @@ func (q *painter) paintEmphasis(op *paintOp, base float64, met fontMetrics, text
 		lead, trail = lead-halfLeadingRoom(lead-met.ascent), trail-halfLeadingRoom(trail-met.descent)
 	}
 	overlap := overMarkOverlap(st, met)
-	vertLine := st.WritingMode == WritingModeVerticalRl || st.WritingMode == WritingModeVerticalLr
-	// A vertical line with no half-leading to spare hangs its marks from the
-	// content area (observed in browsers).
-	tight := false
-	if vertLine {
-		a, _ := leadingAD(met, lineHeightOf(st, met))
-		tight = st.LineHeightNormal || halfLeadingRoom(a-met.ascent) == 0
-	}
-	if tight {
-		// What the ascent holds above 0.8em moves the marks outward here,
-		// where it makes them overlap the text in a horizontal line.
-		overlap = 1 - math.Round(met.ascent-0.8*st.FontSize)
-	}
 	baseline := base - lead + overlap - mm.descent
 	underOverlap := underMarkOverlap(met, st, mm.ascent)
 	if e.Under {
@@ -417,9 +404,6 @@ func (q *painter) paintEmphasis(op *paintOp, base float64, met fontMetrics, text
 				cl[k] = int32(mr.Clusters[k])
 			}
 			ox := pen + at + w/2 - markW/2
-			if vertical && tight {
-				ox -= 1
-			}
 			// Marks in a horizontal line are text, so their baseline sits on a
 			// whole device pixel like the rest of the line's.
 			markBase := baseline
@@ -449,16 +433,10 @@ func (q *painter) paintEmphasis(op *paintOp, base float64, met fontMetrics, text
 }
 
 // emphasisUpright reports whether the marks of a vertical line stand upright.
-// A string a style gives always does, and so do all marks in mixed
-// orientation; with an explicit text-orientation the shape keywords'
-// characters turn with the line unless orientation puts them upright, as text
-// of their kind would (CSS Text Decoration 3 section 3.2).
+// A string a style gives always does; the shape keywords' characters turn
+// with the line unless orientation puts them upright, as text of their kind
+// would (CSS Text Decoration 3 section 3.2).
 func emphasisUpright(mark string, o TextOrientation) bool {
-	if o == TextOrientationMixed {
-		// Marks stay upright whatever their shape (CSS Text Decoration 4
-		// section 3.2; observed in browsers for a triangle).
-		return true
-	}
 	for _, shapes := range emphasisShapes {
 		for _, m := range shapes {
 			if m == mark {

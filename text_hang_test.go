@@ -130,13 +130,7 @@ func TestMarksOfTallFontStandWhereAnnotationsDo(t *testing.T) {
 		b := cjkPage(t, ruby)
 		ra, rb := hangRuns(t, a), hangRuns(t, b)
 		ma, mb := runWith(t, ra, "\u25cf", 0), runWith(t, rb, "\u25cf", 0)
-		// A mark of a vertical line stands upright (CSS Text Decoration 4
-		// section 3.2) where the annotation's glyph is turned with the line,
-		// so their boxes are turned versions of each other: compare centres.
-		cx := func(r Rect) (float64, float64) { return r.X + r.W/2, r.Y + r.H/2 }
-		ax, ay := cx(ma.box)
-		bx, by := cx(mb.box)
-		if math.Abs(ax-bx) > 0.01 || math.Abs(ay-by) > 0.01 {
+		if ma.box != mb.box {
 			t.Errorf("%s: first mark at %v, annotation at %v", name, ma.box, mb.box)
 		}
 		if ta, tb := runWith(t, ra, text, 0), runWith(t, rb, text, 0); ta.box != tb.box {

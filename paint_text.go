@@ -167,11 +167,6 @@ func (q *painter) paintTextLine(op *paintOp) {
 				// 4 section 5.1).
 				cy := base + dy - (met.ascent-met.descent)/2
 				k := r.Face.scale(r.Size)
-				// A glyph of a face other than the line's primary one is centred
-				// by its own face's ascent and descent: its em box lies on the
-				// central baseline of the line, whatever the primary face's
-				// metrics put there (observed in browsers).
-				gdx := q.uprightFaceShift(r, st, met)
 				if ss != 0 {
 					// Synthetic italic in upright text leans along the line: the
 					// run is sheared vertically about its centre line (css-fonts
@@ -203,9 +198,9 @@ func (q *painter) paintTextLine(op *paintOp) {
 					turnedG := l.PushTransform(q.uid(node, partTextTurn, id), uprightMatrix(cx0, cy)) == nil
 					skewed := l.PushTransform(q.uid(node, partTextTurn, id+1<<21), Matrix{1, ss, 0, 1, 0, -ss * cx0}) == nil
 					l.DrawGlyphRun(q.uid(node, part, id), GlyphRunSpec{
-						Face: drawFace, Size: r.Face.drawSize(r.Size), Origin: [2]float64{cx0 - w0/2 + gdx, base + dy}, Color: col,
+						Face: drawFace, Size: r.Face.drawSize(r.Size), Origin: [2]float64{cx0 - w0/2, base + dy}, Color: col,
 						Glyphs: r.Glyphs, X: gx, Y: gyv, Clusters: cl, Text: runText, RTL: r.RTL, Blur: blur, Shadow: shadow > 0, SynthBold: sb, SynthSlant: 0,
-						Bounds: Rect{cx0 - w0/2 + gdx, base + dy - met.ascent, w0, met.ascent + met.descent + gyv[n-1]},
+						Bounds: Rect{cx0 - w0/2, base + dy - met.ascent, w0, met.ascent + met.descent + gyv[n-1]},
 					})
 					if skewed {
 						_ = l.PopTransform()
@@ -233,9 +228,9 @@ func (q *painter) paintTextLine(op *paintOp) {
 						gy = ys[i : i+1]
 					}
 					l.DrawGlyphRun(q.uid(node, part, id), GlyphRunSpec{
-						Face: drawFace, Size: r.Face.drawSize(r.Size), Origin: [2]float64{cx - w/2 + gdx, base + dy}, Color: col,
+						Face: drawFace, Size: r.Face.drawSize(r.Size), Origin: [2]float64{cx - w/2, base + dy}, Color: col,
 						Glyphs: r.Glyphs[i : i+1], X: []float64{0}, Y: gy, Clusters: cl[i : i+1], Text: runText, RTL: r.RTL, Blur: blur, Shadow: shadow > 0, SynthBold: sb, SynthSlant: ss,
-						Bounds: Rect{cx - w/2 + gdx, base + dy - met.ascent, w, met.ascent + met.descent},
+						Bounds: Rect{cx - w/2, base + dy - met.ascent, w, met.ascent + met.descent},
 					})
 					if turnedG {
 						_ = l.PopTransform()
@@ -1367,16 +1362,4 @@ func onlyPrimaryFace(f *Fragment, c *fontChain) bool {
 		}
 	}
 	return true
-}
-
-// uprightFaceShift is how far, along the line's cross axis, an upright glyph
-// of run r is moved so that the centre of its own face's em box lies on the
-// line's central baseline. Glyphs of the primary face need none.
-func (q *painter) uprightFaceShift(r *GlyphRun, st *Style, met fontMetrics) float64 {
-	if r.Face == nil || r.Face == q.p.fonts.resolve(st).primary {
-		return 0
-	}
-	fm := r.Face.metricsAt(r.Size)
-
-	return (fm.ascent-fm.descent)/2 - (met.ascent-met.descent)/2
 }
