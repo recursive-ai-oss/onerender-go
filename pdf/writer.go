@@ -380,6 +380,9 @@ func (w *Writer) addPage(l *onerender.DisplayList, g pageGeom, width, height flo
 	pd.Set("Type", onepdf.Name("Page"))
 	pd.Set("Parent", w.rootRef)
 	pd.Set("MediaBox", onepdf.NewArray(onepdf.Int(0), onepdf.Int(0), onepdf.Real(width*0.75), onepdf.Real(height*0.75)))
+	if w.opt.Rotation != 0 {
+		pd.Set("Rotate", onepdf.Int(w.opt.Rotation))
+	}
 	pd.Set("Contents", csRef)
 	pd.Set("Resources", res)
 	grp := onepdf.NewDict()

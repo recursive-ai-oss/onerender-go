@@ -804,6 +804,11 @@ func (p *Page) refreshDateControl(id NodeID, c *ctl, line float64, st *Style) {
 	if s.ios {
 		// Safari's pill is as wide as the widest text of its kind, with no
 		// room for a picker button.
+		if em := iosPillEm(s, st); em > 0 {
+			// The pill's width is the whole box: take off the padding of half
+			// an em and a pixel and the border pixel on both sides.
+			w = em*st.FontSize - st.FontSize - float64(4*zm)
+		}
 		s.editH = line + float64(2*zm)
 		s.gap, s.ind = 0, 0
 		c.autoW, c.autoH, c.center = w, s.editH, true
@@ -837,6 +842,32 @@ func (p *Page) refreshDateControl(id NodeID, c *ctl, line float64, st *Style) {
 	c.autoW = w + s.gap + s.ind
 	c.autoH = max(s.editH, s.ind)
 	c.center = true
+}
+
+// iosPillEm is the width, in font sizes, that Safari on iOS gives the pill of
+// a date input kind when the face is set in the system font and shows no
+// seconds: 86, 61, 102, 94 and 151 px at 11 px (date, time, month, week,
+// datetime-local), as measured in Safari. The system font is not available
+// here, so the stand-in font's own widths would miss these by up to three
+// pixels; a page that names a font of its own gets that font's measured text
+// instead. It returns 0 where the measured text is used.
+func iosPillEm(s *dtState, st *Style) float64 {
+	if s.sec || s.ms || len(st.FontFamily) != 1 || asciiLower(st.FontFamily[0]) != "system-ui" {
+		return 0
+	}
+	switch s.kind {
+	case dtDate:
+		return 86.0 / 11
+	case dtTime:
+		return 61.0 / 11
+	case dtMonth:
+		return 102.0 / 11
+	case dtWeek:
+		return 94.0 / 11
+	case dtLocal:
+		return 151.0 / 11
+	}
+	return 0
 }
 
 // dtMonoFace reports whether the control's text is set in a monospaced font,
