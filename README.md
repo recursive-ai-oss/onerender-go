@@ -1,5 +1,7 @@
 # onerender
 
+[Website](https://recursiveai.org/onerender/) · [Docs](https://recursiveai.org/onerender/go/docs/) · [Cookbook](https://recursiveai.org/onerender/go/cookbook/)
+
 **HTML and CSS to tagged PDF, PNG or a display list in pure Go: no browser to install or drive, no cgo, no JavaScript engine.** A real layout engine (flow, floats, flex, grid, tables, multi-column, paged media) that you link into your program and run in a few milliseconds.
 
 If you make invoices, reports, social cards or email previews from HTML today, you are probably running headless Chrome through chromedp or shelling out to wkhtmltopdf. onerender replaces that with a library call: one static binary, the same bytes on every machine, and a PDF that is tagged for accessibility (headings, lists, tables, figures with alternative text, links, bookmarks).
