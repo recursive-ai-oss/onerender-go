@@ -679,7 +679,7 @@ var pointerKindsNames = [...]string{"pointer-kind-fine", "pointer-kind-coarse"}
 
 // String returns the keyword the value stands for, as CSS or the DOM spells it,
 // or PointerKinds(n) for a value outside the enumeration.
-func (v PointerKinds) String() string {
+func (v PointerCapabilities) String() string {
 	if int64(v) >= 1 && int64(v) < 3 {
 		return pointerKindsNames[int64(v)-1]
 	}

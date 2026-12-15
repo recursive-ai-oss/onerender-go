@@ -20,11 +20,11 @@ type MediaReadyState uint8
 
 // The ready states.
 const (
-	HaveNothing MediaReadyState = iota
-	HaveMetadata
-	HaveCurrentData
-	HaveFutureData
-	HaveEnoughData
+	MediaHaveNothing MediaReadyState = iota
+	MediaHaveMetadata
+	MediaHaveCurrentData
+	MediaHaveFutureData
+	MediaHaveEnoughData
 )
 
 // MediaNetworkState is HTMLMediaElement.networkState (HTML Standard section
@@ -33,10 +33,10 @@ type MediaNetworkState uint8
 
 // The network states.
 const (
-	NetworkEmpty MediaNetworkState = iota
-	NetworkIdle
-	NetworkLoading
-	NetworkNoSource
+	MediaNetworkEmpty MediaNetworkState = iota
+	MediaNetworkIdle
+	MediaNetworkLoading
+	MediaNetworkNoSource
 )
 
 // MediaErrorCode is MediaError.code (HTML Standard section 4.8.11.6).
@@ -142,10 +142,10 @@ type MediaMenuFeatures uint8
 
 // The overflow menu features.
 const (
-	// MediaPlaybackRate offers the playback speed list.
-	MediaPlaybackRate MediaMenuFeatures = 1 << iota
-	// MediaPictureInPicture offers picture in picture (video only).
-	MediaPictureInPicture
+	// MediaMenuPlaybackRate offers the playback speed list.
+	MediaMenuPlaybackRate MediaMenuFeatures = 1 << iota
+	// MediaMenuPictureInPicture offers picture in picture (video only).
+	MediaMenuPictureInPicture
 )
 
 // MediaMenuHost lets a host choose the overflow menu entries. Without it
@@ -487,7 +487,7 @@ const maxMediaElements = 256
 
 // reset puts the element in the state of a fresh load.
 func (m *MediaElement) reset() {
-	m.network, m.ready, m.err = NetworkEmpty, HaveNothing, nil
+	m.network, m.ready, m.err = MediaNetworkEmpty, MediaHaveNothing, nil
 	m.currentSrc = ""
 	m.duration = math.NaN()
 	m.vw, m.vh = 0, 0
@@ -564,7 +564,7 @@ func (m *MediaElement) Seeking() bool { return m.seeking }
 // CurrentTime to the end leaves it false, as browsers answer, and Play at the
 // end starts again from the beginning.
 func (m *MediaElement) Ended() bool {
-	return m.playedOut && m.ready >= HaveMetadata && !math.IsNaN(m.duration) && !m.Loop()
+	return m.playedOut && m.ready >= MediaHaveMetadata && !math.IsNaN(m.duration) && !m.Loop()
 }
 
 // IsPlaying reports whether the element is playing: not paused, not ended and
@@ -673,8 +673,8 @@ func (m *MediaElement) load() {
 	ms := m.p.mediaOf()
 	m.loaded = true
 	m.key = m.sourceKey()
-	hadState := m.network != NetworkEmpty
-	if m.network == NetworkLoading || m.network == NetworkIdle {
+	hadState := m.network != MediaNetworkEmpty
+	if m.network == MediaNetworkLoading || m.network == MediaNetworkIdle {
 		m.fire("abort")
 	}
 	m.drop()
@@ -720,7 +720,7 @@ func (m *MediaElement) sourceKey() string {
 func (m *MediaElement) selectResource() {
 	p, t := m.p, m.p.tree
 	if v, has := t.Attr(m.id, "src"); has {
-		m.network = NetworkLoading
+		m.network = MediaNetworkLoading
 		m.fire("loadstart")
 		if trimSpace(v) == "" || !m.tryOpen(m.id, trimSpace(v), "") {
 			m.failLoad()
@@ -739,7 +739,7 @@ func (m *MediaElement) selectResource() {
 		}
 		if !anySource {
 			anySource = true
-			m.network = NetworkLoading
+			m.network = MediaNetworkLoading
 			m.fire("loadstart")
 		}
 		ty, _ := t.Attr(c, "type")
@@ -753,7 +753,7 @@ func (m *MediaElement) selectResource() {
 		m.fireOn(c, "error")
 	}
 	if anySource {
-		m.network = NetworkNoSource
+		m.network = MediaNetworkNoSource
 		m.stateChanged()
 	}
 }
@@ -761,7 +761,7 @@ func (m *MediaElement) selectResource() {
 // failLoad records that no resource could be loaded.
 func (m *MediaElement) failLoad() {
 	m.err = &MediaError{Code: MediaErrSrcNotSupported}
-	m.network = NetworkNoSource
+	m.network = MediaNetworkNoSource
 	m.stateChanged()
 }
 
@@ -807,7 +807,7 @@ func (m *MediaElement) Play() error {
 	if m.p.mediaOf().host != nil && !m.loaded {
 		m.load()
 	}
-	if m.network == NetworkEmpty && m.player == nil {
+	if m.network == MediaNetworkEmpty && m.player == nil {
 		return nil
 	}
 	if m.player == nil {
@@ -822,9 +822,9 @@ func (m *MediaElement) Play() error {
 	if m.paused {
 		m.paused = false
 		m.fire("play")
-		if m.ready <= HaveCurrentData {
+		if m.ready <= MediaHaveCurrentData {
 			m.fire("waiting")
-			m.buffering = m.ready >= HaveMetadata || m.network == NetworkLoading
+			m.buffering = m.ready >= MediaHaveMetadata || m.network == MediaNetworkLoading
 		} else {
 			m.fire("playing")
 		}
@@ -859,7 +859,7 @@ func (m *MediaElement) SetCurrentTime(seconds float64) {
 	if math.IsNaN(seconds) || seconds < 0 {
 		seconds = 0
 	}
-	if m.ready == HaveNothing || m.player == nil {
+	if m.ready == MediaHaveNothing || m.player == nil {
 		m.pendingSeek = seconds
 		m.curTime = seconds
 		m.touchUI()
@@ -971,13 +971,13 @@ func (m *MediaElement) features() MediaMenuFeatures {
 	if f, ok := h.(MediaMenuHost); ok {
 		fe := f.MediaMenuFeatures()
 		if m.audio {
-			fe &^= MediaPictureInPicture
+			fe &^= MediaMenuPictureInPicture
 		}
 		return fe
 	}
-	fe := MediaPlaybackRate
+	fe := MediaMenuPlaybackRate
 	if _, ok := h.(MediaPictureInPictureHost); ok && !m.audio {
-		fe |= MediaPictureInPicture
+		fe |= MediaMenuPictureInPicture
 	}
 	return fe
 }
@@ -1000,8 +1000,8 @@ func (m *MediaElement) gotMetadata(d float64, w, h int) {
 		m.p.mediaDimsChanged(m)
 	}
 	m.fire("durationchange")
-	if m.ready < HaveMetadata {
-		m.ready = HaveMetadata
+	if m.ready < MediaHaveMetadata {
+		m.ready = MediaHaveMetadata
 	}
 	m.fire("loadedmetadata")
 	if m.pendingSeek >= 0 {
@@ -1013,8 +1013,8 @@ func (m *MediaElement) gotMetadata(d float64, w, h int) {
 }
 
 func (m *MediaElement) setReady(n MediaReadyState) {
-	if n > HaveEnoughData {
-		n = HaveEnoughData
+	if n > MediaHaveEnoughData {
+		n = MediaHaveEnoughData
 	}
 	old := m.ready
 	if n == old {
@@ -1022,7 +1022,7 @@ func (m *MediaElement) setReady(n MediaReadyState) {
 	}
 	m.ready = n
 	if n < old {
-		if old >= HaveFutureData && n <= HaveCurrentData && !m.paused && !m.Ended() {
+		if old >= MediaHaveFutureData && n <= MediaHaveCurrentData && !m.paused && !m.Ended() {
 			m.fire("timeupdate")
 			m.fire("waiting")
 			m.buffering = true
@@ -1031,11 +1031,11 @@ func (m *MediaElement) setReady(n MediaReadyState) {
 		return
 	}
 	m.stalled = false
-	if old <= HaveMetadata && n >= HaveCurrentData && !m.hadData {
+	if old <= MediaHaveMetadata && n >= MediaHaveCurrentData && !m.hadData {
 		m.hadData = true
 		m.fire("loadeddata")
 	}
-	if old <= HaveCurrentData && n >= HaveFutureData {
+	if old <= MediaHaveCurrentData && n >= MediaHaveFutureData {
 		m.fire("canplay")
 		if !m.paused {
 			m.buffering = false
@@ -1049,10 +1049,10 @@ func (m *MediaElement) setReady(n MediaReadyState) {
 			m.player.Play()
 		}
 	}
-	if old <= HaveFutureData && n == HaveEnoughData {
+	if old <= MediaHaveFutureData && n == MediaHaveEnoughData {
 		m.fire("canplaythrough")
-		if m.network == NetworkLoading {
-			m.network = NetworkIdle
+		if m.network == MediaNetworkLoading {
+			m.network = MediaNetworkIdle
 		}
 	}
 	m.stateChanged()
@@ -1116,10 +1116,10 @@ func (m *MediaElement) gotEnded() {
 func (m *MediaElement) gotFailed(code MediaErrorCode, msg string) {
 	m.err = &MediaError{Code: code, Message: msg}
 	m.buffering = false
-	if m.ready == HaveNothing {
-		m.network = NetworkNoSource
+	if m.ready == MediaHaveNothing {
+		m.network = MediaNetworkNoSource
 	} else {
-		m.network = NetworkIdle
+		m.network = MediaNetworkIdle
 	}
 	m.fire("error")
 	m.stateChanged()

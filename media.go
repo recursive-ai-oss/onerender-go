@@ -126,7 +126,7 @@ func (p *Page) cssEnv() css.Environment {
 		ReducedMotion: m.ReducedMotion, ReducedTransparency: m.ReducedTransparency, ReducedData: m.ReducedData,
 		ForcedColors: m.ForcedColors, ColorBits: m.ColorBits, Monochrome: m.Monochrome,
 		Pointer: string(m.Pointer), AnyPointer: string(m.AnyPointer),
-		AnyFine: m.anyPointers&uint8(PointerKindFine) != 0, AnyCoarse: m.anyPointers&uint8(PointerKindCoarse) != 0,
+		AnyFine: m.anyPointers&uint8(PointerCapFine) != 0, AnyCoarse: m.anyPointers&uint8(PointerCapCoarse) != 0,
 	}
 	switch m.Contrast {
 	case ContrastMore, ContrastLess, ContrastCustom:

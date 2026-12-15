@@ -178,7 +178,7 @@ func TestVideoSpeedListRisesAboveTheElement(t *testing.T) {
 	m := p.MediaElement(id)
 	sk := h.players[0].req.Sink
 	sk.Metadata(100, 700, 120)
-	sk.Ready(HaveEnoughData)
+	sk.Ready(MediaHaveEnoughData)
 	click(p, 700-24, 400+120-48) // the overflow button
 	panel, _, _, _ := p.menuGeo(m)
 	click(p, panel.X+10, panel.Y+10) // Playback speed

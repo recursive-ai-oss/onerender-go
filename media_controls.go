@@ -791,10 +791,10 @@ func (m *MediaElement) menuRows() []mediaMenuRow {
 	f := m.features()
 	switch m.ui.menu {
 	case 1:
-		if f&MediaPlaybackRate != 0 {
+		if f&MediaMenuPlaybackRate != 0 {
 			rows = append(rows, mediaMenuRow{label: "Playback speed", action: 1})
 		}
-		if f&MediaPictureInPicture != 0 {
+		if f&MediaMenuPictureInPicture != 0 {
 			rows = append(rows, mediaMenuRow{label: "Picture in picture", action: 2, checked: m.pip})
 		}
 	case 2:

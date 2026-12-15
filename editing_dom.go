@@ -560,31 +560,31 @@ func (t typingFmt) zero() bool { return t == typingFmt{} }
 // Format is an inline format a host can toggle.
 type Format uint8
 
-// The inline formats [Page.ToggleFormat] knows. Bold, Italic and Underline are
+// The inline formats [Page.ToggleFormat] knows. FormatBold, FormatItalic and FormatUnderline are
 // what the Ctrl+B, Ctrl+I and Ctrl+U shortcuts toggle; they also set how the
-// next text typed at a collapsed caret looks. StrikeThrough, Superscript and
-// Subscript only format a selection. Superscript and Subscript exclude each
+// next text typed at a collapsed caret looks. FormatStrikeThrough, FormatSuperscript and
+// FormatSubscript only format a selection. FormatSuperscript and FormatSubscript exclude each
 // other: putting one on takes the other off.
 const (
-	Bold Format = iota
-	Italic
-	Underline
-	StrikeThrough
-	Superscript
-	Subscript
+	FormatBold Format = iota
+	FormatItalic
+	FormatUnderline
+	FormatStrikeThrough
+	FormatSuperscript
+	FormatSubscript
 )
 
 func (f Format) tags() (string, string) {
 	switch f {
-	case Italic:
+	case FormatItalic:
 		return "i", "em"
-	case Underline:
+	case FormatUnderline:
 		return "u", "u"
-	case StrikeThrough:
+	case FormatStrikeThrough:
 		return "strike", "s"
-	case Superscript:
+	case FormatSuperscript:
 		return "sup", "sup"
-	case Subscript:
+	case FormatSubscript:
 		return "sub", "sub"
 	}
 	return "b", "strong"

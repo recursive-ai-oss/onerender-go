@@ -31,7 +31,7 @@ func driveMedia(tb testing.TB, r *rand.Rand, p *Page, h *fakeMedia, steps int, r
 	sink := h.players[0].req.Sink
 	f := mediaFinal{vol: 1, rate: 1, paused: true}
 	sink.Metadata(60, 640, 360)
-	sink.Ready(HaveEnoughData)
+	sink.Ready(MediaHaveEnoughData)
 	f.mw, f.mh, f.hasMeta, f.dur = 640, 360, true, 60
 	for i := 0; i < steps; i++ {
 		switch r.Intn(10) {
@@ -126,7 +126,7 @@ func TestMediaIncrementalEqualsFresh(t *testing.T) {
 		m2 := p2.MediaElement(byID(t, p2, "m"))
 		s2 := h2.players[0].req.Sink
 		s2.Metadata(fin.dur, fin.mw, fin.mh)
-		s2.Ready(HaveEnoughData)
+		s2.Ready(MediaHaveEnoughData)
 		if fin.fw > 0 {
 			s2.Frame(MediaFrame{Image: frame(fin.fw, fin.fh, colorOf(fin.frameTone))})
 		}
@@ -214,7 +214,7 @@ func mediaHostRun(t *testing.T, data []byte) {
 			if len(h.players) > 0 {
 				sink = h.players[len(h.players)-1].req.Sink
 			}
-			if m.ReadyState() > HaveEnoughData || m.Volume() < 0 || m.Volume() > 1 || m.CurrentTime() < 0 || m.PlaybackRate() <= 0 {
+			if m.ReadyState() > MediaHaveEnoughData || m.Volume() < 0 || m.Volume() > 1 || m.CurrentTime() < 0 || m.PlaybackRate() <= 0 {
 				t.Fatalf("state out of range: %v ready %d vol %v time %v rate %v", m, m.ReadyState(), m.Volume(), m.CurrentTime(), m.PlaybackRate())
 			}
 		}

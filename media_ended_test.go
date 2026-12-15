@@ -10,7 +10,7 @@ func TestMediaEndedFollowsPlayback(t *testing.T) {
 	m := p.MediaElement(id)
 	s := h.players[0].req.Sink
 	s.Metadata(10, 640, 360)
-	s.Ready(HaveEnoughData)
+	s.Ready(MediaHaveEnoughData)
 	m.SetCurrentTime(50)
 	s.Seeked()
 	if m.CurrentTime() != 10 || m.Ended() {

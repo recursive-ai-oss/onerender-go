@@ -21,17 +21,17 @@ func (p *Page) commandHost() NodeID {
 func commandFormat(name string) (Format, bool) {
 	switch name {
 	case "bold":
-		return Bold, true
+		return FormatBold, true
 	case "italic":
-		return Italic, true
+		return FormatItalic, true
 	case "underline":
-		return Underline, true
+		return FormatUnderline, true
 	case "strikethrough":
-		return StrikeThrough, true
+		return FormatStrikeThrough, true
 	case "superscript":
-		return Superscript, true
+		return FormatSuperscript, true
 	case "subscript":
-		return Subscript, true
+		return FormatSubscript, true
 	}
 	return 0, false
 }
@@ -173,7 +173,7 @@ func (p *Page) QueryCommandState(command string) bool {
 		return false
 	}
 	if ra == rb {
-		if f <= Underline {
+		if f <= FormatUnderline {
 			if pend := es.typingFor(f, es.typeAt == ra); pend != 0 {
 				return pend > 0
 			}
