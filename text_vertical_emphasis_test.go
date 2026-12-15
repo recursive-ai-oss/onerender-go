@@ -27,8 +27,9 @@ func TestVerticalEmphasisMarksStandUpright(t *testing.T) {
 }
 
 // With no half-leading to spare, marks of a vertical line hang from the
-// font's content area without reaching into it, and those on the right stand
-// a pixel further out than those on the left (observed in browsers).
+// font's content area, and what the ascent holds above 0.8em moves the marks
+// on the right outward (observed in browsers): Liberation Sans at 20px, whose
+// ascent is 2px above 0.8em, puts them 2px further out than Ahem would.
 func TestVerticalEmphasisMarkSides(t *testing.T) {
 	gap := func(mode, pos string) float64 {
 		p := cjkPage(t, `<div id=d style="font:20px/1 Liberation Sans;writing-mode:`+mode+`;text-emphasis:filled circle;text-emphasis-position:`+pos+`">xy</div>`)

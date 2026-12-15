@@ -349,25 +349,21 @@ func (q *painter) paintEmphasis(op *paintOp, base float64, met fontMetrics, text
 	overlap := overMarkOverlap(st, met)
 	vertLine := st.WritingMode == WritingModeVerticalRl || st.WritingMode == WritingModeVerticalLr
 	// A vertical line with no half-leading to spare hangs its marks from the
-	// content area with no overlap into it, and the marks on its right stand
-	// a pixel further out than those on its left (observed in browsers).
+	// content area (observed in browsers).
 	tight := false
 	if vertLine {
 		a, _ := leadingAD(met, lineHeightOf(st, met))
 		tight = st.LineHeightNormal || halfLeadingRoom(a-met.ascent) == 0
 	}
 	if tight {
-		overlap = 0
+		// What the ascent holds above 0.8em moves the marks outward here,
+		// where it makes them overlap the text in a horizontal line.
+		overlap = 1 - math.Round(met.ascent-0.8*st.FontSize)
 	}
 	baseline := base - lead + overlap - mm.descent
 	underOverlap := underMarkOverlap(met, st, mm.ascent)
 	if e.Under {
 		baseline = base + trail - underOverlap + mm.ascent
-	}
-	if tight && !e.Under {
-		// The frame of a vertical line puts the right on the over side,
-		// whatever the block direction.
-		baseline--
 	}
 	// Ruby annotations on the side the marks are on sit nearer the base: the
 	// marks go outside them (CSS Text Decoration 3 section 3.2).
@@ -453,10 +449,26 @@ func (q *painter) paintEmphasis(op *paintOp, base float64, met fontMetrics, text
 }
 
 // emphasisUpright reports whether the marks of a vertical line stand upright.
-// A string a style gives always does; the shape keywords' characters turn
-// with the line unless orientation puts them upright, as text of their kind
-// would (CSS Text Decoration 3 section 3.2).
-func emphasisUpright(mark string, o TextOrientation) bool { return true }
+// A string a style gives always does, and so do all marks in mixed
+// orientation; with an explicit text-orientation the shape keywords'
+// characters turn with the line unless orientation puts them upright, as text
+// of their kind would (CSS Text Decoration 3 section 3.2).
+func emphasisUpright(mark string, o TextOrientation) bool {
+	if o == TextOrientationMixed {
+		// Marks stay upright whatever their shape (CSS Text Decoration 4
+		// section 3.2; observed in browsers for a triangle).
+		return true
+	}
+	for _, shapes := range emphasisShapes {
+		for _, m := range shapes {
+			if m == mark {
+				r, _ := utf8.DecodeRuneInString(mark)
+				return uprightRune(r, o)
+			}
+		}
+	}
+	return true
+}
 
 // resolveAuto settles text-emphasis-position: auto for an element of the given
 // language: marks go under the line in Chinese and over it elsewhere, on the
