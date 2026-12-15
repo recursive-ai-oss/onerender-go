@@ -7,8 +7,8 @@ import (
 
 // A date, time, month, week or datetime-local pill is as wide as the widest
 // text of its kind whatever the value, and shows the value as Safari writes
-// it. Safari's widths at 11px are 86, 61, 102, 94 and 151; the stand-in font
-// keeps within a few pixels of them.
+// it. Safari's widths at 11px are 86, 61, 102, 94 and 151, and the pills of
+// the system font have exactly those widths.
 func TestFormThemeIOSDatePills(t *testing.T) {
 	p, _ := themePage(t, FormThemeIOS, false, `<input id=d type=date value=2026-12-12><input id=d0 type=date><input id=d1 type=date value=2026-05-01>
 <input id=t type=time value=13:45><input id=t0 type=time value=00:00><input id=m type=month value=2026-12><input id=m1 type=month value=2026-05>
@@ -22,7 +22,7 @@ func TestFormThemeIOSDatePills(t *testing.T) {
 		want float64
 	}{{[]string{"d", "d0", "d1"}, 86}, {[]string{"t", "t0"}, 61}, {[]string{"m", "m1"}, 102}, {[]string{"w", "w1"}, 94}, {[]string{"dl", "dl1"}, 151}} {
 		for _, id := range c.ids {
-			if w := width(id); math.Abs(w-c.want) > 3 || math.Abs(w-width(c.ids[0])) > 0.01 {
+			if w := width(id); math.Abs(w-c.want) > 0.01 || math.Abs(w-width(c.ids[0])) > 0.01 {
 				t.Errorf("#%s is %.2f wide, want %v (and the same for every value)", id, w, c.want)
 			}
 		}
