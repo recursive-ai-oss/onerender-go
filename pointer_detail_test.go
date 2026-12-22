@@ -151,11 +151,11 @@ func TestPenIsAHoverPointer(t *testing.T) {
 func TestTouchContactReachesPointerEvents(t *testing.T) {
 	p, log := pointerLog(t)
 	big := TouchPoint{ID: 1, X: 10, Y: 10, RadiusX: 10, RadiusY: 6, Force: 0.25}
-	p.Touch(TouchInput{Action: TouchStart, Points: []TouchPoint{big, {ID: 2, X: 40, Y: 10}}})
+	p.DispatchTouch(TouchInput{Action: TouchStart, Points: []TouchPoint{big, {ID: 2, X: 40, Y: 10}}})
 	big.X, big.Force = 14, 0.75
-	p.Touch(TouchInput{Action: TouchMove, Points: []TouchPoint{big, {ID: 2, X: 40, Y: 10}}})
-	p.Touch(TouchInput{Action: TouchEnd, Points: []TouchPoint{big}})
-	p.Touch(TouchInput{Action: TouchCancel})
+	p.DispatchTouch(TouchInput{Action: TouchMove, Points: []TouchPoint{big, {ID: 2, X: 40, Y: 10}}})
+	p.DispatchTouch(TouchInput{Action: TouchEnd, Points: []TouchPoint{big}})
+	p.DispatchTouch(TouchInput{Action: TouchCancel})
 	var got []string
 	for _, e := range *log {
 		got = append(got, fmt.Sprint(e.Type, " ", e.Pressure, " ", e.Width, "x", e.Height))

@@ -219,3 +219,16 @@ func TestNestedOrthogonalFlowsMeasureAgainstFixedBlockSize(t *testing.T) {
 		t.Fatalf("outer %vx%v, inner %vx%v: want the outer as tall as the wrapped inner (two lines)", o.W, o.H, i.W, i.H)
 	}
 }
+
+// Geometric shapes and many other symbols are upright in mixed orientation,
+// while arrows and box drawings turn with the line (UAX 50).
+func TestMixedOrientationOfSymbols(t *testing.T) {
+	for _, c := range []struct {
+		r  rune
+		up bool
+	}{{0x2022, false}, {0x2016, true}, {0x203B, true}, {0x2192, false}, {0x2460, true}, {0x2500, false}, {0x25A0, true}, {0x25CF, true}, {0x2619, true}, {0x261A, false}} {
+		if got := uprightRune(c.r, TextOrientationMixed); got != c.up {
+			t.Errorf("U+%04X upright = %v, want %v", c.r, got, c.up)
+		}
+	}
+}

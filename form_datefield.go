@@ -682,6 +682,11 @@ func (p *Page) syncDateFace(id NodeID, c *ctl) {
 		if focused && fi == s.cur && !s.onBtn {
 			fs.BackgroundColor = selectionFill
 			fs.Color = rgb8(255, 255, 255)
+			// a dark control highlights the field in light blue under black
+			// digits (observed in browsers)
+			if !s.ios && !p.forcedOn(st) && usedDarkScheme(st.ColorScheme, p.opts.DarkScheme) {
+				fs.BackgroundColor, fs.Color = rgb8(0x99, 0xc8, 0xff), rgb8(0, 0, 0)
+			}
 		}
 		t.SetStyle(n, fs)
 		if k := t.nodes[n].first; k != NoNode {

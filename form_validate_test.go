@@ -61,7 +61,7 @@ func TestReportValidityFocusesFirstAndShowsBubble(t *testing.T) {
 	if p.Focused() != a {
 		t.Fatalf("focus %v", p.Focused())
 	}
-	b, ok := p.Bubble()
+	b, ok := p.ValidationBubble()
 	if !ok || b.Message != "Please fill out this field." || b.Node != a {
 		t.Fatalf("bubble %+v %v", b, ok)
 	}
@@ -84,7 +84,7 @@ func TestReportValidityFocusesFirstAndShowsBubble(t *testing.T) {
 	}
 	// editing the control, or a key, takes the bubble away
 	p.InsertText("x")
-	if _, ok := p.Bubble(); ok {
+	if _, ok := p.ValidationBubble(); ok {
 		t.Fatal("bubble stayed after an edit")
 	}
 	// A fieldset is barred from constraint validation: reporting it is true and
@@ -92,15 +92,15 @@ func TestReportValidityFocusesFirstAndShowsBubble(t *testing.T) {
 	if !p.ReportValidity(byID(t, p, "fs")) {
 		t.Fatal("a fieldset reported invalid")
 	}
-	if b, ok := p.Bubble(); ok {
+	if b, ok := p.ValidationBubble(); ok {
 		t.Fatalf("fieldset report showed a bubble: %+v", b)
 	}
 	p.ReportValidity(byID(t, p, "fa"))
-	if b, ok := p.Bubble(); !ok || b.Node != byID(t, p, "fa") {
+	if b, ok := p.ValidationBubble(); !ok || b.Node != byID(t, p, "fa") {
 		t.Fatalf("control report: %+v", b)
 	}
 	p.KeyDown(KeyInput{Key: "a"})
-	if _, ok := p.Bubble(); ok {
+	if _, ok := p.ValidationBubble(); ok {
 		t.Fatal("bubble stayed after a key")
 	}
 }
@@ -113,7 +113,7 @@ func TestReportValidityCanceledInvalidKeepsFocusAway(t *testing.T) {
 		p.AddEventListener(byID(t, p, id), EventInvalid, func(e *Event) { e.PreventDefault() }, ListenerOptions{})
 	}
 	p.ReportValidity(byID(t, p, "f"))
-	if _, ok := p.Bubble(); ok || p.Focused() != NoNode {
+	if _, ok := p.ValidationBubble(); ok || p.Focused() != NoNode {
 		t.Fatal("canceled invalid events still focused or showed a bubble")
 	}
 }
@@ -131,7 +131,7 @@ func TestFormResetKeepsCustomValidity(t *testing.T) {
 func TestSubmitInvalidShowsBubble(t *testing.T) {
 	p := newTestPage(t, `<body style="margin:0"><form><input id=r required><button id=b>go</button></form>`, 300, 100)
 	p.Activate(byID(t, p, "b"))
-	if b, ok := p.Bubble(); !ok || b.Node != byID(t, p, "r") {
+	if b, ok := p.ValidationBubble(); !ok || b.Node != byID(t, p, "r") {
 		t.Fatal("submit did not show the bubble")
 	}
 }

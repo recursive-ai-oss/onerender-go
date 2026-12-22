@@ -189,3 +189,13 @@ func nthText(doc *onehtml.Document, n int) onehtml.Node {
 	}
 	return onehtml.Node{}
 }
+
+// matchMedia is MatchMedia for tests that expect the limit not to be reached.
+func matchMedia(tb testing.TB, p *Page, q string) *MediaWatch {
+	tb.Helper()
+	w, err := p.MatchMedia(q)
+	if err != nil {
+		tb.Fatal(err)
+	}
+	return w
+}

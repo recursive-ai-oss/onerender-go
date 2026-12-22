@@ -48,9 +48,9 @@ func TestSetMediaEqualsFreshPage(t *testing.T) {
 
 func TestMatchMediaFollowsEnvironment(t *testing.T) {
 	p := mediaPage(t, nil)
-	w := p.MatchMedia("(prefers-color-scheme: dark)")
-	narrow := p.MatchMedia("(max-width: 250px)")
-	bad := p.MatchMedia("(((")
+	w := matchMedia(t, p, "(prefers-color-scheme: dark)")
+	narrow := matchMedia(t, p, "(max-width: 250px)")
+	bad := matchMedia(t, p, "(((")
 	if w.Matches() || narrow.Matches() || bad.Matches() {
 		t.Fatal("initial answers")
 	}

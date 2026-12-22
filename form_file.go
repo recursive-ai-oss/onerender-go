@@ -1,6 +1,8 @@
 package onerender
 
 import (
+	"bytes"
+	"io"
 	"math"
 	"recursiveai.org/go/onehtml"
 	"strconv"
@@ -31,8 +33,23 @@ type File struct {
 	// empty for an ordinary pick.
 	RelativePath string
 	// Data is the content, when the host wants the page to keep it for
-	// whoever reads the form. It may be nil.
+	// whoever reads the form. It may be nil. Open wins over it when both are
+	// set.
 	Data []byte
+	// Open, when set, opens the content for reading: a lazy source for a file
+	// too large to hold in memory. The page never calls it; whoever reads the
+	// form (a host carrying out a [FormSubmission]) does, through
+	// [File.Reader], and closes what it gets.
+	Open func() (io.ReadCloser, error)
+}
+
+// Reader opens the file's content: through Open when it is set, otherwise
+// over Data (empty when Data is nil). The caller closes the reader.
+func (f File) Reader() (io.ReadCloser, error) {
+	if f.Open != nil {
+		return f.Open()
+	}
+	return io.NopCloser(bytes.NewReader(f.Data)), nil
 }
 
 // FileRequest is what a file input asks the host for.
@@ -97,14 +114,16 @@ func (p *Page) Files(id NodeID) []File {
 // SetFiles gives a file input its files, as a drop of files from the host
 // would, and fires input and change when the choice differs. An input without
 // the multiple attribute keeps only the first file. It does nothing for other
-// elements or a disabled input.
-func (p *Page) SetFiles(id NodeID, files []File) {
+// elements or a disabled input, and returns false for them; it returns true
+// otherwise, also when the files equal the old choice.
+func (p *Page) SetFiles(id NodeID, files []File) bool {
 	p.refreshControls()
 	c := p.control(id)
 	if c == nil || c.kind != ckFile || p.Disabled(id) {
-		return
+		return false
 	}
 	p.chooseFilesFrom(id, c, files)
+	return true
 }
 
 // CancelFileChooser reports that the host's file chooser for a file input was
@@ -112,14 +131,15 @@ func (p *Page) SetFiles(id NodeID, files []File) {
 // input keeps its files and a cancel event fires at it, bubbling and not
 // cancelable (HTML Standard section 4.10.5.1.18). A host that shows its
 // dialog without blocking the page calls it when the dialog closes empty. It
-// does nothing for other elements or a disabled input.
-func (p *Page) CancelFileChooser(id NodeID) {
+// does nothing and returns false for other elements or a disabled input.
+func (p *Page) CancelFileChooser(id NodeID) bool {
 	p.refreshControls()
 	c := p.control(id)
 	if c == nil || c.kind != ckFile || p.Disabled(id) {
-		return
+		return false
 	}
 	p.dispatchTrusted(id, "cancel", true, false, nil)
+	return true
 }
 
 func sameFiles(a, b []File) bool {

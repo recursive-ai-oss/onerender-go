@@ -15,7 +15,7 @@ import (
 func TestPageRotation(t *testing.T) {
 	for _, rot := range []int{0, 90, 180, 270} {
 		d, _, res := buildWith(t, `<p>one</p><p style="break-before:page">two</p>`, render.Options{},
-			render.PDFOptions{File: pdf.Options{Rotation: rot, Page: pdf.PageSetup{Width: 480, Height: 288, Margin: [4]float64{48, 48, 48, 48}}}})
+			render.PDFOptions{File: pdf.Options{Rotation: pdf.Rotation(rot), Page: pdf.PageSetup{Width: 480, Height: 288, Margin: [4]float64{48, 48, 48, 48}}}})
 		if res.Pages != 2 {
 			t.Fatalf("rotation %d: %d pages, want 2", rot, res.Pages)
 		}
@@ -27,11 +27,11 @@ func TestPageRotation(t *testing.T) {
 		}
 	}
 	for _, bad := range []int{45, -90, 360, 91} {
-		err := pdf.Options{Rotation: bad}.Validate()
+		err := pdf.Options{Rotation: pdf.Rotation(bad)}.Validate()
 		if !errors.Is(err, onerender.ErrInvalidArgument) {
 			t.Errorf("rotation %d: Validate returned %v", bad, err)
 		}
-		if _, err := pdf.NewWriter(pdf.Options{Rotation: bad}); !errors.Is(err, onerender.ErrInvalidArgument) {
+		if _, err := pdf.NewWriter(pdf.Options{Rotation: pdf.Rotation(bad)}); !errors.Is(err, onerender.ErrInvalidArgument) {
 			t.Errorf("rotation %d: NewWriter returned %v", bad, err)
 		}
 	}
@@ -40,9 +40,9 @@ func TestPageRotation(t *testing.T) {
 // Rotation turns every page when a viewer shows it; only quarter turns are
 // accepted.
 func ExampleOptions_rotation() {
-	_, err := pdf.NewWriter(pdf.Options{Rotation: 90})
+	_, err := pdf.NewWriter(pdf.Options{Rotation: pdf.Rotate90})
 	fmt.Println(err)
-	_, err = pdf.NewWriter(pdf.Options{Rotation: 45})
+	_, err = pdf.NewWriter(pdf.Options{Rotation: pdf.Rotation(45)})
 	fmt.Println(errors.Is(err, onerender.ErrInvalidArgument))
 	// Output:
 	// <nil>

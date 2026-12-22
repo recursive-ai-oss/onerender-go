@@ -7,7 +7,7 @@ import (
 
 // Touch input (Touch Events Level 2; Pointer Events 3 section 10; the
 // touch-action property). A host that has a touch screen feeds the page the
-// contacts of each frame the screen reports with [Page.Touch]. Each contact
+// contacts of each frame the screen reports with [Page.DispatchTouch]. Each contact
 // is a pointer with an ID of its own, so the page fires the pointer events of
 // every finger, and the touch event lists (touches, targetTouches and
 // changedTouches) that a page written for touch screens listens to. A single
@@ -144,11 +144,11 @@ func panMask(v string) (mask int, none bool) {
 	return x | y, false
 }
 
-// Touch delivers one report of the touch surface. For each contact that goes
+// DispatchTouch delivers one report of the touch surface. For each contact that goes
 // down the page fires pointerover, pointerenter and pointerdown (with a new
 // pointerId), then touchstart; a move fires pointermove and touchmove; a lift
 // pointerup and touchend, then, for a tap that did not move, the mouse events
-// a tap makes. Touch events carry the lists of the contacts on the surface:
+// a tap makes. DispatchTouch events carry the lists of the contacts on the surface:
 // touches (all), targetTouches (those that went down on the event's target)
 // and changedTouches (those the event is about). A contact keeps its element
 // as target until it lifts, and its pointer is captured by it.
@@ -169,7 +169,7 @@ func panMask(v string) (mask int, none bool) {
 // passive unless added with [ListenerOptions.Blocking].
 //
 // It returns what the call changed.
-func (p *Page) Touch(in TouchInput) Change {
+func (p *Page) DispatchTouch(in TouchInput) Change {
 	m := p.markFrame()
 	p.touch(in)
 	return p.changeSince(m)

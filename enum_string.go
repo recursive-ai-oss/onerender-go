@@ -521,17 +521,6 @@ func (v MediaErrorCode) String() string {
 	return "MediaErrorCode(" + strconv.FormatInt(int64(v), 10) + ")"
 }
 
-var mediaMenuFeaturesNames = [...]string{"media-playback-rate", "media-picture-in-picture"}
-
-// String returns the keyword the value stands for, as CSS or the DOM spells it,
-// or MediaMenuFeatures(n) for a value outside the enumeration.
-func (v MediaMenuFeatures) String() string {
-	if int64(v) >= 1 && int64(v) < 3 {
-		return mediaMenuFeaturesNames[int64(v)-1]
-	}
-	return "MediaMenuFeatures(" + strconv.FormatInt(int64(v), 10) + ")"
-}
-
 var mediaNetworkStateNames = [...]string{"network-empty", "network-idle", "network-loading", "network-no-source"}
 
 // String returns the keyword the value stands for, as CSS or the DOM spells it,
@@ -673,17 +662,6 @@ func (v PointerEvents) String() string {
 		return pointerEventsNames[v]
 	}
 	return "PointerEvents(" + strconv.FormatInt(int64(v), 10) + ")"
-}
-
-var pointerKindsNames = [...]string{"pointer-kind-fine", "pointer-kind-coarse"}
-
-// String returns the keyword the value stands for, as CSS or the DOM spells it,
-// or PointerKinds(n) for a value outside the enumeration.
-func (v PointerKinds) String() string {
-	if int64(v) >= 1 && int64(v) < 3 {
-		return pointerKindsNames[int64(v)-1]
-	}
-	return "PointerKinds(" + strconv.FormatInt(int64(v), 10) + ")"
 }
 
 var pointerTypeNames = [...]string{"mouse", "touch", "pen"}

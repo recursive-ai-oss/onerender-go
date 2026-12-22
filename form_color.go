@@ -85,12 +85,13 @@ func (p *Page) setColorUser(id NodeID, c *ctl, v string) {
 // ChooseColor gives a colour input the colour a host's own picker returned,
 // as the library's picker would: the value is sanitized to lower-case
 // "#rrggbb" (three digits are doubled, an invalid colour becomes "#000000")
-// and input then change fire, even for the colour the input already holds. It does nothing for other elements or a disabled input.
-func (p *Page) ChooseColor(id NodeID, v string) {
+// and input then change fire, even for the colour the input already holds. It
+// returns false, and does nothing, for other elements or a disabled input.
+func (p *Page) ChooseColor(id NodeID, v string) bool {
 	p.refreshControls()
 	c := p.control(id)
 	if c == nil || c.kind != ckColor || p.Disabled(id) {
-		return
+		return false
 	}
 	if h, ok := parseHexEntry(v); ok {
 		v = h
@@ -101,31 +102,35 @@ func (p *Page) ChooseColor(id NodeID, v string) {
 	// A choice fires its events even when it names the colour already held.
 	p.dispatchTrusted(id, "input", true, false, nil)
 	p.dispatchTrusted(id, "change", true, false, nil)
+	return true
 }
 
 // InputColor gives a colour input the colour a host's own picker shows right
 // now, while it is still open: the value is sanitized as ChooseColor does and
 // an input event fires, but no change event (HTML Standard section 4.10.5.1.16:
 // input fires as the user picks, change when the picker closes with a new
-// colour). Nothing fires when the colour is the one already held. It does
-// nothing for other elements or a disabled input; ChooseColor is the commit.
-func (p *Page) InputColor(id NodeID, v string) {
+// colour). Nothing fires when the colour is the one already held. It returns
+// false, and does nothing, for other elements or a disabled input, and true
+// otherwise (also when the colour was already held); ChooseColor is the
+// commit.
+func (p *Page) InputColor(id NodeID, v string) bool {
 	p.refreshControls()
 	c := p.control(id)
 	if c == nil || c.kind != ckColor || p.Disabled(id) {
-		return
+		return false
 	}
 	if h, ok := parseHexEntry(v); ok {
 		v = h
 	}
 	v = sanitizeColor(v)
 	if v == c.value {
-		return
+		return true
 	}
 	c.value, c.dirty = v, true
 	p.tree.mark(id, dirtyAttrs)
 	p.touchControl(id, c)
 	p.dispatchTrusted(id, "input", true, false, nil)
+	return true
 }
 
 // colorKey handles a key on a colour input.

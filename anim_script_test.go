@@ -110,8 +110,7 @@ func TestAnimationStateMachine(t *testing.T) {
 			t.Errorf("%s: no error", name)
 		}
 	}
-	off, off2 := 0.8, 0.2
-	if _, err := p.Animate(a, []Keyframe{{Offset: &off}, {Offset: &off2}}, AnimateOptions{}); err == nil {
+	if _, err := p.Animate(a, []Keyframe{{Offset: 0.8, HasOffset: true}, {Offset: 0.2, HasOffset: true}}, AnimateOptions{}); err == nil {
 		t.Error("offsets out of order accepted")
 	}
 	if _, err := p.Animate(NoNode, opacityKF("0", "1"), AnimateOptions{}); !errors.Is(err, ErrAnimationNoNode) {
@@ -130,23 +129,20 @@ func TestComputedTimingIterationsDirectionAndFill(t *testing.T) {
 	for _, w := range []want{{0, 0.315, 0}, {600, 1, 1}, {1100, 0.315, 1}, {2150, 0.315, 2}} {
 		an.SetCurrentTime(w.ct)
 		c := an.ComputedTiming()
-		if c.EndTime != 2150 || c.ActiveDuration != 2000 || c.Progress == nil || math.Abs(*c.Progress-w.prog) > 0.001 || *c.CurrentIteration != w.iter {
-			t.Errorf("at %v: %+v progress %v iteration %v, want %v %v", w.ct, c, deref(c.Progress), deref(c.CurrentIteration), w.prog, w.iter)
+		prog, hasProg := c.Progress()
+		iter, _ := c.CurrentIteration()
+		if c.EndTime != 2150 || c.ActiveDuration != 2000 || !hasProg || math.Abs(prog-w.prog) > 0.001 || iter != w.iter {
+			t.Errorf("at %v: %+v progress %v iteration %v, want %v %v", w.ct, c, prog, iter, w.prog, w.iter)
 		}
 	}
 	// No fill: nothing applies before the start.
 	nf, _ := p.Animate(byID(t, p, "b"), opacityKF("0", "1"), AnimateOptions{AnimationTiming: AnimationTiming{Duration: 200, Delay: 100}})
 	nf.Pause()
-	if c := nf.ComputedTiming(); c.Progress != nil || c.CurrentIteration != nil {
+	_, hasProg := nf.ComputedTiming().Progress()
+	_, hasIter := nf.ComputedTiming().CurrentIteration()
+	if c := nf.ComputedTiming(); hasProg || hasIter {
 		t.Errorf("before the start without fill: %+v", c)
 	}
-}
-
-func deref(p *float64) any {
-	if p == nil {
-		return nil
-	}
-	return *p
 }
 
 func TestReplacedAnimationsAndPersist(t *testing.T) {

@@ -29,10 +29,10 @@ type SystemFonts interface {
 type SystemFontFile struct {
 	// Data is the file. Nil means no file.
 	Data []byte
-	// Face is the index of the face in a collection; a negative value takes
+	// FaceIndex is the index of the face in a collection; a negative value takes
 	// every face of the collection (up to 64). It is ignored for a file that
 	// is not a collection.
-	Face int
+	FaceIndex int
 }
 
 // SystemFontFiles is a [SystemFonts] that names the face of a collection it
@@ -122,7 +122,7 @@ func (f *Fonts) systemFaces(key string) []*FontFace {
 			files = sf.FamilyFiles(key)
 		} else {
 			for _, data := range f.sys.Family(key) {
-				files = append(files, SystemFontFile{Data: data, Face: -1})
+				files = append(files, SystemFontFile{Data: data, FaceIndex: -1})
 			}
 		}
 		for _, file := range files {
@@ -153,8 +153,8 @@ func (f *Fonts) parseSystem(file SystemFontFile, fallback bool) []*FontFace {
 		if c, err := onefont.NumFaces(sfnt); err == nil {
 			n = min(c, 64)
 		}
-		if file.Face >= 0 {
-			first, n = file.Face, min(n-file.Face, 1)
+		if file.FaceIndex >= 0 {
+			first, n = file.FaceIndex, min(n-file.FaceIndex, 1)
 		}
 	}
 	var out []*FontFace
@@ -200,7 +200,7 @@ func (s *fontSet) coverSystem(text string, c *fontChain, lang string) bool {
 		if lf, ok := f.sys.(LanguageFallback); ok {
 			file = lf.FallbackFor(r, lang)
 		} else {
-			file = SystemFontFile{Data: f.sys.Fallback(r), Face: -1}
+			file = SystemFontFile{Data: f.sys.Fallback(r), FaceIndex: -1}
 		}
 		if len(file.Data) == 0 {
 			continue

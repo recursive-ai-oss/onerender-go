@@ -784,11 +784,11 @@ func tileAxis(origin, avail, size float64, pos BgPos, rep Repeat) (start, sz, ga
 func (q *painter) paintFadedLayer(node NodeID, st *Style, g *boxGeom, ly *BgLayer, idx int, canvas bool) {
 	cf := ly.Image.Fade
 	if cf == nil {
-		if fl := ly.Image.Filter; len(fl) > 0 {
+		if fl := ly.Image.Filter; fl != nil {
 			// filter(): the image is drawn at its final size, then filtered,
 			// so lengths in the functions are not scaled with it (Filter
 			// Effects 1 section 6).
-			if q.l.PushFilter(q.uid(node, partLayer, 140+min(idx, 100)), fl) == nil {
+			if q.l.PushFilter(q.uid(node, partLayer, 140+min(idx, 100)), fl.Ops) == nil {
 				plain := *ly
 				plain.Image.Filter = nil
 				q.paintLayer(node, st, g, &plain, idx, canvas)

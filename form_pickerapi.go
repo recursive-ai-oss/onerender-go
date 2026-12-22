@@ -85,5 +85,10 @@ func (p *Page) ShowPicker(id NodeID) bool {
 }
 
 // ClosePicker closes the open picker or suggestion list, if any, as the
-// Escape key does, without the key's events.
-func (p *Page) ClosePicker() { p.closePopup() }
+// Escape key does, without the key's events. It reports whether a picker was
+// open.
+func (p *Page) ClosePicker() bool {
+	open := p.in().open != NoNode
+	p.closePopup()
+	return open
+}

@@ -79,8 +79,8 @@ func TestScrollDamageMoveEqualsFullRender(t *testing.T) {
 					}
 					got := image.NewNRGBA(old.Rect)
 					copy(got.Pix, old.Pix)
-					if mv := d.Moves(); len(mv) == 1 {
-						if src, dx, dy, ok := mv[0].ToDevicePixels(dpr); ok {
+					if mv, found := d.Move(); found {
+						if src, dx, dy, ok := mv.ToDevicePixels(dpr); ok {
 							moves++
 							applyMove(got, old, src, dx, dy)
 							for _, r := range d.Residual() {
@@ -111,7 +111,7 @@ func TestScrollDamageMoveEqualsFullRender(t *testing.T) {
 								t.Logf("item %v root %v local %v", it.Kind, it.Root, it.Local)
 							}
 						}
-						t.Logf("differs in %d,%d-%d,%d; moves %v residual %v damage %v", bx0, by0, bx1, by1, d.Moves(), d.Residual(), d.Rects())
+						t.Logf("differs in %d,%d-%d,%d; moves %v residual %v damage %v", bx0, by0, bx1, by1, moveText(&d), d.Residual(), d.Rects())
 						t.Fatalf("step %d (scrollTop %v): moved frame differs from a full render", i, y)
 					}
 					prev, cur = cur, prev
@@ -163,4 +163,13 @@ func redrawAll(t testing.TB, dst *image.NRGBA, l *onerender.DisplayList, d *oner
 	for _, r := range d.Rects() {
 		redraw(t, dst, l, r, dpr, ro)
 	}
+}
+
+// moveText describes the move of d for a failure message.
+func moveText(d *onerender.DamageRegion) string {
+	m, ok := d.Move()
+	if !ok {
+		return "none"
+	}
+	return fmt.Sprint(m)
 }

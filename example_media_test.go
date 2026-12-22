@@ -37,8 +37,8 @@ func ExamplePage_SetMediaHost() {
 	page.SetMediaHost(host)
 
 	// The host knows the video's size and length once it has read the header.
-	host.sink.Metadata(10, 640, 360)
-	host.sink.Ready(onerender.HaveEnoughData)
+	host.sink.MetadataLoaded(10, 640, 360)
+	host.sink.ReadyStateChanged(onerender.MediaHaveEnoughData)
 	r, _ := page.BoundingClientRect(v)
 	fmt.Println("size:", r.W, r.H)
 

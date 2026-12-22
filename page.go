@@ -43,16 +43,21 @@ type Options struct {
 	// [FormThemeDesktop]). A page the user-agent sheet is switched off for keeps
 	// the desktop look.
 	FormTheme FormTheme
-	// DarkScheme, ReducedMotion select the matching media preferences.
+	// DarkScheme and ReducedMotion select the matching media preferences.
+	//
+	// Deprecated: set [MediaFeatures].DarkScheme and ReducedMotion in Media.
+	// They keep working, and Media replaces them when it is set.
 	DarkScheme, ReducedMotion bool
 	// Media, when set, gives every media feature a host can state (see
 	// [MediaFeatures]) and replaces DarkScheme and ReducedMotion. Nil leaves
 	// the features at those two flags and the defaults of a desktop screen.
 	Media *MediaFeatures
-	// InputDevices, when set, is the set of pointing devices the host has. It
-	// decides any-pointer and any-hover (replacing what Media says for them)
-	// and whether the resize handle is the large one. Nil leaves them to
-	// Media: one fine pointer that can hover.
+	// InputDevices, when set, is the single source of any-pointer and
+	// any-hover, and decides whether the resize handle is the large one: its
+	// pointers and hover flag replace what Media says for AnyPointer and
+	// NoAnyHover when both are set. Nil leaves them to Media: one fine pointer
+	// that can hover. [Page.SetInputDevices] does the same at run time; while
+	// devices are set, [Page.SetMedia] cannot change those two features.
 	InputDevices *InputDevices
 	// Environment gives the values env() reads (CSS Environment Variables 1):
 	// a variable name to the CSS text it stands for, such as

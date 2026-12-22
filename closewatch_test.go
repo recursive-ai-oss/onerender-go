@@ -85,7 +85,7 @@ func TestCloseRequestStack(t *testing.T) {
 		t.Fatal("watchers left")
 	}
 	// A modal dialog in the auto state takes one, and an auto popover too, newest first.
-	p.CloseDialog(m, "", false)
+	p.CloseDialog(m)
 	gesture()
 	_ = p.ShowModal(g)
 	gesture()
@@ -139,7 +139,7 @@ func TestLightDismissDialog(t *testing.T) {
 	if !isOpen(p, c) {
 		t.Fatal("closerequest dialog light dismissed")
 	}
-	p.CloseDialog(c, "", false)
+	p.CloseDialog(c)
 	_ = p.ShowDialog(a)
 	click(200, 120) // inside
 	if !isOpen(p, a) {

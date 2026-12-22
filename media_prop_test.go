@@ -30,23 +30,23 @@ func driveMedia(tb testing.TB, r *rand.Rand, p *Page, h *fakeMedia, steps int, r
 	m := p.MediaElement(id)
 	sink := h.players[0].req.Sink
 	f := mediaFinal{vol: 1, rate: 1, paused: true}
-	sink.Metadata(60, 640, 360)
-	sink.Ready(HaveEnoughData)
+	sink.MetadataLoaded(60, 640, 360)
+	sink.ReadyStateChanged(MediaHaveEnoughData)
 	f.mw, f.mh, f.hasMeta, f.dur = 640, 360, true, 60
 	for i := 0; i < steps; i++ {
 		switch r.Intn(10) {
 		case 0:
 			w, hh := 1+r.Intn(500), 1+r.Intn(500)
-			sink.Metadata(60, w, hh)
+			sink.MetadataLoaded(60, w, hh)
 			f.mw, f.mh = w, hh
 		case 1, 2:
 			w, hh := 1+r.Intn(400), 1+r.Intn(400)
 			tone := uint8(r.Intn(256))
-			sink.Frame(MediaFrame{Image: frame(w, hh, colorOf(tone))})
+			sink.FrameReady(MediaFrame{Image: frame(w, hh, colorOf(tone))})
 			f.fw, f.fh, f.frameTone = w, hh, tone
 		case 3:
 			t := float64(r.Intn(600)) / 10
-			sink.Time(t)
+			sink.TimeUpdated(t)
 			f.t = t
 		case 4:
 			v := float64(r.Intn(11)) / 10
@@ -125,12 +125,12 @@ func TestMediaIncrementalEqualsFresh(t *testing.T) {
 		p2.SetMediaHost(h2)
 		m2 := p2.MediaElement(byID(t, p2, "m"))
 		s2 := h2.players[0].req.Sink
-		s2.Metadata(fin.dur, fin.mw, fin.mh)
-		s2.Ready(HaveEnoughData)
+		s2.MetadataLoaded(fin.dur, fin.mw, fin.mh)
+		s2.ReadyStateChanged(MediaHaveEnoughData)
 		if fin.fw > 0 {
-			s2.Frame(MediaFrame{Image: frame(fin.fw, fin.fh, colorOf(fin.frameTone))})
+			s2.FrameReady(MediaFrame{Image: frame(fin.fw, fin.fh, colorOf(fin.frameTone))})
 		}
-		s2.Time(fin.t)
+		s2.TimeUpdated(fin.t)
 		_ = m2.SetVolume(fin.vol)
 		m2.SetMuted(fin.muted)
 		_ = m2.SetPlaybackRate(fin.rate)
@@ -170,17 +170,17 @@ func mediaHostRun(t *testing.T, data []byte) {
 			a, b := float64(data[i+1]), data[i+1]
 			switch data[i] % 20 {
 			case 0:
-				sink.Metadata(a*3-100, int(b)*5-50, int(b)*4-50)
+				sink.MetadataLoaded(a*3-100, int(b)*5-50, int(b)*4-50)
 			case 1:
-				sink.Ready(MediaReadyState(b % 8))
+				sink.ReadyStateChanged(MediaReadyState(b % 8))
 			case 2:
-				sink.Time(a - 20)
+				sink.TimeUpdated(a - 20)
 			case 3:
 				sink.Seeked()
 			case 4:
 				sink.Ended()
 			case 5:
-				sink.Frame(MediaFrame{Image: frame(int(b)%40+1, int(b)%30+1, colorOf(b))})
+				sink.FrameReady(MediaFrame{Image: frame(int(b)%40+1, int(b)%30+1, colorOf(b))})
 			case 6:
 				sink.Failed(MediaErrorCode(b%6), "x")
 			case 7:
@@ -206,7 +206,11 @@ func mediaHostRun(t *testing.T, data []byte) {
 			case 17:
 				m.Load()
 			case 18:
-				m.RequestFullscreen(b%2 == 0)
+				if b%2 == 0 {
+					_ = m.RequestFullscreen()
+				} else {
+					_ = m.ExitFullscreen()
+				}
 				sink.FullscreenChanged(b%2 == 0)
 			case 19:
 				p.PerformMediaControl(id, []string{"play", "pause", "mute", "unmute", "show more media controls", "video time scrubber", "volume"}[int(b)%7], a/100)
@@ -214,7 +218,7 @@ func mediaHostRun(t *testing.T, data []byte) {
 			if len(h.players) > 0 {
 				sink = h.players[len(h.players)-1].req.Sink
 			}
-			if m.ReadyState() > HaveEnoughData || m.Volume() < 0 || m.Volume() > 1 || m.CurrentTime() < 0 || m.PlaybackRate() <= 0 {
+			if m.ReadyState() > MediaHaveEnoughData || m.Volume() < 0 || m.Volume() > 1 || m.CurrentTime() < 0 || m.PlaybackRate() <= 0 {
 				t.Fatalf("state out of range: %v ready %d vol %v time %v rate %v", m, m.ReadyState(), m.Volume(), m.CurrentTime(), m.PlaybackRate())
 			}
 		}

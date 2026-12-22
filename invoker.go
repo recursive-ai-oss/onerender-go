@@ -127,9 +127,9 @@ func (p *Page) commandInvoke(id NodeID) {
 		}
 		_ = p.showModal(target, true)
 	case cmdClose:
-		p.CloseDialog(target, value, hasValue)
+		_ = p.closeDialogChecked(target, value, hasValue)
 	case cmdRequestClose:
-		p.RequestCloseDialog(target, value, hasValue)
+		p.requestCloseDialog(target, value, hasValue)
 	case cmdShowPopover:
 		if p.popoverKind(target) != popoverNone && p.topIndex(target) < 0 {
 			_ = p.showPopover(target, id)
@@ -169,21 +169,36 @@ func (p *Page) commandPopover(id NodeID) NodeID {
 	return NoNode
 }
 
-// RequestCloseDialog asks a dialog to close, as requestClose(returnValue)
-// does (HTML Standard section 4.11.4): an open dialog gets a cancelable
-// cancel event, and when no listener cancels it the dialog closes as
-// [Page.CloseDialog] closes it, with the return value when setReturnValue is
-// set. The closedby attribute does not matter to a script or a command. A
-// dialog that is not open is left alone.
-func (p *Page) RequestCloseDialog(id NodeID, returnValue string, setReturnValue bool) {
-	if !p.tree.valid(id) || p.tree.Tag(id) != "dialog" {
-		return
+// RequestCloseDialog asks a dialog to close, as requestClose() does (HTML
+// Standard section 4.11.4): an open dialog gets a cancelable cancel event, and
+// when no listener cancels it the dialog closes as [Page.CloseDialog] closes
+// it. The closedby attribute does not matter to a script or a command. A
+// dialog that is not open is left alone and is not an error; a node that is
+// not a dialog is [ErrNotDialog].
+func (p *Page) RequestCloseDialog(id NodeID) error {
+	return p.requestCloseChecked(id, "", false)
+}
+
+// RequestCloseDialogWith is RequestCloseDialog with requestClose(returnValue):
+// the return value is set when the dialog closes.
+func (p *Page) RequestCloseDialogWith(id NodeID, returnValue string) error {
+	return p.requestCloseChecked(id, returnValue, true)
+}
+
+func (p *Page) requestCloseChecked(id NodeID, returnValue string, set bool) error {
+	if err := p.dialogOf(id); err != nil {
+		return err
 	}
+	p.requestCloseDialog(id, returnValue, set)
+	return nil
+}
+
+func (p *Page) requestCloseDialog(id NodeID, returnValue string, setReturnValue bool) {
 	if i := p.topIndex(id); !(i >= 0 && p.top[i].modal) && !p.hasAttr(id, "open") {
 		return
 	}
 	if !p.dispatchTrusted(id, EventCancel, false, true, nil) {
 		return
 	}
-	p.CloseDialog(id, returnValue, setReturnValue)
+	p.closeDialog(id, returnValue, setReturnValue, closeScript)
 }

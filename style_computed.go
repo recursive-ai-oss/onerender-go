@@ -169,7 +169,7 @@ func parseComputedWith(st *Style, cs *onehtml.ComputedStyle, get func(string) st
 	st.FontSizeAdjust = parseSizeAdjust(get("font-size-adjust"))
 	st.FontCaps = parseFontCaps(vget("font-variant-caps"))
 	st.FontEmoji = parseFontEmoji(get("font-variant-emoji"))
-	if st.FontEmoji == EmojiNormal {
+	if st.FontEmoji == FontEmojiNormal {
 		st.FontEmoji = emojiInVariant(get("font-variant"))
 	}
 	st.FontAlternates = alternatesValue(get)

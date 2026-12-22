@@ -141,9 +141,10 @@ type Options struct {
 	Page PageSetup
 	// Rotation is the clockwise angle a viewer turns every page by when it
 	// shows it, written as the page's /Rotate entry (ISO 32000-1 7.7.3.3):
-	// 0 (the default), 90, 180 or 270. Validate refuses any other value. The
-	// page size and the content are unchanged; only the viewer turns them.
-	Rotation int
+	// [Rotate0] (the default), [Rotate90], [Rotate180] or [Rotate270]. Validate
+	// refuses any other value. The page size and the content are unchanged;
+	// only the viewer turns them.
+	Rotation Rotation
 	// Metadata is the document information.
 	Metadata Metadata
 	// Profile makes conformance claims; the file is checked against them
@@ -208,7 +209,7 @@ func (o Options) Validate() error {
 			return err
 		}
 	}
-	if r := o.Rotation; r != 0 && r != 90 && r != 180 && r != 270 {
+	if r := o.Rotation; r != Rotate0 && r != Rotate90 && r != Rotate180 && r != Rotate270 {
 		return invalid("page rotation %d is not 0, 90, 180 or 270", r)
 	}
 	if d := o.RasterDPI; d != 0 && !(d >= MinRasterDPI && d <= MaxRasterDPI) {
@@ -261,3 +262,16 @@ type Result struct {
 	// scaled down or skipped.
 	Diagnostics []onerender.Diagnostic
 }
+
+// Rotation is the clockwise angle, in degrees, a viewer turns pages by. Only
+// the four right angles are valid; a conversion from an int is checked by
+// [Options.Validate].
+type Rotation int
+
+// The valid rotations.
+const (
+	Rotate0   Rotation = 0
+	Rotate90  Rotation = 90
+	Rotate180 Rotation = 180
+	Rotate270 Rotation = 270
+)

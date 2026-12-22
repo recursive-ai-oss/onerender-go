@@ -65,11 +65,10 @@ func (a *Animation) cssTime() (float64, bool) {
 // keyframes of a CSS animation as the effect holds them.
 func (a *Animation) cssKeyframes() []ComputedKeyframe {
 	x := a.eff
-	zero, one := 0.0, 1.0
 	if x.trans {
 		return []ComputedKeyframe{
-			{Offset: &zero, ComputedOffset: 0, Easing: x.ease.String(), Values: map[string]string{x.name: x.from}},
-			{Offset: &one, ComputedOffset: 1, Easing: "linear", Values: map[string]string{x.name: x.to}},
+			{offset: 0, hasOffset: true, ComputedOffset: 0, Easing: x.ease.String(), Values: map[string]string{x.name: x.from}},
+			{offset: 1, hasOffset: true, ComputedOffset: 1, Easing: "linear", Values: map[string]string{x.name: x.to}},
 		}
 	}
 	var offs []float64
@@ -90,7 +89,7 @@ func (a *Animation) cssKeyframes() []ComputedKeyframe {
 	out := make([]ComputedKeyframe, len(offs))
 	for i, o := range offs {
 		o := o
-		k := ComputedKeyframe{Offset: &o, ComputedOffset: o, Easing: "linear", Values: map[string]string{}}
+		k := ComputedKeyframe{offset: o, hasOffset: true, ComputedOffset: o, Easing: "linear", Values: map[string]string{}}
 		for _, pn := range x.props {
 			for _, f := range x.frames[pn] {
 				if f.off == o {

@@ -2,7 +2,6 @@ package onerender
 
 import (
 	"math"
-	"strconv"
 )
 
 // The popups of the date, time, colour and datalist controls: a calendar, a
@@ -29,6 +28,8 @@ const (
 	opToday
 	opSwatch
 	opItem
+	opSecond
+	opTitle
 )
 
 // popCell is one thing in a popup: a button, a day, a row.
@@ -45,12 +46,15 @@ type popCell struct {
 	left  bool // text sits at the start of the cell
 	sw    Color
 	hasSw bool
+	look  popLook
+	today bool // the day or month the host calls today
 }
 
 // popup is a popup's box and its cells.
 type popup struct {
-	box   Rect
-	cells []popCell
+	box        Rect
+	cells      []popCell
+	borderless bool
 }
 
 // popState is what an open popup remembers.
@@ -61,11 +65,10 @@ type popState struct {
 	hot  int   // the cell under the pointer, -1 for none
 	hex  string
 	orig string // the value the picker opened on
-	// first is the first row a time list column shows once the user has
-	// scrolled it (scrolled says so); before that a column is centred on its
-	// chosen value as far as it scrolls.
-	first    [3]int
-	scrolled [3]bool
+	// first is the row each column of a time list shows first.
+	first [4]int
+	// months says a calendar shows the list of months in place of the days.
+	months bool
 	// dragY is where a touch drag over a time list last was, dragCol the
 	// column it scrolls (-1 for none) and dragMoved whether it has moved.
 	dragY     float64
@@ -125,6 +128,9 @@ func (p *Page) openPopup(id NodeID, c *ctl) {
 		if s.kind == dtLocal {
 			st.col = -1
 		}
+		if s.kind == dtTime || s.kind == dtLocal {
+			p.openTimeList(id, c)
+		}
 	case c.kind == ckColor:
 		st.cur = 0
 		for i, h := range p.paletteFor(id) {
@@ -176,7 +182,8 @@ func (p *Page) popMetricsOf(st *Style) popMetrics {
 
 // placePopup puts a popup of size w by h under the control, or above it when
 // there is no room below and room above. A popup that fits neither way stays
-// under the control and extends past the viewport, as a browser's does.
+// under the control and extends past the viewport, as a browser's does. It
+// starts on a whole pixel.
 func (p *Page) placePopup(r Rect, w, h float64) Rect {
 	vw, vh := p.Viewport()
 	y := r.Y + r.H
@@ -184,7 +191,7 @@ func (p *Page) placePopup(r Rect, w, h float64) Rect {
 		y = r.Y - h
 	}
 	x := math.Min(r.X, math.Max(0, vw-w))
-	return Rect{x, y, w, h}
+	return Rect{math.Round(x), math.Round(y), w, h}
 }
 
 // buildPopup makes the popup of the open control.
@@ -203,7 +210,8 @@ func (p *Page) buildPopup(id NodeID) (popup, bool) {
 	var w, h float64
 	switch {
 	case c.dt != nil:
-		w, h, pu.cells = p.dtPopupCells(id, c, m)
+		pu = p.dtPopup(id, c)
+		w, h = pu.box.W, pu.box.H
 	case c.kind == ckColor:
 		w, h, pu.cells = p.colorPopupCells(id, c, m)
 	case c.kind == ckText:
@@ -216,76 +224,6 @@ func (p *Page) buildPopup(id NodeID) (popup, bool) {
 	}
 	pu.box = p.placePopup(r, w, h)
 	return pu, true
-}
-
-func (m popMetrics) cell(x, y, w, h float64) Rect { return Rect{m.pad + x, m.pad + y, w, h} }
-
-// dtPopupCells lays out the calendar, the month grid or the time list.
-func (p *Page) dtPopupCells(id NodeID, c *ctl, m popMetrics) (w, h float64, cells []popCell) {
-	s := c.dt
-	ps := c.pop
-	switch s.kind {
-	case dtMonth:
-		return p.monthGridCells(id, c, m)
-	case dtTime:
-		w, h, cells = p.timeCells(id, c, m, 0, 0)
-		return w + 2*m.pad, h + 2*m.pad, cells
-	}
-	// a calendar of seven columns
-	cw := m.col
-	vy := int(1970 + floorDiv(ps.view, 12))
-	vm := int(ps.view-floorDiv(ps.view, 12)*12) + 1
-	cells = append(cells,
-		popCell{r: m.cell(0, 0, cw, m.row), text: "\u2039", op: opPrev, dis: !dtMonthInRange(vy, vm-1)},
-		popCell{r: m.cell(cw, 0, 5*cw, m.row), text: monthNames[vm-1] + " " + strconv.Itoa(vy)},
-		popCell{r: m.cell(6*cw, 0, cw, m.row), text: "\u203a", op: opNext, dis: !dtMonthInRange(vy, vm+1)},
-	)
-	for i, n := range [...]string{"Su", "Mo", "Tu", "We", "Th", "Fr", "Sa"} {
-		cells = append(cells, popCell{r: m.cell(float64(i)*cw, m.row, cw, m.row), text: n, dim: true})
-	}
-	first := daysFromCivil(vy, vm, 1)
-	start := first - int64(weekdayOf(first))
-	selDay, hasSel := dtSelectedDays(s)
-	for i := 0; i < 42; i++ {
-		d := start + int64(i)
-		_, dm, dd := civilFromDays(d)
-		cell := popCell{
-			r: m.cell(float64(i%7)*cw, m.row*float64(2+i/7), cw, m.row), text: strconv.Itoa(dd),
-			op: opDay, arg: d, dim: dm != vm, dis: !p.dtDayAllowed(id, s.kind, d), cur: d == ps.cur,
-		}
-		if hasSel {
-			if s.kind == dtWeek {
-				cell.sel = d >= selDay && d < selDay+7
-			} else {
-				cell.sel = d == selDay
-			}
-		}
-		cells = append(cells, cell)
-	}
-	fy := m.row * 8
-	cells = append(cells,
-		popCell{r: m.cell(0, fy, 3*cw, m.row), text: "Clear", op: opClear, left: true},
-		popCell{r: m.cell(4*cw, fy, 3*cw, m.row), text: "Today", op: opToday},
-	)
-	w, h = 7*cw+2*m.pad, 9*m.row+2*m.pad
-	if s.kind == dtLocal {
-		tw, _, tc := p.timeCells(id, c, m, 7*cw+m.pad, m.row*2)
-		cells = append(cells, tc...)
-		w += tw + m.pad
-	}
-	return w, h, cells
-}
-
-// dtMonthInRange reports whether month m of year y (m may be 0 or 13, for the
-// neighbours) is a month a calendar can show.
-func dtMonthInRange(y, m int) bool {
-	if m < 1 {
-		y, m = y-1, 12
-	}
-	if m > 12 {
-		y, m = y+1, 1
-	}
-	return y >= 1 && y <= dtMaxYear
 }
 
 // dtDayAllowed reports whether a day lies inside the min and max of a
@@ -308,84 +246,6 @@ func (p *Page) dtDayAllowed(id NodeID, k dtKind, day int64) bool {
 		return false
 	}
 	return true
-}
-
-// monthGridCells lays out the twelve months of a year.
-func (p *Page) monthGridCells(id NodeID, c *ctl, m popMetrics) (w, h float64, cells []popCell) {
-	s, ps := c.dt, c.pop
-	cw := m.col + 8
-	y := int(ps.view)
-	cells = append(cells,
-		popCell{r: m.cell(0, 0, cw, m.row), text: "\u2039", op: opPrev, dis: y <= 1},
-		popCell{r: m.cell(cw, 0, 2*cw, m.row), text: strconv.Itoa(y)},
-		popCell{r: m.cell(3*cw, 0, cw, m.row), text: "\u203a", op: opNext, dis: y >= dtMaxYear},
-	)
-	mn, mx, hasMin, hasMax := dtBounds(p.tree, id, dtMonth)
-	for i := 0; i < 12; i++ {
-		idx := int64(y-1970)*12 + int64(i)
-		cells = append(cells, popCell{
-			r: m.cell(float64(i%4)*cw, m.row*float64(1+i/4), cw, m.row), text: monthNames[i][:3], op: opMonth, arg: idx,
-			sel: s.v[fYear] == y && s.v[fMonth] == i+1, cur: idx == ps.cur, dis: hasMin && idx < mn || hasMax && idx > mx,
-		})
-	}
-	cells = append(cells,
-		popCell{r: m.cell(0, m.row*4, 2*cw, m.row), text: "Clear", op: opClear, left: true},
-		popCell{r: m.cell(2*cw, m.row*4, 2*cw, m.row), text: "This month", op: opToday},
-	)
-	return 4*cw + 2*m.pad, 5*m.row + 2*m.pad, cells
-}
-
-// timeColumns returns the values of the three columns of a time list: hours,
-// minutes (every step) and AM/PM.
-func (p *Page) timeColumns(id NodeID) (hours, mins []int, stepMin int) {
-	// the order of a 12-hour clock: 12, 1, 2 ... 11
-	for h := 0; h < 12; h++ {
-		hours = append(hours, (h+11)%12+1)
-	}
-	stepMin = 1
-	if step, any := dtStep(p.tree, id, dtTime); !any && step >= 60000 && step%60000 == 0 {
-		stepMin = int(min(step/60000, 60))
-	}
-	for v := 0; v < 60; v += stepMin {
-		mins = append(mins, v)
-	}
-	return hours, mins, stepMin
-}
-
-// timeCells lays out the columns of a time list at an offset. Each column
-// shows seven rows around its chosen value.
-func (p *Page) timeCells(id NodeID, c *ctl, m popMetrics, ox, oy float64) (w, h float64, cells []popCell) {
-	s, ps := c.dt, c.pop
-	hours, mins, _ := p.timeColumns(id)
-	cols := [][]int{hours, mins, {0, 1}}
-	chosen := [3]int{s.v[fHour], s.v[fMinute], s.v[fAMPM]}
-	ops := [3]popOp{opHour, opMinute, opAMPM}
-	cw := m.col
-	const rows = 7
-	for ci, vals := range cols {
-		si := 0
-		for i, v := range vals {
-			if v == chosen[ci] {
-				si = i
-			}
-		}
-		first := min(max(si-rows/2, 0), max(len(vals)-rows, 0))
-		if ps.scrolled[ci] {
-			first = min(max(ps.first[ci], 0), max(len(vals)-rows, 0))
-		}
-		for r := 0; r < rows && first+r < len(vals); r++ {
-			v := vals[first+r]
-			text := pad(v, 2)
-			if ci == 2 {
-				text = [...]string{"AM", "PM"}[v]
-			}
-			cells = append(cells, popCell{
-				r: Rect{ox + m.pad + float64(ci)*cw, oy + m.pad + float64(r)*m.row, cw, m.row}, text: text,
-				op: ops[ci], arg: int64(v), sel: chosen[ci] == v, cur: ps.col == ci && chosen[ci] == v,
-			})
-		}
-	}
-	return 3 * cw, rows * m.row, cells
 }
 
 // ---- colour and list popups ---------------------------------------------------
@@ -496,6 +356,10 @@ func (q *painter) paintPicker(id NodeID, c *ctl) {
 	pu, ok := p.buildPopup(id)
 	st := p.tree.nodes[id].style
 	if !ok || st == nil {
+		return
+	}
+	if c.dt != nil {
+		q.paintDatePopup(id, c, pu, st)
 		return
 	}
 	l := q.l
@@ -659,10 +523,16 @@ func (p *Page) popupPress(id NodeID, c *ctl, cell popCell) {
 	in := p.in()
 	ps := c.pop
 	switch cell.op {
+	case opTitle:
+		ps.months, ps.hot = !ps.months, -1
+		p.tree.mark(id, dirtyAttrs)
 	case opPrev, opNext:
 		d := int64(1)
 		if cell.op == opPrev {
 			d = -1
+		}
+		if ps.months {
+			d *= 12
 		}
 		ps.view += d
 		if c.dt != nil && c.dt.kind == dtMonth {
@@ -678,11 +548,21 @@ func (p *Page) popupPress(id NodeID, c *ctl, cell popCell) {
 		}
 	case opMonth:
 		s := c.dt
+		if ps.months {
+			// The calendar goes to the month chosen, the keyboard to the same
+			// day of it.
+			_, _, d := civilFromDays(ps.cur)
+			y, m := calendarView(cell.arg)
+			ps.cur = daysFromCivil(y, m, min(d, daysInMonth(y, m)))
+			ps.view, ps.months, ps.hot = cell.arg, false, -1
+			p.tree.mark(id, dirtyAttrs)
+			break
+		}
 		y := 1970 + int(floorDiv(cell.arg, 12))
 		s.v[fYear], s.v[fMonth] = y, int(cell.arg-floorDiv(cell.arg, 12)*12)+1
 		p.fieldsChanged(id, c)
 		p.closePopup()
-	case opHour, opMinute, opAMPM:
+	case opHour, opMinute, opSecond, opAMPM:
 		p.dtSetTimeField(id, c, cell.op, int(cell.arg))
 	case opClear:
 		c.dt.clear()
@@ -746,16 +626,10 @@ func (p *Page) dtSetTimeField(id NodeID, c *ctl, op popOp, v int) {
 			s.v[fAMPM] = ap
 		}
 	}
-	switch op {
-	case opHour:
-		s.v[fHour] = v
-		c.pop.col = 0
-	case opMinute:
-		s.v[fMinute] = v
-		c.pop.col = 1
-	case opAMPM:
-		s.v[fAMPM] = v
-		c.pop.col = 2
+	for i, col := range p.timeColumns(id, c) {
+		if col.op == op {
+			s.v[col.field], c.pop.col = v, i
+		}
 	}
 	p.fieldsChanged(id, c)
 }
@@ -768,6 +642,15 @@ func (p *Page) pickerKey(id NodeID, c *ctl, k KeyInput) bool {
 	ps := c.pop
 	if ps == nil {
 		return false
+	}
+	if ps.months && k.Key != "Tab" {
+		// Keys work the days: any one leaves the month list, and Escape does
+		// no more than that.
+		ps.months, ps.hot = false, -1
+		p.tree.mark(id, dirtyAttrs)
+		if k.Key == "Escape" {
+			return true
+		}
 	}
 	switch k.Key {
 	case "Escape":
@@ -931,45 +814,30 @@ func (p *Page) timePickerKey(id NodeID, c *ctl, k KeyInput) bool {
 	case "ArrowLeft":
 		ps.col = max(ps.col-1, 0)
 	case "ArrowRight":
-		ps.col = min(ps.col+1, 2)
+		ps.col = min(ps.col+1, len(p.timeColumns(id, c))-1)
 	case "ArrowUp", "ArrowDown":
 		d := 1
 		if k.Key == "ArrowUp" {
 			d = -1
 		}
-		hours, mins, stepMin := p.timeColumns(id)
-		switch ps.col {
-		case 0:
-			cur := indexOfInt(hours, s.v[fHour])
-			if cur < 0 {
-				cur = 0
-				d = 0
-			}
-			p.dtSetTimeField(id, c, opHour, hours[min(max(cur+d, 0), len(hours)-1)])
-		case 1:
-			cur := indexOfInt(mins, s.v[fMinute])
-			if cur < 0 {
-				cur, d = 0, 0
-			}
-			p.dtSetTimeField(id, c, opMinute, mins[min(max(cur+d, 0), len(mins)-1)])
-			_ = stepMin
-		default:
-			v := s.v[fAMPM]
-			if v < 0 {
-				v = 0
-			} else {
-				v = 1 - v
-			}
-			p.dtSetTimeField(id, c, opAMPM, v)
+		cols := p.timeColumns(id, c)
+		ps.col = min(max(ps.col, 0), len(cols)-1)
+		col := cols[ps.col]
+		n := len(col.values)
+		// The lists go round; an empty field takes the first value.
+		i := indexOfInt(col.values, s.v[col.field])
+		if i < 0 {
+			i = 0
+		} else {
+			i = (i + d + n) % n
 		}
-		ps.col = min(max(ps.col, 0), 2)
+		showTimeRow(ps, ps.col, i, n, d)
+		p.dtSetTimeField(id, c, col.op, col.values[i])
 	case "Enter", " ":
 		p.closePopup()
 	default:
 		return false
 	}
-	// A key brings the chosen values back into view.
-	ps.scrolled = [3]bool{}
 	p.tree.mark(id, dirtyAttrs)
 	return true
 }
@@ -1036,9 +904,6 @@ func (p *Page) colorPopupKey(id NodeID, c *ctl, k KeyInput) bool {
 
 // ---- scrolling a time list ---------------------------------------------------
 
-// timeListRows is how many rows of a time list column show at once.
-const timeListRows = 7
-
 // timeListAt finds the column of the open time popup under a point.
 func (p *Page) timeListAt(x, y float64) (id NodeID, c *ctl, col int, ok bool) {
 	id, c = p.openPicker()
@@ -1049,48 +914,67 @@ func (p *Page) timeListAt(x, y float64) (id NodeID, c *ctl, col int, ok bool) {
 	if !built || x < pu.box.X || x >= pu.box.X+pu.box.W || y < pu.box.Y || y >= pu.box.Y+pu.box.H {
 		return NoNode, nil, 0, false
 	}
-	for _, ce := range pu.cells {
-		if ce.op != opHour && ce.op != opMinute && ce.op != opAMPM {
-			continue
-		}
-		if x >= pu.box.X+ce.r.X && x < pu.box.X+ce.r.X+ce.r.W {
-			return id, c, int(ce.op - opHour), true
+	for i, tc := range p.timeColumns(id, c) {
+		for _, ce := range pu.cells {
+			if ce.op == tc.op && x >= pu.box.X+ce.r.X && x < pu.box.X+ce.r.X+ce.r.W {
+				return id, c, i, true
+			}
 		}
 	}
 	return NoNode, nil, 0, false
 }
 
-// scrollTimeList moves a column of the open time popup by rows (positive is
-// down), reaching every row; it reports whether the list moved.
-func (p *Page) scrollTimeList(id NodeID, c *ctl, col, rows int) bool {
+// scrollTimeList turns a column of the open time popup by rows (positive is
+// down). A column long enough to scroll goes round.
+func (p *Page) scrollTimeList(id NodeID, c *ctl, col, rows int) {
 	ps := c.pop
-	hours, mins, _ := p.timeColumns(id)
-	n := [3]int{len(hours), len(mins), 2}[col]
-	maxFirst := max(n-timeListRows, 0)
-	cur := ps.first[col]
-	if !ps.scrolled[col] {
-		// Start from where the column is centred now.
-		chosen := [3]int{c.dt.v[fHour], c.dt.v[fMinute], c.dt.v[fAMPM]}[col]
-		si := 0
-		for i, v := range [3][]int{hours, mins, {0, 1}}[col] {
-			if v == chosen {
-				si = i
-			}
-		}
-		cur = min(max(si-timeListRows/2, 0), maxFirst)
+	n := len(p.timeColumns(id, c)[col].values)
+	if n <= timeListRows {
+		return
 	}
-	next := min(max(cur+rows, 0), maxFirst)
-	if next == cur {
+	ps.first[col], ps.hot = ((ps.first[col]+rows)%n+n)%n, -1
+	p.tree.mark(id, dirtyAttrs)
+}
+
+// wheelYears scrolls the years of an open month grid: a year for each notch,
+// which is 100 px or three lines.
+func (p *Page) wheelYears(x, y, dy float64, mode WheelMode) bool {
+	id, c, pu, _, inside := p.pickerCellAt(x, y)
+	if c == nil || !inside || c.dt == nil || c.dt.kind != dtMonth {
 		return false
 	}
-	ps.first[col], ps.scrolled[col], ps.hot = next, true, -1
-	p.tree.mark(id, dirtyAttrs)
+	ps := c.pop
+	switch mode {
+	case WheelLine:
+		ps.wheelAcc += dy / 3
+	case WheelPage:
+		ps.wheelAcc += dy
+	default:
+		ps.wheelAcc += dy / 100
+	}
+	for ; ps.wheelAcc >= 1; ps.wheelAcc-- {
+		for _, ce := range pu.cells {
+			if ce.op == opNext && ps.view < dtMaxYear {
+				p.popupPress(id, c, ce)
+			}
+		}
+	}
+	for ; ps.wheelAcc <= -1; ps.wheelAcc++ {
+		for _, ce := range pu.cells {
+			if ce.op == opPrev && ps.view > 1 {
+				p.popupPress(id, c, ce)
+			}
+		}
+	}
 	return true
 }
 
-// pickerWheel scrolls the time list under a wheel turn and reports whether
-// the popup took the turn (a turn over its list is never the page's).
+// pickerWheel scrolls the list under a wheel turn and reports whether the
+// popup took the turn (a turn over its list is never the page's).
 func (p *Page) pickerWheel(x, y, dy float64, mode WheelMode) bool {
+	if p.wheelYears(x, y, dy, mode) {
+		return true
+	}
 	id, c, col, ok := p.timeListAt(x, y)
 	if !ok {
 		return false
@@ -1099,14 +983,13 @@ func (p *Page) pickerWheel(x, y, dy float64, mode WheelMode) bool {
 		return true
 	}
 	ps := c.pop
-	m := p.popMetricsOf(p.tree.nodes[id].style)
 	switch mode {
 	case WheelLine:
 		ps.wheelAcc += dy
 	case WheelPage:
 		ps.wheelAcc += dy * timeListRows
 	default:
-		ps.wheelAcc += dy / m.row
+		ps.wheelAcc += dy / timeCellH
 	}
 	rows := int(ps.wheelAcc)
 	ps.wheelAcc -= float64(rows)
@@ -1137,10 +1020,9 @@ func (p *Page) pickerTouch(action PointerAction, x, y float64) bool {
 		if ps.dragCol < 0 {
 			return false
 		}
-		m := p.popMetricsOf(p.tree.nodes[id].style)
 		// Content follows the finger: dragging up shows later rows.
-		if rows := int((ps.dragY - y) / m.row); rows != 0 {
-			ps.dragY -= float64(rows) * m.row
+		if rows := int((ps.dragY - y) / timeCellH); rows != 0 {
+			ps.dragY -= float64(rows) * timeCellH
 			ps.dragMoved = true
 			p.scrollTimeList(id, c, ps.dragCol, rows)
 		}

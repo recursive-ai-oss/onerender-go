@@ -109,8 +109,8 @@ func TestScrollMoveFramesEqualFullRender(t *testing.T) {
 					}
 					got := image.NewNRGBA(old.Rect)
 					copy(got.Pix, old.Pix)
-					if mv := d.Moves(); len(mv) == 1 {
-						if src, dx, dy, ok := mv[0].ToDevicePixels(dpr); ok {
+					if mv, found := d.Move(); found {
+						if src, dx, dy, ok := mv.ToDevicePixels(dpr); ok {
 							moves++
 							applyMove(got, old, src, dx, dy)
 							for _, r := range d.Residual() {
@@ -134,7 +134,7 @@ func TestScrollMoveFramesEqualFullRender(t *testing.T) {
 						}
 						o := got.PixOffset(bx0, by0)
 						t.Logf("differs in %d,%d-%d,%d got %v want %v old %v", bx0, by0, bx1, by1, got.Pix[o:o+4], want.Pix[o:o+4], old.Pix[old.PixOffset(bx0, by0+86):old.PixOffset(bx0, by0+86)+4])
-						t.Fatalf("frame %d: moved frame differs from a full render (moves %v, residual %v, damage %v)", i, d.Moves(), d.Residual(), d.Rects())
+						t.Fatalf("frame %d: moved frame differs from a full render (moves %v, residual %v, damage %v)", i, moveText(&d), d.Residual(), d.Rects())
 					}
 					prev, cur = cur, prev
 					old = want
@@ -164,13 +164,13 @@ func TestMoveSurvivesLaterDamage(t *testing.T) {
 	add := onerender.Rect{X: 100, Y: 100, W: 20, H: 20}
 	for _, keep := range []bool{false, true} {
 		var d onerender.DamageRegion
-		d.KeepsMoveOverLaterDamage = keep
+		d.KeepMoveOverLaterDamage(keep)
 		onerender.ComputeDamage(prev, cur, &d)
-		if len(d.Moves()) != 1 {
+		if _, found := d.Move(); !found {
 			t.Fatalf("no move to start with")
 		}
 		d.Add(add)
-		if got := len(d.Moves()) == 1; got != keep {
+		if _, got := d.Move(); got != keep {
 			t.Errorf("keep=%v: move kept after Add = %v", keep, got)
 		}
 		if keep {

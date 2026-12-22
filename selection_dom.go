@@ -1,5 +1,7 @@
 package onerender
 
+import "fmt"
+
 // The selection as the DOM's Selection and Range describe it (DOM Standard
 // section 5, Selection API). A boundary point is a [TextPosition]: a node and
 // an offset, UTF-16 units into the data of a text node and a child index for
@@ -18,30 +20,42 @@ func (p *Page) pointLength(id NodeID) int {
 	return p.childCount(id)
 }
 
-// validPoint reports whether pt names a node of the document and an offset
-// within it.
-func (p *Page) validPoint(pt TextPosition) bool {
+// ErrNoSelection is returned by [Page.ExtendSelection] when the document has
+// no selection to extend. It matches [ErrInvalidArgument].
+var ErrNoSelection error = argError("onerender: the document has no selection")
+
+// checkPoint returns nil when pt names a node of the document and an offset
+// within it, [ErrNotConnected] for a node that is not in the document, and an
+// error matching [ErrInvalidArgument] for an offset outside the node.
+func (p *Page) checkPoint(pt TextPosition) error {
 	t := p.tree
 	if t == nil || !t.valid(pt.Node) || t.nodes[pt.Node].removed || t.nodes[pt.Node].synth || t.nodes[pt.Node].pseudo != PseudoNone {
-		return false
+		return ErrNotConnected
 	}
-	return pt.Offset >= 0 && pt.Offset <= p.pointLength(pt.Node)
+	if pt.Offset < 0 || pt.Offset > p.pointLength(pt.Node) {
+		return fmt.Errorf("%w: offset %d is outside the node", ErrInvalidArgument, pt.Offset)
+	}
+	return nil
 }
 
 // SelectBetween makes the selection run from anchor to focus, as
-// Selection.setBaseAndExtent does, and returns true. Either point may name any
-// node of the document; the selection keeps the points as given, so its focus
-// may come before its anchor. It returns false and leaves the selection as it
-// was when a node is not in the document or an offset is beyond its node. A
-// change fires selectionchange at the document, and any selection in a text
-// control is cleared.
-func (p *Page) SelectBetween(anchor, focus TextPosition) bool {
+// Selection.setBaseAndExtent does. Either point may name any node of the
+// document; the selection keeps the points as given, so its focus may come
+// before its anchor. It returns [ErrNotConnected] when a node is not in the
+// document and an error matching [ErrInvalidArgument] when an offset is beyond
+// its node, and leaves the selection as it was. A change fires
+// selectionchange at the document, and any selection in a text control is
+// cleared.
+func (p *Page) SelectBetween(anchor, focus TextPosition) error {
 	p.Layout()
-	if !p.validPoint(anchor) || !p.validPoint(focus) {
-		return false
+	if err := p.checkPoint(anchor); err != nil {
+		return err
+	}
+	if err := p.checkPoint(focus); err != nil {
+		return err
 	}
 	p.setFreeSelection(anchor, focus)
-	return true
+	return nil
 }
 
 // setFreeSelection stores a selection whose points are any boundary points.
@@ -51,30 +65,31 @@ func (p *Page) setFreeSelection(a, f TextPosition) {
 }
 
 // CollapseSelection puts a caret at pos, as Selection.collapse does. It
-// returns false, leaving the selection as it was, when pos is not a point of
-// the document.
-func (p *Page) CollapseSelection(pos TextPosition) bool {
+// returns the errors of [Page.SelectBetween], leaving the selection as it was,
+// when pos is not a point of the document.
+func (p *Page) CollapseSelection(pos TextPosition) error {
 	return p.SelectBetween(pos, pos)
 }
 
 // ExtendSelection moves the focus to pos and keeps the anchor, as
-// Selection.extend does. It returns false when the document has no selection
-// or pos is not a point of the document.
-func (p *Page) ExtendSelection(pos TextPosition) bool {
+// Selection.extend does. It returns [ErrNoSelection] when the document has no
+// selection, and the errors of [Page.SelectBetween] when pos is not a point of
+// the document.
+func (p *Page) ExtendSelection(pos TextPosition) error {
 	a, _, ok := p.selectionPoints()
 	if !ok {
-		return false
+		return ErrNoSelection
 	}
 	return p.SelectBetween(a, pos)
 }
 
 // SelectAllChildren selects everything inside id, from before its first child
-// to after its last, as Selection.selectAllChildren does. It returns false
-// when id is not a node of the document.
-func (p *Page) SelectAllChildren(id NodeID) bool {
+// to after its last, as Selection.selectAllChildren does. It returns
+// [ErrNotConnected] when id is not a node of the document.
+func (p *Page) SelectAllChildren(id NodeID) error {
 	p.Layout()
 	if p.tree == nil || !p.tree.valid(id) {
-		return false
+		return ErrNotConnected
 	}
 	return p.SelectBetween(TextPosition{id, 0}, TextPosition{id, p.pointLength(id)})
 }

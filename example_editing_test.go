@@ -28,7 +28,7 @@ func ExamplePage_editingHost() {
 		page.KeyDown(k)
 		page.KeyUp(k)
 	}
-	page.ToggleFormat(onerender.Bold)
+	page.ToggleFormat(onerender.FormatBold)
 	page.InsertText("bold")
 	fmt.Println(page.DOMNode(host).InnerHTML())
 

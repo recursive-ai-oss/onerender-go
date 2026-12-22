@@ -108,8 +108,10 @@ type AnimationTiming struct {
 
 // Keyframe is one keyframe of a script animation.
 type Keyframe struct {
-	// Offset in 0..1; nil spreads the keyframe evenly between its neighbours.
-	Offset *float64
+	// Offset is the keyframe's position in 0..1, when HasOffset is set; a
+	// keyframe without one is spread evenly between its neighbours.
+	Offset    float64
+	HasOffset bool
 	// Easing applies from this keyframe to the next; "" is linear.
 	Easing    string
 	Composite CompositeOperation
@@ -129,13 +131,45 @@ type AnimateOptions struct {
 }
 
 // AnimationError is the error of an animation call that Web Animations
-// defines an exception for. Name is that exception's name.
+// defines an exception for. Name is that exception's name, for display; match
+// the kind with errors.Is against [ErrAnimationInvalidState],
+// [ErrAnimationNotSupported] or [ErrAnimationType].
 type AnimationError struct {
 	Name string
 	Msg  string
 }
 
+// Error returns "onerender: animation: " followed by the exception name and
+// the message.
 func (e *AnimationError) Error() string { return "onerender: animation: " + e.Name + ": " + e.Msg }
+
+// Unwrap returns the sentinel of the exception's kind, or nil for a name that
+// has none.
+func (e *AnimationError) Unwrap() error {
+	switch e.Name {
+	case "InvalidStateError":
+		return ErrAnimationInvalidState
+	case "NotSupportedError":
+		return ErrAnimationNotSupported
+	case "TypeError":
+		return ErrAnimationType
+	}
+	return nil
+}
+
+// The kinds of [AnimationError], matched with errors.Is.
+var (
+	// ErrAnimationInvalidState is the InvalidStateError of Web Animations: the
+	// call is not allowed in the animation's state (finishing an infinite
+	// animation, pausing one at its end, too many animations).
+	ErrAnimationInvalidState = errors.New("onerender: animation: invalid state")
+	// ErrAnimationNotSupported is the NotSupportedError of Web Animations: the
+	// request is valid but this page cannot do it.
+	ErrAnimationNotSupported = errors.New("onerender: animation: not supported")
+	// ErrAnimationType is the TypeError of Web Animations: an argument is
+	// invalid (timing, easing, keyframe offset, playback rate, time, composite).
+	ErrAnimationType = errors.New("onerender: animation: invalid argument")
+)
 
 // ErrAnimationNoNode is returned by [Page.Animate] for a target that is not an
 // element of a document page, or has no style to animate.
@@ -145,13 +179,19 @@ func animTypeError(msg string) error  { return &AnimationError{"TypeError", msg}
 func animStateError(msg string) error { return &AnimationError{"InvalidStateError", msg} }
 
 // AnimationEvent is an event of an animation: Type is "finish", "cancel" or
-// "remove". CurrentTime is nil when it is unresolved (cancel).
+// "remove".
 type AnimationEvent struct {
 	Animation    *Animation
 	Type         string
-	CurrentTime  *float64
 	TimelineTime float64
+
+	currentTime    float64
+	hasCurrentTime bool
 }
+
+// CurrentTime returns the animation's current time when the event fired, and
+// false when it was unresolved (cancel).
+func (e AnimationEvent) CurrentTime() (float64, bool) { return e.currentTime, e.hasCurrentTime }
 
 // Animation is an animation: a script animation made by [Page.Animate], or a
 // read-only view of a CSS animation or transition ([Page.Animations]).
@@ -196,12 +236,17 @@ func (p *Page) scripts() *scriptAnims {
 	return p.sa
 }
 
+// AnimationListener receives the events of script animations; see
+// [Page.SetAnimationListener]. It is called on the goroutine that drives the
+// page.
+type AnimationListener func(AnimationEvent)
+
 // SetAnimationListener sets the function that receives the finish, cancel
 // and remove events of script animations. Events are queued when they happen
 // and delivered, in the order they happened, when the host's clock advances
 // or a frame runs ([Page.Advance], [Page.SetTime], [Page.Frame]). nil removes
 // the listener (events are dropped).
-func (p *Page) SetAnimationListener(fn func(AnimationEvent)) { p.scripts().listener = fn }
+func (p *Page) SetAnimationListener(fn AnimationListener) { p.scripts().listener = fn }
 
 const maxScriptAnims = 100000
 
@@ -272,14 +317,14 @@ func validateKeyframes(in []Keyframe) ([]Keyframe, error) {
 	out := make([]Keyframe, len(in))
 	last := 0.0
 	for i, k := range in {
-		if k.Offset != nil {
-			o := *k.Offset
+		if k.HasOffset {
+			o := k.Offset
 			if !(o >= 0 && o <= 1) || o < last {
 				return nil, animTypeError("keyframe offset out of range or order")
 			}
 			last = o
-			v := o
-			k.Offset = &v
+		} else {
+			k.Offset = 0
 		}
 		if k.Easing != "" {
 			if _, ok := ParseEasing(k.Easing); !ok {
@@ -403,7 +448,7 @@ func (a *Animation) queue(typ string) {
 	now := a.now()
 	ev := AnimationEvent{Animation: a, Type: typ, TimelineTime: now}
 	if ct, ok := a.ct(now); ok && typ != "cancel" {
-		ev.CurrentTime = &ct
+		ev.currentTime, ev.hasCurrentTime = ct, true
 	}
 	s := a.p.scripts()
 	if len(s.events) < 1<<16 {
@@ -781,11 +826,19 @@ func (a *Animation) SetKeyframes(kfs []Keyframe) error {
 	return nil
 }
 
-// SetComposite sets the effect's composite operation.
-func (a *Animation) SetComposite(c CompositeOperation) {
+// SetComposite sets the effect's composite operation. An operation outside
+// [CompositeAuto] to [CompositeAccumulate] is a TypeError [AnimationError]
+// ([ErrAnimationType]) and changes nothing. It does nothing on a CSS origin
+// animation.
+func (a *Animation) SetComposite(c CompositeOperation) error {
+	if c > CompositeAccumulate {
+		return animTypeError("invalid composite operation")
+	}
 	if a.origin == AnimationOriginScript {
 		a.comp = c
+		a.touch()
 	}
+	return nil
 }
 
 // SetTarget moves the effect to another element (KeyframeEffect.target); nil
@@ -889,14 +942,26 @@ func (a *Animation) Timing() AnimationTiming {
 }
 
 // ComputedTiming is the effect's computed timing (AnimationEffect.getComputedTiming).
-// Optional values are nil while unresolved.
+// The optional values are read with LocalTime, Progress and CurrentIteration,
+// which report false while the value is unresolved.
 type ComputedTiming struct {
-	EndTime          float64
-	ActiveDuration   float64
-	LocalTime        *float64
-	Progress         *float64
-	CurrentIteration *float64
+	EndTime        float64
+	ActiveDuration float64
+
+	localTime, progress, iteration          float64
+	hasLocalTime, hasProgress, hasIteration bool
 }
+
+// LocalTime is the animation's current time, and false when it is unresolved.
+func (c ComputedTiming) LocalTime() (float64, bool) { return c.localTime, c.hasLocalTime }
+
+// Progress is the progress through the current iteration after the easing,
+// and false when the effect does not apply.
+func (c ComputedTiming) Progress() (float64, bool) { return c.progress, c.hasProgress }
+
+// CurrentIteration is the iteration number, and false when the effect does
+// not apply.
+func (c ComputedTiming) CurrentIteration() (float64, bool) { return c.iteration, c.hasIteration }
 
 // ComputedTiming resolves the effect's timing at the animation's current
 // time: the progress through the current iteration after the easing, and the
@@ -912,11 +977,11 @@ func (a *Animation) ComputedTiming() ComputedTiming {
 	}
 	out := ComputedTiming{EndTime: c.end, ActiveDuration: c.activeDur}
 	if ok {
-		out.LocalTime = &ct
+		out.localTime, out.hasLocalTime = ct, true
 	}
 	if c.hasProgress {
-		pr, it := c.progress, c.iteration
-		out.Progress, out.CurrentIteration = &pr, &it
+		out.progress, out.iteration = c.progress, c.iteration
+		out.hasProgress, out.hasIteration = true, true
 	}
 	return out
 }
@@ -924,13 +989,17 @@ func (a *Animation) ComputedTiming() ComputedTiming {
 // Keyframes returns the keyframes with their offsets spread (ComputedOffset),
 // easing and composite operation, and their values by property name.
 type ComputedKeyframe struct {
-	// Offset is the specified offset, nil when it was not given.
-	Offset         *float64
 	ComputedOffset float64
 	Easing         string
 	Composite      CompositeOperation
 	Values         map[string]string
+
+	offset    float64
+	hasOffset bool
 }
+
+// Offset is the specified offset, and false when it was not given.
+func (k ComputedKeyframe) Offset() (float64, bool) { return k.offset, k.hasOffset }
 
 // Keyframes returns the effect's keyframes as getKeyframes does.
 func (a *Animation) Keyframes() []ComputedKeyframe {
@@ -948,7 +1017,11 @@ func (a *Animation) Keyframes() []ComputedKeyframe {
 		for n, v := range k.Values {
 			vals[n] = v
 		}
-		out[i] = ComputedKeyframe{Offset: k.Offset, ComputedOffset: offs[i], Easing: ease, Composite: k.Composite, Values: vals}
+		ck := ComputedKeyframe{ComputedOffset: offs[i], Easing: ease, Composite: k.Composite, Values: vals}
+		if k.HasOffset {
+			ck.offset, ck.hasOffset = k.Offset, true
+		}
+		out[i] = ck
 	}
 	return out
 }
@@ -967,8 +1040,8 @@ func spreadOffsets(kfs []Keyframe) []float64 {
 	}
 	known := make([]bool, n)
 	for i, k := range kfs {
-		if k.Offset != nil {
-			out[i], known[i] = *k.Offset, true
+		if k.HasOffset {
+			out[i], known[i] = k.Offset, true
 		}
 	}
 	if !known[0] {

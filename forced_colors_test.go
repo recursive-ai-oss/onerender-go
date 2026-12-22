@@ -125,7 +125,7 @@ func TestGetAppRegion(t *testing.T) {
 		{-1, 10, AppRegionNone},
 		{1000, 10, AppRegionNone},
 	} {
-		if got := p.GetAppRegion(c.x, c.y); got != c.want {
+		if got := p.AppRegionAt(c.x, c.y); got != c.want {
 			t.Errorf("GetAppRegion(%v, %v) = %v, want %v", c.x, c.y, got, c.want)
 		}
 	}
