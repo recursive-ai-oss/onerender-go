@@ -8,7 +8,7 @@ import (
 	"recursiveai.org/go/oneimage"
 )
 
-// Animated images. A GIF or animated WebP shows one frame at a time; each
+// Animated images. A GIF, APNG or animated WebP shows one frame at a time; each
 // frame has an image handle of its own, so a frame change is a repaint that
 // puts another handle in the display list and never a relayout (the image
 // keeps its size). oneimage composites every frame to the full canvas, so
@@ -50,14 +50,17 @@ type imageAnimState struct {
 	paused bool
 }
 
-// initAnim looks at a freshly loaded raster image and, when it is a GIF or
-// WebP with several frames, decodes them and sets up its playback.
+// initAnim looks at a freshly loaded raster image and, when it is a GIF, PNG
+// or WebP with several frames, decodes them and sets up its playback. An
+// APNG's frames come composed as its dispose and blend operations say, and its
+// num_plays is the play count (PNG Specification, third edition, section
+// 11.3.6).
 func initAnim(data []byte) *imgAnim {
 	info, err := oneimage.IdentifyBytes(data)
 	if err != nil || info.NumFrames < 2 || info.NumFrames > maxAnimFrames {
 		return nil
 	}
-	if info.Format != "gif" && info.Format != "webp" {
+	if info.Format != "gif" && info.Format != "webp" && info.Format != "png" {
 		return nil
 	}
 	if info.Width <= 0 || info.Height <= 0 || info.Width*info.Height*info.NumFrames > maxAnimPixels {

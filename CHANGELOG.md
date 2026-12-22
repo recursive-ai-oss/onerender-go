@@ -286,6 +286,7 @@ All notable changes to this module are documented here. The format follows [Keep
 - A click on a control inside a `label` is that control's own: the label no longer forwards it to the control it labels. Page Up and Page Down in a textarea move the caret by a page. A form reset closes an open picker and keeps custom validity messages.
 
 ### Fixed
+- An APNG plays with the page clock as a GIF does, with its frame delays, dispose and blend operations and play count. Before, only its first frame showed.
 - A `source` of a `picture` with a `media` attribute is used when its query matches, and the picture is chosen again when the viewport, the pixel ratio or the media features change, with its `load` or `error` event. Before, such a source was always skipped.
 - Incremental layout equals a full layout in vertical writing modes: a box whose own mode matched its container's and stopped matching (or the reverse) is laid out again, the layout cache tells the frame and formatting context a box was laid out in, a box of another mode measures again when the size of its parent changes, a vertical container's own width counts as the limit its children of another mode get, and the marker of an item with no line sits at the item's top however the margin above it was split.
 - A box of another writing mode in a right-to-left vertical container lies against the container's inline-start (bottom) edge when its margins over-constrain it, and so do the items of a right-to-left vertical flex column.
