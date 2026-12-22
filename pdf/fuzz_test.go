@@ -9,7 +9,7 @@ import (
 	"recursiveai.org/go/onerender/render"
 )
 
-var fuzzOpts = render.PDFOptions{File: pdf.Options{Page: pdf.PageSetup{Width: 300, Height: 200, Margin: [4]float64{10, 10, 10, 10}}, MaxPages: 50}, Outline: &render.OutlineOptions{}}
+var fuzzOpts = render.PDFOptions{File: pdf.Options{Page: pdf.PageSetup{Width: 300, Height: 200, Margin: [4]float64{10, 10, 10, 10}}, MaxPages: 50}, Outline: true}
 
 func FuzzHTML(f *testing.F) {
 	f.Add(sample)

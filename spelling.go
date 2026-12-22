@@ -905,7 +905,7 @@ func (p *Page) ReplaceMisspelling(m Misspelling, text string) bool {
 	if !ok1 || !ok2 || text == "" {
 		return false
 	}
-	if p.SetSelection(from, to) != nil {
+	if !p.SetSelection(from, to) {
 		return false
 	}
 	ok := p.hostInsert(c.id, text, "insertReplacementText", "")

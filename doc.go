@@ -159,7 +159,9 @@
 // [ErrNotConnected] or [ErrMediaRange]); a limit that stops work matches
 // [ErrLimit]. A host answer (a chosen colour, files, a picked option) returns
 // whether the control took it. A number that can be absent is a value and an
-// ok, never a pointer.
+// ok, never a pointer. [Page.SetSelection] reports a refusal with a bool and
+// [Page.SetSelectionRange] leaves a node that is not an editable text control
+// alone.
 //
 // Nothing runs on its own: the page starts no goroutines and reads no clock.
 // Every callback a host sets ([Page.SetSubmitHandler], [Page.SetAnimationListener],

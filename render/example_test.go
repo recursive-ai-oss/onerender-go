@@ -110,7 +110,7 @@ func ExamplePDF_outline() {
 	const html = `<html lang="en"><title>Guide</title>
 <h1>One</h1><p><a href="#two">next</a> <a href="https://example.com/">site</a></p>
 <h1 id="two" style="break-before:page">Two</h1>`
-	po := render.PDFOptions{File: pdf.Options{Links: pdf.LinksInternalOnly}, Outline: &render.OutlineOptions{}}
+	po := render.PDFOptions{File: pdf.Options{Links: pdf.LinksInternalOnly}, Outline: true}
 	file, res, err := render.PDFBytes(html, "", render.Options{}, po)
 	if err != nil {
 		log.Fatal(err)

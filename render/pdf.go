@@ -25,11 +25,13 @@ type PDFOptions struct {
 	// Pixels field is set by the call and any value is replaced. Its BaseURL,
 	// when empty, is [Options.BaseURL].
 	File pdf.Options
-	// Outline, when not nil, writes bookmarks: one per rendered h1 to h6 in
-	// document order, titled with the heading's text. A level that skips nests
-	// one step below the entry before it. Nil writes none; a pointer to the
-	// zero [OutlineOptions] writes them for every heading.
-	Outline *OutlineOptions
+	// Outline writes bookmarks: one per rendered h1 to h6 in document order,
+	// titled with the heading's text. A level that skips nests one step
+	// below the entry before it.
+	Outline bool
+	// OutlineOptions limit the bookmarks Outline writes; the zero value means
+	// the defaults. Values out of range are refused even without Outline.
+	OutlineOptions OutlineOptions
 }
 
 // OutlineOptions configure the bookmarks of [PDFOptions.Outline].
@@ -91,8 +93,8 @@ func PDFContext(ctx context.Context, w io.Writer, html, css string, o Options, p
 	if err := fo.Validate(); err != nil {
 		return pdf.Result{}, err
 	}
-	if ol := po.Outline; ol != nil && (ol.MinLevel < 0 || ol.MaxLevel < 0 || ol.MaxLevel > 6 || ol.MaxEntries < 0 ||
-		(ol.MaxLevel != 0 && ol.MinLevel > ol.MaxLevel)) {
+	if ol := po.OutlineOptions; ol.MinLevel < 0 || ol.MaxLevel < 0 || ol.MaxLevel > 6 || ol.MaxEntries < 0 ||
+		(ol.MaxLevel != 0 && ol.MinLevel > ol.MaxLevel) {
 		return pdf.Result{}, fmt.Errorf("%w: outline levels %d to %d, at most %d entries", onerender.ErrInvalidArgument,
 			ol.MinLevel, ol.MaxLevel, ol.MaxEntries)
 	}
@@ -201,11 +203,7 @@ func documentTitle(doc *onehtml.Document) string {
 // addTargets gives the writer the destinations links point to and the
 // bookmarks of the headings.
 func addTargets(w *pdf.Writer, p *onerender.Page, pd *onerender.PagedDocument, doc *onehtml.Document, po PDFOptions) error {
-	outline := po.Outline != nil
-	var ol OutlineOptions
-	if outline {
-		ol = *po.Outline
-	}
+	outline, ol := po.Outline, po.OutlineOptions
 	minLevel, maxLevel, maxEntries := max(ol.MinLevel, 1), ol.MaxLevel, ol.MaxEntries
 	if maxLevel == 0 {
 		maxLevel = 6

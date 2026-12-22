@@ -17,7 +17,7 @@ func selectIn(t *testing.T, p *Page, e NodeID, para, from, to int) {
 	t.Helper()
 	pn := kid(p, e, para)
 	tx := kid(p, pn, 0)
-	if p.SetSelection(TextPosition{tx, from}, TextPosition{tx, to}) != nil {
+	if !p.SetSelection(TextPosition{tx, from}, TextPosition{tx, to}) {
 		t.Fatal("SetSelection refused")
 	}
 }
