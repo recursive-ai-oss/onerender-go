@@ -374,6 +374,12 @@ func (p *Page) noteDirty(id NodeID, f uint8) {
 		}
 		if box == nil || !boxStyleOK(box, n.style) {
 			p.rebuildOwner(id)
+			// The owner may keep this box, whose children are wrapped and
+			// styled by what it was: a block that becomes a table needs rows.
+			if box != nil && box.Kind == BoxBlock && box.built && n.style != nil && n.style.Display != DisplayNone && n.style.Display != DisplayContents {
+				box.markDirty()
+				p.queueRebuild(box)
+			}
 			return
 		}
 		if !styleEq(box.Style, n.style) {

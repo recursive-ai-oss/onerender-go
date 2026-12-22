@@ -394,12 +394,11 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 	fqBefore, pullsBefore := len(c.fq), len(c.pulls)
 	// Absolutely positioned boxes that this block leaves pending for an outer
 	// containing block are recorded in its cache, so that reusing the cache
-	// registers them again. pendTop is the open containing block they join
-	// (unless they are fixed, which join the outermost).
-	pendTop, pendTopN, pendRootN := len(c.pend)-1, 0, 0
-	if pendTop >= 0 {
-		pendTopN, pendRootN = len(c.pend[pendTop]), len(c.pend[0])
-	}
+	// registers them again. They join one of three open levels: the innermost
+	// (absolute boxes), the innermost that contains fixed boxes, or the
+	// outermost (backdrops). A box that is itself a containing block still
+	// lets fixed boxes through to those.
+	outFrom := c.pendMark()
 	cbForAbs := isRoot || isAbsContainingBlock(st)
 	if cbForAbs {
 		c.pend = append(c.pend, nil)
@@ -1880,7 +1879,7 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 				}
 			}
 			idx := c.pendIndex(d.fixed)
-			if d.fixed && d.box.Node != NoNode && c.p.tree.nodes[d.box.Node].pseudo == PseudoBackdrop {
+			if c.isBackdrop(pd) {
 				// A backdrop belongs to the viewport whatever its element's
 				// ancestors do: the top layer sits outside them (CSS Positioned
 				// Layout 4 section 3.1).
@@ -1984,16 +1983,7 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 		out.x = c.vl + ml
 	}
 	_ = startOfFlow
-	var escaped []pendingPos
-	if pendTop >= 0 {
-		if !cbForAbs {
-			escaped = append(escaped, c.pend[pendTop][pendTopN:]...)
-		}
-		if pendTop > 0 {
-			escaped = append(escaped, c.pend[0][pendRootN:]...)
-		}
-	}
-
+	escaped := c.pendSince(outFrom)
 	nc := layoutCache{valid: true, key: key, frag: boxFrag, dx: bx - in.cbX, dTop: topY - in.y, dBot: by + bh - in.y, endStrut: endStrut, through: through, cleared: cleared, endKind: out.endKind, dEnd: out.endY - in.y, hFree: !hDef, hSpec: hDef && st.AspectRatio == 0, pctDep: c.indef != indefBefore, hUse: c.hUse != hUseBefore, zeroPct: c.zeroPct != zeroBefore, softPct: c.softPct != softBefore, pending: escaped, plainIn: in.plainFlow() && c.containedPlain() && c.p.paged == nil, plainAtom: b.Atomic && in.plainAtomFlow() && c.containedPlain() && c.p.paged == nil,
 		rows: rowsPlain && len(boxFrag.Children) == len(b.Children), style: st, x0: in.cbX, y0: in.y}
 	if c.p.pp.tracking {
@@ -2069,6 +2059,40 @@ func originYOrNaN(oy float64, known bool) float64 { return oy }
 // section 2).
 func isAbsContainingBlock(st *Style) bool {
 	return st.Position != PositionStatic || st.WillChangePos || isFixedContainingBlock(st)
+}
+
+// pendMarks remembers how long the open lists were that a subtree can leave
+// boxes pending in.
+type pendMarks struct {
+	level, n [3]int
+	count    int
+}
+
+func (c *layoutCtx) pendMark() (m pendMarks) {
+	if len(c.pend) == 0 {
+		return m
+	}
+	for _, i := range [3]int{len(c.pend) - 1, c.pendIndex(true), 0} {
+		if m.count == 0 || i < m.level[m.count-1] {
+			m.level[m.count], m.n[m.count] = i, len(c.pend[i])
+			m.count++
+		}
+	}
+	return m
+}
+
+// pendSince returns the boxes left pending since the mark was taken.
+func (c *layoutCtx) pendSince(m pendMarks) (out []pendingPos) {
+	for k := 0; k < m.count; k++ {
+		if l := c.pend[m.level[k]]; len(l) > m.n[k] {
+			out = append(out, l[m.n[k]:]...)
+		}
+	}
+	return out
+}
+
+func (c *layoutCtx) isBackdrop(pd pendingPos) bool {
+	return pd.fixed && pd.box.Node != NoNode && c.p.tree.nodes[pd.box.Node].pseudo == PseudoBackdrop
 }
 
 // pendIndex returns the pending list a deferred box joins: the innermost
@@ -2183,8 +2207,8 @@ func (c *layoutCtx) fromCache(ca *layoutCache, in flowIn) blockOut {
 		if len(c.pend) == 0 {
 			break
 		}
-		idx := len(c.pend) - 1
-		if pd.fixed {
+		idx := c.pendIndex(pd.fixed)
+		if c.isBackdrop(pd) {
 			idx = 0
 		}
 		c.pend[idx] = append(c.pend[idx], pd)

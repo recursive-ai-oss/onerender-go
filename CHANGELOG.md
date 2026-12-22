@@ -290,6 +290,8 @@ All notable changes to this module are documented here. The format follows [Keep
 - A click on a control inside a `label` is that control's own: the label no longer forwards it to the control it labels. Page Up and Page Down in a textarea move the caret by a page. A form reset closes an open picker and keeps custom validity messages.
 
 ### Fixed
+- A restyle that makes a box a table, or a table part, or stops it being one, lays out its content as a fresh page does; a block made a table came out empty.
+- After an edit, a `position: fixed` box inside an unchanged positioned box keeps its place; it could lose its box, or move to the viewport from a transformed ancestor.
 - The root element's `BoundingClientRect` and `Rects` move with the viewport scroll, as in browsers, and `ScrollIntoView` of the root element scrolls the viewport to it.
 - Input method composition in a text control is underlined, and `Page.SetCompositionTarget` marks the clause being converted with a thicker line.
 - A focused `input` or `textarea` paints its caret: a 1 px bar in `caret-color` that blinks on the host clock, patched into a retained list in place. `CaretVisible` is false beside a selected range and in a read-only field.
