@@ -167,3 +167,48 @@ func TestClipboardEventsUseDataTransfer(t *testing.T) {
 		t.Fatal("copy event carries no DataTransfer")
 	}
 }
+
+func TestHostAnswersReportWhetherTheyApplied(t *testing.T) {
+	p := newTestPage(t, `<body><input id=c type=color><input id=f type=file><input id=t type=text><input id=d type=color disabled><dialog id=dlg>x</dialog><div id=plain popover>y</div><div id=div></div>`, 400, 300)
+	c, f, txt, dis := byID(t, p, "c"), byID(t, p, "f"), byID(t, p, "t"), byID(t, p, "d")
+	if !p.ChooseColor(c, "#123456") || !p.InputColor(c, "#654321") {
+		t.Error("colour input refused a colour")
+	}
+	if p.ChooseColor(txt, "#fff") || p.InputColor(dis, "#fff") || p.ChooseColor(dis, "#fff") {
+		t.Error("colour answer applied to a text or disabled input")
+	}
+	if !p.SetFiles(f, []File{{Name: "a"}}) || p.SetFiles(txt, nil) {
+		t.Error("SetFiles result")
+	}
+	if !p.CancelFileChooser(f) || p.CancelFileChooser(txt) {
+		t.Error("CancelFileChooser result")
+	}
+	if p.ClosePicker() {
+		t.Error("ClosePicker reported a picker with none open")
+	}
+	div := byID(t, p, "div")
+	for name, err := range map[string]error{
+		"CloseDialog":            p.CloseDialog(div),
+		"CloseDialogWith":        p.CloseDialogWith(div, "x"),
+		"CloseModal":             p.CloseModal(div),
+		"RequestCloseDialog":     p.RequestCloseDialog(div),
+		"RequestCloseDialogWith": p.RequestCloseDialogWith(div, "x"),
+	} {
+		if !errors.Is(err, ErrNotDialog) || !errors.Is(err, ErrBadNode) || !errors.Is(err, ErrInvalidArgument) {
+			t.Errorf("%s on a div = %v", name, err)
+		}
+	}
+	dlg := byID(t, p, "dlg")
+	if err := p.CloseDialog(dlg); err != nil {
+		t.Errorf("closing a closed dialog = %v", err)
+	}
+	if err := p.ShowModal(dlg); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.CloseDialogWith(dlg, "done"); err != nil {
+		t.Fatal(err)
+	}
+	if err := p.ShowPopover(div); !errors.Is(err, ErrNotPopover) {
+		t.Errorf("ShowPopover on a div = %v", err)
+	}
+}

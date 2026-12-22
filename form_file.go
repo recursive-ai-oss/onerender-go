@@ -97,14 +97,16 @@ func (p *Page) Files(id NodeID) []File {
 // SetFiles gives a file input its files, as a drop of files from the host
 // would, and fires input and change when the choice differs. An input without
 // the multiple attribute keeps only the first file. It does nothing for other
-// elements or a disabled input.
-func (p *Page) SetFiles(id NodeID, files []File) {
+// elements or a disabled input, and returns false for them; it returns true
+// otherwise, also when the files equal the old choice.
+func (p *Page) SetFiles(id NodeID, files []File) bool {
 	p.refreshControls()
 	c := p.control(id)
 	if c == nil || c.kind != ckFile || p.Disabled(id) {
-		return
+		return false
 	}
 	p.chooseFilesFrom(id, c, files)
+	return true
 }
 
 // CancelFileChooser reports that the host's file chooser for a file input was
@@ -112,14 +114,15 @@ func (p *Page) SetFiles(id NodeID, files []File) {
 // input keeps its files and a cancel event fires at it, bubbling and not
 // cancelable (HTML Standard section 4.10.5.1.18). A host that shows its
 // dialog without blocking the page calls it when the dialog closes empty. It
-// does nothing for other elements or a disabled input.
-func (p *Page) CancelFileChooser(id NodeID) {
+// does nothing and returns false for other elements or a disabled input.
+func (p *Page) CancelFileChooser(id NodeID) bool {
 	p.refreshControls()
 	c := p.control(id)
 	if c == nil || c.kind != ckFile || p.Disabled(id) {
-		return
+		return false
 	}
 	p.dispatchTrusted(id, "cancel", true, false, nil)
+	return true
 }
 
 func sameFiles(a, b []File) bool {

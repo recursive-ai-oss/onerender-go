@@ -65,7 +65,7 @@ func TestDialogToggleEventsOpenAndClose(t *testing.T) {
 	if got, want := takeLog(log), "toggle closed>open"; got != want {
 		t.Fatalf("show frame: %q, want %q", got, want)
 	}
-	p.CloseDialog(d, "", false)
+	p.CloseDialog(d)
 	if got, want := takeLog(log), "beforetoggle open>closed"; got != want {
 		t.Fatalf("close: %q, want %q", got, want)
 	}
@@ -126,7 +126,7 @@ func TestDialogShowAndCanceledOpen(t *testing.T) {
 	if got, want := takeLog(log), "beforetoggle closed>open cancelable, toggle closed>open"; got != want {
 		t.Fatalf("show: %q, want %q", got, want)
 	}
-	p.CloseDialog(d, "", false)
+	p.CloseDialog(d)
 	p.Frame()
 	if got, want := takeLog(log), "beforetoggle open>closed, toggle open>closed, close"; got != want {
 		t.Fatalf("close: %q, want %q", got, want)
@@ -142,7 +142,7 @@ func TestDialogShowAndCanceledOpen(t *testing.T) {
 func TestDialogToggleTasksCoalesce(t *testing.T) {
 	p, d, log := dialogTogglePage(t)
 	_ = p.ShowDialog(d)
-	p.CloseDialog(d, "", false)
+	p.CloseDialog(d)
 	takeLog(log)
 	p.Frame()
 	if got, want := takeLog(log), "toggle closed>closed, close"; got != want {
@@ -150,7 +150,7 @@ func TestDialogToggleTasksCoalesce(t *testing.T) {
 	}
 	_ = p.ShowModal(d)
 	p.Frame()
-	p.CloseDialog(d, "", false)
+	p.CloseDialog(d)
 	_ = p.ShowModal(d)
 	takeLog(log)
 	p.Frame()
@@ -178,7 +178,7 @@ func TestDialogToggleEventsFromCommandsAndSubmission(t *testing.T) {
 	_ = p.ShowModal(d)
 	p.Frame()
 	takeLog(log)
-	p.RequestCloseDialog(d, "", false)
+	p.RequestCloseDialog(d)
 	p.Frame()
 	if got, want := takeLog(log), "cancel, beforetoggle open>closed, toggle open>closed, close"; got != want {
 		t.Fatalf("request-close: %q, want %q", got, want)
@@ -218,7 +218,7 @@ func TestDialogReopenedInSameTaskKeepsFocus(t *testing.T) {
 	if in == NoNode || !isAncestorOrSelf(p.tree, d, in) {
 		t.Fatalf("focus after showModal: %v, want an element of the dialog", in)
 	}
-	p.CloseDialog(d, "", false)
+	p.CloseDialog(d)
 	_ = p.ShowModal(d)
 	p.Frame()
 	if got := p.Focused(); got != in {

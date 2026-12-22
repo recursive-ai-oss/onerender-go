@@ -136,16 +136,25 @@ func (p *Page) elementWithAttr(id NodeID, attr, what string) (onehtml.Node, erro
 	if !n.Valid() || n.Kind() != onehtml.ElementNode {
 		if p.doc == nil && p.tree.valid(id) && p.tree.nodes[id].kind == NodeElement {
 			if _, ok := p.tree.Attr(id, attr); !ok && what != "" {
-				return n, fmt.Errorf("%w: %s", ErrInvalidArgument, what)
+				return n, notAttrError(attr, what)
 			}
 			return n, nil
 		}
 		return n, fmt.Errorf("%w: not an element of the document", ErrInvalidArgument)
 	}
 	if _, ok := n.Get(attr); !ok && what != "" {
-		return n, fmt.Errorf("%w: %s", ErrInvalidArgument, what)
+		return n, notAttrError(attr, what)
 	}
 	return n, nil
+}
+
+// notAttrError is the error for an element that lacks the attribute that makes
+// it what a call needs.
+func notAttrError(attr, what string) error {
+	if attr == "popover" {
+		return ErrNotPopover
+	}
+	return fmt.Errorf("%w: %s", ErrInvalidArgument, what)
 }
 
 // topContext tells the style context which elements are in the top layer, and

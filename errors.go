@@ -39,6 +39,24 @@ type limitError struct{ msg string }
 func (e *limitError) Error() string        { return e.msg }
 func (e *limitError) Is(target error) bool { return target == ErrLimit }
 
+// wrongElementError is the error of a call that names an element of the wrong
+// kind. It matches both [ErrInvalidArgument] and [ErrBadNode].
+type wrongElementError string
+
+func (e wrongElementError) Error() string { return string(e) }
+
+func (e wrongElementError) Is(target error) bool {
+	return target == ErrInvalidArgument || target == ErrBadNode
+}
+
+// ErrNotDialog is returned by the dialog methods for a node that is not a
+// dialog element. It matches [ErrInvalidArgument] and [ErrBadNode].
+var ErrNotDialog error = wrongElementError("onerender: the element is not a dialog")
+
+// ErrNotPopover is returned by the popover methods for an element without a
+// popover attribute. It matches [ErrInvalidArgument] and [ErrBadNode].
+var ErrNotPopover error = wrongElementError("onerender: the element has no popover attribute")
+
 // argError is an error about one argument outside its range. It matches
 // [ErrInvalidArgument] with errors.Is and has its own text.
 type argError string

@@ -41,9 +41,34 @@ const (
 	ModShift
 )
 
-// Event is a DOM event. One struct carries the fields of every kind
-// (mouse, pointer, wheel, keyboard, input, composition, focus); the fields
-// of other kinds are zero. Listeners get a pointer valid for the call.
+// Event is a DOM event. One struct carries the fields of every kind, so a
+// dispatch allocates one value whatever the type; the fields of other kinds
+// are zero. Listeners get a pointer valid for the call.
+//
+// [Event.Interface] names the DOM interface of an event, and that decides
+// which fields are set:
+//
+//	Interface         fields set (besides Type, Target, Phase and the flags)
+//	PointerEvent      ClientX..ScreenY, Button, Buttons, Detail, Modifiers,
+//	                  RelatedTarget, PointerID, PointerType, IsPrimary, Pressure
+//	MouseEvent        the same, without the pointer fields
+//	WheelEvent        the mouse fields, DeltaX, DeltaY, DeltaMode
+//	TouchEvent        Modifiers, Touches, TargetTouches, ChangedTouches
+//	KeyboardEvent     Key, Code, Location, Repeat, IsComposing, Modifiers
+//	FocusEvent        RelatedTarget
+//	InputEvent        InputType, Data, DataNull, IsComposing, TargetRanges
+//	                  (beforeinput only), DataTransfer (a paste into a
+//	                  rich-text host)
+//	CompositionEvent  Data
+//	ClipboardEvent    DataTransfer
+//	DragEvent         the mouse fields, DataTransfer
+//	SubmitEvent       Submitter
+//	ToggleEvent       OldState, NewState
+//	CommandEvent      Command, Source
+//	FormDataEvent     FormData
+//	Event             ElapsedTime, PropertyName, AnimationName and
+//	                  PseudoElement for the transition and animation types;
+//	                  nothing else
 type Event struct {
 	// Type is the event type as the DOM spells it, such as "click" or
 	// "keydown". The engine dispatches the types named by the Event constants:
