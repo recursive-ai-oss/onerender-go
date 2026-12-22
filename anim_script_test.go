@@ -110,8 +110,7 @@ func TestAnimationStateMachine(t *testing.T) {
 			t.Errorf("%s: no error", name)
 		}
 	}
-	off, off2 := 0.8, 0.2
-	if _, err := p.Animate(a, []Keyframe{{Offset: &off}, {Offset: &off2}}, AnimateOptions{}); err == nil {
+	if _, err := p.Animate(a, []Keyframe{{Offset: 0.8, HasOffset: true}, {Offset: 0.2, HasOffset: true}}, AnimateOptions{}); err == nil {
 		t.Error("offsets out of order accepted")
 	}
 	if _, err := p.Animate(NoNode, opacityKF("0", "1"), AnimateOptions{}); !errors.Is(err, ErrAnimationNoNode) {

@@ -108,8 +108,10 @@ type AnimationTiming struct {
 
 // Keyframe is one keyframe of a script animation.
 type Keyframe struct {
-	// Offset in 0..1; nil spreads the keyframe evenly between its neighbours.
-	Offset *float64
+	// Offset is the keyframe's position in 0..1, when HasOffset is set; a
+	// keyframe without one is spread evenly between its neighbours.
+	Offset    float64
+	HasOffset bool
 	// Easing applies from this keyframe to the next; "" is linear.
 	Easing    string
 	Composite CompositeOperation
@@ -315,14 +317,14 @@ func validateKeyframes(in []Keyframe) ([]Keyframe, error) {
 	out := make([]Keyframe, len(in))
 	last := 0.0
 	for i, k := range in {
-		if k.Offset != nil {
-			o := *k.Offset
+		if k.HasOffset {
+			o := k.Offset
 			if !(o >= 0 && o <= 1) || o < last {
 				return nil, animTypeError("keyframe offset out of range or order")
 			}
 			last = o
-			v := o
-			k.Offset = &v
+		} else {
+			k.Offset = 0
 		}
 		if k.Easing != "" {
 			if _, ok := ParseEasing(k.Easing); !ok {
@@ -1016,8 +1018,8 @@ func (a *Animation) Keyframes() []ComputedKeyframe {
 			vals[n] = v
 		}
 		ck := ComputedKeyframe{ComputedOffset: offs[i], Easing: ease, Composite: k.Composite, Values: vals}
-		if k.Offset != nil {
-			ck.offset, ck.hasOffset = *k.Offset, true
+		if k.HasOffset {
+			ck.offset, ck.hasOffset = k.Offset, true
 		}
 		out[i] = ck
 	}
@@ -1038,8 +1040,8 @@ func spreadOffsets(kfs []Keyframe) []float64 {
 	}
 	known := make([]bool, n)
 	for i, k := range kfs {
-		if k.Offset != nil {
-			out[i], known[i] = *k.Offset, true
+		if k.HasOffset {
+			out[i], known[i] = k.Offset, true
 		}
 	}
 	if !known[0] {
