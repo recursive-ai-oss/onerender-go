@@ -290,6 +290,7 @@ All notable changes to this module are documented here. The format follows [Keep
 - A click on a control inside a `label` is that control's own: the label no longer forwards it to the control it labels. Page Up and Page Down in a textarea move the caret by a page. A form reset closes an open picker and keeps custom validity messages.
 
 ### Fixed
+- A `label` inside a `fieldset` focuses and activates its control, as does a click on a `meter` or `progress` inside a label: only interactive content between the target and the label keeps it from acting. Text in a `fieldset` takes presses as it does elsewhere, and what a disabled fieldset holds beside its controls gets clicks.
 - Hit testing never answers the nodes the page makes inside a form control (placeholder, value text, thumb): `ElementFromPoint`, `ElementsFromPoint` (once), `HitTest`, `CaretFromPoint` and pointer events give the control. `CaretFromPoint` over the text of a text control gives the control with the offset in its value.
 - Input method composition in a text control is underlined, and `Page.SetCompositionTarget` marks the clause being converted with a thicker line.
 - A focused `input` or `textarea` paints its caret: a 1 px bar in `caret-color` that blinks on the host clock, patched into a retained list in place. `CaretVisible` is false beside a selected range and in a read-only field.

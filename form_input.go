@@ -360,7 +360,9 @@ func (p *Page) controlOf(id NodeID) NodeID {
 	for n := id; n != NoNode && t.valid(n); n = t.nodes[n].parent {
 		if !t.nodes[n].synth && p.control(n) != nil {
 			switch p.control(n).kind {
-			case ckOption, ckOptgroup:
+			case ckOption, ckOptgroup, ckFieldset:
+				// A fieldset groups controls: what is in it is not part of a
+				// control, whether or not the fieldset is disabled.
 				continue
 			}
 			return n
