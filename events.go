@@ -303,6 +303,11 @@ func (p *Page) DispatchEvent(target NodeID, ev *Event) bool {
 	}
 	ev.Target = target
 	ev.Path = p.eventPath(target)
+	// A load event does not travel from the document to the window (DOM
+	// Standard, a document's "get the parent").
+	if n := len(ev.Path); ev.Type == EventLoad && n > 1 && ev.Path[n-1] == NodeWindow {
+		ev.Path = ev.Path[:n-1]
+	}
 	shadow := p.shadowEvents() && target != NodeDocument && target != NodeWindow
 	if shadow && !ev.Composed {
 		ev.Path = p.trimNotComposed(ev.Path)

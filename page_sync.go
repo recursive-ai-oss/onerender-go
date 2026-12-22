@@ -70,6 +70,8 @@ func (p *Page) loadDocument(doc *onehtml.Document, opts ...onehtml.StyleOption) 
 	}
 	oldForms, oldDOM, oldDoc := p.forms, p.nodeDOM, p.doc
 	p.tree = newTree(p.limits, p.note)
+	// Events still queued belong to the document that is going.
+	p.imageQueue = nil
 	p.lastShape = ^uint64(0)
 	p.scrollGroups = nil
 	// The tree holds about a node per DOM node; making room once avoids
@@ -685,11 +687,11 @@ func (p *Page) update(newDoc *onehtml.Document, cs *onehtml.ChangeSet) error {
 	// assignment, a host's shadow children) can change with any edit under a
 	// host, and the change set does not name those moves.
 	if newDoc.HasShadowRoots() || p.doc.HasShadowRoots() {
-		return p.loadDocument(newDoc, p.userOpts()...)
+		return p.reloadKeepingImages(newDoc)
 	}
 	ns, err := p.styles.Restyle(cs)
 	if err != nil {
-		return p.loadDocument(newDoc, p.userOpts()...)
+		return p.reloadKeepingImages(newDoc)
 	}
 	root := newDoc.DocumentElement()
 	if !root.Valid() {

@@ -127,14 +127,20 @@ func pickImageSet(c []BgImage, dpr float64) BgImage {
 // candidate of srcset for the display, else src at 1x (HTML Standard section
 // 4.8.4.3, width descriptors and sizes are not used).
 func (p *Page) imgSource(id NodeID) (string, float64) {
-	t := p.tree
-	srcAttr := "src"
 	// An element whose content is an image draws that image, an img
 	// included: the content value replaces what src names (CSS Generated
 	// Content 3 section 2).
 	if u, d, ok := p.elementContentImage(id); ok {
 		return u, d
 	}
+	return p.imgAttrSource(id)
+}
+
+// imgAttrSource is the source the element's own attributes name, whatever its
+// content property draws.
+func (p *Page) imgAttrSource(id NodeID) (string, float64) {
+	t := p.tree
+	srcAttr := "src"
 	if t.nodes[id].tag != "img" {
 		// Embedded content that is an image resource shows the image: an
 		// object names it in data, a video that has no frames yet shows its

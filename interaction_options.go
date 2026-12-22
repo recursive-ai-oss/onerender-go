@@ -117,6 +117,12 @@ func (p *Page) Resize(w, h, dpr float64) {
 		// ratio's line heights; every box lays out again. Form, scroll and
 		// focus state live outside the boxes and carry over.
 		p.dirtyAllBoxes()
+		// srcset may choose another picture at the new ratio.
+		for id := range p.tree.nodes {
+			if p.tree.nodes[id].tag == "img" {
+				p.tree.touchImage(NodeID(id))
+			}
+		}
 	} else {
 		p.restyleInteraction()
 	}
@@ -189,4 +195,10 @@ func (p *Page) Frame() {
 		}
 	}
 	p.runToggleTasks()
+	p.runImageTasks()
+	for _, fd := range p.frameList() {
+		if fd.page != nil {
+			fd.page.runImageTasks()
+		}
+	}
 }

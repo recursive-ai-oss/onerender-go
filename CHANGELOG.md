@@ -8,6 +8,9 @@ All notable changes to this module are documented here. The format follows [Keep
 - `Options.DarkScheme` and `Options.ReducedMotion`: set the same fields of `MediaFeatures` in `Options.Media`, which replaces them when set.
 
 ### Added
+- `Page.MisspellingRects`: where a misspelled word is shown, one rectangle for each line.
+- `load` and `error` events (`EventLoad`, `EventError`) at `img` and image-input elements, fired from `Page.Frame`, and `Page.ImageState` for what a script reads of an `img`.
+- An image still loading lays out as in browsers, sized by its attributes and CSS alone, with no alternative text or icon.
 - Canvas bitmaps: `Page.SetCanvasImage`, `ClearCanvasImage` and `InvalidateCanvas` let a host give a `canvas` element the picture it shows, as pixels or as a handle of its own; the same size again repaints the element alone. `ImageData.Version` changes with the pixels.
 - Resources that arrive later: `Options.Pending` (`PendingFunc`) lets a host that refused an address say the answer is still on its way, and `Page.ResourceArrived` says it is there. Images, style sheets, `@import`s and web fonts are covered, with the image source; a pending resource is not reported as missing, and only what depends on it is restyled, laid out and painted, ending as the page that had every answer at once. `Limits.MaxPendingResources` (4096) bounds the addresses waiting. The one-call functions of `render` treat a refusal as missing.
 - `FormData.Has`, `Set`, `SetFile`, `Delete` and `All` (with `FormValue`) edit and walk a submission's entry list in a `formdata` listener.

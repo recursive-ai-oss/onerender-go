@@ -83,8 +83,9 @@ func (p *Page) fetchSheet(u string) ([]byte, bool) {
 // so a host need not know whether the page still uses what it fetched. Nested
 // documents that wait for the address are brought up to date too.
 //
-// The call asks the host's functions before it returns. It returns what
-// changed.
+// The call asks the host's functions before it returns, and queues the load
+// or error events of the elements that show the address for the next
+// [Page.Frame]. It returns what changed.
 func (p *Page) ResourceArrived(address string) Change {
 	m := p.markFrame()
 	p.resourceArrived(address, 0)
@@ -113,20 +114,23 @@ func (p *Page) resourceArrived(address string, depth int) bool {
 	}
 	if len(addrs) > 0 {
 		changed = true
+		// Elements settled before this answer report first.
+		p.scanImageEvents()
 		var use pendingUse
 		var nodes []NodeID
 		for _, u := range addrs {
 			r := p.pending[u]
 			delete(p.pending, u)
 			use |= r.use
-			at := len(nodes)
 			for id := range r.nodes {
 				nodes = append(nodes, id)
 			}
-			slices.Sort(nodes[at:])
 			p.forgetImage(u)
 		}
-		p.refreshAfterArrival(use, nodes)
+		// Document order, the order their events fire in.
+		order := p.tree.documentOrder(nodes)
+		slices.SortFunc(nodes, func(a, b NodeID) int { return slices.Compare(order[a], order[b]) })
+		p.refreshAfterArrival(use, slices.Compact(nodes))
 	}
 	if changed {
 		p.paintGen++
@@ -168,6 +172,7 @@ func (p *Page) refreshAfterArrival(use pendingUse, nodes []NodeID) {
 	if use&(pendingSheet|pendingFont) != 0 && p.doc != nil && p.styles != nil {
 		p.recascade()
 	}
+	p.scanImageEvents()
 }
 
 // recascade builds the cascade again, asking for style sheets anew, and
