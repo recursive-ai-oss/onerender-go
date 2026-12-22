@@ -47,7 +47,8 @@ func (p *Page) isReplacedNode(id NodeID) bool {
 	case "audio":
 		return p.hasAttr(id, "controls")
 	case "input":
-		return p.isLeafControl(id)
+		// An image button without its picture is a box with a label in it.
+		return p.isLeafControl(id) && !n.cd().altMode
 	case "progress", "meter":
 		return true
 	}
@@ -202,6 +203,11 @@ func (p *Page) replacedInfoOf(id NodeID) *replacedInfo {
 		}
 		return info
 	case "input", "progress", "meter":
+		// An image button is its picture (HTML Standard section 15.4.2); its
+		// width and height attributes size it as declared sizes do.
+		if t.nodes[id].tag == "input" && inputType(t, id) == "image" {
+			return p.imageInfo(id)
+		}
 		// A control's natural size (HTML Standard section 15.5, form
 		// controls; observed in browsers).
 		if c := p.control(id); c != nil {
@@ -366,13 +372,26 @@ func (p *Page) replacedSpecified(b *Box, vertical bool) (w, h Length) {
 // With non-empty alt text it is an inline element holding an icon and the
 // text; with none, it is an empty inline element unless both its width and
 // height are given, in which case it keeps its box.
+//
+// An image button that cannot show its picture is an inline block holding the
+// icon beside its label: the alt text, else the value, else "Submit", and
+// nothing for an empty alt attribute (HTML Standard section 15.5; observed in
+// browsers). One that stopped being an image button loses them.
 func (p *Page) syncImageFallback(id NodeID) {
 	t := p.tree
 	n := &t.nodes[id]
 	info := p.imageInfo(id)
 	alt, hasAlt := t.Attr(id, "alt")
 	mode, empty := false, false
-	if info.broken {
+	button := n.tag == "input"
+	if button && info.broken && inputType(t, id) == "image" {
+		if !hasAlt {
+			if alt = attrOr(t, id, "value"); alt == "" {
+				alt = "Submit"
+			}
+		}
+		mode = true
+	} else if !button && info.broken {
 		st := n.style
 		mode = alt != ""
 		// Width and height attributes count as dimensions the element
@@ -416,9 +435,20 @@ func (p *Page) syncImageFallback(id NodeID) {
 	ist.Display = DisplayInlineBlock
 	ist.Width, ist.Height = PxLength(16), PxLength(16)
 	ist.VerticalAlign = VerticalAlign{Kind: VerticalAlignMiddle}
+	if button {
+		// Floated, the icon has the text beside it, or below when the button is
+		// too narrow for both, and the baseline is the text's (observed in
+		// browsers).
+		ist.Float = FloatLeft
+	}
 	icon := t.newElem("::icon", ist)
+	label := t.newTxt(alt)
+	if button {
+		// The parts are the page's: events go to the button.
+		t.nodes[icon].synth, t.nodes[label].synth = true, true
+	}
 	t.AppendChild(id, icon)
-	t.AppendChild(id, t.newTxt(alt))
+	t.AppendChild(id, label)
 }
 
 // svgShapes adds a fragment for each basic shape inside an inline svg, its

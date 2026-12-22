@@ -237,16 +237,26 @@ func parseSrcset(s string) []srcsetCand {
 	return out
 }
 
-// pictureSrcset returns the srcset of the first source sibling before an img
-// inside a picture that applies (HTML Standard section 4.8.3, "update the
-// source set"): it must name candidates, its media condition, if it has one,
+// pictureSrcset returns the srcset of the source element that applies to an img,
+// or nothing.
+func (p *Page) pictureSrcset(id NodeID) string {
+	if s := p.pictureSource(id); s != NoNode {
+		ss, _ := p.tree.Attr(s, "srcset")
+		return ss
+	}
+	return ""
+}
+
+// pictureSource returns the first source sibling before an img inside a picture
+// that applies (HTML Standard section 4.8.3, "update the source set"), or
+// NoNode: it must name candidates, its media condition, if it has one,
 // must match the environment, and it must have no type or a type that names an
 // image format.
-func (p *Page) pictureSrcset(id NodeID) string {
+func (p *Page) pictureSource(id NodeID) NodeID {
 	t := p.tree
 	par := t.Parent(id)
 	if par == NoNode || t.nodes[par].tag != "picture" {
-		return ""
+		return NoNode
 	}
 	for c := t.FirstChild(par); c != NoNode && c != id; c = t.NextSibling(c) {
 		if t.nodes[c].tag != "source" {
@@ -265,9 +275,9 @@ func (p *Page) pictureSrcset(id NodeID) string {
 				continue
 			}
 		}
-		return ss
+		return c
 	}
-	return ""
+	return NoNode
 }
 
 // sourceMediaCache remembers what the media attributes of source elements
@@ -341,6 +351,9 @@ func (p *Page) reselectPictures() {
 			continue
 		}
 		id := NodeID(i)
+		if n.style != nil {
+			p.syncPictureSize(id)
+		}
 		if n.cd().img == nil {
 			t.touchImage(id)
 		} else if _, _, _, key := p.imageKey(id); key != n.cd().imgSrc {

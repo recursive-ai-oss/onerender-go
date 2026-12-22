@@ -47,9 +47,15 @@ func (c *layoutCtx) replacedInfo(b *Box) *replacedInfo {
 		if b.Node != NoNode {
 			tag = c.p.tree.nodes[b.Node].tag
 		}
-		if tag == "img" || tag == "canvas" {
-			aw, okw := c.p.tree.Attr(b.Node, "width")
-			ah, okh := c.p.tree.Attr(b.Node, "height")
+		if tag == "img" || tag == "canvas" || tag == "input" {
+			from := b.Node
+			if tag == "img" {
+				if s := c.p.dimensionSource(b.Node); s != NoNode {
+					from = s
+				}
+			}
+			aw, okw := c.p.tree.Attr(from, "width")
+			ah, okh := c.p.tree.Attr(from, "height")
 			if okw && okh {
 				fw, errw := strconv.ParseFloat(trimSpace(aw), 64)
 				fh, errh := strconv.ParseFloat(trimSpace(ah), 64)

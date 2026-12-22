@@ -188,6 +188,25 @@ func applyHints(st *Style, n onehtml.Node, styles *onehtml.Styles, dpr float64) 
 		if v, ok := n.Get("height"); ok && st.Height.Kind == LengthAuto && !authorSets(styles, n, propIs("height")) {
 			st.Height = svgSizeHint(v)
 		}
+	case "input":
+		// The width and height attributes of an image button size it, with its
+		// picture or without (HTML Standard section 15.4.3).
+		if t, _ := n.Get("type"); asciiLower(trimHTMLSpace(t)) == "image" {
+			if v, ok := n.Get("width"); ok && st.Width.Kind == LengthAuto && !authorSets(styles, n, propIs("width")) {
+				if px, isPct, ok := hintDimension(v); ok && isPct {
+					st.Width = PercentLength(px)
+				} else if ok {
+					st.Width = PxLength(px)
+				}
+			}
+			if v, ok := n.Get("height"); ok && st.Height.Kind == LengthAuto && !authorSets(styles, n, propIs("height")) {
+				if px, isPct, ok := hintDimension(v); ok && isPct {
+					st.Height = PercentLength(px)
+				} else if ok {
+					st.Height = PxLength(px)
+				}
+			}
+		}
 	case "marquee":
 		// A marquee fills the line it is on when it has no width of its own
 		// (observed in browsers: the default sheet gives it the stretch size).
