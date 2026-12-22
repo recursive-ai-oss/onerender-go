@@ -401,7 +401,8 @@ func (p *Page) keyScrollBy(id NodeID, dxLine, dyLine, dyPage float64, toEnd int)
 // tabFocus moves sequential focus (HTML Standard section 6.6.3). Leaving the
 // first or last stop takes focus out of the page, which the window sees as a
 // blur; the next Tab comes back in. With InputOptions.WrapTabNavigation the
-// ends wrap round instead.
+// ends wrap round instead, and with InputOptions.ShiftTabLeavesPage focus
+// stays out backwards too.
 func (p *Page) tabFocus(back bool) { p.tabStepFrom(p.in().focus, back) }
 
 // tabStepFrom moves focus to the next stop after an element (or the previous
@@ -455,7 +456,7 @@ func (p *Page) tabStepFrom(from NodeID, back bool) {
 					return
 				}
 				p.leavePage()
-				if !back || len(order) == 1 && order[0] == from {
+				if !back || st.opts.ShiftTabLeavesPage || len(order) == 1 && order[0] == from {
 					// With one stop only, handing focus back would put it on
 					// the control that was just left: the page stays left.
 					return
