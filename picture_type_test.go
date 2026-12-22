@@ -34,3 +34,25 @@ func TestPictureSourceType(t *testing.T) {
 		}
 	}
 }
+
+// The list of a source element holds its srcset alone: the src of the img is
+// no 1x candidate beside it, and a source that names no candidate is passed
+// over.
+func TestPictureSourceCandidates(t *testing.T) {
+	h := &imageHost{png: testPicture(t, 40, 20), late: map[string]bool{}}
+	p, _ := h.page(t, `<picture><source srcset="oktwo.png 2x"><img id=dense src=okf.png></picture>`+
+		`<picture><source srcset="okthree.png 3x, oktwo.png 2x"><img id=lowest src=okf.png></picture>`+
+		`<picture><source srcset="okbad.png 0w"><source srcset=oknext.png><img id=invalid src=okf.png></picture>`+
+		`<picture><source srcset=", ,"><img id=none src=okf.png></picture>`+
+		`<img id=own srcset="oktwo.png 2x" src=okf.png>`)
+	p.Frame()
+	for _, c := range []struct {
+		id, src string
+		width   int
+	}{{"dense", "oktwo.png", 20}, {"lowest", "oktwo.png", 20}, {"invalid", "oknext.png", 40}, {"none", "okf.png", 40}, {"own", "okf.png", 40}} {
+		s, _ := p.ImageState(byID(t, p, c.id))
+		if s.CurrentSrc != "http://kit.invalid/"+c.src || s.NaturalWidth != c.width {
+			t.Errorf("%s: %q %d wide, want %q %d wide", c.id, s.CurrentSrc, s.NaturalWidth, c.src, c.width)
+		}
+	}
+}
