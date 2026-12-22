@@ -1756,6 +1756,7 @@ func (q *painter) buildContext(f *Fragment, ox, oy float64, sc *scopeNode, dst *
 		}
 		emit := func(i int) {
 			ch := p.Children[i]
+			q.p.linkFrag(p, ch)
 			if menu && ch.Kind == FragBox && ch.Node != NoNode {
 				if tag := q.p.tree.nodes[ch.Node].tag; tag == "option" || tag == "optgroup" {
 					return

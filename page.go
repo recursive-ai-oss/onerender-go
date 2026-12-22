@@ -898,6 +898,7 @@ func (p *Page) indexFragments() {
 		}
 		for i := len(f.Children) - 1; i >= 0; i-- {
 			ch := f.Children[i]
+			p.linkFrag(f, ch)
 			cdx := cur.cdx
 			if ch.Kind == FragColumn {
 				cdx += ch.X - f.Children[0].X

@@ -93,6 +93,7 @@ func (p *Page) walkFor(id NodeID) []fragRect {
 			if ch.Node != NoNode && (int(ch.Node) >= n || pt.mark[ch.Node] != pt.stamp) {
 				continue
 			}
+			p.linkFrag(f, ch)
 			cdx := cur.cdx
 			if ch.Kind == FragColumn {
 				cdx += ch.X - f.Children[0].X
