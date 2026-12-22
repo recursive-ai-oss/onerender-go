@@ -10,6 +10,7 @@ import (
 	"recursiveai.org/go/onefont"
 	"recursiveai.org/go/oneimage"
 	"recursiveai.org/go/onerender"
+	"recursiveai.org/go/onerender/internal/facecache"
 )
 
 // Limits of one colour glyph, matching what onefont enforces on a paint graph.
@@ -81,7 +82,7 @@ func (r *renderer) colorOf(f *onerender.FontFace) faceColor {
 // many forgets them all, which a page with one fixed set of sizes never
 // reaches.
 func remember(f *onerender.FontFace, key any, pic *colorPic) {
-	m := f.Cache()
+	m := facecache.Map(f)
 	v, _ := m.LoadOrStore(cacheCount{}, new(atomic.Int64))
 	if n := v.(*atomic.Int64); n.Add(1) > maxColorCache {
 		m.Range(func(k, _ any) bool {
@@ -157,7 +158,7 @@ func (r *renderer) exactFor(rd *onerender.RunData, g uint16, px, py float64, kin
 		return nil, 0, 0, pen, 0
 	}
 	key := exactKey{g: g, size: int32(math.Round(size * 64)), phase: uint8(phase), fg: packColor(fg), kind: kind}
-	if v, ok := rd.Face.Cache().Load(key); ok {
+	if v, ok := facecache.Map(rd.Face).Load(key); ok {
 		pic = v.(*colorPic)
 	} else {
 		pic = r.makeExact(rd.Face, g, size/upem, float64(phase)/4, fg, kind)
@@ -767,7 +768,7 @@ func (r *renderer) spriteFor(rd *onerender.RunData, g uint16) *colorPic {
 	}
 	alpha := toNRGBA(rd.Color).A
 	key := spriteKey{g: g, ppem: ppem, alpha: alpha}
-	if v, ok := rd.Face.Cache().Load(key); ok {
+	if v, ok := facecache.Map(rd.Face).Load(key); ok {
 		if pic := v.(*colorPic); pic.t != nil {
 			return pic
 		}
