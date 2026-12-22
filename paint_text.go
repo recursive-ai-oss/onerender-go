@@ -70,6 +70,9 @@ func (q *painter) paintTextLine(op *paintOp) {
 			drawBase = q.snap(op.y+ra) - (ra - met.ascent)
 		}
 	}
+	if q.p.tree.nodes[node].synth {
+		q.paintPreedit(op, node, st.Color)
+	}
 	selSpans := q.paintSelection(op, node)
 	if found := q.paintFind(op, node); len(found) > 0 {
 		selSpans = findOverSelection(selSpans, found)

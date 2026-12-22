@@ -129,3 +129,42 @@ func TestFieldCaretPatches(t *testing.T) {
 		t.Errorf("%d full paints while blinking", p.fullPaints-full)
 	}
 }
+
+// The composition text of a field is underlined, its target clause thicker,
+// and the caret stands inside it.
+func TestFieldPreeditPaint(t *testing.T) {
+	p := newTestPage(t, caretFields, 400, 300)
+	n := byID(t, p, "a")
+	w := p.measureString(p.tree.nodes[n].style, "a")
+	p.Focus(n, FocusOptions{})
+	p.SetSelectionRange(n, 3, 3, false)
+	p.CompositionUpdate("xyz", 1)
+	l := NewDisplayList()
+	lines := func() (out []Rect) {
+		if err := p.Paint(l, PaintOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		for i := 0; i < l.Len(); i++ {
+			if it := l.Item(i); it.Kind == ItemFillRect && it.ID.Part() == partPreedit {
+				out = append(out, it.Rect)
+			}
+		}
+		return out
+	}
+	if u := lines(); len(u) != 1 || u[0].H != 1 || u[0].W < 3*w-1 || u[0].W > 3*w+1 {
+		t.Fatalf("underlines %v", u)
+	}
+	if r, _, ok := fieldCaret(t, p, l); !ok || r.X < 4*w-1 || r.X > 4*w+1 {
+		t.Errorf("caret %v in the composition", r)
+	}
+	if p.SetCompositionTarget(1, 2) == ChangeNone {
+		t.Error("a new target changed nothing")
+	}
+	if u := lines(); len(u) != 2 || u[1].H != 2 || u[1].X < 4*w-1 || u[1].X > 4*w+1 || u[1].W > w+1 {
+		t.Errorf("underlines with a target %v", u)
+	}
+	p.CompositionCommit("q")
+	if u := lines(); len(u) != 0 {
+		t.Errorf("underlines after the commit %v", u)
+	}
+}

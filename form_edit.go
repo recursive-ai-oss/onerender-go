@@ -22,6 +22,9 @@ type composition struct {
 	at    int // UTF-16 offset of the composition in the value
 	text  string
 	caret int // UTF-16 offset of the caret inside text
+	// targetStart and targetEnd are the clause the input method is converting,
+	// as UTF-16 offsets inside text; equal when it names none.
+	targetStart, targetEnd int
 }
 
 const (

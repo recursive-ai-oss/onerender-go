@@ -61,6 +61,7 @@ const (
 	partSelText    = 362
 	partSelClip    = 363
 	partSpellClip  = 365
+	partPreedit    = 366
 	partMask       = 310
 	partMarker     = 320
 	partColumnRule = 330

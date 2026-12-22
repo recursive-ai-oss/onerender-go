@@ -783,6 +783,7 @@ func (p *Page) compositionUpdate(text string, caret int) {
 		start = true
 	}
 	c.comp.text = c.filterInsert(text)
+	c.comp.targetStart, c.comp.targetEnd = 0, 0
 	c.comp.caret = caret
 	if c.comp.caret < 0 || c.comp.caret > utf16Len(c.comp.text) {
 		c.comp.caret = utf16Len(c.comp.text)
@@ -792,6 +793,42 @@ func (p *Page) compositionUpdate(text string, caret int) {
 	p.dispatchTrusted(id, "beforeinput", true, false, func(e *Event) { e.InputType, e.Data, e.IsComposing = "insertCompositionText", text, true })
 	p.touchControl(id, c)
 	p.dispatchTrusted(id, "input", true, false, func(e *Event) { e.InputType, e.Data, e.IsComposing = "insertCompositionText", text, true })
+}
+
+// SetCompositionTarget names the clause of the open composition that the
+// input method is converting, as UTF-16 offsets inside the preedit string: a
+// text control underlines it thicker than the rest. Offsets are clamped to the
+// string, an empty range names no clause, and the next [Page.CompositionUpdate]
+// forgets it. It does nothing when no text control is composing; editing hosts
+// do not draw it.
+//
+// It returns what the call changed, so a host loop can skip painting after a
+// [ChangeNone].
+func (p *Page) SetCompositionTarget(start, end int) Change {
+	m := p.markFrame()
+	changed := p.setCompositionTarget(start, end)
+	c := p.changeSince(m)
+	if changed && c < ChangeRepaint {
+		c = ChangeRepaint
+	}
+	return c
+}
+
+func (p *Page) setCompositionTarget(start, end int) (changed bool) {
+	if c := p.focusedFrame(); c != nil {
+		p.routeToChild(c, func() { changed = c.setCompositionTarget(start, end) })
+		return changed
+	}
+	c := p.control(p.in().focus)
+	if c == nil || c.comp == nil {
+		return false
+	}
+	n := utf16Len(c.comp.text)
+	a := min(max(start, 0), n)
+	b := min(max(end, a), n)
+	changed = a != c.comp.targetStart || b != c.comp.targetEnd
+	c.comp.targetStart, c.comp.targetEnd = a, b
+	return changed
 }
 
 // CompositionCommit ends the composition, inserting text (an empty string

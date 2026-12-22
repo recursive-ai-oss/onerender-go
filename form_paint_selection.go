@@ -54,3 +54,39 @@ func (q *painter) paintFieldSelection(op *paintOp, node NodeID) []selSpan {
 	}
 	return q.fillSelection(op, node, spans)
 }
+
+// paintPreedit underlines the composition text in a text control: one px
+// under each of its characters, two under the clause being converted.
+func (q *painter) paintPreedit(op *paintOp, node NodeID, col Color) {
+	if q.p.forms == nil || q.p.forms.in == nil {
+		return
+	}
+	id := q.p.tree.Parent(node)
+	if id != q.p.forms.in.focus {
+		return
+	}
+	c := q.p.control(id)
+	if c == nil || c.comp == nil || c.kidText != node || c.typ == "password" {
+		return
+	}
+	at := c.comp.at
+	q.underlineRange(op, node, at, at+utf16Len(c.comp.text), 1, col, 0)
+	q.underlineRange(op, node, at+c.comp.targetStart, at+c.comp.targetEnd, 2, col, 1)
+}
+
+// underlineRange draws a line of the given thickness along the bottom of the
+// part of a text fragment that holds the UTF-16 range [lo, hi).
+func (q *painter) underlineRange(op *paintOp, node NodeID, lo, hi int, thick float64, col Color, sub int) {
+	if lo >= hi {
+		return
+	}
+	if q.fieldMemo == nil {
+		q.fieldMemo = map[segKey][]int32{}
+	}
+	for _, sp := range q.p.fragSpans(op.f, lo, hi, q.fieldMemo) {
+		if sp[1] > sp[0] {
+			r := q.snapRect(op.x+sp[0], op.y+op.f.H-thick, sp[1]-sp[0], thick)
+			q.l.FillRect(q.uid(node, partPreedit, sub), r, SolidPaint(col))
+		}
+	}
+}

@@ -107,7 +107,7 @@ func ctlSigOf(id NodeID, c *ctl) uint64 {
 		x = x.s(f.Name).u(uint64(f.Size))
 	}
 	if c.comp != nil {
-		x = x.u(1).u(uint64(c.comp.at)).s(c.comp.text).u(uint64(c.comp.caret))
+		x = x.u(1).u(uint64(c.comp.at)).s(c.comp.text).u(uint64(c.comp.caret)).u(uint64(c.comp.targetStart)).u(uint64(c.comp.targetEnd))
 	}
 	return uint64(x)
 }
