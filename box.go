@@ -78,6 +78,7 @@ type Box struct {
 	firstWrap  bool   // the inline box that stands for ::first-line when it sets vertical-align
 	control    bool   // a form control, which a grid stretches in its area like a non-replaced box
 	fieldset   bool   // the box of a fieldset element, which makes its own formatting context
+	textarea   bool   // the box of a textarea, whose scrollable overflow has no end padding
 	bars       barSet // the scrollbars the box showed in its last layout
 	ovProp     bool   // its overflow moved to the viewport
 	// cold holds the fields that few boxs use, kept apart so the common one
@@ -1157,6 +1158,7 @@ func (p *Page) buildChildren(a *Box) {
 			b.markDirty()
 		}
 		b.fieldset = cn.tag == "fieldset"
+		b.textarea = cn.tag == "textarea"
 		if seg := st.Display == DisplayRubyBase && f.rbc && !f.segMarked; seg != b.cd().segStart {
 			b.cdw().segStart = seg
 		}

@@ -45,3 +45,21 @@ func TestTextareaOverflow(t *testing.T) {
 		}
 	}
 }
+
+// A line wider than the box scrolls to its own end: the left padding counts
+// toward scrollWidth and the right one does not.
+func TestTextareaLongLineScrollWidth(t *testing.T) {
+	var w [2]int
+	for i, pad := range []string{"0", "10px"} {
+		p := dprPage(t, `<!doctype html><body style="margin:0"><textarea style="width:100px;white-space:pre;padding:`+pad+`">averyveryveryverylongword and more</textarea>`, 1)
+		for n := 1; n < p.Tree().Len(); n++ {
+			if p.Tree().Tag(NodeID(n)) == "textarea" {
+				m, _ := p.ScrollMetrics(NodeID(n))
+				w[i] = m.ScrollWidth
+			}
+		}
+	}
+	if w[0] <= 100 || w[1]-w[0] != 10 {
+		t.Errorf("scrollWidth %d with no padding and %d with 10px, want the second 10 more", w[0], w[1])
+	}
+}

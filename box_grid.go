@@ -94,6 +94,7 @@ func (p *Page) buildGridChildren(a *Box) {
 			b.markDirty()
 		}
 		b.fieldset = cn.tag == "fieldset"
+		b.textarea = cn.tag == "textarea"
 		b.control = cn.tag == "input" || cn.tag == "select" || cn.tag == "textarea" || cn.tag == "button"
 		b.Continuation = false
 		if kind == BoxReplaced {

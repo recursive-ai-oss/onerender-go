@@ -422,7 +422,13 @@ func makeScrollDataDir(pl *fragPool, f *Fragment, e *edgeSet, room barRoom, bars
 	bottom := sd.cy + sd.ch
 	top := sd.cy
 	if inM.ok {
-		right = math.Max(right, inM.x1+e.pr)
+		endPad := e.pr
+		if b := f.Box; b != nil && b.textarea && !b.Style.WritingMode.Vertical() {
+			// A long line of a textarea scrolls to its own end, without the
+			// right padding after it (observed in browsers, left to right).
+			endPad = 0
+		}
+		right = math.Max(right, inM.x1+endPad)
 		left = math.Min(left, inM.x0-e.pl)
 		bottom = math.Max(bottom, inM.y1+e.pb)
 		top = math.Min(top, inM.y0-e.pt)
