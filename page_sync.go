@@ -33,6 +33,7 @@ func (p *Page) LoadDocument(doc *onehtml.Document, opts ...onehtml.StyleOption) 
 	if p.owned {
 		return ErrOwned
 	}
+	p.hostDoc = false
 	return p.loadDocument(doc, opts...)
 }
 
@@ -46,6 +47,7 @@ func (p *Page) LoadDocumentContext(ctx context.Context, doc *onehtml.Document, o
 	if p.owned {
 		return ErrOwned
 	}
+	p.hostDoc = false
 	prev := p.hostCtx
 	p.hostCtx = ctx
 	err := p.loadDocument(doc, opts...)
@@ -681,6 +683,9 @@ func (p *Page) Update(newDoc *onehtml.Document, cs *onehtml.ChangeSet) (Change, 
 		return ChangeNone, ErrOwned
 	}
 	m := p.markFrame()
+	if cs != nil && !cs.Empty() {
+		p.hostDoc = true
+	}
 	err := p.update(newDoc, cs)
 	return p.changeSince(m), err
 }

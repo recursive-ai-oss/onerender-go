@@ -360,6 +360,7 @@ type Page struct {
 	// arrived since, and detailsTask where the queued toggle task of each is
 	// in toggleQueue.
 	defaultSummary NodeID
+	hostDoc        bool // the host passes its own edits of the document to Update
 	opened         []NodeID
 	joinedGroup    map[NodeID]bool
 	unannounced    map[NodeID]bool // joining members being closed
@@ -546,6 +547,11 @@ func (p *Page) layout(ctx context.Context) error {
 	defer p.animScrollEvents()
 	defer p.spellSync()
 	defer p.mediaPump()
+	if (len(p.opened) > 0 || len(p.joinedGroup) > 0) && p.attrEditor() == nil {
+		// With no host to ask, name groups of details elements are settled
+		// before the page is shown; with one, [Page.Frame] asks it.
+		p.settleDetails()
+	}
 	p.mediaStyleFlush()
 	p.inLayout = true
 	defer func() { p.inLayout = false }()
