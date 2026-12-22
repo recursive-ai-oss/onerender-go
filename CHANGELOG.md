@@ -296,6 +296,7 @@ All notable changes to this module are documented here. The format follows [Keep
 
 ### Fixed
 - A restyle that makes a box a table, or a table part, or stops it being one, lays out its content as a fresh page does; a block made a table came out empty.
+- After an edit, an inline element that was split around a block and becomes a grid container gives one rectangle, as in a fresh page; it kept the rectangles of its earlier pieces.
 - After an edit, a `position: fixed` box inside an unchanged positioned box keeps its place; it could lose its box, or move to the viewport from a transformed ancestor.
 - A double click right of a line leaves the ends of its selection where browsers do: between nodes around a `br`, before the text of the block that follows, inside a button that follows, and past a table with nothing after it, whose last word it selects.
 - A double click right of a line leaves the ends of its selection where browsers do: between nodes around a `br`, before the text of the block that follows, inside a button that follows, and, beside a table, at the end of its last text whichever row the click is level with.

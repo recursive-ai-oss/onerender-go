@@ -97,6 +97,11 @@ func (p *Page) buildGridChildren(a *Box) {
 		b.textarea = cn.tag == "textarea"
 		b.control = cn.tag == "input" || cn.tag == "select" || cn.tag == "textarea" || cn.tag == "button"
 		b.Continuation = false
+		// A block that was inside an inline box split around it remembers the
+		// inline boxes; as a grid item it is inside none.
+		if b.cold != nil {
+			b.cold.around = nil
+		}
 		if kind == BoxReplaced {
 			b.built = true
 			b.Children = nil

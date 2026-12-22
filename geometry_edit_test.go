@@ -410,6 +410,8 @@ func TestEditedDisplayCases(t *testing.T) {
 		{"block to table", `<div id=e>x<div style="height:30px"></div></div>`, "display:table"},
 		{"body to table", `<body id=e style="margin:0"><div style="height:40px">h</div>`, "display:table"},
 		{"table to block", `<div id=e style="display:table">x<div style="height:30px"></div></div>`, "color:red"},
+		{"split inline to grid", `<div><span id=e><div>a</div></span></div>`, "display:grid"},
+		{"split inline to flex", `<div><span id=e><div>a</div></span></div>`, "display:flex"},
 		{"row to block", `<div style="display:table"><div id=e style="display:table-row">x<div style="height:30px"></div></div></div>`, ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {
