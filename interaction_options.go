@@ -137,6 +137,7 @@ func (p *Page) Resize(w, h, dpr float64) {
 	} else {
 		p.restyleInteraction()
 	}
+	p.reselectPictures()
 	// A new size can clamp any scroller, inner ones before the viewport
 	// (observed in browsers); the frame sends events for those that moved.
 	for _, id := range slices.Sorted(maps.Keys(p.scrollSeen)) {

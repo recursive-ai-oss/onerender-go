@@ -175,6 +175,8 @@ func (p *Page) SetViewport(w, h float64) {
 	// What controls and generated content read from the options changed with them.
 	p.tree.shapeGen++
 	defer p.evalWatches()
+	// After the styles, which say how a newly chosen picture is read.
+	defer p.reselectPictures()
 	if p.styles != nil && p.doc != nil {
 		if p.vpDep {
 			p.applyViewport()
@@ -1173,6 +1175,7 @@ func (p *Page) applyViewport() {
 		p.styles = p.styles.WithContext(p.styleContext(), p.styleOpts...)
 	}
 	p.restyleChanged(false, p.viewportTargets())
+	p.reselectPictures()
 }
 
 // noteViewportDep records whether the edit makes the document depend on the

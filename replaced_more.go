@@ -72,20 +72,28 @@ func (p *Page) embeddedImage(id NodeID) bool {
 	return !p.imageInfo(id).broken
 }
 
-// imageInfo returns the natural size of the image an img element names,
-// read once for each src.
-func (p *Page) imageInfo(id NodeID) *replacedInfo {
-	t := p.tree
-	n := &t.nodes[id]
-	src, density := p.imgSource(id)
-	stored := n.style != nil && n.style.ImageOrientationNone && !isFrameTag(n.tag)
-	key := src
+// imageKey is what an element's natural size was read for: its source, the
+// density and whether the stored orientation is kept.
+func (p *Page) imageKey(id NodeID) (src string, density float64, stored bool, key string) {
+	n := &p.tree.nodes[id]
+	src, density = p.imgSource(id)
+	stored = n.style != nil && n.style.ImageOrientationNone && !isFrameTag(n.tag)
+	key = src
 	if density != 1 {
 		key += "\x00" + strconv.FormatFloat(density, 'g', -1, 64)
 	}
 	if stored {
 		key += "\x00stored"
 	}
+	return src, density, stored, key
+}
+
+// imageInfo returns the natural size of the image an img element names,
+// read once for each src.
+func (p *Page) imageInfo(id NodeID) *replacedInfo {
+	t := p.tree
+	n := &t.nodes[id]
+	src, density, stored, key := p.imageKey(id)
 	if n.cd().img != nil && n.cd().imgSrc == key {
 		return n.cd().img
 	}
