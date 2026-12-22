@@ -54,6 +54,10 @@ type interaction struct {
 	ptrX, ptrY float64 // where the mouse pointer last was
 	ptrKnown   bool    // the mouse pointer has been in the page
 	hoverStale bool    // the document changed since the hover target was found
+	// scrolled says content moved under a still pointer since the hover
+	// target was found; keyScrolled, that a key did it, whose boundary events
+	// follow the scroll events rather than lead them (observed in browsers).
+	scrolled, keyScrolled bool
 	// hoverReplaced names the element the pointer is taken to have been in
 	// when an edit replaced the element under it: the next refresh sends
 	// only the over events, related to this element, and no out or enter.

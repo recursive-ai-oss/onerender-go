@@ -390,6 +390,7 @@ func (p *Page) keyScrollBy(id NodeID, dxLine, dyLine, dyPage float64, toEnd int)
 	}
 	p.scrollToRaw(id, nx, ny)
 	p.snapAfterScroll(id, nx-ox, ny-oy, true)
+	p.in().keyScrolled = true
 	return true
 }
 
