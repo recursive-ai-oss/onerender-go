@@ -28,7 +28,7 @@ func TestPasteEventCarriesClipboardFormats(t *testing.T) {
 	var got *DataTransfer
 	var iface string
 	p.AddEventListener(id, EventPaste, func(e *Event) {
-		got, iface = e.ClipboardData, e.Interface()
+		got, iface = e.DataTransfer, e.Interface()
 		got.SetData("text/plain", "changed") // read-only: ignored
 	}, ListenerOptions{})
 	p.SelectAll()
@@ -65,11 +65,11 @@ func TestPasteCanceledInsertsNothing(t *testing.T) {
 func TestCopyListenerReplacesData(t *testing.T) {
 	p, id, clip := editPage(t)
 	p.AddEventListener(id, EventCopy, func(e *Event) {
-		if len(e.ClipboardData.Types()) != 0 {
-			t.Errorf("copy data not empty: %v", e.ClipboardData.Types())
+		if len(e.DataTransfer.Types()) != 0 {
+			t.Errorf("copy data not empty: %v", e.DataTransfer.Types())
 		}
-		e.ClipboardData.SetData("text/plain", "custom")
-		e.ClipboardData.SetData("text/html", "<i>c</i>")
+		e.DataTransfer.SetData("text/plain", "custom")
+		e.DataTransfer.SetData("text/html", "<i>c</i>")
 		e.PreventDefault()
 	}, ListenerOptions{})
 	p.SelectAll()
@@ -87,7 +87,7 @@ func TestCopyListenerReplacesData(t *testing.T) {
 func TestCutCanceledDeletesNothing(t *testing.T) {
 	p, id, clip := editPage(t)
 	p.AddEventListener(id, EventCut, func(e *Event) {
-		e.ClipboardData.SetData("text/plain", "mine")
+		e.DataTransfer.SetData("text/plain", "mine")
 		e.PreventDefault()
 	}, ListenerOptions{})
 	p.SelectAll()
@@ -101,7 +101,7 @@ func TestCutCanceledDeletesNothing(t *testing.T) {
 
 func TestCopyWithoutSettingDataKeepsSelection(t *testing.T) {
 	p, id, clip := editPage(t)
-	p.AddEventListener(id, EventCopy, func(e *Event) { e.ClipboardData.SetData("text/plain", "ignored") }, ListenerOptions{})
+	p.AddEventListener(id, EventCopy, func(e *Event) { e.DataTransfer.SetData("text/plain", "ignored") }, ListenerOptions{})
 	p.SelectAll()
 	if !p.Copy() || clip.s != "hello world" {
 		t.Fatalf("clipboard %q", clip.s)

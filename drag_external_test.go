@@ -159,7 +159,7 @@ func TestEffectAllowedRestrictsOperation(t *testing.T) {
 	p.AddEventListener(zone, EventDragOver, func(e *Event) { e.PreventDefault(); e.DataTransfer.SetDropEffect("copy") }, ListenerOptions{})
 	p.AddEventListener(zone, EventDragEnter, func(e *Event) { e.PreventDefault() }, ListenerOptions{})
 	dt := NewDataTransfer()
-	dt.EffectAllowed = "move"
+	dt.SetEffectAllowed("move")
 	dt.SetData("text/plain", "x")
 	p.BeginExternalDrag(dt, PointerInput{X: 5, Y: 5})
 	if op := p.MoveExternalDrag(PointerInput{X: 6, Y: 5}); op != "none" {

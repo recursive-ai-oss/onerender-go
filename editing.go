@@ -282,7 +282,9 @@ func (p *Page) runEdit(host NodeID, op editOp) bool {
 	ev := func(e *Event) {
 		e.InputType, e.Data, e.DataNull, e.IsComposing = op.inputType, op.data, op.dataNull, op.composing
 		if op.transfer {
-			e.Data, e.DataNull, e.DataTransferText, e.HasDataTransfer = "", true, op.data, true
+			dt := p.NewDataTransfer()
+			dt.SetData("text/plain", op.data)
+			e.Data, e.DataNull, e.DataTransfer = "", true, dt.view(dtReadOnly)
 		}
 		if !p.hostPlain(host) {
 			// a plaintext-only host reports no target range

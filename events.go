@@ -92,12 +92,6 @@ type Event struct {
 	IsComposing bool
 	// Input and composition events.
 	InputType, Data string
-	// DataTransferText is the plain text a beforeinput event carries in its
-	// data transfer instead of Data, when HasDataTransfer is set: a paste into a
-	// rich-text editing host (Input Events section 5.1.1).
-	DataTransferText string
-	// HasDataTransfer is set when the text is in DataTransferText.
-	HasDataTransfer bool
 	// TargetRanges, on a beforeinput event for an editing host, holds the one
 	// range of the document the edit is about to change (Input Events
 	// section 5.1.2). It is empty for an input or textarea, as in browsers:
@@ -106,13 +100,15 @@ type Event struct {
 	// DataNull is true when the InputEvent data is null: deletions and
 	// line breaks carry none.
 	DataNull bool
-	// ClipboardData is the data store of a copy, cut or paste event: empty and
-	// writable for copy and cut, the clipboard's contents and read-only for
-	// paste. A copy or cut listener that sets data and cancels the event
-	// replaces what the default action would copy.
-	ClipboardData *DataTransfer
-	// DataTransfer is the data store of a drag event. Files and data are
-	// readable only on drop; Types shows the formats throughout.
+	// DataTransfer is the data store of a drag event, a clipboard event or a
+	// beforeinput event that takes its text from one, and nil for every other
+	// event. For a drag event, files and data are readable only on drop; Types
+	// shows the formats throughout. For copy and cut it is empty and writable:
+	// a listener that sets data and cancels the event replaces what the
+	// default action would copy. For paste it holds the clipboard's contents,
+	// read-only. For a beforeinput event of a paste into a rich-text editing
+	// host it holds the text as text/plain, read-only (Input Events section
+	// 5.1.1), and Data is empty.
 	DataTransfer *DataTransfer
 	// Submitter is the submit button of a submit event.
 	Submitter NodeID

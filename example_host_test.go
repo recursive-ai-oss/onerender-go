@@ -15,11 +15,11 @@ func ExampleDataTransfer_clipboard() {
 	id := exampleNode(page, "i")
 	page.Focus(id, onerender.FocusOptions{})
 	page.AddEventListener(id, onerender.EventCopy, func(e *onerender.Event) {
-		e.ClipboardData.SetData("text/plain", "redacted")
+		e.DataTransfer.SetData("text/plain", "redacted")
 		e.PreventDefault()
 	}, onerender.ListenerOptions{})
 	page.AddEventListener(id, onerender.EventPaste, func(e *onerender.Event) {
-		fmt.Println("paste offers", e.ClipboardData.Types())
+		fmt.Println("paste offers", e.DataTransfer.Types())
 	}, onerender.ListenerOptions{})
 	page.SelectAll()
 	page.Copy()

@@ -115,7 +115,7 @@ func (p *Page) fireSourceDrag(typ string, target NodeID, xd *extDrag, in Pointer
 		dt = xd.data
 	default:
 		dt = xd.data.view(dtProtected)
-		dt.DropEffect = xd.op
+		dt.dropEffect = xd.op
 	}
 	return p.dispatchTrusted(target, typ, true, cancelable, func(ev *Event) {
 		ev.ClientX, ev.ClientY = in.X, in.Y

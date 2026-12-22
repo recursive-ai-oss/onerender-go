@@ -131,3 +131,39 @@ func TestLimitsBoundWatchesAndTransferFiles(t *testing.T) {
 		t.Errorf("defaults %d %d", l.MaxMediaWatches, l.MaxDataTransferFiles)
 	}
 }
+
+func TestDataTransferEffectsAreGuarded(t *testing.T) {
+	d := NewDataTransfer()
+	if d.DropEffect() != "none" || d.EffectAllowed() != "uninitialized" {
+		t.Fatalf("new store: %q %q", d.DropEffect(), d.EffectAllowed())
+	}
+	d.SetDropEffect("bogus")
+	d.SetEffectAllowed("bogus")
+	d.SetDropEffect("copy")
+	d.SetEffectAllowed("copyMove")
+	if d.DropEffect() != "copy" || d.EffectAllowed() != "copyMove" {
+		t.Errorf("after sets: %q %q", d.DropEffect(), d.EffectAllowed())
+	}
+	ro := d.view(dtReadOnly)
+	ro.SetEffectAllowed("all")
+	if ro.EffectAllowed() != "copyMove" {
+		t.Errorf("a read-only store changed its allowed effect to %q", ro.EffectAllowed())
+	}
+	var nilDT *DataTransfer
+	if nilDT.DropEffect() != "none" || nilDT.EffectAllowed() != "uninitialized" {
+		t.Error("nil store getters")
+	}
+}
+
+func TestClipboardEventsUseDataTransfer(t *testing.T) {
+	p := newTestPage(t, `<body><input id=i value=abc>`, 200, 60)
+	id := byID(t, p, "i")
+	var got *DataTransfer
+	p.AddEventListener(id, EventCopy, func(e *Event) { got = e.DataTransfer }, ListenerOptions{})
+	p.Focus(id, FocusOptions{})
+	p.SelectAll()
+	p.Copy()
+	if got == nil {
+		t.Fatal("copy event carries no DataTransfer")
+	}
+}

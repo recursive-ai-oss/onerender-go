@@ -92,7 +92,7 @@ func (p *Page) DropExternalDrag(in PointerInput) (effect string, dropped bool) {
 		return "none", false
 	}
 	dt := xd.data.view(dtReadOnly)
-	dt.DropEffect = xd.op
+	dt.dropEffect = xd.op
 	t := xd.target
 	if p.fireDrag("drop", t, xd, in, dt) {
 		// The default action of a drop nobody canceled.
@@ -101,10 +101,10 @@ func (p *Page) DropExternalDrag(in PointerInput) (effect string, dropped bool) {
 		}
 		return "none", true
 	}
-	if !xd.data.allows(dt.DropEffect) {
+	if !xd.data.allows(dt.dropEffect) {
 		return "none", true
 	}
-	return dt.DropEffect, true
+	return dt.dropEffect, true
 }
 
 // CancelDrag ends a drag in progress without a drop and without further
@@ -149,13 +149,13 @@ func (p *Page) fireDrag(typ string, target NodeID, xd *extDrag, in PointerInput,
 		e.DataTransfer = dt
 		e.RelatedTarget = NoNode
 		if typ == "dragleave" {
-			dt.DropEffect = "none"
+			dt.dropEffect = "none"
 		}
 		if typ == "dragenter" || typ == "dragleave" {
 			e.RelatedTarget = xd.rel
 		}
-		if dt.EffectAllowed == "uninitialized" {
-			dt.EffectAllowed = "all" // what a page reads from a drag it did not start
+		if dt.effectAllowed == "uninitialized" {
+			dt.effectAllowed = "all" // what a page reads from a drag it did not start
 		}
 		e.ScreenX, e.ScreenY = in.X, in.Y
 	})
@@ -204,7 +204,7 @@ func (p *Page) dragUpdate(in PointerInput) string {
 	}
 	prot := func() *DataTransfer {
 		dt := xd.data.view(dtProtected)
-		dt.DropEffect = dragDefaultEffect(xd.data, in.Modifiers)
+		dt.dropEffect = dragDefaultEffect(xd.data, in.Modifiers)
 		return dt
 	}
 	if under == NoNode {
@@ -234,7 +234,7 @@ func (p *Page) dragUpdate(in PointerInput) string {
 			xd.rel = prev
 		}
 		if !p.fireDrag("dragenter", under, xd, in, dt) {
-			op = dt.DropEffect
+			op = dt.dropEffect
 			if !xd.data.allows(op) {
 				op = "none"
 			}
@@ -265,11 +265,11 @@ func (p *Page) dragUpdate(in PointerInput) string {
 // dragOver fires dragover at the current target and settles the operation.
 func (p *Page) dragOver(xd *extDrag, in PointerInput) {
 	dt := xd.data.view(dtProtected)
-	dt.DropEffect = dragDefaultEffect(xd.data, in.Modifiers)
+	dt.dropEffect = dragDefaultEffect(xd.data, in.Modifiers)
 	xd.overAt = p.in().now
 	if !p.fireDrag("dragover", xd.target, xd, in, dt) {
-		if xd.data.allows(dt.DropEffect) {
-			xd.op = dt.DropEffect
+		if xd.data.allows(dt.dropEffect) {
+			xd.op = dt.dropEffect
 		} else {
 			xd.op = "none"
 		}
