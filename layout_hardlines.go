@@ -87,7 +87,7 @@ func (c *layoutCtx) layoutHardLines(b *Box, in inlineIn) (inlineOut, bool) {
 		return inlineOut{}, false
 	}
 	text := ch.Text
-	key := hlKey{block: b.Style, text: ch.Style, fonts: c.fonts, fontGen: c.fonts.gen, x: in.x, w: in.w, dir: in.dir, maxLines: c.lim.MaxLines}
+	key := hlKey{block: b.Style, text: ch.Style, fonts: c.fonts, fontGen: c.fonts.gen + c.fonts.sys.added, x: in.x, w: in.w, dir: in.dir, maxLines: c.lim.MaxLines}
 	hl := b.cd().hl
 	if hl == nil || hl.key != key {
 		hl = &hardLines{key: key}

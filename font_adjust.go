@@ -92,15 +92,10 @@ func (ff *FontFace) aspect(metric FontSizeAdjustMetric) float64 {
 // aspectRaw is aspect without the size-adjust descriptor, so that sizes
 // computed from it do not pick up rounding of a factor that cancels out.
 func (ff *FontFace) aspectRaw(metric FontSizeAdjustMetric) float64 {
-	if metric == FontSizeAdjustNone || int(metric) >= len(ff.aspects) {
+	if metric == FontSizeAdjustNone || int(metric) >= aspectMetrics {
 		return 0
 	}
-	if v := ff.aspects[metric]; v != 0 {
-		return v - 1 // stored offset by one so that 0 means not yet measured
-	}
-	v := ff.measureAspect(metric)
-	ff.aspects[metric] = v + 1
-	return v
+	return ff.cache.aspect(metric, ff.measureAspect)
 }
 
 func (ff *FontFace) measureAspect(metric FontSizeAdjustMetric) float64 {

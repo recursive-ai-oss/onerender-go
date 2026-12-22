@@ -201,7 +201,7 @@ func (f *FontFace) WithPalette(i int) *FontFace {
 	if f == nil || f.color == nil || i <= 0 || i >= f.color.numPalettes() {
 		return f
 	}
-	v := *f
-	v.palette, v.keySet, v.drawn = f.color.palette(i), false, new(sync.Map)
-	return &v
+	v := f.clone()
+	v.palette, v.drawn = f.color.palette(i), new(sync.Map)
+	return v
 }
