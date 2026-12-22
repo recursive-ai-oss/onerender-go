@@ -5,6 +5,7 @@ All notable changes to this module are documented here. The format follows [Keep
 ## Unreleased
 
 ### Fixed
+- The memory that decoded images take is bounded. A page kept every image it had decoded for as long as it lived; it now keeps up to `Limits.MaxImageBytes` (new, default 512 MiB), drops the least recently used past that and decodes them again when asked, and notes a diagnostic. Animated images whose frames do not fit in half of it show as still images, and `raster` holds no more than the default during one render.
 - `Options.ImageSource` is now asked about `data:` URLs too, before the page decodes them, as its documentation says. A source that answers for every address it is given now answers for those as well; one that declines leaves them to the page as before.
 
 ### Deprecated

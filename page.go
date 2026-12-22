@@ -372,6 +372,8 @@ type Page struct {
 	viewSeen       [2]float64            // the viewport size window listeners last saw; zero before a layout
 	vpBars         barSet
 	imgs           imageTable
+	images         *imageMemory // bounds decoded pixels, shared with nested documents
+	animBytes      int          // what the frames of the animated images take
 	canvasSlots    []canvasSlot
 	canvasGen      uint32 // counts the changes to canvas bitmaps
 	ia             imageAnimState
@@ -444,6 +446,7 @@ func NewPage(opts Options) *Page {
 	}
 	opts.Environment = maps.Clone(opts.Environment)
 	p := &Page{opts: opts, limits: opts.Limits, ts: newTextState()}
+	p.images = &imageMemory{root: p, max: p.limits.MaxImageBytes}
 	p.tree = newTree(p.limits, p.note)
 	p.tree.opened = p.noteOpen
 	p.tree.joined = p.noteJoinedGroup

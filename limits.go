@@ -61,6 +61,18 @@ type Limits struct {
 	// once ([Options].Pending); an address past it counts as refused.
 	// Default 4096.
 	MaxPendingResources int
+	// MaxImageBytes is the most memory, in bytes, that the decoded pixels of
+	// images take in a page and its nested documents (four bytes a pixel).
+	// Past it the pixels asked for least recently are dropped, and decoded
+	// again when [Page.ImagePixels] is asked for them, so every image still
+	// draws. An image larger than the whole limit is not decoded: ImagePixels
+	// reports false for it. The decoded frames of animated images count too;
+	// they take at most half of the limit, and an animation that does not fit
+	// shows as a still image. A [DiagLimitExceeded] diagnostic notes that the
+	// limit was reached. Pixels a host keeps itself ([ImageInfo].Pixels,
+	// [Options].Images) and pixels a backend still holds do not count.
+	// Default 512 MiB.
+	MaxImageBytes int
 	// Fonts bound what loading a web font or a font file reads; see
 	// [FontLimits]. Zero fields take their defaults.
 	Fonts FontLimits
@@ -79,6 +91,9 @@ func DefaultLimits() Limits {
 func (l *Limits) fill() {
 	if l.MaxPendingResources <= 0 {
 		l.MaxPendingResources = 4096
+	}
+	if l.MaxImageBytes <= 0 {
+		l.MaxImageBytes = defaultMaxImageBytes
 	}
 	if l.MaxBoxDepth <= 0 {
 		l.MaxBoxDepth = 512
