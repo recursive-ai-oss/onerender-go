@@ -796,7 +796,8 @@ const (
 type Item struct {
 	Kind ItemKind
 	ID   ItemID
-	// Node is the element the item was painted for, NoNode when none.
+	// Node is the element the item was painted for, NoNode when none; a
+	// pop has the Node of its push.
 	Node  NodeID
 	Rect  Rect
 	Radii Radii
