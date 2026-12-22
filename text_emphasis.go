@@ -4,6 +4,8 @@ import (
 	"math"
 	"unicode"
 	"unicode/utf8"
+
+	"recursiveai.org/go/onefont"
 )
 
 // Emphasis marks (CSS Text Decoration 3 section 3): a small mark drawn next
@@ -347,6 +349,19 @@ func (q *painter) paintEmphasis(op *paintOp, base float64, met fontMetrics, text
 		lead, trail = lead-halfLeadingRoom(lead-met.ascent), trail-halfLeadingRoom(trail-met.descent)
 	}
 	overlap := overMarkOverlap(st, met)
+	vertLine := st.WritingMode == WritingModeVerticalRl || st.WritingMode == WritingModeVerticalLr
+	// A vertical line with no half-leading to spare hangs its marks from the
+	// content area (observed in browsers).
+	tight := false
+	if vertLine {
+		a, _ := leadingAD(met, lineHeightOf(st, met))
+		tight = st.LineHeightNormal || halfLeadingRoom(a-met.ascent) == 0
+	}
+	if tight {
+		// What the ascent holds above 0.8em moves the marks outward here,
+		// where it makes them overlap the text in a horizontal line.
+		overlap = 1 - math.Round(met.ascent-0.8*st.FontSize)
+	}
 	baseline := base - lead + overlap - mm.descent
 	underOverlap := underMarkOverlap(met, st, mm.ascent)
 	if e.Under {
@@ -411,17 +426,32 @@ func (q *painter) paintEmphasis(op *paintOp, base float64, met fontMetrics, text
 				markBase = q.snap(baseline)
 			}
 			turned := false
+			gx, gw := ox, markW
 			if vertical {
-				// Marks in a vertical line stand upright whatever
-				// text-orientation says (CSS Text Decoration 3 section
-				// 3.2): the line is turned, so each mark is turned back
-				// about the middle of its em box.
+				// The mark's advance runs along the line. Across it the mark is
+				// centred by its glyphs' horizontal advances, and a fallback face
+				// by its own ascent and descent, as upright text is, so a mark
+				// lands where a ruby annotation of the same character does.
+				gw = 0
+				for k, g := range mr.Glyphs {
+					a := mr.Advances[k]
+					if mr.Face.Face != nil {
+						if h := float64(mr.Face.Face.Advance(onefont.GlyphID(g))) * mr.Face.scale(mr.Size); h > 0 {
+							a = h
+						}
+					}
+					xs[k] = gw
+					gw += a
+				}
+				gx = ox + (markW-gw)/2 + q.uprightFaceShift(mr, &ms, mm)
+				// The line is turned, so each upright mark is turned back about
+				// the middle of its em box.
 				turned = l.PushTransform(q.uid(node, partTextTurn, 1<<24+n), uprightMatrix(ox+markW/2, baseline-(mm.ascent-mm.descent)/2)) == nil
 			}
 			l.DrawGlyphRun(q.uid(node, partEmphasis, n), GlyphRunSpec{
-				Face: q.p.runFace(mr.Face, &ms), Size: mr.Face.drawSize(mr.Size), Origin: [2]float64{ox, markBase}, Color: col,
+				Face: q.p.runFace(mr.Face, &ms), Size: mr.Face.drawSize(mr.Size), Origin: [2]float64{gx, markBase}, Color: col,
 				Glyphs: mr.Glyphs, X: xs, Clusters: cl, Text: e.Mark,
-				Bounds: Rect{ox, baseline - mm.ascent, markW, mm.ascent + mm.descent},
+				Bounds: Rect{gx, baseline - mm.ascent, gw, mm.ascent + mm.descent},
 			})
 			if turned {
 				_ = l.PopTransform()
@@ -433,15 +463,18 @@ func (q *painter) paintEmphasis(op *paintOp, base float64, met fontMetrics, text
 }
 
 // emphasisUpright reports whether the marks of a vertical line stand upright.
-// A string a style gives always does; the shape keywords' characters turn
-// with the line unless orientation puts them upright, as text of their kind
-// would (CSS Text Decoration 3 section 3.2).
+// Marks do not turn with the line (CSS Text Decoration 4 section 3.2), and a
+// string a style gives never does. With text-orientation: sideways the shape
+// keywords' characters turn as the text beside them does, which is what the
+// web platform's reference tests draw.
 func emphasisUpright(mark string, o TextOrientation) bool {
+	if o != TextOrientationSideways {
+		return true
+	}
 	for _, shapes := range emphasisShapes {
 		for _, m := range shapes {
 			if m == mark {
-				r, _ := utf8.DecodeRuneInString(mark)
-				return uprightRune(r, o)
+				return false
 			}
 		}
 	}
