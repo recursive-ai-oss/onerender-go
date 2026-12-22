@@ -1,6 +1,7 @@
 package onerender
 
 import (
+	"fmt"
 	"math"
 	"strings"
 )
@@ -242,11 +243,12 @@ func (p *Page) Selection() (anchor, focus TextPosition, ok bool) {
 
 // SetSelection selects the text from anchor to focus, as Selection.setBaseAndExtent
 // does. A position names a text node that shows text; offsets are UTF-16
-// units into its data and are clamped. It returns false, and leaves the
-// selection as it was, when either node is not selectable text (hidden, in a
-// form control, or under user-select: none). A change fires selectionchange
-// at the document. Any selection in a text control is cleared.
-func (p *Page) SetSelection(anchor, focus TextPosition) bool {
+// units into its data and are clamped. It returns an error matching
+// [ErrInvalidArgument], and leaves the selection as it was, when either node
+// is not selectable text (hidden, in a form control, or under
+// user-select: none). A change fires selectionchange at the document. Any
+// selection in a text control is cleared.
+func (p *Page) SetSelection(anchor, focus TextPosition) error {
 	p.Layout()
 	_, order := p.selectableItems()
 	for _, tp := range []TextPosition{anchor, focus} {
@@ -257,10 +259,10 @@ func (p *Page) SetSelection(anchor, focus TextPosition) bool {
 		if p.tree.valid(tp.Node) && p.EditingHost(tp.Node) != NoNode {
 			continue
 		}
-		return false
+		return fmt.Errorf("%w: node %d is not selectable text", ErrInvalidArgument, tp.Node)
 	}
 	p.setDocSelection(anchor, focus, false)
-	return true
+	return nil
 }
 
 // setDocSelection stores a selection, collapsing a control's own, and fires

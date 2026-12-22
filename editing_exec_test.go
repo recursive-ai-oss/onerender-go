@@ -17,7 +17,7 @@ func selectIn(t *testing.T, p *Page, e NodeID, para, from, to int) {
 	t.Helper()
 	pn := kid(p, e, para)
 	tx := kid(p, pn, 0)
-	if !p.SetSelection(TextPosition{tx, from}, TextPosition{tx, to}) {
+	if p.SetSelection(TextPosition{tx, from}, TextPosition{tx, to}) != nil {
 		t.Fatal("SetSelection refused")
 	}
 }
@@ -120,7 +120,7 @@ func TestSelectionContainsNode(t *testing.T) {
 	if p.SelectionContainsNode(a, true) {
 		t.Fatal("contained without a selection")
 	}
-	if !p.SelectBetween(TextPosition{atext, 3}, TextPosition{ctext, 4}) {
+	if p.SelectBetween(TextPosition{atext, 3}, TextPosition{ctext, 4}) != nil {
 		t.Fatal("SelectBetween refused")
 	}
 	cases := []struct {

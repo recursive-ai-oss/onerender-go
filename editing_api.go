@@ -13,20 +13,32 @@ package onerender
 func (p *Page) FocusedHost() NodeID { return p.focusedHost() }
 
 // DeleteBackward deletes the selection of the focused editing host, or the
-// character before the caret (Backspace); with word set it deletes the word
-// before the caret (Ctrl+Backspace). At the start of a block it joins the
-// block to the one before.
-func (p *Page) DeleteBackward(word bool) bool {
+// character before the caret (Backspace). At the start of a block it joins the
+// block to the one before. It is execCommand("delete").
+func (p *Page) DeleteBackward() bool {
 	h := p.focusedHost()
-	return h != NoNode && p.hostDelete(h, false, word)
+	return h != NoNode && p.hostDelete(h, false, false)
+}
+
+// DeleteWordBackward deletes the selection of the focused editing host, or the
+// word before the caret (Ctrl+Backspace).
+func (p *Page) DeleteWordBackward() bool {
+	h := p.focusedHost()
+	return h != NoNode && p.hostDelete(h, false, true)
 }
 
 // DeleteForward deletes the selection of the focused editing host, or the
-// character after the caret (Delete); with word set it deletes the word
-// after the caret (Ctrl+Delete).
-func (p *Page) DeleteForward(word bool) bool {
+// character after the caret (Delete). It is execCommand("forwardDelete").
+func (p *Page) DeleteForward() bool {
 	h := p.focusedHost()
-	return h != NoNode && p.hostDelete(h, true, word)
+	return h != NoNode && p.hostDelete(h, true, false)
+}
+
+// DeleteWordForward deletes the selection of the focused editing host, or the
+// word after the caret (Ctrl+Delete).
+func (p *Page) DeleteWordForward() bool {
+	h := p.focusedHost()
+	return h != NoNode && p.hostDelete(h, true, true)
 }
 
 // InsertParagraph replaces the selection of the focused editing host with a
@@ -59,10 +71,16 @@ func (p *Page) ToggleFormat(f Format) bool {
 }
 
 // MoveCaret moves the caret of the focused editing host to a point of the page
-// in viewport px, or extends the selection to it when extend is set, as a
-// press (or a Shift+press) does. It returns false when no editing host has the
-// focus or the host has no place to put the caret.
-func (p *Page) MoveCaret(x, y float64, extend bool) bool {
+// in viewport px, as a press does. It returns false when no editing host has
+// the focus or the host has no place to put the caret.
+func (p *Page) MoveCaret(x, y float64) bool { return p.moveCaret(x, y, false) }
+
+// ExtendCaret extends the selection of the focused editing host to a point of
+// the page in viewport px, as a Shift+press does, with the results of
+// [Page.MoveCaret].
+func (p *Page) ExtendCaret(x, y float64) bool { return p.moveCaret(x, y, true) }
+
+func (p *Page) moveCaret(x, y float64, extend bool) bool {
 	h := p.focusedHost()
 	if h == NoNode {
 		return false

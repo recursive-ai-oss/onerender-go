@@ -163,10 +163,10 @@ func TestSetSelectionRejectsHiddenText(t *testing.T) {
 	p := newTestPage(t, selDoc, 400, 300)
 	h := textNodeWith(t, p, "hidden")
 	a := textNodeWith(t, p, "Hello")
-	if p.SetSelection(TextPosition{a, 0}, TextPosition{h, 3}) {
+	if err := p.SetSelection(TextPosition{a, 0}, TextPosition{h, 3}); err == nil {
 		t.Fatal("selected into user-select: none text")
 	}
-	if !p.SetSelection(TextPosition{a, 6}, TextPosition{a, 11}) || p.SelectedText() != "brave" {
+	if p.SetSelection(TextPosition{a, 6}, TextPosition{a, 11}) != nil || p.SelectedText() != "brave" {
 		t.Fatalf("SetSelection gave %q", p.SelectedText())
 	}
 	// edits that remove the selected text drop the selection

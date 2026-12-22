@@ -1,6 +1,7 @@
 package onerender
 
 import (
+	"fmt"
 	"math"
 	"slices"
 	"sort"
@@ -1059,13 +1060,19 @@ func (p *Page) SetSelectedIndex(id NodeID, i int) {
 }
 
 // SetSelectionRange sets the selection of a text control as
-// setSelectionRange does; backward puts the anchor at the end.
-func (p *Page) SetSelectionRange(id NodeID, start, end int, backward bool) {
+// setSelectionRange does; backward puts the anchor at the end. Offsets are
+// clamped to the value. It returns [ErrNotConnected] for a node that is not in
+// the document and an error matching [ErrInvalidArgument] for one that is not
+// an editable text control.
+func (p *Page) SetSelectionRange(id NodeID, start, end int, backward bool) error {
 	defer p.spellSync()
 	p.refreshControls()
+	if !p.tree.valid(id) {
+		return ErrNotConnected
+	}
 	c := p.control(id)
 	if c == nil || !c.isTextEditable() {
-		return
+		return fmt.Errorf("%w: the element is not an editable text control", ErrInvalidArgument)
 	}
 	if end < start {
 		start = end
@@ -1086,6 +1093,7 @@ func (p *Page) SetSelectionRange(id NodeID, start, end int, backward bool) {
 		// 4.10.18.? set the selection range).
 		p.toggleQueue = append(p.toggleQueue, toggleTask{id: id, typ: "selectset"})
 	}
+	return nil
 }
 
 // ---- validity ----------------------------------------------------------------
