@@ -25,6 +25,12 @@ type InputOptions struct {
 	// the first, and Shift+Tab at the first to the last, instead of leaving
 	// the page (default false).
 	WrapTabNavigation bool
+	// ShiftTabLeavesPage makes Shift+Tab at the first focusable element take
+	// focus out of the page, as Tab past the last one does. It is for a host
+	// window with no controls of its own around the page. By default (false)
+	// focus goes to the last element instead, as in a browser, whose own
+	// controls hand it straight back. WrapTabNavigation takes precedence.
+	ShiftTabLeavesPage bool
 	// IdleTrimInterval, when above zero, makes a page that stays unchanged for that
 	// many ms of host time call [Page.TrimMemory] by itself from Advance or
 	// SetTime. A page with a running animation or transition is not idle. The
