@@ -786,7 +786,7 @@ func (p *Page) MisspellingAt(x, y float64) (Misspelling, bool) {
 		var para, off int
 		var ok bool
 		if c.host {
-			pos, hit := p.CaretFromPoint(x, y)
+			pos, hit := p.caretFromPoint(x, y)
 			if !hit || !pos.InText || p.EditingHost(pos.Text) != c.id {
 				continue
 			}

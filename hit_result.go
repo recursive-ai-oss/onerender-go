@@ -81,7 +81,7 @@ func (p *Page) hitLocal(x, y float64) (HitResult, bool) {
 		if it.skip || it.node == NoNode || !w.hits(it, x, y) {
 			continue
 		}
-		res.Element = it.node
+		res.Element = p.tree.unsynth(it.node)
 		lx, ly := it.inv.apply(x, y)
 		res.LocalX, res.LocalY = lx-it.r.X, ly-it.r.Y
 		break

@@ -112,12 +112,7 @@ func (p *Page) hitElement(x, y float64) NodeID {
 	if x < 0 || y < 0 || x >= p.opts.Width || y >= p.opts.Height {
 		return NoNode
 	}
-	id := p.ElementFromPoint(x, y)
-	t := p.tree
-	for id != NoNode && t.valid(id) && t.nodes[id].synth {
-		id = t.nodes[id].parent
-	}
-	return id
+	return p.ElementFromPoint(x, y)
 }
 
 func orBody(p *Page, id NodeID) NodeID {
