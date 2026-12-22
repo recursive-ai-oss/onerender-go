@@ -42,7 +42,8 @@ func (p *Page) DeleteWordForward() bool {
 }
 
 // InsertParagraph replaces the selection of the focused editing host with a
-// paragraph break (Enter): the block holding the caret is split in two, and
+// paragraph break (Enter; execCommand("insertParagraph")): the block holding
+// the caret is split in two, and
 // text outside any block is wrapped in a div, as Chrome does. A host whose
 // contenteditable is plaintext-only gets a line break instead.
 func (p *Page) InsertParagraph() bool {
@@ -51,7 +52,8 @@ func (p *Page) InsertParagraph() bool {
 }
 
 // InsertLineBreak replaces the selection of the focused editing host with a
-// line break (Shift+Enter): a br element inside the current block.
+// line break (Shift+Enter; execCommand("insertLineBreak")): a br element inside
+// the current block.
 func (p *Page) InsertLineBreak() bool {
 	h := p.focusedHost()
 	return h != NoNode && p.hostBreak(h, false)
@@ -62,6 +64,8 @@ func (p *Page) InsertLineBreak() bool {
 // format it is taken off, otherwise it is put on all of them. At a collapsed
 // caret it decides how the next typed text looks, and nothing is edited, so the
 // result is true. A plaintext-only host takes no formatting and returns false.
+// It is execCommand("bold"), "italic", "underline", "strikeThrough",
+// "superscript" or "subscript" run by [Page.ExecCommand], with the same code.
 func (p *Page) ToggleFormat(f Format) bool {
 	h := p.focusedHost()
 	if h == NoNode || p.hostPlain(h) {

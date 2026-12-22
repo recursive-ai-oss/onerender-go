@@ -115,6 +115,69 @@
 //	                   ChooseSelectOptions
 //	Diagnostics        Diagnostics DiagnosticReport
 //
+// The methods added since are in families, each with one doc comment on the
+// first method that names the standard it follows:
+//
+//	Documents          LoadDocumentContext NavigateToFragment SetNavigationStart SetVisitedURLs
+//	                   Embedder FrameDocument ReloadFrames ElementFromPointInFrames
+//	Environment        Media SetMedia MatchMedia Environment SetEnvironment SetInputDevices
+//	Selection (DOM)    SelectBetween CollapseSelection ExtendSelection SelectAllChildren
+//	                   SelectionRange SelectionContainsNode UsedUserSelect
+//	Editing commands   ExecCommand QueryCommandEnabled QueryCommandState DesignMode SetDesignMode
+//	                   CanUndo CanRedo DeleteWordBackward DeleteWordForward ExtendCaret
+//	Composition state  IsComposing PreeditRange CommittedValue
+//	Find in page       FindText FindNext FindPrevious FindActive FindCount FindMatches ClearFind
+//	Spelling           SetSpellingHost Misspellings MisspellingAt SpellingSuggestions
+//	                   ReplaceMisspelling InvalidateSpelling CompleteSpellCheck
+//	Pointer capture    SetPointerCapture ReleasePointerCapture HasPointerCapture DispatchTouch
+//	Drag and drop      BeginExternalDrag MoveExternalDrag DropExternalDrag CancelDrag
+//	                   DragOperation DragCaret IsExternalDrag NewDataTransfer
+//	Host pickers       SetDateTimePicker ChooseDateTime ChooseColor InputColor ShowPicker
+//	                   ClosePicker CancelFileChooser SetOptionSelected RevealAncestors
+//	Validity           CheckValidity ReportValidity WillValidate ValidationMessage
+//	                   ValidationBubble CustomValidity SetCustomValidity UserInteracted
+//	                   SetUserInteracted Autofilled SetAutofilled
+//	Dialogs, popovers  ShowDialog ShowModal CloseDialog CloseDialogWith CloseModal
+//	                   RequestClose RequestCloseDialog RequestCloseDialogWith HasCloseWatcher
+//	                   DialogReturnValue ShowPopover HidePopover TogglePopover TopLayer
+//	                   InTopLayer Inert
+//	Media elements     SetMediaHost MediaElement MediaControls PerformMediaControl PatchMedia
+//	Animation          Animate Animations AnimatedValue SetAnimationListener
+//	                   SetAnimationsPaused NewDocumentTimeline StartViewTransition
+//	                   ViewTransition ImagesAnimating NextImageFrameTime
+//	Scroll, observers  ScrollToWith ScrollByWith ScrollIntoViewWith ScrollAnimating
+//	                   CancelScrollAnimations ScrollControls PerformScrollControl
+//	                   IsTargetCurrent ScrollingElement NewResizeObserver Intersection
+//	                   CheckVisibility IsOverScrollbar IsOverResizeHandle
+//	Fonts              LoadDocumentFonts DocumentFonts DocumentFontChanges CheckDocumentFonts SVGFonts
+//	Hosts and memory   SetAttributeEditor SetSubmitHandler NextIdleTrimTime TrimMemory ReleaseLayout
+//
+// # Conventions of the Page API
+//
+// A call that can be refused for its arguments returns an error that matches
+// [ErrInvalidArgument] (and a sentinel naming the kind, such as [ErrNotDialog],
+// [ErrNotConnected] or [ErrMediaRange]); a limit that stops work matches
+// [ErrLimit]. A host answer (a chosen colour, files, a picked option) returns
+// whether the control took it. A number that can be absent is a value and an
+// ok, never a pointer.
+//
+// Nothing runs on its own: the page starts no goroutines and reads no clock.
+// Every callback a host sets ([Page.SetSubmitHandler], [Page.SetAnimationListener],
+// [Page.SetEventObserver], [Page.SetAttributeEditor], event listeners and
+// [MediaWatch.OnChange] functions) is called on the goroutine that called the
+// method that caused it. Observers are therefore of two
+// styles that follow their standards and are both deterministic: listeners and
+// watches are pushed after the page has restyled, and a [ResizeObserver] and
+// [Page.Intersection] are read by the host in its frame loop.
+//
+// The two APIs that do the same work in two forms are meant to be: the typed
+// editing calls ([Page.ToggleFormat], [Page.InsertParagraph],
+// [Page.DeleteBackward]) are the Go form of the commands [Page.ExecCommand]
+// runs by name, and share its code.
+//
+// Structs of options and results are built with keyed fields; fields are added
+// over time.
+//
 // Every call that can change what shows returns a [Change]: [ChangeNone],
 // [ChangePatch], [ChangeRepaint] or [ChangeRelayout], each including the ones
 // before it, so a host loop does the least work that is right. Geometry and
