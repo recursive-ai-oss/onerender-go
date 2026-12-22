@@ -7,6 +7,7 @@ All notable changes to this module are documented here. The format follows [Keep
 ## 1.5.1
 
 ### Fixed
+- Absolutely positioned and fixed boxes inside nested flex or grid containers no longer multiply the time and memory of layout with each level of nesting: a small page with ten or so such levels could take seconds and gigabytes. The layout is unchanged.
 - Deeply nested `display: table-row` elements no longer double the work of `Page.Paginate` at each level: a document of a few dozen of them beside another block could keep it from ever returning. The same held for multi-column layout, on screen as on pages, of nested table rows and of nested flex containers with more than one item on a line. The time now grows with the size of the document, and the page breaks are unchanged.
 - `Page.Paginate` no longer panics on a multi-column container holding a `break-inside: avoid` box that is taller than its columns on one page.
 

@@ -1,6 +1,9 @@
 package onerender
 
-import "math"
+import (
+	"math"
+	"slices"
+)
 
 // isInlineLevelBox reports whether a child box takes part in an inline
 // formatting context of its parent.
@@ -1862,6 +1865,13 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 	_ = startOfFlow
 	var escaped []pendingPos
 	if pendTop >= 0 {
+		// Flex and grid lay an item out more than once, and each time its
+		// positioned boxes wait again. Dropping the superseded entries here
+		// keeps the lists from multiplying with each level of nesting.
+		c.pend[pendTop] = keepLastPending(c.pend[pendTop], pendTopN)
+		if pendTop > 0 {
+			c.pend[0] = keepLastPending(c.pend[0], pendRootN)
+		}
 		if !cbForAbs {
 			escaped = append(escaped, c.pend[pendTop][pendTopN:]...)
 		}
@@ -1932,6 +1942,42 @@ func originYOrNaN(oy float64, known bool) float64 { return oy }
 // section 2).
 func isAbsContainingBlock(st *Style) bool {
 	return st.Position != PositionStatic || st.WillChangePos || isFixedContainingBlock(st)
+}
+
+// keepLastPending drops, among the entries of a waiting list from index from
+// on, every one that a later entry for the same box supersedes. resolveAbs
+// places only the last entry of a box, in the order of those last entries, so
+// the result of placing the list does not change.
+func keepLastPending(list []pendingPos, from int) []pendingPos {
+	added := list[from:]
+	if len(added) < 2 {
+		return list
+	}
+	var seen map[*Box]bool
+	if len(added) > 16 {
+		seen = make(map[*Box]bool, len(added))
+	}
+	// Walk back from the end, gathering the entries to keep at the end.
+	w := len(added)
+	for i := len(added) - 1; i >= 0; i-- {
+		box := added[i].box
+		if seen != nil {
+			if seen[box] {
+				continue
+			}
+			seen[box] = true
+		} else if slices.ContainsFunc(added[w:], func(q pendingPos) bool { return q.box == box }) {
+			continue
+		}
+		w--
+		added[w] = added[i]
+	}
+	if w == 0 {
+		return list
+	}
+	n := copy(added, added[w:])
+	clear(added[n:])
+	return list[:from+n]
 }
 
 // pendIndex returns the pending list a deferred box joins: the innermost
