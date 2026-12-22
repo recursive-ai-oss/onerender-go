@@ -282,3 +282,43 @@ func TestImageEventsReloadAndRatio(t *testing.T) {
 	p.Resize(600, 400, 2)
 	wantLog(t, "ratio 2", p, log, "load a true 20x15")
 }
+
+// Writing the source a picture already has reports it again; writing anything
+// else does not (Chrome 156).
+func TestImageSameSourceAgain(t *testing.T) {
+	h := &imageHost{}
+	p, log := h.page(t, `<img id=a src="ok.png"><img id=b src="no.png"><input type=image id=i src="ok.png">`+
+		`<picture><source id=s srcset="ok2.png" type="image/png" width=4><img id=p src="ok.png"></picture>`)
+	wantLog(t, "first frame", p, log, "load a true 40x30", "error b true 0x0", "load i", "load p true 40x30")
+	tr := p.Tree()
+	id := func(s string) NodeID { return byID(t, p, s) }
+	set := func(n, name string) {
+		v, _ := tr.Attr(id(n), name)
+		tr.SetAttr(id(n), name, v)
+	}
+	set("a", "src")
+	set("a", "src")
+	wantLog(t, "src twice in a task", p, log, "load a true 40x30")
+	tr.SetAttr(id("a"), "alt", "x")
+	tr.SetAttr(id("a"), "alt", "x")
+	tr.SetAttr(id("a"), "width", "9")
+	tr.SetAttr(id("a"), "width", "9")
+	wantLog(t, "other attributes", p, log)
+	set("b", "src")
+	set("i", "src")
+	wantLog(t, "broken and input", p, log, "error b true 0x0", "load i")
+	for _, name := range []string{"srcset", "type"} {
+		set("s", name)
+		wantLog(t, "source "+name, p, log, "load p true 40x30")
+	}
+	set("s", "width")
+	wantLog(t, "source width", p, log)
+
+	// An edit of the document that does not write the source reports nothing,
+	// and the host says which value it wrote again.
+	p2, log2 := h.page(t, `<img id=a src="ok.png">`)
+	wantLog(t, "loaded", p2, log2, "load a true 40x30")
+	a := byID(t, p2, "a")
+	p2.Tree().SetAttr(a, "src", "ok.png")
+	wantLog(t, "on a document page", p2, log2, "load a true 40x30")
+}

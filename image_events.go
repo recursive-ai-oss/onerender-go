@@ -18,8 +18,16 @@ import (
 // [Page.Frame], never inside the call that loads or changes the document;
 // those of one frame in document order, data: addresses and empty sources
 // first. Changing the source before its answer reports only the new one, and
-// setting the same address again reports nothing. [Page.Update] reports
-// nothing twice; [Page.LoadDocument] is a new document. The image element of
+// an edit that does not set the source reports nothing.
+//
+// Setting src to the address it already has loads the picture again, as does
+// setting srcset or sizes of an img, or srcset, sizes, media or type of a
+// picture's source element, so the event fires once more (the picture itself
+// is not asked for again). [Tree.SetAttr] does this. A change set cannot say
+// that an attribute was set to the value it had, so a host that edits a
+// document and calls [Page.Update] also calls
+// p.Tree().SetAttr(p.NodeOf(node), name, value) for such a write.
+// [Page.LoadDocument] is a new document. The image element of
 // inline SVG and the object, video and embed elements report nothing, and
 // loading=lazy is not honoured.
 type ImageState struct {
@@ -136,6 +144,35 @@ type imageTaskQueued struct {
 	id   NodeID
 	key  string
 	fail bool
+	gen  uint32 // the element's loadGen when queued; a later load outdates it
+}
+
+// reloadImage notes that an attribute naming a picture was set to the value it
+// had: the elements that show it load it again and report it again (HTML
+// Standard section 4.8.4.3, relevant mutations).
+func (t *Tree) reloadImage(id NodeID, name string) {
+	n := &t.nodes[id]
+	switch {
+	case n.tag == "img" && (name == "src" || name == "srcset" || name == "sizes"),
+		n.tag == "input" && name == "src":
+		t.reportAgain(id)
+	case n.tag == "source" && (name == "srcset" || name == "sizes" || name == "media" || name == "type"):
+		if par := n.parent; par != NoNode && t.nodes[par].tag == "picture" {
+			for c := n.next; c != NoNode; c = t.nodes[c].next {
+				if t.nodes[c].tag == "img" {
+					t.reportAgain(c)
+				}
+			}
+		}
+	}
+}
+
+func (t *Tree) reportAgain(id NodeID) {
+	if c := t.nodes[id].cold; c != nil && c.loadDone {
+		c.loadDone = false
+		c.loadGen++
+		t.touchImage(id)
+	}
 }
 
 // touchImage notes that the picture an element shows may have changed, for
@@ -247,7 +284,7 @@ func (p *Page) checkImageEvent(id NodeID) {
 		return
 	}
 	n.cdw().loadDone = true
-	p.imageQueue = append(p.imageQueue, imageTaskQueued{id, key, state == imageBroken})
+	p.imageQueue = append(p.imageQueue, imageTaskQueued{id, key, state == imageBroken, n.cd().loadGen})
 }
 
 // imageEventsCarried is what a document loaded afresh by [Page.Update] keeps
@@ -289,7 +326,7 @@ func (p *Page) carryImageEvents(reported []imageEventCarried, queued []imageTask
 	}
 	p.imageQueue = p.imageQueue[:0]
 	for i, q := range queued {
-		if q.id = node(queuedIndex[i]); q.id != NoNode {
+		if q.id, q.gen = node(queuedIndex[i]), 0; q.id != NoNode {
 			p.imageQueue = append(p.imageQueue, q)
 		}
 	}
@@ -302,7 +339,8 @@ func (p *Page) reloadKeepingImages(doc *onehtml.Document) error {
 	queued := slices.Clone(p.imageQueue)
 	index := make([]int, len(queued))
 	for i, q := range queued {
-		if p.tree.valid(q.id) {
+		// The new tree counts loads afresh; an outdated task stays behind.
+		if p.tree.valid(q.id) && p.tree.nodes[q.id].cd().loadGen == q.gen {
 			index[i] = int(p.tree.nodes[q.id].domIndex)
 		}
 	}
@@ -320,7 +358,10 @@ func (p *Page) runImageTasks() {
 		q := p.imageQueue
 		p.imageQueue = nil
 		for _, task := range q {
-			if !p.tree.valid(task.id) || p.tree.nodes[task.id].cd().loadKey != task.key {
+			if !p.tree.valid(task.id) {
+				continue
+			}
+			if c := p.tree.nodes[task.id].cd(); c.loadKey != task.key || c.loadGen != task.gen {
 				continue
 			}
 			// A source changed by an earlier listener reports for the new
