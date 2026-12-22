@@ -86,7 +86,17 @@ func newFontSet(host *Fonts) *fontSet {
 	if host == nil {
 		host = &Fonts{}
 	}
-	return &fontSet{host: host, gen: -1}
+	s := &fontSet{host: host, gen: -1}
+	if len(host.web) > 0 {
+		// Matching writes to a face record, so each page takes its own copy.
+		s.docBy = make(map[string][]*docFace, len(host.web))
+		for family, ds := range host.web {
+			for _, d := range ds {
+				s.docBy[family] = append(s.docBy[family], d.snapshot())
+			}
+		}
+	}
+	return s
 }
 
 // fontChain is the resolved font list of a style: the matched faces in
