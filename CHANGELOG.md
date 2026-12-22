@@ -304,6 +304,8 @@ All notable changes to this module are documented here. The format follows [Keep
 - A textarea's room for a scrollbar is 15 device pixels whatever the zoom.
 - The arrow, page, Home, End and Space keys after a click or tap on plain content scroll the scroll container it is in, then its ancestors, and pass from a nested document to its frame element's.
 - After a scroll under a still pointer (wheel, keys, script, a smooth scroll when it ends, or in a nested document) the element now under it is hovered at the next `Page.Frame`, with the boundary events browsers send. `Page.Frame` also updates the rendering of the nested documents of frame elements.
+- A click, a tap, Enter or Space on the first `summary` of a `details` element (or on its default summary) opens and closes it unless the click is cancelled; interactive content inside the summary keeps its click. The `toggle` event follows, coalesced, also when the host changes `open` itself, and `details` elements with one `name` are exclusive. One that loads, is inserted or takes the name while open closes if its group already has an open member. Only the first summary of a details element takes focus.
+- A point on the text of a default summary or of a list marker hits its element, not the element's parent.
 
 ## 1.5.0 - 2026-12-09
 

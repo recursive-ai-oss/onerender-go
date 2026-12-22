@@ -230,6 +230,10 @@ func (p *Page) keyUp(k KeyInput) {
 	if !ok || st.focus == NoNode {
 		return
 	}
+	if k.Key == " " && k.Modifiers&(ModControl|ModAlt|ModMeta) == 0 && p.takesSummaryKeys(st.focus) {
+		p.activateSummary(st.focus)
+		return
+	}
 	c := p.control(st.focus)
 	if c == nil || k.Modifiers&(ModControl|ModAlt|ModMeta) != 0 {
 		return
@@ -259,7 +263,7 @@ func (p *Page) keyDefault(k KeyInput) {
 		p.tabFocus(k.Modifiers&ModShift != 0)
 		return
 	}
-	if p.mediaKey(k) || p.scrollNavKey(k) {
+	if p.mediaKey(k) || p.scrollNavKey(k) || p.summaryKey(k) {
 		return
 	}
 	if p.editKey(k) {

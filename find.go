@@ -654,10 +654,10 @@ func (p *Page) revealFrom(node NodeID) bool {
 		case t.nodes[a].tag == "details" && !t.attrBool(a, "open"):
 			p.editAttr(a, "open", "", false)
 			changed = true
-			p.queueToggle(a, "closed", "open")
 		}
 	}
 	if changed {
+		p.settleDetails()
 		p.Layout()
 	}
 	return changed

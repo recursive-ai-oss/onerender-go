@@ -69,7 +69,8 @@ func (p *Page) lay() *layerState {
 
 // AttributeEdit is an attribute change the page asks the host to make to its
 // document, because the page's own default actions make it: a dialog closing
-// by Escape removes its open attribute, finding text inside a closed details
+// by Escape removes its open attribute, a click on a summary sets or removes it
+// on its details element, finding text inside a closed details
 // element sets its open attribute, and revealing hidden=until-found content
 // removes hidden.
 type AttributeEdit struct {

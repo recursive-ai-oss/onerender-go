@@ -86,8 +86,9 @@ func (p *Page) runToggleTasks() {
 	for len(p.toggleQueue) > 0 {
 		q := p.toggleQueue
 		p.toggleQueue = nil
+		clear(p.detailsTask)
 		for _, t := range q {
-			if !p.tree.valid(t.id) {
+			if t.typ == "" || !p.tree.valid(t.id) {
 				continue
 			}
 			if t.typ == EventClose {

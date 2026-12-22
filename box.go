@@ -333,6 +333,15 @@ func (p *Page) noteDirty(id NodeID, f uint8) {
 			p.rebuildOwner(id)
 		}
 	}
+	if f&dirtyAttrs != 0 && n.tag == "details" && box != nil {
+		// The open attribute decides which children the element renders.
+		if box.Kind == BoxBlock {
+			box.markDirty()
+			p.queueRebuild(box)
+		} else {
+			p.rebuildOwner(id)
+		}
+	}
 	if f&(dirtyStyle|dirtyAttrs) != 0 {
 		if n.tag == "body" && id != t.root && t.Parent(id) == t.root {
 			// The root takes its writing mode and direction from the body.

@@ -70,6 +70,9 @@ func (p *Page) loadDocument(doc *onehtml.Document, opts ...onehtml.StyleOption) 
 	}
 	oldForms, oldDOM, oldDoc := p.forms, p.nodeDOM, p.doc
 	p.tree = newTree(p.limits, p.note)
+	p.tree.opened = p.noteOpen
+	p.tree.joined = p.noteJoinedGroup
+	p.opened, p.detailsTask, p.joinedGroup = p.opened[:0], nil, nil
 	// Events still queued belong to the document that is going.
 	p.imageQueue = nil
 	p.lastShape = ^uint64(0)
@@ -594,6 +597,9 @@ func (p *Page) newStyledElement(n onehtml.Node, parent NodeID) NodeID {
 	}
 	id := t.newElem(asciiLower(n.Name()), st)
 	t.nodes[id].attrs = domAttrs(n)
+	if t.nodes[id].tag == "details" && hasAttr(n, "name") {
+		t.named = true // joins its group when it is inserted
+	}
 	p.bind(id, n)
 	if cs := p.styles.ComputedStyle(n); cs != nil {
 		p.animStyle(id, n, cs, st, nil)

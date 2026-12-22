@@ -331,24 +331,33 @@ type Page struct {
 	scrolls          [][2]float64
 	// snapDue lists the scroll containers with a snap type that were laid out
 	// in the current pass; each settles on a snap position when it ends.
-	snapDue     []NodeID
-	scrollGen   uint64
-	marks       uint64                // calls that began a frame mark: every input and update
-	idle        idleState             // the idle trim's view of the page
-	clickFrom   *ptrEvent             // the pointer click being delivered, for a click a label forwards
-	smooth      []smoothScroll        // smooth scrolls in flight
-	sa          *scriptAnims          // script animations
-	scrollQueue []NodeID              // scrollers whose offsets changed since the last frame
-	toggleQueue []toggleTask          // popover toggle events waiting for the next frame
-	scrollSeen  map[NodeID][2]float64 // the offsets each scroller had at its last scroll event
-	viewSeen    [2]float64            // the viewport size window listeners last saw; zero before a layout
-	vpBars      barSet
-	imgs        imageTable
-	canvasSlots []canvasSlot
-	canvasGen   uint32 // counts the changes to canvas bitmaps
-	ia          imageAnimState
-	store       map[string][]byte
-	hostImgs    map[string]*hostImageInfo
+	snapDue   []NodeID
+	scrollGen uint64
+	marks     uint64    // calls that began a frame mark: every input and update
+	idle      idleState // the idle trim's view of the page
+	clickFrom *ptrEvent // the pointer click being delivered, for a click a label forwards
+	// defaultSummary is the details element a key is activating through its
+	// default summary. opened lists the details elements opened since their
+	// name groups were last settled, joinedGroup the named ones that have
+	// arrived since, and detailsTask where the queued toggle task of each is
+	// in toggleQueue.
+	defaultSummary NodeID
+	opened         []NodeID
+	joinedGroup    map[NodeID]bool
+	detailsTask    map[NodeID]int
+	smooth         []smoothScroll        // smooth scrolls in flight
+	sa             *scriptAnims          // script animations
+	scrollQueue    []NodeID              // scrollers whose offsets changed since the last frame
+	toggleQueue    []toggleTask          // popover toggle events waiting for the next frame
+	scrollSeen     map[NodeID][2]float64 // the offsets each scroller had at its last scroll event
+	viewSeen       [2]float64            // the viewport size window listeners last saw; zero before a layout
+	vpBars         barSet
+	imgs           imageTable
+	canvasSlots    []canvasSlot
+	canvasGen      uint32 // counts the changes to canvas bitmaps
+	ia             imageAnimState
+	store          map[string][]byte
+	hostImgs       map[string]*hostImageInfo
 	// pending are the addresses the host has no answer for yet; lateStyle
 	// says a restyle is for a late style sheet.
 	pending      map[string]*pendingResource
@@ -415,6 +424,8 @@ func NewPage(opts Options) *Page {
 	opts.Environment = maps.Clone(opts.Environment)
 	p := &Page{opts: opts, limits: opts.Limits, ts: newTextState()}
 	p.tree = newTree(p.limits, p.note)
+	p.tree.opened = p.noteOpen
+	p.tree.joined = p.noteJoinedGroup
 	if defaulted && opts.Fonts.Len() == 0 {
 		// Text with no font takes no room; say why once, where a host will look.
 		p.bag.once(DiagMissingGlyph, "no fonts are registered: import recursiveai.org/go/onerender/defaultfonts, or pass Options.Fonts")

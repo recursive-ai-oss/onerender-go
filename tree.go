@@ -92,8 +92,15 @@ type Tree struct {
 
 	// lim holds the tree limits; note records a cut in the owning page's
 	// diagnostics. live and textBytes are what the limits count.
-	lim       Limits
-	note      func(DiagnosticKind, string)
+	lim  Limits
+	note func(DiagnosticKind, string)
+	// opened, when set, is told that a details element gained or lost its
+	// open attribute.
+	opened func(NodeID, bool)
+	// joined, when set, is told that a details element with a name arrived in
+	// the tree or took a new name. named is set by the first such element.
+	joined    func(NodeID)
+	named     bool
 	live      int
 	textBytes int
 	// walkBudget bounds the work of walking subtrees to keep their depths:
@@ -323,11 +330,14 @@ func (t *Tree) SetAttr(id NodeID, name, value string) {
 			}
 			n.attrs[i].Value = value
 			t.mark(id, dirtyAttrs)
+			t.noteName(id, name)
 			return
 		}
 	}
 	n.attrs = append(n.attrs, Attr{name, value})
 	t.mark(id, dirtyAttrs)
+	t.noteOpen(id, name, true)
+	t.noteName(id, name)
 }
 
 // RemoveAttr removes an attribute. It does nothing when the element has no
@@ -350,6 +360,7 @@ func (t *Tree) setAttr(id NodeID, name, value string, quiet bool) {
 			if !quiet {
 				t.mark(id, dirtyAttrs)
 			}
+			t.noteName(id, name)
 			return
 		}
 	}
@@ -357,6 +368,8 @@ func (t *Tree) setAttr(id NodeID, name, value string, quiet bool) {
 	if !quiet {
 		t.mark(id, dirtyAttrs)
 	}
+	t.noteOpen(id, name, true)
+	t.noteName(id, name)
 }
 
 func (t *Tree) removeAttr(id NodeID, name string, quiet bool) {
@@ -367,6 +380,7 @@ func (t *Tree) removeAttr(id NodeID, name string, quiet bool) {
 	for i := range n.attrs {
 		if n.attrs[i].Name == name {
 			n.attrs = append(n.attrs[:i], n.attrs[i+1:]...)
+			defer t.noteOpen(id, name, false)
 			if !quiet {
 				t.mark(id, dirtyAttrs)
 			}
@@ -485,6 +499,9 @@ func (t *Tree) InsertBefore(parent, child, ref NodeID) {
 	}
 	t.mark(parent, dirtyChildren)
 	t.mark(child, dirtyStyle)
+	if t.named {
+		t.noteJoined(child)
+	}
 }
 
 // Remove detaches a node and its subtree. The nodes stay valid and can be
@@ -689,4 +706,45 @@ func (n *node) cdw() *nodeCold {
 		n.cold = &nodeCold{}
 	}
 	return n.cold
+}
+
+// noteOpen reports a change of the presence of a details element's open
+// attribute.
+func (t *Tree) noteOpen(id NodeID, name string, open bool) {
+	if name == "open" && t.opened != nil && t.nodes[id].tag == "details" {
+		t.opened(id, open)
+	}
+}
+
+// noteName reports a details element that was given a name.
+func (t *Tree) noteName(id NodeID, name string) {
+	if name == "name" && t.joined != nil && t.nodes[id].tag == "details" {
+		t.named = true
+		t.joined(id)
+	}
+}
+
+// noteJoined reports the named details elements of an inserted subtree.
+func (t *Tree) noteJoined(root NodeID) {
+	if t.joined == nil {
+		return
+	}
+	for n := root; ; {
+		if t.nodes[n].tag == "details" {
+			if v, _ := t.Attr(n, "name"); v != "" {
+				t.joined(n)
+			}
+		}
+		if c := t.nodes[n].first; c != NoNode {
+			n = c
+			continue
+		}
+		for n != root && t.nodes[n].next == NoNode {
+			n = t.nodes[n].parent
+		}
+		if n == root {
+			return
+		}
+		n = t.nodes[n].next
+	}
 }
