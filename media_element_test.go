@@ -118,17 +118,17 @@ func TestMediaLoadAndEvents(t *testing.T) {
 	if m.NetworkState() != MediaNetworkLoading {
 		t.Fatalf("network %v", m.NetworkState())
 	}
-	s.Metadata(10, 640, 360)
+	s.MetadataLoaded(10, 640, 360)
 	p.Layout()
 	if r := rectOf(t, p, "m"); r.W != 640 || r.H != 360 {
 		t.Fatalf("video after metadata %v", r)
 	}
-	s.Ready(MediaHaveCurrentData)
-	s.Ready(MediaHaveEnoughData)
+	s.ReadyStateChanged(MediaHaveCurrentData)
+	s.ReadyStateChanged(MediaHaveEnoughData)
 	if err := m.Play(); err != nil {
 		t.Fatal(err)
 	}
-	s.Time(1)
+	s.TimeUpdated(1)
 	m.SetCurrentTime(5)
 	s.Seeked()
 	if err := m.SetVolume(0.5); err != nil {
@@ -165,12 +165,12 @@ func TestMediaTimeupdateThrottle(t *testing.T) {
 	m := p.MediaElement(id)
 	log := recordMedia(p, id)
 	s := h.players[0].req.Sink
-	s.Metadata(100, 0, 0)
-	s.Ready(MediaHaveEnoughData)
+	s.MetadataLoaded(100, 0, 0)
+	s.ReadyStateChanged(MediaHaveEnoughData)
 	_ = m.Play()
 	*log = nil
 	for i := 1; i <= 10; i++ {
-		s.Time(float64(i) * 0.05)
+		s.TimeUpdated(float64(i) * 0.05)
 		p.Advance(50)
 	}
 	n := 0
@@ -226,7 +226,7 @@ func TestMediaSrcChangeReloads(t *testing.T) {
 	p, id := mediaElPage(t, `<video id=m src=a.mp4></video>`, h)
 	m := p.MediaElement(id)
 	first := h.players[0]
-	first.req.Sink.Metadata(5, 10, 10)
+	first.req.Sink.MetadataLoaded(5, 10, 10)
 	log := recordMedia(p, id)
 	p.Tree().SetAttr(id, "src", "b.mp4")
 	p.Layout()
@@ -240,7 +240,7 @@ func TestMediaSrcChangeReloads(t *testing.T) {
 		t.Fatalf("events %v", *log)
 	}
 	// A dead sink does nothing.
-	first.req.Sink.Time(3)
+	first.req.Sink.TimeUpdated(3)
 	if m.CurrentTime() != 0 {
 		t.Fatal("old sink moved the time")
 	}
@@ -269,8 +269,8 @@ func TestMediaAutoplay(t *testing.T) {
 	if !pl.req.Muted || !pl.req.Loop || !pl.req.Autoplay {
 		t.Fatalf("request %+v", pl.req)
 	}
-	pl.req.Sink.Metadata(3, 1, 1)
-	pl.req.Sink.Ready(MediaHaveEnoughData)
+	pl.req.Sink.MetadataLoaded(3, 1, 1)
+	pl.req.Sink.ReadyStateChanged(MediaHaveEnoughData)
 	if m.Paused() || pl.calls[len(pl.calls)-1] != "play" {
 		t.Fatalf("not playing: %v", pl.calls)
 	}
@@ -290,11 +290,11 @@ func TestMediaWaitingAndStalled(t *testing.T) {
 	p, id := mediaElPage(t, `<video id=m src=a.mp4></video>`, h)
 	m := p.MediaElement(id)
 	s := h.players[0].req.Sink
-	s.Metadata(10, 1, 1)
-	s.Ready(MediaHaveEnoughData)
+	s.MetadataLoaded(10, 1, 1)
+	s.ReadyStateChanged(MediaHaveEnoughData)
 	_ = m.Play()
 	log := recordMedia(p, id)
-	s.Ready(MediaHaveCurrentData)
+	s.ReadyStateChanged(MediaHaveCurrentData)
 	if !m.IsBuffering() || m.IsPlaying() || !eq(log, "timeupdate waiting") {
 		t.Fatalf("buffering=%v events %v", m.IsBuffering(), *log)
 	}
@@ -302,7 +302,7 @@ func TestMediaWaitingAndStalled(t *testing.T) {
 	if !m.IsStalled() {
 		t.Fatal("not stalled")
 	}
-	s.Ready(MediaHaveFutureData)
+	s.ReadyStateChanged(MediaHaveFutureData)
 	if m.IsBuffering() || m.IsStalled() || !m.IsPlaying() {
 		t.Fatal("did not recover")
 	}
@@ -314,7 +314,7 @@ func TestMediaPendingSeek(t *testing.T) {
 	m := p.MediaElement(id)
 	m.SetCurrentTime(4)
 	s := h.players[0].req.Sink
-	s.Metadata(10, 1, 1)
+	s.MetadataLoaded(10, 1, 1)
 	if h.players[0].seek != 4 || !m.Seeking() {
 		t.Fatalf("seek %v seeking %v", h.players[0].seek, m.Seeking())
 	}
@@ -337,8 +337,8 @@ func TestMediaFramePatch(t *testing.T) {
 	h := &fakeMedia{}
 	p, _ := mediaElPage(t, `<video id=m src=a.mp4 style="display:block;width:200px;height:100px;object-fit:fill"></video>`, h)
 	s := h.players[0].req.Sink
-	s.Metadata(10, 4, 2)
-	s.Frame(MediaFrame{Image: frame(4, 2, color.NRGBA{255, 0, 0, 255}), Handle: 7})
+	s.MetadataLoaded(10, 4, 2)
+	s.FrameReady(MediaFrame{Image: frame(4, 2, color.NRGBA{255, 0, 0, 255}), Handle: 7})
 	var l DisplayList
 	if err := p.Paint(&l, PaintOptions{}); err != nil {
 		t.Fatal(err)
@@ -351,7 +351,7 @@ func TestMediaFramePatch(t *testing.T) {
 		t.Fatalf("change %v", ch)
 	}
 	layouts := p.LayoutCount()
-	s.Frame(MediaFrame{Image: frame(4, 2, color.NRGBA{0, 255, 0, 255}), Handle: 7})
+	s.FrameReady(MediaFrame{Image: frame(4, 2, color.NRGBA{0, 255, 0, 255}), Handle: 7})
 	if ch := p.Advance(0); ch != ChangePatch {
 		t.Fatalf("new frame reports %v, want patch", ch)
 	}
@@ -381,7 +381,7 @@ func TestMediaFramePatch(t *testing.T) {
 		t.Fatalf("host handle %v %v", hv, ok)
 	}
 	// a frame of another size lays out again
-	s.Frame(MediaFrame{Image: frame(8, 8, color.NRGBA{0, 0, 255, 255})})
+	s.FrameReady(MediaFrame{Image: frame(8, 8, color.NRGBA{0, 0, 255, 255})})
 	if ch := p.Advance(0); ch != ChangeRelayout {
 		t.Fatalf("resized frame reports %v", ch)
 	}
@@ -400,8 +400,8 @@ func TestMediaControlsPointer(t *testing.T) {
 	p, id := mediaElPage(t, `<video id=m src=a.mp4 controls style="display:block;width:700px;height:200px"></video>`, h)
 	m := p.MediaElement(id)
 	s := h.players[0].req.Sink
-	s.Metadata(100, 700, 200)
-	s.Ready(MediaHaveEnoughData)
+	s.MetadataLoaded(100, 700, 200)
+	s.ReadyStateChanged(MediaHaveEnoughData)
 	log := recordMedia(p, id)
 	// play button: first 48 px of the bar at the bottom
 	click(p, 24, 152)
@@ -465,8 +465,8 @@ func TestMediaControlsKeyboard(t *testing.T) {
 	p, id := mediaElPage(t, `<input id=a><video id=m src=a.mp4 controls style="display:block;width:400px;height:200px"></video><input id=b>`, h)
 	m := p.MediaElement(id)
 	s := h.players[0].req.Sink
-	s.Metadata(100, 400, 200)
-	s.Ready(MediaHaveEnoughData)
+	s.MetadataLoaded(100, 400, 200)
+	s.ReadyStateChanged(MediaHaveEnoughData)
 	p.Focus(byID(t, p, "a"), FocusOptions{FromKeyboard: true})
 	key := func(k string) { p.KeyDown(KeyInput{Key: k}); p.KeyUp(KeyInput{Key: k}) }
 	key("Tab")
@@ -538,8 +538,8 @@ func TestMediaControlsAccessibility(t *testing.T) {
 		t.Fatalf("controls %s", got)
 	}
 	m := p.MediaElement(id)
-	h.players[0].req.Sink.Metadata(60, 0, 0)
-	h.players[0].req.Sink.Ready(MediaHaveEnoughData)
+	h.players[0].req.Sink.MetadataLoaded(60, 0, 0)
+	h.players[0].req.Sink.ReadyStateChanged(MediaHaveEnoughData)
 	if !p.PerformMediaControl(id, "play", 0) || m.Paused() {
 		t.Fatal("play control")
 	}
@@ -601,7 +601,7 @@ video:buffering{height:40px}video:seeking{height:50px}video:volume-locked{height
 		}
 	}
 	check("start", 110, 20)
-	sink.Ready(MediaHaveEnoughData)
+	sink.ReadyStateChanged(MediaHaveEnoughData)
 	_ = m.Play()
 	check("playing", 120, 20)
 	m.SetMuted(true)
@@ -610,10 +610,10 @@ video:buffering{height:40px}video:seeking{height:50px}video:volume-locked{height
 	m.SetCurrentTime(3)
 	check("seeking", 120, 50)
 	sink.Seeked()
-	sink.Ready(MediaHaveCurrentData)
+	sink.ReadyStateChanged(MediaHaveCurrentData)
 	check("buffering", 100, 40)
 	m.Pause()
-	sink.Ready(MediaHaveEnoughData)
+	sink.ReadyStateChanged(MediaHaveEnoughData)
 	check("paused", 110, 20)
 }
 
@@ -623,8 +623,8 @@ func TestMediaAudioTabOrder(t *testing.T) {
 	p, id := mediaElPage(t, `<input id=a><audio id=m src=a.mp3 controls style="width:400px"></audio>`, h)
 	m := p.MediaElement(id)
 	s := h.players[0].req.Sink
-	s.Metadata(100, 0, 0)
-	s.Ready(MediaHaveEnoughData)
+	s.MetadataLoaded(100, 0, 0)
+	s.ReadyStateChanged(MediaHaveEnoughData)
 	p.Focus(byID(t, p, "a"), FocusOptions{FromKeyboard: true})
 	key := func(k string) { p.KeyDown(KeyInput{Key: k}); p.KeyUp(KeyInput{Key: k}) }
 	key("Tab")

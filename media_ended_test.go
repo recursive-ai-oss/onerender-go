@@ -9,8 +9,8 @@ func TestMediaEndedFollowsPlayback(t *testing.T) {
 	p, id := mediaElPage(t, `<video id=m src="a.mp4" style="display:block"></video>`, h)
 	m := p.MediaElement(id)
 	s := h.players[0].req.Sink
-	s.Metadata(10, 640, 360)
-	s.Ready(MediaHaveEnoughData)
+	s.MetadataLoaded(10, 640, 360)
+	s.ReadyStateChanged(MediaHaveEnoughData)
 	m.SetCurrentTime(50)
 	s.Seeked()
 	if m.CurrentTime() != 10 || m.Ended() {

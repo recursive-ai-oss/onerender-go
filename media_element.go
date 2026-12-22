@@ -60,19 +60,19 @@ type MediaError struct {
 // Error returns the message, or the name of the code when there is none.
 func (e *MediaError) Error() string {
 	if e.Message != "" {
-		return "media: " + e.Message
+		return "onerender: media: " + e.Message
 	}
 	switch e.Code {
 	case MediaErrAborted:
-		return "media: aborted"
+		return "onerender: media: aborted"
 	case MediaErrNetwork:
-		return "media: network error"
+		return "onerender: media: network error"
 	case MediaErrDecode:
-		return "media: decode error"
+		return "onerender: media: decode error"
 	case MediaErrSrcNotSupported:
-		return "media: source not supported"
+		return "onerender: media: source not supported"
 	}
-	return "media: error"
+	return "onerender: media: error"
 }
 
 // Errors the media element methods return for arguments the HTML Standard
@@ -81,7 +81,10 @@ var (
 	// ErrMediaRange is returned for a volume outside 0 to 1, or a playback
 	// rate that is not a finite positive number (IndexSizeError and
 	// NotSupportedError in the standard).
-	ErrMediaRange = errors.New("media: value out of range")
+	ErrMediaRange error = argError("onerender: media: value out of range")
+	// ErrMediaNotSupported is returned when the host cannot do what a call
+	// asks (full screen or picture in picture without the host interface).
+	ErrMediaNotSupported = errors.New("onerender: media: not supported by the host")
 )
 
 // TimeRange is a span of the media timeline in seconds.
@@ -231,28 +234,28 @@ func (s *MediaSink) live() bool {
 	return s != nil && s.m != nil && s.p != nil && s.m.gen == s.gen && !s.m.opening && s.m.player != nil
 }
 
-// Metadata reports the duration in seconds (NaN or +Inf for an unknown or
+// MetadataLoaded reports the duration in seconds (NaN or +Inf for an unknown or
 // endless stream) and the video size in pixels. It fires durationchange and
 // loadedmetadata and makes the ready state at least HaveMetadata.
-func (s *MediaSink) Metadata(duration float64, width, height int) {
+func (s *MediaSink) MetadataLoaded(duration float64, width, height int) {
 	if !s.live() {
 		return
 	}
 	s.m.gotMetadata(duration, width, height)
 }
 
-// Ready reports a new ready state; the events follow HTML Standard section
+// ReadyStateChanged reports a new ready state; the events follow HTML Standard section
 // 4.8.11.7: loadeddata, canplay, playing, canplaythrough, waiting.
-func (s *MediaSink) Ready(state MediaReadyState) {
+func (s *MediaSink) ReadyStateChanged(state MediaReadyState) {
 	if !s.live() {
 		return
 	}
 	s.m.setReady(state)
 }
 
-// Time reports the playback position in seconds. While playing, timeupdate
+// TimeUpdated reports the playback position in seconds. While playing, timeupdate
 // fires at most every 250 ms of page time.
-func (s *MediaSink) Time(seconds float64) {
+func (s *MediaSink) TimeUpdated(seconds float64) {
 	if !s.live() {
 		return
 	}
@@ -268,9 +271,9 @@ func (s *MediaSink) Seeked() {
 	s.m.gotSeeked()
 }
 
-// Buffered reports the ranges that can be played without loading; it fires
+// BufferedChanged reports the ranges that can be played without loading; it fires
 // progress.
-func (s *MediaSink) Buffered(ranges []TimeRange) {
+func (s *MediaSink) BufferedChanged(ranges []TimeRange) {
 	if !s.live() {
 		return
 	}
@@ -279,10 +282,10 @@ func (s *MediaSink) Buffered(ranges []TimeRange) {
 	s.m.touchUI()
 }
 
-// Frame reports the picture to show. A frame of the same size as the last
+// FrameReady reports the picture to show. A frame of the same size as the last
 // one changes the pixels only: the display list is patched, not laid out
 // again (see [Page.PatchMedia]).
-func (s *MediaSink) Frame(f MediaFrame) {
+func (s *MediaSink) FrameReady(f MediaFrame) {
 	if !s.live() {
 		return
 	}
@@ -854,18 +857,23 @@ func (m *MediaElement) Pause() {
 
 // SetCurrentTime seeks (HTML Standard section 4.8.11.9). Before the metadata
 // it is remembered and applied then. A time past the duration seeks to the
-// end; a negative time or NaN to the start.
-func (m *MediaElement) SetCurrentTime(seconds float64) {
-	if math.IsNaN(seconds) || seconds < 0 {
+// end and a negative time to the start; NaN is an error ([ErrMediaRange]) and
+// seeks nowhere.
+func (m *MediaElement) SetCurrentTime(seconds float64) error {
+	if math.IsNaN(seconds) {
+		return ErrMediaRange
+	}
+	if seconds < 0 {
 		seconds = 0
 	}
 	if m.ready == MediaHaveNothing || m.player == nil {
 		m.pendingSeek = seconds
 		m.curTime = seconds
 		m.touchUI()
-		return
+		return nil
 	}
 	m.seek(seconds)
+	return nil
 }
 
 func (m *MediaElement) seek(t float64) {
@@ -942,24 +950,43 @@ func (m *MediaElement) SetPlaybackRate(r float64) error {
 	return nil
 }
 
-// RequestFullscreen asks the host to show the element full screen, or to leave
-// it. It does nothing when the host has no [MediaFullscreenHost].
-func (m *MediaElement) RequestFullscreen(enter bool) {
-	if h, ok := m.p.mediaOf().host.(MediaFullscreenHost); ok {
-		h.SetFullscreen(m.id, enter)
+// RequestFullscreen asks the host to show the element full screen. The host
+// answers through [MediaSink.FullscreenChanged]. It returns
+// [ErrMediaNotSupported] when the host has no [MediaFullscreenHost].
+func (m *MediaElement) RequestFullscreen() error { return m.setFullscreen(true) }
+
+// ExitFullscreen asks the host to leave full screen. It returns
+// [ErrMediaNotSupported] when the host has no [MediaFullscreenHost].
+func (m *MediaElement) ExitFullscreen() error { return m.setFullscreen(false) }
+
+func (m *MediaElement) setFullscreen(enter bool) error {
+	h, ok := m.p.mediaOf().host.(MediaFullscreenHost)
+	if !ok {
+		return ErrMediaNotSupported
 	}
+	h.SetFullscreen(m.id, enter)
+	return nil
 }
 
 // RequestPictureInPicture asks the host to move the video to its floating
-// window, or back. It does nothing for audio or when the host has no
+// window. It returns [ErrMediaNotSupported] for audio or when the host has no
 // [MediaPictureInPictureHost].
-func (m *MediaElement) RequestPictureInPicture(enter bool) {
+func (m *MediaElement) RequestPictureInPicture() error { return m.setPictureInPicture(true) }
+
+// ExitPictureInPicture asks the host to bring the video back from its floating
+// window, with the errors of [MediaElement.RequestPictureInPicture].
+func (m *MediaElement) ExitPictureInPicture() error { return m.setPictureInPicture(false) }
+
+func (m *MediaElement) setPictureInPicture(enter bool) error {
 	if m.audio {
-		return
+		return ErrMediaNotSupported
 	}
-	if h, ok := m.p.mediaOf().host.(MediaPictureInPictureHost); ok {
-		h.SetPictureInPicture(m.id, enter)
+	h, ok := m.p.mediaOf().host.(MediaPictureInPictureHost)
+	if !ok {
+		return ErrMediaNotSupported
 	}
+	h.SetPictureInPicture(m.id, enter)
+	return nil
 }
 
 // features returns the overflow menu entries the host offers.
@@ -1273,4 +1300,23 @@ func (p *Page) mediaPainted() {
 // String describes the element for diagnostics.
 func (m *MediaElement) String() string {
 	return fmt.Sprintf("media(node %d, ready %d, t=%.2f)", m.id, m.ready, m.curTime)
+}
+
+// toggleFullscreen is the full screen button: it asks for the other state, and
+// a host without full screen support leaves the element as it is.
+func (m *MediaElement) toggleFullscreen() {
+	if m.fullscreen {
+		_ = m.ExitFullscreen()
+	} else {
+		_ = m.RequestFullscreen()
+	}
+}
+
+// togglePictureInPicture is the picture in picture menu entry.
+func (m *MediaElement) togglePictureInPicture() {
+	if m.pip {
+		_ = m.ExitPictureInPicture()
+	} else {
+		_ = m.RequestPictureInPicture()
+	}
 }

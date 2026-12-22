@@ -77,7 +77,7 @@ func ExamplePage_Animate() {
 	}
 	a.Pause()
 	a.SetCurrentTime(250)
-	progress := *a.ComputedTiming().Progress
+	progress, _ := a.ComputedTiming().Progress()
 	fmt.Println(a.PlayState() == onerender.PlayStatePaused, math.Round(progress*100)/100)
 	a.Finish()
 	fmt.Println(a.PlayState() == onerender.PlayStateFinished, len(page.Animations(onerender.NoNode, false)))

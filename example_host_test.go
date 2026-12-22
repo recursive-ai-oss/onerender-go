@@ -89,7 +89,7 @@ func ExamplePage_ReportValidity() {
 
 // A host draws forced colors mode with its own palette; a title bar marks the
 // part of the window the user drags it by.
-func ExamplePage_GetAppRegion() {
+func ExamplePage_AppRegionAt() {
 	page := examplePage(`<body style="margin:0"><style>
 #bar{app-region:drag;height:30px}
 #close{app-region:no-drag;float:right;width:30px;height:30px}

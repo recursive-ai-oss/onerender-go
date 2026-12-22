@@ -39,6 +39,14 @@ type limitError struct{ msg string }
 func (e *limitError) Error() string        { return e.msg }
 func (e *limitError) Is(target error) bool { return target == ErrLimit }
 
+// argError is an error about one argument outside its range. It matches
+// [ErrInvalidArgument] with errors.Is and has its own text.
+type argError string
+
+func (e argError) Error() string { return string(e) }
+
+func (e argError) Unwrap() error { return ErrInvalidArgument }
+
 // ErrInvalidArgument is matched by an error about an argument outside its
 // documented range, such as a device pixel ratio of 0.
 var ErrInvalidArgument = errors.New("onerender: argument out of range")
