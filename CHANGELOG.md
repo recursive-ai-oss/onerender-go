@@ -5,6 +5,10 @@ All notable changes to this module are documented here. The format follows [Keep
 ## Unreleased
 
 ### Added
+- `PointerInput` carries `Pressure`, `TangentialPressure`, `TiltX`, `TiltY`, `Twist`, `Width` and `Height`, and pointer events report them on `Event`, with `AltitudeAngle` and `AzimuthAngle` from the tilt. Zero keeps the defaults. `TouchPoint` force and radii reach the pointer events of a touch.
+- A pen (`PointerPen`) behaves as a mouse does: it hovers, fires its mouse events as they happen and is not captured implicitly, under a pointerId of its own. Before, it behaved as a finger.
+- `EventResize` is now dispatched: the `Page.Frame` after the viewport width or height changes fires it at the window, before scroll events. A change of the device pixel ratio alone, or a size changed and changed back between two frames, fires nothing. Scrollers clamped by a new size get their scroll events.
+- A textarea keeps its text inside its box whatever `overflow` says: `visible` computes to `auto` and the box scrolls, as browsers do.
 - `pdf.Options.Rotation`: the angle a viewer turns every page by, written as each page's /Rotate entry (ISO 32000-1 7.7.3.3): 0, 90, 180 or 270; `Options.Validate` and `NewWriter` refuse other values with `ErrInvalidArgument`.
 - Pointer capture: `Page.SetPointerCapture`, `ReleasePointerCapture` and `HasPointerCapture` (errors `ErrNoSuchPointer`, `ErrNotConnected`; `MousePointerID`), with `gotpointercapture` and `lostpointercapture` before the pointer's next event as Pointer Events 3 section 9 orders them. A touch contact captures the element it went down on until it lifts.
 - Touch input: `Page.Touch` takes `TouchInput` reports (`TouchStart`, `TouchMove`, `TouchEnd`, `TouchCancel` of `TouchPoint` contacts) and fires the pointer events of every finger and the touch events with `Event.Touches`, `TargetTouches` and `ChangedTouches` (`Touch`). A single finger beyond the touch slop pans the scroll container under it as `touch-action` allows and the pointer then gets `pointercancel`; a canceled `touchstart` or `touchmove` stops the pan.
