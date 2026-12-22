@@ -89,28 +89,79 @@ type AttributeEdit struct {
 type AttributeEditor func(AttributeEdit)
 
 // SetAttributeEditor sets the function that applies the attribute changes of
-// the page's default actions (see [AttributeEdit]) to the host's document. The
-// page edits no document itself: the host edits its own and passes the change
-// to [Page.Update]. The function runs before the action's events fire and
-// before it returns, so the page already sees the edit through a later
-// Update; a page built from a styled tree or a [Builder] needs none, because
-// the page edits the tree itself. Passing nil removes the function.
+// the page's default actions (see [AttributeEdit]) to the host's document. With
+// an editor set, the page edits no document itself for them: the host edits its
+// own and passes the change to [Page.Update]. The function runs before the
+// action's events fire and before it returns, so the page already sees the edit
+// through a later Update. A details element that must close because another of
+// its name is open is closed at the next [Page.Frame].
+//
+// Without an editor (the default, and after passing nil) the page makes the
+// change itself: in its own snapshot of the document, which [Page.Document]
+// then returns, or in the tree of a page built without a document. Name groups
+// of details elements are then settled whenever the page is laid out, so a
+// one-shot render shows what a browser shows. A host that has passed a change
+// set to [Page.Update] keeps its own copy of the document: the page then leaves
+// the document alone, and the host sets an editor to see these changes. A host
+// that means to do so later starts its editor from [Page.Document], or sets the
+// attribute editor before the first layout.
 func (p *Page) SetAttributeEditor(fn AttributeEditor) { p.lay().attrEdit = fn }
 
+// attrEditor returns the host's editor, or nil.
+func (p *Page) attrEditor() AttributeEditor {
+	if p.layer == nil {
+		return nil
+	}
+	return p.layer.attrEdit
+}
+
 // editAttr makes an attribute change: through the host's editor when there is
-// one, else directly on a tree the page owns.
+// one, else in the page's own document, else directly on its tree.
 func (p *Page) editAttr(id NodeID, name, value string, remove bool) {
-	if l := p.layer; l != nil && l.attrEdit != nil {
-		l.attrEdit(AttributeEdit{Node: id, Name: name, Value: value, Remove: remove})
+	if fn := p.attrEditor(); fn != nil {
+		fn(AttributeEdit{Node: id, Name: name, Value: value, Remove: remove})
 		return
 	}
 	if p.doc != nil {
+		if !p.owned && !p.hostDoc {
+			p.editDocAttr(id, name, value, remove)
+		}
 		return
 	}
 	if remove {
 		p.tree.RemoveAttr(id, name)
 	} else {
 		p.tree.SetAttr(id, name, value)
+	}
+}
+
+// editDocAttr is editAttr on the page's own snapshot of the document: it
+// commits the change and updates the page with it, as an edit by the user in an
+// editing host does.
+func (p *Page) editDocAttr(id NodeID, name, value string, remove bool) {
+	n := p.DOMNode(id)
+	if !n.Valid() || n.Kind() != onehtml.ElementNode {
+		return
+	}
+	old := p.doc
+	ed := old.Edit()
+	var err error
+	if remove {
+		err = ed.RemoveAttribute(n, name)
+	} else {
+		err = ed.SetAttribute(n, name, value)
+	}
+	if err != nil {
+		ed.Discard()
+		return
+	}
+	cs := ed.Commit()
+	if cs.Empty() || p.update(cs.New, cs) != nil {
+		return
+	}
+	// The undo history of an editing host stays good across it.
+	if p.edit != nil && p.edit.doc == old {
+		p.edit.doc = p.doc
 	}
 }
 

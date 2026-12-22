@@ -8,6 +8,7 @@ All notable changes to this module are documented here. The format follows [Keep
 - `Options.DarkScheme` and `Options.ReducedMotion`: set the same fields of `MediaFeatures` in `Options.Media`, which replaces them when set.
 
 ### Fixed
+- A page with no attribute editor applies the changes of its own default actions to its snapshot of the document (`Page.Document`), so they take effect: `details` elements of one `name` show one open even in a one-shot render, `ShowModal` and `ShowDialog` set `open`, Escape closes, a click on a summary toggles, and find opens closed content. Before, only a host with `Page.SetAttributeEditor` or a page without a document saw any of it. A host that edits its own copy of the document and passes change sets to `Page.Update` is left as before and sets an editor to see these changes.
 - Find in page searches the label of a `button` element, highlights it and scrolls to it, as browsers do. Before, its text was skipped.
 - `var()` and math functions in SVG presentation attributes of inline `svg` (`fill`, `stroke`, `stroke-width`, `opacity`, `stop-color` and the rest, and `x`, `width`, `r` and the other geometry attributes of shapes) resolve as in browsers and follow the custom property when it changes; `transform` keeps its own grammar. Colours written as `oklch()`, `lab()`, `color-mix()` and the like, and `currentColor` against a `color` set inside the drawing, are now drawn. Such values painted black before.
 
