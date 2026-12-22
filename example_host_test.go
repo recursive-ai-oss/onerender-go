@@ -62,7 +62,7 @@ func ExamplePage_BeginExternalDrag() {
 // a watch when its answer changes.
 func ExamplePage_SetMedia() {
 	page := examplePage(`<style>p{color:black}@media (prefers-color-scheme:dark){p{color:white}}</style><body><p id=p>x</p>`, 200, 60)
-	watch := page.MatchMedia("(prefers-color-scheme: dark)")
+	watch, _ := page.MatchMedia("(prefers-color-scheme: dark)")
 	watch.OnChange(func(m bool) { fmt.Println("dark:", m) })
 	fmt.Println(page.Tree().Style(exampleNode(page, "p")).Color)
 	page.SetMedia(onerender.MediaFeatures{DarkScheme: true})

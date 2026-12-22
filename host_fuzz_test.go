@@ -67,7 +67,7 @@ func FuzzMatchMedia(f *testing.F) {
 	f.Add("(((")
 	f.Fuzz(func(t *testing.T, q string) {
 		p := newTestPage(t, `<body>x`, 100, 100)
-		w := p.MatchMedia(q)
+		w := matchMedia(t, p, q)
 		m := w.Matches()
 		p.SetMedia(MediaFeatures{DarkScheme: true, ForcedColors: true})
 		p.SetMedia(MediaFeatures{})

@@ -90,7 +90,7 @@ func (p *Page) dragMove(in PointerInput, e ptrEvent) bool {
 	if !p.tree.valid(src) {
 		return false
 	}
-	dt := NewDataTransfer()
+	dt := p.NewDataTransfer()
 	start := PointerInput{X: sx, Y: sy, Modifiers: in.Modifiers}
 	xd := &extDrag{data: dt, target: NoNode, entered: NoNode, op: "none", internal: true, src: src}
 	if !p.fireSourceDrag("dragstart", src, xd, start, true) {

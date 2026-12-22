@@ -103,3 +103,31 @@ func TestMediaElementFullscreenAndSeekChecks(t *testing.T) {
 		t.Errorf("SetCurrentTime(-3) = %v, time %v", err, m.CurrentTime())
 	}
 }
+
+func TestLimitsBoundWatchesAndTransferFiles(t *testing.T) {
+	p := NewPage(Options{Width: 100, Height: 100, Fonts: loadTestFonts(t), Limits: Limits{MaxMediaWatches: 2, MaxDataTransferFiles: 3}})
+	if err := p.LoadDocument(parseHTML(t, `<body>x`)); err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 2; i++ {
+		if _, err := p.MatchMedia("(min-width: 10px)"); err != nil {
+			t.Fatalf("watch %d: %v", i, err)
+		}
+	}
+	w, err := p.MatchMedia("(min-width: 10px)")
+	if !errors.Is(err, ErrLimit) || w == nil || w.Matches() {
+		t.Errorf("third watch: %v, %v", w, err)
+	}
+	d := p.NewDataTransfer()
+	for i := 0; i < 3; i++ {
+		if err := d.AddFile(File{Name: "f"}); err != nil {
+			t.Fatalf("file %d: %v", i, err)
+		}
+	}
+	if err := d.AddFile(File{Name: "f"}); !errors.Is(err, ErrLimit) || len(d.Files()) != 3 {
+		t.Errorf("fourth file: %v, %d kept", err, len(d.Files()))
+	}
+	if l := DefaultLimits(); l.MaxMediaWatches != 4096 || l.MaxDataTransferFiles != 4096 {
+		t.Errorf("defaults %d %d", l.MaxMediaWatches, l.MaxDataTransferFiles)
+	}
+}

@@ -50,6 +50,13 @@ type Limits struct {
 	// and notes a [DiagLimitExceeded] diagnostic; Layout still completes and
 	// the page stays usable. Default and ceiling 100,000,000.
 	MaxLayoutWork int
+	// MaxDataTransferFiles is the most files, and also the most formats, one
+	// [DataTransfer] made by [Page.NewDataTransfer] keeps; [DataTransfer.AddFile]
+	// fails with [ErrLimit] past it. Default 4096.
+	MaxDataTransferFiles int
+	// MaxMediaWatches is the most open [MediaWatch]es of one page;
+	// [Page.MatchMedia] fails with [ErrLimit] past it. Default 4096.
+	MaxMediaWatches int
 	// Fonts bound what loading a web font or a font file reads; see
 	// [FontLimits]. Zero fields take their defaults.
 	Fonts FontLimits
@@ -80,6 +87,12 @@ func (l *Limits) fill() {
 	}
 	if l.MaxFloats <= 0 {
 		l.MaxFloats = 4096
+	}
+	if l.MaxDataTransferFiles <= 0 {
+		l.MaxDataTransferFiles = 4096
+	}
+	if l.MaxMediaWatches <= 0 {
+		l.MaxMediaWatches = 4096
 	}
 	l.MaxTreeNodes = capLimit(l.MaxTreeNodes, 2_000_000)
 	l.MaxTreeDepth = capLimit(l.MaxTreeDepth, 1<<20)

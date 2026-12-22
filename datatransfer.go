@@ -28,9 +28,10 @@ type DataTransfer struct {
 	// everything).
 	EffectAllowed string
 
-	items []xferItem
-	files []File
-	mode  dtMode
+	items    []xferItem
+	files    []File
+	mode     dtMode
+	maxFiles int
 }
 
 type xferItem struct{ format, data string }
@@ -44,9 +45,27 @@ const (
 )
 
 // NewDataTransfer returns an empty read/write data store with EffectAllowed
-// "uninitialized" and DropEffect "none".
+// "uninitialized" and DropEffect "none". It keeps at most the default
+// [Limits].MaxDataTransferFiles files; use [Page.NewDataTransfer] to take the
+// page's limit.
 func NewDataTransfer() *DataTransfer {
 	return &DataTransfer{DropEffect: "none", EffectAllowed: "uninitialized"}
+}
+
+// NewDataTransfer returns an empty read/write data store like the package
+// function, bounded by the page's [Limits].MaxDataTransferFiles.
+func (p *Page) NewDataTransfer() *DataTransfer {
+	d := NewDataTransfer()
+	d.maxFiles = p.limits.MaxDataTransferFiles
+	return d
+}
+
+// fileLimit is the most files the store keeps.
+func (d *DataTransfer) fileLimit() int {
+	if d.maxFiles > 0 {
+		return d.maxFiles
+	}
+	return defaultMaxDataTransferFiles
 }
 
 // xferFormat normalises a format as the standard asks: ASCII lower case, with
@@ -147,18 +166,22 @@ func (d *DataTransfer) Files() []File {
 }
 
 // AddFile appends a file to a read/write store, as the host does for files
-// dragged in from outside. It does nothing otherwise. At most
-// [MaxDataTransferFiles] files are kept.
-func (d *DataTransfer) AddFile(f File) {
-	if d == nil || d.mode != dtReadWrite || len(d.files) >= MaxDataTransferFiles {
-		return
+// dragged in from outside. It does nothing and returns nil on a nil, read-only
+// or protected store. Past [Limits].MaxDataTransferFiles files it adds nothing
+// and returns [ErrLimit].
+func (d *DataTransfer) AddFile(f File) error {
+	if d == nil || d.mode != dtReadWrite {
+		return nil
+	}
+	if len(d.files) >= d.fileLimit() {
+		return &limitError{"onerender: too many files in a data transfer"}
 	}
 	d.files = append(d.files, f)
+	return nil
 }
 
-// MaxDataTransferFiles bounds the files one [DataTransfer] keeps and the
-// formats it stores; further ones are dropped.
-const MaxDataTransferFiles = 4096
+// defaultMaxDataTransferFiles is the limit of a store no page made.
+const defaultMaxDataTransferFiles = 4096
 
 // SetDropEffect sets DropEffect when the value is "none", "copy", "link" or
 // "move"; anything else is ignored (HTML Standard section 6.11.3).
@@ -172,7 +195,7 @@ func (d *DataTransfer) SetDropEffect(v string) {
 // view returns a copy of the store in another mode for one event, sharing
 // nothing a listener can change in the original.
 func (d *DataTransfer) view(m dtMode) *DataTransfer {
-	return &DataTransfer{DropEffect: d.DropEffect, EffectAllowed: d.EffectAllowed, items: d.items, files: d.files, mode: m}
+	return &DataTransfer{DropEffect: d.DropEffect, EffectAllowed: d.EffectAllowed, items: d.items, files: d.files, mode: m, maxFiles: d.maxFiles}
 }
 
 // allows reports whether EffectAllowed permits an operation.
@@ -215,7 +238,7 @@ type DataClipboard interface {
 // contents never leave (a password field). It returns whether anything was
 // written and whether the default action (cut deleting the selection) goes on.
 func (p *Page) clipboardOut(target NodeID, typ, text string, allow bool) (written, def bool) {
-	dt := NewDataTransfer()
+	dt := p.NewDataTransfer()
 	ok := p.dispatchTrusted(target, typ, true, true, func(e *Event) { e.ClipboardData = dt })
 	clip := p.in().clip
 	if !ok {
@@ -236,7 +259,7 @@ func (p *Page) clipboardOut(target NodeID, typ, text string, allow bool) (writte
 		return false, false
 	}
 	if dc, isData := clip.(DataClipboard); isData {
-		d := NewDataTransfer()
+		d := p.NewDataTransfer()
 		d.SetData("text/plain", text)
 		dc.WriteData(d)
 	} else {
@@ -250,7 +273,7 @@ func (p *Page) clipboardOut(target NodeID, typ, text string, allow bool) (writte
 // action goes on.
 func (p *Page) clipboardIn(target NodeID) (text string, def bool) {
 	clip := p.in().clip
-	dt := NewDataTransfer()
+	dt := p.NewDataTransfer()
 	if dc, ok := clip.(DataClipboard); ok {
 		if src := dc.ReadData(); src != nil {
 			dt = src.view(dtReadWrite)

@@ -56,7 +56,10 @@ func ExamplePage_SetInputDevices() {
 	doc, _ := onehtml.ParseBytes([]byte(`<html><body></body></html>`))
 	page := onerender.NewPage(onerender.Options{Width: 400, Height: 300, Fonts: exampleFonts()})
 	_ = page.LoadDocument(doc)
-	query := func(q string) bool { return page.MatchMedia(q).Matches() }
+	query := func(q string) bool {
+		w, _ := page.MatchMedia(q)
+		return w.Matches()
+	}
 	fmt.Println(query("(any-pointer: fine)"), query("(any-pointer: coarse)"))
 	page.SetInputDevices(onerender.DevicesMouseAndTouch)
 	fmt.Println(query("(any-pointer: fine)"), query("(any-pointer: coarse)"))

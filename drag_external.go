@@ -52,7 +52,7 @@ func (p *Page) DragOperation() string {
 func (p *Page) BeginExternalDrag(data *DataTransfer, in PointerInput) string {
 	p.CancelDrag()
 	if data == nil {
-		data = NewDataTransfer()
+		data = p.NewDataTransfer()
 	}
 	st := p.in()
 	st.xd = &extDrag{data: data, target: NoNode, entered: NoNode, op: "none", outside: true}
