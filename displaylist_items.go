@@ -491,7 +491,9 @@ func (l *DisplayList) pop(kind ItemKind) error {
 	pi := t.idx
 	l.stack = l.stack[:len(l.stack)-1]
 	st := l.state()
-	it := Item{Kind: kind, Parent: st.idx, Match: pi, Node: l.node}
+	// A pop belongs to the element of its push. Whatever was painted last
+	// inside the scope would differ between a patched list and a fresh one.
+	it := Item{Kind: kind, Parent: st.idx, Match: pi, Node: l.items[pi].Node}
 	l.items = append(l.items, it)
 	l.items[pi].Match = int32(len(l.items) - 1)
 	return nil

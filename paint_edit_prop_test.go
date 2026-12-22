@@ -66,8 +66,18 @@ func TestPatchEqualsFreshRandom(t *testing.T) {
 		seeds = 2
 	}
 	keys := []string{"a", "b", "c", " ", "Enter", "Backspace", "Backspace", "w"}
+	// Seeds that once failed run in short mode too: a clip's pop kept the node
+	// of an op that a later patch had replaced.
+	pinned := map[string][]int64{"host at the end of a scroller": {3, 4, 5, 6, 11, 12}}
 	for _, sh := range shapes {
+		run := []int64{}
 		for seed := int64(1); seed <= int64(seeds); seed++ {
+			run = append(run, seed)
+		}
+		if testing.Short() {
+			run = append(run, pinned[sh.name]...)
+		}
+		for _, seed := range run {
 			t.Run(fmt.Sprintf("%s/%d", sh.name, seed), func(t *testing.T) {
 				rnd := rand.New(rand.NewSource(seed))
 				rows := 2 + rnd.Intn(4)
