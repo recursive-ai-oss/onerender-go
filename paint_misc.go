@@ -36,7 +36,7 @@ type pageImage struct {
 	svg bool
 	// host is what the host's image source answered, when it did.
 	host *hostImageInfo
-	// anim is the playback of an animated GIF or WebP, shared by every
+	// anim is the playback of an animated GIF, PNG or WebP, shared by every
 	// entry of its frames; frame is the entry's own frame.
 	anim  *imgAnim
 	frame int

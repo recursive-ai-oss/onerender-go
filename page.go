@@ -250,6 +250,8 @@ type Page struct {
 	// freshEngine says the next viewport restyle must build the cascade's
 	// engine again (see applyViewport).
 	freshEngine bool
+	// sourceMedia remembers the answers to source elements' media attributes.
+	sourceMedia sourceMediaCache
 	styles      *onehtml.Styles
 	forms       *formsState
 	evt         *eventTable

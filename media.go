@@ -178,6 +178,7 @@ func (p *Page) mediaChanged() {
 		p.rootBox.markDirty()
 	}
 	p.tree.dirty = true
+	p.reselectPictures()
 	p.evalWatches()
 }
 

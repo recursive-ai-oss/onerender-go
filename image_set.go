@@ -3,6 +3,8 @@ package onerender
 import (
 	"strconv"
 	"strings"
+
+	"recursiveai.org/go/onehtml/css"
 )
 
 // parseImageSetOption reads one option of an image-set(): an image, then an
@@ -237,8 +239,9 @@ func parseSrcset(s string) []srcsetCand {
 
 // pictureSrcset returns the srcset of the first source sibling before an img
 // inside a picture that applies (HTML Standard section 4.8.3, "update the
-// source set"): it must name candidates, carry no media condition other than
-// all, and have no type or a type that names an image format.
+// source set"): it must name candidates, its media condition, if it has one,
+// must match the environment, and it must have no type or a type that names an
+// image format.
 func (p *Page) pictureSrcset(id NodeID) string {
 	t := p.tree
 	par := t.Parent(id)
@@ -253,10 +256,8 @@ func (p *Page) pictureSrcset(id NodeID) string {
 		if trimSpace(ss) == "" {
 			continue
 		}
-		if m, ok := t.Attr(c, "media"); ok {
-			if m = trimSpace(m); m != "" && asciiLower(m) != "all" {
-				continue
-			}
+		if m, ok := t.Attr(c, "media"); ok && !p.sourceMediaMatches(m) {
+			continue
 		}
 		if ty, ok := t.Attr(c, "type"); ok {
 			ty = trimSpace(ty)
@@ -267,4 +268,83 @@ func (p *Page) pictureSrcset(id NodeID) string {
 		return ss
 	}
 	return ""
+}
+
+// sourceMediaCache remembers what the media attributes of source elements
+// answered, so that painting a picture does not parse and match them again.
+type sourceMediaCache struct {
+	env     css.Environment // what the answers are for
+	lists   map[string]css.MediaQueryList
+	answers map[string]bool
+}
+
+// maxSourceMedia bounds the distinct media attributes a page remembers.
+const maxSourceMedia = 256
+
+// sourceEnv is the environment a source element's media attribute is matched
+// in, the one the media rules of the style sheets see.
+func (p *Page) sourceEnv() css.Environment {
+	env := p.cssEnv()
+	if p.unitVP != nil {
+		env.Width, env.Height = p.unitVP[0], p.unitVP[1]
+	}
+	if p.mediaVP != nil {
+		env.Width, env.Height = p.mediaVP[0], p.mediaVP[1]
+	}
+	if env.Print && env.DevicePixelRatio < printResolution {
+		env.DevicePixelRatio = printResolution
+	}
+	return env
+}
+
+// sourceMediaMatches reports whether a media attribute matches now. An empty
+// one matches; one that does not parse does not.
+func (p *Page) sourceMediaMatches(media string) bool {
+	if trimSpace(media) == "" {
+		return true
+	}
+	c := &p.sourceMedia
+	if env := p.sourceEnv(); env != c.env {
+		c.env = env
+		clear(c.answers)
+	}
+	if m, ok := c.answers[media]; ok {
+		return m
+	}
+	list, ok := c.lists[media]
+	if !ok {
+		var err error
+		if list, err = css.ParseMediaQueries(media); err != nil {
+			return false
+		}
+		if c.lists == nil || len(c.lists) >= maxSourceMedia {
+			c.lists, c.answers = map[string]css.MediaQueryList{}, map[string]bool{}
+		}
+		c.lists[media] = list
+	}
+	m := list.Matches(c.env)
+	c.answers[media] = m
+	return m
+}
+
+// reselectPictures is called when what media queries read has changed: an img
+// whose picture now names another source takes the path of a changed src
+// (HTML Standard section 4.8.3, "reacting to environment changes").
+func (p *Page) reselectPictures() {
+	t := p.tree
+	if t == nil {
+		return
+	}
+	for i := range t.nodes {
+		n := &t.nodes[i]
+		if n.kind != NodeElement || n.tag != "img" || n.parent == NoNode || t.nodes[n.parent].tag != "picture" {
+			continue
+		}
+		id := NodeID(i)
+		if n.cd().img == nil {
+			t.touchImage(id)
+		} else if _, _, _, key := p.imageKey(id); key != n.cd().imgSrc {
+			t.mark(id, dirtyAttrs)
+		}
+	}
 }
