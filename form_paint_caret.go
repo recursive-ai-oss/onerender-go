@@ -37,12 +37,18 @@ func lineStartX(f *Fragment) float64 {
 	rtl := st.Direction == DirectionRTL
 	switch a := st.TextAlign; {
 	case a == TextAlignCenter:
-		return f.padL + math.Floor(f.contW/2)
+		// The middle of an odd width is half a px, which the paint rounds up.
+		return f.padL + f.contW/2
 	case a == TextAlignRight, a == TextAlignEnd && !rtl, a == TextAlignStart && rtl:
 		return f.padL + f.contW - 1
 	}
 	return f.padL
 }
+
+// caretStop is where along its line a caret within text stands: the whole px
+// at or before its place (observed in browsers). The bias keeps a sum of
+// advances that should be whole from dropping a px.
+func caretStop(v float64) float64 { return math.Floor(v + 1.0/256) }
 
 // fieldCaretRect returns the caret of a text control whose fragment is f,
 // from the left top corner of its border box: a bar one px thick, as tall as
@@ -88,7 +94,7 @@ func (p *Page) fieldCaretRect(f *Fragment, c *ctl) Rect {
 		if v.flow() == flowSLR {
 			adv = t.H - adv
 		}
-		return Rect{x, y + adv, t.W, 1}
+		return Rect{x, caretStop(y + adv), t.W, 1}
 	}
 	if nextLine {
 		h := t.H
@@ -97,7 +103,13 @@ func (p *Page) fieldCaretRect(f *Fragment, c *ctl) Rect {
 		}
 		return Rect{lineStartX(f), y + h, 1, t.H}
 	}
-	return Rect{x + adv, y, 1, t.H}
+	x = caretStop(x + adv)
+	// A caret on the far edge of the content box, as at the end of a field
+	// scrolled to its end, is drawn inside it (observed in browsers).
+	if edge := f.padL + f.contW; x > edge-1 && x <= edge {
+		x = edge - 1
+	}
+	return Rect{x, y, 1, t.H}
 }
 
 // paintFieldCaret draws the caret of the focused text control over its text,
