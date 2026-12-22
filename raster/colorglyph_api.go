@@ -34,7 +34,9 @@ type ColorGlyph struct {
 //
 // foreground is the text colour used by layers and paints that ask for it; its
 // alpha fades the whole glyph, as the text colour's does on a page. palette
-// chooses the CPAL palette; the first one is used when it is out of range.
+// chooses the CPAL palette and wins over the palette of a face made with
+// [onerender.FontFace.WithPalette]; the first one is used when it is out of
+// range.
 // The picture is transparent wherever nothing is painted.
 //
 // It reports false when face is nil or the glyph has no colour picture in the

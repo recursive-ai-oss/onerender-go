@@ -41,9 +41,34 @@ const (
 	ModShift
 )
 
-// Event is a DOM event. One struct carries the fields of every kind
-// (mouse, pointer, wheel, keyboard, input, composition, focus); the fields
-// of other kinds are zero. Listeners get a pointer valid for the call.
+// Event is a DOM event. One struct carries the fields of every kind, so a
+// dispatch allocates one value whatever the type; the fields of other kinds
+// are zero. Listeners get a pointer valid for the call.
+//
+// [Event.Interface] names the DOM interface of an event, and that decides
+// which fields are set:
+//
+//	Interface         fields set (besides Type, Target, Phase and the flags)
+//	PointerEvent      ClientX..ScreenY, Button, Buttons, Detail, Modifiers,
+//	                  RelatedTarget, PointerID, PointerType, IsPrimary, Pressure
+//	MouseEvent        the same, without the pointer fields
+//	WheelEvent        the mouse fields, DeltaX, DeltaY, DeltaMode
+//	TouchEvent        Modifiers, Touches, TargetTouches, ChangedTouches
+//	KeyboardEvent     Key, Code, Location, Repeat, IsComposing, Modifiers
+//	FocusEvent        RelatedTarget
+//	InputEvent        InputType, Data, DataNull, IsComposing, TargetRanges
+//	                  (beforeinput only), DataTransfer (a paste into a
+//	                  rich-text host)
+//	CompositionEvent  Data
+//	ClipboardEvent    DataTransfer
+//	DragEvent         the mouse fields, DataTransfer
+//	SubmitEvent       Submitter
+//	ToggleEvent       OldState, NewState
+//	CommandEvent      Command, Source
+//	FormDataEvent     FormData
+//	Event             ElapsedTime, PropertyName, AnimationName and
+//	                  PseudoElement for the transition and animation types;
+//	                  nothing else
 type Event struct {
 	// Type is the event type as the DOM spells it, such as "click" or
 	// "keydown". The engine dispatches the types named by the Event constants:
@@ -92,12 +117,6 @@ type Event struct {
 	IsComposing bool
 	// Input and composition events.
 	InputType, Data string
-	// DataTransferText is the plain text a beforeinput event carries in its
-	// data transfer instead of Data, when HasDataTransfer is set: a paste into a
-	// rich-text editing host (Input Events section 5.1.1).
-	DataTransferText string
-	// HasDataTransfer is set when the text is in DataTransferText.
-	HasDataTransfer bool
 	// TargetRanges, on a beforeinput event for an editing host, holds the one
 	// range of the document the edit is about to change (Input Events
 	// section 5.1.2). It is empty for an input or textarea, as in browsers:
@@ -106,13 +125,15 @@ type Event struct {
 	// DataNull is true when the InputEvent data is null: deletions and
 	// line breaks carry none.
 	DataNull bool
-	// ClipboardData is the data store of a copy, cut or paste event: empty and
-	// writable for copy and cut, the clipboard's contents and read-only for
-	// paste. A copy or cut listener that sets data and cancels the event
-	// replaces what the default action would copy.
-	ClipboardData *DataTransfer
-	// DataTransfer is the data store of a drag event. Files and data are
-	// readable only on drop; Types shows the formats throughout.
+	// DataTransfer is the data store of a drag event, a clipboard event or a
+	// beforeinput event that takes its text from one, and nil for every other
+	// event. For a drag event, files and data are readable only on drop; Types
+	// shows the formats throughout. For copy and cut it is empty and writable:
+	// a listener that sets data and cancels the event replaces what the
+	// default action would copy. For paste it holds the clipboard's contents,
+	// read-only. For a beforeinput event of a paste into a rich-text editing
+	// host it holds the text as text/plain, read-only (Input Events section
+	// 5.1.1), and Data is empty.
 	DataTransfer *DataTransfer
 	// Submitter is the submit button of a submit event.
 	Submitter NodeID
@@ -237,10 +258,15 @@ func (p *Page) RemoveEventListener(id ListenerID) {
 	}
 }
 
+// EventObserver is called for every dispatched event; see
+// [Page.SetEventObserver]. It is called on the goroutine that drives the page.
+// It is another name for func(*Event), so any such function is one.
+type EventObserver = func(*Event)
+
 // SetEventObserver installs a function called for every dispatched event as
 // it enters the window's capture phase, before any listener. It is for
 // recording; a nil function removes it.
-func (p *Page) SetEventObserver(fn func(*Event)) { p.events().observer = fn }
+func (p *Page) SetEventObserver(fn EventObserver) { p.events().observer = fn }
 
 // eventPath returns the composed path of a target: the target, its element
 // ancestors, the document and the window.

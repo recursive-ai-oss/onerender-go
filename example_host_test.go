@@ -15,11 +15,11 @@ func ExampleDataTransfer_clipboard() {
 	id := exampleNode(page, "i")
 	page.Focus(id, onerender.FocusOptions{})
 	page.AddEventListener(id, onerender.EventCopy, func(e *onerender.Event) {
-		e.ClipboardData.SetData("text/plain", "redacted")
+		e.DataTransfer.SetData("text/plain", "redacted")
 		e.PreventDefault()
 	}, onerender.ListenerOptions{})
 	page.AddEventListener(id, onerender.EventPaste, func(e *onerender.Event) {
-		fmt.Println("paste offers", e.ClipboardData.Types())
+		fmt.Println("paste offers", e.DataTransfer.Types())
 	}, onerender.ListenerOptions{})
 	page.SelectAll()
 	page.Copy()
@@ -62,7 +62,7 @@ func ExamplePage_BeginExternalDrag() {
 // a watch when its answer changes.
 func ExamplePage_SetMedia() {
 	page := examplePage(`<style>p{color:black}@media (prefers-color-scheme:dark){p{color:white}}</style><body><p id=p>x</p>`, 200, 60)
-	watch := page.MatchMedia("(prefers-color-scheme: dark)")
+	watch, _ := page.MatchMedia("(prefers-color-scheme: dark)")
 	watch.OnChange(func(m bool) { fmt.Println("dark:", m) })
 	fmt.Println(page.Tree().Style(exampleNode(page, "p")).Color)
 	page.SetMedia(onerender.MediaFeatures{DarkScheme: true})
@@ -78,7 +78,7 @@ func ExamplePage_SetMedia() {
 func ExamplePage_ReportValidity() {
 	page := examplePage(`<body><form id=f><input id=a type=email value="me"><input id=b required></form>`, 300, 100)
 	fmt.Println(page.ReportValidity(exampleNode(page, "f")))
-	b, _ := page.Bubble()
+	b, _ := page.ValidationBubble()
 	fmt.Println(b.Message)
 	fmt.Println(page.Focused() == exampleNode(page, "a"))
 	// Output:
@@ -89,7 +89,7 @@ func ExamplePage_ReportValidity() {
 
 // A host draws forced colors mode with its own palette; a title bar marks the
 // part of the window the user drags it by.
-func ExamplePage_GetAppRegion() {
+func ExamplePage_AppRegionAt() {
 	page := examplePage(`<body style="margin:0"><style>
 #bar{app-region:drag;height:30px}
 #close{app-region:no-drag;float:right;width:30px;height:30px}
@@ -98,7 +98,7 @@ func ExamplePage_GetAppRegion() {
 		ForcedColors: true,
 		SystemColors: map[string]string{"CanvasText": "#102030"},
 	})
-	fmt.Println(page.GetAppRegion(10, 10), page.GetAppRegion(290, 10), page.GetAppRegion(10, 60))
+	fmt.Println(page.AppRegionAt(10, 10), page.AppRegionAt(290, 10), page.AppRegionAt(10, 60))
 	v, _ := page.ResolvedValue(exampleNode(page, "p"), "", "color")
 	fmt.Println(v)
 	// Output:

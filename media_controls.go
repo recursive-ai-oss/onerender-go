@@ -481,7 +481,7 @@ func (p *Page) mediaPress(m *MediaElement, in PointerInput) {
 	case mpMute:
 		m.SetMuted(!m.muted)
 	case mpFullscreen:
-		m.RequestFullscreen(!m.fullscreen)
+		m.toggleFullscreen()
 	case mpOverflow:
 		p.mediaToggleMenu(m)
 	case mpVolume:
@@ -646,7 +646,7 @@ func (p *Page) mediaKey(k KeyInput) bool {
 		}
 	case mpFullscreen:
 		if activate {
-			m.RequestFullscreen(!m.fullscreen)
+			m.toggleFullscreen()
 			return true
 		}
 	case mpOverflow:
@@ -700,7 +700,7 @@ func (p *Page) mediaKey(k KeyInput) bool {
 		return true
 	case "f", "F":
 		if !m.audio {
-			m.RequestFullscreen(!m.fullscreen)
+			m.toggleFullscreen()
 			return true
 		}
 	case "j", "J":
@@ -791,10 +791,10 @@ func (m *MediaElement) menuRows() []mediaMenuRow {
 	f := m.features()
 	switch m.ui.menu {
 	case 1:
-		if f&MediaPlaybackRate != 0 {
+		if f&MediaMenuPlaybackRate != 0 {
 			rows = append(rows, mediaMenuRow{label: "Playback speed", action: 1})
 		}
-		if f&MediaPictureInPicture != 0 {
+		if f&MediaMenuPictureInPicture != 0 {
 			rows = append(rows, mediaMenuRow{label: "Picture in picture", action: 2, checked: m.pip})
 		}
 	case 2:
@@ -1042,7 +1042,7 @@ func (p *Page) mediaMenuPick(m *MediaElement, row int) {
 		}
 	case 2:
 		m.ui.menu = 0
-		m.RequestPictureInPicture(!m.pip)
+		m.togglePictureInPicture()
 	case 3:
 		_ = m.SetPlaybackRate(r.rate)
 		m.ui.menu = 0
@@ -1208,9 +1208,9 @@ func (p *Page) PerformMediaControl(id NodeID, name string, value float64) bool {
 		case "unmute":
 			m.SetMuted(false)
 		case "enter full screen":
-			m.RequestFullscreen(true)
+			_ = m.RequestFullscreen()
 		case "exit full screen":
-			m.RequestFullscreen(false)
+			_ = m.ExitFullscreen()
 		case "show more media controls":
 			p.mediaToggleMenu(m)
 		case "volume":

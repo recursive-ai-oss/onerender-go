@@ -51,7 +51,7 @@ func FuzzAnimationOps(f *testing.F) {
 				}
 			}
 			c := a.ComputedTiming()
-			return fmt.Sprint(a.PlayState(), a.PlaybackRate(), c.EndTime, deref(c.Progress), deref(c.CurrentIteration), len(p.Animations(NoNode, false)))
+			return fmt.Sprint(a.PlayState(), a.PlaybackRate(), c.EndTime, c.progress, c.iteration, c.hasProgress, len(p.Animations(NoNode, false)))
 		}
 		if a, b := run(), run(); a != b {
 			t.Fatalf("not deterministic: %q vs %q", a, b)

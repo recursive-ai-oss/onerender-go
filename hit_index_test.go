@@ -193,7 +193,7 @@ func TestHitIndexTopLayerOrder(t *testing.T) {
 			isDialog := p.tree.Tag(id) == "dialog"
 			switch {
 			case isDialog && r.Intn(3) == 0:
-				p.CloseDialog(id, "", false)
+				p.CloseDialog(id)
 			case isDialog:
 				_ = p.ShowModal(id)
 			case p.InTopLayer(id):

@@ -120,7 +120,7 @@ func TestSelectionContainsNode(t *testing.T) {
 	if p.SelectionContainsNode(a, true) {
 		t.Fatal("contained without a selection")
 	}
-	if !p.SelectBetween(TextPosition{atext, 3}, TextPosition{ctext, 4}) {
+	if p.SelectBetween(TextPosition{atext, 3}, TextPosition{ctext, 4}) != nil {
 		t.Fatal("SelectBetween refused")
 	}
 	cases := []struct {

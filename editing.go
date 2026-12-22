@@ -282,7 +282,9 @@ func (p *Page) runEdit(host NodeID, op editOp) bool {
 	ev := func(e *Event) {
 		e.InputType, e.Data, e.DataNull, e.IsComposing = op.inputType, op.data, op.dataNull, op.composing
 		if op.transfer {
-			e.Data, e.DataNull, e.DataTransferText, e.HasDataTransfer = "", true, op.data, true
+			dt := p.NewDataTransfer()
+			dt.SetData("text/plain", op.data)
+			e.Data, e.DataNull, e.DataTransfer = "", true, dt.view(dtReadOnly)
 		}
 		if !p.hostPlain(host) {
 			// a plaintext-only host reports no target range
@@ -612,7 +614,7 @@ func (p *Page) deleteTarget(host NodeID, at TextPosition, fwd, word bool) (TextP
 func (p *Page) hostFormat(host NodeID, f Format) bool {
 	ra, rb := p.hostRange(host)
 	es := p.hostEdit()
-	if ra == rb && f > Underline {
+	if ra == rb && f > FormatUnderline {
 		return false // only bold, italic and underline have a typing state
 	}
 	if ra == rb {
@@ -638,9 +640,9 @@ func (p *Page) hostFormat(host NodeID, f Format) bool {
 		}
 		es.typeAt = ra
 		switch f {
-		case Bold:
+		case FormatBold:
 			es.typing.bold = want
-		case Italic:
+		case FormatItalic:
 			es.typing.italic = want
 		default:
 			es.typing.underline = want
@@ -659,10 +661,10 @@ func (p *Page) hostFormat(host NodeID, f Format) bool {
 		on := !c.allFormatted(nodes, f)
 		removed = !on
 		switch {
-		case on && f == Superscript:
-			c.setFormat(nodes, Subscript, false) // the two exclude each other
-		case on && f == Subscript:
-			c.setFormat(nodes, Superscript, false)
+		case on && f == FormatSuperscript:
+			c.setFormat(nodes, FormatSubscript, false) // the two exclude each other
+		case on && f == FormatSubscript:
+			c.setFormat(nodes, FormatSuperscript, false)
 		}
 		c.setFormat(nodes, f, on)
 		first, last := nodes[0], nodes[len(nodes)-1]
@@ -687,9 +689,9 @@ func (es *hostEditState) typingFor(f Format, same bool) int8 {
 		return 0
 	}
 	switch f {
-	case Bold:
+	case FormatBold:
 		return es.typing.bold
-	case Italic:
+	case FormatItalic:
 		return es.typing.italic
 	}
 	return es.typing.underline
@@ -697,15 +699,15 @@ func (es *hostEditState) typingFor(f Format, same bool) int8 {
 
 func formatInputType(f Format, _ bool) string {
 	switch f {
-	case Italic:
+	case FormatItalic:
 		return "formatItalic"
-	case Underline:
+	case FormatUnderline:
 		return "formatUnderline"
-	case StrikeThrough:
+	case FormatStrikeThrough:
 		return "formatStrikeThrough"
-	case Superscript:
+	case FormatSuperscript:
 		return "formatSuperscript"
-	case Subscript:
+	case FormatSubscript:
 		return "formatSubscript"
 	}
 	return "formatBold"
@@ -1008,13 +1010,13 @@ func (p *Page) editKey(k KeyInput) bool {
 			p.historyStep(host, true)
 			return true
 		case "b", "B":
-			p.ToggleFormat(Bold)
+			p.ToggleFormat(FormatBold)
 			return true
 		case "i", "I":
-			p.ToggleFormat(Italic)
+			p.ToggleFormat(FormatItalic)
 			return true
 		case "u", "U":
-			p.ToggleFormat(Underline)
+			p.ToggleFormat(FormatUnderline)
 			return true
 		}
 	}

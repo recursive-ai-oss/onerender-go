@@ -1,7 +1,6 @@
 package onerender
 
 import (
-	"errors"
 	"math"
 	"sort"
 	"strconv"
@@ -47,10 +46,10 @@ type Intersection struct {
 
 // ErrRootMargin is returned for a RootMargin that is not one to four lengths
 // in px or percent.
-var ErrRootMargin = errors.New("onerender: invalid rootMargin")
+var ErrRootMargin error = argError("onerender: invalid rootMargin")
 
 // ErrThreshold is returned for a threshold outside 0..1 or not a number.
-var ErrThreshold = errors.New("onerender: threshold outside 0..1")
+var ErrThreshold error = argError("onerender: threshold outside 0..1")
 
 // Intersection computes what an IntersectionObserver with the options would
 // report first about target (Intersection Observer 1, section 3.2.7): the

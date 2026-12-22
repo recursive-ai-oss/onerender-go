@@ -60,8 +60,13 @@ type BgImage struct {
 	Fade *CrossFade
 	// Filter is the filter list of a filter() function (Filter Effects 1
 	// section 6): the url or gradient is drawn at its final size and the
-	// functions are applied to that drawing.
-	Filter []FilterOp
+	// functions are applied to that drawing. Nil means no filter() function.
+	Filter *ImageFilter
+}
+
+// ImageFilter is the filter list of an image's filter() function.
+type ImageFilter struct {
+	Ops []FilterOp
 }
 
 // CrossFade is the image of a cross-fade() function (CSS Images 4 section
@@ -1022,14 +1027,14 @@ func parseImageValueDPR(s string, cur Color, dpr float64) BgImage {
 			return BgImage{}
 		}
 		im := parseImageValueDPR(args[0], cur, dpr)
-		if im.IsNone() || im.Fade != nil || len(im.Filter) > 0 {
+		if im.IsNone() || im.Fade != nil || im.Filter != nil {
 			return BgImage{}
 		}
 		ops := parseFilterList(args[1], cur)
 		if len(ops) == 0 {
 			return im
 		}
-		im.Filter = ops
+		im.Filter = &ImageFilter{Ops: ops}
 		return im
 	}
 	if hasPrefix(s, "url(") && s[len(s)-1] == ')' {

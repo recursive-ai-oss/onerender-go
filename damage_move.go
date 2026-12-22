@@ -47,16 +47,13 @@ func (m DamageMove) ToDevicePixels(dpr float64) (src image.Rectangle, dx, dy int
 	return image.Rect(x0, y0, x1, y1), ddx, ddy, true
 }
 
-// Moves returns the moves the last [ComputeDamage] found: none or one. A move
-// describes only the transition that call compared, so it is dropped when
-// anything else is added to the region afterwards (unless the region's
-// KeepsMoveOverLaterDamage is set) and is never found when the region held
-// damage before the call.
-func (d *DamageRegion) Moves() []DamageMove {
-	if !d.hasMove {
-		return nil
-	}
-	return []DamageMove{d.move}
+// Move returns the move the last [ComputeDamage] found, and false when it
+// found none. A move describes only the transition that call compared, so it
+// is dropped when anything else is added to the region afterwards (unless
+// [DamageRegion.KeepMoveOverLaterDamage] was set) and is never found when the
+// region held damage before the call.
+func (d *DamageRegion) Move() (DamageMove, bool) {
+	return d.move, d.hasMove
 }
 
 // Residual returns what a host that has copied the moved pixels draws: the

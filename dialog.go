@@ -30,7 +30,7 @@ func (p *Page) showModal(id NodeID, setOpen bool) error {
 		return err
 	}
 	if p.tree.Tag(id) != "dialog" {
-		return fmt.Errorf("%w: the element is not a dialog", ErrInvalidArgument)
+		return ErrNotDialog
 	}
 	if p.topIndex(id) >= 0 {
 		return fmt.Errorf("%w: the dialog is modal already", ErrInvalidArgument)
@@ -70,7 +70,7 @@ func (p *Page) ShowDialog(id NodeID) error {
 		return err
 	}
 	if p.tree.Tag(id) != "dialog" {
-		return fmt.Errorf("%w: the element is not a dialog", ErrInvalidArgument)
+		return ErrNotDialog
 	}
 	if p.topIndex(id) >= 0 {
 		return fmt.Errorf("%w: the dialog is modal", ErrInvalidArgument)
@@ -153,19 +153,45 @@ func (p *Page) focusFixup() {
 // dialog was shown, asks the host to remove the open attribute (see
 // [Page.SetAttributeEditor]) and fires close. Dialogs that are not modal are
 // closed by [Page.CloseDialog].
-func (p *Page) CloseModal(id NodeID) {
-	if i := p.topIndex(id); i >= 0 && p.top[i].modal {
-		p.CloseDialog(id, "", false)
+func (p *Page) CloseModal(id NodeID) error {
+	if err := p.dialogOf(id); err != nil {
+		return err
 	}
+	if i := p.topIndex(id); i >= 0 && p.top[i].modal {
+		return p.CloseDialog(id)
+	}
+	return nil
 }
 
-// CloseDialog closes a dialog, as close(returnValue) does: it leaves the top
-// layer when it was modal, loses its open attribute, gives focus back to the
-// element that had it when the dialog was shown, and fires close at it. With
-// setReturnValue the dialog's return value becomes returnValue. A dialog that
-// is not open is left alone.
-func (p *Page) CloseDialog(id NodeID, returnValue string, setReturnValue bool) {
-	p.closeDialog(id, returnValue, setReturnValue, closeScript)
+// dialogOf returns ErrNotDialog for a node that is not a live dialog element.
+func (p *Page) dialogOf(id NodeID) error {
+	if !p.tree.valid(id) || p.tree.Tag(id) != "dialog" {
+		return ErrNotDialog
+	}
+	return nil
+}
+
+// CloseDialog closes a dialog, as close() does: it leaves the top layer when
+// it was modal, loses its open attribute, gives focus back to the element that
+// had it when the dialog was shown, and fires close at it. A dialog that is
+// not open is left alone and is not an error; a node that is not a dialog is
+// [ErrNotDialog]. [Page.CloseDialogWith] also sets the return value.
+func (p *Page) CloseDialog(id NodeID) error {
+	return p.closeDialogChecked(id, "", false)
+}
+
+// CloseDialogWith is CloseDialog with close(returnValue): the dialog's return
+// value becomes returnValue.
+func (p *Page) CloseDialogWith(id NodeID, returnValue string) error {
+	return p.closeDialogChecked(id, returnValue, true)
+}
+
+func (p *Page) closeDialogChecked(id NodeID, returnValue string, set bool) error {
+	if err := p.dialogOf(id); err != nil {
+		return err
+	}
+	p.closeDialog(id, returnValue, set, closeScript)
+	return nil
 }
 
 // closeWay is what asked a dialog to close; it decides the order of events

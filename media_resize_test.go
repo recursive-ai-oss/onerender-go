@@ -4,7 +4,7 @@ import "testing"
 
 func TestMatchMediaFollowsResize(t *testing.T) {
 	p := newTestPage(t, `<body><p>x</p></body>`, 1280, 800)
-	wide, narrow, land := p.MatchMedia("(min-width: 600px)"), p.MatchMedia("(max-width: 500px)"), p.MatchMedia("(orientation: landscape)")
+	wide, narrow, land := matchMedia(t, p, "(min-width: 600px)"), matchMedia(t, p, "(max-width: 500px)"), matchMedia(t, p, "(orientation: landscape)")
 	var flips []string
 	for name, w := range map[string]*MediaWatch{"wide": wide, "narrow": narrow, "landscape": land} {
 		name := name

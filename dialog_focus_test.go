@@ -59,7 +59,7 @@ func TestDialogScriptCloseFocusOrder(t *testing.T) {
 	p.Focus(open, FocusOptions{})
 	_ = p.ShowModal(d)
 	log = nil
-	p.CloseDialog(d, "", false)
+	p.CloseDialog(d)
 	if got, want := strings.Join(log, " "), "blur@yes focusout@yes focus@open focusin@open"; got != want {
 		t.Fatalf("close: %s, want %s", got, want)
 	}
@@ -78,7 +78,7 @@ func TestShowModalWithoutFocusableTakesFocus(t *testing.T) {
 	if p.Focused() != d {
 		t.Fatalf("focus = %v, want the dialog %v", p.Focused(), d)
 	}
-	p.CloseDialog(d, "", false)
+	p.CloseDialog(d)
 	if p.Focused() != open {
 		t.Fatalf("after close focus = %v, want the opener %v", p.Focused(), open)
 	}
@@ -96,7 +96,7 @@ func TestPageBehindModalTakesNoHover(t *testing.T) {
 	if p.Hovered(other) {
 		t.Fatal("a button behind the modal is hovered")
 	}
-	p.CloseDialog(d, "", false)
+	p.CloseDialog(d)
 	p.Frame()
 	if !p.Hovered(other) {
 		t.Fatal("hover did not move to the button once the modal closed")

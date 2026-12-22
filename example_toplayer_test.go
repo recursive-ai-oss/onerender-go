@@ -45,7 +45,7 @@ func ExamplePage_ShowDialog() {
 	}
 	_ = page.ShowModal(id)
 	page.Frame()
-	page.CloseDialog(id, "", false)
+	page.CloseDialog(id)
 	page.Frame()
 	// Output:
 	// beforetoggle closed open

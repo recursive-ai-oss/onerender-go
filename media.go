@@ -126,7 +126,7 @@ func (p *Page) cssEnv() css.Environment {
 		ReducedMotion: m.ReducedMotion, ReducedTransparency: m.ReducedTransparency, ReducedData: m.ReducedData,
 		ForcedColors: m.ForcedColors, ColorBits: m.ColorBits, Monochrome: m.Monochrome,
 		Pointer: string(m.Pointer), AnyPointer: string(m.AnyPointer),
-		AnyFine: m.anyPointers&uint8(PointerKindFine) != 0, AnyCoarse: m.anyPointers&uint8(PointerKindCoarse) != 0,
+		AnyFine: m.anyPointers&uint8(PointerCapFine) != 0, AnyCoarse: m.anyPointers&uint8(PointerCapCoarse) != 0,
 	}
 	switch m.Contrast {
 	case ContrastMore, ContrastLess, ContrastCustom:
@@ -181,10 +181,6 @@ func (p *Page) mediaChanged() {
 	p.evalWatches()
 }
 
-// MaxMediaWatches bounds the open [MediaWatch]es of one page; MatchMedia
-// returns a closed watch that never matches beyond it.
-const MaxMediaWatches = 4096
-
 // MediaWatch is the answer to a media query that stays up to date
 // (CSSOM View section 4.2, matchMedia). Make one with [Page.MatchMedia].
 type MediaWatch struct {
@@ -201,17 +197,25 @@ type MediaWatch struct {
 // changes: [Page.SetMedia], [Page.SetViewport] and a new document re-evaluate
 // it (and [Page.Resize]), and when the answer flips the function set with [MediaWatch.OnChange]
 // is called once, after the page has restyled. Close releases the watch.
-func (p *Page) MatchMedia(query string) *MediaWatch {
+//
+// The watch is never nil. Past [Limits].MaxMediaWatches open watches it is
+// closed, never matches, and the error matches [ErrLimit]; no other error is
+// returned.
+func (p *Page) MatchMedia(query string) (*MediaWatch, error) {
 	w := &MediaWatch{p: p}
 	list, err := css.ParseMediaQueries(query)
-	if err != nil || len(p.watches) >= MaxMediaWatches {
+	if err != nil {
 		w.closed = true
-		return w
+		return w, nil
+	}
+	if len(p.watches) >= p.limits.MaxMediaWatches {
+		w.closed = true
+		return w, &limitError{"onerender: too many media watches"}
 	}
 	w.list = list
 	w.matches = list.Matches(p.cssEnv())
 	p.watches = append(p.watches, w)
-	return w
+	return w, nil
 }
 
 // Matches reports whether the query matches now.

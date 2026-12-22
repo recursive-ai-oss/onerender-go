@@ -11,27 +11,27 @@ type FontEmoji uint8
 
 // The font-variant-emoji keywords.
 const (
-	// EmojiNormal leaves the choice to the font list and the character.
-	EmojiNormal FontEmoji = iota
-	// EmojiText asks for the text presentation of characters that have an
+	// FontEmojiNormal leaves the choice to the font list and the character.
+	FontEmojiNormal FontEmoji = iota
+	// FontEmojiText asks for the text presentation of characters that have an
 	// emoji form.
-	EmojiText
-	// EmojiEmoji asks for the emoji presentation of those characters.
-	EmojiEmoji
-	// EmojiUnicode asks for each character's own default presentation.
-	EmojiUnicode
+	FontEmojiText
+	// FontEmojiEmoji asks for the emoji presentation of those characters.
+	FontEmojiEmoji
+	// FontEmojiUnicode asks for each character's own default presentation.
+	FontEmojiUnicode
 )
 
 func parseFontEmoji(v string) FontEmoji {
 	switch asciiLower(trimSpace(v)) {
 	case "text":
-		return EmojiText
+		return FontEmojiText
 	case "emoji":
-		return EmojiEmoji
+		return FontEmojiEmoji
 	case "unicode":
-		return EmojiUnicode
+		return FontEmojiUnicode
 	}
-	return EmojiNormal
+	return FontEmojiNormal
 }
 
 // rangeHas reports whether sorted, non-overlapping ranges contain r.
@@ -119,11 +119,11 @@ func clusterPresentation(cl string, fve FontEmoji) (pres emojiPres, strict bool,
 		return presEmoji, true, r0
 	}
 	switch fve {
-	case EmojiText:
+	case FontEmojiText:
 		return presText, false, r0
-	case EmojiEmoji:
+	case FontEmojiEmoji:
 		return presEmoji, true, r0
-	case EmojiUnicode:
+	case FontEmojiUnicode:
 		if def {
 			return presEmoji, false, r0
 		}
@@ -154,7 +154,7 @@ func emojiTrigger(r rune, fve FontEmoji) bool {
 	case r == runeVS15, r == runeVS16, r == runeKeycap:
 		return true
 	case r < 0x80:
-		return fve != EmojiNormal && rangeHas(emojiRanges, r)
+		return fve != FontEmojiNormal && rangeHas(emojiRanges, r)
 	case r < 0xA9:
 		return false
 	}
@@ -264,12 +264,12 @@ func emojiInVariant(v string) FontEmoji {
 	for _, w := range splitFields(asciiLower(v)) {
 		switch w {
 		case "text":
-			return EmojiText
+			return FontEmojiText
 		case "emoji":
-			return EmojiEmoji
+			return FontEmojiEmoji
 		case "unicode":
-			return EmojiUnicode
+			return FontEmojiUnicode
 		}
 	}
-	return EmojiNormal
+	return FontEmojiNormal
 }

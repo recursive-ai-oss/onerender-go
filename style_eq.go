@@ -1108,13 +1108,8 @@ func eqBgImage(a, b *BgImage) bool {
 	if a.Fade != b.Fade && (a.Fade == nil || b.Fade == nil || !eqCrossFade(a.Fade, b.Fade)) {
 		return false
 	}
-	if len(a.Filter) != len(b.Filter) {
+	if a.Filter != b.Filter && (a.Filter == nil || b.Filter == nil || !eqImageFilter(a.Filter, b.Filter)) {
 		return false
-	}
-	for i29 := range a.Filter {
-		if a.Filter[i29] != b.Filter[i29] {
-			return false
-		}
 	}
 	return true
 }
@@ -1124,24 +1119,24 @@ func eqBorderImageSpec(a, b *BorderImageSpec) bool {
 	if !eqBgImage(&a.Source, &b.Source) {
 		return false
 	}
-	for i30 := range a.Slice {
-		if !eqLength(&a.Slice[i30], &b.Slice[i30]) {
+	for i29 := range a.Slice {
+		if !eqLength(&a.Slice[i29], &b.Slice[i29]) {
 			return false
 		}
 	}
 	if a.SliceFill != b.SliceFill {
 		return false
 	}
-	for i31 := range a.Width {
-		if !eqLength(&a.Width[i31], &b.Width[i31]) {
+	for i30 := range a.Width {
+		if !eqLength(&a.Width[i30], &b.Width[i30]) {
 			return false
 		}
 	}
 	if a.WidthNum != b.WidthNum {
 		return false
 	}
-	for i32 := range a.Outset {
-		if !eqLength(&a.Outset[i32], &b.Outset[i32]) {
+	for i31 := range a.Outset {
+		if !eqLength(&a.Outset[i31], &b.Outset[i31]) {
 			return false
 		}
 	}
@@ -1191,13 +1186,13 @@ func eqClipShape(a, b *ClipShape) bool {
 	if a.ViewBox != b.ViewBox {
 		return false
 	}
-	for i33 := range a.Args {
-		if !eqLength(&a.Args[i33], &b.Args[i33]) {
+	for i32 := range a.Args {
+		if !eqLength(&a.Args[i32], &b.Args[i32]) {
 			return false
 		}
 	}
-	for i34 := range a.Round {
-		if !eqLength(&a.Round[i34], &b.Round[i34]) {
+	for i33 := range a.Round {
+		if !eqLength(&a.Round[i33], &b.Round[i33]) {
 			return false
 		}
 	}
@@ -1216,8 +1211,8 @@ func eqClipShape(a, b *ClipShape) bool {
 	if len(a.Pts) != len(b.Pts) {
 		return false
 	}
-	for i35 := range a.Pts {
-		if !eqLength(&a.Pts[i35], &b.Pts[i35]) {
+	for i34 := range a.Pts {
+		if !eqLength(&a.Pts[i34], &b.Pts[i34]) {
 			return false
 		}
 	}
@@ -1238,16 +1233,16 @@ func eqCrossFade(a, b *CrossFade) bool {
 	if len(a.Images) != len(b.Images) {
 		return false
 	}
-	for i36 := range a.Images {
-		if !eqBgImage(&a.Images[i36], &b.Images[i36]) {
+	for i35 := range a.Images {
+		if !eqBgImage(&a.Images[i35], &b.Images[i35]) {
 			return false
 		}
 	}
 	if len(a.Weights) != len(b.Weights) {
 		return false
 	}
-	for i37 := range a.Weights {
-		if a.Weights[i37] != b.Weights[i37] {
+	for i36 := range a.Weights {
+		if a.Weights[i36] != b.Weights[i36] {
 			return false
 		}
 	}
@@ -1298,8 +1293,8 @@ func eqGradientSpec(a, b *GradientSpec) bool {
 	if len(a.Stops) != len(b.Stops) {
 		return false
 	}
-	for i38 := range a.Stops {
-		if !eqStopSpec(&a.Stops[i38], &b.Stops[i38]) {
+	for i37 := range a.Stops {
+		if !eqStopSpec(&a.Stops[i37], &b.Stops[i37]) {
 			return false
 		}
 	}
@@ -1308,6 +1303,19 @@ func eqGradientSpec(a, b *GradientSpec) bool {
 	}
 	if a.Hue != b.Hue {
 		return false
+	}
+	return true
+}
+
+// eqImageFilter reports whether a and b hold the same values.
+func eqImageFilter(a, b *ImageFilter) bool {
+	if len(a.Ops) != len(b.Ops) {
+		return false
+	}
+	for i38 := range a.Ops {
+		if a.Ops[i38] != b.Ops[i38] {
+			return false
+		}
 	}
 	return true
 }

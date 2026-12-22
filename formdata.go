@@ -1,5 +1,7 @@
 package onerender
 
+import "iter"
+
 // Form submission (HTML Standard section 4.10.21): a submit nobody canceled
 // builds the entry list, fires formdata so listeners can add entries, and
 // hands the final list to the host.
@@ -31,6 +33,73 @@ func (f *FormData) Append(name, value string) {
 // AppendFile adds a file entry.
 func (f *FormData) AppendFile(name string, file File) {
 	f.entries = append(f.entries, FormEntry{Name: name, File: &file})
+}
+
+// Has reports whether an entry has the name, string or file.
+func (f *FormData) Has(name string) bool {
+	for _, e := range f.entries {
+		if e.Name == name {
+			return true
+		}
+	}
+	return false
+}
+
+// Set replaces the first entry with the name by a string entry with the value
+// and removes the other entries with that name; with none it appends one, as
+// FormData.set does.
+func (f *FormData) Set(name, value string) { f.set(FormEntry{Name: name, Value: value}) }
+
+// SetFile is Set with a file entry.
+func (f *FormData) SetFile(name string, file File) { f.set(FormEntry{Name: name, File: &file}) }
+
+func (f *FormData) set(ne FormEntry) {
+	out := f.entries[:0]
+	done := false
+	for _, e := range f.entries {
+		if e.Name != ne.Name {
+			out = append(out, e)
+		} else if !done {
+			out = append(out, ne)
+			done = true
+		}
+	}
+	clear(f.entries[len(out):])
+	f.entries = out
+	if !done {
+		f.entries = append(f.entries, ne)
+	}
+}
+
+// Delete removes every entry with the name.
+func (f *FormData) Delete(name string) {
+	out := f.entries[:0]
+	for _, e := range f.entries {
+		if e.Name != name {
+			out = append(out, e)
+		}
+	}
+	clear(f.entries[len(out):])
+	f.entries = out
+}
+
+// FormValue is the value of a form entry: the string for an entry that is not
+// a file, or the file (File non-nil, Value empty).
+type FormValue struct {
+	Value string
+	File  *File
+}
+
+// All returns the entries in order as name and value pairs, without copying
+// the list. The list must not change while the loop runs.
+func (f *FormData) All() iter.Seq2[string, FormValue] {
+	return func(yield func(string, FormValue) bool) {
+		for _, e := range f.entries {
+			if !yield(e.Name, FormValue{Value: e.Value, File: e.File}) {
+				return
+			}
+		}
+	}
 }
 
 // Entries returns a copy of the entries in order.
@@ -75,10 +144,14 @@ type FormSubmission struct {
 	Entries []FormEntry
 }
 
+// SubmitHandler receives a form submission for the host to carry out; see
+// [Page.SetSubmitHandler]. It is called on the goroutine that drives the page.
+type SubmitHandler func(FormSubmission)
+
 // SetSubmitHandler sets the function that receives a submission no submit
 // listener canceled and no method=dialog form took. The page navigates
 // nowhere: carrying the submission out is the host's. nil removes it.
-func (p *Page) SetSubmitHandler(fn func(FormSubmission)) { p.lay().submit = fn }
+func (p *Page) SetSubmitHandler(fn SubmitHandler) { p.lay().submit = fn }
 
 // submitForm is the submit algorithm after the user chose to submit (HTML
 // Standard section 4.10.21.3): the submit event fires, and unless a listener

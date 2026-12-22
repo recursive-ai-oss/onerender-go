@@ -136,7 +136,7 @@ func (f *emojiSystem) Family(string) [][]byte { return nil }
 func (f *emojiSystem) Fallback(rune) []byte   { return nil }
 func (f *emojiSystem) ColorEmojiFace() SystemFontFile {
 	f.emojiAsks++
-	return SystemFontFile{Data: f.emoji, Face: 0}
+	return SystemFontFile{Data: f.emoji, FaceIndex: 0}
 }
 func (f *emojiSystem) FallbackFor(r rune, lang string) SystemFontFile {
 	f.langs = append(f.langs, string(r)+"/"+lang)

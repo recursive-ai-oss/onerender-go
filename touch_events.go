@@ -143,11 +143,11 @@ func panMask(v string) (mask int, none bool) {
 	return x | y, false
 }
 
-// Touch delivers one report of the touch surface. For each contact that goes
+// DispatchTouch delivers one report of the touch surface. For each contact that goes
 // down the page fires pointerover, pointerenter and pointerdown (with a new
 // pointerId), then touchstart; a move fires pointermove and touchmove; a lift
 // pointerup and touchend, then, for a tap that did not move, the mouse events
-// a tap makes. Touch events carry the lists of the contacts on the surface:
+// a tap makes. DispatchTouch events carry the lists of the contacts on the surface:
 // touches (all), targetTouches (those that went down on the event's target)
 // and changedTouches (those the event is about). A contact keeps its element
 // as target until it lifts, and its pointer is captured by it.
@@ -168,7 +168,7 @@ func panMask(v string) (mask int, none bool) {
 // passive unless added with [ListenerOptions.Blocking].
 //
 // It returns what the call changed.
-func (p *Page) Touch(in TouchInput) Change {
+func (p *Page) DispatchTouch(in TouchInput) Change {
 	m := p.markFrame()
 	p.touch(in)
 	return p.changeSince(m)

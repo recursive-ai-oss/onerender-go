@@ -1059,7 +1059,9 @@ func (p *Page) SetSelectedIndex(id NodeID, i int) {
 }
 
 // SetSelectionRange sets the selection of a text control as
-// setSelectionRange does; backward puts the anchor at the end.
+// setSelectionRange does; backward puts the anchor at the end. Offsets are
+// clamped to the value. A node that is not an editable text control in the
+// document is left alone.
 func (p *Page) SetSelectionRange(id NodeID, start, end int, backward bool) {
 	defer p.spellSync()
 	p.refreshControls()
