@@ -202,8 +202,10 @@ func (p *Page) imgAttrSource(id NodeID) (string, float64, bool) {
 		}
 		cands = append(cands, BgImage{URL: c.url, Density: d})
 	}
-	// With width descriptors src is not a candidate.
-	if src != "" && !widths {
+	// src is a 1x candidate of the img's own list only, and not beside width
+	// descriptors: the list of a source element holds its srcset alone (HTML
+	// Standard section 4.8.4.3, "update the source set").
+	if src != "" && !widths && from == id {
 		cands = append(cands, BgImage{URL: src, Density: 1})
 	}
 	if len(cands) == 0 {
@@ -229,7 +231,7 @@ func (p *Page) pictureSrcset(id NodeID) string {
 
 // pictureSource returns the first source sibling before an img inside a picture
 // that applies (HTML Standard section 4.8.3, "update the source set"), or
-// NoNode: it must name candidates, its media condition, if it has one,
+// NoNode: it must name at least one candidate, its media condition, if it has one,
 // must match the environment, and it must have no type or a type of an image
 // format the library draws.
 func (p *Page) pictureSource(id NodeID) NodeID {
@@ -242,8 +244,9 @@ func (p *Page) pictureSource(id NodeID) NodeID {
 		if t.nodes[c].tag != "source" {
 			continue
 		}
+		// A source whose srcset names no candidate is passed over.
 		ss, _ := t.Attr(c, "srcset")
-		if trimSpace(ss) == "" {
+		if len(parseSrcset(ss)) == 0 {
 			continue
 		}
 		if m, ok := t.Attr(c, "media"); ok && !p.sourceMediaMatches(m) {
