@@ -98,3 +98,41 @@ func TestImageMapBeatsImageSource(t *testing.T) {
 		t.Fatalf("width %v: Options.Images answers first", r.W)
 	}
 }
+
+// The source is asked before the page decodes a data: URL, for elements and
+// for style values alike; a URL it declines the page decodes, and Pending is
+// never asked about one.
+func TestImageSourceIsAskedForDataURLs(t *testing.T) {
+	const taken = "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='8' height='8'/>"
+	const left = "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='6' height='4'/>"
+	const bg = "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='3' height='3'/>"
+	asked := map[string]int{}
+	p := NewPage(Options{Width: 200, Height: 100, Fonts: loadTestFonts(t),
+		Pending: func(a string) bool { t.Errorf("Pending asked about %q", a); return false },
+		ImageSource: func(a string) (ImageInfo, bool) {
+			asked[a]++
+			if a == left {
+				return ImageInfo{}, false
+			}
+			return ImageInfo{Width: 40, Height: 20, Handle: 7}, true
+		}})
+	src := `<body style="margin:0"><img id=i src="` + taken + `"><img id=j src="` + left + `">` +
+		`<div style="width:10px;height:10px;background-image:url(&quot;` + bg + `&quot;)"></div>`
+	if err := p.LoadDocument(parseHTML(t, src)); err != nil {
+		t.Fatal(err)
+	}
+	p.Layout()
+	for id, want := range map[string]Rect{"i": {W: 40, H: 20}, "j": {W: 6, H: 4}} {
+		if r, _ := p.BoundingClientRect(byID(t, p, id)); r.W != want.W || r.H != want.H {
+			t.Errorf("#%s is %gx%g, want %gx%g", id, r.W, r.H, want.W, want.H)
+		}
+	}
+	if err := p.Paint(NewDisplayList(), PaintOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	for _, a := range []string{taken, left, bg} {
+		if asked[a] == 0 {
+			t.Errorf("source not asked about %q; asked %v", a, asked)
+		}
+	}
+}

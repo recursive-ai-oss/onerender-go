@@ -104,10 +104,11 @@ func (p *Page) imageVersion(h ImageHandle) uint32 {
 }
 
 // hostImage asks the host's image source about an address, once per address
-// for the life of the page when it answers. Addresses that are data: URLs
-// stay with the page; the source sees the others resolved against the base.
+// for the life of the page when it answers. The source sees addresses resolved
+// against the base, and data: URLs as written; one it declines, the page
+// decodes itself.
 func (p *Page) hostImage(u string) (*hostImageInfo, bool) {
-	if p.opts.ImageSource == nil || u == "" || (len(u) > 5 && u[:5] == "data:") {
+	if p.opts.ImageSource == nil || u == "" {
 		return nil, false
 	}
 	if _, own := p.store[u]; own {
