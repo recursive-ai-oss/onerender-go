@@ -350,6 +350,8 @@ type Page struct {
 	// says a restyle is for a late style sheet.
 	pending      map[string]*pendingResource
 	lateStyle    bool
+	imageQueue   []imageTaskQueued
+	imgScanGen   uint64         // tree.gen of the last image event scan
 	sel          *docSelection  // the selection of document text, nil for none
 	edit         *hostEditState // editing state of the contenteditable hosts
 	spell        *spellState    // spell checking, nil without a host

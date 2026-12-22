@@ -189,4 +189,10 @@ func (p *Page) Frame() {
 		}
 	}
 	p.runToggleTasks()
+	p.runImageTasks()
+	for _, fd := range p.frameList() {
+		if fd.page != nil {
+			fd.page.runImageTasks()
+		}
+	}
 }

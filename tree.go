@@ -646,6 +646,10 @@ type nodeCold struct {
 	// the element in place of what its content would say.
 	natW, natH float64
 	hasNat     bool
+	// loadKey names the image source the load or error event is about;
+	// loadDone says it was queued.
+	loadKey  string
+	loadDone bool
 }
 
 // zeroNodeCold is what a node with no cold part reads; nothing writes it.

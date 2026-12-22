@@ -76,6 +76,11 @@ const (
 	// Viewport and scrolling.
 	EventScroll = "scroll"
 	EventResize = "resize"
+	// EventLoad and EventError say that the picture of an img element or an
+	// image input is there, or cannot be had. Neither bubbles nor can be
+	// canceled. They fire at [Page.Frame].
+	EventLoad  = "load"
+	EventError = "error"
 
 	// CSS Transitions and Animations.
 	EventTransitionRun      = "transitionrun"
