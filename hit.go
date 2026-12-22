@@ -726,7 +726,8 @@ type Caret struct {
 // the caret position nearest to it (observed in browsers); a point over an
 // element with no text of its own answers the element. A point over the text a
 // control shows answers the control with InText false and, for a text control,
-// Offset the place in its value.
+// Offset the place in its value; over the label of an input button it answers
+// the element that holds the button.
 func (p *Page) CaretFromPoint(x, y float64) (Caret, bool) {
 	c, ok := p.caretFromPoint(x, y)
 	if !ok {
@@ -734,6 +735,11 @@ func (p *Page) CaretFromPoint(x, y float64) (Caret, bool) {
 	}
 	if c.InText && p.tree.nodes[c.Text].synth {
 		ctl := p.tree.unsynth(c.Text)
+		if k := p.control(ctl); k != nil && k.kind == ckInputButton {
+			// a button's label is not text a caret enters: the position is in
+			// the element that holds the button (observed in browsers)
+			return Caret{Element: p.tree.Parent(ctl)}, true
+		}
 		off, _ := p.TextControlOffset(ctl, x, y)
 		return Caret{Element: ctl, Offset: off}, true
 	}

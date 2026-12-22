@@ -87,6 +87,7 @@ type interaction struct {
 	suppressMouse      bool   // a canceled pointerdown keeps mouse events away until release
 	drag               NodeID // the text control a selection drag is in
 	dragRange          NodeID // the range being dragged
+	rangeFrom          string // its value when the drag began
 	navStart           NodeID // the sequential navigation starting point, when hasNav
 	hasNav             bool
 	xd                 *extDrag // a drag that began outside the page

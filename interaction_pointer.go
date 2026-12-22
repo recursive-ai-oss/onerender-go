@@ -595,7 +595,7 @@ func (p *Page) pressDefault(t NodeID, in PointerInput, count int) {
 			p.openPopup(ctl, c)
 		}
 	case ckRange:
-		st.dragRange = ctl
+		st.dragRange, st.rangeFrom = ctl, c.value
 		p.rangeFromPointer(ctl, in.X, false)
 	case ckSelectMenu:
 		if st.open == ctl {
@@ -676,7 +676,8 @@ func (p *Page) pointerUp(in PointerInput, e ptrEvent, touch bool) {
 	drag, rg := st.drag, st.dragRange
 	st.drag, st.dragRange = NoNode, NoNode
 	st.active = NoNode
-	if rg != NoNode {
+	// a press and release that leave a slider's value alone change nothing
+	if c := p.control(rg); c != nil && c.value != st.rangeFrom {
 		p.dispatchTrusted(rg, "change", true, false, nil)
 	}
 	_ = drag
