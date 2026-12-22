@@ -1041,6 +1041,12 @@ func (p *Page) buildChildren(a *Box) {
 			c.Display, c.Width, c.Height = DisplayInlineBlock, Length{}, Length{}
 			st = &c
 		}
+		if cn.tag == "img" && cn.cd().altMode && st.Display == DisplayBlock {
+			// The box holds its floated icon.
+			c := *st
+			c.Display = DisplayFlowRoot
+			st = &c
+		}
 		if p.runInSeen && st.Display == DisplayTableCaption && f.inline && f.id != NoNode && t.nodes[f.id].style != nil && t.nodes[f.id].style.RunIn {
 			// A caption has no table to belong to inside a run-in box, which
 			// runs in as inline content, so it is read as inline too.

@@ -54,7 +54,14 @@ func TestWindowLoad(t *testing.T) {
 		`<div style="display:none;background-image:url(hold.png)"></div>`,
 	} {
 		h.late["hold.png"] = true
-		p, log := h.page(t, html)
+		opts := h.options(t)
+		// Only a page whose host runs scripts loads anything lazily.
+		opts.Scripting = true
+		p := NewPage(opts)
+		if err := p.LoadDocument(parseHTML(t, html)); err != nil {
+			t.Fatal(err)
+		}
+		log := &[]string{}
 		windowLog(t, p, log)
 		wantLog(t, html, p, log, "window")
 	}

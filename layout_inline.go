@@ -873,6 +873,11 @@ func (c *layoutCtx) layoutAtomic(b *Box, it *item, in inlineIn) {
 			base = f.baseline
 		}
 	}
+	if c.p.sizedImageButton(b.Node, st) {
+		// It sits on the line by its bottom border edge, as a replaced box
+		// does, whatever its label says.
+		base, synth = f.H, false
+	}
 	if c.isIsland(b) && !synth && b.Kind != BoxReplaced && cc2 == nil {
 		// A box of the other writing mode has no baseline in this line's axis:
 		// it sits on its bottom margin edge like an empty inline-block (CSS 2.2
