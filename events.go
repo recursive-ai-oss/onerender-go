@@ -90,6 +90,9 @@ type Event struct {
 	// Trusted is true for events the page makes from input, false for ones a
 	// host dispatches with DispatchEvent.
 	Trusted bool
+	// ofDocument marks the window's load event, whose target reads as the
+	// document.
+	ofDocument bool
 	// Time is the host time stamp in ms.
 	Time float64
 	// Path is the composed path, from the target out to the window.
@@ -322,6 +325,13 @@ func (p *Page) DispatchEvent(target NodeID, ev *Event) bool {
 	if shadow && !ev.Composed {
 		ev.Path = p.trimNotComposed(ev.Path)
 	}
+	// The window's load event goes to the window alone but names the document
+	// as its target (the HTML Standard's legacy target override).
+	shown := target
+	if ev.ofDocument && target == NodeWindow {
+		shown = NodeDocument
+		ev.Target = shown
+	}
 	ev.DefaultPrevented, ev.stopped, ev.stoppedImmediate = false, false, false
 	tab := p.events()
 	if tab.observer != nil {
@@ -389,7 +399,7 @@ func (p *Page) DispatchEvent(target NodeID, ev *Event) bool {
 		}
 	}
 	// at the target: capture listeners first, then the others
-	ev.Target = target
+	ev.Target = shown
 	run(path[0], PhaseAtTarget, true)
 	run(path[0], PhaseAtTarget, false)
 	for i := 1; i < len(path); i++ {
@@ -399,7 +409,7 @@ func (p *Page) DispatchEvent(target NodeID, ev *Event) bool {
 			run(path[i], PhaseBubbling, false)
 		}
 	}
-	ev.Target = target
+	ev.Target = shown
 	ev.CurrentTarget, ev.Phase = NoNode, PhaseNone
 	return !ev.DefaultPrevented
 }

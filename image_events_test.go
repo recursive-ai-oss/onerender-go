@@ -14,7 +14,7 @@ import (
 // reads from the element at that moment.
 func imageLog(t *testing.T, p *Page, log *[]string) {
 	p.SetEventObserver(func(e *Event) {
-		if e.Type != EventLoad && e.Type != EventError {
+		if e.Type != EventLoad && e.Type != EventError || e.Target == NodeDocument {
 			return
 		}
 		if e.Bubbles || e.Cancelable || e.Composed {
@@ -118,7 +118,8 @@ func TestImageEventsOfALoad(t *testing.T) {
 	}
 }
 
-// The window hears an image's error in the capture phase and never its load.
+// The window hears an image's error in the capture phase and never its load,
+// only its own.
 func TestImageLoadStopsAtTheDocument(t *testing.T) {
 	h := &imageHost{}
 	p, _ := h.page(t, `<img id=a src=ok1.png><img id=b src=gone.png>`)
@@ -134,6 +135,8 @@ func TestImageLoadStopsAtTheDocument(t *testing.T) {
 	want := []string{
 		fmt.Sprintf("%d load 4", NodeDocument),
 		fmt.Sprintf("%d error 5", NodeWindow), fmt.Sprintf("%d error 5", NodeDocument),
+		// The window's own load, whose path is the window alone.
+		fmt.Sprintf("%d load 1", NodeWindow),
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("got %q, want %q", got, want)

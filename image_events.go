@@ -344,9 +344,11 @@ func (p *Page) reloadKeepingImages(doc *onehtml.Document) error {
 			index[i] = int(p.tree.nodes[q.id].domIndex)
 		}
 	}
+	fired := p.loadFired
 	if err := p.loadDocument(doc, p.userOpts()...); err != nil {
 		return err
 	}
+	p.loadFired = fired
 	p.carryImageEvents(reported, queued, index)
 	return nil
 }

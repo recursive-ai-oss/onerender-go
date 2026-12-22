@@ -8,6 +8,7 @@ All notable changes to this module are documented here. The format follows [Keep
 - `Options.DarkScheme` and `Options.ReducedMotion`: set the same fields of `MediaFeatures` in `Options.Media`, which replaces them when set.
 
 ### Added
+- The window's `load` event fires from `Page.Frame`, once for each loaded document, when its style sheets, web fonts and pictures have been answered; lazy pictures are not waited for. A host that dispatches its own sets `Options.NoWindowLoad`.
 - `Page.MisspellingRects`: where a misspelled word is shown, one rectangle for each line.
 - `load` and `error` events (`EventLoad`, `EventError`) at `img` and image-input elements, fired from `Page.Frame`, and `Page.ImageState` for what a script reads of an `img`.
 - Setting `src`, `srcset` or `sizes` of an image to the value it has, through `Tree.SetAttr`, loads the picture again and fires `load` or `error` once more, as browsers do.

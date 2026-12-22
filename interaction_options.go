@@ -237,8 +237,10 @@ func (p *Page) Frame() {
 	}
 	p.runToggleTasks()
 	p.runImageTasks()
+	p.askUnpainted()
 	// The nested documents update their rendering with this one.
 	for _, fd := range p.frameList() {
 		p.routeToChild(fd.page, fd.page.Frame)
 	}
+	p.windowLoad()
 }
