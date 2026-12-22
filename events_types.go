@@ -86,8 +86,9 @@ const (
 	// ([Page.LoadDocument]) fires it once, after the events of the pictures of
 	// the same frame, at the first [Page.Frame] at which the document waits for
 	// nothing that [Options].Pending reports as late: no style sheet, web font
-	// or picture, of nested documents too; a picture or frame with loading=lazy
-	// is not waited for. A document that waits for nothing fires it at its
+	// or picture, of nested documents too; with [Options].Scripting set, a
+	// picture or frame with loading=lazy is not waited for (without it nothing
+	// is lazy). A document that waits for nothing fires it at its
 	// first frame. Listeners are added at [NodeWindow] and see [NodeDocument]
 	// as the Target. Only paint reads background and border images, so when
 	// Pending is set the page asks for those before it fires the event.

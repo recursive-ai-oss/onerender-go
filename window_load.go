@@ -4,8 +4,10 @@ import "context"
 
 // windowLoad fires the window's load event once the document waits for nothing
 // more (HTML Standard section 13.2.7, the end): its style sheets, web fonts
-// and pictures, those of nested documents included, but not a picture or frame
-// marked loading=lazy. A host that refuses an address for good answers it, so
+// and pictures, those of nested documents included, but, when
+// [Options].Scripting is set, not a picture or frame marked loading=lazy: with
+// scripting disabled nothing is lazy (HTML Standard section 2.5.7, "will lazy
+// load element steps"). A host that refuses an address for good answers it, so
 // only what [Options].Pending reports as late can hold the event back.
 func (p *Page) windowLoad() {
 	if p.loadFired || p.doc == nil || p.tree == nil || p.opts.NoWindowLoad {
@@ -94,7 +96,13 @@ func (p *Page) delaysLoad(u string, r *pendingResource) bool {
 		if !t.valid(id) || t.nodes[id].kind != NodeElement {
 			continue
 		}
-		if v, _ := t.Attr(id, "loading"); asciiLower(v) == "lazy" && (t.nodes[id].tag == "img" || t.nodes[id].tag == "iframe") {
+		if v, _ := t.Attr(id, "loading"); asciiLower(v) == "lazy" && p.opts.Scripting && (t.nodes[id].tag == "img" || t.nodes[id].tag == "iframe") {
+			continue
+		}
+		if t.nodes[id].tag == "link" {
+			if p.linkedSheet(id) == u {
+				return true
+			}
 			continue
 		}
 		if src, _, _ := p.imgAttrSource(id); src != "" && p.resolveURL(src) == u {

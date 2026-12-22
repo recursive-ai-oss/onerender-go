@@ -382,8 +382,12 @@ func (p *Page) replacedSpecified(b *Box, vertical bool) (w, h Length) {
 // syncImageFallback decides how an image element that cannot be shown
 // appears (HTML Standard section 15.4.4, the img element: alternative text).
 // With non-empty alt text it is an inline element holding an icon and the
-// text; with none, it is an empty inline element unless both its width and
-// height are given, in which case it keeps its box.
+// text; with an empty alt attribute, it is an empty inline element unless both
+// its width and height are given, in which case it keeps its box. With no alt
+// attribute at all, one that names a picture it cannot have shows the icon,
+// with its title beside it (observed in browsers). One with nothing to load
+// and no alt attribute stays a box of no natural size, so that a width or a
+// height applies to it.
 //
 // An image button that cannot show its picture is an inline block holding the
 // icon beside its label: the alt text, else the value, else "Submit", and
@@ -394,7 +398,8 @@ func (p *Page) syncImageFallback(id NodeID) {
 	n := &t.nodes[id]
 	info := p.imageInfo(id)
 	alt, hasAlt := t.Attr(id, "alt")
-	mode, empty := false, false
+	// A floated icon leaves the box exactly its size where no text follows.
+	mode, empty, float := false, false, n.tag == "input"
 	button := n.tag == "input"
 	if button && info.broken && inputType(t, id) == "image" {
 		if !hasAlt {
@@ -408,17 +413,31 @@ func (p *Page) syncImageFallback(id NodeID) {
 		mode = alt != ""
 		// Width and height attributes count as dimensions the element
 		// already has (HTML Standard section 15.4.4).
-		empty = !mode && !(st.Width.Kind != LengthAuto && st.Height.Kind != LengthAuto) && (hasAlt || p.attrRatio(id) == 0)
+		unsized := !(st.Width.Kind != LengthAuto && st.Height.Kind != LengthAuto)
+		if !hasAlt && unsized && p.attrRatio(id) == 0 {
+			if src, _ := t.Attr(id, "src"); trimSpace(src) != "" {
+				mode, float = true, true
+				alt = attrOr(t, id, "title")
+			}
+		}
+		empty = !mode && unsized && hasAlt
 	}
 	if mode != n.cd().altMode || empty != n.cd().emptyImg {
 		n.cdw().altMode, n.cdw().emptyImg = mode, empty
 		t.mark(id, dirtyAttrs)
 	}
 	var want []genPart
-	if mode && alt != "" {
-		want = []genPart{{image: "icon"}, {text: alt}}
+	if mode {
+		if alt != "" {
+			want = []genPart{{image: "icon"}, {text: alt}}
+		} else if float && !button {
+			want = []genPart{{image: "icon"}}
+		}
 	}
 	sig := ""
+	if float {
+		sig = "f"
+	}
 	for _, g := range want {
 		if g.image != "" {
 			sig += "i"
@@ -447,20 +466,34 @@ func (p *Page) syncImageFallback(id NodeID) {
 	ist.Display = DisplayInlineBlock
 	ist.Width, ist.Height = PxLength(16), PxLength(16)
 	ist.VerticalAlign = VerticalAlign{Kind: VerticalAlignMiddle}
-	if button {
+	if float {
 		// Floated, the icon has the text beside it, or below when the button is
 		// too narrow for both, and the baseline is the text's (observed in
 		// browsers).
 		ist.Float = FloatLeft
 	}
 	icon := t.newElem("::icon", ist)
-	label := t.newTxt(alt)
-	if button {
-		// The parts are the page's: events go to the button.
-		t.nodes[icon].synth, t.nodes[label].synth = true, true
-	}
+	// The parts are the page's: events go to the button.
+	t.nodes[icon].synth = button
 	t.AppendChild(id, icon)
-	t.AppendChild(id, label)
+	if len(want) == 2 {
+		label := t.newTxt(alt)
+		t.nodes[label].synth = button
+		t.AppendChild(id, label)
+	}
+}
+
+// sizedImageButton reports whether id is an image button showing its
+// stand-in that browsers lay out as the replaced box its picture would have
+// been: both dimensions set and no alternative text (observed in browsers;
+// HTML Standard section 15.4.2 says the same of img elements).
+func (p *Page) sizedImageButton(id NodeID, st *Style) bool {
+	t := p.tree
+	if id == NoNode || t.nodes[id].tag != "input" || !t.nodes[id].cd().altMode || st.Width.Kind == LengthAuto || st.Height.Kind == LengthAuto {
+		return false
+	}
+	alt, _ := t.Attr(id, "alt")
+	return alt == ""
 }
 
 // svgShapes adds a fragment for each basic shape inside an inline svg, its

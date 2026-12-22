@@ -28,7 +28,14 @@ import (
 // document and calls [Page.Update] also calls
 // p.Tree().SetAttr(p.NodeOf(node), name, value) for such a write.
 // [Page.LoadDocument] is a new document. The image element of
-// inline SVG and the object, video and embed elements report nothing.
+// inline SVG and the video element report nothing.
+//
+// An object or embed element that shows a picture reports [EventLoad] the same
+// way once it has it, and nothing otherwise. A link element with a style sheet
+// reports [EventLoad] or [EventError] when its own address has been answered,
+// without waiting for sheets that sheet imports; it reports nothing when
+// disabled, or when the page has neither [Options.Resources] nor
+// [Options.Pending] to ask.
 //
 // loading=lazy does not delay a picture, except that of an img whose sizes
 // attribute is auto: it is chosen by the width of the img's box, so it is
@@ -232,6 +239,8 @@ func (p *Page) scanImageEvents() {
 			}
 		case "img", "input":
 			p.checkImageEvent(id)
+		case "link", "object", "embed":
+			p.checkElementLoad(id)
 		}
 	}
 	t.imgTouched = t.imgTouched[:0]
@@ -378,7 +387,7 @@ func (p *Page) runImageTasks() {
 			}
 			// A source changed by an earlier listener reports for the new
 			// address only.
-			if key, _, ok := p.imageSourceKey(task.id); !ok || key != task.key {
+			if key, ok := p.loadKeyOf(task.id); !ok || key != task.key {
 				continue
 			}
 			typ := EventLoad
