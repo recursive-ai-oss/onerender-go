@@ -344,6 +344,7 @@ type Page struct {
 	defaultSummary NodeID
 	opened         []NodeID
 	joinedGroup    map[NodeID]bool
+	unannounced    map[NodeID]bool // joining members being closed
 	detailsTask    map[NodeID]int
 	smooth         []smoothScroll        // smooth scrolls in flight
 	sa             *scriptAnims          // script animations

@@ -72,7 +72,7 @@ func (p *Page) loadDocument(doc *onehtml.Document, opts ...onehtml.StyleOption) 
 	p.tree = newTree(p.limits, p.note)
 	p.tree.opened = p.noteOpen
 	p.tree.joined = p.noteJoinedGroup
-	p.opened, p.detailsTask, p.joinedGroup = p.opened[:0], nil, nil
+	p.opened, p.detailsTask, p.joinedGroup, p.unannounced = p.opened[:0], nil, nil, nil
 	// Events still queued belong to the document that is going.
 	p.imageQueue = nil
 	p.lastShape = ^uint64(0)
