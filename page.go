@@ -341,6 +341,7 @@ type Page struct {
 	scrollQueue []NodeID              // scrollers whose offsets changed since the last frame
 	toggleQueue []toggleTask          // popover toggle events waiting for the next frame
 	scrollSeen  map[NodeID][2]float64 // the offsets each scroller had at its last scroll event
+	viewSeen    [2]float64            // the viewport size window listeners last saw; zero before a layout
 	vpBars      barSet
 	imgs        imageTable
 	canvasSlots []canvasSlot
@@ -659,6 +660,10 @@ func (p *Page) layoutPass(ctx context.Context) error {
 	p.vpBars = bars
 	p.root = f
 	p.laidOut = true
+	if p.viewSeen == ([2]float64{}) {
+		// the size a page is first laid out at is no change
+		p.viewSeen = [2]float64{p.opts.Width, p.opts.Height}
+	}
 	p.dropIndex()
 	p.patchPassEnd()
 	p.sweepFrags()

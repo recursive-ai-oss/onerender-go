@@ -1,6 +1,10 @@
 package onerender
 
-import "math"
+import (
+	"maps"
+	"math"
+	"slices"
+)
 
 // InputOptions is the input model of a page: how the host's input becomes
 // events and scrolling.
@@ -81,6 +85,13 @@ func (p *Page) DevicePixelRatio() float64 { return p.opts.DevicePixelRatio }
 // whose answer flips are called) and an open drop-down. A ratio change lays every box out
 // again at the new ratio, so the result equals a page made at the final size
 // and ratio.
+//
+// The [EventResize] event is not dispatched here: the next [Page.Frame] fires
+// it at [NodeWindow], once, if the width or height then differ from what
+// listeners last saw, before the frame's scroll events. A size that changes
+// and changes back between two frames fires nothing, as does a change of the
+// ratio alone (observed in browsers), or a resize before the page is first
+// laid out.
 func (p *Page) Resize(w, h, dpr float64) {
 	if w <= 0 || math.IsNaN(w) {
 		w = p.opts.Width
@@ -126,6 +137,13 @@ func (p *Page) Resize(w, h, dpr float64) {
 	} else {
 		p.restyleInteraction()
 	}
+	// A new size can clamp any scroller, inner ones before the viewport
+	// (observed in browsers); the frame sends events for those that moved.
+	for _, id := range slices.Sorted(maps.Keys(p.scrollSeen)) {
+		if id != p.tree.root {
+			p.queueScroll(id)
+		}
+	}
 	p.queueScroll(p.tree.root)
 }
 
@@ -159,8 +177,9 @@ func (p *Page) queueScroll(id NodeID) {
 	p.scrollQueue = append(p.scrollQueue, id)
 }
 
-// Frame runs what a browser does when it updates the rendering: scroll
-// events are dispatched for every scroller whose offsets changed since the
+// Frame runs what a browser does when it updates the rendering: the
+// [EventResize] event is dispatched at the window if the viewport size changed
+// (see [Page.Resize]), then scroll events are dispatched for every scroller whose offsets changed since the
 // last frame (DOM-wise at the element, not bubbling; at the document for the
 // viewport, bubbling), then the toggle events of popovers shown or hidden
 // since the last frame fire. A host calls it once per frame.
@@ -169,6 +188,12 @@ func (p *Page) Frame() {
 	p.Layout()
 	p.focusFixup()
 	p.refreshHover()
+	if size := [2]float64{p.opts.Width, p.opts.Height}; p.viewSeen != ([2]float64{}) && p.viewSeen != size {
+		// CSSOM View, run the resize steps; they come before the scroll steps.
+		p.viewSeen = size
+		p.dispatchTrusted(NodeWindow, EventResize, false, false, nil)
+		p.Layout() // a listener may have changed the page
+	}
 	for len(p.scrollQueue) > 0 {
 		q := p.scrollQueue
 		p.scrollQueue = nil

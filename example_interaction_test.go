@@ -137,14 +137,18 @@ func ExamplePage_Resize() {
 			a = page.NodeOf(n)
 		}
 	}
+	page.AddEventListener(onerender.NodeWindow, onerender.EventResize, func(e *onerender.Event) {
+		fmt.Println(e.Type)
+	}, onerender.ListenerOptions{})
 	r, _ := page.BoundingClientRect(a)
 	fmt.Println(r.W)
 	page.Resize(600, 300, 2)
-	page.Layout()
+	page.Frame() // the resize event comes with the frame
 	r, _ = page.BoundingClientRect(a)
 	fmt.Println(r.W, page.DevicePixelRatio())
 	// Output:
 	// 100
+	// resize
 	// 200 2
 }
 
@@ -178,4 +182,15 @@ func ExampleKeyInput_textFollows() {
 	// beforeinput false
 	// input false
 	// a
+}
+
+// A pen's pressure and tilt reach the pointer events.
+func ExamplePointerInput_pen() {
+	page, ids := scrollPage(400, 300)
+	page.AddEventListener(ids["link"], "pointerdown", func(e *onerender.Event) {
+		fmt.Printf("%s pressure %v tilt %d,%d twist %d altitude %.2f\n", e.PointerType, e.Pressure, e.TiltX, e.TiltY, e.Twist, e.AltitudeAngle)
+	}, onerender.ListenerOptions{})
+	page.Pointer(onerender.PointerInput{Action: onerender.PointerDown, X: 20, Y: 110, PointerType: onerender.PointerPen, Pressure: 0.8, TiltX: 45, Twist: 90})
+	// Output:
+	// pen pressure 0.8 tilt 45,0 twist 90 altitude 0.79
 }

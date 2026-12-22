@@ -320,6 +320,9 @@ func fixDeclared(st *Style, cs *onehtml.ComputedStyle, parent *Style, styles *on
 			st.Display = DisplayInlineBlock
 		}
 	}
+	if n.Name() == "textarea" {
+		textareaOverflow(st, cs.Get("overflow-x"), cs.Get("overflow-y"))
+	}
 	if n.Name() == "fieldset" {
 		// A fieldset with an internal table display makes a regular block
 		// box (HTML Standard section 15.5.15; CSS Display 3 section 2.4).

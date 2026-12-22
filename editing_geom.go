@@ -827,7 +827,7 @@ func (p *Page) refreshHover() {
 		// element that is gone (observed in Chrome).
 		st.hoverReplaced = NoNode
 		if p.tree.valid(rel) && t != NoNode {
-			e := ptrEvent{in: PointerInput{X: st.ptrX, Y: st.ptrY}, button: -1, pointer: 1}
+			e := st.hoverEvent()
 			ev := e
 			ev.related = rel
 			for _, typ := range [2]string{"pointerover", "mouseover"} {
@@ -858,7 +858,7 @@ func (p *Page) refreshHover() {
 	}
 	st.hover = t
 	st.inPage = t != NoNode
-	e := ptrEvent{in: PointerInput{X: st.ptrX, Y: st.ptrY}, button: -1, pointer: 1}
+	e := st.hoverEvent()
 	p.crossingFrom(old, chain, t, e, 3)
 	st.hoverChain = p.ancestors(t)
 	p.restyleInteraction()

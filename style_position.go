@@ -28,6 +28,20 @@ const (
 	ScrollbarGutterBothEdges
 )
 
+// textareaOverflow sets the overflow of a textarea, which is always a box
+// that keeps its text inside: a visible axis computes to auto whatever the
+// other one is, and clip stays clip (observed in browsers).
+func textareaOverflow(st *Style, x, y string) {
+	axis := func(v string) Overflow {
+		o := Overflow(enumIndex(v, "visible", "hidden", "clip", "scroll", "auto"))
+		if o == OverflowVisible {
+			return OverflowAuto
+		}
+		return o
+	}
+	st.OverflowX, st.OverflowY = axis(x), axis(y)
+}
+
 // parseComputedPosition reads the properties of positioning, overflow and
 // scrolling that parseComputed leaves to this file.
 func parseComputedPosition(st *Style, get func(string) string) {
