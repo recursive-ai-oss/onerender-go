@@ -123,7 +123,7 @@ func FuzzSystemColors(f *testing.F) {
 		}
 		p.Layout()
 		a := dumpList(p)
-		_ = p.GetAppRegion(10, 10)
+		_ = p.AppRegionAt(10, 10)
 		p.SetMedia(MediaFeatures{})
 		p.SetMedia(m)
 		if b := dumpList(p); a != b {

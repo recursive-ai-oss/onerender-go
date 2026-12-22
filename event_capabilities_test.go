@@ -80,10 +80,10 @@ func TestTouchImplicitCaptureAndLists(t *testing.T) {
 			got = append(got, s)
 		}, ListenerOptions{})
 	}
-	p.Touch(TouchInput{Action: TouchStart, Points: []TouchPoint{{ID: 1, X: 10, Y: 10}}})
-	p.Touch(TouchInput{Action: TouchStart, Points: []TouchPoint{{ID: 1, X: 10, Y: 10}, {ID: 2, X: 30, Y: 10}}})
-	p.Touch(TouchInput{Action: TouchEnd, Points: []TouchPoint{{ID: 2, X: 30, Y: 10}}})
-	p.Touch(TouchInput{Action: TouchEnd, Points: []TouchPoint{{ID: 1, X: 10, Y: 10}}})
+	p.DispatchTouch(TouchInput{Action: TouchStart, Points: []TouchPoint{{ID: 1, X: 10, Y: 10}}})
+	p.DispatchTouch(TouchInput{Action: TouchStart, Points: []TouchPoint{{ID: 1, X: 10, Y: 10}, {ID: 2, X: 30, Y: 10}}})
+	p.DispatchTouch(TouchInput{Action: TouchEnd, Points: []TouchPoint{{ID: 2, X: 30, Y: 10}}})
+	p.DispatchTouch(TouchInput{Action: TouchEnd, Points: []TouchPoint{{ID: 1, X: 10, Y: 10}}})
 	// The capture of a pointer takes hold before the next event of that
 	// pointer, so gotpointercapture follows the touch events of the press.
 	want := "pointerdown touchstart:1/1/1 pointerdown touchstart:2/2/1 gotpointercapture " +
@@ -101,12 +101,12 @@ func TestTouchActionNoneLeavesNoPointerCancel(t *testing.T) {
 	n := byID(t, p, "none")
 	log := logEvents(p, n, EventPointerCancel, "touchmove")
 	y := 50.0 + 50 + 40 + 10
-	p.Touch(TouchInput{Action: TouchStart, Points: []TouchPoint{{ID: 1, X: 10, Y: y}}})
-	p.Touch(TouchInput{Action: TouchMove, Points: []TouchPoint{{ID: 1, X: 10, Y: y + 40}}})
+	p.DispatchTouch(TouchInput{Action: TouchStart, Points: []TouchPoint{{ID: 1, X: 10, Y: y}}})
+	p.DispatchTouch(TouchInput{Action: TouchMove, Points: []TouchPoint{{ID: 1, X: 10, Y: y + 40}}})
 	if got := strings.Join(*log, " "); got != "touchmove" {
 		t.Fatalf("got %q", got)
 	}
-	p.Touch(TouchInput{Action: TouchCancel})
+	p.DispatchTouch(TouchInput{Action: TouchCancel})
 }
 
 // A draggable element fires dragstart, drag and dragend; a canceled
@@ -216,8 +216,8 @@ func FuzzTouchInput(f *testing.F) {
 	f.Fuzz(func(t *testing.T, a uint8, id int, x, y float64, b uint8, id2 int, x2, y2 float64) {
 		p := newTestPage(t, capHTML, 400, 400)
 		pt := func(i int, x, y float64) []TouchPoint { return []TouchPoint{{ID: i, X: x, Y: y, Force: x}} }
-		p.Touch(TouchInput{Action: TouchAction(a % 5), Points: pt(id, x, y)})
-		p.Touch(TouchInput{Action: TouchAction(b % 5), Points: append(pt(id, x2, y2), pt(id2, y, x2)...)})
-		p.Touch(TouchInput{Action: TouchEnd})
+		p.DispatchTouch(TouchInput{Action: TouchAction(a % 5), Points: pt(id, x, y)})
+		p.DispatchTouch(TouchInput{Action: TouchAction(b % 5), Points: append(pt(id, x2, y2), pt(id2, y, x2)...)})
+		p.DispatchTouch(TouchInput{Action: TouchEnd})
 	})
 }

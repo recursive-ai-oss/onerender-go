@@ -78,7 +78,7 @@ func ExamplePage_SetMedia() {
 func ExamplePage_ReportValidity() {
 	page := examplePage(`<body><form id=f><input id=a type=email value="me"><input id=b required></form>`, 300, 100)
 	fmt.Println(page.ReportValidity(exampleNode(page, "f")))
-	b, _ := page.Bubble()
+	b, _ := page.ValidationBubble()
 	fmt.Println(b.Message)
 	fmt.Println(page.Focused() == exampleNode(page, "a"))
 	// Output:
@@ -98,7 +98,7 @@ func ExamplePage_GetAppRegion() {
 		ForcedColors: true,
 		SystemColors: map[string]string{"CanvasText": "#102030"},
 	})
-	fmt.Println(page.GetAppRegion(10, 10), page.GetAppRegion(290, 10), page.GetAppRegion(10, 60))
+	fmt.Println(page.AppRegionAt(10, 10), page.AppRegionAt(290, 10), page.AppRegionAt(10, 60))
 	v, _ := page.ResolvedValue(exampleNode(page, "p"), "", "color")
 	fmt.Println(v)
 	// Output:

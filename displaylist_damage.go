@@ -26,14 +26,22 @@ type DamageRegion struct {
 	after  [MaxDamageRects]Rect
 	nAfter int
 
-	// KeepsMoveOverLaterDamage, when set before [ComputeDamage], makes a
+	// keepMove, set by [DamageRegion.KeepMoveOverLaterDamage] before
+	// [ComputeDamage], makes a
 	// rectangle added to the region after the comparison (a hover, a caret, any
 	// repaint) leave the move in place: the rectangle is listed with
 	// [DamageRegion.AfterMove] and drawn by [DamageRegion.Residual], and is
 	// also in [DamageRegion.Rects]. It is off by default, so a host that does
 	// not know about it still loses the move when it adds damage.
-	KeepsMoveOverLaterDamage bool
+	keepMove bool
 }
+
+// KeepMoveOverLaterDamage sets, before [ComputeDamage], whether a rectangle
+// added to the region after the comparison (a hover, a caret, any repaint)
+// leaves the move in place; see [DamageRegion.AfterMove]. It is off by
+// default, so a host that does not know about it loses the move when it adds
+// damage.
+func (d *DamageRegion) KeepMoveOverLaterDamage(keep bool) { d.keepMove = keep }
 
 // setAfter takes the rectangles of a as the areas drawn again after a move.
 func (d *DamageRegion) setAfter(a *DamageRegion) {
@@ -76,7 +84,7 @@ func (d *DamageRegion) Add(r Rect) {
 	if !nonEmpty(r) {
 		return
 	}
-	if d.hasMove && d.KeepsMoveOverLaterDamage {
+	if d.hasMove && d.keepMove {
 		d.addAfter(r)
 	} else {
 		d.hasMove = false

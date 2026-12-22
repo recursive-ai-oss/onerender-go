@@ -307,11 +307,11 @@ func (p *Page) dismissBubble() {
 	}
 }
 
-// Bubble returns the validation bubble now showing, and false when there is
+// ValidationBubble returns the validation bubble now showing, and false when there is
 // none. A bubble goes when focus moves, the control's value is edited or a key
 // is pressed. The page paints it in the top layer; a host that draws its own
 // reads this instead and sets nothing.
-func (p *Page) Bubble() (ValidationBubble, bool) {
+func (p *Page) ValidationBubble() (ValidationBubble, bool) {
 	b := p.forms
 	if b == nil || b.bubble == nil || !p.tree.valid(b.bubble.node) {
 		return ValidationBubble{}, false
@@ -372,7 +372,7 @@ const ItemPartValidationBubble = partBubble
 // font. The colours follow the colour scheme of the control.
 func (q *painter) paintBubble() {
 	p := q.p
-	b, ok := p.Bubble()
+	b, ok := p.ValidationBubble()
 	if !ok {
 		return
 	}

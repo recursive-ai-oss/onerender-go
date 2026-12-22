@@ -75,8 +75,8 @@ func TestRowEditMoveEqualsFullRender(t *testing.T) {
 				}
 				got := image.NewNRGBA(old.Rect)
 				copy(got.Pix, old.Pix)
-				if mv := d.Moves(); len(mv) == 1 {
-					if src, dx, dy, ok := mv[0].ToDevicePixels(dpr); ok {
+				if mv, found := d.Move(); found {
+					if src, dx, dy, ok := mv.ToDevicePixels(dpr); ok {
 						moves++
 						applyMove(got, old, src, dx, dy)
 						for _, r := range d.Residual() {
@@ -89,7 +89,7 @@ func TestRowEditMoveEqualsFullRender(t *testing.T) {
 					redrawAll(t, got, cur, &d, dpr, ro)
 				}
 				if !bytes.Equal(got.Pix, want.Pix) {
-					t.Fatalf("frame %d: moved frame differs from a full render (moves %v, damage %v)", i, d.Moves(), d.Rects())
+					t.Fatalf("frame %d: moved frame differs from a full render (moves %v, damage %v)", i, moveText(&d), d.Rects())
 				}
 				prev, cur = cur, prev
 				old = want
