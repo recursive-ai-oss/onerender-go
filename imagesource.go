@@ -77,7 +77,7 @@ func (p *Page) hostImage(u string) (*hostImageInfo, bool) {
 	if _, own := p.store[u]; own {
 		return nil, false
 	}
-	if p.hostGone() {
+	if p.hostGone() || p.pending[u] != nil {
 		return nil, false
 	}
 	info, ok := p.opts.ImageSource(u)

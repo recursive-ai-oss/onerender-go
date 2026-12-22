@@ -113,6 +113,13 @@ func (p *Page) imageInfo(id NodeID) *replacedInfo {
 	}
 	data, mime, ok := p.resource(src)
 	if !ok {
+		if r := p.awaiting(src); r != nil {
+			if r.nodes == nil {
+				r.nodes = map[NodeID]bool{}
+			}
+			r.nodes[id] = true
+			info.pending = true
+		}
 		p.noteMissing(src)
 		info.broken = true
 		if n.cd().hasNat {

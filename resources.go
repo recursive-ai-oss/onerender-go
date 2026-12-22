@@ -85,14 +85,19 @@ type fetchResult struct {
 // document: the cascade, the font loader and the image readers all come here,
 // so a style sheet or image that several of them need is requested once, and
 // an address the host does not have is not asked for again on every layout.
-// It returns nothing when the page has no resolver.
+// It returns nothing when the page has no resolver, and keeps no refusal of an
+// address the host calls pending.
 func (p *Page) fetch(u string) ([]byte, bool) {
 	if hasPrefixFold(u, "data:") {
 		// A data: address carries its bytes; no host is asked.
 		d, _, ok := p.resource(u)
 		return d, ok
 	}
+	if p.pending[u] != nil {
+		return nil, false
+	}
 	if p.opts.Resources == nil {
+		p.askPending(u)
 		return nil, false
 	}
 	if r, ok := p.fetched[u]; ok {
@@ -102,6 +107,9 @@ func (p *Page) fetch(u string) ([]byte, bool) {
 		return nil, false
 	}
 	d, ok := p.opts.Resources(u)
+	if !ok && p.askPending(u) {
+		return nil, false
+	}
 	if p.fetched == nil {
 		p.fetched = map[string]fetchResult{}
 	}

@@ -47,8 +47,10 @@ type fontSet struct {
 	sized  map[string]bool // chain keys whose faces have an opsz axis
 	gen    int
 	res    Resolver
-	lim    FontLimits // what a web font may take
-	diag   func(DiagnosticKind, string)
+	// late reports a source address whose answer is still on its way.
+	late func(string) bool
+	lim  FontLimits // what a web font may take
+	diag func(DiagnosticKind, string)
 	// dpr is the device pixel ratio vertical metrics are rounded to (at least 1).
 	dpr      float64
 	sig      string          // the @font-face rules, to tell whether they changed

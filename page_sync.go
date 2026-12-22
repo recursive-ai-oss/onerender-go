@@ -89,6 +89,10 @@ func (p *Page) loadDocument(doc *onehtml.Document, opts ...onehtml.StyleOption) 
 	p.pseudoRules = docHasPseudoRules(doc) || doc.HasShadowRoots()
 	p.scrollButtonRules = len(opts) > 0 || docHasScrollButtonRules(doc)
 	p.fetched, p.fetchedBytes = nil, 0
+	for u := range p.pending {
+		p.forgetImage(u)
+	}
+	p.pending = nil
 	p.styleOpts = p.styleOpts[:0]
 	p.userFrom = 1
 	if p.opts.NoUserAgentStyles {
@@ -112,7 +116,7 @@ func (p *Page) loadDocument(doc *onehtml.Document, opts ...onehtml.StyleOption) 
 	}
 	// Linked and imported style sheets come through fetch, which decodes
 	// data: addresses itself and asks the host for the rest.
-	p.styleOpts = append(p.styleOpts, onehtml.WithStylesheetResolver(p.fetch))
+	p.styleOpts = append(p.styleOpts, onehtml.WithStylesheetResolver(p.fetchSheet))
 	if css := registeredInitials(doc); css != "" {
 		p.styleOpts = append(p.styleOpts, onehtml.WithUserStylesheet(css))
 		p.userFrom++

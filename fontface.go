@@ -62,6 +62,13 @@ func (p *Page) collectFontFaces() {
 		return d, ok
 	}
 	fs.diag = p.note
+	fs.late = func(u string) bool {
+		r := p.awaiting(u)
+		if r != nil {
+			r.use |= pendingFont
+		}
+		return r != nil
+	}
 	fs.dpr = p.opts.DevicePixelRatio
 	fs.lim = p.limits.Fonts
 	old := p.fonts
@@ -320,6 +327,11 @@ func (d *docFace) load(s *fontSet) *FontFace {
 				continue
 			}
 			data, ok := s.res(src.url)
+			if !ok && s.late != nil && s.late(src.url) {
+				// The first source that may still come is waited for.
+				d.state = 0
+				return nil
+			}
 			if !ok {
 				if s.diag != nil {
 					s.diag(DiagMissingResource, "font "+strconv.Quote(shortURL(src.url))+" not supplied")

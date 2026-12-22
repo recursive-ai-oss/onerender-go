@@ -100,6 +100,15 @@ type Options struct {
 	// data: URLs. It answers with the natural size and either an opaque handle
 	// (a GPU host that keeps its own textures) or the pixels. See [ImageInfo].
 	ImageSource func(address string) (ImageInfo, bool)
+	// Pending, when set, lets a host answer "not yet". It is asked, with the
+	// absolute address, after [Options].ImageSource and [Options].Resources
+	// have refused one (data: addresses and [Options].Images are never asked
+	// about). True means the answer is still on its way: the page treats the
+	// resource as loading, reports it neither as missing nor as broken, and
+	// asks again only when [Page.ResourceArrived] names the address. Nil, or
+	// false, keeps the refusal final. At most [Limits].MaxPendingResources
+	// addresses wait at once.
+	Pending PendingFunc
 	// Scrollbars chooses whether scrollbars take room in layout (default
 	// [ScrollbarsHidden]).
 	Scrollbars ScrollbarMode
@@ -322,21 +331,25 @@ type Page struct {
 	scrolls          [][2]float64
 	// snapDue lists the scroll containers with a snap type that were laid out
 	// in the current pass; each settles on a snap position when it ends.
-	snapDue      []NodeID
-	scrollGen    uint64
-	marks        uint64                // calls that began a frame mark: every input and update
-	idle         idleState             // the idle trim's view of the page
-	clickFrom    *ptrEvent             // the pointer click being delivered, for a click a label forwards
-	smooth       []smoothScroll        // smooth scrolls in flight
-	sa           *scriptAnims          // script animations
-	scrollQueue  []NodeID              // scrollers whose offsets changed since the last frame
-	toggleQueue  []toggleTask          // popover toggle events waiting for the next frame
-	scrollSeen   map[NodeID][2]float64 // the offsets each scroller had at its last scroll event
-	vpBars       barSet
-	imgs         imageTable
-	ia           imageAnimState
-	store        map[string][]byte
-	hostImgs     map[string]*hostImageInfo
+	snapDue     []NodeID
+	scrollGen   uint64
+	marks       uint64                // calls that began a frame mark: every input and update
+	idle        idleState             // the idle trim's view of the page
+	clickFrom   *ptrEvent             // the pointer click being delivered, for a click a label forwards
+	smooth      []smoothScroll        // smooth scrolls in flight
+	sa          *scriptAnims          // script animations
+	scrollQueue []NodeID              // scrollers whose offsets changed since the last frame
+	toggleQueue []toggleTask          // popover toggle events waiting for the next frame
+	scrollSeen  map[NodeID][2]float64 // the offsets each scroller had at its last scroll event
+	vpBars      barSet
+	imgs        imageTable
+	ia          imageAnimState
+	store       map[string][]byte
+	hostImgs    map[string]*hostImageInfo
+	// pending are the addresses the host has no answer for yet; lateStyle
+	// says a restyle is for a late style sheet.
+	pending      map[string]*pendingResource
+	lateStyle    bool
 	sel          *docSelection  // the selection of document text, nil for none
 	edit         *hostEditState // editing state of the contenteditable hosts
 	spell        *spellState    // spell checking, nil without a host

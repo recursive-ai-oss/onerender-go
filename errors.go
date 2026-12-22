@@ -207,6 +207,9 @@ func (p *Page) limitHit(what string) { p.bag.once(DiagLimitExceeded, "limit reac
 // noteMissing records, once per url, that the host supplied no resource for
 // a url the document names.
 func (p *Page) noteMissing(u string) {
+	if p.awaiting(u) != nil {
+		return
+	}
 	p.bag.once(DiagMissingResource, "resource not supplied: "+shortURL(u))
 }
 

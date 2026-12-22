@@ -8,6 +8,7 @@ All notable changes to this module are documented here. The format follows [Keep
 - `Options.DarkScheme` and `Options.ReducedMotion`: set the same fields of `MediaFeatures` in `Options.Media`, which replaces them when set.
 
 ### Added
+- Resources that arrive later: `Options.Pending` (`PendingFunc`) lets a host that refused an address say the answer is still on its way, and `Page.ResourceArrived` says it is there. Images, style sheets, `@import`s and web fonts are covered, with the image source; a pending resource is not reported as missing, and only what depends on it is restyled, laid out and painted, ending as the page that had every answer at once. `Limits.MaxPendingResources` (4096) bounds the addresses waiting. The one-call functions of `render` treat a refusal as missing.
 - `FormData.Has`, `Set`, `SetFile`, `Delete` and `All` (with `FormValue`) edit and walk a submission's entry list in a `formdata` listener.
 - The host callbacks have named types: `SubmitHandler`, `AnimationListener`, `EventObserver` and `AttributeEditor`.
 - `Limits.MaxDataTransferFiles` and `Limits.MaxMediaWatches` (4096 each); `Page.NewDataTransfer` makes a store with the page's limit, and `DataTransfer.AddFile` reports a full one with `ErrLimit`.

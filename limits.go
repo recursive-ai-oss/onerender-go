@@ -57,6 +57,10 @@ type Limits struct {
 	// MaxMediaWatches is the most open [MediaWatch]es of one page;
 	// [Page.MatchMedia] fails with [ErrLimit] past it. Default 4096.
 	MaxMediaWatches int
+	// MaxPendingResources is the most addresses that wait for an answer at
+	// once ([Options].Pending); an address past it counts as refused.
+	// Default 4096.
+	MaxPendingResources int
 	// Fonts bound what loading a web font or a font file reads; see
 	// [FontLimits]. Zero fields take their defaults.
 	Fonts FontLimits
@@ -73,6 +77,9 @@ func DefaultLimits() Limits {
 }
 
 func (l *Limits) fill() {
+	if l.MaxPendingResources <= 0 {
+		l.MaxPendingResources = 4096
+	}
 	if l.MaxBoxDepth <= 0 {
 		l.MaxBoxDepth = 512
 	}

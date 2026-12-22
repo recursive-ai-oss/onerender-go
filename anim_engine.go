@@ -750,7 +750,7 @@ func (e *animEngine) reconcileTransitions(an *animNode, id NodeID, cs *onehtml.C
 		keep = append(keep, t)
 	}
 	an.trans = keep
-	if len(props) == 0 {
+	if len(props) == 0 || e.p.lateStyle {
 		return
 	}
 	for _, prop := range props {

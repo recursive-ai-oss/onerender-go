@@ -120,6 +120,7 @@
 //
 //	Documents          LoadDocumentContext NavigateToFragment SetNavigationStart SetVisitedURLs
 //	                   Embedder FrameDocument ReloadFrames ElementFromPointInFrames
+//	                   ResourceArrived
 //	Environment        Media SetMedia MatchMedia Environment SetEnvironment SetInputDevices
 //	Selection (DOM)    SelectBetween CollapseSelection ExtendSelection SelectAllChildren
 //	                   SelectionRange SelectionContainsNode UsedUserSelect

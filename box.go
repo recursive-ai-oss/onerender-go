@@ -200,6 +200,8 @@ type replacedInfo struct {
 	// pctW is the percentage of the containing block's width an embedded
 	// SVG document's width asks for when it has no absolute one.
 	pctW float64
+	// pending says the picture is still on its way.
+	pending bool
 }
 
 // ensureBoxes brings the box tree in line with the styled tree.

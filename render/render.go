@@ -72,7 +72,10 @@ type Options struct {
 	Fonts *onerender.Fonts
 	// Resources returns the bytes a url names (images, style sheets, web
 	// fonts); nil resolves only data: URLs. Nothing is fetched. Each address
-	// is asked for as an absolute URL once BaseURL is set.
+	// is asked for as an absolute URL once BaseURL is set. A call renders once
+	// and waits for nothing: an address the resolver (or ImageSource) refuses
+	// is missing, there being no "not yet" here as [onerender.Options].Pending
+	// gives a [onerender.Page].
 	Resources onerender.Resolver
 	// Documents returns the HTML source of the document an iframe, object or
 	// embed names, by absolute address; see [onerender.DocumentResolver]. Nil
