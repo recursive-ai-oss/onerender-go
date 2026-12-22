@@ -470,6 +470,7 @@ func (p *Page) pointerDown(in PointerInput, e ptrEvent, touch bool) {
 		p.crossing(old, t, e, 3)
 	}
 	st.inPage = true
+	st.ptrX, st.ptrY, st.ptrKnown = in.X, in.Y, true
 	st.downTarget = t
 	st.navStart, st.hasNav = t, true
 	st.active = t

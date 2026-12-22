@@ -196,6 +196,11 @@ func (p *Page) pointerFrames(in PointerInput) bool {
 		return false
 	}
 	st.pframe = el
+	if in.PointerType != PointerTouch {
+		// Where the pointer is stays known here too, for a scroll of this
+		// page that moves the frame from under it.
+		st.ptrX, st.ptrY, st.ptrKnown = in.X, in.Y, true
+	}
 	switch in.Action {
 	case PointerMove:
 		// The embedder sees the pointer enter and leave the frame element and

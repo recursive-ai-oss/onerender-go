@@ -819,6 +819,10 @@ func (p *Page) refreshHover() {
 	if !st.ptrKnown || st.buttons != 0 {
 		return
 	}
+	if _, popup := p.popupAt(st.ptrX, st.ptrY); popup {
+		return
+	}
+	p.refreshFrameHover()
 	t := p.hitElement(st.ptrX, st.ptrY)
 	if rel := st.hoverReplaced; rel != NoNode {
 		// The element under the pointer was replaced by an edit. Browsers send

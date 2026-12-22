@@ -296,6 +296,7 @@ All notable changes to this module are documented here. The format follows [Keep
 - A file input sits on the baseline of its label, and a colour input on the bottom of its swatch, so a line holding one is as high as the control.
 - A textarea's room for a scrollbar is 15 device pixels whatever the zoom.
 - The arrow, page, Home, End and Space keys after a click or tap on plain content scroll the scroll container it is in, then its ancestors, and pass from a nested document to its frame element's.
+- After a scroll under a still pointer (wheel, keys, script, a smooth scroll when it ends, or in a nested document) the element now under it is hovered at the next `Page.Frame`, with the boundary events browsers send. `Page.Frame` also updates the rendering of the nested documents of frame elements.
 
 ## 1.5.0 - 2026-12-09
 

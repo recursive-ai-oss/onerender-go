@@ -157,12 +157,22 @@ func (p *Page) queueScroll(id NodeID) {
 // events are dispatched for every scroller whose offsets changed since the
 // last frame (DOM-wise at the element, not bubbling; at the document for the
 // viewport, bubbling), then the toggle events of popovers shown or hidden
-// since the last frame fire. A host calls it once per frame.
+// since the last frame fire. Content that a scroll or an edit moved under a
+// still pointer is hovered, with its boundary events. The documents of frame
+// elements update with the page. A host calls it once per frame.
 func (p *Page) Frame() {
 	p.animFrame()
 	p.Layout()
 	p.focusFixup()
-	p.refreshHover()
+	// A smooth scroll still running keeps the hover target until it ends.
+	late := false
+	if st := p.in(); st.scrolled && !p.ScrollAnimating() {
+		st.hoverStale, late = true, st.keyScrolled
+		st.scrolled, st.keyScrolled = false, false
+	}
+	if !late {
+		p.refreshHover()
+	}
 	for len(p.scrollQueue) > 0 {
 		q := p.scrollQueue
 		p.scrollQueue = nil
@@ -188,5 +198,13 @@ func (p *Page) Frame() {
 			}
 		}
 	}
+	if late {
+		p.Layout()
+		p.refreshHover()
+	}
 	p.runToggleTasks()
+	// The nested documents update their rendering with this one.
+	for _, fd := range p.frameList() {
+		p.routeToChild(fd.page, fd.page.Frame)
+	}
 }
