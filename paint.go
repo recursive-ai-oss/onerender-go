@@ -351,6 +351,9 @@ func (p *Page) paintContext(ctx context.Context, l *DisplayList, opts PaintOptio
 			mk, ok, steady = am, true, true
 		}
 	}
+	if ok && l.paintedBy == p && len(l.nested) > 0 && !nestedUnchanged(ctx, l, opts) {
+		ok = false // a nested document has moved on; nothing patches its items
+	}
 	if ok && l.paintedBy == p && l.animMarked != steady {
 		ok = false // the list was painted for the other kind of page
 	}
@@ -464,12 +467,41 @@ func (p *Page) paintContext(ctx context.Context, l *DisplayList, opts PaintOptio
 	}
 	err := l.settleErr()
 	p.scanImageVisibility(l)
+	for i := range l.nested {
+		n := &l.nested[i]
+		n.mark, n.ok = n.page.paintMarkFor(l, opts)
+	}
 	if mk, ok := p.paintMarkFor(l, opts); ok && err == nil {
 		l.paintedBy, l.mark, l.animMarked = p, mk, false
 	} else if mk, ok := p.animMarkFor(l, opts); ok && err == nil {
 		l.paintedBy, l.mark, l.animMarked = p, mk, true
 	}
 	return err
+}
+
+// nestedMark is the state of one nested document a list was painted with; ok
+// is false when a mark cannot cover it (see [Page.paintMarkFor]).
+type nestedMark struct {
+	page *Page
+	mark paintMark
+	ok   bool
+}
+
+// nestedUnchanged reports whether every nested document drawn into l would
+// paint as it did. A nested document is scrolled, edited, hovered and animated
+// on its own, which the state of the embedding page does not show. Work a
+// nested page has not done yet is done first, as the embedding page's is.
+func nestedUnchanged(ctx context.Context, l *DisplayList, opts PaintOptions) bool {
+	for i := range l.nested {
+		n := &l.nested[i]
+		if !n.ok || n.page.LayoutContext(ctx) != nil {
+			return false
+		}
+		if mk, ok := n.page.paintMarkFor(l, opts); !ok || mk != n.mark {
+			return false
+		}
+	}
+	return true
 }
 
 // paintBody paints the page's canvas and stacking contexts through q into
