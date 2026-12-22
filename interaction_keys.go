@@ -295,13 +295,14 @@ func (p *Page) pageStep(frac, ch float64) float64 {
 
 // keyScroll scrolls with a key the focused element did not use: the arrows by
 // one line, PageUp, PageDown and Space by a page, Home and End to the ends.
-// The nearest scroll container of the focused element scrolls first and what
-// it cannot scroll passes to its ancestors, ending at the viewport.
+// With nothing focused it starts at the node last pressed or set as the
+// navigation starting point. The nearest scroll container there that can move
+// scrolls, then its ancestors, then the viewport; in a nested document what
+// nothing can scroll passes on from the frame element.
 func (p *Page) keyScroll(k KeyInput) {
 	if k.Modifiers&(ModControl|ModAlt|ModMeta) != 0 {
 		return
 	}
-	opt := p.in().opts
 	var dxLine, dyLine, dyPage float64
 	toEnd := 0
 	switch k.Key {
@@ -329,51 +330,45 @@ func (p *Page) keyScroll(k KeyInput) {
 	default:
 		return
 	}
-	if (k.Key == "Home" || k.Key == "End" || k.Key == " ") && k.Modifiers&ModShift != 0 && k.Key != " " {
+	if (k.Key == "Home" || k.Key == "End") && k.Modifiers&ModShift != 0 {
 		return
 	}
-	for n := p.keyTarget(); n != NoNode && p.tree.valid(n); n = p.tree.nodes[n].parent {
-		f := p.boxFragment(n)
-		if f == nil || f.scr == nil {
-			continue
-		}
-		sd := f.scr
-		ox, oy := p.scrollOf(n, sd)
-		var nx, ny float64 = ox, oy
-		switch {
-		case toEnd != 0 && sd.userY:
-			if toEnd < 0 {
-				ny = sd.loY
-			} else {
-				ny = sd.hiY
+	n := p.keyScrollStart()
+	for depth := 0; depth <= maxFrameDepth; depth++ {
+		for ; n != NoNode && p.tree.valid(n); n = p.tree.nodes[n].parent {
+			if n != p.tree.root && p.keyScrollBy(n, dxLine, dyLine, dyPage, toEnd) {
+				return
 			}
-		case dyPage != 0 && sd.userY:
-			ny = oy + dyPage*p.pageStep(opt.PageScrollFraction, sd.ch)
-		case dyLine != 0 && sd.userY:
-			ny = oy + dyLine*opt.LineScrollPixels
-		case dxLine != 0 && sd.userX:
-			nx = ox + dxLine*opt.LineScrollPixels
 		}
-		ny, nx = sd.clampY(ny), sd.clampX(nx)
-		if nx == ox && ny == oy {
-			continue
+		if p.keyScrollBy(p.tree.root, dxLine, dyLine, dyPage, toEnd) || p.host == nil {
+			return
 		}
-		p.scrollToRaw(n, nx, ny)
-		p.snapAfterScroll(n, nx-ox, ny-oy, true)
-		return
+		p, n = p.host.parent, p.host.el
 	}
-	p.keyScrollRoot(dxLine, dyLine, dyPage, toEnd, opt)
 }
 
-// keyScrollRoot scrolls the viewport when no element above the focus could.
-func (p *Page) keyScrollRoot(dxLine, dyLine, dyPage float64, toEnd int, opt InputOptions) {
-	root := p.tree.root
-	f := p.boxFragment(root)
-	if f == nil || f.scr == nil {
-		return
+// keyScrollStart is where a scrolling key begins to look for a scroller: the
+// focused element, else the sequential focus navigation starting point (HTML
+// Standard section 6.6.3), which a press on plain content sets (observed in
+// browsers).
+func (p *Page) keyScrollStart() NodeID {
+	st := p.in()
+	if st.focus == NoNode && st.hasNav && p.tree.valid(st.navStart) && !p.tree.nodes[st.navStart].removed {
+		return st.navStart
 	}
+	return p.keyTarget()
+}
+
+// keyScrollBy scrolls one scroller by a key's amount when it can move that
+// way, and reports whether it did.
+func (p *Page) keyScrollBy(id NodeID, dxLine, dyLine, dyPage float64, toEnd int) bool {
+	f := p.boxFragment(id)
+	if f == nil || f.scr == nil {
+		return false
+	}
+	opt := p.in().opts
 	sd := f.scr
-	ox, oy := p.scrollOf(root, sd)
+	ox, oy := p.scrollOf(id, sd)
 	nx, ny := ox, oy
 	switch {
 	case toEnd != 0 && sd.userY:
@@ -390,10 +385,12 @@ func (p *Page) keyScrollRoot(dxLine, dyLine, dyPage float64, toEnd int, opt Inpu
 		nx = ox + dxLine*opt.LineScrollPixels
 	}
 	ny, nx = sd.clampY(ny), sd.clampX(nx)
-	if nx != ox || ny != oy {
-		p.scrollToRaw(root, nx, ny)
-		p.snapAfterScroll(root, nx-ox, ny-oy, true)
+	if nx == ox && ny == oy {
+		return false
 	}
+	p.scrollToRaw(id, nx, ny)
+	p.snapAfterScroll(id, nx-ox, ny-oy, true)
+	return true
 }
 
 // tabFocus moves sequential focus (HTML Standard section 6.6.3). Leaving the
