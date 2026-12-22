@@ -75,14 +75,26 @@ func parseResolution(s string) (float64, bool) {
 	return v * unit, true
 }
 
-// decodableImageType reports whether a MIME type names an image format the
-// library can draw.
+// decodableImageType reports whether a lower-case MIME type names an image
+// format the library can draw.
 func decodableImageType(t string) bool {
 	switch t {
-	case "image/png", "image/apng", "image/jpeg", "image/jpg", "image/gif", "image/webp", "image/svg+xml", "image/bmp", "image/x-icon", "image/vnd.microsoft.icon", "image/avif":
+	case "image/png", "image/x-png", "image/apng", "image/jpeg", "image/jpg", "image/pjpeg", "image/gif", "image/webp", "image/svg+xml", "image/bmp", "image/x-icon", "image/vnd.microsoft.icon":
 		return true
 	}
 	return false
+}
+
+// sourceTypeSkipped reports whether the type attribute of a source element
+// rules it out: it names something that is not an image format the library
+// draws. Parameters do not count, and a blank attribute rules nothing out
+// (HTML Standard section 4.8.3; observed in browsers).
+func sourceTypeSkipped(ty string) bool {
+	if trimSpace(ty) == "" {
+		return false
+	}
+	ty, _, _ = strings.Cut(ty, ";")
+	return !decodableImageType(asciiLower(strings.Trim(ty, " \t\n\f\r")))
 }
 
 // pickImageSet chooses the option for a display of dpr device pixels per CSS
@@ -250,8 +262,8 @@ func (p *Page) pictureSrcset(id NodeID) string {
 // pictureSource returns the first source sibling before an img inside a picture
 // that applies (HTML Standard section 4.8.3, "update the source set"), or
 // NoNode: it must name candidates, its media condition, if it has one,
-// must match the environment, and it must have no type or a type that names an
-// image format.
+// must match the environment, and it must have no type or a type of an image
+// format the library draws.
 func (p *Page) pictureSource(id NodeID) NodeID {
 	t := p.tree
 	par := t.Parent(id)
@@ -269,11 +281,8 @@ func (p *Page) pictureSource(id NodeID) NodeID {
 		if m, ok := t.Attr(c, "media"); ok && !p.sourceMediaMatches(m) {
 			continue
 		}
-		if ty, ok := t.Attr(c, "type"); ok {
-			ty = trimSpace(ty)
-			if ty != "" && !hasPrefixFold(ty, "image/") {
-				continue
-			}
+		if ty, ok := t.Attr(c, "type"); ok && sourceTypeSkipped(ty) {
+			continue
 		}
 		return c
 	}
