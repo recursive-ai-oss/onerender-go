@@ -254,8 +254,11 @@ func (p *Page) commitSeen() {
 // documents', for [Page.Advance]'s change report.
 func (p *Page) imageGen() int {
 	n := p.ia.gen + int(p.canvasGen)
-	for _, fd := range p.frameList() {
-		n += fd.page.imageGen()
+	// A sum needs no order, and every paint reads it, so it takes no list.
+	for _, fd := range p.frames {
+		if fd.page != nil {
+			n += fd.page.imageGen()
+		}
 	}
 	return n
 }

@@ -259,8 +259,13 @@ func (q *painter) paintFrame(f *Fragment, op *paintOp) bool {
 	}
 	fd := p.frameDocOf(f, q.ctx)
 	if fd == nil {
+		// A document that shows nothing yet may show something later.
+		if made := p.frames[f.Node]; made != nil && made.page != nil {
+			q.l.nested = append(q.l.nested, nestedMark{page: made.page})
+		}
 		return true
 	}
+	q.l.nested = append(q.l.nested, nestedMark{page: fd.page})
 	child := fd.page
 	l := q.l
 	l.SetNode(f.Node)
