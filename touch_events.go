@@ -148,10 +148,14 @@ func panMask(v string) (mask int, none bool) {
 // down the page fires pointerover, pointerenter and pointerdown (with a new
 // pointerId), then touchstart; a move fires pointermove and touchmove; a lift
 // pointerup and touchend, then, for a tap that did not move, the mouse events
-// a tap makes. DispatchTouch events carry the lists of the contacts on the surface:
-// touches (all), targetTouches (those that went down on the event's target)
-// and changedTouches (those the event is about). A contact keeps its element
-// as target until it lifts, and its pointer is captured by it.
+// a tap makes. A contact that stays put but changes its radii or force fires
+// pointermove too, as Pointer Events 3 section 4.2.4 requires for any change
+// of pressure or contact geometry; a change of the rotation angle alone, which
+// no pointer event reports, fires none. DispatchTouch events carry the lists of
+// the contacts on the surface: touches (all), targetTouches (those that went
+// down on the event's target) and changedTouches (those the event is about). A
+// contact keeps its element as target until it lifts, and its pointer is
+// captured by it.
 //
 // The events of a move are fired once for each target among the contacts that
 // moved, the target of the contact that went down last first. A touchmove is
@@ -314,6 +318,7 @@ func (p *Page) touchPress(pt TouchPoint) {
 func (p *Page) touchMove(points []TouchPoint) {
 	st := p.in()
 	var moved []int
+	var turned []bool // per moved contact: only its rotation angle changed
 	for _, pt := range points {
 		i := st.contactIndex(pt.ID)
 		if i < 0 {
@@ -324,6 +329,7 @@ func (p *Page) touchMove(points []TouchPoint) {
 		if nx == c.x && ny == c.y && nrx == c.rx && nry == c.ry && nrot == c.rot && nf == c.force {
 			continue
 		}
+		turned = append(turned, nx == c.x && ny == c.y && nrx == c.rx && nry == c.ry && nf == c.force)
 		c.rx, c.ry, c.rot, c.force = nrx, nry, nrot, nf
 		moved = append(moved, i)
 	}
@@ -331,7 +337,7 @@ func (p *Page) touchMove(points []TouchPoint) {
 		return
 	}
 	g := &st.gesture
-	for _, i := range moved {
+	for k, i := range moved {
 		c := &st.contacts[i]
 		var pt TouchPoint
 		for _, q := range points {
@@ -340,6 +346,9 @@ func (p *Page) touchMove(points []TouchPoint) {
 			}
 		}
 		c.x, c.y = pt.X, pt.Y
+		if turned[k] {
+			continue // no pointer event property changed
+		}
 		if c.primary && st.touchDown {
 			p.pointer(c.input(PointerMove))
 		} else if !c.primary {

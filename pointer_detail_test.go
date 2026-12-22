@@ -154,6 +154,10 @@ func TestTouchContactReachesPointerEvents(t *testing.T) {
 	p.DispatchTouch(TouchInput{Action: TouchStart, Points: []TouchPoint{big, {ID: 2, X: 40, Y: 10}}})
 	big.X, big.Force = 14, 0.75
 	p.DispatchTouch(TouchInput{Action: TouchMove, Points: []TouchPoint{big, {ID: 2, X: 40, Y: 10}}})
+	// Neither a repeated report nor a turned contact changes a pointer.
+	p.DispatchTouch(TouchInput{Action: TouchMove, Points: []TouchPoint{big}})
+	big.RotationAngle = 90
+	p.DispatchTouch(TouchInput{Action: TouchMove, Points: []TouchPoint{big}})
 	p.DispatchTouch(TouchInput{Action: TouchEnd, Points: []TouchPoint{big}})
 	p.DispatchTouch(TouchInput{Action: TouchCancel})
 	var got []string

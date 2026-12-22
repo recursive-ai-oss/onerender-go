@@ -8,7 +8,7 @@ All notable changes to this module are documented here. The format follows [Keep
 - `Options.DarkScheme` and `Options.ReducedMotion`: set the same fields of `MediaFeatures` in `Options.Media`, which replaces them when set.
 
 ### Added
-- `PointerInput` carries `Pressure`, `TangentialPressure`, `TiltX`, `TiltY`, `Twist`, `Width` and `Height`, and pointer events report them on `Event`, with `AltitudeAngle` and `AzimuthAngle` from the tilt. Zero keeps the defaults. `TouchPoint` force and radii reach the pointer events of a touch.
+- `PointerInput` carries `Pressure`, `TangentialPressure`, `TiltX`, `TiltY`, `Twist`, `Width` and `Height`, and pointer events report them on `Event`, with `AltitudeAngle` and `AzimuthAngle` from the tilt. Zero keeps the defaults. `TouchPoint` force and radii reach the pointer events of a touch, and a contact that changes them without moving fires `pointermove`, as Pointer Events 3 section 4.2.4 requires.
 - A pen (`PointerPen`) behaves as a mouse does: it hovers, fires its mouse events as they happen and is not captured implicitly, under a pointerId of its own. Before, it behaved as a finger.
 - `EventResize` is now dispatched: the `Page.Frame` after the viewport width or height changes fires it at the window, before scroll events. A change of the device pixel ratio alone, or a size changed and changed back between two frames, fires nothing. Scrollers clamped by a new size get their scroll events.
 - A textarea keeps its text inside its box whatever `overflow` says: `visible` computes to `auto` and the box scrolls, as browsers do.
