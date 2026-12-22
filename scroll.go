@@ -655,6 +655,9 @@ func (p *Page) scrollShift(f *Fragment) (dx, dy float64) {
 		// A single-line text field keeps its own horizontal offset.
 		if f.Kind == FragBox && f.Node != NoNode && p.forms != nil {
 			if c := p.forms.ctls[f.Node]; c != nil && c.scrollL != 0 && c.kind == ckText {
+				if c.scrollVertical(f) {
+					return 0, -c.scrollL
+				}
 				return -c.scrollL, 0
 			}
 		}

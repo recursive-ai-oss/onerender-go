@@ -194,6 +194,12 @@ func (p *Page) CompositionRect() (Rect, bool) {
 	if c == nil || c.comp == nil {
 		return Rect{}, false
 	}
+	if a, ok := p.verticalCaret(id, c, c.comp.at); ok {
+		// Vertical lines: what holds the two ends of the composition.
+		b, _ := p.verticalCaret(id, c, c.comp.at+utf16Len(c.comp.text))
+		x, y := min(a.X, b.X), min(a.Y, b.Y)
+		return Rect{x, y, max(a.X+a.W, b.X+b.W) - x, max(a.Y+a.H, b.Y+b.H) - y}, true
+	}
 	a := p.caretAt(id, c, c.comp.at)
 	b := p.caretAt(id, c, c.comp.at+utf16Len(c.comp.text))
 	if !a.ok || !b.ok {
@@ -205,6 +211,22 @@ func (p *Page) CompositionRect() (Rect, bool) {
 		// the composition wraps: the rectangle covers the lines it spans
 		x0, w = math.Min(a.x, b.x), math.Max(math.Abs(b.x-a.x), 1)
 		h = b.y + b.h - a.y
+	}
+	if p.fieldHasRTL(c) {
+		// The ends of a right-to-left composition do not bound it: take the
+		// extent of its glyphs.
+		lo, hi := math.Inf(1), math.Inf(-1)
+		memo := map[segKey][]int32{}
+		for _, fr := range p.textFrags(c) {
+			for _, sp := range p.fragSpans(fr.f, c.comp.at, c.comp.at+utf16Len(c.comp.text), memo) {
+				if sp[1] > sp[0] {
+					lo, hi = min(lo, fr.r.X+sp[0]), max(hi, fr.r.X+sp[1])
+				}
+			}
+		}
+		if hi > lo {
+			x0, w = lo, hi-lo
+		}
 	}
 	return Rect{x0 + p.scrollX, a.y + p.scrollY, w, h}, true
 }

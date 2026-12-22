@@ -299,6 +299,12 @@ All notable changes to this module are documented here. The format follows [Keep
 - After an edit, an inline element that was split around a block and becomes a grid container gives one rectangle, as in a fresh page; it kept the rectangles of its earlier pieces.
 - After an edit, a `position: fixed` box inside an unchanged positioned box keeps its place; it could lose its box, or move to the viewport from a transformed ancestor.
 - A double click right of a line leaves the ends of its selection where browsers do: between nodes around a `br`, before the text of the block that follows, inside a button that follows, and past a table with nothing after it, whose last word it selects.
+- A selection set by the host (`Page.SetSelectionRange`) no longer scrolls the field to it; the next key or edit does, as in browsers.
+- A `::selection` rule that sets only `color` leaves no highlight fill, and one that sets either colour replaces both defaults.
+- A focused `input` or `textarea` with `text-overflow: ellipsis` clips its line, so the text being edited is all shown.
+- Fields with vertical lines: the arrow keys follow the lines, the field scrolls down its text to the caret, and `Page.CaretRect`, `Page.CompositionRect` and `Page.DragCaret` give rectangles that match the text.
+- `Page.CaretRect` and `Page.CompositionRect` are right in right-to-left text and in empty aligned fields.
+- The composition text of an editing host is underlined.
 - A double click right of a line leaves the ends of its selection where browsers do: between nodes around a `br`, before the text of the block that follows, inside a button that follows, and, beside a table, at the end of its last text whichever row the click is level with.
 - A pop item of a display list has the `Node` of its push. It had the node painted last inside the scope, so a list patched after an edit could differ from a fresh paint.
 - The root element's `BoundingClientRect` and `Rects` move with the viewport scroll, as in browsers, and `ScrollIntoView` of the root element scrolls the viewport to it.
