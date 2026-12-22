@@ -1,7 +1,9 @@
 package onerender
 
 import (
+	"cmp"
 	"math"
+	"slices"
 
 	"recursiveai.org/go/onefont"
 	"recursiveai.org/go/onehtml"
@@ -60,8 +62,9 @@ func (q *painter) paintTextLine(op *paintOp) {
 		}
 	}
 	selSpans := q.paintSelection(op, node)
-	nSel := len(selSpans)
-	selSpans = append(selSpans, q.paintFind(op, node)...)
+	if found := q.paintFind(op, node); len(found) > 0 {
+		selSpans = findOverSelection(selSpans, found)
+	}
 	spell := q.paintSpelling(op, node, base, met)
 	decos := q.decorationsOf(f.Box)
 	for _, d := range decos {
@@ -385,7 +388,7 @@ func (q *painter) paintTextLine(op *paintOp) {
 			// glyphs in the text's own colour stop where the highlight begins,
 			// so their edges leave no dark fringe under the highlighted ones
 			// (observed in browsers).
-			for _, sp := range selSpans[:nSel] {
+			for _, sp := range selSpans {
 				if sp.fg == textColor {
 					continue
 				}
@@ -928,6 +931,39 @@ func lineAbove(f *Fragment) (*Fragment, float64) {
 		off += g.Y
 	}
 	return nil, 0
+}
+
+// findOverSelection returns the stretches of a line whose glyphs take a
+// highlight colour, left to right and apart from each other. A find highlight
+// lies over the selection (CSS Pseudo-Elements 4 section 3.6 leaves the order
+// to the user agent), so a selected stretch keeps its colour only where no
+// match covers it.
+func findOverSelection(sel, found []selSpan) []selSpan {
+	slices.SortFunc(found, func(a, b selSpan) int { return cmp.Compare(a.r.X, b.r.X) })
+	if len(sel) == 0 {
+		return found
+	}
+	out := found[:len(found):len(found)]
+	for _, s := range sel {
+		x, end := s.r.X, s.r.X+s.r.W
+		keep := func(to float64) {
+			if to-x > 1e-6 {
+				part := s
+				part.r.X, part.r.W = x, to-x
+				out = append(out, part)
+			}
+		}
+		for _, f := range found {
+			if f.r.X+f.r.W <= x || f.r.X >= end {
+				continue
+			}
+			keep(f.r.X)
+			x = f.r.X + f.r.W
+		}
+		keep(end)
+	}
+	slices.SortFunc(out, func(a, b selSpan) int { return cmp.Compare(a.r.X, b.r.X) })
+	return out
 }
 
 // selSpan is one run of selected glyphs on a line: the highlight rectangle and
