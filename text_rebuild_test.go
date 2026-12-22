@@ -44,6 +44,9 @@ func TestTextOnlyBlockRestyleReusesTextBoxes(t *testing.T) {
 
 // Once the page is warm, restyling a one-line block of text allocates nothing.
 func TestTextOnlyBlockRestyleDoesNotAllocate(t *testing.T) {
+	if raceEnabled {
+		t.Skip("the race detector drops pooled values, so allocation counts mean nothing")
+	}
 	p, e := textOnlyPage(t, 1)
 	tr := p.Tree()
 	a := *tr.Style(e)

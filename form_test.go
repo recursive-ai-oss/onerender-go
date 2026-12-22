@@ -57,7 +57,7 @@ func TestAutofocusFocusesFirstFocusableOnce(t *testing.T) {
 
 // Pages must not share state: each keeps its own compiled patterns, so two
 // pages validating in parallel is race free.
-func TestPagesShareNoPatternState(t *testing.T) {
+func TestConcurrentPagesShareNoPatternState(t *testing.T) {
 	var wg sync.WaitGroup
 	for i := 0; i < 4; i++ {
 		wg.Add(1)
