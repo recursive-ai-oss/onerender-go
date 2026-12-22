@@ -234,12 +234,17 @@ func (p *Page) scripts() *scriptAnims {
 	return p.sa
 }
 
+// AnimationListener receives the events of script animations; see
+// [Page.SetAnimationListener]. It is called on the goroutine that drives the
+// page.
+type AnimationListener func(AnimationEvent)
+
 // SetAnimationListener sets the function that receives the finish, cancel
 // and remove events of script animations. Events are queued when they happen
 // and delivered, in the order they happened, when the host's clock advances
 // or a frame runs ([Page.Advance], [Page.SetTime], [Page.Frame]). nil removes
 // the listener (events are dropped).
-func (p *Page) SetAnimationListener(fn func(AnimationEvent)) { p.scripts().listener = fn }
+func (p *Page) SetAnimationListener(fn AnimationListener) { p.scripts().listener = fn }
 
 const maxScriptAnims = 100000
 

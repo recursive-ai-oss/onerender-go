@@ -144,10 +144,14 @@ type FormSubmission struct {
 	Entries []FormEntry
 }
 
+// SubmitHandler receives a form submission for the host to carry out; see
+// [Page.SetSubmitHandler]. It is called on the goroutine that drives the page.
+type SubmitHandler func(FormSubmission)
+
 // SetSubmitHandler sets the function that receives a submission no submit
 // listener canceled and no method=dialog form took. The page navigates
 // nowhere: carrying the submission out is the host's. nil removes it.
-func (p *Page) SetSubmitHandler(fn func(FormSubmission)) { p.lay().submit = fn }
+func (p *Page) SetSubmitHandler(fn SubmitHandler) { p.lay().submit = fn }
 
 // submitForm is the submit algorithm after the user chose to submit (HTML
 // Standard section 4.10.21.3): the submit event fires, and unless a listener

@@ -258,10 +258,14 @@ func (p *Page) RemoveEventListener(id ListenerID) {
 	}
 }
 
+// EventObserver is called for every dispatched event; see
+// [Page.SetEventObserver]. It is called on the goroutine that drives the page.
+type EventObserver func(*Event)
+
 // SetEventObserver installs a function called for every dispatched event as
 // it enters the window's capture phase, before any listener. It is for
 // recording; a nil function removes it.
-func (p *Page) SetEventObserver(fn func(*Event)) { p.events().observer = fn }
+func (p *Page) SetEventObserver(fn EventObserver) { p.events().observer = fn }
 
 // eventPath returns the composed path of a target: the target, its element
 // ancestors, the document and the window.

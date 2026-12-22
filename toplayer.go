@@ -83,6 +83,10 @@ type AttributeEdit struct {
 	Remove bool
 }
 
+// AttributeEditor applies an attribute edit the page asks the host to make; see
+// [Page.SetAttributeEditor]. It is called on the goroutine that drives the page.
+type AttributeEditor func(AttributeEdit)
+
 // SetAttributeEditor sets the function that applies the attribute changes of
 // the page's default actions (see [AttributeEdit]) to the host's document. The
 // page edits no document itself: the host edits its own and passes the change
@@ -90,7 +94,7 @@ type AttributeEdit struct {
 // before it returns, so the page already sees the edit through a later
 // Update; a page built from a styled tree or a [Builder] needs none, because
 // the page edits the tree itself. Passing nil removes the function.
-func (p *Page) SetAttributeEditor(fn func(AttributeEdit)) { p.lay().attrEdit = fn }
+func (p *Page) SetAttributeEditor(fn AttributeEditor) { p.lay().attrEdit = fn }
 
 // editAttr makes an attribute change: through the host's editor when there is
 // one, else directly on a tree the page owns.
