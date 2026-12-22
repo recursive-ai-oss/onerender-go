@@ -44,6 +44,7 @@ func TestPaginateNestedTableRows(t *testing.T) {
 			for _, n := range []int{10, 24, 40, 200} {
 				name := fmt.Sprintf("%s%s, %d levels", doctype, page.name, n)
 				paginateInTime(t, name, doctype+"<body>"+page.src(n))
+				paginateInTime(t, name+" in columns", doctype+`<body><div style="columns:2">`+page.src(n))
 			}
 		}
 	}

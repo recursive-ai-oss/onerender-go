@@ -7,7 +7,7 @@ All notable changes to this module are documented here. The format follows [Keep
 ## 1.5.1
 
 ### Fixed
-- Pagination and multi-column layout of deeply nested table rows, and of nested flex containers with more than one item on a line, no longer double their work at each level of nesting: a document of a few dozen nested `display: table-row` elements could keep `Page.Paginate` from ever returning. The time now grows with the size of the document, and the page breaks are unchanged.
+- Deeply nested `display: table-row` elements no longer double the work of `Page.Paginate` at each level: a document of a few dozen of them beside another block could keep it from ever returning. The same held for multi-column layout, on screen as on pages, of nested table rows and of nested flex containers with more than one item on a line. The time now grows with the size of the document, and the page breaks are unchanged.
 
 ## 1.5.0 - 2026-12-09
 
