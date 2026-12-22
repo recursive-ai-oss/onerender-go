@@ -28,8 +28,11 @@ import (
 // document and calls [Page.Update] also calls
 // p.Tree().SetAttr(p.NodeOf(node), name, value) for such a write.
 // [Page.LoadDocument] is a new document. The image element of
-// inline SVG and the object, video and embed elements report nothing, and
-// loading=lazy is not honoured.
+// inline SVG and the object, video and embed elements report nothing.
+//
+// loading=lazy does not delay a picture, except that of an img whose sizes
+// attribute is auto: it is chosen by the width of the img's box, so it is
+// asked for after a layout has measured one, and an img with no box waits.
 type ImageState struct {
 	// Complete says nothing more is expected: the element has no source, or
 	// its picture is there, or cannot be had.
@@ -62,7 +65,8 @@ func (p *Page) ImageState(id NodeID) (ImageState, bool) {
 		s.CurrentSrc = ""
 	}
 	if state == imageLoaded {
-		s.NaturalWidth, s.NaturalHeight = int(math.Round(w)), int(math.Round(h))
+		// Whole pixels, cut off as browsers do.
+		s.NaturalWidth, s.NaturalHeight = int(math.Floor(w+1e-6)), int(math.Floor(h+1e-6))
 	}
 	return s, true
 }
@@ -74,7 +78,10 @@ func (p *Page) imageSourceKey(id NodeID) (key, addr string, ok bool) {
 	t := p.tree
 	src, has := t.Attr(id, "src")
 	if t.nodes[id].tag == "img" {
-		u, _ := p.imgAttrSource(id)
+		u, _, wait := p.imgAttrSource(id)
+		if wait {
+			return "\x00wait", "", true
+		}
 		if trimSpace(u) != "" {
 			addr = p.resolveURL(u)
 			return addr, addr, true
@@ -111,14 +118,17 @@ func (p *Page) imageLoad(id NodeID, key string) (w, h float64, state imageLoadSt
 	if key == "\x00none" {
 		return 0, 0, imageBroken
 	}
-	src, density := p.imgAttrSource(id)
+	if key == "\x00wait" {
+		return 0, 0, imageWaiting
+	}
+	src, density, _ := p.imgAttrSource(id)
 	if _, _, replaced := p.elementContentImage(id); replaced {
 		// The content property draws something else; the element's own source
 		// still loads.
 		_, nat, ok := p.imageNamed(src, false)
 		switch {
 		case ok:
-			return nat.w / density, nat.h / density, imageLoaded
+			return densityPx(nat.w, density), densityPx(nat.h, density), imageLoaded
 		case p.awaiting(src) != nil:
 			r := p.awaiting(src)
 			if r.nodes == nil {

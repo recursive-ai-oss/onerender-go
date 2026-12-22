@@ -139,20 +139,20 @@ func pickImageSet(c []BgImage, dpr float64) BgImage {
 
 // imgSource returns the image an img element draws and its density: the best
 // candidate of srcset for the display, else src at 1x (HTML Standard section
-// 4.8.4.3, width descriptors and sizes are not used).
-func (p *Page) imgSource(id NodeID) (string, float64) {
+// 4.8.4.3). wait is true when the choice needs a layout first.
+func (p *Page) imgSource(id NodeID) (src string, density float64, wait bool) {
 	// An element whose content is an image draws that image, an img
 	// included: the content value replaces what src names (CSS Generated
 	// Content 3 section 2).
 	if u, d, ok := p.elementContentImage(id); ok {
-		return u, d
+		return u, d, false
 	}
 	return p.imgAttrSource(id)
 }
 
 // imgAttrSource is the source the element's own attributes name, whatever its
 // content property draws.
-func (p *Page) imgAttrSource(id NodeID) (string, float64) {
+func (p *Page) imgAttrSource(id NodeID) (string, float64, bool) {
 	t := p.tree
 	srcAttr := "src"
 	if t.nodes[id].tag != "img" {
@@ -168,85 +168,53 @@ func (p *Page) imgAttrSource(id NodeID) (string, float64) {
 	}
 	src, _ := t.Attr(id, srcAttr)
 	ss, ok := t.Attr(id, "srcset")
+	// The sizes attribute that applies is the one beside the srcset used.
+	from := id
 	if t.nodes[id].tag == "img" {
-		if ps := p.pictureSrcset(id); ps != "" {
-			ss, ok = ps, true
+		if s := p.pictureSource(id); s != NoNode {
+			from = s
+			ss, ok = t.Attr(s, "srcset")
 		}
 	}
 	if !ok || trimSpace(ss) == "" {
-		return src, 1
+		return src, 1, false
+	}
+	parsed := parseSrcset(ss)
+	widths := false
+	for _, c := range parsed {
+		widths = widths || c.width > 0
+	}
+	var slot float32
+	if widths {
+		sizes, _ := t.Attr(from, "sizes")
+		w, wait := p.imgSlot(id, sizes)
+		if wait {
+			return "", 1, true
+		}
+		// An empty slot still leaves a finite density.
+		slot = float32(max(w, 1e-6))
 	}
 	var cands []BgImage
-	for _, c := range parseSrcset(ss) {
-		cands = append(cands, BgImage{URL: c.url, Density: c.density})
+	for _, c := range parsed {
+		d := c.density
+		if c.width > 0 {
+			d = float64(float32(c.width) / slot)
+		}
+		cands = append(cands, BgImage{URL: c.url, Density: d})
 	}
-	if src != "" {
+	// With width descriptors src is not a candidate.
+	if src != "" && !widths {
 		cands = append(cands, BgImage{URL: src, Density: 1})
 	}
 	if len(cands) == 0 {
-		return src, 1
+		return src, 1, false
 	}
 	b := pickImageSet(cands, p.opts.DevicePixelRatio)
 	d := b.Density
 	if !(d > 0) {
 		d = 1
 	}
-	return b.URL, d
-}
-
-type srcsetCand struct {
-	url     string
-	density float64
-}
-
-// parseSrcset reads the image candidates of a srcset attribute that carry no
-// width descriptor (HTML Standard section 4.8.4.3.1): a url, then an optional
-// density such as 2x. A malformed candidate is skipped.
-func parseSrcset(s string) []srcsetCand {
-	var out []srcsetCand
-	i := 0
-	for i < len(s) && len(out) < 64 {
-		for i < len(s) && (isCSSSpace(s[i]) || s[i] == ',') {
-			i++
-		}
-		j := i
-		for j < len(s) && !isCSSSpace(s[j]) {
-			j++
-		}
-		u := s[i:j]
-		i = j
-		if u == "" {
-			break
-		}
-		desc := ""
-		if strings.HasSuffix(u, ",") {
-			u = strings.TrimRight(u, ",")
-		} else {
-			k := i
-			for k < len(s) && s[k] != ',' {
-				k++
-			}
-			desc = trimSpace(s[i:k])
-			i = k
-		}
-		if u == "" {
-			continue
-		}
-		d := 1.0
-		if desc != "" {
-			ld := asciiLower(desc)
-			if !strings.HasSuffix(ld, "x") {
-				continue
-			}
-			v, err := strconv.ParseFloat(ld[:len(ld)-1], 64)
-			if err != nil || !(v > 0) {
-				continue
-			}
-			d = v
-		}
-		out = append(out, srcsetCand{u, d})
-	}
-	return out
+	return b.URL, d, false
 }
 
 // pictureSrcset returns the srcset of the source element that applies to an img,
@@ -347,8 +315,9 @@ func (p *Page) sourceMediaMatches(media string) bool {
 }
 
 // reselectPictures is called when what media queries read has changed: an img
-// whose picture now names another source takes the path of a changed src
-// (HTML Standard section 4.8.3, "reacting to environment changes").
+// whose picture or srcset now names another candidate takes the path of a
+// changed src (HTML Standard section 4.8.4.3, "reacting to environment
+// changes").
 func (p *Page) reselectPictures() {
 	t := p.tree
 	if t == nil {
@@ -356,16 +325,21 @@ func (p *Page) reselectPictures() {
 	}
 	for i := range t.nodes {
 		n := &t.nodes[i]
-		if n.kind != NodeElement || n.tag != "img" || n.parent == NoNode || t.nodes[n.parent].tag != "picture" {
+		if n.kind != NodeElement || n.tag != "img" || n.parent == NoNode {
 			continue
 		}
 		id := NodeID(i)
+		if t.nodes[n.parent].tag != "picture" {
+			if _, ok := t.Attr(id, "srcset"); !ok {
+				continue
+			}
+		}
 		if n.style != nil {
 			p.syncPictureSize(id)
 		}
 		if n.cd().img == nil {
 			t.touchImage(id)
-		} else if _, _, _, key := p.imageKey(id); key != n.cd().imgSrc {
+		} else if _, _, _, _, key := p.imageKey(id); key != n.cd().imgSrc {
 			t.mark(id, dirtyAttrs)
 		}
 	}
