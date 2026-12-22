@@ -303,6 +303,7 @@ All notable changes to this module are documented here. The format follows [Keep
 ### Fixed
 - A restyle that makes a box a table, or a table part, or stops it being one, lays out its content as a fresh page does; a block made a table came out empty.
 - After an edit, an inline element that was split around a block and becomes a grid container gives one rectangle, as in a fresh page; it kept the rectangles of its earlier pieces.
+- After two or more edits, an absolutely positioned or fixed box whose place comes from the text or blocks around it moves with them; it could stay where they had been.
 - After an edit, a `position: fixed` box inside an unchanged positioned box keeps its place; it could lose its box, or move to the viewport from a transformed ancestor.
 - A double click right of a line leaves the ends of its selection where browsers do: between nodes around a `br`, before the text of the block that follows, inside a button that follows, and past a table with nothing after it, whose last word it selects.
 - A selection set by the host (`Page.SetSelectionRange`) no longer scrolls the field to it; the next key or edit does, as in browsers.

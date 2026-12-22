@@ -44,6 +44,7 @@ type fragPool struct {
 	kidsOut                int
 	stack                  []*Fragment
 	boxes                  []*Box
+	links                  []*Fragment
 	// kids holds spare child lists by capacity class (a power of two).
 	kids   [32][][]*Fragment
 	runs   []*GlyphRun

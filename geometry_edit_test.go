@@ -373,6 +373,46 @@ func TestEditedGeometryCases(t *testing.T) {
 	}
 }
 
+// A block that is replayed from cache after a layout that was not kept still
+// places its positioned descendants from where it now stands.
+func TestEditedPendingAfterTwoEdits(t *testing.T) {
+	doc, err := onehtml.ParseBytes([]byte(`<!doctype html><body style="margin:0"><div id=e style="height:40px">h</div><div><div><div><span style="position:absolute">leaf</span></div></div></div>`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	opts := onerender.Options{Width: 480, Height: 360}
+	inc := onerender.NewPage(opts)
+	if err := inc.LoadDocument(doc); err != nil {
+		t.Fatal(err)
+	}
+	inc.Layout()
+	for i := range 2 {
+		ed := doc.Edit()
+		e := doc.ElementByID("e")
+		if i == 0 {
+			err = ed.SetInnerHTML(e, "<button>p</button>")
+		} else {
+			err = ed.Remove(e)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		cs := ed.Commit()
+		doc = cs.New
+		if _, err := inc.Update(doc, cs); err != nil {
+			t.Fatal(err)
+		}
+		inc.Layout()
+	}
+	fresh := onerender.NewPage(opts)
+	if err := fresh.LoadDocument(doc); err != nil {
+		t.Fatal(err)
+	}
+	if a, b := geoDump(t, inc), geoDump(t, fresh); a != b {
+		t.Errorf("geometry differs from a fresh page\n%s", geoDiff(a, b))
+	}
+}
+
 // geoCheckEdit edits the element #e and compares the page with a fresh one.
 func geoCheckEdit(t *testing.T, body string, edit func(*onehtml.Editor, onehtml.Node) error) {
 	t.Helper()
