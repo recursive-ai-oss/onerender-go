@@ -76,6 +76,7 @@ func (p *Page) loadDocument(doc *onehtml.Document, opts ...onehtml.StyleOption) 
 	// copying the arrays while they double.
 	p.tree.nodes = slices.Grow(p.tree.nodes, min(doc.Len(), p.tree.lim.MaxTreeNodes))
 	p.rootBox, p.boxOf, p.rebuilds = nil, nil, nil
+	p.viewSeen = [2]float64{}
 	p.anim = nil
 	p.doc = doc
 	p.exch = docUsesExCh(doc)

@@ -75,6 +75,8 @@ const (
 
 	// Viewport and scrolling.
 	EventScroll = "scroll"
+	// EventResize fires at the window from the [Page.Frame] that follows a
+	// change of the viewport size (see [Page.Resize]).
 	EventResize = "resize"
 
 	// CSS Transitions and Animations.

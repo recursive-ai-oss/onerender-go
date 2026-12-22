@@ -137,14 +137,18 @@ func ExamplePage_Resize() {
 			a = page.NodeOf(n)
 		}
 	}
+	page.AddEventListener(onerender.NodeWindow, onerender.EventResize, func(e *onerender.Event) {
+		fmt.Println(e.Type)
+	}, onerender.ListenerOptions{})
 	r, _ := page.BoundingClientRect(a)
 	fmt.Println(r.W)
 	page.Resize(600, 300, 2)
-	page.Layout()
+	page.Frame() // the resize event comes with the frame
 	r, _ = page.BoundingClientRect(a)
 	fmt.Println(r.W, page.DevicePixelRatio())
 	// Output:
 	// 100
+	// resize
 	// 200 2
 }
 
