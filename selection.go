@@ -116,7 +116,9 @@ func (p *Page) selectionBounds(order map[NodeID]int) (start, end TextPosition, s
 			return
 		}
 		_, in := order[pt.Node]
-		if !in && !s.free && p.EditingHost(pt.Node) == NoNode {
+		// An element point, as a double click beside a line leaves, stands
+		// between nodes: it is read as the selectable text on its side.
+		if !in && !s.free && t.nodes[pt.Node].kind == NodeText && p.EditingHost(pt.Node) == NoNode {
 			return
 		}
 	}
@@ -170,6 +172,18 @@ func (p *Page) snapPoint(pt TextPosition, order map[NodeID]int, end bool) (TextP
 			n = p.preNext(n)
 		}
 		return pt, false
+	}
+	// An end just inside a block takes the break before the block with it: it
+	// stands before the block's first text.
+	if idx == 0 && pt.Node == par {
+		for n, steps := p.preNext(par), 0; n != NoNode && steps < 1<<20 && p.within(n, par); n, steps = p.preNext(n), steps+1 {
+			if _, in := order[n]; in {
+				if p.blockOf(n) == par {
+					return TextPosition{n, 0}, true
+				}
+				break
+			}
+		}
 	}
 	n := par
 	if idx > 0 {

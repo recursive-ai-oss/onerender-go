@@ -101,15 +101,30 @@ func (p *Page) lineEndWord(pos TextPosition, f *Fragment) (TextPosition, TextPos
 		block := p.blockOf(node)
 		switch cell := p.enclosingCell(node); {
 		case br:
-			return TextPosition{next, 0}, TextPosition{next, 1}
-		case cell != NoNode && (next == NoNode || !p.within(next, cell)):
+			at := p.beforeNode(next)
+			return at, TextPosition{at.Node, at.Offset + 1}
+		case cell != NoNode && next == NoNode:
+			// Right of a table with nothing after it, the last word is
+			// picked and the selection runs on past the table.
+			if table := p.enclosingTable(cell); table != NoNode {
+				from, _ := run.span(lastWordBefore(data, off, !preserved))
+				at := p.beforeNode(table)
+				return from, TextPosition{at.Node, at.Offset + 1}
+			}
+			return pos, pos
+		case cell != NoNode && !p.within(next, cell):
 			// Right of a table row there is nothing to select.
 			return pos, pos
 		case next != NoNode && p.blockOf(next) != block:
-			if p.tree.Kind(next) != NodeText {
-				return pos, pos
+			// The break between the blocks: up to before the text that
+			// follows, or into the button that does.
+			switch {
+			case p.tree.Kind(next) == NodeText:
+				return run.point(run.length, true), p.beforeNode(next)
+			case p.tree.nodes[next].tag == "button":
+				return run.point(run.length, true), TextPosition{next, 0}
 			}
-			return run.point(run.length, true), TextPosition{next, 0}
+			return pos, pos
 		}
 	}
 	return run.span(lastWordBefore(data, off, !preserved || more))
@@ -182,6 +197,22 @@ func (p *Page) contentAfter(node NodeID) (next NodeID, br bool) {
 		n = p.preNext(n)
 	}
 	return NoNode, false
+}
+
+// beforeNode is the position in n's parent just before n.
+func (p *Page) beforeNode(n NodeID) TextPosition {
+	return TextPosition{p.tree.nodes[n].parent, p.indexInParent(n)}
+}
+
+// enclosingTable returns the table a cell is in, or NoNode.
+func (p *Page) enclosingTable(n NodeID) NodeID {
+	t := p.tree
+	for d := 0; n != NoNode && t.valid(n) && d < 1<<16; d, n = d+1, t.nodes[n].parent {
+		if st := t.nodes[n].style; t.nodes[n].kind == NodeElement && st != nil && (st.Display == DisplayTable || st.Display == DisplayInlineTable) {
+			return n
+		}
+	}
+	return NoNode
 }
 
 // enclosingCell returns the table cell a node is in, or NoNode.
