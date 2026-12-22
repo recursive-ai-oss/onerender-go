@@ -646,6 +646,8 @@ type nodeCold struct {
 	// the element in place of what its content would say.
 	natW, natH float64
 	hasNat     bool
+	// canvas is the image table entry of a canvas element's bitmap.
+	canvas ImageHandle
 }
 
 // zeroNodeCold is what a node with no cold part reads; nothing writes it.

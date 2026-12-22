@@ -51,6 +51,27 @@ func (h *hostImageInfo) pixels() (w, hgt int, rgba []byte) {
 		}
 		return w, hgt, rgba
 	}
+	if n, ok := h.img.(*image.RGBA); ok {
+		// Canvas bitmaps are of this kind and are read every time they
+		// change. The conversion is that of color.NRGBAModel.
+		for y := b.Min.Y; y < b.Max.Y; y++ {
+			o := n.PixOffset(b.Min.X, y)
+			row := n.Pix[o : o+w*4]
+			for x := 0; x < len(row); x += 4 {
+				switch a := uint32(row[x+3]); a {
+				case 0xff:
+					rgba = append(rgba, row[x], row[x+1], row[x+2], 0xff)
+				case 0:
+					rgba = append(rgba, 0, 0, 0, 0)
+				default:
+					a16 := a * 0x101
+					un := func(c uint8) byte { return byte(uint32(c) * 0x101 * 0xffff / a16 >> 8) }
+					rgba = append(rgba, un(row[x]), un(row[x+1]), un(row[x+2]), byte(a))
+				}
+			}
+		}
+		return w, hgt, rgba
+	}
 	for y := b.Min.Y; y < b.Max.Y; y++ {
 		for x := b.Min.X; x < b.Max.X; x++ {
 			c := color.NRGBAModel.Convert(h.img.At(x, y)).(color.NRGBA)
@@ -58,6 +79,28 @@ func (h *hostImageInfo) pixels() (w, hgt int, rgba []byte) {
 		}
 	}
 	return w, hgt, rgba
+}
+
+// checkImageInfo takes a host's answer: its size, else that of its pixels,
+// which must be a usable one.
+func checkImageInfo(info ImageInfo) (*hostImageInfo, bool) {
+	w, h := info.Width, info.Height
+	if info.Pixels != nil && !(w > 0 && h > 0) {
+		b := info.Pixels.Bounds()
+		w, h = float64(b.Dx()), float64(b.Dy())
+	}
+	if !(w > 0 && h > 0) || math.IsInf(w, 0) || math.IsInf(h, 0) || w > 1e7 || h > 1e7 {
+		return nil, false
+	}
+	return &hostImageInfo{w: w, h: h, handle: info.Handle, img: info.Pixels}, true
+}
+
+// imageVersion returns the version of the pixels behind a page handle.
+func (p *Page) imageVersion(h ImageHandle) uint32 {
+	if h < 1 || int(h) > len(p.imgs.list) {
+		return 0
+	}
+	return p.imgs.list[h-1].version
 }
 
 // hostImage asks the host's image source about an address, once per address
@@ -84,15 +127,10 @@ func (p *Page) hostImage(u string) (*hostImageInfo, bool) {
 	if !ok {
 		return nil, false
 	}
-	w, h := info.Width, info.Height
-	if info.Pixels != nil && !(w > 0 && h > 0) {
-		b := info.Pixels.Bounds()
-		w, h = float64(b.Dx()), float64(b.Dy())
-	}
-	if !(w > 0 && h > 0) || math.IsInf(w, 0) || math.IsInf(h, 0) || w > 1e7 || h > 1e7 {
+	hi, ok := checkImageInfo(info)
+	if !ok {
 		return nil, false
 	}
-	hi := &hostImageInfo{w: w, h: h, handle: info.Handle, img: info.Pixels}
 	if p.hostImgs == nil {
 		p.hostImgs = map[string]*hostImageInfo{}
 	}

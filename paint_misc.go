@@ -40,6 +40,8 @@ type pageImage struct {
 	// entry of its frames; frame is the entry's own frame.
 	anim  *imgAnim
 	frame int
+	// version counts changes to the pixels behind the handle.
+	version uint32
 }
 
 type imageTable struct {

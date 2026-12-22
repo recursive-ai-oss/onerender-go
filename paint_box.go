@@ -1038,6 +1038,12 @@ func (q *painter) paintReplaced(op *paintOp) {
 		q.paintMediaElement(f, op)
 		return
 	}
+	if h := t.nodes[f.Node].cd().canvas; h != 0 {
+		if _, _, content := q.p.elementContentImage(f.Node); !content {
+			q.paintReplacedImage(f, op, h, q.p.imgs.list[h-1].nat, 1)
+			return
+		}
+	}
 	src, density := q.p.imgSource(f.Node)
 	if src == "" {
 		return
@@ -1173,13 +1179,14 @@ func (q *painter) paintReplacedImage(f *Fragment, op *paintOp, h ImageHandle, na
 	if ps.Pixelated {
 		smooth = SamplePixelated
 	}
+	im := ImageData{Image: h, Host: q.p.hostHandle(h), Src: srcR, Sampling: smooth, Version: q.p.imageVersion(h)}
 	q.l.SetNode(f.Node)
 	if g.shp != nil && (g.shp.corners || st.OverflowX != OverflowVisible && st.OverflowY != OverflowVisible) {
 		// A replaced box with a shaped border clips its content to the
 		// shape's padding edge (CSS Borders 4 section 7.5.3).
 		if q.l.PushClipPath(q.uid(f.Node, partClip, 392), g.shp.clipPath(true), FillNonZero) == nil {
 			outer := g.shp.corners && q.l.PushClipPath(q.uid(f.Node, partClip, 394), g.shp.outer, FillNonZero) == nil
-			q.l.DrawImage(q.uid(f.Node, partImage, 0), ImageData{Image: h, Host: q.p.hostHandle(h), Src: srcR, Sampling: smooth}, vis)
+			q.l.DrawImage(q.uid(f.Node, partImage, 0), im, vis)
 			if outer {
 				q.l.PopClip()
 			}
@@ -1192,12 +1199,12 @@ func (q *painter) paintReplacedImage(f *Fragment, op *paintOp, h ImageHandle, na
 		// content edge, the inner radii of the rounded border (CSS Backgrounds 3
 		// section 5.4, corner clipping of replaced content).
 		if q.l.PushClipRoundedRect(q.uid(f.Node, partClip, 396), box, g.rc) == nil {
-			q.l.DrawImage(q.uid(f.Node, partImage, 0), ImageData{Image: h, Host: q.p.hostHandle(h), Src: srcR, Sampling: smooth}, vis)
+			q.l.DrawImage(q.uid(f.Node, partImage, 0), im, vis)
 			q.l.PopClip()
 			return
 		}
 	}
-	q.l.DrawImage(q.uid(f.Node, partImage, 0), ImageData{Image: h, Host: q.p.hostHandle(h), Src: srcR, Sampling: smooth}, vis)
+	q.l.DrawImage(q.uid(f.Node, partImage, 0), im, vis)
 }
 
 // paintCollapsedBorder draws the borders of a cell in a collapsing table. A

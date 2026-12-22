@@ -253,7 +253,7 @@ func (p *Page) commitSeen() {
 // imageGen counts the frame changes of this page's images and of its nested
 // documents', for [Page.Advance]'s change report.
 func (p *Page) imageGen() int {
-	n := p.ia.gen
+	n := p.ia.gen + int(p.canvasGen)
 	for _, fd := range p.frameList() {
 		n += fd.page.imageGen()
 	}
