@@ -675,19 +675,17 @@ func (p *Page) CaretRect() (Rect, bool) {
 }
 
 // CaretVisible reports whether the caret is drawn now: the focused text
-// control blinks with a half period of 500 ms from the last edit or caret
-// move (HTML rendering, observed in browsers).
+// control or editing host blinks with a half period of 500 ms from the last
+// edit or caret move (HTML rendering, observed in browsers). A control with a
+// range selected, or one that is read-only, has none.
 func (p *Page) CaretVisible() bool {
 	in := p.in()
-	if p.focusedHost() != NoNode {
-		return math.Mod(in.now-in.caretT, 1000) < 500
+	if p.focusedHost() == NoNode {
+		if _, c := p.caretField(); c == nil {
+			return false
+		}
 	}
-	c := p.control(in.focus)
-	if c == nil || !c.isTextEditable() {
-		return false
-	}
-	phase := math.Mod(in.now-in.caretT, 1000)
-	return phase < 500
+	return math.Mod(in.now-in.caretT, 1000) < 500
 }
 
 // keepCaretVisible scrolls a text control so its caret shows. A textarea

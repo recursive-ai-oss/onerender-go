@@ -88,7 +88,7 @@ func (p *Page) patchCaret(l *DisplayList) bool {
 	}
 	host, r, c, on, ok := p.hostCaret()
 	if !ok {
-		return false
+		return p.patchFieldCaret(l)
 	}
 	id := MakeItemID(uint32(host), partCaret, 0)
 	if !on {
@@ -111,11 +111,16 @@ func (p *Page) patchCaret(l *DisplayList) bool {
 		l.SetNode(host)
 		return l.FillRect(id, r, SolidPaint(c)) == nil
 	}
-	pt := SolidPaint(c)
+	l.rewriteFill(int(i), r, SolidPaint(c))
+	return true
+}
+
+// rewriteFill replaces the paint of the filled rectangle r at i, which keeps
+// its place and its id.
+func (l *DisplayList) rewriteFill(i int, r Rect, pt Paint) {
 	h := newHasher(ItemFillRect)
 	h.rect(r)
 	l.paintHash(&h, pt)
 	l.stamp++
 	l.items[i].Paint, l.items[i].Content = pt, uint64(h)
-	return true
 }

@@ -752,7 +752,7 @@ func (p *Page) patchEdit(l *DisplayList, opts PaintOptions, mk paintMark) bool {
 		blocksNew, inlinesNew = dst[:nb], dst[nb:]
 		for i := range inlinesNew {
 			switch inlinesNew[i].kind {
-			case opText, opLineBG, opInlineBox, opBox, opReplaced, opScrollbars, opResizeHandle, opOutline, opCollBorder:
+			case opText, opLineBG, opInlineBox, opBox, opReplaced, opScrollbars, opResizeHandle, opOutline, opCollBorder, opCaret:
 			default:
 				return false
 			}
