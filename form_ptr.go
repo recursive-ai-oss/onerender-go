@@ -361,7 +361,7 @@ func (p *Page) offsetAtPoint(id NodeID, c *ctl, x, y float64) int {
 			return o
 		}
 	}
-	cp, ok := p.CaretFromPoint(x, y)
+	cp, ok := p.caretFromPoint(x, y)
 	if ok && cp.InText && cp.Text == c.kidText {
 		return cp.Offset
 	}
@@ -1365,7 +1365,7 @@ func (p *Page) offsetNearText(id NodeID, c *ctl, x, y float64) (int, bool) {
 	}
 	px := math.Min(math.Max(x, cr.X), cr.X+cr.W-1)
 	py := math.Min(math.Max(y, cr.Y), cr.Y+cr.H-1)
-	cp, ok := p.CaretFromPoint(px, py)
+	cp, ok := p.caretFromPoint(px, py)
 	if ok && cp.InText && cp.Text == c.kidText {
 		return cp.Offset, true
 	}
