@@ -4,6 +4,11 @@ All notable changes to this module are documented here. The format follows [Keep
 
 ## Unreleased
 
+## 1.5.1
+
+### Fixed
+- Pagination and multi-column layout of deeply nested table rows, and of nested flex containers with more than one item on a line, no longer double their work at each level of nesting: a document of a few dozen nested `display: table-row` elements could keep `Page.Paginate` from ever returning. The time now grows with the size of the document, and the page breaks are unchanged.
+
 ## 1.5.0 - 2026-12-09
 
 A release of shadow-tree rendering and a broad round of conformance work on grid, fragmentation, text, writing modes, generated content, tables, forms and paint: 19,339 of 20,928 cases of the public web-platform layout and rendering tests pass on our full run (1.4.0: 18,780). This release requires onehtml 1.6.0.
