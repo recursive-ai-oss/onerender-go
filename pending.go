@@ -122,14 +122,15 @@ func (p *Page) resourceArrived(address string, depth int) bool {
 			r := p.pending[u]
 			delete(p.pending, u)
 			use |= r.use
-			at := len(nodes)
 			for id := range r.nodes {
 				nodes = append(nodes, id)
 			}
-			slices.Sort(nodes[at:])
 			p.forgetImage(u)
 		}
-		p.refreshAfterArrival(use, nodes)
+		// Document order, the order their events fire in.
+		order := p.tree.documentOrder(nodes)
+		slices.SortFunc(nodes, func(a, b NodeID) int { return slices.Compare(order[a], order[b]) })
+		p.refreshAfterArrival(use, slices.Compact(nodes))
 	}
 	if changed {
 		p.paintGen++

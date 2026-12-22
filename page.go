@@ -353,7 +353,7 @@ type Page struct {
 	pending      map[string]*pendingResource
 	lateStyle    bool
 	imageQueue   []imageTaskQueued
-	imgScanGen   uint64         // tree.gen of the last image event scan
+	imgChecks    int            // image elements looked at for events, for tests
 	sel          *docSelection  // the selection of document text, nil for none
 	edit         *hostEditState // editing state of the contenteditable hosts
 	spell        *spellState    // spell checking, nil without a host

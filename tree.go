@@ -81,7 +81,10 @@ type Tree struct {
 	// the elements whose style changed since the page last took the list, and
 	// touchedAll says the list overflowed. quiet is set while such a style
 	// change marks the tree.
-	shapeGen   uint64
+	shapeGen uint64
+	// imgTouched lists the elements whose picture may have changed since the
+	// page last looked for load and error events.
+	imgTouched []NodeID
 	touched    []NodeID
 	touchedAll bool
 	quiet      bool
@@ -154,6 +157,9 @@ func (t *Tree) newElem(tag string, style *Style) NodeID {
 	}
 	id := t.alloc(node{kind: NodeElement, tag: tag, style: style})
 	t.markDirty(id)
+	if tag == "img" || tag == "input" {
+		t.touchImage(id)
+	}
 	return id
 }
 
@@ -496,6 +502,10 @@ func (t *Tree) detach(id NodeID) {
 	if p == NoNode {
 		return
 	}
+	// Out of a picture an img chooses its source without it.
+	if c.tag == "img" && t.nodes[p].tag == "picture" {
+		t.touchImage(id)
+	}
 	if c.prev != NoNode {
 		t.nodes[c.prev].next = c.next
 	} else {
@@ -540,6 +550,12 @@ func (t *Tree) mark(id NodeID, bits uint8) {
 	}
 	if bits == dirtyText {
 		t.textGen++
+	}
+	if bits&(dirtyAttrs|dirtyChildren) != 0 && t.nodes[id].kind == NodeElement {
+		switch t.nodes[id].tag {
+		case "img", "input", "source", "picture":
+			t.touchImage(id)
+		}
 	}
 	t.nodes[id].flags |= bits
 	for p := t.nodes[id].parent; p != NoNode; p = t.nodes[p].parent {
@@ -650,6 +666,8 @@ type nodeCold struct {
 	// loadDone says it was queued.
 	loadKey  string
 	loadDone bool
+	// imgListed says the node is in the tree's imgTouched list.
+	imgListed bool
 	// canvas is the image table entry of a canvas element's bitmap.
 	canvas ImageHandle
 }
