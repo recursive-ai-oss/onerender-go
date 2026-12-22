@@ -2203,6 +2203,12 @@ func (c *layoutCtx) fromCache(ca *layoutCache, in flowIn) blockOut {
 	}
 	out := blockOut{frag: ca.frag, x: in.cbX + ca.dx, topY: in.y + ca.dTop, botY: in.y + ca.dBot, endStrut: ca.endStrut, through: ca.through, cleared: ca.cleared, endKind: ca.endKind, endY: in.y + ca.dEnd}
 	out.frag.absX, out.frag.absY = out.x, out.topY
+	if len(ca.pending) > 0 {
+		// A pending box is placed by walking up from its holder, so the links
+		// below the replayed fragment have to be its own again: a later layout
+		// that was not kept may have taken them.
+		c.relink(ca.frag)
+	}
 	for _, pd := range ca.pending {
 		if len(c.pend) == 0 {
 			break
@@ -2221,6 +2227,23 @@ func (c *layoutCtx) fromCache(ca *layoutCache, in flowIn) blockOut {
 		in.bfc.add(f)
 	}
 	return out
+}
+
+// relink makes every fragment below root a child of the fragment that holds
+// it.
+func (c *layoutCtx) relink(root *Fragment) {
+	st := append(c.p.fpool.links[:0], root)
+	for len(st) > 0 {
+		f := st[len(st)-1]
+		st = st[:len(st)-1]
+		for _, ch := range f.Children {
+			if ch != nil {
+				c.p.linkFrag(f, ch)
+				st = append(st, ch)
+			}
+		}
+	}
+	c.p.fpool.links = st[:0]
 }
 
 func (c *layoutCtx) emptyBlock(b *Box, in flowIn, e *edgeSet) blockOut {
