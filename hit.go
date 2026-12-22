@@ -447,7 +447,13 @@ func (w *hitWalk) buildContext(f *Fragment, ox, oy float64, mat affine, clips []
 			push(c, cx, cy, fr.clips)
 			continue
 		case FragText:
-			if par := w.p.tree.Parent(c.Node); par != NoNode {
+			// The text of a box the page makes up, such as a default summary,
+			// stands for its element rather than for a text node.
+			par := c.Node
+			if w.p.tree.Kind(par) == NodeText {
+				par = w.p.tree.Parent(par)
+			}
+			if par != NoNode {
 				skip := false
 				if st := w.p.tree.Style(par); st != nil {
 					skip = skipOf(st)

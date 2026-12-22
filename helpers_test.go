@@ -199,3 +199,30 @@ func matchMedia(tb testing.TB, p *Page, q string) *MediaWatch {
 	}
 	return w
 }
+
+// hostEditedPage is a page whose host applies the page's attribute edits to
+// its own document and hands the change back.
+func hostEditedPage(t *testing.T, src string) *Page {
+	t.Helper()
+	p := newTestPage(t, src, 400, 400)
+	doc := p.Document()
+	p.SetAttributeEditor(func(e AttributeEdit) {
+		ed := doc.Edit()
+		el := p.DOMNode(e.Node)
+		var err error
+		if e.Remove {
+			err = ed.RemoveAttribute(el, e.Name)
+		} else {
+			err = ed.SetAttribute(el, e.Name, e.Value)
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		cs := ed.Commit()
+		if _, err := p.Update(cs.New, cs); err != nil {
+			t.Fatal(err)
+		}
+		doc = cs.New
+	})
+	return p
+}

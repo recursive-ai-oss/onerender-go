@@ -187,6 +187,7 @@ func (p *Page) queueScroll(id NodeID) {
 // elements update with the page. A host calls it once per frame.
 func (p *Page) Frame() {
 	p.animFrame()
+	p.settleDetails()
 	p.Layout()
 	p.focusFixup()
 	// A smooth scroll still running keeps the hover target until it ends.

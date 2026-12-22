@@ -492,7 +492,10 @@ func (p *Page) Focusable(id NodeID) bool {
 	case "a", "area":
 		ok = ok || t.attrBool(id, "href")
 	case "summary":
-		ok = true
+		ok = p.detailsOfSummary(id) != NoNode
+	case "details":
+		// The default summary takes focus, which the element stands for.
+		ok = ok || p.lacksSummary(id)
 	case "video", "audio":
 		ok = ok || t.attrBool(id, "controls")
 	}

@@ -92,8 +92,11 @@ type Tree struct {
 
 	// lim holds the tree limits; note records a cut in the owning page's
 	// diagnostics. live and textBytes are what the limits count.
-	lim       Limits
-	note      func(DiagnosticKind, string)
+	lim  Limits
+	note func(DiagnosticKind, string)
+	// opened, when set, is told that a details element gained or lost its
+	// open attribute.
+	opened    func(NodeID, bool)
 	live      int
 	textBytes int
 	// walkBudget bounds the work of walking subtrees to keep their depths:
@@ -328,6 +331,7 @@ func (t *Tree) SetAttr(id NodeID, name, value string) {
 	}
 	n.attrs = append(n.attrs, Attr{name, value})
 	t.mark(id, dirtyAttrs)
+	t.noteOpen(id, name, true)
 }
 
 // RemoveAttr removes an attribute. It does nothing when the element has no
@@ -357,6 +361,7 @@ func (t *Tree) setAttr(id NodeID, name, value string, quiet bool) {
 	if !quiet {
 		t.mark(id, dirtyAttrs)
 	}
+	t.noteOpen(id, name, true)
 }
 
 func (t *Tree) removeAttr(id NodeID, name string, quiet bool) {
@@ -367,6 +372,7 @@ func (t *Tree) removeAttr(id NodeID, name string, quiet bool) {
 	for i := range n.attrs {
 		if n.attrs[i].Name == name {
 			n.attrs = append(n.attrs[:i], n.attrs[i+1:]...)
+			defer t.noteOpen(id, name, false)
 			if !quiet {
 				t.mark(id, dirtyAttrs)
 			}
@@ -689,4 +695,12 @@ func (n *node) cdw() *nodeCold {
 		n.cold = &nodeCold{}
 	}
 	return n.cold
+}
+
+// noteOpen reports a change of the presence of a details element's open
+// attribute.
+func (t *Tree) noteOpen(id NodeID, name string, open bool) {
+	if name == "open" && t.opened != nil && t.nodes[id].tag == "details" {
+		t.opened(id, open)
+	}
 }

@@ -70,6 +70,8 @@ func (p *Page) loadDocument(doc *onehtml.Document, opts ...onehtml.StyleOption) 
 	}
 	oldForms, oldDOM, oldDoc := p.forms, p.nodeDOM, p.doc
 	p.tree = newTree(p.limits, p.note)
+	p.tree.opened = p.noteOpen
+	p.opened, p.detailsTask = p.opened[:0], nil
 	// Events still queued belong to the document that is going.
 	p.imageQueue = nil
 	p.lastShape = ^uint64(0)

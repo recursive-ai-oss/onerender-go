@@ -546,6 +546,9 @@ func (p *Page) pressDefault(t NodeID, in PointerInput, count int) {
 	var f NodeID
 	for n := t; n != NoNode && p.tree.valid(n); n = p.tree.nodes[n].parent {
 		if p.Focusable(n) {
+			if p.lacksSummary(n) && !p.hasAttr(n, "tabindex") && !p.onDefaultSummary(n, in.X, in.Y) {
+				continue // only its default summary takes focus
+			}
 			f = n
 			break
 		}

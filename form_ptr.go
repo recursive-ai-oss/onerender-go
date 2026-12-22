@@ -162,6 +162,10 @@ func (p *Page) clickDefault(target NodeID, fromPointer bool) {
 		p.scrollPseudoActivate(target)
 		return
 	}
+	if d := p.summaryActivation(target); d != NoNode {
+		p.toggleDetails(d)
+		return
+	}
 	ctl := p.controlOf(target)
 	c := p.control(ctl)
 	if fromPointer && c != nil {
