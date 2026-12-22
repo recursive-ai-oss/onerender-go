@@ -856,7 +856,7 @@ func (c *layoutCtx) layoutAtomic(b *Box, it *item, in inlineIn) {
 		base = f.H // a toggle or slider sits on the bottom border edge (observed in browsers)
 	}
 	cc2 := c.p.control(b.Node)
-	isCtl := cc2 != nil && (cc2.kind == ckText || cc2.kind == ckSelectMenu || cc2.kind == ckInputButton || cc2.kind == ckSelectList || cc2.kind == ckFile)
+	isCtl := cc2 != nil && (cc2.kind == ckText || cc2.kind == ckSelectMenu || cc2.kind == ckInputButton || cc2.kind == ckSelectList || cc2.kind == ckFile || cc2.kind == ckImage)
 	// A box with layout containment has no baseline of its own (CSS Containment
 	// 2 section 3.2): it sits on its bottom margin edge.
 	if f.hasBase && st.Contain&ContainLayout == 0 && (st.OverflowX == OverflowVisible && st.OverflowY == OverflowVisible || st.IsFlexContainer() || st.IsGridContainer() || isCtl) && b.Kind != BoxReplaced {
@@ -904,13 +904,6 @@ func (c *layoutCtx) layoutAtomic(b *Box, it *item, in inlineIn) {
 		base = f.H // a slider sits on its bottom border edge, whatever it holds
 		synth = true
 	}
-	if cc2 != nil && cc2.kind == ckImage {
-		if alt, _ := c.p.tree.Attr(b.Node, "alt"); alt != "" {
-			m := c.metricsFor(st)
-			altAscent, _ := leadingAD(m, lineHeightOf(st, m))
-			base = e.bt + e.pt + imageInputBaseline(c.p.measureString(st, alt), f.W-e.bpH(), altAscent)
-		}
-	}
 	if synth && c.frame.flow() == flowVLR && b.Kind != BoxReplaced && cc2 == nil && !st.LineHeightNormal && st.LineHeight == 0 {
 		// The alphabetic baseline of a vertical-lr line is on its left, the
 		// frame's top, where the font's under side is: a box with no line box
@@ -951,22 +944,6 @@ func (c *layoutCtx) layoutAtomic(b *Box, it *item, in inlineIn) {
 	orthIsland := mixed && !synth && b.Kind != BoxReplaced && cc2 == nil && c.isIsland(b) && !sameAxes(c.frame, b.Style.WritingMode)
 	it.central = synth && mixed && (cc2 != nil || b.Kind == BoxReplaced) || emptyBlock || orthIsland
 	it.ownCentral = !synth && mixed && b.Kind != BoxReplaced && !emptyBlock && !orthIsland
-}
-
-// imageInputBaseline is where an image input without a picture and with
-// alternative text puts its baseline, measured down from its top edge. The
-// text sits beside a 16px icon, below it when the content box is too narrow
-// for both, and the baseline is that of the text rather
-// than the box's bottom edge, so it can fall below the box. The sizes (the
-// rounded ascent of the control's font, a 16px icon) come from measurements
-// of browsers at several box and font sizes.
-func imageInputBaseline(textW, boxW, ascent float64) float64 {
-	const icon = 16
-	base := math.Round(ascent)
-	if boxW < icon+textW {
-		base += icon
-	}
-	return base
 }
 
 // shapeItems shapes every text item into pieces and builds the atoms.

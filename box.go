@@ -407,7 +407,9 @@ func (p *Page) noteDirty(id NodeID, f uint8) {
 			}
 		}
 		if f&dirtyAttrs != 0 {
-			if n.tag == "img" || n.tag == "svg" || n.tag == "audio" {
+			if n.tag == "img" || n.tag == "svg" || n.tag == "audio" ||
+				// an image button turns into a box with a label and back
+				n.tag == "input" && (box.Kind == BoxReplaced) != p.isReplacedNode(id) {
 				p.rebuildOwner(id)
 			}
 			box.replaced = nil
