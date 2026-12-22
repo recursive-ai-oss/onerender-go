@@ -2,6 +2,7 @@ package onerender
 
 import (
 	"math"
+	"slices"
 	"sort"
 
 	"recursiveai.org/go/onehtml"
@@ -319,10 +320,11 @@ func (p *Page) activeMarker(g NodeID) NodeID {
 			if m := pick(a.target); m != NoNode {
 				return m
 			}
-			best := NoNode
+			order := t.documentOrder(append(slices.Clone(targets), a.target))
+			best, at := NoNode, []int(nil)
 			for i, tg := range targets {
-				if tg <= a.target {
-					best = ms[i]
+				if o := order[tg]; slices.Compare(o, order[a.target]) <= 0 && slices.Compare(o, at) > 0 {
+					best, at = ms[i], o
 				}
 			}
 			if best != NoNode {

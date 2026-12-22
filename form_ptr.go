@@ -945,18 +945,31 @@ func (p *Page) rangeKey(id NodeID, c *ctl, k KeyInput) {
 	}
 }
 
+// insertionIndex returns where a node that is not a stop of its own stands in
+// the focus order: the index of the stop that a step starts from, forwards or
+// back. Node handles say nothing about where a node is, so stops are compared
+// by their place in the tree. Stops with a positive tab index come first in
+// the order and are not placed by the tree: a step goes on among the others.
 func (p *Page) insertionIndex(order []NodeID, id NodeID, back bool) int {
-	pos := func(n NodeID) int { return int(n) }
-	best := -1
-	for i, n := range order {
-		if pos(n) <= pos(id) {
-			best = i
+	at := slices.Index(order, id)
+	if at < 0 {
+		t := p.tree
+		z := 0
+		for z < len(order) && tabIndexOf(t, order[z]) > 0 {
+			z++
+		}
+		pos := t.documentOrder(append(slices.Clone(order[z:]), id))
+		at = z - 1
+		for i := z; i < len(order); i++ {
+			if slices.Compare(pos[order[i]], pos[id]) < 0 {
+				at = i
+			}
 		}
 	}
 	if back {
-		return best + 1
+		return at + 1
 	}
-	return best
+	return at
 }
 
 // ---- script-style setters ---------------------------------------------------

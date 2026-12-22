@@ -961,34 +961,34 @@ func (p *Page) caretInLine(best caretCand, gx, gy float64) Caret {
 	if above || below {
 		wantEnd = below
 	}
-	var pick Caret
-	have := false
+	var carets []Caret
+	var texts []NodeID
 	for _, l := range leaves {
 		if l.f.Box == nil || l.f.Box.Style == nil {
 			continue
 		}
 		for _, edge := range [2]float64{0, l.f.W} {
-			c := p.caretInText(l.f, edge)
-			if !c.InText {
-				continue
-			}
-			if !have || wantEnd && caretAfter(c, pick) || !wantEnd && caretAfter(pick, c) {
-				pick, have = c, true
+			if c := p.caretInText(l.f, edge); c.InText {
+				carets, texts = append(carets, c), append(texts, c.Text)
 			}
 		}
 	}
-	if !have {
+	if len(carets) == 0 {
 		return one()
 	}
-	return pick
-}
-
-// caretAfter reports whether caret a comes after b in document order.
-func caretAfter(a, b Caret) bool {
-	if a.Text != b.Text {
-		return a.Text > b.Text
+	// The first or the last of them in document order, which is not the order
+	// of the node handles.
+	order := p.tree.documentOrder(texts)
+	byPlace := func(a, b Caret) int {
+		if a.Text != b.Text {
+			return slices.Compare(order[a.Text], order[b.Text])
+		}
+		return a.Offset - b.Offset
 	}
-	return a.Offset > b.Offset
+	if wantEnd {
+		return slices.MaxFunc(carets, byPlace)
+	}
+	return slices.MinFunc(carets, byPlace)
 }
 
 type caretCand struct {
