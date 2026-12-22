@@ -61,8 +61,8 @@ func (p *Page) loadKeyOf(id NodeID) (key string, ok bool) {
 }
 
 // linkedSheet is the address of the style sheet a link element loads, or ""
-// when it loads none (HTML Standard, the stylesheet link type). A sheet whose media does not match and an alternate one load too; a
-// disabled one does not.
+// when it loads none (HTML Standard, the stylesheet link type). A sheet whose
+// media does not match and an alternate one load too; a disabled one does not.
 func (p *Page) linkedSheet(id NodeID) string {
 	t := p.tree
 	rel, _ := t.Attr(id, "rel")
