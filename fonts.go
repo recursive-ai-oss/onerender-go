@@ -65,8 +65,8 @@ type FontFace struct {
 	// of inline SVG, whose renderer reads font files.
 	src []byte
 
-	key    uint64 // FaceKey, computed on first use
-	keySet bool
+	// cache holds what is worked out from the face on first use.
+	cache *faceCache
 
 	// drawn is the drawing backends' cache, see Cache.
 	drawn *sync.Map
@@ -82,7 +82,6 @@ type FontFace struct {
 	doc        *docFace // the rule that made the face, nil for a host face
 	varAxes    []onefont.Axis
 	vm         *vertMetrics
-	insts      map[string]onefont.Font
 	over       metricOverrides
 	// roundUp says ascent, descent and line gap are rounded up to whole px,
 	// see Fonts.SetRoundLineMetricsUp.
@@ -95,10 +94,6 @@ type FontFace struct {
 	vars     []FontVariation
 	order    int
 	upem     float64
-	aspects  [6]float64 // see aspect
-	gsubTags map[string]bool
-	halt     map[rune]float64 // see haltTrim
-	haltU    map[rune]float64 // see haltTrimUnits
 	m        onefont.Metrics
 	full, ps string // lower-case full and PostScript names, for local()
 }
@@ -127,16 +122,10 @@ type Fonts struct {
 	files    map[string]bool // package files added, by name
 	gen      int
 
-	// sys is the host's provider of installed fonts; sysFam holds what it
-	// gave per family (nil for none), sysAsked the characters it was asked
-	// about and sysFB the faces it gave for them.
+	// sys is the host's provider of installed fonts and sysCache what it has
+	// answered.
 	sys      SystemFonts
-	sysFam   map[string][]*FontFace
-	sysAsked map[sysAsk]bool
-	sysFB    []*FontFace
-	// sysEmoji is the installed colour emoji face, asked for once.
-	sysEmoji   []*FontFace
-	emojiAsked bool
+	sysCache *systemCache
 }
 
 // MaxFontFaces is the most faces a [Fonts] takes; [Fonts.Add] and friends
@@ -256,7 +245,7 @@ func (f *Fonts) insert(ff *FontFace) {
 // newFontFace fills a FontFace from the font and the options.
 func newFontFace(face *onefont.Face, o FaceOptions) *FontFace {
 	m := face.Metrics()
-	ff := &FontFace{drawn: new(sync.Map), Face: face, upem: float64(m.UnitsPerEm), m: m, over: noOverrides, vm: newVertMetrics(face), color: parseColorTables(face)}
+	ff := &FontFace{drawn: new(sync.Map), cache: new(faceCache), Face: face, upem: float64(m.UnitsPerEm), m: m, over: noOverrides, vm: newVertMetrics(face), color: parseColorTables(face)}
 	name := o.Family
 	if name == "" {
 		name = face.Family()
@@ -382,16 +371,8 @@ func (f *Fonts) SetRoundLineMetricsUp(on bool) {
 	for _, ff := range f.fallback {
 		ff.roundUp = on
 	}
-	for _, fs := range f.sysFam {
-		for _, ff := range fs {
-			ff.roundUp = on
-		}
-	}
-	for _, ff := range f.sysFB {
-		ff.roundUp = on
-	}
-	for _, ff := range f.sysEmoji {
-		ff.roundUp = on
+	if c := f.sysCache; c != nil {
+		c.roundLineMetrics(on)
 	}
 	f.gen++
 }

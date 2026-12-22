@@ -136,22 +136,11 @@ func (c *layoutCtx) closingTrail(pa *para, it *item, a *atom) {
 // haltTrim returns how much narrower the character is with the halt feature
 // than its advance adv at the given size, in px, or 0 when the font has none.
 func (ff *FontFace) haltTrim(r rune, size, adv float64) float64 {
-	units, ok := ff.halt[r]
-	if !ok {
-		units = -1
-		run, err := onefont.Shape(string(r), ff.Face, onefont.WithFeatures(onefont.Feature{Tag: onefont.MakeTag("halt"), Value: 1}))
-		if err == nil && run.Len() == 1 {
-			units = float64(run.At(0).AdvanceX)
-		}
-		if ff.halt == nil || len(ff.halt) > 256 {
-			ff.halt = map[rune]float64{}
-		}
-		ff.halt[r] = units
-	}
+	units := ff.cache.trim(haltAdvances, r, ff.measureHaltAdvance)
 	if units < 0 {
 		return 0
 	}
-	t := adv - float64(units)*ff.scale(size)
+	t := adv - units*ff.scale(size)
 	if t < 0.01 {
 		return 0
 	}
@@ -183,24 +172,32 @@ func (c *fontChain) substituteNBHyphen(text string) string {
 // haltTrimUnits returns how many font units narrower the character's glyph is
 // with the halt feature than without it, or 0 when the font has no such form.
 func (ff *FontFace) haltTrimUnits(r rune) float64 {
-	units, ok := ff.haltU[r]
-	if !ok {
-		var plain, half float64
-		if run, err := onefont.Shape(string(r), ff.Face); err == nil && run.Len() == 1 {
-			plain = float64(run.At(0).AdvanceX)
-		}
-		if run, err := onefont.Shape(string(r), ff.Face, onefont.WithFeatures(onefont.Feature{Tag: onefont.MakeTag("halt"), Value: 1})); err == nil && run.Len() == 1 {
-			half = float64(run.At(0).AdvanceX)
-		}
-		if half > 0 && plain > half {
-			units = plain - half
-		}
-		if ff.haltU == nil || len(ff.haltU) > 256 {
-			ff.haltU = map[rune]float64{}
-		}
-		ff.haltU[r] = units
+	return ff.cache.trim(haltSavings, r, ff.measureHaltSaving)
+}
+
+func haltAdvances(c *faceCache) *map[rune]float64 { return &c.halt }
+
+func haltSavings(c *faceCache) *map[rune]float64 { return &c.haltU }
+
+// measureHaltAdvance returns the advance of the character's halt form in font
+// units, or -1 when it cannot be shaped to one glyph.
+func (ff *FontFace) measureHaltAdvance(r rune) float64 {
+	run, err := onefont.Shape(string(r), ff.Face, onefont.WithFeatures(onefont.Feature{Tag: onefont.MakeTag("halt"), Value: 1}))
+	if err == nil && run.Len() == 1 {
+		return float64(run.At(0).AdvanceX)
 	}
-	return units
+	return -1
+}
+
+func (ff *FontFace) measureHaltSaving(r rune) float64 {
+	var plain float64
+	if run, err := onefont.Shape(string(r), ff.Face); err == nil && run.Len() == 1 {
+		plain = float64(run.At(0).AdvanceX)
+	}
+	if half := ff.measureHaltAdvance(r); half > 0 && plain > half {
+		return plain - half
+	}
+	return 0
 }
 
 // verticalTrim shortens the vertical advance of each upright glyph of p by
