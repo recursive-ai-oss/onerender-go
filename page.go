@@ -948,6 +948,12 @@ func (p *Page) pieceRects(id NodeID) []Rect {
 // scrolled and sticky boxes sit where they are shown.
 func (p *Page) shifted(fr fragRect) Rect {
 	dx, dy := p.fragShift(fr.f)
+	if fr.f == p.root {
+		// The viewport scrolls the root element with its content, where any
+		// other scroll container keeps its own box in place (CSSOM View).
+		sx, sy := p.scrollShift(fr.f)
+		dx, dy = dx+sx, dy+sy
+	}
 	r := fr.b
 	r.X += dx
 	r.Y += dy
