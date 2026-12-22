@@ -259,7 +259,9 @@ func geoDump(t testing.TB, p *onerender.Page) string {
 	// disagree in the last digits.
 	return geoLongDecimal.ReplaceAllStringFunc(sb.String(), func(v string) string {
 		f, _ := strconv.ParseFloat(v, 64)
-		return strconv.FormatFloat(math.Round(f*1e4)/1e4, 'f', -1, 64)
+		// A value half way between two steps must round the same way from
+		// either side of its last digits.
+		return strconv.FormatFloat(math.Round(f*1e4+1e-6)/1e4, 'f', -1, 64)
 	})
 }
 
@@ -371,6 +373,16 @@ func TestEditedGeometryCases(t *testing.T) {
 			geoCheckEdit(t, c.body, func(ed *onehtml.Editor, e onehtml.Node) error { return ed.SetInnerHTML(e, c.content) })
 		})
 	}
+}
+
+// A block laid out twice, to measure it and to place it, gives each answer
+// with the children where that layout had them, though both hold the same
+// ones.
+func TestEditedChildSharedByTwoLayouts(t *testing.T) {
+	geoCheckEdit(t, `<div id=e><div><div style="display:grid;grid-template-columns:1fr auto">some words that wrap onto lines <div></div></div></div></div>`,
+		func(ed *onehtml.Editor, e onehtml.Node) error {
+			return ed.SetAttribute(e, "style", "display:flex;flex-direction:column;flex-wrap:wrap")
+		})
 }
 
 // A block that is replayed from cache after a layout that was not kept still
