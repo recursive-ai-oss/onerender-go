@@ -97,7 +97,7 @@ func (p *Page) delaysLoad(u string, r *pendingResource) bool {
 		if v, _ := t.Attr(id, "loading"); asciiLower(v) == "lazy" && (t.nodes[id].tag == "img" || t.nodes[id].tag == "iframe") {
 			continue
 		}
-		if src, _ := p.imgAttrSource(id); src != "" && p.resolveURL(src) == u {
+		if src, _, _ := p.imgAttrSource(id); src != "" && p.resolveURL(src) == u {
 			return true
 		}
 	}

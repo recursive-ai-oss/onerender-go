@@ -1044,7 +1044,7 @@ func (q *painter) paintReplaced(op *paintOp) {
 			return
 		}
 	}
-	src, density := q.p.imgSource(f.Node)
+	src, density, _ := q.p.imgSource(f.Node)
 	if src == "" {
 		return
 	}

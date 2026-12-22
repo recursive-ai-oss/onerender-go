@@ -256,11 +256,16 @@ type Page struct {
 	freshEngine bool
 	// sourceMedia remembers the answers to source elements' media attributes.
 	sourceMedia sourceMediaCache
-	styles      *onehtml.Styles
-	forms       *formsState
-	evt         *eventTable
-	domNode     []NodeID // onehtml node index -> NodeID
-	nodeDOM     []int32  // NodeID -> onehtml node index
+	sizes       sizesCache
+	// autoImgs lists the images whose sizes is auto: their boxes are measured
+	// after layout.
+	autoImgs map[NodeID]struct{}
+
+	styles  *onehtml.Styles
+	forms   *formsState
+	evt     *eventTable
+	domNode []NodeID // onehtml node index -> NodeID
+	nodeDOM []int32  // NodeID -> onehtml node index
 	// csOf is the computed style last applied to each element, by onehtml
 	// node index; styleOpts are the options the cascade was built with.
 	csOf []*onehtml.ComputedStyle
@@ -549,6 +554,10 @@ func (p *Page) layout(ctx context.Context) error {
 		// Scroll buttons that cannot scroll and the active scroll marker
 		// follow the scroll positions the layout left.
 		if pass < maxContainerPasses && p.settleScrollUI() {
+			continue
+		}
+		// An image of sizes=auto chooses its picture by the box it was given.
+		if pass < maxContainerPasses && p.settleImageSlots() {
 			continue
 		}
 		if pass >= maxContainerPasses || !p.settleContainers() {

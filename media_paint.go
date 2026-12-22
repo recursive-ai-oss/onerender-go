@@ -68,7 +68,7 @@ func (q *painter) paintMediaElement(f *Fragment, op *paintOp) {
 			q.l.FillRect(q.uid(f.Node, partMedia, 0), g.cb, SolidPaint(rgb8(0, 0, 0)))
 			q.paintReplacedImage(f, op, h, nat, 1)
 			drawn = true
-		} else if src, density := p.imgSource(f.Node); src != "" {
+		} else if src, density, _ := p.imgSource(f.Node); src != "" {
 			if h, nat, ok := p.imageNamed(src, st.ImageOrientationNone); ok && !nat.empty {
 				q.paintReplacedImage(f, op, h, nat, density)
 				drawn = true

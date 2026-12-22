@@ -67,7 +67,7 @@ func (p *Page) embeddedImage(id NodeID) bool {
 	default:
 		return false
 	}
-	if src, _ := p.imgSource(id); src == "" {
+	if src, _, _ := p.imgSource(id); src == "" {
 		return false
 	}
 	return !p.imageInfo(id).broken
@@ -75,9 +75,9 @@ func (p *Page) embeddedImage(id NodeID) bool {
 
 // imageKey is what an element's natural size was read for: its source, the
 // density and whether the stored orientation is kept.
-func (p *Page) imageKey(id NodeID) (src string, density float64, stored bool, key string) {
+func (p *Page) imageKey(id NodeID) (src string, density float64, wait, stored bool, key string) {
 	n := &p.tree.nodes[id]
-	src, density = p.imgSource(id)
+	src, density, wait = p.imgSource(id)
 	stored = n.style != nil && n.style.ImageOrientationNone && !isFrameTag(n.tag)
 	key = src
 	if density != 1 {
@@ -86,7 +86,10 @@ func (p *Page) imageKey(id NodeID) (src string, density float64, stored bool, ke
 	if stored {
 		key += "\x00stored"
 	}
-	return src, density, stored, key
+	if wait {
+		key = "\x00unmeasured"
+	}
+	return src, density, wait, stored, key
 }
 
 // imageInfo returns the natural size of the image an img element names,
@@ -94,7 +97,7 @@ func (p *Page) imageKey(id NodeID) (src string, density float64, stored bool, ke
 func (p *Page) imageInfo(id NodeID) *replacedInfo {
 	t := p.tree
 	n := &t.nodes[id]
-	src, density, stored, key := p.imageKey(id)
+	src, density, wait, stored, key := p.imageKey(id)
 	if n.cd().img != nil && n.cd().imgSrc == key {
 		return n.cd().img
 	}
@@ -106,6 +109,12 @@ func (p *Page) imageInfo(id NodeID) *replacedInfo {
 		info.broken = false
 		info.w, info.h = n.cd().natW, n.cd().natH
 		info.hasW, info.hasH, info.ratio = true, true, n.cd().natW/n.cd().natH
+		return info
+	}
+	if wait {
+		// The box does not depend on the picture (the user agent style sheet
+		// contains its size), and none is asked for before it is measured.
+		info.pending, info.hasW, info.hasH = true, true, true
 		return info
 	}
 	if src == "" {
@@ -167,7 +176,10 @@ func (p *Page) imageInfo(id NodeID) *replacedInfo {
 	// (HTML Standard, section 4.8.4.3.1). A natural dimension an SVG lacks
 	// stays missing: the box takes its size from the ratio or the default
 	// object size (CSS Images 3 section 5.1, CSS 2.2 section 10.3.2).
-	info.w, info.h = nat.w/density, nat.h/density
+	info.w, info.h = nat.w, nat.h
+	if density != 1 {
+		info.w, info.h = densityPx(nat.w, density), densityPx(nat.h, density)
+	}
 	info.hasW, info.hasH, info.ratio = nat.hasW, nat.hasH, nat.ratio
 	if t.nodes[id].tag == "object" && !nat.hasW && (mime == "image/svg+xml" || svgLike(data)) {
 		info.pctW = svgPctWidth(data)
