@@ -1,6 +1,7 @@
 package onerender
 
 import (
+	"math"
 	"slices"
 	"unicode"
 	"unicode/utf8"
@@ -967,4 +968,80 @@ func pointIn(rs []Rect, x, y float64) bool {
 		}
 	}
 	return false
+}
+
+// MisspellingRects returns where a misspelled word is shown, for a host that
+// places a menu or a mark of its own at it: one rectangle for each line box
+// the word has glyphs on, in text order, in viewport px at the current scroll
+// offsets like [Page.SelectionRects]. Parts of a word in different elements
+// of one line are one rectangle. Text scrolled out of a field is not clipped
+// away. ok is false when m is no longer marked, and when its text is not
+// shown: not laid out, or a field in the middle of a composition.
+func (p *Page) MisspellingRects(m Misspelling) (rects []Rect, ok bool) {
+	if p.spell == nil {
+		return nil, false
+	}
+	p.Layout()
+	p.spellSync()
+	if !p.spellCurrent(m) {
+		return nil, false
+	}
+	frags := p.fragIndex()
+	memo := map[segKey][]int32{}
+	for _, c := range p.spell.conts {
+		if c.id != m.Node {
+			continue
+		}
+		for _, sg := range c.paras[m.Paragraph].segs {
+			lo, hi := max(m.Start, sg.at), min(m.End, sg.at+sg.n)
+			if lo >= hi || int(sg.node) >= len(frags) {
+				continue
+			}
+			u0 := utf16Len(sg.text[:sg.start+lo-sg.at])
+			u1 := utf16Len(sg.text[:sg.start+hi-sg.at])
+			for _, fr := range frags[sg.node] {
+				for _, sp := range p.fragSpans(fr.f, u0, u1, memo) {
+					rects = addLineRect(rects, spanRect(p.shifted(fr), fr.f, sp))
+				}
+			}
+		}
+		break
+	}
+	return rects, len(rects) > 0
+}
+
+// spanRect cuts the stretch sp of a text fragment's inline axis out of its
+// rectangle r, which a scale transform may have resized.
+func spanRect(r Rect, f *Fragment, sp [2]float64) Rect {
+	if f.Box != nil && f.Box.Style.WritingMode.Vertical() {
+		k := 1.0
+		if f.H > 0 {
+			k = r.H / f.H
+		}
+		return Rect{r.X, r.Y + float64(sp[0]*k), r.W, float64((sp[1] - sp[0]) * k)}
+	}
+	k := 1.0
+	if f.W > 0 {
+		k = r.W / f.W
+	}
+	return Rect{r.X + float64(sp[0]*k), r.Y, float64((sp[1] - sp[0]) * k), r.H}
+}
+
+// addLineRect adds r to the rectangles of a word, growing the last one when r
+// is the same line carried on: it overlaps it vertically by more than half
+// and is no further from it than a line is high.
+func addLineRect(rs []Rect, r Rect) []Rect {
+	if n := len(rs); n > 0 {
+		l := &rs[n-1]
+		h := math.Min(l.H, r.H)
+		overlap := math.Min(l.Y+l.H, r.Y+r.H) - math.Max(l.Y, r.Y)
+		gap := math.Max(l.X, r.X) - math.Min(l.X+l.W, r.X+r.W)
+		if overlap > h/2 && gap <= h {
+			x0, y0 := math.Min(l.X, r.X), math.Min(l.Y, r.Y)
+			x1, y1 := math.Max(l.X+l.W, r.X+r.W), math.Max(l.Y+l.H, r.Y+r.H)
+			*l = Rect{x0, y0, x1 - x0, y1 - y0}
+			return rs
+		}
+	}
+	return append(rs, r)
 }
