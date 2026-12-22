@@ -167,8 +167,10 @@ func FaceKey(f *FontFace) uint64 {
 	if f == nil {
 		return 0
 	}
-	if f.keySet {
-		return f.key
+	if f.cache != nil {
+		if k := f.cache.key.Load(); k != 0 {
+			return k
+		}
 	}
 	h := newHasher(0)
 	h.str(f.Family)
@@ -190,8 +192,10 @@ func FaceKey(f *FontFace) uint64 {
 	for _, c := range f.palette {
 		h.col(c)
 	}
-	f.key, f.keySet = uint64(h), true
-	return f.key
+	if f.cache != nil {
+		f.cache.key.Store(uint64(h))
+	}
+	return uint64(h)
 }
 
 // GlyphRunSpec describes a glyph run to add; see [RunData].
@@ -487,7 +491,9 @@ func (l *DisplayList) pop(kind ItemKind) error {
 	pi := t.idx
 	l.stack = l.stack[:len(l.stack)-1]
 	st := l.state()
-	it := Item{Kind: kind, Parent: st.idx, Match: pi, Node: l.node}
+	// A pop belongs to the element of its push. Whatever was painted last
+	// inside the scope would differ between a patched list and a fresh one.
+	it := Item{Kind: kind, Parent: st.idx, Match: pi, Node: l.items[pi].Node}
 	l.items = append(l.items, it)
 	l.items[pi].Match = int32(len(l.items) - 1)
 	return nil

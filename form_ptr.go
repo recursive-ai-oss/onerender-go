@@ -195,17 +195,10 @@ func (p *Page) clickDefault(target NodeID, fromPointer bool) {
 			return
 		}
 	}
-	// A click on a control inside a label is that control's own click: the
-	// label forwards only clicks on its other content (HTML Standard section
-	// 4.10.4, a label's activation behaviour ignores interactive content).
-	if c != nil {
-		return
-	}
-	// a label forwards the click to its control
+	// a label forwards the click to its control, unless interactive content
+	// stands between the target and the label: that click is its own (HTML
+	// Standard sections 4.10.4 and 3.2.5.2.7).
 	for a := target; a != NoNode && t.valid(a); a = t.nodes[a].parent {
-		if t.nodes[a].tag == "a" && attrHas(t, a, "href") || isFrameTag(t.nodes[a].tag) {
-			return
-		}
 		if t.nodes[a].tag == "label" {
 			if lc := p.labelControl(a); lc != NoNode && lc != ctl && !isAncestorOrSelf(t, lc, target) {
 				if p.Focusable(lc) {
@@ -215,6 +208,29 @@ func (p *Page) clickDefault(target NodeID, fromPointer bool) {
 			}
 			return
 		}
+		if p.interactiveContent(a) {
+			return
+		}
+	}
+}
+
+// interactiveContent reports whether an element is interactive content (HTML
+// Standard section 3.2.5.2.7).
+func (p *Page) interactiveContent(id NodeID) bool {
+	t := p.tree
+	switch tag := t.nodes[id].tag; tag {
+	case "a":
+		return attrHas(t, id, "href")
+	case "audio", "video":
+		return attrHas(t, id, "controls")
+	case "img":
+		return attrHas(t, id, "usemap")
+	case "input":
+		return inputType(t, id) != "hidden"
+	case "button", "details", "label", "select", "textarea":
+		return true
+	default:
+		return isFrameTag(tag)
 	}
 }
 
@@ -361,7 +377,7 @@ func (p *Page) offsetAtPoint(id NodeID, c *ctl, x, y float64) int {
 			return o
 		}
 	}
-	cp, ok := p.CaretFromPoint(x, y)
+	cp, ok := p.caretFromPoint(x, y)
 	if ok && cp.InText && cp.Text == c.kidText {
 		return cp.Offset
 	}
@@ -1365,7 +1381,7 @@ func (p *Page) offsetNearText(id NodeID, c *ctl, x, y float64) (int, bool) {
 	}
 	px := math.Min(math.Max(x, cr.X), cr.X+cr.W-1)
 	py := math.Min(math.Max(y, cr.Y), cr.Y+cr.H-1)
-	cp, ok := p.CaretFromPoint(px, py)
+	cp, ok := p.caretFromPoint(px, py)
 	if ok && cp.InText && cp.Text == c.kidText {
 		return cp.Offset, true
 	}

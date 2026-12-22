@@ -267,10 +267,11 @@
 //
 // A [Page], [Builder], [Tree], [DisplayList], [RetainedList] and [Fonts] being
 // filled are not safe for concurrent use; one goroutine owns each. A [Fonts]
-// that is complete is read-only and may be shared by many pages. Reading a
-// display list from many goroutines is safe while nothing writes it, which is
-// what the rasterizer relies on. The font registry functions are safe for
-// concurrent use. Listeners and the [Options] callbacks run on the goroutine
+// that is complete may be shared by many pages, installed fonts
+// ([Fonts.SetSystemFonts]) included. Reading a display list from many
+// goroutines is safe while nothing writes it, which is what the rasterizer
+// relies on. The font registry functions are safe for concurrent use.
+// Listeners and the [Options] callbacks run on the goroutine
 // that made the call.
 //
 // # Hostile input

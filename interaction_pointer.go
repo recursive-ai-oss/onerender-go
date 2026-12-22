@@ -112,12 +112,7 @@ func (p *Page) hitElement(x, y float64) NodeID {
 	if x < 0 || y < 0 || x >= p.opts.Width || y >= p.opts.Height {
 		return NoNode
 	}
-	id := p.ElementFromPoint(x, y)
-	t := p.tree
-	for id != NoNode && t.valid(id) && t.nodes[id].synth {
-		id = t.nodes[id].parent
-	}
-	return id
+	return p.ElementFromPoint(x, y)
 }
 
 func orBody(p *Page, id NodeID) NodeID {
@@ -600,7 +595,7 @@ func (p *Page) pressDefault(t NodeID, in PointerInput, count int) {
 			p.openPopup(ctl, c)
 		}
 	case ckRange:
-		st.dragRange = ctl
+		st.dragRange, st.rangeFrom = ctl, c.value
 		p.rangeFromPointer(ctl, in.X, false)
 	case ckSelectMenu:
 		if st.open == ctl {
@@ -681,7 +676,8 @@ func (p *Page) pointerUp(in PointerInput, e ptrEvent, touch bool) {
 	drag, rg := st.drag, st.dragRange
 	st.drag, st.dragRange = NoNode, NoNode
 	st.active = NoNode
-	if rg != NoNode {
+	// a press and release that leave a slider's value alone change nothing
+	if c := p.control(rg); c != nil && c.value != st.rangeFrom {
 		p.dispatchTrusted(rg, "change", true, false, nil)
 	}
 	_ = drag

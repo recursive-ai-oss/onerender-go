@@ -123,7 +123,7 @@ func (p *Page) ElementFromPoint(x, y float64) NodeID {
 	if p.root == nil || x < 0 || y < 0 || math.Round(x) >= p.opts.Width || math.Round(y) >= p.opts.Height {
 		return NoNode
 	}
-	_, ids := p.hitScan(x, y, true)
+	_, ids := p.hitScan(x, y, true, false)
 	if len(ids) == 0 {
 		return NoNode
 	}
@@ -139,28 +139,37 @@ func (p *Page) ElementsFromPoint(x, y float64) []NodeID {
 	if p.root == nil || x < 0 || y < 0 || math.Round(x) >= p.opts.Width || math.Round(y) >= p.opts.Height {
 		return nil
 	}
-	_, ids := p.hitScan(x, y, false)
+	_, ids := p.hitScan(x, y, false, false)
 	return ids
 }
 
 // hitScan builds the hit items and collects the elements under the point,
-// topmost first; with first set it stops at the first. The walk is returned
-// so its scratch memory can go back to the pool.
-func (p *Page) hitScan(x, y float64, first bool) (*hitWalk, []NodeID) {
+// topmost first; with first set it stops at the first. With parts set the
+// answer keeps the nodes the page makes inside a control, which only the
+// control's own text handling looks at. The walk is returned so its scratch
+// memory can go back to the pool.
+func (p *Page) hitScan(x, y float64, first, parts bool) (*hitWalk, []NodeID) {
 	w, cand := p.hitCandidates(x, y)
 	var out []NodeID
 	seen := w.pool.seenStamps(p.tree.Len() + 1)
 	for _, i := range cand {
 		it := &w.list.items[i]
-		if it.skip || it.node == NoNode || seen.has(it.node) {
+		if it.skip || it.node == NoNode {
+			continue
+		}
+		node := it.node
+		if !parts {
+			node = p.tree.unsynth(node)
+		}
+		if seen.has(node) {
 			continue
 		}
 		if w.hits(it, x, y) {
-			if p.Inert(it.node) {
+			if p.Inert(node) {
 				continue
 			}
-			seen.add(it.node)
-			out = append(out, it.node)
+			seen.add(node)
+			out = append(out, node)
 			if first {
 				return w, out
 			}
@@ -170,6 +179,17 @@ func (p *Page) hitScan(x, y float64, first bool) (*hitWalk, []NodeID) {
 		out = append(out, root)
 	}
 	return w, out
+}
+
+// unsynth is the node hit testing answers for a box of id: the parts a page
+// makes inside a control (value text, placeholder, thumb) are not nodes of the
+// document, so a point on one is a point on the control (CSSOM View,
+// elementFromPoint; DOM Standard section 2.5, retargeting).
+func (t *Tree) unsynth(id NodeID) NodeID {
+	for id != NoNode && t.valid(id) && t.nodes[id].synth {
+		id = t.nodes[id].parent
+	}
+	return id
 }
 
 // Tag returns the lower-case tag name of an element node.
@@ -704,12 +724,41 @@ type Caret struct {
 // coordinates. ok is false for a point outside the viewport. A point over the
 // text of a line, or beside or beyond a line of the element under it, answers
 // the caret position nearest to it (observed in browsers); a point over an
-// element with no text of its own answers the element.
+// element with no text of its own answers the element. A point over the text a
+// control shows answers the control with InText false and, for a text control,
+// Offset the place in its value; over the label of an input button it answers
+// the element that holds the button.
 func (p *Page) CaretFromPoint(x, y float64) (Caret, bool) {
-	el := p.ElementFromPoint(x, y)
-	if el == NoNode {
+	c, ok := p.caretFromPoint(x, y)
+	if !ok {
+		return c, false
+	}
+	if c.InText && p.tree.nodes[c.Text].synth {
+		ctl := p.tree.unsynth(c.Text)
+		if k := p.control(ctl); k != nil && k.kind == ckInputButton {
+			// a button's label is not text a caret enters: the position is in
+			// the element that holds the button (observed in browsers)
+			return Caret{Element: p.tree.Parent(ctl)}, true
+		}
+		off, _ := p.TextControlOffset(ctl, x, y)
+		return Caret{Element: ctl, Offset: off}, true
+	}
+	c.Element = p.tree.unsynth(c.Element)
+	return c, true
+}
+
+// caretFromPoint is CaretFromPoint in the page's own nodes, the text a control
+// draws included.
+func (p *Page) caretFromPoint(x, y float64) (Caret, bool) {
+	p.Layout()
+	if p.root == nil || x < 0 || y < 0 || math.Round(x) >= p.opts.Width || math.Round(y) >= p.opts.Height {
 		return Caret{}, false
 	}
+	_, ids := p.hitScan(x, y, true, true)
+	if len(ids) == 0 {
+		return Caret{}, false
+	}
+	el := ids[0]
 	gx, gy := x, y
 	// The element under the point decides the text unless it has none of its
 	// own, as the body does when the point lies beside or between paragraphs:

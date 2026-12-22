@@ -691,6 +691,9 @@ type nodeCold struct {
 	loadGen uint32
 	// imgListed says the node is in the tree's imgTouched list.
 	imgListed bool
+	// slot is the width an img of sizes=auto was last measured at.
+	slot      float64
+	slotKnown bool
 	// picStyle is the style of an img sized by a source element's attributes,
 	// picBase the one the cascade computed, and picSig the attributes.
 	picStyle, picBase *Style

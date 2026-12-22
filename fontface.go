@@ -373,7 +373,7 @@ func (d *docFace) load(s *fontSet) *FontFace {
 // overrides and features on the font's glyphs. own keeps the font's own weight,
 // stretch and style instead of the descriptors.
 func (d *docFace) derive(face *FontFace, own bool) *FontFace {
-	ff := *face
+	ff := face.clone()
 	ff.doc = d
 	ff.Family = d.family
 	if !own {
@@ -383,11 +383,10 @@ func (d *docFace) derive(face *FontFace, own bool) *FontFace {
 	ff.ranges, ff.over, ff.order = d.ranges, d.over, d.order
 	ff.features = d.features
 	ff.vars = d.vars
-	ff.insts = nil
 	ff.fallback, ff.webFont = false, true
 	if own {
 		ff.sync()
-		return &ff
+		return ff
 	}
 	// A descriptor that is missing or auto takes its range from the
 	// font's own axes (CSS Fonts 4 section 4.4): a bold request sets the
@@ -415,7 +414,7 @@ func (d *docFace) derive(face *FontFace, own bool) *FontFace {
 		ff.style = FontStyleItalic
 	}
 	ff.sync()
-	return &ff
+	return ff
 }
 
 func shortURL(u string) string {

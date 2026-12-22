@@ -44,7 +44,7 @@ func TestImageSetOptions(t *testing.T) {
 
 func TestParseSrcset(t *testing.T) {
 	got := parseSrcset("a.png, b.png 2x,c.png 1.5x , d.png 100w")
-	want := []srcsetCand{{"a.png", 1}, {"b.png", 2}, {"c.png", 1.5}}
+	want := []srcsetCand{{"a.png", 1, 0}, {"b.png", 2, 0}, {"c.png", 1.5, 0}, {"d.png", 0, 100}}
 	if len(got) != len(want) {
 		t.Fatalf("got %v, want %v", got, want)
 	}

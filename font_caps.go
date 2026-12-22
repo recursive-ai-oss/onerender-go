@@ -3,6 +3,7 @@ package onerender
 import (
 	"math"
 	"recursiveai.org/go/onefont"
+	"slices"
 	"unicode"
 	"unicode/utf8"
 )
@@ -42,13 +43,17 @@ func parseFontCaps(v string) FontCaps {
 // hasGSUBFeature reports whether the face's GSUB table lists a feature, in
 // any script or language. The tags are read once per face.
 func (ff *FontFace) hasGSUBFeature(tag string) bool {
-	if ff.gsubTags == nil {
-		ff.gsubTags = map[string]bool{}
-		for _, t := range gsubFeatureTags(ff.Face.Table(onefont.TagGSUB)) {
-			ff.gsubTags[t] = true
-		}
+	c := ff.cache
+	if c == nil {
+		return slices.Contains(gsubFeatureTags(ff.Face.Table(onefont.TagGSUB)), tag)
 	}
-	return ff.gsubTags[tag]
+	c.gsubOnce.Do(func() {
+		c.gsubTags = map[string]bool{}
+		for _, t := range gsubFeatureTags(ff.Face.Table(onefont.TagGSUB)) {
+			c.gsubTags[t] = true
+		}
+	})
+	return c.gsubTags[tag]
 }
 
 // gsubFeatureTags lists the feature tags of a GSUB table (OpenType GSUB

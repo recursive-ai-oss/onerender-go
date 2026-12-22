@@ -82,6 +82,13 @@ type Options struct {
 	// [EventLoad]), for a host that dispatches its own, after its scripts have
 	// run for instance. The zero value fires it.
 	NoWindowLoad bool
+	// DialogCancelAlwaysCancelable makes every cancel event a close request
+	// (the Escape key, [Page.RequestClose], light dismiss) fires at a dialog
+	// cancelable, so that a listener can always keep the dialog open, as an
+	// application's own dialogs need. The zero value does as browsers do: the
+	// event is cancelable only when the user has pressed a key or a button
+	// since a close request last used that, so a page cannot trap the user.
+	DialogCancelAlwaysCancelable bool
 	// NoUserAgentStyles lays the document out without the user-agent style
 	// sheet.
 	NoUserAgentStyles bool
@@ -256,11 +263,16 @@ type Page struct {
 	freshEngine bool
 	// sourceMedia remembers the answers to source elements' media attributes.
 	sourceMedia sourceMediaCache
-	styles      *onehtml.Styles
-	forms       *formsState
-	evt         *eventTable
-	domNode     []NodeID // onehtml node index -> NodeID
-	nodeDOM     []int32  // NodeID -> onehtml node index
+	sizes       sizesCache
+	// autoImgs lists the images whose sizes is auto: their boxes are measured
+	// after layout.
+	autoImgs map[NodeID]struct{}
+
+	styles  *onehtml.Styles
+	forms   *formsState
+	evt     *eventTable
+	domNode []NodeID // onehtml node index -> NodeID
+	nodeDOM []int32  // NodeID -> onehtml node index
 	// csOf is the computed style last applied to each element, by onehtml
 	// node index; styleOpts are the options the cascade was built with.
 	csOf []*onehtml.ComputedStyle
@@ -549,6 +561,10 @@ func (p *Page) layout(ctx context.Context) error {
 		// Scroll buttons that cannot scroll and the active scroll marker
 		// follow the scroll positions the layout left.
 		if pass < maxContainerPasses && p.settleScrollUI() {
+			continue
+		}
+		// An image of sizes=auto chooses its picture by the box it was given.
+		if pass < maxContainerPasses && p.settleImageSlots() {
 			continue
 		}
 		if pass >= maxContainerPasses || !p.settleContainers() {

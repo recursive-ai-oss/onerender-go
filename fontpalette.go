@@ -151,9 +151,9 @@ func (p *Page) runFace(f *FontFace, st *Style) *FontFace {
 		cols = p.paletteColors(f, st)
 	}
 	if inst != nil || cols != nil {
-		v := *f
-		v.palette, v.inst, v.keySet, v.drawn = cols, inst, false, new(sync.Map)
-		out = &v
+		v := f.clone()
+		v.palette, v.inst, v.drawn = cols, inst, new(sync.Map)
+		out = v
 	}
 	if fs.variants == nil {
 		fs.variants = map[faceVariantKey]*FontFace{}
