@@ -4,6 +4,9 @@ All notable changes to this module are documented here. The format follows [Keep
 
 ## Unreleased
 
+### Fixed
+- `Options.ImageSource` is now asked about `data:` URLs too, before the page decodes them, as its documentation says. A source that answers for every address it is given now answers for those as well; one that declines leaves them to the page as before.
+
 ### Deprecated
 - `Options.DarkScheme` and `Options.ReducedMotion`: set the same fields of `MediaFeatures` in `Options.Media`, which replaces them when set.
 
