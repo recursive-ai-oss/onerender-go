@@ -773,6 +773,11 @@ func (c *layoutCtx) layoutMulticolPass(b *Box, boxFrag *Fragment, e *edgeSet, co
 				breakRows = true
 				if len(rh) > 1 && rh[0] == 0 && !hint.push {
 					hint.push = true
+					// A hint the pages found lives with the pagination, so the
+					// layout may have none of its own yet.
+					if c.hints == nil {
+						c.hints = map[*Box]mcHint{}
+					}
 					c.hints[b] = hint
 				}
 			}
