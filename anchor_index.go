@@ -97,6 +97,8 @@ func (ix *anchorIndex) sync() {
 			stack = stack[:len(stack)-1]
 			ix.register(f)
 			for j := len(f.Children) - 1; j >= 0; j-- {
+				// register and the anchor geometry walk up from here
+				f.Children[j].parent = f
 				stack = append(stack, f.Children[j])
 			}
 		}
@@ -255,6 +257,8 @@ func (ix *anchorIndex) implicitOf(b *Box) *Box {
 				ix.frags[owner] = append(ix.frags[owner], f)
 			}
 			for j := len(f.Children) - 1; j >= 0; j-- {
+				// register and the anchor geometry walk up from here
+				f.Children[j].parent = f
 				stack = append(stack, f.Children[j])
 			}
 		}

@@ -286,6 +286,7 @@ All notable changes to this module are documented here. The format follows [Keep
 - A click on a control inside a `label` is that control's own: the label no longer forwards it to the control it labels. Page Up and Page Down in a textarea move the caret by a page. A form reset closes an open picker and keeps custom validity messages.
 
 ### Fixed
+- `BoundingClientRect` and other geometry queries report the scrolled position of boxes laid out inside flex and grid items; after a scroll some kept their unscrolled rectangles.
 - The text of the active find match is black on its orange highlight, or the colour `::search-text:current` gives it. Before, the selection the match makes painted it white, as did a selection over any other match.
 - An APNG plays with the page clock as a GIF does, with its frame delays, dispose and blend operations and play count. Before, only its first frame showed.
 - A `source` of a `picture` with a `media` attribute is used when its query matches, and the picture is chosen again when the viewport, the pixel ratio or the media features change, with its `load` or `error` event. Before, such a source was always skipped.

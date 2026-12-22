@@ -400,6 +400,7 @@ func (w *hitWalk) buildContext(f *Fragment, ox, oy float64, mat affine, clips []
 		sx, sy := w.p.scrollShift(p)
 		emit := func(i int) {
 			ch := p.Children[i]
+			w.p.linkFrag(p, ch)
 			dx, dy := sx, sy
 			if p.parent == nil && ch.Kind == FragBox && ch.Box != nil && ch.Box.Style.Position == PositionFixed {
 				// a fixed box sits where the viewport shows it, whatever the scroll
