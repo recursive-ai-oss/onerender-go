@@ -46,6 +46,7 @@ type fontSet struct {
 	chains map[string]*fontChain
 	sized  map[string]bool // chain keys whose faces have an opsz axis
 	gen    int
+	sys    pageFonts // the installed fonts this page draws with
 	res    Resolver
 	// late reports a source address whose answer is still on its way.
 	late func(string) bool
@@ -437,11 +438,18 @@ func langNamesOtherScript(lang string) bool {
 	return false
 }
 
+// forgetChains drops the resolved chains, for when the faces to choose from
+// have changed.
+func (s *fontSet) forgetChains() {
+	s.chains, s.sized = nil, nil
+	s.memo = [8]chainMemo{}
+}
+
 // resolve returns the font chain of a style.
 func (s *fontSet) resolve(st *Style) *fontChain {
 	if s.gen != s.host.gen {
-		s.chains, s.sized, s.gen = nil, nil, s.host.gen
-		s.memo = [8]chainMemo{}
+		s.gen = s.host.gen
+		s.forgetChains()
 	}
 	region := fontRegion(st)
 	for i := range s.memo {
@@ -580,10 +588,11 @@ func (s *fontSet) build(st *Style) (*fontChain, bool) {
 	for _, ff := range s.host.fallback {
 		add(ff, false)
 	}
-	for _, ff := range s.host.sysFB {
+	page := s.pageSystem()
+	for _, ff := range page.fallback {
 		add(ff, false)
 	}
-	for _, ff := range s.host.sysEmoji {
+	for _, ff := range page.emoji {
 		add(ff, false)
 	}
 	for _, fam := range s.host.registeredOrder() {
@@ -715,19 +724,12 @@ func (ff *FontFace) instance(st *Style) (onefont.Font, bool) {
 		kb.WriteByte(';')
 	}
 	k := kb.String()
-	if f, ok := ff.insts[k]; ok {
-		return f, sized
-	}
-	in, err := ff.Face.Instance(vars...)
-	var f onefont.Font = ff.Face
-	if err == nil {
-		f = in
-	}
-	if ff.insts == nil || len(ff.insts) > 256 {
-		ff.insts = map[string]onefont.Font{}
-	}
-	ff.insts[k] = f
-	return f, sized
+	return ff.cache.instance(k, func() onefont.Font {
+		if in, err := ff.Face.Instance(vars...); err == nil {
+			return in
+		}
+		return ff.Face
+	}), sized
 }
 
 func hasAxis(axes []onefont.Axis, tag string) bool {

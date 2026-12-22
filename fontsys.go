@@ -1,6 +1,8 @@
 package onerender
 
 import (
+	"hash/maphash"
+	"sync"
 	"unicode"
 
 	"recursiveai.org/go/onefont"
@@ -81,6 +83,59 @@ type sysAsk struct {
 // million calls.
 const maxSystemFallbackAsks = 1 << 14
 
+// systemCache holds what the provider has answered. Pages used on different
+// goroutines share it, so it locks, and it calls the provider one call at a
+// time. It holds answers only: which of them a page draws with, and in what
+// order, is the page's own (see pageFonts), so that sharing a [Fonts] changes
+// nothing about a page.
+type systemCache struct {
+	mu     sync.Mutex
+	family map[string][]*FontFace // nil for a family that is not installed
+	asked  map[sysAsk][]*FontFace // the faces with a glyph for the character
+	files  map[sysFile][]*FontFace
+	seed   maphash.Seed
+	emoji  []*FontFace
+	// emojiAsked says the colour emoji font has been asked for.
+	emojiAsked bool
+}
+
+// sysFile identifies a fallback file by its content, so that a file the
+// provider gives for many characters is read and kept once.
+type sysFile struct {
+	size, face int
+	sum        uint64
+}
+
+// roundLineMetrics sets the rounding of the faces already read.
+func (c *systemCache) roundLineMetrics(on bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	round := func(faces []*FontFace) {
+		for _, ff := range faces {
+			ff.roundUp = on
+		}
+	}
+	for _, fs := range c.family {
+		round(fs)
+	}
+	for _, fs := range c.files {
+		round(fs)
+	}
+	round(c.emoji)
+}
+
+// pageFonts is the installed fonts one page has taken for fallback, in the
+// order its own text asked for them.
+type pageFonts struct {
+	from       *systemCache // the provider's cache they came from
+	fallback   []*FontFace
+	emoji      []*FontFace
+	asked      map[sysAsk]bool
+	emojiAsked bool
+	// added counts the times faces were taken; it never goes back.
+	added int
+}
+
 // SetSystemFonts sets the provider of installed fonts, or removes it with
 // nil. Registered faces and @font-face rules answer first: the provider is
 // asked for a family only when no registered face carries the name, and for a
@@ -94,12 +149,16 @@ const maxSystemFallbackAsks = 1 << 14
 // axes (CSS Fonts 4 sections 5.2 and 5.3); a font the host registers with
 // [Fonts.AddFace] keeps the one weight it was registered with.
 //
-// With a provider set, laying out a page can add faces to the Fonts, so the
-// Fonts is not safe to share between pages used at the same time.
+// The answers are kept in the Fonts, and pages that share it may be used at
+// the same time: the provider is called from the goroutine of whichever page
+// needs an answer first, one call at a time, so it need not be safe for
+// concurrent use. Which fallback faces a page draws with, and their order,
+// depend on that page's text alone.
 func (f *Fonts) SetSystemFonts(s SystemFonts) {
-	f.sys = s
-	f.sysFam, f.sysAsked, f.sysFB = nil, nil, nil
-	f.sysEmoji, f.emojiAsked = nil, false
+	f.sys, f.sysCache = s, nil
+	if s != nil {
+		f.sysCache = &systemCache{seed: maphash.MakeSeed()}
+	}
 	f.gen++
 }
 
@@ -109,14 +168,17 @@ func (f *Fonts) systemFaces(key string) []*FontFace {
 	if f.sys == nil {
 		return nil
 	}
-	if fs, ok := f.sysFam[key]; ok {
+	c := f.sysCache
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if fs, ok := c.family[key]; ok {
 		return fs
 	}
-	if f.sysFam == nil {
-		f.sysFam = map[string][]*FontFace{}
+	if c.family == nil {
+		c.family = map[string][]*FontFace{}
 	}
 	var out []*FontFace
-	if len(f.sysFam) < MaxFontFaces {
+	if len(c.family) < MaxFontFaces {
 		var files []SystemFontFile
 		if sf, ok := f.sys.(SystemFontFiles); ok {
 			files = sf.FamilyFiles(key)
@@ -131,10 +193,7 @@ func (f *Fonts) systemFaces(key string) []*FontFace {
 				break
 			}
 		}
-		for _, ff := range out {
-			ff.order = 1<<20 + len(f.sysFam)
-		}
-		f.sysFam[key] = out
+		c.family[key] = out
 	}
 	return out
 }
@@ -172,63 +231,106 @@ func (f *Fonts) parseSystem(file SystemFontFile, fallback bool) []*FontFace {
 	return out
 }
 
-// coverSystem asks the provider about the characters of text that no face of
-// the chain covers and, when it supplies a face, adds it to the fallback
-// faces. It reports whether the set of faces changed, so the caller resolves
-// the chain again.
+// pageSystem returns the page's own record of installed fonts, started again
+// when the provider changed.
+func (s *fontSet) pageSystem() *pageFonts {
+	if s.sys.from != s.host.sysCache {
+		s.sys = pageFonts{from: s.host.sysCache, added: s.sys.added}
+	}
+	return &s.sys
+}
+
+// coverSystem asks about the characters of text that no face of the chain
+// covers and, when the provider supplies a face, adds it to the page's
+// fallback faces. It reports whether the set of faces changed, so the caller
+// resolves the chain again.
 func (s *fontSet) coverSystem(text string, c *fontChain, lang string) bool {
 	f := s.host
 	if f.sys == nil {
 		return false
 	}
+	page := s.pageSystem()
 	changed := false
 	for _, r := range text {
 		if r < 0x80 && r >= 0x20 || unicode.IsSpace(r) || r < 0x20 || (r >= 0x7f && r < 0xa0) {
 			continue
 		}
-		if f.sysAsked[sysAsk{r, lang}] || len(f.sysAsked) >= maxSystemFallbackAsks {
+		ask := sysAsk{r, lang}
+		if page.asked[ask] || len(page.asked) >= maxSystemFallbackAsks {
 			continue
 		}
-		if c.anyCovers(r) || f.sysCovers(r) {
+		if c.anyCovers(r) || facesCover(page.fallback, r) {
 			continue
 		}
-		if f.sysAsked == nil {
-			f.sysAsked = map[sysAsk]bool{}
+		if page.asked == nil {
+			page.asked = map[sysAsk]bool{}
 		}
-		f.sysAsked[sysAsk{r, lang}] = true
-		var file SystemFontFile
-		if lf, ok := f.sys.(LanguageFallback); ok {
-			file = lf.FallbackFor(r, lang)
-		} else {
-			file = SystemFontFile{Data: f.sys.Fallback(r), FaceIndex: -1}
-		}
-		if len(file.Data) == 0 {
+		page.asked[ask] = true
+		fs := f.systemFallback(ask)
+		if len(fs) == 0 || len(page.fallback) >= 256 {
 			continue
 		}
-		fs := f.parseSystem(file, true)
-		if len(fs) == 0 || len(f.sysFB) >= 256 {
-			continue
-		}
-		added := false
-		for _, ff := range fs {
-			if ff.Face.GlyphIndex(r) != 0 {
-				ff.order = 1<<21 + len(f.sysFB)
-				f.sysFB = append(f.sysFB, ff)
-				added = true
-			}
-		}
-		if added {
-			f.gen++
-			changed = true
-		}
+		page.fallback = append(page.fallback, fs...)
+		changed = true
+	}
+	if changed {
+		s.facesAdded()
 	}
 	return changed
 }
 
-// sysCovers reports whether a face the provider already supplied for
-// fallback covers r.
-func (f *Fonts) sysCovers(r rune) bool {
-	for _, ff := range f.sysFB {
+// facesAdded drops the chains resolved before the page took more faces.
+func (s *fontSet) facesAdded() {
+	s.sys.added++
+	s.forgetChains()
+}
+
+// systemFallback returns the faces of the provider's answer for a character
+// that have a glyph for it, asking the first time only. The bound on how many
+// characters are asked about is shared by the pages of one [Fonts].
+func (f *Fonts) systemFallback(ask sysAsk) []*FontFace {
+	c := f.sysCache
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if fs, ok := c.asked[ask]; ok {
+		return fs
+	}
+	if len(c.asked) >= maxSystemFallbackAsks {
+		return nil
+	}
+	var file SystemFontFile
+	if lf, ok := f.sys.(LanguageFallback); ok {
+		file = lf.FallbackFor(ask.r, ask.lang)
+	} else {
+		file = SystemFontFile{Data: f.sys.Fallback(ask.r), FaceIndex: -1}
+	}
+	var out []*FontFace
+	if len(file.Data) > 0 {
+		k := sysFile{len(file.Data), file.FaceIndex, maphash.Bytes(c.seed, file.Data)}
+		fs, ok := c.files[k]
+		if !ok {
+			fs = f.parseSystem(file, true)
+			if c.files == nil {
+				c.files = map[sysFile][]*FontFace{}
+			}
+			c.files[k] = fs
+		}
+		for _, ff := range fs {
+			if ff.Face.GlyphIndex(ask.r) != 0 {
+				out = append(out, ff)
+			}
+		}
+	}
+	if c.asked == nil {
+		c.asked = map[sysAsk][]*FontFace{}
+	}
+	c.asked[ask] = out
+	return out
+}
+
+// facesCover reports whether one of the faces has a glyph for r.
+func facesCover(faces []*FontFace, r rune) bool {
+	for _, ff := range faces {
 		if ff.Face.GlyphIndex(r) != 0 {
 			return true
 		}
@@ -236,13 +338,17 @@ func (f *Fonts) sysCovers(r rune) bool {
 	return false
 }
 
-// coverEmoji asks the provider for its colour emoji font the first time text
-// that asks for the emoji presentation is shaped, and reports whether it
-// added a face, so the caller resolves the chain again.
+// coverEmoji takes the provider's colour emoji font for the page the first
+// time it shapes text that asks for the emoji presentation, and reports
+// whether it added a face, so the caller resolves the chain again.
 func (s *fontSet) coverEmoji(text string, st *Style) bool {
 	f := s.host
 	ce, ok := f.sys.(ColorEmojiFont)
-	if !ok || f.emojiAsked {
+	if !ok {
+		return false
+	}
+	page := s.pageSystem()
+	if page.emojiAsked {
 		return false
 	}
 	need := false
@@ -267,17 +373,27 @@ func (s *fontSet) coverEmoji(text string, st *Style) bool {
 	if !need {
 		return false
 	}
-	f.emojiAsked = true
-	file := ce.ColorEmojiFace()
-	if len(file.Data) == 0 {
+	page.emojiAsked = true
+	if page.emoji = f.systemEmoji(ce); len(page.emoji) == 0 {
 		return false
 	}
-	for _, ff := range f.parseSystem(file, true) {
-		ff.order = 1<<21 + 1<<16 + len(f.sysEmoji)
-		f.sysEmoji = append(f.sysEmoji, ff)
+	s.facesAdded()
+	return true
+}
+
+// systemEmoji returns the faces of the installed colour emoji font, asking
+// for it once.
+func (f *Fonts) systemEmoji(ce ColorEmojiFont) []*FontFace {
+	c := f.sysCache
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.emojiAsked {
+		c.emojiAsked = true
+		if file := ce.ColorEmojiFace(); len(file.Data) > 0 {
+			c.emoji = f.parseSystem(file, true)
+		}
 	}
-	f.gen++
-	return len(f.sysEmoji) > 0
+	return c.emoji
 }
 
 // openInstalledAxes widens the weight and width a variable font answers to

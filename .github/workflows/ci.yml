@@ -30,4 +30,6 @@ jobs:
       - name: vet
         run: go vet ./...
       - name: test
-        run: go test -race -short -count=1 -timeout 20m ./...   # as on the test machines: -short skips timing-sensitive tests
+        run: go test -short -count=1 -timeout 20m ./...   # as on the test machines: -short skips timing-sensitive tests
+      - name: race detector on the tests that start goroutines
+        run: go test -race -short -count=1 -timeout 10m -run '^TestConcurrent' ./...
