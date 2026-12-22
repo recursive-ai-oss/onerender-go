@@ -45,3 +45,23 @@ func TestHitTestAnswersControlNotItsParts(t *testing.T) {
 		t.Errorf("pointerdown on a placeholder targets %d, want %d", target, ph)
 	}
 }
+
+// A caret over the label of an input button is in what holds the button, and a
+// click on a slider's thumb changes nothing.
+func TestCaretOnInputButtonAndStillSliderClick(t *testing.T) {
+	p := newTestPage(t, `<body style="margin:0;font:16px Liberation Sans"><div id=w><input type=submit value="Send now" style="width:200px;height:30px"></div><input type=range id=r style="width:200px;margin:0">`, 400, 200)
+	if c, _ := p.CaretFromPoint(100, 15); c.Element != byID(t, p, "w") || c.InText {
+		t.Errorf("caret over a button label = %+v, want the div %d", c, byID(t, p, "w"))
+	}
+	r := byID(t, p, "r")
+	changes := 0
+	p.AddEventListener(r, "change", func(*Event) { changes++ }, ListenerOptions{})
+	b, _ := p.BoundingClientRect(r)
+	for i, x := range []float64{b.X + b.W/2, b.X + b.W - 2} {
+		p.Pointer(PointerInput{Action: PointerDown, X: x, Y: b.Y + b.H/2})
+		p.Pointer(PointerInput{Action: PointerUp, X: x, Y: b.Y + b.H/2})
+		if changes != i {
+			t.Errorf("after click %d: %d change events, want %d", i, changes, i)
+		}
+	}
+}

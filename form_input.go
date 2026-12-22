@@ -87,6 +87,7 @@ type interaction struct {
 	suppressMouse      bool   // a canceled pointerdown keeps mouse events away until release
 	drag               NodeID // the text control a selection drag is in
 	dragRange          NodeID // the range being dragged
+	rangeFrom          string // its value when the drag began
 	navStart           NodeID // the sequential navigation starting point, when hasNav
 	hasNav             bool
 	xd                 *extDrag // a drag that began outside the page
@@ -360,7 +361,9 @@ func (p *Page) controlOf(id NodeID) NodeID {
 	for n := id; n != NoNode && t.valid(n); n = t.nodes[n].parent {
 		if !t.nodes[n].synth && p.control(n) != nil {
 			switch p.control(n).kind {
-			case ckOption, ckOptgroup:
+			case ckOption, ckOptgroup, ckFieldset:
+				// A fieldset groups controls: what is in it is not part of a
+				// control, whether or not the fieldset is disabled.
 				continue
 			}
 			return n

@@ -178,7 +178,8 @@ func (p *Page) HasCloseWatcher() bool {
 // it; a popover hides. It reports whether an entry took the request, a
 // canceled one included. The cancel event is cancelable only when the user
 // pressed a key or button since a close request last used that (observed in
-// Chrome; HTML Standard close watchers, history-action activation).
+// Chrome; HTML Standard close watchers, history-action activation), unless
+// [Options].DialogCancelAlwaysCancelable is set.
 func (p *Page) RequestClose() bool {
 	group := p.closeGroup()
 	if len(group) == 0 {
@@ -189,14 +190,21 @@ func (p *Page) RequestClose() bool {
 			_ = p.HidePopover(id)
 			continue
 		}
-		cancelable := p.in().activation
-		p.in().activation = false
-		if !p.dispatchTrusted(id, EventCancel, false, cancelable, nil) {
+		if !p.dispatchTrusted(id, EventCancel, false, p.useCancelActivation(), nil) {
 			break // a canceled close keeps the rest of its group open
 		}
 		p.closeDialog(id, "", false, closeEscape)
 	}
 	return true
+}
+
+// useCancelActivation spends the user activation a close request uses and
+// says whether the cancel event it is about to fire is cancelable.
+func (p *Page) useCancelActivation() bool {
+	in := p.in()
+	cancelable := in.activation || p.opts.DialogCancelAlwaysCancelable
+	in.activation = false
+	return cancelable
 }
 
 // closeGroup returns the entries a close request closes, newest first: the
@@ -235,9 +243,7 @@ func (p *Page) lightDismissDialog(down NodeID, dx, dy float64, up NodeID, ux, uy
 			continue
 		}
 		if p.outsideDialog(w.id, down, dx, dy) && p.outsideDialog(w.id, up, ux, uy) {
-			cancelable := p.in().activation
-			p.in().activation = false
-			if p.dispatchTrusted(w.id, EventCancel, false, cancelable, nil) {
+			if p.dispatchTrusted(w.id, EventCancel, false, p.useCancelActivation(), nil) {
 				p.closeDialog(w.id, "", false, closeEscape)
 			}
 		}

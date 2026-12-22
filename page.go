@@ -82,6 +82,13 @@ type Options struct {
 	// [EventLoad]), for a host that dispatches its own, after its scripts have
 	// run for instance. The zero value fires it.
 	NoWindowLoad bool
+	// DialogCancelAlwaysCancelable makes every cancel event a close request
+	// (the Escape key, [Page.RequestClose], light dismiss) fires at a dialog
+	// cancelable, so that a listener can always keep the dialog open, as an
+	// application's own dialogs need. The zero value does as browsers do: the
+	// event is cancelable only when the user has pressed a key or a button
+	// since a close request last used that, so a page cannot trap the user.
+	DialogCancelAlwaysCancelable bool
 	// NoUserAgentStyles lays the document out without the user-agent style
 	// sheet.
 	NoUserAgentStyles bool
