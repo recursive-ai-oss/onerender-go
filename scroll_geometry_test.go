@@ -53,12 +53,11 @@ func TestScrolledRectsAfterMount(t *testing.T) {
 }
 
 // dumpBounds lists the bounding rectangle of every element, in node order,
-// moved up by dy. The root element is left out: its rectangle does not yet
-// move with the viewport.
+// moved up by dy.
 func dumpBounds(p *Page, dy float64) string {
 	var sb strings.Builder
 	for i := range p.tree.nodes {
-		if id := NodeID(i); id != p.tree.root && p.tree.Kind(id) == NodeElement {
+		if id := NodeID(i); p.tree.Kind(id) == NodeElement {
 			if r, ok := p.BoundingClientRect(id); ok {
 				r.Y -= dy
 				fmt.Fprintf(&sb, "<%s> %.3f %.3f %.3f %.3f\n", p.tree.Tag(id), r.X, r.Y, r.W, r.H)
@@ -66,4 +65,29 @@ func dumpBounds(p *Page, dy float64) string {
 		}
 	}
 	return sb.String()
+}
+
+// The root element's rectangle moves with the viewport, so scrolling it into
+// view goes back to the top; a scrolling element's own rectangle stays.
+func TestRootRectMovesWithViewportScroll(t *testing.T) {
+	p := newTestPage(t, `<!doctype html><body style="margin:0"><div id=s style="height:50px;overflow:auto"><div style="height:200px"></div></div><div style="height:900px"></div>`, 400, 300)
+	root, s := p.tree.root, byID(t, p, "s")
+	p.SetScroll(0, 30)
+	p.ScrollTo(s, 0, 40)
+	for _, c := range []struct {
+		name string
+		id   NodeID
+		y    float64
+	}{{"root", root, -30}, {"scroller", s, -30}} {
+		if r, ok := p.BoundingClientRect(c.id); !ok || r.Y != c.y {
+			t.Errorf("%s: BoundingClientRect = %v %v, want y %v", c.name, r, ok, c.y)
+		}
+		if rs := p.Rects(c.id); len(rs) != 1 || rs[0].Y != c.y {
+			t.Errorf("%s: Rects = %v, want y %v", c.name, rs, c.y)
+		}
+	}
+	p.ScrollIntoView(root)
+	if _, y := p.ScrollOffset(root); y != 0 {
+		t.Errorf("scroll after ScrollIntoView(root) = %v, want 0", y)
+	}
 }
