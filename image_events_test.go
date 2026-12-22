@@ -118,6 +118,28 @@ func TestImageEventsOfALoad(t *testing.T) {
 	}
 }
 
+// The window hears an image's error in the capture phase and never its load.
+func TestImageLoadStopsAtTheDocument(t *testing.T) {
+	h := &imageHost{}
+	p, _ := h.page(t, `<img id=a src=ok1.png><img id=b src=gone.png>`)
+	var got []string
+	for _, target := range []NodeID{NodeWindow, NodeDocument} {
+		for _, typ := range []string{EventLoad, EventError} {
+			p.AddEventListener(target, typ, func(e *Event) {
+				got = append(got, fmt.Sprintf("%d %s %d", target, e.Type, len(e.Path)))
+			}, ListenerOptions{Capture: true})
+		}
+	}
+	p.Frame()
+	want := []string{
+		fmt.Sprintf("%d load 4", NodeDocument),
+		fmt.Sprintf("%d error 5", NodeWindow), fmt.Sprintf("%d error 5", NodeDocument),
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
 // Late answers and source changes, as Chrome 156 reports them.
 func TestImageEventsOfLateAnswers(t *testing.T) {
 	h := &imageHost{late: map[string]bool{"hold1.png": true, "hold2.png": true, "hold3.png": true, "hold5.png": true, "hold6.png": true}}

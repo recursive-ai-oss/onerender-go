@@ -12,7 +12,8 @@ import (
 //
 // An img element, and an input of type image, also reports each source it
 // shows with one [EventLoad] or [EventError] at the element, neither bubbling
-// nor cancelable: error for a picture that cannot be had or read and for an
+// nor cancelable (a load event does not reach the window at all; an error
+// event passes it in the capture phase): error for a picture that cannot be had or read and for an
 // empty source; nothing for an element with no source. The events fire from
 // [Page.Frame], never inside the call that loads or changes the document;
 // those of one frame in document order, data: addresses and empty sources
