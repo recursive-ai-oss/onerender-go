@@ -4,7 +4,7 @@ All notable changes to this module are documented here. The format follows [Keep
 
 ## Unreleased
 
-## 1.5.1
+## 1.5.1 - 2026-12-22
 
 ### Fixed
 - Absolutely positioned and fixed boxes inside nested flex or grid containers no longer multiply the time and memory of layout with each level of nesting: a small page with ten or so such levels could take seconds and gigabytes. The layout is unchanged.
