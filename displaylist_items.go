@@ -91,6 +91,9 @@ func (l *DisplayList) DrawImage(id ItemID, d ImageData, dst Rect) error {
 	h.rect(dst)
 	h.rect(d.Src)
 	h.u64(uint64(d.Sampling))
+	if d.Version != 0 {
+		h.u64(uint64(d.Version))
+	}
 	local := dst
 	if d.Tiled {
 		h.u64(1)

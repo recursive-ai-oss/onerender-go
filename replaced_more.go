@@ -41,7 +41,7 @@ func (p *Page) isReplacedNode(id NodeID) bool {
 		v, _ := p.tree.Attr(id, "data")
 		return trimSpace(v) != "" || n.first == NoNode
 	case "canvas":
-		return p.opts.Scripting
+		return p.opts.Scripting || n.cd().canvas != 0
 	case "embed":
 		return p.embeddedImage(id) || p.hasFrameDoc(id)
 	case "audio":
@@ -169,11 +169,14 @@ func (p *Page) replacedInfoOf(id NodeID) *replacedInfo {
 	case "audio":
 		return &replacedInfo{w: 300, h: 54, hasW: true, hasH: true}
 	case "canvas":
-		// The bitmap's size, from the width and height attributes: valid
-		// non-negative integers, else 300 by 150 (HTML Standard section
-		// 4.12.5). Its ratio is that size's; there is no drawing, so the
-		// bitmap is transparent.
+		// The bitmap's size (HTML Standard section 4.12.5): the host's when it
+		// gave one, else the blank bitmap of the width and height attributes,
+		// valid non-negative integers, else 300 by 150. Its ratio is that
+		// size's.
 		w, h := p.canvasAttr(id, "width", 300), p.canvasAttr(id, "height", 150)
+		if slot := t.nodes[id].cd().canvas; slot != 0 {
+			w, h = p.imgs.list[slot-1].w, p.imgs.list[slot-1].h
+		}
 		info := &replacedInfo{w: w, h: h, hasW: true, hasH: true}
 		if w > 0 && h > 0 {
 			info.ratio = w / h

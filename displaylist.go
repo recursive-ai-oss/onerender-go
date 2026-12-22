@@ -582,6 +582,10 @@ type ImageData struct {
 	Tiled    bool
 	TileArea Rect
 	Gap      [2]float64
+	// Version changes when the pixels behind the same Image and Host change,
+	// as those of a canvas do ([Page.InvalidateCanvas]); zero for pictures
+	// that never do. A backend that keeps textures by handle reads it.
+	Version uint32
 }
 
 // SVGData is the payload of an [ItemSVG]: serialized inline <svg> markup drawn

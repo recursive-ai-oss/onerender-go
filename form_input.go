@@ -451,7 +451,7 @@ func (p *Page) canvasFallbackShown(id NodeID) bool {
 		}
 		if a != id && t.nodes[a].tag == "canvas" {
 			_, ok := p.BoundingClientRect(a)
-			return ok && p.opts.Scripting
+			return ok && p.isReplacedNode(a)
 		}
 	}
 	return false

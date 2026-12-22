@@ -343,6 +343,8 @@ type Page struct {
 	scrollSeen  map[NodeID][2]float64 // the offsets each scroller had at its last scroll event
 	vpBars      barSet
 	imgs        imageTable
+	canvasSlots []canvasSlot
+	canvasGen   uint32 // counts the changes to canvas bitmaps
 	ia          imageAnimState
 	store       map[string][]byte
 	hostImgs    map[string]*hostImageInfo

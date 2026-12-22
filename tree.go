@@ -650,6 +650,8 @@ type nodeCold struct {
 	// loadDone says it was queued.
 	loadKey  string
 	loadDone bool
+	// canvas is the image table entry of a canvas element's bitmap.
+	canvas ImageHandle
 }
 
 // zeroNodeCold is what a node with no cold part reads; nothing writes it.
