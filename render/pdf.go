@@ -25,19 +25,24 @@ type PDFOptions struct {
 	// Pixels field is set by the call and any value is replaced. Its BaseURL,
 	// when empty, is [Options.BaseURL].
 	File pdf.Options
-	// Outline writes bookmarks: one per rendered h1 to h6 in document order,
-	// titled with the heading's text. A level that skips nests one step
-	// below the entry before it.
-	Outline bool
-	// OutlineMinLevel and OutlineMaxLevel limit the outline to the headings
-	// h<min> to h<max>. Zero means 1 and 6. A heading outside the range
-	// makes no entry, and levels count from OutlineMinLevel: with 2 an h2
-	// is a top-level entry. They are ignored unless Outline is set.
-	OutlineMinLevel, OutlineMaxLevel int
-	// OutlineMaxEntries is the most bookmarks written; the headings after
-	// it make none. Zero means 10000, and a negative value is refused. It
-	// is ignored unless Outline is set.
-	OutlineMaxEntries int
+	// Outline, when not nil, writes bookmarks: one per rendered h1 to h6 in
+	// document order, titled with the heading's text. A level that skips nests
+	// one step below the entry before it. Nil writes none; a pointer to the
+	// zero [OutlineOptions] writes them for every heading.
+	Outline *OutlineOptions
+}
+
+// OutlineOptions configure the bookmarks of [PDFOptions.Outline].
+type OutlineOptions struct {
+	// MinLevel and MaxLevel limit the outline to the headings h<min> to
+	// h<max>. Zero means 1 and 6. A heading outside the range makes no entry,
+	// and levels count from MinLevel: with 2 an h2 is a top-level entry.
+	// Negative values, a MaxLevel above 6 and a MinLevel above MaxLevel are
+	// refused with [onerender.ErrInvalidArgument].
+	MinLevel, MaxLevel int
+	// MaxEntries is the most bookmarks written; the headings after it make
+	// none. Zero means 10000, and a negative value is refused.
+	MaxEntries int
 }
 
 // PDF lays out html with the extra author style sheet css (either may be
@@ -86,10 +91,10 @@ func PDFContext(ctx context.Context, w io.Writer, html, css string, o Options, p
 	if err := fo.Validate(); err != nil {
 		return pdf.Result{}, err
 	}
-	if po.OutlineMinLevel < 0 || po.OutlineMaxLevel < 0 || po.OutlineMaxLevel > 6 || po.OutlineMaxEntries < 0 ||
-		(po.OutlineMaxLevel != 0 && po.OutlineMinLevel > po.OutlineMaxLevel) {
+	if ol := po.Outline; ol != nil && (ol.MinLevel < 0 || ol.MaxLevel < 0 || ol.MaxLevel > 6 || ol.MaxEntries < 0 ||
+		(ol.MaxLevel != 0 && ol.MinLevel > ol.MaxLevel)) {
 		return pdf.Result{}, fmt.Errorf("%w: outline levels %d to %d, at most %d entries", onerender.ErrInvalidArgument,
-			po.OutlineMinLevel, po.OutlineMaxLevel, po.OutlineMaxEntries)
+			ol.MinLevel, ol.MaxLevel, ol.MaxEntries)
 	}
 	setup := fo.Page
 	if setup == (pdf.PageSetup{}) {
@@ -196,8 +201,12 @@ func documentTitle(doc *onehtml.Document) string {
 // addTargets gives the writer the destinations links point to and the
 // bookmarks of the headings.
 func addTargets(w *pdf.Writer, p *onerender.Page, pd *onerender.PagedDocument, doc *onehtml.Document, po PDFOptions) error {
-	outline := po.Outline
-	minLevel, maxLevel, maxEntries := max(po.OutlineMinLevel, 1), po.OutlineMaxLevel, po.OutlineMaxEntries
+	outline := po.Outline != nil
+	var ol OutlineOptions
+	if outline {
+		ol = *po.Outline
+	}
+	minLevel, maxLevel, maxEntries := max(ol.MinLevel, 1), ol.MaxLevel, ol.MaxEntries
 	if maxLevel == 0 {
 		maxLevel = 6
 	}

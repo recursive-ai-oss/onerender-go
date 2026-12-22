@@ -59,7 +59,7 @@ func structTypes(d *onepdf.Document) []string {
 }
 
 func TestHTMLTaggedFile(t *testing.T) {
-	d, b, res := buildWith(t, sample, render.Options{}, render.PDFOptions{File: pdf.Options{Page: pdf.PageSetup{Width: 480, Height: 288, Margin: [4]float64{48, 48, 48, 48}}}, Outline: true})
+	d, b, res := buildWith(t, sample, render.Options{}, render.PDFOptions{File: pdf.Options{Page: pdf.PageSetup{Width: 480, Height: 288, Margin: [4]float64{48, 48, 48, 48}}}, Outline: &render.OutlineOptions{}})
 	if res.Pages < 2 || d.PageCount() != res.Pages {
 		t.Fatalf("pages: result %d, file %d", res.Pages, d.PageCount())
 	}
@@ -274,7 +274,7 @@ func TestHostileShapesStayBounded(t *testing.T) {
 		var before, after runtime.MemStats
 		runtime.GC()
 		runtime.ReadMemStats(&before)
-		out, _, _ := render.PDFBytes(doc, "", render.Options{}, render.PDFOptions{File: pdf.Options{Page: pdf.PageSetup{Width: 300, Height: 200}, MaxPages: 50}, Outline: true})
+		out, _, _ := render.PDFBytes(doc, "", render.Options{}, render.PDFOptions{File: pdf.Options{Page: pdf.PageSetup{Width: 300, Height: 200}, MaxPages: 50}, Outline: &render.OutlineOptions{}})
 		runtime.ReadMemStats(&after)
 		return after.Mallocs - before.Mallocs, len(out)
 	}

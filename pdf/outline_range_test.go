@@ -32,17 +32,17 @@ func TestOutlineLevelsAndEntries(t *testing.T) {
 		po   render.PDFOptions
 		want string
 	}{
-		{"all", render.PDFOptions{File: file, Outline: true}, "A(B(C(D)) E) F"},
-		{"levels 2 to 3", render.PDFOptions{File: file, Outline: true, OutlineMinLevel: 2, OutlineMaxLevel: 3}, "B(C) E"},
-		{"two entries", render.PDFOptions{File: file, Outline: true, OutlineMaxEntries: 2}, "A(B)"},
-		{"ignored without Outline", render.PDFOptions{File: file, OutlineMaxEntries: 2}, ""},
+		{"all", render.PDFOptions{File: file, Outline: &render.OutlineOptions{}}, "A(B(C(D)) E) F"},
+		{"levels 2 to 3", render.PDFOptions{File: file, Outline: &render.OutlineOptions{MinLevel: 2, MaxLevel: 3}}, "B(C) E"},
+		{"two entries", render.PDFOptions{File: file, Outline: &render.OutlineOptions{MaxEntries: 2}}, "A(B)"},
+		{"none without Outline", render.PDFOptions{File: file}, ""},
 	} {
 		d, _, _ := buildWith(t, headed, render.Options{}, c.po)
 		if got := outlineTitles(d.Outline()); got != c.want {
 			t.Errorf("%s: outline %q, want %q", c.name, got, c.want)
 		}
 	}
-	_, _, err := render.PDFBytes(headed, "", render.Options{}, render.PDFOptions{File: file, Outline: true, OutlineMinLevel: 4, OutlineMaxLevel: 2})
+	_, _, err := render.PDFBytes(headed, "", render.Options{}, render.PDFOptions{File: file, Outline: &render.OutlineOptions{MinLevel: 4, MaxLevel: 2}})
 	if !errors.Is(err, onerender.ErrInvalidArgument) {
 		t.Errorf("min above max: %v", err)
 	}

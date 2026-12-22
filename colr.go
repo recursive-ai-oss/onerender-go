@@ -195,7 +195,7 @@ func (f *FontFace) OutlineFont() onefont.Font {
 // the font's CPAL table: the face itself for the first palette, or when i is
 // negative or past the last one, or the font has no palette. The result
 // shares the font file with f and is cheap to make; a host that draws many
-// glyphs keeps it. The palette argument of [raster.RasterizeColorGlyph]
+// glyphs keeps it. The palette argument of raster.RasterizeColorGlyph
 // overrides the one chosen here.
 func (f *FontFace) WithPalette(i int) *FontFace {
 	if f == nil || f.color == nil || i <= 0 || i >= f.color.numPalettes() {
