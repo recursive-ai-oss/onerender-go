@@ -1,6 +1,9 @@
 package onerender
 
-import "math"
+import (
+	"math"
+	"slices"
+)
 
 // isInlineLevelBox reports whether a child box takes part in an inline
 // formatting context of its parent.
@@ -2061,6 +2064,42 @@ func isAbsContainingBlock(st *Style) bool {
 	return st.Position != PositionStatic || st.WillChangePos || isFixedContainingBlock(st)
 }
 
+// keepLastPending drops, among the entries of a waiting list from index from
+// on, every one that a later entry for the same box supersedes. resolveAbs
+// places only the last entry of a box, in the order of those last entries, so
+// the result of placing the list does not change.
+func keepLastPending(list []pendingPos, from int) []pendingPos {
+	added := list[from:]
+	if len(added) < 2 {
+		return list
+	}
+	var seen map[*Box]bool
+	if len(added) > 16 {
+		seen = make(map[*Box]bool, len(added))
+	}
+	// Walk back from the end, gathering the entries to keep at the end.
+	w := len(added)
+	for i := len(added) - 1; i >= 0; i-- {
+		box := added[i].box
+		if seen != nil {
+			if seen[box] {
+				continue
+			}
+			seen[box] = true
+		} else if slices.ContainsFunc(added[w:], func(q pendingPos) bool { return q.box == box }) {
+			continue
+		}
+		w--
+		added[w] = added[i]
+	}
+	if w == 0 {
+		return list
+	}
+	n := copy(added, added[w:])
+	clear(added[n:])
+	return list[:from+n]
+}
+
 // pendMarks remembers how long the open lists were that a subtree can leave
 // boxes pending in.
 type pendMarks struct {
@@ -2081,10 +2120,15 @@ func (c *layoutCtx) pendMark() (m pendMarks) {
 	return m
 }
 
-// pendSince returns the boxes left pending since the mark was taken.
+// pendSince returns the boxes left pending since the mark was taken. Flex and
+// grid lay an item out more than once, and each time its positioned boxes wait
+// again: the superseded entries are dropped here, which keeps the lists from
+// multiplying with each level of nesting.
 func (c *layoutCtx) pendSince(m pendMarks) (out []pendingPos) {
 	for k := 0; k < m.count; k++ {
 		if l := c.pend[m.level[k]]; len(l) > m.n[k] {
+			l = keepLastPending(l, m.n[k])
+			c.pend[m.level[k]] = l
 			out = append(out, l[m.n[k]:]...)
 		}
 	}

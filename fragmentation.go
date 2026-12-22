@@ -105,9 +105,11 @@ type room struct {
 
 // Fragmenter holds the break points of one strip.
 type Fragmenter struct {
-	kind   FragmentationKind
-	points []BreakPoint
-	rooms  []room
+	kind FragmentationKind
+	// edgeLooks counts the boxes looked into for break values at box edges.
+	edgeLooks int
+	points    []BreakPoint
+	rooms     []room
 	// length is the block size of the strip.
 	length float64
 	// cutShort is set by the last nextRaw call when it kept more content on
@@ -335,147 +337,217 @@ func isInFlowBlock(f *Fragment) bool {
 	return f.Kind == FragBox && f.Box != nil && !f.Box.OutOfFlow
 }
 
-// edgeBreakValue returns the break value that applies at the start (first
-// true) or end of a box, taking it from the box or, when nothing separates
-// the box's edge from its first or last child, from that child (CSS
-// Fragmentation 3 section 3.1: break values propagate to the parent).
-func edgeBreakValue(f *Fragment, first bool, kind FragmentationKind, frame WritingMode) (BreakValue, int) {
-	var val BreakValue
-	for depth := 0; f != nil && depth < 64; depth++ {
-		st := f.Box.Style
-		v := st.BreakAfter
-		if first {
-			v = st.BreakBefore
-		}
-		if val == BreakAuto || isForcedBreak(v, kind) {
-			if v != BreakAuto {
-				val = v
-			}
-		}
-		if isForcedBreak(val, kind) {
-			return val, depth
-		}
-		if f.Box.Style.Display == DisplayTableRow {
-			// The cells of a row share its edges: a forced break before or
-			// after any of them is one before or after the row (CSS
-			// Fragmentation 3 section 3.1).
-			for _, c := range f.Children {
-				if c.Kind == FragBox && c.Box != nil {
-					if v, d := edgeBreakValue(c, first, kind, frame); isForcedBreak(v, kind) {
-						return v, depth + 1 + d
-					} else if val == BreakAuto && isAvoidBreak(v, kind) {
-						// An avoid in any cell asks the row not to be broken
-						// from its neighbour (observed in browsers).
-						val = v
-					}
+// edgeChain is how many boxes, each the first or last child of the one before,
+// a break value is passed up through.
+const edgeChain = 64
+
+// breakEdges answers which break value applies at the start or end of the
+// boxes of one strip. A box's answer takes those of the boxes at its edge, and
+// it is asked for at every level above it, so the answers are kept: the work
+// stays linear in the size of the strip however its boxes nest.
+type breakEdges struct {
+	kind FragmentationKind
+	// maxDepth is how deep in the strip break points are collected. Edges are
+	// looked into edgeChain levels further and no more, which bounds the
+	// recursion.
+	maxDepth int
+	known    map[breakEdge]edgeAnswer
+	// looks counts the boxes looked into, the work done.
+	looks int
+}
+
+// breakEdge asks about one edge of one box. chain is 0 for an answer that
+// does not depend on how much of the chain was left to the box, and else the
+// number of boxes the chain had left, which cut the answer short.
+type breakEdge struct {
+	f     *Fragment
+	first bool
+	frame WritingMode
+	chain uint8
+}
+
+// edgeAnswer is a break value and the number of boxes down the chain it took
+// to find it, edgeChain+1 when the chain ran out first.
+type edgeAnswer struct {
+	v     BreakValue
+	boxes uint8
+}
+
+// value returns the break value that applies at the start (first true) or end
+// of a box, taking it from the box or, when nothing separates the box's edge
+// from its first or last child, from that child (CSS Fragmentation 3 section
+// 3.1: break values propagate to the parent). depth is the depth of f in the
+// strip.
+func (e *breakEdges) value(f *Fragment, first bool, frame WritingMode, depth int) BreakValue {
+	return e.at(f, first, frame, edgeChain, depth).v
+}
+
+// at is value for a box that the chain reaches with room for chain boxes, f
+// among them. The cells of a row and the items of a flex line start chains of
+// their own.
+func (e *breakEdges) at(f *Fragment, first bool, frame WritingMode, chain, depth int) edgeAnswer {
+	if chain <= 0 {
+		return edgeAnswer{BreakAuto, edgeChain + 1}
+	}
+	st := f.Box.Style
+	val := st.BreakAfter
+	if first {
+		val = st.BreakBefore
+	}
+	if isForcedBreak(val, e.kind) || len(f.Children) == 0 || depth >= e.maxDepth+edgeChain {
+		return edgeAnswer{val, 1}
+	}
+	key := breakEdge{f: f, first: first, frame: frame}
+	if a, ok := e.known[key]; ok && int(a.boxes) <= chain {
+		return a
+	}
+	key.chain = uint8(chain)
+	if a, ok := e.known[key]; ok {
+		return a
+	}
+	e.looks++
+	a := e.inside(f, val, first, frame, chain, depth)
+	if int(a.boxes) <= chain {
+		key.chain = 0
+	} else {
+		a.boxes = edgeChain + 1
+	}
+	if e.known == nil {
+		e.known = map[breakEdge]edgeAnswer{}
+	}
+	e.known[key] = a
+	return a
+}
+
+// inside is the answer for a box whose own value, val, is not a forced break.
+// What is found below replaces val only when it is a forced break or val is
+// auto.
+func (e *breakEdges) inside(f *Fragment, val BreakValue, first bool, frame WritingMode, chain, depth int) edgeAnswer {
+	kind := e.kind
+	if f.Box.Style.Display == DisplayTableRow {
+		// The cells of a row share its edges: a forced break before or
+		// after any of them is one before or after the row (CSS
+		// Fragmentation 3 section 3.1).
+		for _, c := range f.Children {
+			if c.Kind == FragBox && c.Box != nil {
+				if v := e.value(c, first, frame, depth+1); isForcedBreak(v, kind) {
+					return edgeAnswer{v, 1}
+				} else if val == BreakAuto && isAvoidBreak(v, kind) {
+					// An avoid in any cell asks the row not to be broken
+					// from its neighbour (observed in browsers).
+					val = v
 				}
 			}
 		}
-		// A box with size containment lays out as if it were empty: what it
-		// holds has no say at its edges (CSS Containment 2 section 3.1;
-		// observed in browsers).
-		if f.Box.Style.Contain&ContainSize != 0 {
-			break
-		}
-		// Descend only when the box's edge touches the child's.
-		// A flex container passes the break values of its items on whatever
-		// its own border and padding (CSS Flexbox 1 section 12; observed in
-		// browsers).
-		flex := f.Box.Style.Display == DisplayFlex || f.Box.Style.Display == DisplayInlineFlex
-		bw0, bs0 := fragBlockBorder(f, true, frame)
-		if bs0 == BorderNone {
-			bw0 = 0 // a border with no style is no border (CSS Backgrounds 3 section 4.2)
-		}
-		// The edge of a multi-column container does not stop a spanner's
-		// break value: the container moves as a whole (observed in browsers).
-		mcEdge := first && f.Box.Style.isMulticol()
-		if !flex && !mcEdge && (f.padT > 0 && first || bw0 > 0 && first) {
-			break
-		}
-		var next *Fragment
-		if first {
-			for _, c := range f.Children {
-				if c.Kind == FragColumn {
-					// Columns come first: a spanner after them is not the
-					// first child.
-					break
-				}
-				if isInFlowBlock(c) {
-					next = c
-					break
-				}
+	}
+	// A box with size containment lays out as if it were empty: what it
+	// holds has no say at its edges (CSS Containment 2 section 3.1;
+	// observed in browsers).
+	if f.Box.Style.Contain&ContainSize != 0 {
+		return edgeAnswer{val, 1}
+	}
+	// Descend only when the box's edge touches the child's.
+	// A flex container passes the break values of its items on whatever
+	// its own border and padding (CSS Flexbox 1 section 12; observed in
+	// browsers).
+	flex := f.Box.Style.Display == DisplayFlex || f.Box.Style.Display == DisplayInlineFlex
+	bw0, bs0 := fragBlockBorder(f, true, frame)
+	if bs0 == BorderNone {
+		bw0 = 0 // a border with no style is no border (CSS Backgrounds 3 section 4.2)
+	}
+	// The edge of a multi-column container does not stop a spanner's
+	// break value: the container moves as a whole (observed in browsers).
+	mcEdge := first && f.Box.Style.isMulticol()
+	if !flex && !mcEdge && (f.padT > 0 && first || bw0 > 0 && first) {
+		return edgeAnswer{val, 1}
+	}
+	var next *Fragment
+	if first {
+		for _, c := range f.Children {
+			if c.Kind == FragColumn {
+				// Columns come first: a spanner after them is not the
+				// first child.
+				break
 			}
-		} else {
-			for i := len(f.Children) - 1; i >= 0; i-- {
-				if f.Children[i].Kind == FragColumn {
-					break
-				}
-				if isInFlowBlock(f.Children[i]) {
-					next = f.Children[i]
-					break
-				}
-			}
-			if bw1, bs1 := fragBlockBorder(f, false, frame); !flex && bw1 > 0 && bs1 != BorderNone && !f.Box.Style.isMulticol() {
+			if isInFlowBlock(c) {
+				next = c
 				break
 			}
 		}
-		if next == nil {
-			break
-		}
-		if flex {
-			// A reversed flex container, or one that reorders its items,
-			// begins and ends with the items that come first and last on
-			// screen, whatever their order in the source (CSS Flexbox 1
-			// section 12).
-			if edge := visualEdgeItems(f, first); len(edge) > 0 {
-				if v := unitEdgeValue(edge, first, kind, frame); isForcedBreak(v, kind) {
-					return v, depth + 1
-				}
-				next = edge[0]
+	} else {
+		for i := len(f.Children) - 1; i >= 0; i-- {
+			if f.Children[i].Kind == FragColumn {
+				break
+			}
+			if isInFlowBlock(f.Children[i]) {
+				next = f.Children[i]
+				break
 			}
 		}
-		if first && flex && val == BreakAuto && isColumnFlex(f) && f.Box.Style.Flex.Wrap != FlexWrapNowrap {
-			// The first item of every line of a multi-line column flex container
-			// starts the container's flow in its own stack: an avoid on it is
-			// one on the container's start (observed in browsers).
-			for _, c := range f.Children {
-				if isInFlowBlock(c) && math.Abs(c.Y-next.Y) < fragEps {
-					if v, _ := edgeBreakValue(c, true, kind, frame); isAvoidBreak(v, kind) {
-						val = v
-						break
-					}
-				}
-			}
+		if bw1, bs1 := fragBlockBorder(f, false, frame); !flex && bw1 > 0 && bs1 != BorderNone && !f.Box.Style.isMulticol() {
+			return edgeAnswer{val, 1}
 		}
-		if fx, gridCols := flexRowOf(f), kind == FragmentColumns && f.Box.Style.IsGridContainer(); fx != nil || gridCols {
-			// A forced break on any item of the first or last flex line is a
-			// break before or after the line: breaks do not fall between
-			// items that share one (CSS Flexbox 1 section 12; observed in
-			// browsers).
-			var blocks []*Fragment
-			for _, c := range f.Children {
-				if isInFlowBlock(c) {
-					blocks = append(blocks, c)
-				}
-			}
-			if units := blockUnits(blocks, kind, true, fx, false, gridCols); len(units) > 0 {
-				u := units[len(units)-1]
-				if first {
-					u = units[0]
-				}
-				if len(u.frags) > 1 {
-					if v := unitEdgeValue(u.frags, first, kind, frame); isForcedBreak(v, kind) {
-						return v, depth + 1
-					} else if val == BreakAuto && isAvoidBreak(v, kind) {
-						// An avoid on any item of the line is one on the line.
-						val = v
-					}
-				}
-			}
-		}
-		f = next
 	}
-	return val, 0
+	if next == nil {
+		return edgeAnswer{val, 1}
+	}
+	if flex {
+		// A reversed flex container, or one that reorders its items,
+		// begins and ends with the items that come first and last on
+		// screen, whatever their order in the source (CSS Flexbox 1
+		// section 12).
+		if edge := visualEdgeItems(f, first); len(edge) > 0 {
+			if v := e.unit(edge, first, frame, depth+1); isForcedBreak(v, kind) {
+				return edgeAnswer{v, 1}
+			}
+			next = edge[0]
+		}
+	}
+	if first && flex && val == BreakAuto && isColumnFlex(f) && f.Box.Style.Flex.Wrap != FlexWrapNowrap {
+		// The first item of every line of a multi-line column flex container
+		// starts the container's flow in its own stack: an avoid on it is
+		// one on the container's start (observed in browsers).
+		for _, c := range f.Children {
+			if isInFlowBlock(c) && math.Abs(c.Y-next.Y) < fragEps {
+				if v := e.value(c, true, frame, depth+1); isAvoidBreak(v, kind) {
+					val = v
+					break
+				}
+			}
+		}
+	}
+	if fx, gridCols := flexRowOf(f), kind == FragmentColumns && f.Box.Style.IsGridContainer(); fx != nil || gridCols {
+		// A forced break on any item of the first or last flex line is a
+		// break before or after the line: breaks do not fall between
+		// items that share one (CSS Flexbox 1 section 12; observed in
+		// browsers).
+		var blocks []*Fragment
+		for _, c := range f.Children {
+			if isInFlowBlock(c) {
+				blocks = append(blocks, c)
+			}
+		}
+		if units := blockUnits(blocks, kind, true, fx, false, gridCols); len(units) > 0 {
+			u := units[len(units)-1]
+			if first {
+				u = units[0]
+			}
+			if len(u.frags) > 1 {
+				if v := e.unit(u.frags, first, frame, depth+1); isForcedBreak(v, kind) {
+					return edgeAnswer{v, 1}
+				} else if val == BreakAuto && isAvoidBreak(v, kind) {
+					// An avoid on any item of the line is one on the line.
+					val = v
+				}
+			}
+		}
+	}
+	a := e.at(next, first, frame, chain-1, depth+1)
+	a.boxes++
+	if !isForcedBreak(a.v, kind) && val != BreakAuto {
+		a.v = val
+	}
+	return a
 }
 
 // CollectBreaks finds the break points and cuttable rooms of a strip. root
@@ -507,6 +579,7 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 		// row says the box is inside an item of a row flex container.
 		row bool
 	}
+	edges := &breakEdges{kind: kind, maxDepth: maxDepth}
 	stack := []frame{{root, 0, isAvoidInside(root, kind), 0, false, false, math.Inf(1), false}}
 	inflowEnd := 0.0
 	for len(stack) > 0 {
@@ -577,7 +650,7 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 					if rowEnd != nil {
 						// A forced break before a spanner that follows a row of
 						// columns.
-						if v, _ := edgeBreakValue(c, true, kind, wm); isForcedBreak(v, kind) {
+						if v := edges.value(c, true, wm, cur.depth+1); isForcedBreak(v, kind) {
 							p := BreakPoint{End: y0 + rowEnd.Y + rowEnd.H, Start: y0 + c.Y, Forced: true}
 							p.Start = math.Max(p.Start, p.End)
 							p.abs = cur.abs
@@ -594,7 +667,7 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 				if prev == nil && lastBlock != nil {
 					// A forced break after a spanner (or any block) that
 					// comes before a row of columns.
-					if v, _ := edgeBreakValue(lastBlock, false, kind, wm); isForcedBreak(v, kind) {
+					if v := edges.value(lastBlock, false, wm, cur.depth+1); isForcedBreak(v, kind) {
 						p := BreakPoint{End: y0 + lastBlock.Y + lastBlock.H, Start: y0 + c.Y, Forced: true, afterBox: true}
 						p.Start = math.Max(p.Start, p.End)
 						p.abs = cur.abs
@@ -736,7 +809,7 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 			if b0 := blocks[0]; b0.Box != nil && b0.Box.Style.Clear != ClearNone && !b0.Box.OutOfFlow &&
 				b0.Y > f.padT+math.Max(0, boxMargin(b0, f.W, EdgeTop))+fragEps {
 				p := BreakPoint{End: y0 + b0.Y, Start: y0 + b0.Y, abs: cur.abs}
-				if cur.avoid || isAvoidBreak(unitEdgeValue([]*Fragment{b0}, true, kind, wm), kind) {
+				if cur.avoid || isAvoidBreak(edges.unit([]*Fragment{b0}, true, wm, cur.depth+1), kind) {
 					p.Level = BreakLevelAvoid
 				}
 				fr.points = append(fr.points, p)
@@ -774,8 +847,8 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 				// last.
 				p.Level = BreakLevelAvoid
 			}
-			va := unitEdgeValue(a.frags, false, kind, wm)
-			vb := unitEdgeValue(b.frags, true, kind, wm)
+			va := edges.unit(a.frags, false, wm, cur.depth+1)
+			vb := edges.unit(b.frags, true, wm, cur.depth+1)
 			nameChange := false
 			if names != nil {
 				p.name, p.next = edgeName(b.frags[0], true, names), b.frags[0].Box
@@ -915,7 +988,7 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 				fr.rooms = append(fr.rooms, room{lo, y0 + top, cur.avoid, true, false, false, false})
 			}
 		}
-		lineAvoid := rowLineAvoid(f, blocks, kind)
+		lineAvoid := edges.rowLineAvoid(f, blocks, cur.depth+1)
 		for i := len(blocks) - 1; i >= 0; i-- {
 			c := blocks[i]
 			end := cur.end
@@ -984,6 +1057,7 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 		m = math.Max(m, sp.bottom)
 		fr.spanReach[i] = m
 	}
+	fr.edgeLooks = edges.looks
 	fr.index()
 	sort.SliceStable(fr.pageFlexLines, func(i, j int) bool { return fr.pageFlexLines[i].top < fr.pageFlexLines[j].top })
 	fr.lineReach = make([]float64, len(fr.pageFlexLines))
@@ -1697,13 +1771,13 @@ func boxMargin(c *Fragment, w float64, e Edge) float64 {
 	return c.Box.Style.Margin[e].Resolve(w)
 }
 
-// unitEdgeValue is edgeBreakValue for a unit: the strongest value among its
-// members, a forced break winning over an avoid.
-func unitEdgeValue(frags []*Fragment, first bool, kind FragmentationKind, frame WritingMode) BreakValue {
+// unit is value for a unit of boxes that break together: the strongest value
+// among its members, a forced break winning over an avoid.
+func (e *breakEdges) unit(frags []*Fragment, first bool, frame WritingMode, depth int) BreakValue {
 	var val BreakValue
 	for _, f := range frags {
-		v, _ := edgeBreakValue(f, first, kind, frame)
-		if isForcedBreak(v, kind) && !isForcedBreak(val, kind) || val == BreakAuto {
+		v := e.value(f, first, frame, depth)
+		if isForcedBreak(v, e.kind) && !isForcedBreak(val, e.kind) || val == BreakAuto {
 			val = v
 		}
 	}
@@ -1714,7 +1788,8 @@ func unitEdgeValue(frags []*Fragment, first bool, kind FragmentationKind, frame 
 // break, whether its line must not be broken: a line moves as a whole when any
 // item on it may not break inside (CSS Flexbox 1 section 12). It is nil for
 // anything else.
-func rowLineAvoid(f *Fragment, blocks []*Fragment, kind FragmentationKind) []bool {
+func (e *breakEdges) rowLineAvoid(f *Fragment, blocks []*Fragment, depth int) []bool {
+	kind := e.kind
 	if kind != FragmentColumns || len(blocks) < 2 || flexRowOf(f) == nil {
 		return nil
 	}
@@ -1723,7 +1798,7 @@ func rowLineAvoid(f *Fragment, blocks []*Fragment, kind FragmentationKind) []boo
 		// An avoid on the start of any item is one on the start of its line,
 		// which a cut through the line's items would only get around
 		// (observed in browsers).
-		if v, _ := edgeBreakValue(c, true, kind, 0); !isAvoidInside(c, kind) && !isAvoidBreak(v, kind) {
+		if v := e.value(c, true, 0, depth); !isAvoidInside(c, kind) && !isAvoidBreak(v, kind) {
 			continue
 		}
 		if out == nil {

@@ -4,13 +4,11 @@ All notable changes to this module are documented here. The format follows [Keep
 
 ## Unreleased
 
-### Fixed
-- `Options.ImageSource` is now asked about `data:` URLs too, before the page decodes them, as its documentation says. A source that answers for every address it is given now answers for those as well; one that declines leaves them to the page as before.
-
 ### Deprecated
 - `Options.DarkScheme` and `Options.ReducedMotion`: set the same fields of `MediaFeatures` in `Options.Media`, which replaces them when set.
 
 ### Fixed
+- `Options.ImageSource` is now asked about `data:` URLs too, before the page decodes them, as its documentation says. A source that answers for every address it is given now answers for those as well; one that declines leaves them to the page as before.
 - A page with no attribute editor applies the changes of its own default actions to its snapshot of the document (`Page.Document`), so they take effect: `details` elements of one `name` show one open even in a one-shot render, `ShowModal` and `ShowDialog` set `open`, Escape closes, a click on a summary toggles, and find opens closed content. Before, only a host with `Page.SetAttributeEditor` or a page without a document saw any of it. A host that edits its own copy of the document and passes change sets to `Page.Update` is left as before and sets an editor to see these changes.
 - Find in page searches the label of a `button` element, highlights it and scrolls to it, as browsers do. Before, its text was skipped.
 - `var()` and math functions in SVG presentation attributes of inline `svg` (`fill`, `stroke`, `stroke-width`, `opacity`, `stop-color` and the rest, and `x`, `width`, `r` and the other geometry attributes of shapes) resolve as in browsers and follow the custom property when it changes; `transform` keeps its own grammar. Colours written as `oklch()`, `lab()`, `color-mix()` and the like, and `currentColor` against a `color` set inside the drawing, are now drawn. Such values painted black before.
@@ -18,7 +16,6 @@ All notable changes to this module are documented here. The format follows [Keep
 ### Added
 - `Page.Fonts`: the fonts a page shows text in, with the `@font-face` faces the document has loaded, to give another page as `Options.Fonts`; for text a host lays out on its own, such as canvas text. (A CSS colour is read with `css.ParseColor` of the onehtml module and `ColorFrom`.)
 - `InputOptions.ShiftTabLeavesPage`: for application windows without browser controls, Shift+Tab at the first focusable element takes focus out of the page, as Tab past the last one already does. Off by default, which keeps the browser behaviour of going to the last element.
-- `srcset` width descriptors and `sizes` on `img` and on the `source` elements of a `picture`, chosen again when the viewport or the pixel ratio changes. With `loading=lazy`, `sizes=auto` chooses by the width of the image's box. `ImageState` gives natural sizes in whole pixels, cut off as browsers do and no longer rounded.
 - `srcset` width descriptors and `sizes` on `img` and on the `source` elements of a `picture`, chosen again when the viewport or the pixel ratio changes. After such a change the choice is the one a freshly loaded page makes, where browsers may keep a denser picture they already hold. With `loading=lazy`, `sizes=auto` chooses by the width of the image's box. `ImageState` gives natural sizes in whole pixels, cut off as browsers do and no longer rounded.
 - A `source` of a `picture` whose `type` names a format the library does not draw (AVIF, JPEG XL, TIFF, …) is passed over, so the next candidate or the `img` shows. `image-set()` passes over such an option too.
 - The window's `load` event fires from `Page.Frame`, once for each loaded document, when its style sheets, web fonts and pictures have been answered; when the host sets `Options.Scripting`, lazy pictures and frames are not waited for. A host that dispatches its own sets `Options.NoWindowLoad`.
@@ -358,6 +355,13 @@ All notable changes to this module are documented here. The format follows [Keep
 - After a scroll under a still pointer (wheel, keys, script, a smooth scroll when it ends, or in a nested document) the element now under it is hovered at the next `Page.Frame`, with the boundary events browsers send. `Page.Frame` also updates the rendering of the nested documents of frame elements.
 - A click, a tap, Enter or Space on the first `summary` of a `details` element (or on its default summary) opens and closes it unless the click is cancelled; interactive content inside the summary keeps its click. The `toggle` event follows, coalesced, also when the host changes `open` itself, and `details` elements with one `name` are exclusive. One that loads, is inserted or takes the name while open closes if its group already has an open member. Only the first summary of a details element takes focus.
 - A point on the text of a default summary or of a list marker hits its element, not the element's parent.
+
+## 1.5.1 - 2026-12-22
+
+### Fixed
+- Absolutely positioned and fixed boxes inside nested flex or grid containers no longer multiply the time and memory of layout with each level of nesting: a small page with ten or so such levels could take seconds and gigabytes. The layout is unchanged.
+- Deeply nested `display: table-row` elements no longer double the work of `Page.Paginate` at each level: a document of a few dozen of them beside another block could keep it from ever returning. The same held for multi-column layout, on screen as on pages, of nested table rows and of nested flex containers with more than one item on a line. The time now grows with the size of the document, and the page breaks are unchanged.
+- `Page.Paginate` no longer panics on a multi-column container holding a `break-inside: avoid` box that is taller than its columns on one page.
 
 ## 1.5.0 - 2026-12-09
 
