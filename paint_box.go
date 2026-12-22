@@ -1051,6 +1051,9 @@ func (q *painter) paintReplaced(op *paintOp) {
 	// An image document in a frame always follows its orientation data,
 	// whatever image-orientation says (CSS Images 3 section 5.2).
 	h, nat, ok := q.p.imageNamed(src, st.ImageOrientationNone && !isFrameTag(t.nodes[f.Node].tag))
+	if !ok && q.p.awaiting(src) != nil {
+		return // nothing of a picture on its way is drawn
+	}
 	if !ok || nat.empty {
 		q.paintBrokenImage(f, op)
 		return
