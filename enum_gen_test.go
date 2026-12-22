@@ -33,7 +33,6 @@ var enumPrefix = map[string]string{
 	"FilterKind":           "Filter",
 	"FlexDirection":        "Flex",
 	"FontCaps":             "Caps",
-	"FontEmoji":            "Emoji",
 	"FontSizeAdjustMetric": "FontSizeAdjust",
 	"FragmentKind":         "Frag",
 	"FragmentationKind":    "Fragment",
@@ -41,6 +40,8 @@ var enumPrefix = map[string]string{
 	"GridLineKind":         "GridLine",
 	"LengthKind":           "Length",
 	"MaskMode":             "Mask",
+	"MediaNetworkState":    "Media",
+	"MediaReadyState":      "Media",
 	"NodeKind":             "Node",
 	"PackageKind":          "Package",
 	"PaintKind":            "Paint",
@@ -60,6 +61,7 @@ var enumPrefix = map[string]string{
 var enumSkip = map[string]bool{
 	"Containment": true, "NodeStates": true, "ControlStates": true, "ModifierKeys": true, "Modifiers": true,
 	"ValidityFlags": true, "ItemID": true, "NodeID": true, "ScrollbarGutter": true,
+	"MediaMenuFeatures": true, "PointerCapabilities": true,
 }
 
 // TestGenerateEnumString writes enum_string.go: a String method for every
