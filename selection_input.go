@@ -127,10 +127,10 @@ func (p *Page) nearestTextFragment(x, y float64) (TextPosition, *Fragment, bool)
 // to it is pos, in the fragment f.
 func (p *Page) doubleClickWord(pos TextPosition, f *Fragment) (TextPosition, TextPosition) {
 	if p.atLineEnd(f, pos.Offset) {
-		return p.lineEndWord(pos.Node, f, pos.Offset)
+		return p.lineEndWord(pos, f)
 	}
-	a, b := wordAt(p.tree.Text(pos.Node), pos.Offset)
-	return TextPosition{pos.Node, a}, TextPosition{pos.Node, b}
+	run := p.textRunAround(pos.Node)
+	return run.span(wordAt(run.text, run.offset(pos)))
 }
 
 // fragDistance returns where a fragment shows and how far a point is from it,
