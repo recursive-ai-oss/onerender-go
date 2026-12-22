@@ -168,3 +168,49 @@ func TestDetailsNameGroupsAndHostChanges(t *testing.T) {
 		t.Errorf("toggle events %q, want %q", *log, want)
 	}
 }
+
+func TestDetailsNameGroupsOnArrival(t *testing.T) {
+	// As a document loads, the first open member of a group stays open.
+	p := hostEditedPage(t, `<details id=a name=g open></details><details id=b name=g open></details>
+<details id=c name=g></details><details id=o open></details>`)
+	open := func(want ...string) {
+		t.Helper()
+		for _, id := range []string{"a", "b", "c", "o"} {
+			if has := p.hasAttr(byID(t, p, id), "open"); has != slices.Contains(want, id) {
+				t.Errorf("%s open = %v", id, has)
+			}
+		}
+	}
+	p.Frame()
+	open("a", "o")
+	// A member that gets its name while open, or is inserted open ahead of the
+	// open one, closes itself.
+	p.editAttr(byID(t, p, "o"), "name", "g", false)
+	p.Frame()
+	open("a")
+}
+
+func TestDetailsInsertedOpenCloses(t *testing.T) {
+	p := NewPage(Options{})
+	tr := p.Tree()
+	root := tr.NewElement("html", NewStyle())
+	tr.SetRoot(root)
+	details := func() NodeID {
+		id := tr.NewElement("details", NewStyle())
+		tr.SetAttr(id, "name", "g")
+		tr.SetAttr(id, "open", "")
+		return id
+	}
+	old := details()
+	tr.AppendChild(root, old)
+	p.Frame()
+	// Inside an inserted wrapper, and earlier in the tree than the open one.
+	wrap := tr.NewElement("div", NewStyle())
+	new1 := details()
+	tr.AppendChild(wrap, new1)
+	tr.InsertBefore(root, wrap, old)
+	p.Frame()
+	if !p.hasAttr(old, "open") || p.hasAttr(new1, "open") {
+		t.Fatalf("old open = %v, inserted open = %v; want true, false", p.hasAttr(old, "open"), p.hasAttr(new1, "open"))
+	}
+}

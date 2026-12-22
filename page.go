@@ -338,10 +338,12 @@ type Page struct {
 	clickFrom *ptrEvent // the pointer click being delivered, for a click a label forwards
 	// defaultSummary is the details element a key is activating through its
 	// default summary. opened lists the details elements opened since their
-	// name groups were last settled, and detailsTask where the queued toggle
-	// task of each is in toggleQueue.
+	// name groups were last settled, joinedGroup the named ones that have
+	// arrived since, and detailsTask where the queued toggle task of each is
+	// in toggleQueue.
 	defaultSummary NodeID
 	opened         []NodeID
+	joinedGroup    map[NodeID]bool
 	detailsTask    map[NodeID]int
 	smooth         []smoothScroll        // smooth scrolls in flight
 	sa             *scriptAnims          // script animations
@@ -423,6 +425,7 @@ func NewPage(opts Options) *Page {
 	p := &Page{opts: opts, limits: opts.Limits, ts: newTextState()}
 	p.tree = newTree(p.limits, p.note)
 	p.tree.opened = p.noteOpen
+	p.tree.joined = p.noteJoinedGroup
 	if defaulted && opts.Fonts.Len() == 0 {
 		// Text with no font takes no room; say why once, where a host will look.
 		p.bag.once(DiagMissingGlyph, "no fonts are registered: import recursiveai.org/go/onerender/defaultfonts, or pass Options.Fonts")

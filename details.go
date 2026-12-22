@@ -1,5 +1,7 @@
 package onerender
 
+import "slices"
+
 // Details elements (HTML Standard section 4.11.1): a click on the summary
 // opens and closes one, its toggle event follows as a task, and those that
 // share a name are exclusive.
@@ -122,6 +124,7 @@ func (p *Page) inDefaultSummary(details NodeID, x, y float64) bool {
 // toggleDetails opens a closed details element and closes an open one, as
 // the other default actions change attributes (see [Page.SetAttributeEditor]).
 func (p *Page) toggleDetails(id NodeID) {
+	p.settleDetails() // what the document brought comes before the click
 	p.editAttr(id, "open", "", p.hasAttr(id, "open"))
 	p.settleDetails()
 }
@@ -158,34 +161,48 @@ func (p *Page) noteOpen(id NodeID, open bool) {
 	p.toggleQueue = append(p.toggleQueue, toggleTask{id, EventToggle, from, to})
 }
 
-// settleDetails closes the other open members of the name group of each
-// details element opened since it last ran; of several opened in one group,
-// the last stays open.
+// noteJoinedGroup is told that a details element with a name arrived in the
+// tree or was renamed. If its group already has an open member, it is the one
+// that closes (HTML Standard section 4.11.1, ensuring details exclusivity by
+// closing the given element).
+func (p *Page) noteJoinedGroup(id NodeID) {
+	if p.joinedGroup == nil {
+		p.joinedGroup = map[NodeID]bool{}
+	}
+	p.joinedGroup[id] = true
+}
+
+// settleDetails leaves at most one details element of each name group open,
+// after elements were opened or joined a group since it last ran. An element
+// that was opened closes the others (of several opened, the last stays open);
+// one that joined a group with an open member closes itself, and of members
+// that all joined together, as when a document loads, the first stays open.
 func (p *Page) settleDetails() {
-	if len(p.opened) == 0 {
+	if len(p.opened) == 0 && len(p.joinedGroup) == 0 {
 		return
 	}
 	t := p.tree
-	var keep map[string]NodeID
+	joined := p.joinedGroup
+	p.joinedGroup = nil
+	keep := map[string]NodeID{}
 	for i := len(p.opened) - 1; i >= 0; i-- {
 		id := p.opened[i]
-		if !t.valid(id) || t.nodes[id].tag != "details" || !p.hasAttr(id, "open") {
+		if joined[id] || !p.openDetails(id) || !t.attached(id) {
 			continue
 		}
 		if name, _ := t.Attr(id, "name"); name != "" {
 			if _, ok := keep[name]; !ok {
-				if keep == nil {
-					keep = map[string]NodeID{}
-				}
 				keep[name] = id
 			}
 		}
 	}
 	p.opened = p.opened[:0]
-	if keep == nil {
+	if len(keep) == 0 && len(joined) == 0 {
 		return
 	}
-	var others []NodeID
+	// The open members of each name, in tree order.
+	var names []string
+	groups := map[string][]NodeID{}
 	stack := []NodeID{t.root}
 	for len(stack) > 0 {
 		n := stack[len(stack)-1]
@@ -193,17 +210,53 @@ func (p *Page) settleDetails() {
 		if !t.valid(n) {
 			continue
 		}
-		if t.nodes[n].tag == "details" && p.hasAttr(n, "open") {
-			name, _ := t.Attr(n, "name")
-			if k, ok := keep[name]; ok && k != n {
-				others = append(others, n)
+		if p.openDetails(n) {
+			if name, _ := t.Attr(n, "name"); name != "" {
+				if groups[name] == nil {
+					names = append(names, name)
+				}
+				groups[name] = append(groups[name], n)
 			}
 		}
 		for c := t.nodes[n].last; c != NoNode; c = t.nodes[c].prev {
 			stack = append(stack, c)
 		}
 	}
-	for _, n := range others {
+	var closing []NodeID
+	for _, name := range names {
+		g := groups[name]
+		if k, ok := keep[name]; ok {
+			for _, n := range g {
+				if n != k {
+					closing = append(closing, n)
+				}
+			}
+			continue
+		}
+		// Without an opening, only a member that just joined gives way.
+		stay := g[0]
+		if i := slices.IndexFunc(g, func(n NodeID) bool { return !joined[n] }); i >= 0 {
+			stay = g[i]
+		}
+		for _, n := range g {
+			if n != stay && joined[n] {
+				closing = append(closing, n)
+			}
+		}
+	}
+	for _, n := range closing {
 		p.editAttr(n, "open", "", true)
 	}
+}
+
+func (p *Page) openDetails(id NodeID) bool {
+	return p.tree.valid(id) && p.tree.nodes[id].tag == "details" && p.hasAttr(id, "open")
+}
+
+// attached reports whether a node is part of the tree under the root.
+func (t *Tree) attached(id NodeID) bool {
+	for t.nodes[id].parent != NoNode {
+		id = t.nodes[id].parent
+	}
+	return id == t.root
 }
