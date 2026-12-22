@@ -691,6 +691,10 @@ type nodeCold struct {
 	loadGen uint32
 	// imgListed says the node is in the tree's imgTouched list.
 	imgListed bool
+	// picStyle is the style of an img sized by a source element's attributes,
+	// picBase the one the cascade computed, and picSig the attributes.
+	picStyle, picBase *Style
+	picSig            string
 	// canvas is the image table entry of a canvas element's bitmap.
 	canvas ImageHandle
 }

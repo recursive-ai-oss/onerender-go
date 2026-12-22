@@ -76,6 +76,9 @@ func (p *Page) resolveGenerated() {
 			p.syncMarker(id)
 		}
 		if n.pseudo == PseudoNone {
+			if n.tag == "img" {
+				p.syncPictureSize(id)
+			}
 			if n.tag == "img" || n.tag == "input" && (n.cd().altMode || inputType(t, id) == "image") {
 				p.syncImageFallback(id)
 			}
