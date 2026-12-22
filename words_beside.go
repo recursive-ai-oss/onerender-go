@@ -72,8 +72,19 @@ func endsLine(f *Fragment) bool {
 }
 
 // lineEndWord returns what a double click at the end of a line selects, with
-// the caret at pos in the fragment f.
-func (p *Page) lineEndWord(pos TextPosition, f *Fragment) (TextPosition, TextPosition) {
+// the caret at pos in the fragment f, for a pointer at x.
+func (p *Page) lineEndWord(pos TextPosition, f *Fragment, x float64) (TextPosition, TextPosition) {
+	// Beside a table, whichever row the pointer is level with, the table
+	// counts as one block that ends with its last text.
+	table := p.enclosingTable(pos.Node)
+	if table != NoNode {
+		r, ok := p.BoundingClientRect(table)
+		if last := p.lastTextIn(table); ok && x >= r.X+r.W && last != NoNode {
+			pos = TextPosition{last, utf16Len(p.tree.Text(last))}
+		} else {
+			table = NoNode
+		}
+	}
 	run := p.textRunAround(pos.Node)
 	data, off := run.text, run.offset(pos)
 	collapse := f.Box.Style.Collapse
@@ -103,17 +114,14 @@ func (p *Page) lineEndWord(pos TextPosition, f *Fragment) (TextPosition, TextPos
 		case br:
 			at := p.beforeNode(next)
 			return at, TextPosition{at.Node, at.Offset + 1}
-		case cell != NoNode && next == NoNode:
-			// Right of a table with nothing after it, the last word is
-			// picked and the selection runs on past the table.
-			if table := p.enclosingTable(cell); table != NoNode {
-				from, _ := run.span(lastWordBefore(data, off, !preserved))
-				at := p.beforeNode(table)
-				return from, TextPosition{at.Node, at.Offset + 1}
-			}
-			return pos, pos
-		case cell != NoNode && !p.within(next, cell):
-			// Right of a table row there is nothing to select.
+		case table != NoNode && next == NoNode:
+			// Nothing follows the table: its last word is picked and the
+			// selection runs on past it.
+			from, _ := run.span(lastWordBefore(data, off, !preserved))
+			at := p.beforeNode(table)
+			return from, TextPosition{at.Node, at.Offset + 1}
+		case table == NoNode && cell != NoNode && (next == NoNode || !p.within(next, cell)):
+			// Right of the text in a table cell there is nothing to select.
 			return pos, pos
 		case next != NoNode && p.blockOf(next) != block:
 			// The break between the blocks: up to before the text that
@@ -202,6 +210,19 @@ func (p *Page) contentAfter(node NodeID) (next NodeID, br bool) {
 // beforeNode is the position in n's parent just before n.
 func (p *Page) beforeNode(n NodeID) TextPosition {
 	return TextPosition{p.tree.nodes[n].parent, p.indexInParent(n)}
+}
+
+// lastTextIn returns the last selectable text shown inside n, or NoNode.
+func (p *Page) lastTextIn(n NodeID) NodeID {
+	t := p.tree
+	frags := p.fragIndex()
+	last := NoNode
+	for at, steps := p.preNext(n), 0; at != NoNode && steps < 1<<20 && p.within(at, n); at, steps = p.preNext(at), steps+1 {
+		if nd := &t.nodes[at]; nd.kind == NodeText && !nd.synth && nd.pseudo == PseudoNone && int(at) < len(frags) && len(frags[at]) > 0 && p.userSelectOf(nd.parent) != UserSelectNone {
+			last = at
+		}
+	}
+	return last
 }
 
 // enclosingTable returns the table a cell is in, or NoNode.
