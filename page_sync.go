@@ -75,6 +75,7 @@ func (p *Page) loadDocument(doc *onehtml.Document, opts ...onehtml.StyleOption) 
 	p.opened, p.detailsTask, p.joinedGroup, p.unannounced = p.opened[:0], nil, nil, nil
 	// Events still queued belong to the document that is going.
 	p.imageQueue = nil
+	p.loadFired, p.askedGen = false, 0
 	p.lastShape = ^uint64(0)
 	p.scrollGroups = nil
 	// The tree holds about a node per DOM node; making room once avoids

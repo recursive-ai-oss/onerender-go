@@ -78,6 +78,10 @@ type Options struct {
 	// platform shows none (iOS Safari). The zero value shows handles, as
 	// desktop browsers and Chrome for Android do.
 	NoResizeHandles bool
+	// NoWindowLoad keeps the page from firing the window's load event (see
+	// [EventLoad]), for a host that dispatches its own, after its scripts have
+	// run for instance. The zero value fires it.
+	NoWindowLoad bool
 	// NoUserAgentStyles lays the document out without the user-agent style
 	// sheet.
 	NoUserAgentStyles bool
@@ -367,6 +371,8 @@ type Page struct {
 	lateStyle    bool
 	imageQueue   []imageTaskQueued
 	imgChecks    int            // image elements looked at for events, for tests
+	loadFired    bool           // the window's load event of this document has fired
+	askedGen     uint64         // one past the tree generation askUnpainted last saw
 	sel          *docSelection  // the selection of document text, nil for none
 	edit         *hostEditState // editing state of the contenteditable hosts
 	spell        *spellState    // spell checking, nil without a host

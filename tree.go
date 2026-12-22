@@ -318,6 +318,9 @@ func (t *Tree) Attr(id NodeID, name string) (string, bool) {
 // SetAttr sets an attribute. Attributes carry no style; layout reads only a
 // few of them (such as src, width and height of images, and the type of
 // controls).
+//
+// Setting an attribute to the value it has changes nothing, except that one
+// naming a picture loads it again (see [ImageState]).
 func (t *Tree) SetAttr(id NodeID, name, value string) {
 	if !t.valid(id) || t.nodes[id].kind != NodeElement {
 		return
@@ -326,6 +329,7 @@ func (t *Tree) SetAttr(id NodeID, name, value string) {
 	for i := range n.attrs {
 		if n.attrs[i].Name == name {
 			if n.attrs[i].Value == value {
+				t.reloadImage(id, name)
 				return
 			}
 			n.attrs[i].Value = value
@@ -683,6 +687,8 @@ type nodeCold struct {
 	// loadDone says it was queued.
 	loadKey  string
 	loadDone bool
+	// loadGen counts the times the same source was loaded again.
+	loadGen uint32
 	// imgListed says the node is in the tree's imgTouched list.
 	imgListed bool
 	// canvas is the image table entry of a canvas element's bitmap.
