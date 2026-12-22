@@ -598,13 +598,8 @@ func (p *Page) blockLevel(n NodeID) bool {
 // caret.
 func (p *Page) deleteTarget(host NodeID, at TextPosition, fwd, word bool) (TextPosition, bool) {
 	if word && p.tree.Kind(at.Node) == NodeText {
-		d := p.tree.Text(at.Node)
-		to := wordLeft(d, at.Offset)
-		if fwd {
-			to = wordRight(d, at.Offset)
-		}
-		if to != at.Offset {
-			return TextPosition{at.Node, to}, true
+		if to, ok := p.textRunAround(at.Node).wordStop(at, fwd); ok {
+			return to, true
 		}
 	}
 	return p.stepStop(host, at, fwd)
@@ -926,13 +921,8 @@ func (p *Page) wordStop(host NodeID, at TextPosition, fwd bool) (TextPosition, b
 	cur := at
 	for i := 0; i < 4; i++ {
 		if p.tree.Kind(cur.Node) == NodeText {
-			d := p.tree.Text(cur.Node)
-			to := wordLeft(d, cur.Offset)
-			if fwd {
-				to = wordRight(d, cur.Offset)
-			}
-			if to != cur.Offset {
-				return TextPosition{cur.Node, to}, true
+			if to, ok := p.textRunAround(cur.Node).wordStop(cur, fwd); ok {
+				return to, true
 			}
 		}
 		nx, ok := p.stepStop(host, cur, fwd)
@@ -1069,12 +1059,14 @@ func (p *Page) pressHost(host NodeID, in PointerInput, count int) {
 	case in.Modifiers&ModShift != 0 && count == 1 && p.sel != nil && p.EditingHost(p.sel.anchor.Node) == host:
 		p.setDocSelection(p.sel.anchor, pos, true)
 	case count == 2 && p.tree.Kind(pos.Node) == NodeText:
-		d := p.tree.Text(pos.Node)
-		a, b := wordAt(d, pos.Offset)
-		if f := p.fragmentNear(pos.Node, in.X, in.Y); f != nil && p.atLineEnd(f, pos.Offset) && (a == b || a == pos.Offset && !strings.HasPrefix(d[byteAt(d, a):], "\n")) {
-			a, b = lastWordBefore(d, pos.Offset, true)
+		run := p.textRunAround(pos.Node)
+		d, off := run.text, run.offset(pos)
+		a, b := wordAt(d, off)
+		if f := p.fragmentNear(pos.Node, in.X, in.Y); f != nil && p.atLineEnd(f, pos.Offset) && (a == b || a == off && !strings.HasPrefix(d[byteAt(d, a):], "\n")) {
+			a, b = lastWordBefore(d, off, true)
 		}
-		p.setDocSelection(TextPosition{pos.Node, a}, TextPosition{pos.Node, b}, false)
+		from, to := run.span(a, b)
+		p.setDocSelection(from, to, false)
 	case count >= 3:
 		p.selectHostBlock(host, pos)
 	default:

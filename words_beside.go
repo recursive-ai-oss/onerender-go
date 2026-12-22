@@ -71,11 +71,11 @@ func endsLine(f *Fragment) bool {
 	return false
 }
 
-// lineEndWord returns what a double click at the end of a line selects: off is
-// the caret's offset in the text node, at the end of a line of its text.
-func (p *Page) lineEndWord(node NodeID, f *Fragment, off int) (TextPosition, TextPosition) {
-	data := p.tree.Text(node)
-	n := utf16Len(data)
+// lineEndWord returns what a double click at the end of a line selects, with
+// the caret at pos in the fragment f.
+func (p *Page) lineEndWord(pos TextPosition, f *Fragment) (TextPosition, TextPosition) {
+	run := p.textRunAround(pos.Node)
+	data, off := run.text, run.offset(pos)
 	collapse := f.Box.Style.Collapse
 	preserved := collapse == WhiteSpaceCollapsePreserve || collapse == WhiteSpaceCollapseBreakSpaces
 	rest, _ := unitToByte(data, off)
@@ -84,18 +84,19 @@ func (p *Page) lineEndWord(node NodeID, f *Fragment, off int) (TextPosition, Tex
 		for i := rest; i < len(data); i++ {
 			if data[i] == '\n' {
 				at := off + utf16Len(data[rest:i])
-				return TextPosition{node, at}, TextPosition{node, at + 1}
+				return run.span(at, at+1)
 			}
 			if !isCollapsibleSpace(data[i]) {
 				break
 			}
 		}
 	}
-	more := false // the node goes on, on a later line
+	more := false // the run goes on, on a later line
 	for i := rest; i < len(data) && !more; i++ {
 		more = !isCollapsibleSpace(data[i])
 	}
 	if !more {
+		node := run.nodes[len(run.nodes)-1]
 		next, br := p.contentAfter(node)
 		block := p.blockOf(node)
 		switch cell := p.enclosingCell(node); {
@@ -103,16 +104,15 @@ func (p *Page) lineEndWord(node NodeID, f *Fragment, off int) (TextPosition, Tex
 			return TextPosition{next, 0}, TextPosition{next, 1}
 		case cell != NoNode && (next == NoNode || !p.within(next, cell)):
 			// Right of a table row there is nothing to select.
-			return TextPosition{node, off}, TextPosition{node, off}
+			return pos, pos
 		case next != NoNode && p.blockOf(next) != block:
 			if p.tree.Kind(next) != NodeText {
-				return TextPosition{node, off}, TextPosition{node, off}
+				return pos, pos
 			}
-			return TextPosition{node, n}, TextPosition{next, 0}
+			return run.point(run.length, true), TextPosition{next, 0}
 		}
 	}
-	a, b := lastWordBefore(data, off, !preserved || more)
-	return TextPosition{node, a}, TextPosition{node, b}
+	return run.span(lastWordBefore(data, off, !preserved || more))
 }
 
 // lastWordBefore returns the segment of s that ends a line at off. With
