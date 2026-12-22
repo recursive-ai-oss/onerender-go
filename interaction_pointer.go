@@ -46,6 +46,31 @@ type PointerInput struct {
 	ClickCount int
 	// PointerType is the device kind; the zero value is a mouse.
 	PointerType PointerType
+
+	// The rest describes a pen or a contact, and pointer events report it in
+	// the [Event] fields of the same names (Pointer Events 3). Values outside
+	// a range are brought into it; a NaN reads as zero.
+
+	// Pressure is the normal pressure from 0 to 1. Zero means the host does
+	// not give one: events report 0.5 while a button is down (1 for a touch
+	// contact) and 0 otherwise. It counts only while a button is
+	// down: events of a hover, a release or a "cancel" report 0 whatever
+	// is given (observed in browsers).
+	Pressure float64
+	// TangentialPressure is the barrel pressure from -1 to 1; zero is none.
+	TangentialPressure float64
+	// TiltX and TiltY are the angles in degrees from -90 to 90 between the
+	// pen and the vertical, towards the right and towards the user; events
+	// report them in whole degrees. Zero is upright.
+	TiltX, TiltY float64
+	// Twist is the clockwise rotation of the pen about its own axis in
+	// degrees; events report it in whole degrees from 0 to 359, an angle
+	// outside that turned into it. Zero is none.
+	Twist float64
+	// Width and Height are the size of the contact in CSS px. Zero, a
+	// negative or a non-finite value means 1, as for a device that cannot
+	// measure the contact.
+	Width, Height float64
 }
 
 // buttonMask is the bit of MouseEvent.buttons a button sets (UI Events
@@ -131,7 +156,8 @@ func (p *Page) fireMouse(typ string, target NodeID, e ptrEvent, bubbles, cancela
 		}
 		if isPtr {
 			ev.Button = e.button
-			ev.PointerID, ev.IsPrimary, ev.PointerType, ev.Pressure = e.pointer, !e.secondary, in.PointerType.String(), e.pressure
+			ev.PointerID, ev.IsPrimary, ev.PointerType = e.pointer, !e.secondary, in.PointerType.String()
+			ev.fillPointer(&in, e.pressure)
 			return
 		}
 		ev.Button = 0
@@ -237,7 +263,8 @@ func (p *Page) crossingFrom(from NodeID, oldChain []NodeID, to NodeID, e ptrEven
 // under it, places the caret, changes a slider, opens a drop-down or selects
 // a listbox row; the release that follows on the same element is a click,
 // which activates checkboxes, radio buttons and buttons. A touch pointer
-// makes its mouse events when it lifts.
+// makes its mouse events when it lifts; a pen hovers and makes its mouse
+// events as they happen, as a mouse does, with a pointerId of its own.
 //
 // Input over an iframe, object or embed that shows a document belongs to that
 // document (see [Page.FrameDocument]): its elements get the events with
@@ -264,8 +291,12 @@ func (p *Page) pointer(in PointerInput) {
 	}
 	st := p.in()
 	st.lastKey = false
-	touch := in.PointerType != PointerMouse
-	e := ptrEvent{in: in, button: -1, pointer: 1, buttons: st.buttons}
+	// A pen hovers and clicks as a mouse does; only a finger is a touch.
+	touch := in.PointerType == PointerTouch
+	e := ptrEvent{in: in, button: -1, pointer: MousePointerID, buttons: st.buttons}
+	if in.PointerType == PointerPen {
+		e.pointer = st.penPointer()
+	}
 	if touch {
 		e.pointer = st.touchPtr
 		if e.pointer == 0 {
@@ -281,6 +312,7 @@ func (p *Page) pointer(in PointerInput) {
 				t := st.touchTarget
 				st.touchDown, st.buttons, e.buttons = false, 0, 0
 				e.in.X, e.in.Y = st.touchX, st.touchY
+				e.noContact()
 				p.fireMouse("pointercancel", t, e, true, false)
 				p.captureEnd(e.pointer, e)
 				p.touchLeave(t, e)
@@ -288,12 +320,23 @@ func (p *Page) pointer(in PointerInput) {
 			st.active = NoNode
 			return
 		}
+		if in.Action == PointerCancel {
+			e.noContact()
+		}
+		if in.Action == PointerCancel && in.PointerType == PointerPen && st.buttons != 0 {
+			p.cancelPen(e)
+			return
+		}
 		// the pointer leaves the window: browsers report it at (-1, -1)
 		e.in.X, e.in.Y = -1, -1
-		if st.hover != NoNode {
-			old := st.hover
-			st.hover = NoNode
-			p.crossing(old, NoNode, e, 3)
+		from, old := p.boundaryFrom(e.pointer), st.hover
+		st.hover, st.hoverPtr = NoNode, 0
+		if in.PointerType == PointerPen {
+			st.penPtr = 0
+		}
+		p.crossing(from, NoNode, e, 1)
+		p.crossing(old, NoNode, e, 2)
+		if old != NoNode {
 			p.restyleInteraction()
 		}
 		st.active = NoNode
@@ -329,20 +372,18 @@ func (p *Page) pointer(in PointerInput) {
 		}
 		// A captured pointer's events go to the capture target wherever the
 		// pointer is, after the capture that changed has been announced.
-		p.captureLost(MousePointerID, e)
-		if ct, ok := p.captureTarget(MousePointerID); ok {
+		p.captureLost(e.pointer, e)
+		if ct, ok := p.captureTarget(e.pointer); ok {
 			t = ct
 		}
-		if t != st.hover {
-			old := st.hover
-			st.hover = t
-			p.crossing(old, t, e, 1)
-			p.captureGot(MousePointerID, e)
+		from, old := p.boundaryFrom(e.pointer), st.hover
+		st.hover = t
+		p.crossing(from, t, e, 1)
+		p.captureGot(e.pointer, e)
+		if t != old {
 			p.crossing(old, t, e, 2)
 			st.hoverChain = p.ancestors(t)
 			p.restyleInteraction()
-		} else {
-			p.captureGot(MousePointerID, e)
 		}
 		st.inPage = real != NoNode
 		st.ptrX, st.ptrY, st.ptrKnown = in.X, in.Y, true
@@ -464,11 +505,10 @@ func (p *Page) pointerDown(in PointerInput, e ptrEvent, touch bool) {
 		p.restyleInteraction()
 		return
 	}
-	if t != st.hover {
-		old := st.hover
-		st.hover = t
-		p.crossing(old, t, e, 3)
-	}
+	from, old := p.boundaryFrom(e.pointer), st.hover
+	st.hover = t
+	p.crossing(from, t, e, 1)
+	p.crossing(old, t, e, 2)
 	st.inPage = true
 	st.downTarget = t
 	st.navStart, st.hasNav = t, true
@@ -601,19 +641,19 @@ func (p *Page) pointerUp(in PointerInput, e ptrEvent, touch bool) {
 		return
 	}
 	real := t
-	p.captureLost(MousePointerID, e)
-	ct, captured := p.captureTarget(MousePointerID)
+	p.captureLost(e.pointer, e)
+	ct, captured := p.captureTarget(e.pointer)
 	if captured {
 		t = ct
 	}
-	if t != st.hover && t != NoNode {
-		old := st.hover
+	if t != NoNode {
+		from, old := p.boundaryFrom(e.pointer), st.hover
 		st.hover = t
-		p.crossing(old, t, e, 1)
-		p.captureGot(MousePointerID, e)
+		p.crossing(from, t, e, 1)
+		p.captureGot(e.pointer, e)
 		p.crossing(old, t, e, 2)
 	} else {
-		p.captureGot(MousePointerID, e)
+		p.captureGot(e.pointer, e)
 	}
 	if t == NoNode {
 		t = down
@@ -625,7 +665,7 @@ func (p *Page) pointerUp(in PointerInput, e ptrEvent, touch bool) {
 		p.fireMouse("mouseup", target, e, true, true)
 	}
 	// The capture ends with the release, after the mouse events of it.
-	p.captureEnd(MousePointerID, e)
+	p.captureEnd(e.pointer, e)
 	if p.sel != nil {
 		p.sel.dragging = false
 	}

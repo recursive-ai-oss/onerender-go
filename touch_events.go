@@ -48,7 +48,8 @@ type TouchPoint struct {
 	// screen that cannot measure the contact reports.
 	RadiusX, RadiusY, RotationAngle float64
 	// Force is the pressure from 0 to 1; zero is 1, as for a screen that
-	// cannot measure it.
+	// cannot measure it. The contact's pointer events report it as their
+	// pressure, and twice the radii as their width and height.
 	Force float64
 }
 
@@ -258,6 +259,17 @@ func (p *Page) fireTouch(typ string, target NodeID, changed []Touch, cancelable 
 	})
 }
 
+// input is the pointer input of a contact: its pressure and its size, the
+// diameters of the contact ellipse (Pointer Events 3, width and height). A
+// lift leaves both out: the pointer no longer touches anything.
+func (c *touchContact) input(a PointerAction) PointerInput {
+	in := PointerInput{Action: a, X: c.x, Y: c.y, PointerType: PointerTouch}
+	if a != PointerUp {
+		in.Pressure, in.Width, in.Height = c.force, 2*c.rx, 2*c.ry
+	}
+	return in
+}
+
 func (p *Page) touchPointerEvent(c *touchContact, in PointerInput, button, buttons int, pressure float64) ptrEvent {
 	in.PointerType = PointerTouch
 	return ptrEvent{in: in, button: button, pointer: c.ptr, pressure: pressure, buttons: buttons, secondary: !c.primary}
@@ -273,7 +285,7 @@ func (p *Page) touchPress(pt TouchPoint) {
 	if len(st.contacts) == 0 && !st.touchDown {
 		c.primary = true
 		st.gesture = touchGesture{startX: pt.X, startY: pt.Y, lastX: pt.X, lastY: pt.Y, allowed: panAll}
-		p.pointer(PointerInput{Action: PointerDown, X: pt.X, Y: pt.Y, PointerType: PointerTouch})
+		p.pointer(c.input(PointerDown))
 		if !st.touchDown {
 			return // a popup took the press
 		}
@@ -284,7 +296,7 @@ func (p *Page) touchPress(pt TouchPoint) {
 		}
 		c.ptr = st.nextTouchPtr
 		st.nextTouchPtr++
-		e := p.touchPointerEvent(&c, PointerInput{X: pt.X, Y: pt.Y}, 0, 1, 1)
+		e := p.touchPointerEvent(&c, c.input(PointerDown), 0, 1, 1)
 		p.crossing(NoNode, t, e, 1)
 		p.fireMouse("pointerdown", t, e, true, true)
 		p.captureImplicit(c.ptr, t)
@@ -329,9 +341,9 @@ func (p *Page) touchMove(points []TouchPoint) {
 		}
 		c.x, c.y = pt.X, pt.Y
 		if c.primary && st.touchDown {
-			p.pointer(PointerInput{Action: PointerMove, X: pt.X, Y: pt.Y, PointerType: PointerTouch})
+			p.pointer(c.input(PointerMove))
 		} else if !c.primary {
-			e := p.touchPointerEvent(c, PointerInput{X: pt.X, Y: pt.Y}, -1, 1, 1)
+			e := p.touchPointerEvent(c, c.input(PointerMove), -1, 1, 1)
 			target := c.target
 			if ct, ok := p.captureTarget(c.ptr); ok {
 				target = ct
@@ -521,7 +533,11 @@ func (p *Page) cancelPanPointer() {
 		return
 	}
 	t := st.touchTarget
-	e := ptrEvent{in: PointerInput{PointerType: PointerTouch}, pointer: st.touchPtr}
+	in := PointerInput{PointerType: PointerTouch}
+	if len(st.contacts) > 0 {
+		in.Width, in.Height = 2*st.contacts[0].rx, 2*st.contacts[0].ry
+	}
+	e := ptrEvent{in: in, pointer: st.touchPtr}
 	st.touchDown, st.buttons = false, 0
 	p.fireMouse("pointercancel", t, e, true, false)
 	p.captureEnd(e.pointer, e)
@@ -543,14 +559,14 @@ func (p *Page) touchLift(id int) {
 	var tap func()
 	if c.primary && st.touchDown {
 		st.deferTap = true
-		p.pointer(PointerInput{Action: PointerUp, X: c.x, Y: c.y, PointerType: PointerTouch})
+		p.pointer(c.input(PointerUp))
 		st.deferTap = false
 		tap = p.flushTap
 		if g.blocked {
 			tap = func() { st.pendingTap = nil }
 		}
 	} else if !c.primary {
-		e := p.touchPointerEvent(&c, PointerInput{X: c.x, Y: c.y}, 0, 0, 0)
+		e := p.touchPointerEvent(&c, c.input(PointerUp), 0, 0, 0)
 		target := c.target
 		if ct, ok := p.captureTarget(c.ptr); ok {
 			target = ct
@@ -612,9 +628,9 @@ func (p *Page) touchCancelAll() {
 			targets = append(targets, c.target)
 		}
 		if c.primary && st.touchDown {
-			p.pointer(PointerInput{Action: PointerCancel, PointerType: PointerTouch})
+			p.pointer(c.input(PointerCancel))
 		} else if !c.primary {
-			e := p.touchPointerEvent(c, PointerInput{X: c.x, Y: c.y}, -1, 0, 0)
+			e := p.touchPointerEvent(c, c.input(PointerCancel), -1, 0, 0)
 			p.fireMouse("pointercancel", c.target, e, true, false)
 			p.captureEnd(c.ptr, e)
 			p.touchLeave(c.target, e)

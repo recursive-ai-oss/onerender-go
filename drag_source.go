@@ -98,6 +98,7 @@ func (p *Page) dragMove(in PointerInput, e ptrEvent) bool {
 	}
 	// The page takes the pointer over for the drag.
 	e.button, e.buttons = -1, 0
+	e.noContact()
 	p.fireMouse("pointercancel", src, e, true, false)
 	st.downTarget, st.active, st.suppressMouse = NoNode, NoNode, false
 	st.xd = xd

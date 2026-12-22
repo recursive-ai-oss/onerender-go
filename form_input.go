@@ -66,21 +66,26 @@ type interaction struct {
 	touchStartY    float64
 	touchMoved     bool // the touch went farther than the slop: it is a pan, not a tap
 	touchPtr       int  // the pointerId of the touch in progress, or the last one
-	nextTouchPtr   int  // the pointerId the next touch contact takes (from 2)
-	caps           pointerCaps
-	contacts       []touchContact // the contacts of a Touch call that are down
-	gesture        touchGesture
-	deferTap       bool
-	dragCand       dragCandidate // a press on a draggable element
-	compQuiet      bool          // a composition ended by a blur makes no input event
-	pendingTap     *tapInfo
-	pageBlurred    bool   // focus left the page by Tab
-	suppressMouse  bool   // a canceled pointerdown keeps mouse events away until release
-	drag           NodeID // the text control a selection drag is in
-	dragRange      NodeID // the range being dragged
-	navStart       NodeID // the sequential navigation starting point, when hasNav
-	hasNav         bool
-	xd             *extDrag // a drag that began outside the page
+	penPtr         int  // the pointerId of the pen in range, 0 without one
+	// hoverPtr is the mouse or pen pointer hover follows, and otherPtr the
+	// other one with the element its pointer events were left over.
+	hoverPtr, otherPtr int
+	otherOver          NodeID
+	nextTouchPtr       int // the pointerId the next touch contact takes (from 2)
+	caps               pointerCaps
+	contacts           []touchContact // the contacts of a Touch call that are down
+	gesture            touchGesture
+	deferTap           bool
+	dragCand           dragCandidate // a press on a draggable element
+	compQuiet          bool          // a composition ended by a blur makes no input event
+	pendingTap         *tapInfo
+	pageBlurred        bool   // focus left the page by Tab
+	suppressMouse      bool   // a canceled pointerdown keeps mouse events away until release
+	drag               NodeID // the text control a selection drag is in
+	dragRange          NodeID // the range being dragged
+	navStart           NodeID // the sequential navigation starting point, when hasNav
+	hasNav             bool
+	xd                 *extDrag // a drag that began outside the page
 	// drop-down
 	open    NodeID
 	hi      int
