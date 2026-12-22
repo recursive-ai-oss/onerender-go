@@ -104,6 +104,16 @@ type Event struct {
 	PointerType                                      string
 	IsPrimary                                        bool
 	Pressure                                         float64
+	// The pen and contact attributes of pointer events, as [PointerInput]
+	// describes them (Pointer Events 3, the PointerEvent interface). Width and
+	// Height are 1 and AltitudeAngle is pi/2 for a device that reports no
+	// contact size or tilt; all are zero on other events, click included.
+	TangentialPressure, Width, Height float64
+	TiltX, TiltY, Twist               int
+	// AltitudeAngle and AzimuthAngle are the tilt as spherical angles in
+	// radians: from the surface, and clockwise from the X axis towards the
+	// user.
+	AltitudeAngle, AzimuthAngle float64
 	// Touch events: the contacts on the surface, those that went down on the
 	// event's target, and those the event is about.
 	Touches, TargetTouches, ChangedTouches []Touch
@@ -303,6 +313,11 @@ func (p *Page) DispatchEvent(target NodeID, ev *Event) bool {
 	}
 	ev.Target = target
 	ev.Path = p.eventPath(target)
+	// A load event does not travel from the document to the window (DOM
+	// Standard, a document's "get the parent").
+	if n := len(ev.Path); ev.Type == EventLoad && n > 1 && ev.Path[n-1] == NodeWindow {
+		ev.Path = ev.Path[:n-1]
+	}
 	shadow := p.shadowEvents() && target != NodeDocument && target != NodeWindow
 	if shadow && !ev.Composed {
 		ev.Path = p.trimNotComposed(ev.Path)

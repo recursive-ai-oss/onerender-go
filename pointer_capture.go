@@ -23,8 +23,9 @@ var ErrNoSuchPointer = errors.New("onerender: no active pointer has that ID")
 // is not in the document: the DOM's InvalidStateError.
 var ErrNotConnected = errors.New("onerender: the element is not in the document")
 
-// MousePointerID is the pointerId of the mouse. Touch pointers take the IDs
-// from 2 up, one per contact, in the order the contacts went down.
+// MousePointerID is the pointerId of the mouse. Touch contacts and pens take
+// the IDs from 2 up, one each, in the order they arrive; a pen keeps its ID
+// until it leaves the window.
 const MousePointerID = 1
 
 // pointerCaps is the capture state of the pointers.
@@ -74,6 +75,9 @@ func (p *Page) pointerActive(id int) bool {
 		return true
 	}
 	st := p.in()
+	if st.penPtr != 0 && id == st.penPtr {
+		return true
+	}
 	if st.touchDown && id == st.touchPtr {
 		return true
 	}
@@ -88,7 +92,7 @@ func (p *Page) pointerActive(id int) bool {
 // pointerButtonsDown reports whether a pointer is in the active buttons
 // state: a mouse with a button held, a touch in contact.
 func (p *Page) pointerButtonsDown(id int) bool {
-	if id == MousePointerID {
+	if id == MousePointerID || p.in().penPtr != 0 && id == p.in().penPtr {
 		return p.in().buttons != 0
 	}
 	return true

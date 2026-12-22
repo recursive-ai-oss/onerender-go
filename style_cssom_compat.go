@@ -17,6 +17,15 @@ import (
 // resolve. ok is false when v stands.
 func (p *Page) compatValue(id NodeID, name, v string) (string, bool) {
 	switch name {
+	case "overflow", "overflow-x", "overflow-y":
+		// see textareaOverflow
+		if strings.Contains(v, "visible") && p.tree.Tag(id) == "textarea" {
+			v = strings.ReplaceAll(v, "visible", "auto")
+			if v == "auto auto" {
+				v = "auto"
+			}
+			return v, true
+		}
 	case "contain-intrinsic-width", "contain-intrinsic-height", "contain-intrinsic-inline-size", "contain-intrinsic-block-size":
 		return p.containIntrinsicLonghand(id, name)
 	case "writing-mode":

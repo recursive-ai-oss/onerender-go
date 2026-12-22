@@ -559,7 +559,9 @@ func (p *Page) markerImageURL(ist *Style) (string, bool) {
 	if !ok || len(items) != 1 || items[0].kind != contentURL {
 		return "", false
 	}
-	if _, _, loaded := p.imageNamed(items[0].s, false); !loaded {
+	// An image still loading keeps the marker's place, and shows nothing
+	// (observed in browsers).
+	if _, _, loaded := p.imageNamed(items[0].s, false); !loaded && p.awaiting(items[0].s) == nil {
 		return "", false
 	}
 	return items[0].s, true

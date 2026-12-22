@@ -121,6 +121,17 @@ func (p *Page) imageInfo(id NodeID) *replacedInfo {
 			info.pending = true
 		}
 		p.noteMissing(src)
+		// An image still loading is a replaced box of no natural size, which
+		// the width and height attributes and CSS can size, with neither
+		// alternative text nor icon (observed in browsers). Embedded content
+		// shows its fallback until the picture is there.
+		if info.pending && (n.tag == "img" || n.tag == "input") {
+			if n.cd().hasNat {
+				return natural()
+			}
+			info.hasW, info.hasH = true, true
+			return info
+		}
 		info.broken = true
 		if n.cd().hasNat {
 			return natural()

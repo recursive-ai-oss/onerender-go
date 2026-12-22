@@ -13,8 +13,8 @@ import (
 func (c *layoutCtx) replacedInfo(b *Box) *replacedInfo {
 	info := c.replacedInfoRaw(b)
 	if b.Style.Contain&ContainSize == 0 {
-		if info.broken && info.ratio == 0 && b.Node != NoNode {
-			// An image that cannot be shown still has the aspect ratio its
+		if (info.broken || info.pending) && info.ratio == 0 && b.Node != NoNode {
+			// An image with no picture to show still has the aspect ratio its
 			// width and height attributes give (HTML Standard section 15.4.3).
 			if r := c.p.attrRatio(b.Node); r > 0 {
 				if c.frame.Vertical() {
