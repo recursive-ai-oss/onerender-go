@@ -1,6 +1,8 @@
 package onerender
 
 import (
+	"bytes"
+	"io"
 	"math"
 	"recursiveai.org/go/onehtml"
 	"strconv"
@@ -31,8 +33,23 @@ type File struct {
 	// empty for an ordinary pick.
 	RelativePath string
 	// Data is the content, when the host wants the page to keep it for
-	// whoever reads the form. It may be nil.
+	// whoever reads the form. It may be nil. Open wins over it when both are
+	// set.
 	Data []byte
+	// Open, when set, opens the content for reading: a lazy source for a file
+	// too large to hold in memory. The page never calls it; whoever reads the
+	// form (a host carrying out a [FormSubmission]) does, through
+	// [File.Reader], and closes what it gets.
+	Open func() (io.ReadCloser, error)
+}
+
+// Reader opens the file's content: through Open when it is set, otherwise
+// over Data (empty when Data is nil). The caller closes the reader.
+func (f File) Reader() (io.ReadCloser, error) {
+	if f.Open != nil {
+		return f.Open()
+	}
+	return io.NopCloser(bytes.NewReader(f.Data)), nil
 }
 
 // FileRequest is what a file input asks the host for.

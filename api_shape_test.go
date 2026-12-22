@@ -2,7 +2,9 @@ package onerender
 
 import (
 	"errors"
+	"io"
 	"math"
+	"strings"
 	"testing"
 )
 
@@ -210,5 +212,66 @@ func TestHostAnswersReportWhetherTheyApplied(t *testing.T) {
 	}
 	if err := p.ShowPopover(div); !errors.Is(err, ErrNotPopover) {
 		t.Errorf("ShowPopover on a div = %v", err)
+	}
+}
+
+func TestFormDataHasSetDeleteAll(t *testing.T) {
+	var f FormData
+	f.Append("a", "1")
+	f.Append("b", "2")
+	f.Append("a", "3")
+	if !f.Has("a") || f.Has("z") {
+		t.Error("Has")
+	}
+	f.Set("a", "9")
+	var got []string
+	for n, v := range f.All() {
+		got = append(got, n+"="+v.Value)
+	}
+	if strings.Join(got, ",") != "a=9,b=2" {
+		t.Errorf("after Set: %v", got)
+	}
+	f.Set("c", "4")
+	f.SetFile("b", File{Name: "x.txt", Data: []byte("hi")})
+	f.Delete("a")
+	got = nil
+	for n, v := range f.All() {
+		if v.File != nil {
+			got = append(got, n+":"+v.File.Name)
+		} else {
+			got = append(got, n+"="+v.Value)
+		}
+	}
+	if strings.Join(got, ",") != "b:x.txt,c=4" || f.Len() != 2 {
+		t.Errorf("after SetFile and Delete: %v", got)
+	}
+	for range f.All() {
+		break
+	}
+}
+
+func TestFileReaderPrefersOpen(t *testing.T) {
+	read := func(f File) string {
+		r, err := f.Reader()
+		if err != nil {
+			t.Fatal(err)
+		}
+		defer r.Close()
+		b, _ := io.ReadAll(r)
+		return string(b)
+	}
+	if got := read(File{Data: []byte("data")}); got != "data" {
+		t.Errorf("Data reader gave %q", got)
+	}
+	if got := read(File{}); got != "" {
+		t.Errorf("empty file gave %q", got)
+	}
+	open := func() (io.ReadCloser, error) { return io.NopCloser(strings.NewReader("lazy")), nil }
+	if got := read(File{Data: []byte("data"), Open: open}); got != "lazy" {
+		t.Errorf("Open did not win: %q", got)
+	}
+	failing := File{Open: func() (io.ReadCloser, error) { return nil, errors.New("gone") }}
+	if _, err := failing.Reader(); err == nil {
+		t.Error("Open error was lost")
 	}
 }
