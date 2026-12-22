@@ -135,12 +135,20 @@ func (p *Page) toggleDetails(id NodeID) {
 // section 4.11.1, the details notification task steps).
 func (p *Page) noteOpen(id NodeID, open bool) {
 	from, to := "closed", "open"
+	i, ok := p.detailsTask[id]
+	if !open && p.unannounced[id] {
+		// Closed for joining a group: an element that nothing was told had
+		// opened sends no event for closing again.
+		delete(p.unannounced, id)
+		if !ok {
+			return
+		}
+	}
 	if !open {
 		from, to = to, from
 	} else {
 		p.opened = append(p.opened, id)
 	}
-	i, ok := p.detailsTask[id]
 	if ok && (i >= len(p.toggleQueue) || p.toggleQueue[i].id != id || p.toggleQueue[i].typ != EventToggle) {
 		ok = false
 		for j, t := range p.toggleQueue {
@@ -223,6 +231,9 @@ func (p *Page) settleDetails() {
 		}
 	}
 	var closing []NodeID
+	if p.unannounced == nil && len(joined) > 0 {
+		p.unannounced = map[NodeID]bool{}
+	}
 	for _, name := range names {
 		g := groups[name]
 		if k, ok := keep[name]; ok {
@@ -245,6 +256,9 @@ func (p *Page) settleDetails() {
 		}
 	}
 	for _, n := range closing {
+		if joined[n] {
+			p.unannounced[n] = true
+		}
 		p.editAttr(n, "open", "", true)
 	}
 }

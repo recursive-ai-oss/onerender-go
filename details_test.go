@@ -181,8 +181,15 @@ func TestDetailsNameGroupsOnArrival(t *testing.T) {
 			}
 		}
 	}
+	var log []string
+	for _, id := range []string{"a", "b"} {
+		p.AddEventListener(byID(t, p, id), "toggle", func(e *Event) { log = append(log, id+" "+e.NewState) }, ListenerOptions{})
+	}
 	p.Frame()
 	open("a", "o")
+	if len(log) != 0 {
+		t.Errorf("toggle events at load %q, want none", log)
+	}
 	// A member that gets its name while open, or is inserted open ahead of the
 	// open one, closes itself.
 	p.editAttr(byID(t, p, "o"), "name", "g", false)

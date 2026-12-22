@@ -902,6 +902,9 @@ type DisplayList struct {
 	// painted, and frames says the list holds such documents.
 	hbias  ImageHandle
 	frames bool
+	// nested holds the pages of the nested documents the paint drew, with the
+	// state each was in.
+	nested []nestedMark
 
 	textUnits int
 	strings   int // alternative texts, link targets and languages of tags
@@ -938,6 +941,8 @@ func (l *DisplayList) Clear() {
 		l.sp.p = nil
 	}
 	l.hbias, l.frames = 0, false
+	clear(l.nested)
+	l.nested = l.nested[:0]
 	l.view = Rect{}
 	l.items = l.items[:0]
 	l.stack = l.stack[:0]
