@@ -2,6 +2,7 @@ package onerender
 
 import (
 	"math"
+	"slices"
 	"sort"
 	"strings"
 	"unicode"
@@ -173,6 +174,9 @@ func (p *Page) textKey(id NodeID, c *ctl, key string, mods Modifiers) bool {
 	n := utf16Len(c.value)
 	a, b := c.selRange()
 	multi := c.kind == ckTextarea
+	if st := p.tree.nodes[id].style; st != nil {
+		key = logicalKey(st.WritingMode, key)
+	}
 	switch {
 	case ctrl && !alt && (key == "a" || key == "A"):
 		c.lastEdit = ""
@@ -433,7 +437,8 @@ func (p *Page) textFrags(c *ctl) []fragRect {
 
 // caretAt returns the position of the caret at UTF-16 offset off of the
 // control's drawn text: x, the top and the height of its line, in viewport
-// px.
+// px. In a vertical writing mode these are along and across the lines: x runs
+// down the line and y grows from one line to the next.
 func (p *Page) caretAt(id NodeID, c *ctl, off int) caretPos {
 	p.Layout()
 	if pos, ok := p.caretAtNear(c, off); ok {
@@ -477,6 +482,9 @@ func (p *Page) caretAt(id NodeID, c *ctl, off int) caretPos {
 		if f.parent != nil && f.parent.Kind == FragLine {
 			y, h = fr.r.Y-f.Y, f.parent.H
 		}
+		if v, ok := verticalPos(f, fr.r, w); ok {
+			return v
+		}
 		return caretPos{fr.r.X + w, y, h, true}
 	}
 	last := frags[len(frags)-1]
@@ -486,10 +494,60 @@ func (p *Page) caretAt(id NodeID, c *ctl, off int) caretPos {
 	if f.parent != nil && f.parent.Kind == FragLine {
 		y, h = last.r.Y-f.Y, f.parent.H
 	}
+	if v, ok := verticalPos(f, last.r, w); ok {
+		if strings.HasSuffix(c.visibleText(), "\n") && off >= utf16Len(c.visibleText()) {
+			v.x, v.y = v.x-w, v.y+v.h
+		}
+		return v
+	}
 	if strings.HasSuffix(c.visibleText(), "\n") && off >= utf16Len(c.visibleText()) {
 		return caretPos{frags[0].r.X - (frags[0].f.X), y + h, h, true}
 	}
 	return caretPos{last.r.X + w, y, h, true}
+}
+
+// verticalPos is the caret position w along the text fragment f, which shows
+// at r, when its lines are vertical.
+func verticalPos(f *Fragment, r Rect, w float64) (caretPos, bool) {
+	if f.Box == nil || f.Box.Style == nil || !f.Box.Style.WritingMode.Vertical() {
+		return caretPos{}, false
+	}
+	switch f.Box.Style.WritingMode.flow() {
+	case flowSLR:
+		// The line runs up the field and the lines follow to the right.
+		return caretPos{r.H - w - r.Y, r.X, r.W, true}, true
+	case flowVLR:
+		return caretPos{r.Y + w, r.X, r.W, true}, true
+	}
+	return caretPos{r.Y + w, -r.X - r.W, r.W, true}, true
+}
+
+// logicalKey turns an arrow key pressed in a field with vertical lines into
+// the one that moves the same way in horizontal text: along the line, or to
+// the line before or after.
+func logicalKey(mode WritingMode, key string) string {
+	if !mode.Vertical() {
+		return key
+	}
+	prev, next := "ArrowUp", "ArrowDown" // the keys along the line
+	if mode.flow() == flowSLR {
+		prev, next = next, prev
+	}
+	before, after := "ArrowLeft", "ArrowRight" // the keys across the lines
+	if f := mode.flow(); f != flowVLR && f != flowSLR {
+		before, after = after, before
+	}
+	switch key {
+	case prev:
+		return "ArrowLeft"
+	case next:
+		return "ArrowRight"
+	case before:
+		return "ArrowUp"
+	case after:
+		return "ArrowDown"
+	}
+	return key
 }
 
 // caretAtNear is caretAt for a control whose text is many fragments (a long
@@ -542,6 +600,9 @@ func (p *Page) caretAtNear(c *ctl, off int) (caretPos, bool) {
 		y, h := r.Y, r.H
 		if f.parent != nil && f.parent.Kind == FragLine {
 			y, h = r.Y-f.Y, f.parent.H
+		}
+		if v, ok := verticalPos(f, r, w); ok {
+			return v, true
 		}
 		return caretPos{r.X + w, y, h, true}, true
 	}
@@ -619,7 +680,11 @@ func (p *Page) pageMove(id NodeID, c *ctl, down bool) int {
 		}
 		return 0
 	}
-	page := math.Max(r.H-pos.h, pos.h)
+	size := r.H
+	if st := p.tree.nodes[id].style; st != nil && st.WritingMode.Vertical() {
+		size = r.W
+	}
+	page := math.Max(size-pos.h, pos.h)
 	targetY := pos.y - page
 	if down {
 		targetY = pos.y + page
@@ -671,7 +736,26 @@ func (p *Page) CaretRect() (Rect, bool) {
 	if !q.ok {
 		return Rect{}, false
 	}
-	return Rect{q.x + p.scrollX, q.y + p.scrollY, 1, q.h}, true
+	r := Rect{q.x + p.scrollX, q.y + p.scrollY, 1, q.h}
+	br, ok := p.BoundingClientRect(id)
+	if f := p.boxFragment(id); ok && f != nil {
+		// Where the measure of the text before the caret does not say where it
+		// stands (an empty aligned line, right-to-left text, vertical lines),
+		// the rectangle follows the painted caret.
+		switch pc := p.fieldCaretRect(f, c); {
+		case f.Box.Style.WritingMode.Vertical():
+			return Rect{br.X + pc.X + p.scrollX, br.Y + pc.Y + p.scrollY, pc.W, pc.H}, true
+		case c.shown == "" || c.kidText == NoNode || p.fieldHasRTL(c):
+			r.X = br.X + pc.X + p.scrollX
+		}
+	}
+	return r, true
+}
+
+// fieldHasRTL reports whether any of the text a control draws runs right to
+// left.
+func (p *Page) fieldHasRTL(c *ctl) bool {
+	return slices.ContainsFunc(p.textFrags(c), func(fr fragRect) bool { return fragHasRTL(fr.f) })
 }
 
 // CaretVisible reports whether the caret is drawn now: the focused text
@@ -690,12 +774,17 @@ func (p *Page) CaretVisible() bool {
 
 // keepCaretVisible scrolls a text control so its caret shows. A textarea
 // scrolls as the scroll container it is, on both axes; a single-line field
-// has no scroll container, so its text shifts by the control's own offset.
+// has no scroll container, so its text shifts by the control's own offset,
+// down the field in a vertical writing mode.
 func (p *Page) keepCaretVisible(id NodeID, c *ctl) {
 	// The rectangle first: it lays the page out, which may reuse fragments.
 	r, ok := p.BoundingClientRect(id)
 	f := p.boxFragment(id)
 	if f == nil || !ok || !c.isTextEditable() {
+		return
+	}
+	if f.Box.Style.WritingMode.Vertical() {
+		p.keepVerticalCaretVisible(id, c, r, f)
 		return
 	}
 	off := c.selF
@@ -746,6 +835,44 @@ func (p *Page) keepCaretVisible(id NodeID, c *ctl) {
 	if c.scrollL < 0 {
 		c.scrollL = 0
 	}
+}
+
+// scrollVertical reports whether the control's own text offset runs down the
+// field whose fragment is f.
+func (c *ctl) scrollVertical(f *Fragment) bool {
+	return f.Box != nil && f.Box.Style != nil && f.Box.Style.WritingMode.Vertical()
+}
+
+// keepVerticalCaretVisible is keepCaretVisible for a control with vertical
+// lines, whose caret is a horizontal bar. r is the control's box in viewport
+// px and f its fragment.
+func (p *Page) keepVerticalCaretVisible(id NodeID, c *ctl, r Rect, f *Fragment) {
+	cr := p.fieldCaretRect(f, c)
+	if c.kind == ckTextarea && f.scr != nil {
+		sd := f.scr
+		nx, ny := p.ScrollOffset(id)
+		if rel := cr.Y - sd.cy; rel < 0 {
+			ny += rel
+		} else if rel+1 > sd.ch {
+			ny += math.Floor(rel + 1 - sd.ch)
+		}
+		if rel := cr.X - sd.cx; rel < 0 {
+			nx += rel
+		} else if rel+cr.W > sd.cw {
+			nx += rel + cr.W - sd.cw
+		}
+		p.scrollToRaw(id, nx, ny)
+		return
+	}
+	p.hitGen++ // the field's text moves with the offset
+	// Where the caret is in the text, the offset taken out.
+	rel := cr.Y - f.padT + c.scrollL
+	if rel < c.scrollL {
+		c.scrollL = rel
+	} else if rel > c.scrollL+f.contH {
+		c.scrollL = math.Floor(rel - f.contH)
+	}
+	c.scrollL = max(c.scrollL, 0)
 }
 
 // ---- composition -----------------------------------------------------------

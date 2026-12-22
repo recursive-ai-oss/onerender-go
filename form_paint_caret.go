@@ -54,8 +54,13 @@ func caretStop(v float64) float64 { return math.Floor(v + 1.0/256) }
 // from the left top corner of its border box: a bar one px thick, as tall as
 // the font of the text it stands in.
 func (p *Page) fieldCaretRect(f *Fragment, c *ctl) Rect {
+	return p.fieldCaretRectAt(f, c, c.caretOffset())
+}
+
+// fieldCaretRectAt is fieldCaretRect for a caret at the UTF-16 offset off of
+// the text the control draws.
+func (p *Page) fieldCaretRectAt(f *Fragment, c *ctl, off int) Rect {
 	st := f.Box.Style
-	off := c.caretOffset()
 	var frs []fragRect
 	if c.kidText != NoNode && c.shown != "" {
 		frs = p.fragsOf(c.kidText)
@@ -94,7 +99,11 @@ func (p *Page) fieldCaretRect(f *Fragment, c *ctl) Rect {
 		if v.flow() == flowSLR {
 			adv = t.H - adv
 		}
-		return Rect{x, caretStop(y + adv), t.W, 1}
+		y = caretStop(y + adv)
+		if edge := f.padT + f.contH; y > edge-1 && y <= edge {
+			y = edge - 1
+		}
+		return Rect{x, y, t.W, 1}
 	}
 	if nextLine {
 		h := t.H
@@ -110,6 +119,18 @@ func (p *Page) fieldCaretRect(f *Fragment, c *ctl) Rect {
 		x = edge - 1
 	}
 	return Rect{x, y, 1, t.H}
+}
+
+// verticalCaret is the caret at off of a control with vertical lines, in page
+// px.
+func (p *Page) verticalCaret(id NodeID, c *ctl, off int) (Rect, bool) {
+	br, ok := p.BoundingClientRect(id)
+	f := p.boxFragment(id)
+	if !ok || f == nil || f.Box == nil || f.Box.Style == nil || !f.Box.Style.WritingMode.Vertical() {
+		return Rect{}, false
+	}
+	r := p.fieldCaretRectAt(f, c, off)
+	return Rect{br.X + r.X + p.scrollX, br.Y + r.Y + p.scrollY, r.W, r.H}, true
 }
 
 // paintFieldCaret draws the caret of the focused text control over its text,

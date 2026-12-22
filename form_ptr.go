@@ -1092,7 +1092,8 @@ func (p *Page) SetSelectedIndex(id NodeID, i int) {
 // SetSelectionRange sets the selection of a text control as
 // setSelectionRange does; backward puts the anchor at the end. Offsets are
 // clamped to the value. A node that is not an editable text control in the
-// document is left alone.
+// document is left alone. The field does not scroll to the new selection, as in
+// browsers; the next key or edit scrolls it to the caret.
 func (p *Page) SetSelectionRange(id NodeID, start, end int, backward bool) {
 	defer p.spellSync()
 	p.refreshControls()
@@ -1113,7 +1114,7 @@ func (p *Page) SetSelectionRange(id NodeID, start, end int, backward bool) {
 	}
 	c.lastEdit = ""
 	p.in().caretT = p.in().now
-	p.keepCaretVisible(id, c)
+	p.hitGen++
 	if c.selA != oa || c.selF != of {
 		// setSelectionRange queues a select event (HTML Standard section
 		// 4.10.18.? set the selection range).

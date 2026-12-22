@@ -90,3 +90,13 @@ func (q *painter) underlineRange(op *paintOp, node NodeID, lo, hi int, thick flo
 		}
 	}
 }
+
+// paintHostPreedit underlines the composition text of an editing host, one px
+// under each of its characters, as in a text control.
+func (q *painter) paintHostPreedit(op *paintOp, node NodeID, col Color) {
+	cm := q.p.hostEdit().comp
+	if n := q.p.DOMNode(node); !n.Valid() || n.Index() != cm.node {
+		return
+	}
+	q.underlineRange(op, node, cm.start, cm.start+cm.length, 1, col, 0)
+}

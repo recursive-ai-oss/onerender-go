@@ -350,7 +350,11 @@ func (p *Page) DragCaret() (Rect, bool) {
 		if c == nil || p.Disabled(cid) || !p.editable(c, cid) {
 			return Rect{}, false
 		}
-		q := p.caretAt(cid, c, p.offsetAtPoint(cid, c, xd.x, xd.y))
+		off := p.offsetAtPoint(cid, c, xd.x, xd.y)
+		if r, ok := p.verticalCaret(cid, c, off); ok {
+			return r, true
+		}
+		q := p.caretAt(cid, c, off)
 		if !q.ok {
 			return Rect{}, false
 		}
