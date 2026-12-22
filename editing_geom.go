@@ -497,9 +497,26 @@ func (p *Page) textCaretRect(n NodeID, off int) (Rect, bool) {
 	if int(n) >= len(frs) {
 		return Rect{}, false
 	}
+	fr, pickK, ok := p.caretPick(frs[n], off)
+	if !ok {
+		return Rect{}, false
+	}
+	f := fr.f
+	r := p.shifted(fr)
+	if x, ok := bidiCaretX(f, pickK); ok {
+		return Rect{r.X + x, r.Y, 1, r.H}, true
+	}
+	w := p.measureString(f.Box.Style, trimNL(f.Text[:min(pickK, len(f.Text))]))
+	return Rect{r.X + w, r.Y, 1, r.H}, true
+}
+
+// caretPick chooses the fragment of a text node, among its fragments list,
+// that holds the caret at UTF-16 offset off, and the byte offset of the caret
+// in the fragment's text.
+func (p *Page) caretPick(list []fragRect, off int) (fragRect, int, bool) {
 	pick, pickEnd := -1, -1
 	var pickK int
-	for i, fr := range frs[n] {
+	for i, fr := range list {
 		f := fr.f
 		if f.Box == nil || f.Box.Style == nil {
 			continue
@@ -517,7 +534,7 @@ func (p *Page) textCaretRect(n NodeID, off int) (Rect, bool) {
 		switch {
 		case off >= lo && off < hi:
 			pick, pickK = i, k
-		case off == hi || off > hi && i == len(frs[n])-1 && pickEnd < 0:
+		case off == hi || off > hi && i == len(list)-1 && pickEnd < 0:
 			if pickEnd < 0 || off == hi {
 				pickEnd = i
 				if pick < 0 {
@@ -533,7 +550,7 @@ func (p *Page) textCaretRect(n NodeID, off int) (Rect, bool) {
 		// Where a run of one direction meets a run of the other on a line, the
 		// caret stays at the end of the run before it in the text (observed in
 		// browsers), not at the start of the one it is about to enter.
-		prev, cur := frs[n][pick-1], frs[n][pick]
+		prev, cur := list[pick-1], list[pick]
 		if pf := prev.f; pf.Box != nil && pf.Box.Style != nil && fragHasRTL(pf) != fragHasRTL(cur.f) && sameLine(p.shifted(prev), p.shifted(cur)) {
 			if m := p.sourceMap(pf); len(m) > 0 && int(m[min(pf.psOff+len(pf.Text), len(m)-1)]) == off {
 				pick, pickK, pickEnd = pick-1, len(pf.Text), pick-1
@@ -542,24 +559,17 @@ func (p *Page) textCaretRect(n NodeID, off int) (Rect, bool) {
 	}
 	if pick < 0 {
 		pick = pickEnd
-		if pick < 0 && len(frs[n]) > 0 {
+		if pick < 0 && len(list) > 0 {
 			pick, pickK = 0, 0
 		}
 	}
 	if pick < 0 {
-		return Rect{}, false
+		return fragRect{}, 0, false
 	}
-	fr := frs[n][pick]
-	f := fr.f
-	r := p.shifted(fr)
-	if pick == pickEnd && pickK > len(f.Text) {
-		pickK = len(f.Text)
+	if pick == pickEnd && pickK > len(list[pick].f.Text) {
+		pickK = len(list[pick].f.Text)
 	}
-	if x, ok := bidiCaretX(f, pickK); ok {
-		return Rect{r.X + x, r.Y, 1, r.H}, true
-	}
-	w := p.measureString(f.Box.Style, trimNL(f.Text[:min(pickK, len(f.Text))]))
-	return Rect{r.X + w, r.Y, 1, r.H}, true
+	return list[pick], pickK, true
 }
 
 // bidiCaretX is the distance from a fragment's left edge of the caret at byte

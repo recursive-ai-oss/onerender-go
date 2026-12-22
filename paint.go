@@ -61,6 +61,7 @@ const (
 	partSelText    = 362
 	partSelClip    = 363
 	partSpellClip  = 365
+	partPreedit    = 366
 	partMask       = 310
 	partMarker     = 320
 	partColumnRule = 330
@@ -127,6 +128,7 @@ const (
 	opMarker
 	opCollBorder   // the collapsed borders of a table cell, painted after the table's blocks
 	opResizeHandle // a resize handle, above everything its stacking context paints
+	opCaret        // the caret of the focused text control, over its content
 )
 
 // paintOp is one deferred piece of painting at a position in the context's
@@ -223,6 +225,7 @@ type painter struct {
 	blendIn   []bool
 	blendDone bool
 	sv        *selView // the document selection, resolved once per paint
+	fieldMemo map[segKey][]int32
 	svDone    bool
 	spell     map[NodeID][][2]int // the marked ranges of text nodes, resolved once per paint
 	spellDone bool
@@ -566,10 +569,13 @@ type caretMark struct {
 	pos uint64
 }
 
-// caretMark returns the state of the caret of the focused editing host: zero
-// when there is none or the selection is a range.
+// caretMark returns the state of the caret of the focused editing host or
+// text control: zero when there is none or the selection is a range.
 func (p *Page) caretMark() caretMark {
 	if p.focusedHost() == NoNode || p.sel == nil || p.sel.anchor != p.sel.focus {
+		if id, c := p.caretField(); c != nil {
+			return caretMark{p.CaretVisible(), uint64(sigOffset.u(uint64(c.caretOffset())).u(uint64(id)))}
+		}
 		return caretMark{}
 	}
 	f := p.sel.focus
@@ -1346,6 +1352,8 @@ func (q *painter) paintOne(op *paintOp) bool {
 		q.paintCollBorderOp(op)
 	case opResizeHandle:
 		q.paintResizeHandle(op)
+	case opCaret:
+		q.paintFieldCaret(op)
 	}
 	return true
 }
@@ -1816,6 +1824,9 @@ func (q *painter) buildContext(f *Fragment, ox, oy float64, sc *scopeNode, dst *
 	if f.Box != nil && f.Kind == FragBox && f.Box.cd().collapsedTable {
 		stack = append(stack, paintStackFrame{f: f, post: 2})
 	}
+	if q.isCaretField(f) {
+		stack = append(stack, paintStackFrame{f: f, x: x, y: y, sc: ownScope, post: 3})
+	}
 	pushKids(f, x, y, ownScope)
 	if f.Box != nil && f.Box.Style.Paint.Outline.Style != BorderNone && f.Box.Style.Paint.Outline.Width > 0 {
 		outs = append(outs, paintOp{kind: opOutline, f: f, x: x, y: y, sc: sc})
@@ -1829,6 +1840,10 @@ func (q *painter) buildContext(f *Fragment, ox, oy float64, sc *scopeNode, dst *
 			// the table's block descendants (observed in browsers).
 			blocks = append(blocks, late[fr.late:]...)
 			late = late[:fr.late]
+			continue
+		}
+		if fr.post == 3 {
+			inlines = append(inlines, paintOp{kind: opCaret, f: c, x: fr.x, y: fr.y, sc: fr.sc})
 			continue
 		}
 		if fr.post == 1 {
@@ -1932,6 +1947,9 @@ func (q *painter) buildContext(f *Fragment, ox, oy float64, sc *scopeNode, dst *
 		if st.Paint.Outline.Style != BorderNone && st.Paint.Outline.Width > 0 && c.Kind != FragColumn {
 			// A column shares its container's box but has no outline of its own.
 			outs = append(outs, paintOp{kind: opOutline, f: c, x: cx, y: cy, sc: tg})
+		}
+		if q.isCaretField(c) {
+			stack = append(stack, paintStackFrame{f: c, x: cx, y: cy, sc: cc, post: 3})
 		}
 		pushKids(c, cx, cy, cc)
 	}
@@ -2160,7 +2178,7 @@ type paintStackFrame struct {
 	f    *Fragment
 	x, y float64 // origin of f's parent
 	sc   *scopeNode
-	post uint8 // 1 scrollbars, 2 end of a collapsed-borders table
+	post uint8 // 1 scrollbars, 2 end of a collapsed-borders table, 3 caret
 	late int   // post 2: where the table's deferred border ops start
 }
 
@@ -2309,4 +2327,14 @@ func overAnnotations(p *Fragment) int {
 		n++
 	}
 	return n
+}
+
+// isCaretField reports whether f is the box of the text control that draws
+// the caret.
+func (q *painter) isCaretField(f *Fragment) bool {
+	if f.Kind != FragBox || f.Box == nil {
+		return false
+	}
+	id, c := q.p.caretField()
+	return c != nil && id == f.Node
 }

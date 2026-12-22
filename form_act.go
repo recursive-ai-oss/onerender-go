@@ -675,27 +675,26 @@ func (p *Page) CaretRect() (Rect, bool) {
 }
 
 // CaretVisible reports whether the caret is drawn now: the focused text
-// control blinks with a half period of 500 ms from the last edit or caret
-// move (HTML rendering, observed in browsers).
+// control or editing host blinks with a half period of 500 ms from the last
+// edit or caret move (HTML rendering, observed in browsers). A control with a
+// range selected, or one that is read-only, has none.
 func (p *Page) CaretVisible() bool {
 	in := p.in()
-	if p.focusedHost() != NoNode {
-		return math.Mod(in.now-in.caretT, 1000) < 500
+	if p.focusedHost() == NoNode {
+		if _, c := p.caretField(); c == nil {
+			return false
+		}
 	}
-	c := p.control(in.focus)
-	if c == nil || !c.isTextEditable() {
-		return false
-	}
-	phase := math.Mod(in.now-in.caretT, 1000)
-	return phase < 500
+	return math.Mod(in.now-in.caretT, 1000) < 500
 }
 
 // keepCaretVisible scrolls a text control so its caret shows. A textarea
 // scrolls as the scroll container it is, on both axes; a single-line field
 // has no scroll container, so its text shifts by the control's own offset.
 func (p *Page) keepCaretVisible(id NodeID, c *ctl) {
-	f := p.boxFragment(id)
+	// The rectangle first: it lays the page out, which may reuse fragments.
 	r, ok := p.BoundingClientRect(id)
+	f := p.boxFragment(id)
 	if f == nil || !ok || !c.isTextEditable() {
 		return
 	}
@@ -784,6 +783,7 @@ func (p *Page) compositionUpdate(text string, caret int) {
 		start = true
 	}
 	c.comp.text = c.filterInsert(text)
+	c.comp.targetStart, c.comp.targetEnd = 0, 0
 	c.comp.caret = caret
 	if c.comp.caret < 0 || c.comp.caret > utf16Len(c.comp.text) {
 		c.comp.caret = utf16Len(c.comp.text)
@@ -793,6 +793,42 @@ func (p *Page) compositionUpdate(text string, caret int) {
 	p.dispatchTrusted(id, "beforeinput", true, false, func(e *Event) { e.InputType, e.Data, e.IsComposing = "insertCompositionText", text, true })
 	p.touchControl(id, c)
 	p.dispatchTrusted(id, "input", true, false, func(e *Event) { e.InputType, e.Data, e.IsComposing = "insertCompositionText", text, true })
+}
+
+// SetCompositionTarget names the clause of the open composition that the
+// input method is converting, as UTF-16 offsets inside the preedit string: a
+// text control underlines it thicker than the rest. Offsets are clamped to the
+// string, an empty range names no clause, and the next [Page.CompositionUpdate]
+// forgets it. It does nothing when no text control is composing; editing hosts
+// do not draw it.
+//
+// It returns what the call changed, so a host loop can skip painting after a
+// [ChangeNone].
+func (p *Page) SetCompositionTarget(start, end int) Change {
+	m := p.markFrame()
+	changed := p.setCompositionTarget(start, end)
+	c := p.changeSince(m)
+	if changed && c < ChangeRepaint {
+		c = ChangeRepaint
+	}
+	return c
+}
+
+func (p *Page) setCompositionTarget(start, end int) (changed bool) {
+	if c := p.focusedFrame(); c != nil {
+		p.routeToChild(c, func() { changed = c.setCompositionTarget(start, end) })
+		return changed
+	}
+	c := p.control(p.in().focus)
+	if c == nil || c.comp == nil {
+		return false
+	}
+	n := utf16Len(c.comp.text)
+	a := min(max(start, 0), n)
+	b := min(max(end, a), n)
+	changed = a != c.comp.targetStart || b != c.comp.targetEnd
+	c.comp.targetStart, c.comp.targetEnd = a, b
+	return changed
 }
 
 // CompositionCommit ends the composition, inserting text (an empty string

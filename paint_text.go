@@ -24,7 +24,16 @@ func (q *painter) paintText(op *paintOp) {
 // paintTextLine paints a text fragment whose lines run left to right.
 func (q *painter) paintTextLine(op *paintOp) {
 	f := op.f
-	if f.Box == nil || len(f.Runs) == 0 {
+	if f.Box == nil {
+		return
+	}
+	if len(f.Runs) == 0 {
+		// An empty line of a textarea has no glyphs, but its line break can be
+		// selected.
+		if f.Node != NoNode && q.p.tree.nodes[f.Node].synth && !skipVisible(f.Box.Style) {
+			q.l.SetNode(f.Node)
+			q.paintFieldSelection(op, f.Node)
+		}
 		return
 	}
 	st := f.Box.Style
@@ -60,6 +69,9 @@ func (q *painter) paintTextLine(op *paintOp) {
 		if ra == met.ascent || onlyPrimaryFace(f, q.p.fonts.resolve(mst)) {
 			drawBase = q.snap(op.y+ra) - (ra - met.ascent)
 		}
+	}
+	if q.p.tree.nodes[node].synth {
+		q.paintPreedit(op, node, st.Color)
 	}
 	selSpans := q.paintSelection(op, node)
 	if found := q.paintFind(op, node); len(found) > 0 {
@@ -978,6 +990,9 @@ type selSpan struct {
 // the line box, with the text in the highlight text colour). It returns the
 // spans, so the text can be drawn again over them in that colour.
 func (q *painter) paintSelection(op *paintOp, node NodeID) []selSpan {
+	if q.p.tree.nodes[node].synth {
+		return q.paintFieldSelection(op, node)
+	}
 	if !q.svDone {
 		q.svDone = true
 		q.sv = q.p.selView()
@@ -989,15 +1004,6 @@ func (q *painter) paintSelection(op *paintOp, node NodeID) []selSpan {
 	if len(spans) == 0 {
 		return nil
 	}
-	// Chrome fills the whole line box height, not only the text's own.
-	top, h := op.y, op.f.H
-	if ln, off := lineAbove(op.f); ln != nil && ln.H > h {
-		top, h = op.y-off, ln.H
-	}
-	bg, fg := q.p.selectionColors(node)
-	if fg == (Color{}) {
-		fg = op.f.Box.Style.Color
-	}
 	if q.sv.continuesPast(q.p, op.f, node) && lastOnLine(op.f) && spans[len(spans)-1][1] >= op.f.W-1e-6 {
 		// The selection goes on past the end of the line: Chrome shows the
 		// line break as the width of a space after the last glyph.
@@ -1006,6 +1012,21 @@ func (q *painter) paintSelection(op *paintOp, node NodeID) []selSpan {
 			spans[n-2][1] = spans[n-1][1]
 			spans = spans[:n-1]
 		}
+	}
+	return q.fillSelection(op, node, spans)
+}
+
+// fillSelection fills the highlight over spans of a text fragment, measured
+// from its left edge, and returns them with the colour their glyphs take.
+func (q *painter) fillSelection(op *paintOp, node NodeID, spans [][2]float64) []selSpan {
+	// Chrome fills the whole line box height, not only the text's own.
+	top, h := op.y, op.f.H
+	if ln, off := lineAbove(op.f); ln != nil && ln.H > h {
+		top, h = op.y-off, ln.H
+	}
+	bg, fg := q.p.selectionColors(node)
+	if fg == (Color{}) {
+		fg = op.f.Box.Style.Color
 	}
 	out := make([]selSpan, 0, len(spans))
 	for i, sp := range spans {

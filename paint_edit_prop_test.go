@@ -81,6 +81,7 @@ func TestPatchEqualsFreshRandom(t *testing.T) {
 					t.Fatal(err)
 				}
 				patched := 0
+				field := rand.New(rand.NewSource(seed + 100))
 				for step := 0; step < 40; step++ {
 					switch r := rnd.Intn(10); {
 					case r < 7:
@@ -88,6 +89,11 @@ func TestPatchEqualsFreshRandom(t *testing.T) {
 						p.KeyDown(KeyInput{Key: key})
 					default:
 						p.Pointer(PointerInput{Action: PointerMove, X: float64(rnd.Intn(500)), Y: float64(rnd.Intn(360))})
+					}
+					if sh.value {
+						// A field's caret moves, its selection changes and it
+						// blinks, from a source of its own.
+						caretStep(p, h, field)
 					}
 					if rnd.Intn(4) == 0 {
 						continue // paint after the next edit too
@@ -104,7 +110,9 @@ func TestPatchEqualsFreshRandom(t *testing.T) {
 						fresh.Focus(fh, FocusOptions{FromKeyboard: true})
 						val := p.control(h).value
 						fresh.SetValue(fh, val)
-						fresh.SetSelectionRange(fh, len(val), len(val), false)
+						c := p.control(h)
+						fresh.SetSelectionRange(fh, min(c.selA, c.selF), max(c.selA, c.selF), c.selF < c.selA)
+						fresh.ScrollTo(fh, ox(p, h), oy(p, h))
 						fresh.Layout()
 						if a, b := dumpGeometry(p), dumpGeometry(fresh); a != b {
 							t.Fatalf("%s: geometry differs from a fresh page\n%s", what, firstDiff(a, b))
@@ -117,6 +125,26 @@ func TestPatchEqualsFreshRandom(t *testing.T) {
 				t.Logf("%d patched", patched)
 			})
 		}
+	}
+}
+
+func ox(p *Page, n NodeID) float64 { x, _ := p.ScrollOffset(n); return x }
+func oy(p *Page, n NodeID) float64 { _, y := p.ScrollOffset(n); return y }
+
+// caretStep sometimes moves the caret of the field h, selects a range of it,
+// or lets the caret blink.
+func caretStep(p *Page, h NodeID, rnd *rand.Rand) {
+	n := utf16Len(p.control(h).value)
+	switch rnd.Intn(8) {
+	case 0:
+		at := rnd.Intn(n + 1)
+		p.SetSelectionRange(h, at, at, false)
+	case 1:
+		p.SetSelectionRange(h, rnd.Intn(n+1), n, false)
+	case 2:
+		p.KeyDown(KeyInput{Key: []string{"ArrowLeft", "ArrowRight", "ArrowUp", "Home"}[rnd.Intn(4)]})
+	case 3:
+		p.Advance(float64(200 + rnd.Intn(600)))
 	}
 }
 
