@@ -694,8 +694,9 @@ func (p *Page) CaretVisible() bool {
 // scrolls as the scroll container it is, on both axes; a single-line field
 // has no scroll container, so its text shifts by the control's own offset.
 func (p *Page) keepCaretVisible(id NodeID, c *ctl) {
-	f := p.boxFragment(id)
+	// The rectangle first: it lays the page out, which may reuse fragments.
 	r, ok := p.BoundingClientRect(id)
+	f := p.boxFragment(id)
 	if f == nil || !ok || !c.isTextEditable() {
 		return
 	}

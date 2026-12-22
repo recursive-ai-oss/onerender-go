@@ -223,6 +223,7 @@ type painter struct {
 	blendIn   []bool
 	blendDone bool
 	sv        *selView // the document selection, resolved once per paint
+	fieldMemo map[segKey][]int32
 	svDone    bool
 	spell     map[NodeID][][2]int // the marked ranges of text nodes, resolved once per paint
 	spellDone bool
