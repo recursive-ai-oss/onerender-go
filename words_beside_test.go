@@ -43,7 +43,7 @@ func TestDoubleClickBesideText(t *testing.T) {
 		{"nothing shown next", `<div>row one</div><div></div><div style="display:none">gone</div><div style="user-select:none">no</div>`, []click{{"row one", 1000, 8, "one"}}},
 		{"list", `<ul><li>item one</li><li>item two</li></ul>`, []click{{"item one", 1000, 8, "\n"}, {"item two", 1000, 8, "two"}}},
 		{"flex rows", `<div style="display:flex"><span>x y</span></div><div style="display:flex"><span>z</span></div>`, []click{{"x y", 1000, 8, "\n"}, {"z", 1000, 8, "z"}}},
-		{"table", `<table><tr><td>cell one</td><td>cell two</td></tr></table>`, []click{{"cell one", 1000, 8, ""}}},
+		{"table with nothing after", `<table><tr><td>cell one</td><td>cell two</td></tr></table>`, []click{{"cell one", 1000, 8, "two"}}},
 		{"host", `<div contenteditable>person0@example.com</div>`, []click{{"person0", 250, 8, "com"}}},
 	} {
 		p := newTestPage(t, head+c.body, 400, 300)
@@ -81,6 +81,40 @@ func TestDoubleClickBesideFieldText(t *testing.T) {
 		doubleClickAt(p, r.X+r.W-3, r.Y+c.line*20+10)
 		if st, _ := p.State(id); st.SelectionStart != c.start || st.SelectionEnd != c.end {
 			t.Errorf("%s line %g: selected %d-%d, want %d-%d", c.id, c.line, st.SelectionStart, st.SelectionEnd, c.start, c.end)
+		}
+	}
+}
+
+// The ends of such a selection stand where Chrome puts them: between nodes
+// around a line break, before the first text of the block that follows, inside
+// the button that does, and past a table with nothing after it.
+func TestDoubleClickBesideRange(t *testing.T) {
+	const head = `<body style="margin:0;font:16px/20px Liberation Sans;width:300px">`
+	for _, c := range []struct {
+		name, body string
+		y          float64
+		ends       func(p *Page) (TextPosition, TextPosition)
+	}{
+		{"br", `<div id=a>one two<br>three</div>`, 10, func(p *Page) (TextPosition, TextPosition) {
+			a := byID(t, p, "a")
+			return TextPosition{a, 1}, TextPosition{a, 2}
+		}},
+		{"blocks", `<div>row one</div><div id=b>row two</div>`, 10, func(p *Page) (TextPosition, TextPosition) {
+			return TextPosition{textNodeWith(t, p, "row one"), 7}, TextPosition{byID(t, p, "b"), 0}
+		}},
+		{"button", `<div>row one</div><button id=b>x</button>`, 10, func(p *Page) (TextPosition, TextPosition) {
+			return TextPosition{textNodeWith(t, p, "row one"), 7}, TextPosition{byID(t, p, "b"), 0}
+		}},
+		{"table", `<table id=t><tr><td>cell one</td><td>cell two</td></tr></table>`, 12, func(p *Page) (TextPosition, TextPosition) {
+			body := p.tree.Parent(byID(t, p, "t"))
+			return TextPosition{textNodeWith(t, p, "cell two"), 5}, TextPosition{body, 1}
+		}},
+	} {
+		p := newTestPage(t, head+c.body, 400, 300)
+		doubleClickAt(p, 290, c.y)
+		a, f := c.ends(p)
+		if p.sel == nil || p.sel.anchor != a || p.sel.focus != f {
+			t.Errorf("%s: selection %+v, want %v to %v", c.name, p.sel, a, f)
 		}
 	}
 }
