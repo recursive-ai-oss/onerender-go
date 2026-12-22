@@ -295,6 +295,7 @@ All notable changes to this module are documented here. The format follows [Keep
 - Date and time inputs use the monospace family by default, as Chrome does, and their picker button is the font size plus four pixels (the clock a little larger), so they size like Chrome's at other font sizes than 16px.
 - A file input sits on the baseline of its label, and a colour input on the bottom of its swatch, so a line holding one is as high as the control.
 - A textarea's room for a scrollbar is 15 device pixels whatever the zoom.
+- The arrow, page, Home, End and Space keys after a click or tap on plain content scroll the scroll container it is in, then its ancestors, and pass from a nested document to its frame element's.
 
 ## 1.5.0 - 2026-12-09
 

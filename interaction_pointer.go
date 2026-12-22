@@ -730,6 +730,7 @@ func (p *Page) flushTap() {
 // arrives, moves, presses and releases, then the click.
 func (p *Page) touchTapMouse(in PointerInput, e ptrEvent, t, down NodeID) {
 	st := p.in()
+	st.navStart, st.hasNav = t, true
 	m := e
 	m.pointer, m.button, m.pressure = 1, 0, 0
 	m.in.PointerType = PointerMouse
