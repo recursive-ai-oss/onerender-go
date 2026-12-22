@@ -44,6 +44,8 @@ func TestDoubleClickBesideText(t *testing.T) {
 		{"list", `<ul><li>item one</li><li>item two</li></ul>`, []click{{"item one", 1000, 8, "\n"}, {"item two", 1000, 8, "two"}}},
 		{"flex rows", `<div style="display:flex"><span>x y</span></div><div style="display:flex"><span>z</span></div>`, []click{{"x y", 1000, 8, "\n"}, {"z", 1000, 8, "z"}}},
 		{"table with nothing after", `<table><tr><td>cell one</td><td>cell two</td></tr></table>`, []click{{"cell one", 1000, 8, "two"}}},
+		{"beside a table's first row", `<table><tr><td>cell one</td></tr><tr><td>cell two</td></tr></table>`, []click{{"cell one", 1000, 8, "two"}}},
+		{"table followed", `<table><tr><td>cell one</td><td>cell two</td></tr></table><p>next</p>`, []click{{"cell one", 1000, 8, "\n"}}},
 		{"host", `<div contenteditable>person0@example.com</div>`, []click{{"person0", 250, 8, "com"}}},
 	} {
 		p := newTestPage(t, head+c.body, 400, 300)

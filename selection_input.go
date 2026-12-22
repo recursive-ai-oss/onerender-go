@@ -47,7 +47,7 @@ func (p *Page) pressDocument(t NodeID, in PointerInput, count int) {
 	case shift:
 		p.setDocSelection(p.sel.anchor, pos, true)
 	case count == 2:
-		a, b := p.doubleClickWord(pos, frag)
+		a, b := p.doubleClickWord(pos, frag, in.X)
 		p.setDocSelection(a, b, false)
 	case count >= 3:
 		p.selectParagraph(pos.Node)
@@ -124,10 +124,10 @@ func (p *Page) nearestTextFragment(x, y float64) (TextPosition, *Fragment, bool)
 }
 
 // doubleClickWord returns what a double click selects when the caret nearest
-// to it is pos, in the fragment f.
-func (p *Page) doubleClickWord(pos TextPosition, f *Fragment) (TextPosition, TextPosition) {
+// to it is pos, in the fragment f; x is where the pointer was, in viewport px.
+func (p *Page) doubleClickWord(pos TextPosition, f *Fragment, x float64) (TextPosition, TextPosition) {
 	if p.atLineEnd(f, pos.Offset) {
-		return p.lineEndWord(pos, f)
+		return p.lineEndWord(pos, f, x)
 	}
 	run := p.textRunAround(pos.Node)
 	return run.span(wordAt(run.text, run.offset(pos)))

@@ -290,7 +290,7 @@ All notable changes to this module are documented here. The format follows [Keep
 - A click on a control inside a `label` is that control's own: the label no longer forwards it to the control it labels. Page Up and Page Down in a textarea move the caret by a page. A form reset closes an open picker and keeps custom validity messages.
 
 ### Fixed
-- A double click right of a line leaves the ends of its selection where browsers do: between nodes around a `br`, before the text of the block that follows, inside a button that follows, and past a table with nothing after it, whose last word it selects.
+- A double click right of a line leaves the ends of its selection where browsers do: between nodes around a `br`, before the text of the block that follows, inside a button that follows, and, beside a table, at the end of its last text whichever row the click is level with.
 - A pop item of a display list has the `Node` of its push. It had the node painted last inside the scope, so a list patched after an edit could differ from a fresh paint.
 - Input method composition in a text control is underlined, and `Page.SetCompositionTarget` marks the clause being converted with a thicker line.
 - A focused `input` or `textarea` paints its caret: a 1 px bar in `caret-color` that blinks on the host clock, patched into a retained list in place. `CaretVisible` is false beside a selected range and in a read-only field. It stands where browsers put it: on the whole px at or before its place in the text, in the middle of an empty centred line rounded up, and inside the content box of a field scrolled to the end.
