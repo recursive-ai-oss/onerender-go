@@ -282,7 +282,8 @@ func (c *layoutCtx) buildParaWith(b *Box, in inlineIn, measureOnly bool, overlay
 	prevSpace := true
 	prevLetter := false
 	type frame = inlineFrame
-	var stack []frame
+	var stackBuf [8]frame // deeper nesting than this allocates
+	stack := stackBuf[:0]
 	var openItems []int // item indices of open inline boxes
 	parentItem := func() int {
 		if len(openItems) == 0 {

@@ -2095,7 +2095,8 @@ func (c *layoutCtx) fallbackSegments(chain *fontChain, text string) []onefont.Fo
 	}
 	f0 := chain.chain.Font(chain.primaryIdx)
 	covered := func(f int) bool { return f < chain.nlist || f == chain.primaryIdx }
-	var segs []onefont.FontRun
+	var buf [8]onefont.FontRun // most calls find nothing to change and allocate nothing
+	segs := buf[:0]
 	changed := false
 	push := func(start, end, font int) {
 		if n := len(segs); n > 0 && segs[n-1].Font == font && segs[n-1].End == start && font >= 0 {
@@ -2134,7 +2135,7 @@ func (c *layoutCtx) fallbackSegments(chain *fontChain, text string) []onefont.Fo
 	if !changed {
 		return nil
 	}
-	return segs
+	return slices.Clone(segs)
 }
 
 // shapeSpan shapes text as shapeSpanScript does, one script run at a time:
