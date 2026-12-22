@@ -86,6 +86,37 @@ func TestFindNextWrapsAndScrolls(t *testing.T) {
 	}
 }
 
+// A button's label is content like any other: it is found, highlighted and
+// scrolled to.
+func TestFindInButton(t *testing.T) {
+	p, _ := findTestPage(t, `<p>Press</p><div style="height:3000px"></div><button id=b><span>Pre</span><b>ss</b> me</button>`)
+	if n := p.FindText("Press me", FindOptions{}); n != 1 {
+		t.Fatalf("%d matches, want 1", n)
+	}
+	m := p.FindMatches()[0]
+	if m.InControl || len(m.Rects) == 0 {
+		t.Fatalf("match = %+v", m)
+	}
+	b, _ := p.BoundingClientRect(byID(t, p, "b"))
+	if _, y := p.ScrollOffset(p.Tree().Root()); y <= 0 || b.Y < 0 || b.Y+b.H > 200 {
+		t.Fatalf("not scrolled to the button: offset %v, button %v", y, b)
+	}
+	for _, r := range m.Rects {
+		if r.X < b.X || r.X+r.W > b.X+b.W || r.Y < b.Y-1 || r.Y+r.H > b.Y+b.H+1 {
+			t.Fatalf("rect %v outside the button %v", r, b)
+		}
+	}
+	filled := 0
+	for _, it := range paintList(t, p).Items() {
+		if it.Kind == ItemFillRect && it.Paint.Color == findActiveFill {
+			filled++
+		}
+	}
+	if filled == 0 {
+		t.Fatal("no highlight in the button")
+	}
+}
+
 // Text in closed details and hidden=until-found content is found; making a
 // match active fires beforematch at each until-found ancestor, then shows it.
 func TestFindRevealsHiddenContent(t *testing.T) {
