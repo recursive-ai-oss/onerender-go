@@ -599,9 +599,9 @@ func (p *Page) blockLevel(n NodeID) bool {
 func (p *Page) deleteTarget(host NodeID, at TextPosition, fwd, word bool) (TextPosition, bool) {
 	if word && p.tree.Kind(at.Node) == NodeText {
 		d := p.tree.Text(at.Node)
-		to := hostWordStart(d, at.Offset)
+		to := wordLeft(d, at.Offset)
 		if fwd {
-			to = hostWordEnd(d, at.Offset)
+			to = wordRight(d, at.Offset)
 		}
 		if to != at.Offset {
 			return TextPosition{at.Node, to}, true
@@ -927,9 +927,9 @@ func (p *Page) wordStop(host NodeID, at TextPosition, fwd bool) (TextPosition, b
 	for i := 0; i < 4; i++ {
 		if p.tree.Kind(cur.Node) == NodeText {
 			d := p.tree.Text(cur.Node)
-			to := hostWordStart(d, cur.Offset)
+			to := wordLeft(d, cur.Offset)
 			if fwd {
-				to = hostWordEnd(d, cur.Offset)
+				to = wordRight(d, cur.Offset)
 			}
 			if to != cur.Offset {
 				return TextPosition{cur.Node, to}, true

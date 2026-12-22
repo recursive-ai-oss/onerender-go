@@ -1,6 +1,7 @@
 package onerender
 
 import (
+	"sort"
 	"unicode"
 	"unicode/utf8"
 
@@ -108,3 +109,49 @@ func wordAt(s string, off int) (int, int) {
 	}
 	return bs[i], bs[i+1]
 }
+
+// Moving and deleting by word (Control with an arrow, Backspace or Delete)
+// stops at the ends of the same segments going forward and at their starts
+// going back, as observed in browsers: white space is passed over, and a run
+// of punctuation and symbols is one stop.
+
+// wordRight returns the next such stop after off, or the length of s.
+func wordRight(s string, off int) int {
+	rs, bs := utf16Runes(s), wordBounds(s)
+	for k := 1; k < len(bs); k++ {
+		if bs[k] > off && !unicode.IsSpace(rs[rs.indexOf(bs[k-1])].r) && !rs.joinsPunct(bs[k]) {
+			return bs[k]
+		}
+	}
+	return bs[len(bs)-1]
+}
+
+// wordLeft returns the stop before off, or 0.
+func wordLeft(s string, off int) int {
+	rs, bs := utf16Runes(s), wordBounds(s)
+	for k := len(bs) - 2; k >= 0; k-- {
+		if bs[k] < off && !unicode.IsSpace(rs[rs.indexOf(bs[k])].r) && !rs.joinsPunct(bs[k]) {
+			return bs[k]
+		}
+	}
+	return 0
+}
+
+// indexOf is runeIndexAt by binary search.
+func (l runeList) indexOf(off int) int {
+	return sort.Search(len(l), func(i int) bool { return l[i].off >= off })
+}
+
+// joinsPunct reports whether punctuation or symbols stand on both sides of a
+// boundary, looking past the marks of the one before it.
+func (l runeList) joinsPunct(off int) bool {
+	i := l.indexOf(off)
+	if i <= 0 || i >= len(l) || !isPunct(l[i].r) {
+		return false
+	}
+	for i--; i > 0 && unicode.In(l[i].r, unicode.Mark, unicode.Cf); i-- {
+	}
+	return isPunct(l[i].r)
+}
+
+func isPunct(r rune) bool { return unicode.IsPunct(r) || unicode.IsSymbol(r) }

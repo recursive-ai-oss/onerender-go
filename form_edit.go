@@ -1,7 +1,6 @@
 package onerender
 
 import (
-	"unicode"
 	"unicode/utf8"
 
 	"recursiveai.org/go/onefont"
@@ -222,37 +221,6 @@ func nextBound(bs []int, off, end int) int {
 		}
 	}
 	return end
-}
-
-func isWordRune(r rune) bool {
-	return unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' || unicode.IsMark(r)
-}
-
-// wordStartBefore returns the start of the word before off (Control+Left).
-func wordStartBefore(s string, off int) int {
-	rs := utf16Runes(s)
-	i := runeIndexAt(rs, off)
-	for i > 0 && !isWordRune(rs[i-1].r) {
-		i--
-	}
-	for i > 0 && isWordRune(rs[i-1].r) {
-		i--
-	}
-	return rs.offsetOf(i)
-}
-
-// wordEndAfter returns the end of the word after off (Control+Right, as on
-// Linux: the caret lands at the end of the word).
-func wordEndAfter(s string, off int) int {
-	rs := utf16Runes(s)
-	i := runeIndexAt(rs, off)
-	for i < len(rs) && !isWordRune(rs[i].r) {
-		i++
-	}
-	for i < len(rs) && isWordRune(rs[i].r) {
-		i++
-	}
-	return rs.offsetOf(i)
 }
 
 type runeAt struct {

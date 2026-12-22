@@ -196,9 +196,9 @@ func (p *Page) textKey(id NodeID, c *ctl, key string, mods Modifiers) bool {
 		f := c.selF
 		if ctrl || alt {
 			if left {
-				f = wordStartBefore(c.value, f)
+				f = wordLeft(c.value, f)
 			} else {
-				f = wordEndAfter(c.value, f)
+				f = wordRight(c.value, f)
 			}
 			c.moveCaret(f, shift)
 			return true
@@ -278,7 +278,7 @@ func (p *Page) textKey(id NodeID, c *ctl, key string, mods Modifiers) bool {
 			from = a - utf16Len(string(r))
 		}
 		if ctrl || alt {
-			from = wordStartBefore(c.value, a)
+			from = wordLeft(c.value, a)
 		}
 		p.replaceRange(id, c, from, a, "", "deleteContentBackward", "deleting")
 		return true
@@ -293,7 +293,7 @@ func (p *Page) textKey(id NodeID, c *ctl, key string, mods Modifiers) bool {
 		}
 		_, to := graphemeNeighbours(c.value, a, n)
 		if ctrl || alt {
-			to = wordEndAfter(c.value, a)
+			to = wordRight(c.value, a)
 		}
 		p.replaceRange(id, c, a, to, "", "deleteContentForward", "deleting")
 		return true
