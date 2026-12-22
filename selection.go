@@ -364,7 +364,8 @@ func (p *Page) SelectedText() string {
 					p.writeSeparator(&out, prev, cur, 0)
 				}
 			}
-			if prev != nil || out.Len() > 0 {
+			// A selection of nothing but the break is that line break.
+			if prev != nil || out.Len() > 0 || start.Node == it.id && end.Node == it.id {
 				out.WriteByte('\n')
 			}
 			prev = nil
@@ -393,6 +394,11 @@ func (p *Page) SelectedText() string {
 			out.WriteString(f.Text[b0:b1])
 			prev = cur
 		}
+	}
+	// From the end of one block to the start of the next there is no text,
+	// only the break between them.
+	if out.Len() == 0 && si < ei && p.blockOf(start.Node) != p.blockOf(end.Node) {
+		return "\n"
 	}
 	return out.String()
 }

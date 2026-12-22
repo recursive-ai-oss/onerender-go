@@ -390,8 +390,7 @@ func (p *Page) pressText(id NodeID, c *ctl, in PointerInput, count int) {
 	case in.Modifiers&ModShift != 0 && count == 1:
 		c.setSel(c.selA, off)
 	case count == 2:
-		a, b := wordAt(c.value, off)
-		c.setSel(a, b)
+		c.setSel(p.fieldWord(c, off, in.X, in.Y))
 	case count >= 3:
 		if c.kind == ckTextarea {
 			// A triple click selects the paragraph with its line break, as
@@ -414,6 +413,21 @@ func (p *Page) pressText(id NodeID, c *ctl, in PointerInput, count int) {
 		// dragging past the edge scrolls.
 		p.keepCaretVisible(id, c)
 	}
+}
+
+// fieldWord returns what a double click selects in a field's value: right of
+// a line that no newline ends, its last word.
+func (p *Page) fieldWord(c *ctl, off int, x, y float64) (int, int) {
+	if n := utf16Len(c.value); n > 0 && !strings.HasPrefix(c.value[byteAt(c.value, off):], "\n") {
+		if off >= n {
+			if !strings.HasSuffix(c.value, "\n") {
+				return lastWordBefore(c.value, n, false)
+			}
+		} else if f := p.fragmentNear(c.kidText, x, y); f != nil && p.atLineEnd(f, off) {
+			return lastWordBefore(c.value, off, true)
+		}
+	}
+	return wordAt(c.value, off)
 }
 
 func (p *Page) dragSelect(in PointerInput) {

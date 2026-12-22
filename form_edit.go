@@ -1,7 +1,6 @@
 package onerender
 
 import (
-	"unicode"
 	"unicode/utf8"
 
 	"recursiveai.org/go/onefont"
@@ -224,46 +223,6 @@ func nextBound(bs []int, off, end int) int {
 	return end
 }
 
-// wordBounds returns the word boundaries of s in UTF-16 offsets.
-func wordBounds(s string) []int {
-	out := []int{0}
-	for b := range onefont.WordBreaks(s) {
-		out = append(out, unitOffset(s, b))
-	}
-	return out
-}
-
-func isWordRune(r rune) bool {
-	return unicode.IsLetter(r) || unicode.IsDigit(r) || r == '_' || unicode.IsMark(r)
-}
-
-// wordStartBefore returns the start of the word before off (Control+Left).
-func wordStartBefore(s string, off int) int {
-	rs := utf16Runes(s)
-	i := runeIndexAt(rs, off)
-	for i > 0 && !isWordRune(rs[i-1].r) {
-		i--
-	}
-	for i > 0 && isWordRune(rs[i-1].r) {
-		i--
-	}
-	return rs.offsetOf(i)
-}
-
-// wordEndAfter returns the end of the word after off (Control+Right, as on
-// Linux: the caret lands at the end of the word).
-func wordEndAfter(s string, off int) int {
-	rs := utf16Runes(s)
-	i := runeIndexAt(rs, off)
-	for i < len(rs) && !isWordRune(rs[i].r) {
-		i++
-	}
-	for i < len(rs) && isWordRune(rs[i].r) {
-		i++
-	}
-	return rs.offsetOf(i)
-}
-
 type runeAt struct {
 	r   rune
 	off int // UTF-16 offset of the rune
@@ -306,39 +265,6 @@ func runeIndexAt(l runeList, off int) int {
 		}
 	}
 	return len(l)
-}
-
-// wordAt returns the word (or the run of spaces, or the single other
-// character) containing off (double click).
-func wordAt(s string, off int) (int, int) {
-	bs := wordBounds(s)
-	n := utf16Len(s)
-	if n == 0 {
-		return 0, 0
-	}
-	start, end := 0, n
-	for i, b := range bs {
-		if b <= off {
-			start = b
-			if i+1 < len(bs) {
-				end = bs[i+1]
-			} else {
-				end = n
-			}
-		}
-	}
-	if end <= start || off > end {
-		return start, n
-	}
-	if off == end && end < n {
-		// at a boundary the following word is chosen
-		for i, b := range bs {
-			if b == end && i+1 < len(bs) {
-				return b, bs[i+1]
-			}
-		}
-	}
-	return start, end
 }
 
 // lineBounds returns the logical line of the value containing off, without

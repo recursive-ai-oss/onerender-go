@@ -2,6 +2,7 @@ package onerender
 
 import (
 	"math"
+	"strings"
 
 	"recursiveai.org/go/onehtml"
 )
@@ -598,9 +599,9 @@ func (p *Page) blockLevel(n NodeID) bool {
 func (p *Page) deleteTarget(host NodeID, at TextPosition, fwd, word bool) (TextPosition, bool) {
 	if word && p.tree.Kind(at.Node) == NodeText {
 		d := p.tree.Text(at.Node)
-		to := hostWordStart(d, at.Offset)
+		to := wordLeft(d, at.Offset)
 		if fwd {
-			to = hostWordEnd(d, at.Offset)
+			to = wordRight(d, at.Offset)
 		}
 		if to != at.Offset {
 			return TextPosition{at.Node, to}, true
@@ -926,9 +927,9 @@ func (p *Page) wordStop(host NodeID, at TextPosition, fwd bool) (TextPosition, b
 	for i := 0; i < 4; i++ {
 		if p.tree.Kind(cur.Node) == NodeText {
 			d := p.tree.Text(cur.Node)
-			to := hostWordStart(d, cur.Offset)
+			to := wordLeft(d, cur.Offset)
 			if fwd {
-				to = hostWordEnd(d, cur.Offset)
+				to = wordRight(d, cur.Offset)
 			}
 			if to != cur.Offset {
 				return TextPosition{cur.Node, to}, true
@@ -1068,7 +1069,11 @@ func (p *Page) pressHost(host NodeID, in PointerInput, count int) {
 	case in.Modifiers&ModShift != 0 && count == 1 && p.sel != nil && p.EditingHost(p.sel.anchor.Node) == host:
 		p.setDocSelection(p.sel.anchor, pos, true)
 	case count == 2 && p.tree.Kind(pos.Node) == NodeText:
-		a, b := wordAt(p.tree.Text(pos.Node), pos.Offset)
+		d := p.tree.Text(pos.Node)
+		a, b := wordAt(d, pos.Offset)
+		if f := p.fragmentNear(pos.Node, in.X, in.Y); f != nil && p.atLineEnd(f, pos.Offset) && (a == b || a == pos.Offset && !strings.HasPrefix(d[byteAt(d, a):], "\n")) {
+			a, b = lastWordBefore(d, pos.Offset, true)
+		}
 		p.setDocSelection(TextPosition{pos.Node, a}, TextPosition{pos.Node, b}, false)
 	case count >= 3:
 		p.selectHostBlock(host, pos)
@@ -1264,4 +1269,10 @@ func (p *Page) noteHoverReplaced(host NodeID, at TextPosition) {
 	if par := p.tree.Parent(h); par != NoNode {
 		st.hoverReplaced = par
 	}
+}
+
+// byteAt is the byte offset of the UTF-16 offset off in s.
+func byteAt(s string, off int) int {
+	b, _ := unitToByte(s, off)
+	return b
 }

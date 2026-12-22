@@ -15,7 +15,11 @@ func (p *Page) pressDocument(t NodeID, in PointerInput, count int) {
 		p.pressHost(h, in, count)
 		return
 	}
-	pos, ok := p.nearestTextPosition(in.X, in.Y)
+	x, y := in.X, in.Y
+	if count == 2 {
+		x, y = p.outsideAllText(x, y)
+	}
+	pos, frag, ok := p.nearestTextFragment(x, y)
 	// A press outside a host cannot put the selection into one (the editing
 	// boundary of the press).
 	if !ok || p.EditingHost(pos.Node) != NoNode {
@@ -43,8 +47,8 @@ func (p *Page) pressDocument(t NodeID, in PointerInput, count int) {
 	case shift:
 		p.setDocSelection(p.sel.anchor, pos, true)
 	case count == 2:
-		a, b := wordAt(p.tree.Text(pos.Node), pos.Offset)
-		p.setDocSelection(TextPosition{pos.Node, a}, TextPosition{pos.Node, b}, false)
+		a, b := p.doubleClickWord(pos, frag)
+		p.setDocSelection(a, b, false)
 	case count >= 3:
 		p.selectParagraph(pos.Node)
 	default:
@@ -88,6 +92,12 @@ func (p *Page) dragDocSelection(in PointerInput) {
 // to a point in viewport px: the text under it, else the closest line, as a
 // browser places a caret for a press beside or between lines.
 func (p *Page) nearestTextPosition(x, y float64) (TextPosition, bool) {
+	pos, _, ok := p.nearestTextFragment(x, y)
+	return pos, ok
+}
+
+// nearestTextFragment is nearestTextPosition with the fragment it chose.
+func (p *Page) nearestTextFragment(x, y float64) (TextPosition, *Fragment, bool) {
 	items, _ := p.selectableItems()
 	var best *Fragment
 	var bestLeft, bestTop float64
@@ -97,32 +107,48 @@ func (p *Page) nearestTextPosition(x, y float64) (TextPosition, bool) {
 			continue
 		}
 		for _, fr := range p.fragIndex()[it.id] {
-			r := p.shifted(fr)
-			dy, dx := 0.0, 0.0
-			if y < r.Y {
-				dy = r.Y - y
-			} else if y >= r.Y+r.H {
-				dy = y - (r.Y + r.H)
-			}
-			if x < r.X {
-				dx = r.X - x
-			} else if x > r.X+r.W {
-				dx = x - (r.X + r.W)
-			}
-			if fr.f.Box != nil && fr.f.Box.Style.WritingMode.Vertical() {
-				dx, dy = dy, dx
-			}
+			r, dy, dx := p.fragDistance(fr, x, y)
 			if dy < bdy || dy == bdy && dx < bdx {
 				best, bestLeft, bestTop, bdy, bdx = fr.f, r.X, r.Y, dy, dx
 			}
 		}
 	}
 	if best == nil {
-		return TextPosition{}, false
+		return TextPosition{}, nil, false
 	}
 	c := p.caretInText(best, textAlong(best, x-bestLeft, y-bestTop))
 	if !c.InText {
-		return TextPosition{}, false
+		return TextPosition{}, nil, false
 	}
-	return TextPosition{c.Text, c.Offset}, true
+	return TextPosition{c.Text, c.Offset}, best, true
+}
+
+// doubleClickWord returns what a double click selects when the caret nearest
+// to it is pos, in the fragment f.
+func (p *Page) doubleClickWord(pos TextPosition, f *Fragment) (TextPosition, TextPosition) {
+	if p.atLineEnd(f, pos.Offset) {
+		return p.lineEndWord(pos.Node, f, pos.Offset)
+	}
+	a, b := wordAt(p.tree.Text(pos.Node), pos.Offset)
+	return TextPosition{pos.Node, a}, TextPosition{pos.Node, b}
+}
+
+// fragDistance returns where a fragment shows and how far a point is from it,
+// across lines and along them.
+func (p *Page) fragDistance(fr fragRect, x, y float64) (r Rect, dy, dx float64) {
+	r = p.shifted(fr)
+	if y < r.Y {
+		dy = r.Y - y
+	} else if y >= r.Y+r.H {
+		dy = y - (r.Y + r.H)
+	}
+	if x < r.X {
+		dx = r.X - x
+	} else if x > r.X+r.W {
+		dx = x - (r.X + r.W)
+	}
+	if fr.f.Box != nil && fr.f.Box.Style.WritingMode.Vertical() {
+		dx, dy = dy, dx
+	}
+	return r, dy, dx
 }
