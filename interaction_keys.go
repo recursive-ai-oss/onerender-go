@@ -65,6 +65,12 @@ func (p *Page) keyDown(k KeyInput) {
 	}
 	st := p.in()
 	st.lastKey = true
+	if xd := st.xd; xd != nil && xd.internal && k.Key == "Escape" {
+		// The drag takes the key, its release too.
+		p.abortDrag(xd)
+		st.dropUp = true
+		return
+	}
 	if k.Key != "Escape" {
 		st.activation = true
 		st.groupActivation = true

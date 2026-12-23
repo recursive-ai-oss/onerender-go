@@ -80,17 +80,20 @@ type interaction struct {
 	contacts           []touchContact // the contacts of a Touch call that are down
 	gesture            touchGesture
 	deferTap           bool
-	dragCand           dragCandidate // a press on a draggable element
-	compQuiet          bool          // a composition ended by a blur makes no input event
-	pendingTap         *tapInfo
-	pageBlurred        bool   // focus left the page by Tab
-	suppressMouse      bool   // a canceled pointerdown keeps mouse events away until release
-	drag               NodeID // the text control a selection drag is in
-	dragRange          NodeID // the range being dragged
-	rangeFrom          string // its value when the drag began
-	navStart           NodeID // the sequential navigation starting point, when hasNav
-	hasNav             bool
-	xd                 *extDrag // a drag that began outside the page
+	dragCand           dragCandidate // a press that may become a drag
+	// dragEnded is a drag from this page whose drop the host fed back to it,
+	// until [Page.FinishDrag] ends it.
+	dragEnded     *extDrag
+	compQuiet     bool // a composition ended by a blur makes no input event
+	pendingTap    *tapInfo
+	pageBlurred   bool   // focus left the page by Tab
+	suppressMouse bool   // a canceled pointerdown keeps mouse events away until release
+	drag          NodeID // the text control a selection drag is in
+	dragRange     NodeID // the range being dragged
+	rangeFrom     string // its value when the drag began
+	navStart      NodeID // the sequential navigation starting point, when hasNav
+	hasNav        bool
+	xd            *extDrag // the drag in progress
 	// drop-down
 	open    NodeID
 	hi      int

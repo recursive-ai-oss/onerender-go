@@ -530,6 +530,13 @@ func (p *Page) pointerDown(in PointerInput, e ptrEvent, touch bool) {
 		return
 	}
 	p.dragCandidateAt(t, in)
+	if count == 1 && in.Modifiers&ModShift == 0 {
+		// Whether the text was already selected is read before the press moves
+		// the focus.
+		if ctl, ok := p.selectedTextAt(t, in.X, in.Y); ok {
+			st.dragCand = dragCandidate{el: t, ctl: ctl, x: in.X, y: in.Y, set: true, text: true}
+		}
+	}
 	p.pressDefault(t, in, count)
 }
 
@@ -566,6 +573,10 @@ func (p *Page) pressDefault(t NodeID, in PointerInput, count int) {
 	}
 	if m := p.mediaWithControls(t); m != nil {
 		p.mediaPress(m, in)
+		return
+	}
+	if st.dragCand.set && st.dragCand.text {
+		// A press on selected text keeps it, to be dragged.
 		return
 	}
 	ctl := p.controlOf(t)
@@ -622,6 +633,7 @@ func (p *Page) pointerUp(in PointerInput, e ptrEvent, touch bool) {
 	e.buttons = st.buttons
 	e.button = in.Button
 	e.pressure = 0
+	kept := st.dragCand
 	if !touch && p.dragUp(in) {
 		return
 	}
@@ -665,6 +677,9 @@ func (p *Page) pointerUp(in PointerInput, e ptrEvent, touch bool) {
 	}
 	// The capture ends with the release, after the mouse events of it.
 	p.captureEnd(e.pointer, e)
+	if kept.set && kept.text && in.Button == 0 {
+		p.releaseOnSelection(kept, in)
+	}
 	if p.sel != nil {
 		p.sel.dragging = false
 	}

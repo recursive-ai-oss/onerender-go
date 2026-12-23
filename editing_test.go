@@ -186,6 +186,8 @@ func TestHostDoubleClickAndDragSelect(t *testing.T) {
 		t.Fatalf("double click selected %q", got)
 	}
 	p.Advance(2000)
+	// A press on selected text would drag it instead of selecting.
+	p.ClearSelection()
 	r2 := p.TextRects(textNodeWith(t, p, "Second"))[0]
 	dragSelect(p, r.X+1, r.Y+5, r2.X+r2.W-1, r2.Y+5)
 	if got, want := p.SelectedText(), "Hello world\n\nSecond line"; got != want {

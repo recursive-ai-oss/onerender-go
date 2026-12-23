@@ -25,6 +25,8 @@ type extDrag struct {
 	// that got dragstart and will get dragend.
 	internal bool
 	src      NodeID
+	// text is the selected text being dragged, until it has been moved.
+	text *dragText
 }
 
 // IsExternalDrag reports whether a drag begun with [Page.BeginExternalDrag]
@@ -88,6 +90,9 @@ func (p *Page) DropExternalDrag(in PointerInput) (effect string, dropped bool) {
 	}
 	p.dragUpdate(in)
 	st.xd = nil
+	if xd.internal {
+		st.dragEnded = xd
+	}
 	if xd.outside || xd.target == NoNode || xd.op == "none" || !p.tree.valid(xd.target) {
 		return "none", false
 	}
@@ -96,7 +101,7 @@ func (p *Page) DropExternalDrag(in PointerInput) (effect string, dropped bool) {
 	t := xd.target
 	if p.fireDrag("drop", t, xd, in, dt) {
 		// The default action of a drop nobody canceled.
-		if p.dropDefault(t, xd.data, in) {
+		if p.dropDefault(t, xd, in) {
 			return xd.op, true
 		}
 		return "none", true
@@ -130,7 +135,13 @@ func dragDefaultEffect(d *DataTransfer, m Modifiers) string {
 	if want != "" && d.allows(want) {
 		return want
 	}
-	for _, op := range [...]string{"copy", "move", "link"} {
+	order := [...]string{"copy", "move", "link"}
+	if d.preferMove {
+		// Text dragged from where it can be edited moves (HTML Standard
+		// section 6.11.5.2).
+		order = [...]string{"move", "copy", "link"}
+	}
+	for _, op := range order {
 		if d.allows(op) {
 			return op
 		}
@@ -294,8 +305,11 @@ func (p *Page) dragRepeat() {
 }
 
 // dropDefault is the default action of a drop that no listener canceled. It
-// reports whether the drop was taken.
-func (p *Page) dropDefault(t NodeID, d *DataTransfer, in PointerInput) bool {
+// reports whether the drop was taken. Text dragged from this page and dropped
+// with "move" is deleted where it came from before it is inserted, and ends
+// up selected; a drop inside the dragged text itself changes nothing.
+func (p *Page) dropDefault(t NodeID, xd *extDrag, in PointerInput) bool {
+	d, from := xd.data, xd.text
 	if cid := p.controlOf(t); cid != NoNode && p.control(cid) != nil {
 		c := p.control(cid)
 		if p.Disabled(cid) {
@@ -311,24 +325,76 @@ func (p *Page) dropDefault(t NodeID, d *DataTransfer, in PointerInput) bool {
 				return false
 			}
 			off := p.offsetAtPoint(cid, c, in.X, in.Y)
+			if from.inDragField(cid, off) {
+				return false
+			}
+			if p.movesDragText(from, xd.op) {
+				xd.text = nil
+				if p.deleteDragText(from) && from.ctl == cid && off >= from.b {
+					off -= from.b - from.a
+				}
+			}
 			p.Focus(cid, FocusOptions{})
+			off = min(off, utf16Len(c.value))
 			c.setSel(off, off)
-			return p.replaceRange(cid, c, off, off, text, "insertFromDrop", "")
+			if !p.replaceRange(cid, c, off, off, text, "insertFromDrop", "") {
+				return false
+			}
+			if from != nil {
+				p.trackSelection(cid, c, func() { c.setSel(off, c.selF) })
+				p.touchControl(cid, c)
+			}
+			return true
 		}
 		return false
 	}
-	if h := p.EditingHost(t); h != NoNode {
-		text := d.Data("text/plain")
-		if text == "" {
-			return false
-		}
-		if pt, ok := p.hostPointAt(h, in.X, in.Y); ok {
-			p.Focus(h, FocusOptions{})
-			p.setHostSel(h, pt, false)
-		}
-		return p.hostInsert(h, text, "insertFromDrop", "")
+	h := p.EditingHost(t)
+	if h == NoNode {
+		return false
 	}
-	return false
+	text := d.Data("text/plain")
+	if text == "" {
+		return false
+	}
+	pt, ok := p.hostPointAt(h, in.X, in.Y)
+	if ok && from != nil && from.host == h && p.inDragHost(from, pt) {
+		return false
+	}
+	if p.movesDragText(from, xd.op) {
+		xd.text = nil
+		if ok && from.host == h {
+			// The deletion renames and joins text nodes: the point is found
+			// again by the text before it.
+			off, total := p.hostTextOffset(h, pt)
+			after := p.cmpPoints(pt, from.to) >= 0
+			atStart := pt.Offset == 0
+			if p.deleteDragText(from) && after {
+				_, left := p.hostTextOffset(h, TextPosition{Node: h})
+				off = max(off-(total-left), 0)
+			}
+			pt, ok = p.hostAtTextOffset(h, off, atStart)
+		} else {
+			p.deleteDragText(from)
+		}
+	}
+	if !p.tree.valid(h) || p.EditingHost(h) != h {
+		return false
+	}
+	if ok && p.tree.valid(pt.Node) {
+		p.Focus(h, FocusOptions{})
+		p.setHostSel(h, pt, false)
+	}
+	start, _ := p.hostRange(h)
+	at, _ := p.hostTextOffset(h, start)
+	if !p.hostInsert(h, text, "insertFromDrop", "") {
+		return false
+	}
+	if from != nil && p.sel != nil {
+		if s, found := p.hostAtTextOffset(h, at, true); found {
+			p.setDocSelection(s, p.sel.focus, false)
+		}
+	}
+	return true
 }
 
 // DragCaret returns the caret rectangle a drag in progress shows: where the

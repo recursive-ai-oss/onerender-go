@@ -27,6 +27,9 @@ type DataTransfer struct {
 	// [DataTransfer.EffectAllowed].
 	effectAllowed string
 	maxFiles      int
+	// preferMove makes "move" the effect a drag starts with: text dragged from
+	// a place where it can be edited.
+	preferMove bool
 }
 
 type xferItem struct{ format, data string }
@@ -230,7 +233,7 @@ func (d *DataTransfer) SetEffectAllowed(v string) {
 // view returns a copy of the store in another mode for one event, sharing
 // nothing a listener can change in the original.
 func (d *DataTransfer) view(m dtMode) *DataTransfer {
-	return &DataTransfer{dropEffect: d.dropEffect, effectAllowed: d.effectAllowed, items: d.items, files: d.files, mode: m, maxFiles: d.maxFiles}
+	return &DataTransfer{dropEffect: d.dropEffect, effectAllowed: d.effectAllowed, items: d.items, files: d.files, mode: m, maxFiles: d.maxFiles, preferMove: d.preferMove}
 }
 
 // allows reports whether EffectAllowed permits an operation.
