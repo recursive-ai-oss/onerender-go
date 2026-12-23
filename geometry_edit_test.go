@@ -441,6 +441,13 @@ func TestEditedContainedAfterPositionedChild(t *testing.T) {
 	}
 }
 
+// A float inside another float is not pulled along by a later box outside
+// their formatting context.
+func TestEditedFloatKeptInItsContext(t *testing.T) {
+	geoCheckEdit(t, `x<div style="float:left;display:flex"><div style="height:60px"><button></button><div></div><div id=e></div>x</div>x</div><div style="display:flex"></div>`,
+		func(ed *onehtml.Editor, e onehtml.Node) error { return ed.SetAttribute(e, "style", "float:left") })
+}
+
 // A block that is replayed from cache after a layout that was not kept still
 // places its positioned descendants from where it now stands.
 func TestEditedPendingAfterTwoEdits(t *testing.T) {
