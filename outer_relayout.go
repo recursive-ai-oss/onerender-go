@@ -110,11 +110,10 @@ func (p *Page) outerBoxOK(b *Box) bool {
 }
 
 func cacheOf(b *Box, f *Fragment) *layoutCache {
-	if c := b.cache; c != nil && c.frag == f {
-		return c
-	}
-	if c := b.cache2; c != nil && c.frag == f {
-		return c
+	for c := b.cache; c != nil; c = b.cacheAfter(c) {
+		if c.frag == f {
+			return c
+		}
 	}
 	return nil
 }
@@ -221,16 +220,16 @@ func (p *Page) outerRoot() (*Box, *layoutCache) {
 		x = x.dk
 	}
 	for ; cand != nil; cand = nil {
-		for _, ca := range [2]*layoutCache{cand.cache, cand.cache2} {
+		for ca := cand.cache; ca != nil; ca = cand.cacheAfter(ca) {
 			if cand.Atomic {
-				if ca != nil && ca.frag != nil && ca.plainAtom && ca.frag.Box == cand && ca.frag.parent != nil && ca.key.qfill == 0 && ca.key.bars == (barSet{}) &&
+				if ca.frag != nil && ca.plainAtom && ca.frag.Box == cand && ca.frag.parent != nil && ca.key.qfill == 0 && ca.key.bars == (barSet{}) &&
 					len(ca.pending) == 0 && len(ca.floats) == 0 && !ca.through && !ca.cleared {
 					p.outerLv = p.outerLv[:0]
 					return cand, ca
 				}
 				continue
 			}
-			if ca != nil && ca.frag != nil && ca.plainIn && ca.frag.Box == cand && ca.key.qfill == 0 && ca.key.bars == (barSet{}) &&
+			if ca.frag != nil && ca.plainIn && ca.frag.Box == cand && ca.key.qfill == 0 && ca.key.bars == (barSet{}) &&
 				len(ca.pending) == 0 && len(ca.floats) == 0 && !ca.through && !ca.cleared {
 				if p.outerChain(ca.frag) {
 					return cand, ca
@@ -383,8 +382,11 @@ func (p *Page) outerApply(of, nf *Fragment, old, nc *layoutCache) bool {
 		if l.endOK {
 			l.ca.dEnd = l.newEnd - (f.absY - l.ca.dTop)
 		}
-		if c2 := f.Box.cache2; c2 != nil && c2 != l.ca {
-			c2.valid = false
+		f.Box.dropOtherCaches(l.ca)
+		// what the edit moved stands where it now belongs
+		l.ca.places = l.ca.places[:0]
+		if f.Box.cache != nil {
+			f.Box.cache.places = f.Box.cache.places[:0]
 		}
 		f.Box.sub, f.Box.dkMulti, f.Box.dk = false, false, nil
 	}

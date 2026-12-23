@@ -325,17 +325,11 @@ func (g *gridRun) colContribs(it *gItem) {
 		if g.lanes == nil && g.basisApplies(it) {
 			// Rows of known size give the item's percentage heights a basis
 			// while the columns are sized: the area the item lies in (observed
-			// in browsers). What was measured against it is not kept with the
-			// boxes, since the next layout may find other rows.
+			// in browsers). The sizes measured against it are kept under it, see
+			// intrinsicCache.
 			pb, ph := c.basisBox, c.basisH
 			c.basisBox, c.basisH = b, room
-			b.intr.valid = false
-			b.dropIntrinsicBelow()
-			defer func() {
-				c.basisBox, c.basisH = pb, ph
-				b.intr.valid = false
-				b.dropIntrinsicBelow()
-			}()
+			defer func() { c.basisBox, c.basisH = pb, ph }()
 		}
 	}
 	defer g.withRowArea(it)()

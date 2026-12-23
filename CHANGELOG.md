@@ -7,6 +7,8 @@ All notable changes to this module are documented here. The format follows [Keep
 ### Fixed
 - The memory that decoded images take is bounded. A page kept every image it had decoded for as long as it lived; it now keeps up to `Limits.MaxImageBytes` (new, default 512 MiB), drops the least recently used past that and decodes them again when asked, and notes a diagnostic. Animated images whose frames do not fit in half of it show as still images, and `raster` holds no more than the default during one render.
 - `Options.ImageSource` is now asked about `data:` URLs too, before the page decodes them, as its documentation says. A source that answers for every address it is given now answers for those as well; one that declines leaves them to the page as before.
+- Flex and grid containers nested inside one another with percentage heights (`height: 100%`, `min-height: 100%`, as application layouts have) lay out in time that grows with their number. The work doubled at each level of flex containers, so about twenty levels took seconds and hundreds of megabytes, and grid containers measured their contents again at every level.
+- Contents of flex and grid containers with percentage sizes are no longer left where an earlier measuring step had them: in some nestings the rows of a grid, text in vertical writing, or a relatively positioned box sat a few pixels or more out of place.
 - `Page.PaginateContext` now stops soon after its context is done: the layout it makes, and the cutting and decorating of pages, ignored a cancellation that arrived while they ran.
 
 ### Deprecated

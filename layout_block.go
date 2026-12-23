@@ -209,6 +209,11 @@ func (c *layoutCtx) layoutBlock(b *Box, in flowIn) blockOut {
 		// A box with a bar is wider in intrinsic sizes too.
 		for a := b; a != nil; a = a.Parent {
 			a.intr.valid = false
+			// and layouts of the boxes around it made before are of the width
+			// it had then
+			if a != b {
+				a.dropCaches()
+			}
 		}
 	}
 	return out
@@ -358,13 +363,13 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 	}
 	wasClean := b.clean()
 	if wasClean && c.inClamp == 0 && !c.balOn && (c.ell == nil || c.ell.cont != b) && (bfcRoot || len(in.bfc.floats) == 0) && st.Clear == ClearNone && len(c.fq) == 0 {
-		for _, ca := range [2]*layoutCache{b.cache, b.cache2} {
-			if ca != nil && ca.valid && ca.key == key {
+		for ca := b.cache; ca != nil; ca = b.cacheAfter(ca) {
+			if ca.valid && ca.key == key {
 				return c.fromCache(ca, in)
 			}
 		}
-		for _, ca := range [2]*layoutCache{b.cache, b.cache2} {
-			if ca != nil && ca.valid && c.heightReusable(b, ca, key, &in) {
+		for ca := b.cache; ca != nil; ca = b.cacheAfter(ca) {
+			if ca.valid && c.heightReusable(b, ca, key, &in) {
 				return c.fromCache(ca, in)
 			}
 		}
@@ -1988,23 +1993,23 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 	_ = startOfFlow
 	escaped := c.pendSince(outFrom)
 	nc := layoutCache{valid: true, key: key, frag: boxFrag, dx: bx - in.cbX, dTop: topY - in.y, dBot: by + bh - in.y, endStrut: endStrut, through: through, cleared: cleared, endKind: out.endKind, dEnd: out.endY - in.y, hFree: !hDef, hSpec: hDef && st.AspectRatio == 0, pctDep: c.indef != indefBefore, hUse: c.hUse != hUseBefore, zeroPct: c.zeroPct != zeroBefore, softPct: c.softPct != softBefore, pending: escaped, plainIn: in.plainFlow() && c.containedPlain() && c.p.paged == nil, plainAtom: b.Atomic && in.plainAtomFlow() && c.containedPlain() && c.p.paged == nil,
-		rows: rowsPlain && len(boxFrag.Children) == len(b.Children), style: st, x0: in.cbX, y0: in.y}
+		rows: rowsPlain && len(boxFrag.Children) == len(b.Children), style: st, x0: in.cbX, y0: in.y, pass: c.p.passes}
 	if c.p.pp.tracking {
 		c.p.pp.note(b, &nc, inlineMode, floatsBefore == 0 && len(in.bfc.floats) == 0 && len(c.fq) == fqBefore && len(c.pulls) == pullsBefore && !splitUsed, isRoot)
 	}
 
 	// Cache. Floats a block adds to a shared context are replayed.
 	if b.cache != nil && b.cache.valid && wasClean {
-		// The layout before this one stays: a flex or grid item is laid out
-		// to measure and again to place, and both answers get asked for again.
-		// Only a layout of unchanged content stays; once something below
-		// changed, the older answer is wrong for every key.
-		if b.cache2 == nil {
-			b.cache2 = new(layoutCache)
-		}
-		*b.cache2 = *b.cache
-	} else if b.cache2 != nil {
-		b.cache2.valid = false
+		// The layouts before this one stay: a flex or grid item is laid out to
+		// measure and again to place, and the same answers get asked for again.
+		// Only layouts of unchanged content stay; once something below changed,
+		// an older answer is wrong for every key.
+		b.keepCache(c.p.passes)
+	} else {
+		b.dropOtherCaches(nil)
+	}
+	if b.cache != nil {
+		nc.places = b.cache.places[:0]
 	}
 	if b.cache == nil {
 		b.cache = new(layoutCache)
@@ -2233,6 +2238,7 @@ func (c *layoutCtx) heightReusable(b *Box, ca *layoutCache, key cacheKey, in *fl
 
 // fromCache replays a cached block at a new flow position.
 func (c *layoutCtx) fromCache(ca *layoutCache, in flowIn) blockOut {
+	ca.pass = c.p.passes
 	if ca.pctDep {
 		c.indef++
 	}
@@ -2245,6 +2251,8 @@ func (c *layoutCtx) fromCache(ca *layoutCache, in flowIn) blockOut {
 	if ca.softPct {
 		c.softPct++
 	}
+	c.keepPlaces(ca.frag)
+	c.restorePlaces(ca)
 	out := blockOut{frag: ca.frag, x: in.cbX + ca.dx, topY: in.y + ca.dTop, botY: in.y + ca.dBot, endStrut: ca.endStrut, through: ca.through, cleared: ca.cleared, endKind: ca.endKind, endY: in.y + ca.dEnd}
 	out.frag.absX, out.frag.absY = out.x, out.topY
 	if len(ca.pending) > 0 {

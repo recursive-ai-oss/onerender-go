@@ -176,6 +176,7 @@ type Page struct {
 	genScanBudget           int                      // nodes the reversed-counter start scans may still visit in this generated-content pass
 	genBarrier              int                      // counters below this index are outside the style containment subtree being generated
 	lctx                    *layoutCtx               // the layout context of the last pass, kept for its storage
+	passes                  uint32                   // counts layout passes, see Box.keepCache
 	mcGen                   uint64                   // counts the passes that lay columns out under hints (see mcHint)
 	shapeRows               map[string]*shapeImgRows // alpha spans of shape-outside images, by url and threshold
 	watches                 []*MediaWatch            // open media query watches
@@ -655,6 +656,7 @@ func (p *Page) layoutPass(ctx context.Context) error {
 				c = &layoutCtx{}
 				p.lctx = c
 			}
+			p.passes++
 			*c = layoutCtx{p: p, fonts: p.fonts, vw: p.opts.Width - room.l - room.r, vh: p.opts.Height - room.bottom, vl: room.l, ts: p.ts, lim: p.limits, ctx: ctx, rpFree: c.rpFree, pend: c.pend[:0], pendFix: c.pendFix[:0], fq: c.fq[:0], fqAlt: c.fqAlt[:0]}
 			p.lcEnv, p.lcOK = [3]float64{c.vw, c.vh, c.vl}, p.paged == nil
 			if p.paged != nil {

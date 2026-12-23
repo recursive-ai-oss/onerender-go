@@ -179,6 +179,13 @@ type layoutCache struct {
 	x0, y0  float64
 	floats  []floatRec // floats added to the shared formatting context, relative to (cbX, y)
 	pending []pendingPos
+	// older is the next of the box's kept layouts, see Box.keepCache.
+	older *layoutCache
+	// places is where the fragments inside frag stood, see keepPlaces; empty
+	// while none of them has been placed again.
+	places []childPlace
+	// pass is the last layout pass that made the entry or used it.
+	pass uint32
 }
 
 type cacheKey struct {

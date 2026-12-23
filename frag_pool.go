@@ -199,8 +199,8 @@ func (pl *fragPool) markBoxes(root *Box) {
 		if b.cache != nil {
 			pl.markFrag(b.cache.frag)
 		}
-		if b.cache2 != nil {
-			pl.markFrag(b.cache2.frag)
+		for ca := b.cache2; ca != nil; ca = ca.older {
+			pl.markFrag(ca.frag)
 		}
 		if b.cd().tmemo != nil {
 			pl.markFrag(b.cd().tmemo.frag)
