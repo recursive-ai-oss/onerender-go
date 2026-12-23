@@ -287,11 +287,11 @@ func TestClickListenerAndCheckbox(t *testing.T) {
 			e.PreventDefault()
 		}, "", ""},
 		{"disables", "c", func(a *actPage, e *Event) { a.Tree().SetAttr(a.id("c"), "disabled", "") }, "input change", "110"},
-		// the radio that had the check is no longer in the group
+		// the radio that had the check left the group: the clicked one keeps it
 		{"regroups and cancels", "r2", func(a *actPage, e *Event) {
 			a.Tree().SetAttr(a.id("r1"), "name", "x")
 			e.PreventDefault()
-		}, "", "000"},
+		}, "", "001"},
 	}
 	for _, c := range cases {
 		for _, route := range []string{"mouse", "activate"} {

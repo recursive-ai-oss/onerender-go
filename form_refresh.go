@@ -157,8 +157,12 @@ func (p *Page) refreshControlNode(id NodeID) {
 		}
 		return
 	}
+	var was *ctl
 	if c != nil && (c.kind != k || c.typ != typ) {
 		p.dropSynth(id, c)
+		if (c.kind == ckCheckbox || c.kind == ckRadio) && (k == ckCheckbox || k == ckRadio) {
+			was = c
+		}
 		c = nil
 		// A control that changed what it is makes another kind of box.
 		t.markDirty(id)
@@ -170,6 +174,11 @@ func (p *Page) refreshControlNode(id NodeID) {
 		c = &ctl{kind: k, typ: typ, selIndex: -1}
 		fs.ctls[id] = c
 		p.initControl(id, c)
+		if was != nil {
+			// checkedness stays with a box that changes between the two types
+			c.checked, c.checkedDirty = was.checked, was.checkedDirty
+			c.indet, c.indetDirty = was.indet, was.indetDirty
+		}
 	}
 	p.refreshControl(id, c)
 }

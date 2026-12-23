@@ -413,7 +413,9 @@ func (p *Page) implicitSubmit(id NodeID) {
 			fields++
 		}
 	}
-	if fields <= 1 {
+	// without a button only Enter in such a field submits (observed in
+	// browsers)
+	if fields <= 1 && p.blocksImplicitSubmission(id) {
 		p.requestSubmit(form, NoNode)
 	}
 }

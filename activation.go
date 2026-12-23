@@ -153,7 +153,8 @@ func (p *Page) preActivate(id NodeID) *activation {
 
 // cancelActivation is the legacy-canceled-activation behavior. It acts on what
 // the element is now: a checkbox gets its state back, and a radio button gives
-// the check back to the one that had it if that is still in its group.
+// the check back to the one that had it. When that one has left the group the
+// clicked button stays checked (observed in browsers).
 func (p *Page) cancelActivation(a clickAct) {
 	c := p.control(a.el)
 	if c == nil {
@@ -165,13 +166,13 @@ func (p *Page) cancelActivation(a clickAct) {
 		p.noteValueState(a.el, c)
 	case ckRadio:
 		group := p.radioGroup(a.el)
-		back := slices.Contains(group, a.pre.prev)
-		if back {
+		switch {
+		case a.pre.prev == NoNode:
+			c.checked = false
+		case slices.Contains(group, a.pre.prev):
 			for _, m := range group {
 				p.control(m).checked = m == a.pre.prev
 			}
-		} else {
-			c.checked = false
 		}
 		for _, m := range group {
 			p.noteValueState(m, p.control(m))
@@ -216,10 +217,11 @@ func (p *Page) runActivation(a clickAct, ev *Event) {
 }
 
 // checkedActivation fires input and change on a checkbox or radio button that
-// is still in the document. A radio button that was already checked has not
-// changed (observed in browsers).
+// is still in the document.
 func (p *Page) checkedActivation(a clickAct, c *ctl) {
-	if p.tree.attached(a.el) && (c.kind == ckCheckbox || a.pre == nil || !a.pre.checked) && (a.pre != nil || !p.Disabled(a.el)) {
+	// A radio button has changed only if the click checked it and no listener
+	// unchecked it again (observed in browsers).
+	if p.tree.attached(a.el) && (c.kind == ckCheckbox || c.checked && (a.pre == nil || !a.pre.checked)) && (a.pre != nil || !p.Disabled(a.el)) {
 		p.dispatchTrusted(a.el, "input", true, false, nil)
 		p.dispatchTrusted(a.el, "change", true, false, nil)
 		p.syncAfterListeners()
@@ -239,6 +241,11 @@ func (p *Page) checkedActivation(a clickAct, c *ctl) {
 // content stands between the target and the label: that click is its own
 // (HTML Standard sections 4.10.4 and 3.2.5.2.7).
 func (p *Page) labelActivation(a clickAct, ev *Event) {
+	// a label a listener took out of the document forwards nothing
+	// (observed in browsers)
+	if !p.tree.attached(a.el) {
+		return
+	}
 	lc := p.labelControl(a.el)
 	if lc == NoNode || lc == a.on || isAncestorOrSelf(p.tree, lc, a.on) {
 		return
@@ -269,8 +276,9 @@ func (p *Page) syntheticClick(id NodeID, from *Event, trusted bool) {
 	if !p.tree.valid(id) || slices.Contains(p.clicking, id) {
 		return
 	}
-	ctl := p.controlOf(id)
-	if c := p.control(ctl); c != nil && p.Disabled(ctl) {
+	// only the element itself: what is inside a disabled button still takes
+	// the click, and the button then does nothing (observed in browsers)
+	if p.control(id) != nil && p.Disabled(id) {
 		return
 	}
 	n := len(p.clicking)
