@@ -32,7 +32,7 @@ func playEdit(tb testing.TB, doc *onehtml.Document, plain bool, rnd func(n int) 
 	p.Focus(h, FocusOptions{FromKeyboard: true})
 	p.SetClipboard(&memClipboard{s: "cl\nip"})
 	for i := 0; i < steps; i++ {
-		op := rnd(20)
+		op := rnd(22)
 		switch {
 		case op < 14:
 			keys(p, editPropKeys[rnd(len(editPropKeys))])
@@ -53,8 +53,10 @@ func playEdit(tb testing.TB, doc *onehtml.Document, plain bool, rnd func(n int) 
 			}
 		case op == 18:
 			p.Undo()
-		default:
+		case op == 19:
 			p.Redo()
+		default:
+			playTextDrag(p, h, rnd)
 		}
 		if p.docComposing() {
 			continue
@@ -68,6 +70,54 @@ func playEdit(tb testing.TB, doc *onehtml.Document, plain bool, rnd func(n int) 
 	}
 	checkEditState(tb, p, h, steps)
 	return p.DOMNode(h).InnerHTML()
+}
+
+// playTextDrag selects with the pointer and then drags what is selected,
+// ending with a release, Escape or a host that takes the drag over.
+func playTextDrag(p *Page, h NodeID, rnd func(n int) int) {
+	r, ok := p.BoundingClientRect(h)
+	if !ok || r.W < 2 || r.H < 2 {
+		return
+	}
+	point := func() (float64, float64) {
+		return r.X + float64(rnd(int(r.W)-1)), r.Y + float64(rnd(int(r.H)+20))
+	}
+	send := func(a PointerAction, x, y float64, m Modifiers) {
+		if a == PointerDown {
+			p.Advance(p.in().now + 1000)
+		}
+		p.Pointer(PointerInput{Action: a, X: x, Y: y, Modifiers: m})
+	}
+	if rnd(3) == 0 {
+		x, y := point()
+		send(PointerDown, x, y, 0)
+		x, y = point()
+		send(PointerMove, x, y, 0)
+		send(PointerUp, x, y, 0)
+	}
+	x, y := point()
+	if rs := p.SelectionRects(); len(rs) > 0 && rnd(4) != 0 {
+		s := rs[rnd(len(rs))]
+		x, y = s.X+float64(rnd(int(s.W)+1)), s.Y+s.H/2
+	}
+	send(PointerDown, x, y, []Modifiers{0, 0, 0, ModShift}[rnd(4)])
+	mods := []Modifiers{0, 0, ModControl, ModShift}[rnd(4)]
+	for range 1 + rnd(3) {
+		x, y = point()
+		send(PointerMove, x, y, mods)
+	}
+	switch rnd(5) {
+	case 0:
+		p.KeyDown(KeyInput{Key: "Escape"})
+	case 1:
+		p.FinishDrag([]string{"none", "copy", "move", "junk"}[rnd(4)])
+	case 2:
+		effect, _ := p.DropExternalDrag(PointerInput{X: x, Y: y, Modifiers: mods})
+		p.FinishDrag(effect)
+	}
+	send(PointerUp, x, y, mods)
+	// A press beside the text takes the focus off the host.
+	p.Focus(h, FocusOptions{FromKeyboard: true})
 }
 
 // checkEditState compares the page with a fresh page loaded from its document.
@@ -128,6 +178,7 @@ func FuzzEditingHost(f *testing.F) {
 	f.Add([]byte{1, 2, 3, 4, 5, 6, 7, 8, 9})
 	f.Add([]byte(strings.Repeat("\x04\x0e", 20)))
 	f.Add([]byte{14, 3, 15, 1, 16, 2, 17, 3, 4, 18, 19})
+	f.Add([]byte{14, 1, 20, 0, 9, 9, 40, 5, 0, 1, 2, 60, 3, 1, 21, 1, 1, 1, 30, 2, 0, 0, 2, 70, 9, 4})
 	f.Fuzz(func(t *testing.T, data []byte) {
 		play := func() string {
 			i := 0

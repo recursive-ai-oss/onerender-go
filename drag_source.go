@@ -21,9 +21,13 @@ import (
 
 // dragCandidate is a press that may turn into a drag.
 type dragCandidate struct {
-	el   NodeID
+	el   NodeID // the draggable element, or the element pressed on selected text
 	x, y float64
 	set  bool
+	// text marks a press on selected text, which keeps the selection; ctl is
+	// the text control that holds it, or NoNode for the document's.
+	text bool
+	ctl  NodeID
 }
 
 // isDraggable reports whether an element is draggable by default or by its
@@ -85,14 +89,21 @@ func (p *Page) dragMove(in PointerInput, e ptrEvent) bool {
 	if math.Hypot(in.X-c.x, in.Y-c.y) <= dist {
 		return false
 	}
-	src, sx, sy := c.el, c.x, c.y
+	cand := *c
 	*c = dragCandidate{}
-	if !p.tree.valid(src) {
+	if !p.tree.valid(cand.el) {
 		return false
 	}
-	dt := p.NewDataTransfer()
-	start := PointerInput{X: sx, Y: sy, Modifiers: in.Modifiers}
-	xd := &extDrag{data: dt, target: NoNode, entered: NoNode, op: "none", internal: true, src: src}
+	src, dt := cand.el, p.NewDataTransfer()
+	var text *dragText
+	if cand.text {
+		var ok bool
+		if src, text, dt, ok = p.dragTextSource(cand.ctl); !ok {
+			return false
+		}
+	}
+	start := PointerInput{X: cand.x, Y: cand.y, Modifiers: in.Modifiers}
+	xd := &extDrag{data: dt, target: NoNode, entered: NoNode, op: "none", internal: true, src: src, text: text}
 	if !p.fireSourceDrag("dragstart", src, xd, start, true) {
 		return false // canceled: nothing is dragged
 	}
@@ -101,7 +112,7 @@ func (p *Page) dragMove(in PointerInput, e ptrEvent) bool {
 	e.noContact()
 	p.fireMouse("pointercancel", src, e, true, false)
 	st.downTarget, st.active, st.suppressMouse = NoNode, NoNode, false
-	st.xd = xd
+	st.xd, st.dragEnded = xd, nil
 	p.dragUpdate(in)
 	p.restyleInteraction()
 	return true
@@ -140,11 +151,65 @@ func (p *Page) dragUp(in PointerInput) bool {
 	}
 	xd := st.xd
 	effect, _ := p.DropExternalDrag(in)
+	st.dragEnded = nil
+	p.endDrag(xd, effect, in)
+	return true
+}
+
+// endDrag fires dragend at the source of a drag with the effect that came
+// out.
+func (p *Page) endDrag(xd *extDrag, effect string, in PointerInput) {
+	st := p.in()
 	xd.op = effect
 	if p.tree.valid(xd.src) {
 		p.fireSourceDrag("dragend", xd.src, xd, in, false)
 	}
 	st.downTarget, st.active = NoNode, NoNode
 	p.restyleInteraction()
+}
+
+// FinishDrag ends a drag that started in the page and that the host handed to
+// the system, with the effect the system reports: "none", "copy", "link" or
+// "move". It fires dragend at the source, and a "move" of text dragged from a
+// text field or an editing host deletes that text (beforeinput and input of
+// type deleteByDrag), unless a drop inside the page has deleted it already.
+// Call it once the system's drag is over, also after [Page.DropExternalDrag]
+// took the drop in this page; it takes the primary button as released. It
+// reports false, and does nothing, when no drag from this page is open. An
+// effect the drag's source does not allow, and any other string, counts as
+// "none".
+func (p *Page) FinishDrag(effect string) bool {
+	st := p.in()
+	xd := st.xd
+	if xd == nil || !xd.internal {
+		xd = st.dragEnded
+	}
+	if xd == nil {
+		return false
+	}
+	if st.xd == xd {
+		st.xd = nil
+	}
+	st.dragEnded = nil
+	st.buttons &^= buttonMask(0)
+	if effect != "copy" && effect != "link" && effect != "move" || !xd.data.allows(effect) {
+		effect = "none"
+	}
+	if p.movesDragText(xd.text, effect) {
+		p.deleteDragText(xd.text)
+	}
+	xd.text = nil
+	p.endDrag(xd, effect, PointerInput{X: xd.x, Y: xd.y, Modifiers: xd.mods})
 	return true
+}
+
+// abortDrag ends a drag from this page that the user gave up: dragleave at the
+// current target, then dragend with no effect.
+func (p *Page) abortDrag(xd *extDrag) {
+	in := PointerInput{X: xd.x, Y: xd.y, Modifiers: xd.mods}
+	p.dragUpdate(PointerInput{Action: PointerLeave, X: xd.x, Y: xd.y, Modifiers: xd.mods})
+	if p.in().xd == xd {
+		p.in().xd = nil
+	}
+	p.endDrag(xd, "none", in)
 }
