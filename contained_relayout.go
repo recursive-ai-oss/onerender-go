@@ -139,7 +139,7 @@ func (p *Page) relayoutContained(ctx context.Context) bool {
 	} else {
 		return false
 	}
-	if old == nil || old.frag == nil || len(old.pending) != 0 || len(old.floats) != 0 {
+	if old == nil || old.frag == nil || len(old.pending) != 0 || len(old.floats) != 0 || !p.inTree(old.frag) {
 		return false
 	}
 	of := old.frag

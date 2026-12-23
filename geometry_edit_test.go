@@ -448,6 +448,13 @@ func TestEditedFloatKeptInItsContext(t *testing.T) {
 		func(ed *onehtml.Editor, e onehtml.Node) error { return ed.SetAttribute(e, "style", "float:left") })
 }
 
+// A box laid out alone is written over the fragment the page shows, which
+// need not be the one of the last layout made of it.
+func TestEditedUnitRelaidAfterOlderLayout(t *testing.T) {
+	geoCheckEdit(t, `<div style="display:flex;flex-direction:column"><div style="display:flex;flex-direction:column"><div><button style="position:fixed"></button><div style="overflow:hidden;width:120px;height:50px;display:inline-flex"><div style="position:sticky"></div><div id=e></div></div></div></div></div>`,
+		func(ed *onehtml.Editor, e onehtml.Node) error { return ed.Remove(e) })
+}
+
 // A block that is replayed from cache after a layout that was not kept still
 // places its positioned descendants from where it now stands.
 func TestEditedPendingAfterTwoEdits(t *testing.T) {

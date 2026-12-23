@@ -1,6 +1,9 @@
 package onerender
 
-import "math"
+import (
+	"math"
+	"slices"
+)
 
 // Outer-size relayout. A block laid out alone may come out another size: an
 // editor that gains a line, a box whose width changes and so wraps its text
@@ -222,7 +225,7 @@ func (p *Page) outerRoot() (*Box, *layoutCache) {
 	for ; cand != nil; cand = nil {
 		for ca := cand.cache; ca != nil; ca = cand.cacheAfter(ca) {
 			if cand.Atomic {
-				if ca.frag != nil && ca.plainAtom && ca.frag.Box == cand && ca.frag.parent != nil && ca.key.qfill == 0 && ca.key.bars == (barSet{}) &&
+				if ca.frag != nil && ca.plainAtom && ca.frag.Box == cand && p.inTree(ca.frag) && ca.key.qfill == 0 && ca.key.bars == (barSet{}) &&
 					len(ca.pending) == 0 && len(ca.floats) == 0 && !ca.through && !ca.cleared {
 					p.outerLv = p.outerLv[:0]
 					return cand, ca
@@ -238,6 +241,19 @@ func (p *Page) outerRoot() (*Box, *layoutCache) {
 		}
 	}
 	return nil, nil
+}
+
+// inTree reports whether f hangs in the page's fragment tree. A box keeps
+// layouts of several fragments, and the last one made need not be the one the
+// page shows: a box above may have gone back to a layout with an older one.
+func (p *Page) inTree(f *Fragment) bool {
+	for depth := 0; f != p.root; depth++ {
+		if f.parent == nil || depth >= 1<<12 || !slices.Contains(f.parent.Children, f) {
+			return false
+		}
+		f = f.parent
+	}
+	return true
 }
 
 // flowOf rebuilds the flow a block was laid out in from its layout cache and
