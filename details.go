@@ -274,3 +274,9 @@ func (t *Tree) attached(id NodeID) bool {
 	}
 	return id == t.root
 }
+
+// rooted reports whether a node exists and hangs under the root: false for a
+// freed node, for one taken out with [Tree.Remove] and for NoNode.
+func (p *Page) rooted(id NodeID) bool {
+	return p.tree.valid(id) && p.tree.attached(id)
+}

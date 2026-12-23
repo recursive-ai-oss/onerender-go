@@ -405,3 +405,57 @@ func TestImageButtonCoordinate(t *testing.T) {
 		a.check("submissions", a.subs, []string{c.want})
 	}
 }
+
+// A focused element taken out with Tree.Remove loses focus at the next frame.
+func TestRemovedElementLosesFocus(t *testing.T) {
+	a := newActPage(t, `<div id="d"><input type="checkbox" id="c"></div>`)
+	var got []string
+	for _, typ := range []string{"blur", "focusout"} {
+		a.on("c", typ, func(e *Event) { got = append(got, e.Type) })
+	}
+	c := a.id("c")
+	a.Focus(c, FocusOptions{})
+	a.Tree().Remove(c)
+	a.Frame()
+	a.check("events", got, []string{"blur", "focusout"})
+	a.check("focused", a.Focused(), NoNode)
+}
+
+// A click whose listener removes what was under the pointer leaves the
+// pointer over its parent: the over events go there, with the parent as where
+// the pointer came from and, the removal having happened on a release, that
+// release's button. Nothing is sent for the element that is gone.
+func TestRemovedElementUnderPointer(t *testing.T) {
+	for _, route := range []string{"tree", "document"} {
+		t.Run(route, func(t *testing.T) {
+			a := newActPage(t, `<div id="d" style="width:100px;height:40px"><span id="s">span</span></div>`)
+			var got []string
+			for _, typ := range []string{"pointerover", "pointerout", "mouseover", "mouseout"} {
+				a.AddEventListener(NodeWindow, typ, func(e *Event) {
+					id, _ := a.Tree().Attr(e.Target, "id")
+					got = append(got, fmt.Sprint(e.Type, ":", id, ":", e.RelatedTarget == e.Target, ":", e.Button))
+				}, ListenerOptions{Capture: true})
+			}
+			s := a.id("s")
+			a.on("s", "click", func(*Event) {
+				if route == "tree" {
+					a.Tree().Remove(s)
+					return
+				}
+				ed := a.Document().Edit()
+				if err := ed.Remove(a.Document().ElementByID("s")); err != nil {
+					t.Fatal(err)
+				}
+				cs := ed.Commit()
+				if _, err := a.Update(cs.New, cs); err != nil {
+					t.Fatal(err)
+				}
+			})
+			a.click("s", -1, 0, false)
+			got = nil
+			a.Frame()
+			a.check("events", got, []string{"pointerover:d:true:0", "mouseover:d:true:0"})
+			a.check("hovered", a.Hovered(a.id("d")), true)
+		})
+	}
+}

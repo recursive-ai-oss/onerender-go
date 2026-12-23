@@ -858,13 +858,16 @@ func (p *Page) refreshHover() {
 	}
 	old := st.hover
 	chain := st.hoverChain
-	if p.tree.valid(old) {
-		chain = p.ancestors(old)
+	gone := old != NoNode && !p.rooted(old)
+	if !gone {
+		if p.tree.valid(old) {
+			chain = p.ancestors(old)
+		}
 	} else {
 		// the element is gone; its ancestors that are left get leave events
 		var keep []NodeID
 		for _, n := range chain {
-			if n == NodeDocument || p.tree.valid(n) {
+			if n == NodeDocument || p.rooted(n) {
 				keep = append(keep, n)
 			}
 		}
@@ -873,6 +876,11 @@ func (p *Page) refreshHover() {
 	st.hover = t
 	st.inPage = t != NoNode
 	e := st.hoverEvent()
+	if gone && st.released > 0 {
+		// A release whose listeners removed what was under the pointer: the
+		// events over what is left carry its button (observed in Chrome).
+		e.button = st.released - 1
+	}
 	p.crossingFrom(old, chain, t, e, 3)
 	st.hoverChain = p.ancestors(t)
 	p.restyleInteraction()

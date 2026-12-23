@@ -203,6 +203,9 @@ func (p *Page) Frame() {
 		st.hoverStale, late = true, st.keyScrolled
 		st.scrolled, st.keyScrolled = false, false
 	}
+	if st := p.in(); st.hover != NoNode && !p.rooted(st.hover) {
+		st.hoverStale = true // taken out of the tree with [Tree.Remove]
+	}
 	if !late {
 		p.refreshHover()
 	}

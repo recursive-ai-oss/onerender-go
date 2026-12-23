@@ -232,7 +232,7 @@ func (p *Page) crossingFrom(from NodeID, oldChain []NodeID, to NodeID, e ptrEven
 		if from != NoNode {
 			ev := e
 			ev.related = to
-			if p.tree.valid(from) {
+			if p.rooted(from) {
 				p.fireMouse(outT, from, ev, true, true)
 			}
 			for _, n := range leaves {
@@ -242,7 +242,7 @@ func (p *Page) crossingFrom(from NodeID, oldChain []NodeID, to NodeID, e ptrEven
 		if to != NoNode {
 			ev := e
 			ev.related = from
-			if from != NoNode && !p.tree.valid(from) && len(oldChain) > 0 {
+			if from != NoNode && !p.rooted(from) && len(oldChain) > 0 {
 				// the element is gone; browsers name its nearest ancestor that is left
 				ev.related = oldChain[0]
 			}
@@ -288,6 +288,10 @@ func (p *Page) pointer(in PointerInput) {
 	}
 	st := p.in()
 	st.lastKey = false
+	st.released = 0
+	if in.Action == PointerUp && in.PointerType == PointerMouse {
+		st.released = in.Button + 1
+	}
 	// A pen hovers and clicks as a mouse does; only a finger is a touch.
 	touch := in.PointerType == PointerTouch
 	e := ptrEvent{in: in, button: -1, pointer: MousePointerID, buttons: st.buttons}
@@ -374,7 +378,7 @@ func (p *Page) pointer(in PointerInput) {
 			t = ct
 		}
 		from, old := p.boundaryFrom(e.pointer), st.hover
-		st.hover = t
+		st.hover, st.hoverChain = t, p.ancestors(t)
 		p.crossing(from, t, e, 1)
 		p.captureGot(e.pointer, e)
 		if t != old {
@@ -503,7 +507,7 @@ func (p *Page) pointerDown(in PointerInput, e ptrEvent, touch bool) {
 		return
 	}
 	from, old := p.boundaryFrom(e.pointer), st.hover
-	st.hover = t
+	st.hover, st.hoverChain = t, p.ancestors(t)
 	p.crossing(from, t, e, 1)
 	p.crossing(old, t, e, 2)
 	st.inPage = true
@@ -663,7 +667,7 @@ func (p *Page) pointerUp(in PointerInput, e ptrEvent, touch bool) {
 	}
 	if t != NoNode {
 		from, old := p.boundaryFrom(e.pointer), st.hover
-		st.hover = t
+		st.hover, st.hoverChain = t, p.ancestors(t)
 		p.crossing(from, t, e, 1)
 		p.captureGot(e.pointer, e)
 		p.crossing(old, t, e, 2)
@@ -810,7 +814,7 @@ func (p *Page) touchTapMouse(in PointerInput, e ptrEvent, t, down NodeID) {
 	m.in.PointerType = PointerMouse
 	m.buttons = 0
 	old := st.hover
-	st.hover = t
+	st.hover, st.hoverChain = t, p.ancestors(t)
 	p.crossing(old, t, m, 2)
 	p.fireMouse("mousemove", t, m, true, true)
 	m.buttons = buttonMask(0)
