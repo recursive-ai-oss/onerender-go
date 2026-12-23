@@ -33,6 +33,24 @@ func ExampleDisplayList() {
 	// 4 PopTransform {0 0 0 0}
 }
 
+// Grow reserves room on a list whose size is roughly known, here a column of
+// cells of one rectangle and one clip each, so that adding them does not copy
+// the list again and again.
+func ExampleDisplayList_Grow() {
+	l := onerender.NewDisplayList()
+	const cells = 500
+	l.Grow(3*cells, 0) // a push, a fill and a pop for each cell
+	black := onerender.SolidPaint(onerender.Color{A: 1})
+	for i := range cells {
+		r := onerender.Rect{Y: float64(i) * 20, W: 100, H: 20}
+		l.PushClipRect(onerender.MakeItemID(uint32(i+1), 1, 0), r)
+		l.FillRect(onerender.MakeItemID(uint32(i+1), 2, 0), r, black)
+		l.PopClip()
+	}
+	fmt.Println(l.Len(), l.Validate())
+	// Output: 1500 <nil>
+}
+
 // Item ids pack an owner, a part and a sub-index, so repainting an unchanged
 // box gives the same id.
 func ExampleMakeItemID() {
