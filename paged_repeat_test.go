@@ -69,7 +69,8 @@ func checkRepeatPages(t *testing.T, body string, max int, want ...string) map[st
 }
 
 // A header or footer group repeats on the pages of its table only while it is
-// at most a quarter of the page.
+// at most a quarter of the page, each of the two by itself (observed in
+// browsers).
 func TestPagedTallTableGroupsDoNotRepeat(t *testing.T) {
 	for _, c := range []struct {
 		name             string
@@ -77,15 +78,14 @@ func TestPagedTallTableGroupsDoNotRepeat(t *testing.T) {
 		headRep, footRep bool
 	}{
 		{"small", 60, 60, true, true},
-		{"at the limit", 73, 73, true, true}, // cell padding and spacing make 79px of 75
+		// The cell's padding makes each group 2px taller than its block.
+		{"at the limit", 73, 73, true, true},
+		{"over the limit", 74, 74, false, false},
 		{"tall header", 90, 40, false, true},
 		{"tall footer", 40, 90, true, false},
 		{"both tall", 200, 200, false, false},
 		{"taller than the page", 500, 500, false, false},
 	} {
-		if c.name == "at the limit" {
-			c.head, c.foot = 68, 68
-		}
 		got := checkRepeatPages(t, repeatTable("", c.head, c.foot, 1200), 16, "whead", "wfoot", "wbody")
 		if rep := len(got["whead"]) > 1; rep != c.headRep && c.head <= 290 {
 			t.Errorf("%s: header painted on pages %v", c.name, got["whead"])
@@ -122,8 +122,7 @@ func TestPagedRepeatedHeaderTakesRoomNearTableEnd(t *testing.T) {
 	}
 }
 
-// Nested tables reserve room for every header drawn again, and take at most
-// half of the page together.
+// Nested tables reserve room for every header drawn again.
 func TestPagedNestedRepeatedGroups(t *testing.T) {
 	for _, depth := range []int{2, 3, 8, 40} {
 		inner := ""
@@ -418,6 +417,25 @@ func TestPagedSpanningCellPastPageEnd(t *testing.T) {
 		_, pd := paginateHTML(t, `<style>body{margin:0}td{padding:0}</style><table style="`+css+`"><tr style="break-after:page"><td rowspan="2"><div style="height:37px;break-inside:avoid">wspan</div></td><td><div style="height:23px">a</div></td></tr><tr><td><div style="height:100px">b</div></td></tr></table>`, 300, 300, [4]float64{})
 		if len(paintedTexts(t, pd)["wspan"]) == 0 {
 			t.Errorf("%s: the spanning cell's text is painted on no page", css)
+		}
+	}
+}
+
+// A group of a table inside another is measured against what the page has
+// left under the groups repeated around it (observed in browsers).
+func TestPagedNestedGroupShare(t *testing.T) {
+	for _, c := range []struct{ outer, inner, want int }{{40, 60, 2}, {90, 60, 2}, {90, 90, 1}, {60, 85, 2}, {60, 90, 1}} {
+		rows := ""
+		for range 30 {
+			rows += `<tr><td>` + repeatBlock(40, "r") + `</td></tr>`
+		}
+		head := func(h int, w string) string {
+			return `<table style="border-collapse:collapse"><thead><tr><td style="padding:0">` + repeatBlock(h, w) + `</td></tr></thead><tbody>`
+		}
+		_, pd := paginateHTML(t, `<style>body{margin:0}td{padding:0}</style>`+head(c.outer, "wouter")+`<tr><td>`+head(c.inner, "winner")+rows+`</tbody></table></td></tr></tbody></table>`, 300, 400, [4]float64{})
+		got := paintedTexts(t, pd)
+		if len(got["wouter"]) < 2 || min(len(got["winner"]), 2) != c.want {
+			t.Errorf("groups of %d and %d: painted on pages %v and %v", c.outer, c.inner, got["wouter"], got["winner"])
 		}
 	}
 }

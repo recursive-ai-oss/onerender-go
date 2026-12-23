@@ -746,7 +746,7 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 			top := f.repeatTop()
 			bottom := math.Max(0, f.H-f.padT-f.contH)
 			if top > 0 || bottom > 0 {
-				cur.rep = &tableRepeat{t0: y0, t1: y0 + f.H, end: y0 + f.H, headEnd: y0, hh: top, hf: bottom, up: cur.rep}
+				cur.rep = &tableRepeat{t0: y0, t1: y0 + f.H, end: y0 + f.H, headEnd: y0, hh: top, hf: bottom, gh: top, gf: bottom, up: cur.rep}
 				fr.repeats = append(fr.repeats, cur.rep)
 			}
 		}
@@ -770,10 +770,10 @@ func collectBreaks(root *Fragment, kind FragmentationKind, maxDepth int, names f
 			if hd != nil || ft != nil {
 				r := &tableRepeat{t0: y0, t1: y0 + f.H, end: y0 + f.H, headEnd: y0, table: true, up: cur.rep}
 				if hd != nil {
-					repHead, r.hh, r.headEnd = hd, repeatedHeaderRoom(f, hd), y0+hd.Y+hd.H
+					repHead, r.hh, r.gh, r.headEnd = hd, repeatedHeaderRoom(f, hd), hd.H, y0+hd.Y+hd.H
 				}
 				if ft != nil {
-					repFoot, r.hf, r.t1 = ft.H, ft.H, y0+ft.Y
+					repFoot, r.hf, r.gf, r.t1 = ft.H, ft.H, ft.H, y0+ft.Y
 				}
 				cur.rep, repTable = r, r
 				fr.repeats = append(fr.repeats, r)
@@ -2495,9 +2495,9 @@ func (fr *Fragmenter) nextCursor(start, h float64, last bool, from int) (Cut, fl
 		// A page that a box carried over from the page before fills to its
 		// end shows the footer over it, which takes no room.
 		if hf, table := fr.repeatedFoot(cut.End, h); hf > 0 {
-			// Half the page stays for the content, so that every page
-			// gets on with it.
-			room := math.Max(h-hh-hf, h*(1-repeatMaxTotal))
+			// Some of the page stays for the content, so that every
+			// page gets on with it.
+			room := math.Max(h-hh-hf, h*(1-repeatMaxCloned))
 			cut, next, done, cur = fr.nextRaw(start, room, last, from)
 			if !done && table {
 				foot = hf
@@ -2547,29 +2547,36 @@ func repeatsOnPages(c *Fragment) bool {
 }
 
 // A repeated table header or footer takes its room from every page, so only
-// a small one repeats. One taller than repeatMaxShare of the page is laid out
+// a small one repeats: one no taller than repeatMaxShare of what the page has
+// left under and over the groups repeated around it. A taller one is laid out
 // once, where it stands (CSS 2.2 section 17.2 permits repeating and does not
-// require it; observed in browsers). The groups and cloned edges of boxes
-// around one another together take at most repeatMaxTotal of the page.
+// require it; observed in browsers). All that is drawn again takes at most
+// repeatMaxTotal of the page, so that deep nesting still leaves every page
+// room to get on. The edges a cloned box draws again may take up to
+// repeatMaxCloned: they go only when they leave next to no room.
 const (
-	repeatMaxShare = 0.25
-	repeatMaxTotal = 0.5
+	repeatMaxShare  = 0.25
+	repeatMaxTotal  = 0.75
+	repeatMaxCloned = 0.9
 )
 
-// repeatRoom returns what of a box's head and foot is drawn again on a page of
-// block size page, inside boxes that already take used of it. table is false
-// for the edges a cloned box draws again, which go or stay together.
-func repeatRoom(head, foot, used, page float64, table bool) (float64, float64) {
+// repeatRoom returns what a box's head and foot take of a page of block size
+// page when they are drawn again, zero for one that is not, inside boxes that
+// already take used of it. headSize and footSize are the sizes of the groups
+// themselves and head and foot what they take with their spacing. table is
+// false for the edges a cloned box draws again, which go or stay together.
+func repeatRoom(headSize, footSize, head, foot, used, page float64, table bool) (float64, float64) {
 	if !table {
-		if used+head+foot > page*repeatMaxTotal+fragEps {
+		if used+head+foot > page*repeatMaxCloned+fragEps {
 			return 0, 0
 		}
 		return head, foot
 	}
-	if head > page*repeatMaxShare+fragEps || used+head > page*repeatMaxTotal+fragEps {
+	share := (page-used)*repeatMaxShare + fragEps
+	if headSize > share || used+head > page*repeatMaxTotal+fragEps {
 		head = 0
 	}
-	if foot > page*repeatMaxShare+fragEps || used+head+foot > page*repeatMaxTotal+fragEps {
+	if footSize > share || used+head+foot > page*repeatMaxTotal+fragEps {
 		foot = 0
 	}
 	return head, foot
@@ -2579,9 +2586,11 @@ func repeatRoom(head, foot, used, page float64, table bool) (float64, float64) {
 // it spans (CSS Tables 3 section 3.2, HTML Standard rendering: thead and
 // tfoot repeat when a table is paginated), or a box that clones its edges. t0
 // is where it starts and end where it ends, headEnd where its header ends and
-// t1 where its footer starts, hh and hf the heights of header and footer.
+// t1 where its footer starts, hh and hf what header and footer take of a page
+// and gh and gf the sizes of the groups.
 type tableRepeat struct {
 	t0, t1, end, headEnd, hh, hf float64
+	gh, gf                       float64
 	// table is set for the repeated sections of a table, not for the edges
 	// a cloned box draws again.
 	table bool
@@ -2600,7 +2609,7 @@ func (r *tableRepeat) headRepeats(page float64) bool {
 	if r.up != nil {
 		used = r.up.used
 	}
-	head, _ := repeatRoom(r.hh, r.hf, used, page, r.table)
+	head, _ := repeatRoom(r.gh, r.gf, r.hh, r.hf, used, page, r.table)
 	return head > 0
 }
 
@@ -2612,7 +2621,7 @@ func (fr *Fragmenter) measureRepeats(page float64) {
 		if r.up != nil {
 			used = r.up.used
 		}
-		r.head, r.foot = repeatRoom(r.hh, r.hf, used, page, r.table)
+		r.head, r.foot = repeatRoom(r.gh, r.gf, r.hh, r.hf, used, page, r.table)
 		r.used = used + r.head + r.foot
 	}
 }
@@ -3277,7 +3286,7 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 		var cloneUsed float64
 		if clone {
 			top, bottom := c.repeatTop(), math.Max(0, c.H-c.padT-c.contH)
-			t, b := repeatRoom(top, bottom, carry.used, carry.page, false)
+			t, b := repeatRoom(top, bottom, top, bottom, carry.used, carry.page, false)
 			cloneUsed = t + b
 			// Edges that leave the content no room are drawn once.
 			clone = cloneUsed > 0 || top+bottom <= 0
@@ -3418,18 +3427,18 @@ func repeatGroups(table *Fragment, used, page float64) (hd, ft *Fragment) {
 			}
 		}
 	}
-	var hh, hf float64
+	var gh, gf, hh float64
 	if hd != nil {
-		hh = repeatedHeaderRoom(table, hd)
+		gh, hh = hd.H, repeatedHeaderRoom(table, hd)
 	}
 	if ft != nil {
-		hf = ft.H
+		gf = ft.H
 	}
-	rh, rf := repeatRoom(hh, hf, used, page, true)
+	rh, rf := repeatRoom(gh, gf, hh, gf, used, page, true)
 	if rh <= 0 && hh > 0 {
 		hd = nil
 	}
-	if rf <= 0 && hf > 0 {
+	if rf <= 0 && gf > 0 {
 		ft = nil
 	}
 	return hd, ft
@@ -3527,7 +3536,7 @@ func repeatTableParts(p, strip, hd, ft *Fragment, carryLen, below float64) (grow
 		}
 		gap := 0.0
 		for _, c := range strip.Children {
-			if c.Kind == FragBox && c.Box != nil && c.Box.Style.Display != DisplayTableCaption && c != ft && c != hd {
+			if c.Kind == FragBox && c.Box != nil && !isHeaderOrFooter(c) && c.Box.Style.Display != DisplayTableCaption {
 				gap = math.Max(gap, ft.Y-(c.Y+c.H))
 			}
 		}
