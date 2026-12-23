@@ -10,3 +10,12 @@ func TestFloatBesideAbsoluteInEmptyContainingBlock(t *testing.T) {
 		t.Errorf("float at y %v, want 100", r.Y)
 	}
 }
+
+// A float that waits for its place is laid out from inside a block after it,
+// whose positioned descendants the boxes in the float are not.
+func TestPositionedInWaitingFloat(t *testing.T) {
+	p := newTestPage(t, `<body style="margin:0"><div><div style="float:left"><div id=a style="position:absolute">a</div></div><div style="position:relative;top:10px">b</div></div>`, 300, 200)
+	if r := rectOf(t, p, "a"); r.Y != 0 {
+		t.Errorf("positioned box at y %v, want 0", r.Y)
+	}
+}

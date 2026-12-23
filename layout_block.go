@@ -1110,7 +1110,7 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 					// collapsed margin there; later floats sit at the current
 					// position, margins not resolved (CSS 2.2 section 9.5.1).
 					if !byKnown {
-						c.fq = append(c.fq, queuedFloat{box: ch, in: fin, holder: boxFrag})
+						c.fq = append(c.fq, queuedFloat{box: ch, in: fin, holder: boxFrag, depth: len(c.pend)})
 					} else {
 						c.placeFloat(boxFrag, ch, fin, cursor+strut.sum())
 					}
@@ -2053,7 +2053,7 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 			b.cache.valid = false
 		}
 	}
-	if fqBefore > 0 && floatsBefore == 0 && len(in.bfc.floats) > 0 {
+	if fqBefore > 0 && (floatsBefore == 0 && len(in.bfc.floats) > 0 || len(c.fq) < fqBefore) {
 		// Floats queued by earlier boxes may have been placed while this one
 		// was laid out; they are not its own and must not be replayed.
 		b.cache.valid = false

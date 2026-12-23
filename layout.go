@@ -472,7 +472,18 @@ func (c *layoutCtx) flushFloats(y float64) {
 		if q[i].stamped {
 			at = q[i].y
 		}
+		// The float may be laid out from inside a later block, whose positioned
+		// descendants it is not: what it leaves waiting goes to the containing
+		// blocks it stands in (CSS 2.2 section 10.1).
+		pend, fix, d := c.pend, c.pendFix, q[i].depth
+		if d < len(pend) {
+			c.pend, c.pendFix = pend[:d:d], fix[:d:d]
+		}
 		c.placeFloat(q[i].holder, q[i].box, q[i].in, at)
+		if d < len(pend) {
+			copy(pend, c.pend[:d])
+			c.pend, c.pendFix = pend, fix
+		}
 		if q[i].closed {
 			// The block that held it is finished and has converted its
 			// children already, so the float's offsets are made here.
