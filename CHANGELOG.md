@@ -300,6 +300,7 @@ All notable changes to this module are documented here. The format follows [Keep
 - After an edit, the contents of a box that layout sizes more than one way, such as a grid or flex item, stand where the size it ends at puts them; some could be left where an earlier size had them.
 - A float in an empty box that is a containing block for an absolutely positioned box stays at the box; it was set down twice as far from the top of the parent.
 - After a box stops being a grid container, or another change to what its parent makes of it, margins collapse through it as in a fresh page.
+- `Page.Intersection` counts a target that only touches the root as intersecting also when rounding leaves their edges a fraction of a millionth of a pixel apart; after an edit it could answer differently from a fresh page.
 - After an edit, a `position: fixed` box inside an unchanged positioned box keeps its place; it could lose its box, or move to the viewport from a transformed ancestor.
 - A pop item of a display list has the `Node` of its push. It had the node painted last inside the scope, so a list patched after an edit could differ from a fresh paint.
 - The root element's `BoundingClientRect` and `Rects` move with the viewport scroll, as in browsers, and `ScrollIntoView` of the root element scrolls the viewport to it.

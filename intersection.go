@@ -192,23 +192,31 @@ func (p *Page) clipToRoot(target NodeID, tr Rect, root NodeID, bounds Rect) (Rec
 }
 
 // intersectAxes intersects a with b on the axes asked; edges that only touch
-// leave an empty rectangle and still count.
+// leave an empty rectangle and still count. Positions are sums of many
+// lengths, so two edges meant to touch can miss each other in their last
+// digits, and by more or less according to how far the sum was carried; within
+// a millionth of a pixel they touch.
 func intersectAxes(a, b Rect, x, y bool) (Rect, bool) {
 	x0, y0, x1, y1 := a.X, a.Y, a.X+a.W, a.Y+a.H
 	if x {
 		x0, x1 = math.Max(x0, b.X), math.Min(x1, b.X+b.W)
-		if x0 > x1 {
+		if x0 > x1+touchSlack {
 			return Rect{}, false
 		}
+		x1 = math.Max(x0, x1)
 	}
 	if y {
 		y0, y1 = math.Max(y0, b.Y), math.Min(y1, b.Y+b.H)
-		if y0 > y1 {
+		if y0 > y1+touchSlack {
 			return Rect{}, false
 		}
+		y1 = math.Max(y0, y1)
 	}
 	return Rect{x0, y0, x1 - x0, y1 - y0}, true
 }
+
+// touchSlack is how far apart two edges may be and still count as touching.
+const touchSlack = 1e-6
 
 // rootMargin is one length of a rootMargin: px, or a percentage when pct.
 type rootMargin struct {
