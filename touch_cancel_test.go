@@ -80,3 +80,41 @@ func TestCanceledTouchStartDeliversShortMoves(t *testing.T) {
 		}
 	}
 }
+
+// Who may cancel decides what a listener reads in cancelable.
+func TestTouchCancelableFlag(t *testing.T) {
+	p := newTestPage(t, touchEndHTML, 400, 400)
+	f, b := byID(t, p, "f"), byID(t, p, "b")
+	var got []string
+	for _, typ := range []string{"touchstart", "touchend"} {
+		p.AddEventListener(NodeWindow, typ, func(e *Event) {
+			got = append(got, e.Type+map[bool]string{true: "+", false: "-"}[e.Cancelable])
+		}, ListenerOptions{Passive: true})
+	}
+	tap := func(y float64) {
+		p.DispatchTouch(TouchInput{Action: TouchStart, Points: []TouchPoint{{ID: 1, X: 10, Y: y}}})
+		p.DispatchTouch(TouchInput{Action: TouchEnd})
+	}
+	tap(20)
+	p.AddEventListener(b, "touchmove", func(*Event) {}, ListenerOptions{})
+	tap(60)
+	p.AddEventListener(f, "touchend", func(*Event) {}, ListenerOptions{})
+	tap(100)
+	want := "touchstart- touchend- touchstart+ touchend+ touchstart- touchend+"
+	if g := strings.Join(got, " "); g != want {
+		t.Errorf("got %q, want %q", g, want)
+	}
+}
+
+// A tap's mouse events are where the finger went down.
+func TestTapAtTouchStartPosition(t *testing.T) {
+	p := newTestPage(t, touchEndHTML, 400, 400)
+	var x float64
+	p.AddEventListener(byID(t, p, "b"), "click", func(e *Event) { x = e.ClientX }, ListenerOptions{})
+	p.DispatchTouch(TouchInput{Action: TouchStart, Points: []TouchPoint{{ID: 1, X: 10, Y: 60}}})
+	p.DispatchTouch(TouchInput{Action: TouchMove, Points: []TouchPoint{{ID: 1, X: 15, Y: 60}}})
+	p.DispatchTouch(TouchInput{Action: TouchEnd})
+	if x != 10 {
+		t.Fatalf("click at %v, want 10", x)
+	}
+}

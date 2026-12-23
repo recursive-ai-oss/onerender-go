@@ -168,7 +168,8 @@ func panMask(v string) (mask int, none bool) {
 // same way. With touch-action none, the first touchmove is cancelable.
 //
 // touchstart and touchmove are cancelable when a listener that is not passive
-// would hear them; canceling touchstart stops the panning and the tap. A tap
+// would hear them, touchstart also when one would hear touchmove; canceling
+// touchstart stops the panning and the tap. A tap
 // whose touchend is canceled fires no mouse events and no click, moves no focus
 // and activates nothing.
 // Listeners on the window, the document, the root element and the body are
@@ -256,8 +257,11 @@ func (p *Page) touchLists(target NodeID) (touches, targetTouches []Touch) {
 // canceled.
 func (p *Page) fireTouch(typ string, target NodeID, changed []Touch, cancelable bool) bool {
 	touches, targetTouches := p.touchLists(target)
-	if !cancelable {
-		cancelable = (typ == "touchstart" || typ == "touchmove") && p.hasBlockingListener(typ, p.eventPath(target))
+	if !cancelable && (typ == "touchstart" || typ == "touchmove") {
+		// A listener that may cancel touchmove can already cancel at
+		// touchstart (observed in browsers).
+		path := p.eventPath(target)
+		cancelable = p.hasBlockingListener(typ, path) || typ == "touchstart" && p.hasBlockingListener("touchmove", path)
 	}
 	return p.dispatchTrusted(target, typ, true, cancelable, func(ev *Event) {
 		ev.Touches, ev.TargetTouches, ev.ChangedTouches = touches, targetTouches, changed
@@ -597,10 +601,11 @@ func (p *Page) touchLift(id int) {
 	}
 	st.contacts = append(st.contacts[:i], st.contacts[i+1:]...)
 	changed := []Touch{contactTouch(p, &c)}
-	// A touchend is cancelable unless the finger was panning a container or
-	// touch-action: none had its touchmoves delivered, and unless the page
-	// listens for touchstart (observed in browsers).
-	cancelable := !g.scrolling && !(g.none && g.sentMove) && !p.listensOnPath("touchstart", c.target)
+	// A touchend is not cancelable while the finger pans a container. A page
+	// that has never had a touch listener that may cancel also gets an
+	// uncancelable one when it listens for touchstart, or when
+	// touch-action: none had its touchmoves delivered (observed in browsers).
+	cancelable := !g.scrolling && (p.events().blockingTouch || !(g.none && g.sentMove) && !p.listensOnPath("touchstart", c.target))
 	if !cancelable {
 		cancelable = p.hasBlockingListener("touchend", p.eventPath(c.target))
 	}
