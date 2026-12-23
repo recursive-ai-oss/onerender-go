@@ -5,7 +5,6 @@ import (
 
 	"recursiveai.org/go/onehtml"
 	"recursiveai.org/go/onerender"
-	"recursiveai.org/go/onerender/defaultfonts"
 )
 
 // A host hands a drag of selected text to the window system and reports how
@@ -15,11 +14,7 @@ func ExamplePage_FinishDrag() {
 	if err != nil {
 		panic(err)
 	}
-	fonts := &onerender.Fonts{}
-	if _, err := fonts.AddPackage(defaultfonts.Package()); err != nil {
-		panic(err)
-	}
-	p := onerender.NewPage(onerender.Options{Width: 300, Height: 100, Fonts: fonts})
+	p := onerender.NewPage(onerender.Options{Width: 300, Height: 100, Fonts: exampleFonts()})
 	if err := p.LoadDocument(doc); err != nil {
 		panic(err)
 	}
