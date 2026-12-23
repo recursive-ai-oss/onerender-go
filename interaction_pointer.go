@@ -160,6 +160,7 @@ func (p *Page) fireMouse(typ string, target NodeID, e ptrEvent, bubbles, cancela
 			ev.Button = e.button
 		}
 		ev.Detail = e.detail
+		ev.fromPointer = typ == EventClick
 	})
 }
 
@@ -846,9 +847,6 @@ func (p *Page) clickAt(target NodeID, in PointerInput, e ptrEvent, count int) {
 	if !p.fireMouse("click", target, e, true, true) {
 		return
 	}
-	p.clickFrom = &e
-	p.clickDefault(target, true)
-	p.clickFrom = nil
 	if count == 2 {
 		p.fireMouse("dblclick", target, e, true, true)
 	}

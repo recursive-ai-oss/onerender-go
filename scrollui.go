@@ -542,7 +542,7 @@ func (p *Page) scrollNavKey(k KeyInput) bool {
 	t := p.tree
 	switch k.Key {
 	case "Enter", " ":
-		p.Activate(id)
+		p.userActivate(id)
 		return true
 	case "ArrowRight", "ArrowDown", "ArrowLeft", "ArrowUp":
 		if t.nodes[id].pseudo != PseudoScrollMarker {

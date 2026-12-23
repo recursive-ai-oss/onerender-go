@@ -53,18 +53,18 @@ func (p *Page) activateSummary(id NodeID) {
 		p.defaultSummary = id
 		defer func() { p.defaultSummary = NoNode }()
 	}
-	p.Activate(id)
+	p.userActivate(id)
 }
 
 // summaryActivation returns the details element a click on target toggles,
 // or NoNode. Interactive content inside a summary keeps its click to itself
 // (HTML Standard section 4.11.2, the summary activation behaviour).
-func (p *Page) summaryActivation(target NodeID) NodeID {
+func (p *Page) summaryActivation(target NodeID, ev *Event) NodeID {
 	t := p.tree
 	if !t.valid(target) {
 		return NoNode
 	}
-	if p.lacksSummary(target) && (p.defaultSummary == target || p.clickFrom != nil && p.onDefaultSummary(target, p.clickFrom.in.X, p.clickFrom.in.Y)) {
+	if p.lacksSummary(target) && (p.defaultSummary == target || ev.fromPointer && p.onDefaultSummary(target, ev.ClientX, ev.ClientY)) {
 		return target
 	}
 	for a := target; a != NoNode && t.valid(a); a = t.nodes[a].parent {

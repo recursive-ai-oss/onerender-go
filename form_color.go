@@ -142,7 +142,7 @@ func (p *Page) colorKey(id NodeID, c *ctl, k KeyInput) bool {
 	case "Enter":
 		// Enter clicks the swatch button on key down, Space on key up, as
 		// for a button; the click opens the popup.
-		p.Activate(id)
+		p.userActivate(id)
 		return true
 	case " ":
 		return true
