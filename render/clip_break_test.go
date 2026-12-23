@@ -50,6 +50,7 @@ var clipBoxes = []string{
 	"overflow:hidden;break-inside:avoid",
 	"overflow:hidden;contain:size layout",
 	"overflow:hidden;display:table-cell",
+	"display:block;position:relative;overflow:hidden;contain:paint;isolation:isolate",
 	"overflow:hidden;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:9",
 }
 

@@ -1,6 +1,9 @@
 package render_test
 
 import (
+	"image"
+	"image/color"
+	"strings"
 	"testing"
 
 	"recursiveai.org/go/onehtml"
@@ -108,5 +111,51 @@ func TestClippedBoxPieceClipInDisplayList(t *testing.T) {
 	}
 	if want := (onerender.Rect{X: 0, Y: 0, W: 240, H: 50}); len(clips) != 1 || clips[0] != want {
 		t.Errorf("clips of the last page = %v, want [%v]", clips, want)
+	}
+}
+
+// A box as a host wraps a document it does not trust to stay put, of a height
+// its content gives it: whatever that content does, the pages look the same
+// outside the box's background as they do with the content hidden.
+func TestContainedBoxOfAutoHeightAcrossPages(t *testing.T) {
+	four := strings.Repeat(`<div style="background:#f00;height:300px">X</div>`, 4)
+	const small = `<div style="background:#f00;height:20px">X</div>`
+	for name, content := range map[string]string{
+		"sup":          `<sup style="font-size:900px;color:#f00">&#9608;</sup><ruby>a<rt style="font-size:500px;color:#f00">&#9608;</rt></ruby>`,
+		"footer group": `<div style="display:table"><div style="display:table-footer-group"><div style="margin-bottom:-400px;background:#f00;height:450px">h</div></div>` + four + `</div>`,
+		"white shadow": `<div style="box-shadow:0 0 0 2000px #fff;outline:2000px solid #fff;height:20px;background:#f00">x</div>`,
+		"huge table":   `<table width="3000" height="3000" bgcolor="#ff0000" style="margin:-1000px"><tr><td>x</td></tr></table>`,
+		"first letter": `<style>p::first-letter{font-size:900px;float:left;color:#f00;line-height:.2;margin-top:-300px}</style><p>&#9608; text</p>`,
+		"white after":  small + `<div style="margin-bottom:-1800px;height:1800px;background:#fff;display:flow-root">x</div>`,
+		"marker":       `<style>li::marker{color:#f00;font-size:700px}</style><ul><li>x</li></ul>`,
+	} {
+		for _, lead := range []string{"0", "150px"} {
+			pages := func(hide string) []*image.NRGBA {
+				p, err := render.Pages(`<!doctype html><style>body{margin:0;background:#ddd}.b{display:block;position:relative;overflow:hidden;contain:paint;isolation:isolate;background:#0f0}`+hide+`</style>`+
+					`<div style="height:`+lead+`"></div><div class=b>`+content+`</div><div style="height:20px;background:#00f"></div>`, "@page{size:240px 200px;margin:0}", render.Options{}, onerender.PagedOptions{Width: 240, Height: 200})
+				if err != nil {
+					t.Fatal(err)
+				}
+				return p
+			}
+			with, without := pages(""), pages(`.b *,.b *::first-letter{visibility:hidden}`)
+			if len(with) != len(without) {
+				t.Errorf("%s at %s: %d pages, %d with the content hidden", name, lead, len(with), len(without))
+				continue
+			}
+			n := 0
+			for i, a := range with {
+				for y := range 200 {
+					for x := range 240 {
+						if g := without[i].NRGBAAt(x, y); g != (color.NRGBA{0, 255, 0, 255}) && a.NRGBAAt(x, y) != g {
+							n++
+						}
+					}
+				}
+			}
+			if n != 0 {
+				t.Errorf("%s at %s: %d pixels outside the box changed", name, lead, n)
+			}
+		}
 	}
 }
