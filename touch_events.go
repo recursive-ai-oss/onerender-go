@@ -168,7 +168,9 @@ func panMask(v string) (mask int, none bool) {
 // same way. With touch-action none, the first touchmove is cancelable.
 //
 // touchstart and touchmove are cancelable when a listener that is not passive
-// would hear them; canceling touchstart stops the panning and the tap.
+// would hear them; canceling touchstart stops the panning and the tap. A tap
+// whose touchend is canceled fires no mouse events and no click, moves no focus
+// and activates nothing.
 // Listeners on the window, the document, the root element and the body are
 // passive unless added with [ListenerOptions.Blocking].
 //
@@ -565,15 +567,10 @@ func (p *Page) touchLift(id int) {
 	g := &st.gesture
 	single := len(st.contacts) == 1
 	// the pointer first
-	var tap func()
 	if c.primary && st.touchDown {
 		st.deferTap = true
 		p.pointer(c.input(PointerUp))
 		st.deferTap = false
-		tap = p.flushTap
-		if g.blocked {
-			tap = func() { st.pendingTap = nil }
-		}
 	} else if !c.primary {
 		e := p.touchPointerEvent(&c, c.input(PointerUp), 0, 0, 0)
 		target := c.target
@@ -605,9 +602,17 @@ func (p *Page) touchLift(id int) {
 	if !cancelable {
 		cancelable = p.hasBlockingListener("touchend", p.eventPath(c.target))
 	}
-	p.fireTouch("touchend", c.target, changed, cancelable)
-	if tap != nil {
-		tap()
+	allowed := p.fireTouch("touchend", c.target, changed, cancelable)
+	if c.primary {
+		// A canceled touchstart or touchend leaves a tap without its mouse
+		// events, and so without focus, activation and click (Touch Events,
+		// "Interaction with Mouse Events").
+		if allowed && !g.blocked && st.pendingTap != nil {
+			p.flushTap()
+		} else {
+			st.pendingTap = nil
+			p.restyleInteraction() // the lifted finger leaves nothing :active
+		}
 	}
 	if len(st.contacts) == 0 {
 		g.scrolling = false
