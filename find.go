@@ -39,7 +39,8 @@ type FindMatch struct {
 	// nodes' data; for a match in a text control Node is the control and the
 	// offsets index its value.
 	Start, End TextPosition
-	// InControl is set for a match in the value of an input or textarea.
+	// InControl is set for a match in the value of a textarea or an input, a
+	// button input's label included.
 	InControl bool
 	// Text is the matched text as the page shows it: a run of white space is
 	// one space.
@@ -69,9 +70,9 @@ type findState struct {
 
 // FindText searches the page for query and highlights every match: the text
 // nodes that have boxes (the labels of button elements among them), in tree
-// order, and the values of text inputs and
-// textareas (not password fields). A match may span inline elements
-// ("hel<b>lo</b>") but not blocks or a br. A run of white space in the page
+// order, the values of text inputs and textareas (not password fields) and
+// the labels of button, submit and reset inputs. A match may span inline elements
+// ("hel<b>lo</b>") but not blocks, buttons or a br. A run of white space in the page
 // or in the query matches one space. Text in a closed details element and in
 // hidden=until-found content is found too, and shown when a match there
 // becomes the active one. At most 10,000 matches are kept, in 4,000,000
@@ -399,14 +400,22 @@ func (p *Page) findAll(query string, opts FindOptions) []FindMatch {
 				flush()
 			}
 			// A button's label is ordinary content of the element; the other
-			// controls hold a value, or nothing to search.
+			// controls hold a value or a label of their own, or nothing to search.
 			if c := p.control(n); c != nil && descend && nd.tag != "button" {
 				descend = false
-				if (c.kind == ckText && c.dt == nil && c.typ != "password" || c.kind == ckTextarea) && p.visibleBox(n) {
+				text, search := "", false
+				switch {
+				case c.kind == ckText && c.dt == nil && c.typ != "password", c.kind == ckTextarea:
+					text, search = c.reported(), true
+				case c.kind == ckInputButton:
+					// The label the button shows, the default one included.
+					text, search = c.shown, true
+				}
+				if search && p.visibleBox(n) {
 					flush()
 					cur.control = true
 					lo := 0
-					for _, r := range c.reported() {
+					for _, r := range text {
 						w := utf16Units(r)
 						if r == '\n' || r == '\r' {
 							// a line break of a textarea ends a match like a br
@@ -502,13 +511,15 @@ func (p *Page) inFirstSummary(details, child NodeID) bool {
 	return false
 }
 
-// findBlock returns the nearest ancestor that is not inline level: a match
-// does not cross from one to another.
+// findBlock returns the nearest ancestor that is not inline level, or is a
+// button: a match does not cross from one to another.
 func (p *Page) findBlock(n NodeID) NodeID {
 	t := p.tree
 	for d := 0; n != NoNode && t.valid(n) && d < 1<<16; n, d = t.nodes[n].parent, d+1 {
 		st := t.nodes[n].style
-		if st == nil {
+		// A button keeps its label to itself, however it is displayed (observed
+		// in browsers).
+		if st == nil || t.nodes[n].tag == "button" {
 			return n
 		}
 		switch st.Display {

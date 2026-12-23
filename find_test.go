@@ -212,3 +212,27 @@ func TestFindHighlightFollowsAuthorStyle(t *testing.T) {
 		t.Fatalf("fills = %v: want one red, one blue (current), one default yellow, none for the transparent one", got)
 	}
 }
+
+// Button inputs are found by the label they show, and a match does not run
+// into or out of a button.
+func TestFindButtonLabels(t *testing.T) {
+	p, _ := findTestPage(t, `<div>ab<button style="display:inline">cd</button>ef</div><input type=submit><input type=reset value="Clear all"><input type=button value="Go on">`)
+	for q, want := range map[string]int{"cd": 1, "abcd": 0, "cdef": 0, "Submit": 1, "Clear all": 1, "Go on": 1, "Reset": 0} {
+		if n := p.FindText(q, FindOptions{}); n != want {
+			t.Errorf("%q: %d matches, want %d", q, n, want)
+			continue
+		}
+		if want == 1 {
+			if m := p.FindMatches()[0]; len(m.Rects) == 0 {
+				t.Errorf("%q: no box", q)
+			}
+			filled := false
+			for _, it := range paintList(t, p).Items() {
+				filled = filled || it.Kind == ItemFillRect && it.Paint.Color == findActiveFill
+			}
+			if !filled {
+				t.Errorf("%q: no highlight", q)
+			}
+		}
+	}
+}
