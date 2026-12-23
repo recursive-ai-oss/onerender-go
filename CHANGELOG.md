@@ -8,6 +8,7 @@ All notable changes to this module are documented here. The format follows [Keep
 - `Options.DarkScheme` and `Options.ReducedMotion`: set the same fields of `MediaFeatures` in `Options.Media`, which replaces them when set.
 
 ### Fixed
+- Unstyled `input`, `button` and `select` (with their options) are set in Arial, as in browsers, not in `system-ui`, and media control text in Roboto or `sans-serif`. Their sizes, text and caret positions change wherever Arial and `system-ui` are different fonts, as with installed fonts on a Linux desktop whose interface font is Noto Sans, on Windows or on macOS, or after `SetGeneric("system-ui", …)`; with only the built-in fonts nothing changes, and `textarea` and date and time inputs stay as they were.
 - `var()` and math functions in SVG presentation attributes of inline `svg` (`fill`, `stroke`, `stroke-width`, `opacity`, `stop-color` and the rest, and `x`, `width`, `r` and the other geometry attributes of shapes) resolve as in browsers and follow the custom property when it changes; `transform` keeps its own grammar. Colours written as `oklch()`, `lab()`, `color-mix()` and the like, and `currentColor` against a `color` set inside the drawing, are now drawn. Such values painted black before.
 
 ### Added
