@@ -414,13 +414,14 @@ func (p *Page) syncImageFallback(id NodeID) {
 		// Width and height attributes count as dimensions the element
 		// already has (HTML Standard section 15.4.4).
 		unsized := !(st.Width.Kind != LengthAuto && st.Height.Kind != LengthAuto)
-		if !hasAlt && unsized && p.attrRatio(id) == 0 {
+		generated := p.generatedImage(id)
+		if !hasAlt && !generated && unsized && p.attrRatio(id) == 0 {
 			if src, _ := t.Attr(id, "src"); trimSpace(src) != "" {
 				mode, float = true, true
 				alt = attrOr(t, id, "title")
 			}
 		}
-		empty = !mode && unsized && hasAlt
+		empty = !mode && unsized && (hasAlt || generated)
 	}
 	if mode != n.cd().altMode || empty != n.cd().emptyImg {
 		n.cdw().altMode, n.cdw().emptyImg = mode, empty
@@ -481,6 +482,13 @@ func (p *Page) syncImageFallback(id NodeID) {
 		t.nodes[label].synth = button
 		t.AppendChild(id, label)
 	}
+}
+
+// generatedImage reports whether id is a picture of a content property and not
+// an element of the document. One that cannot be had shows nothing.
+func (p *Page) generatedImage(id NodeID) bool {
+	par := p.tree.nodes[id].parent
+	return par != NoNode && (p.tree.nodes[par].pseudo != PseudoNone || p.tree.nodes[par].cd().gen.set)
 }
 
 // sizedImageButton reports whether id is an image button showing its
