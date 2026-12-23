@@ -3,6 +3,7 @@ package onerender
 import (
 	"image"
 	"image/color"
+	"math"
 	"strings"
 	"testing"
 )
@@ -638,5 +639,35 @@ func TestMediaAudioTabOrder(t *testing.T) {
 		if order[i] != want[i] {
 			t.Fatalf("audio tab order %v, want %v", order, want)
 		}
+	}
+}
+
+// The parts of an audio element's pill, by width and by whether the duration
+// is known.
+func TestMediaNarrowAudio(t *testing.T) {
+	m := &MediaElement{audio: true}
+	m.reset()
+	m.audio = true
+	text := func(w float64) string { return m.geo(Rect{0, 0, w, 54}, false).text }
+	for _, c := range []struct {
+		duration, w float64
+		text        string
+		volume      bool
+	}{
+		{math.NaN(), 212, "0:00 / 0:00", true}, {math.NaN(), 200, "0:00", true}, {math.NaN(), 174, "", true}, {math.NaN(), 142, "", false},
+		{45, 180, "0:00 / 0:45", true}, {45, 178, "0:00", true}, {45, 142, "", true}, {45, 126, "", false},
+	} {
+		m.duration = c.duration
+		g := m.geo(Rect{0, 0, c.w, 54}, false)
+		if text(c.w) != c.text || g.has[mpMute] != c.volume {
+			t.Errorf("duration %v width %v: text %q volume %v", c.duration, c.w, g.text, g.has[mpMute])
+		}
+	}
+	// A known duration keeps a short track however narrow the pill, and the
+	// buttons after it run past the end.
+	m.duration = 45
+	g := m.geo(Rect{0, 0, 200, 54}, false)
+	if g.track.W != 12 || g.rect[mpOverflow].X+g.rect[mpOverflow].W <= 200 {
+		t.Errorf("at 200 px: track %v overflow %v", g.track, g.rect[mpOverflow])
 	}
 }

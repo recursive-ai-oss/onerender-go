@@ -8,6 +8,7 @@ All notable changes to this module are documented here. The format follows [Keep
 - `Options.DarkScheme` and `Options.ReducedMotion`: set the same fields of `MediaFeatures` in `Options.Media`, which replaces them when set.
 
 ### Fixed
+- A narrow `audio` element with controls shows the parts browsers show at its width: before metadata is known the time loses its duration below 212 px and goes below 176 px, and the timeline, mute button and overflow button take the same places as in browsers.
 - `Options.ImageSource` is now asked about `data:` URLs too, before the page decodes them, as its documentation says. A source that answers for every address it is given now answers for those as well; one that declines leaves them to the page as before.
 - A page with no attribute editor applies the changes of its own default actions to its snapshot of the document (`Page.Document`), so they take effect: `details` elements of one `name` show one open even in a one-shot render, `ShowModal` and `ShowDialog` set `open`, Escape closes, a click on a summary toggles, and find opens closed content. Before, only a host with `Page.SetAttributeEditor` or a page without a document saw any of it. A host that edits its own copy of the document and passes change sets to `Page.Update` is left as before and sets an editor to see these changes.
 - Find in page searches the label of a `button` element, highlights it and scrolls to it, as browsers do. Before, its text was skipped.

@@ -162,46 +162,7 @@ func (m *MediaElement) geo(area Rect, volOpen bool) mediaGeo {
 	g := mediaGeo{area: area, audio: m.audio}
 	w := area.W
 	if m.audio {
-		h := math.Min(area.H, mediaAudioH)
-		g.bar = Rect{area.X, area.Y, area.W, h}
-		g.row = g.bar
-		box := float64(mediaBtnA)
-		pad := math.Floor((h - box) / 2)
-		y := area.Y + (h-box)/2
-		x, right := area.X+pad, area.X+w-pad
-		g.set(mpOverflow, Rect{right - box, y, box, box})
-		right -= box
-		if w >= 130 {
-			g.set(mpMute, Rect{right - box, y, box, box})
-			muteX := right - box
-			right -= box
-			g.hasVol = true
-			if volOpen {
-				// The slider's pill holds the slider and, at its end, the mute
-				// button (observed in browsers); the timeline ends where it starts.
-				g.pill = Rect{muteX - 67, area.Y + (h-32)/2, 100, 32}
-				g.vol = Rect{g.pill.X + 17, g.pill.Y + 14, 51, 4}
-				g.hasP = true
-				g.set(mpVolume, g.pill)
-				right = g.pill.X
-			}
-		}
-		if w >= 50 {
-			g.set(mpPlay, Rect{x, y, box, box})
-			x += box
-		}
-		if w >= 150 {
-			g.text = m.timeLabel(w >= 180)
-			g.textX = x + 4
-			x += 4 + mediaTextWidth(g.text, 14) + 8
-		}
-		if w >= 100 {
-			tx, tr := x, right
-			if tr-tx >= 24 {
-				g.set(mpTimeline, Rect{tx, y, tr - tx, box})
-				g.track = Rect{tx + 8, area.Y + h/2 - 2, tr - tx - 24, 4}
-			}
-		}
+		m.geoAudio(&g, volOpen)
 		return g
 	}
 	// Two rows: the buttons over the timeline, which spans the width less a
@@ -249,6 +210,70 @@ func (m *MediaElement) geo(area Rect, volOpen bool) mediaGeo {
 		g.track = Rect{area.X + 16, bot - 24, w - 32, 4}
 	}
 	return g
+}
+
+// geoAudio lays out an audio element's pill: the play button, the time, the
+// timeline, the mute button and the overflow button in a row. Which parts show
+// depends on the width and on whether the duration is known; the ones shown
+// keep a least size, so in a narrow pill the last of them run past its end,
+// where they are cut off (all observed in browsers, every 2 px of width).
+func (m *MediaElement) geoAudio(g *mediaGeo, volOpen bool) {
+	area, w := g.area, g.area.W
+	h := math.Min(area.H, mediaAudioH)
+	g.bar = Rect{area.X, area.Y, w, h}
+	g.row = g.bar
+	const box = float64(mediaBtnA)
+	pad := math.Floor((h - box) / 2)
+	y := area.Y + (h-box)/2
+	// The least widths that show the duration, the time and the volume, and
+	// the least length of the timeline's track.
+	long, short, vol, minTrack := 180.0, 144.0, 128.0, 12.0
+	if math.IsNaN(m.duration) {
+		long, short, vol, minTrack = 212, 176, 144, 0
+	}
+	// Under 68 px the whole row moves off the start of the pill.
+	x := area.X + pad - math.Max(0, 68-w)
+	shift := x - area.X - pad
+	if w >= 100 {
+		g.set(mpPlay, Rect{x, y, box, box})
+		x += box
+	}
+	if w >= short {
+		g.text = m.timeLabel(w >= long)
+		g.textX = x + 4
+		x += 4 + mediaTextWidth(g.text, 14) + 8
+	} else {
+		x += 7
+	}
+	// x is where the timeline's box starts; it is never less than 24 px.
+	buttons := box
+	if w >= vol {
+		buttons += box
+	}
+	right := math.Max(area.X+w-pad-buttons+shift, x+24)
+	set := func(k mediaPartKind, r Rect) {
+		if r.X < area.X+w {
+			g.set(k, r)
+		}
+	}
+	set(mpOverflow, Rect{right + buttons - box, y, box, box})
+	if w >= vol {
+		set(mpMute, Rect{right, y, box, box})
+		g.hasVol = true
+		if volOpen {
+			// The slider's pill holds the slider and, at its end, the mute
+			// button (observed in browsers); the timeline ends where it starts.
+			g.pill = Rect{right - 67, area.Y + (h-32)/2, 100, 32}
+			g.vol = Rect{g.pill.X + 17, g.pill.Y + 14, 51, 4}
+			g.hasP = true
+			g.set(mpVolume, g.pill)
+			right, minTrack = g.pill.X, 0
+		}
+	}
+	if track := math.Max(right-x-24, minTrack); track > 0 {
+		set(mpTimeline, Rect{x, y, math.Max(right-x, track+12), box})
+		g.track = Rect{x + 8, area.Y + h/2 - 2, track, 4}
+	}
 }
 
 func (g *mediaGeo) set(k mediaPartKind, r Rect) {
