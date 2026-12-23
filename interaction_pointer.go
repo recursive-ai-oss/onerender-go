@@ -772,6 +772,15 @@ func (p *Page) touchUp(in PointerInput, e ptrEvent, t, down NodeID) {
 		// a touch that moved is a pan, not a tap: it makes no mouse events
 		return
 	}
+	// A tap is where the finger went down, not where it lifted within the
+	// slop (observed in browsers).
+	if in.X != st.touchStartX || in.Y != st.touchStartY {
+		in.X, in.Y = st.touchStartX, st.touchStartY
+		e.in.X, e.in.Y = in.X, in.Y
+		if at := p.hitElement(in.X, in.Y); at != NoNode {
+			t = at
+		}
+	}
 	if st.deferTap {
 		// a touch event of the same lift comes first
 		st.pendingTap = &tapInfo{in, e, t, down}

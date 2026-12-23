@@ -218,6 +218,9 @@ type eventTable struct {
 	snap     []*listener // the listener copies of the dispatches under way
 	next     ListenerID
 	observer func(*Event)
+	// blockingTouch is set once a touch listener that may cancel has been
+	// added, and stays set when it is removed.
+	blockingTouch bool
 }
 
 func (p *Page) events() *eventTable {
@@ -239,6 +242,9 @@ func (p *Page) AddEventListener(target NodeID, typ string, fn func(*Event), opt 
 	}
 	l := &listener{id: t.next, typ: typ, fn: fn, opt: opt}
 	t.byTarget[target] = append(t.byTarget[target], l)
+	if !opt.Passive && (typ == "touchstart" || typ == "touchmove" || typ == "touchend") {
+		t.blockingTouch = true
+	}
 	return l.id
 }
 
