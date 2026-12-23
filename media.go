@@ -110,7 +110,9 @@ func (m MediaFeatures) styleMedia(ctx *onehtml.StyleContext) {
 	ctx.ReducedTransparency, ctx.ReducedData = m.ReducedTransparency, m.ReducedData
 	ctx.Contrast = onehtml.Contrast(m.Contrast)
 	ctx.ForcedColors, ctx.ApplyForcedColors = m.ForcedColors, m.ForcedColors
-	ctx.SystemColors = m.SystemColors
+	if len(m.SystemColors) > 0 {
+		styleLists(ctx).SystemColors = m.SystemColors
+	}
 	ctx.NoHover, ctx.NoAnyHover = m.NoHover, m.NoAnyHover
 	ctx.Pointer, ctx.AnyPointer = onehtml.PointerKind(m.Pointer), onehtml.PointerKind(m.AnyPointer)
 	ctx.AnyPointers = onehtml.PointerCapabilities(m.anyPointers)

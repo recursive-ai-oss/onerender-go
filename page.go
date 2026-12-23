@@ -474,13 +474,24 @@ func (p *Page) Viewport() (w, h float64) { return p.opts.Width, p.opts.Height }
 // ErrNoRoot is returned by operations that need a loaded document.
 var ErrNoRoot = errors.New("onerender: the page has no root element")
 
+// styleLists returns the lists of a style context, adding them on first use: a
+// page with nothing to list allocates none.
+func styleLists(ctx *onehtml.StyleContext) *onehtml.ContextLists {
+	if ctx.Lists == nil {
+		ctx.Lists = &onehtml.ContextLists{}
+	}
+	return ctx.Lists
+}
+
 func (p *Page) styleContext() onehtml.StyleContext {
 	ctx := onehtml.StyleContext{
 		Print: p.opts.Print, ViewportWidth: p.opts.Width, ViewportHeight: p.opts.Height,
 		DevicePixelRatio: p.opts.DevicePixelRatio,
 	}
 	p.opts.mediaOf().styleMedia(&ctx)
-	ctx.Environment = p.opts.Environment
+	if len(p.opts.Environment) > 0 {
+		styleLists(&ctx).Environment = p.opts.Environment
+	}
 	if p.unitVP != nil {
 		// Viewport units and media queries keep the first page's size while a
 		// document of pages of different sizes is laid out page by page
@@ -498,12 +509,15 @@ func (p *Page) styleContext() onehtml.StyleContext {
 	p.styleInteraction(&ctx)
 	p.styleScrollUI(&ctx)
 	if len(p.visited.urls) > 0 {
-		ctx.Visited = p.visitedNodes()
+		styleLists(&ctx).Visited = p.visitedNodes()
 	}
 	p.topContext(&ctx)
 	p.mediaContext(&ctx)
 	if vt := p.vt; vt != nil && vt.state == ViewTransitionRunning {
-		ctx.ViewTransition, ctx.ViewTransitionTypes = true, vt.types
+		ctx.ViewTransition = true
+		if len(vt.types) > 0 {
+			styleLists(&ctx).ViewTransitionTypes = vt.types
+		}
 	}
 	if p.cqSnap != nil {
 		ctx.Containers = p.cqSnap

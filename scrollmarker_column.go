@@ -68,7 +68,8 @@ func (p *Page) syncColumnMarkerStyles(id NodeID, n onehtml.Node, ost *Style, mad
 		return
 	}
 	ctx := p.styleContext()
-	ctx.TargetCurrent = append(ctx.TargetCurrent, n)
+	l := styleLists(&ctx)
+	l.TargetCurrent = append(l.TargetCurrent, n)
 	current := normal
 	if alt := p.styles.WithContext(ctx, p.styleOpts...); alt != nil {
 		if s := p.scrollMarkerStyle(alt.PseudoStyle(n, "column::scroll-marker")); s != nil {

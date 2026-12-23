@@ -228,7 +228,8 @@ func (p *Page) topContext(ctx *onehtml.StyleContext) {
 		slices.Sort(ids)
 		for _, id := range ids {
 			if n := p.DOMNode(id); n.Valid() {
-				ctx.Autofill = append(ctx.Autofill, n)
+				l := styleLists(ctx)
+				l.Autofill = append(l.Autofill, n)
 			}
 		}
 	}
@@ -238,9 +239,11 @@ func (p *Page) topContext(ctx *onehtml.StyleContext) {
 			continue
 		}
 		if e.modal {
-			ctx.Modal = append(ctx.Modal, n)
+			l := styleLists(ctx)
+			l.Modal = append(l.Modal, n)
 		} else {
-			ctx.PopoverOpen = append(ctx.PopoverOpen, n)
+			l := styleLists(ctx)
+			l.PopoverOpen = append(l.PopoverOpen, n)
 		}
 	}
 }
