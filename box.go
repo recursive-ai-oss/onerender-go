@@ -444,6 +444,10 @@ func (p *Page) noteDirty(id NodeID, f uint8) {
 			// The owner may keep this box, whose children are wrapped and
 			// styled by what it was: a block that becomes a table needs rows.
 			if box != nil && box.Kind == BoxBlock && box.built && n.style != nil && n.style.Display != DisplayNone && n.style.Display != DisplayContents {
+				// Its rebuild may be queued ahead of the owner's, so it takes the
+				// new style here: the marker of a box that became a list item is
+				// built from the item's style.
+				box.Style = n.style
 				box.markDirty()
 				p.queueRebuild(box)
 			}
