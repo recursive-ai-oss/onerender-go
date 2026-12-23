@@ -1995,6 +1995,10 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 	escaped := c.pendSince(outFrom)
 	nc := layoutCache{valid: true, key: key, frag: boxFrag, dx: bx - in.cbX, dTop: topY - in.y, dBot: by + bh - in.y, endStrut: endStrut, through: through, cleared: cleared, endKind: out.endKind, dEnd: out.endY - in.y, hFree: !hDef, hSpec: hDef && st.AspectRatio == 0, pctDep: c.indef != indefBefore, hUse: c.hUse != hUseBefore, zeroPct: c.zeroPct != zeroBefore, softPct: c.softPct != softBefore, pending: escaped, plainIn: in.plainFlow() && c.containedPlain() && c.p.paged == nil, plainAtom: b.Atomic && in.plainAtomFlow() && c.containedPlain() && c.p.paged == nil,
 		rows: rowsPlain && len(boxFrag.Children) == len(b.Children), style: st, x0: in.cbX, y0: in.y}
+	if len(escaped) > 0 && c.p.paged == nil {
+		links, ok := holderLinks(boxFrag, escaped)
+		nc.links, nc.walk = links, !ok
+	}
 	if c.p.pp.tracking {
 		c.p.pp.note(b, &nc, inlineMode, floatsBefore == 0 && len(in.bfc.floats) == 0 && len(c.fq) == fqBefore && len(c.pulls) == pullsBefore && !splitUsed, isRoot)
 	}
@@ -2271,11 +2275,14 @@ func (c *layoutCtx) fromCache(ca *layoutCache, in flowIn) blockOut {
 	}
 	out := blockOut{frag: ca.frag, x: in.cbX + ca.dx, topY: in.y + ca.dTop, botY: in.y + ca.dBot, endStrut: ca.endStrut, through: ca.through, cleared: ca.cleared, endKind: ca.endKind, endY: in.y + ca.dEnd}
 	out.frag.absX, out.frag.absY = out.x, out.topY
-	if len(ca.pending) > 0 {
-		// A pending box is placed by walking up from its holder, so the links
-		// below the replayed fragment have to be its own again: a later layout
-		// that was not kept may have taken them.
+	// A pending box is placed by walking up from its holder, so those links
+	// have to be this layout's again: a later layout that was not kept may
+	// have taken them.
+	if ca.walk {
 		c.relink(ca.frag)
+	}
+	for _, l := range ca.links {
+		c.p.linkFrag(l.holder, l.ch)
 	}
 	for _, pd := range ca.pending {
 		if len(c.pend) == 0 {
@@ -2295,6 +2302,24 @@ func (c *layoutCtx) fromCache(ca *layoutCache, in flowIn) blockOut {
 		in.bfc.add(f)
 	}
 	return out
+}
+
+// holderLinks lists the steps from the holder of each pending box up to
+// frag, and reports false when one of them does not lead there.
+func holderLinks(frag *Fragment, pending []pendingPos) (links []fragLink, ok bool) {
+	for i, pd := range pending {
+		// Boxes left by one holder stand next to each other.
+		if i > 0 && pd.holder == pending[i-1].holder {
+			continue
+		}
+		for f := pd.holder; f != frag; f = f.parent {
+			if f == nil || f.parent == nil {
+				return nil, false
+			}
+			links = append(links, fragLink{f, f.parent})
+		}
+	}
+	return links, true
 }
 
 // relink makes every fragment below root a child of the fragment that holds

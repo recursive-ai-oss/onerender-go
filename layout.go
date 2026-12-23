@@ -179,12 +179,20 @@ type layoutCache struct {
 	x0, y0  float64
 	floats  []floatRec // floats added to the shared formatting context, relative to (cbX, y)
 	pending []pendingPos
+	// links are the steps from the holders of pending up to frag, set again
+	// when the entry is replayed; walk says they could not be followed and all
+	// that lies below frag is linked instead.
+	links []fragLink
+	walk  bool
 	// moved holds, at the index of a child of frag, where that child stood
 	// before a later layout of the box placed the same fragment elsewhere. It
 	// is never longer than the list of children; an entry with no fragment
 	// records nothing.
 	moved []childAt
 }
+
+// fragLink is one fragment and the fragment that holds it.
+type fragLink struct{ ch, holder *Fragment }
 
 // childAt is the offset a child fragment had in its holder.
 type childAt struct {
