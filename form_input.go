@@ -218,7 +218,8 @@ func (p *Page) styleInteraction(ctx *onehtml.StyleContext) {
 	if in.open != NoNode {
 		// A drop-down or picker the page shows matches :open.
 		if n := p.DOMNode(in.open); n.Valid() {
-			ctx.Open = append(ctx.Open, n)
+			l := styleLists(ctx)
+			l.Open = append(l.Open, n)
 		}
 	}
 	var fs onehtml.FormStates
