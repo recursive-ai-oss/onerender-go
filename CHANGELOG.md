@@ -5,6 +5,8 @@ All notable changes to this module are documented here. The format follows [Keep
 ## Unreleased
 
 ### Added
+- Long press: a finger held still fires `contextmenu`, then selects the word under it in page text, a text field or an editing host, and lifting it does not click. It happens in the `SetTime` or `Advance` call that reaches its time; `Page.NextLongPressTime` says when that is and `InputOptions.LongPressDelay` (default 500 ms) how long it takes. A host that never advances time gets taps as before.
+- A tap with two fingers no longer clicks.
 - Selected text can be dragged: page text, and text in text fields and contenteditable. A press on the selection keeps it (Shift extends it, a click without moving puts the caret there), and the drag carries the text, with its markup outside text fields. Dropped on an editable place in the page it moves, or copies with Ctrl. Passwords are not dragged.
 - `Page.FinishDrag` ends a drag the host handed to the system, and after a move deletes the dragged text from its field or editing host.
 - `Page.Fonts`: the fonts a page shows text in, with the `@font-face` faces the document has loaded, to give another page as `Options.Fonts`; for text a host lays out on its own, such as canvas text. (A CSS colour is read with `css.ParseColor` of the onehtml module and `ColorFrom`.)
