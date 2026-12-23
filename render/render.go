@@ -218,6 +218,10 @@ func PNGContext(ctx context.Context, w io.Writer, html, css string, o Options) e
 // on the last one and [Options.Diagnose] hears a limit-exceeded diagnostic
 // ([onerender.PagedDocument.Truncated] on the page API); [PDF] refuses such a
 // document instead.
+//
+// Every page is a full image held in memory (about 3.6 MB for an A4 page at a
+// pixel ratio of 1), and the default bound is high, so a caller printing HTML
+// it does not control should set po.MaxPages.
 func Pages(html, css string, o Options, po onerender.PagedOptions) ([]*image.NRGBA, error) {
 	return PagesContext(context.Background(), html, css, o, po)
 }

@@ -22,7 +22,8 @@ type PagedOptions struct {
 	// order top, right, bottom, left (default 0).
 	Margin [4]float64
 	// MaxPages bounds the number of pages; the rest of the content stays on
-	// the last one (default and ceiling 100000).
+	// the last one (default and ceiling 100000). A caller printing HTML it does
+	// not control should set a lower limit of its own.
 	MaxPages int
 }
 
@@ -1040,7 +1041,7 @@ func (pg *paginator) run() {
 		sh.Children = nil
 		if !pc.blank {
 			var grow float64
-			sh.Children, grow = sliceChildrenGrow(pc.strip, 0, pc.cut.Start, pc.cut.End, pc.cut.Start+pg.blockSize(pc.pb.Area), p.limits.MaxBoxDepth, 0, FragmentPages, cutEnds[:i], sliceEnv{in: pc.cut.Carry, out: pc.cut.CarryOut, hoisted: pg.absOf[pc.strip].set(), pages: ranges[pc.strip]})
+			sh.Children, grow = sliceChildrenGrow(pc.strip, 0, pc.cut.Start, pc.cut.End, pc.cut.Start+pg.blockSize(pc.pb.Area), p.limits.MaxBoxDepth, 0, FragmentPages, cutEnds[:i], sliceEnv{page: pg.contentRoom(pc.pb, pc.strip, i), in: pc.cut.Carry, out: pc.cut.CarryOut, hoisted: pg.absOf[pc.strip].set(), pages: ranges[pc.strip]})
 			sh.H = math.Max(0, math.Min(pc.cut.End, pc.strip.H)-pc.cut.Start) + grow
 			sh.Continued = pc.cut.End < pc.strip.H-fragEps
 			sh.Resumed = pc.cut.Start > fragEps
@@ -1085,6 +1086,16 @@ func (pg *paginator) run() {
 		pg.doc.Pages = append(pg.doc.Pages, pc.pb)
 	}
 	pg.decorate()
+}
+
+// contentRoom is the block size of page i for the strip it shows: the root's
+// offset comes out of the first one.
+func (pg *paginator) contentRoom(pb *PageBox, strip *Fragment, i int) float64 {
+	h := pg.blockSize(pb.Area)
+	if i == 0 {
+		h -= strip.Y
+	}
+	return math.Max(h, 1)
 }
 
 // anchor names a position inside a strip by the box that holds it and the
