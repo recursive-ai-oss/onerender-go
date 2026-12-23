@@ -439,3 +439,99 @@ func TestPagedNestedGroupShare(t *testing.T) {
 		}
 	}
 }
+
+// fragmentsPast returns the pages on which a box ends below the page area or
+// a table cell is taller than tallest.
+func fragmentsPast(pd *PagedDocument, h, tallest float64) []int {
+	var out []int
+	for i, pb := range pd.Pages {
+		var walk func(f *Fragment, y float64) bool
+		walk = func(f *Fragment, y float64) bool {
+			if y+f.H > h+0.5 || f.Box != nil && f.Box.Style.Display == DisplayTableCell && f.H > tallest+0.5 {
+				return true
+			}
+			for _, c := range f.Children {
+				if walk(c, y+c.Y) {
+					return true
+				}
+			}
+			return false
+		}
+		if pb.Content != nil && walk(pb.Content, pb.Content.Y) {
+			out = append(out, i)
+		}
+	}
+	return out
+}
+
+// What stands beside or after a repeated group on a page has that much less of
+// the page: cells and columns end where the page does.
+func TestPagedRepeatedGroupsLeaveRoomBeside(t *testing.T) {
+	rows := func(n int) (s string) {
+		for range n {
+			s += `<tr><td>` + repeatBlock(40, "r") + `</td></tr>`
+		}
+		return s
+	}
+	table := func(head, foot int, body string) string {
+		s := `<table style="border-collapse:collapse">`
+		if head > 0 {
+			s += `<thead><tr><td>` + repeatBlock(head, "h") + `</td></tr></thead>`
+		}
+		if foot > 0 {
+			s += `<tfoot><tr><td>` + repeatBlock(foot, "f") + `</td></tr></tfoot>`
+		}
+		return s + `<tbody>` + body + `</tbody></table>`
+	}
+	lines := strings.Repeat(repeatBlock(20, "l"), 40)
+	// Cells around a nested table are as tall as what a page has left; the
+	// others are no taller than the tallest row.
+	for name, body := range map[string]string{
+		"footer":  table(0, 90, rows(20)),
+		"header":  table(90, 0, rows(20)),
+		"nested":  table(60, 30, `<tr><td>`+table(40, 20, rows(20))+`</td></tr>`),
+		"columns": table(60, 0, rows(12)) + `<div style="column-count:2">` + lines + `</div>`,
+	} {
+		_, pd := paginateHTML(t, `<style>body{margin:0}td{padding:0}</style>`+body, 300, 400, [4]float64{})
+		tallest := 90.0
+		if name == "nested" {
+			tallest = 400
+		}
+		if got := fragmentsPast(pd, 400, tallest); got != nil {
+			t.Errorf("%s: boxes too long on pages %v of %d", name, got, len(pd.Pages))
+		}
+	}
+}
+
+// A footer too tall to repeat does not take the last row with it to the next
+// page.
+func TestPagedTallFooterLeavesLastRow(t *testing.T) {
+	rows := ""
+	for i := range 10 {
+		rows += `<tr><td>` + repeatBlock(30, fmt.Sprintf("wr%d", i)) + `</td></tr>`
+	}
+	_, pd := paginateHTML(t, `<style>body{margin:0}td{padding:0}</style><table style="border-collapse:collapse"><tfoot><tr><td>`+repeatBlock(100, "wfoot")+`</td></tr></tfoot><tbody>`+rows+`</tbody></table>`, 300, 300, [4]float64{})
+	got := paintedTexts(t, pd)
+	if fmt.Sprint(got["wr9"], got["wfoot"]) != "[0] [1]" {
+		t.Errorf("last row on pages %v, footer on %v; want [0] and [1]", got["wr9"], got["wfoot"])
+	}
+}
+
+// The spacing under a repeated footer stays between it and the page's end.
+func TestPagedRepeatedFooterKeepsSpacing(t *testing.T) {
+	rows := strings.Repeat(`<tr><td>`+repeatBlock(40, "r")+`</td></tr>`, 12)
+	_, pd := paginateHTML(t, `<style>body{margin:0}td{padding:0}</style><table style="border-spacing:0 30px"><tfoot><tr><td>`+repeatBlock(20, "wfoot")+`</td></tr></tfoot><tbody>`+rows+`</tbody></table>`, 300, 300, [4]float64{})
+	l := NewDisplayList()
+	if err := pd.PaintPage(l, 0, PaintOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	for j := range l.Len() {
+		if l.Item(j).Kind == ItemGlyphRun && l.RunOf(j).Text == "wfoot" {
+			if y := l.RunOf(j).Origin[1]; y > 270 {
+				t.Errorf("footer's baseline at %v, want it in the footer's box from 250 to 270", y)
+			}
+			return
+		}
+	}
+	t.Error("no footer on the first page")
+}
