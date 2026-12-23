@@ -43,10 +43,10 @@ func svgColorProp(name string) bool {
 
 // svgNeedsCascade reports whether an attribute value says something only CSS
 // can read: a var() reference, a math function or, for a colour, a colour
-// function the SVG renderer does not have.
+// function or a system colour the SVG renderer does not have.
 func svgNeedsCascade(name, v string) bool {
 	if strings.IndexByte(v, '(') < 0 {
-		return false
+		return svgColorProp(name) && svgSystemColor(asciiLower(trimSpace(v)))
 	}
 	l := asciiLower(v)
 	if strings.Contains(l, "var(") || hasMathFunc(l) {
@@ -70,12 +70,33 @@ func svgModernColor(v string) bool {
 	return false
 }
 
+// svgSystemColor reports whether a lower-cased value is a system colour
+// keyword, current or deprecated (CSS Color 4 section 6.2 and appendix A).
+func svgSystemColor(v string) bool {
+	if _, ok := forcedPalette[v]; ok {
+		return true
+	}
+	switch v {
+	case "mark", "marktext", "activeborder", "activecaption", "appworkspace", "background", "buttonhighlight", "buttonshadow",
+		"captiontext", "inactiveborder", "inactivecaption", "inactivecaptiontext", "infobackground", "infotext",
+		"menu", "menutext", "scrollbar", "threeddarkshadow", "threedface", "threedhighlight", "threedlightshadow",
+		"threedshadow", "window", "windowframe", "windowtext":
+		return true
+	}
+	return false
+}
+
+// svgMixesCurrentColor reports whether a colour is computed from currentcolor
+// inside a function. Such a value is inherited as written and resolved against
+// the colour of the element that uses it (CSS Color 5 section 3), which the
+// renderer cannot do.
+func svgMixesCurrentColor(v string) bool {
+	return strings.IndexByte(v, '(') >= 0 && strings.Contains(asciiLower(v), "currentcolor") && !hasPrefix(asciiLower(v), "url(")
+}
+
 // svgValue writes the computed value v of a property of an SVG element in the
 // grammar the SVG renderer reads.
 func (p *Page) svgValue(cs *onehtml.ComputedStyle, name, v string) string {
-	if strings.IndexByte(v, '(') < 0 {
-		return v
-	}
 	if !svgColorProp(name) {
 		return p.svgResolveMath(cs, v)
 	}
@@ -89,8 +110,16 @@ func (p *Page) svgValue(cs *onehtml.ComputedStyle, name, v string) string {
 		}
 		server, v = v[:i+1]+" ", trimSpace(v[i+1:])
 	}
-	if !svgModernColor(asciiLower(v)) {
+	if l := asciiLower(v); !svgModernColor(l) && !svgSystemColor(l) {
 		return server + v
+	}
+	if svgMixesCurrentColor(v) {
+		// The colour parser reads currentcolor only where it is the whole value.
+		if color := trimSpace(cs.Get("color")); color != "" {
+			for i := strings.Index(asciiLower(v), "currentcolor"); i >= 0 && len(v) < 4096; i = strings.Index(asciiLower(v), "currentcolor") {
+				v = v[:i] + color + v[i+len("currentcolor"):]
+			}
+		}
 	}
 	c, ok := cssColor(v, parseColor(cs.Get("color")))
 	if !ok {

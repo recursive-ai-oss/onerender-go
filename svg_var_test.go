@@ -68,3 +68,28 @@ func TestSVGPresentationAttributeFollowsProperty(t *testing.T) {
 		t.Fatalf("after the change\n got %s\nwant %s", got, want)
 	}
 }
+
+// Style attributes and style rules take the same path as presentation
+// attributes, for every colour the renderer cannot read.
+func TestSVGDeclaredColours(t *testing.T) {
+	const root = `<style>:root{--o:oklch(0.646 0.222 41.116)}.r{fill:var(--o)}.c{color:var(--o)}.s{stop-color:var(--o)}</style>`
+	const o = `rgba(245,73,0,1)`
+	for _, c := range []struct{ body, want string }{
+		{`<path style="fill:oklch(0.646 0.222 41.116)"/>`, `style="fill:` + o},
+		{`<path style="stroke:var(--o)"/>`, `style="stroke:` + o},
+		{`<path class=r />`, `style="fill:` + o},
+		{`<g class=c><path fill="currentColor"/></g>`, `style="color:` + o},
+		{`<linearGradient><stop class=s /></linearGradient>`, `style="stop-color:` + o},
+		{`<filter><feFlood style="flood-color:var(--o)"/></filter>`, `style="flood-color:` + o},
+		{`<filter><feDiffuseLighting style="lighting-color:var(--o)"/></filter>`, `style="lighting-color:` + o},
+		{`<path style="fill:Highlight"/>`, `style="fill:rgba(0,65,198,0.8)"`},
+		{`<path fill="CanvasText"/>`, `style="fill:rgba(0,0,0,1)"`},
+		{`<g style="color:red;fill:color-mix(in srgb, currentColor, white)"><path style="color:blue"/></g>`,
+			`<path style="fill:rgba(128,128,255,1);color:rgb(0, 0, 255)">`},
+	} {
+		m := svgAttrMarkup(t, root+`<svg id=s>`+c.body+`</svg>`)
+		if !strings.Contains(m, c.want) {
+			t.Errorf("%s:\n got %s\nwant %q", c.body, m, c.want)
+		}
+	}
+}

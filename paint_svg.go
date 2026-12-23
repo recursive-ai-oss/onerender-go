@@ -754,7 +754,7 @@ func (p *Page) svgCascadeBase(id NodeID) (string, string) {
 			// The outermost svg's colour goes with the display item.
 			continue
 		}
-		if srcPar != nil && srcPar.Get(name) == v {
+		if srcPar != nil && srcPar.Get(name) == v && !(svgMixesCurrentColor(v) && srcPar.Get("color") != src.Get("color")) {
 			continue
 		}
 		if par == nil && (v == "black" && name == "fill" || v == "none" && name == "stroke" ||
