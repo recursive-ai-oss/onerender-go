@@ -38,9 +38,10 @@ type interaction struct {
 	activation      bool    // the user pressed a key or a button since a close request last used it, see closeWatcherEscape
 	chgPending      bool    // a change event waits for the key release
 	chgID           NodeID
-	upPlain         bool // the next key release is not cancelable
-	dropUp          bool // the next key release belongs to a popup and is not delivered
-	textAfterKey    int  // after a key marked TextFollows: 1 its text is due, -1 the page cancelled the key so its text is dropped, 0 none
+	upPlain         bool   // the next key release is not cancelable
+	spaceOn         NodeID // the element the space key went down on
+	dropUp          bool   // the next key release belongs to a popup and is not delivered
+	textAfterKey    int    // after a key marked TextFollows: 1 its text is due, -1 the page cancelled the key so its text is dropped, 0 none
 	clip            Clipboard
 	// pointer
 	buttons    int
@@ -491,7 +492,7 @@ func (p *Page) Focusable(id NodeID) bool {
 	ok := false
 	if c := p.control(id); c != nil {
 		switch c.kind {
-		case ckText, ckTextarea, ckButton, ckInputButton, ckCheckbox, ckRadio, ckRange, ckSelectMenu, ckSelectList, ckColor, ckFile:
+		case ckText, ckTextarea, ckButton, ckInputButton, ckCheckbox, ckRadio, ckRange, ckSelectMenu, ckSelectList, ckColor, ckFile, ckImage:
 			ok = true
 		}
 	}
@@ -631,13 +632,11 @@ func (p *Page) radioGroupName(id NodeID) string {
 // formOwner returns the form element a control belongs to.
 func (p *Page) formOwner(id NodeID) NodeID {
 	t := p.tree
-	if v, ok := t.Attr(id, "form"); ok && v != "" {
-		for i := 1; i < len(t.nodes); i++ {
-			if t.nodes[i].tag == "form" && !t.nodes[i].removed {
-				if idv, _ := t.Attr(NodeID(i), "id"); idv == v {
-					return NodeID(i)
-				}
-			}
+	// A form attribute names the owner: the first element with that id, if it
+	// is a form (HTML Standard section 4.10.18.3).
+	if v, ok := t.Attr(id, "form"); ok && t.attached(id) {
+		if f := p.elementByID(v); f != NoNode && t.nodes[f].tag == "form" {
+			return f
 		}
 		return NoNode
 	}

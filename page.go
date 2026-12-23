@@ -350,11 +350,12 @@ type Page struct {
 	scrolls          [][2]float64
 	// snapDue lists the scroll containers with a snap type that were laid out
 	// in the current pass; each settles on a snap position when it ends.
-	snapDue   []NodeID
-	scrollGen uint64
-	marks     uint64    // calls that began a frame mark: every input and update
-	idle      idleState // the idle trim's view of the page
-	clickFrom *ptrEvent // the pointer click being delivered, for a click a label forwards
+	snapDue    []NodeID
+	scrollGen  uint64
+	marks      uint64    // calls that began a frame mark: every input and update
+	idle       idleState // the idle trim's view of the page
+	clicking   []NodeID  // the elements a synthetic click is running on
+	submitting []NodeID  // the forms whose submit event is firing
 	// defaultSummary is the details element a key is activating through its
 	// default summary. opened lists the details elements opened since their
 	// name groups were last settled, joinedGroup the named ones that have
