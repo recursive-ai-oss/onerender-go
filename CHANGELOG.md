@@ -4,11 +4,14 @@ All notable changes to this module are documented here. The format follows [Keep
 
 ## Unreleased
 
+### Fixed
+- The memory that decoded images take is bounded. A page kept every image it had decoded for as long as it lived; it now keeps up to `Limits.MaxImageBytes` (new, default 512 MiB), drops the least recently used past that and decodes them again when asked, and notes a diagnostic. Animated images whose frames do not fit in half of it show as still images, and `raster` holds no more than the default during one render.
+- `Options.ImageSource` is now asked about `data:` URLs too, before the page decodes them, as its documentation says. A source that answers for every address it is given now answers for those as well; one that declines leaves them to the page as before.
+
 ### Deprecated
 - `Options.DarkScheme` and `Options.ReducedMotion`: set the same fields of `MediaFeatures` in `Options.Media`, which replaces them when set.
 
 ### Fixed
-- `Options.ImageSource` is now asked about `data:` URLs too, before the page decodes them, as its documentation says. A source that answers for every address it is given now answers for those as well; one that declines leaves them to the page as before.
 - A page with no attribute editor applies the changes of its own default actions to its snapshot of the document (`Page.Document`), so they take effect: `details` elements of one `name` show one open even in a one-shot render, `ShowModal` and `ShowDialog` set `open`, Escape closes, a click on a summary toggles, and find opens closed content. Before, only a host with `Page.SetAttributeEditor` or a page without a document saw any of it. A host that edits its own copy of the document and passes change sets to `Page.Update` is left as before and sets an editor to see these changes.
 - Find in page searches the label of a `button` element, highlights it and scrolls to it, as browsers do. Before, its text was skipped.
 - Unstyled `input`, `button` and `select` (with their options) are set in Arial, as in browsers, not in `system-ui`, and media control text in Roboto or `sans-serif`. Their sizes, text and caret positions change wherever Arial and `system-ui` are different fonts, as with installed fonts on a Linux desktop whose interface font is Noto Sans, on Windows or on macOS, or after `SetGeneric("system-ui", …)`; with only the built-in fonts nothing changes, and `textarea` and date and time inputs stay as they were.

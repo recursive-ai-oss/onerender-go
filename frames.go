@@ -431,6 +431,7 @@ func (p *Page) newFramePage(reg *frameReg, html, addr string, w, h float64, dark
 	}
 	child := NewPage(o)
 	child.freg, child.fdepth = reg, p.fdepth+1
+	child.images = p.images
 	if zoom != 1 {
 		child.baseZoom = zoom
 	}
