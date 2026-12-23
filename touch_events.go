@@ -160,7 +160,7 @@ func panMask(v string) (mask int, none bool) {
 // The events of a move are fired once for each target among the contacts that
 // moved, the target of the contact that went down last first. A touchmove is
 // not delivered while the finger is within the touch slop of where it went
-// down. A single finger that goes beyond it, in a direction the touch-action
+// down, unless its touchstart was canceled. A single finger that goes beyond it, in a direction the touch-action
 // of the elements under it allows and a scroll container can still move,
 // scrolls the container; then its pointer is canceled (pointercancel) and the
 // touch events go on without pointer events, not cancelable. The scrolling
@@ -378,8 +378,10 @@ func (p *Page) touchMove(points []TouchPoint) {
 		p.fireTouchMove(moved, false)
 		return
 	}
+	// A canceled touchstart leaves no tap to protect and no pan to begin, so
+	// its moves are delivered from the first one (observed in browsers).
 	if !single || (!g.decided && dist <= touchSlop) {
-		if !single || g.decided {
+		if !single || g.decided || g.blocked {
 			p.fireTouchMove(moved, false)
 		}
 		return
