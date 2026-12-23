@@ -1438,10 +1438,12 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 		c.p.fpool.addKid(boxFrag, legendFrag)
 	}
 	emptyLine := false
-	if b.cd().marker != nil && !hasContent && !haveBase && !hDef && onlyEmptyLines(boxFrag) && b.cd().marker.Style.Display != DisplayNone {
+	item := b.cd().marker != nil && !hDef && b.cd().marker.Style.Display != DisplayNone
+	if !hasContent && !haveBase && onlyEmptyLines(boxFrag) && (item || c.inputButton(b)) {
 		emptyLine = true
 		// An empty list item still gets one line, which the outside marker
-		// sits on (observed in browsers).
+		// sits on, and so does an input button with an empty label, whatever
+		// its height (observed in browsers).
 		m := c.metricsFor(st)
 		lh := math.Max(lineHeightOf(st, m), 1)
 		if !byKnown {
@@ -1460,12 +1462,14 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 		// The line's baseline is placed as in a line with text: the upper
 		// half of the leading is rounded down.
 		base, below := leadingAD(m, lh)
-		if !mkDone {
-			mkDone, mkBox = true, c.layoutMarkerBox(b)
-		}
-		if mkA, mkD := c.markerLineExtent(b, mkBox); mkA > 0 || mkD > 0 {
-			base, below = math.Max(base, mkA), math.Max(below, mkD)
-			lh = base + below
+		if item {
+			if !mkDone {
+				mkDone, mkBox = true, c.layoutMarkerBox(b)
+			}
+			if mkA, mkD := c.markerLineExtent(b, mkBox); mkA > 0 || mkD > 0 {
+				base, below = math.Max(base, mkA), math.Max(below, mkD)
+				lh = base + below
+			}
 		}
 		firstBase, lastBase, haveBase = cursor+base-originY, cursor+base-originY, true
 		cursor += lh
@@ -1719,7 +1723,7 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 			// in browsers), so the text starts a pixel below the area's top.
 			used = cc.dt.editH - float64(2*b.Style.effZoom())
 		}
-		if len(boxFrag.Children) > 0 || cc.autoH > 0 {
+		if len(boxFrag.Children) > 0 || cc.autoH > 0 || emptyLine {
 			centerDY = ((contentBottom - contentTop) - room.bottom - used) / 2
 			if cc.kind == ckButton && centerDY < 0 {
 				// The content of a button that is too tall for it overflows
@@ -3608,4 +3612,14 @@ func innerRubyTop(b *Fragment) (float64, bool) {
 		}
 	}
 	return 0, false
+}
+
+// inputButton reports whether b is the box of an input of type button, submit
+// or reset.
+func (c *layoutCtx) inputButton(b *Box) bool {
+	if c.p.forms == nil || b.Node == NoNode {
+		return false
+	}
+	k := c.p.forms.ctls[b.Node]
+	return k != nil && k.kind == ckInputButton
 }
