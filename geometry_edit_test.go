@@ -385,6 +385,15 @@ func TestEditedChildSharedByTwoLayouts(t *testing.T) {
 		})
 }
 
+// A grid item is laid out to measure it and again to place it, and the
+// layouts of the grids around it hold what it made each time.
+func TestEditedChildSharedByNestedLayouts(t *testing.T) {
+	geoCheckEdit(t, `<div style="display:grid"><div id=e style="border:2px solid"></div><div style="display:grid;grid-template-columns:subgrid"><div style="display:grid;grid-template-rows:subgrid">x<div style="grid-row:1/3;padding:3px"></div></div></div></div>`,
+		func(ed *onehtml.Editor, e onehtml.Node) error {
+			return ed.RemoveAttribute(e, "style")
+		})
+}
+
 // A block that is replayed from cache after a layout that was not kept still
 // places its positioned descendants from where it now stands.
 func TestEditedPendingAfterTwoEdits(t *testing.T) {

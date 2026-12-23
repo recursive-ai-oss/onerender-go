@@ -184,19 +184,16 @@ type layoutCache struct {
 	// that lies below frag is linked instead.
 	links []fragLink
 	walk  bool
-	// moved holds, at the index of a child of frag, where that child stood
-	// before a later layout of the box placed the same fragment elsewhere. It
-	// is never longer than the list of children; an entry with no fragment
-	// records nothing.
-	moved []childAt
 }
 
 // fragLink is one fragment and the fragment that holds it.
 type fragLink struct{ ch, holder *Fragment }
 
-// childAt is the offset a child fragment had in its holder.
-type childAt struct {
-	f          *Fragment
+// childWas is where a child fragment stood before the box laid out now placed
+// it, and the fragment that held it then.
+type childWas struct {
+	i          int
+	holder     *Fragment
 	x, y       float64
 	relX, relY float64
 }

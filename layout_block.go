@@ -362,12 +362,12 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 	if wasClean && c.inClamp == 0 && !c.balOn && (c.ell == nil || c.ell.cont != b) && (bfcRoot || len(in.bfc.floats) == 0) && st.Clear == ClearNone && len(c.fq) == 0 {
 		for _, ca := range [2]*layoutCache{b.cache, b.cache2} {
 			if ca != nil && ca.valid && ca.key == key {
-				return c.replay(b, ca, in)
+				return c.fromCache(ca, in)
 			}
 		}
 		for _, ca := range [2]*layoutCache{b.cache, b.cache2} {
 			if ca != nil && ca.valid && c.heightReusable(b, ca, key, &in) {
-				return c.replay(b, ca, in)
+				return c.fromCache(ca, in)
 			}
 		}
 	}
@@ -1770,16 +1770,17 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 			}
 		}
 	}
+	// The fragments that others hold too, and where they stood (see
+	// forkMoved).
+	was := c.p.fpool.was[:0]
 	for i, k := range boxFrag.Children {
 		x, y := k.absX-originX, relativeY(k.absY, originY, centerDY)
-		// A child laid out before and reused may stand elsewhere now than in
-		// an earlier layout of this box that is still cached.
 		if wasClean && k.parent != nil && k.parent != boxFrag {
-			for _, ca := range [2]*layoutCache{b.cache, b.cache2} {
-				if ca != nil && ca.valid {
-					ca.keep(i, k, x, y)
-				}
+			w := childWas{i: i, holder: k.parent, x: k.X, y: k.Y}
+			if k.cold != nil {
+				w.relX, w.relY = k.cold.relDX, k.cold.relDY
 			}
+			was = append(was, w)
 		}
 		k.parent = boxFrag
 		k.X, k.Y = x, y
@@ -1851,6 +1852,10 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 			}
 		}
 	}
+	if len(was) > 0 {
+		c.forkMoved(b, boxFrag, was, &outFrom)
+	}
+	c.p.fpool.was = was[:0]
 
 	// Deferred absolutely positioned boxes: remember them relative to this
 	// box; they resolve when their containing block completes.
@@ -2009,9 +2014,6 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 	}
 
 	// Cache. Floats a block adds to a shared context are replayed.
-	// The new entry takes the record list of the entry that goes, so that a
-	// box laid out two ways over and over allocates none.
-	var spare []childAt
 	if b.cache != nil && b.cache.valid && wasClean {
 		// The layout before this one stays: a flex or grid item is laid out
 		// to measure and again to place, and both answers get asked for again.
@@ -2020,18 +2022,10 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 		if b.cache2 == nil {
 			b.cache2 = new(layoutCache)
 		}
-		spare = b.cache2.moved
 		*b.cache2 = *b.cache
-	} else {
-		if b.cache2 != nil {
-			b.cache2.valid = false
-		}
-		if b.cache != nil {
-			spare = b.cache.moved
-		}
+	} else if b.cache2 != nil {
+		b.cache2.valid = false
 	}
-	clear(spare)
-	nc.moved = spare[:0]
 	if b.cache == nil {
 		b.cache = new(layoutCache)
 	}
@@ -2255,54 +2249,6 @@ func (c *layoutCtx) heightReusable(b *Box, ca *layoutCache, key cacheKey, in *fl
 	}
 	// Without a fixed height the box's own height decides, so it must be auto.
 	return st.Height.Kind == LengthAuto && st.AspectRatio == 0 && c.p.ctlAutoH(b) == 0
-}
-
-// keep records where child k, the i-th of the cached fragment, stands before
-// it is moved to (x, y). The first record of a child is the one that holds.
-func (ca *layoutCache) keep(i int, k *Fragment, x, y float64) {
-	if ca.frag == nil || i >= len(ca.frag.Children) || ca.frag.Children[i] != k || i < len(ca.moved) && ca.moved[i].f == k {
-		return
-	}
-	at := childAt{f: k, x: k.X, y: k.Y}
-	if k.cold != nil {
-		at.relX, at.relY = k.cold.relDX, k.cold.relDY
-	}
-	if at.x-at.relX == x && at.y-at.relY == y {
-		return
-	}
-	if n := len(ca.frag.Children); len(ca.moved) < n {
-		ca.moved = append(ca.moved, make([]childAt, n-len(ca.moved))...)
-	}
-	ca.moved[i] = at
-}
-
-// replay is fromCache for an entry of box b, putting the children back where
-// that layout had them.
-func (c *layoutCtx) replay(b *Box, ca *layoutCache, in flowIn) blockOut {
-	if len(ca.moved) > 0 {
-		other := b.cache
-		if other == ca {
-			other = b.cache2
-		}
-		if other != nil && (!other.valid || other.frag == ca.frag) {
-			other = nil
-		}
-		for i, at := range ca.moved {
-			if at.f == nil || i >= len(ca.frag.Children) || ca.frag.Children[i] != at.f {
-				continue
-			}
-			if other != nil {
-				other.keep(i, at.f, at.x-at.relX, at.y-at.relY)
-			}
-			at.f.X, at.f.Y = at.x, at.y
-			if at.f.cold != nil {
-				at.f.cdw().relDX, at.f.cdw().relDY = at.relX, at.relY
-			}
-		}
-		clear(ca.moved)
-		ca.moved = ca.moved[:0]
-	}
-	return c.fromCache(ca, in)
 }
 
 // fromCache replays a cached block at a new flow position.

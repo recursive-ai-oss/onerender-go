@@ -43,6 +43,7 @@ type fragPool struct {
 	made, passStart, total int
 	kidsOut                int
 	stack                  []*Fragment
+	was                    []childWas
 	boxes                  []*Box
 	links                  []*Fragment
 	// kids holds spare child lists by capacity class (a power of two).
