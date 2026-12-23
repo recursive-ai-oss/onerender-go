@@ -38,6 +38,7 @@ func (p *Page) SetCanvasImage(id NodeID, info ImageInfo) bool {
 	}
 	p.changeCanvas(id, func() {
 		p.tree.nodes[id].cdw().canvas = h
+		p.images.drop(p.imgs.list[h-1].pixels)
 		p.imgs.list[h-1] = pageImage{host: hi, nat: rasterNatural(hi.w, hi.h), w: hi.w, h: hi.h, loaded: true, version: p.canvasGen}
 	})
 	return true
@@ -54,6 +55,7 @@ func (p *Page) ClearCanvasImage(id NodeID) bool {
 	h := p.tree.nodes[id].cd().canvas
 	p.changeCanvas(id, func() {
 		p.tree.nodes[id].cdw().canvas = 0
+		p.images.drop(p.imgs.list[h-1].pixels)
 		p.imgs.list[h-1] = pageImage{}
 	})
 	return true
@@ -70,7 +72,8 @@ func (p *Page) InvalidateCanvas(id NodeID) bool {
 	}
 	p.canvasGen++
 	im := &p.imgs.list[p.tree.nodes[id].cd().canvas-1]
-	im.version, im.tried, im.px, im.pw, im.ph = p.canvasGen, false, nil, 0, 0
+	p.images.drop(im.pixels)
+	im.version, im.pixels, im.failed = p.canvasGen, nil, false
 	return true
 }
 
@@ -121,6 +124,7 @@ func (p *Page) newCanvasSlot(id NodeID) ImageHandle {
 	free := -1
 	for i, s := range p.canvasSlots {
 		if !t.valid(s.node) || t.nodes[s.node].cd().canvas != s.h {
+			p.images.drop(p.imgs.list[s.h-1].pixels)
 			p.imgs.list[s.h-1] = pageImage{}
 			if free < 0 {
 				free = i

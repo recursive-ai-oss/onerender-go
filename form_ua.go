@@ -13,7 +13,7 @@ sub, sup { line-height: inherit; }
 ::marker { text-transform: none; font-variant-numeric: tabular-nums; }
 ::before::marker, ::after::marker { text-transform: none; font-variant-numeric: tabular-nums; }
 input, textarea, select, button {
-  margin: 0; font: 13.3333px system-ui; letter-spacing: normal; word-spacing: normal;
+  margin: 0; font: 13.3333px Arial; letter-spacing: normal; word-spacing: normal;
   line-height: normal; text-transform: none; text-indent: 0; text-shadow: none;
   text-align: start;
 }
