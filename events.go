@@ -321,6 +321,11 @@ func (p *Page) eventPath(target NodeID) []NodeID {
 // event; Trusted is left as the caller set it. Panics in listeners are
 // recovered and recorded in Diagnostics so one listener cannot stop the
 // rest.
+//
+// A click event the page made, dispatched again, also runs the activation
+// behavior of what it reaches (a checkbox toggles, a submit button submits),
+// as a script dispatching a mouse event does. An event the host builds is a
+// plain Event and runs none; [Page.Activate] clicks an element.
 func (p *Page) DispatchEvent(target NodeID, ev *Event) bool {
 	if isClick(ev) {
 		return p.dispatchClick(target, ev)
