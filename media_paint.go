@@ -464,11 +464,11 @@ func (c *mediaPaint) ringSquare(r Rect) {
 	c.q.l.DrawBorder(c.id(), o, uniformRadii(3), sides)
 }
 
-// mediaStyle is the style the control text is shaped in: sans at the given
-// size.
+// mediaStyle is the style the control text is shaped in: the fonts browsers
+// name for their media controls, at the given size.
 func (q *painter) mediaStyle(base *Style, size float64) *Style {
 	s := inheritedStyle(base)
-	s.FontFamily = []string{"system-ui"}
+	s.FontFamily = []string{"Roboto-Regular", "Roboto", "sans-serif"}
 	s.FontSize = size
 	s.FontWeight = 400
 	return s
