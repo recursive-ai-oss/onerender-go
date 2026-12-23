@@ -571,7 +571,9 @@ func (p *Page) refreshControl(id NodeID, c *ctl) {
 		c.center = true
 	case ckInputButton:
 		label, ok := t.Attr(id, "value")
-		if !ok || label == "" {
+		// An empty value is an empty label; only a missing one gets the
+		// default.
+		if !ok {
 			switch c.typ {
 			case "submit":
 				label = "Submit"

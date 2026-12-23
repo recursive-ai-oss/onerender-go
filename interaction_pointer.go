@@ -161,6 +161,7 @@ func (p *Page) fireMouse(typ string, target NodeID, e ptrEvent, bubbles, cancela
 		}
 		ev.Detail = e.detail
 		ev.fromPointer = typ == EventClick
+		ev.ptrX, ev.ptrY = in.X, in.Y
 	})
 }
 
@@ -287,6 +288,10 @@ func (p *Page) pointer(in PointerInput) {
 	}
 	st := p.in()
 	st.lastKey = false
+	st.released = 0
+	if in.Action == PointerUp && in.PointerType == PointerMouse {
+		st.released = in.Button + 1
+	}
 	// A pen hovers and clicks as a mouse does; only a finger is a touch.
 	touch := in.PointerType == PointerTouch
 	e := ptrEvent{in: in, button: -1, pointer: MousePointerID, buttons: st.buttons}
@@ -373,7 +378,7 @@ func (p *Page) pointer(in PointerInput) {
 			t = ct
 		}
 		from, old := p.boundaryFrom(e.pointer), st.hover
-		st.hover = t
+		st.hover, st.hoverChain = t, p.ancestors(t)
 		p.crossing(from, t, e, 1)
 		p.captureGot(e.pointer, e)
 		if t != old {
@@ -502,7 +507,7 @@ func (p *Page) pointerDown(in PointerInput, e ptrEvent, touch bool) {
 		return
 	}
 	from, old := p.boundaryFrom(e.pointer), st.hover
-	st.hover = t
+	st.hover, st.hoverChain = t, p.ancestors(t)
 	p.crossing(from, t, e, 1)
 	p.crossing(old, t, e, 2)
 	st.inPage = true
@@ -662,7 +667,7 @@ func (p *Page) pointerUp(in PointerInput, e ptrEvent, touch bool) {
 	}
 	if t != NoNode {
 		from, old := p.boundaryFrom(e.pointer), st.hover
-		st.hover = t
+		st.hover, st.hoverChain = t, p.ancestors(t)
 		p.crossing(from, t, e, 1)
 		p.captureGot(e.pointer, e)
 		p.crossing(old, t, e, 2)
@@ -809,7 +814,7 @@ func (p *Page) touchTapMouse(in PointerInput, e ptrEvent, t, down NodeID) {
 	m.in.PointerType = PointerMouse
 	m.buttons = 0
 	old := st.hover
-	st.hover = t
+	st.hover, st.hoverChain = t, p.ancestors(t)
 	p.crossing(old, t, m, 2)
 	p.fireMouse("mousemove", t, m, true, true)
 	m.buttons = buttonMask(0)

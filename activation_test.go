@@ -121,9 +121,9 @@ func TestSubmitButtons(t *testing.T) {
 				a.do(route, button)
 				want := entries[button]
 				if button == "img" && (route == "mouse" || route == "touch") {
-					// the middle of a 60x30 image inside a 3px border and
-					// 5px padding
-					want = "h=old&img.x=30&img.y=15"
+					// the middle of a 60x30 image with 5px padding, from the padding
+					// edge: the 3px border is not counted
+					want = "h=old&img.x=35&img.y=20"
 				}
 				a.check("submissions", a.subs, []string{want})
 				a.check("events", a.log, []string{"click:" + button, "submit:f"})
@@ -167,7 +167,7 @@ func TestClickListenerAndSubmit(t *testing.T) {
 					var want []string
 					if w, ok := c.subs[button]; ok {
 						if button == "img" && route == "mouse" {
-							w = strings.Replace(w, "x=0&img.y=0", "x=30&img.y=15", 1)
+							w = strings.Replace(w, "x=0&img.y=0", "x=35&img.y=20", 1)
 						}
 						want = []string{w}
 					}
@@ -387,4 +387,75 @@ func TestKeyClickIsTrusted(t *testing.T) {
 	a.do("mouse", "l")
 	a.do("activate", "b")
 	a.check("trusted", trusted, []bool{true, true, true, false})
+}
+
+// The coordinate an image button submits counts from its padding edge and is
+// rounded from where the pointer was, fraction and all.
+func TestImageButtonCoordinate(t *testing.T) {
+	for _, c := range []struct {
+		dx, dy float64
+		want   string
+	}{
+		{20, 15, "h=old&img.x=17&img.y=12"},
+		{1, 2, "h=old&img.x=-2&img.y=-1"},
+		{30.6, 20.4, "h=old&img.x=28&img.y=17"},
+	} {
+		a := newActPage(t, submitForm)
+		a.click("img", c.dx, c.dy, false)
+		a.check("submissions", a.subs, []string{c.want})
+	}
+}
+
+// A focused element taken out with Tree.Remove loses focus at the next frame.
+func TestRemovedElementLosesFocus(t *testing.T) {
+	a := newActPage(t, `<div id="d"><input type="checkbox" id="c"></div>`)
+	var got []string
+	for _, typ := range []string{"blur", "focusout"} {
+		a.on("c", typ, func(e *Event) { got = append(got, e.Type) })
+	}
+	c := a.id("c")
+	a.Focus(c, FocusOptions{})
+	a.Tree().Remove(c)
+	a.Frame()
+	a.check("events", got, []string{"blur", "focusout"})
+	a.check("focused", a.Focused(), NoNode)
+}
+
+// A click whose listener removes what was under the pointer leaves the
+// pointer over its parent: the over events go there, with the parent as where
+// the pointer came from and, the removal having happened on a release, that
+// release's button. Nothing is sent for the element that is gone.
+func TestRemovedElementUnderPointer(t *testing.T) {
+	for _, route := range []string{"tree", "document"} {
+		t.Run(route, func(t *testing.T) {
+			a := newActPage(t, `<div id="d" style="width:100px;height:40px"><span id="s">span</span></div>`)
+			var got []string
+			for _, typ := range []string{"pointerover", "pointerout", "mouseover", "mouseout"} {
+				a.AddEventListener(NodeWindow, typ, func(e *Event) {
+					id, _ := a.Tree().Attr(e.Target, "id")
+					got = append(got, fmt.Sprint(e.Type, ":", id, ":", e.RelatedTarget == e.Target, ":", e.Button))
+				}, ListenerOptions{Capture: true})
+			}
+			s := a.id("s")
+			a.on("s", "click", func(*Event) {
+				if route == "tree" {
+					a.Tree().Remove(s)
+					return
+				}
+				ed := a.Document().Edit()
+				if err := ed.Remove(a.Document().ElementByID("s")); err != nil {
+					t.Fatal(err)
+				}
+				cs := ed.Commit()
+				if _, err := a.Update(cs.New, cs); err != nil {
+					t.Fatal(err)
+				}
+			})
+			a.click("s", -1, 0, false)
+			got = nil
+			a.Frame()
+			a.check("events", got, []string{"pointerover:d:true:0", "mouseover:d:true:0"})
+			a.check("hovered", a.Hovered(a.id("d")), true)
+		})
+	}
 }

@@ -207,7 +207,7 @@ func (p *Page) pointerFrames(in PointerInput) bool {
 		// hover it, but no move events: those belong to the nested document.
 		if st.hover != el {
 			old := st.hover
-			st.hover = el
+			st.hover, st.hoverChain = el, p.ancestors(el)
 			e := ptrEvent{in: in, button: -1, pointer: 1, buttons: st.buttons}
 			p.crossing(old, el, e, 3)
 			p.restyleInteraction()
