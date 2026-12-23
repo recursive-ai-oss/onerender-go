@@ -246,9 +246,11 @@ func TestDragFromReadOnlyFieldCopies(t *testing.T) {
 
 func TestPasswordIsNotDragged(t *testing.T) {
 	d := newTextDrag(t)
+	var data string
+	d.p.AddEventListener(NodeDocument, EventDragStart, func(e *Event) { data = e.DataTransfer.Data("text/plain") }, ListenerOptions{})
 	d.selectField("pw", 0, 6)
 	d.drag("pw", 2, "out", 0, 0)
-	if d.value("out") != "" || d.has("dragstart@pw") {
+	if data != "\u2022\u2022\u2022\u2022\u2022\u2022" || d.value("out") != "" || d.p.IsExternalDrag() {
 		t.Fatalf("out %q (%s)", d.value("out"), d.joined())
 	}
 }
@@ -291,9 +293,12 @@ func TestCancelledDragStartKeepsSelection(t *testing.T) {
 	d.selectText("p", 4, 15)
 	d.send(PointerDown, "p", 7, 0)
 	d.send(PointerMove, "p", 17, 0)
-	d.send(PointerUp, "p", 17, 0)
 	if d.p.IsExternalDrag() || d.p.SelectedText() != "quick brown" {
 		t.Fatalf("selected %q (%s)", d.p.SelectedText(), d.joined())
+	}
+	d.send(PointerUp, "p", 17, 0)
+	if a, f, _ := d.p.Selection(); a != f || a.Offset != 17 {
+		t.Fatalf("after release %v %v (%s)", a, f, d.joined())
 	}
 }
 
@@ -365,5 +370,48 @@ func TestFinishDrag(t *testing.T) {
 	d.log = d.log[:0]
 	if !d.p.FinishDrag(effect) || d.value("in") != "gamma" || d.value("out") != "alpha " || d.joined() != "dragend@in:move" {
 		t.Fatalf("effect %q in %q out %q (%s)", effect, d.value("in"), d.value("out"), d.joined())
+	}
+}
+
+func TestMoveWithinControlIsOneUndoStep(t *testing.T) {
+	d := newTextDrag(t)
+	d.selectField("in", 6, 11)
+	d.drag("in", 8, "in", 0, 0)
+	d.p.Undo()
+	if d.value("in") != "alpha beta gamma" || d.field("in") != "6-11" {
+		t.Fatalf("undone %q %s", d.value("in"), d.field("in"))
+	}
+	d.p.Redo()
+	if d.value("in") != "beta alpha gamma" || d.field("in") != "0-5" {
+		t.Fatalf("redone %q %s", d.value("in"), d.field("in"))
+	}
+}
+
+func TestDraggableElementWinsOverItsSelectedText(t *testing.T) {
+	d := newTextDrag(t)
+	d.p.Tree().SetAttr(d.id("p"), "draggable", "true")
+	d.p.Layout()
+	var data int
+	d.p.AddEventListener(NodeDocument, EventDragStart, func(e *Event) { data = len(e.DataTransfer.Types()) }, ListenerOptions{})
+	d.selectText("p", 4, 15)
+	d.send(PointerDown, "p", 7, 0)
+	d.send(PointerMove, "zone", 3, 0)
+	if !d.p.IsExternalDrag() || data != 0 {
+		t.Fatalf("types %d (%s)", data, d.joined())
+	}
+}
+
+func TestDropTakenByListenerKeepsSource(t *testing.T) {
+	d := newTextDrag(t)
+	zone := d.id("zone")
+	d.p.AddEventListener(zone, EventDragOver, func(e *Event) {
+		e.PreventDefault()
+		e.DataTransfer.SetDropEffect("move")
+	}, ListenerOptions{})
+	d.p.AddEventListener(zone, EventDrop, func(e *Event) { e.PreventDefault() }, ListenerOptions{})
+	d.selectField("in", 6, 10)
+	d.drag("in", 8, "zone", 3, 0)
+	if d.value("in") != "alpha beta gamma" || !d.has("dragend@in:move") {
+		t.Fatalf("in %q (%s)", d.value("in"), d.joined())
 	}
 }

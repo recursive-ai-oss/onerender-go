@@ -8,8 +8,9 @@ import (
 // A drag that starts inside the page (HTML Standard section 6.11.5, the
 // drag-and-drop processing model, source side). Pressing the primary button
 // on a draggable element (draggable="true", or an img or an a with an href
-// that does not say false) and moving the pointer farther than
-// [InputOptions.DragStartDistance] fires dragstart at it. A listener may
+// that does not say false), or on selected text (drag_selection.go), and
+// moving the pointer farther than [InputOptions.DragStartDistance] fires
+// dragstart at it. A listener may
 // cancel it, and then nothing is dragged; otherwise the page takes the
 // pointer over: it fires pointercancel, and no mouse or pointer events
 // follow. Each pointer move fires drag at the source and the target-side
@@ -28,6 +29,16 @@ type dragCandidate struct {
 	// the text control that holds it, or NoNode for the document's.
 	text bool
 	ctl  NodeID
+	// held marks a press on selected text that keeps the selection without a
+	// drag: its pointerdown was canceled. canceled marks one whose dragstart
+	// was canceled, or that may not be dragged.
+	held, canceled bool
+}
+
+// saysDraggable reports whether an element's draggable attribute is true.
+func (p *Page) saysDraggable(id NodeID) bool {
+	v, ok := p.tree.Attr(id, "draggable")
+	return ok && asciiLower(strings.TrimSpace(v)) == "true"
 }
 
 // isDraggable reports whether an element is draggable by default or by its
@@ -82,6 +93,9 @@ func (p *Page) dragMove(in PointerInput, e ptrEvent) bool {
 		*c = dragCandidate{}
 		return false
 	}
+	if c.held || c.canceled {
+		return false
+	}
 	dist := st.opts.DragStartDistance
 	if dist <= 0 {
 		dist = DefaultInputOptions().DragStartDistance
@@ -98,14 +112,21 @@ func (p *Page) dragMove(in PointerInput, e ptrEvent) bool {
 	var text *dragText
 	if cand.text {
 		var ok bool
-		if src, text, dt, ok = p.dragTextSource(cand.ctl); !ok {
+		if text, dt, ok = p.dragTextSource(cand.ctl); !ok {
 			return false
 		}
 	}
 	start := PointerInput{X: cand.x, Y: cand.y, Modifiers: in.Modifiers}
 	xd := &extDrag{data: dt, target: NoNode, entered: NoNode, op: "none", internal: true, src: src, text: text}
-	if !p.fireSourceDrag("dragstart", src, xd, start, true) {
-		return false // canceled: nothing is dragged
+	if !p.fireSourceDrag("dragstart", src, xd, start, true) || cand.text && p.isPassword(cand.ctl) {
+		// Canceled, or a password, which a browser announces with its
+		// bullets and then does not drag: nothing is dragged, and the release
+		// places the caret where it happens (observed in browsers).
+		if cand.text && st.buttons&1 != 0 {
+			cand.canceled = true
+			*c = cand
+		}
+		return false
 	}
 	// The page takes the pointer over for the drag.
 	e.button, e.buttons = -1, 0
@@ -212,4 +233,13 @@ func (p *Page) abortDrag(xd *extDrag) {
 		p.in().xd = nil
 	}
 	p.endDrag(xd, "none", in)
+}
+
+// isPassword reports whether a node is a password field.
+func (p *Page) isPassword(id NodeID) bool {
+	if id == NoNode {
+		return false
+	}
+	c := p.control(id)
+	return c != nil && c.typ == "password"
 }

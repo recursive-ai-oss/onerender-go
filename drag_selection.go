@@ -1,6 +1,7 @@
 package onerender
 
 import (
+	"sort"
 	"strings"
 
 	"recursiveai.org/go/onehtml"
@@ -31,8 +32,7 @@ func (p *Page) selectedTextAt(t NodeID, x, y float64) (ctl NodeID, ok bool) {
 	p.Layout()
 	if id := p.controlOf(t); p.control(id) != nil {
 		c := p.control(id)
-		// A password is not given away, as it is not copied either.
-		if c.typ == "password" || p.Disabled(id) {
+		if p.Disabled(id) {
 			return NoNode, false
 		}
 		lo, hi, sel := p.fieldSelection(c.kidText)
@@ -83,40 +83,42 @@ func (p *Page) pointOnSpans(fr fragRect, spans [][2]float64, x, y float64) bool 
 	return false
 }
 
-// dragTextSource reads the selection a drag starts from, the element that
-// gets dragstart, and the data of the drag. It reports false when the
-// selection is gone.
-func (p *Page) dragTextSource(ctl NodeID) (el NodeID, src *dragText, dt *DataTransfer, ok bool) {
+// dragTextSource reads the selection a drag starts from and the data of the
+// drag. It reports false when the selection is gone.
+func (p *Page) dragTextSource(ctl NodeID) (src *dragText, dt *DataTransfer, ok bool) {
 	dt = p.NewDataTransfer()
 	if ctl != NoNode {
 		c := p.control(ctl)
 		if c == nil || !p.tree.valid(ctl) || c.selA == c.selF {
-			return NoNode, nil, nil, false
+			return nil, nil, false
 		}
 		a, b := c.selRange()
 		s := &dragText{ctl: ctl, a: a, b: b, host: NoNode, text: c.value[byteOffset(c.value, a):byteOffset(c.value, b)]}
+		if c.typ == "password" {
+			// Never the value itself.
+			s.text = strings.Repeat("\u2022", b-a)
+		}
 		dt.SetData("text/plain", s.text)
 		dt.preferMove = p.editable(c, ctl)
-		return ctl, s, dt, true
+		return s, dt, true
 	}
 	v := p.selView()
 	if v == nil {
-		return NoNode, nil, nil, false
+		return nil, nil, false
 	}
 	s := &dragText{ctl: NoNode, host: NoNode, from: v.start, to: v.end, text: p.SelectedText()}
 	if h := p.EditingHost(v.start.Node); h != NoNode && p.EditingHost(v.end.Node) == h {
 		s.host = h
 	}
-	el = p.tree.Parent(v.start.Node)
-	if s.text == "" || el == NoNode {
-		return NoNode, nil, nil, false
+	if s.text == "" {
+		return nil, nil, false
 	}
 	dt.SetData("text/plain", s.text)
 	if m := p.selectionMarkup(v.start, v.end); m != "" {
 		dt.SetData("text/html", m)
 	}
 	dt.preferMove = s.host != NoNode
-	return el, s, dt, true
+	return s, dt, true
 }
 
 // releaseOnSelection is the default action of the release of a press that
@@ -127,7 +129,10 @@ func (p *Page) releaseOnSelection(c dragCandidate, in PointerInput) {
 		return
 	}
 	at := in
-	at.X, at.Y, at.Modifiers = c.x, c.y, 0
+	at.Modifiers = 0
+	if !c.canceled {
+		at.X, at.Y = c.x, c.y
+	}
 	if c.ctl != NoNode {
 		if k := p.control(c.ctl); k != nil {
 			p.trackSelection(c.ctl, k, func() { p.pressText(c.ctl, k, at, 1) })
@@ -141,8 +146,8 @@ func (p *Page) releaseOnSelection(c dragCandidate, in PointerInput) {
 	}
 }
 
-// inDragSource reports whether a drop at a control's offset, or at a point
-// of a host, falls inside the text being dragged.
+// inDragField reports whether an offset of a control falls inside the text
+// being dragged; inDragHost is the same for a point of a host.
 func (s *dragText) inDragField(ctl NodeID, off int) bool {
 	return s != nil && s.ctl == ctl && ctl != NoNode && off >= s.a && off <= s.b
 }
@@ -209,18 +214,22 @@ func (p *Page) hostTexts(host NodeID) []NodeID {
 // hostTextOffset counts the UTF-16 units of a host's text before a point, so
 // that the point can be found again after text elsewhere was deleted.
 func (p *Page) hostTextOffset(host NodeID, pt TextPosition) (off, total int) {
-	found := false
-	for _, n := range p.hostTexts(host) {
-		l := utf16Len(p.tree.Text(n))
-		if !found && (n == pt.Node || p.cmpPoints(TextPosition{n, 0}, pt) >= 0) {
-			off, found = total, true
+	texts := p.hostTexts(host)
+	// The first text node at or after the point: a search, because comparing
+	// every node with it would be quadratic in a long host.
+	at := sort.Search(len(texts), func(i int) bool {
+		return texts[i] == pt.Node || p.cmpPoints(TextPosition{texts[i], 0}, pt) >= 0
+	})
+	for i, n := range texts {
+		if i == at {
+			off = total
 			if n == pt.Node {
-				off += min(pt.Offset, l)
+				off += min(pt.Offset, utf16Len(p.tree.Text(n)))
 			}
 		}
-		total += l
+		total += utf16Len(p.tree.Text(n))
 	}
-	if !found {
+	if at == len(texts) {
 		off = total
 	}
 	return off, total
@@ -380,4 +389,26 @@ func appendMarkupText(dst []byte, s string) []byte {
 		}
 		s = s[i+1:]
 	}
+}
+
+// dragAcceptEffect is the operation a drag starts with over an element that
+// takes a drop by default: "none" over the dragged text itself, and "move"
+// for editable text unless a modifier key asks for something else (observed
+// in browsers).
+func (p *Page) dragAcceptEffect(t NodeID, xd *extDrag, in PointerInput) string {
+	if from := xd.text; from != nil {
+		if cid := p.controlOf(t); p.control(cid) != nil {
+			if from.ctl == cid && from.inDragField(cid, p.offsetAtPoint(cid, p.control(cid), in.X, in.Y)) {
+				return "none"
+			}
+		} else if h := p.EditingHost(t); h != NoNode && from.host == h {
+			if pt, ok := p.hostPointAt(h, in.X, in.Y); ok && p.inDragHost(from, pt) {
+				return "none"
+			}
+		}
+		if xd.data.preferMove && in.Modifiers&(ModControl|ModShift|ModAlt) == 0 && xd.data.allows("move") {
+			return "move"
+		}
+	}
+	return dragDefaultEffect(xd.data, in.Modifiers)
 }

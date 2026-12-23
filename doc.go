@@ -132,7 +132,7 @@
 //	                   ReplaceMisspelling InvalidateSpelling CompleteSpellCheck
 //	Pointer capture    SetPointerCapture ReleasePointerCapture HasPointerCapture DispatchTouch
 //	Drag and drop      BeginExternalDrag MoveExternalDrag DropExternalDrag CancelDrag
-//	                   DragOperation DragCaret IsExternalDrag NewDataTransfer
+//	                   DragOperation DragCaret IsExternalDrag NewDataTransfer FinishDrag
 //	Host pickers       SetDateTimePicker ChooseDateTime ChooseColor InputColor ShowPicker
 //	                   ClosePicker CancelFileChooser SetOptionSelected RevealAncestors
 //	Validity           CheckValidity ReportValidity WillValidate ValidationMessage

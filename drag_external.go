@@ -29,8 +29,9 @@ type extDrag struct {
 	text *dragText
 }
 
-// IsExternalDrag reports whether a drag begun with [Page.BeginExternalDrag]
-// is in progress.
+// IsExternalDrag reports whether a drag is in progress, whether it began
+// outside the page with [Page.BeginExternalDrag] or in it, from a draggable
+// element or selected text.
 func (p *Page) IsExternalDrag() bool { return p.in().xd != nil }
 
 // DragOperation returns the current drag operation of a drag in progress:
@@ -93,12 +94,25 @@ func (p *Page) DropExternalDrag(in PointerInput) (effect string, dropped bool) {
 	if xd.internal {
 		st.dragEnded = xd
 	}
-	if xd.outside || xd.target == NoNode || xd.op == "none" || !p.tree.valid(xd.target) {
+	if xd.outside || xd.target == NoNode || !p.tree.valid(xd.target) {
+		return "none", false
+	}
+	if xd.op == "none" {
+		if xd.internal {
+			// A release where nothing takes the drag leaves the target (HTML
+			// Standard section 6.11.5).
+			xd.rel = NoNode
+			p.fireDrag("dragleave", xd.target, xd, in, xd.data.view(dtProtected))
+		}
 		return "none", false
 	}
 	dt := xd.data.view(dtReadOnly)
 	dt.dropEffect = xd.op
 	t := xd.target
+	// Only the default action of a drop in the page moves dragged text: a
+	// listener that takes the drop decides what it means (observed in
+	// browsers).
+	defer func() { xd.text = nil }()
 	if p.fireDrag("drop", t, xd, in, dt) {
 		// The default action of a drop nobody canceled.
 		if p.dropDefault(t, xd, in) {
@@ -135,13 +149,7 @@ func dragDefaultEffect(d *DataTransfer, m Modifiers) string {
 	if want != "" && d.allows(want) {
 		return want
 	}
-	order := [...]string{"copy", "move", "link"}
-	if d.preferMove {
-		// Text dragged from where it can be edited moves (HTML Standard
-		// section 6.11.5.2).
-		order = [...]string{"move", "copy", "link"}
-	}
-	for _, op := range order {
+	for _, op := range [...]string{"copy", "move", "link"} {
 		if d.allows(op) {
 			return op
 		}
@@ -157,6 +165,11 @@ func (p *Page) fireDrag(typ string, target NodeID, xd *extDrag, in PointerInput,
 		e.ClientX, e.ClientY = in.X, in.Y
 		e.PageX, e.PageY = in.X+p.scrollX, in.Y+p.scrollY
 		e.Modifiers = in.Modifiers
+		if xd.internal {
+			// The button that drags is still down, at the drop too (observed
+			// in browsers).
+			e.Buttons = buttonMask(0)
+		}
 		e.DataTransfer = dt
 		e.RelatedTarget = NoNode
 		if typ == "dragleave" {
@@ -250,7 +263,7 @@ func (p *Page) dragUpdate(in PointerInput) string {
 				op = "none"
 			}
 		} else if p.dragAccepts(under, xd.data) {
-			op = dragDefaultEffect(xd.data, in.Modifiers)
+			op = p.dragAcceptEffect(under, xd, in)
 		}
 		if prev != NoNode && prev != target && p.tree.valid(prev) {
 			xd.rel = under
@@ -287,7 +300,7 @@ func (p *Page) dragOver(xd *extDrag, in PointerInput) {
 		return
 	}
 	if p.dragAccepts(xd.target, xd.data) {
-		xd.op = dragDefaultEffect(xd.data, in.Modifiers)
+		xd.op = p.dragAcceptEffect(xd.target, xd, in)
 		return
 	}
 	xd.op = "none"
@@ -328,9 +341,11 @@ func (p *Page) dropDefault(t NodeID, xd *extDrag, in PointerInput) bool {
 			if from.inDragField(cid, off) {
 				return false
 			}
+			moved := false
 			if p.movesDragText(from, xd.op) {
 				xd.text = nil
-				if p.deleteDragText(from) && from.ctl == cid && off >= from.b {
+				moved = p.deleteDragText(from)
+				if moved && from.ctl == cid && off >= from.b {
 					off -= from.b - from.a
 				}
 			}
@@ -340,8 +355,16 @@ func (p *Page) dropDefault(t NodeID, xd *extDrag, in PointerInput) bool {
 			if !p.replaceRange(cid, c, off, off, text, "insertFromDrop", "") {
 				return false
 			}
+			if moved && from.ctl == cid && len(c.undo) > 1 {
+				// A move within a field is one step to undo.
+				c.undo = c.undo[:len(c.undo)-1]
+				c.lastEdit = ""
+			}
 			if from != nil {
 				p.trackSelection(cid, c, func() { c.setSel(off, c.selF) })
+				if moved && from.ctl == cid {
+					c.noteAfter()
+				}
 				p.touchControl(cid, c)
 			}
 			return true
@@ -360,6 +383,7 @@ func (p *Page) dropDefault(t NodeID, xd *extDrag, in PointerInput) bool {
 	if ok && from != nil && from.host == h && p.inDragHost(from, pt) {
 		return false
 	}
+	moved := false
 	if p.movesDragText(from, xd.op) {
 		xd.text = nil
 		if ok && from.host == h {
@@ -368,13 +392,14 @@ func (p *Page) dropDefault(t NodeID, xd *extDrag, in PointerInput) bool {
 			off, total := p.hostTextOffset(h, pt)
 			after := p.cmpPoints(pt, from.to) >= 0
 			atStart := pt.Offset == 0
-			if p.deleteDragText(from) && after {
+			moved = p.deleteDragText(from)
+			if moved && after {
 				_, left := p.hostTextOffset(h, TextPosition{Node: h})
 				off = max(off-(total-left), 0)
 			}
 			pt, ok = p.hostAtTextOffset(h, off, atStart)
 		} else {
-			p.deleteDragText(from)
+			moved = p.deleteDragText(from)
 		}
 	}
 	if !p.tree.valid(h) || p.EditingHost(h) != h {
@@ -386,8 +411,20 @@ func (p *Page) dropDefault(t NodeID, xd *extDrag, in PointerInput) bool {
 	}
 	start, _ := p.hostRange(h)
 	at, _ := p.hostTextOffset(h, start)
-	if !p.hostInsert(h, text, "insertFromDrop", "") {
+	var rich *DataTransfer
+	if !p.hostPlain(h) {
+		// A rich host is told of a drop through a data transfer (Input
+		// Events section 5.1.2).
+		rich = d.view(dtReadOnly)
+	}
+	if !p.hostInsertData(h, text, "insertFromDrop", "", rich) {
 		return false
+	}
+	if moved && from.host == h {
+		// A move within a host is one step to undo.
+		if es := p.hostEdit(); len(es.undo) > 1 {
+			es.undo = es.undo[:len(es.undo)-1]
+		}
 	}
 	if from != nil && p.sel != nil {
 		if s, found := p.hostAtTextOffset(h, at, true); found {
