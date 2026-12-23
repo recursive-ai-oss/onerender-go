@@ -1,0 +1,147 @@
+package onerender
+
+import (
+	"math"
+	"strings"
+	"testing"
+)
+
+const longPressHTML = `<style>body{margin:0;font:16px/20px sans-serif}div,input,button{display:block;margin:0;width:200px;height:40px}</style>
+<div id=t>alpha bravo charlie</div><input id=f value="hello world"><button id=b>b</button>`
+
+// longPressPage returns a page that records the events a finger makes.
+func longPressPage(t *testing.T) (*Page, *[]string) {
+	p := newTestPage(t, longPressHTML, 400, 400)
+	var got []string
+	for _, typ := range []string{"contextmenu", "touchend", "mousedown", "click"} {
+		p.AddEventListener(NodeWindow, typ, func(e *Event) { got = append(got, e.Type) }, ListenerOptions{})
+	}
+	return p, &got
+}
+
+func finger(p *Page, a TouchAction, id int, x, y float64) {
+	p.DispatchTouch(TouchInput{Action: a, Points: []TouchPoint{{ID: id, X: x, Y: y}}})
+}
+
+func TestLongPress(t *testing.T) {
+	p, got := longPressPage(t)
+	if !math.IsInf(p.NextLongPressTime(0), 1) {
+		t.Error("a long press is pending with no finger down")
+	}
+	p.SetTime(1000)
+	finger(p, TouchStart, 1, 10, 10)
+	if next := p.NextLongPressTime(1000); next != 1500 {
+		t.Fatalf("next = %v", next)
+	}
+	if c := p.Advance(499); c != ChangeNone || len(*got) != 0 {
+		t.Fatalf("early: change %v, events %v", c, *got)
+	}
+	if c := p.Advance(1); c == ChangeNone {
+		t.Error("the selection made no change")
+	}
+	if s := p.SelectedText(); strings.TrimSpace(s) != "alpha" {
+		t.Errorf("selected %q", s)
+	}
+	if !math.IsInf(p.NextLongPressTime(1500), 1) {
+		t.Error("still pending after it happened")
+	}
+	p.Advance(5000)
+	finger(p, TouchEnd, 1, 10, 10)
+	if g := strings.Join(*got, " "); g != "contextmenu touchend" {
+		t.Errorf("events %q", g)
+	}
+}
+
+func TestLongPressInField(t *testing.T) {
+	p, _ := longPressPage(t)
+	f := byID(t, p, "f")
+	finger(p, TouchStart, 1, 10, 60)
+	p.Advance(600)
+	if p.Focused() != f {
+		t.Fatal("field not focused")
+	}
+	if st, _ := p.State(f); st.SelectionStart != 0 || st.SelectionEnd < 5 {
+		t.Errorf("selection %d-%d", st.SelectionStart, st.SelectionEnd)
+	}
+}
+
+// What ends a long press before it is due.
+func TestLongPressNotMade(t *testing.T) {
+	for _, c := range []struct {
+		name string
+		do   func(p *Page)
+		want string
+	}{
+		{"moved away", func(p *Page) { finger(p, TouchMove, 1, 60, 130); p.Advance(600); finger(p, TouchEnd, 1, 60, 130) }, "touchend"},
+		{"lifted early", func(p *Page) { p.Advance(400); finger(p, TouchEnd, 1, 10, 100); p.Advance(600) }, "touchend mousedown click"},
+		{"touch canceled", func(p *Page) { p.Advance(400); p.DispatchTouch(TouchInput{Action: TouchCancel}); p.Advance(600) }, ""},
+		{"second finger", func(p *Page) {
+			finger(p, TouchStart, 2, 100, 100)
+			p.Advance(600)
+			p.DispatchTouch(TouchInput{Action: TouchEnd})
+		}, "touchend touchend"},
+		{"time never advanced", func(p *Page) { finger(p, TouchEnd, 1, 10, 100) }, "touchend mousedown click"},
+	} {
+		p, got := longPressPage(t)
+		finger(p, TouchStart, 1, 10, 100) // the button
+		c.do(p)
+		if g := strings.Join(*got, " "); g != c.want {
+			t.Errorf("%s: events %q, want %q", c.name, g, c.want)
+		}
+		if !math.IsInf(p.NextLongPressTime(0), 1) {
+			t.Errorf("%s: still pending", c.name)
+		}
+	}
+}
+
+func TestLongPressCanceledEvents(t *testing.T) {
+	for _, typ := range []string{"touchstart", "contextmenu"} {
+		p, got := longPressPage(t)
+		p.AddEventListener(byID(t, p, "t"), typ, func(e *Event) { e.PreventDefault() }, ListenerOptions{Blocking: true})
+		finger(p, TouchStart, 1, 10, 10)
+		p.Advance(600)
+		if s := p.SelectedText(); s != "" {
+			t.Errorf("%s canceled: selected %q", typ, s)
+		}
+		if n := strings.Count(strings.Join(*got, " "), "contextmenu"); (n == 1) != (typ == "contextmenu") {
+			t.Errorf("%s canceled: events %v", typ, *got)
+		}
+	}
+}
+
+func TestLongPressDelayOption(t *testing.T) {
+	p, got := longPressPage(t)
+	o := DefaultInputOptions()
+	o.LongPressDelay = 1000
+	p.SetInputOptions(o)
+	finger(p, TouchStart, 1, 10, 10)
+	p.Advance(999)
+	if len(*got) != 0 {
+		t.Fatalf("early: %v", *got)
+	}
+	p.SetTime(1000)
+	if g := strings.Join(*got, " "); g != "contextmenu" {
+		t.Errorf("events %q", g)
+	}
+}
+
+// A tap with two fingers is not a click, whichever lifts first.
+func TestTwoFingerTapDoesNotClick(t *testing.T) {
+	for _, first := range []int{1, 2} {
+		p, got := longPressPage(t)
+		finger(p, TouchStart, 1, 10, 100)
+		finger(p, TouchStart, 2, 300, 300)
+		finger(p, TouchEnd, first, 10, 100)
+		p.DispatchTouch(TouchInput{Action: TouchEnd})
+		if g := strings.Join(*got, " "); g != "touchend touchend" {
+			t.Errorf("finger %d first: events %q", first, g)
+		}
+		// The next single tap clicks again.
+		*got = nil
+		finger(p, TouchStart, 3, 10, 100)
+		finger(p, TouchEnd, 3, 10, 100)
+		if g := strings.Join(*got, " "); g != "touchend mousedown click" {
+			t.Errorf("tap after: events %q", g)
+		}
+	}
+}

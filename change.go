@@ -53,6 +53,7 @@ type frameMark struct {
 	active    NodeID
 	now       float64
 	images    int
+	selected  int // long presses that selected something
 }
 
 func (p *Page) markFrame() frameMark {
@@ -66,7 +67,7 @@ func (p *Page) snapFrame() frameMark {
 	m := frameMark{layouts: p.layouts, scrollGen: p.scrollGen, images: p.imageGen()}
 	if p.forms != nil && p.forms.in != nil {
 		in := p.forms.in
-		m.open, m.hi, m.active, m.now = in.open, in.hi, in.active, in.now
+		m.open, m.hi, m.active, m.now, m.selected = in.open, in.hi, in.active, in.now, in.pressSelections
 	}
 	return m
 }

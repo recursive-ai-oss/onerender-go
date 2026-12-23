@@ -493,6 +493,7 @@ func (p *Page) pointerDown(in PointerInput, e ptrEvent, touch bool) {
 		st.touchStartX, st.touchStartY, st.touchMoved = in.X, in.Y, false
 		p.crossing(NoNode, t, e, 1)
 		st.downTarget, st.active = t, t
+		p.longPressArm()
 		p.fireMouse("pointerdown", t, e, true, true)
 		// A touch is captured by the element it went down on (Pointer Events 3
 		// section 10.1); the capture is announced before its next event.
@@ -768,8 +769,9 @@ func (p *Page) touchUp(in PointerInput, e ptrEvent, t, down NodeID) {
 	p.captureEnd(e.pointer, e)
 	p.touchLeave(target, e)
 	st.active = NoNode
-	if t == NoNode || down == NoNode || st.touchMoved {
-		// a touch that moved is a pan, not a tap: it makes no mouse events
+	if t == NoNode || down == NoNode || st.touchMoved || st.press.fired && !longPressLiftTaps {
+		// a touch that moved is a pan, and one that was held a long press, not
+		// a tap: neither makes mouse events
 		return
 	}
 	// A tap is where the finger went down, not where it lifted within the
