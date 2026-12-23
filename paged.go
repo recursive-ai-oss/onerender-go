@@ -151,8 +151,11 @@ func (p *Page) Paginate(opts PagedOptions) *PagedDocument {
 	return doc
 }
 
-// PaginateContext is [Page.Paginate] that stops when ctx is done. It checks
-// the context before each page, and returns ctx.Err() with an empty document.
+// PaginateContext is [Page.Paginate] that stops when ctx is done. It polls the
+// context as boxes and lines are laid out and as each page is cut and
+// decorated, so it returns within a bounded amount of work after cancellation,
+// with ctx.Err() and an empty document. A layout cut short is discarded, as by
+// [Page.LayoutContext].
 // A nil ctx never cancels. A MaxPages of zero or below means the ceiling,
 // 100000, and a larger value is lowered to it.
 func (p *Page) PaginateContext(ctx context.Context, opts PagedOptions) (*PagedDocument, error) {
@@ -820,10 +823,16 @@ func (pg *paginator) run() {
 			p.restyleForViewport()
 		}
 		p.tree.dirty = true
-		p.rootBox.markDirty()
+		// A cancelled layout has left no boxes.
+		if p.rootBox != nil {
+			p.rootBox.markDirty()
+		}
 	}()
 
 	strip := pg.layoutStrip(first.Area.W, first.Area.H)
+	if pg.err != nil {
+		return
+	}
 	if strip == nil {
 		pg.doc.Pages = []*PageBox{first}
 		return
@@ -846,12 +855,18 @@ func (pg *paginator) run() {
 	p.unitVP = &[2]float64{math.Max(pb.Area.W, 1), math.Max(pb.Area.H, 1)}
 	if math.Abs(pg.inlineSize(pb.Area)-stripW) > 0.01 || math.Abs(pg.blockSize(pb.Area)-pg.blockSize(first.Area)) > 0.01 {
 		strip = pg.layoutStrip(pb.Area.W, pb.Area.H)
+		if pg.err != nil {
+			return
+		}
 		stripW = pg.inlineSize(pb.Area)
 		fr = pg.collect(strip)
 	}
 	for iter := 0; iter < maxMulticolPasses-1 && pg.hintColumns(strip, fr, pb); iter++ {
 		// Columns that follow the pages need the room each page leaves them.
 		strip = pg.layoutStrip(pb.Area.W, pb.Area.H)
+		if pg.err != nil {
+			return
+		}
 		fr = pg.collect(strip)
 	}
 	for {
@@ -860,7 +875,7 @@ func (pg *paginator) run() {
 			h -= strip.Y
 		}
 		cut, next, done, cur2 := fr.nextCursor(start, h, len(pages) >= pg.opts.MaxPages-1, cursor)
-		for len(pg.pushed) < maxFlexPushes && !done && len(pages) < pg.opts.MaxPages-1 && (!cut.Forced || cut.End >= start+math.Max(h, 1)-fragEps) {
+		for !pg.stopped() && len(pg.pushed) < maxFlexPushes && !done && len(pages) < pg.opts.MaxPages-1 && (!cut.Forced || cut.End >= start+math.Max(h, 1)-fragEps) {
 			// Items of a flex line that the page end would cut start the next
 			// page instead (CSS Flexbox 1 section 12).
 			limit := start + math.Max(h, 1)
@@ -904,10 +919,8 @@ func (pg *paginator) run() {
 			pg.doc.Truncated = fr.cutShort
 			break
 		}
-		if pg.ctx != nil {
-			if pg.err = pg.ctx.Err(); pg.err != nil {
-				return
-			}
+		if pg.stopped() {
+			return
 		}
 		idx := len(pages)
 		name := pg.nameAt(fr, next, pb.Name)
@@ -930,6 +943,9 @@ func (pg *paginator) run() {
 			// comes from its own @page rules).
 			anchors := pg.anchorsAt(strip, next)
 			strip = pg.layoutStrip(pb.Area.W, pb.Area.H)
+			if pg.err != nil {
+				return
+			}
 			stripW = pg.inlineSize(pb.Area)
 			fr = pg.collect(strip)
 			pg.pushed = nil
@@ -951,6 +967,9 @@ func (pg *paginator) run() {
 	}
 	last := len(pages)
 	for a := 0; a < len(pages); {
+		if pg.stopped() {
+			return
+		}
 		b := a
 		for b < len(pages) && pages[b].strip == pages[a].strip {
 			b++
@@ -1010,6 +1029,10 @@ func (pg *paginator) run() {
 		}
 	}
 	for i := range pages {
+		if pg.stopped() {
+			pg.doc.Pages = nil
+			return
+		}
 		pc := pages[i]
 		sh := new(Fragment)
 		*sh = *pc.strip
@@ -1132,6 +1155,14 @@ func (pg *paginator) resolveAnchors(strip *Fragment, anchors []anchor, def float
 	return def
 }
 
+// stopped reports whether the context is done, keeping its error.
+func (pg *paginator) stopped() bool {
+	if pg.err == nil && pg.ctx != nil {
+		pg.err = pg.ctx.Err()
+	}
+	return pg.err != nil
+}
+
 // sideOK reports whether page number n lies on the side a forced break asked
 // for.
 func (pg *paginator) sideOK(n int, want BreakValue) bool {
@@ -1162,7 +1193,8 @@ func (pg *paginator) nameAt(fr *Fragmenter, y float64, prev string) string {
 }
 
 // layoutStrip lays the document out as one tall strip at a page area's size
-// and returns its root fragment.
+// and returns its root fragment, or nil with pg.err set when the context ends
+// first.
 func (pg *paginator) layoutStrip(w, h float64) *Fragment {
 	p := pg.p
 	// Viewport units and media queries see the page area of the page being
@@ -1173,12 +1205,16 @@ func (pg *paginator) layoutStrip(w, h float64) *Fragment {
 	} else if p.mediaVP != nil {
 		p.restyleForViewport()
 	}
-	p.Layout()
+	if pg.err = p.LayoutContext(pg.ctx); pg.err != nil {
+		return nil
+	}
 	if ps := p.paged; ps != nil {
 		for i := 0; i < 3 && p.fitLeaders(ps); i++ {
 			p.tree.dirty = true
 			p.rootBox.markDirty()
-			p.Layout()
+			if pg.err = p.LayoutContext(pg.ctx); pg.err != nil {
+				return nil
+			}
 		}
 	}
 	if pg.mode.Vertical() {
@@ -1348,6 +1384,9 @@ func (pg *paginator) decorate() {
 	strs := pg.collectStrings()
 	carry := map[string]string{}
 	for i, pb := range pages {
+		if pg.stopped() {
+			return
+		}
 		ev := &pageEval{number: pb.Number, pages: len(pages), strs: map[string]string{}, counters: perPage[i], cs: p.cstyles}
 		onPage := map[string][]strAssign{}
 		for _, a := range strs {
