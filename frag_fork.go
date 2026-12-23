@@ -8,7 +8,7 @@ package onerender
 // forkMoved gives boxFrag, a layout of b, its own copy of every child in was
 // that the layout moved, and puts the child back for those who hold it. The
 // copy takes over as the child's latest layout.
-func (c *layoutCtx) forkMoved(b *Box, boxFrag *Fragment, was []childWas, since *pendMarks) {
+func (c *layoutCtx) forkMoved(b *Box, boxFrag *Fragment, was []childWas, since *pendMarks, pulls int) {
 	var forked map[*Fragment]*Fragment
 	for _, w := range was {
 		k := boxFrag.Children[w.i]
@@ -68,6 +68,14 @@ func (c *layoutCtx) forkMoved(b *Box, boxFrag *Fragment, was []childWas, since *
 	}
 	for i := range c.fq {
 		retarget(&c.fq[i].holder)
+	}
+	// So do the floats a later box may still pull along.
+	for i := pulls; i < len(c.pulls); i++ {
+		r := &c.pulls[i]
+		retarget(&r.holder)
+		for j := range r.kids {
+			retarget(&r.kids[j])
+		}
 	}
 	if waiting {
 		for _, g := range boxFrag.Children {

@@ -1858,7 +1858,7 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 		}
 	}
 	if len(was) > 0 {
-		c.forkMoved(b, boxFrag, was, &outFrom)
+		c.forkMoved(b, boxFrag, was, &outFrom, pullsBefore)
 	}
 	c.p.fpool.was = was[:0]
 

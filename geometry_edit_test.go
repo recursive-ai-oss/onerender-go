@@ -455,6 +455,13 @@ func TestEditedUnitRelaidAfterOlderLayout(t *testing.T) {
 		func(ed *onehtml.Editor, e onehtml.Node) error { return ed.Remove(e) })
 }
 
+// A float given a fragment of its own is still pulled along by the margin of
+// a later box.
+func TestEditedPulledFloatFragment(t *testing.T) {
+	geoCheckEdit(t, `<div style="float:left"></div><span><div style="overflow:hidden;margin:6px"></div></span><div id=e></div>`,
+		func(ed *onehtml.Editor, e onehtml.Node) error { return ed.SetInnerHTML(e, "x") })
+}
+
 // A block that is replayed from cache after a layout that was not kept still
 // places its positioned descendants from where it now stands.
 func TestEditedPendingAfterTwoEdits(t *testing.T) {
