@@ -1504,15 +1504,7 @@ func (q *painter) clipScope(parent *scopeNode, f *Fragment, x, y float64) *scope
 	for e := range bw {
 		bw[e] = borderUsed(st, Edge(e))
 	}
-	// A box cut by a break has no border at the cut (CSS Fragmentation 3
-	// section 5.3), so the clip reaches the cut.
-	bs, be := blockEdges(st.WritingMode)
-	if f.Resumed && f.cd().capT == 0 {
-		bw[bs] = 0
-	}
-	if f.Continued && f.cd().capB == 0 {
-		bw[be] = 0
-	}
+	dropCutBorders(f, &bw)
 	top, height := y, f.H
 	if (f.cd().capT != 0 || f.cd().capB != 0) && st.Contain&ContainPaint == 0 {
 		// A table's overflow clips at the edge of the table box that holds
@@ -1523,7 +1515,9 @@ func (q *painter) clipScope(parent *scopeNode, f *Fragment, x, y float64) *scope
 		top, height = y+f.cd().capT, math.Max(0, f.H-f.cd().capT-f.cd().capB)
 	}
 	r := Rect{x + bw[EdgeLeft], top + bw[EdgeTop], f.W - bw[EdgeLeft] - bw[EdgeRight], height - bw[EdgeTop] - bw[EdgeBottom]}
-	if f.scr != nil {
+	// The scrollport was measured on the whole box, so it says nothing about a
+	// piece of a box a break cut, whose own padding box clips.
+	if f.scr != nil && !f.Resumed && !f.Continued {
 		if f.clipX {
 			r.X, r.W = x+f.scr.cx, f.scr.cw
 		}
@@ -1566,10 +1560,10 @@ func (q *painter) clipScope(parent *scopeNode, f *Fragment, x, y float64) *scope
 			box = Rect{x, y, f.W, f.H}
 		case AreaContent:
 			box = Rect{x + f.padL, y + f.padT, f.contW, f.contH}
-			if f.cd().endEdge > 0 && !f.Continued {
+			if f.cd().endEdge > 0 && (!f.Continued || st.BoxDecorationClone && !f.cd().carried) {
 				// The last piece of a box cut by a break ends with its bottom
 				// border and padding, which the content box leaves out.
-				box.H = math.Max(0, f.H-f.padT-f.cd().endEdge)
+				box = trimEndEdge(f, x, y, box)
 			}
 		default:
 			box = pb
@@ -1635,7 +1629,7 @@ func (q *painter) clipScope(parent *scopeNode, f *Fragment, x, y float64) *scope
 			}
 		}
 	}
-	if !(r.W > 0 && r.H > 0) {
+	if !(r.W > 0 && r.H > 0) || clipsNothing(f) {
 		r = Rect{}
 	}
 	if f.clipX && f.clipY {
