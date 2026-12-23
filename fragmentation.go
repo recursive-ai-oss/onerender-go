@@ -3002,7 +3002,7 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 	// that a box moves down for those above it and not for those beside it.
 	acc := 0.0
 	var grown []grownPiece
-	if carry.cols != nil && f.Box != nil && f.Box.Style.OverflowY != OverflowVisible {
+	if carry.cols != nil && f.Box != nil && cutsOffColumnAbs(f.Box.Style) {
 		// What a box that clips its overflow holds is cut off at its end,
 		// absolutely positioned boxes included.
 		e := top + f.H
@@ -3062,7 +3062,7 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 			continue
 		}
 		in := ct >= lo-fragEps && ct < hi-fragEps
-		if kind == FragmentPages && c.Kind == FragBox && c.Box != nil && (c.Box.Style.Position == PositionFixed || carry.hoisted[c]) {
+		if kind == FragmentPages && c.Kind == FragBox && c.Box != nil && (c.Box.Style.Position == PositionFixed && !fixedIsClipped(c.Box) || carry.hoisted[c]) {
 			continue // fixed boxes repeat on every page and the page layer places positioned ones
 		}
 		if !in && ct < lo-fragEps && cb <= lo+fragEps && ct < hi-fragEps &&
@@ -3091,7 +3091,7 @@ func sliceChildrenGrow(f *Fragment, top, lo, hi, fill float64, maxDepth, depth i
 			out = append(out, g)
 			continue
 		}
-		if carry.cols != nil && c.Kind == FragBox && c.Box != nil && !absLike(c.Box.Style) && depth < maxDepth &&
+		if carry.cols != nil && c.Kind == FragBox && c.Box != nil && !absLike(c.Box.Style) && depth < maxDepth && !holdsItsAbs(c, kind) &&
 			(c.H <= 0 && len(c.Children) > 0 || cb <= lo+fragEps || ct >= hi-fragEps) && (c.H <= 0 || carry.cols.hasAbs(c, maxDepth-depth)) {
 			// A box that does not reach this column still stands in it for
 			// the absolutely positioned boxes below it that do: it has no
@@ -3797,7 +3797,7 @@ func absExtent(root *Fragment, cs *colSpace, maxDepth int) (reach, lastStart flo
 			continue
 		}
 		clip := it.clip
-		if st := it.f.Box; st != nil && st.Style.OverflowY != OverflowVisible {
+		if st := it.f.Box; st != nil && cutsOffColumnAbs(st.Style) {
 			e := it.top + it.f.H
 			if !it.inAbs {
 				e = cs.at(it.top+it.f.H-2*fragEps) + 2*fragEps

@@ -1,6 +1,9 @@
 package onerender
 
-import "iter"
+import (
+	"iter"
+	"strconv"
+)
 
 // Form submission (HTML Standard section 4.10.21): a submit nobody canceled
 // builds the entry list, fires formdata so listeners can add entries, and
@@ -160,7 +163,13 @@ func (p *Page) submitForm(form, submitter NodeID) {
 	if !p.dispatchTrusted(form, EventSubmit, true, true, func(e *Event) { e.Submitter = submitter }) {
 		return
 	}
+	// what the submit listeners changed counts; a form they took out of the
+	// document submits nothing
+	p.syncAfterListeners()
 	t := p.tree
+	if !t.attached(form) {
+		return
+	}
 	pick := func(sub, own string) string {
 		if submitter != NoNode {
 			if v, ok := t.Attr(submitter, sub); ok {
@@ -270,8 +279,8 @@ func (p *Page) controlEntries(n NodeID, c *ctl, submitter NodeID, fd *FormData) 
 		if name != "" {
 			pre = name + "."
 		}
-		fd.Append(pre+"x", "0")
-		fd.Append(pre+"y", "0")
+		fd.Append(pre+"x", strconv.Itoa(c.imageX))
+		fd.Append(pre+"y", strconv.Itoa(c.imageY))
 		return
 	}
 	if name == "" {

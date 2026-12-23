@@ -556,6 +556,25 @@ func geoCheckEdit(t *testing.T, body string, edit func(*onehtml.Editor, onehtml.
 	}
 }
 
+// A list item that moves between floated, positioned, inline-block and in-flow
+// keeps or gains its marker where a fresh layout puts it.
+func TestEditedListItemMarker(t *testing.T) {
+	states := []string{"", "float:left", "position:absolute", "display:inline-block", "display:inline-block;float:left"}
+	for _, from := range states {
+		for _, to := range states {
+			if from == to {
+				continue
+			}
+			for _, inside := range []string{"", "list-style-position:inside;"} {
+				t.Run(inside+from+" to "+to, func(t *testing.T) {
+					body := `<ul><li id=e style="` + inside + from + `"></li><li style="` + inside + from + `">b</li></ul>`
+					geoCheckEdit(t, body, func(ed *onehtml.Editor, e onehtml.Node) error { return ed.SetAttribute(e, "style", inside+to) })
+				})
+			}
+		}
+	}
+}
+
 // A block that becomes a table part, or stops being one, has its children
 // wrapped again.
 func TestEditedDisplayCases(t *testing.T) {

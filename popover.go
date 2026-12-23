@@ -334,22 +334,11 @@ func (p *Page) popoverTarget(id NodeID) NodeID {
 		return NoNode
 	}
 	c := p.control(id)
-	if c == nil || c.kind != ckButton && c.kind != ckInputButton {
+	if c == nil || c.kind != ckButton && c.kind != ckInputButton && c.kind != ckImage {
 		return NoNode
 	}
 	if p.formOwner(id) != NoNode {
-		typ := c.typ
-		if c.kind == ckButton {
-			typ = "submit"
-			if v, ok := t.Attr(id, "type"); ok {
-				switch asciiLower(trimHTMLSpace(v)) {
-				case "button":
-					typ = "button"
-				case "reset":
-					typ = "reset"
-				}
-			}
-		}
+		typ := p.buttonType(id, c)
 		if typ == "submit" || typ == "reset" {
 			return NoNode
 		}

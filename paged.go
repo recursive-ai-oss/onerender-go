@@ -1617,7 +1617,7 @@ func (pg *paginator) addFixed(sh, strip *Fragment) {
 					continue
 				}
 				x, y := it.ox+it.f.X, it.oy+it.f.Y
-				if c.Box != nil && c.Box.Style.Position == PositionFixed {
+				if c.Box != nil && c.Box.Style.Position == PositionFixed && !fixedIsClipped(c.Box) {
 					pg.fixed = append(pg.fixed, fixedBox{c, x, y})
 					continue
 				}

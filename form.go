@@ -49,6 +49,8 @@ type ctl struct {
 	center   bool // the content is centred in a box taller than it
 	// mask is the character a password field shows for each of its characters.
 	mask string
+	// imageX and imageY are the selected coordinate of an image button.
+	imageX, imageY int
 
 	// state (HTML Standard section 4.10.5.4, the value sanitization
 	// algorithms, and 4.10.18.6 for selection)
