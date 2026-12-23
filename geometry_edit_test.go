@@ -394,6 +394,53 @@ func TestEditedChildSharedByNestedLayouts(t *testing.T) {
 		})
 }
 
+// A box laid out alone after an edit is found by the layout of what it holds
+// now, not by an older one that left nothing for the page to place.
+func TestEditedContainedAfterPositionedChild(t *testing.T) {
+	doc, err := onehtml.ParseBytes([]byte(`<!doctype html><body style="margin:0"><div id=w><div id=a><div id=c></div></div></div>`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	inc := onerender.NewPage(onerender.Options{Width: 480, Height: 360})
+	if err := inc.LoadDocument(doc); err != nil {
+		t.Fatal(err)
+	}
+	inc.Layout()
+	var h float64 = 360
+	for i := range 3 {
+		ed := doc.Edit()
+		switch i {
+		case 0:
+			err = ed.SetAttribute(doc.ElementByID("w"), "style", "overflow:hidden;width:120px;height:50px;display:inline-flex")
+		case 1:
+			err = ed.SetAttribute(doc.ElementByID("c"), "style", "position:absolute")
+		case 2:
+			err = ed.SetInnerHTML(doc.ElementByID("a"), "<div></div>")
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		cs := ed.Commit()
+		doc = cs.New
+		if _, err := inc.Update(doc, cs); err != nil {
+			t.Fatal(err)
+		}
+		inc.Layout()
+		if i == 0 {
+			h = 191
+			inc.SetViewport(481, h)
+			inc.Layout()
+		}
+	}
+	fresh := onerender.NewPage(onerender.Options{Width: 481, Height: h})
+	if err := fresh.LoadDocument(doc); err != nil {
+		t.Fatal(err)
+	}
+	if a, b := geoDump(t, inc), geoDump(t, fresh); a != b {
+		t.Errorf("geometry differs from a fresh page\n%s", geoDiff(a, b))
+	}
+}
+
 // A block that is replayed from cache after a layout that was not kept still
 // places its positioned descendants from where it now stands.
 func TestEditedPendingAfterTwoEdits(t *testing.T) {

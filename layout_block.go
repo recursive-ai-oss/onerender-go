@@ -2024,7 +2024,9 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 		}
 		*b.cache2 = *b.cache
 	} else if b.cache2 != nil {
-		b.cache2.valid = false
+		// Of other content than the page shows now. It must not be found by
+		// what looks for the layout of the fragment in the tree.
+		*b.cache2 = layoutCache{}
 	}
 	if b.cache == nil {
 		b.cache = new(layoutCache)

@@ -226,7 +226,7 @@ func (p *Page) relayoutContained(ctx context.Context) bool {
 		nc.frag = of
 	}
 	if nc2 := r.cache2; nc2 != nil {
-		nc2.valid = false
+		*nc2 = layoutCache{}
 	}
 	// The boxes above keep their fragments and caches, which stay right; only
 	// their marks are cleared.
