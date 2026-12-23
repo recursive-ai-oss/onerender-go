@@ -5,6 +5,8 @@ All notable changes to this module are documented here. The format follows [Keep
 ## Unreleased
 
 ### Added
+- Selected text can be dragged: page text, and text in text fields and contenteditable. A press on the selection keeps it (Shift extends it, a click without moving puts the caret there), and the drag carries the text, with its markup outside text fields. Dropped on an editable place in the page it moves, or copies with Ctrl. Passwords are not dragged.
+- `Page.FinishDrag` ends a drag the host handed to the system, and after a move deletes the dragged text from its field or editing host.
 - `Page.Fonts`: the fonts a page shows text in, with the `@font-face` faces the document has loaded, to give another page as `Options.Fonts`; for text a host lays out on its own, such as canvas text. (A CSS colour is read with `css.ParseColor` of the onehtml module and `ColorFrom`.)
 - `InputOptions.ShiftTabLeavesPage`: for application windows without browser controls, Shift+Tab at the first focusable element takes focus out of the page, as Tab past the last one already does. Off by default, which keeps the browser behaviour of going to the last element.
 - `srcset` width descriptors and `sizes` on `img` and on the `source` elements of a `picture`, chosen again when the viewport or the pixel ratio changes. After such a change the choice is the one a freshly loaded page makes, where browsers may keep a denser picture they already hold. With `loading=lazy`, `sizes=auto` chooses by the width of the image's box. `ImageState` gives natural sizes in whole pixels, cut off as browsers do and no longer rounded.

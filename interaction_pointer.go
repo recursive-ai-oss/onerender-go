@@ -530,11 +530,13 @@ func (p *Page) pointerDown(in PointerInput, e ptrEvent, touch bool) {
 		return
 	}
 	p.dragCandidateAt(t, in)
-	if count == 1 && in.Modifiers&ModShift == 0 {
+	// An element that says it is draggable is dragged whole, whatever text of
+	// it is selected; selected text wins over a link.
+	if count == 1 && in.Modifiers&ModShift == 0 && !(st.dragCand.set && p.saysDraggable(st.dragCand.el)) {
 		// Whether the text was already selected is read before the press moves
 		// the focus.
 		if ctl, ok := p.selectedTextAt(t, in.X, in.Y); ok {
-			st.dragCand = dragCandidate{el: t, ctl: ctl, x: in.X, y: in.Y, set: true, text: true}
+			st.dragCand = dragCandidate{el: t, ctl: ctl, x: in.X, y: in.Y, set: true, text: true, held: st.suppressMouse}
 		}
 	}
 	p.pressDefault(t, in, count)
@@ -677,7 +679,13 @@ func (p *Page) pointerUp(in PointerInput, e ptrEvent, touch bool) {
 	}
 	// The capture ends with the release, after the mouse events of it.
 	p.captureEnd(e.pointer, e)
-	if kept.set && kept.text && in.Button == 0 {
+	if st.dragCand.canceled {
+		kept = st.dragCand
+	}
+	if in.Button == 0 {
+		st.dragCand = dragCandidate{}
+	}
+	if kept.set && kept.text && !kept.held && in.Button == 0 {
 		p.releaseOnSelection(kept, in)
 	}
 	if p.sel != nil {

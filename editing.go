@@ -246,6 +246,9 @@ type editOp struct {
 	// transfer delivers data as a data transfer, not as data (a paste into a
 	// rich-text host).
 	transfer bool
+	// xfer, when set, is the data transfer beforeinput and input carry in
+	// place of data.
+	xfer *DataTransfer
 	// noHistory keeps the edit out of the history (the rest of a composition).
 	noHistory bool
 	// target is the element beforeinput goes to when it is not the host.
@@ -286,6 +289,9 @@ func (p *Page) runEdit(host NodeID, op editOp) bool {
 			dt := p.NewDataTransfer()
 			dt.SetData("text/plain", op.data)
 			e.Data, e.DataNull, e.DataTransfer = "", true, dt.view(dtReadOnly)
+		}
+		if op.xfer != nil {
+			e.Data, e.DataNull, e.DataTransfer = "", true, op.xfer
 		}
 		if !p.hostPlain(host) {
 			// a plaintext-only host reports no target range
@@ -350,6 +356,9 @@ func ev2(op editOp) func(*Event) {
 		e.InputType, e.Data, e.DataNull, e.IsComposing = op.inputType, op.data, op.dataNull || op.transfer || op.composing && op.data == "", op.composing
 		if op.transfer {
 			e.Data = ""
+		}
+		if op.xfer != nil {
+			e.Data, e.DataNull, e.DataTransfer = "", true, op.xfer
 		}
 	}
 }
@@ -416,6 +425,12 @@ func (p *Page) hostRange(host NodeID) (a, b TextPosition) {
 }
 
 func (p *Page) hostInsert(host NodeID, s, inputType string, group string) bool {
+	return p.hostInsertData(host, s, inputType, group, nil)
+}
+
+// hostInsertData is hostInsert with the data transfer the input events carry
+// in place of the text; data may be nil.
+func (p *Page) hostInsertData(host NodeID, s, inputType, group string, data *DataTransfer) bool {
 	if s == "" {
 		return false
 	}
@@ -427,7 +442,7 @@ func (p *Page) hostInsert(host NodeID, s, inputType string, group string) bool {
 		tf = es.typing
 	}
 	lines := textLines(s)
-	op := editOp{inputType: inputType, data: s, ra: ra, rb: rb, group: group, transfer: inputType == "insertFromPaste" && !plain, replacesHover: inputType == "insertFromPaste"}
+	op := editOp{inputType: inputType, data: s, ra: ra, rb: rb, group: group, transfer: inputType == "insertFromPaste" && !plain, replacesHover: inputType == "insertFromPaste", xfer: data}
 	if inputType == "insertFromPaste" {
 		op.target, op.retarget = p.selTarget(host, ra), true
 	}
