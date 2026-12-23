@@ -179,8 +179,10 @@ type layoutCache struct {
 	x0, y0  float64
 	floats  []floatRec // floats added to the shared formatting context, relative to (cbX, y)
 	pending []pendingPos
-	// moved holds where children of frag stood before a later layout of the
-	// box placed the same fragments elsewhere.
+	// moved holds, at the index of a child of frag, where that child stood
+	// before a later layout of the box placed the same fragment elsewhere. It
+	// is never longer than the list of children; an entry with no fragment
+	// records nothing.
 	moved []childAt
 }
 

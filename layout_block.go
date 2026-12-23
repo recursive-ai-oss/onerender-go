@@ -1,9 +1,6 @@
 package onerender
 
-import (
-	"math"
-	"slices"
-)
+import "math"
 
 // isInlineLevelBox reports whether a child box takes part in an inline
 // formatting context of its parent.
@@ -2003,6 +2000,9 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 	}
 
 	// Cache. Floats a block adds to a shared context are replayed.
+	// The new entry takes the record list of the entry that goes, so that a
+	// box laid out two ways over and over allocates none.
+	var spare []childAt
 	if b.cache != nil && b.cache.valid && wasClean {
 		// The layout before this one stays: a flex or grid item is laid out
 		// to measure and again to place, and both answers get asked for again.
@@ -2011,10 +2011,18 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 		if b.cache2 == nil {
 			b.cache2 = new(layoutCache)
 		}
+		spare = b.cache2.moved
 		*b.cache2 = *b.cache
-	} else if b.cache2 != nil {
-		b.cache2.valid = false
+	} else {
+		if b.cache2 != nil {
+			b.cache2.valid = false
+		}
+		if b.cache != nil {
+			spare = b.cache.moved
+		}
 	}
+	clear(spare)
+	nc.moved = spare[:0]
 	if b.cache == nil {
 		b.cache = new(layoutCache)
 	}
@@ -2200,18 +2208,22 @@ func (c *layoutCtx) heightReusable(b *Box, ca *layoutCache, key cacheKey, in *fl
 }
 
 // keep records where child k, the i-th of the cached fragment, stands before
-// it is moved to (x, y).
+// it is moved to (x, y). The first record of a child is the one that holds.
 func (ca *layoutCache) keep(i int, k *Fragment, x, y float64) {
-	if ca.frag == nil || i >= len(ca.frag.Children) || ca.frag.Children[i] != k {
+	if ca.frag == nil || i >= len(ca.frag.Children) || ca.frag.Children[i] != k || i < len(ca.moved) && ca.moved[i].f == k {
 		return
 	}
 	at := childAt{f: k, x: k.X, y: k.Y}
 	if k.cold != nil {
 		at.relX, at.relY = k.cold.relDX, k.cold.relDY
 	}
-	if at.x-at.relX != x || at.y-at.relY != y {
-		ca.moved = append(ca.moved, at)
+	if at.x-at.relX == x && at.y-at.relY == y {
+		return
 	}
+	if n := len(ca.frag.Children); len(ca.moved) < n {
+		ca.moved = append(ca.moved, make([]childAt, n-len(ca.moved))...)
+	}
+	ca.moved[i] = at
 }
 
 // replay is fromCache for an entry of box b, putting the children back where
@@ -2222,19 +2234,22 @@ func (c *layoutCtx) replay(b *Box, ca *layoutCache, in flowIn) blockOut {
 		if other == ca {
 			other = b.cache2
 		}
-		// The earliest record of a child is the one that holds.
-		for n := len(ca.moved) - 1; n >= 0; n-- {
-			at := ca.moved[n]
-			if other != nil && other.valid && other.frag != ca.frag {
-				if i := slices.Index(ca.frag.Children, at.f); i >= 0 {
-					other.keep(i, at.f, at.x-at.relX, at.y-at.relY)
-				}
+		if other != nil && (!other.valid || other.frag == ca.frag) {
+			other = nil
+		}
+		for i, at := range ca.moved {
+			if at.f == nil || i >= len(ca.frag.Children) || ca.frag.Children[i] != at.f {
+				continue
+			}
+			if other != nil {
+				other.keep(i, at.f, at.x-at.relX, at.y-at.relY)
 			}
 			at.f.X, at.f.Y = at.x, at.y
 			if at.f.cold != nil {
 				at.f.cdw().relDX, at.f.cdw().relDY = at.relX, at.relY
 			}
 		}
+		clear(ca.moved)
 		ca.moved = ca.moved[:0]
 	}
 	return c.fromCache(ca, in)
