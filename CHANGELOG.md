@@ -317,6 +317,7 @@ All notable changes to this module are documented here. The format follows [Keep
 - After edits inside a box of a fixed size or an inline-level box, the boxes added inside it are laid out and the ones removed are gone; the box could keep showing what it held before.
 - A float inside a float, a flex container or another box with its own block formatting context stays there; a later box beside or below could pull it up with its margin.
 - Content removed from or added to a box laid out on its own inside nested flex or grid containers shows at once; the page could go on painting what the box held before.
+- After a resize or an edit moves a grid or flex item, a positioned box inside it moves with it; it could stay where the item had been.
 - `Page.Intersection` counts a target that only touches the root as intersecting also when rounding leaves their edges a fraction of a millionth of a pixel apart; after an edit it could answer differently from a fresh page.
 - After an edit, a `position: fixed` box inside an unchanged positioned box keeps its place; it could lose its box, or move to the viewport from a transformed ancestor.
 - A double click right of a line leaves the ends of its selection where browsers do: between nodes around a `br`, before the text of the block that follows, inside a button that follows, and past a table with nothing after it, whose last word it selects.

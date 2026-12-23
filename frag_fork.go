@@ -58,6 +58,14 @@ func (c *layoutCtx) forkMoved(b *Box, boxFrag *Fragment, was []childWas, since *
 		}
 	}
 	waiting := len(c.fq) > 0
+	// The top level holds what this block's own containing block has yet to
+	// place, which may have been waiting before the mark was taken.
+	if n := len(c.pend); n > 0 {
+		for j := range c.pend[n-1] {
+			waiting = true
+			retarget(&c.pend[n-1][j].holder)
+		}
+	}
 	for i := 0; i < since.count; i++ {
 		if l := c.pend[since.level[i]]; len(l) > since.n[i] {
 			waiting = true

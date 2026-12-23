@@ -462,6 +462,30 @@ func TestEditedPulledFloatFragment(t *testing.T) {
 		func(ed *onehtml.Editor, e onehtml.Node) error { return ed.SetInnerHTML(e, "x") })
 }
 
+// A positioned box inside a grid item follows the item when the grid's
+// columns move.
+func TestPositionedInGridItemAfterResize(t *testing.T) {
+	doc, err := onehtml.ParseBytes([]byte(`<body style="margin:0"><div style="position:sticky;display:grid;grid-template-columns:1fr auto">x<div><div style="position:absolute"></div></div></div>`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := onerender.NewPage(onerender.Options{Width: 480, Height: 360})
+	if err := p.LoadDocument(doc); err != nil {
+		t.Fatal(err)
+	}
+	p.Layout()
+	for _, w := range []float64{307, 480, 200} {
+		p.SetViewport(w, 360)
+		fresh := onerender.NewPage(onerender.Options{Width: w, Height: 360})
+		if err := fresh.LoadDocument(doc); err != nil {
+			t.Fatal(err)
+		}
+		if a, b := geoDump(t, p), geoDump(t, fresh); a != b {
+			t.Fatalf("width %v: geometry differs from a fresh page\n%s", w, geoDiff(a, b))
+		}
+	}
+}
+
 // A block that is replayed from cache after a layout that was not kept still
 // places its positioned descendants from where it now stands.
 func TestEditedPendingAfterTwoEdits(t *testing.T) {
