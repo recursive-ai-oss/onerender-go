@@ -26,8 +26,8 @@ func (c *layoutCtx) forkMoved(b *Box, boxFrag *Fragment, was []childWas, since *
 		}
 		boxFrag.Children[w.i] = g
 		if kb := k.Box; kb != nil && kb != b {
-			for _, ca := range [2]*layoutCache{kb.cache, kb.cache2} {
-				if ca == nil || ca.frag != k {
+			for ca := kb.cache; ca != nil; ca = kb.cacheAfter(ca) {
+				if ca.frag != k {
 					continue
 				}
 				ca.frag = g

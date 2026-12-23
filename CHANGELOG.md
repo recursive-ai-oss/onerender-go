@@ -4,6 +4,21 @@ All notable changes to this module are documented here. The format follows [Keep
 
 ## Unreleased
 
+### Fixed
+- The memory that decoded images take is bounded. A page kept every image it had decoded for as long as it lived; it now keeps up to `Limits.MaxImageBytes` (new, default 512 MiB), drops the least recently used past that and decodes them again when asked, and notes a diagnostic. Animated images whose frames do not fit in half of it show as still images, and `raster` holds no more than the default during one render.
+- `Options.ImageSource` is now asked about `data:` URLs too, before the page decodes them, as its documentation says. A source that answers for every address it is given now answers for those as well; one that declines leaves them to the page as before.
+- Flex and grid containers nested inside one another with percentage heights (`height: 100%`, `min-height: 100%`, as application layouts have) lay out in time that grows with their number. The work doubled at each level of flex containers, so about twenty levels took seconds and hundreds of megabytes, and grid containers measured their contents again at every level.
+- Contents of flex and grid containers with percentage sizes are no longer left where an earlier measuring step had them: in some nestings the rows of a grid, text in vertical writing, or a relatively positioned box sat a few pixels or more out of place.
+- `Page.PaginateContext` now stops soon after its context is done: the layout it makes, and the cutting and decorating of pages, ignored a cancellation that arrived while they ran.
+
+### Deprecated
+- `Options.DarkScheme` and `Options.ReducedMotion`: set the same fields of `MediaFeatures` in `Options.Media`, which replaces them when set.
+
+### Fixed
+- A page with no attribute editor applies the changes of its own default actions to its snapshot of the document (`Page.Document`), so they take effect: `details` elements of one `name` show one open even in a one-shot render, `ShowModal` and `ShowDialog` set `open`, Escape closes, a click on a summary toggles, and find opens closed content. Before, only a host with `Page.SetAttributeEditor` or a page without a document saw any of it. A host that edits its own copy of the document and passes change sets to `Page.Update` is left as before and sets an editor to see these changes.
+- Find in page searches the label of a `button` element, highlights it and scrolls to it, as browsers do. Before, its text was skipped.
+- `var()` and math functions in SVG presentation attributes of inline `svg` (`fill`, `stroke`, `stroke-width`, `opacity`, `stop-color` and the rest, and `x`, `width`, `r` and the other geometry attributes of shapes) resolve as in browsers and follow the custom property when it changes; `transform` keeps its own grammar. Colours written as `oklch()`, `lab()`, `color-mix()` and the like, and `currentColor` against a `color` set inside the drawing, are now drawn. Such values painted black before.
+
 ### Added
 - `Page.Fonts`: the fonts a page shows text in, with the `@font-face` faces the document has loaded, to give another page as `Options.Fonts`; for text a host lays out on its own, such as canvas text. (A CSS colour is read with `css.ParseColor` of the onehtml module and `ColorFrom`.)
 - `InputOptions.ShiftTabLeavesPage`: for application windows without browser controls, Shift+Tab at the first focusable element takes focus out of the page, as Tab past the last one already does. Off by default, which keeps the browser behaviour of going to the last element.

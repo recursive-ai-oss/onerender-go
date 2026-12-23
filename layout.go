@@ -184,6 +184,10 @@ type layoutCache struct {
 	// that lies below frag is linked instead.
 	links []fragLink
 	walk  bool
+	// older is the next of the box's kept layouts, see Box.keepCache.
+	older *layoutCache
+	// pass is the last layout pass that made the entry or used it.
+	pass uint32
 }
 
 // fragLink is one fragment and the fragment that holds it.

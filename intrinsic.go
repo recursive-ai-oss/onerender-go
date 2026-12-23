@@ -20,9 +20,9 @@ func (c *layoutCtx) intrinsicBox(b *Box) (min, max float64) {
 			return w, w
 		}
 		room := c.islandMeasureRoom(b)
-		if ic := &b.cd().iintr; !ic.valid || ic.vw != c.vw || ic.vh != c.vh || ic.fl != c.frame.flow() || ic.room != room {
+		if ic := &b.cd().iintr; !c.serves(b, &ic.intrinsicCache) || ic.vw != c.vw || ic.vh != c.vh || ic.fl != c.frame.flow() || ic.room != room {
 			w := c.islandIntrinsic(b)
-			b.cdw().iintr = islandCache{intrinsicCache{valid: true, min: w, max: w}, c.vw, c.vh, c.frame.flow(), room}
+			b.cdw().iintr = islandCache{c.sized(b, intrinsicCache{min: w, max: w}), c.vw, c.vh, c.frame.flow(), room}
 		}
 		return b.cd().iintr.min, b.cd().iintr.max
 	}
@@ -31,7 +31,7 @@ func (c *layoutCtx) intrinsicBox(b *Box) (min, max float64) {
 		// size is not cached with the box.
 		return c.gridIntrinsic(b)
 	}
-	if b.intr.valid {
+	if c.cachedIntrinsic(b) {
 		return b.intr.min, b.intr.max
 	}
 	if c.depth > c.lim.MaxBoxDepth {
@@ -127,7 +127,7 @@ func (c *layoutCtx) intrinsicBox(b *Box) (min, max float64) {
 		min += w
 		max += w
 	}
-	b.intr = intrinsicCache{valid: true, min: min, max: max, rawMin: rawMin, rawMax: rawMax}
+	c.keepIntrinsic(b, intrinsicCache{min: min, max: max, rawMin: rawMin, rawMax: rawMax})
 	return
 }
 
