@@ -232,7 +232,7 @@ func (p *Page) crossingFrom(from NodeID, oldChain []NodeID, to NodeID, e ptrEven
 		if from != NoNode {
 			ev := e
 			ev.related = to
-			if p.rooted(from) {
+			if p.tree.valid(from) {
 				p.fireMouse(outT, from, ev, true, true)
 			}
 			for _, n := range leaves {
@@ -242,7 +242,7 @@ func (p *Page) crossingFrom(from NodeID, oldChain []NodeID, to NodeID, e ptrEven
 		if to != NoNode {
 			ev := e
 			ev.related = from
-			if from != NoNode && !p.rooted(from) && len(oldChain) > 0 {
+			if from != NoNode && !p.tree.valid(from) && len(oldChain) > 0 {
 				// the element is gone; browsers name its nearest ancestor that is left
 				ev.related = oldChain[0]
 			}
