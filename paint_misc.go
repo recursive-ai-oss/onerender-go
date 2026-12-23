@@ -24,10 +24,10 @@ type pageImage struct {
 	stretch bool
 	data    []byte
 	mime    string
-	px      []byte
-	pw      int
-	ph      int
-	tried   bool
+	// pixels are the decoded pixels, while the page keeps them; failed says
+	// that there are none to be had.
+	pixels *imagePixels
+	failed bool
 	// loaded says the image could be read.
 	loaded bool
 	// stored keeps the pixels as stored, ignoring the Exif orientation.
@@ -84,7 +84,7 @@ func (p *Page) imageNamed(url string, stored bool) (h ImageHandle, nat naturalDi
 		if nat, good := imageNatural(data, mime, stored); good {
 			im.nat, im.data, im.mime, im.loaded = nat, data, mime, true
 			im.svg = mime == "image/svg+xml" || svgLike(data)
-			if !im.svg {
+			if !im.svg && p.animationFits(data) {
 				im.anim = initAnim(data)
 			}
 		} else {
@@ -178,8 +178,10 @@ func (p *Page) imageFittedMode(h ImageHandle, w, hgt float64, force bool) (hd Im
 
 // ImagePixels decodes the image behind a handle of the last paint to
 // straight-alpha RGBA, 4 bytes per pixel, row by row. ok is false when the
-// image could not be decoded (SVG images are not rasterized here). The
-// result is cached.
+// image could not be decoded (SVG images are not rasterized here) or is
+// larger than [Limits].MaxImageBytes. The page keeps the result within that
+// limit, so a later call may decode the image again; the slice returned stays
+// valid and is not to be modified.
 func (p *Page) ImagePixels(h ImageHandle) (w, hgt int, rgba []byte, ok bool) {
 	if h > 0xffff {
 		// An image of a nested document.
@@ -191,30 +193,94 @@ func (p *Page) ImagePixels(h ImageHandle) (w, hgt int, rgba []byte, ok bool) {
 	if h < 1 || int(h) > len(p.imgs.list) {
 		return 0, 0, nil, false
 	}
+	m := p.images
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	im := &p.imgs.list[h-1]
-	if !im.tried {
-		im.tried = true
-		if im.host != nil {
-			im.pw, im.ph, im.px = im.host.pixels()
-		} else if im.anim != nil && im.frame < len(im.anim.dec.Frames) && im.anim.dec.Frames[im.frame].Image != nil {
-			im.pw, im.ph, im.px = framePixels(im.anim.dec.Frames[im.frame].Image)
-		} else if len(im.data) > 0 && im.mime != "image/svg+xml" && !svgLike(im.data) {
-			if dec, err := oneimage.DecodeBytes(im.data, oneimage.WithAutoOrient(!im.stored)); err == nil && len(dec.Frames) > 0 && dec.Frames[0].Image != nil {
-				b := dec.Frames[0].Image.Bounds()
-				if b.Dx() > 0 && b.Dy() > 0 && b.Dx()*b.Dy() <= 1<<26 {
-					im.pw, im.ph = b.Dx(), b.Dy()
-					im.px = make([]byte, 0, im.pw*im.ph*4)
-					for y := b.Min.Y; y < b.Max.Y; y++ {
-						for x := b.Min.X; x < b.Max.X; x++ {
-							c := color.NRGBAModel.Convert(dec.Frames[0].Image.At(x, y)).(color.NRGBA)
-							im.px = append(im.px, c.R, c.G, c.B, c.A)
-						}
-					}
-				}
+	if d := im.pixels; d != nil && d.el != nil {
+		m.kept.MoveToBack(d.el)
+		return d.w, d.h, d.px, true
+	}
+	if im.failed {
+		return 0, 0, nil, false
+	}
+	pw, ph := im.pixelSize()
+	if pw > 0 && ph > 0 {
+		if pw > maxImagePixels/ph {
+			im.failed = true
+			return 0, 0, nil, false
+		}
+		if !m.room(pw * ph * 4) {
+			return 0, 0, nil, false
+		}
+	}
+	d := &imagePixels{}
+	d.w, d.h, d.px = im.decodePixels()
+	if d.px == nil {
+		im.failed = true
+		return 0, 0, nil, false
+	}
+	if !m.room(len(d.px)) {
+		return 0, 0, nil, false
+	}
+	im.pixels = d
+	m.keep(d)
+	return d.w, d.h, d.px, true
+}
+
+// maxImagePixels is the largest image the page decodes.
+const maxImagePixels = 1 << 26
+
+// pixelSize is the size the decoded pixels will have, up to a turn, found
+// without decoding them; 0 by 0 when there is nothing to decode.
+func (im *pageImage) pixelSize() (w, h int) {
+	switch {
+	case im.host != nil:
+		if im.host.img != nil {
+			b := im.host.img.Bounds()
+			return b.Dx(), b.Dy()
+		}
+	case im.anim != nil:
+		if im.frame < len(im.anim.dec.Frames) && im.anim.dec.Frames[im.frame].Image != nil {
+			b := im.anim.dec.Frames[im.frame].Image.Bounds()
+			return b.Dx(), b.Dy()
+		}
+	case len(im.data) > 0 && im.mime != "image/svg+xml" && !svgLike(im.data):
+		if info, err := oneimage.IdentifyBytes(im.data); err == nil {
+			return info.Width, info.Height
+		}
+	}
+	return 0, 0
+}
+
+// decodePixels makes the straight-alpha RGBA pixels of an image; px is nil
+// when it has none.
+func (im *pageImage) decodePixels() (w, h int, px []byte) {
+	switch {
+	case im.host != nil:
+		return im.host.pixels()
+	case im.anim != nil && im.frame < len(im.anim.dec.Frames) && im.anim.dec.Frames[im.frame].Image != nil:
+		return framePixels(im.anim.dec.Frames[im.frame].Image)
+	case len(im.data) > 0 && im.mime != "image/svg+xml" && !svgLike(im.data):
+		dec, err := oneimage.DecodeBytes(im.data, oneimage.WithAutoOrient(!im.stored))
+		if err != nil || len(dec.Frames) == 0 || dec.Frames[0].Image == nil {
+			return 0, 0, nil
+		}
+		img := dec.Frames[0].Image
+		b := img.Bounds()
+		if b.Dx() <= 0 || b.Dy() <= 0 || b.Dx() > maxImagePixels/b.Dy() {
+			return 0, 0, nil
+		}
+		w, h = b.Dx(), b.Dy()
+		px = make([]byte, 0, w*h*4)
+		for y := b.Min.Y; y < b.Max.Y; y++ {
+			for x := b.Min.X; x < b.Max.X; x++ {
+				c := color.NRGBAModel.Convert(img.At(x, y)).(color.NRGBA)
+				px = append(px, c.R, c.G, c.B, c.A)
 			}
 		}
 	}
-	return im.pw, im.ph, im.px, im.px != nil
+	return w, h, px
 }
 
 // ---- gradients ----

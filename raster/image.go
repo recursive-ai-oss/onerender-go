@@ -44,16 +44,50 @@ func (r *renderer) texture(h onerender.ImageHandle) *tex {
 		return nil
 	}
 	e := &imgEntry{}
-	r.images[k] = e
 	if r.opt == nil || r.opt.Images == nil {
+		r.images[k] = e
+		return nil
+	}
+	again := r.fetched[h]
+	if again && r.refetched >= 2*r.holdLimit() {
+		r.images[k] = e
 		return nil
 	}
 	w, hh, px, ok := r.opt.Images.ImagePixels(h)
 	if ok && w > 0 && hh > 0 && len(px) >= w*hh*4 {
 		e.t, e.ok = &tex{w: w, h: hh, pix: px}, true
-		return e.t
+		if r.fetched == nil {
+			r.fetched = map[onerender.ImageHandle]bool{}
+		}
+		r.fetched[h] = true
+		if again {
+			r.refetched += len(px)
+		}
+		r.hold(len(px))
 	}
-	return nil
+	r.images[k] = e
+	return e.t
+}
+
+// maxHeldImageBytes bounds the image pixels one render holds on to. It is the
+// default of [onerender.Limits].MaxImageBytes.
+const maxHeldImageBytes = 512 << 20
+
+func (r *renderer) holdLimit() int {
+	if r.maxHeld > 0 {
+		return r.maxHeld
+	}
+	return maxHeldImageBytes
+}
+
+// hold accounts for n more bytes of textures, first letting go of all of them
+// when they would pass the limit; they are asked for again when drawn again.
+func (r *renderer) hold(n int) {
+	if r.held+n > r.holdLimit() {
+		clear(r.images)
+		r.held = 0
+	}
+	r.held += n
 }
 
 // svgDoc parses the SVG behind a handle once.
@@ -341,6 +375,7 @@ func (r *renderer) svgTexture(d *onerender.ImageData, dst onerender.Rect, sx, sy
 	if t == nil {
 		return nil, onerender.Rect{}
 	}
+	r.hold(len(t.pix))
 	r.images[key] = &imgEntry{t: t, ok: true}
 	return t, onerender.Rect{X: src.X * float64(w) / e.nw, Y: src.Y * float64(h) / e.nh, W: src.W * float64(w) / e.nw, H: src.H * float64(h) / e.nh}
 }

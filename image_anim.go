@@ -133,7 +133,7 @@ func (p *Page) animFrameHandle(base ImageHandle, a *imgAnim) ImageHandle {
 	}
 	fr := p.imgs.list[base-1]
 	fr.frame = a.idx
-	fr.tried, fr.px, fr.pw, fr.ph = false, nil, 0, 0
+	fr.pixels, fr.failed = nil, false
 	fr.data = nil
 	p.imgs.list = append(p.imgs.list, fr)
 	h := ImageHandle(len(p.imgs.list))
@@ -161,6 +161,12 @@ func framePixels(img image.Image) (w, h int, px []byte) {
 // registerAnim adds a to the page's playing images once.
 func (p *Page) registerAnim(a *imgAnim) {
 	p.ia.list = append(p.ia.list, a)
+	for _, f := range a.dec.Frames {
+		if f.Image != nil {
+			b := f.Image.Bounds()
+			p.animBytes += b.Dx() * b.Dy() * 4
+		}
+	}
 }
 
 // imageAdvance moves the animated images that are on screen to the page
