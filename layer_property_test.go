@@ -3,6 +3,7 @@ package onerender
 import (
 	"fmt"
 	"math/rand"
+	"strings"
 	"testing"
 )
 
@@ -85,7 +86,12 @@ func TestTopLayerResizeFindEqualsFreshPage(t *testing.T) {
 				rc := rectOf(t, p, id)
 				css += fmt.Sprintf("#%s{width:%vpx;height:%vpx}", id, rc.W, rc.H)
 			}
-			f := newTestPage(t, fmt.Sprintf(layerPropCSS, css)+layerPropBody, 400, 300)
+			body := layerPropBody
+			if !p.hasAttr(byID(t, p, "d"), "open") {
+				// closing removed the attribute
+				body = strings.Replace(body, "<dialog id=d open>", "<dialog id=d>", 1)
+			}
+			f := newTestPage(t, fmt.Sprintf(layerPropCSS, css)+body, 400, 300)
 			if pointerUsed {
 				// after a pointer press a script's focus shows no focus ring, so
 				// the fresh page has seen a press too, on empty ground

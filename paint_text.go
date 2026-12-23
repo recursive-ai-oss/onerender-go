@@ -72,6 +72,8 @@ func (q *painter) paintTextLine(op *paintOp) {
 	}
 	if q.p.tree.nodes[node].synth {
 		q.paintPreedit(op, node, st.Color)
+	} else if q.p.docComposing() {
+		q.paintHostPreedit(op, node, st.Color)
 	}
 	selSpans := q.paintSelection(op, node)
 	if found := q.paintFind(op, node); len(found) > 0 {
@@ -1053,7 +1055,7 @@ func lastOnLine(f *Fragment) bool {
 // selectionColors returns the highlight fill and the text colour of selected
 // text under a text node: what a ::selection rule on its element (or one it
 // inherits from) sets, else Chrome's defaults, a blue fill with white text.
-// A rule that sets only the fill keeps the text's own colour (zero fg).
+// A zero fg keeps the text's own colour.
 func (p *Page) selectionColors(node NodeID) (bg, fg Color) {
 	bg, fg = selectionFill, Color{1, 1, 1, 1}
 	if p.forcedColors() {
@@ -1079,11 +1081,17 @@ func (p *Page) selectionColors(node NodeID) (bg, fg Color) {
 		src, ok := cs.Source(name)
 		return ok && src.Kind != 0
 	}
-	if declared("background-color") && st.BackgroundColor.A > 0 {
-		bg = st.BackgroundColor
-		fg = Color{}
+	// A rule that sets either colour replaces both defaults (CSS Pseudo
+	// Elements 4 section 3.5): what it leaves out is no fill, or the text's
+	// own colour.
+	back, text := declared("background-color"), declared("color")
+	if back || text {
+		bg, fg = Color{}, Color{}
 	}
-	if declared("color") {
+	if back {
+		bg = st.BackgroundColor
+	}
+	if text {
 		fg = st.Color
 	}
 	return

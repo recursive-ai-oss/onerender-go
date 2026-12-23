@@ -68,7 +68,8 @@ type findState struct {
 }
 
 // FindText searches the page for query and highlights every match: the text
-// nodes that have boxes, in tree order, and the values of text inputs and
+// nodes that have boxes (the labels of button elements among them), in tree
+// order, and the values of text inputs and
 // textareas (not password fields). A match may span inline elements
 // ("hel<b>lo</b>") but not blocks or a br. A run of white space in the page
 // or in the query matches one space. Text in a closed details element and in
@@ -397,7 +398,9 @@ func (p *Page) findAll(query string, opts FindOptions) []FindMatch {
 			case "br":
 				flush()
 			}
-			if c := p.control(n); c != nil && descend {
+			// A button's label is ordinary content of the element; the other
+			// controls hold a value, or nothing to search.
+			if c := p.control(n); c != nil && descend && nd.tag != "button" {
 				descend = false
 				if (c.kind == ckText && c.dt == nil && c.typ != "password" || c.kind == ckTextarea) && p.visibleBox(n) {
 					flush()

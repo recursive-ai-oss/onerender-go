@@ -179,6 +179,10 @@ func svgMarkupKept(t *Tree, id NodeID, styler func(NodeID) (string, string), cli
 			}
 			slices.Sort(names)
 			for _, name := range names {
+				// An empty value drops the attribute.
+				if name == "clip-path" && clipRef != "" || geom[name] == "" {
+					continue
+				}
 				b.WriteString(" " + name + `="`)
 				svgEscape(&b, geom[name], true)
 				b.WriteByte('"')
@@ -660,12 +664,13 @@ func svgShapePathIn(t *Tree, n NodeID, vw, vh float64) string {
 // properties) or from the initial value (the others).
 var svgInherited = []string{"fill", "fill-opacity", "fill-rule", "stroke", "stroke-width", "stroke-opacity", "stroke-linecap",
 	"stroke-linejoin", "stroke-miterlimit", "stroke-dasharray", "stroke-dashoffset", "clip-rule", "visibility",
-	"writing-mode", "text-orientation", "direction"}
+	"writing-mode", "text-orientation", "direction", "color"}
 
 // svgFontProps are the font properties handed on to the text of an svg.
 var svgFontProps = []string{"font-family", "font-size", "font-weight", "font-style"}
 
-var svgOwn = [][2]string{{"opacity", "1"}, {"mix-blend-mode", "normal"}, {"isolation", "auto"}, {"stop-color", "black"}, {"stop-opacity", "1"}, {"vector-effect", "none"}}
+var svgOwn = [][2]string{{"opacity", "1"}, {"mix-blend-mode", "normal"}, {"isolation", "auto"}, {"stop-color", "black"}, {"stop-opacity", "1"},
+	{"flood-color", "black"}, {"flood-opacity", "1"}, {"lighting-color", "white"}, {"vector-effect", "none"}}
 
 // svgCascade returns the declarations the cascade gave an element inside an
 // inline svg that differ from what it would get without the style sheets.
@@ -745,7 +750,8 @@ func (p *Page) svgCascadeBase(id NodeID) (string, string) {
 			src, srcPar = vcs, vpar
 		}
 		v := src.Get(name)
-		if v == "" {
+		if v == "" || name == "color" && par == nil {
+			// The outermost svg's colour goes with the display item.
 			continue
 		}
 		if srcPar != nil && srcPar.Get(name) == v {
@@ -755,7 +761,7 @@ func (p *Page) svgCascadeBase(id NodeID) (string, string) {
 			v == "horizontal-tb" && name == "writing-mode" || v == "mixed" && name == "text-orientation" || v == "ltr" && name == "direction") {
 			continue
 		}
-		add(name, p.svgResolveMath(src, v))
+		add(name, p.svgValue(src, name, v))
 	}
 	if v := svgLegacyWritingMode(p.tree, id); v != "" {
 		// The style engine drops the SVG 1.1 values (SVG 2 section 11.7.2:
@@ -782,7 +788,7 @@ func (p *Page) svgCascadeBase(id NodeID) (string, string) {
 	}
 	for _, o := range svgOwn {
 		if v := cs.Get(o[0]); v != "" && v != o[1] {
-			add(o[0], v)
+			add(o[0], p.svgValue(cs, o[0], v))
 		}
 	}
 	if d := cs.Get("display"); d == "none" || d == "contents" {
@@ -790,6 +796,29 @@ func (p *Page) svgCascadeBase(id NodeID) (string, string) {
 	}
 	var uc *unitCtx
 	for _, a := range n.attrs {
+		// A presentation attribute the renderer cannot read is replaced by
+		// what it computed to, which also covers the values that are
+		// inherited unchanged and so are not written as declarations.
+		if svgPresentationAttr(a.Name) && svgNeedsCascade(a.Name, a.Value) {
+			src := cs
+			if a.Name == "fill" || a.Name == "stroke" {
+				src = vcs
+			}
+			if v := src.Get(a.Name); v != "" && !strings.ContainsRune(v, ';') {
+				add(svgGeomPrefix+a.Name, p.svgValue(src, a.Name, v))
+			}
+			continue
+		}
+		// x, y, width and the other geometry attributes are presentation
+		// attributes of the shapes (SVG 2 section 4.2), so var() and math
+		// functions work in them.
+		if slices.Contains(svgGeometryProps(n.tag), a.Name) && svgNeedsCascade(a.Name, a.Value) {
+			if uc == nil {
+				uc = p.svgUnitCtx(id, cs)
+			}
+			add(svgGeomPrefix+a.Name, p.svgGeometryValue(id, cs, a.Name, a.Value, *uc))
+			continue
+		}
 		if !svgLengthAttr(a.Name) || !svgHasRelativeUnit(a.Value) {
 			continue
 		}
@@ -821,6 +850,13 @@ func (p *Page) svgCascadeBase(id NodeID) (string, string) {
 	if _, ok := parseTransform(xf, 0, 0); !ok {
 		// An invalid declaration is dropped, so the attribute stands.
 		xf = ""
+	}
+	// Unlike the other presentation attributes, a transform attribute keeps
+	// its own grammar: var() and calc() make it invalid, as in browsers.
+	if src, ok := cs.Source("transform"); ok && src.Kind == onehtml.SourceHint {
+		if v, ok := t.Attr(id, "transform"); ok && svgNeedsCascade("transform", v) {
+			xf = ""
+		}
 	}
 	p.svgMaskDecls(cs, add)
 	// The individual transform properties are the SVG renderer's to apply
@@ -1219,8 +1255,12 @@ func (p *Page) svgResolveMath(cs *onehtml.ComputedStyle, v string) string {
 	for i, part := range parts {
 		ws := fieldsTop(part)
 		for k, w := range ws {
-			if m, ok := evalMath(w, u); ok && m.dim == dimLength {
+			m, ok := evalMath(w, u)
+			switch {
+			case ok && m.dim == dimLength:
 				ws[k] = strconv.FormatFloat(m.v, 'g', -1, 64) + "px"
+			case ok && m.dim == dimNumber && strings.IndexByte(w, '(') >= 0:
+				ws[k] = strconv.FormatFloat(m.v, 'g', -1, 64)
 			}
 		}
 		parts[i] = strings.Join(ws, " ")

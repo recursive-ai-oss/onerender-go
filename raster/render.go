@@ -117,10 +117,14 @@ type renderer struct {
 	svgs     map[onerender.ImageHandle]*svgEntry
 	svgItems map[svgItemKey]*tex
 	images   map[imgKey]*imgEntry
-	clipLoc  *oneimage.Path
-	clipLocK *layer
-	clipLocP *oneimage.Path
-	err      error
+	// The textures held, and the images asked for once already, bound what a
+	// render keeps and decodes again (see hold). maxHeld is 0 outside tests.
+	held, maxHeld, refetched int
+	fetched                  map[onerender.ImageHandle]bool
+	clipLoc                  *oneimage.Path
+	clipLocK                 *layer
+	clipLocP                 *oneimage.Path
+	err                      error
 }
 
 // drawList is the shared implementation of Render, Draw and DrawRegion.

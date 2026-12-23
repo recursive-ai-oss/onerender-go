@@ -17,8 +17,9 @@ func (p *Page) mediaFrameImage(m *MediaElement) (ImageHandle, naturalDims, bool)
 	hi := &hostImageInfo{w: float64(f.w), h: float64(f.h), handle: f.handle, img: f.img}
 	if f.page != 0 && int(f.page) <= len(p.imgs.list) {
 		im := &p.imgs.list[f.page-1]
-		im.host, im.nat, im.w, im.h, im.tried, im.loaded = hi, nat, nat.w, nat.h, false, true
-		im.px, im.pw, im.ph = nil, 0, 0
+		p.images.drop(im.pixels)
+		im.host, im.nat, im.w, im.h, im.loaded = hi, nat, nat.w, nat.h, true
+		im.pixels, im.failed = nil, false
 		return f.page, nat, true
 	}
 	if len(p.imgs.list) >= maxPageImages {
@@ -464,11 +465,11 @@ func (c *mediaPaint) ringSquare(r Rect) {
 	c.q.l.DrawBorder(c.id(), o, uniformRadii(3), sides)
 }
 
-// mediaStyle is the style the control text is shaped in: sans at the given
-// size.
+// mediaStyle is the style the control text is shaped in: the fonts browsers
+// name for their media controls, at the given size.
 func (q *painter) mediaStyle(base *Style, size float64) *Style {
 	s := inheritedStyle(base)
-	s.FontFamily = []string{"system-ui"}
+	s.FontFamily = []string{"Roboto-Regular", "Roboto", "sans-serif"}
 	s.FontSize = size
 	s.FontWeight = 400
 	return s

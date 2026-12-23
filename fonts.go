@@ -126,6 +126,10 @@ type Fonts struct {
 	// answered.
 	sys      SystemFonts
 	sysCache *systemCache
+
+	// web holds the loaded @font-face faces of the page a set was taken from
+	// (see [Page.Fonts]), by family. Nothing changes them once it is made.
+	web map[string][]*docFace
 }
 
 // MaxFontFaces is the most faces a [Fonts] takes; [Fonts.Add] and friends

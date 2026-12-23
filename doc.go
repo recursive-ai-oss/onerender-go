@@ -150,7 +150,7 @@
 //	                   CancelScrollAnimations ScrollControls PerformScrollControl
 //	                   IsTargetCurrent ScrollingElement NewResizeObserver Intersection
 //	                   CheckVisibility IsOverScrollbar IsOverResizeHandle
-//	Fonts              LoadDocumentFonts DocumentFonts DocumentFontChanges CheckDocumentFonts SVGFonts
+//	Fonts              Fonts LoadDocumentFonts DocumentFonts DocumentFontChanges CheckDocumentFonts SVGFonts
 //	Hosts and memory   SetAttributeEditor SetSubmitHandler NextIdleTrimTime TrimMemory ReleaseLayout
 //
 // # Conventions of the Page API

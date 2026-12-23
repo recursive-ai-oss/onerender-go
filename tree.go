@@ -164,7 +164,8 @@ func (t *Tree) newElem(tag string, style *Style) NodeID {
 	}
 	id := t.alloc(node{kind: NodeElement, tag: tag, style: style})
 	t.markDirty(id)
-	if tag == "img" || tag == "input" {
+	switch tag {
+	case "img", "input", "link", "object", "embed":
 		t.touchImage(id)
 	}
 	return id
@@ -574,7 +575,7 @@ func (t *Tree) mark(id NodeID, bits uint8) {
 	}
 	if bits&(dirtyAttrs|dirtyChildren) != 0 && t.nodes[id].kind == NodeElement {
 		switch t.nodes[id].tag {
-		case "img", "input", "source", "picture":
+		case "img", "input", "source", "picture", "link", "object", "embed":
 			t.touchImage(id)
 		}
 	}

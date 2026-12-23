@@ -199,3 +199,24 @@ func TestReloadFramesAsksTheResolverAgain(t *testing.T) {
 		t.Fatal("reload of all frames missed one")
 	}
 }
+
+// A host window with no controls of its own lets Shift+Tab take focus out of
+// the page, and Tab brings it back to the first element.
+func TestShiftTabLeavesPage(t *testing.T) {
+	for _, html := range []string{`<button id=a>a</button><button id=b>b</button>`, `<button id=a>a</button>`} {
+		p := newTestPage(t, html, 300, 200)
+		opts := DefaultInputOptions()
+		opts.ShiftTabLeavesPage = true
+		p.SetInputOptions(opts)
+		a := byID(t, p, "a")
+		p.Focus(a, FocusOptions{})
+		p.KeyDown(KeyInput{Key: "Tab", Modifiers: ModShift})
+		if got := p.Focused(); got != NoNode {
+			t.Fatalf("%s: Shift+Tab from the first stop focused %v, want nothing", html, got)
+		}
+		p.KeyDown(KeyInput{Key: "Tab"})
+		if got := p.Focused(); got != a {
+			t.Fatalf("%s: Tab back in focused %v, want %v", html, got, a)
+		}
+	}
+}

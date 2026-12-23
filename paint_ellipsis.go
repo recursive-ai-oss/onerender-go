@@ -34,6 +34,9 @@ func (q *painter) ellipsisCut(f *Fragment) (ellCut, bool) {
 	if q.vcutSet {
 		return q.vcut, q.vcutOK
 	}
+	if q.p.focusedFieldText(f.Node) {
+		return ellCut{}, false
+	}
 	line := f.parent
 	for line != nil && line.Kind != FragLine {
 		line = line.parent
@@ -464,4 +467,19 @@ func lineStyle(cs *Style, line *Fragment) *Style {
 		c.Direction = DirectionRTL
 	}
 	return &c
+}
+
+// focusedFieldText reports whether node is the text a focused text control
+// draws. Such a field clips its line instead of shortening it (observed in
+// browsers), so the text being edited is all there.
+func (p *Page) focusedFieldText(node NodeID) bool {
+	if p.forms == nil || p.forms.in == nil || !p.tree.valid(node) || !p.tree.nodes[node].synth {
+		return false
+	}
+	id := p.tree.Parent(node)
+	if id != p.forms.in.focus {
+		return false
+	}
+	c := p.control(id)
+	return c != nil && c.isTextEditable() && c.kidText == node
 }

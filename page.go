@@ -360,6 +360,7 @@ type Page struct {
 	// arrived since, and detailsTask where the queued toggle task of each is
 	// in toggleQueue.
 	defaultSummary NodeID
+	hostDoc        bool // the host passes its own edits of the document to Update
 	opened         []NodeID
 	joinedGroup    map[NodeID]bool
 	unannounced    map[NodeID]bool // joining members being closed
@@ -372,6 +373,8 @@ type Page struct {
 	viewSeen       [2]float64            // the viewport size window listeners last saw; zero before a layout
 	vpBars         barSet
 	imgs           imageTable
+	images         *imageMemory // bounds decoded pixels, shared with nested documents
+	animBytes      int          // what the frames of the animated images take
 	canvasSlots    []canvasSlot
 	canvasGen      uint32 // counts the changes to canvas bitmaps
 	ia             imageAnimState
@@ -444,6 +447,7 @@ func NewPage(opts Options) *Page {
 	}
 	opts.Environment = maps.Clone(opts.Environment)
 	p := &Page{opts: opts, limits: opts.Limits, ts: newTextState()}
+	p.images = &imageMemory{root: p, max: p.limits.MaxImageBytes}
 	p.tree = newTree(p.limits, p.note)
 	p.tree.opened = p.noteOpen
 	p.tree.joined = p.noteJoinedGroup
@@ -546,6 +550,11 @@ func (p *Page) layout(ctx context.Context) error {
 	defer p.animScrollEvents()
 	defer p.spellSync()
 	defer p.mediaPump()
+	if (len(p.opened) > 0 || len(p.joinedGroup) > 0) && p.attrEditor() == nil {
+		// With no host to ask, name groups of details elements are settled
+		// before the page is shown; with one, [Page.Frame] asks it.
+		p.settleDetails()
+	}
 	p.mediaStyleFlush()
 	p.inLayout = true
 	defer func() { p.inLayout = false }()
