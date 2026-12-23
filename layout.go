@@ -208,7 +208,12 @@ type cacheKey struct {
 	dir                                                                  Direction
 	pctW, pctE                                                           float64
 	autoH                                                                bool
-	bars                                                                 barSet
+	// What the box's place among its parent's children makes of it (see
+	// flowIn). A box keeps its identity when its parent changes from one kind
+	// of container to another, or a sibling before it starts to clear.
+	newBFC, cbCell, semiStretch, hasPct, absPct, autoW bool
+	absorbTop, adjFloats, ratioFromH, ratioFromW       bool
+	bars                                               barSet
 	// sub hashes the tracks a parent grid imposes on a subgrid.
 	sub uint64
 	// wa is the parent's -webkit- text-align, which moves block children.

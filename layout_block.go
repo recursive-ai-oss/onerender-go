@@ -339,6 +339,8 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 	qfill, quirkFill := c.quirksFill(b, &e, in)
 
 	key := cacheKey{cbW: in.cbW, cbH: in.cbH, cbHDef: in.cbHDef, fixedW: in.fixedW, fixedH: in.fixedH, hasFixedW: in.hasFixedW, hasFixedH: in.hasFixedH, fixedHIndef: in.hasFixedH && in.fixedHIndef, fixedHGrid: in.hasFixedH && in.fixedHGrid, shrink: in.shrink, indef: in.cbWIndef, strut: in.strut, dir: in.dir, pctW: in.pct(), pctE: in.pctE(), bars: bars, autoH: in.autoH, first: in.first, mkA: in.mkA, mkD: in.mkD, trim: in.trim, mtrim: in.mtrim, sub: c.subSig(b), wa: parentWebkit(b), hg: c.hintGen, qfill: qfill, fl: c.frame.flow(), isl: c.islBox == b}
+	key.newBFC, key.cbCell, key.semiStretch, key.hasPct, key.absPct, key.autoW = in.forceNewBFC, in.cbCell, in.semiStretch, in.hasPct, in.absPct, in.autoW
+	key.absorbTop, key.adjFloats, key.ratioFromH, key.ratioFromW = in.absorbTop, in.adjFloats, in.ratioFromH, in.ratioFromW
 	if in.hasPrevLine {
 		key.hasPrev, key.prevRel = true, in.y-in.prevLine
 	}
