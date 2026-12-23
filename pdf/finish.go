@@ -295,8 +295,8 @@ func (w *Writer) version() onepdf.Version { return onepdf.PDF17 }
 // text from the structure when there is one, else the link's own text.
 func (w *Writer) linkContents(k int) string {
 	l := w.links[k]
-	if l.elem >= 0 && l.elem < len(w.st.elems) && w.st.elems[l.elem].alt != "" {
-		return w.st.elems[l.elem].alt
+	if l.elem >= 0 && l.elem < w.st.elems.n && w.st.elems.at(l.elem).alt() != "" {
+		return w.st.elems.at(l.elem).alt()
 	}
 	return strings.TrimSpace(l.text)
 }

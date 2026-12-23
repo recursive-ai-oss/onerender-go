@@ -2,7 +2,7 @@ package pdf
 
 import (
 	"context"
-	"fmt"
+	"strconv"
 
 	"recursiveai.org/go/onepdf"
 	"recursiveai.org/go/onerender"
@@ -36,6 +36,37 @@ type tagInst struct {
 	// the scopes of a table that is only layout.
 	body        *tagInst
 	layoutTable bool
+}
+
+// newTag returns an instance holding v, taking over one of a closed scope when
+// there is one.
+func (w *Writer) newTag(v tagInst) *tagInst {
+	n := len(w.freeTags)
+	if n == 0 {
+		t := new(tagInst)
+		*t = v
+		return t
+	}
+	t := w.freeTags[n-1]
+	w.freeTags = w.freeTags[:n-1]
+	v.text = t.text[:0]
+	*t = v
+	return t
+}
+
+// freeTag gives back the instance of a scope that has closed, with the body
+// instance of a list item. Nothing may hold either afterwards. It keeps no
+// pointer to other instances, and no large text.
+func (w *Writer) freeTag(t *tagInst) {
+	if t.body != nil {
+		w.freeTag(t.body) // a body has none of its own
+	}
+	text := t.text
+	if cap(text) > 4096 {
+		text = nil
+	}
+	*t = tagInst{text: text}
+	w.freeTags = append(w.freeTags, t)
 }
 
 // resSet collects the resources one content stream names.
@@ -99,7 +130,7 @@ type emitter struct {
 	mcOpen bool
 	mcFor  *tagInst
 	mcArt  bool
-	mcids  *[]int // element of each MCID of the page
+	mcids  int // marked-content sequences of the page so far
 	pg     pageGeom
 	err    error
 }
@@ -175,11 +206,13 @@ func (e *emitter) mark(bounds onerender.Rect, text string) {
 	if art {
 		e.c.raw("/Artifact BMC\n")
 	} else {
-		mcid := len(*e.mcids)
-		*e.mcids = append(*e.mcids, t.elem)
+		mcid := e.mcids
+		e.mcids++
 		e.w.st.addMCID(t.elem, e.page, mcid)
 		e.c.name(t.role)
-		e.c.raw(fmt.Sprintf("<</MCID %d>> BDC\n", mcid))
+		e.c.raw("<</MCID ")
+		e.c.b = strconv.AppendInt(e.c.b, int64(mcid), 10)
+		e.c.raw(">> BDC\n")
 	}
 	e.mcOpen, e.mcFor, e.mcArt = true, t, art
 }
@@ -222,6 +255,7 @@ func (e *emitter) pop() {
 	if f.kind == onerender.ItemBeginTag {
 		e.tags = f.tag.parent
 		e.closeTag(f.tag)
+		e.w.freeTag(f.tag)
 	}
 	e.ctm = f.ctm
 }
@@ -316,7 +350,7 @@ func (e *emitter) push(i int, it *onerender.Item) int {
 			t = e.openTag(i, it, td)
 		}
 		if t == nil {
-			t = &tagInst{elem: -1, artifact: true, parent: e.tags}
+			t = e.w.newTag(tagInst{elem: -1, artifact: true, parent: e.tags})
 			if e.tags != nil {
 				t.artifact = e.tags.artifact
 				t.elem = e.tags.elem

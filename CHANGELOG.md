@@ -152,6 +152,7 @@ All notable changes to this module are documented here. The format follows [Keep
 - A `meter` with `appearance: none` draws its bar and value with the user-agent gradients of each region, or with the background and radius an author gives `::-webkit-meter-bar` and the `::-webkit-meter-*-value` parts; the bar's height takes the author's.
 
 ### Changed
+- Writing tagged PDF allocates less: about half as many allocations for each tagged table cell, and less memory, with the same file.
 - An `img` with a `src` it cannot show and no `alt` attribute shows the broken-picture icon, with its `title` beside it, unless both its dimensions are set, as browsers do; it took no room before.
 - A `source` of a `picture` no longer takes the `src` of the `img` as a 1x candidate beside its own `srcset`, so a `source` of `large.png 2x` alone is used at every pixel ratio. A `source` whose `srcset` names no candidate is passed over.
 - Vertical emphasis marks follow the browsers: in `vertical-rl` and `vertical-lr` lines marks of every shape stand upright (CSS Text Decoration 4 section 3.2), centred on their own glyphs and, from a fallback face, by that face's ascent and descent; with no half-leading to spare they reach no further into the content area than browsers let them. Upright text from a fallback face is centred the same way.

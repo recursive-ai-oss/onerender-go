@@ -24,7 +24,7 @@ func (g pageGeom) rect(r onerender.Rect) [4]float64 {
 type pageRec struct {
 	dict  *onepdf.Dict
 	ref   onepdf.Ref
-	mcids []int
+	mcids int // marked-content sequences in the page
 	geom  pageGeom
 	res   *onepdf.Dict
 }
@@ -76,6 +76,9 @@ type Writer struct {
 	gs        map[string]gsEntry
 	names     map[string]int
 	st        *structure
+	// freeTags are tag instances of closed scopes, used again: a page needs
+	// only as many at once as its tags nest.
+	freeTags  []*tagInst
 	links     []linkRec
 	dests     map[string]destRec
 	marks     []bookmark
@@ -348,8 +351,6 @@ func (w *Writer) addPage(l *onerender.DisplayList, g pageGeom, width, height flo
 	}
 	idx := len(w.pages)
 	e := &emitter{w: w, ctx: w.ctx, l: l, res: newResSet(), page: idx, ctm: identity, pg: g, clipPx: view}
-	mc := []int{}
-	e.mcids = &mc
 	e.c.raw("q\n")
 	e.c.op("cm", 0.75, 0, 0, -0.75, -g.offX*0.75, g.hpt+g.offY*0.75)
 	if clip.W > 0 {
@@ -400,7 +401,7 @@ func (w *Writer) addPage(l *onerender.DisplayList, g pageGeom, width, height flo
 	if err := w.kids.Append(ref); err != nil {
 		return err
 	}
-	rec := &pageRec{dict: pd, ref: ref, mcids: mc, geom: g, res: res}
+	rec := &pageRec{dict: pd, ref: ref, mcids: e.mcids, geom: g, res: res}
 	if len(e.res.fonts) > 0 {
 		w.fontPatch = append(w.fontPatch, fontPatch{res, sortedBool(e.res.fonts)})
 	}
