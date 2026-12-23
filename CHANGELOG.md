@@ -297,6 +297,7 @@ All notable changes to this module are documented here. The format follows [Keep
 - After an edit, the contents of a box that layout sizes more than one way, such as a grid or flex item, stand where the size it ends at puts them; some could be left where an earlier size had them.
 - A float in an empty box that is a containing block for an absolutely positioned box stays at the box; it was set down twice as far from the top of the parent.
 - After a box stops being a grid container, or another change to what its parent makes of it, margins collapse through it as in a fresh page.
+- A positioned element inside a table that a restyle makes a float is laid out; it lost its box.
 - `Page.Intersection` counts a target that only touches the root as intersecting also when rounding leaves their edges a fraction of a millionth of a pixel apart; after an edit it could answer differently from a fresh page.
 - After an edit, a `position: fixed` box inside an unchanged positioned box keeps its place; it could lose its box, or move to the viewport from a transformed ancestor.
 - A double click right of a line leaves the ends of its selection where browsers do: between nodes around a `br`, before the text of the block that follows, inside a button that follows, and past a table with nothing after it, whose last word it selects.

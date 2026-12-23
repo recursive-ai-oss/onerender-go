@@ -449,7 +449,10 @@ func boxStyleOK(b *Box, st *Style) bool {
 	} else if b.Parent != nil && b.Parent.Style != nil && b.Parent.Style.IsFlexContainer() {
 		k, atomic, oof = flexItemKind(st)
 	}
-	return k != BoxInline && b.Kind == k && b.Atomic == atomic && b.OutOfFlow == oof && st.Display != DisplayNone && st.Display != DisplayContents &&
+	// A float and a positioned box are both out of flow, but the box tree is
+	// built differently around them: a table wraps the one in a cell, not the
+	// other (CSS 2.2 section 17.2.1).
+	return k != BoxInline && b.Kind == k && b.Atomic == atomic && b.OutOfFlow == oof && isFloat(b.Style) == isFloat(st) && st.Display != DisplayNone && st.Display != DisplayContents &&
 		tableClass(b.Style.Display) == tableClass(st.Display)
 }
 
@@ -792,7 +795,7 @@ func (p *Page) buildChildren(a *Box) {
 			var want NodeID
 			if base != nil && ann != nil && base.Node != NoNode && ann.Node != NoNode && base.Kind == BoxBlock && !base.Anonymous {
 				for c := t.nodes[ann.Node].first; c != NoNode; c = t.nodes[c].next {
-					if isRubyFloat(t.nodes[c].style) {
+					if isFloat(t.nodes[c].style) {
 						want = ann.Node
 						break
 					}
@@ -913,7 +916,7 @@ func (p *Page) buildChildren(a *Box) {
 	if ad := a.cd().adopt; ad != NoNode && a.Style != nil && a.Style.Display == DisplayRubyBase {
 		var fl []NodeID
 		for c := t.nodes[ad].first; c != NoNode; c = t.nodes[c].next {
-			if isRubyFloat(t.nodes[c].style) {
+			if isFloat(t.nodes[c].style) {
 				fl = append(fl, c)
 			}
 		}
@@ -1009,7 +1012,7 @@ func (p *Page) buildChildren(a *Box) {
 		if st == nil {
 			continue
 		}
-		if f.id == a.Node && !f.floats && a.cd().floatsGone && isRubyFloat(st) {
+		if f.id == a.Node && !f.floats && a.cd().floatsGone && isFloat(st) {
 			// The float went to the base this annotation pairs with.
 			p.dropBoxes(cid)
 			continue
@@ -1350,8 +1353,8 @@ func (p *Page) styleOwner(id NodeID) NodeID {
 	return t.root
 }
 
-// isRubyFloat reports whether a style is a float, not positioned.
-func isRubyFloat(st *Style) bool {
+// isFloat reports whether a style is a float, not positioned.
+func isFloat(st *Style) bool {
 	return st != nil && st.Float != FloatNone && st.Position != PositionAbsolute && st.Position != PositionFixed
 }
 
