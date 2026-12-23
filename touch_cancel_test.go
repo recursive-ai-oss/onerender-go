@@ -57,3 +57,26 @@ func TestUncancelableTouchEndStillClicks(t *testing.T) {
 		t.Fatalf("%d clicks", clicks)
 	}
 }
+
+// After a canceled touchstart every move is delivered, however short.
+func TestCanceledTouchStartDeliversShortMoves(t *testing.T) {
+	for _, cancel := range []bool{false, true} {
+		p := newTestPage(t, touchEndHTML, 400, 400)
+		b := byID(t, p, "b")
+		moves := 0
+		p.AddEventListener(b, "touchmove", func(*Event) { moves++ }, ListenerOptions{})
+		if cancel {
+			p.AddEventListener(b, "touchstart", func(e *Event) { e.PreventDefault() }, ListenerOptions{})
+		}
+		p.DispatchTouch(TouchInput{Action: TouchStart, Points: []TouchPoint{{ID: 1, X: 10, Y: 60}}})
+		p.DispatchTouch(TouchInput{Action: TouchMove, Points: []TouchPoint{{ID: 1, X: 15, Y: 60}}})
+		p.DispatchTouch(TouchInput{Action: TouchEnd})
+		want := 0
+		if cancel {
+			want = 1
+		}
+		if moves != want {
+			t.Errorf("canceled %v: %d touchmove events, want %d", cancel, moves, want)
+		}
+	}
+}
