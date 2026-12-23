@@ -69,7 +69,7 @@ type Box struct {
 	// sizes of the whole subtree depend on this box's own height.
 	pctDesc    bool
 	cache      *layoutCache // made by the first layout of the box as a unit
-	cache2     *layoutCache // the layout before cache
+	cache2     *layoutCache // the layouts before cache, newest first
 	pmk        uint32       // the fragment sweep that last visited the box
 	emark      uint32       // the layout of a block alone this box lies in, see paint_edit.go
 	replaced   *replacedInfo
@@ -91,8 +91,8 @@ func (b *Box) dropCaches() {
 	if b.cache != nil {
 		b.cache.valid = false
 	}
-	if b.cache2 != nil {
-		b.cache2.valid = false
+	for ca := b.cache2; ca != nil; ca = ca.older {
+		ca.valid = false
 	}
 }
 
@@ -190,6 +190,73 @@ type intrinsicCache struct {
 	// rawMin and rawMax are the widths before a preferred aspect ratio
 	// adjusted them; they are set only for a box that has one.
 	rawMin, rawMax float64
+	// under marks sizes measured while a grid area gave percentage heights
+	// below it a basis (layoutCtx.basisBox). aboveH and aboveOK are then the
+	// height of the box's containing block as that measurement saw it, which
+	// is all of the basis that reaches into the box.
+	under, aboveOK bool
+	aboveH         float64
+	// other keeps the sizes of the measurement before, which counts only
+	// while this entry is valid. A nested grid measures a box with a basis
+	// and without one in turn, and measuring again each time would repeat
+	// the work below at every level.
+	other *intrinsicCache
+}
+
+// sized returns a cache entry for sizes of b just measured.
+func (c *layoutCtx) sized(b *Box, ic intrinsicCache) intrinsicCache {
+	ic.valid = true
+	if c.basisBox != nil {
+		ic.under = true
+		ic.aboveH, ic.aboveOK = c.definiteHeightAbove(b)
+	}
+	return ic
+}
+
+// serves reports whether the cached sizes of b answer a measurement made now:
+// percentage heights in b must resolve as they did when it was measured.
+func (c *layoutCtx) serves(b *Box, ic *intrinsicCache) bool {
+	if !ic.valid || ic.under != (c.basisBox != nil) {
+		return false
+	}
+	if !ic.under {
+		return true
+	}
+	h, ok := c.definiteHeightAbove(b)
+	return h == ic.aboveH && ok == ic.aboveOK
+}
+
+// cachedIntrinsic reports whether b.intr holds the sizes of b for a
+// measurement made now, bringing the entry kept beside it forward if that is
+// the one that does.
+func (c *layoutCtx) cachedIntrinsic(b *Box) bool {
+	if c.serves(b, &b.intr) {
+		return true
+	}
+	o := b.intr.other
+	if !b.intr.valid || o == nil || !c.serves(b, o) {
+		return false
+	}
+	b.intr, *o = *o, b.intr
+	b.intr.other, o.other = o, nil
+	return true
+}
+
+// keepIntrinsic stores sizes of b just measured in b.intr.
+func (c *layoutCtx) keepIntrinsic(b *Box, ic intrinsicCache) {
+	o := b.intr.other
+	switch {
+	case b.intr.valid && b.intr.under != (c.basisBox != nil):
+		if o == nil {
+			o = new(intrinsicCache)
+		}
+		*o = b.intr
+		o.other = nil
+	case !b.intr.valid && o != nil:
+		o.valid = false
+	}
+	b.intr = c.sized(b, ic)
+	b.intr.other = o
 }
 
 type replacedInfo struct {
@@ -449,7 +516,10 @@ func boxStyleOK(b *Box, st *Style) bool {
 	} else if b.Parent != nil && b.Parent.Style != nil && b.Parent.Style.IsFlexContainer() {
 		k, atomic, oof = flexItemKind(st)
 	}
-	return k != BoxInline && b.Kind == k && b.Atomic == atomic && b.OutOfFlow == oof && st.Display != DisplayNone && st.Display != DisplayContents &&
+	// A float and a positioned box are both out of flow, but the box tree is
+	// built differently around them: a table wraps the one in a cell, not the
+	// other (CSS 2.2 section 17.2.1).
+	return k != BoxInline && b.Kind == k && b.Atomic == atomic && b.OutOfFlow == oof && isFloat(b.Style) == isFloat(st) && st.Display != DisplayNone && st.Display != DisplayContents &&
 		tableClass(b.Style.Display) == tableClass(st.Display)
 }
 
@@ -792,7 +862,7 @@ func (p *Page) buildChildren(a *Box) {
 			var want NodeID
 			if base != nil && ann != nil && base.Node != NoNode && ann.Node != NoNode && base.Kind == BoxBlock && !base.Anonymous {
 				for c := t.nodes[ann.Node].first; c != NoNode; c = t.nodes[c].next {
-					if isRubyFloat(t.nodes[c].style) {
+					if isFloat(t.nodes[c].style) {
 						want = ann.Node
 						break
 					}
@@ -913,7 +983,7 @@ func (p *Page) buildChildren(a *Box) {
 	if ad := a.cd().adopt; ad != NoNode && a.Style != nil && a.Style.Display == DisplayRubyBase {
 		var fl []NodeID
 		for c := t.nodes[ad].first; c != NoNode; c = t.nodes[c].next {
-			if isRubyFloat(t.nodes[c].style) {
+			if isFloat(t.nodes[c].style) {
 				fl = append(fl, c)
 			}
 		}
@@ -1009,7 +1079,7 @@ func (p *Page) buildChildren(a *Box) {
 		if st == nil {
 			continue
 		}
-		if f.id == a.Node && !f.floats && a.cd().floatsGone && isRubyFloat(st) {
+		if f.id == a.Node && !f.floats && a.cd().floatsGone && isFloat(st) {
 			// The float went to the base this annotation pairs with.
 			p.dropBoxes(cid)
 			continue
@@ -1350,8 +1420,8 @@ func (p *Page) styleOwner(id NodeID) NodeID {
 	return t.root
 }
 
-// isRubyFloat reports whether a style is a float, not positioned.
-func isRubyFloat(st *Style) bool {
+// isFloat reports whether a style is a float, not positioned.
+func isFloat(st *Style) bool {
 	return st != nil && st.Float != FloatNone && st.Position != PositionAbsolute && st.Position != PositionFixed
 }
 

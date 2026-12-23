@@ -7,6 +7,14 @@ import "math"
 // the padding box of cbFrag, or the rectangle cb (relative to cbFrag's
 // border-box origin) when given.
 func (c *layoutCtx) resolveAbs(list []pendingPos, cbBox *Box, cbFrag *Fragment, cb Rect) {
+	// An absolutely positioned box makes a formatting context of its own: the
+	// floats still waiting for their place here are not for its layout to set
+	// down.
+	if len(c.fq) > 0 {
+		fq, alt := c.fq, c.fqAlt
+		c.fq, c.fqAlt = nil, nil
+		defer func() { c.fq, c.fqAlt = fq, alt }()
+	}
 	dir := DirectionLTR
 	if cbBox != nil {
 		dir = cbBox.Style.Direction

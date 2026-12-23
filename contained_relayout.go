@@ -139,7 +139,7 @@ func (p *Page) relayoutContained(ctx context.Context) bool {
 	} else {
 		return false
 	}
-	if old == nil || old.frag == nil || len(old.pending) != 0 || len(old.floats) != 0 {
+	if old == nil || old.frag == nil || len(old.pending) != 0 || len(old.floats) != 0 || !p.inTree(old.frag) {
 		return false
 	}
 	of := old.frag
@@ -225,9 +225,7 @@ func (p *Page) relayoutContained(ctx context.Context) bool {
 		nf.Children, nf.scr, nf.kids, nf.cold, nf.ownKids, nf.Runs = nil, nil, nil, nil, false, nil
 		nc.frag = of
 	}
-	if nc2 := r.cache2; nc2 != nil {
-		nc2.valid = false
-	}
+	r.dropOtherCaches(nil)
 	// The boxes above keep their fragments and caches, which stay right; only
 	// their marks are cleared.
 	for a := r.Parent; a != nil; a = a.Parent {

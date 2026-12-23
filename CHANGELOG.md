@@ -4,6 +4,21 @@ All notable changes to this module are documented here. The format follows [Keep
 
 ## Unreleased
 
+### Fixed
+- The memory that decoded images take is bounded. A page kept every image it had decoded for as long as it lived; it now keeps up to `Limits.MaxImageBytes` (new, default 512 MiB), drops the least recently used past that and decodes them again when asked, and notes a diagnostic. Animated images whose frames do not fit in half of it show as still images, and `raster` holds no more than the default during one render.
+- `Options.ImageSource` is now asked about `data:` URLs too, before the page decodes them, as its documentation says. A source that answers for every address it is given now answers for those as well; one that declines leaves them to the page as before.
+- Flex and grid containers nested inside one another with percentage heights (`height: 100%`, `min-height: 100%`, as application layouts have) lay out in time that grows with their number. The work doubled at each level of flex containers, so about twenty levels took seconds and hundreds of megabytes, and grid containers measured their contents again at every level.
+- Contents of flex and grid containers with percentage sizes are no longer left where an earlier measuring step had them: in some nestings the rows of a grid, text in vertical writing, or a relatively positioned box sat a few pixels or more out of place.
+- `Page.PaginateContext` now stops soon after its context is done: the layout it makes, and the cutting and decorating of pages, ignored a cancellation that arrived while they ran.
+
+### Deprecated
+- `Options.DarkScheme` and `Options.ReducedMotion`: set the same fields of `MediaFeatures` in `Options.Media`, which replaces them when set.
+
+### Fixed
+- A page with no attribute editor applies the changes of its own default actions to its snapshot of the document (`Page.Document`), so they take effect: `details` elements of one `name` show one open even in a one-shot render, `ShowModal` and `ShowDialog` set `open`, Escape closes, a click on a summary toggles, and find opens closed content. Before, only a host with `Page.SetAttributeEditor` or a page without a document saw any of it. A host that edits its own copy of the document and passes change sets to `Page.Update` is left as before and sets an editor to see these changes.
+- Find in page searches the label of a `button` element, highlights it and scrolls to it, as browsers do. Before, its text was skipped.
+- `var()` and math functions in SVG presentation attributes of inline `svg` (`fill`, `stroke`, `stroke-width`, `opacity`, `stop-color` and the rest, and `x`, `width`, `r` and the other geometry attributes of shapes) resolve as in browsers and follow the custom property when it changes; `transform` keeps its own grammar. Colours written as `oklch()`, `lab()`, `color-mix()` and the like, and `currentColor` against a `color` set inside the drawing, are now drawn. Such values painted black before.
+
 ### Added
 - Selected text can be dragged: page text, and text in text fields and contenteditable. A press on the selection keeps it (Shift extends it, a click without moving puts the caret there), and the drag carries the text, with its markup outside text fields. Dropped on an editable place in the page it moves, or copies with Ctrl. Passwords are not dragged.
 - `Page.FinishDrag` ends a drag the host handed to the system, and after a move deletes the dragged text from its field or editing host.
@@ -300,6 +315,16 @@ All notable changes to this module are documented here. The format follows [Keep
 - A restyle that makes a box a table, or a table part, or stops it being one, lays out its content as a fresh page does; a block made a table came out empty.
 - After an edit, an inline element that was split around a block and becomes a grid container gives one rectangle, as in a fresh page; it kept the rectangles of its earlier pieces.
 - After two or more edits, an absolutely positioned or fixed box whose place comes from the text or blocks around it moves with them; it could stay where they had been.
+- After an edit, the contents of a box that layout sizes more than one way, such as a grid or flex item, stand where the size it ends at puts them; some could be left where an earlier size had them.
+- A float in an empty box that is a containing block for an absolutely positioned box stays at the box; it was set down twice as far from the top of the parent.
+- After a box stops being a grid container, or another change to what its parent makes of it, margins collapse through it as in a fresh page.
+- A positioned element inside a table that a restyle makes a float is laid out; it lost its box.
+- A positioned box inside a float that follows nothing else stays with its containing block; a later relatively positioned box could take it along, or after an edit it could be set down twice as far from the top.
+- After edits inside a box of a fixed size or an inline-level box, the boxes added inside it are laid out and the ones removed are gone; the box could keep showing what it held before.
+- A float inside a float, a flex container or another box with its own block formatting context stays there; a later box beside or below could pull it up with its margin.
+- Content removed from or added to a box laid out on its own inside nested flex or grid containers shows at once; the page could go on painting what the box held before.
+- After a resize or an edit moves a grid or flex item, a positioned box inside it moves with it; it could stay where the item had been.
+- `Page.Intersection` counts a target that only touches the root as intersecting also when rounding leaves their edges a fraction of a millionth of a pixel apart; after an edit it could answer differently from a fresh page.
 - After an edit, a `position: fixed` box inside an unchanged positioned box keeps its place; it could lose its box, or move to the viewport from a transformed ancestor.
 - A double click right of a line leaves the ends of its selection where browsers do: between nodes around a `br`, before the text of the block that follows, inside a button that follows, and past a table with nothing after it, whose last word it selects.
 - A selection set by the host (`Page.SetSelectionRange`) no longer scrolls the field to it; the next key or edit does, as in browsers.

@@ -209,6 +209,11 @@ func (c *layoutCtx) layoutBlock(b *Box, in flowIn) blockOut {
 		// A box with a bar is wider in intrinsic sizes too.
 		for a := b; a != nil; a = a.Parent {
 			a.intr.valid = false
+			// and layouts of the boxes around it made before are of the width
+			// it had then
+			if a != b {
+				a.dropCaches()
+			}
 		}
 	}
 	return out
@@ -342,6 +347,8 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 	qfill, quirkFill := c.quirksFill(b, &e, in)
 
 	key := cacheKey{cbW: in.cbW, cbH: in.cbH, cbHDef: in.cbHDef, fixedW: in.fixedW, fixedH: in.fixedH, hasFixedW: in.hasFixedW, hasFixedH: in.hasFixedH, fixedHIndef: in.hasFixedH && in.fixedHIndef, fixedHGrid: in.hasFixedH && in.fixedHGrid, shrink: in.shrink, indef: in.cbWIndef, strut: in.strut, dir: in.dir, pctW: in.pct(), pctE: in.pctE(), bars: bars, autoH: in.autoH, first: in.first, mkA: in.mkA, mkD: in.mkD, trim: in.trim, mtrim: in.mtrim, sub: c.subSig(b), wa: parentWebkit(b), hg: c.hintGen, qfill: qfill, fl: c.frame.flow(), isl: c.islBox == b}
+	key.newBFC, key.cbCell, key.semiStretch, key.hasPct, key.absPct, key.autoW = in.forceNewBFC, in.cbCell, in.semiStretch, in.hasPct, in.absPct, in.autoW
+	key.absorbTop, key.adjFloats, key.ratioFromH, key.ratioFromW = in.absorbTop, in.adjFloats, in.ratioFromH, in.ratioFromW
 	if in.hasPrevLine {
 		key.hasPrev, key.prevRel = true, in.y-in.prevLine
 	}
@@ -358,13 +365,13 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 	}
 	wasClean := b.clean()
 	if wasClean && c.inClamp == 0 && !c.balOn && (c.ell == nil || c.ell.cont != b) && (bfcRoot || len(in.bfc.floats) == 0) && st.Clear == ClearNone && len(c.fq) == 0 {
-		for _, ca := range [2]*layoutCache{b.cache, b.cache2} {
-			if ca != nil && ca.valid && ca.key == key {
+		for ca := b.cache; ca != nil; ca = b.cacheAfter(ca) {
+			if ca.valid && ca.key == key {
 				return c.fromCache(ca, in)
 			}
 		}
-		for _, ca := range [2]*layoutCache{b.cache, b.cache2} {
-			if ca != nil && ca.valid && c.heightReusable(b, ca, key, &in) {
+		for ca := b.cache; ca != nil; ca = b.cacheAfter(ca) {
+			if ca.valid && c.heightReusable(b, ca, key, &in) {
 				return c.fromCache(ca, in)
 			}
 		}
@@ -1108,7 +1115,7 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 					// collapsed margin there; later floats sit at the current
 					// position, margins not resolved (CSS 2.2 section 9.5.1).
 					if !byKnown {
-						c.fq = append(c.fq, queuedFloat{box: ch, in: fin, holder: boxFrag})
+						c.fq = append(c.fq, queuedFloat{box: ch, in: fin, holder: boxFrag, depth: len(c.pend)})
 					} else {
 						c.placeFloat(boxFrag, ch, fin, cursor+strut.sum())
 					}
@@ -1768,10 +1775,20 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 			}
 		}
 	}
-	for _, k := range boxFrag.Children {
+	// The fragments that others hold too, and where they stood (see
+	// forkMoved).
+	was := c.p.fpool.was[:0]
+	for i, k := range boxFrag.Children {
+		x, y := k.absX-originX, relativeY(k.absY, originY, centerDY)
+		if wasClean && k.parent != nil && k.parent != boxFrag {
+			w := childWas{i: i, holder: k.parent, x: k.X, y: k.Y}
+			if k.cold != nil {
+				w.relX, w.relY = k.cold.relDX, k.cold.relDY
+			}
+			was = append(was, w)
+		}
 		k.parent = boxFrag
-		k.X = k.absX - originX
-		k.Y = relativeY(k.absY, originY, centerDY)
+		k.X, k.Y = x, y
 		// A fragment kept from an earlier layout may still hold an offset
 		// that was never settled; the offsets are applied afresh below.
 		if k.cold != nil {
@@ -1840,6 +1857,10 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 			}
 		}
 	}
+	if len(was) > 0 {
+		c.forkMoved(b, boxFrag, was, &outFrom, pullsBefore)
+	}
+	c.p.fpool.was = was[:0]
 
 	// Deferred absolutely positioned boxes: remember them relative to this
 	// box; they resolve when their containing block completes.
@@ -1986,25 +2007,33 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 		out.x = c.vl + ml
 	}
 	_ = startOfFlow
+	if bfcRoot {
+		// The floats of this formatting context are not for a later box
+		// outside it to pull along.
+		c.pulls = c.pulls[:pullsBefore]
+	}
 	escaped := c.pendSince(outFrom)
 	nc := layoutCache{valid: true, key: key, frag: boxFrag, dx: bx - in.cbX, dTop: topY - in.y, dBot: by + bh - in.y, endStrut: endStrut, through: through, cleared: cleared, endKind: out.endKind, dEnd: out.endY - in.y, hFree: !hDef, hSpec: hDef && st.AspectRatio == 0, pctDep: c.indef != indefBefore, hUse: c.hUse != hUseBefore, zeroPct: c.zeroPct != zeroBefore, softPct: c.softPct != softBefore, pending: escaped, plainIn: in.plainFlow() && c.containedPlain() && c.p.paged == nil, plainAtom: b.Atomic && in.plainAtomFlow() && c.containedPlain() && c.p.paged == nil,
-		rows: rowsPlain && len(boxFrag.Children) == len(b.Children), style: st, x0: in.cbX, y0: in.y}
+		rows: rowsPlain && len(boxFrag.Children) == len(b.Children), style: st, x0: in.cbX, y0: in.y, pass: c.p.passes}
+	if len(escaped) > 0 && c.p.paged == nil {
+		links, ok := holderLinks(boxFrag, escaped)
+		nc.links, nc.walk = links, !ok
+	}
 	if c.p.pp.tracking {
 		c.p.pp.note(b, &nc, inlineMode, floatsBefore == 0 && len(in.bfc.floats) == 0 && len(c.fq) == fqBefore && len(c.pulls) == pullsBefore && !splitUsed, isRoot)
 	}
 
 	// Cache. Floats a block adds to a shared context are replayed.
 	if b.cache != nil && b.cache.valid && wasClean {
-		// The layout before this one stays: a flex or grid item is laid out
-		// to measure and again to place, and both answers get asked for again.
-		// Only a layout of unchanged content stays; once something below
-		// changed, the older answer is wrong for every key.
-		if b.cache2 == nil {
-			b.cache2 = new(layoutCache)
-		}
-		*b.cache2 = *b.cache
-	} else if b.cache2 != nil {
-		b.cache2.valid = false
+		// The layouts before this one stay: a flex or grid item is laid out to
+		// measure and again to place, and the same answers get asked for again.
+		// Only layouts of unchanged content stay; once something below changed,
+		// an older answer is wrong for every key.
+		b.keepCache(c.p.passes)
+	} else {
+		// Of other content than the page shows now. They must not be found by
+		// what looks for the layout of the fragment in the tree.
+		b.dropOtherCaches(nil)
 	}
 	if b.cache == nil {
 		b.cache = new(layoutCache)
@@ -2033,7 +2062,7 @@ func (c *layoutCtx) layoutBlockBox1(b *Box, in flowIn) blockOut {
 			b.cache.valid = false
 		}
 	}
-	if fqBefore > 0 && floatsBefore == 0 && len(in.bfc.floats) > 0 {
+	if fqBefore > 0 && (floatsBefore == 0 && len(in.bfc.floats) > 0 || len(c.fq) < fqBefore) {
 		// Floats queued by earlier boxes may have been placed while this one
 		// was laid out; they are not its own and must not be replayed.
 		b.cache.valid = false
@@ -2233,6 +2262,7 @@ func (c *layoutCtx) heightReusable(b *Box, ca *layoutCache, key cacheKey, in *fl
 
 // fromCache replays a cached block at a new flow position.
 func (c *layoutCtx) fromCache(ca *layoutCache, in flowIn) blockOut {
+	ca.pass = c.p.passes
 	if ca.pctDep {
 		c.indef++
 	}
@@ -2247,11 +2277,14 @@ func (c *layoutCtx) fromCache(ca *layoutCache, in flowIn) blockOut {
 	}
 	out := blockOut{frag: ca.frag, x: in.cbX + ca.dx, topY: in.y + ca.dTop, botY: in.y + ca.dBot, endStrut: ca.endStrut, through: ca.through, cleared: ca.cleared, endKind: ca.endKind, endY: in.y + ca.dEnd}
 	out.frag.absX, out.frag.absY = out.x, out.topY
-	if len(ca.pending) > 0 {
-		// A pending box is placed by walking up from its holder, so the links
-		// below the replayed fragment have to be its own again: a later layout
-		// that was not kept may have taken them.
+	// A pending box is placed by walking up from its holder, so those links
+	// have to be this layout's again: a later layout that was not kept may
+	// have taken them.
+	if ca.walk {
 		c.relink(ca.frag)
+	}
+	for _, l := range ca.links {
+		c.p.linkFrag(l.holder, l.ch)
 	}
 	for _, pd := range ca.pending {
 		if len(c.pend) == 0 {
@@ -2271,6 +2304,24 @@ func (c *layoutCtx) fromCache(ca *layoutCache, in flowIn) blockOut {
 		in.bfc.add(f)
 	}
 	return out
+}
+
+// holderLinks lists the steps from the holder of each pending box up to
+// frag, and reports false when one of them does not lead there.
+func holderLinks(frag *Fragment, pending []pendingPos) (links []fragLink, ok bool) {
+	for i, pd := range pending {
+		// Boxes left by one holder stand next to each other.
+		if i > 0 && pd.holder == pending[i-1].holder {
+			continue
+		}
+		for f := pd.holder; f != frag; f = f.parent {
+			if f == nil || f.parent == nil {
+				return nil, false
+			}
+			links = append(links, fragLink{f, f.parent})
+		}
+	}
+	return links, true
 }
 
 // relink makes every fragment below root a child of the fragment that holds

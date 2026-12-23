@@ -259,7 +259,9 @@ func geoDump(t testing.TB, p *onerender.Page) string {
 	// disagree in the last digits.
 	return geoLongDecimal.ReplaceAllStringFunc(sb.String(), func(v string) string {
 		f, _ := strconv.ParseFloat(v, 64)
-		return strconv.FormatFloat(math.Round(f*1e4)/1e4, 'f', -1, 64)
+		// A value half way between two steps must round the same way from
+		// either side of its last digits.
+		return strconv.FormatFloat(math.Round(f*1e4+1e-6)/1e4, 'f', -1, 64)
 	})
 }
 
@@ -373,6 +375,117 @@ func TestEditedGeometryCases(t *testing.T) {
 	}
 }
 
+// A block laid out twice, to measure it and to place it, gives each answer
+// with the children where that layout had them, though both hold the same
+// ones.
+func TestEditedChildSharedByTwoLayouts(t *testing.T) {
+	geoCheckEdit(t, `<div id=e><div><div style="display:grid;grid-template-columns:1fr auto">some words that wrap onto lines <div></div></div></div></div>`,
+		func(ed *onehtml.Editor, e onehtml.Node) error {
+			return ed.SetAttribute(e, "style", "display:flex;flex-direction:column;flex-wrap:wrap")
+		})
+}
+
+// A grid item is laid out to measure it and again to place it, and the
+// layouts of the grids around it hold what it made each time.
+func TestEditedChildSharedByNestedLayouts(t *testing.T) {
+	geoCheckEdit(t, `<div style="display:grid"><div id=e style="border:2px solid"></div><div style="display:grid;grid-template-columns:subgrid"><div style="display:grid;grid-template-rows:subgrid">x<div style="grid-row:1/3;padding:3px"></div></div></div></div>`,
+		func(ed *onehtml.Editor, e onehtml.Node) error {
+			return ed.RemoveAttribute(e, "style")
+		})
+}
+
+// A box laid out alone after an edit is found by the layout of what it holds
+// now, not by an older one that left nothing for the page to place.
+func TestEditedContainedAfterPositionedChild(t *testing.T) {
+	doc, err := onehtml.ParseBytes([]byte(`<!doctype html><body style="margin:0"><div id=w><div id=a><div id=c></div></div></div>`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	inc := onerender.NewPage(onerender.Options{Width: 480, Height: 360})
+	if err := inc.LoadDocument(doc); err != nil {
+		t.Fatal(err)
+	}
+	inc.Layout()
+	var h float64 = 360
+	for i := range 3 {
+		ed := doc.Edit()
+		switch i {
+		case 0:
+			err = ed.SetAttribute(doc.ElementByID("w"), "style", "overflow:hidden;width:120px;height:50px;display:inline-flex")
+		case 1:
+			err = ed.SetAttribute(doc.ElementByID("c"), "style", "position:absolute")
+		case 2:
+			err = ed.SetInnerHTML(doc.ElementByID("a"), "<div></div>")
+		}
+		if err != nil {
+			t.Fatal(err)
+		}
+		cs := ed.Commit()
+		doc = cs.New
+		if _, err := inc.Update(doc, cs); err != nil {
+			t.Fatal(err)
+		}
+		inc.Layout()
+		if i == 0 {
+			h = 191
+			inc.SetViewport(481, h)
+			inc.Layout()
+		}
+	}
+	fresh := onerender.NewPage(onerender.Options{Width: 481, Height: h})
+	if err := fresh.LoadDocument(doc); err != nil {
+		t.Fatal(err)
+	}
+	if a, b := geoDump(t, inc), geoDump(t, fresh); a != b {
+		t.Errorf("geometry differs from a fresh page\n%s", geoDiff(a, b))
+	}
+}
+
+// A float inside another float is not pulled along by a later box outside
+// their formatting context.
+func TestEditedFloatKeptInItsContext(t *testing.T) {
+	geoCheckEdit(t, `x<div style="float:left;display:flex"><div style="height:60px"><button></button><div></div><div id=e></div>x</div>x</div><div style="display:flex"></div>`,
+		func(ed *onehtml.Editor, e onehtml.Node) error { return ed.SetAttribute(e, "style", "float:left") })
+}
+
+// A box laid out alone is written over the fragment the page shows, which
+// need not be the one of the last layout made of it.
+func TestEditedUnitRelaidAfterOlderLayout(t *testing.T) {
+	geoCheckEdit(t, `<div style="display:flex;flex-direction:column"><div style="display:flex;flex-direction:column"><div><button style="position:fixed"></button><div style="overflow:hidden;width:120px;height:50px;display:inline-flex"><div style="position:sticky"></div><div id=e></div></div></div></div></div>`,
+		func(ed *onehtml.Editor, e onehtml.Node) error { return ed.Remove(e) })
+}
+
+// A float given a fragment of its own is still pulled along by the margin of
+// a later box.
+func TestEditedPulledFloatFragment(t *testing.T) {
+	geoCheckEdit(t, `<div style="float:left"></div><span><div style="overflow:hidden;margin:6px"></div></span><div id=e></div>`,
+		func(ed *onehtml.Editor, e onehtml.Node) error { return ed.SetInnerHTML(e, "x") })
+}
+
+// A positioned box inside a grid item follows the item when the grid's
+// columns move.
+func TestPositionedInGridItemAfterResize(t *testing.T) {
+	doc, err := onehtml.ParseBytes([]byte(`<body style="margin:0"><div style="position:sticky;display:grid;grid-template-columns:1fr auto">x<div><div style="position:absolute"></div></div></div>`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	p := onerender.NewPage(onerender.Options{Width: 480, Height: 360})
+	if err := p.LoadDocument(doc); err != nil {
+		t.Fatal(err)
+	}
+	p.Layout()
+	for _, w := range []float64{307, 480, 200} {
+		p.SetViewport(w, 360)
+		fresh := onerender.NewPage(onerender.Options{Width: w, Height: 360})
+		if err := fresh.LoadDocument(doc); err != nil {
+			t.Fatal(err)
+		}
+		if a, b := geoDump(t, p), geoDump(t, fresh); a != b {
+			t.Fatalf("width %v: geometry differs from a fresh page\n%s", w, geoDiff(a, b))
+		}
+	}
+}
+
 // A block that is replayed from cache after a layout that was not kept still
 // places its positioned descendants from where it now stands.
 func TestEditedPendingAfterTwoEdits(t *testing.T) {
@@ -452,6 +565,8 @@ func TestEditedDisplayCases(t *testing.T) {
 		{"table to block", `<div id=e style="display:table">x<div style="height:30px"></div></div>`, "color:red"},
 		{"split inline to grid", `<div><span id=e><div>a</div></span></div>`, "display:grid"},
 		{"split inline to flex", `<div><span id=e><div>a</div></span></div>`, "display:flex"},
+		{"grid to block", `<div><div id=e style="display:grid"><div><div style="margin:6px"></div><div></div></div><div><div style="height:50px"></div></div></div></div>`, ""},
+		{"fixed to float in a table", `<div style="display:table"><div>a</div><div id=e style="position:fixed">b</div></div><div>c</div>`, "float:left"},
 		{"row to block", `<div style="display:table"><div id=e style="display:table-row">x<div style="height:30px"></div></div></div>`, ""},
 	} {
 		t.Run(c.name, func(t *testing.T) {

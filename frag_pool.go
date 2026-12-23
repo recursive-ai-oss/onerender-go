@@ -43,6 +43,7 @@ type fragPool struct {
 	made, passStart, total int
 	kidsOut                int
 	stack                  []*Fragment
+	was                    []childWas
 	boxes                  []*Box
 	links                  []*Fragment
 	// kids holds spare child lists by capacity class (a power of two).
@@ -199,8 +200,8 @@ func (pl *fragPool) markBoxes(root *Box) {
 		if b.cache != nil {
 			pl.markFrag(b.cache.frag)
 		}
-		if b.cache2 != nil {
-			pl.markFrag(b.cache2.frag)
+		for ca := b.cache2; ca != nil; ca = ca.older {
+			pl.markFrag(ca.frag)
 		}
 		if b.cd().tmemo != nil {
 			pl.markFrag(b.cd().tmemo.frag)
@@ -385,6 +386,9 @@ type queuedFloat struct {
 	stamped bool
 	// closed marks a float whose holder has finished its own layout.
 	closed bool
+	// depth is the number of containing blocks of positioned boxes there
+	// were where the float stands: the ones it is inside of.
+	depth int
 }
 
 // placeFloat lays a float out at y and adds it to the holder's children.

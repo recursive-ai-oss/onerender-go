@@ -179,6 +179,27 @@ type layoutCache struct {
 	x0, y0  float64
 	floats  []floatRec // floats added to the shared formatting context, relative to (cbX, y)
 	pending []pendingPos
+	// links are the steps from the holders of pending up to frag, set again
+	// when the entry is replayed; walk says they could not be followed and all
+	// that lies below frag is linked instead.
+	links []fragLink
+	walk  bool
+	// older is the next of the box's kept layouts, see Box.keepCache.
+	older *layoutCache
+	// pass is the last layout pass that made the entry or used it.
+	pass uint32
+}
+
+// fragLink is one fragment and the fragment that holds it.
+type fragLink struct{ ch, holder *Fragment }
+
+// childWas is where a child fragment stood before the box laid out now placed
+// it, and the fragment that held it then.
+type childWas struct {
+	i          int
+	holder     *Fragment
+	x, y       float64
+	relX, relY float64
 }
 
 type cacheKey struct {
@@ -188,7 +209,12 @@ type cacheKey struct {
 	dir                                                                  Direction
 	pctW, pctE                                                           float64
 	autoH                                                                bool
-	bars                                                                 barSet
+	// What the box's place among its parent's children makes of it (see
+	// flowIn). A box keeps its identity when its parent changes from one kind
+	// of container to another, or a sibling before it starts to clear.
+	newBFC, cbCell, semiStretch, hasPct, absPct, autoW bool
+	absorbTop, adjFloats, ratioFromH, ratioFromW       bool
+	bars                                               barSet
 	// sub hashes the tracks a parent grid imposes on a subgrid.
 	sub uint64
 	// wa is the parent's -webkit- text-align, which moves block children.
@@ -450,7 +476,18 @@ func (c *layoutCtx) flushFloats(y float64) {
 		if q[i].stamped {
 			at = q[i].y
 		}
+		// The float may be laid out from inside a later block, whose positioned
+		// descendants it is not: what it leaves waiting goes to the containing
+		// blocks it stands in (CSS 2.2 section 10.1).
+		pend, fix, d := c.pend, c.pendFix, q[i].depth
+		if d < len(pend) {
+			c.pend, c.pendFix = pend[:d:d], fix[:d:d]
+		}
 		c.placeFloat(q[i].holder, q[i].box, q[i].in, at)
+		if d < len(pend) {
+			copy(pend, c.pend[:d])
+			c.pend, c.pendFix = pend, fix
+		}
 		if q[i].closed {
 			// The block that held it is finished and has converted its
 			// children already, so the float's offsets are made here.
