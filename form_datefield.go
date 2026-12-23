@@ -986,6 +986,14 @@ func (p *Page) dateKey(id NodeID, c *ctl, k KeyInput) bool {
 			s.clearField()
 			p.fieldsChanged(id, c)
 		}
+	case "Enter":
+		// Enter in a field submits the form; on the picker button it is the
+		// button's
+		if !plain || s.onBtn {
+			return false
+		}
+		p.implicitSubmit(id)
+		return true
 	case " ":
 		p.openPopup(id, c)
 		return true

@@ -114,13 +114,14 @@ func (p *Page) keyDown(k KeyInput) {
 		// the page sees it, but it cannot cancel the pick.
 		cancelable, st.upPlain = false, true
 	}
+	focused := st.focus
 	ok := p.dispatchTrusted(target, "keydown", true, cancelable, fill)
 	p.syncAfterListeners()
 	if k.Key == " " && !k.Repeat {
 		// Space activates on release, and only where it went down.
 		st.spaceOn = NoNode
 		if ok {
-			st.spaceOn = st.focus
+			st.spaceOn = focused
 		}
 	}
 	p.restyleInteraction()

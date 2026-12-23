@@ -851,12 +851,21 @@ func (p *Page) controlKey(k KeyInput) bool {
 		}
 		return k.Key == " " || k.Key == "Enter"
 	case ckRange:
+		if k.Key == "Enter" {
+			p.implicitSubmit(id)
+			return true
+		}
 		p.rangeKey(id, c, k)
 		switch k.Key {
 		case "ArrowRight", "ArrowUp", "ArrowLeft", "ArrowDown", "PageUp", "PageDown", "Home", "End":
 			return true
 		}
 	case ckSelectMenu, ckSelectList:
+		// a list box submits the form on Enter; a drop-down keeps the key
+		if k.Key == "Enter" && c.kind == ckSelectList {
+			p.implicitSubmit(id)
+			return true
+		}
 		p.selectKey(id, c, k.Key, k.Modifiers)
 		switch k.Key {
 		case "ArrowDown", "ArrowUp", "Home", "End", "PageUp", "PageDown", " ":
