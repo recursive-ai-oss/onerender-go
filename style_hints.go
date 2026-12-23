@@ -163,7 +163,7 @@ func svgSizeHint(v string) Length {
 }
 
 // applyHints applies the presentational attributes of an element.
-func applyHints(st *Style, n onehtml.Node, styles *onehtml.Styles, dpr float64) {
+func applyHints(st *Style, cs *onehtml.ComputedStyle, n onehtml.Node, styles *onehtml.Styles, dpr float64) {
 	if st.ContentHidden {
 		// An element hidden until found keeps its size and is searchable, so
 		// its contents are not skipped by the default sheet's
@@ -183,10 +183,10 @@ func applyHints(st *Style, n onehtml.Node, styles *onehtml.Styles, dpr float64) 
 			return
 		}
 		if v, ok := n.Get("width"); ok && st.Width.Kind == LengthAuto && !authorSets(styles, n, propIs("width")) {
-			st.Width = svgSizeHint(v)
+			st.Width = svgSizeHint(svgSubstitute(cs, v))
 		}
 		if v, ok := n.Get("height"); ok && st.Height.Kind == LengthAuto && !authorSets(styles, n, propIs("height")) {
-			st.Height = svgSizeHint(v)
+			st.Height = svgSizeHint(svgSubstitute(cs, v))
 		}
 	case "input":
 		// The width and height attributes of an image button size it, with its

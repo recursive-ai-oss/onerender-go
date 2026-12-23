@@ -129,34 +129,41 @@ func (p *Page) svgValue(cs *onehtml.ComputedStyle, name, v string) string {
 	return server + "rgba(" + byt(c.R) + "," + byt(c.G) + "," + byt(c.B) + "," + strconv.FormatFloat(float64(max(0, min(1, c.A))), 'g', 4, 32) + ")"
 }
 
+// svgSubstitute replaces the var() references of an attribute value with the
+// element's custom properties; "" when one cannot be replaced.
+func svgSubstitute(cs *onehtml.ComputedStyle, v string) string {
+	if !strings.Contains(asciiLower(v), "var(") {
+		return v
+	}
+	custom := map[string]string{}
+	// Only the properties the value names: computed custom properties have
+	// no references left in them.
+	for i := 0; i+2 < len(v) && len(custom) < 64; i++ {
+		if v[i] != '-' || v[i+1] != '-' {
+			continue
+		}
+		j := i + 2
+		for j < len(v) && v[j] != ')' && v[j] != ',' && !isSpaceByte(v[j]) {
+			j++
+		}
+		if s := cs.Get(v[i:j]); s != "" {
+			custom[v[i:j]] = s
+		}
+		i = j - 1
+	}
+	s, err := css.SubstituteVars(v, custom)
+	if err != nil {
+		return ""
+	}
+	return s
+}
+
 // svgGeometryValue resolves a geometry attribute that uses var() or a math
 // function to what the SVG renderer reads; "" when it is invalid, which
 // leaves the element as if the attribute were absent. A number without a unit
 // that var() substituted is invalid, as in browsers.
 func (p *Page) svgGeometryValue(id NodeID, cs *onehtml.ComputedStyle, name, v string, u unitCtx) string {
-	if strings.Contains(asciiLower(v), "var(") {
-		custom := map[string]string{}
-		// Only the properties the value names: computed custom properties
-		// have no references left in them.
-		for i := 0; i+2 < len(v) && len(custom) < 64; i++ {
-			if v[i] != '-' || v[i+1] != '-' {
-				continue
-			}
-			j := i + 2
-			for j < len(v) && v[j] != ')' && v[j] != ',' && !isSpaceByte(v[j]) {
-				j++
-			}
-			if s := cs.Get(v[i:j]); s != "" {
-				custom[v[i:j]] = s
-			}
-			i = j - 1
-		}
-		s, err := css.SubstituteVars(v, custom)
-		if err != nil {
-			return ""
-		}
-		v = s
-	}
+	v = svgSubstitute(cs, v)
 	v = trimSpace(v)
 	if hasMathFunc(asciiLower(v)) {
 		// Percentages are of the nearest viewport (SVG 2 section 8.9).

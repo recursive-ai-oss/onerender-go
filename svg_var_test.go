@@ -93,3 +93,13 @@ func TestSVGDeclaredColours(t *testing.T) {
 		}
 	}
 }
+
+// var() in the size attributes of an outer svg sizes it.
+func TestSVGOuterSizeAttributes(t *testing.T) {
+	p := newTestPage(t, `<body style="--w:40px;--u:30"><svg id=a width="var(--w)" height="var(--w)"></svg><svg id=b width="var(--u)" height="var(--none, 25px)"></svg>`, 300, 200)
+	for id, want := range map[string][2]float64{"a": {40, 40}, "b": {30, 25}} {
+		if r, _ := p.BoundingClientRect(byID(t, p, id)); r.W != want[0] || r.H != want[1] {
+			t.Errorf("%s: %v by %v, want %v", id, r.W, r.H, want)
+		}
+	}
+}
