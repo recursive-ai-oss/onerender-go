@@ -295,7 +295,7 @@ All notable changes to this module are documented here. The format follows [Keep
 - A focused control that is disabled loses the focus at the next `Frame`, with `blur` and `focusout`.
 - A box whose type changes between checkbox and radio button keeps its checkedness.
 - `Activate` on an element inside a disabled button dispatches the click; the button does nothing.
-- An image button (`input type=image`) submits its form with the `x` and `y` entries of the point clicked (0 and 0 without a pointer), can be focused and pressed with Enter or Space, and opens popovers. A host that submitted on its click can drop that.
+- An image button (`input type=image`) submits its form with the `x` and `y` entries of the point clicked (counted from its padding edge, so negative on the border; 0 and 0 without a pointer), can be focused and pressed with Enter or Space, and opens popovers. A host that submitted on its click can drop that.
 - Enter in a field submits a form that has no submit button and at most one text field, and Enter on a checkbox or radio button submits as in a text field. The default button is the first submit button in tree order, and `type` is read without regard to case. A `form` attribute that names no form now leaves a control without one.
 - Enter on a focused link clicks it. A host that did this itself would now see two clicks.
 - Space clicks only where its key went down, and not after a listener canceled `keydown`.

@@ -187,8 +187,11 @@ func (p *Page) buttonActivation(id NodeID, c *ctl, ev *Event) {
 			// The selected coordinate (HTML Standard section 4.10.5.1.19): where
 			// a pointer clicked the image, and 0,0 for a click without one.
 			c.imageX, c.imageY = 0, 0
-			if r, ok := p.contentRect(id); ok && ev.fromPointer {
-				c.imageX, c.imageY = max(int(ev.ClientX-r.X), 0), max(int(ev.ClientY-r.Y), 0)
+			if r, ok := p.BoundingClientRect(id); ok && ev.fromPointer {
+				// Browsers measure from the padding edge and round, so a click
+				// on the border gives a negative coordinate.
+				r = p.paddingBox(id, r)
+				c.imageX, c.imageY = imageCoordinate(ev.ptrX-r.X), imageCoordinate(ev.ptrY-r.Y)
 			}
 		}
 		p.requestSubmit(form, id)
@@ -198,6 +201,16 @@ func (p *Page) buttonActivation(id NodeID, c *ctl, ev *Event) {
 			p.resetForm(form)
 		}
 	}
+}
+
+// imageCoordinate is a distance in px as an image button submits it: the
+// nearest integer, within a range every platform's int holds, 0 for a distance
+// that is not a number.
+func imageCoordinate(v float64) int {
+	if math.IsNaN(v) {
+		return 0
+	}
+	return int(math.Round(min(max(v, -1<<30), 1<<30)))
 }
 
 // requestSubmit validates a form and submits it, submitter being the button

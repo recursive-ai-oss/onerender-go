@@ -167,8 +167,11 @@ type Event struct {
 	PropertyName, AnimationName, PseudoElement string
 
 	iface string
-	// fromPointer marks the click a press and release of a pointer made.
+	// fromPointer marks the click a press and release of a pointer made;
+	// ptrX and ptrY are then where the pointer was, with the fraction that
+	// ClientX and ClientY of a click drop.
 	fromPointer bool
+	ptrX, ptrY  float64
 
 	stopped, stoppedImmediate, passive bool
 }

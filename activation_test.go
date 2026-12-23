@@ -121,9 +121,9 @@ func TestSubmitButtons(t *testing.T) {
 				a.do(route, button)
 				want := entries[button]
 				if button == "img" && (route == "mouse" || route == "touch") {
-					// the middle of a 60x30 image inside a 3px border and
-					// 5px padding
-					want = "h=old&img.x=30&img.y=15"
+					// the middle of a 60x30 image with 5px padding, from the padding
+					// edge: the 3px border is not counted
+					want = "h=old&img.x=35&img.y=20"
 				}
 				a.check("submissions", a.subs, []string{want})
 				a.check("events", a.log, []string{"click:" + button, "submit:f"})
@@ -167,7 +167,7 @@ func TestClickListenerAndSubmit(t *testing.T) {
 					var want []string
 					if w, ok := c.subs[button]; ok {
 						if button == "img" && route == "mouse" {
-							w = strings.Replace(w, "x=0&img.y=0", "x=30&img.y=15", 1)
+							w = strings.Replace(w, "x=0&img.y=0", "x=35&img.y=20", 1)
 						}
 						want = []string{w}
 					}
@@ -387,4 +387,21 @@ func TestKeyClickIsTrusted(t *testing.T) {
 	a.do("mouse", "l")
 	a.do("activate", "b")
 	a.check("trusted", trusted, []bool{true, true, true, false})
+}
+
+// The coordinate an image button submits counts from its padding edge and is
+// rounded from where the pointer was, fraction and all.
+func TestImageButtonCoordinate(t *testing.T) {
+	for _, c := range []struct {
+		dx, dy float64
+		want   string
+	}{
+		{20, 15, "h=old&img.x=17&img.y=12"},
+		{1, 2, "h=old&img.x=-2&img.y=-1"},
+		{30.6, 20.4, "h=old&img.x=28&img.y=17"},
+	} {
+		a := newActPage(t, submitForm)
+		a.click("img", c.dx, c.dy, false)
+		a.check("submissions", a.subs, []string{c.want})
+	}
 }

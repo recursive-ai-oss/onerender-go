@@ -161,6 +161,7 @@ func (p *Page) fireMouse(typ string, target NodeID, e ptrEvent, bubbles, cancela
 		}
 		ev.Detail = e.detail
 		ev.fromPointer = typ == EventClick
+		ev.ptrX, ev.ptrY = in.X, in.Y
 	})
 }
 
