@@ -29,6 +29,9 @@ All notable changes to this module are documented here. The format follows [Keep
 - A control that a click listener turns into a checkbox or radio button sends no `input` or `change`.
 - Enter, F4 and Alt with Up or Down open a closed drop-down, as Space already did; Left and Right change its value; the release of a key that opened it stays with the list and no `keyup` reaches the page. A host with a select picker is asked for these keys too.
 
+### Changed
+- Requires onepdf 1.0.3.
+
 ## 1.6.0 - 2026-12-24
 
 ### Added
