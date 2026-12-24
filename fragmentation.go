@@ -1086,8 +1086,11 @@ func inkTops(strip *Fragment, maxDepth int, hoisted map[*Fragment]bool) (tops []
 		f     *Fragment
 		y     float64
 		depth int
+		// column says f is in a column, whose pieces of a cell do not hold
+		// all of its content.
+		column bool
 	}
-	stack := []item{{strip, 0, 0}}
+	stack := []item{{strip, 0, 0, false}}
 	for len(stack) > 0 {
 		it := stack[len(stack)-1]
 		stack = stack[:len(stack)-1]
@@ -1099,11 +1102,11 @@ func inkTops(strip *Fragment, maxDepth int, hoisted map[*Fragment]bool) (tops []
 			if c.H > 0 && (c.Kind == FragLine || c.Kind == FragBox && c.Box != nil && isMonolithicIn(c, FragmentPages)) {
 				tops = append(tops, y)
 			}
-			if c.cd().alignDY > 0 {
+			if c.cd().alignDY > 0 && !it.column {
 				aligned = append(aligned, span{y, y + c.H})
 			}
 			if it.depth < maxDepth && len(c.Children) > 0 {
-				stack = append(stack, item{c, y, it.depth + 1})
+				stack = append(stack, item{c, y, it.depth + 1, it.column || c.Kind == FragColumn})
 			}
 		}
 	}
@@ -3818,7 +3821,7 @@ func unalignCells(f *Fragment, y float64, maxDepth int) *Fragment {
 	var kids []*Fragment
 	for i, c := range f.Children {
 		ct := y - c.Y
-		if maxDepth <= 0 || c.Kind != FragBox && c.Kind != FragColumn || ct <= fragEps || ct >= pageReach(c, maxDepth)-fragEps {
+		if maxDepth <= 0 || c.Kind != FragBox || ct <= fragEps || ct >= pageReach(c, maxDepth)-fragEps {
 			continue
 		}
 		n := unalignCells(c, ct, maxDepth-1)

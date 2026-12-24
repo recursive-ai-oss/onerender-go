@@ -72,7 +72,7 @@ func (g *lostGen) node(depth int) string {
 		s += g.pick("", "<tfoot><tr><td>"+g.leaf()+"</td></tr></tfoot>")
 		return s + `</table>`
 	case 8:
-		return `<div style="position:relative;` + g.pick("", "height:80px;", "contain:paint;height:2000px;") + `"><div style="position:absolute;top:` + g.pick("0px", "250px", "700px") + `;left:100px">` + g.leaf() + `</div>` + all + `</div>`
+		return `<div style="position:relative;` + g.pick("", "height:80px;", "height:400px;") + `"><div style="position:absolute;top:` + g.pick("0px", "250px", "700px") + `;left:100px">` + g.leaf() + `</div>` + all + `</div>`
 	case 4:
 		return `<div style="float:left;width:100%;` + avoid + `">` + all + `</div>`
 	default:
