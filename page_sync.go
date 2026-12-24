@@ -104,6 +104,7 @@ func (p *Page) loadDocument(doc *onehtml.Document, opts ...onehtml.StyleOption) 
 	p.pending = nil
 	p.styleOpts = p.styleOpts[:0]
 	p.propsAt = 0
+	clear(p.extSVG)
 	p.userFrom = 1
 	if p.opts.NoUserAgentStyles {
 		p.styleOpts = append(p.styleOpts, onehtml.WithUserAgentStylesheet(false))

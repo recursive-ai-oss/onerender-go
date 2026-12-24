@@ -30,6 +30,12 @@ func (p *Page) resourceChanged(address string, depth int) bool {
 		}
 	}
 	u := p.resolveURL(address)
+	if _, ok := p.extSVG[u]; ok {
+		delete(p.extSVG, u)
+		p.paintGen++
+		p.tree.dirty = true
+		changed = true
+	}
 	if p.pending[u] != nil {
 		return p.resourceArrived(address, depth) || changed
 	}

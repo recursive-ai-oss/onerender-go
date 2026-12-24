@@ -300,6 +300,9 @@ type Page struct {
 	// propsAt is one past the place in styleOpts of the sheet that holds the
 	// properties of RegisterProperties, or zero.
 	propsAt int
+	// extSVG holds the files use elements refer to, ready to be written into
+	// a drawing.
+	extSVG map[string]string
 
 	nodeFrags [][]fragRect
 	indexed   bool // nodeFrags describes the current fragment tree

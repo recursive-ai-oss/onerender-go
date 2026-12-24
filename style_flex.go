@@ -122,13 +122,17 @@ func parseFlexComputed(st *Style, get func(string) string) {
 	case "column-reverse":
 		f.Direction = FlexColumnReverse
 	}
+	// CSS Flexbox 2 section 5.2: balance may come with wrap or wrap-reverse,
+	// in either order.
 	switch get("flex-wrap") {
 	case "wrap":
 		f.Wrap = FlexWrapWrap
 	case "wrap-reverse":
 		f.Wrap = FlexWrapWrapReverse
-	case "balance":
+	case "balance", "balance wrap", "wrap balance":
 		f.Wrap, f.Balance = FlexWrapWrap, true
+	case "balance wrap-reverse", "wrap-reverse balance":
+		f.Wrap, f.Balance = FlexWrapWrapReverse, true
 	}
 	f.LineCount = 1
 	if n, err := strconv.Atoi(trimSpace(get("flex-line-count"))); err == nil && n > 1 {

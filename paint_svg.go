@@ -296,6 +296,7 @@ func (q *painter) paintSVG(f *Fragment, op *paintOp) {
 		return
 	}
 	q.l.SetNode(f.Node)
+	markup = q.withExternalUses(f.Node, markup)
 	markup = q.withExternalClipDefs(markup)
 	rect := g.cb
 	if z := st.effZoom(); z != 1 && !strings.Contains(asciiLower(markup[:min(len(markup), 1024)]), "viewbox=") {

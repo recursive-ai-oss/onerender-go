@@ -14,9 +14,11 @@ All notable changes to this module are documented here. The format follows [Keep
 - `ScrollIntoViewOptions.OnlyIfNeeded`, as `scrollIntoViewIfNeeded` scrolls.
 
 ### Changed
+- A `use` element can refer into another file of the document's origin, read through the host's resolver.
 - With `Options.Scripting` set, `noscript` elements are not rendered, and the one-call functions of `render` and nested documents parse with scripting on.
 
 ### Fixed
+- `flex-wrap: balance` with three or more lines gives earlier lines the extra items, as browsers do, where one line could be left far shorter than the rest.
 - A press outside a frame that holds focus moves focus back after `pointerdown` and `mousedown`, not before, and not at all when `mousedown` is canceled.
 - A click on a `summary` whose listeners remove it, move it out of its `details` or put another summary before it no longer opens or closes that `details` element: whether it is still the summary is asked after the listeners have run.
 
