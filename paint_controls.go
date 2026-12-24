@@ -96,6 +96,29 @@ func applyNative(st *Style, cs *onehtml.ComputedStyle, n onehtml.Node, styles *o
 	}
 }
 
+// applyNativeBox drops the box properties a control with its native look
+// does not take (observed in browsers): a check box and a radio button have no
+// padding or border of their own, and the label of an input button keeps the
+// normal line height.
+func applyNativeBox(st *Style, n onehtml.Node) {
+	if n.Name() != "input" || st.nat.off {
+		return
+	}
+	a, ok := n.Attribute("type")
+	if !ok {
+		return
+	}
+	switch asciiLower(trimSpace(a.Value())) {
+	case "checkbox", "radio":
+		for i := range st.Padding {
+			st.Padding[i] = PxLength(0)
+		}
+		setBorderAll(st, 0, BorderNone, nil)
+	case "button", "submit", "reset":
+		st.LineHeightNormal, st.LineHeightNumber, st.LineHeight = true, 0, 0
+	}
+}
+
 // selectIsListbox reports whether a select element is a list box rather than
 // a drop-down: it allows several choices or asks for more than one row.
 func selectIsListbox(n onehtml.Node) bool {
@@ -856,6 +879,9 @@ func (q *painter) paintStyledSwatch(node NodeID, g *boxGeom, st *Style) {
 		return
 	}
 	fc := &faceCtx{q: q, node: node, st: st, g: g, off: q.p.Disabled(node), idx: 64}
+	if fc.styledSwatch(c) {
+		return
+	}
 	if r, ok := q.p.facePart(node, c, ControlPartColorSwatch); ok {
 		fc.swatch(c, r)
 	}

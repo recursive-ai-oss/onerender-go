@@ -24,7 +24,9 @@ func (c *faceCtx) colorFace(ctl *ctl, bb Rect) {
 	// the face is zoomed with the control
 	z := float64(c.st.effZoom())
 	c.ring(bb, 0, z, edge)
-	c.swatch(ctl, Rect{bb.X + 4*z, bb.Y + 5*z, bb.W - 8*z, bb.H - 10*z})
+	if !c.styledSwatch(ctl) {
+		c.swatch(ctl, Rect{bb.X + 4*z, bb.Y + 5*z, bb.W - 8*z, bb.H - 10*z})
+	}
 }
 
 // swatch paints the colour of a colour input in its swatch box, with the thin

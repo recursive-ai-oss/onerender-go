@@ -521,8 +521,7 @@ func boxStyleOK(b *Box, st *Style) bool {
 		k, atomic, oof = flexItemKind(st)
 	}
 	// A float and a positioned box are both out of flow, but the box tree is
-	// built differently around them: a table wraps the one in a cell, not the
-	// other (CSS 2.2 section 17.2.1).
+	// built differently around them.
 	return k != BoxInline && b.Kind == k && b.Atomic == atomic && b.OutOfFlow == oof && isFloat(b.Style) == isFloat(st) && st.Display != DisplayNone && st.Display != DisplayContents &&
 		tableClass(b.Style.Display) == tableClass(st.Display)
 }

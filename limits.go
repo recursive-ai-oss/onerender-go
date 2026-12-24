@@ -35,7 +35,9 @@ type Limits struct {
 	// MaxTreeNodes is the most live nodes the styled tree holds, counting
 	// every element and text node made with [Tree.NewElement] and
 	// [Tree.NewText] that is not freed. A node made past it is refused: the
-	// constructor returns [NoNode]. Default and ceiling 2,000,000.
+	// constructor returns [NoNode]. A document with more elements and text
+	// nodes is not loaded at all: [Page.LoadDocument] returns an error that
+	// matches [ErrLimit]. Default and ceiling 2,000,000.
 	MaxTreeNodes int
 	// MaxTreeDepth is the deepest nesting of the styled tree. A child that
 	// would sit deeper is left detached by [Tree.AppendChild] and

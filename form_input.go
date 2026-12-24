@@ -88,17 +88,21 @@ type interaction struct {
 	dragCand           dragCandidate // a press that may become a drag
 	// dragEnded is a drag from this page whose drop the host fed back to it,
 	// until [Page.FinishDrag] ends it.
-	dragEnded     *extDrag
-	compQuiet     bool // a composition ended by a blur makes no input event
-	pendingTap    *tapInfo
-	pageBlurred   bool   // focus left the page by Tab
-	suppressMouse bool   // a canceled pointerdown keeps mouse events away until release
-	drag          NodeID // the text control a selection drag is in
-	dragRange     NodeID // the range being dragged
-	rangeFrom     string // its value when the drag began
-	navStart      NodeID // the sequential navigation starting point, when hasNav
-	hasNav        bool
-	xd            *extDrag // the drag in progress
+	dragEnded  *extDrag
+	compQuiet  bool // a composition ended by a blur makes no input event
+	pendingTap *tapInfo
+	press      longPress
+	// pressSelections counts the default actions of long presses, which a
+	// frame must see even when only a selection changed.
+	pressSelections int
+	pageBlurred     bool   // focus left the page by Tab
+	suppressMouse   bool   // a canceled pointerdown keeps mouse events away until release
+	drag            NodeID // the text control a selection drag is in
+	dragRange       NodeID // the range being dragged
+	rangeFrom       string // its value when the drag began
+	navStart        NodeID // the sequential navigation starting point, when hasNav
+	hasNav          bool
+	xd              *extDrag // the drag in progress
 	// drop-down
 	open    NodeID
 	hi      int
@@ -140,7 +144,7 @@ func (p *Page) SetDoubleClick(interval, distance float64) {
 }
 
 // SetTime sets the host time in ms. It stamps events, drives the caret's
-// blinking and moves transitions and animations, whose events are delivered
+// blinking, makes the long press that is due and moves transitions and animations, whose events are delivered
 // before it returns; time never goes back.
 func (p *Page) SetTime(ms float64) {
 	in := p.in()
@@ -152,6 +156,7 @@ func (p *Page) SetTime(ms float64) {
 	p.smoothAdvance()
 	p.imageAdvance()
 	p.dragRepeat()
+	p.longPressAdvance()
 	p.advanceFrames(in.now)
 	p.idleTrim()
 }
@@ -180,6 +185,7 @@ func (p *Page) advance(ms float64) {
 	p.imageAdvance()
 	p.mediaAdvance()
 	p.dragRepeat()
+	p.longPressAdvance()
 	p.advanceFrames(p.in().now)
 	p.idleTrim()
 }

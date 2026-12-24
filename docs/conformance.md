@@ -28,3 +28,9 @@ onerender is written for Go from the specifications. It is judged by an internal
 | **Total** | **3248** | **3245** | **3** |
 
 The 3 are rare layouts and one pseudo-element: balanced multi-column fill (1), absolutely positioned boxes in a right-to-left block inside the columns of a `vertical-rl` multi-column container (1), and the `::selection` background of a placeholder (1).
+
+## Where onerender differs from Chrome on purpose
+
+The suite's expectations come from Chrome. Where a specification is clear, the web-platform tests agree with it and Chrome does otherwise, onerender follows the specification:
+
+- A flex item with `visibility: collapse` takes no room on the main axis and leaves its line the cross size it had with it (CSS Flexbox 1 sections 4.4 and 9.4). Chrome treats such an item as hidden: it keeps its place.

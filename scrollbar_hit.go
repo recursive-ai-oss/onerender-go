@@ -22,7 +22,7 @@ func (p *Page) IsOverScrollbar(x, y float64) bool {
 		return false
 	}
 	// The viewport's bars lie over everything else at the window's edge.
-	if p.root.scr != nil && p.root.Box != nil && inBars(p.root.scr, barThickness(p.rootBarStyle(), p.opts.Scrollbars), x, y) {
+	if p.root.scr != nil && p.root.Box != nil && inBars(p.root.scr, p.rootBarStyle(), p.opts.Scrollbars, x, y) {
 		return true
 	}
 	res, ok := p.hitLocal(x, y)
@@ -39,7 +39,7 @@ func (p *Page) IsOverScrollbar(x, y float64) bool {
 	if f == nil || f == p.root || f.scr == nil || f.Box == nil {
 		return false
 	}
-	return inBars(f.scr, barThickness(f.Box.Style, p.opts.Scrollbars), res.LocalX, res.LocalY)
+	return inBars(f.scr, f.Box.Style, p.opts.Scrollbars, res.LocalX, res.LocalY)
 }
 
 // rootBarStyle is the style whose scrollbar-width the viewport's bars follow.
@@ -54,20 +54,21 @@ func (p *Page) rootBarStyle() *Style {
 // (viewport space for the viewport), is on one of the box's bars or on the
 // corner between them. A bar of a box whose inline-end side is the left (a
 // right-to-left box) lies in the room the box keeps on that side.
-func inBars(sd *scrollData, thick, x, y float64) bool {
-	if thick <= 0 || sd.bars == (barSet{}) {
+func inBars(sd *scrollData, st *Style, mode ScrollbarMode, x, y float64) bool {
+	v, h := barWidths(st, mode)
+	if v <= 0 && h <= 0 || sd.bars == (barSet{}) {
 		return false
 	}
-	barX := sd.barX(thick)
+	barX := sd.barX(v)
 	in := func(rx, ry, rw, rh float64) bool {
 		return x >= rx && x < rx+rw && y >= ry && y < ry+rh
 	}
 	switch {
-	case sd.bars.v && in(barX, sd.cy, thick, sd.ch):
+	case sd.bars.v && in(barX, sd.cy, v, sd.ch):
 		return true
-	case sd.bars.h && in(sd.cx, sd.cy+sd.ch, sd.cw, thick):
+	case sd.bars.h && in(sd.cx, sd.cy+sd.ch, sd.cw, h):
 		return true
-	case sd.bars.v && sd.bars.h && in(barX, sd.cy+sd.ch, thick, thick):
+	case sd.bars.v && sd.bars.h && in(barX, sd.cy+sd.ch, v, h):
 		return true
 	}
 	return false

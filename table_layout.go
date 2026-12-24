@@ -556,7 +556,8 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 						// the content height the style asks for, as any scroll
 						// container does; the other alignments add the bar to
 						// it (observed in browsers).
-						v -= barThickness(cb.Style, c.p.opts.Scrollbars)
+						_, bh := barWidths(cb.Style, c.p.opts.Scrollbars)
+						v -= bh
 					}
 				}
 				cl.h = math.Max(cl.h, v)
@@ -628,7 +629,10 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 		if m.rows[r].collapsed {
 			continue
 		}
-		var below float64
+		// How far the cells aligned on the baseline reach below it. It is
+		// negative when content overflows a cell that is shorter than its own
+		// baseline, and then the row is not made taller for it.
+		below := math.Inf(-1)
 		var other float64
 		for _, ci := range m.rows[r].cells {
 			cl := &m.cells[ci]
@@ -641,7 +645,10 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 				other = math.Max(other, cl.h)
 			}
 		}
-		h := math.Max(rowBase[r]+below, other)
+		h := other
+		if !math.IsInf(below, -1) {
+			h = math.Max(h, rowBase[r]+below)
+		}
 		if m.rows[r].zero {
 			h = 0
 		}
@@ -1275,36 +1282,6 @@ func (c *layoutCtx) layoutTable(b *Box, in flowIn) blockOut {
 		// so an inline-block around one keeps the bottom-edge baseline. A flex
 		// item or a table cell aligns on it.
 		frag.hasBase, frag.baseline, frag.lastBase = true, fbase, fbase
-	}
-	// Absolutely positioned children of the table box take no part in the
-	// grid; their static position is the table's content origin (CSS 2.2
-	// section 10.6.4).
-	if len(c.pend) > 0 && al == nil {
-		add := func(ch *Box) {
-			if ch.OutOfFlow && ch.Style.Float == FloatNone {
-				fixed := ch.Style.Position == PositionFixed
-				idx := c.pendIndex(fixed)
-				c.pend[idx] = append(c.pend[idx], pendingPos{box: ch, holder: frag, relX: te.bl, relY: gridY + te.bt, fixed: fixed, rtl: st.Direction == DirectionRTL})
-			}
-		}
-		// Those of a row group or a row are not part of the grid either.
-		addRowKids := func(row *Box) {
-			if !row.OutOfFlow && row.Style.Display == DisplayTableRow && !rowIsCB(row) {
-				for _, r := range row.Children {
-					add(r)
-				}
-			}
-		}
-		for _, ch := range b.Children {
-			add(ch)
-			addRowKids(ch)
-			if !ch.OutOfFlow && isTableRowGroup(ch.Style.Display) {
-				for _, k := range ch.Children {
-					add(k)
-					addRowKids(k)
-				}
-			}
-		}
 	}
 	if cbForAbs {
 		list := c.pend[len(c.pend)-1]

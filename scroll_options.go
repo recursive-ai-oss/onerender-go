@@ -66,6 +66,11 @@ type ScrollIntoViewOptions struct {
 	// considered: block is vertical, inline horizontal.
 	Block, Inline ScrollAlign
 	Container     ScrollContainer
+	// OnlyIfNeeded scrolls no more than it has to, as scrollIntoViewIfNeeded
+	// does, on each axis of each scrollport on its own: an element wholly in
+	// sight stays, one partly in sight moves to the nearest edge, and Block and
+	// Inline say where one out of sight goes.
+	OnlyIfNeeded bool
 }
 
 // smoothScroll is a scroll animation of one scroller.
@@ -163,8 +168,14 @@ func (p *Page) ScrollIntoViewWith(id NodeID, o ScrollIntoViewOptions) {
 		ox, oy := p.scrollOf(n, sd)
 		top, bottom := er.Y-shiftY-mt, er.Y-shiftY+er.H+mb
 		left, right := er.X-shiftX-ml, er.X-shiftX+er.W+mr
-		ny := oy + alignDelta(o.Block, ScrollAlignStart, top, bottom, port.Y+pt, port.Y+port.H-pb)
-		nx := ox + alignDelta(o.Inline, ScrollAlignNearest, left, right, port.X+pl, port.X+port.W-pr)
+		ny, nx := oy, ox
+		block, inline := o.Block, o.Inline
+		if o.OnlyIfNeeded {
+			block = alignIfNeeded(block, top, bottom, port.Y+pt, port.Y+port.H-pb)
+			inline = alignIfNeeded(inline, left, right, port.X+pl, port.X+port.W-pr)
+		}
+		ny += alignDelta(block, ScrollAlignStart, top, bottom, port.Y+pt, port.Y+port.H-pb)
+		nx += alignDelta(inline, ScrollAlignNearest, left, right, port.X+pl, port.X+port.W-pr)
 		nx, ny = sd.clampX(nx), sd.clampY(ny)
 		plans = append(plans, plan{n, nx, ny, p.wantsSmooth(n, o.Behavior)})
 		shiftX += nx - ox
@@ -184,6 +195,17 @@ func (p *Page) ScrollIntoViewWith(id NodeID, o ScrollIntoViewOptions) {
 	if h := p.host; h != nil && p.fdepth <= maxFrameDepth && o.Container == ScrollContainerAll {
 		h.parent.ScrollIntoViewWith(h.el, o)
 	}
+}
+
+// alignIfNeeded is where an element goes under
+// [ScrollIntoViewOptions].OnlyIfNeeded: one partly in sight moves to the
+// nearest edge, which leaves one wholly in sight where it is, and only one out
+// of sight goes to align (observed in browsers).
+func alignIfNeeded(align ScrollAlign, start, end, portS, portE float64) ScrollAlign {
+	if end > portS && start < portE {
+		return ScrollAlignNearest
+	}
+	return align
 }
 
 // alignDelta is how far a scrollport has to move so an element spanning

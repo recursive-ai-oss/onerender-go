@@ -566,6 +566,12 @@ func (p *Page) refreshControl(id NodeID, c *ctl) {
 			v, _ := t.Attr(id, "value")
 			c.value = sanitizeColor(v)
 		}
+		// An automatic height holds the swatch and the room around it.
+		if look, ok := p.swatchLookOf(id); ok {
+			c.autoH = look.height()
+		} else {
+			c.autoH = float64(10 * st.effZoom())
+		}
 	case ckFile:
 		p.syncFileFace(id, c)
 		c.center = true
@@ -648,13 +654,19 @@ func (p *Page) refreshControl(id NodeID, c *ctl) {
 		if bare {
 			c.autoW = math.Ceil(maxw) // no arrow to make room for
 		}
-		// A drop-down's label is one line of the normal height whatever the
-		// author's line-height says (observed in browsers).
+		// The label of a drop-down with its native face is one line of the
+		// normal height whatever the author's line-height says (observed in
+		// browsers).
 		normal := *st
 		normal.LineHeightNormal = true
 		_, nm, _ := p.lineBox(&normal)
 		// Whole pixels of ascent and descent, with no line gap.
 		c.autoH = math.Round(nm.ascent) + math.Round(nm.descent)
+		if bare && !st.LineHeightNormal {
+			// Without the native face the author's line height counts.
+			line, _, _ := p.lineBox(st)
+			c.autoH = line
+		}
 		// The label sits in an inner block that keeps one pixel above and
 		// below it whatever padding the author gives the select (observed in
 		// browsers).

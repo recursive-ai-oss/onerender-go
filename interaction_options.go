@@ -41,11 +41,15 @@ type InputOptions struct {
 	// primary button held, from a press on a draggable element before the
 	// drag starts and dragstart fires (default 4).
 	DragStartDistance float64
+	// LongPressDelay is how long in ms of host time a finger is held still
+	// before it is a long press (default 680), for hosts that follow an
+	// accessibility setting. See [Page.NextLongPressTime].
+	LongPressDelay float64
 }
 
 // DefaultInputOptions returns the options a page starts with.
 func DefaultInputOptions() InputOptions {
-	return InputOptions{DoubleClickInterval: 500, DoubleClickDistance: 5, LineScrollPixels: 40, PageScrollFraction: 0.875, DragStartDistance: 4}
+	return InputOptions{DoubleClickInterval: 500, DoubleClickDistance: 5, LineScrollPixels: 40, PageScrollFraction: 0.875, DragStartDistance: 4, LongPressDelay: longPressDelay}
 }
 
 // SetInputOptions replaces the input model. A zero or negative number takes
@@ -66,6 +70,9 @@ func (p *Page) SetInputOptions(o InputOptions) {
 	}
 	if o.DragStartDistance <= 0 || o.DragStartDistance != o.DragStartDistance {
 		o.DragStartDistance = d.DragStartDistance
+	}
+	if !(o.LongPressDelay > 0) {
+		o.LongPressDelay = d.LongPressDelay
 	}
 	if o.IdleTrimInterval < 0 || o.IdleTrimInterval != o.IdleTrimInterval {
 		o.IdleTrimInterval = 0
