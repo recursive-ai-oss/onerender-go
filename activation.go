@@ -23,6 +23,11 @@ type clickAct struct {
 	el   NodeID // the control, the label, or the summary (or details for its default one)
 	on   NodeID // the click's target
 	pre  *activation
+	// checkable says the control was a checkbox or radio button when the
+	// click reached it: one that a listener turns into either does nothing.
+	checkable bool
+	// below holds, for a label, the nodes the click passed on its way up to it.
+	below []NodeID
 }
 
 // activation is what legacy-pre-activation changed, to put back when a
@@ -63,11 +68,21 @@ func (p *Page) activationTarget(target NodeID, ev *Event) clickAct {
 		a.kind, a.el = actSummary, s
 		return a
 	}
+	inside := false // in interactive content below what is looked at
 	for n, depth := target, 0; n != NoNode && t.valid(n) && depth < 1<<16; n, depth = t.nodes[n].parent, depth+1 {
 		if depth > 0 && !ev.Bubbles {
 			break
 		}
 		if t.nodes[n].synth {
+			continue
+		}
+		if inside {
+			// Only a label looks past interactive content, and asks again after
+			// the listeners whether it still is.
+			if t.nodes[n].tag == "label" {
+				a.kind, a.el, a.below = actLabel, n, p.pathBelow(target, n)
+				return a
+			}
 			continue
 		}
 		if c := p.control(n); c != nil {
@@ -76,6 +91,7 @@ func (p *Page) activationTarget(target NodeID, ev *Event) clickAct {
 				// no activation behavior: an ancestor's applies
 			default:
 				a.kind, a.el = actControl, n
+				a.checkable = c.kind == ckCheckbox || c.kind == ckRadio
 				return a
 			}
 		}
@@ -83,20 +99,29 @@ func (p *Page) activationTarget(target NodeID, ev *Event) clickAct {
 		case "a", "area":
 			// Following the link is the host's; the click stays the link's.
 			if attrHas(t, n, "href") {
-				return a
+				inside = true
 			}
 			continue
 		case "label":
-			a.kind, a.el = actLabel, n
+			a.kind, a.el, a.below = actLabel, n, p.pathBelow(target, n)
 			return a
 		case "meter", "progress":
 			continue
 		}
 		if p.interactiveContent(n) {
-			return a
+			inside = true
 		}
 	}
 	return a
+}
+
+// pathBelow returns the nodes from target up to, and without, its ancestor el.
+func (p *Page) pathBelow(target, el NodeID) []NodeID {
+	var path []NodeID
+	for n := target; n != el && n != NoNode; n = p.tree.nodes[n].parent {
+		path = append(path, n)
+	}
+	return path
 }
 
 // dispatchClick dispatches a click and runs the activation behavior around it.
@@ -190,7 +215,9 @@ func (p *Page) runActivation(a clickAct, ev *Event) {
 	case actScrollPseudo:
 		p.scrollPseudoActivate(a.el)
 	case actSummary:
-		p.summaryActivate(a.el)
+		if p.clickStayed(a.el, a.on) {
+			p.summaryActivate(a.el)
+		}
 	case actLabel:
 		p.labelActivation(a, ev)
 	case actControl:
@@ -200,16 +227,20 @@ func (p *Page) runActivation(a clickAct, ev *Event) {
 		}
 		switch c.kind {
 		case ckCheckbox, ckRadio:
-			p.checkedActivation(a, c)
+			if a.checkable {
+				p.checkedActivation(a, c)
+			}
 		case ckButton, ckInputButton, ckImage:
-			p.buttonActivation(a.el, c, ev)
+			if p.clickStayed(a.el, a.on) {
+				p.buttonActivation(a.el, c, ev)
+			}
 		case ckFile:
 			if t.attached(a.el) && !p.Disabled(a.el) {
 				p.chooseFiles(a.el, c)
 			}
 		case ckColor:
 			// a press on the swatch has opened the picker itself
-			if !ev.fromPointer && p.in().open != a.el && !p.Disabled(a.el) {
+			if !ev.fromPointer && p.in().open != a.el && t.attached(a.el) && !p.Disabled(a.el) {
 				p.openPopup(a.el, c)
 			}
 		}
@@ -237,14 +268,44 @@ func (p *Page) checkedActivation(a clickAct, c *ctl) {
 	p.restyleInteraction()
 }
 
+// clickStayed reports whether a button or summary still has the click that
+// reached it: the listeners may have moved the clicked node elsewhere in the
+// document, or under interactive content, and then nothing happens. A clicked
+// node they removed altogether changes nothing (observed in browsers).
+func (p *Page) clickStayed(el, on NodeID) bool {
+	return !p.rooted(on) || p.reaches(on, el)
+}
+
+// reaches reports whether el is on or an ancestor of it, with no interactive
+// content on the way.
+func (p *Page) reaches(on, el NodeID) bool {
+	for n := on; n != NoNode; n = p.tree.nodes[n].parent {
+		if n == el {
+			return true
+		}
+		if p.interactiveContent(n) {
+			break
+		}
+	}
+	return false
+}
+
 // labelActivation forwards a label's click to its control, unless interactive
 // content stands between the target and the label: that click is its own
-// (HTML Standard sections 4.10.4 and 3.2.5.2.7).
+// (HTML Standard sections 4.10.4 and 3.2.5.2.7). It is asked after the
+// listeners, of the nodes the click passed on its way to the label: one that
+// they moved still counts as it did, and one that has become or stopped being
+// interactive content counts as it is now (observed in browsers).
 func (p *Page) labelActivation(a clickAct, ev *Event) {
 	// a label a listener took out of the document forwards nothing
 	// (observed in browsers)
 	if !p.tree.attached(a.el) {
 		return
+	}
+	for _, n := range a.below {
+		if p.tree.valid(n) && p.interactiveContent(n) {
+			return
+		}
 	}
 	lc := p.labelControl(a.el)
 	if lc == NoNode || lc == a.on || isAncestorOrSelf(p.tree, lc, a.on) {

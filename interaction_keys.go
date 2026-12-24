@@ -150,8 +150,8 @@ func (p *Page) keyDown(k KeyInput) {
 		p.restyleInteraction() // :open follows the drop-down or picker
 	}
 	if st.open != wasOpen && st.open == st.focus && st.open != NoNode {
-		// A picker a key opened keeps the matching key release.
-		if c := p.control(st.open); c != nil && (c.dt != nil || c.kind == ckColor) {
+		// A picker or list a key opened keeps the matching key release.
+		if c := p.control(st.open); c != nil && (c.dt != nil || c.kind == ckColor || c.kind == ckSelectMenu) {
 			st.dropUp = true
 		}
 	}
