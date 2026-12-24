@@ -6,7 +6,7 @@ All notable changes to this module are documented here. The format follows [Keep
 
 ### Added
 - `Page.ResourceChanged`: the host answers an address with something else, and the page reads it again and repaints what shows it.
-- `Page.RegisterProperties`: registers custom properties for the loaded document, as `CSS.registerProperty` does.
+- `Page.RegisterProperties`: registers custom properties for the loaded document, as `CSS.registerProperty` does, and returns an error for a list it refuses.
 - `Page.SetVideoFrame`: the current frame of a video, for a host that decodes it without a `MediaHost`.
 - `Options.HostRunsInvokers`: the host runs `popovertarget` and `commandfor` buttons itself.
 - `Page.SetScripting` changes `Options.Scripting` on a loaded page.
@@ -16,7 +16,6 @@ All notable changes to this module are documented here. The format follows [Keep
 ### Changed
 - Check boxes and radio buttons with their native look take no padding or border, an input button keeps the normal line height, and a drop-down with `appearance: none` takes the author's line height, as in browsers.
 - With classic scroll bars, viewport units leave out a bar the root element shows with `overflow: scroll`.
-- `::-webkit-scrollbar` rules and the parts of a colour input, `::-webkit-color-swatch-wrapper` and `::-webkit-color-swatch`, shape and paint them.
 - A `use` element can refer into another file of the document's origin, read through the host's resolver.
 - With `Options.Scripting` set, `noscript` elements are not rendered, and the one-call functions of `render` and nested documents parse with scripting on.
 
