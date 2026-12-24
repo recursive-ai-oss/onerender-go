@@ -432,6 +432,16 @@ func (c *layoutCtx) fixedLayoutColumns(m *tblModel, avail float64) (w []float64,
 			pctPx += w[j]
 		}
 	}
+	// Percentages that do not fit beside the length columns are scaled down
+	// to what is left (observed in browsers).
+	if left := math.Max(avail-sumSpec, 0); pctPx > left {
+		for j := range w {
+			if pct[j] >= 0 {
+				w[j] = float64(w[j]*left) / pctPx
+			}
+		}
+		pctPx = left
+	}
 	need = sumSpec
 	for j := 0; j < n; j++ {
 		if !m.cols[j].collapsed && pct[j] < 0 && spec[j] >= 0 {
@@ -449,19 +459,21 @@ func (c *layoutCtx) fixedLayoutColumns(m *tblModel, avail float64) (w []float64,
 		}
 	case rest > 0:
 		// Every column has a width and the table is wider: share the rest
-		// in proportion to the widths.
+		// among the length columns in proportion to their widths, or among
+		// all of them when there is no length to go by (observed in
+		// browsers).
+		lengths := sumSpec > 0
+		takes := func(j int) bool { return !m.cols[j].collapsed && (!lengths || pct[j] < 0) }
 		var tot float64
-		for _, x := range w {
-			tot += x
-		}
 		live := 0
-		for j := range w {
-			if !m.cols[j].collapsed {
+		for j, x := range w {
+			if takes(j) {
+				tot += x
 				live++
 			}
 		}
 		for j := range w {
-			if m.cols[j].collapsed {
+			if !takes(j) {
 				continue
 			}
 			if tot > 0 {
