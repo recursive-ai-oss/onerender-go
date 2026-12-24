@@ -56,8 +56,9 @@ func (p *Page) activateSummary(id NodeID) {
 	p.userActivate(id)
 }
 
-// summaryActivation returns the details element a click on target toggles,
-// or NoNode. Interactive content inside a summary keeps its click to itself
+// summaryActivation returns what a click on target activates to open or close
+// a details element: its summary, the details element itself for the default
+// summary, or NoNode. Interactive content inside a summary keeps its click to itself
 // (HTML Standard section 4.11.2, the summary activation behaviour).
 func (p *Page) summaryActivation(target NodeID, ev *Event) NodeID {
 	t := p.tree
@@ -70,8 +71,8 @@ func (p *Page) summaryActivation(target NodeID, ev *Event) NodeID {
 	for a := target; a != NoNode && t.valid(a); a = t.nodes[a].parent {
 		switch t.nodes[a].tag {
 		case "summary":
-			if d := p.detailsOfSummary(a); d != NoNode {
-				return d
+			if p.detailsOfSummary(a) != NoNode {
+				return a
 			}
 		case "a", "area":
 			if attrHas(t, a, "href") {
@@ -90,6 +91,20 @@ func (p *Page) summaryActivation(target NodeID, ev *Event) NodeID {
 		}
 	}
 	return NoNode
+}
+
+// summaryActivate is the summary activation behaviour (HTML Standard section
+// 4.11.2). Whether the element is still the summary for its parent details is
+// asked now, after the click listeners, which may have removed or moved it.
+func (p *Page) summaryActivate(el NodeID) {
+	if !p.tree.valid(el) {
+		return
+	}
+	if d := p.detailsOfSummary(el); d != NoNode {
+		p.toggleDetails(d)
+	} else if p.lacksSummary(el) {
+		p.toggleDetails(el)
+	}
 }
 
 // onDefaultSummary reports whether a point in viewport px lies on the default

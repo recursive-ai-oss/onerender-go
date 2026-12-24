@@ -20,7 +20,7 @@ const (
 
 type clickAct struct {
 	kind actKind
-	el   NodeID // the control, the label or the details element
+	el   NodeID // the control, the label, or the summary (or details for its default one)
 	on   NodeID // the click's target
 	pre  *activation
 }
@@ -59,8 +59,8 @@ func (p *Page) activationTarget(target NodeID, ev *Event) clickAct {
 		a.kind, a.el = actScrollPseudo, target
 		return a
 	}
-	if d := p.summaryActivation(target, ev); d != NoNode {
-		a.kind, a.el = actSummary, d
+	if s := p.summaryActivation(target, ev); s != NoNode {
+		a.kind, a.el = actSummary, s
 		return a
 	}
 	for n, depth := target, 0; n != NoNode && t.valid(n) && depth < 1<<16; n, depth = t.nodes[n].parent, depth+1 {
@@ -190,7 +190,7 @@ func (p *Page) runActivation(a clickAct, ev *Event) {
 	case actScrollPseudo:
 		p.scrollPseudoActivate(a.el)
 	case actSummary:
-		p.toggleDetails(a.el)
+		p.summaryActivate(a.el)
 	case actLabel:
 		p.labelActivation(a, ev)
 	case actControl:
