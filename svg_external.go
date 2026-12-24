@@ -94,6 +94,24 @@ func (q *painter) withExternalUses(root NodeID, markup string) string {
 	return markup
 }
 
+// svgFileRoot returns the svg element of a file read by the HTML parser, which
+// puts it in a body as foreign content.
+func svgFileRoot(doc *onehtml.Document) onehtml.Node {
+	var n onehtml.Node
+	if html := doc.DocumentElement(); html.Valid() {
+		for c := html.FirstChild(); c.Valid(); c = c.NextSibling() {
+			if c.Kind() == onehtml.ElementNode && c.Name() == "body" {
+				for n = c.FirstChild(); n.Valid(); n = n.NextSibling() {
+					if n.Kind() == onehtml.ElementNode && n.Name() == "svg" {
+						return n
+					}
+				}
+			}
+		}
+	}
+	return n
+}
+
 // externalSVG returns the content of an SVG file's root element with idMark
 // before every id and reference to one. Scripts and style sheets are left out:
 // a style sheet would apply to the drawing that refers to the file.
@@ -109,7 +127,7 @@ func (p *Page) externalSVG(addr string) (string, bool) {
 	if err != nil {
 		return "", false
 	}
-	root := doc.DocumentElement()
+	root := svgFileRoot(doc)
 	if !root.Valid() {
 		return "", false
 	}

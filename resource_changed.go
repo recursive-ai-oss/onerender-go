@@ -36,6 +36,8 @@ func (p *Page) resourceChanged(address string, depth int) bool {
 		p.tree.dirty = true
 		changed = true
 	}
+	_, hosted := p.hostImgs[u]
+	delete(p.hostImgs, u)
 	if p.pending[u] != nil {
 		return p.resourceArrived(address, depth) || changed
 	}
@@ -77,7 +79,7 @@ func (p *Page) resourceChanged(address string, depth int) bool {
 			nodes = append(nodes, id)
 		}
 	}
-	if len(keys) == 0 && use == 0 && len(nodes) == 0 {
+	if len(keys) == 0 && use == 0 && len(nodes) == 0 && !hosted {
 		return changed
 	}
 	p.refreshAfterArrival(use, nodes)
