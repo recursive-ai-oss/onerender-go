@@ -44,10 +44,16 @@ All notable changes to this module are documented here. The format follows [Keep
 - Printing no longer loses text that overflows or hangs below a box: the
   content of floats, boxes taller than a page inside columns, floats beside the
   space a page break drops, and tables inside floats that repeat their header.
+- Columns go on for what hangs below a float's own box, so it is no longer
+  lost in print when the columns follow the pages.
 - A forced page break near a box that reaches past it no longer repeats until
   the page limit.
 - A `thead` or `tfoot` with `break-inside: auto` is no longer repeated on every
   page, as in browsers.
+- In columns, a break beside an item of a flex or grid row or a table cell no
+  longer moves its neighbours above their container, and no longer takes a
+  height or a stretch below a box's content for a margin. A table footer taller
+  than what a forced break leaves is drawn below the rows.
 - What a negative margin pulls above the top of the first page is no longer cut
   from the page's boxes.
 - A table cell cut by a page break shows its content from its top, and a cell
