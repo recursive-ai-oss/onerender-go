@@ -156,3 +156,28 @@ func TestStyledScrollbars(t *testing.T) {
 	}
 	wantPartRect(t, p, "bi", 0, 80, 120, 200)
 }
+
+func TestRegisterProperties(t *testing.T) {
+	p := partsPage(t, `<div id=a style="width:var(--w);height:10px"></div>`, Options{})
+	gap := onehtml.PropertyRegistration{Name: "--w", Syntax: "<length>", InitialValue: "40px"}
+	if err := p.RegisterProperties([]onehtml.PropertyRegistration{gap}); err != nil {
+		t.Fatal(err)
+	}
+	wantPartRect(t, p, "a", 0, 0, 40, 10)
+	for _, bad := range [][]onehtml.PropertyRegistration{
+		{{Name: "w"}},
+		{{Name: "--x", Syntax: "<length>"}},
+		{{Name: "--x", Syntax: "<length>", InitialValue: "red"}},
+		{{Name: "--x"}, {Name: "--x"}},
+		{{Name: "--x", InitialValue: "a} body{display:none"}},
+	} {
+		if p.RegisterProperties(bad) == nil {
+			t.Errorf("%+v was taken", bad)
+		}
+	}
+	wantPartRect(t, p, "a", 0, 0, 40, 10)
+	if err := p.RegisterProperties(nil); err != nil {
+		t.Fatal(err)
+	}
+	wantPartRect(t, p, "a", 0, 0, 600, 10)
+}
