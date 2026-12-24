@@ -98,6 +98,21 @@ func TestActivationAfterKindChange(t *testing.T) {
 	}
 }
 
+// editedPage is a page whose host makes the page's own attribute changes too.
+func editedPage(t *testing.T, src string, w, h float64) *Page {
+	t.Helper()
+	p := newTestPage(t, src, w, h)
+	p.SetAttributeEditor(func(a AttributeEdit) {
+		editDocument(t, p, func(ed *onehtml.Editor, _ func(string) onehtml.Node) error {
+			if a.Remove {
+				return ed.RemoveAttribute(p.DOMNode(a.Node), a.Name)
+			}
+			return ed.SetAttribute(p.DOMNode(a.Node), a.Name, a.Value)
+		})
+	})
+	return p
+}
+
 func editDocument(t *testing.T, p *Page, edit func(*onehtml.Editor, func(string) onehtml.Node) error) {
 	t.Helper()
 	doc := p.Document()
