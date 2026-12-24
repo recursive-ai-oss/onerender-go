@@ -8,6 +8,7 @@ All notable changes to this module are documented here. The format follows [Keep
 - A document with more elements and text nodes than `Limits.MaxTreeNodes` (2,000,000) is no longer loaded: `Page.LoadDocument`, `LoadDocumentContext` and `Update` return an error matching `ErrLimit` and note a `limit-exceeded` diagnostic, before anything is styled. Until now such a page was cut off at layout after gigabytes of memory had been spent.
 
 ### Fixed
+- A flex item with `visibility: collapse` takes no room on the main axis and leaves its line the cross size it had with it, as CSS Flexbox 1 sections 4.4 and 9.4 define. Until now it was only hidden, as Chrome does it.
 - Long lists and long runs of generated content take far less memory and time: elements alike share their styles also in documents with `::before`, `::after` or `::marker` rules, and list items share their marker styles. 100,000 counted items go from about 3.4 GB and 20 s to 1.2 GB and 5 s (indicative).
 
 ## 1.6.0 - 2026-12-24

@@ -21,6 +21,7 @@ var incFlex = []string{
 	"flex-grow:3", "flex-shrink:0", "flex-basis:40px", "flex-basis:50%", "order:2", "order:-1",
 	"align-self:stretch", "align-self:center", "margin:0 auto", "margin-left:auto",
 	"min-width:0", "overflow:hidden", "display:inline-flex", "direction:rtl",
+	"visibility:collapse", "visibility:collapse", "visibility:visible",
 }
 
 // TestIncrementalFlex drives random edits over documents full of flex
@@ -276,5 +277,48 @@ func TestIncrementalFlexNested(t *testing.T) {
 	seeds, sets := incSeeds()
 	for s := 0; s < seeds; s++ {
 		runIncremental(t, int64(7000+s), sets, s%2 == 0, incMode{extra: incFlex, nested: true})
+	}
+}
+
+// A collapsed item takes no room along the main axis, and no gap, but its
+// line keeps the cross size it had with it (CSS Flexbox 1 sections 4.4 and
+// 9.4 step 10).
+func TestFlexCollapsedItems(t *testing.T) {
+	p := flexPage(t, `<div id=r style="display:flex;width:300px;column-gap:10px">`+
+		`<div id=c style="visibility:collapse;width:50px;height:70px"></div>`+
+		`<div id=a style="width:50px">a</div></div>`+
+		`<div id=k style="display:flex;width:max-content;flex-direction:column">`+
+		`<div style="visibility:collapse;width:80px;height:20px"></div>`+
+		`<div id=b style="width:30px;height:50px"></div></div>`, 800)
+	wantRect(t, p, "a", 0, 0, 50, 70)
+	wantRect(t, p, "r", 0, 0, 300, 70)
+	wantRect(t, p, "b", 0, 70, 30, 50)
+	wantRect(t, p, "k", 0, 70, 80, 50)
+	if got := p.Rects(byID(t, p, "c")); len(got) != 0 {
+		t.Errorf("a collapsed item has boxes %v", got)
+	}
+	// Wrapped lines: the strut stays with the line of the item before it,
+	// which the collapsed item no longer widens, so c and d share a line.
+	p = flexPage(t, `<div id=r style="display:flex;flex-wrap:wrap;width:100px">`+
+		`<div style="width:60px;height:10px"></div>`+
+		`<div style="visibility:collapse;width:60px;height:40px"></div>`+
+		`<div id=c style="width:60px;height:10px"></div>`+
+		`<div id=d style="width:40px;height:10px"></div></div>`, 800)
+	wantRect(t, p, "r", 0, 0, 100, 50)
+	wantRect(t, p, "c", 0, 40, 60, 10)
+	wantRect(t, p, "d", 60, 40, 40, 10)
+	// Every item collapsed: one empty line of the largest strut.
+	p = flexPage(t, `<div id=r style="display:flex;width:100px"><div style="visibility:collapse;height:25px">x</div></div>`, 800)
+	wantRect(t, p, "r", 0, 0, 100, 25)
+}
+
+// Containers nested in containers that each hold a collapsed item are laid
+// out twice each, not twice per level of nesting above them.
+func TestFlexCollapsedNested(t *testing.T) {
+	const depth = 40
+	body := strings.Repeat(`<div style="display:flex"><i style="visibility:collapse">c</i>`, depth) + "x" + strings.Repeat("</div>", depth)
+	p := flexPage(t, body, 800)
+	if p.fpool.made > 100*depth {
+		t.Errorf("%d fragments made for %d nested containers", p.fpool.made, depth)
 	}
 }

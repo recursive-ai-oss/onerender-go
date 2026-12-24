@@ -2,6 +2,7 @@ package onerender
 
 import (
 	"math"
+	"slices"
 	"sort"
 )
 
@@ -71,6 +72,10 @@ type flexItem struct {
 	posMain, posCross      float64 // flex-start offsets of the outer margin box
 	minLazy                bool    // minM is not measured yet
 	minCrossW              float64 // the cross size to measure it at
+	// collapsed says the item has visibility: collapse; strut is the cross
+	// size of the line it was in while it still had its size.
+	collapsed bool
+	strut     float64
 }
 
 func (it *flexItem) outerExtraMain() float64 { return it.pbM + it.mMS + it.mME }
@@ -78,6 +83,7 @@ func (it *flexItem) outerExtraMain() float64 { return it.pbM + it.mMS + it.mME }
 type flexLine struct {
 	items []*flexItem
 	cross float64
+	strut float64 // the least cross size collapsed items leave the line
 	pos   float64 // flex-start offset of the line in the cross axis
 }
 
@@ -151,7 +157,8 @@ func flexItemsOf(b *Box, legend *Box) (items []*flexItem, abs []*Box) {
 			abs = append(abs, ch)
 			continue
 		}
-		items = append(items, &flexItem{box: ch, st: ch.Style, idx: len(items), replaced: ch.Kind == BoxReplaced})
+		items = append(items, &flexItem{box: ch, st: ch.Style, idx: len(items), replaced: ch.Kind == BoxReplaced,
+			collapsed: ch.Style.Visible == VisibilityCollapse})
 	}
 	sort.SliceStable(items, func(i, j int) bool { return items[i].st.Flex.Order < items[j].st.Flex.Order })
 	return
@@ -192,52 +199,14 @@ func (c *layoutCtx) layoutFlex(b *Box, in flexIn) flexOut {
 		fx.gapM, fx.gapC = rowG, colG
 	}
 
-	for _, it := range items {
-		fx.prepare(it)
+	// Collapsed items (section 4.4): a first round sizes the lines with them
+	// in place, to learn the cross size each one leaves behind, and the
+	// layout then starts again without them (section 9.4 step 10).
+	collapsed := slices.ContainsFunc(items, func(it *flexItem) bool { return it.collapsed })
+	if collapsed {
+		fx.noteStruts(items, b)
 	}
-	// Collapse the main size of an indefinite container to its content, then
-	// split into lines and resolve flexible lengths (sections 9.2 to 9.7).
-	for _, it := range items {
-		fx.baseSize(it)
-	}
-	var lines []*flexLine
-	if !fx.mainDef {
-		// An auto height: a wrapping column breaks at its max-height, and
-		// the container grows to its longest line (section 9.3 and 9.9).
-		limit := math.Inf(1)
-		if !math.IsInf(in.maxH, 1) {
-			limit = in.maxH
-		}
-		lines = fx.breakLines(items, limit)
-		longest := 0.0
-		for _, ln := range lines {
-			sum := float64(fx.gapM * float64(maxInt(len(ln.items)-1, 0)))
-			for _, it := range ln.items {
-				sum += it.hypo + it.outerExtraMain()
-			}
-			longest = math.Max(longest, sum)
-		}
-		fx.mainSize = clampSize(longest, in.minH, in.maxH)
-		fx.mainDef = true
-	} else if in.linesIndef {
-		limit := math.Inf(1)
-		if !math.IsInf(in.maxH, 1) {
-			limit = in.maxH
-		}
-		lines = fx.breakLines(items, limit)
-	} else {
-		lines = fx.breakLines(items, fx.mainSize)
-	}
-	for _, ln := range lines {
-		fx.resolveFlexible(ln)
-	}
-	// Cross sizes (sections 9.4 and 9.5).
-	for _, ln := range lines {
-		for _, it := range ln.items {
-			fx.hypoCross(it)
-		}
-	}
-	fx.sizeLines(lines)
+	lines := fx.flexLines(items, collapsed)
 	crossUsed := fx.crossSz
 	// Alignment (sections 9.5 and 9.6).
 	for _, ln := range lines {
@@ -257,6 +226,120 @@ func (c *layoutCtx) layoutFlex(b *Box, in flexIn) flexOut {
 	}
 	fx.staticPositions(absKids, &out)
 	return out
+}
+
+// flexLines sizes the items, collects them into lines and sizes the lines
+// (CSS Flexbox 1 sections 9.2 to 9.4). With dropCollapsed the collapsed items
+// are left out, and only their struts stay.
+func (fx *flexRun) flexLines(items []*flexItem, dropCollapsed bool) []*flexLine {
+	for _, it := range items {
+		fx.prepare(it)
+	}
+	// Collapse the main size of an indefinite container to its content, then
+	// split into lines and resolve flexible lengths (sections 9.2 to 9.7).
+	for _, it := range items {
+		fx.baseSize(it)
+	}
+	live := items
+	if dropCollapsed {
+		live = nil
+		for _, it := range items {
+			if !it.collapsed {
+				live = append(live, it)
+			}
+		}
+	}
+	var lines []*flexLine
+	in := fx.in
+	if !fx.mainDef {
+		// An auto height: a wrapping column breaks at its max-height, and
+		// the container grows to its longest line (section 9.3 and 9.9).
+		limit := math.Inf(1)
+		if !math.IsInf(in.maxH, 1) {
+			limit = in.maxH
+		}
+		lines = fx.breakLines(live, limit)
+		longest := 0.0
+		for _, ln := range lines {
+			sum := float64(fx.gapM * float64(maxInt(len(ln.items)-1, 0)))
+			for _, it := range ln.items {
+				sum += it.hypo + it.outerExtraMain()
+			}
+			longest = math.Max(longest, sum)
+		}
+		fx.mainSize = clampSize(longest, in.minH, in.maxH)
+		fx.mainDef = true
+	} else if in.linesIndef {
+		limit := math.Inf(1)
+		if !math.IsInf(in.maxH, 1) {
+			limit = in.maxH
+		}
+		lines = fx.breakLines(live, limit)
+	} else {
+		lines = fx.breakLines(live, fx.mainSize)
+	}
+	if dropCollapsed {
+		lines = flexPlaceStruts(items, lines)
+	}
+	for _, ln := range lines {
+		fx.resolveFlexible(ln)
+	}
+	// Cross sizes (sections 9.4 and 9.5).
+	for _, ln := range lines {
+		for _, it := range ln.items {
+			fx.hypoCross(it)
+		}
+	}
+	fx.sizeLines(lines)
+	return lines
+}
+
+// noteStruts records for each collapsed item the cross size of the line it is
+// in when nothing is collapsed (CSS Flexbox 1 section 9.4 step 10). It works
+// on copies, so the layout that follows starts from the beginning.
+func (fx *flexRun) noteStruts(items []*flexItem, b *Box) {
+	first := *fx
+	first.bfc = &bfcState{}
+	fresh, _ := flexItemsOf(b, fx.c.fieldsetLegend(b))
+	lines := first.flexLines(fresh, false)
+	// The round is finished as a layout, so that no box under a collapsed item
+	// stays marked as changed: a later edit there has to reach the container.
+	for _, ln := range lines {
+		first.alignMain(ln)
+	}
+	first.alignContent(lines) // align-content: stretch is part of a line's size
+	for _, ln := range lines {
+		first.alignCross(ln)
+	}
+	// Both lists are in order-modified document order, as the lines are.
+	k := 0
+	for _, ln := range lines {
+		for range ln.items {
+			items[k].strut = ln.cross
+			k++
+		}
+	}
+}
+
+// flexPlaceStruts gives each line the largest strut of the collapsed items
+// that fall in it. With no main size, an item stays on the line of the item
+// before it; a container of collapsed items alone has one empty line.
+func flexPlaceStruts(items []*flexItem, lines []*flexLine) []*flexLine {
+	if len(lines) == 0 {
+		lines = []*flexLine{{}}
+	}
+	li, seen := 0, 0 // the current line and the items seen of it
+	for _, it := range items {
+		if it.collapsed {
+			lines[li].strut = math.Max(lines[li].strut, it.strut)
+			continue
+		}
+		if seen == len(lines[li].items) && li+1 < len(lines) {
+			li, seen = li+1, 0
+		}
+		seen++
+	}
+	return lines
 }
 
 // sizeSet reports whether the item has a specified size on its main axis, as
@@ -283,9 +366,6 @@ func (fx *flexRun) prepare(it *flexItem) {
 	}
 	it.mMS, it.mME, it.aMS, it.aME = fx.ax.mainMargins(&it.e)
 	it.mCS, it.mCE, it.aCS, it.aCE = fx.ax.crossMargins(&it.e)
-	// visibility: collapse on an item behaves as hidden here: browsers keep
-	// the item's main size and its place in the line, so nothing special is
-	// done for it (observed in browsers; the specification would drop it).
 	it.mMS, it.mME, it.mCS, it.mCE = flexFinite(it.mMS), flexFinite(it.mME), flexFinite(it.mCS), flexFinite(it.mCE)
 	it.pbM, it.pbC = flexFinite(it.pbM), flexFinite(it.pbC)
 	it.ratio = fx.itemRatio(it)
@@ -1122,7 +1202,7 @@ func (fx *flexRun) sizeLines(lines []*flexLine) {
 				maxOuter = maxAsc[g] + maxDesc[g]
 			}
 		}
-		ln.cross = maxOuter
+		ln.cross = math.Max(maxOuter, ln.strut)
 	}
 	single := fx.st.Flex.Wrap == FlexWrapNowrap
 	switch {
@@ -1754,6 +1834,9 @@ func (c *layoutCtx) flexIntrinsic(b *Box) (min, max float64) {
 	n := 0
 	ms, me, cs, ce := flexTrimSides(st, ax)
 	for ii, it := range items {
+		if it.collapsed && ax.row {
+			continue // no main size (section 4.4), and no gap
+		}
 		cmin, cmax := c.contribution(it.box)
 		if w, ok := c.stretchedRatioWidth(b, it, ax.row && !wrap); ok {
 			cmin, cmax = w, w
@@ -1872,8 +1955,15 @@ func (c *layoutCtx) flexColumnBalanceIntrinsic(b *Box, items []*flexItem) (min, 
 	}
 	bfc := &bfcState{}
 	cmax := make(map[*flexItem]float64, len(items))
+	var live []*flexItem
+	strut := 0.0 // the widest collapsed item, counted in the first column
 	for _, it := range items {
 		cn, cx, ie, h := c.columnItemMeasure(it, bfc, st)
+		if it.collapsed {
+			min, strut = math.Max(min, cn), math.Max(strut, cx)
+			continue
+		}
+		live = append(live, it)
 		it.e = ie
 		it.hypo, it.pbM = h, 0
 		it.mMS, it.mME = ie.mt, ie.mb
@@ -1881,11 +1971,17 @@ func (c *layoutCtx) flexColumnBalanceIntrinsic(b *Box, items []*flexItem) (min, 
 		min = math.Max(min, cn)
 	}
 	fx := &flexRun{c: c, b: b, st: st, ax: c.flexAxesOf(st), gapM: rowGap}
-	lines := fx.breakLines0(items, math.Inf(1))
+	lines := fx.breakLines0(live, math.Inf(1))
+	if len(lines) == 0 {
+		return min, strut
+	}
 	for i, ln := range lines {
 		w := 0.0
 		for _, it := range ln.items {
 			w = math.Max(w, cmax[it])
+		}
+		if i == 0 {
+			w = math.Max(w, strut)
 		}
 		if i > 0 {
 			max += colGap
@@ -1925,6 +2021,10 @@ func (c *layoutCtx) flexColumnWrapIntrinsic(b *Box, items []*flexItem) (min, max
 	count := 0
 	for _, it := range items {
 		cmin, cmax, ie, h := c.columnItemMeasure(it, bfc, st)
+		if it.collapsed {
+			lineW, lineMin = math.Max(lineW, cmax), math.Max(lineMin, cmin)
+			continue
+		}
 		if w, ok := c.flexGrownRatioWidth(it, &ie, h, limit, len(items) == 1); ok {
 			cmin, cmax = w+ie.ml+ie.mr, w+ie.ml+ie.mr
 		}
@@ -1947,7 +2047,7 @@ func (c *layoutCtx) flexColumnWrapIntrinsic(b *Box, items []*flexItem) (min, max
 		lineW = math.Max(lineW, cmax)
 		lineMin = math.Max(lineMin, cmin)
 	}
-	if count > 0 {
+	if count > 0 || lineW > 0 {
 		flush()
 	}
 	return
