@@ -5,7 +5,7 @@ All notable changes to this module are documented here. The format follows [Keep
 ## Unreleased
 
 ### Added
-- Long press: a finger held still selects the word under it in page text, a button, a text field or an editing host, moves the focus as a press there does, and fires `contextmenu`; lifting it does not click. A link, an image, a draggable element or selected text gets `dragstart` and `pointercancel` instead, and `contextmenu` when the finger lifts. It happens in the `SetTime` or `Advance` call that reaches its time; `Page.NextLongPressTime` says when that is and `InputOptions.LongPressDelay` (default 680 ms) how long it takes. A host that never advances time gets taps as before.
+- Long press: a finger held still selects the word under it in page text, a text field or an editing host, moves the focus as a press there does (to a button or a checkbox too), and fires `contextmenu`; lifting it does not click. A link, an image, a draggable element or selected text gets `dragstart` and `pointercancel` instead, and `contextmenu` when the finger lifts. It happens in the `SetTime` or `Advance` call that reaches its time; `Page.NextLongPressTime` says when that is and `InputOptions.LongPressDelay` (default 680 ms) how long it takes. A host that never advances time gets taps as before.
 - A tap with two fingers no longer clicks.
 
 ### Fixed
